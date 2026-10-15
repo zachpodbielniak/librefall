@@ -1140,11 +1140,12 @@ run_new_game(
 
 	title = "librefall";
 
+	/* lf_session_new() only fails on the game data (missing or
+	 * unreadable MAPS.BSA, BLOCKS.BSA, WOODS.WLD) */
 	session = lf_session_new(config, hooks, vfs, &error);
 	if (session == NULL) {
 		g_printerr("librefall: %s\n", error->message);
-		return g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED)
-		       ? LF_EXIT_GAME : LF_EXIT_NO_DATA;
+		return LF_EXIT_NO_DATA;
 	}
 
 	options = lf_new_game_options_new_from_config(config);
@@ -1170,12 +1171,10 @@ run_new_game(
 		/* --- windowed: the game emits world-ready --- */
 		g_autoptr(LfGame) game = NULL;
 
+		/* lf_game_new_for_session() cannot fail for valid arguments;
+		 * window and graphics failures come from lf_game_run() */
 		game = lf_game_new_for_session(config, hooks, session, title);
-		if (game == NULL) {
-			g_printerr("librefall: presenting a session is not implemented yet "
-			           "(M2 unit U2.4); use --no-window or a viewer flag\n");
-			exit_code = LF_EXIT_GAME;
-		} else if (!lf_game_run(game, &error)) {
+		if (!lf_game_run(game, &error)) {
 			g_printerr("librefall: %s\n", error->message);
 			exit_code = LF_EXIT_GAME;
 		} else if (!lf_session_get_quit_requested(session, &exit_code)) {

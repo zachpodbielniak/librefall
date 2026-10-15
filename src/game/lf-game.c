@@ -129,8 +129,9 @@ lf_game_show_world(LfGame *game)
 
 /*
  * report_optional:
- * Pieces of the presentation that later units fill in (UI skin, HUD)
- * are optional: a stub is silent, anything else is logged.
+ * Pieces of the presentation that may fail without stopping the game
+ * (activation, the UI skin, the HUD) are logged as warnings; the game
+ * keeps running without them.
  */
 static void
 report_optional(
@@ -139,10 +140,7 @@ report_optional(
 ){
 	if (error == NULL)
 		return;
-	if (g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED))
-		g_debug("game: %s: %s", what, error->message);
-	else
-		g_warning("game: %s: %s", what, error->message);
+	g_warning("game: %s: %s", what, error->message);
 }
 
 /* --- presenting a session --- */

@@ -254,7 +254,7 @@ Plain =librefall= (no viewer flag) and =--new-game= / =-n= start a new game; the
 | =--seed N=                                  | =debug.seed= |
 | =--fixed-dt S=                              | =debug.fixed-dt= |
 
-Exit status: 0 ok, 1 usage, 2 data, 3 configuration, 4 game failed (includes not-implemented stubs), 5 =--script= failed to load, 6 =--script= never quit; a script's =lf.test.quit(N)= exits with N.  =run_new_game()= and =print_session_stats()= in =main.c= belong to U2.6; =load_script_on_ready()= to U2.8.
+Exit status: 0 ok, 1 usage, 2 data, 3 configuration, 4 game failed (new game start, window or game loop; while the contract stubs existed, also not-implemented stubs), 5 =--script= failed to load, 6 =--script= never quit; a script's =lf.test.quit(N)= exits with N.  =run_new_game()= and =print_session_stats()= in =main.c= belong to U2.6; =load_script_on_ready()= to U2.8.
 
 * Script API split and the M2 script surface
 
@@ -396,7 +396,7 @@ Merge order at integration: U2.1 (libregnum, then bump the submodule) â†’ U2.2 â
 | =LfSession= quit request, look, character record, getters, =message= signal                                                  | =lf_session_new()=, tick, headless loop, random (U2.6) |
 | | =lf_new_game_resolve_start()=, =lf_new_game_start()= (U2.6); =lf_game_new_for_session()= (U2.4); =lf_mod_host_load_script_file()= (U2.8); camera rig additions (U2.3); =lf_ui_hud_*= and =lf_ui_skin_new()= (U2.7) |
 
-With the stubs, =librefall= (new game) prints "=lf_session_new is not implemented yet (M2 unit U2.6)=" and exits 4; every viewer flag works as in M1.
+With the stubs (historical: integration removed them; only the M10 modern skin still returns =LF_ERROR_NOT_IMPLEMENTED=, and =lf_ui_manager_load_skin()= falls back to classic), =librefall= (new game) printed "=lf_session_new is not implemented yet (M2 unit U2.6)=" and exited 4; every viewer flag works as in M1.
 
 * Fedora packages
 

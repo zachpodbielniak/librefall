@@ -107,7 +107,7 @@ The world clock is advanced by the session, never here.  The feet are remembered
 
 - Inside: =lf_collision_world_clear()=, =set_static()= with =lf_scene_get_collision_geometry()= (when it has triangles), =add_object()= for every scene object.
 - Outside: =clear()=, =set_terrain_func(lf_overworld_ground_func)=, and per loaded pixel: =add_static()= with the pixel scene's collision geometry at the pixel scene origin, plus one proxy per scene object.  Pixel scenes are built in a frame anchored at the location origin, which =add_object()= cannot express, so each proxy is an engine-space =LfSceneObject= with the same kind, model, load id, bounds and collision; ray hits report the load id and =lf_world_find_object()= returns the real object from the pixel scene.  Proxies follow floating origin shifts (=update_object()=).  =pixel-loaded= / =pixel-unloaded= add and remove chunks while the exterior is the current space.
-- Collision errors never fail a transition: a stub (=LF_ERROR_NOT_IMPLEMENTED=, before U2.3 lands) is logged at debug level, anything else as a warning.
+- Collision errors never fail a transition: a failure to add static geometry or an object to the collision world is logged as a warning and the space is entered without that piece of collision.
 
 * Queries
 

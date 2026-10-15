@@ -28,10 +28,9 @@
  * proxies follow floating origin shifts.  Ray hits report the load id,
  * and lf_world_find_object() returns the real object.
  *
- * The collision world is a later unit's work (U2.3); until it lands its
- * calls fail with LF_ERROR_NOT_IMPLEMENTED, which is tolerated here.
- * Other collision failures are logged and never fail a transition: a
- * space without collision is better than no space.
+ * Collision failures (a malformed mesh, a degenerate object) are logged
+ * as warnings and never fail a transition: a space without collision is
+ * better than no space.
  */
 
 #include "librefall.h"
@@ -127,8 +126,9 @@ pixel_key(
 
 /*
  * report_collision:
- * The collision world is optional for transitions: a stub (U2.3 not
- * merged yet) is silent, real failures are logged.
+ * The collision world never fails a transition; a failure to add
+ * geometry or an object to it is logged as a warning and the space is
+ * entered without that piece of collision.
  */
 static void
 report_collision(
@@ -137,10 +137,7 @@ report_collision(
 ){
 	if (error == NULL)
 		return;
-	if (g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED))
-		g_debug("world: %s: %s", what, error->message);
-	else
-		g_warning("world: %s: %s", what, error->message);
+	g_warning("world: %s: %s", what, error->message);
 }
 
 /* heading (LfCameraRig yaw, degrees) of a horizontal direction */
