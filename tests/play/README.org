@@ -4,7 +4,7 @@
 #+categories: librefall testing
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.2.0
+#+version: 0.3.0
 
 * What this is
 
@@ -21,10 +21,10 @@ For one script, the command =make test-play= runs is:
 #+begin_src sh
 build/release/librefall --no-window --no-yaml-config --no-c-config --no-mods \
 	--new-game --seed 1 --fixed-dt 0.0166 --frames 216000 \
-	--script tests/play/m2-opening.lua
+	--saves-dir "$(mktemp -d)" --script tests/play/m2-opening.lua
 #+end_src
 
-The user's =config.yaml=, =config.c= and installed mods are skipped so runs are reproducible; the seed and the fixed tick make every run of a script identical.  Add =-s key=value= to =PLAY_FLAGS= for a different start (e.g. =-s start.in-dungeon=false=).
+The user's =config.yaml=, =config.c= and installed mods are skipped so runs are reproducible; saves (=lf.save.*=, autosaves) go to a temporary directory that =make test-play= removes afterwards, never to the user's =saves.dir=; the seed and the fixed tick make every run of a script identical.  Add =-s key=value= to =PLAY_FLAGS= for a different start (e.g. =-s start.in-dungeon=false=).
 
 * Harness contract
 
@@ -92,6 +92,30 @@ Load ids of scene objects cross the bridge as decimal strings (Lua numbers are d
 | =lf.world.teleport(map_x, map_y[, arrival])=| exterior teleport (=LfArrival= nick, default =origin=)                                 |
 | =lf.world.teleport_to(name[, region[, arrival]])=| exterior teleport to a named location's map pixel                                 |
 
+* The script API added in M3
+
+The entity, item and save modules (units U3.3, U3.4, U3.6; the combat calls of =lf.player= are in the table above).  Entity load ids, item uids and container ids are decimal strings; ="1"= is the player.  Argument checks and errors: the M3 sections of [[file:../../docs/mods/scripting-api.org][docs/mods/scripting-api.org]].
+
+| Call | Does |
+|------+------|
+| =lf.entity.count()=, =lf.entity.id(i)= | entities of the active space (enemies and corpses, not the player); the =i=-th load id |
+| =lf.entity.player()= | ="1"= |
+| =lf.entity.name(id)=, =kind(id)=, =mobile_id(id)= | display name, =LfEntityKind= nick, mobile id (-1 for the player) |
+| =lf.entity.health(id)=, =max_health(id)=, =is_dead(id)= | vitals |
+| =lf.entity.x(id)=, =y(id)=, =z(id)= | feet, engine space |
+| =lf.entity.nearest([alive])= | load id of the entity nearest to the player (living only when truthy), or nil |
+| =lf.entity.damage(id, amount)=, =kill(id)= | damage through the =damage= hook (source =script=); die without a killer |
+| =lf.entity.spawn(mobile_id, x, y, z)= | spawn an enemy; returns its load id |
+| =lf.entity.ai_state(id)= | =LfEnemyAiState= nick (=idle=, =pursuing=, =attacking=, =fleeing=, ...) |
+| =lf.entity.level()=, =attribute(name)=, =skill(name)= | the player's level, attribute and skill values |
+| =lf.items.count()=, =name(i)=, =uid(i)=, =gold()= | the player's inventory stacks and gold |
+| =lf.items.equip(uid)=, =unequip(uid)=, =equipped(slot)= | equipment (=LfEquipSlot= nicks: =right-hand=, =head=, ...) |
+| =lf.items.containers()=, =container_id(i)=, =container_items(id)= | containers of the active space (treasure piles, corpses, drops; a corpse has its enemy's load id) |
+| =lf.items.open(id)=, =take(id, uid)=, =take_all(id)= | open the loot window; take one stack or everything (=item-picked-up=, =inventory-changed=) |
+| =lf.items.drop(uid)= | drop at the feet; returns the new pile's id |
+| =lf.save.save(slot[, description])=, =load(slot)= | save; load (the rest of the handler runs in the loaded game) |
+| =lf.save.quicksave()=, =quickload()=, =exists(slot)=, =delete(slot)=, =list()= | quick slot, slot management (=list()= is comma separated, newest first) |
+
 Each call is also registered under its flat name (=lf_player_x=, =lf_test_quit=, ...) for crispy C and native scripts.  In Python, =class= is a keyword: use =getattr(lf.player, "class")()=.  See [[file:../../docs/design/m2-contract.org][docs/design/m2-contract.org]] for the full M2 contract.
 
 The script is loaded by =lf_mod_host_load_script_file()= (owner tag =script:<basename>=); since it loads inside the =world-ready= emission, =librefall= hands it the session with =lf_mod_host_set_session()= first.
@@ -101,6 +125,7 @@ The script is loaded by =lf_mod_host_load_script_file()= (owner tag =script:<bas
 | Script            | Proves |
 |-------------------+--------|
 | =m2-opening.lua=  | M2: a default new game starts in Privateer's Hold (dungeon, map pixel 109,158) and the player settles at the start; the exit door (approached, activated through the ray cast) leads outside at 109,158; after a teleport to Daggerfall the first building's door leads into an interior, whose exit door leads back out; =dungeon-exit=, =interior-enter=, =interior-exit= fire once each |
+| =m3-fight-loot-save.lua= | M3: the Hold places enemies and treasure and the quick start holds its weapon; with god mode the player kills the nearest enemy with =lf.player.attack()= (=entity-died=, =damage=), loots its corpse or a treasure pile (=item-picked-up=), saves to =m3test= (=save=, =save-slot-written=), kills a second enemy, drops an item and moves, loads =m3test= (=load=) and finds the first enemy dead, the second alive, the saved inventory, gold and position |
 
 =make tests= compiles every script here (=/script-play/play/scripts-compile= in =tests/test-script-play.c=) so a syntax error is caught without game data; =make test-play= runs them.
 
