@@ -131,18 +131,18 @@ DFU's tilemap shader (=DaggerfallTilemapTextureArray.shader=) samples the tile a
 
 librefall hands =LrgTerrain= a three-bit =LfTerrainUvVariant= per cell, defined in engine cell space: =s= runs east 0..1 across the cell, =t= runs *south* (+Z) 0..1, and the image is addressed top row first (=v = 0= is the top).  Unrotated, the image's top edge is on the north side, as in DFU.  The bits apply in this order:
 
-1. =LF_TERRAIN_UV_ROTATE= (1): sample =(u, v) = (1 - t, s)= (90 degrees counter-clockwise seen from above with north up; the image's top edge moves to the west side), else =(u, v) = (s, t)=;
+1. =LF_TERRAIN_UV_ROTATE= (1): sample =(u, v) = (t, 1 - s)=, exactly libregnum's =LRG_TERRAIN_UV_ROTATE_90=, else =(u, v) = (s, t)=;
 2. =LF_TERRAIN_UV_FLIP_U= (2): =u = 1 - u=;
 3. =LF_TERRAIN_UV_FLIP_V= (4): =v = 1 - v=.
 
-Converting DFU's table to engine space (=t = 1 - v_unity=, =v_image = 1 - v_unity=) gives rotate → =(1 - t, s)=, flip → =(1 - s, 1 - t)=, both → =(t, 1 - s)=, hence:
+Converting DFU's table to engine space (=t = 1 - v_unity=, =v_image = 1 - v_unity=) gives rotate → =(1 - t, s)=, flip → =(1 - s, 1 - t)=, both → =(t, 1 - s)=.  DFU's rotation is the opposite quarter turn to libregnum's, so it needs both flips on top (a half turn), hence:
 
 | DFU tile bits         | =LfTerrainUvVariant=   |
 |-----------------------+------------------------|
 | none                  | 0                      |
-| rotate (=0x40=)       | 1 (rotate)             |
+| rotate (=0x40=)       | 7 (all three)          |
 | flip (=0x80=)         | 6 (flip u + flip v)    |
-| rotate + flip         | 7 (all three)          |
+| rotate + flip         | 1 (rotate)             |
 
 =lf_terrain_uv_variant_apply()= is the reference implementation and the tests check it against the shader's matrices for all four variants.  =lf_terrain_sample_get_chunk_data()= returns per-cell material = record and variant in =LrgTerrain='s row order (j = 0 is the north row).
 

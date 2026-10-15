@@ -105,11 +105,15 @@ lf_terrain_tile_get_uv_variant(guint8 tile)
 {
 	guint8 variant;
 
+	/* LrgTerrain rotates (s, t) -> (t, 1 - s), the opposite quarter turn
+	 * to Daggerfall Unity's tile shader; both flips add the missing half
+	 * turn, so a DFU rotation is ROTATE | FLIP_U | FLIP_V and DFU's
+	 * rotate + flip is ROTATE alone */
 	variant = LF_TERRAIN_UV_NONE;
 	if (lf_terrain_tile_is_rotated(tile))
-		variant |= LF_TERRAIN_UV_ROTATE;
+		variant |= LF_TERRAIN_UV_ROTATE | LF_TERRAIN_UV_FLIP_U | LF_TERRAIN_UV_FLIP_V;
 	if (lf_terrain_tile_is_flipped(tile))
-		variant |= LF_TERRAIN_UV_FLIP_U | LF_TERRAIN_UV_FLIP_V;
+		variant ^= LF_TERRAIN_UV_FLIP_U | LF_TERRAIN_UV_FLIP_V;
 	return variant;
 }
 
@@ -127,8 +131,8 @@ lf_terrain_uv_variant_apply(
 	g_return_if_fail(u != NULL && v != NULL);
 
 	if ((variant & LF_TERRAIN_UV_ROTATE) != 0) {
-		su = 1.0f - t;
-		sv = s;
+		su = t;
+		sv = 1.0f - s;
 	} else {
 		su = s;
 		sv = t;

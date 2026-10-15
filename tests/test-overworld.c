@@ -521,8 +521,8 @@ test_sampler_location(void)
 	g_assert_cmpfloat_with_epsilon(chunk_heights[128 * 129 + 7],
 	                               lf_terrain_sample_get_height(sample, 7, 0) * 1539.0f * 1.25f, 1e-3f);
 	g_assert_cmpuint(materials[(127 - 69) * 128 + 59], ==, 5);
-	g_assert_cmpuint(variants[(127 - 69) * 128 + 59], ==,
-	                 LF_TERRAIN_UV_ROTATE | LF_TERRAIN_UV_FLIP_U | LF_TERRAIN_UV_FLIP_V);
+	/* tile 0xc5 is DFU rotate + flip: libregnum's rotation alone */
+	g_assert_cmpuint(variants[(127 - 69) * 128 + 59], ==, LF_TERRAIN_UV_ROTATE);
 	g_assert_cmpuint(materials[(127 - 56) * 128 + 56], ==, 2);
 	g_assert_cmpuint(variants[(127 - 56) * 128 + 56], ==, 0);
 }
@@ -627,9 +627,9 @@ test_tile_bytes(void)
 	g_assert_true(lf_terrain_tile_is_flipped(204));
 
 	g_assert_cmpuint(lf_terrain_tile_get_uv_variant(2), ==, 0);
-	g_assert_cmpuint(lf_terrain_tile_get_uv_variant(69), ==, 1);
+	g_assert_cmpuint(lf_terrain_tile_get_uv_variant(69), ==, 7);
 	g_assert_cmpuint(lf_terrain_tile_get_uv_variant(133), ==, 6);
-	g_assert_cmpuint(lf_terrain_tile_get_uv_variant(204), ==, 7);
+	g_assert_cmpuint(lf_terrain_tile_get_uv_variant(204), ==, 1);
 
 	/* lookup table spot checks (CreateLookupTable by hand) */
 	table = lf_terrain_tiles_get_lookup_table(&n);

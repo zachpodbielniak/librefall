@@ -86,9 +86,8 @@ GType lf_terrain_tile_type_get_type(void) G_GNUC_CONST;
  * LfTerrainUvVariant:
  * @LF_TERRAIN_UV_NONE: the tile image as stored
  * @LF_TERRAIN_UV_ROTATE: a cell point (s, t) samples the image at
- *   (1 - t, s) before the flips: the image turns 90 degrees
- *   counter-clockwise seen from above with north up (its top edge
- *   moves to the west side of the cell)
+ *   (t, 1 - s) before the flips, exactly as libregnum's
+ *   %LRG_TERRAIN_UV_ROTATE_90
  * @LF_TERRAIN_UV_FLIP_U: after the rotation, u becomes 1 - u
  * @LF_TERRAIN_UV_FLIP_V: after the rotation, v becomes 1 - v
  *
@@ -100,9 +99,10 @@ GType lf_terrain_tile_type_get_type(void) G_GNUC_CONST;
  * Unity.  lf_terrain_uv_variant_apply() is the reference
  * implementation.
  *
- * Daggerfall Unity's two tile bits map as: rotate (0x40) to
- * %LF_TERRAIN_UV_ROTATE, flip (0x80, both axes) to
- * %LF_TERRAIN_UV_FLIP_U | %LF_TERRAIN_UV_FLIP_V, both to all three.
+ * Daggerfall Unity's tile shader turns the other way, so its two tile
+ * bits map as: rotate (0x40) to all three bits, flip (0x80, both axes)
+ * to %LF_TERRAIN_UV_FLIP_U | %LF_TERRAIN_UV_FLIP_V, both to
+ * %LF_TERRAIN_UV_ROTATE alone.
  */
 typedef enum {
 	LF_TERRAIN_UV_NONE = 0,
@@ -178,7 +178,7 @@ lf_terrain_tile_get_atlas_index(guint8 tile);
  * @tile: a tile byte
  *
  * Returns: the #LfTerrainUvVariant bits equivalent to the tile's
- *   rotate and flip bits (0, 1, 6 or 7)
+ *   rotate and flip bits (0, 7, 6 or 1)
  */
 guint8
 lf_terrain_tile_get_uv_variant(guint8 tile);
