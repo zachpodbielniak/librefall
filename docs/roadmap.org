@@ -15,7 +15,7 @@
 |     3 | Upstream libregnum billboard batch; LfVfs, LfAssets (texture overrides, hooks), LfModelBatch, DFU transforms, climate swaps | done |
 |     4 | Location (RMB) and dungeon (RDB) builders; =--location= / =--dungeon= viewer with free camera; interiors moved to phase 6 | done |
 |     5 | Upstream terrain streaming + sky; WOODS heightmap, streaming world, day/night, climate textures               | planned |
-|     6 | =LfGame= states, camera rig (free/first/third), input from YAML, mod host + script API + example mods        | planned |
+|     6 | =LfGame= states, camera rig (free/first/third), input from YAML, mod host + script API + example mods        | in progress: mod host, =lf.*= script API (all backends), example mods, =--list-mods= / =--no-mods= done; =lf.teleport=, =lf.spawn_flat=, =lf.set_camera_mode= wait for the player controller, flat spawning and camera rig |
 
 * Upstream libregnum/graylib work
 

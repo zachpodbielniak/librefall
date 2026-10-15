@@ -1,0 +1,144 @@
+#+title: Script API
+#+description: Every lf.* function, its arguments and results, and how hook events reach each scripting backend
+#+authors: Zach Podbielniak
+#+categories: librefall mods scripting
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+=LfScriptApi= (=src/scripting/lf-script-api.h=) publishes librefall to one =LrgScripting= context.  The mod host installs one per script mod, owned by the mod id, before the entry point runs.  Host code can do the same for its own contexts:
+
+#+begin_src c
+g_autoptr(LfScriptApi) api = lf_script_api_new(hooks, config, "my-tool");
+
+if (!lf_script_api_install(api, scripting, &error))
+	return FALSE;
+#+end_src
+
+Once installed the context owns the API (it lives as long as the context; the API only holds a weak pointer back).
+
+* Names
+
+Every function is registered under a flat name (=lf_on=, =lf_log=, ...) with =lrg_scripting_register_function()=, which every backend supports.  A per-language prelude then binds an =lf= namespace to them:
+
+| Backend          | Namespace                                       | Call form                 |
+|------------------+-------------------------------------------------+---------------------------|
+| Lua              | table =lf=                                      | =lf.on("startup", "f")=   |
+| Python/PyGObject | =types.SimpleNamespace= =lf=                    | =lf.on("startup", "f")=   |
+| Gjs              | frozen object =lf= in the context's own scope   | =lf.on("startup", "f")=   |
+| crispy C, native | none                                            | =lrg_scripting_native_call_host(scripting, "lf_on", n, args, &ret, &error)= |
+
+The flat names stay available in every backend.
+
+* Functions
+
+Arguments are converted by the backend bridge: strings, booleans, integers (as =gint64=), floats (as =gdouble=), =nil=/=None=/=null=, and (Lua, Python) objects.  A host function error raises in the script (Lua =error=, Python exception, JS exception) or returns =FALSE= with a =GError= to C callers.
+
+| Function                          | Arguments                                   | Returns                                    | Notes |
+|-----------------------------------+---------------------------------------------+--------------------------------------------+-------|
+| =lf.on(hook, function [, priority])= | hook nick, script function *name*, integer (default 0, lower runs first) | handler id (integer)  | the handler is owned by the mod id; see [[*Hook handlers][Hook handlers]] |
+| =lf.off(id)=                      | an id =lf.on()= returned                     | =true= when removed                        | ids from other mods or the engine are refused (=false=) |
+| =lf.log(...)=                     | any scalars                                  | nothing                                    | joined by spaces, logged as =[<mod-id>] ...= at message level |
+| =lf.config_get(key)=              | dotted YAML key (="camera.mode"=)            | the value as YAML scalar text (="first-person"=, ="65"=, list items comma-separated) | unknown key raises |
+| =lf.config_set(key, value)=       | key, string / number / boolean               | =true=                                     | same parser as =--set key=value=; bad values raise and change nothing |
+| =lf.version()=                    | none                                         | librefall version string                   | |
+| =lf.mod_id()=                     | none                                         | the owner tag (mod id)                     | |
+| =lf.hooks()=                      | none                                         | the =LfHookBus=                            | an object: usable from C; Lua/Python get a property wrapper; Gjs gets =null= (use the =hooks= global) |
+| =lf.config()=                     | none                                         | the =LfConfig=                             | Lua/Python can read its properties (=video_fov=); Gjs gets =null= (use =config=) |
+| =lf.event_hook()=                 | none                                         | nick of the event being handled            | only inside a hook handler, raises otherwise |
+| =lf.event_get(key)=               | field name                                   | the field (string, integer, number, boolean, object) or =nil= | |
+| =lf.event_has(key)=               | field name                                   | boolean                                    | |
+| =lf.event_set(key [, value])=     | field name, value                            | nothing                                    | no value / =nil= removes the field |
+| =lf.event_fields()=               | none                                         | field names, sorted, comma-separated       | |
+| =lf.event_vote(decision)=         | ="allow"=, ="deny"= or ="no-opinion"=        | nothing                                    | decision hooks |
+| =lf.location_info([field])=       | field name, default ="location-name"=        | that field of the last =location-enter= or =dungeon-enter= event, or =nil= before one; ="hook"= gives which of the two | tracked from the moment the API is installed |
+| =lf.teleport(...)=                | -                                            | raises =LF_ERROR_UNSUPPORTED=              | not yet available: needs the player controller and streaming world |
+| =lf.spawn_flat(...)=              | -                                            | raises =LF_ERROR_UNSUPPORTED=              | not yet available: needs runtime flat spawning in a running game |
+| =lf.set_camera_mode(...)=         | -                                            | raises =LF_ERROR_UNSUPPORTED=              | not yet available: needs the camera rig (until then =lf.config_set("camera.mode", ...)= sets the start mode) |
+
+The unavailable functions are registered so scripts can probe for them (=pcall(lf.teleport, ...)= in Lua); they start working when the systems they need land, without an API change.
+
+* Hook handlers
+
+=lf.on(hook, "function_name", priority)= connects a C handler to the bus that calls the named script function each time the hook fires.  Functions are referenced by name because no libregnum bridge can carry a script function object into C; the name is resolved at call time, so the function may be defined after =lf.on()=.
+
+** What the handler receives
+
+Each libregnum bridge converts =GValue= arguments differently, so the event is passed in the richest form the backend can carry:
+
+| Backend                    | Argument                                   | Why |
+|----------------------------+--------------------------------------------+-----|
+| Lua, Python, PyGObject     | an event object (=LfScriptEvent=)          | these bridges wrap any =GObject= and expose =LrgScriptable= methods |
+| crispy C, native           | the =LfHookEvent= itself (=args[0]=)       | =GValue=s are passed untouched; C has the whole API |
+| Gjs, any other backend     | the hook nick (string)                     | the Gjs bridge carries scalars only (=LrgScriptHost= packs =GValue=s into =GVariant=s; objects become =null=) |
+
+The event object's methods (Lua =ev:get("x")=, Python =ev.get("x")=):
+
+| Method                  | Effect                                                      |
+|-------------------------+-------------------------------------------------------------|
+| =hook()=                | the hook nick                                               |
+| =get(key)=              | a field's value or =nil=                                    |
+| =has(key)=              | whether the field is set                                    |
+| =fields()=              | sorted field names, comma-separated                         |
+| =set(key [, value])=    | set a field (type kept: string, integer, number, boolean, object); no value removes it |
+| =vote(decision)=        | ="allow"=, ="deny"=, ="no-opinion"=                         |
+| =subject()=             | the transform subject (e.g. the =GrlImage= of =asset-texture=) |
+| =set_subject(object)=   | replace the subject                                         |
+
+The object is only valid while its handler runs; using a stored one later raises.
+
+Every backend can also use =lf.event_*()=, which act on the event currently being dispatched (the innermost one when hooks nest).  From GI backends the full =LfHookEvent= is reachable through the typelib:
+
+#+begin_src js
+const Librefall = imports.gi.Librefall;
+
+function on_enter(hook) {
+    const ev = Librefall.ScriptApi.get_current_event();
+    lf.log(hook, ev.get_string('location-name'));
+}
+lf.on('location-enter', 'on_enter');
+#+end_src
+
+=lf_hook_event_to_variant()= was considered for Gjs, but no bridge converts =GVariant= arguments either, so the nick plus =lf.event_*()= is the portable form.
+
+** What the handler returns
+
+| Reduction  | Return value                                                                 |
+|------------+------------------------------------------------------------------------------|
+| broadcast  | ignored                                                                      |
+| consumable | truthy consumes the event: =true=, non-zero numbers, non-empty strings, objects; =nil=/=false=/=0=/=""= do not |
+| decision   | ="allow"=, ="deny"=, ="no-opinion"= vote; =true= = allow, =false= = deny; =nil= abstains (=vote()= also works) |
+| transform  | an object becomes the new subject (=set_subject()= also works)               |
+
+** Errors
+
+A handler that raises is reported (=mod <id>: <hook> handler <fn> failed: ...=) and treated as returning nothing; other handlers still run.  After 16 consecutive failures the handler is disconnected with a message, so a broken mod cannot flood the log every frame.
+
+* GI backends: typelib and globals
+
+For =LrgScriptingGI= contexts (Gjs, PyGObject) installation also:
+
+- adds librefall's typelib directories to the default GI repository (the development =build/<type>/gir=, libregnum's =build/<type>/gir= for =Graylib-1=, then =$(LIBDIR)/girepository-1.0=), then =lrg_scripting_gi_require_typelib("Librefall", "1")=.  =GI_TYPELIB_PATH= works too.  A missing typelib is logged, not fatal: =lf.*= does not need it.  In a development tree run =make gir= first;
+- exposes the globals =hooks= (=LfHookBus=) and =config= (=LfConfig=) as real GI objects.
+
+Gjs additionally needs libregnum's =Libregnum-1= typelib for its host bridge; libregnum finds it next to its own library.
+
+* crispy C and native mods
+
+C mods call the host with =lrg_scripting_native_call_host()= and export handlers with the =LrgNativeFunction= ABI:
+
+#+begin_src c
+#include <librefall/librefall.h>
+#include <libregnum.h>
+
+G_MODULE_EXPORT gboolean
+on_enter(struct _LrgScripting *s, guint n, const GValue *args, GValue *ret, GError **error)
+{
+	LfHookEvent *event = LF_HOOK_EVENT(g_value_get_object(&args[0]));
+
+	g_message("entered %s", lf_hook_event_get_string(event, "location-name"));
+	return TRUE;  /* leave @ret unset: no value */
+}
+#+end_src
+
+They may equally use the C API directly: =lf_hooks= returns the host's bus, and =lf_hook_bus_connect()= without an owner is owned by the mod because the host sets the default owner while the mod loads (see =data/mods/example-crispy=).  Initialisation that needs the context belongs in an exported =lrg_mod_init= with the same ABI (a crispy =main()= runs too, but receives no context).

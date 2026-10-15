@@ -4,6 +4,9 @@
 #+categories: librefall mods
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+version: 0.2.0
 
-- [[file:overview.org][overview.org]]: mod layout, manifest, load order, scripting backends, asset overrides
+- [[file:overview.org][overview.org]]: search paths, load order, overlays, hook ownership, backends, unloading, =--list-mods=
+- [[file:manifest.org][manifest.org]]: every =mod.yaml= key and mod type
+- [[file:scripting-api.org][scripting-api.org]]: the =lf.*= functions and how hook events reach each scripting backend
+- Example mods: =data/mods/example-lua=, =data/mods/example-python=, =data/mods/example-crispy= (each with a =README.org=)

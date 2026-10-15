@@ -39,14 +39,16 @@ Formats never touch libregnum; they turn bytes into plain records so they can be
 4. Apply command line overrides (=--camera=, =--location=, =--set key=value=).
 5. Emit =config-loaded=.
 6. Resolve the Daggerfall data (=LfInstallLocator=); emit =arena2-mounted=.
-7. Load mods, emit =mods-loaded= (phase 6).
+7. Create the VFS, load mods (=LfModHost=: overlays, script API, default hook owner per mod), emit =mods-loaded=; =--no-mods= skips loading but still emits it.
 8. Start the engine (=startup=), build the start location (=world-ready=), run the loop (=pre-update=, =post-update=, =pre-draw=, =post-draw=, =draw-hud=), then =shutdown=.
 
 * Ownership rules
 
 - The default =LfConfig= and =LfHookBus= are process singletons; the C configuration receives both.
 - Handlers connected by the C configuration are owned by ="c-config"=, those of a mod by the mod id; =lf_hook_bus_disconnect_owner()= removes them as a unit.
-- Code loaded at runtime (C config, native/crispy mods) is made resident and never unloaded: it may have registered GTypes or callbacks.
+- The C configuration is made resident and never unloaded: it may have registered GTypes or callbacks.
+- Mod code is unloaded with its mod (libregnum closes crispy/native modules), so the mod host removes a mod's hooks and overlays *before* unloading it; C mods must not register GTypes or callbacks outside the hook bus.
+- Mods are unloaded after =shutdown= has been emitted.
 
 * Data flow (milestone 1 target)
 

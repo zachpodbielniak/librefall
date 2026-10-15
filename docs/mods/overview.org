@@ -1,18 +1,19 @@
 #+title: Mods
-#+description: Mod layout, manifests, load order, scripting backends and asset overrides
+#+description: How librefall finds, orders, loads and unloads mods, and what each mod gets
 #+authors: Zach Podbielniak
 #+categories: librefall mods
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+version: 0.2.0
 
-Status: design, implemented in milestone 1 phase 6.  The hook bus mods use is already available (see [[file:../hooks/overview.org][hooks/overview.org]]).
+Status: implemented (milestone 1 phase 6).  =LfModHost= (=src/mod/lf-mod-host.c=) runs mods; =LfScriptApi= (=src/scripting/lf-script-api.c=) is the =lf.*= API scripts see.  The manifest format is in [[file:manifest.org][manifest.org]], the script API in [[file:scripting-api.org][scripting-api.org]].
 
 * Design principles
 
-- Reuse libregnum: =LrgModManager= for discovery, manifests and dependency order; =LrgScriptingManager= for language backends.  No parallel mod format.
-- Mods change behaviour only through hooks, the script API and the typelib, never by patching engine code.
+- Reuse libregnum: =LrgModManager= parses =mod.yaml=, computes the dependency order and runs entry points through =LrgScripting=; =LrgScriptingManager= picks the backend from the entry point's extension.  There is no parallel mod format.
+- Mods change behaviour only through hooks, the script API, the typelib and data overrides, never by patching engine code.
 - Everything a mod registers is owned by its id, so unloading or failing a mod removes it cleanly.
+- One broken mod never stops the others or the game.
 
 * Layout
 
@@ -23,51 +24,80 @@ Status: design, implemented in milestone 1 phase 6.  The hook bus mods use is al
     main.lua          entry point (any available backend)
     data/             files layered over ARENA2 in the VFS
       textures/TEXTURE.210/3-0.png
-      models/456.gltf
-      blocks/GEMSAA01.RMB.yaml
 #+end_example
 
-Search order: =$XDG_DATA_HOME/librefall/mods=, then =mods.search-paths=.  =mods.disabled= lists ids never loaded.
+Example mods ship in =data/mods/= (installed to =$(DATADIR)/librefall/mods/=): =example-lua=, =example-python=, =example-crispy=.  The installed copies are examples, not a search path: copy one into =~/.local/share/librefall/mods/= to use it.
 
-* Manifest
+* Search paths and selection
 
-#+begin_src yaml
-id: my-mod
-name: My Mod
-version: 1.0.0
-type: script
-entry_point: main.lua
-dependencies: []
-load_after: [other-mod]
-data_path: data
-#+end_src
+Searched in this order (=lf_mod_host_get_search_paths()=):
 
-* Scripting backends
+1. =$XDG_DATA_HOME/librefall/mods= (normally =~/.local/share/librefall/mods=);
+2. every entry of =mods.search-paths= (=~= is expanded);
+3. directories added with =lf_mod_host_add_search_path()=.
 
-| Backend   | Extension | Engine access                                                                 |
-|-----------+-----------+-------------------------------------------------------------------------------|
-| Lua       | =.lua=    | =lf.*= host functions                                                         |
-| Python    | =.py=     | =lf.*= host functions                                                         |
-| PyGObject | =.py=     | full =Librefall-1= and =Libregnum-1= typelibs plus =lf.*=                     |
-| Gjs       | =.js=     | full typelibs plus =lf.*=                                                     |
-| crispy C  | =.c=      | the C API directly, compiled at load time and cached                          |
-| Native    | =.so=     | the C API directly                                                            |
+Each sub-directory holding a =mod.yaml= is a mod (hidden directories are ignored, names are scanned sorted).  When two mods share an id the first one found wins and libregnum logs a warning, so a user copy in =$XDG_DATA_HOME= shadows a configured one.
 
-Backends missing at build time are reported when a mod needs them, never silently skipped.
+- =mods.enabled: false= (or =--no-mods=) loads nothing; =mods-loaded= still fires with =count= 0.
+- =mods.disabled= lists ids that are discovered (and listed as =disabled=) but never loaded.  Mods that require a disabled mod fail.
 
-* Script API (=lf.*=)
+* Load order
 
-| Function                        | Purpose                                         |
-|---------------------------------+-------------------------------------------------|
-| =lf.on(hook, fn, priority)=     | connect a handler; returns an id                |
-| =lf.off(id)=                    | disconnect                                      |
-| =lf.log(message)=               | log under the mod's id                          |
-| =lf.config_get(key)= / =_set=   | read or set an option by YAML key               |
-| =lf.teleport(location)=         | move the player                                 |
-| =lf.location_info()=            | current location, region, map pixel             |
-| =lf.spawn_flat(archive, record, x, y, z)= | place a billboard                     |
-| =lf.set_camera_mode(mode)=      | switch camera                                   |
+libregnum's topological sort over =dependencies=, =load_after= and =load_before=; =priority= and then discovery order only break ties.  Dependency cycles fail exactly the mods in the cycle.
+
+=lf_mod_host_load_all()= walks that order and, for every enabled mod not yet loaded:
+
+1. records an already failed mod (invalid manifest) as a failure and moves on;
+2. mounts the mod's data directory (=data_path= from the manifest, otherwise =data/=, only if it exists) into the =LfVfs= as an overlay owned by the mod id - later mods are mounted on top, so they win;
+3. sets the hook bus's default owner to the mod id (=lf_hook_bus_set_default_owner()=), so handlers connected without an owner, e.g. by C code, belong to the mod;
+4. lets libregnum load the mod.  For script mods the backend context is created, librefall installs the script API on =LrgModManager::mod-prepare-scripting= (before any mod code runs), the entry file runs, then the optional =lrg_mod_init= function is called;
+5. restores the previous default owner;
+6. on failure removes the mod's hooks and overlay and records the error.
+
+Afterwards =mods-loaded= is emitted with =count= = number of loaded mods.  =lf_mod_host_load_all()= returns =FALSE= with one summary error when any mod failed; =lf_mod_host_get_failures()= has one =GError= per failed mod (message ="<id>: <reason>"=), and each failure is also logged as a message.
+
+* Script mods and backends
+
+=type: script= mods name an =entry_point=; its extension selects the backend.
+
+| Backend    | Extension | Built when (libregnum)                    | Engine access                                                   |
+|------------+-----------+-------------------------------------------+-----------------------------------------------------------------|
+| Lua        | =.lua=    | =luajit= found                            | =lf.*=                                                          |
+| Python     | =.py=     | =python3-embed= and the GI runtime found  | =lf.*= (plain CPython; =import gi= works when PyGObject is installed) |
+| Gjs        | =.js=     | =gjs-1.0= and the GI runtime found        | =lf.*=, =imports.gi.Librefall=, globals =hooks= and =config=   |
+| crispy C   | =.c=      | the crispy submodule is present           | the C API plus the flat =lf_*= host functions                   |
+| Native     | =.so=     | always                                    | the C API plus the flat =lf_*= host functions                   |
+
+PyGObject contexts (=LrgScriptingPyGObject=) get the same treatment as Gjs (typelib, =hooks=, =config=) when a host installs the API into one; mods with a =.py= entry point run on the plain Python backend, which is what =LrgScriptingManager= creates for =.py=.
+
+A backend missing from the libregnum build is never skipped silently: the mod fails with "<Language> scripting is not available in this build", =--list-mods= shows it as =failed= with that reason.
+
+crispy C mods are compiled with librefall's include flags (=pkg-config --cflags librefall-1= when installed, the development tree otherwise) and cached under =$XDG_CACHE_HOME/librefall/mods=.
+
+=type: native= mods (a =.so= with =lrg_mod_init(LrgMod *, gpointer *)=) and =type: data= mods load through libregnum unchanged; they get the overlay and the default hook owner, but no =lf.*= functions (native =type: script= mods with a =.so= entry point do).
+
+* Unloading
+
+=lf_mod_host_unload_mod()= / =lf_mod_host_unload_all()= (reverse load order; also run by =lf_mod_host_discover()= and when the host is finalized):
+
+1. remove every hook handler owned by the mod id (=lf_hook_bus_disconnect_owner()=) and its VFS overlays;
+2. let libregnum unload it: the optional =lrg_mod_shutdown= function runs, the scripting context is reset and dropped, crispy/native modules are closed.
+
+Hooks go first because closing a C mod's module unmaps the code its handlers point to.  Rules for C mods that follow from this:
+
+- give hook handlers no destroy notify from the mod's own code (=NULL= or a GLib function such as =g_free=);
+- never register GTypes or keep callbacks outside the hook bus: the module is unloaded with the mod.
+
+The game unloads mods after =shutdown= has been emitted.
+
+* Command line
+
+| Option        | Effect                                                                                       |
+|---------------+----------------------------------------------------------------------------------------------|
+| =--list-mods= | loads the mods without data overlays (no ARENA2 needed) and prints =id version type state=, with the failure reason when a mod failed |
+| =--no-mods=   | starts without loading mods                                                                  |
+| =-s mods.disabled=a,b= | disables mods for one run                                                           |
 
 * Asset overrides
 
-Files under a mod's =data/= are mounted into the virtual filesystem above ARENA2, in load order (later mods win).  The =asset-*= transform hooks run afterwards, so code can still adjust a replaced asset.
+Files under a mod's data directory override data by path (see [[file:../assets/overview.org][assets/overview.org]]), e.g. =textures/TEXTURE.210/3-0.png=.  Later mods win.  The =asset-*= transform hooks run afterwards, so code can still adjust a replaced asset.

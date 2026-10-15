@@ -103,10 +103,15 @@ lf_thing_do(
 
 ## Mods and Scripting
 
-Mods use libregnum's `LrgModManager` (`mod.yaml` manifests) and `LrgScripting` backends. Scripts
-reach the engine through the hook bus (`lf.on("location-enter", fn)`) and, for PyGObject/Gjs, the
-full `Librefall-1` typelib. Every handler a mod connects is owned by the mod id so unloading removes
-it. See `docs/mods/`.
+Mods use libregnum's `LrgModManager` (`mod.yaml` manifests) and `LrgScripting` backends, driven by
+`LfModHost` (`src/mod/`). Scripts reach the engine through `LfScriptApi` (`src/scripting/`): the hook
+bus by function *name* (`lf.on("location-enter", "on_enter", 0)`), `lf.config_get/set`, `lf.log`,
+`lf.event_*`, and for PyGObject/Gjs the full `Librefall-1` typelib plus `hooks`/`config` globals.
+Every handler a mod connects (including C API handlers, via the bus's default owner) is owned by the
+mod id; the host removes hooks and VFS overlays *before* libregnum unloads the mod, because unloading
+closes crispy/native modules. Which `LRG_HAS_*` backends exist is probed in `config.mk` with the same
+pkg-config checks as libregnum; tests skip a backend only when the linked libregnum lacks it
+(`lrg_scripting_manager_is_available()`). See `docs/mods/`.
 
 ## libregnum and Dependency Policy
 
