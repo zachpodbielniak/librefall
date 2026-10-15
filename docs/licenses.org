@@ -46,6 +46,7 @@ MIT notices:
 | =src/vfs/lf-install.c=                           | =API/DFValidator.cs= (validation rules)                            |
 | =src/world/lf-climate.c=                         | =Utility/ClimateSwaps.cs=                                          |
 | =src/assets/lf-model-batch.c=                    | =MeshReader.cs= (UV normalization)                                 |
+| =src/world/lf-interior-builder.c=                | =Internal/DaggerfallInterior.cs=, =MeshReader.cs= (door detection), =Utility/GameObjectHelper.cs= (=GetStaticDoors=) |
 
 * Excluded sources
 

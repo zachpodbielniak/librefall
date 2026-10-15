@@ -43,6 +43,20 @@ lf_td_quad_model(
 );
 
 /*
+ * lf_td_quad_model_at:
+ * As lf_td_quad_model() with the face at Daggerfall height @y (Daggerfall
+ * Y points down, so the model's lowest point is at -@y).
+ */
+GBytes *
+lf_td_quad_model_at(
+	guint  archive,
+	guint  record,
+	guint  texture_w,
+	guint  texture_h,
+	gfloat y
+);
+
+/*
  * lf_td_make_arena2:
  * Creates <root>/ARENA2 with ART_PAL.COL, TEXTURE.210 (4 records of 8x4),
  * TEXTURE.302 (56 ground tiles of 4x4), TEXTURE.504 (4 nature flats of
@@ -52,6 +66,20 @@ lf_td_quad_model(
  */
 gchar *
 lf_td_make_arena2(const gchar *root);
+
+/*
+ * lf_td_add_interior_data:
+ * Adds what building interiors need to an ARENA2 made by
+ * lf_td_make_arena2(): TEXTURE.074 (doors) and TEXTURE.064 (village)
+ * with 4 records of 8x8, TEXTURE.199 (23 editor flats of 8x16),
+ * TEXTURE.205 (4 furniture flats of 8x8), TEXTURE.182 (4 people of
+ * 8x32), and rewrites ARCH3D.BSA with models 1000 (unchanged), 2000 (a
+ * door face, TEXTURE.074 record 0), 3000 (a quad at Daggerfall Y 5
+ * using TEXTURE.064 record 0) and 9001 (an action door, TEXTURE.210
+ * record 2).
+ */
+void
+lf_td_add_interior_data(const gchar *arena2);
 
 /* recursive delete of a test directory */
 void

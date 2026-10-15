@@ -32,13 +32,28 @@ G_BEGIN_DECLS
  * @LF_SCENE_MARKER_START: a place the player may start or arrive
  * @LF_SCENE_MARKER_ENTER: an entrance into this area (e.g. dungeon exit door)
  * @LF_SCENE_MARKER_LIGHT: a light source
+ * @LF_SCENE_MARKER_REST: an interior rest marker (editor flat 199.4)
+ * @LF_SCENE_MARKER_TREASURE: an interior treasure marker (editor flat 199.19)
+ * @LF_SCENE_MARKER_LADDER_BOTTOM: foot of an interior ladder (editor flat 199.21)
+ * @LF_SCENE_MARKER_LADDER_TOP: top of an interior ladder (editor flat 199.22)
+ * @LF_SCENE_MARKER_DOOR: hinge position of an interior action door
+ * @LF_SCENE_MARKER_SPAWN: an interior spawn or waypoint (RMB section 3)
  *
- * Kinds of positions a builder records besides geometry.
+ * Kinds of positions a builder records besides geometry.  The interior
+ * kinds mirror Daggerfall Unity's DaggerfallInterior marker list, action
+ * doors and spawn points so later gameplay systems (rest, loot, ladders,
+ * opening doors, enemies) can find them without re-reading the block.
  */
 typedef enum {
 	LF_SCENE_MARKER_START,
 	LF_SCENE_MARKER_ENTER,
-	LF_SCENE_MARKER_LIGHT
+	LF_SCENE_MARKER_LIGHT,
+	LF_SCENE_MARKER_REST,
+	LF_SCENE_MARKER_TREASURE,
+	LF_SCENE_MARKER_LADDER_BOTTOM,
+	LF_SCENE_MARKER_LADDER_TOP,
+	LF_SCENE_MARKER_DOOR,
+	LF_SCENE_MARKER_SPAWN
 } LfSceneMarker;
 
 GType lf_scene_marker_get_type(void) G_GNUC_CONST;

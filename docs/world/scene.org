@@ -1,5 +1,5 @@
 #+title: Scenes and the viewer
-#+description: LfScene, the world viewer window and the --location/--dungeon command line
+#+description: LfScene, the world viewer window and the --location/--dungeon/--building command line
 #+authors: Zach Podbielniak
 #+categories: librefall world
 #+created: 2026-10-15T00:00:00-04:00
@@ -8,7 +8,7 @@
 
 * LfScene
 
-One built area: an =LfModelBatch= (static models and ground), a libregnum =LrgBillboardBatch= for flats, and markers (=start=, =enter=, =light=).  Builders fill it headlessly; =lf_scene_upload()= needs the window's GL context.
+One built area: an =LfModelBatch= (static models and ground), a libregnum =LrgBillboardBatch= for flats, and markers: =start=, =enter=, =light= from every builder, plus the interior kinds =rest=, =treasure=, =ladder-bottom=, =ladder-top=, =door= (action door hinge) and =spawn= (see [[file:interiors.org][interiors.org]]).  Builders fill it headlessly; =lf_scene_upload()= needs the window's GL context.
 
 Flats get one billboard material per (archive, record, frame).  =lf_scene_update()= steps every animated flat at 5 frames per second (DFU's billboard rate).  Sizes follow DFU's =GetScaledBillboardSize=.
 
@@ -31,8 +31,12 @@ Per-frame hooks: =pre-update= / =post-update= (=delta=), =pre-draw=, =post-draw=
 #+begin_src bash
 librefall --location "Daggerfall"                       # exterior of the location
 librefall --dungeon "Privateer's Hold"                  # its dungeon
+librefall --location Daggerfall --building 2            # building 2 of block (0, 0)
+librefall --location Daggerfall --building 3,1:5        # building 5 of block (3, 1)
 librefall --list-locations --region "Daggerfall"        # what can be visited
 librefall --location Wayrest --no-window                # build only, print statistics
 #+end_src
 
-=--region= disambiguates duplicate names.  =--no-window= prints triangles, textures, flats, lights, start markers and bounds without opening a window.
+=--region= disambiguates duplicate names.  =--building [X,Y:]N= enters building N of the block at layout column X, row Y (default 0,0) of =--location=, as DFU's =BuildingDirectory= keys address buildings; it needs =--location= and excludes =--dungeon= (details in [[file:interiors.org][interiors.org]]).  =--no-window= prints triangles, textures, flats, lights, start, enter and door markers and bounds without opening a window.
+
+Hook events: =location-enter=, =dungeon-enter= or =interior-enter= fires once the scene is built.

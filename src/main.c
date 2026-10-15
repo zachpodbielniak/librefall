@@ -38,6 +38,7 @@ static gchar     *opt_camera = NULL;
 static gchar     *opt_location = NULL;
 static gchar     *opt_region = NULL;
 static gchar     *opt_dungeon = NULL;
+static gchar     *opt_building = NULL;
 static gboolean   opt_list_locations = FALSE;
 static gboolean   opt_no_window = FALSE;
 static gchar    **opt_set = NULL;
@@ -74,6 +75,9 @@ static GOptionEntry entries[] = {
 	  "Region of the start location (disambiguation)", "NAME" },
 	{ "dungeon", 'd', 0, G_OPTION_ARG_STRING, &opt_dungeon,
 	  "Enter the dungeon of this location", "NAME" },
+	{ "building", 'b', 0, G_OPTION_ARG_STRING, &opt_building,
+	  "Enter building N of block (X,Y) of --location (X,Y:N, or N for block 0,0)",
+	  "[X,Y:]N" },
 	{ "list-locations", 0, 0, G_OPTION_ARG_NONE, &opt_list_locations,
 	  "List locations (all, or of --region) and exit", NULL },
 	{ "no-window", 0, 0, G_OPTION_ARG_NONE, &opt_no_window,
@@ -130,6 +134,8 @@ static const gchar help_description[] =
 	"  librefall --arena2 ~/GOG\\ Games/Daggerfall --camera third\n"
 	"  librefall --location \"Daggerfall\" -s video.fov=75 -s world.time-scale=24\n"
 	"  librefall --dungeon \"Privateer's Hold\" --camera free\n"
+	"  librefall --location Daggerfall --building 2 --no-window\n"
+	"  librefall --location Daggerfall --building 3,1:5\n"
 	"  librefall --list-locations --region \"Daggerfall\"\n"
 	"  librefall --location Wayrest --no-window\n"
 	"  librefall --generate-yaml-config > ~/.config/librefall/config.yaml\n"
@@ -320,9 +326,139 @@ print_scene_stats(
 	g_print("  flats      %u\n", lf_scene_get_flat_count(scene));
 	g_print("  lights     %u\n", lf_scene_get_marker_count(scene, LF_SCENE_MARKER_LIGHT));
 	g_print("  starts     %u\n", lf_scene_get_marker_count(scene, LF_SCENE_MARKER_START));
+	g_print("  enters     %u\n", lf_scene_get_marker_count(scene, LF_SCENE_MARKER_ENTER));
+	g_print("  doors      %u\n", lf_scene_get_marker_count(scene, LF_SCENE_MARKER_DOOR));
 	g_print("  bounds     (%.1f, %.1f, %.1f) - (%.1f, %.1f, %.1f)\n",
 	        (gdouble)min[0], (gdouble)min[1], (gdouble)min[2],
 	        (gdouble)max[0], (gdouble)max[1], (gdouble)max[2]);
+}
+
+/*
+ * parse_building:
+ * Parses --building: "X,Y:N" is building subrecord N of the block at
+ * layout column X, row Y (Daggerfall Unity's BuildingDirectory key
+ * layoutX, layoutY, recordIndex); a bare "N" means block (0, 0).
+ */
+static gboolean
+parse_building(
+	const gchar *spec,
+	guint       *block_x,
+	guint       *block_y,
+	guint       *building
+){
+	g_auto(GStrv) parts = NULL;
+	g_auto(GStrv) xy = NULL;
+	guint64 value;
+	const gchar *index;
+
+	*block_x = 0;
+	*block_y = 0;
+
+	parts = g_strsplit(spec, ":", 2);
+	if (parts[0] == NULL)
+		return FALSE;
+
+	if (parts[1] != NULL) {
+		xy = g_strsplit(parts[0], ",", 2);
+		if (xy[0] == NULL || xy[1] == NULL)
+			return FALSE;
+		if (!g_ascii_string_to_unsigned(g_strstrip(xy[0]), 10, 0, G_MAXUINT, &value, NULL))
+			return FALSE;
+		*block_x = (guint)value;
+		if (!g_ascii_string_to_unsigned(g_strstrip(xy[1]), 10, 0, G_MAXUINT, &value, NULL))
+			return FALSE;
+		*block_y = (guint)value;
+		index = parts[1];
+	} else {
+		index = parts[0];
+	}
+
+	if (!g_ascii_string_to_unsigned(index, 10, 0, LF_RMB_MAX_SUBRECORDS - 1, &value, NULL))
+		return FALSE;
+	*building = (guint)value;
+	return TRUE;
+}
+
+/*
+ * check_building:
+ * --building needs --location, excludes --dungeon and must parse; checked
+ * before the data directory is resolved so usage errors come first.
+ */
+static gboolean
+check_building(void)
+{
+	guint block_x;
+	guint block_y;
+	guint building;
+
+	if (opt_building == NULL)
+		return TRUE;
+	if (opt_dungeon != NULL || opt_location == NULL) {
+		g_printerr("librefall: --building needs --location and cannot be "
+		           "combined with --dungeon\n");
+		return FALSE;
+	}
+	if (!parse_building(opt_building, &block_x, &block_y, &building)) {
+		g_printerr("librefall: --building expects N or X,Y:N "
+		           "(N from 0 to %d), got '%s'\n",
+		           LF_RMB_MAX_SUBRECORDS - 1, opt_building);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * build_interior:
+ * Loads the RMB block at (block_x, block_y) of @location and builds
+ * one of its building interiors into @scene.  Fills @block_name and
+ * @building_type for the hook event and title.
+ */
+static gboolean
+build_interior(
+	LfScene               *scene,
+	LfBlocksFile          *blocks,
+	LfLocation            *location,
+	guint                  block_x,
+	guint                  block_y,
+	guint                  building,
+	const LfBuildOptions  *options,
+	gchar                **block_name,
+	gint                  *building_type,
+	GError               **error
+){
+	const gchar *raw;
+	const gchar *name;
+	guint index;
+	g_autoptr(LfRmbBlock) block = NULL;
+
+	if (block_x >= lf_location_get_width(location) ||
+	    block_y >= lf_location_get_height(location)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "%s has no block (%u, %u); its grid is %u x %u",
+		            lf_location_get_name(location), block_x, block_y,
+		            lf_location_get_width(location), lf_location_get_height(location));
+		return FALSE;
+	}
+
+	raw = lf_location_get_block_name(location, block_x, block_y);
+	name = raw != NULL ? lf_blocks_file_check_name(blocks, raw) : NULL;
+	if (name == NULL || !lf_blocks_file_find_block(blocks, name, &index)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "%s: block %s at (%u, %u) not found in BLOCKS.BSA",
+		            lf_location_get_name(location), raw != NULL ? raw : "?",
+		            block_x, block_y);
+		return FALSE;
+	}
+
+	block = lf_blocks_file_get_rmb(blocks, index, error);
+	if (block == NULL)
+		return FALSE;
+	if (!lf_interior_builder_build(scene, block, building, options, error))
+		return FALSE;
+
+	*block_name = g_strdup(name);
+	*building_type = lf_interior_builder_get_building_type(block, building);
+	return TRUE;
 }
 
 /*
@@ -347,11 +483,17 @@ run_world(
 	g_autofree gchar *maps_path = NULL;
 	g_autofree gchar *blocks_path = NULL;
 	g_autofree gchar *title = NULL;
+	g_autofree gchar *block_name = NULL;
 	const gchar *wanted;
 	g_autofree gchar *region = NULL;
 	LfClimateSettings climate;
 	LfBuildOptions options;
 	gboolean dungeon;
+	gboolean interior;
+	guint block_x;
+	guint block_y;
+	guint building;
+	gint building_type;
 	guint r;
 	guint l;
 
@@ -377,6 +519,15 @@ run_world(
 	if (blocks == NULL)
 		goto failed;
 
+	/* --building was validated by check_building() in main() */
+	interior = opt_building != NULL;
+	building = 0;
+	block_x = 0;
+	block_y = 0;
+	building_type = -1;
+	if (interior)
+		parse_building(opt_building, &block_x, &block_y, &building);
+
 	/* --dungeon wins over the start location */
 	dungeon = opt_dungeon != NULL;
 	wanted = dungeon ? opt_dungeon : lf_config_get_start_location(config);
@@ -397,7 +548,11 @@ run_world(
 	lf_build_options_from_climate(&options, &climate, LF_CLIMATE_SEASON_SUMMER);
 
 	scene = lf_scene_new(assets, hooks);
-	if (dungeon) {
+	if (interior) {
+		if (!build_interior(scene, blocks, location, block_x, block_y, building,
+		                    &options, &block_name, &building_type, &error))
+			goto failed;
+	} else if (dungeon) {
 		if (!lf_dungeon_builder_build(scene, blocks, location, NULL, &options, &error))
 			goto failed;
 	} else {
@@ -405,11 +560,29 @@ run_world(
 			goto failed;
 	}
 
-	title = g_strdup_printf("%s%s, %s", dungeon ? "Dungeon of " : "",
-	                        lf_location_get_name(location),
-	                        lf_location_get_region_name(location));
+	if (interior) {
+		const gchar *type_name;
 
-	enter = lf_hook_event_new(dungeon ? LF_HOOK_DUNGEON_ENTER : LF_HOOK_LOCATION_ENTER);
+		type_name = lf_enum_to_nick(LF_TYPE_BUILDING_TYPE, building_type);
+		title = g_strdup_printf("%s building %u (%s), %s, %s", block_name, building,
+		                        type_name != NULL ? type_name : "unknown",
+		                        lf_location_get_name(location),
+		                        lf_location_get_region_name(location));
+
+		enter = lf_hook_event_new(LF_HOOK_INTERIOR_ENTER);
+		lf_hook_event_set_int(enter, "building-index", (gint64)building);
+		lf_hook_event_set_int(enter, "building-type", (gint64)building_type);
+		if (type_name != NULL)
+			lf_hook_event_set_string(enter, "building-type-name", type_name);
+		lf_hook_event_set_int(enter, "block-x", (gint64)block_x);
+		lf_hook_event_set_int(enter, "block-y", (gint64)block_y);
+		lf_hook_event_set_string(enter, "block-name", block_name);
+	} else {
+		title = g_strdup_printf("%s%s, %s", dungeon ? "Dungeon of " : "",
+		                        lf_location_get_name(location),
+		                        lf_location_get_region_name(location));
+		enter = lf_hook_event_new(dungeon ? LF_HOOK_DUNGEON_ENTER : LF_HOOK_LOCATION_ENTER);
+	}
 	lf_hook_event_set_string(enter, "location-name", lf_location_get_name(location));
 	lf_hook_event_set_string(enter, "region-name", lf_location_get_region_name(location));
 	lf_hook_bus_emit(hooks, enter);
@@ -494,6 +667,9 @@ main(
 		g_print("%s", org);
 		return LF_EXIT_OK;
 	}
+
+	if (!check_building())
+		return LF_EXIT_USAGE;
 
 	config = lf_config_get_default();
 	hooks = lf_hook_bus_get_default();
@@ -582,6 +758,7 @@ main(
 	g_free(opt_location);
 	g_free(opt_region);
 	g_free(opt_dungeon);
+	g_free(opt_building);
 	g_strfreev(opt_set);
 
 	return status;
