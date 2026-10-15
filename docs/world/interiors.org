@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall world
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T12:00:00-04:00
+#+version: 0.2.0
 
 Ported from Daggerfall Unity's =Internal/DaggerfallInterior.cs= (MIT), with the static door detection of =MeshReader.LoadVertices= and =GameObjectHelper.GetStaticDoors=.  Code: =src/world/lf-interior-builder.c=; tests: =tests/test-interiors.c=.
 
@@ -86,7 +86,11 @@ The bad-model table keys on the block's name, because the builder receives a blo
 
 ** Static doors
 
-Every face of a submesh textured from a door archive is one door (=MeshReader.LoadVertices=).  Archives above 100 are reduced to their base (=archive % 100=) except 331 (dungeon ruin entrances, record 0 is plain stone and not a door) and 156 (Scourg exterior); door bases are 74 (building), 56 (dungeon entrance), 331 and 95 (dungeon exit).  The door centre is the midpoint of the face's points 0 and 2 in model space (=GetStaticDoors=), carried through the model matrix.  Inside a building these doors lead outside, so each becomes an =LF_SCENE_MARKER_ENTER=.
+Every face of a submesh textured from a door archive is one door (=MeshReader.LoadVertices=).  Archives above 100 are reduced to their base (=archive % 100=) except 331 (dungeon ruin entrances, record 0 is plain stone and not a door) and 156 (Scourg exterior); door bases are 74 (building), 56 (dungeon entrance), 331 and 95 (dungeon exit).  The door centre is the midpoint of the face's points 0 and 2 in model space (=GetStaticDoors=), carried through the model matrix.  Inside a building these doors lead outside, so each becomes an =LF_SCENE_MARKER_ENTER= and (M2) a =static-door= scene object of type =building= without a building key: =lf_scene_find_closest_static_door()= finds the way out, its normal points into the room.
+
+** Collision (M2)
+
+Every interior model is appended to the scene's collision sink with the model batch's transform; the ladder model 41409 is tagged =LF_COLLISION_TAG_LADDER=.
 
 * Flats (=AddFlats=)
 
@@ -115,7 +119,7 @@ People records are drawn as standing billboards at =(x, -y, z) * s=.  Only place
 
 * Action doors (=AddActionDoors=)
 
-Each door record places model =9000 + door_model_index % 5= (identical doors exist at 910x-980x with different origins, so DFU sticks to 9000-9004) with =TRS((x, -y, z) * s, Euler(0, -yrot / 5.68889, 0), 1)=, and records an =LF_SCENE_MARKER_DOOR= at the hinge position.  The door is static geometry for now.
+Each door record places model =9000 + door_model_index % 5= (identical doors exist at 910x-980x with different origins, so DFU sticks to 9000-9004) with =TRS((x, -y, z) * s, Euler(0, -yrot / 5.68889, 0), 1)=, and records an =LF_SCENE_MARKER_DOOR= at the hinge position.  Since M2 the door is a =door= scene object (not part of the static batch) with its model's collision, unlocked, opening 90 degrees in 1.5 s, hinge at its origin; its load id is =lf_scene_object_make_load_id(block name, building, door record position)= (DFU's =blockData.Position + obj.Position=).
 
 * Spawn points (=AddSpawnPoints=)
 
@@ -148,7 +152,7 @@ These parts of =DaggerfallInterior= need systems that do not exist yet; the buil
 - Furniture actions (=AddFurnitureAction=): shop shelves as loot containers, bookshelves in libraries, guild halls and temples, private house containers, owned-house containers, and their save load ids.
 - Treasure piles for treasure markers in taverns and Thieves Guild / Dark Brotherhood buildings (=LootTables.GenerateLoot=).
 - Ladder behaviour (=DaggerfallLadder=) and convex ladder colliders.
-- Opening action doors, their colliders and save ids (=DaggerfallActionDoor=, =SerializableActionDoor=).
+- Swinging action doors (=DaggerfallActionDoor=) is =LfActionSystem='s job; saving them (=SerializableActionDoor=) comes with saves.
 - Static NPC behaviour (=StaticNPC=, talk), quest NPC setup (=QuestMachine.SetupIndividualStaticNPC=), and hiding people when a shop or house is closed, the player owns the house, or the player is not a member of a TG/DB house's guild.
 - Point lights (range, intensity, colour) and =AmbientLitInteriors=.
 - Model and flat replacements (=MeshReplacement=, custom doors) and the automap layout (=DoLayoutAutomap=).

@@ -7,9 +7,19 @@
  * Billboard materials: every (archive, record, frame) gets its own
  * material id in the libregnum billboard batch; animation switches a
  * flat's material to its next frame.
+ *
+ * Scene objects (M2, U2.2): models of movable and activatable objects
+ * stay out of the static batch.  Each distinct object model gets one
+ * small LfModelBatch built at the origin; drawing pushes the object's
+ * transform onto the rlgl matrix stack and draws that batch, so a
+ * moving door or platform costs no re-upload.  The scene also caches
+ * one model-space LfCollisionGeometry per object model, shared by every
+ * object of that model.
  */
 
 #include "librefall.h"
+#include "world/lf-scene-private.h"
+#include "world/lf-scene-geometry-private.h"
 
 #include <libregnum.h>
 
@@ -64,6 +74,8 @@ struct _LfScene {
 	LfCollisionGeometry *collision;       /* static collision triangles */
 	GPtrArray         *objects;           /* LfSceneObject, insertion order */
 	GHashTable        *objects_by_id;     /* guint64 load id -> LfSceneObject (borrowed) */
+	GHashTable        *object_models;     /* model id -> LfModelBatch (owned) */
+	GHashTable        *model_collision;   /* model id -> LfCollisionGeometry (owned) */
 };
 
 G_DEFINE_FINAL_TYPE(LfScene, lf_scene, G_TYPE_OBJECT)
@@ -77,6 +89,10 @@ lf_scene_dispose(GObject *object)
 	g_clear_object(&self->billboards);
 	g_clear_object(&self->models);
 	g_clear_object(&self->collision);
+	if (self->object_models != NULL)
+		g_hash_table_remove_all(self->object_models);
+	if (self->model_collision != NULL)
+		g_hash_table_remove_all(self->model_collision);
 	if (self->objects_by_id != NULL)
 		g_hash_table_remove_all(self->objects_by_id);
 	if (self->objects != NULL)
@@ -98,6 +114,8 @@ lf_scene_finalize(GObject *object)
 	g_array_unref(self->materials);
 	g_hash_table_unref(self->first_frame);
 	g_hash_table_unref(self->objects_by_id);
+	g_hash_table_unref(self->object_models);
+	g_hash_table_unref(self->model_collision);
 	g_ptr_array_unref(self->objects);
 
 	G_OBJECT_CLASS(lf_scene_parent_class)->finalize(object);
@@ -128,6 +146,10 @@ lf_scene_init(LfScene *self)
 	/* keys are owned copies of the load ids; values are borrowed from
 	 * the objects array, which holds the references */
 	self->objects_by_id = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->object_models = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
+	                                            g_object_unref);
+	self->model_collision = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
+	                                              g_object_unref);
 }
 
 LfScene *
@@ -197,6 +219,7 @@ materials_for(
 }
 
 static void upload_flat_textures(LfScene *self);
+static LfModelBatch *object_model_batch(LfScene *self, guint32 model_id);
 
 static gboolean
 add_flat(
@@ -534,6 +557,22 @@ lf_scene_get_bounds(
 		}
 		any = TRUE;
 	}
+
+	/* scene objects: their models left the static batch, so they count here */
+	for (i = 0; i < self->objects->len; i++) {
+		gfloat omin[3];
+		gfloat omax[3];
+
+		lf_scene_object_get_world_bounds((LfSceneObject *)g_ptr_array_index(self->objects, i),
+		                                 omin, omax);
+		for (axis = 0; axis < 3; axis++) {
+			if (!any || omin[axis] < min[axis])
+				min[axis] = omin[axis];
+			if (!any || omax[axis] > max[axis])
+				max[axis] = omax[axis];
+		}
+		any = TRUE;
+	}
 }
 
 void
@@ -593,11 +632,34 @@ upload_flat_textures(LfScene *self)
 	self->textures_uploaded = self->materials->len;
 }
 
+/*
+ * upload_object_model:
+ * Uploads one object model batch unless it already is; failures are
+ * warnings (the object stays undrawn), never scene upload errors.
+ */
+static void
+upload_object_model(
+	guint32       model_id,
+	LfModelBatch *batch
+){
+	g_autoptr(GError) error = NULL;
+
+	if (lrg_static_batch_is_uploaded((LrgStaticBatch *)lf_model_batch_get_static_batch(batch)))
+		return;
+	if (!lf_model_batch_upload(batch, &error))
+		g_warning("scene: object model %u: %s", model_id, error->message);
+}
+
 gboolean
 lf_scene_upload(
 	LfScene  *self,
 	GError  **error
 ){
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	guint i;
+
 	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
 
 	upload_flat_textures(self);
@@ -605,8 +667,57 @@ lf_scene_upload(
 		return TRUE;
 	if (!lf_model_batch_upload(self->models, error))
 		return FALSE;
+
+	/* object models are built here, not when objects are added, so
+	 * headless scenes (and hand-made objects in tests) never load them */
+	for (i = 0; i < self->objects->len; i++) {
+		guint32 model_id;
+
+		model_id = lf_scene_object_get_model_id((LfSceneObject *)g_ptr_array_index(self->objects, i));
+		if (model_id != 0)
+			object_model_batch(self, model_id);
+	}
+	g_hash_table_iter_init(&iter, self->object_models);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		upload_object_model(GPOINTER_TO_UINT(key), (LfModelBatch *)value);
+
 	self->uploaded = TRUE;
 	return TRUE;
+}
+
+/*
+ * draw_objects:
+ * One draw of the object's model batch under its current transform
+ * (column-major, as rlgl expects), nested in whatever matrix the caller
+ * pushed (the overworld translates every pixel scene).
+ */
+static void
+draw_objects(LfScene *self)
+{
+	guint i;
+
+	for (i = 0; i < self->objects->len; i++) {
+		LfSceneObject *object;
+		LfModelBatch *batch;
+		LfTransform transform;
+		guint32 model_id;
+
+		object = (LfSceneObject *)g_ptr_array_index(self->objects, i);
+		model_id = lf_scene_object_get_model_id(object);
+		if (model_id == 0)
+			continue;
+		batch = (LfModelBatch *)g_hash_table_lookup(self->object_models,
+		                                            GUINT_TO_POINTER(model_id));
+		if (batch == NULL ||
+		    !lrg_static_batch_is_uploaded((LrgStaticBatch *)lf_model_batch_get_static_batch(batch)))
+			continue;
+
+		lf_scene_object_get_transform(object, &transform);
+		grl_rlgl_push_matrix();
+		grl_rlgl_mult_matrixf(transform.m);
+		lf_model_batch_draw(batch, LRG_STATIC_BATCH_ALL_LAYERS);
+		grl_rlgl_pop_matrix();
+	}
 }
 
 void
@@ -624,6 +735,7 @@ lf_scene_draw(
 	eye.z = camera_position[2];
 
 	lf_model_batch_draw(self->models, LRG_STATIC_BATCH_ALL_LAYERS);
+	draw_objects(self);
 	lrg_billboard_batch_draw(self->billboards, &eye);
 }
 
@@ -638,9 +750,39 @@ lf_scene_get_collision_geometry(LfScene *self)
 }
 
 /*
+ * object_model_batch:
+ * The draw batch of an object model, created on first use with the
+ * static batch's current texture settings.  Returns NULL (after a
+ * warning) when the model cannot be loaded.
+ */
+static LfModelBatch *
+object_model_batch(
+	LfScene *self,
+	guint32  model_id
+){
+	LfModelBatch *batch;
+	g_autoptr(GError) error = NULL;
+
+	batch = (LfModelBatch *)g_hash_table_lookup(self->object_models, GUINT_TO_POINTER(model_id));
+	if (batch != NULL)
+		return batch;
+
+	batch = lf_model_batch_new(self->assets);
+	lf_model_batch_copy_texture_settings(batch, self->models);
+	if (!lf_model_batch_add_model(batch, model_id, NULL, 0, &error)) {
+		g_warning("scene: object model %u: %s", model_id, error->message);
+		g_object_unref(batch);
+		return NULL;
+	}
+	g_hash_table_insert(self->object_models, GUINT_TO_POINTER(model_id), batch);
+	return batch;
+}
+
+/*
  * lf_scene_add_object:
- * Objects are kept in insertion order and indexed by load id.  Drawing
- * the objects' models is added by U2.2.
+ * Objects are kept in insertion order and indexed by load id.  The
+ * batch that draws an object's model is built at upload time (or right
+ * away when the scene already is uploaded).
  */
 void
 lf_scene_add_object(
@@ -664,6 +806,16 @@ lf_scene_add_object(
 	*key = load_id;
 	g_ptr_array_add(self->objects, g_object_ref(object));
 	g_hash_table_insert(self->objects_by_id, key, object);
+
+	/* after the upload (objects spawned while playing) the model is
+	 * built and uploaded right away; before, lf_scene_upload() does it */
+	if (self->uploaded && lf_scene_object_get_model_id(object) != 0) {
+		LfModelBatch *batch;
+
+		batch = object_model_batch(self, lf_scene_object_get_model_id(object));
+		if (batch != NULL)
+			upload_object_model(lf_scene_object_get_model_id(object), batch);
+	}
 }
 
 guint
@@ -694,4 +846,112 @@ lf_scene_find_object(
 	g_return_val_if_fail(LF_IS_SCENE(self), NULL);
 
 	return (LfSceneObject *)g_hash_table_lookup(self->objects_by_id, &load_id);
+}
+
+/*
+ * lf_scene_find_closest_static_door:
+ * Linear scan; scenes hold tens of doors, and this runs on transitions
+ * only.
+ */
+LfSceneObject *
+lf_scene_find_closest_static_door(
+	LfScene      *self,
+	const gfloat *position,
+	gint          door_type
+){
+	LfSceneObject *best;
+	gfloat best_d;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), NULL);
+	g_return_val_if_fail(position != NULL, NULL);
+
+	best = NULL;
+	best_d = 0.0f;
+	for (i = 0; i < self->objects->len; i++) {
+		LfSceneObject *object;
+		const LfSceneObjectStaticDoor *door;
+		gfloat centre[3];
+		gfloat d;
+		guint k;
+
+		object = (LfSceneObject *)g_ptr_array_index(self->objects, i);
+		door = lf_scene_object_get_static_door(object);
+		if (door == NULL)
+			continue;
+		if (door_type >= 0 && (gint)door->type != door_type)
+			continue;
+
+		lf_scene_object_get_static_door_world(object, centre, NULL);
+		d = 0.0f;
+		for (k = 0; k < 3; k++)
+			d += (centre[k] - position[k]) * (centre[k] - position[k]);
+		if (best == NULL || d < best_d) {
+			best = object;
+			best_d = d;
+		}
+	}
+	return best;
+}
+
+LfSceneObject *
+lf_scene_find_building_door(
+	LfScene             *self,
+	const LfBuildingKey *key,
+	gboolean             any_door
+){
+	LfSceneObject *fallback;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), NULL);
+	g_return_val_if_fail(key != NULL, NULL);
+
+	fallback = NULL;
+	for (i = 0; i < self->objects->len; i++) {
+		LfSceneObject *object;
+		const LfBuildingKey *other;
+
+		object = (LfSceneObject *)g_ptr_array_index(self->objects, i);
+		other = lf_scene_object_get_building(object);
+		if (other == NULL || other->block_x != key->block_x ||
+		    other->block_y != key->block_y || other->record != key->record)
+			continue;
+		if (other->door_index == key->door_index)
+			return object;
+		if (fallback == NULL)
+			fallback = object;
+	}
+	return any_door ? fallback : NULL;
+}
+
+/*
+ * lf_scene_get_model_collision:
+ * Model-space triangles (Daggerfall points through
+ * lf_coords_df_to_engine(), no placement), cached per model id for the
+ * lifetime of the scene.
+ */
+LfCollisionGeometry *
+lf_scene_get_model_collision(
+	LfScene  *self,
+	guint32   model_id,
+	GError  **error
+){
+	LfCollisionGeometry *geometry;
+	LfMesh *mesh;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), NULL);
+
+	geometry = (LfCollisionGeometry *)g_hash_table_lookup(self->model_collision,
+	                                                      GUINT_TO_POINTER(model_id));
+	if (geometry != NULL)
+		return geometry;
+
+	mesh = lf_assets_get_mesh(self->assets, model_id, error);
+	if (mesh == NULL)
+		return NULL;
+	geometry = lf_collision_geometry_new();
+	lf_collision_geometry_append_mesh(geometry, mesh, NULL,
+	                                  lf_scene_geometry_model_tag(model_id));
+	g_hash_table_insert(self->model_collision, GUINT_TO_POINTER(model_id), geometry);
+	return geometry;
 }

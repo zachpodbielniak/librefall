@@ -124,6 +124,22 @@ lf_model_batch_set_dungeon_textures(
 	self->dungeon_climate_offset = climate_offset;
 }
 
+void
+lf_model_batch_copy_texture_settings(
+	LfModelBatch *self,
+	LfModelBatch *source
+){
+	g_return_if_fail(LF_IS_MODEL_BATCH(self));
+	g_return_if_fail(LF_IS_MODEL_BATCH(source));
+
+	self->climate_apply = source->climate_apply;
+	self->climate_base = source->climate_base;
+	self->climate_season = source->climate_season;
+	self->dungeon = source->dungeon;
+	memcpy(self->dungeon_table, source->dungeon_table, sizeof(self->dungeon_table));
+	self->dungeon_climate_offset = source->dungeon_climate_offset;
+}
+
 /* DFU DungeonTextureTables.ApplyTextureTable */
 static guint
 dungeon_archive(

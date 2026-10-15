@@ -4,17 +4,88 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Ported from Daggerfall Unity, Assets/Scripts/Utility/RDBLayout.cs,
- * Internal/DaggerfallDungeon.cs and DungeonTextureTables.cs.
+ * Ported from Daggerfall Unity, Assets/Scripts/Utility/RDBLayout.cs
+ * (AddModels, AddActionDoors, AddActionModelHelper, AddActionFlatHelper,
+ * AddAction, GetTranslationActionVector, GetRotationActionVector,
+ * IsActionDoor, HasAction), Internal/DaggerfallDungeon.cs and
+ * DungeonTextureTables.cs.
  * Copyright (C) 2009-2023 Daggerfall Workshop, MIT License.
+ *
+ * Scene geometry (M2, U2.2): static models go to the batch and the
+ * collision sink; action models, action doors and the flats an action
+ * chain needs become scene objects with stable load ids, their action
+ * records resolved to engine space and to load ids; door faces become
+ * static doors.  See docs/world/dungeons.org.
  */
 
 #include "librefall.h"
+#include "world/lf-scene-geometry-private.h"
+
+#include <math.h>
+#include <string.h>
 
 /* editor flats in TEXTURE.199 */
 #define EDITOR_ENTER_MARKER     (8)
 #define EDITOR_START_MARKER     (10)
 #define FIXED_TREASURE_ARCHIVE  (216)
+
+/* RDBLayout special models */
+#define RED_BRICK_DOOR_MODEL    (72100)
+#define MIN_TAPESTRY_MODEL      (42500)
+#define MAX_TAPESTRY_MODEL      (42571)
+
+/* DFU RdbActionAxes */
+#define AXIS_NEGATIVE_X         (1)
+#define AXIS_POSITIVE_X         (2)
+#define AXIS_NEGATIVE_Y         (3)
+#define AXIS_POSITIVE_Y         (4)
+#define AXIS_NEGATIVE_Z         (5)
+#define AXIS_POSITIVE_Z         (6)
+
+/* AddAction: the ±X/Y/Z action kinds move axis byte * 8 units over
+ * classic duration 50 */
+#define AXIS_KIND_DURATION      (50.0f)
+#define AXIS_KIND_SCALE         (8)
+
+/* classic durations are in 1/20 s (DaggerfallAction.Duration) */
+#define CLASSIC_TICKS_PER_SECOND (20.0f)
+
+/* classic angle units per turn */
+#define CLASSIC_ANGLE_UNITS     (2048.0f)
+
+/* load id offsets of dungeon static doors: flagged so they never meet
+ * an object position (objects use their position, as DFU) */
+#define STATIC_DOOR_OFFSET_FLAG (0x80000000u)
+
+/* side of the trigger box of an action flat whose texture is missing */
+#define FLAT_TRIGGER_SIDE       (0.5f)
+
+/* lock levels by the high nibble of the trigger/lock word (AddActionDoor) */
+static const gint lock_values[16] = {
+	0x00, 0x02, 0x04, 0x06, 0x08, 0x0A, 0x0C, 0x0E,
+	0x10, 0x12, 0x14, 0x19, 0x1E, 0x32, 0x80, 0xFF
+};
+
+/*
+ * BlockBuild:
+ * State of one RDB block while it is laid out: the load id scope and
+ * grid, the block offsets some action targets (links point at offsets
+ * anywhere in the block), and the scene objects created so far with
+ * their raw next offsets.
+ */
+typedef struct {
+	LfRdbBlock  *block;
+	const gchar *scope;
+	guint        grid;
+	GHashTable  *targets;    /* gint32 offset set */
+	GHashTable  *created;    /* gint32 offset -> LfSceneObject * (scene owns) */
+	GArray      *pending;    /* PendingLink */
+} BlockBuild;
+
+typedef struct {
+	gint32 from;
+	gint32 to;
+} PendingLink;
 
 static const gint default_texture_table[LF_DUNGEON_TEXTURE_TABLE_LENGTH] = {
 	119, 120, 122, 123, 124, 168
@@ -59,33 +130,538 @@ model_matrix(
 	lf_transform_multiply(out, &ry, out);
 }
 
+/* the engine position of a flat or light object (centre, not base) */
+static void
+point_position(
+	const LfRdbObject *obj,
+	const gfloat      *origin,
+	gfloat            *engine
+){
+	engine[0] = origin[0] + (gfloat)obj->x_pos * LF_WORLD_SCALE;
+	engine[1] = origin[1] - (gfloat)obj->y_pos * LF_WORLD_SCALE;
+	engine[2] = -(origin[2] + (gfloat)obj->z_pos * LF_WORLD_SCALE);
+}
+
+/* RDBLayout.HasAction */
+static gboolean
+has_action(const LfRdbObject *obj)
+{
+	return obj->resources.model_resource.action_resource.flags != 0;
+}
+
+/* RDBLayout.IsActionDoor */
+static gboolean
+is_action_door(const LfRdbModelReference *ref)
+{
+	if (ref->model_id_num == RED_BRICK_DOOR_MODEL)
+		return FALSE;
+	return g_strcmp0(ref->description, "DOR") == 0 ||
+	       g_strcmp0(ref->description, "DDR") == 0 ||
+	       g_strcmp0(ref->description, "NEW") == 0 ||
+	       g_strcmp0(ref->description, "CAV") == 0;
+}
+
+/* whether a classic action byte is an LfActionKind member (DFU Enum.IsDefined) */
+static gboolean
+is_action_kind(gint value)
+{
+	GEnumClass *klass;
+	gboolean known;
+
+	klass = (GEnumClass *)g_type_class_ref(LF_TYPE_ACTION_KIND);
+	known = g_enum_get_value(klass, value) != NULL;
+	g_type_class_unref(klass);
+	return known;
+}
+
+/* DFU RdbTriggerFlags members; other values mean "none" */
+static guint
+trigger_flags(guint raw)
+{
+	switch (raw) {
+	case 0x01:
+	case 0x02:
+	case 0x03:
+	case 0x05:
+	case 0x06:
+	case 0x08:
+	case 0x09:
+	case 0x0A:
+		return raw;
+	default:
+		return 0;
+	}
+}
+
+/* sets @axis to the unit vector of @v, or zero */
+static void
+set_axis(
+	gfloat       *axis,
+	const gfloat *v
+){
+	gfloat len;
+	guint k;
+
+	len = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+	for (k = 0; k < 3; k++)
+		axis[k] = len > 0.0f ? v[k] / len : 0.0f;
+}
+
+/*
+ * translation_vector:
+ * RDBLayout.GetTranslationActionVector, Unity space (the axis signs are
+ * DFU's: classic X and Z run opposite to Unity's).
+ */
+static void
+translation_vector(
+	gint    axis,
+	gfloat  magnitude,
+	gfloat *v
+){
+	v[0] = 0.0f;
+	v[1] = 0.0f;
+	v[2] = 0.0f;
+	switch (axis) {
+	case AXIS_NEGATIVE_X:
+		v[0] = magnitude;
+		break;
+	case AXIS_NEGATIVE_Y:
+		v[1] = -magnitude;
+		break;
+	case AXIS_NEGATIVE_Z:
+		v[2] = magnitude;
+		break;
+	case AXIS_POSITIVE_X:
+		v[0] = -magnitude;
+		break;
+	case AXIS_POSITIVE_Y:
+		v[1] = magnitude;
+		break;
+	case AXIS_POSITIVE_Z:
+		v[2] = -magnitude;
+		break;
+	default:
+		break;
+	}
+}
+
+/*
+ * set_translation:
+ * Unity world vector -> engine (Z mirrored) unit axis; the magnitude is
+ * kept in Daggerfall units.
+ */
+static void
+set_translation(
+	LfSceneObjectAction *action,
+	gint                 axis,
+	gint                 magnitude
+){
+	gfloat unity[3];
+	gfloat engine[3];
+
+	translation_vector(axis, (gfloat)magnitude, unity);
+	engine[0] = unity[0];
+	engine[1] = unity[1];
+	engine[2] = -unity[2];
+	set_axis(action->axis, engine);
+	action->magnitude = ABS(magnitude);
+}
+
+/*
+ * set_rotation:
+ * RDBLayout.GetRotationActionVector gives local Unity Euler degrees
+ * about one axis (DaggerfallAction turns in Space.Self).  A turn by
+ * angle t about local Unity axis e is a turn by t about the world axis
+ * a = R e (R: the object's Unity rotation) through the object's origin.
+ * Conjugating by the Z mirror S (engine = S unity S) gives a turn by t
+ * about -S a, since S is a reflection.  The angle goes back to classic
+ * units so the record stays in classic terms.
+ */
+static void
+set_rotation(
+	LfSceneObjectAction *action,
+	const gfloat        *euler,
+	const LfTransform   *unity_world
+){
+	gfloat world[3];
+	gfloat engine[3];
+	gfloat degrees;
+	guint idx;
+	guint k;
+
+	degrees = 0.0f;
+	idx = 0;
+	for (k = 0; k < 3; k++) {
+		if (euler[k] != 0.0f) {
+			idx = k;
+			degrees = euler[k];
+			break;
+		}
+	}
+	if (degrees == 0.0f) {
+		memset(action->axis, 0, sizeof(action->axis));
+		action->magnitude = 0;
+		return;
+	}
+
+	/* column idx of the rotation part, signed like the angle */
+	for (k = 0; k < 3; k++)
+		world[k] = unity_world->m[idx * 4 + k] * (degrees < 0.0f ? -1.0f : 1.0f);
+	engine[0] = -world[0];
+	engine[1] = -world[1];
+	engine[2] = world[2];
+	set_axis(action->axis, engine);
+	action->magnitude = (gint)lroundf(fabsf(degrees) * CLASSIC_ANGLE_UNITS / 360.0f);
+}
+
+/*
+ * fill_action:
+ * RDBLayout.AddAction: kind and trigger from the classic bytes
+ * (unknown values mean none), then the movement vector for the
+ * translating and rotating kinds, including DFU's per-model hacks
+ * (TRP axis 13, coffin LID, WHEel).  @unity_world is the object's
+ * Unity-space matrix (rotation axes follow it).
+ */
+static void
+fill_action(
+	LfSceneObjectAction *action,
+	const gchar         *description,
+	gint                 action_byte,
+	gint                 axis_raw,
+	gfloat               duration,
+	gint                 magnitude,
+	gint                 sound_index,
+	guint                trigger_raw,
+	const LfTransform   *unity_world
+){
+	memset(action, 0, sizeof(*action));
+	action->kind = is_action_kind(action_byte) ? (LfActionKind)action_byte : LF_ACTION_KIND_NONE;
+	action->duration = duration / CLASSIC_TICKS_PER_SECOND;
+	action->magnitude = ABS(magnitude);
+	action->sound_index = sound_index > 0 ? sound_index : -1;
+	action->trigger_flags = trigger_flags(trigger_raw);
+
+	switch (action->kind) {
+	case LF_ACTION_KIND_TRANSLATION:
+		set_translation(action, axis_raw, magnitude);
+		break;
+	case LF_ACTION_KIND_POSITIVE_X:
+		set_translation(action, AXIS_POSITIVE_X, axis_raw * AXIS_KIND_SCALE);
+		action->duration = AXIS_KIND_DURATION / CLASSIC_TICKS_PER_SECOND;
+		break;
+	case LF_ACTION_KIND_NEGATIVE_X:
+		set_translation(action, AXIS_NEGATIVE_X, axis_raw * AXIS_KIND_SCALE);
+		action->duration = AXIS_KIND_DURATION / CLASSIC_TICKS_PER_SECOND;
+		break;
+	case LF_ACTION_KIND_POSITIVE_Y:
+		set_translation(action, AXIS_POSITIVE_Y, axis_raw * AXIS_KIND_SCALE);
+		action->duration = AXIS_KIND_DURATION / CLASSIC_TICKS_PER_SECOND;
+		break;
+	case LF_ACTION_KIND_NEGATIVE_Y:
+		set_translation(action, AXIS_NEGATIVE_Y, axis_raw * AXIS_KIND_SCALE);
+		action->duration = AXIS_KIND_DURATION / CLASSIC_TICKS_PER_SECOND;
+		break;
+	case LF_ACTION_KIND_POSITIVE_Z:
+		set_translation(action, AXIS_POSITIVE_Z, axis_raw * AXIS_KIND_SCALE);
+		action->duration = AXIS_KIND_DURATION / CLASSIC_TICKS_PER_SECOND;
+		break;
+	case LF_ACTION_KIND_NEGATIVE_Z:
+		set_translation(action, AXIS_NEGATIVE_Z, axis_raw * AXIS_KIND_SCALE);
+		action->duration = AXIS_KIND_DURATION / CLASSIC_TICKS_PER_SECOND;
+		break;
+	case LF_ACTION_KIND_ROTATION: {
+		gfloat euler[3];
+		gfloat amount;
+		gint axis;
+
+		/* GetRotationActionVector, with its TRP special case */
+		axis = axis_raw;
+		amount = (gfloat)magnitude;
+		if (axis_raw == 13 && g_strcmp0(description, "TRP") == 0) {
+			axis = AXIS_NEGATIVE_X;
+			amount = 400.0f;
+		}
+		euler[0] = 0.0f;
+		euler[1] = 0.0f;
+		euler[2] = 0.0f;
+		switch (axis) {
+		case AXIS_NEGATIVE_X:
+			euler[0] = -amount;
+			break;
+		case AXIS_NEGATIVE_Y:
+			euler[1] = -amount;
+			break;
+		case AXIS_NEGATIVE_Z:
+			euler[2] = -amount;
+			break;
+		case AXIS_POSITIVE_X:
+			euler[0] = amount;
+			break;
+		case AXIS_POSITIVE_Y:
+			euler[1] = amount;
+			break;
+		case AXIS_POSITIVE_Z:
+			euler[2] = amount;
+			break;
+		default:
+			break;
+		}
+		euler[0] /= LF_BLOCKS_ROTATION_DIVISOR;
+		euler[1] /= LF_BLOCKS_ROTATION_DIVISOR;
+		euler[2] /= LF_BLOCKS_ROTATION_DIVISOR;
+
+		/* AddAction's description hacks replace the rotation */
+		if (g_strcmp0(description, "LID") == 0) {
+			euler[0] = 0.0f;
+			euler[1] = 0.0f;
+			euler[2] = -90.0f;
+		} else if (g_strcmp0(description, "WHE") == 0) {
+			euler[0] = 0.0f;
+			euler[1] = -360.0f;
+			euler[2] = 0.0f;
+		}
+		set_rotation(action, euler, unity_world);
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+/* --- per block state --- */
+
+static void
+block_build_init(
+	BlockBuild *bb,
+	LfRdbBlock *block,
+	gint        block_x,
+	gint        block_z
+){
+	const gchar *name;
+	guint root;
+
+	name = lf_rdb_block_get_name(block);
+	bb->block = block;
+	bb->scope = name != NULL ? name : "RDB";
+	/* the grid makes ids unique when a dungeon repeats a block */
+	bb->grid = (((guint)block_x & 0xffffu) << 16) | ((guint)block_z & 0xffffu);
+	bb->targets = g_hash_table_new(g_direct_hash, g_direct_equal);
+	bb->created = g_hash_table_new(g_direct_hash, g_direct_equal);
+	bb->pending = g_array_new(FALSE, FALSE, sizeof(PendingLink));
+
+	/* every offset an action points at (models with an action record,
+	 * flats with an action byte) */
+	for (root = 0; root < lf_rdb_block_get_root_count(block); root++) {
+		const LfRdbObject *objects;
+		guint n;
+		guint i;
+
+		objects = lf_rdb_block_get_objects(block, root, &n);
+		for (i = 0; i < n; i++) {
+			gint32 next;
+
+			next = -1;
+			if (objects[i].type == LF_RDB_RESOURCE_TYPE_MODEL && has_action(&objects[i]))
+				next = objects[i].resources.model_resource.action_resource.next_object_offset;
+			else if (objects[i].type == LF_RDB_RESOURCE_TYPE_FLAT &&
+			         objects[i].resources.flat_resource.action > 0)
+				next = objects[i].resources.flat_resource.next_object_offset;
+			if (next >= 0)
+				g_hash_table_add(bb->targets, GINT_TO_POINTER(next));
+		}
+	}
+}
+
+static void
+block_build_clear(BlockBuild *bb)
+{
+	g_hash_table_unref(bb->targets);
+	g_hash_table_unref(bb->created);
+	g_array_unref(bb->pending);
+}
+
+/* the load id of the block object at @offset */
+static guint64
+object_load_id(
+	BlockBuild *bb,
+	gint32      offset
+){
+	return lf_scene_object_make_load_id(bb->scope, bb->grid, (guint32)offset);
+}
+
+/*
+ * register_object:
+ * Adds a created object to the scene and remembers it for linking;
+ * @next is the raw offset its action targets (negative for none).
+ */
+static void
+register_object(
+	LfScene       *scene,
+	BlockBuild    *bb,
+	gint32         offset,
+	LfSceneObject *object,
+	gint32         next
+){
+	lf_scene_add_object(scene, object);
+	g_hash_table_insert(bb->created, GINT_TO_POINTER(offset), object);
+	if (next >= 0) {
+		PendingLink link;
+
+		link.from = offset;
+		link.to = next;
+		g_array_append_val(bb->pending, link);
+	}
+}
+
+/*
+ * resolve_links:
+ * DaggerfallDungeon links actions through the block's action link
+ * dictionary: next/previous offsets become the targets' load ids.  A
+ * link to an object that is not linkable (DFU never put it in the
+ * dictionary) stays 0.  The previous link of a target is set by its
+ * first source (DFU: first match wins).
+ */
+static void
+resolve_links(BlockBuild *bb)
+{
+	guint i;
+
+	for (i = 0; i < bb->pending->len; i++) {
+		PendingLink *link;
+		LfSceneObject *from;
+		LfSceneObject *to;
+		const LfSceneObjectAction *current;
+		LfSceneObjectAction action;
+
+		link = &g_array_index(bb->pending, PendingLink, i);
+		from = (LfSceneObject *)g_hash_table_lookup(bb->created, GINT_TO_POINTER(link->from));
+		to = (LfSceneObject *)g_hash_table_lookup(bb->created, GINT_TO_POINTER(link->to));
+		if (from == NULL || to == NULL || from == to)
+			continue;
+
+		current = lf_scene_object_get_action(from);
+		if (current == NULL)
+			continue;
+		action = *current;
+		action.next_load_id = lf_scene_object_get_load_id(to);
+		lf_scene_object_set_action(from, &action);
+
+		current = lf_scene_object_get_action(to);
+		if (current != NULL && current->previous_load_id == LF_SCENE_OBJECT_LOAD_ID_NONE) {
+			action = *current;
+			action.previous_load_id = lf_scene_object_get_load_id(from);
+			lf_scene_object_set_action(to, &action);
+		}
+	}
+}
+
+/* --- models --- */
+
+/* the action record of an RDB model (RDBLayout.AddActionModelHelper) */
+static void
+model_action(
+	const LfRdbObject         *obj,
+	const LfRdbModelReference *ref,
+	const LfTransform         *unity_world,
+	LfSceneObjectAction       *action
+){
+	const LfRdbModelResource *model;
+
+	model = &obj->resources.model_resource;
+	fill_action(action, ref->description, model->action_resource.flags,
+	            (gint)model->action_resource.axis, (gfloat)model->action_resource.duration,
+	            (gint)model->action_resource.magnitude, (gint)model->sound_index,
+	            model->trigger_flag_starting_lock, unity_world);
+}
+
+/*
+ * add_action_door:
+ * RDBLayout.AddActionDoor: a DOOR scene object at the model matrix,
+ * locked by the high nibble of the trigger/lock word; with an action
+ * record of its own it also carries the action (and can be linked).
+ */
+static gboolean
+add_action_door(
+	LfScene                   *scene,
+	BlockBuild                *bb,
+	const LfRdbObject         *obj,
+	const LfRdbModelReference *ref,
+	const LfTransform         *unity_world,
+	GError                   **error
+){
+	g_autoptr(LfSceneObject) object = NULL;
+	LfSceneObjectDoor door;
+	LfTransform engine;
+	gint32 next;
+
+	lf_transform_from_unity(unity_world, &engine);
+	object = lf_scene_geometry_new_model_object(scene, LF_SCENE_OBJECT_KIND_DOOR,
+	                                            ref->model_id_num,
+	                                            object_load_id(bb, obj->position),
+	                                            &engine, error);
+	if (object == NULL)
+		return FALSE;
+
+	door.lock_level = lock_values[(obj->resources.model_resource.trigger_flag_starting_lock >> 4) &
+	                              0x0fu];
+	door.start_lock_level = door.lock_level;
+	door.open_angle = LF_ACTION_DOOR_OPEN_ANGLE;
+	door.open_duration = LF_ACTION_DOOR_OPEN_DURATION;
+	door.hinge[0] = engine.m[12];
+	door.hinge[1] = engine.m[13];
+	door.hinge[2] = engine.m[14];
+	lf_scene_object_set_door(object, &door);
+
+	next = -1;
+	if (has_action(obj)) {
+		LfSceneObjectAction action;
+
+		model_action(obj, ref, unity_world, &action);
+		lf_scene_object_set_action(object, &action);
+		next = obj->resources.model_resource.action_resource.next_object_offset;
+	}
+	register_object(scene, bb, obj->position, object, next);
+	return TRUE;
+}
+
+/*
+ * add_model:
+ * RDBLayout.AddModels + AddActionDoors for one model object: exit doors
+ * only in the starting block, action doors and models with an action
+ * record as scene objects, everything else static (exit doors and
+ * tapestries drawn without collision, as DFU gives them no collider).
+ * Door faces of every non action door model become static doors.
+ */
 static gboolean
 add_model(
 	LfScene            *scene,
-	LfRdbBlock         *block,
+	BlockBuild         *bb,
 	const LfRdbObject  *obj,
 	const LfTransform  *origin,
 	gboolean            starting_block,
 	GError            **error
 ){
 	const LfRdbModelReference *refs;
+	const LfRdbModelReference *ref;
 	guint n_refs;
 	guint index;
 	guint32 model_id;
 	LfTransform local;
 	LfTransform engine;
-	g_autoptr(GrlMatrix) matrix = NULL;
+	LfMesh *mesh;
+	gboolean collide;
 
-	refs = lf_rdb_block_get_model_references(block, &n_refs);
+	refs = lf_rdb_block_get_model_references(bb->block, &n_refs);
 	index = obj->resources.model_resource.model_index;
 	if (index >= n_refs) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "%s: model reference %u out of range",
-		            lf_rdb_block_get_name(block), index);
+		            lf_rdb_block_get_name(bb->block), index);
 		return FALSE;
 	}
+	ref = &refs[index];
 
-	model_id = refs[index].model_id_num;
+	model_id = ref->model_id_num;
 	if (model_id == 0)
 		return TRUE;
 	if (model_id == LF_DUNGEON_EXIT_DOOR_MODEL && !starting_block)
@@ -93,14 +669,111 @@ add_model(
 
 	model_matrix(obj, &local);
 	lf_transform_multiply(origin, &local, &local);
+
+	if (is_action_door(ref))
+		return add_action_door(scene, bb, obj, ref, &local, error);
+
 	lf_transform_from_unity(&local, &engine);
-	matrix = lf_transform_to_grl(&engine);
-	return lf_model_batch_add_model(lf_scene_get_models(scene), model_id, matrix, 0, error);
+	mesh = lf_assets_get_mesh(lf_scene_get_assets(scene), model_id, error);
+	if (mesh == NULL)
+		return FALSE;
+
+	if (has_action(obj)) {
+		g_autoptr(LfSceneObject) object = NULL;
+		LfSceneObjectAction action;
+
+		object = lf_scene_geometry_new_model_object(scene, LF_SCENE_OBJECT_KIND_ACTION,
+		                                            model_id,
+		                                            object_load_id(bb, obj->position),
+		                                            &engine, error);
+		if (object == NULL)
+			return FALSE;
+		model_action(obj, ref, &local, &action);
+		lf_scene_object_set_action(object, &action);
+		register_object(scene, bb, obj->position, object,
+		                obj->resources.model_resource.action_resource.next_object_offset);
+	} else {
+		collide = model_id != LF_DUNGEON_EXIT_DOOR_MODEL &&
+		          !(model_id >= MIN_TAPESTRY_MODEL && model_id <= MAX_TAPESTRY_MODEL);
+		if (!lf_scene_geometry_add_static_mesh(scene, mesh, model_id, &engine, collide, error))
+			return FALSE;
+	}
+
+	lf_scene_geometry_add_static_doors(scene, mesh, &engine, bb->scope, bb->grid,
+	                                   STATIC_DOOR_OFFSET_FLAG |
+	                                   ((guint32)obj->position << 8),
+	                                   NULL, NULL);
+	return TRUE;
+}
+
+/* --- flats --- */
+
+/*
+ * add_flat_object:
+ * Flats with an action byte (RDBLayout.AddActionFlatHelper) and editor
+ * flats some action targets (teleport destinations; DFU puts every
+ * editor flat in the link dictionary) become model-less ACTION
+ * objects at the flat centre, with the billboard's box as their
+ * trigger volume.  Their action record exists even without an action
+ * (kind none) so links can be stored.
+ */
+static void
+add_flat_object(
+	LfScene            *scene,
+	BlockBuild         *bb,
+	const LfRdbObject  *obj,
+	const gfloat       *engine_centre
+){
+	g_autoptr(LfSceneObject) object = NULL;
+	const LfRdbFlatResource *flat;
+	LfSceneObjectAction action;
+	LfTransform engine;
+	LfTransform unity;
+	gfloat width;
+	gfloat height;
+	gfloat min[3];
+	gfloat max[3];
+	gint32 next;
+
+	flat = &obj->resources.flat_resource;
+	lf_transform_identity(&engine);
+	engine.m[12] = engine_centre[0];
+	engine.m[13] = engine_centre[1];
+	engine.m[14] = engine_centre[2];
+	lf_transform_from_unity(&engine, &unity);
+
+	object = lf_scene_object_new(LF_SCENE_OBJECT_KIND_ACTION, 0,
+	                             object_load_id(bb, obj->position), &engine);
+	if (!lf_assets_get_billboard_size(lf_scene_get_assets(scene), (guint)flat->texture_archive,
+	                                  (guint)flat->texture_record, &width, &height, NULL)) {
+		width = FLAT_TRIGGER_SIDE;
+		height = FLAT_TRIGGER_SIDE;
+	}
+	min[0] = -width / 2.0f;
+	min[1] = -height / 2.0f;
+	min[2] = -width / 2.0f;
+	max[0] = width / 2.0f;
+	max[1] = height / 2.0f;
+	max[2] = width / 2.0f;
+	lf_scene_object_set_local_bounds(object, min, max);
+
+	next = -1;
+	if (flat->action > 0) {
+		/* AddActionFlatHelper passes the magnitude as the axis too */
+		fill_action(&action, "FLT", (gint)flat->action, (gint)flat->magnitude, 0.0f,
+		            (gint)flat->magnitude, (gint)flat->sound_index, (guint)flat->flags, &unity);
+		next = flat->next_object_offset;
+	} else {
+		fill_action(&action, "FLT", 0, 0, 0.0f, 0, 0, 0, &unity);
+	}
+	lf_scene_object_set_action(object, &action);
+	register_object(scene, bb, obj->position, object, next);
 }
 
 static gboolean
 add_flat(
 	LfScene            *scene,
+	BlockBuild         *bb,
 	const LfRdbObject  *obj,
 	const gfloat       *origin,
 	gboolean            starting_block,
@@ -109,13 +782,18 @@ add_flat(
 	gint archive;
 	gint record;
 	gfloat engine[3];
+	gboolean linkable;
 
 	archive = obj->resources.flat_resource.texture_archive;
 	record = obj->resources.flat_resource.texture_record;
+	point_position(obj, origin, engine);
 
-	engine[0] = origin[0] + (gfloat)obj->x_pos * LF_WORLD_SCALE;
-	engine[1] = origin[1] - (gfloat)obj->y_pos * LF_WORLD_SCALE;
-	engine[2] = -(origin[2] + (gfloat)obj->z_pos * LF_WORLD_SCALE);
+	/* action flats and editor flats some action targets are objects too */
+	linkable = obj->resources.flat_resource.action > 0 ||
+	           (archive == LF_CLIMATE_ARCHIVE_EDITOR_FLATS &&
+	            g_hash_table_contains(bb->targets, GINT_TO_POINTER(obj->position)));
+	if (linkable)
+		add_flat_object(scene, bb, obj, engine);
 
 	/* editor flats are invisible markers in game */
 	if (archive == LF_CLIMATE_ARCHIVE_EDITOR_FLATS) {
@@ -138,6 +816,8 @@ add_flat(
 	return lf_scene_add_flat_centered(scene, (guint)archive, (guint)record, engine, error);
 }
 
+/* --- public --- */
+
 gboolean
 lf_dungeon_builder_add_rdb(
 	LfScene               *scene,
@@ -151,10 +831,12 @@ lf_dungeon_builder_add_rdb(
 ){
 	LfBuildOptions defaults;
 	LfTransform origin;
+	BlockBuild bb;
 	gfloat origin_pos[3];
 	const gfloat none[3] = { 0.0f, 0.0f, 0.0f };
 	guint root;
 	gint climate_offset;
+	gboolean ok;
 
 	g_return_val_if_fail(LF_IS_SCENE(scene), FALSE);
 	g_return_val_if_fail(block != NULL, FALSE);
@@ -190,41 +872,38 @@ lf_dungeon_builder_add_rdb(
 	origin_pos[2] = (gfloat)block_z * LF_RDB_SIDE;
 	lf_transform_unity_trs(origin_pos, none, NULL, &origin);
 
-	for (root = 0; root < lf_rdb_block_get_root_count(block); root++) {
+	block_build_init(&bb, block, block_x, block_z);
+	ok = TRUE;
+	for (root = 0; ok && root < lf_rdb_block_get_root_count(block); root++) {
 		const LfRdbObject *objects;
 		guint n;
 		guint i;
 
 		objects = lf_rdb_block_get_objects(block, root, &n);
-		for (i = 0; i < n; i++) {
-			gboolean ok;
-
+		for (i = 0; ok && i < n; i++) {
 			switch (objects[i].type) {
 			case LF_RDB_RESOURCE_TYPE_MODEL:
-				ok = add_model(scene, block, &objects[i], &origin, starting_block, error);
+				ok = add_model(scene, &bb, &objects[i], &origin, starting_block, error);
 				break;
 			case LF_RDB_RESOURCE_TYPE_FLAT:
-				ok = add_flat(scene, &objects[i], origin_pos, starting_block, error);
+				ok = add_flat(scene, &bb, &objects[i], origin_pos, starting_block, error);
 				break;
 			case LF_RDB_RESOURCE_TYPE_LIGHT: {
 				gfloat engine[3];
 
-				engine[0] = origin_pos[0] + (gfloat)objects[i].x_pos * LF_WORLD_SCALE;
-				engine[1] = origin_pos[1] - (gfloat)objects[i].y_pos * LF_WORLD_SCALE;
-				engine[2] = -(origin_pos[2] + (gfloat)objects[i].z_pos * LF_WORLD_SCALE);
+				point_position(&objects[i], origin_pos, engine);
 				lf_scene_add_marker(scene, LF_SCENE_MARKER_LIGHT, engine);
-				ok = TRUE;
 				break;
 			}
 			default:
-				ok = TRUE;
 				break;
 			}
-			if (!ok)
-				return FALSE;
 		}
 	}
-	return TRUE;
+	if (ok)
+		resolve_links(&bb);
+	block_build_clear(&bb);
+	return ok;
 }
 
 gboolean

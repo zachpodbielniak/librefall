@@ -14,15 +14,22 @@
  * Unity space exactly as DFU writes them and converted once with
  * lf_transform_from_unity(); points are converted by negating Z.
  *
+ * Scene geometry (M2, U2.2): every interior model also goes to the
+ * scene's collision sink (ladder model 41409 tagged as a ladder), each
+ * door face becomes an LF_SCENE_OBJECT_KIND_STATIC_DOOR (the way out)
+ * and the action doors (models 9000-9004) become
+ * LF_SCENE_OBJECT_KIND_DOOR scene objects instead of static models.
+ *
  * Left to gameplay systems (see docs/world/interiors.org): furniture
  * actions (shop shelves, bookshelves, house containers), treasure loot
- * piles, ladder behaviour, opening action doors and their save ids,
+ * piles, ladder behaviour, swinging action doors (LfActionSystem),
  * static NPC behaviour and the "closed shop / owned house" rules that
  * hide people, quest NPC setup, real point lights and custom model or
  * flat replacements.
  */
 
 #include "librefall.h"
+#include "world/lf-scene-geometry-private.h"
 
 /* TEXTURE.199 editor flats used by interiors (DFU InteriorMarkerTypes) */
 #define EDITOR_REST             (4)
@@ -31,12 +38,9 @@
 #define EDITOR_LADDER_BOTTOM    (21)
 #define EDITOR_LADDER_TOP       (22)
 
-/* MeshReader.LoadVertices door archives */
-#define DOORS_BUILDING          (74)
-#define DOORS_DUNGEON_ENTER     (56)
-#define DOORS_DUNGEON_RUIN      (331)
-#define DOORS_SCOURG_EXTERIOR   (156)
-#define DOORS_DUNGEON_EXIT      (95)
+/* load id offsets of interior static doors: flagged so they never meet
+ * a door record position (action doors use those, as DFU) */
+#define STATIC_DOOR_OFFSET_FLAG (0x80000000u)
 
 /* IsBadInteriorModel: the only model it ever filters */
 #define BAD_STAIRS_MODEL        (31000)
@@ -174,48 +178,33 @@ record_to_engine(
 	unity_to_engine(unity, engine);
 }
 
+/* the block name used for load ids */
+static const gchar *
+load_scope(LfRmbBlock *block)
+{
+	const gchar *name;
+
+	name = lf_rmb_block_get_name(block);
+	return name != NULL ? name : "RMB";
+}
+
+/*
+ * add_mesh:
+ * A static interior model: drawn and collided with, in the space the
+ * Unity-space matrix @unity_world places it.
+ */
 static gboolean
 add_mesh(
 	LfScene            *scene,
 	LfMesh             *mesh,
+	guint32             model_id,
 	const LfTransform  *unity_world,
 	GError            **error
 ){
 	LfTransform engine;
-	g_autoptr(GrlMatrix) matrix = NULL;
 
 	lf_transform_from_unity(unity_world, &engine);
-	matrix = lf_transform_to_grl(&engine);
-	return lf_model_batch_add_mesh(lf_scene_get_models(scene), mesh, matrix, 0, error);
-}
-
-/*
- * is_door_archive:
- * MeshReader.LoadVertices: climate variants (> 100) are reduced to the
- * base archive, except the ruin entrance and Scourg exterior archives.
- * Ruin entrances only count from record 1 (record 0 is plain stone).
- */
-static gboolean
-is_door_archive(
-	guint archive,
-	guint record
-){
-	guint base;
-
-	base = archive;
-	if (base > 100 && base != DOORS_DUNGEON_RUIN && base != DOORS_SCOURG_EXTERIOR)
-		base = archive - (archive / 100) * 100;
-
-	switch (base) {
-	case DOORS_BUILDING:
-	case DOORS_DUNGEON_ENTER:
-	case DOORS_DUNGEON_EXIT:
-		return TRUE;
-	case DOORS_DUNGEON_RUIN:
-		return record > 0;
-	default:
-		return FALSE;
-	}
+	return lf_scene_geometry_add_static_mesh(scene, mesh, model_id, &engine, TRUE, error);
 }
 
 /*
@@ -224,14 +213,20 @@ is_door_archive(
  * the midpoint of the face's points 0 and 2 in model space
  * (GameObjectHelper.GetStaticDoors), carried into the interior by the
  * model matrix.  Interior static doors lead outside, so they are
- * recorded as enter markers.
+ * recorded as enter markers and become static door scene objects
+ * without a building key (lf_world_exit_interior() uses them).
  */
 static void
 add_static_doors(
 	LfScene            *scene,
+	LfRmbBlock         *block,
+	guint               building,
+	guint               model_index,
 	LfMesh             *mesh,
 	const LfTransform  *unity_world
 ){
+	LfTransform engine;
+	LfStaticDoorType type;
 	guint s;
 
 	for (s = 0; s < lf_mesh_get_submesh_count(mesh); s++) {
@@ -245,7 +240,7 @@ add_static_doors(
 		guint f;
 
 		lf_mesh_get_submesh_texture(mesh, s, &archive, &record);
-		if (!is_door_archive(archive, record))
+		if (!lf_scene_geometry_door_type(archive, record, &type))
 			continue;
 
 		pts = lf_mesh_get_submesh_points(mesh, s, &n_points);
@@ -254,7 +249,7 @@ add_static_doors(
 		for (f = 0; f < n_faces; f++) {
 			gfloat centre[3];
 			gfloat world[3];
-			gfloat engine[3];
+			gfloat engine_pos[3];
 
 			if (faces[f] >= 3 && first + faces[f] <= n_points) {
 				const LfMeshPoint *p0;
@@ -266,12 +261,17 @@ add_static_doors(
 				centre[1] = -(p0->y + p2->y) / 2.0f * LF_WORLD_SCALE;
 				centre[2] = (p0->z + p2->z) / 2.0f * LF_WORLD_SCALE;
 				lf_transform_apply(unity_world, centre, world);
-				unity_to_engine(world, engine);
-				lf_scene_add_marker(scene, LF_SCENE_MARKER_ENTER, engine);
+				unity_to_engine(world, engine_pos);
+				lf_scene_add_marker(scene, LF_SCENE_MARKER_ENTER, engine_pos);
 			}
 			first += faces[f];
 		}
 	}
+
+	lf_transform_from_unity(unity_world, &engine);
+	lf_scene_geometry_add_static_doors(scene, mesh, &engine, load_scope(block), building,
+	                                   STATIC_DOOR_OFFSET_FLAG | ((guint32)model_index << 8),
+	                                   NULL, NULL);
 }
 
 /* --- models (AddModels) --- */
@@ -334,9 +334,9 @@ add_models(
 		scl[2] = obj->z_scale == 0.0f ? 1.0f : obj->z_scale;
 		lf_transform_unity_trs(pos, rot, scl, &local);
 
-		if (!add_mesh(scene, mesh, &local, error))
+		if (!add_mesh(scene, mesh, obj->model_id_num, &local, error))
 			return FALSE;
-		add_static_doors(scene, mesh, &local);
+		add_static_doors(scene, block, building, m, mesh, &local);
 	}
 	return TRUE;
 }
@@ -511,6 +511,15 @@ add_people(
 
 /* --- action doors (AddActionDoors) --- */
 
+/*
+ * add_action_doors:
+ * Each door record becomes an LF_SCENE_OBJECT_KIND_DOOR scene object
+ * (drawn on its own, swung by LfActionSystem) with the door marker at
+ * its hinge.  The load id follows DFU (block position + record
+ * position): lf_scene_object_make_load_id (block, building, record
+ * position).  Interior doors start unlocked; locking by building rules
+ * is a later gameplay system.
+ */
 static gboolean
 add_action_doors(
 	LfScene     *scene,
@@ -519,26 +528,24 @@ add_action_doors(
 	GError     **error
 ){
 	const LfRmbDoorRecord *doors;
-	LfAssets *assets;
 	guint n_doors;
 	guint i;
 
-	assets = lf_scene_get_assets(scene);
 	doors = lf_rmb_block_get_doors(block, building, LF_RMB_BLOCK_PART_INTERIOR, &n_doors);
 	for (i = 0; i < n_doors; i++) {
-		LfMesh *mesh;
+		g_autoptr(LfSceneObject) object = NULL;
+		LfSceneObjectDoor door;
 		guint32 model_id;
 		gfloat pos[3];
 		gfloat rot[3];
 		gfloat engine[3];
 		LfTransform local;
+		LfTransform placed;
+		guint64 load_id;
 
 		/* 9000-9004; identical doors exist at 910x..980x but with
 		 * different origins, so DFU sticks to this range */
 		model_id = (guint32)(LF_INTERIOR_ACTION_DOOR_MODEL + doors[i].door_model_index % 5);
-		mesh = lf_assets_get_mesh(assets, model_id, error);
-		if (mesh == NULL)
-			return FALSE;
 
 		pos[0] = (gfloat)doors[i].x_pos * LF_WORLD_SCALE;
 		pos[1] = -(gfloat)doors[i].y_pos * LF_WORLD_SCALE;
@@ -547,10 +554,26 @@ add_action_doors(
 		rot[1] = -(gfloat)doors[i].y_rotation / LF_BLOCKS_ROTATION_DIVISOR;
 		rot[2] = 0.0f;
 		lf_transform_unity_trs(pos, rot, NULL, &local);
+		lf_transform_from_unity(&local, &placed);
 
-		if (!add_mesh(scene, mesh, &local, error))
+		load_id = lf_scene_object_make_load_id(load_scope(block), building,
+		                                       (guint32)doors[i].position);
+		object = lf_scene_geometry_new_model_object(scene, LF_SCENE_OBJECT_KIND_DOOR,
+		                                            model_id, load_id, &placed, error);
+		if (object == NULL)
 			return FALSE;
+
 		unity_to_engine(pos, engine);
+		door.lock_level = 0;
+		door.start_lock_level = 0;
+		door.open_angle = LF_ACTION_DOOR_OPEN_ANGLE;
+		door.open_duration = LF_ACTION_DOOR_OPEN_DURATION;
+		door.hinge[0] = engine[0];
+		door.hinge[1] = engine[1];
+		door.hinge[2] = engine[2];
+		lf_scene_object_set_door(object, &door);
+		lf_scene_add_object(scene, object);
+
 		lf_scene_add_marker(scene, LF_SCENE_MARKER_DOOR, engine);
 	}
 	return TRUE;

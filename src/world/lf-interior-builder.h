@@ -123,8 +123,12 @@ GType lf_building_type_get_type(void) G_GNUC_CONST;
  * - interior models placed by T(position) R(-rotation / divisor) S,
  *   props (object type 3) lifted to their lowest vertex, the known bad
  *   models of a few classic blocks filtered out;
+ * - every model also in the scene's collision sink (the ladder model
+ *   41409 tagged %LF_COLLISION_TAG_LADDER);
  * - the door faces of those models (texture archive 74 and the dungeon
- *   door archives) as %LF_SCENE_MARKER_ENTER at each door's centre;
+ *   door archives) as %LF_SCENE_MARKER_ENTER at each door's centre and
+ *   as %LF_SCENE_OBJECT_KIND_STATIC_DOOR objects without a building key
+ *   (the way out);
  * - interior flats standing on their position; editor flats (TEXTURE.199)
  *   are not drawn but become markers at the billboard centre: enter
  *   (199.8) %LF_SCENE_MARKER_START, rest (199.4) %LF_SCENE_MARKER_REST
@@ -133,7 +137,10 @@ GType lf_building_type_get_type(void) G_GNUC_CONST;
  *   light flats (TEXTURE.210) add %LF_SCENE_MARKER_LIGHT with DFU's
  *   per-record light offset;
  * - people as static billboards (no NPC behaviour);
- * - action doors (models 9000-9004) with %LF_SCENE_MARKER_DOOR;
+ * - action doors (models 9000-9004) as %LF_SCENE_OBJECT_KIND_DOOR scene
+ *   objects (not in the static batch) with %LF_SCENE_MARKER_DOOR at the
+ *   hinge; load id lf_scene_object_make_load_id (block name, @building,
+ *   door record position);
  * - section 3 spawn points as %LF_SCENE_MARKER_SPAWN.
  *
  * Interiors swap textures for @options' climate but always for summer:

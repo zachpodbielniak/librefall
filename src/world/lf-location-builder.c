@@ -11,10 +11,19 @@
  * All placement math is done in Unity space exactly as DFU writes it,
  * then converted once with lf_transform_from_unity() (models) or by
  * negating Z (points); see docs/world/coordinates.org.
+ *
+ * Scene geometry (M2, U2.2): every model and the ground plane also go
+ * to the scene's collision sink, and every door face becomes an
+ * LF_SCENE_OBJECT_KIND_STATIC_DOOR; building doors carry the
+ * LfBuildingKey (layout x, layout y, record, door index) DFU builds with
+ * BuildingDirectory.MakeBuildingKey (RMBLayout.CreateBaseGameObject).
  */
 
 #include "librefall.h"
 #include "formats/lf-mesh-private.h"
+#include "world/lf-scene-geometry-private.h"
+
+#include <string.h>
 
 /* RMBLayout offsets, Daggerfall units */
 #define PROPS_OFFSET_Y          (-4.0f)
@@ -67,23 +76,72 @@ unity_to_engine(
 	engine[2] = -unity[2];
 }
 
+/* RMB blocks hold at most 32 building records (BlocksFile) */
+#define MAX_RECORDS (32)
+
+/* record index of block props in load ids (buildings use their subrecord) */
+#define PROPS_RECORD (0xffffu)
+
+/*
+ * BlockContext:
+ * What load ids and building keys of one block need: the scope string
+ * fed to lf_scene_object_make_load_id() (block name, prefixed with the
+ * location when the whole location is built), the layout position, and
+ * the running door index of every building record.
+ */
+typedef struct {
+	const gchar *scope;
+	gint         layout_x;
+	gint         layout_y;
+	guint        door_counters[MAX_RECORDS];
+} BlockContext;
+
+/* layout position and record packed into a load id record index */
+static guint
+load_record(
+	const BlockContext *ctx,
+	guint               record
+){
+	return (((guint)ctx->layout_x & 0xffu) << 24) | (((guint)ctx->layout_y & 0xffu) << 16) |
+	       (record & 0xffffu);
+}
+
 /*
  * add_model:
- * Places a model whose Unity-space world matrix is @unity_world.
+ * Places a model whose Unity-space world matrix is @unity_world: drawn,
+ * collided with, and its door faces turned into static doors.  Doors of
+ * building record @record get its building key; props pass record 0
+ * like DFU (RMBLayout.AddProps reads doors with record index 0).
  */
 static gboolean
 add_model(
 	LfScene            *scene,
+	BlockContext       *ctx,
 	guint32             model_id,
+	guint               record,
+	guint               load_record_index,
+	guint               model_index,
 	const LfTransform  *unity_world,
 	GError            **error
 ){
 	LfTransform engine;
-	g_autoptr(GrlMatrix) matrix = NULL;
+	LfBuildingKey key;
+	LfMesh *mesh;
 
 	lf_transform_from_unity(unity_world, &engine);
-	matrix = lf_transform_to_grl(&engine);
-	return lf_model_batch_add_model(lf_scene_get_models(scene), model_id, matrix, 0, error);
+	mesh = lf_scene_geometry_add_static_model(scene, model_id, &engine, TRUE, error);
+	if (mesh == NULL)
+		return FALSE;
+
+	key.block_x = (guint)ctx->layout_x;
+	key.block_y = (guint)ctx->layout_y;
+	key.record = record;
+	key.door_index = 0;
+	lf_scene_geometry_add_static_doors(scene, mesh, &engine, ctx->scope,
+	                                   load_record(ctx, load_record_index),
+	                                   (guint32)model_index << 8, &key,
+	                                   &ctx->door_counters[record % MAX_RECORDS]);
+	return TRUE;
 }
 
 /* scale vector of a model record: zero means 1 (RMBLayout.GetModelScaleVector) */
@@ -113,6 +171,7 @@ static gboolean
 add_models(
 	LfScene            *scene,
 	LfRmbBlock         *block,
+	BlockContext       *ctx,
 	const LfTransform  *origin,
 	GError            **error
 ){
@@ -153,7 +212,7 @@ add_models(
 			lf_transform_unity_trs(pos, rot, scl, &local);
 			lf_transform_multiply(&sub, &local, &local);
 
-			if (!add_model(scene, models[m].model_id_num, &local, error))
+			if (!add_model(scene, ctx, models[m].model_id_num, s, s, m, &local, error))
 				return FALSE;
 		}
 	}
@@ -164,6 +223,7 @@ static gboolean
 add_props(
 	LfScene            *scene,
 	LfRmbBlock         *block,
+	BlockContext       *ctx,
 	const LfTransform  *origin,
 	GError            **error
 ){
@@ -186,7 +246,7 @@ add_props(
 		lf_transform_unity_trs(pos, rot, scl, &local);
 		lf_transform_multiply(origin, &local, &local);
 
-		if (!add_model(scene, props[i].model_id_num, &local, error))
+		if (!add_model(scene, ctx, props[i].model_id_num, 0, PROPS_RECORD, i, &local, error))
 			return FALSE;
 	}
 	return TRUE;
@@ -386,7 +446,7 @@ add_ground(
 ){
 	const LfRmbGroundTile *tiles;
 	g_autoptr(LfMesh) mesh = NULL;
-	g_autoptr(GrlMatrix) matrix = NULL;
+	LfTransform engine;
 	guint archive;
 	guint n;
 	guint x;
@@ -442,29 +502,37 @@ add_ground(
 		}
 	}
 
-	/* the ground plane sits at the block origin, Unity Z mapped to -Z */
-	matrix = grl_matrix_new_translate(origin[0], origin[1], -origin[2]);
-	return lf_model_batch_add_mesh(lf_scene_get_models(scene), mesh, matrix, 0, error);
+	/* the ground plane sits at the block origin, Unity Z mapped to -Z;
+	 * it is walked on, so it collides too */
+	lf_transform_identity(&engine);
+	engine.m[12] = origin[0];
+	engine.m[13] = origin[1];
+	engine.m[14] = -origin[2];
+	return lf_scene_geometry_add_static_mesh(scene, mesh, 0, &engine, TRUE, error);
 }
 
 /* --- public --- */
 
-gboolean
-lf_location_builder_add_rmb(
+/*
+ * add_rmb:
+ * lf_location_builder_add_rmb() with the load id scope chosen by the
+ * caller (the block name alone, or prefixed with the location).
+ */
+static gboolean
+add_rmb(
 	LfScene               *scene,
 	LfRmbBlock            *block,
 	gint                   layout_x,
 	gint                   layout_y,
 	const LfBuildOptions  *options,
+	const gchar           *scope,
 	GError               **error
 ){
 	LfBuildOptions defaults;
 	LfTransform origin;
+	BlockContext ctx;
 	gfloat origin_pos[3];
 	const gfloat no_rotation[3] = { 0.0f, 0.0f, 0.0f };
-
-	g_return_val_if_fail(LF_IS_SCENE(scene), FALSE);
-	g_return_val_if_fail(block != NULL, FALSE);
 
 	if (options == NULL) {
 		lf_build_options_init(&defaults);
@@ -480,9 +548,14 @@ lf_location_builder_add_rmb(
 	origin_pos[2] = (gfloat)layout_y * LF_RMB_SIDE;
 	lf_transform_unity_trs(origin_pos, no_rotation, NULL, &origin);
 
-	if (!add_models(scene, block, &origin, error))
+	memset(&ctx, 0, sizeof(ctx));
+	ctx.scope = scope;
+	ctx.layout_x = layout_x;
+	ctx.layout_y = layout_y;
+
+	if (!add_models(scene, block, &ctx, &origin, error))
 		return FALSE;
-	if (!add_props(scene, block, &origin, error))
+	if (!add_props(scene, block, &ctx, &origin, error))
 		return FALSE;
 	if (!add_flats(scene, block, origin_pos, options, error))
 		return FALSE;
@@ -491,6 +564,25 @@ lf_location_builder_add_rmb(
 	if (options->ground && !add_ground(scene, block, origin_pos, options, error))
 		return FALSE;
 	return TRUE;
+}
+
+gboolean
+lf_location_builder_add_rmb(
+	LfScene               *scene,
+	LfRmbBlock            *block,
+	gint                   layout_x,
+	gint                   layout_y,
+	const LfBuildOptions  *options,
+	GError               **error
+){
+	const gchar *name;
+
+	g_return_val_if_fail(LF_IS_SCENE(scene), FALSE);
+	g_return_val_if_fail(block != NULL, FALSE);
+
+	name = lf_rmb_block_get_name(block);
+	return add_rmb(scene, block, layout_x, layout_y, options, name != NULL ? name : "RMB",
+	               error);
 }
 
 gboolean
@@ -528,6 +620,7 @@ lf_location_builder_build(
 			const gchar *name;
 			guint index;
 			g_autoptr(LfRmbBlock) block = NULL;
+			g_autofree gchar *scope = NULL;
 
 			raw = lf_location_get_block_name(location, x, y);
 			name = raw != NULL ? lf_blocks_file_check_name(blocks, raw) : NULL;
@@ -541,7 +634,12 @@ lf_location_builder_build(
 			block = lf_blocks_file_get_rmb(blocks, index, error);
 			if (block == NULL)
 				return FALSE;
-			if (!lf_location_builder_add_rmb(scene, block, (gint)x, (gint)y, options, error))
+
+			/* the same block appears in many locations: the location
+			 * scopes the load ids so streamed neighbours never share one */
+			scope = g_strdup_printf("%u:%u:%s", lf_location_get_region_index(location),
+			                        lf_location_get_location_index(location), name);
+			if (!add_rmb(scene, block, (gint)x, (gint)y, options, scope, error))
 				return FALSE;
 		}
 	}

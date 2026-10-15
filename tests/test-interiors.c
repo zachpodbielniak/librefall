@@ -163,6 +163,7 @@ test_models(
 	gconstpointer  data
 ){
 	LfBuildOptions options;
+	LfSceneObject *door;
 	gfloat min[3];
 	gfloat max[3];
 	gfloat half;
@@ -172,9 +173,10 @@ test_models(
 	lf_build_options_init(&options);
 	build_default(f, &options);
 
-	/* four models of one quad each; 31000 was filtered */
-	g_assert_cmpuint(lf_model_batch_get_triangle_count(lf_scene_get_models(f->scene)), ==, 8);
-	g_assert_cmpuint(lf_model_batch_get_material_count(lf_scene_get_models(f->scene)), ==, 4);
+	/* three static models of one quad each (31000 was filtered); the
+	 * action door is a scene object, drawn outside the static batch */
+	g_assert_cmpuint(lf_model_batch_get_triangle_count(lf_scene_get_models(f->scene)), ==, 6);
+	g_assert_cmpuint(lf_model_batch_get_material_count(lf_scene_get_models(f->scene)), ==, 3);
 
 	/* 1000 at (100, -40, 200): Unity (100s, 40s, 200s), 10 x 10 quad */
 	chunk_bounds(f, 210, 1, min, max);
@@ -198,7 +200,12 @@ test_models(
 	/* action door 9000 + 6 % 5 = 9001 at (128, 0, 256), Unity Euler Y
 	 * -45: x' = (x - z) / sqrt2, z' = (x + z) / sqrt2 */
 	half = 10.0f / (gfloat)G_SQRT2 * S;
-	chunk_bounds(f, 210, 2, min, max);
+	g_assert_cmpint(material_of(f, 210, 2), ==, -1);
+	door = lf_scene_get_object(f->scene, lf_scene_get_object_count(f->scene) - 1);
+	g_assert_nonnull(door);
+	g_assert_cmpint(lf_scene_object_get_kind(door), ==, LF_SCENE_OBJECT_KIND_DOOR);
+	g_assert_cmpuint(lf_scene_object_get_model_id(door), ==, 9001);
+	lf_scene_object_get_world_bounds(door, min, max);
 	assert_vec(min, 128.0f * S - half, 0.0f, -(256.0f * S + 2.0f * half));
 	assert_vec(max, 128.0f * S + half, 0.0f, -256.0f * S);
 }

@@ -73,6 +73,41 @@ lf_tb_rdb(
 GBytes *
 lf_tb_rmb_interior(gboolean enter_marker);
 
+/*
+ * LfTbRdbObject:
+ * Indices of the objects lf_tb_rdb_actions() writes, in list order (one
+ * root, offsets in object order).
+ */
+typedef enum {
+	LF_TB_RDB_FLOOR,          /* model 1000, static, at the origin */
+	LF_TB_RDB_DOOR,           /* "DOR" 9001 at (100, 0, 0), y rot 512, lock nibble 3 */
+	LF_TB_RDB_MOVER,          /* 1000, translation axis 1 (classic -X), magnitude 64,
+	                           * duration 40, sound 5, trigger 2, next = SPINNER */
+	LF_TB_RDB_SPINNER,        /* 1000 at (0, -64, 300), y rot 512, rotation axis 6
+	                           * (+Z), magnitude 512, duration 20, next = TARGET */
+	LF_TB_RDB_TARGET,         /* editor flat 199.11 at (50, -20, 60), only a target */
+	LF_TB_RDB_TEXT_FLAT,      /* flat 210.1 at (10, -30, 10), action 0x0B, flags 2 */
+	LF_TB_RDB_EXIT,           /* 70300 (door face TEXTURE.095) at (0, 0, 200) */
+	LF_TB_RDB_TAPESTRY,       /* 42500 at (400, 0, 0) */
+	LF_TB_RDB_LADDER,         /* 41409 at (600, 0, 0) */
+	LF_TB_RDB_LOCKED_ACTION,  /* "DOR" 9001 at (800, 0, 0) with action 0x12 (open
+	                           * door), no target */
+	LF_TB_RDB_N_OBJECTS
+} LfTbRdbObject;
+
+/*
+ * lf_tb_rdb_actions:
+ * One root holding the LfTbRdbObject list.  Model references: 0 = 1000,
+ * 1 = 9001 "DOR", 2 = 1000 (for actions), 3 = 70300, 4 = 42500,
+ * 5 = 41409.  Object i sits at block offset lf_tb_rdb_actions_offset(i).
+ */
+GBytes *
+lf_tb_rdb_actions(void);
+
+/* block offset of object @index of lf_tb_rdb_actions() */
+gint32
+lf_tb_rdb_actions_offset(guint index);
+
 G_END_DECLS
 
 #endif /* LF_TEST_BLOCKS_H */

@@ -6,11 +6,14 @@
  *
  * A plain data holder, complete in the M2 contract (U2.0) so the
  * physics, world and interaction units can build fixtures without
- * waiting for the builders (U2.2) that create these from blocks.
+ * waiting for the builders (U2.2) that create these from blocks.  U2.2
+ * added the static door record (Daggerfall Unity `StaticDoor`) and the
+ * world-space helpers.
  */
 
 #include "librefall.h"
 
+#include <math.h>
 #include <string.h>
 
 /* FNV-1a 64-bit parameters */
@@ -31,11 +34,18 @@ struct _LfSceneObject {
 	LfSceneObjectAction  action;
 	LfSceneObjectDoor    door;
 	LfBuildingKey        building;
+	LfSceneObjectStaticDoor static_door;
 	gboolean             has_action;
 	gboolean             has_door;
 	gboolean             has_building;
+	gboolean             has_static_door;
 	gboolean             open;
 };
+
+G_DEFINE_ENUM_TYPE(LfStaticDoorType, lf_static_door_type,
+	G_DEFINE_ENUM_VALUE(LF_STATIC_DOOR_TYPE_BUILDING, "building"),
+	G_DEFINE_ENUM_VALUE(LF_STATIC_DOOR_TYPE_DUNGEON_ENTRANCE, "dungeon-entrance"),
+	G_DEFINE_ENUM_VALUE(LF_STATIC_DOOR_TYPE_DUNGEON_EXIT, "dungeon-exit"))
 
 G_DEFINE_FINAL_TYPE(LfSceneObject, lf_scene_object, G_TYPE_OBJECT)
 
@@ -318,6 +328,103 @@ lf_scene_object_get_building(LfSceneObject *self)
 	g_return_val_if_fail(LF_IS_SCENE_OBJECT(self), NULL);
 
 	return self->has_building ? &self->building : NULL;
+}
+
+void
+lf_scene_object_set_static_door(
+	LfSceneObject                 *self,
+	const LfSceneObjectStaticDoor *door
+){
+	g_return_if_fail(LF_IS_SCENE_OBJECT(self));
+
+	self->has_static_door = door != NULL;
+	if (door != NULL)
+		self->static_door = *door;
+}
+
+const LfSceneObjectStaticDoor *
+lf_scene_object_get_static_door(LfSceneObject *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE_OBJECT(self), NULL);
+
+	return self->has_static_door ? &self->static_door : NULL;
+}
+
+/*
+ * lf_scene_object_get_static_door_world:
+ * The centre goes through the full affine transform; the normal only
+ * through its 3x3 part (rotation and scale), then is renormalized so a
+ * scaled building still gives a unit normal.
+ */
+gboolean
+lf_scene_object_get_static_door_world(
+	LfSceneObject *self,
+	gfloat        *centre,
+	gfloat        *normal
+){
+	const gfloat *m;
+	const gfloat *n;
+	gfloat out[3];
+	gfloat len;
+
+	g_return_val_if_fail(LF_IS_SCENE_OBJECT(self), FALSE);
+
+	if (!self->has_static_door)
+		return FALSE;
+
+	if (centre != NULL)
+		lf_transform_apply(&self->transform, self->static_door.centre, centre);
+
+	if (normal != NULL) {
+		m = self->transform.m;
+		n = self->static_door.normal;
+		out[0] = m[0] * n[0] + m[4] * n[1] + m[8] * n[2];
+		out[1] = m[1] * n[0] + m[5] * n[1] + m[9] * n[2];
+		out[2] = m[2] * n[0] + m[6] * n[1] + m[10] * n[2];
+		len = sqrtf(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
+		if (len > 0.0f) {
+			out[0] /= len;
+			out[1] /= len;
+			out[2] /= len;
+		}
+		memcpy(normal, out, sizeof(out));
+	}
+	return TRUE;
+}
+
+/*
+ * lf_scene_object_get_world_bounds:
+ * Transforms the eight corners of the local box; with only translation
+ * and rotation about Y (most placements) this is tight enough for
+ * culling and scene bounds.
+ */
+void
+lf_scene_object_get_world_bounds(
+	LfSceneObject *self,
+	gfloat        *min,
+	gfloat        *max
+){
+	guint c;
+	guint k;
+
+	g_return_if_fail(LF_IS_SCENE_OBJECT(self));
+	g_return_if_fail(min != NULL && max != NULL);
+
+	for (c = 0; c < 8; c++) {
+		gfloat corner[3];
+		gfloat world[3];
+
+		corner[0] = (c & 1u) != 0 ? self->bounds_max[0] : self->bounds_min[0];
+		corner[1] = (c & 2u) != 0 ? self->bounds_max[1] : self->bounds_min[1];
+		corner[2] = (c & 4u) != 0 ? self->bounds_max[2] : self->bounds_min[2];
+		lf_transform_apply(&self->transform, corner, world);
+		for (k = 0; k < 3; k++) {
+			if (c == 0 || world[k] < min[k])
+				min[k] = world[k];
+			if (c == 0 || world[k] > max[k])
+				max[k] = world[k];
+		}
+	}
 }
 
 gboolean
