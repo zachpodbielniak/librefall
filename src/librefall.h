@@ -48,6 +48,8 @@
 #include "formats/lf-fnt-file.h"
 #include "formats/lf-text-rsc.h"
 #include "formats/lf-flats-file.h"
+#include "formats/lf-vid-file.h"
+#include "formats/lf-flc-file.h"
 
 /* asset layer (depends on the format readers above) */
 #include "assets/lf-assets.h"
