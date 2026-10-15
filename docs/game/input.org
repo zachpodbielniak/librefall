@@ -44,7 +44,7 @@ Case-insensitive.
 | crouch             | C               | rig (down while flying)         |
 | toggle-camera      | F5              | first <-> third person          |
 | toggle-free-camera | F6              | free fly on/off                 |
-| pause              | Escape          | quits (until a menu exists)     |
+| pause              | Escape          | frees the mouse; again: quits   |
 | activate, automap, travel-map, screenshot | E, M, V, F12 | bound for later systems |
 
 * Polling and the hook

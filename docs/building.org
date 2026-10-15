@@ -16,6 +16,7 @@ librefall builds libregnum from its submodule, so the package list is libregnum'
 | GLib stack                      | =glib2-devel json-glib-devel libyaml-devel libsoup3-devel libdex-devel=                        |
 | Introspection                   | =gobject-introspection-devel=                                                                  |
 | raylib (via graylib)            | =mesa-libGL-devel libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel= |
+| raylib Wayland backend         | =wayland-devel libxkbcommon-devel= (optional; real mouse lock in Wayland sessions, see graylib =WAYLAND=) |
 | libregnum required extras       | =openssl-devel sqlite-devel libpq-devel zlib-ng-compat-devel readline-devel=                   |
 | Scripting backends (optional)   | =luajit-devel python3-devel python3-gobject gjs-devel=                                         |
 

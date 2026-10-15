@@ -34,15 +34,15 @@ A failed upload quits the loop and =lf_game_run()= returns the error.
 * Startup
 
 1. =configure=: title, window size (=video.width=, =video.height=), field of view (=video.fov=), clip planes 0.05 to 2000 units (on the overworld the far plane is raised to =lf_overworld_get_draw_distance()= when that is farther).
-2. =post_startup=: create the camera, activate every enabled feature (see [[file:../features/00_index.org][features/]]), capture the mouse.
+2. =post_startup=: create the camera, activate every enabled feature (see [[file:../features/00_index.org][features/]]), capture the mouse (libregnum's mouse look: the game's own window only, a real pointer lock on Wayland).
 3. =shutdown=: deactivate features in reverse order (their hooks go with them), release the overworld's GPU data (=lf_overworld_release_gpu()=) while the window still exists, release the mouse.
 
 * Per frame (world state)
 
 1. =pre-update= (=delta=)
 2. poll input (=input-action= for every change)
-3. =pause= quits; =toggle-camera= switches first/third person; =toggle-free-camera= enters/leaves free fly
-4. mouse look: yaw and pitch change by =camera.mouse-sensitivity= degrees per pixel; =camera.invert-y= flips pitch
+3. =pause= (Escape) releases the mouse, a second press quits; a left click locks it again, and losing focus releases it; =toggle-camera= switches first/third person; =toggle-free-camera= enters/leaves free fly
+4. mouse look (applied by the template just before, through the =on_mouse_look= vfunc): yaw and pitch change by =camera.mouse-sensitivity= degrees per pixel; =camera.invert-y= flips pitch.  The first two frames after locking and any delta over 400 pixels are ignored (the jump to the lock position, compositor glitches)
 5. =turn-left= / =turn-right= turn at 90 degrees per second
 6. move the rig (=move-*=, =strafe-*=, =run=, =jump=, =crouch= for down while flying); on the overworld the ground under the body comes from the terrain
 7. overworld only: =lf_overworld_update()= at the player's feet (the free camera's eye in free mode): clock and =time-of-day=, =map-pixel-changed= / =location-exit= / =location-enter=, unloads, up to the load budget of loads, scene animation, floating origin; a shift moves the rig (=lf_camera_rig_translate()=) and the flats of the scene

@@ -22,7 +22,7 @@
 #include "librefall.h"
 
 #include <libregnum.h>
-#include <raylib.h>   /* DisableCursor/EnableCursor: graylib only wraps them on GrlWindow */
+#include <math.h>
 
 #define LF_GAME_FAR_CLIP   (2000.0f)
 #define LF_GAME_NEAR_CLIP  (0.05f)
@@ -53,6 +53,8 @@ struct _LfGame {
 	gchar        *upload_error;
 	gboolean      loading;      /* the loading state is current */
 	gboolean      world_ready;  /* the world state is current */
+	gboolean      captured;     /* the mouse is locked for looking */
+	guint         mouse_settle; /* frames whose mouse delta is dropped */
 };
 
 struct _LfGameWindow {
@@ -128,6 +130,18 @@ update_overworld(
 	}
 }
 
+/* --- shared state vfuncs --- */
+
+/*
+ * libregnum's LrgGameState requires enter, exit, update and draw; the
+ * states below implement what they need and use these for the rest.
+ */
+static void
+state_noop(LrgGameState *state)
+{
+	(void)state;
+}
+
 /* --- world state --- */
 
 static void
@@ -162,6 +176,16 @@ lf_world_state_draw(LrgGameState *state)
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
 }
 
+/* the world moves in the window's pre_update; nothing per state */
+static void
+lf_world_state_update(
+	LrgGameState *state,
+	gdouble       delta
+){
+	(void)state;
+	(void)delta;
+}
+
 static void
 lf_world_state_class_init(LfWorldStateClass *klass)
 {
@@ -170,6 +194,8 @@ lf_world_state_class_init(LfWorldStateClass *klass)
 	state_class = LRG_GAME_STATE_CLASS(klass);
 	state_class->enter = lf_world_state_enter;
 	state_class->draw = lf_world_state_draw;
+	state_class->update = lf_world_state_update;
+	state_class->exit = state_noop;
 }
 
 static void
@@ -225,7 +251,14 @@ lf_loading_state_update(
 static void
 lf_loading_state_class_init(LfLoadingStateClass *klass)
 {
-	LRG_GAME_STATE_CLASS(klass)->update = lf_loading_state_update;
+	LrgGameStateClass *state_class;
+
+	/* the window's draw_ui shows the loading text; nothing in 3D */
+	state_class = LRG_GAME_STATE_CLASS(klass);
+	state_class->update = lf_loading_state_update;
+	state_class->enter = state_noop;
+	state_class->exit = state_noop;
+	state_class->draw = state_noop;
 }
 
 static void
@@ -280,6 +313,28 @@ lf_game_window_configure(LrgGameTemplate *template)
 		lrg_game_3d_template_set_far_clip(t3d, LF_GAME_FAR_CLIP);
 }
 
+/* frames of mouse movement ignored after locking: the first deltas carry
+ * the jump from wherever the pointer was to the lock position */
+#define LF_GAME_MOUSE_SETTLE_FRAMES (2)
+
+/* deltas beyond this (pixels per frame) are glitches, not looking */
+#define LF_GAME_MOUSE_MAX_DELTA (400.0f)
+
+/*
+ * set_capture:
+ * Locks or releases the pointer through the template's mouse look,
+ * which grabs the game's own window only (never an embedding host's).
+ */
+static void
+set_capture(
+	LfGameWindow *self,
+	gboolean      capture
+){
+	self->game->captured = capture;
+	self->game->mouse_settle = LF_GAME_MOUSE_SETTLE_FRAMES;
+	lrg_game_3d_template_set_mouse_look_enabled(LRG_GAME_3D_TEMPLATE(self), capture);
+}
+
 static void
 lf_game_window_post_startup(LrgGameTemplate *template)
 {
@@ -295,8 +350,7 @@ lf_game_window_post_startup(LrgGameTemplate *template)
 	/* features add flats and hooks before the loading state uploads */
 	self->game->features = lf_feature_activate_all(self->game, self->game->config);
 
-	/* mouse look is done here (not by the template) to own its signs */
-	DisableCursor();
+	set_capture(self, TRUE);
 }
 
 static void
@@ -312,33 +366,52 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 	/* GPU data goes while the window (and its context) still exists */
 	if (self->game->overworld != NULL)
 		lf_overworld_release_gpu(self->game->overworld);
-	EnableCursor();
+	set_capture(self, FALSE);
 	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->shutdown(template);
 }
 
-/* mouse movement -> rig look (right turns right, up looks up) */
+/*
+ * lf_game_window_on_mouse_look:
+ * The template reports pointer movement while the mouse is captured;
+ * it turns the rig (right turns right, up looks up).  Deltas right
+ * after capturing, and implausibly large ones, are dropped.
+ */
 static void
-apply_mouse(LfGame *game)
-{
-	g_autoptr(GrlVector2) delta = NULL;
+lf_game_window_on_mouse_look(
+	LrgGame3DTemplate *template,
+	gfloat             delta_x,
+	gfloat             delta_y
+){
+	LfGame *game;
 	gdouble sensitivity;
 	gboolean invert;
 	gfloat yaw;
 	gfloat pitch;
+
+	game = LF_GAME_WINDOW(template)->game;
+	if (!game->world_ready || !game->captured || game->mouse_settle > 0)
+		return;
+	if (fabsf(delta_x) > LF_GAME_MOUSE_MAX_DELTA || fabsf(delta_y) > LF_GAME_MOUSE_MAX_DELTA)
+		return;
 
 	g_object_get(game->config,
 	             "camera-mouse-sensitivity", &sensitivity,
 	             "camera-invert-y", &invert,
 	             NULL);
 
-	delta = grl_input_get_mouse_delta();
-	if (delta == NULL)
-		return;
-
 	lf_camera_rig_get_look(game->rig, &yaw, &pitch);
-	yaw -= delta->x * (gfloat)sensitivity;
-	pitch += (invert ? delta->y : -delta->y) * (gfloat)sensitivity;
+	yaw -= delta_x * (gfloat)sensitivity;
+	pitch += (invert ? delta_y : -delta_y) * (gfloat)sensitivity;
 	lf_camera_rig_set_look(game->rig, yaw, pitch);
+}
+
+/* a window that loses focus gives the pointer back */
+static void
+lf_game_window_on_focus_lost(LrgGameTemplate *template)
+{
+	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->on_focus_lost(template);
+	if (LF_GAME_WINDOW(template)->game->captured)
+		set_capture(LF_GAME_WINDOW(template), FALSE);
 }
 
 static void
@@ -362,17 +435,29 @@ lf_game_window_pre_update(
 
 	emit_with_double(game->hooks, LF_HOOK_PRE_UPDATE, "delta", delta);
 
+	/* the template already applied this frame's mouse look */
+	if (game->mouse_settle > 0)
+		game->mouse_settle--;
+
 	lf_input_poll(game->input);
+
+	/* Escape frees the pointer first and quits on a second press; a
+	 * click into the window locks it again */
 	if (lf_input_was_pressed(game->input, "pause")) {
-		lrg_game_template_quit(template);
-		return;
+		if (game->captured) {
+			set_capture(self, FALSE);
+		} else {
+			lrg_game_template_quit(template);
+			return;
+		}
+	} else if (!game->captured && grl_input_is_mouse_button_pressed(GRL_MOUSE_BUTTON_LEFT)) {
+		set_capture(self, TRUE);
 	}
 	if (lf_input_was_pressed(game->input, "toggle-camera"))
 		lf_camera_rig_toggle_person(game->rig);
 	if (lf_input_was_pressed(game->input, "toggle-free-camera"))
 		lf_camera_rig_toggle_free(game->rig);
 
-	apply_mouse(game);
 
 	move.forward = (lf_input_is_down(game->input, "move-forward") ? 1.0f : 0.0f) -
 	               (lf_input_is_down(game->input, "move-backward") ? 1.0f : 0.0f);
@@ -456,7 +541,9 @@ lf_game_window_class_init(LfGameWindowClass *klass)
 	template_class->shutdown = lf_game_window_shutdown;
 	template_class->pre_update = lf_game_window_pre_update;
 	template_class->create_initial_state = lf_game_window_create_initial_state;
+	template_class->on_focus_lost = lf_game_window_on_focus_lost;
 	t3d_class->draw_ui = lf_game_window_draw_ui;
+	t3d_class->on_mouse_look = lf_game_window_on_mouse_look;
 }
 
 static void
