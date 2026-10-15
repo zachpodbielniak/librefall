@@ -152,7 +152,16 @@ parse(
 		record_pos = lf_bin_reader_i32(&r);
 		if (!lf_bin_reader_check(&r, self->filename, error))
 			return FALSE;
-		if (record_pos < 0 || (gsize)record_pos >= length) {
+		/* real data ships header-only archives (TEXTURE.215, .217: one
+		 * record pointing at end of file); keep them as empty records
+		 * that fail only when a frame is read */
+		if ((gsize)record_pos == length) {
+			memset(&rec, 0, sizeof(rec));
+			rec.position = length;
+			g_array_append_val(self->records, rec);
+			continue;
+		}
+		if (record_pos < 0 || (gsize)record_pos > length) {
 			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 			            "%s: record %d offset %d out of range",
 			            self->filename, i, record_pos);

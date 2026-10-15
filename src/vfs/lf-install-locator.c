@@ -16,8 +16,22 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* directory names Steam uses for Daggerfall when the manifest is absent */
-#define STEAM_FALLBACK_DIR "The Elder Scrolls II Daggerfall"
+/* directory names Steam uses for Daggerfall when no manifest names it */
+#define STEAM_FALLBACK_DIR "The Elder Scrolls Daggerfall"
+#define STEAM_FALLBACK_DIR_ALT "The Elder Scrolls II Daggerfall"
+
+static const gchar * const steam_fallback_dirs[] = {
+	STEAM_FALLBACK_DIR,
+	STEAM_FALLBACK_DIR_ALT,
+	NULL
+};
+
+/* app manifests checked first, newest release first */
+static const gchar * const steam_app_ids[] = {
+	LF_INSTALL_STEAM_APP_ID,
+	LF_INSTALL_STEAM_LEGACY_APP_ID,
+	NULL
+};
 
 /* where launchers and stores put Daggerfall inside a Wine drive_c */
 static const gchar * const wine_relative_paths[] = {
@@ -25,7 +39,9 @@ static const gchar * const wine_relative_paths[] = {
 	"Program Files (x86)/GOG Galaxy/Games/Daggerfall",
 	"Program Files/GOG Galaxy/Games/Daggerfall",
 	"Program Files (x86)/Steam/steamapps/common/" STEAM_FALLBACK_DIR,
+	"Program Files (x86)/Steam/steamapps/common/" STEAM_FALLBACK_DIR_ALT,
 	"Program Files/Steam/steamapps/common/" STEAM_FALLBACK_DIR,
+	"Program Files/Steam/steamapps/common/" STEAM_FALLBACK_DIR_ALT,
 	"DAGGER",
 	NULL
 };
@@ -192,6 +208,65 @@ vdf_values_for_key(
 	return values;
 }
 
+/*
+ * steam_manifest_installdir:
+ * The "installdir" of an app manifest, or NULL.  With @require_name set,
+ * only manifests whose "name" mentions Daggerfall count (used when
+ * scanning manifests of unknown app ids).
+ */
+static gchar *
+steam_manifest_installdir(
+	const gchar *manifest,
+	gboolean     require_name
+){
+	g_autofree gchar *contents = NULL;
+	g_autoptr(GPtrArray) dirs = NULL;
+
+	if (!g_file_get_contents(manifest, &contents, NULL, NULL))
+		return NULL;
+
+	if (require_name) {
+		g_autoptr(GPtrArray) names = NULL;
+		g_autofree gchar *lower = NULL;
+
+		names = vdf_values_for_key(contents, "name");
+		if (names->len == 0)
+			return NULL;
+		lower = g_ascii_strdown((const gchar *)g_ptr_array_index(names, 0), -1);
+		if (strstr(lower, "daggerfall") == NULL)
+			return NULL;
+	}
+
+	dirs = vdf_values_for_key(contents, "installdir");
+	if (dirs->len == 0)
+		return NULL;
+	return g_strdup((const gchar *)g_ptr_array_index(dirs, 0));
+}
+
+/* adds steamapps/common/@installdir when it exists; TRUE when added */
+static gboolean
+add_steam_installdir(
+	GPtrArray       *list,
+	LfInstallSource  source,
+	const gchar     *steamapps,
+	const gchar     *installdir,
+	const gchar     *detail
+){
+	g_autofree gchar *relative = NULL;
+	guint before;
+
+	before = list->len;
+	relative = g_build_filename("common", installdir, NULL);
+	add_if_exists(list, source, steamapps, relative, detail);
+	return list->len > before;
+}
+
+/*
+ * gather_steam_library:
+ * Order: the known app ids' manifests, then any other manifest naming
+ * Daggerfall (future re-releases), then the conventional directory
+ * names.  The first hit wins so one library yields one candidate.
+ */
 static void
 gather_steam_library(
 	GPtrArray       *list,
@@ -199,9 +274,10 @@ gather_steam_library(
 	const gchar     *library
 ){
 	g_autofree gchar *steamapps = NULL;
-	g_autofree gchar *manifest = NULL;
-	g_autofree gchar *contents = NULL;
 	g_autofree gchar *detail = NULL;
+	g_autoptr(GDir) dir = NULL;
+	const gchar *entry;
+	guint i;
 
 	steamapps = lf_fs_find_child_ci(library, "steamapps");
 	if (steamapps == NULL)
@@ -210,22 +286,40 @@ gather_steam_library(
 	detail = g_strdup_printf("Steam library %s", library);
 
 	/* the app manifest names the install directory exactly */
-	manifest = lf_fs_find_child_ci(steamapps, "appmanifest_" LF_INSTALL_STEAM_APP_ID ".acf");
-	if (manifest != NULL && g_file_get_contents(manifest, &contents, NULL, NULL)) {
-		g_autoptr(GPtrArray) dirs = NULL;
+	for (i = 0; steam_app_ids[i] != NULL; i++) {
+		g_autofree gchar *name = NULL;
+		g_autofree gchar *manifest = NULL;
+		g_autofree gchar *installdir = NULL;
 
-		dirs = vdf_values_for_key(contents, "installdir");
-		if (dirs->len > 0) {
-			g_autofree gchar *relative = NULL;
-
-			relative = g_build_filename("common",
-			                            (const gchar *)g_ptr_array_index(dirs, 0), NULL);
-			add_if_exists(list, source, steamapps, relative, detail);
+		name = g_strdup_printf("appmanifest_%s.acf", steam_app_ids[i]);
+		manifest = lf_fs_find_child_ci(steamapps, name);
+		if (manifest == NULL)
+			continue;
+		installdir = steam_manifest_installdir(manifest, FALSE);
+		if (installdir != NULL &&
+		    add_steam_installdir(list, source, steamapps, installdir, detail))
 			return;
-		}
 	}
 
-	add_if_exists(list, source, steamapps, "common/" STEAM_FALLBACK_DIR, detail);
+	/* any other manifest whose app name mentions Daggerfall */
+	dir = g_dir_open(steamapps, 0, NULL);
+	while (dir != NULL && (entry = g_dir_read_name(dir)) != NULL) {
+		g_autofree gchar *manifest = NULL;
+		g_autofree gchar *installdir = NULL;
+
+		if (!g_str_has_prefix(entry, "appmanifest_") || !g_str_has_suffix(entry, ".acf"))
+			continue;
+		manifest = g_build_filename(steamapps, entry, NULL);
+		installdir = steam_manifest_installdir(manifest, TRUE);
+		if (installdir != NULL &&
+		    add_steam_installdir(list, source, steamapps, installdir, detail))
+			return;
+	}
+
+	for (i = 0; steam_fallback_dirs[i] != NULL; i++) {
+		if (add_steam_installdir(list, source, steamapps, steam_fallback_dirs[i], detail))
+			return;
+	}
 }
 
 static void

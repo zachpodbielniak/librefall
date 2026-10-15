@@ -69,3 +69,7 @@ libregnum is linked as a shared library (=-Wl,-rpath= to its build directory) so
 
 - Zero warnings: =-Wall -Wextra -Werror= plus prototype, declaration-after-statement and format checks.  Fix code, never flags.
 - Never run =make -j clean all=; clean and build in separate invocations.
+
+* Real-data suite
+
+=make test-arena2= builds =tests/arena2/test-arena2-data= and runs it against =$LIBREFALL_ARENA2= or the autodetected install (every case skips when none is found).  It decodes every record of every BSA, every ARCH3D model, every RMB/RDB/RDI block, every MAPS location, every TEXTURE frame, every IMG/CIF/RCI image, WOODS.WLD, DAGGER.SND, TEXT.RSC, FLATS.CFG, the SKY files and fonts; builds Daggerfall, Privateer's Hold and every 25th location (exterior and dungeon); and runs the =librefall --no-window= views (location, dungeon, building, overworld).  Counts are printed as TAP comments, e.g. for the Steam release: 10251 models, 1295 blocks, 15251 locations, 472 texture archives with 11211 frames.  Nothing is written; no game data leaves the install.

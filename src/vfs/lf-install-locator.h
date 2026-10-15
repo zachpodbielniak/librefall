@@ -39,9 +39,18 @@ G_BEGIN_DECLS
 /**
  * LF_INSTALL_STEAM_APP_ID:
  *
- * Steam application id of The Elder Scrolls II: Daggerfall.
+ * Steam application id of The Elder Scrolls II: Daggerfall (Bethesda's
+ * free release; it installs to "The Elder Scrolls Daggerfall").
  */
-#define LF_INSTALL_STEAM_APP_ID "275170"
+#define LF_INSTALL_STEAM_APP_ID "1812390"
+
+/**
+ * LF_INSTALL_STEAM_LEGACY_APP_ID:
+ *
+ * Older Steam application id also checked for Daggerfall.  Any other
+ * app manifest whose name mentions Daggerfall is found as well.
+ */
+#define LF_INSTALL_STEAM_LEGACY_APP_ID "275170"
 
 #define LF_TYPE_INSTALL_LOCATOR (lf_install_locator_get_type())
 

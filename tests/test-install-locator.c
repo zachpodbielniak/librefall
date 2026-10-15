@@ -253,6 +253,66 @@ test_steam_flatpak_fallback_dir(
 	assert_resolves(f, LF_INSTALL_SOURCE_STEAM_FLATPAK, arena2);
 }
 
+/* the layout of Bethesda's free Steam release under Flatpak Steam */
+static void
+test_steam_flatpak_current_release(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autofree gchar *steam = NULL;
+	g_autofree gchar *decoy = NULL;
+	g_autofree gchar *manifest = NULL;
+	g_autofree gchar *dfcd = NULL;
+	g_autofree gchar *arena2 = NULL;
+
+	(void)data;
+
+	steam = g_build_filename(f->home, ".var", "app", "com.valvesoftware.Steam",
+	                         ".local", "share", "Steam", NULL);
+
+	/* another game's manifest must not be picked up */
+	decoy = g_build_filename(steam, "steamapps", "appmanifest_294100.acf", NULL);
+	write_file(decoy,
+		"\"AppState\"\n{\n\t\"appid\"\t\t\"294100\"\n"
+		"\t\"name\"\t\t\"RimWorld\"\n\t\"installdir\"\t\t\"RimWorld\"\n}\n");
+	manifest = g_build_filename(steam, "steamapps",
+	                            "appmanifest_" LF_INSTALL_STEAM_APP_ID ".acf", NULL);
+	write_file(manifest,
+		"\"AppState\"\n{\n\t\"appid\"\t\t\"" LF_INSTALL_STEAM_APP_ID "\"\n"
+		"\t\"name\"\t\t\"The Elder Scrolls II: Daggerfall\"\n"
+		"\t\"installdir\"\t\t\"The Elder Scrolls Daggerfall\"\n}\n");
+
+	/* the release also ships the CD image directory next to DAGGER */
+	dfcd = g_build_filename(steam, "steamapps", "common", "The Elder Scrolls Daggerfall",
+	                        "DF", "DFCD", NULL);
+	mkdirs(dfcd);
+	arena2 = make_arena2(steam, "steamapps/common/The Elder Scrolls Daggerfall/DF/DAGGER/ARENA2",
+	                     TRUE, TRUE);
+	assert_resolves(f, LF_INSTALL_SOURCE_STEAM_FLATPAK, arena2);
+}
+
+/* an unknown app id is still found through the manifest's name */
+static void
+test_steam_manifest_name_scan(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autofree gchar *steam = NULL;
+	g_autofree gchar *manifest = NULL;
+	g_autofree gchar *arena2 = NULL;
+
+	(void)data;
+
+	steam = g_build_filename(f->home, ".local", "share", "Steam", NULL);
+	manifest = g_build_filename(steam, "steamapps", "appmanifest_9999999.acf", NULL);
+	write_file(manifest,
+		"\"AppState\"\n{\n\t\"appid\"\t\t\"9999999\"\n"
+		"\t\"name\"\t\t\"The Elder Scrolls II: DAGGERFALL Remaster\"\n"
+		"\t\"installdir\"\t\t\"DF Remaster\"\n}\n");
+	arena2 = make_arena2(steam, "steamapps/common/DF Remaster/DAGGER/ARENA2", TRUE, TRUE);
+	assert_resolves(f, LF_INSTALL_SOURCE_STEAM, arena2);
+}
+
 static void
 test_steam_symlinked_roots_deduplicated(
 	Fixture       *f,
@@ -623,6 +683,8 @@ main(
 	ADD("/install-locator/nothing-found", test_nothing_found);
 	ADD("/install-locator/steam-native-library-folders", test_steam_native_library_folders);
 	ADD("/install-locator/steam-flatpak-fallback-dir", test_steam_flatpak_fallback_dir);
+	ADD("/install-locator/steam-flatpak-current-release", test_steam_flatpak_current_release);
+	ADD("/install-locator/steam-manifest-name-scan", test_steam_manifest_name_scan);
 	ADD("/install-locator/steam-symlinked-roots", test_steam_symlinked_roots_deduplicated);
 	ADD("/install-locator/heroic-gog", test_heroic_gog);
 	ADD("/install-locator/heroic-malformed-json", test_heroic_malformed_json_ignored);

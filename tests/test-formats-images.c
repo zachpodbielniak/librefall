@@ -483,6 +483,53 @@ test_indexed_to_rgba(void)
 	g_assert_cmpuint(out[12], ==, 3);
 }
 
+/* a header-only archive (real TEXTURE.215/217): one record at EOF */
+static GBytes *
+build_header_only_texture(gint32 record_offset)
+{
+	GByteArray *b;
+
+	b = g_byte_array_new();
+	lf_tw_i16(b, 1);
+	lf_tw_fixed(b, "Town People", 24);
+	lf_tw_i16(b, 0);
+	lf_tw_i32(b, record_offset);
+	lf_tw_i16(b, 0);
+	lf_tw_i32(b, 0);
+	lf_tw_zeros(b, 8);
+	g_assert_cmpuint(b->len, ==, 46);
+	return g_byte_array_free_to_bytes(b);
+}
+
+static void
+test_texture_header_only(void)
+{
+	g_autoptr(GBytes) empty = NULL;
+	g_autoptr(GBytes) beyond = NULL;
+	g_autoptr(LfTextureFile) tex = NULL;
+	g_autoptr(LfTextureFile) bad = NULL;
+	g_autoptr(LfIndexedImage) img = NULL;
+	g_autoptr(GError) error = NULL;
+
+	empty = build_header_only_texture(46);
+	tex = lf_texture_file_new_from_bytes(empty, "TEXTURE.215", &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_texture_file_get_record_count(tex), ==, 1);
+	g_assert_cmpuint(lf_texture_file_get_frame_count(tex, 0), ==, 0);
+
+	/* the record exists but has no frames to read */
+	img = lf_texture_file_get_frame(tex, 0, 0, &error);
+	g_assert_null(img);
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+
+	/* an offset past the end is still corrupt */
+	beyond = build_header_only_texture(47);
+	bad = lf_texture_file_new_from_bytes(beyond, "TEXTURE.215", &error);
+	g_assert_null(bad);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+}
+
 gint
 main(
 	gint    argc,
@@ -499,6 +546,7 @@ main(
 	g_test_add_func("/formats/texture/truncation", test_texture_truncation);
 	g_test_add_func("/formats/texture/corrupt-rle", test_texture_corrupt_rle);
 	g_test_add_func("/formats/texture/names", test_texture_names);
+	g_test_add_func("/formats/texture/header-only", test_texture_header_only);
 	g_test_add_func("/formats/indexed-image/to-rgba", test_indexed_to_rgba);
 
 	return g_test_run();
