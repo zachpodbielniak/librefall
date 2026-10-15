@@ -1,28 +1,1399 @@
 /*
- * lf-ui-inventory-window.c - the classic inventory
+ * lf-ui-inventory-window.c - the classic inventory (and the loot window's layout)
  *
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M3 contract (U3.0): the type exists and the parts other units build on are real.
- * Functions marked "M3 contract stub" are U3.7's to implement; see
- * docs/design/m3-contract.org.
+ * One 320x200 layout over INVE00I0.IMG serves both the inventory and
+ * the loot window (lf-ui-loot-window.c), as in Daggerfall Unity where
+ * DaggerfallInventoryWindow has a loot target:
+ *
+ * - tabs (weapons and armor, magic items, clothing and misc,
+ *   ingredients) filter the player's unequipped items; the selected tab
+ *   and action mode show INVE01I0.IMG's art;
+ * - action modes: info, equip, remove (drop to the ground, or into the
+ *   container in loot mode), use; the wagon arrives with M6;
+ * - two item lists of four rows (ItemListScroller) with INVE06I0 /
+ *   INVE07I0 arrows: the player's items and the remote items (the loot
+ *   container, or what was dropped to the ground); clicking a remote
+ *   item takes it, clicking the remote icon takes everything;
+ * - the paper doll: region background, body (clothed halves where
+ *   nothing covers the body), head and the equipped clothing, armor,
+ *   weapons and body jewellery at their IMG/TEXTURE draw offsets (the
+ *   PaperDollRenderer origin 200,8); a click takes off the item under
+ *   the pointer;
+ * - twelve accessory slots (amulets .. crystals), a click takes the
+ *   item off;
+ * - the carried weight over the backpack icon, the gold button, exit.
+ *
+ * Rectangles, texture names and rules are ported from Daggerfall
+ * Unity's DaggerfallInventoryWindow, ItemListScroller, PaperDoll,
+ * PaperDollRenderer, ItemHelper (inventory and container images) and
+ * RaceTemplate (MIT License, Copyright (C) 2009-2023 Daggerfall
+ * Workshop, https://github.com/Interkarma/daggerfall-unity).  Races are
+ * M4's; until then the paper doll uses the Breton images.  See
+ * docs/ui/windows.org.
  */
 
 #include "librefall.h"
+#include "ui/windows/lf-ui-windows-private.h"
 
-/* M3 contract stub: U3.7 implements it */
+#include <math.h>
+#include <string.h>
+
+#define INV_BASE_ART        "INVE00I0.IMG"
+#define INV_SELECTED_ART    "INVE01I0.IMG"
+#define INV_ARROWS_MORE     "INVE06I0.IMG"   /* green: more items that way */
+#define INV_ARROWS_NONE     "INVE07I0.IMG"   /* red: nothing more */
+#define INV_CONTAINER_CIF   "INVE16I0.CIF"
+
+/* ItemHelper InventoryContainerImages records of INVE16I0.CIF */
+#define INV_ICON_CORPSE     (0)
+#define INV_ICON_GROUND     (2)
+#define INV_ICON_CHEST      (5)
+#define INV_ICON_BACKPACK   (9)
+
+/* PaperDoll / PaperDollRenderer */
+#define DOLL_X              (49.0f)
+#define DOLL_Y              (13.0f)
+#define DOLL_W              (110.0f)
+#define DOLL_H              (184.0f)
+#define DOLL_ORIGIN_X       (200)
+#define DOLL_ORIGIN_Y       (8)
+#define DOLL_WAIST          (40)
+
+/* ItemListScroller, 4 item mode */
+#define LIST_W              (59.0f)
+#define LIST_H              (152.0f)
+#define LIST_ITEM_W         (50.0f)
+#define LIST_ITEM_H         (38.0f)
+#define LIST_ARROW_W        (9.0f)
+#define LIST_ARROW_H        (16.0f)
+#define LIST_ITEM_MARGIN    (1.0f)
+
+/* action ids: kind * 100 + index */
+enum {
+	ACT_TAB = 1,
+	ACT_MODE,
+	ACT_LOCAL_ROW,
+	ACT_REMOTE_ROW,
+	ACT_SCROLL,
+	ACT_DOLL,
+	ACT_ACCESSORY,
+	ACT_REMOTE_ICON,
+	ACT_GOLD,
+	ACT_EXIT,
+	ACT_INFO_CLOSE,
+	ACT_WAGON
+};
+#define ACT(kind, index) ((kind) * 100 + (index))
+
+/* ACT_SCROLL indices */
+enum {
+	SCROLL_LOCAL_UP,
+	SCROLL_LOCAL_DOWN,
+	SCROLL_REMOTE_UP,
+	SCROLL_REMOTE_DOWN
+};
+
+typedef struct {
+	const gchar *suffix;
+	gfloat       x;
+	gfloat       y;
+	gfloat       w;
+	gfloat       h;
+} InvRect;
+
+/* DaggerfallInventoryWindow UI rects */
+static const InvRect tab_rects[LF_UI_WIN_TAB_COUNT] = {
+	{ "TabWeaponsArmor", 0.0f, 0.0f, 92.0f, 10.0f },
+	{ "TabMagicItems", 93.0f, 0.0f, 69.0f, 10.0f },
+	{ "TabClothingMisc", 163.0f, 0.0f, 91.0f, 10.0f },
+	{ "TabIngredients", 255.0f, 0.0f, 65.0f, 10.0f }
+};
+
+/* in LfUiWinMode order */
+static const InvRect mode_rects[4] = {
+	{ "InfoButton", 226.0f, 36.0f, 31.0f, 14.0f },
+	{ "EquipButton", 226.0f, 58.0f, 31.0f, 14.0f },
+	{ "RemoveButton", 226.0f, 80.0f, 31.0f, 14.0f },
+	{ "UseButton", 226.0f, 103.0f, 31.0f, 14.0f }
+};
+
+static const InvRect wagon_rect = { "WagonButton", 226.0f, 14.0f, 31.0f, 14.0f };
+static const InvRect gold_rect = { "GoldButton", 226.0f, 126.0f, 31.0f, 14.0f };
+static const InvRect exit_rect = { "ExitButton", 222.0f, 178.0f, 39.0f, 22.0f };
+static const InvRect local_icon_rect = { "LocalIcon", 165.0f, 12.0f, 55.0f, 34.0f };
+static const InvRect remote_icon_rect = { "RemoteIcon", 263.0f, 12.0f, 55.0f, 34.0f };
+static const InvRect local_list_rect = { "LocalList", 163.0f, 48.0f, LIST_W, LIST_H };
+static const InvRect remote_list_rect = { "RemoteList", 261.0f, 48.0f, LIST_W, LIST_H };
+
+/* the frame name of a window part */
+static gchar *
+part(
+	gboolean     loot,
+	const gchar *suffix
+){
+	return g_strconcat(loot ? LF_UI_LOOT_WINDOW_NAME : LF_UI_INVENTORY_WINDOW_NAME, suffix, NULL);
+}
+
+static LfUiFrame *
+get_part(
+	LfUiWindows *w,
+	gboolean     loot,
+	const gchar *suffix,
+	GType        type
+){
+	g_autofree gchar *name = NULL;
+
+	name = part(loot, suffix);
+	return lf_ui_win_get(w, name, type);
+}
+
+static void
+set_part_text(
+	LfUiWindows *w,
+	gboolean     loot,
+	const gchar *suffix,
+	const gchar *text
+){
+	g_autofree gchar *name = NULL;
+
+	name = part(loot, suffix);
+	lf_ui_win_set_text(w, name, text);
+}
+
+static void
+set_part_shown(
+	LfUiWindows *w,
+	gboolean     loot,
+	const gchar *suffix,
+	gboolean     shown
+){
+	g_autofree gchar *name = NULL;
+
+	name = part(loot, suffix);
+	lf_ui_win_set_shown(w, name, shown);
+}
+
+/* "classic:FILE#x,y,w,h" for a rect of a 320x200 window art */
+static gchar *
+art_cutout(
+	const gchar   *file,
+	const InvRect *rect
+){
+	return g_strdup_printf("classic:%s#%d,%d,%d,%d", file, (gint)rect->x, (gint)rect->y,
+	                       (gint)rect->w, (gint)rect->h);
+}
+
+/* --- the session's objects --- */
+
+typedef struct {
+	LfSession         *session;   /* owned */
+	LfPlayer          *player;    /* borrowed from the session */
+	LfItemCollection  *items;
+	LfEquipTable      *equip;
+	LfLootSystem      *loot_system;
+	LfContainer       *remote;    /* borrowed: the loot container or the drop pile */
+} InvContext;
+
+static void
+context_clear(InvContext *ctx)
+{
+	g_clear_object(&ctx->session);
+}
+
+/* fills @ctx; FALSE without a session or a player */
+static gboolean
+context_get(
+	LfUiWindows *w,
+	gboolean     loot,
+	InvContext  *ctx
+){
+	memset(ctx, 0, sizeof(*ctx));
+	ctx->session = lf_ui_windows_get_session(w);
+	if (ctx->session == NULL)
+		return FALSE;
+	ctx->player = lf_session_get_player(ctx->session);
+	ctx->loot_system = lf_session_get_loot(ctx->session);
+	if (loot)
+		ctx->remote = w->loot;
+	else if (w->dropped_id != 0 && ctx->loot_system != NULL)
+		ctx->remote = lf_loot_system_find(ctx->loot_system, w->dropped_id);
+	if (ctx->player == NULL)
+		return FALSE;
+	ctx->items = lf_entity_get_items(LF_ENTITY(ctx->player));
+	ctx->equip = lf_entity_get_equipment(LF_ENTITY(ctx->player));
+	return ctx->items != NULL;
+}
+
+/* --- item rules --- */
+
+/* the FALL.EXE template of an item, or NULL */
+static const LfItemTemplate *
+item_template(LfItem *item)
+{
+	LfItemTemplateTable *templates;
+
+	templates = lf_item_get_templates(item);
+	if (templates == NULL)
+		return NULL;
+	return lf_item_template_table_get_template(templates, lf_item_get_template_index(item));
+}
+
+static gboolean
+item_is_ingredient(LfItem *item)
+{
+	const LfItemTemplate *template;
+
+	template = item_template(item);
+	return template != NULL && template->is_ingredient;
+}
+
+/*
+ * item_in_tab:
+ * DaggerfallInventoryWindow.AddLocalItem.  Enchantments arrive with M5,
+ * so nothing is enchanted yet and the magic items tab stays empty.
+ */
+static gboolean
+item_in_tab(
+	LfItem     *item,
+	LfUiWinTab  tab
+){
+	LfItemGroup group;
+	gboolean weapon_or_armor;
+
+	group = lf_item_get_group(item);
+	weapon_or_armor = group == LF_ITEM_GROUP_WEAPONS || group == LF_ITEM_GROUP_ARMOR;
+	switch (tab) {
+	case LF_UI_WIN_TAB_WEAPONS_ARMOR:
+		return weapon_or_armor;
+	case LF_UI_WIN_TAB_MAGIC:
+		return FALSE;
+	case LF_UI_WIN_TAB_INGREDIENTS:
+		return item_is_ingredient(item);
+	case LF_UI_WIN_TAB_CLOTHING_MISC:
+		return !weapon_or_armor && !item_is_ingredient(item);
+	default:
+		return FALSE;
+	}
+}
+
+/*
+ * item_icon:
+ * ItemHelper.GetItemImage: the inventory texture, the world texture
+ * when the template has none (gold, paintings); @paper_doll adds one to
+ * the record of a one-handed weapon in the right hand.
+ */
+static void
+item_icon(
+	LfItem   *item,
+	gboolean  paper_doll,
+	gint     *archive,
+	gint     *record
+){
+	const LfItemTemplate *template;
+
+	*archive = 0;
+	*record = 0;
+	lf_item_get_inventory_texture(item, archive, record);
+	if (*archive == 0 && *record == 0) {
+		template = item_template(item);
+		if (template != NULL) {
+			*archive = template->world_texture_archive;
+			*record = template->world_texture_record;
+		}
+	}
+	if (paper_doll && lf_item_is_weapon(item) && !lf_item_is_two_handed(item) &&
+	    !lf_item_is_shield(item) && lf_item_get_equip_slot(item) == LF_EQUIP_SLOT_RIGHT_HAND)
+		*record += 1;
+}
+
+/* the info box text of an item (DFU item info, without magic) */
+static gchar *
+item_info(LfItem *item)
+{
+	g_autofree gchar *name = NULL;
+	GString *text;
+
+	name = lf_item_get_name(item);
+	text = g_string_new(name);
+	g_string_append_printf(text, "\nWeight: %.2f kg", lf_item_get_weight(item));
+	if (lf_item_get_max_condition(item) > 0)
+		g_string_append_printf(text, "\nCondition: %d / %d", lf_item_get_condition(item),
+		                       lf_item_get_max_condition(item));
+	g_string_append_printf(text, "\nValue: %d", lf_item_get_value(item));
+	if (lf_item_get_armor_value(item) > 0)
+		g_string_append_printf(text, "\nArmor: %d", lf_item_get_armor_value(item));
+	return g_string_free(text, FALSE);
+}
+
+/* --- lists --- */
+
+static void
+list_rebuild(
+	LfUiWindows *w,
+	gboolean     loot,
+	InvContext  *ctx
+){
+	LfUiWinInventory *view;
+	LfItemCollection *remote;
+	guint count;
+	guint i;
+
+	view = &w->inv[loot ? 1 : 0];
+	g_clear_pointer(&view->local, g_ptr_array_unref);
+	g_clear_pointer(&view->remote, g_ptr_array_unref);
+	view->local = g_ptr_array_new_with_free_func(g_object_unref);
+	view->remote = g_ptr_array_new_with_free_func(g_object_unref);
+
+	/* the player's unequipped items of the tab (FilterLocalItems) */
+	if (ctx->items != NULL) {
+		count = lf_item_collection_get_count(ctx->items);
+		for (i = 0; i < count; i++) {
+			LfItem *item;
+
+			item = lf_item_collection_get_item(ctx->items, i);
+			if (item == NULL)
+				continue;
+			if (ctx->equip != NULL && lf_equip_table_get_slot(ctx->equip, item) != LF_EQUIP_SLOT_NONE)
+				continue;
+			if (item_in_tab(item, view->tab))
+				g_ptr_array_add(view->local, g_object_ref(item));
+		}
+	}
+
+	/* every remote item, unfiltered (FilterRemoteItems) */
+	remote = ctx->remote != NULL ? lf_container_get_items(ctx->remote) : NULL;
+	if (remote != NULL) {
+		count = lf_item_collection_get_count(remote);
+		for (i = 0; i < count; i++) {
+			LfItem *item;
+
+			item = lf_item_collection_get_item(remote, i);
+			if (item != NULL)
+				g_ptr_array_add(view->remote, g_object_ref(item));
+		}
+	}
+}
+
+/* the shown size of an icon: its pixel size, fitted into @max_w x @max_h */
+static void
+icon_size(
+	LfUiWindows *w,
+	const gchar *source,
+	gint         archive,
+	gint         record,
+	gfloat       max_w,
+	gfloat       max_h,
+	gfloat      *out_w,
+	gfloat      *out_h
+){
+	guint width;
+	guint height;
+	gfloat scale;
+
+	width = 0;
+	height = 0;
+	if (!lf_ui_win_texture_offset(w, archive, record, NULL, NULL, &width, &height) ||
+	    width == 0 || height == 0) {
+		if (!lf_ui_win_image_size(w, source, &width, &height) || width == 0 || height == 0) {
+			width = (guint)max_w;
+			height = (guint)max_h;
+		}
+	}
+	scale = MIN(1.0f, MIN(max_w / (gfloat)width, max_h / (gfloat)height));
+	*out_w = floorf((gfloat)width * scale + 0.5f);
+	*out_h = floorf((gfloat)height * scale + 0.5f);
+}
+
+/* ItemListScroller.UpdateItemsDisplay for one list */
+static void
+list_show(
+	LfUiWindows *w,
+	gboolean     loot,
+	gboolean     remote,
+	GPtrArray   *items,
+	guint       *scroll
+){
+	const gchar *side;
+	guint count;
+	guint i;
+	gboolean more_up;
+	gboolean more_down;
+	g_autofree gchar *up = NULL;
+	g_autofree gchar *down = NULL;
+	g_autofree gchar *up_name = NULL;
+	g_autofree gchar *down_name = NULL;
+
+	side = remote ? "Remote" : "Local";
+	count = items != NULL ? items->len : 0;
+	if (*scroll + LF_UI_WIN_LIST_ROWS > count)
+		*scroll = count > LF_UI_WIN_LIST_ROWS ? count - LF_UI_WIN_LIST_ROWS : 0;
+
+	for (i = 0; i < LF_UI_WIN_LIST_ROWS; i++) {
+		g_autofree gchar *row = NULL;
+		g_autofree gchar *icon_name = NULL;
+		g_autofree gchar *count_name = NULL;
+		g_autofree gchar *source = NULL;
+		g_autofree gchar *stack = NULL;
+		LfUiFrame *button;
+		LfUiFrame *icon;
+		LfItem *item;
+		gint archive;
+		gint record;
+		gfloat icon_w;
+		gfloat icon_h;
+
+		row = g_strdup_printf("%sItem%u", side, i);
+		icon_name = g_strdup_printf("%sItemIcon%u", side, i);
+		count_name = g_strdup_printf("%sItemCount%u", side, i);
+		button = get_part(w, loot, row, LF_TYPE_UI_BUTTON);
+		icon = get_part(w, loot, icon_name, LF_TYPE_UI_TEXTURE);
+		item = *scroll + i < count ? (LfItem *)g_ptr_array_index(items, *scroll + i) : NULL;
+		if (item == NULL) {
+			if (button != NULL)
+				lf_ui_button_set_enabled(LF_UI_BUTTON(button), FALSE);
+			if (icon != NULL)
+				lf_ui_frame_hide(icon);
+			set_part_text(w, loot, count_name, NULL);
+			continue;
+		}
+		if (button != NULL)
+			lf_ui_button_set_enabled(LF_UI_BUTTON(button), TRUE);
+		item_icon(item, FALSE, &archive, &record);
+		source = g_strdup_printf("texture:%d/%d/0", archive, record);
+		if (icon != NULL) {
+			icon_size(w, source, archive, record, LIST_ITEM_W - 2.0f * LIST_ITEM_MARGIN,
+			          LIST_ITEM_H - 2.0f * LIST_ITEM_MARGIN, &icon_w, &icon_h);
+			lf_ui_frame_set_size(icon, icon_w, icon_h);
+			if (g_strcmp0(lf_ui_texture_get_source(LF_UI_TEXTURE(icon)), source) != 0)
+				lf_ui_texture_set_source(LF_UI_TEXTURE(icon), source);
+			lf_ui_frame_show(icon);
+		}
+		if (lf_item_get_stack_count(item) > 1)
+			stack = g_strdup_printf("%d", lf_item_get_stack_count(item));
+		set_part_text(w, loot, count_name, stack);
+	}
+
+	/* the arrows: green while more items lie that way */
+	more_up = *scroll > 0;
+	more_down = *scroll + LF_UI_WIN_LIST_ROWS < count;
+	up = g_strdup_printf("classic:%s#0,0,9,16", more_up ? INV_ARROWS_MORE : INV_ARROWS_NONE);
+	down = g_strdup_printf("classic:%s#0,136,9,16", more_down ? INV_ARROWS_MORE : INV_ARROWS_NONE);
+	up_name = g_strdup_printf("%sScrollUpArrow", side);
+	down_name = g_strdup_printf("%sScrollDownArrow", side);
+	{
+		g_autofree gchar *n1 = part(loot, up_name);
+		g_autofree gchar *n2 = part(loot, down_name);
+
+		lf_ui_win_set_source(w, n1, up);
+		lf_ui_win_set_source(w, n2, down);
+	}
+}
+
+/* --- paper doll --- */
+
+/* sorts equipped items by template draw order (PaperDollRenderer.BlitItems) */
+static gint
+compare_draw_order(
+	gconstpointer a,
+	gconstpointer b
+){
+	LfItem *item_a;
+	LfItem *item_b;
+	const LfItemTemplate *ta;
+	const LfItemTemplate *tb;
+	gint oa;
+	gint ob;
+
+	item_a = *(LfItem *const *)a;
+	item_b = *(LfItem *const *)b;
+	ta = item_template(item_a);
+	tb = item_template(item_b);
+	oa = ta != NULL ? (gint)ta->draw_order_or_effect : 0;
+	ob = tb != NULL ? (gint)tb->draw_order_or_effect : 0;
+	return oa - ob;
+}
+
+/* the item kinds the paper doll draws */
+static gboolean
+doll_draws(
+	LfItem      *item,
+	LfEquipSlot  slot
+){
+	switch (lf_item_get_group(item)) {
+	case LF_ITEM_GROUP_MENS_CLOTHING:
+	case LF_ITEM_GROUP_WOMENS_CLOTHING:
+	case LF_ITEM_GROUP_ARMOR:
+	case LF_ITEM_GROUP_WEAPONS:
+		return TRUE;
+	case LF_ITEM_GROUP_JEWELLERY:
+		return (gint)slot > (gint)LF_EQUIP_SLOT_CRYSTAL1;
+	default:
+		return FALSE;
+	}
+}
+
+/* places a doll layer at an image's draw offset; FALSE when unknown */
+static gboolean
+doll_place(
+	LfUiFrame *layer,
+	gint       x,
+	gint       y,
+	guint      width,
+	guint      height
+){
+	if (layer == NULL || width == 0 || height == 0)
+		return FALSE;
+	lf_ui_win_place(layer, (gfloat)(x - DOLL_ORIGIN_X), (gfloat)(y - DOLL_ORIGIN_Y),
+	                (gfloat)width, (gfloat)height);
+	return TRUE;
+}
+
+/*
+ * doll_refresh:
+ * PaperDollRenderer.Refresh: background, body, the clothed halves where
+ * neither clothes nor armor cover (DFU's default without nudity), the
+ * head, then the equipped items by draw order.
+ */
+static void
+doll_refresh(
+	LfUiWindows *w,
+	gboolean     loot,
+	InvContext  *ctx
+){
+	LfUiWinInventory *view;
+	g_autoptr(GPtrArray) worn = NULL;
+	const gchar *nude;
+	const gchar *clothed;
+	const gchar *head;
+	LfUiFrame *layer;
+	gboolean female;
+	gboolean upper_clothed;
+	gboolean lower_clothed;
+	gint x;
+	gint y;
+	guint width;
+	guint height;
+	guint shown;
+	guint i;
+
+	view = &w->inv[loot ? 1 : 0];
+	view->doll_count = 0;
+	female = ctx->player != NULL &&
+	         lf_entity_get_gender(LF_ENTITY(ctx->player)) == LF_MOBILE_GENDER_FEMALE;
+	nude = female ? "BODY10I0.IMG" : "BODY00I0.IMG";
+	clothed = female ? "BODY10I1.IMG" : "BODY00I1.IMG";
+	head = female ? "FACE10I0.CIF" : "FACE00I0.CIF";
+
+	upper_clothed = ctx->equip != NULL &&
+		(lf_equip_table_get_item(ctx->equip, LF_EQUIP_SLOT_CHEST_CLOTHES) != NULL ||
+		 lf_equip_table_get_item(ctx->equip, LF_EQUIP_SLOT_CHEST_ARMOR) != NULL);
+	lower_clothed = ctx->equip != NULL &&
+		lf_equip_table_get_item(ctx->equip, LF_EQUIP_SLOT_LEGS_CLOTHES) != NULL;
+
+	/* body */
+	layer = get_part(w, loot, "DollBody", LF_TYPE_UI_TEXTURE);
+	if (layer != NULL) {
+		g_autofree gchar *source = g_strdup_printf("classic:%s", nude);
+
+		if (lf_ui_win_img_offset(w, nude, &x, &y, &width, &height) &&
+		    doll_place(layer, x, y, width, height)) {
+			lf_ui_texture_set_source(LF_UI_TEXTURE(layer), source);
+			lf_ui_frame_show(layer);
+		} else {
+			lf_ui_frame_hide(layer);
+		}
+	}
+	layer = get_part(w, loot, "DollBodyUpper", LF_TYPE_UI_TEXTURE);
+	if (layer != NULL) {
+		if (!upper_clothed && lf_ui_win_img_offset(w, clothed, &x, &y, &width, &height) &&
+		    height > DOLL_WAIST && doll_place(layer, x, y, width, DOLL_WAIST)) {
+			g_autofree gchar *source = g_strdup_printf("classic:%s#0,0,%u,%d", clothed,
+			                                           width, DOLL_WAIST);
+
+			lf_ui_texture_set_source(LF_UI_TEXTURE(layer), source);
+			lf_ui_frame_show(layer);
+		} else {
+			lf_ui_frame_hide(layer);
+		}
+	}
+	layer = get_part(w, loot, "DollBodyLower", LF_TYPE_UI_TEXTURE);
+	if (layer != NULL) {
+		if (!lower_clothed && lf_ui_win_img_offset(w, clothed, &x, &y, &width, &height) &&
+		    height > DOLL_WAIST &&
+		    doll_place(layer, x, y + DOLL_WAIST, width, height - DOLL_WAIST)) {
+			g_autofree gchar *source = g_strdup_printf("classic:%s#0,%d,%u,%u", clothed,
+			                                           DOLL_WAIST, width, height - DOLL_WAIST);
+
+			lf_ui_texture_set_source(LF_UI_TEXTURE(layer), source);
+			lf_ui_frame_show(layer);
+		} else {
+			lf_ui_frame_hide(layer);
+		}
+	}
+	layer = get_part(w, loot, "DollHead", LF_TYPE_UI_TEXTURE);
+	if (layer != NULL) {
+		g_autofree gchar *source = g_strdup_printf("cif:%s/0/0", head);
+
+		if (lf_ui_win_cif_offset(w, head, &x, &y, &width, &height) &&
+		    doll_place(layer, x, y, width, height)) {
+			lf_ui_texture_set_source(LF_UI_TEXTURE(layer), source);
+			lf_ui_frame_show(layer);
+		} else {
+			lf_ui_frame_hide(layer);
+		}
+	}
+
+	/* equipped items, lowest draw order first */
+	worn = g_ptr_array_new();
+	for (i = 0; ctx->equip != NULL && i < LF_EQUIP_SLOT_COUNT; i++) {
+		LfItem *item;
+
+		item = lf_equip_table_get_item(ctx->equip, (LfEquipSlot)i);
+		if (item != NULL && doll_draws(item, (LfEquipSlot)i) &&
+		    g_ptr_array_find(worn, item, NULL) == FALSE)
+			g_ptr_array_add(worn, item);
+	}
+	g_ptr_array_sort(worn, compare_draw_order);
+
+	shown = 0;
+	for (i = 0; i < worn->len && shown < LF_UI_WIN_DOLL_LAYERS; i++) {
+		g_autofree gchar *layer_name = NULL;
+		g_autofree gchar *source = NULL;
+		LfItem *item;
+		gint archive;
+		gint record;
+
+		item = (LfItem *)g_ptr_array_index(worn, i);
+		item_icon(item, TRUE, &archive, &record);
+		if (!lf_ui_win_texture_offset(w, archive, record, &x, &y, &width, &height))
+			continue;
+		layer_name = g_strdup_printf("DollItem%u", shown);
+		layer = get_part(w, loot, layer_name, LF_TYPE_UI_TEXTURE);
+		if (!doll_place(layer, x, y, width, height))
+			continue;
+		source = g_strdup_printf("texture:%d/%d/0", archive, record);
+		lf_ui_texture_set_source(LF_UI_TEXTURE(layer), source);
+		lf_ui_frame_show(layer);
+		view->doll_rects[view->doll_count].x = (gfloat)(x - DOLL_ORIGIN_X);
+		view->doll_rects[view->doll_count].y = (gfloat)(y - DOLL_ORIGIN_Y);
+		view->doll_rects[view->doll_count].width = (gfloat)width;
+		view->doll_rects[view->doll_count].height = (gfloat)height;
+		view->doll_slots[view->doll_count] = lf_equip_table_get_slot(ctx->equip, item);
+		view->doll_count++;
+		shown++;
+	}
+	for (i = shown; i < LF_UI_WIN_DOLL_LAYERS; i++) {
+		g_autofree gchar *layer_name = g_strdup_printf("DollItem%u", i);
+
+		set_part_shown(w, loot, layer_name, FALSE);
+	}
+}
+
+/* DaggerfallInventoryWindow.UpdateAccessoryItemsDisplay */
+static void
+accessories_refresh(
+	LfUiWindows *w,
+	gboolean     loot,
+	InvContext  *ctx
+){
+	guint i;
+
+	for (i = 0; i < LF_UI_WIN_ACCESSORIES; i++) {
+		g_autofree gchar *name = NULL;
+		g_autofree gchar *source = NULL;
+		LfUiFrame *icon;
+		LfItem *item;
+		gint archive;
+		gint record;
+		gfloat icon_w;
+		gfloat icon_h;
+
+		name = g_strdup_printf("AccessoryIcon%u", i);
+		icon = get_part(w, loot, name, LF_TYPE_UI_TEXTURE);
+		if (icon == NULL)
+			continue;
+		item = ctx->equip != NULL ? lf_equip_table_get_item(ctx->equip, (LfEquipSlot)i) : NULL;
+		if (item == NULL) {
+			lf_ui_frame_hide(icon);
+			continue;
+		}
+		item_icon(item, FALSE, &archive, &record);
+		source = g_strdup_printf("texture:%d/%d/0", archive, record);
+		icon_size(w, source, archive, record, 19.0f, 18.0f, &icon_w, &icon_h);
+		lf_ui_frame_set_size(icon, icon_w, icon_h);
+		lf_ui_texture_set_source(LF_UI_TEXTURE(icon), source);
+		lf_ui_frame_show(icon);
+	}
+}
+
+/* the remote target's icon: container texture, corpse, chest or ground */
+static gchar *
+remote_icon_source(InvContext *ctx)
+{
+	gint archive;
+	gint record;
+
+	if (ctx->remote == NULL)
+		return g_strdup_printf("cif:%s/%d/0", INV_CONTAINER_CIF, INV_ICON_GROUND);
+	archive = -1;
+	record = 0;
+	lf_container_get_texture(ctx->remote, &archive, &record);
+	if (archive > 0)
+		return g_strdup_printf("texture:%d/%d/0", archive, record);
+	switch (lf_container_get_kind(ctx->remote)) {
+	case LF_CONTAINER_KIND_CORPSE:
+		return g_strdup_printf("cif:%s/%d/0", INV_CONTAINER_CIF, INV_ICON_CORPSE);
+	case LF_CONTAINER_KIND_DROPPED_LOOT:
+		return g_strdup_printf("cif:%s/%d/0", INV_CONTAINER_CIF, INV_ICON_GROUND);
+	default:
+		return g_strdup_printf("cif:%s/%d/0", INV_CONTAINER_CIF, INV_ICON_CHEST);
+	}
+}
+
+/* DFU MaxEncumbrance: strength * 1.5 */
+static gint
+max_encumbrance(LfPlayer *player)
+{
+	return (gint)floor((gdouble)lf_entity_get_attribute(LF_ENTITY(player), LF_ATTRIBUTE_STRENGTH) * 1.5);
+}
+
+void
+lf_ui_inventory_window_refresh(
+	LfUiWindows *w,
+	gboolean     loot
+){
+	LfUiWinInventory *view;
+	InvContext ctx;
+	guint i;
+
+	view = &w->inv[loot ? 1 : 0];
+	context_get(w, loot, &ctx);
+
+	/* tabs and action modes: the selected one shows INVE01I0's art */
+	for (i = 0; i < LF_UI_WIN_TAB_COUNT; i++) {
+		LfUiFrame *button;
+
+		button = get_part(w, loot, tab_rects[i].suffix, LF_TYPE_UI_BUTTON);
+		if (button != NULL) {
+			g_autofree gchar *source = NULL;
+
+			if ((LfUiWinTab)i == view->tab)
+				source = art_cutout(INV_SELECTED_ART, &tab_rects[i]);
+			lf_ui_button_set_normal_texture(LF_UI_BUTTON(button), source);
+		}
+	}
+	for (i = 0; i < G_N_ELEMENTS(mode_rects); i++) {
+		LfUiFrame *button;
+
+		button = get_part(w, loot, mode_rects[i].suffix, LF_TYPE_UI_BUTTON);
+		if (button != NULL) {
+			g_autofree gchar *source = NULL;
+
+			if ((LfUiWinMode)i == view->mode)
+				source = art_cutout(INV_SELECTED_ART, &mode_rects[i]);
+			lf_ui_button_set_normal_texture(LF_UI_BUTTON(button), source);
+		}
+	}
+
+	list_rebuild(w, loot, &ctx);
+	list_show(w, loot, FALSE, view->local, &view->local_scroll);
+	list_show(w, loot, TRUE, view->remote, &view->remote_scroll);
+	doll_refresh(w, loot, &ctx);
+	accessories_refresh(w, loot, &ctx);
+
+	/* the target icons and the carried weight (UpdateLocalTargetIcon) */
+	{
+		g_autofree gchar *icon = NULL;
+		g_autofree gchar *weight = NULL;
+		g_autofree gchar *remote_icon = NULL;
+		g_autofree gchar *remote_name = NULL;
+
+		icon = g_strdup_printf("cif:%s/%d/0", INV_CONTAINER_CIF, INV_ICON_BACKPACK);
+		remote_icon = remote_icon_source(&ctx);
+		{
+			g_autofree gchar *n1 = part(loot, "LocalIconArt");
+			g_autofree gchar *n2 = part(loot, "RemoteIconArt");
+
+			lf_ui_win_set_source(w, n1, icon);
+			lf_ui_win_set_source(w, n2, remote_icon);
+		}
+		if (ctx.player != NULL) {
+			gdouble carried;
+
+			carried = lf_player_get_encumbrance(ctx.player);
+			if (fmod(carried, 1.0) == 0.0)
+				weight = g_strdup_printf("%.0f / %d", carried, max_encumbrance(ctx.player));
+			else
+				weight = g_strdup_printf("%.2f / %d", carried, max_encumbrance(ctx.player));
+		}
+		set_part_text(w, loot, "LocalLabel", weight);
+		if (ctx.remote != NULL && lf_container_get_name(ctx.remote) != NULL)
+			remote_name = g_strdup(lf_container_get_name(ctx.remote));
+		set_part_text(w, loot, "RemoteLabel", remote_name);
+	}
+
+	/* the info box */
+	set_part_shown(w, loot, "InfoBox", view->info != NULL);
+	set_part_text(w, loot, "InfoText", view->info);
+	context_clear(&ctx);
+}
+
+void
+lf_ui_inventory_window_reset(
+	LfUiWindows *w,
+	gboolean     loot
+){
+	LfUiWinInventory *view;
+
+	view = &w->inv[loot ? 1 : 0];
+	view->tab = LF_UI_WIN_TAB_WEAPONS_ARMOR;
+	view->mode = LF_UI_WIN_MODE_EQUIP;
+	view->local_scroll = 0;
+	view->remote_scroll = 0;
+	view->doll_count = 0;
+	g_clear_pointer(&view->info, g_free);
+	/* DFU starts every inventory with a fresh "dropped items" target */
+	if (!loot)
+		w->dropped_id = 0;
+}
+
+/* --- actions --- */
+
+static void
+show_info(
+	LfUiWindows *w,
+	gboolean     loot,
+	gchar       *text
+){
+	LfUiWinInventory *view;
+
+	view = &w->inv[loot ? 1 : 0];
+	g_free(view->info);
+	view->info = text;
+}
+
+/* a click on one of the player's items */
+static void
+local_item_action(
+	LfUiWindows *w,
+	gboolean     loot,
+	InvContext  *ctx,
+	LfItem      *item
+){
+	LfUiWinInventory *view;
+
+	view = &w->inv[loot ? 1 : 0];
+	switch (view->mode) {
+	case LF_UI_WIN_MODE_INFO:
+		show_info(w, loot, item_info(item));
+		break;
+	case LF_UI_WIN_MODE_EQUIP:
+		if (ctx->equip == NULL || lf_item_get_equip_slot(item) == LF_EQUIP_SLOT_NONE ||
+		    lf_equip_table_equip(ctx->equip, item, NULL) == LF_EQUIP_SLOT_NONE) {
+			show_info(w, loot, g_strdup("You cannot equip this."));
+			break;
+		}
+		lf_ui_win_inventory_changed(w, "equip", item);
+		break;
+	case LF_UI_WIN_MODE_REMOVE:
+		if (loot && ctx->remote != NULL) {
+			/* into the container (DFU TransferItem to the loot target) */
+			if (lf_item_collection_transfer(ctx->items, item, lf_container_get_items(ctx->remote)))
+				lf_ui_win_inventory_changed(w, "drop", item);
+		} else if (ctx->loot_system != NULL) {
+			gfloat feet[3];
+			LfContainer *pile;
+
+			lf_entity_get_position(LF_ENTITY(ctx->player), feet);
+			pile = lf_loot_system_drop(ctx->loot_system, item, feet);
+			if (pile != NULL)
+				w->dropped_id = lf_container_get_load_id(pile);
+		}
+		break;
+	case LF_UI_WIN_MODE_USE:
+		/* usable items (potions, books, ...) arrive with M5 */
+		show_info(w, loot, g_strdup("You cannot use this item."));
+		break;
+	default:
+		break;
+	}
+}
+
+/* a click on the remote list: take the item (info in info mode) */
+static void
+remote_item_action(
+	LfUiWindows *w,
+	gboolean     loot,
+	InvContext  *ctx,
+	LfItem      *item
+){
+	if (w->inv[loot ? 1 : 0].mode == LF_UI_WIN_MODE_INFO) {
+		show_info(w, loot, item_info(item));
+		return;
+	}
+	if (ctx->loot_system != NULL && ctx->remote != NULL)
+		lf_loot_system_take(ctx->loot_system, ctx->remote, item);
+}
+
+/*
+ * doll_action:
+ * PaperDoll click: the topmost item layer under the pointer comes off
+ * (rectangles stand in for DFU's per-pixel test).
+ */
+static void
+doll_action(
+	LfUiWindows *w,
+	gboolean     loot,
+	InvContext  *ctx,
+	LfHookEvent *args
+){
+	LfUiWinInventory *view;
+	LfUiFrame *doll;
+	LfUiRect rect;
+	gfloat x;
+	gfloat y;
+	guint i;
+
+	view = &w->inv[loot ? 1 : 0];
+	doll = get_part(w, loot, "PaperDoll", LF_TYPE_UI_FRAME);
+	if (doll == NULL || args == NULL || ctx->equip == NULL || !lf_ui_frame_get_rect(doll, &rect))
+		return;
+	x = (gfloat)lf_hook_event_get_double(args, "x", 0.0) - rect.x;
+	y = (gfloat)lf_hook_event_get_double(args, "y", 0.0) - rect.y;
+	for (i = view->doll_count; i > 0; i--) {
+		const LfUiRect *layer;
+		LfItem *item;
+
+		layer = &view->doll_rects[i - 1];
+		if (x < layer->x || y < layer->y || x >= layer->x + layer->width ||
+		    y >= layer->y + layer->height)
+			continue;
+		item = lf_equip_table_get_item(ctx->equip, view->doll_slots[i - 1]);
+		if (item == NULL)
+			return;
+		if (view->mode == LF_UI_WIN_MODE_INFO) {
+			show_info(w, loot, item_info(item));
+		} else if (lf_equip_table_unequip(ctx->equip, item)) {
+			lf_ui_win_inventory_changed(w, "unequip", item);
+		}
+		return;
+	}
+}
+
+static void
+inventory_action(
+	LfUiWindows *w,
+	gint         id,
+	LfHookEvent *args
+){
+	LfUiWinInventory *view;
+	InvContext ctx;
+	gboolean loot;
+	gint kind;
+	gint index;
+	LfItem *item;
+
+	/* the loot window's ids are offset by 10000 */
+	loot = id >= 10000;
+	if (loot)
+		id -= 10000;
+	kind = id / 100;
+	index = id % 100;
+	view = &w->inv[loot ? 1 : 0];
+	context_get(w, loot, &ctx);
+
+	/* the info box is modal: a click anywhere closes it */
+	if (view->info != NULL && kind != ACT_EXIT) {
+		g_clear_pointer(&view->info, g_free);
+		lf_ui_inventory_window_refresh(w, loot);
+		context_clear(&ctx);
+		return;
+	}
+
+	switch (kind) {
+	case ACT_TAB:
+		view->tab = (LfUiWinTab)index;
+		view->local_scroll = 0;
+		break;
+	case ACT_MODE:
+		view->mode = (LfUiWinMode)index;
+		break;
+	case ACT_LOCAL_ROW:
+		item = view->local != NULL && view->local_scroll + (guint)index < view->local->len ?
+		       (LfItem *)g_ptr_array_index(view->local, view->local_scroll + (guint)index) : NULL;
+		if (item != NULL && ctx.items != NULL)
+			local_item_action(w, loot, &ctx, item);
+		break;
+	case ACT_REMOTE_ROW:
+		item = view->remote != NULL && view->remote_scroll + (guint)index < view->remote->len ?
+		       (LfItem *)g_ptr_array_index(view->remote, view->remote_scroll + (guint)index) : NULL;
+		if (item != NULL)
+			remote_item_action(w, loot, &ctx, item);
+		break;
+	case ACT_SCROLL:
+		if (index == SCROLL_LOCAL_UP && view->local_scroll > 0)
+			view->local_scroll--;
+		else if (index == SCROLL_LOCAL_DOWN)
+			view->local_scroll++;
+		else if (index == SCROLL_REMOTE_UP && view->remote_scroll > 0)
+			view->remote_scroll--;
+		else if (index == SCROLL_REMOTE_DOWN)
+			view->remote_scroll++;
+		break;
+	case ACT_DOLL:
+		doll_action(w, loot, &ctx, args);
+		break;
+	case ACT_ACCESSORY:
+		item = ctx.equip != NULL ? lf_equip_table_get_item(ctx.equip, (LfEquipSlot)index) : NULL;
+		if (item != NULL) {
+			if (view->mode == LF_UI_WIN_MODE_INFO)
+				show_info(w, loot, item_info(item));
+			else if (lf_equip_table_unequip(ctx.equip, item))
+				lf_ui_win_inventory_changed(w, "unequip", item);
+		}
+		break;
+	case ACT_REMOTE_ICON:
+		if (ctx.loot_system != NULL && ctx.remote != NULL)
+			lf_loot_system_take_all(ctx.loot_system, ctx.remote);
+		break;
+	case ACT_GOLD:
+		if (ctx.player != NULL)
+			show_info(w, loot, g_strdup_printf("Gold: %d",
+			                                   lf_entity_get_gold(LF_ENTITY(ctx.player))));
+		break;
+	case ACT_WAGON:
+		show_info(w, loot, g_strdup("You have no wagon."));
+		break;
+	case ACT_EXIT:
+		context_clear(&ctx);
+		lf_ui_windows_close(w->ui, loot ? LF_UI_WINDOW_KIND_LOOT : LF_UI_WINDOW_KIND_INVENTORY);
+		return;
+	default:
+		break;
+	}
+	context_clear(&ctx);
+	if (lf_ui_windows_is_open(w->ui, loot ? LF_UI_WINDOW_KIND_LOOT : LF_UI_WINDOW_KIND_INVENTORY))
+		lf_ui_inventory_window_refresh(w, loot);
+}
+
+/* --- construction --- */
+
+/* an invisible button over the art at a window rect */
+static LfUiFrame *
+art_button(
+	LfUiWindows    *w,
+	gboolean        loot,
+	LfUiFrame      *parent,
+	const InvRect  *rect,
+	gint            id,
+	GError        **error
+){
+	g_autofree gchar *name = NULL;
+	LfUiFrame *button;
+
+	name = part(loot, rect->suffix);
+	button = lf_ui_win_make(w, "Button", name, parent, error);
+	if (button == NULL)
+		return NULL;
+	lf_ui_win_place(button, rect->x, rect->y, rect->w, rect->h);
+	lf_ui_win_on_click(button, w, inventory_action, (loot ? 10000 : 0) + id);
+	return button;
+}
+
+static LfUiFrame *
+make_part(
+	LfUiWindows  *w,
+	gboolean      loot,
+	const gchar  *type,
+	const gchar  *suffix,
+	LfUiFrame    *parent,
+	GError      **error
+){
+	g_autofree gchar *name = NULL;
+
+	name = part(loot, suffix);
+	return lf_ui_win_make(w, type, name, parent, error);
+}
+
+/* ItemListScroller: arrows, four item buttons with icon and count */
+static void
+build_list(
+	LfUiWindows    *w,
+	gboolean        loot,
+	LfUiFrame      *panel,
+	const InvRect  *rect,
+	gboolean        remote,
+	GError        **error
+){
+	const gchar *side;
+	LfUiFrame *list;
+	LfUiFrame *frame;
+	LfUiFrame *child;
+	guint i;
+	gint base;
+
+	side = remote ? "Remote" : "Local";
+	base = loot ? 10000 : 0;
+	list = make_part(w, loot, "Frame", rect->suffix, panel, error);
+	if (list == NULL)
+		return;
+	lf_ui_win_place(list, rect->x, rect->y, rect->w, rect->h);
+
+	for (i = 0; i < 2; i++) {
+		g_autofree gchar *button_name = NULL;
+		g_autofree gchar *arrow_name = NULL;
+
+		button_name = g_strdup_printf("%sScroll%s", side, i == 0 ? "Up" : "Down");
+		arrow_name = g_strdup_printf("%sScroll%sArrow", side, i == 0 ? "Up" : "Down");
+		frame = make_part(w, loot, "Button", button_name, list, error);
+		if (frame == NULL)
+			return;
+		lf_ui_win_place(frame, 0.0f, i == 0 ? 0.0f : rect->h - LIST_ARROW_H, LIST_ARROW_W,
+		                LIST_ARROW_H);
+		lf_ui_win_on_click(frame, w, inventory_action,
+			base + ACT(ACT_SCROLL, remote ? (i == 0 ? SCROLL_REMOTE_UP : SCROLL_REMOTE_DOWN)
+			                              : (i == 0 ? SCROLL_LOCAL_UP : SCROLL_LOCAL_DOWN)));
+		child = make_part(w, loot, "Texture", arrow_name, frame, error);
+		if (child != NULL)
+			lf_ui_frame_set_all_points(child, NULL);
+	}
+
+	for (i = 0; i < LF_UI_WIN_LIST_ROWS; i++) {
+		g_autofree gchar *row = NULL;
+		g_autofree gchar *icon = NULL;
+		g_autofree gchar *count = NULL;
+
+		row = g_strdup_printf("%sItem%u", side, i);
+		icon = g_strdup_printf("%sItemIcon%u", side, i);
+		count = g_strdup_printf("%sItemCount%u", side, i);
+		frame = make_part(w, loot, "Button", row, list, error);
+		if (frame == NULL)
+			return;
+		lf_ui_win_place(frame, LIST_ARROW_W, LIST_ITEM_H * (gfloat)i, LIST_ITEM_W, LIST_ITEM_H);
+		lf_ui_win_on_click(frame, w, inventory_action,
+		                   base + ACT(remote ? ACT_REMOTE_ROW : ACT_LOCAL_ROW, (gint)i));
+		child = make_part(w, loot, "Texture", icon, frame, error);
+		if (child != NULL) {
+			lf_ui_frame_set_point(child, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 0.0f);
+			lf_ui_frame_hide(child);
+		}
+		child = make_part(w, loot, "FontString", count, frame, error);
+		if (child != NULL)
+			lf_ui_frame_set_point(child, LF_UI_POINT_BOTTOM_RIGHT, NULL, LF_UI_POINT_BOTTOM_RIGHT,
+			                      -2.0f, -1.0f);
+	}
+}
+
+/* the paper doll: a button over its layers */
+static void
+build_doll(
+	LfUiWindows  *w,
+	gboolean      loot,
+	LfUiFrame    *panel,
+	GError      **error
+){
+	static const gchar *const body_layers[] = {
+		"DollBody", "DollBodyUpper", "DollBodyLower", "DollHead"
+	};
+	LfUiFrame *doll;
+	LfUiFrame *layer;
+	guint i;
+
+	doll = make_part(w, loot, "Button", "PaperDoll", panel, error);
+	if (doll == NULL)
+		return;
+	lf_ui_win_place(doll, DOLL_X, DOLL_Y, DOLL_W, DOLL_H);
+	lf_ui_win_on_click(doll, w, inventory_action, (loot ? 10000 : 0) + ACT(ACT_DOLL, 0));
+
+	/* PaperDoll.backgroundSubRect of the race's background */
+	layer = make_part(w, loot, "Texture", "DollBackground", doll, error);
+	if (layer != NULL) {
+		lf_ui_frame_set_all_points(layer, NULL);
+		lf_ui_texture_set_source(LF_UI_TEXTURE(layer), "classic:SCBG00I0.IMG#8,7,110,184");
+	}
+	for (i = 0; i < G_N_ELEMENTS(body_layers); i++) {
+		layer = make_part(w, loot, "Texture", body_layers[i], doll, error);
+		if (layer != NULL)
+			lf_ui_frame_hide(layer);
+	}
+	for (i = 0; i < LF_UI_WIN_DOLL_LAYERS; i++) {
+		g_autofree gchar *name = g_strdup_printf("DollItem%u", i);
+
+		layer = make_part(w, loot, "Texture", name, doll, error);
+		if (layer != NULL)
+			lf_ui_frame_hide(layer);
+	}
+}
+
+/* SetupAccessoryElements: two columns of 21x20 buttons, rows 31 apart */
+static void
+build_accessories(
+	LfUiWindows  *w,
+	gboolean      loot,
+	LfUiFrame    *panel,
+	GError      **error
+){
+	guint i;
+
+	for (i = 0; i < LF_UI_WIN_ACCESSORIES; i++) {
+		g_autofree gchar *name = NULL;
+		g_autofree gchar *icon_name = NULL;
+		LfUiFrame *button;
+		LfUiFrame *icon;
+		gfloat x;
+		gfloat y;
+
+		name = g_strdup_printf("Accessory%u", i);
+		icon_name = g_strdup_printf("AccessoryIcon%u", i);
+		x = (i % 2 == 0) ? 1.0f : 24.0f;
+		y = 11.0f + 31.0f * (gfloat)(i / 2);
+		button = make_part(w, loot, "Button", name, panel, error);
+		if (button == NULL)
+			return;
+		lf_ui_win_place(button, x, y, 21.0f, 20.0f);
+		lf_ui_win_on_click(button, w, inventory_action,
+		                   (loot ? 10000 : 0) + ACT(ACT_ACCESSORY, (gint)i));
+		icon = make_part(w, loot, "Texture", icon_name, button, error);
+		if (icon != NULL) {
+			lf_ui_frame_set_point(icon, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 0.0f);
+			lf_ui_frame_hide(icon);
+		}
+	}
+}
+
+/* a target icon: art scaled into the rect with a label over it */
+static void
+build_target_icon(
+	LfUiWindows    *w,
+	gboolean        loot,
+	LfUiFrame      *panel,
+	const InvRect  *rect,
+	gboolean        remote,
+	GError        **error
+){
+	g_autofree gchar *art = NULL;
+	g_autofree gchar *label = NULL;
+	LfUiFrame *frame;
+	LfUiFrame *child;
+
+	if (remote) {
+		frame = art_button(w, loot, panel, rect, ACT(ACT_REMOTE_ICON, 0), error);
+	} else {
+		frame = make_part(w, loot, "Frame", rect->suffix, panel, error);
+		lf_ui_win_place(frame, rect->x, rect->y, rect->w, rect->h);
+	}
+	if (frame == NULL)
+		return;
+	art = g_strdup_printf("%sArt", rect->suffix);
+	child = make_part(w, loot, "Texture", art, frame, error);
+	if (child != NULL)
+		lf_ui_frame_set_all_points(child, NULL);
+	label = g_strdup(remote ? "RemoteLabel" : "LocalLabel");
+	child = make_part(w, loot, "FontString", label, frame, error);
+	if (child != NULL)
+		lf_ui_frame_set_point(child, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, 1.0f, 2.0f);
+}
+
+/* the info box (item details, refusals): click to close */
+static void
+build_info_box(
+	LfUiWindows  *w,
+	gboolean      loot,
+	LfUiFrame    *panel,
+	GError      **error
+){
+	LfUiFrame *box;
+	LfUiFrame *text;
+
+	box = make_part(w, loot, "Button", "InfoBox", panel, error);
+	if (box == NULL)
+		return;
+	lf_ui_frame_set_point(box, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 0.0f);
+	lf_ui_frame_set_size(box, 180.0f, 60.0f);
+	lf_ui_frame_set_level(box, lf_ui_frame_get_level(panel) + 20);
+	lf_ui_win_on_click(box, w, inventory_action, (loot ? 10000 : 0) + ACT(ACT_INFO_CLOSE, 0));
+	lf_ui_frame_hide(box);
+	text = make_part(w, loot, "Texture", "InfoBackground", box, error);
+	if (text != NULL) {
+		lf_ui_frame_set_all_points(text, NULL);
+		lf_ui_texture_set_color(LF_UI_TEXTURE(text), 0.0f, 0.0f, 0.0f, 0.85f);
+	}
+	text = make_part(w, loot, "FontString", "InfoText", box, error);
+	if (text != NULL) {
+		lf_ui_frame_set_point(text, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 0.0f);
+		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(text), LF_UI_JUSTIFY_CENTER);
+	}
+}
+
+LfUiFrame *
+lf_ui_inventory_window_build(
+	LfUiWindows  *w,
+	const gchar  *name,
+	gboolean      loot,
+	GError      **error
+){
+	g_autoptr(GError) local = NULL;
+	LfUiFrame *root;
+	LfUiFrame *panel;
+	LfUiFrame *background;
+	guint i;
+
+	if (lf_ui_manager_get_frame(w->ui, name) != NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "the window %s already exists", name);
+		return NULL;
+	}
+
+	panel = NULL;
+	root = lf_ui_win_make_root(w, name, 0.5f, &panel, &local);
+	background = make_part(w, loot, "Texture", "Background", panel, &local);
+	if (background != NULL) {
+		lf_ui_frame_set_all_points(background, NULL);
+		lf_ui_texture_set_source(LF_UI_TEXTURE(background), "classic:" INV_BASE_ART);
+	}
+
+	build_doll(w, loot, panel, &local);
+	for (i = 0; i < LF_UI_WIN_TAB_COUNT; i++)
+		art_button(w, loot, panel, &tab_rects[i], ACT(ACT_TAB, (gint)i), &local);
+	for (i = 0; i < G_N_ELEMENTS(mode_rects); i++)
+		art_button(w, loot, panel, &mode_rects[i], ACT(ACT_MODE, (gint)i), &local);
+	art_button(w, loot, panel, &wagon_rect, ACT(ACT_WAGON, 0), &local);
+	art_button(w, loot, panel, &gold_rect, ACT(ACT_GOLD, 0), &local);
+	art_button(w, loot, panel, &exit_rect, ACT(ACT_EXIT, 0), &local);
+	build_target_icon(w, loot, panel, &local_icon_rect, FALSE, &local);
+	build_target_icon(w, loot, panel, &remote_icon_rect, TRUE, &local);
+	build_list(w, loot, panel, &local_list_rect, FALSE, &local);
+	build_list(w, loot, panel, &remote_list_rect, TRUE, &local);
+	build_accessories(w, loot, panel, &local);
+	if (panel != NULL)
+		build_info_box(w, loot, panel, &local);
+
+	if (local != NULL) {
+		root = lf_ui_manager_get_frame(w->ui, name);
+		if (root != NULL)
+			lf_ui_manager_destroy_frame(w->ui, root);
+		g_propagate_error(error, g_steal_pointer(&local));
+		return NULL;
+	}
+	lf_ui_inventory_window_reset(w, loot);
+	lf_ui_inventory_window_refresh(w, loot);
+	return root;
+}
+
 LfUiFrame *
 lf_ui_inventory_window_create(
 	LfUiManager  *ui,
 	LfSession    *session,
 	GError      **error
 ){
+	LfUiWindows *w;
+
 	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), NULL);
-	(void)session;
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
 	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_ui_inventory_window_create is not implemented yet (M3 unit U3.7)");
-	return NULL;
+	w = lf_ui_windows_state_ensure(ui, session);
+	return lf_ui_inventory_window_build(w, LF_UI_INVENTORY_WINDOW_NAME, FALSE, error);
 }

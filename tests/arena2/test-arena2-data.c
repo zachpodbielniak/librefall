@@ -2459,6 +2459,120 @@ test_audio_privateers_hold(void)
 	g_assert_cmpuint(steps, >, 0);
 }
 
+/* --- UI (U3.7): the M3 windows on the user's art --- */
+
+/*
+ * test_ui_m3_windows:
+ * The window art decodes at the sizes the layouts assume; the windows
+ * install on a real session (classic skin), open, and the paper doll's
+ * body and head land inside the 110x184 doll.
+ */
+static void
+test_ui_m3_windows(void)
+{
+	static const struct {
+		const gchar *source;
+		guint        width;
+		guint        height;
+	} art[] = {
+		{ "classic:INVE00I0.IMG", 320, 200 },
+		{ "classic:INVE01I0.IMG", 320, 200 },
+		{ "classic:DIE_00I0.IMG", 320, 200 },
+		{ "classic:INVE00I0.IMG#226,58,31,14", 31, 14 },
+		{ "classic:SCBG00I0.IMG#8,7,110,184", 110, 184 }
+	};
+	static const gchar *const doll_parts[] = { "InventoryWindowDollBody", "InventoryWindowDollHead" };
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfUiManager) ui = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *saves = NULL;
+	LfUiSkinClassic *classic;
+	LfUiRect doll;
+	guint width;
+	guint height;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	saves = g_dir_make_tmp("lf-arena2-saves-XXXXXX", NULL);
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 1, "saves-dir", saves, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+
+	ui = lf_ui_manager_new(config, hooks);
+	g_assert_true(lf_ui_manager_load_skin(ui, lf_session_get_assets(session), &error));
+	g_assert_no_error(error);
+	classic = LF_UI_SKIN_CLASSIC(lf_ui_manager_get_skin(ui));
+	for (i = 0; i < G_N_ELEMENTS(art); i++) {
+		if (!lf_ui_skin_classic_get_image_size(classic, art[i].source, &width, &height, &error))
+			g_error("%s: %s", art[i].source, error->message);
+		g_assert_cmpuint(width, ==, art[i].width);
+		g_assert_cmpuint(height, ==, art[i].height);
+	}
+	/* the list arrows: 9 wide, both arrows (rows 0..15 and 136..151) inside */
+	for (i = 0; i < 2; i++) {
+		g_assert_true(lf_ui_skin_classic_get_image_size(classic, i == 0 ? "classic:INVE06I0.IMG"
+		                                                : "classic:INVE07I0.IMG",
+		                                                &width, &height, &error));
+		g_assert_cmpuint(width, >=, 9);
+		g_assert_cmpuint(height, >=, 152);
+	}
+	/* the options panel fits under the 40-pixel offset; the container icons exist */
+	g_assert_true(lf_ui_skin_classic_get_image_size(classic, "classic:OPTN00I0.IMG",
+	                                                &width, &height, &error));
+	g_test_message("OPTN00I0.IMG: %ux%u", width, height);
+	g_assert_cmpuint(width, <=, 320);
+	g_assert_cmpuint(height, <=, 160);
+	for (i = 0; i <= 10; i++) {
+		g_autofree gchar *icon = g_strdup_printf("cif:INVE16I0.CIF/%u/0", i);
+
+		if (!lf_ui_skin_classic_get_image_size(classic, icon, &width, &height, &error))
+			g_error("%s: %s", icon, error->message);
+	}
+
+	/* the windows on the real session */
+	g_assert_true(lf_ui_windows_install(ui, session, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_ui_windows_open(ui, LF_UI_WINDOW_KIND_INVENTORY));
+	lf_ui_manager_layout(ui, 1280, 800);
+	g_assert_true(lf_ui_frame_get_rect(lf_ui_manager_get_frame(ui, "InventoryWindowPaperDoll"), &doll));
+	for (i = 0; i < G_N_ELEMENTS(doll_parts); i++) {
+		LfUiFrame *part;
+		LfUiRect rect;
+
+		part = lf_ui_manager_get_frame(ui, doll_parts[i]);
+		g_assert_true(lf_ui_frame_is_shown(part));
+		g_assert_true(lf_ui_frame_get_rect(part, &rect));
+		g_test_message("%s: %.0f,%.0f %.0fx%.0f in the doll", doll_parts[i],
+		               (gdouble)(rect.x - doll.x), (gdouble)(rect.y - doll.y),
+		               (gdouble)rect.width, (gdouble)rect.height);
+		g_assert_cmpfloat(rect.x, >=, doll.x);
+		g_assert_cmpfloat(rect.y, >=, doll.y);
+		g_assert_cmpfloat(rect.x + rect.width, <=, doll.x + doll.width);
+		g_assert_cmpfloat(rect.y + rect.height, <=, doll.y + doll.height);
+	}
+	g_assert_true(lf_ui_windows_handle_action(ui, "pause"));
+	g_assert_true(lf_ui_windows_handle_action(ui, "pause"));
+	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_PAUSE));
+	lf_ui_manager_layout(ui, 1280, 800);
+	g_assert_true(lf_ui_windows_handle_action(ui, "pause"));
+	g_assert_false(lf_ui_windows_any_open(ui));
+
+	g_clear_object(&ui);
+	g_clear_object(&session);
+	g_rmdir(saves);
+}
+
 gint
 main(
 	gint    argc,
@@ -2509,6 +2623,7 @@ main(
 	g_test_add_func("/arena2/save/round-trip", test_save_round_trip);
 	g_test_add_func("/arena2/audio/sound-library", test_audio_sound_library);
 	g_test_add_func("/arena2/audio/privateers-hold", test_audio_privateers_hold);
+	g_test_add_func("/arena2/ui/m3-windows", test_ui_m3_windows);
 
 	return g_test_run();
 }

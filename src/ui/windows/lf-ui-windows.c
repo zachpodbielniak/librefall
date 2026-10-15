@@ -4,88 +4,1128 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M3 contract (U3.0): the type exists and the parts other units build on are real.
- * Functions marked "M3 contract stub" are U3.7's to implement; see
- * docs/design/m3-contract.org.
+ * The shared state of the windows (lf-ui-windows-private.h), the frame
+ * helpers every window builds with, installation (all windows plus the
+ * session signals and the inventory-changed hook) and the routing of
+ * the window keys.  Window behaviour follows Daggerfall Unity's
+ * DaggerfallUI window stack (MIT License, Copyright (C) 2009-2023
+ * Daggerfall Workshop, https://github.com/Interkarma/daggerfall-unity):
+ * one window on top, Escape closes it, the inventory key toggles the
+ * inventory, nothing reaches the game while the death screen shows.
+ * See docs/ui/windows.org.
  */
 
 #include "librefall.h"
+#include "ui/windows/lf-ui-windows-private.h"
 
-/* M3 contract stub: U3.7 implements it */
+#include <stdarg.h>
+#include <string.h>
+
+#define WINDOWS_STATE_KEY "lf-ui-windows-state"
+
+/* windows open above each other; levels grow so the newest is on top */
+#define WINDOWS_BASE_LEVEL (10)
+
+/* --- state --- */
+
+static void
+inventory_view_clear(LfUiWinInventory *view)
+{
+	g_clear_pointer(&view->local, g_ptr_array_unref);
+	g_clear_pointer(&view->remote, g_ptr_array_unref);
+	g_clear_pointer(&view->info, g_free);
+}
+
+/* drops the signal and hook connections (the manager is going) */
+static void
+disconnect_all(LfUiWindows *w)
+{
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+
+	session = (LfSession *)g_weak_ref_get(&w->session);
+	if (session != NULL) {
+		if (w->container_id != 0 && g_signal_handler_is_connected(session, w->container_id))
+			g_signal_handler_disconnect(session, w->container_id);
+		if (w->died_id != 0 && g_signal_handler_is_connected(session, w->died_id))
+			g_signal_handler_disconnect(session, w->died_id);
+	}
+	w->container_id = 0;
+	w->died_id = 0;
+
+	hooks = (LfHookBus *)g_weak_ref_get(&w->hooks);
+	if (hooks != NULL && w->inventory_hook != 0)
+		lf_hook_bus_disconnect(hooks, w->inventory_hook);
+	w->inventory_hook = 0;
+}
+
+LfUiWindows *
+lf_ui_windows_state_ref(LfUiWindows *w)
+{
+	w->ref_count++;
+	return w;
+}
+
+void
+lf_ui_windows_state_unref(gpointer data)
+{
+	LfUiWindows *w;
+
+	w = (LfUiWindows *)data;
+	if (--w->ref_count > 0)
+		return;
+	disconnect_all(w);
+	g_weak_ref_clear(&w->session);
+	g_weak_ref_clear(&w->hooks);
+	g_array_unref(w->stack);
+	inventory_view_clear(&w->inv[0]);
+	inventory_view_clear(&w->inv[1]);
+	g_clear_object(&w->loot);
+	g_clear_pointer(&w->slots, g_ptr_array_unref);
+	g_string_free(w->typed, TRUE);
+	g_free(w->status);
+	g_free(w->pause_note);
+	g_hash_table_unref(w->textures);
+	g_hash_table_unref(w->imgs);
+	g_free(w);
+}
+
+/*
+ * on_manager_gone:
+ * The manager's own reference: when the manager is finalized the
+ * connections go with it (frame scripts may hold the state a little
+ * longer while their frames are destroyed).
+ */
+static void
+on_manager_gone(gpointer data)
+{
+	LfUiWindows *w;
+
+	w = (LfUiWindows *)data;
+	disconnect_all(w);
+	w->installed = FALSE;
+	lf_ui_windows_state_unref(w);
+}
+
+static void
+free_object_or_null(gpointer data)
+{
+	if (data != NULL)
+		g_object_unref(data);
+}
+
+LfUiWindows *
+lf_ui_windows_state_peek(LfUiManager *ui)
+{
+	return (LfUiWindows *)g_object_get_data(G_OBJECT(ui), WINDOWS_STATE_KEY);
+}
+
+LfUiWindows *
+lf_ui_windows_state_ensure(
+	LfUiManager *ui,
+	LfSession   *session
+){
+	LfUiWindows *w;
+
+	w = lf_ui_windows_state_peek(ui);
+	if (w != NULL) {
+		g_autoptr(LfSession) current = NULL;
+
+		/* a window created for another session follows the newest one */
+		current = (LfSession *)g_weak_ref_get(&w->session);
+		if (current == NULL && session != NULL)
+			g_weak_ref_set(&w->session, session);
+		return w;
+	}
+
+	w = g_new0(LfUiWindows, 1);
+	w->ref_count = 1;
+	w->ui = ui;
+	g_weak_ref_init(&w->session, session);
+	g_weak_ref_init(&w->hooks, NULL);
+	w->stack = g_array_new(FALSE, FALSE, sizeof(LfUiWindowKind));
+	w->next_level = WINDOWS_BASE_LEVEL;
+	w->inv[0].mode = LF_UI_WIN_MODE_EQUIP;
+	w->inv[1].mode = LF_UI_WIN_MODE_EQUIP;
+	w->slot_selected = -1;
+	w->typed = g_string_new(NULL);
+	w->textures = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, free_object_or_null);
+	w->imgs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, free_object_or_null);
+	g_object_set_data_full(G_OBJECT(ui), WINDOWS_STATE_KEY, w, on_manager_gone);
+	return w;
+}
+
+LfSession *
+lf_ui_windows_get_session(LfUiWindows *w)
+{
+	return (LfSession *)g_weak_ref_get(&w->session);
+}
+
+/* --- frame helpers --- */
+
+LfUiFrame *
+lf_ui_win_make(
+	LfUiWindows  *w,
+	const gchar  *type,
+	const gchar  *name,
+	LfUiFrame    *parent,
+	GError      **error
+){
+	if (error != NULL && *error != NULL)
+		return NULL;
+	return lf_ui_manager_create_frame(w->ui, type, name, parent, NULL, error);
+}
+
+void
+lf_ui_win_place(
+	LfUiFrame *frame,
+	gfloat     x,
+	gfloat     y,
+	gfloat     width,
+	gfloat     height
+){
+	if (frame == NULL)
+		return;
+	lf_ui_frame_clear_all_points(frame);
+	lf_ui_frame_set_point(frame, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, x, y);
+	lf_ui_frame_set_size(frame, width, height);
+}
+
+LfUiFrame *
+lf_ui_win_get(
+	LfUiWindows *w,
+	const gchar *name,
+	GType        type
+){
+	LfUiFrame *frame;
+
+	frame = lf_ui_manager_get_frame(w->ui, name);
+	if (frame == NULL || !G_TYPE_CHECK_INSTANCE_TYPE(frame, type))
+		return NULL;
+	return frame;
+}
+
+LfUiFrame *
+lf_ui_win_getf(
+	LfUiWindows *w,
+	GType        type,
+	const gchar *format,
+	...
+){
+	g_autofree gchar *name = NULL;
+	va_list args;
+
+	va_start(args, format);
+	name = g_strdup_vprintf(format, args);
+	va_end(args);
+	return lf_ui_win_get(w, name, type);
+}
+
+void
+lf_ui_win_set_text(
+	LfUiWindows *w,
+	const gchar *name,
+	const gchar *text
+){
+	LfUiFrame *frame;
+
+	frame = lf_ui_win_get(w, name, LF_TYPE_UI_FONT_STRING);
+	if (frame != NULL)
+		lf_ui_font_string_set_text(LF_UI_FONT_STRING(frame), text);
+}
+
+void
+lf_ui_win_set_source(
+	LfUiWindows *w,
+	const gchar *name,
+	const gchar *source
+){
+	LfUiFrame *frame;
+
+	frame = lf_ui_win_get(w, name, LF_TYPE_UI_TEXTURE);
+	if (frame != NULL && g_strcmp0(lf_ui_texture_get_source(LF_UI_TEXTURE(frame)), source) != 0)
+		lf_ui_texture_set_source(LF_UI_TEXTURE(frame), source);
+}
+
+void
+lf_ui_win_set_shown(
+	LfUiWindows *w,
+	const gchar *name,
+	gboolean     shown
+){
+	LfUiFrame *frame;
+
+	frame = lf_ui_manager_get_frame(w->ui, name);
+	if (frame == NULL)
+		return;
+	if (shown)
+		lf_ui_frame_show(frame);
+	else
+		lf_ui_frame_hide(frame);
+}
+
+/* the closure behind lf_ui_win_on_click() */
+typedef struct {
+	LfUiWindows   *w;
+	LfUiWinAction  action;
+	gint           id;
+} ClickData;
+
+static void
+click_data_free(gpointer data)
+{
+	ClickData *click;
+
+	click = (ClickData *)data;
+	lf_ui_windows_state_unref(click->w);
+	g_free(click);
+}
+
+static void
+on_click(
+	LfUiFrame   *frame,
+	LfUiScript   slot,
+	LfHookEvent *args,
+	gpointer     user_data
+){
+	ClickData *click;
+	LfUiWindows *w;
+
+	(void)frame;
+	(void)slot;
+	click = (ClickData *)user_data;
+	/* the action may destroy this frame: keep the state alive */
+	w = lf_ui_windows_state_ref(click->w);
+	click->action(w, click->id, args);
+	lf_ui_windows_state_unref(w);
+}
+
+void
+lf_ui_win_on_click(
+	LfUiFrame     *frame,
+	LfUiWindows   *w,
+	LfUiWinAction  action,
+	gint           id
+){
+	ClickData *click;
+
+	if (frame == NULL)
+		return;
+	click = g_new0(ClickData, 1);
+	click->w = lf_ui_windows_state_ref(w);
+	click->action = action;
+	click->id = id;
+	lf_ui_frame_set_script(frame, LF_UI_SCRIPT_ON_CLICK, on_click, click, click_data_free);
+	lf_ui_frame_set_mouse_enabled(frame, TRUE);
+}
+
+LfUiFrame *
+lf_ui_win_make_root(
+	LfUiWindows  *w,
+	const gchar  *name,
+	gfloat        dim_alpha,
+	LfUiFrame   **out_panel,
+	GError      **error
+){
+	g_autofree gchar *dim_name = NULL;
+	g_autofree gchar *panel_name = NULL;
+	LfUiFrame *root;
+	LfUiFrame *dim;
+	LfUiFrame *panel;
+
+	/* the root covers the canvas and swallows clicks beside the panel */
+	root = lf_ui_win_make(w, "Frame", name, NULL, error);
+	if (root == NULL)
+		return NULL;
+	lf_ui_frame_set_all_points(root, NULL);
+	lf_ui_frame_set_strata(root, LF_UI_STRATA_FULLSCREEN);
+	lf_ui_frame_set_level(root, WINDOWS_BASE_LEVEL);
+	lf_ui_frame_set_mouse_enabled(root, TRUE);
+	lf_ui_frame_hide(root);
+
+	/* DaggerfallBaseWindow.ScreenDimColor under the native panel */
+	if (dim_alpha > 0.0f) {
+		dim_name = g_strdup_printf("%sDim", name);
+		dim = lf_ui_win_make(w, "Texture", dim_name, root, error);
+		if (dim == NULL)
+			return NULL;
+		lf_ui_frame_set_all_points(dim, NULL);
+		lf_ui_texture_set_color(LF_UI_TEXTURE(dim), 0.0f, 0.0f, 0.0f, dim_alpha);
+	}
+
+	panel_name = g_strdup_printf("%sPanel", name);
+	panel = lf_ui_win_make(w, "Frame", panel_name, root, error);
+	if (panel == NULL)
+		return NULL;
+	lf_ui_frame_set_point(panel, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 0.0f);
+	lf_ui_frame_set_size(panel, LF_UI_WIN_NATIVE_W, LF_UI_WIN_NATIVE_H);
+	if (out_panel != NULL)
+		*out_panel = panel;
+	return root;
+}
+
+/* the classic skin that decodes the active skin's art, or NULL */
+static LfUiSkinClassic *
+art_skin(LfUiWindows *w)
+{
+	LfUiSkin *skin;
+
+	skin = lf_ui_manager_get_skin(w->ui);
+	if (skin == NULL)
+		return NULL;
+	if (LF_IS_UI_SKIN_CLASSIC(skin))
+		return LF_UI_SKIN_CLASSIC(skin);
+	if (LF_IS_UI_SKIN_MODERN(skin))
+		return lf_ui_skin_modern_get_classic(LF_UI_SKIN_MODERN(skin));
+	return NULL;
+}
+
+gboolean
+lf_ui_win_image_size(
+	LfUiWindows *w,
+	const gchar *source,
+	guint       *width,
+	guint       *height
+){
+	LfUiSkinClassic *skin;
+
+	skin = art_skin(w);
+	if (skin == NULL || source == NULL)
+		return FALSE;
+	return lf_ui_skin_classic_get_image_size(skin, source, width, height, NULL);
+}
+
+/* the session's VFS file, or NULL (missing data is not an error here) */
+static GBytes *
+map_file(
+	LfUiWindows *w,
+	const gchar *file
+){
+	g_autoptr(LfSession) session = NULL;
+	LfVfs *vfs;
+
+	session = lf_ui_windows_get_session(w);
+	vfs = session != NULL ? lf_session_get_vfs(session) : NULL;
+	if (vfs == NULL)
+		return NULL;
+	return lf_vfs_map_arena2(vfs, file, NULL);
+}
+
+gboolean
+lf_ui_win_img_offset(
+	LfUiWindows *w,
+	const gchar *file,
+	gint        *x,
+	gint        *y,
+	guint       *width,
+	guint       *height
+){
+	LfImgFile *img;
+	gpointer value;
+
+	if (!g_hash_table_lookup_extended(w->imgs, file, NULL, &value)) {
+		g_autoptr(GBytes) bytes = NULL;
+
+		bytes = map_file(w, file);
+		value = bytes != NULL ? (gpointer)lf_img_file_new_from_bytes(bytes, file, NULL) : NULL;
+		g_hash_table_insert(w->imgs, g_strdup(file), value);
+	}
+	img = (LfImgFile *)value;
+	if (img == NULL)
+		return FALSE;
+	lf_img_file_get_offset(img, x, y);
+	if (width != NULL)
+		*width = lf_img_file_get_width(img);
+	if (height != NULL)
+		*height = lf_img_file_get_height(img);
+	return TRUE;
+}
+
+gboolean
+lf_ui_win_texture_offset(
+	LfUiWindows *w,
+	gint         archive,
+	gint         record,
+	gint        *x,
+	gint        *y,
+	guint       *width,
+	guint       *height
+){
+	g_autofree gchar *file = NULL;
+	LfTextureFile *texture;
+	gpointer value;
+
+	if (archive < 0 || archive > 999 || record < 0)
+		return FALSE;
+	file = g_strdup_printf("TEXTURE.%03d", archive);
+	if (!g_hash_table_lookup_extended(w->textures, file, NULL, &value)) {
+		g_autoptr(GBytes) bytes = NULL;
+
+		bytes = map_file(w, file);
+		value = bytes != NULL ? (gpointer)lf_texture_file_new_from_bytes(bytes, file, NULL) : NULL;
+		g_hash_table_insert(w->textures, g_strdup(file), value);
+	}
+	texture = (LfTextureFile *)value;
+	if (texture == NULL)
+		return FALSE;
+	if (!lf_texture_file_get_offset(texture, (guint)record, x, y))
+		return FALSE;
+	return lf_texture_file_get_size(texture, (guint)record, width, height);
+}
+
+/* a little-endian signed 16-bit word */
+static gint
+read_i16(const guint8 *data)
+{
+	return (gint)(gint16)(guint16)((guint16)data[0] | (guint16)((guint16)data[1] << 8));
+}
+
+/*
+ * lf_ui_win_cif_offset:
+ * A CIF's records are headered IMG images back to back; the first
+ * record's header starts the file: XOffset, YOffset, Width, Height
+ * (16-bit words, ImgFile's header).
+ */
+gboolean
+lf_ui_win_cif_offset(
+	LfUiWindows *w,
+	const gchar *file,
+	gint        *x,
+	gint        *y,
+	guint       *width,
+	guint       *height
+){
+	g_autoptr(GBytes) bytes = NULL;
+	const guint8 *data;
+	gsize size;
+
+	bytes = map_file(w, file);
+	if (bytes == NULL)
+		return FALSE;
+	data = (const guint8 *)g_bytes_get_data(bytes, &size);
+	if (size < 8 || read_i16(data + 4) <= 0 || read_i16(data + 6) <= 0)
+		return FALSE;
+	*x = read_i16(data);
+	*y = read_i16(data + 2);
+	*width = (guint)read_i16(data + 4);
+	*height = (guint)read_i16(data + 6);
+	return TRUE;
+}
+
+/* the width of @text in the default font, or an estimate without a skin */
+static gfloat
+text_width(
+	LfUiWindows *w,
+	const gchar *text
+){
+	LfUiSkin *skin;
+	gfloat width;
+
+	skin = lf_ui_manager_get_skin(w->ui);
+	if (skin != NULL && lf_ui_skin_measure_text(skin, NULL, text, &width, NULL))
+		return width;
+	return 4.0f * (gfloat)g_utf8_strlen(text, -1);
+}
+
+/*
+ * lf_ui_win_wrap:
+ * Greedy word wrap: words join a line while it fits; a single word
+ * longer than the width gets a line of its own.  Existing line breaks
+ * are kept.
+ */
+gchar *
+lf_ui_win_wrap(
+	LfUiWindows *w,
+	const gchar *text,
+	gfloat       width
+){
+	g_auto(GStrv) paragraphs = NULL;
+	GString *out;
+	guint p;
+
+	if (text == NULL)
+		return NULL;
+	out = g_string_new(NULL);
+	paragraphs = g_strsplit(text, "\n", -1);
+	for (p = 0; paragraphs[p] != NULL; p++) {
+		g_auto(GStrv) words = NULL;
+		GString *line;
+		guint i;
+
+		if (p > 0)
+			g_string_append_c(out, '\n');
+		words = g_strsplit(paragraphs[p], " ", -1);
+		line = g_string_new(NULL);
+		for (i = 0; words[i] != NULL; i++) {
+			g_autofree gchar *candidate = NULL;
+
+			if (words[i][0] == '\0')
+				continue;
+			candidate = line->len > 0 ? g_strdup_printf("%s %s", line->str, words[i])
+			                          : g_strdup(words[i]);
+			if (line->len > 0 && text_width(w, candidate) > width) {
+				g_string_append(out, line->str);
+				g_string_append_c(out, '\n');
+				g_string_assign(line, words[i]);
+			} else {
+				g_string_assign(line, candidate);
+			}
+		}
+		g_string_append(out, line->str);
+		g_string_free(line, TRUE);
+	}
+	return g_string_free(out, FALSE);
+}
+
+void
+lf_ui_win_fire(
+	LfUiWindows *w,
+	const gchar *event,
+	const gchar *window
+){
+	g_autoptr(LfHookEvent) args = NULL;
+
+	args = lf_hook_event_new(LF_HOOK_UI_EVENT);
+	if (window != NULL)
+		lf_hook_event_set_string(args, "window", window);
+	lf_ui_manager_fire_event(w->ui, event, args);
+}
+
+/*
+ * lf_ui_win_inventory_changed:
+ * The windows equip, unequip and move items straight through
+ * LfEquipTable and LfItemCollection, which have no hook bus: the window
+ * announces those changes itself (the loot system announces take, take
+ * all and drop).
+ */
+void
+lf_ui_win_inventory_changed(
+	LfUiWindows *w,
+	const gchar *reason,
+	LfItem      *item
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfHookEvent) event = NULL;
+	g_autofree gchar *load_id = NULL;
+	g_autofree gchar *uid = NULL;
+	LfPlayer *player;
+
+	session = lf_ui_windows_get_session(w);
+	if (session == NULL)
+		return;
+	player = lf_session_get_player(session);
+	event = lf_hook_event_new(LF_HOOK_INVENTORY_CHANGED);
+	if (player != NULL) {
+		load_id = g_strdup_printf("%" G_GUINT64_FORMAT,
+		                          lf_entity_get_load_id(LF_ENTITY(player)));
+		lf_hook_event_set_string(event, "load-id", load_id);
+		lf_hook_event_set_subject(event, G_OBJECT(player));
+	}
+	lf_hook_event_set_string(event, "reason", reason);
+	if (item != NULL) {
+		uid = g_strdup_printf("%" G_GUINT64_FORMAT, lf_item_get_uid(item));
+		lf_hook_event_set_string(event, "uid", uid);
+	}
+	lf_hook_bus_emit(lf_session_get_hooks(session), event);
+}
+
+const gchar *
+lf_ui_win_root_name(LfUiWindowKind kind)
+{
+	switch (kind) {
+	case LF_UI_WINDOW_KIND_INVENTORY:
+		return LF_UI_INVENTORY_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_LOOT:
+		return LF_UI_LOOT_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_PAUSE:
+		return LF_UI_PAUSE_MENU_NAME;
+	case LF_UI_WINDOW_KIND_SAVE:
+	case LF_UI_WINDOW_KIND_LOAD:
+		return LF_UI_SAVE_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_DEATH:
+		return LF_UI_DEATH_SCREEN_NAME;
+	default:
+		return NULL;
+	}
+}
+
+/* --- the window stack --- */
+
+static gint
+stack_find(
+	LfUiWindows    *w,
+	LfUiWindowKind  kind
+){
+	guint i;
+
+	for (i = 0; i < w->stack->len; i++)
+		if (g_array_index(w->stack, LfUiWindowKind, i) == kind)
+			return (gint)i;
+	return -1;
+}
+
+static const gchar *
+kind_nick(LfUiWindowKind kind)
+{
+	const gchar *nick;
+
+	nick = lf_enum_to_nick(LF_TYPE_UI_WINDOW_KIND, (gint)kind);
+	return nick != NULL ? nick : "unknown";
+}
+
+/* the root of @kind when it exists */
+static LfUiFrame *
+kind_root(
+	LfUiWindows    *w,
+	LfUiWindowKind  kind
+){
+	const gchar *name;
+
+	name = lf_ui_win_root_name(kind);
+	return name != NULL ? lf_ui_manager_get_frame(w->ui, name) : NULL;
+}
+
+/* whether @kind is open: in the stack and its root still shown */
+static gboolean
+kind_is_open(
+	LfUiWindows    *w,
+	LfUiWindowKind  kind
+){
+	LfUiFrame *root;
+
+	if (stack_find(w, kind) < 0)
+		return FALSE;
+	root = kind_root(w, kind);
+	return root != NULL && lf_ui_frame_is_shown(root);
+}
+
+/* forgets windows whose roots were hidden or destroyed behind our back */
+static void
+stack_prune(LfUiWindows *w)
+{
+	guint i;
+
+	i = 0;
+	while (i < w->stack->len) {
+		LfUiWindowKind kind;
+		LfUiFrame *root;
+
+		kind = g_array_index(w->stack, LfUiWindowKind, i);
+		root = kind_root(w, kind);
+		if (root == NULL || !lf_ui_frame_is_shown(root))
+			g_array_remove_index(w->stack, i);
+		else
+			i++;
+	}
+}
+
+/* the per-window work when a window opens (fresh view, data reread) */
+static void
+on_opening(
+	LfUiWindows    *w,
+	LfUiWindowKind  kind
+){
+	switch (kind) {
+	case LF_UI_WINDOW_KIND_INVENTORY:
+		lf_ui_inventory_window_reset(w, FALSE);
+		lf_ui_inventory_window_refresh(w, FALSE);
+		break;
+	case LF_UI_WINDOW_KIND_LOOT:
+		lf_ui_inventory_window_reset(w, TRUE);
+		lf_ui_inventory_window_refresh(w, TRUE);
+		break;
+	case LF_UI_WINDOW_KIND_PAUSE:
+		w->confirm_quit = FALSE;
+		g_clear_pointer(&w->pause_note, g_free);
+		lf_ui_pause_menu_refresh(w);
+		break;
+	case LF_UI_WINDOW_KIND_SAVE:
+	case LF_UI_WINDOW_KIND_LOAD:
+		w->save_mode = kind == LF_UI_WINDOW_KIND_SAVE;
+		lf_ui_save_window_reload(w);
+		break;
+	case LF_UI_WINDOW_KIND_DEATH:
+		lf_ui_death_screen_reset(w, FALSE);
+		break;
+	default:
+		break;
+	}
+}
+
+/*
+ * open_kind:
+ * Shows the window's root above every other window, records it on top
+ * of the stack and fires WINDOW_OPENED.  Save and load share one frame
+ * tree: opening one while the other shows switches the mode (the other
+ * closes first).
+ */
+static gboolean
+open_kind(
+	LfUiWindows    *w,
+	LfUiWindowKind  kind
+){
+	LfUiFrame *root;
+
+	stack_prune(w);
+	root = kind_root(w, kind);
+	if (root == NULL)
+		return FALSE;
+	if (kind == LF_UI_WINDOW_KIND_SAVE && kind_is_open(w, LF_UI_WINDOW_KIND_LOAD))
+		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_LOAD);
+	if (kind == LF_UI_WINDOW_KIND_LOAD && kind_is_open(w, LF_UI_WINDOW_KIND_SAVE))
+		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_SAVE);
+
+	if (stack_find(w, kind) >= 0)
+		g_array_remove_index(w->stack, (guint)stack_find(w, kind));
+	g_array_append_val(w->stack, kind);
+	lf_ui_frame_set_level(root, ++w->next_level);
+	on_opening(w, kind);
+	lf_ui_frame_show(root);
+	lf_ui_win_fire(w, "WINDOW_OPENED", kind_nick(kind));
+	return TRUE;
+}
+
+/* --- public API --- */
+
+static void
+on_container_opened(
+	LfSession   *session,
+	LfContainer *container,
+	gpointer     user_data
+){
+	(void)session;
+	lf_ui_windows_open_loot(LF_UI_MANAGER(user_data), container);
+}
+
+/*
+ * on_player_died:
+ * Every other window closes; the death screen starts its fade.
+ */
+static void
+on_player_died(
+	LfSession *session,
+	LfEntity  *killer,
+	gpointer   user_data
+){
+	g_autoptr(LfHookEvent) args = NULL;
+	LfUiManager *ui;
+	LfUiWindows *w;
+
+	(void)session;
+	ui = LF_UI_MANAGER(user_data);
+	w = lf_ui_windows_state_peek(ui);
+	if (w == NULL)
+		return;
+	while (w->stack->len > 0) {
+		LfUiWindowKind top;
+
+		top = g_array_index(w->stack, LfUiWindowKind, w->stack->len - 1);
+		if (!lf_ui_windows_close(ui, top))
+			g_array_remove_index(w->stack, w->stack->len - 1);
+	}
+	args = lf_hook_event_new(LF_HOOK_UI_EVENT);
+	if (killer != NULL) {
+		lf_hook_event_set_string(args, "killer-name", lf_entity_get_name(killer));
+		lf_hook_event_set_object(args, "killer", G_OBJECT(killer));
+	}
+	lf_ui_manager_fire_event(ui, "PLAYER_DEAD", args);
+	lf_ui_windows_open(ui, LF_UI_WINDOW_KIND_DEATH);
+}
+
+/*
+ * on_inventory_changed:
+ * Any inventory change (the loot system, scripts, the windows
+ * themselves, a load) refreshes the open inventory views and becomes
+ * the INVENTORY_CHANGED UI event.
+ */
+static gboolean
+on_inventory_changed(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	g_autoptr(LfHookEvent) args = NULL;
+	LfUiWindows *w;
+	const gchar *reason;
+	const gchar *load_id;
+
+	w = (LfUiWindows *)user_data;
+	args = lf_hook_event_new(LF_HOOK_UI_EVENT);
+	reason = lf_hook_event_get_string(event, "reason");
+	load_id = lf_hook_event_get_string(event, "load-id");
+	if (reason != NULL)
+		lf_hook_event_set_string(args, "reason", reason);
+	if (load_id != NULL)
+		lf_hook_event_set_string(args, "load-id", load_id);
+	if (kind_is_open(w, LF_UI_WINDOW_KIND_INVENTORY))
+		lf_ui_inventory_window_refresh(w, FALSE);
+	if (kind_is_open(w, LF_UI_WINDOW_KIND_LOOT))
+		lf_ui_inventory_window_refresh(w, TRUE);
+	lf_ui_manager_fire_event(w->ui, "INVENTORY_CHANGED", args);
+	return FALSE;
+}
+
+/*
+ * lf_ui_windows_install:
+ * A failure half way destroys the windows built so far, so a retry can
+ * succeed.
+ */
 gboolean
 lf_ui_windows_install(
 	LfUiManager  *ui,
 	LfSession    *session,
 	GError      **error
 ){
+	static const gchar *const roots[] = {
+		LF_UI_INVENTORY_WINDOW_NAME, LF_UI_LOOT_WINDOW_NAME, LF_UI_PAUSE_MENU_NAME,
+		LF_UI_SAVE_WINDOW_NAME, LF_UI_DEATH_SCREEN_NAME
+	};
+	g_autoptr(GError) local = NULL;
+	LfUiWindows *w;
+	LfHookBus *hooks;
+	guint i;
+
 	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
-	(void)session;
+	g_return_val_if_fail(LF_IS_SESSION(session), FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_ui_windows_install is not implemented yet (M3 unit U3.7)");
-	return FALSE;
+	w = lf_ui_windows_state_ensure(ui, session);
+	if (w->installed) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "the windows are installed already");
+		return FALSE;
+	}
+	g_weak_ref_set(&w->session, session);
+
+	/* a frame already holding one of the names is someone else's */
+	for (i = 0; i < G_N_ELEMENTS(roots); i++) {
+		if (lf_ui_manager_get_frame(ui, roots[i]) != NULL) {
+			g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+			            "windows: a frame named %s exists already", roots[i]);
+			return FALSE;
+		}
+	}
+
+	if (lf_ui_inventory_window_create(ui, session, &local) == NULL ||
+	    lf_ui_loot_window_create(ui, session, &local) == NULL ||
+	    lf_ui_pause_menu_create(ui, session, &local) == NULL ||
+	    lf_ui_save_window_create(ui, session, &local) == NULL ||
+	    lf_ui_death_screen_create(ui, session, &local) == NULL) {
+		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
+			LfUiFrame *partial;
+
+			partial = lf_ui_manager_get_frame(ui, roots[i]);
+			if (partial != NULL)
+				lf_ui_manager_destroy_frame(ui, partial);
+		}
+		g_propagate_prefixed_error(error, g_steal_pointer(&local), "windows: ");
+		return FALSE;
+	}
+
+	/* the session drives the loot window and the death screen */
+	w->container_id = g_signal_connect_object(session, "container-opened",
+		G_CALLBACK(on_container_opened), ui, 0);
+	w->died_id = g_signal_connect_object(session, "player-died",
+		G_CALLBACK(on_player_died), ui, 0);
+	hooks = lf_session_get_hooks(session);
+	if (hooks != NULL) {
+		g_weak_ref_set(&w->hooks, hooks);
+		w->inventory_hook = lf_hook_bus_connect(hooks, LF_HOOK_INVENTORY_CHANGED,
+			on_inventory_changed, w, NULL, LF_HOOK_PRIORITY_LATE);
+	}
+	w->installed = TRUE;
+	return TRUE;
 }
 
-/* M3 contract stub: U3.7 implements it */
 gboolean
 lf_ui_windows_open(
 	LfUiManager    *ui,
 	LfUiWindowKind  kind
 ){
+	LfUiWindows *w;
+
 	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
-	(void)kind;
-	return FALSE;
+
+	w = lf_ui_windows_state_peek(ui);
+	if (w == NULL || kind == LF_UI_WINDOW_KIND_LOOT)
+		return FALSE;
+	if (lf_ui_win_root_name(kind) == NULL)
+		return FALSE;
+	/* opening the inventory replaces the loot view of the same art */
+	if (kind == LF_UI_WINDOW_KIND_INVENTORY && kind_is_open(w, LF_UI_WINDOW_KIND_LOOT))
+		lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_LOOT);
+	return open_kind(w, kind);
 }
 
-/* M3 contract stub: U3.7 implements it */
 gboolean
 lf_ui_windows_open_loot(
 	LfUiManager *ui,
 	LfContainer *container
 ){
+	g_autoptr(LfHookEvent) args = NULL;
+	g_autofree gchar *load_id = NULL;
+	LfUiWindows *w;
+	const gchar *kind;
+
 	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
-	(void)container;
-	return FALSE;
+	g_return_val_if_fail(LF_IS_CONTAINER(container), FALSE);
+
+	w = lf_ui_windows_state_peek(ui);
+	if (w == NULL || kind_root(w, LF_UI_WINDOW_KIND_LOOT) == NULL)
+		return FALSE;
+	if (kind_is_open(w, LF_UI_WINDOW_KIND_INVENTORY))
+		lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_INVENTORY);
+	g_set_object(&w->loot, container);
+	if (!open_kind(w, LF_UI_WINDOW_KIND_LOOT))
+		return FALSE;
+
+	args = lf_hook_event_new(LF_HOOK_UI_EVENT);
+	load_id = g_strdup_printf("%" G_GUINT64_FORMAT, lf_container_get_load_id(container));
+	lf_hook_event_set_string(args, "container-load-id", load_id);
+	if (lf_container_get_name(container) != NULL)
+		lf_hook_event_set_string(args, "container-name", lf_container_get_name(container));
+	kind = lf_enum_to_nick(LF_TYPE_CONTAINER_KIND, (gint)lf_container_get_kind(container));
+	if (kind != NULL)
+		lf_hook_event_set_string(args, "kind", kind);
+	lf_ui_manager_fire_event(ui, "LOOT_OPENED", args);
+	return TRUE;
 }
 
-/* M3 contract stub: U3.7 implements it */
 gboolean
 lf_ui_windows_close(
 	LfUiManager    *ui,
 	LfUiWindowKind  kind
 ){
+	g_autoptr(LfSession) session = NULL;
+	LfUiWindows *w;
+	LfUiFrame *root;
+	gint index;
+
 	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
-	(void)kind;
-	return FALSE;
+
+	w = lf_ui_windows_state_peek(ui);
+	if (w == NULL || !kind_is_open(w, kind))
+		return FALSE;
+	index = stack_find(w, kind);
+	g_array_remove_index(w->stack, (guint)index);
+	root = kind_root(w, kind);
+	if (root != NULL)
+		lf_ui_frame_hide(root);
+
+	/* per-window clean-up */
+	if (kind == LF_UI_WINDOW_KIND_LOOT) {
+		g_clear_object(&w->loot);
+		inventory_view_clear(&w->inv[1]);
+	} else if (kind == LF_UI_WINDOW_KIND_INVENTORY) {
+		inventory_view_clear(&w->inv[0]);
+	}
+	if (w->stack->len == 0)
+		w->next_level = WINDOWS_BASE_LEVEL;
+	lf_ui_win_fire(w, "WINDOW_CLOSED", kind_nick(kind));
+
+	/* a dead player who leaves the load window is back at the death screen */
+	session = lf_ui_windows_get_session(w);
+	if (kind == LF_UI_WINDOW_KIND_LOAD && session != NULL &&
+	    lf_session_is_player_dead(session) && !kind_is_open(w, LF_UI_WINDOW_KIND_DEATH)) {
+		open_kind(w, LF_UI_WINDOW_KIND_DEATH);
+		lf_ui_death_screen_reset(w, TRUE);
+	}
+	return TRUE;
 }
 
-/* M3 contract stub: U3.7 implements it */
 gboolean
 lf_ui_windows_is_open(
 	LfUiManager    *ui,
 	LfUiWindowKind  kind
 ){
+	LfUiWindows *w;
+
 	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
-	(void)kind;
-	return FALSE;
+
+	w = lf_ui_windows_state_peek(ui);
+	return w != NULL && kind_is_open(w, kind);
 }
 
-/* M3 contract stub: U3.7 implements it */
 gboolean
 lf_ui_windows_any_open(LfUiManager *ui)
 {
+	LfUiWindows *w;
+
 	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
-	return FALSE;
+
+	w = lf_ui_windows_state_peek(ui);
+	if (w == NULL)
+		return FALSE;
+	stack_prune(w);
+	return w->stack->len > 0;
 }
 
-/* M3 contract stub: U3.7 implements it */
+/*
+ * lf_ui_windows_handle_action:
+ * The death screen swallows everything (Escape steps it on once its
+ * art shows); Escape closes the topmost window, or opens the pause menu
+ * when none is open; the inventory key toggles the inventory, opening
+ * it over (and closing) whatever else is open.
+ */
 gboolean
 lf_ui_windows_handle_action(
 	LfUiManager *ui,
 	const gchar *action
 ){
+	LfUiWindows *w;
+
 	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
-	(void)action;
+	g_return_val_if_fail(action != NULL, FALSE);
+
+	w = lf_ui_windows_state_peek(ui);
+	if (w == NULL || !w->installed)
+		return FALSE;
+	stack_prune(w);
+
+	if (w->stack->len > 0 &&
+	    g_array_index(w->stack, LfUiWindowKind, w->stack->len - 1) == LF_UI_WINDOW_KIND_DEATH) {
+		if (strcmp(action, "pause") == 0 && w->death_ready)
+			lf_ui_death_screen_advance(w);
+		return TRUE;
+	}
+
+	if (strcmp(action, "pause") == 0) {
+		LfUiWindowKind top;
+
+		if (w->stack->len == 0)
+			return lf_ui_windows_open(ui, LF_UI_WINDOW_KIND_PAUSE);
+		top = g_array_index(w->stack, LfUiWindowKind, w->stack->len - 1);
+		/* a dialog inside the window closes before the window */
+		if ((top == LF_UI_WINDOW_KIND_INVENTORY || top == LF_UI_WINDOW_KIND_LOOT) &&
+		    w->inv[top == LF_UI_WINDOW_KIND_LOOT ? 1 : 0].info != NULL) {
+			g_clear_pointer(&w->inv[top == LF_UI_WINDOW_KIND_LOOT ? 1 : 0].info, g_free);
+			lf_ui_inventory_window_refresh(w, top == LF_UI_WINDOW_KIND_LOOT);
+			return TRUE;
+		}
+		if (top == LF_UI_WINDOW_KIND_PAUSE && w->confirm_quit) {
+			w->confirm_quit = FALSE;
+			lf_ui_pause_menu_refresh(w);
+			return TRUE;
+		}
+		if ((top == LF_UI_WINDOW_KIND_SAVE || top == LF_UI_WINDOW_KIND_LOAD) &&
+		    w->confirm != LF_UI_WIN_CONFIRM_NONE) {
+			w->confirm = LF_UI_WIN_CONFIRM_NONE;
+			lf_ui_save_window_refresh(w);
+			return TRUE;
+		}
+		lf_ui_windows_close(ui, top);
+		return TRUE;
+	}
+
+	if (strcmp(action, "inventory") == 0) {
+		if (kind_is_open(w, LF_UI_WINDOW_KIND_INVENTORY))
+			return lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_INVENTORY);
+		while (w->stack->len > 0) {
+			LfUiWindowKind top;
+
+			top = g_array_index(w->stack, LfUiWindowKind, w->stack->len - 1);
+			if (!lf_ui_windows_close(ui, top))
+				g_array_remove_index(w->stack, w->stack->len - 1);
+		}
+		return lf_ui_windows_open(ui, LF_UI_WINDOW_KIND_INVENTORY);
+	}
 	return FALSE;
 }
