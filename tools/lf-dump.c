@@ -37,6 +37,8 @@ static gint      opt_record = -1;
 static gint      opt_frame = -1;
 static gchar    *opt_out = NULL;
 static gchar    *opt_palette = NULL;
+static gboolean  opt_stats = FALSE;
+static gboolean  opt_text = FALSE;
 static gboolean  opt_version = FALSE;
 static gboolean  opt_license = FALSE;
 
@@ -49,6 +51,10 @@ static GOptionEntry entries[] = {
 	  "Export to this directory (PNG for textures, OBJ for models)", "DIR" },
 	{ "palette", 'p', 0, G_OPTION_ARG_FILENAME, &opt_palette,
 	  "Palette for texture export (default: ART_PAL.COL beside the file)", "FILE" },
+	{ "stats", 's', 0, G_OPTION_ARG_NONE, &opt_stats,
+	  "qbn: treat the path as a directory and report decoding statistics", NULL },
+	{ "text", 't', 0, G_OPTION_ARG_NONE, &opt_text,
+	  "qbn: also print the quest's QRC messages", NULL },
 	{ "version", 'V', 0, G_OPTION_ARG_NONE, &opt_version,
 	  "Print version and exit", NULL },
 	{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license,
@@ -62,7 +68,10 @@ static const gchar examples[] =
 	"  lf-dump bsa ARENA2/BLOCKS.BSA\n"
 	"  lf-dump texture ARENA2/TEXTURE.210 --out /tmp/tex\n"
 	"  lf-dump texture ARENA2/TEXTURE.210 -r 3 -f 0 --out /tmp/tex\n"
-	"  lf-dump model ARENA2/ARCH3D.BSA --record 456 --out /tmp/models\n";
+	"  lf-dump model ARENA2/ARCH3D.BSA --record 456 --out /tmp/models\n"
+	"  lf-dump qbn ARENA2/A0C00Y00.QBN --text\n"
+	"  lf-dump qbn --stats ARENA2\n"
+	"  lf-dump qrc ARENA2/A0C00Y00.QRC\n";
 
 static const gchar license_text[] =
 	"lf-dump - part of librefall\n"
@@ -148,6 +157,8 @@ main(
 	opts.frame = opt_frame;
 	opts.out = opt_out;
 	opts.palette = opt_palette;
+	opts.stats = opt_stats;
+	opts.text = opt_text;
 
 	command = argv[1];
 	status = LF_DUMP_EXIT_USAGE;

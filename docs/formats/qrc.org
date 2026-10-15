@@ -1,0 +1,72 @@
+#+title: QRC compiled quest text
+#+description: The *.QRC quest message format and the LfQrcFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats quests
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=NAME.QRC= holds the messages of the quest whose logic is =NAME.QBN= ([[file:qbn.org][qbn.org]]): offers, journal entries, dialogue, rumours.  The format is TEXT.RSC's ([[file:text-rsc.org][text-rsc.org]]) with one difference: an id may appear twice.  =LfQrcFile= owns the index and reuses the TEXT.RSC tokenizer (=lf_text_rsc_parse_tokens()=) for message bodies.
+
+The shipped data has 229 QRC files with 3359 index entries.  All decode and tokenize: 17604 text runs, 4353 left-justified and 11370 centred line ends (=0xfc=, =0xfd=), 1543 alternative separators (=0xff=), no other control code.
+
+* Layout
+
+| Offset | Type             | Field                                                                       |
+|--------+------------------+-----------------------------------------------------------------------------|
+|      0 | u16              | index length /L/ in bytes, 6 per entry, terminator included                 |
+|      2 | (u16, u32) x L/6 | entries: message id, offset from the start of the file                      |
+|  L + 2 | u8[]             | messages, each running to its first =0xfe=                                  |
+
+The last entry has id =0xffff= and the file length as its offset.  Messages normally start right after the index (one shipped file has a stray byte first) and follow each other in index order.
+
+Duplicates: 17 shipped files list an id twice (33 extra entries in all), each pointing at its own message body.  =LfQrcFile= keeps every entry in file order; lookups by id (=lf_qrc_file_find_record()=, =lf_qrc_file_get_tokens_by_id()=) return the first.  Which copy the original engine used is not known.  One file (K0C30Y03) points two ids at one message.
+
+Bytes after the index that no message covers are counted by =lf_qrc_file_get_slack_bytes()= (1 in the shipped data).
+
+* Message ids
+
+QBN records name messages by id: item, person and place records (info/used/rumours), the =message= field of action records (=say=, =saying N=, =notify N=), and constant arguments of =log=, =rumor mill= and =prompt=.  Every one of the 1444 references in the shipped quests resolves.
+
+Ids 1000-1009 have fixed roles that the engine looks up itself (UESP quest FAQ; Daggerfall Unity =QuestMachine.QuestMessages=):
+
+| Id   | Role                                   |
+|------+----------------------------------------|
+| 1000 | the questor's offer                    |
+| 1001 | the player refuses                     |
+| 1002 | the player accepts                     |
+| 1003 | quest failed                           |
+| 1004 | quest completed                        |
+| 1005 | rumours while the quest runs           |
+| 1006 | rumours after failure                  |
+| 1007 | rumours after success                  |
+| 1008 | the questor after success              |
+| 1009 | the questor after failure              |
+
+Ids from 1010 up are the quest's own (by convention 1010 is the first journal entry).
+
+* Text
+
+Message bodies use the TEXT.RSC token stream: =0xfc= ends a left-justified line, =0xfd= a centred line, =0xff= separates alternative versions of the message (the game picks one).  Inside text runs, macros are expanded at run time:
+
+- =%xyz=: engine values (=%pcn= the player's name, =%g= a pronoun, ...); not quest symbols.
+- =_name_=, =__name_=, =___name_=, =____name_=: a quest symbol, with one to four leading underscores selecting what is printed (the name, its town, its building, its province for places).
+- ==name_=: another form of a symbol (a clock's duration in days, ...).
+
+=lf_qrc_file_get_variables()= returns the symbol names a message uses, undecorated and de-duplicated.  Hashed with =lf_qbn_hash_symbol()= they match the QBN records they stand for, which is how =lf-dump= names the records of quests that have no debug symbol table.
+
+* API
+
+- =lf_qrc_file_new_from_bytes()=, =lf_qrc_file_new_from_file()=: fail with =LF_ERROR_INVALID_DATA= on a truncated index, an index length that is not a multiple of 6, a missing =0xffff= terminator, an offset inside the index or past the end, or a message without its =0xfe=.
+- =lf_qrc_file_get_record_count()=, =lf_qrc_file_get_record_id()=, =lf_qrc_file_find_record()=, =lf_qrc_file_get_duplicate_count()=, =lf_qrc_file_get_slack_bytes()=.
+- =lf_qrc_file_get_record_bytes()= (through the terminator), =lf_qrc_file_get_tokens()=, =lf_qrc_file_get_tokens_by_id()= (element type =LfTextToken=), =lf_qrc_file_get_variables()=.
+
+=lf-dump qrc FILE= prints every message; =lf-dump qbn FILE --text= prints them after the quest's logic.  The text is the user's own game data: tools print it, tests never contain it (=tests/fixtures/lf-test-qbn.c= builds an invented QRC).
+
+* Sources
+
+- Dave Humphrey et al., "Daggerfall Quest File (QRC/QBN) Hacking Results" v1.00 (UESP =dagger/dagqfaq.txt=): the index, the control bytes, the macro forms.
+- UESP, "Daggerfall Mod:Quest hacking guide" (https://en.uesp.net/wiki/Daggerfall_Mod:Quest_hacking_guide): text record ids.
+- Daggerfall Unity (MIT), =API/TextFile.cs= (the tokenizer already ported for TEXT.RSC) and =Game/Questing/QuestMachine.cs= (=QuestMessages=).

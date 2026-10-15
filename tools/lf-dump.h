@@ -37,6 +37,8 @@ typedef struct {
 	gint         frame;    /* -f: only this frame, -1 for all */
 	const gchar *out;      /* -o: export directory, NULL for none */
 	const gchar *palette;  /* -p: palette file, NULL for ART_PAL.COL */
+	gboolean     stats;    /* --stats: summarize a directory (qbn) */
+	gboolean     text;     /* --text: also print message text (qbn) */
 } LfDumpOptions;
 
 /*
@@ -46,7 +48,9 @@ typedef struct {
 #define LF_DUMP_COMMANDS(X) \
 	X(bsa, "list the records of a BSA archive") \
 	X(texture, "list a TEXTURE.nnn archive; export frames with --out") \
-	X(model, "list ARCH3D.BSA models; --record ID details one, --out exports it as Wavefront OBJ")
+	X(model, "list ARCH3D.BSA models; --record ID details one, --out exports it as Wavefront OBJ") \
+	X(qbn, "decode a quest's QBN logic (--text adds QRC messages); --stats DIR checks every QBN/QRC in DIR") \
+	X(qrc, "list a quest's QRC messages")
 
 #define LF_DUMP_DECLARE_COMMAND(name, usage) \
 	gint lf_dump_cmd_##name(const LfDumpOptions *opts, const gchar *path);

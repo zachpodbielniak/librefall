@@ -43,6 +43,7 @@ MIT notices:
 | =src/formats/lf-fnt-file.c=                      | =API/FntFile.cs=                                                   |
 | =src/formats/lf-text-rsc.c=                      | =API/TextFile.cs=                                                  |
 | =src/formats/lf-flats-file.c=                    | =API/FlatsFile.cs=                                                 |
+| =src/formats/lf-qbn-file.c=, =lf-qrc-file.c= (UQ.1) | reference only, no code ported: the opcode table names the =Game/Questing/Actions/*.cs= class implementing each keyword, and the place/person/item field docs follow the columns of =StreamingAssets/Tables/Quests-*.txt= (Template 1.11 data); the binary layout itself comes from the UESP notes cited in =docs/formats/qbn.org= |
 | =src/vfs/lf-install.c=                           | =API/DFValidator.cs= (validation rules)                            |
 | =src/world/lf-climate.c=                         | =Utility/ClimateSwaps.cs=                                          |
 | =src/assets/lf-model-batch.c=                    | =MeshReader.cs= (UV normalization)                                 |
