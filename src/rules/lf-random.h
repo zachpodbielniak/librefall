@@ -4,7 +4,7 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M3 contract (U3.0); implemented by U3.2 (rules).  The classic stream
+ * M3 contract (U3.0), implemented by U3.2 (rules).  The classic stream
  * reproduces Daggerfall Unity's DFRandom (MIT), itself the classic C
  * library generator Daggerfall used; see docs/rules/random.org.
  */
@@ -32,10 +32,10 @@ G_DECLARE_FINAL_TYPE(LfRandom, lf_random, LF, RANDOM, GObject)
  * The random source every gameplay rule draws from (combat rolls, loot,
  * enemy health, AI decisions).  It has two independent streams:
  *
- * - the gameplay stream: a 64-bit generator with a documented
- *   algorithm (U3.2 picks one, e.g. xoshiro256** or PCG32, and pins its
- *   output in tests) so a run with `debug.seed` is reproducible on every
- *   machine and its state fits in a save game;
+ * - the gameplay stream: xoroshiro128** 1.0 seeded through SplitMix64
+ *   (its output is pinned by tests/test-rules.c) so a run with
+ *   `debug.seed` is reproducible on every machine and its state fits in
+ *   a save game;
  * - the classic stream: `next = next * 1103515245 + 12345`, result
  *   `(next >> 16) & 0x7FFF` (DFU `DFRandom.rand()`), for places where
  *   Daggerfall derived content from a seed (building names, random
@@ -84,7 +84,8 @@ lf_random_reseed(
  * lf_random_next_u32:
  * @self: an #LfRandom
  *
- * Returns: the next 32 random bits of the gameplay stream
+ * Returns: the next 32 random bits of the gameplay stream (the high
+ *   half of one xoroshiro128** output)
  */
 guint32
 lf_random_next_u32(LfRandom *self);
@@ -113,6 +114,8 @@ lf_random_range(
  * @min: inclusive minimum
  * @max: inclusive maximum
  *
+ * Without modulo bias, like lf_random_range().
+ *
  * Returns: uniform in [@min, @max]; @min when @max < @min
  */
 gint
@@ -126,7 +129,7 @@ lf_random_range_inclusive(
  * lf_random_double:
  * @self: an #LfRandom
  *
- * Returns: uniform in [0, 1)
+ * Returns: uniform in [0, 1), 53 random bits
  */
 gdouble
 lf_random_double(LfRandom *self);
@@ -182,8 +185,8 @@ lf_random_success_roll(
  * The complete state of both streams, for save games.
  *
  * Returns: (transfer full): the state as a #GVariant of type `(ttu)`:
- *   generator state words and the classic `next`; U3.2 may widen the
- *   tuple before M3 ends, readers check the type
+ *   the two xoroshiro128** state words and the classic `next` (its low
+ *   32 bits, all DFRandom's output depends on); readers check the type
  */
 GVariant *
 lf_random_get_state(LfRandom *self);
@@ -194,8 +197,10 @@ lf_random_get_state(LfRandom *self);
  * @state: a state from lf_random_get_state()
  * @error: return location for a #GError
  *
+ * The seed reported by lf_random_get_seed() does not change.
+ *
  * Returns: %TRUE on success; %LF_ERROR_INVALID_DATA for a state of the
- *   wrong type (nothing changes)
+ *   wrong type or with both generator words zero (nothing changes)
  */
 gboolean
 lf_random_set_state(
