@@ -24,4 +24,5 @@
 - [[file:formats/00_index.org][formats/]]: Daggerfall file formats (one page per reader)
 - [[file:world/00_index.org][world/]]: coordinates, terrain, locations, dungeons
 - [[file:game/00_index.org][game/]]: the game window, input actions and the camera rig
+- [[file:session/00_index.org][session/]]: the simulation root (=LfSession=), the new game and the headless loop
 - [[file:features/00_index.org][features/]]: optional gameplay features

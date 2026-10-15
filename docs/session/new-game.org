@@ -1,0 +1,110 @@
+#+title: New game
+#+description: LfNewGame: Daggerfall Unity's StartNewCharacter, the start rule, the new-game hook and librefall --new-game
+#+authors: Zach Podbielniak
+#+categories: librefall session
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/game/lf-new-game.{h,c}= starts a new game on an =LfSession=, porting the essentials of Daggerfall Unity's =StartGameBehaviour.StartNewCharacter= (MIT; see [[file:../licenses.org][licenses.org]]).  By default the game starts like Daggerfall Unity's: a quick-start character inside Privateer's Hold (map pixel 109, 158), at the dungeon's start marker.
+
+* Options
+
+=LfNewGameOptions= is a boxed record (=lf_new_game_options_new()= for the built-in defaults, =lf_new_game_options_new_from_config()= to read the configuration, =_copy()=, =_free()=).
+
+| Field             | Config key              | Default      | Meaning |
+|-------------------+-------------------------+--------------+---------|
+| =cell_x=, =cell_y= | =start.cell-x=, =start.cell-y= | 109, 158 | start map pixel (Daggerfall Unity's =StartCellX= / =StartCellY=) |
+| =in_dungeon=      | =start.in-dungeon=      | true         | start inside the location's dungeon when it has one |
+| =location=        | =start.location=        | null         | start location by name; overrides the cell |
+| =region=          | =world.start-region=    | null         | region disambiguating =location= |
+| =quick_character= | =start.quick-character= | true         | quick-start character (full creation is M4) |
+| =quick_class=     | =start.quick-class=     | Spellsword   | the quick-start character's class |
+| =character_name=  | (none)                  | null         | the name; null means =LF_NEW_GAME_QUICK_NAME= ("Nameless") |
+| =tutorial=        | =start.tutorial=        | true         | queue the tutorial quest |
+
+* Resolving the start
+
+=lf_new_game_resolve_start(maps, options, &x, &y, &location, &error)=:
+
+- a non-empty =location= is looked up with =lf_maps_file_find_location()= (ASCII case-insensitive, restricted to =region= when set; the first match wins); its map pixel is the start; an unknown name fails with =LF_ERROR_NOT_FOUND=;
+- otherwise the cell is clamped to the map (0..999, 0..499) and the location standing there is found like =ContentReader.HasLocation= (=lf_maps_file_find_location_at_map_pixel()=); no location is not an error (the game starts on open ground), a malformed region is.
+
+* The start rule
+
+=lf_new_game_get_start_space(location, in_dungeon)= is =StartNewCharacter='s test =hasLocation && startInDungeon && location.HasDungeon=: =LF_SPACE_DUNGEON= only then, =LF_SPACE_EXTERIOR= otherwise.
+
+| Start cell                   | =start.in-dungeon= | Result |
+|------------------------------+--------------------+--------|
+| location with a dungeon      | true               | dungeon, at the entrance block's start marker |
+| location with a dungeon      | false              | exterior, at the location's start marker |
+| location without a dungeon   | either             | exterior, at the location's start marker |
+| no location                  | either             | exterior, the map pixel's centre on the ground |
+
+* Starting
+
+=lf_new_game_start(session, options, &error)=, in order:
+
+1. resolve the start and apply the start rule (before anything changes: an unknown =start.location= fails without side effects);
+2. =NewCharacterCleanup=: the latched input, the pending quest queue and the action system are reset;
+3. the classic start time on the session clock, 13:30 on the 4th of Morning Star 3E 405 (=lf_world_time_set_classic_start()=, =DaggerfallDateTime.SetClassicGameStartTime=); pending clock changes are discarded so the first tick does not report a spurious hour change;
+4. the character record: =character_name= or "Nameless", =quick_class= or "Spellsword" (without =quick_character= the same record is used until character creation arrives in M4);
+5. the world: =lf_world_enter_dungeon(location, FALSE)= (start marker, not the enter marker) or =lf_world_teleport_map_pixel(x, y, LF_ARRIVAL_ORIGIN)= (=RepositionMethods.Origin=);
+6. the player at the world's arrival point (=lf_world_get_arrival()=), facing its heading, pitch level;
+7. the quests =StartNewCharacter= starts are queued on the session: =_TUTOR__= (only with =tutorial=) then =_BRISIEN=; M7's quest machine starts them;
+8. the =new-game= hook.
+
+When the transition fails the clock and the character record are restored and the error is returned; the world guarantees a failed transition leaves its space unchanged.  What =StartNewCharacter= also does (starting equipment and spells, biography effects, banking, region data, weather) arrives with those systems.
+
+The transition itself fires its own hooks first (=dungeon-enter= or =location-enter=, =space-changed=), then =new-game=, then =world-ready= (headless at once, windowed once the first space is uploaded).
+
+** The =new-game= hook
+
+Broadcast; fields:
+
+| Field             | Type   | Value |
+|-------------------+--------+-------|
+| =map-x=, =map-y=  | int    | the start map pixel |
+| =space=           | string | =LfSpace= nick reached (=dungeon= or =exterior=) |
+| =location-name=, =region-name= | string | only when the cell has a location |
+| =character-name=, =character-class= | string | the character record |
+| =quick-character=, =tutorial= | bool | the options |
+
+* =librefall --new-game=
+
+Plain =librefall= and =--new-game= start a new game (viewer flags keep their M1 behaviour).  =run_new_game()= in =src/main.c= creates the session, starts the game from the configuration (after YAML, C config and command line overrides: =--start-cell X,Y=, =--start-in-dungeon= / =--no-start-in-dungeon=, =--location NAME=, =--seed N=, =--fixed-dt S=), then
+
+- windowed: =lf_game_new_for_session()= presents it (U2.4);
+- =--no-window=: emits =world-ready= (=title=, =session=), runs =--frames N= frames through =lf_session_run_headless()= (with =--script FILE= and =--frames 0=: until the script quits), and prints the statistics:
+
+#+begin_example
+new game
+  space      dungeon
+  map pixel  109, 158
+  location   Privateer's Hold, Daggerfall
+  character  Nameless (Spellsword)
+  time       13:30 3E 405-01-04
+  ticks      600 (9.960 s)
+  position   (x, y, z)
+  seed       1
+  quests     _TUTOR__, _BRISIEN (pending)
+#+end_example
+
+=--script FILE= loads at =world-ready= through the mod host (U2.8); a script ends the run with =lf.test.quit(N)= (=lf_session_request_quit()=).
+
+| Exit status | Meaning |
+|-------------+---------|
+| 0           | ok |
+| 1           | usage |
+| 2           | data missing or corrupt (including =lf_session_new()= failures) |
+| 3           | configuration |
+| 4           | the game failed (new game start, window) |
+| 5           | =--script= failed to load |
+| 6           | =--script= never called =lf.test.quit()= within =--frames= |
+| N           | =lf.test.quit(N)= |
+
+* Tests
+
+=tests/test-session.c= (=/new-game/...=) resolves starts on the synthetic world (dungeon town, town without a dungeon, empty cell, clamping, names with and without a region, unknown names), starts games with =start.in-dungeon= true and false, at a town without a dungeon and at an empty cell, checks the time, character, arrival, quest queue and every =new-game= field, the failure path (unknown location, failed transition restores the session), and runs the binary headless twice to prove the run is reproducible.
