@@ -1,0 +1,17 @@
+# LeakSanitizer suppressions for the librefall test suite
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Wired in by `make DEBUG=1 ASAN=1 tests` through LSAN_OPTIONS.  Only
+# leaks inside third-party code we must not modify belong here, never a
+# librefall or libregnum leak.  Syntax: `leak:<regex>` drops any leak
+# whose stack has a frame matching <regex>.
+
+# GLFW (vendored by raylib) keeps Wayland proxies and EGL platform data
+# from window creation until process exit: tests that open a hidden
+# window (test-lighting /lighting/draw-gpu) report them on a Wayland
+# session.
+leak:_glfwInitEGL
+leak:_glfwCreateWindowWayland
+leak:_glfwInitWayland

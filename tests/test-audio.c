@@ -20,6 +20,7 @@
 #include <math.h>
 #include <string.h>
 #include "audio/lf-sound-events-private.h"
+#include "audio/lf-ambience-private.h"
 #include "fixtures/lf-test-writer.h"
 #include "fixtures/lf-test-session.h"
 #include "fixtures/lf-test-interact.h"
@@ -141,6 +142,9 @@ on_sound(
 	Heard heard;
 
 	(void)session;
+	/* the ambience plays at random times while the session ticks */
+	if (lf_ambience_clip_is_ambient(clip))
+		return;
 	heard.clip = clip;
 	heard.positional = positional;
 	heard.position[0] = (gfloat)x;

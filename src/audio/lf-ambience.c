@@ -29,6 +29,7 @@
  */
 
 #include "librefall.h"
+#include "audio/lf-ambience-private.h"
 
 #include <math.h>
 
@@ -342,6 +343,31 @@ lf_ambience_update(
 			                                CEMETERY_MAX_INTERVAL);
 		}
 	}
+}
+
+/* lf_ambience_clip_is_ambient: every preset's list and the graveyard calls */
+gboolean
+lf_ambience_clip_is_ambient(gint clip)
+{
+	static const LfAmbientPreset presets[] = {
+		LF_AMBIENT_PRESET_DUNGEON, LF_AMBIENT_PRESET_STORM, LF_AMBIENT_PRESET_RAIN,
+		LF_AMBIENT_PRESET_SUNNY_DAY, LF_AMBIENT_PRESET_CLEAR_NIGHT
+	};
+	const gint *clips;
+	guint n;
+	guint i;
+	guint k;
+
+	for (i = 0; i < G_N_ELEMENTS(presets); i++) {
+		clips = preset_clips(presets[i], &n);
+		for (k = 0; clips != NULL && k < n; k++)
+			if (clips[k] == clip)
+				return TRUE;
+	}
+	for (k = 0; k < G_N_ELEMENTS(cemetery_clips); k++)
+		if (cemetery_clips[k] == clip)
+			return TRUE;
+	return FALSE;
 }
 
 LfAmbientPreset

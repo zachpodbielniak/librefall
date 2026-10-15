@@ -104,7 +104,8 @@ gir: lib $(GIROUTDIR)/$(TYPELIB_FILE)
 tests: lib $(BIN) $(TEST_BINS)
 	@pass=0; fail=0; failed=""; \
 	for t in $(TEST_BINS); do \
-		if LIBREFALL_NO_AUTODETECT=1 G_DEBUG=fatal-criticals $$t; then \
+		if LIBREFALL_NO_AUTODETECT=1 G_DEBUG=fatal-criticals \
+			LSAN_OPTIONS="suppressions=$(CURDIR)/tests/lsan.supp" $$t; then \
 			pass=$$((pass + 1)); \
 		else \
 			fail=$$((fail + 1)); failed="$$failed $$t"; \
