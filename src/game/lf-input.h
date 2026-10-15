@@ -93,6 +93,22 @@ lf_input_new(
 );
 
 /**
+ * lf_input_reload_bindings:
+ * @self: an #LfInput
+ * @config: the configuration whose bindings to use
+ *
+ * Resolves every action's keys again (after the options window rebinds
+ * one).  Known actions keep their held and pressed state; new actions
+ * are added; actions @config no longer binds stop matching any key.
+ * Unknown key names are reported with g_warning() and ignored.
+ */
+void
+lf_input_reload_bindings(
+	LfInput  *self,
+	LfConfig *config
+);
+
+/**
  * lf_input_set_reader:
  * @self: an #LfInput
  * @reader: (scope notified) (closure user_data) (destroy destroy) (nullable):

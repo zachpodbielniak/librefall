@@ -9,7 +9,7 @@
  *
  * - intro: a child video state of lf_front_end_get_intro_videos()
  *   (lf_video_state_new(), U4.8) driven from this state's update; when
- *   it reports done (or cannot be made: missing files, no decoder) the
+ *   it reports done (played, skipped, or no file could be played) the
  *   front end goes on to the title;
  * - title and chargen: the UI binding of the front end
  *   (lf_front_end_attach_ui(): the title menu, the creation windows,
@@ -81,8 +81,9 @@ on_video_done(
 
 /*
  * start_intro:
- * The intro's video state; without one (the contract stub, no decoder)
- * the title follows at once.
+ * The intro's video state.  Missing or broken files end the sequence
+ * early (LfVideoSequence), which then reports done; a state that cannot
+ * be made at all (a programming error) falls through to the title.
  */
 static void
 start_intro(LfFrontEndState *self)

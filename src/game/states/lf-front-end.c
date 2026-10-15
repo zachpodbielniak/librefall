@@ -16,9 +16,9 @@
  * 72,99 147x15; Exit 125,145 41x15).  librefall adds an Options button
  * under the art and a message line.
  *
- * Character creation calls U4.2's LfChargen; while that is a contract
- * stub (LF_ERROR_NOT_IMPLEMENTED) the quick-start character is used
- * instead, a tolerance integration removes.  The windowed state lives
+ * Character creation runs U4.2's LfChargen and its windows; a failure
+ * to load its data leaves the front end on the title with the reason
+ * (no silent quick start).  The windowed state lives
  * in lf-front-end-states.c, the intro playback in lf-video-state.c
  * (U4.8).  See docs/game/front-end.org.
  */
@@ -367,19 +367,6 @@ on_chargen_cancelled(
 	lf_front_end_return_to_title(LF_FRONT_END(user_data));
 }
 
-/* a contract stub of character creation: the quick start for now */
-static gboolean
-quick_fallback(
-	LfFrontEnd  *self,
-	GError      *cause,
-	GError     **error
-){
-	g_debug("front end: character creation unavailable (%s); quick-start character",
-	        cause->message);
-	drop_chargen(self);
-	return lf_front_end_start_game(self, NULL, error);
-}
-
 gboolean
 lf_front_end_new_game(
 	LfFrontEnd  *self,
@@ -408,8 +395,6 @@ lf_front_end_new_game(
 	drop_chargen(self);
 	self->chargen = lf_chargen_new(self->session);
 	if (!lf_chargen_load_data(self->chargen, &local)) {
-		if (g_error_matches(local, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED))
-			return quick_fallback(self, local, error);
 		drop_chargen(self);
 		g_propagate_prefixed_error(error, g_steal_pointer(&local), "character creation: ");
 		return FALSE;
@@ -421,8 +406,6 @@ lf_front_end_new_game(
 
 		document = lf_chargen_roll_random(self->chargen, &local);
 		if (document == NULL) {
-			if (g_error_matches(local, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED))
-				return quick_fallback(self, local, error);
 			drop_chargen(self);
 			g_propagate_prefixed_error(error, g_steal_pointer(&local),
 			                           "random character: ");

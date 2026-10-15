@@ -207,46 +207,100 @@ lf_input_init(LfInput *self)
 	self->reader = real_reader;
 }
 
+/*
+ * resolve_bindings:
+ * Parses the keys @config binds to @action into @out (cleared first).
+ * Unknown key names are warned about and skipped.
+ */
+static void
+resolve_bindings(
+	LfConfig    *config,
+	const gchar *action,
+	GArray      *out
+){
+	const gchar * const *keys;
+	guint k;
+
+	g_array_set_size(out, 0);
+	keys = lf_config_get_binding(config, action);
+	for (k = 0; keys != NULL && keys[k] != NULL; k++) {
+		Binding binding;
+
+		if (!lf_input_parse_key(keys[k], &binding.device, &binding.code)) {
+			g_warning("input: unknown key '%s' for action '%s' ignored",
+			          keys[k], action);
+			continue;
+		}
+		g_array_append_val(out, binding);
+	}
+}
+
 LfInput *
 lf_input_new(
 	LfConfig  *config,
 	LfHookBus *hooks
 ){
 	LfInput *self;
-	g_auto(GStrv) names = NULL;
-	guint i;
 
 	g_return_val_if_fail(LF_IS_CONFIG(config), NULL);
 	g_return_val_if_fail(hooks == NULL || LF_IS_HOOK_BUS(hooks), NULL);
 
 	self = (LfInput *)g_object_new(LF_TYPE_INPUT, NULL);
 	self->hooks = hooks != NULL ? (LfHookBus *)g_object_ref(hooks) : NULL;
+	lf_input_reload_bindings(self, config);
+	return self;
+}
 
-	/* resolve every action's key names once */
+/*
+ * lf_input_reload_bindings:
+ * Every action of @config is resolved again; an action already known
+ * keeps its held/pressed state (a rebind in the options window does not
+ * fire a press), a new one is appended.  Actions @config no longer lists
+ * keep no keys.
+ */
+void
+lf_input_reload_bindings(
+	LfInput  *self,
+	LfConfig *config
+){
+	g_auto(GStrv) names = NULL;
+	guint i;
+
+	g_return_if_fail(LF_IS_INPUT(self));
+	g_return_if_fail(LF_IS_CONFIG(config));
+
+	/* actions the configuration dropped lose their keys */
+	for (i = 0; i < self->actions->len; i++) {
+		Action *known;
+
+		known = (Action *)g_ptr_array_index(self->actions, i);
+		if (lf_config_get_binding(config, known->name) == NULL)
+			g_array_set_size(known->bindings, 0);
+	}
+
 	names = lf_config_list_actions(config);
 	for (i = 0; names[i] != NULL; i++) {
-		const gchar * const *keys;
 		Action *action;
-		guint k;
+		guint j;
 
-		action = g_new0(Action, 1);
-		action->name = g_strdup(names[i]);
-		action->bindings = g_array_new(FALSE, FALSE, sizeof(Binding));
+		action = NULL;
+		for (j = 0; j < self->actions->len; j++) {
+			Action *known;
 
-		keys = lf_config_get_binding(config, names[i]);
-		for (k = 0; keys != NULL && keys[k] != NULL; k++) {
-			Binding binding;
-
-			if (!lf_input_parse_key(keys[k], &binding.device, &binding.code)) {
-				g_warning("input: unknown key '%s' for action '%s' ignored",
-				          keys[k], names[i]);
-				continue;
+			known = (Action *)g_ptr_array_index(self->actions, j);
+			if (strcmp(known->name, names[i]) == 0) {
+				action = known;
+				break;
 			}
-			g_array_append_val(action->bindings, binding);
 		}
-		g_ptr_array_add(self->actions, action);
+		if (action == NULL) {
+			action = g_new0(Action, 1);
+			action->name = g_strdup(names[i]);
+			action->bindings = g_array_new(FALSE, FALSE, sizeof(Binding));
+			g_ptr_array_add(self->actions, action);
+		}
+		resolve_bindings(config, names[i], action->bindings);
 	}
-	return self;
 }
 
 void

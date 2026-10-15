@@ -65,7 +65,8 @@ G_BEGIN_DECLS
  * configuration lf_config_find_yaml() finds, else the defaults) with only
  * the options and bindings edited here replaced, so command line
  * overrides of the run are never saved.  Options read at start-up are
- * marked and take effect on the next start, as do new key bindings.
+ * marked and take effect on the next start; key bindings apply at once
+ * (#LfConfig::binding-changed).
  * Opened from the pause menu's Options button and the title menu
  * (%LF_UI_WINDOW_KIND_OPTIONS).  lf_ui_windows_install() calls it.
  *

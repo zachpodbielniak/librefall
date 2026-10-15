@@ -149,8 +149,8 @@ lf_front_end_intro_finished(LfFrontEnd *self);
  * random character (lf_chargen_roll_random()) starts; otherwise
  * %LF_FRONT_END_STAGE_CHARGEN with a new #LfChargen whose
  * #LfChargen::finished starts the game and #LfChargen::cancelled goes
- * back to the title.  While character creation is a contract stub
- * (%LF_ERROR_NOT_IMPLEMENTED) the quick-start character is used.
+ * back to the title.  When the creation data cannot be read the error
+ * is returned and the stage does not change.
  *
  * Returns: %TRUE when creation or the game started
  */

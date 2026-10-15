@@ -408,8 +408,14 @@ test_new_game(
 		g_assert_false(lf_ui_frame_is_shown(frame_of(t, LF_UI_TITLE_MENU_NAME)));
 		g_assert_nonnull(lf_ui_manager_get_frame(t->ui, LF_UI_CHARGEN_WINDOW_NAME));
 		g_assert_false(lf_ui_frame_is_shown(frame_of(t, LF_UI_HUD_NAME)));
-		/* Escape at the race step cancels back to the title */
-		g_assert_true(lf_front_end_handle_action(t->front_end, "pause"));
+		/*
+		 * Escape at the race step cancels back to the title.  The race
+		 * pane has the keyboard focus, so the front end leaves the
+		 * action alone and the key reaches the pane the way
+		 * lf_game_route_ui_input() sends it.
+		 */
+		g_assert_false(lf_front_end_handle_action(t->front_end, "pause"));
+		g_assert_true(lf_ui_manager_key(t->ui, "Escape", TRUE));
 		g_assert_cmpint(lf_front_end_get_stage(t->front_end), ==, LF_FRONT_END_STAGE_TITLE);
 		g_assert_null(lf_ui_manager_get_frame(t->ui, LF_UI_CHARGEN_WINDOW_NAME));
 		g_assert_true(lf_ui_frame_is_shown(frame_of(t, LF_UI_TITLE_MENU_NAME)));
@@ -811,7 +817,7 @@ test_options_keys(
 	g_assert_nonnull(keys);
 	g_assert_cmpstr(keys[0], ==, "C");
 	g_assert_cmpstr(row_value(t, row), ==, "C");
-	g_assert_nonnull(strstr(text_of(t, "OptionsWindowStatus"), "next start"));
+	g_assert_nonnull(strstr(text_of(t, "OptionsWindowStatus"), "saved"));
 
 	/* the binding is saved in the user file */
 	saved = user_config();

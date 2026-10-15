@@ -347,8 +347,8 @@ setup_m3(LfGame *game)
 /*
  * setup_m4:
  * Window start-up: the music player (no SoundFont or MIDI.BSA: one
- * warning, the game stays without music; a contract stub: a debug
- * line) follows the session's song manager.
+ * warning, the game stays without music) follows the session's song
+ * manager.
  */
 static void
 setup_m4(LfGame *game)
@@ -360,8 +360,6 @@ setup_m4(LfGame *game)
 	if (game->music_player != NULL) {
 		lf_music_player_attach(game->music_player, lf_session_get_music(game->session),
 		                       game->session);
-	} else if (g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED)) {
-		g_debug("game: music: %s", error->message);
 	} else {
 		g_warning("game: no music: %s", error->message);
 	}
@@ -895,28 +893,10 @@ lf_game_window_create_initial_state(LrgGameTemplate *template)
 
 	self = LF_GAME_WINDOW(template);
 
-	/* M4: the front end's state; without one (a contract stub) the
-	 * quick-start character starts the game at once */
+	/* M4: the front end's menus (intro, title, creation) come first */
 	if (lf_game_front_end_active(self->game)) {
-		LrgGameState *front;
-
-		front = lf_front_end_state_new(self->game, self->game->front_end);
-		if (front != NULL) {
-			self->game->loading = FALSE;
-			return front;
-		}
-		{
-			g_autoptr(GError) error = NULL;
-
-			/* the loading state below is the initial state already */
-			g_debug("game: no front-end states yet; quick-start game");
-			g_signal_handler_block(self->game->front_end, self->game->game_started_id);
-			if (!lf_front_end_start_game(self->game->front_end, NULL, &error)) {
-				g_free(self->game->upload_error);
-				self->game->upload_error = g_strdup(error->message);
-			}
-			g_signal_handler_unblock(self->game->front_end, self->game->game_started_id);
-		}
+		self->game->loading = FALSE;
+		return lf_front_end_state_new(self->game, self->game->front_end);
 	}
 	loading = (LfLoadingState *)g_object_new(LF_TYPE_LOADING_STATE, NULL);
 	loading->game = self->game;
@@ -983,6 +963,15 @@ lf_game_window_post_startup(LrgGameTemplate *template)
 
 	camera = lrg_camera3d_new();
 	lrg_game_3d_template_set_camera(LRG_GAME_3D_TEMPLATE(template), camera);
+
+	/*
+	 * Escape belongs to the game (freeing the pointer, the pause menu,
+	 * stepping back in character creation), not to raylib's exit key,
+	 * which InitWindow sets to Escape and which would close the window
+	 * on any press.  Quitting goes through the menus, the window's close
+	 * button, or Escape in a viewer without windows (pre_update).
+	 */
+	grl_input_set_exit_key(GRL_KEY_NULL);
 
 	/* features add flats and hooks before the loading state uploads */
 	self->game->features = lf_feature_activate_all(self->game, self->game->config);
@@ -1498,6 +1487,17 @@ face_point(
 	lf_camera_rig_set_look(rig, atan2f(dx, dz) * (gfloat)(180.0 / G_PI), 0.0f);
 }
 
+/* LfConfig::binding-changed: the input map re-resolves its keys */
+static void
+on_binding_changed(
+	LfConfig    *config,
+	const gchar *action,
+	gpointer     user_data
+){
+	(void)action;
+	lf_input_reload_bindings(LF_INPUT(user_data), config);
+}
+
 LfGame *
 lf_game_new(
 	LfConfig    *config,
@@ -1518,6 +1518,10 @@ lf_game_new(
 	self->scene = (LfScene *)g_object_ref(scene);
 	self->title = g_strdup(title != NULL ? title : "librefall");
 	self->input = lf_input_new(config, hooks);
+	/* rebinding in the options window takes effect at once; the
+	 * handler goes with the input map */
+	g_signal_connect_object(config, "binding-changed", G_CALLBACK(on_binding_changed),
+	                        self->input, 0);
 	self->rig = lf_camera_rig_new(config, hooks);
 
 	/* start markers are eye-level positions; the rig wants the feet */

@@ -1574,10 +1574,10 @@ GType lf_reflexes_get_type(void) G_GNUC_CONST;
  * LfBiographyModifier:
  * @LF_BIOGRAPHY_MODIFIER_RESIST_DISEASE: bonus to resisting disease (BIOG "RD")
  * @LF_BIOGRAPHY_MODIFIER_RESIST_MAGIC: bonus to resisting magic (BIOG "MR")
- * @LF_BIOGRAPHY_MODIFIER_AVOID_HIT: chance to avoid hits (BIOG "AE")
+ * @LF_BIOGRAPHY_MODIFIER_AVOID_HIT: chance to avoid hits (BIOG "TH")
  * @LF_BIOGRAPHY_MODIFIER_RESIST_POISON: bonus to resisting poison (BIOG "RP")
  * @LF_BIOGRAPHY_MODIFIER_FATIGUE: maximum fatigue modifier (BIOG "FT")
- * @LF_BIOGRAPHY_MODIFIER_REACTION: NPC reaction modifier (BIOG "RF")
+ * @LF_BIOGRAPHY_MODIFIER_REACTION: NPC reaction modifier (BIOG "RR")
  *
  * Lasting player modifiers a biography answer can give (Daggerfall
  * Unity's PlayerEntity `biography*Mod` fields, set by

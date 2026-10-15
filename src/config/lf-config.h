@@ -333,6 +333,8 @@ lf_config_get_binding(
  * @self: an #LfConfig
  * @action: an action name
  * @keys: (nullable) (array zero-terminated=1): key names; %NULL unbinds
+ *
+ * Emits #LfConfig::binding-changed.
  */
 void
 lf_config_set_binding(
@@ -408,6 +410,15 @@ lf_config_get_feature_option(
  */
 gchar **
 lf_config_list_features(LfConfig *self);
+
+/**
+ * LfConfig::binding-changed:
+ * @config: the #LfConfig
+ * @action: the action whose keys lf_config_set_binding() replaced
+ *
+ * A running game re-resolves its input map (lf_input_reload_bindings()),
+ * so a key rebound in the options window works at once.
+ */
 
 G_END_DECLS
 

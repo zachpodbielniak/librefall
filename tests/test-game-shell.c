@@ -159,6 +159,56 @@ test_input_press_and_hold(void)
 	g_hash_table_unref(keys.held);
 }
 
+/*
+ * a rebind reaches a live input map through LfConfig::binding-changed
+ * (as LfGame wires it): the new key works, the old one stops, a new
+ * action appears, and an unbound action matches nothing
+ */
+static void
+on_rebind(
+	LfConfig    *config,
+	const gchar *action,
+	gpointer     user_data
+){
+	(void)action;
+	lf_input_reload_bindings(LF_INPUT(user_data), config);
+}
+
+static void
+test_input_reload_bindings(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfInput) input = NULL;
+	FakeKeys keys;
+	const gchar *forward[] = { "I", NULL };
+	const gchar *wave[] = { "Q", NULL };
+
+	config = lf_config_new();
+	input = make_input(config, NULL, &keys);
+	g_signal_connect_object(config, "binding-changed", G_CALLBACK(on_rebind), input, 0);
+
+	lf_config_set_binding(config, "move-forward", forward);
+	g_assert_cmpuint(lf_input_get_binding_count(input, "move-forward"), ==, 1);
+	fake_set(&keys, LF_INPUT_DEVICE_KEY, KEY_W, TRUE);
+	lf_input_poll(input);
+	g_assert_false(lf_input_is_down(input, "move-forward"));
+	fake_set(&keys, LF_INPUT_DEVICE_KEY, KEY_I, TRUE);
+	lf_input_poll(input);
+	g_assert_true(lf_input_is_down(input, "move-forward"));
+
+	/* a held action keeps its state across a reload: no second press */
+	lf_config_set_binding(config, "wave", wave);
+	lf_input_poll(input);
+	g_assert_true(lf_input_is_down(input, "move-forward"));
+	g_assert_false(lf_input_was_pressed(input, "move-forward"));
+	g_assert_cmpuint(lf_input_get_binding_count(input, "wave"), ==, 1);
+
+	lf_config_set_binding(config, "wave", NULL);
+	g_assert_cmpuint(lf_input_get_binding_count(input, "wave"), ==, 0);
+
+	g_hash_table_unref(keys.held);
+}
+
 typedef struct {
 	guint     events;
 	gboolean  consume;
@@ -723,6 +773,7 @@ main(
 	g_test_add_func("/game-shell/input/unknown-key", test_input_unknown_key_skipped);
 	g_test_add_func("/game-shell/input/press-and-hold", test_input_press_and_hold);
 	g_test_add_func("/game-shell/input/hook-and-consume", test_input_hook_and_consume);
+	g_test_add_func("/game-shell/input/reload-bindings", test_input_reload_bindings);
 
 	g_test_add_func("/game-shell/rig/first-person", test_rig_first_person_eye);
 	g_test_add_func("/game-shell/rig/look", test_rig_look_wraps_and_clamps);

@@ -28,9 +28,9 @@
  * OnKeyDown of the focused row, every other key (function keys, arrows,
  * Escape) is read from the keyboard in the root's OnUpdate.  Escape
  * cancels, Backspace unbinds.  While waiting, the input-action hook is
- * consumed so the game does not act on the key.  Bindings are read by
- * LfInput when the window opens, so a new binding takes effect on the
- * next start; the status line says so.
+ * consumed so the game does not act on the key.  lf_config_set_binding()
+ * emits LfConfig::binding-changed, on which a running LfGame re-resolves
+ * its LfInput, so a new binding works at once.
  */
 
 #include "librefall.h"
@@ -784,7 +784,7 @@ capture_key(
 		 * as "[]", which overrides a default binding) */
 		lf_config_set_binding(config, action, none);
 		g_hash_table_add(st->edited_actions, g_strdup(action));
-		note = g_strdup_printf("%s is unbound; takes effect on the next start.", action);
+		note = g_strdup_printf("%s is unbound; saved.", action);
 		commit(st, config, note);
 		return TRUE;
 	}
@@ -802,9 +802,9 @@ capture_key(
 
 	also = conflicts(config, action, name);
 	if (also != NULL)
-		note = g_strdup_printf("%s: %s (also %s); next start.", action, name, also);
+		note = g_strdup_printf("%s: %s (also %s); saved.", action, name, also);
 	else
-		note = g_strdup_printf("%s: %s; takes effect on the next start.", action, name);
+		note = g_strdup_printf("%s: %s; saved.", action, name);
 	commit(st, config, note);
 	return TRUE;
 }

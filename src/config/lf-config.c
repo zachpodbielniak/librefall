@@ -116,6 +116,13 @@ enum {
 
 static GParamSpec *properties[N_PROPS];
 
+enum {
+	SIGNAL_BINDING_CHANGED,
+	N_SIGNALS
+};
+
+static guint signals[N_SIGNALS];
+
 /* default input bindings: action, then up to three key names */
 typedef struct {
 	const gchar *action;
@@ -1131,6 +1138,11 @@ lf_config_class_init(LfConfigClass *klass)
 		"The player flies through walls and ignores gravity", FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
+
+	/* LfConfig::binding-changed (documented in lf-config.h) */
+	signals[SIGNAL_BINDING_CHANGED] = g_signal_new("binding-changed",
+		G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		G_TYPE_NONE, 1, G_TYPE_STRING);
 }
 
 static void
@@ -2005,12 +2017,13 @@ lf_config_set_binding(
 	g_return_if_fail(LF_IS_CONFIG(self));
 	g_return_if_fail(action != NULL);
 
-	if (keys == NULL) {
+	/* listeners (LfGame's input map) re-resolve the keys at once */
+	if (keys == NULL)
 		g_hash_table_remove(self->bindings, action);
-		return;
-	}
-	g_hash_table_replace(self->bindings, g_strdup(action),
-	                     g_strdupv((gchar **)keys));
+	else
+		g_hash_table_replace(self->bindings, g_strdup(action),
+		                     g_strdupv((gchar **)keys));
+	g_signal_emit(self, signals[SIGNAL_BINDING_CHANGED], 0, action);
 }
 
 gchar **
