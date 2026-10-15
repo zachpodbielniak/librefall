@@ -35,7 +35,9 @@ Yaw 0 looks down +Z, 90 down +X; pitch is clamped to +-89 degrees and yaw wraps 
 | =LF_CAMERA_RIG_GRAVITY=    | 19.6  | units per second squared                 |
 | =LF_CAMERA_RIG_JUMP_HEIGHT= | 1.0   | apex above the ground                    |
 
-Walking moves along the ground plane regardless of pitch.  Height comes from an optional =LfGroundFunc= (=lf_camera_rig_set_ground_func()=); without one the body keeps its height (no collision yet, see the roadmap).  With ground, the body snaps to it, and =jump= launches at =sqrt(2 g h)= then falls back.
+Walking moves along the ground plane regardless of pitch.  Height comes from an optional =LfGroundFunc= (=lf_camera_rig_set_ground_func()=); without one the body keeps its height (no collision yet, see the roadmap).  With ground, the body snaps to it, and =jump= launches at =sqrt(2 g h)= then falls back.  On the overworld the ground function is =lf_overworld_ground_func()= (the streamed terrain; off loaded chunks the body keeps its height).
+
+=lf_camera_rig_translate(offset)= moves the body and the free camera together without touching the mode or a jump in progress; =LfGame= calls it for floating origin shifts ([[file:../world/overworld.org][world/overworld.org]]).  =lf_camera_rig_set_player_position()= instead resets the vertical speed and, in free mode, snaps the free camera to the body.
 
 * Third-person body
 

@@ -61,6 +61,7 @@
 #include "world/lf-world-nature.h"
 #include "world/lf-world-time.h"
 #include "world/lf-streaming-plan.h"
+#include "world/lf-overworld.h"
 #include "game/lf-input.h"
 #include "game/lf-camera-rig.h"
 #include "game/lf-game.h"

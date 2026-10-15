@@ -20,14 +20,14 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =pre-draw=            | broadcast  | before the world is drawn                          | none                                                        | emitted |
 | =post-draw=           | broadcast  | after the world, before the HUD                    | none                                                        | emitted |
 | =draw-hud=            | broadcast  | 2D overlay pass                                    | =width=, =height= (int)                                     | emitted |
-| =location-enter=      | broadcast  | player enters a location's area                    | =location-name=, =region-name= (=map-x=, =map-y= in phase 5) | emitted |
-| =location-exit=       | broadcast  | player leaves it                                   | as above                                                    | planned (phase 5) |
+| =location-enter=      | broadcast  | player enters a location's area (viewer: once built; overworld: its map pixel) | =location-name=, =region-name=; on the overworld also =map-x=, =map-y= (ints) | emitted |
+| =location-exit=       | broadcast  | player leaves its map pixel on the overworld (after =map-pixel-changed=) | =location-name=, =region-name=, =map-x=, =map-y=            | emitted (=--overworld=) |
 | =dungeon-enter=       | broadcast  | player enters a dungeon                            | =location-name=, =region-name=                              | emitted |
 | =dungeon-exit=        | broadcast  | player leaves a dungeon                            | as above                                                    | planned           |
 | =interior-enter=      | broadcast  | player enters a building                           | =building-index=, =building-type= (int), =building-type-name= (nick, when known), =block-x=, =block-y=, =block-name=, =location-name=, =region-name= (=building-name= later) | emitted (=--building=) |
 | =interior-exit=       | broadcast  | player leaves a building                           | as above                                                    | planned           |
-| =map-pixel-changed=   | broadcast  | player crosses a world map pixel                   | =map-x=, =map-y=, =climate=                                 | planned (phase 5) |
-| =time-of-day=         | broadcast  | in-game hour changes                               | =hour=, =day=, =month=, =year=                              | planned (phase 5) |
+| =map-pixel-changed=   | broadcast  | player crosses a world map pixel (and at the first overworld update after a start) | =map-x=, =map-y= (ints), =climate= (int CLIMATE.PAK value, -1 without), =climate-name= (=LfClimate= nick, when known) | emitted (=--overworld=) |
+| =time-of-day=         | broadcast  | in-game hour changes (overworld clock)             | =hour= (0-23), =day= (0-29), =month= (0-11), =year= (ints; day and month zero-based) | emitted (=--overworld=) |
 | =weather-changed=     | broadcast  | weather changes                                    | =weather= (nick)                                            | planned           |
 | =camera-mode-changed= | broadcast  | camera mode switches                               | =mode=, =previous= (camera mode nicks)                      | emitted           |
 | =save=                | broadcast  | a save is written                                  | =slot=; handlers add their own fields                       | planned           |

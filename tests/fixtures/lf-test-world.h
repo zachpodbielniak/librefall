@@ -49,6 +49,48 @@ lf_tl_make_world(
 	const gchar * const *omit
 );
 
+/* WOODS.WLD written by lf_tl_make_overworld(): small heights ramp east
+ * from column LF_TL_WOODS_RAMP_START, low enough that the terrain around
+ * the fixture locations stays below the vertical floating origin
+ * threshold (500 engine units) */
+#define LF_TL_WOODS_WIDTH       (128)
+#define LF_TL_WOODS_HEIGHT      (256)
+#define LF_TL_WOODS_BASE        (10)
+#define LF_TL_WOODS_LARGE       (10)
+#define LF_TL_WOODS_RAMP_START  (90)
+
+/* nature records lf_world_nature_layout() draws (1-31) all exist */
+#define LF_TL_NATURE_RECORDS   (32)
+
+/*
+ * lf_tl_build_woods:
+ * A @width x @height WOODS.WLD: pixel (x, y) has small height
+ * MIN(@base + MAX(x - LF_TL_WOODS_RAMP_START, 0), 255) (a ramp rising
+ * eastward) and all 25 relief samples equal to @large.  Pixels beyond the grid clamp to its edge.
+ */
+GBytes *
+lf_tl_build_woods(
+	guint  width,
+	guint  height,
+	guint8 base,
+	guint8 large
+);
+
+/*
+ * lf_tl_make_overworld:
+ * @root: an existing directory
+ *
+ * lf_tl_make_world(@root, NULL) plus what the streamed overworld needs:
+ * WOODS.WLD from lf_tl_build_woods(LF_TL_WOODS_WIDTH,
+ * LF_TL_WOODS_HEIGHT, LF_TL_WOODS_BASE, LF_TL_WOODS_LARGE) and a
+ * TEXTURE.504 of LF_TL_NATURE_RECORDS records of 8 x 16, so every
+ * nature flat of the woodland climate resolves.  lf_tl_make_world()
+ * itself is unchanged.
+ * Returns: the ARENA2 path; free with g_free()
+ */
+gchar *
+lf_tl_make_overworld(const gchar *root);
+
 G_END_DECLS
 
 #endif /* LF_TEST_WORLD_H */

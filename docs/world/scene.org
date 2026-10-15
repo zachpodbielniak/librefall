@@ -25,8 +25,12 @@ librefall --location Daggerfall --building 2            # building 2 of block (0
 librefall --location Daggerfall --building 3,1:5        # building 5 of block (3, 1)
 librefall --list-locations --region "Daggerfall"        # what can be visited
 librefall --location Wayrest --no-window                # build only, print statistics
+librefall --overworld --location Wayrest                # the streamed overworld around it
+librefall --overworld --location Wayrest --no-window    # load the view distance, print statistics
 #+end_src
 
 =--region= disambiguates duplicate names.  =--building [X,Y:]N= enters building N of the block at layout column X, row Y (default 0,0) of =--location=, as DFU's =BuildingDirectory= keys address buildings; it needs =--location= and excludes =--dungeon= (details in [[file:interiors.org][interiors.org]]).  =--no-window= prints triangles, textures, flats, lights, start, enter and door markers and bounds without opening a window.
 
 Hook events: =location-enter=, =dungeon-enter= or =interior-enter= fires once the scene is built.
+
+=--overworld= starts on the streamed overworld at the same =--location= (default: the city of Daggerfall) instead of building one scene; it excludes =--dungeon= and =--building=.  With =--no-window= it loads the full view distance and prints the map pixel, view distance, loaded pixels, terrain chunks, flats, locations built, the time and the start position.  The overworld emits =map-pixel-changed= and =location-enter= itself.  See [[file:overworld.org][overworld.org]].

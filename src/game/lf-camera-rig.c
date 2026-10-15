@@ -228,6 +228,23 @@ lf_camera_rig_get_player_position(
 }
 
 void
+lf_camera_rig_translate(
+	LfCameraRig  *self,
+	const gfloat *offset
+){
+	guint axis;
+
+	g_return_if_fail(LF_IS_CAMERA_RIG(self));
+	g_return_if_fail(offset != NULL);
+
+	/* both positions move so a free camera does not snap to the body */
+	for (axis = 0; axis < 3; axis++) {
+		self->player[axis] += offset[axis];
+		self->free_eye[axis] += offset[axis];
+	}
+}
+
+void
 lf_camera_rig_set_look(
 	LfCameraRig *self,
 	gfloat       yaw,

@@ -1,0 +1,151 @@
+#+title: Overworld
+#+description: LfOverworld - the streamed exterior world: terrain chunks, nature, locations, sky, hooks and the floating origin
+#+authors: Zach Podbielniak
+#+categories: librefall world
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+=LfOverworld= (=src/world/lf-overworld.{h,c}=) turns the headless pieces of [[file:terrain.org][terrain.org]] (=LfTerrainSampler=, =LfStreamingPlan=, =LfWorldTime=, nature layout) and the location builder ([[file:locations.org][locations.org]]) into a world you can walk through: the scene half of Daggerfall Unity's =StreamingWorld= (=UpdateWorld=, =UpdateTerrains=, =UpdateLocations=).  =LfGame= runs it with =lf_game_new_overworld()= and =librefall --overworld= starts it.  Covered headless by =tests/test-overworld-game.c=.
+
+* Architecture
+
+| Piece                | Owner          | What it holds                                                                 |
+|----------------------+----------------+-------------------------------------------------------------------------------|
+| =LfTerrainSampler=   | =LfOverworld=  | samples a map pixel (heights, tiles, location, climate)                        |
+| =LfStreamingPlan=    | =LfOverworld=  | which pixels are loaded, map pixel changes, floating origin (=world.view-distance=) |
+| =LfWorldTime=        | =LfOverworld=  | the Daggerfall clock (=world.time-scale=)                                       |
+| =LrgTerrain=         | =LfOverworld=  | one chunk per loaded pixel: resolution 128, size =LF_TERRAIN_SIZE= (819.2)     |
+| =LrgSkyDome=         | =LfOverworld=  | gradient sky and sun, driven by the clock                                      |
+| pixel records        | =LfOverworld=  | per loaded pixel: an =LfScene= (location + nature), its location, its anchor   |
+| pending queue        | =LfOverworld=  | pixels waiting to load, nearest first                                          |
+| features' =LfScene=  | =LfGame=       | flats added by features and scripts (third-person body, =lf.spawn_flat=)      |
+
+libregnum types stay private to =lf-overworld.c=; the public API speaks engine positions, counts and =LfScene=.
+
+** Construction and start
+
+#+begin_src c
+overworld = lf_overworld_new(config, hooks, assets, woods, maps, blocks);
+lf_overworld_start_at_location(overworld, location, start, &error);
+/* or lf_overworld_start_at_map_pixel(overworld, x, y, start, &error) */
+#+end_src
+
+=blocks= may be =NULL=: locations are then neither flattened nor built.  The caller runs Daggerfall Unity's start-up passes on the data first (=main.c= does: =lf_terrain_dilate_coastal_climate(maps, 2)=, =lf_terrain_smooth_location_neighbourhood(woods, maps, 20)=); the overworld never modifies its inputs.
+
+A start (=StreamingWorld.InitWorld=: game start, teleport, fast travel) drops every loaded pixel, resets the plan so the start pixel is the floating origin and loads that pixel synchronously.  The start position (feet level) is:
+- the built location's start marker (the centre of its block grid, see [[file:locations.org][locations.org]]) lowered by =LF_CAMERA_RIG_EYE_HEIGHT=, placed at map pixel origin + location origin,
+- otherwise the pixel's centre on the terrain.
+
+=lf_overworld_get_start_position()= keeps returning it in current engine space (it follows rebases).
+
+* Per-frame order
+
+=lf_overworld_update(overworld, player_position, delta, offset)=:
+
+1. *Clock*: =lf_world_time_update(delta)=; when =lf_world_time_poll_changes()= reports the hour flag, emit =time-of-day=.
+2. *Map pixel*: =lf_streaming_plan_update(player_position)=; on a change (or the first update after a start) emit =map-pixel-changed=, then =location-exit= for the location of the pixel left (if any) and =location-enter= for the location of the pixel entered (if any).
+3. *Unloads*: pixels that left the view distance lose their terrain chunk and their scene (and leave the pending queue).
+4. *Loads*: new pixels join the pending queue, which is kept sorted by Chebyshev distance to the player's pixel (stable, so each ring keeps the plan's north-to-south, west-to-east order).  Up to the *load budget* (=lf_overworld_set_load_budget()=, default =LF_OVERWORLD_DEFAULT_LOAD_BUDGET= = 1) pixels are loaded.
+5. *Animate*: =lf_scene_update(delta)= on every pixel scene.
+6. *Floating origin*: =lf_streaming_plan_rebase(player_position)=; when it moves, the terrain origin is re-synced, the start position shifted, and the function returns =TRUE= with the offset the caller must add to everything it keeps in engine space.
+
+=lf_overworld_load_pending()= loads the whole queue regardless of the budget (loading screens, =--no-window=).
+
+** Loading one map pixel
+
+1. =lf_terrain_sampler_sample()=.  A failure is logged (=g_warning=) and the pixel gets an empty record so it is not retried every frame.
+2. Terrain chunk =(map x, map y)= from =lf_terrain_sample_get_chunk_data()=: 129 x 129 heights, 128 x 128 materials and UV variant bits.  Each material becomes =ground archive * 64 + record= so pixels of different climates (and seasons) share one =LrgTerrain=; first-seen materials are queued for texturing.
+3. Location: when the pixel has one and BLOCKS.BSA is present, =lf_location_builder_build()= into a fresh scene with options from the pixel's climate and the current season and =ground = FALSE= (the terrain carries the location's ground tiles).  A failure is logged and the pixel keeps only its nature.
+4. Nature: =lf_world_nature_layout()= (winter set in winter), each flat added on its own so a missing texture record skips that flat (logged at debug level) instead of the pixel.
+
+The season is read when the pixel loads; already loaded pixels keep theirs until they reload.
+
+* Floating origin and scene placement
+
+The terrain lives at absolute coordinates (chunk =(x, y)= covers =[x * 819.2, (x + 1) * 819.2]= east and =[y * 819.2, (y + 1) * 819.2]= south) and =LrgTerrain='s own origin is set to =lf_streaming_plan_get_absolute_origin()=, so a rebase only changes a model matrix.
+
+=LfScene= (its =LfModelBatch= and billboard batch) cannot move after upload, so each pixel scene is built in a local frame whose origin, the /anchor/, is the pixel's location origin (=lf_terrain_sample_get_location_origin()=, relative to the pixel's south-west corner) or the corner itself when the pixel has no location.  Location geometry comes out of the builder relative to the location origin; nature flats are added with origin =-anchor=.  The scene's engine position is always
+
+#+begin_example
+map pixel origin (from the plan, current) + anchor
+#+end_example
+
+(=lf_overworld_get_pixel_scene_origin()=), and drawing pushes that translation on rlgl's matrix stack (raylib's =DrawMesh= and libregnum's billboard batch both apply it), passing the camera eye minus the translation for billboard facing.  A rebase therefore moves nothing; it changes the plan's origin, which every derived position follows.
+
+Consequences:
+- =lf_scene_get_flat()= / =lf_scene_get_marker()= on a pixel scene return anchor-relative positions; add the scene origin for engine positions.
+- =spawn-flat= hook events for overworld pixels carry anchor-relative =x=, =y=, =z= (as the single-scene viewer's carry scene positions).
+- The features' scene of =LfGame= is in engine space: =LfGame= shifts its flats on every rebase (models in that scene would not move; nothing adds any today).
+
+=lf_overworld_get_ground_height(x, z)= converts an engine position to absolute, asks =lrg_terrain_height_at()= (bilinear, headless) and converts the height back (minus the absolute origin's Y, i.e. plus the plan's origin height).  =lf_overworld_ground_func()= is the same with the =LfGroundFunc= signature for =lf_camera_rig_set_ground_func()=.
+
+* Hooks emitted
+
+| Hook                | When                                     | Fields                                                                                           |
+|---------------------+------------------------------------------+--------------------------------------------------------------------------------------------------|
+| =time-of-day=       | the in-game hour changed during an update | =hour= (0-23), =day= (0-29), =month= (0-11), =year= (ints; day and month zero-based as =LfWorldTime=) |
+| =map-pixel-changed= | the player's map pixel changed, or the first update after a start | =map-x=, =map-y= (ints), =climate= (int, CLIMATE.PAK value, -1 without one), =climate-name= (=LfClimate= nick, when known) |
+| =location-exit=     | after =map-pixel-changed=, when the pixel left had a location | =location-name=, =region-name= (strings), =map-x=, =map-y= (the location's pixel) |
+| =location-enter=    | after =location-exit=, when the pixel entered has a location | as =location-exit=                                                                              |
+
+"Entering a location" means entering its map pixel (Daggerfall Unity's =PlayerGPS= location tracking uses the location rectangle; that refinement is left for later).  The location is looked up from the pixel's record when loaded, otherwise from MAPS.BSA (=lf_maps_file_find_location_at_map_pixel()=).
+
+* Rendering
+
+=lf_overworld_draw(eye)= must run inside the 3D pass, before the rest of the world:
+
+1. Lazy upload (=lf_overworld_upload()=): textures for queued materials (=lf_assets_get_texture(ground archive, record)=, point-filtered; a missing texture is logged and the material draws white), =lrg_terrain_upload()= for new chunks, =lf_scene_upload()= for new pixel scenes.  A failure is logged once and retried next frame.
+2. Sky: =lrg_sky_dome_set_time_of_day()= with the clock's fractional hour (libregnum's default midnight/dawn/noon/dusk keyframes give the colours), then the sun direction from =lf_world_time_get_sun_direction()= (negated: the world time gives the direction light travels) replaces the dome's own arc.  Radius 0.9 x the draw distance, centred on the eye, depth off.
+3. Terrain: =lrg_terrain_draw()=.
+4. Pixel scenes, each translated to its scene origin.
+
+Everything is unlit (no =LrgLightSet=); night only darkens the sky.  =lf_overworld_get_draw_distance()= is =(view distance + 0.5) x 819.2=; =LfGame= raises the camera's far plane to it (at least 2000) when the window is configured.
+
+=lf_overworld_release_gpu()= runs in =LfGame='s shutdown, before the window closes: terrain meshes are unloaded (CPU data stays) and pixel scenes are dropped, so no GL object outlives the context.  Afterwards the pixel records remain (terrain heights still answer ground queries) but have no scenes; restart with =lf_overworld_start_at_map_pixel()=.
+
+* In the game
+
+=lf_game_new_overworld(config, hooks, overworld, title)=:
+- creates an empty features' scene (=lf_game_get_scene()=), places the rig at the start position and sets its ground function to the overworld's, so the body walks on the terrain;
+- loading state: one update, =lf_overworld_load_pending()= and =lf_overworld_upload()= behind the "Loading" frame, then the features' scene upload;
+- =pre_update=, after the rig moved: =lf_overworld_update()= at the player's feet (the free camera's eye in free mode, so streaming follows the view); a returned offset goes to =lf_camera_rig_translate()= and to every flat of the features' scene;
+- world state draw: =pre-draw=, =lf_overworld_draw()=, the features' scene, =post-draw=;
+- =shutdown=: =lf_overworld_release_gpu()=.
+
+See [[file:../game/00_index.org][game/00_index.org]] for the whole frame.
+
+* Command line
+
+#+begin_src bash
+librefall --overworld                                    # Daggerfall city, Daggerfall region
+librefall --overworld --location Wayrest --camera third
+librefall --overworld --location "Sentinel" -s world.view-distance=3 -s world.time-scale=120
+librefall --overworld --location Wayrest --no-window     # load the full view distance, print statistics
+#+end_src
+
+The start is =--location= / =world.start-location= with =--region= / =world.start-region=; without =--location= and a region, while the start location is the default "Daggerfall", the region defaults to "Daggerfall" (the city, not a namesake elsewhere).  =--overworld= cannot be combined with =--dungeon= or =--building= (usage error, exit 1, before any data is looked up).  WOODS.WLD must be present.  =--no-window= runs the first update, loads every queued pixel and prints:
+
+#+begin_example
+Sentinel Docks, Alik'r Desert (overworld)
+  map pixel  100, 200
+  view       2
+  loaded     25
+  chunks     25
+  flats      132398
+  locations  2
+  time       12:00 3E 405-06-01
+  start      (409.6, 245.9, -409.6)
+#+end_example
+
+(=time= is printed one-based: year-month-day.)
+
+* Limits and deviations
+
+- One pixel per update by default; at Daggerfall Unity's walking speeds a pixel takes minutes to cross, so the queue keeps up, but a teleport shows the new pixels over a few frames (=lf.teleport= relies on this).
+- No terrain LOD or culling: every loaded chunk and every billboard is drawn each frame.  Nature density follows Daggerfall Unity (up to one flat per ground tile), so a view distance of 2 can hold over 100000 billboards.
+- Locations and nature are synchronous on the main thread (Daggerfall Unity uses jobs).
+- Location areas are whole map pixels for the enter/exit hooks.
+- No collision with buildings yet; the body follows the terrain only (locations sit on their flattened ground, so streets are walkable).
+- Unlit; no fog, clouds, stars or weather.  The sky dome uses libregnum's default keyframes rather than Daggerfall's SKY palettes.
+- Dungeon and building entry from the overworld is not wired yet (the =--dungeon= / =--building= viewers stay separate).

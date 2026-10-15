@@ -168,3 +168,68 @@ lf_tl_make_world(
 
 	return (gchar *)g_steal_pointer(&arena2);
 }
+
+GBytes *
+lf_tl_build_woods(
+	guint  width,
+	guint  height,
+	guint8 base,
+	guint8 large
+){
+	GByteArray *b;
+	gsize records;
+	gsize height_map;
+	guint i;
+
+	/* header: offset size, width, height, null, data section 1 offset,
+	 * two unknowns, height map offset (patched), 28 nulls */
+	b = g_byte_array_new();
+	lf_tw_u32(b, width * height * 4);
+	lf_tw_u32(b, width);
+	lf_tw_u32(b, height);
+	lf_tw_u32(b, 0);
+	lf_tw_u32(b, 0);
+	lf_tw_u32(b, 0);
+	lf_tw_u32(b, 0);
+	lf_tw_u32(b, 0);
+	lf_tw_zeros(b, 28 * 4);
+
+	/* pixel record offsets, then 47-byte records (22 bytes, 5 x 5 relief) */
+	records = 144 + (gsize)width * height * 4;
+	for (i = 0; i < width * height; i++)
+		lf_tw_u32(b, (guint32)(records + (gsize)i * 47));
+	for (i = 0; i < width * height; i++) {
+		guint k;
+
+		lf_tw_zeros(b, 22);
+		for (k = 0; k < 25; k++)
+			lf_tw_u8(b, large);
+	}
+
+	height_map = b->len;
+	for (i = 0; i < width * height; i++) {
+		guint column;
+
+		column = i % width;
+		column = column > LF_TL_WOODS_RAMP_START ? column - LF_TL_WOODS_RAMP_START : 0;
+		lf_tw_u8(b, (guint8)MIN((guint)base + column, 255u));
+	}
+	lf_tw_patch_u32(b, 28, (guint32)height_map);
+	return g_byte_array_free_to_bytes(b);
+}
+
+gchar *
+lf_tl_make_overworld(const gchar *root)
+{
+	g_autoptr(GBytes) woods = NULL;
+	g_autoptr(GBytes) nature = NULL;
+	gchar *arena2;
+
+	arena2 = lf_tl_make_world(root, NULL);
+	woods = lf_tl_build_woods(LF_TL_WOODS_WIDTH, LF_TL_WOODS_HEIGHT,
+	                          LF_TL_WOODS_BASE, LF_TL_WOODS_LARGE);
+	nature = lf_td_texture_archive(LF_TL_NATURE_RECORDS, 8, 16);
+	write_file(arena2, "WOODS.WLD", woods);
+	write_file(arena2, "TEXTURE.504", nature);
+	return arena2;
+}

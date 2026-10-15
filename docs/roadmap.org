@@ -14,15 +14,15 @@
 |     2 | Format readers + =lf-dump=: BSA, palette, TEXTURE, IMG, CIF/RCI, ARCH3D, BLOCKS (RMB/RDB/RDI), MAPS, PAK, WOODS, SKY, SND, FNT, TEXT.RSC, FLATS.CFG | done |
 |     3 | Upstream libregnum billboard batch; LfVfs, LfAssets (texture overrides, hooks), LfModelBatch, DFU transforms, climate swaps | done |
 |     4 | Location (RMB), dungeon (RDB) and building interior builders; =--location= / =--dungeon= / =--building= viewer with free camera | done |
-|     5 | Upstream terrain streaming + sky; WOODS heightmap, streaming world, day/night, climate textures               | planned |
+|     5 | Upstream terrain streaming + sky (=LrgTerrain=, =LrgSkyDome=, =LrgLightSet=); WOODS heightmap sampling, ground tiles, nature, streaming plan + floating origin, world time; =LfOverworld= in the game (=--overworld=): streamed chunks/nature/locations with a per-frame budget, =time-of-day= / =map-pixel-changed= / =location-enter= / =location-exit=, sky from the clock, climate ground textures, walking on terrain.  Left: lighting (=LrgLightSet= on terrain and scenes, night city lights), fog, DAGGER SKY palettes, terrain LOD/culling, location-rect enter/exit, threaded loading | done |
 |     6 | =LfGame= states, camera rig (free/first/third), input from YAML, features, mod host + =lf.*= script API (all backends), example mods, =--list-mods= / =--no-mods= | done |
 
 * Upstream libregnum/graylib work
 
 1. Dropped: graylib indexed images and textured custom meshes turned out unnecessary (palette expansion happens in =LfIndexedImage=; =LrgStaticBatch= already takes texcoords).
 2. libregnum: =LrgBillboardBatch= for flats (NPCs, trees, monsters) - done.
-3. libregnum: =LrgTerrain= chunked heightfield streaming with floating origin.
-4. libregnum: =LrgSkyDome= and a forward point-light shader for dungeon torches.
+3. libregnum: =LrgTerrain= chunked heightfield streaming with floating origin - done (used by =LfOverworld=).
+4. libregnum: =LrgSkyDome= and a forward point-light shader for dungeon torches - done (=LrgSkyDome= drives the overworld sky; =LrgLightSet= not wired yet).
 5. Later: =LrgCollisionMesh= (triangle BVH, capsule move-and-slide); =LrgMidiSynth= on a vendored, unmodified single-header synth for HMI/MIDI.BSA music.
 
 * After milestone 1
