@@ -42,11 +42,11 @@ static gboolean  opt_license = FALSE;
 
 static GOptionEntry entries[] = {
 	{ "record", 'r', 0, G_OPTION_ARG_INT, &opt_record,
-	  "Only this record (texture record or model id)", "N" },
+	  "Only this record (texture record, model id or song index)", "N" },
 	{ "frame", 'f', 0, G_OPTION_ARG_INT, &opt_frame,
-	  "Only this frame (textures)", "N" },
+	  "Only this frame (textures, VID, FLC)", "N" },
 	{ "out", 'o', 0, G_OPTION_ARG_FILENAME, &opt_out,
-	  "Export to this directory (PNG for textures, OBJ for models)", "DIR" },
+	  "Export to this directory (PNG frames, OBJ models, WAV audio, MIDI songs)", "DIR" },
 	{ "palette", 'p', 0, G_OPTION_ARG_FILENAME, &opt_palette,
 	  "Palette for texture export (default: ART_PAL.COL beside the file)", "FILE" },
 	{ "version", 'V', 0, G_OPTION_ARG_NONE, &opt_version,
@@ -62,7 +62,10 @@ static const gchar examples[] =
 	"  lf-dump bsa ARENA2/BLOCKS.BSA\n"
 	"  lf-dump texture ARENA2/TEXTURE.210 --out /tmp/tex\n"
 	"  lf-dump texture ARENA2/TEXTURE.210 -r 3 -f 0 --out /tmp/tex\n"
-	"  lf-dump model ARENA2/ARCH3D.BSA --record 456 --out /tmp/models\n";
+	"  lf-dump model ARENA2/ARCH3D.BSA --record 456 --out /tmp/models\n"
+	"  lf-dump vid ARENA2/ANIM0000.VID --frame 10 --out /tmp/vid\n"
+	"  lf-dump flc ARENA2/AZURA.FLC --out /tmp/flc\n"
+	"  lf-dump midi ARENA2/MIDI.BSA --record 3 --out /tmp/music\n";
 
 static const gchar license_text[] =
 	"lf-dump - part of librefall\n"
