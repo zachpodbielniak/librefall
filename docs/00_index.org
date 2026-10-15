@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall index
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T13:30:00-04:00
 #+version: 0.1.0
 
 * Overview
@@ -26,5 +26,7 @@
 - [[file:game/00_index.org][game/]]: the game window, input actions and the camera rig
 - [[file:physics/00_index.org][physics/]]: collision of the active space and the player motor
 - [[file:session/00_index.org][session/]]: the simulation root (=LfSession=), the new game and the headless loop
+- [[file:interact/00_index.org][interact/]]: activation ray, RDB action chains, action and static doors
 - [[file:ui/00_index.org][ui/]]: the UI frame model, the classic skin and the classic HUD
+- [[file:testing/00_index.org][testing/]]: test layers and the manual play-through checklist
 - [[file:features/00_index.org][features/]]: optional gameplay features

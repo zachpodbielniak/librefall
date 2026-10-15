@@ -10,11 +10,8 @@
  * real data or the developer's home (G_TEST_OPTION_ISOLATE_DIRS).
  *
  * The world's transitions (U2.4), the motor (U2.3) and the activation
- * (U2.5) are written in parallel with this unit.  Where a test needs
- * them it accepts their contract stub (LF_ERROR_NOT_IMPLEMENTED naming
- * the expected function, which still proves which transition the start
- * rule chose), checks the failure path, and is reported as skipped; the
- * same test checks the full behaviour once the units are merged.
+ * (U2.5) are the real implementations: a start checks the space the
+ * start rule chose, and the binary runs a full headless new game.
  */
 
 #include <librefall.h>
@@ -653,12 +650,7 @@ test_activate(
 
 	s = session(f);
 	memset(&result, 0xff, sizeof(result));
-	if (!lf_session_activate(s, &result, &error)) {
-		g_assert_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED);
-		g_assert_cmpint(result.outcome, ==, LF_ACTIVATION_OUTCOME_NOTHING);
-		g_test_skip("LfActivation is the contract stub (U2.5)");
-		return;
-	}
+	g_assert_true(lf_session_activate(s, &result, &error));
 	g_assert_no_error(error);
 	g_assert_false(result.hit);
 	g_assert_cmpint(result.outcome, ==, LF_ACTIVATION_OUTCOME_NOTHING);
@@ -828,9 +820,11 @@ test_resolve_start(
 
 /*
  * start_game:
- * lf_new_game_start() with @options.  With LfWorld's transitions still
- * the U2.0 stub the failure must name @expected_function (the start
- * rule's choice) and leave the session untouched; returns FALSE then.
+ * lf_new_game_start() with @options must succeed, and the start rule's
+ * choice shows in the space: @expected_function names the transition it
+ * had to take (lf_world_enter_dungeon -> dungeon, otherwise
+ * lf_world_teleport_map_pixel -> exterior).  Always returns TRUE, so
+ * callers keep their early-return shape.
  */
 static gboolean
 start_game(
@@ -839,26 +833,14 @@ start_game(
 	const gchar            *expected_function
 ){
 	g_autoptr(GError) error = NULL;
-	LfWorldTime *clock;
-	guint64 before;
+	LfSpace expected;
 
-	clock = lf_session_get_world_time(session(f));
-	lf_world_time_set(clock, 410, 5, 10, 2, 0, 0.0);
-	before = lf_world_time_to_seconds(clock);
-
-	if (lf_new_game_start(f->session, options, &error)) {
-		g_assert_no_error(error);
-		return TRUE;
-	}
-	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED);
-	g_assert_nonnull(strstr(error->message, expected_function));
-
-	/* the failed start restored clock and character, emitted nothing */
-	g_assert_cmpuint(lf_world_time_to_seconds(clock), ==, before);
-	g_assert_null(lf_session_get_player_name(f->session));
-	g_assert_cmpuint(count_events(f, LF_HOOK_NEW_GAME), ==, 0);
-	g_test_skip("LfWorld transitions are the contract stub (U2.4)");
-	return FALSE;
+	expected = g_strcmp0(expected_function, "lf_world_enter_dungeon") == 0
+	           ? LF_SPACE_DUNGEON : LF_SPACE_EXTERIOR;
+	g_assert_true(lf_new_game_start(f->session, options, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_world_get_space(lf_session_get_world(f->session)), ==, expected);
+	return TRUE;
 }
 
 /* the started game: classic time, quick character, quests, the hook */
@@ -1058,11 +1040,8 @@ test_start_character(
 	options->character_name = g_strdup("Cyrus");
 	g_free(options->quick_class);
 	options->quick_class = g_strdup("Nightblade");
-	if (!lf_new_game_start(s, options, &error)) {
-		g_assert_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED);
-		g_test_skip("LfWorld transitions are the contract stub (U2.4)");
-		return;
-	}
+	g_assert_true(lf_new_game_start(s, options, &error));
+	g_assert_no_error(error);
 	g_assert_cmpstr(lf_session_get_player_name(s), ==, "Cyrus");
 	g_assert_cmpstr(lf_session_get_player_class(s), ==, "Nightblade");
 }
@@ -1093,16 +1072,6 @@ test_binary_headless(
 
 	/* --- in the dungeon --- */
 	status = lf_ts_run_librefall(f->world.arena2, dungeon, &out, &err);
-	if (status == EXIT_GAME && strstr(err, "lf_world_enter_dungeon is not implemented") != NULL) {
-		/* the binary reached the new game and picked the dungeon */
-		g_clear_pointer(&err, g_free);
-		g_clear_pointer(&out, g_free);
-		status = lf_ts_run_librefall(f->world.arena2, outside, &out, &err);
-		g_assert_cmpint(status, ==, EXIT_GAME);
-		g_assert_nonnull(strstr(err, "lf_world_teleport_map_pixel is not implemented"));
-		g_test_skip("LfWorld transitions are the contract stub (U2.4)");
-		return;
-	}
 	if (status != EXIT_OK)
 		g_test_message("librefall stderr:\n%s", err);
 	g_assert_cmpint(status, ==, EXIT_OK);

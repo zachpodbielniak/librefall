@@ -51,7 +51,7 @@ A door already flagged open (=lf_scene_object_get_open()=) by its builder starts
 - =LfActivation=: =direct= for action objects and for action doors that carry an action;
 - the player's door toggle (=lf_action_system_toggle_door()=, =lf_action_system_bash_door()=): =door= to the door's own action (DFU =ExecuteActionOnToggle=);
 - action chains: =action-object=;
-- walk-on, walk-into and attack come from the motor's contacts and combat (wired at integration / M3).
+- walk-on, walk-into and attack come from the motor's contacts and combat (not wired yet; M3).
 
 =lf_action_system_trigger(object)= is the unconditional form (action-object trigger): scripts and tests use it.  On an action door without an action record it toggles the door without the lock check; on anything else without a record it fails with =LF_ERROR_UNSUPPORTED=.
 
@@ -138,5 +138,5 @@ While a door is open it leaves the collision world (DFU makes its collider a tri
 
 - sounds (=sound_index= is carried for M4 audio);
 - DFU's special cases keyed on data (=LID= coffin lids, =WHE= wheels, the =TRP= rotation fix, Castle Daggerfall's magically held foyer doors, =DaggerfallActionDoorSpecial=): they belong in the builder or in a later milestone;
-- walk-on / walk-into contacts (=DaggerfallActionCollision=): the motor reports its ground object (=ground_load_id=); calling =lf_action_system_receive()= with the walk triggers is wired at integration;
+- walk-on / walk-into contacts (=DaggerfallActionCollision=): the motor reports its ground object (=ground_load_id=); calling =lf_action_system_receive()= with the walk triggers is not wired yet (M3, with combat contacts);
 - saving and restoring phases (M3 saves; DFU =RestartTween=).

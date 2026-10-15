@@ -28,7 +28,8 @@ The session is single-threaded: every call comes from the thread that created it
 6. creates the =LfWorld= (in =LF_SPACE_NONE=) on the session's archives and clock;
 7. creates the =LfPlayerMotor= and points it at the world's =LfCollisionWorld= (the same object across every transition);
 8. creates the =LfActionSystem= (it follows the world's =space-changed= itself) and the =LfActivation=, and forwards their =message= signals to =LfSession::message=;
-9. seeds the random source from =debug.seed= and reads =debug.fixed-dt=.
+9. puts the player at =lf_world_get_arrival()= (feet and heading, pitch kept) on every =LfWorld::space-changed=, whoever started the transition (new game, an activated door, a script, a teleport action), and follows the =teleport-player= signals of =LfActivation= (ladders) and =LfActionSystem= (teleport actions);
+10. seeds the random source from =debug.seed= and reads =debug.fixed-dt=.
 
 Nothing is started: call =lf_new_game_start()= ([[file:new-game.org][new-game.org]]) or a =lf_world_*= transition.
 

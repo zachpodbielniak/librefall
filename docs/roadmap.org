@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall roadmap
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T13:30:00-04:00
 #+version: 0.1.0
 
 * Milestone 1: asset layer and world viewer
@@ -17,20 +17,47 @@
 |     5 | Upstream terrain streaming + sky (=LrgTerrain=, =LrgSkyDome=, =LrgLightSet=); WOODS heightmap sampling, ground tiles, nature, streaming plan + floating origin, world time; =LfOverworld= in the game (=--overworld=): streamed chunks/nature/locations with a per-frame budget, =time-of-day= / =map-pixel-changed= / =location-enter= / =location-exit=, sky from the clock, climate ground textures, walking on terrain.  Left: lighting (=LrgLightSet= on terrain and scenes, night city lights), fog, DAGGER SKY palettes, terrain LOD/culling, location-rect enter/exit, threaded loading | done |
 |     6 | =LfGame= states, camera rig (free/first/third), input from YAML, features, mod host + =lf.*= script API (all backends), example mods, =--list-mods= / =--no-mods= | done |
 
+* Milestone 2: walk the opening
+
+Done.  A plain =librefall= run is a new game with a quick-start character (=start.*=, ported from Daggerfall Unity's =StartGameBehaviour.StartNewCharacter=): it starts in Privateer's Hold at the start marker (=start.in-dungeon=true=, start cell 109,158) or in the streamed exterior (=start.in-dungeon=false=).  Contract: [[file:design/m2-contract.org][design/m2-contract.org]].
+
+| Unit | Scope                                                                                                                             | Status |
+|------+-----------------------------------------------------------------------------------------------------------------------------------+--------|
+| U2.0 | Contract: spine headers, 8 hook points, 18 config keys, CLI (=--new-game=, =--start-*=, =--script=, =--frames=, =--seed=, =--fixed-dt=), =make test-play= | done |
+| U2.1 | libregnum =LrgCollisionMesh= (binned-SAH BVH, rays, swept spheres/capsules, instances) and =LrgCharacterController= (collide-and-slide, steps, slopes, ground snap) | done |
+| U2.2 | Scene geometry: collision sinks filled by every builder, =LfSceneObject= (action models, action doors, static doors with building keys), stable load ids, action records | done |
+| U2.3 | =LfCollisionWorld=, =LfPlayerMotor= (DFU motors: speeds, crouch, jump, falls, platforms, noclip), third-person spring arm | done |
+| U2.4 | =LfWorld= spaces and transitions (dungeon, exterior, interior, teleport), =LfOverworld= on a shared clock, =LfGame= presenting a session with a transition state | done |
+| U2.5 | =LfActivation= (activation ray, modes, static doors, ladders) and =LfActionSystem= (RDB action chains, action doors, locks) | done |
+| U2.6 | =LfSession= (fixed/variable ticks, headless loop, seeded random) and =LfNewGame= | done |
+| U2.7 | UI frame model (anchors, layers, scripts, events), classic skin (FNT, IMG, CIF, TEXTURE art), classic HUD (compass, vitals, messages, crosshair) | done |
+| U2.8 | Script API =lf.player=, =lf.world=, =lf.test=, =--script= harness, =tests/play/m2-opening.lua= | done |
+
+Integration wired the session to its world (the player follows =space-changed=, ladders and teleport actions), the UI to the window (skin loading, pointer and Escape routed to frames while the mouse is free) and removed every M2 stub.  Checks: [[file:testing/00_index.org][testing/]]; manual list: [[file:testing/playthrough.org][testing/playthrough.org]].
+
+Left for later milestones:
+- walk-on / walk-into RDB triggers (pressure plates): the motor knows its ground object but does not yet feed =lf_action_system_receive()= (M3, with combat contacts);
+- DFU's special door actions on non-door models, custom activations, water collision, swimming, climbing and levitation;
+- the =enter-building= hook's =building-name= (M6), opening hours and locked houses, lock picking, door sounds;
+- head bobbing lives in =LfGame=, not the motor; the Running and Jumping skills are fixed until M3 entities;
+- vitals bar animation, random TEXT.RSC subrecords and macro expansion (M7), mod IMG replacement and the modern skin (M10);
+- interior arrival uses the central enter flat, not DFU's "enter marker closest to the exterior door".
+
 * Upstream libregnum/graylib work
 
 1. Dropped: graylib indexed images and textured custom meshes turned out unnecessary (palette expansion happens in =LfIndexedImage=; =LrgStaticBatch= already takes texcoords).
 2. libregnum: =LrgBillboardBatch= for flats (NPCs, trees, monsters) - done.
 3. libregnum: =LrgTerrain= chunked heightfield streaming with floating origin - done (used by =LfOverworld=).
 4. libregnum: =LrgSkyDome= and a forward point-light shader for dungeon torches - done (=LrgSkyDome= drives the overworld sky; =LrgLightSet= not wired yet).
-5. Later: =LrgCollisionMesh= (triangle BVH, capsule move-and-slide); =LrgMidiSynth= on a vendored, unmodified single-header synth for HMI/MIDI.BSA music.
+5. =LrgCollisionMesh= (triangle BVH, capsule sweeps) and =LrgCharacterController= - done (M2, used by =LfCollisionWorld= and =LfPlayerMotor=).
+6. Later: =LrgMidiSynth= on a vendored, unmodified single-header synth for HMI/MIDI.BSA music.
 
 * After milestone 1
 
 ** Gameplay core
-- Collision and the player controller; entering interiors through exterior doors, interior gameplay (furniture containers, ladders, opening action doors, static NPCs; see =docs/world/interiors.org=), dungeon transitions.
+- Interior gameplay beyond M2: furniture containers, static NPCs (see =docs/world/interiors.org=).
 - Animated NPC/enemy flats, sounds (DAGGER.SND) and music.
-- Classic UI built from IMG/CIF/FNT; HUD, inventory, travel map, automap.
+- Classic UI windows on the M2 frame model: inventory, travel map, automap.
 - Entities, stats, items, spells (port of DFU =FormulaHelper=), factions, guilds.
 - Saves: native (=LrgSaveable=) and classic import.
 - Dialogue (TalkManager) and quests (QuestMachine); data source to decide: classic QBN/QRC from ARENA2 versus DFU text quests.

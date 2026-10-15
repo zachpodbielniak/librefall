@@ -85,7 +85,7 @@ The key is copied before the hook runs: handlers and the transition may destroy 
 
 ** Dungeon entrance
 
-The contract lists building doors, interior exit doors and the dungeon exit door as static doors.  The dungeon entrance of a location (DFU's =DoorTypes.DungeonEntrance=) is handled as a static door without a building key in the exterior of a location that has a dungeon.  Whether the RMB builder emits the entrance that way (or with a building key) is settled at integration with U2.2/U2.4.
+The contract lists building doors, interior exit doors and the dungeon exit door as static doors.  The dungeon entrance of a location (DFU's =DoorTypes.DungeonEntrance=) is handled as a static door without a building key in the exterior of a location that has a dungeon.  The RMB builder (U2.2) emits it that way: a =STATIC_DOOR= object without a building key whose =LfSceneObjectStaticDoor= type is =dungeon-entrance=.
 
 ** Ladders
 

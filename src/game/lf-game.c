@@ -313,20 +313,6 @@ on_origin_shifted(
 	}
 }
 
-static void
-on_session_message(
-	LfSession   *session,
-	const gchar *text,
-	gpointer     user_data
-){
-	LfGame *game;
-
-	(void)session;
-	game = LF_GAME(user_data);
-	if (game->ui != NULL)
-		lf_ui_hud_add_message(game->ui, text);
-}
-
 /*
  * session_input:
  * This frame's devices as session input: movement intent (nothing in
@@ -657,17 +643,12 @@ lf_game_window_post_startup(LrgGameTemplate *template)
 	/* features add flats and hooks before the loading state uploads */
 	self->game->features = lf_feature_activate_all(self->game, self->game->config);
 
-	/* the UI skin needs the graphics context for its fonts and art */
+	/* the UI skin needs the graphics context for its fonts and art;
+	 * without one the frames still work, nothing draws */
 	if (self->game->ui != NULL) {
-		g_autoptr(LfUiSkin) skin = NULL;
 		g_autoptr(GError) error = NULL;
-		LfUiSkinKind kind;
 
-		g_object_get(self->game->config, "ui-skin", &kind, NULL);
-		skin = lf_ui_skin_new(kind, &error);
-		if (skin != NULL && lf_ui_skin_load(skin, lf_session_get_assets(self->game->session), &error))
-			lf_ui_manager_set_skin(self->game->ui, skin);
-		else
+		if (!lf_ui_manager_load_skin(self->game->ui, lf_session_get_assets(self->game->session), &error))
 			report_optional("UI skin", error);
 	}
 
@@ -745,6 +726,36 @@ lf_game_window_on_focus_lost(LrgGameTemplate *template)
 		set_capture(LF_GAME_WINDOW(template), FALSE);
 }
 
+/*
+ * route_ui_input:
+ * While the pointer is free (not captured for mouse look), the pointer
+ * and Escape go to the UI first (docs/ui/00_index.org).  Returns TRUE
+ * when a frame consumed this frame's click or key, which then does not
+ * reach the game (no re-capture, no quit).
+ */
+static gboolean
+route_ui_input(LfGame *game)
+{
+	gfloat x;
+	gfloat y;
+	gboolean consumed;
+
+	if (game->ui == NULL || game->captured)
+		return FALSE;
+
+	x = (gfloat)grl_input_get_mouse_x();
+	y = (gfloat)grl_input_get_mouse_y();
+	consumed = FALSE;
+	lf_ui_manager_pointer_move(game->ui, x, y);
+	if (grl_input_is_mouse_button_pressed(GRL_MOUSE_BUTTON_LEFT))
+		consumed |= lf_ui_manager_pointer_button(game->ui, 0, TRUE, x, y);
+	if (grl_input_is_mouse_button_released(GRL_MOUSE_BUTTON_LEFT))
+		consumed |= lf_ui_manager_pointer_button(game->ui, 0, FALSE, x, y);
+	if (lf_input_was_pressed(game->input, "pause") && lf_ui_manager_get_focus(game->ui) != NULL)
+		consumed |= lf_ui_manager_key(game->ui, "Escape", TRUE);
+	return consumed;
+}
+
 static void
 lf_game_window_pre_update(
 	LrgGameTemplate *template,
@@ -756,6 +767,7 @@ lf_game_window_pre_update(
 	LfRigInput move;
 	gfloat eye[3];
 	gfloat target[3];
+	gboolean ui_consumed;
 
 	self = LF_GAME_WINDOW(template);
 	game = self->game;
@@ -776,14 +788,16 @@ lf_game_window_pre_update(
 
 	/* Escape frees the pointer first and quits on a second press; a
 	 * click into the window locks it again */
+	ui_consumed = route_ui_input(game);
 	if (lf_input_was_pressed(game->input, "pause")) {
 		if (game->captured) {
 			set_capture(self, FALSE);
-		} else {
+		} else if (!ui_consumed) {
 			lrg_game_template_quit(template);
 			return;
 		}
-	} else if (!game->captured && grl_input_is_mouse_button_pressed(GRL_MOUSE_BUTTON_LEFT)) {
+	} else if (!game->captured && !ui_consumed &&
+	           grl_input_is_mouse_button_pressed(GRL_MOUSE_BUTTON_LEFT)) {
 		set_capture(self, TRUE);
 	}
 	if (lf_input_was_pressed(game->input, "toggle-camera"))
@@ -916,7 +930,6 @@ lf_game_dispose(GObject *object)
 		world = lf_session_get_world(self->session);
 		g_clear_signal_handler(&self->space_changed_id, world);
 		g_clear_signal_handler(&self->origin_shifted_id, world);
-		g_clear_signal_handler(&self->message_id, self->session);
 	}
 	if (self->sync_hook_id != 0 && self->hooks != NULL) {
 		lf_hook_bus_disconnect(self->hooks, self->sync_hook_id);
@@ -1190,7 +1203,6 @@ lf_game_new_for_session(
 	                                          G_CALLBACK(on_space_changed), self);
 	self->origin_shifted_id = g_signal_connect(world, "origin-shifted",
 	                                           G_CALLBACK(on_origin_shifted), self);
-	self->message_id = g_signal_connect(session, "message", G_CALLBACK(on_session_message), self);
 	self->sync_hook_id = lf_hook_bus_connect(hooks, LF_HOOK_POST_UPDATE, on_session_post_update,
 	                                         self, NULL, G_MININT);
 

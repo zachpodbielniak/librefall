@@ -55,7 +55,6 @@ struct _LfGame {
 	LfScene      *shown;         /* the inside scene uploaded, or NULL */
 	gulong        space_changed_id;
 	gulong        origin_shifted_id;
-	gulong        message_id;
 	guint         sync_hook_id;  /* post-update: rig follows the motor */
 	gboolean      transition_pending;
 	gboolean      ready_emitted;

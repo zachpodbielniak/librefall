@@ -3,7 +3,7 @@
 #+categories: librefall game
 #+authors: Zach Podbielniak
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T13:30:00-04:00
 #+version: 0.1.0
 
 - [[file:input.org][input.org]]: named actions, bindings, the =input-action= hook
@@ -48,16 +48,18 @@ A failed upload quits the loop and =lf_game_run()= returns the error.
 =lf_game_new_for_session(config, hooks, session, title)= (U2.4):
 
 - the rig's body is driven by the session's =LfPlayerMotor= (=lf_camera_rig_set_body_driven()=) and its third-person spring arm uses the world's collision (=lf_camera_rig_set_collision_world()=);
-- the game connects to =LfWorld::space-changed= (transition state, UI event =SPACE_CHANGED= with =space=, =previous=), =LfWorld::origin-shifted= (moves the free camera and the features' flats), =LfSession::message= (=lf_ui_hud_add_message()=) and a =post-update= handler with the lowest priority value (=G_MININT=), so the rig follows the motor before the features' handlers (the third-person body) run;
-- it creates the =LfUiManager= and the HUD (=lf_ui_hud_create()=); the =ui.skin= skin is created and loaded in =post_startup= (it needs the graphics context) and released at shutdown.  Missing pieces (before U2.7) are logged at debug level.
+- the game connects to =LfWorld::space-changed= (transition state, UI event =SPACE_CHANGED= with =space=, =previous=), =LfWorld::origin-shifted= (moves the free camera and the features' flats) and a =post-update= handler with the lowest priority value (=G_MININT=), so the rig follows the motor before the features' handlers (the third-person body) run;
+- it creates the =LfUiManager= and the HUD (=lf_ui_hud_create()=; the HUD follows =LfSession::message= and the session's look itself); =lf_ui_manager_load_skin()= loads the =ui.skin= skin in =post_startup= (it needs the graphics context; an unavailable kind falls back to classic) and the skin's GPU data is released at shutdown.  A skin that fails to load is logged and the frames keep working without drawing;
+- the player itself is placed by the session, not the game: =LfSession= follows =LfWorld::space-changed= (arrival point and heading) and the =teleport-player= signals of =LfActivation= and =LfActionSystem= ([[file:../session/session.org][session/session.org]]).
 
 Per frame, after the common steps 2 to 5 below:
 
 1. a quit requested on the session (=lf_session_request_quit()=, e.g. =lf.test.quit= or a failed =--script=) closes the window;
-2. input becomes an =LfMotorInput=: =move-*=, =strafe-*=, =jump= / =crouch= (=up= for noclip), =run=, =sneak= (held, or toggled with =controls.toggle-sneak=), =crouch=, =jump= (pressed), =yaw= from the rig; nothing in the free camera.  =lf_session_set_player_input()= and =lf_session_set_player_look()=; mode keys =mode-steal= .. =mode-talk= set the =LfActivation= mode; =activate= calls =lf_session_activate()=;
-3. =lf_session_step(delta)=: the session's ticks emit =pre-update= and =post-update= (the game does not emit them itself); in =post-update= the rig takes the session's look, the motor's feet and an eye at the motor's height minus =LF_PLAYER_MOTOR_EYE_OFFSET=, plus a small first-person head bob while walking on the ground (=controls.head-bobbing=);
-4. the rig updates (only the free camera moves), the UI updates, and the camera points at the rig;
-5. a pending space change switches to the transition state.
+2. while the pointer is free (Escape released the mouse look) the pointer, its left button and Escape go to the UI first (=lf_ui_manager_pointer_move()=, =lf_ui_manager_pointer_button()=, =lf_ui_manager_key()= when a frame has focus); a click or key a frame consumed neither re-captures the mouse nor quits;
+3. input becomes an =LfMotorInput=: =move-*=, =strafe-*=, =jump= / =crouch= (=up= for noclip), =run=, =sneak= (held, or toggled with =controls.toggle-sneak=), =crouch=, =jump= (pressed), =yaw= from the rig; nothing in the free camera.  =lf_session_set_player_input()= and =lf_session_set_player_look()=; mode keys =mode-steal= .. =mode-talk= set the =LfActivation= mode; =activate= calls =lf_session_activate()=;
+4. =lf_session_step(delta)=: the session's ticks emit =pre-update= and =post-update= (the game does not emit them itself); in =post-update= the rig takes the session's look, the motor's feet and an eye at the motor's height minus =LF_PLAYER_MOTOR_EYE_OFFSET=, plus a small first-person head bob while walking on the ground (=controls.head-bobbing=);
+5. the rig updates (only the free camera moves), the UI updates, and the camera points at the rig;
+6. a pending space change switches to the transition state.
 
 Drawing: =pre-draw=, the overworld outside or the uploaded inside scene, the features' scene, =post-draw=; the HUD pass lays out and draws the UI frames, then =draw-hud=.
 

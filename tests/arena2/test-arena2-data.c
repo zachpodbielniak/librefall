@@ -1131,11 +1131,8 @@ test_session_new_game(void)
 	g_assert_cmpstr(lf_location_get_name(location), ==, "Privateer's Hold");
 	g_assert_cmpint(lf_new_game_get_start_space(location, TRUE), ==, LF_SPACE_DUNGEON);
 
-	if (!lf_new_game_start(session, options, &error)) {
-		g_assert_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED);
-		g_test_skip("LfWorld transitions are the contract stub (U2.4)");
-		return;
-	}
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
 	g_assert_cmpint(lf_world_get_space(lf_session_get_world(session)), ==, LF_SPACE_DUNGEON);
 	g_assert_true(lf_world_get_arrival(lf_session_get_world(session), &arrival));
 	lf_session_get_player_position(session, feet);

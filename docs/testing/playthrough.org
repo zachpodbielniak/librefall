@@ -1,0 +1,56 @@
+#+title: Manual play-through checklist
+#+description: Windowed checks a person runs after each milestone, next to make test-play
+#+authors: Zach Podbielniak
+#+categories: librefall testing
+#+created: 2026-10-15T13:30:00-04:00
+#+updated: 2026-10-15T13:30:00-04:00
+#+version: 0.1.0
+
+The scripted play-throughs (=make test-play=) prove the simulation; this list covers what only a person at the window can judge: what is drawn, how walking feels, and that input reaches the right place.  Run every item against the real data (=LIBREFALL_ARENA2= or the autodetected Steam/GOG install), from a release build (=make=).  Note failures as tickets with the command line, the seed (printed by =--no-window= runs, or set with =--seed=) and a screenshot.
+
+* M2: walk the opening
+
+** Start in Privateer's Hold
+
+1. =build/release/librefall= (a plain run is a new game; =start.in-dungeon= is =true= by default).
+2. The window shows "Loading librefall..." for a moment, then the Hold from the start marker, looking north.
+3. The classic HUD is drawn: compass strip at the bottom right turning with the mouse, the three vitals bars at the bottom left, the crosshair in the centre (=ui.crosshair=).
+4. =-s ui.scale=2= and =-s ui.scale=4= scale the HUD in whole steps; the default (=0=) fits a 320x200 canvas to the window.
+
+** Walk with collision
+
+1. W/A/S/D walk, Shift runs, Left Control sneaks (or toggles with =-s controls.toggle-sneak=true=), C crouches, Space jumps.
+2. Walls stop the body and slide it along; you cannot walk through any wall, door frame or pillar.
+3. Stairs and ramps are climbed without jumping; steep slopes slide the body down.
+4. Crouching under a low ceiling and releasing C keeps you crouched until there is head room.
+5. Jumping off a ledge and landing prints no warnings; a high fall emits =player-landed= (watch with a mod or =-v=).
+6. First person bobs the head slightly while walking (=controls.head-bobbing=); third person (F5, =toggle-camera=) shows the body and the camera pulls in instead of entering walls.
+
+** Doors and RDB actions
+
+1. Look at a door and press E (=activate=): it swings open over about 1.5 s and closes again on the next press; while open you can walk through it.
+2. A locked door posts a message on the HUD message line and stays shut.
+3. Levers and switches move their linked platforms or bridges; standing on a moving platform carries the body.
+4. F1 to F4 switch the activation mode (steal, grab, info, talk); info mode only describes the target.
+
+** Exit to the exterior
+
+1. Find the exit door of the Hold and activate it.
+2. One dark loading frame, then the streamed exterior at map pixel 109,158 outside the dungeon entrance, facing away from it.
+3. Terrain, nature flats and the location's buildings are drawn to the view distance; walking keeps streaming new pixels in without hitches longer than a frame or two.
+4. The body stands on the terrain and collides with buildings, walls and props.
+
+** Buildings
+
+1. =build/release/librefall -s start.in-dungeon=false= starts in the exterior; teleporting is a script's job (=lf.world.teleport_to('Daggerfall')=), or walk to a town.
+2. Activate a building door: the interior loads facing into the room; furniture and walls collide; =interior-enter= fires.
+3. Activate the interior's door: you are back outside that door, facing away from it.
+
+** Mods and features
+
+1. =--list-mods= lists the example mods; a run with them enabled prints no warnings.
+2. Third person, the development =hud= feature and any feature in =features:= keep working inside, outside and across transitions.
+
+** Errors to watch for
+
+Run once with =-v= and from a terminal: no =CRITICAL=, no =WARNING= from librefall or libregnum.  GLFW messages about window positions on Wayland and libdecor's GTK plugin come from the platform, not from librefall.

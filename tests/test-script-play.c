@@ -10,9 +10,7 @@
  * (g_object_new without lf_session_new(): no world, no motor), which is
  * enough for everything the session itself implements since U2.0 (look,
  * quit request, character, tick counter).  World transitions need a real
- * session over a synthetic ARENA2; that test skips while
- * lf_session_new() reports LF_ERROR_NOT_IMPLEMENTED (before U2.6 is
- * merged) and runs once it is.
+ * session over a synthetic ARENA2 (/script-play/world/synthetic-dungeon).
  */
 
 #include <librefall.h>
@@ -646,7 +644,8 @@ test_player(
 	g_assert_true(global_boolean(f, owner, "no_motor"));
 	g_assert_true(global_boolean(f, owner, "no_activation"));
 	g_assert_true(global_boolean(f, owner, "no_object"));
-	g_assert_cmpfloat(global_number(f, owner, "yaw"), ==, -90.0);
+	/* lf_session_set_player_look() normalises the yaw to [0, 360) */
+	g_assert_cmpfloat(global_number(f, owner, "yaw"), ==, 270.0);
 	g_assert_cmpfloat(global_number(f, owner, "pitch"), ==, 89.0);
 	g_assert_true(global_boolean(f, owner, "walking"));
 
@@ -765,20 +764,11 @@ test_world_synthetic(
 	arena2 = lf_tl_make_overworld(root);
 	vfs = lf_vfs_new(arena2);
 	session = lf_session_new(f->config, f->hooks, vfs, &error);
-	if (session == NULL && g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED)) {
-		g_test_skip("lf_session_new() is not implemented yet (M2 unit U2.6)");
-		return;
-	}
 	g_assert_no_error(error);
 
 	lf_mod_host_set_session(f->host, session);
 	path = write_script("synthetic.lua", synthetic_opening);
 	owner = lf_mod_host_load_script_file(f->host, path, &error);
-	if (owner == NULL && g_error_matches(error, LF_ERROR, LF_ERROR_FAILED) &&
-	    strstr(error->message, "not implemented") != NULL) {
-		g_test_skip("world transitions are not implemented yet (M2 unit U2.4)");
-		return;
-	}
 	g_assert_no_error(error);
 	g_assert_cmpint(quit_code(session), ==, 0);
 }

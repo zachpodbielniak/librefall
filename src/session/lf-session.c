@@ -154,6 +154,58 @@ forward_message(
 }
 
 /*
+ * on_space_changed:
+ * Every transition, whoever started it (a new game, an activated door,
+ * a script, a teleport action), puts the player at the world's arrival
+ * point facing its heading; the pitch is kept.  LfWorld never moves the
+ * player itself (docs/world/spaces.org).
+ */
+static void
+on_space_changed(
+	LfWorld  *world,
+	LfSpace   space,
+	LfSpace   previous,
+	gpointer  user_data
+){
+	LfSession *self;
+	LfArrivalPoint arrival;
+
+	(void)space;
+	(void)previous;
+	self = LF_SESSION(user_data);
+	if (!lf_world_get_arrival(world, &arrival))
+		return;
+	lf_session_teleport_player(self, arrival.position);
+	lf_session_set_player_look(self, arrival.yaw, self->pitch);
+}
+
+/*
+ * on_teleport_player:
+ * "teleport-player" of LfActivation (ladders) and LfActionSystem
+ * (teleport actions): feet position and heading in engine space.
+ */
+static void
+on_teleport_player(
+	GObject  *source,
+	gdouble   x,
+	gdouble   y,
+	gdouble   z,
+	gdouble   yaw,
+	gpointer  user_data
+){
+	LfSession *self;
+	gfloat feet[3];
+
+	(void)source;
+	self = LF_SESSION(user_data);
+	feet[0] = (gfloat)x;
+	feet[1] = (gfloat)y;
+	feet[2] = (gfloat)z;
+	lf_session_teleport_player(self, feet);
+	lf_session_set_player_look(self, (gfloat)yaw, self->pitch);
+}
+
+/*
  * seed_random:
  * debug.seed > 0 is used as is; 0 derives a seed from the clocks.  A
  * derived seed is never 0, so lf_session_get_seed() always reports a
@@ -269,6 +321,14 @@ lf_session_new(
 	g_signal_connect_object(self->activation, "message", G_CALLBACK(forward_message),
 	                        self, (GConnectFlags)0);
 	g_signal_connect_object(self->actions, "message", G_CALLBACK(forward_message),
+	                        self, (GConnectFlags)0);
+
+	/* the player follows transitions, ladders and teleport actions */
+	g_signal_connect_object(self->world, "space-changed", G_CALLBACK(on_space_changed),
+	                        self, (GConnectFlags)0);
+	g_signal_connect_object(self->activation, "teleport-player", G_CALLBACK(on_teleport_player),
+	                        self, (GConnectFlags)0);
+	g_signal_connect_object(self->actions, "teleport-player", G_CALLBACK(on_teleport_player),
 	                        self, (GConnectFlags)0);
 
 	/* --- time and randomness (debug.seed, debug.fixed-dt) --- */
@@ -622,6 +682,13 @@ lf_session_activate(
 
 	g_return_val_if_fail(LF_IS_SESSION(self), FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	/* a session made without lf_session_new() has no player or world */
+	if (self->motor == NULL || self->activation == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "the session has no player to activate with (not made by lf_session_new)");
+		return FALSE;
+	}
 
 	yaw = (gfloat)((gdouble)self->yaw * G_PI / 180.0);
 	pitch = (gfloat)((gdouble)self->pitch * G_PI / 180.0);
