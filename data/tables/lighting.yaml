@@ -1,0 +1,109 @@
+# lighting.yaml - ambient levels, light colours and reaches (LfLighting)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Numbers from Daggerfall Unity (MIT): the ambient colours of
+# PlayerAmbientLight.cs, the sun of Prefabs/World/SunlightRig.prefab,
+# the point lights of Prefabs/Scene/DaggerfallLight [Dungeon|Interior|
+# City].prefab (range, intensity) and RDBLayout.AddLight (an RDB light's
+# range is its radius x GlobalScale x 3), the torch of
+# Prefabs/Player/PlayerAdvanced.prefab and EnablePlayerTorch.cs.  DFU
+# lights are white; the flame colours of the light flats, the moon and
+# the exterior exposure are librefall's (raylib sums ambient and sun
+# without Unity's tonemapping, so DFU's exterior levels are scaled to
+# keep noon close to the unlit M3 look).  See docs/world/lighting.org.
+provenance:
+  source: "Daggerfall Unity PlayerAmbientLight.cs, SunlightManager.cs, EnablePlayerTorch.cs, RDBLayout.cs, DaggerfallInterior.cs, RMBLayout.cs and the DaggerfallLight, SunlightRig and PlayerAdvanced prefabs"
+  license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
+  notes: "numbers only; flame colours, moon and exposure are librefall choices"
+data:
+  ambient:
+    # PlayerAmbientLight colours (linear 0..1)
+    dungeon: [0.12, 0.12, 0.12]
+    castle: [0.58, 0.58, 0.58]
+    special-area: [0.58, 0.58, 0.58]
+    interior-day: [0.18, 0.18, 0.18]
+    interior-night: [0.20, 0.18, 0.20]
+    interior-ambient-only-day: [0.8, 0.8, 0.8]
+    interior-ambient-only-night: [0.5, 0.5, 0.5]
+    exterior-noon: [0.9, 0.9, 0.9]
+    exterior-night: [0.25, 0.25, 0.25]
+    # PlayerAmbientLight.FadeDuration: dungeon ambient changes fade
+    fade-seconds: 3.0
+  exterior:
+    # librefall: ambient and sun outside are multiplied by this
+    exposure: 0.6
+  sun:
+    # SunlightRig SunLight: colour x intensity, times the daylight scale
+    color: [0.99, 1.0, 0.93]
+    intensity: 1.0
+  moon:
+    # librefall: a faint directional light at night, x night scale
+    color: [0.30, 0.34, 0.45]
+    intensity: 0.5
+    direction: [-0.35, -0.85, 0.40]
+  torch:
+    # PlayerAdvanced Torch: white, intensity 1; item-based x 1.25
+    color: [1.0, 0.92, 0.78]
+    intensity: 1.0
+    item-intensity: 1.25
+  dungeon-light:
+    # DaggerfallLight [Dungeon]: intensity 0.8; range = radius x 3 / 40
+    color: [1.0, 0.86, 0.66]
+    intensity: 0.8
+    radius-scale: 3.0
+    # a light flat closer than this to a LIGHT object of its block is
+    # the same source (librefall)
+    merge-distance: 2.0
+    # light flats without a LIGHT object (librefall)
+    flat-radius: 6.0
+  interior-light:
+    # DaggerfallLight [Interior] range override 10, intensity 1
+    radius: 10.0
+    intensity: 1.0
+  city-light:
+    # DaggerfallLight [City] range 18, intensity 1
+    radius: 18.0
+    intensity: 1.0
+  # flame colour of every TEXTURE.210 record; "out" flats give no light
+  colors:
+    fire: [1.0, 0.74, 0.46]
+    candle: [1.0, 0.84, 0.60]
+    lamp: [1.0, 0.90, 0.70]
+  flats:
+    - fire     # 0 bowl with fire
+    - fire     # 1 campfire
+    - candle   # 2 skull candle
+    - candle   # 3 candle
+    - candle   # 4 candle in bowl
+    - candle   # 5 candleholder with 3 candles
+    - fire     # 6 skull torch
+    - out      # 7 wooden chandelier, extinguished
+    - lamp     # 8 turkis lamp
+    - candle   # 9 metallic chandelier, burning
+    - out      # 10 metallic chandelier, extinguished
+    - candle   # 11 candle in lamp
+    - out      # 12 extinguished lamp
+    - lamp     # 13 round lamp
+    - lamp     # 14 standing lantern
+    - lamp     # 15 standing lantern, round
+    - fire     # 16 mounted torch, thin holder
+    - fire     # 17 mounted torch 1
+    - fire     # 18 mounted torch 2
+    - fire     # 19 pillar with firebowl
+    - fire     # 20 brazier torch
+    - candle   # 21 standing candle
+    - lamp     # 22 round lantern, medium chain
+    - lamp     # 23 lantern
+    - lamp     # 24 lantern, long chain
+    - lamp     # 25 lantern, medium chain
+    - lamp     # 26 lantern
+    - lamp     # 27 lantern, no chain
+  flat-default: lamp
+  # the light source items of player-torch-from-items: DFU UselessItems2
+  # template indices (torch, lantern, candle) and reaches in metres
+  light-items:
+    - [247, 8.0]
+    - [248, 10.0]
+    - [253, 5.0]

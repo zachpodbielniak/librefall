@@ -1,0 +1,132 @@
+#+title: Lighting
+#+description: LfLighting: dungeon, interior and exterior light, the player's torch, scene light records and drawing with libregnum's LrgLightSet (M4, U4.6)
+#+authors: Zach Podbielniak
+#+categories: librefall world lighting
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Until M4 every surface drew at its texture's full brightness.  Since M4 (unit U4.6) the world is lit like Daggerfall Unity: dungeons are dark between their torches and around the player's own torch, building interiors are lit by their candles and lamps, exteriors follow the day (a sun by day, a faint moon and the city lights by night).  Everything goes through libregnum's =LrgLightSet=: one forward shader (an ambient colour, one directional light, the 16 point lights nearest the camera) for the static geometry, and the same lights evaluated on the CPU for billboards.
+
+The work splits into three layers:
+
+| Layer | Where | Needs a GPU |
+|-------+-------+-------------|
+| light records: the builders put every light source of a block into its =LfScene= | =lf-dungeon-builder.c=, =lf-interior-builder.c=, =lf-location-builder.c= | no |
+| rules: =LfLighting= follows the session's world each tick (ambient, sun or moon, torch, the active space's lights) | =src/world/lf-lighting.c= (=lf_lighting_update()=) | no |
+| presentation: the state goes into an =LrgLightSet= between =lf_lighting_begin_draw()= and =lf_lighting_end_draw()=; model batches, terrain and billboards draw with it | =lf-lighting.c=, =lf-model-batch.c=, =lf-overworld.c=, =lf-scene.c=, libregnum's billboard batch | yes |
+
+Numbers come from =data/tables/lighting.yaml= (provenance: DFU's =PlayerAmbientLight=, =SunlightManager=, =EnablePlayerTorch=, =RDBLayout.AddLight= and its light prefabs).  Ported logic is listed in [[file:../licenses.org][licenses.org]].
+
+* Light records
+
+=LfSceneLight= (=lf-scene.h=) is plain data: kind (=flat=, =marker=, =model=), load id, scene-space position, linear colour, radius (metres: the light fades to nothing there), intensity, and the flat's archive/record (-1 for markers).  Builders record; =LfLighting= reads.
+
+| Builder | Source (DFU) | Kind | Position | Radius | Intensity |
+|---------+--------------+------+----------+--------+-----------|
+| dungeon | RDB =Light= objects (=RDBLayout.AddLight=) | =marker= | the object | object radius x 1/40 x 3 (DFU's Unity range) | 0.8 (Dungeon light prefab) |
+| dungeon | light flats (TEXTURE.210) without a =Light= object of their block within 2 m | =flat= | flat centre | 6 m (librefall) | 0.8 |
+| interior | burning light flats (=DaggerfallInterior.AddLight=) | =flat= | billboard centre + =AddLight='s per-record offset (the existing =light= marker) | 10 m (Interior light prefab) | 1 |
+| exterior | light flats of RMB blocks (=RMBLayout.AddLight=) | =flat= | top of the billboard | 18 m (City light prefab) | 1 |
+
+- Daggerfall puts a =Light= object at most lit flats; one source must not shine twice, so a dungeon flat closer than =dungeon-light/merge-distance= (2 m) to a =Light= object of the same block records no light of its own.  DFU lights only the objects; flats without one are librefall's addition so they still glow.
+- Flat colours are flame colours by record (=fire=, =candle=, =lamp= in the table); extinguished chandeliers and lamps (records 7, 10, 12, =out=) give no light.  DFU's prefabs are white; the warm colours are librefall's.
+- Load ids: dungeon lights use their block object's id, interior lights their flat's (=lf_scene_object_make_load_id()=); exterior lights have none (0).
+- Castle blocks (any block whose start marker 199.10 has a magnitude, DFU =DaggerfallBillboard=) and Daggerfall's treasure room block =S0000161.RDB= (=PlayerEnterExit.SpecialAreaCheck=) are recorded as lighting zones on the scene (=lf_lighting_scene_add_zone()=, private): the block's square in engine X/Z.
+
+* Rules (=lf_lighting_update()=)
+
+The session calls it every tick after music and ambience (contract M4).  It is headless; tests drive it directly.
+
+** Point lights of the active space
+
+| Space | Lights |
+|-------+--------|
+| none (before a game) | none: white ambient, the unlit M3 look |
+| dungeon, interior | every record of the scene (engine space already) |
+| exterior | every record of every loaded pixel scene moved to the scene's anchor (=lf_overworld_get_pixel_scene_origin()=), only while the city lights are on (=lf_world_time_is_city_lights_on()=: 17:00 to 08:00, DFU =DaggerfallLight=) |
+
+The copy is redone only when its source changes: another scene, a scene's light count, a pixel loading or unloading, the floating origin moving, the city lights switching.  Positions are always current engine space.
+
+** Ambient (=PlayerAmbientLight.UpdateAmbientLight=)
+
+| Where | Ambient |
+|-------+---------|
+| dungeon | 0.12 grey x =enhancements.dungeon-ambient-light-scale= |
+| dungeon, castle block | 0.58 grey |
+| dungeon, special area | 0.58 grey |
+| interior with a light source | 0.18 grey by day, (0.20, 0.18, 0.20) by night |
+| interior without one | DFU's ambient-lit levels, 0.8 by day, 0.5 by night (never black) |
+| exterior | lerp(night 0.25 x =enhancements.night-ambient-light-scale=, noon 0.9, daylight scale) x exterior exposure 0.6 |
+
+- The daylight scale is =lf_world_time_get_daylight_scale()= (SunlightManager's curve, 0 at night).
+- Exposure (librefall): DFU's numbers assume Unity's lighting; raylib sums ambient and sun without tonemapping, so outside both are scaled by 0.6, which keeps noon close to the unlit M3 brightness on surfaces facing the sun.
+- Fades (=ChangeAmbientLight=): inside one dungeon a changed target (walking into a castle block, a changed scale) fades over 3 s; entering a space and everything outside dungeons snap.
+
+** Sun and moon
+
+- Exterior by day: the directional light travels along =lf_world_time_get_sun_direction()=; colour (0.99, 1.0, 0.93) x daylight scale x exposure (SunlightRig).
+- Exterior at night (librefall): a faint bluish moon from a fixed high direction, x the night scale (0 switches it off).
+- Inside: none.
+
+** The player's torch (=EnablePlayerTorch=)
+
+- Position: the player's eye (feet + =LF_CAMERA_RIG_EYE_HEIGHT=), colour warm white, reach =LF_LIGHTING_TORCH_RADIUS= (8 m) x =enhancements.player-torch-light-scale= (0 puts it out).
+- On in dungeons, outside while the city lights are on, and in interiors without a light source.
+- =enhancements.player-torch-from-items=: on in any space only while the player carries a light source with condition left (templates 247 torch, 248 lantern, 253 candle; reach from the table x the scale, intensity x 1.25).  DFU lights only the item the player /used/; librefall has no use action for light sources yet, so carrying one lights it.
+
+* Drawing
+
+=lf-game.c= brackets the world draw (overworld or scene, enemies, loot) with =lf_lighting_begin_draw(eye)= / =lf_lighting_end_draw()=; the sky, the weapon view and the UI stay outside and draw unlit.
+
+=begin_draw=:
+1. Without =lf_lighting_set_enabled()= or without a graphics context or GLSL 330 (=lrg_light_set_get_shader()= returns =NULL=) it does nothing: everything draws unlit, as in M3.
+2. Re-uploads the point lights into the =LrgLightSet= when they changed, moves the torch light, sets ambient and directional.
+3. =lrg_light_set_apply(eye)=: selects the 16 lights nearest the eye (the torch is always among them: the camera is inside its sphere) and uploads the uniforms.
+4. Publishes the shader (=lf_lighting_get_draw_shader()=, private) and binds the light set (=lrg_light_set_bind()=).
+
+Users of the shader:
+
+| Geometry | How it is lit |
+|----------+---------------|
+| scene static batch, scene objects (doors, platforms), every other =LfModelBatch= drawn in between | =lf_model_batch_draw()= sets the shader on its =LrgStaticBatch= for that one draw and drops it again (no GPU object outlives the window through a batch) |
+| terrain | =lf_overworld_draw()= the same with =lrg_terrain_set_shader()= |
+| flats, enemies, treasure (every =LrgBillboardBatch=) | the bound light set lights each quad on the CPU at its centre (libregnum, see =docs/modules/graphics/billboard-batch.org=); burning light flats are emissive (=lf_scene_draw()= marks them once) and keep their own colour |
+
+Model matrices: =DrawMesh()= feeds the shader =matModel= including the rlgl matrix stack, so objects pushed with their transform and pixel scenes translated to their anchor are lit in engine space; the terrain draws origin-relative, which is engine space; the light set's origin stays 0.
+
+=lf_lighting_release_gpu()= drops the light set and its shader while the window exists (=lf-game.c= =shutdown_m4()=).
+
+* Debugging
+
+- =LIBREFALL_NO_LIGHTING=1= in the environment starts every =LfLighting= disabled: the game draws unlit.
+- =lf_lighting_set_enabled()= / =lf.lighting.set_enabled(false)= switches at run time; the rules keep running.
+- =G_MESSAGES_DEBUG=Librefall= logs every light copy (count and space).
+
+* Script API (=lf.lighting=)
+
+See [[file:../mods/scripting-api.org][mods/scripting-api.org]].
+
+| Function | Returns |
+|----------+---------|
+| =ambient([channel])= | ambient channel 0 r, 1 g, 2 b; without one the mean |
+| =sun([channel])= | =true= while a sun or moon shines; with a channel that channel of its colour |
+| =torch()=, =torch_radius()= | whether the torch burns, its reach (0 when out) |
+| =lights()= | point lights of the active space |
+| =light_x(i)=, =light_y(i)=, =light_z(i)=, =light_radius(i)= | one of them, engine space, zero-based |
+| =enabled()=, =set_enabled(b)= | the debug switch |
+
+* Tests
+
+- =tests/test-lighting.c= (hermetic): the table's lights by record and context; zones; the records of the three builders (positions, merge, castle blocks); the rules in dungeon, exterior (noon, midnight, night scale, morning) and interior (lit, unlit, day, night) sessions; the torch scales and =player-torch-from-items=; =begin_draw= without a context; =lf.lighting= from Lua; with a display a hidden window renders a model quad unlit, ambient-lit (12 %) and torch-lit (the face turned to the torch brightens: normals point out).
+- =tests/arena2/test-arena2-data.c= (=/arena2/lighting/*=, =make test-arena2=): Privateer's Hold records its LIGHT objects with sane radii, Daggerfall's blocks record city lights, a Daggerfall interior its lamps.
+- =tests/window/m4-lighting.lua= (=make test-window=): screenshots of Privateer's Hold lit, turned, at a light pool and unlit; Daggerfall by day; an interior twice; Daggerfall at night twice.
+
+** What the screenshots show (2026-10-15, llvmpipe, real data)
+
+- Privateer's Hold start room: dark stone (0.12 ambient), a warm falloff of the torch on the walls and floor nearest the player, the bat bright where the torch reaches it; nothing inside-out.  At the nearest fire bowl: the bowl's flame drawn at full brightness (emissive), a warm pool on the floor and the stone bench beside it.  Unlit (=set_enabled(false)=): the same view at full texture brightness, as in M3.
+- Daggerfall by day: snow and trees fully lit, the city wall shaded by the sun's angle (faces away darker, never black).
+- A Daggerfall interior: brick walls and wooden beams at the interior ambient with the candle lights' warm falloff, the torch flat emissive.
+- Daggerfall at night: walls and shutters lit warm by the player's torch near the player, dark blue-grey beyond with city lights.

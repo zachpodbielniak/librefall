@@ -3702,6 +3702,146 @@ test_m4_music_castle(void)
 	g_assert_cmpint(lf_music_get_playlist(lf_session_get_music(session)), ==, LF_MUSIC_PLAYLIST_CASTLE);
 }
 
+/* =========================================================================
+ * M4 lighting (U4.6): the light records of real blocks
+ * ========================================================================= */
+
+/*
+ * check_lights:
+ * Every light of @scene is sane (positive radius below 60 m, positive
+ * intensity and colour, flats from TEXTURE.210); returns how many of
+ * @kind there are (-1 for any).
+ */
+static guint
+check_lights(
+	LfScene *scene,
+	gint     kind
+){
+	guint count;
+	guint i;
+
+	count = 0;
+	for (i = 0; i < lf_scene_get_light_count(scene); i++) {
+		const LfSceneLight *light;
+
+		light = lf_scene_get_light(scene, i);
+		g_assert_cmpfloat(light->radius, >, 0.0f);
+		g_assert_cmpfloat(light->radius, <, 60.0f);
+		g_assert_cmpfloat(light->intensity, >, 0.0f);
+		g_assert_cmpfloat(light->color[0], >, 0.0f);
+		if (light->kind == LF_SCENE_LIGHT_KIND_FLAT)
+			g_assert_cmpint(light->texture_archive, ==, 210);
+		if (kind < 0 || (gint)light->kind == kind)
+			count++;
+	}
+	return count;
+}
+
+/* Privateer's Hold: its LIGHT objects become dungeon lights */
+static void
+test_lighting_privateers_hold(void)
+{
+	World w = { NULL, NULL, NULL, NULL, NULL };
+	g_autoptr(LfScene) scene = NULL;
+	guint markers;
+	guint flats;
+
+	if (!world_open(&w))
+		return;
+	scene = build(&w, NULL, "Privateer's Hold", TRUE);
+	markers = check_lights(scene, LF_SCENE_LIGHT_KIND_MARKER);
+	flats = check_lights(scene, LF_SCENE_LIGHT_KIND_FLAT);
+	g_test_message("Privateer's Hold: %u LIGHT objects, %u unmatched light flats", markers,
+	               flats);
+	g_assert_cmpuint(markers, >, 20);
+	/* most light flats stand at a LIGHT object (merged) */
+	g_assert_cmpuint(flats, <, markers);
+	world_close(&w);
+}
+
+/* Daggerfall's blocks: every burning light flat a city light */
+static void
+test_lighting_daggerfall(void)
+{
+	World w = { NULL, NULL, NULL, NULL, NULL };
+	g_autoptr(LfScene) scene = NULL;
+	guint lamps;
+	guint lights;
+	guint i;
+
+	if (!world_open(&w))
+		return;
+	scene = build(&w, "Daggerfall", "Daggerfall", FALSE);
+	lamps = 0;
+	for (i = 0; i < lf_scene_get_flat_count(scene); i++) {
+		guint archive;
+
+		g_assert_true(lf_scene_get_flat(scene, i, &archive, NULL, NULL));
+		if (archive == 210)
+			lamps++;
+	}
+	lights = check_lights(scene, LF_SCENE_LIGHT_KIND_FLAT);
+	g_test_message("Daggerfall: %u light flats, %u city lights", lamps, lights);
+	g_assert_cmpuint(lights, >, 0);
+	g_assert_cmpuint(lights, <=, lamps);
+	world_close(&w);
+}
+
+/* Daggerfall's interiors with lamps: their lights at the Interior reach */
+static void
+test_lighting_interior(void)
+{
+	World w = { NULL, NULL, NULL, NULL, NULL };
+	g_autoptr(LfLocation) city = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar * const *names;
+	guint n_names;
+	guint b;
+	guint record;
+	guint lit;
+	guint r;
+	guint l;
+
+	if (!world_open(&w))
+		return;
+	g_assert_true(lf_maps_file_find_location(w.maps, "Daggerfall", "Daggerfall", &r, &l, &error));
+	city = lf_maps_file_get_location(w.maps, r, l, &error);
+	g_assert_no_error(error);
+
+	/* the buildings of the city's first blocks */
+	names = lf_location_get_block_names(city, &n_names);
+	lit = 0;
+	for (b = 0; b < n_names && b < 4; b++) {
+		g_autoptr(LfRmbBlock) block = NULL;
+		guint index;
+		guint n_subs;
+
+		if (names[b] == NULL || !lf_blocks_file_find_block(w.blocks, names[b], &index))
+			continue;
+		block = lf_blocks_file_get_rmb(w.blocks, index, &error);
+		g_assert_no_error(error);
+		lf_rmb_block_get_subrecords(block, &n_subs);
+		for (record = 0; record < n_subs; record++) {
+			g_autoptr(LfScene) scene = NULL;
+			guint i;
+
+			scene = lf_scene_new(w.assets, w.hooks);
+			if (!lf_interior_builder_build(scene, block, record, NULL, &error)) {
+				g_clear_error(&error);
+				continue;
+			}
+			check_lights(scene, -1);
+			for (i = 0; i < lf_scene_get_light_count(scene); i++)
+				g_assert_cmpfloat_with_epsilon(lf_scene_get_light(scene, i)->radius, 10.0f, 1e-3f);
+			if (lf_scene_get_light_count(scene) > 0)
+				lit++;
+		}
+	}
+	g_test_message("Daggerfall: %u lit interiors in the first blocks", lit);
+	g_assert_cmpuint(lit, >, 0);
+	world_close(&w);
+}
+
 gint
 main(
 	gint    argc,
@@ -3769,6 +3909,10 @@ main(
 	g_test_add_func("/arena2/m4/music/playlists", test_m4_music_playlists);
 	g_test_add_func("/arena2/m4/music/session", test_m4_music_session);
 	g_test_add_func("/arena2/m4/music/castle", test_m4_music_castle);
+	/* M4 lighting (U4.6) */
+	g_test_add_func("/arena2/lighting/privateers-hold", test_lighting_privateers_hold);
+	g_test_add_func("/arena2/lighting/daggerfall", test_lighting_daggerfall);
+	g_test_add_func("/arena2/lighting/interior", test_lighting_interior);
 
 	return g_test_run();
 }

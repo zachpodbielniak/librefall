@@ -16,10 +16,18 @@
  * chain needs become scene objects with stable load ids, their action
  * records resolved to engine space and to load ids; door faces become
  * static doors.  See docs/world/dungeons.org.
+ *
+ * Lights (M4, U4.6; RDBLayout.AddLights / AddLight, PlayerEnterExit's
+ * castle block and special area checks): every LIGHT object becomes a
+ * scene light of its radius; light flats (TEXTURE.210) not standing at a
+ * LIGHT object of their block become flat lights; castle blocks (start
+ * marker magnitude != 0) and Daggerfall's treasure room block become
+ * lighting zones.  See docs/world/lighting.org.
  */
 
 #include "librefall.h"
 #include "world/lf-scene-geometry-private.h"
+#include "world/lf-lighting-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -63,6 +71,9 @@
 /* side of the trigger box of an action flat whose texture is missing */
 #define FLAT_TRIGGER_SIDE       (0.5f)
 
+/* PlayerEnterExit.SpecialAreaCheck: Daggerfall's treasure room */
+#define SPECIAL_AREA_BLOCK      "S0000161.RDB"
+
 /* lock levels by the high nibble of the trigger/lock word (AddActionDoor) */
 static const gint lock_values[16] = {
 	0x00, 0x02, 0x04, 0x06, 0x08, 0x0A, 0x0C, 0x0E,
@@ -85,6 +96,9 @@ typedef struct {
 	GHashTable  *targets;    /* gint32 offset set */
 	GHashTable  *created;    /* gint32 offset -> LfSceneObject * (scene owns) */
 	GArray      *pending;    /* PendingLink */
+	GArray      *lights;     /* LfSceneLight of LIGHT objects (M4) */
+	GArray      *flat_lights; /* LfSceneLight of light flats, merged at the end */
+	gboolean     castle;     /* a start marker flags a castle block */
 } BlockBuild;
 
 typedef struct {
@@ -455,6 +469,9 @@ block_build_init(
 	bb->targets = g_hash_table_new(g_direct_hash, g_direct_equal);
 	bb->created = g_hash_table_new(g_direct_hash, g_direct_equal);
 	bb->pending = g_array_new(FALSE, FALSE, sizeof(PendingLink));
+	bb->lights = g_array_new(FALSE, FALSE, sizeof(LfSceneLight));
+	bb->flat_lights = g_array_new(FALSE, FALSE, sizeof(LfSceneLight));
+	bb->castle = FALSE;
 
 	/* every offset an action points at (models with an action record,
 	 * flats with an action byte) */
@@ -485,6 +502,8 @@ block_build_clear(BlockBuild *bb)
 	g_hash_table_unref(bb->targets);
 	g_hash_table_unref(bb->created);
 	g_array_unref(bb->pending);
+	g_array_unref(bb->lights);
+	g_array_unref(bb->flat_lights);
 }
 
 /* the load id of the block object at @offset */
@@ -840,6 +859,10 @@ add_flat(
 
 	/* editor flats are invisible markers in game */
 	if (archive == LF_CLIMATE_ARCHIVE_EDITOR_FLATS) {
+		/* DaggerfallBillboard: any block's start marker with a magnitude
+		 * makes the block a castle block (its own ambient light) */
+		if (record == EDITOR_START_MARKER && obj->resources.flat_resource.magnitude != 0)
+			bb->castle = TRUE;
 		/* DaggerfallDungeon.LayoutDungeon reads the start and enter markers of the
 		 * starting block only; every other block's editor flats are inert */
 		if (record == EDITOR_START_MARKER && starting_block)
@@ -861,10 +884,75 @@ add_flat(
 		return TRUE;
 	}
 
-	if (archive == LF_CLIMATE_ARCHIVE_LIGHTS)
+	if (archive == LF_CLIMATE_ARCHIVE_LIGHTS) {
+		LfSceneLight light;
+
 		lf_scene_add_marker(scene, LF_SCENE_MARKER_LIGHT, engine);
+		/* the light is decided when the block is done (merge_lights) */
+		if (lf_lighting_describe_flat(LF_LIGHTING_CONTEXT_DUNGEON, record, &light)) {
+			memcpy(light.position, engine, sizeof(light.position));
+			light.load_id = object_load_id(bb, obj->position);
+			g_array_append_val(bb->flat_lights, light);
+		}
+	}
 
 	return lf_scene_add_flat_centered(scene, (guint)archive, (guint)record, engine, error);
+}
+
+/* --- lights (M4, U4.6) --- */
+
+/*
+ * add_block_lights:
+ * Records the block's LIGHT objects, then its light flats that do not
+ * stand at one of them (Daggerfall places a LIGHT object at most lit
+ * flats: one source, one light), and the block's lighting zone.
+ */
+static void
+add_block_lights(
+	LfScene    *scene,
+	BlockBuild *bb
+){
+	const gchar *name;
+	gfloat merge;
+	gfloat x0;
+	gfloat z0;
+	guint i;
+	guint j;
+
+	merge = lf_lighting_get_merge_distance();
+	for (i = 0; i < bb->lights->len; i++)
+		lf_scene_add_light(scene, &g_array_index(bb->lights, LfSceneLight, i));
+
+	for (i = 0; i < bb->flat_lights->len; i++) {
+		const LfSceneLight *flat;
+		gboolean merged;
+
+		flat = &g_array_index(bb->flat_lights, LfSceneLight, i);
+		merged = FALSE;
+		for (j = 0; j < bb->lights->len && !merged; j++) {
+			const LfSceneLight *marker;
+			gfloat d[3];
+			guint k;
+
+			marker = &g_array_index(bb->lights, LfSceneLight, j);
+			for (k = 0; k < 3; k++)
+				d[k] = flat->position[k] - marker->position[k];
+			merged = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= merge * merge;
+		}
+		if (!merged)
+			lf_scene_add_light(scene, flat);
+	}
+
+	/* the block's square in engine X and Z (Z runs negative) */
+	x0 = (gfloat)bb->block_x * LF_RDB_SIDE;
+	z0 = -(gfloat)(bb->block_z + 1) * LF_RDB_SIDE;
+	name = lf_rdb_block_get_name(bb->block);
+	if (name != NULL && g_ascii_strcasecmp(name, SPECIAL_AREA_BLOCK) == 0)
+		lf_lighting_scene_add_zone(scene, LF_LIGHTING_ZONE_SPECIAL, x0, z0,
+		                           x0 + LF_RDB_SIDE, z0 + LF_RDB_SIDE);
+	else if (bb->castle)
+		lf_lighting_scene_add_zone(scene, LF_LIGHTING_ZONE_CASTLE, x0, z0,
+		                           x0 + LF_RDB_SIDE, z0 + LF_RDB_SIDE);
 }
 
 /* --- public --- */
@@ -941,9 +1029,16 @@ lf_dungeon_builder_add_rdb(
 				break;
 			case LF_RDB_RESOURCE_TYPE_LIGHT: {
 				gfloat engine[3];
+				LfSceneLight light;
 
 				point_position(&objects[i], origin_pos, engine);
 				lf_scene_add_marker(scene, LF_SCENE_MARKER_LIGHT, engine);
+
+				/* RDBLayout.AddLight: a point light of the object's radius */
+				lf_lighting_describe_rdb_light(objects[i].resources.light_resource.radius, &light);
+				memcpy(light.position, engine, sizeof(light.position));
+				light.load_id = object_load_id(&bb, objects[i].position);
+				g_array_append_val(bb.lights, light);
 				break;
 			}
 			default:
@@ -951,8 +1046,10 @@ lf_dungeon_builder_add_rdb(
 			}
 		}
 	}
-	if (ok)
+	if (ok) {
 		resolve_links(&bb);
+		add_block_lights(scene, &bb);
+	}
 	block_build_clear(&bb);
 	return ok;
 }

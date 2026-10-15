@@ -149,6 +149,30 @@ lf_lighting_get_light(
 );
 
 /**
+ * lf_lighting_set_enabled:
+ * @self: an #LfLighting
+ * @enabled: %FALSE draws everything unlit, as M3 did (debugging)
+ *
+ * The lighting rules keep running either way; only drawing changes.
+ * Setting the environment variable `LIBREFALL_NO_LIGHTING=1` starts
+ * every lighting disabled; scripts use `lf.lighting.set_enabled()`.
+ */
+void
+lf_lighting_set_enabled(
+	LfLighting *self,
+	gboolean    enabled
+);
+
+/**
+ * lf_lighting_get_enabled:
+ * @self: an #LfLighting
+ *
+ * Returns: whether the world draws lit
+ */
+gboolean
+lf_lighting_get_enabled(LfLighting *self);
+
+/**
  * lf_lighting_begin_draw:
  * @self: an #LfLighting
  * @eye: (array fixed-size=3): the camera position
@@ -156,8 +180,10 @@ lf_lighting_get_light(
  * Presentation: selects the lights nearest @eye, uploads ambient, sun,
  * torch and point lights into the LrgLightSet shader and makes the
  * world's model batches, terrain and billboards draw with it until
- * lf_lighting_end_draw().  Without a graphics context or GLSL 330 it
- * does nothing and everything draws unlit, as in M3.  (U4.6)
+ * lf_lighting_end_draw() (billboards are lit per quad on the CPU through
+ * the bound light set).  Without a graphics context or GLSL 330, or
+ * while disabled (lf_lighting_set_enabled()), it does nothing and
+ * everything draws unlit, as in M3.  (U4.6)
  */
 void
 lf_lighting_begin_draw(

@@ -8,9 +8,17 @@
  * coordinates are divided by the texture record's size.  DFU negates V
  * because Unity textures are stored bottom-up; raylib uploads images
  * top-down, so V is used as is.
+ *
+ * Lighting (M4, U4.6): between lf_lighting_begin_draw() and
+ * lf_lighting_end_draw() every batch draws with the lighting shader
+ * (lf_lighting_get_draw_shader()); outside, with raylib's default.  The
+ * batch holds the shader only for the duration of one draw, so no GPU
+ * object outlives the window through a batch.  See
+ * docs/world/lighting.org.
  */
 
 #include "librefall.h"
+#include "world/lf-lighting-private.h"
 
 #include <libregnum.h>
 #include <string.h>
@@ -376,6 +384,16 @@ lf_model_batch_draw(
 	LfModelBatch *self,
 	guint32       layer_mask
 ){
+	GrlShader *shader;
+
 	g_return_if_fail(LF_IS_MODEL_BATCH(self));
+
+	/* lit while a lighting is drawing; the reference is dropped again
+	 * right after so the batch never keeps the shader alive */
+	shader = lf_lighting_get_draw_shader();
+	if (shader != NULL)
+		lrg_static_batch_set_shader(self->batch, shader);
 	lrg_static_batch_draw(self->batch, layer_mask);
+	if (shader != NULL)
+		lrg_static_batch_set_shader(self->batch, NULL);
 }

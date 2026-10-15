@@ -17,11 +17,16 @@
  * LF_SCENE_OBJECT_KIND_STATIC_DOOR; building doors carry the
  * LfBuildingKey (layout x, layout y, record, door index) DFU builds with
  * BuildingDirectory.MakeBuildingKey (RMBLayout.CreateBaseGameObject).
+ *
+ * Lights (M4, U4.6; RMBLayout.AddLights / AddLight): every lit light flat
+ * records a city light at the top of its billboard; #LfLighting switches
+ * them with the city lights.  See docs/world/lighting.org.
  */
 
 #include "librefall.h"
 #include "formats/lf-mesh-private.h"
 #include "world/lf-scene-geometry-private.h"
+#include "world/lf-lighting-private.h"
 
 #include <string.h>
 
@@ -272,8 +277,24 @@ place_flat(
 	gfloat engine[3];
 
 	unity_to_engine(unity, engine);
-	if (archive == LF_CLIMATE_ARCHIVE_LIGHTS)
+	if (archive == LF_CLIMATE_ARCHIVE_LIGHTS) {
+		LfSceneLight light;
+		gfloat width;
+		gfloat height;
+
 		lf_scene_add_marker(scene, LF_SCENE_MARKER_LIGHT, engine);
+
+		/* RMBLayout.AddLight: a city light at the top of the billboard
+		 * (lit by LfLighting while the city lights are on) */
+		if (lf_lighting_describe_flat(LF_LIGHTING_CONTEXT_EXTERIOR, (gint)record, &light) &&
+		    lf_assets_get_billboard_size(lf_scene_get_assets(scene), archive, record,
+		                                 &width, &height, NULL)) {
+			memcpy(light.position, engine, sizeof(light.position));
+			light.position[1] += height;
+			light.load_id = LF_SCENE_OBJECT_LOAD_ID_NONE;
+			lf_scene_add_light(scene, &light);
+		}
+	}
 	return lf_scene_add_flat(scene, archive, record, engine, error);
 }
 

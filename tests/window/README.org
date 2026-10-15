@@ -41,6 +41,10 @@ The user's configuration and mods are skipped and saves go to a temporary direct
 |------------------+-----------------------|
 | =m3-windows.lua= | =01-dungeon-start= (Privateer's Hold from the start marker), =02-weapon-drawn= (=lf.player.ready_weapon=), =03-dungeon-turned= (=lf.player.look=; asserts the window's view took the turn), =04-enemy= (2.5 units before the nearest living enemy), =05-inventory=, =06-loot= (=lf.items.open= on a treasure pile), =07-pause=, =08-save= (after =lf.save.save= so the list has a slot), =09-load=, =10-exterior= (=lf.world.exit=), =11-exterior-entrance= (turned back and walked away with =lf.player.move=; asserts the player moved), =12-death= (=lf.entity.kill= of the player; asserts =player-died= and the death screen) |
 
+| =m4-lighting.lua= | =01-dungeon-lit= (Privateer's Hold lit; asserts lights, the torch, dim ambient, no sun), =02-dungeon-turned=, =03-dungeon-light-pool= (60 % of the way to the nearest light, looking at it), =04-dungeon-unlit= (=lf.lighting.set_enabled(false)=, the same view as M3 drew it), =05-daggerfall-day= (=lf.world.teleport_to=; asserts the sun, no torch), =06-interior= and =07-interior-turned= (the first building door), =08-daggerfall-night= and =09-daggerfall-night-turned= (=world.time-scale= 1000 until the night ambient; the torch and the city lights) |
+
+Under a compositor that stops frame callbacks for hidden windows (a window on another workspace blocks in =eglSwapBuffers=), run under Xvfb: =env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 xvfb-run -a -s "-screen 0 1280x800x24" make test-window= (llvmpipe, slow but complete).
+
 =make tests= compiles every script here (=/script-play/play/scripts-compile=) so a syntax error is caught without data or display.
 
 * Reviewing the screenshots
@@ -49,6 +53,7 @@ Look at every PNG after a run that changed rendering, the UI or the camera:
 
 - dungeon and exterior: no missing or inside-out faces (back walls showing through), every surface textured, no stretched or black textures;
 - billboards (enemies, flats, trees) stand on the floor, face the camera and keep their transparency;
+- lighting (M4, [[file:../../docs/world/lighting.org][docs/world/lighting.org]]): dungeons dark between their lights with a warm pool around the torch, burning light flats at full brightness, nothing black at the day exterior or inside a building, faces turned from the sun darker but textured;
 - the weapon sits at the bottom right in the first person, the HUD bars at the bottom left, the compass at the bottom right;
 - windows are centred on the 320x200 canvas over the dimmed view, art and text inside their frames, the save and load windows list the slot.
 

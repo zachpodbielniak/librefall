@@ -111,7 +111,7 @@ Editor flats are hidden in DFU's live scenes (=DaggerfallBillboard=), so they ar
 
 =FindClosestEnterMarker= accepts both 199.8 and 199.4 because some buildings use a rest marker where an enter marker belongs, and picks the one closest to the door the player used.  Without a door to measure from, librefall makes enter markers the start markers and promotes rest markers only when there is no enter marker.
 
-Light offsets (=AddLight=, engine units, added to the billboard centre): record 0 -0.1, 2 and 3 +0.1, 5 +0.15, 6 +0.6, 9 +0.4, 11 -0.4, 13 -0.35, 14 and 15 +height/2, 17 +0.2, 20 +0.6, 21 +height/2.4, 22 -0.5, 24 -1.85, 25 -1.0, 27 -0.02, others 0.  Range, intensity and colour are left for the lighting work (=AmbientLitInteriors= is not modelled; markers are always recorded).
+Light offsets (=AddLight=, engine units, added to the billboard centre): record 0 -0.1, 2 and 3 +0.1, 5 +0.15, 6 +0.6, 9 +0.4, 11 -0.4, 13 -0.35, 14 and 15 +height/2, 17 +0.2, 20 +0.6, 21 +height/2.4, 22 -0.5, 24 -1.85, 25 -1.0, 27 -0.02, others 0.  Since M4 each burning light flat also records a scene light there (10 m, intensity 1, its flame colour); extinguished records give none.  Interiors without any light are lit like DFU's =AmbientLitInteriors=; see [[file:lighting.org][lighting.org]].
 
 * People (=AddPeople=)
 
