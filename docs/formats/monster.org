@@ -1,0 +1,42 @@
+#+title: MONSTER.BSA
+#+description: The monster careers archive and the LfMonsterFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats m3
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=ARENA2/MONSTER.BSA= is a name-directory BSA archive (see =LfBsaFile=).  The shipped file has 103 records of two kinds:
+
+| Record name     | Count | Content                                                              |
+|-----------------+-------+----------------------------------------------------------------------|
+| =ENEMYnnn.CFG=  | 43    | the career of monster /nnn/ (0 = rat .. 42 = lamia, DFU =MobileTypes=), a 74-byte record in the CLASSnn.CFG layout ([[file:class.org][class.org]]) |
+| =ASCRnnnn.ANC=  | 60    | per-monster animation settings; format not researched (DFU does not read them either); kept, not interpreted |
+
+Humanoid enemies (mobile ids 128 and up) have no record here: they use the class careers (=CLASSnn.CFG=, class /n/ = mobile id 128 + /n/).  =LfEnemyCatalog= (U3.3) joins both.  Ported from Daggerfall Unity's =MonsterFile.cs= (MIT).
+
+* LfMonsterFile
+
+- =lf_monster_file_new_from_bytes()= / =_from_file()=: the archive must be a name directory with at least one =ENEMYnnn.CFG= record (case-insensitive); anything else is =LF_ERROR_INVALID_DATA=.  Read failures of =_from_file()= are =LF_ERROR_IO=.  Careers are not decoded at open time.
+- =lf_monster_file_get_count()=: every record (careers and animation records).
+- =lf_monster_file_has_monster(id)=: whether =ENEMY<id>.CFG= (three digits) exists.
+- =lf_monster_file_get_career(id)=: decodes =ENEMY<id>.CFG= with =lf_career_new_from_data()= on first use and caches it; asking again returns the same =LfCareer= with another reference.  A missing record is =LF_ERROR_NOT_FOUND=; a record that does not decode is =LF_ERROR_INVALID_DATA= (message names the record) and is not cached.
+- =lf_monster_file_get_bsa_file()=: the underlying archive, for tools.
+
+For monsters =hit_points_per_level= is the number of 1d8 hit point dice; the other fields mean what they mean for classes.  The shipped monster records contain one skill byte out of range (=ENEMY005.CFG=) and one doubly flagged tolerance (=ENEMY037.CFG=); see [[file:class.org][class.org]] for how they decode.
+
+* lf-dump
+
+#+begin_example
+lf-dump monster ARENA2/MONSTER.BSA            # every record, then one line per career 0 .. 42
+lf-dump monster ARENA2 --record 3             # every field of ENEMY003.CFG
+#+end_example
+
+The listing exits 2 when one of the 43 careers is missing or does not decode.
+
+* Tests
+
+- =tests/test-m3-readers.c=: the synthetic archive of =lf_tm_monster_bsa()= (names, hit dice, caching, missing ids), number directories, archives without careers, garbage, a short career record (not cached), file errors.
+- =tests/arena2/test-arena2-data.c= (=/arena2/m3/monsters=): all 43 shipped careers decode.

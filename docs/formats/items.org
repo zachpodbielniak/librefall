@@ -1,0 +1,94 @@
+#+title: FALL.EXE item templates
+#+description: The 288 item templates inside FALL.EXE, the LfItemsFile reader and its version detection
+#+authors: Zach Podbielniak
+#+categories: librefall formats m3
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daggerfall keeps its item templates (names, weights, prices, hit points, textures of the 288 base items) not in a data file but inside the game executable =FALL.EXE=, at an offset that differs between releases.  =LfItemsFile= (=src/formats/lf-items-file.h=) finds and decodes that table from the user's own FALL.EXE; the record layout and decoding are ported from Daggerfall Unity's =ItemsFile.cs= (MIT), the version detection is librefall's own.
+
+What an item is /in play/ (its group, group index, equip slot, weapon type) does not come from FALL.EXE: =LfItemTemplateTable= (U3.4) joins these templates with =data/tables/item-groups.yaml=.
+
+* Finding FALL.EXE
+
+=lf_items_file_find(vfs)= looks for a regular file named =FALL.EXE= (any case) beside ARENA2 (the =DAGGER= directory) first, then inside ARENA2.  The Steam install has =DF/DAGGER/FALL.EXE= next to =DF/DAGGER/ARENA2=.  A missing file is not an error: the session runs without item templates.
+
+* Record layout
+
+288 records (=LF_ITEMS_FILE_ITEM_COUNT=) of 48 bytes (=LF_ITEMS_FILE_RECORD_SIZE=), back to back, little-endian (DFU =DFItem=):
+
+| Offset | Type   | Field                         | =LfItemTemplate=                                       |
+|--------+--------+-------------------------------+--------------------------------------------------------|
+|      0 | char[24] | name, NUL-padded            | =name= (UTF-8)                                         |
+|     24 | i32    | weight in 0.25 kg units       | =base_weight= (kg)                                     |
+|     28 | u16    | hit points                    | =hit_points=                                           |
+|     30 | i32    | capacity or effect target     | =capacity_or_target=                                   |
+|     34 | i32    | base price                    | =base_price=                                           |
+|     38 | i16    | enchantment points            | =enchantment_points=                                   |
+|     40 | u8     | rarity                        | =rarity=                                               |
+|     41 | u8     | variants                      | =variants=                                             |
+|     42 | u8     | draw order or ingredient effect | =draw_order_or_effect=                               |
+|     43 | u8     | properties                    | =properties=; bit 4 =is_blunt_weapon=, 3 =is_liquid=, 2 =is_one_handed=, 0 =is_ingredient= |
+|     44 | i16    | world texture                 | =world_texture_archive= = value >> 7 (arithmetic), =world_texture_record= = value & 0x7f |
+|     46 | i16    | inventory texture             | =player_texture_archive=, =player_texture_record= (same split) |
+
+The world texture field is negative for some records; DFU shifts the signed value arithmetically (=-132= → archive -2, record 124) and librefall reproduces that portably.  =file_offset= records where each record was read.
+
+* Version detection
+
+Daggerfall Unity tries one hard-coded offset and otherwise takes the first ="Ruby"= in the file (the first template is the gem).  That accepts any file with that word in it.  librefall never guesses:
+
+1. *Version table.*  The file's size and SHA-256 are looked up in =data/tables/fall-exe-versions.yaml= (embedded, read through =LfTables=).  A matching row gives the version name and the table offset.  The table at that offset must still pass the structural validation below; if it does not, the file is known but damaged: =LF_ERROR_INVALID_DATA=.
+2. *Validated signature scan.*  Every occurrence of ="Ruby\0"= is a candidate start.  A candidate is accepted only when all 288 records fit in the file and pass the structural validation.  Exactly one passing candidate is accepted, with the version =LF_ITEMS_FILE_VERSION_SCANNED= (="signature-scan"=); none or several is the next step.
+3. *Refusal.*  =LF_ERROR_UNKNOWN_VERSION=, naming the size and SHA-256 so a row can be added.
+
+The session reports =LF_ERROR_UNKNOWN_VERSION= and =LF_ERROR_INVALID_DATA= as warnings and keeps running without templates.
+
+** Structural validation
+
+Every one of the 288 records must have:
+
+- a name of 1 .. 23 bytes without control characters, NUL-terminated, and only NUL bytes after the terminator up to byte 24;
+- a weight of 0 .. 1,000,000 units (the shipped maximum is 100,000);
+- no negative capacity, price, enchantment points or inventory texture;
+- no property bits above bit 4 (the shipped tables use bits 0, 2, 3 and 4).
+
+The bounds are loose on purpose: they exclude what cannot be an item record, not what looks unusual.  The combination over 288 consecutive records is what makes a false positive implausible.  The scan additionally requires record 0 to be the ="Ruby"= signature; the table path does not (a localized release may name it differently).  The check is =lf_items_file_validate_table()= in =lf-items-file-private.h=.
+
+** The version table
+
+=data/tables/fall-exe-versions.yaml= (provenance-tagged, numbers only):
+
+#+begin_src yaml
+data:
+  versions:
+    - name: "1.07.213"
+      size: 1864183
+      sha256: "0c89487d..."
+      offset: 1796138
+#+end_src
+
+| Name       | Install                         | Size    | Table offset |
+|------------+---------------------------------+---------+--------------|
+| =1.07.213= | Steam =DF/DAGGER/FALL.EXE= (patched release, banner v1.07, patch notes 1.07.213) | 1864183 | 1796138 |
+| =1.0-cd=   | Steam =DF/DFCD/DAGGER/FALL.EXE= (the unpatched CD image, banner v1.0) | 1837675 | 1769726 |
+
+To add a release: run =lf-dump items PATH/FALL.EXE=; if the scan found the table it prints the size, SHA-256 and offset to copy into a new row (with a name for the release).  If it fails with =LF_ERROR_UNKNOWN_VERSION=, the offset has to be found by hand (search for the first item name and check the 48-byte stride) and verified with the row in place.
+
+Rows lacking a key are ignored.  =lf_items_file_new_from_bytes_with_versions()= (private header) takes the rows as a =GVariant= so tests can drive step 1 without the built-in tables; =lf_items_file_new_from_bytes()= uses =lf_tables_lookup(lf_tables_get_default(), "fall-exe-versions", "versions")=, which yields nothing until =LfTables= (U3.2) loads the embedded tables, so before that merge every file goes through the scan (with the same offsets).
+
+* lf-dump
+
+#+begin_example
+lf-dump items DAGGER/FALL.EXE           # version, size, SHA-256, offset, one line per template
+lf-dump items DAGGER/ARENA2             # the same, finding FALL.EXE beside or inside ARENA2
+lf-dump items DAGGER --record 0         # every field of template 0
+#+end_example
+
+* Tests
+
+- =tests/test-m3-readers.c=: the synthetic FALL.EXE of =lf_tm_fall_exe()= (record 0 carries the signature; every field decoded), decoy signature strings, no table, a broken record, a truncated table and two valid tables (=LF_ERROR_UNKNOWN_VERSION=), the table path with hand-built rows (renamed signature found only by the table, upper-case digests, incomplete rows, a known file with a wrong offset → =LF_ERROR_INVALID_DATA=, fallback to the scan), every structural check, the negative texture split, =lf_items_file_find()=, and the built-in table's shape once =LfTables= loads it.
+- =tests/arena2/test-arena2-data.c= (=/arena2/m3/items=): the autodetected FALL.EXE and Steam's CD copy decode 288 templates; the detected offset matches the table row of their SHA-256, the version is the row's name once the built-in tables load (the scan's before), and step 1 alone (the rows as =GVariant=) agrees with the scan.
