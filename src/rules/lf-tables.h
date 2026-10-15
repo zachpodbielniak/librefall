@@ -4,7 +4,7 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M3 contract (U3.0); implemented by U3.2 (rules).  The build embeds
+ * M3 contract (U3.0), implemented by U3.2 (rules).  The build embeds
  * every data/tables/NAME.yaml into the library (rules.mk); see
  * docs/rules/tables.org for the file format.
  */
@@ -49,6 +49,10 @@ G_DECLARE_FINAL_TYPE(LfTables, lf_tables, LF, TABLES, GObject)
  *
  * YAML maps to #GVariant: mappings become `a{sv}`, sequences `av`,
  * integers `x`, floats `d`, booleans `b`, strings `s`, null `mv`.
+ * Plain scalars are typed by the YAML 1.2 core schema; quoted and block
+ * scalars are always strings (quote "12" to keep it text).  Strings
+ * inside `data` are identifiers: one line, at most 80 bytes.  Mapping
+ * keys are unique and never contain '/', the lookup path separator.
  */
 
 /**
