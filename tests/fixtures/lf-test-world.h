@@ -91,6 +91,23 @@ lf_tl_build_woods(
 gchar *
 lf_tl_make_overworld(const gchar *root);
 
+/*
+ * lf_tl_make_spaces_world:
+ * @root: an existing directory
+ *
+ * The world LfWorld's space tests walk through (M2, U2.4):
+ * lf_tl_make_overworld(@root) plus lf_td_add_interior_data() (its
+ * ARCH3D.BSA extended with model 31000, a plain quad), and
+ * BLOCKS.BSA rewritten so every RMB block is lf_tb_rmb_interior(TRUE)
+ * (building 1, a tavern, has an interior with an enter marker) while
+ * the dungeon blocks stay lf_tb_rdb(1000, 0) (a start marker in the
+ * entrance block, no enter marker).  "Castle Test" at (101, 200) has
+ * the dungeon; "Sentinel Docks" at (100, 200) the buildings.
+ * Returns: the ARENA2 path; free with g_free()
+ */
+gchar *
+lf_tl_make_spaces_world(const gchar *root);
+
 G_END_DECLS
 
 #endif /* LF_TEST_WORLD_H */

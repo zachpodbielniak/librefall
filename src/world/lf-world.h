@@ -78,6 +78,23 @@ G_DECLARE_FINAL_TYPE(LfWorld, lf_world, LF, WORLD, GObject)
  * building-index, building-type, building-type-name, block-x, block-y,
  * block-name).  A failed transition leaves the current space untouched.
  *
+ * Exterior arrivals run the overworld's first update at the arrival
+ * point before the notifications: %LF_HOOK_MAP_PIXEL_CHANGED and
+ * %LF_HOOK_LOCATION_ENTER (when the pixel changed) follow the exit hook,
+ * the floating origin is rebased (#LfWorld::origin-shifted) and the
+ * whole view distance is loaded.  While inside, the overworld is kept
+ * but not updated (streaming is suppressed).
+ *
+ * The world does not move the player: #LfWorld::space-changed handlers
+ * (the session) put the player at lf_world_get_arrival().
+ *
+ * Collision of the active space is rebuilt on every transition: the
+ * scene's static triangles and objects inside; outside the terrain and
+ * one static chunk per loaded map pixel (plus engine-space proxies of
+ * the pixel scenes' objects, whose ray hits carry the real objects'
+ * load ids).  Collision failures are logged and never fail a
+ * transition.
+ *
  * #LfSession owns the world; the world never owns graphics resources.
  * Single-threaded.
  */
@@ -90,6 +107,20 @@ G_DECLARE_FINAL_TYPE(LfWorld, lf_world, LF, WORLD, GObject)
  *
  * Emitted after a transition completed and its hooks ran.  Handlers
  * may read lf_world_get_scene() and lf_world_get_arrival().
+ */
+
+/**
+ * LfWorld::origin-shifted:
+ * @world: the #LfWorld
+ * @x: X offset added to every engine position
+ * @y: Y offset
+ * @z: Z offset
+ *
+ * The exterior's floating origin moved (in lf_world_update() or during
+ * an exterior arrival).  The world already moved its own positions, the
+ * collision and lf_world_get_arrival(); the presentation moves its
+ * camera and its own flats.  lf_world_update()'s offset reports the same
+ * shift to its caller.
  */
 
 /**
@@ -160,9 +191,14 @@ lf_world_enter_dungeon(
  *   unknown (scripts, tests)
  * @error: return location for a #GError
  *
- * Builds the interior and puts the player at its enter marker.  When
- * called from the exterior, the current exterior position and heading
- * become the return point.  The %LF_HOOK_ENTER_BUILDING decision is the
+ * Builds the interior and puts the player at its enter marker (the
+ * most central %LF_SCENE_MARKER_START, else the first door face), facing
+ * away from the nearest door face.  When called from the exterior, the
+ * return point is outside the building's static door with @door_index
+ * (the nearest of its doors when @door_index is -1), facing away from it;
+ * without such a door it is where the player stood (the last
+ * lf_world_update() position).  An interior entered from another
+ * interior keeps the first one's return point.  The %LF_HOOK_ENTER_BUILDING decision is the
  * caller's (#LfActivation); this function always enters.
  *
  * Returns: %TRUE on success
