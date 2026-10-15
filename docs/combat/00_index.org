@@ -1,0 +1,35 @@
+#+title: Combat
+#+description: Melee, the first-person weapon, camera recoil and death (M3, U3.5)
+#+authors: Zach Podbielniak
+#+categories: librefall combat m3
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T16:00:00-04:00
+#+version: 0.1.0
+
+The combat layer (=src/combat/=) turns the player's attack input into swings, resolves their hits against the entities of the active space, draws the weapon in first person, and handles what happens when an entity dies.  The contract is [[file:../design/m3-contract.org][design/m3-contract.org]]; everything here is unit U3.5.
+
+| Page | Covers |
+|------+--------|
+| [[file:melee.org][melee.org]] | =LfMelee=: input modes, the swing state machine, hit resolution, blood, sounds, skills, handedness, script functions |
+| [[file:weapon-view.org][weapon-view.org]] | =LfWeaponView=: WEAPONxx.CIF records, classic 320x200 layout, mirroring, metals, bob |
+| [[file:death.org][death.org]] | =lf_death_handle()=: corpses, the =player-died= hook, the death flow |
+
+Camera recoil (=lf_camera_rig_add_recoil()=) is documented with the rig in [[file:../game/camera.org][game/camera.org]].
+
+* Files
+
+| File | Role | Headless |
+|------+------+----------|
+| =src/combat/lf-melee.{h,c}= | =LfMelee= (owned by the session, stepped after the action system) | yes |
+| =src/combat/lf-death.{h,c}= | =lf_death_handle()= (called by the session for every =LfEntity::died=) | yes |
+| =src/combat/lf-weapon-view.{h,c}= | =LfWeaponView= (owned by =LfGame=, drawn in the UI pass under the HUD) | no (draw) |
+| =src/combat/lf-combat-private.h= | pure helpers the tests use: gesture sectors, layout, metal tables, target selection, blood pool, DAGGER.SND clip numbers | yes |
+
+* Ports
+
+Daggerfall Unity (MIT): =WeaponManager=, =FPSWeapon=, =WeaponBasics=, =ImageProcessing= (metal tables), =EnemyDeath=, =PlayerDeath=, =EnemyBlood=, =EnemySounds=, =CameraRecoiler=, =SoundClips= numbers.  Rows in [[file:../licenses.org][licenses.org]].  The ported numeric tables (animation rows, metal colour swaps, clip numbers, template indices of swing and equip sounds) are constants of DFU's source, not game data, and live in the C files beside the code that uses them.
+
+* Tests
+
+- =tests/test-combat.c= (hermetic, =make tests=): gesture sectors, back-facing, timing fallback, target selection (ray, arc, reach, height, allies, passive, wall occlusion), the swing state machine (frames, single hit at frame 2, idle return, refusal while swinging, sheathing mid-swing), the hand-to-hand left sequence, vanilla / click / hold input, handedness, hit resolution against an entity of the session, the blood pool, enemy and player death through =lf_death_handle()= and through the session's =died= wiring, recoil, the animation table, layout, metals, the weapon view without a GPU, the =lf.player= combat functions from Lua.  Checks that need U3.2's attack rolls and U3.3's damage (=/combat/hit/resolution= second half, =/combat/death/by-damage=) skip themselves while those units are contract stubs.
+- =tests/arena2/test-arena2-data.c= =/arena2/combat/weapon-cifs= (=make test-arena2=): every WEAPONxx.CIF of every weapon type holds the records and frames WeaponBasics plays, every frame decodes, sizes fit 320x200 and lay out on screen.

@@ -53,6 +53,13 @@ struct _LfCameraRig {
 	gfloat            eye_height;
 	LfCollisionWorld *collision;   /* owned, nullable */
 	gfloat            arm;         /* current arm length, < 0 = full */
+
+	/* M3 (U3.5): the hit recoil, Daggerfall Unity's CameraRecoiler */
+	gfloat            recoil_timer;       /* radians left, <= 0: none */
+	gfloat            recoil_timer_start;
+	gfloat            recoil_scale;       /* degrees at full timer */
+	gfloat            recoil_axis[2];     /* unit: pitch, yaw share */
+	guint32           recoil_seed;        /* sway axis sequence */
 };
 
 G_DEFINE_FINAL_TYPE(LfCameraRig, lf_camera_rig, G_TYPE_OBJECT)
@@ -86,6 +93,7 @@ lf_camera_rig_init(LfCameraRig *self)
 	self->yaw = 180.0f;
 	self->eye_height = LF_CAMERA_RIG_EYE_HEIGHT;
 	self->arm = -1.0f;
+	self->recoil_seed = 0x2545F491u;
 }
 
 LfCameraRig *
@@ -321,6 +329,12 @@ update_spring_arm(
 );
 
 static void
+update_recoil(
+	LfCameraRig *self,
+	gfloat       delta
+);
+
+static void
 update_free(
 	LfCameraRig      *self,
 	const LfRigInput *input,
@@ -399,6 +413,7 @@ lf_camera_rig_update(
 		update_body(self, input, delta);
 
 	update_spring_arm(self, delta);
+	update_recoil(self, delta);
 }
 
 /* --- derived camera --- */
@@ -563,6 +578,22 @@ lf_camera_rig_get_target(
 
 	lf_camera_rig_get_eye(self, eye);
 	forward_full(self, fwd);
+	if (self->mode == LF_CAMERA_MODE_FIRST_PERSON && self->recoil_timer > 0.0f) {
+		gfloat sway;
+		gfloat yaw;
+		gfloat pitch;
+		gfloat cp;
+
+		/* the sway offsets the view only; the look stays the motor's */
+		sway = sinf(self->recoil_timer) * self->recoil_scale *
+		       (self->recoil_timer / self->recoil_timer_start);
+		pitch = CLAMP(self->pitch + sway * self->recoil_axis[0], -PITCH_LIMIT, PITCH_LIMIT);
+		yaw = self->yaw + sway * self->recoil_axis[1];
+		cp = cosf(DEG2RAD(pitch));
+		fwd[0] = sinf(DEG2RAD(yaw)) * cp;
+		fwd[1] = sinf(DEG2RAD(pitch));
+		fwd[2] = cosf(DEG2RAD(yaw)) * cp;
+	}
 	target[0] = eye[0] + fwd[0];
 	target[1] = eye[1] + fwd[1];
 	target[2] = eye[2] + fwd[2];
@@ -620,14 +651,84 @@ lf_camera_rig_set_collision_world(
 	self->arm = -1.0f;
 }
 
-/* M3 contract (U3.0) stub: U3.5 (combat) implements the recoil */
+/* --- M3: hit recoil (U3.5) --- */
+
+/* CameraRecoiler.timerSpeed: radians of sway per second */
+#define RECOIL_TIMER_SPEED ((gfloat)(2.0 * G_PI))
+/* CameraRecoiler.baseMaxRecoilSeverity, degrees */
+#define RECOIL_MAX_SEVERITY (50.0f)
+/* hits below this fraction of maximum health do not sway */
+#define RECOIL_MIN_FRACTION (0.02f)
+
+/* counts the sway down (CameraRecoiler.Update) */
+static void
+update_recoil(
+	LfCameraRig *self,
+	gfloat       delta
+){
+	if (self->recoil_timer <= 0.0f)
+		return;
+	self->recoil_timer -= MAX(delta, 0.0f) * RECOIL_TIMER_SPEED;
+	if (self->recoil_timer <= 0.0f)
+		self->recoil_timer = 0.0f;
+}
+
+/* AdjustForUserSetting: the share of the maximum severity */
+static gfloat
+recoil_setting_factor(LfCameraRecoil strength)
+{
+	switch (strength) {
+	case LF_CAMERA_RECOIL_LOW:
+		return 0.25f;
+	case LF_CAMERA_RECOIL_MEDIUM:
+		return 0.5f;
+	case LF_CAMERA_RECOIL_HIGH:
+		return 0.75f;
+	case LF_CAMERA_RECOIL_VERY_HIGH:
+		return 1.0f;
+	case LF_CAMERA_RECOIL_OFF:
+	default:
+		return 0.0f;
+	}
+}
+
+/*
+ * lf_camera_rig_add_recoil:
+ * Daggerfall Unity's CameraRecoiler (MIT; see docs/licenses.org): a hit
+ * taking more than 2% of maximum health starts a sway of
+ * (5 + floor(5 * fraction)) half turns along a fresh axis, decaying
+ * linearly; its severity is 50 degrees times the setting's share
+ * (low 25% .. very high 100%) times the damage factor.  DFU's factor is
+ * 1.5% per health point lost; with only the fraction at hand it is
+ * 1.5% per percent of maximum health (clamped 0.015 .. 1).  The axis
+ * comes from a fixed sequence (presentation only, no gameplay random).
+ */
 void
 lf_camera_rig_add_recoil(
 	LfCameraRig    *self,
 	LfCameraRecoil  strength,
 	gfloat          damage_fraction
 ){
+	gfloat factor;
+	gfloat angle;
+
 	g_return_if_fail(LF_IS_CAMERA_RIG(self));
-	(void)strength;
-	(void)damage_fraction;
+
+	if (!isfinite(damage_fraction) || damage_fraction <= RECOIL_MIN_FRACTION ||
+	    recoil_setting_factor(strength) <= 0.0f)
+		return;
+	damage_fraction = MIN(damage_fraction, 1.0f);
+
+	factor = CLAMP(damage_fraction * 100.0f * 0.015f, 0.015f, 1.0f);
+	self->recoil_timer_start = (gfloat)(5 + (gint)floorf(damage_fraction * 5.0f)) * (gfloat)G_PI;
+	self->recoil_timer = self->recoil_timer_start;
+	self->recoil_scale = RECOIL_MAX_SEVERITY * recoil_setting_factor(strength) * factor;
+
+	/* xorshift32 for the sway axis (Random.insideUnitCircle.normalized) */
+	self->recoil_seed ^= self->recoil_seed << 13;
+	self->recoil_seed ^= self->recoil_seed >> 17;
+	self->recoil_seed ^= self->recoil_seed << 5;
+	angle = (gfloat)((gdouble)self->recoil_seed / 4294967296.0 * 2.0 * G_PI);
+	self->recoil_axis[0] = cosf(angle);
+	self->recoil_axis[1] = sinf(angle);
 }

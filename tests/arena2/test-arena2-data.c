@@ -12,6 +12,7 @@
 
 #include "librefall.h"
 #include "formats/lf-items-file-private.h"
+#include "combat/lf-combat-private.h"
 
 #include <libregnum.h>
 #include <yaml-glib.h>
@@ -2117,6 +2118,81 @@ test_entities_session(void)
 	g_assert_no_error(error);
 }
 
+/* --- M3 (U3.5): first-person weapons --- */
+
+/*
+ * test_combat_weapon_cifs:
+ * Every WEAPONxx.CIF the weapon view uses (all weapon types, magic
+ * variants included) holds the records WeaponBasics plays, with at
+ * least the frames each state steps through; every frame decodes,
+ * fits the classic 320x200 view and, laid out on a 1920x1080 window,
+ * stays on screen vertically.  The metal palette swaps keep every
+ * frame decodable.
+ */
+static void
+test_combat_weapon_cifs(void)
+{
+	gint type;
+
+	if (require_arena2() == NULL)
+		return;
+
+	for (type = LF_WEAPON_TYPE_LONG_BLADE; type <= LF_WEAPON_TYPE_WERECREATURE; type++) {
+		g_autoptr(GError) error = NULL;
+		g_autoptr(LfCifRciFile) cif = NULL;
+		g_autofree gchar *path = NULL;
+		const gchar *name;
+		gint state;
+
+		name = lf_weapon_view_get_cif_name((LfWeaponType)type);
+		g_assert_nonnull(name);
+		path = data_path(name);
+		if (path == NULL)
+			g_error("%s: missing (weapon type %d)", name, type);
+		cif = lf_cif_rci_file_new_from_file(path, &error);
+		if (cif == NULL)
+			g_error("%s: %s", name, error->message);
+
+		for (state = LF_WEAPON_STATE_IDLE; state <= LF_WEAPON_STATE_STRIKE_UP; state++) {
+			const LfWeaponAnim *anim;
+			guint width;
+			guint height;
+			guint frames;
+			gint frame;
+			gfloat rect[4];
+
+			anim = lf_weapon_view_get_anim((LfWeaponType)type, (LfWeaponState)state);
+			if ((guint)anim->record >= lf_cif_rci_file_get_record_count(cif))
+				g_error("%s: state %d plays missing record %d", name, state, anim->record);
+			frames = lf_cif_rci_file_get_frame_count(cif, (guint)anim->record);
+			g_assert_true(lf_cif_rci_file_get_size(cif, (guint)anim->record, &width, &height));
+			if (frames < (guint)MIN(anim->frames, LF_MELEE_STRIKE_FRAMES) || width == 0 ||
+			    height == 0 || width > 320 || height > 200)
+				g_error("%s record %d: %u frames of %ux%u", name, anim->record, frames,
+				        width, height);
+
+			for (frame = 0; frame < (gint)frames; frame++) {
+				g_autoptr(LfIndexedImage) image = NULL;
+				g_autoptr(GError) frame_error = NULL;
+
+				image = lf_cif_rci_file_get_frame(cif, (guint)anim->record, (guint)frame,
+				                                  &frame_error);
+				if (image == NULL)
+					g_error("%s record %d frame %d: %s", name, anim->record, frame,
+					        frame_error->message);
+			}
+
+			lf_weapon_view_layout(anim, (LfWeaponState)state, FALSE, (gint)width, (gint)height,
+			                      1920.0f, 1080.0f, rect);
+			g_assert_cmpfloat(rect[1], >=, 0.0f);
+			g_assert_cmpfloat_with_epsilon(rect[1] + rect[3], 1080.0f, 1e-2f);
+			lf_weapon_view_layout(anim, (LfWeaponState)state, TRUE, (gint)width, (gint)height,
+			                      1920.0f, 1080.0f, rect);
+			g_assert_cmpfloat(rect[1], >=, 0.0f);
+		}
+	}
+}
+
 gint
 main(
 	gint    argc,
@@ -2163,6 +2239,7 @@ main(
 	g_test_add_func("/arena2/m3/privateers-hold-loot", test_m3_privateers_hold_loot);
 	g_test_add_func("/arena2/entities/privateers-hold", test_entities_privateers_hold);
 	g_test_add_func("/arena2/entities/session", test_entities_session);
+	g_test_add_func("/arena2/combat/weapon-cifs", test_combat_weapon_cifs);
 
 	return g_test_run();
 }
