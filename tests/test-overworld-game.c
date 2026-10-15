@@ -295,11 +295,11 @@ test_start_at_location(
 	g_assert_cmpfloat_with_epsilon(scene_origin[1], loc_origin[1], 1e-4f);
 	g_assert_cmpfloat_with_epsilon(scene_origin[2], loc_origin[2], 1e-4f);
 
-	/* start marker of the 3 x 1 grid: its centre, eye level 1.8 lowered
-	 * to the feet */
+	/* start marker of the 3 x 1 grid: centred on its south edge, a
+	 * tenth of a block outside, eye level 1.8 lowered to the feet */
 	expected[0] = loc_origin[0] + 3.0f * LF_RMB_SIDE / 2.0f;
 	expected[1] = loc_origin[1] + 1.8f - LF_CAMERA_RIG_EYE_HEIGHT;
-	expected[2] = loc_origin[2] - 1.0f * LF_RMB_SIDE / 2.0f;
+	expected[2] = loc_origin[2] + 0.1f * LF_RMB_SIDE;
 	g_assert_cmpfloat_with_epsilon(start[0], expected[0], 1e-3f);
 	g_assert_cmpfloat_with_epsilon(start[1], expected[1], 1e-3f);
 	g_assert_cmpfloat_with_epsilon(start[2], expected[2], 1e-3f);

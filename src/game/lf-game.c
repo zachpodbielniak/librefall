@@ -602,6 +602,27 @@ lf_game_init(LfGame *self)
 	self->overworld = NULL;
 }
 
+/*
+ * face_point:
+ * Turns the rig level towards @target (yaw 0 looks down +Z, 90 down +X).
+ */
+static void
+face_point(
+	LfCameraRig  *rig,
+	const gfloat *target
+){
+	gfloat feet[3];
+	gfloat dx;
+	gfloat dz;
+
+	lf_camera_rig_get_player_position(rig, feet);
+	dx = target[0] - feet[0];
+	dz = target[2] - feet[2];
+	if (fabsf(dx) < 1e-3f && fabsf(dz) < 1e-3f)
+		return;
+	lf_camera_rig_set_look(rig, atan2f(dx, dz) * (gfloat)(180.0 / G_PI), 0.0f);
+}
+
 LfGame *
 lf_game_new(
 	LfConfig    *config,
@@ -630,6 +651,20 @@ lf_game_new(
 	else
 		start[0] = start[1] = start[2] = 0.0f;
 	lf_camera_rig_set_player_position(self->rig, start);
+
+	/* look at the middle of what was built (a town from its edge) */
+	if (lf_scene_get_flat_count(scene) > 0 ||
+	    lf_scene_get_marker_count(scene, LF_SCENE_MARKER_START) > 0) {
+		gfloat min[3];
+		gfloat max[3];
+		gfloat middle[3];
+
+		lf_scene_get_bounds(scene, min, max);
+		middle[0] = (min[0] + max[0]) * 0.5f;
+		middle[1] = (min[1] + max[1]) * 0.5f;
+		middle[2] = (min[2] + max[2]) * 0.5f;
+		face_point(self->rig, middle);
+	}
 	return self;
 }
 
@@ -655,6 +690,10 @@ lf_game_new_overworld(
 
 	lf_overworld_get_start_position(overworld, start);
 	lf_camera_rig_set_player_position(self->rig, start);
+
+	/* towns are entered from their south edge: face north (-Z) */
+	if (lf_overworld_get_current_location(overworld) != NULL)
+		lf_camera_rig_set_look(self->rig, 180.0f, 0.0f);
 	lf_camera_rig_set_ground_func(self->rig, lf_overworld_ground_func,
 	                              g_object_ref(overworld), g_object_unref);
 	return self;

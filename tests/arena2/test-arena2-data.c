@@ -102,6 +102,62 @@ test_bsa_archives(void)
 	}
 }
 
+/*
+ * count_winding:
+ * Adds @mesh's triangles that wind counter-clockwise (front) or
+ * clockwise (back) around their stored normal in engine space.
+ */
+static void
+count_winding(
+	LfMesh  *mesh,
+	guint64 *front,
+	guint64 *back
+){
+	guint s;
+
+	for (s = 0; s < lf_mesh_get_submesh_count(mesh); s++) {
+		const LfMeshPoint *pts;
+		g_autofree guint32 *indices = NULL;
+		guint n_points;
+		guint n;
+		guint t;
+
+		pts = lf_mesh_get_submesh_points(mesh, s, &n_points);
+		indices = lf_mesh_triangulate_submesh(mesh, s, &n);
+		for (t = 0; t + 2 < n; t += 3) {
+			gfloat p[3][3];
+			gfloat df[3];
+			gfloat normal[3];
+			gfloat e1[3];
+			gfloat e2[3];
+			gfloat dot;
+			guint k;
+
+			for (k = 0; k < 3; k++) {
+				df[0] = pts[indices[t + k]].x;
+				df[1] = pts[indices[t + k]].y;
+				df[2] = pts[indices[t + k]].z;
+				lf_coords_df_to_engine(df, p[k]);
+			}
+			df[0] = pts[indices[t]].nx;
+			df[1] = pts[indices[t]].ny;
+			df[2] = pts[indices[t]].nz;
+			lf_coords_df_normal_to_engine(df, normal);
+			for (k = 0; k < 3; k++) {
+				e1[k] = p[1][k] - p[0][k];
+				e2[k] = p[2][k] - p[0][k];
+			}
+			dot = (e1[1] * e2[2] - e1[2] * e2[1]) * normal[0] +
+			      (e1[2] * e2[0] - e1[0] * e2[2]) * normal[1] +
+			      (e1[0] * e2[1] - e1[1] * e2[0]) * normal[2];
+			if (dot > 0.0f)
+				(*front)++;
+			else if (dot < 0.0f)
+				(*back)++;
+		}
+	}
+}
+
 static void
 test_arch3d_models(void)
 {
@@ -110,6 +166,8 @@ test_arch3d_models(void)
 	g_autoptr(GError) error = NULL;
 	guint i;
 	guint64 triangles;
+	guint64 front;
+	guint64 back;
 
 	if (require_arena2() == NULL)
 		return;
@@ -120,6 +178,8 @@ test_arch3d_models(void)
 	g_assert_cmpuint(lf_arch3d_file_get_count(arch3d), >, 10000);
 
 	triangles = 0;
+	front = 0;
+	back = 0;
 	for (i = 0; i < lf_arch3d_file_get_count(arch3d); i++) {
 		g_autoptr(LfMesh) mesh = NULL;
 
@@ -127,9 +187,15 @@ test_arch3d_models(void)
 		if (mesh == NULL)
 			g_error("ARCH3D.BSA record %u: %s", i, error->message);
 		triangles += lf_mesh_get_triangle_count(mesh);
+		count_winding(mesh, &front, &back);
 	}
-	g_test_message("ARCH3D.BSA: %u models, %" G_GUINT64_FORMAT " triangles",
-	               lf_arch3d_file_get_count(arch3d), triangles);
+	g_test_message("ARCH3D.BSA: %u models, %" G_GUINT64_FORMAT " triangles "
+	               "(%" G_GUINT64_FORMAT " front-facing, %" G_GUINT64_FORMAT " back-facing)",
+	               lf_arch3d_file_get_count(arch3d), triangles, front, back);
+
+	/* faces must show the side their normal points to (backface culling
+	 * hid every outer wall when this was inverted) */
+	g_assert_cmpuint(back * 1000, <, triangles);
 }
 
 static void

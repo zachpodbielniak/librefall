@@ -380,8 +380,8 @@ add_ground(
 	for (y = 0; y < LF_RMB_TILES_PER_BLOCK; y++) {
 		for (x = 0; x < LF_RMB_TILES_PER_BLOCK; x++) {
 			const LfRmbGroundTile *tile;
-			static const gfloat corner_u[4] = { 0, 0, 1, 1 };
-			static const gfloat corner_v[4] = { 0, 1, 1, 0 };
+			static const gfloat corner_u[4] = { 0, 1, 1, 0 };
+			static const gfloat corner_v[4] = { 0, 0, 1, 1 };
 			LfMeshPoint quad[4];
 			guint record;
 			guint w;
@@ -395,8 +395,9 @@ add_ground(
 			                                &w, &h, error))
 				return FALSE;
 
-			/* corners counter-clockwise seen from above in engine space
-			 * after the fan winding (0, i+2, i+1) and the Z flip */
+			/* corners ordered so the fan (lf_mesh_triangulate_submesh)
+			 * winds counter-clockwise around the up normal in engine
+			 * space, i.e. the ground faces the sky */
 			for (c = 0; c < 4; c++) {
 				gfloat u;
 				gfloat v;
@@ -518,10 +519,17 @@ lf_location_builder_build(
 		}
 	}
 
-	/* start in the middle of the grid, a little above the ground */
+	/*
+	 * Start outside the walls, as DFU's StreamingWorld
+	 * PositionPlayerToLocation does: centred on one edge, a tenth of a
+	 * block beyond it (buildings can touch the block edge).  DFU picks
+	 * the edge at random; librefall always takes the south edge
+	 * (engine +Z, north is -Z) so a start is reproducible.  The grid
+	 * centre used before is inside a building in most towns.
+	 */
 	centre[0] = (gfloat)width * LF_RMB_SIDE / 2.0f;
 	centre[1] = 1.8f;
-	centre[2] = -(gfloat)height * LF_RMB_SIDE / 2.0f;
+	centre[2] = LF_RMB_SIDE * 0.1f;
 	lf_scene_add_marker(scene, LF_SCENE_MARKER_START, centre);
 	return TRUE;
 }

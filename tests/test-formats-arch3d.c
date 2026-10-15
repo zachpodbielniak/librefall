@@ -117,6 +117,56 @@ near(gfloat a, gfloat b)
 	return fabsf(a - b) < 0.01f;
 }
 
+/*
+ * assert_front_facing:
+ * Every triangle of @submesh, converted to engine space, must wind
+ * counter-clockwise around its stored normal (OpenGL front faces); the
+ * real ARCH3D.BSA came out entirely inside out before this was checked.
+ */
+static void
+assert_front_facing(
+	LfMesh *mesh,
+	guint   submesh
+){
+	const LfMeshPoint *pts;
+	g_autofree guint32 *indices = NULL;
+	guint n_points;
+	guint n;
+	guint t;
+
+	pts = lf_mesh_get_submesh_points(mesh, submesh, &n_points);
+	indices = lf_mesh_triangulate_submesh(mesh, submesh, &n);
+	for (t = 0; t + 2 < n; t += 3) {
+		gfloat p[3][3];
+		gfloat df[3];
+		gfloat normal[3];
+		gfloat e1[3];
+		gfloat e2[3];
+		gfloat dot;
+		guint k;
+
+		for (k = 0; k < 3; k++) {
+			df[0] = pts[indices[t + k]].x;
+			df[1] = pts[indices[t + k]].y;
+			df[2] = pts[indices[t + k]].z;
+			lf_coords_df_to_engine(df, p[k]);
+		}
+		df[0] = pts[indices[t]].nx;
+		df[1] = pts[indices[t]].ny;
+		df[2] = pts[indices[t]].nz;
+		lf_coords_df_normal_to_engine(df, normal);
+
+		for (k = 0; k < 3; k++) {
+			e1[k] = p[1][k] - p[0][k];
+			e2[k] = p[2][k] - p[0][k];
+		}
+		dot = (e1[1] * e2[2] - e1[2] * e2[1]) * normal[0] +
+		      (e1[2] * e2[0] - e1[0] * e2[2]) * normal[1] +
+		      (e1[0] * e2[1] - e1[1] * e2[0]) * normal[2];
+		g_assert_cmpfloat(dot, >, 0.0f);
+	}
+}
+
 static void
 check_model(LfMesh *mesh)
 {
@@ -172,13 +222,15 @@ check_model(LfMesh *mesh)
 	g_assert_true(near(pts[2].u, 0.0f) && near(pts[2].v, 64.0f));
 	g_assert_true(near(pts[3].u, 0.0f) && near(pts[3].v, 0.0f));
 
-	/* fan triangulation with DFU winding */
+	/* fan triangulation, counter-clockwise in engine space */
 	indices = lf_mesh_triangulate_submesh(mesh, 1, &n);
 	g_assert_cmpuint(n, ==, 6);
 	g_assert_cmpuint(indices[0], ==, 0);
-	g_assert_cmpuint(indices[1], ==, 2);
-	g_assert_cmpuint(indices[2], ==, 1);
-	g_assert_cmpuint(indices[5], ==, 2);
+	g_assert_cmpuint(indices[1], ==, 1);
+	g_assert_cmpuint(indices[2], ==, 2);
+	g_assert_cmpuint(indices[5], ==, 3);
+	assert_front_facing(mesh, 0);
+	assert_front_facing(mesh, 1);
 	g_assert_cmpuint(lf_mesh_get_triangle_count(mesh), ==, 1 + 2 + 2);
 
 	lf_mesh_get_bounds(mesh, min, max);

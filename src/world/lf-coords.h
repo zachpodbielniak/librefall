@@ -30,9 +30,10 @@ G_BEGIN_DECLS
  *
  * Daggerfall: X east, Y down, Z north (left-handed).
  * Engine (raylib/OpenGL): X east, Y up, Z south (right-handed), so
- * north is -Z.  The conversion is (x, -y, -z) * LF_WORLD_SCALE; the
- * mirror of two axes keeps Daggerfall Unity's triangle winding
- * front-facing under OpenGL's counter-clockwise rule.
+ * north is -Z.  The conversion is (x, -y, -z) * LF_WORLD_SCALE, a
+ * rotation (no mirror), so faces keep their handedness: model faces are
+ * fanned counter-clockwise around their stored normal, the reverse of
+ * Daggerfall Unity's order (see lf_mesh_triangulate_submesh()).
  */
 
 /**

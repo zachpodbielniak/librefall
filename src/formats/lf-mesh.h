@@ -173,9 +173,12 @@ lf_mesh_get_submesh_faces(
  * @submesh: a submesh index
  * @n_indices: (out): number of indices (3 per triangle)
  *
- * Fans each face from its first point using Daggerfall Unity's winding
- * (first, next + 1, next), which is front-facing after the asset layer
- * flips the Y axis.
+ * Fans each face from its first point as (first, next, next + 1):
+ * counter-clockwise around the stored face normal once the points go
+ * through lf_coords_df_to_engine() (a rotation), so faces are
+ * front-facing from the side they face in OpenGL.  This is the reverse
+ * of Daggerfall Unity's order, which relies on Unity's mirrored axis
+ * and clockwise front faces.
  *
  * Returns: (transfer full) (array length=n_indices): indices into the
  *   submesh's points; free with g_free()

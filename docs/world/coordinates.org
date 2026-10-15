@@ -21,7 +21,7 @@ engine = (x, -y, -z) * LF_WORLD_SCALE        LF_WORLD_SCALE = 1/40
 #+end_example
 
 - 1/40 is Daggerfall Unity's =MeshReader.GlobalScale=: one engine unit is about one metre.
-- Mirroring two axes relative to Daggerfall (one relative to Unity) turns DFU's clockwise-front triangles into counter-clockwise-front triangles, so DFU's fan winding is used unchanged.
+- Winding: the engine conversion is a rotation of Daggerfall space (two axes flipped), and OpenGL treats counter-clockwise as front.  =lf_mesh_triangulate_submesh()= therefore fans each face as (first, next, next + 1), counter-clockwise around the face normal stored in ARCH3D.BSA; that is the reverse of DFU's order.  Using DFU's order unchanged turned every model inside out (outer walls culled, inner faces visible).  =tests/test-formats-arch3d.c= checks it on synthetic models and =make test-arena2= on every real one (388474 of 388475 triangles front-facing; the remaining one is degenerate data).  Hand-built faces (RMB ground) order their corners for the same rule.
 - North is engine -Z, the OpenGL "forward" direction.
 - Normals use the same sign flips and are renormalized.
 

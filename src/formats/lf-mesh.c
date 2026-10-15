@@ -263,13 +263,20 @@ lf_mesh_triangulate_submesh(
 
 		count = g_array_index(s->faces, guint, f);
 
-		/* fan from the face's first point, DFU winding */
+		/*
+		 * Fan from the face's first point, counter-clockwise around the
+		 * stored face normal.  DFU emits the opposite order because
+		 * its Daggerfall-to-Unity conversion mirrors an axis and Unity
+		 * treats clockwise as front; lf_coords_df_to_engine() is a
+		 * pure rotation and OpenGL treats counter-clockwise as front,
+		 * so DFU's order would draw every model inside out.
+		 */
 		for (t = 0; t + 2 < count; t++) {
 			guint32 tri[3];
 
 			tri[0] = base;
-			tri[1] = base + t + 2;
-			tri[2] = base + t + 1;
+			tri[1] = base + t + 1;
+			tri[2] = base + t + 2;
 			g_array_append_vals(indices, tri, 3);
 		}
 		base += count;

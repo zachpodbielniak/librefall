@@ -148,8 +148,8 @@ options_for(
  * test_exterior:
  * Sentinel Docks is 3 x 1 blocks, each lf_tb_rmb(): 3 * 514 triangles,
  * three materials shared by all blocks (TEXTURE.210 record 1, ground
- * records 2 and 5), 3 * 2 flats, 3 lights and one start marker at the
- * grid centre.
+ * records 2 and 5), 3 * 2 flats, 3 lights and one start marker just
+ * outside the south edge.
  */
 static void
 test_exterior(
@@ -192,7 +192,8 @@ test_exterior(
 	g_assert_true(lf_scene_get_marker(f->scene, LF_SCENE_MARKER_START, 0, pos));
 	g_assert_cmpfloat_with_epsilon(pos[0], 1.5f * LF_RMB_SIDE, EPS);
 	g_assert_cmpfloat_with_epsilon(pos[1], 1.8f, EPS);
-	g_assert_cmpfloat_with_epsilon(pos[2], -0.5f * LF_RMB_SIDE, EPS);
+	/* outside the south edge, a tenth of a block out (DFU) */
+	g_assert_cmpfloat_with_epsilon(pos[2], 0.1f * LF_RMB_SIDE, EPS);
 }
 
 /*
