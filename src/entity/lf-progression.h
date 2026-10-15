@@ -96,13 +96,20 @@ lf_progression_get_player(LfProgression *self);
  * @session: the session
  * @dt: simulated seconds of this tick
  *
- * One tick after the motor moved: tallies movement skills (running,
- * jumping, climbing, swimming, stealth while sneaking), drains fatigue
- * as Daggerfall Unity does per game minute (more while running and
- * jumping; exhaustion at 0 makes the player collapse), and runs a skill
- * check every %LF_PROGRESSION_SKILL_CHECK_MINUTES game minutes.  Does
- * nothing for a dead player or while resting (#LfRest recovers
- * instead).  (U4.3)
+ * One tick after the motor moved: level ups other code made this tick
+ * (lf_player_tally_skill() raises skills and levels at once) become
+ * pending bonus points; movement skills are tallied (running every
+ * quarter second of running, jumping once per jump, stealth once per
+ * game minute while sneaking with a hostile enemy within
+ * %LF_REST_ENEMY_RANGE; climbing and swimming once the motor can climb
+ * and swim); fatigue drains once per game minute as Daggerfall Unity
+ * does (11, 88 while running, 11 more per jump; Athleticism 10% less;
+ * none in god mode); at 0 fatigue the player collapses (an hour passes
+ * with the vitals of an hour of rest, or death with enemies near); a
+ * skill check runs every %LF_PROGRESSION_SKILL_CHECK_MINUTES game
+ * minutes; the motor's Speed attribute follows the player's live Speed
+ * scaled by lf_progression_get_speed_scale().  Does nothing for a dead
+ * player or while resting (#LfRest recovers instead).
  */
 void
 lf_progression_step(
@@ -116,12 +123,13 @@ lf_progression_step(
  * @self: an #LfProgression
  * @random: the random source
  *
- * Daggerfall Unity's RaiseSkills and CheckForLevelUp: skills whose
- * tallies reached their threshold gain a point, then the level follows
- * the level-up skill sum.  A level up adds the health roll, rolls
- * %LF_PROGRESSION_BONUS_POINTS_MIN .. %LF_PROGRESSION_BONUS_POINTS_MAX
- * attribute bonus points (pending until the character sheet spends
- * them), fires %LF_HOOK_LEVEL_UP and #LfProgression::level-up.  (U4.3)
+ * Daggerfall Unity's RaiseSkills and CheckForLevelUp, now (the step
+ * and rests gate it by time): skills whose tallies reached their
+ * threshold gain a point, the level follows the level-up skill sum (the
+ * health roll and %LF_HOOK_LEVEL_UP come from #LfPlayer), and every level
+ * gained since the last look rolls %LF_PROGRESSION_BONUS_POINTS_MIN ..
+ * %LF_PROGRESSION_BONUS_POINTS_MAX attribute bonus points (pending until
+ * the character sheet spends them) and emits #LfProgression::level-up.
  *
  * Returns: %TRUE when the player gained at least one level
  */
@@ -149,7 +157,9 @@ lf_progression_get_bonus_points(LfProgression *self);
  *
  * Spends pending bonus points (the character sheet's level-up mode).
  * Nothing changes unless every delta is valid and the sum does not
- * exceed lf_progression_get_bonus_points().  (U4.3)
+ * exceed lf_progression_get_bonus_points().  When every attribute is at
+ * the maximum afterwards the rest of the pool is dropped (Daggerfall
+ * Unity lets the sheet close then).
  *
  * Returns: %TRUE when spent; %FALSE with %LF_ERROR_INVALID_DATA
  */
@@ -174,6 +184,13 @@ lf_progression_get_encumbrance_ratio(LfProgression *self);
  * lf_progression_get_speed_scale:
  * @self: an #LfProgression
  *
+ * Within the carrying capacity the player moves freely (Daggerfall
+ * Unity has no slowdown there); over it the factor falls linearly from 1
+ * to 0 at twice the capacity.  A dead or exhausted (0 fatigue) player
+ * gets 0.  lf_progression_step() applies it through the motor's Speed
+ * attribute (lf_player_motor_set_speed_attribute()), whose floor of 1
+ * keeps the slowest walk at about two thirds of an average walk.
+ *
  * Returns: the factor the motor's walk and run speeds take from
  *   encumbrance and exhaustion (1 unencumbered, 0 cannot move;
  *   Daggerfall Unity's PlayerSpeedChanger)
@@ -188,8 +205,12 @@ lf_progression_get_speed_scale(LfProgression *self);
  * @resting: %TRUE for resting (FormulaHelper recovery rates), %FALSE
  *   for loitering (no recovery)
  *
- * Recovers health, fatigue and magicka for @minutes of rest; called by
- * #LfRest for every hour it passes.  (U4.3)
+ * Recovers health, fatigue and magicka for @minutes of rest (the rest
+ * window's TickVitals per hour, pro rata otherwise: FormulaHelper's
+ * health rate with the career's rapid healing, an eighth of the maximum
+ * fatigue and spell points, none for careers without spell point
+ * regeneration) and tallies Medical once per full hour; called by
+ * #LfRest for every hour it passes and by an exhaustion collapse.
  */
 void
 lf_progression_recover(
@@ -202,8 +223,10 @@ lf_progression_recover(
  * lf_progression_save_state:
  * @self: an #LfProgression
  *
- * Returns: (transfer full): the progression's state (`a{sv}`: pending
- *   bonus points, the time of the last skill check, fatigue timers)
+ * Returns: (transfer full): the progression's state (`a{sv}`:
+ *   "bonus-points" (i), "known-level" (i, the last level rewarded),
+ *   "last-check" (x, classic minutes of the last skill check, -1 none),
+ *   "run-timer" (d))
  */
 GVariant *
 lf_progression_save_state(LfProgression *self);
@@ -214,7 +237,9 @@ lf_progression_save_state(LfProgression *self);
  * @state: a state lf_progression_save_state() wrote
  * @error: return location for a #GError
  *
- * Validates everything before changing anything.  (U4.3)
+ * Validates everything before changing anything; every key is optional
+ * (older saves load with nothing pending), present keys must have their
+ * type and range.
  *
  * Returns: %TRUE when restored
  */

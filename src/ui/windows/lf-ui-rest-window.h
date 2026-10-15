@@ -37,9 +37,9 @@ G_BEGIN_DECLS
  * @session: the session it shows
  * @error: return location for a #GError
  *
- * Builds the rest window (REST00I0.IMG layout from the user's data: rest until healed, rest for hours, loiter for hours, the hours counter while resting, stop); its buttons call lf_rest_start() and lf_rest_cancel() of lf_session_get_rest() and show the refusal message on %LF_ERROR_NOT_ALLOWED.  Opened by the `rest` action (R), as the hidden frame tree %LF_UI_REST_WINDOW_NAME (strata
+ * Builds the rest window (REST00I0.IMG layout from the user's data: rest until healed, rest for hours, loiter for hours, the hours counter while resting, stop); its buttons call lf_rest_start() and lf_rest_cancel() of lf_session_get_rest() and show the refusal message on %LF_ERROR_NOT_ALLOWED; "for hours" and "loiter" ask for the hours in a prompt (digits, - and +, OK).  The window closes when the rest ends; closing it while resting stops the rest.  Opened by the `rest` action (R), as the hidden frame tree %LF_UI_REST_WINDOW_NAME (strata
  * fullscreen, classic 320x200 layout).  lf_ui_windows_install() calls
- * it.  Until U4.3 lands the root is an empty panel.
+ * it.
  *
  * Returns: (transfer none) (nullable): the root frame, or %NULL with
  *   %LF_ERROR_FAILED when it exists

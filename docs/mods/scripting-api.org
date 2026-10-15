@@ -212,6 +212,25 @@ The built-in windows of a windowed game (=src/ui/windows=, see [[file:../ui/wind
 
 While a built-in window is open the session does not tick, so =post-update= stops; a script that waits on an open window advances from =draw-hud=, which fires once per drawn frame.
 
+** lf.progression (=src/scripting/lf-script-api-progression.c=, M4 U4.3)
+
+The player's progression and resting on the session the API knows (=world-ready=, or =lf_mod_host_set_session()=); works headless.  See [[file:../entity/progression.org][entity/progression.org]].
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =level()= | none | the player's level | |
+| =bonus_points()= | none | level-up attribute points pending | |
+| =spend(attribute, points)= | =LfAttribute= nick, points | =true= | =lf_progression_spend_bonus_points()= on one attribute; more than pending, past 100 or a bad nick raise |
+| =skill_uses(skill)= | =LfSkill= nick | uses towards the next point | |
+| =check_skills()= | none | =true= when a level was gained | the skill check now (ungated) |
+| =encumbrance()= | none | carried weight / capacity | above 1 slows the player |
+| =speed_scale()= | none | the motor's speed factor | 1 free, 0 cannot move |
+| =fatigue()= | none | current fatigue in shown points | classic units / 64 |
+| =rest(mode [, hours])= | =until-healed=, =for-hours=, =loiter=; hours 1 .. 99 | =true= | =lf_rest_start()=; refusals (enemies near, a vetoing =rest-start= handler, a dead player, already resting, bad hours) raise; the hours then pass while the session ticks |
+| =resting()= | none | boolean | |
+| =cancel_rest()= | none | =true= | ends a running rest as =cancelled= |
+| =hours_rested()= | none | hours of the running (or last) rest | |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

@@ -1,5 +1,5 @@
 #+title: Built-in windows
-#+description: The M3 windows (inventory and paper doll, loot, pause menu, save/load, death screen): frames, routing, behaviour
+#+description: The built-in windows (M3: inventory and paper doll, loot, pause menu, save/load, death screen; M4: character sheet, rest window): frames, routing, behaviour
 #+authors: Zach Podbielniak
 #+categories: librefall ui m3
 #+created: 2026-10-15T00:00:00-04:00
@@ -128,6 +128,34 @@ The detail bar of the art has no librefall setting yet and takes no clicks.  Whi
 
 =LfSession::player-died= closes every window, fires =PLAYER_DEAD= and opens the death screen.  =DeathScreenFade= (black over the canvas) fades in over =LF_UI_WIN_DEATH_FADE_SECONDS= (2, DFU =PlayerDeath.FadeDuration=); after =LF_UI_WIN_DEATH_SCREEN_SECONDS= (3, =TimeBeforeReset=) =DeathScreenImage= (=classic:DIE_00I0.IMG=, the panel) shows.  From then a click or Escape steps on: with saves to load the load window opens over the death screen (leaving it while still dead comes back to the death screen), otherwise a new game starts with the configured start (=lf_new_game_options_new_from_config()=, =lf_new_game_start()=).  DFU returns to its title menu instead; librefall has none before M4.
 
+* Character sheet (=CharacterSheetWindow=, M4 U4.3)
+
+=lf_ui_character_sheet_create()= (=src/ui/windows/lf-ui-character-sheet.c=) builds Daggerfall Unity's =DaggerfallCharacterSheetWindow= over =classic:INFO00I0.IMG= (=CharacterSheetArt=, the whole 320x200 panel), dimmed behind.  The =character-sheet= action (F7) toggles it, closing the other windows first.
+
+| Frame | DFU position | Shows |
+|-------+--------------+-------|
+| =CharacterSheetName=, =Race=, =Class=, =Level=, =Gold= | (41,4), (41,14), (46,24), (45,34), (39,44) | the player's name, race (=LfRace= nick, title-cased), career name, level, gold |
+| =CharacterSheetFatigue=, =Health=, =Encumbrance= | (57,54), (52,64), (90,74) | =current/maximum= (fatigue in shown points), carried kg / =MaxEncumbrance= |
+| =CharacterSheetAttribute0= .. =7= | centred on x 155, y 17 + 24 n | live attributes; working values in level-up mode |
+| =CharacterSheetBonus= | (172,17) | =Bonus N=, the points left to place (level-up mode only) |
+
+Buttons (invisible, DFU's rectangles): =CharacterSheetAttributeButton0= .. =7= (141, 6 + 24 n, 28x20), =CharacterSheetNameButton= (4,3), =LevelButton= (4,33), =GoldButton= (4,43), =HealthButton= (4,63), =Affiliations= (3,84), =PrimarySkills= / =MajorSkills= / =MinorSkills= / =MiscSkills= (11,106 / 116 / 126 / 136), =Inventory= (3,151), =Spellbook= (69,151), =Logbook= (3,165), =History= (69,165), =Exit= (50,179,39,19).  Every info button opens the modal =CharacterSheetInfo= box (=CharacterSheetInfoText=, wrapped; a click closes it): the skill lists with values, the level progress (how far the level-up skill sum is towards the next level), the vitals, the reputation with each social group, the history (gender, race, reflexes, face, biography modifiers), the gold.  =Inventory= switches to the inventory; the spellbook and logbook say which milestone brings them.
+
+Level-up mode (DFU =UpdatePlayerValues= with =ReadyToLevelUp= and its =StatsRollout=): while =lf_progression_get_bonus_points()= is above 0 a left click on an attribute adds one working point, a right click takes one back (never past the pool or 100).  =Exit= with points left (and an attribute below 100) shows "You must distribute all of your bonus points."; otherwise the points are spent with =lf_progression_spend_bonus_points()= and the sheet closes.  Closing it any other way (Escape, F7, the inventory button) keeps the points pending; the next opening starts the placement again.  =LfProgression::level-up= opens the sheet over (and instead of) every other window, as DFU's =dfuiOpenCharacterSheetWindow= message; the death screen is never replaced.
+
+The view state (working points, the info text, the level-up connection) is the window's own record in =LfUiWindows.sheet_state=; OnShow resets it and refreshes.
+
+* Rest window (=RestWindow=, M4 U4.3)
+
+=lf_ui_rest_window_create()= (=src/ui/windows/lf-ui-rest-window.c=) builds Daggerfall Unity's =DaggerfallRestWindow= over a black screen (the world is hidden while resting).  The =rest= action (R) toggles it.
+
+- =RestWindowMain=: =classic:REST00I0.IMG= centred 50 pixels down (sized to the art, 154x41 in the real data), with =RestWindowForHours= (4,13,48,24), =RestWindowUntilHealed= (53,13) and =RestWindowLoiter= (102,13).
+- =RestWindowCounter=: while a rest runs, =classic:REST01I0.IMG= ("hours past", resting until healed) or =classic:REST02I0.IMG= ("hours remaining") with =RestWindowCounterText= and =RestWindowStop= (33,26,40,10).
+- =RestWindowPrompt=: "for hours" and "loiter" ask "how many hours?" (DFU's input message box): =RestWindowPromptField= takes digits once clicked (Backspace, Enter starts, Escape closes the prompt), =RestWindowPromptMinus= / =Plus= step the number, =RestWindowPromptOk= / =Cancel=.  More than 99 hours, or more than =enhancements.loiter-limit-hours= of loitering, is refused here with DFU's message.  The selection buttons are dead while the prompt shows.
+- =RestWindowNote=: the last refusal of =lf_rest_start()= (enemies nearby, a vetoing =rest-start= handler, hours out of range), shown under the art.
+
+The rules are =LfRest='s ([[file:../entity/progression.org][entity/progression.org]]).  The game holds the simulation behind any open window, so while a rest runs the window's OnUpdate steps the session itself (DFU's window ticks the rest the same way) and refreshes the counter.  The window closes when the rest ends (=LfRest::finished=; the end message goes to the HUD), and closing it while resting stops the rest (OnHide, =lf_rest_cancel()=).  A level up from the rest's skill check opens the character sheet instead.
+
 * UI events
 
 =WINDOW_OPENED=, =WINDOW_CLOSED=, =LOOT_OPENED=, =INVENTORY_CHANGED=, =PLAYER_DEAD=; fields in [[file:events.org][events.org]].
@@ -143,3 +171,5 @@ The detail bar of the art has no librefall setting yet and takes no clicks.  Whi
 * Tests
 
 =tests/test-ui-windows.c= (hermetic): installation and refusals, the window stack and events, the key routing, DFU's rectangles for every window, selection art through a recording skin, the pause menu's bars and toggles, typing into the save name, the save/load flow, the death fade and its new game, the empty inventory, the paper doll's body and head offsets from synthetic IMG/CIF headers, equipping, dropping and looting, destroyed parts, the classic and modern skins laying the windows out identically.  =tests/arena2/test-arena2-data.c= (=/arena2/ui/m3-windows=, =make test-arena2=): the window art decodes at the sizes the layouts assume and the windows install on a real session with the paper doll inside its frame; the pause menu opens and closes; a real save of the session is listed by the save and load windows under its description, its details name Privateer's Hold, and loading it from the load window closes every window.  =tests/test-ui-windows.c= (=/ui-windows/script/lf-ui=) drives the windows of an =LfGame= through =lf.ui=.  =tests/window/m3-windows.lua= (=make test-window=, a display and real data) opens every window in the game window and keeps a screenshot of each ([[file:../../tests/window/README.org][tests/window/README.org]]).
+
+=tests/test-progression.c= (=/progression/windows/*=, hermetic) covers the character sheet (labels, info boxes, the level-up opening, placing and spending points, the refusal to leave with points left, pending points kept on another close, the inventory button) and the rest window (the prompt and its buttons, a rest driven by the window's own OnUpdate, the counter, stop, closing stops the rest, the loiter limit, the enemy refusal note); =/arena2/m4/progression= opens both on the real session with the real INFO00I0 and REST00I0 .. REST02I0 art.
