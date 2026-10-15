@@ -43,6 +43,9 @@ MIT notices:
 | =src/formats/lf-fnt-file.c=                      | =API/FntFile.cs=                                                   |
 | =src/formats/lf-text-rsc.c=                      | =API/TextFile.cs=                                                  |
 | =src/formats/lf-flats-file.c=                    | =API/FlatsFile.cs=                                                 |
+| =src/formats/lf-vid-file.c=                      | =API/VidFile.cs=                                                   |
+| =src/formats/lf-flc-file.c=                      | =API/FlcFile.cs= (chunk decoders corrected against the FLC specification) |
+| =src/formats/lf-midi-bsa.c=                      | =SongFiles.cs= (song names)                                        |
 | =src/vfs/lf-install.c=                           | =API/DFValidator.cs= (validation rules)                            |
 | =src/world/lf-climate.c=                         | =Utility/ClimateSwaps.cs=                                          |
 | =src/assets/lf-model-batch.c=                    | =MeshReader.cs= (UV normalization)                                 |
@@ -67,6 +70,10 @@ MIT notices:
 | =src/lf-enums.c= (=LfActionKind=, =LfActivationMode=) | =API/DFBlock.cs= (=RdbActionFlags= values), =Game/PlayerActivate.cs= (=PlayerActivateModes=) |
 
 Rows marked with a unit are filled by that M2 unit; the unit keeps the notice in the file header (see [[file:design/m2-contract.org][design/m2-contract.org]]).
+
+** Independently written
+
+=src/formats/lf-hmi-file.c= (HMI songs and the HMI to SMF converter) and =src/formats/lf-smf-info.c= (SMF parser) port no code: they are written from public format descriptions listed in [[file:formats/hmi.org][formats/hmi.org]].  DFU does not convert HMI (it ships MIDI files converted offline); those files are not used.
 
 * Excluded sources
 

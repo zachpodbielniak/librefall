@@ -14,5 +14,8 @@
 - [[file:fnt.org][fnt.org]]: FONT000?.FNT bitmap fonts
 - [[file:text-rsc.org][text-rsc.org]]: TEXT.RSC text resources and tokens
 - [[file:flats.org][flats.org]]: FLATS.CFG flat definitions
+- [[file:vid.org][vid.org]]: ANIM*.VID and DAG2.VID cinematics (video, palettes, PCM audio)
+- [[file:flc.org][flc.org]]: the Daedra *.FLC animations (Autodesk FLI/FLC)
+- [[file:hmi.org][hmi.org]]: MIDI.BSA HMI songs, the HMI to Standard MIDI File converter and the SMF validator
 
 More pages are added as each reader lands (milestone 1, phase 2).
