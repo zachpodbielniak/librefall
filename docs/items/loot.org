@@ -1,0 +1,73 @@
+#+title: Loot
+#+description: LfLootGenerator (chance matrices, treasure, enemy loot and equipment) and LfLootSystem (piles, corpses, drops, taking, spaces, state, drawing)
+#+authors: Zach Podbielniak
+#+categories: librefall items m3
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* LfLootGenerator
+
+Ports DFU's =LootTables=, =DaggerfallLoot.GenerateItems/RandomlyAdd*=, the loot of =EnemyEntity.SetEnemyCareer= and =ItemHelper.AssignEnemyStartingEquipment=.  The numbers come from =data/tables/loot.yaml=.  Every decision draws from the caller's =LfRandom= in DFU's order, so a seeded run is reproducible.  =lf_loot_generator_new(templates, tables)= fails with =LF_ERROR_NOT_FOUND= without a "loot" table and =LF_ERROR_INVALID_DATA= for a broken one.
+
+** Chance matrices (=generate(key, level, random, destination)=)
+
+Keys "-" and "A" .. "U" are DFU's =LootChanceMatrix= rows (=data.tables=).  For key =k= and player level =L= (at least 1), DFU =GenerateRandomLoot=:
+
+1. gold: =Range(min-gold, max-gold + 1) * L= pieces when positive;
+2. weapons (=wp=), then armor (=am=): while =Dice100.SuccessRoll(chance)= add a random one and halve the chance;
+3. ingredients the same way: creature 1 and 2 at =c1 * L=, =c2 * L=, creature 3 at =c3=, plant 1 and 2 at =p1 * L=, =p2 * L=, miscellaneous 1 and 2 at =m1=, =m2=;
+4. magic items (=mi=), clothing (=cl=, the player's gender), books (=bk=), religious items (=rl=), each with the halving rule.
+
+Items are added to the destination (it is not cleared).  An unknown key is =LF_ERROR_NOT_FOUND=.  Weapons and armor take level-appropriate materials from =lf_formulas_random_weapon_material()= / =lf_formulas_random_armor_material()= (U3.2).
+
+** Treasure (=generate_treasure(dungeon_type, ...)=)
+
+=data.dungeon-keys= maps the 19 dungeon types (DFU =DungeonTypes=) to keys (crypt K, orc/human strongholds and prisons N, mines and caves M, coven Q, laboratory U, harpy nest D, spider and scorpion nests L, giant stronghold F, dragon's den S, ...).  Keys J .. O also roll a map (2/1/1/2/2/15 %), a potion (4 %) and a recipe (2 %) (=data.dungeon-extras=).  An unknown dungeon type gives nothing (debug message).
+
+** Enemies
+
+=generate_for_enemy(enemy, level, random, destination)= follows the enemy definition (=LfMobileEnemy=, U3.3): the loot key's matrix, then the humanoid equipment (only when the enemy carries nothing: DFU hands it out at spawn, see below), then a map at the definition's =map_chance=, then a potion (3 %) and recipe (2 %) roll for enemies with a loot key.  An enemy without a definition gives nothing.
+
+=get_equipment_variant(mobile_id, kind, random)= is DFU's choice in =SetEnemyCareer=: orcs and orc shamans variant 0, centaurs and orc sergeants 1, orc warlords 2, class enemies 0 or 1, everyone else none (-1).  =assign_enemy_equipment(entity, mobile_id, level, variant, random)= is =AssignEnemyStartingEquipment=: variant 0 a one-handed weapon (broadsword .. longsword), a shield draw (buckler or round shield) given at 50 %, else at 50 % an off-hand weapon (dagger .. shortsword); variants 1 and 2 a two-handed weapon (claymore .. battle axe); then helm, pauldrons, cuirass, greaves and boots each at 50/75/90 % by variant.  The city watch keeps to level 1 materials.  Items are added and equipped.  U3.3 is expected to call it when it spawns humanoids, so their armor values and weapons apply in combat; =generate_for_enemy()= covers enemies spawned without.
+
+** Deferred
+
+Magic items are rolled as their base item (a group drawn from =magic-item-groups=, DFU's =itemGroups0=) because MAGIC.DEF arrives with the magic system (M5); potion and recipe rolls give nothing yet; poisons are not applied; books have no title.  The rolls still happen, so seeded sequences keep their shape when M5 fills them in.
+
+* LfLootSystem
+
+The containers of the active space (=lf_session_get_loot()=).
+
+** Following the world
+
+The loot system connects to =LfWorld::space-changed= itself.  On a transition it stores every container of the space it leaves (piles, corpses, drops) under that space's key (=lf_world_get_space_key()=), then:
+
+- a space visited before gets its containers back exactly as left;
+- a first visit creates one treasure pile per =LF_SPAWN_KIND_RANDOM_TREASURE= and =LF_SPAWN_KIND_FIXED_TREASURE= spawn of the scene (DFU =RDBLayout.AddRandomTreasure= / =AssignFixedTreasure=): load id and position of the spawn, a random TEXTURE.216 icon from =treasure-icons= (fixed piles keep their own record), contents rolled at once with =generate_treasure()= for the location's dungeon type and the player's level and gender.  Piles whose load id is in the space's emptied list are skipped.
+
+=lf_loot_system_enter_space()= (private) is the same entry point without a world, used by the tests.
+
+** Corpses
+
+=lf_loot_system_add_corpse(enemy)= (from =lf_death_handle()=, U3.5) creates the corpse container: kind =corpse=, the enemy's load id, position and name, no texture of its own (the enemy's billboard draws the corpse), a weak link to the enemy; then rolls =generate_for_enemy()=, takes the enemy's equipment off and moves its inventory in, and turns its gold into a gold stack.  It sets =lf_enemy_set_corpse()= and returns the existing corpse on a second call.
+
+** Drops
+
+=lf_loot_system_drop(item, position)= (DFU =CreateDroppedLootContainer=) takes an item of the player's inventory off, puts it in a new =dropped-loot= pile with a random treasure icon and a load id above =LF_LOOT_SYSTEM_DROP_LOAD_ID_BASE= (a counter saved with the state), and fires =inventory-changed= (reason =drop=).
+
+** Picking and taking
+
+=lf_loot_system_pick(origin, direction, max, &distance)= finds the nearest container whose box the ray enters: piles and drops 0.9 m wide and high, corpses 1.4 m wide and 0.7 m high, standing on the container's position.  The session offers activations to it when it is nearer than the first collision hit (=lf_session_activate()=).
+
+=lf_loot_system_take(container, item)=: gold pieces become the player's gold (=lf_entity_set_gold()=, as DFU adds picked-up gold to =GoldPieces=); other items move into the player's inventory, merging into a stack.  Then =item-picked-up= (=uid=, =template=, =group= nick, =group-index=, =name=, =count=, =container-load-id=; subject: the item) and =inventory-changed= (=load-id= of the player, =reason= =take=, =uid=) fire.  A pile or drop left empty disappears (emptied piles are remembered and never come back); corpses stay.  Taking fails without a player or when the item is not in the container.  =take_all()= takes every stack and returns how many it took.
+
+** State
+
+=save_state()= is an =a{sv}=: ="spaces"= (=a{sv}=: space key → =av= of =lf_container_save_state()=, the active space included), ="removed"= (=a{sv}=: space key → =at= of emptied pile load ids) and ="next-drop-id"= (=t=).  Keys are written sorted, so equal records give equal states.  =restore_state()= rebuilds every container first (=LF_ERROR_INVALID_DATA= and no change on any error), then replaces the records and brings back the containers of the active space (the world's current key; without a world the one active before).  Corpse links to their enemies are not saved: the entity manager restores dead enemies and can link them with =lf_loot_system_find(load_id)=.  Without item templates only empty containers can be restored.
+
+=clear()= drops every container and every record (a new game).
+
+** Drawing
+
+=lf_loot_system_draw(assets, eye)= (presentation only) draws piles and drops as camera-facing billboards of their TEXTURE record (bottom centre at the container's position, size from =lf_assets_get_billboard_size()=) through one libregnum =LrgBillboardBatch=, rebuilt when containers change.  =release_gpu()= drops the batch and its texture references.

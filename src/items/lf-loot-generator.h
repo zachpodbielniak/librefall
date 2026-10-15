@@ -19,6 +19,7 @@
 #include <glib-object.h>
 
 #include "lf-types.h"
+#include "lf-enums.h"
 #include "items/lf-item-template-table.h"
 #include "items/lf-item-collection.h"
 #include "rules/lf-tables.h"
@@ -116,6 +117,104 @@ lf_loot_generator_generate_treasure(
 	gint              player_level,
 	LfRandom         *random,
 	LfItemCollection *destination
+);
+
+/**
+ * lf_loot_generator_set_player_gender:
+ * @self: an #LfLootGenerator
+ * @gender: the player's gender
+ *
+ * Loot clothing and armor images follow the player's gender, as DFU's
+ * `LootTables.GenerateRandomLoot(matrix, playerEntity)` does.
+ * #LfLootSystem sets it from its player before rolling.  Default male.
+ */
+void
+lf_loot_generator_set_player_gender(
+	LfLootGenerator *self,
+	LfMobileGender   gender
+);
+
+/**
+ * lf_loot_generator_get_player_gender:
+ * @self: an #LfLootGenerator
+ *
+ * Returns: the gender loot is made for
+ */
+LfMobileGender
+lf_loot_generator_get_player_gender(LfLootGenerator *self);
+
+/**
+ * lf_loot_generator_get_equipment_variant:
+ * @self: an #LfLootGenerator
+ * @mobile_id: an enemy's mobile id
+ * @kind: its entity kind (%LF_ENTITY_KIND_CLASS for humanoids)
+ * @random: the random source (classes roll their variant)
+ *
+ * DFU `EnemyEntity.SetEnemyCareer`: orcs and orc shamans use variant 0,
+ * centaurs and orc sergeants 1, orc warlords 2, class enemies 0 or 1.
+ *
+ * Returns: the equipment variant, -1 for enemies without equipment
+ */
+gint
+lf_loot_generator_get_equipment_variant(
+	LfLootGenerator *self,
+	gint             mobile_id,
+	LfEntityKind     kind,
+	LfRandom        *random
+);
+
+/**
+ * lf_loot_generator_assign_enemy_equipment:
+ * @self: an #LfLootGenerator
+ * @entity: the enemy
+ * @mobile_id: its mobile id (the city watch keeps to iron and steel)
+ * @player_level: the player's level (materials)
+ * @variant: an equipment variant (lf_loot_generator_get_equipment_variant())
+ * @random: the random source
+ *
+ * DFU `ItemHelper.AssignEnemyStartingEquipment`: variant 0 a one-handed
+ * weapon and a shield or an off-hand weapon, variants 1 and 2 a
+ * two-handed weapon; then each armor piece with the variant's chance.
+ * The items are added to the entity's inventory and equipped.  Weapon
+ * poisons arrive with the magic system (M5).
+ */
+void
+lf_loot_generator_assign_enemy_equipment(
+	LfLootGenerator *self,
+	LfEntity        *entity,
+	gint             mobile_id,
+	gint             player_level,
+	gint             variant,
+	LfRandom        *random
+);
+
+/**
+ * lf_loot_generator_has_key:
+ * @self: an #LfLootGenerator
+ * @key: a loot table key
+ *
+ * Returns: %TRUE when @key names a chance matrix
+ */
+gboolean
+lf_loot_generator_has_key(
+	LfLootGenerator *self,
+	const gchar     *key
+);
+
+/**
+ * lf_loot_generator_get_dungeon_key:
+ * @self: an #LfLootGenerator
+ * @dungeon_type: a dungeon type (DFU `DungeonTypes`)
+ *
+ * DFU `LootTables.GenerateLoot`'s key table.
+ *
+ * Returns: (transfer none) (nullable): the treasure key of @dungeon_type,
+ *   %NULL for an unknown type
+ */
+const gchar *
+lf_loot_generator_get_dungeon_key(
+	LfLootGenerator *self,
+	gint             dungeon_type
 );
 
 G_END_DECLS

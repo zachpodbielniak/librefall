@@ -1,0 +1,51 @@
+#+title: Item templates
+#+description: LfItemTemplateTable: FALL.EXE templates joined with the group layout and rules of item-groups.yaml
+#+authors: Zach Podbielniak
+#+categories: librefall items m3
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daggerfall addresses an item template by a pair: an item group (=LfItemGroup=, DFU =ItemGroups=) and an index inside that group.  The 288 templates themselves (name, weight, hit points, price, variants, textures) are records of the user's FALL.EXE, read by =LfItemsFile= (U3.1, [[file:../formats/items.org][formats/items.org]]).  Which template sits at which group index is not stored in FALL.EXE; Daggerfall Unity encodes it in the enum values of =ItemEnums.cs= (each enum value is the template index, the position in =Enum.GetValues()= order is the group index).  librefall keeps that layout, and the rules DFU spreads over =ItemEquipTable.cs=, =ItemHelper.cs=, =DaggerfallUnityItem.cs= and =ItemBuilder.cs=, as numbers in =data/tables/item-groups.yaml=.
+
+=lf_item_template_table_new(items, tables, error)= joins both.  The session builds one when FALL.EXE is readable and the table exists (=lf_session_get_item_templates()=); without either, the session has no item templates and degrades as the contract says (empty containers, no starting gear).
+
+* API
+
+| Function | Returns |
+|----------+---------|
+| =lf_item_template_table_new(items, tables)= | the table; =LF_ERROR_NOT_FOUND= without an "item-groups" table, =LF_ERROR_INVALID_DATA= when the layout does not fit the templates |
+| =get_items_file()= | the =LfItemsFile= |
+| =get_template(t)= | the =LfItemTemplate= of template index =t=, =NULL= out of range |
+| =lookup(group, i)= | template index of group index =i=, -1 |
+| =get_group(t, &i)= | the template's primary group and its index there |
+| =get_group_count(group)= | items in the group |
+| =get_equip_slot(t)= | the first slot the item goes to (=LF_EQUIP_SLOT_NONE= when it cannot be worn) |
+| =get_weapon_type(t)=, =get_skill(t)= | first-person animation set and trained skill of a weapon |
+
+The private header =src/items/lf-items-private.h= adds what the other item types read (equip rules with pairs and hands, shields, armor pieces, material rules, encumbrance, world-texture use, cloaks, archives, the starting gear node) and =lf_item_template_table_new_from_data(items, templates, n, data)=, the constructor behind the public one, which the tests use with synthetic templates.
+
+* Primary groups
+
+Some templates appear in several groups (plant ingredients 8 .. 17 in both plant groups, the map 287 in =maps= and =misc-items=, gold 276 in =misc-items= and =currency=).  =get_group()= returns the first group listing the template, in =LfItemGroup= order, unless =primary-groups= names another (gold is =currency=).  Items themselves remember the group they were made in.
+
+* item-groups.yaml
+
+The file starts with the mandatory provenance (DFU, MIT) and holds numbers and enum nicks only.  Sections of =data=:
+
+| Key | Content |
+|-----+---------|
+| =groups= | list of ={group: nick, templates: [...]}=; element =i= of =templates= is group index =i=.  =magic-items=, =artifacts= and =deeds= are empty: they are not addressed by template index (MAGIC.DEF, houses) |
+| =primary-groups= | ={template, group}= overrides of the primary group |
+| =equipment= | rules ={group, templates?, slot, pair?, hands?}=; without =templates= the rule covers the group.  =pair= is the second slot of paired slots (rings, bracelets, bracers, marks, crystals, amulets, cloaks); =hands= is =either=, =both=, =left-only= or =right-only= (weapons and shields; bows are =both=, DFU's =BowLeftHandWithSwitching= is off by default) |
+| =weapons= | ={templates, weapon-type, skill}=: =LfWeaponType= and =LfSkill= nicks (DFU =ConvertItemToAPIWeaponType=, =GetWeaponSkillUsed=) |
+| =shields= | ={template, armor, parts}=: classic armor bonus and covered =LfBodyPart= nicks |
+| =armor-clothing= | clothing that counts for armor values (shoes and boots) |
+| =materials= | =weight=, =value=, =condition=, =plate-armor= arrays by weapon material (iron 0 .. daedric 9); =leather-armor=, =chain-armor= |
+| =textures= | armor archives by gender, the female weapon archive offset, the body morphology offset, groups and templates whose inventory image is the world image, cloak templates |
+| =no-encumbrance= | templates that weigh nothing (DFU =hasNoEncumbrance=: transport, arrows, maps) |
+| =starting-gear= | DFU =AssignStartingGear=: spellbook, gold, shirts and trousers by gender, class weapons =[template, material]= by class index, the custom-class weapon, the archer's extras |
+
+Every template index must exist in FALL.EXE, every nick must be known and every array complete; any violation is =LF_ERROR_INVALID_DATA= naming the problem, never a partially built table.

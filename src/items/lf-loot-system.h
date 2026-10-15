@@ -33,6 +33,15 @@ G_BEGIN_DECLS
  */
 #define LF_LOOT_SYSTEM_REACH (3.2f)
 
+/**
+ * LF_LOOT_SYSTEM_DROP_LOAD_ID_BASE:
+ *
+ * Containers of items the player dropped get load ids above this (a
+ * counter that save games keep); spawned piles and corpses use the
+ * load ids of their markers and enemies.
+ */
+#define LF_LOOT_SYSTEM_DROP_LOAD_ID_BASE (G_GUINT64_CONSTANT(0xFFFE000000000000))
+
 #define LF_TYPE_LOOT_SYSTEM (lf_loot_system_get_type())
 
 G_DECLARE_FINAL_TYPE(LfLootSystem, lf_loot_system, LF, LOOT_SYSTEM, GObject)

@@ -1644,6 +1644,186 @@ test_m3_items(void)
 	cd = lf_fs_resolve_ci(df, "DFCD/DAGGER/FALL.EXE");
 	if (cd != NULL && g_strcmp0(cd, path) != 0)
 		check_fall_exe(cd);
+/* =========================================================================
+ * M3, U3.4 (items): templates, loot and starting gear over the real data
+ * ========================================================================= */
+
+/*
+ * real_item_templates:
+ * The template table over the user's FALL.EXE and the built-in
+ * item-groups table, or NULL with the test skipped while the reader
+ * (U3.1) or the table loader (U3.2) is a contract stub.
+ */
+static LfItemTemplateTable *
+real_item_templates(void)
+{
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfItemsFile) items = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *fall_exe = NULL;
+	LfItemTemplateTable *table;
+
+	vfs = lf_vfs_new(arena2);
+	fall_exe = lf_items_file_find(vfs);
+	if (fall_exe == NULL) {
+		g_test_skip("FALL.EXE not found next to ARENA2 (or the U3.1 reader is a stub)");
+		return NULL;
+	}
+	items = lf_items_file_new_from_file(fall_exe, &error);
+	if (items == NULL && g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED)) {
+		g_test_skip("the FALL.EXE reader is the M3 contract stub (U3.1)");
+		return NULL;
+	}
+	g_assert_no_error(error);
+	if (!lf_tables_has_table(lf_tables_get_default(), "item-groups")) {
+		g_test_skip("the built-in tables are not loaded yet (U3.2)");
+		return NULL;
+	}
+	table = lf_item_template_table_new(items, lf_tables_get_default(), &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(table);
+	return table;
+}
+
+/* every group index resolves to a real template; rules agree with it */
+static void
+test_m3_item_templates(void)
+{
+	g_autoptr(LfItemTemplateTable) table = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	g_autoptr(LfPlayer) player = NULL;
+	g_autoptr(GError) error = NULL;
+	gint group;
+
+	if (require_arena2() == NULL)
+		return;
+	table = real_item_templates();
+	if (table == NULL)
+		return;
+
+	for (group = LF_ITEM_GROUP_DRUGS; group <= LF_ITEM_GROUP_CURRENCY; group++) {
+		guint count;
+		guint i;
+
+		count = lf_item_template_table_get_group_count(table, (LfItemGroup)group);
+		for (i = 0; i < count; i++) {
+			const LfItemTemplate *template;
+			gint index;
+
+			index = lf_item_template_table_lookup(table, (LfItemGroup)group, (gint)i);
+			template = lf_item_template_table_get_template(table, index);
+			g_assert_nonnull(template);
+			g_assert_cmpint(template->index, ==, index);
+			g_assert_true(template->name != NULL && template->name[0] != '\0');
+		}
+	}
+	g_assert_cmpint(lf_item_template_table_get_group(table, 276, NULL), ==, LF_ITEM_GROUP_CURRENCY);
+	/* weapons and armor have weight, condition and a price in every release */
+	for (group = 0; group < 19; group++) {
+		const LfItemTemplate *template;
+
+		template = lf_item_template_table_get_template(table,
+			lf_item_template_table_lookup(table, LF_ITEM_GROUP_WEAPONS, group));
+		g_assert_cmpfloat(template->base_weight, >, 0.0);
+		g_assert_cmpint(template->base_price, >, 0);
+	}
+
+	/* the quick-start character's gear */
+	random = lf_random_new(1);
+	player = lf_player_new("Tester", NULL);
+	g_assert_true(lf_item_builder_assign_starting_gear(table, LF_ENTITY(player), 1, TRUE, random, &error));
+	g_assert_no_error(error);
+	g_assert_nonnull(lf_equip_table_get_item(lf_entity_get_equipment(LF_ENTITY(player)),
+	                                         LF_EQUIP_SLOT_RIGHT_HAND));
+	g_assert_cmpint(lf_entity_get_gold(LF_ENTITY(player)), ==, 100);
+}
+
+/* every dungeon type's treasure rolls with the built-in loot table */
+static void
+test_m3_loot(void)
+{
+	g_autoptr(LfItemTemplateTable) table = NULL;
+	g_autoptr(LfLootGenerator) generator = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	g_autoptr(GError) error = NULL;
+	gint dungeon_type;
+
+	if (require_arena2() == NULL)
+		return;
+	table = real_item_templates();
+	if (table == NULL)
+		return;
+	generator = lf_loot_generator_new(table, lf_tables_get_default(), &error);
+	g_assert_no_error(error);
+
+	random = lf_random_new(12345);
+	for (dungeon_type = 0; dungeon_type < 19; dungeon_type++) {
+		g_autoptr(LfItemCollection) items = NULL;
+		guint i;
+
+		items = lf_item_collection_new();
+		lf_loot_generator_generate_treasure(generator, dungeon_type, 10, random, items);
+		for (i = 0; i < lf_item_collection_get_count(items); i++) {
+			g_autofree gchar *name = NULL;
+
+			name = lf_item_get_name(lf_item_collection_get_item(items, i));
+			g_assert_true(name != NULL && name[0] != '\0');
+		}
+	}
+}
+
+/* a new game in Privateer's Hold: item templates, treasure piles, looting */
+static void
+test_m3_privateers_hold_loot(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(GError) error = NULL;
+	LfLootSystem *loot;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 1, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	if (lf_session_get_item_templates(session) == NULL) {
+		g_test_skip("no item templates (FALL.EXE reader U3.1 or tables U3.2 not landed)");
+		return;
+	}
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+
+	loot = lf_session_get_loot(session);
+	g_printerr("# Privateer's Hold: %u treasure piles\n", lf_loot_system_get_count(loot));
+	for (i = 0; i < lf_loot_system_get_count(loot); i++) {
+		LfContainer *pile;
+		gint archive;
+
+		pile = lf_loot_system_get_container(loot, i);
+		lf_container_get_texture(pile, &archive, NULL);
+		g_assert_cmpint(archive, ==, 216);
+		g_assert_true(lf_container_is_generated(pile));
+	}
+	if (lf_loot_system_get_count(loot) > 0) {
+		LfEntity *player;
+		gint gold;
+		guint before;
+
+		player = LF_ENTITY(lf_session_get_player(session));
+		gold = lf_entity_get_gold(player);
+		before = lf_item_collection_get_count(lf_entity_get_items(player));
+		lf_loot_system_take_all(loot, lf_loot_system_get_container(loot, 0));
+		g_assert_true(lf_entity_get_gold(player) > gold ||
+		              lf_item_collection_get_count(lf_entity_get_items(player)) > before);
+	}
 }
 
 gint
@@ -1687,6 +1867,9 @@ main(
 	g_test_add_func("/arena2/m3/monsters", test_m3_monsters);
 	g_test_add_func("/arena2/m3/items", test_m3_items);
 	g_test_add_func("/arena2/rules/careers", test_rules_careers);
+	g_test_add_func("/arena2/m3/item-templates", test_m3_item_templates);
+	g_test_add_func("/arena2/m3/loot", test_m3_loot);
+	g_test_add_func("/arena2/m3/privateers-hold-loot", test_m3_privateers_hold_loot);
 
 	return g_test_run();
 }

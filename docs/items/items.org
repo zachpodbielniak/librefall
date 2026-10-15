@@ -1,0 +1,78 @@
+#+title: Items
+#+description: LfItem (materials, condition, value, weight, names, images, state) and the item builder (random items, starting gear)
+#+authors: Zach Podbielniak
+#+categories: librefall items m3
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* LfItem
+
+An =LfItem= is one item or one stack: its template (group, group index, template index), material, condition and maximum condition, stack size, dye colour, shape variant, message (book id, painting seed), value of one item, weight of one item, inventory image and a =uid=.  It ports the M3 parts of DFU's =DaggerfallUnityItem= and =ItemBuilder=.
+
+** uids
+
+Every new item takes the next value of a process-wide counter.  =lf_item_set_uid()= (save games) also pushes the counter past the restored uid, so items made after a load never collide with loaded ones.  Equip tables and save games refer to items by uid.
+
+** Constructors
+
+| Function | DFU | Result |
+|----------+-----+--------|
+| =lf_item_new(templates, group, i)= | =CreateItem= / =SetItem= | the template's values, full condition, one item, no material (-1); =LF_ERROR_NOT_FOUND= for a group index without template |
+| =lf_item_new_gold(templates, n)= | =CreateGoldPieces= | a currency stack of =n= pieces worth 1 each |
+| =lf_item_new_weapon(templates, i, material)= | =CreateWeapon= | the material applied (below); arrows get no material and no condition; =LF_ERROR_INVALID_DATA= for a material outside 0 .. 9 |
+| =lf_item_new_armor(templates, i, material)= | =CreateArmor= | male human image, the material applied, variant 0 clamped by material; =LF_ERROR_INVALID_DATA= for an unknown armor material |
+| =lf_item_new_from_state(templates, state)= | =FromItemData= | the saved item with its uid |
+
+** Materials
+
+Weapon materials are DFU =WeaponMaterialTypes= (iron 0 .. daedric 9); armor materials DFU =ArmorMaterialTypes= (leather 0x000, chain 0x100 and 0x103, plate 0x200 + weapon material).  Applying a metal (=SetItemPropertiesByMaterial=): value times =3 * value[m]=; weight in quarter kilograms =round_half_even(int(w * 4) * weight[m] / 4) / 4=; maximum condition times =condition[m] / 4= (integer); condition full.  Leather armor weighs =int(int(w * 4) / 2) / 4= (DFU's integer halving); chain doubles the price (only plain chain 0x100, as DFU).  Dyes follow the material (iron 15, steel 16, silver .. daedric 18 .. 25; leather and chain unchanged, 18).  The multipliers live in =item-groups.yaml= (=materials=).
+
+** Derived values
+
+| Getter | Rule |
+|--------+------|
+| =get_name()= | the FALL.EXE template name; weapons (not arrows) with a material get the material in front ("Iron Dagger"), armor too except helms and shields (classic behaviour); plant ingredients 8 .. 17 get "(northern)" or "(southern)"; gold "N Gold pieces" |
+| =get_weight()= | stack times the weight of one item; transport, arrows and maps weigh nothing |
+| =get_value()= | value of one item |
+| =get_armor_value()= | shields: their bonus (1 .. 4, material does not matter); leather 3, chain 6, plate by metal (7 .. 21); shoes and boots count as leather; anything else 0 |
+| =get_inventory_texture()= | useless items, ingredients, arrows, religious and misc items show their world image; items with variants count from the template's first record (cloaks skip their interior image); else the item's player image (armor 245/249 + body, weapons one archive lower for women) |
+| =get_equip_slot()=, =get_weapon_type()=, =is_two_handed()=, =is_shield()=, =is_weapon()= | from the template table; enchanted weapons use the magic animation set |
+| =is_stackable_with(other)= | same template, group, material and message, neither enchanted, and =lf_formulas_is_item_stackable()= (U3.2: gold, arrows, ingredients, potions, books, oil) for both |
+
+** Variants
+
+=lf_item_set_variant()= is DFU =SetVariant=: out-of-range values are ignored; cuirass and pauldrons are 0 in leather, 4 in chain and 1 .. 3 in plate; greaves 0 .. 1 in leather, 6 in chain, 2 .. 5 in plate; gauntlets 0 or 1; boots 0 or 1 .. 2.  =lf_item_randomize_armor_variant()= (private) is DFU =RandomizeArmorVariant=.
+
+** Enchantments (placeholder)
+
+=lf_item_add_enchantment(type, param)= records a classic enchantment (DFU =EnchantmentTypes=), =is_enchanted=, =get_enchantment_count=, =get_enchantment= read them.  M3 never applies them; enchanted items do not stack and use the magic weapon animation.  M5 (magic) gives them effects.
+
+** State
+
+=lf_item_save_state()= is an =a{sv}=: ="uid"= (=t=), ="template"=, ="group"=, ="group-index"=, ="material"=, ="condition"=, ="max-condition"=, ="stack"=, ="dye"=, ="variant"=, ="message"=, ="value"=, ="archive"=, ="record"= (=i=), ="weight"= (=d=, kilograms of one item) and ="enchantments"= (=a(ii)=).  Value and weight are stored (as DFU stores them) so items keep what they were made with.  =lf_item_new_from_state()= checks every field first: the template must be that group index of these templates, the stack at least 1, the condition within 0 .. maximum, the weight finite; otherwise =LF_ERROR_INVALID_DATA=.
+
+* The item builder (=lf-item-builder.h=)
+
+Random items in DFU's order of random draws, all from the caller's =LfRandom=:
+
+| Function | DFU |
+|----------+-----|
+| =lf_item_builder_create_weapon(t, material, gender, random)= | =CreateWeapon= by template; arrows come in a stack of 1 .. 20 |
+| =lf_item_builder_create_armor(t, material, gender, random)= | =CreateArmor= with a random variant |
+| =lf_item_builder_create_random_weapon(level, gender, random)= | =CreateRandomWeapon=: the piece, then =lf_formulas_random_weapon_material()= |
+| =lf_item_builder_create_random_armor(level, gender, random)= | =CreateRandomArmor=: the piece, then =lf_formulas_random_armor_material()=, variant 0 |
+| =lf_item_builder_create_random_clothing(gender, random)= | =CreateRandomClothing=: piece, dye 0 .. 9, variant |
+| =lf_item_builder_create_random_from_group(group, random)= | =CreateRandomGem=, =Jewellery=, =ReligiousItem=, =Drug=, =Ingredient(group)= |
+| =lf_item_builder_create_random_book(random)= | =CreateRandomBook= without a title (see [[file:00_index.org][what waits]]) |
+
+** Starting gear
+
+=lf_item_builder_assign_starting_gear(templates, entity, class_index, equip_weapon, random)= is DFU =ItemHelper.AssignStartingGear= for the quick-start character (StartGameBehaviour):
+
+1. a spellbook (misc items, template 132);
+2. a short shirt (variant 0, random dye) and casual trousers (random variant, drawn twice as DFU does) for the entity's gender, both worn;
+3. the class weapon of =starting-gear.class-weapons= (class 0 .. 17 of CLASSnn.CFG; =-1= for a custom class: an iron longsword); the archer (class 13) also gets a steel battle axe and 24 arrows;
+4. 100 gold added to the entity's gold.
+
+DFU leaves the weapon in the pack; with =equip_weapon= the weapon is also put in the right hand.  Everything is built before anything is added: a broken =starting-gear= table is =LF_ERROR_INVALID_DATA= (or =LF_ERROR_NOT_FOUND= for a template outside its group) and leaves the entity untouched.  =lf_player_new_quick()= (U3.3) is the intended caller, with the class index of =start.quick-class= (resolved with =lf_class_file_find_class()=).
