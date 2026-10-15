@@ -18,7 +18,8 @@
 
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
-	"arena2", "video", "camera", "world", "audio", "mods", NULL
+	"arena2", "video", "camera", "controls", "world", "start", "audio", "ui",
+	"mods", "debug", NULL
 };
 
 enum {
@@ -44,21 +45,47 @@ enum {
 	PROP_CAMERA_MOUSE_SENSITIVITY,
 	PROP_CAMERA_INVERT_Y,
 
+	/* controls: */
+	PROP_CONTROLS_HEAD_BOBBING,
+	PROP_CONTROLS_TOGGLE_SNEAK,
+
 	/* world: */
 	PROP_WORLD_START_LOCATION,
 	PROP_WORLD_START_REGION,
 	PROP_WORLD_VIEW_DISTANCE,
 	PROP_WORLD_TIME_SCALE,
 
+	/* start: */
+	PROP_START_CELL_X,
+	PROP_START_CELL_Y,
+	PROP_START_IN_DUNGEON,
+	PROP_START_LOCATION,
+	PROP_START_QUICK_CHARACTER,
+	PROP_START_QUICK_CLASS,
+	PROP_START_SKIP_INTRO,
+	PROP_START_SKIP_CHARGEN,
+	PROP_START_TUTORIAL,
+
 	/* audio: */
 	PROP_AUDIO_MASTER_VOLUME,
 	PROP_AUDIO_MUSIC_VOLUME,
 	PROP_AUDIO_SFX_VOLUME,
 
+	/* ui: */
+	PROP_UI_SKIN,
+	PROP_UI_SCALE,
+	PROP_UI_CROSSHAIR,
+
 	/* mods: */
 	PROP_MODS_ENABLED,
 	PROP_MODS_SEARCH_PATHS,
 	PROP_MODS_DISABLED,
+
+	/* debug: */
+	PROP_DEBUG_SEED,
+	PROP_DEBUG_FIXED_DT,
+	PROP_DEBUG_GOD_MODE,
+	PROP_DEBUG_NOCLIP,
 
 	N_PROPS
 };
@@ -81,7 +108,12 @@ static const DefaultBinding default_bindings[] = {
 	{ "jump",               { "Space", NULL } },
 	{ "crouch",             { "C", NULL } },
 	{ "run",                { "LeftShift", NULL } },
+	{ "sneak",              { "LeftControl", NULL } },
 	{ "activate",           { "E", NULL } },
+	{ "mode-steal",         { "F1", NULL } },
+	{ "mode-grab",          { "F2", NULL } },
+	{ "mode-info",          { "F3", NULL } },
+	{ "mode-talk",          { "F4", NULL } },
 	{ "toggle-camera",      { "F5", NULL } },
 	{ "toggle-free-camera", { "F6", NULL } },
 	{ "travel-map",         { "V", NULL } },
@@ -643,6 +675,22 @@ lf_config_class_init(LfConfigClass *klass)
 		"Invert vertical mouse look", FALSE, RW_FLAGS);
 
 	/**
+	 * LfConfig:controls-head-bobbing:
+	 *
+	 * Bob the first-person view while walking.
+	 */
+	properties[PROP_CONTROLS_HEAD_BOBBING] = g_param_spec_boolean("controls-head-bobbing", NULL,
+		"Bob the first-person view while walking", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:controls-toggle-sneak:
+	 *
+	 * The sneak key toggles sneaking instead of being held.
+	 */
+	properties[PROP_CONTROLS_TOGGLE_SNEAK] = g_param_spec_boolean("controls-toggle-sneak", NULL,
+		"The sneak key toggles sneaking instead of being held", FALSE, RW_FLAGS);
+
+	/**
 	 * LfConfig:world-start-location:
 	 *
 	 * Location to start at.
@@ -678,6 +726,87 @@ lf_config_class_init(LfConfigClass *klass)
 		"Game seconds that pass per real second", 0.0, 1000.0, 12.0, RW_FLAGS);
 
 	/**
+	 * LfConfig:start-cell-x:
+	 *
+	 * New game start map pixel X (Daggerfall Unity StartCellX).
+	 */
+	properties[PROP_START_CELL_X] = g_param_spec_int("start-cell-x", NULL,
+		"New game start world map pixel X (109,158 is Privateer's Hold)",
+		0, 999, 109, RW_FLAGS);
+
+	/**
+	 * LfConfig:start-cell-y:
+	 *
+	 * New game start map pixel Y (Daggerfall Unity StartCellY).
+	 */
+	properties[PROP_START_CELL_Y] = g_param_spec_int("start-cell-y", NULL,
+		"New game start world map pixel Y", 0, 499, 158, RW_FLAGS);
+
+	/**
+	 * LfConfig:start-in-dungeon:
+	 *
+	 * Start inside the start location's dungeon when it has one.
+	 */
+	properties[PROP_START_IN_DUNGEON] = g_param_spec_boolean("start-in-dungeon", NULL,
+		"Start a new game inside the start location's dungeon when it has one",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:start-location:
+	 *
+	 * New game start location by name; overrides the start cell.
+	 */
+	properties[PROP_START_LOCATION] = g_param_spec_string("start-location", NULL,
+		"New game start location by name, overriding start.cell-x/y "
+		"(region from world.start-region; null: use the cell)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:start-quick-character:
+	 *
+	 * Skip character creation with a quick-start character.
+	 */
+	properties[PROP_START_QUICK_CHARACTER] = g_param_spec_boolean("start-quick-character", NULL,
+		"Skip character creation with a quick-start character", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:start-quick-class:
+	 *
+	 * Class of the quick-start character.
+	 */
+	properties[PROP_START_QUICK_CLASS] = g_param_spec_string("start-quick-class", NULL,
+		"Class of the quick-start character: a class name from CLASS*.CFG "
+		"(Mage, Spellsword, Battlemage, Sorcerer, Healer, Nightblade, Bard, Burglar, "
+		"Rogue, Acrobat, Thief, Assassin, Monk, Archer, Ranger, Barbarian, Warrior, Knight)",
+		"Spellsword", RW_FLAGS);
+
+	/**
+	 * LfConfig:start-skip-intro:
+	 *
+	 * Skip the intro video and title screen.
+	 */
+	properties[PROP_START_SKIP_INTRO] = g_param_spec_boolean("start-skip-intro", NULL,
+		"Skip the intro video and title screen (they arrive in M4 and M9)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:start-skip-chargen:
+	 *
+	 * Skip character creation.
+	 */
+	properties[PROP_START_SKIP_CHARGEN] = g_param_spec_boolean("start-skip-chargen", NULL,
+		"Skip character creation (full creation arrives in M4)", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:start-tutorial:
+	 *
+	 * Start the tutorial quest with a new game.
+	 */
+	properties[PROP_START_TUTORIAL] = g_param_spec_boolean("start-tutorial", NULL,
+		"Start the tutorial quest with a new game (quests arrive in M7)",
+		TRUE, RW_FLAGS);
+
+	/**
 	 * LfConfig:audio-master-volume:
 	 *
 	 * Master volume.
@@ -700,6 +829,32 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_AUDIO_SFX_VOLUME] = g_param_spec_double("audio-sfx-volume", NULL,
 		"Sound effect volume", 0.0, 1.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-skin:
+	 *
+	 * UI skin.
+	 */
+	properties[PROP_UI_SKIN] = g_param_spec_enum("ui-skin", NULL,
+		"UI skin: classic (Daggerfall's art, 320x200) or modern (libregnum theme)",
+		LF_TYPE_UI_SKIN_KIND, LF_UI_SKIN_KIND_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-scale:
+	 *
+	 * UI scale factor; 0 picks the largest that fits.
+	 */
+	properties[PROP_UI_SCALE] = g_param_spec_int("ui-scale", NULL,
+		"UI scale factor (0: the largest whole factor that fits the window)",
+		0, 16, 0, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-crosshair:
+	 *
+	 * Draw a crosshair in the middle of the view.
+	 */
+	properties[PROP_UI_CROSSHAIR] = g_param_spec_boolean("ui-crosshair", NULL,
+		"Draw a crosshair in the middle of the view", TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:mods-enabled:
@@ -725,6 +880,40 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_MODS_DISABLED] = g_param_spec_boxed("mods-disabled", NULL,
 		"Mod ids that are never loaded", G_TYPE_STRV, RW_FLAGS);
+
+	/**
+	 * LfConfig:debug-seed:
+	 *
+	 * Seed of the session's random source.
+	 */
+	properties[PROP_DEBUG_SEED] = g_param_spec_int("debug-seed", NULL,
+		"Seed of the simulation's random source (0: seed from the clock)",
+		0, G_MAXINT, 0, RW_FLAGS);
+
+	/**
+	 * LfConfig:debug-fixed-dt:
+	 *
+	 * Fixed simulation tick in seconds.
+	 */
+	properties[PROP_DEBUG_FIXED_DT] = g_param_spec_double("debug-fixed-dt", NULL,
+		"Fixed simulation tick in seconds, for reproducible runs (0: follow the frame time)",
+		0.0, 1.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:debug-god-mode:
+	 *
+	 * The player takes no damage.
+	 */
+	properties[PROP_DEBUG_GOD_MODE] = g_param_spec_boolean("debug-god-mode", NULL,
+		"The player takes no damage", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:debug-noclip:
+	 *
+	 * The player flies through walls.
+	 */
+	properties[PROP_DEBUG_NOCLIP] = g_param_spec_boolean("debug-noclip", NULL,
+		"The player flies through walls and ignores gravity", FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }

@@ -22,13 +22,31 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =camera.shoulder-offset= | number | =0.59999999999999998= | -3 .. 3 | Third-person sideways offset in meters (negative: left shoulder) |
 | =camera.mouse-sensitivity= | number | =0.14999999999999999= | 0.01 .. 5 | Mouse look sensitivity in degrees per pixel |
 | =camera.invert-y= | boolean | =false= |  | Invert vertical mouse look |
+| =controls.head-bobbing= | boolean | =true= |  | Bob the first-person view while walking |
+| =controls.toggle-sneak= | boolean | =false= |  | The sneak key toggles sneaking instead of being held |
 | =world.start-location= | string | ="Daggerfall"= |  | Location to start at (e.g. "Daggerfall", "Privateer's Hold") |
 | =world.start-region= | string | =null= |  | Region used to disambiguate the start location (null: any) |
 | =world.view-distance= | integer | =2= | 1 .. 10 | Streamed terrain radius around the player in world map pixels |
 | =world.time-scale= | number | =12= | 0 .. 1000 | Game seconds that pass per real second |
+| =start.cell-x= | integer | =109= | 0 .. 999 | New game start world map pixel X (109,158 is Privateer's Hold) |
+| =start.cell-y= | integer | =158= | 0 .. 499 | New game start world map pixel Y |
+| =start.in-dungeon= | boolean | =true= |  | Start a new game inside the start location's dungeon when it has one |
+| =start.location= | string | =null= |  | New game start location by name, overriding start.cell-x/y (region from world.start-region; null: use the cell) |
+| =start.quick-character= | boolean | =true= |  | Skip character creation with a quick-start character |
+| =start.quick-class= | string | ="Spellsword"= |  | Class of the quick-start character: a class name from CLASS*.CFG (Mage, Spellsword, Battlemage, Sorcerer, Healer, Nightblade, Bard, Burglar, Rogue, Acrobat, Thief, Assassin, Monk, Archer, Ranger, Barbarian, Warrior, Knight) |
+| =start.skip-intro= | boolean | =true= |  | Skip the intro video and title screen (they arrive in M4 and M9) |
+| =start.skip-chargen= | boolean | =true= |  | Skip character creation (full creation arrives in M4) |
+| =start.tutorial= | boolean | =true= |  | Start the tutorial quest with a new game (quests arrive in M7) |
 | =audio.master-volume= | number | =1= | 0 .. 1 | Master volume |
 | =audio.music-volume= | number | =0.69999999999999996= | 0 .. 1 | Music volume |
 | =audio.sfx-volume= | number | =1= | 0 .. 1 | Sound effect volume |
+| =ui.skin= | enum | =classic= | classic, modern | UI skin: classic (Daggerfall's art, 320x200) or modern (libregnum theme) |
+| =ui.scale= | integer | =0= | 0 .. 16 | UI scale factor (0: the largest whole factor that fits the window) |
+| =ui.crosshair= | boolean | =true= |  | Draw a crosshair in the middle of the view |
 | =mods.enabled= | boolean | =true= |  | Load mods at startup |
 | =mods.search-paths= | list of strings | =[]= |  | Extra mod directories (searched after $XDG_DATA_HOME/librefall/mods) |
 | =mods.disabled= | list of strings | =[]= |  | Mod ids that are never loaded |
+| =debug.seed= | integer | =0= | 0 .. 2147483647 | Seed of the simulation's random source (0: seed from the clock) |
+| =debug.fixed-dt= | number | =0= | 0 .. 1 | Fixed simulation tick in seconds, for reproducible runs (0: follow the frame time) |
+| =debug.god-mode= | boolean | =false= |  | The player takes no damage |
+| =debug.noclip= | boolean | =false= |  | The player flies through walls and ignores gravity |

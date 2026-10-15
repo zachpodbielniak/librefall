@@ -1,0 +1,256 @@
+/*
+ * lf-ui-skin.h - how UI frames look: the classic and modern skins
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M2 contract (U2.0); the classic skin is U2.7, the modern skin M10.
+ * See docs/design/m2-contract.org.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_UI_SKIN_H
+#define LF_UI_SKIN_H
+
+#include <glib-object.h>
+#include "lf-types.h"
+#include "lf-enums.h"
+#include "assets/lf-assets.h"
+#include "ui/lf-ui-frame.h"
+
+G_BEGIN_DECLS
+
+#define LF_TYPE_UI_SKIN (lf_ui_skin_get_type())
+
+G_DECLARE_INTERFACE(LfUiSkin, lf_ui_skin, LF, UI_SKIN, GObject)
+
+/**
+ * LfUiSkinInterface:
+ * @parent_iface: the parent interface
+ * @get_kind: which #LfUiSkinKind the skin implements
+ * @load: loads fonts and art (needs a graphics context for uploads)
+ * @release_gpu: frees every GPU resource; @load may run again later
+ * @get_canvas: the virtual canvas for a screen size: its size and the
+ *   factor from virtual units to screen pixels (`ui.scale`, 0 = auto)
+ * @begin: starts drawing a UI pass at the given screen size
+ * @end: ends the UI pass
+ * @draw_texture: draws a texture source ("classic:FILE.IMG#x,y,w,h",
+ *   "cif:FILE.CIF/record/frame", "mod:path.png") into a rectangle with
+ *   a tint (RGBA 0..1)
+ * @draw_text: draws text with a font id ("FONT0003.FNT" in the classic
+ *   skin) at a rectangle with justification and colour
+ * @measure_text: measures text in a font, virtual units
+ * @draw_fill: fills a rectangle with a colour (frame backgrounds,
+ *   status bars)
+ *
+ * The drawing backend of the UI.  #LfUiFrame subclasses draw only
+ * through these calls, so a skin switch (`ui.skin`, at runtime) changes
+ * every window and addon at once.  All rectangles are virtual canvas
+ * units.
+ */
+struct _LfUiSkinInterface {
+	GTypeInterface parent_iface;
+
+	LfUiSkinKind (*get_kind)     (LfUiSkin        *self);
+	gboolean     (*load)         (LfUiSkin        *self,
+	                              LfAssets        *assets,
+	                              GError         **error);
+	void         (*release_gpu)  (LfUiSkin        *self);
+	void         (*get_canvas)   (LfUiSkin        *self,
+	                              gint             screen_width,
+	                              gint             screen_height,
+	                              gfloat          *out_width,
+	                              gfloat          *out_height,
+	                              gfloat          *out_scale);
+	void         (*begin)        (LfUiSkin        *self,
+	                              gint             screen_width,
+	                              gint             screen_height);
+	void         (*end)          (LfUiSkin        *self);
+	void         (*draw_texture) (LfUiSkin        *self,
+	                              const gchar     *source,
+	                              const LfUiRect  *rect,
+	                              const gfloat    *tint);
+	void         (*draw_text)    (LfUiSkin        *self,
+	                              const gchar     *font,
+	                              const gchar     *text,
+	                              const LfUiRect  *rect,
+	                              LfUiJustify      justify,
+	                              const gfloat    *color);
+	gboolean     (*measure_text) (LfUiSkin        *self,
+	                              const gchar     *font,
+	                              const gchar     *text,
+	                              gfloat          *out_width,
+	                              gfloat          *out_height);
+	void         (*draw_fill)    (LfUiSkin        *self,
+	                              const LfUiRect  *rect,
+	                              const gfloat    *color);
+};
+
+/**
+ * LfUiSkin:
+ *
+ * Interface implemented by the classic skin (Daggerfall's 320x200
+ * canvas, FNT fonts through graylib's `grl_font_new_from_image`, IMG and
+ * CIF art) and the modern skin (libregnum `LrgTheme`, native
+ * resolution).  Presentation side only; single-threaded.
+ */
+
+/**
+ * lf_ui_skin_new:
+ * @kind: the skin wanted
+ * @error: return location for a #GError
+ *
+ * Creates the built-in skin of @kind (not loaded yet).
+ *
+ * Returns: (transfer full) (nullable): the skin, or %NULL when @kind is
+ *   not available in this build
+ */
+LfUiSkin *
+lf_ui_skin_new(
+	LfUiSkinKind   kind,
+	GError       **error
+);
+
+/**
+ * lf_ui_skin_get_kind:
+ * @self: an #LfUiSkin
+ *
+ * Returns: the skin's kind
+ */
+LfUiSkinKind
+lf_ui_skin_get_kind(LfUiSkin *self);
+
+/**
+ * lf_ui_skin_load:
+ * @self: an #LfUiSkin
+ * @assets: the asset store (fonts, palettes, art)
+ * @error: return location for a #GError
+ *
+ * Returns: %TRUE when the skin is ready to draw
+ */
+gboolean
+lf_ui_skin_load(
+	LfUiSkin  *self,
+	LfAssets  *assets,
+	GError   **error
+);
+
+/**
+ * lf_ui_skin_release_gpu:
+ * @self: an #LfUiSkin
+ */
+void
+lf_ui_skin_release_gpu(LfUiSkin *self);
+
+/**
+ * lf_ui_skin_get_canvas:
+ * @self: an #LfUiSkin
+ * @screen_width: window width in pixels
+ * @screen_height: window height in pixels
+ * @out_width: (out): virtual canvas width
+ * @out_height: (out): virtual canvas height
+ * @out_scale: (out): screen pixels per virtual unit
+ */
+void
+lf_ui_skin_get_canvas(
+	LfUiSkin *self,
+	gint      screen_width,
+	gint      screen_height,
+	gfloat   *out_width,
+	gfloat   *out_height,
+	gfloat   *out_scale
+);
+
+/**
+ * lf_ui_skin_begin:
+ * @self: an #LfUiSkin
+ * @screen_width: window width in pixels
+ * @screen_height: window height in pixels
+ */
+void
+lf_ui_skin_begin(
+	LfUiSkin *self,
+	gint      screen_width,
+	gint      screen_height
+);
+
+/**
+ * lf_ui_skin_end:
+ * @self: an #LfUiSkin
+ */
+void
+lf_ui_skin_end(LfUiSkin *self);
+
+/**
+ * lf_ui_skin_draw_texture:
+ * @self: an #LfUiSkin
+ * @source: texture source specification (see #LfUiTexture)
+ * @rect: destination rectangle
+ * @tint: (array fixed-size=4) (nullable): RGBA tint, %NULL for white
+ */
+void
+lf_ui_skin_draw_texture(
+	LfUiSkin       *self,
+	const gchar    *source,
+	const LfUiRect *rect,
+	const gfloat   *tint
+);
+
+/**
+ * lf_ui_skin_draw_text:
+ * @self: an #LfUiSkin
+ * @font: (nullable): font id, %NULL for the skin's default font
+ * @text: UTF-8 text
+ * @rect: destination rectangle
+ * @justify: horizontal alignment within @rect
+ * @color: (array fixed-size=4) (nullable): RGBA colour, %NULL for the
+ *   skin's default
+ */
+void
+lf_ui_skin_draw_text(
+	LfUiSkin       *self,
+	const gchar    *font,
+	const gchar    *text,
+	const LfUiRect *rect,
+	LfUiJustify     justify,
+	const gfloat   *color
+);
+
+/**
+ * lf_ui_skin_measure_text:
+ * @self: an #LfUiSkin
+ * @font: (nullable): font id, %NULL for the default font
+ * @text: UTF-8 text
+ * @out_width: (out) (optional): width, virtual units
+ * @out_height: (out) (optional): height, virtual units
+ *
+ * Returns: %FALSE when the font is unknown or not loaded
+ */
+gboolean
+lf_ui_skin_measure_text(
+	LfUiSkin    *self,
+	const gchar *font,
+	const gchar *text,
+	gfloat      *out_width,
+	gfloat      *out_height
+);
+
+/**
+ * lf_ui_skin_draw_fill:
+ * @self: an #LfUiSkin
+ * @rect: rectangle
+ * @color: (array fixed-size=4): RGBA colour
+ */
+void
+lf_ui_skin_draw_fill(
+	LfUiSkin       *self,
+	const LfUiRect *rect,
+	const gfloat   *color
+);
+
+G_END_DECLS
+
+#endif /* LF_UI_SKIN_H */

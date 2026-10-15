@@ -784,3 +784,49 @@ lf_game_run(
 	}
 	return TRUE;
 }
+
+/* --- M2 contract stubs (U2.0); implemented by U2.4 --- */
+
+/*
+ * lf_game_new_for_session:
+ * Stub: presenting a session lands with U2.4.  Returns NULL so callers
+ * report "not implemented" instead of opening an empty window.
+ */
+LfGame *
+lf_game_new_for_session(
+	LfConfig    *config,
+	LfHookBus   *hooks,
+	LfSession   *session,
+	const gchar *title
+){
+	g_return_val_if_fail(LF_IS_CONFIG(config), NULL);
+	g_return_val_if_fail(LF_IS_HOOK_BUS(hooks), NULL);
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+
+	(void)title;
+	return NULL;
+}
+
+/*
+ * lf_game_get_session:
+ * Stub: viewer games have no session.
+ */
+LfSession *
+lf_game_get_session(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+
+	return NULL;
+}
+
+/*
+ * lf_game_get_ui:
+ * Stub: no UI manager until U2.4/U2.7.
+ */
+LfUiManager *
+lf_game_get_ui(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+
+	return NULL;
+}

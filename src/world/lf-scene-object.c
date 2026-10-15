@@ -1,0 +1,339 @@
+/*
+ * lf-scene-object.c - movable and activatable models split from the static batch
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * A plain data holder, complete in the M2 contract (U2.0) so the
+ * physics, world and interaction units can build fixtures without
+ * waiting for the builders (U2.2) that create these from blocks.
+ */
+
+#include "librefall.h"
+
+#include <string.h>
+
+/* FNV-1a 64-bit parameters */
+#define LF_FNV64_OFFSET (G_GUINT64_CONSTANT(0xcbf29ce484222325))
+#define LF_FNV64_PRIME  (G_GUINT64_CONSTANT(0x100000001b3))
+
+struct _LfSceneObject {
+	GObject              parent_instance;
+
+	LfSceneObjectKind    kind;
+	guint32              model_id;
+	guint64              load_id;
+	LfTransform          transform;
+	LfTransform          start_transform;
+	gfloat               bounds_min[3];
+	gfloat               bounds_max[3];
+	LfCollisionGeometry *collision;    /* owned, nullable */
+	LfSceneObjectAction  action;
+	LfSceneObjectDoor    door;
+	LfBuildingKey        building;
+	gboolean             has_action;
+	gboolean             has_door;
+	gboolean             has_building;
+	gboolean             open;
+};
+
+G_DEFINE_FINAL_TYPE(LfSceneObject, lf_scene_object, G_TYPE_OBJECT)
+
+static void
+lf_scene_object_dispose(GObject *object)
+{
+	LfSceneObject *self;
+
+	self = LF_SCENE_OBJECT(object);
+	g_clear_object(&self->collision);
+
+	G_OBJECT_CLASS(lf_scene_object_parent_class)->dispose(object);
+}
+
+static void
+lf_scene_object_class_init(LfSceneObjectClass *klass)
+{
+	G_OBJECT_CLASS(klass)->dispose = lf_scene_object_dispose;
+}
+
+static void
+lf_scene_object_init(LfSceneObject *self)
+{
+	lf_transform_identity(&self->transform);
+	lf_transform_identity(&self->start_transform);
+}
+
+/* feeds @n bytes into a running FNV-1a 64 hash */
+static guint64
+fnv1a64(
+	guint64       hash,
+	const guint8 *bytes,
+	gsize         n
+){
+	gsize i;
+
+	for (i = 0; i < n; i++) {
+		hash ^= (guint64)bytes[i];
+		hash *= LF_FNV64_PRIME;
+	}
+	return hash;
+}
+
+/* feeds a 32-bit value little-endian, independent of the host order */
+static guint64
+fnv1a64_u32(
+	guint64 hash,
+	guint32 value
+){
+	guint8 bytes[4];
+
+	bytes[0] = (guint8)(value & 0xffu);
+	bytes[1] = (guint8)((value >> 8) & 0xffu);
+	bytes[2] = (guint8)((value >> 16) & 0xffu);
+	bytes[3] = (guint8)((value >> 24) & 0xffu);
+	return fnv1a64(hash, bytes, sizeof(bytes));
+}
+
+LfSceneObject *
+lf_scene_object_new(
+	LfSceneObjectKind  kind,
+	guint32            model_id,
+	guint64            load_id,
+	const LfTransform *transform
+){
+	LfSceneObject *self;
+
+	g_return_val_if_fail(transform != NULL, NULL);
+
+	self = (LfSceneObject *)g_object_new(LF_TYPE_SCENE_OBJECT, NULL);
+	self->kind = kind;
+	self->model_id = model_id;
+	self->load_id = load_id;
+	self->transform = *transform;
+	self->start_transform = *transform;
+	return self;
+}
+
+/*
+ * lf_scene_object_make_load_id:
+ * Saves (M3) persist these ids, so this is frozen: uppercase ASCII
+ * name bytes, then the record index and object offset as
+ * little-endian 32-bit values, FNV-1a 64.  Zero is reserved for "none".
+ */
+guint64
+lf_scene_object_make_load_id(
+	const gchar *block_name,
+	guint        record_index,
+	guint32      object_offset
+){
+	guint64 hash;
+	gsize i;
+
+	g_return_val_if_fail(block_name != NULL, LF_SCENE_OBJECT_LOAD_ID_NONE);
+
+	hash = LF_FNV64_OFFSET;
+	for (i = 0; block_name[i] != '\0'; i++) {
+		guint8 c;
+
+		c = (guint8)g_ascii_toupper(block_name[i]);
+		hash = fnv1a64(hash, &c, 1);
+	}
+	hash = fnv1a64_u32(hash, (guint32)record_index);
+	hash = fnv1a64_u32(hash, object_offset);
+
+	return hash == LF_SCENE_OBJECT_LOAD_ID_NONE ? G_GUINT64_CONSTANT(1) : hash;
+}
+
+LfSceneObjectKind
+lf_scene_object_get_kind(LfSceneObject *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE_OBJECT(self), LF_SCENE_OBJECT_KIND_ACTION);
+
+	return self->kind;
+}
+
+guint32
+lf_scene_object_get_model_id(LfSceneObject *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE_OBJECT(self), 0);
+
+	return self->model_id;
+}
+
+guint64
+lf_scene_object_get_load_id(LfSceneObject *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE_OBJECT(self), LF_SCENE_OBJECT_LOAD_ID_NONE);
+
+	return self->load_id;
+}
+
+void
+lf_scene_object_get_transform(
+	LfSceneObject *self,
+	LfTransform   *out
+){
+	g_return_if_fail(LF_IS_SCENE_OBJECT(self));
+	g_return_if_fail(out != NULL);
+
+	*out = self->transform;
+}
+
+void
+lf_scene_object_set_transform(
+	LfSceneObject     *self,
+	const LfTransform *transform
+){
+	g_return_if_fail(LF_IS_SCENE_OBJECT(self));
+	g_return_if_fail(transform != NULL);
+
+	self->transform = *transform;
+}
+
+void
+lf_scene_object_get_start_transform(
+	LfSceneObject *self,
+	LfTransform   *out
+){
+	g_return_if_fail(LF_IS_SCENE_OBJECT(self));
+	g_return_if_fail(out != NULL);
+
+	*out = self->start_transform;
+}
+
+/* the translation column of the column-major transform */
+void
+lf_scene_object_get_position(
+	LfSceneObject *self,
+	gfloat        *out
+){
+	g_return_if_fail(LF_IS_SCENE_OBJECT(self));
+	g_return_if_fail(out != NULL);
+
+	out[0] = self->transform.m[12];
+	out[1] = self->transform.m[13];
+	out[2] = self->transform.m[14];
+}
+
+void
+lf_scene_object_set_local_bounds(
+	LfSceneObject *self,
+	const gfloat  *min,
+	const gfloat  *max
+){
+	g_return_if_fail(LF_IS_SCENE_OBJECT(self));
+	g_return_if_fail(min != NULL && max != NULL);
+
+	memcpy(self->bounds_min, min, sizeof(self->bounds_min));
+	memcpy(self->bounds_max, max, sizeof(self->bounds_max));
+}
+
+void
+lf_scene_object_get_local_bounds(
+	LfSceneObject *self,
+	gfloat        *min,
+	gfloat        *max
+){
+	g_return_if_fail(LF_IS_SCENE_OBJECT(self));
+	g_return_if_fail(min != NULL && max != NULL);
+
+	memcpy(min, self->bounds_min, sizeof(self->bounds_min));
+	memcpy(max, self->bounds_max, sizeof(self->bounds_max));
+}
+
+void
+lf_scene_object_set_collision(
+	LfSceneObject       *self,
+	LfCollisionGeometry *geometry
+){
+	g_return_if_fail(LF_IS_SCENE_OBJECT(self));
+	g_return_if_fail(geometry == NULL || LF_IS_COLLISION_GEOMETRY(geometry));
+
+	g_set_object(&self->collision, geometry);
+}
+
+LfCollisionGeometry *
+lf_scene_object_get_collision(LfSceneObject *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE_OBJECT(self), NULL);
+
+	return self->collision;
+}
+
+void
+lf_scene_object_set_action(
+	LfSceneObject             *self,
+	const LfSceneObjectAction *action
+){
+	g_return_if_fail(LF_IS_SCENE_OBJECT(self));
+
+	self->has_action = action != NULL;
+	if (action != NULL)
+		self->action = *action;
+}
+
+const LfSceneObjectAction *
+lf_scene_object_get_action(LfSceneObject *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE_OBJECT(self), NULL);
+
+	return self->has_action ? &self->action : NULL;
+}
+
+void
+lf_scene_object_set_door(
+	LfSceneObject           *self,
+	const LfSceneObjectDoor *door
+){
+	g_return_if_fail(LF_IS_SCENE_OBJECT(self));
+
+	self->has_door = door != NULL;
+	if (door != NULL)
+		self->door = *door;
+}
+
+const LfSceneObjectDoor *
+lf_scene_object_get_door(LfSceneObject *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE_OBJECT(self), NULL);
+
+	return self->has_door ? &self->door : NULL;
+}
+
+void
+lf_scene_object_set_building(
+	LfSceneObject       *self,
+	const LfBuildingKey *key
+){
+	g_return_if_fail(LF_IS_SCENE_OBJECT(self));
+
+	self->has_building = key != NULL;
+	if (key != NULL)
+		self->building = *key;
+}
+
+const LfBuildingKey *
+lf_scene_object_get_building(LfSceneObject *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE_OBJECT(self), NULL);
+
+	return self->has_building ? &self->building : NULL;
+}
+
+gboolean
+lf_scene_object_get_open(LfSceneObject *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE_OBJECT(self), FALSE);
+
+	return self->open;
+}
+
+void
+lf_scene_object_set_open(
+	LfSceneObject *self,
+	gboolean       open
+){
+	g_return_if_fail(LF_IS_SCENE_OBJECT(self));
+
+	self->open = open;
+}

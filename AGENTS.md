@@ -25,6 +25,7 @@ make tests           # build AND run the hermetic GTest suite
 make gir             # Librefall-1.gir / .typelib (scanner warnings are fatal)
 make regen           # regenerate data/default-config.yaml + docs/configuration/reference.org
 make test-arena2     # opt-in: readers against real data ($LIBREFALL_ARENA2 or autodetected)
+make test-play       # opt-in: tests/play/*.lua headless new games against real data
 make clean           # current build type; never `make -j clean all`
 ```
 
@@ -43,8 +44,11 @@ src/
   vfs/                   LfInstall, LfInstallLocator (+ ARENA2 archives, later)
   util/                  lf-fs (case-insensitive path helpers)
   formats/ assets/ world/ game/ features/ mod/ scripting/   (added per roadmap phase)
-tools/                   standalone CLIs linked against liblibrefall
-tests/                   test-*.c, one GTest binary each; tests/arena2/ is opt-in
+  session/ physics/ interact/ ui/   M2 spine (see docs/design/m2-contract.org)
+tools/                   standalone CLIs linked against liblibrefall; tools/lf-dump-*.c are
+                         lf-dump subcommands (table in tools/lf-dump.h), not separate tools
+tests/                   test-*.c, one GTest binary each; tests/arena2/ is opt-in;
+                         tests/play/*.lua are scripted play-throughs (make test-play, opt-in)
 data/                    default-config.yaml (generated), default-config.c, example-config.c, mods/
 docs/                    org-mode documentation, one directory per subsystem
 deps/libregnum           engine submodule (brings graylib, raylib, yaml-glib, crispy)
@@ -112,6 +116,16 @@ mod id; the host removes hooks and VFS overlays *before* libregnum unloads the m
 closes crispy/native modules. Which `LRG_HAS_*` backends exist is probed in `config.mk` with the same
 pkg-config checks as libregnum; tests skip a backend only when the linked libregnum lacks it
 (`lrg_scripting_manager_is_available()`). See `docs/mods/`.
+
+Script API host functions live in area modules (`src/scripting/lf-script-api-<area>.c`) listed in
+`LF_SCRIPT_API_MODULES` (`lf-script-api-private.h`); add an area with one file and one line.
+
+## Milestone Contracts
+
+Each milestone starts with a contract unit that alone edits the shared files (`src/lf-enums.h`, hook
+reductions and `docs/hooks/reference.org`, `src/config/lf-config.c` + `make regen`, `src/main.c`,
+`src/librefall.h`, the script API module list, the lf-dump command table) and documents who owns
+which file in `docs/design/<milestone>-contract.org`. Hook point values are append-only.
 
 ## libregnum and Dependency Policy
 

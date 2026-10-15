@@ -30,6 +30,33 @@ typedef struct _LfHookEvent LfHookEvent;
 typedef struct _LfInstall LfInstall;
 typedef struct _LfInstallLocator LfInstallLocator;
 
+/*
+ * M2 spine types, declared early so headers that only pass pointers
+ * (camera rig -> collision world, world -> session objects) need not
+ * include each other.
+ */
+
+/* session/ */
+typedef struct _LfSession LfSession;
+
+/* world/ */
+typedef struct _LfWorld LfWorld;
+typedef struct _LfSceneObject LfSceneObject;
+typedef struct _LfCollisionGeometry LfCollisionGeometry;
+
+/* physics/ */
+typedef struct _LfCollisionWorld LfCollisionWorld;
+typedef struct _LfPlayerMotor LfPlayerMotor;
+
+/* interact/ */
+typedef struct _LfActivation LfActivation;
+typedef struct _LfActionSystem LfActionSystem;
+
+/* ui/ */
+typedef struct _LfUiManager LfUiManager;
+typedef struct _LfUiFrame LfUiFrame;
+typedef struct _LfUiSkin LfUiSkin;
+
 G_END_DECLS
 
 #endif /* LF_TYPES_H */

@@ -8,6 +8,7 @@
 #   make              build libregnum (submodule), liblibrefall, librefall, tools
 #   make tests        build and run the hermetic GTest suite
 #   make test-arena2  run the opt-in suite against real Daggerfall data
+#   make test-play    run the scripted play-throughs (tests/play/*.lua, real data)
 #   make gir          build Librefall-1.gir/.typelib
 #   make DEBUG=1      debug build into build/debug
 #   make DEBUG=1 ASAN=1   sanitized build into build/sanitize (libregnum SANITIZE=1)
@@ -33,7 +34,10 @@ BIN_SRCS := src/main.c
 BIN_OBJS := $(OBJDIR)/main.o
 BIN := $(OUTDIR)/librefall
 
-TOOL_SRCS := $(wildcard tools/*.c)
+# Every tools/*.c is one tool, except tools/lf-dump-*.c: those are
+# lf-dump's subcommands (tools/lf-dump.h) and link into lf-dump.
+LF_DUMP_SRCS := $(wildcard tools/lf-dump-*.c)
+TOOL_SRCS := $(filter-out $(LF_DUMP_SRCS),$(wildcard tools/*.c))
 TOOL_BINS := $(patsubst tools/%.c,$(OUTDIR)/%,$(TOOL_SRCS))
 
 TEST_SRCS := $(wildcard tests/test-*.c)
@@ -55,7 +59,7 @@ GEN_DEFAULT_CONFIG_H := $(OUTDIR)/gen/lf-default-config.h
 # Top-level targets
 # =============================================================================
 
-.PHONY: all deps lib bin tools tests test test-arena2 gir check-deps help regen
+.PHONY: all deps lib bin tools tests test test-arena2 test-play gir check-deps help regen
 
 all: check-deps deps
 	@$(MAKE) --no-print-directory lib bin tools
@@ -108,6 +112,32 @@ test: tests
 test-arena2: lib $(OUTDIR)/tests/arena2/test-arena2-data
 	@$(OUTDIR)/tests/arena2/test-arena2-data
 
+# Opt-in: scripted play-throughs against real data (LIBREFALL_ARENA2 or
+# the autodetected install).  Each tests/play/*.lua drives a headless
+# new game; the run passes when the script calls lf.test.quit(0) and
+# fails on any other exit status (a failed lf.test.assert, a script
+# error, or running out of frames).  User configuration and mods are
+# skipped so runs are reproducible.  See tests/play/README.org.
+PLAY_SCRIPTS := $(sort $(wildcard tests/play/*.lua))
+PLAY_FRAMES ?= 216000
+PLAY_FLAGS ?= --no-window --no-yaml-config --no-c-config --no-mods \
+	--new-game --seed 1 --fixed-dt 0.0166 --frames $(PLAY_FRAMES)
+
+test-play: bin
+	@pass=0; fail=0; failed=""; \
+	if [ -z "$(PLAY_SCRIPTS)" ]; then echo "No tests/play/*.lua scripts."; fi; \
+	for t in $(PLAY_SCRIPTS); do \
+		echo "  PLAY    $$t"; \
+		if $(BIN) $(PLAY_FLAGS) --script $$t; then \
+			pass=$$((pass + 1)); \
+		else \
+			fail=$$((fail + 1)); failed="$$failed $$t"; \
+		fi; \
+	done; \
+	echo ""; \
+	echo "Play scripts passed: $$pass, failed: $$fail"; \
+	if [ $$fail -ne 0 ]; then echo "Failed:$$failed"; exit 1; fi
+
 # Regenerate files derived from the LfConfig schema.  test-config fails
 # when data/default-config.yaml drifts from the schema.
 regen: bin
@@ -125,6 +155,7 @@ help:
 	@echo "  tools        lf-dump and other tools"
 	@echo "  tests        build and run the hermetic GTest suite"
 	@echo "  test-arena2  run reader tests against real Daggerfall data"
+	@echo "  test-play    run tests/play/*.lua headless against real data"
 	@echo "  gir          $(GIR_FILE) and $(TYPELIB_FILE)"
 	@echo "  regen        regenerate default-config.yaml and the option reference"
 	@echo "  compile-commands  write compile_commands.json for clangd"

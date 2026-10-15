@@ -48,6 +48,7 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	switch (point) {
 	case LF_HOOK_INPUT_ACTION:
 	case LF_HOOK_CHAT_COMMAND:
+	case LF_HOOK_ACTIVATE:
 		return LF_HOOK_REDUCTION_CONSUMABLE;
 
 	case LF_HOOK_ASSET_TEXTURE:
@@ -84,6 +85,13 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_SAVE:
 	case LF_HOOK_LOAD:
 	case LF_HOOK_SHUTDOWN:
+	case LF_HOOK_SPACE_CHANGED:
+	case LF_HOOK_NEW_GAME:
+	case LF_HOOK_ACTION_TRIGGERED:
+	case LF_HOOK_DOOR_OPENED:
+	case LF_HOOK_PLAYER_LANDED:
+	case LF_HOOK_UI_EVENT:
+	case LF_HOOK_UI_FRAME_CREATED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

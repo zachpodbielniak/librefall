@@ -1,0 +1,11 @@
+#+title: Design notes
+#+description: Milestone contracts and design notes for librefall
+#+authors: Zach Podbielniak
+#+categories: librefall design
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+Each milestone starts with a contract unit (=Ux.0=) that fixes the shared interfaces every parallel unit codes against.  Its note lives here and stays the reference while the milestone is in flight; the subsystem docs take over once the units land.
+
+- [[file:m2-contract.org][m2-contract.org]]: M2 "Walk the opening": =LfSession=, =LfWorld=, scene objects and collision, the player motor, activation and RDB actions, the UI frame model, hooks, configuration, CLI, the =--script= harness, the libregnum collision API, and which unit owns which file

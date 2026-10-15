@@ -30,6 +30,8 @@ Every function is registered under a flat name (=lf_on=, =lf_log=, ...) with =lr
 
 The flat names stay available in every backend.
 
+The host functions are grouped into area modules (=src/scripting/lf-script-api-<area>.c=: =core=, =event=, =game=; M2 adds =player=, =world= and =test=), registered in the order of the =LF_SCRIPT_API_MODULES= list in =lf-script-api-private.h=.  The split changes nothing for scripts.
+
 * Functions
 
 Arguments are converted by the backend bridge: strings, booleans, integers (as =gint64=), floats (as =gdouble=), =nil=/=None=/=null=, and (Lua, Python) objects.  A host function error raises in the script (Lua =error=, Python exception, JS exception) or returns =FALSE= with a =GError= to C callers.

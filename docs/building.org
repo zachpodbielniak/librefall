@@ -31,6 +31,7 @@ Scripting backends are compiled into libregnum when their packages are present; 
 | =make=              | builds libregnum, =liblibrefall.{a,so}=, =librefall=, tools and (by default) GIR        |
 | =make tests=        | builds and runs every =tests/test-*.c=; fails when any binary fails                     |
 | =make test-arena2=  | opt-in suite against real data (=LIBREFALL_ARENA2= or autodetected install)             |
+| =make test-play=    | opt-in scripted play-throughs: every =tests/play/*.lua= headless against real data      |
 | =make gir=          | =Librefall-1.gir= / =.typelib=; scanner warnings are fatal                              |
 | =make regen=        | regenerates =data/default-config.yaml= and =docs/configuration/reference.org=          |
 | =make install=      | installs library, headers, binaries, data and GIR under =PREFIX=                       |
@@ -70,6 +71,10 @@ libregnum is linked as a shared library (=-Wl,-rpath= to its build directory) so
 
 - Zero warnings: =-Wall -Wextra -Werror= plus prototype, declaration-after-statement and format checks.  Fix code, never flags.
 - Never run =make -j clean all=; clean and build in separate invocations.
+
+* Scripted play-throughs
+
+=make test-play= (M2) runs every =tests/play/*.lua= through =librefall --no-window --no-yaml-config --no-c-config --no-mods --new-game --seed 1 --fixed-dt 0.0166 --frames $(PLAY_FRAMES) --script FILE= against =$LIBREFALL_ARENA2= or the autodetected install.  A script passes by calling =lf.test.quit(0)=; any other exit status fails the target.  =PLAY_FRAMES= (default 216000, one hour of simulated time at 60 Hz) and =PLAY_FLAGS= can be overridden on the command line.  The harness contract is in [[file:../tests/play/README.org][tests/play/README.org]].  No new Fedora packages are needed: the scripts use the Lua backend libregnum already builds.
 
 * Real-data suite
 

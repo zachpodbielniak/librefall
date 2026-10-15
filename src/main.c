@@ -11,19 +11,26 @@
  *   4. command line overrides
  *   5. Daggerfall data directory resolved (LIBREFALL_ARENA2 wins)
  *   6. mods discovered and loaded (overlays over ARENA2, script handlers)
- *   7. world built and shown (one scene, or the streamed overworld)
+ *   7. a new game (the default: LfSession + LfNewGame, windowed through
+ *      LfGame or headless with --no-window), or the viewer when a viewer
+ *      flag is given (--location, --dungeon, --building, --overworld,
+ *      --list-locations): one scene, or the streamed overworld
  */
 
 #include "librefall.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* exit codes */
 #define LF_EXIT_OK          (0)
 #define LF_EXIT_USAGE       (1)
 #define LF_EXIT_NO_DATA     (2)
 #define LF_EXIT_CONFIG      (3)
+#define LF_EXIT_GAME        (4)  /* the session, new game or game loop failed */
+#define LF_EXIT_SCRIPT      (5)  /* --script could not be loaded */
+#define LF_EXIT_TIMEOUT     (6)  /* --script never called lf.test.quit() */
 
 static gchar     *opt_config = NULL;
 static gchar     *opt_c_config = NULL;
@@ -46,6 +53,14 @@ static gboolean   opt_list_features = FALSE;
 static gboolean   opt_no_window = FALSE;
 static gboolean   opt_list_mods = FALSE;
 static gboolean   opt_no_mods = FALSE;
+static gboolean   opt_new_game = FALSE;
+static gboolean   opt_start_in_dungeon = FALSE;
+static gboolean   opt_no_start_in_dungeon = FALSE;
+static gchar     *opt_start_cell = NULL;
+static gchar     *opt_script = NULL;
+static gint       opt_frames = 0;
+static gint64     opt_seed = -1;
+static gdouble    opt_fixed_dt = -1.0;
 static gchar    **opt_set = NULL;
 static gboolean   opt_verbose = FALSE;
 static gboolean   opt_version = FALSE;
@@ -95,6 +110,22 @@ static GOptionEntry entries[] = {
 	  "Load the mods, print id, version, type and state, and exit", NULL },
 	{ "no-mods", 0, 0, G_OPTION_ARG_NONE, &opt_no_mods,
 	  "Start without loading any mod", NULL },
+	{ "new-game", 'n', 0, G_OPTION_ARG_NONE, &opt_new_game,
+	  "Start a new game (the default without a viewer flag)", NULL },
+	{ "start-in-dungeon", 0, 0, G_OPTION_ARG_NONE, &opt_start_in_dungeon,
+	  "New game starts inside the start location's dungeon (start.in-dungeon=true)", NULL },
+	{ "no-start-in-dungeon", 0, 0, G_OPTION_ARG_NONE, &opt_no_start_in_dungeon,
+	  "New game starts outside (start.in-dungeon=false)", NULL },
+	{ "start-cell", 0, 0, G_OPTION_ARG_STRING, &opt_start_cell,
+	  "New game start world map pixel (start.cell-x, start.cell-y)", "X,Y" },
+	{ "script", 0, 0, G_OPTION_ARG_FILENAME, &opt_script,
+	  "Run this script (.lua, .py, .js, .c) after world-ready; see tests/play/README.org", "FILE" },
+	{ "frames", 0, 0, G_OPTION_ARG_INT, &opt_frames,
+	  "With --no-window: simulation frames to run (with --script, 0 runs until lf.test.quit)", "N" },
+	{ "seed", 0, 0, G_OPTION_ARG_INT64, &opt_seed,
+	  "Seed of the simulation's random source (debug.seed)", "N" },
+	{ "fixed-dt", 0, 0, G_OPTION_ARG_DOUBLE, &opt_fixed_dt,
+	  "Fixed simulation tick in seconds (debug.fixed-dt)", "S" },
 	{ "set", 's', 0, G_OPTION_ARG_STRING_ARRAY, &opt_set,
 	  "Override an option, e.g. -s video.fov=75 (repeatable)", "KEY=VALUE" },
 	{ "verbose", 'v', 0, G_OPTION_ARG_NONE, &opt_verbose,
@@ -143,7 +174,18 @@ static const gchar help_description[] =
 	"  ~/.local/share/librefall/mods/    mods (then mods.search-paths)\n"
 	"  ~/.cache/librefall/mods/          compiled crispy C mod cache\n"
 	"\n"
+	"Exit status:\n"
+	"  0 ok, 1 usage, 2 data missing or unreadable, 3 configuration,\n"
+	"  4 game failed, 5 --script failed to load, 6 --script never quit;\n"
+	"  a --script's lf.test.quit(N) exits with N\n"
+	"\n"
 	"Examples:\n"
+	"  librefall\n"
+	"  librefall --new-game --no-start-in-dungeon --camera third\n"
+	"  librefall --new-game --start-cell 207,213\n"
+	"  librefall --no-window --new-game --seed 1 --fixed-dt 0.0166 --frames 600\n"
+	"  librefall --no-window --new-game --seed 1 --fixed-dt 0.0166 --frames 100000 \\\n"
+	"            --script tests/play/m2-opening.lua\n"
 	"  librefall --list-installs\n"
 	"  librefall --list-features\n"
 	"  " LF_INSTALL_ENV "=~/games/DAGGER/ARENA2 librefall\n"
@@ -229,7 +271,90 @@ failed:
 	return FALSE;
 }
 
-/* applies --camera, --location, --region and --set */
+/*
+ * parse_start_cell:
+ * "X,Y" world map pixel, X in 0..999 and Y in 0..499 (the range of
+ * start.cell-x / start.cell-y).
+ */
+static gboolean
+parse_start_cell(
+	const gchar *spec,
+	gint        *cell_x,
+	gint        *cell_y
+){
+	g_auto(GStrv) xy = NULL;
+	guint64 x;
+	guint64 y;
+
+	xy = g_strsplit(spec, ",", 2);
+	if (xy[0] == NULL || xy[1] == NULL)
+		return FALSE;
+	if (!g_ascii_string_to_unsigned(g_strstrip(xy[0]), 10, 0, 999, &x, NULL) ||
+	    !g_ascii_string_to_unsigned(g_strstrip(xy[1]), 10, 0, 499, &y, NULL))
+		return FALSE;
+	*cell_x = (gint)x;
+	*cell_y = (gint)y;
+	return TRUE;
+}
+
+/*
+ * is_viewer_run:
+ * The M1 viewer runs when a viewer flag is given without --new-game;
+ * everything else (plain `librefall` included) is a new game.
+ */
+static gboolean
+is_viewer_run(void)
+{
+	if (opt_new_game)
+		return FALSE;
+	return opt_location != NULL || opt_dungeon != NULL || opt_building != NULL ||
+	       opt_overworld || opt_list_locations;
+}
+
+/*
+ * check_new_game:
+ * Usage errors of the new game flags, reported before the data
+ * directory is resolved.  --location with --new-game names the start
+ * location (start.location); the other viewer flags cannot be combined
+ * with it, and the harness flags need a new game.
+ */
+static gboolean
+check_new_game(void)
+{
+	gint cell_x;
+	gint cell_y;
+
+	if (opt_new_game && (opt_dungeon != NULL || opt_building != NULL ||
+	                     opt_overworld || opt_list_locations)) {
+		g_printerr("librefall: --new-game cannot be combined with --dungeon, --building, "
+		           "--overworld or --list-locations\n");
+		return FALSE;
+	}
+	if (opt_start_in_dungeon && opt_no_start_in_dungeon) {
+		g_printerr("librefall: --start-in-dungeon and --no-start-in-dungeon exclude each other\n");
+		return FALSE;
+	}
+	if (opt_start_cell != NULL && !parse_start_cell(opt_start_cell, &cell_x, &cell_y)) {
+		g_printerr("librefall: --start-cell expects X,Y (X 0..999, Y 0..499), got '%s'\n",
+		           opt_start_cell);
+		return FALSE;
+	}
+	if (opt_frames < 0) {
+		g_printerr("librefall: --frames must not be negative\n");
+		return FALSE;
+	}
+	if (opt_seed > (gint64)G_MAXINT) {
+		g_printerr("librefall: --seed must be 0..%d\n", G_MAXINT);
+		return FALSE;
+	}
+	if (is_viewer_run() && (opt_script != NULL || opt_frames > 0)) {
+		g_printerr("librefall: --script and --frames need a new game, not a viewer flag\n");
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* applies --camera, --location, --region, the new game flags and --set */
 static gboolean
 apply_cli_overrides(LfConfig *config)
 {
@@ -250,6 +375,25 @@ apply_cli_overrides(LfConfig *config)
 		lf_config_set_start_location(config, opt_location);
 	if (opt_region != NULL)
 		g_object_set(config, "world-start-region", opt_region, NULL);
+
+	/* --- new game options (validated by check_new_game()) --- */
+	if (opt_new_game && opt_location != NULL)
+		g_object_set(config, "start-location", opt_location, NULL);
+	if (opt_start_in_dungeon)
+		g_object_set(config, "start-in-dungeon", TRUE, NULL);
+	if (opt_no_start_in_dungeon)
+		g_object_set(config, "start-in-dungeon", FALSE, NULL);
+	if (opt_start_cell != NULL) {
+		gint cell_x;
+		gint cell_y;
+
+		parse_start_cell(opt_start_cell, &cell_x, &cell_y);
+		g_object_set(config, "start-cell-x", cell_x, "start-cell-y", cell_y, NULL);
+	}
+	if (opt_seed >= 0)
+		g_object_set(config, "debug-seed", (gint)opt_seed, NULL);
+	if (opt_fixed_dt >= 0.0)
+		g_object_set(config, "debug-fixed-dt", opt_fixed_dt, NULL);
 
 	for (i = 0; opt_set != NULL && opt_set[i] != NULL; i++) {
 		g_auto(GStrv) kv = NULL;
@@ -862,6 +1006,197 @@ failed:
 	return LF_EXIT_NO_DATA;
 }
 
+/*
+ * print_session_stats:
+ * --no-window new game: where the game started and how far it ran.
+ */
+static void
+print_session_stats(LfSession *session)
+{
+	LfWorld *world;
+	LfLocation *location;
+	LfWorldTime *clock;
+	gfloat feet[3];
+	gint map_x;
+	gint map_y;
+
+	world = lf_session_get_world(session);
+	location = lf_world_get_location(world);
+	clock = lf_session_get_world_time(session);
+	lf_session_get_player_position(session, feet);
+	lf_world_get_map_pixel(world, &map_x, &map_y);
+
+	g_print("new game\n");
+	g_print("  space      %s\n", lf_enum_to_nick(LF_TYPE_SPACE, (gint)lf_world_get_space(world)));
+	g_print("  map pixel  %d, %d\n", map_x, map_y);
+	if (location != NULL)
+		g_print("  location   %s, %s\n", lf_location_get_name(location),
+		        lf_location_get_region_name(location));
+	g_print("  character  %s (%s)\n",
+	        lf_session_get_player_name(session) != NULL ? lf_session_get_player_name(session) : "?",
+	        lf_session_get_player_class(session) != NULL ? lf_session_get_player_class(session) : "?");
+	/* day and month are zero-based in LfWorldTime */
+	g_print("  time       %02d:%02d 3E %d-%02d-%02d\n",
+	        lf_world_time_get_hour(clock), lf_world_time_get_minute(clock),
+	        lf_world_time_get_year(clock), lf_world_time_get_month(clock) + 1,
+	        lf_world_time_get_day(clock) + 1);
+	g_print("  ticks      %" G_GUINT64_FORMAT " (%.3f s)\n",
+	        lf_session_get_tick_count(session), lf_session_get_time(session));
+	g_print("  position   (%.1f, %.1f, %.1f)\n",
+	        (gdouble)feet[0], (gdouble)feet[1], (gdouble)feet[2]);
+}
+
+/*
+ * ScriptLoad:
+ * --script is loaded by a late world-ready handler, so the file's top
+ * level runs once the world exists and after every mod saw world-ready,
+ * windowed or headless alike.
+ */
+typedef struct {
+	LfConfig   *config;
+	LfHookBus  *hooks;
+	LfVfs      *vfs;
+	LfModHost **mods;     /* main()'s host; created here under --no-mods */
+	LfSession  *session;
+	gboolean    loaded;
+	gboolean    failed;
+} ScriptLoad;
+
+static gboolean
+load_script_on_ready(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	ScriptLoad *load;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *owner = NULL;
+
+	(void)event;
+	load = (ScriptLoad *)user_data;
+	if (load->loaded || load->failed)
+		return FALSE;
+
+	if (*load->mods == NULL)
+		*load->mods = lf_mod_host_new(load->config, load->hooks, load->vfs);
+	owner = lf_mod_host_load_script_file(*load->mods, opt_script, &error);
+	if (owner == NULL) {
+		g_printerr("librefall: --script %s: %s\n", opt_script, error->message);
+		load->failed = TRUE;
+		/* windowed: stop the game loop; headless checks the flag */
+		lf_session_request_quit(load->session, LF_EXIT_SCRIPT);
+		return FALSE;
+	}
+	g_debug("--script %s loaded as %s", opt_script, owner);
+	load->loaded = TRUE;
+	return FALSE;
+}
+
+/*
+ * run_new_game:
+ * The default run: an LfSession started with LfNewGame (start.* options,
+ * StartNewCharacter rules), then
+ *
+ * - windowed: LfGame presents the session (world-ready fires once the
+ *   first space is uploaded, with "title", "game" and "session");
+ * - --no-window: world-ready fires at once with "title" and "session",
+ *   then --frames simulation frames run headless.
+ *
+ * --script loads at world-ready (load_script_on_ready()).  The exit
+ * status is the script's lf.test.quit(N) when something requested a
+ * quit, else LF_EXIT_TIMEOUT for a headless script run and LF_EXIT_OK
+ * otherwise.  @mods may point at NULL (--no-mods).
+ */
+static gint
+run_new_game(
+	LfConfig   *config,
+	LfHookBus  *hooks,
+	LfVfs      *vfs,
+	LfModHost **mods
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(GError) error = NULL;
+	ScriptLoad load;
+	const gchar *title;
+	gint exit_code;
+	guint script_handler;
+
+	title = "librefall";
+
+	session = lf_session_new(config, hooks, vfs, &error);
+	if (session == NULL) {
+		g_printerr("librefall: %s\n", error->message);
+		return g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED)
+		       ? LF_EXIT_GAME : LF_EXIT_NO_DATA;
+	}
+
+	options = lf_new_game_options_new_from_config(config);
+	if (!lf_new_game_start(session, options, &error)) {
+		g_printerr("librefall: new game: %s\n", error->message);
+		return LF_EXIT_GAME;
+	}
+
+	/* --- --script: loaded by the first world-ready --- */
+	memset(&load, 0, sizeof(load));
+	load.config = config;
+	load.hooks = hooks;
+	load.vfs = vfs;
+	load.mods = mods;
+	load.session = session;
+	script_handler = 0;
+	if (opt_script != NULL)
+		script_handler = lf_hook_bus_connect_full(hooks, LF_HOOK_WORLD_READY, "librefall",
+		                                          load_script_on_ready, &load, NULL,
+		                                          LF_HOOK_PRIORITY_LATE);
+
+	if (!opt_no_window) {
+		/* --- windowed: the game emits world-ready --- */
+		g_autoptr(LfGame) game = NULL;
+
+		game = lf_game_new_for_session(config, hooks, session, title);
+		if (game == NULL) {
+			g_printerr("librefall: presenting a session is not implemented yet "
+			           "(M2 unit U2.4); use --no-window or a viewer flag\n");
+			exit_code = LF_EXIT_GAME;
+		} else if (!lf_game_run(game, &error)) {
+			g_printerr("librefall: %s\n", error->message);
+			exit_code = LF_EXIT_GAME;
+		} else if (!lf_session_get_quit_requested(session, &exit_code)) {
+			exit_code = LF_EXIT_OK;
+		}
+	} else {
+		/* --- headless: world-ready now, then the frames --- */
+		g_autoptr(LfHookEvent) ready = NULL;
+
+		ready = lf_hook_event_new(LF_HOOK_WORLD_READY);
+		lf_hook_event_set_string(ready, "title", title);
+		lf_hook_event_set_object(ready, "session", G_OBJECT(session));
+		lf_hook_bus_emit(hooks, ready);
+
+		/* a script that failed or quit from its top level skips the loop */
+		exit_code = LF_EXIT_OK;
+		if (!lf_session_get_quit_requested(session, NULL) &&
+		    (opt_frames > 0 || opt_script != NULL) &&
+		    !lf_session_run_headless(session, (guint)opt_frames, &error)) {
+			g_printerr("librefall: %s\n", error->message);
+			exit_code = LF_EXIT_GAME;
+		} else {
+			print_session_stats(session);
+			if (lf_session_get_quit_requested(session, &exit_code)) {
+				/* the quit's own status */
+			} else if (opt_script != NULL) {
+				g_printerr("librefall: --script %s did not call lf.test.quit() "
+				           "within %d frames\n", opt_script, opt_frames);
+				exit_code = LF_EXIT_TIMEOUT;
+			}
+		}
+	}
+
+	if (script_handler != 0)
+		lf_hook_bus_disconnect(hooks, script_handler);
+	return exit_code;
+}
+
 gint
 main(
 	gint    argc,
@@ -926,7 +1261,7 @@ main(
 		return LF_EXIT_OK;
 	}
 
-	if (!check_building() || !check_overworld())
+	if (!check_building() || !check_overworld() || !check_new_game())
 		return LF_EXIT_USAGE;
 
 	config = lf_config_get_default();
@@ -1028,9 +1363,12 @@ main(
 		mods = load_mods(config, hooks, vfs);
 	}
 
-	/* --- 7. world --- */
+	/* --- 7. world: the viewer, or a new game --- */
 	lf_hook_bus_emit_simple(hooks, LF_HOOK_STARTUP);
-	status = run_world(config, hooks, vfs);
+	if (is_viewer_run())
+		status = run_world(config, hooks, vfs);
+	else
+		status = run_new_game(config, hooks, vfs, &mods);
 
 	lf_hook_bus_emit_simple(hooks, LF_HOOK_SHUTDOWN);
 
@@ -1045,6 +1383,8 @@ main(
 	g_free(opt_region);
 	g_free(opt_dungeon);
 	g_free(opt_building);
+	g_free(opt_start_cell);
+	g_free(opt_script);
 	g_strfreev(opt_set);
 
 	return status;

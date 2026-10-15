@@ -25,7 +25,11 @@
 | Formats        | =src/formats/=        | pure parsers for BSA, TEXTURE, ARCH3D, BLOCKS, MAPS, WOODS, ...    |
 | Assets         | =src/assets/=         | palette → RGBA textures, ARCH3D → static batches, climate swaps    |
 | World          | =src/world/=          | coordinates, terrain sampling/streaming, location/dungeon builders |
-| Game           | =src/game/=           | =LfGame= (libregnum 3D template), camera rig, states               |
+| Physics (M2)   | =src/physics/=        | =LfCollisionWorld= (on libregnum =LrgCollisionMesh=), =LfPlayerMotor= |
+| Interaction (M2) | =src/interact/=     | =LfActivation= (activate ray, modes), =LfActionSystem= (RDB actions, doors) |
+| Session (M2)   | =src/session/=        | =LfSession=: the GPU-free simulation root (world, player, clock, tick) |
+| UI (M2)        | =src/ui/=             | WoW-style frame model: =LfUiManager=, =LfUiFrame= and widgets, =LfUiSkin= |
+| Game           | =src/game/=           | =LfGame= (libregnum 3D template), camera rig, states; from M2 the presentation of an =LfSession=, and =LfNewGame= |
 | Features       | =src/features/=       | optional gameplay systems (=LfFeature= subclasses)                 |
 | Mods           | =src/mod/=, =src/scripting/= | mod host over =LrgModManager=, script API over =LrgScripting=|
 
@@ -40,7 +44,9 @@ Formats never touch libregnum; they turn bytes into plain records so they can be
 5. Emit =config-loaded=.
 6. Resolve the Daggerfall data (=LfInstallLocator=); emit =arena2-mounted=.
 7. Create the VFS, load mods (=LfModHost=: overlays, script API, default hook owner per mod), emit =mods-loaded=; =--no-mods= skips loading but still emits it.
-8. Start the engine (=startup=), build the start location (=world-ready=), run the loop (=pre-update=, =post-update=, =pre-draw=, =post-draw=, =draw-hud=), then =shutdown=.
+8. Start the engine (=startup=), then either the viewer (a viewer flag: build the start location, =world-ready=) or, from M2 and by default, a new game (=LfSession= + =lf_new_game_start()=, =new-game=, =world-ready=, optional =--script=); run the loop (=pre-update=, =post-update=, =pre-draw=, =post-draw=, =draw-hud=), then =shutdown=.
+
+From M2 the simulation (=LfSession=) and its presentation (=LfGame=) are separate: the session runs headless with =--no-window= (scripted play-throughs, =make test-play=) and =LfGame= only reads input into it, steps it and draws it.  See [[file:design/m2-contract.org][design/m2-contract.org]].
 
 * Ownership rules
 

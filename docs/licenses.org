@@ -53,6 +53,14 @@ MIT notices:
 | =src/world/lf-streaming-plan.c=                  | =Terrain/StreamingWorld.cs=, =Utility/FloatingOrigin.cs=           |
 | =src/world/lf-overworld.c=                       | =Terrain/StreamingWorld.cs= (UpdateWorld, UpdateTerrains, UpdateLocations, InitWorld start placement) |
 | =src/world/lf-world-time.c=                      | =Utility/DaggerfallDateTime.cs=, =Internal/WorldTime.cs=, =Game/SunlightManager.cs=, =Internal/DaggerfallSky.cs=, curve keys of =Prefabs/World/SunlightRig.prefab= / =SkyRig.prefab= |
+| =src/game/lf-new-game.c= (M2)                     | =Game/Utility/StartGameBehaviour.cs= (=StartNewCharacter=)          |
+| =src/world/lf-world.c= (M2, U2.4)                 | =Game/PlayerEnterExit.cs=, =Terrain/StreamingWorld.cs= (=TeleportToCoordinates=, reposition methods) |
+| =src/physics/lf-player-motor.c= (M2, U2.3)        | =Game/PlayerMotor.cs=, =Game/Player/AcrobatMotor.cs=, =Game/Player/PlayerSpeedChanger.cs=, =Game/Player/PlayerHeightChanger.cs=, =Game/Player/FrictionMotor.cs= |
+| =src/interact/lf-activation.c= (M2, U2.5)         | =Game/PlayerActivate.cs=                                           |
+| =src/interact/lf-action-system.c= (M2, U2.5)      | =Internal/DaggerfallAction.cs=, =Internal/DaggerfallActionDoor.cs=, =API/DFBlock.cs= (=RdbActionFlags=) |
+| =src/lf-enums.c= (=LfActionKind=, =LfActivationMode=) | =API/DFBlock.cs= (=RdbActionFlags= values), =Game/PlayerActivate.cs= (=PlayerActivateModes=) |
+
+Rows marked with a unit are filled by that M2 unit; the unit keeps the notice in the file header (see [[file:design/m2-contract.org][design/m2-contract.org]]).
 
 * Excluded sources
 

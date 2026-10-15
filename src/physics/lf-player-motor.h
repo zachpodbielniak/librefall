@@ -1,0 +1,357 @@
+/*
+ * lf-player-motor.h - the player's body: walk, run, sneak, crouch, jump, fall
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M2 contract (U2.0); implemented by U2.3 (physics), porting Daggerfall
+ * Unity's PlayerMotor, AcrobatMotor, PlayerSpeedChanger and
+ * PlayerHeightChanger (Copyright (c) Daggerfall Workshop, MIT License);
+ * the constants below are its values.  See docs/design/m2-contract.org
+ * and docs/licenses.org.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_PLAYER_MOTOR_H
+#define LF_PLAYER_MOTOR_H
+
+#include <glib-object.h>
+#include "lf-types.h"
+#include "lf-enums.h"
+#include "config/lf-config.h"
+#include "hooks/lf-hook-bus.h"
+#include "physics/lf-collision-world.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LF_PLAYER_MOTOR_STANDING_HEIGHT:
+ *
+ * Capsule height standing, engine units (Daggerfall Unity
+ * `controllerStandingHeight`).
+ */
+#define LF_PLAYER_MOTOR_STANDING_HEIGHT (1.8f)
+
+/**
+ * LF_PLAYER_MOTOR_CROUCH_HEIGHT:
+ *
+ * Capsule height crouched (`controllerCrouchHeight`).
+ */
+#define LF_PLAYER_MOTOR_CROUCH_HEIGHT (0.9f)
+
+/**
+ * LF_PLAYER_MOTOR_EYE_OFFSET:
+ *
+ * Eye distance below the top of the capsule (`eyeHeight`).
+ */
+#define LF_PLAYER_MOTOR_EYE_OFFSET (0.09f)
+
+/**
+ * LF_PLAYER_MOTOR_RADIUS:
+ *
+ * Capsule radius, engine units.
+ */
+#define LF_PLAYER_MOTOR_RADIUS (0.35f)
+
+/**
+ * LF_PLAYER_MOTOR_STEP_HEIGHT:
+ *
+ * Highest step climbed without jumping.
+ */
+#define LF_PLAYER_MOTOR_STEP_HEIGHT (0.4f)
+
+/**
+ * LF_PLAYER_MOTOR_MAX_SLOPE:
+ *
+ * Steepest walkable slope in degrees.
+ */
+#define LF_PLAYER_MOTOR_MAX_SLOPE (45.0f)
+
+/**
+ * LF_PLAYER_MOTOR_GRAVITY:
+ *
+ * Downward acceleration, units per second squared
+ * (`AcrobatMotor.defaultGravity`).
+ */
+#define LF_PLAYER_MOTOR_GRAVITY (20.0f)
+
+/**
+ * LF_PLAYER_MOTOR_JUMP_SPEED:
+ *
+ * Initial upward speed of a jump before skill modifiers
+ * (`AcrobatMotor.defaultJumpSpeed`).
+ */
+#define LF_PLAYER_MOTOR_JUMP_SPEED (4.5f)
+
+/**
+ * LF_PLAYER_MOTOR_FALL_DAMAGE_THRESHOLD:
+ *
+ * Fall distance below which landing never hurts
+ * (`AcrobatMotor.fallingDamageThreshold`).
+ */
+#define LF_PLAYER_MOTOR_FALL_DAMAGE_THRESHOLD (5.0f)
+
+/**
+ * LF_PLAYER_MOTOR_DEFAULT_SPEED_ATTRIBUTE:
+ *
+ * The Speed attribute assumed until entities exist (M3); 50 gives the
+ * classic walking speed of an average character.
+ */
+#define LF_PLAYER_MOTOR_DEFAULT_SPEED_ATTRIBUTE (50)
+
+/**
+ * LfMotorInput:
+ * @forward: -1..1, positive moves forward along @yaw
+ * @right: -1..1, positive strafes right
+ * @up: -1..1, vertical intent for noclip (and levitation later)
+ * @yaw: heading in degrees, the #LfCameraRig convention (0 = +Z, 90 = +X)
+ * @run: run (ignored while sneaking or crouched)
+ * @sneak: sneak; the caller resolves `controls.toggle-sneak`
+ * @crouch: crouch
+ * @jump: start a jump this step (on the ground only)
+ *
+ * Movement intent for one motor step, decoupled from devices like
+ * #LfRigInput so scripts (`lf.player.move`) and tests drive it.
+ */
+typedef struct {
+	gfloat   forward;
+	gfloat   right;
+	gfloat   up;
+	gfloat   yaw;
+	gboolean run;
+	gboolean sneak;
+	gboolean crouch;
+	gboolean jump;
+} LfMotorInput;
+
+#define LF_TYPE_PLAYER_MOTOR (lf_player_motor_get_type())
+
+G_DECLARE_FINAL_TYPE(LfPlayerMotor, lf_player_motor, LF, PLAYER_MOTOR, GObject)
+
+/**
+ * LfPlayerMotor:
+ *
+ * The player's capsule and its movement rules:
+ *
+ * - walk speed from the Speed attribute, as Daggerfall Unity's
+ *   `PlayerSpeedChanger.GetWalkSpeed()`
+ *   ((speed + 150 - drag) / 39.5 units/s); run, sneak and crouch
+ *   speeds from the same port;
+ * - capsule height standing/crouched (`PlayerHeightChanger`), eye
+ *   %LF_PLAYER_MOTOR_EYE_OFFSET below the top;
+ * - jump and gravity (`AcrobatMotor`), fall distance tracking;
+ * - move-and-slide through lf_collision_world_move_capsule(), so walls,
+ *   steps, slopes and moving platforms behave;
+ * - `debug.noclip`: flies through geometry (%LF_MOTOR_STATE_NOCLIP).
+ *
+ * Landing after a jump or fall emits %LF_HOOK_PLAYER_LANDED with
+ * "fall-distance" (double), "damage" (int, computed with the classic
+ * formula but not applied before M3), "x", "y", "z" (doubles, feet).
+ *
+ * Without a collision world the motor walks on a flat plane at its
+ * current height (headless tests).  Owned by #LfSession; single-threaded.
+ */
+
+/**
+ * lf_player_motor_new:
+ * @config: `debug.noclip`, `controls.*`
+ * @hooks: (nullable): bus for %LF_HOOK_PLAYER_LANDED
+ *
+ * Returns: (transfer full): a motor standing at the origin
+ */
+LfPlayerMotor *
+lf_player_motor_new(
+	LfConfig  *config,
+	LfHookBus *hooks
+);
+
+/**
+ * lf_player_motor_set_collision_world:
+ * @self: an #LfPlayerMotor
+ * @world: (nullable): what the capsule collides with
+ */
+void
+lf_player_motor_set_collision_world(
+	LfPlayerMotor    *self,
+	LfCollisionWorld *world
+);
+
+/**
+ * lf_player_motor_get_collision_world:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: (transfer none) (nullable): the collision world
+ */
+LfCollisionWorld *
+lf_player_motor_get_collision_world(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_step:
+ * @self: an #LfPlayerMotor
+ * @input: movement intent
+ * @delta: seconds (the session's tick)
+ *
+ * One simulation step.
+ */
+void
+lf_player_motor_step(
+	LfPlayerMotor      *self,
+	const LfMotorInput *input,
+	gfloat              delta
+);
+
+/**
+ * lf_player_motor_set_position:
+ * @self: an #LfPlayerMotor
+ * @feet: (array fixed-size=3): new feet position
+ *
+ * Teleports the capsule; vertical speed and fall distance reset.
+ */
+void
+lf_player_motor_set_position(
+	LfPlayerMotor *self,
+	const gfloat  *feet
+);
+
+/**
+ * lf_player_motor_get_position:
+ * @self: an #LfPlayerMotor
+ * @feet: (out caller-allocates) (array fixed-size=3): feet position
+ */
+void
+lf_player_motor_get_position(
+	LfPlayerMotor *self,
+	gfloat        *feet
+);
+
+/**
+ * lf_player_motor_get_eye_position:
+ * @self: an #LfPlayerMotor
+ * @eye: (out caller-allocates) (array fixed-size=3): eye position
+ *   (follows crouching)
+ */
+void
+lf_player_motor_get_eye_position(
+	LfPlayerMotor *self,
+	gfloat        *eye
+);
+
+/**
+ * lf_player_motor_translate:
+ * @self: an #LfPlayerMotor
+ * @offset: (array fixed-size=3): floating origin shift
+ */
+void
+lf_player_motor_translate(
+	LfPlayerMotor *self,
+	const gfloat  *offset
+);
+
+/**
+ * lf_player_motor_get_height:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: current capsule height (standing, crouched or between)
+ */
+gfloat
+lf_player_motor_get_height(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_get_state:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: what the motor did in its last step
+ */
+LfMotorState
+lf_player_motor_get_state(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_is_grounded:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: %TRUE when standing on walkable ground
+ */
+gboolean
+lf_player_motor_is_grounded(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_get_velocity:
+ * @self: an #LfPlayerMotor
+ * @velocity: (out caller-allocates) (array fixed-size=3): units per second
+ */
+void
+lf_player_motor_get_velocity(
+	LfPlayerMotor *self,
+	gfloat        *velocity
+);
+
+/**
+ * lf_player_motor_get_speed:
+ * @self: an #LfPlayerMotor
+ * @state: %LF_MOTOR_STATE_WALK, %LF_MOTOR_STATE_RUN,
+ *   %LF_MOTOR_STATE_SNEAK or %LF_MOTOR_STATE_CROUCH
+ *
+ * Returns: the horizontal speed of @state for the current Speed
+ *   attribute, units per second; 0 for other states
+ */
+gfloat
+lf_player_motor_get_speed(
+	LfPlayerMotor *self,
+	LfMotorState   state
+);
+
+/**
+ * lf_player_motor_set_speed_attribute:
+ * @self: an #LfPlayerMotor
+ * @speed: the Speed attribute (1..100; M3 entities set it)
+ */
+void
+lf_player_motor_set_speed_attribute(
+	LfPlayerMotor *self,
+	gint           speed
+);
+
+/**
+ * lf_player_motor_get_speed_attribute:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: the Speed attribute in use
+ */
+gint
+lf_player_motor_get_speed_attribute(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_set_noclip:
+ * @self: an #LfPlayerMotor
+ * @noclip: fly through geometry (initially `debug.noclip`)
+ */
+void
+lf_player_motor_set_noclip(
+	LfPlayerMotor *self,
+	gboolean       noclip
+);
+
+/**
+ * lf_player_motor_get_noclip:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: whether noclip is on
+ */
+gboolean
+lf_player_motor_get_noclip(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_get_last_fall_distance:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: the fall distance of the last landing, units
+ */
+gfloat
+lf_player_motor_get_last_fall_distance(LfPlayerMotor *self);
+
+G_END_DECLS
+
+#endif /* LF_PLAYER_MOTOR_H */

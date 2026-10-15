@@ -1,0 +1,403 @@
+#+title: M2 contract: walk the opening
+#+description: Interfaces, semantics, ownership and unit plan of milestone 2 (new game in Privateer's Hold, collision, doors, actions, spaces, UI frame model, scripted play)
+#+authors: Zach Podbielniak
+#+categories: librefall design m2
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M2 ends when a plain =librefall= starts a new game with a quick-start character inside Privateer's Hold (=start.in-dungeon=true=, start cell 109,158, Daggerfall Unity's =StartGameBehaviour.StartNewCharacter=) or outside it (=start.in-dungeon=false=); the player walks with collision, opens doors, triggers RDB actions, leaves the dungeon onto the streamed exterior, enters and leaves buildings; third person, features and mods keep working; and =make test-play= proves the opening headless with =tests/play/m2-opening.lua=.
+
+This note is the contract unit U2.0.  Everything below is declared in public headers with full GIR documentation and compiles; behaviour that belongs to a later unit is a stub that fails with =LF_ERROR_NOT_IMPLEMENTED= (functions with a =GError=) or does nothing and returns the documented "empty" value.  The header comments are normative; this note explains, cross-references and assigns.
+
+* Architecture
+
+#+begin_example
+                        presentation (window, GPU)                 simulation (headless, GPU-free)
+ ┌──────────────────────────────────────────────┐    ┌──────────────────────────────────────────────────────┐
+ │ LfGame (U2.4)                                │    │ LfSession (U2.6)                                     │
+ │  LfInput ─▶ LfMotorInput, look ─────────────────▶ │  lf_session_step(): pre-update, motor, world,        │
+ │  LfCameraRig (body driven, spring arm, U2.3) │◀── │  actions, clock, post-update                         │
+ │  transition state on LfWorld::space-changed  │◀── │  ├─ LfWorld (U2.4): EXTERIOR / DUNGEON / INTERIOR     │
+ │  draws overworld or lf_world_get_scene()     │    │  │    ├─ LfOverworld (M1) / LfScene (+objects, U2.2) │
+ │  LfUiManager + classic skin + HUD (U2.7)     │◀── │  │    └─ LfCollisionWorld (U2.3 on U2.1 upstream)    │
+ │  features (M1), mods (M1)                    │    │  ├─ LfPlayerMotor (U2.3)                             │
+ └──────────────────────────────────────────────┘    │  ├─ LfActionSystem, LfActivation (U2.5)              │
+                                                     │  ├─ LfWorldTime, seeded random, quit request         │
+ main.c: viewer flags ─▶ M1 viewer                   │  └─ "message" signal ─▶ HUD                          │
+         otherwise   ─▶ LfSession + LfNewGame (U2.6) └──────────────────────────────────────────────────────┘
+         --no-window ─▶ lf_session_run_headless(), --script (U2.8: lf.player, lf.world, lf.test)
+#+end_example
+
+** Rules for every M2 type
+
+- Single-threaded: every call comes from the thread that created the session (the main loop).  No type here locks.
+- Ownership: constructors return =(transfer full)=; getters return =(transfer none)= borrowed pointers valid as long as the owner.  The session owns world, motor, actions and activation; the world owns scenes and the collision world; scenes own their scene objects; the UI manager owns every frame.
+- Headless first: nothing under =src/session=, =src/world= (except the existing upload/draw functions), =src/physics= or =src/interact= touches the GPU.  Tests run them without a window.
+- Errors: recoverable failures return =GError= in =LF_ERROR=; =g_return_*= only guards programming errors.  Data problems never crash.
+- Engine space: Y up, 1 unit = 40 Daggerfall units (=LF_WORLD_SCALE=), north is -Z, yaw 0 looks along +Z (as =LfCameraRig=).
+- Script bridges: 64-bit load ids cross script bridges as decimal strings.
+
+* Types and functions
+
+** LfError (=src/lf-error.h=, U2.0, done)
+
+=LF_ERROR_NOT_IMPLEMENTED= is appended to =LfError=; stubs use it with the message "=<function> is not implemented yet (M2 unit U2.x)=".
+
+** Enums (=src/lf-enums.h=, U2.0, done)
+
+All registered with nicks; values append-only.
+
+| Enum                  | Values (nicks)                                                                                   | Used by |
+|-----------------------+--------------------------------------------------------------------------------------------------+---------|
+| =LfSpace=             | =none=, =exterior=, =dungeon=, =interior=                                                        | world, session, hooks, scripts |
+| =LfArrival=           | =origin=, =random-start-marker=, =dungeon-entrance=, =keep=                                       | =lf_world_teleport_map_pixel()= |
+| =LfSceneObjectKind=   | =action=, =door=, =container=, =static-door=                                                     | scene objects |
+| =LfActionKind=        | classic action byte values (=translation= 0x01 .. =door-text= 0x63, =unknown100= 0x64)            | action records |
+| =LfActivationMode=    | =steal=, =grab=, =info=, =talk=                                                                  | activation |
+| =LfActivationOutcome= | =nothing=, =out-of-reach=, =consumed=, =door-toggled=, =door-locked=, =action-triggered=, =entered-building=, =building-denied=, =exited=, =ladder=, =info= | activation results, scripts |
+| =LfMotorState=        | =idle=, =walk=, =run=, =sneak=, =crouch=, =jump=, =fall=, =noclip=                               | motor |
+| =LfUiSkinKind=        | =classic=, =modern=                                                                              | =ui.skin= |
+| =LfUiStrata=          | =background=, =low=, =medium=, =high=, =dialog=, =fullscreen=, =fullscreen-dialog=, =tooltip=     | frames |
+| =LfUiPoint=           | =top-left= .. =bottom-right= (9 points)                                                          | anchors |
+| =LfUiScript=          | =on-load=, =on-update=, =on-event=, =on-show=, =on-hide=, =on-click=, =on-enter=, =on-leave=, =on-key-down=, =on-drag-start=, =on-drag-stop=, =on-value-changed= | frame scripts |
+| =LfUiJustify=         | =left=, =center=, =right=                                                                        | font strings |
+
+** Forward declarations (=src/lf-types.h=, U2.0, done)
+
+=LfSession=, =LfWorld=, =LfSceneObject=, =LfCollisionGeometry=, =LfCollisionWorld=, =LfPlayerMotor=, =LfActivation=, =LfActionSystem=, =LfUiManager=, =LfUiFrame=, =LfUiSkin= are typedef'd early so headers that only pass pointers (camera rig, frame vfuncs) need not include each other.
+
+** LfCollisionGeometry (=src/world/lf-collision-geometry.{h,c}=; container done in U2.0, filled by U2.2)
+
+A triangle soup: nine floats per triangle plus a =guint32= tag (=LF_COLLISION_TAG_STATIC= 0, =WATER= 1, =LADDER= 2, free from =LF_COLLISION_TAG_USER_FIRST= 256).  Winding carries no meaning; collision is double-sided.
+
+| Function                                   | Semantics |
+|--------------------------------------------+-----------|
+| =lf_collision_geometry_new()=              | empty sink |
+| =lf_collision_geometry_append_triangle()=  | appends; drops zero-area triangles |
+| =lf_collision_geometry_append_mesh()=      | ARCH3D mesh: =lf_coords_df_to_engine()= then the engine placement transform (exactly what =lf_model_batch_add_mesh()= does), all submeshes; returns triangles added |
+| =lf_collision_geometry_append_geometry()=  | copies another sink through an optional transform |
+| =get_triangle_count=, =get_vertices=, =get_tags=, =get_bounds=, =clear= | read access; arrays valid until the next append/clear |
+
+** LfSceneObject (=src/world/lf-scene-object.{h,c}=; container done in U2.0, created by U2.2, animated by U2.5)
+
+A movable/activatable model split from the static =LfModelBatch=: kind, model id (0 for trigger-only static doors), stable load id, current and start =LfTransform=, model-space bounds, optional model-space =LfCollisionGeometry=, and optional records:
+
+- =LfSceneObjectAction=: =kind= (=LfActionKind=), engine =axis=, classic =magnitude=, =duration= in seconds (classic duration / 20), =sound_index=, =trigger_flags=, =next_load_id=, =previous_load_id=;
+- =LfSceneObjectDoor=: =lock_level=, =start_lock_level=, =open_angle= (90), =open_duration=, =hinge=;
+- =LfBuildingKey=: =block_x=, =block_y=, =record=, =door_index= (static doors into buildings).
+
+=lf_scene_object_make_load_id(block_name, record_index, object_offset)= is frozen: FNV-1a 64 over the uppercased name, then the two values as little-endian 32-bit; 0 maps to 1.  =tests/test-m2-contract.c= pins one value; never change it (saves store ids from M3).
+
+Static doors: RMB exterior doors (with a building key), interior exit doors and the dungeon exit door (model =LF_DUNGEON_EXIT_DOOR_MODEL=, no building key) are =LF_SCENE_OBJECT_KIND_STATIC_DOOR= objects.  Their local bounds are the trigger volume; the activation ray hits those bounds.
+
+** LfScene additions (=src/world/lf-scene.{h,c}=; registry done in U2.0, drawing by U2.2)
+
+=lf_scene_get_collision_geometry()= (never NULL), =lf_scene_add_object()= (keeps a reference, rejects duplicate load ids with a warning), =lf_scene_get_object_count()=, =lf_scene_get_object()=, =lf_scene_find_object()=.  U2.2 makes =lf_scene_upload()= / =lf_scene_draw()= draw object models at their current transforms (e.g. one small batch per object, or instanced draws) and keeps the static batch free of them.
+
+** LfCollisionWorld (=src/physics/lf-collision-world.{h,c}=; U2.3 on U2.1)
+
+The collision of the active space: one static mesh (=lf_collision_world_set_static()=), streamed static chunks (=add_static= / =remove_static=, one per exterior map pixel, given an engine origin), a terrain height function (=set_terrain_func=, the overworld's =lf_overworld_ground_func()=), dynamic instances of scene objects (=add_object= / =update_object= / =remove_object=), =clear= and =translate= (floating origin).
+
+Queries:
+
+- =lf_collision_world_raycast(origin, direction, max_distance, &hit)=: nearest hit over static, objects (collision, else local bounds) and terrain; =LfCollisionHit= carries =position=, =normal=, =distance=, =tag=, =object_load_id=, =terrain=;
+- =lf_collision_world_move_capsule(feet, radius, height, motion, step_height, max_slope_degrees, &move)=: move-and-slide with step climbing and ground snapping; =LfCollisionMove= reports =position=, =grounded=, =ground_normal=, =ground_load_id= (moving platforms), =hit_wall=, =hit_ceiling=, =stepped=;
+- =lf_collision_world_probe_ground(position, max_drop, &height)=: first walkable surface below a point (spawn and arrival placement).
+
+The stub behaves as empty space: rays miss, capsules move freely and are never grounded.
+
+** LfPlayerMotor (=src/physics/lf-player-motor.{h,c}=; U2.3)
+
+Ports =PlayerMotor=, =AcrobatMotor=, =PlayerSpeedChanger=, =PlayerHeightChanger= and =FrictionMotor= of Daggerfall Unity.  Constants in the header are DFU's: standing height 1.8, crouch 0.9, eye 0.09 below the top, gravity 20, jump speed 4.5, fall damage threshold 5; radius 0.35, step 0.4, slope 45 are librefall's choices for the capsule.  Walk speed is =(speed + 150 - drag) / 39.5= with =drag = 0.5 * (100 - max(speed, 30))= (Speed attribute 50 until M3 entities).
+
+Input is =LfMotorInput= (=forward=, =right=, =up=, =yaw=, =run=, =sneak=, =crouch=, =jump=), latched by the session.  =lf_player_motor_step()= moves through the collision world (flat plane at the current height without one), updates state (=LfMotorState=) and emits =player-landed= with =fall-distance=, =damage= (computed, not applied before M3), =x=, =y=, =z=.  =debug.noclip= flies with =up= and ignores collision.  Getters: position, eye, height, state, grounded, velocity, per-state speed, Speed attribute, noclip, last fall distance.  =translate= follows floating origin shifts.
+
+** LfCameraRig additions (=src/game/lf-camera-rig.{h,c}=; stubs in U2.0, U2.3 implements)
+
+=lf_camera_rig_set_body_driven()= (body follows =set_player_position=, the motor's feet; ground function ignored), =lf_camera_rig_set_eye_height()= (crouch), =lf_camera_rig_set_collision_world()= (third-person spring arm: ray from the head to the desired camera, shorten to the hit, ease back).  The viewer keeps its M1 behaviour (not body driven).
+
+** LfWorld (=src/world/lf-world.{h,c}=; U2.4)
+
+The space switcher, porting =PlayerEnterExit= and =StreamingWorld.TeleportToCoordinates=.  Constructor (done): config, hooks, assets, MAPS, BLOCKS, WOODS (nullable), the session's =LfWorldTime=; starts in =LF_SPACE_NONE= with an empty =LfCollisionWorld= that stays the same object across transitions.
+
+| Function | Semantics |
+|----------+-----------|
+| =lf_world_enter_dungeon(location, prefer_enter_marker)= | build the dungeon (=lf_dungeon_builder_build()=), arrive at the entrance block's start marker (new game, teleport) or enter marker (walking in); =LF_ERROR_NOT_FOUND= without a dungeon |
+| =lf_world_enter_building(location, block_x, block_y, record, door_index)= | build the interior (=lf_interior_builder_build()=), arrive at its enter marker; from the exterior the current position and heading become the return point |
+| =lf_world_exit_interior()= | interior → its return point; dungeon → =LF_ARRIVAL_DUNGEON_ENTRANCE= of its location (works when the game started inside and no exterior was ever loaded) |
+| =lf_world_teleport_map_pixel(x, y, arrival)= | exterior at a map pixel; leaves any interior first; creates the overworld lazily (start-up terrain passes are the session's job) |
+| =lf_world_update(feet, delta, &offset)= | exterior streaming (and per-pixel collision chunks), scene animation; returns =TRUE= with the floating origin shift |
+| =get_space=, =get_arrival= (=LfArrivalPoint=: feet + yaw), =get_scene= (dungeon/interior, else NULL), =get_overworld= (lazy), =get_collision=, =get_location=, =get_interior= (=LfBuildingKey= + building type), =get_map_pixel=, =find_object(load_id)=, =get_clock=, =get_maps=, =get_blocks= | queries |
+
+Notification order of a transition: exit hook of the space left, enter hook of the space entered, the =LfWorld::space-changed= signal (=new=, =previous= =LfSpace=; presentation reacts here), then the =space-changed= hook.  A failed transition leaves everything as it was.  The world never owns GPU resources: =LfGame= uploads =lf_world_get_scene()= / the overworld and releases the old space's GPU data in its transition state.
+
+U2.4 also changes =LfOverworld= so it can run on the session's clock (shared =LfWorldTime=) and tell the world when a map pixel's scene is loaded or unloaded (to add or remove its collision chunk), without changing the M1 viewer's behaviour.
+
+** LfActionSystem (=src/interact/lf-action-system.{h,c}=; U2.5)
+
+Ports =DaggerfallAction= and =DaggerfallActionDoor=.  Runs the objects of one =LfScene= (=set_scene=) and keeps one =LfCollisionWorld= (=set_collision_world=) in sync; given an =LfWorld= in =lf_action_system_new()= it follows =space-changed= by itself (both setters are for unit tests without a world).
+
+- =lf_action_system_trigger(object)=: start the object's action, then follow =next_load_id= links (at most =LF_ACTION_CHAIN_MAX=); each link emits =action-triggered= (=load-id=, =action=, =model-id=, =chain-index=, =magnitude=, =x=, =y=, =z=).  Kinds without M2 behaviour (spells, damage, dialogue, global vars) still emit the hook.  A moving object ignores triggers (=FALSE= without error).
+- =lf_action_system_toggle_door(door)=: open or close by =LF_ACTION_DOOR_OPEN_ANGLE= around the hinge over =LF_ACTION_DOOR_OPEN_DURATION=; a locked door fails with "locked" and posts a message; =door-opened= (=load-id=, =open=, =lock-level=, =x=, =y=, =z=) fires when the swing ends.
+- =set_door_lock=, =is_moving=, =update(delta)= (animation + collision updates), =reset=.
+- =LfActionSystem::message= (text) carries player-facing messages to the session.
+
+** LfActivation (=src/interact/lf-activation.{h,c}=; U2.5)
+
+Ports =PlayerActivate=.  =lf_activation_activate(eye, direction, &result)= casts =LF_ACTIVATION_RAY_DISTANCE= (3072 DF units) through the world's collision, emits the consumable =activate= hook (=mode=, =hit=, =distance=, =x=, =y=, =z=; with an object =load-id=, =object-kind=, =model-id=; building doors add =block-x=, =block-y=, =record=, =door-index=); a consumed hook ends there (=consumed=).  Otherwise, within reach (=LF_ACTIVATION_DEFAULT_DISTANCE= / =DOOR_DISTANCE=, 128 DF units):
+
+- action door → =lf_action_system_toggle_door()= (=door-toggled= / =door-locked=);
+- action object → =lf_action_system_trigger()= (=action-triggered=);
+- static door with a building key in the exterior → =enter-building= decision hook (=building-name=, =building-type=, =hour=, =block-x=, =block-y=, =record=, =door-index=; default allow) → =lf_world_enter_building()= (=entered-building= / =building-denied=);
+- interior exit door or dungeon exit door → =lf_world_exit_interior()= (=exited=);
+- ladder triangles (=LF_COLLISION_TAG_LADDER=) → the nearest ladder top/bottom marker (=ladder=);
+- info mode → describe (=info=, message).
+
+=lf_activation_activate_object(object, &result)= activates directly as if in reach (scripts, tests).  =LfActivationResult= reports =outcome=, =hit=, =distance=, =position=, =object_load_id=, =object_kind=.  Modes: =set_mode= / =get_mode= (default =grab=; input actions =mode-steal= F1, =mode-grab= F2, =mode-info= F3, =mode-talk= F4).  =LfActivation::message= as for actions.
+
+** LfSession (=src/session/lf-session.{h,c}=; U2.6)
+
+The GPU-free simulation root.  =lf_session_new(config, hooks, vfs, &error)= opens MAPS.BSA (+ CLIMATE.PAK, POLITIC.PAK), BLOCKS.BSA and WOODS.WLD, runs the overworld start-up passes (=lf_terrain_dilate_coastal_climate()=, =lf_terrain_smooth_location_neighbourhood()=, as =main.c= did for =--overworld=), creates =LfAssets=, =LfWorldTime= (=world.time-scale=), =LfWorld=, =LfPlayerMotor=, =LfActionSystem=, =LfActivation=, seeds the random source (=debug.seed=, 0 = from the clock) and reads =debug.fixed-dt=.  It forwards the activation's and actions' =message= signals to =LfSession::message=.
+
+Tick (=lf_session_step(delta)= returns ticks run): with a fixed dt the delta feeds an accumulator (=LF_SESSION_MAX_TICKS_PER_STEP= per step); otherwise one tick of the clamped delta (=LF_SESSION_MAX_DELTA=).  One tick: =pre-update= → motor step with the latched input (session look yaw) → =lf_world_update()= at the feet (shift moves the motor) → =lf_action_system_update()= → clock (=time-of-day=) → =post-update= → tick counter.
+
+| Function | Semantics |
+|----------+-----------|
+| =run_headless(frames)= | the =--no-window= loop: step by the fixed dt (1/60 without one) =frames= times, or until a quit when =frames= is 0 |
+| =request_quit(code)=, =get_quit_requested(&code)= | first request wins (done in U2.0) |
+| =get_tick_count=, =get_time=, =get/set_fixed_dt=, =get_seed=, =random_int_range=, =random_double= | time and randomness |
+| =set_player_input= (latched; jump consumed by one tick), =set/get_player_look=, =get_player_position=, =teleport_player=, =activate= (from the eye along the look) | the player |
+| =set_player_character(name, class)=, =get_player_name=, =get_player_class= | M2's quick-start record (entities replace it in M3) |
+| =post_message= / =LfSession::message= | HUD message line |
+| getters for config, hooks, vfs, assets, world, world time, motor, action system, activation | borrowed |
+
+** LfNewGame (=src/game/lf-new-game.{h,c}=; options and start rule done in U2.0, U2.6 the rest)
+
+=LfNewGameOptions= (boxed; =new=, =new_from_config= reads =start.*= and =world.start-region=, =copy=, =free=): =cell_x=, =cell_y=, =in_dungeon=, =location=, =region=, =quick_character=, =quick_class=, =character_name=, =tutorial=.
+
+- =lf_new_game_get_start_space(location, in_dungeon)= (done): DUNGEON only when there is a location, the option asks for it and the location has a dungeon.
+- =lf_new_game_resolve_start(maps, options, &x, &y, &location)=: the named location's pixel (=LF_ERROR_NOT_FOUND= when unknown) or the cell (=lf_maps_file_find_location_at_map_pixel()=, no location is not an error).
+- =lf_new_game_start(session, options)=: classic start time (=lf_world_time_set_classic_start()=) → character (=LF_NEW_GAME_QUICK_NAME= / =quick_class=) → resolve → dungeon at its start marker or exterior with =LF_ARRIVAL_ORIGIN= → player at the arrival point and heading → =new-game= hook (=map-x=, =map-y=, =space=, =location-name=, =region-name=, =character-name=, =character-class=, =quick-character=, =tutorial=).  Quests start in M7.
+
+** LfGame additions (=src/game/lf-game.{h,c}=; stubs in U2.0, U2.4 implements)
+
+=lf_game_new_for_session(config, hooks, session, title)= presents a session (returns NULL until U2.4): input → =LfMotorInput= + look → =lf_session_step()= → rig at the motor's feet (body driven, crouch eye height, spring arm on the world's collision) → draw the overworld in the exterior or =lf_world_get_scene()= inside → UI (=LfUiManager= with the =ui.skin= skin and the HUD) in the HUD pass; activate → =lf_session_activate()=; mode keys → =lf_activation_set_mode()=; =space-changed= → transition state (release old GPU data, upload the new space, one loading frame).  =world-ready= fires once the first space is uploaded with =title=, =game=, =session=.  =lf_game_get_session()=, =lf_game_get_ui()= return NULL for viewer games.  U2.4 may move the private states into =src/game/lf-transition-state.c= with a =src/game/lf-game-private.h= (not installed, not scanned).  =test-overworld-game=, =test-game-shell= and =test-mods= must stay green: the viewer constructors keep their behaviour.
+
+** UI frame model (=src/ui/=; U2.7)
+
+World of Warcraft's frame model so built-in windows and addons (M10) share one API; frames live only on the presentation side.
+
+- =LfUiFrame= (derivable; vfuncs =draw(skin, rect)=, =hit_test(x, y)=): global name, widget type name, owner tag, manager, parent/children (=set_parent=, =get_child*=), strata and level, anchors (=set_point(point, relative_to, relative_point, x, y)=, =set_all_points=, =clear_all_points=, =get_point*=), size, scale and alpha (multiplied down the tree), =show= / =hide= / =is_shown= / =is_visible=, mouse and keyboard enable, the resolved =LfUiRect= (=get_rect=, virtual canvas units, y down), script slots (=set_script(slot, LfUiScriptFunc, data, destroy)=, =has_script=, =run_script(slot, args)=; args are an =LfHookEvent= used as a field bag), per-frame event registration (=register_event=, =unregister_event=, =unregister_all_events=, =is_event_registered=).
+- Widgets (final subclasses): =LfUiTexture= ("Texture": =source= specs =classic:FILE.IMG[#x,y,w,h]=, =cif:FILE.CIF/record/frame=, =texture:archive/record/frame=, =mod:<mod-id>/path.png=; tint), =LfUiFontString= ("FontString": text, font id, justify, colour; auto-size), =LfUiButton= ("Button": label, normal/pushed/highlight/disabled textures, enabled, pressed, =click()=).  M10 adds check buttons, edit boxes, scroll frames, lists, status bars, sliders, tooltips.
+- =LfUiSkin= (GInterface; dispatch done in U2.0): =get_kind=, =load(assets)=, =release_gpu=, =get_canvas(screen) → virtual size + scale= (default: 320x200 at the largest whole factor), =begin= / =end=, =draw_texture=, =draw_text=, =measure_text=, =draw_fill=.  =lf_ui_skin_new(kind)= creates the built-in skin: classic (U2.7: FNT fonts through graylib's =grl_font_new_from_image=, IMG/CIF art through the VFS, =ui.scale=), modern (M10, =LrgTheme=).
+- =LfUiManager=: root frame =UIParent= (=LF_UI_ROOT_NAME=), =create_frame(type_name, name, parent, owner)= (=ui-frame-created= with =type=, =name=, =owner= and the frame as subject; then =on-load=), =get_frame(name)=, =destroy_frame=, =destroy_owner(owner)= (mod unload), =get_frame_count=, =fire_event(event, args)= (runs =on-event= on registered frames, then the =ui-event= hook with =event= + args), =update(delta)=, =layout(screen)=, =get_canvas_size=, =draw(screen)=, pointer and key routing (=pointer_move=, =pointer_button=, =key=, =get_frame_at=), =set_skin= / =get_skin=.
+- HUD (=src/ui/lf-ui-hud.h=): =lf_ui_hud_create(ui, session)= builds =HudFrame= with =HudCompass=, =HudVitals=, =HudMessages= (fed by =LfSession::message=, =LF_UI_HUD_MESSAGE_SECONDS= each) and =HudCrosshair= (=ui.crosshair=); =lf_ui_hud_add_message()=.  UI event names are listed by U2.7 in =docs/ui/events.org= (at least =PLAYER_ENTERING_WORLD=, =SPACE_CHANGED=, =PLAYER_MESSAGE=).
+
+* Hooks
+
+Appended to =LfHookPoint= after =enter-building= (numbering is append-only); reductions in =lf_hook_point_get_reduction()=; rows with all fields in [[file:../hooks/reference.org][hooks/reference.org]].
+
+| Hook               | Reduction  | Emitted by (unit)               |
+|--------------------+------------+---------------------------------|
+| =space-changed=    | broadcast  | =LfWorld= (U2.4)                |
+| =new-game=         | broadcast  | =lf_new_game_start()= (U2.6)    |
+| =activate=         | consumable | =LfActivation= (U2.5)           |
+| =action-triggered= | broadcast  | =LfActionSystem= (U2.5)         |
+| =door-opened=      | broadcast  | =LfActionSystem= (U2.5)         |
+| =player-landed=    | broadcast  | =LfPlayerMotor= (U2.3)          |
+| =ui-event=         | broadcast  | =LfUiManager= (U2.7)            |
+| =ui-frame-created= | broadcast  | =LfUiManager= (U2.7)            |
+
+Existing points that start firing in M2: =dungeon-exit=, =interior-exit= (U2.4, also =dungeon-enter= / =interior-enter= from transitions), =enter-building= (U2.5), =world-ready= gains =session= (U2.6 headless, U2.4 windowed).  Each unit updates the Status column of its rows when it lands.
+
+* Configuration
+
+New =LfConfig= properties (regenerated =data/default-config.yaml= and [[file:../configuration/reference.org][configuration/reference.org]]); sections =controls=, =start=, =ui=, =debug= are new.
+
+| Key                     | Type   | Default      | Meaning |
+|-------------------------+--------+--------------+---------|
+| =start.cell-x=          | int    | 109          | start map pixel X (0..999) |
+| =start.cell-y=          | int    | 158          | start map pixel Y (0..499) |
+| =start.in-dungeon=      | bool   | true         | start inside the location's dungeon when it has one |
+| =start.location=        | string | null         | start location by name, overrides the cell (region: =world.start-region=) |
+| =start.quick-character= | bool   | true         | quick-start character |
+| =start.quick-class=     | string | ="Spellsword"= | a class name from CLASS*.CFG: Mage, Spellsword, Battlemage, Sorcerer, Healer, Nightblade, Bard, Burglar, Rogue, Acrobat, Thief, Assassin, Monk, Archer, Ranger, Barbarian, Warrior, Knight (validated against the data in M3) |
+| =start.skip-intro=      | bool   | true         | no intro video / title (M4, M9) |
+| =start.skip-chargen=    | bool   | true         | no character creation (M4) |
+| =start.tutorial=        | bool   | true         | tutorial quest (M7) |
+| =controls.head-bobbing= | bool   | true         | first-person head bob (U2.3/U2.4) |
+| =controls.toggle-sneak= | bool   | false        | sneak toggles (resolved by =LfGame= into =LfMotorInput.sneak=) |
+| =ui.skin=               | enum   | =classic=    | =LfUiSkinKind= |
+| =ui.scale=              | int    | 0            | UI scale, 0 = largest whole factor (0..16) |
+| =ui.crosshair=          | bool   | true         | crosshair |
+| =debug.seed=            | int    | 0            | random seed, 0 = from the clock |
+| =debug.fixed-dt=        | double | 0            | fixed tick seconds, 0 = frame time (0..1) |
+| =debug.god-mode=        | bool   | false        | no damage (M3) |
+| =debug.noclip=          | bool   | false        | =LfPlayerMotor= noclip |
+
+New default input bindings: =sneak= (LeftControl), =mode-steal= (F1), =mode-grab= (F2), =mode-info= (F3), =mode-talk= (F4).
+
+* Command line (=src/main.c=, U2.0)
+
+Plain =librefall= (no viewer flag) and =--new-game= / =-n= start a new game; the viewer flags (=--location= without =--new-game=, =--dungeon=, =--building=, =--overworld=, =--list-locations=) keep their M1 behaviour exactly.
+
+| Option                                      | Effect |
+|---------------------------------------------+--------|
+| =--new-game=                                | new game; =--location NAME= then sets =start.location= |
+| =--start-in-dungeon= / =--no-start-in-dungeon= | =start.in-dungeon= true / false (exclusive) |
+| =--start-cell X,Y=                          | =start.cell-x=, =start.cell-y= (validated) |
+| =--script FILE=                             | load a script (=.lua=, =.py=, =.js=, =.c=) at =world-ready= through =lf_mod_host_load_script_file()= (U2.8), headless or windowed |
+| =--frames N=                                | with =--no-window=: frames to run (with =--script=, 0 runs until =lf.test.quit=) |
+| =--seed N=                                  | =debug.seed= |
+| =--fixed-dt S=                              | =debug.fixed-dt= |
+
+Exit status: 0 ok, 1 usage, 2 data, 3 configuration, 4 game failed (includes not-implemented stubs), 5 =--script= failed to load, 6 =--script= never quit; a script's =lf.test.quit(N)= exits with N.  =run_new_game()= and =print_session_stats()= in =main.c= belong to U2.6; =load_script_on_ready()= to U2.8.
+
+* Script API split and the M2 script surface
+
+=src/scripting/lf-script-api.c= is split without behaviour change: =lf-script-api-core.c= (on, off, log, config_get/set, version, mod_id, hooks, config), =lf-script-api-event.c= (event_*, location_info), =lf-script-api-game.c= (teleport, spawn_flat, set_camera_mode); the object, dispatch, shared helpers and preludes stay in =lf-script-api.c=.  =lf-script-api-private.h= holds =struct _LfScriptApi=, =LfHostFunction=, the helper prototypes (=G_GNUC_INTERNAL=) and the module list =LF_SCRIPT_API_MODULES(X)=.  A new area is one file exporting =lf_script_api_<area>_functions[]= plus one =X(<area>)= line.
+
+U2.8 adds =lf-script-api-player.c=, =-world.c=, =-test.c=, nested namespaces (=lf.player.*=, =lf.world.*=, =lf.test.*=) in =build_prelude()= while keeping flat names, a weak =LfSession= pointer in =struct _LfScriptApi= learnt from =world-ready='s =session= field, and =lf_mod_host_load_script_file()= (owner =script:<basename>=).  The function list is in [[file:../../tests/play/README.org][tests/play/README.org]].
+
+* lf-dump split
+
+=tools/lf-dump.c= keeps the CLI; subcommands live in =tools/lf-dump-<name>.c= exporting =lf_dump_cmd_<name>(const LfDumpOptions *, const gchar *path)= and are listed once in =LF_DUMP_COMMANDS(X)= (=tools/lf-dump.h=, which also defines =LfDumpOptions= and the exit codes).  The Makefile links every =tools/lf-dump-*.c= into =lf-dump= and no longer builds them as separate tools.
+
+* make test-play
+
+Opt-in, real data: every =tests/play/*.lua= runs as =librefall --no-window --no-yaml-config --no-c-config --no-mods --new-game --seed 1 --fixed-dt 0.0166 --frames $(PLAY_FRAMES) --script FILE=; non-zero exit fails.  Contract: [[file:../../tests/play/README.org][tests/play/README.org]].
+
+* libregnum upstream API (U2.1)
+
+Generic mesh collision belongs in libregnum (=src/physics/=, libregnum's own code style and =LRG_AVAILABLE_IN_ALL=), in a libregnum worktree on its own branch with tests (=tests/test-collision-mesh.c=, =tests/test-character-controller.c=) and =docs/modules/physics/collision-mesh.org=, =docs/modules/physics/character-controller.org= (+ =index.org= rows).  librefall wraps it in =LfCollisionWorld= / =LfPlayerMotor=; no libregnum type appears in librefall's public headers.
+
+#+begin_src c
+/* lrg-collision-mesh.h: a static triangle BVH with instanced sub-meshes */
+#define LRG_TYPE_COLLISION_MESH (lrg_collision_mesh_get_type ())
+G_DECLARE_FINAL_TYPE (LrgCollisionMesh, lrg_collision_mesh, LRG, COLLISION_MESH, GObject)
+
+typedef struct {
+  gfloat   position[3];
+  gfloat   normal[3];        /* unit, facing the query (double-sided) */
+  gfloat   distance;
+  guint    triangle;         /* index in the mesh that was hit */
+  guint32  tag;              /* per-triangle tag given to set_triangles */
+  guint64  instance_id;      /* 0 for the mesh's own triangles */
+} LrgCollisionHit;
+
+LrgCollisionMesh *lrg_collision_mesh_new             (void);
+gboolean          lrg_collision_mesh_set_triangles   (LrgCollisionMesh *self,
+                                                      const gfloat     *vertices,   /* 9 per triangle */
+                                                      guint             n_floats,
+                                                      const guint32    *tags,       /* nullable, 1 per triangle */
+                                                      GError          **error);     /* builds the BVH, replaces */
+guint             lrg_collision_mesh_get_triangle_count (LrgCollisionMesh *self);
+gboolean          lrg_collision_mesh_get_bounds      (LrgCollisionMesh *self,
+                                                      gfloat           *min,
+                                                      gfloat           *max);
+void              lrg_collision_mesh_translate       (LrgCollisionMesh *self,
+                                                      const gfloat     *offset);    /* own triangles and instances */
+guint             lrg_collision_mesh_add_instance    (LrgCollisionMesh *self,
+                                                      LrgCollisionMesh *shape,      /* model-space mesh, ref taken */
+                                                      const gfloat     *transform,  /* 16 floats, column-major */
+                                                      guint64           instance_id);
+void              lrg_collision_mesh_set_instance_transform (LrgCollisionMesh *self,
+                                                      guint             instance,
+                                                      const gfloat     *transform);
+gboolean          lrg_collision_mesh_remove_instance (LrgCollisionMesh *self,
+                                                      guint             instance);
+gboolean          lrg_collision_mesh_raycast         (LrgCollisionMesh *self,
+                                                      const gfloat     *origin,
+                                                      const gfloat     *direction,
+                                                      gfloat            max_distance,
+                                                      LrgCollisionHit  *out_hit);
+gboolean          lrg_collision_mesh_sweep_sphere    (LrgCollisionMesh *self,
+                                                      const gfloat     *center,
+                                                      gfloat            radius,
+                                                      const gfloat     *motion,
+                                                      LrgCollisionHit  *out_hit);   /* first contact along motion */
+gboolean          lrg_collision_mesh_sweep_capsule   (LrgCollisionMesh *self,
+                                                      const gfloat     *base,       /* bottom of the capsule */
+                                                      gfloat            radius,
+                                                      gfloat            height,
+                                                      const gfloat     *motion,
+                                                      LrgCollisionHit  *out_hit);
+gboolean          lrg_collision_mesh_overlap_capsule (LrgCollisionMesh *self,
+                                                      const gfloat     *base,
+                                                      gfloat            radius,
+                                                      gfloat            height);
+
+/* lrg-character-controller.h: capsule move-and-slide (Unity CharacterController semantics) */
+#define LRG_TYPE_CHARACTER_CONTROLLER (lrg_character_controller_get_type ())
+G_DECLARE_FINAL_TYPE (LrgCharacterController, lrg_character_controller, LRG, CHARACTER_CONTROLLER, GObject)
+
+typedef gboolean (*LrgHeightFunc) (gfloat x, gfloat z, gfloat *height, gpointer user_data);
+
+typedef struct {
+  gfloat   position[3];      /* feet after the move */
+  gboolean grounded;
+  gfloat   ground_normal[3];
+  guint64  ground_instance_id;
+  gboolean hit_wall;
+  gboolean hit_ceiling;
+  gboolean stepped;
+} LrgCharacterMove;
+
+LrgCharacterController *lrg_character_controller_new (gfloat radius,
+                                                      gfloat height);
+void     lrg_character_controller_set_radius        (LrgCharacterController *self, gfloat radius);
+void     lrg_character_controller_set_height        (LrgCharacterController *self, gfloat height);
+void     lrg_character_controller_set_step_height   (LrgCharacterController *self, gfloat step_height);
+void     lrg_character_controller_set_max_slope     (LrgCharacterController *self, gfloat degrees);
+void     lrg_character_controller_set_skin_width    (LrgCharacterController *self, gfloat skin);
+void     lrg_character_controller_set_world         (LrgCharacterController *self,
+                                                     LrgCollisionMesh       *world);    /* nullable */
+void     lrg_character_controller_set_height_func   (LrgCharacterController *self,
+                                                     LrgHeightFunc           func,     /* terrain, nullable */
+                                                     gpointer                user_data,
+                                                     GDestroyNotify          destroy);
+gboolean lrg_character_controller_move              (LrgCharacterController *self,
+                                                     const gfloat           *feet,
+                                                     const gfloat           *motion,
+                                                     gboolean                snap_to_ground,
+                                                     LrgCharacterMove       *out_move);
+#+end_src
+
+Requirements: BVH build of a Privateer's Hold sized mesh (≈ 50k triangles) well under 50 ms, ray casts and capsule sweeps in microseconds; deterministic results (same input, same output, no randomness); degenerate and non-finite input rejected with =GError= or ignored, never crashing; no GPU.  =LrgHeightFunc= has the =LfGroundFunc= signature so =lf_overworld_ground_func()= plugs in directly.  =LfCollisionWorld= keeps one =LrgCollisionMesh= per static chunk plus one for the space, and one shape mesh per distinct scene object model.
+
+* Units and file ownership
+
+Only the owning unit edits a file; U2.0 files not listed below are frozen for M2 (ask the integration unit).  Units add new tests as =tests/test-<unit>.c= (no Makefile edits: wildcards), new docs under their =docs/<area>/= with a =00_index.org=, and new public headers in their own block of =src/librefall.h=.  Ported code keeps the Daggerfall Unity MIT notice in the file header and a row in [[file:../licenses.org][licenses.org]].
+
+| Unit | Scope | Owns | Depends on |
+|------+-------+------+------------|
+| U2.0 | this contract | =src/lf-enums.*=, =src/lf-error.h=, =src/lf-types.h=, =src/hooks/lf-hook-bus.c= (reduction switch), =src/config/lf-config.c= + regenerated files, =src/main.c= (except the U2.6/U2.8 functions named above), =docs/hooks/reference.org= rows (units update Status), =docs/design/=, =tests/test-m2-contract.c=, =Makefile= / =rules.mk=, =tools/lf-dump.c=, =tools/lf-dump.h= | - |
+| U2.1 | libregnum collision mesh + character controller | libregnum: =src/physics/lrg-collision-mesh.*=, =src/physics/lrg-character-controller.*=, their tests and =docs/modules/physics/*.org=, libregnum's =libregnum.h= include lines | - |
+| U2.2 | scene geometry | =src/world/lf-location-builder.*=, =lf-dungeon-builder.*=, =lf-interior-builder.*= (fill the collision sink, create scene objects with load ids, actions resolved to load ids, door records, static doors), =src/world/lf-scene.c= (draw objects), =src/world/lf-scene-object.c=, =src/world/lf-collision-geometry.c= (if needed), =tests/test-scene-geometry.c=, fixture additions in =tests/fixtures/lf-test-blocks.*= (RDB actions, doors), =docs/world/scene.org=, =dungeons.org=, =interiors.org=, =locations.org= | - |
+| U2.3 | physics | =src/physics/*=, =src/game/lf-camera-rig.c= (body driven, eye height, spring arm), =tests/test-physics.c=, =docs/physics/= (new), =docs/game/camera.org= | U2.1 |
+| U2.4 | world spaces, transitions, LfGame presenting a session | =src/world/lf-world.c=, =src/world/lf-overworld.{h,c}= (shared clock, pixel load/unload notifications), =src/game/lf-game.{h,c}= (+ optional =lf-game-private.h=, =lf-transition-state.c=), =tests/test-world-spaces.c=, =docs/world/spaces.org=, =docs/game/00_index.org= | U2.2, U2.3 (integrates against stubs, finishes at integration) |
+| U2.5 | interaction | =src/interact/*=, =tests/test-interact.c=, =docs/interact/= (new) | U2.2, U2.3, U2.4 (unit tests use hand-made scenes via =lf_action_system_set_scene()=) |
+| U2.6 | session, new game, headless loop | =src/session/*=, =src/game/lf-new-game.c=, =run_new_game()= / =print_session_stats()= in =src/main.c=, =tests/test-session.c=, =tests/fixtures/lf-test-session.{c,h}= (synthetic ARENA2 with MAPS, BLOCKS, WOODS and a location with a dungeon), =docs/session/= (new) | U2.3, U2.4, U2.5 (integrates against stubs) |
+| U2.7 | UI core + classic skin + HUD | =src/ui/*= (+ private =lf-ui-skin-classic-private.h= etc.), =tests/test-ui.c=, =docs/ui/= (new: frames, skins, HUD, =events.org=) | U2.6 (HUD reads the session) |
+| U2.8 | script API =lf.player/world/test=, =--script=, the opening play-through | =src/scripting/lf-script-api-{player,world,test}.c=, =src/scripting/lf-script-api.c= (nested preludes, session tracking), =src/scripting/lf-script-api-private.h=, =src/mod/lf-mod-host.c= (=load_script_file=), =load_script_on_ready()= in =src/main.c=, =tests/test-script-play.c= (synthetic), =tests/play/m2-opening.lua=, =tests/play/README.org=, =docs/mods/scripting-api.org= | U2.6 |
+
+Merge order at integration: U2.1 (libregnum, then bump the submodule) → U2.2 → U2.3 → U2.4 → U2.5 → U2.6 → U2.7 → U2.8, then =make clean all=, =make tests=, =make gir=, =make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests=, =make test-arena2=, =make test-play=, and =docs/roadmap.org=.
+
+* What is real in U2.0 and what is a stub
+
+| Real (tested in =tests/test-m2-contract.c=)                                                                                   | Stub (later unit) |
+|-------------------------------------------------------------------------------------------------------------------------------+-------------------|
+| enums, hook points and reductions, config keys, CLI parsing and dispatch, lf-dump and script API splits, =test-play= target    | |
+| =LfCollisionGeometry=, =LfSceneObject= (+ =make_load_id=), the scene object registry and collision sink of =LfScene=            | builders filling them (U2.2), drawing objects (U2.2) |
+| constructors of =LfCollisionWorld=, =LfPlayerMotor=, =LfWorld= (with its =space-changed= signal), =LfActionSystem=, =LfActivation= (with =message= signals), =LfUiManager=; =LfUiSkin= dispatch; =LfNewGameOptions=; =lf_new_game_get_start_space()= | queries, motion, transitions, actions, activation, frames (U2.3, U2.4, U2.5, U2.7) |
+| =LfSession= quit request, look, character record, getters, =message= signal                                                  | =lf_session_new()=, tick, headless loop, random (U2.6) |
+| | =lf_new_game_resolve_start()=, =lf_new_game_start()= (U2.6); =lf_game_new_for_session()= (U2.4); =lf_mod_host_load_script_file()= (U2.8); camera rig additions (U2.3); =lf_ui_hud_*= and =lf_ui_skin_new()= (U2.7) |
+
+With the stubs, =librefall= (new game) prints "=lf_session_new is not implemented yet (M2 unit U2.6)=" and exits 4; every viewer flag works as in M1.
+
+* Fedora packages
+
+None beyond M1.  The scripted play-throughs use the Lua backend libregnum already builds (=luajit-devel=).

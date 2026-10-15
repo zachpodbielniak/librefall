@@ -16,6 +16,8 @@
 #include "lf-types.h"
 #include "assets/lf-assets.h"
 #include "assets/lf-model-batch.h"
+#include "world/lf-collision-geometry.h"
+#include "world/lf-scene-object.h"
 
 G_BEGIN_DECLS
 
@@ -310,6 +312,71 @@ void
 lf_scene_update(
 	LfScene *self,
 	gfloat   delta
+);
+
+/**
+ * lf_scene_get_collision_geometry:
+ * @self: an #LfScene
+ *
+ * The static collision triangles of the scene.  Builders append every
+ * static model they add to the model batch (M2, U2.2); movable models
+ * go to lf_scene_add_object() instead.
+ *
+ * Returns: (transfer none): the scene's collision sink (never %NULL)
+ */
+LfCollisionGeometry *
+lf_scene_get_collision_geometry(LfScene *self);
+
+/**
+ * lf_scene_add_object:
+ * @self: an #LfScene
+ * @object: (transfer none): a movable or activatable object
+ *
+ * Adds a scene object; the scene keeps a reference and draws its model
+ * (if any) at the object's current transform.  Adding an object whose
+ * load id is already present replaces nothing and logs a warning (load
+ * ids are unique per scene).
+ */
+void
+lf_scene_add_object(
+	LfScene       *self,
+	LfSceneObject *object
+);
+
+/**
+ * lf_scene_get_object_count:
+ * @self: an #LfScene
+ *
+ * Returns: the number of scene objects
+ */
+guint
+lf_scene_get_object_count(LfScene *self);
+
+/**
+ * lf_scene_get_object:
+ * @self: an #LfScene
+ * @index: an object index, in insertion order
+ *
+ * Returns: (transfer none) (nullable): the object, %NULL when @index is
+ *   out of range
+ */
+LfSceneObject *
+lf_scene_get_object(
+	LfScene *self,
+	guint    index
+);
+
+/**
+ * lf_scene_find_object:
+ * @self: an #LfScene
+ * @load_id: a load id
+ *
+ * Returns: (transfer none) (nullable): the object with @load_id, or %NULL
+ */
+LfSceneObject *
+lf_scene_find_object(
+	LfScene *self,
+	guint64  load_id
 );
 
 /**

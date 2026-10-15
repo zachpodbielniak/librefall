@@ -41,6 +41,12 @@ camera:
   # Invert vertical mouse look
   invert-y: false
 
+controls:
+  # Bob the first-person view while walking
+  head-bobbing: true
+  # The sneak key toggles sneaking instead of being held
+  toggle-sneak: false
+
 world:
   # Location to start at (e.g. "Daggerfall", "Privateer's Hold")
   start-location: "Daggerfall"
@@ -51,6 +57,26 @@ world:
   # Game seconds that pass per real second [0 .. 1000]
   time-scale: 12
 
+start:
+  # New game start world map pixel X (109,158 is Privateer's Hold) [0 .. 999]
+  cell-x: 109
+  # New game start world map pixel Y [0 .. 499]
+  cell-y: 158
+  # Start a new game inside the start location's dungeon when it has one
+  in-dungeon: true
+  # New game start location by name, overriding start.cell-x/y (region from world.start-region; null: use the cell)
+  location: null
+  # Skip character creation with a quick-start character
+  quick-character: true
+  # Class of the quick-start character: a class name from CLASS*.CFG (Mage, Spellsword, Battlemage, Sorcerer, Healer, Nightblade, Bard, Burglar, Rogue, Acrobat, Thief, Assassin, Monk, Archer, Ranger, Barbarian, Warrior, Knight)
+  quick-class: "Spellsword"
+  # Skip the intro video and title screen (they arrive in M4 and M9)
+  skip-intro: true
+  # Skip character creation (full creation arrives in M4)
+  skip-chargen: true
+  # Start the tutorial quest with a new game (quests arrive in M7)
+  tutorial: true
+
 audio:
   # Master volume [0 .. 1]
   master-volume: 1
@@ -58,6 +84,14 @@ audio:
   music-volume: 0.69999999999999996
   # Sound effect volume [0 .. 1]
   sfx-volume: 1
+
+ui:
+  # UI skin: classic (Daggerfall's art, 320x200) or modern (libregnum theme) [classic, modern]
+  skin: classic
+  # UI scale factor (0: the largest whole factor that fits the window) [0 .. 16]
+  scale: 0
+  # Draw a crosshair in the middle of the view
+  crosshair: true
 
 mods:
   # Load mods at startup
@@ -67,17 +101,32 @@ mods:
   # Mod ids that are never loaded
   disabled: []
 
+debug:
+  # Seed of the simulation's random source (0: seed from the clock) [0 .. 2147483647]
+  seed: 0
+  # Fixed simulation tick in seconds, for reproducible runs (0: follow the frame time) [0 .. 1]
+  fixed-dt: 0
+  # The player takes no damage
+  god-mode: false
+  # The player flies through walls and ignores gravity
+  noclip: false
+
 # Input bindings: action: key or [keys]
 input:
   activate: ["E"]
   automap: ["M"]
   crouch: ["C"]
   jump: ["Space"]
+  mode-grab: ["F2"]
+  mode-info: ["F3"]
+  mode-steal: ["F1"]
+  mode-talk: ["F4"]
   move-backward: ["S", "Down"]
   move-forward: ["W", "Up"]
   pause: ["Escape"]
   run: ["LeftShift"]
   screenshot: ["F12"]
+  sneak: ["LeftControl"]
   strafe-left: ["A"]
   strafe-right: ["D"]
   toggle-camera: ["F5"]

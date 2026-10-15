@@ -1,0 +1,107 @@
+#+title: Scripted play-throughs
+#+description: The tests/play harness: headless new games driven by Lua scripts against real Daggerfall data
+#+authors: Zach Podbielniak
+#+categories: librefall testing
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* What this is
+
+Every =tests/play/*.lua= is one play-through: a headless new game that the script steers through the =lf.*= API and checks with =lf.test.*=.  It needs the real game data, so it is opt-in and never part of =make tests=:
+
+#+begin_src sh
+make test-play                               # every script, real data autodetected
+LIBREFALL_ARENA2=~/games/DAGGER/ARENA2 make test-play
+make test-play PLAY_FRAMES=36000             # shorter time limit
+#+end_src
+
+For one script, the command =make test-play= runs is:
+
+#+begin_src sh
+build/release/librefall --no-window --no-yaml-config --no-c-config --no-mods \
+	--new-game --seed 1 --fixed-dt 0.0166 --frames 216000 \
+	--script tests/play/m2-opening.lua
+#+end_src
+
+The user's =config.yaml=, =config.c= and installed mods are skipped so runs are reproducible; the seed and the fixed tick make every run of a script identical.  Add =-s key=value= to =PLAY_FLAGS= for a different start (e.g. =-s start.in-dungeon=false=).
+
+* Harness contract
+
+1. =librefall= starts a new game exactly as without =--script= (=lf_new_game_start()=, the =start.*= options), then emits =world-ready= with =title= and =session=.
+2. The script loads at =world-ready= (a late handler, after every mod saw it).  Its top level runs once; it connects hook handlers by name (=lf.on("post-update", "tick")=) and returns.
+3. The session then runs up to =--frames= ticks of =--fixed-dt= seconds each.  Every tick emits =pre-update= and =post-update= (=delta=), so a script advances its own state machine from those handlers.
+4. The run ends at the first of:
+   - =lf.test.quit(code)=: the session stops after the current tick and the process exits with =code= (0 is a pass);
+   - a failed =lf.test.assert(cond, message)= (or =assert_eq=): logs =ASSERT FAILED: message= with the tick number, requests a quit with status 1 and raises a script error so the handler stops;
+   - the script failing to load: status 5;
+   - running out of frames without a quit: status 6 (a hung script fails instead of passing).
+5. Errors inside hook handlers are logged by the script API and do not end the run on their own (a handler failing 16 times in a row is disconnected), which is why =lf.test.assert= requests the quit itself before raising.
+6. Exit statuses 2 (no data), 3 (configuration) and 4 (the session or new game failed) fail the target too.
+
+* The script API used here (M2, unit U2.8)
+
+Load ids of scene objects cross the bridge as decimal strings (Lua numbers are doubles and would round 64-bit ids).  Positions are engine units (1 unit = 40 Daggerfall units, Y up, north is -Z).
+
+| Call                                    | Does                                                                                       |
+|-----------------------------------------+--------------------------------------------------------------------------------------------|
+| =lf.test.quit([code])=                  | end the run with =code= (default 0)                                                        |
+| =lf.test.assert(cond, message)=         | fail the run unless =cond= is truthy                                                       |
+| =lf.test.assert_eq(a, b, message)=      | fail unless =a == b= (strings or numbers)                                                  |
+| =lf.test.ticks()=, =lf.test.time()=     | simulation ticks and simulated seconds so far                                              |
+| =lf.test.watch(hook)=                   | start counting a hook (nick)                                                               |
+| =lf.test.count(hook)=                   | how often a watched hook fired                                                             |
+| =lf.test.log()=                         | the watched hooks' nicks in firing order, comma separated                                   |
+| =lf.player.x()=, =y()=, =z()=           | feet position                                                                              |
+| =lf.player.yaw()=, =lf.player.pitch()=  | look direction, degrees                                                                    |
+| =lf.player.look(yaw, pitch)=            | set the look direction                                                                     |
+| =lf.player.teleport(x, y, z)=           | move the feet within the current space                                                     |
+| =lf.player.move(forward, right[, run])= | latch movement input (-1..1) until changed                                                 |
+| =lf.player.stop()=                      | clear movement input                                                                       |
+| =lf.player.jump()=                      | jump at the next tick                                                                      |
+| =lf.player.crouch(on)=, =sneak(on)=     | crouch / sneak                                                                             |
+| =lf.player.walk_to(x, z[, tolerance])=  | steer towards a point each tick until within =tolerance=; returns at once                  |
+| =lf.player.state()=                     | =LfMotorState= nick (=idle=, =walk=, =fall=, ...)                                          |
+| =lf.player.grounded()=                  | standing on ground                                                                         |
+| =lf.player.activate()=                  | activate along the look direction; returns the =LfActivationOutcome= nick                  |
+| =lf.player.name()=, =lf.player.class()= | the character                                                                              |
+| =lf.world.space()=                      | =LfSpace= nick: =exterior=, =dungeon=, =interior=                                          |
+| =lf.world.map_x()=, =lf.world.map_y()=  | world map pixel                                                                            |
+| =lf.world.location()=, =region()=       | current location and region names, or nil                                                  |
+| =lf.world.object_count([kind])=         | scene objects of the active space (of an =LfSceneObjectKind= nick)                         |
+| =lf.world.object_id(index[, kind])=     | load id of the =index=-th object (of =kind=)                                               |
+| =lf.world.nearest(kind)=                | load id of the nearest object of =kind= to the player, or nil                              |
+| =lf.world.object_x(id)=, =_y=, =_z=     | object position                                                                            |
+| =lf.world.object_kind(id)=              | its kind nick                                                                              |
+| =lf.world.activate(id)=                 | activate that object as if in reach; returns the outcome nick                              |
+| =lf.world.enter_dungeon(name[, region])=| transition into a location's dungeon                                                       |
+| =lf.world.enter_building(bx, by, record)=| transition into a building of the current location                                        |
+| =lf.world.exit()=                       | leave the interior or dungeon                                                              |
+| =lf.world.teleport(map_x, map_y[, arrival])=| exterior teleport (=LfArrival= nick, default =origin=)                                 |
+
+Each call is also registered under its flat name (=lf_player_x=, =lf_test_quit=, ...) for crispy C and native scripts.  See [[file:../../docs/design/m2-contract.org][docs/design/m2-contract.org]] for the full M2 contract and [[file:../../docs/mods/scripting-api.org][docs/mods/scripting-api.org]] for the rest of =lf.*=.
+
+* Writing a script
+
+#+begin_src lua
+-- tests/play/example.lua: start in Privateer's Hold, then leave it
+lf.test.watch("dungeon-exit")
+lf.test.watch("space-changed")
+lf.test.assert_eq(lf.world.space(), "dungeon", "starts in the dungeon")
+
+local step = 0
+function tick(event)
+	step = step + 1
+	if step == 1 then
+		lf.test.assert_eq(lf.world.activate(lf.world.nearest("static-door")),
+		                  "exited", "the exit door leads out")
+	elseif step == 2 then
+		lf.test.assert_eq(lf.world.space(), "exterior", "outside")
+		lf.test.assert_eq(lf.test.count("dungeon-exit"), 1, "one dungeon-exit")
+		lf.test.quit(0)
+	end
+end
+lf.on("post-update", "tick")
+#+end_src
+
+Rules: synthetic data only in the repository (scripts reference locations by name, never contain game text), one behaviour per script, and every script ends with =lf.test.quit(0)= on success.

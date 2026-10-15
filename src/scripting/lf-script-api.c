@@ -20,45 +20,21 @@
  *   Gjs (and unknown)       the bridge carries only scalars (objects arrive
  *                           as null), so handlers get the hook nick and use
  *                           lf.event_*() or ScriptApi.get_current_event().
+ *
+ * The host functions themselves live in area modules
+ * (lf-script-api-<area>.c), listed in lf-script-api-private.h; this file
+ * keeps the object, the dispatch of script hook handlers, the helpers
+ * the modules share and the namespace preludes.
  */
 
 #include "librefall.h"
 #include "hooks/lf-hook-event-private.h"
+#include "scripting/lf-script-api-private.h"
 
-#include <libregnum.h>
 #include <string.h>
 
 /* consecutive failures after which a script handler is disconnected */
 #define LF_SCRIPT_HANDLER_MAX_FAILURES (16)
-
-/* how events are handed to script functions; see the file comment */
-typedef enum {
-	LF_SCRIPT_FLAVOR_SCALAR,
-	LF_SCRIPT_FLAVOR_SCRIPTABLE,
-	LF_SCRIPT_FLAVOR_NATIVE
-} LfScriptFlavor;
-
-/* which `lf` namespace prelude a backend understands */
-typedef enum {
-	LF_SCRIPT_PRELUDE_NONE,
-	LF_SCRIPT_PRELUDE_LUA,
-	LF_SCRIPT_PRELUDE_PYTHON,
-	LF_SCRIPT_PRELUDE_JS
-} LfScriptPrelude;
-
-struct _LfScriptApi {
-	GObject          parent_instance;
-
-	LfHookBus       *hooks;          /* owned */
-	LfConfig        *config;         /* owned */
-	gchar           *owner;
-	LrgScripting    *scripting;      /* weak pointer: the context owns us */
-	LfScriptFlavor   flavor;
-	LfHookEvent     *last_location;  /* last location/dungeon-enter (owned) */
-	LfGame          *game;           /* weak pointer, from world-ready */
-	GHashTable      *handler_ids;    /* ids lf.on() returned; lf.off() scope */
-	gboolean         installed;
-};
 
 G_DEFINE_FINAL_TYPE(LfScriptApi, lf_script_api, G_TYPE_OBJECT)
 
@@ -132,8 +108,8 @@ script_event_require(
  * ========================================================================= */
 
 /* the string in @value, or NULL when it holds anything else */
-static const gchar *
-value_get_string(const GValue *value)
+const gchar *
+lf_script_value_get_string(const GValue *value)
 {
 	if (value == NULL || !G_VALUE_HOLDS_STRING(value))
 		return NULL;
@@ -141,8 +117,8 @@ value_get_string(const GValue *value)
 }
 
 /* reads any integer-like or floating value as gint64 */
-static gboolean
-value_get_int64(
+gboolean
+lf_script_value_get_int64(
 	const GValue *value,
 	gint64       *out
 ){
@@ -180,12 +156,12 @@ value_get_int64(
 }
 
 /*
- * value_is_truthy:
+ * lf_script_value_is_truthy:
  * The common ground of Lua, Python and JavaScript truthiness: false for
  * nil/None/null, FALSE, zero and the empty string; true otherwise.
  */
-static gboolean
-value_is_truthy(const GValue *value)
+gboolean
+lf_script_value_is_truthy(const GValue *value)
 {
 	gint64 number;
 
@@ -197,7 +173,7 @@ value_is_truthy(const GValue *value)
 		return g_value_get_string(value) != NULL && g_value_get_string(value)[0] != '\0';
 	if (G_VALUE_HOLDS_DOUBLE(value))
 		return g_value_get_double(value) != 0.0;
-	if (value_get_int64(value, &number))
+	if (lf_script_value_get_int64(value, &number))
 		return number != 0;
 	if (G_VALUE_HOLDS_OBJECT(value))
 		return g_value_get_object(value) != NULL;
@@ -207,12 +183,12 @@ value_is_truthy(const GValue *value)
 }
 
 /*
- * value_to_text:
+ * lf_script_value_to_text:
  * Renders a scalar script value the way YAML would spell it, for
  * lf.config_set() and lf.log().  Returns NULL for non-scalars.
  */
-static gchar *
-value_to_text(const GValue *value)
+gchar *
+lf_script_value_to_text(const GValue *value)
 {
 	gint64 number;
 
@@ -230,14 +206,14 @@ value_to_text(const GValue *value)
 		                                : (gdouble)g_value_get_float(value);
 		return g_strdup(g_ascii_dtostr(buffer, sizeof(buffer), d));
 	}
-	if (value_get_int64(value, &number))
+	if (lf_script_value_get_int64(value, &number))
 		return g_strdup_printf("%" G_GINT64_FORMAT, number);
 	return NULL;
 }
 
 /* checks the argument count of a host function or method */
-static gboolean
-check_arity(
+gboolean
+lf_script_check_arity(
 	const gchar  *name,
 	guint         n_args,
 	guint         min_args,
@@ -257,8 +233,8 @@ check_arity(
 }
 
 /* fetches a required string argument */
-static const gchar *
-require_string(
+const gchar *
+lf_script_require_string(
 	const gchar   *name,
 	const GValue  *args,
 	guint          index,
@@ -266,7 +242,7 @@ require_string(
 ){
 	const gchar *text;
 
-	text = value_get_string(&args[index]);
+	text = lf_script_value_get_string(&args[index]);
 	if (text == NULL)
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
 		            "%s: argument %u must be a string", name, index + 1);
@@ -274,8 +250,8 @@ require_string(
 }
 
 /* copies field @key of @event into the uninitialized @out (unset if absent) */
-static void
-event_get_field(
+void
+lf_script_field_get(
 	LfHookEvent *event,
 	const gchar *key,
 	GValue      *out
@@ -297,12 +273,12 @@ event_get_field(
 }
 
 /*
- * event_set_field:
+ * lf_script_field_set:
  * Stores a script value as an event field: booleans, integers, numbers,
  * strings and objects keep their type; nil removes the field.
  */
-static gboolean
-event_set_field(
+gboolean
+lf_script_field_set(
 	LfHookEvent   *event,
 	const gchar   *key,
 	const GValue  *value,
@@ -329,7 +305,7 @@ event_set_field(
 		                         : (gdouble)g_value_get_float(value));
 		return TRUE;
 	}
-	if (value_get_int64(value, &number)) {
+	if (lf_script_value_get_int64(value, &number)) {
 		lf_hook_event_set_int(event, key, number);
 		return TRUE;
 	}
@@ -345,8 +321,8 @@ event_set_field(
 }
 
 /* "a,b,c" from the sorted field names */
-static gchar *
-event_join_fields(LfHookEvent *event)
+gchar *
+lf_script_fields_join(LfHookEvent *event)
 {
 	g_auto(GStrv) fields = NULL;
 
@@ -355,8 +331,8 @@ event_join_fields(LfHookEvent *event)
 }
 
 /* casts @text ("allow", "deny", "no-opinion") as the handler's vote */
-static gboolean
-event_vote_nick(
+gboolean
+lf_script_vote_nick(
 	LfHookEvent  *event,
 	const gchar  *text,
 	GError      **error
@@ -387,7 +363,7 @@ method_hook(
 	LfHookEvent *event;
 
 	(void)args;
-	if (!check_arity("event:hook", n_args, 0, 0, error))
+	if (!lf_script_check_arity("event:hook", n_args, 0, 0, error))
 		return FALSE;
 	event = script_event_require(scriptable, error);
 	if (event == NULL)
@@ -410,14 +386,14 @@ method_get(
 	LfHookEvent *event;
 	const gchar *key;
 
-	if (!check_arity("event:get", n_args, 1, 1, error))
+	if (!lf_script_check_arity("event:get", n_args, 1, 1, error))
 		return FALSE;
 	event = script_event_require(scriptable, error);
-	key = event != NULL ? require_string("event:get", args, 0, error) : NULL;
+	key = event != NULL ? lf_script_require_string("event:get", args, 0, error) : NULL;
 	if (key == NULL)
 		return FALSE;
 
-	event_get_field(event, key, return_value);
+	lf_script_field_get(event, key, return_value);
 	return TRUE;
 }
 
@@ -432,10 +408,10 @@ method_has(
 	LfHookEvent *event;
 	const gchar *key;
 
-	if (!check_arity("event:has", n_args, 1, 1, error))
+	if (!lf_script_check_arity("event:has", n_args, 1, 1, error))
 		return FALSE;
 	event = script_event_require(scriptable, error);
-	key = event != NULL ? require_string("event:has", args, 0, error) : NULL;
+	key = event != NULL ? lf_script_require_string("event:has", args, 0, error) : NULL;
 	if (key == NULL)
 		return FALSE;
 
@@ -455,14 +431,14 @@ method_fields(
 	LfHookEvent *event;
 
 	(void)args;
-	if (!check_arity("event:fields", n_args, 0, 0, error))
+	if (!lf_script_check_arity("event:fields", n_args, 0, 0, error))
 		return FALSE;
 	event = script_event_require(scriptable, error);
 	if (event == NULL)
 		return FALSE;
 
 	g_value_init(return_value, G_TYPE_STRING);
-	g_value_take_string(return_value, event_join_fields(event));
+	g_value_take_string(return_value, lf_script_fields_join(event));
 	return TRUE;
 }
 
@@ -478,10 +454,10 @@ method_set(
 	const gchar *key;
 
 	(void)return_value;
-	if (!check_arity("event:set", n_args, 1, 2, error))
+	if (!lf_script_check_arity("event:set", n_args, 1, 2, error))
 		return FALSE;
 	event = script_event_require(scriptable, error);
-	key = event != NULL ? require_string("event:set", args, 0, error) : NULL;
+	key = event != NULL ? lf_script_require_string("event:set", args, 0, error) : NULL;
 	if (key == NULL)
 		return FALSE;
 
@@ -490,7 +466,7 @@ method_set(
 		lf_hook_event_set_string(event, key, NULL);
 		return TRUE;
 	}
-	return event_set_field(event, key, &args[1], error);
+	return lf_script_field_set(event, key, &args[1], error);
 }
 
 static gboolean
@@ -505,14 +481,14 @@ method_vote(
 	const gchar *nick;
 
 	(void)return_value;
-	if (!check_arity("event:vote", n_args, 1, 1, error))
+	if (!lf_script_check_arity("event:vote", n_args, 1, 1, error))
 		return FALSE;
 	event = script_event_require(scriptable, error);
-	nick = event != NULL ? require_string("event:vote", args, 0, error) : NULL;
+	nick = event != NULL ? lf_script_require_string("event:vote", args, 0, error) : NULL;
 	if (nick == NULL)
 		return FALSE;
 
-	return event_vote_nick(event, nick, error);
+	return lf_script_vote_nick(event, nick, error);
 }
 
 static gboolean
@@ -527,7 +503,7 @@ method_subject(
 	gpointer subject;
 
 	(void)args;
-	if (!check_arity("event:subject", n_args, 0, 0, error))
+	if (!lf_script_check_arity("event:subject", n_args, 0, 0, error))
 		return FALSE;
 	event = script_event_require(scriptable, error);
 	if (event == NULL)
@@ -552,7 +528,7 @@ method_set_subject(
 	LfHookEvent *event;
 
 	(void)return_value;
-	if (!check_arity("event:set_subject", n_args, 1, 1, error))
+	if (!lf_script_check_arity("event:set_subject", n_args, 1, 1, error))
 		return FALSE;
 	event = script_event_require(scriptable, error);
 	if (event == NULL)
@@ -639,16 +615,16 @@ apply_return(
 	reduction = lf_hook_point_get_reduction(lf_hook_event_get_point(event));
 	switch (reduction) {
 	case LF_HOOK_REDUCTION_CONSUMABLE:
-		return value_is_truthy(ret);
+		return lf_script_value_is_truthy(ret);
 
 	case LF_HOOK_REDUCTION_DECISION:
 		if (G_VALUE_HOLDS_BOOLEAN(ret)) {
 			lf_hook_event_vote(event, g_value_get_boolean(ret)
 			                   ? LF_HOOK_DECISION_ALLOW : LF_HOOK_DECISION_DENY);
-		} else if (value_get_string(ret) != NULL) {
+		} else if (lf_script_value_get_string(ret) != NULL) {
 			g_autoptr(GError) error = NULL;
 
-			if (!event_vote_nick(event, value_get_string(ret), &error))
+			if (!lf_script_vote_nick(event, lf_script_value_get_string(ret), &error))
 				g_message("mod %s: %s: %s", handler->api->owner,
 				          handler->function, error->message);
 		}
@@ -784,288 +760,12 @@ track_game(
 }
 
 /* =========================================================================
- * Host functions
+ * Helpers shared with the area modules
  * ========================================================================= */
 
-/* lf.on(hook_name, function_name [, priority]) -> handler id */
-static gboolean
-host_on(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	LfScriptApi *self;
-	ScriptHandler *handler;
-	const gchar *hook_name;
-	const gchar *function;
-	gint64 priority;
-	guint id;
-
-	(void)scripting;
-	self = LF_SCRIPT_API(user_data);
-	if (!check_arity("lf.on", n_args, 2, 3, error))
-		return FALSE;
-	hook_name = require_string("lf.on", args, 0, error);
-	if (hook_name == NULL)
-		return FALSE;
-	function = require_string("lf.on", args, 1, error);
-	if (function == NULL)
-		return FALSE;
-
-	priority = LF_HOOK_PRIORITY_DEFAULT;
-	if (n_args == 3 && !value_get_int64(&args[2], &priority)) {
-		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
-		            "lf.on: argument 3 (priority) must be a number");
-		return FALSE;
-	}
-
-	handler = g_new0(ScriptHandler, 1);
-	handler->api = (LfScriptApi *)g_object_ref(self);
-	handler->function = g_strdup(function);
-
-	/* ownership of @handler passes to the bus, even on failure */
-	id = lf_hook_bus_connect_by_name(self->hooks, hook_name, self->owner,
-	                                 script_hook_handler, handler, script_handler_free,
-	                                 (gint)CLAMP(priority, (gint64)G_MININT, (gint64)G_MAXINT),
-	                                 error);
-	if (id == 0)
-		return FALSE;
-	handler->id = id;
-	g_hash_table_add(self->handler_ids, GUINT_TO_POINTER(id));
-
-	g_value_init(return_value, G_TYPE_INT64);
-	g_value_set_int64(return_value, (gint64)id);
-	return TRUE;
-}
-
-/*
- * lf.off(id) -> true when a handler was removed.  Only ids this API's
- * lf.on() returned are accepted, so a mod cannot remove other mods' or
- * the engine's handlers by guessing ids.
- */
-static gboolean
-host_off(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	LfScriptApi *self;
-	gint64 id;
-
-	(void)scripting;
-	self = LF_SCRIPT_API(user_data);
-	if (!check_arity("lf.off", n_args, 1, 1, error))
-		return FALSE;
-	if (!value_get_int64(&args[0], &id)) {
-		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "lf.off: argument 1 must be a handler id");
-		return FALSE;
-	}
-
-	g_value_init(return_value, G_TYPE_BOOLEAN);
-	if (id <= 0 || id > (gint64)G_MAXUINT ||
-	    !g_hash_table_remove(self->handler_ids, GUINT_TO_POINTER((guint)id))) {
-		g_value_set_boolean(return_value, FALSE);
-		return TRUE;
-	}
-	g_value_set_boolean(return_value, lf_hook_bus_disconnect(self->hooks, (guint)id));
-	return TRUE;
-}
-
-/* lf.log(message): one message line tagged with the mod id */
-static gboolean
-host_log(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	LfScriptApi *self;
-	g_autoptr(GString) line = NULL;
-	guint i;
-
-	(void)scripting;
-	(void)return_value;
-	(void)error;
-	self = LF_SCRIPT_API(user_data);
-
-	/* several arguments are joined with spaces, like print() */
-	line = g_string_new(NULL);
-	for (i = 0; i < n_args; i++) {
-		g_autofree gchar *text = NULL;
-
-		text = value_to_text(&args[i]);
-		if (i > 0)
-			g_string_append_c(line, ' ');
-		g_string_append(line, text != NULL ? text : "nil");
-	}
-	g_message("[%s] %s", self->owner, line->str);
-	return TRUE;
-}
-
-/* lf.config_get(key) -> the value as YAML scalar text */
-static gboolean
-host_config_get(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	LfScriptApi *self;
-	const gchar *key;
-	gchar *value;
-
-	(void)scripting;
-	self = LF_SCRIPT_API(user_data);
-	if (!check_arity("lf.config_get", n_args, 1, 1, error))
-		return FALSE;
-	key = require_string("lf.config_get", args, 0, error);
-	if (key == NULL)
-		return FALSE;
-
-	value = lf_config_get_value_string(self->config, key);
-	if (value == NULL) {
-		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "unknown option '%s'", key);
-		return FALSE;
-	}
-	g_value_init(return_value, G_TYPE_STRING);
-	g_value_take_string(return_value, value);
-	return TRUE;
-}
-
-/* lf.config_set(key, value) -> true; errors on unknown keys / bad values */
-static gboolean
-host_config_set(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	LfScriptApi *self;
-	const gchar *key;
-	g_autofree gchar *text = NULL;
-
-	(void)scripting;
-	self = LF_SCRIPT_API(user_data);
-	if (!check_arity("lf.config_set", n_args, 2, 2, error))
-		return FALSE;
-	key = require_string("lf.config_set", args, 0, error);
-	if (key == NULL)
-		return FALSE;
-
-	/* numbers and booleans are accepted and spelled as YAML would */
-	text = value_to_text(&args[1]);
-	if (text == NULL) {
-		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
-		            "lf.config_set: value for '%s' must be a string, number or boolean", key);
-		return FALSE;
-	}
-	if (!lf_config_set_from_string(self->config, key, text, error))
-		return FALSE;
-
-	g_value_init(return_value, G_TYPE_BOOLEAN);
-	g_value_set_boolean(return_value, TRUE);
-	return TRUE;
-}
-
-/* lf.version() -> "0.1.0" */
-static gboolean
-host_version(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	(void)scripting;
-	(void)args;
-	(void)user_data;
-	if (!check_arity("lf.version", n_args, 0, 0, error))
-		return FALSE;
-
-	g_value_init(return_value, G_TYPE_STRING);
-	g_value_set_static_string(return_value, lf_get_version());
-	return TRUE;
-}
-
-/* lf.mod_id() -> the owner tag (mod id) */
-static gboolean
-host_mod_id(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	LfScriptApi *self;
-
-	(void)scripting;
-	(void)args;
-	self = LF_SCRIPT_API(user_data);
-	if (!check_arity("lf.mod_id", n_args, 0, 0, error))
-		return FALSE;
-
-	g_value_init(return_value, G_TYPE_STRING);
-	g_value_set_string(return_value, self->owner);
-	return TRUE;
-}
-
-/* lf.hooks() -> the LfHookBus (objects do not cross the Gjs bridge) */
-static gboolean
-host_hooks(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	(void)scripting;
-	(void)args;
-	if (!check_arity("lf.hooks", n_args, 0, 0, error))
-		return FALSE;
-
-	g_value_init(return_value, LF_TYPE_HOOK_BUS);
-	g_value_set_object(return_value, LF_SCRIPT_API(user_data)->hooks);
-	return TRUE;
-}
-
-/* lf.config() -> the LfConfig (properties readable from Lua/Python) */
-static gboolean
-host_config(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	(void)scripting;
-	(void)args;
-	if (!check_arity("lf.config", n_args, 0, 0, error))
-		return FALSE;
-
-	g_value_init(return_value, LF_TYPE_CONFIG);
-	g_value_set_object(return_value, LF_SCRIPT_API(user_data)->config);
-	return TRUE;
-}
-
 /* the event of the running handler, or an error outside handlers */
-static LfHookEvent *
-require_current_event(
+LfHookEvent *
+lf_script_require_current_event(
 	const gchar  *name,
 	GError      **error
 ){
@@ -1075,217 +775,13 @@ require_current_event(
 	return current_event;
 }
 
-/* lf.event_hook() -> the running event's hook nick */
-static gboolean
-host_event_hook(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	LfHookEvent *event;
-
-	(void)scripting;
-	(void)args;
-	(void)user_data;
-	if (!check_arity("lf.event_hook", n_args, 0, 0, error))
-		return FALSE;
-	event = require_current_event("lf.event_hook", error);
-	if (event == NULL)
-		return FALSE;
-
-	g_value_init(return_value, G_TYPE_STRING);
-	g_value_set_static_string(return_value,
-		lf_enum_to_nick(LF_TYPE_HOOK_POINT, (gint)lf_hook_event_get_point(event)));
-	return TRUE;
-}
-
-/* lf.event_get(key) -> the field's value or nil */
-static gboolean
-host_event_get(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	LfHookEvent *event;
-	const gchar *key;
-
-	(void)scripting;
-	(void)user_data;
-	if (!check_arity("lf.event_get", n_args, 1, 1, error))
-		return FALSE;
-	event = require_current_event("lf.event_get", error);
-	key = event != NULL ? require_string("lf.event_get", args, 0, error) : NULL;
-	if (key == NULL)
-		return FALSE;
-
-	event_get_field(event, key, return_value);
-	return TRUE;
-}
-
-/* lf.event_has(key) -> whether the field is set */
-static gboolean
-host_event_has(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	LfHookEvent *event;
-	const gchar *key;
-
-	(void)scripting;
-	(void)user_data;
-	if (!check_arity("lf.event_has", n_args, 1, 1, error))
-		return FALSE;
-	event = require_current_event("lf.event_has", error);
-	key = event != NULL ? require_string("lf.event_has", args, 0, error) : NULL;
-	if (key == NULL)
-		return FALSE;
-
-	g_value_init(return_value, G_TYPE_BOOLEAN);
-	g_value_set_boolean(return_value, lf_hook_event_has_field(event, key));
-	return TRUE;
-}
-
-/* lf.event_set(key [, value]) -> sets (or with no value removes) a field */
-static gboolean
-host_event_set(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	LfHookEvent *event;
-	const gchar *key;
-
-	(void)scripting;
-	(void)return_value;
-	(void)user_data;
-	if (!check_arity("lf.event_set", n_args, 1, 2, error))
-		return FALSE;
-	event = require_current_event("lf.event_set", error);
-	key = event != NULL ? require_string("lf.event_set", args, 0, error) : NULL;
-	if (key == NULL)
-		return FALSE;
-
-	if (n_args == 1) {
-		lf_hook_event_set_string(event, key, NULL);
-		return TRUE;
-	}
-	return event_set_field(event, key, &args[1], error);
-}
-
-/* lf.event_fields() -> "a,b,c" */
-static gboolean
-host_event_fields(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	LfHookEvent *event;
-
-	(void)scripting;
-	(void)args;
-	(void)user_data;
-	if (!check_arity("lf.event_fields", n_args, 0, 0, error))
-		return FALSE;
-	event = require_current_event("lf.event_fields", error);
-	if (event == NULL)
-		return FALSE;
-
-	g_value_init(return_value, G_TYPE_STRING);
-	g_value_take_string(return_value, event_join_fields(event));
-	return TRUE;
-}
-
-/* lf.event_vote("allow" | "deny" | "no-opinion") */
-static gboolean
-host_event_vote(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	LfHookEvent *event;
-	const gchar *nick;
-
-	(void)scripting;
-	(void)return_value;
-	(void)user_data;
-	if (!check_arity("lf.event_vote", n_args, 1, 1, error))
-		return FALSE;
-	event = require_current_event("lf.event_vote", error);
-	nick = event != NULL ? require_string("lf.event_vote", args, 0, error) : NULL;
-	if (nick == NULL)
-		return FALSE;
-
-	return event_vote_nick(event, nick, error);
-}
-
-/*
- * lf.location_info([field]) -> a field of the last location-enter or
- * dungeon-enter event ("location-name" by default; also "region-name" and
- * "hook"), or nil before the first one.
- */
-static gboolean
-host_location_info(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	LfScriptApi *self;
-	const gchar *field;
-
-	(void)scripting;
-	self = LF_SCRIPT_API(user_data);
-	if (!check_arity("lf.location_info", n_args, 0, 1, error))
-		return FALSE;
-
-	field = "location-name";
-	if (n_args == 1) {
-		field = require_string("lf.location_info", args, 0, error);
-		if (field == NULL)
-			return FALSE;
-	}
-	if (self->last_location == NULL)
-		return TRUE;
-
-	if (g_strcmp0(field, "hook") == 0) {
-		g_value_init(return_value, G_TYPE_STRING);
-		g_value_set_static_string(return_value,
-			lf_enum_to_nick(LF_TYPE_HOOK_POINT,
-			                (gint)lf_hook_event_get_point(self->last_location)));
-		return TRUE;
-	}
-	event_get_field(self->last_location, field, return_value);
-	return TRUE;
-}
-
 /*
  * teleport, spawn_flat and set_camera_mode act on the running game, which
  * the API learns from world-ready.  Before that (e.g. in a mod's entry
  * point) they fail with LF_ERROR_UNSUPPORTED.
  */
-static LfGame *
-require_game(
+LfGame *
+lf_script_api_require_game(
 	LfScriptApi  *self,
 	const gchar  *name,
 	GError      **error
@@ -1299,8 +795,8 @@ require_game(
 }
 
 /* reads a numeric argument as a double */
-static gboolean
-require_number(
+gboolean
+lf_script_require_number(
 	const gchar   *name,
 	const GValue  *args,
 	guint          index,
@@ -1317,7 +813,7 @@ require_number(
 		*out = (gdouble)g_value_get_float(&args[index]);
 		return TRUE;
 	}
-	if (value_get_int64(&args[index], &number)) {
+	if (lf_script_value_get_int64(&args[index], &number)) {
 		*out = (gdouble)number;
 		return TRUE;
 	}
@@ -1327,8 +823,8 @@ require_number(
 }
 
 /* reads arguments [first, first + 3) as an engine position */
-static gboolean
-require_position(
+gboolean
+lf_script_require_position(
 	const gchar   *name,
 	const GValue  *args,
 	guint          first,
@@ -1339,148 +835,54 @@ require_position(
 	gdouble value;
 
 	for (i = 0; i < 3; i++) {
-		if (!require_number(name, args, first + i, &value, error))
+		if (!lf_script_require_number(name, args, first + i, &value, error))
 			return FALSE;
 		position[i] = (gfloat)value;
 	}
 	return TRUE;
 }
 
-/* lf.teleport(x, y, z): moves the player's feet to an engine position */
-static gboolean
-host_teleport(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
+/*
+ * connect_script_handler:
+ * Shared by lf.on() (lf-script-api-core.c): a ScriptHandler is private
+ * to this file, so modules connect through this.
+ */
+guint
+lf_script_api_connect_script_handler(
+	LfScriptApi  *self,
+	const gchar  *hook_name,
+	const gchar  *function,
+	gint          priority,
+	GError      **error
 ){
-	LfScriptApi *self;
-	LfGame *game;
-	gfloat position[3];
+	ScriptHandler *handler;
+	guint id;
 
-	(void)scripting;
-	self = LF_SCRIPT_API(user_data);
-	if (!check_arity("lf.teleport", n_args, 3, 3, error) ||
-	    !require_position("lf.teleport", args, 0, position, error))
-		return FALSE;
-	game = require_game(self, "lf.teleport", error);
-	if (game == NULL)
-		return FALSE;
+	handler = g_new0(ScriptHandler, 1);
+	handler->api = (LfScriptApi *)g_object_ref(self);
+	handler->function = g_strdup(function);
 
-	lf_camera_rig_set_player_position(lf_game_get_rig(game), position);
-	g_value_init(return_value, G_TYPE_BOOLEAN);
-	g_value_set_boolean(return_value, TRUE);
-	return TRUE;
+	/* ownership of @handler passes to the bus, even on failure */
+	id = lf_hook_bus_connect_by_name(self->hooks, hook_name, self->owner,
+	                                 script_hook_handler, handler, script_handler_free,
+	                                 priority, error);
+	if (id == 0)
+		return 0;
+	handler->id = id;
+	g_hash_table_add(self->handler_ids, GUINT_TO_POINTER(id));
+	return id;
 }
 
-/* lf.spawn_flat(archive, record, x, y, z) -> flat index */
-static gboolean
-host_spawn_flat(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	LfScriptApi *self;
-	LfGame *game;
-	LfScene *scene;
-	gint64 archive;
-	gint64 record;
-	gfloat position[3];
-	guint index;
-
-	(void)scripting;
-	self = LF_SCRIPT_API(user_data);
-	if (!check_arity("lf.spawn_flat", n_args, 5, 5, error))
-		return FALSE;
-	if (!value_get_int64(&args[0], &archive) || archive < 0 || archive > 511 ||
-	    !value_get_int64(&args[1], &record) || record < 0 || record > 255) {
-		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
-		            "lf.spawn_flat: archive (0..511) and record (0..255) must be integers");
-		return FALSE;
-	}
-	if (!require_position("lf.spawn_flat", args, 2, position, error))
-		return FALSE;
-	game = require_game(self, "lf.spawn_flat", error);
-	if (game == NULL)
-		return FALSE;
-
-	scene = lf_game_get_scene(game);
-	index = lf_scene_get_flat_count(scene);
-	if (!lf_scene_add_flat(scene, (guint)archive, (guint)record, position, error))
-		return FALSE;
-	g_value_init(return_value, G_TYPE_INT64);
-	g_value_set_int64(return_value, (gint64)index);
-	return TRUE;
-}
-
-/* lf.set_camera_mode("free" | "first-person" | "third-person") */
-static gboolean
-host_set_camera_mode(
-	LrgScripting  *scripting,
-	guint          n_args,
-	const GValue  *args,
-	GValue        *return_value,
-	gpointer       user_data,
-	GError       **error
-){
-	LfScriptApi *self;
-	LfGame *game;
-	const gchar *nick;
-	gint mode;
-
-	(void)scripting;
-	self = LF_SCRIPT_API(user_data);
-	if (!check_arity("lf.set_camera_mode", n_args, 1, 1, error))
-		return FALSE;
-	nick = require_string("lf.set_camera_mode", args, 0, error);
-	if (nick == NULL)
-		return FALSE;
-	if (!lf_enum_from_nick(LF_TYPE_CAMERA_MODE, nick, &mode)) {
-		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
-		            "lf.set_camera_mode: unknown mode '%s' "
-		            "(free, first-person, third-person)", nick);
-		return FALSE;
-	}
-	game = require_game(self, "lf.set_camera_mode", error);
-	if (game == NULL)
-		return FALSE;
-
-	lf_camera_rig_set_mode(lf_game_get_rig(game), (LfCameraMode)mode);
-	g_value_init(return_value, G_TYPE_BOOLEAN);
-	g_value_set_boolean(return_value, TRUE);
-	return TRUE;
-}
-
+/* the area modules, in registration order (lf-script-api-private.h) */
 typedef struct {
-	const gchar           *name;  /* flat name; "lf_" + namespace member */
-	LrgScriptingCFunction  func;
-} LfHostFunction;
+	const gchar          *area;
+	const LfHostFunction *functions;
+} LfScriptApiModule;
 
-static const LfHostFunction host_functions[] = {
-	{ "lf_on", host_on },
-	{ "lf_off", host_off },
-	{ "lf_log", host_log },
-	{ "lf_config_get", host_config_get },
-	{ "lf_config_set", host_config_set },
-	{ "lf_version", host_version },
-	{ "lf_mod_id", host_mod_id },
-	{ "lf_hooks", host_hooks },
-	{ "lf_config", host_config },
-	{ "lf_event_hook", host_event_hook },
-	{ "lf_event_get", host_event_get },
-	{ "lf_event_has", host_event_has },
-	{ "lf_event_set", host_event_set },
-	{ "lf_event_fields", host_event_fields },
-	{ "lf_event_vote", host_event_vote },
-	{ "lf_location_info", host_location_info },
-	{ "lf_teleport", host_teleport },
-	{ "lf_spawn_flat", host_spawn_flat },
-	{ "lf_set_camera_mode", host_set_camera_mode },
+#define LF_SCRIPT_API_MODULE_ENTRY(area) { #area, lf_script_api_##area##_functions },
+
+static const LfScriptApiModule script_api_modules[] = {
+	LF_SCRIPT_API_MODULES(LF_SCRIPT_API_MODULE_ENTRY)
 	{ NULL, NULL }
 };
 
@@ -1532,34 +934,78 @@ detect_prelude(LrgScripting *scripting)
  * `lf = { on = lf_on, ... }` in Lua.  Only constant names from the table
  * above are formatted into it.
  */
+/* appends one `member = flat` binding in @prelude's syntax */
+static void
+append_binding(
+	GString         *code,
+	LfScriptPrelude  prelude,
+	gboolean         first,
+	const gchar     *flat
+){
+	const gchar *member;
+
+	member = flat + 3;  /* "lf_on" -> "on" */
+	switch (prelude) {
+	case LF_SCRIPT_PRELUDE_LUA:
+		g_string_append_printf(code, "%s %s = %s", first ? "" : ",", member, flat);
+		break;
+	case LF_SCRIPT_PRELUDE_PYTHON:
+		g_string_append_printf(code, "%s%s=%s", first ? "" : ", ", member, flat);
+		break;
+	case LF_SCRIPT_PRELUDE_JS:
+		g_string_append_printf(code, "%s %s: %s", first ? "" : ",", member, flat);
+		break;
+	case LF_SCRIPT_PRELUDE_NONE:
+	default:
+		break;
+	}
+}
+
 static gchar *
 build_prelude(LfScriptPrelude prelude)
 {
 	GString *code;
+	gboolean first;
+	guint m;
 	guint i;
 
 	code = g_string_new(NULL);
 	switch (prelude) {
 	case LF_SCRIPT_PRELUDE_LUA:
 		g_string_append(code, "lf = {");
-		for (i = 0; host_functions[i].name != NULL; i++)
-			g_string_append_printf(code, "%s %s = %s", i > 0 ? "," : "",
-			                       host_functions[i].name + 3, host_functions[i].name);
-		g_string_append(code, " }\n");
 		break;
 	case LF_SCRIPT_PRELUDE_PYTHON:
 		g_string_append(code, "import types as _lf_types\nlf = _lf_types.SimpleNamespace(");
-		for (i = 0; host_functions[i].name != NULL; i++)
-			g_string_append_printf(code, "%s%s=%s", i > 0 ? ", " : "",
-			                       host_functions[i].name + 3, host_functions[i].name);
-		g_string_append(code, ")\ndel _lf_types\n");
 		break;
 	case LF_SCRIPT_PRELUDE_JS:
 		/* the unit's `globalThis` parameter is the context's own scope */
 		g_string_append(code, "globalThis.lf = Object.freeze({");
-		for (i = 0; host_functions[i].name != NULL; i++)
-			g_string_append_printf(code, "%s %s: %s", i > 0 ? "," : "",
-			                       host_functions[i].name + 3, host_functions[i].name);
+		break;
+	case LF_SCRIPT_PRELUDE_NONE:
+	default:
+		return g_string_free(code, FALSE);
+	}
+
+	/* every area module's functions, in registration order */
+	first = TRUE;
+	for (m = 0; script_api_modules[m].area != NULL; m++) {
+		const LfHostFunction *functions;
+
+		functions = script_api_modules[m].functions;
+		for (i = 0; functions[i].name != NULL; i++) {
+			append_binding(code, prelude, first, functions[i].name);
+			first = FALSE;
+		}
+	}
+
+	switch (prelude) {
+	case LF_SCRIPT_PRELUDE_LUA:
+		g_string_append(code, " }\n");
+		break;
+	case LF_SCRIPT_PRELUDE_PYTHON:
+		g_string_append(code, ")\ndel _lf_types\n");
+		break;
+	case LF_SCRIPT_PRELUDE_JS:
 		g_string_append(code, " });\n");
 		break;
 	case LF_SCRIPT_PRELUDE_NONE:
@@ -1713,6 +1159,7 @@ lf_script_api_install(
 ){
 	LrgScripting *context;
 	g_autofree gchar *prelude = NULL;
+	guint m;
 	guint i;
 
 	g_return_val_if_fail(LF_IS_SCRIPT_API(self), FALSE);
@@ -1733,11 +1180,16 @@ lf_script_api_install(
 	                       g_object_ref(self), g_object_unref);
 	self->flavor = detect_flavor(context);
 
-	/* --- flat host functions, then the `lf` namespace --- */
-	for (i = 0; host_functions[i].name != NULL; i++) {
-		if (!lrg_scripting_register_function(context, host_functions[i].name,
-		                                     host_functions[i].func, self, error))
-			return FALSE;
+	/* --- flat host functions of every area module, then the `lf` namespace --- */
+	for (m = 0; script_api_modules[m].area != NULL; m++) {
+		const LfHostFunction *functions;
+
+		functions = script_api_modules[m].functions;
+		for (i = 0; functions[i].name != NULL; i++) {
+			if (!lrg_scripting_register_function(context, functions[i].name,
+			                                     functions[i].func, self, error))
+				return FALSE;
+		}
 	}
 
 	prelude = build_prelude(detect_prelude(context));

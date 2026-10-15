@@ -239,6 +239,31 @@ lf_mod_host_get_scripting(
 GPtrArray *
 lf_mod_host_get_failures(LfModHost *self);
 
+/**
+ * lf_mod_host_load_script_file:
+ * @self: an #LfModHost
+ * @path: a script file: `.lua`, `.py` (Python), `.js` (Gjs) or `.c`
+ *   (crispy C), chosen by extension
+ * @error: return location for a #GError
+ *
+ * M2 (U2.8): loads one script outside the mod directories, as
+ * `librefall --script FILE` does after world-ready: a scripting context
+ * of the backend the extension names, the full `lf.*` API (including
+ * `lf.player`, `lf.world` and `lf.test`) with owner tag
+ * `script:<basename>`, then the file's top level runs.  Unloading the
+ * host removes its handlers like a mod's.
+ *
+ * Returns: the owner tag (transfer full) on success, %NULL with
+ *   %LF_ERROR_NOT_FOUND (missing file), %LF_ERROR_UNSUPPORTED (unknown
+ *   extension or backend not built) or the backend's error
+ */
+gchar *
+lf_mod_host_load_script_file(
+	LfModHost    *self,
+	const gchar  *path,
+	GError      **error
+);
+
 G_END_DECLS
 
 #endif /* LF_MOD_HOST_H */

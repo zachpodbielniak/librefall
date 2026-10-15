@@ -442,3 +442,47 @@ lf_camera_rig_get_target(
 	target[1] = eye[1] + fwd[1];
 	target[2] = eye[2] + fwd[2];
 }
+
+/* --- M2 contract stubs (U2.0); implemented by U2.3 --- */
+
+/*
+ * lf_camera_rig_set_body_driven:
+ * Stub: the rig keeps moving the body itself until U2.3 lands.
+ */
+void
+lf_camera_rig_set_body_driven(
+	LfCameraRig *self,
+	gboolean     driven
+){
+	g_return_if_fail(LF_IS_CAMERA_RIG(self));
+
+	(void)driven;
+}
+
+/*
+ * lf_camera_rig_set_eye_height:
+ * Stub: the eye stays at LF_CAMERA_RIG_EYE_HEIGHT until U2.3 lands.
+ */
+void
+lf_camera_rig_set_eye_height(
+	LfCameraRig *self,
+	gfloat       height
+){
+	g_return_if_fail(LF_IS_CAMERA_RIG(self));
+
+	(void)height;
+}
+
+/*
+ * lf_camera_rig_set_collision_world:
+ * Stub: no spring arm until U2.3 lands.
+ */
+void
+lf_camera_rig_set_collision_world(
+	LfCameraRig      *self,
+	LfCollisionWorld *world
+){
+	g_return_if_fail(LF_IS_CAMERA_RIG(self));
+
+	(void)world;
+}

@@ -20,6 +20,8 @@
 #include "world/lf-overworld.h"
 #include "game/lf-input.h"
 #include "game/lf-camera-rig.h"
+#include "session/lf-session.h"
+#include "ui/lf-ui-manager.h"
 
 G_BEGIN_DECLS
 
@@ -159,6 +161,58 @@ lf_game_get_input(LfGame *self);
  */
 const gchar *
 lf_game_get_title(LfGame *self);
+
+/**
+ * lf_game_new_for_session:
+ * @config: options (window, field of view, mouse, `ui.*`)
+ * @hooks: the hook bus
+ * @session: a started session (lf_new_game_start() ran)
+ * @title: (nullable): text shown in the title and overlay
+ *
+ * M2 (U2.4): the game presents a session.  Each frame it reads input
+ * into the session's #LfMotorInput and look direction, calls
+ * lf_session_step(), positions the rig at the motor's feet
+ * (lf_camera_rig_set_body_driven()), and draws the session's world:
+ * the overworld in %LF_SPACE_EXTERIOR, lf_world_get_scene() inside.
+ * On #LfWorld::space-changed it enters a transition state that
+ * releases the old space's GPU resources and uploads the new one.
+ * The activate action calls lf_session_activate().  The UI
+ * (#LfUiManager with the `ui.skin` skin) draws in the HUD pass.
+ * lf_game_get_scene() stays the features' and scripts' scene.
+ *
+ * World-ready fires once the first space is uploaded, with "title",
+ * "game" and "session".
+ *
+ * Returns: (transfer full) (nullable): a new game; %NULL until U2.4
+ *   lands
+ */
+LfGame *
+lf_game_new_for_session(
+	LfConfig    *config,
+	LfHookBus   *hooks,
+	LfSession   *session,
+	const gchar *title
+);
+
+/**
+ * lf_game_get_session:
+ * @self: an #LfGame
+ *
+ * Returns: (transfer none) (nullable): the session, %NULL for the
+ *   viewer games (lf_game_new(), lf_game_new_overworld())
+ */
+LfSession *
+lf_game_get_session(LfGame *self);
+
+/**
+ * lf_game_get_ui:
+ * @self: an #LfGame
+ *
+ * Returns: (transfer none) (nullable): the UI manager, %NULL until the
+ *   UI is wired (U2.4 with U2.7)
+ */
+LfUiManager *
+lf_game_get_ui(LfGame *self);
 
 /**
  * lf_game_run:

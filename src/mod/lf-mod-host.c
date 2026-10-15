@@ -513,3 +513,23 @@ lf_mod_host_get_failures(LfModHost *self)
 
 	return self->failures;
 }
+
+/* --- M2 contract stub (U2.0); implemented by U2.8 --- */
+
+/*
+ * lf_mod_host_load_script_file:
+ * Stub: the --script harness lands with U2.8 (lf.player/world/test).
+ */
+gchar *
+lf_mod_host_load_script_file(
+	LfModHost    *self,
+	const gchar  *path,
+	GError      **error
+){
+	g_return_val_if_fail(LF_IS_MOD_HOST(self), NULL);
+	g_return_val_if_fail(path != NULL, NULL);
+
+	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
+	            "%s is not implemented yet (M2 unit U2.8)", G_STRFUNC);
+	return NULL;
+}

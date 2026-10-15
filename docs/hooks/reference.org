@@ -14,7 +14,7 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =startup=             | broadcast  | before the first frame                             | none                                                        | emitted           |
 | =arena2-mounted=      | broadcast  | Daggerfall data resolved                           | =path= (string), =source= (install source nick)             | emitted           |
 | =mods-loaded=         | broadcast  | all enabled mods loaded (also with =--no-mods=)    | =count= (int, loaded mods)                                  | emitted           |
-| =world-ready=         | broadcast  | first view finished building                       | =title=, =game= (=LfGame= object)                           | emitted |
+| =world-ready=         | broadcast  | first view finished building (new game: after the start; windowed once uploaded) | =title=, =game= (=LfGame= object, windowed), =session= (=LfSession= object, new game) | emitted (=session=: M2) |
 | =pre-update=          | broadcast  | start of each frame's simulation                   | =delta= (double, seconds)                                   | emitted |
 | =post-update=         | broadcast  | end of each frame's simulation                     | =delta=                                                     | emitted |
 | =pre-draw=            | broadcast  | before the world is drawn                          | none                                                        | emitted |
@@ -23,9 +23,9 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =location-enter=      | broadcast  | player enters a location's area (viewer: once built; overworld: its map pixel) | =location-name=, =region-name=; on the overworld also =map-x=, =map-y= (ints) | emitted |
 | =location-exit=       | broadcast  | player leaves its map pixel on the overworld (after =map-pixel-changed=) | =location-name=, =region-name=, =map-x=, =map-y=            | emitted (=--overworld=) |
 | =dungeon-enter=       | broadcast  | player enters a dungeon                            | =location-name=, =region-name=                              | emitted |
-| =dungeon-exit=        | broadcast  | player leaves a dungeon                            | as above                                                    | planned           |
+| =dungeon-exit=        | broadcast  | player leaves a dungeon (=LfWorld=)                | as above, plus =map-x=, =map-y=                             | planned (M2, U2.4) |
 | =interior-enter=      | broadcast  | player enters a building                           | =building-index=, =building-type= (int), =building-type-name= (nick, when known), =block-x=, =block-y=, =block-name=, =location-name=, =region-name= (=building-name= later) | emitted (=--building=) |
-| =interior-exit=       | broadcast  | player leaves a building                           | as above                                                    | planned           |
+| =interior-exit=       | broadcast  | player leaves a building (=LfWorld=)               | as above                                                    | planned (M2, U2.4) |
 | =map-pixel-changed=   | broadcast  | player crosses a world map pixel (and at the first overworld update after a start) | =map-x=, =map-y= (ints), =climate= (int CLIMATE.PAK value, -1 without), =climate-name= (=LfClimate= nick, when known) | emitted (=--overworld=) |
 | =time-of-day=         | broadcast  | in-game hour changes (overworld clock)             | =hour= (0-23), =day= (0-29), =month= (0-11), =year= (ints; day and month zero-based) | emitted (=--overworld=) |
 | =weather-changed=     | broadcast  | weather changes                                    | =weather= (nick)                                            | planned           |
@@ -41,6 +41,22 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =asset-location=      | transform  | a location record is loaded                        | =location-name=, =region-index=, =location-index=           | planned (phase 4) |
 | =spawn-flat=          | transform  | a billboard flat is placed                         | =archive=, =record=, =x=, =y=, =z=; set =skip= to drop      | emitted |
 | =travel-request=      | decision   | the player asks to travel                          | =destination=, =hour=, =mode= (=walk=, =ride=, =fast=)      | planned           |
-| =enter-building=      | decision   | the player tries to enter a building               | =building-name=, =building-type=, =hour=                    | planned           |
+| =enter-building=      | decision   | the player activates a building door (=LfActivation=); default allow in M2 | =building-name=, =building-type= (int), =hour= (int), =block-x=, =block-y=, =record=, =door-index= (ints) | planned (M2, U2.5) |
+| =space-changed=       | broadcast  | =LfWorld= finished a transition, after the enter/exit hooks and the =space-changed= signal | =space=, =previous= (=LfSpace= nicks: =none=, =exterior=, =dungeon=, =interior=), =location-name=, =region-name= (when there is a location), =map-x=, =map-y= (ints), =x=, =y=, =z= (doubles, arrival feet), =yaw= (double) | planned (M2, U2.4) |
+| =new-game=            | broadcast  | =lf_new_game_start()= put the player at the start  | =map-x=, =map-y= (ints), =space= (nick), =location-name=, =region-name= (when there is a location), =character-name=, =character-class= (strings), =quick-character=, =tutorial= (bools) | planned (M2, U2.6) |
+| =activate=            | consumable | the player activates (key or =lf.player.activate=), before any default behaviour; consuming it replaces the default | =mode= (=LfActivationMode= nick), =hit= (bool), =distance=, =x=, =y=, =z= (doubles, hit point); with an object: =load-id= (int), =object-kind= (=LfSceneObjectKind= nick), =model-id= (int); building doors add =block-x=, =block-y=, =record=, =door-index= (ints) | planned (M2, U2.5) |
+| =action-triggered=    | broadcast  | one link of an RDB action chain ran (=LfActionSystem=) | =load-id= (int), =action= (=LfActionKind= nick), =model-id=, =chain-index=, =magnitude= (ints), =x=, =y=, =z= (doubles, object position) | planned (M2, U2.5) |
+| =door-opened=         | broadcast  | an action door finished opening or closing        | =load-id= (int), =open= (bool), =lock-level= (int), =x=, =y=, =z= (doubles) | planned (M2, U2.5) |
+| =player-landed=       | broadcast  | the player touched ground after a jump or fall (=LfPlayerMotor=) | =fall-distance= (double), =damage= (int, classic formula; not applied before M3), =x=, =y=, =z= (doubles, feet) | planned (M2, U2.3) |
+| =ui-event=            | broadcast  | =lf_ui_manager_fire_event()= delivered a UI event to its registered frames | =event= (string, e.g. =PLAYER_ENTERING_WORLD=) plus the event's own fields | planned (M2, U2.7) |
+| =ui-frame-created=    | broadcast  | =lf_ui_manager_create_frame()= created a frame; subject: the =LfUiFrame= | =type= (string: =Frame=, =Texture=, =FontString=, =Button=), =name=, =owner= (strings, when set) | planned (M2, U2.7) |
 
 When a point starts firing, the phase that wires it updates its row here in the same change.
+
+* Numbering
+
+=LfHookPoint= values are append-only: compiled C configurations and native mods carry the numbers, so the M2 points (=space-changed= .. =ui-frame-created=) follow =enter-building= whatever their reduction.  Scripts always use the nicks.
+
+* M2 ordering
+
+A transition fires, in order: the exit hook of the space left, the enter hook of the space entered, the =LfWorld::space-changed= GObject signal (presentation), then =space-changed=.  A new game fires the transition's hooks first, then =new-game=, then (headless at once, windowed after the first upload) =world-ready=.  See [[file:../design/m2-contract.org][the M2 contract]].

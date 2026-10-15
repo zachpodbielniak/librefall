@@ -61,6 +61,9 @@ struct _LfScene {
 	guint              anim_step;
 	guint              textures_uploaded; /* materials with a GPU texture */
 	gboolean           uploaded;          /* lf_scene_upload() succeeded */
+	LfCollisionGeometry *collision;       /* static collision triangles */
+	GPtrArray         *objects;           /* LfSceneObject, insertion order */
+	GHashTable        *objects_by_id;     /* guint64 load id -> LfSceneObject (borrowed) */
 };
 
 G_DEFINE_FINAL_TYPE(LfScene, lf_scene, G_TYPE_OBJECT)
@@ -73,6 +76,11 @@ lf_scene_dispose(GObject *object)
 	self = LF_SCENE(object);
 	g_clear_object(&self->billboards);
 	g_clear_object(&self->models);
+	g_clear_object(&self->collision);
+	if (self->objects_by_id != NULL)
+		g_hash_table_remove_all(self->objects_by_id);
+	if (self->objects != NULL)
+		g_ptr_array_set_size(self->objects, 0);
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->assets);
 
@@ -89,6 +97,8 @@ lf_scene_finalize(GObject *object)
 	g_array_unref(self->markers);
 	g_array_unref(self->materials);
 	g_hash_table_unref(self->first_frame);
+	g_hash_table_unref(self->objects_by_id);
+	g_ptr_array_unref(self->objects);
 
 	G_OBJECT_CLASS(lf_scene_parent_class)->finalize(object);
 }
@@ -113,6 +123,11 @@ lf_scene_init(LfScene *self)
 	self->first_frame = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->textures_uploaded = 0;
 	self->uploaded = FALSE;
+	self->collision = lf_collision_geometry_new();
+	self->objects = g_ptr_array_new_with_free_func(g_object_unref);
+	/* keys are owned copies of the load ids; values are borrowed from
+	 * the objects array, which holds the references */
+	self->objects_by_id = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 }
 
 LfScene *
@@ -610,4 +625,73 @@ lf_scene_draw(
 
 	lf_model_batch_draw(self->models, LRG_STATIC_BATCH_ALL_LAYERS);
 	lrg_billboard_batch_draw(self->billboards, &eye);
+}
+
+/* --- M2: collision sink and scene objects (contract U2.0) --- */
+
+LfCollisionGeometry *
+lf_scene_get_collision_geometry(LfScene *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE(self), NULL);
+
+	return self->collision;
+}
+
+/*
+ * lf_scene_add_object:
+ * Objects are kept in insertion order and indexed by load id.  Drawing
+ * the objects' models is added by U2.2.
+ */
+void
+lf_scene_add_object(
+	LfScene       *self,
+	LfSceneObject *object
+){
+	guint64 *key;
+	guint64 load_id;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(LF_IS_SCENE_OBJECT(object));
+
+	load_id = lf_scene_object_get_load_id(object);
+	if (g_hash_table_contains(self->objects_by_id, &load_id)) {
+		g_warning("scene: duplicate scene object load id %" G_GUINT64_FORMAT " ignored",
+		          load_id);
+		return;
+	}
+
+	key = g_new(guint64, 1);
+	*key = load_id;
+	g_ptr_array_add(self->objects, g_object_ref(object));
+	g_hash_table_insert(self->objects_by_id, key, object);
+}
+
+guint
+lf_scene_get_object_count(LfScene *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE(self), 0);
+
+	return self->objects->len;
+}
+
+LfSceneObject *
+lf_scene_get_object(
+	LfScene *self,
+	guint    index
+){
+	g_return_val_if_fail(LF_IS_SCENE(self), NULL);
+
+	if (index >= self->objects->len)
+		return NULL;
+	return (LfSceneObject *)g_ptr_array_index(self->objects, index);
+}
+
+LfSceneObject *
+lf_scene_find_object(
+	LfScene *self,
+	guint64  load_id
+){
+	g_return_val_if_fail(LF_IS_SCENE(self), NULL);
+
+	return (LfSceneObject *)g_hash_table_lookup(self->objects_by_id, &load_id);
 }

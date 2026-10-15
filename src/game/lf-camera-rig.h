@@ -275,6 +275,51 @@ lf_camera_rig_get_target(
 	gfloat      *target
 );
 
+/**
+ * lf_camera_rig_set_body_driven:
+ * @self: an #LfCameraRig
+ * @driven: %TRUE when an #LfPlayerMotor owns the body
+ *
+ * M2: with a driven body, lf_camera_rig_update() moves only the free
+ * camera; in first and third person the body stays where
+ * lf_camera_rig_set_player_position() put it (the motor's feet each
+ * frame), and the ground function is ignored.  Default %FALSE (the
+ * viewer behaviour).
+ */
+void
+lf_camera_rig_set_body_driven(
+	LfCameraRig *self,
+	gboolean     driven
+);
+
+/**
+ * lf_camera_rig_set_eye_height:
+ * @self: an #LfCameraRig
+ * @height: eye height above the feet (crouching lowers it); the default
+ *   is %LF_CAMERA_RIG_EYE_HEIGHT
+ */
+void
+lf_camera_rig_set_eye_height(
+	LfCameraRig *self,
+	gfloat       height
+);
+
+/**
+ * lf_camera_rig_set_collision_world:
+ * @self: an #LfCameraRig
+ * @world: (nullable): geometry the third-person camera must not pass
+ *   through, %NULL for none
+ *
+ * Third-person spring arm: the camera distance shrinks to the first
+ * hit between the player's head and the desired camera position
+ * (lf_collision_world_raycast()), and eases back out.
+ */
+void
+lf_camera_rig_set_collision_world(
+	LfCameraRig      *self,
+	LfCollisionWorld *world
+);
+
 G_END_DECLS
 
 #endif /* LF_CAMERA_RIG_H */

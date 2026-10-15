@@ -1,0 +1,373 @@
+/*
+ * lf-world.h - the space switcher: exterior, dungeon, interior
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M2 contract (U2.0); implemented by U2.4 (world + transitions),
+ * porting Daggerfall Unity's PlayerEnterExit (MIT).  See
+ * docs/design/m2-contract.org.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_WORLD_H
+#define LF_WORLD_H
+
+#include <glib-object.h>
+#include "lf-types.h"
+#include "lf-enums.h"
+#include "config/lf-config.h"
+#include "hooks/lf-hook-bus.h"
+#include "assets/lf-assets.h"
+#include "formats/lf-maps-file.h"
+#include "formats/lf-blocks-file.h"
+#include "formats/lf-woods-file.h"
+#include "world/lf-scene.h"
+#include "world/lf-scene-object.h"
+#include "world/lf-world-time.h"
+#include "world/lf-overworld.h"
+#include "physics/lf-collision-world.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LfArrivalPoint:
+ * @position: (array fixed-size=3): feet position, engine space
+ * @yaw: heading in degrees (#LfCameraRig convention)
+ *
+ * Where a transition put the player.  Plain value type.
+ */
+typedef struct {
+	gfloat position[3];
+	gfloat yaw;
+} LfArrivalPoint;
+
+#define LF_TYPE_WORLD (lf_world_get_type())
+
+G_DECLARE_FINAL_TYPE(LfWorld, lf_world, LF, WORLD, GObject)
+
+/**
+ * LfWorld:
+ *
+ * The world the player is in, one #LfSpace at a time:
+ *
+ * - %LF_SPACE_EXTERIOR: the streamed #LfOverworld (created lazily on the
+ *   first exterior arrival, kept while inside so leaving is fast);
+ * - %LF_SPACE_DUNGEON: an #LfScene built by lf_dungeon_builder_build();
+ * - %LF_SPACE_INTERIOR: an #LfScene built by lf_interior_builder_build(),
+ *   plus the exterior return point (map pixel, door position, heading).
+ *
+ * Every transition is synchronous and headless: it builds the new
+ * scene and its collision (#LfCollisionWorld: static geometry, scene
+ * objects, terrain for the exterior), picks the arrival point, then
+ * notifies in this order:
+ *
+ * 1. %LF_HOOK_INTERIOR_EXIT / %LF_HOOK_DUNGEON_EXIT for the space left;
+ * 2. %LF_HOOK_INTERIOR_ENTER / %LF_HOOK_DUNGEON_ENTER for the space
+ *    entered (exterior arrivals report location changes through the
+ *    overworld's own %LF_HOOK_LOCATION_ENTER at its next update);
+ * 3. the #LfWorld::space-changed signal (presentation: #LfGame uploads
+ *    the new scene in its transition state and releases the old one);
+ * 4. %LF_HOOK_SPACE_CHANGED for scripts.
+ *
+ * Fields of the enter/exit hooks are those of docs/hooks/reference.org
+ * (location-name, region-name, map-x, map-y; interiors add
+ * building-index, building-type, building-type-name, block-x, block-y,
+ * block-name).  A failed transition leaves the current space untouched.
+ *
+ * #LfSession owns the world; the world never owns graphics resources.
+ * Single-threaded.
+ */
+
+/**
+ * LfWorld::space-changed:
+ * @world: the #LfWorld
+ * @space: the new #LfSpace
+ * @previous: the #LfSpace left
+ *
+ * Emitted after a transition completed and its hooks ran.  Handlers
+ * may read lf_world_get_scene() and lf_world_get_arrival().
+ */
+
+/**
+ * lf_world_new:
+ * @config: `world.view-distance`, `world.time-scale`
+ * @hooks: the bus enter/exit and space hooks are emitted on
+ * @assets: textures and models for the scenes
+ * @maps: MAPS.BSA (with CLIMATE.PAK / POLITIC.PAK attached)
+ * @blocks: BLOCKS.BSA
+ * @woods: (nullable): WOODS.WLD; without it the exterior cannot be
+ *   entered (lf_world_teleport_map_pixel() fails)
+ * @clock: the session's world clock (shared with the overworld)
+ *
+ * Returns: (transfer full): a world in %LF_SPACE_NONE
+ */
+LfWorld *
+lf_world_new(
+	LfConfig     *config,
+	LfHookBus    *hooks,
+	LfAssets     *assets,
+	LfMapsFile   *maps,
+	LfBlocksFile *blocks,
+	LfWoodsFile  *woods,
+	LfWorldTime  *clock
+);
+
+/**
+ * lf_world_get_space:
+ * @self: an #LfWorld
+ *
+ * Returns: the current space
+ */
+LfSpace
+lf_world_get_space(LfWorld *self);
+
+/**
+ * lf_world_enter_dungeon:
+ * @self: an #LfWorld
+ * @location: a location with a dungeon
+ * @prefer_enter_marker: arrive at the entrance block's enter marker
+ *   (walking in through the exterior door) rather than its start marker
+ *   (new game, teleport); falls back to the other when missing
+ * @error: return location for a #GError
+ *
+ * Builds the location's dungeon and puts the player in it (Daggerfall
+ * Unity `PlayerEnterExit.StartDungeonInterior` /
+ * `TransitionDungeonInterior`).
+ *
+ * Returns: %TRUE on success; %LF_ERROR_NOT_FOUND when @location has no
+ *   dungeon
+ */
+gboolean
+lf_world_enter_dungeon(
+	LfWorld     *self,
+	LfLocation  *location,
+	gboolean     prefer_enter_marker,
+	GError     **error
+);
+
+/**
+ * lf_world_enter_building:
+ * @self: an #LfWorld
+ * @location: the location the building belongs to
+ * @block_x: RMB block column
+ * @block_y: RMB block row
+ * @record: building subrecord index in the block
+ * @door_index: exterior door used (decides the return point), -1 when
+ *   unknown (scripts, tests)
+ * @error: return location for a #GError
+ *
+ * Builds the interior and puts the player at its enter marker.  When
+ * called from the exterior, the current exterior position and heading
+ * become the return point.  The %LF_HOOK_ENTER_BUILDING decision is the
+ * caller's (#LfActivation); this function always enters.
+ *
+ * Returns: %TRUE on success
+ */
+gboolean
+lf_world_enter_building(
+	LfWorld     *self,
+	LfLocation  *location,
+	guint        block_x,
+	guint        block_y,
+	guint        record,
+	gint         door_index,
+	GError     **error
+);
+
+/**
+ * lf_world_exit_interior:
+ * @self: an #LfWorld
+ * @error: return location for a #GError
+ *
+ * Leaves an interior or a dungeon for the exterior: an interior returns
+ * to its return point (outside the door used), a dungeon to
+ * %LF_ARRIVAL_DUNGEON_ENTRANCE of its location (also when the game
+ * started inside it and no exterior was ever loaded).
+ *
+ * Returns: %TRUE on success; %LF_ERROR_FAILED when already outside
+ */
+gboolean
+lf_world_exit_interior(
+	LfWorld  *self,
+	GError  **error
+);
+
+/**
+ * lf_world_teleport_map_pixel:
+ * @self: an #LfWorld
+ * @map_x: world map pixel X (0..999)
+ * @map_y: world map pixel Y (0..499)
+ * @arrival: where in the pixel to arrive
+ * @error: return location for a #GError
+ *
+ * Enters (or stays in) the exterior at a map pixel: Daggerfall Unity's
+ * `StreamingWorld.TeleportToCoordinates` with a reposition method.
+ * Leaves any interior or dungeon first.
+ *
+ * Returns: %TRUE on success
+ */
+gboolean
+lf_world_teleport_map_pixel(
+	LfWorld    *self,
+	gint        map_x,
+	gint        map_y,
+	LfArrival   arrival,
+	GError    **error
+);
+
+/**
+ * lf_world_update:
+ * @self: an #LfWorld
+ * @player_feet: (array fixed-size=3): the player's feet position
+ * @delta: seconds
+ * @out_offset: (out caller-allocates) (array fixed-size=3) (optional):
+ *   floating origin shift the caller applies to every position it keeps
+ *
+ * One simulation tick of the active space: exterior streaming (which
+ * also moves collision chunks) and scene animation.  The world clock is
+ * advanced by #LfSession, not here.
+ *
+ * Returns: %TRUE when the floating origin moved
+ */
+gboolean
+lf_world_update(
+	LfWorld      *self,
+	const gfloat *player_feet,
+	gdouble       delta,
+	gfloat       *out_offset
+);
+
+/**
+ * lf_world_get_arrival:
+ * @self: an #LfWorld
+ * @out: (out caller-allocates): where the last transition put the player
+ *
+ * Returns: %FALSE before the first transition
+ */
+gboolean
+lf_world_get_arrival(
+	LfWorld        *self,
+	LfArrivalPoint *out
+);
+
+/**
+ * lf_world_get_scene:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none) (nullable): the dungeon or interior scene,
+ *   %NULL in the exterior and before the first transition
+ */
+LfScene *
+lf_world_get_scene(LfWorld *self);
+
+/**
+ * lf_world_get_overworld:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none) (nullable): the overworld once the exterior
+ *   was entered (also while inside, for the return trip), else %NULL
+ */
+LfOverworld *
+lf_world_get_overworld(LfWorld *self);
+
+/**
+ * lf_world_get_collision:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none): the collision world of the current space
+ *   (empty in %LF_SPACE_NONE); the same object across transitions
+ */
+LfCollisionWorld *
+lf_world_get_collision(LfWorld *self);
+
+/**
+ * lf_world_get_location:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none) (nullable): the dungeon's or interior's
+ *   location, or the overworld's current location outside
+ */
+LfLocation *
+lf_world_get_location(LfWorld *self);
+
+/**
+ * lf_world_get_interior:
+ * @self: an #LfWorld
+ * @out_key: (out caller-allocates) (optional): the building entered
+ * @out_building_type: (out) (optional): its building type (RMB value)
+ *
+ * Returns: %TRUE in %LF_SPACE_INTERIOR
+ */
+gboolean
+lf_world_get_interior(
+	LfWorld       *self,
+	LfBuildingKey *out_key,
+	gint          *out_building_type
+);
+
+/**
+ * lf_world_get_map_pixel:
+ * @self: an #LfWorld
+ * @map_x: (out) (optional): world map pixel X of the player
+ * @map_y: (out) (optional): world map pixel Y
+ *
+ * Inside, the pixel of the dungeon's or interior's location.
+ *
+ * Returns: %FALSE in %LF_SPACE_NONE
+ */
+gboolean
+lf_world_get_map_pixel(
+	LfWorld *self,
+	gint    *map_x,
+	gint    *map_y
+);
+
+/**
+ * lf_world_find_object:
+ * @self: an #LfWorld
+ * @load_id: a scene object load id
+ *
+ * Searches the active scene, or the loaded exterior pixel scenes.
+ *
+ * Returns: (transfer none) (nullable): the object, or %NULL
+ */
+LfSceneObject *
+lf_world_find_object(
+	LfWorld *self,
+	guint64  load_id
+);
+
+/**
+ * lf_world_get_clock:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none): the world clock given to lf_world_new()
+ */
+LfWorldTime *
+lf_world_get_clock(LfWorld *self);
+
+/**
+ * lf_world_get_maps:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none): MAPS.BSA
+ */
+LfMapsFile *
+lf_world_get_maps(LfWorld *self);
+
+/**
+ * lf_world_get_blocks:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none): BLOCKS.BSA
+ */
+LfBlocksFile *
+lf_world_get_blocks(LfWorld *self);
+
+G_END_DECLS
+
+#endif /* LF_WORLD_H */

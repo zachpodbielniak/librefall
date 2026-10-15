@@ -92,6 +92,13 @@ $(OUTDIR)/%: tools/%.c $(LIB_SHARED) $(GEN_VERSION_H)
 	@echo "  CC/LD   $@"
 	@$(CC) $(BASE_CFLAGS) -MMD -MP -o $@ $< $(EXE_LDFLAGS)
 
+# lf-dump links its subcommand files (tools/lf-dump-*.c).  Several
+# sources in one gcc call cannot share one -MMD file, so the header is
+# an explicit prerequisite instead.
+$(OUTDIR)/lf-dump: tools/lf-dump.c $(LF_DUMP_SRCS) tools/lf-dump.h $(LIB_SHARED) $(GEN_VERSION_H)
+	@echo "  CC/LD   $@"
+	@$(CC) $(BASE_CFLAGS) -Itools -o $@ tools/lf-dump.c $(LF_DUMP_SRCS) $(EXE_LDFLAGS)
+
 $(OUTDIR)/tests/%: tests/%.c $(LIB_SHARED) $(TEST_HELPER_OBJS) | $(OUTDIR)/tests
 	@echo "  CC/LD   $@"
 	@$(CC) $(BASE_CFLAGS) -Itests -MMD -MP -o $@ $< $(TEST_HELPER_OBJS) $(EXE_LDFLAGS)
@@ -193,7 +200,7 @@ clean-all:
 compile-commands: $(GEN_VERSION_H) $(GEN_DEFAULT_CONFIG_H)
 	@echo "  GEN     compile_commands.json"
 	@{ echo "["; sep=""; \
-	  for f in $(LIB_SRCS) $(BIN_SRCS) $(TOOL_SRCS) $(TEST_SRCS) $(wildcard data/*.c); do \
+	  for f in $(LIB_SRCS) $(BIN_SRCS) $(TOOL_SRCS) $(LF_DUMP_SRCS) $(TEST_SRCS) $(wildcard data/*.c); do \
 	    printf '%s{"directory":"%s","file":"%s","command":"%s %s -I%s -Itests -I%s -I%s -c %s"}\n' \
 	      "$$sep" "$(PROJECT_ROOT)" "$$f" "$(CC)" '$(subst ",\\",$(LIB_CFLAGS))' \
 	      "$(OUTDIR)/gen" "$(DEV_INCLUDE_DIR)" "$(DEV_INCLUDE_DIR)/librefall" "$$f"; \

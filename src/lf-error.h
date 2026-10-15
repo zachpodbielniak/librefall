@@ -35,6 +35,8 @@ G_BEGIN_DECLS
  * @LF_ERROR_INSTALL_NOT_FOUND: no Daggerfall installation was found
  * @LF_ERROR_INSTALL_INCOMPLETE: a Daggerfall installation lacks required files
  * @LF_ERROR_UNSUPPORTED: the operation or data variant is not supported
+ * @LF_ERROR_NOT_IMPLEMENTED: the function is declared by a milestone
+ *   contract but its implementation has not landed yet
  *
  * Error codes for the %LF_ERROR domain.
  */
@@ -47,7 +49,8 @@ typedef enum {
 	LF_ERROR_COMPILE,
 	LF_ERROR_INSTALL_NOT_FOUND,
 	LF_ERROR_INSTALL_INCOMPLETE,
-	LF_ERROR_UNSUPPORTED
+	LF_ERROR_UNSUPPORTED,
+	LF_ERROR_NOT_IMPLEMENTED
 } LfError;
 
 /**

@@ -52,6 +52,8 @@
 /* asset layer (depends on the format readers above) */
 #include "assets/lf-assets.h"
 #include "assets/lf-model-batch.h"
+#include "world/lf-collision-geometry.h"
+#include "world/lf-scene-object.h"
 #include "world/lf-scene.h"
 #include "world/lf-location-builder.h"
 #include "world/lf-dungeon-builder.h"
@@ -64,7 +66,43 @@
 #include "world/lf-overworld.h"
 #include "game/lf-input.h"
 #include "game/lf-camera-rig.h"
+
+/* M2 spine: physics, world spaces, interaction, session, UI */
+#include "physics/lf-collision-world.h"
+#include "physics/lf-player-motor.h"
+#include "world/lf-world.h"
+#include "interact/lf-action-system.h"
+#include "interact/lf-activation.h"
+#include "session/lf-session.h"
+#include "ui/lf-ui-frame.h"
+#include "ui/lf-ui-skin.h"
+#include "ui/lf-ui-texture.h"
+#include "ui/lf-ui-font-string.h"
+#include "ui/lf-ui-button.h"
+#include "ui/lf-ui-manager.h"
+#include "ui/lf-ui-hud.h"
+
 #include "game/lf-game.h"
+#include "game/lf-new-game.h"
+
+/*
+ * M2 units list any further public headers here, each in its own block
+ * (separate blocks keep parallel merges conflict-free).
+ */
+
+/* U2.2 (scene geometry) */
+
+/* U2.3 (physics) */
+
+/* U2.4 (world spaces, game) */
+
+/* U2.5 (interaction) */
+
+/* U2.6 (session, new game) */
+
+/* U2.7 (UI) */
+
+/* U2.8 (script API) */
 #include "features/lf-feature.h"
 
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
