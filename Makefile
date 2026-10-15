@@ -80,8 +80,9 @@ tools: lib $(TOOL_BINS)
 gir: lib $(GIROUTDIR)/$(TYPELIB_FILE)
 
 # Build every test binary, then run each one, counting results.  A failed
-# build or a single failed test fails the target.
-tests: lib $(TEST_BINS)
+# build or a single failed test fails the target.  The executable is built
+# first: test-world-load runs it headless against a synthetic ARENA2.
+tests: lib $(BIN) $(TEST_BINS)
 	@pass=0; fail=0; failed=""; \
 	for t in $(TEST_BINS); do \
 		if LIBREFALL_NO_AUTODETECT=1 G_DEBUG=fatal-criticals $$t; then \
