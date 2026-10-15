@@ -50,6 +50,14 @@
 #include "formats/lf-flats-file.h"
 #include "formats/lf-qbn-file.h"
 #include "formats/lf-qrc-file.h"
+#include "formats/lf-biog-file.h"
+#include "formats/lf-classes-dat.h"
+#include "formats/lf-namegen-file.h"
+#include "formats/lf-faction-file.h"
+#include "formats/lf-rumor-file.h"
+#include "formats/lf-book-file.h"
+#include "formats/lf-spells-std.h"
+#include "formats/lf-magic-def.h"
 
 /* asset layer (depends on the format readers above) */
 #include "assets/lf-assets.h"

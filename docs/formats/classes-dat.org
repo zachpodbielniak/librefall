@@ -1,0 +1,53 @@
+#+title: CLASSES.DAT class questionnaire results
+#+description: The table that maps class questionnaire answers to a class, and the LfClassesDat reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The "answer questions" path of character creation asks ten questions (TEXT.RSC records 9000 onwards); each answer steers towards the warrior, rogue or mage path.  =ARENA2/CLASSES.DAT= maps the final tally to a class.  =LfClassesDat= reads the table and performs DFU's lookup.
+
+Ported from Daggerfall Unity's =Game/UserInterfaceWindows/CreateCharClassQuestions.cs= (=GetHeaderIndex=, =GetClassIndex=; MIT).
+
+* Layout
+
+| Offset | Type         | Field                                                    |
+|--------+--------------+----------------------------------------------------------|
+| 0      | u8[18]       | class index header                                       |
+| 18     | u8[66][3]    | (warrior, rogue, mage) answer tallies                    |
+
+216 bytes in total.  Tally /i/ selects header byte /i/ / 4.  Header bytes 0-3 are class indices as they are; bytes 4 and up carry a flag in the high nibble, which is masked off (FALL.EXE holds the same table with the nibbles already cleared).
+
+* What is not in the file
+
+- The question texts: TEXT.RSC 9000+.
+- The answer → path table (which of a/b/c means warrior, rogue or mage for each of the 40 questions): it is in FALL.EXE; DFU hard-codes it.  It belongs to the character creation unit (M4 U4.2) as a small =data/tables/*.yaml= with provenance, not to this reader.
+
+* API
+
+| Function                                         | Purpose                                         |
+|--------------------------------------------------+-------------------------------------------------|
+| =lf_classes_dat_new_from_bytes()= / =_from_file()= | parse                                         |
+| =lf_classes_dat_get_header_byte(i)=              | raw header byte, -1 out of range                |
+| =lf_classes_dat_get_result(i, &w, &r, &m)=       | one tally                                       |
+| =lf_classes_dat_class_for_header(i)=             | masked class index                              |
+| =lf_classes_dat_find_class(w, r, m)=             | class for a tally, -1 when none matches         |
+
+=LF_CLASSES_DAT_NO_CLASS= (255) is the value DFU's window uses for "no class yet".
+
+* Errors
+
+A file shorter than 216 bytes is =LF_ERROR_INVALID_DATA= (DFU indexes past the end).  Trailing bytes are ignored.
+
+* Shipped data
+
+All 66 tallies sum to ten answers and select one of the 18 classic classes.
+
+* lf-dump
+
+#+begin_src sh
+lf-dump classes ARENA2/CLASSES.DAT
+#+end_src

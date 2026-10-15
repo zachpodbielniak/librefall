@@ -1,0 +1,87 @@
+#+title: FACTION.TXT faction tree
+#+description: The faction definitions, their tree structure, and the LfFactionFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=ARENA2/FACTION.TXT= defines every faction: Daedra, gods, guilds, temples, knightly orders, courts, noble families and individual NPCs.  The file is a tree written as indented text.  =LfFactionFile= parses it into =LfFactionData= records with parent links; reputation, guild membership and the faction simulation are gameplay (roadmap M6 U6.2).
+
+Ported from Daggerfall Unity's =API/FactionFile.cs= (=ParseFactions=, =ParseFactionData=, =ParseFlat=, =RelinkChildren=; MIT).
+
+* Format
+
+#+begin_example
+; comment lines start with ';' in column 0
+#17                        a line containing '#' starts a faction
+<TAB>name: Oblivion        "tag: value" fields
+<TAB>#1                    one more leading tab: a child of the previous faction
+<TAB><TAB>name: ...
+<TAB><TAB>region 10        "tag value" is accepted when the colon is missing
+#+end_example
+
+- Lines are split like .NET's =ReadLine()= (CRLF, LF or CR); text after =^Z= is ignored.
+- Empty lines and lines starting with =;= are skipped; whitespace-only lines are kept but ignored.
+- The id is the text after the first =#=.
+- Tags are case-insensitive.  A line is split at =:=; when that does not give exactly two parts it is split at single spaces, which must give exactly two.
+- Depth comes from the leading tabs of the =#= line: deeper by any amount pushes the previous faction as parent (once), shallower pops the parent stack down to the new depth.
+
+* Fields (=LfFactionData=)
+
+| Tag       | Field              | Notes                                                       |
+|-----------+--------------------+-------------------------------------------------------------|
+| =name=    | =name=             |                                                             |
+| =rep=     | =rep=              |                                                             |
+| =summon=  | =summon=           |                                                             |
+| =region=  | =region=           | 1-based in the file, stored 0-based; -1 stays -1            |
+| =type=    | =type=             | 0 daedra, 1 god, 2 group, 3 subgroup, 4 individual, ...     |
+| =power=   | =power=            |                                                             |
+| =flags=   | =flags=            | several lines are OR-ed                                     |
+| =ruler=   | =ruler=            |                                                             |
+| =ally=    | =ally1=-=ally3=    | at most three                                               |
+| =enemy=   | =enemy1=-=enemy3=  | at most three                                               |
+| =face=    | =face=             |                                                             |
+| =race=    | =race=             |                                                             |
+| =flat=    | =flat1=, =flat2=   | ="archive record"= packed as archive << 7 / record; one flat sets both, a second sets =flat2= (female); a single field means none |
+| =sgroup=  | =sgroup=           | social group                                                |
+| =ggroup=  | =ggroup=           | guild group                                                 |
+| =minf=    | =minf=             |                                                             |
+| =maxf=    | =maxf=             |                                                             |
+| =vam=     | =vam=              | vampire clan                                                |
+| =rank=    | =rank=             |                                                             |
+
+DFU also derives a ruler name seed and power bonus from its global classic random generator while parsing.  That is simulation state, not file data, and is left to the faction unit.
+
+* Duplicate ids
+
+The unmodded file repeats an id.  As in DFU, a repeated id is replaced by the next free number counting from =LF_FACTION_FIRST_RESOLVED_ID= (980); children of the renumbered faction use the new id.  Name lookup returns the first faction with that name.
+
+* API
+
+| Function                                      | Purpose                                         |
+|-----------------------------------------------+-------------------------------------------------|
+| =lf_faction_file_new_from_bytes()= / =_from_file()= | parse                                     |
+| =lf_faction_file_get_count()=                 | factions                                        |
+| =lf_faction_file_get_faction(index)=          | file order                                      |
+| =lf_faction_file_lookup(id)=                  | by id                                           |
+| =lf_faction_file_lookup_name(name)=           | first id with that name, -1                     |
+| =lf_faction_file_get_children(id)=            | =GArray= of child ids in file order             |
+| =lf_faction_flat_archive(flat)= / =_record(flat)= | unpack a flat                               |
+
+* Errors
+
+All =LF_ERROR_INVALID_DATA=, where DFU throws: an unknown tag, a non-numeric value, a malformed line, a fourth ally or enemy, a third flat, a flat with more than two fields, a bad id line.  Additionally: content before the first =#= line (DFU would create a nameless faction #0 and crash on its name) and a renumbered id that collides again.
+
+* Shipped data
+
+366 factions, 102 at the root, one renumbered duplicate.
+
+* lf-dump
+
+#+begin_src sh
+lf-dump faction ARENA2/FACTION.TXT             # the tree
+lf-dump faction ARENA2/FACTION.TXT --record 1  # every field of faction #1
+#+end_src

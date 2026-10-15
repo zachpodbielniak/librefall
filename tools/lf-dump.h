@@ -54,7 +54,15 @@ typedef struct {
 	X(class, "decode CLASSnn.CFG careers (FILE, or an ARENA2 directory for all classes)") \
 	X(monster, "list MONSTER.BSA; --record ID decodes ENEMYnnn.CFG") \
 	X(items, "list FALL.EXE item templates with the detected version; --record N details one") \
-	X(snd, "list DAGGER.SND clips; --record N --out DIR exports one as WAV")
+	X(snd, "list DAGGER.SND clips; --record N --out DIR exports one as WAV") \
+	X(biog, "list a BIOG??T0.TXT questionnaire with parsed effects; --record Q one question") \
+	X(classes, "list CLASSES.DAT questionnaire tallies and the class each selects") \
+	X(namegen, "list NAMEGEN.DAT name part sets; --record B one bank") \
+	X(faction, "print the FACTION.TXT tree; --record ID details one faction") \
+	X(rumor, "list a save's RUMOR.DAT; --record N prints a rumor's text") \
+	X(book, "show a BOOKS/BOK*.TXT header and pages; --record P prints page P") \
+	X(spells, "list SPELLS.STD spells; --record N adds its effect slots") \
+	X(magic, "list MAGIC.DEF magic item templates")
 
 #define LF_DUMP_DECLARE_COMMAND(name, usage) \
 	gint lf_dump_cmd_##name(const LfDumpOptions *opts, const gchar *path);

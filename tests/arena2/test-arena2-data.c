@@ -2598,6 +2598,332 @@ test_ui_m3_windows(void)
 	g_rmdir(saves);
 }
 
+/* --- chargen, faction, book and magic tables (counts and structure only) --- */
+
+static void
+test_biog_files(void)
+{
+	g_autoptr(GPtrArray) names = NULL;
+	guint answers;
+	guint effects;
+	guint bad_effects;
+	guint unknown;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+
+	names = list_files("BIOG??T0.TXT");
+	g_assert_cmpuint(names->len, ==, 18);
+	answers = 0;
+	effects = 0;
+	bad_effects = 0;
+	unknown = 0;
+	for (i = 0; i < names->len; i++) {
+		g_autofree gchar *path = NULL;
+		g_autoptr(LfBiogFile) biog = NULL;
+		g_autoptr(GError) error = NULL;
+		guint q;
+
+		path = g_build_filename(arena2, (const gchar *)g_ptr_array_index(names, i), NULL);
+		biog = lf_biog_file_new_from_file(path, &error);
+		g_assert_no_error(error);
+		g_assert_cmpuint(lf_biog_file_get_question_count(biog), ==, LF_BIOG_QUESTION_COUNT);
+		for (q = 0; q < LF_BIOG_QUESTION_COUNT; q++) {
+			guint a;
+
+			g_assert_cmpstr(lf_biog_file_get_question_line(biog, q, 0), !=, "");
+			g_assert_cmpuint(lf_biog_file_get_answer_count(biog, q), >=, 2);
+			for (a = 0; a < lf_biog_file_get_answer_count(biog, q); a++) {
+				const gchar * const *list;
+				guint e;
+
+				answers++;
+				list = lf_biog_file_get_answer_effects(biog, q, a);
+				for (e = 0; list[e] != NULL; e++) {
+					g_autoptr(LfBiogEffect) effect = NULL;
+					g_autoptr(GError) effect_error = NULL;
+
+					effects++;
+					effect = lf_biog_effect_parse(list[e], &effect_error);
+					if (effect == NULL) {
+						/* DFU logs these and skips them too */
+						g_assert_error(effect_error, LF_ERROR, LF_ERROR_INVALID_DATA);
+						g_test_message("%s: %s", (const gchar *)g_ptr_array_index(names, i),
+						               effect_error->message);
+						bad_effects++;
+					} else if (effect->kind == LF_BIOG_EFFECT_UNKNOWN) {
+						unknown++;
+					}
+				}
+			}
+		}
+	}
+	g_test_message("BIOG: %u files, %u answers, %u effects (%u malformed, %u unknown)",
+	               names->len, answers, effects, bad_effects, unknown);
+	/* the shipped data has a single malformed skill line ("2 + 3") */
+	g_assert_cmpuint(bad_effects, <=, 1);
+}
+
+static void
+test_classes_dat(void)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(LfClassesDat) classes = NULL;
+	g_autoptr(GError) error = NULL;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+
+	path = data_path("CLASSES.DAT");
+	classes = lf_classes_dat_new_from_file(path, &error);
+	g_assert_no_error(error);
+	for (i = 0; i < LF_CLASSES_DAT_RESULT_COUNT; i++) {
+		guint w;
+		guint r;
+		guint m;
+		gint cls;
+
+		/* every tally covers the ten answers and selects a classic class */
+		g_assert_true(lf_classes_dat_get_result(classes, i, &w, &r, &m));
+		g_assert_cmpuint(w + r + m, ==, 10);
+		cls = lf_classes_dat_find_class(classes, w, r, m);
+		g_assert_cmpint(cls, >=, 0);
+		g_assert_cmpint(cls, <=, 17);
+	}
+}
+
+static void
+test_namegen(void)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(LfNamegenFile) namegen = NULL;
+	g_autoptr(GError) error = NULL;
+	guint total;
+	guint b;
+
+	if (require_arena2() == NULL)
+		return;
+
+	path = data_path("NAMEGEN.DAT");
+	namegen = lf_namegen_file_new_from_file(path, &error);
+	g_assert_no_error(error);
+	total = 0;
+	for (b = 0; b < LF_NAME_BANK_COUNT; b++) {
+		guint sets;
+		guint s;
+
+		sets = lf_namegen_file_get_set_count(namegen, (LfNameBank)b);
+		g_assert_cmpuint(sets, >=, 3);
+		for (s = 0; s < sets; s++) {
+			const gchar * const *parts;
+			guint p;
+
+			g_assert_cmpuint(lf_namegen_file_get_part_count(namegen, (LfNameBank)b, s), >, 0);
+			parts = lf_namegen_file_get_parts(namegen, (LfNameBank)b, s);
+			for (p = 0; parts[p] != NULL; p++)
+				total++;
+		}
+	}
+	g_test_message("NAMEGEN.DAT: %u parts in %d banks", total, LF_NAME_BANK_COUNT);
+}
+
+static void
+test_faction_txt(void)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(LfFactionFile) factions = NULL;
+	g_autoptr(GError) error = NULL;
+	guint roots;
+	guint resolved;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+
+	path = data_path("FACTION.TXT");
+	factions = lf_faction_file_new_from_file(path, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_faction_file_get_count(factions), >, 300);
+
+	roots = 0;
+	resolved = 0;
+	for (i = 0; i < lf_faction_file_get_count(factions); i++) {
+		const LfFactionData *f;
+
+		f = lf_faction_file_get_faction(factions, i);
+		g_assert_nonnull(f->name);
+		if (f->parent == 0)
+			roots++;
+		else
+			g_assert_nonnull(lf_faction_file_lookup(factions, f->parent));
+		if (f->id >= LF_FACTION_FIRST_RESOLVED_ID)
+			resolved++;
+	}
+	g_test_message("FACTION.TXT: %u factions, %u roots, %u renumbered duplicates",
+	               lf_faction_file_get_count(factions), roots, resolved);
+	g_assert_cmpuint(roots, >, 0);
+}
+
+/*
+ * RUMOR.DAT belongs to classic save games (SAVEn/RUMOR.DAT next to
+ * ARENA2); a fresh install has none, so this usually skips.
+ */
+static void
+test_rumor_dat(void)
+{
+	g_autoptr(GPtrArray) found = NULL;
+	g_autoptr(GDir) dir = NULL;
+	g_autofree gchar *dagger = NULL;
+	gchar *direct;
+	const gchar *entry;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+
+	found = g_ptr_array_new_with_free_func(g_free);
+	direct = data_path("RUMOR.DAT");
+	if (direct != NULL)
+		g_ptr_array_add(found, direct);
+	dagger = g_path_get_dirname(arena2);
+	dir = g_dir_open(dagger, 0, NULL);
+	while (dir != NULL && (entry = g_dir_read_name(dir)) != NULL) {
+		g_autofree gchar *save = NULL;
+		gchar *rumor;
+
+		if (g_ascii_strncasecmp(entry, "SAVE", 4) != 0)
+			continue;
+		save = g_build_filename(dagger, entry, NULL);
+		rumor = lf_fs_find_child_ci(save, "RUMOR.DAT");
+		if (rumor != NULL)
+			g_ptr_array_add(found, rumor);
+	}
+	if (found->len == 0) {
+		g_test_skip("no RUMOR.DAT (it only exists in classic save games)");
+		return;
+	}
+
+	for (i = 0; i < found->len; i++) {
+		g_autoptr(LfRumorFile) rumors = NULL;
+		g_autoptr(GError) error = NULL;
+
+		rumors = lf_rumor_file_new_from_file((const gchar *)g_ptr_array_index(found, i), &error);
+		g_assert_no_error(error);
+		g_test_message("%s: %u rumors", (const gchar *)g_ptr_array_index(found, i),
+		               lf_rumor_file_get_count(rumors));
+	}
+}
+
+static void
+test_books(void)
+{
+	g_autofree gchar *books = NULL;
+	g_autoptr(GDir) dir = NULL;
+	const gchar *entry;
+	guint count;
+	guint pages;
+	guint naughty;
+
+	if (require_arena2() == NULL)
+		return;
+
+	books = data_path("BOOKS");
+	g_assert_nonnull(books);
+	dir = g_dir_open(books, 0, NULL);
+	g_assert_nonnull(dir);
+	count = 0;
+	pages = 0;
+	naughty = 0;
+	while ((entry = g_dir_read_name(dir)) != NULL) {
+		g_autofree gchar *path = NULL;
+		g_autoptr(LfBookFile) book = NULL;
+		g_autoptr(GError) error = NULL;
+		guint p;
+
+		if (g_ascii_strncasecmp(entry, "BOK", 3) != 0)
+			continue;
+		path = g_build_filename(books, entry, NULL);
+		book = lf_book_file_new_from_file(path, &error);
+		g_assert_no_error(error);
+		g_assert_cmpuint(lf_book_file_get_page_count(book), >, 0);
+		g_assert_cmpuint(lf_book_file_get_price(book), >=, 300);
+		g_assert_cmpuint(lf_book_file_get_price(book), <=, 800);
+		for (p = 0; p < lf_book_file_get_page_count(book); p++) {
+			g_autoptr(GPtrArray) tokens = NULL;
+
+			tokens = lf_book_file_get_page_tokens(book, p, &error);
+			g_assert_no_error(error);
+		}
+		count++;
+		pages += lf_book_file_get_page_count(book);
+		if (lf_book_file_is_naughty(book))
+			naughty++;
+	}
+	g_test_message("BOOKS: %u books, %u pages, %u naughty", count, pages, naughty);
+	g_assert_cmpuint(count, >, 80);
+}
+
+static void
+test_spells_std(void)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(LfSpellsStd) spells = NULL;
+	g_autoptr(GError) error = NULL;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+
+	path = lf_spells_std_find(arena2);
+	if (path == NULL) {
+		g_test_skip("SPELLS.STD is absent from this install (ARENA2 and DAGGER probed)");
+		return;
+	}
+	spells = lf_spells_std_new_from_file(path, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_spells_std_get_count(spells), >, 0);
+	for (i = 0; i < lf_spells_std_get_count(spells); i++) {
+		const LfSpellRecord *s;
+
+		s = lf_spells_std_get_record(spells, i);
+		g_assert_true(lf_spell_record_has_effects(s));
+		g_assert_cmpstr(s->name, !=, "");
+		g_assert_cmpuint(s->element, <=, 4);
+	}
+	g_test_message("%s: %u spells", path, lf_spells_std_get_count(spells));
+}
+
+static void
+test_magic_def(void)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(LfMagicDef) magic = NULL;
+	g_autoptr(GError) error = NULL;
+	guint artifacts;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+
+	path = data_path("MAGIC.DEF");
+	magic = lf_magic_def_new_from_file(path, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_magic_def_get_count(magic), >, 0);
+	artifacts = 0;
+	for (i = 0; i < lf_magic_def_get_count(magic); i++) {
+		const LfMagicItemTemplate *t;
+
+		t = lf_magic_def_get_template(magic, i);
+		g_assert_cmpuint(t->type, <=, LF_MAGIC_ITEM_TYPE_ARTIFACT_CLASS2);
+		g_assert_cmpstr(t->name, !=, "");
+		if (t->type != LF_MAGIC_ITEM_TYPE_REGULAR)
+			artifacts++;
+	}
+	g_test_message("MAGIC.DEF: %u templates, %u artifacts", lf_magic_def_get_count(magic), artifacts);
+}
+
 gint
 main(
 	gint    argc,
@@ -2649,6 +2975,14 @@ main(
 	g_test_add_func("/arena2/audio/sound-library", test_audio_sound_library);
 	g_test_add_func("/arena2/audio/privateers-hold", test_audio_privateers_hold);
 	g_test_add_func("/arena2/ui/m3-windows", test_ui_m3_windows);
+	g_test_add_func("/arena2/tables/biog", test_biog_files);
+	g_test_add_func("/arena2/tables/classes", test_classes_dat);
+	g_test_add_func("/arena2/tables/namegen", test_namegen);
+	g_test_add_func("/arena2/tables/faction", test_faction_txt);
+	g_test_add_func("/arena2/tables/rumor", test_rumor_dat);
+	g_test_add_func("/arena2/tables/books", test_books);
+	g_test_add_func("/arena2/tables/spells", test_spells_std);
+	g_test_add_func("/arena2/tables/magic", test_magic_def);
 
 	return g_test_run();
 }

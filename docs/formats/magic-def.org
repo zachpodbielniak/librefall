@@ -1,0 +1,53 @@
+#+title: MAGIC.DEF magic item templates
+#+description: The magic item and artifact templates and the LfMagicDef reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=ARENA2/MAGIC.DEF= lists the predefined magic items and the artifacts: name, base item, enchantments, uses and value.  =LfMagicDef= reads the templates; creating items from them is gameplay (roadmap M5 U5.5).
+
+Ported from Daggerfall Unity's =API/MagicItemsFile.cs= (MIT).
+
+* Layout
+
+| Offset    | Type          | Field                                                     |
+|-----------+---------------+-----------------------------------------------------------|
+| 0         | i32           | template count /n/                                        |
+| 4 + 62 /i/ | char[32]     | name                                                      |
+| +32       | u8            | type (0 regular, 1 artifact class 1, 2 artifact class 2)  |
+| +33       | u8            | item group                                                |
+| +34       | u8            | index within the group                                    |
+| +35       | (i8, i8)[10]  | enchantment type and parameter; type -1 = unused          |
+| +55       | i16           | uses                                                      |
+| +57       | i32           | value                                                     |
+| +61       | u8            | material                                                  |
+
+An enchantment parameter is, depending on the type, a SPELLS.STD spell id, an artifact effect, an enemy group or a social group.
+
+* API
+
+| Function                                   | Purpose                                            |
+|--------------------------------------------+----------------------------------------------------|
+| =lf_magic_def_new_from_bytes()= / =_from_file()= | parse                                        |
+| =lf_magic_def_get_count()=                 | templates                                          |
+| =lf_magic_def_get_template(i)=             | boxed =LfMagicItemTemplate= (=offset= = DFU's index) |
+
+=LfMagicItemType= names the type byte (=regular=, =artifact-class1=, =artifact-class2=).
+
+* Errors
+
+A negative count or a count larger than the file holds: =LF_ERROR_INVALID_DATA= before anything is read (DFU throws part-way).  Trailing bytes are ignored.
+
+* Shipped data
+
+59 templates, 23 of them artifacts.
+
+* lf-dump
+
+#+begin_src sh
+lf-dump magic ARENA2/MAGIC.DEF
+#+end_src

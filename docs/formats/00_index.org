@@ -19,5 +19,13 @@
 - [[file:class.org][class.org]]: CLASSnn.CFG / ENEMYnnn.CFG career records and the CLASSES.DAT questionnaire table
 - [[file:monster.org][monster.org]]: MONSTER.BSA monster careers
 - [[file:items.org][items.org]]: FALL.EXE item templates and the version detection
+- [[file:biog.org][biog.org]]: BIOG??T0.TXT biography questionnaires and answer effects
+- [[file:classes-dat.org][classes-dat.org]]: CLASSES.DAT class questionnaire results
+- [[file:namegen.org][namegen.org]]: NAMEGEN.DAT name generator banks
+- [[file:faction.org][faction.org]]: FACTION.TXT faction tree
+- [[file:rumor.org][rumor.org]]: RUMOR.DAT save-game rumors
+- [[file:books.org][books.org]]: BOOKS/BOK*.TXT books
+- [[file:spells-std.org][spells-std.org]]: SPELLS.STD standard spells (probed)
+- [[file:magic-def.org][magic-def.org]]: MAGIC.DEF magic item templates
 
 More pages are added as each reader lands (milestone 1, phase 2).

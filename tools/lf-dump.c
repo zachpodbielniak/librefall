@@ -75,7 +75,11 @@ static const gchar examples[] =
 	"  lf-dump class ARENA2\n"
 	"  lf-dump monster ARENA2/MONSTER.BSA --record 0\n"
 	"  lf-dump items DAGGER/FALL.EXE --record 113\n"
-	"  lf-dump snd ARENA2/DAGGER.SND --record 309 --out /tmp/snd\n";
+	"  lf-dump snd ARENA2/DAGGER.SND --record 309 --out /tmp/snd\n"
+	"  lf-dump biog ARENA2/BIOG00T0.TXT --record 0\n"
+	"  lf-dump faction ARENA2/FACTION.TXT --record 1\n"
+	"  lf-dump book ARENA2/BOOKS/BOK00000.TXT --record 0\n"
+	"  lf-dump spells ARENA2/SPELLS.STD\n";
 
 static const gchar license_text[] =
 	"lf-dump - part of librefall\n"

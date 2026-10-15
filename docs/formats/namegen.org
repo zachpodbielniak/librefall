@@ -1,0 +1,65 @@
+#+title: NAMEGEN.DAT name generator data
+#+description: The name part banks used to generate NPC names, and the LfNamegenFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=ARENA2/NAMEGEN.DAT= holds the syllables classic combines into NPC and monster names: eleven banks (one per naming culture plus three monster banks), each with up to six sets of parts.  =LfNamegenFile= reads the banks; generating names (which sets are combined how, with the classic random generator) is gameplay for the NPC and talk units.
+
+Daggerfall Unity never reads NAMEGEN.DAT at run time: it ships the data converted to =Assets/Resources/NameGen.txt= (JSON) and names the banks in =Game/Utility/NameHelper.cs= (MIT).  The binary layout below was derived from the file and checked against that conversion (bank order, number of sets, number of parts per set all match).
+
+* Layout
+
+| Offset        | Type       | Field                                         |
+|---------------+------------+-----------------------------------------------|
+| 48 × /b/      | u32[6]     | bank /b/: file offset of each set             |
+| 48 × /b/ + 24 | u32[6]     | bank /b/: number of parts in each set         |
+| 528           | char[10][] | parts, fixed 10-byte NUL-padded strings       |
+
+An unused set has offset 0 and count 0.  A part may fill all ten bytes without a NUL.
+
+* Banks (=LfNameBank=)
+
+| Value | Nick       | Sets in use |
+|-------+------------+-------------|
+| 0     | =breton=   | 6           |
+| 1     | =redguard= | 5           |
+| 2     | =nord=     | 4           |
+| 3     | =dark-elf= | 6           |
+| 4     | =high-elf= | 6           |
+| 5     | =wood-elf= | 6           |
+| 6     | =khajiit=  | 6           |
+| 7     | =imperial= | 6           |
+| 8     | =monster1= | 3           |
+| 9     | =monster2= | 4           |
+| 10    | =monster3= | 4           |
+
+The Imperial bank is the one classic uses where Argonian names would be expected.
+
+* API
+
+| Function                                       | Purpose                                             |
+|------------------------------------------------+-----------------------------------------------------|
+| =lf_namegen_file_new_from_bytes()= / =_from_file()= | parse                                          |
+| =lf_namegen_file_get_set_count(bank)=          | one past the last non-empty set (DFU's =setCount=)  |
+| =lf_namegen_file_get_part_count(bank, set)=    | parts in a set                                      |
+| =lf_namegen_file_get_parts(bank, set)=         | NULL-terminated parts                               |
+
+* Errors
+
+A truncated header (less than 528 bytes) or a set whose parts lie outside the file: =LF_ERROR_INVALID_DATA=.
+
+* Shipped data
+
+785 parts in 11 banks.
+
+* lf-dump
+
+#+begin_src sh
+lf-dump namegen ARENA2/NAMEGEN.DAT
+lf-dump namegen ARENA2/NAMEGEN.DAT --record 1   # Redguard only
+#+end_src

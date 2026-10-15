@@ -1,0 +1,73 @@
+#+title: RUMOR.DAT rumors
+#+description: The rumor records of a classic save game and the LfRumorFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=RUMOR.DAT= is not part of the installed data: classic writes it into each save directory (=SAVEn/RUMOR.DAT=) as the state of the rumor mill.  DFU reads it only when importing a classic save.  =LfRumorFile= reads it so a save importer (and talk, roadmap M6 U6.4) can use it.
+
+Ported from Daggerfall Unity's =API/RumorFile.cs= (MIT).
+
+* Layout
+
+Records follow each other to the end of the file:
+
+| Offset | Type     | Field                                 |
+|--------+----------+---------------------------------------|
+| 0      | u16      | faction 1                             |
+| 2      | u16      | faction 2                             |
+| 4      | u32      | type (see below)                      |
+| 8      | u8       | region                                |
+| 9      | u8       | flags                                 |
+| 10     | u8       | quest id                              |
+| 11     | char[9]  | quest name                            |
+| 20     | u16      | unknown                               |
+| 22     | u32      | NPC id                                |
+| 26     | u32      | text length /n/                       |
+| 30     | u32      | time limit                            |
+| 34     | u8[/n/]  | text: a TEXT.RSC-style token stream   |
+
+* Types (=LfRumorType=)
+
+| Value | Nick                  |
+|-------+-----------------------|
+| 4     | =plague=              |
+| 7     | =famine=              |
+| 10    | =witch-burnings=      |
+| 11    | =crime-wave=          |
+| 12    | =new-ruler=           |
+| 18    | =persecuted-temple=   |
+| 26    | =alliance-sign=       |
+| 27    | =enemy-sign=          |
+| 28    | =war-sign=            |
+| 100   | =faction=             |
+
+=LfRumorRecord.type= keeps the raw number; other values may occur.
+
+* API
+
+| Function                                      | Purpose                                            |
+|-----------------------------------------------+----------------------------------------------------|
+| =lf_rumor_file_new_from_bytes()= / =_from_file()= | parse                                          |
+| =lf_rumor_file_get_count()=                   | records                                            |
+| =lf_rumor_file_get_record(i)=                 | boxed =LfRumorRecord= (text as =GBytes=)           |
+| =lf_rumor_record_get_tokens(record, err)=     | the text through =lf_text_rsc_parse_tokens()=      |
+
+* Errors
+
+A truncated record header or a text length past the end of the file: =LF_ERROR_INVALID_DATA= (DFU's reader throws).  An empty file is an empty rumor list.
+
+* Shipped data
+
+Absent: the Steam install has no RUMOR.DAT in =ARENA2= and its =SAVE0=-=SAVE5= directories are empty.  =make test-arena2= probes =ARENA2= and every =SAVE*= directory next to it and skips with a message when none exists.
+
+* lf-dump
+
+#+begin_src sh
+lf-dump rumor DAGGER/SAVE0/RUMOR.DAT
+lf-dump rumor DAGGER/SAVE0/RUMOR.DAT --record 3   # with the text of rumor 3
+#+end_src
