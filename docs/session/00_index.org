@@ -1,0 +1,12 @@
+#+title: Session
+#+description: The GPU-free simulation root, the new game and the headless loop
+#+authors: Zach Podbielniak
+#+categories: librefall session
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+- [[file:session.org][session.org]]: =LfSession=: what it owns, the tick, fixed dt, the seeded random source, the player, messages, the pending quest queue, the headless loop
+- [[file:new-game.org][new-game.org]]: =LfNewGame=: Daggerfall Unity's =StartNewCharacter= in librefall, the start rule, the =new-game= hook, =librefall --new-game= and its exit codes
+
+The session is milestone M2's unit U2.6; see [[file:../design/m2-contract.org][the M2 contract]] for how it fits with the world (U2.4), the motor (U2.3), interaction (U2.5), the UI (U2.7) and scripted play (U2.8).

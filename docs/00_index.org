@@ -25,4 +25,5 @@
 - [[file:world/00_index.org][world/]]: coordinates, terrain, locations, dungeons
 - [[file:game/00_index.org][game/]]: the game window, input actions and the camera rig
 - [[file:physics/00_index.org][physics/]]: collision of the active space and the player motor
+- [[file:session/00_index.org][session/]]: the simulation root (=LfSession=), the new game and the headless loop
 - [[file:features/00_index.org][features/]]: optional gameplay features

@@ -1016,9 +1016,11 @@ print_session_stats(LfSession *session)
 	LfWorld *world;
 	LfLocation *location;
 	LfWorldTime *clock;
+	const gchar * const *quests;
 	gfloat feet[3];
 	gint map_x;
 	gint map_y;
+	guint i;
 
 	world = lf_session_get_world(session);
 	location = lf_world_get_location(world);
@@ -1032,6 +1034,8 @@ print_session_stats(LfSession *session)
 	if (location != NULL)
 		g_print("  location   %s, %s\n", lf_location_get_name(location),
 		        lf_location_get_region_name(location));
+	else
+		g_print("  location   none\n");
 	g_print("  character  %s (%s)\n",
 	        lf_session_get_player_name(session) != NULL ? lf_session_get_player_name(session) : "?",
 	        lf_session_get_player_class(session) != NULL ? lf_session_get_player_class(session) : "?");
@@ -1044,6 +1048,14 @@ print_session_stats(LfSession *session)
 	        lf_session_get_tick_count(session), lf_session_get_time(session));
 	g_print("  position   (%.1f, %.1f, %.1f)\n",
 	        (gdouble)feet[0], (gdouble)feet[1], (gdouble)feet[2]);
+	g_print("  seed       %u\n", lf_session_get_seed(session));
+
+	/* quests StartNewCharacter would start; the quest machine is M7 */
+	quests = lf_session_get_pending_quests(session);
+	g_print("  quests     ");
+	for (i = 0; quests[i] != NULL; i++)
+		g_print("%s%s", i > 0 ? ", " : "", quests[i]);
+	g_print("%s (pending)\n", i == 0 ? "none" : "");
 }
 
 /*

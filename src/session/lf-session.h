@@ -264,8 +264,11 @@ lf_session_set_player_input(
 /**
  * lf_session_set_player_look:
  * @self: an #LfSession
- * @yaw: degrees (#LfCameraRig convention)
+ * @yaw: degrees (#LfCameraRig convention: 0 looks along +Z, 180
+ *   north); normalised to [0, 360)
  * @pitch: degrees, positive up, clamped to +-89
+ *
+ * Non-finite angles become 0.
  */
 void
 lf_session_set_player_look(
@@ -350,11 +353,11 @@ lf_session_get_player_class(LfSession *self);
 /**
  * lf_session_set_player_character:
  * @self: an #LfSession
- * @name: the character's name
- * @class_name: the class name
+ * @name: (nullable): the character's name
+ * @class_name: (nullable): the class name
  *
  * Records the character (M2's quick-start character; entities replace
- * this in M3).
+ * this in M3).  %NULL for either clears the record (no game started).
  */
 void
 lf_session_set_player_character(
@@ -362,6 +365,41 @@ lf_session_set_player_character(
 	const gchar *name,
 	const gchar *class_name
 );
+
+/**
+ * lf_session_add_pending_quest:
+ * @self: an #LfSession
+ * @quest_name: a quest name such as `_BRISIEN`
+ *
+ * Queues a quest to start once the quest machine exists (M7).  A new
+ * game queues `_TUTOR__` (with `start.tutorial`) and `_BRISIEN`, as
+ * Daggerfall Unity's `StartNewCharacter` starts them; a name already
+ * queued is not added twice.
+ */
+void
+lf_session_add_pending_quest(
+	LfSession   *self,
+	const gchar *quest_name
+);
+
+/**
+ * lf_session_get_pending_quests:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none) (array zero-terminated=1): the queued quest
+ *   names in queue order, never %NULL; valid until the queue changes
+ */
+const gchar * const *
+lf_session_get_pending_quests(LfSession *self);
+
+/**
+ * lf_session_clear_pending_quests:
+ * @self: an #LfSession
+ *
+ * Empties the quest queue (a new game starts with an empty queue).
+ */
+void
+lf_session_clear_pending_quests(LfSession *self);
 
 /**
  * LfSession::message:

@@ -1,0 +1,127 @@
+#+title: LfSession
+#+description: The GPU-free simulation root: ownership, the tick, fixed dt, randomness, the player and the headless loop
+#+authors: Zach Podbielniak
+#+categories: librefall session
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfSession= (=src/session/lf-session.{h,c}=) is one running game without graphics.  =LfGame= presents a session in a window (input → session → camera rig → draw); =librefall --no-window --new-game= runs the very same session headless.  Everything that decides what happens in the game lives under the session, so tests and scripted play-throughs (=make test-play=) exercise the real simulation without a GPU.
+
+The session is single-threaded: every call comes from the thread that created it.  It never touches the GPU.
+
+* Construction
+
+=lf_session_new(config, hooks, vfs, &error)= does, in order:
+
+1. keeps references to the =LfConfig=, =LfHookBus= and =LfVfs=;
+2. opens the world archives through the VFS:
+   - =MAPS.BSA= (required; its sibling =CLIMATE.PAK= and =POLITIC.PAK= attach themselves),
+   - =BLOCKS.BSA= (required),
+   - =WOODS.WLD= (optional: without it dungeons and interiors work, the streamed exterior does not);
+   a missing required archive fails with =LF_ERROR_NOT_FOUND= naming it, a file that exists but does not parse fails with its reader's error, and no half-built session is returned;
+3. runs Daggerfall Unity's =StreamingWorld= start-up passes once, exactly as =--overworld= does: =lf_terrain_dilate_coastal_climate(maps, 2)= and =lf_terrain_smooth_location_neighbourhood(woods, maps, 20)= (only with =WOODS.WLD=);
+4. creates the =LfAssets= store over the VFS (mod overlays included);
+5. creates the =LfWorldTime= clock from =world.time-scale=;
+6. creates the =LfWorld= (in =LF_SPACE_NONE=) on the session's archives and clock;
+7. creates the =LfPlayerMotor= and points it at the world's =LfCollisionWorld= (the same object across every transition);
+8. creates the =LfActionSystem= (it follows the world's =space-changed= itself) and the =LfActivation=, and forwards their =message= signals to =LfSession::message=;
+9. seeds the random source from =debug.seed= and reads =debug.fixed-dt=.
+
+Nothing is started: call =lf_new_game_start()= ([[file:new-game.org][new-game.org]]) or a =lf_world_*= transition.
+
+** Ownership
+
+| Object             | Ownership                         | Getter |
+|--------------------+-----------------------------------+--------|
+| =LfConfig=         | reference                          | =lf_session_get_config()= |
+| =LfHookBus=        | reference                          | =lf_session_get_hooks()= |
+| =LfVfs=            | reference                          | =lf_session_get_vfs()= |
+| =LfAssets=         | owned                              | =lf_session_get_assets()= |
+| MAPS, BLOCKS, WOODS | owned (reach them through the world) | =lf_world_get_maps()=, =lf_world_get_blocks()= |
+| =LfWorldTime=      | owned, shared with the world       | =lf_session_get_world_time()= |
+| =LfWorld=          | owned                              | =lf_session_get_world()= |
+| =LfPlayerMotor=    | owned                              | =lf_session_get_player_motor()= |
+| =LfActionSystem=   | owned                              | =lf_session_get_action_system()= |
+| =LfActivation=     | owned                              | =lf_session_get_activation()= |
+
+Getters return borrowed pointers valid as long as the session.  Disposing the session releases the dependants first (activation, actions, motor, world) and then the data.  The message forwarding is connected with =g_signal_connect_object()=, so an activation or action system that outlives the session (a script holding a reference) emits into nothing.
+
+* The tick
+
+=lf_session_step(self, delta)= runs whole simulation ticks and returns how many ran.
+
+| Mode                      | Rule |
+|---------------------------+------|
+| fixed dt (=debug.fixed-dt= > 0, or =lf_session_set_fixed_dt()=) | =delta= is added to an accumulator; every full fixed dt in it runs one tick of exactly that length; at most =LF_SESSION_MAX_TICKS_PER_STEP= (8) per step, a larger backlog is dropped (keeping the partial tick) so one slow frame cannot spiral |
+| variable (fixed dt 0)     | exactly one tick of =delta= clamped to [0, =LF_SESSION_MAX_DELTA= (0.25 s)] |
+
+Negative, NaN and infinite deltas count as 0.  Changing the fixed dt forgets the partial tick of the old length.  A quit request (=lf_session_request_quit()=) made during a tick stops the remaining ticks of that step.
+
+One tick, in order:
+
+1. =pre-update= hook (=delta=);
+2. the player motor steps with the latched input; its =yaw= is replaced by the session's look yaw, and a =jump= request is consumed by this tick;
+3. =lf_world_update()= at the motor's feet: exterior streaming, collision chunks, scene animation; when the floating origin shifts the motor is translated by the same offset;
+4. =lf_action_system_update()=: doors, platforms and their collision instances;
+5. the world clock advances by =delta= × =world.time-scale=; when the in-game hour changes the =time-of-day= hook fires (=hour=, =day=, =month=, =year=; day and month zero-based);
+6. =post-update= hook (=delta=);
+7. the tick counter and simulated time (=lf_session_get_tick_count()=, =lf_session_get_time()=) advance.
+
+The =pre-update= / =post-update= / =time-of-day= events are only built when a handler is connected.
+
+* Determinism
+
+A session is deterministic when the fixed dt and the seed are fixed: the same inputs on the same frames produce the same positions, clock and random draws.  =librefall --no-window --new-game --seed N --fixed-dt S --frames F= is therefore reproducible, which =make test-play= relies on.
+
+** Random source
+
+| Function                        | Result |
+|---------------------------------+--------|
+| =lf_session_get_seed()=         | the seed in use |
+| =lf_session_random_int_range(begin, end)= | a value in [begin, end); an empty range returns =begin= without consuming a draw |
+| =lf_session_random_double()=    | a value in [0, 1) |
+
+The source is GLib's Mersenne Twister (=GRand=) seeded with =debug.seed=.  With =debug.seed= 0 the seed is drawn from the real-time and monotonic clocks, folded into 1..=G_MAXINT= and reported by =lf_session_get_seed()=; passing it back as =--seed= replays the run.  Every system that needs randomness during play (random start markers, M3 spawns, M7 quests) draws from this source, never from =g_random_*=.
+
+* The player
+
+| Function | Behaviour |
+|----------+-----------|
+| =lf_session_set_player_input(input)= | latches an =LfMotorInput= for the following ticks; =NULL= stops; =jump= is consumed by one tick |
+| =lf_session_set_player_look(yaw, pitch)= | =LfCameraRig= convention (yaw 0 along +Z, 180 north); yaw normalised to [0, 360), pitch clamped to ±89, non-finite angles become 0 |
+| =lf_session_get_player_look()= | the stored look |
+| =lf_session_get_player_position()= / =lf_session_teleport_player()= | the motor's feet in the current space |
+| =lf_session_activate(&result)= | =lf_activation_activate()= from the motor's eye along the look direction (sin yaw cos pitch, sin pitch, cos yaw cos pitch) |
+| =lf_session_set_player_character(name, class)= | M2's character record (entities replace it in M3); =NULL= for either clears it |
+| =lf_session_get_player_name()= / =_class()= | the record, =NULL= before a game started |
+
+A new session looks north (yaw 180), like the camera rig.
+
+* Messages
+
+=LfSession::message= (one string) carries player-facing text for the HUD's message line (classic =DaggerfallUI.AddHUDText=).  It re-emits the =message= signals of the activation and the action system; =lf_session_post_message()= adds more.  Every message is also logged at debug level, which is the message line of a headless run (=-v=).
+
+* Pending quests
+
+Daggerfall Unity's =StartNewCharacter= starts the quests =_TUTOR__= and =_BRISIEN=.  The quest machine arrives in M7, so a new game queues their names on the session:
+
+| Function | Behaviour |
+|----------+-----------|
+| =lf_session_add_pending_quest(name)= | appends, ignoring a name already queued (ASCII case-insensitive) |
+| =lf_session_get_pending_quests()= | =NULL=-terminated names in queue order, never =NULL= |
+| =lf_session_clear_pending_quests()= | empties the queue (each new game does) |
+
+M7's quest machine drains the queue when it starts.  The headless statistics print the queue.
+
+* Quitting and the headless loop
+
+=lf_session_request_quit(code)= asks whatever drives the session to stop after the current tick; the first request wins, so a failing assertion's code is not overwritten by a later =lf.test.quit(0)=.  =lf_session_get_quit_requested(&code)= reports it.
+
+=lf_session_run_headless(frames)= is the =--no-window= loop: each frame calls =lf_session_step()= with the fixed dt (exactly one tick) or 1/60 s; =frames= 0 runs until a quit.  The quit flag is checked before every frame, so a quit requested before the loop (a script's top level) runs no frame at all.  The loop has no failure mode today and returns =TRUE=; the =GError= is reserved.
+
+* Tests
+
+=tests/test-session.c= runs on the synthetic world of =tests/fixtures/lf-test-session.{c,h}= (=lf_tl_make_overworld()=: MAPS with a town that has a dungeon, BLOCKS, WOODS).  It covers construction and its failures (missing or corrupt archives, missing or corrupt WOODS), the seed (same seed same draws, clock seeds reproduce), fixed and variable ticks (accumulator, cap, junk deltas, hook order and deltas), the clock and =time-of-day=, the headless loop and quits, determinism of two sessions, the look, character and quest queue, message forwarding (also after the session is gone), the new game start rule (see [[file:new-game.org][new-game.org]]) and the =librefall= binary headless.

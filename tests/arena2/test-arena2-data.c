@@ -1006,6 +1006,67 @@ test_binary_views(void)
 	}
 }
 
+/* --- session and new game (U2.6) --- */
+
+/*
+ * The default new game: a session opens the real archives, the start
+ * cell 109,158 resolves to Privateer's Hold, which has a dungeon, so
+ * the start rule picks the dungeon; with the world's transitions in
+ * place the game starts there at the start marker.
+ */
+static void
+test_session_new_game(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfLocation) location = NULL;
+	g_autoptr(GError) error = NULL;
+	LfArrivalPoint arrival;
+	gfloat feet[3];
+	gint x;
+	gint y;
+
+	if (require_arena2() == NULL)
+		return;
+
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 1, "debug-fixed-dt", 0.0166, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(session);
+
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_resolve_start(lf_world_get_maps(lf_session_get_world(session)),
+	                                        options, &x, &y, &location, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(x, ==, LF_NEW_GAME_DEFAULT_CELL_X);
+	g_assert_cmpint(y, ==, LF_NEW_GAME_DEFAULT_CELL_Y);
+	g_assert_nonnull(location);
+	g_assert_cmpstr(lf_location_get_name(location), ==, "Privateer's Hold");
+	g_assert_cmpint(lf_new_game_get_start_space(location, TRUE), ==, LF_SPACE_DUNGEON);
+
+	if (!lf_new_game_start(session, options, &error)) {
+		g_assert_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED);
+		g_test_skip("LfWorld transitions are the contract stub (U2.4)");
+		return;
+	}
+	g_assert_cmpint(lf_world_get_space(lf_session_get_world(session)), ==, LF_SPACE_DUNGEON);
+	g_assert_true(lf_world_get_arrival(lf_session_get_world(session), &arrival));
+	lf_session_get_player_position(session, feet);
+	g_assert_cmpmem(feet, sizeof(feet), arrival.position, sizeof(arrival.position));
+	g_assert_cmpstr(lf_session_get_pending_quests(session)[0], ==, "_TUTOR__");
+
+	/* a second of headless play stays in the dungeon */
+	g_assert_true(lf_session_run_headless(session, 60, &error));
+	g_assert_cmpuint(lf_session_get_tick_count(session), ==, 60);
+	g_assert_cmpint(lf_world_get_space(lf_session_get_world(session)), ==, LF_SPACE_DUNGEON);
+}
+
 gint
 main(
 	gint    argc,
@@ -1039,6 +1100,7 @@ main(
 	g_test_add_func("/arena2/geometry/privateers-hold", test_privateers_hold_geometry);
 	g_test_add_func("/arena2/geometry/daggerfall-doors", test_daggerfall_doors);
 	g_test_add_func("/arena2/binary/views", test_binary_views);
+	g_test_add_func("/arena2/session/new-game", test_session_new_game);
 
 	return g_test_run();
 }
