@@ -103,6 +103,7 @@ add_flat(
 	LfScene            *scene,
 	const LfRdbObject  *obj,
 	const gfloat       *origin,
+	gboolean            starting_block,
 	GError            **error
 ){
 	gint archive;
@@ -118,9 +119,11 @@ add_flat(
 
 	/* editor flats are invisible markers in game */
 	if (archive == LF_CLIMATE_ARCHIVE_EDITOR_FLATS) {
-		if (record == EDITOR_START_MARKER)
+		/* DaggerfallDungeon.LayoutDungeon reads the start and enter markers of the
+		 * starting block only; every other block's editor flats are inert */
+		if (record == EDITOR_START_MARKER && starting_block)
 			lf_scene_add_marker(scene, LF_SCENE_MARKER_START, engine);
-		else if (record == EDITOR_ENTER_MARKER)
+		else if (record == EDITOR_ENTER_MARKER && starting_block)
 			lf_scene_add_marker(scene, LF_SCENE_MARKER_ENTER, engine);
 		return TRUE;
 	}
@@ -201,7 +204,7 @@ lf_dungeon_builder_add_rdb(
 				ok = add_model(scene, block, &objects[i], &origin, starting_block, error);
 				break;
 			case LF_RDB_RESOURCE_TYPE_FLAT:
-				ok = add_flat(scene, &objects[i], origin_pos, error);
+				ok = add_flat(scene, &objects[i], origin_pos, starting_block, error);
 				break;
 			case LF_RDB_RESOURCE_TYPE_LIGHT: {
 				gfloat engine[3];
