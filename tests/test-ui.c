@@ -1,5 +1,6 @@
 /*
- * test-ui.c - the UI frame model, the classic skin and the classic HUD
+ * test-ui.c - the UI frame model, the classic and modern skins and the
+ * classic HUD
  *
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
@@ -1623,12 +1624,17 @@ test_skin_new_and_load_skin(
 	g_autoptr(LfConfig) config = NULL;
 	g_autoptr(LfUiManager) ui = NULL;
 	g_autoptr(LfUiSkin) modern = NULL;
+	g_autoptr(LfUiSkin) bogus = NULL;
 	LfUiSkin *skin;
 
 	(void)unused;
 	modern = lf_ui_skin_new(LF_UI_SKIN_KIND_MODERN, &error);
-	g_assert_null(modern);
-	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED);
+	g_assert_no_error(error);
+	g_assert_true(LF_IS_UI_SKIN_MODERN(modern));
+	g_assert_cmpint(lf_ui_skin_get_kind(modern), ==, LF_UI_SKIN_KIND_MODERN);
+	bogus = lf_ui_skin_new((LfUiSkinKind)99, &error);
+	g_assert_null(bogus);
+	g_assert_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED);
 	g_clear_error(&error);
 
 	/* load_skin: ui.scale follows the configuration */
@@ -1645,11 +1651,121 @@ test_skin_new_and_load_skin(
 	lf_ui_manager_layout(ui, 1920, 1080);
 	g_assert_cmpfloat(lf_ui_manager_get_canvas_scale(ui), ==, 5.0f);
 
-	/* modern falls back to classic until M10 */
+	/* ui.skin=modern loads the modern skin; ui.scale follows it too */
 	g_assert_true(lf_config_set_from_string(config, "ui.skin", "modern", &error));
 	g_assert_true(lf_ui_manager_load_skin(ui, d->assets, &error));
 	g_assert_no_error(error);
-	g_assert_true(LF_IS_UI_SKIN_CLASSIC(lf_ui_manager_get_skin(ui)));
+	skin = lf_ui_manager_get_skin(ui);
+	g_assert_true(LF_IS_UI_SKIN_MODERN(skin));
+	g_assert_cmpint(lf_ui_skin_modern_get_scale(LF_UI_SKIN_MODERN(skin)), ==, 0);
+	lf_ui_manager_layout(ui, 1920, 1080);
+	g_assert_cmpfloat_with_epsilon(lf_ui_manager_get_canvas_scale(ui), 5.4f, 1e-4);
+	g_assert_true(lf_config_set_from_string(config, "ui.scale", "2", &error));
+	g_assert_cmpint(lf_ui_skin_modern_get_scale(LF_UI_SKIN_MODERN(skin)), ==, 2);
+	lf_ui_manager_layout(ui, 1920, 1080);
+	g_assert_cmpfloat(lf_ui_manager_get_canvas_scale(ui), ==, 2.0f);
+}
+
+/* the modern skin: fractional canvas, theme sizes, headless metrics */
+static void
+test_modern_canvas(void)
+{
+	g_autoptr(LfUiSkinModern) skin = NULL;
+	gfloat w;
+	gfloat h;
+	gfloat s;
+
+	g_assert_cmpfloat_with_epsilon(lf_ui_skin_modern_compute_scale(0, 1920, 1080), 5.4f, 1e-4);
+	g_assert_cmpfloat_with_epsilon(lf_ui_skin_modern_compute_scale(0, 1280, 720), 3.6f, 1e-4);
+	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(0, 640, 400), ==, 2.0f);
+	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(0, 32, 20), ==, LF_UI_SKIN_MODERN_MIN_SCALE);
+	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(0, 0, 0), ==, 1.0f);
+	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(3, 100, 100), ==, 3.0f);
+	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(99, 100, 100), ==,
+	                  (gfloat)LF_UI_SKIN_CLASSIC_MAX_SCALE);
+
+	skin = lf_ui_skin_modern_new();
+	g_assert_true(LF_IS_UI_SKIN(skin));
+	g_assert_cmpint(lf_ui_skin_get_kind(LF_UI_SKIN(skin)), ==, LF_UI_SKIN_KIND_MODERN);
+	g_assert_cmpint(lf_ui_skin_modern_get_scale(skin), ==, 0);
+	g_assert_true(LF_IS_UI_SKIN_CLASSIC(lf_ui_skin_modern_get_classic(skin)));
+
+	/* 1920x1080: 320x200 fits at 5.4, so the canvas is 355.6 x 200 */
+	lf_ui_skin_get_canvas(LF_UI_SKIN(skin), 1920, 1080, &w, &h, &s);
+	g_assert_cmpfloat_with_epsilon(s, 5.4f, 1e-4);
+	g_assert_cmpfloat_with_epsilon(h, 200.0f, 1e-3);
+	g_assert_cmpfloat_with_epsilon(w, 1920.0f / 5.4f, 1e-3);
+	lf_ui_skin_modern_set_scale(skin, 4);
+	lf_ui_skin_get_canvas(LF_UI_SKIN(skin), 1920, 1080, &w, &h, &s);
+	g_assert_cmpfloat(s, ==, 4.0f);
+	g_assert_cmpfloat_with_epsilon(w, 480.0f, 1e-4);
+	lf_ui_skin_modern_set_scale(skin, -1);
+	g_assert_cmpint(lf_ui_skin_modern_get_scale(skin), ==, 0);
+	lf_ui_skin_get_canvas(LF_UI_SKIN(skin), 0, 0, &w, &h, &s);
+	g_assert_cmpfloat(w, ==, 320.0f);
+	g_assert_cmpfloat(h, ==, 200.0f);
+	g_assert_cmpfloat(s, ==, 1.0f);
+}
+
+static void
+test_modern_load_and_metrics(
+	Data          *d,
+	gconstpointer  unused
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfUiSkinModern) skin = NULL;
+	LfUiSkinClassic *classic;
+	LfUiRect rect;
+	gfloat w;
+	gfloat h;
+
+	(void)unused;
+	skin = lf_ui_skin_modern_new();
+
+	/* nothing loaded: sizes have a default, measuring has no metrics */
+	g_assert_cmpfloat(lf_ui_skin_modern_get_font_size(skin, NULL), ==,
+	                  LF_UI_SKIN_MODERN_DEFAULT_FONT_SIZE);
+	g_assert_false(lf_ui_skin_measure_text(LF_UI_SKIN(skin), NULL, "A", &w, &h));
+
+	/* load: the classic fonts and art come with it, art filtered smoothly */
+	g_assert_true(lf_ui_skin_load(LF_UI_SKIN(skin), d->assets, &error));
+	g_assert_no_error(error);
+	classic = lf_ui_skin_modern_get_classic(skin);
+	g_assert_cmpuint(lf_ui_skin_classic_get_font_count(classic), ==, 2);
+	g_assert_true(lf_ui_skin_classic_get_image_size(classic, "classic:COMPASS.IMG", NULL, NULL, &error));
+	g_assert_no_error(error);
+
+	/* sizes: classic ids keep the FNT height (the fixture's is 7); the
+	 * theme names follow libregnum's default theme */
+	g_assert_cmpfloat(lf_ui_skin_modern_get_font_size(skin, NULL), ==, 7.0f);
+	g_assert_cmpfloat(lf_ui_skin_modern_get_font_size(skin, "FONT0001.FNT"), ==, 7.0f);
+	g_assert_cmpfloat(lf_ui_skin_modern_get_font_size(skin, "FONT0004.FNT"), ==, 7.0f);
+	g_assert_cmpfloat(lf_ui_skin_modern_get_font_size(skin, "normal"), ==,
+	                  16.0f / LF_UI_SKIN_MODERN_THEME_FONT_DIVISOR);
+	g_assert_cmpfloat(lf_ui_skin_modern_get_font_size(skin, "LARGE"), ==,
+	                  24.0f / LF_UI_SKIN_MODERN_THEME_FONT_DIVISOR);
+
+	/* headless measuring: the classic metrics scaled to the size */
+	g_assert_true(lf_ui_skin_measure_text(LF_UI_SKIN(skin), NULL, "AW A", &w, &h));
+	g_assert_cmpfloat(w, ==, 20.0f);
+	g_assert_cmpfloat(h, ==, 7.0f);
+	g_assert_true(lf_ui_skin_measure_text(LF_UI_SKIN(skin), NULL, "A\nAW", &w, &h));
+	g_assert_cmpfloat(w, ==, 10.0f);
+	g_assert_cmpfloat(h, ==, 15.0f);
+	g_assert_true(lf_ui_skin_measure_text(LF_UI_SKIN(skin), "normal", "AW A", &w, &h));
+	g_assert_cmpfloat_with_epsilon(w, 20.0f * 8.0f / 7.0f, 1e-4);
+	g_assert_cmpfloat(h, ==, 8.0f);
+	g_assert_true(lf_ui_skin_measure_text(LF_UI_SKIN(skin), NULL, "", &w, &h));
+	g_assert_cmpfloat(w, ==, 0.0f);
+	g_assert_cmpfloat(h, ==, 7.0f);
+
+	/* drawing outside a pass does nothing (and needs no context) */
+	rect.x = 0.0f;
+	rect.y = 0.0f;
+	rect.width = 10.0f;
+	rect.height = 10.0f;
+	lf_ui_skin_draw_text(LF_UI_SKIN(skin), NULL, "A", &rect, LF_UI_JUSTIFY_LEFT, NULL);
+	lf_ui_skin_release_gpu(LF_UI_SKIN(skin));
 }
 
 /* ------------------------------------------------------------------ */
@@ -2055,6 +2171,9 @@ main(
 	g_test_add("/ui/skin/classic/load", Data, NULL, data_setup, test_classic_load, data_teardown);
 	g_test_add("/ui/skin/classic/load-errors", Data, NULL, data_setup,
 	           test_classic_load_errors, data_teardown);
+	g_test_add_func("/ui/skin/modern/canvas", test_modern_canvas);
+	g_test_add("/ui/skin/modern/load-and-metrics", Data, NULL, data_setup,
+	           test_modern_load_and_metrics, data_teardown);
 	g_test_add("/ui/skin/new-and-load-skin", Data, NULL, data_setup,
 	           test_skin_new_and_load_skin, data_teardown);
 	g_test_add("/ui/hud/create", Hud, NULL, hud_setup, test_hud_create, hud_teardown);

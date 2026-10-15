@@ -40,7 +40,7 @@ Left for later milestones:
 - DFU's special door actions on non-door models, custom activations, water collision, swimming, climbing and levitation;
 - the =enter-building= hook's =building-name= (M6), opening hours and locked houses, lock picking, door sounds;
 - head bobbing lives in =LfGame=, not the motor; the Running and Jumping skills are fixed until M3 entities;
-- vitals bar animation, random TEXT.RSC subrecords and macro expansion (M7), mod IMG replacement and the modern skin (M10);
+- vitals bar animation, random TEXT.RSC subrecords and macro expansion (M7), mod IMG replacement, nine-slice art and runtime skin switching for the modern skin (M10; the modern skin itself draws since M2, [[file:ui/skins.org][ui/skins.org]]);
 - interior arrival uses the central enter flat, not DFU's "enter marker closest to the exterior door".
 
 * Upstream libregnum/graylib work

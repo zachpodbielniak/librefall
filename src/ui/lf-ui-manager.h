@@ -371,9 +371,9 @@ lf_ui_manager_get_draw_order(LfUiManager *self);
  * @assets: the asset store the skin loads fonts and art from
  * @error: return location for a #GError
  *
- * Creates the skin named by `ui.skin` (falling back to the classic
- * skin, with a message, while the modern skin is not available),
- * loads it and makes it the active skin; `ui.scale` follows the
+ * Creates the skin named by `ui.skin` (#LfUiSkinClassic or
+ * #LfUiSkinModern; a kind that cannot be created falls back to the
+ * classic skin with a message), loads it and makes it the active skin; `ui.scale` follows the
  * configuration from then on.  Fonts load at once and need no
  * graphics context; textures upload on first draw.
  *

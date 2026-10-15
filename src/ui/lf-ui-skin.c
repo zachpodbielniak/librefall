@@ -6,8 +6,8 @@
  *
  * The interface dispatch is complete in the M2 contract (U2.0); missing
  * vfuncs are no-ops so a partial skin still works.  lf_ui_skin_new()
- * creates the classic skin (U2.7, lf-ui-skin-classic.c); the modern
- * skin arrives with M10.
+ * creates the classic skin (U2.7, lf-ui-skin-classic.c) or the modern
+ * skin (lf-ui-skin-modern.c).
  */
 
 #include "librefall.h"
@@ -21,18 +21,22 @@ lf_ui_skin_default_init(LfUiSkinInterface *iface)
 	(void)iface;
 }
 
-/* the classic skin (U2.7); the modern skin arrives with M10 */
+/* every LfUiSkinKind has a built-in skin; anything else is invalid */
 LfUiSkin *
 lf_ui_skin_new(
 	LfUiSkinKind   kind,
 	GError       **error
 ){
-	if (kind == LF_UI_SKIN_KIND_CLASSIC)
+	switch (kind) {
+	case LF_UI_SKIN_KIND_CLASSIC:
 		return LF_UI_SKIN(lf_ui_skin_classic_new());
-
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "the %s UI skin is not implemented yet (M10)",
-	            lf_enum_to_nick(LF_TYPE_UI_SKIN_KIND, (gint)kind));
+	case LF_UI_SKIN_KIND_MODERN:
+		return LF_UI_SKIN(lf_ui_skin_modern_new());
+	default:
+		break;
+	}
+	g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+	            "unknown UI skin kind %d", (gint)kind);
 	return NULL;
 }
 

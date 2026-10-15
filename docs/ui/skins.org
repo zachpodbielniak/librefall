@@ -1,10 +1,10 @@
 #+title: UI skins
-#+description: The LfUiSkin interface and the classic skin
+#+description: The LfUiSkin interface, the classic skin and the modern skin
 #+authors: Zach Podbielniak
 #+categories: librefall ui
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+version: 0.2.0
 
 * LfUiSkin
 
@@ -22,7 +22,7 @@ Frames draw only through the active skin, so a skin switch changes every window 
 | =measure_text= | the size of a text in a font (no graphics context needed) |
 | =draw_fill=    | a solid rectangle |
 
-=lf_ui_skin_new(kind)= creates the built-in skin: classic now, modern (=LrgTheme=, native resolution) with M10, until then =LF_ERROR_NOT_IMPLEMENTED=.  =lf_ui_manager_load_skin(ui, assets)= creates the =ui.skin= skin (falling back to classic, with a message, while modern is missing), loads it and activates it; =ui.scale= is then applied and followed live.
+=lf_ui_skin_new(kind)= creates the built-in skin of a kind: =LfUiSkinClassic= or =LfUiSkinModern=; a value outside =LfUiSkinKind= is =LF_ERROR_UNSUPPORTED=.  =lf_ui_manager_load_skin(ui, assets)= creates the =ui.skin= skin (falling back to classic, with a message, if it cannot be created), loads it and activates it; =ui.scale= is then applied to either skin and followed live.  The skin is picked when the window starts; switching =ui.skin= while running comes with the M10 options window.
 
 * The classic skin
 
@@ -69,3 +69,33 @@ Palette index 0 is transparent in IMG and CIF art, as in Daggerfall Unity's UI t
 ** Without a graphics context
 
 Loading, measuring, canvas computation and image decoding work headless (the tests and =make test-arena2= use them); only =draw_*= and the first upload need the window's context.  =release_gpu= drops the uploaded textures and font atlases and keeps the decoded images.
+
+* The modern skin
+
+=LfUiSkinModern= (=src/ui/lf-ui-skin-modern.{h,c}=, =ui.skin=modern=) keeps the classic layouts (every frame, HUD and addon works unchanged) but draws them at the window's native resolution.
+
+** Canvas and scale
+
+The scale need not be whole: =ui.scale= when positive (1..16), else the largest factor that fits 320x200 into the window, at least 0.25 (=lf_ui_skin_modern_compute_scale()=).  1920x1080 is scale 5.4 and a 355.6x200 canvas, 1280x720 scale 3.6; a classic 320x200 window therefore fills the window's height instead of stopping at the largest whole factor.
+
+** Art and fills
+
+The skin embeds an =LfUiSkinClassic= (=lf_ui_skin_modern_get_classic()=) and draws art and fills through it, so every texture source kind, the palettes, transparency, caching and the once-per-source error report are exactly the classic ones.  The embedded skin runs at the modern (fractional) scale and uploads its textures with bilinear filtering instead of point filtering.  Loading the modern skin loads the classic one: the ARENA2 fonts (the default =FONT0003.FNT= is required) and the asset store.
+
+** Text
+
+Text is drawn with libregnum's default =LrgTheme= font (=lrg_theme_get_default_font()=; raylib's built-in font when the theme sets none) at screen size, so it stays sharp at any scale.  Font ids:
+
+| Font id                         | Size (virtual units) |
+|---------------------------------+----------------------|
+| =FONT0000.FNT= .. =FONT0004.FNT= | the classic font's fixed height, so text fits the same layouts |
+| =small=, =normal=, =large=      | the theme's font sizes divided by 2 (they are pixels at a 640x400 reference canvas): 6, 8 and 12 by default |
+| =NULL= or unknown               | the classic default font's height (8 when no classic font is loaded) |
+
+Glyph spacing is a tenth of the size (raylib's convention); lines split at ="\n"=, stack with one virtual unit between them and are justified one by one.  Text without a colour uses the theme's text colour over a black shadow (60% of the text alpha) one screen pixel down and right; text with a colour has no shadow.
+
+The theme font needs a graphics context, so the skin only touches it after its first =begin= (a drawing pass) and drops it again with =release_gpu=.  Before that, =measure_text= uses the classic glyph metrics of the same font (the default font for theme names) scaled from the classic font's height to the wanted size, so layout and the tests work headless; =draw_text= outside a pass does nothing.  =lf_ui_skin_modern_get_font_size()= reports the size of an id.
+
+** Not yet
+
+Nine-slice frame art, the theme's widget colours for buttons, and switching skins at runtime come with M10 (U10.4, U10.5).

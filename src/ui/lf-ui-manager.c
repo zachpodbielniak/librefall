@@ -133,11 +133,14 @@ apply_scale(LfUiManager *self)
 {
 	gint scale;
 
-	if (self->skin == NULL || !LF_IS_UI_SKIN_CLASSIC(self->skin))
+	if (self->skin == NULL)
 		return;
 	scale = 0;
 	g_object_get(self->config, "ui-scale", &scale, NULL);
-	lf_ui_skin_classic_set_scale(LF_UI_SKIN_CLASSIC(self->skin), scale);
+	if (LF_IS_UI_SKIN_CLASSIC(self->skin))
+		lf_ui_skin_classic_set_scale(LF_UI_SKIN_CLASSIC(self->skin), scale);
+	else if (LF_IS_UI_SKIN_MODERN(self->skin))
+		lf_ui_skin_modern_set_scale(LF_UI_SKIN_MODERN(self->skin), scale);
 }
 
 static void
@@ -312,8 +315,8 @@ lf_ui_manager_get_skin(LfUiManager *self)
 
 /*
  * lf_ui_manager_load_skin:
- * `ui.skin` picks the kind; a kind this build lacks (modern before
- * M10) falls back to classic with a message.  Loading needs the asset
+ * `ui.skin` picks the kind; a kind that cannot be created falls back
+ * to classic with a message.  Loading needs the asset
  * store (fonts and art through the VFS).
  */
 gboolean

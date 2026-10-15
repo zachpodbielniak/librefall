@@ -4,7 +4,8 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M2 contract (U2.0); the classic skin is U2.7, the modern skin M10.
+ * M2 contract (U2.0); the classic skin is U2.7 (lf-ui-skin-classic.h),
+ * the modern skin lf-ui-skin-modern.h.
  * See docs/design/m2-contract.org.
  */
 
@@ -94,8 +95,8 @@ struct _LfUiSkinInterface {
  *
  * Interface implemented by the classic skin (Daggerfall's 320x200
  * canvas, FNT fonts through graylib's `grl_font_new_from_image`, IMG and
- * CIF art) and the modern skin (libregnum `LrgTheme`, native
- * resolution).  Presentation side only; single-threaded.
+ * CIF art) and the modern skin (fractional scale, bilinear art, text in
+ * libregnum's `LrgTheme` font at native resolution).  Presentation side only; single-threaded.
  */
 
 /**
@@ -105,8 +106,9 @@ struct _LfUiSkinInterface {
  *
  * Creates the built-in skin of @kind (not loaded yet).
  *
- * Returns: (transfer full) (nullable): the skin, or %NULL when @kind is
- *   not available in this build
+ * Returns: (transfer full) (nullable): the skin (#LfUiSkinClassic or
+ *   #LfUiSkinModern), or %NULL with %LF_ERROR_UNSUPPORTED for a value
+ *   that is not an #LfUiSkinKind
  */
 LfUiSkin *
 lf_ui_skin_new(

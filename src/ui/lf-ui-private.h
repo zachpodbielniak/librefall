@@ -142,6 +142,31 @@ lf_ui_button_set_pressed(
 	gboolean    pressed
 );
 
+/* --- skins (lf-ui-skin-classic.c) --- */
+
+/* the modern skin draws art through an embedded classic skin: it sets
+ * the (fractional) scale of a pass itself instead of calling
+ * lf_ui_skin_begin(), and wants bilinear filtering */
+G_GNUC_INTERNAL void
+lf_ui_skin_classic_begin_pass(
+	LfUiSkinClassic *self,
+	gfloat           scale
+);
+
+G_GNUC_INTERNAL gfloat
+lf_ui_skin_classic_get_pass_scale(LfUiSkinClassic *self);
+
+/* bilinear (TRUE) or point (FALSE, default) filtering of art; changing
+ * it drops the uploaded textures */
+G_GNUC_INTERNAL void
+lf_ui_skin_classic_set_smooth(
+	LfUiSkinClassic *self,
+	gboolean         smooth
+);
+
+G_GNUC_INTERNAL gboolean
+lf_ui_skin_classic_get_smooth(LfUiSkinClassic *self);
+
 G_END_DECLS
 
 #endif /* LF_UI_PRIVATE_H */

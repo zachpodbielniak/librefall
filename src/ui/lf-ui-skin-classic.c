@@ -16,6 +16,7 @@
  */
 
 #include "librefall.h"
+#include "ui/lf-ui-private.h"
 
 #include <string.h>
 
@@ -47,7 +48,9 @@ struct _LfUiSkinClassic {
 
 	LfAssets   *assets;     /* owned, nullable before load */
 	gint        scale_setting;
-	gint        scale;      /* of the current pass */
+	gfloat      scale;      /* of the current pass (whole unless a
+	                         * modern skin drives the pass) */
+	gboolean    smooth;     /* bilinear art (the modern skin) */
 	GHashTable *fonts;      /* upper-case id -> LfUiClassicFont */
 	GHashTable *sources;    /* spec -> LfUiTextureSource (parse cache) */
 	GHashTable *images;     /* key -> GrlImage */
@@ -404,6 +407,51 @@ report_once(
 	          error != NULL ? error->message : "unknown error");
 }
 
+/* --- private helpers for the modern skin (lf-ui-private.h) --- */
+
+/* a pass at any positive scale; the classic begin() picks whole ones */
+void
+lf_ui_skin_classic_begin_pass(
+	LfUiSkinClassic *self,
+	gfloat           scale
+){
+	g_return_if_fail(LF_IS_UI_SKIN_CLASSIC(self));
+
+	self->scale = scale > 0.0f ? scale : 1.0f;
+}
+
+gfloat
+lf_ui_skin_classic_get_pass_scale(LfUiSkinClassic *self)
+{
+	g_return_val_if_fail(LF_IS_UI_SKIN_CLASSIC(self), 1.0f);
+
+	return self->scale;
+}
+
+/* switching drops the uploaded textures so they upload with the new
+ * filter; decoded images stay */
+void
+lf_ui_skin_classic_set_smooth(
+	LfUiSkinClassic *self,
+	gboolean         smooth
+){
+	g_return_if_fail(LF_IS_UI_SKIN_CLASSIC(self));
+
+	smooth = smooth != FALSE;
+	if (self->smooth == smooth)
+		return;
+	self->smooth = smooth;
+	g_hash_table_remove_all(self->textures);
+}
+
+gboolean
+lf_ui_skin_classic_get_smooth(LfUiSkinClassic *self)
+{
+	g_return_val_if_fail(LF_IS_UI_SKIN_CLASSIC(self), FALSE);
+
+	return self->smooth;
+}
+
 /* --- public helpers --- */
 
 LfUiSkinClassic *
@@ -659,8 +707,8 @@ classic_begin(
 	LfUiSkinClassic *self;
 
 	self = LF_UI_SKIN_CLASSIC(skin);
-	self->scale = lf_ui_skin_classic_compute_scale(self->scale_setting,
-	                                               screen_width, screen_height);
+	self->scale = (gfloat)lf_ui_skin_classic_compute_scale(self->scale_setting,
+	                                                       screen_width, screen_height);
 }
 
 static void
@@ -694,7 +742,7 @@ to_screen(
 	GrlRectangle rect;
 	gfloat s;
 
-	s = (gfloat)MAX(1, self->scale);
+	s = self->scale > 0.0f ? self->scale : 1.0f;
 	rect.x = x * s;
 	rect.y = y * s;
 	rect.width = width * s;
@@ -719,7 +767,8 @@ get_texture(
 	texture = grl_texture_new_from_image(image);
 	if (texture == NULL)
 		return NULL;
-	grl_texture_set_filter(texture, GRL_TEXTURE_FILTER_POINT);
+	grl_texture_set_filter(texture, self->smooth ? GRL_TEXTURE_FILTER_BILINEAR
+	                                             : GRL_TEXTURE_FILTER_POINT);
 	g_hash_table_insert(self->textures, g_steal_pointer(&key), texture);
 	return texture;
 }
@@ -1042,7 +1091,7 @@ lf_ui_skin_classic_class_init(LfUiSkinClassicClass *klass)
 static void
 lf_ui_skin_classic_init(LfUiSkinClassic *self)
 {
-	self->scale = 1;
+	self->scale = 1.0f;
 	self->fonts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, classic_font_free);
 	self->sources = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 	                                      (GDestroyNotify)lf_ui_texture_source_free);
