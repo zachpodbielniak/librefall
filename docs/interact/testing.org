@@ -1,0 +1,37 @@
+#+title: Interaction tests
+#+description: The synthetic RDB room fixture and what tests/test-interact.c proves
+#+authors: Zach Podbielniak
+#+categories: librefall interact testing
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Fixture
+
+=tests/fixtures/lf-test-interact.{h,c}= fills an =LfScene= with what the RDB builder makes of a dungeon block, built by hand so the tests do not depend on the builder: a lever chained to a platform (translation), a bridge (rotation) and a locked vault door (open-door action); a plain door and a locked door; an exit door and a building door (static doors); a teleporter and its target; a riddle (text input); and two ladder markers.  Load ids come from =lf_scene_object_make_load_id("LFTEST01.RDB", 0, offset)=.  The header comment lists every position, box and record.
+
+=tests/test-interact.c= builds an =LfWorld= on the synthetic ARENA2 of =lf_tl_make_world()= (MAPS, BLOCKS and an asset store), sets the fixture scene on the action system and replaces the collision ray cast with a fake (=lf_activation_set_raycast_func()=) where a test needs walls or ladders.  It is hermetic (=G_TEST_OPTION_ISOLATE_DIRS=, temporary ARENA2) and passes under =make DEBUG=1 ASAN=1=.
+
+* Cases
+
+| Test | Proves |
+|------+--------|
+| =/interact/actions/trigger-flags= | DFU's trigger flag table |
+| =/interact/actions/chain-runs-over-time= | four links in order with chain indices; moves animate linearly (platform half way, bridge's quarter turn); a moving chain ignores triggers; the open-door link unlocks and opens; =door-opened= at the end; a second trigger plays moves back |
+| =/interact/actions/door-opens= | 90° about the hinge in 1.5 s, half way at 45°; the closed pose returns exactly; collision detach/attach (observable once the physics unit lands) |
+| =/interact/actions/locked-door= | refusal with =LF_ERROR_FAILED= and a message; bash rolls; magic locks; unlocking |
+| =/interact/actions/door-actions= | close-door relocks to the built level; lock-door, unlock-door |
+| =/interact/actions/door-trigger= | the player's toggle sends =door= to the door's own action |
+| =/interact/actions/teleport= | position and yaw of the target |
+| =/interact/actions/chain-limits= | text input stops a chain; cycles run each link once; =LF_ERROR_UNSUPPORTED= without records |
+| =/interact/actions/follow-world= | reset; =space-changed= takes the world's scene and collision; junk deltas |
+| =/interact/activation/ray-hits= | the ray hits the lever at the right distance, hook first, chain runs; misses and degenerate input |
+| =/interact/activation/doors= | toggle, locked, out of reach (128 Daggerfall units), a ray starting inside a box |
+| =/interact/activation/consumed= | a consuming =activate= handler replaces the default |
+| =/interact/activation/info= | info mode describes at any distance and never acts |
+| =/interact/activation/building-door= | =enter-building= fields and deny; allow reaches the world (=LF_ERROR_NOT_FOUND= without a location) |
+| =/interact/activation/wall-behind-door= | a wall hit inside a door box's tolerance is the door; collision hits resolve objects; static geometry occludes |
+| =/interact/activation/ladder= | up and down, reach, info |
+| =/interact/activation/object= | script activation obeys trigger flags; teleporters |
+
+Transitions that need a built space (exiting a dungeon, entering a building for real) are covered by the world unit's tests and the =make test-play= opening once the units are integrated.
