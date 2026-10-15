@@ -235,6 +235,37 @@ lf_enemy_catalog_new(
 );
 
 /**
+ * lf_enemy_catalog_new_from_data:
+ * @enemies: the `data` node of an "enemies" table: an `a{sv}` with
+ *   "enemies", a sequence of rows (see data/tables/enemies.yaml)
+ * @encounters: (nullable): the `data` node of an "encounters" table:
+ *   an `a{sv}` with "tables" (a sequence of mobile id sequences) and
+ *   "underwater-table" (the index of the water list); %NULL gives no
+ *   random encounters
+ * @monsters: (nullable): MONSTER.BSA
+ * @classes: (nullable) (element-type LfCareer): class careers
+ * @error: return location for a #GError
+ *
+ * What lf_enemy_catalog_new() does after looking the tables up; for
+ * mods and tests that supply their own tables.  Every row is validated
+ * (required keys "id", "behaviour", "affinity", "male-texture",
+ * "corpse-texture", "attack-frames" and "team"; known nicks; frame
+ * sequences of at most %LF_MOBILE_ENEMY_MAX_FRAMES entries; unique ids)
+ * before the catalog exists.
+ *
+ * Returns: (transfer full) (nullable): the catalog, or %NULL with
+ *   %LF_ERROR_INVALID_DATA
+ */
+LfEnemyCatalog *
+lf_enemy_catalog_new_from_data(
+	GVariant       *enemies,
+	GVariant       *encounters,
+	LfMonsterFile  *monsters,
+	GPtrArray      *classes,
+	GError        **error
+);
+
+/**
  * lf_enemy_catalog_get_count:
  * @self: an #LfEnemyCatalog
  *

@@ -127,6 +127,11 @@ lf_enemy_ai_set_target(
  * @manager: the entity manager (collision world, options)
  * @other: an entity
  *
+ * DFU EnemySenses.CanSeeTarget: within sight range, inside the field of
+ * view (180 degrees, 190 with `enhancements.enhanced-combat-ai`) and a
+ * clear ray between the two eyes through the manager's collision world
+ * (no ray test without one).
+ *
  * Returns: %TRUE when @other is within sight range with a clear ray
  */
 gboolean

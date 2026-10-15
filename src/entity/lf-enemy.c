@@ -4,12 +4,28 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M3 contract (U3.0): the type exists and the parts other units build on are real.
- * Functions marked "M3 contract stub" are U3.3's to implement; see
- * docs/design/m3-contract.org.
+ * Ports Daggerfall Unity's EnemyEntity.SetEnemyCareer (MIT): monsters
+ * take level, health range and armor from their definition; humanoid
+ * classes are levelled to the player (the city watch 3 to 6 above) with
+ * FormulaHelper.RollEnemyClassMaxHealth; every skill is level * 5 + 30.
+ * Humanoids of unspecified gender pick one (DaggerfallMobileUnit
+ * .GetTextureArchive).  Being hit turns an enemy hostile towards its
+ * attacker and plays the hurt animation (EnemyMotor
+ * .MakeEnemyHostileToAttacker, KnockbackMovement).
+ *
+ * Portions ported from Daggerfall Unity (MIT License,
+ * Copyright (C) 2009-2023 Daggerfall Workshop); see docs/licenses.org
+ * and docs/entity/enemies.org.
  */
 
 #include "librefall.h"
+#include "entity/lf-entity-private.h"
+
+/* the city watch: levelled above the player (DFU MobileTypes.Knight_CityWatch) */
+#define LF_ENEMY_CITY_WATCH_ID (146)
+
+/* health of a humanoid when the class health roll yields nothing */
+#define LF_ENEMY_BASE_CLASS_HEALTH (25)
 
 struct _LfEnemy {
 	LfEntity           parent_instance;
@@ -43,11 +59,69 @@ lf_enemy_finalize(GObject *object)
 	G_OBJECT_CLASS(lf_enemy_parent_class)->finalize(object);
 }
 
+/* death: the corpse sprite at once (the corpse container is the loot system's) */
+static void
+lf_enemy_die(
+	LfEntity *entity,
+	LfEntity *killer
+){
+	LfEnemy *self;
+
+	self = LF_ENEMY(entity);
+	LF_ENTITY_CLASS(lf_enemy_parent_class)->die(entity, killer);
+	if (self->billboard != NULL)
+		lf_mobile_billboard_set_corpse(self->billboard);
+}
+
+/* the enemy's own save fields */
+static void
+lf_enemy_save_state(
+	LfEntity     *entity,
+	GVariantDict *dict
+){
+	LfEnemy *self;
+
+	self = LF_ENEMY(entity);
+	g_variant_dict_insert(dict, "mobile-id", "i", self->mobile_id);
+	g_variant_dict_insert(dict, "hostile", "b", self->hostile);
+}
+
+/* reads them back; the mobile id must be the enemy's own */
+static gboolean
+lf_enemy_restore_state(
+	LfEntity      *entity,
+	GVariantDict  *dict,
+	GError       **error
+){
+	LfEnemy *self;
+	gint mobile_id;
+	gboolean hostile;
+
+	self = LF_ENEMY(entity);
+	if (!g_variant_dict_lookup(dict, "mobile-id", "i", &mobile_id) ||
+	    !g_variant_dict_lookup(dict, "hostile", "b", &hostile)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "enemy state: \"mobile-id\" or \"hostile\" missing");
+		return FALSE;
+	}
+	if (mobile_id != self->mobile_id) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "enemy state: mobile id %d does not match the enemy's %d",
+		            mobile_id, self->mobile_id);
+		return FALSE;
+	}
+	self->hostile = hostile;
+	return TRUE;
+}
+
 static void
 lf_enemy_class_init(LfEnemyClass *klass)
 {
 	G_OBJECT_CLASS(klass)->dispose = lf_enemy_dispose;
 	G_OBJECT_CLASS(klass)->finalize = lf_enemy_finalize;
+	LF_ENTITY_CLASS(klass)->die = lf_enemy_die;
+	LF_ENTITY_CLASS(klass)->save_state = lf_enemy_save_state;
+	LF_ENTITY_CLASS(klass)->restore_state = lf_enemy_restore_state;
 }
 
 static void
@@ -128,7 +202,45 @@ lf_enemy_set_corpse(
 	self->corpse = corpse;
 }
 
-/* M3 contract stub: U3.3 implements it */
+/*
+ * on_damaged:
+ * A hit makes the enemy hostile towards its attacker (the AI targets
+ * it) and, unless it is attacking, plays the hurt animation.
+ */
+static void
+on_damaged(
+	LfEntity       *entity,
+	gint            amount,
+	LfDamageSource  source,
+	LfEntity       *attacker,
+	gpointer        user_data
+){
+	LfEnemy *self;
+	LfMobileState state;
+
+	(void)amount;
+	(void)source;
+	(void)user_data;
+	self = LF_ENEMY(entity);
+	if (lf_entity_is_dead(entity))
+		return;
+	if (attacker != NULL && attacker != entity) {
+		if (LF_IS_PLAYER(attacker))
+			self->hostile = TRUE;
+		lf_enemy_ai_set_target(self->ai, attacker);
+	}
+	state = lf_mobile_billboard_get_state(self->billboard);
+	if (state != LF_MOBILE_STATE_PRIMARY_ATTACK && state != LF_MOBILE_STATE_RANGED_ATTACK1 &&
+	    state != LF_MOBILE_STATE_RANGED_ATTACK2 && state != LF_MOBILE_STATE_SEDUCER_TRANSFORM1 &&
+	    state != LF_MOBILE_STATE_SEDUCER_TRANSFORM2)
+		lf_mobile_billboard_set_state(self->billboard, LF_MOBILE_STATE_HURT, 0);
+}
+
+/*
+ * lf_enemy_new:
+ * DFU EnemyEntity.SetEnemyCareer (without equipment, spells and loot:
+ * the loot generator rolls the corpse's contents, spells arrive in M5).
+ */
 LfEnemy *
 lf_enemy_new(
 	LfEnemyCatalog  *catalog,
@@ -138,14 +250,76 @@ lf_enemy_new(
 	LfRandom        *random,
 	GError         **error
 ){
+	const LfMobileEnemy *definition;
+	LfEnemy *self;
+	LfEntity *entity;
+	LfEntityKind kind;
+	LfCareer *career;
+	const gchar *name;
+	g_autofree gchar *fallback = NULL;
+	gint level;
+	gint health;
+	guint i;
+
 	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(catalog), NULL);
-	(void)mobile_id;
-	(void)gender;
-	(void)player_level;
-	(void)random;
+	g_return_val_if_fail(LF_IS_RANDOM(random), NULL);
 	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_enemy_new is not implemented yet (M3 unit U3.3)");
-	return NULL;
+	definition = lf_enemy_catalog_lookup(catalog, mobile_id);
+	if (definition == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no enemy with mobile id %d", mobile_id);
+		return NULL;
+	}
+	kind = mobile_id < LF_MOBILE_ENEMY_FIRST_CLASS_ID ? LF_ENTITY_KIND_MONSTER : LF_ENTITY_KIND_CLASS;
+
+	/* --- gender: fixed, given, or picked for humanoids --- */
+	if (definition->gender != LF_MOBILE_GENDER_UNSPECIFIED)
+		gender = definition->gender;
+	else if (definition->affinity != LF_MOBILE_AFFINITY_HUMAN)
+		gender = LF_MOBILE_GENDER_UNSPECIFIED;
+	else if (gender == LF_MOBILE_GENDER_UNSPECIFIED)
+		gender = lf_random_range(random, 0, 2) == 0 ? LF_MOBILE_GENDER_MALE : LF_MOBILE_GENDER_FEMALE;
+
+	self = (LfEnemy *)g_object_new(LF_TYPE_ENEMY, "kind", kind, "gender", gender, NULL);
+	entity = LF_ENTITY(self);
+	self->mobile_id = mobile_id;
+	self->definition = lf_mobile_enemy_copy(definition);
+	self->hostile = !definition->passive;
+	lf_entity_set_team(entity, definition->team);
+
+	/* --- career and name (from the user's data) --- */
+	career = lf_enemy_catalog_get_career(catalog, mobile_id);
+	lf_entity_set_career(entity, career);
+	name = lf_enemy_catalog_get_name(catalog, mobile_id);
+	if (name == NULL) {
+		fallback = g_strdup_printf("Enemy %d", mobile_id);
+		name = fallback;
+	}
+	lf_entity_set_name(entity, name);
+
+	/* --- level, health, armor --- */
+	if (kind == LF_ENTITY_KIND_MONSTER) {
+		level = MAX(definition->level, 1);
+		health = lf_random_range(random, definition->min_health, definition->max_health + 1);
+		for (i = 0; i < LF_BODY_PART_COUNT; i++)
+			lf_entity_set_armor_value(entity, (LfBodyPart)i, definition->armor_value * 5);
+	} else {
+		level = MAX(player_level, 1);
+		if (mobile_id == LF_ENEMY_CITY_WATCH_ID)
+			level += lf_random_range(random, 3, 7);
+		health = lf_formulas_roll_enemy_class_max_health(level,
+		                                                  career != NULL ? career->hit_points_per_level : 0,
+		                                                  random);
+		if (health < 1)
+			health = LF_ENEMY_BASE_CLASS_HEALTH;
+	}
+	lf_entity_set_level(entity, level);
+	lf_entity_set_max_health(entity, MAX(health, 1));
+	lf_entity_apply_career(entity);
+
+	/* --- brain and sprite --- */
+	self->ai = lf_enemy_ai_new(self);
+	self->billboard = lf_mobile_billboard_new(definition, gender);
+	g_signal_connect(self, "damaged", G_CALLBACK(on_damaged), NULL);
+	return self;
 }

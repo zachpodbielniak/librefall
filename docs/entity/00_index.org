@@ -1,0 +1,33 @@
+#+title: Entities
+#+description: Combatants of the simulation: entities, the player, enemies, their sprites, AI and the per-space entity manager (M3, U3.3)
+#+authors: Zach Podbielniak
+#+categories: librefall entity
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+- [[file:entities.org][entities.org]]: =LfEntity=, the statistics, vitals, damage, death and save state every combatant shares
+- [[file:player.org][player.org]]: =LfPlayer=, the quick-start character, skill tallies and level-ups, god mode
+- [[file:enemies.org][enemies.org]]: =LfEnemyCatalog= (=data/tables/enemies.yaml=, =encounters.yaml=), =LfEnemy= setup, random encounters
+- [[file:billboards.org][billboards.org]]: =LfMobileBillboard=, the directional, animated enemy sprite
+- [[file:ai.org][ai.org]]: =LfEnemyAi=, senses, motor and attacks
+- [[file:manager.org][manager.org]]: =LfEntityManager=, spawning from RDB markers, per-space records, hit tests, fall and trap damage, save state
+
+* Layers
+
+#+begin_example
+ LfSession tick ──▶ LfEntityManager.update ──▶ LfEnemyAi.update (senses, motor, attack roll)
+     │                   │                          │ lf_collision_world_move_capsule / raycast
+     │                   │                          ▼
+     │                   │                     LfMobileBillboard.update (frames, hit frame)
+     │                   │                          │ attack-frame ─▶ lf_formulas_calculate_attack
+     │                   │                          ▼                  lf_entity_damage ─▶ damage hook
+     │                   ▼
+     │   LfWorld::space-changed ─▶ store records of the old space, spawn from LfSceneSpawn
+     ▼
+ LfPlayer (follows the motor; god mode; tallies)        LfGame draws lf_entity_manager_draw()
+#+end_example
+
+Everything except the draw functions is GPU-free and deterministic for a given =LfRandom=: the hermetic suite (=tests/test-entities.c=) runs enemies in hand-built collision rooms and synthetic dungeons, =make test-arena2= spawns Privateer's Hold from the user's data.
+
+Ported from Daggerfall Unity (MIT); every file names its sources in the header, the list is in [[file:../licenses.org][licenses.org]].  The contract this unit implements is [[file:../design/m3-contract.org][design/m3-contract.org]].

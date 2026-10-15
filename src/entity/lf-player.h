@@ -161,8 +161,10 @@ lf_player_get_skill_uses(
  * lf_player_get_level_up_skill_sum:
  * @self: an #LfPlayer
  *
- * Returns: the current level-up skill sum (FormulaHelper's two highest
- *   primary + highest major + highest minor skills)
+ * Returns: the current level-up skill sum (Daggerfall Unity's
+ *   PlayerEntity.SetCurrentLevelUpSkillSum: every primary skill, the
+ *   major skills without the lowest, the highest minor skill; 0 without
+ *   a career)
  */
 gint
 lf_player_get_level_up_skill_sum(LfPlayer *self);

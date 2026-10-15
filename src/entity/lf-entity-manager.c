@@ -4,14 +4,45 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M3 contract (U3.0): the type exists and the parts other units build on are real.
- * Functions marked "M3 contract stub" are U3.3's to implement; see
- * docs/design/m3-contract.org.
+ * Spawning ports Daggerfall Unity's RDBLayout (MIT): AddFixedRDBEnemy
+ * (the low byte of the marker's mobile id, 99 none, the gender flags of
+ * humanoids), AddRandomRDBEnemy with RandomEncounters.ChooseRandomEnemy
+ * (the dungeon type's list, the water list below the water surface) and
+ * AddEnemy (aquatic enemies only in water, walkers put on the ground).
+ * Per-space persistence follows the scene cache of SaveLoadManager: the
+ * records of a space left are kept by load id and applied when it is
+ * entered again.  Trap and fall damage port DaggerfallAction
+ * DrainHealth21 / DrainHealth and the player's fall damage.
+ *
+ * Portions ported from Daggerfall Unity (MIT License,
+ * Copyright (C) 2009-2023 Daggerfall Workshop); see docs/licenses.org
+ * and docs/entity/manager.org.
  */
 
 #include "librefall.h"
+#include "entity/lf-entity-private.h"
 
 #include <math.h>
+#include <string.h>
+
+/* RDB fixed enemy markers with this mobile id place nothing */
+#define FIXED_ENEMY_NONE (99)
+
+/* humanoid gender flags of RDB markers (DFU DFBlock.EnemyGenders) */
+#define MARKER_FEMALE (1)
+#define MARKER_MALE   (2)
+
+/* DFU AddEnemy applies the gender flag above this mobile id */
+#define GENDERED_FIRST_ID (43)
+
+/* how far below a marker walkers look for the floor */
+#define GROUND_PROBE_DROP (8.0f)
+
+/* how far above a marker a water surface is looked for */
+#define WATER_PROBE_RISE (60.0f)
+
+/* the owner tag of the manager's hook handlers */
+#define HOOK_OWNER "entity-manager"
 
 struct _LfEntityManager {
 	GObject           parent_instance;
@@ -24,6 +55,17 @@ struct _LfEntityManager {
 	LfRandom         *random;      /* owned */
 	LfPlayer         *player;      /* owned, nullable */
 	GPtrArray        *entities;    /* LfEntity (owned), active space */
+
+	/* per-space records: space key -> GVariant a{sv} (load id string ->
+	 * lf_entity_save_state()); the active space's are refreshed when it
+	 * is left or saved */
+	GHashTable       *spaces;
+	gchar            *space_key;   /* the space whose entities are active, NULL none */
+	guint64           next_dynamic_id;
+	gulong            space_handler;
+	guint             landed_hook;
+	guint             action_hook;
+	GHashTable       *hurt21;      /* load id -> GUINT_TO_POINTER(activations) */
 };
 
 G_DEFINE_FINAL_TYPE(LfEntityManager, lf_entity_manager, G_TYPE_OBJECT)
@@ -31,6 +73,7 @@ G_DEFINE_FINAL_TYPE(LfEntityManager, lf_entity_manager, G_TYPE_OBJECT)
 enum {
 	SIGNAL_ENTITY_ADDED,
 	SIGNAL_ENTITY_REMOVED,
+	SIGNAL_SOUND,
 	N_SIGNALS
 };
 
@@ -44,6 +87,17 @@ lf_entity_manager_dispose(GObject *object)
 	self = LF_ENTITY_MANAGER(object);
 	if (self->entities != NULL)
 		g_ptr_array_set_size(self->entities, 0);
+	if (self->world != NULL && self->space_handler != 0)
+		g_signal_handler_disconnect(self->world, self->space_handler);
+	self->space_handler = 0;
+	if (self->hooks != NULL) {
+		if (self->landed_hook != 0)
+			lf_hook_bus_disconnect(self->hooks, self->landed_hook);
+		if (self->action_hook != 0)
+			lf_hook_bus_disconnect(self->hooks, self->action_hook);
+	}
+	self->landed_hook = 0;
+	self->action_hook = 0;
 	g_clear_weak_pointer(&self->world);
 	g_clear_object(&self->collision);
 	g_clear_object(&self->catalog);
@@ -57,7 +111,13 @@ lf_entity_manager_dispose(GObject *object)
 static void
 lf_entity_manager_finalize(GObject *object)
 {
-	g_ptr_array_unref(LF_ENTITY_MANAGER(object)->entities);
+	LfEntityManager *self;
+
+	self = LF_ENTITY_MANAGER(object);
+	g_ptr_array_unref(self->entities);
+	g_hash_table_unref(self->spaces);
+	g_hash_table_unref(self->hurt21);
+	g_free(self->space_key);
 	G_OBJECT_CLASS(lf_entity_manager_parent_class)->finalize(object);
 }
 
@@ -82,18 +142,57 @@ lf_entity_manager_class_init(LfEntityManagerClass *klass)
 	 */
 	signals[SIGNAL_ENTITY_REMOVED] = g_signal_new("entity-removed", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, LF_TYPE_ENTITY);
+
+	/**
+	 * LfEntityManager::sound:
+	 * @manager: the manager
+	 * @clip: a DAGGER.SND clip index (DFU SoundClips)
+	 * @x: engine X of the source
+	 * @y: engine Y
+	 * @z: engine Z
+	 *
+	 * An enemy asks for a sound (bark, attack).
+	 */
+	signals[SIGNAL_SOUND] = g_signal_new("sound", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 4,
+		G_TYPE_INT, G_TYPE_DOUBLE, G_TYPE_DOUBLE, G_TYPE_DOUBLE);
 }
 
 static void
 lf_entity_manager_init(LfEntityManager *self)
 {
 	self->entities = g_ptr_array_new_with_free_func(g_object_unref);
+	self->spaces = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                     (GDestroyNotify)g_variant_unref);
+	self->hurt21 = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->next_dynamic_id = LF_ENTITY_DYNAMIC_LOAD_ID_BASE + 1;
 }
+
+/* forward declarations of the handlers the constructor connects */
+static void
+on_space_changed(
+	LfWorld  *world,
+	LfSpace   space,
+	LfSpace   previous,
+	gpointer  user_data
+);
+
+static gboolean
+on_player_landed(
+	LfHookEvent *event,
+	gpointer     user_data
+);
+
+static gboolean
+on_action_triggered(
+	LfHookEvent *event,
+	gpointer     user_data
+);
 
 /*
  * lf_entity_manager_new:
- * Implemented by the contract (the session owns one).  U3.3 connects
- * the world's space-changed here.
+ * Follows the world's space-changed (spawning) and connects the fall
+ * and trap damage hooks.
  */
 LfEntityManager *
 lf_entity_manager_new(
@@ -120,7 +219,13 @@ lf_entity_manager_new(
 	if (world != NULL) {
 		g_set_weak_pointer(&self->world, world);
 		self->collision = (LfCollisionWorld *)g_object_ref(lf_world_get_collision(world));
+		self->space_handler = g_signal_connect(world, "space-changed",
+		                                       G_CALLBACK(on_space_changed), self);
 	}
+	self->landed_hook = lf_hook_bus_connect_full(hooks, LF_HOOK_PLAYER_LANDED, HOOK_OWNER,
+	                                             on_player_landed, self, NULL, 0);
+	self->action_hook = lf_hook_bus_connect_full(hooks, LF_HOOK_ACTION_TRIGGERED, HOOK_OWNER,
+	                                             on_action_triggered, self, NULL, 0);
 	return self;
 }
 
@@ -202,9 +307,47 @@ lf_entity_manager_get_catalog(LfEntityManager *self)
 }
 
 /*
- * lf_entity_manager_add:
- * The container is the contract's; U3.3 adds the entity-spawned hook.
+ * emit_spawned:
+ * The entity-spawned hook of one entity.
  */
+static void
+emit_spawned(
+	LfEntityManager *self,
+	LfEntity        *entity,
+	gboolean         restored
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	gfloat feet[3];
+
+	event = lf_hook_event_new(LF_HOOK_ENTITY_SPAWNED);
+	lf_hook_event_set_int(event, "load-id", (gint64)lf_entity_get_load_id(entity));
+	lf_hook_event_set_int(event, "mobile-id",
+	                      LF_IS_ENEMY(entity) ? lf_enemy_get_mobile_id(LF_ENEMY(entity)) : -1);
+	lf_hook_event_set_string(event, "kind",
+	                         lf_enum_to_nick(LF_TYPE_ENTITY_KIND, (gint)lf_entity_get_kind(entity)));
+	lf_hook_event_set_string(event, "name", lf_entity_get_name(entity));
+	lf_entity_get_position(entity, feet);
+	lf_hook_event_set_double(event, "x", (gdouble)feet[0]);
+	lf_hook_event_set_double(event, "y", (gdouble)feet[1]);
+	lf_hook_event_set_double(event, "z", (gdouble)feet[2]);
+	lf_hook_event_set_boolean(event, "restored", restored);
+	lf_hook_event_set_subject(event, entity);
+	lf_hook_bus_emit(self->hooks, event);
+}
+
+/* adds @entity to the active space: hook bus, list, signal, hook */
+static void
+add_full(
+	LfEntityManager *self,
+	LfEntity        *entity,
+	gboolean         restored
+){
+	lf_entity_set_hook_bus(entity, self->hooks);
+	g_ptr_array_add(self->entities, g_object_ref(entity));
+	g_signal_emit(self, signals[SIGNAL_ENTITY_ADDED], 0, entity);
+	emit_spawned(self, entity, restored);
+}
+
 void
 lf_entity_manager_add(
 	LfEntityManager *self,
@@ -213,9 +356,7 @@ lf_entity_manager_add(
 	g_return_if_fail(LF_IS_ENTITY_MANAGER(self));
 	g_return_if_fail(LF_IS_ENTITY(entity));
 
-	lf_entity_set_hook_bus(entity, self->hooks);
-	g_ptr_array_add(self->entities, g_object_ref(entity));
-	g_signal_emit(self, signals[SIGNAL_ENTITY_ADDED], 0, entity);
+	add_full(self, entity, FALSE);
 }
 
 gboolean
@@ -361,7 +502,520 @@ lf_entity_manager_translate(
 	}
 }
 
-/* M3 contract stub: U3.3 implements it */
+
+/* ------------------------------------------------------------------ */
+/* Private helpers                                                      */
+
+void
+lf_entity_manager_emit_sound_private(
+	LfEntityManager *self,
+	gint             clip,
+	const gfloat    *position
+){
+	g_return_if_fail(LF_IS_ENTITY_MANAGER(self));
+
+	if (clip < 0 || position == NULL)
+		return;
+	g_signal_emit(self, signals[SIGNAL_SOUND], 0, clip, (gdouble)position[0],
+	              (gdouble)position[1], (gdouble)position[2]);
+}
+
+/* the player's level (1 without a player) */
+static gint
+player_level(LfEntityManager *self)
+{
+	return self->player != NULL ? lf_entity_get_level(LF_ENTITY(self->player)) : 1;
+}
+
+/* the decimal key of a load id in the per-space records */
+static gchar *
+load_id_key(guint64 load_id)
+{
+	return g_strdup_printf("%" G_GUINT64_FORMAT, load_id);
+}
+
+/* the asset store of the world's scene, NULL without one */
+static LfAssets *
+scene_assets(LfEntityManager *self)
+{
+	LfScene *scene;
+
+	if (self->world == NULL)
+		return NULL;
+	scene = lf_world_get_scene(self->world);
+	return scene != NULL ? lf_scene_get_assets(scene) : NULL;
+}
+
+/* sprite frame counts and sizes from the user's TEXTURE files, when there */
+static void
+load_sprite(
+	LfEntityManager *self,
+	LfEnemy         *enemy
+){
+	g_autoptr(GError) error = NULL;
+	LfAssets *assets;
+
+	assets = scene_assets(self);
+	if (assets == NULL)
+		return;
+	if (!lf_mobile_billboard_load_records(lf_enemy_get_billboard(enemy), assets, &error))
+		g_debug("entity manager: sprite of %s: %s", lf_entity_get_name(LF_ENTITY(enemy)),
+		        error->message);
+}
+
+/*
+ * place_on_ground:
+ * DFU AlignControllerToGround: walkers stand on the first floor below
+ * the marker (flyers and swimmers stay where they were placed).
+ */
+static void
+place_on_ground(
+	LfEntityManager *self,
+	LfEnemy         *enemy,
+	gfloat          *feet
+){
+	const LfMobileEnemy *definition;
+	gfloat probe[3];
+	gfloat height;
+
+	definition = lf_enemy_get_definition(enemy);
+	if (self->collision == NULL || definition->behaviour == LF_MOBILE_BEHAVIOUR_FLYING ||
+	    definition->behaviour == LF_MOBILE_BEHAVIOUR_SPECTRAL ||
+	    definition->behaviour == LF_MOBILE_BEHAVIOUR_AQUATIC)
+		return;
+	probe[0] = feet[0];
+	probe[1] = feet[1] + 0.5f;
+	probe[2] = feet[2];
+	if (lf_collision_world_probe_ground(self->collision, probe, GROUND_PROBE_DROP, &height))
+		feet[1] = height;
+}
+
+/*
+ * in_water:
+ * Whether @position is below a dungeon water surface: the first thing
+ * straight above it is a water triangle.
+ */
+static gboolean
+in_water(
+	LfEntityManager *self,
+	const gfloat    *position
+){
+	LfCollisionHit hit;
+	gfloat up[3];
+
+	if (self->collision == NULL)
+		return FALSE;
+	up[0] = 0.0f;
+	up[1] = 1.0f;
+	up[2] = 0.0f;
+	return lf_collision_world_raycast(self->collision, position, up, WATER_PROBE_RISE, &hit) &&
+	       hit.tag == LF_COLLISION_TAG_WATER;
+}
+
+/* the dungeon type of the world's location (DFU DungeonTypes), -1 none */
+static gint
+dungeon_type(LfEntityManager *self)
+{
+	LfLocation *location;
+	const LfLocationSummary *summary;
+
+	if (self->world == NULL)
+		return -1;
+	location = lf_world_get_location(self->world);
+	if (location == NULL)
+		return -1;
+	summary = lf_location_get_summary(location);
+	return summary != NULL ? (gint)summary->dungeon_type : -1;
+}
+
+/*
+ * spawn_random_for:
+ * The random stream of one marker: the session seed mixed with the
+ * marker's load id, so the same marker always yields the same enemy for
+ * a given seed (and a save restores it exactly).
+ */
+static LfRandom *
+spawn_random_for(
+	LfEntityManager *self,
+	guint64          load_id
+){
+	guint64 seed;
+
+	seed = lf_random_get_seed(self->random) ^ (load_id * G_GUINT64_CONSTANT(0x9E3779B97F4A7C15));
+	return lf_random_new(seed);
+}
+
+/*
+ * enemy_from_spawn:
+ * DFU AddFixedRDBEnemy / AddRandomRDBEnemy / AddEnemy for one marker:
+ * NULL when the marker places nothing (fixed id 99, an empty encounter
+ * list, an aquatic enemy out of water, an id the catalog lacks).
+ */
+static LfEnemy *
+enemy_from_spawn(
+	LfEntityManager    *self,
+	const LfSceneSpawn *spawn
+){
+	g_autoptr(LfRandom) random = NULL;
+	g_autoptr(GError) error = NULL;
+	const LfMobileEnemy *definition;
+	LfMobileGender gender;
+	LfEnemy *enemy;
+	gfloat feet[3];
+	gboolean water;
+	gint mobile_id;
+
+	random = spawn_random_for(self, spawn->load_id);
+	water = in_water(self, spawn->position);
+	gender = LF_MOBILE_GENDER_UNSPECIFIED;
+
+	/* --- which enemy --- */
+	if (spawn->kind == LF_SPAWN_KIND_FIXED_ENEMY) {
+		mobile_id = (gint)(spawn->faction_or_mobile_id & 0xff);
+		if (mobile_id == FIXED_ENEMY_NONE)
+			return NULL;
+		if (mobile_id > GENDERED_FIRST_ID) {
+			if ((spawn->flags & MARKER_FEMALE) == MARKER_FEMALE)
+				gender = LF_MOBILE_GENDER_FEMALE;
+			if ((spawn->flags & MARKER_MALE) == MARKER_MALE)
+				gender = LF_MOBILE_GENDER_MALE;
+		}
+	} else if (spawn->kind == LF_SPAWN_KIND_RANDOM_ENEMY) {
+		mobile_id = lf_enemy_catalog_pick_random_encounter(self->catalog, dungeon_type(self),
+		                                                   player_level(self), water, random);
+		if (mobile_id < 0)
+			return NULL;
+	} else {
+		return NULL;
+	}
+
+	definition = lf_enemy_catalog_lookup(self->catalog, mobile_id);
+	if (definition == NULL) {
+		g_debug("entity manager: marker %" G_GUINT64_FORMAT " names unknown mobile id %d",
+		        spawn->load_id, mobile_id);
+		return NULL;
+	}
+	/* water creatures only where there is water (classic's own check) */
+	if (definition->behaviour == LF_MOBILE_BEHAVIOUR_AQUATIC && !water)
+		return NULL;
+
+	/* --- the enemy --- */
+	enemy = lf_enemy_new(self->catalog, mobile_id, gender, player_level(self), random, &error);
+	if (enemy == NULL) {
+		g_debug("entity manager: no enemy for marker %" G_GUINT64_FORMAT ": %s",
+		        spawn->load_id, error->message);
+		return NULL;
+	}
+	lf_entity_set_load_id(LF_ENTITY(enemy), spawn->load_id);
+	load_sprite(self, enemy);
+	feet[0] = spawn->position[0];
+	feet[1] = spawn->position[1];
+	feet[2] = spawn->position[2];
+	place_on_ground(self, enemy, feet);
+	lf_entity_set_position(LF_ENTITY(enemy), feet);
+	return enemy;
+}
+
+/*
+ * apply_record:
+ * A remembered state onto a freshly built enemy; the dead come back as
+ * corpses.  A record that does not fit is logged and ignored (the enemy
+ * stays fresh).
+ */
+static gboolean
+apply_record(
+	LfEnemy  *enemy,
+	GVariant *record
+){
+	g_autoptr(GError) error = NULL;
+
+	if (!lf_entity_restore_state(LF_ENTITY(enemy), record, NULL, &error)) {
+		g_debug("entity manager: record of %s ignored: %s",
+		        lf_entity_get_name(LF_ENTITY(enemy)), error->message);
+		return FALSE;
+	}
+	if (lf_entity_is_dead(LF_ENTITY(enemy)))
+		lf_mobile_billboard_set_corpse(lf_enemy_get_billboard(enemy));
+	return TRUE;
+}
+
+/* the mobile id stored in a record, -1 when absent */
+static gint
+record_mobile_id(GVariant *record)
+{
+	gint mobile_id;
+
+	if (!g_variant_lookup(record, "mobile-id", "i", &mobile_id))
+		return -1;
+	return mobile_id;
+}
+
+/* the gender stored in a record (humanoid sprites) */
+static LfMobileGender
+record_gender(GVariant *record)
+{
+	const gchar *nick;
+	gint value;
+
+	if (g_variant_lookup(record, "gender", "&s", &nick) &&
+	    lf_enum_from_nick(LF_TYPE_MOBILE_GENDER, nick, &value))
+		return (LfMobileGender)value;
+	return LF_MOBILE_GENDER_UNSPECIFIED;
+}
+
+/*
+ * enemy_from_record:
+ * Rebuilds an enemy that has no marker (spawned at run time) from its
+ * record alone.
+ */
+static LfEnemy *
+enemy_from_record(
+	LfEntityManager *self,
+	guint64          load_id,
+	GVariant        *record
+){
+	g_autoptr(LfRandom) random = NULL;
+	g_autoptr(LfEnemy) enemy = NULL;
+	g_autoptr(GError) error = NULL;
+
+	random = spawn_random_for(self, load_id);
+	enemy = lf_enemy_new(self->catalog, record_mobile_id(record), record_gender(record),
+	                     player_level(self), random, &error);
+	if (enemy == NULL) {
+		g_debug("entity manager: record %" G_GUINT64_FORMAT " ignored: %s", load_id,
+		        error->message);
+		return NULL;
+	}
+	load_sprite(self, enemy);
+	if (!apply_record(enemy, record))
+		return NULL;
+	return (LfEnemy *)g_steal_pointer(&enemy);
+}
+
+/* ------------------------------------------------------------------ */
+/* Spaces                                                               */
+
+/* the records of the active entities, a{sv} by load id */
+static GVariant *
+snapshot_active(LfEntityManager *self)
+{
+	GVariantBuilder builder;
+	guint i;
+
+	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
+	for (i = 0; i < self->entities->len; i++) {
+		g_autofree gchar *key = NULL;
+		g_autoptr(GVariant) record = NULL;
+		LfEntity *entity;
+
+		entity = (LfEntity *)g_ptr_array_index(self->entities, i);
+		if (!LF_IS_ENEMY(entity))
+			continue;
+		key = load_id_key(lf_entity_get_load_id(entity));
+		record = lf_entity_save_state(entity);
+		g_variant_builder_add(&builder, "{sv}", key, record);
+	}
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
+}
+
+/* keeps the active space's records under its key */
+static void
+store_active(LfEntityManager *self)
+{
+	if (self->space_key == NULL)
+		return;
+	g_hash_table_replace(self->spaces, g_strdup(self->space_key), snapshot_active(self));
+}
+
+/* drops every active entity (entity-removed each) */
+static void
+drop_active(LfEntityManager *self)
+{
+	while (self->entities->len > 0) {
+		g_autoptr(LfEntity) entity = NULL;
+
+		entity = (LfEntity *)g_object_ref(g_ptr_array_index(self->entities,
+		                                                     self->entities->len - 1));
+		g_ptr_array_remove_index(self->entities, self->entities->len - 1);
+		g_signal_emit(self, signals[SIGNAL_ENTITY_REMOVED], 0, entity);
+	}
+}
+
+/*
+ * populate:
+ * The active space's enemies: every enemy marker of the world's scene
+ * (records of an earlier visit applied), then the remembered enemies
+ * without a marker (script spawns).
+ */
+static void
+populate(LfEntityManager *self)
+{
+	g_autoptr(GHashTable) used = NULL;
+	LfScene *scene;
+	GVariant *records;
+	guint count;
+	guint i;
+
+	if (self->world == NULL || self->catalog == NULL || self->space_key == NULL)
+		return;
+	scene = lf_world_get_scene(self->world);
+	records = (GVariant *)g_hash_table_lookup(self->spaces, self->space_key);
+	used = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+
+	/* --- the markers --- */
+	count = scene != NULL ? lf_scene_get_spawn_count(scene) : 0;
+	for (i = 0; i < count; i++) {
+		g_autoptr(LfEnemy) enemy = NULL;
+		g_autoptr(GVariant) record = NULL;
+		g_autofree gchar *key = NULL;
+		const LfSceneSpawn *spawn;
+		gboolean restored;
+
+		spawn = lf_scene_get_spawn(scene, i);
+		if (spawn->kind != LF_SPAWN_KIND_FIXED_ENEMY && spawn->kind != LF_SPAWN_KIND_RANDOM_ENEMY)
+			continue;
+		enemy = enemy_from_spawn(self, spawn);
+		if (enemy == NULL)
+			continue;
+		key = load_id_key(spawn->load_id);
+		restored = FALSE;
+		if (records != NULL) {
+			record = g_variant_lookup_value(records, key, G_VARIANT_TYPE_VARDICT);
+			if (record != NULL)
+				restored = apply_record(enemy, record);
+		}
+		g_hash_table_add(used, g_steal_pointer(&key));
+		add_full(self, LF_ENTITY(enemy), restored);
+	}
+
+	/* --- remembered enemies without a marker --- */
+	if (records != NULL) {
+		GVariantIter iter;
+		const gchar *key;
+		GVariant *value;
+
+		g_variant_iter_init(&iter, records);
+		while (g_variant_iter_next(&iter, "{&sv}", &key, &value)) {
+			g_autoptr(GVariant) record = value;
+			g_autoptr(LfEnemy) enemy = NULL;
+			guint64 load_id;
+
+			if (g_hash_table_contains(used, key) ||
+			    !g_ascii_string_to_unsigned(key, 10, 0, G_MAXUINT64, &load_id, NULL) ||
+			    !g_variant_is_of_type(record, G_VARIANT_TYPE_VARDICT))
+				continue;
+			enemy = enemy_from_record(self, load_id, record);
+			if (enemy != NULL)
+				add_full(self, LF_ENTITY(enemy), TRUE);
+		}
+	}
+}
+
+/*
+ * on_space_changed:
+ * The old space's records are kept and its entities dropped; the new
+ * space is populated.  The space left is the one this manager knew.
+ */
+static void
+on_space_changed(
+	LfWorld  *world,
+	LfSpace   space,
+	LfSpace   previous,
+	gpointer  user_data
+){
+	LfEntityManager *self;
+
+	(void)space;
+	(void)previous;
+	self = LF_ENTITY_MANAGER(user_data);
+	store_active(self);
+	drop_active(self);
+	g_free(self->space_key);
+	self->space_key = lf_world_get_space_key(world);
+	g_hash_table_remove_all(self->hurt21);
+	populate(self);
+}
+
+/* ------------------------------------------------------------------ */
+/* Fall and trap damage                                                 */
+
+/* player-landed: the motor's classic fall damage hurts the player */
+static gboolean
+on_player_landed(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfEntityManager *self;
+	gint64 damage;
+
+	self = LF_ENTITY_MANAGER(user_data);
+	damage = lf_hook_event_get_int(event, "damage", 0);
+	if (self->player != NULL && damage > 0)
+		lf_entity_damage(LF_ENTITY(self->player), (gint)MIN(damage, (gint64)G_MAXINT),
+		                 LF_DAMAGE_SOURCE_FALL, NULL);
+	return FALSE;
+}
+
+/*
+ * on_action_triggered:
+ * DFU DaggerfallAction.DrainHealth21 (a random range times the level,
+ * every twentieth trigger, the first included) and DrainHealth for
+ * hurt22 .. hurt25 (magnitude times the level).
+ */
+static gboolean
+on_action_triggered(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfEntityManager *self;
+	const gchar *action;
+	gint64 magnitude;
+	gint64 index;
+	gint level;
+	gint damage;
+
+	self = LF_ENTITY_MANAGER(user_data);
+	action = lf_hook_event_get_string(event, "action");
+	if (self->player == NULL || action == NULL || !g_str_has_prefix(action, "hurt2"))
+		return FALSE;
+	magnitude = lf_hook_event_get_int(event, "magnitude", 0);
+	index = lf_hook_event_get_int(event, "index", 0);
+	level = MAX(player_level(self), 1);
+
+	if (g_strcmp0(action, "hurt21") == 0) {
+		gint64 load_id;
+		guint count;
+		gint low;
+		gint high;
+
+		load_id = lf_hook_event_get_int(event, "load-id", 0);
+		count = GPOINTER_TO_UINT(g_hash_table_lookup(self->hurt21, &load_id));
+		g_hash_table_replace(self->hurt21, g_memdup2(&load_id, sizeof(load_id)),
+		                     GUINT_TO_POINTER(count + 1));
+		if (count % 20 != 0)
+			return FALSE;
+		low = (gint)MAX(magnitude, 1);
+		high = (gint)MAX(index, 1);
+		damage = lf_random_range(self->random, low, MAX(high, low + 1)) * level;
+	} else if (g_strcmp0(action, "hurt22") == 0 || g_strcmp0(action, "hurt23") == 0 ||
+	           g_strcmp0(action, "hurt24") == 0 || g_strcmp0(action, "hurt25") == 0) {
+		damage = (gint)CLAMP(magnitude, 0, 100000) * level;
+	} else {
+		return FALSE;
+	}
+	if (damage > 0)
+		lf_entity_damage(LF_ENTITY(self->player), damage, LF_DAMAGE_SOURCE_ACTION, NULL);
+	return FALSE;
+}
+
+/* ------------------------------------------------------------------ */
+/* Public                                                               */
+
+/*
+ * lf_entity_manager_spawn_enemy:
+ * A run-time enemy with the next dynamic load id, on the ground below
+ * @feet for walkers.
+ */
 LfEnemy *
 lf_entity_manager_spawn_enemy(
 	LfEntityManager  *self,
@@ -369,17 +1023,101 @@ lf_entity_manager_spawn_enemy(
 	const gfloat     *feet,
 	GError          **error
 ){
+	g_autoptr(LfEnemy) enemy = NULL;
+	gfloat position[3];
+
 	g_return_val_if_fail(LF_IS_ENTITY_MANAGER(self), NULL);
-	(void)mobile_id;
-	(void)feet;
+	g_return_val_if_fail(feet != NULL, NULL);
 	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_entity_manager_spawn_enemy is not implemented yet (M3 unit U3.3)");
-	return NULL;
+	if (self->catalog == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "no enemy catalog (MONSTER.BSA and the enemy tables are needed)");
+		return NULL;
+	}
+	enemy = lf_enemy_new(self->catalog, mobile_id, LF_MOBILE_GENDER_UNSPECIFIED,
+	                     player_level(self), self->random, error);
+	if (enemy == NULL)
+		return NULL;
+	lf_entity_set_load_id(LF_ENTITY(enemy), self->next_dynamic_id++);
+	load_sprite(self, enemy);
+	position[0] = feet[0];
+	position[1] = feet[1];
+	position[2] = feet[2];
+	place_on_ground(self, enemy, position);
+	lf_entity_set_position(LF_ENTITY(enemy), position);
+	add_full(self, LF_ENTITY(enemy), FALSE);
+	return enemy;
 }
 
-/* M3 contract stub: U3.3 implements it */
+/*
+ * ray_cylinder:
+ * Distance along the ray (origin @o, unit direction @d) to the upright
+ * cylinder at @base of @radius and @height, or a negative value for a
+ * miss.  A ray starting inside hits at 0.
+ */
+static gfloat
+ray_cylinder(
+	const gfloat *o,
+	const gfloat *d,
+	const gfloat *base,
+	gfloat        radius,
+	gfloat        height
+){
+	gfloat ox;
+	gfloat oz;
+	gfloat a;
+	gfloat b;
+	gfloat c;
+	gfloat disc;
+	gfloat best;
+	gfloat t;
+	gfloat y;
+	gint i;
+
+	ox = o[0] - base[0];
+	oz = o[2] - base[2];
+
+	/* inside already */
+	if (ox * ox + oz * oz <= radius * radius && o[1] >= base[1] && o[1] <= base[1] + height)
+		return 0.0f;
+
+	best = -1.0f;
+
+	/* --- the side --- */
+	a = d[0] * d[0] + d[2] * d[2];
+	if (a > 1e-8f) {
+		b = 2.0f * (ox * d[0] + oz * d[2]);
+		c = ox * ox + oz * oz - radius * radius;
+		disc = b * b - 4.0f * a * c;
+		if (disc >= 0.0f) {
+			t = (-b - sqrtf(disc)) / (2.0f * a);
+			y = o[1] + d[1] * t;
+			if (t >= 0.0f && y >= base[1] && y <= base[1] + height)
+				best = t;
+		}
+	}
+
+	/* --- the caps --- */
+	if (fabsf(d[1]) > 1e-8f) {
+		for (i = 0; i < 2; i++) {
+			gfloat cap;
+			gfloat x;
+			gfloat z;
+
+			cap = base[1] + (i == 0 ? 0.0f : height);
+			t = (cap - o[1]) / d[1];
+			if (t < 0.0f)
+				continue;
+			x = ox + d[0] * t;
+			z = oz + d[2] * t;
+			if (x * x + z * z <= radius * radius && (best < 0.0f || t < best))
+				best = t;
+		}
+	}
+	return best;
+}
+
 LfEntity *
 lf_entity_manager_raycast(
 	LfEntityManager *self,
@@ -389,41 +1127,160 @@ lf_entity_manager_raycast(
 	gboolean         alive_only,
 	gfloat          *out_distance
 ){
+	LfEntity *best;
+	gfloat best_distance;
+	gfloat unit[3];
+	gfloat length;
+	guint i;
+
 	g_return_val_if_fail(LF_IS_ENTITY_MANAGER(self), NULL);
-	(void)origin;
-	(void)direction;
-	(void)max_distance;
-	(void)alive_only;
-	(void)out_distance;
-	return NULL;
+	g_return_val_if_fail(origin != NULL && direction != NULL, NULL);
+
+	length = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] +
+	               direction[2] * direction[2]);
+	if (length < 1e-6f || !(max_distance > 0.0f))
+		return NULL;
+	unit[0] = direction[0] / length;
+	unit[1] = direction[1] / length;
+	unit[2] = direction[2] / length;
+
+	best = NULL;
+	best_distance = max_distance;
+	for (i = 0; i < self->entities->len; i++) {
+		LfEntity *entity;
+		gfloat feet[3];
+		gfloat height;
+		gfloat t;
+
+		entity = (LfEntity *)g_ptr_array_index(self->entities, i);
+		if (alive_only && lf_entity_is_dead(entity))
+			continue;
+		lf_entity_get_position(entity, feet);
+		height = LF_PLAYER_MOTOR_STANDING_HEIGHT;
+		if (LF_IS_ENEMY(entity))
+			lf_mobile_billboard_get_size(lf_enemy_get_billboard(LF_ENEMY(entity)), NULL, &height);
+		t = ray_cylinder(origin, unit, feet, LF_ENEMY_AI_RADIUS, MAX(height, 0.1f));
+		if (t >= 0.0f && t <= best_distance) {
+			best = entity;
+			best_distance = t;
+		}
+	}
+	if (best != NULL && out_distance != NULL)
+		*out_distance = best_distance;
+	return best;
 }
 
-/* M3 contract stub: U3.3 implements it */
+/* every enemy's AI (with its animation) in list order */
 void
 lf_entity_manager_update(
 	LfEntityManager *self,
 	gfloat           delta
 ){
+	g_autoptr(GPtrArray) snapshot = NULL;
+	guint i;
+
 	g_return_if_fail(LF_IS_ENTITY_MANAGER(self));
-	(void)delta;
+
+	if (!isfinite(delta) || delta <= 0.0f)
+		return;
+	/* handlers (deaths, scripts) may change the list while it runs */
+	snapshot = g_ptr_array_new_full(self->entities->len, g_object_unref);
+	for (i = 0; i < self->entities->len; i++)
+		g_ptr_array_add(snapshot, g_object_ref(g_ptr_array_index(self->entities, i)));
+	for (i = 0; i < snapshot->len; i++) {
+		LfEntity *entity;
+
+		entity = (LfEntity *)g_ptr_array_index(snapshot, i);
+		if (LF_IS_ENEMY(entity) && g_ptr_array_find(self->entities, entity, NULL))
+			lf_enemy_ai_update(lf_enemy_get_ai(LF_ENEMY(entity)), self, delta);
+	}
 }
 
-/* M3 contract stub: U3.3 implements it */
+/* a new game or a load: nothing active, nothing remembered */
 void
 lf_entity_manager_clear(LfEntityManager *self)
 {
 	g_return_if_fail(LF_IS_ENTITY_MANAGER(self));
+
+	drop_active(self);
+	g_hash_table_remove_all(self->spaces);
+	g_hash_table_remove_all(self->hurt21);
+	g_clear_pointer(&self->space_key, g_free);
+	self->next_dynamic_id = LF_ENTITY_DYNAMIC_LOAD_ID_BASE + 1;
 }
 
-/* M3 contract stub: U3.3 implements it */
 GVariant *
 lf_entity_manager_save_state(LfEntityManager *self)
 {
-	g_return_val_if_fail(LF_IS_ENTITY_MANAGER(self), g_variant_ref_sink(g_variant_new("a{sv}", NULL)));
-	return g_variant_ref_sink(g_variant_new("a{sv}", NULL));
+	GVariantBuilder spaces;
+	GVariantDict dict;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+
+	g_return_val_if_fail(LF_IS_ENTITY_MANAGER(self), NULL);
+
+	store_active(self);
+	g_variant_builder_init(&spaces, G_VARIANT_TYPE_VARDICT);
+	g_hash_table_iter_init(&iter, self->spaces);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		g_variant_builder_add(&spaces, "{sv}", (const gchar *)key, (GVariant *)value);
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert_value(&dict, "spaces", g_variant_builder_end(&spaces));
+	g_variant_dict_insert(&dict, "next-dynamic-id", "t", self->next_dynamic_id);
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
 }
 
-/* M3 contract stub: U3.3 implements it */
+/*
+ * validate_record:
+ * One saved enemy: an a{sv} with a known mobile id whose state restores
+ * onto a scratch enemy (with a catalog; without one only the shape is
+ * checked).
+ */
+static gboolean
+validate_record(
+	LfEntityManager      *self,
+	const gchar          *space,
+	const gchar          *key,
+	GVariant             *record,
+	LfItemTemplateTable  *templates,
+	GError              **error
+){
+	g_autoptr(LfRandom) random = NULL;
+	g_autoptr(LfEnemy) scratch = NULL;
+	g_autoptr(GError) local = NULL;
+	guint64 load_id;
+	guint64 stored;
+
+	if (!g_ascii_string_to_unsigned(key, 10, 0, G_MAXUINT64, &load_id, NULL) ||
+	    !g_variant_is_of_type(record, G_VARIANT_TYPE_VARDICT) ||
+	    !g_variant_lookup(record, "load-id", "t", &stored) || stored != load_id ||
+	    record_mobile_id(record) < 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity manager state: space \"%s\": record \"%s\" is malformed", space, key);
+		return FALSE;
+	}
+	if (self->catalog == NULL)
+		return TRUE;
+	random = lf_random_new(0);
+	scratch = lf_enemy_new(self->catalog, record_mobile_id(record), record_gender(record), 1,
+	                       random, &local);
+	if (scratch == NULL ||
+	    !lf_entity_restore_state(LF_ENTITY(scratch), record, templates, &local)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity manager state: space \"%s\": record \"%s\": %s", space, key,
+		            local != NULL ? local->message : "unknown enemy");
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * lf_entity_manager_restore_state:
+ * Validates every record first, then replaces the remembered spaces and
+ * rebuilds the active one from them.
+ */
 gboolean
 lf_entity_manager_restore_state(
 	LfEntityManager      *self,
@@ -431,31 +1288,106 @@ lf_entity_manager_restore_state(
 	LfItemTemplateTable  *templates,
 	GError              **error
 ){
+	g_autoptr(GVariant) spaces = NULL;
+	g_autoptr(GHashTable) table = NULL;
+	GVariantIter iter;
+	const gchar *space;
+	GVariant *records;
+	guint64 next_id;
+
 	g_return_val_if_fail(LF_IS_ENTITY_MANAGER(self), FALSE);
-	(void)state;
-	(void)templates;
+	g_return_val_if_fail(state != NULL, FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_entity_manager_restore_state is not implemented yet (M3 unit U3.3)");
-	return FALSE;
+	/* --- shape --- */
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT) ||
+	    !g_variant_lookup(state, "next-dynamic-id", "t", &next_id) ||
+	    next_id <= LF_ENTITY_DYNAMIC_LOAD_ID_BASE) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity manager state: \"next-dynamic-id\" missing or invalid");
+		return FALSE;
+	}
+	spaces = g_variant_lookup_value(state, "spaces", G_VARIANT_TYPE_VARDICT);
+	if (spaces == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity manager state: \"spaces\" missing");
+		return FALSE;
+	}
+
+	/* --- every record, before anything changes --- */
+	table = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_variant_unref);
+	g_variant_iter_init(&iter, spaces);
+	while (g_variant_iter_next(&iter, "{&sv}", &space, &records)) {
+		g_autoptr(GVariant) owned = records;
+		GVariantIter inner;
+		const gchar *key;
+		GVariant *record;
+
+		if (!g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "entity manager state: space \"%s\" is not a dictionary", space);
+			return FALSE;
+		}
+		g_variant_iter_init(&inner, owned);
+		while (g_variant_iter_next(&inner, "{&sv}", &key, &record)) {
+			g_autoptr(GVariant) owned_record = record;
+
+			if (!validate_record(self, space, key, owned_record, templates, error))
+				return FALSE;
+		}
+		g_hash_table_replace(table, g_strdup(space), g_variant_ref(owned));
+	}
+
+	/* --- apply --- */
+	drop_active(self);
+	g_hash_table_unref(self->spaces);
+	self->spaces = (GHashTable *)g_steal_pointer(&table);
+	self->next_dynamic_id = next_id;
+	g_hash_table_remove_all(self->hurt21);
+	g_free(self->space_key);
+	self->space_key = self->world != NULL ? lf_world_get_space_key(self->world) : NULL;
+	populate(self);
+	return TRUE;
 }
 
-/* M3 contract stub: U3.3 implements it */
+/* presentation: every billboard, corpses included */
 void
 lf_entity_manager_draw(
 	LfEntityManager *self,
 	LfAssets        *assets,
 	const gfloat    *eye
 ){
+	guint i;
+
 	g_return_if_fail(LF_IS_ENTITY_MANAGER(self));
-	(void)assets;
-	(void)eye;
+	g_return_if_fail(LF_IS_ASSETS(assets));
+	g_return_if_fail(eye != NULL);
+
+	for (i = 0; i < self->entities->len; i++) {
+		LfEntity *entity;
+		gfloat feet[3];
+
+		entity = (LfEntity *)g_ptr_array_index(self->entities, i);
+		if (!LF_IS_ENEMY(entity))
+			continue;
+		lf_entity_get_position(entity, feet);
+		lf_mobile_billboard_draw(lf_enemy_get_billboard(LF_ENEMY(entity)), assets, feet,
+		                         lf_entity_get_yaw(entity), eye);
+	}
 }
 
-/* M3 contract stub: U3.3 implements it */
 void
 lf_entity_manager_release_gpu(LfEntityManager *self)
 {
+	guint i;
+
 	g_return_if_fail(LF_IS_ENTITY_MANAGER(self));
+
+	for (i = 0; i < self->entities->len; i++) {
+		LfEntity *entity;
+
+		entity = (LfEntity *)g_ptr_array_index(self->entities, i);
+		if (LF_IS_ENEMY(entity))
+			lf_mobile_billboard_release_gpu(lf_enemy_get_billboard(LF_ENEMY(entity)));
+	}
 }

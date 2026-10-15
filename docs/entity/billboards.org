@@ -1,0 +1,49 @@
+#+title: LfMobileBillboard
+#+description: Directional, animated enemy sprites: views, frame timing, hit frames, corpses, drawing
+#+authors: Zach Podbielniak
+#+categories: librefall entity
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+=src/entity/lf-mobile-billboard.{h,c}=; ports Daggerfall Unity's =DaggerfallMobileUnit= and =MobileUnit= with the animation tables of =EnemyBasics=.
+
+* Records and views
+
+An enemy's TEXTURE archive stores five records per animation state, one per view: front, front-left, left, back-left, back.  The three right-hand views mirror records 1-3.  States map to records:
+
+| State | Records | Speed (fps) | One-shot |
+|-------+---------+-------------+----------|
+| move | 0-4 | 6 (flying 10) | no |
+| primary-attack | 5-9 | 10 | yes, frame list |
+| hurt | 10-14 | 4 | yes |
+| idle | 15-19 (enemies without idle: 0-4) | 4 (flying 10, without idle 6) | no |
+| ranged-attack1 | 20-24 | 10 | yes, frame list |
+| spell | 20-24 with a spell group, else 5-9 | 10 | yes |
+| ranged-attack2 | 25-29 | 10 | yes, frame list |
+| seducer-transform1 / 2 | 23 / 22, front only | 6 | yes, then idle |
+
+Exceptions from =GetStateAnims=: ghosts and wraiths (18, 23) mirror their own views, the rat's (0) idle mirrors the other side, the female thief (archive 483) idles on record 11 diagonals, the slaughterfish (11) bounces its move loop back and forth, a transformed seducer uses its front-only records 20/21, and the giant scorpion's (20) sprites are mirrored the other way round.
+
+=lf_mobile_billboard_get_frame(entity position, yaw, viewer)= is =UpdateOrientation=: the signed angle between the enemy's heading and the direction to the viewer, in 45 degree steps, picks one of eight views (0 front, 4 back, 1-3 the viewer's left of the enemy's face, 5-7 the right, mirrored).  Engine convention: yaw 0 faces +Z, the enemy's right is =(-cos yaw, 0, sin yaw)= as =LfCameraRig=.  A view whose record has fewer frames shows the animation frame modulo its count.
+
+* Animation
+
+=lf_mobile_billboard_update(delta, moving)= advances an accumulator (never wall-clock time; at most one second and 64 frames per call) and steps whole frames at the state's speed, as =AnimateEnemy=:
+
+- looping states follow =moving= (move or idle; switching between them keeps the frame for enemies without an idle group);
+- frame-list states (attacks) walk their list: an entry =LF_MOBILE_ENEMY_HIT_FRAME= (-1) emits =attack-frame= and is skipped; when the list is exhausted the state returns to idle and =animation-done= fires; a list that starts with the hit fires on =set_state()= (one of the frost daedra's);
+- other one-shots (hurt, spell, transforms) end at the end of their record, then idle (transform 1 continues with transform 2, which completes the seducer's transformation);
+- the end of a record is measured on the front view's record so the simulation does not depend on the camera.
+
+=lf_mobile_billboard_set_state(state, attack variant)= restarts the state from its first frame (refused for animations the enemy lacks, an empty attack variant, or a corpse).  The AI picks the attack variant with DFU's chances.
+
+Record facts come from =lf_mobile_billboard_set_records()= (frame counts, sizes) or =lf_mobile_billboard_load_records(assets)= (the TEXTURE file: every record's frame count and =lf_assets_get_billboard_size()=, and the corpse texture's size).  The entity manager loads them at spawn when the world's scene has an asset store.  Without them (headless unit tests) loops assume =LF_MOBILE_BILLBOARD_DEFAULT_FRAMES= frames, attacks follow their lists, and the size is =LF_MOBILE_BILLBOARD_DEFAULT_WIDTH= x =LF_MOBILE_BILLBOARD_DEFAULT_HEIGHT=.  =lf_mobile_billboard_get_size()= (record 0, or the corpse) is the hit-test cylinder's height and the AI's eye height.
+
+* Corpses
+
+=lf_mobile_billboard_set_corpse()= (the enemy's death, or a restored dead record) freezes the animation and shows the definition's corpse texture (the female corpse when defined), one still frame on the ground.
+
+* Drawing
+
+=lf_mobile_billboard_draw(assets, position, yaw, eye)= (presentation only) draws one upright, camera-facing quad through libregnum's =LrgBillboardBatch= (the path scene flats use), pivoted at the feet so every state stands on the floor as DFU's per-state offsets intend, textured with =lf_assets_get_texture(archive, record, frame, cutout)= and mirrored through a negative UV width.  A missing texture is logged once at debug level and skipped.  =lf_mobile_billboard_release_gpu()= drops the batch (and its texture reference); =lf_entity_manager_draw()= / =release_gpu()= do it for every enemy.
