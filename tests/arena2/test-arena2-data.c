@@ -3286,6 +3286,422 @@ test_m4_video_all(void)
 	g_test_message("%u cinematics, %.1f s in all", names->len, total);
 }
 
+/* =========================================================================
+ * M4 music and ambience (U4.4 / U4.5, m4-music)
+ * ========================================================================= */
+
+/*
+ * a system SoundFont when one is installed (the candidates of
+ * LfMusicPlayer); NULL otherwise
+ */
+static gchar *
+m4_music_soundfont(void)
+{
+	const gchar * const *candidates;
+	guint i;
+
+	candidates = lf_music_player_get_soundfont_candidates();
+	for (i = 0; candidates[i] != NULL; i++) {
+		if (g_file_test(candidates[i], G_FILE_TEST_IS_REGULAR))
+			return g_strdup(candidates[i]);
+	}
+	return NULL;
+}
+
+#ifdef LRG_AUDIO_HAS_MIDI_SYNTH
+/* little-endian field and chunk helpers of m4_music_sine_sf2() */
+static void
+m4_sf2_u16(
+	GByteArray *b,
+	guint       v
+){
+	guint8 bytes[2];
+
+	bytes[0] = (guint8)(v & 0xff);
+	bytes[1] = (guint8)((v >> 8) & 0xff);
+	g_byte_array_append(b, bytes, 2);
+}
+
+static void
+m4_sf2_chunk(
+	GByteArray   *b,
+	const gchar  *id,
+	const guint8 *data,
+	guint         size
+){
+	g_byte_array_append(b, (const guint8 *)id, 4);
+	m4_sf2_u16(b, size & 0xffff);
+	m4_sf2_u16(b, size >> 16);
+	g_byte_array_append(b, data, size);
+}
+
+/*
+ * m4_music_sine_sf2:
+ * Without a system SoundFont the real songs still go through the
+ * synthesizer with an invented one-preset bank: a looped sine (the same
+ * layout as the hermetic fixture lf_tm4_sf2()).
+ */
+static GBytes *
+m4_music_sine_sf2(void)
+{
+	g_autoptr(GByteArray) smpl = NULL;
+	g_autoptr(GByteArray) pdta = NULL;
+	g_autoptr(GByteArray) sdta = NULL;
+	GByteArray *riff;
+	guint8 record[46];
+	guint i;
+
+	smpl = g_byte_array_new();
+	for (i = 0; i < 4410; i++)
+		m4_sf2_u16(smpl, (guint)(guint16)(gint16)(26000.0 * sin(2.0 * G_PI * (gdouble)(i % 441) / 441.0)));
+	for (i = 0; i < 46; i++)
+		m4_sf2_u16(smpl, 0);
+	sdta = g_byte_array_new();
+	g_byte_array_append(sdta, (const guint8 *)"sdta", 4);
+	m4_sf2_chunk(sdta, "smpl", smpl->data, smpl->len);
+
+	pdta = g_byte_array_new();
+	g_byte_array_append(pdta, (const guint8 *)"pdta", 4);
+	{
+		guint8 phdr[76];
+
+		memset(phdr, 0, sizeof(phdr));
+		memcpy(phdr, "Sine", 4);
+		memcpy(phdr + 38, "EOP", 3);
+		phdr[38 + 24] = 1;                         /* EOP bag index 1 */
+		m4_sf2_chunk(pdta, "phdr", phdr, sizeof(phdr));
+	}
+	m4_sf2_chunk(pdta, "pbag", (const guint8 *)"\0\0\0\0\1\0\0\0", 8);
+	memset(record, 0, sizeof(record));
+	m4_sf2_chunk(pdta, "pmod", record, 10);
+	m4_sf2_chunk(pdta, "pgen", (const guint8 *)"\x29\0\0\0\0\0\0\0", 8);   /* instrument 0 */
+	{
+		guint8 inst[44];
+
+		memset(inst, 0, sizeof(inst));
+		memcpy(inst, "SineInst", 8);
+		memcpy(inst + 22, "EOI", 3);
+		inst[22 + 20] = 1;
+		m4_sf2_chunk(pdta, "inst", inst, sizeof(inst));
+	}
+	m4_sf2_chunk(pdta, "ibag", (const guint8 *)"\0\0\0\0\2\0\0\0", 8);
+	m4_sf2_chunk(pdta, "imod", record, 10);
+	/* sample mode: loop; sample 0; terminal */
+	m4_sf2_chunk(pdta, "igen", (const guint8 *)"\x36\0\1\0\x35\0\0\0\0\0\0\0", 12);
+	{
+		guint8 shdr[92];
+
+		memset(shdr, 0, sizeof(shdr));
+		memcpy(shdr, "Sine", 4);
+		shdr[24] = 0x3a;                          /* end: 4410, little-endian */
+		shdr[25] = 0x11;
+		shdr[32] = 0x3a;                          /* loop end: 4410 */
+		shdr[33] = 0x11;
+		shdr[36] = 0x44;                          /* 44100 Hz */
+		shdr[37] = 0xac;
+		shdr[40] = 60;                            /* root key */
+		shdr[44] = 1;                             /* mono sample */
+		memcpy(shdr + 46, "EOS", 3);
+		m4_sf2_chunk(pdta, "shdr", shdr, sizeof(shdr));
+	}
+
+	riff = g_byte_array_new();
+	{
+		g_autoptr(GByteArray) body = g_byte_array_new();
+
+		g_byte_array_append(body, (const guint8 *)"sfbk", 4);
+		m4_sf2_chunk(body, "LIST", sdta->data, sdta->len);
+		m4_sf2_chunk(body, "LIST", pdta->data, pdta->len);
+		m4_sf2_chunk(riff, "RIFF", body->data, body->len);
+	}
+	return g_byte_array_free_to_bytes(riff);
+}
+#endif
+
+/*
+ * Every song of every playlist of data/tables/music.yaml (General MIDI
+ * and FM lists) is a MIDI.BSA record that converts to an SMF with loop
+ * markers.  With a system SoundFont every one of them also renders
+ * through LrgMidiSynth to a non-silent signal.
+ */
+static void
+test_m4_music_playlists(void)
+{
+	g_autoptr(LfMidiBsa) midi = NULL;
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfMusic) music = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GHashTable) checked = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *soundfont = NULL;
+	gint playlist;
+	guint rendered;
+#ifdef LRG_AUDIO_HAS_MIDI_SYNTH
+	g_autoptr(LrgMidiSynth) synth = NULL;
+	g_autofree gfloat *buffer = NULL;
+#endif
+
+	if (require_arena2() == NULL)
+		return;
+	path = data_path("MIDI.BSA");
+	midi = lf_midi_bsa_new_from_file(path, &error);
+	g_assert_no_error(error);
+	config = lf_config_new();
+	hooks = lf_hook_bus_new();
+	music = lf_music_new(config, hooks, lf_tables_get_default());
+	checked = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+
+	soundfont = m4_music_soundfont();
+#ifdef LRG_AUDIO_HAS_MIDI_SYNTH
+	synth = lrg_midi_synth_new(LRG_MIDI_SYNTH_DEFAULT_SAMPLE_RATE);
+	if (soundfont != NULL) {
+		g_assert_true(lrg_midi_synth_load_soundfont(synth, soundfont, &error));
+	} else {
+		g_autoptr(GBytes) sine = m4_music_sine_sf2();
+
+		g_test_message("no system SoundFont (Fedora: fluid-soundfont-gm): an invented sine bank");
+		g_assert_true(lrg_midi_synth_load_soundfont_bytes(synth, sine, &error));
+	}
+	g_assert_no_error(error);
+	buffer = g_new0(gfloat, 2 * 44100);
+#else
+	g_test_message("libregnum without LrgMidiSynth: synthesis not checked");
+#endif
+
+	rendered = 0;
+	for (playlist = LF_MUSIC_PLAYLIST_DUNGEON; playlist <= LF_MUSIC_PLAYLIST_KNIGHT; playlist++) {
+		guint alternate;
+
+		for (alternate = 0; alternate < 2; alternate++) {
+			const gchar * const *songs;
+			guint i;
+
+			songs = lf_music_get_playlist_songs(music, (LfMusicPlaylist)playlist, alternate == 1);
+			g_assert_nonnull(songs);
+			for (i = 0; songs[i] != NULL; i++) {
+				g_autoptr(GBytes) smf = NULL;
+				g_autoptr(LfSmfInfo) info = NULL;
+				gint index;
+
+				if (g_hash_table_contains(checked, songs[i]))
+					continue;
+				g_hash_table_add(checked, g_strdup(songs[i]));
+
+				index = lf_midi_bsa_find_song(midi, songs[i]);
+				if (index < 0)
+					g_error("music.yaml: %s is not in MIDI.BSA", songs[i]);
+				smf = lf_midi_bsa_get_smf(midi, (guint)index, &error);
+				g_assert_no_error(error);
+				info = lf_smf_info_new_from_bytes(smf, &error);
+				g_assert_no_error(error);
+				g_assert_cmpuint(lf_smf_info_get_marker_count(info, LF_HMI_LOOP_START_MARKER), >=, 1);
+
+#ifdef LRG_AUDIO_HAS_MIDI_SYNTH
+				if (synth != NULL) {
+					gdouble sum;
+					guint f;
+
+					g_assert_true(lrg_midi_synth_play(synth, smf, TRUE, 0.0, &error));
+					g_assert_no_error(error);
+					/* four seconds: some songs start with a rest */
+					sum = 0.0;
+					for (f = 0; f < 4; f++) {
+						guint k;
+
+						lrg_midi_synth_render(synth, buffer, 44100);
+						for (k = 0; k < 2 * 44100; k++)
+							sum += fabs((gdouble)buffer[k]);
+					}
+					if (sum <= 0.0)
+						g_error("%s renders silence", songs[i]);
+					rendered++;
+				}
+#endif
+			}
+		}
+	}
+	g_test_message("%u distinct playlist songs checked, %u rendered",
+	               g_hash_table_size(checked), rendered);
+	g_assert_cmpuint(g_hash_table_size(checked), >=, 100);
+}
+
+/* a session in the opening dungeon: song manager, ambience, then Daggerfall */
+static void
+test_m4_music_session(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfLocation) city = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GHashTable) environments = NULL;
+	const LfLocationSummary *summary;
+	LfMusic *music;
+	LfAmbience *ambience;
+	LfWorld *world;
+	LfBlocksFile *blocks;
+	guint r;
+	guint l;
+	guint bx;
+	guint by;
+	guint visited;
+
+	if (require_arena2() == NULL)
+		return;
+
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 7, "debug-fixed-dt", 0.0166, "world-view-distance", 1, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	music = lf_session_get_music(session);
+	ambience = lf_session_get_ambience(session);
+	world = lf_session_get_world(session);
+
+	/* Privateer's Hold: the dungeon list, the dungeon's ambience */
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_session_run_headless(session, 120, &error));
+	g_assert_cmpint(lf_music_get_current_environment(music), ==, LF_MUSIC_ENVIRONMENT_DUNGEON_INTERIOR);
+	g_assert_cmpint(lf_music_get_playlist(music), ==, LF_MUSIC_PLAYLIST_DUNGEON);
+	g_assert_true(g_strv_contains(lf_music_get_playlist_songs(music, LF_MUSIC_PLAYLIST_DUNGEON, FALSE),
+	                              lf_music_get_song(music)));
+	g_assert_cmpint(lf_ambience_get_preset(ambience), ==, LF_AMBIENT_PRESET_DUNGEON);
+	g_assert_true(lf_session_run_headless(session, 60 * 40, &error));
+	g_assert_cmpuint(lf_ambience_get_played_count(ambience), >=, 1);
+
+	/* Daggerfall: the buildings of the city map to their lists */
+	g_assert_true(lf_maps_file_find_location(lf_world_get_maps(world), "Daggerfall", "Daggerfall",
+	                                         &r, &l, &error));
+	city = lf_maps_file_get_location(lf_world_get_maps(world), r, l, &error);
+	g_assert_no_error(error);
+	summary = lf_location_get_summary(city);
+	g_assert_true(lf_world_teleport_map_pixel(world, summary->map_pixel_x, summary->map_pixel_y,
+	                                          LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+
+	environments = g_hash_table_new(g_direct_hash, g_direct_equal);
+	blocks = lf_world_get_blocks(world);
+	visited = 0;
+	for (by = 0; by < lf_location_get_height(city); by++) {
+		for (bx = 0; bx < lf_location_get_width(city); bx++) {
+			g_autoptr(LfRmbBlock) block = NULL;
+			const LfRmbBuildingData *data;
+			const gchar *name;
+			guint index;
+			guint count;
+			guint subrecords;
+			guint record;
+
+			name = lf_blocks_file_check_name(blocks, lf_location_get_block_name(city, bx, by));
+			if (name == NULL || !lf_blocks_file_find_block(blocks, name, &index))
+				continue;
+			block = lf_blocks_file_get_rmb(blocks, index, NULL);
+			if (block == NULL)
+				continue;
+			data = lf_rmb_block_get_building_data(block, &count);
+			(void)lf_rmb_block_get_subrecords(block, &subrecords);
+			for (record = 0; record < count && record < subrecords; record++) {
+				LfMusicEnvironment environment;
+				gint type;
+
+				type = (gint)data[record].building_type;
+				if (type != LF_BUILDING_TYPE_TEMPLE && type != LF_BUILDING_TYPE_GUILD_HALL &&
+				    type != LF_BUILDING_TYPE_TAVERN && type != LF_BUILDING_TYPE_PALACE &&
+				    type != LF_BUILDING_TYPE_ARMORER)
+					continue;
+				if (!lf_world_enter_building(world, city, bx, by, record, -1, &error)) {
+					g_clear_error(&error);
+					continue;
+				}
+				visited++;
+				environment = lf_music_get_environment(session);
+				g_hash_table_add(environments, GINT_TO_POINTER((gint)environment));
+				switch (type) {
+				case LF_BUILDING_TYPE_TAVERN:
+					g_assert_cmpint(environment, ==, LF_MUSIC_ENVIRONMENT_TAVERN);
+					break;
+				case LF_BUILDING_TYPE_ARMORER:
+					g_assert_cmpint(environment, ==, LF_MUSIC_ENVIRONMENT_SHOP);
+					break;
+				case LF_BUILDING_TYPE_PALACE:
+					g_assert_cmpint(environment, ==, LF_MUSIC_ENVIRONMENT_PALACE);
+					break;
+				case LF_BUILDING_TYPE_GUILD_HALL:
+					g_assert_true(environment == LF_MUSIC_ENVIRONMENT_MAGES_GUILD ||
+					              environment == LF_MUSIC_ENVIRONMENT_INTERIOR);
+					g_assert_cmpint(environment == LF_MUSIC_ENVIRONMENT_MAGES_GUILD, ==,
+					                data[record].faction_id == 40);
+					break;
+				default:
+					g_test_message("temple faction %u -> %s", (guint)data[record].faction_id,
+					               lf_enum_to_nick(LF_TYPE_MUSIC_ENVIRONMENT, (gint)environment));
+					break;
+				}
+				g_assert_true(lf_world_exit_interior(world, &error));
+				g_assert_no_error(error);
+			}
+		}
+	}
+	g_test_message("Daggerfall: %u buildings entered", visited);
+	g_assert_cmpuint(visited, >=, 5);
+	g_assert_true(g_hash_table_contains(environments, GINT_TO_POINTER(LF_MUSIC_ENVIRONMENT_TAVERN)));
+	/* the city's temples resolve to an aligned temple list */
+	g_assert_true(g_hash_table_contains(environments, GINT_TO_POINTER(LF_MUSIC_ENVIRONMENT_TEMPLE_GOOD)) ||
+	              g_hash_table_contains(environments, GINT_TO_POINTER(LF_MUSIC_ENVIRONMENT_TEMPLE_NEUTRAL)) ||
+	              g_hash_table_contains(environments, GINT_TO_POINTER(LF_MUSIC_ENVIRONMENT_TEMPLE_BAD)));
+}
+
+/* Castle Daggerfall's halls are castle blocks: the castle list, no ambience */
+static void
+test_m4_music_castle(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfLocation) castle = NULL;
+	g_autoptr(GError) error = NULL;
+	LfWorld *world;
+	guint r;
+	guint l;
+
+	if (require_arena2() == NULL)
+		return;
+
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 3, "debug-fixed-dt", 0.0166, "world-view-distance", 1, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	world = lf_session_get_world(session);
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+
+	/* the city's dungeon is Castle Daggerfall */
+	g_assert_true(lf_maps_file_find_location(lf_world_get_maps(world), "Daggerfall",
+	                                         "Daggerfall", &r, &l, &error));
+	castle = lf_maps_file_get_location(lf_world_get_maps(world), r, l, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_world_enter_dungeon(world, castle, FALSE, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_session_run_headless(session, 90, &error));
+	g_test_message("Castle Daggerfall entrance: %s",
+	               lf_enum_to_nick(LF_TYPE_MUSIC_ENVIRONMENT,
+	                               (gint)lf_music_get_current_environment(lf_session_get_music(session))));
+	g_assert_cmpint(lf_music_get_current_environment(lf_session_get_music(session)), ==,
+	                LF_MUSIC_ENVIRONMENT_CASTLE);
+	g_assert_cmpint(lf_music_get_playlist(lf_session_get_music(session)), ==, LF_MUSIC_PLAYLIST_CASTLE);
+}
+
 gint
 main(
 	gint    argc,
@@ -3350,6 +3766,9 @@ main(
 	g_test_add_func("/arena2/tables/magic", test_magic_def);
 	g_test_add_func("/arena2/m4/video-intro", test_m4_video_intro);
 	g_test_add_func("/arena2/m4/video-all", test_m4_video_all);
+	g_test_add_func("/arena2/m4/music/playlists", test_m4_music_playlists);
+	g_test_add_func("/arena2/m4/music/session", test_m4_music_session);
+	g_test_add_func("/arena2/m4/music/castle", test_m4_music_castle);
 
 	return g_test_run();
 }

@@ -212,6 +212,20 @@ The built-in windows of a windowed game (=src/ui/windows=, see [[file:../ui/wind
 
 While a built-in window is open the session does not tick, so =post-update= stops; a script that waits on an open window advances from =draw-hud=, which fires once per drawn frame.
 
+** lf.music (=src/scripting/lf-script-api-music.c=, M4)
+
+The song manager (=LfMusic=) and the ambient sounds (=LfAmbience=) of the session: simulation state, the same headless and windowed (whether a song is audible is the presentation's business, =LfMusicPlayer=).  Every function takes no argument (extra arguments raise) and raises without a session.  See [[file:../audio/music.org][audio/music.org]] and [[file:../audio/ambience.org][audio/ambience.org]].
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =environment()= | =LfMusicEnvironment= nick (=dungeon-interior=, =castle=, =city=, =wilderness=, =tavern=, =temple-good=, ...) | as of the song manager's last check (once per =LF_MUSIC_CHECK_INTERVAL=) |
+| =playlist()= | =LfMusicPlaylist= nick | =none= before the first space or with =audio.music-enabled= off |
+| =song()= | the MIDI.BSA record name (="DUNGEON5.HMI"=) | nil without a song |
+| =ambient_preset()= | =LfAmbientPreset= nick (=dungeon=, =sunny-day=, =clear-night=, =none=, ...) | |
+| =ambient_played()= | integer | ambient clips requested so far |
+
+The =music-changed= hook (fields =playlist=, =song=, =environment=) reports every change; see [[file:../hooks/reference.org][hooks/reference.org]].
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

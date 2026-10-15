@@ -1,5 +1,5 @@
 #+title: Audio
-#+description: Sound effects of milestone 3 (U3.8): DAGGER.SND clips, positional playback and the sounds the game requests from its hooks
+#+description: Sound effects of milestone 3 (U3.8): DAGGER.SND clips, positional playback and the sounds the game requests from its hooks; music and ambient sounds of milestone 4 (U4.4, U4.5)
 #+authors: Zach Podbielniak
 #+categories: librefall audio
 #+created: 2026-10-15T00:00:00-04:00
@@ -14,6 +14,10 @@ The audio unit (M3, U3.8) lives in =src/audio/= and splits into a headless half 
 | simulation | =LfSoundEvents=: hooks and signals of an =LfSession= become sound requests (=LfSession::sound=) | a session | [[file:sound-events.org][sound-events.org]] |
 | presentation | =LfSfx=: plays the requests through libregnum with distance attenuation and pan | an audio device (optional) | [[file:sound-effects.org][sound-effects.org]] |
 | engine | positional voices of =LrgAudioManager= (listener, emitters, =LrgAudioAttenuation=) | libregnum =feat/audio-emitter= | =deps/libregnum/docs/modules/audio/emitter.org= |
+| simulation (M4) | =LfMusic=: the song manager (which MIDI.BSA song plays where) | a session, =data/tables/music.yaml= | [[file:music.org][music.org]] |
+| presentation (M4) | =LfMusicPlayer=: HMI -> SMF -> SoundFont synthesis | a SoundFont, MIDI.BSA, an audio device (optional) | [[file:music.org][music.org]] |
+| engine (M4) | =LrgMidiSynth= (vendored TinySoundFont / TinyMidiLoader) | libregnum =feat/midi-synth= | =deps/libregnum/docs/modules/audio/midi-synth.org= |
+| simulation (M4) | =LfAmbience=: random ambient sounds by place, time and weather | a session | [[file:ambience.org][ambience.org]] |
 
 * Flow
 
@@ -37,9 +41,10 @@ The audio unit (M3, U3.8) lives in =src/audio/= and splits into a headless half 
 
 | Key | Effect |
 |-----+--------|
-| =audio.master-volume= | multiplies every effect (and music, later) |
+| =audio.master-volume= | multiplies every effect and the music |
 | =audio.sfx-volume= | multiplies every effect |
 | =audio.positional-sfx= | on: positional requests are attenuated and panned; off: every effect is flat |
+| =audio.music-volume=, =audio.music-enabled=, =audio.alternate-music=, =audio.soundfont= | the music (M4), see [[file:music.org][music.org]] |
 
 * Tools and tests
 

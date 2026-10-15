@@ -118,12 +118,16 @@ lf_music_get_playlist_songs(
  * @session: the session
  * @dt: simulated seconds of this tick
  *
- * Every %LF_MUSIC_CHECK_INTERVAL: the environment, weather and time of
- * day select a playlist; a new playlist picks a song (drawn from the
- * session's #LfRandom, never the one just played when the list has
- * more), emits #LfMusic::song-changed and %LF_HOOK_MUSIC_CHANGED.
- * `audio.music-enabled` off selects %LF_MUSIC_PLAYLIST_NONE.  The session
- * calls it every tick.  (U4.5)
+ * Every %LF_MUSIC_CHECK_INTERVAL (the first call checks at once): the
+ * environment, weather and time of day select a playlist; a new
+ * playlist (or a flipped `audio.alternate-music`) picks a song, and so
+ * do a new game day and a new location with the same playlist (DFU's
+ * new song per day and per dungeon).  A song is drawn from the session's
+ * #LfRandom, never the one playing when the list has another; each
+ * change emits %LF_HOOK_MUSIC_CHANGED, then #LfMusic::song-changed.
+ * `audio.music-enabled` off, or no space yet, selects
+ * %LF_MUSIC_PLAYLIST_NONE (the song becomes %NULL).  The session calls
+ * it every tick.  (U4.5)
  */
 void
 lf_music_update(

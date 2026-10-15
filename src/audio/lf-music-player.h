@@ -7,8 +7,10 @@
  * M4 contract (U4.0); implemented by U4.4 (m4-music): HMI songs of
  * MIDI.BSA converted to SMF (lf_midi_bsa_get_smf()) and synthesized
  * through a SoundFont by libregnum's LrgMidiSynth (upstream, on a
- * vendored unmodified TinySoundFont/TinyMidiLoader, MIT).  Presentation
- * only: without an audio device or a SoundFont every call is a no-op.
+ * vendored unmodified TinySoundFont (MIT) / TinyMidiLoader (zlib)).
+ * Presentation only: the game creates it at window start-up; without a
+ * SoundFont or MIDI.BSA it cannot be created (the game stays silent),
+ * without an audio device it renders headless.
  * See docs/design/m4-contract.org and docs/audio/music.org.
  */
 
@@ -77,12 +79,14 @@ G_DECLARE_FINAL_TYPE(LfMusicPlayer, lf_music_player, LF, MUSIC_PLAYER, GObject)
  * @error: return location for a #GError
  *
  * Opens MIDI.BSA and loads the SoundFont (lf_music_player_find_soundfont())
- * into an LrgMidiSynth.  Needs the audio device of the running game.
+ * into an LrgMidiSynth, and streams it to the audio device of the
+ * running game: lf_music_player_new_full() with @open_device %TRUE.
  * (U4.4)
  *
  * Returns: (transfer full) (nullable): the player, or %NULL with
- *   %LF_ERROR_NOT_FOUND (no MIDI.BSA, no SoundFont) or
- *   %LF_ERROR_INVALID_DATA (an unreadable SoundFont)
+ *   %LF_ERROR_NOT_FOUND (no MIDI.BSA, no SoundFont),
+ *   %LF_ERROR_INVALID_DATA (an unreadable SoundFont or MIDI.BSA) or
+ *   %LF_ERROR_UNSUPPORTED (libregnum without LrgMidiSynth)
  */
 LfMusicPlayer *
 lf_music_player_new(
@@ -90,6 +94,61 @@ lf_music_player_new(
 	LfVfs     *vfs,
 	GError   **error
 );
+
+/**
+ * lf_music_player_new_full:
+ * @config: the configuration (`audio.music-volume`, `audio.master-volume`,
+ *   `audio.soundfont`)
+ * @vfs: the data files (MIDI.BSA)
+ * @open_device: stream to the audio device (when it is open); %FALSE
+ *   renders headless: lf_music_player_update() then advances the
+ *   synthesizer by @delta itself and discards the samples, so song ends
+ *   are still reported (tests, recordings)
+ * @error: return location for a #GError
+ *
+ * As lf_music_player_new(); a device that is not ready also falls back
+ * to headless rendering.
+ *
+ * Returns: (transfer full) (nullable): the player, or %NULL with the
+ *   errors of lf_music_player_new()
+ */
+LfMusicPlayer *
+lf_music_player_new_full(
+	LfConfig  *config,
+	LfVfs     *vfs,
+	gboolean   open_device,
+	GError   **error
+);
+
+/**
+ * lf_music_player_has_stream:
+ * @self: an #LfMusicPlayer
+ *
+ * Returns: whether the music reaches the audio device (%FALSE when it
+ *   renders headless)
+ */
+gboolean
+lf_music_player_has_stream(LfMusicPlayer *self);
+
+/**
+ * lf_music_player_get_volume:
+ * @self: an #LfMusicPlayer
+ *
+ * Returns: the volume of the last lf_music_player_update():
+ *   `audio.music-volume` x `audio.master-volume`
+ */
+gdouble
+lf_music_player_get_volume(LfMusicPlayer *self);
+
+/**
+ * lf_music_player_get_position:
+ * @self: an #LfMusicPlayer
+ *
+ * Returns: seconds into the song playing (wrapping with its loop), 0
+ *   without one
+ */
+gdouble
+lf_music_player_get_position(LfMusicPlayer *self);
 
 /**
  * lf_music_player_attach:
@@ -115,10 +174,14 @@ lf_music_player_attach(
  * @error: return location for a #GError
  *
  * Converts the song (lf_midi_bsa_get_smf()) and plays it, looping
- * between its loopStart/loopEnd markers when it has them, crossfading
- * from the song playing.  (U4.4)
+ * between its loopStart/loopEnd markers when it has them (a song
+ * without them plays once and is reported finished), crossfading over
+ * %LF_MUSIC_PLAYER_CROSSFADE from the song playing.  Playing the song
+ * that already plays changes nothing.  (U4.4)
  *
- * Returns: %TRUE when it plays
+ * Returns: %TRUE when it plays; %FALSE with %LF_ERROR_NOT_FOUND (no
+ *   such song in MIDI.BSA) or %LF_ERROR_INVALID_DATA (a song that does
+ *   not convert or play)
  */
 gboolean
 lf_music_player_play(
@@ -131,7 +194,7 @@ lf_music_player_play(
  * lf_music_player_stop:
  * @self: an #LfMusicPlayer
  *
- * Fades the music out.  (U4.4)
+ * Fades the music out over %LF_MUSIC_PLAYER_CROSSFADE.  (U4.4)
  */
 void
 lf_music_player_stop(LfMusicPlayer *self);
@@ -141,8 +204,11 @@ lf_music_player_stop(LfMusicPlayer *self);
  * @self: an #LfMusicPlayer
  * @delta: real seconds since the last frame
  *
- * Per presented frame: feeds the synthesizer's stream, follows volume
- * changes, reports the end of a song that does not loop.  (U4.4)
+ * Per presented frame: follows volume changes (`audio.music-volume` x
+ * `audio.master-volume`, ramped by the synthesizer), feeds the stream
+ * (headless: renders @delta seconds), and reports the end of a song
+ * that does not loop to the attached song manager
+ * (lf_music_song_finished()), once per song.  (U4.4)
  */
 void
 lf_music_player_update(

@@ -121,8 +121,16 @@ MIT notices:
 | =src/ui/windows/lf-ui-pause-menu.c= (M3, U3.7)    | =Game/UserInterfaceWindows/DaggerfallPauseOptionsWindow.cs= (button, bar and tick rects, bar click snapping) |
 | =src/ui/windows/lf-ui-save-window.c= (M3, U3.7)   | =Game/UserInterfaceWindows/DaggerfallUnitySaveGameWindow.cs= (layout and colours) |
 | =src/ui/windows/lf-ui-death-screen.c= (M3, U3.7)  | =Game/PlayerDeath.cs= (=FadeDuration=, =TimeBeforeReset=) |
+| =src/audio/lf-music.c= (M4, U4.5)                | =Game/SongManager.cs= (=UpdatePlayerMusicEnvironment=, =AssignPlaylist=, =GetTempleIndex= and the temple/god faction and alignment arrays, the song lists), =Internal/PlayerGPS.cs= (=CalculateWorldLocationRect=), =Internal/DaggerfallBillboard.cs= and =Game/PlayerEnterExit.cs= (castle blocks from the start marker's magnitude) |
+| =data/tables/music.yaml= (M4, U4.5)               | =Game/SongManager.cs= song lists (General MIDI and FM), =SongFiles.cs= (song names), =API/FactionFile.cs= (guild faction ids): names and numbers only |
+| =src/audio/lf-ambience.c= (M4, U4.5)              | =Game/AmbientEffectsPlayer.cs= (presets, clip lists, wait times, =PlaySomewhereAround=, cemetery calls, castle silence), =Game/WeatherManager.cs= (=SetAmbientEffects=) |
+| =src/audio/lf-music-player.c= (M4, U4.4)          | reference only: =Internal/DaggerfallSongPlayer.cs= (the player's role); the synthesis is libregnum's =LrgMidiSynth= |
 
 Rows marked with a unit are filled by that unit; the unit keeps the notice in the file header (see [[file:design/m2-contract.org][design/m2-contract.org]] and [[file:design/m3-contract.org][design/m3-contract.org]]).  M3 units add rows for their ports: =ClassFile.cs=, =DFCareer.cs=, =MonsterFile.cs=, =ItemsFile.cs= (U3.1); =DFRandom.cs=, =Game/Formulas/FormulaHelper.cs=, =Game/Utility/Dice100.cs= (U3.2); =Game/Entities/DaggerfallEntity.cs=, =PlayerEntity.cs=, =EnemyEntity.cs=, =EnemyBasics.cs= (table provenance), =Game/MobileUnit.cs=, =Game/EnemySenses.cs=, =EnemyMotor.cs=, =EnemyAttack.cs=, =Utility/RDBLayout.cs= enemies (U3.3); =Game/Items/*.cs=, =Internal/DaggerfallLoot.cs=, =Game/Items/LootTables.cs= (U3.4); =Game/WeaponManager.cs=, =FPSWeapon.cs=, =Game/Player/CameraRecoiler.cs=, =EnemyDeath.cs=, =PlayerDeath.cs= (U3.5); =Game/Serialization/SaveLoadManager.cs= (U3.6); =Game/UserInterfaceWindows/DaggerfallInventoryWindow.cs=, =DaggerfallPauseOptionsWindow.cs=, =DaggerfallUnitySaveGameWindow.cs= (U3.7); =Internal/DaggerfallAudioSource.cs=, =Game/SoundClips.cs= (U3.8).
+
+** Vendored through libregnum
+
+The music synthesizer (=LrgMidiSynth=, M4 U4.4) is libregnum code built on the vendored, unmodified TinySoundFont (=tsf.h=, MIT) and TinyMidiLoader (=tml.h=, zlib) by Bernhard Schelling; their revision, checksums and license texts are recorded in libregnum (=docs/modules/audio/midi-synth.org=, =src/audio/vendor/=).  librefall itself contains no copy.
 
 ** Independently written
 

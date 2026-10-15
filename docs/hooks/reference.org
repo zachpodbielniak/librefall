@@ -61,7 +61,7 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =character-created=   | broadcast  | character creation finished: =lf_new_game_start()= built the player from an =LfCharacterDocument=, before the start transition and =new-game= | =name=, =race= (nick), =gender= (nick), =class=, =reflexes= (nick) (strings), =class-index= (int), =custom-class= (bool), =player= (object) | emitted (=lf-new-game.c=, M4 U4.0) |
 | =rest-start=          | decision   | the player asks to rest or loiter (=lf_rest_start()=); a deny vote refuses the rest | =mode= (nick of =LfRestMode=), =hours= (int, 0 for until-healed) | planned (=LfRest=, M4 U4.3) |
 | =rest-end=            | broadcast  | a rest or loiter ended | =mode= (nick), =reason= (nick of =LfRestEndReason=), =hours= (int, hours passed) | planned (=LfRest=, M4 U4.3) |
-| =music-changed=       | broadcast  | the song manager picked another song or playlist, or stopped the music | =playlist= (nick of =LfMusicPlaylist=), =song= (MIDI.BSA file name, absent when stopped), =environment= (nick of =LfMusicEnvironment=) | planned (=LfMusic=, M4 U4.5) |
+| =music-changed=       | broadcast  | the song manager picked another song or playlist, or stopped the music | =playlist= (nick of =LfMusicPlaylist=), =song= (MIDI.BSA file name, absent when stopped), =environment= (nick of =LfMusicEnvironment=) | emitted (=lf-music.c=, M4 U4.5) |
 | =video-started=       | broadcast  | a cinematic started playing (intro, later cutscenes) | =name= (file name), =width=, =height= (ints), =duration= (double, seconds) | emitted (=LfVideoSequence= under the video state, M4 U4.8) |
 | =video-finished=      | broadcast  | a cinematic ended or was skipped | =name=, =skipped= (bool), =position= (double, seconds played) | emitted (=LfVideoSequence= under the video state, M4 U4.8) |
 
@@ -75,7 +75,7 @@ When a point starts firing, the phase that wires it updates its row here in the 
 
 - Launch (windowed, =LfFrontEnd=): =video-started= / =video-finished= per intro cinematic, then (character creation or the quick start) =character-created= (created characters only) → the start transition's hooks (=space-changed= ...) → =new-game= → =world-ready= once the window uploaded the world.  Headless runs never show the front end.
 - Resting: =rest-start= (decision) → =time-of-day= per game hour passed → =level-up= when the rest's skill check raised the level → =rest-end=.
-- Music: =music-changed= at most once per =LF_MUSIC_CHECK_INTERVAL= while the context changes.
+- Music: =music-changed= at most once per =LF_MUSIC_CHECK_INTERVAL= while the context changes (a new playlist, a new game day or a new location), and once per song the player reports finished (=lf_music_song_finished()=); it precedes =LfMusic::song-changed=, which the windowed game's player follows.
 
 * M3 ordering
 

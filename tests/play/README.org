@@ -118,6 +118,13 @@ The entity, item and save modules (units U3.3, U3.4, U3.6; the combat calls of =
 | =lf.ui.open(window)=, =close(window)=, =is_open(window)=, =any_open()= | the built-in windows (windowed runs only; =tests/window=) |
 | =lf.test.screenshot(path)=, =screenshot_done()= | capture the next drawn frame (windowed runs only) |
 
+* The script API added in M4
+
+| Call | Does |
+|------+------|
+| =lf.music.environment()=, =playlist()=, =song()= | the song manager: =LfMusicEnvironment= and =LfMusicPlaylist= nicks of its last check, the MIDI.BSA song (nil without one) |
+| =lf.music.ambient_preset()=, =ambient_played()= | the ambient sound preset (=LfAmbientPreset= nick) and the clips requested so far |
+
 Each call is also registered under its flat name (=lf_player_x=, =lf_test_quit=, ...) for crispy C and native scripts.  In Python, =class= is a keyword: use =getattr(lf.player, "class")()=.  See [[file:../../docs/design/m2-contract.org][docs/design/m2-contract.org]] for the full M2 contract.
 
 The script is loaded by =lf_mod_host_load_script_file()= (owner tag =script:<basename>=); since it loads inside the =world-ready= emission, =librefall= hands it the session with =lf_mod_host_set_session()= first.
