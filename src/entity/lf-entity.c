@@ -4,14 +4,32 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M3 contract (U3.0): the type exists and the parts other units build on are real.
- * Functions marked "M3 contract stub" are U3.3's to implement; see
- * docs/design/m3-contract.org.
+ * The statistics side of Daggerfall Unity's DaggerfallEntity (MIT):
+ * attributes, skills, vitals (FillVitalSigns), armor values, damage and
+ * death, plus the save state of every entity.  Damage runs the damage
+ * transform hook, death the died signal and the entity-died hook.  The
+ * file also holds the small helpers of lf-entity-private.h.
+ *
+ * Portions ported from Daggerfall Unity (MIT License,
+ * Copyright (C) 2009-2023 Daggerfall Workshop); see docs/licenses.org
+ * and docs/entity/entities.org.
  */
 
 #include "librefall.h"
+#include "entity/lf-entity-private.h"
 
+#include <math.h>
 #include <string.h>
+
+/*
+ * Skill starting values of a career (DFU SkillsRollout minimums: the
+ * quick-start character adds a 0..3 roll to each, lf_player_new_quick())
+ * and of every other skill (DFU DaggerfallSkills.SetDefaults minimum).
+ */
+#define LF_ENTITY_PRIMARY_SKILL_START (28)
+#define LF_ENTITY_MAJOR_SKILL_START   (18)
+#define LF_ENTITY_MINOR_SKILL_START   (13)
+#define LF_ENTITY_DEFAULT_SKILL_START (3)
 
 typedef struct {
 	LfEntityKind      kind;
@@ -672,14 +690,298 @@ lf_entity_is_dead(LfEntity *self)
 	return get_priv(self)->dead;
 }
 
-/* M3 contract stub: U3.3 implements it */
+/* ------------------------------------------------------------------ */
+/* Private helpers (lf-entity-private.h)                                */
+
+gboolean
+lf_entity_variant_get_int(
+	GVariant *value,
+	gint64   *out
+){
+	g_autoptr(GVariant) inner = NULL;
+	gdouble d;
+
+	if (value == NULL)
+		return FALSE;
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_VARIANT)) {
+		inner = g_variant_get_variant(value);
+		return lf_entity_variant_get_int(inner, out);
+	}
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_INT64))
+		*out = g_variant_get_int64(value);
+	else if (g_variant_is_of_type(value, G_VARIANT_TYPE_INT32))
+		*out = (gint64)g_variant_get_int32(value);
+	else if (g_variant_is_of_type(value, G_VARIANT_TYPE_UINT32))
+		*out = (gint64)g_variant_get_uint32(value);
+	else if (g_variant_is_of_type(value, G_VARIANT_TYPE_INT16))
+		*out = (gint64)g_variant_get_int16(value);
+	else if (g_variant_is_of_type(value, G_VARIANT_TYPE_UINT16))
+		*out = (gint64)g_variant_get_uint16(value);
+	else if (g_variant_is_of_type(value, G_VARIANT_TYPE_BYTE))
+		*out = (gint64)g_variant_get_byte(value);
+	else if (g_variant_is_of_type(value, G_VARIANT_TYPE_UINT64)) {
+		if (g_variant_get_uint64(value) > (guint64)G_MAXINT64)
+			return FALSE;
+		*out = (gint64)g_variant_get_uint64(value);
+	} else if (g_variant_is_of_type(value, G_VARIANT_TYPE_DOUBLE)) {
+		d = g_variant_get_double(value);
+		if (!isfinite(d) || d != floor(d) || fabs(d) > 9.0e15)
+			return FALSE;
+		*out = (gint64)d;
+	} else {
+		return FALSE;
+	}
+	return TRUE;
+}
+
+gboolean
+lf_entity_variant_get_double(
+	GVariant *value,
+	gdouble  *out
+){
+	g_autoptr(GVariant) inner = NULL;
+	gint64 number;
+
+	if (value == NULL)
+		return FALSE;
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_VARIANT)) {
+		inner = g_variant_get_variant(value);
+		return lf_entity_variant_get_double(inner, out);
+	}
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_DOUBLE)) {
+		*out = g_variant_get_double(value);
+		return isfinite(*out);
+	}
+	if (!lf_entity_variant_get_int(value, &number))
+		return FALSE;
+	*out = (gdouble)number;
+	return TRUE;
+}
+
+gboolean
+lf_entity_variant_get_int_array(
+	GVariant *value,
+	gint     *out,
+	guint     max,
+	guint    *out_count
+){
+	g_autoptr(GVariant) inner = NULL;
+	gsize n;
+	gsize i;
+
+	if (value == NULL)
+		return FALSE;
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_VARIANT)) {
+		inner = g_variant_get_variant(value);
+		return lf_entity_variant_get_int_array(inner, out, max, out_count);
+	}
+	if (!g_variant_is_of_type(value, G_VARIANT_TYPE_ARRAY))
+		return FALSE;
+	n = g_variant_n_children(value);
+	if (n > max)
+		return FALSE;
+	for (i = 0; i < n; i++) {
+		g_autoptr(GVariant) child = NULL;
+		gint64 number;
+
+		child = g_variant_get_child_value(value, i);
+		if (!lf_entity_variant_get_int(child, &number) || number < G_MININT || number > G_MAXINT)
+			return FALSE;
+		out[i] = (gint)number;
+	}
+	*out_count = (guint)n;
+	return TRUE;
+}
+
+GVariant *
+lf_entity_dict_lookup(
+	GVariant    *dict,
+	const gchar *key
+){
+	GVariant *value;
+	GVariant *inner;
+
+	if (dict == NULL || !g_variant_is_of_type(dict, G_VARIANT_TYPE_VARDICT))
+		return NULL;
+	value = g_variant_lookup_value(dict, key, NULL);
+	/* YAML-built tables may box a value twice ("v" inside "v") */
+	while (value != NULL && g_variant_is_of_type(value, G_VARIANT_TYPE_VARIANT)) {
+		inner = g_variant_get_variant(value);
+		g_variant_unref(value);
+		value = inner;
+	}
+	return value;
+}
+
+void
+lf_entity_emit_hook_private(
+	LfEntity    *self,
+	LfHookEvent *event
+){
+	LfEntityPrivate *priv;
+
+	priv = get_priv(self);
+	if (priv->hooks != NULL)
+		lf_hook_bus_emit(priv->hooks, event);
+}
+
+void
+lf_entity_yaw_forward(
+	gfloat  yaw,
+	gfloat *out_x,
+	gfloat *out_z
+){
+	gfloat rad;
+
+	rad = yaw * (gfloat)G_PI / 180.0f;
+	*out_x = sinf(rad);
+	*out_z = cosf(rad);
+}
+
+gfloat
+lf_entity_yaw_towards(
+	const gfloat *from,
+	const gfloat *to
+){
+	return atan2f(to[0] - from[0], to[2] - from[2]) * 180.0f / (gfloat)G_PI;
+}
+
+gfloat
+lf_entity_angle_delta(
+	gfloat from,
+	gfloat to
+){
+	gfloat delta;
+
+	delta = fmodf(to - from, 360.0f);
+	if (delta > 180.0f)
+		delta -= 360.0f;
+	else if (delta < -180.0f)
+		delta += 360.0f;
+	return delta;
+}
+
+gfloat
+lf_entity_distance_xz(
+	const gfloat *a,
+	const gfloat *b
+){
+	gfloat dx;
+	gfloat dz;
+
+	dx = a[0] - b[0];
+	dz = a[2] - b[2];
+	return sqrtf(dx * dx + dz * dz);
+}
+
+gfloat
+lf_entity_distance(
+	const gfloat *a,
+	const gfloat *b
+){
+	gfloat dx;
+	gfloat dy;
+	gfloat dz;
+
+	dx = a[0] - b[0];
+	dy = a[1] - b[1];
+	dz = a[2] - b[2];
+	return sqrtf(dx * dx + dy * dy + dz * dz);
+}
+
+/* ------------------------------------------------------------------ */
+/* Career, damage, death                                                */
+
+/* an enemy's mobile id for hook fields, -1 for anything else */
+static gint
+mobile_id_of(LfEntity *self)
+{
+	return LF_IS_ENEMY(self) ? lf_enemy_get_mobile_id(LF_ENEMY(self)) : -1;
+}
+
+/*
+ * fill_vitals:
+ * DFU DaggerfallEntity.FillVitalSigns with the maxima recomputed:
+ * fatigue from Strength + Endurance, spell points from Intelligence and
+ * the career's multiplier; everything refilled.
+ */
+static void
+fill_vitals(LfEntity *self)
+{
+	LfEntityPrivate *priv;
+	gdouble multiplier;
+
+	priv = get_priv(self);
+	priv->max_fatigue = (priv->attributes[LF_ATTRIBUTE_STRENGTH] +
+	                     priv->attributes[LF_ATTRIBUTE_ENDURANCE]) * 64;
+	priv->fatigue = priv->max_fatigue;
+	multiplier = priv->career != NULL ? priv->career->spell_point_multiplier_value : 0.0;
+	priv->max_magicka = MAX(lf_formulas_spell_points(priv->attributes[LF_ATTRIBUTE_INTELLIGENCE],
+	                                                 multiplier), 0);
+	priv->magicka = priv->max_magicka;
+	priv->health = priv->max_health;
+	vitals_changed(self);
+}
+
+/*
+ * lf_entity_apply_career:
+ * Attributes from the career (DFU DaggerfallStats.SetPermanentFromCareer).
+ * Skills: enemies take EnemyEntity.SetEnemyCareer's level * 5 + 30
+ * (at most 100) for every skill; anything else (the player) starts each
+ * career skill at the classic minimum (primary 28, major 18, minor 13)
+ * and every other skill at 3.  Vitals are refilled.
+ */
 void
 lf_entity_apply_career(LfEntity *self)
 {
+	LfEntityPrivate *priv;
+	LfCareer *career;
+	gint value;
+	guint i;
+
 	g_return_if_fail(LF_IS_ENTITY(self));
+
+	priv = get_priv(self);
+	career = priv->career;
+
+	/* --- attributes --- */
+	for (i = 0; i < LF_ATTRIBUTE_COUNT; i++)
+		priv->attributes[i] = CLAMP(career != NULL ? career->attributes[i] : 50, 1,
+		                            LF_FORMULAS_MAX_STAT_VALUE);
+
+	/* --- skills --- */
+	if (priv->kind == LF_ENTITY_KIND_MONSTER || priv->kind == LF_ENTITY_KIND_CLASS) {
+		value = MIN(priv->level * 5 + 30, 100);
+		for (i = 0; i < LF_SKILL_COUNT; i++)
+			priv->skills[i] = value;
+	} else {
+		for (i = 0; i < LF_SKILL_COUNT; i++)
+			priv->skills[i] = LF_ENTITY_DEFAULT_SKILL_START;
+		if (career != NULL) {
+			for (i = 0; i < 6; i++) {
+				if (career->minor_skills[i] >= 0 && career->minor_skills[i] < LF_SKILL_COUNT)
+					priv->skills[career->minor_skills[i]] = LF_ENTITY_MINOR_SKILL_START;
+			}
+			for (i = 0; i < 3; i++) {
+				if (career->major_skills[i] >= 0 && career->major_skills[i] < LF_SKILL_COUNT)
+					priv->skills[career->major_skills[i]] = LF_ENTITY_MAJOR_SKILL_START;
+			}
+			for (i = 0; i < 3; i++) {
+				if (career->primary_skills[i] >= 0 && career->primary_skills[i] < LF_SKILL_COUNT)
+					priv->skills[career->primary_skills[i]] = LF_ENTITY_PRIMARY_SKILL_START;
+			}
+		}
+	}
+
+	fill_vitals(self);
 }
 
-/* M3 contract stub: U3.3 implements it */
+/*
+ * lf_entity_damage:
+ * The damage transform hook, god mode, then health; death at 0.
+ * #LfEntity::damaged fires only when something was applied (a handler
+ * setting the amount to 0 cancels the hit entirely).
+ */
 gint
 lf_entity_damage(
 	LfEntity       *self,
@@ -687,32 +989,431 @@ lf_entity_damage(
 	LfDamageSource  source,
 	LfEntity       *attacker
 ){
+	g_autoptr(LfEntity) hold = NULL;
+	LfEntityPrivate *priv;
+	gint64 transformed;
+	gint applied;
+
 	g_return_val_if_fail(LF_IS_ENTITY(self), 0);
-	(void)amount;
-	(void)source;
-	(void)attacker;
-	return 0;
+	g_return_val_if_fail(attacker == NULL || LF_IS_ENTITY(attacker), 0);
+
+	priv = get_priv(self);
+	if (priv->dead)
+		return 0;
+	hold = (LfEntity *)g_object_ref(self);
+
+	/* --- the transform hook --- */
+	transformed = MAX(amount, 0);
+	if (priv->hooks != NULL) {
+		g_autoptr(LfHookEvent) event = NULL;
+
+		event = lf_hook_event_new(LF_HOOK_DAMAGE);
+		lf_hook_event_set_int(event, "amount", transformed);
+		lf_hook_event_set_string(event, "source",
+		                         lf_enum_to_nick(LF_TYPE_DAMAGE_SOURCE, (gint)source));
+		lf_hook_event_set_int(event, "target-load-id", (gint64)priv->load_id);
+		lf_hook_event_set_string(event, "target-kind",
+		                         lf_enum_to_nick(LF_TYPE_ENTITY_KIND, (gint)priv->kind));
+		if (attacker != NULL)
+			lf_hook_event_set_int(event, "attacker-load-id",
+			                      (gint64)lf_entity_get_load_id(attacker));
+		lf_hook_event_set_subject(event, self);
+		lf_hook_bus_emit(priv->hooks, event);
+		transformed = lf_hook_event_get_int(event, "amount", transformed);
+	}
+	applied = (gint)CLAMP(transformed, 0, (gint64)G_MAXINT);
+
+	/* --- god mode: the player's hits apply nothing --- */
+	if (LF_IS_PLAYER(self) && lf_player_get_god_mode(LF_PLAYER(self)))
+		applied = 0;
+	if (applied <= 0 || priv->dead)
+		return 0;
+
+	/* --- apply --- */
+	applied = MIN(applied, priv->health);
+	priv->health -= applied;
+	vitals_changed(self);
+	g_signal_emit(self, signals[SIGNAL_DAMAGED], 0, applied, source, attacker);
+	if (priv->health <= 0)
+		lf_entity_die(self, attacker);
+	return applied;
 }
 
-/* M3 contract stub: U3.3 implements it */
+/*
+ * lf_entity_die:
+ * The die vfunc marks the entity dead, then the died signal and the
+ * entity-died hook.  Idempotent.
+ */
 void
 lf_entity_die(
 	LfEntity *self,
 	LfEntity *killer
 ){
+	g_autoptr(LfEntity) hold = NULL;
+	g_autoptr(LfHookEvent) event = NULL;
+	LfEntityPrivate *priv;
+	gint mobile_id;
+
 	g_return_if_fail(LF_IS_ENTITY(self));
-	(void)killer;
+	g_return_if_fail(killer == NULL || LF_IS_ENTITY(killer));
+
+	priv = get_priv(self);
+	if (priv->dead)
+		return;
+	hold = (LfEntity *)g_object_ref(self);
+
+	LF_ENTITY_GET_CLASS(self)->die(self, killer);
+	priv->health = 0;
+	priv->dead = TRUE;
+	vitals_changed(self);
+	g_signal_emit(self, signals[SIGNAL_DIED], 0, killer);
+
+	if (priv->hooks == NULL)
+		return;
+	event = lf_hook_event_new(LF_HOOK_ENTITY_DIED);
+	lf_hook_event_set_int(event, "load-id", (gint64)priv->load_id);
+	lf_hook_event_set_string(event, "kind", lf_enum_to_nick(LF_TYPE_ENTITY_KIND, (gint)priv->kind));
+	lf_hook_event_set_string(event, "name", lf_entity_get_name(self));
+	mobile_id = mobile_id_of(self);
+	if (mobile_id >= 0)
+		lf_hook_event_set_int(event, "mobile-id", mobile_id);
+	if (killer != NULL)
+		lf_hook_event_set_int(event, "killer-load-id", (gint64)lf_entity_get_load_id(killer));
+	lf_hook_event_set_double(event, "x", (gdouble)priv->position[0]);
+	lf_hook_event_set_double(event, "y", (gdouble)priv->position[1]);
+	lf_hook_event_set_double(event, "z", (gdouble)priv->position[2]);
+	lf_hook_event_set_subject(event, self);
+	lf_hook_bus_emit(priv->hooks, event);
 }
 
-/* M3 contract stub: U3.3 implements it */
+/* ------------------------------------------------------------------ */
+/* Save state                                                           */
+
+/* an "ai" of @n integers */
+static GVariant *
+int_array(
+	const gint *values,
+	guint       n
+){
+	GVariantBuilder builder;
+	guint i;
+
+	g_variant_builder_init(&builder, G_VARIANT_TYPE("ai"));
+	for (i = 0; i < n; i++)
+		g_variant_builder_add(&builder, "i", values[i]);
+	return g_variant_builder_end(&builder);
+}
+
 GVariant *
 lf_entity_save_state(LfEntity *self)
 {
-	g_return_val_if_fail(LF_IS_ENTITY(self), g_variant_ref_sink(g_variant_new("a{sv}", NULL)));
-	return g_variant_ref_sink(g_variant_new("a{sv}", NULL));
+	g_autoptr(GVariant) items = NULL;
+	g_autoptr(GVariant) equipment = NULL;
+	LfEntityPrivate *priv;
+	GVariantDict dict;
+	gdouble position[3];
+
+	g_return_val_if_fail(LF_IS_ENTITY(self), NULL);
+
+	priv = get_priv(self);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "kind", "s", lf_enum_to_nick(LF_TYPE_ENTITY_KIND, (gint)priv->kind));
+	g_variant_dict_insert(&dict, "name", "s", lf_entity_get_name(self));
+	if (priv->career != NULL && priv->career->name != NULL)
+		g_variant_dict_insert(&dict, "career", "s", priv->career->name);
+	g_variant_dict_insert(&dict, "gender", "s",
+	                      lf_enum_to_nick(LF_TYPE_MOBILE_GENDER, (gint)priv->gender));
+	g_variant_dict_insert(&dict, "level", "i", priv->level);
+	g_variant_dict_insert_value(&dict, "attributes", int_array(priv->attributes, LF_ATTRIBUTE_COUNT));
+	g_variant_dict_insert_value(&dict, "skills", int_array(priv->skills, LF_SKILL_COUNT));
+	g_variant_dict_insert(&dict, "health", "i", priv->health);
+	g_variant_dict_insert(&dict, "max-health", "i", priv->max_health);
+	g_variant_dict_insert(&dict, "fatigue", "i", priv->fatigue);
+	g_variant_dict_insert(&dict, "max-fatigue", "i", priv->max_fatigue);
+	g_variant_dict_insert(&dict, "magicka", "i", priv->magicka);
+	g_variant_dict_insert(&dict, "max-magicka", "i", priv->max_magicka);
+	g_variant_dict_insert_value(&dict, "armor", int_array(priv->armor, LF_BODY_PART_COUNT));
+	g_variant_dict_insert(&dict, "team", "s", lf_enum_to_nick(LF_TYPE_MOBILE_TEAM, (gint)priv->team));
+	g_variant_dict_insert(&dict, "gold", "i", priv->gold);
+	position[0] = (gdouble)priv->position[0];
+	position[1] = (gdouble)priv->position[1];
+	position[2] = (gdouble)priv->position[2];
+	g_variant_dict_insert_value(&dict, "position",
+	                            g_variant_new_fixed_array(G_VARIANT_TYPE_DOUBLE, position, 3,
+	                                                      sizeof(gdouble)));
+	g_variant_dict_insert(&dict, "yaw", "d", (gdouble)priv->yaw);
+	g_variant_dict_insert(&dict, "load-id", "t", priv->load_id);
+	g_variant_dict_insert(&dict, "dead", "b", priv->dead);
+
+	items = lf_item_collection_save_state(priv->items);
+	if (items != NULL)
+		g_variant_dict_insert_value(&dict, "items", items);
+	equipment = lf_equip_table_save_state(priv->equipment);
+	if (equipment != NULL)
+		g_variant_dict_insert_value(&dict, "equipment", equipment);
+
+	if (LF_ENTITY_GET_CLASS(self)->save_state != NULL)
+		LF_ENTITY_GET_CLASS(self)->save_state(self, &dict);
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
 }
 
-/* M3 contract stub: U3.3 implements it */
+/* everything the base restores, validated before anything changes */
+typedef struct {
+	gchar          *name;
+	LfMobileGender  gender;
+	gint            level;
+	gint            attributes[LF_ATTRIBUTE_COUNT];
+	gint            skills[LF_SKILL_COUNT];
+	gint            health;
+	gint            max_health;
+	gint            fatigue;
+	gint            max_fatigue;
+	gint            magicka;
+	gint            max_magicka;
+	gint            armor[LF_BODY_PART_COUNT];
+	LfMobileTeam    team;
+	gint            gold;
+	gfloat          position[3];
+	gfloat          yaw;
+	guint64         load_id;
+	gboolean        dead;
+} BaseState;
+
+/* a required "i" field */
+static gboolean
+state_int(
+	GVariantDict  *dict,
+	const gchar   *key,
+	gint           min,
+	gint           max,
+	gint          *out,
+	GError       **error
+){
+	if (!g_variant_dict_lookup(dict, key, "i", out) || *out < min || *out > max) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity state: \"%s\" missing or out of range", key);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* a required "ai" field of exactly @n values in [min, max] */
+static gboolean
+state_ints(
+	GVariantDict  *dict,
+	const gchar   *key,
+	gint          *out,
+	guint          n,
+	gint           min,
+	gint           max,
+	GError       **error
+){
+	g_autoptr(GVariant) value = NULL;
+	const gint32 *values;
+	gsize count;
+	guint i;
+
+	value = g_variant_dict_lookup_value(dict, key, G_VARIANT_TYPE("ai"));
+	if (value == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity state: \"%s\" missing or not an integer array", key);
+		return FALSE;
+	}
+	values = (const gint32 *)g_variant_get_fixed_array(value, &count, sizeof(gint32));
+	if (count != n) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity state: \"%s\" holds %" G_GSIZE_FORMAT " values, %u expected",
+		            key, count, n);
+		return FALSE;
+	}
+	for (i = 0; i < n; i++) {
+		if (values[i] < min || values[i] > max) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "entity state: \"%s\"[%u] out of range", key, i);
+			return FALSE;
+		}
+		out[i] = (gint)values[i];
+	}
+	return TRUE;
+}
+
+/* a required enum nick field */
+static gboolean
+state_nick(
+	GVariantDict  *dict,
+	const gchar   *key,
+	GType          type,
+	gint          *out,
+	GError       **error
+){
+	const gchar *nick;
+
+	if (!g_variant_dict_lookup(dict, key, "&s", &nick) || !lf_enum_from_nick(type, nick, out)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity state: \"%s\" missing or not a %s nick", key, g_type_name(type));
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * parse_base:
+ * Every base field of @dict into @out; the kind must match @self.
+ */
+static gboolean
+parse_base(
+	LfEntity      *self,
+	GVariantDict  *dict,
+	BaseState     *out,
+	GError       **error
+){
+	g_autoptr(GVariant) position = NULL;
+	const gdouble *xyz;
+	const gchar *name;
+	gdouble yaw;
+	gsize count;
+	gint value;
+
+	if (!state_nick(dict, "kind", LF_TYPE_ENTITY_KIND, &value, error))
+		return FALSE;
+	if ((LfEntityKind)value != get_priv(self)->kind) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity state: kind \"%s\" does not match the entity",
+		            lf_enum_to_nick(LF_TYPE_ENTITY_KIND, value));
+		return FALSE;
+	}
+	if (!g_variant_dict_lookup(dict, "name", "&s", &name)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "entity state: \"name\" missing");
+		return FALSE;
+	}
+	if (!state_nick(dict, "gender", LF_TYPE_MOBILE_GENDER, &value, error))
+		return FALSE;
+	out->gender = (LfMobileGender)value;
+	if (!state_nick(dict, "team", LF_TYPE_MOBILE_TEAM, &value, error))
+		return FALSE;
+	out->team = (LfMobileTeam)value;
+	if (!state_int(dict, "level", 1, 1000, &out->level, error) ||
+	    !state_ints(dict, "attributes", out->attributes, LF_ATTRIBUTE_COUNT, 1,
+	                LF_FORMULAS_MAX_STAT_VALUE, error) ||
+	    !state_ints(dict, "skills", out->skills, LF_SKILL_COUNT, 0, 100, error) ||
+	    !state_ints(dict, "armor", out->armor, LF_BODY_PART_COUNT, -1000, 1000, error) ||
+	    !state_int(dict, "max-health", 1, G_MAXINT, &out->max_health, error) ||
+	    !state_int(dict, "health", 0, out->max_health, &out->health, error) ||
+	    !state_int(dict, "max-fatigue", 0, G_MAXINT, &out->max_fatigue, error) ||
+	    !state_int(dict, "fatigue", 0, out->max_fatigue, &out->fatigue, error) ||
+	    !state_int(dict, "max-magicka", 0, G_MAXINT, &out->max_magicka, error) ||
+	    !state_int(dict, "magicka", 0, out->max_magicka, &out->magicka, error) ||
+	    !state_int(dict, "gold", 0, G_MAXINT, &out->gold, error))
+		return FALSE;
+
+	position = g_variant_dict_lookup_value(dict, "position", G_VARIANT_TYPE("ad"));
+	xyz = position != NULL ?
+	      (const gdouble *)g_variant_get_fixed_array(position, &count, sizeof(gdouble)) : NULL;
+	if (xyz == NULL || count != 3 || !isfinite(xyz[0]) || !isfinite(xyz[1]) || !isfinite(xyz[2])) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity state: \"position\" must be three finite doubles");
+		return FALSE;
+	}
+	if (!g_variant_dict_lookup(dict, "yaw", "d", &yaw) || !isfinite(yaw) ||
+	    !g_variant_dict_lookup(dict, "load-id", "t", &out->load_id) ||
+	    !g_variant_dict_lookup(dict, "dead", "b", &out->dead)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity state: \"yaw\", \"load-id\" or \"dead\" missing");
+		return FALSE;
+	}
+	if (out->dead != (out->health == 0)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity state: \"dead\" contradicts \"health\"");
+		return FALSE;
+	}
+	out->position[0] = (gfloat)xyz[0];
+	out->position[1] = (gfloat)xyz[1];
+	out->position[2] = (gfloat)xyz[2];
+	out->yaw = (gfloat)yaw;
+	out->name = g_strdup(name);
+	return TRUE;
+}
+
+/*
+ * restore_inventory:
+ * The items, then the equipment; an empty saved list clears without
+ * needing templates.  On a failure of the equipment the items are put
+ * back, so the inventory is all or nothing.
+ */
+static gboolean
+restore_inventory(
+	LfEntity             *self,
+	GVariantDict         *dict,
+	LfItemTemplateTable  *templates,
+	GError              **error
+){
+	g_autoptr(GVariant) items = NULL;
+	g_autoptr(GVariant) equipment = NULL;
+	g_autoptr(GVariant) previous = NULL;
+	LfEntityPrivate *priv;
+	gboolean any_equipped;
+	gsize i;
+
+	priv = get_priv(self);
+	items = g_variant_dict_lookup_value(dict, "items", G_VARIANT_TYPE("av"));
+	equipment = g_variant_dict_lookup_value(dict, "equipment", G_VARIANT_TYPE("at"));
+	if ((g_variant_dict_contains(dict, "items") && items == NULL) ||
+	    (g_variant_dict_contains(dict, "equipment") && equipment == NULL)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity state: \"items\" must be av and \"equipment\" at");
+		return FALSE;
+	}
+	any_equipped = FALSE;
+	for (i = 0; equipment != NULL && i < g_variant_n_children(equipment); i++) {
+		g_autoptr(GVariant) uid = NULL;
+
+		uid = g_variant_get_child_value(equipment, i);
+		if (g_variant_get_uint64(uid) != 0)
+			any_equipped = TRUE;
+	}
+
+	/* --- items --- */
+	if (items == NULL || g_variant_n_children(items) == 0) {
+		if (any_equipped) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "entity state: equipment refers to items of an empty inventory");
+			return FALSE;
+		}
+		lf_equip_table_clear(priv->equipment);
+		lf_item_collection_clear(priv->items);
+		return TRUE;
+	}
+	if (templates == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity state: an inventory needs item templates to restore");
+		return FALSE;
+	}
+	previous = lf_item_collection_save_state(priv->items);
+	if (!lf_item_collection_restore_state(priv->items, templates, items, error))
+		return FALSE;
+
+	/* --- equipment --- */
+	if (!any_equipped) {
+		lf_equip_table_clear(priv->equipment);
+		return TRUE;
+	}
+	if (!lf_equip_table_restore_state(priv->equipment, equipment, error)) {
+		g_autoptr(GError) ignored = NULL;
+
+		if (previous != NULL)
+			lf_item_collection_restore_state(priv->items, templates, previous, &ignored);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * lf_entity_restore_state:
+ * Validates the base fields, restores the inventory (all or nothing),
+ * lets the subclass validate and restore its own fields, then applies
+ * the base fields.  The career is not part of the state: the owner
+ * (entity manager, save game) sets it from the catalog or the classes.
+ */
 gboolean
 lf_entity_restore_state(
 	LfEntity             *self,
@@ -720,12 +1421,60 @@ lf_entity_restore_state(
 	LfItemTemplateTable  *templates,
 	GError              **error
 ){
+	g_auto(GVariantDict) dict = G_VARIANT_DICT_INIT(NULL);
+	LfEntityPrivate *priv;
+	BaseState base;
+
 	g_return_val_if_fail(LF_IS_ENTITY(self), FALSE);
-	(void)state;
-	(void)templates;
+	g_return_val_if_fail(state != NULL, FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_entity_restore_state is not implemented yet (M3 unit U3.3)");
-	return FALSE;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity state: not an a{sv} dictionary");
+		return FALSE;
+	}
+	g_variant_dict_init(&dict, state);
+
+	/* --- validate everything of the base --- */
+	memset(&base, 0, sizeof(base));
+	if (!parse_base(self, &dict, &base, error)) {
+		g_free(base.name);
+		return FALSE;
+	}
+
+	/* --- inventory, then the subclass (both all or nothing) --- */
+	if (!restore_inventory(self, &dict, templates, error)) {
+		g_free(base.name);
+		return FALSE;
+	}
+	if (LF_ENTITY_GET_CLASS(self)->restore_state != NULL &&
+	    !LF_ENTITY_GET_CLASS(self)->restore_state(self, &dict, error)) {
+		g_free(base.name);
+		return FALSE;
+	}
+
+	/* --- apply --- */
+	priv = get_priv(self);
+	g_free(priv->name);
+	priv->name = base.name;
+	priv->gender = base.gender;
+	priv->level = base.level;
+	memcpy(priv->attributes, base.attributes, sizeof(priv->attributes));
+	memcpy(priv->skills, base.skills, sizeof(priv->skills));
+	memcpy(priv->armor, base.armor, sizeof(priv->armor));
+	priv->max_health = base.max_health;
+	priv->health = base.health;
+	priv->max_fatigue = base.max_fatigue;
+	priv->fatigue = base.fatigue;
+	priv->max_magicka = base.max_magicka;
+	priv->magicka = base.magicka;
+	priv->team = base.team;
+	priv->gold = base.gold;
+	memcpy(priv->position, base.position, sizeof(priv->position));
+	priv->yaw = base.yaw;
+	priv->load_id = base.load_id;
+	priv->dead = base.dead;
+	vitals_changed(self);
+	return TRUE;
 }

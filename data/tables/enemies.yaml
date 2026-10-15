@@ -1,0 +1,1768 @@
+# enemies.yaml - enemy statistics and animation sequences (LfEnemyCatalog)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Numbers transcribed from Daggerfall Unity's EnemyBasics.Enemies table
+# (MIT).  No names or other prose: enemy names come from the user's
+# MONSTER.BSA (monsters) and CLASS*.CFG (humanoids) at run time.  The
+# comment above each row only names the DFU MobileTypes identifier.
+#
+# Row keys (absent keys take the default in parentheses):
+#   id                          mobile id (DFU MobileTypes)
+#   behaviour, affinity, team   LfMobileBehaviour / LfMobileAffinity /
+#                               LfMobileTeam nicks
+#   male-texture, female-texture  TEXTURE archives of the sprite sets
+#   corpse-texture              [archive, record]
+#   female-corpse-texture       [archive, record] ([0, 0]: as male)
+#   has-idle, has-ranged-attack1, has-ranged-attack2, can-open-doors,
+#   prefers-ranged, parry-sounds, casts-magic, sees-through-invisibility,
+#   no-shadow, has-spell-animation, has-seducer-transform1/2,
+#   passive, has-ranged-combat (false)
+#   blood-index, sight-modifier, hearing-modifier, map-chance, weight,
+#   soul-points, min/max-damage(2|3), min/max-health, level,
+#   armor-value, chance-for-attack2..5 (0)
+#   move-sound, bark-sound, attack-sound   DAGGER.SND indices (-1)
+#   min-metal-to-hit            DFU WeaponMaterialTypes (-1 none)
+#   loot-table-key              loot table letter ("")
+#   glow-color, glow-scale      DFU light colour components and scale
+#   attack-frames, attack-frames2..5, ranged-attack-frames, spell-frames,
+#   seducer-transform1-frames, seducer-transform2-frames
+#                               frame sequences; -1 marks the hit frame
+#
+# See docs/entity/enemies.org.
+provenance:
+  source: "Daggerfall Unity Assets/Scripts/Utility/EnemyBasics.cs (MobileEnemy table)"
+  license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
+  notes: "numbers only; sound indices resolved from DFU SoundClips.cs; names come from MONSTER.BSA and CLASS*.CFG"
+data:
+  enemies:
+    # mobile id 0 (DFU MobileTypes.Rat)
+    - id: 0
+      behaviour: "general"
+      affinity: "animal"
+      male-texture: 255
+      female-texture: 255
+      corpse-texture: [401, 1]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      parry-sounds: false
+      move-sound: 115
+      bark-sound: 116
+      attack-sound: 117
+      min-damage: 1
+      max-damage: 4
+      min-health: 9
+      max-health: 16
+      level: 1
+      armor-value: 6
+      map-chance: 0
+      weight: 2
+      min-metal-to-hit: -1
+      attack-frames: [0, 1, 2, -1, 3, 4, 5]
+      team: "vermin"
+    # mobile id 1 (DFU MobileTypes.Imp)
+    - id: 1
+      behaviour: "flying"
+      affinity: "darkness"
+      male-texture: 256
+      female-texture: 256
+      corpse-texture: [406, 5]
+      has-idle: false
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      sees-through-invisibility: true
+      move-sound: 118
+      bark-sound: 119
+      attack-sound: 120
+      min-damage: 2
+      max-damage: 15
+      min-health: 11
+      max-health: 18
+      level: 2
+      armor-value: 3
+      map-chance: 1
+      weight: 40
+      soul-points: 1000
+      min-metal-to-hit: 1
+      loot-table-key: "D"
+      attack-frames: [0, 1, 2, -1, 3, 1]
+      spell-frames: [0, 1, 2, 3, 1]
+      team: "magic"
+    # mobile id 2 (DFU MobileTypes.Spriggan)
+    - id: 2
+      behaviour: "general"
+      affinity: "daylight"
+      male-texture: 257
+      female-texture: 257
+      corpse-texture: [406, 3]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      move-sound: 121
+      bark-sound: 122
+      attack-sound: 123
+      min-damage: 1
+      max-damage: 8
+      min-damage2: 1
+      max-damage2: 8
+      min-damage3: 1
+      max-damage3: 10
+      min-health: 12
+      max-health: 26
+      level: 3
+      armor-value: -4
+      map-chance: 0
+      weight: 240
+      soul-points: 1000
+      min-metal-to-hit: -1
+      loot-table-key: "B"
+      attack-frames: [0, 1, -1, 2, 3, 3, 3]
+      team: "spriggans"
+    # mobile id 3 (DFU MobileTypes.GiantBat)
+    - id: 3
+      behaviour: "flying"
+      affinity: "animal"
+      male-texture: 258
+      female-texture: 258
+      corpse-texture: [401, 0]
+      has-idle: false
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      parry-sounds: false
+      move-sound: 124
+      bark-sound: 125
+      attack-sound: 126
+      min-damage: 2
+      max-damage: 12
+      min-health: 12
+      max-health: 26
+      level: 3
+      armor-value: 6
+      map-chance: 0
+      weight: 80
+      min-metal-to-hit: -1
+      attack-frames: [0, 1, -1, 2, 3]
+      team: "vermin"
+    # mobile id 4 (DFU MobileTypes.GrizzlyBear)
+    - id: 4
+      behaviour: "general"
+      affinity: "animal"
+      male-texture: 259
+      female-texture: 259
+      corpse-texture: [401, 2]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      parry-sounds: false
+      move-sound: 127
+      bark-sound: 128
+      attack-sound: 129
+      min-damage: 1
+      max-damage: 8
+      min-damage2: 1
+      max-damage2: 8
+      min-damage3: 1
+      max-damage3: 10
+      min-health: 13
+      max-health: 34
+      level: 4
+      armor-value: 6
+      map-chance: 0
+      weight: 1000
+      min-metal-to-hit: -1
+      attack-frames: [0, 1, 2, -1, 3, 0]
+      team: "bears"
+    # mobile id 5 (DFU MobileTypes.SabertoothTiger)
+    - id: 5
+      behaviour: "general"
+      affinity: "animal"
+      male-texture: 260
+      female-texture: 260
+      corpse-texture: [401, 3]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      parry-sounds: false
+      move-sound: 130
+      bark-sound: 131
+      attack-sound: 132
+      min-damage: 1
+      max-damage: 10
+      min-damage2: 1
+      max-damage2: 10
+      min-damage3: 3
+      max-damage3: 15
+      min-health: 13
+      max-health: 34
+      level: 4
+      armor-value: 6
+      map-chance: 0
+      weight: 1000
+      min-metal-to-hit: -1
+      attack-frames: [0, 1, 2, -1, 3, 4, 5]
+      team: "tigers"
+    # mobile id 6 (DFU MobileTypes.Spider)
+    - id: 6
+      behaviour: "general"
+      affinity: "animal"
+      male-texture: 261
+      female-texture: 261
+      corpse-texture: [401, 4]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      parry-sounds: false
+      move-sound: 133
+      bark-sound: 134
+      attack-sound: 135
+      min-damage: 5
+      max-damage: 15
+      min-health: 13
+      max-health: 34
+      level: 4
+      armor-value: 5
+      map-chance: 0
+      weight: 400
+      min-metal-to-hit: -1
+      attack-frames: [0, 1, -1, 2, 3, 4, 5]
+      team: "spiders"
+    # mobile id 7 (DFU MobileTypes.Orc)
+    - id: 7
+      behaviour: "general"
+      affinity: "darkness"
+      male-texture: 262
+      female-texture: 262
+      corpse-texture: [96, 2]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      move-sound: 136
+      bark-sound: 137
+      attack-sound: 138
+      min-damage: 1
+      max-damage: 6
+      min-health: 13
+      max-health: 34
+      level: 5
+      armor-value: 7
+      map-chance: 0
+      weight: 600
+      soul-points: 1000
+      chance-for-attack2: 50
+      min-metal-to-hit: -1
+      loot-table-key: "A"
+      attack-frames: [0, 1, 2, -1, 3, 4, -1, 5, 0]
+      attack-frames2: [4, -1, 5, 0]
+      team: "orcs"
+    # mobile id 8 (DFU MobileTypes.Centaur)
+    - id: 8
+      behaviour: "general"
+      affinity: "daylight"
+      male-texture: 263
+      female-texture: 263
+      corpse-texture: [406, 0]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      move-sound: 139
+      bark-sound: 140
+      attack-sound: 141
+      min-damage: 5
+      max-damage: 15
+      min-health: 14
+      max-health: 46
+      level: 5
+      armor-value: 6
+      map-chance: 1
+      weight: 1200
+      soul-points: 3000
+      chance-for-attack2: 50
+      min-metal-to-hit: -1
+      loot-table-key: "C"
+      attack-frames: [0, 1, 1, 1, 2, -1, 3, 3, 4]
+      attack-frames2: [0, 1, 1, 1, 2, -1, 3, 3, 2, 1, 1, -1, 2, 3, 3, 4]
+      team: "centaurs"
+    # mobile id 9 (DFU MobileTypes.Werewolf)
+    - id: 9
+      behaviour: "general"
+      affinity: "darkness"
+      male-texture: 264
+      female-texture: 264
+      corpse-texture: [96, 5]
+      has-idle: false
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      move-sound: 142
+      bark-sound: 143
+      attack-sound: 144
+      min-damage: 1
+      max-damage: 10
+      min-damage2: 1
+      max-damage2: 10
+      min-damage3: 2
+      max-damage3: 12
+      min-health: 17
+      max-health: 66
+      level: 6
+      armor-value: 5
+      map-chance: 0
+      weight: 480
+      soul-points: 1000
+      min-metal-to-hit: 2
+      attack-frames: [0, 1, -1, 2, -1, 2]
+      team: "werecreatures"
+    # mobile id 10 (DFU MobileTypes.Nymph)
+    - id: 10
+      behaviour: "general"
+      affinity: "daylight"
+      male-texture: 265
+      female-texture: 265
+      corpse-texture: [406, 2]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      move-sound: 145
+      bark-sound: 146
+      attack-sound: 147
+      min-damage: 1
+      max-damage: 5
+      min-health: 15
+      max-health: 50
+      level: 6
+      armor-value: 0
+      map-chance: 1
+      weight: 200
+      soul-points: 10000
+      min-metal-to-hit: 2
+      loot-table-key: "C"
+      attack-frames: [0, 1, 2, 3, 4, -1, 5]
+      team: "nymphs"
+    # mobile id 11 (DFU MobileTypes.Slaughterfish)
+    - id: 11
+      behaviour: "aquatic"
+      affinity: "water"
+      male-texture: 266
+      female-texture: 266
+      corpse-texture: [305, 1]
+      has-idle: false
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      parry-sounds: false
+      move-sound: 148
+      bark-sound: 149
+      attack-sound: 150
+      min-damage: 2
+      max-damage: 12
+      min-health: 15
+      max-health: 50
+      level: 7
+      armor-value: 6
+      map-chance: 0
+      weight: 400
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      min-metal-to-hit: -1
+      attack-frames: [0, -1, 1, 2, 3, 4, -1, 5, 0]
+      attack-frames2: [0, 3, -1, 5, 4, 3, 3, -1, 5, 4, 3, -1, 5, 0]
+      attack-frames3: [0, 3, -1, 5, 0]
+      team: "aquatic"
+    # mobile id 12 (DFU MobileTypes.OrcSergeant)
+    - id: 12
+      behaviour: "general"
+      affinity: "darkness"
+      male-texture: 267
+      female-texture: 267
+      corpse-texture: [96, 2]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      move-sound: 151
+      bark-sound: 152
+      attack-sound: 153
+      min-damage: 5
+      max-damage: 15
+      min-health: 15
+      max-health: 50
+      level: 7
+      armor-value: 5
+      map-chance: 1
+      weight: 600
+      soul-points: 1000
+      chance-for-attack2: 50
+      min-metal-to-hit: -1
+      loot-table-key: "A"
+      attack-frames: [0, -1, 1, 2, 3, 4, -1, 5, 0]
+      attack-frames2: [5, 4, 3, -1, 2, 1, 0]
+      team: "orcs"
+    # mobile id 13 (DFU MobileTypes.Harpy)
+    - id: 13
+      behaviour: "flying"
+      affinity: "daylight"
+      male-texture: 268
+      female-texture: 268
+      corpse-texture: [406, 4]
+      has-idle: false
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      move-sound: 154
+      bark-sound: 155
+      attack-sound: 156
+      min-damage: 5
+      max-damage: 15
+      min-health: 16
+      max-health: 85
+      level: 8
+      armor-value: 2
+      map-chance: 0
+      weight: 200
+      soul-points: 3000
+      min-metal-to-hit: 4
+      loot-table-key: "D"
+      attack-frames: [0, 1, 2, -1, 3]
+      team: "harpies"
+    # mobile id 14 (DFU MobileTypes.Wereboar)
+    - id: 14
+      behaviour: "general"
+      affinity: "darkness"
+      male-texture: 269
+      female-texture: 269
+      corpse-texture: [96, 5]
+      has-idle: false
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      move-sound: 157
+      bark-sound: 158
+      attack-sound: 159
+      min-damage: 2
+      max-damage: 12
+      min-damage2: 2
+      max-damage2: 12
+      min-damage3: 5
+      max-damage3: 15
+      min-health: 17
+      max-health: 66
+      level: 8
+      armor-value: 3
+      map-chance: 0
+      weight: 560
+      soul-points: 1000
+      min-metal-to-hit: 2
+      attack-frames: [0, -1, 1, 2, 2]
+      team: "werecreatures"
+    # mobile id 15 (DFU MobileTypes.SkeletalWarrior)
+    - id: 15
+      behaviour: "general"
+      affinity: "undead"
+      male-texture: 270
+      female-texture: 270
+      corpse-texture: [306, 1]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      sees-through-invisibility: true
+      blood-index: 2
+      move-sound: 160
+      bark-sound: 161
+      attack-sound: 162
+      min-damage: 5
+      max-damage: 15
+      min-health: 17
+      max-health: 66
+      level: 9
+      armor-value: 2
+      map-chance: 1
+      weight: 80
+      min-metal-to-hit: -1
+      loot-table-key: "H"
+      attack-frames: [0, 1, 2, 3, -1, 4, 5]
+      team: "undead"
+    # mobile id 16 (DFU MobileTypes.Giant)
+    - id: 16
+      behaviour: "general"
+      affinity: "daylight"
+      male-texture: 271
+      female-texture: 271
+      corpse-texture: [406, 1]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      move-sound: 163
+      bark-sound: 164
+      attack-sound: 165
+      min-damage: 10
+      max-damage: 30
+      min-health: 18
+      max-health: 74
+      level: 10
+      armor-value: 3
+      map-chance: 1
+      weight: 3000
+      soul-points: 3000
+      min-metal-to-hit: -1
+      loot-table-key: "F"
+      attack-frames: [0, 1, -1, 2, 3, 4, -1, 5]
+      team: "giants"
+    # mobile id 17 (DFU MobileTypes.Zombie)
+    - id: 17
+      behaviour: "general"
+      affinity: "undead"
+      male-texture: 272
+      female-texture: 272
+      corpse-texture: [306, 4]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      move-sound: 166
+      bark-sound: 167
+      attack-sound: 168
+      min-damage: 15
+      max-damage: 50
+      min-health: 52
+      max-health: 66
+      level: 10
+      armor-value: 0
+      map-chance: 1
+      weight: 4000
+      chance-for-attack2: 50
+      min-metal-to-hit: -1
+      loot-table-key: "G"
+      attack-frames: [0, 1, 2, -1, 3, 4]
+      attack-frames2: [0, 2, -1, 3, 4]
+      team: "undead"
+    # mobile id 18 (DFU MobileTypes.Ghost)
+    - id: 18
+      behaviour: "spectral"
+      affinity: "undead"
+      male-texture: 273
+      female-texture: 273
+      corpse-texture: [306, 0]
+      has-idle: false
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      sees-through-invisibility: true
+      no-shadow: true
+      blood-index: 2
+      move-sound: 169
+      bark-sound: 170
+      attack-sound: 171
+      min-damage: 10
+      max-damage: 35
+      min-health: 17
+      max-health: 66
+      level: 11
+      armor-value: 0
+      map-chance: 1
+      weight: 0
+      soul-points: 30000
+      min-metal-to-hit: 2
+      loot-table-key: "I"
+      attack-frames: [0, 1, -1, 2, 3]
+      spell-frames: [0, 0, 0, 0, 0, 0]
+      team: "undead"
+    # mobile id 19 (DFU MobileTypes.Mummy)
+    - id: 19
+      behaviour: "general"
+      affinity: "undead"
+      male-texture: 274
+      female-texture: 274
+      corpse-texture: [306, 5]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      sees-through-invisibility: true
+      blood-index: 2
+      move-sound: 172
+      bark-sound: 173
+      attack-sound: 174
+      min-damage: 5
+      max-damage: 15
+      min-health: 17
+      max-health: 66
+      level: 11
+      armor-value: 2
+      map-chance: 1
+      weight: 300
+      soul-points: 10000
+      min-metal-to-hit: 2
+      loot-table-key: "E"
+      attack-frames: [0, 1, 2, -1, 3, 4]
+      team: "undead"
+    # mobile id 20 (DFU MobileTypes.GiantScorpion)
+    - id: 20
+      behaviour: "general"
+      affinity: "animal"
+      male-texture: 275
+      female-texture: 275
+      corpse-texture: [401, 5]
+      has-idle: false
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      parry-sounds: false
+      move-sound: 175
+      bark-sound: 176
+      attack-sound: 177
+      min-damage: 15
+      max-damage: 25
+      min-health: 18
+      max-health: 74
+      level: 12
+      armor-value: 0
+      map-chance: 0
+      weight: 600
+      min-metal-to-hit: -1
+      attack-frames: [0, 1, -1, 3, 2, 1, 0]
+      team: "scorpions"
+    # mobile id 21 (DFU MobileTypes.OrcShaman)
+    - id: 21
+      behaviour: "general"
+      affinity: "darkness"
+      male-texture: 276
+      female-texture: 276
+      corpse-texture: [96, 2]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      has-spell-animation: true
+      move-sound: 178
+      bark-sound: 179
+      attack-sound: 138
+      min-damage: 2
+      max-damage: 20
+      min-health: 18
+      max-health: 74
+      level: 13
+      armor-value: 7
+      map-chance: 3
+      weight: 400
+      soul-points: 3000
+      chance-for-attack2: 20
+      chance-for-attack3: 20
+      chance-for-attack4: 20
+      chance-for-attack5: 20
+      min-metal-to-hit: -1
+      loot-table-key: "U"
+      attack-frames: [0, 1, -1, 3, 2, 1, 0]
+      attack-frames2: [0, -1, 4, 5, 0]
+      attack-frames3: [0, 1, -1, 3, 2, 1, 0, -1, 4, 5, 0]
+      attack-frames4: [0, 1, -1, 3, 2, -1, 3, 2, 1, 0]
+      attack-frames5: [0, -1, 4, 5, -1, 4, 5, 0]
+      spell-frames: [0, 0, 1, 2, 3, 3, 3]
+      team: "orcs"
+    # mobile id 22 (DFU MobileTypes.Gargoyle)
+    - id: 22
+      behaviour: "general"
+      affinity: "darkness"
+      male-texture: 277
+      female-texture: 277
+      corpse-texture: [96, 1]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      move-sound: 181
+      bark-sound: 182
+      attack-sound: 180
+      min-damage: 10
+      max-damage: 15
+      min-health: 19
+      max-health: 82
+      level: 14
+      armor-value: 0
+      map-chance: 0
+      weight: 300
+      soul-points: 3000
+      min-metal-to-hit: 5
+      attack-frames: [0, 2, 1, 2, 3, -1, 4, 0]
+      team: "magic"
+    # mobile id 23 (DFU MobileTypes.Wraith)
+    - id: 23
+      behaviour: "spectral"
+      affinity: "undead"
+      male-texture: 278
+      female-texture: 278
+      corpse-texture: [306, 0]
+      has-idle: false
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      sees-through-invisibility: true
+      no-shadow: true
+      blood-index: 2
+      move-sound: 183
+      bark-sound: 184
+      attack-sound: 185
+      min-damage: 20
+      max-damage: 45
+      min-health: 30
+      max-health: 90
+      level: 15
+      armor-value: 0
+      map-chance: 1
+      weight: 0
+      soul-points: 30000
+      min-metal-to-hit: 2
+      loot-table-key: "I"
+      attack-frames: [0, 1, 2, -1, 3]
+      spell-frames: [0, 0, 0, 0, 0]
+      team: "undead"
+    # mobile id 24 (DFU MobileTypes.OrcWarlord)
+    - id: 24
+      behaviour: "general"
+      affinity: "darkness"
+      male-texture: 279
+      female-texture: 279
+      corpse-texture: [96, 2]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      move-sound: 186
+      bark-sound: 187
+      attack-sound: 188
+      min-damage: 5
+      max-damage: 50
+      min-health: 20
+      max-health: 90
+      level: 16
+      armor-value: 0
+      map-chance: 2
+      weight: 700
+      soul-points: 1000
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      min-metal-to-hit: -1
+      loot-table-key: "T"
+      attack-frames: [0, 1, -1, 2, 3, 4, -1, 5]
+      attack-frames2: [4, -1, 5, 0]
+      attack-frames3: [0, 1, -1, 2, 3, 4, -1, 5, 0, 4, -1, 5, 0]
+      team: "orcs"
+    # mobile id 25 (DFU MobileTypes.FrostDaedra)
+    - id: 25
+      behaviour: "general"
+      affinity: "daedra"
+      male-texture: 280
+      female-texture: 280
+      corpse-texture: [400, 3]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      sees-through-invisibility: true
+      no-shadow: true
+      move-sound: 189
+      bark-sound: 190
+      attack-sound: 191
+      min-damage: 50
+      max-damage: 100
+      min-health: 25
+      max-health: 130
+      level: 17
+      armor-value: -5
+      map-chance: 0
+      weight: 800
+      soul-points: 50000
+      chance-for-attack2: 50
+      min-metal-to-hit: 5
+      loot-table-key: "J"
+      glow-color: [18, 68, 88]
+      glow-scale: 0.1
+      attack-frames: [0, 1, -1, 2, 3, -1, 4, 5, 0]
+      attack-frames2: [-1, 4, 5, 0]
+      spell-frames: [1, 1, 3, 3]
+      team: "daedra"
+    # mobile id 26 (DFU MobileTypes.FireDaedra)
+    - id: 26
+      behaviour: "general"
+      affinity: "daedra"
+      male-texture: 281
+      female-texture: 281
+      corpse-texture: [400, 2]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      sees-through-invisibility: true
+      no-shadow: true
+      move-sound: 192
+      bark-sound: 193
+      attack-sound: 194
+      min-damage: 15
+      max-damage: 50
+      min-health: 26
+      max-health: 138
+      level: 17
+      armor-value: 1
+      map-chance: 0
+      weight: 800
+      soul-points: 50000
+      chance-for-attack2: 50
+      min-metal-to-hit: 5
+      loot-table-key: "J"
+      glow-color: [243, 239, 44]
+      glow-scale: 0.05
+      attack-frames: [0, 1, -1, 2, 3, -1, 4]
+      attack-frames2: [3, -1, 4]
+      spell-frames: [1, 1, 3, 3]
+      team: "daedra"
+    # mobile id 27 (DFU MobileTypes.Daedroth)
+    - id: 27
+      behaviour: "general"
+      affinity: "daedra"
+      male-texture: 282
+      female-texture: 282
+      corpse-texture: [400, 1]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      sees-through-invisibility: true
+      move-sound: 195
+      bark-sound: 196
+      attack-sound: 197
+      min-damage: 15
+      max-damage: 50
+      min-health: 27
+      max-health: 146
+      level: 18
+      armor-value: 1
+      map-chance: 0
+      weight: 400
+      soul-points: 10000
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      min-metal-to-hit: 5
+      loot-table-key: "E"
+      attack-frames: [0, 1, -1, 2, 3, 4, -1, 5]
+      attack-frames2: [4, -1, 5, 0]
+      attack-frames3: [0, 1, -1, 2, 3, 4, -1, 5, 0, 4, -1, 5, 0]
+      spell-frames: [1, 1, 3, 3]
+      team: "daedra"
+    # mobile id 28 (DFU MobileTypes.Vampire)
+    - id: 28
+      behaviour: "general"
+      affinity: "darkness"
+      male-texture: 283
+      female-texture: 283
+      corpse-texture: [96, 3]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      sees-through-invisibility: true
+      no-shadow: true
+      move-sound: 198
+      bark-sound: 199
+      attack-sound: 200
+      min-damage: 20
+      max-damage: 50
+      min-health: 28
+      max-health: 154
+      level: 19
+      armor-value: -2
+      map-chance: 3
+      weight: 400
+      soul-points: 70000
+      min-metal-to-hit: 2
+      loot-table-key: "Q"
+      attack-frames: [0, 1, 2, 3, -1, 4, 5]
+      spell-frames: [1, 1, 5, 5]
+      team: "undead"
+    # mobile id 29 (DFU MobileTypes.DaedraSeducer)
+    - id: 29
+      behaviour: "general"
+      affinity: "daedra"
+      male-texture: 284
+      female-texture: 284
+      corpse-texture: [400, 6]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      sees-through-invisibility: true
+      has-seducer-transform1: true
+      has-seducer-transform2: true
+      move-sound: 201
+      bark-sound: 202
+      attack-sound: 203
+      min-damage: 15
+      max-damage: 50
+      min-health: 27
+      max-health: 146
+      level: 19
+      armor-value: 1
+      map-chance: 1
+      weight: 200
+      soul-points: 150000
+      min-metal-to-hit: 5
+      loot-table-key: "Q"
+      attack-frames: [0, 1, -1, 2]
+      spell-frames: [0, 1, 2]
+      seducer-transform1-frames: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+      seducer-transform2-frames: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+      team: "daedra"
+    # mobile id 30 (DFU MobileTypes.VampireAncient)
+    - id: 30
+      behaviour: "general"
+      affinity: "darkness"
+      male-texture: 285
+      female-texture: 285
+      corpse-texture: [96, 3]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      sees-through-invisibility: true
+      no-shadow: true
+      move-sound: 204
+      bark-sound: 205
+      attack-sound: 206
+      min-damage: 20
+      max-damage: 60
+      min-health: 30
+      max-health: 170
+      level: 20
+      armor-value: -5
+      map-chance: 3
+      weight: 400
+      soul-points: 100000
+      min-metal-to-hit: 5
+      loot-table-key: "Q"
+      attack-frames: [0, 1, 2, 3, -1, 4, 5]
+      spell-frames: [1, 1, 5, 5]
+      team: "undead"
+    # mobile id 31 (DFU MobileTypes.DaedraLord)
+    - id: 31
+      behaviour: "general"
+      affinity: "daedra"
+      male-texture: 286
+      female-texture: 286
+      corpse-texture: [400, 4]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      sees-through-invisibility: true
+      move-sound: 207
+      bark-sound: 208
+      attack-sound: 209
+      min-damage: 15
+      max-damage: 50
+      min-health: 35
+      max-health: 210
+      level: 20
+      armor-value: -10
+      map-chance: 0
+      weight: 1000
+      soul-points: 800000
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      min-metal-to-hit: 5
+      loot-table-key: "S"
+      attack-frames: [0, 1, -1, 2, 3, -1, 4]
+      attack-frames2: [3, -1, 4, 0, -1, 4, 3, -1, 4, 0, -1, 4, 3]
+      attack-frames3: [0, 1, -1, 2, 1, 0, 1, -1, 2, 1, 0]
+      spell-frames: [1, 1, 3, 3]
+      team: "daedra"
+    # mobile id 32 (DFU MobileTypes.Lich)
+    - id: 32
+      behaviour: "general"
+      affinity: "undead"
+      male-texture: 287
+      female-texture: 287
+      corpse-texture: [306, 2]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      sees-through-invisibility: true
+      blood-index: 2
+      move-sound: 210
+      bark-sound: 211
+      attack-sound: 212
+      min-damage: 70
+      max-damage: 100
+      min-health: 30
+      max-health: 170
+      level: 20
+      armor-value: -10
+      map-chance: 4
+      weight: 300
+      soul-points: 100000
+      min-metal-to-hit: 5
+      loot-table-key: "S"
+      attack-frames: [0, 1, 1, 2, -1, 3, 4, 4]
+      spell-frames: [0, 1, 2, 3, 4]
+      team: "undead"
+    # mobile id 33 (DFU MobileTypes.AncientLich)
+    - id: 33
+      behaviour: "general"
+      affinity: "undead"
+      male-texture: 288
+      female-texture: 288
+      corpse-texture: [306, 3]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      blood-index: 2
+      move-sound: 213
+      bark-sound: 214
+      attack-sound: 215
+      min-damage: 70
+      max-damage: 100
+      min-health: 30
+      max-health: 170
+      level: 21
+      armor-value: -12
+      map-chance: 4
+      weight: 300
+      soul-points: 250000
+      min-metal-to-hit: 5
+      loot-table-key: "S"
+      attack-frames: [0, 1, 1, 2, -1, 3, 4, 4]
+      spell-frames: [0, 1, 2, 3, 4]
+      team: "undead"
+    # mobile id 34 (DFU MobileTypes.Dragonling)
+    - id: 34
+      behaviour: "flying"
+      affinity: "daylight"
+      male-texture: 289
+      female-texture: 289
+      corpse-texture: [96, 0]
+      has-idle: false
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      parry-sounds: false
+      move-sound: 216
+      bark-sound: 217
+      attack-sound: 218
+      min-damage: 5
+      max-damage: 15
+      min-health: 14
+      max-health: 42
+      level: 16
+      armor-value: 6
+      map-chance: 0
+      weight: 10000
+      min-metal-to-hit: -1
+      attack-frames: [0, 1, 2, -1, 3]
+      team: "dragonlings"
+    # mobile id 35 (DFU MobileTypes.FireAtronach)
+    - id: 35
+      behaviour: "general"
+      affinity: "golem"
+      male-texture: 290
+      female-texture: 290
+      corpse-texture: [405, 2]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      no-shadow: true
+      move-sound: 219
+      bark-sound: 220
+      attack-sound: 221
+      min-damage: 5
+      max-damage: 15
+      min-health: 25
+      max-health: 130
+      level: 16
+      armor-value: 6
+      map-chance: 0
+      weight: 1000
+      soul-points: 30000
+      min-metal-to-hit: -1
+      glow-color: [243, 150, 44]
+      glow-scale: 0.05
+      attack-frames: [0, -1, 1, 2, 3, 4]
+      team: "magic"
+    # mobile id 36 (DFU MobileTypes.IronAtronach)
+    - id: 36
+      behaviour: "general"
+      affinity: "golem"
+      male-texture: 291
+      female-texture: 291
+      corpse-texture: [405, 1]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      move-sound: 222
+      bark-sound: 223
+      attack-sound: 224
+      min-damage: 5
+      max-damage: 15
+      min-health: 25
+      max-health: 130
+      level: 16
+      armor-value: 6
+      map-chance: 0
+      weight: 1000
+      soul-points: 30000
+      min-metal-to-hit: -1
+      attack-frames: [0, 1, 2, -1, 3, 4]
+      team: "magic"
+    # mobile id 37 (DFU MobileTypes.FleshAtronach)
+    - id: 37
+      behaviour: "general"
+      affinity: "golem"
+      male-texture: 292
+      female-texture: 292
+      corpse-texture: [405, 0]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      move-sound: 225
+      bark-sound: 226
+      attack-sound: 227
+      min-damage: 5
+      max-damage: 15
+      min-health: 25
+      max-health: 130
+      level: 16
+      armor-value: 6
+      map-chance: 0
+      weight: 1000
+      soul-points: 30000
+      min-metal-to-hit: -1
+      attack-frames: [0, 1, 2, -1, 3, 4]
+      team: "magic"
+    # mobile id 38 (DFU MobileTypes.IceAtronach)
+    - id: 38
+      behaviour: "general"
+      affinity: "golem"
+      male-texture: 293
+      female-texture: 293
+      corpse-texture: [405, 3]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      move-sound: 228
+      bark-sound: 229
+      attack-sound: 230
+      min-damage: 5
+      max-damage: 15
+      min-health: 25
+      max-health: 130
+      level: 16
+      armor-value: 6
+      map-chance: 0
+      weight: 1000
+      soul-points: 30000
+      chance-for-attack2: 50
+      min-metal-to-hit: -1
+      attack-frames: [0, 1, 2, -1, 3, 4]
+      attack-frames2: [0, -1, 3, 4]
+      team: "magic"
+    # mobile id 40 (DFU MobileTypes.Dragonling_Alternate)
+    - id: 40
+      behaviour: "flying"
+      affinity: "daylight"
+      male-texture: 295
+      female-texture: 295
+      corpse-texture: [96, 0]
+      has-idle: false
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      parry-sounds: false
+      move-sound: 216
+      bark-sound: 217
+      attack-sound: 218
+      min-damage: 5
+      max-damage: 15
+      min-health: 14
+      max-health: 42
+      level: 16
+      armor-value: 6
+      map-chance: 0
+      weight: 10000
+      soul-points: 500000
+      min-metal-to-hit: -1
+      attack-frames: [0, 1, -1, 2, 3]
+      team: "dragonlings"
+    # mobile id 41 (DFU MobileTypes.Dreugh)
+    - id: 41
+      behaviour: "aquatic"
+      affinity: "water"
+      male-texture: 296
+      female-texture: 296
+      corpse-texture: [305, 0]
+      has-idle: false
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      move-sound: 237
+      bark-sound: 238
+      attack-sound: 239
+      min-damage: 5
+      max-damage: 15
+      min-health: 13
+      max-health: 34
+      level: 16
+      armor-value: 6
+      map-chance: 0
+      weight: 600
+      soul-points: 10000
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      min-metal-to-hit: -1
+      loot-table-key: "R"
+      attack-frames: [0, 1, 2, 3, -1, 4, 5, -1, 6, 7]
+      attack-frames2: [0, 1, 2, 3, -1, 4]
+      attack-frames3: [0, 5, -1, 6, 7]
+      team: "aquatic"
+    # mobile id 42 (DFU MobileTypes.Lamia)
+    - id: 42
+      behaviour: "aquatic"
+      affinity: "water"
+      male-texture: 297
+      female-texture: 297
+      corpse-texture: [305, 2]
+      has-idle: false
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      move-sound: 240
+      bark-sound: 241
+      attack-sound: 242
+      min-damage: 5
+      max-damage: 15
+      min-health: 16
+      max-health: 58
+      level: 16
+      armor-value: 6
+      map-chance: 0
+      weight: 200
+      soul-points: 10000
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      min-metal-to-hit: -1
+      loot-table-key: "R"
+      attack-frames: [0, -1, 1, 2, 3, 4, -1, 5, 0]
+      attack-frames2: [0, 3, -1, 5, 4, 3, 3, -1, 5, 4, 3, -1, 5, 0]
+      attack-frames3: [0, 3, -1, 5, 0]
+      team: "aquatic"
+    # mobile id 128 (DFU MobileTypes.Mage)
+    - id: 128
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 486
+      female-texture: 485
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      casts-magic: true
+      has-spell-animation: true
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 3
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      loot-table-key: "U"
+      attack-frames: [0, 1, -1, 3, 2, 1, 0, -1, 5, 4, 0]
+      attack-frames2: [0, 1, -1, 3, 2, 1, 0]
+      attack-frames3: [0, -1, 5, 4, 0]
+      spell-frames: [0, 1, 2, 3, 3]
+      team: "knights-and-mages"
+    # mobile id 129 (DFU MobileTypes.Spellsword)
+    - id: 129
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 476
+      female-texture: 475
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      casts-magic: true
+      has-spell-animation: true
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 1
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      loot-table-key: "P"
+      attack-frames: [0, 1, -1, 2, 3, 4, 5]
+      attack-frames2: [5, 4, 3, -1, 2, 1, 0]
+      attack-frames3: [0, 1, -1, 2, 2, 1, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      spell-frames: [0, 1, 2, 3, 3]
+      team: "knights-and-mages"
+    # mobile id 130 (DFU MobileTypes.Battlemage)
+    - id: 130
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 490
+      female-texture: 489
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: true
+      can-open-doors: true
+      parry-sounds: true
+      casts-magic: true
+      has-spell-animation: true
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 2
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      loot-table-key: "U"
+      attack-frames: [0, 1, -1, 2, 3, 4, -1, 5, 0]
+      attack-frames2: [4, 4, -1, 5, 0, 0]
+      attack-frames3: [4, -1, 5, 0, 0, 1, -1, 2, 3, 4, -1, 5, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      spell-frames: [0, 1, 2, 3, 3]
+      team: "knights-and-mages"
+    # mobile id 131 (DFU MobileTypes.Sorcerer)
+    - id: 131
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 478
+      female-texture: 477
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      casts-magic: false
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 3
+      chance-for-attack2: 50
+      loot-table-key: "U"
+      attack-frames: [0, 1, 2, -1, 3, 4, 5]
+      attack-frames2: [4, 5, -1, 3, 2, 1, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      team: "knights-and-mages"
+    # mobile id 132 (DFU MobileTypes.Healer)
+    - id: 132
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 486
+      female-texture: 485
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: false
+      casts-magic: true
+      has-spell-animation: true
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 1
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      loot-table-key: "U"
+      attack-frames: [0, 1, -1, 3, 2, 1, 0, -1, 5, 4, 0]
+      attack-frames2: [0, 1, -1, 3, 2, 1, 0]
+      attack-frames3: [0, -1, 5, 4, 0]
+      spell-frames: [0, 1, 2, 3, 3]
+      team: "knights-and-mages"
+    # mobile id 133 (DFU MobileTypes.Nightblade)
+    - id: 133
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 490
+      female-texture: 489
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: true
+      can-open-doors: true
+      parry-sounds: true
+      casts-magic: true
+      has-spell-animation: true
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 1
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      loot-table-key: "U"
+      attack-frames: [0, 1, -1, 2, 3, 4, -1, 5, 0]
+      attack-frames2: [4, 4, -1, 5, 0, 0]
+      attack-frames3: [4, -1, 5, 0, 0, 1, -1, 2, 3, 4, -1, 5, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      spell-frames: [0, 1, 2, 3, 3]
+      team: "criminals"
+    # mobile id 134 (DFU MobileTypes.Bard)
+    - id: 134
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 484
+      female-texture: 483
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      casts-magic: false
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 2
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      loot-table-key: "O"
+      attack-frames: [0, 1, -1, 2, 3, 4, -1, 5, 0]
+      attack-frames2: [4, 4, -1, 5, 0, 0]
+      attack-frames3: [4, -1, 5, 0, 0, 1, -1, 2, 3, 4, -1, 5, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      team: "knights-and-mages"
+    # mobile id 135 (DFU MobileTypes.Burglar)
+    - id: 135
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 484
+      female-texture: 483
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      casts-magic: false
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 1
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      loot-table-key: "O"
+      attack-frames: [0, 1, -1, 2, 3, 4, -1, 5, 0]
+      attack-frames2: [4, 4, -1, 5, 0, 0]
+      attack-frames3: [4, -1, 5, 0, 0, 1, -1, 2, 3, 4, -1, 5, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      team: "criminals"
+    # mobile id 136 (DFU MobileTypes.Rogue)
+    - id: 136
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 480
+      female-texture: 479
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      casts-magic: false
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 1
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      loot-table-key: "O"
+      attack-frames: [0, 1, -1, 2, 3, 4, -1, 5, 0]
+      attack-frames2: [4, 4, -1, 5, 0, 0]
+      attack-frames3: [4, -1, 5, 0, 0, 1, -1, 2, 3, 4, -1, 5, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      team: "criminals"
+    # mobile id 137 (DFU MobileTypes.Acrobat)
+    - id: 137
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 484
+      female-texture: 483
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      casts-magic: false
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 0
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      loot-table-key: "O"
+      attack-frames: [0, 1, -1, 2, 3, 4, -1, 5, 0]
+      attack-frames2: [4, 4, -1, 5, 0, 0]
+      attack-frames3: [4, -1, 5, 0, 0, 1, -1, 2, 3, 4, -1, 5, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      team: "knights-and-mages"
+    # mobile id 138 (DFU MobileTypes.Thief)
+    - id: 138
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 484
+      female-texture: 483
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      casts-magic: false
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 2
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      loot-table-key: "O"
+      attack-frames: [0, 1, -1, 2, 3, 4, -1, 5, 0]
+      attack-frames2: [4, 4, -1, 5, 0, 0]
+      attack-frames3: [4, -1, 5, 0, 0, 1, -1, 2, 3, 4, -1, 5, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      team: "criminals"
+    # mobile id 139 (DFU MobileTypes.Assassin)
+    - id: 139
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 480
+      female-texture: 479
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      casts-magic: false
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 0
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      loot-table-key: "O"
+      attack-frames: [0, 1, -1, 2, 3, 4, -1, 5, 0]
+      attack-frames2: [4, 4, -1, 5, 0, 0]
+      attack-frames3: [4, -1, 5, 0, 0, 1, -1, 2, 3, 4, -1, 5, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      team: "criminals"
+    # mobile id 140 (DFU MobileTypes.Monk)
+    - id: 140
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 488
+      female-texture: 487
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      casts-magic: false
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 1
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      loot-table-key: "T"
+      attack-frames: [0, 0, 1, -1, 2, 2, 1, 0]
+      attack-frames2: [0, 1, -1, 2, 3, 4, 5]
+      attack-frames3: [5, 5, 3, -1, 2, 1, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      team: "knights-and-mages"
+    # mobile id 141 (DFU MobileTypes.Archer)
+    - id: 141
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 482
+      female-texture: 481
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      prefers-ranged: true
+      parry-sounds: true
+      casts-magic: false
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 0
+      chance-for-attack2: 50
+      loot-table-key: "C"
+      attack-frames: [0, 1, -1, 2, 3, 4, -1, 5]
+      attack-frames2: [3, 4, -1, 5, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      team: "knights-and-mages"
+    # mobile id 142 (DFU MobileTypes.Ranger)
+    - id: 142
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 482
+      female-texture: 481
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      casts-magic: false
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 1
+      chance-for-attack2: 50
+      loot-table-key: "C"
+      attack-frames: [0, 1, -1, 2, 3, 4, -1, 5]
+      attack-frames2: [3, 4, -1, 5, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      team: "knights-and-mages"
+    # mobile id 143 (DFU MobileTypes.Barbarian)
+    - id: 143
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 488
+      female-texture: 487
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      casts-magic: false
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 0
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      loot-table-key: "T"
+      attack-frames: [0, 0, 1, -1, 2, 2, 1, 0]
+      attack-frames2: [0, 1, -1, 2, 3, 4, 5]
+      attack-frames3: [5, 5, 3, -1, 2, 1, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      team: "criminals"
+    # mobile id 144 (DFU MobileTypes.Warrior)
+    - id: 144
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 488
+      female-texture: 487
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      casts-magic: false
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 0
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      loot-table-key: "T"
+      attack-frames: [0, 0, 1, -1, 2, 2, 1, 0]
+      attack-frames2: [0, 1, -1, 2, 3, 4, 5]
+      attack-frames3: [5, 5, 3, -1, 2, 1, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      team: "knights-and-mages"
+    # mobile id 145 (DFU MobileTypes.Knight)
+    - id: 145
+      behaviour: "general"
+      affinity: "human"
+      male-texture: 488
+      female-texture: 487
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: true
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      casts-magic: false
+      move-sound: 243
+      bark-sound: 244
+      attack-sound: 245
+      map-chance: 1
+      chance-for-attack2: 33
+      chance-for-attack3: 33
+      loot-table-key: "T"
+      attack-frames: [0, 0, 1, -1, 2, 2, 1, 0]
+      attack-frames2: [0, 1, -1, 2, 3, 4, 5]
+      attack-frames3: [5, 5, 3, -1, 2, 1, 0]
+      ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+      team: "knights-and-mages"
+    # mobile id 146 (DFU MobileTypes.Knight_CityWatch)
+    - id: 146
+      behaviour: "guard"
+      affinity: "human"
+      male-texture: 399
+      female-texture: 399
+      corpse-texture: [380, 1]
+      has-idle: true
+      has-ranged-attack1: false
+      has-ranged-attack2: false
+      can-open-doors: true
+      parry-sounds: true
+      casts-magic: false
+      move-sound: 243
+      bark-sound: 456
+      attack-sound: 245
+      map-chance: 0
+      attack-frames: [0, 1, -1, 2, 3, 4]
+      team: "city-watch"

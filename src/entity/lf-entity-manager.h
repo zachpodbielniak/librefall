@@ -55,8 +55,17 @@ G_DECLARE_FINAL_TYPE(LfEntityManager, lf_entity_manager, LF, ENTITY_MANAGER, GOb
  * lf_entity_manager_translate().  Without a catalog (no MONSTER.BSA) no
  * enemy spawns and everything else still works.
  *
+ * It also turns the player's falls (%LF_HOOK_PLAYER_LANDED "damage")
+ * and RDB trap actions (%LF_HOOK_ACTION_TRIGGERED of hurt21 .. hurt25,
+ * Daggerfall Unity's DrainHealth21 / DrainHealth) into lf_entity_damage()
+ * of the player (sources %LF_DAMAGE_SOURCE_FALL and
+ * %LF_DAMAGE_SOURCE_ACTION).
+ *
  * Signals: #LfEntityManager::entity-added (#LfEntity),
- * #LfEntityManager::entity-removed (#LfEntity).
+ * #LfEntityManager::entity-removed (#LfEntity),
+ * #LfEntityManager::sound (clip int, x, y, z doubles): an enemy asks for
+ * a DAGGER.SND clip at its feet (bark, attack); the session forwards it
+ * to lf_session_play_sound().
  */
 
 /**

@@ -12,6 +12,8 @@
 
 #include "librefall.h"
 
+#include <libregnum.h>
+#include <yaml-glib.h>
 #include <math.h>
 #include <string.h>
 
@@ -1340,6 +1342,294 @@ test_quests(void)
 	}
 }
 
+
+/* ===================================================================== */
+/* M3, U3.3: entities and enemies on real data                            */
+/* ===================================================================== */
+
+/*
+ * yaml_to_variant:
+ * The GVariant shape LfTables gives a YAML node (mappings a{sv},
+ * sequences av, integers x, floats d, booleans b, strings s), so the
+ * repository's data/tables can feed lf_enemy_catalog_new_from_data()
+ * here whatever state the table loader is in.
+ */
+static GVariant *
+yaml_to_variant(YamlNode *node)
+{
+	GVariantBuilder builder;
+	const gchar *text;
+	gint64 number;
+	gdouble real;
+	gchar *end;
+	guint i;
+
+	switch (yaml_node_get_node_type(node)) {
+	case YAML_NODE_MAPPING: {
+		YamlMapping *mapping;
+
+		mapping = yaml_node_get_mapping(node);
+		g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
+		for (i = 0; i < yaml_mapping_get_size(mapping); i++)
+			g_variant_builder_add(&builder, "{sv}", yaml_mapping_get_key(mapping, i),
+			                      yaml_to_variant(yaml_mapping_get_value(mapping, i)));
+		return g_variant_builder_end(&builder);
+	}
+	case YAML_NODE_SEQUENCE: {
+		YamlSequence *sequence;
+
+		sequence = yaml_node_get_sequence(node);
+		g_variant_builder_init(&builder, G_VARIANT_TYPE("av"));
+		for (i = 0; i < yaml_sequence_get_length(sequence); i++)
+			g_variant_builder_add(&builder, "v",
+			                      yaml_to_variant(yaml_sequence_get_element(sequence, i)));
+		return g_variant_builder_end(&builder);
+	}
+	case YAML_NODE_SCALAR:
+		text = yaml_node_get_scalar(node);
+		if (g_strcmp0(text, "true") == 0 || g_strcmp0(text, "false") == 0)
+			return g_variant_new_boolean(g_strcmp0(text, "true") == 0);
+		if (g_ascii_string_to_signed(text, 10, G_MININT64, G_MAXINT64, &number, NULL))
+			return g_variant_new_int64(number);
+		real = g_ascii_strtod(text, &end);
+		if (end != text && *end == '\0')
+			return g_variant_new_double(real);
+		return g_variant_new_string(text);
+	case YAML_NODE_NULL:
+	default:
+		return g_variant_new_maybe(G_VARIANT_TYPE_VARIANT, NULL);
+	}
+}
+
+/* the `data` node of data/tables/@name.yaml of this source tree */
+static GVariant *
+repository_table(const gchar *name)
+{
+	g_autoptr(YamlParser) parser = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *file = NULL;
+	g_autofree gchar *path = NULL;
+	YamlMapping *root;
+
+	dir = g_path_get_dirname(__FILE__);
+	file = g_strconcat(name, ".yaml", NULL);
+	path = g_build_filename(dir, "..", "..", "data", "tables", file, NULL);
+	parser = yaml_parser_new();
+	if (!yaml_parser_load_from_file(parser, path, &error))
+		g_error("%s: %s", path, error->message);
+	root = yaml_node_get_mapping(yaml_parser_get_root(parser));
+	g_assert_nonnull(root);
+	return g_variant_ref_sink(yaml_to_variant(yaml_mapping_get_member(root, "data")));
+}
+
+/*
+ * arena2_catalog:
+ * The enemy catalog of the repository tables with the user's
+ * MONSTER.BSA and CLASS*.CFG where their readers can read them.
+ */
+static LfEnemyCatalog *
+arena2_catalog(World *w)
+{
+	g_autoptr(GVariant) enemies = NULL;
+	g_autoptr(GVariant) encounters = NULL;
+	g_autoptr(LfMonsterFile) monsters = NULL;
+	g_autoptr(GPtrArray) classes = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *monster_path = NULL;
+	LfEnemyCatalog *catalog;
+
+	enemies = repository_table("enemies");
+	encounters = repository_table("encounters");
+	monster_path = data_path("MONSTER.BSA");
+	if (monster_path != NULL)
+		monsters = lf_monster_file_new_from_file(monster_path, NULL);
+	classes = lf_class_file_load_classes(w->vfs, NULL);
+	catalog = lf_enemy_catalog_new_from_data(enemies, encounters, monsters, classes, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_enemy_catalog_get_count(catalog), ==, 61);
+	return catalog;
+}
+
+/*
+ * Privateer's Hold: entering the dungeon spawns its RDB enemies; every
+ * enemy has a sprite archive in the user's data (its records, frame
+ * counts and sizes load, its front view and corpse textures decode),
+ * walkers stand on the floor, and a few seconds of AI keep them inside
+ * the dungeon.
+ */
+static void
+test_entities_privateers_hold(void)
+{
+	World w = { NULL, NULL, NULL, NULL, NULL };
+	g_autoptr(LfEnemyCatalog) catalog = NULL;
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfWorldTime) clock = NULL;
+	g_autoptr(LfWorld) world = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	g_autoptr(LfEntityManager) manager = NULL;
+	g_autoptr(LfPlayer) player = NULL;
+	g_autoptr(LfLocation) location = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GString) names = NULL;
+	LfArrivalPoint arrival;
+	guint fixed;
+	guint random_markers;
+	guint count;
+	guint i;
+	guint r;
+	guint l;
+
+	if (!world_open(&w))
+		return;
+	catalog = arena2_catalog(&w);
+	config = lf_config_new();
+	clock = lf_world_time_new();
+	world = lf_world_new(config, w.hooks, w.assets, w.maps, w.blocks, NULL, clock);
+	random = lf_random_new(1);
+	manager = lf_entity_manager_new(config, w.hooks, world, catalog, random);
+	player = lf_player_new("Tester", NULL);
+	lf_entity_manager_set_player(manager, player);
+
+	g_assert_true(lf_maps_file_find_location(w.maps, NULL, "Privateer's Hold", &r, &l, &error));
+	location = lf_maps_file_get_location(w.maps, r, l, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_world_enter_dungeon(world, location, FALSE, &error));
+	g_assert_no_error(error);
+
+	/* --- the markers and what they placed --- */
+	fixed = 0;
+	random_markers = 0;
+	for (i = 0; i < lf_scene_get_spawn_count(lf_world_get_scene(world)); i++) {
+		const LfSceneSpawn *spawn;
+
+		spawn = lf_scene_get_spawn(lf_world_get_scene(world), i);
+		if (spawn->kind == LF_SPAWN_KIND_FIXED_ENEMY)
+			fixed++;
+		else if (spawn->kind == LF_SPAWN_KIND_RANDOM_ENEMY)
+			random_markers++;
+	}
+	count = lf_entity_manager_get_count(manager);
+	g_assert_cmpuint(count, >, 0);
+	g_assert_cmpuint(count, <=, fixed + random_markers);
+
+	/* --- every enemy's sprite is real data --- */
+	names = g_string_new(NULL);
+	for (i = 0; i < count; i++) {
+		LfEntity *entity;
+		LfMobileBillboard *billboard;
+		const LfMobileEnemy *definition;
+		guint width;
+		guint height;
+		gfloat feet[3];
+		gfloat ground;
+
+		entity = lf_entity_manager_get_entity(manager, i);
+		g_assert_true(LF_IS_ENEMY(entity));
+		billboard = lf_enemy_get_billboard(LF_ENEMY(entity));
+		definition = lf_enemy_get_definition(LF_ENEMY(entity));
+		if (lf_mobile_billboard_get_record_count(billboard) < 5)
+			g_error("%s (mobile %d): sprite archive %d has %u records", lf_entity_get_name(entity),
+			        definition->id, lf_mobile_billboard_get_archive(billboard),
+			        lf_mobile_billboard_get_record_count(billboard));
+		g_assert_true(lf_assets_get_texture_size(w.assets, (guint)lf_mobile_billboard_get_archive(billboard),
+		                                         0, &width, &height, &error));
+		g_assert_no_error(error);
+		g_assert_cmpuint(width * height, >, 0);
+		g_assert_true(lf_assets_get_texture_size(w.assets, (guint)definition->corpse_texture_archive,
+		                                         (guint)definition->corpse_texture_record,
+		                                         &width, &height, &error));
+		g_assert_no_error(error);
+		{
+			g_autoptr(GrlImage) image = NULL;
+
+			image = lf_assets_load_texture_image(w.assets,
+			                                     (guint)lf_mobile_billboard_get_archive(billboard),
+			                                     0, 0, TRUE, &error);
+			g_assert_no_error(error);
+			g_assert_nonnull(image);
+		}
+
+		/* walkers stand on a floor */
+		lf_entity_get_position(entity, feet);
+		if (definition->behaviour == LF_MOBILE_BEHAVIOUR_GENERAL) {
+			feet[1] += 0.1f;
+			g_assert_true(lf_collision_world_probe_ground(lf_world_get_collision(world), feet, 0.5f,
+			                                              &ground));
+		}
+		g_string_append_printf(names, "%s%s(%d)", i > 0 ? ", " : "", lf_entity_get_name(entity),
+		                       definition->id);
+	}
+	g_test_message("Privateer's Hold: %u fixed + %u random markers, %u enemies: %s", fixed,
+	               random_markers, count, names->str);
+
+	/* --- a few seconds of AI with the player at the start --- */
+	g_assert_true(lf_world_get_arrival(world, &arrival));
+	lf_entity_set_position(LF_ENTITY(player), arrival.position);
+	for (i = 0; i < 5 * 60; i++)
+		lf_entity_manager_update(manager, 1.0f / 60.0f);
+	for (i = 0; i < count; i++) {
+		gfloat feet[3];
+
+		lf_entity_get_position(lf_entity_manager_get_entity(manager, i), feet);
+		g_assert_true(isfinite(feet[0]) && isfinite(feet[1]) && isfinite(feet[2]));
+		g_assert_cmpfloat(feet[1], >, arrival.position[1] - 200.0f);
+	}
+
+	/* --- saving and re-entering keeps the same enemies --- */
+	{
+		g_autoptr(GVariant) state = NULL;
+
+		lf_entity_die(lf_entity_manager_get_entity(manager, 0), NULL);
+		state = lf_entity_manager_save_state(manager);
+		g_assert_true(lf_world_enter_dungeon(world, location, FALSE, &error));
+		g_assert_no_error(error);
+		g_assert_cmpuint(lf_entity_manager_get_count(manager), ==, count);
+		g_assert_cmpuint(lf_entity_manager_get_alive_count(manager), ==, count - 1);
+		g_assert_true(lf_entity_manager_restore_state(manager, state, NULL, &error));
+		g_assert_no_error(error);
+		g_assert_cmpuint(lf_entity_manager_get_alive_count(manager), ==, count - 1);
+	}
+
+	g_clear_object(&manager);
+	world_close(&w);
+}
+
+/*
+ * The session's own catalog (built-in tables, MONSTER.BSA, CLASS*.CFG):
+ * once the M3 readers and tables have landed, a new game in Privateer's
+ * Hold has enemies.
+ */
+static void
+test_entities_session(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(GError) error = NULL;
+
+	if (require_arena2() == NULL)
+		return;
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 1, "debug-fixed-dt", 0.0166, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	if (lf_session_get_enemies(session) == NULL) {
+		g_test_skip("the session has no enemy catalog yet (M3 units U3.1/U3.2)");
+		return;
+	}
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_entity_manager_get_count(lf_session_get_entities(session)), >, 0);
+	g_assert_true(lf_session_run_headless(session, 120, &error));
+	g_assert_no_error(error);
+}
+
 gint
 main(
 	gint    argc,
@@ -1377,6 +1667,10 @@ main(
 	g_test_add_func("/arena2/session/new-game", test_session_new_game);
 	g_test_add_func("/arena2/ui/classic-skin", test_ui_classic_skin);
 	g_test_add_func("/arena2/quests", test_quests);
+
+	/* M3, U3.3 */
+	g_test_add_func("/arena2/entities/privateers-hold", test_entities_privateers_hold);
+	g_test_add_func("/arena2/entities/session", test_entities_session);
 
 	return g_test_run();
 }
