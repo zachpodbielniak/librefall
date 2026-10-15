@@ -70,21 +70,54 @@ lf_tm_career_record(const LfTmCareer *career);
 GBytes *
 lf_tm_monster_bsa(guint n_monsters);
 
+/* the name of item record 0: the signature LfItemsFile's scan looks for */
+#define LF_TM_FALL_EXE_SIGNATURE "Ruby"
+
 /*
  * lf_tm_fall_exe:
- * A fake FALL.EXE: LF_TM_FALL_EXE_ITEMS_OFFSET filler bytes, 288 item
- * records of 48 bytes ("TestItem000" .., weight 4 quarter-kilograms,
- * 100 hit points, price 10 + index, world/player textures 0) and 256
- * bytes of trailing filler.  U3.1 adjusts the records so the signature
- * scan and the structural validation accept them.
+ * A fake FALL.EXE: LF_TM_FALL_EXE_ITEMS_OFFSET zero bytes, 288 item
+ * records of 48 bytes and 256 bytes of trailing zeros.  Record 0 is
+ * named LF_TM_FALL_EXE_SIGNATURE, record i > 0 "TestItemNNN"; every
+ * record weighs 4 quarter-kilograms (1 kg), has 100 hit points, price
+ * 10 + i, rarity 1, the one-handed property on even records, world
+ * texture archive 200 record i % 128, inventory texture archive i / 128
+ * record i % 128.  It passes LfItemsFile's signature scan with version
+ * LF_ITEMS_FILE_VERSION_SCANNED.
  */
 GBytes *
 lf_tm_fall_exe(void);
 
+/* variants of lf_tm_fall_exe() for the reader's failure paths */
+typedef enum {
+	LF_TM_FALL_EXE_GOOD,           /* = lf_tm_fall_exe() */
+	LF_TM_FALL_EXE_DECOY,          /* + stray signature strings in the filler */
+	LF_TM_FALL_EXE_NO_TABLE,       /* the table is zeros: no candidate */
+	LF_TM_FALL_EXE_BROKEN_RECORD,  /* record 200 has a negative price */
+	LF_TM_FALL_EXE_TRUNCATED,      /* the file ends after 100 records */
+	LF_TM_FALL_EXE_TWO_TABLES      /* a second valid table: ambiguous */
+} LfTmFallExe;
+
+GBytes *
+lf_tm_fall_exe_variant(LfTmFallExe variant);
+
+/*
+ * lf_tm_classes_dat:
+ * A synthetic CLASSES.DAT: header byte n is class n for n < 16 and
+ * classes 2 and 1 for n = 16, 17 (bytes 4 .. 17 carry 0xa0 in the high
+ * nibble, which readers must mask), then the 66 answer triples (warrior,
+ * rogue, mage) in the order warrior = 10 .. 0, rogue = 0 .. 10 -
+ * warrior.  Triple t uses header byte t / 4: (10, 0, 0) is triple 0
+ * (class 0), (0, 0, 10) triple 55 (class 13), (0, 10, 0) the last
+ * triple, 65 (header byte 16: class 2).
+ */
+GBytes *
+lf_tm_classes_dat(void);
+
 /*
  * lf_tm_add_m3_data:
  * Writes CLASS00.CFG .. CLASS18.CFG (class LF_TM_QUICK_CLASS_INDEX named
- * LF_TM_QUICK_CLASS, the others "TestClassNN"), MONSTER.BSA with
+ * LF_TM_QUICK_CLASS, the others "TestClassNN"), CLASSES.DAT
+ * (lf_tm_classes_dat()), MONSTER.BSA with
  * LF_TM_MONSTER_COUNT monsters into @arena2 and FALL.EXE into its parent
  * directory.
  */

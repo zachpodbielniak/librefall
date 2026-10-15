@@ -16,5 +16,8 @@
 - [[file:flats.org][flats.org]]: FLATS.CFG flat definitions
 - [[file:qbn.org][qbn.org]]: *.QBN compiled quest logic (sections, records, the action opcode table)
 - [[file:qrc.org][qrc.org]]: *.QRC compiled quest text
+- [[file:class.org][class.org]]: CLASSnn.CFG / ENEMYnnn.CFG career records and the CLASSES.DAT questionnaire table
+- [[file:monster.org][monster.org]]: MONSTER.BSA monster careers
+- [[file:items.org][items.org]]: FALL.EXE item templates and the version detection
 
 More pages are added as each reader lands (milestone 1, phase 2).

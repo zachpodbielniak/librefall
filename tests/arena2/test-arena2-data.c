@@ -11,6 +11,7 @@
  */
 
 #include "librefall.h"
+#include "formats/lf-items-file-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -1340,6 +1341,214 @@ test_quests(void)
 	}
 }
 
+/* ------------------------------------------------------------------ */
+/* M3 (U3.1): CLASS*.CFG, CLASSES.DAT, MONSTER.BSA, FALL.EXE              */
+
+/*
+ * The FALL.EXE releases data/tables/fall-exe-versions.yaml lists (U3.1
+ * measured them): the SHA-256 identifies the file, the offset is where
+ * its item table starts whichever detection step found it.
+ */
+static const struct {
+	const gchar *name;
+	const gchar *sha256;
+	gint64       offset;
+} m3_known_fall_exe[] = {
+	{ "1.07.213", "0c89487dc2e08f5a811c548d509d873fc7c868c6ab5b191cdca087ccff4c1bea", 1796138 },
+	{ "1.0-cd", "ee37d9e5ab6fdf052b6968c52e03e4149bbfe51a199613fb5e837f48cb062b53", 1769726 },
+};
+
+/* every class decodes; CLASSES.DAT answers every finished questionnaire */
+static void
+test_m3_classes(void)
+{
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(GPtrArray) classes = NULL;
+	g_autoptr(GBytes) questionnaire = NULL;
+	g_autoptr(GError) error = NULL;
+	guint warrior;
+	guint rogue;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	vfs = lf_vfs_new(arena2);
+	classes = lf_class_file_load_classes(vfs, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(classes->len, ==, LF_CLASS_FILE_CLASS_COUNT);
+	for (i = 0; i < classes->len; i++) {
+		const LfCareer *career;
+
+		career = (const LfCareer *)g_ptr_array_index(classes, i);
+		g_assert_nonnull(career);
+		g_assert_cmpuint(strlen(career->name), >, 0);
+		g_assert_cmpint(career->hit_points_per_level, >, 0);
+		g_assert_cmpfloat(career->advancement_multiplier, >=, 0.3);
+		g_assert_cmpfloat(career->advancement_multiplier, <=, 3.0);
+		g_assert_cmpint(lf_class_file_find_class(classes, career->name), <=, (gint)i);
+	}
+
+	/* the classic questionnaire: all warrior / all mage answers */
+	questionnaire = lf_vfs_map_arena2(vfs, "CLASSES.DAT", &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_class_file_questionnaire_class(questionnaire, 10, 0, 0, NULL), ==, 17);
+	g_assert_cmpint(lf_class_file_questionnaire_class(questionnaire, 0, 0, 10, NULL), ==, 0);
+	for (warrior = 0; warrior <= 10; warrior++) {
+		for (rogue = 0; rogue + warrior <= 10; rogue++) {
+			gint result;
+
+			result = lf_class_file_questionnaire_class(questionnaire, warrior, rogue,
+			                                           10 - warrior - rogue, &error);
+			g_assert_no_error(error);
+			g_assert_nonnull(g_ptr_array_index(classes, (guint)result));
+		}
+	}
+}
+
+/* all 43 monster careers decode (ids 0 .. 42), every record is listed */
+static void
+test_m3_monsters(void)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(LfMonsterFile) monsters = NULL;
+	g_autoptr(GError) error = NULL;
+	guint careers;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	path = data_path("MONSTER.BSA");
+	g_assert_nonnull(path);
+	monsters = lf_monster_file_new_from_file(path, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_monster_file_get_count(monsters), >, LF_MONSTER_FILE_MONSTER_COUNT);
+
+	careers = 0;
+	for (i = 0; i < LF_MONSTER_FILE_MONSTER_COUNT; i++) {
+		g_autoptr(LfCareer) career = NULL;
+
+		g_assert_true(lf_monster_file_has_monster(monsters, i));
+		career = lf_monster_file_get_career(monsters, i, &error);
+		if (error != NULL)
+			g_printerr("# ENEMY%03u.CFG: %s\n", i, error->message);
+		g_assert_no_error(error);
+		g_assert_cmpuint(strlen(career->name), >, 0);
+		g_assert_cmpint(career->hit_points_per_level, >, 0);
+		careers++;
+	}
+	g_assert_cmpuint(careers, ==, LF_MONSTER_FILE_MONSTER_COUNT);
+	g_assert_false(lf_monster_file_has_monster(monsters, LF_MONSTER_FILE_MONSTER_COUNT));
+}
+
+/* checks one FALL.EXE: 288 templates and the version detection */
+static void
+check_fall_exe(const gchar *path)
+{
+	g_autoptr(LfItemsFile) items = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *version;
+	const gchar *sha256;
+	gboolean known;
+	gboolean tables;
+	guint i;
+
+	items = lf_items_file_new_from_file(path, &error);
+	if (error != NULL)
+		g_printerr("# %s: %s\n", path, error->message);
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_items_file_get_count(items), ==, LF_ITEMS_FILE_ITEM_COUNT);
+	for (i = 0; i < LF_ITEMS_FILE_ITEM_COUNT; i++) {
+		const LfItemTemplate *t;
+
+		t = lf_items_file_get_template(items, i);
+		g_assert_cmpint(t->index, ==, (gint)i);
+		g_assert_cmpuint(strlen(t->name), >, 0);
+		g_assert_cmpfloat(t->base_weight, >=, 0.0);
+		g_assert_cmpint(t->base_price, >=, 0);
+	}
+
+	version = lf_items_file_get_version(items);
+	sha256 = lf_items_file_get_sha256(items);
+	tables = lf_tables_has_table(lf_tables_get_default(), "fall-exe-versions");
+	g_test_message("%s: version %s, offset %" G_GINT64_FORMAT ", sha256 %s",
+	               path, version, lf_items_file_get_offset(items), sha256);
+	known = FALSE;
+	for (i = 0; i < G_N_ELEMENTS(m3_known_fall_exe); i++) {
+		if (g_strcmp0(sha256, m3_known_fall_exe[i].sha256) != 0)
+			continue;
+		known = TRUE;
+		g_assert_cmpint(lf_items_file_get_offset(items), ==, m3_known_fall_exe[i].offset);
+		/* the version table answers once LfTables loads it (U3.2) */
+		g_assert_cmpstr(version, ==, tables ? m3_known_fall_exe[i].name
+		                                    : LF_ITEMS_FILE_VERSION_SCANNED);
+	}
+	if (!known) {
+		g_test_message("%s is not in fall-exe-versions.yaml (found by the scan)", path);
+		return;
+	}
+
+	/* step 1 on its own: the rows of fall-exe-versions.yaml as GVariant */
+	{
+		g_autoptr(GMappedFile) mapped = NULL;
+		g_autoptr(GBytes) bytes = NULL;
+		g_autoptr(GVariant) versions = NULL;
+		g_autoptr(LfItemsFile) by_table = NULL;
+		GVariantBuilder list;
+
+		mapped = g_mapped_file_new(path, FALSE, &error);
+		g_assert_no_error(error);
+		bytes = g_mapped_file_get_bytes(mapped);
+		g_variant_builder_init(&list, G_VARIANT_TYPE("av"));
+		for (i = 0; i < G_N_ELEMENTS(m3_known_fall_exe); i++) {
+			GVariantBuilder row;
+			gint64 size;
+
+			/* each row's size is the size of the file it was measured on */
+			size = g_strcmp0(sha256, m3_known_fall_exe[i].sha256) == 0
+			       ? (gint64)g_bytes_get_size(bytes) : -1;
+			g_variant_builder_init(&row, G_VARIANT_TYPE_VARDICT);
+			g_variant_builder_add(&row, "{sv}", "name", g_variant_new_string(m3_known_fall_exe[i].name));
+			g_variant_builder_add(&row, "{sv}", "size", g_variant_new_int64(size));
+			g_variant_builder_add(&row, "{sv}", "sha256", g_variant_new_string(m3_known_fall_exe[i].sha256));
+			g_variant_builder_add(&row, "{sv}", "offset", g_variant_new_int64(m3_known_fall_exe[i].offset));
+			g_variant_builder_add(&list, "v", g_variant_builder_end(&row));
+		}
+		versions = g_variant_ref_sink(g_variant_builder_end(&list));
+		by_table = lf_items_file_new_from_bytes_with_versions(bytes, versions, &error);
+		g_assert_no_error(error);
+		g_assert_true(g_strcmp0(lf_items_file_get_version(by_table), LF_ITEMS_FILE_VERSION_SCANNED) != 0);
+		g_assert_cmpint(lf_items_file_get_offset(by_table), ==, lf_items_file_get_offset(items));
+		for (i = 0; i < LF_ITEMS_FILE_ITEM_COUNT; i++)
+			g_assert_cmpstr(lf_items_file_get_template(by_table, i)->name, ==,
+			                lf_items_file_get_template(items, i)->name);
+	}
+}
+
+/* FALL.EXE beside the autodetected ARENA2, and the other copies of the install */
+static void
+test_m3_items(void)
+{
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *dagger = NULL;
+	g_autofree gchar *df = NULL;
+	g_autofree gchar *cd = NULL;
+
+	if (require_arena2() == NULL)
+		return;
+	vfs = lf_vfs_new(arena2);
+	path = lf_items_file_find(vfs);
+	g_assert_nonnull(path);
+	check_fall_exe(path);
+
+	/* Steam ships the CD image too: DF/DFCD/DAGGER/FALL.EXE */
+	dagger = g_path_get_dirname(arena2);
+	df = g_path_get_dirname(dagger);
+	cd = lf_fs_resolve_ci(df, "DFCD/DAGGER/FALL.EXE");
+	if (cd != NULL && g_strcmp0(cd, path) != 0)
+		check_fall_exe(cd);
+}
+
 gint
 main(
 	gint    argc,
@@ -1377,6 +1586,9 @@ main(
 	g_test_add_func("/arena2/session/new-game", test_session_new_game);
 	g_test_add_func("/arena2/ui/classic-skin", test_ui_classic_skin);
 	g_test_add_func("/arena2/quests", test_quests);
+	g_test_add_func("/arena2/m3/classes", test_m3_classes);
+	g_test_add_func("/arena2/m3/monsters", test_m3_monsters);
+	g_test_add_func("/arena2/m3/items", test_m3_items);
 
 	return g_test_run();
 }

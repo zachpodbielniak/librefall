@@ -139,9 +139,10 @@ G_DECLARE_FINAL_TYPE(LfItemsFile, lf_items_file, LF, ITEMS_FILE, GObject)
  *    (`data/tables/fall-exe-versions.yaml`: size, digest, name, offset);
  * 2. otherwise scans for the table's signature (the "Ruby" record, as
  *    Daggerfall Unity does) and accepts a candidate only when all
- *    templates pass structural validation (printable NUL-padded names,
- *    weights, prices and texture indices in range, the known group
- *    layout) and exactly one candidate passes;
+ *    templates pass structural validation (NUL-padded names of 1 .. 23
+ *    characters without control characters, weights in range, no
+ *    negative price, capacity, enchantment points or inventory texture,
+ *    no undefined property bits) and exactly one candidate passes;
  * 3. otherwise fails with %LF_ERROR_UNKNOWN_VERSION.  It never guesses.
  */
 

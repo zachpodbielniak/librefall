@@ -1,0 +1,127 @@
+#+title: Career records (CLASSnn.CFG, ENEMYnnn.CFG) and CLASSES.DAT
+#+description: The 74-byte career record, LfCareer / LfClassFile, and the character creation questionnaire table
+#+authors: Zach Podbielniak
+#+categories: librefall formats m3
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+A /career/ is the statistical description of a character class or a monster: base attributes, skills, tolerances, weapon proficiencies, special abilities, hit points per level and the skill advancement multiplier.  Daggerfall stores every career in the same 74-byte record:
+
+| File                         | Content                                         | librefall reader                                      |
+|------------------------------+-------------------------------------------------+-------------------------------------------------------|
+| =ARENA2/CLASS00.CFG= .. =CLASS18.CFG= | one player class each (18 = the city watch's Knight) | =LfClassFile=, =lf_class_file_load_classes()=        |
+| =ENEMY000.CFG= .. =ENEMY042.CFG= inside =MONSTER.BSA= | one monster each (see [[file:monster.org][monster.org]]) | =LfMonsterFile= |
+| =ARENA2/CLASSES.DAT=         | questionnaire results: answers to suggested class | =lf_class_file_questionnaire_class()=               |
+
+The decoded record is the reference-counted boxed =LfCareer= (=src/formats/lf-class-file.h=), Daggerfall Unity's =DFCareer=.  The layout and the bitfield decoding are ported from DFU's =ClassFile.cs= and =DFCareer.cs= (MIT; see [[file:../licenses.org][licenses.org]]).
+
+* Record layout
+
+All values little-endian.
+
+| Offset | Size | Field                                   | Decoded into                                                   |
+|--------+------+-----------------------------------------+----------------------------------------------------------------|
+|      0 |    1 | resistance flags                        | =tolerances[]= (one bit per =LfResistance=)                    |
+|      1 |    1 | immunity flags                          | =tolerances[]=                                                 |
+|      2 |    1 | low tolerance flags                     | =tolerances[]=                                                 |
+|      3 |    1 | critical weakness flags                 | =tolerances[]=                                                 |
+|      4 |    2 | ability flags and spell points          | talents, magery, spell point multiplier (below)               |
+|      6 |    1 | rapid healing flags                     | =rapid_healing= (DFU =RapidHealingFlags=)                      |
+|      7 |    1 | regeneration flags                      | =regeneration= (DFU =RegenerationFlags=)                       |
+|      8 |    1 | unknown (0; the Ranger class has 8)     | =raw[8]= only                                                  |
+|      9 |    1 | spell absorption flags                  | =spell_absorption=                                             |
+|     10 |    1 | attack modifier flags                   | the four =*_attack_modifier= fields                            |
+|     11 |    2 | forbidden materials                     | =forbidden_materials= (DFU =MaterialFlags=)                    |
+|     13 |    3 | weapon / armor / shield bytes =a b c=   | value =(a << 16) \vert (c << 8) \vert b= (below)               |
+|     16 |    3 | primary skills                          | =primary_skills[3]=                                            |
+|     19 |    3 | major skills                            | =major_skills[3]=                                              |
+|     22 |    6 | minor skills                            | =minor_skills[6]=                                              |
+|     28 |   16 | name, NUL-terminated (rest ignored)     | =name= (UTF-8)                                                 |
+|     44 |    8 | unknown (always 0)                      | =raw[44..51]= only                                             |
+|     52 |    2 | hit points per level                    | =hit_points_per_level= (monsters: number of 1d8 rolls)         |
+|     54 |    4 | advancement multiplier, 16.16 fixed     | =advancement_multiplier=, rounded to 2 decimals                |
+|     58 |   16 | 8 × u16 attributes                      | =attributes[]= in =LfAttribute= order (STR INT WIL AGI END PER SPD LUC) |
+
+=raw[74]= keeps the undecoded record for round trips and research.
+
+** The ability / spell point field (offset 4)
+
+| Bits          | Meaning                                                              |
+|---------------+----------------------------------------------------------------------|
+| =0x0001=      | acute hearing                                                        |
+| =0x0002=      | athleticism                                                          |
+| =0x0004=      | adrenaline rush                                                      |
+| =0x0008=      | spell points do not regenerate                                       |
+| =0x0010=      | damage from sunlight                                                 |
+| =0x0020=      | damage from holy places                                              |
+| =0x00c0=      | light powered magery (=>> 6=)                                        |
+| =0x0300=      | darkness powered magery (=>> 8=)                                     |
+| =0x1c00=      | spell point multiplier code (=>> 8=): 0 → ×3.0, 4 → ×2.0, 8 → ×1.75, 12 → ×1.5, 16 → ×1.0, 20 → ×0.5 |
+
+** The weapon / armor / shield field (offset 13)
+
+The three bytes are assembled as DFU does: =value = (a << 16) | (c << 8) | b=.
+
+| Bits of =value= | Meaning                                                          |
+|-----------------+------------------------------------------------------------------|
+| 0 .. 5          | forbidden proficiencies (=1 << LfProficiencyGroup=)              |
+| 6 .. 8          | forbidden armors (leather 1, chain 2, plate 4)                   |
+| 9 .. 12         | forbidden shields (buckler 1, round 2, kite 4, tower 8)          |
+| 16 .. 21        | expert proficiencies (=1 << LfProficiencyGroup=)                 |
+
+** Attack modifiers (offset 10)
+
+Low nibble: bonus against undead (=0x01=), daedra (=0x02=), humanoids (=0x04=), animals (=0x08=); high nibble: the matching phobia (=0x10= .. =0x80=).
+
+* Validation and the shipped data
+
+=lf_career_new_from_data()= reads the first 74 bytes (shorter input is =LF_ERROR_INVALID_DATA=).  It rejects what cannot be a career and nothing else:
+
+- an empty name, or a name with control characters;
+- a spell point multiplier code of 24 or 28 (DFU would silently read ×3.0; no shipped record uses them);
+- an advancement multiplier outside 0.3 .. 3.0 (the range of the classic class maker; the shipped records span 0.54 .. 1.15).
+
+The shipped files hold a few values Daggerfall Unity only tolerates.  The contract asked for out-of-range skills and conflicting tolerances to fail, but the real data has them, so librefall decodes them exactly as DFU resolves them and keeps the original bytes in =raw=:
+
+| Case                                         | Where it occurs                    | Decoded as                                                    |
+|----------------------------------------------+------------------------------------+---------------------------------------------------------------|
+| skill byte outside 0 .. 34                    | =CLASS18.CFG= (35), =ENEMY005.CFG= (40) | =LF_SKILL_NONE= (DFU keeps an invalid enum value that never matches a skill) |
+| one effect in several tolerance masks         | =ENEMY037.CFG= (poison immune and low tolerance) | first of resistant, immune, low tolerance, critical weakness (DFU =GetTolerance= order) |
+| a proficiency both forbidden and expert       | none shipped                       | forbidden (DFU =GetProficiency= order)                        |
+| bonus and phobia for the same enemy group     | none shipped                       | bonus (DFU =GetAttackModifier= order)                         |
+
+The advancement multiplier is rounded to two decimals half away from zero, as DFU's ="{0:0.00}"= formatting does (=0x12000= = 1.125 → 1.13).
+
+* LfClassFile
+
+- =lf_class_file_new_from_bytes()=: a CLASSnn.CFG is exactly one record; any other size is =LF_ERROR_INVALID_DATA=.
+- =lf_class_file_new_from_file()=: read failures are =LF_ERROR_IO=; decoding errors are prefixed with the file name.
+- =lf_class_file_load_classes(vfs)=: =CLASS00.CFG= .. =CLASS18.CFG= looked up case-insensitively in ARENA2; element n is class n and a missing file leaves a =NULL= hole.  One malformed file fails the whole call (a broken install is noticed, not half loaded); no class file at all is =LF_ERROR_NOT_FOUND=, which the session treats as "optional data missing".
+- =lf_class_file_find_class()=: the class number of a name, case-insensitive (=start.quick-class=).
+
+* CLASSES.DAT (questionnaire)
+
+The character creation questionnaire asks ten questions; each answer counts for the warrior, rogue or mage constellation.  =CLASSES.DAT= (216 bytes, =LF_CLASS_QUESTIONNAIRE_SIZE=) maps the final counts to the suggested class:
+
+| Offset   | Size   | Content                                                                 |
+|----------+--------+-------------------------------------------------------------------------|
+| 0        | 18     | class bytes; bytes 4 .. 17 only use the low nibble (FALL.EXE zeroes the high one) |
+| 18       | 66 × 3 | answer triples (warrior, rogue, mage), each adding up to 10            |
+
+=lf_class_file_questionnaire_class(dat, warrior, rogue, mage)= finds the first triple equal to the counts; triple /t/ selects class byte /t/ / 4 (DFU =GetHeaderIndex= / =GetClassIndex=).  No match (the counts do not add up to 10) is =LF_ERROR_NOT_FOUND=; a short file or a class byte beyond the 19 classes is =LF_ERROR_INVALID_DATA=.  With the shipped file, all-warrior answers suggest class 17 and all-mage answers class 0.  Character creation (a later milestone) uses it; =lf-dump class ARENA2= prints the whole table.
+
+* lf-dump
+
+#+begin_example
+lf-dump class ARENA2                 # one line per class + the questionnaire table
+lf-dump class ARENA2 --record 1      # every field of CLASS01.CFG
+lf-dump class ARENA2/CLASS18.CFG     # every field of one file, raw bytes in hex
+#+end_example
+
+* Tests
+
+- =tests/test-m3-readers.c= (hermetic): every field and bit of the record, the DFU priorities, the spell point codes, every rejection, the class directory with holes and broken files, the questionnaire (synthetic =lf_tm_classes_dat()=, high nibble masking, every finished questionnaire), the session loading =lf_tm_add_m3_data()=.
+- =tests/arena2/test-arena2-data.c= (=make test-arena2=, =/arena2/m3/classes=): all 19 shipped classes decode within range, and every one of the 66 questionnaire results names an existing class.

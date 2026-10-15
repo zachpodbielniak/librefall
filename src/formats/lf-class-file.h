@@ -151,8 +151,20 @@ lf_career_new(void);
  * @error: return location for a #GError
  *
  * Decodes one record exactly as Daggerfall Unity's `ClassFile.Load` and
- * `ClassFile.ReadCareer`.  Out-of-range skill numbers, tolerance or
- * proficiency combinations fail; nothing is clamped silently.
+ * `DFCareer.StructureData`.  Only the first %LF_CAREER_RECORD_SIZE bytes
+ * are read.  The record is rejected when it cannot be a career: a name
+ * that is empty or holds control characters, a spell point multiplier
+ * code that is not one of the six classic codes, or an advancement
+ * multiplier outside 0.3 .. 3.0.
+ *
+ * Values the shipped data really contains are decoded the way Daggerfall
+ * Unity resolves them, never "fixed": a tolerance flagged in several of
+ * the four tolerance masks takes the first of resistant, immune, low
+ * tolerance, critical weakness (ENEMY037.CFG has one); a proficiency both
+ * forbidden and expert is forbidden; a skill byte outside 0 .. 34
+ * (CLASS18.CFG and ENEMY005.CFG each have one) is %LF_SKILL_NONE.
+ * @raw always keeps the original bytes.  The advancement multiplier is
+ * rounded to two decimals as Daggerfall Unity does.
  *
  * Returns: (transfer full) (nullable): the career, or %NULL with
  *   %LF_ERROR_INVALID_DATA
@@ -222,8 +234,11 @@ G_DECLARE_FINAL_TYPE(LfClassFile, lf_class_file, LF, CLASS_FILE, GObject)
  * @bytes: the file contents
  * @error: return location for a #GError
  *
+ * A CLASSnn.CFG file is exactly one record: any other size fails.
+ *
  * Returns: (transfer full) (nullable): the class file, or %NULL with
- *   %LF_ERROR_INVALID_DATA (short or malformed)
+ *   %LF_ERROR_INVALID_DATA (wrong size, or a record
+ *   lf_career_new_from_data() rejects)
  */
 LfClassFile *
 lf_class_file_new_from_bytes(
@@ -287,6 +302,42 @@ gint
 lf_class_file_find_class(
 	GPtrArray   *classes,
 	const gchar *name
+);
+
+/**
+ * LF_CLASS_QUESTIONNAIRE_SIZE:
+ *
+ * Size of CLASSES.DAT, the result table of the character creation
+ * questionnaire: 18 class bytes followed by 66 answer triples.
+ */
+#define LF_CLASS_QUESTIONNAIRE_SIZE (216)
+
+/**
+ * lf_class_file_questionnaire_class:
+ * @classes_dat: the contents of CLASSES.DAT
+ * @warrior: answers that counted for the warrior constellation
+ * @rogue: answers that counted for the rogue constellation
+ * @mage: answers that counted for the mage constellation
+ * @error: return location for a #GError
+ *
+ * Maps the counts of the ten questionnaire answers to the class the
+ * questionnaire suggests, as Daggerfall Unity's
+ * `CreateCharClassQuestions` reads CLASSES.DAT: the first answer triple
+ * equal to (@warrior, @rogue, @mage) selects class byte `index / 4` (the
+ * high nibble of bytes 4 .. 17 is ignored, as FALL.EXE does).
+ *
+ * Returns: the class number (0 .. %LF_CLASS_FILE_CLASS_COUNT - 1), or -1
+ *   with %LF_ERROR_NOT_FOUND (no triple matches; the three counts of a
+ *   finished questionnaire add up to 10) or %LF_ERROR_INVALID_DATA (short
+ *   file, or a class byte out of range)
+ */
+gint
+lf_class_file_questionnaire_class(
+	GBytes  *classes_dat,
+	guint    warrior,
+	guint    rogue,
+	guint    mage,
+	GError **error
 );
 
 G_END_DECLS

@@ -3,12 +3,31 @@
 # Copyright (C) 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# M3 contract skeleton (U3.0); U3.1 (readers) fills the rows from
-# installs it verified.  Numbers only: file size, SHA-256 digest and the
-# offset of the item template table.  See docs/formats/items.org.
+# Step 1 of LfItemsFile's version detection: a FALL.EXE whose size and
+# SHA-256 match a row is read at that row's offset (the 288 item
+# templates still have to pass the structural validation).  Numbers
+# only: file size, SHA-256 digest and the offset of the item template
+# table, measured by U3.1 from the user's own installs.  A FALL.EXE not
+# listed here falls back to the validated signature scan.  See
+# docs/formats/items.org for how to add a row (lf-dump items prints all
+# three numbers).
+#
+# Rows:
+#   1.07.213  Steam "DF/DAGGER/FALL.EXE": the patched release
+#             (banner "v1.07", patch notes 1.07.213)
+#   1.0-cd    Steam "DF/DFCD/DAGGER/FALL.EXE": the unpatched CD image
+#             (banner "v1.0")
 provenance:
   source: "measured from user-owned FALL.EXE files (size, SHA-256, item table offset)"
   license: "AGPL-3.0-or-later (librefall); contains no game data"
   notes: "an unknown FALL.EXE falls back to the validated signature scan"
 data:
-  versions: []
+  versions:
+    - name: "1.07.213"
+      size: 1864183
+      sha256: "0c89487dc2e08f5a811c548d509d873fc7c868c6ab5b191cdca087ccff4c1bea"
+      offset: 1796138
+    - name: "1.0-cd"
+      size: 1837675
+      sha256: "ee37d9e5ab6fdf052b6968c52e03e4149bbfe51a199613fb5e837f48cb062b53"
+      offset: 1769726
