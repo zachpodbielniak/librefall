@@ -44,6 +44,35 @@ GBytes *lf_tw_bsa_numbers(guint n, const guint32 *ids, GBytes * const *records);
 void lf_tw_img_header(GByteArray *b, gint16 x, gint16 y, gint16 w, gint16 h,
                       guint16 compression, guint16 data_length);
 
+/* media: MIDI variable-length quantity (most significant group first) */
+void lf_tw_vlq(GByteArray *b, guint32 v);
+
+/*
+ * media: VID header plus the mandatory palette block; palette entry i
+ * is (i & 63, (i >> 1) & 63, (i >> 2) & 63) in 6-bit units
+ */
+void lf_tw_vid_header(GByteArray *b, guint16 frames, guint16 width, guint16 height,
+                      guint16 delay);
+
+/* media: 128-byte FLC header (type 0xAF12, 8-bit, frame 1 at 128) */
+void lf_tw_flc_header(GByteArray *b, guint16 frames, guint16 width, guint16 height,
+                      guint32 speed_ms);
+
+/*
+ * media: FLC frames and chunks; *_begin writes the header with a zero
+ * size and returns its offset, *_end back-patches the size
+ */
+gsize lf_tw_flc_frame_begin(GByteArray *b, guint16 type, guint16 chunks);
+gsize lf_tw_flc_chunk_begin(GByteArray *b, guint16 type);
+void lf_tw_flc_end(GByteArray *b, gsize offset);
+
+/*
+ * media: an HMI song with @tps ticks per second and one track per
+ * entry of @tracks (raw event bytes, end of track included), laid out
+ * like Daggerfall's (183-byte track headers, 16-byte trailer)
+ */
+GBytes *lf_tw_hmi_song(guint16 tps, guint n, GBytes * const *tracks);
+
 G_END_DECLS
 
 #endif /* LF_TEST_WRITER_H */

@@ -148,3 +148,126 @@ lf_tw_img_header(GByteArray *b, gint16 x, gint16 y, gint16 w, gint16 h,
 	lf_tw_u16(b, compression);
 	lf_tw_u16(b, data_length);
 }
+
+/* --- media (VID, FLC, HMI) --- */
+
+void
+lf_tw_vlq(GByteArray *b, guint32 v)
+{
+	guint8 d[5];
+	gint n;
+
+	n = 0;
+	d[n++] = (guint8)(v & 0x7f);
+	v >>= 7;
+	while (v > 0) {
+		d[n++] = (guint8)((v & 0x7f) | 0x80);
+		v >>= 7;
+	}
+	while (n > 0)
+		lf_tw_u8(b, d[--n]);
+}
+
+void
+lf_tw_vid_header(GByteArray *b, guint16 frames, guint16 width, guint16 height,
+                 guint16 delay)
+{
+	guint i;
+
+	lf_tw_bytes(b, "VID", 3);
+	lf_tw_u16(b, 512);
+	lf_tw_u16(b, frames);
+	lf_tw_u16(b, width);
+	lf_tw_u16(b, height);
+	lf_tw_u16(b, delay);
+	lf_tw_u16(b, 14);
+	lf_tw_u8(b, 2);
+	for (i = 0; i < 256; i++) {
+		lf_tw_u8(b, (guint8)(i & 63));
+		lf_tw_u8(b, (guint8)((i >> 1) & 63));
+		lf_tw_u8(b, (guint8)((i >> 2) & 63));
+	}
+}
+
+void
+lf_tw_flc_header(GByteArray *b, guint16 frames, guint16 width, guint16 height,
+                 guint32 speed_ms)
+{
+	gsize start;
+
+	start = b->len;
+	lf_tw_u32(b, 0);
+	lf_tw_u16(b, 0xAF12);
+	lf_tw_u16(b, frames);
+	lf_tw_u16(b, width);
+	lf_tw_u16(b, height);
+	lf_tw_u16(b, 8);
+	lf_tw_u16(b, 3);
+	lf_tw_u32(b, speed_ms);
+	lf_tw_zeros(b, 80 - (b->len - start));
+	lf_tw_u32(b, 128);
+	lf_tw_u32(b, 0);
+	lf_tw_zeros(b, 128 - (b->len - start));
+}
+
+gsize
+lf_tw_flc_frame_begin(GByteArray *b, guint16 type, guint16 chunks)
+{
+	gsize offset;
+
+	offset = b->len;
+	lf_tw_u32(b, 0);
+	lf_tw_u16(b, type);
+	lf_tw_u16(b, chunks);
+	lf_tw_zeros(b, 8);
+	return offset;
+}
+
+gsize
+lf_tw_flc_chunk_begin(GByteArray *b, guint16 type)
+{
+	gsize offset;
+
+	offset = b->len;
+	lf_tw_u32(b, 0);
+	lf_tw_u16(b, type);
+	return offset;
+}
+
+void
+lf_tw_flc_end(GByteArray *b, gsize offset)
+{
+	lf_tw_patch_u32(b, offset, (guint32)(b->len - offset));
+}
+
+#define TW_HMI_TRACK_TABLE   (0x172)
+#define TW_HMI_TRACK_HEADER  (0xB7)
+
+GBytes *
+lf_tw_hmi_song(guint16 tps, guint n, GBytes * const *tracks)
+{
+	GByteArray *b;
+	gsize table;
+	guint i;
+
+	b = g_byte_array_new();
+	lf_tw_fixed(b, "HMI-MIDISONG061595", 0xD4);
+	lf_tw_u16(b, tps);
+	lf_tw_zeros(b, 0xE4 - b->len);
+	lf_tw_u16(b, (guint16)n);
+	lf_tw_zeros(b, TW_HMI_TRACK_TABLE - b->len);
+	table = b->len;
+	lf_tw_zeros(b, 4 * (gsize)n);
+	for (i = 0; i < n; i++) {
+		gsize start;
+
+		start = b->len;
+		lf_tw_patch_u32(b, table + 4 * (gsize)i, (guint32)start);
+		lf_tw_fixed(b, "HMI-MIDITRACK", 0x57);
+		lf_tw_u32(b, TW_HMI_TRACK_HEADER);
+		lf_tw_zeros(b, TW_HMI_TRACK_HEADER - (b->len - start));
+		lf_tw_bytes(b, g_bytes_get_data(tracks[i], NULL), g_bytes_get_size(tracks[i]));
+	}
+	lf_tw_zeros(b, 16);
+	return g_byte_array_free_to_bytes(b);
+}
