@@ -698,6 +698,94 @@ test_binary_views(void)
 	}
 }
 
+/* --- UI (U2.7): the classic skin's fonts and HUD art --- */
+
+static void
+test_ui_classic_skin(void)
+{
+	static const struct {
+		const gchar *source;
+		guint        width;
+		guint        height;
+	} art[] = {
+		{ "classic:COMPASS.IMG", 322, 14 },
+		{ "classic:COMPBOX.IMG", 69, 17 },
+		{ "classic:MAIN03I0.IMG", 4, 32 },
+		{ "classic:MAIN04I0.IMG", 4, 32 },
+		{ "classic:MAIN05I0.IMG", 4, 32 },
+		{ "classic:COMPASS.IMG#129,0,64,14", 64, 14 }
+	};
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	g_autoptr(LfUiSkin) skin = NULL;
+	g_autoptr(GBytes) text_bytes = NULL;
+	g_autoptr(LfTextRsc) text = NULL;
+	LfUiSkinClassic *classic;
+	guint fonts_with_glyphs;
+	guint i;
+	gfloat w;
+	gfloat h;
+
+	if (require_arena2() == NULL)
+		return;
+	vfs = lf_vfs_new(arena2);
+	hooks = lf_hook_bus_new();
+	assets = lf_assets_new(vfs, hooks);
+	skin = lf_ui_skin_new(LF_UI_SKIN_KIND_CLASSIC, &error);
+	g_assert_no_error(error);
+	classic = LF_UI_SKIN_CLASSIC(skin);
+
+	/* FONT0000.FNT .. FONT0004.FNT all load and measure */
+	g_assert_true(lf_ui_skin_load(skin, assets, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_ui_skin_classic_get_font_count(classic), ==, 5);
+	fonts_with_glyphs = 0;
+	for (i = 0; i < 5; i++) {
+		g_autofree gchar *id = g_strdup_printf("FONT%04u.FNT", i);
+		LfFntFile *fnt;
+
+		fnt = lf_ui_skin_classic_get_font(classic, id);
+		g_assert_nonnull(fnt);
+		g_assert_true(lf_ui_skin_measure_text(skin, id, "Privateer's Hold", &w, &h));
+		g_assert_cmpfloat(h, ==, (gfloat)lf_fnt_file_get_fixed_height(fnt));
+		if (w > 0.0f)
+			fonts_with_glyphs++;
+		g_test_message("%s: %ux%u, \"Privateer's Hold\" %.0fx%.0f", id,
+		               lf_fnt_file_get_fixed_width(fnt), lf_fnt_file_get_fixed_height(fnt), w, h);
+	}
+	g_assert_cmpuint(fonts_with_glyphs, ==, 5);
+	g_assert_cmpuint(lf_fnt_file_get_fixed_height(lf_ui_skin_classic_get_font(classic, NULL)), ==, 7);
+
+	/* the HUD art decodes at the sizes the HUD lays out */
+	for (i = 0; i < G_N_ELEMENTS(art); i++) {
+		guint width;
+		guint height;
+
+		if (!lf_ui_skin_classic_get_image_size(classic, art[i].source, &width, &height, &error))
+			g_error("%s: %s", art[i].source, error->message);
+		g_assert_cmpuint(width, ==, art[i].width);
+		g_assert_cmpuint(height, ==, art[i].height);
+	}
+
+	/* TEXT.RSC records become HUD lines (contents are not checked) */
+	text_bytes = lf_vfs_map_arena2(vfs, "TEXT.RSC", &error);
+	g_assert_no_error(error);
+	text = lf_text_rsc_new_from_bytes(text_bytes, &error);
+	g_assert_no_error(error);
+	for (i = 0; i < lf_text_rsc_get_record_count(text); i++) {
+		g_autoptr(GPtrArray) tokens = NULL;
+		g_auto(GStrv) lines = NULL;
+
+		tokens = lf_text_rsc_get_tokens(text, (guint)lf_text_rsc_index_to_id(text, i), NULL);
+		if (tokens == NULL)
+			continue;
+		lines = lf_ui_hud_format_text_tokens(tokens, NULL);
+		g_assert_nonnull(lines);
+	}
+}
+
 gint
 main(
 	gint    argc,
@@ -728,6 +816,7 @@ main(
 	g_test_add_func("/arena2/build/privateers-hold", test_build_privateers_hold);
 	g_test_add_func("/arena2/build/sample", test_build_sample);
 	g_test_add_func("/arena2/binary/views", test_binary_views);
+	g_test_add_func("/arena2/ui/classic-skin", test_ui_classic_skin);
 
 	return g_test_run();
 }

@@ -48,8 +48,8 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =action-triggered=    | broadcast  | one link of an RDB action chain ran (=LfActionSystem=) | =load-id= (int), =action= (=LfActionKind= nick), =model-id=, =chain-index=, =magnitude= (ints), =x=, =y=, =z= (doubles, object position) | planned (M2, U2.5) |
 | =door-opened=         | broadcast  | an action door finished opening or closing        | =load-id= (int), =open= (bool), =lock-level= (int), =x=, =y=, =z= (doubles) | planned (M2, U2.5) |
 | =player-landed=       | broadcast  | the player touched ground after a jump or fall (=LfPlayerMotor=) | =fall-distance= (double), =damage= (int, classic formula; not applied before M3), =x=, =y=, =z= (doubles, feet) | planned (M2, U2.3) |
-| =ui-event=            | broadcast  | =lf_ui_manager_fire_event()= delivered a UI event to its registered frames | =event= (string, e.g. =PLAYER_ENTERING_WORLD=) plus the event's own fields | planned (M2, U2.7) |
-| =ui-frame-created=    | broadcast  | =lf_ui_manager_create_frame()= created a frame; subject: the =LfUiFrame= | =type= (string: =Frame=, =Texture=, =FontString=, =Button=), =name=, =owner= (strings, when set) | planned (M2, U2.7) |
+| =ui-event=            | broadcast  | =lf_ui_manager_fire_event()= delivered a UI event to its registered frames | =event= (string, e.g. =PLAYER_ENTERING_WORLD=; names in [[file:../ui/events.org][ui/events.org]]) plus the event's own fields | emitted (M2, U2.7) |
+| =ui-frame-created=    | broadcast  | =lf_ui_manager_create_frame()= created a frame; subject: the =LfUiFrame= | =type= (string: =Frame=, =Texture=, =FontString=, =Button=), =name=, =owner= (strings, when set) | emitted (M2, U2.7) |
 
 When a point starts firing, the phase that wires it updates its row here in the same change.
 

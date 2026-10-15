@@ -1,0 +1,71 @@
+#+title: UI skins
+#+description: The LfUiSkin interface and the classic skin
+#+authors: Zach Podbielniak
+#+categories: librefall ui
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* LfUiSkin
+
+Frames draw only through the active skin, so a skin switch changes every window and addon at once.  The interface (=src/ui/lf-ui-skin.h=; missing vfuncs are no-ops):
+
+| Vfunc          | Does |
+|----------------+------|
+| =get_kind=     | =classic= or =modern= (=LfUiSkinKind=, the =ui.skin= option) |
+| =load=         | fonts and art from an =LfAssets= |
+| =release_gpu=  | frees GPU resources; =load= may run again later |
+| =get_canvas=   | the virtual canvas for a screen size and the factor from virtual units to pixels (default: 320x200 at the largest whole factor) |
+| =begin= / =end= | bracket one UI pass |
+| =draw_texture= | a texture source into a rectangle with an RGBA tint |
+| =draw_text=    | text with a font id, justification and colour (=NULL= = the skin's default) |
+| =measure_text= | the size of a text in a font (no graphics context needed) |
+| =draw_fill=    | a solid rectangle |
+
+=lf_ui_skin_new(kind)= creates the built-in skin: classic now, modern (=LrgTheme=, native resolution) with M10, until then =LF_ERROR_NOT_IMPLEMENTED=.  =lf_ui_manager_load_skin(ui, assets)= creates the =ui.skin= skin (falling back to classic, with a message, while modern is missing), loads it and activates it; =ui.scale= is then applied and followed live.
+
+* The classic skin
+
+=LfUiSkinClassic= (=src/ui/lf-ui-skin-classic.{h,c}=) draws Daggerfall's pixel art.
+
+** Canvas and scale
+
+The UI scale is a whole number: =ui.scale= when positive (1..16), else the largest factor that fits 320x200 into the window (at least 1; =lf_ui_skin_classic_compute_scale()=).  The canvas is the window divided by that scale, so it keeps the window's aspect: 1920x1080 at scale 5 is a 384x216 canvas, 960x600 at scale 3 is 320x200.  Frames anchored to the root's edges therefore reach the window's edges (the HUD), and classic 320x200 windows anchor to the centre.  Everything is point filtered and drawn at the whole scale.
+
+** Fonts
+
+=load= reads =FONT0000.FNT= .. =FONT0004.FNT= from ARENA2 ([[file:../formats/fnt.org][formats/fnt.org]]).  Missing fonts are skipped except the default =FONT0003.FNT= (=LF_ERROR_NOT_FOUND=); a corrupt font fails the load (=LF_ERROR_INVALID_DATA=, the message names the file).  =lf_ui_skin_classic_add_font()= adds or replaces fonts (mods, tests).  Font ids are matched ignoring case and =.FNT= may be omitted; an unknown id falls back to the default font.
+
+Metrics follow Daggerfall Unity's =DaggerfallFont=:
+
+- glyph 0 is ASCII 33 ='!'=; characters outside 33..272 (and invalid UTF-8 bytes) draw as ='?'=;
+- a space is the font's fixed width minus one;
+- every glyph advances by its width plus one pixel of spacing (the last one included);
+- lines split at ="\n"= and stack with one pixel between them; a text is as wide as its widest line and =lines * fixed height + (lines - 1)= high.
+
+| Font           | Cell (w x h) | Typical use |
+|----------------+--------------+-------------|
+| =FONT0000.FNT= | 14 x 11      | large titles |
+| =FONT0001.FNT= | 14 x 14      | large titles (gothic) |
+| =FONT0002.FNT= | 5 x 5        | small capitals |
+| =FONT0003.FNT= | 5 x 7        | the default: HUD messages, most windows |
+| =FONT0004.FNT= | 5 x 6        | small capitals |
+
+Text without a colour is Daggerfall Unity's default yellow (243, 239, 44) with a brown (93, 77, 12) shadow one pixel down and right; with a colour the shadow takes the colour's alpha.
+
+The glyphs are drawn by the skin itself rather than through =grl_font_new_from_image()=: each font becomes one atlas texture (16 columns of 16x16 cells, white on transparent, tinted per draw) on first use, and measuring reads the =LfFntFile= directly, so layout works without a graphics context.
+
+** Art
+
+Every texture source kind ([[file:frames.org][frames.org]], "Texture sources") decodes to an RGBA image on the CPU, cached by =lf_ui_texture_source_get_key()= and uploaded on first draw:
+
+- =classic:= IMG files with their embedded palette or the palette =lf_img_file_get_palette_name()= names (=ART_PAL.COL= through =LfAssets=, others from ARENA2, =MAP.PAL= scaled by 4);
+- =cif:= CIF/RCI frames with =ART_PAL.COL=;
+- =texture:= =lf_assets_load_texture_image()= with cut-out transparency (mod texture overrides and the =asset-texture= hook apply);
+- =mod:= a PNG (or any image graylib reads) found with =lf_vfs_find_override()= in the overlay owned by the named mod; another mod's file of the same path is not used.
+
+Palette index 0 is transparent in IMG and CIF art, as in Daggerfall Unity's UI textures.  =lf_ui_skin_classic_load_image()= and =lf_ui_skin_classic_get_image_size()= give scripts and the HUD the decoded image and its size (of the sub-rectangle when one is given; a rectangle outside the image is =LF_ERROR_INVALID_DATA=).  A source that cannot be drawn is reported once with =g_message= and then skipped.  IMG replacements by mods (Daggerfall Unity's =TextureReplacement= for UI art) come with M10.
+
+** Without a graphics context
+
+Loading, measuring, canvas computation and image decoding work headless (the tests and =make test-arena2= use them); only =draw_*= and the first upload need the window's context.  =release_gpu= drops the uploaded textures and font atlases and keeps the decoded images.

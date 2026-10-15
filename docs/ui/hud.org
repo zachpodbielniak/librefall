@@ -1,0 +1,60 @@
+#+title: Classic HUD
+#+description: HudFrame: compass, vitals, message queue and crosshair as ordinary frames
+#+authors: Zach Podbielniak
+#+categories: librefall ui
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+=lf_ui_hud_create(ui, session)= builds the HUD as named frames, so addons can hide, move, retexture or replace any part with the frame API.  It fails with =LF_ERROR_FAILED= when =HudFrame= exists; after an addon destroyed =HudFrame= it can be created again.  Layout and behaviour port Daggerfall Unity's =HUDCompass=, =HUDVitals= and =PopupText= (MIT, see [[file:../licenses.org][licenses.org]]).
+
+* Frames
+
+| Frame                                | Type       | Where (virtual units) |
+|--------------------------------------+------------+------------------------|
+| =HudFrame=                           | Frame      | covers the canvas, stratum =low= (every window draws over it), never takes input; registers =PLAYER_ENTERING_WORLD= and =SPACE_CHANGED= (refreshes the compass) |
+| =HudCompass=                         | Frame      | 69x17, bottom-right corner |
+| =HudCompassStrip=                    | Texture    | inside the box: 2 units from its top-left, 65 wide, the strip's height |
+| =HudCompassBox=                      | Texture    | =classic:COMPBOX.IMG= over the strip |
+| =HudVitals=                          | Frame      | 20x32, bottom-left, 10 units from both edges |
+| =HudHealthBar=, =HudFatigueBar=, =HudMagickaBar= | Texture | 4 wide, at x 0, 8, 16 of =HudVitals=, growing from the bottom |
+| =HudMessages=                        | Frame      | across the top of the canvas |
+| =HudMessageRow1= .. =HudMessageRow8= | FontString | centred rows from 4 units down |
+| =HudCrosshair=                       | Frame      | 9x9 at the canvas centre (=ui.crosshair=) |
+| =HudCrosshairHorizontal=, =HudCrosshairVertical= | Texture | white (75 % alpha) bars |
+
+The parts update in their =on-update= scripts, so a hidden part stops updating; they share one reference-counted state, so a part an addon moved elsewhere keeps working.
+
+* Compass
+
+The heading comes from the session's look yaw: =lf_ui_hud_heading_from_yaw()= turns librefall's yaw (0 looks along +Z, south; 90 east) into degrees clockwise from north.  Like =HUDCompass.DrawCompass=, a 64-pixel window of =COMPASS.IMG= (322x14) is shown, scrolled by =(int)(258 * heading / 360)= pixels (258 = the strip's unwrapped part): =HudCompassStrip='s source becomes =classic:COMPASS.IMG#scroll,0,64,14=.  With the classic skin loaded the strip's real size replaces the built-in 322x14.
+
+* Vitals
+
+Three bars of =MAIN03I0.IMG= (health), =MAIN04I0.IMG= (fatigue) and =MAIN05I0.IMG= (magicka), 4x32 each, two bar widths apart (=HUDVitals.PositionIndicators=).  A bar at fraction f is =round(32 f)= high and shows the bottom of its art (=#0,32-h,4,h=); an empty bar is hidden.  All bars are full until entities exist (M3), which call =lf_ui_hud_set_vitals(ui, health, fatigue, magicka)=.  Daggerfall Unity's loss/gain indicator animation is not ported yet.
+
+* Messages
+
+=LfSession::message= (door locked, action texts, scripts' =lf_session_post_message()=) and =lf_ui_hud_add_message()= queue a line and fire the =PLAYER_MESSAGE= UI event with =text=.  The queue follows =PopupText=:
+
+- the first line of an empty queue is shown for =LF_UI_HUD_MESSAGE_SECONDS= (4 s); lines added while it counts down extend the countdown to at least that long;
+- when the countdown passes zero the rows scroll up over =LF_UI_HUD_MESSAGE_POP_SECONDS= (1 s) and the oldest line leaves; each further line then leaves one pop delay after the previous;
+- up to =LF_UI_HUD_MESSAGE_ROWS= + 1 (8) rows are shown; with more than 7 lines queued the countdown runs =1 + 0.8 * (lines - 7)= times faster.
+
+=lf_ui_hud_get_message_count()= reports the queue length.
+
+** TEXT.RSC records
+
+=lf_ui_hud_add_text_record(ui, text, id)= queues every line of a TEXT.RSC record ([[file:../formats/text-rsc.org][formats/text-rsc.org]]); =text= =NULL= loads the session's =TEXT.RSC= once.  =lf_ui_hud_format_text_tokens()= makes the lines as Daggerfall Unity's =TextFile.GetTokenLines=: each text token of the first subrecord is one line, formatting tokens are dropped.  Macros are stubs until the quest system (M7): =%pcn= becomes the player's name, =%pcf= its first word, any other =%xxx= stays as written.  Choosing a random subrecord (=GetRandomTokens=) also comes with M7.
+
+* Crosshair
+
+Two solid bars drawn with =lf_ui_texture_set_color()= (Daggerfall Unity ships its own crosshair image, which is not game data librefall can read).  =ui.crosshair= hides or shows =HudCrosshair= at creation and whenever the option changes.
+
+* Configuration
+
+| Option         | Effect |
+|----------------+--------|
+| =ui.skin=      | the skin (=classic=; =modern= falls back to classic until M10) |
+| =ui.scale=     | the whole UI scale, 0 = automatic ([[file:skins.org][skins.org]]) |
+| =ui.crosshair= | =HudCrosshair= shown |

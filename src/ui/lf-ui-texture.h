@@ -20,6 +20,118 @@
 
 G_BEGIN_DECLS
 
+/**
+ * LfUiTextureSourceKind:
+ * @LF_UI_TEXTURE_SOURCE_CLASSIC: `classic:FILE.IMG`, an ARENA2 IMG
+ * @LF_UI_TEXTURE_SOURCE_CIF: `cif:FILE.CIF/record/frame` (or `.RCI`)
+ * @LF_UI_TEXTURE_SOURCE_TEXTURE: `texture:archive/record/frame`, a
+ *   TEXTURE.nnn frame through #LfAssets (mod overrides apply)
+ * @LF_UI_TEXTURE_SOURCE_MOD: `mod:<mod-id>/path.png`, an image a mod ships
+ *
+ * Where a texture source's pixels come from.  The nicks ("classic",
+ * "cif", "texture", "mod") are the prefixes of the source strings.
+ */
+typedef enum {
+	LF_UI_TEXTURE_SOURCE_CLASSIC,
+	LF_UI_TEXTURE_SOURCE_CIF,
+	LF_UI_TEXTURE_SOURCE_TEXTURE,
+	LF_UI_TEXTURE_SOURCE_MOD
+} LfUiTextureSourceKind;
+
+GType lf_ui_texture_source_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_UI_TEXTURE_SOURCE_KIND (lf_ui_texture_source_kind_get_type())
+
+/**
+ * LfUiTextureSource:
+ * @kind: where the pixels come from
+ * @file: the file: an upper-case ARENA2 name ("COMPASS.IMG",
+ *   "WEAPON04.CIF"), the overlay path of a mod image ("icons/x.png"),
+ *   %NULL for %LF_UI_TEXTURE_SOURCE_TEXTURE
+ * @mod_id: (nullable): the mod of a %LF_UI_TEXTURE_SOURCE_MOD source
+ * @archive: TEXTURE archive number (%LF_UI_TEXTURE_SOURCE_TEXTURE)
+ * @record: record index (CIF/RCI and TEXTURE sources)
+ * @frame: frame index (CIF/RCI and TEXTURE sources)
+ * @has_rect: whether a sub-rectangle was given
+ * @x: sub-rectangle left, source pixels
+ * @y: sub-rectangle top, source pixels
+ * @width: sub-rectangle width (> 0)
+ * @height: sub-rectangle height (> 0)
+ *
+ * A parsed texture source string.  Every kind accepts an optional
+ * `#x,y,w,h` suffix selecting a sub-rectangle of the image in its
+ * original pixels:
+ *
+ * - `classic:COMPASS.IMG#64,0,64,14`
+ * - `cif:WEAPON04.CIF/0/2` (frame defaults to 0 when omitted)
+ * - `texture:210/3/0`
+ * - `mod:my-mod/icons/compass.png` (a file under the mod's `data/`
+ *   overlay; `..` components are refused)
+ *
+ * Boxed; copy with lf_ui_texture_source_copy().
+ */
+typedef struct {
+	LfUiTextureSourceKind  kind;
+	gchar                 *file;
+	gchar                 *mod_id;
+	guint                  archive;
+	guint                  record;
+	guint                  frame;
+	gboolean               has_rect;
+	gint                   x;
+	gint                   y;
+	gint                   width;
+	gint                   height;
+} LfUiTextureSource;
+
+GType lf_ui_texture_source_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_UI_TEXTURE_SOURCE (lf_ui_texture_source_get_type())
+
+/**
+ * lf_ui_texture_source_parse:
+ * @spec: a texture source string
+ * @error: return location for a #GError
+ *
+ * Returns: (transfer full) (nullable): the parsed source, or %NULL with
+ *   %LF_ERROR_INVALID_DATA (unknown prefix, malformed numbers or
+ *   rectangle, empty or unsafe path)
+ */
+LfUiTextureSource *
+lf_ui_texture_source_parse(
+	const gchar  *spec,
+	GError      **error
+);
+
+/**
+ * lf_ui_texture_source_copy:
+ * @source: an #LfUiTextureSource
+ *
+ * Returns: (transfer full): a deep copy
+ */
+LfUiTextureSource *
+lf_ui_texture_source_copy(const LfUiTextureSource *source);
+
+/**
+ * lf_ui_texture_source_free:
+ * @source: (nullable): an #LfUiTextureSource
+ */
+void
+lf_ui_texture_source_free(LfUiTextureSource *source);
+
+/**
+ * lf_ui_texture_source_get_key:
+ * @source: an #LfUiTextureSource
+ *
+ * The canonical spec of the whole image, without the sub-rectangle
+ * ("classic:COMPASS.IMG", "cif:WEAPON04.CIF/0/2"): what skins cache
+ * decoded images and GPU textures by.
+ *
+ * Returns: (transfer full): the key
+ */
+gchar *
+lf_ui_texture_source_get_key(const LfUiTextureSource *source);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfUiTextureSource, lf_ui_texture_source_free)
+
 #define LF_TYPE_UI_TEXTURE (lf_ui_texture_get_type())
 
 G_DECLARE_FINAL_TYPE(LfUiTexture, lf_ui_texture, LF, UI_TEXTURE, LfUiFrame)
@@ -35,6 +147,12 @@ G_DECLARE_FINAL_TYPE(LfUiTexture, lf_ui_texture, LF, UI_TEXTURE, LfUiFrame)
  * - `cif:WEAPON04.CIF/record/frame`: a CIF/RCI frame;
  * - `texture:archive/record/frame`: a TEXTURE.nnn frame;
  * - `mod:<mod-id>/path.png`: an image shipped by a mod.
+ *
+ * Every source may end with `#x,y,w,h` (see #LfUiTextureSource).  The
+ * image is stretched over the frame's rectangle and multiplied by the
+ * tint and the frame's effective alpha.  A texture without a source
+ * draws nothing unless it was given a solid colour
+ * (lf_ui_texture_set_color()).
  *
  * Created with lf_ui_manager_create_frame(manager, "Texture", ...).
  */
@@ -83,6 +201,41 @@ lf_ui_texture_set_tint(
  */
 void
 lf_ui_texture_get_tint(
+	LfUiTexture *self,
+	gfloat      *rgba
+);
+
+/**
+ * lf_ui_texture_set_color:
+ * @self: an #LfUiTexture
+ * @red: 0..1
+ * @green: 0..1
+ * @blue: 0..1
+ * @alpha: 0..1
+ *
+ * Makes the texture a solid colour (WoW's `SetColorTexture`): it fills
+ * its rectangle through lf_ui_skin_draw_fill() and the source is
+ * cleared.  lf_ui_texture_set_source() with a source turns it back
+ * into an image.
+ */
+void
+lf_ui_texture_set_color(
+	LfUiTexture *self,
+	gfloat       red,
+	gfloat       green,
+	gfloat       blue,
+	gfloat       alpha
+);
+
+/**
+ * lf_ui_texture_get_color:
+ * @self: an #LfUiTexture
+ * @rgba: (out caller-allocates) (array fixed-size=4): the fill colour
+ *
+ * Returns: %TRUE when the texture is a solid colour
+ */
+gboolean
+lf_ui_texture_get_color(
 	LfUiTexture *self,
 	gfloat      *rgba
 );

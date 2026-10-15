@@ -32,7 +32,11 @@ G_DECLARE_FINAL_TYPE(LfUiFontString, lf_ui_font_string, LF, UI_FONT_STRING, LfUi
  * id is skin specific: the classic skin uses ARENA2 font files
  * ("FONT0000.FNT" .. "FONT0004.FNT"), the modern skin theme font names;
  * %NULL picks the skin's default.  A font string without an explicit
- * size sizes itself to its text (lf_ui_skin_measure_text()).
+ * size sizes itself to its text (lf_ui_skin_measure_text()); lines are
+ * separated by "\n".  Until lf_ui_font_string_set_color() is called the
+ * skin's default text colour is used (the classic skin: Daggerfall's
+ * yellow with its brown drop shadow) and lf_ui_font_string_get_color()
+ * reports white.
  *
  * Created with lf_ui_manager_create_frame(manager, "FontString", ...).
  */

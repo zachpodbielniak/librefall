@@ -1,0 +1,17 @@
+#+title: UI events
+#+description: Names and fields of the events lf_ui_manager_fire_event() delivers
+#+authors: Zach Podbielniak
+#+categories: librefall ui
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+UI events are strings in upper snake case (WoW style).  A frame subscribes with =lf_ui_frame_register_event()=; =lf_ui_manager_fire_event()= runs the =on-event= script of every subscribed frame (visible or not, in registration order) with an argument bag holding =event= and the fields below, then emits the =ui-event= hook ([[file:../hooks/reference.org][hooks/reference.org]]) with the same bag.  Addons may fire their own events; names starting with an addon prefix avoid clashes.
+
+| Event                   | Fired by | Fields (besides =event=) |
+|-------------------------+----------+--------------------------|
+| =PLAYER_ENTERING_WORLD= | the =world-ready= hook (the manager listens) | the hook's fields: =title= (string), =game=, =session= (objects, when set) |
+| =SPACE_CHANGED=         | the =space-changed= hook (the manager listens) | the hook's fields: =space=, =previous=, =location-name=, =region-name=, =map-x=, =map-y=, =x=, =y=, =z=, =yaw= |
+| =PLAYER_MESSAGE=        | =lf_ui_hud_add_message()= (every =LfSession::message=) | =text= (string) |
+
+The HUD's own frames use =PLAYER_ENTERING_WORLD= and =SPACE_CHANGED= ([[file:hud.org][hud.org]]).  M3 and later milestones add rows here (vitals, inventory, quests, ...) in the same change that fires them.
