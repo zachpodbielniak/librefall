@@ -1,0 +1,12 @@
+# example-crispy/mod.yaml - a crispy C mod for librefall
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+id: example-crispy
+name: "Example: crispy C"
+version: "0.1.0"
+author: "Zach Podbielniak"
+description: "Uses the C API to turn every world texture grayscale and counts them."
+type: script
+entry_point: main.c

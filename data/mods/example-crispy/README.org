@@ -1,0 +1,23 @@
+#+title: example-crispy
+#+description: crispy C mod: asset-texture transform through the C API
+#+authors: Zach Podbielniak
+#+categories: librefall mods examples
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+A C mod compiled at load time by crispy (cached under =~/.cache/librefall/mods/=).  =lrg_mod_init()= fetches the game's hook bus with the =lf_hooks= host function and connects two C handlers:
+
+- =asset-texture= (transform): replaces every texture with a grayscale copy by setting a new subject;
+- =world-ready=: logs how many textures it changed.
+
+The handlers pass no owner; the mod host makes =example-crispy= the bus's default owner while the mod loads, so unloading the mod removes them.
+
+* Install
+
+#+begin_src sh
+cp -r /usr/local/share/librefall/mods/example-crispy ~/.local/share/librefall/mods/
+librefall --list-mods
+#+end_src
+
+Compiling needs =gcc=, =pkg-config= and the GLib development headers at run time (Fedora: =gcc=, =pkgconf-pkg-config=, =glib2-devel=), plus installed librefall headers (=librefall-1.pc=) or a development tree.

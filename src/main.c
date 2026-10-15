@@ -10,7 +10,8 @@
  *   3. C configuration (compiled with crispy, may connect hooks)
  *   4. command line overrides
  *   5. Daggerfall data directory resolved (LIBREFALL_ARENA2 wins)
- *   6. engine start
+ *   6. mods discovered and loaded (overlays over ARENA2, script handlers)
+ *   7. world built and shown
  */
 
 #include "librefall.h"
@@ -40,6 +41,8 @@ static gchar     *opt_region = NULL;
 static gchar     *opt_dungeon = NULL;
 static gboolean   opt_list_locations = FALSE;
 static gboolean   opt_no_window = FALSE;
+static gboolean   opt_list_mods = FALSE;
+static gboolean   opt_no_mods = FALSE;
 static gchar    **opt_set = NULL;
 static gboolean   opt_verbose = FALSE;
 static gboolean   opt_version = FALSE;
@@ -78,6 +81,10 @@ static GOptionEntry entries[] = {
 	  "List locations (all, or of --region) and exit", NULL },
 	{ "no-window", 0, 0, G_OPTION_ARG_NONE, &opt_no_window,
 	  "Build the scene, print statistics and exit (no graphics)", NULL },
+	{ "list-mods", 0, 0, G_OPTION_ARG_NONE, &opt_list_mods,
+	  "Load the mods, print id, version, type and state, and exit", NULL },
+	{ "no-mods", 0, 0, G_OPTION_ARG_NONE, &opt_no_mods,
+	  "Start without loading any mod", NULL },
 	{ "set", 's', 0, G_OPTION_ARG_STRING_ARRAY, &opt_set,
 	  "Override an option, e.g. -s video.fov=75 (repeatable)", "KEY=VALUE" },
 	{ "verbose", 'v', 0, G_OPTION_ARG_NONE, &opt_verbose,
@@ -123,6 +130,8 @@ static const gchar help_description[] =
 	"  ~/.config/librefall/config.yaml   YAML configuration\n"
 	"  ~/.config/librefall/config.c      C configuration (hooks, scripting)\n"
 	"  ~/.cache/librefall/config/        compiled C configuration cache\n"
+	"  ~/.local/share/librefall/mods/    mods (then mods.search-paths)\n"
+	"  ~/.cache/librefall/mods/          compiled crispy C mod cache\n"
 	"\n"
 	"Examples:\n"
 	"  librefall --list-installs\n"
@@ -132,6 +141,9 @@ static const gchar help_description[] =
 	"  librefall --dungeon \"Privateer's Hold\" --camera free\n"
 	"  librefall --list-locations --region \"Daggerfall\"\n"
 	"  librefall --location Wayrest --no-window\n"
+	"  librefall --list-mods\n"
+	"  librefall --no-mods --location Wayrest\n"
+	"  librefall -s mods.disabled=example-lua,example-python\n"
 	"  librefall --generate-yaml-config > ~/.config/librefall/config.yaml\n"
 	"  librefall --generate-c-config > ~/.config/librefall/config.c\n"
 	"  librefall --recompile\n";
@@ -326,6 +338,69 @@ print_scene_stats(
 }
 
 /*
+ * load_mods:
+ * Discovers and loads mods (honouring mods.enabled and mods.disabled) and
+ * emits mods-loaded.  A failing mod is reported and skipped; the game
+ * starts with the others.  @vfs is NULL when only listing mods.
+ */
+static LfModHost *
+load_mods(
+	LfConfig  *config,
+	LfHookBus *hooks,
+	LfVfs     *vfs
+){
+	g_autoptr(GError) error = NULL;
+	LfModHost *host;
+	GPtrArray *failures;
+	guint i;
+
+	host = lf_mod_host_new(config, hooks, vfs);
+	lf_mod_host_discover(host, &error);
+	if (error != NULL) {
+		g_printerr("librefall: mod discovery: %s\n", error->message);
+		g_clear_error(&error);
+	}
+
+	if (!lf_mod_host_load_all(host, &error)) {
+		failures = lf_mod_host_get_failures(host);
+		for (i = 0; i < failures->len; i++)
+			g_printerr("librefall: mod %s\n", ((GError *)g_ptr_array_index(failures, i))->message);
+	}
+	g_debug("%u mod(s) loaded", lf_mod_host_get_loaded_count(host));
+	return host;
+}
+
+/* --list-mods: "id version type state", plus the reason a mod failed */
+static void
+print_mods(LfModHost *host)
+{
+	g_auto(GStrv) ids = NULL;
+	guint i;
+
+	ids = lf_mod_host_list_mods(host);
+	if (ids[0] == NULL) {
+		g_auto(GStrv) paths = NULL;
+
+		paths = lf_mod_host_get_search_paths(host);
+		g_print("No mods found (searched %s).\n", paths[0]);
+		return;
+	}
+
+	for (i = 0; ids[i] != NULL; i++) {
+		const gchar *version;
+		const gchar *type;
+		const gchar *state;
+		const gchar *reason;
+
+		lf_mod_host_get_mod_info(host, ids[i], &version, &type, &state, &reason);
+		g_print("%-24s %-10s %-7s %s", ids[i], version != NULL ? version : "-", type, state);
+		if (reason != NULL)
+			g_print(" (%s)", reason);
+		g_print("\n");
+	}
+}
+
+/*
  * run_world:
  * Opens the world archives, builds the requested exterior or dungeon
  * into a scene and shows it (or prints statistics with --no-window).
@@ -334,9 +409,8 @@ static gint
 run_world(
 	LfConfig  *config,
 	LfHookBus *hooks,
-	LfInstall *install
+	LfVfs     *vfs
 ){
-	g_autoptr(LfVfs) vfs = NULL;
 	g_autoptr(LfAssets) assets = NULL;
 	g_autoptr(LfMapsFile) maps = NULL;
 	g_autoptr(LfBlocksFile) blocks = NULL;
@@ -355,7 +429,6 @@ run_world(
 	guint r;
 	guint l;
 
-	vfs = lf_vfs_new(lf_install_get_arena2_path(install));
 	assets = lf_assets_new(vfs, hooks);
 
 	maps_path = lf_vfs_find_arena2(vfs, "MAPS.BSA");
@@ -443,6 +516,8 @@ main(
 	g_autoptr(LfInstallLocator) locator = NULL;
 	g_autoptr(LfInstall) install = NULL;
 	g_autoptr(LfHookEvent) mounted = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfModHost) mods = NULL;
 	g_autofree gchar *yaml_path = NULL;
 	g_autofree gchar *yaml_arena2 = NULL;
 	LfConfig *config;
@@ -530,6 +605,13 @@ main(
 
 	lf_hook_bus_emit_simple(hooks, LF_HOOK_CONFIG_LOADED);
 
+	/* listing mods needs no game data: they load without overlays */
+	if (opt_list_mods) {
+		mods = load_mods(config, hooks, NULL);
+		print_mods(mods);
+		return LF_EXIT_OK;
+	}
+
 	/* --- 5. Daggerfall data --- */
 	locator = lf_install_locator_new();
 	{
@@ -569,11 +651,27 @@ main(
 		lf_enum_to_nick(LF_TYPE_INSTALL_SOURCE, (gint)lf_install_get_source(install)));
 	lf_hook_bus_emit(hooks, mounted);
 
-	/* --- 6. world --- */
+	/* --- 6. mods, layered over ARENA2 before anything is built --- */
+	vfs = lf_vfs_new(lf_install_get_arena2_path(install));
+	if (opt_no_mods) {
+		g_autoptr(LfHookEvent) none = NULL;
+
+		/* mods-loaded still fires so configs need not special-case it */
+		none = lf_hook_event_new(LF_HOOK_MODS_LOADED);
+		lf_hook_event_set_int(none, "count", 0);
+		lf_hook_bus_emit(hooks, none);
+	} else {
+		mods = load_mods(config, hooks, vfs);
+	}
+
+	/* --- 7. world --- */
 	lf_hook_bus_emit_simple(hooks, LF_HOOK_STARTUP);
-	status = run_world(config, hooks, install);
+	status = run_world(config, hooks, vfs);
 
 	lf_hook_bus_emit_simple(hooks, LF_HOOK_SHUTDOWN);
+
+	/* mods unload after shutdown so their handlers saw it */
+	g_clear_object(&mods);
 
 	g_free(opt_config);
 	g_free(opt_c_config);
