@@ -13,20 +13,29 @@
 
 =LfGame= (=src/game/lf-game.c=) is a plain GObject; the window is a private subclass of libregnum's =LrgGame3DTemplate=, so libregnum types stay out of librefall's public headers.  It owns the =LfInput=, the =LfCameraRig= and the active features, and exposes them (and the config, hook bus, scene and title) through =lf_game_get_*()= for features and mods.
 
+Two kinds of game:
+
+| Constructor               | Shows                                                                 | =lf_game_get_scene()=                         |
+|---------------------------+-----------------------------------------------------------------------+-----------------------------------------------|
+| =lf_game_new()=           | one built scene (=--location=, =--dungeon=, =--building=)             | that scene                                     |
+| =lf_game_new_overworld()= | the streamed =LfOverworld= ([[file:../world/overworld.org][world/overworld.org]], =--overworld=) | an initially empty scene for features/scripts, drawn after the overworld |
+
+=lf_game_get_overworld()= returns the overworld or =NULL=.  On the overworld the rig starts at =lf_overworld_get_start_position()= and its ground function is =lf_overworld_ground_func()=, so the body walks on the terrain.
+
 * States
 
 | State   | Does                                                                                     |
 |---------+------------------------------------------------------------------------------------------|
-| loading | draws "Loading <title>..." for one frame, uploads the scene, replaces itself with world   |
-| world   | emits =world-ready= on enter; draws =pre-draw=, the scene, =post-draw=                    |
+| loading | draws "Loading <title>..." for one frame; on the overworld runs one =lf_overworld_update()=, =lf_overworld_load_pending()= and =lf_overworld_upload()=; uploads the scene; replaces itself with world |
+| world   | emits =world-ready= on enter; draws =pre-draw=, the overworld (if any), the scene, =post-draw= |
 
 A failed upload quits the loop and =lf_game_run()= returns the error.
 
 * Startup
 
-1. =configure=: title, window size (=video.width=, =video.height=), field of view (=video.fov=), clip planes 0.05 to 2000 units.
+1. =configure=: title, window size (=video.width=, =video.height=), field of view (=video.fov=), clip planes 0.05 to 2000 units (on the overworld the far plane is raised to =lf_overworld_get_draw_distance()= when that is farther).
 2. =post_startup=: create the camera, activate every enabled feature (see [[file:../features/00_index.org][features/]]), capture the mouse.
-3. =shutdown=: deactivate features in reverse order (their hooks go with them), release the mouse.
+3. =shutdown=: deactivate features in reverse order (their hooks go with them), release the overworld's GPU data (=lf_overworld_release_gpu()=) while the window still exists, release the mouse.
 
 * Per frame (world state)
 
@@ -35,7 +44,8 @@ A failed upload quits the loop and =lf_game_run()= returns the error.
 3. =pause= quits; =toggle-camera= switches first/third person; =toggle-free-camera= enters/leaves free fly
 4. mouse look: yaw and pitch change by =camera.mouse-sensitivity= degrees per pixel; =camera.invert-y= flips pitch
 5. =turn-left= / =turn-right= turn at 90 degrees per second
-6. move the rig (=move-*=, =strafe-*=, =run=, =jump=, =crouch= for down while flying)
-7. point the camera at the rig's eye and target
-8. animate flats, then =post-update= (=delta=)
-9. draw: =pre-draw=, world, =post-draw=, then =draw-hud= (=width=, =height=)
+6. move the rig (=move-*=, =strafe-*=, =run=, =jump=, =crouch= for down while flying); on the overworld the ground under the body comes from the terrain
+7. overworld only: =lf_overworld_update()= at the player's feet (the free camera's eye in free mode): clock and =time-of-day=, =map-pixel-changed= / =location-exit= / =location-enter=, unloads, up to the load budget of loads, scene animation, floating origin; a shift moves the rig (=lf_camera_rig_translate()=) and the flats of the scene
+8. point the camera at the rig's eye and target
+9. animate flats, then =post-update= (=delta=)
+10. draw: =pre-draw=, the overworld (lazy upload, sky dome, terrain, pixel scenes), the scene, =post-draw=, then =draw-hud= (=width=, =height=)
