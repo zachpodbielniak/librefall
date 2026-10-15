@@ -1,0 +1,1054 @@
+/*
+ * lf-ui-skin-classic.c - Daggerfall's look: 320x200 pixel art, FNT fonts
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * The classic LfUiSkin: whole-number UI scale, FNT bitmap fonts drawn
+ * from per-font glyph atlases, IMG/CIF/RCI/TEXTURE/mod art decoded on
+ * the CPU and uploaded on first draw.
+ *
+ * Glyph metrics (ASCII 33 first, space = fixed width - 1, one pixel of
+ * spacing, '?' for missing glyphs) and the default text and shadow
+ * colours are ported from Daggerfall Unity's DaggerfallFont and
+ * DaggerfallUI (MIT License, Copyright (C) 2009-2023 Daggerfall
+ * Workshop, https://github.com/Interkarma/daggerfall-unity).
+ */
+
+#include "librefall.h"
+
+#include <string.h>
+
+/* the first character of glyph 0 and the fallback character */
+#define LF_UI_CLASSIC_ASCII_START (33)
+#define LF_UI_CLASSIC_ERROR_CODE  ((gunichar)'?')
+
+/* the glyph atlas: 16 columns of 16x16 cells */
+#define LF_UI_CLASSIC_ATLAS_COLUMNS (16)
+#define LF_UI_CLASSIC_ATLAS_ROWS \
+	((LF_FNT_GLYPH_COUNT + LF_UI_CLASSIC_ATLAS_COLUMNS - 1) / LF_UI_CLASSIC_ATLAS_COLUMNS)
+
+/* DaggerfallUI.DaggerfallDefaultTextColor / DefaultShadowColor */
+static const gfloat classic_text_color[4] = {
+	243.0f / 255.0f, 239.0f / 255.0f, 44.0f / 255.0f, 1.0f
+};
+static const gfloat classic_shadow_color[4] = {
+	93.0f / 255.0f, 77.0f / 255.0f, 12.0f / 255.0f, 1.0f
+};
+
+/* one loaded font and its (lazy) GPU atlas */
+typedef struct {
+	LfFntFile  *fnt;
+	GrlTexture *atlas;
+} LfUiClassicFont;
+
+struct _LfUiSkinClassic {
+	GObject     parent_instance;
+
+	LfAssets   *assets;     /* owned, nullable before load */
+	gint        scale_setting;
+	gint        scale;      /* of the current pass */
+	GHashTable *fonts;      /* upper-case id -> LfUiClassicFont */
+	GHashTable *sources;    /* spec -> LfUiTextureSource (parse cache) */
+	GHashTable *images;     /* key -> GrlImage */
+	GHashTable *textures;   /* key -> GrlTexture */
+	GHashTable *failed;     /* spec or key -> TRUE (reported once) */
+	GHashTable *palettes;   /* upper-case name -> LfPalette */
+};
+
+static void lf_ui_skin_classic_iface_init(LfUiSkinInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE(LfUiSkinClassic, lf_ui_skin_classic, G_TYPE_OBJECT,
+	G_IMPLEMENT_INTERFACE(LF_TYPE_UI_SKIN, lf_ui_skin_classic_iface_init))
+
+/* --- fonts --- */
+
+static void
+classic_font_free(gpointer data)
+{
+	LfUiClassicFont *font;
+
+	font = (LfUiClassicFont *)data;
+	g_clear_object(&font->atlas);
+	g_clear_object(&font->fnt);
+	g_free(font);
+}
+
+/* "font0003" / "FONT0003.FNT" -> "FONT0003.FNT" */
+static gchar *
+normalize_font_id(const gchar *font_id)
+{
+	gchar *upper;
+	gchar *id;
+
+	upper = g_ascii_strup(font_id, -1);
+	if (strchr(upper, '.') != NULL)
+		return upper;
+	id = g_strconcat(upper, ".FNT", NULL);
+	g_free(upper);
+	return id;
+}
+
+/* the named font, else the default font, else NULL */
+static LfUiClassicFont *
+find_font(
+	LfUiSkinClassic *self,
+	const gchar     *font_id
+){
+	LfUiClassicFont *font;
+
+	font = NULL;
+	if (font_id != NULL) {
+		g_autofree gchar *id = NULL;
+
+		id = normalize_font_id(font_id);
+		font = (LfUiClassicFont *)g_hash_table_lookup(self->fonts, id);
+	}
+	if (font == NULL)
+		font = (LfUiClassicFont *)g_hash_table_lookup(self->fonts,
+		                                              LF_UI_SKIN_CLASSIC_DEFAULT_FONT);
+	return font;
+}
+
+/* the glyph index of a character, or -1 for a space */
+static gint
+glyph_index(gunichar c)
+{
+	if (c == (gunichar)' ')
+		return -1;
+	if (c < LF_UI_CLASSIC_ASCII_START ||
+	    c >= (gunichar)(LF_UI_CLASSIC_ASCII_START + LF_FNT_GLYPH_COUNT))
+		c = LF_UI_CLASSIC_ERROR_CODE;
+	return (gint)(c - LF_UI_CLASSIC_ASCII_START);
+}
+
+/* pen advance of a glyph index (-1 = space), spacing included */
+static gint
+glyph_advance(
+	LfUiClassicFont *font,
+	gint             glyph
+){
+	gint width;
+
+	if (glyph < 0)
+		width = (gint)lf_fnt_file_get_fixed_width(font->fnt) - 1;
+	else
+		width = MAX(0, lf_fnt_file_get_glyph_width(font->fnt, (guint)glyph));
+	return MAX(0, width) + LF_UI_SKIN_CLASSIC_GLYPH_SPACING;
+}
+
+/* the next character of a UTF-8 line; invalid bytes become '?' */
+static gunichar
+next_char(const gchar **p)
+{
+	gunichar c;
+
+	c = g_utf8_get_char_validated(*p, -1);
+	if (c == (gunichar)-1 || c == (gunichar)-2) {
+		(*p)++;
+		return LF_UI_CLASSIC_ERROR_CODE;
+	}
+	*p = g_utf8_next_char(*p);
+	return c;
+}
+
+/* width of one line (up to @end) in font pixels */
+static gint
+line_width(
+	LfUiClassicFont *font,
+	const gchar     *line,
+	const gchar     *end
+){
+	const gchar *p;
+	gint width;
+
+	width = 0;
+	p = line;
+	while (p < end && *p != '\0')
+		width += glyph_advance(font, glyph_index(next_char(&p)));
+	return width;
+}
+
+/* --- palettes and images (CPU) --- */
+
+/* a palette by ARENA2 name, cached; ART_PAL.COL comes from the assets */
+static LfPalette *
+get_palette(
+	LfUiSkinClassic  *self,
+	const gchar      *name,
+	GError          **error
+){
+	g_autofree gchar *upper = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	LfPalette *palette;
+
+	upper = g_ascii_strup(name, -1);
+	palette = (LfPalette *)g_hash_table_lookup(self->palettes, upper);
+	if (palette != NULL)
+		return palette;
+
+	if (g_strcmp0(upper, "ART_PAL.COL") == 0) {
+		palette = lf_assets_get_palette(self->assets, error);
+		if (palette == NULL)
+			return NULL;
+		palette = lf_palette_ref(palette);
+	} else {
+		bytes = lf_vfs_map_arena2(lf_assets_get_vfs(self->assets), upper, error);
+		if (bytes == NULL)
+			return NULL;
+		palette = lf_palette_new_from_bytes(bytes,
+			g_strcmp0(upper, "MAP.PAL") == 0 ? 4 : 1, error);
+		if (palette == NULL)
+			return NULL;
+	}
+	g_hash_table_insert(self->palettes, g_steal_pointer(&upper), palette);
+	return palette;
+}
+
+/* an RGBA image from indexed pixels; index 0 is transparent */
+static GrlImage *
+image_from_indexed(
+	LfIndexedImage *indexed,
+	LfPalette      *palette
+){
+	g_autoptr(GBytes) rgba = NULL;
+
+	rgba = lf_indexed_image_to_rgba(indexed, palette, 0);
+	return grl_image_new_from_pixels((gint)lf_indexed_image_get_width(indexed),
+	                                 (gint)lf_indexed_image_get_height(indexed),
+	                                 GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+	                                 (const guint8 *)g_bytes_get_data(rgba, NULL));
+}
+
+static GrlImage *
+decode_classic(
+	LfUiSkinClassic          *self,
+	const LfUiTextureSource  *source,
+	GError                  **error
+){
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(LfImgFile) img = NULL;
+	g_autoptr(LfIndexedImage) indexed = NULL;
+	LfPalette *palette;
+
+	bytes = lf_vfs_map_arena2(lf_assets_get_vfs(self->assets), source->file, error);
+	if (bytes == NULL)
+		return NULL;
+	img = lf_img_file_new_from_bytes(bytes, source->file, error);
+	if (img == NULL)
+		return NULL;
+	palette = lf_img_file_get_palette(img);
+	if (palette == NULL) {
+		palette = get_palette(self, lf_img_file_get_palette_name(img), error);
+		if (palette == NULL)
+			return NULL;
+	}
+	indexed = lf_img_file_get_image(img);
+	return image_from_indexed(indexed, palette);
+}
+
+static GrlImage *
+decode_cif(
+	LfUiSkinClassic          *self,
+	const LfUiTextureSource  *source,
+	GError                  **error
+){
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(LfCifRciFile) cif = NULL;
+	g_autoptr(LfIndexedImage) indexed = NULL;
+	LfPalette *palette;
+
+	bytes = lf_vfs_map_arena2(lf_assets_get_vfs(self->assets), source->file, error);
+	if (bytes == NULL)
+		return NULL;
+	cif = lf_cif_rci_file_new_from_bytes(bytes, source->file, error);
+	if (cif == NULL)
+		return NULL;
+	indexed = lf_cif_rci_file_get_frame(cif, source->record, source->frame, error);
+	if (indexed == NULL)
+		return NULL;
+	palette = get_palette(self, "ART_PAL.COL", error);
+	if (palette == NULL)
+		return NULL;
+	return image_from_indexed(indexed, palette);
+}
+
+/* a mod image: the overlay owned by the mod must provide the path */
+static GrlImage *
+decode_mod(
+	LfUiSkinClassic          *self,
+	const LfUiTextureSource  *source,
+	GError                  **error
+){
+	g_autofree gchar *path = NULL;
+	const gchar *owner;
+	GrlImage *image;
+
+	owner = NULL;
+	path = lf_vfs_find_override(lf_assets_get_vfs(self->assets), source->file, &owner);
+	if (path == NULL || g_strcmp0(owner, source->mod_id) != 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "mod '%s' provides no image '%s'", source->mod_id, source->file);
+		return NULL;
+	}
+	image = grl_image_new_from_file(path);
+	if (image == NULL || !grl_image_is_valid(image)) {
+		g_clear_object(&image);
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "cannot decode the image '%s'", path);
+		return NULL;
+	}
+	return image;
+}
+
+/* the parsed source of a spec, cached */
+static const LfUiTextureSource *
+get_source(
+	LfUiSkinClassic  *self,
+	const gchar      *spec,
+	GError          **error
+){
+	LfUiTextureSource *source;
+
+	source = (LfUiTextureSource *)g_hash_table_lookup(self->sources, spec);
+	if (source != NULL)
+		return source;
+	source = lf_ui_texture_source_parse(spec, error);
+	if (source == NULL)
+		return NULL;
+	g_hash_table_insert(self->sources, g_strdup(spec), source);
+	return source;
+}
+
+/* the whole decoded image of a parsed source, cached by its key */
+static GrlImage *
+get_image(
+	LfUiSkinClassic          *self,
+	const LfUiTextureSource  *source,
+	GError                  **error
+){
+	g_autofree gchar *key = NULL;
+	GrlImage *image;
+
+	key = lf_ui_texture_source_get_key(source);
+	image = (GrlImage *)g_hash_table_lookup(self->images, key);
+	if (image != NULL)
+		return image;
+	if (self->assets == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "the classic UI skin is not loaded (no asset store)");
+		return NULL;
+	}
+
+	switch (source->kind) {
+	case LF_UI_TEXTURE_SOURCE_CIF:
+		image = decode_cif(self, source, error);
+		break;
+	case LF_UI_TEXTURE_SOURCE_TEXTURE:
+		image = lf_assets_load_texture_image(self->assets, source->archive, source->record,
+		                                     source->frame, TRUE, error);
+		break;
+	case LF_UI_TEXTURE_SOURCE_MOD:
+		image = decode_mod(self, source, error);
+		break;
+	case LF_UI_TEXTURE_SOURCE_CLASSIC:
+	default:
+		image = decode_classic(self, source, error);
+		break;
+	}
+	if (image == NULL)
+		return NULL;
+	g_hash_table_insert(self->images, g_steal_pointer(&key), image);
+	return image;
+}
+
+/* the source rectangle inside the image; FALSE when it does not fit */
+static gboolean
+source_rect(
+	const LfUiTextureSource *source,
+	GrlImage                *image,
+	GrlRectangle            *out
+){
+	gint width;
+	gint height;
+
+	width = grl_image_get_width(image);
+	height = grl_image_get_height(image);
+	if (!source->has_rect) {
+		out->x = 0.0f;
+		out->y = 0.0f;
+		out->width = (gfloat)width;
+		out->height = (gfloat)height;
+		return TRUE;
+	}
+	if (source->x + source->width > width || source->y + source->height > height)
+		return FALSE;
+	out->x = (gfloat)source->x;
+	out->y = (gfloat)source->y;
+	out->width = (gfloat)source->width;
+	out->height = (gfloat)source->height;
+	return TRUE;
+}
+
+/* reports a broken source once (draw calls cannot return errors) */
+static void
+report_once(
+	LfUiSkinClassic *self,
+	const gchar     *spec,
+	const GError    *error
+){
+	if (g_hash_table_contains(self->failed, spec))
+		return;
+	g_hash_table_add(self->failed, g_strdup(spec));
+	g_message("classic UI skin: cannot draw '%s': %s", spec,
+	          error != NULL ? error->message : "unknown error");
+}
+
+/* --- public helpers --- */
+
+LfUiSkinClassic *
+lf_ui_skin_classic_new(void)
+{
+	return (LfUiSkinClassic *)g_object_new(LF_TYPE_UI_SKIN_CLASSIC, NULL);
+}
+
+void
+lf_ui_skin_classic_set_scale(
+	LfUiSkinClassic *self,
+	gint             scale
+){
+	g_return_if_fail(LF_IS_UI_SKIN_CLASSIC(self));
+
+	self->scale_setting = CLAMP(scale, 0, LF_UI_SKIN_CLASSIC_MAX_SCALE);
+}
+
+gint
+lf_ui_skin_classic_get_scale(LfUiSkinClassic *self)
+{
+	g_return_val_if_fail(LF_IS_UI_SKIN_CLASSIC(self), 0);
+
+	return self->scale_setting;
+}
+
+gint
+lf_ui_skin_classic_compute_scale(
+	gint scale,
+	gint screen_width,
+	gint screen_height
+){
+	gint fit;
+
+	if (scale > 0)
+		return MIN(scale, LF_UI_SKIN_CLASSIC_MAX_SCALE);
+	fit = MIN(screen_width / LF_UI_SKIN_CLASSIC_WIDTH, screen_height / LF_UI_SKIN_CLASSIC_HEIGHT);
+	return CLAMP(fit, 1, LF_UI_SKIN_CLASSIC_MAX_SCALE);
+}
+
+void
+lf_ui_skin_classic_add_font(
+	LfUiSkinClassic *self,
+	const gchar     *font_id,
+	LfFntFile       *font
+){
+	LfUiClassicFont *entry;
+
+	g_return_if_fail(LF_IS_UI_SKIN_CLASSIC(self));
+	g_return_if_fail(font_id != NULL);
+	g_return_if_fail(LF_IS_FNT_FILE(font));
+
+	entry = g_new0(LfUiClassicFont, 1);
+	entry->fnt = (LfFntFile *)g_object_ref(font);
+	g_hash_table_insert(self->fonts, normalize_font_id(font_id), entry);
+}
+
+LfFntFile *
+lf_ui_skin_classic_get_font(
+	LfUiSkinClassic *self,
+	const gchar     *font_id
+){
+	LfUiClassicFont *font;
+	g_autofree gchar *id = NULL;
+
+	g_return_val_if_fail(LF_IS_UI_SKIN_CLASSIC(self), NULL);
+
+	id = normalize_font_id(font_id != NULL ? font_id : LF_UI_SKIN_CLASSIC_DEFAULT_FONT);
+	font = (LfUiClassicFont *)g_hash_table_lookup(self->fonts, id);
+	return font != NULL ? font->fnt : NULL;
+}
+
+guint
+lf_ui_skin_classic_get_font_count(LfUiSkinClassic *self)
+{
+	g_return_val_if_fail(LF_IS_UI_SKIN_CLASSIC(self), 0);
+
+	return g_hash_table_size(self->fonts);
+}
+
+gint
+lf_ui_skin_classic_get_char_advance(
+	LfUiSkinClassic *self,
+	const gchar     *font_id,
+	gunichar         character
+){
+	LfUiClassicFont *font;
+
+	g_return_val_if_fail(LF_IS_UI_SKIN_CLASSIC(self), -1);
+
+	font = find_font(self, font_id);
+	if (font == NULL)
+		return -1;
+	return glyph_advance(font, glyph_index(character));
+}
+
+GrlImage *
+lf_ui_skin_classic_load_image(
+	LfUiSkinClassic  *self,
+	const gchar      *source,
+	GError          **error
+){
+	const LfUiTextureSource *parsed;
+
+	g_return_val_if_fail(LF_IS_UI_SKIN_CLASSIC(self), NULL);
+	g_return_val_if_fail(source != NULL, NULL);
+
+	parsed = get_source(self, source, error);
+	if (parsed == NULL)
+		return NULL;
+	return get_image(self, parsed, error);
+}
+
+gboolean
+lf_ui_skin_classic_get_image_size(
+	LfUiSkinClassic  *self,
+	const gchar      *source,
+	guint            *width,
+	guint            *height,
+	GError          **error
+){
+	const LfUiTextureSource *parsed;
+	GrlImage *image;
+	GrlRectangle rect;
+
+	g_return_val_if_fail(LF_IS_UI_SKIN_CLASSIC(self), FALSE);
+	g_return_val_if_fail(source != NULL, FALSE);
+
+	parsed = get_source(self, source, error);
+	if (parsed == NULL)
+		return FALSE;
+	image = get_image(self, parsed, error);
+	if (image == NULL)
+		return FALSE;
+	if (!source_rect(parsed, image, &rect)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "texture source '%s': the rectangle lies outside the %dx%d image",
+		            source, grl_image_get_width(image), grl_image_get_height(image));
+		return FALSE;
+	}
+	if (width != NULL)
+		*width = (guint)rect.width;
+	if (height != NULL)
+		*height = (guint)rect.height;
+	return TRUE;
+}
+
+/* --- LfUiSkin --- */
+
+static LfUiSkinKind
+classic_get_kind(LfUiSkin *skin)
+{
+	(void)skin;
+	return LF_UI_SKIN_KIND_CLASSIC;
+}
+
+/*
+ * classic_load:
+ * Keeps the asset store and loads FONT0000.FNT .. FONT0004.FNT from
+ * ARENA2; missing fonts are skipped except the default one, corrupt
+ * fonts are errors.  Previously decoded art is dropped (the store may
+ * differ).
+ */
+static gboolean
+classic_load(
+	LfUiSkin  *skin,
+	LfAssets  *assets,
+	GError   **error
+){
+	LfUiSkinClassic *self;
+	guint i;
+
+	self = LF_UI_SKIN_CLASSIC(skin);
+	g_set_object(&self->assets, assets);
+	g_hash_table_remove_all(self->images);
+	g_hash_table_remove_all(self->textures);
+	g_hash_table_remove_all(self->failed);
+	g_hash_table_remove_all(self->palettes);
+
+	for (i = 0; i < 5; i++) {
+		g_autofree gchar *name = NULL;
+		g_autoptr(GBytes) bytes = NULL;
+		g_autoptr(LfFntFile) fnt = NULL;
+		g_autoptr(GError) local = NULL;
+
+		name = g_strdup_printf("FONT%04u.FNT", i);
+		bytes = lf_vfs_map_arena2(lf_assets_get_vfs(assets), name, &local);
+		if (bytes == NULL) {
+			if (g_strcmp0(name, LF_UI_SKIN_CLASSIC_DEFAULT_FONT) == 0) {
+				g_propagate_prefixed_error(error, g_steal_pointer(&local),
+				                           "classic UI skin: ");
+				return FALSE;
+			}
+			continue;
+		}
+		fnt = lf_fnt_file_new_from_bytes(bytes, &local);
+		if (fnt == NULL) {
+			g_propagate_prefixed_error(error, g_steal_pointer(&local),
+			                           "classic UI skin: %s: ", name);
+			return FALSE;
+		}
+		lf_ui_skin_classic_add_font(self, name, fnt);
+	}
+	return TRUE;
+}
+
+/* drops GPU textures and font atlases; decoded images stay */
+static void
+classic_release_gpu(LfUiSkin *skin)
+{
+	LfUiSkinClassic *self;
+	GHashTableIter iter;
+	gpointer value;
+
+	self = LF_UI_SKIN_CLASSIC(skin);
+	g_hash_table_remove_all(self->textures);
+	g_hash_table_iter_init(&iter, self->fonts);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		g_clear_object(&((LfUiClassicFont *)value)->atlas);
+}
+
+static void
+classic_get_canvas(
+	LfUiSkin *skin,
+	gint      screen_width,
+	gint      screen_height,
+	gfloat   *out_width,
+	gfloat   *out_height,
+	gfloat   *out_scale
+){
+	LfUiSkinClassic *self;
+	gint scale;
+
+	self = LF_UI_SKIN_CLASSIC(skin);
+	if (screen_width <= 0 || screen_height <= 0) {
+		*out_width = (gfloat)LF_UI_SKIN_CLASSIC_WIDTH;
+		*out_height = (gfloat)LF_UI_SKIN_CLASSIC_HEIGHT;
+		*out_scale = 1.0f;
+		return;
+	}
+	scale = lf_ui_skin_classic_compute_scale(self->scale_setting, screen_width, screen_height);
+	*out_width = (gfloat)screen_width / (gfloat)scale;
+	*out_height = (gfloat)screen_height / (gfloat)scale;
+	*out_scale = (gfloat)scale;
+}
+
+static void
+classic_begin(
+	LfUiSkin *skin,
+	gint      screen_width,
+	gint      screen_height
+){
+	LfUiSkinClassic *self;
+
+	self = LF_UI_SKIN_CLASSIC(skin);
+	self->scale = lf_ui_skin_classic_compute_scale(self->scale_setting,
+	                                               screen_width, screen_height);
+}
+
+static void
+classic_end(LfUiSkin *skin)
+{
+	(void)skin;
+}
+
+/* RGBA 0..1 to a graylib colour */
+static GrlColor
+to_color(const gfloat *rgba)
+{
+	GrlColor color;
+
+	color.r = (guint8)(CLAMP(rgba[0], 0.0f, 1.0f) * 255.0f + 0.5f);
+	color.g = (guint8)(CLAMP(rgba[1], 0.0f, 1.0f) * 255.0f + 0.5f);
+	color.b = (guint8)(CLAMP(rgba[2], 0.0f, 1.0f) * 255.0f + 0.5f);
+	color.a = (guint8)(CLAMP(rgba[3], 0.0f, 1.0f) * 255.0f + 0.5f);
+	return color;
+}
+
+/* a virtual rectangle in screen pixels */
+static GrlRectangle
+to_screen(
+	LfUiSkinClassic *self,
+	gfloat           x,
+	gfloat           y,
+	gfloat           width,
+	gfloat           height
+){
+	GrlRectangle rect;
+	gfloat s;
+
+	s = (gfloat)MAX(1, self->scale);
+	rect.x = x * s;
+	rect.y = y * s;
+	rect.width = width * s;
+	rect.height = height * s;
+	return rect;
+}
+
+/* uploads (once) the texture of a parsed source; needs a context */
+static GrlTexture *
+get_texture(
+	LfUiSkinClassic          *self,
+	const LfUiTextureSource  *source,
+	GrlImage                 *image
+){
+	g_autofree gchar *key = NULL;
+	GrlTexture *texture;
+
+	key = lf_ui_texture_source_get_key(source);
+	texture = (GrlTexture *)g_hash_table_lookup(self->textures, key);
+	if (texture != NULL)
+		return texture;
+	texture = grl_texture_new_from_image(image);
+	if (texture == NULL)
+		return NULL;
+	grl_texture_set_filter(texture, GRL_TEXTURE_FILTER_POINT);
+	g_hash_table_insert(self->textures, g_steal_pointer(&key), texture);
+	return texture;
+}
+
+static void
+classic_draw_texture(
+	LfUiSkin       *skin,
+	const gchar    *spec,
+	const LfUiRect *rect,
+	const gfloat   *tint
+){
+	static const gfloat white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	LfUiSkinClassic *self;
+	const LfUiTextureSource *source;
+	g_autoptr(GError) error = NULL;
+	GrlImage *image;
+	GrlTexture *texture;
+	GrlRectangle src;
+	GrlRectangle dst;
+	GrlVector2 origin;
+	GrlColor color;
+
+	self = LF_UI_SKIN_CLASSIC(skin);
+	if (g_hash_table_contains(self->failed, spec))
+		return;
+	source = get_source(self, spec, &error);
+	image = source != NULL ? get_image(self, source, &error) : NULL;
+	if (image == NULL) {
+		report_once(self, spec, error);
+		return;
+	}
+	if (!source_rect(source, image, &src)) {
+		g_set_error(&error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "the rectangle lies outside the image");
+		report_once(self, spec, error);
+		return;
+	}
+	texture = get_texture(self, source, image);
+	if (texture == NULL)
+		return;
+
+	dst = to_screen(self, rect->x, rect->y, rect->width, rect->height);
+	origin.x = 0.0f;
+	origin.y = 0.0f;
+	color = to_color(tint != NULL ? tint : white);
+	grl_draw_texture_pro(texture, &src, &dst, &origin, 0.0f, &color);
+}
+
+/* the font's glyph atlas: white glyph pixels on transparency */
+static GrlTexture *
+get_atlas(LfUiClassicFont *font)
+{
+	g_autofree guint8 *pixels = NULL;
+	g_autoptr(GrlImage) image = NULL;
+	guint width;
+	guint height;
+	guint glyph;
+	guint row;
+	guint column;
+
+	if (font->atlas != NULL)
+		return font->atlas;
+
+	width = LF_UI_CLASSIC_ATLAS_COLUMNS * LF_FNT_GLYPH_DIMENSION;
+	height = LF_UI_CLASSIC_ATLAS_ROWS * LF_FNT_GLYPH_DIMENSION;
+	pixels = (guint8 *)g_malloc0((gsize)width * height * 4);
+	for (glyph = 0; glyph < LF_FNT_GLYPH_COUNT; glyph++) {
+		guint cell_x;
+		guint cell_y;
+
+		cell_x = (glyph % LF_UI_CLASSIC_ATLAS_COLUMNS) * LF_FNT_GLYPH_DIMENSION;
+		cell_y = (glyph / LF_UI_CLASSIC_ATLAS_COLUMNS) * LF_FNT_GLYPH_DIMENSION;
+		for (row = 0; row < LF_FNT_GLYPH_DIMENSION; row++) {
+			guint16 mask;
+
+			mask = lf_fnt_file_get_glyph_row(font->fnt, glyph, row);
+			for (column = 0; column < LF_FNT_GLYPH_DIMENSION; column++) {
+				guint8 *px;
+
+				if ((mask & (guint16)(0x8000u >> column)) == 0)
+					continue;
+				px = pixels + (((gsize)(cell_y + row) * width) + cell_x + column) * 4;
+				px[0] = 255;
+				px[1] = 255;
+				px[2] = 255;
+				px[3] = 255;
+			}
+		}
+	}
+
+	image = grl_image_new_from_pixels((gint)width, (gint)height,
+	                                  GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
+	if (image == NULL)
+		return NULL;
+	font->atlas = grl_texture_new_from_image(image);
+	if (font->atlas != NULL)
+		grl_texture_set_filter(font->atlas, GRL_TEXTURE_FILTER_POINT);
+	return font->atlas;
+}
+
+/* draws one line at a pen position (virtual units) */
+static void
+draw_line(
+	LfUiSkinClassic *self,
+	LfUiClassicFont *font,
+	GrlTexture      *atlas,
+	const gchar     *line,
+	const gchar     *end,
+	gfloat           x,
+	gfloat           y,
+	const GrlColor  *color
+){
+	const gchar *p;
+	gfloat fixed_height;
+	GrlVector2 origin;
+
+	fixed_height = (gfloat)lf_fnt_file_get_fixed_height(font->fnt);
+	origin.x = 0.0f;
+	origin.y = 0.0f;
+	p = line;
+	while (p < end && *p != '\0') {
+		gint glyph;
+		gint advance;
+
+		glyph = glyph_index(next_char(&p));
+		advance = glyph_advance(font, glyph);
+		if (glyph >= 0 && advance > LF_UI_SKIN_CLASSIC_GLYPH_SPACING) {
+			GrlRectangle src;
+			GrlRectangle dst;
+			gfloat glyph_width;
+
+			glyph_width = (gfloat)(advance - LF_UI_SKIN_CLASSIC_GLYPH_SPACING);
+			src.x = (gfloat)(((guint)glyph % LF_UI_CLASSIC_ATLAS_COLUMNS) * LF_FNT_GLYPH_DIMENSION);
+			src.y = (gfloat)(((guint)glyph / LF_UI_CLASSIC_ATLAS_COLUMNS) * LF_FNT_GLYPH_DIMENSION);
+			src.width = glyph_width;
+			src.height = fixed_height;
+			dst = to_screen(self, x, y, glyph_width, fixed_height);
+			grl_draw_texture_pro(atlas, &src, &dst, &origin, 0.0f, color);
+		}
+		x += (gfloat)advance;
+	}
+}
+
+/*
+ * classic_draw_text:
+ * Lines split at '\n' and stack with LF_UI_SKIN_CLASSIC_LINE_SPACING;
+ * each is justified inside @rect.  The shadow is drawn first, one
+ * pixel down and right, with the text colour's alpha.
+ */
+static void
+classic_draw_text(
+	LfUiSkin       *skin,
+	const gchar    *font_id,
+	const gchar    *text,
+	const LfUiRect *rect,
+	LfUiJustify     justify,
+	const gfloat   *color
+){
+	LfUiSkinClassic *self;
+	LfUiClassicFont *font;
+	GrlTexture *atlas;
+	GrlColor fg;
+	GrlColor shadow;
+	gfloat shadow_rgba[4];
+	const gchar *line;
+	gfloat y;
+
+	self = LF_UI_SKIN_CLASSIC(skin);
+	font = find_font(self, font_id);
+	if (font == NULL)
+		return;
+	atlas = get_atlas(font);
+	if (atlas == NULL)
+		return;
+
+	fg = to_color(color != NULL ? color : classic_text_color);
+	memcpy(shadow_rgba, classic_shadow_color, sizeof(shadow_rgba));
+	shadow_rgba[3] = color != NULL ? color[3] : 1.0f;
+	shadow = to_color(shadow_rgba);
+
+	y = rect->y;
+	line = text;
+	while (line != NULL) {
+		const gchar *end;
+		gfloat width;
+		gfloat x;
+
+		end = strchr(line, '\n');
+		if (end == NULL)
+			end = line + strlen(line);
+		width = (gfloat)line_width(font, line, end);
+		x = rect->x;
+		if (justify == LF_UI_JUSTIFY_CENTER)
+			x = rect->x + (rect->width - width) * 0.5f;
+		else if (justify == LF_UI_JUSTIFY_RIGHT)
+			x = rect->x + rect->width - width;
+		x = (gfloat)(gint)x;
+
+		draw_line(self, font, atlas, line, end, x + 1.0f, y + 1.0f, &shadow);
+		draw_line(self, font, atlas, line, end, x, y, &fg);
+
+		y += (gfloat)(lf_fnt_file_get_fixed_height(font->fnt) + LF_UI_SKIN_CLASSIC_LINE_SPACING);
+		line = *end == '\n' ? end + 1 : NULL;
+	}
+}
+
+/* width: the widest line; height: lines times the fixed height plus spacing */
+static gboolean
+classic_measure_text(
+	LfUiSkin    *skin,
+	const gchar *font_id,
+	const gchar *text,
+	gfloat      *out_width,
+	gfloat      *out_height
+){
+	LfUiSkinClassic *self;
+	LfUiClassicFont *font;
+	const gchar *line;
+	gint widest;
+	guint lines;
+
+	self = LF_UI_SKIN_CLASSIC(skin);
+	font = find_font(self, font_id);
+	if (font == NULL)
+		return FALSE;
+
+	widest = 0;
+	lines = 0;
+	line = text;
+	while (line != NULL) {
+		const gchar *end;
+
+		end = strchr(line, '\n');
+		if (end == NULL)
+			end = line + strlen(line);
+		widest = MAX(widest, line_width(font, line, end));
+		lines++;
+		line = *end == '\n' ? end + 1 : NULL;
+	}
+	*out_width = (gfloat)widest;
+	*out_height = (gfloat)(lines * lf_fnt_file_get_fixed_height(font->fnt) +
+	                       (lines - 1) * LF_UI_SKIN_CLASSIC_LINE_SPACING);
+	return TRUE;
+}
+
+static void
+classic_draw_fill(
+	LfUiSkin       *skin,
+	const LfUiRect *rect,
+	const gfloat   *color
+){
+	LfUiSkinClassic *self;
+	GrlRectangle dst;
+	GrlColor fill;
+
+	self = LF_UI_SKIN_CLASSIC(skin);
+	dst = to_screen(self, rect->x, rect->y, rect->width, rect->height);
+	fill = to_color(color);
+	grl_draw_rectangle_rec(&dst, &fill);
+}
+
+static void
+lf_ui_skin_classic_iface_init(LfUiSkinInterface *iface)
+{
+	iface->get_kind = classic_get_kind;
+	iface->load = classic_load;
+	iface->release_gpu = classic_release_gpu;
+	iface->get_canvas = classic_get_canvas;
+	iface->begin = classic_begin;
+	iface->end = classic_end;
+	iface->draw_texture = classic_draw_texture;
+	iface->draw_text = classic_draw_text;
+	iface->measure_text = classic_measure_text;
+	iface->draw_fill = classic_draw_fill;
+}
+
+/* --- GObject --- */
+
+static void
+lf_ui_skin_classic_dispose(GObject *object)
+{
+	LfUiSkinClassic *self;
+
+	self = LF_UI_SKIN_CLASSIC(object);
+	g_hash_table_remove_all(self->textures);
+	g_hash_table_remove_all(self->images);
+	g_hash_table_remove_all(self->fonts);
+	g_hash_table_remove_all(self->palettes);
+	g_clear_object(&self->assets);
+
+	G_OBJECT_CLASS(lf_ui_skin_classic_parent_class)->dispose(object);
+}
+
+static void
+lf_ui_skin_classic_finalize(GObject *object)
+{
+	LfUiSkinClassic *self;
+
+	self = LF_UI_SKIN_CLASSIC(object);
+	g_hash_table_unref(self->fonts);
+	g_hash_table_unref(self->sources);
+	g_hash_table_unref(self->images);
+	g_hash_table_unref(self->textures);
+	g_hash_table_unref(self->failed);
+	g_hash_table_unref(self->palettes);
+
+	G_OBJECT_CLASS(lf_ui_skin_classic_parent_class)->finalize(object);
+}
+
+static void
+lf_ui_skin_classic_class_init(LfUiSkinClassicClass *klass)
+{
+	GObjectClass *object_class;
+
+	object_class = G_OBJECT_CLASS(klass);
+	object_class->dispose = lf_ui_skin_classic_dispose;
+	object_class->finalize = lf_ui_skin_classic_finalize;
+}
+
+static void
+lf_ui_skin_classic_init(LfUiSkinClassic *self)
+{
+	self->scale = 1;
+	self->fonts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, classic_font_free);
+	self->sources = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                      (GDestroyNotify)lf_ui_texture_source_free);
+	self->images = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
+	self->textures = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
+	self->failed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->palettes = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                       (GDestroyNotify)lf_palette_unref);
+}

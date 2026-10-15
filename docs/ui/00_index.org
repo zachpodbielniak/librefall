@@ -1,0 +1,58 @@
+#+title: UI
+#+description: The WoW-style UI frame model, the classic skin and the classic HUD
+#+authors: Zach Podbielniak
+#+categories: librefall ui
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+The user interface is a tree of frames modelled on World of Warcraft's: built-in windows and UI addons (M10) use the same API, and a skin decides how everything looks.  It lives only on the presentation side (=LfGame=); headless sessions have no UI.  Implemented by M2 unit U2.7 ([[file:../design/m2-contract.org][m2-contract.org]]).
+
+- [[file:frames.org][frames.org]]: =LfUiFrame=, =LfUiManager=, widgets (=Texture=, =FontString=, =Button=), anchors and layout, strata, scripts, events, input routing, texture sources
+- [[file:skins.org][skins.org]]: the =LfUiSkin= interface and the classic skin (320x200 canvas, whole UI scale, FNT fonts, IMG/CIF art)
+- [[file:hud.org][hud.org]]: the classic HUD (=HudFrame=: compass, vitals, message queue, crosshair)
+- [[file:events.org][events.org]]: UI event names and their fields
+
+* Files
+
+| File                                   | Contents |
+|----------------------------------------+----------|
+| =src/ui/lf-ui-frame.{h,c}=             | =LfUiFrame=, =LfUiRect=, =LfUiScriptFunc= |
+| =src/ui/lf-ui-manager.{h,c}=           | =LfUiManager= (frame ownership, events, frame loop, input) |
+| =src/ui/lf-ui-texture.{h,c}=           | =LfUiTexture=, =LfUiTextureSource= (source parsing) |
+| =src/ui/lf-ui-font-string.{h,c}=       | =LfUiFontString= |
+| =src/ui/lf-ui-button.{h,c}=            | =LfUiButton= |
+| =src/ui/lf-ui-skin.{h,c}=              | =LfUiSkin= interface, =lf_ui_skin_new()= |
+| =src/ui/lf-ui-skin-classic.{h,c}=      | =LfUiSkinClassic= |
+| =src/ui/lf-ui-hud.{h,c}=               | the classic HUD |
+| =src/ui/lf-ui-private.h=               | internals shared by the files above (not installed, not scanned) |
+| =tests/test-ui.c=                      | hermetic tests (recording skin, synthetic ARENA2) |
+
+The classic skin lives in =src/ui/= rather than =src/ui/skins/= because the Makefile only compiles =src/*/*.c=.
+
+* Presenting the UI from LfGame
+
+=LfGame= (U2.4) owns the manager when it presents a session.  The calls, in order:
+
+#+begin_src c
+/* window start-up (graphics context exists) */
+ui = lf_ui_manager_new(config, hooks);
+if (!lf_ui_manager_load_skin(ui, lf_session_get_assets(session), &error))
+	/* report and continue without a skin: frames work, nothing draws */;
+lf_ui_hud_create(ui, session, &error);
+
+/* every frame, before the 3D update consumes input; only while the pointer is free */
+consumed = lf_ui_manager_pointer_move(ui, mouse_x, mouse_y);
+consumed |= lf_ui_manager_pointer_button(ui, 0, pressed, mouse_x, mouse_y);
+consumed |= lf_ui_manager_key(ui, "Escape", TRUE);
+
+/* draw_ui (the HUD pass), after the draw-hud hook */
+lf_ui_manager_update(ui, delta);
+lf_ui_manager_draw(ui, screen_width, screen_height);
+
+/* shutdown, while the graphics context still exists */
+lf_ui_skin_release_gpu(lf_ui_manager_get_skin(ui));
+g_clear_object(&ui);
+#+end_src
+
+Input that a frame consumed does not reach the game; while the mouse is captured for mouse look the game does not route pointer input to the UI at all.  The development =hud= feature ([[file:../features/hud.org][features/hud.org]]) keeps drawing through the =draw-hud= hook next to the classic HUD.

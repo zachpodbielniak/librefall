@@ -199,7 +199,9 @@ lf_ui_frame_get_child(
  * lf_ui_frame_get_strata:
  * @self: an #LfUiFrame
  *
- * Returns: the frame's stratum (children inherit their parent's unless set)
+ * Returns: the frame's stratum: its own when set, else its parent's;
+ *   frames directly under the root default to %LF_UI_STRATA_MEDIUM (the
+ *   root itself is %LF_UI_STRATA_BACKGROUND)
  */
 LfUiStrata
 lf_ui_frame_get_strata(LfUiFrame *self);

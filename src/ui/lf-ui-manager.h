@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * M2 contract (U2.0); implemented by U2.7 (UI core + classic HUD).  See
- * docs/design/m2-contract.org.
+ * docs/design/m2-contract.org and docs/ui/frames.org.
  */
 
 #if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
@@ -97,6 +97,24 @@ lf_ui_manager_new(
  */
 LfUiFrame *
 lf_ui_manager_get_root(LfUiManager *self);
+
+/**
+ * lf_ui_manager_get_config:
+ * @self: an #LfUiManager
+ *
+ * Returns: (transfer none): the configuration given at construction
+ */
+LfConfig *
+lf_ui_manager_get_config(LfUiManager *self);
+
+/**
+ * lf_ui_manager_get_hooks:
+ * @self: an #LfUiManager
+ *
+ * Returns: (transfer none): the hook bus given at construction
+ */
+LfHookBus *
+lf_ui_manager_get_hooks(LfUiManager *self);
 
 /**
  * lf_ui_manager_set_skin:
@@ -312,6 +330,60 @@ lf_ui_manager_key(
 	LfUiManager *self,
 	const gchar *key,
 	gboolean     pressed
+);
+
+/**
+ * lf_ui_manager_get_focus:
+ * @self: an #LfUiManager
+ *
+ * Returns: (transfer none) (nullable): the frame that receives keys (the
+ *   last clicked keyboard-enabled frame), or %NULL
+ */
+LfUiFrame *
+lf_ui_manager_get_focus(LfUiManager *self);
+
+/**
+ * lf_ui_manager_get_canvas_scale:
+ * @self: an #LfUiManager
+ *
+ * Returns: screen pixels per virtual unit of the last layout (pointer
+ *   coordinates are divided by it)
+ */
+gfloat
+lf_ui_manager_get_canvas_scale(LfUiManager *self);
+
+/**
+ * lf_ui_manager_get_draw_order:
+ * @self: an #LfUiManager
+ *
+ * The visible frames from bottom to top: by #LfUiStrata, then level,
+ * then creation order (what lf_ui_manager_draw() walks and
+ * lf_ui_manager_get_frame_at() searches backwards).
+ *
+ * Returns: (transfer container) (element-type LfUiFrame): the frames
+ */
+GPtrArray *
+lf_ui_manager_get_draw_order(LfUiManager *self);
+
+/**
+ * lf_ui_manager_load_skin:
+ * @self: an #LfUiManager
+ * @assets: the asset store the skin loads fonts and art from
+ * @error: return location for a #GError
+ *
+ * Creates the skin named by `ui.skin` (falling back to the classic
+ * skin, with a message, while the modern skin is not available),
+ * loads it and makes it the active skin; `ui.scale` follows the
+ * configuration from then on.  Fonts load at once and need no
+ * graphics context; textures upload on first draw.
+ *
+ * Returns: %TRUE when a skin is active
+ */
+gboolean
+lf_ui_manager_load_skin(
+	LfUiManager  *self,
+	LfAssets     *assets,
+	GError      **error
 );
 
 /**

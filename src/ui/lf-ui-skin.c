@@ -5,15 +5,13 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * The interface dispatch is complete in the M2 contract (U2.0); missing
- * vfuncs are no-ops so a partial skin still works.  The built-in skins
- * (lf_ui_skin_new()) arrive with U2.7 (classic) and M10 (modern).
+ * vfuncs are no-ops so a partial skin still works.  lf_ui_skin_new()
+ * creates the classic skin (U2.7, lf-ui-skin-classic.c); the modern
+ * skin arrives with M10.
  */
 
 #include "librefall.h"
 
-/* the classic skin's virtual canvas, used when a skin has no get_canvas */
-#define LF_UI_SKIN_CLASSIC_WIDTH  (320.0f)
-#define LF_UI_SKIN_CLASSIC_HEIGHT (200.0f)
 
 G_DEFINE_INTERFACE(LfUiSkin, lf_ui_skin, G_TYPE_OBJECT)
 
@@ -23,14 +21,17 @@ lf_ui_skin_default_init(LfUiSkinInterface *iface)
 	(void)iface;
 }
 
-/* stub: U2.7 creates the classic skin, M10 the modern one */
+/* the classic skin (U2.7); the modern skin arrives with M10 */
 LfUiSkin *
 lf_ui_skin_new(
 	LfUiSkinKind   kind,
 	GError       **error
 ){
+	if (kind == LF_UI_SKIN_KIND_CLASSIC)
+		return LF_UI_SKIN(lf_ui_skin_classic_new());
+
 	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "the %s UI skin is not implemented yet (M2 unit U2.7, modern: M10)",
+	            "the %s UI skin is not implemented yet (M10)",
 	            lf_enum_to_nick(LF_TYPE_UI_SKIN_KIND, (gint)kind));
 	return NULL;
 }
@@ -105,10 +106,10 @@ lf_ui_skin_get_canvas(
 		return;
 	}
 
-	scale_x = (gint)((gfloat)screen_width / LF_UI_SKIN_CLASSIC_WIDTH);
-	scale_y = (gint)((gfloat)screen_height / LF_UI_SKIN_CLASSIC_HEIGHT);
-	*out_width = LF_UI_SKIN_CLASSIC_WIDTH;
-	*out_height = LF_UI_SKIN_CLASSIC_HEIGHT;
+	scale_x = (gint)((gfloat)screen_width / (gfloat)LF_UI_SKIN_CLASSIC_WIDTH);
+	scale_y = (gint)((gfloat)screen_height / (gfloat)LF_UI_SKIN_CLASSIC_HEIGHT);
+	*out_width = (gfloat)LF_UI_SKIN_CLASSIC_WIDTH;
+	*out_height = (gfloat)LF_UI_SKIN_CLASSIC_HEIGHT;
 	*out_scale = (gfloat)MAX(1, MIN(scale_x, scale_y));
 }
 

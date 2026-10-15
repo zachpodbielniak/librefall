@@ -1,0 +1,107 @@
+#+title: UI frames
+#+description: LfUiFrame, LfUiManager, the widgets, layout, strata, scripts, events and input
+#+authors: Zach Podbielniak
+#+categories: librefall ui
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* The frame tree
+
+=LfUiManager= owns every frame.  =lf_ui_manager_new(config, hooks)= creates the root =UIParent= (=LF_UI_ROOT_NAME=), which covers the skin's virtual canvas, sits in the =background= stratum and is never destroyed.  Frames are created only through the manager:
+
+#+begin_src c
+LfUiFrame *frame = lf_ui_manager_create_frame(ui, "Frame", "MyAddonFrame", NULL /* UIParent */, "my-addon", &error);
+#+end_src
+
+| Type name    | GType            | Draws |
+|--------------+------------------+-------|
+| =Frame=      | =LfUiFrame=      | nothing (a container) |
+| =Texture=    | =LfUiTexture=    | one image source, or a solid colour (=lf_ui_texture_set_color()=, WoW's =SetColorTexture=) |
+| =FontString= | =LfUiFontString= | text with a font id, justification and colour; sizes itself to its text without an explicit size |
+| =Button=     | =LfUiButton=     | normal/pushed/disabled texture plus a highlight while hovered; mouse enabled; an optional label child |
+
+Creation, in order: type lookup (unknown: =LF_ERROR_NOT_FOUND=), name check (taken: =LF_ERROR_FAILED=; names are global and freed on destruction), construction, parenting (=NULL= parent = =UIParent=), the =ui-frame-created= hook (fields =type=, =name=, =owner=; the frame is the subject), then the =on-load= script.  A handler that destroys the new frame makes creation fail with =LF_ERROR_FAILED=.
+
+Every pointer the API hands out is borrowed.  =lf_ui_manager_destroy_frame()= destroys a subtree; =lf_ui_manager_destroy_owner(owner)= destroys every frame created with that owner tag (mod unload) and returns how many frames went.  Destruction unregisters events, releases script data, forgets hover/press/focus and drops anchors that pointed into the destroyed subtree.  A frame someone still holds a reference to stays a valid object with no manager (=lf_ui_frame_get_manager()= returns =NULL=, it is never visible).
+
+=lf_ui_frame_set_parent()= moves a frame (appended last); moving the root, making a frame its own ancestor or using a parent of another manager warns and does nothing.
+
+* Layout
+
+Coordinates are virtual canvas units, x right, y down.  =lf_ui_manager_layout(ui, screen_w, screen_h)= asks the skin for the canvas (without a skin: 320x200 at the largest whole factor) and resolves every frame; =lf_ui_manager_draw()= lays out first.
+
+Anchors (=lf_ui_frame_set_point(frame, point, relative_to, relative_point, x, y)=; one per point, a second call for the same point replaces it):
+
+- each anchor pins one horizontal edge (left / centre / right, from the point's column) and one vertical edge (top / middle / bottom, from its row) to =relative_point= of =relative_to= (=NULL= = the parent), moved by =(x, y)=;
+- two opposite edges stretch the frame (=set_all_points()= pins top-left and bottom-right); otherwise the frame's own size extends from the pinned edge, or is centred on a centre pin;
+- a frame with no anchors sits at its parent's top-left corner;
+- scale multiplies down the tree and applies to the frame's size and its anchor offsets (a frame of scale 2 with an offset of 5 moves 10 units);
+- a frame whose relative frame cannot be resolved, or that takes part in an anchor cycle, gets no rectangle (=lf_ui_frame_get_rect()= returns =FALSE=): it is neither drawn nor hit.
+
+| Point          | Column | Row    |
+|----------------+--------+--------|
+| =top-left=     | left   | top    |
+| =top=          | centre | top    |
+| =top-right=    | right  | top    |
+| =left=         | left   | middle |
+| =center=       | centre | middle |
+| =right=        | right  | middle |
+| =bottom-left=  | left   | bottom |
+| =bottom=       | centre | bottom |
+| =bottom-right= | right  | bottom |
+
+* Strata, levels, drawing
+
+Frames draw bottom to top by stratum (=background=, =low=, =medium=, =high=, =dialog=, =fullscreen=, =fullscreen-dialog=, =tooltip=), then level, then creation order.  A frame without its own stratum inherits its parent's; frames directly under the root default to =medium= (the root's =background= is not inherited).  A frame's level defaults to its parent's level + 1, so children draw above their parent.  =lf_ui_manager_get_draw_order()= returns the visible frames in that order; =lf_ui_manager_get_frame_at()= searches it backwards for the topmost visible, mouse-enabled frame whose hit test accepts.
+
+Alpha multiplies down the tree; widgets multiply their tint or colour by it, and a fully transparent frame draws nothing.  A frame is visible when it and every ancestor are shown; frames start shown.
+
+* Scripts
+
+One handler per =LfUiScript= slot (=lf_ui_frame_set_script(frame, slot, func, data, destroy)=; =NULL= clears).  Arguments arrive as an =LfHookEvent= field bag:
+
+| Slot               | Runs                                                    | Fields |
+|--------------------+---------------------------------------------------------+--------|
+| =on-load=          | once, after creation (and after =ui-frame-created=)     | - |
+| =on-update=        | every =lf_ui_manager_update()= on visible frames, in creation order | =delta= (double) |
+| =on-event=         | for registered UI events, visible or not                | =event= (string) + the event's fields ([[file:events.org][events.org]]) |
+| =on-show= / =on-hide= | when the frame (or an ancestor) changes its visibility; runs on every frame whose visibility changed | - |
+| =on-click=         | button release over the pressed frame; =lf_ui_button_click()= | =button= (int), =x=, =y= (doubles, virtual units) |
+| =on-enter= / =on-leave= | the pointer enters / leaves the topmost mouse-enabled frame | =x=, =y= |
+| =on-key-down=      | key presses while the frame has the keyboard focus      | =key= (string, as in =input:= bindings) |
+| =on-drag-start= / =on-drag-stop= | a press moved more than 3 virtual units / released after that | =button=, =x=, =y= |
+| =on-value-changed= | reserved for the M10 widgets                            | - |
+
+A frame stays alive while its handler runs.  Replacing a slot releases the previous handler's data at once, so a handler should not replace its own slot unless its data outlives the call.
+
+* Events
+
+=lf_ui_frame_register_event(frame, "PLAYER_MESSAGE")= subscribes a frame; =lf_ui_manager_fire_event(ui, event, args)= builds one argument bag (=event= plus a copy of every field of =args=, objects included), runs =on-event= on each registered frame in registration order and then emits the =ui-event= hook with the same bag, so non-UI mods can listen too.  It returns the number of handlers that ran.  Names and fields: [[file:events.org][events.org]].
+
+* Input
+
+All coordinates handed to the manager are screen pixels; they are divided by the last layout's scale (=lf_ui_manager_get_canvas_scale()=).
+
+- =pointer_move= updates the hover frame (=on-leave=, =on-enter=), starts drags, and returns =TRUE= while the pointer is over a mouse-enabled frame or a press is held;
+- =pointer_button= press over a mouse-enabled frame is consumed: the frame becomes the pressed frame (buttons show their pushed texture) and, when keyboard enabled, the keyboard focus; a press anywhere else clears the focus and is not consumed.  The release is consumed when the press was: over the same frame it clicks (buttons through =lf_ui_button_click()=, other frames run =on-click=), after a drag it runs =on-drag-stop=;
+- =key= goes to the focused frame while it is visible and keyboard enabled (consumed, =on-key-down= on presses); otherwise it is not consumed.
+
+The game routes input to the UI only while the pointer is free (not captured for mouse look); consumed input does not reach game actions.
+
+* Buttons
+
+=LfUiButton= is mouse enabled from creation.  =set_text()= creates a centred =FontString= child covering the button on first use (=get_font_string()=); destroying the label alone is allowed and a later =set_text()= creates a new one.  Disabled buttons consume presses but do not click and draw their disabled texture.  =lf_ui_button_click(button, n)= clicks programmatically at the button's centre.
+
+* Texture sources
+
+=LfUiTexture= sources (and button textures) are strings parsed by =lf_ui_texture_source_parse()= into an =LfUiTextureSource=; any kind may end with =#x,y,w,h=, a sub-rectangle in the image's own pixels (x, y >= 0, w, h > 0).
+
+| Source                              | Image |
+|-------------------------------------+-------|
+| =classic:COMPASS.IMG=               | an ARENA2 IMG (any case; one file name, must end in =.IMG=) |
+| =cif:WEAPON04.CIF/record/frame=     | a CIF or RCI record's frame (frame defaults to 0) |
+| =texture:210/3/0=                   | a TEXTURE.nnn frame through =LfAssets= (texture overrides apply) |
+| =mod:my-mod/icons/compass.png=      | an image in the =data/= overlay of mod =my-mod= (no empty, =.= or =..= components, no backslashes) |
+
+Malformed sources fail with =LF_ERROR_INVALID_DATA=.  =lf_ui_texture_source_get_key()= gives the canonical spec of the whole image (no rectangle), which skins cache by.

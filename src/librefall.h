@@ -76,6 +76,7 @@
 #include "session/lf-session.h"
 #include "ui/lf-ui-frame.h"
 #include "ui/lf-ui-skin.h"
+#include "ui/lf-ui-skin-classic.h"
 #include "ui/lf-ui-texture.h"
 #include "ui/lf-ui-font-string.h"
 #include "ui/lf-ui-button.h"
