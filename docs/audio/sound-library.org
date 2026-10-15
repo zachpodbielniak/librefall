@@ -1,0 +1,51 @@
+#+title: Sound library
+#+description: LfSoundLibrary (DAGGER.SND clips as WAV images, mod overrides) and the clip names
+#+authors: Zach Podbielniak
+#+categories: librefall audio
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* LfSoundLibrary
+
+=lf_sound_library_new(vfs, &error)= maps DAGGER.SND (any case) from the VFS's ARENA2 through the M1 reader =LfSndFile=.  A missing file is =LF_ERROR_NOT_FOUND= (the game runs silent), a file that is not a sound archive =LF_ERROR_INVALID_DATA=; truncated archives fail the same way and never crash.
+
+| Function | Meaning |
+|----------+---------|
+| =get_count()= | records in DAGGER.SND (459 in the retail data) |
+| =get_wav(clip)= | the clip as a WAV file image, cached; =LF_ERROR_NOT_FOUND= for a negative clip or one past the archive without an override |
+| =get_duration(clip)= | seconds (0 for unknown or empty clips) |
+| =get_clip_for_id(id)= | the clip of a classic sound *id* (the BSA record id), =LF_SOUND_CLIP_NONE= when there is none |
+| =has_override(clip)=, =clear_cache()= | mod overrides |
+| =get_snd_file()= | the =LfSndFile= |
+
+** Clip indices and ids
+
+A *clip* is a record index of DAGGER.SND and the value of Daggerfall Unity's =SoundClips= enum, which is what librefall passes around (=LfSession::sound=, =LF_SOUND_CLIP_*=, monster sound fields of =LfMobileEnemy=).  RDB action records instead store a sound *id* (the record's BSA id); =DaggerfallAudioSource.SetSound(uint)= maps it with =GetSoundIndex= and so does =get_clip_for_id()= (first record with that id).  Ids without a record (action records that carry a text index in the same field) map to nothing.
+
+** WAV images
+
+DAGGER.SND records are raw 8-bit unsigned mono samples at 11025 Hz; =lf_snd_file_get_wav()= prefixes the 44-byte PCM header of DFU's =SndFile.CreatePcmHeader()=.  Empty records (index 5, DFU's =Invalid=, and a few others) give a header-only image of length 0, which cannot play.  =lf_sound_wav_get_duration()= reads the =fmt = and =data= chunks of any PCM WAV image (the data length is clipped to what the image really holds; compressed formats give 0).
+
+** Mod overrides
+
+A mod (any VFS overlay) replaces a clip with =sound/<index>.wav=, e.g. =sound/94.wav= for the door, the same lookup order as DFU's =SoundReplacement=: override first, then the archive.  The override must be a PCM WAV file; anything else is a warning and the original plays.  Overrides may also add clips past the end of DAGGER.SND.  Clips are cached on first use; =clear_cache()= after loading or unloading mods.
+
+* Clip names
+
+=lf_sound_clip_get_name(clip)= gives the stable name of a clip: DFU's =SoundClips= member in kebab case (=NormalDoorOpen= -> =normal-door-open=, =PlayerFootstepStone1= -> =player-footstep-stone1=).  =lf_sound_clip_from_name()= accepts that name, DFU's spelling (case, =-= and =_= ignored) or a decimal index.  The table (=src/audio/lf-sound-clips.c=) holds only names and numbers from DFU's MIT source; no game data.
+
+The clips librefall itself requests have constants in =lf-sound-library.h=:
+
+| Constant | Clip | Use |
+|----------+------+-----|
+| =LF_SOUND_CLIP_NORMAL_DOOR_OPEN= / =_CLOSE= | 94 / 93 | doors outside dungeons |
+| =LF_SOUND_CLIP_DUNGEON_DOOR_OPEN= / =_CLOSE= | 25 / 24 | dungeon doors |
+| =LF_SOUND_CLIP_PLAYER_FOOTSTEP_{STONE,WOOD,OUTSIDE,SNOW}{1,2}= | 309/330, 313/333, 310/331, 311/332 | footsteps |
+| =LF_SOUND_CLIP_FALL_DAMAGE= / =FALL_HARD= | 91 / 92 | landings |
+| =LF_SOUND_CLIP_SWING_{LOW,HIGH,MEDIUM}_PITCH= | 105, 106, 347 | weapon swings (U3.5) |
+| =LF_SOUND_CLIP_HIT1= .. +4, =LF_SOUND_CLIP_PARRY1= .. +8 | 108-112, 428-436 | hits and parries |
+| =LF_SOUND_CLIP_BRETON_MALE_PAIN2=, =NORD_FEMALE_PAIN2=, =REDGUARD_FEMALE_PAIN1=, =DARK_ELF_FEMALE_PAIN1= | 391, 50, 46, 52 | the player's pain voice |
+| =LF_SOUND_CLIP_ARROW_HIT= | 4 | an arrow hits the player |
+| =LF_SOUND_CLIP_GOLD_PIECES=, =ARENA_FANFARE_LEVEL_UP= | 361, 32 | gold, level-up |
+| =LF_SOUND_CLIP_EQUIP_LEATHER= / =EQUIP_PLATE=, =PLAYER_DOOR_BASH=, =ACTIVATE_LOCK_UNLOCK=, =BODY_FALL=, =SPLASH_*= | | for the windows, doors and water of later units |

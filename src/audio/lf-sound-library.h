@@ -102,6 +102,174 @@ G_BEGIN_DECLS
  */
 #define LF_SOUND_CLIP_NORMAL_DOOR_CLOSE (93)
 
+/**
+ * LF_SOUND_CLIP_ARROW_HIT:
+ *
+ * An arrow hits (DFU `SoundClips.ArrowHit`).
+ */
+#define LF_SOUND_CLIP_ARROW_HIT (4)
+
+/**
+ * LF_SOUND_CLIP_PLAYER_DOOR_BASH:
+ *
+ * The player bashes a door (DFU `SoundClips.PlayerDoorBash`).
+ */
+#define LF_SOUND_CLIP_PLAYER_DOOR_BASH (7)
+
+/**
+ * LF_SOUND_CLIP_BODY_FALL:
+ *
+ * A body falls (DFU `SoundClips.BodyFall`).
+ */
+#define LF_SOUND_CLIP_BODY_FALL (15)
+
+/**
+ * LF_SOUND_CLIP_DUNGEON_DOOR_CLOSE:
+ *
+ * A dungeon door closes (DFU `SoundClips.DungeonDoorClose`).
+ */
+#define LF_SOUND_CLIP_DUNGEON_DOOR_CLOSE (24)
+
+/**
+ * LF_SOUND_CLIP_DUNGEON_DOOR_OPEN:
+ *
+ * A dungeon door opens (DFU `SoundClips.DungeonDoorOpen`).
+ */
+#define LF_SOUND_CLIP_DUNGEON_DOOR_OPEN (25)
+
+/**
+ * LF_SOUND_CLIP_ARENA_FANFARE_LEVEL_UP:
+ *
+ * Level-up fanfare (DFU `SoundClips.ArenaFanfareLevelUp`).
+ */
+#define LF_SOUND_CLIP_ARENA_FANFARE_LEVEL_UP (32)
+
+/**
+ * LF_SOUND_CLIP_FALL_DAMAGE:
+ *
+ * A fall that hurts (DFU `SoundClips.FallDamage`).
+ */
+#define LF_SOUND_CLIP_FALL_DAMAGE (91)
+
+/**
+ * LF_SOUND_CLIP_FALL_HARD:
+ *
+ * A hard fall without damage (DFU `SoundClips.FallHard`).
+ */
+#define LF_SOUND_CLIP_FALL_HARD (92)
+
+/**
+ * LF_SOUND_CLIP_PLAYER_FOOTSTEP_STONE1:
+ *
+ * Footstep on stone, left (DFU `SoundClips.PlayerFootstepStone1`).
+ */
+#define LF_SOUND_CLIP_PLAYER_FOOTSTEP_STONE1 (309)
+
+/**
+ * LF_SOUND_CLIP_PLAYER_FOOTSTEP_OUTSIDE1:
+ *
+ * Footstep outdoors, left (DFU `SoundClips.PlayerFootstepOutside1`).
+ */
+#define LF_SOUND_CLIP_PLAYER_FOOTSTEP_OUTSIDE1 (310)
+
+/**
+ * LF_SOUND_CLIP_PLAYER_FOOTSTEP_SNOW1:
+ *
+ * Footstep in snow, left (DFU `SoundClips.PlayerFootstepSnow1`).
+ */
+#define LF_SOUND_CLIP_PLAYER_FOOTSTEP_SNOW1 (311)
+
+/**
+ * LF_SOUND_CLIP_PLAYER_FOOTSTEP_WOOD1:
+ *
+ * Footstep on wood, left (DFU `SoundClips.PlayerFootstepWood1`).
+ */
+#define LF_SOUND_CLIP_PLAYER_FOOTSTEP_WOOD1 (313)
+
+/**
+ * LF_SOUND_CLIP_ACTIVATE_LOCK_UNLOCK:
+ *
+ * A lock opens (DFU `SoundClips.ActivateLockUnlock`).
+ */
+#define LF_SOUND_CLIP_ACTIVATE_LOCK_UNLOCK (316)
+
+/**
+ * LF_SOUND_CLIP_PLAYER_FOOTSTEP_STONE2:
+ *
+ * Footstep on stone, right (DFU `SoundClips.PlayerFootstepStone2`).
+ */
+#define LF_SOUND_CLIP_PLAYER_FOOTSTEP_STONE2 (330)
+
+/**
+ * LF_SOUND_CLIP_PLAYER_FOOTSTEP_OUTSIDE2:
+ *
+ * Footstep outdoors, right (DFU `SoundClips.PlayerFootstepOutside2`).
+ */
+#define LF_SOUND_CLIP_PLAYER_FOOTSTEP_OUTSIDE2 (331)
+
+/**
+ * LF_SOUND_CLIP_PLAYER_FOOTSTEP_SNOW2:
+ *
+ * Footstep in snow, right (DFU `SoundClips.PlayerFootstepSnow2`).
+ */
+#define LF_SOUND_CLIP_PLAYER_FOOTSTEP_SNOW2 (332)
+
+/**
+ * LF_SOUND_CLIP_PLAYER_FOOTSTEP_WOOD2:
+ *
+ * Footstep on wood, right (DFU `SoundClips.PlayerFootstepWood2`).
+ */
+#define LF_SOUND_CLIP_PLAYER_FOOTSTEP_WOOD2 (333)
+
+/**
+ * LF_SOUND_CLIP_SPLASH_SMALL_LOW:
+ *
+ * Wading in shallow water (DFU `SoundClips.SplashSmallLow`).
+ */
+#define LF_SOUND_CLIP_SPLASH_SMALL_LOW (334)
+
+/**
+ * LF_SOUND_CLIP_SPLASH_LARGE:
+ *
+ * Falling into water (DFU `SoundClips.SplashLarge`).
+ */
+#define LF_SOUND_CLIP_SPLASH_LARGE (342)
+
+/**
+ * LF_SOUND_CLIP_SPLASH_SMALL:
+ *
+ * Swimming (DFU `SoundClips.SplashSmall`).
+ */
+#define LF_SOUND_CLIP_SPLASH_SMALL (346)
+
+/**
+ * LF_SOUND_CLIP_REDGUARD_FEMALE_PAIN1:
+ *
+ * Female pain voice (DFU `SoundClips.RedguardFemalePain1`).
+ */
+#define LF_SOUND_CLIP_REDGUARD_FEMALE_PAIN1 (46)
+
+/**
+ * LF_SOUND_CLIP_NORD_FEMALE_PAIN2:
+ *
+ * Female heavy pain voice (DFU `SoundClips.NordFemalePain2`).
+ */
+#define LF_SOUND_CLIP_NORD_FEMALE_PAIN2 (50)
+
+/**
+ * LF_SOUND_CLIP_DARK_ELF_FEMALE_PAIN1:
+ *
+ * Female pain voice (DFU `SoundClips.DarkElfFemalePain1`).
+ */
+#define LF_SOUND_CLIP_DARK_ELF_FEMALE_PAIN1 (52)
+
+/**
+ * LF_SOUND_CLIP_BRETON_MALE_PAIN2:
+ *
+ * Male pain voice (DFU `SoundClips.BretonMalePain2`).
+ */
+#define LF_SOUND_CLIP_BRETON_MALE_PAIN2 (391)
+
 #define LF_TYPE_SOUND_LIBRARY (lf_sound_library_get_type())
 
 G_DECLARE_FINAL_TYPE(LfSoundLibrary, lf_sound_library, LF, SOUND_LIBRARY, GObject)
@@ -166,6 +334,89 @@ lf_sound_library_get_duration(
 	LfSoundLibrary *self,
 	gint            clip
 );
+
+/**
+ * lf_sound_library_get_snd_file:
+ * @self: an #LfSoundLibrary
+ *
+ * Returns: (transfer none): the DAGGER.SND archive
+ */
+LfSndFile *
+lf_sound_library_get_snd_file(LfSoundLibrary *self);
+
+/**
+ * lf_sound_library_get_clip_for_id:
+ * @self: an #LfSoundLibrary
+ * @id: a classic sound id (the BSA record id; RDB action records and
+ *   DFU `DaggerfallAudioSource.SetSound(uint)` use these)
+ *
+ * Returns: the clip index of @id, or %LF_SOUND_CLIP_NONE
+ */
+gint
+lf_sound_library_get_clip_for_id(
+	LfSoundLibrary *self,
+	guint32         id
+);
+
+/**
+ * lf_sound_library_has_override:
+ * @self: an #LfSoundLibrary
+ * @clip: a clip index
+ *
+ * Returns: %TRUE when a mod overlay holds `sound/<clip>.wav`
+ */
+gboolean
+lf_sound_library_has_override(
+	LfSoundLibrary *self,
+	gint            clip
+);
+
+/**
+ * lf_sound_library_clear_cache:
+ * @self: an #LfSoundLibrary
+ *
+ * Forgets every decoded clip, e.g. after mods were loaded or unloaded
+ * so overrides are looked up again.
+ */
+void
+lf_sound_library_clear_cache(LfSoundLibrary *self);
+
+/**
+ * lf_sound_clip_get_name:
+ * @clip: a clip index
+ *
+ * The stable name of a clip: Daggerfall Unity's `SoundClips` member in
+ * kebab case ("player-footstep-stone1", "normal-door-open").  Scripts,
+ * YAML and `lf-dump snd` use these names.
+ *
+ * Returns: (nullable): the name, %NULL for a clip DFU does not name
+ */
+const gchar *
+lf_sound_clip_get_name(gint clip);
+
+/**
+ * lf_sound_clip_from_name:
+ * @name: a clip name ("normal-door-open"), DFU's spelling
+ *   ("NormalDoorOpen") or a decimal index ("94")
+ *
+ * Case, dashes and underscores are ignored.
+ *
+ * Returns: the clip index, or %LF_SOUND_CLIP_NONE
+ */
+gint
+lf_sound_clip_from_name(const gchar *name);
+
+/**
+ * lf_sound_wav_get_duration:
+ * @wav: a RIFF/WAVE file image
+ *
+ * Reads the `fmt ` and `data` chunks of a PCM WAV image.
+ *
+ * Returns: the length in seconds, 0 for anything that is not a usable
+ *   PCM WAV image
+ */
+gdouble
+lf_sound_wav_get_duration(GBytes *wav);
 
 G_END_DECLS
 

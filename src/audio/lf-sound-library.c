@@ -4,17 +4,24 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M3 contract (U3.0): the type exists and the parts other units build on are real.
- * Functions marked "M3 contract stub" are U3.8's to implement; see
- * docs/design/m3-contract.org.
+ * U3.8 (audio).  Clip indices are DAGGER.SND record indices, the values
+ * of Daggerfall Unity's SoundClips enum; the lookup order (mod override,
+ * then the archive) and the id-to-index mapping follow DFU's
+ * SoundReader.GetAudioClip() / GetSoundIndex() (MIT, Copyright (C)
+ * 2009-2023 Daggerfall Workshop, original author Gavin Clayton).  See
+ * docs/audio/sound-library.org.
  */
 
 #include "librefall.h"
 
-struct _LfSoundLibrary {
-	GObject    parent_instance;
+#include <string.h>
 
-	LfSndFile *snd;   /* owned */
+struct _LfSoundLibrary {
+	GObject     parent_instance;
+
+	LfVfs      *vfs;     /* owned: DAGGER.SND and the mod overlays */
+	LfSndFile  *snd;     /* owned */
+	GHashTable *cache;   /* GINT_TO_POINTER(clip) -> GBytes (WAV image) */
 };
 
 G_DEFINE_FINAL_TYPE(LfSoundLibrary, lf_sound_library, G_TYPE_OBJECT)
@@ -22,7 +29,12 @@ G_DEFINE_FINAL_TYPE(LfSoundLibrary, lf_sound_library, G_TYPE_OBJECT)
 static void
 lf_sound_library_dispose(GObject *object)
 {
-	g_clear_object(&LF_SOUND_LIBRARY(object)->snd);
+	LfSoundLibrary *self;
+
+	self = LF_SOUND_LIBRARY(object);
+	g_clear_pointer(&self->cache, g_hash_table_unref);
+	g_clear_object(&self->snd);
+	g_clear_object(&self->vfs);
 	G_OBJECT_CLASS(lf_sound_library_parent_class)->dispose(object);
 }
 
@@ -35,54 +47,302 @@ lf_sound_library_class_init(LfSoundLibraryClass *klass)
 static void
 lf_sound_library_init(LfSoundLibrary *self)
 {
-	(void)self;
+	self->cache = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
+	                                    (GDestroyNotify)g_bytes_unref);
 }
 
-/* M3 contract stub: U3.8 implements it */
+/* ---------------------------------------------------------------- */
+/* WAV images                                                         */
+/* ---------------------------------------------------------------- */
+
+static guint32
+rd32(const guint8 *p)
+{
+	return (guint32)p[0] | ((guint32)p[1] << 8) | ((guint32)p[2] << 16) | ((guint32)p[3] << 24);
+}
+
+static guint16
+rd16(const guint8 *p)
+{
+	return (guint16)((guint16)p[0] | ((guint16)p[1] << 8));
+}
+
+/*
+ * wav_scan:
+ * Walks the RIFF chunks of a WAV image.  On success @out_byte_rate is
+ * the fmt chunk's bytes per second (PCM only) and @out_data_size the
+ * data chunk's length, clipped to what the image really holds.
+ * Returns FALSE for anything that is not a PCM WAV with both chunks.
+ */
+static gboolean
+wav_scan(
+	const guint8 *data,
+	gsize         size,
+	guint32      *out_byte_rate,
+	guint32      *out_data_size
+){
+	gsize offset;
+	gboolean have_fmt;
+	gboolean have_data;
+	guint32 byte_rate;
+	guint32 data_size;
+
+	if (data == NULL || size < 12 || memcmp(data, "RIFF", 4) != 0 || memcmp(data + 8, "WAVE", 4) != 0)
+		return FALSE;
+
+	have_fmt = FALSE;
+	have_data = FALSE;
+	byte_rate = 0;
+	data_size = 0;
+
+	/* chunks: 4-byte tag, 4-byte length, payload padded to even size */
+	offset = 12;
+	while (offset + 8 <= size && !(have_fmt && have_data)) {
+		guint32 length;
+		gsize payload;
+
+		length = rd32(data + offset + 4);
+		payload = offset + 8;
+
+		if (memcmp(data + offset, "fmt ", 4) == 0) {
+			if (length < 16 || payload + 16 > size)
+				return FALSE;
+			/* format 1 = PCM; anything compressed has no plain byte rate */
+			if (rd16(data + payload) != 1)
+				return FALSE;
+			byte_rate = rd32(data + payload + 8);
+			have_fmt = TRUE;
+		} else if (memcmp(data + offset, "data", 4) == 0) {
+			data_size = (guint32)MIN((gsize)length, size - payload);
+			have_data = TRUE;
+		}
+
+		if ((gsize)length > size - payload)
+			break;
+		offset = payload + (gsize)length + (gsize)(length & 1u);
+	}
+
+	if (!have_fmt || !have_data || byte_rate == 0)
+		return FALSE;
+	if (out_byte_rate != NULL)
+		*out_byte_rate = byte_rate;
+	if (out_data_size != NULL)
+		*out_data_size = data_size;
+	return TRUE;
+}
+
+/* lf_sound_wav_get_duration: data bytes over bytes per second */
+gdouble
+lf_sound_wav_get_duration(GBytes *wav)
+{
+	const guint8 *data;
+	gsize size;
+	guint32 byte_rate;
+	guint32 data_size;
+
+	g_return_val_if_fail(wav != NULL, 0.0);
+
+	data = (const guint8 *)g_bytes_get_data(wav, &size);
+	if (!wav_scan(data, size, &byte_rate, &data_size))
+		return 0.0;
+	return (gdouble)data_size / (gdouble)byte_rate;
+}
+
+/* ---------------------------------------------------------------- */
+/* LfSoundLibrary                                                     */
+/* ---------------------------------------------------------------- */
+
+/*
+ * lf_sound_library_new:
+ * Maps DAGGER.SND (any case) from the VFS's ARENA2.  A missing file is
+ * LF_ERROR_NOT_FOUND (the game runs silent); a file that is not a
+ * valid sound archive is LF_ERROR_INVALID_DATA.
+ */
 LfSoundLibrary *
 lf_sound_library_new(
 	LfVfs   *vfs,
 	GError **error
 ){
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GError) local = NULL;
+	LfSndFile *snd;
+	LfSoundLibrary *self;
+
 	g_return_val_if_fail(LF_IS_VFS(vfs), NULL);
 	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_sound_library_new is not implemented yet (M3 unit U3.8)");
-	return NULL;
+	bytes = lf_vfs_map_arena2(vfs, "DAGGER.SND", error);
+	if (bytes == NULL)
+		return NULL;
+
+	snd = lf_snd_file_new_from_bytes(bytes, &local);
+	if (snd == NULL) {
+		/* whatever the archive reader said, the data is the problem */
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "DAGGER.SND: %s", local != NULL ? local->message : "unreadable");
+		return NULL;
+	}
+
+	self = (LfSoundLibrary *)g_object_new(LF_TYPE_SOUND_LIBRARY, NULL);
+	self->vfs = (LfVfs *)g_object_ref(vfs);
+	self->snd = snd;
+	return self;
 }
 
-/* M3 contract stub: U3.8 implements it */
 guint
 lf_sound_library_get_count(LfSoundLibrary *self)
 {
 	g_return_val_if_fail(LF_IS_SOUND_LIBRARY(self), 0);
-	return 0;
+
+	return lf_snd_file_get_count(self->snd);
 }
 
-/* M3 contract stub: U3.8 implements it */
+LfSndFile *
+lf_sound_library_get_snd_file(LfSoundLibrary *self)
+{
+	g_return_val_if_fail(LF_IS_SOUND_LIBRARY(self), NULL);
+
+	return self->snd;
+}
+
+/* DFU SoundReader.GetSoundIndex(): first record with the id */
+gint
+lf_sound_library_get_clip_for_id(
+	LfSoundLibrary *self,
+	guint32         id
+){
+	g_return_val_if_fail(LF_IS_SOUND_LIBRARY(self), LF_SOUND_CLIP_NONE);
+
+	return lf_snd_file_get_record_index(self->snd, id);
+}
+
+/* the overlay path of a clip: sound/<index>.wav */
+static gchar *
+find_override(
+	LfSoundLibrary  *self,
+	gint             clip,
+	const gchar    **out_owner
+){
+	g_autofree gchar *relative = NULL;
+
+	relative = g_strdup_printf("sound/%d.wav", clip);
+	return lf_vfs_find_override(self->vfs, relative, out_owner);
+}
+
+gboolean
+lf_sound_library_has_override(
+	LfSoundLibrary *self,
+	gint            clip
+){
+	g_autofree gchar *path = NULL;
+
+	g_return_val_if_fail(LF_IS_SOUND_LIBRARY(self), FALSE);
+
+	if (clip < 0)
+		return FALSE;
+	path = find_override(self, clip, NULL);
+	return path != NULL;
+}
+
+/*
+ * load_override:
+ * A mod's sound/<clip>.wav.  An unreadable or non-PCM file is a
+ * warning and the original clip is used (as the asset overrides do).
+ */
+static GBytes *
+load_override(
+	LfSoundLibrary *self,
+	gint            clip
+){
+	g_autofree gchar *path = NULL;
+	g_autoptr(GError) error = NULL;
+	gchar *contents;
+	gsize length;
+	const gchar *owner;
+
+	owner = NULL;
+	path = find_override(self, clip, &owner);
+	if (path == NULL)
+		return NULL;
+
+	contents = NULL;
+	if (!g_file_get_contents(path, &contents, &length, &error)) {
+		g_warning("sound: override %s (from %s) is unreadable: %s; using the original",
+		          path, owner != NULL ? owner : "?", error->message);
+		return NULL;
+	}
+	if (!wav_scan((const guint8 *)contents, length, NULL, NULL)) {
+		g_warning("sound: override %s (from %s) is not a PCM WAV file; using the original",
+		          path, owner != NULL ? owner : "?");
+		g_free(contents);
+		return NULL;
+	}
+
+	g_debug("sound: clip %d from %s (%s)", clip, path, owner != NULL ? owner : "?");
+	return g_bytes_new_take(contents, length);
+}
+
+/*
+ * lf_sound_library_get_wav:
+ * Cached: override first, then the archive record converted to a WAV
+ * image by lf_snd_file_get_wav() (8-bit mono 11025 Hz).
+ */
 GBytes *
 lf_sound_library_get_wav(
 	LfSoundLibrary  *self,
 	gint             clip,
 	GError         **error
 ){
+	GBytes *wav;
+
 	g_return_val_if_fail(LF_IS_SOUND_LIBRARY(self), NULL);
-	(void)clip;
 	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_sound_library_get_wav is not implemented yet (M3 unit U3.8)");
-	return NULL;
+	if (clip < 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no sound clip %d", clip);
+		return NULL;
+	}
+
+	wav = (GBytes *)g_hash_table_lookup(self->cache, GINT_TO_POINTER(clip));
+	if (wav != NULL)
+		return g_bytes_ref(wav);
+
+	wav = load_override(self, clip);
+	if (wav == NULL) {
+		if ((guint)clip >= lf_snd_file_get_count(self->snd)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+			            "DAGGER.SND has %u clips, no clip %d",
+			            lf_snd_file_get_count(self->snd), clip);
+			return NULL;
+		}
+		wav = lf_snd_file_get_wav(self->snd, (guint)clip, error);
+		if (wav == NULL)
+			return NULL;
+	}
+
+	g_hash_table_insert(self->cache, GINT_TO_POINTER(clip), g_bytes_ref(wav));
+	return wav;
 }
 
-/* M3 contract stub: U3.8 implements it */
 gdouble
 lf_sound_library_get_duration(
 	LfSoundLibrary *self,
 	gint            clip
 ){
+	g_autoptr(GBytes) wav = NULL;
+
 	g_return_val_if_fail(LF_IS_SOUND_LIBRARY(self), 0.0);
-	(void)clip;
-	return 0.0;
+
+	wav = lf_sound_library_get_wav(self, clip, NULL);
+	if (wav == NULL)
+		return 0.0;
+	return lf_sound_wav_get_duration(wav);
+}
+
+void
+lf_sound_library_clear_cache(LfSoundLibrary *self)
+{
+	g_return_if_fail(LF_IS_SOUND_LIBRARY(self));
+
+	g_hash_table_remove_all(self->cache);
 }

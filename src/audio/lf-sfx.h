@@ -22,6 +22,7 @@
 
 #include "lf-types.h"
 #include "audio/lf-sound-library.h"
+#include "audio/lf-sound-events.h"
 
 G_BEGIN_DECLS
 
@@ -54,8 +55,29 @@ G_DECLARE_FINAL_TYPE(LfSfx, lf_sfx, LF, SFX, GObject)
  * position is attenuated by distance to the listener (inverse distance
  * clamped to %LF_SFX_MIN_DISTANCE .. %LF_SFX_MAX_DISTANCE) and panned by
  * its direction; without it, or without a position, it plays flat.
- * lf_sfx_attach_session() plays every #LfSession::sound request.
+ * lf_sfx_attach_session() plays every #LfSession::sound request and
+ * creates an #LfSoundEvents for the session, so doors, actions,
+ * footsteps, falls, hurt sounds and monster sounds are heard without
+ * any gameplay code calling audio.  Clips are decoded lazily on first
+ * use (lf_sound_library_get_wav()) into a libregnum sound bank; each
+ * request is its own voice, so a clip overlaps itself.  Sounds use a
+ * linear rolloff (Daggerfall Unity's `EnemySounds.LinearRolloff`).
  * Without an audio device every call is a no-op.
+ *
+ * Signals: #LfSfx::played (clip int, voice uint, volume float, pan
+ * float) after a clip started.
+ */
+
+/**
+ * LfSfx::played:
+ * @sfx: the #LfSfx
+ * @clip: the clip index
+ * @voice: the libregnum voice id (0 without positional voices)
+ * @volume: the volume it started with: request x `audio.sfx-volume` x
+ *   `audio.master-volume` x attenuation
+ * @pan: -1 (left) .. 1 (right)
+ *
+ * A clip started playing.
  */
 
 /**
@@ -70,6 +92,100 @@ lf_sfx_new(
 	LfConfig       *config,
 	LfSoundLibrary *library
 );
+
+/**
+ * lf_sfx_new_full:
+ * @config: the configuration (`audio.*`)
+ * @library: the clips
+ * @open_device: %FALSE never touches the audio device: every play is a
+ *   no-op, but the volume and attenuation math (lf_sfx_compute()) and
+ *   lf_sfx_attach_session() work (headless tools, tests)
+ *
+ * lf_sfx_new() is lf_sfx_new_full() with @open_device %TRUE, which opens
+ * (or reuses) the default audio device.
+ *
+ * Returns: (transfer full): the player
+ */
+LfSfx *
+lf_sfx_new_full(
+	LfConfig       *config,
+	LfSoundLibrary *library,
+	gboolean        open_device
+);
+
+/**
+ * lf_sfx_has_device:
+ * @self: an #LfSfx
+ *
+ * Returns: %TRUE when an audio device is open and sounds can play
+ */
+gboolean
+lf_sfx_has_device(LfSfx *self);
+
+/**
+ * lf_sfx_get_library:
+ * @self: an #LfSfx
+ *
+ * Returns: (transfer none): the clips
+ */
+LfSoundLibrary *
+lf_sfx_get_library(LfSfx *self);
+
+/**
+ * lf_sfx_get_events:
+ * @self: an #LfSfx
+ *
+ * Returns: (transfer none) (nullable): the #LfSoundEvents of the
+ *   attached session, %NULL while detached
+ */
+LfSoundEvents *
+lf_sfx_get_events(LfSfx *self);
+
+/**
+ * lf_sfx_get_listener:
+ * @self: an #LfSfx
+ * @out_position: (out caller-allocates) (array fixed-size=3) (optional):
+ *   the ears
+ * @out_forward: (out caller-allocates) (array fixed-size=3) (optional):
+ *   the view direction
+ */
+void
+lf_sfx_get_listener(
+	LfSfx  *self,
+	gfloat *out_position,
+	gfloat *out_forward
+);
+
+/**
+ * lf_sfx_compute:
+ * @self: an #LfSfx
+ * @position: (array fixed-size=3) (nullable): where a sound would play,
+ *   %NULL for a flat sound
+ * @volume: 0..1 before the configured volumes
+ * @out_pan: (out) (optional): the pan it would get, -1 .. 1
+ *
+ * What lf_sfx_play() would do with a sound now: the configured volumes
+ * and, with `audio.positional-sfx` and a position, the distance
+ * attenuation and pan around the current listener.  Needs no device.
+ *
+ * Returns: the volume it would start with, 0 .. 1
+ */
+gfloat
+lf_sfx_compute(
+	LfSfx        *self,
+	const gfloat *position,
+	gfloat        volume,
+	gfloat       *out_pan
+);
+
+/**
+ * lf_sfx_get_voice_count:
+ * @self: an #LfSfx
+ *
+ * Returns: voices still playing (0 without a device)
+ */
+guint
+lf_sfx_get_voice_count(LfSfx *self);
 
 /**
  * lf_sfx_attach_session:

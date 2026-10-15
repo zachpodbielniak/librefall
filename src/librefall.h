@@ -146,6 +146,7 @@
 /* U3.7 (windows) */
 
 /* U3.8 (audio) */
+#include "audio/lf-sound-events.h"
 
 /*
  * M2 units list any further public headers here, each in its own block
