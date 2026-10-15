@@ -4239,6 +4239,92 @@ test_chargen_data(void)
 	}
 }
 
+/* --- M4 (U4.7): the title menu on the real art, a load from the title --- */
+
+static void
+test_m4_front_end(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfSession) writer = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfFrontEnd) front_end = NULL;
+	g_autoptr(LfUiManager) ui = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *saves = NULL;
+	LfUiSkinClassic *classic;
+	guint width;
+	guint height;
+
+	if (require_arena2() == NULL)
+		return;
+	saves = g_dir_make_tmp("lf-arena2-frontend-XXXXXX", NULL);
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 1, "saves-dir", saves, "video-intro", FALSE, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+
+	/* a save to load from the title */
+	writer = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	options = lf_new_game_options_new_from_config(config);
+	options->quick_character = TRUE;
+	g_assert_true(lf_new_game_start(writer, options, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_save_game_save(lf_session_get_save_game(writer), "arena2-title",
+	                                LF_SAVE_KIND_MANUAL, NULL, &error));
+	g_assert_no_error(error);
+	g_clear_object(&writer);
+
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	ui = lf_ui_manager_new(config, hooks);
+	g_assert_true(lf_ui_manager_load_skin(ui, lf_session_get_assets(session), &error));
+	g_assert_no_error(error);
+	classic = LF_UI_SKIN_CLASSIC(lf_ui_manager_get_skin(ui));
+	/* DaggerfallStartWindow's native art is a full screen */
+	g_assert_true(lf_ui_skin_classic_get_image_size(classic, "classic:PICK03I0.IMG",
+	                                                &width, &height, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(width, ==, 320);
+	g_assert_cmpuint(height, ==, 200);
+
+	g_assert_true(lf_ui_windows_install(ui, session, &error));
+	g_assert_no_error(error);
+	front_end = lf_front_end_new(session);
+	g_assert_true(lf_front_end_begin(front_end, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_front_end_attach_ui(front_end, ui, &error));
+	g_assert_no_error(error);
+	lf_ui_manager_layout(ui, 1280, 800);
+	g_assert_true(lf_ui_frame_is_visible(lf_ui_manager_get_frame(ui, "TitleMenuArt")));
+	g_assert_true(lf_ui_frame_is_visible(lf_ui_manager_get_frame(ui, "TitleMenuOptions")));
+
+	/* Load from the title: the save window lists the slot; its Load starts the game */
+	g_assert_true(lf_ui_button_click(LF_UI_BUTTON(lf_ui_manager_get_frame(ui, "TitleMenuLoad")), 0));
+	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_LOAD));
+	lf_ui_manager_layout(ui, 1280, 800);
+	g_assert_true(lf_ui_button_click(LF_UI_BUTTON(lf_ui_manager_get_frame(ui,
+	              "SaveLoadWindowSlot0")), 0));
+	g_assert_true(lf_ui_button_click(LF_UI_BUTTON(lf_ui_manager_get_frame(ui,
+	              "SaveLoadWindowGo")), 0));
+	g_assert_cmpint(lf_front_end_get_stage(front_end), ==, LF_FRONT_END_STAGE_GAME);
+	g_assert_false(lf_ui_windows_any_open(ui));
+	g_assert_false(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, LF_UI_TITLE_MENU_NAME)));
+	g_assert_cmpint(lf_world_get_space(lf_session_get_world(session)), ==, LF_SPACE_DUNGEON);
+
+	g_assert_true(lf_save_game_delete_slot(lf_session_get_save_game(session), "arena2-title",
+	                                       &error));
+	g_assert_no_error(error);
+	lf_front_end_detach_ui(front_end);
+	g_clear_object(&front_end);
+	g_clear_object(&ui);
+	g_clear_object(&session);
+	g_rmdir(saves);
+}
+
 gint
 main(
 	gint    argc,
@@ -4313,6 +4399,7 @@ main(
 	g_test_add_func("/arena2/m4/progression", test_m4_progression);
 	g_test_add_func("/arena2/m4/chargen-art", test_chargen_art);
 	g_test_add_func("/arena2/m4/chargen-data", test_chargen_data);
+	g_test_add_func("/arena2/m4/front-end", test_m4_front_end);
 
 	return g_test_run();
 }

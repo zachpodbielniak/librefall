@@ -4,24 +4,1134 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M4 contract (U4.0): the root and its empty 320x200 panel are real so
- * lf_ui_windows_install() and lf_ui_windows_open() work; the layout is
- * a stub ("M4 contract stub: U4.7 implements it").  The window keeps
- * its view state in w->options_state (lf_ui_win_set_state()).
+ * Classic Daggerfall has no settings window beyond the pause panel;
+ * the option set follows Daggerfall Unity's AdvancedSettingsWindow
+ * (MIT License, Copyright (C) 2009-2023 Daggerfall Workshop,
+ * https://github.com/Interkarma/daggerfall-unity) mapped onto librefall's
+ * own LfConfig keys; no DFU code is ported.  The window is a 320x200
+ * panel with six pages (video, audio, controls, keys, gameplay,
+ * enhancements).  Every option row is generic: the LfConfig property
+ * behind its key gives the type, range and enum values, so a row is
+ * just "key, label, step, flags".  A click on the row or its ">" button
+ * steps forward, "<" steps back; booleans toggle.
+ *
+ * Changes apply to the session's LfConfig at once and are saved to the
+ * user YAML file (lf_config_get_user_yaml_path()): the saved document
+ * is the user file as it is on disk (or, before there is one, the first
+ * configuration lf_config_find_yaml() finds, or the defaults) with only
+ * the options and bindings edited in this window replaced, so command
+ * line overrides of this run (--set, --seed, --arena2) are never
+ * written.  A user file that does not parse is never overwritten.
+ *
+ * The keys page lists every bound action; clicking one waits for a key
+ * (DFU's controls window: click, then press): typed text arrives as
+ * OnKeyDown of the focused row, every other key (function keys, arrows,
+ * Escape) is read from the keyboard in the root's OnUpdate.  Escape
+ * cancels, Backspace unbinds.  While waiting, the input-action hook is
+ * consumed so the game does not act on the key.  Bindings are read by
+ * LfInput when the window opens, so a new binding takes effect on the
+ * next start; the status line says so.
  */
 
 #include "librefall.h"
 #include "ui/windows/lf-ui-windows-private.h"
 
-/* M4 contract stub: U4.7 implements it (an empty dimmed panel) */
+#include <math.h>
+#include <string.h>
+
+#define OPT_ROWS          (13)
+#define OPT_ROW_X         (12.0f)
+#define OPT_ROW_Y         (30.0f)
+#define OPT_ROW_H         (10.0f)
+#define OPT_ROW_W         (174.0f)
+#define OPT_LESS_X        (188.0f)
+#define OPT_VALUE_X       (244.0f)
+#define OPT_MORE_X        (288.0f)
+#define OPT_ARROW_W       (12.0f)
+#define OPT_TAB_X         (10.0f)
+#define OPT_TAB_Y         (15.0f)
+#define OPT_TAB_W         (48.0f)
+#define OPT_TAB_STEP      (50.0f)
+#define OPT_TAB_H         (10.0f)
+
+/* click ids: kind * 100 + index */
+#define OPT_ID_TAB         (100)
+#define OPT_ID_ROW         (200)
+#define OPT_ID_LESS        (300)
+#define OPT_ID_MORE        (400)
+#define OPT_ID_SCROLL_UP   (500)
+#define OPT_ID_SCROLL_DOWN (600)
+#define OPT_ID_CLOSE       (700)
+
+typedef enum {
+	OPT_PAGE_VIDEO,
+	OPT_PAGE_AUDIO,
+	OPT_PAGE_CONTROLS,
+	OPT_PAGE_KEYS,
+	OPT_PAGE_GAMEPLAY,
+	OPT_PAGE_ENHANCEMENTS,
+	OPT_PAGE_COUNT
+} OptPage;
+
+/* row flags */
+#define OPT_PERCENT     (1u << 0)   /* a 0..1 number shown as a percentage */
+#define OPT_RESTART     (1u << 1)   /* read at start-up: the next start */
+#define OPT_RESOLUTION  (1u << 2)   /* video.width + video.height presets */
+#define OPT_SOUNDFONT   (1u << 3)   /* auto or one of the found SoundFonts */
+
+typedef struct {
+	const gchar *key;     /* dotted LfConfig key */
+	const gchar *label;
+	gdouble      step;    /* numbers: one click */
+	guint        flags;
+} OptRow;
+
+static const gchar *const page_names[OPT_PAGE_COUNT] = {
+	"Video", "Audio", "Controls", "Keys", "Gameplay", "Enhance"
+};
+
+static const OptRow video_rows[] = {
+	{ "video.width", "Resolution", 0.0, OPT_RESOLUTION | OPT_RESTART },
+	{ "video.fullscreen", "Full screen", 0.0, OPT_RESTART },
+	{ "video.vsync", "Vertical sync", 0.0, OPT_RESTART },
+	{ "video.target-fps", "Frame limit", 30.0, OPT_RESTART },
+	{ "video.fov", "Field of view", 5.0, OPT_RESTART },
+	{ "video.intro", "Intro cinematics", 0.0, 0 },
+	{ "ui.scale", "Interface scale", 1.0, 0 },
+	{ "ui.crosshair", "Crosshair", 0.0, 0 },
+	{ "ui.skin", "Interface skin", 0.0, OPT_RESTART },
+	{ NULL, NULL, 0.0, 0 }
+};
+
+static const OptRow audio_rows[] = {
+	{ "audio.master-volume", "Master volume", 0.05, OPT_PERCENT },
+	{ "audio.music-volume", "Music volume", 0.05, OPT_PERCENT },
+	{ "audio.sfx-volume", "Sound volume", 0.05, OPT_PERCENT },
+	{ "audio.music-enabled", "Music", 0.0, 0 },
+	{ "audio.alternate-music", "Alternate music", 0.0, 0 },
+	{ "audio.positional-sfx", "Positional sound", 0.0, 0 },
+	{ "audio.soundfont", "SoundFont", 0.0, OPT_SOUNDFONT | OPT_RESTART },
+	{ NULL, NULL, 0.0, 0 }
+};
+
+static const OptRow controls_rows[] = {
+	{ "camera.mouse-sensitivity", "Mouse sensitivity", 0.05, 0 },
+	{ "camera.invert-y", "Invert mouse", 0.0, 0 },
+	{ "controls.head-bobbing", "Head bobbing", 0.0, 0 },
+	{ "controls.toggle-sneak", "Toggle sneak", 0.0, 0 },
+	{ "controls.handedness", "Handedness", 0.0, 0 },
+	{ "controls.weapon-swing-mode", "Weapon swing", 0.0, 0 },
+	{ "controls.weapon-sensitivity", "Swing sensitivity", 0.1, 0 },
+	{ "controls.camera-recoil", "Camera recoil", 0.0, 0 },
+	{ "camera.mode", "Start camera", 0.0, OPT_RESTART },
+	{ NULL, NULL, 0.0, 0 }
+};
+
+static const OptRow gameplay_rows[] = {
+	{ "start.in-dungeon", "Start in dungeon", 0.0, 0 },
+	{ "start.skip-intro", "Skip intro and title", 0.0, 0 },
+	{ "start.skip-chargen", "Random character", 0.0, 0 },
+	{ "start.quick-character", "Quick-start character", 0.0, 0 },
+	{ "start.cell-x", "Start cell X", 1.0, 0 },
+	{ "start.cell-y", "Start cell Y", 1.0, 0 },
+	{ "start.tutorial", "Tutorial", 0.0, 0 },
+	{ NULL, NULL, 0.0, 0 }
+};
+
+static const OptRow enhancement_rows[] = {
+	{ "enhancements.dungeon-ambient-light-scale", "Dungeon light", 0.1, OPT_PERCENT },
+	{ "enhancements.night-ambient-light-scale", "Night light", 0.1, OPT_PERCENT },
+	{ "enhancements.player-torch-light-scale", "Torch light", 0.1, OPT_PERCENT },
+	{ "enhancements.player-torch-from-items", "Torch needs an item", 0.0, 0 },
+	{ "enhancements.loiter-limit-hours", "Loiter limit (hours)", 1.0, 0 },
+	{ "enhancements.enemy-infighting", "Enemy infighting", 0.0, 0 },
+	{ "enhancements.enhanced-combat-ai", "Enhanced combat AI", 0.0, 0 },
+	{ NULL, NULL, 0.0, 0 }
+};
+
+/* the rows of a page; NULL for the keys page */
+static const OptRow *
+page_rows(gint page)
+{
+	switch (page) {
+	case OPT_PAGE_VIDEO:
+		return video_rows;
+	case OPT_PAGE_AUDIO:
+		return audio_rows;
+	case OPT_PAGE_CONTROLS:
+		return controls_rows;
+	case OPT_PAGE_GAMEPLAY:
+		return gameplay_rows;
+	case OPT_PAGE_ENHANCEMENTS:
+		return enhancement_rows;
+	default:
+		return NULL;
+	}
+}
+
+/* the number of rows of a page's table */
+static gint
+row_count(const OptRow *rows)
+{
+	gint count;
+
+	count = 0;
+	while (rows != NULL && rows[count].key != NULL)
+		count++;
+	return count;
+}
+
+/* common window sizes for the resolution row */
+static const gint resolutions[][2] = {
+	{ 640, 400 }, { 800, 500 }, { 960, 600 }, { 1024, 640 }, { 1280, 720 },
+	{ 1280, 800 }, { 1366, 768 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 },
+	{ 3840, 2160 }
+};
+
+/* the window's view state (w->options_state) */
+typedef struct {
+	gint        page;
+	guint       scroll;           /* keys page: first action shown */
+	gchar     **actions;          /* keys page: the bound actions, sorted */
+	gchar      *capture;          /* the action waiting for a key, or NULL */
+	gchar      *status;
+	GHashTable *edited_keys;      /* dotted keys changed here (set) */
+	GHashTable *edited_actions;   /* actions rebound here (set) */
+	guint       capture_hook;     /* LF_HOOK_INPUT_ACTION consumer while capturing */
+	GWeakRef    capture_hooks;
+} OptState;
+
+static void
+opt_state_free(gpointer data)
+{
+	g_autoptr(LfHookBus) hooks = NULL;
+	OptState *st;
+
+	st = (OptState *)data;
+	hooks = (LfHookBus *)g_weak_ref_get(&st->capture_hooks);
+	if (hooks != NULL && st->capture_hook != 0)
+		lf_hook_bus_disconnect(hooks, st->capture_hook);
+	g_weak_ref_clear(&st->capture_hooks);
+	g_strfreev(st->actions);
+	g_free(st->capture);
+	g_free(st->status);
+	g_hash_table_unref(st->edited_keys);
+	g_hash_table_unref(st->edited_actions);
+	g_free(st);
+}
+
+static OptState *
+opt_state(LfUiWindows *w)
+{
+	OptState *st;
+
+	if (w->options_state != NULL)
+		return (OptState *)w->options_state;
+	st = g_new0(OptState, 1);
+	st->page = OPT_PAGE_VIDEO;
+	st->edited_keys = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	st->edited_actions = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	g_weak_ref_init(&st->capture_hooks, NULL);
+	lf_ui_win_set_state(&w->options_state, &w->options_state_free, st, opt_state_free);
+	return st;
+}
+
+static void
+set_status(
+	OptState    *st,
+	const gchar *status
+){
+	g_free(st->status);
+	st->status = g_strdup(status);
+}
+
+/* ------------------------------------------------------------------ */
+/* option values                                                      */
+/* ------------------------------------------------------------------ */
+
+/* "video.width" -> the LfConfig property "video-width" */
+static gchar *
+key_to_property(const gchar *key)
+{
+	gchar *property;
+	gchar *dot;
+
+	property = g_strdup(key);
+	dot = strchr(property, '.');
+	if (dot != NULL)
+		*dot = '-';
+	return property;
+}
+
+static GParamSpec *
+key_pspec(
+	LfConfig    *config,
+	const gchar *key
+){
+	g_autofree gchar *property = NULL;
+
+	property = key_to_property(key);
+	return g_object_class_find_property(G_OBJECT_GET_CLASS(config), property);
+}
+
+/* the existing SoundFont choices: auto first, then every found file */
+static GPtrArray *
+soundfont_choices(LfConfig *config)
+{
+	const gchar * const *candidates;
+	g_autofree gchar *current = NULL;
+	GPtrArray *choices;
+	guint i;
+
+	choices = g_ptr_array_new_with_free_func(g_free);
+	g_ptr_array_add(choices, NULL);
+	candidates = lf_music_player_get_soundfont_candidates();
+	for (i = 0; candidates != NULL && candidates[i] != NULL; i++)
+		if (g_file_test(candidates[i], G_FILE_TEST_IS_REGULAR))
+			g_ptr_array_add(choices, g_strdup(candidates[i]));
+	g_object_get(config, "audio-soundfont", &current, NULL);
+	if (current != NULL) {
+		gboolean listed;
+
+		listed = FALSE;
+		for (i = 1; i < choices->len; i++)
+			if (g_strcmp0((const gchar *)g_ptr_array_index(choices, i), current) == 0)
+				listed = TRUE;
+		if (!listed)
+			g_ptr_array_add(choices, g_strdup(current));
+	}
+	return choices;
+}
+
+/* the value of a row as the window shows it */
+static gchar *
+row_value_text(
+	LfConfig     *config,
+	const OptRow *row
+){
+	GValue value = G_VALUE_INIT;
+	GParamSpec *pspec;
+	gchar *text;
+
+	if ((row->flags & OPT_RESOLUTION) != 0) {
+		gint width;
+		gint height;
+
+		g_object_get(config, "video-width", &width, "video-height", &height, NULL);
+		return g_strdup_printf("%dx%d", width, height);
+	}
+	pspec = key_pspec(config, row->key);
+	if (pspec == NULL)
+		return g_strdup("?");
+
+	g_value_init(&value, pspec->value_type);
+	g_object_get_property(G_OBJECT(config), pspec->name, &value);
+	if (G_VALUE_HOLDS_BOOLEAN(&value)) {
+		text = g_strdup(g_value_get_boolean(&value) ? "On" : "Off");
+	} else if (G_VALUE_HOLDS_INT(&value)) {
+		text = g_strdup_printf("%d", g_value_get_int(&value));
+	} else if (G_VALUE_HOLDS_DOUBLE(&value)) {
+		if ((row->flags & OPT_PERCENT) != 0)
+			text = g_strdup_printf("%d%%", (gint)floor(g_value_get_double(&value) * 100.0 + 0.5));
+		else
+			text = g_strdup_printf("%.2f", g_value_get_double(&value));
+	} else if (G_VALUE_HOLDS_ENUM(&value)) {
+		const gchar *nick;
+
+		nick = lf_enum_to_nick(pspec->value_type, g_value_get_enum(&value));
+		text = g_strdup(nick != NULL ? nick : "?");
+	} else if (G_VALUE_HOLDS_STRING(&value)) {
+		const gchar *string;
+
+		string = g_value_get_string(&value);
+		if (string == NULL)
+			text = g_strdup("Auto");
+		else
+			text = g_path_get_basename(string);
+	} else {
+		text = g_strdup("?");
+	}
+	g_value_unset(&value);
+	return text;
+}
+
+/* steps the resolution through the presets; TRUE when it changed */
+static gboolean
+step_resolution(
+	LfConfig *config,
+	gint      direction
+){
+	gint width;
+	gint height;
+	gint area;
+	gint pick;
+	gint i;
+	gint count;
+
+	g_object_get(config, "video-width", &width, "video-height", &height, NULL);
+	count = (gint)G_N_ELEMENTS(resolutions);
+	area = width * height;
+	pick = -1;
+	for (i = 0; i < count; i++) {
+		if (resolutions[i][0] == width && resolutions[i][1] == height) {
+			pick = i + direction;
+			break;
+		}
+	}
+	/* a size between presets steps to the nearest one that way */
+	if (i == count) {
+		if (direction > 0) {
+			for (i = 0; i < count && pick < 0; i++)
+				if (resolutions[i][0] * resolutions[i][1] > area)
+					pick = i;
+		} else {
+			for (i = count - 1; i >= 0 && pick < 0; i--)
+				if (resolutions[i][0] * resolutions[i][1] < area)
+					pick = i;
+		}
+	}
+	if (pick < 0 || pick >= count)
+		return FALSE;
+	g_object_set(config, "video-width", resolutions[pick][0],
+	             "video-height", resolutions[pick][1], NULL);
+	return TRUE;
+}
+
+/* the next or previous SoundFont choice (wrapping) */
+static gboolean
+step_soundfont(
+	LfConfig *config,
+	gint      direction
+){
+	g_autoptr(GPtrArray) choices = NULL;
+	g_autofree gchar *current = NULL;
+	guint index;
+	guint i;
+
+	choices = soundfont_choices(config);
+	g_object_get(config, "audio-soundfont", &current, NULL);
+	index = 0;
+	for (i = 0; i < choices->len; i++)
+		if (g_strcmp0((const gchar *)g_ptr_array_index(choices, i), current) == 0)
+			index = i;
+	if (choices->len < 2)
+		return FALSE;
+	index = (index + choices->len + (guint)(direction > 0 ? 1 : choices->len - 1)) % choices->len;
+	g_object_set(config, "audio-soundfont", (const gchar *)g_ptr_array_index(choices, index), NULL);
+	return TRUE;
+}
+
+/*
+ * step_row:
+ * One click on a row: booleans toggle, numbers move by the row's step
+ * (snapped to it and clamped to the property's range), enums cycle
+ * through their values.  Returns TRUE when the value changed.
+ */
+static gboolean
+step_row(
+	LfConfig     *config,
+	const OptRow *row,
+	gint          direction
+){
+	GValue value = G_VALUE_INIT;
+	GParamSpec *pspec;
+	gboolean changed;
+
+	if ((row->flags & OPT_RESOLUTION) != 0)
+		return step_resolution(config, direction);
+	if ((row->flags & OPT_SOUNDFONT) != 0)
+		return step_soundfont(config, direction);
+	pspec = key_pspec(config, row->key);
+	if (pspec == NULL)
+		return FALSE;
+
+	changed = FALSE;
+	g_value_init(&value, pspec->value_type);
+	g_object_get_property(G_OBJECT(config), pspec->name, &value);
+	if (G_VALUE_HOLDS_BOOLEAN(&value)) {
+		g_value_set_boolean(&value, !g_value_get_boolean(&value));
+		changed = TRUE;
+	} else if (G_VALUE_HOLDS_INT(&value)) {
+		GParamSpecInt *spec;
+		gint old;
+		gint now;
+
+		spec = G_PARAM_SPEC_INT(pspec);
+		old = g_value_get_int(&value);
+		now = CLAMP(old + direction * (gint)MAX(row->step, 1.0), spec->minimum, spec->maximum);
+		g_value_set_int(&value, now);
+		changed = now != old;
+	} else if (G_VALUE_HOLDS_DOUBLE(&value)) {
+		GParamSpecDouble *spec;
+		gdouble old;
+		gdouble now;
+		gdouble step;
+
+		spec = G_PARAM_SPEC_DOUBLE(pspec);
+		step = row->step > 0.0 ? row->step : 1.0;
+		old = g_value_get_double(&value);
+		now = (floor(old / step + 0.5) + (gdouble)direction) * step;
+		now = CLAMP(now, spec->minimum, spec->maximum);
+		g_value_set_double(&value, now);
+		changed = fabs(now - old) > 1e-9;
+	} else if (G_VALUE_HOLDS_ENUM(&value)) {
+		GEnumClass *klass;
+		guint index;
+		guint i;
+
+		klass = G_PARAM_SPEC_ENUM(pspec)->enum_class;
+		index = 0;
+		for (i = 0; i < klass->n_values; i++)
+			if (klass->values[i].value == g_value_get_enum(&value))
+				index = i;
+		if (klass->n_values > 1) {
+			index = (index + klass->n_values + (direction > 0 ? 1u : klass->n_values - 1u)) %
+			        klass->n_values;
+			g_value_set_enum(&value, klass->values[index].value);
+			changed = TRUE;
+		}
+	}
+	if (changed)
+		g_object_set_property(G_OBJECT(config), pspec->name, &value);
+	g_value_unset(&value);
+	return changed;
+}
+
+/* ------------------------------------------------------------------ */
+/* saving                                                             */
+/* ------------------------------------------------------------------ */
+
+/* copies one option from @from to @to (both LfConfig) */
+static void
+copy_option(
+	LfConfig    *from,
+	LfConfig    *to,
+	const gchar *key
+){
+	GValue value = G_VALUE_INIT;
+	GParamSpec *pspec;
+
+	pspec = key_pspec(from, key);
+	if (pspec == NULL)
+		return;
+	g_value_init(&value, pspec->value_type);
+	g_object_get_property(G_OBJECT(from), pspec->name, &value);
+	g_object_set_property(G_OBJECT(to), pspec->name, &value);
+	g_value_unset(&value);
+}
+
+/*
+ * save_user_config:
+ * The user file (or the configuration found otherwise, or defaults)
+ * with the window's edits applied, written atomically.
+ */
+static gboolean
+save_user_config(
+	OptState  *st,
+	LfConfig  *config,
+	GError   **error
+){
+	g_autoptr(LfConfig) base = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *found = NULL;
+	GHashTableIter iter;
+	gpointer key;
+
+	path = lf_config_get_user_yaml_path();
+	base = lf_config_new();
+	found = g_file_test(path, G_FILE_TEST_EXISTS) ? g_strdup(path) : lf_config_find_yaml(NULL);
+	if (found != NULL && !lf_config_load_yaml_file(base, found, error)) {
+		g_prefix_error(error, "%s is not saved over: ", found);
+		return FALSE;
+	}
+
+	g_hash_table_iter_init(&iter, st->edited_keys);
+	while (g_hash_table_iter_next(&iter, &key, NULL))
+		copy_option(config, base, (const gchar *)key);
+	g_hash_table_iter_init(&iter, st->edited_actions);
+	while (g_hash_table_iter_next(&iter, &key, NULL))
+		lf_config_set_binding(base, (const gchar *)key,
+		                      lf_config_get_binding(config, (const gchar *)key));
+	return lf_config_save_yaml_file(base, path, error);
+}
+
+/* records an edit and saves; the status says how it went */
+static void
+commit(
+	OptState    *st,
+	LfConfig    *config,
+	const gchar *note
+){
+	g_autoptr(GError) error = NULL;
+
+	if (!save_user_config(st, config, &error)) {
+		g_autofree gchar *line = NULL;
+
+		g_warning("options: %s", error->message);
+		line = g_strdup_printf("Not saved: %s", error->message);
+		set_status(st, line);
+		return;
+	}
+	set_status(st, note != NULL ? note : "Saved.");
+}
+
+/* ------------------------------------------------------------------ */
+/* key capture (keys page)                                            */
+/* ------------------------------------------------------------------ */
+
+/* raylib key codes of the names lf_input_parse_key() knows */
+typedef struct {
+	gint         code;
+	const gchar *name;
+} KeyCode;
+
+static const KeyCode key_codes[] = {
+	{ GRL_KEY_SPACE, "Space" }, { GRL_KEY_ESCAPE, "Escape" }, { GRL_KEY_ENTER, "Enter" },
+	{ GRL_KEY_TAB, "Tab" }, { GRL_KEY_BACKSPACE, "Backspace" }, { GRL_KEY_INSERT, "Insert" },
+	{ GRL_KEY_DELETE, "Delete" }, { GRL_KEY_RIGHT, "Right" }, { GRL_KEY_LEFT, "Left" },
+	{ GRL_KEY_DOWN, "Down" }, { GRL_KEY_UP, "Up" }, { GRL_KEY_PAGE_UP, "PageUp" },
+	{ GRL_KEY_PAGE_DOWN, "PageDown" }, { GRL_KEY_HOME, "Home" }, { GRL_KEY_END, "End" },
+	{ GRL_KEY_CAPS_LOCK, "CapsLock" }, { GRL_KEY_PAUSE, "Pause" },
+	{ GRL_KEY_LEFT_SHIFT, "LeftShift" }, { GRL_KEY_RIGHT_SHIFT, "RightShift" },
+	{ GRL_KEY_LEFT_CONTROL, "LeftControl" }, { GRL_KEY_RIGHT_CONTROL, "RightControl" },
+	{ GRL_KEY_LEFT_ALT, "LeftAlt" }, { GRL_KEY_RIGHT_ALT, "RightAlt" },
+	{ GRL_KEY_APOSTROPHE, "Apostrophe" }, { GRL_KEY_COMMA, "Comma" },
+	{ GRL_KEY_MINUS, "Minus" }, { GRL_KEY_PERIOD, "Period" }, { GRL_KEY_SLASH, "Slash" },
+	{ GRL_KEY_SEMICOLON, "Semicolon" }, { GRL_KEY_EQUAL, "Equal" },
+	{ GRL_KEY_LEFT_BRACKET, "LeftBracket" }, { GRL_KEY_BACKSLASH, "Backslash" },
+	{ GRL_KEY_RIGHT_BRACKET, "RightBracket" }, { GRL_KEY_GRAVE, "Grave" },
+	{ GRL_KEY_KP_ENTER, "KPEnter" }, { GRL_KEY_KP_ADD, "KPAdd" },
+	{ GRL_KEY_KP_SUBTRACT, "KPSubtract" }
+};
+
+/* typed punctuation -> key names */
+static const KeyCode typed_keys[] = {
+	{ ' ', "Space" }, { '\'', "Apostrophe" }, { ',', "Comma" }, { '-', "Minus" },
+	{ '.', "Period" }, { '/', "Slash" }, { ';', "Semicolon" }, { '=', "Equal" },
+	{ '[', "LeftBracket" }, { '\\', "Backslash" }, { ']', "RightBracket" }, { '`', "Grave" }
+};
+
+/* the configuration name of a raylib key code, or NULL */
+static gchar *
+code_to_name(gint code)
+{
+	guint i;
+
+	if (code >= GRL_KEY_A && code <= GRL_KEY_Z)
+		return g_strdup_printf("%c", (gchar)code);
+	if (code >= GRL_KEY_ZERO && code <= GRL_KEY_NINE)
+		return g_strdup_printf("%c", (gchar)code);
+	if (code >= GRL_KEY_F1 && code <= GRL_KEY_F12)
+		return g_strdup_printf("F%d", code - GRL_KEY_F1 + 1);
+	if (code >= GRL_KEY_KP_0 && code <= GRL_KEY_KP_9)
+		return g_strdup_printf("KP%d", code - GRL_KEY_KP_0);
+	for (i = 0; i < G_N_ELEMENTS(key_codes); i++)
+		if (key_codes[i].code == code)
+			return g_strdup(key_codes[i].name);
+	return NULL;
+}
+
+/* the key name of an OnKeyDown "key" (typed text or a key name), or NULL */
+static gchar *
+typed_to_name(const gchar *text)
+{
+	LfInputDevice device;
+	gint code;
+	guint i;
+
+	if (text == NULL || text[0] == '\0')
+		return NULL;
+	if (text[1] == '\0') {
+		if (g_ascii_isalnum(text[0]))
+			return g_strdup_printf("%c", g_ascii_toupper(text[0]));
+		for (i = 0; i < G_N_ELEMENTS(typed_keys); i++)
+			if (typed_keys[i].code == text[0])
+				return g_strdup(typed_keys[i].name);
+		return NULL;
+	}
+	if (lf_input_parse_key(text, &device, &code) && device == LF_INPUT_DEVICE_KEY) {
+		g_autofree gchar *canonical = NULL;
+
+		/* "escape" and "Escape" are one key: name it canonically */
+		canonical = code_to_name(code);
+		return canonical != NULL ? g_steal_pointer(&canonical) : g_strdup(text);
+	}
+	return NULL;
+}
+
+/* LF_HOOK_INPUT_ACTION while capturing: the game does not see the key */
+static gboolean
+consume_press(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)user_data;
+	return lf_hook_event_get_boolean(event, "pressed", FALSE);
+}
+
+static void
+end_capture(OptState *st)
+{
+	g_autoptr(LfHookBus) hooks = NULL;
+
+	g_clear_pointer(&st->capture, g_free);
+	hooks = (LfHookBus *)g_weak_ref_get(&st->capture_hooks);
+	if (hooks != NULL && st->capture_hook != 0)
+		lf_hook_bus_disconnect(hooks, st->capture_hook);
+	st->capture_hook = 0;
+	g_weak_ref_set(&st->capture_hooks, NULL);
+}
+
+static void
+begin_capture(
+	LfUiWindows *w,
+	OptState    *st,
+	const gchar *action
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autofree gchar *line = NULL;
+	LfHookBus *hooks;
+
+	end_capture(st);
+	st->capture = g_strdup(action);
+	line = g_strdup_printf("Press a key for %s (Escape cancels, Backspace unbinds).", action);
+	set_status(st, line);
+	session = lf_ui_windows_get_session(w);
+	hooks = session != NULL ? lf_session_get_hooks(session) : NULL;
+	if (hooks != NULL) {
+		g_weak_ref_set(&st->capture_hooks, hooks);
+		st->capture_hook = lf_hook_bus_connect(hooks, LF_HOOK_INPUT_ACTION, consume_press,
+		                                       NULL, NULL, LF_HOOK_PRIORITY_EARLY - 100);
+	}
+}
+
+/* the actions other than @action that @key is bound to, comma separated */
+static gchar *
+conflicts(
+	LfConfig    *config,
+	const gchar *action,
+	const gchar *key
+){
+	g_auto(GStrv) actions = NULL;
+	GString *out;
+	guint i;
+
+	out = g_string_new(NULL);
+	actions = lf_config_list_actions(config);
+	for (i = 0; actions[i] != NULL; i++) {
+		const gchar * const *keys;
+		guint k;
+
+		if (strcmp(actions[i], action) == 0)
+			continue;
+		keys = lf_config_get_binding(config, actions[i]);
+		for (k = 0; keys != NULL && keys[k] != NULL; k++) {
+			if (g_ascii_strcasecmp(keys[k], key) == 0) {
+				if (out->len > 0)
+					g_string_append(out, ", ");
+				g_string_append(out, actions[i]);
+				break;
+			}
+		}
+	}
+	if (out->len == 0) {
+		g_string_free(out, TRUE);
+		return NULL;
+	}
+	return g_string_free(out, FALSE);
+}
+
+/*
+ * capture_key:
+ * The key the waiting action gets: it replaces the action's first
+ * binding (secondary bindings stay, without duplicates).  Escape
+ * cancels, Backspace unbinds the action.  Returns TRUE when a capture
+ * was waiting.
+ */
+static gboolean
+capture_key(
+	LfUiWindows *w,
+	const gchar *name
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autofree gchar *action = NULL;
+	g_autofree gchar *also = NULL;
+	g_autofree gchar *note = NULL;
+	OptState *st;
+	LfConfig *config;
+	GPtrArray *keys;
+	const gchar * const *old;
+	guint i;
+
+	st = opt_state(w);
+	if (st->capture == NULL || name == NULL)
+		return FALSE;
+	action = g_strdup(st->capture);
+	end_capture(st);
+	session = lf_ui_windows_get_session(w);
+	if (session == NULL)
+		return TRUE;
+	config = lf_session_get_config(session);
+
+	if (strcmp(name, "Escape") == 0) {
+		set_status(st, "Cancelled.");
+		return TRUE;
+	}
+	if (strcmp(name, "Backspace") == 0) {
+		static const gchar *const none[] = { NULL };
+
+		/* an empty list, not NULL: the action stays listed (and saved
+		 * as "[]", which overrides a default binding) */
+		lf_config_set_binding(config, action, none);
+		g_hash_table_add(st->edited_actions, g_strdup(action));
+		note = g_strdup_printf("%s is unbound; takes effect on the next start.", action);
+		commit(st, config, note);
+		return TRUE;
+	}
+
+	keys = g_ptr_array_new();
+	g_ptr_array_add(keys, (gpointer)name);
+	old = lf_config_get_binding(config, action);
+	for (i = 1; old != NULL && old[0] != NULL && old[i] != NULL; i++)
+		if (g_ascii_strcasecmp(old[i], name) != 0)
+			g_ptr_array_add(keys, (gpointer)old[i]);
+	g_ptr_array_add(keys, NULL);
+	lf_config_set_binding(config, action, (const gchar * const *)keys->pdata);
+	g_ptr_array_free(keys, TRUE);
+	g_hash_table_add(st->edited_actions, g_strdup(action));
+
+	also = conflicts(config, action, name);
+	if (also != NULL)
+		note = g_strdup_printf("%s: %s (also %s); next start.", action, name, also);
+	else
+		note = g_strdup_printf("%s: %s; takes effect on the next start.", action, name);
+	commit(st, config, note);
+	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* refresh                                                            */
+/* ------------------------------------------------------------------ */
+
+static void
+refresh(LfUiWindows *w)
+{
+	g_autoptr(LfSession) session = NULL;
+	LfConfig *config;
+	const OptRow *rows;
+	OptState *st;
+	LfUiFrame *mark;
+	gboolean restart;
+	guint count;
+	guint i;
+
+	st = opt_state(w);
+	session = lf_ui_windows_get_session(w);
+	config = session != NULL ? lf_session_get_config(session) : NULL;
+
+	/* the tab marker under the current page */
+	mark = lf_ui_win_get(w, "OptionsWindowTabMark", LF_TYPE_UI_TEXTURE);
+	if (mark != NULL)
+		lf_ui_win_place(mark, OPT_TAB_X + OPT_TAB_STEP * (gfloat)st->page,
+		                OPT_TAB_Y + OPT_TAB_H, OPT_TAB_W, 1.0f);
+
+	rows = page_rows(st->page);
+	restart = FALSE;
+	g_strfreev(st->actions);
+	st->actions = NULL;
+	if (rows == NULL && config != NULL)
+		st->actions = lf_config_list_actions(config);
+	count = 0;
+	if (rows != NULL)
+		count = (guint)row_count(rows);
+	else if (st->actions != NULL)
+		count = g_strv_length(st->actions);
+	if (rows != NULL || count <= OPT_ROWS)
+		st->scroll = 0;
+	else if (st->scroll > count - OPT_ROWS)
+		st->scroll = count - OPT_ROWS;
+
+	for (i = 0; i < OPT_ROWS; i++) {
+		g_autofree gchar *row_name = NULL;
+		g_autofree gchar *value_name = NULL;
+		g_autofree gchar *less_name = NULL;
+		g_autofree gchar *more_name = NULL;
+		g_autofree gchar *label = NULL;
+		g_autofree gchar *value = NULL;
+		LfUiFrame *row;
+		guint index;
+		gboolean shown;
+		gboolean arrows;
+
+		row_name = g_strdup_printf("OptionsWindowRow%u", i);
+		value_name = g_strdup_printf("OptionsWindowRow%uValue", i);
+		less_name = g_strdup_printf("OptionsWindowRow%uLess", i);
+		more_name = g_strdup_printf("OptionsWindowRow%uMore", i);
+		index = rows != NULL ? i : st->scroll + i;
+		shown = index < count && config != NULL;
+		arrows = shown && rows != NULL;
+
+		if (shown && rows != NULL) {
+			restart |= (rows[index].flags & OPT_RESTART) != 0;
+			label = g_strdup_printf("%s%s", rows[index].label,
+			                        (rows[index].flags & OPT_RESTART) != 0 ? " *" : "");
+			value = row_value_text(config, &rows[index]);
+		} else if (shown) {
+			const gchar * const *keys;
+
+			label = g_strdup(st->actions[index]);
+			keys = lf_config_get_binding(config, st->actions[index]);
+			if (g_strcmp0(st->capture, st->actions[index]) == 0)
+				value = g_strdup("...");
+			else if (keys == NULL || keys[0] == NULL)
+				value = g_strdup("-");
+			else
+				value = g_strjoinv(", ", (gchar **)keys);
+		}
+
+		row = lf_ui_win_get(w, row_name, LF_TYPE_UI_BUTTON);
+		if (row != NULL) {
+			lf_ui_button_set_text(LF_UI_BUTTON(row), label != NULL ? label : "");
+			/* only key rows take the keyboard (rebinding) */
+			lf_ui_frame_set_keyboard_enabled(row, shown && rows == NULL);
+		}
+		lf_ui_win_set_shown(w, row_name, shown);
+		lf_ui_win_set_text(w, value_name, value);
+		lf_ui_win_set_shown(w, value_name, shown);
+		lf_ui_win_set_shown(w, less_name, arrows);
+		lf_ui_win_set_shown(w, more_name, arrows);
+	}
+	lf_ui_win_set_shown(w, "OptionsWindowScrollUp", rows == NULL && st->scroll > 0);
+	lf_ui_win_set_shown(w, "OptionsWindowScrollDown",
+	                    rows == NULL && st->scroll + OPT_ROWS < count);
+	lf_ui_win_set_text(w, "OptionsWindowStatus", st->status);
+	lf_ui_win_set_text(w, "OptionsWindowNote",
+	                   restart ? "* takes effect on the next start" :
+	                   rows == NULL ? "Click an action, then press its new key." : NULL);
+}
+
+/* ------------------------------------------------------------------ */
+/* actions                                                            */
+/* ------------------------------------------------------------------ */
+
+static void
+options_action(
+	LfUiWindows *w,
+	gint         id,
+	LfHookEvent *args
+){
+	g_autoptr(LfSession) session = NULL;
+	LfConfig *config;
+	const OptRow *rows;
+	OptState *st;
+	gint kind;
+	gint index;
+
+	(void)args;
+	st = opt_state(w);
+	session = lf_ui_windows_get_session(w);
+	config = session != NULL ? lf_session_get_config(session) : NULL;
+	kind = id / 100 * 100;
+	index = id % 100;
+	rows = page_rows(st->page);
+
+	/* a click anywhere ends a capture that is waiting */
+	if (st->capture != NULL && kind != OPT_ID_ROW) {
+		end_capture(st);
+		set_status(st, "Cancelled.");
+	}
+
+	switch (kind) {
+	case OPT_ID_TAB:
+		if (index >= 0 && index < OPT_PAGE_COUNT && index != st->page) {
+			st->page = index;
+			st->scroll = 0;
+			set_status(st, NULL);
+		}
+		break;
+	case OPT_ID_ROW:
+	case OPT_ID_LESS:
+	case OPT_ID_MORE:
+		if (config == NULL)
+			break;
+		if (rows == NULL) {
+			guint action;
+
+			action = st->scroll + (guint)index;
+			if (kind == OPT_ID_ROW && st->actions != NULL &&
+			    action < g_strv_length(st->actions))
+				begin_capture(w, st, st->actions[action]);
+			break;
+		}
+		if (index >= row_count(rows))
+			break;
+		if (step_row(config, &rows[index], kind == OPT_ID_LESS ? -1 : 1)) {
+			g_hash_table_add(st->edited_keys, g_strdup(rows[index].key));
+			if ((rows[index].flags & OPT_RESOLUTION) != 0)
+				g_hash_table_add(st->edited_keys, g_strdup("video.height"));
+			commit(st, config, NULL);
+		}
+		break;
+	case OPT_ID_SCROLL_UP:
+		if (st->scroll > 0)
+			st->scroll = st->scroll > OPT_ROWS ? st->scroll - OPT_ROWS : 0;
+		break;
+	case OPT_ID_SCROLL_DOWN:
+		st->scroll += OPT_ROWS;
+		break;
+	case OPT_ID_CLOSE:
+		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_OPTIONS);
+		return;
+	default:
+		break;
+	}
+	refresh(w);
+}
+
+/* OnKeyDown of a key row (it has the focus after a click) */
+static void
+on_row_key(
+	LfUiFrame   *frame,
+	LfUiScript   slot,
+	LfHookEvent *args,
+	gpointer     user_data
+){
+	g_autofree gchar *name = NULL;
+	LfUiWindows *w;
+	OptState *st;
+	const gchar *key;
+
+	(void)frame;
+	(void)slot;
+	w = lf_ui_windows_state_ref((LfUiWindows *)user_data);
+	st = opt_state(w);
+	key = lf_hook_event_get_string(args, "key");
+	if (st->capture != NULL) {
+		name = typed_to_name(key);
+		if (name != NULL)
+			capture_key(w, name);
+		refresh(w);
+	} else if (g_strcmp0(key, "Escape") == 0) {
+		/* the focused row took Escape from the window routing */
+		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_OPTIONS);
+	}
+	lf_ui_windows_state_unref(w);
+}
+
+/* OnUpdate of the root: keys without text while a capture waits */
+static void
+on_root_update(
+	LfUiFrame   *frame,
+	LfUiScript   slot,
+	LfHookEvent *args,
+	gpointer     user_data
+){
+	g_autofree gchar *name = NULL;
+	LfUiWindows *w;
+	gint code;
+
+	(void)frame;
+	(void)slot;
+	(void)args;
+	w = (LfUiWindows *)user_data;
+	if (opt_state(w)->capture == NULL)
+		return;
+	/* raylib's key queue; empty without a window */
+	while ((code = (gint)grl_input_get_key_pressed()) != 0) {
+		name = code_to_name(code);
+		if (name != NULL)
+			break;
+	}
+	if (name == NULL)
+		return;
+	w = lf_ui_windows_state_ref(w);
+	capture_key(w, name);
+	refresh(w);
+	lf_ui_windows_state_unref(w);
+}
+
+/* OnShow / OnHide of the root: a fresh view; a capture never survives */
+static void
+on_root_visibility(
+	LfUiFrame   *frame,
+	LfUiScript   slot,
+	LfHookEvent *args,
+	gpointer     user_data
+){
+	LfUiWindows *w;
+	OptState *st;
+
+	(void)frame;
+	(void)args;
+	w = (LfUiWindows *)user_data;
+	st = opt_state(w);
+	end_capture(st);
+	if (slot == LF_UI_SCRIPT_ON_SHOW) {
+		set_status(st, NULL);
+		refresh(w);
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* building                                                           */
+/* ------------------------------------------------------------------ */
+
+static LfUiFrame *
+make_button(
+	LfUiWindows  *w,
+	LfUiFrame    *parent,
+	const gchar  *name,
+	gfloat        x,
+	gfloat        y,
+	gfloat        width,
+	gfloat        height,
+	const gchar  *label,
+	LfUiPoint     label_point,
+	gint          id,
+	GError      **error
+){
+	LfUiFrame *button;
+	LfUiFontString *text;
+
+	button = lf_ui_win_make(w, "Button", name, parent, error);
+	if (button == NULL)
+		return NULL;
+	lf_ui_win_place(button, x, y, width, height);
+	lf_ui_button_set_text(LF_UI_BUTTON(button), label != NULL ? label : "");
+	text = lf_ui_button_get_font_string(LF_UI_BUTTON(button));
+	if (text != NULL) {
+		lf_ui_frame_clear_all_points(LF_UI_FRAME(text));
+		lf_ui_frame_set_point(LF_UI_FRAME(text), label_point, NULL, label_point,
+		                      label_point == LF_UI_POINT_LEFT ? 2.0f : 0.0f, 0.0f);
+	}
+	lf_ui_win_on_click(button, w, options_action, id);
+	return button;
+}
+
+static void
+state_unref_notify(gpointer data)
+{
+	lf_ui_windows_state_unref(data);
+}
+
+/*
+ * lf_ui_options_window_create:
+ * OptionsWindow > OptionsWindowPanel (320x200) > background, title,
+ * tabs, 13 rows (label button, "<", value, ">"), scroll buttons, status
+ * and note lines, Close.
+ */
 LfUiFrame *
 lf_ui_options_window_create(
 	LfUiManager  *ui,
 	LfSession    *session,
 	GError      **error
 ){
+	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
+	LfUiFrame *root;
 	LfUiFrame *panel;
+	LfUiFrame *child;
+	guint i;
 
 	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), NULL);
 	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
@@ -33,6 +1143,99 @@ lf_ui_options_window_create(
 		return NULL;
 	}
 	w = lf_ui_windows_state_ensure(ui, session);
+	opt_state(w);
 	panel = NULL;
-	return lf_ui_win_make_root(w, LF_UI_OPTIONS_WINDOW_NAME, 0.5f, &panel, error);
+	root = lf_ui_win_make_root(w, LF_UI_OPTIONS_WINDOW_NAME, 0.5f, &panel, &local);
+
+	/* a dark parchment-less panel: classic has no art for it */
+	child = lf_ui_win_make(w, "Texture", "OptionsWindowBackground", panel, &local);
+	if (child != NULL) {
+		lf_ui_frame_set_all_points(child, NULL);
+		lf_ui_texture_set_color(LF_UI_TEXTURE(child), 0.10f, 0.08f, 0.06f, 0.95f);
+	}
+	child = lf_ui_win_make(w, "FontString", "OptionsWindowTitle", panel, &local);
+	if (child != NULL) {
+		lf_ui_frame_set_point(child, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, 4.0f);
+		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_CENTER);
+		lf_ui_font_string_set_text(LF_UI_FONT_STRING(child), "Options");
+	}
+
+	for (i = 0; i < OPT_PAGE_COUNT; i++) {
+		g_autofree gchar *name = NULL;
+
+		name = g_strdup_printf("OptionsWindowTab%u", i);
+		make_button(w, panel, name, OPT_TAB_X + OPT_TAB_STEP * (gfloat)i, OPT_TAB_Y,
+		            OPT_TAB_W, OPT_TAB_H, page_names[i], LF_UI_POINT_CENTER,
+		            OPT_ID_TAB + (gint)i, &local);
+	}
+	child = lf_ui_win_make(w, "Texture", "OptionsWindowTabMark", panel, &local);
+	if (child != NULL) {
+		lf_ui_win_place(child, OPT_TAB_X, OPT_TAB_Y + OPT_TAB_H, OPT_TAB_W, 1.0f);
+		lf_ui_texture_set_color(LF_UI_TEXTURE(child), 0.70f, 0.55f, 0.35f, 1.0f);
+	}
+
+	for (i = 0; i < OPT_ROWS; i++) {
+		g_autofree gchar *name = NULL;
+		gfloat y;
+		LfUiFrame *row;
+
+		y = OPT_ROW_Y + OPT_ROW_H * (gfloat)i;
+		name = g_strdup_printf("OptionsWindowRow%u", i);
+		row = make_button(w, panel, name, OPT_ROW_X, y, OPT_ROW_W, OPT_ROW_H - 1.0f, NULL,
+		                  LF_UI_POINT_LEFT, OPT_ID_ROW + (gint)i, &local);
+		if (row != NULL)
+			lf_ui_frame_set_script(row, LF_UI_SCRIPT_ON_KEY_DOWN, on_row_key,
+			                       lf_ui_windows_state_ref(w), state_unref_notify);
+		g_free(name);
+		name = g_strdup_printf("OptionsWindowRow%uLess", i);
+		make_button(w, panel, name, OPT_LESS_X, y, OPT_ARROW_W, OPT_ROW_H - 1.0f, "<",
+		            LF_UI_POINT_CENTER, OPT_ID_LESS + (gint)i, &local);
+		g_free(name);
+		name = g_strdup_printf("OptionsWindowRow%uMore", i);
+		make_button(w, panel, name, OPT_MORE_X, y, OPT_ARROW_W, OPT_ROW_H - 1.0f, ">",
+		            LF_UI_POINT_CENTER, OPT_ID_MORE + (gint)i, &local);
+		g_free(name);
+		name = g_strdup_printf("OptionsWindowRow%uValue", i);
+		child = lf_ui_win_make(w, "FontString", name, panel, &local);
+		if (child != NULL) {
+			lf_ui_frame_set_point(child, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP_LEFT,
+			                      OPT_VALUE_X, y + 1.0f);
+			lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_CENTER);
+		}
+	}
+	make_button(w, panel, "OptionsWindowScrollUp", 302.0f, OPT_ROW_Y, 12.0f, 9.0f, "^",
+	            LF_UI_POINT_CENTER, OPT_ID_SCROLL_UP, &local);
+	make_button(w, panel, "OptionsWindowScrollDown", 302.0f,
+	            OPT_ROW_Y + OPT_ROW_H * (gfloat)(OPT_ROWS - 1), 12.0f, 9.0f, "v",
+	            LF_UI_POINT_CENTER, OPT_ID_SCROLL_DOWN, &local);
+
+	child = lf_ui_win_make(w, "FontString", "OptionsWindowStatus", panel, &local);
+	if (child != NULL)
+		lf_ui_frame_set_point(child, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT,
+		                      OPT_ROW_X, 165.0f);
+	child = lf_ui_win_make(w, "FontString", "OptionsWindowNote", panel, &local);
+	if (child != NULL)
+		lf_ui_frame_set_point(child, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT,
+		                      OPT_ROW_X, 186.0f);
+	make_button(w, panel, "OptionsWindowClose", 258.0f, 184.0f, 50.0f, 11.0f, "Close",
+	            LF_UI_POINT_CENTER, OPT_ID_CLOSE, &local);
+
+	if (root != NULL) {
+		lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_SHOW, on_root_visibility,
+		                       lf_ui_windows_state_ref(w), state_unref_notify);
+		lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_HIDE, on_root_visibility,
+		                       lf_ui_windows_state_ref(w), state_unref_notify);
+		lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_UPDATE, on_root_update,
+		                       lf_ui_windows_state_ref(w), state_unref_notify);
+	}
+
+	if (local != NULL) {
+		root = lf_ui_manager_get_frame(ui, LF_UI_OPTIONS_WINDOW_NAME);
+		if (root != NULL)
+			lf_ui_manager_destroy_frame(ui, root);
+		g_propagate_error(error, g_steal_pointer(&local));
+		return NULL;
+	}
+	refresh(w);
+	return root;
 }

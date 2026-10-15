@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-15T19:00:00-04:00
+#+version: 0.3.0
 
 The windows of milestone 3 (unit U3.7, [[file:../design/m3-contract.org][m3-contract.org]]) are ordinary frame trees of the WoW-style frame model ([[file:frames.org][frames.org]]): every part has a global name, so addons (M10) can hide, move, retexture or replace any of them, and both skins ([[file:skins.org][skins.org]]) draw them without any skin-specific code.  Layouts are the classic 320x200 ones of Daggerfall Unity's windows (MIT, see [[file:../licenses.org][licenses.org]]); the art comes from the user's ARENA2 at runtime.
 
@@ -102,6 +102,8 @@ Clicks test the item layers' rectangles from the top (DFU tests their pixels).
 | =PauseMenuControls=                    | 5,60 70x17           | a note in =PauseMenuNote= until the controls window of M10 |
 | =PauseMenuContinue=                    | 76,60 70x17          | closes the menu |
 
+| =PauseMenuOptionsButton= (M4)          | under the art, 14 down, 60x12, labelled "Options" | opens the options window over the pause menu (Escape or Close comes back) |
+
 The detail bar of the art has no librefall setting yet and takes no clicks.  While the confirmation shows, every other button is ignored and Escape closes the confirmation.
 
 * Save and load (=SaveLoadWindow=)
@@ -126,7 +128,38 @@ The detail bar of the art has no librefall setting yet and takes no clicks.  Whi
 
 * Death screen (=DeathScreen=)
 
-=LfSession::player-died= closes every window, fires =PLAYER_DEAD= and opens the death screen.  =DeathScreenFade= (black over the canvas) fades in over =LF_UI_WIN_DEATH_FADE_SECONDS= (2, DFU =PlayerDeath.FadeDuration=); after =LF_UI_WIN_DEATH_SCREEN_SECONDS= (3, =TimeBeforeReset=) =DeathScreenImage= (=classic:DIE_00I0.IMG=, the panel) shows.  From then a click or Escape steps on: with saves to load the load window opens over the death screen (leaving it while still dead comes back to the death screen), otherwise a new game starts with the configured start (=lf_new_game_options_new_from_config()=, =lf_new_game_start()=).  DFU returns to its title menu instead; librefall has none before M4.
+=LfSession::player-died= closes every window, fires =PLAYER_DEAD= and opens the death screen.  =DeathScreenFade= (black over the canvas) fades in over =LF_UI_WIN_DEATH_FADE_SECONDS= (2, DFU =PlayerDeath.FadeDuration=); after =LF_UI_WIN_DEATH_SCREEN_SECONDS= (3, =TimeBeforeReset=) =DeathScreenImage= (=classic:DIE_00I0.IMG=, the panel) shows.  From then a click or Escape steps on: with saves to load the load window opens over the death screen (leaving it while still dead comes back to the death screen), otherwise a new game starts with the configured start (=lf_new_game_options_new_from_config()=, =lf_new_game_start()=).  DFU returns to its title menu instead; librefall's title menu (M4, [[file:../game/front-end.org][game/front-end.org]]) is not reached from the death screen yet.
+
+* Options (=OptionsWindow=, M4)
+
+=src/ui/windows/lf-ui-options-window.c= (U4.7).  Classic Daggerfall has no settings window; the option set follows Daggerfall Unity's =AdvancedSettingsWindow= (MIT, reference only) mapped onto librefall's =LfConfig= keys.  Opened from the pause menu's Options button and from the title menu ([[file:../game/front-end.org][game/front-end.org]]); =LF_UI_WINDOW_KIND_OPTIONS=.  Its view state (page, scroll, the action waiting for a key, the status, the keys and actions edited) lives in =LfUiWindows.options_state=.
+
+| Frame | Rect (native panel) | What |
+|-------+---------------------+------|
+| =OptionsWindowBackground= | the panel | dark brown, 95 % |
+| =OptionsWindowTitle= | top centre | "Options" |
+| =OptionsWindowTab0..5= | 10 + 50 i, 15, 48x10 | Video, Audio, Controls, Keys, Gameplay, Enhance; =OptionsWindowTabMark= underlines the current page |
+| =OptionsWindowRow0..12= | 12, 30 + 10 i, 174x9 | the option's label (" *" when read at start-up); a click steps forward |
+| =OptionsWindowRow<i>Less= / =More= | 188 / 288, 12x9 | step back / forward (option pages only) |
+| =OptionsWindowRow<i>Value= | centred on 244 | the value: On/Off, numbers, percentages for 0..1 volumes and light scales, enum nicks, "Auto" or a SoundFont file name, WxH |
+| =OptionsWindowScrollUp= / =Down= | 302, 30 / 150 | the keys page's list |
+| =OptionsWindowStatus= | 12,165 | "Saved.", the capture prompt, a binding's result, "Not saved: ..." |
+| =OptionsWindowNote= | 12,186 | "* takes effect on the next start", or the keys page's hint |
+| =OptionsWindowClose= | 258,184 50x11 | closes |
+
+| Page | Rows (=LfConfig= keys) |
+|------+------------------------|
+| Video | resolution (=video.width= and =video.height= through presets 640x400 .. 3840x2160; a custom size steps to the nearest preset) *, =video.fullscreen= *, =video.vsync= *, =video.target-fps= (step 30) *, =video.fov= (step 5) *, =video.intro=, =ui.scale=, =ui.crosshair=, =ui.skin= * |
+| Audio | =audio.master-volume=, =audio.music-volume=, =audio.sfx-volume= (step 5 %), =audio.music-enabled=, =audio.alternate-music=, =audio.positional-sfx=, =audio.soundfont= (Auto, then each existing =lf_music_player_get_soundfont_candidates()= file, and a custom path already set) * |
+| Controls | =camera.mouse-sensitivity= (0.05), =camera.invert-y=, =controls.head-bobbing=, =controls.toggle-sneak=, =controls.handedness=, =controls.weapon-swing-mode=, =controls.weapon-sensitivity= (0.1), =controls.camera-recoil=, =camera.mode= * |
+| Keys | every action of =lf_config_list_actions()= with its keys |
+| Gameplay | =start.in-dungeon=, =start.skip-intro=, =start.skip-chargen=, =start.quick-character=, =start.cell-x=, =start.cell-y=, =start.tutorial= |
+| Enhance | =enhancements.dungeon-ambient-light-scale=, =night-ambient-light-scale=, =player-torch-light-scale= (10 %), =player-torch-from-items=, =loiter-limit-hours=, =enemy-infighting=, =enhanced-combat-ai= |
+
+- Stepping: the property behind the key gives the type and range: booleans toggle (either arrow), integers and numbers move by the row's step, snapped to it and clamped to the property's minimum and maximum, enums cycle through their values both ways.  * marks options read at start-up (window, renderer, skin, SoundFont, start camera): they are saved at once and take effect on the next start.
+- Saving: every change applies to the session's =LfConfig= at once and is written with =lf_config_save_yaml_file()= to =lf_config_get_user_yaml_path()= (=$XDG_CONFIG_HOME/librefall/config.yaml=).  The document written is the user file as it is on disk (or, before there is one, the configuration =lf_config_find_yaml()= finds, or the defaults) with only the options and bindings edited in this window replaced, so command line overrides of the run (=--set=, =--seed=, =--arena2=, =--quick-start=) are never saved.  A user file that does not parse is never written over: the status says "Not saved: ..." and a warning is logged.
+- Keys: a click on an action waits for its key ("..." in the value; the row takes the keyboard focus).  Typed text arrives as the row's =OnKeyDown= (letters and digits by name, punctuation as =Comma=, =Period=, ...), every other key (function keys, arrows, keypad, Escape) is read from raylib's key queue in the root's =OnUpdate=.  The key replaces the action's first binding (further bindings stay, without duplicates); Escape cancels; Backspace unbinds (an empty list, saved as =[]=, which also overrides a default).  The status names other actions bound to the same key.  While a key is awaited, an early =input-action= handler consumes every press, so the game does not act on it.  =LfInput= resolves bindings when the game window starts, so a new binding takes effect on the next start.
+- Escape: closes the window (the window stack), or cancels a waiting key; when a key row has the focus the UI routing hands Escape to it, which closes the window.  Opening and closing end any capture.
 
 * Character sheet (=CharacterSheetWindow=, M4 U4.3)
 
@@ -165,11 +198,11 @@ The rules are =LfRest='s ([[file:../entity/progression.org][entity/progression.o
 - Races, faces and the region backgrounds of the paper doll: M4 (character creation).
 - Magic items, usable items, spellbooks, item animations (=TEXTURE.434=): M5.
 - Wagon, shops, theft, house containers: M6.
-- The controls and options windows, addon templates for the windows: M10.
+- The options window is M4's ([[*Options (=OptionsWindow=, M4)][Options]]); addon templates for the windows and a modern-skin options window: M10.
 - =LfGame= forwards only Escape to the focused frame (=route_ui_input()=); typing a save name in the game window needs the other keys forwarded too (integration).
 
 * Tests
 
-=tests/test-ui-windows.c= (hermetic): installation and refusals, the window stack and events, the key routing, DFU's rectangles for every window, selection art through a recording skin, the pause menu's bars and toggles, typing into the save name, the save/load flow, the death fade and its new game, the empty inventory, the paper doll's body and head offsets from synthetic IMG/CIF headers, equipping, dropping and looting, destroyed parts, the classic and modern skins laying the windows out identically.  =tests/arena2/test-arena2-data.c= (=/arena2/ui/m3-windows=, =make test-arena2=): the window art decodes at the sizes the layouts assume and the windows install on a real session with the paper doll inside its frame; the pause menu opens and closes; a real save of the session is listed by the save and load windows under its description, its details name Privateer's Hold, and loading it from the load window closes every window.  =tests/test-ui-windows.c= (=/ui-windows/script/lf-ui=) drives the windows of an =LfGame= through =lf.ui=.  =tests/window/m3-windows.lua= (=make test-window=, a display and real data) opens every window in the game window and keeps a screenshot of each ([[file:../../tests/window/README.org][tests/window/README.org]]).
+=tests/test-ui-windows.c= (hermetic): installation and refusals, the window stack and events, the key routing, DFU's rectangles for every window, selection art through a recording skin, the pause menu's bars and toggles, typing into the save name, the save/load flow, the death fade and its new game, the empty inventory, the paper doll's body and head offsets from synthetic IMG/CIF headers, equipping, dropping and looting, destroyed parts, the classic and modern skins laying the windows out identically.  =tests/arena2/test-arena2-data.c= (=/arena2/ui/m3-windows=, =make test-arena2=): the window art decodes at the sizes the layouts assume and the windows install on a real session with the paper doll inside its frame; the pause menu opens and closes; a real save of the session is listed by the save and load windows under its description, its details name Privateer's Hold, and loading it from the load window closes every window.  =tests/test-ui-windows.c= (=/ui-windows/script/lf-ui=) drives the windows of an =LfGame= through =lf.ui=.  =tests/test-front-end.c= covers the options window (layout, every page, steps and clamps, enums, resolution presets, saving only edits over an existing user file, a broken user file left alone, a fresh save from defaults, key capture by typed text and names, cancel, unbind, conflicts, the consumed input actions) and the pause menu's Options button.  =tests/window/m3-windows.lua= (=make test-window=, a display and real data) opens every window in the game window and keeps a screenshot of each ([[file:../../tests/window/README.org][tests/window/README.org]]).
 
 =tests/test-progression.c= (=/progression/windows/*=, hermetic) covers the character sheet (labels, info boxes, the level-up opening, placing and spending points, the refusal to leave with points left, pending points kept on another close, the inventory button) and the rest window (the prompt and its buttons, a rest driven by the window's own OnUpdate, the counter, stop, closing stops the rest, the loiter limit, the enemy refusal note); =/arena2/m4/progression= opens both on the real session with the real INFO00I0 and REST00I0 .. REST02I0 art.

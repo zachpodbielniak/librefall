@@ -6,10 +6,11 @@
  *
  * The classic options panel (OPTN00I0.IMG from the user's ARENA2) with
  * invisible buttons over its art: save, load, exit (with a yes/no
- * confirmation), continue, controls (a placeholder note until the
- * controls window of M10), the sound and music volume bars, the
+ * confirmation), continue, controls (a note pointing at the options
+ * window's keys page), the sound and music volume bars, the
  * "full screen" tick (classic: the view without the HUD) and the head
- * bobbing tick.  Button rectangles, the bar length and the tick
+ * bobbing tick.  M4 (U4.7) adds a labelled Options button under the art
+ * that opens the options window over the pause menu.  Button rectangles, the bar length and the tick
  * rectangles are Daggerfall Unity's DaggerfallPauseOptionsWindow (MIT
  * License, Copyright (C) 2009-2023 Daggerfall Workshop,
  * https://github.com/Interkarma/daggerfall-unity).  The detail bar has
@@ -39,7 +40,8 @@ enum {
 	PAUSE_SOUND,
 	PAUSE_MUSIC,
 	PAUSE_CONFIRM_YES,
-	PAUSE_CONFIRM_NO
+	PAUSE_CONFIRM_NO,
+	PAUSE_OPTIONS
 };
 
 /* DaggerfallUI.DaggerfallUnityDefaultCheckboxToggleColor, approximately */
@@ -189,10 +191,14 @@ pause_action(
 		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_PAUSE);
 		return;
 	case PAUSE_CONTROLS:
-		/* the controls window arrives with the options of M10 */
+		/* the key bindings are a page of the options window (M4) */
 		g_free(w->pause_note);
-		w->pause_note = g_strdup("Key bindings live in the input section of the configuration.");
+		w->pause_note = g_strdup("Key bindings: Options, Keys page.");
 		break;
+	case PAUSE_OPTIONS:
+		/* over the pause menu: Escape or Close comes back here */
+		lf_ui_windows_open(w->ui, LF_UI_WINDOW_KIND_OPTIONS);
+		return;
 	case PAUSE_FULL_SCREEN:
 		hud = lf_ui_manager_get_frame(w->ui, LF_UI_HUD_NAME);
 		if (hud != NULL) {
@@ -398,6 +404,14 @@ lf_ui_pause_menu_create(
 	if (child != NULL) {
 		lf_ui_frame_set_point(child, LF_UI_POINT_TOP, options, LF_UI_POINT_BOTTOM, 0.0f, 4.0f);
 		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_CENTER);
+	}
+	/* M4: the options window (no classic button: a labelled one) */
+	child = pause_button(w, panel, "PauseMenuOptionsButton", 0.0f, 0.0f, 60.0f, 12.0f,
+	                     PAUSE_OPTIONS, &local);
+	if (child != NULL && options != NULL) {
+		lf_ui_frame_clear_all_points(child);
+		lf_ui_frame_set_point(child, LF_UI_POINT_TOP, options, LF_UI_POINT_BOTTOM, 0.0f, 14.0f);
+		set_label(child, "Options");
 	}
 	if (panel != NULL)
 		build_confirm(w, panel, &local);

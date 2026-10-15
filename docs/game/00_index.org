@@ -8,6 +8,7 @@
 
 - [[file:input.org][input.org]]: named actions, bindings, the =input-action= hook
 - [[file:camera.org][camera.org]]: =LfCameraRig=, free / first-person / third-person
+- [[file:front-end.org][front-end.org]]: intro, title menu, character creation host, options and loads from the title (M4)
 
 * LfGame
 
