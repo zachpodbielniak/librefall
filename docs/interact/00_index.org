@@ -1,0 +1,13 @@
+#+title: Interaction
+#+description: What the player's activate does, RDB action chains and action doors
+#+authors: Zach Podbielniak
+#+categories: librefall interact
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+The interaction unit (M2, U2.5) lives in =src/interact/=.  Both types are headless and GPU-free; =LfSession= owns one of each.
+
+- [[file:activation.org][activation.org]]: =LfActivation=, the activate ray, reach, modes, building and exit doors, ladders, the =activate= and =enter-building= hooks
+- [[file:actions.org][actions.org]]: =LfActionSystem=, RDB action chains, trigger flags, motion conventions, action doors, locks and bashing, the =action-triggered= and =door-opened= hooks
+- [[file:testing.org][testing.org]]: the synthetic RDB room fixture and what the tests prove

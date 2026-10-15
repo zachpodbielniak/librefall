@@ -1,0 +1,142 @@
+#+title: Actions and action doors
+#+description: LfActionSystem: RDB action chains, trigger flags, motion conventions, action doors, locks, bashing and their hooks
+#+authors: Zach Podbielniak
+#+categories: librefall interact actions doors
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfActionSystem= (=src/interact/lf-action-system.{h,c}=) runs the scene objects of the active space: RDB action chains (levers, moving platforms, rotating bridges, teleporters, traps) and action doors.  It ports Daggerfall Unity's =DaggerfallAction= (=Receive=, =Play=, =IsPlaying= and the action delegates) and =DaggerfallActionDoor= (=ToggleDoor=, =Open=, =Close=, =AttemptBash=), MIT, see [[file:../licenses.org][licenses.org]].
+
+Inputs are =LfSceneObject= instances (=src/world/lf-scene-object.h=) with =LfSceneObjectAction= and =LfSceneObjectDoor= records, as the scene builders (U2.2) create them from RDB blocks.  The system keeps one =LfCollisionWorld= in sync with what moves.
+
+* Following the world
+
+Given an =LfWorld= in =lf_action_system_new()=, the system takes the world's current scene and collision world and connects to =LfWorld::space-changed=: every transition resets the system (all per-object state is forgotten) and takes the new scene (=lf_world_get_scene()=, =NULL= outside) and the world's collision world (the same object across transitions).  Without a world (unit tests) =lf_action_system_set_scene()= (which also resets) and =lf_action_system_set_collision_world()= set both by hand.
+
+Objects are resolved by load id with =lf_action_system_find_object()=: the system's scene first, then =lf_world_find_object()= (the loaded exterior pixel scenes).
+
+* Per-object state
+
+Every object the system touched has an entry with two independent, linear animation phases in [0, 1], each in one of DFU's =ActionState= values (start, playing forward, playing reverse, end):
+
+- the action move: 0 is the start pose, 1 the end pose;
+- the door swing: 0 is closed, 1 open.
+
+The transform is always recomputed from the object's *start transform* (the closed / resting pose) and both phases: first the door swing about the hinge, then the action move.  Repeated moves never accumulate float error, and a door that is also moved by an action keeps its hinge.  Entries also count activations (=lf_action_system_get_activation_count()=; DFU uses the count for trap timing and door texts).
+
+A door already flagged open (=lf_scene_object_get_open()=) by its builder starts in the end state; its transform is left as built until it moves.
+
+* Triggers
+
+=LfActionTrigger= is DFU's =DaggerfallAction.TriggerTypes=; =lf_action_system_receive(object, trigger)= is =Receive=: it checks the trigger against the object's classic trigger flags (=trigger_flags=, DFU's =RdbTriggerFlags=):
+
+| Flag (=LF_ACTION_TRIGGER_FLAG_*=) | Value | Accepts |
+|------------------------------------+-------+---------|
+| =NONE=                             | 0x00  | only other actions |
+| =WALK_ON=                          | 0x01  | walk-on |
+| =DIRECT=                           | 0x02  | direct (the player activates it) |
+| =WALK_INTO=                        | 0x03  | walk-into |
+| =ATTACK=                           | 0x05  | attack |
+| =DIRECT6=                          | 0x06  | direct (doors with actions) |
+| =MULTI=                            | 0x08  | direct, attack, walk-into |
+| =WALK_ON9=                         | 0x09  | direct, walk-into |
+| =DOOR=                             | 0x0A  | door (its action door was opened or closed by the player) |
+| anything else                      |       | nothing |
+
+=LF_ACTION_TRIGGER_ACTION_OBJECT= is always accepted.  =lf_action_system_accepts()= answers the question without triggering.  Who sends which trigger:
+
+- =LfActivation=: =direct= for action objects and for action doors that carry an action;
+- the player's door toggle (=lf_action_system_toggle_door()=, =lf_action_system_bash_door()=): =door= to the door's own action (DFU =ExecuteActionOnToggle=);
+- action chains: =action-object=;
+- walk-on, walk-into and attack come from the motor's contacts and combat (wired at integration / M3).
+
+=lf_action_system_trigger(object)= is the unconditional form (action-object trigger): scripts and tests use it.  On an action door without an action record it toggles the door without the lock check; on anything else without a record it fails with =LF_ERROR_UNSUPPORTED=.
+
+* Chains
+
+DFU's =Play= calls =ActivateNext()= before the object's own delegate, so every link's =IsPlaying= check happens before any link starts.  librefall unrolls that recursion: it first collects the links, then runs them in chain order (link 0 is the object triggered):
+
+1. a chain whose first link or any later link is playing an action move ignores the trigger (=FALSE= without error).  Door swings do not count: in DFU the door and its action keep separate states;
+2. collection follows =next_load_id= and stops at a link whose own chain is playing, after a =show-text-with-input= link (DFU continues only after the right typed answer, which the M2 UI cannot ask), at a missing next object (logged at debug level), at an object already collected (cyclic data would recurse forever in DFU) and after =LF_ACTION_CHAIN_MAX= (64) links;
+3. each link counts an activation, runs its delegate and emits =action-triggered=.
+
+** Delegates
+
+| Kind (nick) | M2 behaviour |
+|-------------+--------------|
+| =translation=, =positive-x= .. =negative-z=, =rotation= | move: start → playing forward, end → playing reverse (DFU =Move=: a second trigger plays the move back) |
+| =teleport= | =teleport-player= to the next object's position, heading from its forward (+Z) axis |
+| =lock-door= | an unlocked action door gets lock level =LF_ACTION_DOOR_ACTION_LOCK= (16, DFU's guess) |
+| =unlock-door= | lock level 0 |
+| =open-door= | unless open or moving: unlock and open |
+| =close-door= | when open: close and relock to =start_lock_level= |
+| =activate= | nothing (only passes the chain on) |
+| =cast-spell=, =show-text=, =show-text-with-input=, =hurt21= .. =hurt25=, =poison=, =drain-magicka=, =dialogue=, =set-global-var=, =door-text=, unknown kinds | hook only: spells (M5), entities and damage (M3), texts and dialogue (M6), quests (M7) implement them; mods can already handle =action-triggered= |
+
+Door kinds act on the object itself, which must carry a door record (in DFU the =DaggerfallActionDoor= sits on the same GameObject as the action); on anything else they log at debug level.  DFU's =door-text= (show a text on the first click and keep the door shut) is not reproduced in M2: the door opens and the hook fires with the text index in =index=.
+
+* Motion conventions
+
+The builders fill =LfSceneObjectAction= so that these hold (the header comment of =LfActionSystem= is normative):
+
+- *translation*: the object moves by =axis × magnitude × LF_WORLD_SCALE=.  For the axis-named moves (=positive-x= ..) a zero axis means the engine direction of DFU's =GetTranslationActionVector= after the Unity → engine Z mirror:
+
+  | Kind | Unity vector | Engine axis |
+  |------+--------------+-------------|
+  | =positive-x= | (-m, 0, 0) | (-1, 0, 0) |
+  | =negative-x= | (+m, 0, 0) | (1, 0, 0) |
+  | =positive-y= | (0, +m, 0) | (0, 1, 0) |
+  | =negative-y= | (0, -m, 0) | (0, -1, 0) |
+  | =positive-z= | (0, 0, -m) | (0, 0, 1) |
+  | =negative-z= | (0, 0, +m) | (0, 0, -1) |
+
+  and a zero duration becomes =LF_ACTION_AXIS_MOVE_DURATION= (DFU forces a classic duration of 50, 2.5 s).  The magnitude of those kinds is whatever the builder stores (DFU uses the raw axis byte × 8);
+- *rotation*: the object turns =magnitude × 360 / LF_ACTION_ANGLE_UNITS= (2048 classic units per turn, DFU's =RotationDivisor=) degrees, right-handed (counter-clockwise looking from the axis tip towards the origin) about the engine axis through the object's start position.  A DFU Unity-space rotation vector =r= becomes engine axis =-S·r̂= with =S = diag(1, 1, -1)= because the mirror reverses angles; the builder does that conversion;
+- *duration* is in seconds (classic duration / 20, as DFU's =Duration=); a duration of 0 completes on the next update;
+- *doors* swing =open_angle= (default =LF_ACTION_DOOR_OPEN_ANGLE=, 90) degrees right-handed about +Y through =hinge= over =open_duration= (default =LF_ACTION_DOOR_OPEN_DURATION=, 1.5 s).  DFU's Unity-space =OpenAngle= of -90 is +90 here.  A zero hinge means the object's origin (DFU rotates about the door's pivot).
+
+* Action doors
+
+=lf_action_system_toggle_door(door)= is the player's =ToggleDoor(true)=:
+
+- a moving door ignores it (=FALSE=, no error);
+- an open door closes;
+- a closed door with a lock level above 0 stays shut, posts "This door is locked." (or "This door is held shut by magic." from =LF_ACTION_DOOR_MAGIC_LOCK=, 20, DFU's =IsMagicallyHeld=) and fails with =LF_ERROR_FAILED= ("locked" in the message).  Lock picking and keys come with M3 skills and items;
+- otherwise the door unlocks (opening clears the lock, as in DFU) and swings open;
+- a door with its own action record then receives =door=.
+
+While a door is open it leaves the collision world (DFU makes its collider a trigger when it opens): =lf_collision_world_remove_object()= when it starts opening, =lf_collision_world_add_object()= once it is fully closed again.  Only doors the collision world actually held are re-added.  The activation ray still finds open doors through their bounds.
+
+=lf_action_system_bash_door(door, roll)= is =AttemptBash= without sound and crime: an open door closes; a magically held door never opens; otherwise the door bursts open (unlocked) when the d100 =roll= (the session's seeded random source) is at most =20 - lock level=.
+
+=lf_action_system_set_door_lock()= / =get_door_lock()= read and write the lock level in the object's door record (saves keep it there in M3); =is_open()= reports a fully open door.
+
+* Update
+
+=lf_action_system_update(delta)= (one session tick) advances every playing phase by =delta / duration=, applies the poses, then for every moved object calls =lf_collision_world_update_object()= (detached doors excepted).  A move that completes settles exactly on its end pose.  Doors whose swing ended set =lf_scene_object_set_open()= and emit =door-opened= after the loop, so handlers may trigger actions or reset the system safely.  Junk deltas (negative, NaN) count as 0.
+
+=lf_action_system_reset()= forgets every entry; objects keep their current transforms and detached doors are not re-added (a space change rebuilds the collision world anyway).
+
+* Hooks
+
+| Hook | Reduction | Fields |
+|------+-----------+--------|
+| =action-triggered= | broadcast | =load-id= (int), =action= (=LfActionKind= nick), =model-id=, =chain-index=, =magnitude=, =index= (the record's sound/text index) (ints), =x=, =y=, =z= (doubles, object position); subject: the object |
+| =door-opened= | broadcast | =load-id= (int), =open= (bool), =lock-level= (int), =x=, =y=, =z= (doubles); subject: the door |
+
+* Signals
+
+| Signal | Arguments | Meaning |
+|--------+-----------+---------|
+| =message= | text | locked doors; =LfSession= forwards it |
+| =teleport-player= | x, y, z, yaw (doubles) | teleport actions: feet position and heading of the target object |
+
+* Not in M2
+
+- sounds (=sound_index= is carried for M4 audio);
+- DFU's special cases keyed on data (=LID= coffin lids, =WHE= wheels, the =TRP= rotation fix, Castle Daggerfall's magically held foyer doors, =DaggerfallActionDoorSpecial=): they belong in the builder or in a later milestone;
+- walk-on / walk-into contacts (=DaggerfallActionCollision=): the motor reports its ground object (=ground_load_id=); calling =lf_action_system_receive()= with the walk triggers is wired at integration;
+- saving and restoring phases (M3 saves; DFU =RestartTween=).

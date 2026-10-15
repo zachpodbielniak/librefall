@@ -1,0 +1,115 @@
+#+title: Activation
+#+description: LfActivation: the activate ray, reach distances, modes, static doors, ladders and the activate hook
+#+authors: Zach Podbielniak
+#+categories: librefall interact activation
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfActivation= (=src/interact/lf-activation.{h,c}=) is what the player's activate key (default =E=) does.  It ports Daggerfall Unity's =PlayerActivate= (the ray, the reach distances and the dispatch by target) and =DaggerfallLadder.ClimbLadder= (MIT, see [[file:../licenses.org][licenses.org]]).  It never touches the player itself: transitions go through =LfWorld=, doors and actions through =LfActionSystem=, player moves through the =teleport-player= signal, text through the =message= signal; =LfSession= wires all of them.
+
+#+begin_example
+ lf_session_activate()                         lf.world.activate(load_id)
+        │ eye + look direction                            │
+        ▼                                                 ▼
+ lf_activation_activate()                  lf_activation_activate_object()
+        │ pick(): collision ray ∪ object boxes            │ (hit at distance 0)
+        └──────────────────────┬──────────────────────────┘
+                               ▼
+            activate hook (consumable) ── consumed ──▶ CONSUMED
+                               │
+             info mode ──▶ describe ──▶ message, INFO
+                               │
+                 reach check ──▶ OUT_OF_REACH + message
+                               │
+      ┌──────────────┬─────────┴────────┬────────────────────┬─────────────┐
+   action door   action object     static door inside   static door outside   ladder
+   toggle_door   receive(direct)   exit_interior        enter-building hook   teleport-player
+                                                         → enter_building
+#+end_example
+
+* Picking the target
+
+=lf_activation_activate(eye, direction, &result, &error)= normalises the direction (a zero, infinite or NaN direction or eye hits nothing) and finds the nearest of:
+
+1. the collision ray cast of =LF_ACTIVATION_RAY_DISTANCE= (3072 Daggerfall units, classic's farthest view distance, so info mode can name far buildings) through =lf_world_get_collision()=, or through the function given to =lf_activation_set_raycast_func()= (tests, custom physics).  A hit carrying an =object_load_id= resolves through =lf_action_system_find_object()= (the action system's scene, then =lf_world_find_object()=);
+2. the local bounds of every object of the action system's scene (falling back to =lf_world_get_scene()=) through its current transform: a slab test in model space.  An affine transform keeps the ray parameter, so with a unit world direction the parameter is the world distance.  A ray that starts inside a box does not hit it, as with Unity colliders (standing in a doorway does not activate the door around you).  Static door trigger boxes need not be in the collision world for this.
+
+A hit on static geometry whose point lies inside a static door's box grown by =LF_ACTIVATION_DOOR_POINT_TOLERANCE= (0.1) counts as that door: Daggerfall Unity tests the wall hit point against its door boxes (=DaggerfallStaticDoors.HasHit=), and RMB door boxes sit in the building's wall.
+
+=lf_activation_activate_object(object, &result, &error)= skips picking: the object counts as hit at distance 0 (always in reach), at its position.  Scripts (=lf.world.activate()=) and tests use it.
+
+* The activate hook
+
+Before any default behaviour =activate= (consumable) fires, also when nothing was hit:
+
+| Field          | Type   | Meaning |
+|----------------+--------+---------|
+| =mode=         | string | =LfActivationMode= nick (=steal=, =grab=, =info=, =talk=) |
+| =hit=          | bool   | the ray hit something |
+| =distance=     | double | distance to the hit |
+| =x=, =y=, =z=  | double | hit point, engine space |
+| =load-id=      | int    | with an object: its load id |
+| =object-kind=  | string | with an object: =LfSceneObjectKind= nick |
+| =model-id=     | int    | with an object: ARCH3D model id (0 for static door triggers) |
+| =block-x=, =block-y=, =record=, =door-index= | int | building doors: the =LfBuildingKey= |
+
+The object is also the event's subject (C and PyGObject handlers can read it directly).  A handler returning =TRUE= consumes the activation: nothing else happens and the outcome is =consumed=.  This is how mods implement custom activations (Daggerfall Unity's =RegisterCustomActivation=).
+
+* Default behaviour
+
+| Target | Reach | Behaviour | Outcome |
+|--------+-------+-----------+---------|
+| anything, info mode | ray distance | describe (=message=), never act | =info= (=nothing= when there is nothing to describe) |
+| action door (=door=) | =LF_ACTIVATION_DOOR_DISTANCE= | =lf_action_system_toggle_door()=; a door with an action record then also receives =LF_ACTION_TRIGGER_DIRECT= (as DFU, where the click reaches both the door and its action) | =door-toggled= / =door-locked= (message) |
+| action object (=action=) | =LF_ACTIVATION_DEFAULT_DISTANCE= | =lf_action_system_receive(LF_ACTION_TRIGGER_DIRECT)=: the classic trigger flags decide (a platform moved by a lever ignores clicks) | =action-triggered= / =nothing= |
+| static door, player in a dungeon or interior | door | =lf_world_exit_interior()= | =exited= |
+| static door with a building key, outside | door | =enter-building= decision, then =lf_world_enter_building(lf_world_get_location(), key)= | =entered-building= / =building-denied= |
+| static door without a key, outside, location with a dungeon | door | =lf_world_enter_dungeon(location, TRUE)= (the enter marker) | =entered-building= |
+| ladder triangle (=LF_COLLISION_TAG_LADDER=) | default | climb (below) | =ladder= |
+| container | - | inventory comes with M3 | =nothing= |
+
+Too far: =out-of-reach= and the message "That is too far away.".  Reach distances are DFU's: 128 Daggerfall units (3.2 engine units) for doors, actions and ladders; =LF_ACTIVATION_NPC_DISTANCE= (256) is reserved for talking (M6).
+
+Modes: =grab= (default), =steal=, =talk= behave alike in M2.  In Daggerfall Unity steal mode on a locked door picks the lock, which needs skills (M3); here it reports the lock like grab.  Info mode deliberately differs from DFU (which still opens doors in info mode): it only describes, as the contract says.
+
+The only error is a failed world transition (or a building door with no location to enter); the result then says =nothing=.  Locked doors, denied buildings and misses are outcomes, not errors.
+
+** Building doors
+
+=enter-building= (decision, default allow in M2) carries =building-name= (empty until building names arrive in M6), =building-type= (the stored type byte read from the location's RMB block through =lf_interior_builder_get_building_type()=, -1 when the location, block or record is missing), =hour= (=lf_world_time_get_hour()= of the world clock), =block-x=, =block-y=, =record=, =door-index=.  Any =deny= vote gives =building-denied=; opening hours, locked houses and greetings (DFU's =IsBuildingOpen=, =BuildingIsUnlocked=, =PresentShopQuality=) come with M6 as handlers or defaults of this hook.
+
+The key is copied before the hook runs: handlers and the transition may destroy the scene the door belongs to.
+
+** Dungeon entrance
+
+The contract lists building doors, interior exit doors and the dungeon exit door as static doors.  The dungeon entrance of a location (DFU's =DoorTypes.DungeonEntrance=) is handled as a static door without a building key in the exterior of a location that has a dungeon.  Whether the RMB builder emits the entrance that way (or with a building key) is settled at integration with U2.2/U2.4.
+
+** Ladders
+
+Ported from =DaggerfallLadder.ClimbLadder=: the player's body is the capsule middle (Unity's transform position): the eye minus =LF_PLAYER_MOTOR_STANDING_HEIGHT - LF_PLAYER_MOTOR_EYE_OFFSET= plus half the standing height.  Of the scene's =LF_SCENE_MARKER_LADDER_TOP= and =LF_SCENE_MARKER_LADDER_BOTTOM= markers the nearest of each kind is taken; the player goes to the top one when the body is below it, else to the bottom one when above it.  =teleport-player= (x, y, z, yaw) carries the marker as the feet position and the activation's own heading (the view direction's yaw), so the player keeps facing the ladder.
+
+* Signals
+
+| Signal | Arguments | Meaning |
+|--------+-----------+---------|
+| =message= | text | player-facing text (too far, locked, info mode); =LfSession= forwards it to =LfSession::message= |
+| =teleport-player= | x, y, z, yaw (doubles) | ladders; =LfSession= calls =lf_session_teleport_player()= and sets the look yaw |
+
+* API
+
+| Function | Notes |
+|----------+-------|
+| =lf_activation_new(config, hooks, world, actions)= | starts in =grab= mode |
+| =lf_activation_get_mode= / =set_mode= | input actions =mode-steal= (F1) .. =mode-talk= (F4) |
+| =lf_activation_set_raycast_func(func, data, destroy)= | replaces the collision ray cast; =NULL= restores it |
+| =lf_activation_activate(eye, direction, &result, &error)= | one activation |
+| =lf_activation_activate_object(object, &result, &error)= | activate an object directly |
+
+=LfActivationResult= reports =outcome=, =hit=, =distance=, =position=, =object_load_id= and =object_kind=.
+
+* Texts
+
+Player-facing texts are librefall's own wording, never Daggerfall's: "That is too far away.", "This door is locked.", "This door is held shut by magic.", and the info descriptions ("A door.", "A locked door.", "The door of a tavern.", "The way out.", "A ladder.", ...).  Translations and classic TEXT.RSC texts come with the UI work of later milestones.
