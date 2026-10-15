@@ -140,7 +140,7 @@ G_DECLARE_FINAL_TYPE(LfSaveGame, lf_save_game, LF, SAVE_GAME, GObject)
  * | section     | state from                                          |
  * |-------------+-----------------------------------------------------|
  * | header      | #LfSaveSlotInfo fields                              |
- * | session     | seed, tick, #LfRandom state, look                   |
+ * | session     | seed, tick, #LfRandom state, look, quests, character |
  * | time        | lf_world_time_to_seconds()                          |
  * | world       | lf_world_save_state() (space, location, return point) |
  * | player      | lf_entity_save_state() of the #LfPlayer, motor feet |
@@ -154,10 +154,19 @@ G_DECLARE_FINAL_TYPE(LfSaveGame, lf_save_game, LF, SAVE_GAME, GObject)
  * section, the file is written atomically, then
  * %LF_HOOK_SAVE_SLOT_WRITTEN ("slot", "kind", "path", "description").
  * Loading: the file is read and validated completely first (format
- * version, every section parses); then the session is reset, the world
- * restores the space, the player, entities, loot and actions follow,
- * the player is placed, and %LF_HOOK_LOAD fires ("slot" plus the stored
- * hook fields).  A failed load leaves the running game untouched.
+ * version, every section parses, the header's version, the saved
+ * space's location); then the session is reset, the clock is set (before
+ * the space: dungeon textures follow the season), the world restores the
+ * space, entities, loot and actions follow, the player is placed, and
+ * %LF_HOOK_LOAD fires ("slot", "kind" plus the stored hook fields).  A
+ * failed load leaves the running game untouched: a failure after the
+ * reset restores a snapshot of the game taken before it.  Seed, tick
+ * and simulated time are stored for reference only (a session cannot
+ * be rewound).
+ *
+ * Files: `<directory>/<slot>.yaml`, written atomically.  A presentation
+ * may keep a screenshot beside a slot as `<slot>.png`;
+ * lf_save_game_delete_slot() removes it with the slot.
  *
  * Autosave (`saves.autosave`): lf_save_game_autosave(); with
  * `saves.autosave-on-transition` it runs after every

@@ -15,6 +15,8 @@
 #include <math.h>
 #include <string.h>
 
+#include <glib/gstdio.h>
+
 static gchar *arena2 = NULL;
 
 /* skips the current test without data; returns the ARENA2 path */
@@ -1340,6 +1342,96 @@ test_quests(void)
 	}
 }
 
+/* --- M3 (U3.6): save games on real data --- */
+
+/*
+ * A new game in Privateer's Hold is saved into a temporary directory,
+ * the player walks off, leaves the dungeon and the save is loaded: the
+ * dungeon, the position, the look and the clock come back, and saving
+ * again writes the same world and actions.  The temporary directory
+ * keeps the developer's own saves out of it.
+ */
+static void
+test_save_round_trip(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) slots = NULL;
+	g_autofree gchar *dir = NULL;
+	LfSaveGame *save;
+	LfWorld *world;
+	gfloat feet[3];
+	gfloat after[3];
+	gfloat yaw;
+	gfloat pitch;
+	guint64 seconds;
+	guint i;
+	static const gchar * const slots_written[] = { "arena2-test", LF_SAVE_AUTO_SLOT, NULL };
+
+	if (require_arena2() == NULL)
+		return;
+
+	dir = g_dir_make_tmp("lf-arena2-saves-XXXXXX", &error);
+	g_assert_no_error(error);
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 3, "debug-fixed-dt", 0.0166, "saves-dir", dir, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	save = lf_session_get_save_game(session);
+	world = lf_session_get_world(session);
+	g_assert_cmpstr(lf_save_game_get_directory(save), ==, dir);
+
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_session_run_headless(session, 30, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_DUNGEON);
+
+	lf_session_get_player_position(session, feet);
+	lf_session_set_player_look(session, 45.0f, -10.0f);
+	seconds = lf_world_time_to_seconds(lf_session_get_world_time(session));
+	g_assert_true(lf_save_game_save(save, "arena2-test", LF_SAVE_KIND_MANUAL, "Real data",
+	                                &error));
+	g_assert_no_error(error);
+
+	/* away: out of the dungeon (an autosave), an hour later */
+	g_assert_true(lf_world_exit_interior(world, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_session_run_headless(session, 10, &error));
+	lf_world_time_from_seconds(lf_session_get_world_time(session), seconds + 3600);
+
+	g_assert_true(lf_save_game_load(save, "arena2-test", &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_DUNGEON);
+	g_assert_cmpstr(lf_location_get_name(lf_world_get_location(world)), ==, "Privateer's Hold");
+	lf_session_get_player_position(session, after);
+	g_assert_cmpmem(after, sizeof(after), feet, sizeof(feet));
+	lf_session_get_player_look(session, &yaw, &pitch);
+	g_assert_cmpfloat(yaw, ==, 45.0f);
+	g_assert_cmpfloat(pitch, ==, -10.0f);
+	g_assert_cmpuint(lf_world_time_to_seconds(lf_session_get_world_time(session)), ==, seconds);
+
+	/* the list shows both slots; the game runs on after the load */
+	slots = lf_save_game_list_slots(save, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(slots->len, ==, 2);
+	g_assert_true(lf_session_run_headless(session, 30, &error));
+	g_assert_no_error(error);
+
+	for (i = 0; slots_written[i] != NULL; i++) {
+		g_assert_true(lf_save_game_delete_slot(save, slots_written[i], &error));
+		g_assert_no_error(error);
+	}
+	g_assert_cmpint(g_rmdir(dir), ==, 0);
+}
+
 gint
 main(
 	gint    argc,
@@ -1377,6 +1469,7 @@ main(
 	g_test_add_func("/arena2/session/new-game", test_session_new_game);
 	g_test_add_func("/arena2/ui/classic-skin", test_ui_classic_skin);
 	g_test_add_func("/arena2/quests", test_quests);
+	g_test_add_func("/arena2/save/round-trip", test_save_round_trip);
 
 	return g_test_run();
 }

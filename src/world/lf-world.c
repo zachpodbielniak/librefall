@@ -1708,31 +1708,239 @@ lf_world_get_space_key(LfWorld *self)
 	}
 }
 
-/* M3 stub: U3.6 (save) implements it */
+/*
+ * lf_world_save_state:
+ * U3.6 (save).  The space and where it is: map pixel, the interior's
+ * building key, the location's names (informational: the save window
+ * shows them) and the interior's way back out, which is relative to a
+ * map pixel origin and so survives the overworld restart a load does.
+ */
 GVariant *
 lf_world_save_state(LfWorld *self)
 {
 	GVariantDict dict;
+	g_autofree gchar *key = NULL;
+	LfLocation *location;
+	gint map_x;
+	gint map_y;
 
 	g_return_val_if_fail(LF_IS_WORLD(self), NULL);
 
 	g_variant_dict_init(&dict, NULL);
 	g_variant_dict_insert(&dict, "space", "s", lf_enum_to_nick(LF_TYPE_SPACE, (gint)self->space));
+	key = lf_world_get_space_key(self);
+	g_variant_dict_insert(&dict, "space-key", "s", key);
+
+	/* where: the map pixel and the location's names */
+	if (lf_world_get_map_pixel(self, &map_x, &map_y)) {
+		g_variant_dict_insert(&dict, "map-x", "i", (gint32)map_x);
+		g_variant_dict_insert(&dict, "map-y", "i", (gint32)map_y);
+	}
+	location = lf_world_get_location(self);
+	if (location != NULL) {
+		g_variant_dict_insert(&dict, "location-name", "s", lf_location_get_name(location));
+		g_variant_dict_insert(&dict, "region-name", "s", lf_location_get_region_name(location));
+	}
+
+	/* the interior's building */
+	if (self->space == LF_SPACE_INTERIOR) {
+		g_variant_dict_insert(&dict, "block-x", "i", (gint32)self->interior_key.block_x);
+		g_variant_dict_insert(&dict, "block-y", "i", (gint32)self->interior_key.block_y);
+		g_variant_dict_insert(&dict, "record", "i", (gint32)self->interior_key.record);
+		g_variant_dict_insert(&dict, "door-index", "i",
+		                      self->interior_key.door_index == G_MAXUINT ? (gint32)-1 :
+		                      (gint32)self->interior_key.door_index);
+		g_variant_dict_insert(&dict, "building-type", "i", (gint32)self->building_type);
+		if (self->block_name != NULL)
+			g_variant_dict_insert(&dict, "block-name", "s", self->block_name);
+	}
+
+	/* the way back out of an interior */
+	g_variant_dict_insert(&dict, "has-return", "b", self->has_return);
+	if (self->has_return) {
+		g_variant_dict_insert(&dict, "return-map-x", "i", (gint32)self->return_x);
+		g_variant_dict_insert(&dict, "return-map-y", "i", (gint32)self->return_y);
+		g_variant_dict_insert(&dict, "return-x", "d", (gdouble)self->return_offset[0]);
+		g_variant_dict_insert(&dict, "return-y", "d", (gdouble)self->return_offset[1]);
+		g_variant_dict_insert(&dict, "return-z", "d", (gdouble)self->return_offset[2]);
+		g_variant_dict_insert(&dict, "return-yaw", "d", (gdouble)self->return_yaw);
+	}
 	return g_variant_ref_sink(g_variant_dict_end(&dict));
 }
 
-/* M3 stub: U3.6 (save) implements it */
+/* an integer field of a world state, or INVALID_DATA naming it */
+static gboolean
+state_int(
+	GVariantDict  *dict,
+	const gchar   *key,
+	gint32        *out,
+	GError       **error
+){
+	if (g_variant_dict_lookup(dict, key, "i", out))
+		return TRUE;
+	g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+	            "world state: \"%s\" is missing or not an int32", key);
+	return FALSE;
+}
+
+/* a double field of a world state, or INVALID_DATA naming it */
+static gboolean
+state_double(
+	GVariantDict  *dict,
+	const gchar   *key,
+	gdouble       *out,
+	GError       **error
+){
+	if (g_variant_dict_lookup(dict, key, "d", out) && isfinite(*out))
+		return TRUE;
+	g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+	            "world state: \"%s\" is missing or not a finite double", key);
+	return FALSE;
+}
+
+/* the location at a map pixel (the dungeon or the interior's town) */
+static LfLocation *
+location_at(
+	LfWorld  *self,
+	gint      map_x,
+	gint      map_y,
+	GError  **error
+){
+	guint region;
+	guint index;
+
+	if (!lf_maps_file_find_location_at_map_pixel(self->maps, map_x, map_y, &region, &index, error))
+		return NULL;
+	return lf_maps_file_get_location(self->maps, region, index, error);
+}
+
+/*
+ * lf_world_restore_state:
+ * U3.6 (save).  Everything is read and checked first (the space, its
+ * fields, the location at the map pixel, the return point); then the
+ * space is entered through the normal transition, which is itself
+ * all-or-nothing, so a failure at any point leaves the world as it was.
+ * Inside spaces are always entered at their start marker: the caller
+ * moves the player to the saved position afterwards.  The return point
+ * is replaced last, since entering a building from the street would
+ * have captured a new one.
+ */
 gboolean
 lf_world_restore_state(
 	LfWorld   *self,
 	GVariant  *state,
 	GError   **error
 ){
+	g_autoptr(LfLocation) location = NULL;
+	GVariantDict dict;
+	const gchar *nick;
+	gint space;
+	gint32 map_x;
+	gint32 map_y;
+	gint32 block_x;
+	gint32 block_y;
+	gint32 record;
+	gint32 door_index;
+	gboolean has_return;
+	gint32 return_map[2];
+	gdouble return_point[4];
+	gboolean ok;
+
 	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
 	g_return_val_if_fail(state != NULL, FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_world_restore_state is not implemented yet (M3 unit U3.6)");
-	return FALSE;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "world state: expected a{sv}, got %s", g_variant_get_type_string(state));
+		return FALSE;
+	}
+
+	/* --- 1. read and check everything --- */
+	g_variant_dict_init(&dict, state);
+	ok = FALSE;
+	block_x = block_y = record = 0;
+	door_index = -1;
+	has_return = FALSE;
+	return_map[0] = return_map[1] = 0;
+	memset(return_point, 0, sizeof(return_point));
+
+	if (!g_variant_dict_lookup(&dict, "space", "&s", &nick) ||
+	    !lf_enum_from_nick(LF_TYPE_SPACE, nick, &space)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "world state: \"space\" is missing or not a space name");
+		goto out;
+	}
+	if (space == LF_SPACE_NONE) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "world state: the space \"none\" cannot be entered");
+		goto out;
+	}
+	if (!state_int(&dict, "map-x", &map_x, error) || !state_int(&dict, "map-y", &map_y, error))
+		goto out;
+	if (space == LF_SPACE_INTERIOR) {
+		if (!state_int(&dict, "block-x", &block_x, error) ||
+		    !state_int(&dict, "block-y", &block_y, error) ||
+		    !state_int(&dict, "record", &record, error))
+			goto out;
+		if (block_x < 0 || block_y < 0 || record < 0) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "world state: building (%d, %d) record %d is out of range",
+			            block_x, block_y, record);
+			goto out;
+		}
+		if (!g_variant_dict_lookup(&dict, "door-index", "i", &door_index))
+			door_index = -1;
+	}
+	if (!g_variant_dict_lookup(&dict, "has-return", "b", &has_return))
+		has_return = FALSE;
+	if (has_return && space == LF_SPACE_INTERIOR) {
+		if (!state_int(&dict, "return-map-x", &return_map[0], error) ||
+		    !state_int(&dict, "return-map-y", &return_map[1], error) ||
+		    !state_double(&dict, "return-x", &return_point[0], error) ||
+		    !state_double(&dict, "return-y", &return_point[1], error) ||
+		    !state_double(&dict, "return-z", &return_point[2], error) ||
+		    !state_double(&dict, "return-yaw", &return_point[3], error))
+			goto out;
+	}
+	if (space != LF_SPACE_EXTERIOR) {
+		location = location_at(self, map_x, map_y, error);
+		if (location == NULL)
+			goto out;
+	}
+
+	/* --- 2. the transition (all-or-nothing itself) --- */
+	switch (space) {
+	case LF_SPACE_EXTERIOR:
+		ok = lf_world_teleport_map_pixel(self, map_x, map_y, LF_ARRIVAL_ORIGIN, error);
+		break;
+	case LF_SPACE_DUNGEON:
+		ok = lf_world_enter_dungeon(self, location, FALSE, error);
+		break;
+	case LF_SPACE_INTERIOR:
+		ok = lf_world_enter_building(self, location, (guint)block_x, (guint)block_y,
+		                             (guint)record, door_index, error);
+		break;
+	default:
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "world state: unknown space %d", space);
+		break;
+	}
+	if (!ok)
+		goto out;
+
+	/* --- 3. the way back out, as saved --- */
+	self->has_return = has_return && space == LF_SPACE_INTERIOR;
+	if (self->has_return) {
+		self->return_x = return_map[0];
+		self->return_y = return_map[1];
+		self->return_offset[0] = (gfloat)return_point[0];
+		self->return_offset[1] = (gfloat)return_point[1];
+		self->return_offset[2] = (gfloat)return_point[2];
+		self->return_yaw = (gfloat)return_point[3];
+	}
+
+out:
+	g_variant_dict_clear(&dict);
+	return ok;
 }

@@ -62,6 +62,10 @@ struct _LfActionSystem {
 
 	GPtrArray        *entries;        /* LfActionEntry *, insertion order */
 	GHashTable       *by_object;      /* LfSceneObject * -> LfActionEntry * (borrowed) */
+
+	/* M3 (U3.6): per-space records, see "persistence" below */
+	GHashTable       *spaces;         /* space key -> GVariant a{sv} (load id -> record) */
+	gchar            *space_key;      /* the active space's key, with a world */
 };
 
 G_DEFINE_FINAL_TYPE(LfActionSystem, lf_action_system, G_TYPE_OBJECT)
@@ -880,6 +884,8 @@ lf_action_system_finalize(GObject *object)
 	self = LF_ACTION_SYSTEM(object);
 	g_clear_pointer(&self->by_object, g_hash_table_unref);
 	g_clear_pointer(&self->entries, g_ptr_array_unref);
+	g_clear_pointer(&self->spaces, g_hash_table_unref);
+	g_clear_pointer(&self->space_key, g_free);
 
 	G_OBJECT_CLASS(lf_action_system_parent_class)->finalize(object);
 }
@@ -909,9 +915,29 @@ lf_action_system_init(LfActionSystem *self)
 {
 	self->entries = g_ptr_array_new_with_free_func(entry_free);
 	self->by_object = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->spaces = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                     (GDestroyNotify)g_variant_unref);
 }
 
-/* follows the world: a new space brings a new scene, same collision world */
+/* persistence helpers, defined with the M3 functions at the end */
+static void
+remember_active(
+	LfActionSystem *self,
+	const gchar    *space_key
+);
+
+static void
+apply_records(
+	LfActionSystem *self,
+	GVariant       *records
+);
+
+/*
+ * on_space_changed:
+ * Follows the world: a new space brings a new scene, same collision
+ * world.  M3 (U3.6): the objects of the space left are remembered under
+ * its key and the records of the space entered are applied.
+ */
 static void
 on_space_changed(
 	LfWorld  *world,
@@ -921,11 +947,24 @@ on_space_changed(
 ){
 	LfActionSystem *self;
 
+	GVariant *records;
+
 	(void)space;
 	(void)previous;
 	self = LF_ACTION_SYSTEM(user_data);
+
+	/* M3: the space left is remembered before its entries go */
+	if (self->space_key != NULL)
+		remember_active(self, self->space_key);
 	lf_action_system_set_scene(self, lf_world_get_scene(world));
 	lf_action_system_set_collision_world(self, lf_world_get_collision(world));
+
+	/* M3: a remembered space comes back as it was left */
+	g_free(self->space_key);
+	self->space_key = lf_world_get_space_key(world);
+	records = (GVariant *)g_hash_table_lookup(self->spaces, self->space_key);
+	if (records != NULL)
+		apply_records(self, records);
 }
 
 /*
@@ -951,6 +990,7 @@ lf_action_system_new(
 			G_CALLBACK(on_space_changed), self, G_CONNECT_DEFAULT);
 		lf_action_system_set_scene(self, lf_world_get_scene(world));
 		lf_action_system_set_collision_world(self, lf_world_get_collision(world));
+		self->space_key = lf_world_get_space_key(world);
 	}
 	return self;
 }
@@ -1357,22 +1397,335 @@ lf_action_system_reset(LfActionSystem *self)
 }
 
 /* ------------------------------------------------------------------ */
-/* M3 contract (U3.0): persistence stubs, implemented by U3.6           */
+/* M3 (U3.6): persistence                                               */
+/*                                                                      */
+/* One record per object whose state differs from the built scene: an   */
+/* entry (the system touched it) or a door whose lock level is not the  */
+/* level it was built with.  A record is an a{sv}:                      */
+/*                                                                      */
+/*   "action-end"        b   the action move rests at its end pose      */
+/*   "door-open"         b   the door is open (doors only)              */
+/*   "lock-level"        i   the door's lock level (doors only)         */
+/*   "activation-count"  u   chain links run on the object              */
+/*   "transform"         ad  the settled pose, 16 floats column-major   */
+/*                                                                      */
+/* Moving objects are recorded at the pose they are moving to, as DFU   */
+/* saves finished states.  The pose is recomputed from the phases on    */
+/* restore (the transform is for tools and checks), so restored         */
+/* objects sit exactly where an animation would have put them.          */
+/* ------------------------------------------------------------------ */
 
+/* the end state a (possibly moving) phase settles in */
+static gboolean
+state_settles_at_end(LfActionState state)
+{
+	return state == LF_ACTION_STATE_END || state == LF_ACTION_STATE_PLAYING_FORWARD;
+}
+
+/* a door whose lock differs from the built one needs a record */
+static gboolean
+door_lock_changed(LfSceneObject *object)
+{
+	const LfSceneObjectDoor *door;
+
+	door = lf_scene_object_get_door(object);
+	return door != NULL && door->lock_level != door->start_lock_level;
+}
+
+/*
+ * object_record:
+ * The record of @object (with @entry, nullable when only its lock
+ * changed).  The settled transform is computed on a scratch entry, so
+ * the live object keeps animating.
+ */
+static GVariant *
+object_record(
+	LfSceneObject *object,
+	LfActionEntry *entry
+){
+	GVariantDict dict;
+	GVariantBuilder transform;
+	LfTransform settled;
+	const LfSceneObjectDoor *door;
+	gboolean action_end;
+	gboolean door_open;
+	guint i;
+
+	door = lf_scene_object_get_door(object);
+	action_end = entry != NULL && state_settles_at_end(entry->action_state);
+	door_open = entry != NULL ? state_settles_at_end(entry->door_state)
+	                          : lf_scene_object_get_open(object);
+
+	/* the pose the object rests in once its moves end */
+	if (entry != NULL) {
+		LfActionEntry scratch;
+		LfTransform live;
+
+		lf_scene_object_get_transform(object, &live);
+		scratch = *entry;
+		scratch.action_phase = action_end ? 1.0f : 0.0f;
+		scratch.door_phase = door_open ? 1.0f : 0.0f;
+		apply_pose(&scratch);
+		lf_scene_object_get_transform(object, &settled);
+		lf_scene_object_set_transform(object, &live);
+	} else {
+		lf_scene_object_get_transform(object, &settled);
+	}
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "action-end", "b", action_end);
+	if (door != NULL) {
+		g_variant_dict_insert(&dict, "door-open", "b", door_open);
+		g_variant_dict_insert(&dict, "lock-level", "i", (gint32)door->lock_level);
+	}
+	g_variant_dict_insert(&dict, "activation-count", "u",
+	                      (guint32)(entry != NULL ? entry->activation_count : 0));
+	g_variant_builder_init(&transform, G_VARIANT_TYPE("ad"));
+	for (i = 0; i < 16; i++)
+		g_variant_builder_add(&transform, "d", (gdouble)settled.m[i]);
+	g_variant_dict_insert_value(&dict, "transform", g_variant_builder_end(&transform));
+	return g_variant_dict_end(&dict);
+}
+
+/*
+ * remember_active:
+ * Stores the records of the active objects under @space_key (an empty
+ * set removes the key): every entry, then every door of the active
+ * scene whose lock changed without an entry.
+ */
+static void
+remember_active(
+	LfActionSystem *self,
+	const gchar    *space_key
+){
+	GVariantBuilder records;
+	g_autoptr(GHashTable) seen = NULL;
+	guint n;
+	guint i;
+
+	seen = g_hash_table_new(g_direct_hash, g_direct_equal);
+	g_variant_builder_init(&records, G_VARIANT_TYPE_VARDICT);
+	n = 0;
+
+	for (i = 0; i < self->entries->len; i++) {
+		LfActionEntry *entry;
+		g_autofree gchar *id = NULL;
+
+		entry = (LfActionEntry *)g_ptr_array_index(self->entries, i);
+		id = g_strdup_printf("%" G_GUINT64_FORMAT, lf_scene_object_get_load_id(entry->object));
+		g_variant_builder_add(&records, "{sv}", id, object_record(entry->object, entry));
+		g_hash_table_add(seen, entry->object);
+		n++;
+	}
+
+	if (self->scene != NULL) {
+		guint count;
+
+		count = lf_scene_get_object_count(self->scene);
+		for (i = 0; i < count; i++) {
+			LfSceneObject *object;
+			g_autofree gchar *id = NULL;
+
+			object = lf_scene_get_object(self->scene, i);
+			if (g_hash_table_contains(seen, object) || !door_lock_changed(object))
+				continue;
+			id = g_strdup_printf("%" G_GUINT64_FORMAT, lf_scene_object_get_load_id(object));
+			g_variant_builder_add(&records, "{sv}", id, object_record(object, NULL));
+			n++;
+		}
+	}
+
+	if (n == 0) {
+		g_variant_builder_clear(&records);
+		g_hash_table_remove(self->spaces, space_key);
+		return;
+	}
+	g_hash_table_replace(self->spaces, g_strdup(space_key),
+	                     g_variant_ref_sink(g_variant_builder_end(&records)));
+}
+
+/*
+ * revert_entries:
+ * Puts every touched object back into its built state (start pose,
+ * closed, built lock level, collision back) and forgets the entries.
+ * A restore replaces the active space's state, it does not merge.
+ */
+static void
+revert_entries(LfActionSystem *self)
+{
+	guint i;
+
+	for (i = 0; i < self->entries->len; i++) {
+		LfActionEntry *entry;
+		const LfSceneObjectDoor *door;
+
+		entry = (LfActionEntry *)g_ptr_array_index(self->entries, i);
+		entry->action_state = LF_ACTION_STATE_START;
+		entry->action_phase = 0.0f;
+		entry->door_state = LF_ACTION_STATE_START;
+		entry->door_phase = 0.0f;
+		door = lf_scene_object_get_door(entry->object);
+		if (door != NULL) {
+			door_set_lock(entry->object, door->start_lock_level);
+			lf_scene_object_set_open(entry->object, FALSE);
+		}
+		apply_pose(entry);
+		if (entry->door_detached)
+			door_attach(self, entry);
+		else if (self->collision != NULL)
+			lf_collision_world_update_object(self->collision, entry->object);
+	}
+	lf_action_system_reset(self);
+}
+
+/*
+ * apply_records:
+ * Applies checked @records (load id string -> record) to the objects
+ * that can be found now; unknown ids are skipped (a scene whose builder
+ * changed, an exterior pixel not loaded).  Every touched object gets an
+ * entry at rest, its pose, lock, open flag and collision.
+ */
+static void
+apply_records(
+	LfActionSystem *self,
+	GVariant       *records
+){
+	GVariantIter iter;
+	const gchar *id;
+	GVariant *record;
+
+	g_variant_iter_init(&iter, records);
+	while (g_variant_iter_loop(&iter, "{&sv}", &id, &record)) {
+		LfSceneObject *object;
+		LfActionEntry *entry;
+		gboolean action_end;
+		gboolean door_open;
+		gint32 lock;
+		guint32 count;
+		guint64 load_id;
+
+		load_id = g_ascii_strtoull(id, NULL, 10);
+		object = lf_action_system_find_object(self, load_id);
+		if (object == NULL) {
+			g_debug("action system: remembered object %s is not in this space", id);
+			continue;
+		}
+
+		entry = entry_get(self, object);
+		if (!g_variant_lookup(record, "action-end", "b", &action_end))
+			action_end = FALSE;
+		entry->action_state = action_end ? LF_ACTION_STATE_END : LF_ACTION_STATE_START;
+		entry->action_phase = action_end ? 1.0f : 0.0f;
+		if (g_variant_lookup(record, "activation-count", "u", &count))
+			entry->activation_count = count;
+
+		if (lf_scene_object_get_door(object) != NULL) {
+			if (g_variant_lookup(record, "lock-level", "i", &lock))
+				door_set_lock(object, lock);
+			if (!g_variant_lookup(record, "door-open", "b", &door_open))
+				door_open = lf_scene_object_get_open(object);
+			entry->door_state = door_open ? LF_ACTION_STATE_END : LF_ACTION_STATE_START;
+			entry->door_phase = door_open ? 1.0f : 0.0f;
+			lf_scene_object_set_open(object, door_open);
+		}
+
+		apply_pose(entry);
+		if (entry->door_state == LF_ACTION_STATE_END)
+			door_detach(self, entry);
+		else if (entry->door_detached)
+			door_attach(self, entry);
+		else if (self->collision != NULL)
+			lf_collision_world_update_object(self->collision, object);
+	}
+}
+
+/*
+ * check_record:
+ * One object record: a load id key and an a{sv} whose known fields have
+ * their types.
+ */
+static gboolean
+check_record(
+	const gchar  *space_key,
+	const gchar  *id,
+	GVariant     *record,
+	GError      **error
+){
+	static const struct {
+		const gchar *key;
+		const gchar *type;
+	} fields[] = {
+		{ "action-end", "b" },
+		{ "door-open", "b" },
+		{ "lock-level", "i" },
+		{ "activation-count", "u" },
+		{ "transform", "ad" }
+	};
+	gchar *end;
+	guint i;
+
+	end = NULL;
+	if (g_ascii_isdigit(*id))
+		g_ascii_strtoull(id, &end, 10);
+	if (end == NULL || *end != '\0') {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "action state: %s: \"%s\" is not a load id", space_key, id);
+		return FALSE;
+	}
+	if (!g_variant_is_of_type(record, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "action state: %s: object %s is %s, not a{sv}", space_key, id,
+		            g_variant_get_type_string(record));
+		return FALSE;
+	}
+	for (i = 0; i < G_N_ELEMENTS(fields); i++) {
+		g_autoptr(GVariant) value = NULL;
+
+		value = g_variant_lookup_value(record, fields[i].key, NULL);
+		if (value != NULL && !g_variant_is_of_type(value, G_VARIANT_TYPE(fields[i].type))) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "action state: %s: object %s: \"%s\" is %s, not %s", space_key, id,
+			            fields[i].key, g_variant_get_type_string(value), fields[i].type);
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+/*
+ * lf_action_system_save_state:
+ * Refreshes the active space's records under @space_key, then returns
+ * every remembered space.
+ */
 GVariant *
 lf_action_system_save_state(
 	LfActionSystem *self,
 	const gchar    *space_key
 ){
-	GVariantDict dict;
+	GVariantBuilder builder;
+	g_autoptr(GList) keys = NULL;
+	GList *l;
 
 	g_return_val_if_fail(LF_IS_ACTION_SYSTEM(self), NULL);
-	(void)space_key;
+	g_return_val_if_fail(space_key != NULL, NULL);
 
-	g_variant_dict_init(&dict, NULL);
-	return g_variant_ref_sink(g_variant_dict_end(&dict));
+	remember_active(self, space_key);
+
+	/* sorted keys: equal states print equally */
+	keys = g_list_sort(g_hash_table_get_keys(self->spaces), (GCompareFunc)g_strcmp0);
+	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
+	for (l = keys; l != NULL; l = l->next)
+		g_variant_builder_add(&builder, "{sv}", (const gchar *)l->data,
+		                      (GVariant *)g_hash_table_lookup(self->spaces, l->data));
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }
 
+/*
+ * lf_action_system_restore_state:
+ * Checks the whole state first; then the active scene goes back to its
+ * built state, the remembered spaces are replaced and @space_key's
+ * records are applied.
+ */
 gboolean
 lf_action_system_restore_state(
 	LfActionSystem  *self,
@@ -1380,12 +1733,70 @@ lf_action_system_restore_state(
 	const gchar     *space_key,
 	GError         **error
 ){
+	GVariantIter spaces;
+	const gchar *key;
+	gchar *owned_key;
+	GVariant *records;
+	GVariant *active;
+
 	g_return_val_if_fail(LF_IS_ACTION_SYSTEM(self), FALSE);
 	g_return_val_if_fail(state != NULL, FALSE);
+	g_return_val_if_fail(space_key != NULL, FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
-	(void)space_key;
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_action_system_restore_state is not implemented yet (M3 unit U3.6)");
-	return FALSE;
+	/* --- 1. check everything --- */
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "action state: expected a{sv}, got %s", g_variant_get_type_string(state));
+		return FALSE;
+	}
+	g_variant_iter_init(&spaces, state);
+	while (g_variant_iter_next(&spaces, "{&sv}", &key, &records)) {
+		GVariantIter objects;
+		const gchar *id;
+		GVariant *record;
+
+		if (!g_variant_is_of_type(records, G_VARIANT_TYPE_VARDICT)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "action state: space %s is %s, not a{sv}", key,
+			            g_variant_get_type_string(records));
+			g_variant_unref(records);
+			return FALSE;
+		}
+		g_variant_iter_init(&objects, records);
+		while (g_variant_iter_next(&objects, "{&sv}", &id, &record)) {
+			gboolean ok;
+
+			ok = check_record(key, id, record, error);
+			g_variant_unref(record);
+			if (!ok) {
+				g_variant_unref(records);
+				return FALSE;
+			}
+		}
+		g_variant_unref(records);
+	}
+
+	/* --- 2. replace --- */
+	revert_entries(self);
+	g_hash_table_remove_all(self->spaces);
+	g_variant_iter_init(&spaces, state);
+	while (g_variant_iter_next(&spaces, "{sv}", &owned_key, &records)) {
+		if (g_variant_n_children(records) > 0) {
+			g_hash_table_replace(self->spaces, owned_key, records);
+		} else {
+			g_free(owned_key);
+			g_variant_unref(records);
+		}
+	}
+	if (self->world != NULL) {
+		g_free(self->space_key);
+		self->space_key = g_strdup(space_key);
+	}
+
+	/* --- 3. the active space --- */
+	active = (GVariant *)g_hash_table_lookup(self->spaces, space_key);
+	if (active != NULL)
+		apply_records(self, active);
+	return TRUE;
 }

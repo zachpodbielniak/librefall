@@ -4,14 +4,32 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M3 contract (U3.0): the type exists and the parts other units build on are real.
- * Functions marked "M3 contract stub" are U3.6's to implement; see
- * docs/design/m3-contract.org.
+ * U3.6 (save).  What a save holds follows Daggerfall Unity's
+ * SaveLoadManager (MIT; Copyright (C) 2009-2023 Daggerfall Workshop,
+ * see docs/licenses.org): the player, the time, the world position and
+ * the per-scene state of enemies, loot and doors.  The file is
+ * librefall's own: one YAML file per slot written by libregnum's
+ * LrgSaveManager, one LrgSaveable (LfSaveSection) per subsystem, each
+ * section a printed GVariant.  See docs/save/save-games.org.
+ *
+ * Loading is two-phase.  Phase 1 reads and checks the whole file (YAML,
+ * format version, every section's GVariant type, the header, the world
+ * state's space and location) without touching the game.  Phase 2
+ * restores in a fixed order.  The world transition in phase 2 is
+ * atomic, but the subsystems around it are not, so before phase 2 the
+ * running game is captured exactly as a save would (a snapshot in
+ * memory); if phase 2 fails, the snapshot is restored the same way and
+ * the load reports the error.
  */
 
 #include "librefall.h"
+#include "save/lf-save-section-private.h"
 
+#include <errno.h>
+#include <math.h>
 #include <string.h>
+
+#include <glib/gstdio.h>
 
 /* --- LfSaveSlotInfo (boxed) --- */
 
@@ -48,6 +66,37 @@ G_DEFINE_BOXED_TYPE(LfSaveSlotInfo, lf_save_slot_info, lf_save_slot_info_copy, l
 
 /* --- LfSaveGame --- */
 
+/* the built-in sections, in restore order after the reset */
+typedef enum {
+	SECTION_HEADER,
+	SECTION_SESSION,
+	SECTION_TIME,
+	SECTION_WORLD,
+	SECTION_PLAYER,
+	SECTION_ENTITIES,
+	SECTION_LOOT,
+	SECTION_ACTIONS,
+	SECTION_HOOKS,
+	SECTION_SECTIONS,
+	N_SECTIONS
+} SectionId;
+
+/* the YAML names of the built-in sections, indexed by SectionId */
+static const gchar * const builtin_sections[N_SECTIONS + 1] = {
+	"header", "session", "time", "world", "player", "entities", "loot", "actions",
+	"hooks", "sections", NULL
+};
+
+/* a save file's extension (LrgSaveManager writes <slot>.yaml) */
+#define SAVE_SUFFIX ".yaml"
+
+/* the optional screenshot beside a slot (written by the presentation) */
+#define SCREENSHOT_SUFFIX ".png"
+
+/* the hook fields that are the save's own, never stored as handler fields */
+static const gchar * const reserved_hook_fields[] = { "hook", "slot", "kind", NULL };
+
+/* one registered mod section */
 typedef struct {
 	LfSaveSectionSave save_func;
 	LfSaveSectionLoad load_func;
@@ -66,13 +115,31 @@ section_free(gpointer data)
 	g_free(section);
 }
 
-struct _LfSaveGame {
-	GObject     parent_instance;
+/* the states of every built-in section: what a save writes, a load reads */
+typedef struct {
+	GVariant *state[N_SECTIONS];
+} States;
 
-	LfSession  *session;     /* weak: the session owns the save game */
-	gchar      *directory;
-	GHashTable *sections;    /* name -> Section (owned) */
-	gboolean    loading;
+static void
+states_clear(States *states)
+{
+	guint i;
+
+	for (i = 0; i < N_SECTIONS; i++)
+		g_clear_pointer(&states->state[i], g_variant_unref);
+}
+
+struct _LfSaveGame {
+	GObject         parent_instance;
+
+	LfSession      *session;     /* weak: the session owns the save game */
+	gchar          *directory;
+	gboolean        explicit_directory;
+	GHashTable     *sections;    /* name -> Section (owned) */
+	gboolean        loading;
+
+	LrgSaveManager *manager;     /* owned: writes the files */
+	LfSaveSection  *builtin[N_SECTIONS];
 };
 
 G_DEFINE_FINAL_TYPE(LfSaveGame, lf_save_game, G_TYPE_OBJECT)
@@ -84,12 +151,6 @@ enum {
 };
 
 static guint signals[N_SIGNALS];
-
-/* built-in section names a registration may not take */
-static const gchar * const builtin_sections[] = {
-	"header", "session", "time", "world", "player", "entities", "loot", "actions",
-	"hooks", "sections", NULL
-};
 
 static void
 lf_save_game_dispose(GObject *object)
@@ -107,10 +168,14 @@ static void
 lf_save_game_finalize(GObject *object)
 {
 	LfSaveGame *self;
+	guint i;
 
 	self = LF_SAVE_GAME(object);
 	g_free(self->directory);
 	g_hash_table_unref(self->sections);
+	for (i = 0; i < N_SECTIONS; i++)
+		g_clear_object(&self->builtin[i]);
+	g_clear_object(&self->manager);
 	G_OBJECT_CLASS(lf_save_game_parent_class)->finalize(object);
 }
 
@@ -120,30 +185,888 @@ lf_save_game_class_init(LfSaveGameClass *klass)
 	G_OBJECT_CLASS(klass)->dispose = lf_save_game_dispose;
 	G_OBJECT_CLASS(klass)->finalize = lf_save_game_finalize;
 
-	/**
-	 * LfSaveGame::saved:
-	 * @save: the save game
-	 * @slot: the slot written
-	 */
+	/* documented in lf-save-game.h (LfSaveGame::saved) */
 	signals[SIGNAL_SAVED] = g_signal_new("saved", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
 
-	/**
-	 * LfSaveGame::loaded:
-	 * @save: the save game
-	 * @slot: the slot restored
-	 */
+	/* documented in lf-save-game.h (LfSaveGame::loaded) */
 	signals[SIGNAL_LOADED] = g_signal_new("loaded", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
 }
 
+/*
+ * lf_save_game_init:
+ * The file writer and one LrgSaveable per built-in section; all
+ * sections are a{sv} dictionaries so fields can be added without a
+ * format change.
+ */
 static void
 lf_save_game_init(LfSaveGame *self)
 {
+	guint i;
+
 	self->sections = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, section_free);
+	self->manager = lrg_save_manager_new();
+	lrg_save_manager_set_save_version(self->manager, LF_SAVE_FORMAT_VERSION);
+	for (i = 0; i < N_SECTIONS; i++) {
+		self->builtin[i] = lf_save_section_new(builtin_sections[i], G_VARIANT_TYPE_VARDICT);
+		lrg_save_manager_register(self->manager, LRG_SAVEABLE(self->builtin[i]));
+	}
 }
 
-/* implemented by the contract (the session owns one) */
+/* --- small helpers --- */
+
+/* <directory>/<slot>.yaml */
+static gchar *
+slot_path(
+	const gchar *directory,
+	const gchar *slot
+){
+	g_autofree gchar *name = NULL;
+
+	name = g_strconcat(slot, SAVE_SUFFIX, NULL);
+	return g_build_filename(directory, name, NULL);
+}
+
+static gboolean
+check_slot_name(
+	const gchar  *slot,
+	GError      **error
+){
+	if (lf_save_game_is_valid_slot_name(slot))
+		return TRUE;
+	g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+	            "\"%s\" is not a save slot name (1 to 64 letters, digits, '-' or '_')",
+	            slot != NULL ? slot : "(null)");
+	return FALSE;
+}
+
+/* an a{sv} from a builder of nothing */
+static GVariant *
+empty_dict(void)
+{
+	return g_variant_ref_sink(g_variant_new("a{sv}", NULL));
+}
+
+/* a subsystem's state, which must be a{sv}; NULL (a stub) is empty */
+static GVariant *
+dict_or_empty(
+	GVariant     *state,
+	const gchar  *what,
+	GError      **error
+){
+	if (state == NULL)
+		return empty_dict();
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "%s produced a %s state, not a{sv}", what, g_variant_get_type_string(state));
+		g_variant_unref(state);
+		return NULL;
+	}
+	return state;
+}
+
+/* an ad of @n floats */
+static GVariant *
+floats_variant(
+	const gfloat *values,
+	guint         n
+){
+	GVariantBuilder builder;
+	guint i;
+
+	g_variant_builder_init(&builder, G_VARIANT_TYPE("ad"));
+	for (i = 0; i < n; i++)
+		g_variant_builder_add(&builder, "d", (gdouble)values[i]);
+	return g_variant_builder_end(&builder);
+}
+
+/* reads an ad of exactly @n finite values */
+static gboolean
+lookup_floats(
+	GVariant    *dict,
+	const gchar *key,
+	gfloat      *out,
+	guint        n
+){
+	g_autoptr(GVariant) value = NULL;
+	const gdouble *values;
+	gsize count;
+	guint i;
+
+	value = g_variant_lookup_value(dict, key, G_VARIANT_TYPE("ad"));
+	if (value == NULL)
+		return FALSE;
+	values = (const gdouble *)g_variant_get_fixed_array(value, &count, sizeof(gdouble));
+	if (count != n)
+		return FALSE;
+	for (i = 0; i < n; i++) {
+		if (!isfinite(values[i]))
+			return FALSE;
+		out[i] = (gfloat)values[i];
+	}
+	return TRUE;
+}
+
+/*
+ * tolerate:
+ * A subsystem whose restore is still a contract stub cannot fail a
+ * load: its state stays as the world transition left it (debug line).
+ * Every other error is the load's.
+ */
+static gboolean
+tolerate(
+	GError      **error,
+	GError       *local,
+	const gchar  *what
+){
+	if (local == NULL)
+		return TRUE;
+	if (g_error_matches(local, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED)) {
+		g_debug("save: %s not restored: %s", what, local->message);
+		g_error_free(local);
+		return TRUE;
+	}
+	g_propagate_prefixed_error(error, local, "%s: ", what);
+	return FALSE;
+}
+
+/* --- collecting (save and snapshot) --- */
+
+/*
+ * collect_header:
+ * The slot information the save window lists without loading.
+ */
+static GVariant *
+collect_header(
+	LfSaveGame  *self,
+	const gchar *slot,
+	LfSaveKind   kind,
+	const gchar *description
+){
+	GVariantDict dict;
+	LfWorld *world;
+	LfLocation *location;
+	LfPlayer *player;
+	g_autofree gchar *key = NULL;
+	const gchar *name;
+
+	world = lf_session_get_world(self->session);
+	player = lf_session_get_player(self->session);
+	location = lf_world_get_location(world);
+	key = lf_world_get_space_key(world);
+
+	name = lf_session_get_player_name(self->session);
+	if ((name == NULL || *name == '\0') && player != NULL)
+		name = lf_entity_get_name(LF_ENTITY(player));
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "slot", "s", slot);
+	g_variant_dict_insert(&dict, "kind", "s", lf_enum_to_nick(LF_TYPE_SAVE_KIND, (gint)kind));
+	g_variant_dict_insert(&dict, "description", "s", description != NULL ? description : slot);
+	g_variant_dict_insert(&dict, "character-name", "s", name != NULL ? name : "");
+	if (location != NULL)
+		g_variant_dict_insert(&dict, "location-name", "s", lf_location_get_name(location));
+	g_variant_dict_insert(&dict, "space", "s",
+	                      lf_enum_to_nick(LF_TYPE_SPACE, (gint)lf_world_get_space(world)));
+	g_variant_dict_insert(&dict, "space-key", "s", key);
+	g_variant_dict_insert(&dict, "level", "i",
+	                      (gint32)(player != NULL ? lf_entity_get_level(LF_ENTITY(player)) : 1));
+	g_variant_dict_insert(&dict, "game-time", "x",
+	                      (gint64)lf_world_time_to_seconds(lf_session_get_world_time(self->session)));
+	g_variant_dict_insert(&dict, "real-time", "x", (gint64)g_get_real_time());
+	g_variant_dict_insert(&dict, "format-version", "u", (guint32)LF_SAVE_FORMAT_VERSION);
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+/*
+ * collect_session:
+ * The session's own state: the seed, tick and simulated time it reached
+ * (informational: a session cannot be rewound), the gameplay random
+ * state (absent while LfRandom cannot report it), the look, the quest
+ * queue and the M2 character record.
+ */
+static GVariant *
+collect_session(LfSaveGame *self)
+{
+	GVariantDict dict;
+	g_autoptr(GVariant) random_state = NULL;
+	const gchar * const *quests;
+	LfRandom *random;
+	gfloat yaw;
+	gfloat pitch;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "seed", "u", (guint32)lf_session_get_seed(self->session));
+	g_variant_dict_insert(&dict, "tick", "t", (guint64)lf_session_get_tick_count(self->session));
+	g_variant_dict_insert(&dict, "time", "d", lf_session_get_time(self->session));
+
+	random = lf_session_get_random(self->session);
+	random_state = random != NULL ? lf_random_get_state(random) : NULL;
+	if (random_state != NULL)
+		g_variant_dict_insert_value(&dict, "random", g_variant_new_variant(random_state));
+
+	lf_session_get_player_look(self->session, &yaw, &pitch);
+	g_variant_dict_insert(&dict, "yaw", "d", (gdouble)yaw);
+	g_variant_dict_insert(&dict, "pitch", "d", (gdouble)pitch);
+
+	quests = lf_session_get_pending_quests(self->session);
+	g_variant_dict_insert_value(&dict, "quests", g_variant_new_strv(quests, -1));
+	if (lf_session_get_player_name(self->session) != NULL)
+		g_variant_dict_insert(&dict, "player-name", "s", lf_session_get_player_name(self->session));
+	if (lf_session_get_player_class(self->session) != NULL)
+		g_variant_dict_insert(&dict, "player-class", "s", lf_session_get_player_class(self->session));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+/*
+ * collect_player:
+ * The player entity's state and where the player stands.  Engine
+ * positions outside are relative to a floating origin that differs
+ * between runs, so the exterior also records the map pixel under the
+ * feet and the offset from its origin, which a load converts back.
+ */
+static GVariant *
+collect_player(
+	LfSaveGame  *self,
+	GError     **error
+){
+	GVariantDict dict;
+	g_autoptr(GVariant) entity = NULL;
+	LfPlayer *player;
+	LfWorld *world;
+	gfloat feet[3];
+
+	world = lf_session_get_world(self->session);
+	player = lf_session_get_player(self->session);
+	lf_session_get_player_position(self->session, feet);
+
+	g_variant_dict_init(&dict, NULL);
+	if (player != NULL) {
+		entity = dict_or_empty(lf_entity_save_state(LF_ENTITY(player)), "the player entity", error);
+		if (entity == NULL) {
+			g_variant_dict_clear(&dict);
+			return NULL;
+		}
+		g_variant_dict_insert_value(&dict, "entity", entity);
+		g_variant_dict_insert(&dict, "dead", "b", lf_entity_is_dead(LF_ENTITY(player)));
+	}
+	g_variant_dict_insert_value(&dict, "feet", floats_variant(feet, 3));
+
+	if (lf_world_get_space(world) == LF_SPACE_EXTERIOR && lf_world_get_overworld(world) != NULL) {
+		LfStreamingPlan *plan;
+		gfloat origin[3];
+		gfloat offset[3];
+		gint x;
+		gint y;
+
+		plan = lf_overworld_get_streaming_plan(lf_world_get_overworld(world));
+		lf_streaming_plan_engine_to_map_pixel(plan, feet, &x, &y);
+		lf_streaming_plan_get_map_pixel_origin(plan, x, y, origin);
+		offset[0] = feet[0] - origin[0];
+		offset[1] = feet[1] - origin[1];
+		offset[2] = feet[2] - origin[2];
+		g_variant_dict_insert(&dict, "feet-map-x", "i", (gint32)x);
+		g_variant_dict_insert(&dict, "feet-map-y", "i", (gint32)y);
+		g_variant_dict_insert_value(&dict, "feet-offset", floats_variant(offset, 3));
+	}
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+/*
+ * collect_sections:
+ * Every registered section's state by name, in name order.
+ */
+static GVariant *
+collect_mod_sections(
+	LfSaveGame  *self,
+	GError     **error
+){
+	GVariantBuilder builder;
+	g_autoptr(GList) names = NULL;
+	GList *l;
+
+	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
+	names = g_list_sort(g_hash_table_get_keys(self->sections), (GCompareFunc)g_strcmp0);
+	for (l = names; l != NULL; l = l->next) {
+		Section *section;
+		GVariant *state;
+		GError *local;
+
+		section = (Section *)g_hash_table_lookup(self->sections, l->data);
+		local = NULL;
+		state = section->save_func(section->user_data, &local);
+		if (state == NULL) {
+			if (local == NULL)
+				g_set_error(&local, LF_ERROR, LF_ERROR_FAILED, "no state and no error");
+			g_propagate_prefixed_error(error, local, "save section \"%s\": ",
+			                           (const gchar *)l->data);
+			g_variant_builder_clear(&builder);
+			return NULL;
+		}
+		g_variant_ref_sink(state);
+		g_variant_builder_add(&builder, "{sv}", (const gchar *)l->data, state);
+		g_variant_unref(state);
+	}
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
+}
+
+/*
+ * collect_states:
+ * The game as a save holds it.  @hook_fields (nullable) are the fields
+ * the save hook's handlers added.
+ */
+static gboolean
+collect_states(
+	LfSaveGame   *self,
+	const gchar  *slot,
+	LfSaveKind    kind,
+	const gchar  *description,
+	GVariant     *hook_fields,
+	States       *out,
+	GError      **error
+){
+	g_autofree gchar *key = NULL;
+	LfEntityManager *entities;
+	LfLootSystem *loot;
+	LfWorld *world;
+	GVariantDict time;
+
+	world = lf_session_get_world(self->session);
+	entities = lf_session_get_entities(self->session);
+	loot = lf_session_get_loot(self->session);
+	key = lf_world_get_space_key(world);
+
+	out->state[SECTION_HEADER] = collect_header(self, slot, kind, description);
+	out->state[SECTION_SESSION] = collect_session(self);
+
+	g_variant_dict_init(&time, NULL);
+	g_variant_dict_insert(&time, "seconds", "t",
+	                      (guint64)lf_world_time_to_seconds(lf_session_get_world_time(self->session)));
+	out->state[SECTION_TIME] = g_variant_ref_sink(g_variant_dict_end(&time));
+
+	out->state[SECTION_WORLD] = lf_world_save_state(world);
+	out->state[SECTION_PLAYER] = collect_player(self, error);
+	if (out->state[SECTION_PLAYER] == NULL)
+		return FALSE;
+
+	out->state[SECTION_ENTITIES] = entities != NULL ?
+		dict_or_empty(lf_entity_manager_save_state(entities), "the entity manager", error) :
+		empty_dict();
+	if (out->state[SECTION_ENTITIES] == NULL)
+		return FALSE;
+	out->state[SECTION_LOOT] = loot != NULL ?
+		dict_or_empty(lf_loot_system_save_state(loot), "the loot system", error) : empty_dict();
+	if (out->state[SECTION_LOOT] == NULL)
+		return FALSE;
+	out->state[SECTION_ACTIONS] =
+		lf_action_system_save_state(lf_session_get_action_system(self->session), key);
+
+	out->state[SECTION_HOOKS] = hook_fields != NULL ? g_variant_ref(hook_fields) : empty_dict();
+	out->state[SECTION_SECTIONS] = collect_mod_sections(self, error);
+	return out->state[SECTION_SECTIONS] != NULL;
+}
+
+/* --- restoring --- */
+
+/*
+ * check_states:
+ * Phase 1 beyond the GVariant types the sections checked: the header's
+ * format version and the world's space and location, which the world
+ * transition would otherwise only discover after the reset.
+ */
+static gboolean
+check_states(
+	LfSaveGame  *self,
+	States      *states,
+	GError     **error
+){
+	GVariant *header;
+	GVariant *world;
+	const gchar *nick;
+	guint32 version;
+	gint space;
+	gint32 map_x;
+	gint32 map_y;
+	guint region;
+	guint location;
+
+	header = states->state[SECTION_HEADER];
+	if (!g_variant_lookup(header, "format-version", "u", &version)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "the save header has no format version");
+		return FALSE;
+	}
+	if (version > LF_SAVE_FORMAT_VERSION) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE,
+		            "the save has format %u; this librefall reads up to %d",
+		            version, LF_SAVE_FORMAT_VERSION);
+		return FALSE;
+	}
+
+	world = states->state[SECTION_WORLD];
+	if (!g_variant_lookup(world, "space", "&s", &nick) ||
+	    !lf_enum_from_nick(LF_TYPE_SPACE, nick, &space) || space == LF_SPACE_NONE) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "the save's world has no space to enter");
+		return FALSE;
+	}
+	if (!g_variant_lookup(world, "map-x", "i", &map_x) ||
+	    !g_variant_lookup(world, "map-y", "i", &map_y)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "the save's world has no map pixel");
+		return FALSE;
+	}
+	if (space != LF_SPACE_EXTERIOR &&
+	    !lf_maps_file_find_location_at_map_pixel(lf_world_get_maps(lf_session_get_world(self->session)),
+	                                             map_x, map_y, &region, &location, error)) {
+		g_prefix_error(error, "the save's location: ");
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * restore_player:
+ * A new LfPlayer from the saved entity state becomes the session's
+ * player (the subsystems follow); then the feet and the look.  Outside,
+ * the feet come from the saved map pixel offset in the new frame.
+ */
+static gboolean
+restore_player(
+	LfSaveGame  *self,
+	GVariant    *state,
+	GVariant    *session_state,
+	GError     **error
+){
+	g_autoptr(GVariant) entity = NULL;
+	LfWorld *world;
+	gfloat feet[3];
+	gdouble yaw;
+	gdouble pitch;
+	gfloat look_yaw;
+	gfloat look_pitch;
+	gint32 x;
+	gint32 y;
+	gfloat offset[3];
+
+	world = lf_session_get_world(self->session);
+
+	/* --- the entity --- */
+	entity = g_variant_lookup_value(state, "entity", G_VARIANT_TYPE_VARDICT);
+	if (entity != NULL && g_variant_n_children(entity) > 0) {
+		g_autoptr(LfPlayer) player = NULL;
+		GError *local;
+
+		player = lf_player_new(NULL, NULL);
+		local = NULL;
+		if (lf_entity_restore_state(LF_ENTITY(player), entity,
+		                            lf_session_get_item_templates(self->session), &local))
+			lf_session_set_player(self->session, player);
+		else if (!tolerate(error, local, "the player"))
+			return FALSE;
+	}
+
+	/* --- where --- */
+	if (lf_world_get_space(world) == LF_SPACE_EXTERIOR && lf_world_get_overworld(world) != NULL &&
+	    g_variant_lookup(state, "feet-map-x", "i", &x) &&
+	    g_variant_lookup(state, "feet-map-y", "i", &y) &&
+	    lookup_floats(state, "feet-offset", offset, 3)) {
+		gfloat origin[3];
+
+		lf_streaming_plan_get_map_pixel_origin(
+			lf_overworld_get_streaming_plan(lf_world_get_overworld(world)), x, y, origin);
+		feet[0] = origin[0] + offset[0];
+		feet[1] = origin[1] + offset[1];
+		feet[2] = origin[2] + offset[2];
+		lf_session_teleport_player(self->session, feet);
+	} else if (lookup_floats(state, "feet", feet, 3)) {
+		lf_session_teleport_player(self->session, feet);
+	}
+	if (lf_session_get_player(self->session) != NULL) {
+		lf_session_get_player_position(self->session, feet);
+		lf_entity_set_position(LF_ENTITY(lf_session_get_player(self->session)), feet);
+	}
+
+	/* --- the look --- */
+	lf_session_get_player_look(self->session, &look_yaw, &look_pitch);
+	if (g_variant_lookup(session_state, "yaw", "d", &yaw) && isfinite(yaw))
+		look_yaw = (gfloat)yaw;
+	if (g_variant_lookup(session_state, "pitch", "d", &pitch) && isfinite(pitch))
+		look_pitch = (gfloat)pitch;
+	lf_session_set_player_look(self->session, look_yaw, look_pitch);
+	if (lf_session_get_player(self->session) != NULL)
+		lf_entity_set_yaw(LF_ENTITY(lf_session_get_player(self->session)), look_yaw);
+	return TRUE;
+}
+
+/*
+ * restore_session:
+ * The random state, the quest queue and the character record.
+ */
+static gboolean
+restore_session(
+	LfSaveGame  *self,
+	GVariant    *state,
+	GError     **error
+){
+	g_autoptr(GVariant) random_state = NULL;
+	g_autofree const gchar **quests = NULL;
+	const gchar *name;
+	const gchar *class_name;
+	LfRandom *random;
+	guint i;
+
+	random = lf_session_get_random(self->session);
+	random_state = g_variant_lookup_value(state, "random", G_VARIANT_TYPE_VARIANT);
+	if (random != NULL && random_state != NULL) {
+		g_autoptr(GVariant) inner = NULL;
+		GError *local;
+
+		inner = g_variant_get_variant(random_state);
+		local = NULL;
+		if (!lf_random_set_state(random, inner, &local) &&
+		    !tolerate(error, local, "the random state"))
+			return FALSE;
+	}
+
+	if (g_variant_lookup(state, "quests", "^a&s", &quests)) {
+		lf_session_clear_pending_quests(self->session);
+		for (i = 0; quests[i] != NULL; i++)
+			lf_session_add_pending_quest(self->session, quests[i]);
+	}
+
+	if (!g_variant_lookup(state, "player-name", "&s", &name))
+		name = NULL;
+	if (!g_variant_lookup(state, "player-class", "&s", &class_name))
+		class_name = NULL;
+	if (name != NULL && class_name != NULL)
+		lf_session_set_player_character(self->session, name, class_name);
+	return TRUE;
+}
+
+/*
+ * restore_mod_sections:
+ * The registered sections a save has, in name order.  While rolling a
+ * failed load back (@best_effort) a section that refuses its own
+ * earlier state is only logged: the rest of the game matters more.
+ */
+static gboolean
+restore_mod_sections(
+	LfSaveGame  *self,
+	GVariant    *state,
+	gboolean     best_effort,
+	GError     **error
+){
+	g_autoptr(GList) names = NULL;
+	GList *l;
+
+	names = g_list_sort(g_hash_table_get_keys(self->sections), (GCompareFunc)g_strcmp0);
+	for (l = names; l != NULL; l = l->next) {
+		g_autoptr(GVariant) value = NULL;
+		Section *section;
+		GError *local;
+
+		value = g_variant_lookup_value(state, (const gchar *)l->data, NULL);
+		if (value == NULL)
+			continue;
+		section = (Section *)g_hash_table_lookup(self->sections, l->data);
+		local = NULL;
+		if (!section->load_func(value, section->user_data, &local)) {
+			if (local == NULL)
+				g_set_error(&local, LF_ERROR, LF_ERROR_FAILED, "the section refused its state");
+			if (best_effort) {
+				g_debug("save: section \"%s\" not rolled back: %s", (const gchar *)l->data,
+				        local->message);
+				g_error_free(local);
+				continue;
+			}
+			g_propagate_prefixed_error(error, local, "save section \"%s\": ",
+			                           (const gchar *)l->data);
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+/*
+ * apply_states:
+ * Phase 2, in order: reset (entities, loot, the action system's
+ * remembered spaces), time (before the world: dungeon textures follow
+ * the season), world (its transition hooks fire; no autosave), entities,
+ * loot, actions, the player entity with its feet and look, the session
+ * state, then the registered sections.  Sections whose subsystem wrote
+ * an empty dictionary (still a contract stub when saved) leave that
+ * subsystem as the transition made it.  @rollback marks the restore of
+ * the snapshot after a failed load (see restore_mod_sections()).
+ */
+static gboolean
+apply_states(
+	LfSaveGame  *self,
+	States      *states,
+	gboolean     rollback,
+	GError     **error
+){
+	g_autoptr(GVariant) none = NULL;
+	g_autofree gchar *key = NULL;
+	LfEntityManager *entities;
+	LfLootSystem *loot;
+	LfActionSystem *actions;
+	LfWorld *world;
+	guint64 seconds;
+	GError *local;
+
+	world = lf_session_get_world(self->session);
+	entities = lf_session_get_entities(self->session);
+	loot = lf_session_get_loot(self->session);
+	actions = lf_session_get_action_system(self->session);
+
+	/* --- reset --- */
+	if (entities != NULL)
+		lf_entity_manager_clear(entities);
+	if (loot != NULL)
+		lf_loot_system_clear(loot);
+	none = empty_dict();
+	key = lf_world_get_space_key(world);
+	if (!lf_action_system_restore_state(actions, none, key, error))
+		return FALSE;
+	g_clear_pointer(&key, g_free);
+
+	/* --- time, then the space --- */
+	if (g_variant_lookup(states->state[SECTION_TIME], "seconds", "t", &seconds))
+		lf_world_time_from_seconds(lf_session_get_world_time(self->session), seconds);
+	if (!lf_world_restore_state(world, states->state[SECTION_WORLD], error))
+		return FALSE;
+	key = lf_world_get_space_key(world);
+
+	/* --- the space's records --- */
+	local = NULL;
+	if (entities != NULL && g_variant_n_children(states->state[SECTION_ENTITIES]) > 0 &&
+	    !lf_entity_manager_restore_state(entities, states->state[SECTION_ENTITIES],
+	                                     lf_session_get_item_templates(self->session), &local) &&
+	    !tolerate(error, local, "the entities"))
+		return FALSE;
+	local = NULL;
+	if (loot != NULL && g_variant_n_children(states->state[SECTION_LOOT]) > 0 &&
+	    !lf_loot_system_restore_state(loot, states->state[SECTION_LOOT], &local) &&
+	    !tolerate(error, local, "the loot"))
+		return FALSE;
+	if (!lf_action_system_restore_state(actions, states->state[SECTION_ACTIONS], key, error))
+		return FALSE;
+
+	/* --- the player, the session, the mods --- */
+	if (!restore_player(self, states->state[SECTION_PLAYER], states->state[SECTION_SESSION], error))
+		return FALSE;
+	if (!restore_session(self, states->state[SECTION_SESSION], error))
+		return FALSE;
+	return restore_mod_sections(self, states->state[SECTION_SECTIONS], rollback, error);
+}
+
+/*
+ * read_file:
+ * Phase 1: the file's YAML, its version and every built-in section
+ * parsed into @out.  Nothing in the game changes.
+ */
+static gboolean
+read_file(
+	LfSaveGame   *self,
+	const gchar  *path,
+	States       *out,
+	GError      **error
+){
+	g_autoptr(LrgSaveContext) context = NULL;
+	g_autoptr(GError) local = NULL;
+	guint i;
+
+	if (!g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no save at %s", path);
+		return FALSE;
+	}
+	context = lrg_save_context_new_from_file(path, &local);
+	if (context == NULL) {
+		g_set_error(error, LF_ERROR,
+		            local->domain == G_FILE_ERROR ? LF_ERROR_IO : LF_ERROR_INVALID_DATA,
+		            "%s: %s", path, local->message);
+		return FALSE;
+	}
+	if (lrg_save_context_get_version(context) > LF_SAVE_FORMAT_VERSION) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE,
+		            "%s has save format %u; this librefall reads up to %d", path,
+		            lrg_save_context_get_version(context), LF_SAVE_FORMAT_VERSION);
+		return FALSE;
+	}
+
+	for (i = 0; i < N_SECTIONS; i++) {
+		LfSaveSection *section;
+		gboolean ok;
+
+		section = self->builtin[i];
+		if (!lrg_save_context_enter_section(context, builtin_sections[i])) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "%s has no \"%s\" section", path, builtin_sections[i]);
+			return FALSE;
+		}
+		ok = lrg_saveable_load(LRG_SAVEABLE(section), context, error);
+		lrg_save_context_leave_section(context);
+		if (!ok) {
+			g_prefix_error(error, "%s: ", path);
+			return FALSE;
+		}
+		out->state[i] = g_variant_ref(lf_save_section_get_state(section));
+		lf_save_section_set_state(section, NULL);
+	}
+	return TRUE;
+}
+
+/* --- slot information --- */
+
+/* the LfSaveSlotInfo of a parsed header (NULL when it lacks the basics) */
+static LfSaveSlotInfo *
+info_from_header(
+	GVariant    *header,
+	const gchar *path
+){
+	LfSaveSlotInfo *info;
+	const gchar *text;
+	gint value;
+	gint32 level;
+	gint64 when;
+	guint32 version;
+
+	if (!g_variant_lookup(header, "slot", "&s", &text))
+		return NULL;
+	info = g_new0(LfSaveSlotInfo, 1);
+	info->slot = g_strdup(text);
+	info->path = g_strdup(path);
+	info->kind = LF_SAVE_KIND_MANUAL;
+	if (g_variant_lookup(header, "kind", "&s", &text) &&
+	    lf_enum_from_nick(LF_TYPE_SAVE_KIND, text, &value))
+		info->kind = (LfSaveKind)value;
+	info->description = g_variant_lookup(header, "description", "&s", &text) ?
+	                    g_strdup(text) : g_strdup(info->slot);
+	info->character_name = g_variant_lookup(header, "character-name", "&s", &text) ?
+	                       g_strdup(text) : g_strdup("");
+	if (g_variant_lookup(header, "location-name", "&s", &text))
+		info->location_name = g_strdup(text);
+	info->space = LF_SPACE_NONE;
+	if (g_variant_lookup(header, "space", "&s", &text) &&
+	    lf_enum_from_nick(LF_TYPE_SPACE, text, &value))
+		info->space = (LfSpace)value;
+	info->level = g_variant_lookup(header, "level", "i", &level) ? level : 1;
+	info->game_time = g_variant_lookup(header, "game-time", "x", &when) ? when : 0;
+	info->real_time = g_variant_lookup(header, "real-time", "x", &when) ? when : 0;
+	info->format_version = g_variant_lookup(header, "format-version", "u", &version) ? version : 0;
+	return info;
+}
+
+/*
+ * read_slot_info:
+ * Only the header of @path; LF_ERROR_INVALID_DATA for a file that is no
+ * librefall save.
+ */
+static LfSaveSlotInfo *
+read_slot_info(
+	const gchar  *path,
+	GError      **error
+){
+	g_autoptr(LrgSaveContext) context = NULL;
+	g_autoptr(LfSaveSection) header = NULL;
+	g_autoptr(GError) local = NULL;
+	LfSaveSlotInfo *info;
+	gboolean ok;
+
+	context = lrg_save_context_new_from_file(path, &local);
+	if (context == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s", local->message);
+		return NULL;
+	}
+	header = lf_save_section_new(builtin_sections[SECTION_HEADER], G_VARIANT_TYPE_VARDICT);
+	if (!lrg_save_context_enter_section(context, builtin_sections[SECTION_HEADER])) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "no header section");
+		return NULL;
+	}
+	ok = lf_save_section_parse(header, context, error);
+	lrg_save_context_leave_section(context);
+	if (!ok)
+		return NULL;
+	info = info_from_header(lf_save_section_get_state(header), path);
+	if (info == NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "the header names no slot");
+	return info;
+}
+
+/* newest first; equal times by slot name */
+static gint
+compare_slots(
+	gconstpointer a,
+	gconstpointer b
+){
+	const LfSaveSlotInfo *x;
+	const LfSaveSlotInfo *y;
+
+	x = *(const LfSaveSlotInfo * const *)a;
+	y = *(const LfSaveSlotInfo * const *)b;
+	if (x->real_time != y->real_time)
+		return x->real_time > y->real_time ? -1 : 1;
+	return g_strcmp0(x->slot, y->slot);
+}
+
+/* --- autosave on transitions --- */
+
+/*
+ * on_space_changed:
+ * Connected after every other handler of LfWorld::space-changed (the
+ * session has placed the player, the entity manager and loot system
+ * have filled the space).  A transition out of no space (a new game)
+ * and the transitions of a load are not the player's.
+ */
+static void
+on_space_changed(
+	LfWorld  *world,
+	LfSpace   space,
+	LfSpace   previous,
+	gpointer  user_data
+){
+	LfSaveGame *self;
+	g_autoptr(GError) error = NULL;
+	gboolean enabled;
+
+	(void)world;
+	(void)space;
+	self = LF_SAVE_GAME(user_data);
+	if (self->loading || self->session == NULL || previous == LF_SPACE_NONE ||
+	    lf_session_is_player_dead(self->session))
+		return;
+	g_object_get(lf_session_get_config(self->session),
+	             "saves-autosave-on-transition", &enabled, NULL);
+	if (!enabled)
+		return;
+	if (!lf_save_game_autosave(self, &error))
+		g_warning("autosave failed: %s", error->message);
+}
+
+/* saves.dir changed: follow it unless a directory was set explicitly */
+static void
+on_saves_dir_changed(
+	GObject    *config,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	LfSaveGame *self;
+
+	(void)config;
+	(void)pspec;
+	self = LF_SAVE_GAME(user_data);
+	if (!self->explicit_directory)
+		lf_save_game_set_directory(self, NULL);
+}
+
+/* --- API --- */
+
+/*
+ * lf_save_game_new:
+ * Reads saves.dir (and follows it), connects the autosave after every
+ * other space-changed handler.
+ */
 LfSaveGame *
 lf_save_game_new(LfSession *session)
 {
@@ -154,6 +1077,12 @@ lf_save_game_new(LfSession *session)
 	self = (LfSaveGame *)g_object_new(LF_TYPE_SAVE_GAME, NULL);
 	g_set_weak_pointer(&self->session, session);
 	lf_save_game_set_directory(self, NULL);
+	if (lf_session_get_config(session) != NULL)
+		g_signal_connect_object(lf_session_get_config(session), "notify::saves-dir",
+		                        G_CALLBACK(on_saves_dir_changed), self, (GConnectFlags)0);
+	if (lf_session_get_world(session) != NULL)
+		g_signal_connect_object(lf_session_get_world(session), "space-changed",
+		                        G_CALLBACK(on_space_changed), self, G_CONNECT_AFTER);
 	return self;
 }
 
@@ -182,6 +1111,7 @@ lf_save_game_set_directory(
 	g_return_if_fail(LF_IS_SAVE_GAME(self));
 
 	g_free(self->directory);
+	self->explicit_directory = directory != NULL;
 	if (directory != NULL) {
 		self->directory = g_strdup(directory);
 		return;
@@ -211,6 +1141,21 @@ lf_save_game_is_valid_slot_name(const gchar *slot)
 	return TRUE;
 }
 
+/* letters, digits and '-' (the YAML key of a section) */
+static gboolean
+is_valid_section_name(const gchar *name)
+{
+	const gchar *c;
+
+	if (name == NULL || *name == '\0')
+		return FALSE;
+	for (c = name; *c != '\0'; c++) {
+		if (!g_ascii_isalnum(*c) && *c != '-')
+			return FALSE;
+	}
+	return TRUE;
+}
+
 gboolean
 lf_save_game_register_section(
 	LfSaveGame        *self,
@@ -226,7 +1171,7 @@ lf_save_game_register_section(
 	g_return_val_if_fail(name != NULL, FALSE);
 	g_return_val_if_fail(save_func != NULL && load_func != NULL, FALSE);
 
-	if (g_strv_contains(builtin_sections, name) ||
+	if (!is_valid_section_name(name) || g_strv_contains(builtin_sections, name) ||
 	    g_hash_table_contains(self->sections, name))
 		return FALSE;
 	section = g_new0(Section, 1);
@@ -257,7 +1202,46 @@ lf_save_game_is_loading(LfSaveGame *self)
 	return self->loading;
 }
 
-/* M3 contract stub: U3.6 implements it */
+/*
+ * save_hook_fields:
+ * Emits LF_HOOK_SAVE and returns the fields its handlers added (the
+ * save's own fields removed).
+ */
+static GVariant *
+save_hook_fields(
+	LfSaveGame  *self,
+	const gchar *slot,
+	LfSaveKind   kind
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	g_autoptr(GVariant) all = NULL;
+	GVariantBuilder builder;
+	GVariantIter iter;
+	const gchar *key;
+	GVariant *value;
+
+	event = lf_hook_event_new(LF_HOOK_SAVE);
+	lf_hook_event_set_string(event, "slot", slot);
+	lf_hook_event_set_string(event, "kind", lf_enum_to_nick(LF_TYPE_SAVE_KIND, (gint)kind));
+	lf_hook_bus_emit(lf_session_get_hooks(self->session), event);
+
+	all = lf_hook_event_to_variant(event);
+	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
+	g_variant_iter_init(&iter, all);
+	while (g_variant_iter_loop(&iter, "{&sv}", &key, &value)) {
+		if (!g_strv_contains(reserved_hook_fields, key))
+			g_variant_builder_add(&builder, "{sv}", key, value);
+	}
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
+}
+
+/*
+ * lf_save_game_save:
+ * Checks, the save hook, every state collected before anything is
+ * written (LrgSaveManager aborts on a failing saveable), then the file,
+ * written atomically (g_file_set_contents: temporary file and rename),
+ * and the notifications.
+ */
 gboolean
 lf_save_game_save(
 	LfSaveGame   *self,
@@ -266,34 +1250,190 @@ lf_save_game_save(
 	const gchar  *description,
 	GError      **error
 ){
+	g_autoptr(GVariant) hook_fields = NULL;
+	g_autoptr(LfHookEvent) written = NULL;
+	g_autoptr(GError) local = NULL;
+	g_autofree gchar *path = NULL;
+	States states;
+	gboolean ok;
+	guint i;
+
 	g_return_val_if_fail(LF_IS_SAVE_GAME(self), FALSE);
-	(void)slot;
-	(void)kind;
-	(void)description;
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_save_game_save is not implemented yet (M3 unit U3.6)");
-	return FALSE;
+	/* --- checks --- */
+	if (!check_slot_name(slot, error))
+		return FALSE;
+	if (self->session == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "the session is gone");
+		return FALSE;
+	}
+	if (self->loading) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "cannot save while a save is loading");
+		return FALSE;
+	}
+	if (lf_world_get_space(lf_session_get_world(self->session)) == LF_SPACE_NONE) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "no game is running (no space loaded)");
+		return FALSE;
+	}
+	if (lf_session_is_player_dead(self->session)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "the dead cannot save");
+		return FALSE;
+	}
+	if (description == NULL)
+		description = slot;
+
+	/* --- the hook, then every state --- */
+	hook_fields = save_hook_fields(self, slot, kind);
+	memset(&states, 0, sizeof(states));
+	if (!collect_states(self, slot, kind, description, hook_fields, &states, error)) {
+		states_clear(&states);
+		return FALSE;
+	}
+
+	/* --- the file --- */
+	if (g_mkdir_with_parents(self->directory, 0755) != 0) {
+		gint saved_errno;
+
+		saved_errno = errno;
+		states_clear(&states);
+		g_set_error(error, LF_ERROR, LF_ERROR_IO, "cannot create the save directory %s: %s",
+		            self->directory, g_strerror(saved_errno));
+		return FALSE;
+	}
+	for (i = 0; i < N_SECTIONS; i++)
+		lf_save_section_set_state(self->builtin[i], states.state[i]);
+	states_clear(&states);
+	lrg_save_manager_set_save_directory(self->manager, self->directory);
+	ok = lrg_save_manager_save_with_description(self->manager, slot, description, &local);
+	for (i = 0; i < N_SECTIONS; i++)
+		lf_save_section_set_state(self->builtin[i], NULL);
+	path = slot_path(self->directory, slot);
+	if (!ok) {
+		g_set_error(error, LF_ERROR, LF_ERROR_IO, "cannot write %s: %s", path, local->message);
+		return FALSE;
+	}
+
+	/* --- notifications --- */
+	written = lf_hook_event_new(LF_HOOK_SAVE_SLOT_WRITTEN);
+	lf_hook_event_set_string(written, "slot", slot);
+	lf_hook_event_set_string(written, "kind", lf_enum_to_nick(LF_TYPE_SAVE_KIND, (gint)kind));
+	lf_hook_event_set_string(written, "path", path);
+	lf_hook_event_set_string(written, "description", description);
+	lf_hook_bus_emit(lf_session_get_hooks(self->session), written);
+	g_signal_emit(self, signals[SIGNAL_SAVED], 0, slot);
+	g_debug("save: wrote %s (%s)", path, lf_enum_to_nick(LF_TYPE_SAVE_KIND, (gint)kind));
+	return TRUE;
 }
 
-/* M3 contract stub: U3.6 implements it */
+/* LF_HOOK_LOAD: the slot, its kind and the fields save handlers stored */
+static void
+emit_load_hook(
+	LfSaveGame *self,
+	const gchar *slot,
+	States      *states
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	GVariantIter iter;
+	const gchar *key;
+	GVariant *value;
+	const gchar *kind;
+
+	event = lf_hook_event_new(LF_HOOK_LOAD);
+	g_variant_iter_init(&iter, states->state[SECTION_HOOKS]);
+	while (g_variant_iter_loop(&iter, "{&sv}", &key, &value)) {
+		if (g_strv_contains(reserved_hook_fields, key))
+			continue;
+		if (g_variant_is_of_type(value, G_VARIANT_TYPE_STRING))
+			lf_hook_event_set_string(event, key, g_variant_get_string(value, NULL));
+		else if (g_variant_is_of_type(value, G_VARIANT_TYPE_INT64))
+			lf_hook_event_set_int(event, key, g_variant_get_int64(value));
+		else if (g_variant_is_of_type(value, G_VARIANT_TYPE_DOUBLE))
+			lf_hook_event_set_double(event, key, g_variant_get_double(value));
+		else if (g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN))
+			lf_hook_event_set_boolean(event, key, g_variant_get_boolean(value));
+	}
+	lf_hook_event_set_string(event, "slot", slot);
+	if (!g_variant_lookup(states->state[SECTION_HEADER], "kind", "&s", &kind))
+		kind = lf_enum_to_nick(LF_TYPE_SAVE_KIND, LF_SAVE_KIND_MANUAL);
+	lf_hook_event_set_string(event, "kind", kind);
+	lf_hook_bus_emit(lf_session_get_hooks(self->session), event);
+}
+
+/*
+ * lf_save_game_load:
+ * Phase 1 (read_file, check_states) changes nothing.  Phase 2 runs with
+ * the loading flag set (no autosave), after a snapshot of the running
+ * game; a failure restores the snapshot.
+ */
 gboolean
 lf_save_game_load(
 	LfSaveGame   *self,
 	const gchar  *slot,
 	GError      **error
 ){
+	g_autofree gchar *path = NULL;
+	States states;
+	States snapshot;
+	gboolean have_snapshot;
+	gboolean ok;
+
 	g_return_val_if_fail(LF_IS_SAVE_GAME(self), FALSE);
-	(void)slot;
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_save_game_load is not implemented yet (M3 unit U3.6)");
-	return FALSE;
+	if (!check_slot_name(slot, error))
+		return FALSE;
+	if (self->session == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "the session is gone");
+		return FALSE;
+	}
+	if (self->loading) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "a save is already loading");
+		return FALSE;
+	}
+
+	/* --- phase 1: read and check --- */
+	path = slot_path(self->directory, slot);
+	memset(&states, 0, sizeof(states));
+	if (!read_file(self, path, &states, error) || !check_states(self, &states, error)) {
+		states_clear(&states);
+		return FALSE;
+	}
+
+	/* --- the running game, to fall back on --- */
+	memset(&snapshot, 0, sizeof(snapshot));
+	have_snapshot = FALSE;
+	if (lf_world_get_space(lf_session_get_world(self->session)) != LF_SPACE_NONE) {
+		g_autoptr(GError) snapshot_error = NULL;
+
+		have_snapshot = collect_states(self, "snapshot", LF_SAVE_KIND_MANUAL, NULL, NULL,
+		                               &snapshot, &snapshot_error);
+		if (!have_snapshot)
+			g_debug("save: no snapshot to fall back on: %s", snapshot_error->message);
+	}
+
+	/* --- phase 2: restore --- */
+	self->loading = TRUE;
+	ok = apply_states(self, &states, FALSE, error);
+	if (!ok && have_snapshot) {
+		g_autoptr(GError) rollback_error = NULL;
+
+		if (!apply_states(self, &snapshot, TRUE, &rollback_error))
+			g_warning("save: restoring the game after a failed load of %s failed too: %s",
+			          slot, rollback_error->message);
+	}
+	self->loading = FALSE;
+	states_clear(&snapshot);
+
+	if (ok) {
+		emit_load_hook(self, slot, &states);
+		g_signal_emit(self, signals[SIGNAL_LOADED], 0, slot);
+		g_debug("save: loaded %s", path);
+	}
+	states_clear(&states);
+	return ok;
 }
 
-/* M3 contract stub: U3.6 implements it */
 gboolean
 lf_save_game_quicksave(
 	LfSaveGame  *self,
@@ -302,12 +1442,9 @@ lf_save_game_quicksave(
 	g_return_val_if_fail(LF_IS_SAVE_GAME(self), FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_save_game_quicksave is not implemented yet (M3 unit U3.6)");
-	return FALSE;
+	return lf_save_game_save(self, LF_SAVE_QUICK_SLOT, LF_SAVE_KIND_QUICK, "Quicksave", error);
 }
 
-/* M3 contract stub: U3.6 implements it */
 gboolean
 lf_save_game_quickload(
 	LfSaveGame  *self,
@@ -316,26 +1453,30 @@ lf_save_game_quickload(
 	g_return_val_if_fail(LF_IS_SAVE_GAME(self), FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_save_game_quickload is not implemented yet (M3 unit U3.6)");
-	return FALSE;
+	return lf_save_game_load(self, LF_SAVE_QUICK_SLOT, error);
 }
 
-/* M3 contract stub: U3.6 implements it */
+/* saves.autosave off: nothing to do, which is success */
 gboolean
 lf_save_game_autosave(
 	LfSaveGame  *self,
 	GError     **error
 ){
+	gboolean enabled;
+
 	g_return_val_if_fail(LF_IS_SAVE_GAME(self), FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_save_game_autosave is not implemented yet (M3 unit U3.6)");
-	return FALSE;
+	if (self->session == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "the session is gone");
+		return FALSE;
+	}
+	g_object_get(lf_session_get_config(self->session), "saves-autosave", &enabled, NULL);
+	if (!enabled)
+		return TRUE;
+	return lf_save_game_save(self, LF_SAVE_AUTO_SLOT, LF_SAVE_KIND_AUTO, "Autosave", error);
 }
 
-/* M3 contract stub: U3.6 implements it */
 GPtrArray *
 lf_save_game_list_slots(
 	LfSaveGame  *self,
@@ -344,48 +1485,114 @@ lf_save_game_list_slots(
 	g_return_val_if_fail(LF_IS_SAVE_GAME(self), NULL);
 	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_save_game_list_slots is not implemented yet (M3 unit U3.6)");
-	return NULL;
+	return lf_save_game_list_directory(self->directory, error);
 }
 
-/* M3 contract stub: U3.6 implements it */
+/*
+ * lf_save_game_list_directory:
+ * Every <slot>.yaml whose stem is a slot name and whose header reads;
+ * other files are left alone, unreadable saves are skipped with a
+ * warning.
+ */
 GPtrArray *
 lf_save_game_list_directory(
 	const gchar  *directory,
 	GError      **error
 ){
-	(void)directory;
+	g_autoptr(GDir) dir = NULL;
+	g_autoptr(GError) local = NULL;
+	GPtrArray *slots;
+	const gchar *name;
+
+	g_return_val_if_fail(directory != NULL, NULL);
 	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_save_game_list_directory is not implemented yet (M3 unit U3.6)");
-	return NULL;
+	slots = g_ptr_array_new_with_free_func((GDestroyNotify)lf_save_slot_info_free);
+	if (!g_file_test(directory, G_FILE_TEST_EXISTS))
+		return slots;
+	dir = g_dir_open(directory, 0, &local);
+	if (dir == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_IO, "%s", local->message);
+		g_ptr_array_unref(slots);
+		return NULL;
+	}
+
+	while ((name = g_dir_read_name(dir)) != NULL) {
+		g_autofree gchar *stem = NULL;
+		g_autofree gchar *path = NULL;
+		g_autoptr(GError) read_error = NULL;
+		LfSaveSlotInfo *info;
+
+		if (!g_str_has_suffix(name, SAVE_SUFFIX))
+			continue;
+		stem = g_strndup(name, strlen(name) - strlen(SAVE_SUFFIX));
+		if (!lf_save_game_is_valid_slot_name(stem))
+			continue;
+		path = g_build_filename(directory, name, NULL);
+		if (!g_file_test(path, G_FILE_TEST_IS_REGULAR))
+			continue;
+		info = read_slot_info(path, &read_error);
+		if (info == NULL) {
+			g_warning("save: skipping %s: %s", path, read_error->message);
+			continue;
+		}
+		/* the file name is the slot (a renamed file loads under its new name) */
+		g_free(info->slot);
+		info->slot = g_steal_pointer(&stem);
+		g_ptr_array_add(slots, info);
+	}
+	g_ptr_array_sort(slots, compare_slots);
+	return slots;
 }
 
-/* M3 contract stub: U3.6 implements it */
 gboolean
 lf_save_game_slot_exists(
 	LfSaveGame  *self,
 	const gchar *slot
 ){
+	g_autofree gchar *path = NULL;
+
 	g_return_val_if_fail(LF_IS_SAVE_GAME(self), FALSE);
-	(void)slot;
-	return FALSE;
+
+	if (!lf_save_game_is_valid_slot_name(slot))
+		return FALSE;
+	path = slot_path(self->directory, slot);
+	return g_file_test(path, G_FILE_TEST_IS_REGULAR);
 }
 
-/* M3 contract stub: U3.6 implements it */
+/* removes <slot>.yaml and its screenshot <slot>.png when there is one */
 gboolean
 lf_save_game_delete_slot(
 	LfSaveGame   *self,
 	const gchar  *slot,
 	GError      **error
 ){
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *shot_name = NULL;
+	g_autofree gchar *shot = NULL;
+
 	g_return_val_if_fail(LF_IS_SAVE_GAME(self), FALSE);
-	(void)slot;
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_save_game_delete_slot is not implemented yet (M3 unit U3.6)");
-	return FALSE;
+	if (!check_slot_name(slot, error))
+		return FALSE;
+	path = slot_path(self->directory, slot);
+	if (!g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no save slot \"%s\" in %s", slot,
+		            self->directory);
+		return FALSE;
+	}
+	if (g_remove(path) != 0) {
+		gint saved_errno;
+
+		saved_errno = errno;
+		g_set_error(error, LF_ERROR, LF_ERROR_IO, "cannot delete %s: %s", path,
+		            g_strerror(saved_errno));
+		return FALSE;
+	}
+	shot_name = g_strconcat(slot, SCREENSHOT_SUFFIX, NULL);
+	shot = g_build_filename(self->directory, shot_name, NULL);
+	if (g_file_test(shot, G_FILE_TEST_IS_REGULAR) && g_remove(shot) != 0)
+		g_debug("save: could not delete the screenshot %s", shot);
+	return TRUE;
 }
