@@ -24,12 +24,19 @@
  * actions (shop shelves, bookshelves, house containers), treasure loot
  * piles, ladder behaviour, swinging action doors (LfActionSystem),
  * static NPC behaviour and the "closed shop / owned house" rules that
- * hide people, quest NPC setup, real point lights and custom model or
- * flat replacements.
+ * hide people, quest NPC setup and custom model or flat replacements.
+ *
+ * Lights (M4, U4.6; DaggerfallInterior.AddLight): every lit light flat
+ * records a scene light at the billboard centre moved by AddLight's
+ * per-record offset, with the Interior light prefab's reach.  See
+ * docs/world/lighting.org.
  */
 
 #include "librefall.h"
 #include "world/lf-scene-geometry-private.h"
+#include "world/lf-lighting-private.h"
+
+#include <string.h>
 
 /* TEXTURE.199 editor flats used by interiors (DFU InteriorMarkerTypes) */
 #define EDITOR_REST             (4)
@@ -412,6 +419,7 @@ add_flats(
 	flats = lf_rmb_block_get_flats(block, building, LF_RMB_BLOCK_PART_INTERIOR, &n_flats);
 	for (i = 0; i < n_flats; i++) {
 		const LfRmbFlatRecord *obj;
+		LfSceneLight light;
 		gfloat base[3];
 		gfloat centre[3];
 		gfloat width;
@@ -465,6 +473,16 @@ add_flats(
 			            light_offset(obj->texture_record, height);
 			centre[2] = base[2];
 			lf_scene_add_marker(scene, LF_SCENE_MARKER_LIGHT, centre);
+
+			/* the point light AddLight places there (extinguished flats
+			 * give none) */
+			if (lf_lighting_describe_flat(LF_LIGHTING_CONTEXT_INTERIOR,
+			                              obj->texture_record, &light)) {
+				memcpy(light.position, centre, sizeof(light.position));
+				light.load_id = lf_scene_object_make_load_id(load_scope(block), building,
+				                                             (guint32)obj->position);
+				lf_scene_add_light(scene, &light);
+			}
 		}
 
 		if (!lf_scene_add_flat(scene, (guint)obj->texture_archive,

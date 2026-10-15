@@ -212,6 +212,22 @@ The built-in windows of a windowed game (=src/ui/windows=, see [[file:../ui/wind
 
 While a built-in window is open the session does not tick, so =post-update= stops; a script that waits on an open window advances from =draw-hud=, which fires once per drawn frame.
 
+** lf.lighting (=src/scripting/lf-script-api-lighting.c=, M4)
+
+The session's =LfLighting= as of its last update: the ambient colour, the sun or moon, the player's torch and the point lights of the active space (see [[file:../world/lighting.org][world/lighting.org]]).  Colours are read one channel per call (script values are scalars).  Without a session every call raises =LF_ERROR_UNSUPPORTED=.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =ambient([channel])= | 0 r, 1 g, 2 b, or none | number | without a channel the mean of the three; another channel raises |
+| =sun([channel])= | channel or none | boolean, or number | =true= while a sun (exterior day) or the moon (exterior night) shines; with a channel that channel of its colour (0 when none) |
+| =torch()= | none | boolean | the player's torch burns |
+| =torch_radius()= | none | number | its reach in metres, 0 when out |
+| =lights()= | none | integer | point lights of the active space (city lights only while they are on) |
+| =light_x(i)=, =light_y(i)=, =light_z(i)= | zero-based index | number | engine position; a bad index raises =LF_ERROR_NOT_FOUND= |
+| =light_radius(i)= | zero-based index | number | reach in metres |
+| =enabled()= | none | boolean | the debug switch (=lf_lighting_get_enabled()=) |
+| =set_enabled(on)= | truthy value | the value set | =false= draws the world unlit (as M3); the rules keep running |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

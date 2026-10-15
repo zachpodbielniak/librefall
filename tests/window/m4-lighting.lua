@@ -1,0 +1,213 @@
+-- m4-lighting.lua - milestone 4 lighting as the player sees it: Privateer's
+-- Hold lit by its torches and the player's torch, Daggerfall by day and by
+-- night, and a building interior
+--
+-- Copyright (C) 2026 Zach Podbielniak
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+--
+-- Run by `make test-window` (see tests/window/README.org) from inside the
+-- screenshot directory as
+--   librefall --no-yaml-config --no-c-config --no-mods --new-game --seed 1 \
+--             --saves-dir DIR --script tests/window/m4-lighting.lua
+--
+-- Each step acts, waits, writes a PNG (lf.test.screenshot) and checks the
+-- lighting state lf.lighting reports.  What to look for in the PNGs
+-- (docs/world/lighting.org): the dungeon dark between its torches with a
+-- warm pool of light around the player, lit flats bright, nothing black
+-- or inside-out; the same view unlit for comparison; Daggerfall by day
+-- shaded by the sun (faces turned away darker, never black); the
+-- interior lit by its candles and lamps; Daggerfall at night dark blue
+-- with the city lights and the torch.
+--
+-- Advances from draw-hud (once per drawn frame), as m3-windows.lua.
+
+-- drawn frames a step may wait for its screenshot or condition
+local SHOT_LIMIT = 600
+local WAIT_LIMIT = 6000
+
+-- drawn frames the clock keeps running (x1000) once the night has come
+local NIGHT_FRAMES = 400
+night_frames = 0
+
+lf.test.assert_eq(lf.world.space(), "dungeon", "a new game starts inside the dungeon")
+lf.config_set("debug.god-mode", true)
+
+-- LuaJIT (Lua 5.1): math.atan takes one argument; see m3-fight-loot-save.lua
+local atan2 = math.atan2 or math.atan
+
+-- the index of the light nearest the player, or nil
+local function nearest_light()
+	local best, best_d = nil, nil
+	for i = 0, lf.lighting.lights() - 1 do
+		local dx = lf.lighting.light_x(i) - lf.player.x()
+		local dy = lf.lighting.light_y(i) - lf.player.y()
+		local dz = lf.lighting.light_z(i) - lf.player.z()
+		local d = dx * dx + dy * dy + dz * dz
+		if best_d == nil or d < best_d then
+			best, best_d = i, d
+		end
+	end
+	return best
+end
+
+-- moves @fraction of the way to light @i (keeping the player's height)
+-- and looks at it
+local function approach_light(i, fraction)
+	local lx, lz = lf.lighting.light_x(i), lf.lighting.light_z(i)
+	local px, py, pz = lf.player.x(), lf.player.y(), lf.player.z()
+	lf.player.stop()
+	lf.player.teleport(px + (lx - px) * fraction, py, pz + (lz - pz) * fraction)
+	lf.player.look(math.deg(atan2(lx - lf.player.x(), lz - lf.player.z())), -10)
+end
+
+local steps = {
+	{ name = "01-dungeon-lit", wait = 90,
+	  check = function()
+		lf.test.assert(lf.lighting.enabled(), "lighting is on")
+		lf.test.assert(lf.lighting.lights() > 0, "Privateer's Hold has lights")
+		lf.test.assert(lf.lighting.torch(), "the torch burns in the dungeon")
+		lf.test.assert(lf.lighting.torch_radius() > 0, "the torch reaches")
+		lf.test.assert(lf.lighting.ambient() < 0.2, "dungeon ambient is dim")
+		lf.test.assert(not lf.lighting.sun(), "no sun underground")
+		lf.log("dungeon lights", lf.lighting.lights(), "ambient", lf.lighting.ambient())
+	  end },
+	{ name = "02-dungeon-turned", wait = 10,
+	  act = function()
+		lf.player.look((lf.player.yaw() + 180) % 360, 0)
+	  end },
+	{ name = "03-dungeon-light-pool", wait = 30,
+	  act = function()
+		local i = nearest_light()
+		lf.test.assert(i ~= nil, "a light to walk to")
+		lf.log("walking to light", i, "radius", lf.lighting.light_radius(i))
+		approach_light(i, 0.6)
+	  end },
+	{ name = "04-dungeon-unlit", wait = 5,
+	  act = function()
+		lf.lighting.set_enabled(false)
+	  end,
+	  check = function()
+		lf.test.assert(not lf.lighting.enabled(), "the debug switch turned lighting off")
+		lf.lighting.set_enabled(true)
+	  end },
+	{ name = "05-daggerfall-day", wait = 240,
+	  act = function()
+		lf.world.teleport_to("Daggerfall", "Daggerfall")
+		lf.player.look(0, 5)
+	  end,
+	  check = function()
+		lf.test.assert_eq(lf.world.space(), "exterior", "outside in Daggerfall")
+		lf.test.assert(lf.lighting.sun(), "the sun shines by day")
+		lf.test.assert(not lf.lighting.torch(), "no torch by day")
+		lf.log("day ambient", lf.lighting.ambient(), "sun", lf.lighting.sun(0))
+	  end },
+	{ name = "06-interior", wait = 90,
+	  before = function()
+		return lf.world.building_door(0) ~= nil
+	  end,
+	  act = function()
+		local door = lf.world.building_door(0)
+		lf.player.approach(door)
+		lf.test.assert_eq(lf.player.activate(), "entered-building", "a building opens")
+	  end,
+	  check = function()
+		lf.test.assert_eq(lf.world.space(), "interior", "inside the building")
+		lf.test.assert(lf.lighting.ambient() > 0.1, "the interior is not black")
+		lf.log("interior lights", lf.lighting.lights(), "ambient", lf.lighting.ambient())
+	  end },
+	{ name = "07-interior-turned", wait = 10,
+	  act = function()
+		lf.player.look((lf.player.yaw() + 180) % 360, 0)
+	  end },
+	{ name = "08-daggerfall-night", wait = 30,
+	  act = function()
+		lf.player.approach(lf.world.nearest("static-door"))
+		lf.test.assert_eq(lf.player.activate(), "exited", "out of the building")
+		-- run the clock to the night (world time follows world.time-scale live)
+		lf.config_set("world.time-scale", 1000)
+	  end,
+	  after = function()
+		-- full night: the ambient at its floor (exterior-night x exposure),
+		-- then a few more game hours so the sky is dark too
+		if lf.world.space() == "exterior" and lf.lighting.torch() and lf.lighting.ambient() < 0.16 then
+			night_frames = night_frames + 1
+		end
+		return night_frames > NIGHT_FRAMES
+	  end,
+	  ready = function()
+		lf.config_set("world.time-scale", 0)
+		-- from the doorstep, look towards the nearest city light
+		local i = nearest_light()
+		if i ~= nil then
+			approach_light(i, 0.0)
+		end
+	  end,
+	  check = function()
+		lf.test.assert(lf.lighting.torch(), "the torch burns at night")
+		lf.test.assert(lf.lighting.lights() > 0, "the city lights are on")
+		lf.log("night lights", lf.lighting.lights(), "ambient", lf.lighting.ambient())
+	  end },
+	{ name = "09-daggerfall-night-turned", wait = 10,
+	  act = function()
+		lf.player.look((lf.player.yaw() + 180) % 360, -5)
+	  end },
+}
+
+local index = 1
+local phase = "act"
+local frames = 0
+
+function frame(event)
+	local step = steps[index]
+	if step == nil then
+		return
+	end
+	frames = frames + 1
+	if phase == "act" then
+		-- a step may wait for a condition before acting (streaming) ...
+		if step.before and not step.before() then
+			lf.test.assert(frames < WAIT_LIMIT, step.name .. ": ready to act")
+			return
+		end
+		lf.log("step", step.name)
+		if step.act then
+			step.act()
+		end
+		phase = "after"
+		frames = 0
+	elseif phase == "after" then
+		-- ... and after acting (the clock reaching the night)
+		if step.after and not step.after() then
+			lf.test.assert(frames < WAIT_LIMIT, step.name .. ": its condition is met")
+			return
+		end
+		if step.ready then
+			step.ready()
+		end
+		phase = "wait"
+		frames = 0
+	elseif phase == "wait" then
+		if frames >= step.wait then
+			lf.test.screenshot(step.name .. ".png")
+			phase = "shot"
+			frames = 0
+		end
+	elseif phase == "shot" then
+		if lf.test.screenshot_done() then
+			if step.check then
+				step.check()
+			end
+			index = index + 1
+			phase = "act"
+			frames = 0
+			if index > #steps then
+				lf.log("all", #steps, "screenshots taken")
+				lf.test.quit(0)
+			end
+		else
+			lf.test.assert(frames < SHOT_LIMIT, step.name .. ": the screenshot is written")
+		end
+	end
+end
+
+lf.on("draw-hud", "frame")

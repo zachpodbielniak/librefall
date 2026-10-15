@@ -15,11 +15,17 @@
  * moving door or platform costs no re-upload.  The scene also caches
  * one model-space LfCollisionGeometry per object model, shared by every
  * object of that model.
+ *
+ * Lighting (M4, U4.6): the models draw with the lighting shader through
+ * LfModelBatch; the flats are lit per quad by the bound LrgLightSet,
+ * except burning light flats (TEXTURE.210), which shine by themselves
+ * (emissive).  See docs/world/lighting.org.
  */
 
 #include "librefall.h"
 #include "world/lf-scene-private.h"
 #include "world/lf-scene-geometry-private.h"
+#include "world/lf-lighting-private.h"
 
 #include <libregnum.h>
 
@@ -78,6 +84,7 @@ struct _LfScene {
 	GHashTable        *objects_by_id;     /* guint64 load id -> LfSceneObject (borrowed) */
 	GHashTable        *object_models;     /* model id -> LfModelBatch (owned) */
 	GHashTable        *model_collision;   /* model id -> LfCollisionGeometry (owned) */
+	guint              emissive_checked;  /* flats already given their emissive flag */
 };
 
 /* LfSceneSpawn holds no pointers: copies are plain memory copies */
@@ -832,6 +839,26 @@ draw_objects(LfScene *self)
 	}
 }
 
+/*
+ * mark_emissive_flats:
+ * Burning light flats keep their own colour under any light; flats
+ * added since the last draw are checked once (extinguished light flats
+ * are lit like any other flat).
+ */
+static void
+mark_emissive_flats(LfScene *self)
+{
+	for (; self->emissive_checked < self->flats->len; self->emissive_checked++) {
+		const Flat *flat;
+		LfSceneLight light;
+
+		flat = &g_array_index(self->flats, Flat, self->emissive_checked);
+		if (flat->archive == LF_CLIMATE_ARCHIVE_LIGHTS &&
+		    lf_lighting_describe_flat(LF_LIGHTING_CONTEXT_DUNGEON, (gint)flat->record, &light))
+			lrg_billboard_batch_set_emissive(self->billboards, flat->billboard, TRUE);
+	}
+}
+
 void
 lf_scene_draw(
 	LfScene      *self,
@@ -846,6 +873,7 @@ lf_scene_draw(
 	eye.y = camera_position[1];
 	eye.z = camera_position[2];
 
+	mark_emissive_flats(self);
 	lf_model_batch_draw(self->models, LRG_STATIC_BATCH_ALL_LAYERS);
 	draw_objects(self);
 	lrg_billboard_batch_draw(self->billboards, &eye);

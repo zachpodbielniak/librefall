@@ -4,32 +4,379 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M4 contract (U4.0): the object and its getters are real (full white
- * ambient, no sun, no torch, no lights: exactly M3's unlit look); the
- * rules and the drawing are stubs ("M4 contract stub: U4.6 implements
- * it").
+ * Ported from Daggerfall Unity, Assets/Scripts/Game/PlayerAmbientLight.cs
+ * (UpdateAmbientLight, CalcDaytimeAmbientLight, ChangeAmbientLight),
+ * Game/SunlightManager.cs, Game/EnablePlayerTorch.cs, Internal/
+ * DaggerfallLight.cs (city lights follow IsCityLightsOn) and
+ * Game/PlayerEnterExit.cs (castle block and special area checks).
+ * Copyright (C) 2009-2023 Daggerfall Workshop, MIT License.
+ *
+ * The rules (U4.6) are headless: lf_lighting_update() follows the
+ * session's world each tick and keeps the ambient colour, the sun or
+ * moon, the torch and the point lights of the active space (copied from
+ * the scene light records the builders made, in engine space).  Drawing
+ * mirrors that state into a libregnum LrgLightSet between
+ * lf_lighting_begin_draw() and lf_lighting_end_draw(): its GLSL 330
+ * shader lights the model batches and the terrain (they ask
+ * lf_lighting_get_draw_shader()), and binding the set lights every
+ * LrgBillboardBatch on the CPU.  Numbers come from
+ * data/tables/lighting.yaml.  See docs/world/lighting.org.
  */
 
 #include "librefall.h"
+#include "world/lf-lighting-private.h"
 
+#include <libregnum.h>
+#include <math.h>
 #include <string.h>
 
-struct _LfLighting {
-	GObject   parent_instance;
+/* the table holding every number below */
+#define TABLE "lighting"
 
-	LfConfig *config;
-	GArray   *lights;      /* LfSceneLight of the active space */
-	gfloat    ambient[3];
-	gboolean  sun_on;
-	gfloat    sun_direction[3];
-	gfloat    sun_color[3];
-	gboolean  torch_on;
-	gfloat    torch_position[3];
-	gfloat    torch_color[3];
-	gfloat    torch_radius;
+/* scene data key of the lighting zones (GArray of Zone) */
+#define ZONES_KEY "lf-lighting-zones"
+
+/* the environment variable that switches lighting off (debug) */
+#define DISABLE_ENV "LIBREFALL_NO_LIGHTING"
+
+/* the light flats' archive */
+#define LIGHT_FLAT_ARCHIVE (210)
+
+/* one lighting zone of a dungeon scene (engine X/Z rectangle) */
+typedef struct {
+	LfLightingZoneKind kind;
+	gfloat             min_x;
+	gfloat             min_z;
+	gfloat             max_x;
+	gfloat             max_z;
+} Zone;
+
+/*
+ * Params:
+ * The numbers of data/tables/lighting.yaml, read once per process.  A
+ * missing table leaves the neutral fallbacks (white light, no change
+ * from the unlit M3 look) after one warning.
+ */
+typedef struct {
+	gfloat dungeon[3];
+	gfloat castle[3];
+	gfloat special[3];
+	gfloat interior_day[3];
+	gfloat interior_night[3];
+	gfloat ambient_only_day[3];
+	gfloat ambient_only_night[3];
+	gfloat exterior_noon[3];
+	gfloat exterior_night[3];
+	gfloat fade_seconds;
+	gfloat exposure;
+	gfloat sun_color[3];
+	gfloat sun_intensity;
+	gfloat moon_color[3];
+	gfloat moon_intensity;
+	gfloat moon_direction[3];
+	gfloat torch_color[3];
+	gfloat torch_intensity;
+	gfloat torch_item_intensity;
+	gfloat dungeon_color[3];
+	gfloat dungeon_intensity;
+	gfloat dungeon_radius_scale;
+	gfloat merge_distance;
+	gfloat dungeon_flat_radius;
+	gfloat interior_radius;
+	gfloat interior_intensity;
+	gfloat city_radius;
+	gfloat city_intensity;
+} Params;
+
+struct _LfLighting {
+	GObject      parent_instance;
+
+	LfConfig    *config;
+	GArray      *lights;          /* LfSceneLight of the active space, engine space */
+	gfloat       ambient[3];
+	gboolean     sun_on;
+	gfloat       sun_direction[3];
+	gfloat       sun_color[3];
+	gboolean     torch_on;
+	gfloat       torch_position[3];
+	gfloat       torch_color[3];
+	gfloat       torch_radius;
+	gfloat       torch_intensity;
+	gboolean     enabled;
+
+	/* what the lights were copied from (identity only, never used) */
+	LfSpace      space;
+	gconstpointer source;         /* the scene of a dungeon or interior */
+	guint64      signature;       /* scene, light count, origins, city lights */
+	gboolean     have_source;
+
+	/* ambient fade inside dungeons (PlayerAmbientLight.ChangeAmbientLight) */
+	gfloat       target[3];
+	gfloat       fade_from[3];
+	gfloat       fade_progress;   /* 1: done */
+
+	/* presentation */
+	LrgLightSet *light_set;
+	gboolean     gpu_dirty;       /* point lights changed since the upload */
+	gboolean     gpu_used;        /* the shader exists (needs release_gpu) */
+	guint        torch_id;
+	gboolean     drawing;
 };
 
 G_DEFINE_FINAL_TYPE(LfLighting, lf_lighting, G_TYPE_OBJECT)
+
+/* the shader of the lighting between begin_draw and end_draw */
+static GrlShader *draw_shader = NULL;
+
+/* =========================================================================
+ * Table
+ * ========================================================================= */
+
+static Params params;
+static gsize params_once = 0;
+
+/* a number of the table, @fallback when missing */
+static gfloat
+table_number(
+	const gchar *path,
+	gfloat       fallback
+){
+	gdouble value;
+
+	if (!lf_tables_lookup_double(lf_tables_get_default(), TABLE, path, &value))
+		return fallback;
+	return (gfloat)value;
+}
+
+/* a colour (or vector) of three numbers, each @fallback when missing */
+static void
+table_rgb(
+	const gchar *path,
+	gfloat      *out,
+	gfloat       fallback
+){
+	guint k;
+
+	for (k = 0; k < 3; k++) {
+		g_autofree gchar *item = NULL;
+
+		item = g_strdup_printf("%s/%u", path, k);
+		out[k] = table_number(item, fallback);
+	}
+}
+
+/* loads Params once; neutral values without the table */
+static const Params *
+get_params(void)
+{
+	if (g_once_init_enter(&params_once)) {
+		Params *p;
+
+		p = &params;
+		if (!lf_tables_has_table(lf_tables_get_default(), TABLE))
+			g_warning("lighting: no '%s' table; everything is lit white", TABLE);
+
+		table_rgb("ambient/dungeon", p->dungeon, 1.0f);
+		table_rgb("ambient/castle", p->castle, 1.0f);
+		table_rgb("ambient/special-area", p->special, 1.0f);
+		table_rgb("ambient/interior-day", p->interior_day, 1.0f);
+		table_rgb("ambient/interior-night", p->interior_night, 1.0f);
+		table_rgb("ambient/interior-ambient-only-day", p->ambient_only_day, 1.0f);
+		table_rgb("ambient/interior-ambient-only-night", p->ambient_only_night, 1.0f);
+		table_rgb("ambient/exterior-noon", p->exterior_noon, 1.0f);
+		table_rgb("ambient/exterior-night", p->exterior_night, 1.0f);
+		p->fade_seconds = table_number("ambient/fade-seconds", 0.0f);
+		p->exposure = table_number("exterior/exposure", 1.0f);
+		table_rgb("sun/color", p->sun_color, 0.0f);
+		p->sun_intensity = table_number("sun/intensity", 0.0f);
+		table_rgb("moon/color", p->moon_color, 0.0f);
+		p->moon_intensity = table_number("moon/intensity", 0.0f);
+		table_rgb("moon/direction", p->moon_direction, 0.0f);
+		if (p->moon_direction[0] == 0.0f && p->moon_direction[1] == 0.0f &&
+		    p->moon_direction[2] == 0.0f)
+			p->moon_direction[1] = -1.0f;
+		table_rgb("torch/color", p->torch_color, 1.0f);
+		p->torch_intensity = table_number("torch/intensity", 1.0f);
+		p->torch_item_intensity = table_number("torch/item-intensity", 1.0f);
+		table_rgb("dungeon-light/color", p->dungeon_color, 1.0f);
+		p->dungeon_intensity = table_number("dungeon-light/intensity", 1.0f);
+		p->dungeon_radius_scale = table_number("dungeon-light/radius-scale", 1.0f);
+		p->merge_distance = table_number("dungeon-light/merge-distance", 0.0f);
+		p->dungeon_flat_radius = table_number("dungeon-light/flat-radius", 5.0f);
+		p->interior_radius = table_number("interior-light/radius", 10.0f);
+		p->interior_intensity = table_number("interior-light/intensity", 1.0f);
+		p->city_radius = table_number("city-light/radius", 18.0f);
+		p->city_intensity = table_number("city-light/intensity", 1.0f);
+
+		g_once_init_leave(&params_once, 1);
+	}
+	return &params;
+}
+
+/*
+ * flat_color:
+ * The flame colour of light flat @record: its kind from `flats/<record>`
+ * (or `flat-default`), then `colors/<kind>`.  FALSE for "out" flats.
+ */
+static gboolean
+flat_color(
+	gint    record,
+	gfloat *out
+){
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *kind = NULL;
+	g_autofree gchar *color_path = NULL;
+
+	path = g_strdup_printf("flats/%d", record);
+	if (record >= 0)
+		kind = lf_tables_lookup_string(lf_tables_get_default(), TABLE, path);
+	if (kind == NULL)
+		kind = lf_tables_lookup_string(lf_tables_get_default(), TABLE, "flat-default");
+	if (kind == NULL)
+		kind = g_strdup("lamp");
+	if (g_strcmp0(kind, "out") == 0)
+		return FALSE;
+
+	color_path = g_strdup_printf("colors/%s", kind);
+	table_rgb(color_path, out, 1.0f);
+	return TRUE;
+}
+
+/* =========================================================================
+ * Builder helpers (lf-lighting-private.h)
+ * ========================================================================= */
+
+gboolean
+lf_lighting_describe_flat(
+	LfLightingContext  context,
+	gint               record,
+	LfSceneLight      *out
+){
+	const Params *p;
+
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	p = get_params();
+	memset(out, 0, sizeof(*out));
+	out->kind = LF_SCENE_LIGHT_KIND_FLAT;
+	out->texture_archive = LIGHT_FLAT_ARCHIVE;
+	out->texture_record = record;
+	if (!flat_color(record, out->color))
+		return FALSE;
+
+	switch (context) {
+	case LF_LIGHTING_CONTEXT_DUNGEON:
+		out->radius = p->dungeon_flat_radius;
+		out->intensity = p->dungeon_intensity;
+		break;
+	case LF_LIGHTING_CONTEXT_INTERIOR:
+		out->radius = p->interior_radius;
+		out->intensity = p->interior_intensity;
+		break;
+	case LF_LIGHTING_CONTEXT_EXTERIOR:
+	default:
+		out->radius = p->city_radius;
+		out->intensity = p->city_intensity;
+		break;
+	}
+	return TRUE;
+}
+
+void
+lf_lighting_describe_rdb_light(
+	guint          radius,
+	LfSceneLight  *out
+){
+	const Params *p;
+
+	g_return_if_fail(out != NULL);
+
+	p = get_params();
+	memset(out, 0, sizeof(*out));
+	out->kind = LF_SCENE_LIGHT_KIND_MARKER;
+	out->texture_archive = -1;
+	out->texture_record = -1;
+	memcpy(out->color, p->dungeon_color, sizeof(out->color));
+	out->intensity = p->dungeon_intensity;
+
+	/* RDBLayout.AddLight: range = radius x GlobalScale x 3; a zero radius
+	 * still gives the flat reach rather than an invisible light */
+	out->radius = (gfloat)radius * LF_WORLD_SCALE * p->dungeon_radius_scale;
+	if (out->radius <= 0.0f)
+		out->radius = p->dungeon_flat_radius;
+}
+
+gfloat
+lf_lighting_get_merge_distance(void)
+{
+	return get_params()->merge_distance;
+}
+
+void
+lf_lighting_scene_add_zone(
+	LfScene            *scene,
+	LfLightingZoneKind  kind,
+	gfloat              min_x,
+	gfloat              min_z,
+	gfloat              max_x,
+	gfloat              max_z
+){
+	GArray *zones;
+	Zone zone;
+
+	g_return_if_fail(LF_IS_SCENE(scene));
+
+	zones = (GArray *)g_object_get_data(G_OBJECT(scene), ZONES_KEY);
+	if (zones == NULL) {
+		zones = g_array_new(FALSE, FALSE, sizeof(Zone));
+		g_object_set_data_full(G_OBJECT(scene), ZONES_KEY, zones,
+		                       (GDestroyNotify)g_array_unref);
+	}
+	zone.kind = kind;
+	zone.min_x = MIN(min_x, max_x);
+	zone.max_x = MAX(min_x, max_x);
+	zone.min_z = MIN(min_z, max_z);
+	zone.max_z = MAX(min_z, max_z);
+	g_array_append_val(zones, zone);
+}
+
+gboolean
+lf_lighting_scene_find_zone(
+	LfScene            *scene,
+	gfloat              x,
+	gfloat              z,
+	LfLightingZoneKind *kind
+){
+	GArray *zones;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SCENE(scene), FALSE);
+
+	zones = (GArray *)g_object_get_data(G_OBJECT(scene), ZONES_KEY);
+	if (zones == NULL)
+		return FALSE;
+	for (i = 0; i < zones->len; i++) {
+		const Zone *zone;
+
+		zone = &g_array_index(zones, Zone, i);
+		if (x >= zone->min_x && x <= zone->max_x && z >= zone->min_z && z <= zone->max_z) {
+			if (kind != NULL)
+				*kind = zone->kind;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+GrlShader *
+lf_lighting_get_draw_shader(void)
+{
+	return draw_shader;
+}
+
+/* =========================================================================
+ * Object
+ * ========================================================================= */
 
 static void
 lf_lighting_dispose(GObject *object)
@@ -37,6 +384,17 @@ lf_lighting_dispose(GObject *object)
 	LfLighting *self;
 
 	self = LF_LIGHTING(object);
+	if (self->drawing)
+		lf_lighting_end_draw(self);
+
+	/* the shader can only be unloaded with the window's context: a
+	 * lighting dropped without release_gpu() leaks it rather than
+	 * calling into a dead context */
+	if (self->light_set != NULL && self->gpu_used) {
+		g_warning("lighting: disposed without lf_lighting_release_gpu(); the shader leaks");
+		self->light_set = NULL;
+	}
+	g_clear_object(&self->light_set);
 	g_clear_object(&self->config);
 
 	G_OBJECT_CLASS(lf_lighting_parent_class)->dispose(object);
@@ -66,11 +424,14 @@ lf_lighting_class_init(LfLightingClass *klass)
 static void
 lf_lighting_init(LfLighting *self)
 {
+	const gchar *env;
 	guint i;
 
 	self->lights = g_array_new(FALSE, FALSE, sizeof(LfSceneLight));
 	for (i = 0; i < 3; i++) {
 		self->ambient[i] = 1.0f;
+		self->target[i] = 1.0f;
+		self->fade_from[i] = 1.0f;
 		self->sun_direction[i] = 0.0f;
 		self->sun_color[i] = 0.0f;
 		self->torch_position[i] = 0.0f;
@@ -80,6 +441,16 @@ lf_lighting_init(LfLighting *self)
 	self->sun_on = FALSE;
 	self->torch_on = FALSE;
 	self->torch_radius = 0.0f;
+	self->torch_intensity = 0.0f;
+	self->fade_progress = 1.0f;
+	self->space = LF_SPACE_NONE;
+	self->have_source = FALSE;
+	self->gpu_dirty = TRUE;
+	self->torch_id = LRG_LIGHT_SET_INVALID_LIGHT;
+
+	/* debug switch: LIBREFALL_NO_LIGHTING=1 draws everything unlit */
+	env = g_getenv(DISABLE_ENV);
+	self->enabled = !(env != NULL && env[0] != '\0' && g_strcmp0(env, "0") != 0);
 }
 
 LfLighting *
@@ -94,18 +465,390 @@ lf_lighting_new(LfConfig *config)
 	return self;
 }
 
-/* M4 contract stub: U4.6 implements it */
+/* =========================================================================
+ * Rules
+ * ========================================================================= */
+
+/* a double option of the configuration */
+static gdouble
+config_double(
+	LfLighting  *self,
+	const gchar *name
+){
+	gdouble value;
+
+	value = 1.0;
+	g_object_get(self->config, name, &value, NULL);
+	return value;
+}
+
+/* mixes one 64-bit value into a running hash (splitmix64 finalizer) */
+static guint64
+mix(
+	guint64 hash,
+	guint64 value
+){
+	guint64 z;
+
+	z = hash + value + G_GUINT64_CONSTANT(0x9e3779b97f4a7c15);
+	z = (z ^ (z >> 30)) * G_GUINT64_CONSTANT(0xbf58476d1ce4e5b9);
+	z = (z ^ (z >> 27)) * G_GUINT64_CONSTANT(0x94d049bb133111eb);
+	return z ^ (z >> 31);
+}
+
+/* the bits of a float, for hashing */
+static guint64
+float_bits(gfloat value)
+{
+	guint32 bits;
+
+	memcpy(&bits, &value, sizeof(bits));
+	return (guint64)bits;
+}
+
+/* appends every light of @scene moved by @origin */
+static void
+copy_scene_lights(
+	LfLighting   *self,
+	LfScene      *scene,
+	const gfloat *origin
+){
+	guint count;
+	guint i;
+
+	count = lf_scene_get_light_count(scene);
+	for (i = 0; i < count; i++) {
+		LfSceneLight light;
+		guint k;
+
+		light = *lf_scene_get_light(scene, i);
+		for (k = 0; k < 3; k++)
+			light.position[k] += origin[k];
+		g_array_append_val(self->lights, light);
+	}
+}
+
+/*
+ * sync_lights:
+ * Inside, the one scene's records (engine space already).  Outside, the
+ * records of every loaded pixel scene moved to its anchor, but only
+ * while the city lights are on (DaggerfallLight).  The copy is redone
+ * when what it came from changes: the scene, its light count, a pixel
+ * appearing or leaving, the floating origin, the city lights switching.
+ */
+static void
+sync_lights(
+	LfLighting  *self,
+	LfWorld     *world,
+	LfSpace      space,
+	gboolean     city_lights
+){
+	static const gfloat zero[3] = { 0.0f, 0.0f, 0.0f };
+	LfScene *scene;
+	LfOverworld *overworld;
+	guint64 signature;
+
+	scene = lf_world_get_scene(world);
+	overworld = lf_world_get_overworld(world);
+	signature = mix(0, (guint64)space);
+
+	if (space == LF_SPACE_DUNGEON || space == LF_SPACE_INTERIOR) {
+		if (scene != NULL)
+			signature = mix(signature, (guint64)lf_scene_get_light_count(scene));
+		if (self->have_source && self->space == space && self->source == scene &&
+		    self->signature == signature)
+			return;
+		g_array_set_size(self->lights, 0);
+		if (scene != NULL)
+			copy_scene_lights(self, scene, zero);
+		self->source = scene;
+	} else if (space == LF_SPACE_EXTERIOR && overworld != NULL) {
+		g_autoptr(GArray) pixels = NULL;
+		guint64 sum;
+		guint i;
+
+		/* order-free signature of the loaded pixels */
+		pixels = lf_overworld_list_pixels(overworld);
+		sum = 0;
+		for (i = 0; i < pixels->len; i++) {
+			const LfMapPixel *pixel;
+			LfScene *pixel_scene;
+			gfloat origin[3];
+			guint64 h;
+
+			pixel = &g_array_index(pixels, LfMapPixel, i);
+			pixel_scene = lf_overworld_get_pixel_scene(overworld, pixel->x, pixel->y);
+			if (pixel_scene == NULL ||
+			    !lf_overworld_get_pixel_scene_origin(overworld, pixel->x, pixel->y, origin))
+				continue;
+			h = mix(0, (guint64)GPOINTER_TO_SIZE(pixel_scene));
+			h = mix(h, (guint64)lf_scene_get_light_count(pixel_scene));
+			h = mix(h, float_bits(origin[0]));
+			h = mix(h, float_bits(origin[1]));
+			h = mix(h, float_bits(origin[2]));
+			sum += h;
+		}
+		signature = mix(mix(signature, sum), (guint64)city_lights);
+		if (self->have_source && self->space == space && self->signature == signature)
+			return;
+
+		g_array_set_size(self->lights, 0);
+		for (i = 0; city_lights && i < pixels->len; i++) {
+			const LfMapPixel *pixel;
+			LfScene *pixel_scene;
+			gfloat origin[3];
+
+			pixel = &g_array_index(pixels, LfMapPixel, i);
+			pixel_scene = lf_overworld_get_pixel_scene(overworld, pixel->x, pixel->y);
+			if (pixel_scene == NULL ||
+			    !lf_overworld_get_pixel_scene_origin(overworld, pixel->x, pixel->y, origin))
+				continue;
+			copy_scene_lights(self, pixel_scene, origin);
+		}
+		self->source = overworld;
+	} else {
+		if (self->have_source && self->space == space && self->signature == signature)
+			return;
+		g_array_set_size(self->lights, 0);
+		self->source = NULL;
+	}
+
+	self->signature = signature;
+	self->have_source = TRUE;
+	self->gpu_dirty = TRUE;
+	g_debug("lighting: %u point lights for space %d", self->lights->len, (gint)space);
+}
+
+/*
+ * light_item_reach:
+ * player-torch-from-items: the reach of the first light source the
+ * player carries with condition left (DFU PlayerEntity.LightSource;
+ * librefall has no "use" action for it yet, so carrying one lights it),
+ * 0 without one.
+ */
+static gfloat
+light_item_reach(LfSession *session)
+{
+	LfPlayer *player;
+	LfItemCollection *items;
+	guint count;
+	guint i;
+
+	player = lf_session_get_player(session);
+	if (player == NULL)
+		return 0.0f;
+	items = lf_entity_get_items(LF_ENTITY(player));
+	if (items == NULL)
+		return 0.0f;
+
+	count = lf_item_collection_get_count(items);
+	for (i = 0; i < count; i++) {
+		LfItem *item;
+		guint n;
+
+		item = lf_item_collection_get_item(items, i);
+		if (item == NULL || lf_item_get_condition(item) <= 0)
+			continue;
+		for (n = 0; ; n++) {
+			g_autofree gchar *index_path = NULL;
+			g_autofree gchar *reach_path = NULL;
+			gint64 template_index;
+			gdouble reach;
+
+			index_path = g_strdup_printf("light-items/%u/0", n);
+			reach_path = g_strdup_printf("light-items/%u/1", n);
+			if (!lf_tables_lookup_int(lf_tables_get_default(), TABLE, index_path,
+			                          &template_index))
+				break;
+			if (template_index != (gint64)lf_item_get_template_index(item))
+				continue;
+			if (!lf_tables_lookup_double(lf_tables_get_default(), TABLE, reach_path, &reach))
+				reach = (gdouble)LF_LIGHTING_TORCH_RADIUS;
+			return (gfloat)reach;
+		}
+	}
+	return 0.0f;
+}
+
+/* ambient of a dungeon at the player's feet (castle, special, plain) */
+static void
+dungeon_ambient(
+	LfLighting   *self,
+	LfScene      *scene,
+	const gfloat *feet,
+	gfloat       *out
+){
+	const Params *p;
+	LfLightingZoneKind kind;
+	gdouble scale;
+	guint k;
+
+	p = get_params();
+	if (scene != NULL && lf_lighting_scene_find_zone(scene, feet[0], feet[2], &kind)) {
+		memcpy(out, kind == LF_LIGHTING_ZONE_SPECIAL ? p->special : p->castle,
+		       3 * sizeof(gfloat));
+		return;
+	}
+	scale = CLAMP(config_double(self, "enhancements-dungeon-ambient-light-scale"), 0.0, 1.0);
+	for (k = 0; k < 3; k++)
+		out[k] = p->dungeon[k] * (gfloat)scale;
+}
+
 void
 lf_lighting_update(
 	LfLighting *self,
 	LfSession  *session,
 	gdouble     dt
 ){
+	const Params *p;
+	LfWorld *world;
+	LfWorldTime *clock;
+	LfSpace space;
+	LfSpace previous_space;
+	gconstpointer previous_source;
+	gboolean first;
+	gfloat feet[3];
+	gfloat target[3];
+	gfloat daylight;
+	gboolean night;
+	gboolean city_lights;
+	gboolean snap;
+	gboolean from_items;
+	gdouble torch_scale;
+	gdouble night_scale;
+	guint k;
+
 	g_return_if_fail(LF_IS_LIGHTING(self));
 	g_return_if_fail(LF_IS_SESSION(session));
 
-	(void)dt;
+	p = get_params();
+	world = lf_session_get_world(session);
+	space = world != NULL ? lf_world_get_space(world) : LF_SPACE_NONE;
+	clock = lf_session_get_world_time(session);
+	daylight = clock != NULL ? lf_world_time_get_daylight_scale(clock) : 1.0f;
+	night = clock != NULL && lf_world_time_is_night(clock);
+	city_lights = space == LF_SPACE_EXTERIOR && clock != NULL &&
+	              lf_world_time_is_city_lights_on(clock);
+	night_scale = CLAMP(config_double(self, "enhancements-night-ambient-light-scale"), 0.0, 1.0);
+	lf_session_get_player_position(session, feet);
+
+	/* --- 1. the point lights of the space --- */
+	previous_space = self->space;
+	previous_source = self->source;
+	first = !self->have_source;
+	if (world != NULL) {
+		sync_lights(self, world, space, city_lights);
+	} else if (self->lights->len > 0 || self->have_source) {
+		g_array_set_size(self->lights, 0);
+		self->have_source = FALSE;
+		self->source = NULL;
+		self->gpu_dirty = TRUE;
+	}
+	self->space = space;
+	/* a new space (or another dungeon) starts at its own ambient */
+	snap = first || space != previous_space || self->source != previous_source;
+
+	/* --- 2. ambient (PlayerAmbientLight.UpdateAmbientLight) --- */
+	switch (space) {
+	case LF_SPACE_DUNGEON:
+		dungeon_ambient(self, lf_world_get_scene(world), feet, target);
+		break;
+	case LF_SPACE_INTERIOR:
+		/* lit interiors use the classic levels, interiors without a light
+		 * source DFU's ambient-lit levels (never black) */
+		if (self->lights->len > 0)
+			memcpy(target, night ? p->interior_night : p->interior_day, sizeof(target));
+		else
+			memcpy(target, night ? p->ambient_only_night : p->ambient_only_day, sizeof(target));
+		break;
+	case LF_SPACE_EXTERIOR:
+		/* CalcDaytimeAmbientLight: lerp(night x scale, noon, daylight) */
+		for (k = 0; k < 3; k++)
+			target[k] = (p->exterior_night[k] * (gfloat)night_scale +
+			             (p->exterior_noon[k] - p->exterior_night[k] * (gfloat)night_scale) *
+			             daylight) * p->exposure;
+		break;
+	case LF_SPACE_NONE:
+	default:
+		target[0] = target[1] = target[2] = 1.0f;
+		break;
+	}
+
+	/* ChangeAmbientLight: snap outside dungeons and on entering one,
+	 * fade over FadeDuration when the target moves inside one */
+	if (snap || space != LF_SPACE_DUNGEON || p->fade_seconds <= 0.0f) {
+		memcpy(self->ambient, target, sizeof(self->ambient));
+		memcpy(self->target, target, sizeof(self->target));
+		self->fade_progress = 1.0f;
+	} else {
+		if (memcmp(target, self->target, sizeof(self->target)) != 0) {
+			memcpy(self->fade_from, self->ambient, sizeof(self->fade_from));
+			memcpy(self->target, target, sizeof(self->target));
+			self->fade_progress = 0.0f;
+		}
+		if (self->fade_progress < 1.0f) {
+			self->fade_progress = MIN(self->fade_progress +
+			                          (gfloat)dt / p->fade_seconds, 1.0f);
+			for (k = 0; k < 3; k++)
+				self->ambient[k] = self->fade_from[k] +
+				                   (self->target[k] - self->fade_from[k]) * self->fade_progress;
+		}
+	}
+
+	/* --- 3. sun by day, a faint moon by night (exteriors only) --- */
+	self->sun_on = FALSE;
+	if (space == LF_SPACE_EXTERIOR && clock != NULL && daylight > 0.0f) {
+		lf_world_time_get_sun_direction(clock, self->sun_direction);
+		for (k = 0; k < 3; k++)
+			self->sun_color[k] = p->sun_color[k] * p->sun_intensity * daylight * p->exposure;
+		self->sun_on = TRUE;
+	} else if (space == LF_SPACE_EXTERIOR && night && p->moon_intensity > 0.0f &&
+	           night_scale > 0.0) {
+		gfloat len;
+
+		len = sqrtf(p->moon_direction[0] * p->moon_direction[0] +
+		            p->moon_direction[1] * p->moon_direction[1] +
+		            p->moon_direction[2] * p->moon_direction[2]);
+		for (k = 0; k < 3; k++) {
+			self->sun_direction[k] = p->moon_direction[k] / len;
+			self->sun_color[k] = p->moon_color[k] * p->moon_intensity * (gfloat)night_scale;
+		}
+		self->sun_on = TRUE;
+	}
+
+	/* --- 4. the torch (EnablePlayerTorch) at the eye --- */
+	torch_scale = CLAMP(config_double(self, "enhancements-player-torch-light-scale"), 0.0, 1.0);
+	from_items = FALSE;
+	g_object_get(self->config, "enhancements-player-torch-from-items", &from_items, NULL);
+	self->torch_on = FALSE;
+	self->torch_radius = 0.0f;
+	if (from_items) {
+		gfloat reach;
+
+		reach = light_item_reach(session);
+		if (reach > 0.0f && space != LF_SPACE_NONE) {
+			self->torch_on = TRUE;
+			self->torch_radius = reach * (gfloat)torch_scale;
+			self->torch_intensity = p->torch_intensity * p->torch_item_intensity;
+		}
+	} else {
+		self->torch_on = space == LF_SPACE_DUNGEON || city_lights ||
+		                 (space == LF_SPACE_INTERIOR && self->lights->len == 0);
+		self->torch_radius = LF_LIGHTING_TORCH_RADIUS * (gfloat)torch_scale;
+		self->torch_intensity = p->torch_intensity;
+	}
+	if (self->torch_radius <= 0.0f)
+		self->torch_on = FALSE;
+	for (k = 0; k < 3; k++)
+		self->torch_color[k] = self->torch_on ? p->torch_color[k] : 0.0f;
+	self->torch_position[0] = feet[0];
+	self->torch_position[1] = feet[1] + LF_CAMERA_RIG_EYE_HEIGHT;
+	self->torch_position[2] = feet[2];
 }
+
+/* =========================================================================
+ * Getters
+ * ========================================================================= */
 
 void
 lf_lighting_get_ambient(
@@ -147,7 +890,7 @@ lf_lighting_get_torch(
 	if (rgb != NULL)
 		memcpy(rgb, self->torch_color, sizeof(self->torch_color));
 	if (radius != NULL)
-		*radius = self->torch_radius;
+		*radius = self->torch_on ? self->torch_radius : 0.0f;
 	return self->torch_on;
 }
 
@@ -171,26 +914,166 @@ lf_lighting_get_light(
 	return &g_array_index(self->lights, LfSceneLight, index);
 }
 
-/* M4 contract stub: U4.6 implements it */
+void
+lf_lighting_set_enabled(
+	LfLighting *self,
+	gboolean    enabled
+){
+	g_return_if_fail(LF_IS_LIGHTING(self));
+
+	self->enabled = enabled;
+}
+
+gboolean
+lf_lighting_get_enabled(LfLighting *self)
+{
+	g_return_val_if_fail(LF_IS_LIGHTING(self), FALSE);
+
+	return self->enabled;
+}
+
+/* =========================================================================
+ * Presentation
+ * ========================================================================= */
+
+/* a 0..1 colour as 8-bit channels (alpha opaque) */
+static GrlColor
+to_color(const gfloat *rgb)
+{
+	GrlColor color;
+
+	color.r = (guint8)CLAMP(rgb[0] * 255.0f + 0.5f, 0.0f, 255.0f);
+	color.g = (guint8)CLAMP(rgb[1] * 255.0f + 0.5f, 0.0f, 255.0f);
+	color.b = (guint8)CLAMP(rgb[2] * 255.0f + 0.5f, 0.0f, 255.0f);
+	color.a = 255;
+	return color;
+}
+
+/* re-uploads the point lights (and a fresh torch slot) after a change */
+static void
+upload_lights(LfLighting *self)
+{
+	guint i;
+
+	lrg_light_set_clear_point_lights(self->light_set);
+	self->torch_id = LRG_LIGHT_SET_INVALID_LIGHT;
+	for (i = 0; i < self->lights->len; i++) {
+		const LfSceneLight *light;
+		GrlColor color;
+		guint id;
+
+		light = &g_array_index(self->lights, LfSceneLight, i);
+		if (light->radius <= 0.0f || light->intensity <= 0.0f)
+			continue;
+		color = to_color(light->color);
+		id = lrg_light_set_add_point_light(self->light_set, light->position[0],
+		                                   light->position[1], light->position[2],
+		                                   &color, light->radius);
+		lrg_light_set_set_point_light_intensity(self->light_set, id, light->intensity);
+	}
+	self->gpu_dirty = FALSE;
+}
+
+/* the torch: one point light following the eye */
+static void
+upload_torch(LfLighting *self)
+{
+	GrlColor color;
+
+	if (!self->torch_on) {
+		if (self->torch_id != LRG_LIGHT_SET_INVALID_LIGHT)
+			lrg_light_set_set_point_light_enabled(self->light_set, self->torch_id, FALSE);
+		return;
+	}
+
+	color = to_color(self->torch_color);
+	if (self->torch_id == LRG_LIGHT_SET_INVALID_LIGHT)
+		self->torch_id = lrg_light_set_add_point_light(self->light_set,
+		                                               self->torch_position[0],
+		                                               self->torch_position[1],
+		                                               self->torch_position[2],
+		                                               &color, self->torch_radius);
+	lrg_light_set_set_point_light_position(self->light_set, self->torch_id,
+	                                       self->torch_position[0], self->torch_position[1],
+	                                       self->torch_position[2]);
+	lrg_light_set_set_point_light_color(self->light_set, self->torch_id, &color);
+	lrg_light_set_set_point_light_radius(self->light_set, self->torch_id, self->torch_radius);
+	lrg_light_set_set_point_light_intensity(self->light_set, self->torch_id,
+	                                        self->torch_intensity);
+	lrg_light_set_set_point_light_enabled(self->light_set, self->torch_id, TRUE);
+}
+
 void
 lf_lighting_begin_draw(
 	LfLighting   *self,
 	const gfloat *eye
 ){
+	GrlShader *shader;
+	GrlColor ambient;
+
 	g_return_if_fail(LF_IS_LIGHTING(self));
 	g_return_if_fail(eye != NULL);
+
+	if (!self->enabled || self->drawing)
+		return;
+
+	/* without a context or GLSL 330 there is no shader: stay unlit */
+	if (self->light_set == NULL) {
+		self->light_set = lrg_light_set_new();
+		self->gpu_dirty = TRUE;
+	}
+	shader = lrg_light_set_get_shader(self->light_set);
+	if (shader == NULL)
+		return;
+	self->gpu_used = TRUE;
+
+	if (self->gpu_dirty)
+		upload_lights(self);
+	upload_torch(self);
+
+	ambient = to_color(self->ambient);
+	lrg_light_set_set_ambient(self->light_set, &ambient);
+	if (self->sun_on) {
+		GrlVector3 direction;
+		GrlColor sun;
+
+		direction.x = self->sun_direction[0];
+		direction.y = self->sun_direction[1];
+		direction.z = self->sun_direction[2];
+		sun = to_color(self->sun_color);
+		lrg_light_set_set_directional(self->light_set, &direction, &sun);
+	} else {
+		lrg_light_set_set_directional(self->light_set, NULL, NULL);
+	}
+
+	/* selects the 16 lights nearest the eye and uploads the uniforms */
+	lrg_light_set_apply(self->light_set, eye[0], eye[1], eye[2]);
+
+	draw_shader = shader;
+	lrg_light_set_bind(self->light_set);
+	self->drawing = TRUE;
 }
 
-/* M4 contract stub: U4.6 implements it */
 void
 lf_lighting_end_draw(LfLighting *self)
 {
 	g_return_if_fail(LF_IS_LIGHTING(self));
+
+	if (!self->drawing)
+		return;
+	draw_shader = NULL;
+	lrg_light_set_unbind();
+	self->drawing = FALSE;
 }
 
-/* M4 contract stub: U4.6 implements it */
 void
 lf_lighting_release_gpu(LfLighting *self)
 {
 	g_return_if_fail(LF_IS_LIGHTING(self));
+
+	lf_lighting_end_draw(self);
+	g_clear_object(&self->light_set);
+	self->gpu_used = FALSE;
+	self->gpu_dirty = TRUE;
+	self->torch_id = LRG_LIGHT_SET_INVALID_LIGHT;
 }

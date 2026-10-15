@@ -28,6 +28,7 @@
  */
 
 #include "librefall.h"
+#include "world/lf-lighting-private.h"
 
 #include <libregnum.h>
 
@@ -1240,6 +1241,7 @@ lf_overworld_draw(
 	GHashTableIter iter;
 	gpointer value;
 	GrlVector3 eye;
+	GrlShader *shader;
 
 	g_return_if_fail(LF_IS_OVERWORLD(self));
 	g_return_if_fail(camera_position != NULL);
@@ -1261,8 +1263,15 @@ lf_overworld_draw(
 	update_sky(self);
 	lrg_sky_dome_draw(self->sky, &eye);
 
-	/* 2. terrain (its own floating origin) */
+	/* 2. terrain (its own floating origin), lit while a lighting draws
+	 * (the shader reference is dropped again right away, as for the
+	 * model batches) */
+	shader = lf_lighting_get_draw_shader();
+	if (shader != NULL)
+		lrg_terrain_set_shader(self->terrain, shader);
 	lrg_terrain_draw(self->terrain);
+	if (shader != NULL)
+		lrg_terrain_set_shader(self->terrain, NULL);
 
 	/* 3. pixel scenes, each translated to its anchor */
 	g_hash_table_iter_init(&iter, self->pixels);
