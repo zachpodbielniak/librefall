@@ -34,7 +34,7 @@ lf_overworld_start_at_location(overworld, location, start, &error);
 =blocks= may be =NULL=: locations are then neither flattened nor built.  The caller runs Daggerfall Unity's start-up passes on the data first (=main.c= does: =lf_terrain_dilate_coastal_climate(maps, 2)=, =lf_terrain_smooth_location_neighbourhood(woods, maps, 20)=); the overworld never modifies its inputs.
 
 A start (=StreamingWorld.InitWorld=: game start, teleport, fast travel) drops every loaded pixel, resets the plan so the start pixel is the floating origin and loads that pixel synchronously.  The start position (feet level) is:
-- the built location's start marker (the centre of its block grid, see [[file:locations.org][locations.org]]) lowered by =LF_CAMERA_RIG_EYE_HEIGHT=, placed at map pixel origin + location origin,
+- the built location's start (=lf_scene_get_start()=: the town's own start marker nearest its middle, inside the gate for walled cities, else just outside the south edge; see [[file:locations.org][locations.org]]) lowered by =LF_CAMERA_RIG_EYE_HEIGHT=, placed at map pixel origin + location origin; the player looks north,
 - otherwise the pixel's centre on the terrain.
 
 =lf_overworld_get_start_position()= keeps returning it in current engine space (it follows rebases).

@@ -205,6 +205,76 @@ test_rmb_flats_and_markers(
 	g_assert_nonnull(strstr(error->message, "TEXTURE.505"));
 }
 
+/*
+ * Block-level editor flats (TEXTURE.199) are hidden markers: record 10
+ * starts, record 8 enters, at eye level above the flat's base.  These are
+ * a town's own spawn points (Daggerfall's are inside its gates).
+ */
+static void
+test_rmb_editor_markers(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(LfRmbBlock) block = NULL;
+	g_autoptr(GError) error = NULL;
+	LfBuildOptions options;
+	gfloat pos[3];
+	guint archive;
+	guint i;
+
+	(void)data;
+
+	bytes = lf_tb_rmb_with_markers(1000);
+	block = lf_rmb_block_new_from_bytes(bytes, "TEST.RMB", &error);
+	g_assert_no_error(error);
+	lf_build_options_init(&options);
+	options.ground = FALSE;
+	g_assert_true(lf_location_builder_add_rmb(f->scene, block, 0, 0, &options, &error));
+	g_assert_no_error(error);
+
+	/* only the light and the nature flat are drawn */
+	g_assert_cmpuint(lf_scene_get_flat_count(f->scene), ==, 2);
+	for (i = 0; i < lf_scene_get_flat_count(f->scene); i++) {
+		g_assert_true(lf_scene_get_flat(f->scene, i, &archive, NULL, NULL));
+		g_assert_cmpuint(archive, !=, 199);
+	}
+
+	g_assert_cmpuint(lf_scene_get_marker_count(f->scene, LF_SCENE_MARKER_START), ==, 1);
+	g_assert_cmpuint(lf_scene_get_marker_count(f->scene, LF_SCENE_MARKER_ENTER), ==, 1);
+	g_assert_true(lf_scene_get_marker(f->scene, LF_SCENE_MARKER_START, 0, pos));
+	g_assert_cmpfloat_with_epsilon(pos[0], 300.0f * LF_WORLD_SCALE, EPS);
+	g_assert_cmpfloat_with_epsilon(pos[1], -6.0f * LF_WORLD_SCALE + 1.8f, EPS);
+	g_assert_cmpfloat_with_epsilon(pos[2], -(400.0f + 4096.0f) * LF_WORLD_SCALE, EPS);
+}
+
+/* lf_scene_get_start(): the start marker nearest the middle of the scene */
+static void
+test_scene_start_choice(
+	Fixture       *f,
+	gconstpointer  data
+){
+	const gfloat corner_a[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat corner_b[3] = { 100.0f, 0.0f, -100.0f };
+	const gfloat gate[3] = { 90.0f, 1.8f, -10.0f };
+	const gfloat street[3] = { 45.0f, 1.8f, -60.0f };
+	gfloat pos[3];
+
+	(void)data;
+
+	g_assert_false(lf_scene_get_start(f->scene, pos));
+
+	/* the light markers only span the bounds; flats define them */
+	g_assert_true(lf_scene_add_flat(f->scene, 210, 1, corner_a, NULL));
+	g_assert_true(lf_scene_add_flat(f->scene, 210, 1, corner_b, NULL));
+	lf_scene_add_marker(f->scene, LF_SCENE_MARKER_START, gate);
+	lf_scene_add_marker(f->scene, LF_SCENE_MARKER_START, street);
+
+	g_assert_true(lf_scene_get_start(f->scene, pos));
+	g_assert_cmpfloat_with_epsilon(pos[0], street[0], EPS);
+	g_assert_cmpfloat_with_epsilon(pos[2], street[2], EPS);
+}
+
 static gboolean
 veto_lights(
 	LfHookEvent *event,
@@ -384,6 +454,8 @@ main(
 	ADD("/builders/rmb/model-placement", test_rmb_model_placement);
 	ADD("/builders/rmb/rotation", test_rmb_rotation);
 	ADD("/builders/rmb/flats-and-markers", test_rmb_flats_and_markers);
+	ADD("/builders/rmb/editor-markers", test_rmb_editor_markers);
+	ADD("/builders/scene/start-choice", test_scene_start_choice);
 	ADD("/builders/rmb/spawn-flat-hook", test_spawn_flat_hook);
 	ADD("/builders/rmb/ground", test_rmb_ground);
 	ADD("/builders/rdb/dungeon", test_rdb_dungeon);

@@ -64,12 +64,13 @@ write_part_header(
 	lf_tw_zeros(b, 4 + 12);
 }
 
-GBytes *
-lf_tb_rmb(
-	guint32 model_id,
-	gint32  building_x,
-	gint32  building_z,
-	gint32  building_rotation
+static GBytes *
+build_rmb(
+	guint32  model_id,
+	gint32   building_x,
+	gint32   building_z,
+	gint32   building_rotation,
+	gboolean editor_markers
 ){
 	GByteArray *b;
 	gsize sizes;
@@ -79,7 +80,7 @@ lf_tb_rmb(
 	b = g_byte_array_new();
 	lf_tw_u8(b, 1);     /* buildings */
 	lf_tw_u8(b, 0);     /* misc models */
-	lf_tw_u8(b, 1);     /* misc flats */
+	lf_tw_u8(b, editor_markers ? 3 : 1);     /* misc flats */
 
 	for (i = 0; i < 32; i++) {
 		lf_tw_u32(b, 0);
@@ -109,7 +110,27 @@ lf_tb_rmb(
 	lf_tw_patch_u32(b, sizes, (guint32)(b->len - start));
 
 	write_flat(b, 100, 0, 200, 210, 1);
+	if (editor_markers) {
+		write_flat(b, 300, 0, 400, 199, 10);   /* start marker */
+		write_flat(b, 500, 0, 600, 199, 8);    /* enter marker */
+	}
 	return g_byte_array_free_to_bytes(b);
+}
+
+GBytes *
+lf_tb_rmb(
+	guint32 model_id,
+	gint32  building_x,
+	gint32  building_z,
+	gint32  building_rotation
+){
+	return build_rmb(model_id, building_x, building_z, building_rotation, FALSE);
+}
+
+GBytes *
+lf_tb_rmb_with_markers(guint32 model_id)
+{
+	return build_rmb(model_id, 0, 0, 0, TRUE);
 }
 
 /* RmbBlock3dObjectRecord with an object type and Y rotation */

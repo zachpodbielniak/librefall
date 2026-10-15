@@ -368,6 +368,7 @@ print_scene_stats(
 	LfModelBatch *models;
 	gfloat min[3];
 	gfloat max[3];
+	gfloat start[3];
 
 	models = lf_scene_get_models(scene);
 	lf_scene_get_bounds(scene, min, max);
@@ -382,6 +383,9 @@ print_scene_stats(
 	g_print("  bounds     (%.1f, %.1f, %.1f) - (%.1f, %.1f, %.1f)\n",
 	        (gdouble)min[0], (gdouble)min[1], (gdouble)min[2],
 	        (gdouble)max[0], (gdouble)max[1], (gdouble)max[2]);
+	if (lf_scene_get_start(scene, start))
+		g_print("  start      (%.1f, %.1f, %.1f)\n",
+		        (gdouble)start[0], (gdouble)start[1], (gdouble)start[2]);
 }
 
 /*

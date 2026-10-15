@@ -266,6 +266,25 @@ lf_scene_get_marker(
 );
 
 /**
+ * lf_scene_get_start:
+ * @self: an #LfScene
+ * @position: (out caller-allocates) (array fixed-size=3): eye-level
+ *   start position
+ *
+ * The player start: of all start markers, the one nearest the middle of
+ * the scene's bounds (horizontally).  Towns carry several start markers
+ * in their blocks; the central one is in the streets rather than at an
+ * outlying block.
+ *
+ * Returns: %TRUE when the scene has a start marker
+ */
+gboolean
+lf_scene_get_start(
+	LfScene *self,
+	gfloat  *position
+);
+
+/**
  * lf_scene_get_bounds:
  * @self: an #LfScene
  * @min: (out caller-allocates) (array fixed-size=3): minimum corner

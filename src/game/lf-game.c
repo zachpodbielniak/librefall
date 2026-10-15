@@ -287,22 +287,15 @@ lf_game_window_configure(LrgGameTemplate *template)
 {
 	LfGameWindow *self;
 	LrgGame3DTemplate *t3d;
-	gint width;
-	gint height;
 	gdouble fov;
 
 	self = LF_GAME_WINDOW(template);
 	t3d = LRG_GAME_3D_TEMPLATE(template);
 	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->configure(template);
 
-	g_object_get(self->game->config,
-	             "video-width", &width,
-	             "video-height", &height,
-	             "video-fov", &fov,
-	             NULL);
-
-	lrg_game_template_set_title(template, self->game->title);
-	lrg_game_template_set_window_size(template, width, height);
+	/* title and size are set in lf_game_run(): the standalone host
+	 * creates the window before configure runs */
+	g_object_get(self->game->config, "video-fov", &fov, NULL);
 	lrg_game_3d_template_set_fov(t3d, (gfloat)fov);
 	lrg_game_3d_template_set_near_clip(t3d, LF_GAME_NEAR_CLIP);
 	/* the overworld's far plane reaches the edge of the loaded terrain */
@@ -646,7 +639,7 @@ lf_game_new(
 	self->rig = lf_camera_rig_new(config, hooks);
 
 	/* start markers are eye-level positions; the rig wants the feet */
-	if (lf_scene_get_marker(scene, LF_SCENE_MARKER_START, 0, start))
+	if (lf_scene_get_start(scene, start))
 		start[1] -= LF_CAMERA_RIG_EYE_HEIGHT;
 	else
 		start[0] = start[1] = start[2] = 0.0f;
@@ -691,7 +684,7 @@ lf_game_new_overworld(
 	lf_overworld_get_start_position(overworld, start);
 	lf_camera_rig_set_player_position(self->rig, start);
 
-	/* towns are entered from their south edge: face north (-Z) */
+	/* start looking north (-Z), up the town from its start marker */
 	if (lf_overworld_get_current_location(overworld) != NULL)
 		lf_camera_rig_set_look(self->rig, 180.0f, 0.0f);
 	lf_camera_rig_set_ground_func(self->rig, lf_overworld_ground_func,
@@ -753,6 +746,9 @@ lf_game_run(
 	LfGame  *self,
 	GError **error
 ){
+	g_autofree gchar *title = NULL;
+	gint width;
+	gint height;
 	gchar *argv[2];
 	gint status;
 
@@ -760,6 +756,16 @@ lf_game_run(
 
 	self->window = (LfGameWindow *)g_object_new(LF_TYPE_GAME_WINDOW, NULL);
 	self->window->game = self;
+
+	/* libregnum's standalone host opens the window from these before
+	 * the configure vfunc runs, so they must be set here */
+	g_object_get(self->config,
+	             "video-width", &width,
+	             "video-height", &height,
+	             NULL);
+	title = g_strdup_printf("librefall - %s", self->title);
+	lrg_game_template_set_title(LRG_GAME_TEMPLATE(self->window), title);
+	lrg_game_template_set_window_size(LRG_GAME_TEMPLATE(self->window), width, height);
 
 	/* librefall parsed its own command line already */
 	argv[0] = (gchar *)"librefall";

@@ -426,6 +426,51 @@ lf_scene_get_marker(
 	return FALSE;
 }
 
+gboolean
+lf_scene_get_start(
+	LfScene *self,
+	gfloat  *position
+){
+	gfloat min[3];
+	gfloat max[3];
+	gfloat mid_x;
+	gfloat mid_z;
+	gfloat best;
+	gboolean found;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+	g_return_val_if_fail(position != NULL, FALSE);
+
+	lf_scene_get_bounds(self, min, max);
+	mid_x = (min[0] + max[0]) * 0.5f;
+	mid_z = (min[2] + max[2]) * 0.5f;
+
+	found = FALSE;
+	best = 0.0f;
+	for (i = 0; i < self->markers->len; i++) {
+		Marker *m;
+		gfloat dx;
+		gfloat dz;
+		gfloat d;
+
+		m = &g_array_index(self->markers, Marker, i);
+		if (m->kind != LF_SCENE_MARKER_START)
+			continue;
+		dx = m->position[0] - mid_x;
+		dz = m->position[2] - mid_z;
+		d = dx * dx + dz * dz;
+		if (!found || d < best) {
+			best = d;
+			found = TRUE;
+			position[0] = m->position[0];
+			position[1] = m->position[1];
+			position[2] = m->position[2];
+		}
+	}
+	return found;
+}
+
 void
 lf_scene_get_bounds(
 	LfScene *self,

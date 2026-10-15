@@ -29,6 +29,15 @@ lf_tb_rmb(
 );
 
 /*
+ * lf_tb_rmb_with_markers:
+ * As lf_tb_rmb(@model_id, 0, 0, 0) plus two block-level editor flats:
+ * a start marker (TEXTURE.199 record 10) at (300, 0, 400) and an enter
+ * marker (record 8) at (500, 0, 600).
+ */
+GBytes *
+lf_tb_rmb_with_markers(guint32 model_id);
+
+/*
  * lf_tb_rdb:
  * One root: model reference 0 = @model_id placed at (0, 0, 0) rotated
  * @y_rotation; a start marker flat (TEXTURE.199 record 10) at

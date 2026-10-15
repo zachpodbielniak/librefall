@@ -194,6 +194,13 @@ add_props(
 
 /* --- flats (AddMiscBlockFlats, AddLights, AddExteriorBlockFlats, AddNatureFlats) --- */
 
+/* TEXTURE.199 editor flat records (DFU MaterialReader.GetEditorFlatType) */
+#define EDITOR_START_RECORD (10)
+#define EDITOR_ENTER_RECORD (8)
+
+/* start markers are eye-level points (the game lowers them to the feet) */
+#define START_EYE_HEIGHT (1.8f)
+
 static gboolean
 place_flat(
 	LfScene       *scene,
@@ -236,6 +243,23 @@ add_flats(
 		pos[0] = origin[0] + (gfloat)flats[i].x_pos * LF_WORLD_SCALE;
 		pos[1] = origin[1] + (-(gfloat)flats[i].y_pos + BLOCK_FLATS_OFFSET_Y) * LF_WORLD_SCALE;
 		pos[2] = origin[2] + ((gfloat)flats[i].z_pos + LF_BLOCKS_RMB_DIMENSION) * LF_WORLD_SCALE;
+
+		/* editor flats are hidden markers (DFU: EditorFlatTypes, shown
+		 * only with ShowEditorFlats); record 10 is a start marker and 8
+		 * an enter marker, the town's own spawn points */
+		if (flats[i].texture_archive == LF_CLIMATE_ARCHIVE_EDITOR_FLATS) {
+			gfloat engine[3];
+
+			/* markers are eye-level points, like the fallback start */
+			unity_to_engine(pos, engine);
+			engine[1] += START_EYE_HEIGHT;
+			if (flats[i].texture_record == EDITOR_START_RECORD)
+				lf_scene_add_marker(scene, LF_SCENE_MARKER_START, engine);
+			else if (flats[i].texture_record == EDITOR_ENTER_RECORD)
+				lf_scene_add_marker(scene, LF_SCENE_MARKER_ENTER, engine);
+			continue;
+		}
+
 		if (!place_flat(scene, (guint)flats[i].texture_archive,
 		                (guint)flats[i].texture_record, pos, error))
 			return FALSE;
@@ -482,10 +506,13 @@ lf_location_builder_build(
 	guint x;
 	guint y;
 	gfloat centre[3];
+	guint starts_before;
 
 	g_return_val_if_fail(LF_IS_SCENE(scene), FALSE);
 	g_return_val_if_fail(LF_IS_BLOCKS_FILE(blocks), FALSE);
 	g_return_val_if_fail(location != NULL, FALSE);
+
+	starts_before = lf_scene_get_marker_count(scene, LF_SCENE_MARKER_START);
 
 	width = lf_location_get_width(location);
 	height = lf_location_get_height(location);
@@ -520,16 +547,19 @@ lf_location_builder_build(
 	}
 
 	/*
-	 * Start outside the walls, as DFU's StreamingWorld
-	 * PositionPlayerToLocation does: centred on one edge, a tenth of a
-	 * block beyond it (buildings can touch the block edge).  DFU picks
-	 * the edge at random; librefall always takes the south edge
-	 * (engine +Z, north is -Z) so a start is reproducible.  The grid
-	 * centre used before is inside a building in most towns.
+	 * Towns carry their own start markers (block editor flats 199.10,
+	 * added above); lf_scene_get_start() picks the most central.  Only
+	 * without any does librefall fall back to DFU's
+	 * PositionPlayerToLocation spot: centred on the south edge (engine
+	 * +Z, north is -Z), a tenth of a block outside (buildings can touch
+	 * the block edge).  DFU picks the edge at random; a fixed edge keeps
+	 * starts reproducible.
 	 */
-	centre[0] = (gfloat)width * LF_RMB_SIDE / 2.0f;
-	centre[1] = 1.8f;
-	centre[2] = LF_RMB_SIDE * 0.1f;
-	lf_scene_add_marker(scene, LF_SCENE_MARKER_START, centre);
+	if (lf_scene_get_marker_count(scene, LF_SCENE_MARKER_START) == starts_before) {
+		centre[0] = (gfloat)width * LF_RMB_SIDE / 2.0f;
+		centre[1] = START_EYE_HEIGHT;
+		centre[2] = LF_RMB_SIDE * 0.1f;
+		lf_scene_add_marker(scene, LF_SCENE_MARKER_START, centre);
+	}
 	return TRUE;
 }

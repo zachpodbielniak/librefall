@@ -593,7 +593,7 @@ start_position(
 
 	lf_overworld_get_pixel_scene_origin(self, rec->x, rec->y, origin);
 	if (rec->location_built && rec->scene != NULL &&
-	    lf_scene_get_marker(rec->scene, LF_SCENE_MARKER_START, 0, marker)) {
+	    lf_scene_get_start(rec->scene, marker)) {
 		out[0] = origin[0] + marker[0];
 		out[1] = origin[1] + marker[1] - LF_CAMERA_RIG_EYE_HEIGHT;
 		out[2] = origin[2] + marker[2];
