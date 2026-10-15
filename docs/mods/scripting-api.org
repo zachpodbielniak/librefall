@@ -52,11 +52,11 @@ Arguments are converted by the backend bridge: strings, booleans, integers (as =
 | =lf.event_fields()=               | none                                         | field names, sorted, comma-separated       | |
 | =lf.event_vote(decision)=         | ="allow"=, ="deny"= or ="no-opinion"=        | nothing                                    | decision hooks |
 | =lf.location_info([field])=       | field name, default ="location-name"=        | that field of the last =location-enter= or =dungeon-enter= event, or =nil= before one; ="hook"= gives which of the two | tracked from the moment the API is installed |
-| =lf.teleport(...)=                | -                                            | raises =LF_ERROR_UNSUPPORTED=              | not yet available: needs the player controller and streaming world |
-| =lf.spawn_flat(...)=              | -                                            | raises =LF_ERROR_UNSUPPORTED=              | not yet available: needs runtime flat spawning in a running game |
-| =lf.set_camera_mode(...)=         | -                                            | raises =LF_ERROR_UNSUPPORTED=              | not yet available: needs the camera rig (until then =lf.config_set("camera.mode", ...)= sets the start mode) |
+| =lf.teleport(x, y, z)=           | engine position (numbers)                    | =true=                                   | moves the player's feet; needs a running game |
+| =lf.spawn_flat(archive, record, x, y, z)= | TEXTURE archive 0..511, record 0..255, base position | flat index                     | adds a billboard to the running scene (passes the =spawn-flat= hook) |
+| =lf.set_camera_mode(mode)=       | =free=, =first-person=, =third-person=      | =true=                                   | switches the camera rig (emits =camera-mode-changed=) |
 
-The unavailable functions are registered so scripts can probe for them (=pcall(lf.teleport, ...)= in Lua); they start working when the systems they need land, without an API change.
+The three game calls need a running game, which the API learns from =world-ready= (field =game=).  Called earlier, for example from a mod's entry point, they raise =LF_ERROR_UNSUPPORTED=; connect a =world-ready= handler and call them from there.  Positions are engine units (Daggerfall units / 40, Y up, see [[file:../world/coordinates.org][coordinates.org]]).
 
 * Hook handlers
 

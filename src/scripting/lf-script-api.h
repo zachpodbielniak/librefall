@@ -29,8 +29,9 @@ G_DECLARE_FINAL_TYPE(LfScriptApi, lf_script_api, LF, SCRIPT_API, GObject)
  * Publishes librefall's script API into one libregnum `LrgScripting`
  * context: the flat host functions `lf_on`, `lf_off`, `lf_log`,
  * `lf_config_get`, `lf_config_set`, `lf_version`, `lf_mod_id`,
- * `lf_event_*`, `lf_location_info`, `lf_hooks`, `lf_config` and the not
- * yet available `lf_teleport`, `lf_spawn_flat`, `lf_set_camera_mode`.
+ * `lf_event_*`, `lf_location_info`, `lf_hooks`, `lf_config` and, once
+ * world-ready has fired, `lf_teleport`, `lf_spawn_flat` and
+ * `lf_set_camera_mode`.
  *
  * Lua, Python, PyGObject and Gjs contexts additionally get an `lf`
  * namespace (`lf.on(...)`, `lf.log(...)`); crispy C and native modules

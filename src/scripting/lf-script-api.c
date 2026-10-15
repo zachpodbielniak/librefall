@@ -55,6 +55,7 @@ struct _LfScriptApi {
 	LrgScripting    *scripting;      /* weak pointer: the context owns us */
 	LfScriptFlavor   flavor;
 	LfHookEvent     *last_location;  /* last location/dungeon-enter (owned) */
+	LfGame          *game;           /* weak pointer, from world-ready */
 	GHashTable      *handler_ids;    /* ids lf.on() returned; lf.off() scope */
 	gboolean         installed;
 };
@@ -761,6 +762,27 @@ track_location(
 	return FALSE;
 }
 
+/* remembers the running game (world-ready "game") for teleport, spawn and camera */
+static gboolean
+track_game(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfScriptApi *self;
+	GObject *game;
+
+	self = LF_SCRIPT_API(user_data);
+	game = lf_hook_event_get_object(event, "game");
+	if (game == NULL || !LF_IS_GAME(game) || (LfGame *)game == self->game)
+		return FALSE;
+
+	if (self->game != NULL)
+		g_object_remove_weak_pointer(G_OBJECT(self->game), (gpointer *)&self->game);
+	self->game = (LfGame *)game;
+	g_object_add_weak_pointer(game, (gpointer *)&self->game);
+	return FALSE;
+}
+
 /* =========================================================================
  * Host functions
  * ========================================================================= */
@@ -1258,22 +1280,73 @@ host_location_info(
 }
 
 /*
- * The design's teleport, spawn and camera calls need the player
- * controller, runtime flat spawning and the camera rig, which do not
- * exist yet.  They are registered so scripts can test for them, and fail
- * with LF_ERROR_UNSUPPORTED until those systems land.
+ * teleport, spawn_flat and set_camera_mode act on the running game, which
+ * the API learns from world-ready.  Before that (e.g. in a mod's entry
+ * point) they fail with LF_ERROR_UNSUPPORTED.
  */
-static gboolean
-host_not_available(
+static LfGame *
+require_game(
+	LfScriptApi  *self,
 	const gchar  *name,
-	const gchar  *needs,
 	GError      **error
 ){
-	g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
-	            "%s is not available yet (needs %s)", name, needs);
+	if (self->game == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+		            "%s needs a running game (call it from world-ready or later)", name);
+		return NULL;
+	}
+	return self->game;
+}
+
+/* reads a numeric argument as a double */
+static gboolean
+require_number(
+	const gchar   *name,
+	const GValue  *args,
+	guint          index,
+	gdouble       *out,
+	GError       **error
+){
+	gint64 number;
+
+	if (G_VALUE_HOLDS_DOUBLE(&args[index])) {
+		*out = g_value_get_double(&args[index]);
+		return TRUE;
+	}
+	if (G_VALUE_HOLDS_FLOAT(&args[index])) {
+		*out = (gdouble)g_value_get_float(&args[index]);
+		return TRUE;
+	}
+	if (value_get_int64(&args[index], &number)) {
+		*out = (gdouble)number;
+		return TRUE;
+	}
+	g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+	            "%s: argument %u must be a number", name, index + 1);
 	return FALSE;
 }
 
+/* reads arguments [first, first + 3) as an engine position */
+static gboolean
+require_position(
+	const gchar   *name,
+	const GValue  *args,
+	guint          first,
+	gfloat        *position,
+	GError       **error
+){
+	guint i;
+	gdouble value;
+
+	for (i = 0; i < 3; i++) {
+		if (!require_number(name, args, first + i, &value, error))
+			return FALSE;
+		position[i] = (gfloat)value;
+	}
+	return TRUE;
+}
+
+/* lf.teleport(x, y, z): moves the player's feet to an engine position */
 static gboolean
 host_teleport(
 	LrgScripting  *scripting,
@@ -1283,14 +1356,26 @@ host_teleport(
 	gpointer       user_data,
 	GError       **error
 ){
+	LfScriptApi *self;
+	LfGame *game;
+	gfloat position[3];
+
 	(void)scripting;
-	(void)n_args;
-	(void)args;
-	(void)return_value;
-	(void)user_data;
-	return host_not_available("lf.teleport", "the player controller and streaming world", error);
+	self = LF_SCRIPT_API(user_data);
+	if (!check_arity("lf.teleport", n_args, 3, 3, error) ||
+	    !require_position("lf.teleport", args, 0, position, error))
+		return FALSE;
+	game = require_game(self, "lf.teleport", error);
+	if (game == NULL)
+		return FALSE;
+
+	lf_camera_rig_set_player_position(lf_game_get_rig(game), position);
+	g_value_init(return_value, G_TYPE_BOOLEAN);
+	g_value_set_boolean(return_value, TRUE);
+	return TRUE;
 }
 
+/* lf.spawn_flat(archive, record, x, y, z) -> flat index */
 static gboolean
 host_spawn_flat(
 	LrgScripting  *scripting,
@@ -1300,14 +1385,40 @@ host_spawn_flat(
 	gpointer       user_data,
 	GError       **error
 ){
+	LfScriptApi *self;
+	LfGame *game;
+	LfScene *scene;
+	gint64 archive;
+	gint64 record;
+	gfloat position[3];
+	guint index;
+
 	(void)scripting;
-	(void)n_args;
-	(void)args;
-	(void)return_value;
-	(void)user_data;
-	return host_not_available("lf.spawn_flat", "runtime flat spawning in a running game", error);
+	self = LF_SCRIPT_API(user_data);
+	if (!check_arity("lf.spawn_flat", n_args, 5, 5, error))
+		return FALSE;
+	if (!value_get_int64(&args[0], &archive) || archive < 0 || archive > 511 ||
+	    !value_get_int64(&args[1], &record) || record < 0 || record > 255) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.spawn_flat: archive (0..511) and record (0..255) must be integers");
+		return FALSE;
+	}
+	if (!require_position("lf.spawn_flat", args, 2, position, error))
+		return FALSE;
+	game = require_game(self, "lf.spawn_flat", error);
+	if (game == NULL)
+		return FALSE;
+
+	scene = lf_game_get_scene(game);
+	index = lf_scene_get_flat_count(scene);
+	if (!lf_scene_add_flat(scene, (guint)archive, (guint)record, position, error))
+		return FALSE;
+	g_value_init(return_value, G_TYPE_INT64);
+	g_value_set_int64(return_value, (gint64)index);
+	return TRUE;
 }
 
+/* lf.set_camera_mode("free" | "first-person" | "third-person") */
 static gboolean
 host_set_camera_mode(
 	LrgScripting  *scripting,
@@ -1317,12 +1428,32 @@ host_set_camera_mode(
 	gpointer       user_data,
 	GError       **error
 ){
+	LfScriptApi *self;
+	LfGame *game;
+	const gchar *nick;
+	gint mode;
+
 	(void)scripting;
-	(void)n_args;
-	(void)args;
-	(void)return_value;
-	(void)user_data;
-	return host_not_available("lf.set_camera_mode", "the camera rig", error);
+	self = LF_SCRIPT_API(user_data);
+	if (!check_arity("lf.set_camera_mode", n_args, 1, 1, error))
+		return FALSE;
+	nick = require_string("lf.set_camera_mode", args, 0, error);
+	if (nick == NULL)
+		return FALSE;
+	if (!lf_enum_from_nick(LF_TYPE_CAMERA_MODE, nick, &mode)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.set_camera_mode: unknown mode '%s' "
+		            "(free, first-person, third-person)", nick);
+		return FALSE;
+	}
+	game = require_game(self, "lf.set_camera_mode", error);
+	if (game == NULL)
+		return FALSE;
+
+	lf_camera_rig_set_mode(lf_game_get_rig(game), (LfCameraMode)mode);
+	g_value_init(return_value, G_TYPE_BOOLEAN);
+	g_value_set_boolean(return_value, TRUE);
+	return TRUE;
 }
 
 typedef struct {
@@ -1511,6 +1642,10 @@ lf_script_api_dispose(GObject *object)
 		self->scripting = NULL;
 	}
 	g_clear_object(&self->last_location);
+	if (self->game != NULL) {
+		g_object_remove_weak_pointer(G_OBJECT(self->game), (gpointer *)&self->game);
+		self->game = NULL;
+	}
 
 	G_OBJECT_CLASS(lf_script_api_parent_class)->dispose(object);
 }
@@ -1543,6 +1678,7 @@ static void
 lf_script_api_init(LfScriptApi *self)
 {
 	self->flavor = LF_SCRIPT_FLAVOR_SCALAR;
+	self->game = NULL;
 	self->handler_ids = g_hash_table_new(g_direct_hash, g_direct_equal);
 }
 
@@ -1620,6 +1756,9 @@ lf_script_api_install(
 	                         LF_HOOK_PRIORITY_EARLY);
 	lf_hook_bus_connect_full(self->hooks, LF_HOOK_DUNGEON_ENTER, self->owner,
 	                         track_location, g_object_ref(self), g_object_unref,
+	                         LF_HOOK_PRIORITY_EARLY);
+	lf_hook_bus_connect_full(self->hooks, LF_HOOK_WORLD_READY, self->owner,
+	                         track_game, g_object_ref(self), g_object_unref,
 	                         LF_HOOK_PRIORITY_EARLY);
 	return TRUE;
 }

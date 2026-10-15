@@ -99,6 +99,7 @@ lf_world_state_enter(LrgGameState *state)
 
 	ready = lf_hook_event_new(LF_HOOK_WORLD_READY);
 	lf_hook_event_set_string(ready, "title", self->game->title);
+	lf_hook_event_set_object(ready, "game", G_OBJECT(self->game));
 	lf_hook_bus_emit(self->game->hooks, ready);
 }
 

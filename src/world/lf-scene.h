@@ -299,7 +299,9 @@ lf_scene_update(
  * @error: return location for a #GError
  *
  * Uploads geometry and every billboard frame texture.  Missing
- * billboard textures are warnings; the flat is hidden.
+ * billboard textures are warnings; the flat is hidden.  Flats added
+ * afterwards (from the game thread, with the window open) get their
+ * textures immediately; calling this again uploads only what is new.
  *
  * Returns: %TRUE when the model geometry uploaded
  */

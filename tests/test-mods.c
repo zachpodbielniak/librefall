@@ -17,6 +17,8 @@
 
 #include <string.h>
 
+#include "fixtures/lf-test-data.h"
+
 typedef struct {
 	LfConfig  *config;
 	LfHookBus *hooks;
@@ -784,6 +786,108 @@ test_pygobject_api(
 #endif
 }
 
+/* --- game calls: teleport, spawn_flat, set_camera_mode --- */
+
+static const gchar lua_game_mod[] =
+	"before_ok = pcall(lf.set_camera_mode, 'free')\n"
+	"lf.on('world-ready', 'on_ready')\n"
+	"function on_ready(ev)\n"
+	"  cam_ok = lf.set_camera_mode('third-person')\n"
+	"  bad_mode_ok = pcall(lf.set_camera_mode, 'sideways')\n"
+	"  tp_ok = lf.teleport(1, 2.5, -3)\n"
+	"  bad_tp_ok = pcall(lf.teleport, 'Daggerfall')\n"
+	"  flat = lf.spawn_flat(504, 0, 4, 5, 6)\n"
+	"end\n";
+
+static gboolean
+lua_global_bool(
+	LrgScripting *scripting,
+	const gchar  *name
+){
+	GValue value = G_VALUE_INIT;
+	gboolean result;
+
+	g_assert_true(lrg_scripting_get_global(scripting, name, &value, NULL));
+	result = g_value_get_boolean(&value);
+	g_value_unset(&value);
+	return result;
+}
+
+static void
+test_game_calls(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *user = NULL;
+	g_autofree gchar *root = NULL;
+	g_autofree gchar *arena2 = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	g_autoptr(LfScene) scene = NULL;
+	g_autoptr(LfGame) game = NULL;
+	g_autoptr(LfHookEvent) ready = NULL;
+	LrgScripting *scripting;
+	GValue value = G_VALUE_INIT;
+	gfloat p[3];
+	guint archive;
+
+	(void)data;
+	if (!lrg_scripting_manager_is_available(lrg_scripting_manager_get_default(),
+	                                        LRG_SCRIPT_LANGUAGE_LUA)) {
+		g_test_skip("the lua scripting backend is not built into libregnum");
+		return;
+	}
+
+	user = mods_dir();
+	write_mod(user, "game-calls", "id: game-calls\nversion: 0.1.0\ntype: script\n"
+	          "entry_point: main.lua\n", "main.lua", lua_game_mod);
+	lf_mod_host_discover(f->host, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_mod_host_load_all(f->host, &error));
+	g_assert_no_error(error);
+	scripting = LRG_SCRIPTING(lf_mod_host_get_scripting(f->host, "game-calls"));
+
+	/* without a running game the calls fail cleanly */
+	g_assert_false(lua_global_bool(scripting, "before_ok"));
+
+	root = g_dir_make_tmp("lf-mods-game-XXXXXX", &error);
+	g_assert_no_error(error);
+	arena2 = lf_td_make_arena2(root);
+	vfs = lf_vfs_new(arena2);
+	assets = lf_assets_new(vfs, f->hooks);
+	scene = lf_scene_new(assets, f->hooks);
+	game = lf_game_new(f->config, f->hooks, scene, "Mods");
+
+	/* what LfGame's world state emits once the scene is up */
+	ready = lf_hook_event_new(LF_HOOK_WORLD_READY);
+	lf_hook_event_set_string(ready, "title", "Mods");
+	lf_hook_event_set_object(ready, "game", G_OBJECT(game));
+	lf_hook_bus_emit(f->hooks, ready);
+
+	g_assert_true(lua_global_bool(scripting, "cam_ok"));
+	g_assert_false(lua_global_bool(scripting, "bad_mode_ok"));
+	g_assert_cmpint(lf_camera_rig_get_mode(lf_game_get_rig(game)), ==, LF_CAMERA_MODE_THIRD_PERSON);
+
+	g_assert_true(lua_global_bool(scripting, "tp_ok"));
+	g_assert_false(lua_global_bool(scripting, "bad_tp_ok"));
+	lf_camera_rig_get_player_position(lf_game_get_rig(game), p);
+	g_assert_cmpfloat_with_epsilon(p[0], 1.0f, 1e-5f);
+	g_assert_cmpfloat_with_epsilon(p[1], 2.5f, 1e-5f);
+	g_assert_cmpfloat_with_epsilon(p[2], -3.0f, 1e-5f);
+
+	g_assert_true(lrg_scripting_get_global(scripting, "flat", &value, NULL));
+	g_assert_cmpint((gint)g_value_get_int64(&value), ==, 0);
+	g_value_unset(&value);
+	g_assert_cmpuint(lf_scene_get_flat_count(scene), ==, 1);
+	g_assert_true(lf_scene_get_flat(scene, 0, &archive, NULL, NULL));
+	g_assert_cmpuint(archive, ==, 504);
+
+	g_assert_true(lf_mod_host_unload_mod(f->host, "game-calls"));
+	g_assert_cmpuint(lf_hook_bus_get_handler_count(f->hooks, LF_HOOK_WORLD_READY), ==, 0);
+	lf_td_rm_rf(root);
+}
+
 gint
 main(
 	gint    argc,
@@ -811,6 +915,8 @@ main(
 		path = g_strdup_printf("/mods/backend/%s", backends[i].name);
 		g_test_add(path, Fixture, &backends[i], fixture_setup, test_backend, fixture_teardown);
 	}
+	g_test_add("/mods/api/game-calls", Fixture, NULL,
+	           fixture_setup, test_game_calls, fixture_teardown);
 	g_test_add("/mods/api/pygobject", Fixture, NULL,
 	           fixture_setup, test_pygobject_api, fixture_teardown);
 

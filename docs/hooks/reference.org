@@ -14,7 +14,7 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =startup=             | broadcast  | before the first frame                             | none                                                        | emitted           |
 | =arena2-mounted=      | broadcast  | Daggerfall data resolved                           | =path= (string), =source= (install source nick)             | emitted           |
 | =mods-loaded=         | broadcast  | all enabled mods loaded (also with =--no-mods=)    | =count= (int, loaded mods)                                  | emitted           |
-| =world-ready=         | broadcast  | first view finished building                       | =title=                                                     | emitted |
+| =world-ready=         | broadcast  | first view finished building                       | =title=, =game= (=LfGame= object)                           | emitted |
 | =pre-update=          | broadcast  | start of each frame's simulation                   | =delta= (double, seconds)                                   | emitted |
 | =post-update=         | broadcast  | end of each frame's simulation                     | =delta=                                                     | emitted |
 | =pre-draw=            | broadcast  | before the world is drawn                          | none                                                        | emitted |

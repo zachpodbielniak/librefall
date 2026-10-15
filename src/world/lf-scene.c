@@ -59,6 +59,8 @@ struct _LfScene {
 	GHashTable        *first_frame; /* (archive << 8 | record) -> first material + 1 */
 	gfloat             anim_time;
 	guint              anim_step;
+	guint              textures_uploaded; /* materials with a GPU texture */
+	gboolean           uploaded;          /* lf_scene_upload() succeeded */
 };
 
 G_DEFINE_FINAL_TYPE(LfScene, lf_scene, G_TYPE_OBJECT)
@@ -109,6 +111,8 @@ lf_scene_init(LfScene *self)
 	self->markers = g_array_new(FALSE, FALSE, sizeof(Marker));
 	self->materials = g_array_new(FALSE, FALSE, sizeof(FlatMaterial));
 	self->first_frame = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->textures_uploaded = 0;
+	self->uploaded = FALSE;
 }
 
 LfScene *
@@ -177,6 +181,8 @@ materials_for(
 	return first;
 }
 
+static void upload_flat_textures(LfScene *self);
+
 static gboolean
 add_flat(
 	LfScene       *self,
@@ -242,6 +248,10 @@ add_flat(
 	flat.billboard = lrg_billboard_batch_add(self->billboards, flat.first_material,
 	                                         &pos, width, height);
 	g_array_append_val(self->flats, flat);
+
+	/* flats spawned while the game runs need their textures right away */
+	if (self->uploaded)
+		upload_flat_textures(self);
 	return TRUE;
 }
 
@@ -495,16 +505,17 @@ lf_scene_update(
 	}
 }
 
-gboolean
-lf_scene_upload(
-	LfScene  *self,
-	GError  **error
-){
+/*
+ * upload_flat_textures:
+ * Gives every flat material that has none yet its GPU texture.  A
+ * missing texture is logged and leaves that material untextured.
+ */
+static void
+upload_flat_textures(LfScene *self)
+{
 	guint m;
 
-	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
-
-	for (m = 0; m < self->materials->len; m++) {
+	for (m = self->textures_uploaded; m < self->materials->len; m++) {
 		FlatMaterial *fm;
 		GrlTexture *texture;
 		g_autoptr(GError) tex_error = NULL;
@@ -519,8 +530,23 @@ lf_scene_upload(
 		}
 		lrg_billboard_batch_set_material_texture(self->billboards, m, texture);
 	}
+	self->textures_uploaded = self->materials->len;
+}
 
-	return lf_model_batch_upload(self->models, error);
+gboolean
+lf_scene_upload(
+	LfScene  *self,
+	GError  **error
+){
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+
+	upload_flat_textures(self);
+	if (self->uploaded)
+		return TRUE;
+	if (!lf_model_batch_upload(self->models, error))
+		return FALSE;
+	self->uploaded = TRUE;
+	return TRUE;
 }
 
 void
