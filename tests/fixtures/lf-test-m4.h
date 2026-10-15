@@ -62,6 +62,41 @@ lf_tm4_hmi(
 GBytes *
 lf_tm4_midi_bsa(void);
 
+/* --- MIDI.BSA block (U4.4 / U4.5, m4-music) --- */
+
+/*
+ * lf_tm4_hmi_once:
+ * As lf_tm4_hmi() without the loop events: a song that plays once
+ * (its notes 30 ticks apart at 120 ticks per beat).
+ */
+GBytes *
+lf_tm4_hmi_once(
+	guint notes,
+	guint program
+);
+
+/*
+ * lf_tm4_midi_bsa_named:
+ * A MIDI.BSA of @n songs with the record names @names (e.g. the names
+ * data/tables/music.yaml lists); song i has 4 + i notes; @looped picks
+ * lf_tm4_hmi() or lf_tm4_hmi_once().
+ */
+GBytes *
+lf_tm4_midi_bsa_named(
+	guint               n,
+	const gchar * const *names,
+	gboolean            looped
+);
+
+/*
+ * lf_tm4_sf2:
+ * A minimal SoundFont 2 bank: one preset (bank 0, program 0) playing a
+ * looped 100 Hz sine sample with root key 60, so every General MIDI
+ * program and the drum channel fall back to it.  Invented data.
+ */
+GBytes *
+lf_tm4_sf2(void);
+
 /*
  * lf_tm4_vid:
  * A LF_TM4_VID_WIDTH x LF_TM4_VID_HEIGHT VID of LF_TM4_VID_FRAMES key

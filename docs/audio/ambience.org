@@ -1,0 +1,47 @@
+#+title: Ambient sounds
+#+description: LfAmbience: random dungeon drips and groans, birds by day, crickets at night, thunder and rain with the weather, graveyard calls, requested through the session's sound signal
+#+authors: Zach Podbielniak
+#+categories: librefall audio ambience m4
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfAmbience= (=src/audio/lf-ambience.c=) ports Daggerfall Unity's =AmbientEffectsPlayer= and the preset choice of its =WeatherManager.SetAmbientEffects=.  The session owns one (=lf_session_get_ambience()=) and calls =lf_ambience_update()= every tick after the song manager.  It is GPU- and audio-free: a sound is a request through =lf_session_play_sound()= (=LfSession::sound=), which the windowed game's =LfSfx= plays (see [[file:sound-effects.org][sound-effects.org]]); headless runs emit the same requests.  Every random decision draws from the session's =LfRandom=.
+
+* Presets
+
+=lf_ambience_select_preset()=:
+
+| Where / when | Preset | One-shots (DAGGER.SND clips, DFU =SoundClips=) |
+|--------------+--------+-----------------------------------------------|
+| a dungeon | =dungeon= | drips short and long, wind moans (and deep), door open and close, grinding, strumming, three wind blows, a monster roar, gold pieces, a bird call (63 .. 76) |
+| outside, raining (weather, M8) | =rain= | the rain loop clip (389) |
+| outside, a thunderstorm (M8) | =storm= | lightning short, lightning with thunder, thunder roll (348 .. 350) |
+| outside by day | =sunny-day= | two bird calls (437, 438) |
+| outside at night | =clear-night= | the crickets clip (6) |
+| building interiors, no space yet | =none= | - |
+
+Until the weather system exists the exterior presets are =sunny-day= and =clear-night= only.
+
+* Timing and placement
+
+- When the preset changes a new wait is drawn: whole seconds in [=LF_AMBIENCE_MIN_INTERVAL=, =LF_AMBIENCE_MAX_INTERVAL=) = [4, 35) (=AmbientEffectsPlayer.StartWaiting=, =System.Random.Next (4, 35)=).  When it runs out one clip of the preset is drawn uniformly, requested, and the next wait is drawn.
+- *Somewhere around* (=PlaySomewhereAround=): a direction uniform on the unit sphere and a distance with a uniform square, from the player's eyes (=LF_CAMERA_RIG_EYE_HEIGHT= above the feet), volume 1 (=audio.sfx-volume= applies in =LfSfx=).  Dungeon, bird, cricket and graveyard clips are placed so.
+- Rain and thunder are flat (non-positional): DFU plays thunder "on the horizon" 3000 units away with a 3000-unit full-volume radius, which is a flat sound in effect.
+- *Castles* (=doNotPlayInCastle=): in a dungeon whose current block is a castle block (the song manager's =castle= environment, see [[file:music.org][music.org]]) the dungeon clips are skipped; the waits go on.
+- *Graveyards* (=PlayCemeteryEffects=): outside, while the song manager places the player in a graveyard's rectangle (=graveyard= environment), a second timer of [1, 80) seconds plays a distant howl or (twice as likely) a creepy bird call somewhere around, independent of the preset.
+
+=lf_ambience_get_preset()= is the preset of the last update, =lf_ambience_get_played_count()= the clips requested so far (scripts: =lf.music.ambient_preset()=, =lf.music.ambient_played()=).
+
+* Deviations from Daggerfall Unity
+
+- DFU's =rain= and =clear-night= presets play a looping source (rain, crickets) and no one-shots.  =LfSfx= plays one-shot voices only, so librefall requests the loop clip as a one-shot at each wait instead; a looping voice can replace it once the presentation has one.
+- DFU places "somewhere around" sounds 10 to 20 m away with a 13 m full-volume radius.  =LfSfx= attenuates every positional sound linearly from 1 m to =LF_SFX_MAX_DISTANCE= (30 m), which would make those sounds faint, so they are placed 4 to 8 m away, where the attenuation keeps them about as loud as DFU's.
+- Not ported: the water sounds at a dungeon block's water level and underwater bubbles (no water level in the scene yet), the lightning flashes, the muting during videos (the intro plays before the session exists).
+
+* Tests
+
+- =tests/test-music.c= (hermetic): presets before a game, outside by day and night, in a building; in the synthetic dungeon 120 s give between 3 and 31 dungeon clips, all positional, the last one 4 to 8 m from the player's eyes when requested; a building stays silent for 60 s.
+- =make test-arena2=: Privateer's Hold has the =dungeon= preset and requests clips within 40 s.

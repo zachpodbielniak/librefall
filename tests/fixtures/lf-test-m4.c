@@ -12,6 +12,7 @@
 #include "fixtures/lf-test-m4.h"
 #include "fixtures/lf-test-writer.h"
 
+#include <math.h>
 #include <string.h>
 
 gchar *
@@ -129,6 +130,212 @@ lf_tm4_midi_bsa(void)
 		g_bytes_unref(records[i]);
 	}
 	return bsa;
+}
+
+/* --- MIDI.BSA block (U4.4 / U4.5, m4-music) --- */
+
+GBytes *
+lf_tm4_hmi_once(
+	guint notes,
+	guint program
+){
+	GByteArray *t;
+	GBytes *tracks[1];
+	GBytes *song;
+	const guint8 eot[] = { 0xFF, 0x2F, 0x00 };
+	guint i;
+
+	t = g_byte_array_new();
+	lf_tw_vlq(t, 0);
+	lf_tw_u8(t, 0xC0);
+	lf_tw_u8(t, (guint8)(program & 0x7f));
+	for (i = 0; i < notes; i++) {
+		/* HMI notes carry their length after the velocity */
+		lf_tw_vlq(t, i == 0 ? 0 : 30);
+		lf_tw_u8(t, 0x90);
+		lf_tw_u8(t, (guint8)(60 + (i % 12)));
+		lf_tw_u8(t, 100);
+		lf_tw_vlq(t, 30);
+	}
+	lf_tw_vlq(t, 30);
+	lf_tw_bytes(t, eot, sizeof(eot));
+
+	tracks[0] = g_byte_array_free_to_bytes(t);
+	song = lf_tw_hmi_song(120, 1, tracks);
+	g_bytes_unref(tracks[0]);
+	return song;
+}
+
+GBytes *
+lf_tm4_midi_bsa_named(
+	guint                n,
+	const gchar * const *names,
+	gboolean             looped
+){
+	GPtrArray *records;
+	GBytes *bsa;
+	guint i;
+
+	records = g_ptr_array_new_with_free_func((GDestroyNotify)g_bytes_unref);
+	for (i = 0; i < n; i++)
+		g_ptr_array_add(records, looped ? lf_tm4_hmi(4 + i, 0) : lf_tm4_hmi_once(4 + i, 0));
+	bsa = lf_tw_bsa_names(n, names, (GBytes * const *)records->pdata);
+	g_ptr_array_unref(records);
+	return bsa;
+}
+
+/* SoundFont 2 writer: little-endian fields, RIFF chunks with patched sizes */
+static void
+sf2_u16(
+	GByteArray *b,
+	guint       v
+){
+	guint8 bytes[2];
+
+	bytes[0] = (guint8)(v & 0xff);
+	bytes[1] = (guint8)((v >> 8) & 0xff);
+	g_byte_array_append(b, bytes, 2);
+}
+
+static void
+sf2_u32(
+	GByteArray *b,
+	guint32     v
+){
+	sf2_u16(b, v & 0xffff);
+	sf2_u16(b, (v >> 16) & 0xffff);
+}
+
+static void
+sf2_name(
+	GByteArray  *b,
+	const gchar *name,
+	guint        size
+){
+	guint8 field[20];
+
+	memset(field, 0, sizeof(field));
+	memcpy(field, name, MIN(strlen(name), (gsize)size));
+	g_byte_array_append(b, field, size);
+}
+
+/* starts a chunk; returns where its size goes */
+static guint
+sf2_begin(
+	GByteArray  *b,
+	const gchar *id,
+	const gchar *list_type
+){
+	guint at;
+
+	g_byte_array_append(b, (const guint8 *)id, 4);
+	at = b->len;
+	sf2_u32(b, 0);
+	if (list_type != NULL)
+		g_byte_array_append(b, (const guint8 *)list_type, 4);
+	return at;
+}
+
+static void
+sf2_end(
+	GByteArray *b,
+	guint       at
+){
+	guint32 size;
+
+	size = (guint32)(b->len - at - 4);
+	b->data[at] = (guint8)(size & 0xff);
+	b->data[at + 1] = (guint8)((size >> 8) & 0xff);
+	b->data[at + 2] = (guint8)((size >> 16) & 0xff);
+	b->data[at + 3] = (guint8)((size >> 24) & 0xff);
+}
+
+GBytes *
+lf_tm4_sf2(void)
+{
+	GByteArray *b;
+	guint riff;
+	guint list;
+	guint sub;
+	guint i;
+	const guint32 period = 441;          /* 100 Hz at 44100 Hz */
+	const guint32 n_samples = 441 * 10;
+
+	b = g_byte_array_new();
+	riff = sf2_begin(b, "RIFF", "sfbk");
+
+	list = sf2_begin(b, "LIST", "INFO");
+	sub = sf2_begin(b, "ifil", NULL);
+	sf2_u16(b, 2);
+	sf2_u16(b, 1);
+	sf2_end(b, sub);
+	sf2_end(b, list);
+
+	/* the sine, then the 46 zero samples SoundFont 2 asks for */
+	list = sf2_begin(b, "LIST", "sdta");
+	sub = sf2_begin(b, "smpl", NULL);
+	for (i = 0; i < n_samples; i++) {
+		gdouble v;
+
+		v = sin(2.0 * G_PI * (gdouble)(i % period) / (gdouble)period);
+		sf2_u16(b, (guint)(guint16)(gint16)(v * 26000.0));
+	}
+	for (i = 0; i < 46; i++)
+		sf2_u16(b, 0);
+	sf2_end(b, sub);
+	sf2_end(b, list);
+
+	list = sf2_begin(b, "LIST", "pdta");
+	sub = sf2_begin(b, "phdr", NULL);
+	sf2_name(b, "Sine", 20); sf2_u16(b, 0); sf2_u16(b, 0); sf2_u16(b, 0);
+	sf2_u32(b, 0); sf2_u32(b, 0); sf2_u32(b, 0);
+	sf2_name(b, "EOP", 20); sf2_u16(b, 0); sf2_u16(b, 0); sf2_u16(b, 1);
+	sf2_u32(b, 0); sf2_u32(b, 0); sf2_u32(b, 0);
+	sf2_end(b, sub);
+	sub = sf2_begin(b, "pbag", NULL);
+	sf2_u16(b, 0); sf2_u16(b, 0);
+	sf2_u16(b, 1); sf2_u16(b, 0);
+	sf2_end(b, sub);
+	sub = sf2_begin(b, "pmod", NULL);
+	for (i = 0; i < 5; i++)
+		sf2_u16(b, 0);
+	sf2_end(b, sub);
+	sub = sf2_begin(b, "pgen", NULL);
+	sf2_u16(b, 41); sf2_u16(b, 0);       /* instrument 0 */
+	sf2_u16(b, 0); sf2_u16(b, 0);
+	sf2_end(b, sub);
+	sub = sf2_begin(b, "inst", NULL);
+	sf2_name(b, "SineInst", 20); sf2_u16(b, 0);
+	sf2_name(b, "EOI", 20); sf2_u16(b, 1);
+	sf2_end(b, sub);
+	sub = sf2_begin(b, "ibag", NULL);
+	sf2_u16(b, 0); sf2_u16(b, 0);
+	sf2_u16(b, 2); sf2_u16(b, 0);
+	sf2_end(b, sub);
+	sub = sf2_begin(b, "imod", NULL);
+	for (i = 0; i < 5; i++)
+		sf2_u16(b, 0);
+	sf2_end(b, sub);
+	sub = sf2_begin(b, "igen", NULL);
+	sf2_u16(b, 54); sf2_u16(b, 1);       /* loop the sample */
+	sf2_u16(b, 53); sf2_u16(b, 0);       /* sample 0 */
+	sf2_u16(b, 0); sf2_u16(b, 0);
+	sf2_end(b, sub);
+	sub = sf2_begin(b, "shdr", NULL);
+	sf2_name(b, "Sine", 20);
+	sf2_u32(b, 0); sf2_u32(b, n_samples); sf2_u32(b, 0); sf2_u32(b, n_samples);
+	sf2_u32(b, 44100);
+	g_byte_array_append(b, (const guint8 *)"\x3c\x00", 2);
+	sf2_u16(b, 0); sf2_u16(b, 1);
+	sf2_name(b, "EOS", 20);
+	for (i = 0; i < 5; i++)
+		sf2_u32(b, 0);
+	sf2_u16(b, 0); sf2_u16(b, 0); sf2_u16(b, 0);
+	sf2_end(b, sub);
+	sf2_end(b, list);
+
+	sf2_end(b, riff);
+	return g_byte_array_free_to_bytes(b);
 }
 
 GBytes *

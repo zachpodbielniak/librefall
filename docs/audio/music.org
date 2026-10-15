@@ -1,0 +1,135 @@
+#+title: Music
+#+description: The song manager (LfMusic) choosing MIDI.BSA songs by place, time and weather, and the player (LfMusicPlayer) synthesizing them through a SoundFont with libregnum's LrgMidiSynth
+#+authors: Zach Podbielniak
+#+categories: librefall audio music m4
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daggerfall's music is 131 HMI songs in =MIDI.BSA=, written for the sound cards of 1996: a General MIDI set and an FM (OPL) set.  librefall plays them like Daggerfall Unity does: a *song manager* decides which song fits where the player is, and a *player* synthesizes it.
+
+| Layer | Type | Runs | Source |
+|-------+------+------+--------|
+| decision | =LfMusic= (=src/audio/lf-music.c=) | every tick of the session, headless | DFU =SongManager= |
+| data | =data/tables/music.yaml= | built in | DFU =SongManager= lists, =SongFiles= |
+| conversion | =LfMidiBsa=, =lf_hmi_to_smf()= (=src/formats/=) | when a song starts | librefall's own HMI reader |
+| sound | =LfMusicPlayer= (=src/audio/lf-music-player.c=) | every presented frame, windowed | DFU =DaggerfallSongPlayer= (role only) |
+| synthesis | =LrgMidiSynth= (libregnum) | the player's stream | vendored TinySoundFont / TinyMidiLoader |
+
+#+begin_example
+ LfSession tick ──▶ lf_music_update()  (every LF_MUSIC_CHECK_INTERVAL = 1 s)
+                      │ environment (space, building, faction, location rect, castle block)
+                      │ weather (sunny until M8) + day/night (LfWorldTime)
+                      │ lf_music_select_playlist()  ──▶ music.yaml list
+                      │ new list / new day / new location: a song from LfRandom
+                      ▼
+               music-changed hook ──▶ LfMusic::song-changed
+                                              │ (windowed only)
+                                              ▼
+                                      LfMusicPlayer ── MIDI.BSA ── lf_midi_bsa_get_smf()
+                                              │                     (HMI -> SMF, loopStart/loopEnd)
+                                              ▼
+                                      LrgMidiSynth (SoundFont) ── graylib audio stream
+                                              │ a song that does not loop ended
+                                              ▼
+                                      lf_music_song_finished() ──▶ next song
+#+end_example
+
+* The song manager (LfMusic)
+
+The session owns one =LfMusic= (=lf_session_get_music()=) and calls =lf_music_update()= every tick after the progression.  Nothing in it touches audio, so headless runs, scripts and tests see exactly the decisions a windowed game makes.
+
+** Environment (SongManager.UpdatePlayerMusicEnvironment)
+
+=lf_music_get_environment()= reads the session:
+
+| Where | Environment |
+|-------+-------------|
+| no space yet | =wilderness= (and the playlist is =none=) |
+| outside, inside a location's rectangle: dungeon keep, labyrinth, ruin, coven, poor home | =dungeon-exterior= |
+| outside, inside a graveyard's rectangle | =graveyard= |
+| outside, inside a town, hamlet, village, farm, wealthy home, tavern or temple location | =city= |
+| outside anywhere else | =wilderness= |
+| a dungeon, in a castle block | =castle= |
+| a dungeon elsewhere | =dungeon-interior= |
+| a shop (alchemist, armorer, bank, bookseller, clothing, furniture, gem, general store, library, pawn shop, weapon smith) | =shop= |
+| a tavern | =tavern= |
+| a palace | =palace= |
+| a guild hall of the Mages Guild (faction 40) | =mages-guild=, other guild halls =interior= |
+| a temple owned by the Fighters Guild (faction 41; Hammerfell's guild halls) | =fighter-trainers= |
+| a temple of a good / neutral / bad god (temple or god faction) | =temple-good= / =temple-neutral= / =temple-bad= |
+| any other building | =interior= |
+
+- *Location rectangle* (=PlayerGPS.CalculateWorldLocationRect=): the location's block grid, =width= x =height= RMB blocks of =LF_RMB_SIDE= (102.4 m) from its block (0, 0) origin, which is where the overworld placed the pixel's scene (=lf_overworld_get_pixel_scene_origin()=); blocks grow east (+X) and north (-Z).  A new game's fallback start marker lies a tenth of a block south of the grid, so the player starts in the wilderness and enters the town by walking north.
+- *Building faction*: the building data of the RMB block header (=LfRmbBuildingData.faction_id=, DFU =BuildingDirectory= -> =PlayerEnterExit.FactionID=).  The block is decoded once per interior (cached on the =LfMusic= by space key).
+- *Temples*: =music.yaml= lists the eight temples of DFU's =templeFactions= with their gods' factions (=godFactions=) and alignments (=templeAlignments=: Arkay, Mara and Dibella good; Akatosh and Kynareth neutral; Z'en, Julianos and Stendarr bad, as DFU has them).  A temple whose faction is not listed plays the interior list (DFU kept the previous environment, which is not deterministic).
+- *Castle blocks* (=PlayerEnterExit.IsPlayerInsideDungeonCastle=): DFU marks a dungeon block as a castle block when its start marker (editor flat 199/10) has a non-zero magnitude (=DaggerfallBillboard=).  librefall finds the block under the player (block (X, Z) spans engine X in [X, X + 1) x =LF_RDB_SIDE=, engine Z in (-(Z + 1), -Z] x =LF_RDB_SIDE=), decodes it once (cached by block name) and scans its flats.  Castle Daggerfall's halls are castle blocks (=make test-arena2= checks it).
+
+** Playlist (SongManager.AssignPlaylist)
+
+=lf_music_select_playlist (environment, weather, night, dungeon_exterior_is_night)= is pure:
+
+- =city= and =wilderness=: by day the weather's list (=sunny=, =cloudy=, =overcast= (also fog), =rain= (also thunder), =snow=), at night =night=;
+- =dungeon-exterior= and =graveyard=: =night= by day too when =dungeon_exterior_is_night= (DFU's rule, which the session always applies), otherwise like the city;
+- inside: =castle=, =dungeon=, =mages-guild=, =knight= (fighter trainers), =interior=, =palace=, =shop=, =tavern=, =temple-good=, =temple-neutral=, =temple-bad=, whatever the weather and time.
+
+The weather is always =sunny= until the weather system (M8) exists; the =court= list (crime and punishment, M6) and =sneaking= (unused by the classic rules) are kept in the table for later.
+
+** Songs
+
+Once per =LF_MUSIC_CHECK_INTERVAL= (1 simulated second; the first tick checks at once) =lf_music_update()= rebuilds the context.  A song is picked when:
+
+- the playlist changed (or =audio.alternate-music= flipped): always, even when it is the same song;
+- the game day changed (classic minutes / 1440) or the location changed (region and location index; the dungeon or interior's location inside): a new song from the same list, as DFU gives interiors a new song each day and dungeons a new one per location.
+
+The pick draws from the session's =LfRandom= among the list's entries that differ from the song playing (DFU's lists repeat entries to weight them; equal names are skipped together); a list holding only the song playing keeps it.  Each change emits the =music-changed= hook (fields =playlist=, =song= (absent when stopped), =environment=) and then =LfMusic::song-changed (song, playlist)=.  =audio.music-enabled= off selects =none=: the song becomes =NULL= and the player fades out.
+
+=lf_music_song_finished()= is the player's report that a song which does not loop ended: the next song of the list is picked the same way and announced even if the list has only that song (so it starts again).
+
+*Deviation from DFU*: DFU seeds its classic random generator with the game day (or, in dungeons, a header field of the dungeon and the region) and picks with it, so a day or a dungeon always plays the same song; the M4 contract draws every pick from the session's =LfRandom= instead, so a seeded session is reproducible as a whole and replays never depend on the clock.
+
+** Playlists (data/tables/music.yaml)
+
+The table holds only names and numbers: per =LfMusicPlaylist= nick the MIDI.BSA record names of DFU's General MIDI list (=playlists=) and FM list (=alternate=, used with =audio.alternate-music=), the guild faction ids (=guilds=) and the temples (=temples=).  Names are DFU's =SongFiles= members without =song_=, upper-cased with =.HMI= (=song_gday___d= -> =GDAY___D.HMI=).  A mod may replace the table (=lf_tables_load_directory()=); a list missing from it plays nothing.
+
+* The player (LfMusicPlayer)
+
+The windowed game creates the player at start-up (=setup_m4()= in =lf-game.c=) and attaches it to the session's song manager; =present_m4()= calls =lf_music_player_update()= every presented frame.
+
+- =lf_music_player_new()= = =new_full (config, vfs, TRUE)=: finds the SoundFont (below), opens MIDI.BSA through the VFS, loads the bank into an =LrgMidiSynth= at 44100 Hz and starts its stream when the audio device is open.  Without a device (or with =open_device= FALSE, as the tests do) it renders headless: =update (delta)= synthesizes the frames of =delta= and discards them, so songs keep their time and their ends are still reported.
+- =attach (music, session)= follows =song-changed= (the song playing already starts at once); =NULL= detaches.
+- =play (song)= converts the record (=lf_midi_bsa_get_smf()=) and plays it, crossfading over =LF_MUSIC_PLAYER_CROSSFADE= (1.5 s) when another song plays.  Songs with a =loopStart= marker (every Daggerfall song) loop between their markers; others play once and are reported finished.  The same song playing already is not restarted.  A missing record fails with =LF_ERROR_NOT_FOUND=, a broken one with =LF_ERROR_INVALID_DATA=; a failure on =song-changed= is logged as a warning and the music stays as it was.
+- =stop()= fades out over the crossfade time.
+- =update (delta)= applies =audio.music-volume= x =audio.master-volume= (the synthesizer ramps it over 50 ms, so the options window's sliders never click), feeds the stream and reports a finished song once to =lf_music_song_finished()=.
+- Getters: =is_playing=, =get_song=, =has_stream=, =get_volume=, =get_position=.
+
+Built against a libregnum without =LrgMidiSynth= (no =LRG_AUDIO_HAS_MIDI_SYNTH=), =lf_music_player_new()= fails with =LF_ERROR_UNSUPPORTED= and the game logs one warning and stays silent.
+
+** SoundFonts
+
+Daggerfall's General MIDI songs need a General MIDI SoundFont, which librefall does not ship.  =lf_music_player_find_soundfont()=:
+
+1. =audio.soundfont= when set; a set but missing file is an error (=LF_ERROR_NOT_FOUND=), never a silent fallback;
+2. otherwise the first existing of =/usr/share/soundfonts/default.sf2=, =/usr/share/soundfonts/FluidR3_GM.sf2=, =/usr/share/sounds/sf2/FluidR3_GM.sf2=.
+
+Without one the game warns once ("no music: no SoundFont ...") and plays no music.  On Fedora (and Immutablue images) the package is =fluid-soundfont-gm= (FluidR3 GM, MIT licensed); any other General MIDI =.sf2= works (GeneralUser GS, Timbres of Heaven, ...).  The SoundFont is validated completely before use (see libregnum's =docs/modules/audio/midi-synth.org=): a damaged file fails with =LF_ERROR_INVALID_DATA= instead of crashing.
+
+* Configuration
+
+| Key | Effect |
+|-----+--------|
+| =audio.music-enabled= | off: the playlist is =none=, the music fades out within a second |
+| =audio.alternate-music= | the FM lists of =music.yaml= instead of the General MIDI ones |
+| =audio.music-volume= | music volume, times =audio.master-volume= |
+| =audio.soundfont= | the SoundFont; null searches the candidates above |
+
+* Script API
+
+=lf.music.environment()=, =playlist()=, =song()=, =ambient_preset()=, =ambient_played()=; see [[file:../mods/scripting-api.org][mods/scripting-api.org]].
+
+* Tests
+
+- =tests/test-music.c= (hermetic): =lf_music_select_playlist()= for every environment, weather and time; the built-in table's lists (both sets) and a custom table; in the synthetic session the wilderness and city outside (the location rectangle), the dungeon and the fixture town's tavern, night lists, the check interval, =audio.music-enabled= and =audio.alternate-music=, songs never repeating, reproducible picks for one seed; the player rendering headless from a synthetic SoundFont (=lf_tm4_sf2()=) and MIDI.BSA (=lf_tm4_midi_bsa_named()=): errors (missing or broken SoundFont, no MIDI.BSA, unknown song), volume, crossfade and stop, following a song manager and reporting songs that end; =lf.music.*= from Lua.
+- =make test-arena2=: every song of every list (111 distinct records) exists in the real MIDI.BSA, converts with loop markers and renders to a non-silent signal through =LrgMidiSynth= (with the system SoundFont when one is installed, otherwise an invented sine bank); a session in Privateer's Hold plays the dungeon list and its ambience; Daggerfall's taverns, shops, palace, guild halls (Mages Guild by faction) and temples map to their lists; Castle Daggerfall's entrance is a castle block.

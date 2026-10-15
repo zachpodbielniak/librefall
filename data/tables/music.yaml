@@ -1,0 +1,83 @@
+# music.yaml - the song manager's playlists (LfMusic)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# MIDI.BSA record names of every playlist, transcribed from Daggerfall
+# Unity's SongManager song lists (the General MIDI lists, and the FM
+# lists as `alternate`, used with audio.alternate-music); the names are
+# DFU's SongFiles members without the "song_" prefix, upper-cased with
+# ".HMI" as MIDI.BSA stores them.  Keys are the LfMusicPlaylist nicks.
+# Duplicate entries are DFU's own (they weight the random pick).  Only
+# file names: the songs themselves come from the player's MIDI.BSA.
+# `guilds` and `temples` are the faction ids SongManager tests inside
+# guild halls and temples (FactionFile.FactionIDs, and its templeFactions /
+# godFactions / templeAlignments arrays, in DFU's order: Arkay, Z'en,
+# Mara, Akatosh, Julianos, Dibella, Stendarr, Kynareth).
+# See docs/audio/music.org.
+provenance:
+  source: "Daggerfall Unity Assets/Scripts/Game/SongManager.cs (song lists) and Assets/Scripts/SongFiles.cs"
+  license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
+  notes: "MIDI.BSA record names and faction ids only; general MIDI lists under playlists, FM lists under alternate"
+data:
+  guilds:
+    mages-guild: 40
+    fighters-guild: 41
+  temples:
+    - { temple: 82, god: 21, alignment: good }
+    - { temple: 84, god: 22, alignment: bad }
+    - { temple: 88, god: 24, alignment: good }
+    - { temple: 92, god: 26, alignment: neutral }
+    - { temple: 94, god: 27, alignment: bad }
+    - { temple: 98, god: 29, alignment: good }
+    - { temple: 106, god: 33, alignment: bad }
+    - { temple: 36, god: 35, alignment: neutral }
+  playlists:
+    dungeon: ["DUNGEON.HMI", "DUNGEON5.HMI", "DUNGEON6.HMI", "DUNGEON7.HMI", "DUNGEON8.HMI",
+              "DUNGEON9.HMI", "GDNGN10.HMI", "GDNGN11.HMI", "GDUNGN4.HMI", "GDUNGN9.HMI",
+              "04.HMI", "05.HMI", "07.HMI", "15.HMI", "28.HMI"]
+    sunny: ["GDAY___D.HMI", "SWIMMING.HMI", "GSUNNY2.HMI", "SUNNYDAY.HMI", "02.HMI", "03.HMI",
+            "22.HMI"]
+    cloudy: ["GDAY___D.HMI", "SWIMMING.HMI", "GSUNNY2.HMI", "SUNNYDAY.HMI", "02.HMI", "03.HMI",
+             "22.HMI", "29.HMI", "12.HMI"]
+    overcast: ["29.HMI", "12.HMI", "13.HMI", "GPALAC.HMI", "OVERCAST.HMI"]
+    rain: ["OVERLONG.HMI", "RAINING.HMI", "08.HMI"]
+    snow: ["20.HMI", "GSNOW__B.HMI", "OVERSNOW.HMI", "SNOWING.HMI"]
+    sneaking: ["GSNEAK2.HMI", "SNEAKING.HMI", "SNEAKNG2.HMI", "16.HMI", "09.HMI", "25.HMI",
+               "30.HMI"]
+    temple-good: ["GGOOD.HMI"]
+    temple-neutral: ["GNEUT.HMI"]
+    temple-bad: ["GBAD.HMI"]
+    tavern: ["SQUARE_2.HMI", "TAVERN.HMI", "FOLK1.HMI", "FOLK2.HMI", "FOLK3.HMI"]
+    night: ["10.HMI", "11.HMI", "GCURSE.HMI", "GEERIE.HMI", "GRUINS.HMI", "18.HMI", "21.HMI"]
+    shop: ["GSHOP.HMI"]
+    mages-guild: ["GMAGE_3.HMI", "MAGIC_2.HMI"]
+    interior: ["23.HMI"]
+    palace: ["06.HMI"]
+    castle: ["GPALAC.HMI"]
+    court: ["11.HMI"]
+    knight: ["17.HMI"]
+  alternate:
+    dungeon: ["FM_DNGN1.HMI", "FM_DNGN1.HMI", "FM_DNGN2.HMI", "FM_DNGN3.HMI", "FM_DNGN4.HMI",
+              "FM_DNGN5.HMI", "FDNGN10.HMI", "FDNGN11.HMI", "FDUNGN4.HMI", "FDUNGN9.HMI",
+              "04FM.HMI", "05FM.HMI", "07FM.HMI", "15FM.HMI", "15FM.HMI"]
+    sunny: ["FDAY___D.HMI", "FM_SWIM2.HMI", "FM_SUNNY.HMI", "02FM.HMI", "03FM.HMI", "22FM.HMI"]
+    cloudy: ["FDAY___D.HMI", "FM_SWIM2.HMI", "FM_SUNNY.HMI", "02FM.HMI", "03FM.HMI", "22FM.HMI",
+             "29FM.HMI", "12FM.HMI"]
+    overcast: ["29FM.HMI", "12FM.HMI", "13FM.HMI", "FPALAC.HMI", "FMOVER_C.HMI"]
+    rain: ["FMOVER_C.HMI", "FM_RAIN.HMI", "08FM.HMI"]
+    snow: ["20FM.HMI", "FSNOW__B.HMI", "FMOVER_S.HMI"]
+    sneaking: ["FSNEAK2.HMI", "FMSNEAK2.HMI", "FSNEAK2.HMI", "16FM.HMI", "09FM.HMI", "25FM.HMI",
+               "30FM.HMI"]
+    temple-good: ["FGOOD.HMI"]
+    temple-neutral: ["FNEUT.HMI"]
+    temple-bad: ["FBAD.HMI"]
+    tavern: ["FM_SQR_2.HMI"]
+    night: ["11FM.HMI", "FCURSE.HMI", "FEERIE.HMI", "FRUINS.HMI", "18FM.HMI", "21FM.HMI"]
+    shop: ["FM_SQR_2.HMI"]
+    mages-guild: ["FM_NITE3.HMI"]
+    interior: ["23FM.HMI"]
+    palace: ["06FM.HMI"]
+    castle: ["FPALAC.HMI"]
+    court: ["11FM.HMI"]
+    knight: ["17FM.HMI"]
