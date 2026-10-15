@@ -190,6 +190,11 @@ refresh(LfUiWindows *w)
 		lf_ui_win_place(art, 0.0f, 0.0f, (gfloat)width, (gfloat)height);
 	}
 
+	/* the portrait follows the race, face and what is worn */
+	lf_ui_win_doll_refresh(w, "CharacterSheetDoll", session, player,
+	                       player != NULL ? lf_entity_get_equipment(LF_ENTITY(player)) : NULL,
+	                       NULL, NULL);
+
 	leveling = pending_points(session) > 0;
 	if (player == NULL) {
 		lf_ui_win_set_text(w, "CharacterSheetName", NULL);
@@ -788,6 +793,13 @@ lf_ui_character_sheet_create(
 	}
 	for (i = 0; i < G_N_ELEMENTS(labels); i++)
 		label(w, panel, labels[i].name, labels[i].x, labels[i].y, &local);
+
+	/* --- the portrait: DFU's PaperDoll at 200,8 (no armour values) --- */
+	child = lf_ui_win_make(w, "Frame", "CharacterSheetPaperDoll", panel, &local);
+	if (child != NULL) {
+		lf_ui_win_place(child, 200.0f, 8.0f, 110.0f, 184.0f);
+		lf_ui_win_doll_build(w, "CharacterSheetDoll", child, &local);
+	}
 
 	/* --- attributes: value panels (141, 17 + 24 n) and click rectangles (141, 6 + 24 n) --- */
 	for (i = 0; i < LF_ATTRIBUTE_COUNT; i++) {

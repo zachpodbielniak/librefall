@@ -30,8 +30,9 @@
  * Unity's DaggerfallInventoryWindow, ItemListScroller, PaperDoll,
  * PaperDollRenderer, ItemHelper (inventory and container images) and
  * RaceTemplate (MIT License, Copyright (C) 2009-2023 Daggerfall
- * Workshop, https://github.com/Interkarma/daggerfall-unity).  Races are
- * M4's; until then the paper doll uses the Breton images.  See
+ * Workshop, https://github.com/Interkarma/daggerfall-unity).  The paper
+ * doll shows the player's race, gender and face (races.yaml); the
+ * character sheet reuses it (lf_ui_win_doll_build()).  See
  * docs/ui/windows.org.
  */
 
@@ -551,27 +552,141 @@ doll_place(
 	return TRUE;
 }
 
-/*
- * doll_refresh:
- * PaperDollRenderer.Refresh: background, body, the clothed halves where
- * neither clothes nor armor cover (DFU's default without nudity), the
- * head, then the equipped items by draw order.
- */
-static void
-doll_refresh(
+/* "<prefix><suffix>": the frames of one paper doll */
+static LfUiFrame *
+doll_part(
 	LfUiWindows *w,
-	gboolean     loot,
-	InvContext  *ctx
+	const gchar *prefix,
+	const gchar *suffix
 ){
-	LfUiWinInventory *view;
+	g_autofree gchar *name = NULL;
+
+	name = g_strconcat(prefix, suffix, NULL);
+	return lf_ui_win_get(w, name, LF_TYPE_UI_TEXTURE);
+}
+
+/* shows @layer with @source at an IMG's draw offset, else hides it */
+static void
+doll_show_img(
+	LfUiWindows *w,
+	LfUiFrame   *layer,
+	const gchar *file,
+	gint         dy,
+	gint         rows,
+	gboolean     wanted
+){
+	gint x;
+	gint y;
+	guint width;
+	guint height;
+
+	if (layer == NULL)
+		return;
+	if (!wanted || file == NULL || !lf_ui_win_img_offset(w, file, &x, &y, &width, &height)) {
+		lf_ui_frame_hide(layer);
+		return;
+	}
+	/* rows < 0: the whole image; else @rows rows from @dy (the halves) */
+	if (rows < 0) {
+		g_autofree gchar *source = g_strdup_printf("classic:%s", file);
+
+		if (!doll_place(layer, x, y, width, height)) {
+			lf_ui_frame_hide(layer);
+			return;
+		}
+		lf_ui_texture_set_source(LF_UI_TEXTURE(layer), source);
+	} else {
+		g_autofree gchar *source = NULL;
+		guint take;
+
+		if (height <= (guint)dy || !doll_place(layer, x, y + dy, width,
+		                                       MIN((guint)rows, height - (guint)dy))) {
+			lf_ui_frame_hide(layer);
+			return;
+		}
+		take = MIN((guint)rows, height - (guint)dy);
+		source = g_strdup_printf("classic:%s#0,%d,%u,%u", file, dy, width, take);
+		lf_ui_texture_set_source(LF_UI_TEXTURE(layer), source);
+	}
+	lf_ui_frame_show(layer);
+}
+
+/*
+ * lf_ui_win_doll_build:
+ * The layers of a paper doll under @doll (110x184 virtual units), all
+ * named "<prefix><layer>": Background, Body, BodyUpper, BodyLower, Head
+ * and Item0 .. ItemN, hidden until lf_ui_win_doll_refresh().
+ */
+void
+lf_ui_win_doll_build(
+	LfUiWindows  *w,
+	const gchar  *prefix,
+	LfUiFrame    *doll,
+	GError      **error
+){
+	static const gchar *const body_layers[] = {
+		"Body", "BodyUpper", "BodyLower", "Head"
+	};
+	g_autofree gchar *background = NULL;
+	LfUiFrame *layer;
+	guint i;
+
+	/* PaperDoll.backgroundSubRect of the race's background */
+	background = g_strconcat(prefix, "Background", NULL);
+	layer = lf_ui_win_make(w, "Texture", background, doll, error);
+	if (layer != NULL) {
+		lf_ui_frame_set_all_points(layer, NULL);
+		lf_ui_texture_set_source(LF_UI_TEXTURE(layer), "classic:" LF_UI_WIN_DOLL_BACKGROUND
+		                         "#8,7,110,184");
+	}
+	for (i = 0; i < G_N_ELEMENTS(body_layers); i++) {
+		g_autofree gchar *name = g_strconcat(prefix, body_layers[i], NULL);
+
+		layer = lf_ui_win_make(w, "Texture", name, doll, error);
+		if (layer != NULL)
+			lf_ui_frame_hide(layer);
+	}
+	for (i = 0; i < LF_UI_WIN_DOLL_LAYERS; i++) {
+		g_autofree gchar *name = g_strdup_printf("%sItem%u", prefix, i);
+
+		layer = lf_ui_win_make(w, "Texture", name, doll, error);
+		if (layer != NULL)
+			lf_ui_frame_hide(layer);
+	}
+}
+
+/*
+ * lf_ui_win_doll_refresh:
+ * PaperDoll.Refresh / PaperDollRenderer: the race's background, its
+ * body for the player's gender, the clothed halves where neither
+ * clothes nor armor cover (DFU's default without nudity), the head of
+ * the player's face from the race's head CIF, then the equipped items
+ * by draw order.  The race comes from the session's races.yaml
+ * (lf_race_template_lookup()); without one (no race yet, no table) the
+ * Breton images are used.  Fills @rects / @slots (LF_UI_WIN_DOLL_LAYERS
+ * entries, nullable) with the item layers for clicks; returns how many.
+ */
+guint
+lf_ui_win_doll_refresh(
+	LfUiWindows   *w,
+	const gchar   *prefix,
+	LfSession     *session,
+	LfPlayer      *player,
+	LfEquipTable  *equip,
+	LfUiRect      *rects,
+	LfEquipSlot   *slots
+){
+	g_autoptr(LfRaceTemplate) race = NULL;
 	g_autoptr(GPtrArray) worn = NULL;
-	const gchar *nude;
-	const gchar *clothed;
-	const gchar *head;
+	g_autofree gchar *nude = NULL;
+	g_autofree gchar *clothed = NULL;
+	g_autofree gchar *head = NULL;
+	const gchar *background;
 	LfUiFrame *layer;
 	gboolean female;
 	gboolean upper_clothed;
 	gboolean lower_clothed;
+	gint face;
 	gint x;
 	gint y;
 	guint width;
@@ -579,65 +694,51 @@ doll_refresh(
 	guint shown;
 	guint i;
 
-	view = &w->inv[loot ? 1 : 0];
-	view->doll_count = 0;
-	female = ctx->player != NULL &&
-	         lf_entity_get_gender(LF_ENTITY(ctx->player)) == LF_MOBILE_GENDER_FEMALE;
-	nude = female ? "BODY10I0.IMG" : "BODY00I0.IMG";
-	clothed = female ? "BODY10I1.IMG" : "BODY00I1.IMG";
-	head = female ? "FACE10I0.CIF" : "FACE00I0.CIF";
-
-	upper_clothed = ctx->equip != NULL &&
-		(lf_equip_table_get_item(ctx->equip, LF_EQUIP_SLOT_CHEST_CLOTHES) != NULL ||
-		 lf_equip_table_get_item(ctx->equip, LF_EQUIP_SLOT_CHEST_ARMOR) != NULL);
-	lower_clothed = ctx->equip != NULL &&
-		lf_equip_table_get_item(ctx->equip, LF_EQUIP_SLOT_LEGS_CLOTHES) != NULL;
-
-	/* body */
-	layer = get_part(w, loot, "DollBody", LF_TYPE_UI_TEXTURE);
-	if (layer != NULL) {
-		g_autofree gchar *source = g_strdup_printf("classic:%s", nude);
-
-		if (lf_ui_win_img_offset(w, nude, &x, &y, &width, &height) &&
-		    doll_place(layer, x, y, width, height)) {
-			lf_ui_texture_set_source(LF_UI_TEXTURE(layer), source);
-			lf_ui_frame_show(layer);
-		} else {
-			lf_ui_frame_hide(layer);
-		}
+	/* --- the race's images --- */
+	female = player != NULL &&
+	         lf_entity_get_gender(LF_ENTITY(player)) == LF_MOBILE_GENDER_FEMALE;
+	if (session != NULL && player != NULL && lf_session_get_tables(session) != NULL &&
+	    lf_player_get_race(player) != LF_RACE_NONE)
+		race = lf_race_template_lookup(lf_session_get_tables(session),
+		                               lf_player_get_race(player), NULL);
+	if (race != NULL && (female ? race->body_female : race->body_male) != NULL) {
+		nude = g_strdup(female ? race->body_female : race->body_male);
+		head = g_strdup(female ? race->heads_female : race->heads_male);
+	} else {
+		nude = g_strdup(female ? "BODY10I0.IMG" : "BODY00I0.IMG");
+		head = g_strdup(female ? "FACE10I0.CIF" : "FACE00I0.CIF");
 	}
-	layer = get_part(w, loot, "DollBodyUpper", LF_TYPE_UI_TEXTURE);
-	if (layer != NULL) {
-		if (!upper_clothed && lf_ui_win_img_offset(w, clothed, &x, &y, &width, &height) &&
-		    height > DOLL_WAIST && doll_place(layer, x, y, width, DOLL_WAIST)) {
-			g_autofree gchar *source = g_strdup_printf("classic:%s#0,0,%u,%d", clothed,
-			                                           width, DOLL_WAIST);
+	/* the clothed body is the nude one's "I1" sibling (BODY00I0 -> BODY00I1) */
+	clothed = g_strdup(nude);
+	if (strlen(clothed) >= 5 && g_ascii_strcasecmp(clothed + strlen(clothed) - 5, "0.IMG") == 0)
+		clothed[strlen(clothed) - 5] = '1';
+	background = race != NULL && race->background != NULL ? race->background
+	                                                       : LF_UI_WIN_DOLL_BACKGROUND;
+	face = player != NULL ? CLAMP(lf_player_get_face_index(player), 0, 9) : 0;
 
-			lf_ui_texture_set_source(LF_UI_TEXTURE(layer), source);
-			lf_ui_frame_show(layer);
-		} else {
-			lf_ui_frame_hide(layer);
-		}
+	layer = doll_part(w, prefix, "Background");
+	if (layer != NULL) {
+		g_autofree gchar *source = g_strdup_printf("classic:%s#8,7,110,184", background);
+
+		lf_ui_texture_set_source(LF_UI_TEXTURE(layer), source);
 	}
-	layer = get_part(w, loot, "DollBodyLower", LF_TYPE_UI_TEXTURE);
-	if (layer != NULL) {
-		if (!lower_clothed && lf_ui_win_img_offset(w, clothed, &x, &y, &width, &height) &&
-		    height > DOLL_WAIST &&
-		    doll_place(layer, x, y + DOLL_WAIST, width, height - DOLL_WAIST)) {
-			g_autofree gchar *source = g_strdup_printf("classic:%s#0,%d,%u,%u", clothed,
-			                                           DOLL_WAIST, width, height - DOLL_WAIST);
 
-			lf_ui_texture_set_source(LF_UI_TEXTURE(layer), source);
-			lf_ui_frame_show(layer);
-		} else {
-			lf_ui_frame_hide(layer);
-		}
-	}
-	layer = get_part(w, loot, "DollHead", LF_TYPE_UI_TEXTURE);
-	if (layer != NULL) {
-		g_autofree gchar *source = g_strdup_printf("cif:%s/0/0", head);
+	upper_clothed = equip != NULL &&
+		(lf_equip_table_get_item(equip, LF_EQUIP_SLOT_CHEST_CLOTHES) != NULL ||
+		 lf_equip_table_get_item(equip, LF_EQUIP_SLOT_CHEST_ARMOR) != NULL);
+	lower_clothed = equip != NULL &&
+		lf_equip_table_get_item(equip, LF_EQUIP_SLOT_LEGS_CLOTHES) != NULL;
 
-		if (lf_ui_win_cif_offset(w, head, &x, &y, &width, &height) &&
+	/* --- body, clothed halves, head --- */
+	doll_show_img(w, doll_part(w, prefix, "Body"), nude, 0, -1, TRUE);
+	doll_show_img(w, doll_part(w, prefix, "BodyUpper"), clothed, 0, DOLL_WAIST, !upper_clothed);
+	doll_show_img(w, doll_part(w, prefix, "BodyLower"), clothed, DOLL_WAIST, G_MAXINT,
+	              !lower_clothed);
+	layer = doll_part(w, prefix, "Head");
+	if (layer != NULL) {
+		g_autofree gchar *source = g_strdup_printf("cif:%s/%d/0", head, face);
+
+		if (head != NULL && lf_ui_win_cif_offset(w, head, &x, &y, &width, &height) &&
 		    doll_place(layer, x, y, width, height)) {
 			lf_ui_texture_set_source(LF_UI_TEXTURE(layer), source);
 			lf_ui_frame_show(layer);
@@ -646,12 +747,12 @@ doll_refresh(
 		}
 	}
 
-	/* equipped items, lowest draw order first */
+	/* --- equipped items, lowest draw order first --- */
 	worn = g_ptr_array_new();
-	for (i = 0; ctx->equip != NULL && i < LF_EQUIP_SLOT_COUNT; i++) {
+	for (i = 0; equip != NULL && i < LF_EQUIP_SLOT_COUNT; i++) {
 		LfItem *item;
 
-		item = lf_equip_table_get_item(ctx->equip, (LfEquipSlot)i);
+		item = lf_equip_table_get_item(equip, (LfEquipSlot)i);
 		if (item != NULL && doll_draws(item, (LfEquipSlot)i) &&
 		    g_ptr_array_find(worn, item, NULL) == FALSE)
 			g_ptr_array_add(worn, item);
@@ -660,7 +761,7 @@ doll_refresh(
 
 	shown = 0;
 	for (i = 0; i < worn->len && shown < LF_UI_WIN_DOLL_LAYERS; i++) {
-		g_autofree gchar *layer_name = NULL;
+		g_autofree gchar *suffix = NULL;
 		g_autofree gchar *source = NULL;
 		LfItem *item;
 		gint archive;
@@ -670,26 +771,47 @@ doll_refresh(
 		item_icon(item, TRUE, &archive, &record);
 		if (!lf_ui_win_texture_offset(w, archive, record, &x, &y, &width, &height))
 			continue;
-		layer_name = g_strdup_printf("DollItem%u", shown);
-		layer = get_part(w, loot, layer_name, LF_TYPE_UI_TEXTURE);
+		suffix = g_strdup_printf("Item%u", shown);
+		layer = doll_part(w, prefix, suffix);
 		if (!doll_place(layer, x, y, width, height))
 			continue;
 		source = g_strdup_printf("texture:%d/%d/0", archive, record);
 		lf_ui_texture_set_source(LF_UI_TEXTURE(layer), source);
 		lf_ui_frame_show(layer);
-		view->doll_rects[view->doll_count].x = (gfloat)(x - DOLL_ORIGIN_X);
-		view->doll_rects[view->doll_count].y = (gfloat)(y - DOLL_ORIGIN_Y);
-		view->doll_rects[view->doll_count].width = (gfloat)width;
-		view->doll_rects[view->doll_count].height = (gfloat)height;
-		view->doll_slots[view->doll_count] = lf_equip_table_get_slot(ctx->equip, item);
-		view->doll_count++;
+		if (rects != NULL) {
+			rects[shown].x = (gfloat)(x - DOLL_ORIGIN_X);
+			rects[shown].y = (gfloat)(y - DOLL_ORIGIN_Y);
+			rects[shown].width = (gfloat)width;
+			rects[shown].height = (gfloat)height;
+		}
+		if (slots != NULL)
+			slots[shown] = lf_equip_table_get_slot(equip, item);
 		shown++;
 	}
 	for (i = shown; i < LF_UI_WIN_DOLL_LAYERS; i++) {
-		g_autofree gchar *layer_name = g_strdup_printf("DollItem%u", i);
+		g_autofree gchar *suffix = g_strdup_printf("Item%u", i);
 
-		set_part_shown(w, loot, layer_name, FALSE);
+		layer = doll_part(w, prefix, suffix);
+		if (layer != NULL)
+			lf_ui_frame_hide(layer);
 	}
+	return shown;
+}
+
+/* the inventory's doll: "<window>Doll*" */
+static void
+doll_refresh(
+	LfUiWindows *w,
+	gboolean     loot,
+	InvContext  *ctx
+){
+	LfUiWinInventory *view;
+	g_autofree gchar *prefix = NULL;
+
+	view = &w->inv[loot ? 1 : 0];
+	prefix = part(loot, "Doll");
+	view->doll_count = lf_ui_win_doll_refresh(w, prefix, ctx->session, ctx->player, ctx->equip,
+	                                          view->doll_rects, view->doll_slots);
 }
 
 /* DaggerfallInventoryWindow.UpdateAccessoryItemsDisplay */
@@ -1195,37 +1317,16 @@ build_doll(
 	LfUiFrame    *panel,
 	GError      **error
 ){
-	static const gchar *const body_layers[] = {
-		"DollBody", "DollBodyUpper", "DollBodyLower", "DollHead"
-	};
+	g_autofree gchar *prefix = NULL;
 	LfUiFrame *doll;
-	LfUiFrame *layer;
-	guint i;
 
 	doll = make_part(w, loot, "Button", "PaperDoll", panel, error);
 	if (doll == NULL)
 		return;
 	lf_ui_win_place(doll, DOLL_X, DOLL_Y, DOLL_W, DOLL_H);
 	lf_ui_win_on_click(doll, w, inventory_action, (loot ? 10000 : 0) + ACT(ACT_DOLL, 0));
-
-	/* PaperDoll.backgroundSubRect of the race's background */
-	layer = make_part(w, loot, "Texture", "DollBackground", doll, error);
-	if (layer != NULL) {
-		lf_ui_frame_set_all_points(layer, NULL);
-		lf_ui_texture_set_source(LF_UI_TEXTURE(layer), "classic:SCBG00I0.IMG#8,7,110,184");
-	}
-	for (i = 0; i < G_N_ELEMENTS(body_layers); i++) {
-		layer = make_part(w, loot, "Texture", body_layers[i], doll, error);
-		if (layer != NULL)
-			lf_ui_frame_hide(layer);
-	}
-	for (i = 0; i < LF_UI_WIN_DOLL_LAYERS; i++) {
-		g_autofree gchar *name = g_strdup_printf("DollItem%u", i);
-
-		layer = make_part(w, loot, "Texture", name, doll, error);
-		if (layer != NULL)
-			lf_ui_frame_hide(layer);
-	}
+	prefix = part(loot, "Doll");
+	lf_ui_win_doll_build(w, prefix, doll, error);
 }
 
 /* SetupAccessoryElements: two columns of 21x20 buttons, rows 31 apart */

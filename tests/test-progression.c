@@ -1022,6 +1022,13 @@ test_character_sheet(
 	g_assert_nonnull(strstr(text_of(ui, "CharacterSheetHealth"), "/"));
 	g_assert_false(shown(ui, "CharacterSheetBonus"));
 
+	/* --- the portrait: the shared paper doll at DFU's 200,8 --- */
+	g_assert_nonnull(frame_of(ui, "CharacterSheetPaperDoll"));
+	g_assert_true(g_str_has_prefix(lf_ui_texture_get_source(
+		LF_UI_TEXTURE(frame_of(ui, "CharacterSheetDollBackground"))), "classic:SCBG"));
+	g_assert_nonnull(frame_of(ui, "CharacterSheetDollBody"));
+	g_assert_nonnull(frame_of(ui, "CharacterSheetDollItem0"));
+
 	/* --- the info buttons: a modal box closed by a click --- */
 	click(ui, "CharacterSheetPrimarySkills", 0);
 	g_assert_true(shown(ui, "CharacterSheetInfo"));

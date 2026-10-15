@@ -298,6 +298,33 @@ lf_ui_win_texture_offset(
 	guint       *height
 );
 
+/* the default paper doll background (the Breton one) */
+#define LF_UI_WIN_DOLL_BACKGROUND "SCBG00I0.IMG"
+
+/* the layers of a paper doll under @doll, named "<prefix>Background",
+ * "<prefix>Body", ..., "<prefix>Item0" .. (lf-ui-inventory-window.c) */
+G_GNUC_INTERNAL void
+lf_ui_win_doll_build(
+	LfUiWindows  *w,
+	const gchar  *prefix,
+	LfUiFrame    *doll,
+	GError      **error
+);
+
+/* the race, body, head and equipped items of @player on a doll built by
+ * lf_ui_win_doll_build(); the item layers' rectangles and slots go to
+ * @rects / @slots (nullable); returns the item layers shown */
+G_GNUC_INTERNAL guint
+lf_ui_win_doll_refresh(
+	LfUiWindows   *w,
+	const gchar   *prefix,
+	LfSession     *session,
+	LfPlayer      *player,
+	LfEquipTable  *equip,
+	LfUiRect      *rects,
+	LfEquipSlot   *slots
+);
+
 /* the draw offset and size of the first record of a CIF (paper doll heads) */
 G_GNUC_INTERNAL gboolean
 lf_ui_win_cif_offset(
