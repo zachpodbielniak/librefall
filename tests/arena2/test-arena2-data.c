@@ -3842,6 +3842,129 @@ test_lighting_interior(void)
 	world_close(&w);
 }
 
+/* --- M4 progression, rest and their windows (U4.3) --- */
+
+/*
+ * The quick-start character of the real classes levels up from tallies,
+ * rests until healed in Privateer's Hold once its enemies are gone, and
+ * the character sheet and rest window art (INFO00I0.IMG, REST00I0.IMG,
+ * REST01I0.IMG, REST02I0.IMG) decode at the sizes the layouts assume.
+ */
+static void
+test_m4_progression(void)
+{
+	static const struct {
+		const gchar *source;
+		guint        max_width;
+		guint        max_height;
+	} art[] = {
+		{ "classic:INFO00I0.IMG", 320, 200 },
+		{ "classic:REST00I0.IMG", 320, 150 },
+		{ "classic:REST01I0.IMG", 320, 150 },
+		{ "classic:REST02I0.IMG", 320, 150 }
+	};
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfUiManager) ui = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *saves = NULL;
+	LfUiSkinClassic *classic;
+	LfProgression *progression;
+	LfRest *rest;
+	LfPlayer *player;
+	LfCareer *career;
+	LfSkill skill;
+	guint width;
+	guint height;
+	guint guard;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	saves = g_dir_make_tmp("lf-arena2-saves-XXXXXX", NULL);
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 1, "saves-dir", saves, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	progression = lf_session_get_progression(session);
+	rest = lf_session_get_rest(session);
+	player = lf_session_get_player(session);
+	career = lf_entity_get_career(LF_ENTITY(player));
+	g_assert_nonnull(career);
+
+	/* --- a fresh character moves freely and has nothing pending --- */
+	g_assert_true(lf_session_run_headless(session, 10, &error));
+	g_assert_cmpfloat(lf_progression_get_encumbrance_ratio(progression), <, 1.0);
+	g_assert_cmpfloat(lf_progression_get_speed_scale(progression), ==, 1.0);
+	g_assert_cmpint(lf_player_motor_get_speed_attribute(lf_session_get_player_motor(session)), ==,
+	                lf_entity_get_attribute(LF_ENTITY(player), LF_ATTRIBUTE_SPEED));
+	g_assert_cmpint(lf_progression_get_bonus_points(progression), ==, 0);
+
+	/* --- tallies of a primary skill reach level 2 and its reward --- */
+	skill = career->primary_skills[0];
+	guard = 0;
+	while (lf_entity_get_level(LF_ENTITY(player)) < 2 && guard++ < 100) {
+		gint needed;
+
+		needed = lf_formulas_skill_uses_for_advancement(
+			lf_entity_get_skill(LF_ENTITY(player), skill),
+			lf_formulas_skill_advancement_multiplier(skill), career->advancement_multiplier,
+			lf_entity_get_level(LF_ENTITY(player)));
+		lf_player_tally_skill(player, skill, needed, lf_session_get_random(session));
+	}
+	g_assert_cmpint(lf_entity_get_level(LF_ENTITY(player)), ==, 2);
+	g_assert_true(lf_progression_check_skills(progression, lf_session_get_random(session)));
+	g_assert_cmpint(lf_progression_get_bonus_points(progression), >=,
+	                LF_PROGRESSION_BONUS_POINTS_MIN);
+
+	/* --- resting in Privateer's Hold once its enemies are gone heals --- */
+	lf_entity_manager_clear(lf_session_get_entities(session));
+	lf_entity_set_health(LF_ENTITY(player), 1);
+	g_assert_true(lf_rest_start(rest, session, LF_REST_MODE_UNTIL_HEALED, 0, &error));
+	g_assert_no_error(error);
+	guard = 0;
+	while (lf_rest_is_resting(rest) && guard++ < 100000)
+		lf_session_step(session, 1.0 / 60.0);
+	g_assert_false(lf_rest_is_resting(rest));
+	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(player)), ==,
+	                lf_entity_get_max_health(LF_ENTITY(player)));
+	g_test_message("rested %d hours to heal from 1 to %d health",
+	               lf_rest_get_hours_passed(rest), lf_entity_get_max_health(LF_ENTITY(player)));
+
+	/* --- the art and the windows --- */
+	ui = lf_ui_manager_new(config, hooks);
+	g_assert_true(lf_ui_manager_load_skin(ui, lf_session_get_assets(session), &error));
+	g_assert_no_error(error);
+	classic = LF_UI_SKIN_CLASSIC(lf_ui_manager_get_skin(ui));
+	for (i = 0; i < G_N_ELEMENTS(art); i++) {
+		if (!lf_ui_skin_classic_get_image_size(classic, art[i].source, &width, &height, &error))
+			g_error("%s: %s", art[i].source, error->message);
+		g_test_message("%s: %ux%u", art[i].source, width, height);
+		g_assert_cmpuint(width, >, 0);
+		g_assert_cmpuint(width, <=, art[i].max_width);
+		g_assert_cmpuint(height, <=, art[i].max_height);
+	}
+	g_assert_true(lf_ui_windows_install(ui, session, &error));
+	g_assert_no_error(error);
+	lf_ui_manager_layout(ui, 1280, 800);
+	/* the pending level-up points open the sheet in level-up mode */
+	g_assert_true(lf_ui_windows_handle_action(ui, "character-sheet"));
+	g_assert_true(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "CharacterSheetBonus")));
+	g_assert_cmpstr(lf_ui_font_string_get_text(LF_UI_FONT_STRING(
+	                    lf_ui_manager_get_frame(ui, "CharacterSheetClass"))), ==, career->name);
+	g_assert_true(lf_ui_windows_handle_action(ui, "rest"));
+	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_REST));
+	g_assert_true(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "RestWindowMain")));
+}
+
 gint
 main(
 	gint    argc,
@@ -3913,6 +4036,7 @@ main(
 	g_test_add_func("/arena2/lighting/privateers-hold", test_lighting_privateers_hold);
 	g_test_add_func("/arena2/lighting/daggerfall", test_lighting_daggerfall);
 	g_test_add_func("/arena2/lighting/interior", test_lighting_interior);
+	g_test_add_func("/arena2/m4/progression", test_m4_progression);
 
 	return g_test_run();
 }

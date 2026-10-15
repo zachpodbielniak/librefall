@@ -1,0 +1,142 @@
+#+title: Progression and rest
+#+description: Skill advancement rewards, level ups and bonus points, fatigue, exhaustion, encumbrance, resting and loitering (LfProgression, LfRest; M4, U4.3)
+#+authors: Zach Podbielniak
+#+categories: librefall entity m4
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+The player's growth and recovery between fights: skills advance with use, the level follows the skills, every level gives a pool of attribute bonus points, running and jumping tire the player, a heavy pack slows the player, and resting passes hours to recover.  Two session-owned objects carry the rules (=LfProgression=, =LfRest=), two windows show them (the character sheet and the rest window, [[file:../ui/windows.org][ui/windows.org]]).  The rules are ported from Daggerfall Unity (MIT; see [[file:../licenses.org][licenses.org]]): =PlayerEntity= (=Update=, =FixedUpdate=, =RaiseSkills=, =CheckForLevelUp=, =PlayerEntity_OnExhausted=), =FormulaHelper= (recovery rates, =MaxEncumbrance=, =BonusPool=), =DaggerfallRestWindow= and =DaggerfallCharacterSheetWindow=.  The contract is [[file:../design/m4-contract.org][design/m4-contract.org]].
+
+* Overview
+
+#+begin_example
+ LfSession tick (after the motor, melee and enemies)
+   │
+   ├─ resting? ──yes──▶ lf_rest_step()
+   │                      every LF_REST_HOUR_SECONDS: clock +1 h, enemy check,
+   │                      lf_progression_recover(60, !loitering), end test
+   │                      end: rest skill check ─▶ "level-up" ─▶ message ─▶ rest-end ─▶ LfRest::finished
+   │
+   └─ no (alive) ─────▶ lf_progression_step()
+                          level ups made this tick ─▶ bonus points, "level-up"
+                          tallies: running (4/s), jumping (1/jump), stealth (1/min sneaking near enemies)
+                          fatigue: 1 loss per game minute (11, 88 running), 11 per jump
+                          exhaustion at 0 fatigue: collapse (1 h passes) or death near enemies
+                          skill check every 360 game minutes
+                          motor Speed attribute ◀─ player Speed x speed scale (encumbrance)
+#+end_example
+
+Everything here is GPU-free and deterministic: rolls draw from the session's =LfRandom=, time is the session's =LfWorldTime= (classic minutes, =lf_world_time_to_classic()=), a rested hour is a fixed amount of simulated time.  The hermetic suite (=tests/test-progression.c=) drives it on the synthetic world; =make test-arena2= (=/arena2/m4/progression=) levels and rests the real quick-start character in Privateer's Hold.
+
+* Skill advancement and level ups
+
+** Where advancement happens
+
+M3 put Daggerfall Unity's =TallySkill=, =RaiseSkills= and =CheckForLevelUp= together into =lf_player_tally_skill()= ([[file:player.org][player.org]]): a use is counted, a skill whose uses reach =lf_formulas_skill_uses_for_advancement()= gains a point at once (a second primary skill stops at 95 while one is mastered), the level follows =lf_formulas_player_level()= of the level-up skill sum, the health roll is added and =level-up= fires.  M4 keeps that: combat (=lf-melee.c=, =lf-enemy-ai.c=), movement and rests all tally through it.
+
+What M4 adds is Daggerfall Unity's reward for a level, which DFU gives in the character sheet: a bonus pool.  =LfProgression= remembers the last level it rewarded (=known-level=); whenever it looks (every =lf_progression_step()=, =lf_progression_check_skills()=, the end of a rest) every level gained since becomes
+
+- =lf_formulas_bonus_pool()= points (=LF_PROGRESSION_BONUS_POINTS_MIN= .. =MAX=, 4 .. 6) added to the pending pool,
+- one =LfProgression::level-up= signal (=level=, the pending points); the character sheet opens on it in level-up mode.
+
+The rewards therefore arrive in the tick the level was gained, whoever tallied.  A level that went down (a load of an older state) is followed silently.  A new player (=lf_session_set_player()=: new game, load) starts with nothing pending; a load restores the player first and the ="progression"= save section after it, so pending points survive saving.
+
+** The skill check
+
+=lf_progression_check_skills()= is =RaiseSkills=: every skill is offered to =lf_player_tally_skill()= with 0 uses (raising those whose stored uses reached the threshold), then the levels are rewarded.  It returns =TRUE= when a level was gained.  The step runs it every =LF_PROGRESSION_SKILL_CHECK_MINUTES= (360) game minutes; a finished rest runs it when more than 360 minutes passed since the last check (DFU calls =RaiseSkills= when the rest window's message closes; it has the same gate).  Scripts and tests call it directly, ungated.
+
+** Spending bonus points
+
+=lf_progression_spend_bonus_points(deltas)= takes one non-negative delta per attribute.  It validates everything first: no negative delta, no attribute above =LF_FORMULAS_MAX_STAT_VALUE= (100), the sum within the pending pool; a refusal is =LF_ERROR_INVALID_DATA= and changes nothing.  The deltas go to the permanent attributes and the pool shrinks; when every attribute is at 100 afterwards the rest of the pool is dropped (DFU lets the sheet close then).
+
+Known limit: the entity's maximum fatigue and spell points are computed when the career is applied and are not recomputed when Strength, Endurance or Intelligence change (=lf-entity.c= has no setter for them).  The sheet shows the fatigue maximum the working attributes would give; the vitals follow at the next full refill.
+
+* Fatigue and movement tallies
+
+Fatigue is kept in classic units (64 per shown point, =LF_FORMULAS_FATIGUE_MULTIPLIER=).
+
+| When                                   | Fatigue loss (=lf_formulas_fatigue_loss()=)             | Tally                                   | DFU source |
+|----------------------------------------+---------------------------------------------------------+-----------------------------------------+------------|
+| each game minute (once, however many passed since the last tick) | 11, or 88 while running and moving | -                                       | =PlayerEntity.Update= |
+| the motor enters =jump=                | 11                                                      | Jumping, once per jump                  | =PlayerEntity.Update= (=CheckedCurrentJump=) |
+| running (=LF_MOTOR_STATE_RUN=)          | -                                                       | Running, once per 0.25 s of running     | =PlayerEntity.FixedUpdate= (every fourth classic update) |
+| sneaking, a game minute, a hostile enemy within 25 m | -                                       | Stealth, once per game minute           | =EnemySenses= (one stealth check per minute an enemy looks) |
+
+Athleticism reduces every loss by 10 % (truncated).  God mode keeps fatigue full (=PlayerEntity.SetFatigue=).  Climbing (22 per minute) and swimming (44, with the Swimming tally) are in the formulas but the motor cannot climb or swim yet; they join when it can.
+
+** Exhaustion
+
+When fatigue reaches 0 (=PlayerEntity_OnExhausted=):
+
+- no hostile enemy within =LF_REST_ENEMY_RANGE=: the player drops to the ground, the clock moves one hour, the vitals recover as for one hour of rest (=lf_progression_recover(60, TRUE)=, which also tallies Medical); a message goes to the HUD;
+- an enemy near: the collapse is fatal (=lf_entity_die()=), unless god mode.
+
+The hour of the collapse does not count as a fatigue minute of its own.
+
+* Encumbrance and speed
+
+- Carried weight is =lf_player_get_encumbrance()= (items plus gold at 400 pieces per kilogram); the capacity is =FormulaHelper.MaxEncumbrance= of the live Strength, =floor(STR x 1.5)= kg.  =lf_progression_get_encumbrance_ratio()= is weight / capacity.
+- =lf_progression_get_speed_scale()=: 1 up to the capacity (Daggerfall Unity has no slowdown there; it refuses pick-ups beyond it), then linearly down to 0 at twice the capacity.  A dead player, or one at 0 fatigue, gets 0.
+- The motor has one speed control, its Speed attribute.  Every step sets it to the player's live Speed when the scale is 1, otherwise to the attribute whose classic walking speed (=PlayerSpeedChanger.GetWalkSpeed=: =(1.5 a + 100) / 39.5= from 30 up, =(a + 115) / 39.5= below) is the scale times the player's own walking speed.  Run, sneak and crouch speeds follow the same attribute.  Its floor (1) bounds the slowest walk at about 66 % of an average character's walk; scales below that walk at the floor.
+
+Before M4 nothing set the motor's Speed attribute (it stayed at 50); now the player's Speed drives it, as the contract of =LfPlayer= always said.
+
+* Resting and loitering (=LfRest=)
+
+** Starting
+
+=lf_rest_start(session, mode, hours)=:
+
+1. the request: =until-healed= ignores the hours; =for-hours= and =loiter= need 1 .. =LF_REST_MAX_HOURS= (99), else =LF_ERROR_INVALID_DATA=.  A loiter longer than =enhancements.loiter-limit-hours= (default 3) is shortened to the limit and will end with the reason =loiter-limit=;
+2. the game: a rest already running, a dead player, or a living hostile enemy within =LF_REST_ENEMY_RANGE= (25 m, =GameManager.AreEnemiesNearby=) refuse with =LF_ERROR_NOT_ALLOWED=;
+3. the =rest-start= decision hook (=mode=, =hours=): a deny vote refuses with =LF_ERROR_NOT_ALLOWED=.
+
+Nothing changes on a refusal.  Town camping, rented rooms and guild beds (=CanRest=) arrive with the towns of M6.
+
+** Hours
+
+While resting the session does not step the motor (the player stays put) nor =lf_progression_step()=.  =lf_rest_step()= accumulates simulated time; every =LF_REST_HOUR_SECONDS= (0.25 s, 15 ticks at 60 Hz) one game hour passes (=TickRest=):
+
+1. =lf_world_time_raise_time(3600)=; the session emits =time-of-day= after the tick;
+2. a hostile enemy within 25 m ends the rest (=interrupted=);
+3. unless loitering, =lf_progression_recover(60, TRUE)= (=TickVitals=): health by =FormulaHelper.CalculateHealthRecoveryRate= (Medical, Endurance, maximum health; rapid healing as the career's flags say: always, in daylight outside, or in darkness and inside), fatigue by an eighth of the maximum, spell points by an eighth unless the career does not regenerate them, one Medical use;
+4. the end test: =for-hours= and =loiter= when the hours have passed (=finished=, or =loiter-limit= for a shortened loiter), =until-healed= when health, fatigue and spell points (unless they do not regenerate) are full (=healed=).
+
+A rest until healed that finds the player healed ends at once with 0 hours; a player who dies while resting ends it as =interrupted=.  =lf_rest_cancel()= ends it as =cancelled= (the stop button, the window closing).
+
+** Ending
+
+In order: the rest's skill check (level ups become pending points and =level-up=, which opens the character sheet), a message for the HUD (=LfSession::message=, librefall's own wording), =rest-end= (=mode=, =reason=, =hours=), then =LfRest::finished= (the rest window closes on it).  Random encounters during long rests (DFU =IntermittentEnemySpawn=) come with the M8 encounter rules.
+
+* Save state
+
+The session registers =LfProgression= as the save section ="progression"=:
+
+| Key            | Type | Meaning |
+|----------------+------+---------|
+| =bonus-points= | =i=  | pending level-up points, 0 .. 800 |
+| =known-level=  | =i=  | the last level rewarded, -1 for "the player's current level" |
+| =last-check=   | =x=  | classic minutes of the last skill check, -1 none |
+| =run-timer=    | =d=  | running time towards the next Running tally, 0 .. 0.25 |
+
+Every key is optional (the contract's empty states load as "nothing pending"); a present key of the wrong type or out of range fails the load with =LF_ERROR_INVALID_DATA= before anything changes.  A rest in progress is not part of the save; it simply continues in the session.
+
+* Hooks
+
+| Hook         | Reduction | Emitted by | Fields |
+|--------------+-----------+------------+--------|
+| =level-up=   | broadcast | =lf_player_tally_skill()= (also from the progression's skill check) | =level=, =previous-level=, =health-gained= |
+| =rest-start= | decision  | =lf_rest_start()= | =mode=, =hours= |
+| =rest-end=   | broadcast | =LfRest= | =mode=, =reason=, =hours= |
+
+See [[file:../hooks/reference.org][hooks/reference.org]].
+
+* Script API
+
+=lf.progression= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =level()=, =bonus_points()=, =spend(attribute, points)=, =skill_uses(skill)=, =check_skills()=, =encumbrance()=, =speed_scale()=, =fatigue()=, =rest(mode[, hours])=, =resting()=, =cancel_rest()=, =hours_rested()=.  A script starts a rest and waits for =rest-end= (or frames) while the session ticks.
+
+* Tests
+
+- =tests/test-progression.c=: tallies to the threshold and to level 2, the reward from the check and from the step, several levels at once, a new player; spending (validation leaves everything unchanged, the all-at-maximum drop); the save state (round trip, empty and malformed states); running and standing fatigue per game minute, running and jumping tallies, god mode; exhaustion alone and near an enemy; encumbrance at 1.2 and 2.5 times the capacity (the motor's walk and run speeds); resting until healed (the player does not move, the hours, the clock, Medical), for hours, cancelled, refusals (hours, a vetoing hook, already resting, enemies near and far, a passive enemy, a dead player), the interruption, the loiter limit, the rest skill check; both windows; the =lf.progression= Lua API.
+- =tests/arena2/test-arena2-data.c= (=/arena2/m4/progression=): the real quick-start class levels up from tallies, rests until healed in Privateer's Hold, the INFO00I0 and REST00I0 .. REST02I0 art sizes, the windows on the real session.

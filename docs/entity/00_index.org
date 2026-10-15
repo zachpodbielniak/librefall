@@ -12,6 +12,7 @@
 - [[file:billboards.org][billboards.org]]: =LfMobileBillboard=, the directional, animated enemy sprite
 - [[file:ai.org][ai.org]]: =LfEnemyAi=, senses, motor and attacks
 - [[file:manager.org][manager.org]]: =LfEntityManager=, spawning from RDB markers, per-space records, hit tests, fall and trap damage, save state
+- [[file:progression.org][progression.org]]: =LfProgression= and =LfRest= (M4, U4.3): level-up bonus points, fatigue and exhaustion, encumbrance and speed, resting and loitering
 
 * Layers
 

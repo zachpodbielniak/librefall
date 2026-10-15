@@ -4,13 +4,33 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M4 contract (U4.0): the object, its getters and its signal are real;
- * starting and stepping a rest are stubs ("M4 contract stub: U4.3
- * implements it"): lf_rest_start() fails with LF_ERROR_NOT_IMPLEMENTED,
- * so the session never rests until U4.3 (m4-progression) lands.
+ * The rules of Daggerfall Unity's DaggerfallRestWindow (M4, U4.3)
+ * without the window: CanRest's refusals (enemies near, a dead player;
+ * town camping and rented rooms arrive with the towns of M6), the timed
+ * rest, the rest until healed (IsPlayerFullyHealed), loitering with its
+ * hour limit (LoiterLimitInHours, here `enhancements.loiter-limit-hours`,
+ * capping the request), TickRest's hour: the clock raised one hour, an
+ * enemy within range breaks the rest, TickVitals through
+ * lf_progression_recover() unless loitering.  When the rest ends the
+ * skill check of RestFinishedPopup_OnClose (PlayerEntity.RaiseSkills)
+ * runs, then %LF_HOOK_REST_END and #LfRest::finished.
+ *
+ * One game hour passes every LF_REST_HOUR_SECONDS of simulated time, so
+ * headless and fixed-step runs rest deterministically.
+ *
+ * Portions ported from Daggerfall Unity (MIT License,
+ * Copyright (C) 2009-2023 Daggerfall Workshop,
+ * https://github.com/Interkarma/daggerfall-unity); see docs/licenses.org
+ * and docs/entity/progression.org.
  */
 
 #include "librefall.h"
+#include "entity/lf-progression-private.h"
+
+#include <math.h>
+
+/* seconds of game time in one rested hour */
+#define SECONDS_PER_HOUR (3600.0)
 
 enum {
 	SIGNAL_FINISHED,
@@ -24,10 +44,13 @@ struct _LfRest {
 
 	LfConfig   *config;
 	LfHookBus  *hooks;
+	LfSession  *session;          /* weak pointer: the running rest's session */
 	gboolean    resting;
 	LfRestMode  mode;
 	gint        hours_requested;
 	gint        hours_passed;
+	gboolean    capped;           /* a loiter cut to the loiter limit */
+	gdouble     timer;            /* simulated seconds towards the next hour */
 };
 
 G_DEFINE_FINAL_TYPE(LfRest, lf_rest, G_TYPE_OBJECT)
@@ -38,6 +61,7 @@ lf_rest_dispose(GObject *object)
 	LfRest *self;
 
 	self = LF_REST(object);
+	g_clear_weak_pointer(&self->session);
 	g_clear_object(&self->config);
 	g_clear_object(&self->hooks);
 
@@ -58,10 +82,13 @@ lf_rest_class_init(LfRestClass *klass)
 static void
 lf_rest_init(LfRest *self)
 {
+	self->session = NULL;
 	self->resting = FALSE;
 	self->mode = LF_REST_MODE_UNTIL_HEALED;
 	self->hours_requested = 0;
 	self->hours_passed = 0;
+	self->capped = FALSE;
+	self->timer = 0.0;
 }
 
 LfRest *
@@ -80,7 +107,91 @@ lf_rest_new(
 	return self;
 }
 
-/* M4 contract stub: U4.3 implements it */
+/* DaggerfallRestWindow.IsPlayerFullyHealed */
+static gboolean
+fully_healed(LfPlayer *player)
+{
+	LfEntity *entity;
+	LfCareer *career;
+
+	entity = LF_ENTITY(player);
+	career = lf_entity_get_career(entity);
+	return lf_entity_get_health(entity) >= lf_entity_get_max_health(entity) &&
+	       lf_entity_get_fatigue(entity) >= lf_entity_get_max_fatigue(entity) &&
+	       (lf_entity_get_magicka(entity) >= lf_entity_get_max_magicka(entity) ||
+	        (career != NULL && career->no_regen_spell_points));
+}
+
+/* the end message the HUD shows (DFU's rest window message boxes) */
+static const gchar *
+end_message(
+	LfRestMode      mode,
+	LfRestEndReason reason
+){
+	switch (reason) {
+	case LF_REST_END_REASON_HEALED:
+		return "You feel fully rested.";
+	case LF_REST_END_REASON_INTERRUPTED:
+		return "Enemies are nearby; you cannot rest.";
+	case LF_REST_END_REASON_CANCELLED:
+		return mode == LF_REST_MODE_LOITER ? "You stop loitering." : "You stop resting.";
+	case LF_REST_END_REASON_LOITER_LIMIT:
+		return "You have loitered as long as you may.";
+	case LF_REST_END_REASON_FINISHED:
+	default:
+		return mode == LF_REST_MODE_LOITER ? "You finish loitering." : "You wake up.";
+	}
+}
+
+/*
+ * finish:
+ * The rest ends: the rest skill check (level ups become pending bonus
+ * points and the "level-up" signal), the message, %LF_HOOK_REST_END,
+ * then #LfRest::finished.
+ */
+static void
+finish(
+	LfRest          *self,
+	LfRestEndReason  reason
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	g_autoptr(LfSession) session = NULL;
+
+	if (!self->resting)
+		return;
+	self->resting = FALSE;
+	self->timer = 0.0;
+	session = self->session != NULL ? (LfSession *)g_object_ref(self->session) : NULL;
+
+	if (session != NULL) {
+		LfProgression *progression;
+
+		progression = lf_session_get_progression(session);
+		if (progression != NULL && lf_session_get_player(session) != NULL &&
+		    !lf_session_is_player_dead(session))
+			lf_progression_rest_check_private(progression, session);
+		if (!lf_session_is_player_dead(session))
+			lf_session_post_message(session, end_message(self->mode, reason));
+	}
+	g_debug("rest: %s ended (%s) after %d hours",
+	        lf_enum_to_nick(LF_TYPE_REST_MODE, (gint)self->mode),
+	        lf_enum_to_nick(LF_TYPE_REST_END_REASON, (gint)reason), self->hours_passed);
+
+	event = lf_hook_event_new(LF_HOOK_REST_END);
+	lf_hook_event_set_string(event, "mode", lf_enum_to_nick(LF_TYPE_REST_MODE, (gint)self->mode));
+	lf_hook_event_set_string(event, "reason",
+	                         lf_enum_to_nick(LF_TYPE_REST_END_REASON, (gint)reason));
+	lf_hook_event_set_int(event, "hours", self->hours_passed);
+	lf_hook_bus_emit(self->hooks, event);
+
+	g_signal_emit(self, signals[SIGNAL_FINISHED], 0, reason, self->hours_passed);
+}
+
+/*
+ * lf_rest_start:
+ * Validation first (nothing changes on a refusal), the decision hook
+ * last, so a handler only votes on a rest that could start.
+ */
 gboolean
 lf_rest_start(
 	LfRest      *self,
@@ -89,35 +200,181 @@ lf_rest_start(
 	gint         hours,
 	GError     **error
 ){
+	g_autoptr(LfHookEvent) event = NULL;
+	LfPlayer *player;
+	gint limit;
+	gint requested;
+	gboolean capped;
+
 	g_return_val_if_fail(LF_IS_REST(self), FALSE);
 	g_return_val_if_fail(LF_IS_SESSION(session), FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	(void)mode;
-	(void)hours;
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_rest_start: M4 contract stub (U4.3)");
+	/* --- the request itself --- */
+	if (mode != LF_REST_MODE_UNTIL_HEALED && mode != LF_REST_MODE_FOR_HOURS &&
+	    mode != LF_REST_MODE_LOITER) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "rest: unknown mode %d", (gint)mode);
+		return FALSE;
+	}
+	requested = 0;
+	capped = FALSE;
+	if (mode != LF_REST_MODE_UNTIL_HEALED) {
+		if (hours < 1 || hours > LF_REST_MAX_HOURS) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "rest: %d hours is outside 1 .. %d", hours, LF_REST_MAX_HOURS);
+			return FALSE;
+		}
+		requested = hours;
+		if (mode == LF_REST_MODE_LOITER) {
+			limit = 3;
+			g_object_get(self->config, "enhancements-loiter-limit-hours", &limit, NULL);
+			if (limit >= 1 && requested > limit) {
+				requested = limit;
+				capped = TRUE;
+			}
+		}
+	}
+
+	/* --- the state of the game --- */
+	if (self->resting) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "rest: already resting");
+		return FALSE;
+	}
+	player = lf_session_get_player(session);
+	if (player == NULL || lf_session_is_player_dead(session) ||
+	    lf_entity_is_dead(LF_ENTITY(player))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "rest: the player cannot rest now");
+		return FALSE;
+	}
+	if (lf_progression_enemy_near(session, LF_REST_ENEMY_RANGE)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+		            "rest: you cannot rest with enemies nearby");
+		return FALSE;
+	}
+
+	/* --- the hook --- */
+	event = lf_hook_event_new(LF_HOOK_REST_START);
+	lf_hook_event_set_string(event, "mode", lf_enum_to_nick(LF_TYPE_REST_MODE, (gint)mode));
+	lf_hook_event_set_int(event, "hours", requested);
+	if (!lf_hook_bus_emit(self->hooks, event)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "rest: a handler refused the rest");
+		return FALSE;
+	}
+
+	/* --- start --- */
+	g_set_weak_pointer(&self->session, session);
+	if (lf_session_get_progression(session) != NULL)
+		lf_progression_set_session_private(lf_session_get_progression(session), session);
+	self->resting = TRUE;
+	self->mode = mode;
+	self->hours_requested = requested;
+	self->hours_passed = 0;
+	self->capped = capped;
+	self->timer = 0.0;
+	g_debug("rest: %s started for %d hours",
+	        lf_enum_to_nick(LF_TYPE_REST_MODE, (gint)mode), requested);
+	return TRUE;
+}
+
+/*
+ * pass_hour:
+ * TickRest's full hour.  Returns TRUE when the rest ended.
+ */
+static gboolean
+pass_hour(
+	LfRest    *self,
+	LfSession *session
+){
+	LfWorldTime *clock;
+	LfProgression *progression;
+	LfPlayer *player;
+
+	clock = lf_session_get_world_time(session);
+	if (clock != NULL)
+		lf_world_time_raise_time(clock, SECONDS_PER_HOUR);
+	self->hours_passed++;
+
+	if (lf_progression_enemy_near(session, LF_REST_ENEMY_RANGE)) {
+		finish(self, LF_REST_END_REASON_INTERRUPTED);
+		return TRUE;
+	}
+
+	player = lf_session_get_player(session);
+	progression = lf_session_get_progression(session);
+	if (self->mode != LF_REST_MODE_LOITER && progression != NULL) {
+		lf_progression_set_session_private(progression, session);
+		lf_progression_recover(progression, 60, TRUE);
+	}
+
+	switch (self->mode) {
+	case LF_REST_MODE_FOR_HOURS:
+		if (self->hours_passed >= self->hours_requested) {
+			finish(self, LF_REST_END_REASON_FINISHED);
+			return TRUE;
+		}
+		break;
+	case LF_REST_MODE_UNTIL_HEALED:
+		if (player != NULL && fully_healed(player)) {
+			finish(self, LF_REST_END_REASON_HEALED);
+			return TRUE;
+		}
+		break;
+	case LF_REST_MODE_LOITER:
+	default:
+		if (self->hours_passed >= self->hours_requested) {
+			finish(self, self->capped ? LF_REST_END_REASON_LOITER_LIMIT
+			                          : LF_REST_END_REASON_FINISHED);
+			return TRUE;
+		}
+		break;
+	}
 	return FALSE;
 }
 
-/* M4 contract stub: U4.3 implements it */
 void
 lf_rest_step(
 	LfRest    *self,
 	LfSession *session,
 	gdouble    dt
 ){
+	LfPlayer *player;
+
 	g_return_if_fail(LF_IS_REST(self));
 	g_return_if_fail(LF_IS_SESSION(session));
 
-	(void)dt;
+	if (!self->resting)
+		return;
+	if (self->session != session)
+		g_set_weak_pointer(&self->session, session);
+
+	/* DaggerfallRestWindow.Update: death and a healed player end at once */
+	player = lf_session_get_player(session);
+	if (player == NULL || lf_session_is_player_dead(session) ||
+	    lf_entity_is_dead(LF_ENTITY(player))) {
+		finish(self, LF_REST_END_REASON_INTERRUPTED);
+		return;
+	}
+	if (self->mode == LF_REST_MODE_UNTIL_HEALED && fully_healed(player)) {
+		finish(self, LF_REST_END_REASON_HEALED);
+		return;
+	}
+
+	if (!isfinite(dt) || dt < 0.0)
+		dt = 0.0;
+	self->timer += dt;
+	while (self->resting && self->timer + 1e-9 >= LF_REST_HOUR_SECONDS) {
+		self->timer -= LF_REST_HOUR_SECONDS;
+		if (pass_hour(self, session))
+			break;
+	}
 }
 
-/* M4 contract stub: U4.3 implements it */
 void
 lf_rest_cancel(LfRest *self)
 {
 	g_return_if_fail(LF_IS_REST(self));
+
+	finish(self, LF_REST_END_REASON_CANCELLED);
 }
 
 gboolean

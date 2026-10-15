@@ -85,7 +85,9 @@ lf_rest_new(
  * within %LF_REST_ENEMY_RANGE, a dead player or a rest already running,
  * then starts resting.  The session's simulation keeps ticking while
  * resting: lf_rest_step() advances the clock instead of the player
- * moving.  (U4.3)
+ * moving.  Loitering longer than `enhancements.loiter-limit-hours` is
+ * shortened to the limit and then ends with
+ * %LF_REST_END_REASON_LOITER_LIMIT.
  *
  * Returns: %TRUE when the rest started; %FALSE with
  *   %LF_ERROR_NOT_ALLOWED (enemies, a denied hook, already resting),
@@ -112,7 +114,10 @@ lf_rest_start(
  * rest skill check; an enemy within %LF_REST_ENEMY_RANGE interrupts
  * (Daggerfall Unity also spawns random monsters during long rests:
  * the M8 encounter rules).  Ends with %LF_HOOK_REST_END and
- * #LfRest::finished.  Does nothing when not resting.  (U4.3)
+ * #LfRest::finished (after the rest's skill check, Daggerfall Unity's
+ * RaiseSkills, and a message for the HUD).  A rest until healed that
+ * finds the player healed ends at once; a dead player ends the rest as
+ * interrupted.  Does nothing when not resting.
  */
 void
 lf_rest_step(
@@ -126,7 +131,7 @@ lf_rest_step(
  * @self: an #LfRest
  *
  * Stops a running rest with %LF_REST_END_REASON_CANCELLED (the rest
- * window's stop button).  (U4.3)
+ * window's stop button, or the window closing).
  */
 void
 lf_rest_cancel(LfRest *self);
