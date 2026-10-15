@@ -75,14 +75,16 @@ add_block(
 /*
  * collect_blocks:
  * Walks every location of every region of @maps and adds the blocks
- * its exterior grid and dungeon reference.
+ * its exterior grid and dungeon reference.  With @interiors the RMB
+ * blocks are lf_tb_rmb_interior(TRUE) instead of lf_tb_rmb().
  */
 static void
 collect_blocks(
 	LfMapsFile          *maps,
 	GPtrArray           *names,
 	GPtrArray           *records,
-	const gchar * const *omit
+	const gchar * const *omit,
+	gboolean             interiors
 ){
 	guint r;
 
@@ -108,6 +110,7 @@ collect_blocks(
 			exterior = lf_location_get_block_names(location, &n);
 			for (i = 0; i < n; i++) {
 				add_block(names, records, exterior[i],
+				          interiors ? lf_tb_rmb_interior(TRUE) :
 				          lf_tb_rmb(1000, LF_TL_BUILDING_X, LF_TL_BUILDING_Z, 0), omit);
 			}
 
@@ -151,7 +154,7 @@ lf_tl_make_world(
 	g_assert_no_error(error);
 	names = g_ptr_array_new_with_free_func(g_free);
 	records = g_ptr_array_new_with_free_func((GDestroyNotify)g_bytes_unref);
-	collect_blocks(maps, names, records, omit);
+	collect_blocks(maps, names, records, omit, FALSE);
 	blocks = lf_tw_bsa_names(names->len, (const gchar * const *)names->pdata,
 	                         (GBytes * const *)records->pdata);
 	write_file(arena2, "BLOCKS.BSA", blocks);
@@ -231,5 +234,60 @@ lf_tl_make_overworld(const gchar *root)
 	nature = lf_td_texture_archive(LF_TL_NATURE_RECORDS, 8, 16);
 	write_file(arena2, "WOODS.WLD", woods);
 	write_file(arena2, "TEXTURE.504", nature);
+	return arena2;
+}
+
+gchar *
+lf_tl_make_spaces_world(const gchar *root)
+{
+	g_autoptr(GBytes) maps_bytes = NULL;
+	g_autoptr(GBytes) blocks = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(GPtrArray) names = NULL;
+	g_autoptr(GPtrArray) records = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GBytes) arch3d = NULL;
+	g_autoptr(GBytes) plain = NULL;
+	g_autoptr(GBytes) door = NULL;
+	g_autoptr(GBytes) prop = NULL;
+	g_autoptr(GBytes) action_door = NULL;
+	guint32 ids[5];
+	GBytes *models[5];
+	gchar *arena2;
+
+	/* the overworld, then the interior models and flats */
+	arena2 = lf_tl_make_overworld(root);
+	lf_td_add_interior_data(arena2);
+
+	/* ARCH3D.BSA of lf_td_add_interior_data() plus model 31000, which
+	 * lf_tb_rmb_interior() places and only blocks named ARMRGL01.RMB
+	 * filter out */
+	plain = lf_td_quad_model(210, 1, 8, 4);
+	door = lf_td_quad_model(74, 0, 8, 8);
+	prop = lf_td_quad_model_at(64, 0, 8, 8, 5.0f);
+	action_door = lf_td_quad_model(210, 2, 8, 4);
+	ids[0] = 1000;
+	ids[1] = 2000;
+	ids[2] = 3000;
+	ids[3] = 9001;
+	ids[4] = 31000;
+	models[0] = plain;
+	models[1] = door;
+	models[2] = prop;
+	models[3] = action_door;
+	models[4] = plain;
+	arch3d = lf_tw_bsa_numbers(5, ids, models);
+	write_file(arena2, "ARCH3D.BSA", arch3d);
+
+	/* BLOCKS.BSA again, every RMB with building interiors */
+	maps_bytes = lf_tm_build_maps(LF_TM_CORRUPT_NONE);
+	maps = lf_maps_file_new_from_bytes(maps_bytes, &error);
+	g_assert_no_error(error);
+	names = g_ptr_array_new_with_free_func(g_free);
+	records = g_ptr_array_new_with_free_func((GDestroyNotify)g_bytes_unref);
+	collect_blocks(maps, names, records, NULL, TRUE);
+	blocks = lf_tw_bsa_names(names->len, (const gchar * const *)names->pdata,
+	                         (GBytes * const *)records->pdata);
+	write_file(arena2, "BLOCKS.BSA", blocks);
 	return arena2;
 }

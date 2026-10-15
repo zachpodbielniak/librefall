@@ -63,6 +63,37 @@ G_DECLARE_FINAL_TYPE(LfOverworld, lf_overworld, LF, OVERWORLD, GObject)
  * and drawn translated by the anchor's current engine position, so a
  * floating origin shift moves no geometry.  See
  * lf_overworld_get_pixel_scene_origin().
+ *
+ * M2: an overworld made with lf_overworld_new_with_clock() runs on a
+ * clock owned by someone else (#LfSession's world clock): it reads the
+ * clock for seasons and the sky but neither advances it nor emits
+ * %LF_HOOK_TIME_OF_DAY.  The #LfOverworld::pixel-loaded and
+ * #LfOverworld::pixel-unloaded signals tell #LfWorld when a map pixel's
+ * scene appears or goes away, so it can add or remove the pixel's
+ * collision chunk.
+ */
+
+/**
+ * LfOverworld::pixel-loaded:
+ * @overworld: the #LfOverworld
+ * @map_x: map pixel X
+ * @map_y: map pixel Y
+ *
+ * Emitted when a map pixel finished loading: its record, terrain chunk
+ * (when it could be sampled) and scene (lf_overworld_get_pixel_scene())
+ * exist.  Emitted by lf_overworld_update(), lf_overworld_load_pending()
+ * and the start functions.
+ */
+
+/**
+ * LfOverworld::pixel-unloaded:
+ * @overworld: the #LfOverworld
+ * @map_x: map pixel X
+ * @map_y: map pixel Y
+ *
+ * Emitted just before a loaded map pixel is dropped (it left the view
+ * distance, or a start function restarts the overworld); its scene is
+ * still readable from the handler.
  */
 
 /**
@@ -89,6 +120,43 @@ lf_overworld_new(
 	LfMapsFile   *maps,
 	LfBlocksFile *blocks
 );
+
+/**
+ * lf_overworld_new_with_clock:
+ * @config: the configuration (`world.view-distance`)
+ * @hooks: the hook bus events are emitted on
+ * @assets: textures and models for scenes and ground tiles
+ * @woods: WOODS.WLD
+ * @maps: MAPS.BSA with its CLIMATE.PAK and POLITIC.PAK
+ * @blocks: (nullable): BLOCKS.BSA
+ * @clock: the world clock to share (a reference is kept)
+ *
+ * As lf_overworld_new(), but on a shared clock: lf_overworld_update()
+ * leaves @clock alone (its owner advances it and emits
+ * %LF_HOOK_TIME_OF_DAY), and lf_overworld_get_world_time() returns it.
+ *
+ * Returns: (transfer full): a new overworld
+ */
+LfOverworld *
+lf_overworld_new_with_clock(
+	LfConfig     *config,
+	LfHookBus    *hooks,
+	LfAssets     *assets,
+	LfWoodsFile  *woods,
+	LfMapsFile   *maps,
+	LfBlocksFile *blocks,
+	LfWorldTime  *clock
+);
+
+/**
+ * lf_overworld_get_clock_shared:
+ * @self: an #LfOverworld
+ *
+ * Returns: %TRUE when the clock was given to
+ *   lf_overworld_new_with_clock() (and is not advanced here)
+ */
+gboolean
+lf_overworld_get_clock_shared(LfOverworld *self);
 
 /**
  * lf_overworld_get_hooks:
@@ -141,7 +209,7 @@ lf_overworld_get_streaming_plan(LfOverworld *self);
  * @self: an #LfOverworld
  *
  * Returns: (transfer none): the world clock lf_overworld_update()
- *   advances
+ *   advances (or the shared clock, which it does not advance)
  */
 LfWorldTime *
 lf_overworld_get_world_time(LfOverworld *self);
@@ -240,7 +308,7 @@ lf_overworld_get_start_position(
  *
  * One frame of the overworld, in this order:
  * 1. advance the world clock by @delta; emit %LF_HOOK_TIME_OF_DAY when
- *    the hour changed;
+ *    the hour changed (skipped on a shared clock);
  * 2. update the streaming plan; when the map pixel changed, emit
  *    %LF_HOOK_MAP_PIXEL_CHANGED, then %LF_HOOK_LOCATION_EXIT for the
  *    location left and %LF_HOOK_LOCATION_ENTER for the one entered;
@@ -291,6 +359,18 @@ lf_overworld_get_pending_count(LfOverworld *self);
  */
 guint
 lf_overworld_get_loaded_count(LfOverworld *self);
+
+/**
+ * lf_overworld_list_pixels:
+ * @self: an #LfOverworld
+ *
+ * Every loaded map pixel (those with a record and a scene; queued ones
+ * are not loaded yet), in no particular order.
+ *
+ * Returns: (transfer full) (element-type LfMapPixel): the pixels
+ */
+GArray *
+lf_overworld_list_pixels(LfOverworld *self);
 
 /**
  * lf_overworld_is_pixel_loaded:
@@ -409,6 +489,29 @@ lf_overworld_get_pixel_scene_origin(
 	gint         map_pixel_x,
 	gint         map_pixel_y,
 	gfloat      *out_origin
+);
+
+/**
+ * lf_overworld_get_map_pixel_start:
+ * @self: an #LfOverworld
+ * @map_pixel_x: map pixel X of a loaded pixel
+ * @map_pixel_y: map pixel Y
+ * @out_position: (out caller-allocates) (array fixed-size=3): feet
+ *   position, engine space
+ *
+ * Where lf_overworld_start_at_map_pixel() would put the player in a
+ * pixel that is already loaded: the built location's most central start
+ * marker (lowered from eye level to the feet), else the pixel's centre
+ * on the ground.  Nothing is reloaded.
+ *
+ * Returns: %FALSE when the pixel is not loaded
+ */
+gboolean
+lf_overworld_get_map_pixel_start(
+	LfOverworld *self,
+	gint         map_pixel_x,
+	gint         map_pixel_y,
+	gfloat      *out_position
 );
 
 /**

@@ -1,0 +1,137 @@
+/*
+ * lf-game-private.h - LfGame internals shared with its game states
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Not installed, not scanned.  LfGame owns a private subclass of
+ * libregnum's LrgGame3DTemplate (LfGameWindow) and three game states:
+ * loading (first upload), world (play) and transition (a space change
+ * of a presented session, lf-transition-state.c).
+ */
+
+#ifndef LF_GAME_PRIVATE_H
+#define LF_GAME_PRIVATE_H
+
+#include "librefall.h"
+
+#include <libregnum.h>
+
+G_BEGIN_DECLS
+
+#define LF_TYPE_GAME_WINDOW (lf_game_window_get_type())
+G_DECLARE_FINAL_TYPE(LfGameWindow, lf_game_window, LF, GAME_WINDOW, LrgGame3DTemplate)
+
+#define LF_TYPE_LOADING_STATE (lf_loading_state_get_type())
+G_DECLARE_FINAL_TYPE(LfLoadingState, lf_loading_state, LF, LOADING_STATE, LrgGameState)
+
+#define LF_TYPE_WORLD_STATE (lf_world_state_get_type())
+G_DECLARE_FINAL_TYPE(LfWorldState, lf_world_state, LF, WORLD_STATE, LrgGameState)
+
+#define LF_TYPE_TRANSITION_STATE (lf_transition_state_get_type())
+G_DECLARE_FINAL_TYPE(LfTransitionState, lf_transition_state, LF, TRANSITION_STATE, LrgGameState)
+
+struct _LfGame {
+	GObject       parent_instance;
+
+	LfConfig     *config;
+	LfHookBus    *hooks;
+	LfScene      *scene;         /* the features' and scripts' scene */
+	LfOverworld  *overworld;     /* viewer only: NULL for sessions */
+	LfInput      *input;
+	LfCameraRig  *rig;
+	GPtrArray    *features;      /* LfFeature, active while running */
+	gchar        *title;
+	LfGameWindow *window;
+	gchar        *upload_error;
+	gboolean      loading;       /* the loading or transition state is current */
+	gboolean      world_ready;   /* the world state is current */
+	gboolean      captured;      /* the mouse is locked for looking */
+	guint         mouse_settle;  /* frames whose mouse delta is dropped */
+
+	/* a presented session (lf_game_new_for_session()) */
+	LfSession    *session;
+	LfUiManager  *ui;
+	LfScene      *shown;         /* the inside scene uploaded, or NULL */
+	gulong        space_changed_id;
+	gulong        origin_shifted_id;
+	gulong        message_id;
+	guint         sync_hook_id;  /* post-update: rig follows the motor */
+	gboolean      transition_pending;
+	gboolean      ready_emitted;
+	gboolean      sneaking;      /* controls.toggle-sneak state */
+	gfloat        bob_phase;     /* controls.head-bobbing */
+};
+
+struct _LfGameWindow {
+	LrgGame3DTemplate  parent_instance;
+	LfGame            *game;   /* borrowed: the owner outlives the window */
+};
+
+struct _LfLoadingState {
+	LrgGameState  parent_instance;
+	LfGame       *game;
+	guint         frames;
+};
+
+struct _LfWorldState {
+	LrgGameState  parent_instance;
+	LfGame       *game;
+};
+
+struct _LfTransitionState {
+	LrgGameState  parent_instance;
+	LfGame       *game;
+	guint         frames;
+};
+
+/*
+ * lf_game_state_noop:
+ * libregnum's LrgGameState requires enter, exit, update and draw; states
+ * use this for the ones they do not need.
+ */
+G_GNUC_INTERNAL void
+lf_game_state_noop(LrgGameState *state);
+
+/*
+ * lf_game_show_world:
+ * Replaces the current state by a new world state.
+ */
+G_GNUC_INTERNAL void
+lf_game_show_world(LfGame *game);
+
+/*
+ * lf_game_upload_space:
+ * Session games: releases the GPU data of the space left (the inside
+ * scene shown so far) and uploads the world's current space (the
+ * overworld's loaded pixels, or lf_world_get_scene()); sets the far
+ * plane for it.  Must run with the window's graphics context.
+ */
+G_GNUC_INTERNAL gboolean
+lf_game_upload_space(
+	LfGame  *game,
+	GError **error
+);
+
+/*
+ * lf_game_fail:
+ * Records an upload error for lf_game_run() and stops the loop.
+ */
+G_GNUC_INTERNAL void
+lf_game_fail(
+	LfGame      *game,
+	const gchar *message
+);
+
+/*
+ * lf_transition_state_new:
+ * The state shown while a session's world changes space: one dark frame
+ * with the loading text, then lf_game_upload_space() and back to the
+ * world state.
+ */
+G_GNUC_INTERNAL LrgGameState *
+lf_transition_state_new(LfGame *game);
+
+G_END_DECLS
+
+#endif /* LF_GAME_PRIVATE_H */

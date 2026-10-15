@@ -897,6 +897,87 @@ test_daggerfall_doors(void)
 	world_close(&w);
 }
 
+/*
+ * test_world_opening:
+ * LfWorld walks the M2 opening on real data: a new game in Privateer's
+ * Hold (start marker), out of the dungeon onto the exterior at the
+ * Hold's map pixel, then into and out of a building of Daggerfall.
+ */
+static void
+test_world_opening(void)
+{
+	World w = { NULL, NULL, NULL, NULL, NULL };
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfWoodsFile) woods = NULL;
+	g_autoptr(LfWorldTime) clock = NULL;
+	g_autoptr(LfWorld) world = NULL;
+	g_autoptr(LfLocation) hold = NULL;
+	g_autoptr(LfLocation) city = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *woods_path = NULL;
+	const LfLocationSummary *summary;
+	LfArrivalPoint arrival;
+	gboolean entered;
+	gint x;
+	gint y;
+	guint r;
+	guint l;
+	guint record;
+
+	if (!world_open(&w))
+		return;
+	woods_path = data_path("WOODS.WLD");
+	woods = lf_woods_file_new_from_file(woods_path, &error);
+	g_assert_no_error(error);
+	config = lf_config_new();
+	g_object_set(config, "world-view-distance", 1, NULL);
+	clock = lf_world_time_new();
+	world = lf_world_new(config, w.hooks, w.assets, w.maps, w.blocks, woods, clock);
+
+	g_assert_true(lf_maps_file_find_location(w.maps, NULL, "Privateer's Hold", &r, &l, &error));
+	hold = lf_maps_file_get_location(w.maps, r, l, &error);
+	g_assert_no_error(error);
+	summary = lf_location_get_summary(hold);
+
+	/* new game: the start marker, facing north */
+	g_assert_true(lf_world_enter_dungeon(world, hold, FALSE, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_DUNGEON);
+	g_assert_true(lf_world_get_arrival(world, &arrival));
+	g_assert_cmpfloat(arrival.yaw, ==, 180.0f);
+
+	/* out at the Hold's pixel, the exterior loaded around it */
+	g_assert_true(lf_world_exit_interior(world, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_EXTERIOR);
+	g_assert_true(lf_world_get_map_pixel(world, &x, &y));
+	g_assert_cmpint(x, ==, summary->map_pixel_x);
+	g_assert_cmpint(y, ==, summary->map_pixel_y);
+	g_assert_cmpuint(lf_overworld_get_loaded_count(lf_world_get_overworld(world)), ==, 9);
+
+	/* Daggerfall: the first building of block (0, 0) with an interior */
+	g_assert_true(lf_maps_file_find_location(w.maps, "Daggerfall", "Daggerfall", &r, &l, &error));
+	city = lf_maps_file_get_location(w.maps, r, l, &error);
+	g_assert_no_error(error);
+	summary = lf_location_get_summary(city);
+	g_assert_true(lf_world_teleport_map_pixel(world, summary->map_pixel_x, summary->map_pixel_y,
+	                                          LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+
+	entered = FALSE;
+	for (record = 0; record < LF_RMB_MAX_SUBRECORDS && !entered; record++) {
+		entered = lf_world_enter_building(world, city, 0, 0, record, -1, &error);
+		g_clear_error(&error);
+	}
+	g_assert_true(entered);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_INTERIOR);
+	g_assert_true(lf_world_exit_interior(world, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_EXTERIOR);
+
+	world_close(&w);
+}
+
 /* every 25th location with a dungeon, and every 25th exterior, builds */
 static void
 test_build_sample(void)
@@ -1099,6 +1180,7 @@ main(
 	g_test_add_func("/arena2/build/sample", test_build_sample);
 	g_test_add_func("/arena2/geometry/privateers-hold", test_privateers_hold_geometry);
 	g_test_add_func("/arena2/geometry/daggerfall-doors", test_daggerfall_doors);
+	g_test_add_func("/arena2/world/opening", test_world_opening);
 	g_test_add_func("/arena2/binary/views", test_binary_views);
 	g_test_add_func("/arena2/session/new-game", test_session_new_game);
 

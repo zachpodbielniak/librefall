@@ -18,6 +18,10 @@
  * the anchor's current engine position (rlgl matrix stack: DrawMesh
  * and the billboard batch both apply it).
  *
+ * M2: an overworld on a shared clock (lf_overworld_new_with_clock(),
+ * the session's) never advances it; the pixel-loaded / pixel-unloaded
+ * signals let LfWorld keep one collision chunk per loaded pixel.
+ *
  * Material ids of the terrain encode the ground archive, so pixels of
  * different climates share one LrgTerrain: material = archive * 64 +
  * record (records are 0-55).
@@ -71,7 +75,16 @@ struct _LfOverworld {
 	guint              n_locations;
 	gboolean           needs_upload;
 	gboolean           upload_warned;
+	gboolean           clock_shared;      /* the clock's owner advances it */
 };
+
+enum {
+	SIGNAL_PIXEL_LOADED,
+	SIGNAL_PIXEL_UNLOADED,
+	N_SIGNALS
+};
+
+static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE(LfOverworld, lf_overworld, G_TYPE_OBJECT)
 
@@ -153,6 +166,16 @@ lf_overworld_class_init(LfOverworldClass *klass)
 	object_class = G_OBJECT_CLASS(klass);
 	object_class->dispose = lf_overworld_dispose;
 	object_class->finalize = lf_overworld_finalize;
+
+	/* documented in lf-overworld.h (LfOverworld::pixel-loaded) */
+	signals[SIGNAL_PIXEL_LOADED] = g_signal_new("pixel-loaded",
+		G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		G_TYPE_NONE, 2, G_TYPE_INT, G_TYPE_INT);
+
+	/* documented in lf-overworld.h (LfOverworld::pixel-unloaded) */
+	signals[SIGNAL_PIXEL_UNLOADED] = g_signal_new("pixel-unloaded",
+		G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		G_TYPE_NONE, 2, G_TYPE_INT, G_TYPE_INT);
 }
 
 static void
@@ -165,14 +188,20 @@ lf_overworld_init(LfOverworld *self)
 	self->budget = LF_OVERWORLD_DEFAULT_LOAD_BUDGET;
 }
 
-LfOverworld *
-lf_overworld_new(
+/*
+ * overworld_new:
+ * Both constructors: @clock is the shared clock, or NULL for an own
+ * clock bound to world.time-scale.
+ */
+static LfOverworld *
+overworld_new(
 	LfConfig     *config,
 	LfHookBus    *hooks,
 	LfAssets     *assets,
 	LfWoodsFile  *woods,
 	LfMapsFile   *maps,
-	LfBlocksFile *blocks
+	LfBlocksFile *blocks,
+	LfWorldTime  *clock
 ){
 	LfOverworld *self;
 
@@ -192,13 +221,53 @@ lf_overworld_new(
 
 	self->sampler = lf_terrain_sampler_new(woods, maps, blocks);
 	self->plan = lf_streaming_plan_new_from_config(config);
-	self->clock = lf_world_time_new_from_config(config);
 	self->terrain = lrg_terrain_new(LF_TERRAIN_TILEMAP_DIM, LF_TERRAIN_SIZE);
 	self->sky = lrg_sky_dome_new();
 
-	/* the first poll must not report the initial date as a change */
-	lf_world_time_poll_changes(self->clock);
+	if (clock != NULL) {
+		/* the owner polls its clock's changes; never steal them */
+		self->clock = (LfWorldTime *)g_object_ref(clock);
+		self->clock_shared = TRUE;
+	} else {
+		self->clock = lf_world_time_new_from_config(config);
+		/* the first poll must not report the initial date as a change */
+		lf_world_time_poll_changes(self->clock);
+	}
 	return self;
+}
+
+LfOverworld *
+lf_overworld_new(
+	LfConfig     *config,
+	LfHookBus    *hooks,
+	LfAssets     *assets,
+	LfWoodsFile  *woods,
+	LfMapsFile   *maps,
+	LfBlocksFile *blocks
+){
+	return overworld_new(config, hooks, assets, woods, maps, blocks, NULL);
+}
+
+LfOverworld *
+lf_overworld_new_with_clock(
+	LfConfig     *config,
+	LfHookBus    *hooks,
+	LfAssets     *assets,
+	LfWoodsFile  *woods,
+	LfMapsFile   *maps,
+	LfBlocksFile *blocks,
+	LfWorldTime  *clock
+){
+	g_return_val_if_fail(LF_IS_WORLD_TIME(clock), NULL);
+
+	return overworld_new(config, hooks, assets, woods, maps, blocks, clock);
+}
+
+gboolean
+lf_overworld_get_clock_shared(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
+	return self->clock_shared;
 }
 
 /* --- accessors --- */
@@ -424,6 +493,7 @@ load_pixel(
 	if (sample == NULL) {
 		g_warning("overworld: map pixel (%d, %d) not sampled: %s", x, y, error->message);
 		rec->scene = lf_scene_new(self->assets, self->hooks);
+		g_signal_emit(self, signals[SIGNAL_PIXEL_LOADED], 0, x, y);
 		return rec;
 	}
 
@@ -450,7 +520,30 @@ load_pixel(
 		rec->scene = lf_scene_new(self->assets, self->hooks);
 
 	add_nature(self, rec, sample);
+	g_signal_emit(self, signals[SIGNAL_PIXEL_LOADED], 0, x, y);
 	return rec;
+}
+
+/*
+ * clear_pixels:
+ * Drops every loaded pixel (start functions), announcing each one as
+ * unloaded first.  The keys are copied: a handler must not see a table
+ * being iterated.
+ */
+static void
+clear_pixels(LfOverworld *self)
+{
+	g_autoptr(GArray) gone = NULL;
+	guint i;
+
+	gone = lf_overworld_list_pixels(self);
+	for (i = 0; i < gone->len; i++) {
+		LfMapPixel *p;
+
+		p = &g_array_index(gone, LfMapPixel, i);
+		g_signal_emit(self, signals[SIGNAL_PIXEL_UNLOADED], 0, p->x, p->y);
+	}
+	g_hash_table_remove_all(self->pixels);
 }
 
 static void
@@ -464,6 +557,7 @@ unload_pixel(
 	rec = lookup_record(self, x, y);
 	if (rec == NULL)
 		return;
+	g_signal_emit(self, signals[SIGNAL_PIXEL_UNLOADED], 0, x, y);
 	if (rec->has_chunk)
 		lrg_terrain_remove_chunk(self->terrain, x, y);
 	if (rec->location_built)
@@ -623,7 +717,7 @@ lf_overworld_start_at_map_pixel(
 	/* InitWorld: forget everything, the start pixel becomes the origin
 	 * (the plan clamps it to the map) */
 	g_array_set_size(self->pending, 0);
-	g_hash_table_remove_all(self->pixels);
+	clear_pixels(self);
 	lrg_terrain_clear(self->terrain);
 	self->n_locations = 0;
 	lf_streaming_plan_reset(self->plan, map_pixel_x, map_pixel_y);
@@ -634,7 +728,7 @@ lf_overworld_start_at_map_pixel(
 	if (rec == NULL || !rec->has_chunk) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "start map pixel (%d, %d) could not be sampled", map_pixel_x, map_pixel_y);
-		g_hash_table_remove_all(self->pixels);
+		clear_pixels(self);
 		lrg_terrain_clear(self->terrain);
 		self->n_locations = 0;
 		return FALSE;
@@ -808,10 +902,12 @@ lf_overworld_update(
 	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
 	g_return_val_if_fail(player_position != NULL, FALSE);
 
-	/* 1. clock */
-	lf_world_time_update(self->clock, MAX(delta, 0.0));
-	if (lf_world_time_poll_changes(self->clock) & LF_WORLD_TIME_CHANGE_HOUR)
-		emit_time_of_day(self);
+	/* 1. clock (a shared clock belongs to its owner) */
+	if (!self->clock_shared) {
+		lf_world_time_update(self->clock, MAX(delta, 0.0));
+		if (lf_world_time_poll_changes(self->clock) & LF_WORLD_TIME_CHANGE_HOUR)
+			emit_time_of_day(self);
+	}
 
 	/* 2. map pixel */
 	if (lf_streaming_plan_update(self->plan, player_position))
@@ -861,6 +957,27 @@ lf_overworld_get_loaded_count(LfOverworld *self)
 {
 	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0);
 	return g_hash_table_size(self->pixels);
+}
+
+GArray *
+lf_overworld_list_pixels(LfOverworld *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+	GArray *pixels;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), NULL);
+
+	pixels = g_array_sized_new(FALSE, FALSE, sizeof(LfMapPixel), g_hash_table_size(self->pixels));
+	g_hash_table_iter_init(&iter, self->pixels);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		LfMapPixel p;
+
+		p.x = ((PixelRecord *)value)->x;
+		p.y = ((PixelRecord *)value)->y;
+		g_array_append_val(pixels, p);
+	}
+	return pixels;
 }
 
 gboolean
@@ -968,6 +1085,25 @@ lf_overworld_get_pixel_scene_origin(
 	out_origin[0] += rec->anchor[0];
 	out_origin[1] += rec->anchor[1];
 	out_origin[2] += rec->anchor[2];
+	return TRUE;
+}
+
+gboolean
+lf_overworld_get_map_pixel_start(
+	LfOverworld *self,
+	gint         map_pixel_x,
+	gint         map_pixel_y,
+	gfloat      *out_position
+){
+	PixelRecord *rec;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
+	g_return_val_if_fail(out_position != NULL, FALSE);
+
+	rec = lookup_record(self, map_pixel_x, map_pixel_y);
+	if (rec == NULL)
+		return FALSE;
+	start_position(self, rec, out_position);
 	return TRUE;
 }
 

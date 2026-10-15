@@ -17,61 +17,29 @@
  * pre_update feeds it the player's position after the rig moved and
  * applies floating origin shifts, and the world state draws it before
  * the features' scene.
+ *
+ * M2 (U2.4): a game made with lf_game_new_for_session() presents an
+ * LfSession instead.  pre_update turns input into the session's
+ * LfMotorInput and look, steps the session (which emits pre-update and
+ * post-update itself) and puts the rig's body at the motor's feet; the
+ * world state draws the session world's current space; a
+ * LfWorld::space-changed switches to the transition state
+ * (lf-transition-state.c), which releases the old space's GPU data and
+ * uploads the new one.  The UI manager draws in the HUD pass.  The
+ * viewer constructors keep their M1 behaviour.
  */
 
-#include "librefall.h"
+#include "lf-game-private.h"
 
-#include <libregnum.h>
 #include <math.h>
+#include <string.h>
 
 #define LF_GAME_FAR_CLIP   (2000.0f)
 #define LF_GAME_NEAR_CLIP  (0.05f)
 
-/* --- private types --- */
-
-#define LF_TYPE_GAME_WINDOW (lf_game_window_get_type())
-G_DECLARE_FINAL_TYPE(LfGameWindow, lf_game_window, LF, GAME_WINDOW, LrgGame3DTemplate)
-
-#define LF_TYPE_LOADING_STATE (lf_loading_state_get_type())
-G_DECLARE_FINAL_TYPE(LfLoadingState, lf_loading_state, LF, LOADING_STATE, LrgGameState)
-
-#define LF_TYPE_WORLD_STATE (lf_world_state_get_type())
-G_DECLARE_FINAL_TYPE(LfWorldState, lf_world_state, LF, WORLD_STATE, LrgGameState)
-
-struct _LfGame {
-	GObject       parent_instance;
-
-	LfConfig     *config;
-	LfHookBus    *hooks;
-	LfScene      *scene;
-	LfOverworld  *overworld;    /* NULL for the single-scene viewer */
-	LfInput      *input;
-	LfCameraRig  *rig;
-	GPtrArray    *features;     /* LfFeature, active while running */
-	gchar        *title;
-	LfGameWindow *window;
-	gchar        *upload_error;
-	gboolean      loading;      /* the loading state is current */
-	gboolean      world_ready;  /* the world state is current */
-	gboolean      captured;     /* the mouse is locked for looking */
-	guint         mouse_settle; /* frames whose mouse delta is dropped */
-};
-
-struct _LfGameWindow {
-	LrgGame3DTemplate  parent_instance;
-	LfGame            *game;   /* borrowed: the owner outlives the window */
-};
-
-struct _LfLoadingState {
-	LrgGameState  parent_instance;
-	LfGame       *game;
-	guint         frames;
-};
-
-struct _LfWorldState {
-	LrgGameState  parent_instance;
-	LfGame       *game;
-};
+/* first-person head bob: amplitude (engine units) and steps per unit */
+#define LF_GAME_BOB_AMPLITUDE  (0.035f)
+#define LF_GAME_BOB_FREQUENCY  (1.4f)
 
 G_DEFINE_FINAL_TYPE(LfGame, lf_game, G_TYPE_OBJECT)
 G_DEFINE_FINAL_TYPE(LfGameWindow, lf_game_window, LRG_TYPE_GAME_3D_TEMPLATE)
@@ -132,14 +100,330 @@ update_overworld(
 
 /* --- shared state vfuncs --- */
 
-/*
- * libregnum's LrgGameState requires enter, exit, update and draw; the
- * states below implement what they need and use these for the rest.
- */
-static void
-state_noop(LrgGameState *state)
+/* documented in lf-game-private.h */
+void
+lf_game_state_noop(LrgGameState *state)
 {
 	(void)state;
+}
+
+void
+lf_game_fail(
+	LfGame      *game,
+	const gchar *message
+){
+	g_free(game->upload_error);
+	game->upload_error = g_strdup(message);
+	lrg_game_template_quit(LRG_GAME_TEMPLATE(game->window));
+}
+
+void
+lf_game_show_world(LfGame *game)
+{
+	LfWorldState *world;
+
+	world = (LfWorldState *)g_object_new(LF_TYPE_WORLD_STATE, NULL);
+	world->game = game;
+	lrg_game_template_replace_state(LRG_GAME_TEMPLATE(game->window), LRG_GAME_STATE(world));
+}
+
+/*
+ * report_optional:
+ * Pieces of the presentation that later units fill in (UI skin, HUD)
+ * are optional: a stub is silent, anything else is logged.
+ */
+static void
+report_optional(
+	const gchar *what,
+	GError      *error
+){
+	if (error == NULL)
+		return;
+	if (g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED))
+		g_debug("game: %s: %s", what, error->message);
+	else
+		g_warning("game: %s: %s", what, error->message);
+}
+
+/* --- presenting a session --- */
+
+/* the far plane: the overworld's view outside, the default inside */
+static void
+set_far_clip(LfGame *game)
+{
+	LfWorld *world;
+	gfloat far_clip;
+
+	if (game->window == NULL)
+		return;
+	far_clip = LF_GAME_FAR_CLIP;
+	world = lf_session_get_world(game->session);
+	if (lf_world_get_space(world) == LF_SPACE_EXTERIOR && lf_world_get_overworld(world) != NULL)
+		far_clip = MAX(far_clip, lf_overworld_get_draw_distance(lf_world_get_overworld(world)));
+	lrg_game_3d_template_set_far_clip(LRG_GAME_3D_TEMPLATE(game->window), far_clip);
+}
+
+/* documented in lf-game-private.h */
+gboolean
+lf_game_upload_space(
+	LfGame  *game,
+	GError **error
+){
+	LfWorld *world;
+	LfScene *scene;
+
+	world = lf_session_get_world(game->session);
+	scene = lf_world_get_scene(world);
+
+	/* the inside scene left: its meshes go while the context lives */
+	if (game->shown != NULL && game->shown != scene)
+		g_clear_object(&game->shown);
+
+	if (lf_world_get_space(world) == LF_SPACE_EXTERIOR) {
+		/* the overworld stays uploaded while inside, so only what was
+		 * loaded since needs the GPU */
+		if (!lf_overworld_upload(lf_world_get_overworld(world), error))
+			return FALSE;
+	} else if (scene != NULL && game->shown == NULL) {
+		if (!lf_scene_upload(scene, error))
+			return FALSE;
+		game->shown = (LfScene *)g_object_ref(scene);
+	}
+
+	set_far_clip(game);
+	game->transition_pending = FALSE;
+	return TRUE;
+}
+
+/*
+ * sync_rig:
+ * The rig follows the session: look from the session (transitions and
+ * scripts turn the player there), body at the motor's feet, eye at the
+ * motor's height (crouching), with a small first-person head bob while
+ * walking on the ground.
+ */
+static void
+sync_rig(
+	LfGame  *game,
+	gdouble  delta
+){
+	LfPlayerMotor *motor;
+	gfloat feet[3];
+	gfloat velocity[3];
+	gfloat yaw;
+	gfloat pitch;
+	gfloat eye;
+	gboolean bob;
+
+	motor = lf_session_get_player_motor(game->session);
+	lf_session_get_player_look(game->session, &yaw, &pitch);
+	lf_camera_rig_set_look(game->rig, yaw, pitch);
+
+	lf_player_motor_get_position(motor, feet);
+	lf_camera_rig_set_player_position(game->rig, feet);
+
+	eye = lf_player_motor_get_height(motor) - LF_PLAYER_MOTOR_EYE_OFFSET;
+	g_object_get(game->config, "controls-head-bobbing", &bob, NULL);
+	lf_player_motor_get_velocity(motor, velocity);
+	if (bob && lf_player_motor_is_grounded(motor) &&
+	    lf_camera_rig_get_mode(game->rig) == LF_CAMERA_MODE_FIRST_PERSON) {
+		gfloat speed;
+
+		speed = sqrtf(velocity[0] * velocity[0] + velocity[2] * velocity[2]);
+		if (speed > 0.1f) {
+			game->bob_phase += (gfloat)delta * speed * LF_GAME_BOB_FREQUENCY;
+			game->bob_phase = fmodf(game->bob_phase, (gfloat)(2.0 * G_PI));
+		} else {
+			game->bob_phase = 0.0f;
+		}
+		eye += sinf(game->bob_phase * 2.0f) * LF_GAME_BOB_AMPLITUDE;
+	}
+	lf_camera_rig_set_eye_height(game->rig, eye);
+}
+
+/*
+ * on_session_post_update:
+ * Runs first among post-update handlers (lowest priority value), so the
+ * features' handlers (the third-person body) already see this tick's
+ * rig position.
+ */
+static gboolean
+on_session_post_update(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfGame *game;
+
+	game = LF_GAME(user_data);
+	sync_rig(game, lf_hook_event_get_double(event, "delta", 0.0));
+	return FALSE;
+}
+
+static void
+on_space_changed(
+	LfWorld  *world,
+	LfSpace   space,
+	LfSpace   previous,
+	gpointer  user_data
+){
+	LfGame *game;
+
+	(void)world;
+	game = LF_GAME(user_data);
+	game->transition_pending = TRUE;
+
+	if (game->ui != NULL) {
+		g_autoptr(LfHookEvent) args = NULL;
+
+		args = lf_hook_event_new(LF_HOOK_UI_EVENT);
+		lf_hook_event_set_string(args, "space", lf_enum_to_nick(LF_TYPE_SPACE, (gint)space));
+		lf_hook_event_set_string(args, "previous", lf_enum_to_nick(LF_TYPE_SPACE, (gint)previous));
+		lf_ui_manager_fire_event(game->ui, "SPACE_CHANGED", args);
+	}
+}
+
+/* a floating origin shift moves the free camera and the features' flats */
+static void
+on_origin_shifted(
+	LfWorld  *world,
+	gfloat    x,
+	gfloat    y,
+	gfloat    z,
+	gpointer  user_data
+){
+	LfGame *game;
+	gfloat offset[3];
+	guint i;
+
+	(void)world;
+	game = LF_GAME(user_data);
+	offset[0] = x;
+	offset[1] = y;
+	offset[2] = z;
+	lf_camera_rig_translate(game->rig, offset);
+	for (i = 0; i < lf_scene_get_flat_count(game->scene); i++) {
+		gfloat flat[3];
+
+		if (!lf_scene_get_flat(game->scene, i, NULL, NULL, flat))
+			continue;
+		flat[0] += offset[0];
+		flat[1] += offset[1];
+		flat[2] += offset[2];
+		lf_scene_set_flat_position(game->scene, i, flat);
+	}
+}
+
+static void
+on_session_message(
+	LfSession   *session,
+	const gchar *text,
+	gpointer     user_data
+){
+	LfGame *game;
+
+	(void)session;
+	game = LF_GAME(user_data);
+	if (game->ui != NULL)
+		lf_ui_hud_add_message(game->ui, text);
+}
+
+/*
+ * session_input:
+ * This frame's devices as session input: movement intent (nothing in
+ * the free camera, which the rig moves itself), sneak (held, or toggled
+ * with controls.toggle-sneak), activation and its mode keys.
+ */
+static void
+session_input(LfGame *game)
+{
+	LfMotorInput input;
+	LfActivation *activation;
+	gboolean toggle;
+	gfloat yaw;
+	gfloat pitch;
+
+	memset(&input, 0, sizeof(input));
+	g_object_get(game->config, "controls-toggle-sneak", &toggle, NULL);
+	if (toggle && lf_input_was_pressed(game->input, "sneak"))
+		game->sneaking = !game->sneaking;
+
+	if (lf_camera_rig_get_mode(game->rig) != LF_CAMERA_MODE_FREE) {
+		input.forward = (lf_input_is_down(game->input, "move-forward") ? 1.0f : 0.0f) -
+		                (lf_input_is_down(game->input, "move-backward") ? 1.0f : 0.0f);
+		input.right = (lf_input_is_down(game->input, "strafe-right") ? 1.0f : 0.0f) -
+		              (lf_input_is_down(game->input, "strafe-left") ? 1.0f : 0.0f);
+		input.up = (lf_input_is_down(game->input, "jump") ? 1.0f : 0.0f) -
+		           (lf_input_is_down(game->input, "crouch") ? 1.0f : 0.0f);
+		input.run = lf_input_is_down(game->input, "run");
+		input.sneak = toggle ? game->sneaking : lf_input_is_down(game->input, "sneak");
+		input.crouch = lf_input_is_down(game->input, "crouch");
+		input.jump = lf_input_was_pressed(game->input, "jump");
+	}
+	lf_camera_rig_get_look(game->rig, &yaw, &pitch);
+	input.yaw = yaw;
+	lf_session_set_player_input(game->session, &input);
+	lf_session_set_player_look(game->session, yaw, pitch);
+
+	activation = lf_session_get_activation(game->session);
+	if (lf_input_was_pressed(game->input, "mode-steal"))
+		lf_activation_set_mode(activation, LF_ACTIVATION_MODE_STEAL);
+	if (lf_input_was_pressed(game->input, "mode-grab"))
+		lf_activation_set_mode(activation, LF_ACTIVATION_MODE_GRAB);
+	if (lf_input_was_pressed(game->input, "mode-info"))
+		lf_activation_set_mode(activation, LF_ACTIVATION_MODE_INFO);
+	if (lf_input_was_pressed(game->input, "mode-talk"))
+		lf_activation_set_mode(activation, LF_ACTIVATION_MODE_TALK);
+	if (lf_input_was_pressed(game->input, "activate")) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_session_activate(game->session, NULL, &error))
+			report_optional("activate", error);
+	}
+}
+
+/*
+ * update_session:
+ * One presented frame: a quit requested from the session closes the
+ * window; otherwise input into the session, the session's ticks
+ * (pre-update ... post-update, where the rig follows the motor), the
+ * free camera, and the transition state when the space changed.
+ */
+static void
+update_session(
+	LfGame  *game,
+	gdouble  delta
+){
+	LfRigInput still;
+
+	/* a script (lf.test.quit) or a failed --script ends the window too */
+	if (lf_session_get_quit_requested(game->session, NULL)) {
+		lrg_game_template_quit(LRG_GAME_TEMPLATE(game->window));
+		return;
+	}
+
+	session_input(game);
+	lf_session_step(game->session, delta);
+
+	/* the rig moves only the free camera; the body is the motor's */
+	memset(&still, 0, sizeof(still));
+	if (lf_camera_rig_get_mode(game->rig) == LF_CAMERA_MODE_FREE) {
+		still.forward = (lf_input_is_down(game->input, "move-forward") ? 1.0f : 0.0f) -
+		                (lf_input_is_down(game->input, "move-backward") ? 1.0f : 0.0f);
+		still.right = (lf_input_is_down(game->input, "strafe-right") ? 1.0f : 0.0f) -
+		              (lf_input_is_down(game->input, "strafe-left") ? 1.0f : 0.0f);
+		still.up = (lf_input_is_down(game->input, "jump") ? 1.0f : 0.0f) -
+		           (lf_input_is_down(game->input, "crouch") ? 1.0f : 0.0f);
+		still.run = lf_input_is_down(game->input, "run");
+	}
+	lf_camera_rig_update(game->rig, &still, (gfloat)delta);
+	sync_rig(game, 0.0);
+
+	if (game->ui != NULL)
+		lf_ui_manager_update(game->ui, delta);
+
+	if (game->transition_pending)
+		lrg_game_template_replace_state(LRG_GAME_TEMPLATE(game->window),
+		                                lf_transition_state_new(game));
 }
 
 /* --- world state --- */
@@ -154,10 +438,20 @@ lf_world_state_enter(LrgGameState *state)
 	self->game->loading = FALSE;
 	self->game->world_ready = TRUE;
 
+	/* once: transitions come back here without a new world */
+	if (self->game->ready_emitted)
+		return;
+	self->game->ready_emitted = TRUE;
+
 	ready = lf_hook_event_new(LF_HOOK_WORLD_READY);
 	lf_hook_event_set_string(ready, "title", self->game->title);
 	lf_hook_event_set_object(ready, "game", G_OBJECT(self->game));
+	if (self->game->session != NULL)
+		lf_hook_event_set_object(ready, "session", G_OBJECT(self->game->session));
 	lf_hook_bus_emit(self->game->hooks, ready);
+
+	if (self->game->ui != NULL)
+		lf_ui_manager_fire_event(self->game->ui, "PLAYER_ENTERING_WORLD", NULL);
 }
 
 static void
@@ -172,6 +466,16 @@ lf_world_state_draw(LrgGameState *state)
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_PRE_DRAW);
 	if (self->game->overworld != NULL)
 		lf_overworld_draw(self->game->overworld, eye);
+	if (self->game->session != NULL) {
+		LfWorld *world;
+
+		/* the session world's space: overworld outside, scene inside */
+		world = lf_session_get_world(self->game->session);
+		if (lf_world_get_space(world) == LF_SPACE_EXTERIOR)
+			lf_overworld_draw(lf_world_get_overworld(world), eye);
+		else if (self->game->shown != NULL)
+			lf_scene_draw(self->game->shown, eye);
+	}
 	lf_scene_draw(self->game->scene, eye);
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
 }
@@ -195,7 +499,7 @@ lf_world_state_class_init(LfWorldStateClass *klass)
 	state_class->enter = lf_world_state_enter;
 	state_class->draw = lf_world_state_draw;
 	state_class->update = lf_world_state_update;
-	state_class->exit = state_noop;
+	state_class->exit = lf_game_state_noop;
 }
 
 static void
@@ -218,12 +522,23 @@ lf_loading_state_update(
 ){
 	LfLoadingState *self;
 	g_autoptr(GError) error = NULL;
-	LfWorldState *world;
 
 	(void)delta;
 	self = LF_LOADING_STATE(state);
 	if (++self->frames < 2)
 		return;
+
+	/* a session: its world's current space (built by the new game) */
+	if (self->game->session != NULL) {
+		sync_rig(self->game, 0.0);
+		if (!lf_game_upload_space(self->game, &error) ||
+		    !lf_scene_upload(self->game->scene, &error)) {
+			lf_game_fail(self->game, error->message);
+			return;
+		}
+		lf_game_show_world(self->game);
+		return;
+	}
 
 	/* the overworld: whole view distance now, behind the loading text */
 	if (self->game->overworld != NULL) {
@@ -242,10 +557,7 @@ lf_loading_state_update(
 		return;
 	}
 
-	world = (LfWorldState *)g_object_new(LF_TYPE_WORLD_STATE, NULL);
-	world->game = self->game;
-	lrg_game_template_replace_state(LRG_GAME_TEMPLATE(self->game->window),
-	                                LRG_GAME_STATE(world));
+	lf_game_show_world(self->game);
 }
 
 static void
@@ -256,9 +568,9 @@ lf_loading_state_class_init(LfLoadingStateClass *klass)
 	/* the window's draw_ui shows the loading text; nothing in 3D */
 	state_class = LRG_GAME_STATE_CLASS(klass);
 	state_class->update = lf_loading_state_update;
-	state_class->enter = state_noop;
-	state_class->exit = state_noop;
-	state_class->draw = state_noop;
+	state_class->enter = lf_game_state_noop;
+	state_class->exit = lf_game_state_noop;
+	state_class->draw = lf_game_state_noop;
 }
 
 static void
@@ -304,6 +616,8 @@ lf_game_window_configure(LrgGameTemplate *template)
 		                                           lf_overworld_get_draw_distance(self->game->overworld)));
 	else
 		lrg_game_3d_template_set_far_clip(t3d, LF_GAME_FAR_CLIP);
+	if (self->game->session != NULL)
+		set_far_clip(self->game);
 }
 
 /* frames of mouse movement ignored after locking: the first deltas carry
@@ -343,6 +657,20 @@ lf_game_window_post_startup(LrgGameTemplate *template)
 	/* features add flats and hooks before the loading state uploads */
 	self->game->features = lf_feature_activate_all(self->game, self->game->config);
 
+	/* the UI skin needs the graphics context for its fonts and art */
+	if (self->game->ui != NULL) {
+		g_autoptr(LfUiSkin) skin = NULL;
+		g_autoptr(GError) error = NULL;
+		LfUiSkinKind kind;
+
+		g_object_get(self->game->config, "ui-skin", &kind, NULL);
+		skin = lf_ui_skin_new(kind, &error);
+		if (skin != NULL && lf_ui_skin_load(skin, lf_session_get_assets(self->game->session), &error))
+			lf_ui_manager_set_skin(self->game->ui, skin);
+		else
+			report_optional("UI skin", error);
+	}
+
 	set_capture(self, TRUE);
 }
 
@@ -359,6 +687,16 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 	/* GPU data goes while the window (and its context) still exists */
 	if (self->game->overworld != NULL)
 		lf_overworld_release_gpu(self->game->overworld);
+	if (self->game->session != NULL) {
+		LfOverworld *overworld;
+
+		overworld = lf_world_get_overworld(lf_session_get_world(self->game->session));
+		if (overworld != NULL)
+			lf_overworld_release_gpu(overworld);
+		g_clear_object(&self->game->shown);
+	}
+	if (self->game->ui != NULL && lf_ui_manager_get_skin(self->game->ui) != NULL)
+		lf_ui_skin_release_gpu(lf_ui_manager_get_skin(self->game->ui));
 	set_capture(self, FALSE);
 	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->shutdown(template);
 }
@@ -426,7 +764,9 @@ lf_game_window_pre_update(
 	if (!game->world_ready)
 		return;
 
-	emit_with_double(game->hooks, LF_HOOK_PRE_UPDATE, "delta", delta);
+	/* a session emits pre-update and post-update in its own ticks */
+	if (game->session == NULL)
+		emit_with_double(game->hooks, LF_HOOK_PRE_UPDATE, "delta", delta);
 
 	/* the template already applied this frame's mouse look */
 	if (game->mouse_settle > 0)
@@ -476,6 +816,17 @@ lf_game_window_pre_update(
 		lf_camera_rig_set_look(game->rig, yaw, pitch);
 	}
 
+	if (game->session != NULL) {
+		update_session(game, delta);
+		camera = lrg_game_3d_template_get_camera(LRG_GAME_3D_TEMPLATE(template));
+		lf_camera_rig_get_eye(game->rig, eye);
+		lf_camera_rig_get_target(game->rig, target);
+		lrg_camera3d_set_position_xyz(camera, eye[0], eye[1], eye[2]);
+		lrg_camera3d_set_target_xyz(camera, target[0], target[1], target[2]);
+		lf_scene_update(game->scene, (gfloat)delta);
+		return;
+	}
+
 	lf_camera_rig_update(game->rig, &move, (gfloat)delta);
 	if (game->overworld != NULL)
 		update_overworld(game, delta);
@@ -508,6 +859,12 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 		line = g_strdup_printf("Loading %s...", self->game->title);
 		grl_draw_text(line, 24, height / 2, 28, text);
 		return;
+	}
+
+	/* the frames (HUD, windows) first, the draw-hud hook on top */
+	if (self->game->ui != NULL) {
+		lf_ui_manager_layout(self->game->ui, width, height);
+		lf_ui_manager_draw(self->game->ui, width, height);
 	}
 
 	if (lf_hook_bus_get_handler_count(self->game->hooks, LF_HOOK_DRAW_HUD) > 0) {
@@ -553,8 +910,23 @@ lf_game_dispose(GObject *object)
 	LfGame *self;
 
 	self = LF_GAME(object);
+	if (self->session != NULL) {
+		LfWorld *world;
+
+		world = lf_session_get_world(self->session);
+		g_clear_signal_handler(&self->space_changed_id, world);
+		g_clear_signal_handler(&self->origin_shifted_id, world);
+		g_clear_signal_handler(&self->message_id, self->session);
+	}
+	if (self->sync_hook_id != 0 && self->hooks != NULL) {
+		lf_hook_bus_disconnect(self->hooks, self->sync_hook_id);
+		self->sync_hook_id = 0;
+	}
 	g_clear_object(&self->window);
 	g_clear_pointer(&self->features, g_ptr_array_unref);
+	g_clear_object(&self->shown);
+	g_clear_object(&self->ui);
+	g_clear_object(&self->session);
 	g_clear_object(&self->input);
 	g_clear_object(&self->rig);
 	g_clear_object(&self->scene);
@@ -785,13 +1157,8 @@ lf_game_run(
 	return TRUE;
 }
 
-/* --- M2 contract stubs (U2.0); implemented by U2.4 --- */
+/* --- presenting a session (M2, U2.4) --- */
 
-/*
- * lf_game_new_for_session:
- * Stub: presenting a session lands with U2.4.  Returns NULL so callers
- * report "not implemented" instead of opening an empty window.
- */
 LfGame *
 lf_game_new_for_session(
 	LfConfig    *config,
@@ -799,34 +1166,53 @@ lf_game_new_for_session(
 	LfSession   *session,
 	const gchar *title
 ){
+	g_autoptr(LfScene) scene = NULL;
+	g_autoptr(GError) error = NULL;
+	LfGame *self;
+	LfWorld *world;
+
 	g_return_val_if_fail(LF_IS_CONFIG(config), NULL);
 	g_return_val_if_fail(LF_IS_HOOK_BUS(hooks), NULL);
 	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
 
-	(void)title;
-	return NULL;
+	/* the features' scene starts empty, as on the overworld */
+	scene = lf_scene_new(lf_session_get_assets(session), hooks);
+	self = lf_game_new(config, hooks, scene, title);
+	self->session = (LfSession *)g_object_ref(session);
+	world = lf_session_get_world(session);
+
+	/* the motor owns the body; the spring arm stops at the world */
+	lf_camera_rig_set_body_driven(self->rig, TRUE);
+	lf_camera_rig_set_collision_world(self->rig, lf_world_get_collision(world));
+	sync_rig(self, 0.0);
+
+	self->space_changed_id = g_signal_connect(world, "space-changed",
+	                                          G_CALLBACK(on_space_changed), self);
+	self->origin_shifted_id = g_signal_connect(world, "origin-shifted",
+	                                           G_CALLBACK(on_origin_shifted), self);
+	self->message_id = g_signal_connect(session, "message", G_CALLBACK(on_session_message), self);
+	self->sync_hook_id = lf_hook_bus_connect(hooks, LF_HOOK_POST_UPDATE, on_session_post_update,
+	                                         self, NULL, G_MININT);
+
+	/* the UI: frames are headless, the skin is loaded with the window */
+	self->ui = lf_ui_manager_new(config, hooks);
+	if (!lf_ui_hud_create(self->ui, session, &error))
+		report_optional("HUD", error);
+	return self;
 }
 
-/*
- * lf_game_get_session:
- * Stub: viewer games have no session.
- */
 LfSession *
 lf_game_get_session(LfGame *self)
 {
 	g_return_val_if_fail(LF_IS_GAME(self), NULL);
 
-	return NULL;
+	return self->session;
 }
 
-/*
- * lf_game_get_ui:
- * Stub: no UI manager until U2.4/U2.7.
- */
 LfUiManager *
 lf_game_get_ui(LfGame *self)
 {
 	g_return_val_if_fail(LF_IS_GAME(self), NULL);
 
-	return NULL;
+	return self->ui;
 }

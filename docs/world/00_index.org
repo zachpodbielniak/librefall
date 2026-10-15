@@ -14,3 +14,4 @@
 - [[file:scene.org][scene.org]]: LfScene, scene geometry (collision, scene objects, static doors, load ids), the viewer window, --location/--dungeon/--building
 - [[file:terrain.org][terrain.org]]: terrain sampling, ground tiles, nature, streaming plan, floating origin, world time
 - [[file:overworld.org][overworld.org]]: LfOverworld, the streamed world in the game: loading, hooks, floating origin, rendering, --overworld
+- [[file:spaces.org][spaces.org]]: LfWorld, the space switcher (exterior, dungeon, interior), transitions, arrivals, collision per space (M2)

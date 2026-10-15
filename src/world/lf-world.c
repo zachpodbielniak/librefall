@@ -4,37 +4,984 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M2 contract stub (U2.0).  U2.4 ports Daggerfall Unity's
- * PlayerEnterExit (MIT) here.  The stub holds its collaborators, owns
- * an (empty) collision world, registers the space-changed signal and
- * stays in LF_SPACE_NONE: every transition reports
- * LF_ERROR_NOT_IMPLEMENTED.
+ * Ports the transition logic of Daggerfall Unity's PlayerEnterExit
+ * (StartDungeonInterior, TransitionDungeonInterior, TransitionInterior,
+ * BuildingTransitionExteriorLogic, DungeonTransitionExteriorLogic,
+ * MovePlayerToMarker) and StreamingWorld (TeleportToCoordinates,
+ * PositionPlayerToDungeonExit, PositionPlayerToLocation).
+ * Daggerfall Unity: Copyright (C) 2009-2023 Daggerfall Workshop,
+ * MIT License (see docs/licenses.org).
+ *
+ * The world holds one space at a time.  Inside (dungeon, interior) it
+ * owns the space's LfScene; the overworld is created lazily on the first
+ * exterior arrival and kept (but not updated: streaming is suppressed)
+ * while inside, so leaving a building does not rebuild the town.
+ *
+ * Collision: the one LfCollisionWorld is rebuilt on every space change.
+ * Inside it holds the scene's static triangles and its objects.  Outside
+ * it holds the overworld's terrain function and one static chunk per
+ * loaded map pixel (added and removed on the overworld's pixel-loaded /
+ * pixel-unloaded signals).  Pixel scenes are built in a frame anchored
+ * at the pixel's location origin, which the collision world's object
+ * API cannot express, so each exterior scene object is mirrored by a
+ * proxy LfSceneObject in engine space (same load id, bounds, collision);
+ * proxies follow floating origin shifts.  Ray hits report the load id,
+ * and lf_world_find_object() returns the real object.
+ *
+ * The collision world is a later unit's work (U2.3); until it lands its
+ * calls fail with LF_ERROR_NOT_IMPLEMENTED, which is tolerated here.
+ * Other collision failures are logged and never fail a transition: a
+ * space without collision is better than no space.
  */
 
 #include "librefall.h"
 
+#include <math.h>
+#include <string.h>
+
+/* how far below an eye-level marker the floor is looked for */
+#define ARRIVAL_PROBE_DROP (4.0f)
+
+/* DFU: exiting a building puts the player controller.radius * 3 out */
+#define BUILDING_EXIT_DISTANCE (LF_PLAYER_MOTOR_RADIUS * 3.0f)
+
+/* DFU: the dungeon exit puts the player radius + 0.1 out of the door */
+#define DUNGEON_EXIT_DISTANCE (LF_PLAYER_MOTOR_RADIUS + 0.1f)
+
+/* a player farther than this from the door used was not in front of it */
+#define DOOR_NEAR_DISTANCE (8.0f)
+
+/* north (-Z) in the LfCameraRig yaw convention: DFU's Vector3.forward */
+#define YAW_NORTH (180.0f)
+
 enum {
 	SIGNAL_SPACE_CHANGED,
+	SIGNAL_ORIGIN_SHIFTED,
 	N_SIGNALS
 };
 
 static guint signals[N_SIGNALS];
 
+/* one loaded exterior map pixel's collision */
+typedef struct {
+	guint      chunk_id;    /* 0 when the collision world refused it */
+	GPtrArray *proxies;     /* LfSceneObject in engine space */
+} ExteriorChunk;
+
 struct _LfWorld {
 	GObject           parent_instance;
 
-	LfConfig         *config;     /* owned */
-	LfHookBus        *hooks;      /* owned */
-	LfAssets         *assets;     /* owned */
-	LfMapsFile       *maps;       /* owned */
-	LfBlocksFile     *blocks;     /* owned */
-	LfWoodsFile      *woods;      /* owned, nullable */
-	LfWorldTime      *clock;      /* owned */
-	LfCollisionWorld *collision;  /* owned */
+	LfConfig         *config;       /* owned */
+	LfHookBus        *hooks;        /* owned */
+	LfAssets         *assets;       /* owned */
+	LfMapsFile       *maps;         /* owned */
+	LfBlocksFile     *blocks;       /* owned */
+	LfWoodsFile      *woods;        /* owned, nullable */
+	LfWorldTime      *clock;        /* owned */
+	LfCollisionWorld *collision;    /* owned */
+	GRand            *rand;         /* random start markers */
 	LfSpace           space;
+
+	/* exterior */
+	LfOverworld      *overworld;    /* owned, lazy */
+	gulong            loaded_id;
+	gulong            unloaded_id;
+	GHashTable       *chunks;       /* pixel id + 1 -> ExteriorChunk */
+	gboolean          attached;     /* chunks follow the overworld */
+
+	/* dungeon / interior */
+	LfScene          *scene;        /* owned */
+	LfLocation       *location;     /* owned */
+	gint              map_x;
+	gint              map_y;
+	LfBuildingKey     interior_key;
+	gint              building_type;
+	gchar            *block_name;
+
+	/* the way back out of an interior, relative to a map pixel origin */
+	gboolean          has_return;
+	gint              return_x;
+	gint              return_y;
+	gfloat            return_offset[3];
+	gfloat            return_yaw;
+
+	/* the player as last seen */
+	LfArrivalPoint    arrival;
+	gboolean          has_arrival;
+	gfloat            feet[3];
+	gboolean          has_feet;
 };
 
 G_DEFINE_FINAL_TYPE(LfWorld, lf_world, G_TYPE_OBJECT)
+
+/* --- small helpers --- */
+
+static gpointer
+pixel_key(
+	gint x,
+	gint y
+){
+	/* map pixel ids start at 0; the hash table needs non-NULL keys */
+	return GINT_TO_POINTER(lf_map_coords_get_map_pixel_id(x, y) + 1);
+}
+
+/*
+ * report_collision:
+ * The collision world is optional for transitions: a stub (U2.3 not
+ * merged yet) is silent, real failures are logged.
+ */
+static void
+report_collision(
+	const gchar *what,
+	GError      *error
+){
+	if (error == NULL)
+		return;
+	if (g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED))
+		g_debug("world: %s: %s", what, error->message);
+	else
+		g_warning("world: %s: %s", what, error->message);
+}
+
+/* heading (LfCameraRig yaw, degrees) of a horizontal direction */
+static gfloat
+yaw_of(
+	gfloat dx,
+	gfloat dz
+){
+	if (fabsf(dx) < 1e-4f && fabsf(dz) < 1e-4f)
+		return YAW_NORTH;
+	return atan2f(dx, dz) * (gfloat)(180.0 / G_PI);
+}
+
+static void
+copy3(
+	gfloat       *out,
+	const gfloat *in
+){
+	out[0] = in[0];
+	out[1] = in[1];
+	out[2] = in[2];
+}
+
+/*
+ * settle_feet:
+ * Puts @feet on the floor below the eye-level point @eye: the first
+ * walkable collision surface within ARRIVAL_PROBE_DROP, else (no
+ * collision yet) the librefall marker convention, the eye height below.
+ */
+static void
+settle_feet(
+	LfWorld      *self,
+	const gfloat *eye,
+	gfloat       *feet
+){
+	gfloat height;
+
+	copy3(feet, eye);
+	if (lf_collision_world_probe_ground(self->collision, eye, ARRIVAL_PROBE_DROP, &height))
+		feet[1] = height;
+	else
+		feet[1] = eye[1] - LF_CAMERA_RIG_EYE_HEIGHT;
+}
+
+/*
+ * settle_exterior:
+ * Puts @feet (a point near the ground outside) on the ground: collision
+ * when it has a surface around, else the terrain height.
+ */
+static void
+settle_exterior(
+	LfWorld *self,
+	gfloat  *feet
+){
+	gfloat probe[3];
+	gfloat height;
+
+	probe[0] = feet[0];
+	probe[1] = feet[1] + LF_CAMERA_RIG_EYE_HEIGHT;
+	probe[2] = feet[2];
+	if (lf_collision_world_probe_ground(self->collision, probe, ARRIVAL_PROBE_DROP * 2.0f, &height)) {
+		feet[1] = height;
+		return;
+	}
+	if (self->overworld != NULL &&
+	    lf_overworld_get_ground_height(self->overworld, feet[0], feet[2], &height))
+		feet[1] = height;
+}
+
+/*
+ * door_placement:
+ * The engine-space centre of a static door's trigger volume (its local
+ * bounds through its transform, plus @origin, the frame of the scene it
+ * belongs to) and its horizontal outward direction.  Scene objects carry
+ * no door normal, so the outward side is taken as pointing away from
+ * the object's model origin (the building or dungeon block it belongs
+ * to lies behind the door face); the caller may know better.
+ */
+static void
+door_placement(
+	LfSceneObject *door,
+	const gfloat  *origin,
+	gfloat        *out_centre,
+	gfloat        *out_outward
+){
+	LfTransform transform;
+	gfloat min[3];
+	gfloat max[3];
+	gfloat local[3];
+	gfloat length;
+
+	lf_scene_object_get_transform(door, &transform);
+	lf_scene_object_get_local_bounds(door, min, max);
+	local[0] = (min[0] + max[0]) * 0.5f;
+	local[1] = (min[1] + max[1]) * 0.5f;
+	local[2] = (min[2] + max[2]) * 0.5f;
+	lf_transform_apply(&transform, local, out_centre);
+
+	out_outward[0] = out_centre[0] - transform.m[12];
+	out_outward[1] = 0.0f;
+	out_outward[2] = out_centre[2] - transform.m[14];
+	length = sqrtf(out_outward[0] * out_outward[0] + out_outward[2] * out_outward[2]);
+	if (length < 1e-4f) {
+		/* a door at its own origin: assume it faces south (+Z) */
+		out_outward[0] = 0.0f;
+		out_outward[2] = 1.0f;
+	} else {
+		out_outward[0] /= length;
+		out_outward[2] /= length;
+	}
+
+	if (origin != NULL) {
+		out_centre[0] += origin[0];
+		out_centre[1] += origin[1];
+		out_centre[2] += origin[2];
+	}
+}
+
+/* --- hooks --- */
+
+/* location-name, region-name, map-x, map-y of a location */
+static void
+set_location_fields(
+	LfHookEvent *event,
+	LfLocation  *location
+){
+	const LfLocationSummary *summary;
+
+	if (location == NULL)
+		return;
+	summary = lf_location_get_summary(location);
+	lf_hook_event_set_string(event, "location-name", lf_location_get_name(location));
+	lf_hook_event_set_string(event, "region-name", lf_location_get_region_name(location));
+	lf_hook_event_set_int(event, "map-x", summary->map_pixel_x);
+	lf_hook_event_set_int(event, "map-y", summary->map_pixel_y);
+}
+
+/*
+ * space_event:
+ * The enter or exit hook event of the current inside space, captured
+ * while that space still exists: dungeon-enter/-exit with the location
+ * fields, interior-enter/-exit adding the building fields.
+ */
+static LfHookEvent *
+space_event(
+	LfWorld  *self,
+	gboolean  enter
+){
+	LfHookEvent *event;
+	const gchar *type_name;
+
+	if (self->space == LF_SPACE_DUNGEON) {
+		event = lf_hook_event_new(enter ? LF_HOOK_DUNGEON_ENTER : LF_HOOK_DUNGEON_EXIT);
+		set_location_fields(event, self->location);
+		return event;
+	}
+	if (self->space != LF_SPACE_INTERIOR)
+		return NULL;
+
+	event = lf_hook_event_new(enter ? LF_HOOK_INTERIOR_ENTER : LF_HOOK_INTERIOR_EXIT);
+	set_location_fields(event, self->location);
+	lf_hook_event_set_int(event, "building-index", (gint64)self->interior_key.record);
+	lf_hook_event_set_int(event, "building-type", (gint64)self->building_type);
+	type_name = self->building_type >= 0 ?
+	            lf_enum_to_nick(LF_TYPE_BUILDING_TYPE, self->building_type) : NULL;
+	if (type_name != NULL)
+		lf_hook_event_set_string(event, "building-type-name", type_name);
+	lf_hook_event_set_int(event, "block-x", (gint64)self->interior_key.block_x);
+	lf_hook_event_set_int(event, "block-y", (gint64)self->interior_key.block_y);
+	if (self->block_name != NULL)
+		lf_hook_event_set_string(event, "block-name", self->block_name);
+	return event;
+}
+
+/*
+ * finish_transition:
+ * The notification half of every transition, in the documented order:
+ * exit hook of the space left, enter hook of the space entered, the
+ * space-changed signal, then the space-changed hook.  The exit event was
+ * captured before the old space went away.
+ */
+static void
+finish_transition(
+	LfWorld     *self,
+	LfSpace      previous,
+	LfHookEvent *exit_event
+){
+	g_autoptr(LfHookEvent) enter_event = NULL;
+	g_autoptr(LfHookEvent) changed = NULL;
+	LfLocation *location;
+	gint map_x;
+	gint map_y;
+
+	if (exit_event != NULL)
+		lf_hook_bus_emit(self->hooks, exit_event);
+	enter_event = space_event(self, TRUE);
+	if (enter_event != NULL)
+		lf_hook_bus_emit(self->hooks, enter_event);
+
+	g_signal_emit(self, signals[SIGNAL_SPACE_CHANGED], 0, self->space, previous);
+
+	changed = lf_hook_event_new(LF_HOOK_SPACE_CHANGED);
+	lf_hook_event_set_string(changed, "space", lf_enum_to_nick(LF_TYPE_SPACE, (gint)self->space));
+	lf_hook_event_set_string(changed, "previous", lf_enum_to_nick(LF_TYPE_SPACE, (gint)previous));
+	location = lf_world_get_location(self);
+	if (location != NULL) {
+		lf_hook_event_set_string(changed, "location-name", lf_location_get_name(location));
+		lf_hook_event_set_string(changed, "region-name", lf_location_get_region_name(location));
+	}
+	if (lf_world_get_map_pixel(self, &map_x, &map_y)) {
+		lf_hook_event_set_int(changed, "map-x", map_x);
+		lf_hook_event_set_int(changed, "map-y", map_y);
+	}
+	lf_hook_event_set_double(changed, "x", (gdouble)self->arrival.position[0]);
+	lf_hook_event_set_double(changed, "y", (gdouble)self->arrival.position[1]);
+	lf_hook_event_set_double(changed, "z", (gdouble)self->arrival.position[2]);
+	lf_hook_event_set_double(changed, "yaw", (gdouble)self->arrival.yaw);
+	lf_hook_bus_emit(self->hooks, changed);
+}
+
+/* --- exterior collision chunks --- */
+
+static void
+chunk_free(gpointer data)
+{
+	ExteriorChunk *chunk;
+
+	chunk = (ExteriorChunk *)data;
+	g_ptr_array_unref(chunk->proxies);
+	g_free(chunk);
+}
+
+/*
+ * make_proxy:
+ * An engine-space stand-in for an exterior scene object: same kind,
+ * model, load id, bounds and collision; transform moved by @origin.
+ */
+static LfSceneObject *
+make_proxy(
+	LfSceneObject *object,
+	const gfloat  *origin
+){
+	LfSceneObject *proxy;
+	LfTransform transform;
+	gfloat min[3];
+	gfloat max[3];
+
+	lf_scene_object_get_transform(object, &transform);
+	transform.m[12] += origin[0];
+	transform.m[13] += origin[1];
+	transform.m[14] += origin[2];
+	proxy = lf_scene_object_new(lf_scene_object_get_kind(object),
+	                            lf_scene_object_get_model_id(object),
+	                            lf_scene_object_get_load_id(object), &transform);
+	lf_scene_object_get_local_bounds(object, min, max);
+	lf_scene_object_set_local_bounds(proxy, min, max);
+	if (lf_scene_object_get_collision(object) != NULL)
+		lf_scene_object_set_collision(proxy, lf_scene_object_get_collision(object));
+	return proxy;
+}
+
+/*
+ * chunk_add:
+ * Puts a loaded pixel's static triangles and objects into the collision
+ * world at the pixel scene's current engine origin.
+ */
+static void
+chunk_add(
+	LfWorld *self,
+	gint     x,
+	gint     y
+){
+	g_autoptr(GError) error = NULL;
+	ExteriorChunk *chunk;
+	LfScene *scene;
+	LfCollisionGeometry *geometry;
+	gfloat origin[3];
+	guint i;
+
+	if (g_hash_table_contains(self->chunks, pixel_key(x, y)))
+		return;
+	scene = lf_overworld_get_pixel_scene(self->overworld, x, y);
+	if (scene == NULL || !lf_overworld_get_pixel_scene_origin(self->overworld, x, y, origin))
+		return;
+
+	chunk = g_new0(ExteriorChunk, 1);
+	chunk->proxies = g_ptr_array_new_with_free_func(g_object_unref);
+	g_hash_table_insert(self->chunks, pixel_key(x, y), chunk);
+
+	geometry = lf_scene_get_collision_geometry(scene);
+	if (lf_collision_geometry_get_triangle_count(geometry) > 0) {
+		chunk->chunk_id = lf_collision_world_add_static(self->collision, geometry, origin, &error);
+		report_collision("exterior chunk", error);
+		g_clear_error(&error);
+	}
+
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *proxy;
+
+		proxy = make_proxy(lf_scene_get_object(scene, i), origin);
+		if (!lf_collision_world_add_object(self->collision, proxy, &error)) {
+			report_collision("exterior object", error);
+			g_clear_error(&error);
+		}
+		g_ptr_array_add(chunk->proxies, proxy);
+	}
+}
+
+static void
+chunk_remove(
+	LfWorld *self,
+	gint     x,
+	gint     y
+){
+	ExteriorChunk *chunk;
+	guint i;
+
+	chunk = (ExteriorChunk *)g_hash_table_lookup(self->chunks, pixel_key(x, y));
+	if (chunk == NULL)
+		return;
+	if (chunk->chunk_id != 0)
+		lf_collision_world_remove_static(self->collision, chunk->chunk_id);
+	for (i = 0; i < chunk->proxies->len; i++)
+		lf_collision_world_remove_object(self->collision,
+		                                 LF_SCENE_OBJECT(g_ptr_array_index(chunk->proxies, i)));
+	g_hash_table_remove(self->chunks, pixel_key(x, y));
+}
+
+static void
+on_pixel_loaded(
+	LfOverworld *overworld,
+	gint         x,
+	gint         y,
+	gpointer     user_data
+){
+	LfWorld *self;
+
+	(void)overworld;
+	self = LF_WORLD(user_data);
+	if (self->attached)
+		chunk_add(self, x, y);
+}
+
+static void
+on_pixel_unloaded(
+	LfOverworld *overworld,
+	gint         x,
+	gint         y,
+	gpointer     user_data
+){
+	LfWorld *self;
+
+	(void)overworld;
+	self = LF_WORLD(user_data);
+	if (self->attached)
+		chunk_remove(self, x, y);
+}
+
+/*
+ * attach_exterior:
+ * Makes the collision world the exterior's: terrain plus a chunk for
+ * every pixel loaded so far; later loads arrive through the signals.
+ */
+static void
+attach_exterior(LfWorld *self)
+{
+	g_autoptr(GArray) pixels = NULL;
+	guint i;
+
+	lf_collision_world_clear(self->collision);
+	g_hash_table_remove_all(self->chunks);
+	lf_collision_world_set_terrain_func(self->collision, lf_overworld_ground_func,
+	                                    g_object_ref(self->overworld), g_object_unref);
+	self->attached = TRUE;
+
+	pixels = lf_overworld_list_pixels(self->overworld);
+	for (i = 0; i < pixels->len; i++)
+		chunk_add(self, g_array_index(pixels, LfMapPixel, i).x,
+		          g_array_index(pixels, LfMapPixel, i).y);
+}
+
+/* the collision world forgets the exterior (the chunks' ids die with it) */
+static void
+detach_exterior(LfWorld *self)
+{
+	self->attached = FALSE;
+	g_hash_table_remove_all(self->chunks);
+	lf_collision_world_clear(self->collision);
+}
+
+/*
+ * apply_shift:
+ * A floating origin shift: every engine position the world keeps moves
+ * with it, then LfWorld::origin-shifted tells the presentation.
+ */
+static void
+apply_shift(
+	LfWorld      *self,
+	const gfloat *offset
+){
+	GHashTableIter iter;
+	gpointer value;
+	guint i;
+
+	lf_collision_world_translate(self->collision, offset);
+	g_hash_table_iter_init(&iter, self->chunks);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		ExteriorChunk *chunk;
+
+		chunk = (ExteriorChunk *)value;
+		for (i = 0; i < chunk->proxies->len; i++) {
+			LfSceneObject *proxy;
+			LfTransform transform;
+
+			proxy = LF_SCENE_OBJECT(g_ptr_array_index(chunk->proxies, i));
+			lf_scene_object_get_transform(proxy, &transform);
+			transform.m[12] += offset[0];
+			transform.m[13] += offset[1];
+			transform.m[14] += offset[2];
+			lf_scene_object_set_transform(proxy, &transform);
+			lf_collision_world_update_object(self->collision, proxy);
+		}
+	}
+
+	for (i = 0; i < 3; i++) {
+		self->feet[i] += offset[i];
+		self->arrival.position[i] += offset[i];
+	}
+	g_signal_emit(self, signals[SIGNAL_ORIGIN_SHIFTED], 0, offset[0], offset[1], offset[2]);
+}
+
+/*
+ * ensure_overworld:
+ * The overworld on the session's clock, created on the first exterior
+ * arrival; WOODS.WLD is required.
+ */
+static gboolean
+ensure_overworld(
+	LfWorld  *self,
+	GError  **error
+){
+	if (self->overworld != NULL)
+		return TRUE;
+	if (self->woods == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "the exterior needs WOODS.WLD, which this world was created without");
+		return FALSE;
+	}
+
+	self->overworld = lf_overworld_new_with_clock(self->config, self->hooks, self->assets,
+	                                              self->woods, self->maps, self->blocks,
+	                                              self->clock);
+	self->loaded_id = g_signal_connect(self->overworld, "pixel-loaded",
+	                                   G_CALLBACK(on_pixel_loaded), self);
+	self->unloaded_id = g_signal_connect(self->overworld, "pixel-unloaded",
+	                                     G_CALLBACK(on_pixel_unloaded), self);
+	return TRUE;
+}
+
+/*
+ * find_exterior_door:
+ * A static door of a loaded pixel scene: with @key, the door of that
+ * building (any door of the building when key->door_index is G_MAXUINT,
+ * then the one nearest @near); without, the lowest door without a
+ * building key (DFU's "vertically lowest dungeon door").  Fills the
+ * door's engine centre and outward direction.
+ */
+static gboolean
+find_exterior_door(
+	LfWorld             *self,
+	gint                 map_x,
+	gint                 map_y,
+	const LfBuildingKey *key,
+	const gfloat        *near,
+	gfloat              *out_centre,
+	gfloat              *out_outward
+){
+	LfScene *scene;
+	gfloat origin[3];
+	gfloat best_score;
+	gboolean found;
+	guint i;
+
+	scene = lf_overworld_get_pixel_scene(self->overworld, map_x, map_y);
+	if (scene == NULL || !lf_overworld_get_pixel_scene_origin(self->overworld, map_x, map_y, origin))
+		return FALSE;
+
+	found = FALSE;
+	best_score = G_MAXFLOAT;
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *object;
+		const LfBuildingKey *building;
+		gfloat centre[3];
+		gfloat outward[3];
+		gfloat score;
+
+		object = lf_scene_get_object(scene, i);
+		if (lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_STATIC_DOOR)
+			continue;
+		building = lf_scene_object_get_building(object);
+		if (key != NULL) {
+			if (building == NULL || building->block_x != key->block_x ||
+			    building->block_y != key->block_y || building->record != key->record)
+				continue;
+			if (key->door_index != G_MAXUINT && building->door_index != key->door_index)
+				continue;
+		} else if (building != NULL) {
+			continue;
+		}
+
+		door_placement(object, origin, centre, outward);
+		if (key != NULL && near != NULL) {
+			gfloat dx;
+			gfloat dz;
+
+			dx = centre[0] - near[0];
+			dz = centre[2] - near[2];
+			score = dx * dx + dz * dz;
+		} else if (key != NULL) {
+			score = (gfloat)i;
+		} else {
+			score = centre[1];
+		}
+		if (score < best_score) {
+			best_score = score;
+			copy3(out_centre, centre);
+			copy3(out_outward, outward);
+			found = TRUE;
+		}
+	}
+	return found;
+}
+
+/*
+ * exterior_arrival:
+ * Where an exterior arrival in a loaded map pixel puts the player
+ * (before settling on the ground for the door-relative ones):
+ *
+ * - ORIGIN: the location's central start marker, else the pixel centre
+ *   (StreamingWorld.PositionPlayerToLocation / Origin);
+ * - RANDOM_START_MARKER: one of the location's start markers;
+ * - DUNGEON_ENTRANCE: outside the lowest dungeon door, facing away
+ *   (PositionPlayerToDungeonExit), else ORIGIN;
+ * - KEEP: @keep (the old pixel-relative offset) in the new pixel.
+ */
+static void
+exterior_arrival(
+	LfWorld        *self,
+	gint            map_x,
+	gint            map_y,
+	LfArrival       arrival,
+	const gfloat   *keep,
+	LfArrivalPoint *out
+){
+	LfScene *scene;
+	gfloat centre[3];
+	gfloat outward[3];
+	gfloat origin[3];
+	guint n;
+
+	out->yaw = YAW_NORTH;
+	switch (arrival) {
+	case LF_ARRIVAL_DUNGEON_ENTRANCE:
+		if (find_exterior_door(self, map_x, map_y, NULL, NULL, centre, outward)) {
+			out->position[0] = centre[0] + outward[0] * DUNGEON_EXIT_DISTANCE;
+			out->position[1] = centre[1];
+			out->position[2] = centre[2] + outward[2] * DUNGEON_EXIT_DISTANCE;
+			out->yaw = yaw_of(outward[0], outward[2]);
+			settle_exterior(self, out->position);
+			return;
+		}
+		break;
+
+	case LF_ARRIVAL_RANDOM_START_MARKER:
+		scene = lf_overworld_get_pixel_scene(self->overworld, map_x, map_y);
+		n = scene != NULL ? lf_scene_get_marker_count(scene, LF_SCENE_MARKER_START) : 0;
+		if (n > 0 && lf_overworld_get_pixel_scene_origin(self->overworld, map_x, map_y, origin)) {
+			gfloat marker[3];
+
+			lf_scene_get_marker(scene, LF_SCENE_MARKER_START,
+			                    (guint)g_rand_int_range(self->rand, 0, (gint32)n), marker);
+			out->position[0] = origin[0] + marker[0];
+			out->position[1] = origin[1] + marker[1] - LF_CAMERA_RIG_EYE_HEIGHT;
+			out->position[2] = origin[2] + marker[2];
+			return;
+		}
+		break;
+
+	case LF_ARRIVAL_KEEP:
+		if (keep != NULL) {
+			lf_streaming_plan_get_map_pixel_origin(lf_overworld_get_streaming_plan(self->overworld),
+			                                       map_x, map_y, origin);
+			out->position[0] = origin[0] + keep[0];
+			out->position[1] = origin[1] + keep[1];
+			out->position[2] = origin[2] + keep[2];
+			settle_exterior(self, out->position);
+			return;
+		}
+		break;
+
+	case LF_ARRIVAL_ORIGIN:
+	default:
+		break;
+	}
+
+	if (!lf_overworld_get_map_pixel_start(self->overworld, map_x, map_y, out->position))
+		lf_overworld_get_start_position(self->overworld, out->position);
+}
+
+/*
+ * leave_inside:
+ * Drops the dungeon or interior state (scene, location, building).  The
+ * return point is kept: an interior entered from another one still
+ * leads back to the original street.
+ */
+static void
+leave_inside(LfWorld *self)
+{
+	g_clear_object(&self->scene);
+	g_clear_pointer(&self->location, lf_location_unref);
+	g_clear_pointer(&self->block_name, g_free);
+	memset(&self->interior_key, 0, sizeof(self->interior_key));
+	self->building_type = -1;
+}
+
+/*
+ * arrive_exterior:
+ * The common tail of every exterior arrival.  The start pixel is loaded
+ * (lf_overworld_start_at_map_pixel() or the kept overworld) and the
+ * inside state is gone; @arrival is in the current engine frame.
+ * Attaches the collision, settles nothing more, runs the first
+ * overworld update at the arrival (map pixel and location hooks, then
+ * the floating origin rebase, which moves the arrival), streams the
+ * whole view distance and notifies.
+ */
+static void
+arrive_exterior(
+	LfWorld              *self,
+	LfSpace               previous,
+	LfHookEvent          *exit_event,
+	const LfArrivalPoint *arrival
+){
+	g_autoptr(LfHookEvent) changed = NULL;
+	gfloat offset[3];
+
+	self->space = LF_SPACE_EXTERIOR;
+	if (!self->attached)
+		attach_exterior(self);
+	self->arrival = *arrival;
+	self->has_arrival = TRUE;
+	copy3(self->feet, arrival->position);
+	self->has_feet = TRUE;
+
+	/* the exit hook first, so location-enter follows dungeon-exit */
+	if (exit_event != NULL)
+		lf_hook_bus_emit(self->hooks, exit_event);
+
+	if (lf_overworld_update(self->overworld, self->feet, 0.0, offset))
+		apply_shift(self, offset);
+	lf_overworld_load_pending(self->overworld);
+
+	finish_transition(self, previous, NULL);
+}
+
+/*
+ * start_exterior_at:
+ * Makes map pixel (x, y) the loaded exterior: kept when the overworld
+ * already streams around it (and it is loaded), else restarted there
+ * (StreamingWorld.InitWorld).  The pixel actually used (the plan clamps
+ * to the map) is returned.
+ */
+static gboolean
+start_exterior_at(
+	LfWorld  *self,
+	gint     *map_x,
+	gint     *map_y,
+	gboolean  allow_keep,
+	GError  **error
+){
+	gint current_x;
+	gint current_y;
+
+	if (!ensure_overworld(self, error))
+		return FALSE;
+
+	lf_overworld_get_current_map_pixel(self->overworld, &current_x, &current_y);
+	if (allow_keep && current_x == *map_x && current_y == *map_y &&
+	    lf_overworld_get_pixel_scene(self->overworld, *map_x, *map_y) != NULL)
+		return TRUE;
+
+	if (!lf_overworld_start_at_map_pixel(self->overworld, *map_x, *map_y, NULL, error))
+		return FALSE;
+	lf_overworld_get_current_map_pixel(self->overworld, map_x, map_y);
+	return TRUE;
+}
+
+/* --- inside spaces --- */
+
+/*
+ * attach_scene:
+ * Makes the collision world the inside scene's: its static triangles
+ * and every scene object.
+ */
+static void
+attach_scene(LfWorld *self)
+{
+	g_autoptr(GError) error = NULL;
+	LfCollisionGeometry *geometry;
+	guint i;
+
+	if (self->attached)
+		detach_exterior(self);
+	else
+		lf_collision_world_clear(self->collision);
+
+	geometry = lf_scene_get_collision_geometry(self->scene);
+	if (lf_collision_geometry_get_triangle_count(geometry) > 0 &&
+	    !lf_collision_world_set_static(self->collision, geometry, &error)) {
+		report_collision("scene static geometry", error);
+		g_clear_error(&error);
+	}
+	for (i = 0; i < lf_scene_get_object_count(self->scene); i++) {
+		if (!lf_collision_world_add_object(self->collision, lf_scene_get_object(self->scene, i),
+		                                   &error)) {
+			report_collision("scene object", error);
+			g_clear_error(&error);
+		}
+	}
+}
+
+/*
+ * build_options:
+ * Climate texture swaps of @location; interiors always use summer (DFU
+ * never passes the season to them), dungeons the clock's season.
+ */
+static void
+build_options(
+	LfWorld        *self,
+	LfLocation     *location,
+	gboolean        summer,
+	LfBuildOptions *options
+){
+	LfClimateSettings climate;
+
+	lf_location_get_climate_settings(location, &climate);
+	lf_build_options_from_climate(options, &climate,
+	                              summer ? LF_CLIMATE_SEASON_SUMMER :
+	                              lf_world_time_get_climate_season(self->clock));
+}
+
+/*
+ * find_scene_door:
+ * The static door of @scene nearest @near with model @model_id (0: any
+ * static door without a building key).  Fills its centre.
+ */
+static gboolean
+find_scene_door(
+	LfScene      *scene,
+	guint32       model_id,
+	const gfloat *near,
+	gfloat       *out_centre
+){
+	gfloat best;
+	gboolean found;
+	guint i;
+
+	found = FALSE;
+	best = G_MAXFLOAT;
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *object;
+		gfloat centre[3];
+		gfloat outward[3];
+		gfloat d;
+
+		object = lf_scene_get_object(scene, i);
+		if (lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_STATIC_DOOR)
+			continue;
+		if (model_id != 0 && lf_scene_object_get_model_id(object) != model_id)
+			continue;
+		if (model_id == 0 && lf_scene_object_get_building(object) != NULL)
+			continue;
+		door_placement(object, NULL, centre, outward);
+		d = (centre[0] - near[0]) * (centre[0] - near[0]) +
+		    (centre[2] - near[2]) * (centre[2] - near[2]);
+		if (d < best) {
+			best = d;
+			copy3(out_centre, centre);
+			found = TRUE;
+		}
+	}
+	return found;
+}
+
+/*
+ * enter_inside:
+ * Commits a built dungeon or interior scene: captures the exit event of
+ * the space left, swaps the state (@key, @building_type and @block_name,
+ * taken over, describe an interior), rebuilds the collision, settles the
+ * arrival and notifies.
+ */
+static void
+enter_inside(
+	LfWorld              *self,
+	LfSpace               space,
+	LfScene              *scene,
+	LfLocation           *location,
+	const LfBuildingKey  *key,
+	gint                  building_type,
+	gchar                *block_name,
+	const LfArrivalPoint *eye_point
+){
+	g_autoptr(LfHookEvent) exit_event = NULL;
+	const LfLocationSummary *summary;
+	LfSpace previous;
+
+	previous = self->space;
+	exit_event = space_event(self, FALSE);
+	leave_inside(self);
+
+	self->space = space;
+	self->scene = (LfScene *)g_object_ref(scene);
+	self->location = lf_location_ref(location);
+	summary = lf_location_get_summary(location);
+	self->map_x = summary->map_pixel_x;
+	self->map_y = summary->map_pixel_y;
+	if (key != NULL)
+		self->interior_key = *key;
+	self->building_type = building_type;
+	self->block_name = block_name;
+	attach_scene(self);
+
+	settle_feet(self, eye_point->position, self->arrival.position);
+	self->arrival.yaw = eye_point->yaw;
+	self->has_arrival = TRUE;
+	copy3(self->feet, self->arrival.position);
+	self->has_feet = TRUE;
+
+	finish_transition(self, previous, exit_event);
+}
+
+/* --- GObject --- */
 
 static void
 lf_world_dispose(GObject *object)
@@ -42,6 +989,15 @@ lf_world_dispose(GObject *object)
 	LfWorld *self;
 
 	self = LF_WORLD(object);
+	if (self->overworld != NULL) {
+		g_clear_signal_handler(&self->loaded_id, self->overworld);
+		g_clear_signal_handler(&self->unloaded_id, self->overworld);
+	}
+	self->attached = FALSE;
+	if (self->chunks != NULL)
+		g_hash_table_remove_all(self->chunks);
+	leave_inside(self);
+	g_clear_object(&self->overworld);
 	g_clear_object(&self->collision);
 	g_clear_object(&self->clock);
 	g_clear_object(&self->woods);
@@ -55,17 +1011,35 @@ lf_world_dispose(GObject *object)
 }
 
 static void
+lf_world_finalize(GObject *object)
+{
+	LfWorld *self;
+
+	self = LF_WORLD(object);
+	g_hash_table_unref(self->chunks);
+	g_rand_free(self->rand);
+
+	G_OBJECT_CLASS(lf_world_parent_class)->finalize(object);
+}
+
+static void
 lf_world_class_init(LfWorldClass *klass)
 {
 	GObjectClass *object_class;
 
 	object_class = G_OBJECT_CLASS(klass);
 	object_class->dispose = lf_world_dispose;
+	object_class->finalize = lf_world_finalize;
 
 	/* documented in lf-world.h (LfWorld::space-changed) */
 	signals[SIGNAL_SPACE_CHANGED] = g_signal_new("space-changed",
 		G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 		G_TYPE_NONE, 2, LF_TYPE_SPACE, LF_TYPE_SPACE);
+
+	/* documented in lf-world.h (LfWorld::origin-shifted) */
+	signals[SIGNAL_ORIGIN_SHIFTED] = g_signal_new("origin-shifted",
+		G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		G_TYPE_NONE, 3, G_TYPE_FLOAT, G_TYPE_FLOAT, G_TYPE_FLOAT);
 }
 
 static void
@@ -73,6 +1047,8 @@ lf_world_init(LfWorld *self)
 {
 	self->space = LF_SPACE_NONE;
 	self->collision = lf_collision_world_new();
+	self->chunks = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, chunk_free);
+	self->building_type = -1;
 }
 
 LfWorld *
@@ -86,6 +1062,7 @@ lf_world_new(
 	LfWorldTime  *clock
 ){
 	LfWorld *self;
+	gint seed;
 
 	g_return_val_if_fail(LF_IS_CONFIG(config), NULL);
 	g_return_val_if_fail(LF_IS_HOOK_BUS(hooks), NULL);
@@ -103,6 +1080,10 @@ lf_world_new(
 	self->blocks = (LfBlocksFile *)g_object_ref(blocks);
 	self->woods = woods != NULL ? (LfWoodsFile *)g_object_ref(woods) : NULL;
 	self->clock = (LfWorldTime *)g_object_ref(clock);
+
+	/* random start markers follow debug.seed like the session does */
+	g_object_get(config, "debug-seed", &seed, NULL);
+	self->rand = seed != 0 ? g_rand_new_with_seed((guint32)seed) : g_rand_new();
 	return self;
 }
 
@@ -114,7 +1095,12 @@ lf_world_get_space(LfWorld *self)
 	return self->space;
 }
 
-/* stub: U2.4 */
+/*
+ * lf_world_enter_dungeon:
+ * PlayerEnterExit.StartDungeonInterior (new game, teleport: start
+ * marker, facing north) and TransitionDungeonInterior (walking in: the
+ * enter marker, facing away from the nearest exit door).
+ */
 gboolean
 lf_world_enter_dungeon(
 	LfWorld     *self,
@@ -122,16 +1108,173 @@ lf_world_enter_dungeon(
 	gboolean     prefer_enter_marker,
 	GError     **error
 ){
+	g_autoptr(LfScene) scene = NULL;
+	LfBuildOptions options;
+	LfArrivalPoint eye;
+	gfloat door[3] = { 0.0f, 0.0f, 0.0f };
+	gboolean have_marker;
+	gboolean entered;
+
 	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
 	g_return_val_if_fail(location != NULL, FALSE);
 
-	(void)prefer_enter_marker;
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "%s is not implemented yet (M2 unit U2.4)", G_STRFUNC);
-	return FALSE;
+	if (!lf_location_has_dungeon(location)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "%s has no dungeon", lf_location_get_name(location));
+		return FALSE;
+	}
+
+	/* 1. build (fallible; nothing changed yet) */
+	build_options(self, location, FALSE, &options);
+	scene = lf_scene_new(self->assets, self->hooks);
+	if (!lf_dungeon_builder_build(scene, self->blocks, location, NULL, &options, error))
+		return FALSE;
+
+	/* 2. the marker: enter when walking in, start otherwise, either
+	 * falling back to the other */
+	entered = FALSE;
+	have_marker = FALSE;
+	if (prefer_enter_marker)
+		have_marker = entered = lf_scene_get_marker(scene, LF_SCENE_MARKER_ENTER, 0, eye.position);
+	if (!have_marker)
+		have_marker = lf_scene_get_marker(scene, LF_SCENE_MARKER_START, 0, eye.position);
+	if (!have_marker && !prefer_enter_marker)
+		have_marker = entered = lf_scene_get_marker(scene, LF_SCENE_MARKER_ENTER, 0, eye.position);
+	if (!have_marker) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "the dungeon of %s has no start or enter marker",
+		            lf_location_get_name(location));
+		return FALSE;
+	}
+
+	/* 3. heading: away from the nearest exit door when walking in */
+	eye.yaw = YAW_NORTH;
+	if (entered && find_scene_door(scene, LF_DUNGEON_EXIT_DOOR_MODEL, eye.position, door))
+		eye.yaw = yaw_of(eye.position[0] - door[0], eye.position[2] - door[2]);
+
+	/* 4. commit */
+	enter_inside(self, LF_SPACE_DUNGEON, scene, location, NULL, -1, NULL, &eye);
+	return TRUE;
 }
 
-/* stub: U2.4 */
+/*
+ * load_rmb:
+ * The RMB block at (block_x, block_y) of @location, and its checked
+ * name.
+ */
+static LfRmbBlock *
+load_rmb(
+	LfWorld     *self,
+	LfLocation  *location,
+	guint        block_x,
+	guint        block_y,
+	gchar      **out_name,
+	GError     **error
+){
+	const gchar *raw;
+	const gchar *name;
+	guint index;
+	LfRmbBlock *block;
+
+	if (block_x >= lf_location_get_width(location) ||
+	    block_y >= lf_location_get_height(location)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "%s has no block (%u, %u); its grid is %u x %u",
+		            lf_location_get_name(location), block_x, block_y,
+		            lf_location_get_width(location), lf_location_get_height(location));
+		return NULL;
+	}
+
+	raw = lf_location_get_block_name(location, block_x, block_y);
+	name = raw != NULL ? lf_blocks_file_check_name(self->blocks, raw) : NULL;
+	if (name == NULL || !lf_blocks_file_find_block(self->blocks, name, &index)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "%s: block %s at (%u, %u) not found in BLOCKS.BSA",
+		            lf_location_get_name(location), raw != NULL ? raw : "?", block_x, block_y);
+		return NULL;
+	}
+
+	block = lf_blocks_file_get_rmb(self->blocks, index, error);
+	if (block != NULL)
+		*out_name = g_strdup(name);
+	return block;
+}
+
+/*
+ * capture_return:
+ * The return point of a building entered from the exterior
+ * (PlayerEnterExit.SetExteriorDoors + BuildingTransitionExteriorLogic):
+ * outside the door used, facing away from it, when the door is known;
+ * otherwise where the player stood.  Stored relative to the map pixel
+ * so it survives an overworld restart.
+ */
+static void
+capture_return(
+	LfWorld             *self,
+	LfLocation          *location,
+	const LfBuildingKey *key
+){
+	const LfLocationSummary *summary;
+	LfStreamingPlan *plan;
+	gfloat centre[3];
+	gfloat outward[3];
+	gfloat point[3];
+	gfloat origin[3];
+	gfloat yaw;
+	gint x;
+	gint y;
+
+	summary = lf_location_get_summary(location);
+	plan = lf_overworld_get_streaming_plan(self->overworld);
+	x = summary->map_pixel_x;
+	y = summary->map_pixel_y;
+
+	if (find_exterior_door(self, x, y, key, self->has_feet ? self->feet : NULL, centre, outward)) {
+		/* the player activated the door from outside: their side is out */
+		if (self->has_feet) {
+			gfloat dx;
+			gfloat dz;
+			gfloat length;
+
+			dx = self->feet[0] - centre[0];
+			dz = self->feet[2] - centre[2];
+			length = sqrtf(dx * dx + dz * dz);
+			if (length > 1e-3f && length < DOOR_NEAR_DISTANCE) {
+				outward[0] = dx / length;
+				outward[2] = dz / length;
+			}
+		}
+		point[0] = centre[0] + outward[0] * BUILDING_EXIT_DISTANCE;
+		point[1] = centre[1];
+		point[2] = centre[2] + outward[2] * BUILDING_EXIT_DISTANCE;
+		settle_exterior(self, point);
+		yaw = yaw_of(outward[0], outward[2]);
+	} else if (self->has_feet) {
+		copy3(point, self->feet);
+		yaw = self->has_arrival ? self->arrival.yaw : YAW_NORTH;
+		lf_streaming_plan_engine_to_map_pixel(plan, point, &x, &y);
+	} else {
+		self->has_return = FALSE;
+		return;
+	}
+
+	lf_streaming_plan_get_map_pixel_origin(plan, x, y, origin);
+	self->return_x = x;
+	self->return_y = y;
+	self->return_offset[0] = point[0] - origin[0];
+	self->return_offset[1] = point[1] - origin[1];
+	self->return_offset[2] = point[2] - origin[2];
+	self->return_yaw = yaw;
+	self->has_return = TRUE;
+}
+
+/*
+ * lf_world_enter_building:
+ * PlayerEnterExit.TransitionInterior: lay the interior out, land on its
+ * enter marker (librefall's interior builder records DFU's 199.8 enter
+ * flats as start markers and the door faces as enter markers), facing
+ * away from the nearest door face.
+ */
 gboolean
 lf_world_enter_building(
 	LfWorld     *self,
@@ -142,32 +1285,151 @@ lf_world_enter_building(
 	gint         door_index,
 	GError     **error
 ){
+	g_autoptr(LfScene) scene = NULL;
+	g_autoptr(LfRmbBlock) block = NULL;
+	g_autofree gchar *block_name = NULL;
+	LfBuildOptions options;
+	LfBuildingKey key;
+	LfArrivalPoint eye;
+	gfloat door[3] = { 0.0f, 0.0f, 0.0f };
+	gint building_type;
+	guint n_doors;
+	guint i;
+
 	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
 	g_return_val_if_fail(location != NULL, FALSE);
 
-	(void)block_x;
-	(void)block_y;
-	(void)record;
-	(void)door_index;
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "%s is not implemented yet (M2 unit U2.4)", G_STRFUNC);
-	return FALSE;
+	/* 1. build (fallible; nothing changed yet) */
+	block = load_rmb(self, location, block_x, block_y, &block_name, error);
+	if (block == NULL)
+		return FALSE;
+	build_options(self, location, TRUE, &options);
+	scene = lf_scene_new(self->assets, self->hooks);
+	if (!lf_interior_builder_build(scene, block, record, &options, error))
+		return FALSE;
+	building_type = lf_interior_builder_get_building_type(block, record);
+
+	/* 2. landing: the central enter flat, else the first door face */
+	if (!lf_scene_get_start(scene, eye.position) &&
+	    !lf_scene_get_marker(scene, LF_SCENE_MARKER_ENTER, 0, eye.position)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "building %u of block %s in %s has no enter marker",
+		            record, block_name, lf_location_get_name(location));
+		return FALSE;
+	}
+	eye.yaw = YAW_NORTH;
+	n_doors = lf_scene_get_marker_count(scene, LF_SCENE_MARKER_ENTER);
+	if (n_doors > 0) {
+		gfloat best;
+
+		best = G_MAXFLOAT;
+		for (i = 0; i < n_doors; i++) {
+			gfloat marker[3];
+			gfloat d;
+
+			lf_scene_get_marker(scene, LF_SCENE_MARKER_ENTER, i, marker);
+			d = (marker[0] - eye.position[0]) * (marker[0] - eye.position[0]) +
+			    (marker[2] - eye.position[2]) * (marker[2] - eye.position[2]);
+			if (d < best) {
+				best = d;
+				copy3(door, marker);
+			}
+		}
+		eye.yaw = yaw_of(eye.position[0] - door[0], eye.position[2] - door[2]);
+	}
+
+	/* 3. the way back, while the street is still the current space */
+	key.block_x = block_x;
+	key.block_y = block_y;
+	key.record = record;
+	key.door_index = door_index >= 0 ? (guint)door_index : G_MAXUINT;
+	if (self->space == LF_SPACE_EXTERIOR)
+		capture_return(self, location, &key);
+	else if (self->space != LF_SPACE_INTERIOR)
+		self->has_return = FALSE;
+
+	/* 4. commit (an unknown door reports door index 0) */
+	if (door_index < 0)
+		key.door_index = 0;
+	enter_inside(self, LF_SPACE_INTERIOR, scene, location, &key, building_type,
+	             (gchar *)g_steal_pointer(&block_name), &eye);
+	return TRUE;
 }
 
-/* stub: U2.4 */
+/*
+ * lf_world_exit_interior:
+ * BuildingTransitionExteriorLogic (back to the return point) and
+ * DungeonTransitionExteriorLogic (to the dungeon entrance; the exterior
+ * is started there when it was never loaded or streams elsewhere).
+ */
 gboolean
 lf_world_exit_interior(
 	LfWorld  *self,
 	GError  **error
 ){
+	g_autoptr(LfHookEvent) exit_event = NULL;
+	g_autoptr(LfLocation) location = NULL;
+	const LfLocationSummary *summary;
+	LfArrivalPoint arrival;
+	LfSpace previous;
+	gint map_x;
+	gint map_y;
+
 	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "%s is not implemented yet (M2 unit U2.4)", G_STRFUNC);
-	return FALSE;
+	if (self->space != LF_SPACE_DUNGEON && self->space != LF_SPACE_INTERIOR) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "the player is not inside (space %s)",
+		            lf_enum_to_nick(LF_TYPE_SPACE, (gint)self->space));
+		return FALSE;
+	}
+
+	/* 1. the target pixel; load it (fallible; the inside space stays) */
+	location = lf_location_ref(self->location);
+	summary = lf_location_get_summary(location);
+	if (self->space == LF_SPACE_INTERIOR && self->has_return) {
+		map_x = self->return_x;
+		map_y = self->return_y;
+	} else {
+		map_x = summary->map_pixel_x;
+		map_y = summary->map_pixel_y;
+	}
+	if (!start_exterior_at(self, &map_x, &map_y, TRUE, error))
+		return FALSE;
+
+	/* 2. the space left */
+	previous = self->space;
+	exit_event = space_event(self, FALSE);
+	leave_inside(self);
+
+	/* 3. the arrival, with the exterior collision attached */
+	self->space = LF_SPACE_EXTERIOR;
+	attach_exterior(self);
+	if (previous == LF_SPACE_INTERIOR && self->has_return) {
+		gfloat origin[3];
+
+		lf_streaming_plan_get_map_pixel_origin(lf_overworld_get_streaming_plan(self->overworld),
+		                                       map_x, map_y, origin);
+		arrival.position[0] = origin[0] + self->return_offset[0];
+		arrival.position[1] = origin[1] + self->return_offset[1];
+		arrival.position[2] = origin[2] + self->return_offset[2];
+		arrival.yaw = self->return_yaw;
+	} else if (previous == LF_SPACE_DUNGEON) {
+		exterior_arrival(self, map_x, map_y, LF_ARRIVAL_DUNGEON_ENTRANCE, NULL, &arrival);
+	} else {
+		exterior_arrival(self, map_x, map_y, LF_ARRIVAL_ORIGIN, NULL, &arrival);
+	}
+	self->has_return = FALSE;
+
+	arrive_exterior(self, previous, exit_event, &arrival);
+	return TRUE;
 }
 
-/* stub: U2.4 */
+/*
+ * lf_world_teleport_map_pixel:
+ * StreamingWorld.TeleportToCoordinates: always a fresh start at the
+ * pixel (InitWorld), then the reposition method.
+ */
 gboolean
 lf_world_teleport_map_pixel(
 	LfWorld    *self,
@@ -176,17 +1438,49 @@ lf_world_teleport_map_pixel(
 	LfArrival   arrival,
 	GError    **error
 ){
+	g_autoptr(LfHookEvent) exit_event = NULL;
+	LfArrivalPoint point;
+	LfSpace previous;
+	gfloat keep[3];
+	gboolean have_keep;
+
 	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
 
-	(void)map_x;
-	(void)map_y;
-	(void)arrival;
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "%s is not implemented yet (M2 unit U2.4)", G_STRFUNC);
-	return FALSE;
+	/* KEEP: the offset inside the current exterior pixel */
+	have_keep = FALSE;
+	if (arrival == LF_ARRIVAL_KEEP && self->space == LF_SPACE_EXTERIOR && self->has_feet) {
+		LfStreamingPlan *plan;
+		gfloat origin[3];
+		gint x;
+		gint y;
+
+		plan = lf_overworld_get_streaming_plan(self->overworld);
+		lf_streaming_plan_engine_to_map_pixel(plan, self->feet, &x, &y);
+		lf_streaming_plan_get_map_pixel_origin(plan, x, y, origin);
+		keep[0] = self->feet[0] - origin[0];
+		keep[1] = self->feet[1] - origin[1];
+		keep[2] = self->feet[2] - origin[2];
+		have_keep = TRUE;
+	}
+
+	/* 1. restart the exterior there (fallible) */
+	if (!start_exterior_at(self, &map_x, &map_y, FALSE, error))
+		return FALSE;
+
+	/* 2. the space left (an exterior teleport leaves nothing) */
+	previous = self->space;
+	exit_event = space_event(self, FALSE);
+	leave_inside(self);
+	self->has_return = FALSE;
+
+	/* 3. arrival with the exterior collision attached */
+	self->space = LF_SPACE_EXTERIOR;
+	attach_exterior(self);
+	exterior_arrival(self, map_x, map_y, arrival, have_keep ? keep : NULL, &point);
+	arrive_exterior(self, previous, exit_event, &point);
+	return TRUE;
 }
 
-/* stub: nothing streams, the origin never moves */
 gboolean
 lf_world_update(
 	LfWorld      *self,
@@ -194,19 +1488,40 @@ lf_world_update(
 	gdouble       delta,
 	gfloat       *out_offset
 ){
+	gfloat offset[3];
+	gboolean moved;
+
 	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
 	g_return_val_if_fail(player_feet != NULL, FALSE);
 
-	(void)delta;
-	if (out_offset != NULL) {
-		out_offset[0] = 0.0f;
-		out_offset[1] = 0.0f;
-		out_offset[2] = 0.0f;
+	offset[0] = offset[1] = offset[2] = 0.0f;
+	moved = FALSE;
+	if (self->space != LF_SPACE_NONE) {
+		copy3(self->feet, player_feet);
+		self->has_feet = TRUE;
 	}
-	return FALSE;
+
+	switch (self->space) {
+	case LF_SPACE_EXTERIOR:
+		/* streaming only outside: it is suppressed while inside */
+		moved = lf_overworld_update(self->overworld, player_feet, MAX(delta, 0.0), offset);
+		if (moved)
+			apply_shift(self, offset);
+		break;
+	case LF_SPACE_DUNGEON:
+	case LF_SPACE_INTERIOR:
+		lf_scene_update(self->scene, (gfloat)MAX(delta, 0.0));
+		break;
+	case LF_SPACE_NONE:
+	default:
+		break;
+	}
+
+	if (out_offset != NULL)
+		copy3(out_offset, offset);
+	return moved;
 }
 
-/* stub: no transition ever happened */
 gboolean
 lf_world_get_arrival(
 	LfWorld        *self,
@@ -215,11 +1530,12 @@ lf_world_get_arrival(
 	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
 	g_return_val_if_fail(out != NULL, FALSE);
 
-	out->position[0] = 0.0f;
-	out->position[1] = 0.0f;
-	out->position[2] = 0.0f;
-	out->yaw = 0.0f;
-	return FALSE;
+	if (!self->has_arrival) {
+		memset(out, 0, sizeof(*out));
+		return FALSE;
+	}
+	*out = self->arrival;
+	return TRUE;
 }
 
 LfScene *
@@ -227,7 +1543,7 @@ lf_world_get_scene(LfWorld *self)
 {
 	g_return_val_if_fail(LF_IS_WORLD(self), NULL);
 
-	return NULL;
+	return self->scene;
 }
 
 LfOverworld *
@@ -235,7 +1551,7 @@ lf_world_get_overworld(LfWorld *self)
 {
 	g_return_val_if_fail(LF_IS_WORLD(self), NULL);
 
-	return NULL;
+	return self->overworld;
 }
 
 LfCollisionWorld *
@@ -251,7 +1567,9 @@ lf_world_get_location(LfWorld *self)
 {
 	g_return_val_if_fail(LF_IS_WORLD(self), NULL);
 
-	return NULL;
+	if (self->space == LF_SPACE_EXTERIOR)
+		return lf_overworld_get_current_location(self->overworld);
+	return self->location;
 }
 
 gboolean
@@ -262,9 +1580,18 @@ lf_world_get_interior(
 ){
 	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
 
-	(void)out_key;
-	(void)out_building_type;
-	return FALSE;
+	if (self->space != LF_SPACE_INTERIOR) {
+		if (out_key != NULL)
+			memset(out_key, 0, sizeof(*out_key));
+		if (out_building_type != NULL)
+			*out_building_type = -1;
+		return FALSE;
+	}
+	if (out_key != NULL)
+		*out_key = self->interior_key;
+	if (out_building_type != NULL)
+		*out_building_type = self->building_type;
+	return TRUE;
 }
 
 gboolean
@@ -273,13 +1600,24 @@ lf_world_get_map_pixel(
 	gint    *map_x,
 	gint    *map_y
 ){
+	gint x;
+	gint y;
+
 	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
 
+	x = 0;
+	y = 0;
+	if (self->space == LF_SPACE_EXTERIOR) {
+		lf_overworld_get_current_map_pixel(self->overworld, &x, &y);
+	} else if (self->space != LF_SPACE_NONE) {
+		x = self->map_x;
+		y = self->map_y;
+	}
 	if (map_x != NULL)
-		*map_x = 0;
+		*map_x = x;
 	if (map_y != NULL)
-		*map_y = 0;
-	return FALSE;
+		*map_y = y;
+	return self->space != LF_SPACE_NONE;
 }
 
 LfSceneObject *
@@ -287,9 +1625,29 @@ lf_world_find_object(
 	LfWorld *self,
 	guint64  load_id
 ){
+	g_autoptr(GArray) pixels = NULL;
+	guint i;
+
 	g_return_val_if_fail(LF_IS_WORLD(self), NULL);
 
-	(void)load_id;
+	if (self->scene != NULL)
+		return lf_scene_find_object(self->scene, load_id);
+	if (self->space != LF_SPACE_EXTERIOR)
+		return NULL;
+
+	/* the real objects of the loaded pixel scenes, never the proxies */
+	pixels = lf_overworld_list_pixels(self->overworld);
+	for (i = 0; i < pixels->len; i++) {
+		LfScene *scene;
+		LfSceneObject *object;
+		LfMapPixel *p;
+
+		p = &g_array_index(pixels, LfMapPixel, i);
+		scene = lf_overworld_get_pixel_scene(self->overworld, p->x, p->y);
+		object = scene != NULL ? lf_scene_find_object(scene, load_id) : NULL;
+		if (object != NULL)
+			return object;
+	}
 	return NULL;
 }
 
