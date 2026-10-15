@@ -31,10 +31,13 @@ G_DECLARE_FINAL_TYPE(LfScriptApi, lf_script_api, LF, SCRIPT_API, GObject)
  * `lf_config_get`, `lf_config_set`, `lf_version`, `lf_mod_id`,
  * `lf_event_*`, `lf_location_info`, `lf_hooks`, `lf_config` and, once
  * world-ready has fired, `lf_teleport`, `lf_spawn_flat` and
- * `lf_set_camera_mode`.
+ * `lf_set_camera_mode`.  M2 adds the areas `lf_player_*`, `lf_world_*`
+ * and `lf_test_*`, which act on the #LfSession learnt from world-ready
+ * (or handed over by lf_mod_host_set_session()); see
+ * docs/mods/scripting-api.org.
  *
  * Lua, Python, PyGObject and Gjs contexts additionally get an `lf`
- * namespace (`lf.on(...)`, `lf.log(...)`); crispy C and native modules
+ * namespace (`lf.on(...)`, `lf.log(...)`, nested `lf.player.x()`); crispy C and native modules
  * call the flat names through lrg_scripting_native_call_host().
  * PyGObject and Gjs contexts also get the `Librefall-1` typelib and the
  * globals `hooks` (#LfHookBus) and `config` (#LfConfig).

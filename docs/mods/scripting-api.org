@@ -4,7 +4,7 @@
 #+categories: librefall mods scripting
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+version: 0.2.0
 
 =LfScriptApi= (=src/scripting/lf-script-api.h=) publishes librefall to one =LrgScripting= context.  The mod host installs one per script mod, owned by the mod id, before the entry point runs.  Host code can do the same for its own contexts:
 
@@ -29,6 +29,8 @@ Every function is registered under a flat name (=lf_on=, =lf_log=, ...) with =lr
 | crispy C, native | none                                            | =lrg_scripting_native_call_host(scripting, "lf_on", n, args, &ret, &error)= |
 
 The flat names stay available in every backend.
+
+The M2 areas =player=, =world= and =test= are also bound as nested tables: =lf_player_x= is =lf.player.x= (and still =lf.player_x=), =lf_test_quit= is =lf.test.quit=.  The nested members are emitted quoted, so names reserved in one language work everywhere: Lua =lf.player.class()=, JavaScript =lf.player["class"]()= or =lf.player.class()=, Python =getattr(lf.player, "class")()= (=lf.player.class= is a Python syntax error).  The list of nested areas is =LF_SCRIPT_API_NESTED_AREAS= in =lf-script-api-private.h=.
 
 The host functions are grouped into area modules (=src/scripting/lf-script-api-<area>.c=: =core=, =event=, =game=; M2 adds =player=, =world= and =test=), registered in the order of the =LF_SCRIPT_API_MODULES= list in =lf-script-api-private.h=.  The split changes nothing for scripts.
 
@@ -59,6 +61,79 @@ Arguments are converted by the backend bridge: strings, booleans, integers (as =
 | =lf.set_camera_mode(mode)=       | =free=, =first-person=, =third-person=      | =true=                                   | switches the camera rig (emits =camera-mode-changed=) |
 
 The three game calls need a running game, which the API learns from =world-ready= (field =game=).  Called earlier, for example from a mod's entry point, they raise =LF_ERROR_UNSUPPORTED=; connect a =world-ready= handler and call them from there.  Positions are engine units (Daggerfall units / 40, Y up, see [[file:../world/coordinates.org][coordinates.org]]).
+
+* Playing the game: lf.player, lf.world, lf.test (M2)
+
+These act on the running =LfSession=.  The API learns it from =world-ready= (field =session=, emitted by new games headless and windowed); a script loaded during or after that emission (=librefall --script FILE= loads in a late =world-ready= handler) is handed the session by its loader with =lf_mod_host_set_session()=.  Without a session every call raises =LF_ERROR_UNSUPPORTED=; calls that need the world, motor or activation raise the same when the session has none.  Viewer runs (=--location=, =--dungeon=, =--overworld=, ...) have no session.
+
+Conventions: positions are engine units (Daggerfall units / 40, Y up, north is -Z); angles are degrees, yaw 0 looks along +Z and the view direction is =(sin yaw cos pitch, sin pitch, cos yaw cos pitch)= (=LfCameraRig=); load ids of scene objects cross the bridge as decimal *strings* (64-bit ids do not fit a script number), and integers are accepted back; object indices are zero-based in every language; nicks are the =GEnum= nicks (=LfSpace=, =LfSceneObjectKind=, =LfMotorState=, =LfActivationOutcome=, =LfArrival=).
+
+** lf.player (=src/scripting/lf-script-api-player.c=)
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =x()=, =y()=, =z()= | none | feet position (number) | |
+| =yaw()=, =pitch()= | none | look direction, degrees | |
+| =look(yaw [, pitch])= | degrees, pitch default 0 | =true= | pitch clamped to +-89 by the session |
+| =face(id)= | load id | =true= | looks from the eye at the centre of the object's bounds |
+| =teleport(x, y, z)= | feet position | =true= | inside the current space; non-finite values raise |
+| =approach(id [, distance])= | load id, engine units (default 1.5, 0..100) | =true= | stands =distance= from the object's centre on the player's side, feet on the first floor below it (the collision ground probe), and faces it; a following =activate()= exercises the real ray cast |
+| =move(forward, right [, run])= | -1..1 each (clamped), boolean | =true= | latched: stays in force until changed; cancels =walk_to()= |
+| =stop()= | none | =true= | clears movement, run and jump; crouch and sneak stay |
+| =jump()= | none | =true= | the next tick jumps (the session consumes it) |
+| =crouch([on])=, =sneak([on])= | boolean, default true | =true= | latched |
+| =walk_to(x, z [, tolerance])= | engine X, Z, tolerance default 0.5 | =true= at once | a =pre-update= handler (late priority, owned by the script) turns the look towards the target and walks until within tolerance |
+| =walking()= | none | boolean | =walk_to()= still under way |
+| =state()= | none | =LfMotorState= nick | needs the motor |
+| =grounded()= | none | boolean | needs the motor |
+| =activate()= | none | =LfActivationOutcome= nick (=exited=, =entered-building=, =door-toggled=, =nothing=, ...) | =lf_session_activate()=: from the eye along the look, the =activate= hook runs first |
+| =name()=, =class()= | none | the character's name / class, or =nil= before a game | |
+
+The latched input is the script's own =LfMotorInput=, handed to =lf_session_set_player_input()= on every change; a new session starts it from zero.
+
+** lf.world (=src/scripting/lf-script-api-world.c=)
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =space()= | none | =none=, =exterior=, =dungeon=, =interior= | |
+| =map_x()=, =map_y()= | none | world map pixel, =nil= in =none= | inside: the location's pixel |
+| =location()=, =region()= | none | names, or =nil= away from locations | |
+| =object_count([kind])= | =LfSceneObjectKind= nick | count | the active space's objects, see below |
+| =object_id(index [, kind])= | zero-based index | load id, =nil= past the end | |
+| =nearest([kind])= | nick | load id of the object whose centre is closest to the feet, or =nil= | |
+| =object_x(id)=, =object_y(id)=, =object_z(id)= | load id | the object's position (transform translation, engine space) | |
+| =object_kind(id)= | load id | kind nick | |
+| =object_building(id)= | load id | ="block_x,block_y,record,door_index"= for a building door, else =nil= | |
+| =building_door([index])= | zero-based, default 0 | load id of the index-th static door with a building key, or =nil= | "building 0's door" |
+| =find_door(block_x, block_y, record)= | integers | load id of that building's first door, or =nil= | |
+| =activate(id)= | load id | outcome nick | =lf_activation_activate_object()=: as if in reach, no ray |
+| =enter_dungeon(name [, region])= | location name | =true= | =lf_world_enter_dungeon()= at the start marker |
+| =enter_building(block_x, block_y, record)= | integers | =true= | a building of the current location (door unknown, -1) |
+| =exit()= | none | =true= | =lf_world_exit_interior()=: interior or dungeon to the exterior |
+| =teleport(map_x, map_y [, arrival])= | pixel 0..999, 0..499, =LfArrival= nick (default =origin=) | =true= | =lf_world_teleport_map_pixel()= |
+| =teleport_to(name [, region [, arrival]])= | location name | =true= | the location's map pixel |
+
+The active space's objects are, inside, the objects of the dungeon or interior scene; outside, those of the loaded pixel scenes of the 3x3 map pixels around the player, row by row from the north-west, each offset by its scene origin (=lf_overworld_get_pixel_scene_origin()=).  Outside, a teleport streams blocks in over the following ticks, so a script polls (=building_door()= returning =nil=) instead of expecting objects at once.  Transitions started from a script also put the player at the world's arrival point and heading (=lf_world_get_arrival()=), which is idempotent when the session already did.
+
+** lf.test (=src/scripting/lf-script-api-test.c=)
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =quit([code])= | 0..255, default 0 | =true= | =lf_session_request_quit()=: the loop stops after this tick and the process exits with =code=; the first request wins |
+| =assert(cond [, message])= | any value | =true= | a falsy value logs =ASSERT FAILED at tick N: message=, requests quit 1 and raises |
+| =assert_eq(a, b [, message])= | scalars | =true= | numbers by value whatever the bridge type (=3 == 3.0=), strings by content, =nil= only equals =nil=; the failure names both values |
+| =fail([message])= | | raises | an assert that always fails |
+| =ticks()=, =frame()= | none | simulation ticks so far | |
+| =time()= | none | simulated seconds so far | |
+| =watch(hook)=, =expect_hook(hook)= | hook nick | =true= | counts every emission from now on (earliest priority, never consumes); idempotent; unknown hooks raise |
+| =count(hook)= | hook nick | emissions since =watch()=, 0 when not watched | |
+| =log()= | none | watched hooks in firing order, comma separated | |
+
+There are no waits or coroutines (not every backend has them).  A test registers =lf.on("post-update", "tick")= and keeps its own state machine, one step per tick; a step that waits for streaming polls and asserts on its own wait limit.  Because a handler's error never stops the game, =assert= requests the quit before it raises, so a failure in a handler still ends the run with status 1.  The play-through harness and its exit statuses are described in [[file:../../tests/play/README.org][tests/play/README.org]].
+
+** Script files: lf_mod_host_load_script_file()
+
+=librefall --script FILE= loads one file outside the mod directories through =lf_mod_host_load_script_file()=: the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.
 
 * Hook handlers
 
