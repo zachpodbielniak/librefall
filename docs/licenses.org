@@ -54,6 +54,8 @@ MIT notices:
 | =src/formats/lf-magic-def.c=                     | =API/MagicItemsFile.cs=                                            |
 | =src/formats/lf-vid-file.c=                      | =API/VidFile.cs=                                                   |
 | =src/formats/lf-flc-file.c=                      | =API/FlcFile.cs= (chunk decoders corrected against the FLC specification) |
+| =src/media/lf-video-player.c= (M4, U4.8)         | =Game/UserInterface/DaggerfallVideo.cs= (frame clock, audio block scheduled with the frame after it) |
+| =src/media/lf-video-sequence.c=, =src/game/states/lf-video-state.c= (M4, U4.8) | =Game/UserInterfaceWindows/DaggerfallStartNewGameWizard.cs= (intro order), =Game/UserInterfaceWindows/DaggerfallVidPlayerWindow.cs= (end on any key) |
 | =src/formats/lf-midi-bsa.c=                      | =SongFiles.cs= (song names)                                        |
 | =src/vfs/lf-install.c=                           | =API/DFValidator.cs= (validation rules)                            |
 | =src/world/lf-climate.c=                         | =Utility/ClimateSwaps.cs=                                          |

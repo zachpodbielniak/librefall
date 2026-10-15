@@ -70,6 +70,38 @@ lf_tm4_midi_bsa(void);
 GBytes *
 lf_tm4_vid(void);
 
+/* --- U4.8 (m4-video) block --- */
+
+/* frames, size and frame-0 audio length of lf_tm4_vid_av() */
+#define LF_TM4_AV_FRAMES (4)
+#define LF_TM4_AV_SIZE   (2)
+
+/*
+ * lf_tm4_vid_av:
+ * A 2x2 VID with key and delta frames and audio of distinct levels:
+ * audio start 1000 x 0xC0 | key frame 0 (all colour 1) | audio 800 x
+ * 0x40 | delta frame 1 (pixel 0 = 2) | delta frame 2 (pixel 1 = 3, no
+ * new audio) | audio 2000 x 0xA0 and 100 x 0x60 | key frame 3 (all
+ * colour 4) | audio 50 x 0x20 (tail) | end.  Frame durations in samples:
+ * 1000, 800, 800, 740 (3340 in all).
+ */
+GBytes *
+lf_tm4_vid_av(void);
+
+/* frames and per-frame delay (ms) of lf_tm4_flc() */
+#define LF_TM4_FLC_FRAMES   (3)
+#define LF_TM4_FLC_DELAY_MS (50)
+
+/*
+ * lf_tm4_flc:
+ * A 2x2 FLC of LF_TM4_FLC_FRAMES frames at LF_TM4_FLC_DELAY_MS: palette
+ * entries 1 and 2 set, frames 1111, 2222, 1212 (FLI_COPY chunks).
+ */
+GBytes *
+lf_tm4_flc(void);
+
+/* --- end of the U4.8 block --- */
+
 /*
  * lf_tm4_add_m4_data:
  * Writes BIOG00T0.TXT .. BIOG17T0.TXT, NAMEGEN.DAT, MIDI.BSA and the

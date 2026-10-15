@@ -1,0 +1,122 @@
+#+title: Video playback
+#+description: LfVideoPlayer, LfVideoSequence and the video state: Daggerfall's VID and FLC cinematics, the intro sequence and the API later cutscenes use
+#+authors: Zach Podbielniak
+#+categories: librefall media video
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Launching librefall plays the intro cinematics before the title menu, as Daggerfall Unity's new game wizard does: =ANIM0000.VID=, =ANIM0011.VID= and =DAG2.VID= (=lf_front_end_get_intro_videos()=), each ended early by any key or mouse click.  The same machinery plays the main quest's cutscenes and the endings in M9.
+
+Three pieces, from the bottom up:
+
+| Piece | File | GPU / device | Role |
+|-------+------+--------------+------|
+| =LfVideoPlayer= | =src/media/lf-video-player.{h,c}= | free, except =draw=, =update_audio=, =release_gpu= | one file: the frame clock, decoding, the sound timeline, letterboxed drawing, the sound stream |
+| =LfVideoSequence= | =src/media/lf-video-sequence.{h,c}= | free, except =release_gpu= | a list of files in order: opening through the VFS, missing files, skipping, the =video-*= hooks |
+| the video state | =src/game/states/lf-video-state.c= (private, =lf-states-private.h=) | window | an =LrgGameState= that drives a sequence each frame, reads "any key", feeds the sound and calls the owner's =done= once |
+
+The front end (U4.7) creates the state with =lf_video_state_new(game, names, done, data)= for its intro stage, draws it with =lf_video_state_draw_ui()= from its own 2D pass, and in =done= calls =lf_front_end_intro_finished()= (title menu next).
+
+Ported logic: Daggerfall Unity's =DaggerfallVideo= (the frame clock and when audio plays), =DaggerfallVidPlayerWindow= ("end on any key") and =DaggerfallStartNewGameWizard= (the intro order), MIT License, Copyright (C) 2009-2023 Daggerfall Workshop; see [[file:../licenses.org][licenses.org]].  The file formats are the lane readers': [[file:../formats/vid.org][formats/vid.org]] and [[file:../formats/flc.org][formats/flc.org]].
+
+* LfVideoPlayer
+
+** Opening
+
+- =lf_video_player_new_from_bytes(bytes, name, &error)= picks the decoder from the extension of =name=, in any case: =.VID= -> =LfVidFile=, =.FLC= / =.FLI= -> =LfFlcFile=; anything else is =LF_ERROR_UNSUPPORTED=.  A malformed file is =LF_ERROR_INVALID_DATA= (the readers validate every block at open), and so is a file without frames.
+- The first frame is decoded at once: right after opening, =get_frame_index()= is 0, =get_position()= 0.0 and =get_frame_rgba()= the first frame.
+- =lf_video_player_new_from_vfs(vfs, name, &error)= reads =name= through the VFS: a mod overlay's =video/<name>= (any case, same format as the original) wins over ARENA2; a missing file is =LF_ERROR_NOT_FOUND=.
+
+** The clock
+
+=lf_video_player_advance(player, dt)= moves the position by =dt= seconds (negative, zero or NaN steps do nothing) and makes current the last frame whose start time has passed.  Every frame in between is decoded: VID frames are deltas of the previous one, and the readers keep a decode cursor, so stepping forward is incremental.  It returns =TRUE= when another frame became current.  When the position reaches the duration it stops there, the last frame stays and =is_finished()= turns =TRUE=.
+
+Frame start times (seconds):
+
+| Format | Frame duration |
+|--------+----------------|
+| VID | the length of the audio block read before the frame, at least =LF_VID_MIN_FRAME_SAMPLES= (740) samples, divided by 11025 Hz (=lf_vid_file_get_frame_duration()=; a frame without new audio repeats the previous length, as DFU's =FrameDelay=) |
+| FLC / FLI | the header's delay (=lf_flc_file_get_frame_delay()=: speed in ms for FLC, in 1/70 s for FLI); a zero delay falls back to 1/15 s; the ring frame is not played |
+
+=get_duration()= is the sum.  Real files: =ANIM0000.VID= 633 frames in 45.4 s, =ANIM0011.VID= 35 frames in 5.6 s, =DAG2.VID= (256x200) 1164 frames in 121.6 s.
+
+=skip()= ends playback at once (=is_finished()= and =was_skipped()= turn =TRUE=); the frame shown stays.  Skipping a finished player changes nothing.
+
+** Sound
+
+DaggerfallVideo schedules every audio block at the event time of the video frame that follows it, so the block read before frame /i/ plays while frame /i/ is shown.  The player lays the VID's PCM out on its own frame clock once at open (the /sound timeline/):
+
+- the samples read since the previous frame start where frame /i/ starts;
+- a frame without new audio is silence (=0x80=);
+- a run of blocks longer than its frame plays on into the next one instead of being cut, and audio after the last frame follows it.
+
+The timeline is upsampled 4x (linear interpolation) to 44100 Hz signed 16-bit mono, the rate the audio stream uses: 4096-sample buffers are then 93 ms, short enough to follow the picture.
+
+=lf_video_player_update_audio(player, volume)= (presentation, once per frame) opens a graylib audio stream on first use (when the default audio device is ready; otherwise the video plays silently and says so at debug level), refills the buffers the device has played, and resynchronises: what is heard is estimated as the stream cursor minus 1.5 buffers, and when it drifts more than 0.25 s from the picture's position (a stall, a pause, frames skipped by a long step) the cursor jumps to the picture.  The picture is the master clock; audio never holds the video back.  FLC files and finished or skipped players close the stream.  The video state passes =audio.sfx-volume= x =audio.master-volume=.
+
+raylib streams accept exactly one sub-buffer per update, so the player sets graylib's default stream buffer size to 4096 frames before creating its stream.  That is also the size =LrgProceduralAudio= writes, so procedural streams created later keep working.
+
+** Drawing
+
+=lf_video_player_draw(player, screen_w, screen_h)= (presentation, in the 2D pass) fills the screen black, uploads the current frame when it changed (a graylib texture created on the first draw and updated in place afterwards, point filtering for the pixel art) and draws it at the largest size of the frame's aspect ratio that fits, centred: a 320x200 VID on 1920x1080 is 1728x1080 with 96-pixel bars left and right; on 640x480 it is 640x400 with 40-pixel bars above and below.  =release_gpu()= drops the texture and the stream while the window's context exists; a later draw uploads again.
+
+* LfVideoSequence
+
+=lf_video_sequence_new(vfs, hooks, names)= keeps a list of file names; nothing opens until the first =advance=.
+
+=lf_video_sequence_advance(sequence, dt)= each frame:
+
+1. a current player that finished (it played out on the previous call, or =skip= ended it) is retired: its GPU resources are released, =video-finished= is emitted (hook, then signal);
+2. with no current player the next name is opened: missing files (=LF_ERROR_NOT_FOUND=) are skipped at debug level, unreadable ones with a warning, a =NULL= VFS opens nothing; the opened file shows its first frame now and =video-started= is emitted; when no name is left the sequence is finished and =finished(skipped)= is emitted once;
+3. otherwise the current player advances by =dt=.
+
+So every cinematic shows its first frame for at least one call, and its last frame until the next call.  =advance= returns =TRUE= while the sequence is not finished.
+
+- =skip()=: ends the current cinematic (the player's "any key"); the next opens on the following advance.
+- =skip_all()=: ends the current one and drops the rest; the sequence finishes, skipped, on the following advance.
+- =get_current()=, =get_index()= (position in the name list; the count once finished), =get_played_count()=, =is_finished()=, =was_skipped()= (any cinematic skipped).
+- =release_gpu()=: releases the current player's texture and stream.
+
+** Hooks
+
+| Hook | When | Fields |
+|------+------+--------|
+| =video-started= | a file opened and became current | =name= (file name as given), =width=, =height= (ints), =duration= (double, seconds) |
+| =video-finished= | it played out or was skipped | =name=, =skipped= (bool), =position= (double, seconds played) |
+
+Both are broadcasts (see [[file:../hooks/reference.org][hooks/reference.org]]).  They are emitted only when the sequence has a hook bus; the video state passes the game's bus.  Files that never opened emit neither.
+
+* The video state
+
+=lf_video_state_new(game, names, done, user_data)= (private to the game shell) wraps an =LfVideoSequence= of =names= read through the presented session's VFS (no session: nothing plays and =done= follows on the first update).  Per update:
+
+1. any key in raylib's key queue or a left or right click skips the current cinematic (all queued keys count as one press; keys queued before the state was entered are dropped on =enter=, so the menu choice that led here does not skip the first one);
+2. the sequence advances by the frame's delta, clamped to 0.1 s so a hitch does not jump over half a cinematic;
+3. the current player's sound is fed (=audio.sfx-volume= x =audio.master-volume=);
+4. when the sequence finished, =done(game, skipped, user_data)= is called once; it usually replaces the state (state changes made during an update are deferred by =LrgGameTemplate=, and the state holds a reference across the call).
+
+=exit= releases the texture and the stream.  =lf_video_state_draw_ui(state, w, h)= draws the current frame letterboxed, or a black screen between files.
+
+* Configuration
+
+| Key | Effect |
+|-----+--------|
+| =video.intro= | play the intro cinematics at launch (=LfFrontEnd= stage =intro=) |
+| =start.skip-intro= | go straight past the intro (and, with =start.skip-chargen= or =start.quick-character=, past the title) |
+| =audio.master-volume=, =audio.sfx-volume= | the cinematics' volume |
+
+Headless runs (=--no-window=, tests, =make test-play=) never show the front end, so they never play the intro.
+
+* For cutscenes and endings (M9)
+
+- Play by name: =lf_video_sequence_new(lf_session_get_vfs(session), lf_session_get_hooks(session), names)=, or the video state for the windowed game with a =done= callback that returns to the world.
+- Finished callback: the sequence's =finished= signal, or the =video-finished= hook from scripts and the C configuration.
+- Single files: =LfVideoPlayer= directly (a script or tool steps =advance()= and reads =get_frame_rgba()=).
+
+* Tests
+
+- =tests/test-video.c= (hermetic, synthetic VID and FLC from the U4.8 block of =tests/fixtures/lf-test-m4.{c,h}=): the VID frame clock (start times, frames at fixed steps, past-the-end, deltas against the reader's own decode), bad steps, skipping, the sound timeline (levels per frame, silence, the tail, interpolation, reads past the end), the resynchronisation rule, the FLC clock and silence, errors (extension, garbage, no frames, every truncation), the letterbox rectangle, the VFS (any case, missing, a mod's =video/= override and its removal), and the sequence (order, missing and broken files, hooks and signals, skip, skip-all, empty lists, no VFS, the front end's intro list).  The GPU- and device-free helpers come from =src/media/lf-video-player-private.h=.
+- =make test-arena2= (=/arena2/m4/video-intro=, =/arena2/m4/video-all=): each intro cinematic opens through the VFS, has sound, and its first three seconds play headless at 30 Hz with changing frames; the sequence plays all three (skipping each after five frames); every VID and FLC in ARENA2 plays to its last frame (33 files, 459 s, in under a second).

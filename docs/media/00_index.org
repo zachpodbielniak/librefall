@@ -1,0 +1,17 @@
+#+title: Media
+#+description: Cinematics of milestone 4 (U4.8): VID and FLC playback, the intro sequence and the video state
+#+authors: Zach Podbielniak
+#+categories: librefall media
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+The media unit (M4, U4.8) lives in =src/media/= (plus the windowed state =src/game/states/lf-video-state.c=) and plays Daggerfall's cinematics on top of the lane readers (=LfVidFile=, =LfFlcFile=, see [[file:../formats/00_index.org][formats/]]).
+
+| Layer | Type | Needs | Page |
+|-------+------+-------+------|
+| clock and decoding | =LfVideoPlayer= (=advance=, =get_frame_rgba=, =skip=) | the file's bytes | [[file:video.org][video.org]] |
+| order, hooks, skipping | =LfVideoSequence= (=video-started=, =video-finished=, =finished=) | an =LfVfs= (optional) | [[file:video.org][video.org]] |
+| presentation | =lf_video_player_draw()=, =lf_video_player_update_audio()=, the video state | a window, an audio device (optional) | [[file:video.org][video.org]] |
+
+- [[file:video.org][video.org]]: playback, timing, sound, the intro, the API for cutscenes and endings (M9), tests.
