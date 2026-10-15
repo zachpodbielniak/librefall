@@ -51,6 +51,7 @@ MIT notices:
 | =src/world/lf-terrain-tiles.c=                   | =Terrain/TerrainTexturing.cs=, =Terrain/TerrainHelper.cs= (tile map), =Shaders/DaggerfallTilemapTextureArray.shader= (variants) |
 | =src/world/lf-world-nature.c=                    | =Terrain/TerrainNature.cs=, =Internal/DaggerfallBillboardBatch.cs= (start frame draw) |
 | =src/world/lf-streaming-plan.c=                  | =Terrain/StreamingWorld.cs=, =Utility/FloatingOrigin.cs=           |
+| =src/world/lf-overworld.c=                       | =Terrain/StreamingWorld.cs= (UpdateWorld, UpdateTerrains, UpdateLocations, InitWorld start placement) |
 | =src/world/lf-world-time.c=                      | =Utility/DaggerfallDateTime.cs=, =Internal/WorldTime.cs=, =Game/SunlightManager.cs=, =Internal/DaggerfallSky.cs=, curve keys of =Prefabs/World/SunlightRig.prefab= / =SkyRig.prefab= |
 
 * Excluded sources

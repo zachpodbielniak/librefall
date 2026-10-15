@@ -1,0 +1,1174 @@
+/*
+ * lf-overworld.c - the streamed overworld: terrain, nature, locations, sky
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * The scene half of Daggerfall Unity's StreamingWorld (MIT, Daggerfall
+ * Workshop): UpdateWorld/UpdateTerrains/UpdateLocations, driven by the
+ * headless LfStreamingPlan, LfTerrainSampler and LfWorldTime.
+ *
+ * Ownership: one LrgTerrain holds a chunk per loaded map pixel, chunk
+ * (cx, cz) = (map pixel x, map pixel y) at absolute coordinates; its
+ * floating origin is the streaming plan's absolute origin, so moving
+ * the origin re-uploads nothing.  Every loaded map pixel has a
+ * PixelRecord with its own LfScene (location models and flats, nature
+ * flats) built in a frame anchored at the pixel's location origin.
+ * Scenes cannot move once uploaded, so drawing translates each one by
+ * the anchor's current engine position (rlgl matrix stack: DrawMesh
+ * and the billboard batch both apply it).
+ *
+ * Material ids of the terrain encode the ground archive, so pixels of
+ * different climates share one LrgTerrain: material = archive * 64 +
+ * record (records are 0-55).
+ */
+
+#include "librefall.h"
+
+#include <libregnum.h>
+
+/* material id = ground archive * MATERIAL_STRIDE + tile record */
+#define MATERIAL_STRIDE (64u)
+
+/* the sky dome sits well inside the far plane */
+#define SKY_RADIUS_RATIO (0.9f)
+
+typedef struct {
+	gint         x;
+	gint         y;
+	LfScene     *scene;           /* NULL after lf_overworld_release_gpu() */
+	LfLocation  *location;        /* the pixel's location, or NULL */
+	gfloat       anchor[3];       /* scene origin relative to the pixel origin */
+	gboolean     has_chunk;       /* sampling succeeded, terrain chunk set */
+	gboolean     location_built;
+	gboolean     uploaded;
+} PixelRecord;
+
+struct _LfOverworld {
+	GObject            parent_instance;
+
+	LfConfig          *config;
+	LfHookBus         *hooks;
+	LfAssets          *assets;
+	LfMapsFile        *maps;
+	LfBlocksFile      *blocks;
+
+	LfTerrainSampler  *sampler;
+	LfStreamingPlan   *plan;
+	LfWorldTime       *clock;
+	LrgTerrain        *terrain;
+	LrgSkyDome        *sky;
+
+	GHashTable        *pixels;            /* pixel id + 1 -> PixelRecord */
+	GArray            *pending;           /* LfMapPixel, nearest first */
+	GHashTable        *known_materials;   /* material ids seen */
+	GArray            *new_materials;     /* guint, textures not yet set */
+	LfLocation        *current_location;  /* location of the player's pixel */
+
+	gfloat             start[3];
+	gfloat             sky_radius;        /* last radius given to the dome */
+	guint              budget;
+	guint              n_locations;
+	gboolean           needs_upload;
+	gboolean           upload_warned;
+};
+
+G_DEFINE_FINAL_TYPE(LfOverworld, lf_overworld, G_TYPE_OBJECT)
+
+/* --- records --- */
+
+static gpointer
+pixel_key(
+	gint x,
+	gint y
+){
+	/* map pixel ids start at 0; the hash table needs non-NULL keys */
+	return GINT_TO_POINTER(lf_map_coords_get_map_pixel_id(x, y) + 1);
+}
+
+static void
+pixel_record_free(gpointer data)
+{
+	PixelRecord *rec;
+
+	rec = (PixelRecord *)data;
+	g_clear_object(&rec->scene);
+	g_clear_pointer(&rec->location, lf_location_unref);
+	g_free(rec);
+}
+
+static PixelRecord *
+lookup_record(
+	LfOverworld *self,
+	gint         x,
+	gint         y
+){
+	return (PixelRecord *)g_hash_table_lookup(self->pixels, pixel_key(x, y));
+}
+
+/* --- GObject --- */
+
+static void
+lf_overworld_dispose(GObject *object)
+{
+	LfOverworld *self;
+
+	self = LF_OVERWORLD(object);
+	if (self->pixels != NULL)
+		g_hash_table_remove_all(self->pixels);
+	g_clear_pointer(&self->current_location, lf_location_unref);
+	g_clear_object(&self->sky);
+	g_clear_object(&self->terrain);
+	g_clear_object(&self->clock);
+	g_clear_object(&self->plan);
+	g_clear_object(&self->sampler);
+	g_clear_object(&self->blocks);
+	g_clear_object(&self->maps);
+	g_clear_object(&self->assets);
+	g_clear_object(&self->hooks);
+	g_clear_object(&self->config);
+
+	G_OBJECT_CLASS(lf_overworld_parent_class)->dispose(object);
+}
+
+static void
+lf_overworld_finalize(GObject *object)
+{
+	LfOverworld *self;
+
+	self = LF_OVERWORLD(object);
+	g_hash_table_unref(self->pixels);
+	g_array_unref(self->pending);
+	g_hash_table_unref(self->known_materials);
+	g_array_unref(self->new_materials);
+
+	G_OBJECT_CLASS(lf_overworld_parent_class)->finalize(object);
+}
+
+static void
+lf_overworld_class_init(LfOverworldClass *klass)
+{
+	GObjectClass *object_class;
+
+	object_class = G_OBJECT_CLASS(klass);
+	object_class->dispose = lf_overworld_dispose;
+	object_class->finalize = lf_overworld_finalize;
+}
+
+static void
+lf_overworld_init(LfOverworld *self)
+{
+	self->pixels = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, pixel_record_free);
+	self->pending = g_array_new(FALSE, FALSE, sizeof(LfMapPixel));
+	self->known_materials = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->new_materials = g_array_new(FALSE, FALSE, sizeof(guint));
+	self->budget = LF_OVERWORLD_DEFAULT_LOAD_BUDGET;
+}
+
+LfOverworld *
+lf_overworld_new(
+	LfConfig     *config,
+	LfHookBus    *hooks,
+	LfAssets     *assets,
+	LfWoodsFile  *woods,
+	LfMapsFile   *maps,
+	LfBlocksFile *blocks
+){
+	LfOverworld *self;
+
+	g_return_val_if_fail(LF_IS_CONFIG(config), NULL);
+	g_return_val_if_fail(LF_IS_HOOK_BUS(hooks), NULL);
+	g_return_val_if_fail(LF_IS_ASSETS(assets), NULL);
+	g_return_val_if_fail(LF_IS_WOODS_FILE(woods), NULL);
+	g_return_val_if_fail(LF_IS_MAPS_FILE(maps), NULL);
+	g_return_val_if_fail(blocks == NULL || LF_IS_BLOCKS_FILE(blocks), NULL);
+
+	self = (LfOverworld *)g_object_new(LF_TYPE_OVERWORLD, NULL);
+	self->config = (LfConfig *)g_object_ref(config);
+	self->hooks = (LfHookBus *)g_object_ref(hooks);
+	self->assets = (LfAssets *)g_object_ref(assets);
+	self->maps = (LfMapsFile *)g_object_ref(maps);
+	self->blocks = blocks != NULL ? (LfBlocksFile *)g_object_ref(blocks) : NULL;
+
+	self->sampler = lf_terrain_sampler_new(woods, maps, blocks);
+	self->plan = lf_streaming_plan_new_from_config(config);
+	self->clock = lf_world_time_new_from_config(config);
+	self->terrain = lrg_terrain_new(LF_TERRAIN_TILEMAP_DIM, LF_TERRAIN_SIZE);
+	self->sky = lrg_sky_dome_new();
+
+	/* the first poll must not report the initial date as a change */
+	lf_world_time_poll_changes(self->clock);
+	return self;
+}
+
+/* --- accessors --- */
+
+LfHookBus *
+lf_overworld_get_hooks(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), NULL);
+	return self->hooks;
+}
+
+LfAssets *
+lf_overworld_get_assets(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), NULL);
+	return self->assets;
+}
+
+LfMapsFile *
+lf_overworld_get_maps(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), NULL);
+	return self->maps;
+}
+
+LfTerrainSampler *
+lf_overworld_get_sampler(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), NULL);
+	return self->sampler;
+}
+
+LfStreamingPlan *
+lf_overworld_get_streaming_plan(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), NULL);
+	return self->plan;
+}
+
+LfWorldTime *
+lf_overworld_get_world_time(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), NULL);
+	return self->clock;
+}
+
+guint
+lf_overworld_get_load_budget(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0);
+	return self->budget;
+}
+
+void
+lf_overworld_set_load_budget(
+	LfOverworld *self,
+	guint        budget
+){
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+	self->budget = MAX(budget, 1u);
+}
+
+/* --- floating origin --- */
+
+/* LrgTerrain draws absolute chunk positions minus the plan's origin */
+static void
+sync_terrain_origin(LfOverworld *self)
+{
+	gdouble origin[3];
+
+	lf_streaming_plan_get_absolute_origin(self->plan, origin);
+	lrg_terrain_set_origin(self->terrain, origin[0], origin[1], origin[2]);
+}
+
+/* --- loading and unloading --- */
+
+static gboolean
+is_winter(LfOverworld *self)
+{
+	return lf_world_time_get_climate_season(self->clock) == LF_CLIMATE_SEASON_WINTER;
+}
+
+/*
+ * set_chunk:
+ * Hands the sample's heights and ground tiles to the LrgTerrain chunk
+ * (map pixel x, map pixel y).  Records are turned into archive-qualified
+ * material ids; first-seen materials are queued for texturing at the
+ * next upload.
+ */
+static gboolean
+set_chunk(
+	LfOverworld      *self,
+	PixelRecord      *rec,
+	LfTerrainSample  *sample,
+	GError          **error
+){
+	g_autofree gfloat *heights = NULL;
+	g_autofree guint *materials = NULL;
+	g_autofree guint8 *variants = NULL;
+	gsize n_heights;
+	gsize n_cells;
+	guint archive;
+	gsize i;
+
+	lf_terrain_sample_get_chunk_data(sample, &heights, &n_heights, &materials, &variants, &n_cells);
+	archive = (guint)lf_terrain_sample_get_ground_archive(sample, is_winter(self));
+
+	for (i = 0; i < n_cells; i++) {
+		guint material;
+
+		material = archive * MATERIAL_STRIDE + (materials[i] % MATERIAL_STRIDE);
+		materials[i] = material;
+		if (!g_hash_table_contains(self->known_materials, GUINT_TO_POINTER(material))) {
+			g_hash_table_add(self->known_materials, GUINT_TO_POINTER(material));
+			g_array_append_val(self->new_materials, material);
+		}
+	}
+
+	return lrg_terrain_set_chunk(self->terrain, rec->x, rec->y, heights, (guint)n_heights,
+	                             materials, variants, error);
+}
+
+/*
+ * build_location:
+ * Builds the pixel's location (without the flat ground plane: the
+ * terrain carries the location's ground tiles) into a fresh scene, so
+ * a failure leaves no half-built location behind.
+ */
+static LfScene *
+build_location(
+	LfOverworld      *self,
+	PixelRecord      *rec,
+	LfTerrainSample  *sample
+){
+	g_autoptr(LfScene) scene = NULL;
+	g_autoptr(GError) error = NULL;
+	LfClimateSettings settings;
+	LfBuildOptions options;
+
+	lf_terrain_sample_get_climate_settings(sample, &settings);
+	lf_build_options_from_climate(&options, &settings,
+	                              lf_world_time_get_climate_season(self->clock));
+	options.ground = FALSE;
+
+	scene = lf_scene_new(self->assets, self->hooks);
+	if (!lf_location_builder_build(scene, self->blocks, rec->location, &options, &error)) {
+		g_warning("overworld: map pixel (%d, %d): location %s not built: %s",
+		          rec->x, rec->y, lf_location_get_name(rec->location), error->message);
+		return NULL;
+	}
+	rec->location_built = TRUE;
+	return (LfScene *)g_steal_pointer(&scene);
+}
+
+/*
+ * add_nature:
+ * Lays out the pixel's nature billboards and adds them relative to the
+ * scene anchor.  Flats whose texture record is missing are skipped one
+ * by one (a mod or a partial install must not cost the whole pixel).
+ */
+static void
+add_nature(
+	LfOverworld      *self,
+	PixelRecord      *rec,
+	LfTerrainSample  *sample
+){
+	g_autofree LfNatureFlat *flats = NULL;
+	gfloat origin[3];
+	guint n_flats;
+	guint skipped;
+	guint i;
+
+	flats = lf_world_nature_layout(sample, is_winter(self), &n_flats);
+	origin[0] = -rec->anchor[0];
+	origin[1] = -rec->anchor[1];
+	origin[2] = -rec->anchor[2];
+
+	skipped = 0;
+	for (i = 0; i < n_flats; i++) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_world_nature_add_to_scene(rec->scene, &flats[i], 1, origin, &error)) {
+			if (skipped == 0)
+				g_debug("overworld: map pixel (%d, %d): nature flat %u.%u skipped: %s",
+				        rec->x, rec->y, flats[i].archive, flats[i].record, error->message);
+			skipped++;
+		}
+	}
+	if (skipped > 0)
+		g_debug("overworld: map pixel (%d, %d): %u of %u nature flats skipped",
+		        rec->x, rec->y, skipped, n_flats);
+}
+
+/*
+ * load_pixel:
+ * StreamingWorld.UpdateTerrainData + UpdateLocations for one pixel:
+ * sample it, set its terrain chunk, build its location at the location
+ * origin and scatter nature.  A pixel that fails to sample still gets
+ * a record (without a chunk) so it is not retried every frame.
+ * Returns the record, or NULL when the pixel was loaded already.
+ */
+static PixelRecord *
+load_pixel(
+	LfOverworld *self,
+	gint         x,
+	gint         y
+){
+	g_autoptr(LfTerrainSample) sample = NULL;
+	g_autoptr(GError) error = NULL;
+	PixelRecord *rec;
+	LfLocation *location;
+
+	if (lookup_record(self, x, y) != NULL)
+		return NULL;
+
+	rec = g_new0(PixelRecord, 1);
+	rec->x = x;
+	rec->y = y;
+	g_hash_table_insert(self->pixels, pixel_key(x, y), rec);
+	self->needs_upload = TRUE;
+
+	sample = lf_terrain_sampler_sample(self->sampler, x, y, &error);
+	if (sample == NULL) {
+		g_warning("overworld: map pixel (%d, %d) not sampled: %s", x, y, error->message);
+		rec->scene = lf_scene_new(self->assets, self->hooks);
+		return rec;
+	}
+
+	if (!set_chunk(self, rec, sample, &error)) {
+		g_warning("overworld: map pixel (%d, %d): terrain chunk rejected: %s",
+		          x, y, error->message);
+		g_clear_error(&error);
+	} else {
+		rec->has_chunk = TRUE;
+	}
+
+	/* the location fixes the scene anchor; without one it is the pixel origin */
+	location = lf_terrain_sample_get_location(sample);
+	if (location != NULL) {
+		rec->location = lf_location_ref(location);
+		if (self->blocks != NULL) {
+			lf_terrain_sample_get_location_origin(sample, rec->anchor);
+			rec->scene = build_location(self, rec, sample);
+			if (rec->location_built)
+				self->n_locations++;
+		}
+	}
+	if (rec->scene == NULL)
+		rec->scene = lf_scene_new(self->assets, self->hooks);
+
+	add_nature(self, rec, sample);
+	return rec;
+}
+
+static void
+unload_pixel(
+	LfOverworld *self,
+	gint         x,
+	gint         y
+){
+	PixelRecord *rec;
+
+	rec = lookup_record(self, x, y);
+	if (rec == NULL)
+		return;
+	if (rec->has_chunk)
+		lrg_terrain_remove_chunk(self->terrain, x, y);
+	if (rec->location_built)
+		self->n_locations--;
+	g_hash_table_remove(self->pixels, pixel_key(x, y));
+}
+
+/* drops @x, @y from the pending queue */
+static void
+unqueue(
+	LfOverworld *self,
+	gint         x,
+	gint         y
+){
+	guint i;
+
+	for (i = 0; i < self->pending->len; i++) {
+		LfMapPixel *p;
+
+		p = &g_array_index(self->pending, LfMapPixel, i);
+		if (p->x == x && p->y == y) {
+			g_array_remove_index(self->pending, i);
+			return;
+		}
+	}
+}
+
+/*
+ * sort_pending:
+ * Stable insertion sort by Chebyshev distance to the player's pixel, so
+ * leftovers from an earlier pixel and fresh loads interleave nearest
+ * first while each ring keeps the plan's scan order.
+ */
+static void
+sort_pending(LfOverworld *self)
+{
+	guint i;
+
+	for (i = 1; i < self->pending->len; i++) {
+		LfMapPixel key;
+		gint key_dist;
+		guint j;
+
+		key = g_array_index(self->pending, LfMapPixel, i);
+		key_dist = lf_streaming_plan_get_terrain_distance(self->plan, key.x, key.y);
+		j = i;
+		while (j > 0) {
+			LfMapPixel *prev;
+
+			prev = &g_array_index(self->pending, LfMapPixel, j - 1);
+			if (lf_streaming_plan_get_terrain_distance(self->plan, prev->x, prev->y) <= key_dist)
+				break;
+			g_array_index(self->pending, LfMapPixel, j) = *prev;
+			j--;
+		}
+		g_array_index(self->pending, LfMapPixel, j) = key;
+	}
+}
+
+/* applies the plan's last unloads and queues its loads */
+static void
+apply_plan(LfOverworld *self)
+{
+	const LfMapPixel *pixels;
+	guint n;
+	guint i;
+
+	pixels = lf_streaming_plan_get_unloads(self->plan, &n);
+	for (i = 0; i < n; i++) {
+		unqueue(self, pixels[i].x, pixels[i].y);
+		unload_pixel(self, pixels[i].x, pixels[i].y);
+	}
+
+	pixels = lf_streaming_plan_get_loads(self->plan, &n);
+	for (i = 0; i < n; i++) {
+		if (lookup_record(self, pixels[i].x, pixels[i].y) != NULL)
+			continue;
+		unqueue(self, pixels[i].x, pixels[i].y);
+		g_array_append_val(self->pending, pixels[i]);
+	}
+	sort_pending(self);
+}
+
+/* loads up to @max queued pixels; returns how many were loaded */
+static guint
+load_queued(
+	LfOverworld *self,
+	guint        max
+){
+	guint loaded;
+
+	loaded = 0;
+	while (loaded < max && self->pending->len > 0) {
+		LfMapPixel p;
+
+		p = g_array_index(self->pending, LfMapPixel, 0);
+		g_array_remove_index(self->pending, 0);
+		if (load_pixel(self, p.x, p.y) != NULL)
+			loaded++;
+	}
+	return loaded;
+}
+
+guint
+lf_overworld_load_pending(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0);
+	return load_queued(self, G_MAXUINT);
+}
+
+/* --- start --- */
+
+/*
+ * start_position:
+ * The built location's start marker (an eye-level point, lowered to the
+ * feet), else the pixel centre on the ground.
+ */
+static void
+start_position(
+	LfOverworld *self,
+	PixelRecord *rec,
+	gfloat      *out
+){
+	gfloat origin[3];
+	gfloat marker[3];
+	gfloat height;
+
+	lf_overworld_get_pixel_scene_origin(self, rec->x, rec->y, origin);
+	if (rec->location_built && rec->scene != NULL &&
+	    lf_scene_get_marker(rec->scene, LF_SCENE_MARKER_START, 0, marker)) {
+		out[0] = origin[0] + marker[0];
+		out[1] = origin[1] + marker[1] - LF_CAMERA_RIG_EYE_HEIGHT;
+		out[2] = origin[2] + marker[2];
+		return;
+	}
+
+	lf_streaming_plan_get_map_pixel_origin(self->plan, rec->x, rec->y, origin);
+	out[0] = origin[0] + LF_TERRAIN_SIZE * 0.5f;
+	out[1] = origin[1];
+	out[2] = origin[2] - LF_TERRAIN_SIZE * 0.5f;
+	if (lf_overworld_get_ground_height(self, out[0], out[2], &height))
+		out[1] = height;
+}
+
+gboolean
+lf_overworld_start_at_map_pixel(
+	LfOverworld  *self,
+	gint          map_pixel_x,
+	gint          map_pixel_y,
+	gfloat       *out_position,
+	GError      **error
+){
+	PixelRecord *rec;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
+
+	/* InitWorld: forget everything, the start pixel becomes the origin
+	 * (the plan clamps it to the map) */
+	g_array_set_size(self->pending, 0);
+	g_hash_table_remove_all(self->pixels);
+	lrg_terrain_clear(self->terrain);
+	self->n_locations = 0;
+	lf_streaming_plan_reset(self->plan, map_pixel_x, map_pixel_y);
+	lf_streaming_plan_get_current_map_pixel(self->plan, &map_pixel_x, &map_pixel_y);
+	sync_terrain_origin(self);
+
+	rec = load_pixel(self, map_pixel_x, map_pixel_y);
+	if (rec == NULL || !rec->has_chunk) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "start map pixel (%d, %d) could not be sampled", map_pixel_x, map_pixel_y);
+		g_hash_table_remove_all(self->pixels);
+		lrg_terrain_clear(self->terrain);
+		self->n_locations = 0;
+		return FALSE;
+	}
+
+	start_position(self, rec, self->start);
+	if (out_position != NULL) {
+		out_position[0] = self->start[0];
+		out_position[1] = self->start[1];
+		out_position[2] = self->start[2];
+	}
+	return TRUE;
+}
+
+gboolean
+lf_overworld_start_at_location(
+	LfOverworld  *self,
+	LfLocation   *location,
+	gfloat       *out_position,
+	GError      **error
+){
+	const LfLocationSummary *summary;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
+	g_return_val_if_fail(location != NULL, FALSE);
+
+	summary = lf_location_get_summary(location);
+	return lf_overworld_start_at_map_pixel(self, summary->map_pixel_x, summary->map_pixel_y,
+	                                       out_position, error);
+}
+
+void
+lf_overworld_get_start_position(
+	LfOverworld *self,
+	gfloat      *out_position
+){
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+	g_return_if_fail(out_position != NULL);
+
+	out_position[0] = self->start[0];
+	out_position[1] = self->start[1];
+	out_position[2] = self->start[2];
+}
+
+/* --- hooks --- */
+
+/* time-of-day: hour, day, month, year (day and month zero-based) */
+static void
+emit_time_of_day(LfOverworld *self)
+{
+	g_autoptr(LfHookEvent) event = NULL;
+
+	if (lf_hook_bus_get_handler_count(self->hooks, LF_HOOK_TIME_OF_DAY) == 0)
+		return;
+	event = lf_hook_event_new(LF_HOOK_TIME_OF_DAY);
+	lf_hook_event_set_int(event, "hour", lf_world_time_get_hour(self->clock));
+	lf_hook_event_set_int(event, "day", lf_world_time_get_day(self->clock));
+	lf_hook_event_set_int(event, "month", lf_world_time_get_month(self->clock));
+	lf_hook_event_set_int(event, "year", lf_world_time_get_year(self->clock));
+	lf_hook_bus_emit(self->hooks, event);
+}
+
+/* map-pixel-changed: map-x, map-y, climate (CLIMATE.PAK value), climate-name */
+static void
+emit_map_pixel_changed(
+	LfOverworld *self,
+	gint         x,
+	gint         y
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	const gchar *nick;
+	gint climate;
+
+	if (lf_hook_bus_get_handler_count(self->hooks, LF_HOOK_MAP_PIXEL_CHANGED) == 0)
+		return;
+	climate = lf_maps_file_get_climate_index(self->maps, x, y);
+	event = lf_hook_event_new(LF_HOOK_MAP_PIXEL_CHANGED);
+	lf_hook_event_set_int(event, "map-x", x);
+	lf_hook_event_set_int(event, "map-y", y);
+	lf_hook_event_set_int(event, "climate", climate);
+	nick = climate >= 0 ? lf_enum_to_nick(LF_TYPE_CLIMATE, climate) : NULL;
+	if (nick != NULL)
+		lf_hook_event_set_string(event, "climate-name", nick);
+	lf_hook_bus_emit(self->hooks, event);
+}
+
+/* location-enter / location-exit: location-name, region-name, map-x, map-y */
+static void
+emit_location(
+	LfOverworld *self,
+	LfHookPoint  point,
+	LfLocation  *location
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	const LfLocationSummary *summary;
+
+	summary = lf_location_get_summary(location);
+	event = lf_hook_event_new(point);
+	lf_hook_event_set_string(event, "location-name", lf_location_get_name(location));
+	lf_hook_event_set_string(event, "region-name", lf_location_get_region_name(location));
+	lf_hook_event_set_int(event, "map-x", summary->map_pixel_x);
+	lf_hook_event_set_int(event, "map-y", summary->map_pixel_y);
+	lf_hook_bus_emit(self->hooks, event);
+}
+
+/*
+ * find_location:
+ * The location of a map pixel: from its record when loaded, otherwise
+ * from MAPS.BSA (ContentReader.HasLocation).  Returns a new reference.
+ */
+static LfLocation *
+find_location(
+	LfOverworld *self,
+	gint         x,
+	gint         y
+){
+	g_autoptr(GError) error = NULL;
+	PixelRecord *rec;
+	guint region;
+	guint index;
+	LfLocation *location;
+
+	rec = lookup_record(self, x, y);
+	if (rec != NULL)
+		return rec->location != NULL ? lf_location_ref(rec->location) : NULL;
+
+	if (!lf_maps_file_find_location_at_map_pixel(self->maps, x, y, &region, &index, &error)) {
+		if (!g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND))
+			g_debug("overworld: map pixel (%d, %d): %s", x, y, error->message);
+		return NULL;
+	}
+	location = lf_maps_file_get_location(self->maps, region, index, &error);
+	if (location == NULL)
+		g_debug("overworld: map pixel (%d, %d): %s", x, y, error->message);
+	return location;
+}
+
+static void
+map_pixel_changed(LfOverworld *self)
+{
+	LfLocation *location;
+	gint x;
+	gint y;
+
+	lf_streaming_plan_get_current_map_pixel(self->plan, &x, &y);
+	emit_map_pixel_changed(self, x, y);
+
+	location = find_location(self, x, y);
+	if (self->current_location != NULL)
+		emit_location(self, LF_HOOK_LOCATION_EXIT, self->current_location);
+	g_clear_pointer(&self->current_location, lf_location_unref);
+	self->current_location = location;
+	if (location != NULL)
+		emit_location(self, LF_HOOK_LOCATION_ENTER, location);
+}
+
+/* --- per frame --- */
+
+gboolean
+lf_overworld_update(
+	LfOverworld  *self,
+	const gfloat *player_position,
+	gdouble       delta,
+	gfloat       *out_offset
+){
+	GHashTableIter iter;
+	gpointer value;
+	gfloat offset[3];
+	gboolean moved;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
+	g_return_val_if_fail(player_position != NULL, FALSE);
+
+	/* 1. clock */
+	lf_world_time_update(self->clock, MAX(delta, 0.0));
+	if (lf_world_time_poll_changes(self->clock) & LF_WORLD_TIME_CHANGE_HOUR)
+		emit_time_of_day(self);
+
+	/* 2. map pixel */
+	if (lf_streaming_plan_update(self->plan, player_position))
+		map_pixel_changed(self);
+
+	/* 3. and 4. stream */
+	apply_plan(self);
+	load_queued(self, self->budget);
+
+	/* 5. animate */
+	g_hash_table_iter_init(&iter, self->pixels);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		PixelRecord *rec;
+
+		rec = (PixelRecord *)value;
+		if (rec->scene != NULL)
+			lf_scene_update(rec->scene, (gfloat)delta);
+	}
+
+	/* 6. floating origin */
+	moved = lf_streaming_plan_rebase(self->plan, player_position, offset);
+	if (moved) {
+		sync_terrain_origin(self);
+		self->start[0] += offset[0];
+		self->start[1] += offset[1];
+		self->start[2] += offset[2];
+	}
+	if (out_offset != NULL) {
+		out_offset[0] = offset[0];
+		out_offset[1] = offset[1];
+		out_offset[2] = offset[2];
+	}
+	return moved;
+}
+
+/* --- queries --- */
+
+guint
+lf_overworld_get_pending_count(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0);
+	return self->pending->len;
+}
+
+guint
+lf_overworld_get_loaded_count(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0);
+	return g_hash_table_size(self->pixels);
+}
+
+gboolean
+lf_overworld_is_pixel_loaded(
+	LfOverworld *self,
+	gint         map_pixel_x,
+	gint         map_pixel_y
+){
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
+	return lookup_record(self, map_pixel_x, map_pixel_y) != NULL;
+}
+
+guint
+lf_overworld_get_terrain_chunk_count(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0);
+	return lrg_terrain_get_chunk_count(self->terrain);
+}
+
+gboolean
+lf_overworld_has_terrain_chunk(
+	LfOverworld *self,
+	gint         map_pixel_x,
+	gint         map_pixel_y
+){
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
+	return lrg_terrain_has_chunk(self->terrain, map_pixel_x, map_pixel_y);
+}
+
+guint
+lf_overworld_get_flat_count(LfOverworld *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+	guint total;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0);
+
+	total = 0;
+	g_hash_table_iter_init(&iter, self->pixels);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		PixelRecord *rec;
+
+		rec = (PixelRecord *)value;
+		if (rec->scene != NULL)
+			total += lf_scene_get_flat_count(rec->scene);
+	}
+	return total;
+}
+
+guint
+lf_overworld_get_location_count(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0);
+	return self->n_locations;
+}
+
+void
+lf_overworld_get_current_map_pixel(
+	LfOverworld *self,
+	gint        *map_pixel_x,
+	gint        *map_pixel_y
+){
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+	lf_streaming_plan_get_current_map_pixel(self->plan, map_pixel_x, map_pixel_y);
+}
+
+LfLocation *
+lf_overworld_get_current_location(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), NULL);
+	return self->current_location;
+}
+
+LfScene *
+lf_overworld_get_pixel_scene(
+	LfOverworld *self,
+	gint         map_pixel_x,
+	gint         map_pixel_y
+){
+	PixelRecord *rec;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), NULL);
+
+	rec = lookup_record(self, map_pixel_x, map_pixel_y);
+	return rec != NULL ? rec->scene : NULL;
+}
+
+gboolean
+lf_overworld_get_pixel_scene_origin(
+	LfOverworld *self,
+	gint         map_pixel_x,
+	gint         map_pixel_y,
+	gfloat      *out_origin
+){
+	PixelRecord *rec;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
+	g_return_val_if_fail(out_origin != NULL, FALSE);
+
+	rec = lookup_record(self, map_pixel_x, map_pixel_y);
+	if (rec == NULL)
+		return FALSE;
+	lf_streaming_plan_get_map_pixel_origin(self->plan, map_pixel_x, map_pixel_y, out_origin);
+	out_origin[0] += rec->anchor[0];
+	out_origin[1] += rec->anchor[1];
+	out_origin[2] += rec->anchor[2];
+	return TRUE;
+}
+
+gboolean
+lf_overworld_get_ground_height(
+	LfOverworld *self,
+	gfloat       x,
+	gfloat       z,
+	gfloat      *out_height
+){
+	gdouble origin[3];
+	gfloat height;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
+
+	/* engine -> absolute, query, absolute height -> engine */
+	lf_streaming_plan_get_absolute_origin(self->plan, origin);
+	if (!lrg_terrain_height_at(self->terrain, (gdouble)x + origin[0], (gdouble)z + origin[2], &height))
+		return FALSE;
+	if (out_height != NULL)
+		*out_height = (gfloat)((gdouble)height - origin[1]);
+	return TRUE;
+}
+
+gboolean
+lf_overworld_ground_func(
+	gfloat    x,
+	gfloat    z,
+	gfloat   *height,
+	gpointer  user_data
+){
+	g_return_val_if_fail(LF_IS_OVERWORLD(user_data), FALSE);
+	return lf_overworld_get_ground_height(LF_OVERWORLD(user_data), x, z, height);
+}
+
+gfloat
+lf_overworld_get_draw_distance(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0.0f);
+	return ((gfloat)lf_streaming_plan_get_view_distance(self->plan) + 0.5f) * LF_TERRAIN_SIZE;
+}
+
+/* --- GPU --- */
+
+/*
+ * assign_materials:
+ * Gives every newly seen terrain material its ground tile texture.  A
+ * missing texture is logged and the material keeps raylib's white
+ * texture.
+ */
+static void
+assign_materials(LfOverworld *self)
+{
+	guint i;
+
+	for (i = 0; i < self->new_materials->len; i++) {
+		g_autoptr(GError) error = NULL;
+		GrlTexture *texture;
+		guint material;
+
+		material = g_array_index(self->new_materials, guint, i);
+		texture = lf_assets_get_texture(self->assets, material / MATERIAL_STRIDE,
+		                                material % MATERIAL_STRIDE, 0, FALSE, &error);
+		if (texture == NULL) {
+			g_warning("overworld: ground texture %u.%u: %s", material / MATERIAL_STRIDE,
+			          material % MATERIAL_STRIDE, error->message);
+			continue;
+		}
+		lrg_terrain_set_material_texture(self->terrain, material, texture);
+	}
+	g_array_set_size(self->new_materials, 0);
+}
+
+gboolean
+lf_overworld_upload(
+	LfOverworld  *self,
+	GError      **error
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
+
+	assign_materials(self);
+	if (!lrg_terrain_upload(self->terrain, error))
+		return FALSE;
+
+	g_hash_table_iter_init(&iter, self->pixels);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		PixelRecord *rec;
+
+		rec = (PixelRecord *)value;
+		if (rec->scene == NULL || rec->uploaded)
+			continue;
+		if (!lf_scene_upload(rec->scene, error))
+			return FALSE;
+		rec->uploaded = TRUE;
+	}
+	self->needs_upload = FALSE;
+	return TRUE;
+}
+
+/*
+ * update_sky:
+ * Colours from the dome's time-of-day keyframes at the clock's hour;
+ * the sun follows LfWorldTime (SunlightManager), whose direction is the
+ * way the light travels, so the dome gets its negation.
+ */
+static void
+update_sky(LfOverworld *self)
+{
+	GrlVector3 towards_sun;
+	gfloat direction[3];
+	gfloat hours;
+
+	hours = (gfloat)lf_world_time_get_hour(self->clock) +
+	        (gfloat)lf_world_time_get_minute(self->clock) / 60.0f +
+	        (gfloat)(lf_world_time_get_second(self->clock) / 3600.0);
+	lrg_sky_dome_set_time_of_day(self->sky, hours);
+
+	lf_world_time_get_sun_direction(self->clock, direction);
+	towards_sun.x = -direction[0];
+	towards_sun.y = -direction[1];
+	towards_sun.z = -direction[2];
+	lrg_sky_dome_set_sun_direction(self->sky, &towards_sun);
+}
+
+void
+lf_overworld_draw(
+	LfOverworld  *self,
+	const gfloat *camera_position
+){
+	g_autoptr(GError) error = NULL;
+	GHashTableIter iter;
+	gpointer value;
+	GrlVector3 eye;
+
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+	g_return_if_fail(camera_position != NULL);
+
+	/* lazy upload of what the last updates loaded */
+	if (self->needs_upload && !lf_overworld_upload(self, &error) && !self->upload_warned) {
+		g_warning("overworld: upload failed: %s", error->message);
+		self->upload_warned = TRUE;
+	}
+
+	/* 1. sky, centred on the eye with depth off */
+	eye.x = camera_position[0];
+	eye.y = camera_position[1];
+	eye.z = camera_position[2];
+	if (self->sky_radius != lf_overworld_get_draw_distance(self) * SKY_RADIUS_RATIO) {
+		self->sky_radius = lf_overworld_get_draw_distance(self) * SKY_RADIUS_RATIO;
+		lrg_sky_dome_set_radius(self->sky, self->sky_radius);
+	}
+	update_sky(self);
+	lrg_sky_dome_draw(self->sky, &eye);
+
+	/* 2. terrain (its own floating origin) */
+	lrg_terrain_draw(self->terrain);
+
+	/* 3. pixel scenes, each translated to its anchor */
+	g_hash_table_iter_init(&iter, self->pixels);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		PixelRecord *rec;
+		gfloat origin[3];
+		gfloat local_eye[3];
+
+		rec = (PixelRecord *)value;
+		if (rec->scene == NULL || !rec->uploaded)
+			continue;
+		lf_overworld_get_pixel_scene_origin(self, rec->x, rec->y, origin);
+		local_eye[0] = camera_position[0] - origin[0];
+		local_eye[1] = camera_position[1] - origin[1];
+		local_eye[2] = camera_position[2] - origin[2];
+
+		grl_rlgl_push_matrix();
+		grl_rlgl_translatef(origin[0], origin[1], origin[2]);
+		lf_scene_draw(rec->scene, local_eye);
+		grl_rlgl_pop_matrix();
+	}
+}
+
+void
+lf_overworld_release_gpu(LfOverworld *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+
+	lrg_terrain_unload(self->terrain);
+
+	/* LfScene has no unload: dropping the scene frees its meshes now,
+	 * while the context is alive */
+	g_hash_table_iter_init(&iter, self->pixels);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		PixelRecord *rec;
+
+		rec = (PixelRecord *)value;
+		g_clear_object(&rec->scene);
+		rec->uploaded = FALSE;
+	}
+	self->needs_upload = TRUE;
+}
