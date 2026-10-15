@@ -9,6 +9,7 @@
 - [[file:random.org][random.org]]: =LfRandom=, the gameplay stream (xoroshiro128**), the classic stream (DFRandom), Unity range semantics, save state
 - [[file:tables.org][tables.org]]: =LfTables=, the =data/tables/*.yaml= format, provenance rules, YAML to =GVariant=, lookups, the built-in tables
 - [[file:formulas.org][formulas.org]]: =lf-formulas.h=, the port of =FormulaHelper= (attributes, vitals, levels, skills, combat, resistances, items) and every deviation from DFU
+- [[file:names.org][names.org]]: =LfNameGenerator=, NAMEGEN.DAT names and the race to bank mapping (M4)
 
 * Layers
 

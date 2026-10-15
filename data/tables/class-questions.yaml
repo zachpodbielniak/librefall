@@ -1,0 +1,78 @@
+# class-questions.yaml - the class questionnaire's answer table (LfChargen)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U4.2 (m4-chargen).  The class questionnaire asks 10 of the 40
+# questions of TEXT.RSC record 9000; every answer (a, b, c) counts for
+# one of the three paths: 0 warrior, 1 rogue, 2 mage.  CLASSES.DAT then
+# maps the three counts to a class.  The path of each answer lives in
+# FALL.EXE, not in a data file, so LfChargen reads it from the user's
+# FALL.EXE:
+#
+#   1. a FALL.EXE whose size matches a row of `fall-exe` is read at the
+#      row's offset;
+#   2. otherwise the whole file is scanned for the table's structure
+#      (40 rows, each a permutation of 0, 1, 2) and exactly one match is
+#      accepted;
+#   3. otherwise (no FALL.EXE, an unknown build) `answers` below is used.
+#
+# Both offsets were measured with the scan on the user's own installs;
+# `answers` is the same table as Daggerfall Unity ships it (its source
+# notes FALL.EXE v1.07.213), kept as the fallback for installs without
+# FALL.EXE.  Numbers only.  See docs/ui/chargen.org.
+provenance:
+  source: "Daggerfall Unity Game/UserInterfaceWindows/CreateCharClassQuestions.cs (answerTable); FALL.EXE offsets measured from user-owned files"
+  license: "MIT, Copyright (c) 2009-2023 Daggerfall Workshop"
+  notes: "paths (0 warrior, 1 rogue, 2 mage), file sizes and offsets only; the questions come from TEXT.RSC"
+data:
+  question-count: 40
+  question-record: 9000
+  fall-exe:
+    - name: "1.07.213"
+      size: 1864183
+      offset: 1828876
+    - name: "1.0-cd"
+      size: 1837675
+      offset: 1802468
+  answers:
+    - [0, 2, 1]
+    - [0, 2, 1]
+    - [0, 1, 2]
+    - [2, 0, 1]
+    - [0, 1, 2]
+    - [1, 0, 2]
+    - [0, 1, 2]
+    - [2, 0, 1]
+    - [0, 2, 1]
+    - [0, 1, 2]
+    - [0, 1, 2]
+    - [0, 1, 2]
+    - [0, 2, 1]
+    - [0, 1, 2]
+    - [1, 0, 2]
+    - [1, 2, 0]
+    - [2, 0, 1]
+    - [1, 0, 2]
+    - [0, 1, 2]
+    - [2, 0, 1]
+    - [1, 0, 2]
+    - [0, 1, 2]
+    - [0, 2, 1]
+    - [2, 1, 0]
+    - [1, 0, 2]
+    - [0, 2, 1]
+    - [2, 1, 0]
+    - [2, 0, 1]
+    - [2, 1, 0]
+    - [2, 1, 0]
+    - [2, 0, 1]
+    - [1, 0, 2]
+    - [0, 2, 1]
+    - [2, 1, 0]
+    - [1, 2, 0]
+    - [2, 0, 1]
+    - [2, 0, 1]
+    - [1, 2, 0]
+    - [0, 1, 2]
+    - [1, 2, 0]

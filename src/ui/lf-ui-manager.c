@@ -1052,6 +1052,27 @@ lf_ui_manager_get_focus(LfUiManager *self)
 	return self->focus;
 }
 
+/*
+ * lf_ui_manager_set_focus:
+ * The focus stays a borrowed pointer, cleared when the frame is
+ * destroyed, exactly as a click would set it.
+ */
+void
+lf_ui_manager_set_focus(
+	LfUiManager *self,
+	LfUiFrame   *frame
+){
+	g_return_if_fail(LF_IS_UI_MANAGER(self));
+	g_return_if_fail(frame == NULL || LF_IS_UI_FRAME(frame));
+
+	if (frame == NULL || lf_ui_frame_get_manager(frame) != self ||
+	    !lf_ui_frame_get_keyboard_enabled(frame)) {
+		self->focus = NULL;
+		return;
+	}
+	self->focus = frame;
+}
+
 gfloat
 lf_ui_manager_get_canvas_scale(LfUiManager *self)
 {

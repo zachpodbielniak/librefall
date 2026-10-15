@@ -203,3 +203,210 @@ lf_tm4_add_m4_data(const gchar *arena2)
 	vid = lf_tm4_vid();
 	write_data(arena2, "ANIM0000.VID", g_bytes_get_data(vid, NULL), g_bytes_get_size(vid));
 }
+
+/* ------------------------------------------------------------------ */
+/* character creation (U4.2)                                           */
+/* ------------------------------------------------------------------ */
+
+#include "fixtures/lf-test-m3.h"
+
+/* Daggerfall Unity's answer table (CreateCharClassQuestions.answerTable) */
+static const guint8 tm4_answers[120] = {
+	0, 2, 1, 0, 2, 1, 0, 1, 2, 2, 0, 1, 0, 1, 2, 1, 0, 2, 0, 1, 2, 2, 0, 1,
+	0, 2, 1, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 2, 1, 0, 1, 2, 1, 0, 2, 1, 2, 0,
+	2, 0, 1, 1, 0, 2, 0, 1, 2, 2, 0, 1, 1, 0, 2, 0, 1, 2, 0, 2, 1, 2, 1, 0,
+	1, 0, 2, 0, 2, 1, 2, 1, 0, 2, 0, 1, 2, 1, 0, 2, 1, 0, 2, 0, 1, 1, 0, 2,
+	0, 2, 1, 2, 1, 0, 1, 2, 0, 2, 0, 1, 2, 0, 1, 1, 2, 0, 0, 1, 2, 1, 2, 0
+};
+
+/* one TEXT.RSC record: id and its bytes (0xfc separates lines) */
+typedef struct {
+	guint16  id;
+	GString *text;
+} TmRecord;
+
+static gint
+compare_records(
+	gconstpointer a,
+	gconstpointer b
+){
+	return (gint)((const TmRecord *)a)->id - (gint)((const TmRecord *)b)->id;
+}
+
+static void
+add_record(
+	GArray      *records,
+	guint16      id,
+	const gchar *text
+){
+	TmRecord record;
+
+	record.id = id;
+	record.text = g_string_new(text);
+	g_array_append_val(records, record);
+}
+
+GBytes *
+lf_tm4_text_rsc(void)
+{
+	g_autoptr(GArray) records = NULL;
+	GByteArray *b;
+	GString *questions;
+	guint32 offset;
+	guint i;
+
+	records = g_array_new(FALSE, FALSE, sizeof(TmRecord));
+
+	/* --- the 40 class questions, one record, "{N." starting each --- */
+	questions = g_string_new(NULL);
+	for (i = 1; i <= 40; i++)
+		g_string_append_printf(questions,
+			"{%u.   Invented class question %u, which goes on\xfc"
+			"    over a second line. Do you:\xfc"
+			" a) take the first way?\xfc"
+			" b) take the second way?\xfc"
+			" c) take the third way?\xfc", i, i);
+	g_string_append(questions, " {");
+	add_record(records, LF_TM4_TEXT_QUESTIONS, questions->str);
+	g_string_free(questions, TRUE);
+
+	/* --- descriptions, notes and backstories --- */
+	for (i = 0; i < 8; i++) {
+		g_autofree gchar *text = g_strdup_printf("Invented race description %u.", i);
+
+		add_record(records, (guint16)(LF_TM4_TEXT_RACE_BASE + i), text);
+	}
+	for (i = 0; i < 18; i++) {
+		g_autofree gchar *text = g_strdup_printf("Invented class description %u.", i);
+		g_autofree gchar *story = g_strdup_printf("Story %u: %%ra of %%hpn.\xfc\xfc"
+		                                          "You %%q1 and %%q1a.\xfc" "Friend: %%bn.", i);
+
+		add_record(records, (guint16)(LF_TM4_TEXT_CLASS_BASE + i), text);
+		add_record(records, (guint16)(LF_TM4_TEXT_BACKSTORY + i), story);
+	}
+	add_record(records, 14, "Invented: spend every bonus point.");
+	add_record(records, 35, "Commoners %r1, merchants %r2, scholars %r3,\xfcnobility %r4, "
+	                        "underworld %r5.");
+	add_record(records, 300, "Invented: pick all skills.");
+	add_record(records, 301, "Invented: name the class.");
+	add_record(records, 302, "Invented: spread the points.");
+	add_record(records, 303, "Invented: balance the reputation.");
+	add_record(records, 306, "Invented: the dagger is red.");
+	add_record(records, 307, "Invented reflexes note.");
+	add_record(records, 2200, "Invented gender prompt.");
+	add_record(records, 2400, "Invented custom class help.");
+	add_record(records, LF_TM4_TEXT_ANSWER_A, "found a coin");
+	add_record(records, LF_TM4_TEXT_ANSWER_B, "kept it");
+	add_record(records, LF_TM4_TEXT_CUSTOM, "Own story of %ra: %q1.");
+	g_array_sort(records, compare_records);
+
+	/* --- header: (id, offset) per record and the 0xffff end --- */
+	b = g_byte_array_new();
+	lf_tw_u16(b, (guint16)((records->len + 1) * 6));
+	offset = 2 + (records->len + 1) * 6;
+	for (i = 0; i < records->len; i++) {
+		TmRecord *record;
+
+		record = &g_array_index(records, TmRecord, i);
+		lf_tw_u16(b, record->id);
+		lf_tw_u32(b, offset);
+		offset += (guint32)record->text->len + 1;
+	}
+	lf_tw_u16(b, 0xffff);
+	lf_tw_u32(b, 0);
+	for (i = 0; i < records->len; i++) {
+		TmRecord *record;
+
+		record = &g_array_index(records, TmRecord, i);
+		lf_tw_bytes(b, record->text->str, record->text->len);
+		lf_tw_u8(b, 0xfe);
+		g_string_free(record->text, TRUE);
+	}
+	return g_byte_array_free_to_bytes(b);
+}
+
+gchar *
+lf_tm4_biog_rich(void)
+{
+	GString *s;
+	guint i;
+
+	s = g_string_new("#5100\r\n");
+	g_string_append(s,
+		"1.\tWhat lay in the invented chest?\r\n"
+		"a.\tA coin\r\n"
+		"\t#5001\r\n"
+		"\t!5002\r\n"
+		"\tGP + 100\r\n"
+		"\tIT 3 0 1\r\n"
+		"\tRP 5\r\n"
+		"b.\tNothing\r\n"
+		"\tGP -1000\r\n"
+		"\r\n"
+		"2.\tWho taught you?\r\n"
+		"a.\tA scholar\r\n"
+		"\tr1 +5\r\n"
+		"\trf12 +5\r\n"
+		"\tFT 3\r\n"
+		"\tMR 2\r\n"
+		"\tTH 4\r\n"
+		"\tRD 1\r\n"
+		"\tRR 2\r\n"
+		"\tAE 1\r\n"
+		"b.\tA thief\r\n"
+		"\tr0 -5\r\n"
+		"\r\n");
+	for (i = 3; i <= LF_BIOG_QUESTION_COUNT; i++)
+		g_string_append_printf(s, "%u.\tInvented question %u?\r\n"
+		                          "a.\tYes\r\n"
+		                          "\t22 +6\r\n"
+		                          "b.\tNo\r\n"
+		                          "\t23 +3\r\n"
+		                          "\r\n", i, i);
+	g_string_append_c(s, 0x1a);
+	return g_string_free(s, FALSE);
+}
+
+GBytes *
+lf_tm4_race_map(void)
+{
+	guint8 *pixels;
+	guint x;
+	guint y;
+
+	pixels = g_new0(guint8, 320 * 200);
+	for (y = 10; y < 200; y++) {
+		for (x = 0; x < 320; x++)
+			pixels[y * 320 + x] = (guint8)(1 + x / 40);
+	}
+	return g_bytes_new_take(pixels, 320 * 200);
+}
+
+GBytes *
+lf_tm4_fall_exe_with_answers(gsize offset)
+{
+	g_autoptr(GBytes) base = NULL;
+	guint8 *data;
+	gsize size;
+
+	base = lf_tm_fall_exe();
+	data = (guint8 *)g_bytes_unref_to_data(g_steal_pointer(&base), &size);
+	g_assert_cmpuint(offset + sizeof(tm4_answers), <=, size);
+	memcpy(data + offset, tm4_answers, sizeof(tm4_answers));
+	return g_bytes_new_take(data, size);
+}
+
+void
+lf_tm4_add_chargen_data(const gchar *arena2)
+{
+	g_autoptr(GBytes) text = NULL;
+	g_autoptr(GBytes) map = NULL;
+	g_autofree gchar *rich = NULL;
+
+	text = lf_tm4_text_rsc();
+	write_data(arena2, "TEXT.RSC", g_bytes_get_data(text, NULL), g_bytes_get_size(text));
+	map = lf_tm4_race_map();
+	write_data(arena2, "TAMRIEL2.IMG", g_bytes_get_data(map, NULL), g_bytes_get_size(map));
+	rich = lf_tm4_biog_rich();
+	write_data(arena2, "BIOG01T0.TXT", rich, strlen(rich));
+}

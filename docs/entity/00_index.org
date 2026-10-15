@@ -12,6 +12,7 @@
 - [[file:billboards.org][billboards.org]]: =LfMobileBillboard=, the directional, animated enemy sprite
 - [[file:ai.org][ai.org]]: =LfEnemyAi=, senses, motor and attacks
 - [[file:manager.org][manager.org]]: =LfEntityManager=, spawning from RDB markers, per-space records, hit tests, fall and trap damage, save state
+- [[file:races.org][races.org]]: =LfRaceTemplate= and =data/tables/races.yaml= (M4)
 
 * Layers
 

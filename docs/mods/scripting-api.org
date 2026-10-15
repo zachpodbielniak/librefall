@@ -212,6 +212,35 @@ The built-in windows of a windowed game (=src/ui/windows=, see [[file:../ui/wind
 
 While a built-in window is open the session does not tick, so =post-update= stops; a script that waits on an open window advances from =draw-hud=, which fires once per drawn frame.
 
+** lf.chargen (=src/scripting/lf-script-api-chargen.c=, M4)
+
+Character creation without windows, under the same rules (=LfChargen=, see [[file:../ui/chargen.org][ui/chargen.org]]).  =begin()= makes a creation for the script's session (learnt from =world-ready= or the mod host) and keeps it on the API; the step functions return the nick of the step they lead to (=LfChargenStep=: =race=, =gender=, =class-method=, ..., =summary=, =done=).  Refused choices (a wrong step, a value out of range, points left) raise with the =GError= message.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =begin()= | none | ="race"= | a new creation; its data loaded (raises without classes) |
+| =step()= | none | step nick | |
+| =race(nick)= | =LfRace= nick (=breton= .. =argonian=) | step | |
+| =gender(nick)= | =male=, =female= | step | |
+| =class_method(generate)= | boolean | step | =true=: the questionnaire (raises without CLASSES.DAT) |
+| =answer_class(n)= | 0 .. 2 or ="a"= .. ="c"= | step | ten times |
+| =class(index_or_name)= | 0 .. 17, a class name, -1 or ="custom"= | step | |
+| =custom_class(name, skills, hp [, advantages [, reputation]])= | name; 12 skill nicks "a,b,..." (3 primary, 3 major, 6 minor); hit points per level; "acute-hearing,resistance:fire"; five numbers "c,m,s,n,u" | step | the custom class rules and their notes |
+| =biography_method(by_hand)= | boolean | step | =false=: answered at random |
+| =answer_biography(n)= | 0 .. or ="a"= .. | step | once per question |
+| =question()= | none | number | the class or biography question being asked |
+| =random_name()= | none | string or nil | NAMEGEN.DAT |
+| =name(text)= | string | step | also at the summary |
+| =face(n)= | 0 .. 9 | step | rolls the attributes |
+| =reroll()= | none | bonus points | |
+| =add_attribute(nick, points)= | =LfAttribute= nick, points (negative takes back) | the attribute | |
+| =add_skill(nick, points)= | =LfSkill= nick, points | the skill | the skill's group pool |
+| =bonus_points()= | none | attribute points left | |
+| =reflexes(nick)= | =very-high= .. =very-low= | step | |
+| =next()=, =accept()=, =back()= | none | step | =accept()= emits =finished= |
+| =random()= | none | the name | =start.skip-chargen='s random character (begins a creation when none was begun) |
+| =start()= | none | =true= | =lf_new_game_start()= with the finished character (=character-created=) |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

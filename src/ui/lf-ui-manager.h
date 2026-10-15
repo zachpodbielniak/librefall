@@ -343,6 +343,22 @@ LfUiFrame *
 lf_ui_manager_get_focus(LfUiManager *self);
 
 /**
+ * lf_ui_manager_set_focus:
+ * @self: an #LfUiManager
+ * @frame: (nullable): a keyboard-enabled frame of @self, or %NULL
+ *
+ * Gives @frame the keyboard focus without a click, for windows that
+ * take keys as soon as they open (the name field and the questionnaires
+ * of character creation).  %NULL, or a frame that is not keyboard
+ * enabled or belongs to another manager, clears the focus.
+ */
+void
+lf_ui_manager_set_focus(
+	LfUiManager *self,
+	LfUiFrame   *frame
+);
+
+/**
  * lf_ui_manager_get_canvas_scale:
  * @self: an #LfUiManager
  *

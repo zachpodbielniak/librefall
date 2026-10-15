@@ -13,6 +13,7 @@ The user interface is a tree of frames modelled on World of Warcraft's: built-in
 - [[file:hud.org][hud.org]]: the classic HUD (=HudFrame=: compass, vitals, message queue, crosshair)
 - [[file:events.org][events.org]]: UI event names and their fields
 - [[file:windows.org][windows.org]]: the built-in M3 windows (inventory and paper doll, loot, pause menu, save/load, death screen), their routing and frame names
+- [[file:chargen.org][chargen.org]]: character creation (M4): =LfChargen=, =LfCharacterDocument=, the classic creation windows, custom classes, biographies, =lf.chargen=
 
 * Files
 

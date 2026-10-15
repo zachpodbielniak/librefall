@@ -86,6 +86,7 @@ All coordinates handed to the manager are screen pixels; they are divided by the
 - =pointer_move= updates the hover frame (=on-leave=, =on-enter=), starts drags, and returns =TRUE= while the pointer is over a mouse-enabled frame or a press is held;
 - =pointer_button= press over a mouse-enabled frame is consumed: the frame becomes the pressed frame (buttons show their pushed texture) and, when keyboard enabled, the keyboard focus; a press anywhere else clears the focus and is not consumed.  The release is consumed when the press was: over the same frame it clicks (buttons through =lf_ui_button_click()=, other frames run =on-click=), after a drag it runs =on-drag-stop=;
 - =key= goes to the focused frame while it is visible and keyboard enabled (consumed, =on-key-down= on presses); otherwise it is not consumed.
+- =lf_ui_manager_set_focus(frame)= (M4) gives a keyboard-enabled frame of the manager the focus without a click, for windows that take keys as soon as they open (the creation windows' name field and questionnaires); =NULL= or any other frame clears it.
 
 The game routes input to the UI only while the pointer is free (not captured for mouse look); consumed input does not reach game actions.
 

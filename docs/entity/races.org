@@ -1,0 +1,38 @@
+#+title: Races
+#+description: LfRaceTemplate and data/tables/races.yaml: the playable races, their NAMEGEN banks, art, resistances and backstory labels
+#+authors: Zach Podbielniak
+#+categories: librefall entity races m4
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+The eight playable races are =LfRace= values 1 .. 8 (=breton=, =redguard=, =nord=, =dark-elf=, =high-elf=, =wood-elf=, =khajiit=, =argonian=); the numbers are Daggerfall Unity's =Races= and also the colours of the races' provinces on the race map =TAMRIEL2.IMG=.  What a race gives a character is an =LfRaceTemplate= (=src/entity/lf-race-template.{h,c}=, M4 unit U4.2), read from =data/tables/races.yaml= with =lf_race_template_lookup(tables, race)=.  The rows port the race classes of DFU's =RaceTemplate.cs= (MIT): numbers, flags, file names and short labels only.
+
+* LfRaceTemplate
+
+| Field | YAML key | Meaning |
+|-------+----------+---------|
+| =race= | (the row's nick) | the =LfRace= |
+| =name= | =name= | the label the windows show and the backstory macro =%ra= |
+| =name_bank= | =name-bank= | the =LfNameBank= nick of the race's NAMEGEN.DAT bank (Argonians: =imperial=); see [[file:../rules/names.org][rules/names.org]] |
+| =description_record= | =description-record= | the TEXT.RSC record the race map shows when the race is picked |
+| =clip= | =clip= | the DAGGER.SND clip played then |
+| =background= | =background= | the paper doll background IMG (=SCBGnnI0.IMG=) |
+| =body_male=, =body_female= | =body-male=, =body-female= (and =-clothed=) | the paper doll bodies |
+| =heads_male=, =heads_female= | =heads-male=, =heads-female= | the CIFs of the ten faces; record n is face n (=FACEnnI0.CIF=; =FACE1n...= female) |
+| =resistance_flags= | =resistances= | =1 << LfResistance= bits; the Bretons resist magic, the Nords frost |
+| =immunity_flags= | =immunities= | the High Elves are immune to paralysis |
+| =low_tolerance_flags=, =critical_weakness_flags= | =low-tolerances=, =critical-weaknesses= | none for the classic races |
+| =special_abilities= | =special-abilities= | names of DFU =SpecialAbilityFlags= bits (=acute-hearing=, =athleticism=, =adrenaline-rush=, =no-regen-spell-points=, =sun-damage=, =holy-damage=); none for the classic races |
+| =home_province=, =home_feature= | =home-province=, =home-feature= | the backstory macros =%hpn= and =%hpw= (DFU =BiogFileMCP.HomeProvinceName=, =GeographicalFeature=) |
+
+Records and clips default to -1, files to =NULL=.  =lf_race_template_lookup()= fails with =LF_ERROR_NOT_FOUND= for =LF_RACE_NONE= or a race the table lacks and with =LF_ERROR_INVALID_DATA= for an unknown name bank, resistance or ability name; a row without =name-bank= uses =lf_name_generator_bank_for_race()=.  A mod can replace the table through =lf_tables_load_directory()= like every built-in table.
+
+* The race map
+
+=TAMRIEL2.IMG= is a headerless 320 x 200 image whose pixels are 0 (sea) or a race id; the race selection window looks up the clicked pixel (DFU =CreateCharRaceSelect.ClickHandler=) while =TMAP00I0.IMG= is what the player sees.  =make test-arena2= (=/arena2/m4/chargen-art=) checks that the user's map holds only 0 .. 8 and every race, and that every race's heads, bodies and background decode.
+
+* Users
+
+- character creation ([[file:../ui/chargen.org][ui/chargen.org]]): the race map, descriptions, faces, names, backstory macros;
+- =LfPlayer= keeps the chosen race (=lf_player_get_race()=); the resistances are read by the magic system (M5).
