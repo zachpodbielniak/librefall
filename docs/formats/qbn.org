@@ -1,0 +1,327 @@
+#+title: QBN compiled quest logic
+#+description: The *.QBN quest logic format, its action opcode table, and the LfQbnFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats quests
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Every classic quest is a pair of files in =ARENA2=: =NAME.QBN= holds the compiled logic (resources and the action "pseudo-code"), =NAME.QRC= the text ([[file:qrc.org][qrc.org]]).  =LfQbnFile= decodes a QBN completely into boxed records; it does not run anything (the quest VM is milestone 7).
+
+The shipped data has 232 QBN files (5655 action records) and 229 QRC files.  Seven QBN files carry a debug symbol table; five QBN files have no QRC (development leftovers such as =80C00Y00= beside =80C0XY00=).
+
+Status of the reader against all 232 files (=lf-dump qbn --stats ARENA2=, =make test-arena2=): every file decodes, every record lies exactly where the header says with no gap or trailing byte, every opcode is in the table, every argument has the kind the table expects, every reference is in range, every symbol table entry hashes to its record, and all 1444 QRC message references resolve.  Two things are decoded but not understood: the effect of opcode 0x11 and the encoding of clock links (see [[*Open questions][Open questions]]).
+
+* Sources
+
+The layout was established by pairing each binary with the Template-decompiled script Daggerfall Unity ships for it (=StreamingAssets/Quests/NAME.txt=; the symbol hashes tie records to script names), and checked against these public notes:
+
+- Dave Humphrey et al., "Daggerfall Quest File (QRC/QBN) Hacking Results" v1.00, 1998/1999 (UESP =dagger/dagqfaq.txt=): header, section sizes, the symbol hash (appendix E).
+- UESP, "Daggerfall Mod:Quest hacking guide" (https://en.uesp.net/wiki/Daggerfall_Mod:Quest_hacking_guide): field names of every section, timer types, door selector.
+- UESP, "Daggerfall Mod:Quest pseudo-codes" (https://en.uesp.net/wiki/Daggerfall_Mod:Quest_pseudo-codes): the 87-byte action record and its argument ("sub-record") layout.
+- Daggerfall Unity (MIT): =Game/Questing/Actions/*.cs= (what each script keyword does), =Game/Questing/Clock.cs= (timer flags and types), =StreamingAssets/Tables/Quests-*.txt= (Template 1.11's place, person-group and item tables).
+
+No code was ported; see [[file:../licenses.org][licenses.org]].
+
+* Header (60 bytes)
+
+| Offset | Type      | Field                                                              |
+|--------+-----------+--------------------------------------------------------------------|
+|      0 | u8[15]    | reserved: quest, faction, resource ids and resource name; always 0 |
+|     15 | u8        | non-zero: a debug symbol table (section 10) follows                |
+|     16 | u16[10]   | record count of sections 0-9                                       |
+|     36 | u16[11]   | file offset of sections 0-10 (10: the symbol table, else 0)        |
+|     58 | u16       | reserved, 0                                                        |
+
+* Sections
+
+| # | Section ( =LfQbnSection= nick) | Record size | Records in the shipped data |
+|---+--------------------------------+-------------+-----------------------------|
+| 0 | =item=                         |          19 |                         481 |
+| 1 | =unused-1=                     |           - |                           0 |
+| 2 | =unused-2=                     |           - |                           0 |
+| 3 | =person=                       |          20 |                         513 |
+| 4 | =place=                        |          24 |                         288 |
+| 5 | =unused-5=                     |           - |                           0 |
+| 6 | =clock=                        |          33 |                         368 |
+| 7 | =foe=                          |          14 |                         393 |
+| 8 | =action=                       |          87 |                        5655 |
+| 9 | =state=                        |           8 |                        2478 |
+| 10 | =symbol= (optional)           |          27 |  142 (7 files, terminators excluded) |
+
+The compiler writes the sections in the order item, place, person, clock, state, foe, action, symbol, packed with no gaps; empty sections still get an offset.  The reader trusts only the header: it reads each non-empty section at its offset, rejects a section that runs past the end of the file, overlapping sections and a non-empty unused section (no record size is known), and counts any byte no section covers as unparsed.
+
+Every hashed record (all but actions and symbols) stores the hash of its script symbol.  The hash is =h = h * 2 + c= over the bare name with 32-bit wrap-around (UESP FAQ appendix E); =lf_qbn_hash_symbol()= strips the QRC decoration (=_name_=, =__name_=, ===name_=) first.  A clock and the state it sets share one symbol and so one hash.
+
+** Item (19 bytes, =LfQbnItem=)
+
+| Offset | Type | Field          | Notes                                                                                         |
+|--------+------+----------------+-----------------------------------------------------------------------------------------------|
+|      0 | u16  | =index=        | record number                                                                                 |
+|      2 | u8   | =kind=         | 0 item (320 records: letters, artifacts, rewards), 2 gold (137), 1 commodity the quest asks for (23: gems, ingredients, magic items), 3 once (A0C01Y09, a gold reward) |
+|      3 | u16  | =group=        | item group (5 artifacts, 7 books, 9 letters, 14 gems, ...), 0xffff random; gold: maximum amount |
+|      5 | u16  | =subgroup=     | index in the group, 0xffff random; gold: minimum amount (0xffff/0xffff: the default range)   |
+|      7 | u32  | =hash=         | symbol hash                                                                                   |
+|     11 | u32  | =reserved=     | always 0                                                                                      |
+|     15 | u16  | =info_message= | QRC message for the item ("anyInfo"), 0 none                                                  |
+|     17 | u16  | =used_message= | QRC message shown when the item is used or read ("used"), 0 none                              |
+
+The group/subgroup pairs are Template's =Quests-Items= table (=Ring_of_Khajiit= is group 5, subgroup 17).
+
+** Person (20 bytes, =LfQbnPerson=)
+
+| Offset | Type | Field            | Notes                                                                                                   |
+|--------+------+------------------+---------------------------------------------------------------------------------------------------------|
+|      0 | u16  | =index=          |                                                                                                         |
+|      2 | u8   | =locality=       | 0 local (225), 1 remote (254), 0xff unrestricted (33), 0x8c once (C0B10Y07)                              |
+|      3 | u8   | =face=           | face picture, 0 chosen by the game                                                                      |
+|      4 | i16  | =group=          | >= 0 occupation (0 chemist ... 15 innkeeper, 16 noble, 17-20 residents, 21 the questor); -1 faction id in =faction=; -2 faction type in =faction=; -3 ... -8 a social group with the subgroup in =faction= (Template's =Local_3.1=, =Group_7.2=, ...) |
+|      6 | u16  | =faction=        | faction id (=FACTION.TXT=), faction type or subgroup, per =group=                                       |
+|      8 | u32  | =hash=           |                                                                                                         |
+|     12 | u32  | =reserved=       | always 0                                                                                                |
+|     16 | u16  | =info_message=   | "tell me about" text ("anyInfo"), 0 none                                                                |
+|     18 | u16  | =rumors_message= | rumour text ("rumors"), 0 none                                                                          |
+
+UESP reads byte 2 as gender (0 male, 1 female, 0xff random).  Against the decompiled scripts it correlates with Template's =local= / =remote= keyword instead (all 58 =local= persons have 0, 168 of the 171 =remote= ones have 1), while the scripts' =male= / =female= words spread over 0, 1 and 0xff (22 male: 6 / 16 / 0; 32 female: 13 / 16 / 3); the field is named for that evidence.
+
+** Place (24 bytes, =LfQbnPlace=)
+
+| Offset | Type | Field            | Notes                                                                                                |
+|--------+------+------------------+------------------------------------------------------------------------------------------------------|
+|      0 | u16  | =index=          |                                                                                                      |
+|      2 | u8   | =flags=          | always 0                                                                                             |
+|      3 | u8   | =scope=          | 0 a fixed (permanent) location, 1 local (the current town), 2 remote                                 |
+|      4 | u16  | =p1=             | 0 building, 1 dungeon, 2 exterior; permanent: the location key (0xc355 ... for main quest sites)     |
+|      6 | i16  | =p2=             | building type (15 tavern, 17-23 houses, ...) or dungeon type, -1 random; permanent: the site (0xfa01 ...) |
+|      8 | i16  | =p3=             | door selector: -1 any door, 0 doors flagged 0x4000, 1 doors flagged 0x1000                           |
+|     10 | u16  | =unknown=        | undetermined; varies even between identical places, likely compiler residue                         |
+|     12 | u32  | =hash=           |                                                                                                      |
+|     16 | u32  | =reserved=       | always 0                                                                                             |
+|     20 | u16  | =info_message=   | "tell me about" text, 0 none                                                                         |
+|     22 | u16  | =rumors_message= | rumour text, 0 none                                                                                  |
+
+=p1=, =p2=, =p3= are the three columns of Template's =Quests-Places= table.
+
+** Clock (33 bytes, =LfQbnClock=)
+
+| Offset | Type | Field         | Notes                                                                                     |
+|--------+------+---------------+-------------------------------------------------------------------------------------------|
+|      0 | u16  | =index=       |                                                                                           |
+|      2 | u16  | =flags=       | low byte: Template's "flag" (1 set state on expiry, 0x10 double the travel time, ...); 0x100 / 0x200: link 1 / link 2 is a person. Template prints the high byte as "range min". |
+|      4 | u8   | =type=        | 0 random between min and max, 1 fixed min, 2 and 4 travel to one target, 3 and 5 travel between two targets (5: both dungeons). Template prints it as "range max". |
+|      5 | i32  | =min_minutes= | game minutes                                                                              |
+|      9 | i32  | =max_minutes= | 0 when unused                                                                             |
+|     13 | u32  | =started=     | run time, always 0                                                                        |
+|     17 | u32  | =duration=    | run time, always 0                                                                        |
+|     21 | i32  | =link1=       | first travel target; residue for types 0 and 1                                            |
+|     25 | i32  | =link2=       | second travel target                                                                      |
+|     29 | u32  | =hash=        | shared with the clock's state                                                             |
+
+** Foe (14 bytes, =LfQbnFoe=)
+
+| Offset | Type | Field       | Notes                                                         |
+|--------+------+-------------+---------------------------------------------------------------|
+|      0 | u8   | =index=     |                                                               |
+|      1 | u16  | =reserved1= | always 0                                                      |
+|      3 | u8   | =foe_type=  | 0-40 creatures, 128-131 human classes in the shipped data     |
+|      4 | u16  | =count=     | 1, 2, 3, 4 or 6                                               |
+|      6 | u32  | =hash=      |                                                               |
+|     10 | u32  | =reserved2= | always 0                                                      |
+
+** State (8 bytes, =LfQbnState=)
+
+| Offset | Type | Field          | Notes                                                    |
+|--------+------+----------------+----------------------------------------------------------|
+|      0 | u16  | =index=        |                                                          |
+|      2 | u8   | =global=       | non-zero: mirrors a global variable (48 states)          |
+|      3 | u8   | =global_index= | the global variable (0-63, DFU's =Quests-GlobalVars=)    |
+|      4 | u32  | =hash=         |                                                          |
+
+A state is what the scripts call a task or variable: a task is a state some action records hang off, a variable one that is only set and tested.
+
+** Symbol (27 bytes, =LfQbnSymbol=)
+
+| Offset | Type     | Field     | Notes                                                    |
+|--------+----------+-----------+----------------------------------------------------------|
+|      0 | char[20] | =name=    | NUL-padded, undecorated (=gold=, not =_gold_=)           |
+|     20 | u8       | =section= | section of the named record                              |
+|     21 | u16      | =record=  | the named record                                         |
+|     23 | u32      | =pointer= | run time, always 0                                       |
+
+The table ends with an entry whose name is empty (its other bytes are residue).  It lists every hashed record, so a clock's name appears twice (clock and state).
+
+* Actions (87 bytes, =LfQbnAction=)
+
+| Offset | Type        | Field         | Notes                                                                 |
+|--------+-------------+---------------+-----------------------------------------------------------------------|
+|      0 | u16         | =opcode=      | see the opcode table                                                  |
+|      2 | u16         | =flags=       | run time (0x100: done); always 0 in the files                         |
+|      4 | u16         | =n_args=      | valid arguments, 1-5; anything else is rejected                       |
+|      6 | 5 x 15 byte | =args=        | arguments; slots past =n_args= repeat the previous record's (residue) |
+|     81 | u16         | =message=     | QRC message (the scripts' =saying N=, =say N=, =notify N=), 0xffff none |
+|     83 | u32         | =last_update= | run time; a per-file constant in the files                            |
+
+** Arguments (15 bytes, =LfQbnArg=)
+
+| Offset | Type | Field         | Reference                                                     | Constant                    |
+|--------+------+---------------+---------------------------------------------------------------+-----------------------------|
+|      0 | u8   | =negated=     | 1: "not" (a negated condition in =when=, a cleared state)     | 0                           |
+|      1 | u32  | =raw_pointer= | section << 8 \vert record                                      | 0x12345678                  |
+|      5 | u16  | =raw_section= | the section again                                             | residue (0 or the value's low word) |
+|      7 | i32  | =value=       | the record, sign-extended (0xff -> -1)                        | the constant                |
+|     11 | u32  | =raw_object=  | run-time object pointer, residue                              | residue                     |
+
+Record 0xff (=LF_QBN_REF_NONE=) means "no record": as an item or person argument "none" (a =give pc= slot, "the player" for =get item=); as the first argument "always", i.e. the action runs at quest start-up.  Record 0xfe (=LF_QBN_REF_END=) ends a variable-length state list (=when=, =clear=, =start task=, =pick one of=).  =LfQbnArg.kind= is decided by the pointer alone; a pointer with bits above the section byte or naming a section no argument may name decodes as =LF_QBN_ARG_INVALID= (never in the shipped data).
+
+By convention the first argument is the state that owns the record: for a condition opcode (=clicked npc=, =killed=, =when=, =pc at= ...) the state it sets when the condition holds, for an effect opcode (=place foe=, =log=, =give pc= ...) the state that triggers it.  Grouping records by their first argument gives Template's =_task_ task:= blocks.
+
+* Opcode table
+
+=lf_qbn_opcode_lookup()= returns the row as an =LfQbnOpcodeInfo=; =LfQbnOpcode= names the values.  "Arguments" lists kind and role per slot; every opcode takes exactly that many arguments except =clear= (2-5).  Records are the counts in the shipped data.  Arguments are in file order, which is not always the order the script keyword prints them (=create foe= stores minutes, percent, count; the script reads "every M minutes C times with P% success").
+
+| Op | Name | Arguments (kind:role) | Template keyword | DFU action | Records |
+|----+------+-----------------------+------------------+------------+---------|
+| 0x00 | =place-item= | state:task item:item place:place | =place item ITEM at PLACE= | =PlaceItem= | 72 |
+| 0x01 | =toting-item-and-clicked-npc= | state:task item:item person:person | =toting ITEM and PERSON clicked= | =TotingItemAndClickedNpc= | 206 |
+| 0x02 | =killed-foe= | state:task foe:foe const:count | =killed N FOE= | =KilledFoe= | 191 |
+| 0x03 | =clicked-item= | state:task item:item | =clicked item ITEM= | =ClickedItem= | 56 |
+| 0x04 | =give-pc= | state:task item:item item:item item:item item:item | =give pc ITEM= | =GivePc= | 211 |
+| 0x05 | =dropped-item-at-place= | state:task item:item place:place | =dropped ITEM at PLACE= | =DroppedItemAtPlace= | 8 |
+| 0x06 | =end-quest= | state:task | =end quest= | =EndQuest= | 492 |
+| 0x07 | =clear= | state:task state:state state:state state:state state:state (2-5 args) | =clear STATE...= | =ClearTask= | 172 |
+| 0x08 | =start-quest= | state:task const:quest const:quest | =start quest N N= | =StartQuest= | 30 |
+| 0x09 | =create-foe= | state:task foe:foe const:minutes const:percent const:count | =create foe FOE every N minutes N times with N% success= | =CreateFoe= | 207 |
+| 0x0a | =add-dialog= | state:task place:place person:person item:item | =add dialog for location PLACE person PERSON item ITEM= | =AddDialog= | 51 |
+| 0x0b | =dialog-link= | state:task place:place person:person item:item | =dialog link for location PLACE person PERSON item ITEM= | =DialogLink= | 94 |
+| 0x0c | =start-timer= | state:task clock:clock | =start timer CLOCK= | =StartStopTimer= | 353 |
+| 0x0d | =stop-timer= | state:task clock:clock | =stop timer CLOCK= | =StartStopTimer= | 9 |
+| 0x11 | =place-unknown= | state:task place:place const:value const:minutes | - (effect undetermined) | - | 2 |
+| 0x13 | =reveal= | state:task place:place | =reveal PLACE= | =RevealLocation= | 152 |
+| 0x15 | =injured-foe= | state:task foe:foe | =injured FOE= | =InjuredFoe= | 152 |
+| 0x16 | =place-foe= | state:task foe:foe place:place | =place foe FOE at PLACE= | =PlaceFoe= | 203 |
+| 0x17 | =log= | state:task const:message const:step | =log N step N= | =LogMessage= | 321 |
+| 0x18 | =remove-log-step= | state:task const:step | =remove log step N= | =RemoveLogMessage= | 5 |
+| 0x1a | =get-item= | state:task item:item person:person | =get item ITEM= | =GetItem= | 175 |
+| 0x1b | =reveal-location= | state:task place:place const:region const:location | =reveal PLACE in province N at N= | =RevealLocation= | 16 |
+| 0x1c | =clicked-npc= | state:task person:person | =clicked npc PERSON= | =ClickedNpc= | 211 |
+| 0x1d | =prompt= | state:task state:yes state:no const:message | =prompt N yes TASK no TASK= | =Prompt= | 75 |
+| 0x1e | =place-npc= | state:task person:person place:place | =place npc PERSON at PLACE= | =PlaceNpc= | 88 |
+| 0x1f | =daily-from= | state:task const:from const:to | =daily from HH:MM to HH:MM= | =DailyFrom= | 21 |
+| 0x22 | =pick-one-of= | state:task state:state state:state state:state state:state | =pick one of TASK...= | =PickOneOf= | 78 |
+| 0x23 | =start-task= | state:task state:state state:state state:state state:state | =start task TASK= | =StartTask= | 10 |
+| 0x24 | =take-item= | state:task item:item | =take ITEM from pc= | =TakeItem= | 11 |
+| 0x25 | =repute-exceeds= | state:task state:do person:person const:amount | =repute with PERSON exceeds N do TASK= | =ReputeExceedsDo= | 39 |
+| 0x26 | =rumor-mill= | state:task const:message | =rumor mill N= | =RumorMill= | 5 |
+| 0x27 | =give-item-to-foe= | state:task item:item foe:foe | =give item ITEM to FOE= | =GiveItem= | 56 |
+| 0x2b | =pc-at= | state:task state:set place:place | =pc at PLACE set TASK= | =PcAt= | 73 |
+| 0x2c | =destroy-npc= | state:task person:person | =destroy PERSON= | =DestroyNpc= | 3 |
+| 0x2e | =hide-npc= | state:task person:person | =hide npc PERSON= | =HideNpc= | 63 |
+| 0x30 | =restore-npc= | state:task person:person | =restore PERSON= | =RestoreNpc= | 2 |
+| 0x31 | =cure-disease= | state:task const:disease | =cure DISEASE= | =CurePcDisease= | 2 |
+| 0x32 | =play-video= | state:task const:video | =play video N= | =PlayVideo= | 10 |
+| 0x33 | =say= | state:task | =say N= | =Say= | 449 |
+| 0x34 | =when-and= | state:task state:state state:state state:state state:state | =when TASK and [not] TASK...= | =WhenTask= | 491 |
+| 0x35 | =when-or= | state:task state:state state:state state:state state:state | =when TASK or TASK...= | =WhenTask= | 32 |
+| 0x36 | =make-permanent= | state:task item:item | =make ITEM permanent= | =MakePermanent= | 100 |
+| 0x37 | =add-face= | state:task person:person | =add PERSON face= | =AddFace= | 21 |
+| 0x38 | =drop-face= | state:task person:person | =drop PERSON face= | =DropFace= | 20 |
+| 0x39 | =item-used-do= | state:task state:do item:item | =ITEM used do TASK= | =ItemUsedDo= | 55 |
+| 0x3a | =cure-vampirism= | state:task | =cure vampirism= | =CurePcDisease= | 2 |
+| 0x3b | =cure-lycanthropy= | state:task | =cure lycanthropy= | =CurePcDisease= | 2 |
+| 0x3c | =play-sound-once= | state:task const:sound | - | - | 1 |
+| 0x3d | =change-repute= | state:task person:person const:amount | =change repute with PERSON by N= | =ChangeReputeWith= | 200 |
+| 0x3f | =add-foe-face= | state:task foe:foe | =add foe FOE face= | =AddFace= | 2 |
+| 0x40 | =drop-foe-face= | state:task foe:foe | =drop foe FOE face= | =DropFace= | 1 |
+| 0x41 | =legal-repute= | state:task const:amount | =legal repute N= | =LegalRepute= | 13 |
+| 0x44 | =restrain-foe= | state:task foe:foe state:state | =restrain foe FOE= | =RestrainFoe= | 33 |
+| 0x45 | =cast-spell-on-foe= | state:task foe:foe const:spell | =cast SPELL spell on FOE= | =CastSpellOnFoe= | 31 |
+| 0x46 | =have-item= | state:task state:set item:item item:item item:item | =have ITEM set TASK= | =HaveItem= | 33 |
+| 0x47 | =clicked-npc-gold= | state:task state:otherwise const:gold person:person | =clicked PERSON and at least N gold otherwise do TASK= | =ClickedNpc= | 7 |
+| 0x48 | =make-pc-ill= | state:task const:disease | =make pc ill with DISEASE= | =MakePcDiseased= | 4 |
+| 0x49 | =cast-spell-do= | state:task state:do const:spell | =cast SPELL spell do TASK= | =CastSpellDo= | 3 |
+| 0x4c | =give-pc-notify= | state:task item:item | =give pc ITEM notify N= | =GivePc= | 53 |
+| 0x4d | =level-completed= | state:task const:level | =level N completed= | =LevelCompleted= | 12 |
+| 0x4e | =when-npc-available= | state:task const:npc | =when NPC is available= | =WhenNpcIsAvailable= | 8 |
+| 0x4f | =when-repute-with= | state:task const:npc const:amount | =when repute with NPC is at least N= | =WhenReputeWith= | 8 |
+| 0x51 | =create-npc= | state:task place:place person:person | =create npc PERSON / create npc at PLACE= | =CreateNpc= | 74 |
+| 0x52 | =mute-npc= | state:task person:person | =mute npc PERSON= | =MuteNpc= | 11 |
+| 0x53 | =transfer-pc= | state:task place:place const:region const:location | =transfer pc inside PLACE marker N= | =TeleportPc= | 2 |
+| 0x54 | =play-sound= | state:task const:sound const:minutes const:percent | =play sound SOUND every N minutes N times= | =PlaySound= | 1 |
+| 0x55 | =add-as-questor= | state:task person:person | =add PERSON as questor= | =AddAsQuestor= | 21 |
+| 0x56 | =drop-as-questor= | state:task person:person | =drop PERSON as questor= | =DropAsQuestor= | 34 |
+| 0x57 | =send-foe= | state:task foe:foe const:minutes const:percent const:count | =send FOE every N minutes N times with N% success= | =CreateFoe= | 6 |
+
+Mapping evidence: for each opcode the per-quest record count was compared with the per-quest count of each script keyword in the matching decompiled script; every mapping above is the best match (for most opcodes an exact match in nearly every quest) and was then confirmed on individual records.  Daggerfall Unity has edited some scripts (added tasks, removed broken actions), which accounts for the remaining differences.
+
+* Open questions
+
+- *0x11 =place-unknown=* (2 records, A0C10Y05 and B0C00Y13): a start-up record with a place and two constants (100 and a duration in minutes, 1440 or 27000).  Template cannot decompile it and Daggerfall Unity removed it from both scripts ("not defined and not needed").
+- *0x3c =play-sound-once=* (1 record, B0B71Y03): UESP documents it as "play sound"; Template prints it as =_0x3c_ 19= and Daggerfall Unity has no keyword for it.
+- *Clock links*: =link1= / =link2= hold small numbers (0-3, 26, 449, ...) for travel clocks and residue for fixed and random clocks.  Daggerfall Unity computes travel time from the quest's first place instead.
+- *Place =unknown=* (bytes 10-11) and the *person locality value 0x8c*.
+
+The reader reports none of these as anomalies: they decode, only their effect is open.
+
+* Anomalies
+
+Structurally valid input that departs from this page loads and is reported by =lf_qbn_file_get_anomalies()= as ="category: detail"= strings:
+
+| Category                 | Meaning                                                              |
+|--------------------------+----------------------------------------------------------------------|
+| =unknown-opcode=         | an opcode not in the table                                           |
+| =argument-count=         | =n_args= outside the opcode's range                                  |
+| =argument-kind=          | an invalid argument, or one of a different kind than the table's     |
+| =inconsistent-reference= | a reference whose section word or value disagrees with its pointer   |
+| =dangling-reference=     | a reference (or symbol) past the end of its section                  |
+| =record-index=           | a record whose =index= is not its position                          |
+| =reserved-nonzero=       | a field documented as always 0 is not                                |
+| =unparsed-bytes=         | bytes no section covers                                              |
+| =symbol-hash=            | a symbol whose name does not hash to its record                      |
+
+The shipped data produces none.  Errors (=LF_ERROR_INVALID_DATA=): a truncated header, a section outside the file, overlapping sections, a non-empty unused section, =n_args= of 0 or more than 5, a symbol table outside the file or without its terminator.
+
+* API
+
+#+begin_src c
+g_autoptr(LfQbnFile) qbn = lf_qbn_file_new_from_file("ARENA2/A0C00Y00.QBN", &error);
+guint i;
+
+for (i = 0; i < lf_qbn_file_get_section_count(qbn, LF_QBN_SECTION_ACTION); i++) {
+	const LfQbnAction *a = lf_qbn_file_get_action(qbn, i);
+	LfQbnOpcodeInfo info;
+
+	if (lf_qbn_opcode_lookup(a->opcode, &info))
+		g_print("%s (%s)\n", info.name, info.keyword);
+}
+#+end_src
+
+- Records: =lf_qbn_file_get_item/person/place/clock/foe/state/action/symbol()= (=transfer none=, =NULL= past the end), =lf_qbn_file_get_section_count/offset()=.
+- Names: =lf_qbn_file_get_record_hash()=, =lf_qbn_file_find_hash()=, =lf_qbn_file_get_symbol_name()= (symbol table only), =lf_qbn_hash_symbol()=.  Files without a symbol table get names from their QRC: =lf_qrc_file_get_variables()= lists the =_name_= macros of a message, whose hashes match the records they stand for (=lf-dump= does this).
+- Diagnostics: =lf_qbn_file_get_unparsed_bytes()=, =lf_qbn_file_get_anomalies()=.
+
+* lf-dump
+
+#+begin_src sh
+lf-dump qbn ARENA2/A0C00Y00.QBN          # every record, names from symbols or the QRC
+lf-dump qbn ARENA2/A0C00Y00.QBN --text   # ... plus the QRC messages
+lf-dump qbn --stats ARENA2               # decode all quests, count everything, list unknowns
+lf-dump qrc ARENA2/A0C00Y00.QRC          # the messages of one QRC
+#+end_src
+
+=--stats= prints records per section, actions per opcode (with the script keyword), arguments per kind, how many hashed records got a name, message reference resolution, QRC totals and token counts, anomalies by category with the first details, and a final =UNKNOWN:= line.  It exits with status 2 unless every file decodes with no unknown and every message reference resolves.  Against the shipped data:
+
+#+begin_example
+QBN files: 232 decoded, 0 failed (7 with debug symbols, 5 without a QRC)
+arguments per kind: invalid 0, item 1880, person 1320, place 835, clock 362, foe 882, state 9156, constant 2048
+names recovered (symbol table or QRC macros): 1446 of 4521 hashed records
+message references: 1444, missing from the QRC: 0
+QRC files: 229 decoded, 0 failed; 3359 messages, 33 duplicate ids, 1 slack bytes, 0 untokenizable messages
+UNKNOWN: opcodes 0, argument kinds 0, unparsed bytes 0, other anomalies 0, QRC other tokens 0
+#+end_example
+
+* Tests
+
+- =tests/test-formats-qbn.c= (hermetic): an invented quest from =tests/fixtures/lf-test-qbn.c= covering every section, both reference sentinels, negation, constants, residue slots and the symbol table; each anomaly category; each load error and every truncation; the opcode table against =LfQbnOpcode=; the hash.
+- =tests/arena2/test-arena2-data.c= =/arena2/quests= (=make test-arena2=): the success bar above on the real data.

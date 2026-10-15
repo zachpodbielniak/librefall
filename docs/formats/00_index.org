@@ -14,5 +14,7 @@
 - [[file:fnt.org][fnt.org]]: FONT000?.FNT bitmap fonts
 - [[file:text-rsc.org][text-rsc.org]]: TEXT.RSC text resources and tokens
 - [[file:flats.org][flats.org]]: FLATS.CFG flat definitions
+- [[file:qbn.org][qbn.org]]: *.QBN compiled quest logic (sections, records, the action opcode table)
+- [[file:qrc.org][qrc.org]]: *.QRC compiled quest text
 
 More pages are added as each reader lands (milestone 1, phase 2).

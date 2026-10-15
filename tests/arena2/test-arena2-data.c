@@ -1236,6 +1236,113 @@ test_ui_classic_skin(void)
 	}
 }
 
+/* --- quests (QBN logic, QRC text) --- */
+
+/* the QRC message ids an action names: its message field and "message" constants */
+static void
+check_action_messages(
+	const gchar       *name,
+	LfQrcFile         *qrc,
+	const LfQbnAction *action
+){
+	LfQbnOpcodeInfo info;
+	guint k;
+
+	if (action->message != LF_QBN_NO_MESSAGE && lf_qrc_file_find_record(qrc, action->message) < 0)
+		g_error("%s: action names missing message %u", name, action->message);
+	g_assert_true(lf_qbn_opcode_lookup(action->opcode, &info));
+	for (k = 0; k < action->n_args; k++) {
+		if (g_strcmp0(info.roles[k], "message") == 0 &&
+		    lf_qrc_file_find_record(qrc, (guint)action->args[k].value) < 0)
+			g_error("%s: %s names missing message %d", name, info.name, action->args[k].value);
+	}
+}
+
+/*
+ * test_quests:
+ * Every QBN decodes with no anomaly at all (every opcode in the table,
+ * every argument of the expected kind, every reference in range, no
+ * unparsed byte, symbol tables hashing to their records); every QRC
+ * decodes and tokenizes without unknown codes; every message a quest
+ * names exists in its QRC.  The UQ.1 success bar.
+ */
+static void
+test_quests(void)
+{
+	g_autoptr(GPtrArray) qbns = NULL;
+	g_autoptr(GPtrArray) qrcs = NULL;
+	guint64 actions;
+	guint with_qrc;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+
+	qbns = list_files("*.QBN");
+	g_assert_cmpuint(qbns->len, >=, 200);
+	actions = 0;
+	with_qrc = 0;
+	for (i = 0; i < qbns->len; i++) {
+		const gchar *name;
+		g_autofree gchar *path = NULL;
+		g_autofree gchar *stem = NULL;
+		g_autofree gchar *qrc_name = NULL;
+		g_autofree gchar *qrc_path = NULL;
+		g_autoptr(LfQbnFile) qbn = NULL;
+		g_autoptr(LfQrcFile) qrc = NULL;
+		g_autoptr(GError) error = NULL;
+		const gchar * const *anomalies;
+		guint a;
+
+		name = (const gchar *)g_ptr_array_index(qbns, i);
+		path = g_build_filename(arena2, name, NULL);
+		qbn = lf_qbn_file_new_from_file(path, &error);
+		g_assert_no_error(error);
+		anomalies = lf_qbn_file_get_anomalies(qbn);
+		if (anomalies[0] != NULL)
+			g_error("%s: %s", name, anomalies[0]);
+		g_assert_cmpuint(lf_qbn_file_get_unparsed_bytes(qbn), ==, 0);
+		actions += lf_qbn_file_get_section_count(qbn, LF_QBN_SECTION_ACTION);
+
+		stem = g_strndup(name, strlen(name) - 4);
+		qrc_name = g_strconcat(stem, ".QRC", NULL);
+		qrc_path = lf_fs_find_child_ci(arena2, qrc_name);
+		if (qrc_path == NULL)
+			continue;
+		qrc = lf_qrc_file_new_from_file(qrc_path, &error);
+		g_assert_no_error(error);
+		with_qrc++;
+		for (a = 0; a < lf_qbn_file_get_section_count(qbn, LF_QBN_SECTION_ACTION); a++)
+			check_action_messages(name, qrc, lf_qbn_file_get_action(qbn, a));
+	}
+	g_test_message("%u QBN files, %" G_GUINT64_FORMAT " actions, %u with a QRC",
+	               qbns->len, actions, with_qrc);
+
+	qrcs = list_files("*.QRC");
+	g_assert_cmpuint(qrcs->len, >=, 200);
+	for (i = 0; i < qrcs->len; i++) {
+		g_autofree gchar *path = NULL;
+		g_autoptr(LfQrcFile) qrc = NULL;
+		g_autoptr(GError) error = NULL;
+		guint m;
+
+		path = g_build_filename(arena2, (const gchar *)g_ptr_array_index(qrcs, i), NULL);
+		qrc = lf_qrc_file_new_from_file(path, &error);
+		g_assert_no_error(error);
+		g_assert_cmpuint(lf_qrc_file_get_record_count(qrc), >, 0);
+		for (m = 0; m < lf_qrc_file_get_record_count(qrc); m++) {
+			g_autoptr(GPtrArray) tokens = NULL;
+			guint t;
+
+			tokens = lf_qrc_file_get_tokens(qrc, m, &error);
+			g_assert_no_error(error);
+			for (t = 0; t < tokens->len; t++)
+				g_assert_cmpint(((const LfTextToken *)g_ptr_array_index(tokens, t))->type, !=,
+				                LF_TEXT_TOKEN_OTHER);
+		}
+	}
+}
+
 gint
 main(
 	gint    argc,
@@ -1272,6 +1379,7 @@ main(
 	g_test_add_func("/arena2/binary/views", test_binary_views);
 	g_test_add_func("/arena2/session/new-game", test_session_new_game);
 	g_test_add_func("/arena2/ui/classic-skin", test_ui_classic_skin);
+	g_test_add_func("/arena2/quests", test_quests);
 
 	return g_test_run();
 }
