@@ -44,8 +44,10 @@ lf_td_quad_model(
 
 /*
  * lf_td_make_arena2:
- * Creates <root>/ARENA2 with ART_PAL.COL, TEXTURE.210 (4 records of 8x4)
- * and ARCH3D.BSA holding model 1000 (a quad using TEXTURE.210 record 1).
+ * Creates <root>/ARENA2 with ART_PAL.COL, TEXTURE.210 (4 records of 8x4),
+ * TEXTURE.302 (56 ground tiles of 4x4), TEXTURE.504 (4 nature flats of
+ * 8x16) and ARCH3D.BSA holding model 1000 (a quad using TEXTURE.210
+ * record 1).
  * Returns the ARENA2 path; free with g_free().
  */
 gchar *

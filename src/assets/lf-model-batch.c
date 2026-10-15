@@ -13,6 +13,7 @@
 #include "librefall.h"
 
 #include <libregnum.h>
+#include <string.h>
 
 typedef struct {
 	guint archive;
@@ -27,6 +28,12 @@ struct _LfModelBatch {
 	GHashTable     *materials;   /* guint key (archive << 8 | record) -> material id + 1 */
 	GArray         *keys;        /* MaterialKey, indexed by material id */
 	guint           triangles;
+	gboolean        climate_apply;
+	LfClimateBase   climate_base;
+	LfClimateSeason climate_season;
+	gboolean        dungeon;
+	gint            dungeon_table[LF_DUNGEON_TEXTURE_TABLE_LENGTH];
+	gint            dungeon_climate_offset;
 };
 
 G_DEFINE_FINAL_TYPE(LfModelBatch, lf_model_batch, G_TYPE_OBJECT)
@@ -72,6 +79,9 @@ lf_model_batch_init(LfModelBatch *self)
 	self->materials = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->keys = g_array_new(FALSE, FALSE, sizeof(MaterialKey));
 	self->triangles = 0;
+	self->climate_apply = FALSE;
+	self->climate_base = LF_CLIMATE_BASE_TEMPERATE;
+	self->climate_season = LF_CLIMATE_SEASON_SUMMER;
 }
 
 LfModelBatch *
@@ -84,6 +94,75 @@ lf_model_batch_new(LfAssets *assets)
 	self = (LfModelBatch *)g_object_new(LF_TYPE_MODEL_BATCH, NULL);
 	self->assets = (LfAssets *)g_object_ref(assets);
 	return self;
+}
+
+void
+lf_model_batch_set_climate(
+	LfModelBatch    *self,
+	gboolean         apply,
+	LfClimateBase    base,
+	LfClimateSeason  season
+){
+	g_return_if_fail(LF_IS_MODEL_BATCH(self));
+
+	self->climate_apply = apply;
+	self->climate_base = base;
+	self->climate_season = season;
+}
+
+void
+lf_model_batch_set_dungeon_textures(
+	LfModelBatch *self,
+	const gint   *table,
+	gint          climate_offset
+){
+	g_return_if_fail(LF_IS_MODEL_BATCH(self));
+
+	self->dungeon = table != NULL;
+	if (table != NULL)
+		memcpy(self->dungeon_table, table, sizeof(self->dungeon_table));
+	self->dungeon_climate_offset = climate_offset;
+}
+
+/* DFU DungeonTextureTables.ApplyTextureTable */
+static guint
+dungeon_archive(
+	LfModelBatch *self,
+	guint         archive
+){
+	switch (archive) {
+	case 74:
+		return archive + (guint)self->dungeon_climate_offset;
+	case 119:
+		return (guint)self->dungeon_table[0];
+	case 120:
+		return (guint)self->dungeon_table[1];
+	case 122:
+		return (guint)self->dungeon_table[2];
+	case 123:
+		return (guint)self->dungeon_table[3];
+	case 124:
+		return (guint)self->dungeon_table[4];
+	case 168:
+		return (guint)self->dungeon_table[5];
+	default:
+		return archive;
+	}
+}
+
+/* the archive actually drawn for a referenced texture */
+static guint
+drawn_archive(
+	LfModelBatch *self,
+	guint         archive,
+	guint         record
+){
+	if (self->dungeon)
+		return dungeon_archive(self, archive);
+	if (!self->climate_apply)
+		return archive;
+	return (guint)lf_climate_apply((gint)archive, (gint)record,
+	                               self->climate_base, self->climate_season);
 }
 
 /* stable material id for a texture, assigned in order of first use */
@@ -177,7 +256,9 @@ lf_model_batch_add_mesh(
 
 		if (!lrg_static_batch_add_mesh(self->batch, positions, normals, texcoords, NULL,
 		                               n_points, indices, n_indices, transform,
-		                               material_for(self, archive, record), layer, error))
+		                               material_for(self, drawn_archive(self, archive, record),
+		                                            record),
+		                               layer, error))
 			return FALSE;
 		self->triangles += n_indices / 3;
 	}

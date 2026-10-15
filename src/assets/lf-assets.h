@@ -123,6 +123,32 @@ lf_assets_get_texture_size(
 );
 
 /**
+ * lf_assets_get_billboard_size:
+ * @self: an #LfAssets
+ * @archive: TEXTURE archive number
+ * @record: record index
+ * @width: (out): width in engine units
+ * @height: (out): height in engine units
+ * @error: return location for a #GError
+ *
+ * The world size of a billboard ("flat"): the record size grown by its
+ * stored scale, size + (gint)(size * scale / 256) texels, at
+ * %LF_WORLD_SCALE units per texel (Daggerfall Unity
+ * MeshReader.GetScaledBillboardSize).
+ *
+ * Returns: %TRUE on success
+ */
+gboolean
+lf_assets_get_billboard_size(
+	LfAssets  *self,
+	guint      archive,
+	guint      record,
+	gfloat    *width,
+	gfloat    *height,
+	GError   **error
+);
+
+/**
  * lf_assets_load_texture_image:
  * @self: an #LfAssets
  * @archive: TEXTURE archive number

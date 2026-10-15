@@ -174,6 +174,17 @@ lf_td_make_arena2(const gchar *root)
 	write_bytes(arena2, "ART_PAL.COL", palette);
 	write_bytes(arena2, "TEXTURE.210", texture);
 	write_bytes(arena2, "ARCH3D.BSA", arch3d);
+
+	/* ground (temperate) and nature (temperate woodland) archives */
+	{
+		g_autoptr(GBytes) ground = NULL;
+		g_autoptr(GBytes) nature = NULL;
+
+		ground = lf_td_texture_archive(56, 4, 4);
+		nature = lf_td_texture_archive(4, 8, 16);
+		write_bytes(arena2, "TEXTURE.302", ground);
+		write_bytes(arena2, "TEXTURE.504", nature);
+	}
 	return arena2;
 }
 

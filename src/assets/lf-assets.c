@@ -178,6 +178,41 @@ lf_assets_get_texture_size(
 	return TRUE;
 }
 
+gboolean
+lf_assets_get_billboard_size(
+	LfAssets  *self,
+	guint      archive,
+	guint      record,
+	gfloat    *width,
+	gfloat    *height,
+	GError   **error
+){
+	LfTextureFile *file;
+	guint w;
+	guint h;
+	gint sx;
+	gint sy;
+	gint grown_w;
+	gint grown_h;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), FALSE);
+	g_return_val_if_fail(width != NULL && height != NULL, FALSE);
+
+	if (!lf_assets_get_texture_size(self, archive, record, &w, &h, error))
+		return FALSE;
+
+	file = lf_assets_get_texture_file(self, archive, NULL);
+	lf_texture_file_get_scale(file, record, &sx, &sy);
+
+	/* DFU truncates the change to an int before adding it */
+	grown_w = (gint)w + (gint)((gfloat)w * ((gfloat)sx / 256.0f));
+	grown_h = (gint)h + (gint)((gfloat)h * ((gfloat)sy / 256.0f));
+
+	*width = (gfloat)MAX(grown_w, 1) * LF_WORLD_SCALE;
+	*height = (gfloat)MAX(grown_h, 1) * LF_WORLD_SCALE;
+	return TRUE;
+}
+
 /*
  * decode_original:
  * Decodes a frame from the game data through ART_PAL.COL.  Model

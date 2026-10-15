@@ -88,6 +88,15 @@ rotation_axis(
 }
 
 void
+lf_transform_rotation(
+	guint        axis,
+	gfloat       degrees,
+	LfTransform *out
+){
+	rotation_axis(axis, degrees, out);
+}
+
+void
 lf_transform_unity_trs(
 	const gfloat *position,
 	const gfloat *euler_degrees,

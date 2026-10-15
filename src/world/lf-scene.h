@@ -1,0 +1,271 @@
+/*
+ * lf-scene.h - a built area: batched models, billboards and markers
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_SCENE_H
+#define LF_SCENE_H
+
+#include <glib-object.h>
+#include "lf-types.h"
+#include "assets/lf-assets.h"
+#include "assets/lf-model-batch.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LF_SCENE_FLAT_FPS:
+ *
+ * Animation rate of billboard flats, frames per second (as Daggerfall
+ * Unity's Billboard component).
+ */
+#define LF_SCENE_FLAT_FPS (5.0f)
+
+/**
+ * LfSceneMarker:
+ * @LF_SCENE_MARKER_START: a place the player may start or arrive
+ * @LF_SCENE_MARKER_ENTER: an entrance into this area (e.g. dungeon exit door)
+ * @LF_SCENE_MARKER_LIGHT: a light source
+ *
+ * Kinds of positions a builder records besides geometry.
+ */
+typedef enum {
+	LF_SCENE_MARKER_START,
+	LF_SCENE_MARKER_ENTER,
+	LF_SCENE_MARKER_LIGHT
+} LfSceneMarker;
+
+GType lf_scene_marker_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SCENE_MARKER (lf_scene_marker_get_type())
+
+#define LF_TYPE_SCENE (lf_scene_get_type())
+
+G_DECLARE_FINAL_TYPE(LfScene, lf_scene, LF, SCENE, GObject)
+
+/**
+ * LfScene:
+ *
+ * Everything drawn for one area (a city, a dungeon, an interior): an
+ * #LfModelBatch for static models and ground, a libregnum billboard
+ * batch for flats (trees, lamps, NPCs, animals) with frame animation,
+ * and markers such as start positions.
+ *
+ * Builders fill a scene headlessly; lf_scene_upload() then needs a
+ * graphics context.  Flats go through the %LF_HOOK_SPAWN_FLAT
+ * transform hook (fields "archive", "record", "x", "y", "z"; a handler
+ * may change them or set the boolean "skip").
+ */
+
+/**
+ * lf_scene_new:
+ * @assets: the asset store
+ * @hooks: (nullable): bus for %LF_HOOK_SPAWN_FLAT
+ *
+ * Returns: (transfer full): an empty scene
+ */
+LfScene *
+lf_scene_new(
+	LfAssets  *assets,
+	LfHookBus *hooks
+);
+
+/**
+ * lf_scene_get_assets:
+ * @self: an #LfScene
+ *
+ * Returns: (transfer none): the asset store
+ */
+LfAssets *
+lf_scene_get_assets(LfScene *self);
+
+/**
+ * lf_scene_get_models:
+ * @self: an #LfScene
+ *
+ * Returns: (transfer none): the model batch builders add to
+ */
+LfModelBatch *
+lf_scene_get_models(LfScene *self);
+
+/**
+ * lf_scene_add_flat:
+ * @self: an #LfScene
+ * @archive: TEXTURE archive of the billboard
+ * @record: record in the archive
+ * @position: (array fixed-size=3): engine position of the flat's base
+ * @error: return location for a #GError
+ *
+ * Adds an upright, animated billboard sized from its texture record
+ * (lf_assets_get_billboard_size()).
+ *
+ * Returns: %TRUE when added (or deliberately skipped by a hook)
+ */
+gboolean
+lf_scene_add_flat(
+	LfScene       *self,
+	guint          archive,
+	guint          record,
+	const gfloat  *position,
+	GError       **error
+);
+
+/**
+ * lf_scene_add_flat_centered:
+ * @self: an #LfScene
+ * @archive: TEXTURE archive of the billboard
+ * @record: record in the archive
+ * @position: (array fixed-size=3): engine position of the flat's centre
+ * @error: return location for a #GError
+ *
+ * As lf_scene_add_flat() for data that positions flats by their centre
+ * (dungeon RDB blocks).
+ *
+ * Returns: %TRUE when added (or skipped by a hook)
+ */
+gboolean
+lf_scene_add_flat_centered(
+	LfScene       *self,
+	guint          archive,
+	guint          record,
+	const gfloat  *position,
+	GError       **error
+);
+
+/**
+ * lf_scene_get_flat_count:
+ * @self: an #LfScene
+ *
+ * Returns: the number of billboards
+ */
+guint
+lf_scene_get_flat_count(LfScene *self);
+
+/**
+ * lf_scene_get_flat:
+ * @self: an #LfScene
+ * @index: a flat index
+ * @archive: (out) (optional): texture archive
+ * @record: (out) (optional): texture record
+ * @position: (out caller-allocates) (array fixed-size=3) (optional): base
+ *   position
+ *
+ * Returns: %TRUE when @index exists
+ */
+gboolean
+lf_scene_get_flat(
+	LfScene *self,
+	guint    index,
+	guint   *archive,
+	guint   *record,
+	gfloat  *position
+);
+
+/**
+ * lf_scene_add_marker:
+ * @self: an #LfScene
+ * @kind: what the marker is
+ * @position: (array fixed-size=3): engine position
+ */
+void
+lf_scene_add_marker(
+	LfScene       *self,
+	LfSceneMarker  kind,
+	const gfloat  *position
+);
+
+/**
+ * lf_scene_get_marker_count:
+ * @self: an #LfScene
+ * @kind: a marker kind
+ *
+ * Returns: markers of @kind
+ */
+guint
+lf_scene_get_marker_count(
+	LfScene       *self,
+	LfSceneMarker  kind
+);
+
+/**
+ * lf_scene_get_marker:
+ * @self: an #LfScene
+ * @kind: a marker kind
+ * @index: index among markers of @kind
+ * @position: (out caller-allocates) (array fixed-size=3): the position
+ *
+ * Returns: %TRUE when the marker exists
+ */
+gboolean
+lf_scene_get_marker(
+	LfScene       *self,
+	LfSceneMarker  kind,
+	guint          index,
+	gfloat        *position
+);
+
+/**
+ * lf_scene_get_bounds:
+ * @self: an #LfScene
+ * @min: (out caller-allocates) (array fixed-size=3): minimum corner
+ * @max: (out caller-allocates) (array fixed-size=3): maximum corner
+ *
+ * Bounds of every model chunk and flat base.  Empty scenes give zeros.
+ */
+void
+lf_scene_get_bounds(
+	LfScene *self,
+	gfloat  *min,
+	gfloat  *max
+);
+
+/**
+ * lf_scene_update:
+ * @self: an #LfScene
+ * @delta: seconds since the last update
+ *
+ * Advances flat animations at %LF_SCENE_FLAT_FPS.
+ */
+void
+lf_scene_update(
+	LfScene *self,
+	gfloat   delta
+);
+
+/**
+ * lf_scene_upload:
+ * @self: an #LfScene
+ * @error: return location for a #GError
+ *
+ * Uploads geometry and every billboard frame texture.  Missing
+ * billboard textures are warnings; the flat is hidden.
+ *
+ * Returns: %TRUE when the model geometry uploaded
+ */
+gboolean
+lf_scene_upload(
+	LfScene  *self,
+	GError  **error
+);
+
+/**
+ * lf_scene_draw:
+ * @self: an #LfScene
+ * @camera_position: (array fixed-size=3): eye position for billboards
+ *
+ * Draws models then billboards inside the active 3D camera.
+ */
+void
+lf_scene_draw(
+	LfScene      *self,
+	const gfloat *camera_position
+);
+
+G_END_DECLS
+
+#endif /* LF_SCENE_H */

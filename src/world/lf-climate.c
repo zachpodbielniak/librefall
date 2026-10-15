@@ -200,6 +200,50 @@ texture_info(gint archive)
 	return ci;
 }
 
+LfClimateBase
+lf_climate_base_from_offset(gint offset)
+{
+	switch (offset) {
+	case 0:
+		return LF_CLIMATE_BASE_DESERT;
+	case 100:
+		return LF_CLIMATE_BASE_MOUNTAIN;
+	case 400:
+		return LF_CLIMATE_BASE_SWAMP;
+	case 300:
+	default:
+		return LF_CLIMATE_BASE_TEMPERATE;
+	}
+}
+
+LfClimateNature
+lf_climate_nature_from_archive(gint archive)
+{
+	switch (archive) {
+	case 500:
+		return LF_CLIMATE_NATURE_RAIN_FOREST;
+	case 501:
+		return LF_CLIMATE_NATURE_SUB_TROPICAL;
+	case 502:
+		return LF_CLIMATE_NATURE_SWAMP;
+	case 503:
+		return LF_CLIMATE_NATURE_DESERT;
+	case 506:
+	case 507:
+		return LF_CLIMATE_NATURE_WOODLAND_HILLS;
+	case 508:
+	case 509:
+		return LF_CLIMATE_NATURE_HAUNTED_WOODLANDS;
+	case 510:
+	case 511:
+		return LF_CLIMATE_NATURE_MOUNTAINS;
+	case 504:
+	case 505:
+	default:
+		return LF_CLIMATE_NATURE_TEMPERATE_WOODLAND;
+	}
+}
+
 gint
 lf_climate_apply(
 	gint            archive,

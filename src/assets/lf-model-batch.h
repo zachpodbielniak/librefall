@@ -17,6 +17,7 @@
 #include "lf-types.h"
 #include "assets/lf-assets.h"
 #include "formats/lf-mesh.h"
+#include "world/lf-climate.h"
 
 G_BEGIN_DECLS
 
@@ -47,6 +48,50 @@ G_DECLARE_FINAL_TYPE(LfModelBatch, lf_model_batch, LF, MODEL_BATCH, GObject)
  */
 LfModelBatch *
 lf_model_batch_new(LfAssets *assets);
+
+/**
+ * lf_model_batch_set_climate:
+ * @self: an #LfModelBatch
+ * @apply: whether to swap textures for climate and season
+ * @base: the location's climate
+ * @season: the season
+ *
+ * Applies to models added afterwards.  UVs are still normalized with
+ * the referenced texture's size; only the texture drawn changes (see
+ * lf_climate_apply()).  Off by default.
+ */
+void
+lf_model_batch_set_climate(
+	LfModelBatch    *self,
+	gboolean         apply,
+	LfClimateBase    base,
+	LfClimateSeason  season
+);
+
+/**
+ * LF_DUNGEON_TEXTURE_TABLE_LENGTH:
+ *
+ * Entries of a dungeon texture table.
+ */
+#define LF_DUNGEON_TEXTURE_TABLE_LENGTH (6)
+
+/**
+ * lf_model_batch_set_dungeon_textures:
+ * @self: an #LfModelBatch
+ * @table: (nullable) (array fixed-size=6): replacement archives for 119,
+ *   120, 122, 123, 124 and 168, or %NULL to stop remapping
+ * @climate_offset: added to door archive 74 (0, 100, 300 or 400)
+ *
+ * Dungeon variant of the climate swap (DFU
+ * DungeonTextureTables.ApplyTextureTable).  Takes precedence over
+ * lf_model_batch_set_climate() for models added afterwards.
+ */
+void
+lf_model_batch_set_dungeon_textures(
+	LfModelBatch *self,
+	const gint   *table,
+	gint          climate_offset
+);
 
 /**
  * lf_model_batch_add_mesh:

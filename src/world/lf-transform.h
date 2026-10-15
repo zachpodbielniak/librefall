@@ -59,6 +59,20 @@ lf_transform_unity_trs(
 );
 
 /**
+ * lf_transform_rotation:
+ * @axis: 0 = X, 1 = Y, 2 = Z
+ * @degrees: angle (Unity sign convention)
+ * @out: (out caller-allocates): the rotation matrix, as
+ *   Matrix4x4.TRS (0, Quaternion.Euler (axis * degrees), 1)
+ */
+void
+lf_transform_rotation(
+	guint        axis,
+	gfloat       degrees,
+	LfTransform *out
+);
+
+/**
  * lf_transform_multiply:
  * @a: left operand
  * @b: right operand

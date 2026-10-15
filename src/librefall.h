@@ -52,6 +52,9 @@
 /* asset layer (depends on the format readers above) */
 #include "assets/lf-assets.h"
 #include "assets/lf-model-batch.h"
+#include "world/lf-scene.h"
+#include "world/lf-location-builder.h"
+#include "world/lf-dungeon-builder.h"
 
 #undef LIBREFALL_INSIDE
 

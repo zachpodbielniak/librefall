@@ -115,6 +115,25 @@ GType lf_climate_nature_get_type(void) G_GNUC_CONST;
 #define LF_CLIMATE_ARCHIVE_NATURE_LAST (511)
 
 /**
+ * lf_climate_base_from_offset:
+ * @offset: a texture climate offset (0, 100, 300 or 400), as stored in
+ *   #LfClimateSettings.climate_type
+ *
+ * Returns: the climate; unknown offsets give temperate, as in DFU
+ */
+LfClimateBase
+lf_climate_base_from_offset(gint offset);
+
+/**
+ * lf_climate_nature_from_archive:
+ * @archive: a nature archive 500..511 (snow variants accepted)
+ *
+ * Returns: the nature set; unknown archives give temperate woodland
+ */
+LfClimateNature
+lf_climate_nature_from_archive(gint archive);
+
+/**
  * lf_climate_apply:
  * @archive: the texture archive a model references
  * @record: the texture record
