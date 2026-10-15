@@ -17,6 +17,8 @@
  *   state(), grounded()                    the motor
  *   activate()                             along the look direction
  *   name(), class()                        the character
+ *   attack([direction]), ready_weapon([on]) M3 (U3.5): melee
+ *   weapon_ready(), health(), max_health(), dead()
  *
  * Movement input is latched: the script's LfMotorInput lives in the
  * LfScriptApi and is handed to lf_session_set_player_input() on every
@@ -840,6 +842,213 @@ host_player_class(
 	return TRUE;
 }
 
+/* --- M3 (U3.5): combat --- */
+
+/* the session's melee, or LF_ERROR_UNSUPPORTED without one */
+static LfMelee *
+require_melee(
+	gpointer      user_data,
+	const gchar  *name,
+	GError      **error
+){
+	LfSession *session;
+	LfMelee *melee;
+
+	session = require_session(user_data, name, error);
+	if (session == NULL)
+		return NULL;
+	melee = lf_session_get_melee(session);
+	if (melee == NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+		            "%s: the session has no melee", name);
+	return melee;
+}
+
+/* the session's player entity, or LF_ERROR_UNSUPPORTED without one */
+static LfEntity *
+require_player_entity(
+	gpointer      user_data,
+	const gchar  *name,
+	GError      **error
+){
+	LfSession *session;
+	LfPlayer *player;
+
+	session = require_session(user_data, name, error);
+	if (session == NULL)
+		return NULL;
+	player = lf_session_get_player(session);
+	if (player == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+		            "%s: the session has no player", name);
+		return NULL;
+	}
+	return LF_ENTITY(player);
+}
+
+/*
+ * lf.player.attack([direction]) -> true when a swing started.  The
+ * direction is an LfSwingDirection nick ("down", "left", "up-right",
+ * ...); none or nil swings in a random direction as click mode.  A
+ * sheathed weapon is drawn first.  The hit lands at the swing's hit
+ * frame, a few ticks later.
+ */
+static gboolean
+host_player_attack(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfMelee *melee;
+	gint direction;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.player.attack", n_args, 0, 1, error))
+		return FALSE;
+	melee = require_melee(user_data, "lf.player.attack", error);
+	if (melee == NULL)
+		return FALSE;
+
+	direction = LF_SWING_DIRECTION_NONE;
+	if (n_args == 1 && lf_script_value_get_string(&args[0]) != NULL &&
+	    !lf_enum_from_nick(LF_TYPE_SWING_DIRECTION, lf_script_value_get_string(&args[0]),
+	                       &direction)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.player.attack: unknown direction '%s'",
+		            lf_script_value_get_string(&args[0]));
+		return FALSE;
+	}
+	if (!lf_melee_is_ready(melee))
+		lf_melee_toggle_ready(melee);
+	lf_script_return_boolean(return_value, lf_melee_attack(melee, (LfSwingDirection)direction));
+	return TRUE;
+}
+
+/* lf.player.ready_weapon([on]) -> whether the weapon is drawn now;
+ * without an argument it toggles, as the ready-weapon key */
+static gboolean
+host_player_ready_weapon(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfMelee *melee;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.player.ready_weapon", n_args, 0, 1, error))
+		return FALSE;
+	melee = require_melee(user_data, "lf.player.ready_weapon", error);
+	if (melee == NULL)
+		return FALSE;
+
+	if (n_args == 0 || lf_script_value_is_truthy(&args[0]) != lf_melee_is_ready(melee))
+		lf_melee_toggle_ready(melee);
+	lf_script_return_boolean(return_value, lf_melee_is_ready(melee));
+	return TRUE;
+}
+
+/* lf.player.weapon_ready() -> true while the weapon is drawn */
+static gboolean
+host_player_weapon_ready(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfMelee *melee;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.player.weapon_ready", n_args, 0, 0, error))
+		return FALSE;
+	melee = require_melee(user_data, "lf.player.weapon_ready", error);
+	if (melee == NULL)
+		return FALSE;
+
+	lf_script_return_boolean(return_value, lf_melee_is_ready(melee));
+	return TRUE;
+}
+
+/* lf.player.health() -> current health points */
+static gboolean
+host_player_health(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEntity *player;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.player.health", n_args, 0, 0, error))
+		return FALSE;
+	player = require_player_entity(user_data, "lf.player.health", error);
+	if (player == NULL)
+		return FALSE;
+
+	lf_script_return_int(return_value, lf_entity_get_health(player));
+	return TRUE;
+}
+
+/* lf.player.max_health() -> maximum health points */
+static gboolean
+host_player_max_health(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEntity *player;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.player.max_health", n_args, 0, 0, error))
+		return FALSE;
+	player = require_player_entity(user_data, "lf.player.max_health", error);
+	if (player == NULL)
+		return FALSE;
+
+	lf_script_return_int(return_value, lf_entity_get_max_health(player));
+	return TRUE;
+}
+
+/* lf.player.dead() -> true after the player died (lf_session_is_player_dead()) */
+static gboolean
+host_player_dead(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.player.dead", n_args, 0, 0, error))
+		return FALSE;
+	session = require_session(user_data, "lf.player.dead", error);
+	if (session == NULL)
+		return FALSE;
+
+	lf_script_return_boolean(return_value, lf_session_is_player_dead(session));
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_player_functions[] = {
 	{ "lf_player_x", host_player_x },
 	{ "lf_player_y", host_player_y },
@@ -862,5 +1071,11 @@ const LfHostFunction lf_script_api_player_functions[] = {
 	{ "lf_player_activate", host_player_activate },
 	{ "lf_player_name", host_player_name },
 	{ "lf_player_class", host_player_class },
+	{ "lf_player_attack", host_player_attack },
+	{ "lf_player_ready_weapon", host_player_ready_weapon },
+	{ "lf_player_weapon_ready", host_player_weapon_ready },
+	{ "lf_player_health", host_player_health },
+	{ "lf_player_max_health", host_player_max_health },
+	{ "lf_player_dead", host_player_dead },
 	{ NULL, NULL }
 };

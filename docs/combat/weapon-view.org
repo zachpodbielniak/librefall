@@ -1,0 +1,53 @@
+#+title: Weapon view
+#+description: LfWeaponView: the first-person weapon from WEAPONxx.CIF (port of DFU FPSWeapon and WeaponBasics)
+#+authors: Zach Podbielniak
+#+categories: librefall combat m3
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T16:00:00-04:00
+#+version: 0.1.0
+
+=LfWeaponView= (=src/combat/lf-weapon-view.{h,c}=) draws the frame =LfMelee= is on.  =LfGame= creates it at window start-up, calls =lf_weapon_view_update()= per presented frame (hidden outside first person and while dead) and draws it in the UI pass before the HUD frames, so the HUD and windows cover it.  Presentation only: nothing here touches the simulation.
+
+* Files and records
+
+=lf_weapon_view_get_cif_name()= maps the =LfWeaponType= to its file (DFU =WeaponBasics.GetWeaponFilename=): =WEAPON01= staff, =02= dagger, =04= long blade, =05= mace, =06= flail, =07= warhammer, =08= battle axe, =09= bow, =10= hand-to-hand, =11= werecreature; magic variants =WEAPO1xx.CIF=.  Files are read from the user's ARENA2 (=lf_vfs_map_arena2()=, so mod overrides apply) with the =LF_CIF_RCI_LAYOUT_WEAPON= reader, decoded once and cached.
+
+Each =LfWeaponState= plays a row of DFU's =WeaponBasics= tables (=lf_weapon_view_get_anim()=):
+
+| Table | Types | Idle | Strikes |
+|-------+-------+------+---------|
+| melee | hand-to-hand | record 0, right, offset 0.15 | records 1..6, centred |
+| general | long blades, maces, flails, hammers, axes | right | down/down-left/left/up right; right and down-right left |
+| dagger | dagger | right, offset 0.04 | as general |
+| staff | staff | right, offset 0.02 | left and right strikes centred, down-right left |
+| magic battle axe | battle axe (magic) | as general | left plays record 4, right 5, down-right 3 |
+| bow | bow | record 0 | record 0, 7 frames (thrust 4) |
+| werecreature | werecreature | centred, 0.02 | right-aligned, down-right and up left; down and up offset 0.2 |
+
+The frame is the melee's, clamped to the record's frame count.
+
+* Layout (classic 320x200)
+
+Source weapon images are made for a fixed 320x200 view; =lf_weapon_view_layout()= stretches that view to the window as DFU's =FPSWeapon=: scale =(width / 320, height / 200)=, the record's size scaled, bottom-aligned, then
+
+- left: =x = width * offset=;
+- centre: =x = width / 2 - w / 2=;
+- right: =x = width * (1 - offset) - w=.
+
+Widescreen windows stretch the weapon horizontally, as DFU.
+
+* Left hand
+
+When =LfMelee= reports the left hand (=controls.handedness=, [[file:melee.org][melee.org]]), the idle, strike-down and strike-up records are mirrored (a negative source width) and a right alignment becomes a left one; the other records are drawn unchanged, as in DFU (they read for either hand).
+
+* Metals
+
+A weapon's material (=lf_item_get_material()=, DFU =WeaponMaterialTypes=: 0 iron .. 9 daedric) recolours the frame before it becomes RGBA: palette indices =0x70..0x7F= are swapped through DFU's =GetMetalColorTable= for that metal (=lf_weapon_view_metal_table()=, =lf_weapon_view_apply_metal()=).  Steel and no material keep the file's colours.  Each (file, metal, record, frame) is one cached texture, point-filtered, index 0 transparent, palette ART_PAL.COL.
+
+* Bob
+
+With =controls.head-bobbing= an idle weapon sways while the player walks: 1.6 cycles per second, +-3 classic pixels sideways and up to 4 down (=|cos|=), fading in and out at 6 per second when walking starts or stops.  Strikes never bob.
+
+* Failure behaviour
+
+A missing CIF, a bad record or frame, or a missing palette is reported once at debug level and that frame is not drawn; nothing else changes.  =lf_weapon_view_release_gpu()= drops the textures (window closing); decoded files stay.

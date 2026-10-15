@@ -69,6 +69,11 @@ Load ids of scene objects cross the bridge as decimal strings (Lua numbers are d
 | =lf.player.grounded()=                  | standing on ground                                                                         |
 | =lf.player.activate()=                  | activate along the look direction; returns the =LfActivationOutcome= nick                  |
 | =lf.player.name()=, =lf.player.class()= | the character                                                                              |
+| =lf.player.attack([direction])=         | swing (=LfSwingDirection= nick, default random); draws the weapon first; false while swinging or dead |
+| =lf.player.ready_weapon([on])=          | draw / sheathe (toggle without argument); returns whether drawn |
+| =lf.player.weapon_ready()=              | the weapon is drawn |
+| =lf.player.health()=, =max_health()=    | player health points |
+| =lf.player.dead()=                      | the player died |
 | =lf.world.space()=                      | =LfSpace= nick: =exterior=, =dungeon=, =interior=                                          |
 | =lf.world.map_x()=, =lf.world.map_y()=  | world map pixel                                                                            |
 | =lf.world.location()=, =region()=       | current location and region names, or nil                                                  |

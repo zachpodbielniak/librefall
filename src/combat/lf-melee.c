@@ -4,17 +4,90 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M3 contract (U3.0): the type exists and the parts other units build on are real.
- * Functions marked "M3 contract stub" are U3.5's to implement; see
- * docs/design/m3-contract.org.
+ * U3.5 (combat).  Ports the simulation half of Daggerfall Unity's
+ * WeaponManager and FPSWeapon (Copyright (C) 2009-2023 Daggerfall
+ * Workshop, MIT License; see docs/licenses.org):
+ *
+ * - input: vanilla gestures (a trail of mouse deltas, at most one
+ *   second old, swings once its travel passes the threshold; the summed
+ *   vector's angle picks the direction), click (each press swings in a
+ *   random direction), hold (holding keeps swinging);
+ * - the weapon state machine: a strike animation steps one frame every
+ *   lf_formulas_melee_weapon_anim_time() seconds (the hand-to-hand left
+ *   swing plays DFU's 0 1 2 3 4 2 1 0 sequence), returns to idle after
+ *   its last frame, and resolves its hit once, at LF_MELEE_HIT_FRAME;
+ * - the hit: the target (lf_melee_find_target(): the entity ray, then
+ *   the arc test, never through walls), lf_formulas_calculate_attack(),
+ *   lf_entity_damage() (whose transform hook may change the amount),
+ *   sounds, a blood splash, the target turns hostile and on the player,
+ *   fatigue and skill tallies;
+ * - handedness (controls.handedness): which hand's weapon swings and
+ *   whether the view mirrors it.
+ *
+ * Time is the sum of the deltas lf_melee_update() received, never the
+ * wall clock, so headless runs with --fixed-dt are reproducible.
  */
 
 #include "librefall.h"
+#include "combat/lf-combat-private.h"
+#include "physics/lf-physics-private.h"
+
+#include <math.h>
+#include <string.h>
+
+#define DEG2RAD(d) ((gfloat)((d) * G_PI / 180.0))
+
+/* DFU FPSWeapon.leftUnarmedAnims: the hand-to-hand left swing */
+static const gint left_unarmed_frames[] = { 0, 1, 2, 3, 4, 2, 1, 0 };
+#define LEFT_UNARMED_STEPS ((gint)G_N_ELEMENTS(left_unarmed_frames))
+
+/* one point of the vanilla gesture trail (DFU TimestampedMotion) */
+typedef struct {
+	gfloat time;
+	gfloat dx;
+	gfloat dy;   /* up positive, as DFU's MouseY */
+} GesturePoint;
+
+/* one reusable blood splash of the active scene */
+typedef struct {
+	guint  flat;        /* index in the scene's flats */
+	guint  record;      /* TEXTURE.380 record */
+	gfloat lift;        /* centre minus base height of the flat */
+	gfloat time_left;   /* seconds still shown, <= 0: free */
+} BloodSplash;
 
 struct _LfMelee {
-	GObject    parent_instance;
+	GObject        parent_instance;
 
-	LfSession *session;   /* weak: the session owns the melee */
+	LfSession     *session;   /* weak: the session owns the melee */
+
+	/* --- input --- */
+	gboolean       held;           /* attack is down */
+	gboolean       pressed;        /* a press arrived since the last tick */
+	gboolean       press_drew;     /* the current press drew the weapon */
+	GArray        *gesture;        /* GesturePoint, oldest first */
+	gfloat         gesture_x;
+	gfloat         gesture_y;
+	gfloat         gesture_travel;
+	gfloat         screen_size;
+	gfloat         clock;          /* seconds of updates */
+
+	/* --- the swing --- */
+	LfWeaponState     state;
+	LfSwingDirection  direction;
+	gint              frame;
+	gint              step;          /* steps taken in this swing */
+	gfloat            accum;
+	gfloat            tick;          /* seconds per frame of this swing */
+	gboolean          damage_done;
+	gboolean          swing_left;
+	LfWeaponType      swing_type;
+	LfItem           *swing_weapon;  /* owned during a swing, nullable */
+	gboolean          next_left;     /* dual wield alternation */
+
+	/* --- blood --- */
+	LfScene       *blood_scene;    /* weak */
+	GArray        *blood;          /* BloodSplash */
 };
 
 G_DEFINE_FINAL_TYPE(LfMelee, lf_melee, G_TYPE_OBJECT)
@@ -31,14 +104,31 @@ static guint signals[N_SIGNALS];
 static void
 lf_melee_dispose(GObject *object)
 {
-	g_clear_weak_pointer(&LF_MELEE(object)->session);
+	LfMelee *self;
+
+	self = LF_MELEE(object);
+	g_clear_weak_pointer(&self->session);
+	g_clear_weak_pointer(&self->blood_scene);
+	g_clear_object(&self->swing_weapon);
 	G_OBJECT_CLASS(lf_melee_parent_class)->dispose(object);
+}
+
+static void
+lf_melee_finalize(GObject *object)
+{
+	LfMelee *self;
+
+	self = LF_MELEE(object);
+	g_array_unref(self->gesture);
+	g_array_unref(self->blood);
+	G_OBJECT_CLASS(lf_melee_parent_class)->finalize(object);
 }
 
 static void
 lf_melee_class_init(LfMeleeClass *klass)
 {
 	G_OBJECT_CLASS(klass)->dispose = lf_melee_dispose;
+	G_OBJECT_CLASS(klass)->finalize = lf_melee_finalize;
 
 	/**
 	 * LfMelee::swing:
@@ -69,10 +159,14 @@ lf_melee_class_init(LfMeleeClass *klass)
 static void
 lf_melee_init(LfMelee *self)
 {
-	(void)self;
+	self->gesture = g_array_new(FALSE, FALSE, sizeof(GesturePoint));
+	self->blood = g_array_new(FALSE, FALSE, sizeof(BloodSplash));
+	self->state = LF_WEAPON_STATE_IDLE;
+	self->direction = LF_SWING_DIRECTION_NONE;
+	self->swing_type = LF_WEAPON_TYPE_MELEE;
+	self->screen_size = 1.0f;
 }
 
-/* implemented by the contract (the session owns one) */
 LfMelee *
 lf_melee_new(LfSession *session)
 {
@@ -85,33 +179,693 @@ lf_melee_new(LfSession *session)
 	return self;
 }
 
-/* M3 contract stub: U3.5 implements it */
-gboolean
-lf_melee_toggle_ready(LfMelee *self)
-{
-	g_return_val_if_fail(LF_IS_MELEE(self), FALSE);
-	return FALSE;
+/* ------------------------------------------------------------------ */
+/* pure helpers (lf-combat-private.h)                                   */
+
+/*
+ * lf_melee_gesture_direction:
+ * WeaponManager.TrackMouseAttack: the angle (0..360, counter-clockwise
+ * from right) is cut into 15 degree sections, ceil(angle / 15).
+ */
+LfSwingDirection
+lf_melee_gesture_direction(
+	gfloat x,
+	gfloat y
+){
+	gdouble angle;
+	gint section;
+
+	angle = atan2((gdouble)y, (gdouble)x) * 180.0 / G_PI;
+	if (angle < 0.0)
+		angle += 360.0;
+	section = (gint)ceil(angle / 15.0);
+
+	if (section <= 1 || section >= 24)
+		return LF_SWING_DIRECTION_RIGHT;
+	if (section <= 11)
+		return LF_SWING_DIRECTION_UP;
+	if (section <= 13)
+		return LF_SWING_DIRECTION_LEFT;
+	if (section <= 17)
+		return LF_SWING_DIRECTION_DOWN_LEFT;
+	if (section <= 19)
+		return LF_SWING_DIRECTION_DOWN;
+	return LF_SWING_DIRECTION_DOWN_RIGHT;
 }
 
-/* M3 contract stub: U3.5 implements it */
+/* FPSWeapon.OnAttackDirection */
+LfWeaponState
+lf_melee_state_for_direction(LfSwingDirection direction)
+{
+	switch (direction) {
+	case LF_SWING_DIRECTION_DOWN:
+		return LF_WEAPON_STATE_STRIKE_DOWN;
+	case LF_SWING_DIRECTION_DOWN_LEFT:
+		return LF_WEAPON_STATE_STRIKE_DOWN_LEFT;
+	case LF_SWING_DIRECTION_LEFT:
+		return LF_WEAPON_STATE_STRIKE_LEFT;
+	case LF_SWING_DIRECTION_RIGHT:
+		return LF_WEAPON_STATE_STRIKE_RIGHT;
+	case LF_SWING_DIRECTION_DOWN_RIGHT:
+		return LF_WEAPON_STATE_STRIKE_DOWN_RIGHT;
+	case LF_SWING_DIRECTION_UP:
+	case LF_SWING_DIRECTION_UP_LEFT:
+	case LF_SWING_DIRECTION_UP_RIGHT:
+		return LF_WEAPON_STATE_STRIKE_UP;
+	case LF_SWING_DIRECTION_NONE:
+	default:
+		return LF_WEAPON_STATE_IDLE;
+	}
+}
+
+/*
+ * lf_melee_is_back_facing:
+ * The billboard faces the viewer by 8 orientations of 45 degrees; the
+ * back view (orientation 4) covers headings within 22.5 degrees of
+ * "facing away".  The angle between the target's heading and the
+ * direction from the target to the attacker is therefore above 157.5.
+ */
+gboolean
+lf_melee_is_back_facing(
+	const gfloat *target_position,
+	gfloat        target_yaw,
+	const gfloat *attacker_position
+){
+	gfloat to_x;
+	gfloat to_z;
+	gfloat length;
+	gfloat dot;
+
+	g_return_val_if_fail(target_position != NULL, FALSE);
+	g_return_val_if_fail(attacker_position != NULL, FALSE);
+
+	to_x = attacker_position[0] - target_position[0];
+	to_z = attacker_position[2] - target_position[2];
+	length = sqrtf(to_x * to_x + to_z * to_z);
+	if (length < 1e-4f || !isfinite(target_yaw))
+		return FALSE;
+
+	/* heading (sin yaw, cos yaw), as the camera's forward */
+	dot = (sinf(DEG2RAD(target_yaw)) * to_x + cosf(DEG2RAD(target_yaw)) * to_z) / length;
+	return dot < cosf(DEG2RAD(157.5f));
+}
+
+/*
+ * lf_melee_get_anim_time:
+ * The rules' number when it is usable, else FormulaHelper's own
+ * GetMeleeWeaponAnimTime so a swing always ends.
+ */
+gfloat
+lf_melee_get_anim_time(
+	gint         speed,
+	LfWeaponType weapon_type,
+	gboolean     two_handed
+){
+	gfloat seconds;
+
+	seconds = lf_formulas_melee_weapon_anim_time(speed, weapon_type, two_handed);
+	if (isfinite(seconds) && seconds > 0.0f && seconds < 10.0f)
+		return seconds;
+
+	speed = CLAMP(speed, 0, LF_FORMULAS_MAX_STAT_VALUE);
+	return 3.0f * (gfloat)(115 - speed) / LF_MELEE_CLASSIC_FRAME_UPDATE;
+}
+
+/* DaggerfallUnityItem.GetSwingSound (DFU Weapons template indices) */
+gint
+lf_melee_swing_sound(gint template_index)
+{
+	switch (template_index) {
+	case 126:   /* warhammer */
+	case 127:   /* battle axe */
+	case 121:   /* katana */
+	case 122:   /* claymore */
+	case 123:   /* dai-katana */
+	case 125:   /* flail */
+		return LF_COMBAT_CLIP_SWING_LOW_PITCH;
+	case 118:   /* broadsword */
+	case 120:   /* longsword */
+	case 119:   /* saber */
+	case 117:   /* wakazashi */
+	case 128:   /* war axe */
+	case 115:   /* staff */
+	case 124:   /* mace */
+		return LF_COMBAT_CLIP_SWING_MEDIUM_PITCH;
+	case 129:   /* short bow */
+	case 130:   /* long bow */
+		return LF_COMBAT_CLIP_ARROW_SHOOT;
+	case 113:   /* dagger */
+	case 114:   /* tanto */
+	case 116:   /* shortsword */
+	default:
+		/* hand-to-hand swings high too (WeaponManager.SetMelee) */
+		return LF_COMBAT_CLIP_SWING_HIGH_PITCH;
+	}
+}
+
+/* DaggerfallUnityItem.GetEquipSound, weapons only */
+gint
+lf_melee_equip_sound(gint template_index)
+{
+	switch (template_index) {
+	case 127:
+	case 128:
+		return LF_COMBAT_CLIP_EQUIP_AXE;
+	case 118:
+	case 120:
+	case 119:
+	case 121:
+		return LF_COMBAT_CLIP_EQUIP_LONG_BLADE;
+	case 122:
+	case 123:
+		return LF_COMBAT_CLIP_EQUIP_TWO_HANDED;
+	case 113:
+	case 114:
+	case 117:
+	case 116:
+		return LF_COMBAT_CLIP_EQUIP_SHORT_BLADE;
+	case 125:
+		return LF_COMBAT_CLIP_EQUIP_FLAIL;
+	case 124:
+	case 126:
+		return LF_COMBAT_CLIP_EQUIP_MACE_OR_HAMMER;
+	case 115:
+		return LF_COMBAT_CLIP_EQUIP_STAFF;
+	case 129:
+	case 130:
+		return LF_COMBAT_CLIP_EQUIP_BOW;
+	default:
+		return LF_SOUND_CLIP_NONE;
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* target selection                                                     */
+
+/* TRUE when the first solid hit along eye -> point is nearer than @distance */
+static gboolean
+blocked(
+	LfCollisionWorld *collision,
+	const gfloat     *eye,
+	const gfloat     *direction,
+	gfloat            distance
+){
+	LfCollisionHit hit;
+
+	if (collision == NULL || distance <= 0.0f)
+		return FALSE;
+	if (!lf_collision_world_raycast_solid(collision, eye, direction, distance, &hit))
+		return FALSE;
+	return hit.distance < distance;
+}
+
+/* DFU MeleeAttackFriendlyProtection: allies and passive enemies are
+ * hit only when the ray points straight at them */
+static gboolean
+protected_target(LfEntity *entity)
+{
+	if (lf_entity_get_team(entity) == LF_MOBILE_TEAM_PLAYER_ALLY)
+		return TRUE;
+	return LF_IS_ENEMY(entity) && !lf_enemy_is_hostile(LF_ENEMY(entity));
+}
+
+/*
+ * arc_target:
+ * The nearest living entity within reach whose surface the player
+ * faces (horizontal angle within LF_MELEE_ARC_DEGREES) with a clear
+ * line from the eye to the nearest point of its cylinder at eye level.
+ */
+static LfEntity *
+arc_target(
+	LfEntityManager  *entities,
+	LfCollisionWorld *collision,
+	LfEntity         *attacker,
+	const gfloat     *eye,
+	const gfloat     *forward,
+	gfloat            reach,
+	gfloat           *out_distance,
+	gfloat           *out_point
+){
+	LfEntity *best;
+	gfloat best_distance;
+	gfloat flat;
+	gfloat min_dot;
+	guint count;
+	guint i;
+
+	best = NULL;
+	best_distance = G_MAXFLOAT;
+	flat = sqrtf(forward[0] * forward[0] + forward[2] * forward[2]);
+	min_dot = cosf(DEG2RAD(LF_MELEE_ARC_DEGREES));
+	count = lf_entity_manager_get_count(entities);
+
+	for (i = 0; i < count; i++) {
+		LfEntity *entity;
+		gfloat feet[3];
+		gfloat point[3];
+		gfloat dir[3];
+		gfloat dx;
+		gfloat dz;
+		gfloat horizontal;
+		gfloat surface;
+		gfloat length;
+
+		entity = lf_entity_manager_get_entity(entities, i);
+		if (entity == NULL || entity == attacker || lf_entity_is_dead(entity) ||
+		    protected_target(entity))
+			continue;
+
+		/* within reach of the cylinder's surface */
+		lf_entity_get_position(entity, feet);
+		dx = feet[0] - eye[0];
+		dz = feet[2] - eye[2];
+		horizontal = sqrtf(dx * dx + dz * dz);
+		surface = MAX(horizontal - LF_ENEMY_AI_RADIUS, 0.0f);
+		if (surface > reach)
+			continue;
+		if (eye[1] < feet[1] - reach || eye[1] > feet[1] + LF_MELEE_TARGET_HEIGHT + reach)
+			continue;
+
+		/* in front: a target the player stands inside always counts */
+		if (horizontal > LF_ENEMY_AI_RADIUS && flat > 1e-3f &&
+		    (dx * forward[0] + dz * forward[2]) / (horizontal * flat) < min_dot)
+			continue;
+
+		/* the nearest point of its cylinder at eye height */
+		if (horizontal > 1e-4f) {
+			point[0] = feet[0] - dx / horizontal * MIN(LF_ENEMY_AI_RADIUS, horizontal);
+			point[2] = feet[2] - dz / horizontal * MIN(LF_ENEMY_AI_RADIUS, horizontal);
+		} else {
+			point[0] = feet[0];
+			point[2] = feet[2];
+		}
+		point[1] = CLAMP(eye[1], feet[1], feet[1] + LF_MELEE_TARGET_HEIGHT);
+		dir[0] = point[0] - eye[0];
+		dir[1] = point[1] - eye[1];
+		dir[2] = point[2] - eye[2];
+		length = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+		if (length > reach)
+			continue;
+		if (length > 1e-4f && blocked(collision, eye, dir, length))
+			continue;
+
+		if (length < best_distance) {
+			best = entity;
+			best_distance = length;
+			if (out_point != NULL) {
+				out_point[0] = point[0];
+				out_point[1] = point[1];
+				out_point[2] = point[2];
+			}
+		}
+	}
+	if (best != NULL && out_distance != NULL)
+		*out_distance = best_distance;
+	return best;
+}
+
+LfEntity *
+lf_melee_find_target(
+	LfEntityManager  *entities,
+	LfCollisionWorld *collision,
+	LfEntity         *attacker,
+	const gfloat     *eye,
+	const gfloat     *forward,
+	gfloat           *out_distance,
+	gfloat           *out_point
+){
+	LfEntity *target;
+	gfloat reach;
+	gfloat distance;
+
+	g_return_val_if_fail(LF_IS_ENTITY_MANAGER(entities), NULL);
+	g_return_val_if_fail(collision == NULL || LF_IS_COLLISION_WORLD(collision), NULL);
+	g_return_val_if_fail(eye != NULL && forward != NULL, NULL);
+
+	reach = LF_MELEE_REACH + LF_MELEE_SPHERE_RADIUS;
+
+	/* 1. straight along the look: the entity ray, not through walls */
+	distance = 0.0f;
+	target = lf_entity_manager_raycast(entities, eye, forward, reach, TRUE, &distance);
+	if (target != NULL && target != attacker && !blocked(collision, eye, forward, distance)) {
+		if (out_distance != NULL)
+			*out_distance = distance;
+		if (out_point != NULL) {
+			out_point[0] = eye[0] + forward[0] * distance;
+			out_point[1] = eye[1] + forward[1] * distance;
+			out_point[2] = eye[2] + forward[2] * distance;
+		}
+		return target;
+	}
+
+	/* 2. the swing's arc */
+	return arc_target(entities, collision, attacker, eye, forward, reach,
+	                  out_distance, out_point);
+}
+
+/* ------------------------------------------------------------------ */
+/* blood                                                                */
+
+/* forgets the pool when the active scene changed */
+static void
+blood_follow_scene(
+	LfMelee *self,
+	LfScene *scene
+){
+	if (self->blood_scene == scene)
+		return;
+	g_array_set_size(self->blood, 0);
+	g_clear_weak_pointer(&self->blood_scene);
+	if (scene != NULL)
+		g_set_weak_pointer(&self->blood_scene, scene);
+}
+
+gboolean
+lf_melee_spawn_blood(
+	LfMelee      *self,
+	LfWorld      *world,
+	gint          blood_index,
+	const gfloat *position
+){
+	g_autoptr(GError) error = NULL;
+	BloodSplash splash;
+	LfScene *scene;
+	gfloat base[3];
+	gfloat placed[3];
+	guint used;
+	guint before;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_MELEE(self), FALSE);
+	g_return_val_if_fail(LF_IS_WORLD(world), FALSE);
+	g_return_val_if_fail(position != NULL, FALSE);
+
+	if (blood_index < 0)
+		return FALSE;
+	scene = lf_world_get_scene(world);
+	blood_follow_scene(self, scene);
+	if (scene == NULL)
+		return FALSE;
+
+	/* a free splash of the same record is reused */
+	used = 0;
+	for (i = 0; i < self->blood->len; i++) {
+		BloodSplash *old;
+
+		old = &g_array_index(self->blood, BloodSplash, i);
+		if (old->record != (guint)blood_index)
+			continue;
+		if (old->time_left > 0.0f) {
+			used++;
+			continue;
+		}
+		base[0] = position[0];
+		base[1] = position[1] - old->lift;
+		base[2] = position[2];
+		lf_scene_set_flat_position(scene, old->flat, base);
+		lf_scene_set_flat_visible(scene, old->flat, TRUE);
+		old->time_left = (gfloat)LF_COMBAT_BLOOD_FRAMES / LF_COMBAT_BLOOD_FPS;
+		return TRUE;
+	}
+	if (used >= LF_COMBAT_BLOOD_MAX)
+		return FALSE;
+
+	/* a new flat, centred on the impact point */
+	before = lf_scene_get_flat_count(scene);
+	if (!lf_scene_add_flat_centered(scene, LF_COMBAT_BLOOD_ARCHIVE, (guint)blood_index,
+	                                position, &error)) {
+		g_debug("blood splash TEXTURE.%03d record %d: %s", LF_COMBAT_BLOOD_ARCHIVE,
+		        blood_index, error != NULL ? error->message : "not added");
+		return FALSE;
+	}
+	if (lf_scene_get_flat_count(scene) == before)
+		return FALSE;   /* a spawn-flat hook vetoed it */
+
+	splash.flat = before;
+	splash.record = (guint)blood_index;
+	lf_scene_get_flat(scene, before, NULL, NULL, placed);
+	splash.lift = position[1] - placed[1];
+	splash.time_left = (gfloat)LF_COMBAT_BLOOD_FRAMES / LF_COMBAT_BLOOD_FPS;
+	g_array_append_val(self->blood, splash);
+	return TRUE;
+}
+
+guint
+lf_melee_get_blood_active(LfMelee *self)
+{
+	guint active;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_MELEE(self), 0);
+
+	active = 0;
+	for (i = 0; i < self->blood->len; i++) {
+		if (g_array_index(self->blood, BloodSplash, i).time_left > 0.0f)
+			active++;
+	}
+	return active;
+}
+
+/* counts splashes down and hides the finished ones */
+static void
+update_blood(
+	LfMelee *self,
+	gfloat   delta
+){
+	guint i;
+
+	if (self->blood_scene == NULL) {
+		g_array_set_size(self->blood, 0);
+		return;
+	}
+	for (i = 0; i < self->blood->len; i++) {
+		BloodSplash *splash;
+
+		splash = &g_array_index(self->blood, BloodSplash, i);
+		if (splash->time_left <= 0.0f)
+			continue;
+		splash->time_left -= delta;
+		if (splash->time_left <= 0.0f)
+			lf_scene_set_flat_visible(self->blood_scene, splash->flat, FALSE);
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* hands and weapons                                                    */
+
+static LfPlayer *
+get_player(LfMelee *self)
+{
+	if (self->session == NULL)
+		return NULL;
+	return lf_session_get_player(self->session);
+}
+
+/* an item that can swing: a weapon with an animation set */
+static LfItem *
+usable_weapon(LfItem *item)
+{
+	if (item == NULL || !lf_item_is_weapon(item) || lf_item_is_shield(item))
+		return NULL;
+	if (lf_item_get_weapon_type(item) == LF_WEAPON_TYPE_NONE)
+		return NULL;
+	return item;
+}
+
+static LfHandedness
+get_handedness(LfMelee *self)
+{
+	gint handedness;
+
+	if (self->session == NULL)
+		return LF_HANDEDNESS_RIGHT;
+	g_object_get(lf_session_get_config(self->session), "controls-handedness", &handedness, NULL);
+	return (LfHandedness)handedness;
+}
+
+/*
+ * resolve_hand:
+ * The weapon the next swing uses and whether the left hand swings
+ * (controls.handedness):
+ *   right      the right-hand weapon (or fists), drawn right;
+ *   left       the same weapon, drawn mirrored in the left hand;
+ *   by-hand    the right-hand weapon, else the left-hand one (mirrored);
+ *   dual-wield both hands alternate when both hold weapons.
+ * A shield in the left hand never swings (WeaponManager.UpdateHands).
+ */
+static void
+resolve_hand(
+	LfMelee       *self,
+	gboolean       advance,
+	LfItem       **out_weapon,
+	gboolean      *out_left
+){
+	LfPlayer *player;
+	LfEquipTable *equipment;
+	LfItem *right;
+	LfItem *left;
+	LfHandedness handedness;
+
+	*out_weapon = NULL;
+	*out_left = FALSE;
+	handedness = get_handedness(self);
+
+	right = NULL;
+	left = NULL;
+	player = get_player(self);
+	equipment = player != NULL ? lf_entity_get_equipment(LF_ENTITY(player)) : NULL;
+	if (equipment != NULL) {
+		right = usable_weapon(lf_equip_table_get_item(equipment, LF_EQUIP_SLOT_RIGHT_HAND));
+		left = usable_weapon(lf_equip_table_get_item(equipment, LF_EQUIP_SLOT_LEFT_HAND));
+	}
+
+	switch (handedness) {
+	case LF_HANDEDNESS_LEFT:
+		*out_weapon = right;
+		*out_left = TRUE;
+		break;
+	case LF_HANDEDNESS_BY_HAND:
+		*out_weapon = right != NULL ? right : left;
+		*out_left = right == NULL && left != NULL;
+		break;
+	case LF_HANDEDNESS_DUAL_WIELD:
+		if (right != NULL && left != NULL) {
+			*out_left = self->next_left;
+			*out_weapon = self->next_left ? left : right;
+			if (advance)
+				self->next_left = !self->next_left;
+		} else {
+			*out_weapon = right != NULL ? right : left;
+			*out_left = right == NULL && left != NULL;
+		}
+		break;
+	case LF_HANDEDNESS_RIGHT:
+	default:
+		*out_weapon = right;
+		break;
+	}
+}
+
+static LfWeaponType
+weapon_type_of(LfItem *weapon)
+{
+	LfWeaponType type;
+
+	if (weapon == NULL)
+		return LF_WEAPON_TYPE_MELEE;
+	type = lf_item_get_weapon_type(weapon);
+	return type == LF_WEAPON_TYPE_NONE ? LF_WEAPON_TYPE_MELEE : type;
+}
+
+/* ------------------------------------------------------------------ */
+/* ready, input                                                         */
+
 gboolean
 lf_melee_is_ready(LfMelee *self)
 {
+	LfPlayer *player;
+
 	g_return_val_if_fail(LF_IS_MELEE(self), FALSE);
-	return FALSE;
+
+	player = get_player(self);
+	return player != NULL && lf_player_is_weapon_ready(player);
 }
 
-/* M3 contract stub: U3.5 implements it */
+/*
+ * lf_melee_toggle_ready:
+ * WeaponManager.ToggleSheath: drawing a real weapon plays its equip
+ * sound; fists draw silently.  Refused during a swing and when dead.
+ */
+gboolean
+lf_melee_toggle_ready(LfMelee *self)
+{
+	LfPlayer *player;
+	LfItem *weapon;
+	gboolean left;
+	gboolean ready;
+
+	g_return_val_if_fail(LF_IS_MELEE(self), FALSE);
+
+	player = get_player(self);
+	if (player == NULL)
+		return FALSE;
+	ready = lf_player_is_weapon_ready(player);
+	if (self->state != LF_WEAPON_STATE_IDLE || lf_entity_is_dead(LF_ENTITY(player)) ||
+	    lf_session_is_player_dead(self->session))
+		return ready;
+
+	ready = !ready;
+	lf_player_set_weapon_ready(player, ready);
+	g_array_set_size(self->gesture, 0);
+	self->gesture_x = self->gesture_y = self->gesture_travel = 0.0f;
+
+	if (ready) {
+		resolve_hand(self, FALSE, &weapon, &left);
+		if (weapon != NULL) {
+			gint clip;
+
+			clip = lf_melee_equip_sound(lf_item_get_template_index(weapon));
+			if (clip == LF_SOUND_CLIP_NONE)
+				clip = LF_COMBAT_CLIP_DRAW_WEAPON;
+			lf_session_play_sound(self->session, clip, NULL, 1.0f);
+		}
+	}
+	return ready;
+}
+
+/*
+ * lf_melee_set_attack_held:
+ * A press (up -> down edge) is latched for the next tick; a press with
+ * the weapon sheathed draws it and is used up (the next press swings).
+ */
 void
 lf_melee_set_attack_held(
 	LfMelee  *self,
 	gboolean  held
 ){
 	g_return_if_fail(LF_IS_MELEE(self));
-	(void)held;
+
+	held = held != FALSE;
+	if (held && !self->held) {
+		if (!lf_melee_is_ready(self) && self->state == LF_WEAPON_STATE_IDLE) {
+			lf_melee_toggle_ready(self);
+			self->press_drew = TRUE;
+		} else {
+			self->pressed = TRUE;
+		}
+	}
+	if (!held) {
+		self->press_drew = FALSE;
+		g_array_set_size(self->gesture, 0);
+		self->gesture_x = self->gesture_y = self->gesture_travel = 0.0f;
+	}
+	self->held = held;
 }
 
-/* M3 contract stub: U3.5 implements it */
+/* drops trail points older than LF_MELEE_GESTURE_SECONDS (Gesture.TrimOld) */
+static void
+trim_gesture(LfMelee *self)
+{
+	guint old;
+
+	old = 0;
+	while (old < self->gesture->len) {
+		GesturePoint *point;
+
+		point = &g_array_index(self->gesture, GesturePoint, old);
+		if (self->clock - point->time <= LF_MELEE_GESTURE_SECONDS)
+			break;
+		self->gesture_x -= point->dx;
+		self->gesture_y -= point->dy;
+		self->gesture_travel -= sqrtf(point->dx * point->dx + point->dy * point->dy);
+		old++;
+	}
+	if (old > 0)
+		g_array_remove_range(self->gesture, 0, old);
+	if (self->gesture->len == 0)
+		self->gesture_x = self->gesture_y = self->gesture_travel = 0.0f;
+}
+
 void
 lf_melee_add_gesture(
 	LfMelee *self,
@@ -119,77 +873,479 @@ lf_melee_add_gesture(
 	gfloat   dy,
 	gfloat   screen_size
 ){
+	GesturePoint point;
+
 	g_return_if_fail(LF_IS_MELEE(self));
-	(void)dx;
-	(void)dy;
-	(void)screen_size;
+
+	if (!isfinite(dx) || !isfinite(dy))
+		return;
+	if (isfinite(screen_size) && screen_size >= 1.0f)
+		self->screen_size = screen_size;
+	if (!self->held || self->state != LF_WEAPON_STATE_IDLE)
+		return;
+
+	trim_gesture(self);
+	point.time = self->clock;
+	point.dx = dx;
+	point.dy = -dy;   /* the API's y grows down, DFU's MouseY up */
+	g_array_append_val(self->gesture, point);
+	self->gesture_x += point.dx;
+	self->gesture_y += point.dy;
+	self->gesture_travel += sqrtf(dx * dx + dy * dy);
 }
 
-/* M3 contract stub: U3.5 implements it */
+/* the vanilla gesture's direction once it travelled far enough */
+static LfSwingDirection
+track_gesture(LfMelee *self)
+{
+	gdouble sensitivity;
+	gfloat threshold;
+	LfSwingDirection direction;
+
+	trim_gesture(self);
+	if (self->gesture->len == 0)
+		return LF_SWING_DIRECTION_NONE;
+
+	sensitivity = 1.0;
+	if (self->session != NULL)
+		g_object_get(lf_session_get_config(self->session),
+		             "controls-weapon-sensitivity", &sensitivity, NULL);
+	threshold = LF_MELEE_GESTURE_THRESHOLD / (gfloat)MAX(sensitivity, 0.01);
+	if (self->gesture_travel / self->screen_size < threshold)
+		return LF_SWING_DIRECTION_NONE;
+
+	direction = lf_melee_gesture_direction(self->gesture_x, self->gesture_y);
+	g_array_set_size(self->gesture, 0);
+	self->gesture_x = self->gesture_y = self->gesture_travel = 0.0f;
+	return direction;
+}
+
+/* click and hold swings: Random.Range(UpRight, DownRight + 1) */
+static LfSwingDirection
+random_direction(LfMelee *self)
+{
+	LfRandom *random;
+	gint value;
+
+	random = self->session != NULL ? lf_session_get_random(self->session) : NULL;
+	if (random == NULL)
+		return LF_SWING_DIRECTION_DOWN;
+	value = lf_random_range(random, (gint)LF_SWING_DIRECTION_UP_RIGHT,
+	                        (gint)LF_SWING_DIRECTION_DOWN_RIGHT + 1);
+	value = CLAMP(value, (gint)LF_SWING_DIRECTION_UP_RIGHT, (gint)LF_SWING_DIRECTION_DOWN_RIGHT);
+	return (LfSwingDirection)value;
+}
+
+/* ------------------------------------------------------------------ */
+/* swings                                                               */
+
+/* starts the strike animation of @direction with the current hand */
+static gboolean
+start_swing(
+	LfMelee          *self,
+	LfSwingDirection  direction
+){
+	LfPlayer *player;
+	LfItem *weapon;
+	gboolean left;
+	LfWeaponState state;
+
+	player = get_player(self);
+	if (player == NULL || lf_entity_is_dead(LF_ENTITY(player)) ||
+	    lf_session_is_player_dead(self->session) ||
+	    !lf_player_is_weapon_ready(player) || self->state != LF_WEAPON_STATE_IDLE)
+		return FALSE;
+	if (direction == LF_SWING_DIRECTION_NONE)
+		direction = random_direction(self);
+
+	resolve_hand(self, TRUE, &weapon, &left);
+
+	/* a bow always plays its release (DFU without bow drawback) */
+	if (weapon_type_of(weapon) == LF_WEAPON_TYPE_BOW)
+		direction = LF_SWING_DIRECTION_DOWN;
+	state = lf_melee_state_for_direction(direction);
+	if (state == LF_WEAPON_STATE_IDLE)
+		return FALSE;
+
+	g_set_object(&self->swing_weapon, weapon);
+	self->swing_left = left;
+	self->swing_type = weapon_type_of(weapon);
+	self->tick = lf_melee_get_anim_time(lf_entity_get_attribute(LF_ENTITY(player), LF_ATTRIBUTE_SPEED),
+	                                    self->swing_type,
+	                                    weapon != NULL && lf_item_is_two_handed(weapon));
+	self->state = state;
+	self->direction = direction;
+	self->frame = 0;
+	self->step = 0;
+	self->accum = 0.0f;
+	self->damage_done = FALSE;
+
+	g_signal_emit(self, signals[SIGNAL_SWING], 0, direction);
+	return TRUE;
+}
+
 gboolean
 lf_melee_attack(
 	LfMelee          *self,
 	LfSwingDirection  direction
 ){
 	g_return_val_if_fail(LF_IS_MELEE(self), FALSE);
-	(void)direction;
-	return FALSE;
+	return start_swing(self, direction);
 }
 
-/* M3 contract stub: U3.5 implements it */
+/* the frame the swing's hit is resolved at */
+static gint
+hit_frame(LfMelee *self)
+{
+	return self->swing_type == LF_WEAPON_TYPE_BOW ? LF_MELEE_BOW_HIT_FRAME : LF_MELEE_HIT_FRAME;
+}
+
+/* frames of the current strike (WeaponBasics: 5, the bow's release 7) */
+static gint
+strike_frames(LfMelee *self)
+{
+	if (self->swing_type == LF_WEAPON_TYPE_BOW)
+		return 7;
+	return LF_MELEE_STRIKE_FRAMES;
+}
+
+/* the swing is over: back to idle */
+static void
+end_swing(LfMelee *self)
+{
+	self->state = LF_WEAPON_STATE_IDLE;
+	self->direction = LF_SWING_DIRECTION_NONE;
+	self->frame = 0;
+	self->step = 0;
+	self->accum = 0.0f;
+	g_clear_object(&self->swing_weapon);
+}
+
+/*
+ * resolve_hit:
+ * WeaponManager.MeleeDamage and WeaponDamage at the hit frame.
+ */
+static void
+resolve_hit(LfMelee *self)
+{
+	g_autoptr(LfEntity) target = NULL;
+	LfPlayer *player;
+	LfPlayerMotor *motor;
+	LfEntityManager *entities;
+	LfCollisionWorld *collision;
+	LfRandom *random;
+	LfAttackResult result;
+	gfloat eye[3];
+	gfloat forward[3];
+	gfloat point[3];
+	gfloat feet[3];
+	gfloat target_feet[3];
+	gfloat yaw;
+	gfloat pitch;
+	gfloat distance;
+	gboolean back;
+	gint applied;
+	gint swing_clip;
+
+	player = get_player(self);
+	motor = lf_session_get_player_motor(self->session);
+	entities = lf_session_get_entities(self->session);
+	random = lf_session_get_random(self->session);
+	if (player == NULL || motor == NULL)
+		return;
+
+	/* every swing tires (DecreaseFatigue(swingWeaponFatigueLoss)) */
+	lf_entity_set_fatigue(LF_ENTITY(player),
+	                      lf_entity_get_fatigue(LF_ENTITY(player)) - LF_MELEE_SWING_FATIGUE);
+
+	swing_clip = self->swing_weapon != NULL
+	             ? lf_melee_swing_sound(lf_item_get_template_index(self->swing_weapon))
+	             : LF_COMBAT_CLIP_SWING_HIGH_PITCH;
+
+	/* bows shoot arrows: missiles arrive with ranged combat (M4) */
+	if (self->swing_type == LF_WEAPON_TYPE_BOW) {
+		lf_session_play_sound(self->session, LF_COMBAT_CLIP_ARROW_SHOOT, NULL, 1.0f);
+		g_signal_emit(self, signals[SIGNAL_MISS], 0, NULL);
+		return;
+	}
+
+	/* the look ray from the eye */
+	lf_player_motor_get_eye_position(motor, eye);
+	lf_session_get_player_look(self->session, &yaw, &pitch);
+	forward[0] = sinf(DEG2RAD(yaw)) * cosf(DEG2RAD(pitch));
+	forward[1] = sinf(DEG2RAD(pitch));
+	forward[2] = cosf(DEG2RAD(yaw)) * cosf(DEG2RAD(pitch));
+	collision = lf_player_motor_get_collision_world(motor);
+
+	if (entities != NULL) {
+		LfEntity *found;
+
+		found = lf_melee_find_target(entities, collision, LF_ENTITY(player), eye, forward,
+		                             &distance, point);
+		if (found != NULL)
+			target = (LfEntity *)g_object_ref(found);
+	}
+
+	/* thin air or a wall (WeaponEnvDamage: a thud or a clang) */
+	if (target == NULL) {
+		LfCollisionHit hit;
+
+		if (collision != NULL &&
+		    lf_collision_world_raycast_solid(collision, eye, forward, LF_MELEE_REACH, &hit))
+			lf_session_play_sound(self->session,
+			                      self->swing_weapon == NULL ? LF_COMBAT_CLIP_HIT2
+			                                                 : LF_COMBAT_CLIP_PARRY6,
+			                      hit.position, 1.0f);
+		else
+			lf_session_play_sound(self->session, swing_clip, NULL, 1.0f);
+		g_signal_emit(self, signals[SIGNAL_MISS], 0, NULL);
+		return;
+	}
+
+	/* the attack roll (FormulaHelper.CalculateAttackDamage) */
+	lf_entity_get_position(LF_ENTITY(player), feet);
+	lf_entity_get_position(target, target_feet);
+	back = lf_melee_is_back_facing(target_feet, lf_entity_get_yaw(target), feet);
+	memset(&result, 0, sizeof(result));
+	if (random != NULL)
+		lf_formulas_calculate_attack(LF_ENTITY(player), target, self->swing_weapon,
+		                             self->direction, back, self->tick, random, &result);
+
+	applied = 0;
+	if (result.hit && result.damage > 0)
+		applied = lf_entity_damage(target, result.damage,
+		                           self->swing_weapon != NULL ? LF_DAMAGE_SOURCE_MELEE
+		                                                      : LF_DAMAGE_SOURCE_HAND_TO_HAND,
+		                           LF_ENTITY(player));
+
+	/* sounds and blood (EnemySounds, EnemyBlood) */
+	if (applied > 0) {
+		gint clip;
+		const LfMobileEnemy *definition;
+
+		if (random != NULL)
+			clip = LF_COMBAT_CLIP_HIT1 + (self->swing_weapon != NULL
+			                              ? lf_random_range(random, 0, 5)
+			                              : lf_random_range(random, 2, 4));
+		else
+			clip = LF_COMBAT_CLIP_HIT1;
+		lf_session_play_sound(self->session, clip, point, 1.0f);
+
+		definition = LF_IS_ENEMY(target) ? lf_enemy_get_definition(LF_ENEMY(target)) : NULL;
+		lf_melee_spawn_blood(self, lf_session_get_world(self->session),
+		                     definition != NULL ? definition->blood_index : 0, point);
+	} else {
+		const LfMobileEnemy *definition;
+
+		definition = LF_IS_ENEMY(target) ? lf_enemy_get_definition(LF_ENEMY(target)) : NULL;
+		if (self->swing_weapon != NULL && definition != NULL && definition->parry_sounds)
+			lf_session_play_sound(self->session,
+			                      LF_COMBAT_CLIP_PARRY1 +
+			                      (random != NULL ? lf_random_range(random, 0, 9) : 0),
+			                      point, 1.0f);
+		else
+			lf_session_play_sound(self->session, swing_clip, NULL, 1.0f);
+	}
+
+	/* the target turns on the player (HandleAttackFromSource) */
+	if (LF_IS_ENEMY(target)) {
+		LfEnemyAi *ai;
+
+		lf_enemy_set_hostile(LF_ENEMY(target), TRUE);
+		ai = lf_enemy_get_ai(LF_ENEMY(target));
+		if (ai != NULL && !lf_entity_is_dead(target))
+			lf_enemy_ai_set_target(ai, LF_ENTITY(player));
+	}
+
+	if (result.hit)
+		g_signal_emit(self, signals[SIGNAL_HIT], 0, target, applied);
+	else
+		g_signal_emit(self, signals[SIGNAL_MISS], 0, target);
+
+	/* skills: the weapon's (or hand-to-hand), critical strike, and
+	 * backstabbing for a strike at a turned back */
+	if (random != NULL) {
+		LfSkill skill;
+
+		skill = LF_SKILL_HAND_TO_HAND;
+		if (self->swing_weapon != NULL && self->swing_type != LF_WEAPON_TYPE_WERECREATURE)
+			skill = lf_item_template_table_get_skill(lf_item_get_templates(self->swing_weapon),
+			                                         lf_item_get_template_index(self->swing_weapon));
+		if (skill != LF_SKILL_NONE)
+			lf_player_tally_skill(player, skill, 1, random);
+		lf_player_tally_skill(player, LF_SKILL_CRITICAL_STRIKE, 1, random);
+		if (back)
+			lf_player_tally_skill(player, LF_SKILL_BACKSTABBING, 1, random);
+	}
+}
+
+/*
+ * advance_frame:
+ * One animation step (FPSWeapon.AnimateWeapon).  Returns FALSE when the
+ * swing ended.
+ */
+static gboolean
+advance_frame(LfMelee *self)
+{
+	gboolean left_unarmed;
+
+	left_unarmed = (self->swing_type == LF_WEAPON_TYPE_MELEE ||
+	                self->swing_type == LF_WEAPON_TYPE_WERECREATURE) &&
+	               self->state == LF_WEAPON_STATE_STRIKE_LEFT;
+
+	if (left_unarmed) {
+		self->frame = left_unarmed_frames[self->step];
+		self->step++;
+		if (self->step >= LEFT_UNARMED_STEPS) {
+			end_swing(self);
+			return FALSE;
+		}
+		return TRUE;
+	}
+
+	self->step++;
+	self->frame++;
+	if (self->frame >= strike_frames(self)) {
+		end_swing(self);
+		return FALSE;
+	}
+	return TRUE;
+}
+
 void
 lf_melee_update(
 	LfMelee *self,
 	gfloat   delta
 ){
+	LfPlayer *player;
+	gint mode;
+	guint guard;
+
 	g_return_if_fail(LF_IS_MELEE(self));
-	(void)delta;
+
+	if (!isfinite(delta) || delta < 0.0f)
+		delta = 0.0f;
+	self->clock += delta;
+	update_blood(self, delta);
+
+	player = get_player(self);
+	if (self->session == NULL || player == NULL) {
+		self->pressed = FALSE;
+		return;
+	}
+
+	/* a sheathed or dead player stops mid-swing (WeaponManager hides the
+	 * weapon and FPSWeapon resets to idle) */
+	if (!lf_player_is_weapon_ready(player) || lf_entity_is_dead(LF_ENTITY(player))) {
+		if (self->state != LF_WEAPON_STATE_IDLE)
+			end_swing(self);
+		self->pressed = FALSE;
+		return;
+	}
+
+	/* --- input to a new swing --- */
+	if (self->state == LF_WEAPON_STATE_IDLE && !self->press_drew) {
+		g_object_get(lf_session_get_config(self->session), "controls-weapon-swing-mode", &mode, NULL);
+		switch ((LfWeaponSwingMode)mode) {
+		case LF_WEAPON_SWING_MODE_CLICK:
+			if (self->pressed)
+				start_swing(self, LF_SWING_DIRECTION_NONE);
+			break;
+		case LF_WEAPON_SWING_MODE_HOLD:
+			if (self->pressed || self->held)
+				start_swing(self, LF_SWING_DIRECTION_NONE);
+			break;
+		case LF_WEAPON_SWING_MODE_VANILLA:
+		default:
+			if (self->held) {
+				LfSwingDirection direction;
+
+				direction = track_gesture(self);
+				if (direction != LF_SWING_DIRECTION_NONE)
+					start_swing(self, direction);
+			}
+			break;
+		}
+	}
+	self->pressed = FALSE;
+
+	/* --- animation and the hit --- */
+	if (self->state == LF_WEAPON_STATE_IDLE)
+		return;
+	self->accum += delta;
+	guard = 0;
+	while (self->state != LF_WEAPON_STATE_IDLE && self->accum >= self->tick && guard < 64) {
+		self->accum -= self->tick;
+		guard++;
+		if (!advance_frame(self))
+			break;
+		if (!self->damage_done && self->frame == hit_frame(self)) {
+			self->damage_done = TRUE;
+			resolve_hit(self);
+		}
+	}
 }
 
-/* M3 contract stub: U3.5 implements it */
 gboolean
 lf_melee_is_swinging(LfMelee *self)
 {
 	g_return_val_if_fail(LF_IS_MELEE(self), FALSE);
-	return FALSE;
+	return self->state != LF_WEAPON_STATE_IDLE;
 }
 
-/* M3 contract stub: U3.5 implements it */
 LfWeaponState
 lf_melee_get_weapon_state(LfMelee *self)
 {
 	g_return_val_if_fail(LF_IS_MELEE(self), LF_WEAPON_STATE_IDLE);
-	return LF_WEAPON_STATE_IDLE;
+	return self->state;
 }
 
-/* M3 contract stub: U3.5 implements it */
 gint
 lf_melee_get_frame(LfMelee *self)
 {
 	g_return_val_if_fail(LF_IS_MELEE(self), 0);
-	return 0;
+	return self->frame;
 }
 
-/* M3 contract stub: U3.5 implements it */
+/* during a swing the swinging hand's weapon, else the next swing's */
 LfWeaponType
 lf_melee_get_weapon_type(LfMelee *self)
 {
+	LfItem *weapon;
+	gboolean left;
+
 	g_return_val_if_fail(LF_IS_MELEE(self), LF_WEAPON_TYPE_MELEE);
-	return LF_WEAPON_TYPE_MELEE;
+
+	if (self->state != LF_WEAPON_STATE_IDLE)
+		return self->swing_type;
+	resolve_hand(self, FALSE, &weapon, &left);
+	return weapon_type_of(weapon);
 }
 
-/* M3 contract stub: U3.5 implements it */
 LfItem *
 lf_melee_get_weapon(LfMelee *self)
 {
+	LfItem *weapon;
+	gboolean left;
+
 	g_return_val_if_fail(LF_IS_MELEE(self), NULL);
-	return NULL;
+
+	if (self->state != LF_WEAPON_STATE_IDLE)
+		return self->swing_weapon;
+	resolve_hand(self, FALSE, &weapon, &left);
+	return weapon;
 }
 
-/* M3 contract stub: U3.5 implements it */
 gboolean
 lf_melee_is_left_hand(LfMelee *self)
 {
+	LfItem *weapon;
+	gboolean left;
+
 	g_return_val_if_fail(LF_IS_MELEE(self), FALSE);
-	return FALSE;
+
+	if (self->state != LF_WEAPON_STATE_IDLE)
+		return self->swing_left;
+	resolve_hand(self, FALSE, &weapon, &left);
+	return left;
 }

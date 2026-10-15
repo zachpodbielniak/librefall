@@ -88,6 +88,11 @@ Conventions: positions are engine units (Daggerfall units / 40, Y up, north is -
 | =grounded()= | none | boolean | needs the motor |
 | =activate()= | none | =LfActivationOutcome= nick (=exited=, =entered-building=, =door-toggled=, =nothing=, ...) | =lf_session_activate()=: from the eye along the look, the =activate= hook runs first |
 | =name()=, =class()= | none | the character's name / class, or =nil= before a game | |
+| =attack([direction])= (M3) | =LfSwingDirection= nick (=down=, =down-left=, =left=, =right=, =down-right=, =up=, =up-left=, =up-right=), default random | boolean: a swing started | =lf_melee_attack()=; draws a sheathed weapon first; =false= while a swing plays or when dead; the hit lands at the swing's hit frame a few ticks later; an unknown nick raises |
+| =ready_weapon([on])= (M3) | boolean; none toggles | boolean: drawn now | =lf_melee_toggle_ready()=; refused during a swing |
+| =weapon_ready()= (M3) | none | boolean | |
+| =health()=, =max_health()= (M3) | none | integers | the player entity |
+| =dead()= (M3) | none | boolean | =lf_session_is_player_dead()= |
 
 The latched input is the script's own =LfMotorInput=, handed to =lf_session_set_player_input()= on every change; a new session starts it from zero.
 

@@ -3,7 +3,7 @@
 #+categories: librefall game camera
 #+authors: Zach Podbielniak
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T16:00:00-04:00
 #+version: 0.1.0
 
 * Modes
@@ -52,3 +52,13 @@ Per frame (=LfGame=, U2.4): =lf_session_step()=, then =set_player_position(motor
 * Third-person body
 
 Drawing the player is the =third-person-body= feature, not the rig: see [[file:../features/third-person-body.org][third-person-body.org]].
+
+* Hit recoil (M3, U3.5)
+
+=lf_camera_rig_add_recoil(rig, strength, damage_fraction)= ports Daggerfall Unity's =CameraRecoiler=.  =LfGame= calls it from the current player's =LfEntity::damaged= signal with =controls.camera-recoil= and the damage as a fraction of maximum health.
+
+- Hits of 2% of maximum health or less, non-finite fractions and strength =off= do nothing.
+- A hit starts a sway: a timer of =(5 + floor(5 * fraction)) * pi= radians runs down at =2 pi= per second (2.5 to 5 seconds); a new hit restarts it.
+- The view direction is offset by =sin(timer) * severity * (timer / start)= degrees along a unit axis (pitch share, yaw share) picked from a fixed xorshift sequence (presentation only; the gameplay random stream is untouched).
+- Severity: 50 degrees times the strength's share (low 25%, medium 50%, high 75%, very high 100%) times the damage factor.  DFU's factor is 1.5% per health point lost (clamped 0.015 .. 1); the rig only knows the fraction, so it uses 1.5% per percent of maximum health.
+- =lf_camera_rig_update()= advances the timer; =lf_camera_rig_get_target()= applies the offset in first person only.  =lf_camera_rig_get_look()= and the session's look (what the motor and melee use) never change.

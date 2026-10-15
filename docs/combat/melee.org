@@ -1,0 +1,102 @@
+#+title: Melee
+#+description: LfMelee: attack input, the swing state machine and hit resolution (port of DFU WeaponManager and FPSWeapon)
+#+authors: Zach Podbielniak
+#+categories: librefall combat m3
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T16:00:00-04:00
+#+version: 0.1.0
+
+=LfMelee= (=src/combat/lf-melee.{h,c}=) is the simulation half of the player's weapon.  It is GPU- and audio-free: sounds are requests through =lf_session_play_sound()=, the weapon is drawn by =LfWeaponView= ([[file:weapon-view.org][weapon-view.org]]).  The session owns one (=lf_session_get_melee()=) and calls =lf_melee_update()= every tick after the action system, except while the player is dead.
+
+Time is the sum of the deltas =lf_melee_update()= receives, never the wall clock, so =--fixed-dt= runs are reproducible.  Random choices (click direction, hit and parry clip) draw from the session's =LfRandom=.
+
+* Ready and sheathe
+
+The drawn state lives on the player (=lf_player_is_weapon_ready()=); =lf_melee_is_ready()= reads it.
+
+- =lf_melee_toggle_ready()= (the =ready-weapon= action, =Z=) draws or sheathes.  Refused during a swing and while the player is dead.  Drawing a real weapon plays its equip sound (DFU =GetEquipSound= by template: axe, long blade, two-handed blade, short blade, flail, mace or hammer, staff, bow; fists draw silently).
+- A press of =attack= with the weapon sheathed draws it and is used up: the next press swings (the contract's rule; DFU needs the ready key).
+- Sheathing during a swing (a script setting the player's flag) ends the swing at the next update; the hit is not resolved.
+
+* Input modes (=controls.weapon-swing-mode=)
+
+| Mode | Swing starts when | Direction |
+|------+-------------------+-----------|
+| =vanilla= | attack is held and the gesture trail travelled far enough | the trail's summed vector |
+| =click= | a press arrived since the last tick | random (=Random.Range(UpRight, DownRight + 1)=) |
+| =hold= | attack is held (each swing as soon as the last ended) | random |
+
+=lf_melee_set_attack_held()= latches the =attack= action each frame (=LfGame= passes it while the pointer is captured and the game runs); a press is the up-to-down edge.
+
+** Vanilla gestures
+
+=lf_melee_add_gesture(dx, dy, screen_size)= receives the mouse movement in pixels (y down) while attack is held and the weapon is drawn and idle (=LfGame= then does not turn the view).  As DFU's =Gesture=:
+
+- points older than 1 second are dropped (=MaxGestureSeconds=); the trail keeps the summed vector and the travel (sum of lengths);
+- a swing needs =travel / screen_size >= LF_MELEE_GESTURE_THRESHOLD / controls.weapon-sensitivity= (0.005, the longer window side);
+- the direction is the angle of the sum (y up), cut into 15 degree sections (=lf_melee_gesture_direction()=): +-30 degrees about right gives =right=, about left =left=, about down =down=; the whole upper half is =up=; 195..255 =down-left=, 285..345 =down-right=;
+- the trail clears after a swing and on release.
+
+* The swing state machine
+
+| Direction | =LfWeaponState= (CIF record) |
+|-----------+------------------------------|
+| =down= | =strike-down= (1) |
+| =down-left= | =strike-down-left= (2) |
+| =left= | =strike-left= (3) |
+| =right= | =strike-right= (4) |
+| =down-right= | =strike-down-right= (5) |
+| =up=, =up-left=, =up-right= | =strike-up= (6) |
+
+- A swing (=lf_melee_attack()=, or input) starts only when idle, drawn and alive.  It fixes the hand, the weapon and the frame time for its whole length and emits =swing= (direction).
+- Frame time: =lf_formulas_melee_weapon_anim_time(Speed, type, two-handed)= seconds per frame; when the rules give no usable number (non-finite, 0, 10 s or more) DFU's formula =3 * (115 - Speed) / 980= is used, so a swing always ends.
+- Each elapsed frame time advances one frame; strikes have 5 frames (0..4) and return to idle after the last.  The hand-to-hand (and werecreature) =strike-left= plays DFU's sequence 0 1 2 3 4 2 1 0 and ends after its eighth step.
+- The hit is resolved once per swing, when the frame becomes =LF_MELEE_HIT_FRAME= (2; the bow's 5).  A long update steps several frames at once (at most 64), hit included.
+- A bow always plays its release (=strike-down=, 7 frames); arrows (missiles) arrive with ranged combat, so the bow's hit frame only plays the shot and emits =miss= (NULL).
+
+* Hit resolution
+
+At the hit frame (=WeaponManager.MeleeDamage= / =WeaponDamage=):
+
+1. Fatigue: the player loses 11 points (=swingWeaponFatigueLoss=) whatever happens.
+2. Target (=lf_melee_find_target()=), from the motor's eye along the session look (=(sin yaw cos pitch, sin pitch, cos yaw cos pitch)=), reach =LF_MELEE_REACH= + 0.25 (DFU's sphere-cast radius):
+   - first =lf_entity_manager_raycast()= (living entities' upright cylinders); the hit counts unless the first solid collision hit (=lf_collision_world_raycast_solid()=, which ignores door triggers) is nearer;
+   - otherwise the arc test (DFU's =OverlapBox= + in-view check): every living entity except the attacker whose cylinder surface (radius =LF_ENEMY_AI_RADIUS=) lies within reach horizontally, whose vertical span (feet .. feet + 1.8 m) is within reach of the eye, and which lies within 40 degrees of the horizontal look direction (an entity the player stands inside always counts), with a clear line from the eye to the nearest point of its cylinder at eye height; allies (team =player-ally=) and passive enemies are skipped here (DFU =MeleeAttackFriendlyProtection=) but can still be hit by the straight ray; the nearest wins.
+   The impact point is where the ray met the cylinder, or that nearest point.
+3. No target: a solid hit within reach plays =Hit2= (fists) or =Parry6= (weapons) at the hit point (=WeaponEnvDamage=); otherwise the weapon's swing sound.  Emits =miss= (NULL).  Bashing doors and action objects follows in a later milestone.
+4. Target: back-facing (=lf_melee_is_back_facing()=: the player is within 22.5 degrees of directly behind the target's heading, DFU's back billboard view), then =lf_formulas_calculate_attack(player, target, weapon, swing, back, frame time, random)=.  A hit with damage goes through =lf_entity_damage()= (source =melee= with a weapon, =hand-to-hand= without, attacker the player): the =damage= transform hook may change it, and a target reaching 0 health dies (=lf_death_handle()=, [[file:death.org][death.org]]).
+5. Sounds: damage applied plays =Hit1 + Random.Range(0, 5)= with a weapon, =Hit1 + Random.Range(2, 4)= bare-handed, at the impact point, and a blood splash; no damage plays a parry (=Parry1 + Random.Range(0, 9)=) for an enemy whose definition has parry sounds when struck with a weapon, else the swing sound.
+6. An enemy turns hostile and targets the player (=lf_enemy_set_hostile()=, =lf_enemy_ai_set_target()=, DFU =HandleAttackFromSource=).
+7. Emits =hit= (target, damage applied) when the roll connected, =miss= (target) when it did not.
+8. Skill tallies (=lf_player_tally_skill()=): the weapon's skill (=lf_item_template_table_get_skill()=; hand-to-hand for fists and werecreatures), Critical Strike, and Backstabbing for a strike at a turned back.
+
+** Blood
+
+=lf_melee_spawn_blood()= shows DFU's one-shot splash: TEXTURE.380 record =blood_index= of the enemy's definition, centred on the impact point, for 5 frames at 10 fps (0.5 s).  Splashes are flats of the active space's =LfScene= (drawn and animated with the scene); each record keeps a pool of up to 8 per scene, hidden flats are reused, the pool resets when the space changes.  Outside (no scene) or with the texture missing nothing is shown (a debug line).
+
+* Handedness (=controls.handedness=)
+
+| Value | Weapon that swings | Drawn |
+|-------+--------------------+-------|
+| =right= | right-hand weapon, else fists | right (classic) |
+| =left= | the same | mirrored in the left hand |
+| =by-hand= | right-hand weapon, else the left-hand one | in the hand that holds it |
+| =dual-wield= | alternates right and left each swing when both hands hold weapons; otherwise as =by-hand= | in the swinging hand |
+
+A shield never swings (DFU =UpdateHands=).  Items count as weapons when =lf_item_is_weapon()= and their =LfWeaponType= is not =none=.  During a swing the getters (=get_weapon_type=, =get_weapon=, =is_left_hand=) report the swing's hand; idle they report the next swing's.
+
+* Signals
+
+| Signal | Arguments | When |
+|--------+-----------+------|
+| =swing= | =LfSwingDirection= | a swing started |
+| =hit= | target =LfEntity=, damage applied (int) | the attack roll connected |
+| =miss= | target =LfEntity= or NULL | the roll missed, or nothing was in reach |
+
+* Script functions
+
+=lf.player.attack([direction])=, =ready_weapon([on])=, =weapon_ready()=, =health()=, =max_health()=, =dead()= (=src/scripting/lf-script-api-player.c=); see [[file:../mods/scripting-api.org][mods/scripting-api.org]].
+
+* Not ported yet
+
+Equip delays (=EquipDelayTimes=), combat voices, knock-back, enchantment payloads, crimes against NPCs, bows' arrows and bow drawback, door bashing: later milestones.

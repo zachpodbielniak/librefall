@@ -4,26 +4,280 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M3 contract (U3.0): the type exists and the parts other units build on are real.
- * Functions marked "M3 contract stub" are U3.5's to implement; see
- * docs/design/m3-contract.org.
+ * U3.5 (combat).  Ports the drawing half of Daggerfall Unity's FPSWeapon
+ * with WeaponBasics (animation table, file names) and ImageProcessing
+ * (metal colour tables) (Copyright (C) 2009-2023 Daggerfall Workshop,
+ * MIT License; see docs/licenses.org):
  *
- * lf_weapon_view_get_cif_name() is Daggerfall Unity's
- * WeaponBasics.GetWeaponFilename (Copyright (c) Daggerfall Workshop,
- * MIT License); see docs/licenses.org.
+ * - each LfWeaponState plays one CIF record (WeaponBasics row: record,
+ *   frames, alignment, offset); the frame is the one LfMelee is on;
+ * - frames are placed on the classic 320x200 view stretched to the
+ *   window: scale (w / 320, h / 200), bottom aligned, left / centre /
+ *   right by the row (FPSWeapon.AlignLeft/Center/Right);
+ * - a left-hand weapon mirrors the idle, strike-down and strike-up
+ *   records (the others are drawn for either hand) and swaps a right
+ *   alignment for a left one;
+ * - metals other than steel swap the palette indices 0x70..0x7F through
+ *   the metal's colour table before the frame is converted to RGBA;
+ * - an idle weapon bobs a few classic pixels while the player walks
+ *   (controls.head-bobbing);
+ * - CIF files decode on first use and frames upload on first draw;
+ *   a missing file is one debug line, then nothing.
+ *
+ * The tables (animation rows, metal colours) are numbers of Daggerfall
+ * Unity's source, not game data.
  */
 
 #include "librefall.h"
+#include "combat/lf-combat-private.h"
+
+#include <math.h>
+#include <string.h>
+
+#define CLASSIC_WIDTH  (320.0f)
+#define CLASSIC_HEIGHT (200.0f)
+
+/* walking bob: cycles per second and amplitude in classic pixels */
+#define BOB_FREQUENCY (1.6f)
+#define BOB_AMPLITUDE_X (3.0f)
+#define BOB_AMPLITUDE_Y (4.0f)
+/* how fast the bob settles when the player stops (per second) */
+#define BOB_SETTLE (6.0f)
 
 struct _LfWeaponView {
-	GObject   parent_instance;
+	GObject       parent_instance;
 
-	LfConfig *config;   /* owned */
-	LfAssets *assets;   /* owned */
-	gboolean  visible;
+	LfConfig     *config;   /* owned */
+	LfAssets     *assets;   /* owned */
+	gboolean      visible;
+
+	/* the melee state of the last update */
+	gboolean      ready;
+	LfWeaponType  type;
+	LfWeaponState state;
+	gint          frame;
+	gboolean      left;
+	gint          material;
+
+	/* walking bob, classic pixels */
+	gfloat        bob_phase;
+	gfloat        bob_weight;
+
+	GHashTable   *files;      /* CIF name -> LfCifRciFile */
+	GHashTable   *textures;   /* "NAME/metal/record/frame" -> GrlTexture */
+	GHashTable   *failed;     /* names and keys already reported */
 };
 
 G_DEFINE_FINAL_TYPE(LfWeaponView, lf_weapon_view, G_TYPE_OBJECT)
+
+/* ------------------------------------------------------------------ */
+/* WeaponBasics tables                                                  */
+
+#define ROW(r, n, a, o) { (r), (n), LF_WEAPON_ALIGN_##a, (o) }
+
+/* MeleeWeaponAnims (hand-to-hand) */
+static const LfWeaponAnim melee_anims[] = {
+	ROW(0, 1, RIGHT, 0.15f), ROW(1, 5, CENTER, 0.0f), ROW(2, 5, CENTER, 0.0f),
+	ROW(3, 5, CENTER, 0.0f), ROW(4, 5, CENTER, 0.0f), ROW(5, 5, CENTER, 0.0f),
+	ROW(6, 5, CENTER, 0.0f)
+};
+
+/* GeneralWeaponAnims (blades, maces, flails, hammers, axes) */
+static const LfWeaponAnim general_anims[] = {
+	ROW(0, 1, RIGHT, 0.0f), ROW(1, 5, RIGHT, 0.0f), ROW(2, 5, RIGHT, 0.0f),
+	ROW(3, 5, RIGHT, 0.0f), ROW(4, 5, LEFT, 0.0f), ROW(5, 5, LEFT, 0.0f),
+	ROW(6, 5, RIGHT, 0.0f)
+};
+
+/* DaggerWeaponAnims */
+static const LfWeaponAnim dagger_anims[] = {
+	ROW(0, 1, RIGHT, 0.04f), ROW(1, 5, RIGHT, 0.0f), ROW(2, 5, RIGHT, 0.0f),
+	ROW(3, 5, RIGHT, 0.0f), ROW(4, 5, LEFT, 0.0f), ROW(5, 5, LEFT, 0.0f),
+	ROW(6, 5, RIGHT, 0.0f)
+};
+
+/* StaffWeaponAnims */
+static const LfWeaponAnim staff_anims[] = {
+	ROW(0, 1, RIGHT, 0.02f), ROW(1, 5, RIGHT, 0.0f), ROW(2, 5, RIGHT, 0.0f),
+	ROW(3, 5, CENTER, 0.0f), ROW(4, 5, CENTER, 0.0f), ROW(5, 5, LEFT, 0.0f),
+	ROW(6, 5, RIGHT, 0.0f)
+};
+
+/* MagicBattleAxeWeaponAnims (records 3, 4, 5 are stored rotated) */
+static const LfWeaponAnim magic_battleaxe_anims[] = {
+	ROW(0, 1, RIGHT, 0.0f), ROW(1, 5, RIGHT, 0.0f), ROW(2, 5, RIGHT, 0.0f),
+	ROW(4, 5, RIGHT, 0.0f), ROW(5, 5, LEFT, 0.0f), ROW(3, 5, LEFT, 0.0f),
+	ROW(6, 5, RIGHT, 0.0f)
+};
+
+/* BowWeaponAnims: one record */
+static const LfWeaponAnim bow_anims[] = {
+	ROW(0, 1, RIGHT, 0.0f), ROW(0, 7, RIGHT, 0.0f), ROW(0, 7, RIGHT, 0.0f),
+	ROW(0, 7, RIGHT, 0.0f), ROW(0, 7, RIGHT, 0.0f), ROW(0, 7, RIGHT, 0.0f),
+	ROW(0, 4, RIGHT, 0.0f)
+};
+
+/* WerecreatureWeaponAnims */
+static const LfWeaponAnim werecreature_anims[] = {
+	ROW(0, 1, CENTER, 0.02f), ROW(1, 5, RIGHT, 0.2f), ROW(2, 5, RIGHT, 0.0f),
+	ROW(3, 5, RIGHT, 0.0f), ROW(4, 5, RIGHT, 0.0f), ROW(5, 5, LEFT, 0.0f),
+	ROW(6, 5, LEFT, 0.2f)
+};
+
+#undef ROW
+
+/* WeaponBasics.GetWeaponAnims */
+const LfWeaponAnim *
+lf_weapon_view_get_anim(
+	LfWeaponType  weapon_type,
+	LfWeaponState state
+){
+	const LfWeaponAnim *rows;
+
+	switch (weapon_type) {
+	case LF_WEAPON_TYPE_MELEE:
+		rows = melee_anims;
+		break;
+	case LF_WEAPON_TYPE_DAGGER:
+	case LF_WEAPON_TYPE_DAGGER_MAGIC:
+		rows = dagger_anims;
+		break;
+	case LF_WEAPON_TYPE_STAFF:
+	case LF_WEAPON_TYPE_STAFF_MAGIC:
+		rows = staff_anims;
+		break;
+	case LF_WEAPON_TYPE_BATTLEAXE_MAGIC:
+		rows = magic_battleaxe_anims;
+		break;
+	case LF_WEAPON_TYPE_BOW:
+		rows = bow_anims;
+		break;
+	case LF_WEAPON_TYPE_WERECREATURE:
+		rows = werecreature_anims;
+		break;
+	default:
+		rows = general_anims;
+		break;
+	}
+	if ((gint)state < (gint)LF_WEAPON_STATE_IDLE || (gint)state > (gint)LF_WEAPON_STATE_STRIKE_UP)
+		state = LF_WEAPON_STATE_IDLE;
+	return &rows[(gint)state];
+}
+
+/* ------------------------------------------------------------------ */
+/* layout and metals                                                    */
+
+gboolean
+lf_weapon_view_is_flipped(
+	LfWeaponState state,
+	gboolean      mirrored
+){
+	return mirrored && (state == LF_WEAPON_STATE_IDLE ||
+	                    state == LF_WEAPON_STATE_STRIKE_DOWN ||
+	                    state == LF_WEAPON_STATE_STRIKE_UP);
+}
+
+void
+lf_weapon_view_layout(
+	const LfWeaponAnim *anim,
+	LfWeaponState       state,
+	gboolean            mirrored,
+	gint                width,
+	gint                height,
+	gfloat              view_width,
+	gfloat              view_height,
+	gfloat             *out_rect
+){
+	gfloat scale_x;
+	gfloat scale_y;
+	gfloat w;
+	gfloat h;
+	LfWeaponAlign align;
+
+	g_return_if_fail(anim != NULL);
+	g_return_if_fail(out_rect != NULL);
+
+	scale_x = view_width / CLASSIC_WIDTH;
+	scale_y = view_height / CLASSIC_HEIGHT;
+	w = (gfloat)width * scale_x;
+	h = (gfloat)height * scale_y;
+
+	/* a flipped right-aligned record aligns left (FPSWeapon.AlignRight) */
+	align = anim->align;
+	if (align == LF_WEAPON_ALIGN_RIGHT && lf_weapon_view_is_flipped(state, mirrored))
+		align = LF_WEAPON_ALIGN_LEFT;
+
+	switch (align) {
+	case LF_WEAPON_ALIGN_LEFT:
+		out_rect[0] = view_width * anim->offset;
+		break;
+	case LF_WEAPON_ALIGN_CENTER:
+		out_rect[0] = view_width / 2.0f - w / 2.0f;
+		break;
+	case LF_WEAPON_ALIGN_RIGHT:
+	default:
+		out_rect[0] = view_width * (1.0f - anim->offset) - w;
+		break;
+	}
+	out_rect[1] = view_height - h;
+	out_rect[2] = w;
+	out_rect[3] = h;
+}
+
+/* ImageProcessing.GetMetalColorTable, by DFU MetalTypes - 1 */
+static const guint8 metal_tables[10][16] = {
+	/* iron */
+	{ 0x77, 0x78, 0x57, 0x79, 0x58, 0x59, 0x7A, 0x5A, 0x7B, 0x5B, 0x7C, 0x5C, 0x7D, 0x5D, 0x5E, 0x5F },
+	/* steel: the files' own colours */
+	{ 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x7B, 0x7C, 0x7D, 0x7E, 0x7F },
+	/* silver */
+	{ 0xE0, 0x70, 0x50, 0x71, 0x51, 0x72, 0x73, 0x52, 0x74, 0x53, 0x75, 0x54, 0x55, 0x56, 0x57, 0x58 },
+	/* elven */
+	{ 0xE0, 0x70, 0x50, 0x71, 0x51, 0x72, 0x73, 0x52, 0x74, 0x53, 0x75, 0x54, 0x76, 0x56, 0x77, 0x78 },
+	/* dwarven */
+	{ 0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0x9B, 0x9C, 0x9D, 0x9E, 0x9F },
+	/* mithril */
+	{ 0x67, 0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F, 0xD8, 0xD9, 0xDA, 0xDB, 0xDC, 0xDD, 0xDE },
+	/* adamantium */
+	{ 0x5A, 0x5B, 0x7C, 0x5C, 0x7D, 0x5D, 0x7E, 0x5E, 0x7F, 0xD8, 0xD9, 0xDA, 0xDB, 0xDC, 0xDD, 0xDE },
+	/* ebony */
+	{ 0x77, 0x78, 0x79, 0x7A, 0x7B, 0x7C, 0x7D, 0x7E, 0x7F, 0xD8, 0xD9, 0xDA, 0xDB, 0xDC, 0xDD, 0xDE },
+	/* orcish */
+	{ 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0xCF, 0xD8, 0xD9, 0xDA, 0xDB, 0xDC, 0xDD },
+	/* daedric */
+	{ 0xEF, 0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD, 0xFE }
+};
+
+/* material: DFU WeaponMaterialTypes (0 iron .. 9 daedric) */
+const guint8 *
+lf_weapon_view_metal_table(gint material)
+{
+	if (material < 0 || material > 9 || material == 1)
+		return NULL;
+	return metal_tables[material];
+}
+
+/* ImageProcessing.ChangeDye for DyeTargets.WeaponsAndArmor */
+void
+lf_weapon_view_apply_metal(
+	guint8       *pixels,
+	gsize         n,
+	const guint8 *table
+){
+	gsize i;
+
+	g_return_if_fail(pixels != NULL || n == 0);
+
+	if (table == NULL)
+		return;
+	for (i = 0; i < n; i++) {
+		if (pixels[i] >= 0x70 && pixels[i] <= 0x7F)
+			pixels[i] = table[pixels[i] - 0x70];
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* GObject                                                              */
 
 static void
 lf_weapon_view_dispose(GObject *object)
@@ -31,6 +285,9 @@ lf_weapon_view_dispose(GObject *object)
 	LfWeaponView *self;
 
 	self = LF_WEAPON_VIEW(object);
+	g_clear_pointer(&self->textures, g_hash_table_unref);
+	g_clear_pointer(&self->files, g_hash_table_unref);
+	g_clear_pointer(&self->failed, g_hash_table_unref);
 	g_clear_object(&self->assets);
 	g_clear_object(&self->config);
 	G_OBJECT_CLASS(lf_weapon_view_parent_class)->dispose(object);
@@ -46,6 +303,12 @@ static void
 lf_weapon_view_init(LfWeaponView *self)
 {
 	self->visible = TRUE;
+	self->type = LF_WEAPON_TYPE_MELEE;
+	self->state = LF_WEAPON_STATE_IDLE;
+	self->material = -1;
+	self->files = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
+	self->textures = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
+	self->failed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 }
 
 /*
@@ -97,7 +360,6 @@ lf_weapon_view_get_cif_name(LfWeaponType weapon_type)
 	}
 }
 
-/* implemented by the contract (LfGame creates one) */
 LfWeaponView *
 lf_weapon_view_new(
 	LfConfig *config,
@@ -124,7 +386,11 @@ lf_weapon_view_set_visible(
 	self->visible = visible;
 }
 
-/* M3 contract stub: U3.5 implements it */
+/*
+ * lf_weapon_view_update:
+ * Takes the melee state for the next draw and advances the walking
+ * bob: it runs while an idle weapon walks and settles otherwise.
+ */
 void
 lf_weapon_view_update(
 	LfWeaponView *self,
@@ -132,27 +398,213 @@ lf_weapon_view_update(
 	gfloat        delta,
 	gboolean      moving
 ){
+	gboolean bobbing;
+	LfItem *weapon;
+
 	g_return_if_fail(LF_IS_WEAPON_VIEW(self));
-	(void)melee;
-	(void)delta;
-	(void)moving;
+	g_return_if_fail(LF_IS_MELEE(melee));
+
+	if (!isfinite(delta) || delta < 0.0f)
+		delta = 0.0f;
+
+	self->ready = lf_melee_is_ready(melee);
+	self->type = lf_melee_get_weapon_type(melee);
+	self->state = lf_melee_get_weapon_state(melee);
+	self->frame = lf_melee_get_frame(melee);
+	self->left = lf_melee_is_left_hand(melee);
+	weapon = lf_melee_get_weapon(melee);
+	self->material = weapon != NULL ? lf_item_get_material(weapon) : -1;
+
+	g_object_get(self->config, "controls-head-bobbing", &bobbing, NULL);
+	if (bobbing && moving && self->state == LF_WEAPON_STATE_IDLE) {
+		self->bob_phase = fmodf(self->bob_phase + delta * BOB_FREQUENCY * 2.0f * (gfloat)G_PI,
+		                        2.0f * (gfloat)G_PI);
+		self->bob_weight = MIN(1.0f, self->bob_weight + delta * BOB_SETTLE);
+	} else {
+		self->bob_weight = MAX(0.0f, self->bob_weight - delta * BOB_SETTLE);
+	}
 }
 
-/* M3 contract stub: U3.5 implements it */
+/* ------------------------------------------------------------------ */
+/* drawing                                                              */
+
+/* reports a missing file or frame once */
+static void
+report_once(
+	LfWeaponView *self,
+	const gchar  *key,
+	GError       *error
+){
+	if (g_hash_table_contains(self->failed, key))
+		return;
+	g_hash_table_add(self->failed, g_strdup(key));
+	g_debug("first-person weapon %s: %s", key,
+	        error != NULL ? error->message : "not available");
+}
+
+/* the CIF file, decoded once */
+static LfCifRciFile *
+get_file(
+	LfWeaponView *self,
+	const gchar  *name
+){
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GError) error = NULL;
+	LfCifRciFile *file;
+
+	file = (LfCifRciFile *)g_hash_table_lookup(self->files, name);
+	if (file != NULL || g_hash_table_contains(self->failed, name))
+		return file;
+
+	bytes = lf_vfs_map_arena2(lf_assets_get_vfs(self->assets), name, &error);
+	if (bytes != NULL)
+		file = lf_cif_rci_file_new_from_bytes(bytes, name, &error);
+	if (file == NULL) {
+		report_once(self, name, error);
+		return NULL;
+	}
+	g_hash_table_insert(self->files, g_strdup(name), file);
+	return file;
+}
+
+/* the uploaded texture of one frame, its metal applied */
+static GrlTexture *
+get_texture(
+	LfWeaponView *self,
+	LfCifRciFile *file,
+	const gchar  *name,
+	guint         record,
+	guint         frame,
+	gint          material
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfIndexedImage) indexed = NULL;
+	g_autoptr(LfIndexedImage) tinted = NULL;
+	g_autoptr(GBytes) rgba = NULL;
+	g_autoptr(GrlImage) image = NULL;
+	g_autofree gchar *key = NULL;
+	const guint8 *table;
+	GrlTexture *texture;
+	LfPalette *palette;
+
+	table = lf_weapon_view_metal_table(material);
+	key = g_strdup_printf("%s/%d/%u/%u", name, table != NULL ? material : -1, record, frame);
+	texture = (GrlTexture *)g_hash_table_lookup(self->textures, key);
+	if (texture != NULL || g_hash_table_contains(self->failed, key))
+		return texture;
+
+	indexed = lf_cif_rci_file_get_frame(file, record, frame, &error);
+	palette = indexed != NULL ? lf_assets_get_palette(self->assets, &error) : NULL;
+	if (indexed == NULL || palette == NULL) {
+		report_once(self, key, error);
+		return NULL;
+	}
+
+	/* the metal's palette swap on a copy of the indices */
+	if (table != NULL) {
+		g_autoptr(GBytes) swapped = NULL;
+		guint8 *pixels;
+		gsize n;
+
+		pixels = (guint8 *)g_bytes_unref_to_data(
+			g_bytes_ref(lf_indexed_image_get_pixels(indexed)), &n);
+		lf_weapon_view_apply_metal(pixels, n, table);
+		swapped = g_bytes_new_take(pixels, n);
+		tinted = lf_indexed_image_new(lf_indexed_image_get_width(indexed),
+		                              lf_indexed_image_get_height(indexed), swapped);
+	}
+
+	rgba = lf_indexed_image_to_rgba(tinted != NULL ? tinted : indexed, palette, 0);
+	image = grl_image_new_from_pixels((gint)lf_indexed_image_get_width(indexed),
+	                                  (gint)lf_indexed_image_get_height(indexed),
+	                                  GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+	                                  (const guint8 *)g_bytes_get_data(rgba, NULL));
+	texture = image != NULL ? grl_texture_new_from_image(image) : NULL;
+	if (texture == NULL) {
+		report_once(self, key, NULL);
+		return NULL;
+	}
+	grl_texture_set_filter(texture, GRL_TEXTURE_FILTER_POINT);
+	g_hash_table_insert(self->textures, g_steal_pointer(&key), texture);
+	return texture;
+}
+
 void
 lf_weapon_view_draw(
 	LfWeaponView *self,
 	gint          width,
 	gint          height
 ){
+	const LfWeaponAnim *anim;
+	const gchar *name;
+	LfCifRciFile *file;
+	GrlTexture *texture;
+	GrlRectangle src;
+	GrlRectangle dst;
+	GrlVector2 origin;
+	GrlColor white;
+	gfloat rect[4];
+	guint record_width;
+	guint record_height;
+	guint frames;
+	gint frame;
+	gboolean flipped;
+
 	g_return_if_fail(LF_IS_WEAPON_VIEW(self));
-	(void)width;
-	(void)height;
+
+	if (!self->visible || !self->ready || width <= 0 || height <= 0)
+		return;
+	name = lf_weapon_view_get_cif_name(self->type);
+	if (name == NULL)
+		return;
+	file = get_file(self, name);
+	if (file == NULL)
+		return;
+
+	/* the record of the state and the frame the melee is on */
+	anim = lf_weapon_view_get_anim(self->type, self->state);
+	frames = lf_cif_rci_file_get_frame_count(file, (guint)anim->record);
+	if (frames == 0 || !lf_cif_rci_file_get_size(file, (guint)anim->record,
+	                                              &record_width, &record_height)) {
+		report_once(self, name, NULL);
+		return;
+	}
+	frame = CLAMP(self->frame, 0, (gint)frames - 1);
+	texture = get_texture(self, file, name, (guint)anim->record, (guint)frame, self->material);
+	if (texture == NULL)
+		return;
+
+	/* the classic placement, bobbing, mirroring */
+	lf_weapon_view_layout(anim, self->state, self->left, (gint)record_width, (gint)record_height,
+	                      (gfloat)width, (gfloat)height, rect);
+	if (self->bob_weight > 0.0f) {
+		rect[0] += sinf(self->bob_phase) * BOB_AMPLITUDE_X * self->bob_weight *
+		           (gfloat)width / CLASSIC_WIDTH;
+		rect[1] += fabsf(cosf(self->bob_phase)) * BOB_AMPLITUDE_Y * self->bob_weight *
+		           (gfloat)height / CLASSIC_HEIGHT;
+	}
+	flipped = lf_weapon_view_is_flipped(self->state, self->left);
+
+	src.x = 0.0f;
+	src.y = 0.0f;
+	src.width = (gfloat)grl_texture_get_width(texture) * (flipped ? -1.0f : 1.0f);
+	src.height = (gfloat)grl_texture_get_height(texture);
+	dst.x = rect[0];
+	dst.y = rect[1];
+	dst.width = rect[2];
+	dst.height = rect[3];
+	origin.x = 0.0f;
+	origin.y = 0.0f;
+	white.r = 255;
+	white.g = 255;
+	white.b = 255;
+	white.a = 255;
+	grl_draw_texture_pro(texture, &src, &dst, &origin, 0.0f, &white);
 }
 
-/* M3 contract stub: U3.5 implements it */
 void
 lf_weapon_view_release_gpu(LfWeaponView *self)
 {
 	g_return_if_fail(LF_IS_WEAPON_VIEW(self));
+	g_hash_table_remove_all(self->textures);
 }

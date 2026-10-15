@@ -1,0 +1,30 @@
+#+title: Death
+#+description: lf_death_handle(): corpses, the player-died hook and the death flow (port of DFU EnemyDeath and PlayerDeath)
+#+authors: Zach Podbielniak
+#+categories: librefall combat m3
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T16:00:00-04:00
+#+version: 0.1.0
+
+* The flow
+
+1. =lf_entity_damage()= takes an entity to 0 health (or a script calls =lf_entity_die()=): the =die= vfunc, =LfEntity::died=, then =entity-died= (U3.3).
+2. The session handles every =died= of the player and of every entity the entity manager added (=on_entity_died()= in =lf-session.c=): it calls =lf_death_handle(session, entity, killer)=.
+3. For the player the session then marks the player dead (=lf_session_is_player_dead()=; the motor and the melee stop) and emits =LfSession::player-died= (killer).  The presentation answers with the death fade (=LF_DEATH_PLAYER_FADE_SECONDS=) and the death screen (U3.7); headless scripts read =lf.player.dead()=.
+
+* Enemies (=EnemyDeath.CompleteDeath=)
+
+- The billboard switches to the corpse (=lf_mobile_billboard_set_corpse()=).
+- The corpse container: =lf_loot_system_add_corpse()= (U3.4: at the body, with the enemy's load id, its rolled loot and inventory, and =lf_enemy_set_corpse()=).  If the loot system makes none, a bare =corpse= container is created instead (same load id and position, the enemy's name, its corpse texture: the female one for a female enemy that has one, DFU's rule; weak link to the entity) so a dead enemy is always lootable and saveable.  An enemy that already has a corpse keeps it (repeated or restored deaths).
+- =BodyFall= (clip 15) plays at the body.
+
+* The player (=PlayerDeath=)
+
+- =player-died= (broadcast) with =killer-load-id= and =killer-name= when an entity killed the player, =x=, =y=, =z= (feet); subject the player.  See [[file:../hooks/reference.org][hooks/reference.org]].
+- The classic death cry (=WoodElfMalePain1=, clip 405) plays flat.
+
+Other entity kinds (NPCs without an =LfEnemy=) only report their death through =entity-died=.
+
+* Enemy-to-player damage
+
+Enemies hit the player through =lf_entity_damage()= at their billboard's attack frame (=LfEnemyAi=, U3.3).  The player's =LfEntity::damaged= drives the camera recoil in =LfGame= ([[file:../game/camera.org][game/camera.org]]); =debug.god-mode= makes those hits apply 0.  Reaching 0 health runs the flow above.
