@@ -20,11 +20,11 @@
  * follow the order of the list, then the order of each table.
  *
  * Namespacing inside `lf`: a flat name "lf_player_position" becomes
- * `lf.player_position` in every prelude.  Nested tables
- * (`lf.player.position`, `lf.test.quit`) are added by U2.8 in
- * build_prelude() (lf-script-api.c) from the same tables, splitting the
- * member at the area name; the flat names stay registered for crispy C
- * and native modules.
+ * `lf.player_position` in every prelude.  For the areas listed in
+ * LF_SCRIPT_API_NESTED_AREAS, build_prelude() (lf-script-api.c) also
+ * binds nested tables (`lf.player.position`, `lf.test.quit`) from the
+ * same tables, splitting the member at the area name; the flat names
+ * stay registered for crispy C and native modules.
  */
 
 #ifndef LF_SCRIPT_API_PRIVATE_H
@@ -43,7 +43,18 @@ G_BEGIN_DECLS
 #define LF_SCRIPT_API_MODULES(X) \
 	X(core) \
 	X(event) \
-	X(game)
+	X(game) \
+	X(player) \
+	X(world) \
+	X(test)
+
+/*
+ * Areas whose functions also form a nested namespace: every flat name
+ * "lf_<area>_<member>" of these areas is bound as lf.<area>.<member>
+ * (and still as lf.<area>_<member>).  core, event and game keep their
+ * M1 flat-only layout.
+ */
+#define LF_SCRIPT_API_NESTED_AREAS { "player", "world", "test", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {
@@ -70,8 +81,21 @@ struct _LfScriptApi {
 	LfScriptFlavor   flavor;
 	LfHookEvent     *last_location;  /* last location/dungeon-enter (owned) */
 	LfGame          *game;           /* weak pointer, from world-ready */
+	LfSession       *session;        /* weak pointer, from world-ready or the host */
 	GHashTable      *handler_ids;    /* ids lf.on() returned; lf.off() scope */
 	gboolean         installed;
+
+	/* lf.player: the movement intent this script latched */
+	LfMotorInput     input;
+	gboolean         walking;        /* lf.player.walk_to() in progress */
+	gfloat           walk_target[2]; /* engine X, Z */
+	gfloat           walk_tolerance;
+	guint            walk_handler;   /* pre-update handler id, 0 before first use */
+
+	/* lf.test: watched hooks */
+	GHashTable      *watch_counts;   /* hook nick -> GUINT_TO_POINTER(count) */
+	GString         *watch_log;      /* nicks in firing order, comma separated */
+	guint            assert_failures;
 };
 
 /* one host function: flat name ("lf_" + namespace member) and callback */
@@ -197,6 +221,151 @@ lf_script_api_require_game(
 	LfScriptApi  *self,
 	const gchar  *name,
 	GError      **error
+);
+
+/*
+ * the running session (learnt from world-ready's "session" field or
+ * given by the mod host), or LF_ERROR_UNSUPPORTED without one
+ */
+G_GNUC_INTERNAL LfSession *
+lf_script_api_require_session(
+	LfScriptApi  *self,
+	const gchar  *name,
+	GError      **error
+);
+
+/*
+ * the session's world, or LF_ERROR_UNSUPPORTED without a session or
+ * before the session has a world
+ */
+G_GNUC_INTERNAL LfWorld *
+lf_script_api_require_world(
+	LfScriptApi  *self,
+	const gchar  *name,
+	GError      **error
+);
+
+/*
+ * lets the API act on @session (weak pointer; NULL forgets it).  Used by
+ * the mod host for scripts loaded while world-ready is being emitted,
+ * whose own world-ready tracker cannot see that emission any more.
+ */
+G_GNUC_INTERNAL void
+lf_script_api_set_session(
+	LfScriptApi *self,
+	LfSession   *session
+);
+
+/* --- return helpers (initialize the uninitialized @out) --- */
+
+G_GNUC_INTERNAL void
+lf_script_return_boolean(
+	GValue   *out,
+	gboolean  value
+);
+
+G_GNUC_INTERNAL void
+lf_script_return_double(
+	GValue  *out,
+	gdouble  value
+);
+
+G_GNUC_INTERNAL void
+lf_script_return_int(
+	GValue *out,
+	gint64  value
+);
+
+/* copies @value; NULL leaves @out unset (nil) */
+G_GNUC_INTERNAL void
+lf_script_return_string(
+	GValue      *out,
+	const gchar *value
+);
+
+/* a load id as a decimal string (64-bit ids do not fit script numbers) */
+G_GNUC_INTERNAL void
+lf_script_return_load_id(
+	GValue  *out,
+	guint64  load_id
+);
+
+/*
+ * reads a load id argument: a decimal string (the bridge form) or a
+ * non-negative integer
+ */
+G_GNUC_INTERNAL gboolean
+lf_script_require_load_id(
+	const gchar   *name,
+	const GValue  *args,
+	guint          index,
+	guint64       *out,
+	GError       **error
+);
+
+/* reads an optional enum nick argument; absent or nil gives @fallback */
+G_GNUC_INTERNAL gboolean
+lf_script_optional_nick(
+	const gchar   *name,
+	GType          enum_type,
+	const GValue  *args,
+	guint          n_args,
+	guint          index,
+	gint           fallback,
+	gint          *out,
+	GError       **error
+);
+
+/* --- scene objects of the active space (lf-script-api-world.c) --- */
+
+/* one object of the active space and the engine origin of its scene */
+typedef struct {
+	LfSceneObject *object;     /* borrowed from its scene */
+	gfloat         origin[3];  /* add to scene positions for engine space */
+} LfScriptObjectRef;
+
+/*
+ * the objects of the active space in a stable order, optionally only of
+ * @kind (-1 for every kind): the dungeon or interior scene, or outside
+ * the loaded pixel scenes of the 3x3 map pixels around the player (row
+ * by row, north-west first).  Returns a GArray of LfScriptObjectRef.
+ */
+G_GNUC_INTERNAL GArray *
+lf_script_world_collect_objects(
+	LfWorld *world,
+	gint     kind
+);
+
+/* finds @load_id among the active space's objects; FALSE when absent */
+G_GNUC_INTERNAL gboolean
+lf_script_world_find_object(
+	LfWorld           *world,
+	guint64            load_id,
+	LfScriptObjectRef *out
+);
+
+/*
+ * the engine-space point the player aims at: the centre of the object's
+ * local bounds through its transform, or its position without bounds
+ */
+G_GNUC_INTERNAL void
+lf_script_object_center(
+	const LfScriptObjectRef *ref,
+	gfloat                  *out
+);
+
+/* the object's position (transform translation) in engine space */
+G_GNUC_INTERNAL void
+lf_script_object_position(
+	const LfScriptObjectRef *ref,
+	gfloat                  *out
+);
+
+/* the outcome of an activation as the nick scripts see */
+G_GNUC_INTERNAL void
+lf_script_return_outcome(
+	GValue                   *out,
+	const LfActivationResult *result
 );
 
 /*

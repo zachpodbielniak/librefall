@@ -4,7 +4,7 @@
 #+categories: librefall testing
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+version: 0.2.0
 
 * What this is
 
@@ -41,26 +41,30 @@ The user's =config.yaml=, =config.c= and installed mods are skipped so runs are 
 
 * The script API used here (M2, unit U2.8)
 
-Load ids of scene objects cross the bridge as decimal strings (Lua numbers are doubles and would round 64-bit ids).  Positions are engine units (1 unit = 40 Daggerfall units, Y up, north is -Z).
+Load ids of scene objects cross the bridge as decimal strings (Lua numbers are doubles and would round 64-bit ids).  Positions are engine units (1 unit = 40 Daggerfall units, Y up, north is -Z); angles are degrees, yaw 0 looks along +Z.  Object indices are zero-based.  The full reference, with argument checks and backend notes, is the M2 section of [[file:../../docs/mods/scripting-api.org][docs/mods/scripting-api.org]].
 
 | Call                                    | Does                                                                                       |
 |-----------------------------------------+--------------------------------------------------------------------------------------------|
-| =lf.test.quit([code])=                  | end the run with =code= (default 0)                                                        |
+| =lf.test.quit([code])=                  | end the run with =code= (default 0, 0..255)                                                |
 | =lf.test.assert(cond, message)=         | fail the run unless =cond= is truthy                                                       |
-| =lf.test.assert_eq(a, b, message)=      | fail unless =a == b= (strings or numbers)                                                  |
-| =lf.test.ticks()=, =lf.test.time()=     | simulation ticks and simulated seconds so far                                              |
-| =lf.test.watch(hook)=                   | start counting a hook (nick)                                                               |
+| =lf.test.assert_eq(a, b, message)=      | fail unless =a == b= (strings, numbers by value, =nil=)                                    |
+| =lf.test.fail(message)=                 | fail the run                                                                               |
+| =lf.test.ticks()= (=frame()=), =lf.test.time()= | simulation ticks and simulated seconds so far                                      |
+| =lf.test.watch(hook)= (=expect_hook=)   | start counting a hook (nick)                                                               |
 | =lf.test.count(hook)=                   | how often a watched hook fired                                                             |
 | =lf.test.log()=                         | the watched hooks' nicks in firing order, comma separated                                   |
 | =lf.player.x()=, =y()=, =z()=           | feet position                                                                              |
 | =lf.player.yaw()=, =lf.player.pitch()=  | look direction, degrees                                                                    |
-| =lf.player.look(yaw, pitch)=            | set the look direction                                                                     |
+| =lf.player.look(yaw[, pitch])=          | set the look direction                                                                     |
+| =lf.player.face(id)=                    | look at an object's centre                                                                 |
 | =lf.player.teleport(x, y, z)=           | move the feet within the current space                                                     |
+| =lf.player.approach(id[, distance])=    | stand =distance= (1.5) from an object on the floor, facing it, ready to =activate()=       |
 | =lf.player.move(forward, right[, run])= | latch movement input (-1..1) until changed                                                 |
 | =lf.player.stop()=                      | clear movement input                                                                       |
 | =lf.player.jump()=                      | jump at the next tick                                                                      |
-| =lf.player.crouch(on)=, =sneak(on)=     | crouch / sneak                                                                             |
+| =lf.player.crouch([on])=, =sneak([on])= | crouch / sneak                                                                             |
 | =lf.player.walk_to(x, z[, tolerance])=  | steer towards a point each tick until within =tolerance=; returns at once                  |
+| =lf.player.walking()=                   | a =walk_to()= is still under way                                                           |
 | =lf.player.state()=                     | =LfMotorState= nick (=idle=, =walk=, =fall=, ...)                                          |
 | =lf.player.grounded()=                  | standing on ground                                                                         |
 | =lf.player.activate()=                  | activate along the look direction; returns the =LfActivationOutcome= nick                  |
@@ -69,17 +73,31 @@ Load ids of scene objects cross the bridge as decimal strings (Lua numbers are d
 | =lf.world.map_x()=, =lf.world.map_y()=  | world map pixel                                                                            |
 | =lf.world.location()=, =region()=       | current location and region names, or nil                                                  |
 | =lf.world.object_count([kind])=         | scene objects of the active space (of an =LfSceneObjectKind= nick)                         |
-| =lf.world.object_id(index[, kind])=     | load id of the =index=-th object (of =kind=)                                               |
-| =lf.world.nearest(kind)=                | load id of the nearest object of =kind= to the player, or nil                              |
+| =lf.world.object_id(index[, kind])=     | load id of the =index=-th object (of =kind=), zero-based                                    |
+| =lf.world.nearest([kind])=              | load id of the nearest object of =kind= to the player, or nil                              |
 | =lf.world.object_x(id)=, =_y=, =_z=     | object position                                                                            |
 | =lf.world.object_kind(id)=              | its kind nick                                                                              |
+| =lf.world.object_building(id)=          | ="block_x,block_y,record,door_index"= of a building door, or nil                           |
+| =lf.world.building_door([index])=       | load id of the =index=-th building door of the active space (default 0), or nil            |
+| =lf.world.find_door(bx, by, record)=    | load id of that building's door, or nil                                                    |
 | =lf.world.activate(id)=                 | activate that object as if in reach; returns the outcome nick                              |
 | =lf.world.enter_dungeon(name[, region])=| transition into a location's dungeon                                                       |
 | =lf.world.enter_building(bx, by, record)=| transition into a building of the current location                                        |
 | =lf.world.exit()=                       | leave the interior or dungeon                                                              |
 | =lf.world.teleport(map_x, map_y[, arrival])=| exterior teleport (=LfArrival= nick, default =origin=)                                 |
+| =lf.world.teleport_to(name[, region[, arrival]])=| exterior teleport to a named location's map pixel                                 |
 
-Each call is also registered under its flat name (=lf_player_x=, =lf_test_quit=, ...) for crispy C and native scripts.  See [[file:../../docs/design/m2-contract.org][docs/design/m2-contract.org]] for the full M2 contract and [[file:../../docs/mods/scripting-api.org][docs/mods/scripting-api.org]] for the rest of =lf.*=.
+Each call is also registered under its flat name (=lf_player_x=, =lf_test_quit=, ...) for crispy C and native scripts.  In Python, =class= is a keyword: use =getattr(lf.player, "class")()=.  See [[file:../../docs/design/m2-contract.org][docs/design/m2-contract.org]] for the full M2 contract.
+
+The script is loaded by =lf_mod_host_load_script_file()= (owner tag =script:<basename>=); since it loads inside the =world-ready= emission, =librefall= hands it the session with =lf_mod_host_set_session()= first.
+
+* The scripts
+
+| Script            | Proves |
+|-------------------+--------|
+| =m2-opening.lua=  | M2: a default new game starts in Privateer's Hold (dungeon, map pixel 109,158) and the player settles at the start; the exit door (approached, activated through the ray cast) leads outside at 109,158; after a teleport to Daggerfall the first building's door leads into an interior, whose exit door leads back out; =dungeon-exit=, =interior-enter=, =interior-exit= fire once each |
+
+=make tests= compiles every script here (=/script-play/play/scripts-compile= in =tests/test-script-play.c=) so a syntax error is caught without game data; =make test-play= runs them.
 
 * Writing a script
 

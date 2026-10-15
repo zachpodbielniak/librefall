@@ -738,7 +738,12 @@ track_location(
 	return FALSE;
 }
 
-/* remembers the running game (world-ready "game") for teleport, spawn and camera */
+/*
+ * track_game:
+ * Remembers the running game (world-ready "game") for teleport, spawn and
+ * camera, and the running session (world-ready "session", M2) for
+ * lf.player, lf.world and lf.test.  Both are weak pointers.
+ */
 static gboolean
 track_game(
 	LfHookEvent *event,
@@ -746,8 +751,13 @@ track_game(
 ){
 	LfScriptApi *self;
 	GObject *game;
+	GObject *session;
 
 	self = LF_SCRIPT_API(user_data);
+	session = lf_hook_event_get_object(event, "session");
+	if (session != NULL && LF_IS_SESSION(session))
+		lf_script_api_set_session(self, (LfSession *)session);
+
 	game = lf_hook_event_get_object(event, "game");
 	if (game == NULL || !LF_IS_GAME(game) || (LfGame *)game == self->game)
 		return FALSE;
@@ -792,6 +802,180 @@ lf_script_api_require_game(
 		return NULL;
 	}
 	return self->game;
+}
+
+/*
+ * lf.player, lf.world and lf.test act on the session, which the API learns
+ * from world-ready's "session" field (or the mod host hands over for
+ * --script files).  Viewer runs have no session.
+ */
+LfSession *
+lf_script_api_require_session(
+	LfScriptApi  *self,
+	const gchar  *name,
+	GError      **error
+){
+	if (self->session == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+		            "%s needs a running game session (a new game, from world-ready or later)",
+		            name);
+		return NULL;
+	}
+	return self->session;
+}
+
+/* the session's world; a session without one (not started) is an error */
+LfWorld *
+lf_script_api_require_world(
+	LfScriptApi  *self,
+	const gchar  *name,
+	GError      **error
+){
+	LfSession *session;
+	LfWorld *world;
+
+	session = lf_script_api_require_session(self, name, error);
+	if (session == NULL)
+		return NULL;
+	world = lf_session_get_world(session);
+	if (world == NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+		            "%s: the session has no world yet", name);
+	return world;
+}
+
+/* swaps the weak session pointer */
+void
+lf_script_api_set_session(
+	LfScriptApi *self,
+	LfSession   *session
+){
+	g_return_if_fail(LF_IS_SCRIPT_API(self));
+	g_return_if_fail(session == NULL || LF_IS_SESSION(session));
+
+	if (self->session == session)
+		return;
+	if (self->session != NULL)
+		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
+	self->session = session;
+	if (session != NULL)
+		g_object_add_weak_pointer(G_OBJECT(session), (gpointer *)&self->session);
+
+	/* a new session starts without this script's latched input */
+	memset(&self->input, 0, sizeof(self->input));
+	self->walking = FALSE;
+}
+
+void
+lf_script_return_boolean(
+	GValue   *out,
+	gboolean  value
+){
+	g_value_init(out, G_TYPE_BOOLEAN);
+	g_value_set_boolean(out, value);
+}
+
+void
+lf_script_return_double(
+	GValue  *out,
+	gdouble  value
+){
+	g_value_init(out, G_TYPE_DOUBLE);
+	g_value_set_double(out, value);
+}
+
+void
+lf_script_return_int(
+	GValue *out,
+	gint64  value
+){
+	g_value_init(out, G_TYPE_INT64);
+	g_value_set_int64(out, value);
+}
+
+void
+lf_script_return_string(
+	GValue      *out,
+	const gchar *value
+){
+	if (value == NULL)
+		return;
+	g_value_init(out, G_TYPE_STRING);
+	g_value_set_string(out, value);
+}
+
+void
+lf_script_return_load_id(
+	GValue  *out,
+	guint64  load_id
+){
+	g_value_init(out, G_TYPE_STRING);
+	g_value_take_string(out, g_strdup_printf("%" G_GUINT64_FORMAT, load_id));
+}
+
+/*
+ * lf_script_require_load_id:
+ * Load ids are 64-bit and cross the bridges as decimal strings; small
+ * integers are accepted too (hand-made scenes in tests and scripts).
+ */
+gboolean
+lf_script_require_load_id(
+	const gchar   *name,
+	const GValue  *args,
+	guint          index,
+	guint64       *out,
+	GError       **error
+){
+	const gchar *text;
+	gint64 number;
+
+	text = lf_script_value_get_string(&args[index]);
+	if (text != NULL) {
+		if (g_ascii_string_to_unsigned(text, 10, 1, G_MAXUINT64, out, NULL))
+			return TRUE;
+	} else if (!G_VALUE_HOLDS_DOUBLE(&args[index]) &&
+	           lf_script_value_get_int64(&args[index], &number) && number > 0) {
+		*out = (guint64)number;
+		return TRUE;
+	} else if (G_VALUE_HOLDS_DOUBLE(&args[index]) && g_value_get_double(&args[index]) >= 1.0 &&
+	           g_value_get_double(&args[index]) < 9007199254740992.0 &&
+	           g_value_get_double(&args[index]) == (gdouble)(guint64)g_value_get_double(&args[index])) {
+		/* whole doubles below 2^53 are exact */
+		*out = (guint64)g_value_get_double(&args[index]);
+		return TRUE;
+	}
+	g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+	            "%s: argument %u must be a load id (a decimal string)", name, index + 1);
+	return FALSE;
+}
+
+/* an optional nick of @enum_type at @index; absent or nil gives @fallback */
+gboolean
+lf_script_optional_nick(
+	const gchar   *name,
+	GType          enum_type,
+	const GValue  *args,
+	guint          n_args,
+	guint          index,
+	gint           fallback,
+	gint          *out,
+	GError       **error
+){
+	const gchar *nick;
+
+	if (index >= n_args || !G_IS_VALUE(&args[index]) ||
+	    (G_VALUE_HOLDS_POINTER(&args[index]) && g_value_get_pointer(&args[index]) == NULL)) {
+		*out = fallback;
+		return TRUE;
+	}
+	nick = lf_script_value_get_string(&args[index]);
+	if (nick == NULL || !lf_enum_from_nick(enum_type, nick, out)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "%s: argument %u must be a %s nick", name, index + 1,
+		            g_type_name(enum_type));
+		return FALSE;
+	}
+	return TRUE;
 }
 
 /* reads a numeric argument as a double */
@@ -928,23 +1112,15 @@ detect_prelude(LrgScripting *scripting)
 	return LF_SCRIPT_PRELUDE_NONE;
 }
 
-/*
- * build_prelude:
- * Source that binds `lf` to a namespace of the flat functions, e.g.
- * `lf = { on = lf_on, ... }` in Lua.  Only constant names from the table
- * above are formatted into it.
- */
 /* appends one `member = flat` binding in @prelude's syntax */
 static void
 append_binding(
 	GString         *code,
 	LfScriptPrelude  prelude,
 	gboolean         first,
+	const gchar     *member,
 	const gchar     *flat
 ){
-	const gchar *member;
-
-	member = flat + 3;  /* "lf_on" -> "on" */
 	switch (prelude) {
 	case LF_SCRIPT_PRELUDE_LUA:
 		g_string_append_printf(code, "%s %s = %s", first ? "" : ",", member, flat);
@@ -961,6 +1137,108 @@ append_binding(
 	}
 }
 
+/*
+ * append_nested:
+ * The nested table of one area (lf.player, lf.world, lf.test): every flat
+ * name "lf_<area>_<member>" of the area's module as <member>.  Members
+ * are quoted so words reserved in one language (Python's `class`) still
+ * work: Lua ["class"] = ..., Python **{"class": ...}, JS "class": ....
+ * Lua and Python assign after the `lf` table exists; JavaScript must
+ * build it inside the frozen literal, so it is emitted as a property.
+ */
+static void
+append_nested(
+	GString              *code,
+	LfScriptPrelude       prelude,
+	const gchar          *area,
+	const LfHostFunction *functions
+){
+	g_autofree gchar *prefix = NULL;
+	gsize prefix_len;
+	gboolean first;
+	guint i;
+
+	prefix = g_strdup_printf("lf_%s_", area);
+	prefix_len = strlen(prefix);
+	switch (prelude) {
+	case LF_SCRIPT_PRELUDE_LUA:
+		g_string_append_printf(code, "lf.%s = {", area);
+		break;
+	case LF_SCRIPT_PRELUDE_PYTHON:
+		g_string_append_printf(code, "lf.%s = _lf_types.SimpleNamespace(**{", area);
+		break;
+	case LF_SCRIPT_PRELUDE_JS:
+		g_string_append_printf(code, ", %s: Object.freeze({", area);
+		break;
+	case LF_SCRIPT_PRELUDE_NONE:
+	default:
+		return;
+	}
+
+	first = TRUE;
+	for (i = 0; functions[i].name != NULL; i++) {
+		const gchar *member;
+
+		if (!g_str_has_prefix(functions[i].name, prefix))
+			continue;
+		member = functions[i].name + prefix_len;
+		switch (prelude) {
+		case LF_SCRIPT_PRELUDE_LUA:
+			g_string_append_printf(code, "%s [\"%s\"] = %s", first ? "" : ",",
+			                       member, functions[i].name);
+			break;
+		case LF_SCRIPT_PRELUDE_PYTHON:
+			g_string_append_printf(code, "%s\"%s\": %s", first ? "" : ", ",
+			                       member, functions[i].name);
+			break;
+		case LF_SCRIPT_PRELUDE_JS:
+			g_string_append_printf(code, "%s \"%s\": %s", first ? "" : ",",
+			                       member, functions[i].name);
+			break;
+		case LF_SCRIPT_PRELUDE_NONE:
+		default:
+			break;
+		}
+		first = FALSE;
+	}
+
+	switch (prelude) {
+	case LF_SCRIPT_PRELUDE_LUA:
+		g_string_append(code, " }\n");
+		break;
+	case LF_SCRIPT_PRELUDE_PYTHON:
+		g_string_append(code, "})\n");
+		break;
+	case LF_SCRIPT_PRELUDE_JS:
+		g_string_append(code, " })");
+		break;
+	case LF_SCRIPT_PRELUDE_NONE:
+	default:
+		break;
+	}
+}
+
+/* TRUE for the areas of LF_SCRIPT_API_NESTED_AREAS */
+static gboolean
+area_is_nested(const gchar *area)
+{
+	static const gchar *const nested[] = LF_SCRIPT_API_NESTED_AREAS;
+	guint i;
+
+	for (i = 0; nested[i] != NULL; i++) {
+		if (g_strcmp0(nested[i], area) == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/*
+ * build_prelude:
+ * Source that binds `lf` to a namespace of the flat functions, e.g.
+ * `lf = { on = lf_on, ... }` in Lua, then the nested tables of the M2
+ * areas (`lf.player = { x = lf_player_x, ... }`).  Only constant names
+ * from the module tables are formatted into it.
+ */
 static gchar *
 build_prelude(LfScriptPrelude prelude)
 {
@@ -986,15 +1264,24 @@ build_prelude(LfScriptPrelude prelude)
 		return g_string_free(code, FALSE);
 	}
 
-	/* every area module's functions, in registration order */
+	/* --- every area module's functions under their flat member names --- */
 	first = TRUE;
 	for (m = 0; script_api_modules[m].area != NULL; m++) {
 		const LfHostFunction *functions;
 
 		functions = script_api_modules[m].functions;
 		for (i = 0; functions[i].name != NULL; i++) {
-			append_binding(code, prelude, first, functions[i].name);
+			append_binding(code, prelude, first, functions[i].name + 3, functions[i].name);
 			first = FALSE;
+		}
+	}
+
+	/* --- JavaScript: nested areas are properties of the frozen literal --- */
+	if (prelude == LF_SCRIPT_PRELUDE_JS) {
+		for (m = 0; script_api_modules[m].area != NULL; m++) {
+			if (area_is_nested(script_api_modules[m].area))
+				append_nested(code, prelude, script_api_modules[m].area,
+				              script_api_modules[m].functions);
 		}
 	}
 
@@ -1003,7 +1290,7 @@ build_prelude(LfScriptPrelude prelude)
 		g_string_append(code, " }\n");
 		break;
 	case LF_SCRIPT_PRELUDE_PYTHON:
-		g_string_append(code, ")\ndel _lf_types\n");
+		g_string_append(code, ")\n");
 		break;
 	case LF_SCRIPT_PRELUDE_JS:
 		g_string_append(code, " });\n");
@@ -1012,6 +1299,17 @@ build_prelude(LfScriptPrelude prelude)
 	default:
 		break;
 	}
+
+	/* --- Lua and Python: nested tables assigned onto `lf` --- */
+	if (prelude != LF_SCRIPT_PRELUDE_JS) {
+		for (m = 0; script_api_modules[m].area != NULL; m++) {
+			if (area_is_nested(script_api_modules[m].area))
+				append_nested(code, prelude, script_api_modules[m].area,
+				              script_api_modules[m].functions);
+		}
+	}
+	if (prelude == LF_SCRIPT_PRELUDE_PYTHON)
+		g_string_append(code, "del _lf_types\n");
 	return g_string_free(code, FALSE);
 }
 
@@ -1092,6 +1390,10 @@ lf_script_api_dispose(GObject *object)
 		g_object_remove_weak_pointer(G_OBJECT(self->game), (gpointer *)&self->game);
 		self->game = NULL;
 	}
+	if (self->session != NULL) {
+		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
+		self->session = NULL;
+	}
 
 	G_OBJECT_CLASS(lf_script_api_parent_class)->dispose(object);
 }
@@ -1106,6 +1408,8 @@ lf_script_api_finalize(GObject *object)
 	g_clear_object(&self->config);
 	g_free(self->owner);
 	g_hash_table_unref(self->handler_ids);
+	g_hash_table_unref(self->watch_counts);
+	g_string_free(self->watch_log, TRUE);
 
 	G_OBJECT_CLASS(lf_script_api_parent_class)->finalize(object);
 }
@@ -1125,7 +1429,11 @@ lf_script_api_init(LfScriptApi *self)
 {
 	self->flavor = LF_SCRIPT_FLAVOR_SCALAR;
 	self->game = NULL;
+	self->session = NULL;
 	self->handler_ids = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->walk_tolerance = 0.5f;
+	self->watch_counts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->watch_log = g_string_new(NULL);
 }
 
 /* =========================================================================

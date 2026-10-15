@@ -1088,8 +1088,13 @@ load_script_on_ready(
 	if (load->loaded || load->failed)
 		return FALSE;
 
+	/*
+	 * a host created here (--no-mods) missed this world-ready, and so do
+	 * the script API's own trackers: hand the session over explicitly
+	 */
 	if (*load->mods == NULL)
 		*load->mods = lf_mod_host_new(load->config, load->hooks, load->vfs);
+	lf_mod_host_set_session(*load->mods, load->session);
 	owner = lf_mod_host_load_script_file(*load->mods, opt_script, &error);
 	if (owner == NULL) {
 		g_printerr("librefall: --script %s: %s\n", opt_script, error->message);

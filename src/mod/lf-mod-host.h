@@ -240,6 +240,26 @@ GPtrArray *
 lf_mod_host_get_failures(LfModHost *self);
 
 /**
+ * lf_mod_host_set_session:
+ * @self: an #LfModHost
+ * @session: (nullable): the running session, or %NULL to forget it
+ *
+ * M2 (U2.8): the session `lf.player`, `lf.world` and `lf.test` act on.
+ * Script APIs learn the session by themselves from
+ * %LF_HOOK_WORLD_READY ("session") when they exist before it fires; a
+ * script loaded during or after that emission (`librefall --script
+ * FILE` loads at world-ready) cannot see it any more, so whoever loads
+ * it hands the session over here first.  Scripts and script mods loaded
+ * later start with @session; already loaded scripts switch to it.  The
+ * host keeps a weak pointer.
+ */
+void
+lf_mod_host_set_session(
+	LfModHost *self,
+	LfSession *session
+);
+
+/**
  * lf_mod_host_load_script_file:
  * @self: an #LfModHost
  * @path: a script file: `.lua`, `.py` (Python), `.js` (Gjs) or `.c`
@@ -250,8 +270,13 @@ lf_mod_host_get_failures(LfModHost *self);
  * `librefall --script FILE` does after world-ready: a scripting context
  * of the backend the extension names, the full `lf.*` API (including
  * `lf.player`, `lf.world` and `lf.test`) with owner tag
- * `script:<basename>`, then the file's top level runs.  Unloading the
- * host removes its handlers like a mod's.
+ * `script:<basename>`, then the file's top level runs (and its
+ * `lrg_mod_init` function when it defines one, which is how crispy C
+ * files run code at load).  The script's search path is the file's
+ * directory.  lf_mod_host_get_scripting() and lf_mod_host_unload_mod()
+ * accept the owner tag; disposing the host unloads the script and
+ * removes its handlers like a mod's.  Loading the same basename twice
+ * fails until the first one is unloaded.
  *
  * Returns: the owner tag (transfer full) on success, %NULL with
  *   %LF_ERROR_NOT_FOUND (missing file), %LF_ERROR_UNSUPPORTED (unknown

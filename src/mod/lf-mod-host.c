@@ -9,10 +9,17 @@
  * host walks the load order itself (one lrg_mod_manager_reload_mod() per
  * mod) so it can scope the hook bus owner, mount the mod's overlay and
  * report each failure separately.
+ *
+ * Single script files (`librefall --script FILE`, M2 U2.8) bypass the
+ * manager: lf_mod_host_load_script_file() creates a context of the
+ * backend the extension names, installs the lf.* API with owner tag
+ * "script:<basename>" and runs the file.  The host keeps the context
+ * until lf_mod_host_unload_mod() with that tag or its own disposal.
  */
 
 #include "librefall.h"
 #include "config/lf-config-compiler-private.h"
+#include "scripting/lf-script-api-private.h"
 
 #include <libregnum.h>
 
@@ -26,6 +33,9 @@ struct _LfModHost {
 	GPtrArray      *extra_paths;   /* gchar*, from add_search_path() */
 	GPtrArray      *failures;      /* GError*, from the last load_all() */
 	GHashTable     *api_errors;    /* mod id -> message, script API setup */
+	GHashTable     *scripts;       /* owner tag -> LrgScripting (owned), --script files */
+	GPtrArray      *script_owners; /* owner tags in load order */
+	LfSession      *session;       /* weak pointer, from set_session() */
 };
 
 G_DEFINE_FINAL_TYPE(LfModHost, lf_mod_host, G_TYPE_OBJECT)
@@ -65,10 +75,62 @@ on_mod_unloaded(
 }
 
 /*
+ * prepare_crispy:
+ * crispy contexts learn where librefall's headers are and cache their
+ * builds under $XDG_CACHE_HOME/librefall/@cache_name.  Other backends
+ * need nothing.
+ */
+static void
+prepare_crispy(
+	LrgScripting *scripting,
+	const gchar  *cache_name
+){
+#ifdef LRG_HAS_CRISPY
+	if (LRG_IS_SCRIPTING_CRISPY(scripting)) {
+		g_autofree gchar *flags = NULL;
+		g_autofree gchar *cache_dir = NULL;
+
+		flags = lf_config_compiler_get_include_flags();
+		if (flags[0] != '\0')
+			lrg_scripting_crispy_add_cflags(LRG_SCRIPTING_CRISPY(scripting), flags);
+		cache_dir = g_build_filename(g_get_user_cache_dir(), "librefall", cache_name, NULL);
+		lrg_scripting_crispy_set_cache_dir(LRG_SCRIPTING_CRISPY(scripting), cache_dir);
+	}
+#else
+	(void)scripting;
+	(void)cache_name;
+#endif
+}
+
+/*
+ * unload_script:
+ * Handlers go first (a crispy script's module closes with its context,
+ * and its handlers' code with it), then the context.
+ */
+static gboolean
+unload_script(
+	LfModHost   *self,
+	const gchar *owner
+){
+	g_autofree gchar *tag = NULL;
+	gpointer key;
+
+	if (!g_hash_table_lookup_extended(self->scripts, owner, &key, NULL))
+		return FALSE;
+
+	/* @owner may be the table's own key: work on a copy */
+	tag = g_strdup(owner);
+	release_mod(self, tag);
+	g_ptr_array_remove(self->script_owners, key);
+	g_hash_table_remove(self->scripts, tag);
+	return TRUE;
+}
+
+/*
  * on_prepare_scripting:
  * Runs after a script mod's context exists and before its entry point:
- * crispy contexts learn where librefall's headers are and cache their
- * builds under the user cache dir, then the lf.* API is installed.  A
+ * crispy contexts are prepared (prepare_crispy()), then the lf.* API is
+ * installed, knowing the session when the host was given one.  A
  * failure here cannot fail the load from inside the signal, so it is
  * recorded and acted on once the load returns.
  */
@@ -88,20 +150,10 @@ on_prepare_scripting(
 	self = LF_MOD_HOST(user_data);
 	mod_id = lrg_mod_get_id(mod);
 
-#ifdef LRG_HAS_CRISPY
-	if (LRG_IS_SCRIPTING_CRISPY(scripting)) {
-		g_autofree gchar *flags = NULL;
-		g_autofree gchar *cache_dir = NULL;
-
-		flags = lf_config_compiler_get_include_flags();
-		if (flags[0] != '\0')
-			lrg_scripting_crispy_add_cflags(LRG_SCRIPTING_CRISPY(scripting), flags);
-		cache_dir = g_build_filename(g_get_user_cache_dir(), "librefall", "mods", NULL);
-		lrg_scripting_crispy_set_cache_dir(LRG_SCRIPTING_CRISPY(scripting), cache_dir);
-	}
-#endif
-
+	prepare_crispy(scripting, "mods");
 	api = lf_script_api_new(self->hooks, self->config, mod_id);
+	if (self->session != NULL)
+		lf_script_api_set_session(api, self->session);
 	if (!lf_script_api_install(api, scripting, &error))
 		g_hash_table_replace(self->api_errors, g_strdup(mod_id), g_strdup(error->message));
 }
@@ -189,6 +241,18 @@ lf_mod_host_dispose(GObject *object)
 
 	self = LF_MOD_HOST(object);
 
+	/* --script files first: they were loaded last */
+	if (self->scripts != NULL) {
+		while (self->script_owners->len > 0) {
+			g_autofree gchar *owner = NULL;
+
+			owner = g_strdup((const gchar *)g_ptr_array_index(self->script_owners,
+			                                                  self->script_owners->len - 1));
+			unload_script(self, owner);
+		}
+	}
+	lf_mod_host_set_session(self, NULL);
+
 	/* unload while hooks, VFS and the manager are all still here */
 	if (self->manager != NULL) {
 		lf_mod_host_unload_all(self);
@@ -211,6 +275,8 @@ lf_mod_host_finalize(GObject *object)
 	g_ptr_array_unref(self->extra_paths);
 	g_ptr_array_unref(self->failures);
 	g_hash_table_unref(self->api_errors);
+	g_hash_table_unref(self->scripts);
+	g_ptr_array_unref(self->script_owners);
 
 	G_OBJECT_CLASS(lf_mod_host_parent_class)->finalize(object);
 }
@@ -231,6 +297,9 @@ lf_mod_host_init(LfModHost *self)
 	self->extra_paths = g_ptr_array_new_with_free_func(g_free);
 	self->failures = g_ptr_array_new_with_free_func((GDestroyNotify)g_error_free);
 	self->api_errors = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	/* the owner tag string is shared by the table key and script_owners */
+	self->scripts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
+	self->script_owners = g_ptr_array_new();
 }
 
 /* --- public API --- */
@@ -391,6 +460,8 @@ lf_mod_host_unload_mod(
 	g_return_val_if_fail(LF_IS_MOD_HOST(self), FALSE);
 	g_return_val_if_fail(mod_id != NULL, FALSE);
 
+	if (unload_script(self, mod_id))
+		return TRUE;
 	if (!lrg_mod_manager_is_mod_loaded(self->manager, mod_id))
 		return FALSE;
 
@@ -502,6 +573,8 @@ lf_mod_host_get_scripting(
 	g_return_val_if_fail(LF_IS_MOD_HOST(self), NULL);
 	g_return_val_if_fail(mod_id != NULL, NULL);
 
+	if (g_hash_table_contains(self->scripts, mod_id))
+		return g_hash_table_lookup(self->scripts, mod_id);
 	mod = lrg_mod_manager_get_mod(self->manager, mod_id);
 	return mod != NULL ? lrg_mod_get_scripting(mod) : NULL;
 }
@@ -514,11 +587,48 @@ lf_mod_host_get_failures(LfModHost *self)
 	return self->failures;
 }
 
-/* --- M2 contract stub (U2.0); implemented by U2.8 --- */
+/* --- single script files (M2, U2.8) --- */
+
+void
+lf_mod_host_set_session(
+	LfModHost *self,
+	LfSession *session
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_if_fail(LF_IS_MOD_HOST(self));
+	g_return_if_fail(session == NULL || LF_IS_SESSION(session));
+
+	if (self->session != session) {
+		if (self->session != NULL)
+			g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
+		self->session = session;
+		if (session != NULL)
+			g_object_add_weak_pointer(G_OBJECT(session), (gpointer *)&self->session);
+	}
+
+	/* scripts already loaded follow the new session */
+	if (session == NULL || self->scripts == NULL)
+		return;
+	g_hash_table_iter_init(&iter, self->scripts);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		LfScriptApi *api;
+
+		api = (LfScriptApi *)g_object_get_data(G_OBJECT(value), "lf-script-api");
+		if (api != NULL)
+			lf_script_api_set_session(api, session);
+	}
+}
 
 /*
  * lf_mod_host_load_script_file:
- * Stub: the --script harness lands with U2.8 (lf.player/world/test).
+ * The --script path: pick the backend from the extension, prepare the
+ * context as a script mod's (crispy flags, search path = the file's
+ * directory), install lf.* with owner "script:<basename>", then run the
+ * file's top level (and lrg_mod_init() when it defines one, which is how
+ * crispy C files run code at load).  Every failure removes what the file
+ * managed to register.
  */
 gchar *
 lf_mod_host_load_script_file(
@@ -526,10 +636,90 @@ lf_mod_host_load_script_file(
 	const gchar  *path,
 	GError      **error
 ){
+	LrgScriptingManager *manager;
+	LrgScriptLanguage language;
+	g_autoptr(LrgScripting) scripting = NULL;
+	g_autoptr(LfScriptApi) api = NULL;
+	g_autoptr(GError) local_error = NULL;
+	g_autofree gchar *basename = NULL;
+	g_autofree gchar *dirname = NULL;
+	g_autofree gchar *owner = NULL;
+	g_autofree gchar *previous_owner = NULL;
+	gboolean ok;
+
 	g_return_val_if_fail(LF_IS_MOD_HOST(self), NULL);
 	g_return_val_if_fail(path != NULL, NULL);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "%s is not implemented yet (M2 unit U2.8)", G_STRFUNC);
-	return NULL;
+	/* --- the file and its backend --- */
+	if (!g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "script %s not found", path);
+		return NULL;
+	}
+	manager = lrg_scripting_manager_get_default();
+	language = lrg_scripting_manager_language_for_path(manager, path);
+	if (language != LRG_SCRIPT_LANGUAGE_LUA && language != LRG_SCRIPT_LANGUAGE_PYTHON &&
+	    language != LRG_SCRIPT_LANGUAGE_GJS && language != LRG_SCRIPT_LANGUAGE_CRISPY) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+		            "%s: unknown script type (.lua, .py, .js or .c)", path);
+		return NULL;
+	}
+	if (!lrg_scripting_manager_is_available(manager, language)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+		            "%s: %s scripting is not available in this build", path,
+		            lrg_scripting_manager_get_display_name(manager, language));
+		return NULL;
+	}
+
+	basename = g_path_get_basename(path);
+	owner = g_strdup_printf("script:%s", basename);
+	if (g_hash_table_contains(self->scripts, owner)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "%s is already loaded (unload it first)", owner);
+		return NULL;
+	}
+
+	/* --- the context and the lf.* API --- */
+	scripting = lrg_scripting_manager_create_context(manager, language);
+	if (scripting == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "%s: could not create a %s context",
+		            path, lrg_scripting_manager_get_display_name(manager, language));
+		return NULL;
+	}
+	dirname = g_path_get_dirname(path);
+	lrg_scripting_add_search_path(scripting, dirname);
+	prepare_crispy(scripting, "scripts");
+
+	api = lf_script_api_new(self->hooks, self->config, owner);
+	if (self->session != NULL)
+		lf_script_api_set_session(api, self->session);
+	if (!lf_script_api_install(api, scripting, error)) {
+		release_mod(self, owner);
+		return NULL;
+	}
+
+	/* --- the file's top level, with the bus owner scoped to the script --- */
+	previous_owner = g_strdup(lf_hook_bus_get_default_owner(self->hooks));
+	lf_hook_bus_set_default_owner(self->hooks, owner);
+	ok = lrg_scripting_load_file(scripting, path, &local_error) &&
+	     (!lrg_scripting_has_function(scripting, LRG_MOD_HOOK_INIT) ||
+	      lrg_scripting_call_function(scripting, LRG_MOD_HOOK_INIT, NULL, 0, NULL, &local_error));
+	lf_hook_bus_set_default_owner(self->hooks, previous_owner);
+	if (!ok) {
+		release_mod(self, owner);
+		lrg_scripting_reset(scripting);
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s: %s", path,
+		            local_error != NULL ? local_error->message : "script failed");
+		return NULL;
+	}
+
+	/* --- kept until unloaded; the tag string is shared with the list --- */
+	{
+		gchar *key;
+
+		key = g_strdup(owner);
+		g_hash_table_insert(self->scripts, key, g_steal_pointer(&scripting));
+		g_ptr_array_add(self->script_owners, key);
+	}
+	g_debug("script %s loaded as %s", path, owner);
+	return g_steal_pointer(&owner);
 }
