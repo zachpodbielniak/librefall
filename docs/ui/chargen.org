@@ -1,0 +1,270 @@
+#+title: Character creation
+#+description: LfChargen (the classic creation flow and its rules), LfCharacterDocument (what it builds and the player made from it), the CreateChar* windows over the classic art, the class questionnaire's data, biographies, custom classes and lf.chargen
+#+authors: Zach Podbielniak
+#+categories: librefall ui chargen m4
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+Character creation is the classic Daggerfall wizard: race on the map of Tamriel, gender, a class from the list or from the class questionnaire or built as a custom class (with special advantages, disadvantages and reputation adjustments), a biography answered by hand or at random, a name (typed or drawn from NAMEGEN.DAT), a face, bonus attribute points, bonus skill points, reflexes, and the summary.  It is M4 unit U4.2 of [[file:../design/m4-contract.org][m4-contract.org]] and a port of Daggerfall Unity's =StartNewGameWizard= and =CreateChar*= windows (MIT; see [[file:../licenses.org][licenses.org]]).
+
+Three layers, each usable without the next:
+
+| Layer | Files | GPU | What it does |
+|-------+-------+-----+--------------|
+| the flow | =src/ui/windows/chargen/lf-chargen.{h,c}=, =lf-chargen-data.c=, =lf-chargen-custom.c= | no | =LfChargen=: every rule of every step; data from the user's ARENA2 |
+| the record | =src/ui/windows/chargen/lf-character-document.{h,c}= | no | =LfCharacterDocument=: the finished character; =validate()=, =create_player()= |
+| the windows | =src/ui/windows/chargen/lf-chargen-windows.{h,c}= | presentation | the =ChargenWindow= frame tree over the classic art; clicks and keys call =LfChargen= |
+
+Scripts drive the same flow through =lf.chargen= (below).  The front end (U4.7, [[file:../game/front-end.org][game/front-end.org]]) creates the =LfChargen=, installs the windows and starts the game from =LfChargen::finished=; =start.skip-chargen= uses =lf_chargen_roll_random()=.
+
+* The flow: LfChargen
+
+** Lifetime and data
+
+=lf_chargen_new(session)= holds the session weakly and starts at =race= with an empty =LfCharacterDocument=.  =lf_chargen_load_data()= reads what creation needs; every step function also loads it on first use.
+
+| Data | From | Missing |
+|------+------+---------|
+| classes =CLASS00.CFG= .. =CLASS17.CFG= | the session's careers (=lf_session_get_classes()=), else read now | *error*: creation cannot run (=LF_ERROR_NOT_FOUND=) |
+| race table | =data/tables/races.yaml= through the session's tables ([[file:../entity/races.org][entity/races.org]]) | *error* (a broken built-in table) |
+| CLASSES.DAT and the answer table | ARENA2, FALL.EXE / =class-questions.yaml= (below) | the questionnaire is refused (=LF_ERROR_NOT_FOUND=); the list still works |
+| =BIOGccTv.TXT= | ARENA2, the class's variants =T0= .. =T9= | answering by hand is refused; at random the biography stays empty |
+| =NAMEGEN.DAT= | ARENA2 | =lf_chargen_random_name()= returns =NULL=; a random character is called "<Race> Adventurer" |
+| =TEXT.RSC= | ARENA2 | descriptions, notes and backstories fall back to short librefall texts (no game text is shipped) |
+| =TAMRIEL2.IMG= | ARENA2 (windows only) | the provinces become buttons |
+
+Malformed optional files are reported with =g_message()= and treated as missing.
+
+** Steps
+
+The steps are =LfChargenStep=, in =StartNewGameWizard='s order.  Every function names the step(s) it works at; anywhere else it fails with =LF_ERROR_INVALID_DATA= and changes nothing.  =step-changed= fires on every change.
+
+| Step | Functions (rules) | Next |
+|------+-------------------+------|
+| =race= | =select_race(race)=: a playable race | =gender= |
+| =gender= | =select_gender()=: male or female | =class-method= |
+| =class-method= | =choose_class_method(generate)= | =class-questions= or =class-list= |
+| =class-questions= | =answer_class_question(0..2)=, ten times | =biography-method= with the class CLASSES.DAT names (its TEXT.RSC 2100 + class description as =message=); no class: =class-list= |
+| =class-list= | =select_class(0..17)=; =-1= for a custom class | =biography-method= or =custom-class= |
+| =custom-class= | =set_custom_class(career, reputation)= (below) | =biography-method= |
+| =biography-method= | =choose_biography_method(by_hand)= | =biography-questions= or, answered at random, =name= |
+| =biography-questions= | =answer_biography_question(n)=, once per question | =name= |
+| =name= | =random_name()=, =set_name(text)= | =face= |
+| =face= | =set_face(0..9)=: rolls the attributes (first time, or after the class changed) | =bonus-stats= |
+| =bonus-stats= | =add_attribute_points()=, =reroll_attributes()=, =next()= | =bonus-skills= (skills rolled when the class or the biography changed) |
+| =bonus-skills= | =add_skill_points()=, =next()= | =reflexes= |
+| =reflexes= | =select_reflexes()= | =summary= |
+| =summary= | =set_name()=, =set_face()=, =select_reflexes()=, =add_attribute_points()=, =add_skill_points()= edit in place; =accept()= | =done= + =finished= |
+
+=lf_chargen_back()= follows the wizard's cancel branches:
+
+| From | To |
+|------+----|
+| =race= | stays; emits =cancelled= (the front end returns to the title) |
+| =gender=, =class-list=, =summary= (its Restart button) | =race= (the race is cleared) |
+| =class-method= | =gender= |
+| =class-questions= | =class-method= |
+| =custom-class=, =biography-method= | =class-list= (=biography-method='s back is the questionnaire's "No") |
+| =biography-questions=, =name= | =biography-method= |
+| =face= | =name= |
+| =bonus-stats= | =face= (the roll is kept) |
+| =bonus-skills= | =bonus-stats= |
+| =reflexes= | =bonus-skills= |
+| =done= | nothing (=FALSE=) |
+
+** Rolls and points (StatsRollout, SkillsRollout)
+
+- Attributes: each class attribute plus 0 .. 10, a bonus pool of 6 .. 14, maximum health =25 + hit points per level= (=FormulaHelper.RollMaxHealth= at level 1).  =add_attribute_points(attribute, points)= moves a whole amount: up only from the pool and to at most 100, down never below the rolled value.  "Save roll" / "Load roll" (=lf_chargen_save_roll()= / =load_roll()=, private) keep one roll.
+- Skills: every skill 3 .. 6, primary 28 + 0 .. 3, major 18 + 0 .. 3, minor 13 + 0 .. 3; six bonus points per group.  =add_skill_points(skill, points)= takes points from the skill's own group's pool, never below the rolled value, at most 100; skills outside the class's twelve are refused.
+- =next()= and =accept()= refuse while points are left, with TEXT.RSC 14 (or librefall's note) as =message=.
+- Biography skill effects are shown as bonuses but applied only when the player is built (DFU =BiogFile.GetSkillEffects= / =ApplyEffects=).
+
+** The class questionnaire
+
+Ten distinct questions of the 40 in TEXT.RSC record 9000 are picked from the session's random source (=GetQuestions=: a random pick, moved to the next free question when taken).  Each answer counts for the path of the answer table: 0 warrior, 1 rogue, 2 mage.  After the tenth answer CLASSES.DAT maps the three counts to a class (=lf_classes_dat_find_class()=).
+
+The answer table is not in a data file; it is part of FALL.EXE.  =lf_chargen_data_load_answer_table()= reads it from the user's FALL.EXE (found as =lf_items_file_find()= finds it):
+
+1. a FALL.EXE whose size matches a row of =data/tables/class-questions.yaml= (=fall-exe=) is read at the row's offset, if the 120 bytes there are 40 permutations of 0, 1, 2;
+2. else the whole file is scanned for exactly one such run (both known builds have exactly one);
+3. else the table's =answers= fallback, the table Daggerfall Unity ships (its source notes FALL.EXE 1.07.213).
+
+=make test-arena2= checks that the user's FALL.EXE is found (1.07.213 at 1828876; the unpatched CD build has it at 1802468) and equals the fallback.
+
+TEXT.RSC 9000 is one record: the question number "N." (after a "{") starts each question, lines are separated by justify codes.  =lf_chargen_data_class_question_lines()= returns one question's lines without the number and braces.
+
+** Custom classes
+
+=set_custom_class(career, reputation)= takes the class the window built (or a script's) and checks, in =CreateCharCustomClass='s order, each failure with its classic note as =message= (TEXT.RSC 301, 300, 302, 306, 303):
+
+| Check | Rule |
+|-------+------|
+| name | 1 .. 15 printable characters (trimmed) |
+| skills | 3 primary, 3 major, 6 minor, all valid and different |
+| attributes | each 10 .. 75, together 8 x 50 (the free-edit spinner moves points between them) |
+| hit points per level | 4 .. 30 |
+| the dagger | difficulty -12 .. 40 |
+| reputation | each social group -10 .. 10, together 0 |
+
+The difficulty is computed from the class's own fields, so a class built by a script is checked the same way: +1 per hit point above 8, -2 per hit point below, plus every special advantage and disadvantage the fields hold (=lf_chargen_custom_difficulty()=).  The class keeps =advancement_multiplier = 0.3 + 2.7 x (difficulty + 12) / 52=.  The document's =class_index= becomes the classic class sharing most skills (=BiogFile.GetClassAffinityIndex=); it picks the biography questionnaire and the class number of the starting gear is "custom" (an iron longsword).
+
+*** Special advantages and disadvantages
+
+=lf-chargen-custom.c= holds =CreateCharSpecialAdvantageWindow='s entries.  Entries with options take a nick "kind:option" (scripts, =lf_chargen_advantage_parse()=).  Points are DFU's.
+
+| Entry (nick) | Options (nicks) | Points | Career field |
+|--------------+-----------------+--------+--------------|
+| acute-hearing | | 1 | =acute_hearing= |
+| adrenaline-rush | | 4 | =adrenaline_rush= |
+| athleticism | | 4 | =athleticism= |
+| bonus-to-hit | animals 6, daedra 3, humanoid 6, undead 6 | per option | the group's attack modifier: bonus |
+| expertise | axe, blunt-weapon, hand-to-hand, long-blade, missile-weapon, short-blade | 2 | =proficiencies=, =expert_proficiencies= |
+| immunity | disease, fire, frost, magic, paralysis, poison, shock | 10 | =tolerances=: immune |
+| increased-magery | 1.5 (4), 1.75 (6), 2 (8), 3 (10), 1 (2) | per option | spell point multiplier |
+| rapid-healing | general 4, darkness 3, light 2 | per option | =rapid_healing= flags |
+| regenerate-health | general 14, darkness 10, light 6, water 2 | per option | =regeneration= flags |
+| resistance | as immunity | 5 | =tolerances=: resistant |
+| spell-absorption | general 14, darkness 12, light 8 | per option | =spell_absorption= flags |
+| critical-weakness | as immunity | -14 | =tolerances=: critical weakness |
+| damage | holy-places -6, sunlight -10 | per option | =damage_from_*= |
+| darkness-powered-magery | lower -7, unable -10 | per option | =darkness_powered_magery= |
+| forbidden-armor | chain -2, leather -1, plate -5 | per option | =forbidden_armors= |
+| forbidden-material | adamantium -5, daedric -2, dwarven -7, ebony -5, elven -9, iron -1, mithril -6, orcish -3, silver -6, steel -10 | per option | =forbidden_materials= |
+| forbidden-shields | buckler, kite-shield, round-shield, tower-shield | -1 | =forbidden_shields= |
+| forbidden-weaponry | as expertise | -2 | =proficiencies=, =forbidden_proficiencies= |
+| inability-to-regen | | -14 | =no_regen_spell_points= |
+| light-powered-magery | lower -10, unable -14 | per option | =light_powered_magery= |
+| low-tolerance | as immunity | -5 | =tolerances=: low tolerance |
+| phobia | as bonus-to-hit | -4 | the group's attack modifier: phobia |
+
+=lf_chargen_advantage_can_add()= refuses (=CannotAddAdvantage=): the same entry twice; a second increased magery, darkness- or light-powered magery; bonus to hit with a phobia of the same group; expertise with forbidden weaponry of the same group; two of immunity, resistance, low tolerance, critical weakness for the same effect; an eighth entry on one side.
+
+** Biographies (BiogFile)
+
+=choose_biography_method()= picks one of the class's =BIOGccTv.TXT= variants at random (classic data has only =T0=), then:
+
+- by hand: each answer's effect lines are recorded (=BiogFile.AddEffect=: text macros =#N=, =!N=, =?N= are tagged with the question number, "=#4150 0=");
+- at random: one answer per question from the session's random source.
+
+At the end the social reputation changes are summed (=DigestRepChanges=) and shown as TEXT.RSC 35 with =%r1= .. =%r5= ("higher", "lower", "unchanged"), and the backstory is generated: the BIOG file's own "=#id=" record or =4116 + class=, as lines (justify codes break lines, a double break is an empty line).  The document stores the effect lines and the backstory.
+
+*** Macros
+
+| Macro | Value |
+|-------+-------|
+| =%ra= | the race's name |
+| =%hpn=, =%hpw= | the race's home province and landscape (=races.yaml=) |
+| =%bn=, =%mn= | a male full name of the race's bank |
+| =%fn= | a female full name of the race's bank |
+| =%imp= | a first name of the Imperial bank (DFU picks from a fixed list of emperors' names, which librefall does not ship) |
+| =%r1= .. =%r5= | the reputation change of commoners, merchants, scholars, nobility, underworld |
+| =%q1= .. =%q12= | the first text of the record the answer of that question named; =%qNa=, =%qNb= the second and third |
+
+Names are drawn once per expansion from the classic generator seeded from the session's random source.  Unknown macros stay as written.
+
+** A random character (start.skip-chargen)
+
+=lf_chargen_roll_random()= replaces the document and draws, in the wizard's order: race, gender, a classic class, the biography at random, a NAMEGEN name, a face, the attribute roll with the bonus points spread one by one over random attributes, the skill roll with each group's points spread over its skills, average reflexes.  It ends at =done= with =finished=.  The same seed gives the same character.
+
+* The record: LfCharacterDocument
+
+=lf_character_document_validate()= checks a finished character and names the first problem (=LF_ERROR_INVALID_DATA=): a race, male or female, a class with =class_index= 0 .. 17, a name of 1 .. 31 printable characters without surrounding spaces, the face 0 .. 9, working attributes 1 .. 100 and not below the rolled ones, skills 0 .. 100 and not below the rolled ones, no bonus attribute points left, valid reflexes, non-negative health, reputation -100 .. 100.
+
+=lf_character_document_create_player(document, session)= builds the player as =StartGameBehaviour.StartNewCharacter= does:
+
+1. =PlayerEntity.AssignCharacter=: name, gender, a private copy of the class whose attributes are the working attributes (the maximum fatigue and spell points follow from them), level 1, the rolled maximum health (rolled now when the document has none), the working skills, vitals full, race, face, reflexes, the custom class's reputation;
+2. =BiogFile.ApplyEffects= for every effect line; a line the reader rejects is logged and skipped, as DFU does:
+
+   | Effect | Applied |
+   |--------+---------|
+   | =N +M= | skill N's permanent value changes by M (0 .. 100) |
+   | =GP +N=, =GP -N= | gold added; taken down to 0 |
+   | =IT group index material= | weapons (group 3) and armour (group 2, the weapon material as =ArmorMaterialTypes= iron .. daedric, anything else leather) by group index, a random book (group 7), any other item by group index |
+   | =rN +M= | reputation with social group N |
+   | =RP=, =FT=, =RR=, =RD=, =MR=, =TH= | the =LfBiographyModifier= values resist poison, fatigue, reaction, resist disease, resist magic, avoid hit (set, not added, as DFU) |
+   | =rfN +M= | faction reputation: logged until the faction system (M6); the line stays in the document |
+   | =#N=, =!N=, =?N=, =AE=, =AF=, =AO= | nothing (text macros; DFU leaves the A* commands unimplemented) |
+3. =ItemHelper.AssignStartingGear= through =lf_item_builder_assign_starting_gear()=: spellbook, shirt and trousers worn, the class's weapon in the pack (custom classes: an iron longsword), 100 gold; with =enhancements.player-torch-from-items= five torches; without item templates only the gold;
+4. the starting level-up skill sum from the final skills.
+
+Starting spells (=AssignStartingSpells=) arrive with magic (M5).
+
+=lf_new_game_start()= with =lf_new_game_options_set_character()= uses it (=character-created=, see [[file:../hooks/reference.org][hooks/reference.org]]).
+
+* The windows
+
+=lf_chargen_windows_install(ui, chargen)= builds the tree and shows it; it follows =step-changed= (the current step's pane) and =message= (the message box).  It hides itself at =done=.  =lf_chargen_windows_uninstall(ui)= destroys it.  The windows keep only view state (the selection, the text being typed, the custom class being edited); every rule is an =LfChargen= call.  A refused call shows its =GError= message unless the flow already showed its own note.
+
+** Frame tree
+
+| Frame | Art | Contents (DFU rects, 320 x 200 classic pixels) |
+|-------+-----+---------------------------------------------|
+| =ChargenWindow= (strata fullscreen, black) > =ChargenWindowPanel= (320 x 200) | | |
+| =ChargenWindowRace= | =TMAP00I0.IMG= | prompt; =ChargenWindowRaceMap= (the whole map: the clicked pixel's TAMRIEL2.IMG colour is the race id); =ChargenWindowRaceButton1= .. =8= (shown without art or without TAMRIEL2.IMG) |
+| =ChargenWindowGender= | =TMAP00I0.IMG= | a box with TEXT.RSC 2200, =...Male=, =...Female= |
+| =ChargenWindowClassMethod= | =TMAP00I0.IMG=, =BUTN01I0.IMG= box | =...List= (8, 41, 167, 43), =...Generate= (8, 100, 167, 34) |
+| =ChargenWindowClassQuestions= | =CHGN00I0.IMG= | the question on a scroll (7 lines, =...Up= / =...Down=), =...AnswerA= .. =C=, the question number and the path tallies |
+| =ChargenWindowClassList= | =TMAP00I0.IMG= | the list picker with the classes and "Custom" |
+| =ChargenWindowCustomClass= | =CUST00I0.IMG= | name field (100, 5), stats rollout with the free-edit spinner, 12 skill buttons (66, 31 ..), hit point spinner (252, 46/57), hit points (285, 55), the dagger =CUST08I0.IMG= at (220, y), Help / Advantages / Disadvantages / Reputation (249, 74/98/122/146, 66 x 22), Exit (263, 172) |
+| =ChargenWindowAdvantages= | =CUST01I0.IMG=, =CUST02I0.IMG= overlay for advantages | Add (80, 4), the picked entries (click removes), Exit (6, 179) |
+| =ChargenWindowReputation= | =CUST03I0.IMG= centred | five bars (click sets -10 .. 10 in steps of 5 pixels), points, the balance, Exit (129, 165) |
+| =ChargenWindowBiographyMethod= | =TMAP00I0.IMG=, =BUTN02I0.IMG= box | =...Random= (8, 41, 167, 54), =...Questions= (8, 113, 167, 46) |
+| =ChargenWindowBiographyQuestions= | =BIOG00I0.IMG= | question lines (30, 23 / 34), ten answer buttons (10 + 149 col, 71 + 24 row) |
+| =ChargenWindowName= | =CHAR00I0.IMG= | name field (80, 5), Random (279, 3), OK (263, 172) |
+| =ChargenWindowFace= | =CHAR01I0.IMG= | the head (=cif:FACExxI0.CIF/face/0= centred in 247, 25, 64 x 40), Previous / Next (245 / 287, 69), OK |
+| =ChargenWindowBonusStats= | =CHAR02I0.IMG= | stats rollout (stat buttons 7, 20 + 22n; values 8, 33 + 22n; spinner =CHAR02I1.IMG= at 44, 21 + 22n), the seven secondary values, Reroll (263, 147), Save / Load roll (162, 162 / 171), OK |
+| =ChargenWindowBonusSkills= | =CHAR03I0.IMG= | skills rollout (rows 68, 32/81/130 + 10n; values 187; spinners =CHAR03I1.IMG= at 203), OK |
+| =ChargenWindowReflexes= | =CHAR05I0.IMG= | TEXT.RSC 307, the reflex rows (127, 148 + 9n, highlight =CHAR05I1.IMG= row n), OK |
+| =ChargenWindowSummary= | =CHAR04I0.IMG= | name field (100, 5), both rollouts, reflex rows (246, 95), face picker, Restart (263, 147), OK |
+| =ChargenWindowPicker= | | the list picker (16 rows, scroll buttons, Cancel) |
+| =ChargenWindowConfirm= | | yes / no box (race and class descriptions) |
+| =ChargenWindowMessage= | | message box: a click (or Enter, Escape, Space) closes it |
+
+Sounds go through =lf_session_play_sound()= (the game plays them): the race's DAGGER.SND clip when a province is picked, =dice-roll= when the attributes are rolled, =ignite= for every questionnaire answer.
+
+Not drawn yet: the questionnaire's constellation animations (=ROGUE.CEL=, =MAGE.CEL=, =WARRIOR.CEL=, FLC players arrive with the video unit) and its scroll (=SCRL00I0.GFX=, a format the readers do not decode); the question sits on a plain parchment-coloured panel and the path tallies are shown as text.
+
+The overlays are modal in this order: message, yes/no, picker, the custom class's panes.  Without a skin, or without a step's art, buttons carry text labels ("Male", "OK", "a) ..."); with the art the art's own labels show.  The modern skin draws the same art smoothly scaled.
+
+** Keys
+
+The step's pane (or its text field) gets the keyboard focus on every step (=lf_ui_manager_set_focus()=).
+
+| Step | Keys |
+|------+------|
+| every step | Escape: close the top overlay, else =back()=; Enter: the step's OK |
+| =gender= | M, F |
+| =class-questions= | A, B, C; Up, Down scroll |
+| =biography-questions= | A .. J |
+| =name=, =custom-class=, the summary's field after a click | letters (capital at the start of a word, small inside one: key names carry no shift state), digits, Space, Minus, Apostrophe, Period, Backspace |
+| =face= | Left, Right |
+| yes/no box | Y, N |
+
+* Script API: lf.chargen
+
+=src/scripting/lf-script-api-chargen.c=; see [[file:../mods/scripting-api.org][mods/scripting-api.org]].  =begin()= makes a headless =LfChargen= for the script's session; the other functions call its step functions and return the new step's nick, so scripts get exactly the windows' rules.  Refusals raise script errors.
+
+#+begin_src lua
+lf.chargen.begin()
+lf.chargen.race("nord")
+lf.chargen.gender("female")
+lf.chargen.class_method(false)
+lf.chargen.class("Spellsword")
+lf.chargen.biography_method(false)
+lf.chargen.name(lf.chargen.random_name() or "Tester")
+lf.chargen.face(5)
+lf.chargen.add_attribute("luck", lf.chargen.bonus_points())
+lf.chargen.next()
+-- six points into one skill of each group, then
+lf.chargen.next()
+lf.chargen.reflexes("average")
+lf.chargen.accept()
+lf.chargen.start()     -- lf_new_game_start() with the character
+#+end_src
+
+* Tests
+
+- =tests/test-chargen.c= (hermetic): the race table and a broken table; NAMEGEN names (seeded, every bank's pattern, empty sets); the answer table (scan, known size, ambiguity, the fallback equals DFU's table); TEXT.RSC questions; every special advantage's cost read back from the class, conflicts and limits; the list, questionnaire and custom class flows with every refusal and its classic note; points and rolls; every back branch; random characters per seed; the document's checks; the player built from a document with every effect kind; a new game with a created character and =character-created=; missing CLASSES.DAT, NAMEGEN.DAT, TEXT.RSC, BIOG and class files; the windows driven by clicks and keys (race map pixels, pickers, the custom class panes, typing); =lf.chargen= from Lua.
+- Fixtures: =lf_tm4_text_rsc()=, =lf_tm4_biog_rich()=, =lf_tm4_race_map()=, =lf_tm4_fall_exe_with_answers()=, =lf_tm4_add_chargen_data()= in =tests/fixtures/lf-test-m4.{h,c}= (invented text only).
+- =make test-arena2=: =/arena2/m4/chargen-art= (every picture of the windows decodes at its classic size through the classic skin, all heads of every race and gender, the bodies, TAMRIEL2.IMG's colours), =/arena2/m4/chargen-data= (FALL.EXE's answer table, the 40 questions, the descriptions, every class's random biography with every macro expanded, names for every race and gender, random characters built into players).

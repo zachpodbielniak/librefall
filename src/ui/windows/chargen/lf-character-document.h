@@ -212,9 +212,13 @@ lf_character_document_validate(
  * name, gender, race, face, reflexes, career, the working attributes
  * and skills, level 1 with the rolled maximum health, fatigue and
  * magicka from the attributes, the starting level-up skill sum, the
- * class's starting gear and gold, then the biography effects (skills,
- * gold, items, reputation, resistances and the lasting
- * #LfBiographyModifier values; DFU BiogFile.ApplyPlayerEffect).  (U4.2)
+ * the biography effects (skills, gold, items, reputation and the lasting
+ * #LfBiographyModifier values; DFU BiogFile.ApplyPlayerEffect; a line it
+ * cannot apply is logged and skipped, faction reputation waits for the
+ * factions of M6), then the class's starting gear (worn clothes, a
+ * spellbook, the class weapon in the pack; torches with
+ * `enhancements.player-torch-from-items`) and 100 gold, and the starting
+ * level-up skill sum.  Starting spells arrive with M5.  (U4.2)
  *
  * Returns: (transfer full) (nullable): the player, or %NULL with
  *   %LF_ERROR_INVALID_DATA for an unfinished record

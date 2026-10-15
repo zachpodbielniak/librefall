@@ -42,11 +42,15 @@ G_BEGIN_DECLS
  * @chargen: the flow the windows drive
  * @error: return location for a #GError
  *
- * Builds the hidden frame tree %LF_UI_CHARGEN_WINDOW_NAME (strata
- * fullscreen, classic 320x200 layouts), shows the window of the
- * current step and follows #LfChargen::step-changed and
- * #LfChargen::message.  Clicks and keys call the #LfChargen functions;
- * the windows hold no rules of their own.  (U4.2)
+ * Builds the frame tree %LF_UI_CHARGEN_WINDOW_NAME (strata fullscreen
+ * over a black screen, classic 320x200 layouts), shows it with the pane
+ * of the current step, gives that pane the keyboard focus and follows
+ * #LfChargen::step-changed (the step's pane) and #LfChargen::message (a
+ * message box closed by a click or Enter).  The tree hides itself at
+ * %LF_CHARGEN_STEP_DONE.  Clicks and keys call the #LfChargen
+ * functions; the windows hold no rules of their own.  Without a skin
+ * or the art, buttons carry text labels.  Frame names and keys are
+ * listed in docs/ui/chargen.org.  (U4.2)
  *
  * Returns: (transfer none) (nullable): the root frame, or %NULL with
  *   %LF_ERROR_FAILED when it exists already

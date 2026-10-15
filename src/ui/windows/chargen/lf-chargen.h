@@ -73,7 +73,13 @@ lf_chargen_new(LfSession *session);
  * BIOG??T?.TXT questionnaires, NAMEGEN.DAT and the race table.  A
  * missing CLASSES.DAT or BIOG file only disables its step (the class
  * questionnaire, answering the biography by hand); a missing class
- * list (CLASS*.CFG) is an error.  (U4.2)
+ * list (CLASS*.CFG) is an error.  The answer table of the class
+ * questionnaire comes from the user's FALL.EXE, else from
+ * data/tables/class-questions.yaml.  Without TEXT.RSC descriptions and
+ * backstories fall back to short librefall notes; without NAMEGEN.DAT
+ * there are no random names.  Every step function loads the data on
+ * first use too; a failed load keeps nothing, so a later call retries.
+ * (U4.2)
  *
  * Returns: %TRUE when creation can run
  */
@@ -152,10 +158,12 @@ lf_chargen_select_gender(
  *   the list
  * @error: return location for a #GError
  *
- * %LF_CHARGEN_STEP_CLASS_METHOD -> %LF_CHARGEN_STEP_CLASS_QUESTIONS or
- * %LF_CHARGEN_STEP_CLASS_LIST.  (U4.2)
+ * %LF_CHARGEN_STEP_CLASS_METHOD -> %LF_CHARGEN_STEP_CLASS_QUESTIONS (ten
+ * distinct questions of the 40 drawn from the session's random source)
+ * or %LF_CHARGEN_STEP_CLASS_LIST.  (U4.2)
  *
- * Returns: %TRUE when the step advanced
+ * Returns: %TRUE when the step advanced; %FALSE with %LF_ERROR_NOT_FOUND
+ *   for the questionnaire without CLASSES.DAT
  */
 gboolean
 lf_chargen_choose_class_method(
@@ -183,8 +191,10 @@ lf_chargen_get_class_question(LfChargen *self);
  *
  * Tallies the answer (warrior, rogue, mage as CLASSES.DAT says); after
  * the last question the class CLASSES.DAT selects becomes the
- * document's and the step moves to %LF_CHARGEN_STEP_BIOGRAPHY_METHOD
- * (no class: %LF_CHARGEN_STEP_CLASS_LIST, as Daggerfall Unity).  (U4.2)
+ * document's, its TEXT.RSC description is the #LfChargen::message, and
+ * the step moves to %LF_CHARGEN_STEP_BIOGRAPHY_METHOD (whose back is
+ * the class list: the classic "No") (no class: %LF_CHARGEN_STEP_CLASS_LIST,
+ * as Daggerfall Unity).  (U4.2)
  *
  * Returns: %TRUE when the answer was taken
  */
@@ -224,10 +234,15 @@ lf_chargen_select_class(
  * @error: return location for a #GError
  *
  * Validates the class against the custom class rules (DFU
- * CreateCharCustomClass: skill picks, the difficulty dagger within
- * range), picks the most similar classic class for the biography
- * questionnaire (DFU BiogFile.GetClassAffinityIndex) and moves to
- * %LF_CHARGEN_STEP_BIOGRAPHY_METHOD.  (U4.2)
+ * CreateCharCustomClass: a name of 1 .. 15 characters, twelve distinct
+ * skills, attributes 10 .. 75 adding up to 400, 4 .. 30 hit points per
+ * level, the difficulty dagger within -12 .. 40 as computed from the
+ * class's fields, reputation -10 .. 10 adding up to 0; each refusal also
+ * shows its classic note as #LfChargen::message), stores a copy with the
+ * dagger's advancement multiplier, picks the most similar classic
+ * class for the biography questionnaire (DFU
+ * BiogFile.GetClassAffinityIndex) and moves to
+ * %LF_CHARGEN_STEP_BIOGRAPHY_METHOD.  @career is not changed.  (U4.2)
  *
  * Returns: %TRUE when the class was accepted
  */
@@ -248,9 +263,11 @@ lf_chargen_set_custom_class(
  * @error: return location for a #GError
  *
  * %LF_CHARGEN_STEP_BIOGRAPHY_METHOD -> %LF_CHARGEN_STEP_BIOGRAPHY_QUESTIONS
- * or %LF_CHARGEN_STEP_NAME.  (U4.2)
+ * or %LF_CHARGEN_STEP_NAME.  A random one of the class's BIOG variants
+ * is used.  Without a BIOG file the random biography is empty.  (U4.2)
  *
- * Returns: %TRUE when the step advanced
+ * Returns: %TRUE when the step advanced; %FALSE with %LF_ERROR_NOT_FOUND
+ *   for answering by hand without a BIOG file
  */
 gboolean
 lf_chargen_choose_biography_method(
@@ -306,7 +323,9 @@ lf_chargen_random_name(LfChargen *self);
  * @name: 1 .. %LF_CHARGEN_MAX_NAME_LENGTH printable characters
  * @error: return location for a #GError
  *
- * %LF_CHARGEN_STEP_NAME -> %LF_CHARGEN_STEP_FACE.  (U4.2)
+ * %LF_CHARGEN_STEP_NAME -> %LF_CHARGEN_STEP_FACE; at
+ * %LF_CHARGEN_STEP_SUMMARY it renames in place.  Surrounding spaces are
+ * trimmed.  (U4.2)
  *
  * Returns: %TRUE when the step advanced
  */
@@ -324,8 +343,10 @@ lf_chargen_set_name(
  * @error: return location for a #GError
  *
  * %LF_CHARGEN_STEP_FACE -> %LF_CHARGEN_STEP_BONUS_STATS, rolling the
- * starting attributes and bonus points (DFU CreateCharAddBonusStats).
- * (U4.2)
+ * starting attributes, bonus points and maximum health (DFU
+ * CreateCharAddBonusStats) the first time and whenever the class changed
+ * since the last roll; at %LF_CHARGEN_STEP_SUMMARY it only changes the
+ * face.  (U4.2)
  *
  * Returns: %TRUE when the step advanced
  */
@@ -358,8 +379,11 @@ lf_chargen_reroll_attributes(
  * @attribute: an attribute
  * @points: points to move from the bonus pool into @attribute
  *   (negative moves them back; never below the rolled value, never
- *   above 75 or 100 as the classic rules say)
+ *   above 100)
  * @error: return location for a #GError
+ *
+ * At %LF_CHARGEN_STEP_BONUS_STATS and %LF_CHARGEN_STEP_SUMMARY.  The
+ * whole amount moves or nothing does.  (U4.2)
  *
  * Returns: %TRUE when the points moved
  */
@@ -379,7 +403,9 @@ lf_chargen_add_attribute_points(
  * @error: return location for a #GError
  *
  * Distributes the bonus skill points (DFU CreateCharAddBonusSkills:
- * separate pools for primary, major and minor skills).  (U4.2)
+ * separate pools of six for primary, major and minor skills; never
+ * below the rolled value, never above 100), at
+ * %LF_CHARGEN_STEP_BONUS_SKILLS and %LF_CHARGEN_STEP_SUMMARY.  (U4.2)
  *
  * Returns: %TRUE when the points moved
  */
@@ -397,7 +423,8 @@ lf_chargen_add_skill_points(
  * @reflexes: the reflexes
  * @error: return location for a #GError
  *
- * %LF_CHARGEN_STEP_REFLEXES -> %LF_CHARGEN_STEP_SUMMARY.  (U4.2)
+ * %LF_CHARGEN_STEP_REFLEXES -> %LF_CHARGEN_STEP_SUMMARY; at the summary
+ * it changes them in place.  (U4.2)
  *
  * Returns: %TRUE when the step advanced
  */
@@ -414,7 +441,10 @@ lf_chargen_select_reflexes(
  * @error: return location for a #GError
  *
  * Accepts a step that has no choice of its own: the bonus attribute
- * step (once no points are left) and the bonus skill step.  (U4.2)
+ * step and the bonus skill step (rolling the skills when the class or
+ * the biography changed), each once no points are left; otherwise the
+ * classic "distribute your bonus points" note is the #LfChargen::message
+ * and the call fails with %LF_ERROR_INVALID_DATA.  (U4.2)
  *
  * Returns: %TRUE when the step advanced
  */
@@ -445,9 +475,13 @@ lf_chargen_accept(
  * @self: an #LfChargen
  *
  * The previous step, as each classic window's "cancel" leads (DFU
- * StartNewGameWizard *_OnClose cancel branches; the summary's restart
- * goes back to the race).  At %LF_CHARGEN_STEP_RACE it emits
- * #LfChargen::cancelled instead.  (U4.2)
+ * StartNewGameWizard *_OnClose cancel branches): gender, class list and
+ * summary (its Restart) go to the race; class method to gender;
+ * questions to class method; custom class and biography method to the
+ * class list; biography questions and name to the biography method;
+ * face to name; bonus attributes to face; bonus skills to bonus
+ * attributes; reflexes to bonus skills.  At %LF_CHARGEN_STEP_RACE it
+ * emits #LfChargen::cancelled instead.  (U4.2)
  *
  * Returns: %TRUE when the step changed
  */

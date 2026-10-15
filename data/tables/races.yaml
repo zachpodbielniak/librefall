@@ -1,0 +1,195 @@
+# races.yaml - the playable races (LfRaceTemplate, character creation)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U4.2 (m4-chargen).  One row per playable race, keyed by its LfRace
+# nick.  Numbers, file names, flags and short labels only:
+#
+#   id                   LfRace value; also the colour index the race's
+#                        provinces have in TAMRIEL2.IMG (the race map)
+#   name                 the race label shown by the windows and the
+#                        backstory macro %ra
+#   name-bank            LfNameBank nick of the NAMEGEN.DAT bank
+#   description-record   TEXT.RSC record shown when the race is picked
+#   clip                 DAGGER.SND clip played when the race is picked
+#   background           paper doll background IMG
+#   body-male, body-female, body-male-clothed, body-female-clothed
+#                        paper doll body IMG files
+#   heads-male, heads-female
+#                        CIF files of the ten faces (record = face index)
+#   resistances, immunities, low-tolerances, critical-weaknesses
+#                        LfResistance nicks
+#   special-abilities    DFU SpecialAbilityFlags names (none for the
+#                        classic races)
+#   home-province, home-feature
+#                        the backstory macros %hpn and %hpw
+#
+# The descriptions, the backstories and every other text come from the
+# user's TEXT.RSC at run time.  See docs/entity/races.org.
+provenance:
+  source: "Daggerfall Unity Game/Entities/RaceTemplate.cs (race classes), Utility/MacroHelper.cs (GetNameBank), API/BiogFileMCP.cs (HomeProvinceName, GeographicalFeature)"
+  license: "MIT, Copyright (c) 2009-2023 Daggerfall Workshop"
+  notes: "ids, record and clip numbers, file names, flags and short labels; no game text"
+data:
+  races:
+    breton:
+      id: 1
+      name: "Breton"
+      name-bank: breton
+      description-record: 2003
+      clip: 209
+      background: "SCBG00I0.IMG"
+      body-male: "BODY00I0.IMG"
+      body-male-clothed: "BODY00I1.IMG"
+      body-female: "BODY10I0.IMG"
+      body-female-clothed: "BODY10I1.IMG"
+      heads-male: "FACE00I0.CIF"
+      heads-female: "FACE10I0.CIF"
+      resistances: [magic]
+      immunities: []
+      low-tolerances: []
+      critical-weaknesses: []
+      special-abilities: []
+      home-province: "High Rock"
+      home-feature: "rolling hills"
+    redguard:
+      id: 2
+      name: "Redguard"
+      name-bank: redguard
+      description-record: 2002
+      clip: 210
+      background: "SCBG01I0.IMG"
+      body-male: "BODY01I0.IMG"
+      body-male-clothed: "BODY01I1.IMG"
+      body-female: "BODY11I0.IMG"
+      body-female-clothed: "BODY11I1.IMG"
+      heads-male: "FACE01I0.CIF"
+      heads-female: "FACE11I0.CIF"
+      resistances: []
+      immunities: []
+      low-tolerances: []
+      critical-weaknesses: []
+      special-abilities: []
+      home-province: "Hammerfell"
+      home-feature: "desertland"
+    nord:
+      id: 3
+      name: "Nord"
+      name-bank: nord
+      description-record: 2000
+      clip: 211
+      background: "SCBG02I0.IMG"
+      body-male: "BODY02I0.IMG"
+      body-male-clothed: "BODY02I1.IMG"
+      body-female: "BODY12I0.IMG"
+      body-female-clothed: "BODY12I1.IMG"
+      heads-male: "FACE02I0.CIF"
+      heads-female: "FACE12I0.CIF"
+      resistances: [frost]
+      immunities: []
+      low-tolerances: []
+      critical-weaknesses: []
+      special-abilities: []
+      home-province: "Skyrim"
+      home-feature: "mountains"
+    dark-elf:
+      id: 4
+      name: "Dark Elf"
+      name-bank: dark-elf
+      description-record: 2007
+      clip: 212
+      background: "SCBG03I0.IMG"
+      body-male: "BODY03I0.IMG"
+      body-male-clothed: "BODY03I1.IMG"
+      body-female: "BODY13I0.IMG"
+      body-female-clothed: "BODY13I1.IMG"
+      heads-male: "FACE03I0.CIF"
+      heads-female: "FACE13I0.CIF"
+      resistances: []
+      immunities: []
+      low-tolerances: []
+      critical-weaknesses: []
+      special-abilities: []
+      home-province: "Morrowind"
+      home-feature: "mountains"
+    high-elf:
+      id: 5
+      name: "High Elf"
+      name-bank: high-elf
+      description-record: 2006
+      clip: 213
+      background: "SCBG04I0.IMG"
+      body-male: "BODY04I0.IMG"
+      body-male-clothed: "BODY04I1.IMG"
+      body-female: "BODY14I0.IMG"
+      body-female-clothed: "BODY14I1.IMG"
+      heads-male: "FACE04I0.CIF"
+      heads-female: "FACE14I0.CIF"
+      resistances: []
+      immunities: [paralysis]
+      low-tolerances: []
+      critical-weaknesses: []
+      special-abilities: []
+      home-province: "Sumurset"
+      home-feature: "shores"
+    wood-elf:
+      id: 6
+      name: "Wood Elf"
+      name-bank: wood-elf
+      description-record: 2005
+      clip: 214
+      background: "SCBG05I0.IMG"
+      body-male: "BODY05I0.IMG"
+      body-male-clothed: "BODY05I1.IMG"
+      body-female: "BODY15I0.IMG"
+      body-female-clothed: "BODY15I1.IMG"
+      heads-male: "FACE05I0.CIF"
+      heads-female: "FACE15I0.CIF"
+      resistances: []
+      immunities: []
+      low-tolerances: []
+      critical-weaknesses: []
+      special-abilities: []
+      home-province: "Valenwood"
+      home-feature: "forests"
+    khajiit:
+      id: 7
+      name: "Khajiit"
+      name-bank: khajiit
+      description-record: 2001
+      clip: 215
+      background: "SCBG06I0.IMG"
+      body-male: "BODY06I0.IMG"
+      body-male-clothed: "BODY06I1.IMG"
+      body-female: "BODY16I0.IMG"
+      body-female-clothed: "BODY16I1.IMG"
+      heads-male: "FACE06I0.CIF"
+      heads-female: "FACE16I0.CIF"
+      resistances: []
+      immunities: []
+      low-tolerances: []
+      critical-weaknesses: []
+      special-abilities: []
+      home-province: "Elsweyr"
+      home-feature: "desertland"
+    argonian:
+      id: 8
+      name: "Argonian"
+      name-bank: imperial
+      description-record: 2004
+      clip: 216
+      background: "SCBG07I0.IMG"
+      body-male: "BODY07I0.IMG"
+      body-male-clothed: "BODY07I1.IMG"
+      body-female: "BODY17I0.IMG"
+      body-female-clothed: "BODY17I1.IMG"
+      heads-male: "FACE07I0.CIF"
+      heads-female: "FACE17I0.CIF"
+      resistances: []
+      immunities: []
+      low-tolerances: []
+      critical-weaknesses: []
+      special-abilities: []
+      home-province: "Black Marsh"
+      home-feature: "swamps"

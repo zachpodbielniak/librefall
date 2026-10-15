@@ -40,8 +40,8 @@ lf_name_generator_new(LfNamegenFile *namegen);
  * lf_name_generator_bank_for_race:
  * @race: a race
  *
- * The NAMEGEN bank Daggerfall Unity's NameHelper uses for @race's
- * names.  (U4.2)
+ * The NAMEGEN bank Daggerfall Unity's MacroHelper.GetNameBank uses for
+ * @race's names (Argonians use the Imperial bank).  (U4.2)
  *
  * Returns: the bank (%LF_NAME_BANK_BRETON for %LF_RACE_NONE)
  */
@@ -55,8 +55,17 @@ lf_name_generator_bank_for_race(LfRace race);
  * @gender: %LF_MOBILE_GENDER_MALE or %LF_MOBILE_GENDER_FEMALE
  * @random: the random source drawn from
  *
+ * NameHelper.FirstName: two parts (sets 0 + 1 for men, 2 + 3 for
+ * women) for most banks; Redguards get their single name from sets
+ * 0 + 1 + 2 + 3 (men: the last part three times in four) or
+ * 0 + 1 + 2 + 4 (women).  The monster banks have no first names.
+ * Parts are drawn with the classic generator of @random
+ * (lf_random_classic_rand(), DFU `DFRandom.rand()`), so a caller that
+ * seeds it with lf_random_classic_seed() gets the classic names for
+ * that seed.  (U4.2)
+ *
  * Returns: (transfer full) (nullable): a first name, %NULL when the
- *   bank's sets are empty  (U4.2)
+ *   bank's sets are empty or the bank has no first names
  */
 gchar *
 lf_name_generator_first_name(
@@ -73,8 +82,10 @@ lf_name_generator_first_name(
  * @gender: %LF_MOBILE_GENDER_MALE or %LF_MOBILE_GENDER_FEMALE
  * @random: the random source drawn from
  *
- * A full name the way NameHelper.FullName builds it for the bank (first
- * name and surname, or the bank's own pattern).  (U4.2)
+ * A full name the way NameHelper.FullName builds it for the bank: the
+ * first name, then a space and the surname (sets 4 + 5; Nords: sets
+ * 0 + 1 + "sen"; Redguards have none).  Drawn like
+ * lf_name_generator_first_name().  (U4.2)
  *
  * Returns: (transfer full) (nullable): the name, %NULL when the bank's
  *   sets are empty

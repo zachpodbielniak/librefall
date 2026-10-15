@@ -4,9 +4,10 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M4 contract (U4.0); lf_race_template_lookup() is implemented by U4.2
- * (m4-chargen) from data/tables/races.yaml (numbers and flags only,
- * provenance Daggerfall Unity's RaceTemplate and its race classes, MIT).  See
+ * M4 contract (U4.0); lf_race_template_lookup() and the art, record
+ * and label fields are U4.2 (m4-chargen), from data/tables/races.yaml
+ * (numbers, flags, file names and labels only, provenance Daggerfall
+ * Unity's RaceTemplate and its race classes, MIT).  See
  * docs/design/m4-contract.org and docs/entity/races.org.
  */
 
@@ -36,11 +37,25 @@ G_BEGIN_DECLS
  * @low_tolerance_flags: low tolerances (bit 1 << #LfResistance)
  * @critical_weakness_flags: critical weaknesses (bit 1 << #LfResistance)
  * @special_abilities: race abilities as Daggerfall Unity's
- *   `DFCareer.RaceFlags` bits (night vision, water breathing,
- *   acute hearing, expert climber, ...)
+ *   `DFCareer.SpecialAbilityFlags` bits (none for the classic races)
+ * @description_record: the TEXT.RSC record describing the race (shown
+ *   when it is picked on the race map)
+ * @clip: the DAGGER.SND clip played when the race is picked
+ * @background: (nullable): the paper doll background IMG
+ * @body_male: (nullable): the male paper doll body IMG
+ * @body_female: (nullable): the female paper doll body IMG
+ * @heads_male: (nullable): the CIF of the ten male faces (record =
+ *   face index)
+ * @heads_female: (nullable): the CIF of the ten female faces
+ * @home_province: (nullable): the home province label (backstory
+ *   macro `%hpn`)
+ * @home_feature: (nullable): the home landscape label (backstory
+ *   macro `%hpw`)
  *
  * The fixed traits of a playable race.  Reference counted; never
- * changed after lf_race_template_lookup() built it.
+ * changed after lf_race_template_lookup() built it.  The labels and
+ * file names are game mechanics (the windows load the art from the
+ * user's ARENA2); descriptions come from TEXT.RSC at run time.
  */
 struct _LfRaceTemplate {
 	LfRace      race;
@@ -51,6 +66,15 @@ struct _LfRaceTemplate {
 	guint       low_tolerance_flags;
 	guint       critical_weakness_flags;
 	guint       special_abilities;
+	gint        description_record;
+	gint        clip;
+	gchar      *background;
+	gchar      *body_male;
+	gchar      *body_female;
+	gchar      *heads_male;
+	gchar      *heads_female;
+	gchar      *home_province;
+	gchar      *home_feature;
 
 	/*< private >*/
 	gint        ref_count;
@@ -63,8 +87,8 @@ GType lf_race_template_get_type(void) G_GNUC_CONST;
  * lf_race_template_new:
  * @race: the race
  *
- * An empty template for @race (no name, %LF_NAME_BANK_BRETON, no flags);
- * readers fill it.
+ * An empty template for @race (no name, %LF_NAME_BANK_BRETON, no flags,
+ * no files, records and clips -1); readers fill it.
  *
  * Returns: (transfer full): a new #LfRaceTemplate
  */
@@ -93,10 +117,13 @@ lf_race_template_unref(LfRaceTemplate *self);
  * @race: a playable race
  * @error: return location for a #GError
  *
- * The template of @race from the race table.  (U4.2)
+ * The template of @race from the race table (`races/<nick>` of
+ * data/tables/races.yaml, or a mod's replacement table).  (U4.2)
  *
  * Returns: (transfer full) (nullable): the template, or %NULL with
- *   %LF_ERROR_NOT_FOUND for %LF_RACE_NONE or a race the table lacks
+ *   %LF_ERROR_NOT_FOUND for %LF_RACE_NONE or a race the table lacks,
+ *   %LF_ERROR_INVALID_DATA for a row with an unknown name bank,
+ *   resistance or ability name
  */
 LfRaceTemplate *
 lf_race_template_lookup(

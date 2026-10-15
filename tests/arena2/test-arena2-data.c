@@ -13,6 +13,7 @@
 #include "librefall.h"
 #include "formats/lf-items-file-private.h"
 #include "combat/lf-combat-private.h"
+#include "ui/windows/chargen/lf-chargen-private.h"
 #include "media/lf-video-player-private.h"
 
 #include <libregnum.h>
@@ -3965,6 +3966,279 @@ test_m4_progression(void)
 	g_assert_true(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "RestWindowMain")));
 }
 
+/* ------------------------------------------------------------------ */
+/* M4 character creation (U4.2)                                        */
+/* ------------------------------------------------------------------ */
+
+/*
+ * test_chargen_art:
+ * Every picture the creation windows show decodes through the classic
+ * skin at its classic size (the 320x200 screens, the popups, the
+ * custom class panes, the spinners, the reflex highlight rows), every
+ * race's ten heads of both genders and its bodies decode, and the race
+ * map TAMRIEL2.IMG holds only the sea and the eight race colours.
+ */
+static void
+test_chargen_art(void)
+{
+	static const struct {
+		const gchar *source;
+		guint        width;
+		guint        height;
+	} art[] = {
+		{ "classic:TMAP00I0.IMG", 320, 200 },
+		{ "classic:CHGN00I0.IMG", 320, 200 },
+		{ "classic:BIOG00I0.IMG", 320, 200 },
+		{ "classic:CHAR00I0.IMG", 320, 200 },
+		{ "classic:CHAR01I0.IMG", 320, 200 },
+		{ "classic:CHAR02I0.IMG", 320, 200 },
+		{ "classic:CHAR03I0.IMG", 320, 200 },
+		{ "classic:CHAR04I0.IMG", 320, 200 },
+		{ "classic:CHAR05I0.IMG", 320, 200 },
+		{ "classic:CUST00I0.IMG", 320, 200 },
+		{ "classic:BUTN01I0.IMG", 0, 0 },
+		{ "classic:BUTN02I0.IMG", 184, 168 },
+		{ "classic:CUST01I0.IMG", 168, 198 },
+		{ "classic:CUST02I0.IMG", 168, 31 },
+		{ "classic:CUST03I0.IMG", 168, 189 },
+		{ "classic:CUST08I0.IMG", 24, 9 },
+		{ "classic:CHAR02I1.IMG", 0, 0 },
+		{ "classic:CHAR03I1.IMG", 0, 0 },
+		{ "classic:CHAR05I1.IMG", 66, 45 },
+		{ "classic:CHAR05I1.IMG#0,36,66,9", 66, 9 }
+	};
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	g_autoptr(LfUiSkin) skin = NULL;
+	g_autoptr(GBytes) map_bytes = NULL;
+	g_autoptr(LfImgFile) map = NULL;
+	g_autoptr(LfIndexedImage) image = NULL;
+	LfUiSkinClassic *classic;
+	const guint8 *pixels;
+	gsize size;
+	guint seen[9];
+	guint i;
+	gint r;
+
+	if (require_arena2() == NULL)
+		return;
+	vfs = lf_vfs_new(arena2);
+	hooks = lf_hook_bus_new();
+	assets = lf_assets_new(vfs, hooks);
+	skin = lf_ui_skin_new(LF_UI_SKIN_KIND_CLASSIC, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_ui_skin_load(skin, assets, &error));
+	g_assert_no_error(error);
+	classic = LF_UI_SKIN_CLASSIC(skin);
+
+	/* --- the windows' art; 0 x 0 rows only need to decode --- */
+	for (i = 0; i < G_N_ELEMENTS(art); i++) {
+		guint width;
+		guint height;
+
+		if (!lf_ui_skin_classic_get_image_size(classic, art[i].source, &width, &height, &error))
+			g_error("%s: %s", art[i].source, error->message);
+		g_test_message("%s: %ux%u", art[i].source, width, height);
+		g_assert_cmpuint(width, >, 0);
+		g_assert_cmpuint(height, >, 0);
+		if (art[i].width > 0) {
+			g_assert_cmpuint(width, ==, art[i].width);
+			g_assert_cmpuint(height, ==, art[i].height);
+		}
+	}
+
+	/* --- every race's heads (ten per gender), bodies and background --- */
+	for (r = LF_RACE_BRETON; r <= LF_RACE_ARGONIAN; r++) {
+		g_autoptr(LfRaceTemplate) race = NULL;
+		const gchar *files[2];
+		const gchar *bodies[3];
+		guint f;
+		guint face;
+
+		race = lf_race_template_lookup(lf_tables_get_default(), (LfRace)r, &error);
+		g_assert_no_error(error);
+		files[0] = race->heads_male;
+		files[1] = race->heads_female;
+		for (f = 0; f < 2; f++) {
+			for (face = 0; face < LF_CHARGEN_FACE_COUNT; face++) {
+				g_autofree gchar *source = g_strdup_printf("cif:%s/%u/0", files[f], face);
+				guint width;
+				guint height;
+
+				if (!lf_ui_skin_classic_get_image_size(classic, source, &width, &height, &error))
+					g_error("%s: %s", source, error->message);
+				g_assert_cmpuint(width, >, 0);
+				g_assert_cmpuint(width, <=, 64);
+				g_assert_cmpuint(height, <=, 64);
+			}
+		}
+		bodies[0] = race->body_male;
+		bodies[1] = race->body_female;
+		bodies[2] = race->background;
+		for (f = 0; f < 3; f++) {
+			g_autofree gchar *source = g_strdup_printf("classic:%s", bodies[f]);
+			guint width;
+			guint height;
+
+			if (!lf_ui_skin_classic_get_image_size(classic, source, &width, &height, &error))
+				g_error("%s: %s", source, error->message);
+		}
+	}
+
+	/* --- TAMRIEL2.IMG: the sea (0) and the races 1 .. 8, each present --- */
+	map_bytes = lf_vfs_map_arena2(vfs, "TAMRIEL2.IMG", &error);
+	g_assert_no_error(error);
+	map = lf_img_file_new_from_bytes(map_bytes, "TAMRIEL2.IMG", &error);
+	g_assert_no_error(error);
+	image = lf_img_file_get_image(map);
+	g_assert_cmpuint(lf_indexed_image_get_width(image), ==, 320);
+	g_assert_cmpuint(lf_indexed_image_get_height(image), ==, 200);
+	pixels = (const guint8 *)g_bytes_get_data(lf_indexed_image_get_pixels(image), &size);
+	memset(seen, 0, sizeof(seen));
+	for (i = 0; i < size; i++) {
+		g_assert_cmpuint(pixels[i], <=, 8);
+		seen[pixels[i]]++;
+	}
+	for (i = 1; i <= 8; i++)
+		g_assert_cmpuint(seen[i], >, 0);
+}
+
+/*
+ * test_chargen_data:
+ * Creation over the real files: the class questionnaire's answer table
+ * is found in FALL.EXE and equals the shipped fallback, all 40
+ * questions of TEXT.RSC split into a question with a), b) and c), the
+ * race and class descriptions exist, every class's biography answered
+ * at random yields a backstory with every macro expanded, every race
+ * and gender gets NAMEGEN names, and random characters build players.
+ */
+static void
+test_chargen_data(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfChargen) chargen = NULL;
+	g_autoptr(GError) error = NULL;
+	guint8 fallback[120];
+	guint q;
+	gint c;
+	gint r;
+	guint n;
+
+	if (require_arena2() == NULL)
+		return;
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 7, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	chargen = lf_chargen_new(session);
+	g_assert_true(lf_chargen_load_data(chargen, &error));
+	g_assert_no_error(error);
+
+	/* --- the answer table: FALL.EXE, equal to the fallback --- */
+	g_test_message("class questionnaire table: %s", chargen->answer_source);
+	g_assert_true(g_str_has_prefix(chargen->answer_source, "fall-exe"));
+	g_assert_true(lf_chargen_data_load_answer_table(NULL, lf_tables_get_default(), fallback, NULL,
+	                                                &error));
+	g_assert_cmpmem(chargen->answer_table, 120, fallback, 120);
+	g_assert_true(lf_chargen_has_class_questions(chargen));
+	g_assert_true(lf_chargen_has_names(chargen));
+
+	/* --- the 40 questions, each with its three answers --- */
+	for (q = 0; q < LF_CHARGEN_QUESTION_POOL; q++) {
+		g_auto(GStrv) lines = lf_chargen_data_class_question_lines(chargen->text, q);
+		g_autofree gchar *joined = NULL;
+
+		g_assert_nonnull(lines);
+		joined = g_strjoinv("\n", lines);
+		g_assert_nonnull(strstr(joined, "a)"));
+		g_assert_nonnull(strstr(joined, "b)"));
+		g_assert_nonnull(strstr(joined, "c)"));
+		g_assert_null(strchr(joined, '{'));
+	}
+
+	/* --- descriptions --- */
+	for (r = LF_RACE_BRETON; r <= LF_RACE_ARGONIAN; r++) {
+		g_autofree gchar *text = lf_chargen_data_record_text(chargen,
+			lf_chargen_get_race_template(chargen, (LfRace)r)->description_record);
+
+		g_assert_nonnull(text);
+		g_assert_cmpuint(strlen(text), >, 20);
+	}
+	for (c = 0; c < LF_CHARGEN_CLASSIC_CLASSES; c++) {
+		g_autofree gchar *text = lf_chargen_data_record_text(chargen,
+		                                                     LF_CHARGEN_TEXT_CLASS_DESCRIPTION + c);
+
+		g_assert_nonnull(text);
+	}
+
+	/* --- every class: a random biography, its backstory fully expanded --- */
+	for (c = 0; c < LF_CHARGEN_CLASSIC_CLASSES; c++) {
+		g_autoptr(LfChargen) one = lf_chargen_new(session);
+		LfCharacterDocument *doc;
+		guint line;
+
+		g_assert_true(lf_chargen_select_race(one, (LfRace)(1 + c % LF_RACE_COUNT), &error));
+		g_assert_true(lf_chargen_select_gender(one, c % 2 == 0 ? LF_MOBILE_GENDER_MALE
+		                                                       : LF_MOBILE_GENDER_FEMALE, &error));
+		g_assert_true(lf_chargen_choose_class_method(one, FALSE, &error));
+		g_assert_true(lf_chargen_select_class(one, c, &error));
+		g_assert_true(lf_chargen_choose_biography_method(one, FALSE, &error));
+		g_assert_no_error(error);
+		doc = lf_chargen_get_document(one);
+		g_assert_nonnull(doc->biography_effects);
+		g_assert_nonnull(doc->backstory);
+		g_assert_cmpuint(g_strv_length(doc->backstory), >, 2);
+		for (line = 0; doc->backstory[line] != NULL; line++) {
+			if (strchr(doc->backstory[line], '%') != NULL)
+				g_error("class %d backstory line %u keeps a macro: %s", c, line,
+				        doc->backstory[line]);
+		}
+		g_test_message("class %d (%s): %u effects, %u backstory lines", c, doc->career->name,
+		               g_strv_length(doc->biography_effects), g_strv_length(doc->backstory));
+	}
+
+	/* --- names for every race and gender --- */
+	for (r = LF_RACE_BRETON; r <= LF_RACE_ARGONIAN; r++) {
+		g_autoptr(LfChargen) one = lf_chargen_new(session);
+		guint g;
+
+		g_assert_true(lf_chargen_select_race(one, (LfRace)r, NULL));
+		for (g = 0; g < 2; g++) {
+			g_autofree gchar *name = NULL;
+
+			lf_chargen_get_document(one)->gender = g == 0 ? LF_MOBILE_GENDER_MALE
+			                                              : LF_MOBILE_GENDER_FEMALE;
+			name = lf_chargen_random_name(one);
+			g_assert_nonnull(name);
+			g_assert_cmpuint(strlen(name), >, 2);
+			g_assert_true(g_utf8_validate(name, -1, NULL));
+		}
+	}
+
+	/* --- random characters become players with their gear --- */
+	for (n = 0; n < 24; n++) {
+		g_autoptr(LfChargen) one = lf_chargen_new(session);
+		g_autoptr(LfPlayer) player = NULL;
+		LfCharacterDocument *doc;
+
+		doc = lf_chargen_roll_random(one, &error);
+		g_assert_no_error(error);
+		player = lf_character_document_create_player(doc, session, &error);
+		g_assert_no_error(error);
+		g_assert_cmpstr(lf_entity_get_name(LF_ENTITY(player)), ==, doc->name);
+		g_assert_cmpint(lf_entity_get_gold(LF_ENTITY(player)), >=, 100);
+		g_assert_cmpuint(lf_item_collection_get_count(lf_entity_get_items(LF_ENTITY(player))), >=,
+		                 3);
+	}
+}
+
 gint
 main(
 	gint    argc,
@@ -4037,6 +4311,8 @@ main(
 	g_test_add_func("/arena2/lighting/daggerfall", test_lighting_daggerfall);
 	g_test_add_func("/arena2/lighting/interior", test_lighting_interior);
 	g_test_add_func("/arena2/m4/progression", test_m4_progression);
+	g_test_add_func("/arena2/m4/chargen-art", test_chargen_art);
+	g_test_add_func("/arena2/m4/chargen-data", test_chargen_data);
 
 	return g_test_run();
 }

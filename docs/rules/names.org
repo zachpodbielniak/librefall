@@ -1,0 +1,34 @@
+#+title: Names
+#+description: LfNameGenerator: random names from the user's NAMEGEN.DAT with Daggerfall Unity's NameHelper patterns, and the race to bank mapping
+#+authors: Zach Podbielniak
+#+categories: librefall rules names m4
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+=LfNameGenerator= (=src/rules/lf-name-generator.{h,c}=, M4 unit U4.2) builds names from the name parts of the user's NAMEGEN.DAT (=LfNamegenFile=, see [[file:../formats/00_index.org][formats]]).  It ports Daggerfall Unity's =NameHelper= (=FirstName=, =Surname=, =FullName=) and =MacroHelper.GetNameBank= (MIT).  Character creation uses it for the random name button and the backstory macros; town people and rulers (M6) reuse it.
+
+* Banks by race
+
+=lf_name_generator_bank_for_race()=: Breton, Redguard, Nord, Dark Elf, High Elf, Wood Elf and Khajiit use their own bank; Argonians use the Imperial bank (classic has no Argonian names); =LF_RACE_NONE= uses the Breton bank.  =data/tables/races.yaml= repeats the mapping in its =name-bank= column ([[file:../entity/races.org][entity/races.org]]).
+
+* Patterns
+
+Each bank has up to six part sets; a name concatenates one random part of each set listed.
+
+| Bank | First name, male | First name, female | Surname |
+|------+------------------+--------------------+---------|
+| Breton, Dark Elf, High Elf, Wood Elf, Khajiit, Imperial | 0 + 1 | 2 + 3 | 4 + 5 |
+| Nord | 0 + 1 | 2 + 3 | 0 + 1 + "sen" |
+| Redguard | 0 + 1 + 2, then 3 three times in four | 0 + 1 + 2 + 4 | none |
+| Monster 1 .. 3 | none (=NULL=) | none | none |
+
+=lf_name_generator_full_name()= is the first name, a space and the surname (no space without one).  A set without parts makes the name =NULL=.
+
+* Randomness
+
+Parts are drawn with the classic generator of the =LfRandom= passed in (=lf_random_classic_rand()=, DFU =DFRandom.rand() % count=).  Callers that need classic names for a classic seed (rulers' names in M6) seed it with =lf_random_classic_seed()= first; character creation seeds it from the session's random stream (=lf_random_next_u32()=) before each draw, so names are deterministic per session seed and never read the clock.
+
+* Tests
+
+=tests/test-chargen.c= (=/chargen/names/*=): the bank mapping, seeded repeatability, every bank's pattern on a synthetic NAMEGEN.DAT, empty sets; =make test-arena2= (=/arena2/m4/chargen-data=): names for every race and gender from the user's file.
