@@ -46,7 +46,15 @@ typedef struct {
 #define LF_DUMP_COMMANDS(X) \
 	X(bsa, "list the records of a BSA archive") \
 	X(texture, "list a TEXTURE.nnn archive; export frames with --out") \
-	X(model, "list ARCH3D.BSA models; --record ID details one, --out exports it as Wavefront OBJ")
+	X(model, "list ARCH3D.BSA models; --record ID details one, --out exports it as Wavefront OBJ") \
+	X(biog, "list a BIOG??T0.TXT questionnaire with parsed effects; --record Q one question") \
+	X(classes, "list CLASSES.DAT questionnaire tallies and the class each selects") \
+	X(namegen, "list NAMEGEN.DAT name part sets; --record B one bank") \
+	X(faction, "print the FACTION.TXT tree; --record ID details one faction") \
+	X(rumor, "list a save's RUMOR.DAT; --record N prints a rumor's text") \
+	X(book, "show a BOOKS/BOK*.TXT header and pages; --record P prints page P") \
+	X(spells, "list SPELLS.STD spells; --record N adds its effect slots") \
+	X(magic, "list MAGIC.DEF magic item templates")
 
 #define LF_DUMP_DECLARE_COMMAND(name, usage) \
 	gint lf_dump_cmd_##name(const LfDumpOptions *opts, const gchar *path);

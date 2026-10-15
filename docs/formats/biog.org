@@ -1,0 +1,95 @@
+#+title: BIOG??T0.TXT biography questionnaires
+#+description: The character creation biography questionnaires and the LfBiogFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+During character creation the player answers twelve multiple-choice questions about their past.  Each class has its own questionnaire, =ARENA2/BIOGccT0.TXT= (=cc= = class index 00-17).  Every answer carries effect commands (skill changes, gold, items, reputation, resistances) and text macros that select the paragraphs of the generated backstory.  =LfBiogFile= reads one file; =lf_biog_effect_parse()= interprets one effect line.  Applying effects to a character is gameplay and lives in the character creation code (roadmap M4 U4.2), not here.
+
+Ported from Daggerfall Unity's =API/BiogFile.cs= (MIT).  DFU reads its own corrected copies from =StreamingAssets/BIOGs=; librefall reads the user's =ARENA2= files with the same rules.
+
+* Layout
+
+DOS text with CRLF line ends; a trailing =^Z= (0x1a) and everything after it is ignored.
+
+#+begin_example
+#4200                     optional: TEXT.RSC id of a custom backstory
+1.<TAB>Question text      "N." then the text; up to two lines
+<TAB>second line          a line without '.' at column 1 or 2
+a.<TAB>Answer text        letter + '.' at column 1
+<TAB>#4150                effect lines, one per line, until the next answer
+<TAB>22 +6
+b.<TAB>...
+                          blank lines between questions
+2.<TAB>...
+#+end_example
+
+- Lines of length 0 or 1 are blank.
+- Answer text is the part between the first and the second '.' (DFU splits on every '.'), trimmed.
+- An effect line ends at a line with '.' at column 1 or at a blank line.
+- Without a =#id= line the backstory record is =LF_BIOG_DEFAULT_BACKSTORY_BASE= (4116) + class index.
+
+* Effects
+
+| Syntax              | =LfBiogEffectKind=                   | Fields                                   |
+|---------------------+--------------------------------------+------------------------------------------|
+| =N ±M=              | =skill= (=LF_BIOG_EFFECT_SKILL=)     | =id= skill, =value= modifier (short)     |
+| =GP ±N=, =GP ± N=   | =gold=                               | =value= signed amount                    |
+| =IT g i m=          | =item=                               | =id= group, =value= index, =extra= material |
+| =rN ±M=             | =reputation=                         | =id= social group, =value= amount        |
+| =rfN ±M=            | =faction-reputation=                 | =id= faction, =value= amount             |
+| =RP N=              | =resist-poison=                      | =value=                                  |
+| =FT N=              | =fatigue=                            | =value=                                  |
+| =RR N=              | =reaction=                           | =value=                                  |
+| =RD N=              | =resist-disease=                     | =value=                                  |
+| =MR N=              | =resist-magic=                       | =value=                                  |
+| =TH N=              | =avoid-hit=                          | =value=                                  |
+| =#N=, =!N=, =?N=    | =text=                               | =prefix= the character, =id= TEXT.RSC record |
+| =AE ...=, =AF ...=, =AO ...= | =unsupported=               | none; DFU does not implement them        |
+| anything else       | =unknown=                            | none; DFU logs and ignores it            |
+
+The dispatch order is DFU's: a leading number is a skill, then =GP=, =IT=, =r=/=rf=, the stat commands, the text macros, =AE=/=AF=/=AO=.  Every effect keeps its trimmed source in =raw=.
+
+* API
+
+| Function                                              | Purpose                                          |
+|-------------------------------------------------------+--------------------------------------------------|
+| =lf_biog_file_get_filename(class, variant)=           | ="BIOG03T0.TXT"=                                 |
+| =lf_biog_file_new_from_bytes(bytes, err)= / =_from_file= | parse                                         |
+| =lf_biog_file_get_backstory_id()=                     | the =#id=, or -1                                 |
+| =lf_biog_file_get_question_count()=                   | 12                                               |
+| =lf_biog_file_get_question_line(q, line)=             | line 0 or 1 (="" when unused)                    |
+| =lf_biog_file_get_answer_count(q)=                    | answers of a question                            |
+| =lf_biog_file_get_answer_text(q, a)=                  | answer text                                      |
+| =lf_biog_file_get_answer_effects(q, a)=               | NULL-terminated effect lines                     |
+| =lf_biog_effect_parse(line, err)=                     | boxed =LfBiogEffect=                             |
+
+* Errors
+
+- Fewer than twelve questions, a question line without '.', or a =#id= line that is not a non-negative number: =LF_ERROR_INVALID_DATA= at load (DFU dereferences a null line or logs and falls back).
+- =lf_biog_effect_parse()=: a known command with a missing or non-numeric argument is =LF_ERROR_INVALID_DATA=; DFU logs those and skips them.  Unknown commands are not errors.
+
+* DFU quirks kept and noted
+
+- =GP= with a =-= sign: DFU subtracts the already negative number (adding gold); =value= holds the signed amount and the caller decides.  =GP= without a sign is ignored by DFU.  The shipped files only use =GP +N=.
+- Skill modifiers are parsed as 16-bit (DFU's =short.TryParse=).
+- Character positions are byte positions; the shipped files are ASCII.
+
+* Shipped data
+
+18 files (=BIOG00T0= .. =BIOG17T0=), 1279 answers, 2237 effect lines.  One line is malformed (=BIOG03T0.TXT=, a skill modifier written ="2 + 3"=; DFU rejects it too) and twelve are a bare =&= (=unknown=).  None of the shipped files has a =#id= line.
+
+* BIO.DAT
+
+=ARENA2/BIO.DAT= is not read.  DFU uses a =BIO.DAT= only from classic save directories (=SAVEn/BIO.DAT=, NUL-separated backstory lines) when importing a save; character creation never touches it, it generates the backstory from the questionnaire and TEXT.RSC.  A reader belongs with a future classic save importer.
+
+* lf-dump
+
+#+begin_src sh
+lf-dump biog ARENA2/BIOG00T0.TXT            # every question, answer and parsed effect
+lf-dump biog ARENA2/BIOG00T0.TXT --record 0 # question 1 only
+#+end_src

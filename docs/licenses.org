@@ -43,6 +43,14 @@ MIT notices:
 | =src/formats/lf-fnt-file.c=                      | =API/FntFile.cs=                                                   |
 | =src/formats/lf-text-rsc.c=                      | =API/TextFile.cs=                                                  |
 | =src/formats/lf-flats-file.c=                    | =API/FlatsFile.cs=                                                 |
+| =src/formats/lf-biog-file.c=                     | =API/BiogFile.cs= (parsing, =ApplyPlayerEffect= syntax)            |
+| =src/formats/lf-classes-dat.c=                   | =Game/UserInterfaceWindows/CreateCharClassQuestions.cs= (=GetHeaderIndex=, =GetClassIndex=) |
+| =src/formats/lf-namegen-file.c=                  | =Game/Utility/NameHelper.cs= (=BankTypes=; layout checked against =Resources/NameGen.txt=) |
+| =src/formats/lf-faction-file.c=                  | =API/FactionFile.cs=                                               |
+| =src/formats/lf-rumor-file.c=                    | =API/RumorFile.cs=                                                 |
+| =src/formats/lf-book-file.c=                     | =API/BookFile.cs=, =API/DFRandom.cs= (price)                       |
+| =src/formats/lf-spells-std.c=                    | =Utility/DaggerfallSpellReader.cs=                                 |
+| =src/formats/lf-magic-def.c=                     | =API/MagicItemsFile.cs=                                            |
 | =src/vfs/lf-install.c=                           | =API/DFValidator.cs= (validation rules)                            |
 | =src/world/lf-climate.c=                         | =Utility/ClimateSwaps.cs=                                          |
 | =src/assets/lf-model-batch.c=                    | =MeshReader.cs= (UV normalization)                                 |

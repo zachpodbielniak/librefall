@@ -1,0 +1,73 @@
+#+title: BOOKS/BOK*.TXT books
+#+description: The in-game book files and the LfBookFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Every readable book is a file in =ARENA2/BOOKS=, named =BOKnnnnn.TXT=.  A header gives the title, author, an adult-content flag and the page offsets; each page is a token stream in the TEXT.RSC encoding.  =LfBookFile= reads the header and tokenizes pages; the reader UI is roadmap M8 U8.5.
+
+Ported from Daggerfall Unity's =API/BookFile.cs= and the generator of =API/DFRandom.cs= (MIT).
+
+* Layout
+
+| Offset | Type      | Field                                                  |
+|--------+-----------+--------------------------------------------------------|
+| 0      | char[64]  | title                                                  |
+| 64     | char[64]  | author                                                 |
+| 128    | char[8]   | ="naughty"= for adult books, otherwise NULs            |
+| 136    | u8[88]    | zero                                                   |
+| 224    | u32       | price field                                            |
+| 228    | u16[3]    | unknown                                                |
+| 234    | u16       | page count /n/                                         |
+| 236    | u32[/n/]  | page offsets from the file start                       |
+| ...    | u8[]      | pages, each ending at =0xf6= (end of page)             |
+
+Page tokens are those of [[file:text-rsc.org][TEXT.RSC]]: text runs, =0x00= new line, =0xfd= centre, =0xf9= font and so on.  A page is read from its offset up to its =0xf6= (or the end of the file).
+
+* Price
+
+Classic ignores the header price.  DFU (following the forum research it cites) seeds the classic generator with the file's first four bytes and draws =random_range_inclusive(300, 800)=:
+
+#+begin_example
+next  = seed * 1103515245 + 12345      (mod 2^32 is enough: only bits 16..30 are used)
+price = ((next >> 16) & 0x7fff) % 501 + 300
+#+end_example
+
+=lf_book_file_get_price()= returns that; =lf_book_file_get_raw_price()= the stored field.
+
+* API
+
+| Function                                      | Purpose                                          |
+|-----------------------------------------------+--------------------------------------------------|
+| =lf_book_file_message_to_filename(message)=   | ="BOK%05d.TXT"= of the message's low byte        |
+| =lf_book_file_new_from_bytes()= / =_from_file()= | parse the header                              |
+| =lf_book_file_get_title()= / =_get_author()=  | strings                                          |
+| =lf_book_file_is_naughty()=                   | adult flag                                       |
+| =lf_book_file_get_price()= / =_get_raw_price()= | see above                                      |
+| =lf_book_file_get_page_count()=, =_get_page_offset(p)= | page table                              |
+| =lf_book_file_get_page_tokens(p, err)=        | =GPtrArray= of =LfTextToken=                     |
+
+* Errors
+
+- A header shorter than 236 bytes, a truncated page table, or a page offset at or past the end of the file: =LF_ERROR_INVALID_DATA= at load (DFU reports end-of-stream or tokenizes nothing).
+- A bad page index: =LF_ERROR_NOT_FOUND=.
+- A font prefix as the very last byte of a page: the tokenizer's =LF_ERROR_INVALID_DATA=.
+
+* Differences from DFU
+
+- Title and author are read as fixed 64-byte fields; DFU reads up to the first NUL even past 64 bytes.  The shipped books all terminate within the field.
+
+* Shipped data
+
+91 books (=BOK00000= .. =BOK00111= with gaps, plus =BOK10000=), 844 pages, 14 flagged naughty.  Every page tokenizes.
+
+* lf-dump
+
+#+begin_src sh
+lf-dump book ARENA2/BOOKS/BOK00000.TXT             # header and per-page token counts
+lf-dump book ARENA2/BOOKS/BOK00000.TXT --record 0  # the tokens of page 0
+#+end_src

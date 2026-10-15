@@ -1,0 +1,59 @@
+#+title: SPELLS.STD standard spells
+#+description: The standard spell list sold by the Mages Guild and the LfSpellsStd reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=SPELLS.STD= holds the predefined spells (the ones guilds sell and MAGIC.DEF enchantments cast) as fixed 89-byte records.  Not every release ships it where expected, so it is found with a probe: =lf_spells_std_find()= looks for =SPELLS.STD= case-insensitively in =ARENA2= and then in its parent (=DAGGER=).  The magic system (roadmap M5 U5.1) degrades with a warning when it is absent.
+
+Ported from Daggerfall Unity's =Utility/DaggerfallSpellReader.cs= (MIT).
+
+* Layout
+
+| Offset | Type                  | Field                                                        |
+|--------+-----------------------+--------------------------------------------------------------|
+| 0      | (i8, i8)[3]           | effect type and subtype per slot; -1 = unused / no subtype   |
+| 6      | u8                    | element (0 fire, 1 cold, 2 poison, 3 shock, 4 magic)         |
+| 7      | u8                    | range type                                                   |
+| 8      | u16                   | cost                                                         |
+| 10     | u8[4]                 | unused                                                       |
+| 14     | (u8 × 3)[3]           | duration base, modifier, per level                           |
+| 23     | (u8 × 3)[3]           | chance base, modifier, per level                             |
+| 32     | (u8 × 5)[3]           | magnitude base low/high, level low/high, per level           |
+| 47     | char[25]              | name                                                         |
+| 72     | u8                    | icon                                                         |
+| 73     | u8                    | spell index (id)                                             |
+| 74     | u8[15]                | unused                                                       |
+
+* API
+
+| Function                                     | Purpose                                          |
+|----------------------------------------------+--------------------------------------------------|
+| =lf_spells_std_find(arena2)=                 | path or =NULL=                                   |
+| =lf_spells_std_new_from_bytes()= / =_from_file()= | parse                                       |
+| =lf_spells_std_get_count()=                  | records                                          |
+| =lf_spells_std_get_record(i)=                | boxed =LfSpellRecord= by file position           |
+| =lf_spells_std_lookup(spell_index)=          | first record with that id                        |
+| =lf_spell_record_get_effect(record, slot)=   | =LfSpellEffect= of a slot                        |
+| =lf_spell_record_has_effects(record)=        | at least one slot used                           |
+
+* Errors and DFU differences
+
+- A size that is not a multiple of 89: =LF_ERROR_INVALID_DATA=.  DFU silently stops before a trailing partial record.
+- DFU tests the signed type byte against =0xff= to decide whether a subtype follows; that never matches, so all six type bytes are always read.  librefall reads them the same way, explicitly.
+- A record with no effect at all is kept and reported by =lf_spell_record_has_effects()=.  DFU rejects it and then continues reading misaligned; the shipped file has none.
+
+* Shipped data
+
+The Steam install ships =ARENA2/SPELLS.STD=: 89 spells, every one with at least one effect; 88 distinct spell ids (one id is used twice).
+
+* lf-dump
+
+#+begin_src sh
+lf-dump spells ARENA2/SPELLS.STD
+lf-dump spells ARENA2/SPELLS.STD --record 2   # with its effect slots
+#+end_src
