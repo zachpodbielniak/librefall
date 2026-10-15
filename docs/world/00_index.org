@@ -11,5 +11,4 @@
 - [[file:locations.org][locations.org]]: RMB city block layout, ground, climate
 - [[file:dungeons.org][dungeons.org]]: RDB dungeon layout, markers, texture tables
 - [[file:scene.org][scene.org]]: LfScene, the viewer window, --location/--dungeon
-
-Terrain streaming pages are added with phase 5.
+- [[file:terrain.org][terrain.org]]: terrain sampling, ground tiles, nature, streaming plan, floating origin, world time
