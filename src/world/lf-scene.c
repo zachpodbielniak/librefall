@@ -26,6 +26,7 @@ typedef struct {
 	gfloat position[3];
 	guint  billboard;       /* index in the billboard batch */
 	guint  first_material;  /* material of frame 0; frames are consecutive */
+	gboolean visible;
 } Flat;
 
 typedef struct {
@@ -226,6 +227,7 @@ add_flat(
 	flat.record = record;
 	flat.frames = MAX(lf_texture_file_get_frame_count(file, record), 1u);
 	flat.frame = 0;
+	flat.visible = TRUE;
 	flat.first_material = materials_for(self, archive, record, flat.frames);
 
 	pos.x = flat.position[0];
@@ -291,6 +293,55 @@ lf_scene_get_flat(
 		position[2] = flat->position[2];
 	}
 	return TRUE;
+}
+
+void
+lf_scene_set_flat_position(
+	LfScene      *self,
+	guint         index,
+	const gfloat *position
+){
+	Flat *flat;
+	GrlVector3 pos;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(position != NULL);
+	g_return_if_fail(index < self->flats->len);
+
+	flat = &g_array_index(self->flats, Flat, index);
+	flat->position[0] = position[0];
+	flat->position[1] = position[1];
+	flat->position[2] = position[2];
+	pos.x = position[0];
+	pos.y = position[1];
+	pos.z = position[2];
+	lrg_billboard_batch_set_position(self->billboards, flat->billboard, &pos);
+}
+
+void
+lf_scene_set_flat_visible(
+	LfScene  *self,
+	guint     index,
+	gboolean  visible
+){
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(index < self->flats->len);
+
+	g_array_index(self->flats, Flat, index).visible = visible ? TRUE : FALSE;
+	lrg_billboard_batch_set_visible(self->billboards,
+	                                g_array_index(self->flats, Flat, index).billboard,
+	                                visible);
+}
+
+gboolean
+lf_scene_get_flat_visible(
+	LfScene *self,
+	guint    index
+){
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+	g_return_val_if_fail(index < self->flats->len, FALSE);
+
+	return g_array_index(self->flats, Flat, index).visible;
 }
 
 void

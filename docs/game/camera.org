@@ -1,0 +1,42 @@
+#+title: Camera rig
+#+description: LfCameraRig: free, first-person and third-person cameras and the walking body
+#+categories: librefall game camera
+#+authors: Zach Podbielniak
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Modes
+
+| Mode         | Nick         | Eye                                                    | Looks at                  |
+|--------------+--------------+--------------------------------------------------------+---------------------------|
+| free         | free         | its own point, flies with the look direction           | eye + forward             |
+| first person | first-person | player feet + eye height (1.7)                         | eye + forward             |
+| third person | third-person | pivot - forward * =camera.distance=                    | the pivot                 |
+
+The pivot is the player's head shifted right by =camera.shoulder-offset= (third person only).  The start mode is =camera.mode= or =--camera=.
+
+=toggle-camera= swaps first and third person (from free it returns to the body).  =toggle-free-camera= enters free fly at exactly the current eye and leaves the body where it stood; leaving returns to the last body mode.  Every switch emits =camera-mode-changed= (=mode=, =previous=).
+
+* Orientation
+
+Yaw 0 looks down +Z, 90 down +X; pitch is clamped to +-89 degrees and yaw wraps into [0, 360).
+
+- forward = (sin yaw cos pitch, sin pitch, cos yaw cos pitch)
+- right = (-cos yaw, 0, sin yaw)
+
+* Movement
+
+| Constant                    | Value | Meaning                                  |
+|-----------------------------+-------+------------------------------------------|
+| =LF_CAMERA_RIG_EYE_HEIGHT=  | 1.7   | units above the feet                     |
+| =LF_CAMERA_RIG_WALK_SPEED= | 5     | units per second (run doubles)           |
+| =LF_CAMERA_RIG_FLY_SPEED=  | 12    | units per second (run quadruples)        |
+| =LF_CAMERA_RIG_GRAVITY=    | 19.6  | units per second squared                 |
+| =LF_CAMERA_RIG_JUMP_HEIGHT= | 1.0   | apex above the ground                    |
+
+Walking moves along the ground plane regardless of pitch.  Height comes from an optional =LfGroundFunc= (=lf_camera_rig_set_ground_func()=); without one the body keeps its height (no collision yet, see the roadmap).  With ground, the body snaps to it, and =jump= launches at =sqrt(2 g h)= then falls back.
+
+* Third-person body
+
+Drawing the player is the =third-person-body= feature, not the rig: see [[file:../features/third-person-body.org][third-person-body.org]].

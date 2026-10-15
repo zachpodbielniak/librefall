@@ -1,0 +1,23 @@
+#+title: third-person-body
+#+description: Draws the player as a billboard flat while in third person
+#+categories: librefall features
+#+authors: Zach Podbielniak
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+On by default.  Adds one flat at activation, hidden; a late =post-update= handler moves it to the player's feet each frame and shows it only in =third-person= mode.  Deactivation hides it.
+
+| Option  | Default | Meaning                                  |
+|---------+---------+------------------------------------------|
+| archive | 182     | TEXTURE.nnn archive of the body flat     |
+| record  | 0       | record in that archive                   |
+
+#+begin_src yaml
+features:
+  third-person-body:
+    archive: 182
+    record: 0
+#+end_src
+
+A non-numeric or out-of-range option (archive 0..511, record 0..127), or a missing texture, refuses activation with a warning; the rest of the game runs.  An 8-direction animated body is a roadmap item.

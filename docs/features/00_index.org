@@ -7,3 +7,38 @@
 #+version: 0.1.0
 
 Each feature gets a page describing behaviour, options and hooks used.  The backlog is in [[file:../roadmap.org][roadmap.org]].
+
+- [[file:third-person-body.org][third-person-body]]: the player billboard in third person
+- [[file:hud.org][hud]]: development overlay
+
+=librefall --list-features= prints every registered feature with its configured and default state.
+
+* Configuration
+
+#+begin_src yaml
+features:
+  hud: false                    # shorthand for { enabled: false }
+  third-person-body:
+    enabled: true
+    archive: 182                # options are feature-specific text
+#+end_src
+
+A feature not mentioned uses its class default.
+
+* Writing a feature
+
+A feature is a subclass of the derivable =LfFeature= (=src/features/lf-feature.h=) that sets its class fields and vfuncs:
+
+| Class field       | Meaning                                                          |
+|-------------------+------------------------------------------------------------------|
+| =id=              | the =features:= key, unique                                      |
+| =description=     | one line for =--list-features=                                   |
+| =default_enabled= | state when the config is silent                                  |
+| =activate=        | connect hooks, add flats; return =FALSE= with a =GError= to refuse |
+| =deactivate=      | undo anything that is not a hook                                 |
+
+Register the type with =lf_feature_registry_register()= before the game starts (built-ins in =lf_feature_registry_ensure_builtin()=, mods from their entry point).  Options come from =lf_feature_get_option(self, config, "key", "default")=.
+
+* Hook ownership
+
+=lf_feature_activate_all()= sets the hook bus default owner to =feature:<id>= around =activate=, so every hook the feature connects is owned by it.  A refused activation and =lf_feature_deactivate_all()= both call =lf_hook_bus_disconnect_owner()=, so a feature never leaves handlers behind.  Features deactivate in reverse activation order.

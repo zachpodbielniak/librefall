@@ -1,0 +1,9 @@
+#+title: hud
+#+description: Development overlay with title, camera mode, flat count and FPS
+#+categories: librefall features
+#+authors: Zach Podbielniak
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+On by default.  Connects to =draw-hud= and draws, top-left: the scene title, the camera mode nick, the number of flats and the frame rate.  No options.  Disable with =features: { hud: false }=.  The classic Daggerfall HUD (IMG/CIF based) is a roadmap item and will be its own feature.

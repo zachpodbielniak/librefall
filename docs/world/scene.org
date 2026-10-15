@@ -14,17 +14,7 @@ Flats get one billboard material per (archive, record, frame).  =lf_scene_update
 
 * Viewer
 
-=LfGame= owns a private subclass of libregnum's =LrgGame3DTemplate=: it uploads the scene, starts the camera at the first start marker facing north, and flies a free camera.
-
-| Key          | Action                |
-|--------------+-----------------------|
-| W A S D      | move                  |
-| Space / C    | up / down             |
-| Shift        | 4x speed              |
-| mouse        | look                  |
-| Escape       | quit                  |
-
-Per-frame hooks: =pre-update= / =post-update= (=delta=), =pre-draw=, =post-draw=, =draw-hud= (=width=, =height=); =world-ready= (=title=) after upload.
+=LfGame= runs the scene in a window: a loading state draws "Loading <title>..." for one frame, uploads the scene, then switches to the world state.  The player starts at the first start marker (feet at the marker minus eye height).  Camera modes, input and the per-frame order are in [[file:../game/00_index.org][docs/game/]].
 
 * Command line
 

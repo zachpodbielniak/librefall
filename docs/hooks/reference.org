@@ -29,11 +29,11 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =map-pixel-changed=   | broadcast  | player crosses a world map pixel                   | =map-x=, =map-y=, =climate=                                 | planned (phase 5) |
 | =time-of-day=         | broadcast  | in-game hour changes                               | =hour=, =day=, =month=, =year=                              | planned (phase 5) |
 | =weather-changed=     | broadcast  | weather changes                                    | =weather= (nick)                                            | planned           |
-| =camera-mode-changed= | broadcast  | camera mode switches                               | =mode=, =previous= (camera mode nicks)                      | planned (phase 6) |
+| =camera-mode-changed= | broadcast  | camera mode switches                               | =mode=, =previous= (camera mode nicks)                      | emitted           |
 | =save=                | broadcast  | a save is written                                  | =slot=; handlers add their own fields                       | planned           |
 | =load=                | broadcast  | a save was read                                    | =slot= plus stored fields                                   | planned           |
 | =shutdown=            | broadcast  | engine shutting down                               | none                                                        | emitted           |
-| =input-action=        | consumable | an input action fires                              | =action=, =pressed= (bool)                                  | planned (phase 6) |
+| =input-action=        | consumable | an action goes down or up                          | =action=, =pressed= (bool)                                  | emitted           |
 | =chat-command=        | consumable | a console/chat command is entered                  | =command=, =args=                                           | planned           |
 | =asset-texture=       | transform  | a texture is loaded; subject: =GrlImage=          | =archive=, =record=, =frame=, =cutout=, =override=         | emitted |
 | =asset-model=         | transform  | an ARCH3D model is loaded; subject: mesh object   | =model-id= (int)                                            | planned (phase 3) |

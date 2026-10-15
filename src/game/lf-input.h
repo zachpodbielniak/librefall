@@ -1,0 +1,162 @@
+/*
+ * lf-input.h - named input actions bound from the configuration
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_INPUT_H
+#define LF_INPUT_H
+
+#include <glib-object.h>
+#include "lf-types.h"
+#include "config/lf-config.h"
+#include "hooks/lf-hook-bus.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LfInputDevice:
+ * @LF_INPUT_DEVICE_KEY: a keyboard key
+ * @LF_INPUT_DEVICE_MOUSE: a mouse button
+ *
+ * Kind of a physical input.
+ */
+typedef enum {
+	LF_INPUT_DEVICE_KEY,
+	LF_INPUT_DEVICE_MOUSE
+} LfInputDevice;
+
+/**
+ * lf_input_parse_key:
+ * @name: a key name as written in config.yaml, e.g. "W", "LeftShift",
+ *   "F5", "KP8", "Space", "MouseLeft" (case-insensitive)
+ * @device: (out): which device the name refers to
+ * @code: (out): the raylib/graylib key or mouse button code
+ *
+ * Returns: %TRUE when @name is known
+ */
+gboolean
+lf_input_parse_key(
+	const gchar   *name,
+	LfInputDevice *device,
+	gint          *code
+);
+
+#define LF_TYPE_INPUT (lf_input_get_type())
+
+G_DECLARE_FINAL_TYPE(LfInput, lf_input, LF, INPUT, GObject)
+
+/**
+ * LfInput:
+ *
+ * Maps the `input:` section of the configuration (action -> key names)
+ * to physical keys and mouse buttons.
+ *
+ * Call lf_input_poll() once per frame: it samples the devices through
+ * a pluggable reader (the real keyboard by default; tests install a
+ * fake one) and emits %LF_HOOK_INPUT_ACTION (fields "action",
+ * "pressed") for every action whose state changed.  The hook is
+ * consumable: when a handler consumes a press, the action reads as not
+ * pressed for this frame, so configs and mods can take over keys.
+ */
+
+/**
+ * LfInputReader:
+ * @device: device of the input
+ * @code: key or button code
+ * @user_data: (closure): data given to lf_input_set_reader()
+ *
+ * Reports whether an input is currently held.
+ *
+ * Returns: %TRUE when held
+ */
+typedef gboolean (*LfInputReader)(LfInputDevice device, gint code, gpointer user_data);
+
+/**
+ * lf_input_new:
+ * @config: the configuration whose bindings to use
+ * @hooks: (nullable): bus for %LF_HOOK_INPUT_ACTION
+ *
+ * Unknown key names are reported once with g_warning() and ignored.
+ *
+ * Returns: (transfer full): a new input map
+ */
+LfInput *
+lf_input_new(
+	LfConfig  *config,
+	LfHookBus *hooks
+);
+
+/**
+ * lf_input_set_reader:
+ * @self: an #LfInput
+ * @reader: (scope notified) (closure user_data) (destroy destroy) (nullable):
+ *   the reader, or %NULL for the real keyboard and mouse
+ * @user_data: data for @reader
+ * @destroy: (nullable): frees @user_data
+ */
+void
+lf_input_set_reader(
+	LfInput        *self,
+	LfInputReader   reader,
+	gpointer        user_data,
+	GDestroyNotify  destroy
+);
+
+/**
+ * lf_input_poll:
+ * @self: an #LfInput
+ *
+ * Samples every bound input and updates action states.
+ */
+void
+lf_input_poll(LfInput *self);
+
+/**
+ * lf_input_is_down:
+ * @self: an #LfInput
+ * @action: an action name such as "move-forward"
+ *
+ * Returns: %TRUE while any key bound to @action is held
+ */
+gboolean
+lf_input_is_down(
+	LfInput     *self,
+	const gchar *action
+);
+
+/**
+ * lf_input_was_pressed:
+ * @self: an #LfInput
+ * @action: an action name
+ *
+ * Returns: %TRUE on the frame @action went down, unless a hook handler
+ *   consumed it
+ */
+gboolean
+lf_input_was_pressed(
+	LfInput     *self,
+	const gchar *action
+);
+
+/**
+ * lf_input_get_binding_count:
+ * @self: an #LfInput
+ * @action: an action name
+ *
+ * Returns: valid physical inputs bound to @action
+ */
+guint
+lf_input_get_binding_count(
+	LfInput     *self,
+	const gchar *action
+);
+
+G_END_DECLS
+
+#endif /* LF_INPUT_H */

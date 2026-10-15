@@ -15,12 +15,12 @@
 |     3 | Upstream libregnum billboard batch; LfVfs, LfAssets (texture overrides, hooks), LfModelBatch, DFU transforms, climate swaps | done |
 |     4 | Location (RMB) and dungeon (RDB) builders; =--location= / =--dungeon= viewer with free camera; interiors moved to phase 6 | done |
 |     5 | Upstream terrain streaming + sky; WOODS heightmap, streaming world, day/night, climate textures               | planned |
-|     6 | =LfGame= states, camera rig (free/first/third), input from YAML, mod host + script API + example mods        | planned |
+|     6 | =LfGame= states, camera rig (free/first/third), input from YAML, features (done); mod host + script API + example mods | in progress |
 
 * Upstream libregnum/graylib work
 
 1. Dropped: graylib indexed images and textured custom meshes turned out unnecessary (palette expansion happens in =LfIndexedImage=; =LrgStaticBatch= already takes texcoords).
-2. libregnum: =LrgBillboardBatch= for flats (NPCs, trees, monsters) - done (uncommitted in =deps/libregnum=).
+2. libregnum: =LrgBillboardBatch= for flats (NPCs, trees, monsters) - done.
 3. libregnum: =LrgTerrain= chunked heightfield streaming with floating origin.
 4. libregnum: =LrgSkyDome= and a forward point-light shader for dungeon torches.
 5. Later: =LrgCollisionMesh= (triangle BVH, capsule move-and-slide); =LrgMidiSynth= on a vendored, unmodified single-header synth for HMI/MIDI.BSA music.

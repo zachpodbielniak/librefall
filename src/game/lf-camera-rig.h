@@ -1,0 +1,266 @@
+/*
+ * lf-camera-rig.h - free, first-person and third-person cameras
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_CAMERA_RIG_H
+#define LF_CAMERA_RIG_H
+
+#include <glib-object.h>
+#include "lf-types.h"
+#include "lf-enums.h"
+#include "config/lf-config.h"
+#include "hooks/lf-hook-bus.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LF_CAMERA_RIG_EYE_HEIGHT:
+ *
+ * Eye height above the player's feet, engine units.
+ */
+#define LF_CAMERA_RIG_EYE_HEIGHT (1.7f)
+
+/**
+ * LF_CAMERA_RIG_WALK_SPEED:
+ *
+ * Walking speed, engine units per second ("run" doubles it).
+ */
+#define LF_CAMERA_RIG_WALK_SPEED (5.0f)
+
+/**
+ * LF_CAMERA_RIG_FLY_SPEED:
+ *
+ * Free camera speed, engine units per second ("run" quadruples it).
+ */
+#define LF_CAMERA_RIG_FLY_SPEED (12.0f)
+
+/**
+ * LF_CAMERA_RIG_GRAVITY:
+ *
+ * Downward acceleration while airborne, units per second squared.
+ */
+#define LF_CAMERA_RIG_GRAVITY (19.6f)
+
+/**
+ * LF_CAMERA_RIG_JUMP_HEIGHT:
+ *
+ * Apex height of a jump, engine units.
+ */
+#define LF_CAMERA_RIG_JUMP_HEIGHT (1.0f)
+
+/**
+ * LfRigInput:
+ * @forward: -1..1, positive moves forward
+ * @right: -1..1, positive moves right
+ * @up: -1..1, free camera only
+ * @run: faster movement
+ * @jump: start a jump (first/third person, on the ground)
+ *
+ * Movement intent for one update, decoupled from devices so tests and
+ * scripts can drive the rig.
+ */
+typedef struct {
+	gfloat   forward;
+	gfloat   right;
+	gfloat   up;
+	gboolean run;
+	gboolean jump;
+} LfRigInput;
+
+/**
+ * LfGroundFunc:
+ * @x: engine X
+ * @z: engine Z
+ * @height: (out): ground height under (@x, @z)
+ * @user_data: (closure): data given to lf_camera_rig_set_ground_func()
+ *
+ * Returns: %TRUE when there is ground under the point
+ */
+typedef gboolean (*LfGroundFunc)(gfloat x, gfloat z, gfloat *height, gpointer user_data);
+
+#define LF_TYPE_CAMERA_RIG (lf_camera_rig_get_type())
+
+G_DECLARE_FINAL_TYPE(LfCameraRig, lf_camera_rig, LF, CAMERA_RIG, GObject)
+
+/**
+ * LfCameraRig:
+ *
+ * The player's point of view.  Holds the player's feet position and a
+ * view direction (yaw, pitch in degrees; yaw 0 looks along engine +Z,
+ * 180 looks north) and derives the camera:
+ *
+ * - %LF_CAMERA_MODE_FIRST_PERSON: eye at the player's eye height;
+ * - %LF_CAMERA_MODE_THIRD_PERSON: orbiting behind the player at
+ *   `camera.distance`, offset sideways by `camera.shoulder-offset`;
+ * - %LF_CAMERA_MODE_FREE: a detached camera with its own position.
+ *
+ * Without a ground function the player keeps its height; with one,
+ * walking follows the ground, jumps fall back to it.  Mode changes emit
+ * %LF_HOOK_CAMERA_MODE_CHANGED (fields "mode", "previous").
+ */
+
+/**
+ * lf_camera_rig_new:
+ * @config: supplies camera.mode, camera.distance, camera.shoulder-offset
+ * @hooks: (nullable): bus for mode change notifications
+ *
+ * Returns: (transfer full): a rig at the origin
+ */
+LfCameraRig *
+lf_camera_rig_new(
+	LfConfig  *config,
+	LfHookBus *hooks
+);
+
+/**
+ * lf_camera_rig_get_mode:
+ * @self: an #LfCameraRig
+ *
+ * Returns: the current mode
+ */
+LfCameraMode
+lf_camera_rig_get_mode(LfCameraRig *self);
+
+/**
+ * lf_camera_rig_set_mode:
+ * @self: an #LfCameraRig
+ * @mode: the new mode
+ *
+ * Entering free mode starts the free camera at the current eye.
+ */
+void
+lf_camera_rig_set_mode(
+	LfCameraRig  *self,
+	LfCameraMode  mode
+);
+
+/**
+ * lf_camera_rig_toggle_person:
+ * @self: an #LfCameraRig
+ *
+ * Switches between first and third person (from free mode, returns to
+ * the last body mode).
+ */
+void
+lf_camera_rig_toggle_person(LfCameraRig *self);
+
+/**
+ * lf_camera_rig_toggle_free:
+ * @self: an #LfCameraRig
+ *
+ * Enters free mode, or leaves it for the last body mode.
+ */
+void
+lf_camera_rig_toggle_free(LfCameraRig *self);
+
+/**
+ * lf_camera_rig_set_player_position:
+ * @self: an #LfCameraRig
+ * @position: (array fixed-size=3): feet position
+ */
+void
+lf_camera_rig_set_player_position(
+	LfCameraRig  *self,
+	const gfloat *position
+);
+
+/**
+ * lf_camera_rig_get_player_position:
+ * @self: an #LfCameraRig
+ * @position: (out caller-allocates) (array fixed-size=3): feet position
+ */
+void
+lf_camera_rig_get_player_position(
+	LfCameraRig *self,
+	gfloat      *position
+);
+
+/**
+ * lf_camera_rig_set_look:
+ * @self: an #LfCameraRig
+ * @yaw: degrees, 0 = +Z, 90 = +X
+ * @pitch: degrees, positive up, clamped to +-89
+ */
+void
+lf_camera_rig_set_look(
+	LfCameraRig *self,
+	gfloat       yaw,
+	gfloat       pitch
+);
+
+/**
+ * lf_camera_rig_get_look:
+ * @self: an #LfCameraRig
+ * @yaw: (out) (optional): degrees
+ * @pitch: (out) (optional): degrees
+ */
+void
+lf_camera_rig_get_look(
+	LfCameraRig *self,
+	gfloat      *yaw,
+	gfloat      *pitch
+);
+
+/**
+ * lf_camera_rig_set_ground_func:
+ * @self: an #LfCameraRig
+ * @func: (scope notified) (closure user_data) (destroy destroy) (nullable):
+ *   ground sampler, %NULL for none
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data
+ */
+void
+lf_camera_rig_set_ground_func(
+	LfCameraRig    *self,
+	LfGroundFunc    func,
+	gpointer        user_data,
+	GDestroyNotify  destroy
+);
+
+/**
+ * lf_camera_rig_update:
+ * @self: an #LfCameraRig
+ * @input: movement intent
+ * @delta: seconds
+ *
+ * Moves the player (body modes) or the free camera.
+ */
+void
+lf_camera_rig_update(
+	LfCameraRig      *self,
+	const LfRigInput *input,
+	gfloat            delta
+);
+
+/**
+ * lf_camera_rig_get_eye:
+ * @self: an #LfCameraRig
+ * @eye: (out caller-allocates) (array fixed-size=3): camera position
+ */
+void
+lf_camera_rig_get_eye(
+	LfCameraRig *self,
+	gfloat      *eye
+);
+
+/**
+ * lf_camera_rig_get_target:
+ * @self: an #LfCameraRig
+ * @target: (out caller-allocates) (array fixed-size=3): point looked at
+ */
+void
+lf_camera_rig_get_target(
+	LfCameraRig *self,
+	gfloat      *target
+);
+
+G_END_DECLS
+
+#endif /* LF_CAMERA_RIG_H */

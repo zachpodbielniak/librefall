@@ -1,35 +1,36 @@
 /*
- * lf-game.c - the librefall game window (world viewer for now)
+ * lf-game.c - the librefall game window
  *
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * LfGame is a plain GObject that owns a private subclass of libregnum's
- * LrgGame3DTemplate (LfGameWindow below), so libregnum types stay out of
- * librefall's public headers.  The template drives the loop, camera
- * mode and mouse look; LfGameWindow adds the free camera, draws the
- * scene and emits the per-frame hooks.
+ * LrgGame3DTemplate (LfGameWindow), so libregnum types stay out of
+ * librefall's public headers.  Per frame (pre_update): poll input,
+ * handle toggles, read the mouse, move the rig, point the libregnum
+ * camera, animate the scene and emit the update hooks.  Drawing happens
+ * in the active game state (inside the template's 3D pass) and the HUD
+ * hook in draw_ui.
  */
 
 #include "librefall.h"
 
 #include <libregnum.h>
+#include <raylib.h>   /* DisableCursor/EnableCursor: graylib only wraps them on GrlWindow */
 
 #define LF_GAME_FAR_CLIP   (2000.0f)
 #define LF_GAME_NEAR_CLIP  (0.05f)
-#define LF_GAME_FAST       (4.0f)
-#define LF_GAME_MOUSE_SCALE (0.0175f)  /* degrees per pixel -> template units */
 
-/* --- the libregnum template subclass --- */
+/* --- private types --- */
 
 #define LF_TYPE_GAME_WINDOW (lf_game_window_get_type())
 G_DECLARE_FINAL_TYPE(LfGameWindow, lf_game_window, LF, GAME_WINDOW, LrgGame3DTemplate)
 
-struct _LfGameWindow {
-	LrgGame3DTemplate  parent_instance;
+#define LF_TYPE_LOADING_STATE (lf_loading_state_get_type())
+G_DECLARE_FINAL_TYPE(LfLoadingState, lf_loading_state, LF, LOADING_STATE, LrgGameState)
 
-	LfGame            *game;   /* borrowed: the owner outlives the window */
-};
+#define LF_TYPE_WORLD_STATE (lf_world_state_get_type())
+G_DECLARE_FINAL_TYPE(LfWorldState, lf_world_state, LF, WORLD_STATE, LrgGameState)
 
 struct _LfGame {
 	GObject       parent_instance;
@@ -37,13 +38,36 @@ struct _LfGame {
 	LfConfig     *config;
 	LfHookBus    *hooks;
 	LfScene      *scene;
+	LfInput      *input;
+	LfCameraRig  *rig;
+	GPtrArray    *features;     /* LfFeature, active while running */
 	gchar        *title;
 	LfGameWindow *window;
 	gchar        *upload_error;
+	gboolean      loading;      /* the loading state is current */
+	gboolean      world_ready;  /* the world state is current */
 };
 
-G_DEFINE_FINAL_TYPE(LfGameWindow, lf_game_window, LRG_TYPE_GAME_3D_TEMPLATE)
+struct _LfGameWindow {
+	LrgGame3DTemplate  parent_instance;
+	LfGame            *game;   /* borrowed: the owner outlives the window */
+};
+
+struct _LfLoadingState {
+	LrgGameState  parent_instance;
+	LfGame       *game;
+	guint         frames;
+};
+
+struct _LfWorldState {
+	LrgGameState  parent_instance;
+	LfGame       *game;
+};
+
 G_DEFINE_FINAL_TYPE(LfGame, lf_game, G_TYPE_OBJECT)
+G_DEFINE_FINAL_TYPE(LfGameWindow, lf_game_window, LRG_TYPE_GAME_3D_TEMPLATE)
+G_DEFINE_FINAL_TYPE(LfLoadingState, lf_loading_state, LRG_TYPE_GAME_STATE)
+G_DEFINE_FINAL_TYPE(LfWorldState, lf_world_state, LRG_TYPE_GAME_STATE)
 
 static void
 emit_with_double(
@@ -61,6 +85,113 @@ emit_with_double(
 	lf_hook_bus_emit(hooks, event);
 }
 
+/* --- world state --- */
+
+static void
+lf_world_state_enter(LrgGameState *state)
+{
+	LfWorldState *self;
+	g_autoptr(LfHookEvent) ready = NULL;
+
+	self = LF_WORLD_STATE(state);
+	self->game->loading = FALSE;
+	self->game->world_ready = TRUE;
+
+	ready = lf_hook_event_new(LF_HOOK_WORLD_READY);
+	lf_hook_event_set_string(ready, "title", self->game->title);
+	lf_hook_bus_emit(self->game->hooks, ready);
+}
+
+static void
+lf_world_state_draw(LrgGameState *state)
+{
+	LfWorldState *self;
+	gfloat eye[3];
+
+	self = LF_WORLD_STATE(state);
+	lf_camera_rig_get_eye(self->game->rig, eye);
+
+	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_PRE_DRAW);
+	lf_scene_draw(self->game->scene, eye);
+	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
+}
+
+static void
+lf_world_state_class_init(LfWorldStateClass *klass)
+{
+	LrgGameStateClass *state_class;
+
+	state_class = LRG_GAME_STATE_CLASS(klass);
+	state_class->enter = lf_world_state_enter;
+	state_class->draw = lf_world_state_draw;
+}
+
+static void
+lf_world_state_init(LfWorldState *self)
+{
+	self->game = NULL;
+}
+
+/* --- loading state --- */
+
+/*
+ * The loading state lets one frame with the "Loading" text reach the
+ * screen, then uploads the scene (which blocks) and switches to the
+ * world state.
+ */
+static void
+lf_loading_state_update(
+	LrgGameState *state,
+	gdouble       delta
+){
+	LfLoadingState *self;
+	g_autoptr(GError) error = NULL;
+	LfWorldState *world;
+
+	(void)delta;
+	self = LF_LOADING_STATE(state);
+	if (++self->frames < 2)
+		return;
+
+	if (!lf_scene_upload(self->game->scene, &error)) {
+		self->game->upload_error = g_strdup(error->message);
+		lrg_game_template_quit(LRG_GAME_TEMPLATE(self->game->window));
+		return;
+	}
+
+	world = (LfWorldState *)g_object_new(LF_TYPE_WORLD_STATE, NULL);
+	world->game = self->game;
+	lrg_game_template_replace_state(LRG_GAME_TEMPLATE(self->game->window),
+	                                LRG_GAME_STATE(world));
+}
+
+static void
+lf_loading_state_class_init(LfLoadingStateClass *klass)
+{
+	LRG_GAME_STATE_CLASS(klass)->update = lf_loading_state_update;
+}
+
+static void
+lf_loading_state_init(LfLoadingState *self)
+{
+	self->frames = 0;
+}
+
+/* --- the window (template subclass) --- */
+
+static LrgGameState *
+lf_game_window_create_initial_state(LrgGameTemplate *template)
+{
+	LfGameWindow *self;
+	LfLoadingState *loading;
+
+	self = LF_GAME_WINDOW(template);
+	loading = (LfLoadingState *)g_object_new(LF_TYPE_LOADING_STATE, NULL);
+	loading->game = self->game;
+	self->game->loading = TRUE;
+	return LRG_GAME_STATE(loading);
+}
+
 static void
 lf_game_window_configure(LrgGameTemplate *template)
 {
@@ -69,8 +200,6 @@ lf_game_window_configure(LrgGameTemplate *template)
 	gint width;
 	gint height;
 	gdouble fov;
-	gdouble sensitivity;
-	gboolean invert;
 
 	self = LF_GAME_WINDOW(template);
 	t3d = LRG_GAME_3D_TEMPLATE(template);
@@ -80,8 +209,6 @@ lf_game_window_configure(LrgGameTemplate *template)
 	             "video-width", &width,
 	             "video-height", &height,
 	             "video-fov", &fov,
-	             "camera-mouse-sensitivity", &sensitivity,
-	             "camera-invert-y", &invert,
 	             NULL);
 
 	lrg_game_template_set_title(template, self->game->title);
@@ -89,48 +216,64 @@ lf_game_window_configure(LrgGameTemplate *template)
 	lrg_game_3d_template_set_fov(t3d, (gfloat)fov);
 	lrg_game_3d_template_set_near_clip(t3d, LF_GAME_NEAR_CLIP);
 	lrg_game_3d_template_set_far_clip(t3d, LF_GAME_FAR_CLIP);
-	lrg_game_3d_template_set_mouse_sensitivity(t3d, (gfloat)sensitivity * LF_GAME_MOUSE_SCALE);
-	lrg_game_3d_template_set_invert_y(t3d, invert);
 }
 
 static void
 lf_game_window_post_startup(LrgGameTemplate *template)
 {
 	LfGameWindow *self;
-	LrgGame3DTemplate *t3d;
 	g_autoptr(LrgCamera3D) camera = NULL;
-	g_autoptr(GError) error = NULL;
-	g_autoptr(LfHookEvent) ready = NULL;
-	gfloat start[3];
 
 	self = LF_GAME_WINDOW(template);
-	t3d = LRG_GAME_3D_TEMPLATE(template);
 	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->post_startup(template);
 
-	/* the GL context exists now: upload textures and geometry */
-	if (!lf_scene_upload(self->game->scene, &error)) {
-		self->game->upload_error = g_strdup(error->message);
-		lrg_game_template_quit(template);
-		return;
-	}
-
-	if (!lf_scene_get_marker(self->game->scene, LF_SCENE_MARKER_START, 0, start)) {
-		start[0] = 0.0f;
-		start[1] = 2.0f;
-		start[2] = 0.0f;
-	}
-
 	camera = lrg_camera3d_new();
-	lrg_camera3d_set_position_xyz(camera, start[0], start[1], start[2]);
-	lrg_game_3d_template_set_camera(t3d, camera);
-	/* yaw 180 looks north (engine -Z) */
-	lrg_game_3d_template_set_yaw(t3d, 180.0f);
-	lrg_game_3d_template_set_pitch(t3d, 0.0f);
-	lrg_game_3d_template_set_mouse_look_enabled(t3d, TRUE);
+	lrg_game_3d_template_set_camera(LRG_GAME_3D_TEMPLATE(template), camera);
 
-	ready = lf_hook_event_new(LF_HOOK_WORLD_READY);
-	lf_hook_event_set_string(ready, "title", self->game->title);
-	lf_hook_bus_emit(self->game->hooks, ready);
+	/* features add flats and hooks before the loading state uploads */
+	self->game->features = lf_feature_activate_all(self->game, self->game->config);
+
+	/* mouse look is done here (not by the template) to own its signs */
+	DisableCursor();
+}
+
+static void
+lf_game_window_shutdown(LrgGameTemplate *template)
+{
+	LfGameWindow *self;
+
+	self = LF_GAME_WINDOW(template);
+	if (self->game->features != NULL) {
+		lf_feature_deactivate_all(self->game, self->game->features);
+		g_clear_pointer(&self->game->features, g_ptr_array_unref);
+	}
+	EnableCursor();
+	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->shutdown(template);
+}
+
+/* mouse movement -> rig look (right turns right, up looks up) */
+static void
+apply_mouse(LfGame *game)
+{
+	g_autoptr(GrlVector2) delta = NULL;
+	gdouble sensitivity;
+	gboolean invert;
+	gfloat yaw;
+	gfloat pitch;
+
+	g_object_get(game->config,
+	             "camera-mouse-sensitivity", &sensitivity,
+	             "camera-invert-y", &invert,
+	             NULL);
+
+	delta = grl_input_get_mouse_delta();
+	if (delta == NULL)
+		return;
+
+	lf_camera_rig_get_look(game->rig, &yaw, &pitch);
+	yaw -= delta->x * (gfloat)sensitivity;
+	pitch += (invert ? delta->y : -delta->y) * (gfloat)sensitivity;
+	lf_camera_rig_set_look(game->rig, yaw, pitch);
 }
 
 static void
@@ -139,90 +282,92 @@ lf_game_window_pre_update(
 	gdouble          delta
 ){
 	LfGameWindow *self;
-	LrgGame3DTemplate *t3d;
-	gfloat speed;
-	gfloat step;
+	LfGame *game;
+	LrgCamera3D *camera;
+	LfRigInput move;
+	gfloat eye[3];
+	gfloat target[3];
 
 	self = LF_GAME_WINDOW(template);
-	t3d = LRG_GAME_3D_TEMPLATE(template);
+	game = self->game;
 
-	emit_with_double(self->game->hooks, LF_HOOK_PRE_UPDATE, "delta", delta);
-
-	/* mouse look and camera bookkeeping happen in the parent */
 	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->pre_update(template, delta);
+	if (!game->world_ready)
+		return;
 
-	if (grl_input_is_key_pressed(GRL_KEY_ESCAPE)) {
+	emit_with_double(game->hooks, LF_HOOK_PRE_UPDATE, "delta", delta);
+
+	lf_input_poll(game->input);
+	if (lf_input_was_pressed(game->input, "pause")) {
 		lrg_game_template_quit(template);
 		return;
 	}
+	if (lf_input_was_pressed(game->input, "toggle-camera"))
+		lf_camera_rig_toggle_person(game->rig);
+	if (lf_input_was_pressed(game->input, "toggle-free-camera"))
+		lf_camera_rig_toggle_free(game->rig);
 
-	/* free camera */
-	speed = LF_GAME_FLY_SPEED;
-	if (grl_input_is_key_down(GRL_KEY_LEFT_SHIFT))
-		speed *= LF_GAME_FAST;
-	step = speed * (gfloat)delta;
+	apply_mouse(game);
 
-	if (grl_input_is_key_down(GRL_KEY_W))
-		lrg_game_3d_template_move_forward(t3d, step);
-	if (grl_input_is_key_down(GRL_KEY_S))
-		lrg_game_3d_template_move_forward(t3d, -step);
-	if (grl_input_is_key_down(GRL_KEY_D))
-		lrg_game_3d_template_move_right(t3d, step);
-	if (grl_input_is_key_down(GRL_KEY_A))
-		lrg_game_3d_template_move_right(t3d, -step);
-	if (grl_input_is_key_down(GRL_KEY_SPACE))
-		lrg_game_3d_template_move_up(t3d, step);
-	if (grl_input_is_key_down(GRL_KEY_C))
-		lrg_game_3d_template_move_up(t3d, -step);
+	move.forward = (lf_input_is_down(game->input, "move-forward") ? 1.0f : 0.0f) -
+	               (lf_input_is_down(game->input, "move-backward") ? 1.0f : 0.0f);
+	move.right = (lf_input_is_down(game->input, "strafe-right") ? 1.0f : 0.0f) -
+	             (lf_input_is_down(game->input, "strafe-left") ? 1.0f : 0.0f);
+	move.up = (lf_input_is_down(game->input, "jump") ? 1.0f : 0.0f) -
+	          (lf_input_is_down(game->input, "crouch") ? 1.0f : 0.0f);
+	move.run = lf_input_is_down(game->input, "run");
+	move.jump = lf_input_was_pressed(game->input, "jump");
 
-	lf_scene_update(self->game->scene, (gfloat)delta);
-	emit_with_double(self->game->hooks, LF_HOOK_POST_UPDATE, "delta", delta);
-}
+	/* keyboard turning for players without a mouse */
+	if (lf_input_is_down(game->input, "turn-left") || lf_input_is_down(game->input, "turn-right")) {
+		gfloat yaw;
+		gfloat pitch;
+		gfloat turn;
 
-static void
-lf_game_window_draw_world(LrgGame3DTemplate *template)
-{
-	LfGameWindow *self;
-	LrgCamera3D *camera;
-	g_autoptr(GrlVector3) eye = NULL;
-	gfloat position[3];
+		turn = 90.0f * (gfloat)delta;
+		lf_camera_rig_get_look(game->rig, &yaw, &pitch);
+		if (lf_input_is_down(game->input, "turn-left"))
+			yaw += turn;
+		if (lf_input_is_down(game->input, "turn-right"))
+			yaw -= turn;
+		lf_camera_rig_set_look(game->rig, yaw, pitch);
+	}
 
-	self = LF_GAME_WINDOW(template);
-	camera = lrg_game_3d_template_get_camera(template);
-	if (camera == NULL)
-		return;
+	lf_camera_rig_update(game->rig, &move, (gfloat)delta);
 
-	eye = lrg_camera3d_get_position(camera);
-	position[0] = eye->x;
-	position[1] = eye->y;
-	position[2] = eye->z;
+	camera = lrg_game_3d_template_get_camera(LRG_GAME_3D_TEMPLATE(template));
+	lf_camera_rig_get_eye(game->rig, eye);
+	lf_camera_rig_get_target(game->rig, target);
+	lrg_camera3d_set_position_xyz(camera, eye[0], eye[1], eye[2]);
+	lrg_camera3d_set_target_xyz(camera, target[0], target[1], target[2]);
 
-	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_PRE_DRAW);
-	lf_scene_draw(self->game->scene, position);
-	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
+	lf_scene_update(game->scene, (gfloat)delta);
+	emit_with_double(game->hooks, LF_HOOK_POST_UPDATE, "delta", delta);
 }
 
 static void
 lf_game_window_draw_ui(LrgGame3DTemplate *template)
 {
 	LfGameWindow *self;
-	g_autoptr(GrlColor) text = NULL;
-	g_autofree gchar *line = NULL;
 	gint width;
 	gint height;
 
 	self = LF_GAME_WINDOW(template);
+	lrg_game_template_get_window_size(LRG_GAME_TEMPLATE(template), &width, &height);
 
-	text = grl_color_new(230, 220, 180, 255);
-	line = g_strdup_printf("%s  |  %u flats  |  WASD/Space/C move, Shift fast, Esc quit",
-	                       self->game->title, lf_scene_get_flat_count(self->game->scene));
-	grl_draw_text(line, 12, 12, 18, text);
-	grl_draw_fps(12, 36);
+	if (self->game->loading) {
+		g_autoptr(GrlColor) text = NULL;
+		g_autofree gchar *line = NULL;
+
+		text = grl_color_new(230, 220, 180, 255);
+		line = g_strdup_printf("Loading %s...", self->game->title);
+		grl_draw_text(line, 24, height / 2, 28, text);
+		return;
+	}
 
 	if (lf_hook_bus_get_handler_count(self->game->hooks, LF_HOOK_DRAW_HUD) > 0) {
 		g_autoptr(LfHookEvent) hud = NULL;
 
-		lrg_game_template_get_window_size(LRG_GAME_TEMPLATE(template), &width, &height);
 		hud = lf_hook_event_new(LF_HOOK_DRAW_HUD);
 		lf_hook_event_set_int(hud, "width", width);
 		lf_hook_event_set_int(hud, "height", height);
@@ -241,8 +386,9 @@ lf_game_window_class_init(LfGameWindowClass *klass)
 
 	template_class->configure = lf_game_window_configure;
 	template_class->post_startup = lf_game_window_post_startup;
+	template_class->shutdown = lf_game_window_shutdown;
 	template_class->pre_update = lf_game_window_pre_update;
-	t3d_class->draw_world = lf_game_window_draw_world;
+	template_class->create_initial_state = lf_game_window_create_initial_state;
 	t3d_class->draw_ui = lf_game_window_draw_ui;
 }
 
@@ -261,6 +407,9 @@ lf_game_dispose(GObject *object)
 
 	self = LF_GAME(object);
 	g_clear_object(&self->window);
+	g_clear_pointer(&self->features, g_ptr_array_unref);
+	g_clear_object(&self->input);
+	g_clear_object(&self->rig);
 	g_clear_object(&self->scene);
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->config);
@@ -294,6 +443,7 @@ static void
 lf_game_init(LfGame *self)
 {
 	self->window = NULL;
+	self->features = NULL;
 }
 
 LfGame *
@@ -304,6 +454,7 @@ lf_game_new(
 	const gchar *title
 ){
 	LfGame *self;
+	gfloat start[3];
 
 	g_return_val_if_fail(LF_IS_CONFIG(config), NULL);
 	g_return_val_if_fail(LF_IS_HOOK_BUS(hooks), NULL);
@@ -314,7 +465,58 @@ lf_game_new(
 	self->hooks = (LfHookBus *)g_object_ref(hooks);
 	self->scene = (LfScene *)g_object_ref(scene);
 	self->title = g_strdup(title != NULL ? title : "librefall");
+	self->input = lf_input_new(config, hooks);
+	self->rig = lf_camera_rig_new(config, hooks);
+
+	/* start markers are eye-level positions; the rig wants the feet */
+	if (lf_scene_get_marker(scene, LF_SCENE_MARKER_START, 0, start))
+		start[1] -= LF_CAMERA_RIG_EYE_HEIGHT;
+	else
+		start[0] = start[1] = start[2] = 0.0f;
+	lf_camera_rig_set_player_position(self->rig, start);
 	return self;
+}
+
+LfConfig *
+lf_game_get_config(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+	return self->config;
+}
+
+LfHookBus *
+lf_game_get_hooks(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+	return self->hooks;
+}
+
+LfScene *
+lf_game_get_scene(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+	return self->scene;
+}
+
+LfCameraRig *
+lf_game_get_rig(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+	return self->rig;
+}
+
+LfInput *
+lf_game_get_input(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+	return self->input;
+}
+
+const gchar *
+lf_game_get_title(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+	return self->title;
 }
 
 gboolean

@@ -17,16 +17,10 @@
 #include "config/lf-config.h"
 #include "hooks/lf-hook-bus.h"
 #include "world/lf-scene.h"
+#include "game/lf-input.h"
+#include "game/lf-camera-rig.h"
 
 G_BEGIN_DECLS
-
-/**
- * LF_GAME_FLY_SPEED:
- *
- * Free camera speed in engine units (about metres) per second; held
- * Shift multiplies it by 4.
- */
-#define LF_GAME_FLY_SPEED (12.0f)
 
 #define LF_TYPE_GAME (lf_game_get_type())
 
@@ -35,12 +29,17 @@ G_DECLARE_FINAL_TYPE(LfGame, lf_game, LF, GAME, GObject)
 /**
  * LfGame:
  *
- * Owns the window and main loop (a libregnum 3D game template) and draws
- * one #LfScene.  Milestone 1 uses it as a world viewer: a free camera
- * starting at the scene's first %LF_SCENE_MARKER_START.
+ * Owns the window and main loop (a libregnum 3D game template), the
+ * #LfInput action map, the #LfCameraRig and the active features, and
+ * draws one #LfScene.
  *
- * Controls: WASD move, Space/C up/down, Shift faster, mouse look,
- * Escape quit.
+ * States: a loading state shows "Loading..." for one frame, uploads the
+ * scene, then switches to the world state.  The player starts at the
+ * scene's first %LF_SCENE_MARKER_START in the configured camera mode.
+ *
+ * Controls come from the `input:` configuration (defaults: WASD move,
+ * Space jump / fly up, C crouch / fly down, LeftShift run, mouse look,
+ * F5 first/third person, F6 free camera, Escape quit).
  *
  * Hooks emitted: %LF_HOOK_WORLD_READY (field "title"),
  * %LF_HOOK_PRE_UPDATE and %LF_HOOK_POST_UPDATE ("delta"),
@@ -64,6 +63,60 @@ lf_game_new(
 	LfScene     *scene,
 	const gchar *title
 );
+
+/**
+ * lf_game_get_config:
+ * @self: an #LfGame
+ *
+ * Returns: (transfer none): the configuration
+ */
+LfConfig *
+lf_game_get_config(LfGame *self);
+
+/**
+ * lf_game_get_hooks:
+ * @self: an #LfGame
+ *
+ * Returns: (transfer none): the hook bus
+ */
+LfHookBus *
+lf_game_get_hooks(LfGame *self);
+
+/**
+ * lf_game_get_scene:
+ * @self: an #LfGame
+ *
+ * Returns: (transfer none): the scene being shown
+ */
+LfScene *
+lf_game_get_scene(LfGame *self);
+
+/**
+ * lf_game_get_rig:
+ * @self: an #LfGame
+ *
+ * Returns: (transfer none): the camera rig
+ */
+LfCameraRig *
+lf_game_get_rig(LfGame *self);
+
+/**
+ * lf_game_get_input:
+ * @self: an #LfGame
+ *
+ * Returns: (transfer none): the input action map
+ */
+LfInput *
+lf_game_get_input(LfGame *self);
+
+/**
+ * lf_game_get_title:
+ * @self: an #LfGame
+ *
+ * Returns: (transfer none): the window title
+ */
+const gchar *
+lf_game_get_title(LfGame *self);
 
 /**
  * lf_game_run:

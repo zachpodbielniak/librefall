@@ -1,0 +1,67 @@
+#+title: Input actions
+#+description: Named actions bound from config.yaml, the fake reader and the input-action hook
+#+categories: librefall game input
+#+authors: Zach Podbielniak
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Model
+
+The game reads actions, never keys.  The =input:= section maps an action name to a list of key names; any bound key held means the action is down.
+
+#+begin_src yaml
+input:
+  move-forward: ["W", "Up"]
+  toggle-camera: ["F5"]
+  activate: ["E", "MouseLeft"]
+#+end_src
+
+=LfInput= (=src/game/lf-input.c=) resolves names once with =lf_input_parse_key()=; unknown names are warned about and skipped, so one typo does not unbind the action.
+
+* Key names
+
+Case-insensitive.
+
+- letters =A=..=Z=, digits =0=..=9=, =F1=..=F12=, keypad =KP0=..=KP9= =KPEnter= =KPAdd= =KPSubtract=
+- =Space= =Escape= =Enter= (=Return=) =Tab= =Backspace= =Insert= =Delete= =Home= =End= =PageUp= =PageDown= =CapsLock= =Pause=
+- arrows =Up= =Down= =Left= =Right=; modifiers =LeftShift= =RightShift= =LeftControl= =RightControl= =LeftAlt= =RightAlt=
+- punctuation =Apostrophe= =Comma= =Minus= =Period= =Slash= =Semicolon= =Equal= =LeftBracket= =Backslash= =RightBracket= =Grave=
+- mouse =MouseLeft= =MouseRight= =MouseMiddle= =MouseSide= =MouseExtra=
+
+* Default actions
+
+| Action             | Keys            | Used by                         |
+|--------------------+-----------------+---------------------------------|
+| move-forward       | W, Up           | rig                             |
+| move-backward      | S, Down         | rig                             |
+| strafe-left        | A               | rig                             |
+| strafe-right       | D               | rig                             |
+| turn-left          | Left            | rig (90 degrees per second)     |
+| turn-right         | Right           | rig                             |
+| run                | LeftShift       | rig (x2 walking, x4 flying)     |
+| jump               | Space           | rig (up while flying)           |
+| crouch             | C               | rig (down while flying)         |
+| toggle-camera      | F5              | first <-> third person          |
+| toggle-free-camera | F6              | free fly on/off                 |
+| pause              | Escape          | quits (until a menu exists)     |
+| activate, automap, travel-map, screenshot | E, M, V, F12 | bound for later systems |
+
+* Polling and the hook
+
+=lf_input_poll()= runs once per frame.  For every action whose state changed it emits =input-action= with =action= and =pressed=.  The hook is consumable: a handler returning =TRUE= on a press makes =lf_input_was_pressed()= false for that frame, so a config or mod can take a key over:
+
+#+begin_src c
+static gboolean
+eat_f5(LfHookEvent *event, gpointer user_data)
+{
+	(void)user_data;
+	return g_strcmp0(lf_hook_event_get_string(event, "action"), "toggle-camera") == 0;
+}
+#+end_src
+
+=lf_input_is_down()= still reflects the physical state.
+
+* Testing
+
+=lf_input_set_reader()= replaces the device sampler; =tests/test-game-shell.c= drives every input test through a hash-set reader, no window needed.

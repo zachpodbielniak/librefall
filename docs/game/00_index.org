@@ -1,0 +1,41 @@
+#+title: Game shell
+#+description: The game window, its states and per-frame order
+#+categories: librefall game
+#+authors: Zach Podbielniak
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+- [[file:input.org][input.org]]: named actions, bindings, the =input-action= hook
+- [[file:camera.org][camera.org]]: =LfCameraRig=, free / first-person / third-person
+
+* LfGame
+
+=LfGame= (=src/game/lf-game.c=) is a plain GObject; the window is a private subclass of libregnum's =LrgGame3DTemplate=, so libregnum types stay out of librefall's public headers.  It owns the =LfInput=, the =LfCameraRig= and the active features, and exposes them (and the config, hook bus, scene and title) through =lf_game_get_*()= for features and mods.
+
+* States
+
+| State   | Does                                                                                     |
+|---------+------------------------------------------------------------------------------------------|
+| loading | draws "Loading <title>..." for one frame, uploads the scene, replaces itself with world   |
+| world   | emits =world-ready= on enter; draws =pre-draw=, the scene, =post-draw=                    |
+
+A failed upload quits the loop and =lf_game_run()= returns the error.
+
+* Startup
+
+1. =configure=: title, window size (=video.width=, =video.height=), field of view (=video.fov=), clip planes 0.05 to 2000 units.
+2. =post_startup=: create the camera, activate every enabled feature (see [[file:../features/00_index.org][features/]]), capture the mouse.
+3. =shutdown=: deactivate features in reverse order (their hooks go with them), release the mouse.
+
+* Per frame (world state)
+
+1. =pre-update= (=delta=)
+2. poll input (=input-action= for every change)
+3. =pause= quits; =toggle-camera= switches first/third person; =toggle-free-camera= enters/leaves free fly
+4. mouse look: yaw and pitch change by =camera.mouse-sensitivity= degrees per pixel; =camera.invert-y= flips pitch
+5. =turn-left= / =turn-right= turn at 90 degrees per second
+6. move the rig (=move-*=, =strafe-*=, =run=, =jump=, =crouch= for down while flying)
+7. point the camera at the rig's eye and target
+8. animate flats, then =post-update= (=delta=)
+9. draw: =pre-draw=, world, =post-draw=, then =draw-hud= (=width=, =height=)

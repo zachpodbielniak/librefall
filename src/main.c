@@ -39,6 +39,7 @@ static gchar     *opt_location = NULL;
 static gchar     *opt_region = NULL;
 static gchar     *opt_dungeon = NULL;
 static gboolean   opt_list_locations = FALSE;
+static gboolean   opt_list_features = FALSE;
 static gboolean   opt_no_window = FALSE;
 static gchar    **opt_set = NULL;
 static gboolean   opt_verbose = FALSE;
@@ -76,6 +77,8 @@ static GOptionEntry entries[] = {
 	  "Enter the dungeon of this location", "NAME" },
 	{ "list-locations", 0, 0, G_OPTION_ARG_NONE, &opt_list_locations,
 	  "List locations (all, or of --region) and exit", NULL },
+	{ "list-features", 0, 0, G_OPTION_ARG_NONE, &opt_list_features,
+	  "List optional features with their configured state and exit", NULL },
 	{ "no-window", 0, 0, G_OPTION_ARG_NONE, &opt_no_window,
 	  "Build the scene, print statistics and exit (no graphics)", NULL },
 	{ "set", 's', 0, G_OPTION_ARG_STRING_ARRAY, &opt_set,
@@ -126,6 +129,7 @@ static const gchar help_description[] =
 	"\n"
 	"Examples:\n"
 	"  librefall --list-installs\n"
+	"  librefall --list-features\n"
 	"  " LF_INSTALL_ENV "=~/games/DAGGER/ARENA2 librefall\n"
 	"  librefall --arena2 ~/GOG\\ Games/Daggerfall --camera third\n"
 	"  librefall --location \"Daggerfall\" -s video.fov=75 -s world.time-scale=24\n"
@@ -258,6 +262,35 @@ print_installs(LfInstallLocator *locator)
 
 		line = lf_install_describe((LfInstall *)g_ptr_array_index(installs, i));
 		g_print("%s\n", line);
+	}
+}
+
+/*
+ * list_features:
+ * @config: decides the configured state
+ *
+ * Prints every registered feature: id, configured state, default state
+ * and description.
+ */
+static void
+list_features(LfConfig *config)
+{
+	g_autoptr(GArray) types = NULL;
+	guint i;
+
+	lf_feature_registry_ensure_builtin();
+	types = lf_feature_registry_list();
+	g_print("%-22s %-8s %-8s %s\n", "FEATURE", "STATE", "DEFAULT", "DESCRIPTION");
+	for (i = 0; i < types->len; i++) {
+		g_autoptr(GTypeClass) klass = NULL;
+		LfFeatureClass *fc;
+
+		klass = (GTypeClass *)g_type_class_ref(g_array_index(types, GType, i));
+		fc = (LfFeatureClass *)klass;
+		g_print("%-22s %-8s %-8s %s\n", fc->id,
+		        lf_config_feature_is_enabled(config, fc->id, fc->default_enabled) ? "on" : "off",
+		        fc->default_enabled ? "on" : "off",
+		        fc->description != NULL ? fc->description : "");
 	}
 }
 
@@ -550,6 +583,11 @@ main(
 	if (g_strcmp0(yaml_arena2, lf_config_get_arena2_path(config)) != 0) {
 		lf_install_locator_set_explicit(locator, LF_INSTALL_SOURCE_C_CONFIG,
 		                                lf_config_get_arena2_path(config));
+	}
+
+	if (opt_list_features) {
+		list_features(config);
+		return LF_EXIT_OK;
 	}
 
 	if (opt_list_installs) {

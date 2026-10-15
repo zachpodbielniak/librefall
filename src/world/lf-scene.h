@@ -167,6 +167,47 @@ lf_scene_get_flat(
 );
 
 /**
+ * lf_scene_set_flat_position:
+ * @self: an #LfScene
+ * @index: a flat index
+ * @position: (array fixed-size=3): new base position
+ *
+ * Moves a flat (e.g. the player's body or a walking NPC).
+ */
+void
+lf_scene_set_flat_position(
+	LfScene      *self,
+	guint         index,
+	const gfloat *position
+);
+
+/**
+ * lf_scene_set_flat_visible:
+ * @self: an #LfScene
+ * @index: a flat index
+ * @visible: whether it is drawn
+ */
+void
+lf_scene_set_flat_visible(
+	LfScene  *self,
+	guint     index,
+	gboolean  visible
+);
+
+/**
+ * lf_scene_get_flat_visible:
+ * @self: an #LfScene
+ * @index: a flat index
+ *
+ * Returns: %TRUE when the flat is drawn (flats start visible)
+ */
+gboolean
+lf_scene_get_flat_visible(
+	LfScene *self,
+	guint    index
+);
+
+/**
  * lf_scene_add_marker:
  * @self: an #LfScene
  * @kind: what the marker is

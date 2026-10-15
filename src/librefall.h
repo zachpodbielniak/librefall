@@ -55,7 +55,10 @@
 #include "world/lf-scene.h"
 #include "world/lf-location-builder.h"
 #include "world/lf-dungeon-builder.h"
+#include "game/lf-input.h"
+#include "game/lf-camera-rig.h"
 #include "game/lf-game.h"
+#include "features/lf-feature.h"
 
 #undef LIBREFALL_INSIDE
 
