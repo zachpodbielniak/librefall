@@ -94,6 +94,22 @@ lf_model_batch_set_dungeon_textures(
 );
 
 /**
+ * lf_model_batch_copy_texture_settings:
+ * @self: an #LfModelBatch
+ * @source: the batch whose climate and dungeon texture settings to copy
+ *
+ * Makes models added to @self afterwards draw the same textures they
+ * would in @source (climate and season swap, dungeon texture table).
+ * Scenes use it for the per-model batches of scene objects, which must
+ * look like the static models around them.
+ */
+void
+lf_model_batch_copy_texture_settings(
+	LfModelBatch *self,
+	LfModelBatch *source
+);
+
+/**
  * lf_model_batch_add_mesh:
  * @self: an #LfModelBatch
  * @mesh: a decoded model

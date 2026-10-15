@@ -47,6 +47,9 @@ MIT notices:
 | =src/world/lf-climate.c=                         | =Utility/ClimateSwaps.cs=                                          |
 | =src/assets/lf-model-batch.c=                    | =MeshReader.cs= (UV normalization)                                 |
 | =src/world/lf-interior-builder.c=                | =Internal/DaggerfallInterior.cs=, =MeshReader.cs= (door detection), =Utility/GameObjectHelper.cs= (=GetStaticDoors=) |
+| =src/world/lf-scene-geometry.c= (M2, U2.2)        | =MeshReader.cs= (=LoadVertices= door detection), =Utility/GameObjectHelper.cs= (=GetStaticDoors=) |
+| =src/world/lf-dungeon-builder.c= (M2 actions, U2.2) | =Utility/RDBLayout.cs= (=AddActionDoors=, =AddActionDoor=, =AddActionModelHelper=, =AddActionFlatHelper=, =AddAction=, =GetTranslationActionVector=, =GetRotationActionVector=, =IsActionDoor=, =HasAction=) |
+| =src/world/lf-location-builder.c= (M2 doors, U2.2) | =Utility/RMBLayout.cs= (static doors and building keys), =Game/BuildingDirectory.cs= (=MakeBuildingKey=) |
 | =src/world/lf-terrain-sampler.c=                 | =Terrain/DefaultTerrainSampler.cs=, =Terrain/TerrainHelper.cs=, =Terrain/DaggerfallTerrain.cs=, =Terrain/StreamingWorld.cs= (location placement) |
 | =src/world/lf-terrain-tiles.c=                   | =Terrain/TerrainTexturing.cs=, =Terrain/TerrainHelper.cs= (tile map), =Shaders/DaggerfallTilemapTextureArray.shader= (variants) |
 | =src/world/lf-world-nature.c=                    | =Terrain/TerrainNature.cs=, =Internal/DaggerfallBillboardBatch.cs= (start frame draw) |

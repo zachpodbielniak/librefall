@@ -292,7 +292,8 @@ lf_scene_get_start(
  * @min: (out caller-allocates) (array fixed-size=3): minimum corner
  * @max: (out caller-allocates) (array fixed-size=3): maximum corner
  *
- * Bounds of every model chunk and flat base.  Empty scenes give zeros.
+ * Bounds of every model chunk, flat base and scene object (its local
+ * bounds at the current transform).  Empty scenes give zeros.
  */
 void
 lf_scene_get_bounds(
@@ -318,9 +319,13 @@ lf_scene_update(
  * lf_scene_get_collision_geometry:
  * @self: an #LfScene
  *
- * The static collision triangles of the scene.  Builders append every
- * static model they add to the model batch (M2, U2.2); movable models
- * go to lf_scene_add_object() instead.
+ * The static collision triangles of the scene, in the same engine
+ * space and triangulation as the static model batch.  Builders append
+ * every static model they add to the batch (models Daggerfall Unity
+ * gives no collider, such as dungeon exit doors and tapestries, are
+ * drawn only), the ground plane of exterior blocks, and tag interior
+ * ladder models %LF_COLLISION_TAG_LADDER; movable models go to
+ * lf_scene_add_object() with their own model-space collision instead.
  *
  * Returns: (transfer none): the scene's collision sink (never %NULL)
  */
@@ -336,6 +341,15 @@ lf_scene_get_collision_geometry(LfScene *self);
  * (if any) at the object's current transform.  Adding an object whose
  * load id is already present replaces nothing and logs a warning (load
  * ids are unique per scene).
+ *
+ * Models of objects are not part of the static batch: lf_scene_upload()
+ * builds one small #LfModelBatch per distinct object model (textures as
+ * the static batch at that time, see
+ * lf_model_batch_copy_texture_settings()) and uploads it; objects added
+ * after the upload get theirs immediately.  Each object is drawn under
+ * its current transform.  Adding never loads models, so headless scenes
+ * may hold objects of any model id; a model that cannot be loaded at
+ * upload time is logged and its objects stay undrawn but present.
  */
 void
 lf_scene_add_object(
@@ -380,6 +394,49 @@ lf_scene_find_object(
 );
 
 /**
+ * lf_scene_find_closest_static_door:
+ * @self: an #LfScene
+ * @position: (array fixed-size=3): engine position to measure from
+ * @door_type: an #LfStaticDoorType value, or -1 for any type
+ *
+ * The %LF_SCENE_OBJECT_KIND_STATIC_DOOR object whose door centre
+ * (lf_scene_object_get_static_door_world()) is nearest to @position,
+ * as Daggerfall Unity's `DaggerfallStaticDoors.FindClosestDoor`
+ * (arrival in front of the door used, interior exits).
+ *
+ * Returns: (transfer none) (nullable): the door, or %NULL when the scene
+ *   has no static door of @door_type
+ */
+LfSceneObject *
+lf_scene_find_closest_static_door(
+	LfScene      *self,
+	const gfloat *position,
+	gint          door_type
+);
+
+/**
+ * lf_scene_find_building_door:
+ * @self: an #LfScene
+ * @key: the building and door
+ * @any_door: %TRUE to accept any door of the building when no door has
+ *   @key's door_index
+ *
+ * Finds the exterior door object of a building by its #LfBuildingKey
+ * (block_x, block_y, record and door_index all equal).  With @any_door
+ * the first door of the same block and record is returned when no door
+ * index matches (scripts and tests that enter a building without
+ * choosing a door).
+ *
+ * Returns: (transfer none) (nullable): the door object, or %NULL
+ */
+LfSceneObject *
+lf_scene_find_building_door(
+	LfScene             *self,
+	const LfBuildingKey *key,
+	gboolean             any_door
+);
+
+/**
  * lf_scene_upload:
  * @self: an #LfScene
  * @error: return location for a #GError
@@ -402,7 +459,8 @@ lf_scene_upload(
  * @self: an #LfScene
  * @camera_position: (array fixed-size=3): eye position for billboards
  *
- * Draws models then billboards inside the active 3D camera.
+ * Draws the static models, then every scene object's model at its
+ * current transform, then billboards, inside the active 3D camera.
  */
 void
 lf_scene_draw(

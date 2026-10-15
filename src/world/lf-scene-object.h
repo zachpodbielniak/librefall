@@ -26,13 +26,23 @@ G_BEGIN_DECLS
 /**
  * LfSceneObjectAction:
  * @kind: the action type
- * @axis: (array fixed-size=3): unit axis (engine space) translations
- *   move along and rotations turn around
- * @magnitude: classic magnitude: Daggerfall units to move, or classic
- *   angle units (2048 per turn) to rotate, or damage/text index
- *   depending on @kind
+ * @axis: (array fixed-size=3): unit axis (engine space, world axes)
+ *   translations move along and rotations turn around; zero when the
+ *   record names no valid axis.  Translations move the object by
+ *   `axis * magnitude * LF_WORLD_SCALE`.  Rotations turn the object
+ *   about @axis through its origin (the transform's translation) by
+ *   `magnitude * 360 / 2048` degrees, right-handed (counter-clockwise
+ *   when looking from the tip of @axis towards its base); the axis
+ *   already includes the object's own rotation and the
+ *   Unity-to-engine mirror, so `R(axis, angle) * transform` is the end
+ *   pose
+ * @magnitude: classic magnitude, never negative: Daggerfall units to
+ *   move (%LF_ACTION_KIND_TRANSLATION and the ±X/Y/Z kinds, whose
+ *   classic magnitude is resolved as Daggerfall Unity does: axis byte
+ *   × 8), classic angle units (2048 per turn) to rotate, or the
+ *   damage, text or spell index depending on @kind
  * @duration: seconds the movement takes (classic duration / 20 as
- *   Daggerfall Unity's DaggerfallAction)
+ *   Daggerfall Unity's DaggerfallAction; the ±X/Y/Z kinds use classic 50)
  * @sound_index: DAGGER.SND sound played when the action starts, -1 for none
  * @trigger_flags: classic trigger flags (Daggerfall Unity
  *   `RdbTriggerFlags`): how the action is set off (activate, walk-on,
@@ -64,7 +74,9 @@ typedef struct {
  * @open_angle: degrees the door turns when open (default 90, Daggerfall
  *   Unity's DaggerfallActionDoor)
  * @open_duration: seconds a full swing takes
- * @hinge: (array fixed-size=3): hinge position, engine space
+ * @hinge: (array fixed-size=3): hinge position, engine space; door
+ *   models have their origin on the hinge, so this is the start
+ *   transform's translation and the door swings about its own up axis
  *
  * Action door state of an %LF_SCENE_OBJECT_KIND_DOOR object.  Plain value
  * type.
@@ -93,6 +105,54 @@ typedef struct {
 	guint record;
 	guint door_index;
 } LfBuildingKey;
+
+/**
+ * LfStaticDoorType:
+ * @LF_STATIC_DOOR_TYPE_BUILDING: a building door (TEXTURE.074 and its
+ *   climate variants): enters a building from the exterior, or leaves
+ *   it from the interior
+ * @LF_STATIC_DOOR_TYPE_DUNGEON_ENTRANCE: an exterior dungeon entrance
+ *   (TEXTURE.056, ruin entrances TEXTURE.331 from record 1)
+ * @LF_STATIC_DOOR_TYPE_DUNGEON_EXIT: a dungeon exit door (TEXTURE.095)
+ *
+ * What a static door leads to (Daggerfall Unity `DoorTypes`, decided by
+ * the texture archive of the door face as `MeshReader.LoadVertices`
+ * does).  Value nicks are the names used by scripts.
+ */
+typedef enum {
+	LF_STATIC_DOOR_TYPE_BUILDING,
+	LF_STATIC_DOOR_TYPE_DUNGEON_ENTRANCE,
+	LF_STATIC_DOOR_TYPE_DUNGEON_EXIT
+} LfStaticDoorType;
+
+GType lf_static_door_type_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_STATIC_DOOR_TYPE (lf_static_door_type_get_type())
+
+/**
+ * LfSceneObjectStaticDoor:
+ * @type: where the door leads
+ * @centre: (array fixed-size=3): door centre in model space (engine
+ *   axes, before the object's transform): the midpoint of the door
+ *   face's points 0 and 2 (Daggerfall Unity `StaticDoor.centre`)
+ * @normal: (array fixed-size=3): unit normal of the door face in model
+ *   space, pointing away from the door into the space the player
+ *   arrives in when using it from the other side (Daggerfall Unity
+ *   `ModelDoor.Normal`, mirrored into engine axes)
+ * @size: (array fixed-size=3): extent of the door face in model space
+ *   (absolute differences of points 0 and 2 per axis)
+ *
+ * The door record of an %LF_SCENE_OBJECT_KIND_STATIC_DOOR object.  The
+ * object's transform is the transform of the model the door belongs to
+ * (Daggerfall Unity `StaticDoor.buildingMatrix`), so the door's world
+ * position and facing follow from it: see
+ * lf_scene_object_get_static_door_world().  Plain value type.
+ */
+typedef struct {
+	LfStaticDoorType type;
+	gfloat           centre[3];
+	gfloat           normal[3];
+	gfloat           size[3];
+} LfSceneObjectStaticDoor;
 
 /**
  * LF_SCENE_OBJECT_LOAD_ID_NONE:
@@ -352,6 +412,67 @@ lf_scene_object_set_building(
  */
 const LfBuildingKey *
 lf_scene_object_get_building(LfSceneObject *self);
+
+/**
+ * lf_scene_object_set_static_door:
+ * @self: an #LfSceneObject
+ * @door: (nullable): the static door record, %NULL to remove it
+ */
+void
+lf_scene_object_set_static_door(
+	LfSceneObject                 *self,
+	const LfSceneObjectStaticDoor *door
+);
+
+/**
+ * lf_scene_object_get_static_door:
+ * @self: an #LfSceneObject
+ *
+ * Returns: (transfer none) (nullable): the static door record of an
+ *   %LF_SCENE_OBJECT_KIND_STATIC_DOOR object, or %NULL
+ */
+const LfSceneObjectStaticDoor *
+lf_scene_object_get_static_door(LfSceneObject *self);
+
+/**
+ * lf_scene_object_get_static_door_world:
+ * @self: an #LfSceneObject with a static door record
+ * @centre: (out caller-allocates) (array fixed-size=3) (optional): the
+ *   door centre in engine space (the record's centre through the
+ *   current transform)
+ * @normal: (out caller-allocates) (array fixed-size=3) (optional): the
+ *   door normal in engine space (the record's normal turned by the
+ *   transform's rotation, renormalized)
+ *
+ * Where a static door is and which way it faces in the scene, as
+ * Daggerfall Unity's `DaggerfallStaticDoors.GetDoorPosition` /
+ * `GetDoorNormal`.  Arrivals in front of a door use
+ * `centre + normal * distance`.
+ *
+ * Returns: %FALSE (outputs untouched) when @self has no static door record
+ */
+gboolean
+lf_scene_object_get_static_door_world(
+	LfSceneObject *self,
+	gfloat        *centre,
+	gfloat        *normal
+);
+
+/**
+ * lf_scene_object_get_world_bounds:
+ * @self: an #LfSceneObject
+ * @min: (out caller-allocates) (array fixed-size=3): minimum corner
+ * @max: (out caller-allocates) (array fixed-size=3): maximum corner
+ *
+ * The axis-aligned engine-space box around the local bounds' eight
+ * corners at the current transform.
+ */
+void
+lf_scene_object_get_world_bounds(
+	LfSceneObject *self,
+	gfloat        *min,
+	gfloat        *max
+);
 
 /**
  * lf_scene_object_get_open:

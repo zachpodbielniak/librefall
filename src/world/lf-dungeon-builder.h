@@ -62,8 +62,20 @@ lf_dungeon_default_texture_table(void);
  * (TEXTURE.199 records 10 and 8), which are not drawn.  Start markers
  * and enter markers are recorded only for the starting block, as DaggerfallDungeon only
  * takes the player start from the entrance block (most RDB blocks carry
- * start flats).  Enemies, treasure and actions are added by later
- * systems.
+ * start flats).
+ *
+ * Scene geometry (M2): static models are appended to the scene's
+ * collision sink (the exit door and tapestries are drawn only, as DFU
+ * gives them no collider); action doors ("DOR", "DDR", "NEW", "CAV")
+ * become %LF_SCENE_OBJECT_KIND_DOOR objects with their lock level,
+ * models with an action record and the flats an action chain needs
+ * become %LF_SCENE_OBJECT_KIND_ACTION objects with resolved
+ * #LfSceneObjectAction records, and every door face becomes an
+ * %LF_SCENE_OBJECT_KIND_STATIC_DOOR (the exit door's face is
+ * %LF_STATIC_DOOR_TYPE_DUNGEON_EXIT).  Load ids are
+ * lf_scene_object_make_load_id (block name, @block_x << 16 | @block_z
+ * (16 bits each), object position), so repeated blocks never clash.
+ * Enemies and treasure are added by later systems.
  *
  * Returns: %TRUE on success
  */

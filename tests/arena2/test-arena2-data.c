@@ -12,6 +12,7 @@
 
 #include "librefall.h"
 
+#include <math.h>
 #include <string.h>
 
 static gchar *arena2 = NULL;
@@ -589,6 +590,202 @@ test_build_privateers_hold(void)
 	world_close(&w);
 }
 
+/*
+ * ray_hits_triangles:
+ * Brute-force Moller-Trumbore over a triangle soup (double-sided); the
+ * nearest hit distance along the unit @dir, or -1 when nothing is hit
+ * within @max_distance.
+ */
+static gfloat
+ray_hits_triangles(
+	LfCollisionGeometry *geometry,
+	const gfloat        *origin,
+	const gfloat        *dir,
+	gfloat               max_distance
+){
+	const gfloat *v;
+	guint n_floats;
+	gfloat best;
+	guint t;
+
+	best = -1.0f;
+	v = lf_collision_geometry_get_vertices(geometry, &n_floats);
+	for (t = 0; v != NULL && t + 9 <= n_floats; t += 9) {
+		gfloat e1[3];
+		gfloat e2[3];
+		gfloat p[3];
+		gfloat q[3];
+		gfloat s[3];
+		gfloat det;
+		gfloat u;
+		gfloat w;
+		gfloat d;
+		guint k;
+
+		for (k = 0; k < 3; k++) {
+			e1[k] = v[t + 3 + k] - v[t + k];
+			e2[k] = v[t + 6 + k] - v[t + k];
+			s[k] = origin[k] - v[t + k];
+		}
+		p[0] = dir[1] * e2[2] - dir[2] * e2[1];
+		p[1] = dir[2] * e2[0] - dir[0] * e2[2];
+		p[2] = dir[0] * e2[1] - dir[1] * e2[0];
+		det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+		if (fabsf(det) < 1e-9f)
+			continue;
+		u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) / det;
+		if (u < 0.0f || u > 1.0f)
+			continue;
+		q[0] = s[1] * e1[2] - s[2] * e1[1];
+		q[1] = s[2] * e1[0] - s[0] * e1[2];
+		q[2] = s[0] * e1[1] - s[1] * e1[0];
+		w = (dir[0] * q[0] + dir[1] * q[1] + dir[2] * q[2]) / det;
+		if (w < 0.0f || u + w > 1.0f)
+			continue;
+		d = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det;
+		if (d >= 0.0f && d <= max_distance && (best < 0.0f || d < best))
+			best = d;
+	}
+	return best;
+}
+
+/* "kind:model:load-id:next" of every object, for comparing two builds */
+static gchar *
+describe_objects(LfScene *scene)
+{
+	GString *out;
+	guint i;
+
+	out = g_string_new(NULL);
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *object;
+		const LfSceneObjectAction *action;
+
+		object = lf_scene_get_object(scene, i);
+		action = lf_scene_object_get_action(object);
+		g_string_append_printf(out, "%d:%u:%" G_GUINT64_FORMAT ":%" G_GUINT64_FORMAT "\n",
+		                       (gint)lf_scene_object_get_kind(object),
+		                       lf_scene_object_get_model_id(object),
+		                       lf_scene_object_get_load_id(object),
+		                       action != NULL ? action->next_load_id : 0);
+	}
+	return g_string_free(out, FALSE);
+}
+
+/*
+ * test_privateers_hold_geometry:
+ * The opening dungeon has collision, action objects and doors, an exit
+ * door, action links that resolve inside the scene, ids that repeat
+ * from build to build, and a floor under its start marker.
+ */
+static void
+test_privateers_hold_geometry(void)
+{
+	World w = { NULL, NULL, NULL, NULL, NULL };
+	g_autoptr(LfScene) scene = NULL;
+	g_autoptr(LfScene) again = NULL;
+	g_autofree gchar *first_ids = NULL;
+	g_autofree gchar *second_ids = NULL;
+	const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+	gfloat start[3];
+	gfloat floor_distance;
+	guint actions;
+	guint doors;
+	guint exits;
+	guint links;
+	guint i;
+
+	if (!world_open(&w))
+		return;
+	scene = build(&w, NULL, "Privateer's Hold", TRUE);
+
+	g_assert_cmpuint(lf_collision_geometry_get_triangle_count(
+	                     lf_scene_get_collision_geometry(scene)), >, 1000);
+
+	actions = 0;
+	doors = 0;
+	exits = 0;
+	links = 0;
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *object;
+		const LfSceneObjectAction *action;
+		const LfSceneObjectStaticDoor *door;
+
+		object = lf_scene_get_object(scene, i);
+		action = lf_scene_object_get_action(object);
+		door = lf_scene_object_get_static_door(object);
+		if (lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_ACTION &&
+		    lf_scene_object_get_model_id(object) != 0)
+			actions++;
+		if (lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_DOOR) {
+			doors++;
+			g_assert_nonnull(lf_scene_object_get_door(object));
+			g_assert_nonnull(lf_scene_object_get_collision(object));
+		}
+		if (door != NULL && door->type == LF_STATIC_DOOR_TYPE_DUNGEON_EXIT)
+			exits++;
+		if (action != NULL && action->next_load_id != LF_SCENE_OBJECT_LOAD_ID_NONE) {
+			g_assert_nonnull(lf_scene_find_object(scene, action->next_load_id));
+			links++;
+		}
+	}
+	g_test_message("Privateer's Hold: %u triangles, %u objects, %u action models, "
+	               "%u action doors, %u exit doors, %u links",
+	               lf_collision_geometry_get_triangle_count(lf_scene_get_collision_geometry(scene)),
+	               lf_scene_get_object_count(scene), actions, doors, exits, links);
+	g_assert_cmpuint(actions + doors, >, 0);
+	g_assert_cmpuint(doors, >, 0);
+	g_assert_cmpuint(exits, >=, 1);
+
+	/* the floor is right below the start marker (an eye-level point) */
+	g_assert_true(lf_scene_get_marker(scene, LF_SCENE_MARKER_START, 0, start));
+	floor_distance = ray_hits_triangles(lf_scene_get_collision_geometry(scene), start, down,
+	                                    10.0f);
+	g_test_message("start marker %.2f above the floor", (gdouble)floor_distance);
+	g_assert_cmpfloat(floor_distance, >, 0.0f);
+	g_assert_cmpfloat(floor_distance, <, 5.0f);
+
+	/* load ids are a function of the data, not of the build */
+	again = build(&w, NULL, "Privateer's Hold", TRUE);
+	first_ids = describe_objects(scene);
+	second_ids = describe_objects(again);
+	g_assert_cmpstr(first_ids, ==, second_ids);
+	world_close(&w);
+}
+
+/* the city of Daggerfall: building doors carry their building keys */
+static void
+test_daggerfall_doors(void)
+{
+	World w = { NULL, NULL, NULL, NULL, NULL };
+	g_autoptr(LfScene) scene = NULL;
+	guint keyed;
+	guint i;
+
+	if (!world_open(&w))
+		return;
+	scene = build(&w, "Daggerfall", "Daggerfall", FALSE);
+	g_assert_cmpuint(lf_collision_geometry_get_triangle_count(
+	                     lf_scene_get_collision_geometry(scene)), >, 1000);
+
+	keyed = 0;
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *object;
+		const LfBuildingKey *key;
+
+		object = lf_scene_get_object(scene, i);
+		key = lf_scene_object_get_building(object);
+		if (key == NULL)
+			continue;
+		g_assert_cmpint(lf_scene_object_get_kind(object), ==, LF_SCENE_OBJECT_KIND_STATIC_DOOR);
+		g_assert_true(lf_scene_find_building_door(scene, key, FALSE) == object);
+		keyed++;
+	}
+	g_test_message("Daggerfall: %u building doors", keyed);
+	g_assert_cmpuint(keyed, >, 50);
+	world_close(&w);
+}
+
 /* every 25th location with a dungeon, and every 25th exterior, builds */
 static void
 test_build_sample(void)
@@ -727,6 +924,8 @@ main(
 	g_test_add_func("/arena2/build/daggerfall", test_build_daggerfall);
 	g_test_add_func("/arena2/build/privateers-hold", test_build_privateers_hold);
 	g_test_add_func("/arena2/build/sample", test_build_sample);
+	g_test_add_func("/arena2/geometry/privateers-hold", test_privateers_hold_geometry);
+	g_test_add_func("/arena2/geometry/daggerfall-doors", test_daggerfall_doors);
 	g_test_add_func("/arena2/binary/views", test_binary_views);
 
 	return g_test_run();

@@ -92,6 +92,13 @@ lf_build_options_from_climate(
  * it), block props, block and building flats, nature flats from the
  * ground scenery, light markers, and the 16 x 16 tiled ground.
  *
+ * Scene geometry (M2): models, props and the ground are appended to the
+ * scene's collision sink; every door face becomes an
+ * %LF_SCENE_OBJECT_KIND_STATIC_DOOR, building doors with the
+ * #LfBuildingKey (@layout_x, @layout_y, record, door index).  Load ids
+ * are scoped by the block name (lf_location_builder_build() prefixes the
+ * location; see docs/world/scene.org).
+ *
  * Returns: %TRUE on success
  */
 gboolean

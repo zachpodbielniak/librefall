@@ -1,0 +1,275 @@
+/*
+ * lf-scene-geometry.c - collision, static doors and scene objects for the builders
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Door detection and static door records ported from Daggerfall Unity,
+ * Assets/Scripts/MeshReader.cs (LoadVertices) and
+ * Utility/GameObjectHelper.cs (GetStaticDoors).
+ * Copyright (C) 2009-2023 Daggerfall Workshop, MIT License.
+ *
+ * Every helper converts points with lf_coords_df_to_engine() and places
+ * them with the engine transform the builder hands to the model batch,
+ * so collision, door triggers and drawn geometry always line up.
+ */
+
+#include "librefall.h"
+#include "world/lf-scene-private.h"
+#include "world/lf-scene-geometry-private.h"
+
+#include <math.h>
+
+/* MeshReader.LoadVertices door archives */
+#define DOORS_BUILDING          (74)
+#define DOORS_DUNGEON_ENTER     (56)
+#define DOORS_DUNGEON_RUIN      (331)
+#define DOORS_SCOURG_EXTERIOR   (156)
+#define DOORS_DUNGEON_EXIT      (95)
+
+guint32
+lf_scene_geometry_model_tag(guint32 model_id)
+{
+	return model_id == LF_SCENE_GEOMETRY_LADDER_MODEL ? LF_COLLISION_TAG_LADDER
+	                                                  : LF_COLLISION_TAG_STATIC;
+}
+
+gboolean
+lf_scene_geometry_door_type(
+	guint             archive,
+	guint             record,
+	LfStaticDoorType *type
+){
+	guint base;
+
+	base = archive;
+	if (base > 100 && base != DOORS_DUNGEON_RUIN && base != DOORS_SCOURG_EXTERIOR)
+		base = archive - (archive / 100) * 100;
+
+	switch (base) {
+	case DOORS_BUILDING:
+		*type = LF_STATIC_DOOR_TYPE_BUILDING;
+		return TRUE;
+	case DOORS_DUNGEON_ENTER:
+		*type = LF_STATIC_DOOR_TYPE_DUNGEON_ENTRANCE;
+		return TRUE;
+	case DOORS_DUNGEON_RUIN:
+		*type = LF_STATIC_DOOR_TYPE_DUNGEON_ENTRANCE;
+		return record > 0;
+	case DOORS_DUNGEON_EXIT:
+		*type = LF_STATIC_DOOR_TYPE_DUNGEON_EXIT;
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
+gboolean
+lf_scene_geometry_add_static_mesh(
+	LfScene            *scene,
+	LfMesh             *mesh,
+	guint32             model_id,
+	const LfTransform  *engine,
+	gboolean            collide,
+	GError            **error
+){
+	g_autoptr(GrlMatrix) matrix = NULL;
+
+	/* the batch validates textures first and adds nothing on failure;
+	 * collision is appended only after it succeeded */
+	matrix = lf_transform_to_grl(engine);
+	if (!lf_model_batch_add_mesh(lf_scene_get_models(scene), mesh, matrix, 0, error))
+		return FALSE;
+	if (collide)
+		lf_collision_geometry_append_mesh(lf_scene_get_collision_geometry(scene), mesh,
+		                                  engine, lf_scene_geometry_model_tag(model_id));
+	return TRUE;
+}
+
+LfMesh *
+lf_scene_geometry_add_static_model(
+	LfScene            *scene,
+	guint32             model_id,
+	const LfTransform  *engine,
+	gboolean            collide,
+	GError            **error
+){
+	LfMesh *mesh;
+
+	mesh = lf_assets_get_mesh(lf_scene_get_assets(scene), model_id, error);
+	if (mesh == NULL)
+		return NULL;
+	if (!lf_scene_geometry_add_static_mesh(scene, mesh, model_id, engine, collide, error))
+		return NULL;
+	return mesh;
+}
+
+LfSceneObject *
+lf_scene_geometry_new_model_object(
+	LfScene            *scene,
+	LfSceneObjectKind   kind,
+	guint32             model_id,
+	guint64             load_id,
+	const LfTransform  *engine,
+	GError            **error
+){
+	LfCollisionGeometry *collision;
+	LfSceneObject *object;
+	gfloat min[3];
+	gfloat max[3];
+
+	collision = lf_scene_get_model_collision(scene, model_id, error);
+	if (collision == NULL)
+		return NULL;
+
+	object = lf_scene_object_new(kind, model_id, load_id, engine);
+	lf_scene_object_set_collision(object, collision);
+
+	/* model-space bounds: the collision triangles are exactly the drawn
+	 * model in engine axes; an empty model keeps a zero box */
+	lf_collision_geometry_get_bounds(collision, min, max);
+	lf_scene_object_set_local_bounds(object, min, max);
+	return object;
+}
+
+/*
+ * door_from_face:
+ * GameObjectHelper.GetStaticDoors on one face (points p0 .. pn-1, n >= 3)
+ * in engine model space.  DFU computes in Unity space, which differs by
+ * the Z mirror S: centre and size carry over directly, and since
+ * cross (S a, S b) = -S cross (a, b), the engine normal is the negated
+ * engine cross product.  The trigger box spans every face point.
+ */
+static void
+door_from_face(
+	const LfMeshPoint       *pts,
+	guint                    n,
+	LfSceneObjectStaticDoor *door,
+	gfloat                  *box_min,
+	gfloat                  *box_max
+){
+	gfloat v[3][3];
+	gfloat u[3];
+	gfloat w[3];
+	gfloat c[3];
+	gfloat len;
+	guint i;
+	guint k;
+
+	for (i = 0; i < 3; i++) {
+		gfloat df[3];
+
+		df[0] = pts[i].x;
+		df[1] = pts[i].y;
+		df[2] = pts[i].z;
+		lf_coords_df_to_engine(df, v[i]);
+	}
+
+	for (k = 0; k < 3; k++) {
+		door->centre[k] = (v[0][k] + v[2][k]) / 2.0f;
+		door->size[k] = fabsf(v[2][k] - v[0][k]);
+		u[k] = v[0][k] - v[2][k];
+		w[k] = v[0][k] - v[1][k];
+	}
+	c[0] = u[1] * w[2] - u[2] * w[1];
+	c[1] = u[2] * w[0] - u[0] * w[2];
+	c[2] = u[0] * w[1] - u[1] * w[0];
+	len = sqrtf(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+	for (k = 0; k < 3; k++)
+		door->normal[k] = len > 0.0f ? -c[k] / len : 0.0f;
+
+	/* --- trigger volume: the face's box, at least the trigger depth --- */
+	for (i = 0; i < n; i++) {
+		gfloat df[3];
+		gfloat e[3];
+
+		df[0] = pts[i].x;
+		df[1] = pts[i].y;
+		df[2] = pts[i].z;
+		lf_coords_df_to_engine(df, e);
+		for (k = 0; k < 3; k++) {
+			if (i == 0 || e[k] < box_min[k])
+				box_min[k] = e[k];
+			if (i == 0 || e[k] > box_max[k])
+				box_max[k] = e[k];
+		}
+	}
+	for (k = 0; k < 3; k++) {
+		gfloat pad;
+
+		pad = (LF_SCENE_GEOMETRY_DOOR_TRIGGER_DEPTH - (box_max[k] - box_min[k])) / 2.0f;
+		if (pad > 0.0f) {
+			box_min[k] -= pad;
+			box_max[k] += pad;
+		}
+	}
+}
+
+guint
+lf_scene_geometry_add_static_doors(
+	LfScene             *scene,
+	LfMesh              *mesh,
+	const LfTransform   *engine,
+	const gchar         *scope,
+	guint                record_index,
+	guint32              offset_base,
+	const LfBuildingKey *key,
+	guint               *door_counter
+){
+	guint added;
+	guint s;
+
+	added = 0;
+	for (s = 0; s < lf_mesh_get_submesh_count(mesh); s++) {
+		const LfMeshPoint *pts;
+		const guint *faces;
+		LfStaticDoorType type;
+		guint archive;
+		guint record;
+		guint n_points;
+		guint n_faces;
+		guint first;
+		guint f;
+
+		lf_mesh_get_submesh_texture(mesh, s, &archive, &record);
+		if (!lf_scene_geometry_door_type(archive, record, &type))
+			continue;
+
+		/* MeshReader: every face (plane) of a door submesh is one door */
+		pts = lf_mesh_get_submesh_points(mesh, s, &n_points);
+		faces = lf_mesh_get_submesh_faces(mesh, s, &n_faces);
+		first = 0;
+		for (f = 0; f < n_faces; f++) {
+			g_autoptr(LfSceneObject) object = NULL;
+			LfSceneObjectStaticDoor door;
+			gfloat box_min[3];
+			gfloat box_max[3];
+			guint64 load_id;
+
+			if (faces[f] < 3 || first + faces[f] > n_points || added >= 256) {
+				first += faces[f];
+				continue;
+			}
+
+			door.type = type;
+			door_from_face(&pts[first], faces[f], &door, box_min, box_max);
+			first += faces[f];
+
+			load_id = lf_scene_object_make_load_id(scope, record_index, offset_base + added);
+			object = lf_scene_object_new(LF_SCENE_OBJECT_KIND_STATIC_DOOR, 0, load_id, engine);
+			lf_scene_object_set_static_door(object, &door);
+			lf_scene_object_set_local_bounds(object, box_min, box_max);
+
+			if (key != NULL && type == LF_STATIC_DOOR_TYPE_BUILDING) {
+				LfBuildingKey with_index;
+
+				with_index = *key;
+				with_index.door_index = door_counter != NULL ? (*door_counter)++ : 0;
+				lf_scene_object_set_building(object, &with_index);
+			}
+			lf_scene_add_object(scene, object);
+			added++;
+		}
+	}
+	return added;
+}

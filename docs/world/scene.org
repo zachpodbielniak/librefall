@@ -1,16 +1,90 @@
 #+title: Scenes and the viewer
-#+description: LfScene, the world viewer window and the --location/--dungeon/--building command line
+#+description: LfScene, scene geometry (collision, scene objects, static doors, load ids), the world viewer window and the --location/--dungeon/--building command line
 #+authors: Zach Podbielniak
 #+categories: librefall world
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T12:00:00-04:00
+#+version: 0.2.0
 
 * LfScene
 
 One built area: an =LfModelBatch= (static models and ground), a libregnum =LrgBillboardBatch= for flats, and markers: =start=, =enter=, =light= from every builder, plus the interior kinds =rest=, =treasure=, =ladder-bottom=, =ladder-top=, =door= (action door hinge) and =spawn= (see [[file:interiors.org][interiors.org]]).  Builders fill it headlessly; =lf_scene_upload()= needs the window's GL context.
 
+Since M2 (unit U2.2) a scene also holds its collision triangles and its scene objects; see [[*Scene geometry][Scene geometry]] below.
+
 Flats get one billboard material per (archive, record, frame).  =lf_scene_update()= steps every animated flat at 5 frames per second (DFU's billboard rate).  Sizes follow DFU's =GetScaledBillboardSize=.
+
+* Scene geometry
+
+Every builder ([[file:locations.org][locations]], [[file:dungeons.org][dungeons]], [[file:interiors.org][interiors]]) fills three things besides the drawn batch.  The shared helpers live in =src/world/lf-scene-geometry.c= (private header =lf-scene-geometry-private.h=); hermetic tests are in =tests/test-scene-geometry.c=, real-data checks in =tests/arena2/test-arena2-data.c= (=/arena2/geometry/*=).
+
+** Collision sink
+
+=lf_scene_get_collision_geometry()= is an =LfCollisionGeometry= triangle soup in engine space.  Every static model is appended with =lf_collision_geometry_append_mesh()= using the same =lf_coords_df_to_engine()= conversion, triangulation and engine transform the model batch gets, so collision is exactly the drawn geometry (=test-scene-geometry= compares bounds, triangle counts and ground winding with the batch).
+
+| Geometry                                         | Collision                                     |
+|--------------------------------------------------+-----------------------------------------------|
+| RMB building models, props, interior models      | static                                        |
+| RMB ground plane                                 | static (the overworld uses terrain instead when it builds without ground) |
+| RDB models without an action                     | static                                        |
+| RDB exit door 70300, tapestries 42500-42571      | none: drawn only (DFU gives them no collider) |
+| Ladder model 41409                               | tagged =LF_COLLISION_TAG_LADDER=              |
+| Action models, action doors                      | not in the sink: the object's own model-space collision |
+| Flats                                            | none                                          |
+
+** Scene objects
+
+Movable or activatable things are =LfSceneObject= instances (=lf_scene_add_object()=), never part of the static batch:
+
+| Kind          | Built from                                                         | Model | Collision      | Records |
+|---------------+--------------------------------------------------------------------+-------+----------------+---------|
+| =action=      | RDB model with an action record (=HasAction=: action flags != 0)   | yes   | model space    | =LfSceneObjectAction= |
+| =action=      | RDB flat with an action byte, or editor flat an action targets     | 0     | none (bounds = billboard box) | =LfSceneObjectAction= (kind =none= for pure targets, e.g. teleport destinations) |
+| =door=        | RDB "DOR"/"DDR"/"NEW"/"CAV" model (not 72100); interior door records (models 9000-9004) | yes | model space | =LfSceneObjectDoor= (+ action when the RDB door has one) |
+| =static-door= | every face of a door submesh (TEXTURE 74, 56, 331 from record 1, 95 and climate variants) | 0 | none (bounds = trigger box) | =LfSceneObjectStaticDoor=, =LfBuildingKey= for exterior building doors |
+
+Object models share one model-space collision sink per model id (=lf_scene_get_model_collision()=, private) and get the bounds of that sink as local bounds.  The object's transform is the engine transform the model would have had in the batch, so drawing it under that transform looks exactly as before.
+
+Drawing: =lf_scene_upload()= builds one small =LfModelBatch= per distinct object model, with the static batch's texture settings (=lf_model_batch_copy_texture_settings()=), and uploads it; objects added after the upload get theirs at once.  =lf_scene_draw()= draws the static batch, then each object's batch under =rlPushMatrix= / =rlMultMatrixf(transform)=, then billboards; it nests inside the overworld's per-pixel translation.  Adding objects never loads models, so headless code and tests can add objects of any model id.  =lf_scene_get_bounds()= includes the objects' world bounds.
+
+** Action records
+
+=LfSceneObjectAction= is DFU's =DaggerfallAction= resolved at build time (=RDBLayout.AddAction=):
+
+- =kind= is the classic action byte when it is an =LfActionKind= member, else =none=; =trigger_flags= the trigger word when it is an =RdbTriggerFlags= member, else 0 (DFU =Enum.IsDefined=);
+- =duration= is classic duration / 20 seconds; =sound_index= -1 for 0;
+- translations: DFU's =GetTranslationActionVector= (classic X and Z run opposite to Unity's) mirrored into engine axes; =axis= is the unit direction, =magnitude= the Daggerfall units; the =positive-x= .. =negative-z= kinds move =axis byte × 8= units over classic duration 50 (2.5 s);
+- rotations: DFU turns by local Unity Euler degrees in =Space.Self=.  A turn about local Unity axis /e/ is a turn about world axis /a = R e/ through the origin, and conjugating by the Z mirror /S/ turns it into a turn about /-S a/ by the same angle.  =axis= is that engine axis (right-handed), =magnitude= the angle in classic units (2048 per turn), so =R(axis, magnitude·360/2048) × transform= (about the object's origin) is the end pose; =test-scene-geometry= checks this against DFU's composition.  The TRP (axis 13), LID and WHE hacks are applied (for rotation kinds only);
+- =next_load_id= / =previous_load_id= follow the block's action links (offsets anywhere in the block) to the target's load id.  Only linkable objects (models with an action, action flats, editor flats) resolve; other targets stay 0, as DFU's =actionLinkDict= would not hold them.  A target's previous link is its first source.
+
+Not handled yet: DFU's =DaggerfallActionDoorSpecial= (open/close actions on non-door models) and custom activations (=PlayerActivate.HasCustomActivation=); such models are plain action objects or static.
+
+** Static doors
+
+One object per door face (=MeshReader.LoadVertices=, =GameObjectHelper.GetStaticDoors=).  The object's transform is the door's model transform (DFU's =buildingMatrix=); =LfSceneObjectStaticDoor= holds, in model space with engine axes, the =centre= (midpoint of face points 0 and 2), the unit =normal= (DFU's =normalize(cross(v0 - v2, v0 - v1))=, mirrored: in engine axes it is the negated cross product) and =size=.  =lf_scene_object_get_static_door_world()= gives centre and normal in the scene (=GetDoorPosition= / =GetDoorNormal=).  The local bounds are the face's box padded to 0.2 engine units on every axis: the trigger the activation ray hits.
+
+| Where     | Type                 | Building key |
+|-----------+----------------------+--------------|
+| Exterior  | =building=           | (layout x, layout y, record, door index), DFU =MakeBuildingKey=; props use record 0 like DFU |
+| Exterior  | =dungeon-entrance=   | none |
+| Interior  | =building= (way out) | none |
+| Dungeon   | =dungeon-exit=       | none |
+
+The door index counts the building's doors in build order across its models (DFU restarts per submesh; its index is never used to look doors up).  Lookups: =lf_scene_find_closest_static_door(scene, position, type)= (arrival in front of a door, interior exit) and =lf_scene_find_building_door(scene, key, any_door)= (the exterior door of a building, for the return point of =lf_world_enter_building()=).
+
+** Load ids
+
+=lf_scene_object_make_load_id(scope, record_index, offset)= (frozen FNV-1a 64) is fed so that ids are a function of the data alone (the same every build) and unique per scene, even where the same block appears twice:
+
+| Object                    | scope                                   | record_index                                   | offset |
+|---------------------------+-----------------------------------------+------------------------------------------------+--------|
+| RDB model, action flat    | block name                              | grid =(x & 0xffff) << 16 \vert (z & 0xffff)=  | object position in the block (DFU's =LoadID= uses the same position) |
+| RDB static door           | block name                              | grid                                           | =0x80000000 \vert position << 8 \vert n= |
+| RMB exterior static door  | ="<region>:<location>:<block>"= (=lf_location_builder_build()=), block name for =lf_location_builder_add_rmb()= | =(x & 0xff) << 24 \vert (y & 0xff) << 16 \vert record= (props: record =0xffff=) | =model index << 8 \vert n= |
+| Interior action door      | block name                              | building record                                | door record position (DFU) |
+| Interior static door      | block name                              | building record                                | =0x80000000 \vert model index << 8 \vert n= |
+
+/n/ is the door's index within its model.  The location prefix keeps streamed neighbours that share a block (very common) from sharing ids in one collision world.
 
 * Viewer
 

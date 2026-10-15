@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall world
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T12:00:00-04:00
+#+version: 0.2.0
 
 Ported from Daggerfall Unity's =RDBLayout.cs=, =DaggerfallDungeon.cs= and =DungeonTextureTables.cs= (MIT).  Code: =src/world/lf-dungeon-builder.c=.
 
@@ -16,9 +16,20 @@ Each dungeon block from =lf_location_get_dungeon_blocks()= sits at Unity =(X, 0,
 
 | Object | Handling                                                                                               |
 |--------+--------------------------------------------------------------------------------------------------------|
-| Model  | =T(x, -y, z) * Rz * Rx * Ry= (angles =-rot / 5.69=, DFU =GetModelMatrix= order); exit door 70300 only in the starting block |
-| Flat   | positioned by its centre (DFU does not base-align RDB flats); TEXTURE.199 editor flats become markers: record 10 start (starting block only, as DFU's =DaggerfallDungeon= takes the player start from the entrance block alone), record 8 enter (also starting block only); fixed treasure (216) is left for the loot system |
+| Model  | =T(x, -y, z) * Rz * Rx * Ry= (angles =-rot / 5.69=, DFU =GetModelMatrix= order); exit door 70300 only in the starting block.  Static models are drawn and collided with (exit door and tapestries 42500-42571 drawn only); action doors and models with an action record become scene objects; every door face becomes a static door (70300's face is the =dungeon-exit= door) |
+| Flat   | flats with an action byte, and editor flats an action targets, also become model-less =action= objects at their centre; positioned by its centre (DFU does not base-align RDB flats); TEXTURE.199 editor flats become markers: record 10 start (starting block only, as DFU's =DaggerfallDungeon= takes the player start from the entrance block alone), record 8 enter (also starting block only); fixed treasure (216) is left for the loot system |
 | Light  | =LF_SCENE_MARKER_LIGHT=                                                                                |
+
+* Actions and doors (M2)
+
+Ported from =RDBLayout.AddModels=, =AddActionDoors=, =AddActionDoor=, =AddActionModelHelper=, =AddActionFlatHelper= and =AddAction=; the records and their engine-space conventions are described in [[file:scene.org::*Scene geometry][scene.org, Scene geometry]].
+
+- Action doors (=IsActionDoor=: description DOR, DDR, NEW or CAV, never the red brick door 72100): =door= objects with the model's collision; the lock level is =lock_values[trigger word >> 4]= (0, 2, 4, ... 0x80, 0xFF); an action door with an action record carries the action too.  The hinge is the model origin; the door swings about its own up axis.
+- Models with an action record: =action= objects (moving walls, platforms, levers).
+- Links are resolved per block after all objects exist, so a link may point forward or into another root.
+- Load ids: block name, the block's grid position, the object's position in the block (see [[file:scene.org::*Load ids][scene.org, Load ids]]); a dungeon that repeats a block gets distinct ids for each copy.
+
+Privateer's Hold (real data, =make test-arena2=): about 8 200 collision triangles, 5 action models, 58 action doors, 1 exit door, 3 resolved links; the start marker is 0.58 units above the floor.
 
 * Texture tables
 
@@ -26,4 +37,4 @@ Dungeon models reference archives 119, 120, 122, 123, 124 and 168; a six-entry t
 
 * Not yet built
 
-Enemies (random and fixed), treasure, action objects (moving platforms, levers), water levels and the 3D automap.
+Enemies (random and fixed), treasure, water levels (no water collision tag is emitted yet) and the 3D automap.  Running the actions is =LfActionSystem='s job (M2 unit U2.5).

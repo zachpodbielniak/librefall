@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall world
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T12:00:00-04:00
+#+version: 0.2.0
 
 Ported from Daggerfall Unity's =RMBLayout.cs=, =DaggerfallLocation.cs= and =MeshReader.GetSimpleGroundPlaneMesh= (MIT).  Code: =src/world/lf-location-builder.c=.
 
@@ -40,7 +40,11 @@ Tile records 0..55 of the climate ground archive (=lf_climate_get_ground_archive
 
 - Building nature flats: DFU writes the nature height offset into Z (a typo); librefall applies it to Y like every other nature flat.
 - Standalone models (city gates, bulletin boards, custom activations) are batched like everything else for now; interaction comes with the gameplay phases.
-- Doors, buildings, static NPCs and animal sounds are not created yet.
+- Static building hit boxes (=StaticBuilding=), static NPCs and animal sounds are not created yet.
+
+* Collision and doors (M2)
+
+Building models, props and the ground plane are appended to the scene's collision sink with the transforms they are drawn with.  Every door face of a building model or prop becomes a =static-door= scene object (=RMBLayout.AddModels= / =AddProps= with =GameObjectHelper.GetStaticDoors=); building doors carry =LfBuildingKey= (layout x, layout y, record, door index), DFU's =BuildingDirectory.MakeBuildingKey= assigned in =RMBLayout.CreateBaseGameObject= (props get record 0, as in DFU); dungeon entrances (TEXTURE.056, ruins TEXTURE.331) carry none.  Load ids are scoped by ="<region>:<location>:<block>"= when the whole location is built; see [[file:scene.org::*Load ids][scene.org]].  The city of Daggerfall has 817 building doors.
 
 * Hooks
 
