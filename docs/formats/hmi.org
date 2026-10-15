@@ -1,0 +1,134 @@
+#+title: HMI songs and MIDI.BSA
+#+description: The MIDI.BSA archive, the HMI song format, the HMI to Standard MIDI File converter and the SMF validator
+#+authors: Zach Podbielniak
+#+categories: librefall formats media audio
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daggerfall's music lives in =MIDI.BSA=, a name-directory BSA archive of 131 songs (=D1.HMI=, =TAVERN.HMI=, =02FM.HMI=, ...).  Each record is an HMI song, the native format of the Human Machine Interfaces Sound Operating System (SOS) the game used for audio.  HMI is MIDI in a different container, so librefall converts it to a Standard MIDI File (SMF) and plays that through libregnum's MIDI synthesizer (M4 U4.4/U4.5).
+
+| Piece                         | File                          | Role                                                   |
+|-------------------------------+-------------------------------+--------------------------------------------------------|
+| =LfMidiBsa=                   | =src/formats/lf-midi-bsa.c=   | the archive, song names, lookup                        |
+| =LfHmiFile=, =lf_hmi_to_smf()= | =src/formats/lf-hmi-file.c=  | HMI parser and SMF writer                              |
+| =LfSmfInfo=                   | =src/formats/lf-smf-info.c=   | strict SMF parser: validation and statistics          |
+
+Daggerfall Unity does not convert HMI at run time: it ships MIDI files converted offline.  Those files are not used here; the converter is written from the format descriptions below and checked structurally against every record.
+
+* Song names
+
+DFU's =SongFiles= enumeration (=Assets/Scripts/SongFiles.cs=, MIT) names every song ="song_"= followed by the lower-cased record name without =.HMI=: =D1.HMI= is =song_d1=, =FDAY___D.HMI= is =song_fday___d=.  Quest scripts use these names.  All 131 records match an enumeration value; DFU's =song_5strong= has no record.  =lf_midi_bsa_find_song()= accepts the song name, the bare stem or the record name, ignoring case.  Most songs come in a General MIDI version and an =FM= version for OPL synthesizers (=02.HMI= / =02FM.HMI=).
+
+* HMI layout
+
+All multi-byte header values are little-endian.
+
+** Song header
+
+| Offset  | Type    | Field                                                  |
+|---------+---------+--------------------------------------------------------|
+| =0x000= | char[18] | ="HMI-MIDISONG061595"= (any ="HMI-MIDISONG"= accepted) |
+| =0x0D4= | u16     | timebase: ticks per second (120 in every song)          |
+| =0x0E4= | u16     | track count (1..128 accepted)                          |
+| =0x172= | u32[n]  | offset of each track from the start of the song        |
+
+The rest of the header (a branch table, a value of 480 at =0x0D2= and others) is not needed for playback and is not interpreted.
+
+** Track
+
+| Offset | Type     | Field                                                              |
+|--------+----------+--------------------------------------------------------------------|
+|   0x00 | char[13] | ="HMI-MIDITRACK"=                                                  |
+|   0x57 | u32      | track header length (181..190 in Daggerfall); events start here    |
+
+Events run from =offset + header length= to the next track (tracks are stored in order).  The last track is followed by a 16-byte trailer, which the parser never reaches because every track ends with an end-of-track event.
+
+** Events
+
+Every event is a delta time (an SMF variable-length quantity: 7 bits per byte, most significant group first, bit 7 set on all but the last byte) followed by an MIDI-style event.  Running status works as in SMF.
+
+| Status          | Data                                    | Notes                                                  |
+|-----------------+-----------------------------------------+--------------------------------------------------------|
+| =0x8n=          | key, velocity                           | note-off (rare)                                        |
+| =0x9n=          | key, velocity, *duration*               | velocity > 0: followed by the note length in ticks as a variable-length quantity; there is no paired note-off.  Velocity 0 is read as a plain note-off without duration (it never occurs in Daggerfall, so this is an assumption). |
+| =0xAn=, =0xBn=, =0xEn= | two data bytes                   | as MIDI                                                |
+| =0xCn=, =0xDn= | one data byte                            | as MIDI                                                |
+| =0xFF= type len data | meta event                          | only end of track (=FF 2F 00=) occurs                  |
+| =0xF0=, =0xF7= len data | system exclusive                 | not used by Daggerfall                                 |
+| =0xFE= sub ...  | SOS driver event                        | =0x10=: 2 bytes, a length byte =n=, then =n + 4= bytes; =0x15=: 6 bytes; others (=0x12=, =0x13=, =0x14=): 2 bytes |
+
+Driver events seen in =MIDI.BSA=: =0x10= (1290, branch data), =0x14= loop start (132), =0x15= loop end (130), =0x12= and =0x13= (one each).  Controllers 105 and 119 also appear; controllers 102..119 are undefined in General MIDI and are SOS driver commands.
+
+* Conversion to SMF
+
+=lf_hmi_file_to_smf()= writes a format 1 file with division =LF_HMI_SMF_DIVISION= (60):
+
+- Track 0 (conductor): a tempo of =60 × 10⁶ / ticks per second= µs per quarter note, so one SMF tick is one HMI tick and event times copy unchanged (500000 µs, 120 BPM, for Daggerfall's 120 ticks per second).  Marker meta events =loopStart= and =loopEnd= (=LF_HMI_LOOP_*_MARKER=, the convention libADLMIDI and other players follow) mark the earliest loop start and the latest loop end.
+- Tracks 1..n: one per HMI track.  A note becomes a note-on and a note-off (velocity 64) =duration= ticks later.  Controllers 102..119 and every =0xFE= event are dropped.  Other channel messages, meta and sysex events are copied.
+- Events are ordered by time; at equal times note-offs come first (so a re-struck key is not cut), except the note-off of a zero-length note, which follows its note-on.
+- Each track's end of track sits at the later of the HMI end of track and its last note-off.  No running status is written.
+
+* SMF validation (=LfSmfInfo=)
+
+=lf_smf_info_new_from_bytes()= parses an SMF strictly: a 6-byte =MThd=, a valid format/track combination, PPQ division (SMPTE is rejected), exactly the announced =MTrk= chunks and nothing after them, no data byte without status, no system real-time bytes, a 3-byte non-zero tempo, and an end-of-track event that is the last event of its chunk.  It reports notes per channel and per (channel, program), notes still sounding at the end of their track, markers, the length in ticks and the duration through the tempo map.
+
+* Real data
+
+=make test-arena2= (=/arena2/media/midi=) converts all 131 songs and re-parses each result.  For every song: the SMF parses, has the HMI track count plus one tracks, keeps every note (104827 in total), leaves no note hanging, has the HMI length and duration, lasts over 5 seconds, and carries exactly one =loopStart= and one =loopEnd= marker (all 131 songs loop).  Notes per channel over the whole archive:
+
+| Channel | Notes | Channel | Notes |
+|---------+-------+---------+-------|
+|       1 | 13444 |       9 |  6484 |
+|       2 | 12818 |      10 (drums) | 15279 |
+|       3 | 15214 |      11 |   149 |
+|       4 | 10947 |      12 |   317 |
+|       5 |  8345 |      13 |   104 |
+|       6 |  5801 |      14 |   104 |
+|       7 |  7422 |      15 |    84 |
+|       8 |  8152 |      16 |   163 |
+
+* API
+
+| Function                                         | Purpose                                         |
+|--------------------------------------------------+-------------------------------------------------|
+| =lf_midi_bsa_new_from_bytes/_file()=             | open MIDI.BSA                                   |
+| =lf_midi_bsa_get_count()=, =_get_record_name()=  | records                                         |
+| =lf_midi_bsa_get_song_name(index)=               | DFU name (="song_d1"=)                          |
+| =lf_midi_bsa_find_song(name)=                    | index or -1                                     |
+| =lf_midi_bsa_get_hmi(index, err)=                | parsed =LfHmiFile=                              |
+| =lf_midi_bsa_get_smf(index, err)=                | converted SMF                                   |
+| =lf_hmi_file_new_from_bytes/_file()=             | parse and validate an HMI song                  |
+| =lf_hmi_file_get_ticks_per_second()=             | timebase                                        |
+| =lf_hmi_file_get_track_count()=, =_get_track_event_count()= | structure                            |
+| =lf_hmi_file_get_note_count()=, =_get_length()=, =_get_duration()= | content                       |
+| =lf_hmi_file_get_loop_start()=, =_get_loop_end()= | loop ticks or -1                               |
+| =lf_hmi_file_to_smf()=, =lf_hmi_to_smf(bytes, err)= | conversion                                   |
+| =lf_smf_info_new_from_bytes(smf, err)=           | strict SMF parse                                |
+| =lf_smf_info_get_note_count(channel)=, =_get_program_note_count(channel, program)= | statistics |
+| =lf_smf_info_get_hanging_note_count()=, =_get_marker_count(text)= | checks                         |
+| =lf_smf_info_get_length()=, =_get_duration()=, =_get_initial_tempo()= | timing                     |
+
+Malformed input is =LF_ERROR_INVALID_DATA= naming the track and offset: a wrong signature, a zero timebase, a track count of 0 or over 128, track offsets out of order or range, a missing ="HMI-MIDITRACK"= header or a header length out of range, a delta or duration longer than four bytes, a data byte without running status, a status byte inside a channel message, an unsupported status (=0xF1=..=0xFD= except =0xFE=), a truncated event, or a track without end of track.
+
+* Sources
+
+- Standard MIDI Files 1.0, The MIDI Association (SMF layout, variable-length quantities, meta events).
+- WildMIDI, =src/f_hmi.c= (LGPL-3.0): its HMI loader documents the song and track signatures, the timebase byte at =0xD4=, the track count at =0xE4=, the track table at =0x172=, the track header length at =+0x57=, note durations and the =0xFE= event lengths.  Used as a description only; no code was copied.
+- ModdingWiki, "HMP Format": the sibling SOS format (=HMIMIDIP=, used by Descent), for the shared event conventions.
+- Every layout fact above was re-checked against all 131 records of =MIDI.BSA= (event grammar, track ends, loop events, controller usage) before the converter was written.
+
+Open questions: the meaning of the remaining song header fields, of controller 105 (set to 1 at the start of each track and 0 at its end) and of driver events =0x12= / =0x13=.  None affects General MIDI playback.
+
+* lf-dump
+
+#+begin_src sh
+lf-dump midi ARENA2/MIDI.BSA                    # every song: tracks, notes, seconds, loop
+lf-dump midi ARENA2/MIDI.BSA --record 3         # notes per channel and program
+lf-dump midi ARENA2/MIDI.BSA --out ~/music/df   # song_*.mid for listening
+lf-dump midi SOMESONG.HMI --out /tmp/song       # a single HMI file
+#+end_src
+
+Each listing row is converted and re-parsed with =LfSmfInfo=; a song whose output would not parse, or that leaves notes hanging, is flagged.  Never export into the repository.
