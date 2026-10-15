@@ -202,7 +202,8 @@ lf_container_save_state(LfContainer *self);
 
 /**
  * lf_container_new_from_state:
- * @templates: the item templates
+ * @templates: (nullable): the item templates; %NULL restores only
+ *   containers without items (a session without FALL.EXE)
  * @state: a state from lf_container_save_state()
  * @error: return location for a #GError
  *

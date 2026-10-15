@@ -4,14 +4,36 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M3 contract (U3.0): the type exists and the parts other units build on are real.
- * Functions marked "M3 contract stub" are U3.4's to implement; see
- * docs/design/m3-contract.org.
+ * U3.4 (items).  The registry (constructor, accessors, add, translate,
+ * signals) is the M3 contract's (U3.0); U3.4 adds following the world,
+ * treasure piles, corpses, drops, picking, taking, state and drawing.
+ * Treasure placement ports Daggerfall Unity's RDBLayout.
+ * AddRandomTreasure / AssignFixedTreasure, corpses EnemyDeath and
+ * GameObjectHelper.CreateLootableCorpseMarker, drops
+ * GameObjectHelper.CreateDroppedLootContainer (MIT, Copyright (c)
+ * 2009-2023 Daggerfall Workshop).  See docs/items/loot.org and
+ * docs/items/containers.org.
+ *
+ * Space records: the containers of the active space are live objects
+ * in `containers`; leaving a space moves them (all kinds) into
+ * `spaces[key]`, entering takes them back.  A treasure pile that was
+ * emptied is removed and its load id goes into `removed[key]`, so the
+ * marker never spawns it again.  First visits create the piles of the
+ * scene's treasure spawns and roll their contents once.
  */
 
 #include "librefall.h"
+#include "items/lf-items-private.h"
 
+#include <libregnum.h>
 #include <math.h>
+#include <string.h>
+
+/* pick boxes around a container's bottom centre, in metres */
+#define PILE_HALF_WIDTH   (0.45f)
+#define PILE_HEIGHT       (0.9f)
+#define CORPSE_HALF_WIDTH (0.7f)
+#define CORPSE_HEIGHT     (0.7f)
 
 struct _LfLootSystem {
 	GObject              parent_instance;
@@ -23,6 +45,17 @@ struct _LfLootSystem {
 	LfRandom            *random;      /* owned */
 	LfPlayer            *player;      /* owned, nullable */
 	GPtrArray           *containers;  /* LfContainer (owned), active space */
+
+	gchar               *active_key;  /* nullable before the first space */
+	GHashTable          *spaces;      /* key -> GPtrArray of LfContainer */
+	GHashTable          *removed;     /* key -> GArray of guint64 */
+	guint64              next_drop;   /* counter below DROP_LOAD_ID_BASE */
+	gulong               space_handler;
+
+	/* presentation */
+	LrgBillboardBatch   *batch;       /* owned, nullable */
+	GHashTable          *materials;   /* (archive << 8 | record) -> material + 1 */
+	gboolean             dirty;
 };
 
 G_DEFINE_FINAL_TYPE(LfLootSystem, lf_loot_system, G_TYPE_OBJECT)
@@ -41,21 +74,34 @@ lf_loot_system_dispose(GObject *object)
 	LfLootSystem *self;
 
 	self = LF_LOOT_SYSTEM(object);
+	if (self->world != NULL && self->space_handler != 0)
+		g_signal_handler_disconnect(self->world, self->space_handler);
+	self->space_handler = 0;
 	if (self->containers != NULL)
 		g_ptr_array_set_size(self->containers, 0);
+	if (self->spaces != NULL)
+		g_hash_table_remove_all(self->spaces);
 	g_clear_weak_pointer(&self->world);
 	g_clear_object(&self->templates);
 	g_clear_object(&self->generator);
 	g_clear_object(&self->random);
 	g_clear_object(&self->player);
 	g_clear_object(&self->hooks);
+	g_clear_object(&self->batch);
 	G_OBJECT_CLASS(lf_loot_system_parent_class)->dispose(object);
 }
 
 static void
 lf_loot_system_finalize(GObject *object)
 {
-	g_ptr_array_unref(LF_LOOT_SYSTEM(object)->containers);
+	LfLootSystem *self;
+
+	self = LF_LOOT_SYSTEM(object);
+	g_ptr_array_unref(self->containers);
+	g_hash_table_unref(self->spaces);
+	g_hash_table_unref(self->removed);
+	g_hash_table_unref(self->materials);
+	g_free(self->active_key);
 	G_OBJECT_CLASS(lf_loot_system_parent_class)->finalize(object);
 }
 
@@ -86,9 +132,61 @@ static void
 lf_loot_system_init(LfLootSystem *self)
 {
 	self->containers = g_ptr_array_new_with_free_func(g_object_unref);
+	self->spaces = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                     (GDestroyNotify)g_ptr_array_unref);
+	self->removed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                      (GDestroyNotify)g_array_unref);
+	self->materials = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->dirty = TRUE;
 }
 
-/* implemented by the contract (the session owns one); U3.4 follows the world */
+/* =========================================================================
+ * Following the world
+ * ========================================================================= */
+
+/*
+ * on_space_changed:
+ * The world finished a transition: hand its key, the scene's spawns and
+ * the location's dungeon type to lf_loot_system_enter_space().
+ */
+static void
+on_space_changed(
+	LfWorld  *world,
+	LfSpace   space,
+	LfSpace   previous,
+	gpointer  user_data
+){
+	g_autofree gchar *key = NULL;
+	g_autoptr(GArray) spawns = NULL;
+	LfLocation *location;
+	LfScene *scene;
+	gint dungeon_type;
+	guint count;
+	guint i;
+
+	(void)previous;
+	key = lf_world_get_space_key(world);
+	spawns = g_array_new(FALSE, FALSE, sizeof(LfSceneSpawn));
+	scene = lf_world_get_scene(world);
+	if (scene != NULL) {
+		count = lf_scene_get_spawn_count(scene);
+		for (i = 0; i < count; i++) {
+			const LfSceneSpawn *spawn;
+
+			spawn = lf_scene_get_spawn(scene, i);
+			if (spawn != NULL)
+				g_array_append_val(spawns, *spawn);
+		}
+	}
+	dungeon_type = -1;
+	location = lf_world_get_location(world);
+	if (space == LF_SPACE_DUNGEON && location != NULL)
+		dungeon_type = (gint)lf_location_get_summary(location)->dungeon_type;
+
+	lf_loot_system_enter_space(LF_LOOT_SYSTEM(user_data), key,
+	                           (const LfSceneSpawn *)(gpointer)spawns->data, spawns->len, dungeon_type);
+}
+
 LfLootSystem *
 lf_loot_system_new(
 	LfHookBus           *hooks,
@@ -112,8 +210,11 @@ lf_loot_system_new(
 		self->templates = (LfItemTemplateTable *)g_object_ref(templates);
 	if (generator != NULL)
 		self->generator = (LfLootGenerator *)g_object_ref(generator);
-	if (world != NULL)
+	if (world != NULL) {
 		g_set_weak_pointer(&self->world, world);
+		self->space_handler = g_signal_connect(world, "space-changed",
+		                                       G_CALLBACK(on_space_changed), self);
+	}
 	return self;
 }
 
@@ -176,6 +277,7 @@ lf_loot_system_add(
 	g_return_if_fail(LF_IS_CONTAINER(container));
 
 	g_ptr_array_add(self->containers, g_object_ref(container));
+	self->dirty = TRUE;
 	g_signal_emit(self, signals[SIGNAL_CONTAINER_ADDED], 0, container);
 }
 
@@ -201,33 +303,359 @@ lf_loot_system_translate(
 		position[2] += offset[2];
 		lf_container_set_position(container, position);
 	}
+	self->dirty = TRUE;
 }
 
-/* M3 contract stub: U3.4 implements it */
+/* the player's level (1 without a player) */
+static gint
+player_level(LfLootSystem *self)
+{
+	if (self->player == NULL)
+		return 1;
+	return MAX(lf_entity_get_level(LF_ENTITY(self->player)), 1);
+}
+
+/* loot follows the player's gender before every roll */
+static void
+sync_gender(LfLootSystem *self)
+{
+	if (self->generator != NULL && self->player != NULL)
+		lf_loot_generator_set_player_gender(self->generator,
+		                                    lf_entity_get_gender(LF_ENTITY(self->player)));
+}
+
+/* removes every active container, reporting each */
+static void
+drop_active(LfLootSystem *self)
+{
+	g_autoptr(GPtrArray) old = NULL;
+	guint i;
+
+	old = self->containers;
+	self->containers = g_ptr_array_new_with_free_func(g_object_unref);
+	for (i = 0; i < old->len; i++)
+		g_signal_emit(self, signals[SIGNAL_CONTAINER_REMOVED], 0, g_ptr_array_index(old, i));
+	self->dirty = TRUE;
+}
+
+/* the removed-pile list of @key, created on demand */
+static GArray *
+removed_for(
+	LfLootSystem *self,
+	const gchar  *key
+){
+	GArray *list;
+
+	list = (GArray *)g_hash_table_lookup(self->removed, key);
+	if (list == NULL) {
+		list = g_array_new(FALSE, FALSE, sizeof(guint64));
+		g_hash_table_insert(self->removed, g_strdup(key), list);
+	}
+	return list;
+}
+
+/* TRUE when @load_id was emptied and removed in @key */
+static gboolean
+was_removed(
+	LfLootSystem *self,
+	const gchar  *key,
+	guint64       load_id
+){
+	GArray *list;
+	guint i;
+
+	list = (GArray *)g_hash_table_lookup(self->removed, key);
+	for (i = 0; list != NULL && i < list->len; i++)
+		if (g_array_index(list, guint64, i) == load_id)
+			return TRUE;
+	return FALSE;
+}
+
+/*
+ * place_treasure:
+ * One pile at a treasure spawn (DFU AddRandomTreasure): random piles
+ * draw an icon from the treasure icons, fixed piles keep their own
+ * TEXTURE.216 record; both roll the dungeon's treasure.
+ */
+static void
+place_treasure(
+	LfLootSystem       *self,
+	const LfSceneSpawn *spawn,
+	gint                dungeon_type
+){
+	g_autoptr(LfContainer) pile = NULL;
+	gint archive;
+	gint record;
+
+	pile = lf_container_new(LF_CONTAINER_KIND_RANDOM_TREASURE, spawn->load_id, spawn->position);
+	archive = 216;
+	record = 0;
+	if (spawn->kind == LF_SPAWN_KIND_FIXED_TREASURE) {
+		archive = spawn->texture_archive;
+		record = spawn->texture_record;
+	} else if (self->generator != NULL) {
+		lf_loot_generator_pick_treasure_icon(self->generator, self->random, &archive, &record);
+	}
+	lf_container_set_texture(pile, archive, record);
+
+	if (self->generator != NULL) {
+		sync_gender(self);
+		lf_loot_generator_generate_treasure(self->generator, dungeon_type, player_level(self),
+		                                    self->random, lf_container_get_items(pile));
+	}
+	lf_container_set_generated(pile, TRUE);
+	lf_loot_system_add(self, pile);
+}
+
+/* takes @key's remembered containers out of the records (transfer full), or NULL */
+static GPtrArray *
+take_space(
+	LfLootSystem *self,
+	const gchar  *key
+){
+	gpointer stolen_key;
+	gpointer stored;
+
+	if (!g_hash_table_steal_extended(self->spaces, key, &stolen_key, &stored))
+		return NULL;
+	g_free(stolen_key);
+	return (GPtrArray *)stored;
+}
+
+/*
+ * lf_loot_system_enter_space:
+ * Stores the active containers under the old key, then brings back the
+ * new key's containers or, on a first visit, creates its piles.
+ */
+void
+lf_loot_system_enter_space(
+	LfLootSystem       *self,
+	const gchar        *key,
+	const LfSceneSpawn *spawns,
+	guint               n_spawns,
+	gint                dungeon_type
+){
+	GPtrArray *stored;
+	guint i;
+
+	g_return_if_fail(LF_IS_LOOT_SYSTEM(self));
+	g_return_if_fail(key != NULL);
+	g_return_if_fail(spawns != NULL || n_spawns == 0);
+
+	/* --- remember what the space left holds --- */
+	if (self->active_key != NULL) {
+		GPtrArray *keep;
+
+		keep = g_ptr_array_new_with_free_func(g_object_unref);
+		for (i = 0; i < self->containers->len; i++)
+			g_ptr_array_add(keep, g_object_ref(g_ptr_array_index(self->containers, i)));
+		g_hash_table_replace(self->spaces, g_strdup(self->active_key), keep);
+	}
+	drop_active(self);
+	g_free(self->active_key);
+	self->active_key = g_strdup(key);
+
+	/* --- a known space comes back as it was left --- */
+	stored = take_space(self, key);
+	if (stored != NULL) {
+		for (i = 0; i < stored->len; i++)
+			lf_loot_system_add(self, (LfContainer *)g_ptr_array_index(stored, i));
+		g_ptr_array_unref(stored);
+		return;
+	}
+
+	/* --- first visit: the scene's treasure piles --- */
+	for (i = 0; i < n_spawns; i++) {
+		if (spawns[i].kind != LF_SPAWN_KIND_RANDOM_TREASURE &&
+		    spawns[i].kind != LF_SPAWN_KIND_FIXED_TREASURE)
+			continue;
+		if (was_removed(self, key, spawns[i].load_id))
+			continue;
+		place_treasure(self, &spawns[i], dungeon_type);
+	}
+}
+
+const gchar *
+lf_loot_system_get_space_key(LfLootSystem *self)
+{
+	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), NULL);
+
+	return self->active_key;
+}
+
+/* =========================================================================
+ * Corpses and drops
+ * ========================================================================= */
+
+/*
+ * lf_loot_system_add_corpse:
+ * DFU EnemyDeath + CreateLootableCorpseMarker: the corpse keeps the
+ * enemy's load id and name, its loot is rolled now, then what the enemy
+ * carried (equipment and gold) moves in.  The enemy's billboard draws
+ * the corpse, so the container has no texture of its own.
+ */
 LfContainer *
 lf_loot_system_add_corpse(
 	LfLootSystem *self,
 	LfEnemy      *enemy
 ){
+	g_autoptr(LfContainer) corpse = NULL;
+	LfItemCollection *items;
+	LfEntity *entity;
+	gfloat position[3];
+	gint gold;
+
 	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), NULL);
-	(void)enemy;
-	return NULL;
+	g_return_val_if_fail(LF_IS_ENEMY(enemy), NULL);
+
+	if (lf_enemy_get_corpse(enemy) != NULL)
+		return lf_enemy_get_corpse(enemy);
+
+	entity = LF_ENTITY(enemy);
+	lf_entity_get_position(entity, position);
+	corpse = lf_container_new(LF_CONTAINER_KIND_CORPSE, lf_entity_get_load_id(entity), position);
+	lf_container_set_name(corpse, lf_entity_get_name(entity));
+	lf_container_set_texture(corpse, -1, 0);
+	lf_container_set_entity(corpse, entity);
+	items = lf_container_get_items(corpse);
+
+	/* --- loot table, map (and equipment when it had none) --- */
+	if (self->generator != NULL) {
+		sync_gender(self);
+		lf_loot_generator_generate_for_enemy(self->generator, enemy, player_level(self),
+		                                     self->random, items);
+	}
+
+	/* --- what it carried --- */
+	lf_equip_table_clear(lf_entity_get_equipment(entity));
+	lf_item_collection_transfer_all(lf_entity_get_items(entity), items);
+	gold = lf_entity_get_gold(entity);
+	if (gold > 0 && self->templates != NULL) {
+		g_autoptr(LfItem) coins = NULL;
+
+		coins = lf_item_new_gold(self->templates, gold);
+		if (coins != NULL) {
+			lf_item_collection_add(items, coins);
+			lf_entity_set_gold(entity, 0);
+		}
+	}
+	lf_container_set_generated(corpse, TRUE);
+
+	lf_enemy_set_corpse(enemy, corpse);
+	lf_loot_system_add(self, corpse);
+	return corpse;
 }
 
-/* M3 contract stub: U3.4 implements it */
+/* emits inventory-changed for the player */
+static void
+emit_inventory_changed(
+	LfLootSystem *self,
+	const gchar  *reason,
+	LfItem       *item
+){
+	g_autoptr(LfHookEvent) event = NULL;
+
+	event = lf_hook_event_new(LF_HOOK_INVENTORY_CHANGED);
+	lf_hook_event_set_subject(event, G_OBJECT(self->player));
+	lf_hook_event_set_int(event, "load-id", (gint64)lf_entity_get_load_id(LF_ENTITY(self->player)));
+	lf_hook_event_set_string(event, "reason", reason);
+	if (item != NULL)
+		lf_hook_event_set_int(event, "uid", (gint64)lf_item_get_uid(item));
+	lf_hook_bus_emit(self->hooks, event);
+}
+
+/*
+ * lf_loot_system_drop:
+ * DFU CreateDroppedLootContainer: a new pile at @position (random
+ * treasure icon) holding @item, which leaves the player's hands first.
+ */
 LfContainer *
 lf_loot_system_drop(
 	LfLootSystem *self,
 	LfItem       *item,
 	const gfloat *position
 ){
+	g_autoptr(LfContainer) pile = NULL;
+	g_autoptr(LfItem) held = NULL;
+	LfItemCollection *inventory;
+	gint archive;
+	gint record;
+
 	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), NULL);
-	(void)item;
-	(void)position;
-	return NULL;
+	g_return_val_if_fail(LF_IS_ITEM(item), NULL);
+	g_return_val_if_fail(position != NULL, NULL);
+
+	if (self->player == NULL)
+		return NULL;
+	inventory = lf_entity_get_items(LF_ENTITY(self->player));
+	if (!lf_item_collection_contains(inventory, item))
+		return NULL;
+
+	held = (LfItem *)g_object_ref(item);
+	lf_equip_table_unequip(lf_entity_get_equipment(LF_ENTITY(self->player)), item);
+
+	self->next_drop++;
+	pile = lf_container_new(LF_CONTAINER_KIND_DROPPED_LOOT,
+	                        LF_LOOT_SYSTEM_DROP_LOAD_ID_BASE + self->next_drop, position);
+	archive = 216;
+	record = 0;
+	if (self->generator != NULL)
+		lf_loot_generator_pick_treasure_icon(self->generator, self->random, &archive, &record);
+	lf_container_set_texture(pile, archive, record);
+	lf_container_set_generated(pile, TRUE);
+	if (!lf_item_collection_transfer(inventory, item, lf_container_get_items(pile)))
+		return NULL;
+
+	lf_loot_system_add(self, pile);
+	emit_inventory_changed(self, "drop", held);
+	return pile;
 }
 
-/* M3 contract stub: U3.4 implements it */
+/* ray against an axis-aligned box; the entry distance or -1 */
+static gfloat
+ray_box(
+	const gfloat *origin,
+	const gfloat *direction,
+	const gfloat *lo,
+	const gfloat *hi
+){
+	gfloat t_near;
+	gfloat t_far;
+	gint axis;
+
+	t_near = -G_MAXFLOAT;
+	t_far = G_MAXFLOAT;
+	for (axis = 0; axis < 3; axis++) {
+		gfloat t1;
+		gfloat t2;
+
+		if (fabsf(direction[axis]) < 1e-8f) {
+			if (origin[axis] < lo[axis] || origin[axis] > hi[axis])
+				return -1.0f;
+			continue;
+		}
+		t1 = (lo[axis] - origin[axis]) / direction[axis];
+		t2 = (hi[axis] - origin[axis]) / direction[axis];
+		if (t1 > t2) {
+			gfloat swap;
+
+			swap = t1;
+			t1 = t2;
+			t2 = swap;
+		}
+		t_near = MAX(t_near, t1);
+		t_far = MIN(t_far, t2);
+		if (t_near > t_far || t_far < 0.0f)
+			return -1.0f;
+	}
+	return MAX(t_near, 0.0f);
+}
+
+/*
+ * lf_loot_system_pick:
+ * Containers are boxes standing on their bottom centre (corpses wider
+ * and lower); the nearest one the ray enters within @max_distance.
+ */
 LfContainer *
 lf_loot_system_pick(
 	LfLootSystem *self,
@@ -236,84 +664,514 @@ lf_loot_system_pick(
 	gfloat        max_distance,
 	gfloat       *out_distance
 ){
+	LfContainer *best;
+	gfloat best_t;
+	guint i;
+
 	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), NULL);
-	(void)origin;
-	(void)direction;
-	(void)max_distance;
-	(void)out_distance;
-	return NULL;
+	g_return_val_if_fail(origin != NULL, NULL);
+	g_return_val_if_fail(direction != NULL, NULL);
+
+	best = NULL;
+	best_t = max_distance;
+	for (i = 0; i < self->containers->len; i++) {
+		LfContainer *container;
+		gfloat position[3];
+		gfloat lo[3];
+		gfloat hi[3];
+		gfloat half;
+		gfloat height;
+		gfloat t;
+
+		container = (LfContainer *)g_ptr_array_index(self->containers, i);
+		lf_container_get_position(container, position);
+		if (lf_container_get_kind(container) == LF_CONTAINER_KIND_CORPSE) {
+			half = CORPSE_HALF_WIDTH;
+			height = CORPSE_HEIGHT;
+		} else {
+			half = PILE_HALF_WIDTH;
+			height = PILE_HEIGHT;
+		}
+		lo[0] = position[0] - half;
+		lo[1] = position[1];
+		lo[2] = position[2] - half;
+		hi[0] = position[0] + half;
+		hi[1] = position[1] + height;
+		hi[2] = position[2] + half;
+		t = ray_box(origin, direction, lo, hi);
+		if (t >= 0.0f && t <= best_t) {
+			best = container;
+			best_t = t;
+		}
+	}
+	if (best != NULL && out_distance != NULL)
+		*out_distance = best_t;
+	return best;
 }
 
-/* M3 contract stub: U3.4 implements it */
+/* removes @container from the active space; emptied treasure stays gone */
+static void
+remove_container(
+	LfLootSystem *self,
+	LfContainer  *container
+){
+	g_autoptr(LfContainer) held = NULL;
+	GArray *list;
+	guint64 load_id;
+
+	held = (LfContainer *)g_object_ref(container);
+	if (!g_ptr_array_remove(self->containers, container))
+		return;
+	if (lf_container_get_kind(container) == LF_CONTAINER_KIND_RANDOM_TREASURE &&
+	    self->active_key != NULL) {
+		list = removed_for(self, self->active_key);
+		load_id = lf_container_get_load_id(container);
+		g_array_append_val(list, load_id);
+	}
+	self->dirty = TRUE;
+	g_signal_emit(self, signals[SIGNAL_CONTAINER_REMOVED], 0, held);
+}
+
+/*
+ * lf_loot_system_take:
+ * Gold pieces become the player's gold (DFU adds picked-up gold to
+ * GoldPieces); anything else moves into the inventory, merging into a
+ * stack there.  Then item-picked-up and inventory-changed fire, and an
+ * emptied pile or drop disappears.
+ */
 gboolean
 lf_loot_system_take(
 	LfLootSystem *self,
 	LfContainer  *container,
 	LfItem       *item
 ){
+	g_autoptr(LfItem) held = NULL;
+	g_autoptr(LfHookEvent) event = NULL;
+	g_autofree gchar *name = NULL;
+	LfItemCollection *source;
+	LfEntity *player;
+	gint count;
+
 	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), FALSE);
-	(void)container;
-	(void)item;
-	return FALSE;
+	g_return_val_if_fail(LF_IS_CONTAINER(container), FALSE);
+	g_return_val_if_fail(LF_IS_ITEM(item), FALSE);
+
+	if (self->player == NULL)
+		return FALSE;
+	source = lf_container_get_items(container);
+	if (!lf_item_collection_contains(source, item))
+		return FALSE;
+
+	player = LF_ENTITY(self->player);
+	held = (LfItem *)g_object_ref(item);
+	count = lf_item_get_stack_count(item);
+	name = lf_item_get_name(item);
+
+	/* --- move it --- */
+	if (lf_item_get_group(item) == LF_ITEM_GROUP_CURRENCY &&
+	    lf_item_get_template_index(item) == LF_ITEM_TEMPLATE_GOLD) {
+		lf_item_collection_remove(source, item);
+		lf_entity_set_gold(player, lf_entity_get_gold(player) + count);
+	} else if (!lf_item_collection_transfer(source, item, lf_entity_get_items(player))) {
+		return FALSE;
+	}
+
+	/* --- tell scripts --- */
+	event = lf_hook_event_new(LF_HOOK_ITEM_PICKED_UP);
+	lf_hook_event_set_subject(event, G_OBJECT(held));
+	lf_hook_event_set_int(event, "uid", (gint64)lf_item_get_uid(held));
+	lf_hook_event_set_int(event, "template", lf_item_get_template_index(held));
+	lf_hook_event_set_string(event, "group", lf_enum_to_nick(LF_TYPE_ITEM_GROUP,
+	                                                         (gint)lf_item_get_group(held)));
+	lf_hook_event_set_int(event, "group-index", lf_item_get_group_index(held));
+	lf_hook_event_set_string(event, "name", name);
+	lf_hook_event_set_int(event, "count", count);
+	lf_hook_event_set_int(event, "container-load-id", (gint64)lf_container_get_load_id(container));
+	lf_hook_bus_emit(self->hooks, event);
+	emit_inventory_changed(self, "take", held);
+
+	/* --- empty piles and drops vanish; corpses stay --- */
+	if (lf_item_collection_get_count(source) == 0 &&
+	    lf_container_get_kind(container) != LF_CONTAINER_KIND_CORPSE)
+		remove_container(self, container);
+	return TRUE;
 }
 
-/* M3 contract stub: U3.4 implements it */
 guint
 lf_loot_system_take_all(
 	LfLootSystem *self,
 	LfContainer  *container
 ){
+	g_autoptr(LfContainer) held = NULL;
+	g_autoptr(GPtrArray) items = NULL;
+	LfItemCollection *source;
+	guint taken;
+	guint i;
+
 	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), 0);
-	(void)container;
-	return 0;
+	g_return_val_if_fail(LF_IS_CONTAINER(container), 0);
+
+	if (self->player == NULL)
+		return 0;
+
+	/* the container may be removed when it empties: keep it alive */
+	held = (LfContainer *)g_object_ref(container);
+	source = lf_container_get_items(container);
+	items = g_ptr_array_new_with_free_func(g_object_unref);
+	for (i = 0; i < lf_item_collection_get_count(source); i++)
+		g_ptr_array_add(items, g_object_ref(lf_item_collection_get_item(source, i)));
+
+	taken = 0;
+	for (i = 0; i < items->len; i++)
+		if (lf_loot_system_take(self, container, (LfItem *)g_ptr_array_index(items, i)))
+			taken++;
+	return taken;
 }
 
-/* M3 contract stub: U3.4 implements it */
 void
 lf_loot_system_clear(LfLootSystem *self)
 {
 	g_return_if_fail(LF_IS_LOOT_SYSTEM(self));
+
+	drop_active(self);
+	g_hash_table_remove_all(self->spaces);
+	g_hash_table_remove_all(self->removed);
+	g_clear_pointer(&self->active_key, g_free);
+	self->next_drop = 0;
 }
 
-/* M3 contract stub: U3.4 implements it */
+/* =========================================================================
+ * State
+ * ========================================================================= */
+
+/* `av` of the states of @containers */
+static GVariant *
+containers_state(GPtrArray *containers)
+{
+	GVariantBuilder builder;
+	guint i;
+
+	g_variant_builder_init(&builder, G_VARIANT_TYPE("av"));
+	for (i = 0; i < containers->len; i++) {
+		g_autoptr(GVariant) state = NULL;
+
+		state = lf_container_save_state((LfContainer *)g_ptr_array_index(containers, i));
+		g_variant_builder_add(&builder, "v", state);
+	}
+	return g_variant_builder_end(&builder);
+}
+
+/* g_ptr_array_sort comparator for key strings */
+static gint
+compare_keys(
+	gconstpointer a,
+	gconstpointer b
+){
+	return g_strcmp0(*(const gchar * const *)a, *(const gchar * const *)b);
+}
+
+/*
+ * lf_loot_system_save_state:
+ * Keys are written sorted so equal records give equal states (saves
+ * diff cleanly and tests can compare).
+ */
 GVariant *
 lf_loot_system_save_state(LfLootSystem *self)
 {
-	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), g_variant_ref_sink(g_variant_new("a{sv}", NULL)));
-	return g_variant_ref_sink(g_variant_new("a{sv}", NULL));
+	g_autoptr(GPtrArray) keys = NULL;
+	GVariantBuilder spaces;
+	GVariantBuilder removed;
+	GVariantBuilder builder;
+	GHashTableIter iter;
+	gpointer key;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), NULL);
+
+	/* --- every remembered space plus the active one --- */
+	keys = g_ptr_array_new();
+	g_hash_table_iter_init(&iter, self->spaces);
+	while (g_hash_table_iter_next(&iter, &key, NULL))
+		g_ptr_array_add(keys, key);
+	if (self->active_key != NULL)
+		g_ptr_array_add(keys, self->active_key);
+	g_ptr_array_sort(keys, compare_keys);
+	g_variant_builder_init(&spaces, G_VARIANT_TYPE_VARDICT);
+	for (i = 0; i < keys->len; i++) {
+		const gchar *name;
+		GPtrArray *containers;
+
+		name = (const gchar *)g_ptr_array_index(keys, i);
+		if (self->active_key != NULL && g_strcmp0(name, self->active_key) == 0)
+			containers = self->containers;
+		else
+			containers = (GPtrArray *)g_hash_table_lookup(self->spaces, name);
+		g_variant_builder_add(&spaces, "{sv}", name, containers_state(containers));
+	}
+
+	/* --- emptied piles per space --- */
+	g_ptr_array_set_size(keys, 0);
+	g_hash_table_iter_init(&iter, self->removed);
+	while (g_hash_table_iter_next(&iter, &key, NULL))
+		g_ptr_array_add(keys, key);
+	g_ptr_array_sort(keys, compare_keys);
+	g_variant_builder_init(&removed, G_VARIANT_TYPE_VARDICT);
+	for (i = 0; i < keys->len; i++) {
+		GArray *list;
+
+		list = (GArray *)g_hash_table_lookup(self->removed, g_ptr_array_index(keys, i));
+		g_variant_builder_add(&removed, "{sv}", (const gchar *)g_ptr_array_index(keys, i),
+		                      g_variant_new_fixed_array(G_VARIANT_TYPE_UINT64, list->data,
+		                                                list->len, sizeof(guint64)));
+	}
+
+	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add(&builder, "{sv}", "spaces", g_variant_builder_end(&spaces));
+	g_variant_builder_add(&builder, "{sv}", "removed", g_variant_builder_end(&removed));
+	g_variant_builder_add(&builder, "{sv}", "next-drop-id", g_variant_new_uint64(self->next_drop));
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }
 
-/* M3 contract stub: U3.4 implements it */
+/*
+ * lf_loot_system_restore_state:
+ * Rebuilds every container of every space into temporaries first; only
+ * then are the old records replaced.  The active space is the world's
+ * (or, without a world, the one active before), taken from the restored
+ * records.
+ */
 gboolean
 lf_loot_system_restore_state(
 	LfLootSystem  *self,
 	GVariant      *state,
 	GError       **error
 ){
+	g_autoptr(GVariant) spaces = NULL;
+	g_autoptr(GVariant) removed = NULL;
+	g_autoptr(GHashTable) new_spaces = NULL;
+	g_autoptr(GHashTable) new_removed = NULL;
+	g_autofree gchar *active = NULL;
+	GPtrArray *stored;
+	GVariantIter iter;
+	const gchar *key;
+	GVariant *value;
+	guint64 next_drop;
+	guint i;
+
 	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), FALSE);
-	(void)state;
+	g_return_val_if_fail(state != NULL, FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf_loot_system_restore_state is not implemented yet (M3 unit U3.4)");
-	return FALSE;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "loot state: expected a{sv}, got %s", g_variant_get_type_string(state));
+		return FALSE;
+	}
+	spaces = g_variant_lookup_value(state, "spaces", G_VARIANT_TYPE_VARDICT);
+	removed = g_variant_lookup_value(state, "removed", G_VARIANT_TYPE_VARDICT);
+	if (spaces == NULL || removed == NULL ||
+	    !g_variant_lookup(state, "next-drop-id", "t", &next_drop)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "loot state: spaces, removed or next-drop-id missing");
+		return FALSE;
+	}
+
+	/* --- build everything aside --- */
+	new_spaces = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                   (GDestroyNotify)g_ptr_array_unref);
+	g_variant_iter_init(&iter, spaces);
+	while (g_variant_iter_next(&iter, "{&sv}", &key, &value)) {
+		g_autoptr(GVariant) list = NULL;
+		g_autoptr(GPtrArray) containers = NULL;
+		gsize n;
+		gsize j;
+
+		list = value;
+		if (!g_variant_is_of_type(list, G_VARIANT_TYPE("av"))) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "loot state: space %s is not av", key);
+			return FALSE;
+		}
+		containers = g_ptr_array_new_with_free_func(g_object_unref);
+		n = g_variant_n_children(list);
+		for (j = 0; j < n; j++) {
+			g_autoptr(GVariant) boxed = NULL;
+			g_autoptr(GVariant) record = NULL;
+			LfContainer *container;
+
+			boxed = g_variant_get_child_value(list, j);
+			record = g_variant_get_variant(boxed);
+			container = lf_container_new_from_state(self->templates, record, error);
+			if (container == NULL) {
+				g_prefix_error(error, "loot state: space %s: ", key);
+				return FALSE;
+			}
+			g_ptr_array_add(containers, container);
+		}
+		g_hash_table_insert(new_spaces, g_strdup(key), g_steal_pointer(&containers));
+	}
+
+	new_removed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                    (GDestroyNotify)g_array_unref);
+	g_variant_iter_init(&iter, removed);
+	while (g_variant_iter_next(&iter, "{&sv}", &key, &value)) {
+		g_autoptr(GVariant) list = NULL;
+		const guint64 *ids;
+		GArray *array;
+		gsize n;
+
+		list = value;
+		if (!g_variant_is_of_type(list, G_VARIANT_TYPE("at"))) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "loot state: removed %s is not at", key);
+			return FALSE;
+		}
+		ids = (const guint64 *)g_variant_get_fixed_array(list, &n, sizeof(guint64));
+		array = g_array_sized_new(FALSE, FALSE, sizeof(guint64), (guint)n);
+		g_array_append_vals(array, ids, (guint)n);
+		g_hash_table_insert(new_removed, g_strdup(key), array);
+	}
+
+	/* --- apply --- */
+	drop_active(self);
+	g_hash_table_unref(self->spaces);
+	self->spaces = (GHashTable *)g_steal_pointer(&new_spaces);
+	g_hash_table_unref(self->removed);
+	self->removed = (GHashTable *)g_steal_pointer(&new_removed);
+	self->next_drop = next_drop;
+
+	if (self->world != NULL)
+		active = lf_world_get_space_key(self->world);
+	else
+		active = g_strdup(self->active_key);
+	g_free(self->active_key);
+	self->active_key = (gchar *)g_steal_pointer(&active);
+	if (self->active_key == NULL)
+		return TRUE;
+
+	stored = take_space(self, self->active_key);
+	if (stored != NULL) {
+		for (i = 0; i < stored->len; i++)
+			lf_loot_system_add(self, (LfContainer *)g_ptr_array_index(stored, i));
+		g_ptr_array_unref(stored);
+	}
+	return TRUE;
 }
 
-/* M3 contract stub: U3.4 implements it */
+/* =========================================================================
+ * Presentation
+ * ========================================================================= */
+
+/*
+ * material_for:
+ * The batch material of a TEXTURE archive/record, uploading its first
+ * frame the first time (cut-out, as every billboard).  -1 when the
+ * texture cannot be loaded (logged once per material).
+ */
+static gint
+material_for(
+	LfLootSystem *self,
+	LfAssets     *assets,
+	gint          archive,
+	gint          record
+){
+	g_autoptr(GError) error = NULL;
+	GrlTexture *texture;
+	gpointer stored;
+	guint key;
+	guint material;
+
+	key = ((guint)archive << 8) | ((guint)record & 0xff);
+	stored = g_hash_table_lookup(self->materials, GUINT_TO_POINTER(key));
+	if (stored != NULL)
+		return MAX(GPOINTER_TO_INT(stored) - 1, -1);
+
+	/* ids only need to be unique: failed lookups take one too */
+	material = g_hash_table_size(self->materials);
+	texture = lf_assets_get_texture(assets, (guint)archive, (guint)record, 0, TRUE, &error);
+	if (texture == NULL) {
+		g_warning("loot: TEXTURE.%03d record %d: %s", archive, record, error->message);
+		g_hash_table_insert(self->materials, GUINT_TO_POINTER(key), GINT_TO_POINTER(-1));
+		return -1;
+	}
+	lrg_billboard_batch_set_material_texture(self->batch, material, texture);
+	g_hash_table_insert(self->materials, GUINT_TO_POINTER(key), GINT_TO_POINTER((gint)material + 1));
+	return (gint)material;
+}
+
+/* rebuilds the billboards of every pile and drop (corpses draw themselves) */
+static void
+rebuild_batch(
+	LfLootSystem *self,
+	LfAssets     *assets
+){
+	guint i;
+
+	lrg_billboard_batch_clear(self->batch);
+	for (i = 0; i < self->containers->len; i++) {
+		g_autoptr(GError) error = NULL;
+		LfContainer *container;
+		GrlVector3 position;
+		gfloat feet[3];
+		gfloat width;
+		gfloat height;
+		gint archive;
+		gint record;
+		gint material;
+
+		container = (LfContainer *)g_ptr_array_index(self->containers, i);
+		lf_container_get_texture(container, &archive, &record);
+		if (archive < 0 || lf_container_get_kind(container) == LF_CONTAINER_KIND_CORPSE)
+			continue;
+		material = material_for(self, assets, archive, record);
+		if (material < 0)
+			continue;
+		if (!lf_assets_get_billboard_size(assets, (guint)archive, (guint)record, &width, &height,
+		                                  &error)) {
+			g_debug("loot: no billboard size for %d-%d: %s", archive, record, error->message);
+			continue;
+		}
+		lf_container_get_position(container, feet);
+		position.x = feet[0];
+		position.y = feet[1];
+		position.z = feet[2];
+		lrg_billboard_batch_add(self->batch, (guint)material, &position, width, height);
+	}
+	self->dirty = FALSE;
+}
+
+/* presentation only: piles and drops as camera-facing billboards */
 void
 lf_loot_system_draw(
 	LfLootSystem *self,
 	LfAssets     *assets,
 	const gfloat *eye
 ){
+	GrlVector3 camera;
+
 	g_return_if_fail(LF_IS_LOOT_SYSTEM(self));
-	(void)assets;
-	(void)eye;
+	g_return_if_fail(LF_IS_ASSETS(assets));
+	g_return_if_fail(eye != NULL);
+
+	if (self->batch == NULL) {
+		self->batch = lrg_billboard_batch_new();
+		g_hash_table_remove_all(self->materials);
+		self->dirty = TRUE;
+	}
+	if (self->dirty)
+		rebuild_batch(self, assets);
+	camera.x = eye[0];
+	camera.y = eye[1];
+	camera.z = eye[2];
+	lrg_billboard_batch_draw(self->batch, &camera);
 }
 
-/* M3 contract stub: U3.4 implements it */
+/* presentation only: the batch holds texture references; drop them */
 void
 lf_loot_system_release_gpu(LfLootSystem *self)
 {
 	g_return_if_fail(LF_IS_LOOT_SYSTEM(self));
+
+	g_clear_object(&self->batch);
+	g_hash_table_remove_all(self->materials);
+	self->dirty = TRUE;
 }

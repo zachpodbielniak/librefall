@@ -346,12 +346,67 @@ lf_item_is_stackable_with(
 );
 
 /**
+ * lf_item_is_enchanted:
+ * @self: an #LfItem
+ *
+ * Returns: %TRUE when the item carries enchantments (enchanted items
+ *   never stack; their effects arrive with the magic system in M5)
+ */
+gboolean
+lf_item_is_enchanted(LfItem *self);
+
+/**
+ * lf_item_get_enchantment_count:
+ * @self: an #LfItem
+ *
+ * Returns: number of enchantments
+ */
+guint
+lf_item_get_enchantment_count(LfItem *self);
+
+/**
+ * lf_item_get_enchantment:
+ * @self: an #LfItem
+ * @index: an enchantment index
+ * @out_type: (out) (optional): the classic enchantment type
+ *   (DFU `EnchantmentTypes`)
+ * @out_param: (out) (optional): its parameter
+ *
+ * Returns: %TRUE when @index exists
+ */
+gboolean
+lf_item_get_enchantment(
+	LfItem *self,
+	guint   index,
+	gint   *out_type,
+	gint   *out_param
+);
+
+/**
+ * lf_item_add_enchantment:
+ * @self: an #LfItem
+ * @type: a classic enchantment type (DFU `EnchantmentTypes`, at least 0)
+ * @param: its parameter
+ *
+ * Records an enchantment.  M3 keeps and saves enchantments without
+ * applying them (placeholder for the M5 magic system).
+ */
+void
+lf_item_add_enchantment(
+	LfItem *self,
+	gint    type,
+	gint    param
+);
+
+/**
  * lf_item_save_state:
  * @self: an #LfItem
  *
- * Returns: (transfer full): `a{sv}` with "uid", "template", "group",
- *   "group-index", "material", "condition", "max-condition", "stack",
- *   "dye", plus later milestones' fields
+ * Returns: (transfer full): `a{sv}` with "uid" (`t`), "template",
+ *   "group", "group-index", "material", "condition", "max-condition",
+ *   "stack", "dye", "variant", "message", "value", "archive", "record"
+ *   (`i`), "weight" (`d`, kilograms of one item) and "enchantments"
+ *   (`a(ii)`), plus later milestones' fields
  */
 GVariant *
 lf_item_save_state(LfItem *self);

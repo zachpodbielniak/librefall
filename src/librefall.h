@@ -137,6 +137,7 @@
 /* U3.3 (entities) */
 
 /* U3.4 (items) */
+#include "items/lf-item-builder.h"
 
 /* U3.5 (combat) */
 

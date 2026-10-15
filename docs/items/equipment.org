@@ -1,0 +1,31 @@
+#+title: Equipment
+#+description: LfEquipTable: equip slots, hands, paired slots, armor values, state
+#+authors: Zach Podbielniak
+#+categories: librefall items m3
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfEquipTable= is DFU's =ItemEquipTable=: =LF_EQUIP_SLOT_COUNT= (27) slots holding items borrowed from the owner's =LfItemCollection= (weak reference: the entity owns both).  The table listens to the collection's =changed= signal and empties every slot whose item left the collection, so a dropped or transferred item is never worn.  =LfEquipTable::changed= (slot) fires for every slot that changes.
+
+* Equipping (=lf_equip_table_equip()=)
+
+DFU =EquipItem= with =alwaysEquip=:
+
+1. The item must be in the owner's collection; arrows are never worn; an item already worn stays where it is.
+2. The slot comes from the item's rule (=item-groups.yaml=): a fixed slot, or for paired slots (rings, bracelets, bracers, marks, crystals, amulets, cloaks) the free one of the pair, else the first.
+3. Weapons: a weapon that is not left-only replaces a two-handed weapon in the right hand; =both= and =right-only= weapons go right, =left-only= left, =either= to the free hand (right first).
+4. A two-handed weapon takes both hands off first; a shield (left only) takes a two-handed weapon off.
+5. Whatever was in the target slot comes off.
+
+The taken-off items are returned in =out_unequipped= (container transfer, may be empty).  =unequip(item)=, =get_item(slot)=, =get_slot(item)= and =clear()= complete the API.
+
+* Armor values
+
+=lf_equip_table_get_armor_values(out[7])= gives the classic armor value per =LfBodyPart= (DFU =UpdateEquippedArmorValues=): 100 bare, minus five times =lf_item_get_armor_value()= of the piece in that part's slot (head, right/left pauldron, cuirass, gauntlets, greaves, feet), minus five times the shield bonus on every part the shield covers (buckler: left arm, hands; round and kite: plus legs; tower: plus head).  Shoes and boots on the feet count as leather.  Entities copy them with =lf_entity_set_armor_value()= (U3.3 for enemies, U3.5/U3.7 for the player).
+
+* State
+
+=save_state()= is an =at= of 27 uids (0 for empty).  =restore_state()= runs after the collection's: every non-zero uid must name an item of the collection and no item may be in two slots, otherwise =LF_ERROR_INVALID_DATA= and nothing changes.

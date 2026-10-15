@@ -131,6 +131,27 @@ The active space's objects are, inside, the objects of the dungeon or interior s
 
 There are no waits or coroutines (not every backend has them).  A test registers =lf.on("post-update", "tick")= and keeps its own state machine, one step per tick; a step that waits for streaming polls and asserts on its own wait limit.  Because a handler's error never stops the game, =assert= requests the quit before it raises, so a failure in a handler still ends the run with status 1.  The play-through harness and its exit statuses are described in [[file:../../tests/play/README.org][tests/play/README.org]].
 
+** lf.items (=src/scripting/lf-script-api-items.c=, M3)
+
+The player's inventory and equipment and the containers of the active space (=LfLootSystem=).  Item uids and container load ids cross the bridge as decimal strings; inventory and container indices are zero-based.  Without a session every call raises =LF_ERROR_UNSUPPORTED=; an unknown uid or container raises =LF_ERROR_NOT_FOUND=.  See [[file:../items/00_index.org][items/]].
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =count()= | none | stacks the player carries | |
+| =name(i)= | zero-based index | the item's long name, =nil= out of range | "Iron Dagger", "25 Gold pieces" (names from FALL.EXE) |
+| =uid(i)= | zero-based index | uid string, =nil= out of range | |
+| =gold()= | none | the player's gold pieces | gold taken from containers is added here |
+| =equip(uid)= | item uid | =LfEquipSlot= nick, =nil= when it cannot be worn | DFU equip rules; fires =inventory-changed= (=equip=) |
+| =unequip(uid)= | item uid | boolean | fires =inventory-changed= (=unequip=) |
+| =equipped(slot)= | =LfEquipSlot= nick (=right-hand=, =head=, ...) | uid string, =nil= when empty | unknown nicks raise |
+| =containers()= | none | containers in the active space | treasure piles, corpses, drops |
+| =container_id(i)= | zero-based index | load id string, =nil= out of range | |
+| =container_items(id)= | load id | stacks in the container | |
+| =open(id)= | load id | =true= | =lf_session_open_container()=: the loot window (U3.7) |
+| =take(id, uid)= | load id, item uid | boolean | =lf_loot_system_take()=: =item-picked-up=, =inventory-changed= (=take=) |
+| =take_all(id)= | load id | stacks taken | an emptied pile or drop disappears |
+| =drop(uid)= | item uid | the new pile's load id, =nil= on failure | at the player's feet; fires =inventory-changed= (=drop=) |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= loads one file outside the mod directories through =lf_mod_host_load_script_file()=: the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

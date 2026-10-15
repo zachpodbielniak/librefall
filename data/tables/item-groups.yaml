@@ -1,0 +1,289 @@
+# item-groups.yaml - item group layout, equipment and material rules (LfItemTemplateTable)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U3.4 (items).  Numbers and rule names only: which FALL.EXE template
+# index sits at which group index, where an item is equipped, which
+# first-person animation and skill a weapon uses, material multipliers
+# and the starting gear table.  Item names, weights, prices, condition
+# and textures come from the user's FALL.EXE at runtime.  Group, slot,
+# weapon type and skill names are librefall enum nicks.  See
+# docs/items/templates.org for the format.
+provenance:
+  source: "Daggerfall Unity ItemEnums.cs, ItemHelper.cs (GetEnumArray, ConvertItemToAPIWeaponType, AssignStartingGear), ItemEquipTable.cs, ItemBuilder.cs (material multipliers), DaggerfallUnityItem.cs (armor values, shields, weapon skills), ItemTemplates.txt (hasNoEncumbrance indices)"
+  license: "MIT, Copyright (c) 2009-2023 Daggerfall Workshop"
+  notes: "template indices, multipliers and rule names only; no game text"
+data:
+  # Group index -> template index, in DFU's Enum.GetValues order (group
+  # index i is element i).  Magic items, artifacts and deeds are not
+  # addressed by template index (MAGIC.DEF and the house system, later
+  # milestones) and stay empty.
+  groups:
+    - group: drugs
+      templates: [78, 79, 80, 81]
+    - group: useless-items1
+      templates: [82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92]
+    - group: armor
+      templates: [102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112]
+    - group: weapons
+      templates: [113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131]
+    - group: magic-items
+      templates: []
+    - group: artifacts
+      templates: []
+    - group: mens-clothing
+      templates: [141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181]
+    - group: books
+      templates: [277, 277, 277, 277]
+    - group: furniture
+      templates: [217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245]
+    - group: useless-items2
+      templates: [247, 248, 249, 252, 253, 279]
+    - group: religious-items
+      templates: [258, 259, 260, 261, 262, 263, 264, 265, 267, 268, 269, 270, 271]
+    - group: maps
+      templates: [287]
+    - group: womens-clothing
+      templates: [182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216]
+    - group: paintings
+      templates: [284]
+    - group: gems
+      templates: [0, 1, 2, 3, 4, 5, 6, 7]
+    - group: plant-ingredients1
+      templates: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23, 25]
+    - group: plant-ingredients2
+      templates: [8, 9, 10, 11, 12, 13, 15, 16, 17, 21, 22, 24, 26, 27, 28, 29, 30, 31, 32]
+    - group: creature-ingredients1
+      templates: [33, 35, 38, 39, 40, 41, 42, 43, 44, 45, 50, 51, 53, 54, 61]
+    - group: creature-ingredients2
+      templates: [46, 47, 48, 49, 52]
+    - group: creature-ingredients3
+      templates: [34, 36, 37]
+    - group: miscellaneous-ingredients1
+      templates: [55, 56, 57, 58, 59, 60, 62, 63, 64]
+    - group: metal-ingredients
+      templates: [65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75]
+    - group: miscellaneous-ingredients2
+      templates: [76, 77]
+    - group: transportation
+      templates: [93, 94, 95, 96, 97, 98]
+    - group: deeds
+      templates: []
+    - group: jewellery
+      templates: [133, 134, 135, 136, 137, 138, 139, 140]
+    - group: quest-items
+      templates: [254, 255, 256, 257, 280, 281, 282, 283]
+    - group: misc-items
+      templates: [132, 274, 275, 276, 278, 281, 285, 286, 287]
+    - group: currency
+      templates: [276]
+
+  # A template listed in several groups belongs to the first one, unless
+  # named here (gold pieces are currency, not the unused misc item).
+  primary-groups:
+    - template: 276
+      group: currency
+
+  # Equip rules (DFU ItemEquipTable.GetEquipSlot / GetItemHands).  A rule
+  # without templates covers its whole group.  "pair" is the second slot
+  # of paired slots (the free one is taken first).  "hands": either,
+  # both, left-only, right-only (weapons and shields).
+  equipment:
+    - group: gems
+      slot: crystal0
+      pair: crystal1
+    - group: jewellery
+      templates: [133, 138, 139]
+      slot: amulet0
+      pair: amulet1
+    - group: jewellery
+      templates: [134]
+      slot: bracer0
+      pair: bracer1
+    - group: jewellery
+      templates: [135]
+      slot: ring0
+      pair: ring1
+    - group: jewellery
+      templates: [136]
+      slot: bracelet0
+      pair: bracelet1
+    - group: jewellery
+      templates: [137]
+      slot: mark0
+      pair: mark1
+    - group: armor
+      templates: [102]
+      slot: chest-armor
+    - group: armor
+      templates: [103]
+      slot: gloves
+    - group: armor
+      templates: [104]
+      slot: legs-armor
+    - group: armor
+      templates: [105]
+      slot: left-arm
+    - group: armor
+      templates: [106]
+      slot: right-arm
+    - group: armor
+      templates: [107]
+      slot: head
+    - group: armor
+      templates: [108]
+      slot: feet
+    - group: armor
+      templates: [109, 110, 111, 112]
+      slot: left-hand
+      hands: left-only
+    - group: weapons
+      templates: [113, 114, 116, 117, 118, 119, 120, 121, 124, 127]
+      slot: right-hand
+      pair: left-hand
+      hands: either
+    - group: weapons
+      templates: [115, 122, 123, 125, 126, 128, 129, 130]
+      slot: right-hand
+      hands: both
+    - group: mens-clothing
+      templates: [141, 142, 143, 144, 145, 146, 157, 158, 159, 160, 161, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 176, 177, 178, 179, 180, 181]
+      slot: chest-clothes
+    - group: mens-clothing
+      templates: [147, 148, 149, 150]
+      slot: feet
+    - group: mens-clothing
+      templates: [151, 152, 153, 156, 162, 174, 175]
+      slot: legs-clothes
+    - group: mens-clothing
+      templates: [154, 155]
+      slot: cloak2
+      pair: cloak1
+    - group: womens-clothing
+      templates: [182, 183, 184, 185, 194, 195, 196, 197, 198, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 214, 215, 216]
+      slot: chest-clothes
+    - group: womens-clothing
+      templates: [186, 187, 188, 189]
+      slot: feet
+    - group: womens-clothing
+      templates: [190, 193, 199, 211, 212, 213]
+      slot: legs-clothes
+    - group: womens-clothing
+      templates: [191, 192]
+      slot: cloak2
+      pair: cloak1
+
+  # First-person animation set and trained skill per weapon template
+  # (DFU ConvertItemToAPIWeaponType, GetWeaponSkillUsed).  Arrows have
+  # neither.
+  weapons:
+    - templates: [113]
+      weapon-type: dagger
+      skill: short-blade
+    - templates: [114, 116, 117]
+      weapon-type: long-blade
+      skill: short-blade
+    - templates: [118, 119, 120, 121, 122, 123]
+      weapon-type: long-blade
+      skill: long-blade
+    - templates: [115]
+      weapon-type: staff
+      skill: blunt-weapon
+    - templates: [124]
+      weapon-type: mace
+      skill: blunt-weapon
+    - templates: [125]
+      weapon-type: flail
+      skill: blunt-weapon
+    - templates: [126]
+      weapon-type: warhammer
+      skill: blunt-weapon
+    - templates: [127, 128]
+      weapon-type: battleaxe
+      skill: axe
+    - templates: [129, 130]
+      weapon-type: bow
+      skill: archery
+
+  # Shields: classic armor bonus (material does not matter) and the body
+  # parts it covers (DFU GetShieldArmorValue, GetShieldProtectedBodyParts).
+  shields:
+    - template: 109
+      armor: 1
+      parts: [left-arm, hands]
+    - template: 110
+      armor: 2
+      parts: [left-arm, hands, legs]
+    - template: 111
+      armor: 3
+      parts: [left-arm, hands, legs]
+    - template: 112
+      armor: 4
+      parts: [head, left-arm, hands, legs]
+
+  # Clothing that counts as armor for armor values (shoes and boots,
+  # DFU DaggerfallEntity.UpdateEquippedArmorValues).
+  armor-clothing:
+    - group: mens-clothing
+      templates: [147, 148, 149]
+    - group: womens-clothing
+      templates: [186, 187, 188]
+
+  # Material rules (DFU ItemBuilder, DaggerfallUnityItem).  Arrays are
+  # indexed by the weapon material (iron 0 .. daedric 9); plate armor
+  # material 0x200 + n uses index n.
+  materials:
+    weight: [4, 5, 4, 4, 3, 4, 4, 2, 4, 5]
+    value: [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]
+    condition: [4, 6, 6, 8, 12, 16, 20, 24, 28, 32]
+    plate-armor: [7, 9, 9, 11, 13, 15, 15, 17, 19, 21]
+    leather-armor: 3
+    chain-armor: 6
+
+  # Inventory images (DFU ItemBuilder.ApplyArmorSettings / SetRace,
+  # DaggerfallUnityItem.UseWorldTexture).
+  textures:
+    armor-archive-female: 245
+    armor-archive-male: 249
+    weapon-archive-female-offset: -1
+    body-morphology: 2
+    world-texture-groups: [useless-items1, religious-items, misc-items]
+    world-texture-templates: [131]
+    cloaks: [154, 155, 191, 192]
+
+  # Carried weight does not count (DFU ItemTemplates hasNoEncumbrance).
+  no-encumbrance: [93, 94, 95, 96, 97, 98, 131, 287]
+
+  # DFU ItemHelper.AssignStartingGear.
+  starting-gear:
+    spellbook: 132
+    gold: 100
+    male-shirt: 165
+    male-pants: 151
+    female-shirt: 206
+    female-pants: 190
+    # class index (CLASSnn.CFG) -> [weapon template, weapon material]
+    class-weapons:
+      - [116, 1]
+      - [119, 0]
+      - [119, 0]
+      - [116, 1]
+      - [124, 0]
+      - [116, 0]
+      - [116, 0]
+      - [114, 1]
+      - [119, 0]
+      - [116, 0]
+      - [116, 0]
+      - [120, 0]
+      - [115, 1]
+      - [130, 0]
+      - [127, 1]
+      - [126, 0]
+      - [118, 0]
+      - [120, 0]
+    custom-weapon: [120, 0]
+    archer-class: 13
+    archer-extra-weapon: [127, 1]
+    archer-arrows: 24

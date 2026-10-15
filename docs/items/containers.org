@@ -1,0 +1,24 @@
+#+title: Containers
+#+description: LfContainer: kinds, load ids, positions, textures, items, state
+#+authors: Zach Podbielniak
+#+categories: librefall items m3
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfContainer= is the data of DFU's =DaggerfallLoot=: items lying in the world.  The record (kind, load id, position, items, name, texture, weak entity, generated flag) is the M3 contract's; U3.4 adds the state.
+
+| Kind (=LfContainerKind=) | Load id | Texture | Emptied |
+|--------------------------+---------+---------+---------|
+| =random-treasure= | the RDB treasure marker's (=LfSceneSpawn= load id) | TEXTURE.216: a random treasure icon, or the fixed pile's record | removed and never respawned |
+| =corpse= | the dead enemy's | none (-1): the enemy's billboard draws it | stays |
+| =dropped-loot= | above =LF_LOOT_SYSTEM_DROP_LOAD_ID_BASE= | a random treasure icon | removed |
+| =shop-shelves=, =house-container= | (M6) | | |
+
+Positions are engine coordinates of the bottom centre; the loot system moves them with the floating origin.  =generated= is set once the random contents were rolled (piles roll when they are created, corpses when the enemy dies).
+
+* State
+
+=lf_container_save_state()= is an =a{sv}=: ="kind"= (nick), ="load-id"= (=t=), ="position"= (=(ddd)=), ="name"= (=s=, only when set), ="archive"=, ="record"= (=i=), ="generated"= (=b=), ="items"= (=av=, =lf_item_collection_save_state()=).  The corpse's entity link is not saved.  =lf_container_new_from_state(templates, state)= validates every field and rebuilds the items; =templates= may be =NULL= for containers without items (a session without FALL.EXE).  Any problem is =LF_ERROR_INVALID_DATA=.

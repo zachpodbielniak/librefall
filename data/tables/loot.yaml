@@ -1,0 +1,100 @@
+# loot.yaml - loot chance matrices, dungeon loot keys and enemy equipment (LfLootGenerator)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U3.4 (items).  Numbers only.  Each loot table key ("-", "A" .. "U") is
+# DFU's LootChanceMatrix: a gold range (multiplied by the player's level)
+# and percent chances per item category; a category succeeding rolls
+# again at half the chance.  Plant and creature categories P1, P2, C1, C2
+# scale with the player's level.  See docs/items/loot.org.
+provenance:
+  source: "Daggerfall Unity LootTables.cs (DefaultLootTables, GenerateLoot), DaggerfallLoot.cs (RandomlyAddMap/Potion/PotionRecipe), DaggerfallLootDataTables.cs (randomTreasureIconIndices), EnemyEntity.cs (SetEnemyCareer loot), ItemHelper.cs (AssignEnemyStartingEquipment)"
+  license: "MIT, Copyright (c) 2009-2023 Daggerfall Workshop"
+  notes: "chance numbers and template indices only; the matrices approximate Daggerfall Chronicles page 156 as DFU documents"
+data:
+  # key -> chance matrix.  min-gold/max-gold are per player level; the
+  # categories: wp weapons, am armor, p1/p2 plant ingredients, c1/c2/c3
+  # creature ingredients, m1/m2 miscellaneous ingredients, mi magic
+  # items, cl clothing, bk books, rl religious items.
+  tables:
+    "-": {min-gold: 0, max-gold: 0, p1: 0, p2: 0, c1: 0, c2: 0, c3: 0, m1: 0, am: 0, wp: 0, mi: 0, cl: 0, bk: 0, m2: 0, rl: 0}
+    A: {min-gold: 1, max-gold: 10, p1: 0, p2: 0, c1: 0, c2: 0, c3: 0, m1: 0, am: 5, wp: 5, mi: 2, cl: 4, bk: 0, m2: 2, rl: 0}
+    B: {min-gold: 0, max-gold: 0, p1: 10, p2: 10, c1: 0, c2: 0, c3: 0, m1: 0, am: 0, wp: 0, mi: 0, cl: 0, bk: 0, m2: 0, rl: 0}
+    C: {min-gold: 2, max-gold: 20, p1: 10, p2: 10, c1: 5, c2: 5, c3: 5, m1: 5, am: 5, wp: 25, mi: 3, cl: 0, bk: 2, m2: 2, rl: 2}
+    D: {min-gold: 1, max-gold: 4, p1: 6, p2: 6, c1: 6, c2: 6, c3: 6, m1: 6, am: 0, wp: 0, mi: 0, cl: 0, bk: 0, m2: 0, rl: 4}
+    E: {min-gold: 20, max-gold: 80, p1: 0, p2: 0, c1: 0, c2: 0, c3: 0, m1: 0, am: 10, wp: 10, mi: 3, cl: 4, bk: 2, m2: 1, rl: 15}
+    F: {min-gold: 4, max-gold: 30, p1: 2, p2: 2, c1: 5, c2: 5, c3: 5, m1: 2, am: 50, wp: 50, mi: 1, cl: 0, bk: 0, m2: 3, rl: 0}
+    G: {min-gold: 3, max-gold: 15, p1: 0, p2: 0, c1: 0, c2: 0, c3: 0, m1: 0, am: 50, wp: 50, mi: 1, cl: 5, bk: 0, m2: 3, rl: 0}
+    H: {min-gold: 2, max-gold: 10, p1: 0, p2: 0, c1: 0, c2: 0, c3: 0, m1: 0, am: 0, wp: 100, mi: 1, cl: 2, bk: 0, m2: 0, rl: 0}
+    I: {min-gold: 0, max-gold: 0, p1: 0, p2: 0, c1: 0, c2: 0, c3: 0, m1: 0, am: 0, wp: 0, mi: 2, cl: 0, bk: 0, m2: 0, rl: 5}
+    J: {min-gold: 50, max-gold: 150, p1: 0, p2: 0, c1: 0, c2: 0, c3: 0, m1: 0, am: 5, wp: 5, mi: 3, cl: 0, bk: 0, m2: 0, rl: 0}
+    K: {min-gold: 1, max-gold: 10, p1: 3, p2: 3, c1: 3, c2: 3, c3: 3, m1: 3, am: 5, wp: 5, mi: 3, cl: 0, bk: 5, m2: 2, rl: 100}
+    L: {min-gold: 1, max-gold: 20, p1: 0, p2: 0, c1: 3, c2: 3, c3: 3, m1: 3, am: 50, wp: 50, mi: 1, cl: 75, bk: 0, m2: 5, rl: 3}
+    M: {min-gold: 1, max-gold: 15, p1: 1, p2: 1, c1: 1, c2: 1, c3: 1, m1: 2, am: 10, wp: 10, mi: 1, cl: 15, bk: 2, m2: 3, rl: 1}
+    N: {min-gold: 1, max-gold: 80, p1: 5, p2: 5, c1: 5, c2: 5, c3: 5, m1: 5, am: 5, wp: 5, mi: 1, cl: 20, bk: 5, m2: 2, rl: 5}
+    O: {min-gold: 5, max-gold: 20, p1: 1, p2: 1, c1: 1, c2: 1, c3: 1, m1: 1, am: 10, wp: 15, mi: 2, cl: 0, bk: 0, m2: 0, rl: 0}
+    P: {min-gold: 5, max-gold: 20, p1: 5, p2: 5, c1: 5, c2: 5, c3: 5, m1: 5, am: 5, wp: 10, mi: 2, cl: 0, bk: 10, m2: 5, rl: 0}
+    Q: {min-gold: 20, max-gold: 80, p1: 2, p2: 2, c1: 8, c2: 8, c3: 8, m1: 2, am: 10, wp: 25, mi: 3, cl: 35, bk: 5, m2: 3, rl: 0}
+    R: {min-gold: 5, max-gold: 20, p1: 0, p2: 0, c1: 3, c2: 3, c3: 3, m1: 5, am: 5, wp: 15, mi: 2, cl: 0, bk: 0, m2: 0, rl: 0}
+    S: {min-gold: 50, max-gold: 125, p1: 5, p2: 5, c1: 5, c2: 5, c3: 5, m1: 15, am: 10, wp: 10, mi: 3, cl: 0, bk: 5, m2: 5, rl: 0}
+    T: {min-gold: 20, max-gold: 80, p1: 0, p2: 0, c1: 0, c2: 0, c3: 0, m1: 0, am: 100, wp: 100, mi: 1, cl: 0, bk: 0, m2: 0, rl: 0}
+    U: {min-gold: 7, max-gold: 30, p1: 5, p2: 5, c1: 5, c2: 5, c3: 5, m1: 10, am: 10, wp: 10, mi: 2, cl: 0, bk: 2, m2: 2, rl: 10}
+
+  # Treasure piles: loot key by dungeon type (DFRegion.DungeonTypes 0 ..
+  # 18: crypt, orc stronghold, human stronghold, prison, desecrated
+  # temple, mine, natural cave, coven, vampire haunt, laboratory, harpy
+  # nest, ruined castle, spider nest, giant stronghold, dragon's den,
+  # barbarian stronghold, volcanic caves, scorpion nest, cemetery).
+  dungeon-keys: [K, N, N, N, K, M, M, Q, K, U, D, N, L, F, S, N, M, L, N]
+
+  # Keys J .. O also give a map chance, a potion chance and a recipe
+  # chance (LootTables.GenerateLoot).
+  dungeon-extras:
+    J: {map: 2, potion: 4, recipe: 2}
+    K: {map: 1, potion: 4, recipe: 2}
+    L: {map: 1, potion: 4, recipe: 2}
+    M: {map: 2, potion: 4, recipe: 2}
+    N: {map: 2, potion: 4, recipe: 2}
+    O: {map: 15, potion: 4, recipe: 2}
+
+  # An enemy with a loot key also rolls a potion and a recipe
+  # (EnemyEntity.SetEnemyCareer); its map chance is its own.
+  enemy-potion-chance: 3
+  enemy-recipe-chance: 2
+
+  # The map item of maps found in loot: misc-items group index 8.
+  map-group-index: 8
+
+  # TEXTURE.216 records used for treasure piles and dropped items.
+  treasure-archive: 216
+  treasure-icons: [0, 20, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 37, 43, 44, 45, 46, 47]
+
+  # Magic item base groups (CreateRegularMagicItem itemGroups0):
+  # armor, weapons, clothing, religious items, clothing, gems, jewellery.
+  magic-item-groups: [armor, weapons, mens-clothing, religious-items, womens-clothing, gems, jewellery]
+
+  # Humanoid equipment (ItemHelper.AssignEnemyStartingEquipment).
+  # Monster careers that carry equipment and their variant; class
+  # enemies (mobile ids 128 ..) roll variant 0 or 1.
+  enemy-equipment:
+    monsters:
+      - {mobile: 7, variant: 0}
+      - {mobile: 21, variant: 0}
+      - {mobile: 8, variant: 1}
+      - {mobile: 12, variant: 1}
+      - {mobile: 24, variant: 2}
+    class-variants: 2
+    # the city watch never carries more than iron or steel
+    city-watch: 146
+    # variant 0: one-handed weapon, then a shield or an off-hand weapon
+    one-handed: [118, 120]
+    shields: [109, 110]
+    off-hand: [113, 116]
+    off-hand-chance: 50
+    # variants 1 and 2: a two-handed weapon
+    two-handed: [122, 127]
+    # armor piece chance per variant
+    armor-chances: [50, 75, 90]
+    # helm, right pauldron, left pauldron, cuirass, greaves, boots
+    armor-pieces: [107, 106, 105, 102, 104, 108]
