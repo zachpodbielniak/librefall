@@ -94,7 +94,7 @@ DEV_INCLUDE_DIR := $(PROJECT_ROOT)/$(BUILDDIR)/include
 # libregnum (git submodule) and its vendored dependencies
 # =============================================================================
 
-LIBREGNUM_DIR := $(PROJECT_ROOT)/deps/libregnum
+LIBREGNUM_DIR ?= $(PROJECT_ROOT)/deps/libregnum
 LRG_BUILDDIR := $(LIBREGNUM_DIR)/build/$(BUILD_TYPE)
 LRG_LIBDIR := $(LRG_BUILDDIR)/lib
 LRG_GIRDIR := $(LRG_BUILDDIR)/gir
@@ -162,7 +162,8 @@ DEFINE_CFLAGS := -D_GNU_SOURCE \
 	-DLF_SYSCONFDIR=\"$(SYSCONFDIR)\" \
 	-DLF_DATADIR=\"$(DATADIR)\" \
 	-DLF_DEV_INCLUDE_DIR=\"$(DEV_INCLUDE_DIR)\" \
-	-DLF_DEV_PROJECT_DIR=\"$(PROJECT_ROOT)\"
+	-DLF_DEV_PROJECT_DIR=\"$(PROJECT_ROOT)\" \
+	-DLF_DEV_LIBREGNUM_DIR=\"$(LIBREGNUM_DIR)\"
 
 CFLAGS_INC := -I$(PROJECT_ROOT)/src
 

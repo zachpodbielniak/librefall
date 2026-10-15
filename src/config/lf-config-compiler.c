@@ -97,15 +97,17 @@ get_librefall_flags(void)
 	if (flags != NULL)
 		return flags;
 
-#if defined(LF_DEV_INCLUDE_DIR) && defined(LF_DEV_PROJECT_DIR)
+#if defined(LF_DEV_INCLUDE_DIR) && defined(LF_DEV_LIBREGNUM_DIR)
+	/* the engine location comes from the build (LIBREGNUM_DIR), so a
+	 * worktree or out-of-tree libregnum works too */
 	return g_strdup(
 		"-I" LF_DEV_INCLUDE_DIR
 		" -I" LF_DEV_INCLUDE_DIR "/librefall"
-		" -isystem " LF_DEV_PROJECT_DIR "/deps/libregnum/src"
-		" -isystem " LF_DEV_PROJECT_DIR "/deps/libregnum/deps/graylib/src"
-		" -isystem " LF_DEV_PROJECT_DIR "/deps/libregnum/deps/graylib/deps/raylib/src"
-		" -isystem " LF_DEV_PROJECT_DIR "/deps/libregnum/deps/yaml-glib/src"
-		" -isystem " LF_DEV_PROJECT_DIR "/deps/libregnum/deps/crispy/src");
+		" -isystem " LF_DEV_LIBREGNUM_DIR "/src"
+		" -isystem " LF_DEV_LIBREGNUM_DIR "/deps/graylib/src"
+		" -isystem " LF_DEV_LIBREGNUM_DIR "/deps/graylib/deps/raylib/src"
+		" -isystem " LF_DEV_LIBREGNUM_DIR "/deps/yaml-glib/src"
+		" -isystem " LF_DEV_LIBREGNUM_DIR "/deps/crispy/src");
 #else
 	return g_strdup("");
 #endif
