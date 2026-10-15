@@ -48,6 +48,11 @@ G_DECLARE_FINAL_TYPE(LfGame, lf_game, LF, GAME, GObject)
  * %LF_HOOK_PRE_UPDATE and %LF_HOOK_POST_UPDATE ("delta"),
  * %LF_HOOK_PRE_DRAW, %LF_HOOK_POST_DRAW and %LF_HOOK_DRAW_HUD
  * ("width", "height").
+ *
+ * M2: a game made with lf_game_new_for_session() presents an
+ * #LfSession; the session then emits %LF_HOOK_PRE_UPDATE and
+ * %LF_HOOK_POST_UPDATE from its ticks and the game adds a transition
+ * state for space changes (see lf_game_new_for_session()).
  */
 
 /**
@@ -181,10 +186,30 @@ lf_game_get_title(LfGame *self);
  * lf_game_get_scene() stays the features' and scripts' scene.
  *
  * World-ready fires once the first space is uploaded, with "title",
- * "game" and "session".
+ * "game" and "session"; the UI gets `PLAYER_ENTERING_WORLD` then, and
+ * `SPACE_CHANGED` ("space", "previous") on every transition.
  *
- * Returns: (transfer full) (nullable): a new game; %NULL until U2.4
- *   lands
+ * Details:
+ * - the rig's body is driven by the motor (lf_camera_rig_set_body_driven()),
+ *   its eye at the motor's height minus %LF_PLAYER_MOTOR_EYE_OFFSET, with
+ *   a small first-person head bob (`controls.head-bobbing`); the look is
+ *   pushed to the session before each step and read back after it, so
+ *   transitions and scripts can turn the player;
+ * - `controls.toggle-sneak` makes the sneak key toggle; the mode keys
+ *   (`mode-steal`, `mode-grab`, `mode-info`, `mode-talk`) set the
+ *   activation mode, `activate` calls lf_session_activate();
+ * - the free camera leaves the body where it is (the motor gets no
+ *   movement);
+ * - a transition shows one dark loading frame, releases the inside scene
+ *   left, uploads the new space (the overworld stays uploaded while
+ *   inside) and returns to play; the session does not step meanwhile;
+ * - #LfWorld::origin-shifted moves the free camera and the flats of
+ *   lf_game_get_scene();
+ * - #LfSession::message feeds the HUD (lf_ui_hud_add_message());
+ * - a quit requested on the session (lf_session_request_quit()) closes
+ *   the window.
+ *
+ * Returns: (transfer full): a new game
  */
 LfGame *
 lf_game_new_for_session(
@@ -208,8 +233,8 @@ lf_game_get_session(LfGame *self);
  * lf_game_get_ui:
  * @self: an #LfGame
  *
- * Returns: (transfer none) (nullable): the UI manager, %NULL until the
- *   UI is wired (U2.4 with U2.7)
+ * Returns: (transfer none) (nullable): the UI manager of a session
+ *   game, %NULL for the viewer games
  */
 LfUiManager *
 lf_game_get_ui(LfGame *self);

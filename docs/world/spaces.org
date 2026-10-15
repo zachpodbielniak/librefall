@@ -1,0 +1,141 @@
+#+title: World spaces
+#+description: LfWorld, the space switcher: exterior, dungeon and interior, transitions, arrivals and per-space collision (M2, U2.4)
+#+authors: Zach Podbielniak
+#+categories: librefall world m2
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfWorld= (=src/world/lf-world.{h,c}=) is where the player is: one =LfSpace= at a time.  It ports the transition half of Daggerfall Unity's =PlayerEnterExit= (=StartDungeonInterior=, =TransitionDungeonInterior=, =TransitionInterior=, =BuildingTransitionExteriorLogic=, =DungeonTransitionExteriorLogic=, =MovePlayerToMarker=) and of =StreamingWorld= (=TeleportToCoordinates=, =PositionPlayerToDungeonExit=, =PositionPlayerToLocation=).  =LfSession= owns the world ([[file:../design/m2-contract.org][design/m2-contract.org]]); =LfGame= presents it ([[file:../game/00_index.org][game/00_index.org]]).
+
+| Space      | Content                                                                 | =lf_world_get_scene()= | Collision                                  |
+|------------+-------------------------------------------------------------------------+------------------------+--------------------------------------------|
+| =none=     | nothing (a session before its start)                                    | =NULL=                 | empty                                      |
+| =exterior= | the streamed =LfOverworld= ([[file:overworld.org][overworld.org]]), created on the first exterior arrival | =NULL=                 | terrain + one static chunk per loaded pixel + object proxies |
+| =dungeon=  | an =LfScene= from =lf_dungeon_builder_build()= ([[file:dungeons.org][dungeons.org]])       | the dungeon            | the scene's static triangles + its objects |
+| =interior= | an =LfScene= from =lf_interior_builder_build()= ([[file:interiors.org][interiors.org]]) plus a return point | the interior           | as for dungeons                            |
+
+The world is headless: it never touches the GPU.  Transitions are synchronous: by the time they return, the new space is built, its collision is in place and the arrival point is known.  The asynchronous part is presentation only (=LfGame='s transition state uploads the new space on the next frames).
+
+* Construction
+
+#+begin_src c
+world = lf_world_new(config, hooks, assets, maps, blocks, woods /* nullable */, clock);
+#+end_src
+
+The world keeps references to all of them.  =clock= is the session's =LfWorldTime=; the overworld is created with =lf_overworld_new_with_clock()= on it, so the world never advances time ([[file:overworld.org][overworld.org]], "Shared clock").  Without WOODS.WLD there is no exterior: =lf_world_teleport_map_pixel()= and leaving a dungeon fail with =LF_ERROR_NOT_FOUND=.  The =LfCollisionWorld= (=lf_world_get_collision()=) is one object for the world's lifetime; transitions rebuild its content.
+
+=debug.seed= seeds the world's own random source (random start markers); 0 seeds from the clock, as the session does.
+
+* Transitions
+
+Every transition first does everything that can fail (building the scene, picking a marker, starting the overworld), so a failure returns a =GError= and leaves the current space, scene, collision and arrival untouched.  Then it commits and notifies, in this order:
+
+1. the exit hook of the space left (=dungeon-exit= / =interior-exit=; nothing for the exterior or =none=);
+2. the enter hook of the space entered (=dungeon-enter= / =interior-enter=).  An exterior arrival has no enter hook: instead the overworld's first update at the arrival runs here and emits =map-pixel-changed=, =location-exit= and =location-enter= when the pixel changed;
+3. the =LfWorld::space-changed= signal (=space=, =previous=), for the presentation;
+4. the =space-changed= hook (=space=, =previous=, =location-name=, =region-name=, =map-x=, =map-y=, arrival =x=, =y=, =z=, =yaw=).
+
+Enter and exit hooks carry =location-name=, =region-name=, =map-x=, =map-y=; interior ones add =building-index=, =building-type=, =building-type-name=, =block-x=, =block-y=, =block-name= ([[file:../hooks/reference.org][hooks/reference.org]]).
+
+The world does not move the player.  =space-changed= handlers (the session) put the motor at =lf_world_get_arrival()= and turn the look to its yaw.
+
+** lf_world_enter_dungeon(location, prefer_enter_marker)
+
+- =LF_ERROR_NOT_FOUND= when the location has no dungeon.
+- Builds the dungeon with the clock's season and the location's climate.
+- Marker: with =prefer_enter_marker= (walking in through the exterior door, DFU =TransitionDungeonInterior=) the entrance block's enter marker, else its start marker (new game, teleport: =StartDungeonInterior=); each falls back to the other.  No marker at all fails like DFU ("No start or enter marker found").
+- Heading: north (yaw 180, DFU =SetFacing(Vector3.forward)=); when the enter marker was used, away from the nearest dungeon exit door (static door, model =LF_DUNGEON_EXIT_DOOR_MODEL=).
+
+** lf_world_enter_building(location, block_x, block_y, record, door_index)
+
+- Loads RMB block =(block_x, block_y)= of the location (=LF_ERROR_NOT_FOUND= outside the grid or when BLOCKS.BSA lacks it) and builds building =record= (summer climate swaps, as DFU never passes the season to interiors).
+- Landing: the central =LF_SCENE_MARKER_START= (the interior builder's 199.8 enter flats), else the first door face (=LF_SCENE_MARKER_ENTER=); neither fails the transition (DFU's "this house has nothing of value" case).  Heading: away from the nearest door face.
+- The return point is captured while the street is still the current space:
+  - from the exterior: the location's pixel scene is searched for the static door with that building key and =door_index= (the nearest door of the building when =door_index= is -1).  Found: the point is =BUILDING_EXIT_DISTANCE= (DFU: =controller.radius * 3=) outside the door, facing away from it.  "Outside" is the side the player stood on when they were within 8 units of the door, else the side away from the door model's origin.  Not found: where the player stood (the last =lf_world_update()= feet) with the last arrival's heading;
+  - from another interior: the first interior's return point is kept;
+  - from a dungeon or =none= (scripts, saves): no return point.
+- The return point is stored relative to its map pixel's origin, so it survives an overworld restart.
+- The =LF_HOOK_ENTER_BUILDING= decision belongs to =LfActivation= (U2.5); this function always enters.
+
+** lf_world_exit_interior()
+
+- =LF_ERROR_FAILED= unless the space is =dungeon= or =interior=.
+- Target pixel: the return point's pixel for an interior with one, else the location's pixel.
+- The overworld is kept when it already streams around that pixel and has it loaded (a building visit), else it is started there (=lf_overworld_start_at_map_pixel()=, DFU =InitWorld=; also when the game started inside and no exterior was ever loaded).
+- Arrival: the return point (interior), the dungeon entrance (dungeon: =LF_ARRIVAL_DUNGEON_ENTRANCE=), else the location origin.
+- Then the exterior arrival tail below.
+
+** lf_world_teleport_map_pixel(x, y, arrival)
+
+=StreamingWorld.TeleportToCoordinates=: always a fresh overworld start at the pixel (clamped to the map), leaving any inside space (with its exit hook) and dropping any return point.  Arrivals (=LfArrival=):
+
+| Arrival               | Position                                                                                   | Heading |
+|-----------------------+--------------------------------------------------------------------------------------------+---------|
+| =origin=              | =lf_overworld_get_map_pixel_start()=: the location's central start marker (feet), else the pixel centre on the terrain | north |
+| =random-start-marker= | one of the location's start markers (world random source), else =origin=                   | north |
+| =dungeon-entrance=    | =DUNGEON_EXIT_DISTANCE= (radius + 0.1) outside the lowest static door without a building key in the location's pixel scene, else =origin= | away from the door |
+| =keep=                | the player's offset inside their current exterior pixel, applied to the new pixel, on the terrain; =origin= when not outside | north |
+
+** Exterior arrival tail
+
+1. The collision becomes the exterior's (below) and the arrival is settled on the ground (collision probe, else terrain height) for door-relative arrivals.
+2. The exit hook of the space left.
+3. =lf_overworld_update(arrival, 0)=: map pixel and location hooks, then the floating origin rebase.  A shift moves the arrival, the collision, the proxies and is reported by =LfWorld::origin-shifted=.
+4. =lf_overworld_load_pending()=: the whole view distance is loaded now (each pixel adds its collision chunk), so the player arrives in a complete neighbourhood.
+5. =space-changed= signal and hook.
+
+* Arrival placement
+
+Scene markers are eye-level points (librefall's convention, see [[file:scene.org][scene.org]]).  An inside arrival looks for the floor with =lf_collision_world_probe_ground()= from the marker down to =ARRIVAL_PROBE_DROP= (4 units); without a hit (no collision yet, or no floor) the feet are =LF_CAMERA_RIG_EYE_HEIGHT= below the marker, as the M1 viewer places them.  DFU instead lifts the controller =0.6 * height= above the marker and lets =SetStanding= drop it; the probe gives the same floor without a fall.
+
+Static doors carry no normal; the outward side is derived as described above (player side, else away from the model origin).
+
+* Per tick: lf_world_update(feet, delta, &offset)
+
+| Space      | Does                                                                                                   |
+|------------+--------------------------------------------------------------------------------------------------------|
+| =exterior= | =lf_overworld_update()= at the feet: map pixel and location hooks, streaming within the load budget (chunks follow through the pixel signals), pixel scene animation, floating origin.  A shift is applied (collision, proxies, arrival) and returned in =offset= and by =origin-shifted= |
+| =dungeon=, =interior= | =lf_scene_update()= (flat animation).  The overworld is not updated: streaming is suppressed while inside |
+| =none=     | nothing                                                                                                |
+
+The world clock is advanced by the session, never here.  The feet are remembered for return points and =keep= teleports.
+
+* Collision per space
+
+- Inside: =lf_collision_world_clear()=, =set_static()= with =lf_scene_get_collision_geometry()= (when it has triangles), =add_object()= for every scene object.
+- Outside: =clear()=, =set_terrain_func(lf_overworld_ground_func)=, and per loaded pixel: =add_static()= with the pixel scene's collision geometry at the pixel scene origin, plus one proxy per scene object.  Pixel scenes are built in a frame anchored at the location origin, which =add_object()= cannot express, so each proxy is an engine-space =LfSceneObject= with the same kind, model, load id, bounds and collision; ray hits report the load id and =lf_world_find_object()= returns the real object from the pixel scene.  Proxies follow floating origin shifts (=update_object()=).  =pixel-loaded= / =pixel-unloaded= add and remove chunks while the exterior is the current space.
+- Collision errors never fail a transition: a stub (=LF_ERROR_NOT_IMPLEMENTED=, before U2.3 lands) is logged at debug level, anything else as a warning.
+
+* Queries
+
+| Function                      | Result                                                                                 |
+|-------------------------------+----------------------------------------------------------------------------------------|
+| =lf_world_get_space()=        | the current =LfSpace=                                                                  |
+| =lf_world_get_arrival()=      | feet + yaw of the last transition (follows origin shifts); =FALSE= before the first     |
+| =lf_world_get_scene()=        | the dungeon or interior scene, else =NULL=                                             |
+| =lf_world_get_overworld()=    | the overworld once created (kept while inside), else =NULL=                            |
+| =lf_world_get_location()=     | the inside space's location, outside the overworld's current location                  |
+| =lf_world_get_interior()=     | building key (=door_index= 0 when unknown) and RMB building type, =TRUE= inside a building |
+| =lf_world_get_map_pixel()=    | outside the overworld's current pixel, inside the location's; =FALSE= in =none=          |
+| =lf_world_find_object()=      | the active scene's object, or outside one of the loaded pixel scenes' (never a proxy)  |
+| =get_collision=, =get_clock=, =get_maps=, =get_blocks= | borrowed collaborators                                       |
+
+* Signals
+
+| Signal           | Arguments                      | When                                              |
+|------------------+--------------------------------+---------------------------------------------------|
+| =space-changed=  | =LfSpace= new, =LfSpace= previous | after a transition's enter/exit hooks, before the =space-changed= hook |
+| =origin-shifted= | =x=, =y=, =z= (float offsets)  | the exterior floating origin moved (update or arrival); the world already moved its own positions |
+
+* Tests
+
+- =tests/test-world-spaces.c= on =lf_tl_make_spaces_world()= (=tests/fixtures/lf-test-world.c=: the synthetic world with building interiors in every RMB): dungeon start, enter-marker fallback, missing dungeon, dungeon exit with and without a dungeon door, dungeon to building, exterior update (clock untouched, streaming, rebase), teleport arrivals (=random-start-marker=, =keep=), building round trip (streaming suppressed inside, same overworld afterwards), building exit through a known door, failing builds, =find_object=, no WOODS.WLD, the overworld's signals and shared clock, viewer games without a session.
+- =tests/arena2/test-arena2-data.c= =/arena2/world/opening= (=make test-arena2=): Privateer's Hold start marker, out to its pixel, a Daggerfall building in and out.
+
+* Limits
+
+- Interior arrivals use the central enter flat, not DFU's "enter marker closest to the exterior door, then the closest interior door + normal": the interior has its own space here, and mapping the exterior door into it needs the building's placement in the block.
+- Exterior dungeon doors are recognised as static doors without a building key (DFU: =DoorTypes.DungeonEntrance=); scene objects carry no door type.

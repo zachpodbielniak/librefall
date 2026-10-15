@@ -39,6 +39,21 @@ A start (=StreamingWorld.InitWorld=: game start, teleport, fast travel) drops ev
 
 =lf_overworld_get_start_position()= keeps returning it in current engine space (it follows rebases).
 
+=lf_overworld_get_map_pixel_start(overworld, x, y, out)= computes the same position for any pixel that is already loaded, without restarting (=LfWorld= uses it when it keeps the overworld across a building or dungeon visit).
+
+** Shared clock and pixel signals (M2)
+
+=lf_overworld_new_with_clock(config, hooks, assets, woods, maps, blocks, clock)= builds an overworld on someone else's =LfWorldTime= (the session's).  =lf_overworld_get_clock_shared()= is then =TRUE=, =lf_overworld_get_world_time()= returns that clock, and step 1 of the per-frame order is skipped: the clock's owner advances it and emits =time-of-day=.  Seasons (ground tiles, nature, location textures) and the sky still read it.  =lf_overworld_new()= keeps its own clock exactly as in M1.
+
+Two GObject signals report the loaded set, so =LfWorld= keeps one collision chunk per loaded pixel ([[file:spaces.org][spaces.org]]):
+
+| Signal             | Arguments              | Emitted                                                                 |
+|--------------------+------------------------+-------------------------------------------------------------------------|
+| =pixel-loaded=     | =map_x=, =map_y= (int) | after a pixel's record, terrain chunk and scene exist (start, update, =load_pending=); also for a pixel that failed to sample (empty scene) |
+| =pixel-unloaded=   | =map_x=, =map_y= (int) | just before a pixel is dropped (left the view distance, or a start clears everything); its scene is still readable |
+
+=lf_overworld_list_pixels()= returns the loaded pixels (=GArray= of =LfMapPixel=).
+
 * Per-frame order
 
 =lf_overworld_update(overworld, player_position, delta, offset)=:

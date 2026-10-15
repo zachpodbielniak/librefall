@@ -13,21 +13,27 @@
 
 =LfGame= (=src/game/lf-game.c=) is a plain GObject; the window is a private subclass of libregnum's =LrgGame3DTemplate=, so libregnum types stay out of librefall's public headers.  It owns the =LfInput=, the =LfCameraRig= and the active features, and exposes them (and the config, hook bus, scene and title) through =lf_game_get_*()= for features and mods.
 
-Two kinds of game:
+Three kinds of game:
 
-| Constructor               | Shows                                                                 | =lf_game_get_scene()=                         |
-|---------------------------+-----------------------------------------------------------------------+-----------------------------------------------|
-| =lf_game_new()=           | one built scene (=--location=, =--dungeon=, =--building=)             | that scene                                     |
-| =lf_game_new_overworld()= | the streamed =LfOverworld= ([[file:../world/overworld.org][world/overworld.org]], =--overworld=) | an initially empty scene for features/scripts, drawn after the overworld |
+| Constructor                 | Shows                                                                 | =lf_game_get_scene()=                         |
+|-----------------------------+-----------------------------------------------------------------------+-----------------------------------------------|
+| =lf_game_new()=             | one built scene (=--location=, =--dungeon=, =--building=)             | that scene                                     |
+| =lf_game_new_overworld()=   | the streamed =LfOverworld= ([[file:../world/overworld.org][world/overworld.org]], =--overworld=) | an initially empty scene for features/scripts, drawn after the overworld |
+| =lf_game_new_for_session()= | an =LfSession= (new game, M2): its =LfWorld='s current space ([[file:../world/spaces.org][world/spaces.org]]) | an initially empty scene for features/scripts, drawn after the space |
+
+=lf_game_get_session()= and =lf_game_get_ui()= return =NULL= for the two viewer games.
 
 =lf_game_get_overworld()= returns the overworld or =NULL=.  On the overworld the rig starts at =lf_overworld_get_start_position()= and its ground function is =lf_overworld_ground_func()=, so the body walks on the terrain.
 
 * States
 
-| State   | Does                                                                                     |
-|---------+------------------------------------------------------------------------------------------|
-| loading | draws "Loading <title>..." for one frame; on the overworld runs one =lf_overworld_update()=, =lf_overworld_load_pending()= and =lf_overworld_upload()=; uploads the scene; replaces itself with world |
-| world   | emits =world-ready= on enter; draws =pre-draw=, the overworld (if any), the scene, =post-draw= |
+| State      | Does                                                                                     |
+|------------+------------------------------------------------------------------------------------------|
+| loading    | draws "Loading <title>..." for one frame; on the overworld runs one =lf_overworld_update()=, =lf_overworld_load_pending()= and =lf_overworld_upload()=; a session game uploads its world's current space (=lf_game_upload_space()=); uploads the scene; replaces itself with world |
+| world      | emits =world-ready= on its first enter only (a session game adds =session= and fires the UI event =PLAYER_ENTERING_WORLD=); draws =pre-draw=, the overworld (viewer) or the session world's space, the scene, =post-draw= |
+| transition | session games only (=src/game/lf-transition-state.c=): entered on the frame after =LfWorld::space-changed=; one dark frame with the loading text, then releases the inside scene left, uploads the new space and sets the far plane (the overworld's draw distance outside, 2000 inside), and returns to world.  The session does not step while it is current |
+
+The private header =src/game/lf-game-private.h= (not installed, not scanned) shares =struct _LfGame= and the state types between =lf-game.c= and =lf-transition-state.c=.
 
 A failed upload quits the loop and =lf_game_run()= returns the error.
 
@@ -36,6 +42,24 @@ A failed upload quits the loop and =lf_game_run()= returns the error.
 1. =configure=: title, window size (=video.width=, =video.height=), field of view (=video.fov=), clip planes 0.05 to 2000 units (on the overworld the far plane is raised to =lf_overworld_get_draw_distance()= when that is farther).
 2. =post_startup=: create the camera, activate every enabled feature (see [[file:../features/00_index.org][features/]]), capture the mouse (libregnum's mouse look: the game's own window only, a real pointer lock on Wayland).
 3. =shutdown=: deactivate features in reverse order (their hooks go with them), release the overworld's GPU data (=lf_overworld_release_gpu()=) while the window still exists, release the mouse.
+
+* Presenting a session (M2)
+
+=lf_game_new_for_session(config, hooks, session, title)= (U2.4):
+
+- the rig's body is driven by the session's =LfPlayerMotor= (=lf_camera_rig_set_body_driven()=) and its third-person spring arm uses the world's collision (=lf_camera_rig_set_collision_world()=);
+- the game connects to =LfWorld::space-changed= (transition state, UI event =SPACE_CHANGED= with =space=, =previous=), =LfWorld::origin-shifted= (moves the free camera and the features' flats), =LfSession::message= (=lf_ui_hud_add_message()=) and a =post-update= handler with the lowest priority value (=G_MININT=), so the rig follows the motor before the features' handlers (the third-person body) run;
+- it creates the =LfUiManager= and the HUD (=lf_ui_hud_create()=); the =ui.skin= skin is created and loaded in =post_startup= (it needs the graphics context) and released at shutdown.  Missing pieces (before U2.7) are logged at debug level.
+
+Per frame, after the common steps 2 to 5 below:
+
+1. a quit requested on the session (=lf_session_request_quit()=, e.g. =lf.test.quit= or a failed =--script=) closes the window;
+2. input becomes an =LfMotorInput=: =move-*=, =strafe-*=, =jump= / =crouch= (=up= for noclip), =run=, =sneak= (held, or toggled with =controls.toggle-sneak=), =crouch=, =jump= (pressed), =yaw= from the rig; nothing in the free camera.  =lf_session_set_player_input()= and =lf_session_set_player_look()=; mode keys =mode-steal= .. =mode-talk= set the =LfActivation= mode; =activate= calls =lf_session_activate()=;
+3. =lf_session_step(delta)=: the session's ticks emit =pre-update= and =post-update= (the game does not emit them itself); in =post-update= the rig takes the session's look, the motor's feet and an eye at the motor's height minus =LF_PLAYER_MOTOR_EYE_OFFSET=, plus a small first-person head bob while walking on the ground (=controls.head-bobbing=);
+4. the rig updates (only the free camera moves), the UI updates, and the camera points at the rig;
+5. a pending space change switches to the transition state.
+
+Drawing: =pre-draw=, the overworld outside or the uploaded inside scene, the features' scene, =post-draw=; the HUD pass lays out and draws the UI frames, then =draw-hud=.
 
 * Per frame (world state)
 

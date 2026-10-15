@@ -1029,6 +1029,24 @@ test_overworld_signals(
 	g_assert_true(lf_overworld_get_world_time(own) != f->clock);
 }
 
+/* the viewer games present no session and have no UI manager */
+static void
+test_viewer_game(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(LfScene) scene = NULL;
+	g_autoptr(LfGame) game = NULL;
+
+	(void)data;
+	scene = lf_scene_new(f->assets, f->hooks);
+	game = lf_game_new(f->config, f->hooks, scene, "Viewer");
+	g_assert_null(lf_game_get_session(game));
+	g_assert_null(lf_game_get_ui(game));
+	g_assert_null(lf_game_get_overworld(game));
+	g_assert_true(lf_game_get_scene(game) == scene);
+}
+
 gint
 main(
 	gint    argc,
@@ -1053,6 +1071,7 @@ main(
 	ADD("/world-spaces/building/failures", test_building_failures);
 	ADD("/world-spaces/find-object", test_find_object);
 	ADD("/world-spaces/overworld/signals", test_overworld_signals);
+	ADD("/world-spaces/game/viewer", test_viewer_game);
 	g_test_add("/world-spaces/no-woods", Fixture, NULL, fixture_setup_no_woods, test_no_woods,
 	           fixture_teardown);
 #undef ADD
