@@ -606,6 +606,249 @@ test_misc_files(void)
 	g_test_message("%u skies, %u fonts", skies->len, fonts->len);
 }
 
+/* --- media: VID, FLC, MIDI.BSA --- */
+
+/* frames decoded per VID; covers several key/delta cycles cheaply */
+#define MEDIA_VID_FRAMES (48)
+
+static guint32
+pixels_hash(LfIndexedImage *image)
+{
+	const guint8 *px;
+	gsize n;
+	gsize i;
+	guint32 h;
+
+	px = (const guint8 *)g_bytes_get_data(lf_indexed_image_get_pixels(image), &n);
+	h = 2166136261u;
+	for (i = 0; i < n; i++)
+		h = (h ^ px[i]) * 16777619u;
+	return h;
+}
+
+/*
+ * test_media_vid:
+ * Every VID opens (the whole stream is validated), has the header's
+ * frame count and Daggerfall's frame sizes, and its first frames hash
+ * the same decoded forwards and decoded backwards (which replays the
+ * stream from the start for every frame).
+ */
+static void
+test_media_vid(void)
+{
+	g_autoptr(GPtrArray) names = NULL;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+
+	names = list_files("*.VID");
+	g_assert_cmpuint(names->len, >=, 17);
+	for (i = 0; i < names->len; i++) {
+		const gchar *name;
+		g_autofree gchar *path = NULL;
+		g_autoptr(LfVidFile) vid = NULL;
+		g_autoptr(GError) error = NULL;
+		g_autoptr(GBytes) audio = NULL;
+		guint32 hashes[MEDIA_VID_FRAMES];
+		guint n;
+		guint f;
+		gboolean drawn;
+
+		name = (const gchar *)g_ptr_array_index(names, i);
+		path = g_build_filename(arena2, name, NULL);
+		vid = lf_vid_file_new_from_file(path, &error);
+		if (vid == NULL)
+			g_error("%s: %s", name, error->message);
+
+		g_assert_cmpuint(lf_vid_file_get_frame_count(vid), ==,
+		                 lf_vid_file_get_header_frame_count(vid));
+		g_assert_true(lf_vid_file_get_width(vid) == 320 || lf_vid_file_get_width(vid) == 256);
+		g_assert_cmpuint(lf_vid_file_get_height(vid), ==, 200);
+		audio = lf_vid_file_get_audio(vid);
+		g_assert_cmpuint(g_bytes_get_size(audio), >, 0);
+		g_assert_cmpfloat(lf_vid_file_get_duration(vid), >, 1.0);
+
+		n = MIN(lf_vid_file_get_frame_count(vid), MEDIA_VID_FRAMES);
+		drawn = FALSE;
+		for (f = 0; f < n; f++) {
+			g_autoptr(LfIndexedImage) image = NULL;
+			const guint8 *px;
+			gsize size;
+			gsize p;
+
+			image = lf_vid_file_decode_frame(vid, f, &error);
+			if (image == NULL)
+				g_error("%s frame %u: %s", name, f, error->message);
+			hashes[f] = pixels_hash(image);
+			px = (const guint8 *)g_bytes_get_data(lf_indexed_image_get_pixels(image), &size);
+			for (p = 0; p < size && !drawn; p++)
+				drawn = px[p] != 0;
+		}
+		g_assert_true(drawn);
+		for (f = n; f-- > 0;) {
+			g_autoptr(LfIndexedImage) image = NULL;
+
+			image = lf_vid_file_decode_frame(vid, f, &error);
+			g_assert_no_error(error);
+			if (pixels_hash(image) != hashes[f])
+				g_error("%s frame %u: hash differs between decodes", name, f);
+		}
+		g_test_message("%s: %ux%u, %u frames, %.2f s, %" G_GSIZE_FORMAT " samples",
+		               name, lf_vid_file_get_width(vid), lf_vid_file_get_height(vid),
+		               lf_vid_file_get_frame_count(vid), lf_vid_file_get_duration(vid),
+		               g_bytes_get_size(audio));
+	}
+}
+
+/*
+ * test_media_flc:
+ * Every Daedra FLC decodes completely, frame hashes are stable across
+ * a rewind, and the ring frame turns the last frame back into frame 0
+ * (which only holds when every delta chunk decodes correctly).
+ */
+static void
+test_media_flc(void)
+{
+	g_autoptr(GPtrArray) names = NULL;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+
+	names = list_files("*.FLC");
+	g_assert_cmpuint(names->len, ==, 16);
+	for (i = 0; i < names->len; i++) {
+		const gchar *name;
+		g_autofree gchar *path = NULL;
+		g_autoptr(LfFlcFile) flc = NULL;
+		g_autoptr(GError) error = NULL;
+		g_autoptr(GArray) hashes = NULL;
+		guint frames;
+		guint f;
+
+		name = (const gchar *)g_ptr_array_index(names, i);
+		path = g_build_filename(arena2, name, NULL);
+		flc = lf_flc_file_new_from_file(path, &error);
+		if (flc == NULL)
+			g_error("%s: %s", name, error->message);
+		g_assert_cmpuint(lf_flc_file_get_width(flc), ==, 320);
+		g_assert_cmpuint(lf_flc_file_get_height(flc), ==, 200);
+		g_assert_true(lf_flc_file_has_ring_frame(flc));
+
+		frames = lf_flc_file_get_frame_count(flc);
+		hashes = g_array_new(FALSE, FALSE, sizeof(guint32));
+		for (f = 0; f <= frames; f++) {
+			g_autoptr(LfIndexedImage) image = NULL;
+			guint32 h;
+
+			image = lf_flc_file_decode_frame(flc, f, &error);
+			if (image == NULL)
+				g_error("%s frame %u: %s", name, f, error->message);
+			h = pixels_hash(image);
+			g_array_append_val(hashes, h);
+		}
+		if (g_array_index(hashes, guint32, frames) != g_array_index(hashes, guint32, 0))
+			g_error("%s: ring frame does not reproduce frame 0", name);
+
+		for (f = 0; f < frames; f++) {
+			g_autoptr(LfIndexedImage) image = NULL;
+
+			image = lf_flc_file_decode_frame(flc, f, &error);
+			g_assert_no_error(error);
+			if (pixels_hash(image) != g_array_index(hashes, guint32, f))
+				g_error("%s frame %u: hash differs between decodes", name, f);
+		}
+		g_test_message("%s: %u frames, %.3f s per frame", name, frames,
+		               lf_flc_file_get_frame_delay(flc));
+	}
+}
+
+/*
+ * test_media_midi:
+ * Every MIDI.BSA song converts to an SMF that re-parses strictly, has
+ * one track per HMI track plus the conductor, keeps every note, leaves
+ * none hanging and carries its loop as markers.  Note totals per
+ * channel are logged.
+ */
+static void
+test_media_midi(void)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(LfMidiBsa) midi = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GHashTable) names = NULL;
+	guint channel_notes[16];
+	guint total;
+	guint loops;
+	guint i;
+	guint ch;
+
+	if (require_arena2() == NULL)
+		return;
+
+	path = data_path("MIDI.BSA");
+	midi = lf_midi_bsa_new_from_file(path, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_midi_bsa_get_count(midi), ==, 131);
+
+	names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	memset(channel_notes, 0, sizeof(channel_notes));
+	total = 0;
+	loops = 0;
+	for (i = 0; i < lf_midi_bsa_get_count(midi); i++) {
+		g_autoptr(LfHmiFile) hmi = NULL;
+		g_autoptr(GBytes) smf = NULL;
+		g_autoptr(LfSmfInfo) info = NULL;
+		gchar *song;
+		const gchar *record;
+
+		record = lf_midi_bsa_get_record_name(midi, i);
+		song = lf_midi_bsa_get_song_name(midi, i);
+		g_assert_true(g_hash_table_add(names, song));
+		g_assert_cmpint(lf_midi_bsa_find_song(midi, song), ==, (gint)i);
+
+		hmi = lf_midi_bsa_get_hmi(midi, i, &error);
+		if (hmi == NULL)
+			g_error("%s: %s", record, error->message);
+		g_assert_cmpuint(lf_hmi_file_get_ticks_per_second(hmi), ==, 120);
+
+		smf = lf_hmi_file_to_smf(hmi);
+		info = lf_smf_info_new_from_bytes(smf, &error);
+		if (info == NULL)
+			g_error("%s: converted SMF does not parse: %s", record, error->message);
+		g_assert_cmpuint(lf_smf_info_get_format(info), ==, 1);
+		g_assert_cmpuint(lf_smf_info_get_track_count(info), ==,
+		                 lf_hmi_file_get_track_count(hmi) + 1);
+		g_assert_cmpuint(lf_smf_info_get_division(info), ==, LF_HMI_SMF_DIVISION);
+		g_assert_cmpuint(lf_smf_info_get_note_count(info, -1), ==,
+		                 lf_hmi_file_get_note_count(hmi));
+		g_assert_cmpuint(lf_smf_info_get_note_count(info, -1), >, 0);
+		g_assert_cmpuint(lf_smf_info_get_hanging_note_count(info), ==, 0);
+		g_assert_cmpuint(lf_smf_info_get_length(info), ==, lf_hmi_file_get_length(hmi));
+		g_assert_cmpfloat_with_epsilon(lf_smf_info_get_duration(info),
+		                               lf_hmi_file_get_duration(hmi), 1e-6);
+		g_assert_cmpfloat(lf_smf_info_get_duration(info), >, 5.0);
+		g_assert_cmpuint(lf_smf_info_get_marker_count(info, LF_HMI_LOOP_START_MARKER), ==,
+		                 lf_hmi_file_get_loop_start(hmi) >= 0 ? 1 : 0);
+		g_assert_cmpuint(lf_smf_info_get_marker_count(info, LF_HMI_LOOP_END_MARKER), ==,
+		                 lf_hmi_file_get_loop_end(hmi) >= 0 ? 1 : 0);
+		if (lf_hmi_file_get_loop_start(hmi) >= 0)
+			loops++;
+
+		for (ch = 0; ch < 16; ch++)
+			channel_notes[ch] += lf_smf_info_get_note_count(info, (gint)ch);
+		total += lf_smf_info_get_note_count(info, -1);
+	}
+
+	g_test_message("MIDI.BSA: %u songs (%u looping), %u notes",
+	               lf_midi_bsa_get_count(midi), loops, total);
+	for (ch = 0; ch < 16; ch++) {
+		if (channel_notes[ch] > 0)
+			g_test_message("  channel %2u: %u notes", ch + 1, channel_notes[ch]);
+	}
+}
+
 /* --- builders --- */
 
 typedef struct {
@@ -2951,6 +3194,9 @@ main(
 	g_test_add_func("/arena2/textures", test_textures);
 	g_test_add_func("/arena2/images", test_images);
 	g_test_add_func("/arena2/misc", test_misc_files);
+	g_test_add_func("/arena2/media/vid", test_media_vid);
+	g_test_add_func("/arena2/media/flc", test_media_flc);
+	g_test_add_func("/arena2/media/midi", test_media_midi);
 	g_test_add_func("/arena2/build/daggerfall", test_build_daggerfall);
 	g_test_add_func("/arena2/build/privateers-hold", test_build_privateers_hold);
 	g_test_add_func("/arena2/build/sample", test_build_sample);

@@ -81,7 +81,7 @@ Left for later milestones:
 4. libregnum: =LrgSkyDome= and a forward point-light shader for dungeon torches - done (=LrgSkyDome= drives the overworld sky; =LrgLightSet= not wired yet).
 5. =LrgCollisionMesh= (triangle BVH, capsule sweeps) and =LrgCharacterController= - done (M2, used by =LfCollisionWorld= and =LfPlayerMotor=).
 6. =LrgAudioManager= positional voices (listener, distance attenuation and pan, =lrg_audio_compute_spatial()=) - done (M3, U3.8; [[file:../deps/libregnum/docs/modules/audio/emitter.org][libregnum docs/modules/audio/emitter.org]]).
-7. Later: =LrgMidiSynth= on a vendored, unmodified single-header synth for HMI/MIDI.BSA music.
+7. Later: =LrgMidiSynth= on a vendored, unmodified single-header synth for HMI/MIDI.BSA music (M4, U4.4).  The data side is done headless: =LfMidiBsa= + =lf_hmi_to_smf()= turn every MIDI.BSA song into a validated Standard MIDI File ([[file:formats/hmi.org][formats/hmi.org]]), and =LfVidFile= / =LfFlcFile= decode the cinematics and Daedra animations ([[file:formats/vid.org][formats/vid.org]], [[file:formats/flc.org][formats/flc.org]]).
 
 * After milestone 1
 

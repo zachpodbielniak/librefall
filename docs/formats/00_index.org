@@ -27,5 +27,8 @@
 - [[file:books.org][books.org]]: BOOKS/BOK*.TXT books
 - [[file:spells-std.org][spells-std.org]]: SPELLS.STD standard spells (probed)
 - [[file:magic-def.org][magic-def.org]]: MAGIC.DEF magic item templates
+- [[file:vid.org][vid.org]]: ANIM*.VID and DAG2.VID cinematics (video, palettes, PCM audio)
+- [[file:flc.org][flc.org]]: the Daedra *.FLC animations (Autodesk FLI/FLC)
+- [[file:hmi.org][hmi.org]]: MIDI.BSA HMI songs, the HMI to Standard MIDI File converter and the SMF validator
 
 More pages are added as each reader lands (milestone 1, phase 2).

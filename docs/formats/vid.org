@@ -1,0 +1,114 @@
+#+title: VID cinematics
+#+description: The ANIM*.VID and DAG2.VID cinematic format and the LfVidFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats media
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daggerfall's cinematics (the intro =ANIM0000.VID=, the main-quest and ending movies =ANIM0001.VID= .. =ANIM0015.VID=, and =DAG2.VID=) are VID files: one indexed-colour video stream interleaved with unsigned 8-bit mono PCM audio at 11025 Hz.  =LfVidFile= (=src/formats/lf-vid-file.c=) is a port of Daggerfall Unity's =API/VidFile.cs= (MIT) that indexes and validates the whole stream when the file is opened, so frames can be decoded by number.  Playback (an intro/cutscene state on libregnum's video source) is a later unit (M9 U9.1/U9.2); this reader is headless.
+
+* Layout
+
+All values little-endian.
+
+** Header
+
+| Offset | Type   | Field                                    |
+|--------+--------+------------------------------------------|
+|      0 | char[3] | ="VID"=                                 |
+|      3 | u16    | unknown, always 512                      |
+|      5 | u16    | frame count                              |
+|      7 | u16    | frame width (320, or 256 for =DAG2.VID=) |
+|      9 | u16    | frame height (200)                       |
+|     11 | u16    | global delay (4..7; not used for timing) |
+|     13 | u16    | unknown, always 14                       |
+|     15 | u8     | block type 2: the palette, mandatory     |
+|     16 | u8[768] | 256 RGB triples, 6-bit (scaled by 4)   |
+
+** Blocks
+
+The rest of the file is a sequence of blocks, each a type byte and a payload:
+
+| Type | Name                    | Payload                                                         |
+|------+-------------------------+-----------------------------------------------------------------|
+|    0 | null                    | none (the terminator of a frame that filled its buffer)         |
+|    1 | video delta             | u16 delay, RLE delta data                                       |
+|    2 | palette                 | 768 bytes of 6-bit RGB, used from the next frame on             |
+|    3 | video key frame         | u16 delay, RLE full data                                        |
+|    4 | video delta from a row  | u16 delay, u16 row, RLE delta data starting at =row × width=    |
+|   20 | end of file             | none; anything after it is ignored                              |
+|  124 | audio start             | u16 unknown (0), u8 rate (166 = 11025 Hz), u16 length, PCM      |
+|  125 | audio                   | u16 length, PCM                                                 |
+
+** RLE
+
+A code byte =c= followed by data:
+
+| Code         | Key frame                         | Delta frame                 |
+|--------------+-----------------------------------+-----------------------------|
+| =0=          | end of the frame                  | end of the frame            |
+| =0x80..0xFF= | =c - 0x80= copies of the next byte | skip =c - 0x80= pixels     |
+| =1..0x7F=    | =c= literal bytes                 | =c= literal bytes           |
+
+A frame also ends when its buffer is full; its zero terminator is then read as a null block.  A delta frame leaves skipped pixels as the previous frame drew them.
+
+* Timing and audio
+
+DFU times each frame by the audio block played with it: =duration = samples / 11025= of the most recent audio block, but never less than 740 samples (=LF_VID_MIN_FRAME_SAMPLES=), which keeps the ends of =ANIM0000.VID= and =ANIM0005.VID= from speeding up when the audio thins out.  =lf_vid_file_get_frame_duration()= applies the same rule; =lf_vid_file_get_duration()= sums it.
+
+=lf_vid_file_get_audio()= returns every audio block concatenated; =lf_vid_file_get_frame_audio_offset()= says how many samples precede a frame, so a player can start audio and video in step.
+
+* API
+
+| Function                                    | Purpose                                               |
+|---------------------------------------------+-------------------------------------------------------|
+| =lf_vid_file_new_from_bytes(bytes, err)=    | parse and validate the whole stream                   |
+| =lf_vid_file_new_from_file(path, err)=      | map and parse                                         |
+| =lf_vid_file_get_width()=, =_get_height()=  | frame size                                            |
+| =lf_vid_file_get_frame_count()=             | video blocks present (=_get_header_frame_count()= is the header field) |
+| =lf_vid_file_get_frame_delay(frame)=        | the block's raw delay field                           |
+| =lf_vid_file_get_frame_duration(frame)=     | seconds on screen (DFU rule above)                    |
+| =lf_vid_file_get_duration()=                | total seconds                                         |
+| =lf_vid_file_get_frame_palette(frame)=      | palette in effect for the frame                       |
+| =lf_vid_file_decode_frame(frame, err)=      | top-down =LfIndexedImage=                             |
+| =lf_vid_file_decode_frame_rgba(frame, err)= | the frame as opaque RGBA8                             |
+| =lf_vid_file_get_audio()=                   | all PCM, mono u8 at =LF_VID_SAMPLE_RATE=              |
+| =lf_vid_file_get_audio_block_count()=       | audio blocks                                          |
+| =lf_vid_file_get_frame_audio_offset(frame)= | samples before the frame                              |
+
+Decoding keeps a cursor in the object: moving forward continues from the last decoded frame, moving backward replays from frame 0.  An =LfVidFile= is therefore not thread-safe.
+
+** Errors
+
+Everything structural fails the open with =LF_ERROR_INVALID_DATA=: a missing ="VID"= signature, a size of 0 or over 1024, no palette after the header, an unknown block type, an audio start block with a rate other than 166, a truncated block, an RLE run that would cross the end of the frame buffer, a row delta outside the frame, or no video frames at all.  A stream that ends without an end block is accepted.  An invalid frame number is =LF_ERROR_NOT_FOUND=.
+
+* Deviations from DFU
+
+- Frames are decoded by number (DFU only plays forward into a =Color32[]= buffer).
+- Palette blocks after the header take effect; DFU skips them (none of the shipped files has one).
+- Malformed data is a =GError= at open time instead of an exception logged mid-playback.
+- Frames are indexed, not RGBA; =lf_vid_file_decode_frame_rgba()= expands them.
+
+* Real data
+
+All 17 files open and validate; the frame count found always equals the header's.
+
+| File                         | Size     | Frames | Seconds |
+|------------------------------+----------+--------+---------|
+| =ANIM0000.VID= (intro)       | 320×200  |    633 |   45.36 |
+| =ANIM0005.VID=               | 320×200  |    590 |   45.12 |
+| =ANIM0011.VID= (shortest)    | 320×200  |     35 |    5.55 |
+| =DAG2.VID=                   | 256×200  |   1164 |  121.56 |
+
+=make test-arena2= (=/arena2/media/vid=) decodes the first 48 frames of every file forwards and backwards and compares frame hashes.
+
+* lf-dump
+
+#+begin_src sh
+lf-dump vid ARENA2/ANIM0000.VID                      # header, frames, audio
+lf-dump vid ARENA2/ANIM0000.VID --frame 10           # one frame's timing
+lf-dump vid ARENA2/ANIM0000.VID --out /tmp/anim0000  # every frame as PNG + the audio as WAV
+#+end_src

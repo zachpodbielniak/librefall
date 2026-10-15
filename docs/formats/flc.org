@@ -1,0 +1,97 @@
+#+title: FLC animations
+#+description: The Daedra *.FLC animations (Autodesk FLI/FLC) and the LfFlcFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats media
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+When a Daedra Prince is summoned in the main quest, Daggerfall plays an Autodesk Animator Pro FLC animation of them: =AZURA.FLC=, =BOETHIAH.FLC=, =CLAVICUS.FLC=, =HERMAEUS.FLC=, =HIRCINE.FLC=, =MALACATH.FLC=, =MEHRUNES.FLC=, =MEPHALA.FLC=, =MERIDIA.FLC=, =MOLAGBAL.FLC=, =NAMIRA.FLC=, =NOCTURNA.FLC=, =PERYITE.FLC=, =SANGUINE.FLC=, =SHEOGRTH.FLC= and =VAERNIMA.FLC=.  =LfFlcFile= (=src/formats/lf-flc-file.c=) is ported from Daggerfall Unity's =API/FlcFile.cs= (MIT), with its chunk decoders corrected against the FLC specification (Jim Kent, "The FLIC File Format", Dr. Dobb's Journal, March 1993).
+
+* Layout
+
+All values little-endian.
+
+** File header (128 bytes)
+
+| Offset | Type | Field                                                       |
+|--------+------+-------------------------------------------------------------|
+|      0 | u32  | file size                                                   |
+|      4 | u16  | type: =0xAF11= FLI, =0xAF12= FLC (=LF_FLC_MAGIC_*=)         |
+|      6 | u16  | frame count, excluding the ring frame                       |
+|      8 | u16  | width                                                       |
+|     10 | u16  | height                                                      |
+|     12 | u16  | depth (8; anything else is =LF_ERROR_UNSUPPORTED=)          |
+|     14 | u16  | flags                                                       |
+|     16 | u32  | speed: milliseconds per frame (FLC), 1/70 s (FLI)           |
+|     80 | u32  | offset of frame 1 (FLC; FLI frames start at 128)            |
+|     84 | u32  | offset of frame 2                                           |
+
+** Frames
+
+Each frame is a 16-byte header (u32 size, u16 type =0xF1FA=, u16 chunk count, 8 reserved bytes) followed by its chunks.  A prefix chunk (type =0xF100=) may precede the first frame and is skipped.  After the announced frames comes the ring frame, a delta that turns the last frame back into the first for seamless looping; =lf_flc_file_has_ring_frame()= reports it and it decodes as frame =frame_count=.
+
+** Chunks
+
+Each chunk is u32 size (header included), u16 type, payload.  The next chunk always starts at the declared size.
+
+| Type | Name      | Payload                                                                                                   |
+|------+-----------+-----------------------------------------------------------------------------------------------------------|
+|    4 | COLOR_256 | u16 packets; each u8 entries to skip, u8 entries to set (0 = 256), 8-bit RGB triples                      |
+|   11 | COLOR_64  | as COLOR_256 with 6-bit components (scaled by 4)                                                          |
+|    7 | DELTA_FLC | u16 lines; per line opcode words (see below), then packets: u8 column skip, i8 n: n > 0 copies n pixel pairs, n < 0 repeats one pair -n times |
+|   12 | DELTA_FLI | u16 first line, u16 line count; per line u8 packets: u8 column skip, i8 n: n > 0 literal bytes, n < 0 one byte repeated |
+|   13 | BLACK     | none: every pixel becomes 0                                                                               |
+|   15 | BYTE_RUN  | per line: u8 (ignored), then i8 n until the line is full: n < 0 literal bytes, n > 0 one byte repeated    |
+|   16 | FLI_COPY  | width × height raw pixels                                                                                 |
+|   18 | PSTAMP    | thumbnail; skipped like every other type                                                                  |
+
+DELTA_FLC opcode words, by their top two bits: =00= packet count (ends the opcodes of the line), =11= skip =-opcode= lines, =10= store the low byte in the last pixel of the line (applied after the packets).
+
+* Corrections over DFU
+
+| DFU behaviour                                                  | librefall (specification)                               |
+|----------------------------------------------------------------+---------------------------------------------------------|
+| COLOR packet skip moves the reader by =skip × 3= bytes         | the skip advances the palette index                     |
+| DELTA_FLC "last pixel" opcode ends the opcode loop             | stores the pixel and keeps reading opcodes              |
+| DELTA_FLI loops =y = first; y < count=                         | lines =first= .. =first + count - 1=                    |
+| BYTE_RUN packet of size 0 loops forever                        | =LF_ERROR_INVALID_DATA=                                 |
+| chunks continue wherever the decoder stopped reading           | chunks continue at their declared size                  |
+| frames flipped bottom-up for Unity                             | frames are top-down                                     |
+| optional colour-key transparency in the palette                | palettes are plain; callers choose a transparent index |
+
+The Daggerfall files only use COLOR_256, BYTE_RUN, DELTA_FLC and PSTAMP, where DFU's decoder happens to work; the corrections matter for other FLI/FLC files mods may ship.
+
+* API
+
+| Function                                    | Purpose                                                 |
+|---------------------------------------------+---------------------------------------------------------|
+| =lf_flc_file_new_from_bytes(bytes, err)=    | parse the header and locate every frame                 |
+| =lf_flc_file_new_from_file(path, err)=      | map and parse                                           |
+| =lf_flc_file_get_file_type()=               | =LF_FLC_MAGIC_FLC= or =LF_FLC_MAGIC_FLI=                |
+| =lf_flc_file_get_width()=, =_get_height()=  | frame size                                              |
+| =lf_flc_file_get_frame_count()=             | frames, excluding the ring frame                        |
+| =lf_flc_file_has_ring_frame()=              | a ring frame follows                                    |
+| =lf_flc_file_get_frame_delay()=             | seconds per frame                                       |
+| =lf_flc_file_decode_frame(frame, err)=      | top-down =LfIndexedImage= (ring frame included)         |
+| =lf_flc_file_decode_frame_rgba(frame, err)= | the frame as opaque RGBA8                               |
+| =lf_flc_file_get_palette()=                 | copy of the palette after the last decoded frame        |
+
+Like =LfVidFile=, decoding keeps a cursor (forward continues, backward replays) and the object is not thread-safe.
+
+** Errors
+
+Opening fails with =LF_ERROR_INVALID_DATA= for an unknown type, a zero or oversized frame, no frames, an out-of-range frame 1 offset, a frame header whose size runs past the file, an unknown frame type, or fewer frames than announced.  Chunk errors (runs past a line, line skips past the bottom, chunk sizes past their frame) surface from =lf_flc_file_decode_frame()= as =LF_ERROR_INVALID_DATA= and reset the cursor.
+
+* Real data
+
+All 16 files are 320×200 FLCs with 14 frames and a ring frame; 0.214 s per frame except =PERYITE.FLC= (0.142 s) and =VAERNIMA.FLC= (0.071 s).  =make test-arena2= (=/arena2/media/flc=) decodes every frame, checks that frame hashes survive a rewind and that the ring frame reproduces frame 0, which only holds when every delta chunk decodes correctly.
+
+* lf-dump
+
+#+begin_src sh
+lf-dump flc ARENA2/AZURA.FLC                    # header
+lf-dump flc ARENA2/AZURA.FLC --out /tmp/azura   # AZURA.FLC_00.png .. _13.png
+#+end_src

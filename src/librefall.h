@@ -58,6 +58,11 @@
 #include "formats/lf-book-file.h"
 #include "formats/lf-spells-std.h"
 #include "formats/lf-magic-def.h"
+#include "formats/lf-vid-file.h"
+#include "formats/lf-flc-file.h"
+#include "formats/lf-hmi-file.h"
+#include "formats/lf-smf-info.h"
+#include "formats/lf-midi-bsa.h"
 
 /* asset layer (depends on the format readers above) */
 #include "assets/lf-assets.h"

@@ -11,8 +11,6 @@
 
 #include "lf-dump.h"
 
-#include <graylib.h>
-
 static LfPalette *
 load_texture_palette(
 	const LfDumpOptions  *opts,
@@ -38,7 +36,7 @@ load_texture_palette(
 /*
  * export_png:
  * Expands the indexed frame through the palette (index 0 transparent,
- * as Daggerfall draws flats) and writes it with graylib.
+ * as Daggerfall draws flats) and writes it with lf_dump_write_png().
  */
 static gboolean
 export_png(
@@ -48,18 +46,10 @@ export_png(
 	GError         **error
 ){
 	g_autoptr(GBytes) rgba = NULL;
-	g_autoptr(GrlImage) out = NULL;
 
 	rgba = lf_indexed_image_to_rgba(image, palette, LF_TRANSPARENT_INDEX);
-	out = grl_image_new_from_pixels((gint)lf_indexed_image_get_width(image),
-	                                (gint)lf_indexed_image_get_height(image),
-	                                GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
-	                                (const guint8 *)g_bytes_get_data(rgba, NULL));
-	if (out == NULL || !grl_image_export(out, path)) {
-		g_set_error(error, LF_ERROR, LF_ERROR_IO, "cannot write %s", path);
-		return FALSE;
-	}
-	return TRUE;
+	return lf_dump_write_png(lf_indexed_image_get_width(image),
+	                         lf_indexed_image_get_height(image), rgba, path, error);
 }
 
 gint
