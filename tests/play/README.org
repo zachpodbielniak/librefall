@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T17:00:00-04:00
-#+version: 0.4.0
+#+updated: 2026-10-15T20:00:00-04:00
+#+version: 0.5.0
 
 * What this is
 
@@ -124,6 +124,12 @@ The entity, item and save modules (units U3.3, U3.4, U3.6; the combat calls of =
 |------+------|
 | =lf.music.environment()=, =playlist()=, =song()= | the song manager: =LfMusicEnvironment= and =LfMusicPlaylist= nicks of its last check, the MIDI.BSA song (nil without one) |
 | =lf.music.ambient_preset()=, =ambient_played()= | the ambient sound preset (=LfAmbientPreset= nick) and the clips requested so far |
+| =lf.chargen.begin()=, =race(nick)=, =gender(nick)=, =class_method(generate)=, =answer_class(n)=, =question()=, =class(i)= | character creation under the classic rules; each step function returns the next =LfChargenStep= nick, a refused choice raises |
+| =lf.chargen.biography_method(by_hand)=, =answer_biography(n)=, =random_name()=, =name(text)=, =face(n)= | biography, name (NAMEGEN), face (rolls the attributes) |
+| =lf.chargen.bonus_points()=, =add_attribute(nick, n)=, =add_skill(nick, n)=, =next()=, =reflexes(nick)=, =accept()=, =start()= | bonus points (=add_skill= raises outside the class's pools), the summary, and a new game with the created character (=character-created=, =new-game=) |
+| =lf.progression.level()=, =skill_uses(nick)=, =fatigue()=, =encumbrance()=, =speed_scale()= | progression state |
+| =lf.progression.rest(mode[, hours])=, =resting()=, =cancel_rest()=, =hours_rested()= | resting; a refusal (enemies near) raises with the reason |
+| =lf.lighting.ambient()=, =sun()=, =torch()=, =torch_radius()=, =lights()= | the lighting of the active space |
 
 Each call is also registered under its flat name (=lf_player_x=, =lf_test_quit=, ...) for crispy C and native scripts.  In Python, =class= is a keyword: use =getattr(lf.player, "class")()=.  See [[file:../../docs/design/m2-contract.org][docs/design/m2-contract.org]] for the full M2 contract.
 
@@ -135,6 +141,7 @@ The script is loaded by =lf_mod_host_load_script_file()= (owner tag =script:<bas
 |-------------------+--------|
 | =m2-opening.lua=  | M2: a default new game starts in Privateer's Hold (dungeon, map pixel 109,158) and the player settles at the start; the exit door (approached, activated through the ray cast) leads outside at 109,158; after a teleport to Daggerfall the first building's door leads into an interior, whose exit door leads back out; =dungeon-exit=, =interior-enter=, =interior-exit= fire once each |
 | =m3-fight-loot-save.lua= | M3: the Hold places enemies and treasure and the quick start holds its weapon; with god mode the player kills the nearest class enemy (a human opponent, who carries equipment and a loot table) with =lf.player.attack()= (=entity-died=, =damage=), takes everything from its corpse (=item-picked-up=, =inventory-changed=; an empty corpse sends it on to the next class enemy, up to 12 kills), saves to =m3test= (=save=, =save-slot-written=), kills a second enemy, drops an item and moves, loads =m3test= (=load=) and finds every killed enemy dead and the looted corpse empty, the second enemy alive, the saved inventory, gold and position |
+| =m4-chargen-progression.lua= | M4: character creation through =lf.chargen= on the real data (Breton, the ten CLASSES.DAT questions, a random biography, a NAMEGEN name, every bonus attribute and skill point, average reflexes), =lf.chargen.start()= begins the game with that character in Privateer's Hold (=character-created=, =new-game=); the torch burns, the dungeon is dark apart from its point lights, the song manager plays a dungeon song from MIDI.BSA (=music-changed=) and the ambience is the dungeon preset; jumping tallies the jumping skill, running does not restore fatigue, the starting gear does not encumber; resting is refused with enemies near (or, elsewhere, an hour passes and =rest-end= fires) |
 
 =make tests= compiles every script here (=/script-play/play/scripts-compile= in =tests/test-script-play.c=) so a syntax error is caught without game data; =make test-play= runs them.
 

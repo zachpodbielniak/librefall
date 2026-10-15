@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall roadmap
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T16:30:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-15T20:00:00-04:00
+#+version: 0.3.0
 
 * Milestone 1: asset layer and world viewer
 
@@ -65,7 +65,7 @@ Left for later milestones:
 - enemy spells, ranged attacks and missiles (arrows are not spawned; M5), door opening and bashing by enemies, knockback, enemy fall damage, stealth checks, pacification by language skills, swimmers' water limits;
 - the RDB marker's action byte (DFU's "passive" placed enemies) is not carried by =LfSceneSpawn=: placed enemies are hostile unless their definition is passive;
 - magic items, potions, recipes, poisons and enchantment effects (M5); book titles (M8); shop and house containers (M6); wagon (M8);
-- race, biography, magic and vampirism modifiers in the formulas; player attacks use average reflexes; armor and clothing images use the Breton body and face 0 until character creation (M4);
+- race, biography, magic and vampirism modifiers in the formulas; player attacks use average reflexes; armor and clothing images used the Breton body and face 0 until character creation (the paper dolls follow the race and face since M4);
 - session seed, tick and simulated time are saved but not restored (informational), so a loaded game's random stream continues from the save's random state but not its tick count;
 - outside, saved door and action records apply only to map pixels loaded at the arrival; exterior drops are anchored in engine space (M4: world-anchored positions);
 - blood splashes animate at the scene's shared 5 fps and do not show outside; combat voices, equip delays;
@@ -75,20 +75,40 @@ Left for later milestones:
 
 * Milestone 4: front end, character creation, progression, audio, lighting
 
-In progress.  Launching shows the intro cinematics and the title menu, New Game runs the classic character creation (or =start.skip-chargen= / =--quick-start=), progression, rest and the character sheet work, MIDI.BSA music plays through a SoundFont with the =SongManager= context rules and ambient sounds, dungeons are lit by their lights and the player's torch, the options window saves the user configuration.  Headless runs keep the quick-start character.
+Done.  Launching =librefall= plays the intro cinematics (ANIM0000.VID, ANIM0011.VID, DAG2.VID from the user's ARENA2, any key skips one; =video.intro=, =start.skip-intro=) and shows the classic title menu (PICK03I0.IMG: Load Saved Game, Start New Game, Exit, plus Options).  New Game runs the full classic character creation on the user's data: race map, gender, the class list or the CLASSES.DAT questionnaire, custom classes with special advantages, disadvantages and reputation, the BIOG*.TXT biography (answered or random, its effects applied), a NAMEGEN name, face, bonus attributes and skill pools, reflexes and the summary, then starts the opening at the configured start (=start.in-dungeon=); =start.skip-chargen= rolls a random character and =start.quick-character= (=--quick-start=) keeps M3's quick start.  Skills tally with use and the player levels up with bonus points; fatigue drains and recovers; encumbrance slows the player; the rest window rests, rests until healed or loiters (enemies near refuse, an enemy interrupts, =enhancements.loiter-limit-hours=); the classic character sheet (F7) shows the player with the race's paper doll.  MIDI.BSA songs are converted HMI -> SMF and synthesized through a SoundFont (=audio.soundfont= or the Fedora =fluid-soundfont-gm= path; without one: one warning, no music) following Daggerfall Unity's =SongManager= rules (dungeon, castle, town, night, shop, temple, tavern, ...), with the ambient effects of =AmbientEffectsPlayer=.  Dungeons are lit by their LIGHT markers and light flats, interiors by their lamps, towns by their city lights at night, the player by a torch, exteriors by the sun and moon of =LfWorldTime=, through libregnum's =LrgLightSet= (billboards lit on the CPU).  The options window edits video, audio, controls, keys, gameplay and enhancement options and saves them to the user's YAML; rebinding takes effect at once.  Contract: [[file:design/m4-contract.org][design/m4-contract.org]].
 
-- Contract (U4.0): done.  Hooks =character-created=, =rest-start=, =rest-end=, =music-changed=, =video-started=, =video-finished=; the M4 configuration keys (=video.intro=, =audio.soundfont= ...; =start.skip-intro=, =start.skip-chargen=, =start.quick-character= now default to false); =LfFrontEnd= with the quick-start fallback; the reader lanes (BIOG, CLASSES.DAT, NAMEGEN, FACTION, RUMOR, BOOK, SPELLS.STD, MAGIC.DEF; VID, FLC, HMI -> SMF, MIDI.BSA) merged.  [[file:design/m4-contract.org][design/m4-contract.org]].
-- Units: U4.2 character creation, U4.3 progression and rest, U4.4 + U4.5 MIDI synth (libregnum), music and ambience, U4.6 lighting, U4.7 title, menu and options, U4.8 cinematics.
+| Unit | Scope | Status |
+|------+-------+--------|
+| U4.0 | Contract: six hooks, the M4 config keys and bindings, public headers and stubs, LfFrontEnd's stage machine, the reader lanes (BIOG, CLASSES.DAT, NAMEGEN, FACTION, RUMOR, BOOK, SPELLS.STD, MAGIC.DEF; VID, FLC, HMI -> SMF, MIDI.BSA) | done |
+| U4.2 | Character creation: =LfChargen=, =LfCharacterDocument=, =LfRaceTemplate= (=data/tables/races.yaml=), =LfNameGenerator=, the creation windows, =lf.chargen= ([[file:ui/chargen.org][ui/chargen.org]]) | done |
+| U4.3 | =LfProgression=, =LfRest=, the character sheet and rest windows, =lf.progression= ([[file:entity/progression.org][entity/progression.org]]) | done |
+| U4.4 | libregnum =LrgMidiSynth= (TinySoundFont and TinyMidiLoader, vendored unmodified) | done |
+| U4.5 | =LfMusic= (SongManager), =LfMusicPlayer=, =LfAmbience=, =lf.music= ([[file:audio/music.org][audio/music.org]], [[file:audio/ambience.org][audio/ambience.org]]) | done |
+| U4.6 | =LfLighting= and the builders' light records; libregnum =lrg_light_set_sample()= / =bind()= and lit billboards; =lf.lighting= ([[file:world/lighting.org][world/lighting.org]]) | done |
+| U4.7 | =LfFrontEnd= UI: title menu, options window, loads from the title, =lf.frontend= ([[file:game/front-end.org][game/front-end.org]]) | done |
+| U4.8 | =LfVideoPlayer=, =LfVideoSequence=, the intro state ([[file:media/video.org][media/video.org]]) | done |
+
+Integration merged libregnum's =feat/midi-synth= and =feat/light-set-billboards= and bumped the submodule, merged the units in dependency order (video, music, lighting, progression, chargen, front end) and removed the contract's stub tolerances: the front end no longer falls back to the quick start when character creation fails, =LfGame= always presents the front-end state, =setup_m4()= warns once without music.  Wiring fixes found in the window: Escape no longer closes the window through raylib's default exit key (it reaches the pause menu and creation's back step); a running game re-resolves its key bindings on =LfConfig::binding-changed=, so rebinding in Options works at once; both paper dolls (inventory and character sheet) show the player's race, gender and face.  =tests/play/m4-chargen-progression.lua= creates a character through =lf.chargen= on the real data (questionnaire, random biography, NAMEGEN name, bonus points), starts the game with it and checks lighting, music, ambience, skill tallies, fatigue and the rest refusal; =tests/window/m4-lighting.lua= photographs the lighting.  Checks: [[file:testing/00_index.org][testing/]]; manual list: [[file:testing/playthrough.org][testing/playthrough.org]].
+
+Left for later milestones:
+- the class questionnaire's constellation animations (ROGUE/MAGE/WARRIOR.CEL) and the SCRL00I0.GFX scroll are not drawn (tallies shown as text); starting spells (M5); biography faction reputation is kept on the document until factions exist (M6); =%imp= uses an Imperial-bank name instead of DFU's emperor list;
+- skills still rise at once when tallied (M3's =lf_player_tally_skill=), so reflexes and DFU's 6-hour advancement delay do not apply; maximum fatigue and magicka do not follow attributes raised with bonus points; the motor's speed floor keeps a fully encumbered player moving at about two thirds of a walk;
+- climbing and swimming tallies wait for motor states; town camping, rented rooms and guild beds (M6); random monsters during rests (M8);
+- rain and storm ambience and lightning wait for weather (M8); LfSfx has no looping voices, so rain and crickets play as one-shots; water sounds are not ported;
+- billboards are lit per quad on the CPU (no per-pixel light on flats); the sky dome stays dusk-orange late into the night; =player-torch-from-items= lights any carried torch, lantern or candle (no "use light source" or fuel yet); the lighting debug switch is =LIBREFALL_NO_LIGHTING= / =lf.lighting.set_enabled()= only;
+- the death screen still starts a new game (or opens the load window) instead of returning to the title menu; options read at start-up (resolution, renderer, skin, SoundFont, start camera) apply on the next start; the title menu's L/S/E hotkeys are not bound;
+- the rest window steps the session itself while the game is paused under it (as DFU's rest window ticks its rest);
+- a Wayland compositor that does not present a hidden window blocks in =eglSwapBuffers=; windowed checks run under Xvfb (=tests/window/README.org=).
 
 * Upstream libregnum/graylib work
 
 1. Dropped: graylib indexed images and textured custom meshes turned out unnecessary (palette expansion happens in =LfIndexedImage=; =LrgStaticBatch= already takes texcoords).
 2. libregnum: =LrgBillboardBatch= for flats (NPCs, trees, monsters) - done.
 3. libregnum: =LrgTerrain= chunked heightfield streaming with floating origin - done (used by =LfOverworld=).
-4. libregnum: =LrgSkyDome= and a forward point-light shader for dungeon torches - done (=LrgSkyDome= drives the overworld sky; =LrgLightSet= not wired yet).
+4. libregnum: =LrgSkyDome= and a forward point-light shader for dungeon torches - done (=LrgSkyDome= drives the overworld sky; =LrgLightSet= lights the world since M4, with =lrg_light_set_sample()= / =bind()= and lit =LrgBillboardBatch= added for it).
 5. =LrgCollisionMesh= (triangle BVH, capsule sweeps) and =LrgCharacterController= - done (M2, used by =LfCollisionWorld= and =LfPlayerMotor=).
 6. =LrgAudioManager= positional voices (listener, distance attenuation and pan, =lrg_audio_compute_spatial()=) - done (M3, U3.8; [[file:../deps/libregnum/docs/modules/audio/emitter.org][libregnum docs/modules/audio/emitter.org]]).
-7. Later: =LrgMidiSynth= on a vendored, unmodified single-header synth for HMI/MIDI.BSA music (M4, U4.4).  The data side is done headless: =LfMidiBsa= + =lf_hmi_to_smf()= turn every MIDI.BSA song into a validated Standard MIDI File ([[file:formats/hmi.org][formats/hmi.org]]), and =LfVidFile= / =LfFlcFile= decode the cinematics and Daedra animations ([[file:formats/vid.org][formats/vid.org]], [[file:formats/flc.org][formats/flc.org]]).
+7. =LrgMidiSynth= on vendored, unmodified TinySoundFont / TinyMidiLoader for HMI/MIDI.BSA music - done (M4, U4.4; [[file:../deps/libregnum/docs/modules/audio/midi-synth.org][libregnum docs/modules/audio/midi-synth.org]]).  The data side is done headless: =LfMidiBsa= + =lf_hmi_to_smf()= turn every MIDI.BSA song into a validated Standard MIDI File ([[file:formats/hmi.org][formats/hmi.org]]), and =LfVidFile= / =LfFlcFile= decode the cinematics and Daedra animations ([[file:formats/vid.org][formats/vid.org]], [[file:formats/flc.org][formats/flc.org]]).
 
 * After milestone 1
 

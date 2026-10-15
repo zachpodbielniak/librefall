@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design m4
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T18:30:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T20:00:00-04:00
+#+version: 0.2.0
 
 * Goal
 
@@ -72,7 +72,7 @@ The reader lanes were merged into the contract branch: =LfBiogFile= (=BIOGccTb.T
 
 - =LfCharacterDocument= (boxed, reference counted; DFU =CharacterDocument=): race, gender, career (owned reference), classic class index (custom classes: the most similar classic class, which picks the BIOG questionnaire), custom flag, name, face, starting/working attributes and skills, bonus attribute points, reflexes, rolled maximum health, starting reputation per social group, biography variant, raw biography effect lines and backstory lines.  Real in U4.0: =new=, =ref=, =unref=, =copy= (deep, the career too), =set_career=, =set_name=, =set_biography=.  U4.2: =validate()= (finished record: =LF_ERROR_INVALID_DATA= naming the first problem) and =create_player()= (DFU =StartGameBehaviour.SetCharacterSheet= + =AssignStartingEquipment= + =BiogFile.ApplyPlayerEffect=: level 1, rolled health, vitals from attributes, starting level-up skill sum, class gear and gold, the biography effects on skills, gold, items, reputation, resistances and the =LfBiographyModifier= values).
 - =LfChargen= (GPU-free flow; DFU =StartNewGameWizard= and the =CreateChar*= windows' rules): one function per step (=select_race=, =select_gender=, =choose_class_method=, =answer_class_question= (CLASSES.DAT tallies), =select_class= (-1 custom), =set_custom_class= (validates the custom class: skill picks, the difficulty dagger range; =BiogFile.GetClassAffinityIndex=), =choose_biography_method=, =answer_biography_question=, =random_name=, =set_name=, =set_face= (rolls the attributes), =reroll_attributes=, =add_attribute_points=, =add_skill_points= (separate primary/major/minor pools), =select_reflexes=, =next=, =accept= (validate, =finished=), =back= (the cancel branches; at the race step =cancelled=), =roll_random= (=start.skip-chargen=)).  Every function is the only place its rule lives; windows and scripts call them.  Signals =step-changed=, =message=, =finished=, =cancelled=.  Real in U4.0: =new=, =get_step=, =get_document=, =get_session=, the signals; all rules U4.2.
-- =lf_chargen_windows_install(ui, chargen)= / =uninstall=: the ~17 classic windows as the frame tree =ChargenWindow= with one child per step (="ChargenWindow<Step>"=), classic 320x200 layouts over the user's art (TAMRIEL2.IMG race map, CHGN00I0.IMG, CUST*.IMG, BIOG00I0.IMG, CHAR00I0.IMG ...), following =step-changed= and =message=.  All U4.2.
+- =lf_chargen_windows_install(ui, chargen)= / =uninstall=: the ~17 classic windows as the frame tree =ChargenWindow= with one child per step (="ChargenWindow<Step>"=), classic 320x200 layouts over the user's art (TAMRIEL2.IMG race map, CHGN00I0.IMG, CUST*.IMG, BIOG00I0.IMG, CHAR00I0.IMG ...), following =step-changed= and =message=.  As built, install shows the tree and gives the current step's pane the keyboard focus (=lf_ui_manager_set_focus()=), so typed names and Escape reach it; the tree hides itself at the done step.  All U4.2.
 - =LfRaceTemplate= (boxed): name, NAMEGEN bank, resistance/immunity/low tolerance/critical weakness flags, special abilities; =lf_race_template_lookup(tables, race)= reads =data/tables/races.yaml= (U4.2 writes it; numbers and flags, provenance DFU =RaceTemplate= and its race classes).  Real in U4.0: =new=, =ref=, =unref=.
 - =LfNameGenerator= (DFU =NameHelper=): =bank_for_race=, =first_name=, =full_name= drawing from =LfRandom=.  NPCs (M6) reuse it.  Real in U4.0: =new=.
 - =LfPlayer= gains the creation record (real in U4.0, saved in the player state, older saves keep the defaults): race (quick start: Breton once U4.2 sets it), face, reflexes, reputation per social group (clamped -100..100), biography modifiers, starting level-up skill sum.
@@ -273,7 +273,9 @@ Merge order at integration: libregnum =feat/midi-synth= (bump the submodule) →
 | windows: roots of =CharacterSheetWindow=, =RestWindow=, =OptionsWindow= and their actions | their layouts (U4.3, U4.7) |
 | fixtures (each writer checked against its reader) | |
 
-With the stubs, a plain windowed =librefall= starts the quick-start game as in M3 (no intro, no title, no music, unlit); headless runs are unchanged.
+With the stubs (historical), a plain windowed =librefall= starts the quick-start game as in M3 (no intro, no title, no music, unlit); headless runs are unchanged.
+
+Integration (M4) replaced every stub and removed the three tolerances listed for it: =LfFrontEnd= no longer falls back to the quick start on =LF_ERROR_NOT_IMPLEMENTED=, =LfGame= always presents =lf_front_end_state_new()=, and =setup_m4()= only warns.  It also added =LfConfig::binding-changed= with =lf_input_reload_bindings()= (rebinding applies at once), cleared raylib's Escape exit key in =LfGame=, and made the paper doll a shared private helper (=lf_ui_win_doll_build()= / =lf_ui_win_doll_refresh()=) used by the inventory and the character sheet with the player's race.  See [[file:../roadmap.org][roadmap.org]].
 
 * Fedora packages
 

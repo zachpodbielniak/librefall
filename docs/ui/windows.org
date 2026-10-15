@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T19:00:00-04:00
-#+version: 0.3.0
+#+updated: 2026-10-15T20:00:00-04:00
+#+version: 0.4.0
 
 The windows of milestone 3 (unit U3.7, [[file:../design/m3-contract.org][m3-contract.org]]) are ordinary frame trees of the WoW-style frame model ([[file:frames.org][frames.org]]): every part has a global name, so addons (M10) can hide, move, retexture or replace any of them, and both skins ([[file:skins.org][skins.org]]) draw them without any skin-specific code.  Layouts are the classic 320x200 ones of Daggerfall Unity's windows (MIT, see [[file:../licenses.org][licenses.org]]); the art comes from the user's ARENA2 at runtime.
 
@@ -76,12 +76,12 @@ Equipping, unequipping and moving an item into a container go straight through =
 
 ** Paper doll
 
-=PaperDollRenderer.Refresh= as frames inside =PaperDoll=, bottom to top:
+=PaperDollRenderer.Refresh= as frames inside =PaperDoll=, bottom to top.  The layers are built and refreshed by the private helpers =lf_ui_win_doll_build()= / =lf_ui_win_doll_refresh()= (=lf-ui-inventory-window.c=), shared with the character sheet's portrait; the race comes from =lf_race_template_lookup()= of the player's race (=data/tables/races.yaml=), the Breton files stand in when the player has no race:
 
-1. =DollBackground=: =classic:SCBG00I0.IMG#8,7,110,184= (the race's background; races arrive with M4, until then the Breton files are used);
-2. =DollBody=: =BODY00I0.IMG= (male) or =BODY10I0.IMG= (female, by =lf_entity_get_gender()=) at its IMG draw offset minus the renderer origin (200, 8);
-3. =DollBodyUpper=, =DollBodyLower=: the clothed body (=BODY00I1.IMG=), split at the waist (40 pixels), each drawn only where nothing covers it (upper: no chest clothes or armor; lower: no leg clothes), DFU's behaviour without player nudity;
-4. =DollHead=: the first record of =FACE00I0.CIF= (=FACE10I0.CIF= female) at its draw offset (the CIF's first IMG header);
+1. =DollBackground=: =classic:<race background>#8,7,110,184= (=SCBG00I0.IMG= .. =SCBG07I0.IMG= by race; DFU's optional geographic backgrounds are not ported);
+2. =DollBody=: the race's male or female body (=BODY00I0.IMG=, =BODY10I0.IMG= for Bretons; by =lf_entity_get_gender()=) at its IMG draw offset minus the renderer origin (200, 8);
+3. =DollBodyUpper=, =DollBodyLower=: the clothed body (the body's =...I1.IMG= sibling), split at the waist (40 pixels), each drawn only where nothing covers it (upper: no chest clothes or armor; lower: no leg clothes), DFU's behaviour without player nudity;
+4. =DollHead=: the record of the player's face (=lf_player_get_face_index()=) in the race's head CIF (=FACE00I0.CIF=, =FACE10I0.CIF= for Bretons) at the draw offset of the CIF's first IMG header;
 5. =DollItem0..26=: the equipped clothing, armor, weapons and jewellery in body slots, sorted by the template's draw order, each a =texture:= image at its record's draw offset (one-handed weapons in the right hand use the next record).
 
 Clicks test the item layers' rectangles from the top (DFU tests their pixels).
@@ -163,7 +163,7 @@ The detail bar of the art has no librefall setting yet and takes no clicks.  Whi
 
 * Character sheet (=CharacterSheetWindow=, M4 U4.3)
 
-=lf_ui_character_sheet_create()= (=src/ui/windows/lf-ui-character-sheet.c=) builds Daggerfall Unity's =DaggerfallCharacterSheetWindow= over =classic:INFO00I0.IMG= (=CharacterSheetArt=, the whole 320x200 panel), dimmed behind.  The =character-sheet= action (F7) toggles it, closing the other windows first.
+=lf_ui_character_sheet_create()= (=src/ui/windows/lf-ui-character-sheet.c=) builds Daggerfall Unity's =DaggerfallCharacterSheetWindow= over =classic:INFO00I0.IMG= (=CharacterSheetArt=, the whole 320x200 panel), dimmed behind.  =CharacterSheetPaperDoll= (200,8 110x184, DFU's =characterPortrait=) holds the same paper doll as the inventory (layers =CharacterSheetDoll*=, see Paper doll), refreshed with the labels.  The =character-sheet= action (F7) toggles it, closing the other windows first.
 
 | Frame | DFU position | Shows |
 |-------+--------------+-------|
@@ -195,7 +195,7 @@ The rules are =LfRest='s ([[file:../entity/progression.org][entity/progression.o
 
 * Limits and later milestones
 
-- Races, faces and the region backgrounds of the paper doll: M4 (character creation).
+- The paper doll's geographic backgrounds (a DFU option) are not ported; armour values on the doll are not drawn.
 - Magic items, usable items, spellbooks, item animations (=TEXTURE.434=): M5.
 - Wagon, shops, theft, house containers: M6.
 - The options window is M4's ([[*Options (=OptionsWindow=, M4)][Options]]); addon templates for the windows and a modern-skin options window: M10.

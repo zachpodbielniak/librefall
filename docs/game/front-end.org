@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall game m4
 #+created: 2026-10-15T19:00:00-04:00
-#+updated: 2026-10-15T19:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T20:00:00-04:00
+#+version: 0.2.0
 
 The front end is what a windowed launch shows before the game runs: the intro cinematics, the classic title menu (Load Game, Start New Game, Exit, plus Options), the character creation windows, then the loading screen and the world.  It is milestone 4's unit U4.7 ([[file:../design/m4-contract.org][m4-contract.org]]); the intro playback is U4.8 ([[file:../media/video.org][media/video.org]]) and the creation windows U4.2 ([[file:../ui/chargen.org][ui/chargen.org]]).
 
@@ -29,7 +29,7 @@ The front end is what a windowed launch shows before the game runs: the intro ci
 | =start.skip-intro= (=--new-game= sets it) with =start.quick-character= (=--quick-start=) or =start.skip-chargen= | game (the character is made without windows) |
 | =start.skip-intro= otherwise | character creation |
 
-- New Game: =start.quick-character= starts the quick-start character, =start.skip-chargen= a random one (=lf_chargen_roll_random()=), otherwise the chargen stage with a new =LfChargen=: =finished= starts the game with the document, =cancelled= (Escape at the race step) returns to the title.  While U4.2's chargen is a contract stub the quick start is used (a tolerance integration removes).
+- New Game: =start.quick-character= starts the quick-start character, =start.skip-chargen= a random one (=lf_chargen_roll_random()=), otherwise the chargen stage with a new =LfChargen=: =finished= starts the game with the document, =cancelled= (Escape at the race step) returns to the title.  When the creation data cannot be read (no CLASS*.CFG, ...) =new_game()= fails with the reason, which the title shows in its message line; there is no silent quick start.
 - Load: the built-in save window in load mode opens over the title ([[file:../ui/windows.org][ui/windows.org]]).  Any load of the session's =LfSaveGame= while the stage is not game (the window, =lf_front_end_load_game()=, a script) moves to game and emits =game-started= (=LfSaveGame::loaded=); a load while the game runs is the game's own and emits nothing.
 - Options: the options window ([[file:../ui/windows.org][ui/windows.org]], "Options") opens over the title; its changes are saved to the user YAML at once, so a changed =start.in-dungeon= applies to the following New Game.
 - Headless runs (=--no-window=) never create a front end and always start the quick-start character, so =tests/play/*.lua= stay deterministic.  =--load SLOT= skips the front end.
@@ -75,7 +75,7 @@ DFU's keyboard shortcuts of the start window (L, S, E) are not bound: the menu i
 
 =lf_front_end_state_new(game, front_end)= is the =LrgGameState= =LfGame= makes current while the front end is active (=lf_game_front_end_active()=; [[file:00_index.org][game shell]]):
 
-- =enter=: attaches the UI (when that fails in the chargen stage: back to the title and attach again; any other failure is warned once), connects =stage-changed= and an early =input-action= handler (pressed actions go to =lf_front_end_handle_action()=, a consumed one never reaches the window's own routing), and in the intro stage creates the child video state =lf_video_state_new(game, lf_front_end_get_intro_videos(), done)=.  No video state (U4.8's stub, no decoder) means the title follows at once.
+- =enter=: attaches the UI (when that fails in the chargen stage: back to the title and attach again; any other failure is warned once), connects =stage-changed= and an early =input-action= handler (pressed actions go to =lf_front_end_handle_action()=, a consumed one never reaches the window's own routing), and in the intro stage creates the child video state =lf_video_state_new(game, lf_front_end_get_intro_videos(), done)=.  Missing or broken intro files end the sequence early; the title follows when the video state reports done.
 - =update=: attaches the UI if it was not ready, drives the child video state (=lrg_game_state_update()=); its =done= callback is deferred to the end of that update, which drops the child and calls =lf_front_end_intro_finished()=.  A stage change away from the intro (a script's =skip_video()=) also drops it.
 - =exit= (=game-started= replaced it with the loading state) and =dispose=: disconnect, drop the video, detach the UI.
 - =lf_front_end_state_draw_ui(game, w, h)=: black over the window, then the video frame (=lf_video_state_draw_ui()=) while the intro plays; =LfGame= draws the UI frames after it.
@@ -96,4 +96,4 @@ The session does not step while the front end is active: the window only polls i
 
 * Tests
 
-=tests/test-front-end.c= (hermetic): the title menu's frames and DFU rectangles, pointer clicks, Options and Load over the title, Escape routing (windows, focus, nothing), Exit, attach/detach refusals, the intro stage, New Game (the quick start and, once U4.2 lands, the chargen stage with Escape back to the title), a failing New Game's message, the game stage closing the front-end windows and showing the HUD, a load from the title's load window and =lf_front_end_load_game()=, the options window (below) and =lf.frontend= on an =LfGame= with a front end.  =tests/arena2/test-arena2-data.c= (=/arena2/m4/front-end=): =PICK03I0.IMG= decodes at 320x200, the menu lays out on the real art and a real save loads from the title's load window into Privateer's Hold.  The windowed checks are in [[file:../testing/playthrough.org][testing/playthrough.org]].
+=tests/test-front-end.c= (hermetic): the title menu's frames and DFU rectangles, pointer clicks, Options and Load over the title, Escape routing (windows, focus, nothing), Exit, attach/detach refusals, the intro stage, New Game (the chargen stage, Escape at the focused race pane back to the title, then the quick start), a failing New Game's message, the game stage closing the front-end windows and showing the HUD, a load from the title's load window and =lf_front_end_load_game()=, the options window (below) and =lf.frontend= on an =LfGame= with a front end.  Escape never closes the window: =LfGame= clears raylib's default exit key (=grl_input_set_exit_key(GRL_KEY_NULL)=) at start-up, so the key reaches the menus.  =tests/arena2/test-arena2-data.c= (=/arena2/m4/front-end=): =PICK03I0.IMG= decodes at 320x200, the menu lays out on the real art and a real save loads from the title's load window into Privateer's Hold.  The windowed checks are in [[file:../testing/playthrough.org][testing/playthrough.org]].

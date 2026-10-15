@@ -3,8 +3,8 @@
 #+categories: librefall game input
 #+authors: Zach Podbielniak
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T20:00:00-04:00
+#+version: 0.2.0
 
 * Model
 
@@ -17,7 +17,7 @@ input:
   activate: ["E", "MouseLeft"]
 #+end_src
 
-=LfInput= (=src/game/lf-input.c=) resolves names once with =lf_input_parse_key()=; unknown names are warned about and skipped, so one typo does not unbind the action.
+=LfInput= (=src/game/lf-input.c=) resolves names once with =lf_input_parse_key()=; unknown names are warned about and skipped, so one typo does not unbind the action.  =lf_config_set_binding()= emits =LfConfig::binding-changed=; =LfGame= answers it with =lf_input_reload_bindings()=, which resolves every action again while keeping each known action's held and pressed state (a rebind never fires a press), adds new actions and leaves actions the configuration dropped without keys.  The options window's Keys page relies on it: a new binding works at once.
 
 * Key names
 
@@ -44,7 +44,8 @@ Case-insensitive.
 | crouch             | C               | rig (down while flying)         |
 | toggle-camera      | F5              | first <-> third person          |
 | toggle-free-camera | F6              | free fly on/off                 |
-| pause              | Escape          | frees the mouse; again: quits   |
+| pause              | Escape          | frees the mouse; again: the pause menu (a viewer without windows quits); in the menus: closes a window or steps character creation back.  raylib's own Escape exit key is cleared at start-up |
+| character-sheet, rest | F7, R        | the character sheet and the rest window (M4) |
 | activate, automap, travel-map, screenshot | E, M, V, F12 | bound for later systems |
 
 * Polling and the hook

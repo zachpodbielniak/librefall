@@ -165,6 +165,9 @@ which file in `docs/design/<milestone>-contract.org`. Hook point values are appe
 - Once a milestone is integrated, tests assert the real behaviour; skips are only for missing
   real data or opt-in devices, never for contract stubs.
 - Cover failure paths: malformed input returns `GError`, never crashes (`make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests`, built into `build/sanitize`).
+  `tests/lsan.supp` may only suppress leaks inside third-party code (GLFW, Mesa), never ours.
+- Sessions that tick play random ambient sounds (`LfAmbience`): tests that count sounds skip them
+  with `lf_ambience_clip_is_ambient()` instead of relying on a seed.
 
 ## Things to Avoid
 

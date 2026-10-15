@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T13:30:00-04:00
-#+updated: 2026-10-15T19:00:00-04:00
-#+version: 0.3.0
+#+updated: 2026-10-15T20:00:00-04:00
+#+version: 0.4.0
 
 The scripted play-throughs (=make test-play=) prove the simulation and =make test-window= photographs the dungeon, the weapon, an enemy, every M3 window, the exterior and the death screen (review the PNGs it keeps); this list covers what only a person at the window can judge: what is drawn, how walking feels, and that input reaches the right place.  Run every item against the real data (=LIBREFALL_ARENA2= or the autodetected Steam/GOG install), from a release build (=make=).  Note failures as tickets with the command line, the seed (printed by =--no-window= runs, or set with =--seed=) and a screenshot.
 
@@ -100,7 +100,7 @@ Use a scratch save directory so the checks never touch real saves: =build/releas
 
 As for M2: from a terminal, no =CRITICAL= or =WARNING= from librefall or libregnum during a fight, a loot, a save and a load.
 
-* M4: front end (title, options, loads)
+* M4: front end, character creation, progression, music, lighting
 
 Start =build/release/librefall= with no options (the intro and title are the default; =--new-game= skips both).  Use a scratch =XDG_CONFIG_HOME= when the options must not touch your own configuration.
 
@@ -127,9 +127,39 @@ Start =build/release/librefall= with no options (the intro and title are the def
 1. Options at the title and the pause menu's Options button open the options window over them; Close or Escape returns.
 2. Each tab shows its rows; arrows and clicks change values; "*" rows say they apply on the next start.
 3. Turning Start in dungeon off and starting a New Game starts outside; restarting librefall keeps the setting; =$XDG_CONFIG_HOME/librefall/config.yaml= holds it and nothing given with =--set= for that run.
-4. Keys: click an action, press a key (a letter, F-key, arrow): the row shows it; Escape cancels, Backspace unbinds; after a restart the new key works.
-5. Volume rows change the sound effects at once (music once M4's music lands).
+4. Keys: click an action, press a key (a letter, F-key, arrow): the row shows it; Escape cancels, Backspace unbinds; back in the game the new key works at once (and after a restart).
+5. Volume rows change the sound effects and the music at once.
+
+** Character creation
+
+1. The race map ("Select your home province") fills the screen; clicking a province shows the race's description with Yes / No; Yes (or Enter) goes to the gender box.
+2. Gender, then Generate (the ten CLASSES.DAT questions, A/B/C keys or clicks) or Select (the class list, with Custom at the end).  A custom class: name, skills, hit points, the advantages and disadvantages lists, the difficulty dagger following the choices, the reputation box.
+3. Biography: answered by hand or at random; the reputation note and the backstory follow.
+4. Name: typing works at once (the field has the focus); the random-name button fills a NAMEGEN name for the race (Nords end in "sen", Redguards have no surname).
+5. Face: left/right through the race's ten heads.  Bonus stats: the dice reroll, points move between attributes, OK only when none are left.  Bonus skills: each group's pool, then reflexes and the summary; the summary lets name and points be edited.
+6. Escape steps back through every step; at the race map it returns to the title.
+7. OK at the summary: "Loading ..." then the opening with that character (the HUD name, F7 shows race, class, attributes and the race's paper doll with the chosen face).
+
+** Progression, rest and the character sheet
+
+1. F7 opens the character sheet: the labels, the eight attributes, the skill pages, the info boxes, the race background and paper doll with the worn clothes and armor.
+2. Jumping, running and fighting raise the skills over time; a level up opens the sheet in level-up mode with bonus points to place.
+3. R opens the rest window (the world turns black, as in DFU): For a While asks for hours, Until Fully Healed rests to full health, Loiter passes time; with enemies near it refuses ("you cannot rest with enemies nearby"); an enemy walking up interrupts; Stop ends a rest; a loiter longer than =enhancements.loiter-limit-hours= stops at the limit.
+4. Carrying too much slows the player; running long drains fatigue; at zero fatigue the player collapses.
+
+** Music and ambience
+
+1. With a SoundFont (=fluid-soundfont-gm=, or =-s audio.soundfont=FILE=), the dungeon plays a dungeon song; outside by day a town or wilderness song by location, at night the night songs; shops, taverns, temples and the castle have theirs; songs cross-fade on change.
+2. Without a SoundFont: one warning naming =audio.soundfont= and the Fedora package, then silence (no repeats).
+3. Dungeons drip, moan and grind now and then (4 to 35 s apart); outside by day birds, at night crickets; castles and interiors stay quiet.
+
+** Lighting
+
+1. Privateer's Hold is dark stone at the classic ambient with the torch's warm falloff around the player; fire bowls and torches on the walls light their surroundings; flames stay bright.
+2. Daggerfall by day: the sun shades faces turned away; at night the ambient drops, the moon gives a faint blue, the city lamps light the streets and the torch burns.
+3. Interiors are lit by their lamps (never black); an interior without lamps is lit like DFU's ambient-lit interiors.
+4. =LIBREFALL_NO_LIGHTING=1= draws the unlit M3 look.
 
 ** Errors to watch for
 
-No =CRITICAL= or =WARNING= from librefall or libregnum between the intro and the first frame of the game, or while saving options.
+No =CRITICAL= or =WARNING= from librefall or libregnum between the intro and the first frame of the game, or while saving options.  The one expected warning is the missing SoundFont when none is installed.  =libdecor-gtk-WARNING= comes from the system's GLFW Wayland decorations, not from librefall.
