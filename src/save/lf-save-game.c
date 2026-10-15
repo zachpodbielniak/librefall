@@ -509,7 +509,9 @@ collect_mod_sections(
 			g_variant_builder_clear(&builder);
 			return NULL;
 		}
-		g_variant_ref_sink(state);
+		/* the callback returns a full reference, floating or not:
+		 * take_ref sinks a floating one without adding a reference */
+		state = g_variant_take_ref(state);
 		g_variant_builder_add(&builder, "{sv}", (const gchar *)l->data, state);
 		g_variant_unref(state);
 	}
