@@ -1,0 +1,365 @@
+/*
+ * lf-ui-windows-private.h - state and helpers shared by the M3 windows
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Not installed and not introspected.  The built-in windows (inventory,
+ * loot, pause, save/load, death) share one reference-counted state per
+ * LfUiManager: which windows are open and in what order, the view state
+ * of each window (tab, action mode, scroll positions, the save slot
+ * list, the death timer), the loot window's container and the decoded
+ * image headers the paper doll needs for its offsets.  Every frame
+ * script holds a reference; the manager holds one more through its
+ * object data, released (with every signal and hook connection) when
+ * the manager goes.
+ *
+ * Window frames are looked up by name on every refresh instead of being
+ * stored, so an addon that destroys or replaces a part (M10) never
+ * leaves a dangling pointer behind: a missing part is simply skipped.
+ */
+
+#ifndef LF_UI_WINDOWS_PRIVATE_H
+#define LF_UI_WINDOWS_PRIVATE_H
+
+#include "librefall.h"
+
+G_BEGIN_DECLS
+
+/* Daggerfall's native screen, the size of every classic window */
+#define LF_UI_WIN_NATIVE_W (320.0f)
+#define LF_UI_WIN_NATIVE_H (200.0f)
+
+/* rows of an item list (DFU ItemListScroller, 4 item mode) */
+#define LF_UI_WIN_LIST_ROWS (4)
+
+/* rows of the save window's slot list (129 pixels of 8-pixel rows) */
+#define LF_UI_WIN_SLOT_ROWS (16)
+
+/* accessory slots shown beside the paper doll: amulet0 .. crystal1 */
+#define LF_UI_WIN_ACCESSORIES (12)
+
+/* paper doll item layers (one per equip slot at most) */
+#define LF_UI_WIN_DOLL_LAYERS (LF_EQUIP_SLOT_COUNT)
+
+/* PlayerDeath: fade to black, then the death screen */
+#define LF_UI_WIN_DEATH_FADE_SECONDS (2.0)
+#define LF_UI_WIN_DEATH_SCREEN_SECONDS (3.0)
+
+/* inventory tabs (DFU DaggerfallInventoryWindow.TabPages) */
+typedef enum {
+	LF_UI_WIN_TAB_WEAPONS_ARMOR,
+	LF_UI_WIN_TAB_MAGIC,
+	LF_UI_WIN_TAB_CLOTHING_MISC,
+	LF_UI_WIN_TAB_INGREDIENTS,
+	LF_UI_WIN_TAB_COUNT
+} LfUiWinTab;
+
+/* inventory action modes (DFU ActionModes, without Select) */
+typedef enum {
+	LF_UI_WIN_MODE_INFO,
+	LF_UI_WIN_MODE_EQUIP,
+	LF_UI_WIN_MODE_REMOVE,
+	LF_UI_WIN_MODE_USE
+} LfUiWinMode;
+
+/* which confirmation the save window shows */
+typedef enum {
+	LF_UI_WIN_CONFIRM_NONE,
+	LF_UI_WIN_CONFIRM_OVERWRITE,
+	LF_UI_WIN_CONFIRM_DELETE
+} LfUiWinConfirm;
+
+/* the view state of the inventory (index 0) or the loot window (1) */
+typedef struct {
+	LfUiWinTab   tab;
+	LfUiWinMode  mode;
+	guint        local_scroll;   /* first row shown */
+	guint        remote_scroll;
+	GPtrArray   *local;          /* LfItem (ref), the filtered player items */
+	GPtrArray   *remote;         /* LfItem (ref), the container's items */
+	gchar       *info;           /* text of the info box, NULL when closed */
+	/* paper doll item layers of the last refresh, bottom to top:
+	 * rectangles in doll pixels and the slot each one shows */
+	LfUiRect     doll_rects[LF_EQUIP_SLOT_COUNT];
+	LfEquipSlot  doll_slots[LF_EQUIP_SLOT_COUNT];
+	guint        doll_count;
+} LfUiWinInventory;
+
+typedef struct _LfUiWindows LfUiWindows;
+
+struct _LfUiWindows {
+	gint              ref_count;
+	LfUiManager      *ui;              /* borrowed: scripts never outlive it */
+	GWeakRef          session;
+	gboolean          installed;
+	GArray           *stack;           /* LfUiWindowKind, bottom to top */
+	gint              next_level;
+
+	/* inventory and loot */
+	LfUiWinInventory  inv[2];
+	LfContainer      *loot;            /* the loot window's container (ref) */
+	guint64           dropped_id;      /* container of the last drop, 0 none */
+
+	/* save / load */
+	gboolean          save_mode;       /* TRUE: save, FALSE: load */
+	GPtrArray        *slots;           /* LfSaveSlotInfo */
+	gint              slot_selected;   /* -1 none */
+	guint             slot_scroll;
+	GString          *typed;           /* the name being typed */
+	gchar            *status;          /* last error or note */
+	LfUiWinConfirm    confirm;
+
+	/* pause */
+	gboolean          confirm_quit;
+	gchar            *pause_note;
+
+	/* death */
+	gdouble           death_time;
+	gboolean          death_ready;
+
+	/* decoded headers: "TEXTURE.nnn" -> LfTextureFile, "X.IMG" -> LfImgFile;
+	 * a NULL value remembers a file that could not be read */
+	GHashTable       *textures;
+	GHashTable       *imgs;
+
+	/* connections, undone when the manager goes */
+	gulong            container_id;
+	gulong            died_id;
+	guint             inventory_hook;
+	GWeakRef          hooks;
+};
+
+/* the windows state of a manager; created (and attached) on first use */
+G_GNUC_INTERNAL LfUiWindows *
+lf_ui_windows_state_ensure(
+	LfUiManager *ui,
+	LfSession   *session
+);
+
+/* the state of a manager, or NULL */
+G_GNUC_INTERNAL LfUiWindows *
+lf_ui_windows_state_peek(LfUiManager *ui);
+
+G_GNUC_INTERNAL LfUiWindows *
+lf_ui_windows_state_ref(LfUiWindows *w);
+
+G_GNUC_INTERNAL void
+lf_ui_windows_state_unref(gpointer data);
+
+/* the session (new reference), or NULL when it is gone */
+G_GNUC_INTERNAL LfSession *
+lf_ui_windows_get_session(LfUiWindows *w);
+
+/* --- frame helpers --- */
+
+/* creates a frame; does nothing when @error already holds an error */
+G_GNUC_INTERNAL LfUiFrame *
+lf_ui_win_make(
+	LfUiWindows  *w,
+	const gchar  *type,
+	const gchar  *name,
+	LfUiFrame    *parent,
+	GError      **error
+);
+
+/* anchors @frame's top-left at (@x, @y) of its parent, sized @width x @height */
+G_GNUC_INTERNAL void
+lf_ui_win_place(
+	LfUiFrame *frame,
+	gfloat     x,
+	gfloat     y,
+	gfloat     width,
+	gfloat     height
+);
+
+/* a named frame of the windows if it still is of @type, else NULL */
+G_GNUC_INTERNAL LfUiFrame *
+lf_ui_win_get(
+	LfUiWindows *w,
+	const gchar *name,
+	GType        type
+);
+
+/* printf-style lf_ui_win_get() */
+G_GNUC_INTERNAL LfUiFrame *
+lf_ui_win_getf(
+	LfUiWindows *w,
+	GType        type,
+	const gchar *format,
+	...
+) G_GNUC_PRINTF(3, 4);
+
+/* sets the text of a named font string (missing frames are skipped) */
+G_GNUC_INTERNAL void
+lf_ui_win_set_text(
+	LfUiWindows *w,
+	const gchar *name,
+	const gchar *text
+);
+
+/* sets the source of a named texture */
+G_GNUC_INTERNAL void
+lf_ui_win_set_source(
+	LfUiWindows *w,
+	const gchar *name,
+	const gchar *source
+);
+
+/* shows or hides a named frame */
+G_GNUC_INTERNAL void
+lf_ui_win_set_shown(
+	LfUiWindows *w,
+	const gchar *name,
+	gboolean     shown
+);
+
+/* what a click on a window part does: @id tells the parts apart */
+typedef void (*LfUiWinAction) (LfUiWindows *w,
+                               gint         id,
+                               LfHookEvent *args);
+
+/* runs @action with @id when @frame is clicked (holds a state reference) */
+G_GNUC_INTERNAL void
+lf_ui_win_on_click(
+	LfUiFrame     *frame,
+	LfUiWindows   *w,
+	LfUiWinAction  action,
+	gint           id
+);
+
+/* a full-screen window root: strata fullscreen, input-opaque, hidden,
+ * with a dim layer (@dim_alpha > 0) and a centred 320x200 panel named
+ * "<name>Panel" (returned through @out_panel) */
+G_GNUC_INTERNAL LfUiFrame *
+lf_ui_win_make_root(
+	LfUiWindows  *w,
+	const gchar  *name,
+	gfloat        dim_alpha,
+	LfUiFrame   **out_panel,
+	GError      **error
+);
+
+/* the size of a texture source through the active skin's art; FALSE
+ * without a classic or modern skin or when the art is missing */
+G_GNUC_INTERNAL gboolean
+lf_ui_win_image_size(
+	LfUiWindows *w,
+	const gchar *source,
+	guint       *width,
+	guint       *height
+);
+
+/* the draw offset stored in an IMG header ("BODY00I0.IMG") */
+G_GNUC_INTERNAL gboolean
+lf_ui_win_img_offset(
+	LfUiWindows *w,
+	const gchar *file,
+	gint        *x,
+	gint        *y,
+	guint       *width,
+	guint       *height
+);
+
+/* the draw offset and size of a TEXTURE.nnn record */
+G_GNUC_INTERNAL gboolean
+lf_ui_win_texture_offset(
+	LfUiWindows *w,
+	gint         archive,
+	gint         record,
+	gint        *x,
+	gint        *y,
+	guint       *width,
+	guint       *height
+);
+
+/* the draw offset and size of the first record of a CIF (paper doll heads) */
+G_GNUC_INTERNAL gboolean
+lf_ui_win_cif_offset(
+	LfUiWindows *w,
+	const gchar *file,
+	gint        *x,
+	gint        *y,
+	guint       *width,
+	guint       *height
+);
+
+/* @text word-wrapped to @width virtual units with the skin's default
+ * font (about 4 units per character without a skin); NULL stays NULL */
+G_GNUC_INTERNAL gchar *
+lf_ui_win_wrap(
+	LfUiWindows *w,
+	const gchar *text,
+	gfloat       width
+);
+
+/* fires a UI event with an optional "window" field */
+G_GNUC_INTERNAL void
+lf_ui_win_fire(
+	LfUiWindows    *w,
+	const gchar    *event,
+	const gchar    *window
+);
+
+/* emits LF_HOOK_INVENTORY_CHANGED for the player */
+G_GNUC_INTERNAL void
+lf_ui_win_inventory_changed(
+	LfUiWindows *w,
+	const gchar *reason,
+	LfItem      *item
+);
+
+/* the root frame name of a window kind (save and load share one) */
+G_GNUC_INTERNAL const gchar *
+lf_ui_win_root_name(LfUiWindowKind kind);
+
+/* --- per-window refreshes (each window's file) --- */
+
+/* rebuilds the visible state of the inventory (@loot FALSE) or the
+ * loot window (@loot TRUE) from the session */
+G_GNUC_INTERNAL void
+lf_ui_inventory_window_refresh(
+	LfUiWindows *w,
+	gboolean     loot
+);
+
+/* builds the shared inventory layout under @name */
+G_GNUC_INTERNAL LfUiFrame *
+lf_ui_inventory_window_build(
+	LfUiWindows  *w,
+	const gchar  *name,
+	gboolean      loot,
+	GError      **error
+);
+
+/* resets the view state of a window when it opens */
+G_GNUC_INTERNAL void
+lf_ui_inventory_window_reset(
+	LfUiWindows *w,
+	gboolean     loot
+);
+
+G_GNUC_INTERNAL void
+lf_ui_pause_menu_refresh(LfUiWindows *w);
+
+/* rereads the slot list (opening the window) */
+G_GNUC_INTERNAL void
+lf_ui_save_window_reload(LfUiWindows *w);
+
+G_GNUC_INTERNAL void
+lf_ui_save_window_refresh(LfUiWindows *w);
+
+/* restarts the death fade, or (@ready) shows the art at once */
+G_GNUC_INTERNAL void
+lf_ui_death_screen_reset(
+	LfUiWindows *w,
+	gboolean     ready
+);
+
+/* the death screen's next step: the load window, or a new game */
+G_GNUC_INTERNAL void
+lf_ui_death_screen_advance(LfUiWindows *w);
+
+G_END_DECLS
+
+#endif /* LF_UI_WINDOWS_PRIVATE_H */

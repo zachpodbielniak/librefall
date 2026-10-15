@@ -4,7 +4,7 @@
 #+categories: librefall ui
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+version: 0.2.0
 
 UI events are strings in upper snake case (WoW style).  A frame subscribes with =lf_ui_frame_register_event()=; =lf_ui_manager_fire_event()= runs the =on-event= script of every subscribed frame (visible or not, in registration order) with an argument bag holding =event= and the fields below, then emits the =ui-event= hook ([[file:../hooks/reference.org][hooks/reference.org]]) with the same bag.  Addons may fire their own events; names starting with an addon prefix avoid clashes.
 
@@ -13,5 +13,10 @@ UI events are strings in upper snake case (WoW style).  A frame subscribes with 
 | =PLAYER_ENTERING_WORLD= | the =world-ready= hook (the manager listens) | the hook's fields: =title= (string), =game=, =session= (objects, when set) |
 | =SPACE_CHANGED=         | the =space-changed= hook (the manager listens) | the hook's fields: =space=, =previous=, =location-name=, =region-name=, =map-x=, =map-y=, =x=, =y=, =z=, =yaw= |
 | =PLAYER_MESSAGE=        | =lf_ui_hud_add_message()= (every =LfSession::message=) | =text= (string) |
+| =WINDOW_OPENED=         | =lf_ui_windows_open()=, =lf_ui_windows_open_loot()= (M3, U3.7) | =window= (=LfUiWindowKind= nick: =inventory=, =loot=, =pause=, =save=, =load=, =death=) |
+| =WINDOW_CLOSED=         | =lf_ui_windows_close()= (also Escape, the window's own buttons) | =window= (nick) |
+| =LOOT_OPENED=           | =lf_ui_windows_open_loot()=, after =WINDOW_OPENED= (every =LfSession::container-opened=) | =container-load-id= (decimal string), =container-name= (when set), =kind= (=LfContainerKind= nick) |
+| =INVENTORY_CHANGED=     | every =inventory-changed= hook while the windows are installed (the loot system, the windows, scripts, loads) | the hook's =reason= and =load-id= (strings, when present) |
+| =PLAYER_DEAD=           | =LfSession::player-died=, before the death screen opens | =killer-name= (string) and =killer= (object) when an entity killed the player |
 
-The HUD's own frames use =PLAYER_ENTERING_WORLD= and =SPACE_CHANGED= ([[file:hud.org][hud.org]]).  M3 and later milestones add rows here (vitals, inventory, quests, ...) in the same change that fires them.
+The HUD's own frames use =PLAYER_ENTERING_WORLD= and =SPACE_CHANGED= ([[file:hud.org][hud.org]]).  The built-in windows ([[file:windows.org][windows.org]]) fire =WINDOW_OPENED=, =WINDOW_CLOSED=, =LOOT_OPENED=, =INVENTORY_CHANGED= and =PLAYER_DEAD=.  Later milestones add rows here (quests, ...) in the same change that fires them.

@@ -1,0 +1,144 @@
+#+title: Built-in windows
+#+description: The M3 windows (inventory and paper doll, loot, pause menu, save/load, death screen): frames, routing, behaviour
+#+authors: Zach Podbielniak
+#+categories: librefall ui m3
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+The windows of milestone 3 (unit U3.7, [[file:../design/m3-contract.org][m3-contract.org]]) are ordinary frame trees of the WoW-style frame model ([[file:frames.org][frames.org]]): every part has a global name, so addons (M10) can hide, move, retexture or replace any of them, and both skins ([[file:skins.org][skins.org]]) draw them without any skin-specific code.  Layouts are the classic 320x200 ones of Daggerfall Unity's windows (MIT, see [[file:../licenses.org][licenses.org]]); the art comes from the user's ARENA2 at runtime.
+
+* Overview
+
+- =lf_ui_windows_install(ui, session)= builds the five windows hidden and connects them to the session: =LfSession::container-opened= opens the loot window, =LfSession::player-died= the death screen, and every =inventory-changed= hook refreshes the open inventory views and becomes the =INVENTORY_CHANGED= UI event.  It fails with =LF_ERROR_FAILED= when it ran already or when any window name is taken (nothing is changed then); a window that fails to build removes the windows built so far.
+- Each window can also be built alone with its =create= function (=lf_ui_inventory_window_create()=, =lf_ui_loot_window_create()=, =lf_ui_pause_menu_create()=, =lf_ui_save_window_create()=, =lf_ui_death_screen_create()=); =lf_ui_windows_open()= then works for it, while the key routing waits for =lf_ui_windows_install()=.
+- =LfGame= installs them at window start-up (=setup_m3()=); headless sessions have no UI and no windows.
+- While any window is open (=lf_ui_windows_any_open()=) the game frees the pointer and does not step the simulation, as classic Daggerfall pauses behind its windows.  The UI keeps updating (the death fade runs on =lf_ui_manager_update()=).
+
+* Window stack and routing
+
+The windows form a stack: =lf_ui_windows_open()= puts a window on top (its root frame's level rises above the others; all roots are in stratum =fullscreen=) and fires =WINDOW_OPENED= with the =LfUiWindowKind= nick; =lf_ui_windows_close()= hides it and fires =WINDOW_CLOSED=.  A root an addon hid or destroyed counts as closed.  Save and load share one frame tree (=SaveLoadWindow=): opening one closes the other.  The inventory and the loot window replace each other.
+
+=lf_ui_windows_handle_action()= is called by the game for the =inventory= and =pause= actions (=pause= only while the pointer is free; with a captured pointer Escape frees the pointer first):
+
+| Situation                          | =pause= (Escape)                                       | =inventory= (I)                         |
+|------------------------------------+--------------------------------------------------------+-----------------------------------------|
+| no window open                     | opens the pause menu                                   | opens the inventory                     |
+| a window open                      | closes its open dialog (info box, confirmation) or else the topmost window | toggles the inventory, closing every other window first |
+| death screen on top                | consumed; once the art shows, steps on (load or new game) | consumed                             |
+| windows not installed              | =FALSE= (the game quits on Escape, as in M2)           | =FALSE=                                 |
+
+A focused, keyboard-enabled frame (the save window's name field) receives Escape before the routing, through =lf_ui_manager_key()=.
+
+* Shared frames
+
+Every window root is a =Frame= named after the window, covering the canvas, mouse-enabled (clicks beside the panel never reach the world), hidden, stratum =fullscreen=.  Under it:
+
+| Frame            | Type    | Contents |
+|------------------+---------+----------|
+| =<Window>Dim=    | Texture | black at 50 % alpha over the canvas (DFU =ScreenDimColor=); the death screen has none |
+| =<Window>Panel=  | Frame   | 320x200 centred: the native panel every position below is relative to |
+
+* Inventory (=InventoryWindow=) and loot (=LootWindow=)
+
+One layout serves both (DFU =DaggerfallInventoryWindow= with and without a loot target); the loot window is a second copy whose frame names start with =LootWindow= instead of =InventoryWindow=, so looting can be restyled apart.  Rectangles are panel coordinates.
+
+| Frame (suffix)                                 | Type       | Where | What |
+|------------------------------------------------+------------+-------+------|
+| =Background=                                   | Texture    | whole panel | =classic:INVE00I0.IMG= |
+| =TabWeaponsArmor=, =TabMagicItems=, =TabClothingMisc=, =TabIngredients= | Button | 0,0 92x10; 93,0 69x10; 163,0 91x10; 255,0 65x10 | tab pages; the selected one shows =INVE01I0.IMG='s cut-out of its rectangle |
+| =WagonButton=                                  | Button     | 226,14 31x14 | "You have no wagon." (wagons are M6) |
+| =InfoButton=, =EquipButton=, =RemoveButton=, =UseButton= | Button | 226,36 / 58 / 80 / 103, 31x14 | action modes, selected one on =INVE01I0.IMG= |
+| =GoldButton=                                   | Button     | 226,126 31x14 | info box with the gold count |
+| =ExitButton=                                   | Button     | 222,178 39x22 | closes the window |
+| =LocalIcon= (+ =LocalIconArt=, =LocalLabel=)   | Frame      | 165,12 55x34 | backpack (=cif:INVE16I0.CIF/9/0=), carried weight "kg / max" |
+| =RemoteIcon= (+ =RemoteIconArt=, =RemoteLabel=) | Button    | 263,12 55x34 | the remote target's image and name; a click takes everything |
+| =LocalList=, =RemoteList=                      | Frame      | 163,48 / 261,48, 59x152 | =ItemListScroller=: =…ScrollUp= / =…ScrollDown= buttons (9x16 at the top and bottom, =…Arrow= textures from =INVE06I0.IMG= (green: more that way) or =INVE07I0.IMG= (red)), four rows =…Item0..3= (Button, 50x38 from x 9) with =…ItemIcon0..3= (Texture, centred, the icon's pixel size fitted into 48x36) and =…ItemCount0..3= (FontString, stack size when above 1) |
+| =PaperDoll=                                    | Button     | 49,13 110x184 | the paper doll (below); a click takes off the item under the pointer |
+| =Accessory0..11= (+ =AccessoryIcon0..11=)      | Button     | x 1 / 24, y 11 + 31 per row, 21x20 | equip slots =amulet0= .. =crystal1=; a click takes the item off |
+| =InfoBox= (+ =InfoBackground=, =InfoText=)     | Button     | 180x60 centred, above everything | item details and refusals; any click closes it |
+
+** Lists
+
+The local list holds the player's unequipped items of the selected tab (DFU =FilterLocalItems=): weapons and armor; magic items (enchanted items, none before M5); clothing and miscellaneous (everything that is neither weapon, armor nor ingredient); ingredients (the FALL.EXE template's ingredient flag).  The remote list holds every item of the remote target unfiltered.  Icons are =texture:archive/record/0= from =lf_item_get_inventory_texture()=, or the template's world texture when the item has none (=ItemHelper.GetItemImage=).
+
+** Actions
+
+| Click on                | Info mode   | Equip mode                                    | Remove mode                                          | Use mode |
+|-------------------------+-------------+-----------------------------------------------+------------------------------------------------------+----------|
+| a local item            | info box    | =lf_equip_table_equip()=; "You cannot equip this." otherwise | inventory: =lf_loot_system_drop()= at the player's feet (the pile becomes the remote target); loot window: moved into the container | "You cannot use this item." (usable items arrive with M5) |
+| a remote item           | info box    | =lf_loot_system_take()=                       | =lf_loot_system_take()=                              | =lf_loot_system_take()= |
+| the remote icon         | =lf_loot_system_take_all()= in every mode | | | |
+| the paper doll, an accessory slot | info box | =lf_equip_table_unequip()= | =lf_equip_table_unequip()= | =lf_equip_table_unequip()= |
+
+Equipping, unequipping and moving an item into a container go straight through =LfEquipTable= and =LfItemCollection=, which have no hook bus; the window emits the =inventory-changed= hook itself for them (=reason= =equip=, =unequip= or =drop=, =load-id= of the player, =uid=).  The loot system emits its own for take, take all and drop.  Every window opening starts at DFU's defaults: weapons and armor, equip mode, lists scrolled to the top, a fresh "dropped items" target.
+
+** Paper doll
+
+=PaperDollRenderer.Refresh= as frames inside =PaperDoll=, bottom to top:
+
+1. =DollBackground=: =classic:SCBG00I0.IMG#8,7,110,184= (the race's background; races arrive with M4, until then the Breton files are used);
+2. =DollBody=: =BODY00I0.IMG= (male) or =BODY10I0.IMG= (female, by =lf_entity_get_gender()=) at its IMG draw offset minus the renderer origin (200, 8);
+3. =DollBodyUpper=, =DollBodyLower=: the clothed body (=BODY00I1.IMG=), split at the waist (40 pixels), each drawn only where nothing covers it (upper: no chest clothes or armor; lower: no leg clothes), DFU's behaviour without player nudity;
+4. =DollHead=: the first record of =FACE00I0.CIF= (=FACE10I0.CIF= female) at its draw offset (the CIF's first IMG header);
+5. =DollItem0..26=: the equipped clothing, armor, weapons and jewellery in body slots, sorted by the template's draw order, each a =texture:= image at its record's draw offset (one-handed weapons in the right hand use the next record).
+
+Clicks test the item layers' rectangles from the top (DFU tests their pixels).
+
+* Pause menu (=PauseMenu=)
+
+=DaggerfallPauseOptionsWindow=: =PauseMenuOptions= (black, centred, 40 down, the size of =OPTN00I0.IMG= once a skin reports it, 150x80 before) with =PauseMenuBackground= (=classic:OPTN00I0.IMG=) and invisible buttons over the art:
+
+| Frame                                  | Rect (options panel) | Action |
+|----------------------------------------+----------------------+--------|
+| =PauseMenuSave=                        | 4,4 45x16            | closes the menu, opens the save window ("You cannot save now." while dead) |
+| =PauseMenuLoad=                        | 52,4 46x16           | closes the menu, opens the load window |
+| =PauseMenuExit=                        | 101,4 45x16          | shows =PauseMenuConfirm= ("Quit the game?", =PauseMenuConfirmYes= / =No=); yes: =lf_session_request_quit(session, 0)= |
+| =PauseMenuSoundBar= (+ =…Level=)       | 6.15,23.2 109.1x5.5  | =audio.sfx-volume= = the click's fraction of the bar, snapped to 0 and 1 within 1 %, rounded to hundredths |
+| =PauseMenuMusicBar= (+ =…Level=)       | 6.15,30.85 109.1x5.5 | =audio.music-volume=, same rule |
+| =PauseMenuFullScreen= (+ =…Tick=)      | 5,47 70x8            | classic "full screen": hides or shows the HUD (=HudFrame=); the tick shows while the HUD does |
+| =PauseMenuHeadBobbing= (+ =…Tick=)     | 76,47 70x8           | toggles =controls.head-bobbing= |
+| =PauseMenuControls=                    | 5,60 70x17           | a note in =PauseMenuNote= until the controls window of M10 |
+| =PauseMenuContinue=                    | 76,60 70x17          | closes the menu |
+
+The detail bar of the art has no librefall setting yet and takes no clicks.  While the confirmation shows, every other button is ignored and Escape closes the confirmation.
+
+* Save and load (=SaveLoadWindow=)
+
+=DaggerfallUnitySaveGameWindow= without screenshots and character folders: =SaveLoadWindowMain= (280x170, black, centred) holds
+
+| Frame                                            | Rect (main)       | What |
+|--------------------------------------------------+-------------------+------|
+| =SaveLoadWindowPrompt=                           | 4,4               | "Save Game" / "Load Game" |
+| =SaveLoadWindowName= (+ =…NameBackground=, =…NameText=) | 4,12 272x9 | the name typed for a save (save mode only) |
+| =SaveLoadWindowList=                             | 4,25 100x141      | =SaveLoadWindowSlot0..15= rows (8 high, newest save first, =lf_save_game_list_slots()=), =SaveLoadWindowSlotHighlight=, =SaveLoadWindowScrollUp= / =…Down=, =SaveLoadWindowDelete= |
+| =SaveLoadWindowDetails= (+ =…Detail1..4=)        | 108,25 168x95     | the selection: character and level, location, game time (numbers only), when it was saved |
+| =SaveLoadWindowStatus=                           | 108,124           | the last error or note, word-wrapped |
+| =SaveLoadWindowGo=                               | 108,150 40x16     | "Save" / "Load" |
+| =SaveLoadWindowCancel=                           | 236,150 40x16     | closes the window |
+| =SaveLoadWindowConfirm= (+ =…Text=, =…Yes=, =…No=) | 70,60 140x40   | overwrite and delete confirmations (modal) |
+
+- Typing: a click focuses the name field; =OnKeyDown= takes key names of the =input:= configuration: one printable character as named ("A", "b", "1"), =Space=, =Minus=, =Backspace=, =Enter= / =Return= (save), =Escape= (closes the confirmation, else the window).  At most 64 characters.  A click on a slot in save mode copies its name into the field.
+- Saving: the description is the typed name (or "Save N" when empty); the slot is its file name (=slot_from_name()=: ASCII letters and digits lower-cased, =-= and =_= kept, other runs one =-=; "save" when nothing is left).  A manual slot with the same description or file name is overwritten after the confirmation; the quick and auto slots are never overwritten from here (=<slot>-1= instead).  Success closes the window and posts "Game saved."; a failure (=LF_ERROR_FAILED= while dead, I/O) stays in the status line.
+- Loading: the selected slot through =lf_save_game_load()=; success closes every window (the death screen too), a failure stays in the status line and leaves the game untouched.
+- Deleting: the selected slot after the confirmation, then the list is reread.
+
+* Death screen (=DeathScreen=)
+
+=LfSession::player-died= closes every window, fires =PLAYER_DEAD= and opens the death screen.  =DeathScreenFade= (black over the canvas) fades in over =LF_UI_WIN_DEATH_FADE_SECONDS= (2, DFU =PlayerDeath.FadeDuration=); after =LF_UI_WIN_DEATH_SCREEN_SECONDS= (3, =TimeBeforeReset=) =DeathScreenImage= (=classic:DIE_00I0.IMG=, the panel) shows.  From then a click or Escape steps on: with saves to load the load window opens over the death screen (leaving it while still dead comes back to the death screen), otherwise a new game starts with the configured start (=lf_new_game_options_new_from_config()=, =lf_new_game_start()=).  DFU returns to its title menu instead; librefall has none before M4.
+
+* UI events
+
+=WINDOW_OPENED=, =WINDOW_CLOSED=, =LOOT_OPENED=, =INVENTORY_CHANGED=, =PLAYER_DEAD=; fields in [[file:events.org][events.org]].
+
+* Limits and later milestones
+
+- Races, faces and the region backgrounds of the paper doll: M4 (character creation).
+- Magic items, usable items, spellbooks, item animations (=TEXTURE.434=): M5.
+- Wagon, shops, theft, house containers: M6.
+- The controls and options windows, addon templates for the windows: M10.
+- =LfGame= forwards only Escape to the focused frame (=route_ui_input()=); typing a save name in the game window needs the other keys forwarded too (integration).
+
+* Tests
+
+=tests/test-ui-windows.c= (hermetic): installation and refusals, the window stack and events, the key routing, DFU's rectangles for every window, selection art through a recording skin, the pause menu's bars and toggles, typing into the save name, the save/load flow (skipped while =LfSaveGame= is a contract stub), the death fade and its new game, the empty inventory, the paper doll's body and head offsets from synthetic IMG/CIF headers, equipping, dropping and looting (skipped while items are contract stubs), destroyed parts, the classic and modern skins laying the windows out identically.  =tests/arena2/test-arena2-data.c= (=/arena2/ui/m3-windows=, =make test-arena2=): the window art decodes at the sizes the layouts assume and the windows install on a real session with the paper doll inside its frame.
