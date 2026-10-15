@@ -1,0 +1,195 @@
+/*
+ * lf-script-api-ui.c - lf.ui.*: the built-in windows of a windowed game
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * One area module of the lf.* script API (M3), bound as the nested table
+ * lf.ui and as the flat names lf_ui_*.  It opens and closes the M3
+ * windows (src/ui/windows) the way their keys do, so scripted windowed
+ * runs (tests/window, `make test-window`) and mods can show them without
+ * synthesising key presses:
+ *
+ *   open(window) -> true          show a window on top (LfUiWindowKind
+ *                                 nick: inventory, pause, save, load,
+ *                                 death); the loot window needs a
+ *                                 container: lf.items.open(id)
+ *   close(window) -> bool         hide it; true when it was open
+ *   is_open(window) -> bool       it is shown
+ *   any_open() -> bool            any built-in window is shown (the game
+ *                                 then holds the simulation, as classic)
+ *
+ * The windows belong to the game's window: they exist only when the
+ * game runs windowed (without --no-window) and once its window started.
+ * Without a game the calls raise LF_ERROR_UNSUPPORTED; argument checks
+ * come first.  While a window is open the session does not tick, so
+ * post-update handlers stop: a script that waits on an open window
+ * advances from draw-hud, which fires every drawn frame.
+ */
+
+#include "librefall.h"
+#include "scripting/lf-script-api-private.h"
+
+/*
+ * read_kind:
+ * The window nick at argument 0 (@allow_loot: whether "loot" is
+ * accepted; opening it needs a container, which lf.items.open() gives).
+ */
+static gboolean
+read_kind(
+	const gchar     *name,
+	guint            n_args,
+	const GValue    *args,
+	gboolean         allow_loot,
+	LfUiWindowKind  *out,
+	GError         **error
+){
+	const gchar *nick;
+	gint kind;
+
+	if (!lf_script_check_arity(name, n_args, 1, 1, error))
+		return FALSE;
+	nick = lf_script_require_string(name, args, 0, error);
+	if (nick == NULL)
+		return FALSE;
+	if (!lf_enum_from_nick(LF_TYPE_UI_WINDOW_KIND, nick, &kind)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "%s: unknown window '%s' (inventory, loot, pause, save, load, death)",
+		            name, nick);
+		return FALSE;
+	}
+	if (!allow_loot && kind == LF_UI_WINDOW_KIND_LOOT) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "%s: the loot window shows a container: use lf.items.open(id)", name);
+		return FALSE;
+	}
+	*out = (LfUiWindowKind)kind;
+	return TRUE;
+}
+
+/* the game's UI manager, or LF_ERROR_UNSUPPORTED without a windowed game */
+static LfUiManager *
+require_ui(
+	gpointer      user_data,
+	const gchar  *name,
+	GError      **error
+){
+	LfGame *game;
+	LfUiManager *ui;
+
+	game = lf_script_api_require_game(LF_SCRIPT_API(user_data), name, error);
+	if (game == NULL)
+		return NULL;
+	ui = lf_game_get_ui(game);
+	if (ui == NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+		            "%s: this game has no windows (a viewer run, not a new game)", name);
+	return ui;
+}
+
+/* lf.ui.open(window) -> true */
+static gboolean
+host_ui_open(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfUiManager *ui;
+	LfUiWindowKind kind;
+
+	(void)scripting;
+	if (!read_kind("lf.ui.open", n_args, args, FALSE, &kind, error))
+		return FALSE;
+	ui = require_ui(user_data, "lf.ui.open", error);
+	if (ui == NULL)
+		return FALSE;
+	/* FALSE only before the window installed the windows */
+	if (!lf_ui_windows_open(ui, kind)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+		            "lf.ui.open: the windows are not installed yet (the game window has not "
+		            "started)");
+		return FALSE;
+	}
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
+/* lf.ui.close(window) -> whether it was open */
+static gboolean
+host_ui_close(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfUiManager *ui;
+	LfUiWindowKind kind;
+
+	(void)scripting;
+	if (!read_kind("lf.ui.close", n_args, args, TRUE, &kind, error))
+		return FALSE;
+	ui = require_ui(user_data, "lf.ui.close", error);
+	if (ui == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_ui_windows_close(ui, kind));
+	return TRUE;
+}
+
+/* lf.ui.is_open(window) -> bool */
+static gboolean
+host_ui_is_open(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfUiManager *ui;
+	LfUiWindowKind kind;
+
+	(void)scripting;
+	if (!read_kind("lf.ui.is_open", n_args, args, TRUE, &kind, error))
+		return FALSE;
+	ui = require_ui(user_data, "lf.ui.is_open", error);
+	if (ui == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_ui_windows_is_open(ui, kind));
+	return TRUE;
+}
+
+/* lf.ui.any_open() -> bool */
+static gboolean
+host_ui_any_open(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfUiManager *ui;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.ui.any_open", n_args, 0, 0, error))
+		return FALSE;
+	ui = require_ui(user_data, "lf.ui.any_open", error);
+	if (ui == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_ui_windows_any_open(ui));
+	return TRUE;
+}
+
+const LfHostFunction lf_script_api_ui_functions[] = {
+	{ "lf_ui_open", host_ui_open },
+	{ "lf_ui_close", host_ui_close },
+	{ "lf_ui_is_open", host_ui_is_open },
+	{ "lf_ui_any_open", host_ui_any_open },
+	{ NULL, NULL }
+};

@@ -36,6 +36,7 @@ struct _LfModHost {
 	GHashTable     *scripts;       /* owner tag -> LrgScripting (owned), --script files */
 	GPtrArray      *script_owners; /* owner tags in load order */
 	LfSession      *session;       /* weak pointer, from set_session() */
+	LfGame         *game;          /* weak pointer, from set_game() */
 };
 
 G_DEFINE_FINAL_TYPE(LfModHost, lf_mod_host, G_TYPE_OBJECT)
@@ -154,6 +155,8 @@ on_prepare_scripting(
 	api = lf_script_api_new(self->hooks, self->config, mod_id);
 	if (self->session != NULL)
 		lf_script_api_set_session(api, self->session);
+	if (self->game != NULL)
+		lf_script_api_set_game(api, self->game);
 	if (!lf_script_api_install(api, scripting, &error))
 		g_hash_table_replace(self->api_errors, g_strdup(mod_id), g_strdup(error->message));
 }
@@ -252,6 +255,7 @@ lf_mod_host_dispose(GObject *object)
 		}
 	}
 	lf_mod_host_set_session(self, NULL);
+	lf_mod_host_set_game(self, NULL);
 
 	/* unload while hooks, VFS and the manager are all still here */
 	if (self->manager != NULL) {
@@ -622,6 +626,43 @@ lf_mod_host_set_session(
 }
 
 /*
+ * lf_mod_host_set_game:
+ * The game counterpart of lf_mod_host_set_session(): remembered (weak)
+ * for scripts loaded later and handed to the ones already loaded.
+ */
+void
+lf_mod_host_set_game(
+	LfModHost *self,
+	LfGame    *game
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_if_fail(LF_IS_MOD_HOST(self));
+	g_return_if_fail(game == NULL || LF_IS_GAME(game));
+
+	if (self->game != game) {
+		if (self->game != NULL)
+			g_object_remove_weak_pointer(G_OBJECT(self->game), (gpointer *)&self->game);
+		self->game = game;
+		if (game != NULL)
+			g_object_add_weak_pointer(G_OBJECT(game), (gpointer *)&self->game);
+	}
+
+	/* scripts already loaded follow the new game */
+	if (game == NULL || self->scripts == NULL)
+		return;
+	g_hash_table_iter_init(&iter, self->scripts);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		LfScriptApi *api;
+
+		api = (LfScriptApi *)g_object_get_data(G_OBJECT(value), "lf-script-api");
+		if (api != NULL)
+			lf_script_api_set_game(api, game);
+	}
+}
+
+/*
  * lf_mod_host_load_script_file:
  * The --script path: pick the backend from the extension, prepare the
  * context as a script mod's (crispy flags, search path = the file's
@@ -692,6 +733,8 @@ lf_mod_host_load_script_file(
 	api = lf_script_api_new(self->hooks, self->config, owner);
 	if (self->session != NULL)
 		lf_script_api_set_session(api, self->session);
+	if (self->game != NULL)
+		lf_script_api_set_game(api, self->game);
 	if (!lf_script_api_install(api, scripting, error)) {
 		release_mod(self, owner);
 		return NULL;

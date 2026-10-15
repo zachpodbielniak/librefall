@@ -759,13 +759,8 @@ track_game(
 		lf_script_api_set_session(self, (LfSession *)session);
 
 	game = lf_hook_event_get_object(event, "game");
-	if (game == NULL || !LF_IS_GAME(game) || (LfGame *)game == self->game)
-		return FALSE;
-
-	if (self->game != NULL)
-		g_object_remove_weak_pointer(G_OBJECT(self->game), (gpointer *)&self->game);
-	self->game = (LfGame *)game;
-	g_object_add_weak_pointer(game, (gpointer *)&self->game);
+	if (game != NULL && LF_IS_GAME(game))
+		lf_script_api_set_game(self, (LfGame *)game);
 	return FALSE;
 }
 
@@ -844,6 +839,24 @@ lf_script_api_require_world(
 	return world;
 }
 
+/* swaps the weak game pointer */
+void
+lf_script_api_set_game(
+	LfScriptApi *self,
+	LfGame      *game
+){
+	g_return_if_fail(LF_IS_SCRIPT_API(self));
+	g_return_if_fail(game == NULL || LF_IS_GAME(game));
+
+	if (self->game == game)
+		return;
+	if (self->game != NULL)
+		g_object_remove_weak_pointer(G_OBJECT(self->game), (gpointer *)&self->game);
+	self->game = game;
+	if (game != NULL)
+		g_object_add_weak_pointer(G_OBJECT(game), (gpointer *)&self->game);
+}
+
 /* swaps the weak session pointer */
 void
 lf_script_api_set_session(
@@ -864,6 +877,7 @@ lf_script_api_set_session(
 	/* a new session starts without this script's latched input */
 	memset(&self->input, 0, sizeof(self->input));
 	self->walking = FALSE;
+	self->jump_pending = FALSE;
 }
 
 void

@@ -1,0 +1,55 @@
+#+title: Windowed checks
+#+description: The tests/window harness: new games in the real game window, driven by Lua scripts that keep a screenshot of every step
+#+authors: Zach Podbielniak
+#+categories: librefall testing
+#+created: 2026-10-15T17:00:00-04:00
+#+updated: 2026-10-15T17:00:00-04:00
+#+version: 0.1.0
+
+* What this is
+
+=tests/play= proves the simulation headless; it cannot show what is drawn.  Every =tests/window/*.lua= runs a new game in the game window instead, steers it through the =lf.*= API, asserts what a script can check, and writes one PNG per step with =lf.test.screenshot()=.  The screenshots are the record of what the player sees: geometry the right way out, walls and floors textured, sprites standing on the floor, the weapon at the bottom of the view, windows laid out on the 320x200 canvas.  They are kept for a person (or an agent) to look at.
+
+It needs the real game data and a display (Wayland or X11), so it is opt-in and never part of =make tests=:
+
+#+begin_src sh
+make test-window                               # every script, real data autodetected
+LIBREFALL_ARENA2=~/games/DAGGER/ARENA2 make test-window
+make test-window WINDOW_SHOTS=/tmp/shots       # where the PNGs go (default build/<type>/screenshots)
+make test-window WINDOW_TIMEOUT=60             # seconds before a hung run is killed (default 180)
+#+end_src
+
+For one script =make test-window= runs, from inside =$(WINDOW_SHOTS)/<script>/= (emptied first):
+
+#+begin_src sh
+timeout 180 build/release/librefall --no-yaml-config --no-c-config --no-mods \
+	--new-game --seed 1 --saves-dir "$(mktemp -d)" --script tests/window/m3-windows.lua
+#+end_src
+
+The user's configuration and mods are skipped and saves go to a temporary directory, as for =tests/play=.  A run passes when the script calls =lf.test.quit(0)=; a failed assert (status 1), a script that does not load (5) or the timeout fail it.
+
+* Harness contract
+
+1. =librefall= opens the window and starts the new game; the script loads at =world-ready= with the session and the game (=lf_mod_host_set_session()=, =lf_mod_host_set_game()=), so =lf.ui= and =lf.test.screenshot= work.
+2. A built-in window holds the simulation: =post-update= stops while one is open.  Window scripts therefore advance from =draw-hud=, which fires once per drawn frame (not during the loading text).
+3. =lf.test.screenshot(path)= captures the next drawn frame after =draw-hud= (3D view, weapon, HUD and open windows); =lf.test.screenshot_done()= turns true once the PNG is written and raises when the capture failed.  Paths are relative to the working directory, the screenshot directory.
+4. Frames are real time: a step waits a number of drawn frames, not simulation ticks, and the timings depend on the machine's frame rate.  Scripts wait generously and assert on states, never on frame counts.
+
+* The scripts
+
+| Script           | Steps and screenshots |
+|------------------+-----------------------|
+| =m3-windows.lua= | =01-dungeon-start= (Privateer's Hold from the start marker), =02-weapon-drawn= (=lf.player.ready_weapon=), =03-dungeon-turned= (=lf.player.look=; asserts the window's view took the turn), =04-enemy= (2.5 units before the nearest living enemy), =05-inventory=, =06-loot= (=lf.items.open= on a treasure pile), =07-pause=, =08-save= (after =lf.save.save= so the list has a slot), =09-load=, =10-exterior= (=lf.world.exit=), =11-exterior-entrance= (turned back and walked away with =lf.player.move=; asserts the player moved), =12-death= (=lf.entity.kill= of the player; asserts =player-died= and the death screen) |
+
+=make tests= compiles every script here (=/script-play/play/scripts-compile=) so a syntax error is caught without data or display.
+
+* Reviewing the screenshots
+
+Look at every PNG after a run that changed rendering, the UI or the camera:
+
+- dungeon and exterior: no missing or inside-out faces (back walls showing through), every surface textured, no stretched or black textures;
+- billboards (enemies, flats, trees) stand on the floor, face the camera and keep their transparency;
+- the weapon sits at the bottom right in the first person, the HUD bars at the bottom left, the compass at the bottom right;
+- windows are centred on the 320x200 canvas over the dimmed view, art and text inside their frames, the save and load windows list the slot.
+
+The scripts use only engine state and the user's own data; the PNGs show Bethesda art and must never be committed.

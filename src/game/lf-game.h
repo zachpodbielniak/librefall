@@ -240,6 +240,47 @@ LfUiManager *
 lf_game_get_ui(LfGame *self);
 
 /**
+ * lf_game_request_screenshot:
+ * @self: an #LfGame
+ * @path: (type filename): the PNG file to write; missing directories are
+ *   created
+ *
+ * Captures the next frame the window draws (the 3D view, the weapon,
+ * the HUD and every open window, after %LF_HOOK_DRAW_HUD) into @path.
+ * A frame drawn while the game shows its loading text does not count.
+ * A second request before the capture replaces the first.  Without a
+ * window (`--no-window`) nothing is drawn, so the request stays pending.
+ * This is how windowed checks (`make test-window`, `lf.test.screenshot`)
+ * prove what the player sees.
+ */
+void
+lf_game_request_screenshot(
+	LfGame      *self,
+	const gchar *path
+);
+
+/**
+ * lf_game_get_screenshot_pending:
+ * @self: an #LfGame
+ *
+ * Returns: %TRUE while a lf_game_request_screenshot() capture waits for
+ *   its frame
+ */
+gboolean
+lf_game_get_screenshot_pending(LfGame *self);
+
+/**
+ * lf_game_get_screenshot_error:
+ * @self: an #LfGame
+ *
+ * Returns: (nullable): why the last capture failed (the path and the
+ *   reason: reading the framebuffer, writing the file), or %NULL when it
+ *   succeeded or none was taken since the last request
+ */
+const gchar *
+lf_game_get_screenshot_error(LfGame *self);
+
+/**
  * lf_game_run:
  * @self: an #LfGame
  * @error: return location for a #GError

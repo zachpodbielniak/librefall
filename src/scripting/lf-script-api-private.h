@@ -14,8 +14,8 @@
  *                            NULL-terminated LfHostFunction table named
  *                            lf_script_api_<area>_functions
  *
- * Adding an area (M2: player, world, test; M3: entity, items, save;
- * later ui, quest, ...) means
+ * Adding an area (M2: player, world, test; M3: entity, items, save, ui;
+ * later quest, ...) means
  * one new file and one X(<area>) line in LF_SCRIPT_API_MODULES below;
  * nothing else changes.  Registration and the `lf` namespace prelude
  * follow the order of the list, then the order of each table.
@@ -50,7 +50,8 @@ G_BEGIN_DECLS
 	X(test) \
 	X(entity) \
 	X(items) \
-	X(save)
+	X(save) \
+	X(ui)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -58,7 +59,7 @@ G_BEGIN_DECLS
  * (and still as lf.<area>_<member>).  core, event and game keep their
  * M1 flat-only layout.
  */
-#define LF_SCRIPT_API_NESTED_AREAS { "player", "world", "test", "entity", "items", "save", NULL }
+#define LF_SCRIPT_API_NESTED_AREAS { "player", "world", "test", "entity", "items", "save", "ui", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {
@@ -94,7 +95,8 @@ struct _LfScriptApi {
 	gboolean         walking;        /* lf.player.walk_to() in progress */
 	gfloat           walk_target[2]; /* engine X, Z */
 	gfloat           walk_tolerance;
-	guint            walk_handler;   /* pre-update handler id, 0 before first use */
+	gboolean         jump_pending;   /* lf.player.jump() not yet handed to a tick */
+	guint            walk_handler;   /* input_tick() pre-update handler, 0 before first use */
 
 	/* lf.test: watched hooks */
 	GHashTable      *watch_counts;   /* hook nick -> GUINT_TO_POINTER(count) */
@@ -258,6 +260,17 @@ G_GNUC_INTERNAL void
 lf_script_api_set_session(
 	LfScriptApi *self,
 	LfSession   *session
+);
+
+/*
+ * lets the API act on @game (weak pointer; NULL forgets it): lf.ui and
+ * lf.test.screenshot need the window.  The mod host hands it over for
+ * scripts loaded during world-ready, like the session.
+ */
+G_GNUC_INTERNAL void
+lf_script_api_set_game(
+	LfScriptApi *self,
+	LfGame      *game
 );
 
 /* --- return helpers (initialize the uninitialized @out) --- */

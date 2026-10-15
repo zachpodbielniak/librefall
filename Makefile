@@ -9,6 +9,7 @@
 #   make tests        build and run the hermetic GTest suite
 #   make test-arena2  run the opt-in suite against real Daggerfall data
 #   make test-play    run the scripted play-throughs (tests/play/*.lua, real data)
+#   make test-window  windowed checks with screenshots (tests/window/*.lua, display)
 #   make gir          build Librefall-1.gir/.typelib
 #   make DEBUG=1      debug build into build/debug
 #   make DEBUG=1 ASAN=1   sanitized build into build/sanitize (libregnum SANITIZE=1)
@@ -67,7 +68,7 @@ GEN_TABLES_H := $(OUTDIR)/gen/lf-tables-data.h
 # Top-level targets
 # =============================================================================
 
-.PHONY: all deps lib bin tools tests test test-arena2 test-play gir check-deps help regen
+.PHONY: all deps lib bin tools tests test test-arena2 test-play test-window gir check-deps help regen
 
 all: check-deps deps
 	@$(MAKE) --no-print-directory lib bin tools
@@ -150,6 +151,39 @@ test-play: bin
 	echo "Play scripts passed: $$pass, failed: $$fail"; \
 	if [ $$fail -ne 0 ]; then echo "Failed:$$failed"; exit 1; fi
 
+# Opt-in: windowed checks against real data on a real display (Wayland
+# or X11).  Each tests/window/*.lua drives a new game in the game window
+# and writes one PNG per step (lf.test.screenshot) into
+# $(WINDOW_SHOTS)/<script>/, which is kept for review: the scripts
+# assert what they can, the screenshots show what was drawn.  Same
+# isolation as test-play (no user config or mods, temporary saves); a
+# run that hangs is killed after WINDOW_TIMEOUT seconds.  See
+# tests/window/README.org.
+WINDOW_SCRIPTS := $(sort $(wildcard tests/window/*.lua))
+WINDOW_SHOTS ?= $(OUTDIR)/screenshots
+WINDOW_TIMEOUT ?= 180
+WINDOW_FLAGS ?= --no-yaml-config --no-c-config --no-mods --new-game --seed 1
+
+test-window: bin
+	@pass=0; fail=0; failed=""; \
+	if [ -z "$(WINDOW_SCRIPTS)" ]; then echo "No tests/window/*.lua scripts."; fi; \
+	saves=$$(mktemp -d); \
+	for t in $(WINDOW_SCRIPTS); do \
+		shots="$(abspath $(WINDOW_SHOTS))/$$(basename $$t .lua)"; \
+		echo "  WINDOW  $$t -> $$shots"; \
+		rm -rf "$$shots"; $(MKDIR_P) "$$shots"; \
+		if (cd "$$shots" && timeout $(WINDOW_TIMEOUT) $(abspath $(BIN)) $(WINDOW_FLAGS) \
+				--saves-dir $$saves --script "$(CURDIR)/$$t"); then \
+			pass=$$((pass + 1)); \
+		else \
+			fail=$$((fail + 1)); failed="$$failed $$t"; \
+		fi; \
+	done; \
+	rm -rf "$$saves"; \
+	echo ""; \
+	echo "Window scripts passed: $$pass, failed: $$fail (screenshots in $(WINDOW_SHOTS))"; \
+	if [ $$fail -ne 0 ]; then echo "Failed:$$failed"; exit 1; fi
+
 # Regenerate files derived from the LfConfig schema.  test-config fails
 # when data/default-config.yaml drifts from the schema.
 regen: bin
@@ -168,6 +202,7 @@ help:
 	@echo "  tests        build and run the hermetic GTest suite"
 	@echo "  test-arena2  run reader tests against real Daggerfall data"
 	@echo "  test-play    run tests/play/*.lua headless against real data"
+	@echo "  test-window  run tests/window/*.lua in a window, keep screenshots"
 	@echo "  gir          $(GIR_FILE) and $(TYPELIB_FILE)"
 	@echo "  regen        regenerate default-config.yaml and the option reference"
 	@echo "  compile-commands  write compile_commands.json for clangd"

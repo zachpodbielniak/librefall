@@ -10,10 +10,13 @@
  * with the classic and modern skins loaded from synthetic fonts and art;
  * interactions go through the manager's pointer and key routing and
  * lf_ui_button_click().  Behaviour of the other M3 units the windows
- * use (items, equipping, saving) is asserted with the real code.
+ * use (items, equipping, saving) is asserted with the real code.  The
+ * lf.ui script API and lf.test.screenshot run against an LfGame made
+ * for the session (no window: lf_game_run() is never called).
  */
 
 #include <librefall.h>
+#include <libregnum.h>
 #include "fixtures/lf-test-m3.h"
 #include "fixtures/lf-test-session.h"
 #include "fixtures/lf-test-writer.h"
@@ -1203,6 +1206,122 @@ test_destroyed_parts(
 	g_assert_false(lf_ui_windows_any_open(t->ui));
 }
 
+/* ------------------------------------------------------------------ */
+/* lf.ui and lf.test.screenshot (a game without a window)              */
+/* ------------------------------------------------------------------ */
+
+/* the Lua global @name of @owner's context as a boolean */
+static gboolean
+lua_boolean(
+	LfModHost   *host,
+	const gchar *owner,
+	const gchar *name
+){
+	GValue value = G_VALUE_INIT;
+	g_autoptr(GError) error = NULL;
+	gboolean result;
+
+	g_assert_true(lrg_scripting_get_global(LRG_SCRIPTING(lf_mod_host_get_scripting(host, owner)),
+	                                       name, &value, &error));
+	g_assert_no_error(error);
+	g_assert_true(G_VALUE_HOLDS_BOOLEAN(&value));
+	result = g_value_get_boolean(&value);
+	g_value_unset(&value);
+	return result;
+}
+
+static const gchar script_ui[] =
+	"function probe(ev)\n"
+	"  early = not pcall(lf.ui.any_open) and not pcall(lf.test.screenshot, 'x.png')\n"
+	"end\n"
+	"lf.on('startup', 'probe')\n"
+	"function run(ev)\n"
+	"  bad_kind = not pcall(lf.ui.open, 'dragon')\n"
+	"  loot_refused = not pcall(lf.ui.open, 'loot')\n"
+	"  bad_arity = not pcall(lf.ui.is_open)\n"
+	"  opened = lf.ui.open('inventory')\n"
+	"  shown = lf.ui.is_open('inventory') and lf.ui.any_open()\n"
+	"  paused = lf.ui.open('pause') and lf.ui.is_open('pause')\n"
+	"  closed = lf.ui.close('pause')\n"
+	"  closed_again = lf.ui.close('pause')\n"
+	"  lf.ui.close('inventory')\n"
+	"  none_open = not lf.ui.any_open()\n"
+	"  save_opened = lf.ui.open('save')\n"
+	"  empty_path = not pcall(lf.test.screenshot, '')\n"
+	"  queued = lf.test.screenshot('shots/frame.png')\n"
+	"  waiting = not lf.test.screenshot_done()\n"
+	"end\n"
+	"lf.on('shutdown', 'run')\n";
+
+static void
+test_script_ui(
+	Win           *t,
+	gconstpointer  data
+){
+	g_autoptr(LfGame) game = NULL;
+	g_autoptr(LfModHost) host = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfHookEvent) startup = NULL;
+	g_autoptr(LfHookEvent) shutdown = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *owner = NULL;
+	LfUiManager *ui;
+
+	(void)data;
+	if (!lrg_scripting_manager_is_available(lrg_scripting_manager_get_default(),
+	                                        LRG_SCRIPT_LANGUAGE_LUA)) {
+		g_test_skip("the lua scripting backend is not built into libregnum");
+		return;
+	}
+	new_game(t);
+	game = lf_game_new_for_session(t->world.config, t->world.hooks, t->session, "test");
+	ui = lf_game_get_ui(game);
+	g_assert_true(lf_ui_windows_install(ui, t->session, &error));
+	g_assert_no_error(error);
+
+	path = g_build_filename(t->world.root, "ui.lua", NULL);
+	g_assert_true(g_file_set_contents(path, script_ui, -1, &error));
+	g_assert_no_error(error);
+	host = lf_mod_host_new(t->world.config, t->world.hooks, NULL);
+	lf_mod_host_set_session(host, t->session);
+	owner = lf_mod_host_load_script_file(host, path, &error);
+	g_assert_no_error(error);
+
+	/* without the game the window calls fail cleanly */
+	startup = lf_hook_event_new(LF_HOOK_STARTUP);
+	lf_hook_bus_emit(t->world.hooks, startup);
+	g_assert_true(lua_boolean(host, owner, "early"));
+
+	/* handed over afterwards: the loaded script follows (lf_mod_host_set_game) */
+	lf_mod_host_set_game(host, game);
+	shutdown = lf_hook_event_new(LF_HOOK_SHUTDOWN);
+	lf_hook_bus_emit(t->world.hooks, shutdown);
+	g_assert_true(lua_boolean(host, owner, "bad_kind"));
+	g_assert_true(lua_boolean(host, owner, "loot_refused"));
+	g_assert_true(lua_boolean(host, owner, "bad_arity"));
+	g_assert_true(lua_boolean(host, owner, "opened"));
+	g_assert_true(lua_boolean(host, owner, "shown"));
+	g_assert_true(lua_boolean(host, owner, "paused"));
+	g_assert_true(lua_boolean(host, owner, "closed"));
+	g_assert_false(lua_boolean(host, owner, "closed_again"));
+	g_assert_true(lua_boolean(host, owner, "none_open"));
+	g_assert_true(lua_boolean(host, owner, "save_opened"));
+	g_assert_true(lua_boolean(host, owner, "empty_path"));
+	g_assert_true(lua_boolean(host, owner, "queued"));
+	g_assert_true(lua_boolean(host, owner, "waiting"));
+
+	/* the script acted on the game's windows */
+	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_SAVE));
+	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_INVENTORY));
+	/* no window draws here, so the capture stays pending without failing */
+	g_assert_true(lf_game_get_screenshot_pending(game));
+	g_assert_null(lf_game_get_screenshot_error(game));
+
+	/* the host lets go of the game */
+	lf_mod_host_set_game(host, NULL);
+	g_clear_object(&host);
+}
+
 static void
 test_outlives_manager(void)
 {
@@ -1345,6 +1464,7 @@ main(
 	ADD("/ui-windows/death", test_death_screen);
 	ADD("/ui-windows/destroyed-parts", test_destroyed_parts);
 	ADD("/ui-windows/skins", test_skins);
+	ADD("/ui-windows/script/lf-ui", test_script_ui);
 #undef ADD
 	g_test_add_func("/ui-windows/outlives-manager", test_outlives_manager);
 	g_test_add_func("/ui-windows/standalone-create", test_standalone_create);

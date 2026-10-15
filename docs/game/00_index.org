@@ -3,8 +3,8 @@
 #+categories: librefall game
 #+authors: Zach Podbielniak
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T13:30:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T17:00:00-04:00
+#+version: 0.2.0
 
 - [[file:input.org][input.org]]: named actions, bindings, the =input-action= hook
 - [[file:camera.org][camera.org]]: =LfCameraRig=, free / first-person / third-person
@@ -56,12 +56,16 @@ Per frame, after the common steps 2 to 5 below:
 
 1. a quit requested on the session (=lf_session_request_quit()=, e.g. =lf.test.quit= or a failed =--script=) closes the window;
 2. while the pointer is free (Escape released the mouse look) the pointer, its left button and Escape go to the UI first (=lf_ui_manager_pointer_move()=, =lf_ui_manager_pointer_button()=, =lf_ui_manager_key()= when a frame has focus); a click or key a frame consumed neither re-captures the mouse nor quits;
-3. input becomes an =LfMotorInput=: =move-*=, =strafe-*=, =jump= / =crouch= (=up= for noclip), =run=, =sneak= (held, or toggled with =controls.toggle-sneak=), =crouch=, =jump= (pressed), =yaw= from the rig; nothing in the free camera.  =lf_session_set_player_input()= and =lf_session_set_player_look()=; mode keys =mode-steal= .. =mode-talk= set the =LfActivation= mode; =activate= calls =lf_session_activate()=;
+3. input becomes an =LfMotorInput=: =move-*=, =strafe-*=, =jump= / =crouch= (=up= for noclip), =run=, =sneak= (held, or toggled with =controls.toggle-sneak=), =crouch=, =jump= (pressed), =yaw= from the rig; nothing in the free camera.  When the session's look changed since the rig last took it (a script's =lf.player.look=, =face=, =approach= or =walk_to=, which run after that sync in =post-update= or in =draw-hud=), the rig adopts the session's look first and keeps only this frame's mouse movement, so the turn is not overwritten.  =lf_session_set_player_input()= and =lf_session_set_player_look()=; a script's latched movement is handed over again by its own =pre-update= handler, after this ([[file:../mods/scripting-api.org][mods/scripting-api.org]]); mode keys =mode-steal= .. =mode-talk= set the =LfActivation= mode; =activate= calls =lf_session_activate()=;
 4. =lf_session_step(delta)=: the session's ticks emit =pre-update= and =post-update= (the game does not emit them itself); in =post-update= the rig takes the session's look, the motor's feet and an eye at the motor's height minus =LF_PLAYER_MOTOR_EYE_OFFSET=, plus a small first-person head bob while walking on the ground (=controls.head-bobbing=);
 5. the rig updates (only the free camera moves), the UI updates, and the camera points at the rig;
 6. a pending space change switches to the transition state.
 
-Drawing: =pre-draw=, the overworld outside or the uploaded inside scene, the features' scene, =post-draw=; the HUD pass lays out and draws the UI frames, then =draw-hud=.
+Drawing: =pre-draw=, the overworld outside or the uploaded inside scene, the features' scene, =post-draw=; the HUD pass draws the weapon, lays out and draws the UI frames, then =draw-hud=.
+
+* Screenshots
+
+=lf_game_request_screenshot(game, path)= captures the next frame the window draws into a PNG at =path= (missing directories are created).  The capture runs last in the HUD pass, after =draw-hud=, so it holds the 3D view, the weapon, the HUD and every open window; a frame that only shows the loading text does not count.  raylib queues draws in a render batch that is flushed when the buffers swap, and reading the framebuffer does not flush it, so the game flushes it first through graylib's public =grl_draw_end_scissor_mode()= (=EndScissorMode()= draws the active batch; no scissor is active at that point), then reads the framebuffer with =lrg_screenshot_capture()= and writes it with =lrg_screenshot_save_png()=.  =lf_game_get_screenshot_pending()= is =TRUE= until then; a failure (directory, read, write) is logged and kept for =lf_game_get_screenshot_error()= until the next request.  Without a window (=--no-window=) nothing is drawn and a request stays pending.  Scripts use it through =lf.test.screenshot()= and =lf.test.screenshot_done()=; =make test-window= keeps one PNG per step ([[file:../../tests/window/README.org][tests/window/README.org]]).
 
 * Per frame (world state)
 

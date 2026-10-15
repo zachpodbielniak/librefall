@@ -16,6 +16,7 @@
 #include <librefall.h>
 #include <libregnum.h>
 
+#include <math.h>
 #include <string.h>
 
 #include "fixtures/lf-test-world.h"
@@ -774,8 +775,124 @@ test_world_synthetic(
 }
 
 /*
- * Every tests/play script must at least compile: make test-play needs
- * real data, so this is the hermetic guard against syntax errors.  Runs
+ * A windowed game writes the keyboard's input into the session at the
+ * start of every frame (lf-game.c, session_input()).  A script's latched
+ * lf.player.move() must survive that: its pre-update handler hands the
+ * input over again before each tick.  Once the script stops, the
+ * keyboard's input is left alone.
+ */
+static void
+test_player_input_survives_frames(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autofree gchar *root = NULL;
+	g_autofree gchar *arena2 = NULL;
+	g_autofree gchar *owner = NULL;
+	LrgScripting *scripting;
+	LfMotorInput keyboard;
+	gfloat before[3];
+	gfloat after[3];
+	guint i;
+
+	(void)data;
+	if (!lua_available()) {
+		g_test_skip("the lua scripting backend is not built into libregnum");
+		return;
+	}
+	root = g_build_filename(g_get_user_data_dir(), "game", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(root, 0700), ==, 0);
+	arena2 = lf_tl_make_overworld(root);
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(f->config, f->hooks, vfs, &error);
+	g_assert_no_error(error);
+	lf_mod_host_set_session(f->host, session);
+
+	/* outside the fixture's dungeon (terrain to stand on), settled, then a latched walk */
+	owner = load_lua(f, "move.lua",
+		"lf.world.enter_dungeon('Castle Test')\n"
+		"lf.world.exit()\n"
+		"lf.test.assert_eq(lf.world.space(), 'exterior', 'outside')\n");
+	for (i = 0; i < 120; i++)
+		lf_session_step(session, 1.0 / 60.0);
+	scripting = LRG_SCRIPTING(lf_mod_host_get_scripting(f->host, owner));
+	g_assert_true(lrg_scripting_load_string(scripting, "move", "lf.player.move(1, 0)\n", &error));
+	g_assert_no_error(error);
+
+	/* every frame the "window" hands over an idle keyboard first */
+	lf_session_get_player_position(session, before);
+	for (i = 0; i < 30; i++) {
+		lf_session_set_player_input(session, NULL);
+		lf_session_step(session, 1.0 / 60.0);
+	}
+	lf_session_get_player_position(session, after);
+	g_assert_cmpfloat(hypotf(after[0] - before[0], after[2] - before[2]), >, 0.1f);
+
+	/* stopped: the script no longer overrides, the keyboard walks */
+	g_assert_true(lrg_scripting_load_string(scripting, "stop", "lf.player.stop()\n", &error));
+	g_assert_no_error(error);
+	for (i = 0; i < 30; i++)
+		lf_session_step(session, 1.0 / 60.0);
+	lf_session_get_player_position(session, before);
+	memset(&keyboard, 0, sizeof(keyboard));
+	keyboard.forward = -1.0f;
+	for (i = 0; i < 30; i++) {
+		lf_session_set_player_input(session, &keyboard);
+		lf_session_step(session, 1.0 / 60.0);
+	}
+	lf_session_get_player_position(session, after);
+	g_assert_cmpfloat(hypotf(after[0] - before[0], after[2] - before[2]), >, 0.1f);
+	g_assert_cmpint(quit_code(session), ==, -1);
+}
+
+/* --- lf.ui and lf.test.screenshot need the game's window --- */
+
+static void
+test_ui_without_game(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autofree gchar *owner = NULL;
+
+	(void)data;
+	if (!lua_available()) {
+		g_test_skip("the lua scripting backend is not built into libregnum");
+		return;
+	}
+	lf_mod_host_set_session(f->host, f->session);
+
+	/* argument checks first, then "needs a running game" (headless) */
+	owner = load_lua(f, "nogame.lua",
+		"local ok, err = pcall(lf.ui.open, 'inventory')\n"
+		"no_game = not ok and tostring(err):find('running game') ~= nil\n"
+		"bad_kind = not pcall(lf.ui.open, 'dragon')\n"
+		"loot_refused = not pcall(lf.ui.open, 'loot')\n"
+		"bad_arity = not pcall(lf.ui.any_open, 1)\n"
+		"no_close = not pcall(lf.ui.close, 'pause')\n"
+		"no_query = not pcall(lf.ui.is_open, 'pause') and not pcall(lf.ui.any_open)\n"
+		"empty_path = not pcall(lf.test.screenshot, '')\n"
+		"no_shot = not pcall(lf.test.screenshot, 'x.png')\n"
+		"no_done = not pcall(lf.test.screenshot_done)\n");
+	g_assert_true(global_boolean(f, owner, "no_game"));
+	g_assert_true(global_boolean(f, owner, "bad_kind"));
+	g_assert_true(global_boolean(f, owner, "loot_refused"));
+	g_assert_true(global_boolean(f, owner, "bad_arity"));
+	g_assert_true(global_boolean(f, owner, "no_close"));
+	g_assert_true(global_boolean(f, owner, "no_query"));
+	g_assert_true(global_boolean(f, owner, "empty_path"));
+	g_assert_true(global_boolean(f, owner, "no_shot"));
+	g_assert_true(global_boolean(f, owner, "no_done"));
+	/* a failed lf.ui call is a script error, never a quit */
+	g_assert_cmpint(quit_code(f->session), ==, -1);
+}
+
+/*
+ * Every tests/play and tests/window script must at least compile: make
+ * test-play and make test-window need real data (and the latter a
+ * display), so this is the hermetic guard against syntax errors.  Runs
  * from the source root (make tests' working directory).
  */
 static void
@@ -783,10 +900,11 @@ test_play_scripts_compile(
 	Fixture       *f,
 	gconstpointer  data
 ){
-	g_autoptr(GDir) dir = NULL;
+	static const gchar *const dirs[] = { "tests/play", "tests/window" };
 	g_autoptr(LrgScripting) lua = NULL;
 	const gchar *name;
 	guint compiled;
+	guint d;
 
 	(void)f;
 	(void)data;
@@ -794,29 +912,35 @@ test_play_scripts_compile(
 		g_test_skip("the lua scripting backend is not built into libregnum");
 		return;
 	}
-	dir = g_dir_open("tests/play", 0, NULL);
-	if (dir == NULL) {
+	if (!g_file_test("tests/play", G_FILE_TEST_IS_DIR)) {
 		g_test_skip("tests/play not found (run from the source root)");
 		return;
 	}
 
 	lua = lrg_scripting_manager_create_context(lrg_scripting_manager_get_default(),
 	                                           LRG_SCRIPT_LANGUAGE_LUA);
-	compiled = 0;
-	while ((name = g_dir_read_name(dir)) != NULL) {
-		g_autoptr(GError) error = NULL;
-		g_autofree gchar *code = NULL;
+	/* the headless play-throughs and the windowed checks (make test-window) */
+	for (d = 0; d < G_N_ELEMENTS(dirs); d++) {
+		g_autoptr(GDir) dir = NULL;
 
-		if (!g_str_has_suffix(name, ".lua"))
-			continue;
-		/* loadfile() compiles without running the script */
-		code = g_strdup_printf("local chunk, err = loadfile([[tests/play/%s]])\n"
-		                       "if not chunk then error(err) end\n", name);
-		if (!lrg_scripting_load_string(lua, name, code, &error))
-			g_error("tests/play/%s does not compile: %s", name, error->message);
-		compiled++;
+		dir = g_dir_open(dirs[d], 0, NULL);
+		g_assert_nonnull(dir);
+		compiled = 0;
+		while ((name = g_dir_read_name(dir)) != NULL) {
+			g_autoptr(GError) error = NULL;
+			g_autofree gchar *code = NULL;
+
+			if (!g_str_has_suffix(name, ".lua"))
+				continue;
+			/* loadfile() compiles without running the script */
+			code = g_strdup_printf("local chunk, err = loadfile([[%s/%s]])\n"
+			                       "if not chunk then error(err) end\n", dirs[d], name);
+			if (!lrg_scripting_load_string(lua, name, code, &error))
+				g_error("%s/%s does not compile: %s", dirs[d], name, error->message);
+			compiled++;
+		}
+		g_assert_cmpuint(compiled, >=, 1);
 	}
-	g_assert_cmpuint(compiled, >=, 1);
 }
 
 gint
@@ -848,6 +972,10 @@ main(
 	           fixture_setup, test_world_without_world, fixture_teardown);
 	g_test_add("/script-play/world/synthetic-dungeon", Fixture, NULL,
 	           fixture_setup, test_world_synthetic, fixture_teardown);
+	g_test_add("/script-play/player/input-survives-frames", Fixture, NULL,
+	           fixture_setup, test_player_input_survives_frames, fixture_teardown);
+	g_test_add("/script-play/ui/without-game", Fixture, NULL,
+	           fixture_setup, test_ui_without_game, fixture_teardown);
 	g_test_add("/script-play/play/scripts-compile", Fixture, NULL,
 	           fixture_setup, test_play_scripts_compile, fixture_teardown);
 	return g_test_run();

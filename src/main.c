@@ -1112,19 +1112,24 @@ load_script_on_ready(
 	ScriptLoad *load;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *owner = NULL;
+	GObject *game;
 
-	(void)event;
 	load = (ScriptLoad *)user_data;
 	if (load->loaded || load->failed)
 		return FALSE;
 
 	/*
 	 * a host created here (--no-mods) missed this world-ready, and so do
-	 * the script API's own trackers: hand the session over explicitly
+	 * the script API's own trackers: hand the session (and the game of a
+	 * windowed run) over explicitly
 	 */
 	if (*load->mods == NULL)
 		*load->mods = lf_mod_host_new(load->config, load->hooks, load->vfs);
 	lf_mod_host_set_session(*load->mods, load->session);
+	/* windowed: the game too (lf.ui, lf.test.screenshot); headless has none */
+	game = lf_hook_event_get_object(event, "game");
+	if (game != NULL && LF_IS_GAME(game))
+		lf_mod_host_set_game(*load->mods, (LfGame *)game);
 	owner = lf_mod_host_load_script_file(*load->mods, opt_script, &error);
 	if (owner == NULL) {
 		g_printerr("librefall: --script %s: %s\n", opt_script, error->message);

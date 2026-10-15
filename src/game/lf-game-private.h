@@ -60,6 +60,7 @@ struct _LfGame {
 	gboolean      ready_emitted;
 	gboolean      sneaking;      /* controls.toggle-sneak state */
 	gfloat        bob_phase;     /* controls.head-bobbing */
+	gfloat        synced_look[2]; /* yaw, pitch sync_rig() last gave the rig */
 
 	/* M3 presentation (wired by the M3 contract, U3.0) */
 	LfWeaponView   *weapon_view;   /* first-person weapon, nullable */
@@ -68,6 +69,10 @@ struct _LfGame {
 	LfPlayer       *recoil_player; /* weak: whose "damaged" shakes the rig */
 	gulong          recoil_id;
 	gboolean        paused;        /* a built-in window holds the game */
+
+	/* lf_game_request_screenshot(): the next drawn frame goes to a PNG */
+	gchar          *screenshot_path;   /* pending capture, or NULL */
+	gchar          *screenshot_error;  /* why the last capture failed, or NULL */
 };
 
 struct _LfGameWindow {

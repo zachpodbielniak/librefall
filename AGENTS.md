@@ -26,6 +26,7 @@ make gir             # Librefall-1.gir / .typelib (scanner warnings are fatal)
 make regen           # regenerate data/default-config.yaml + docs/configuration/reference.org
 make test-arena2     # opt-in: readers against real data ($LIBREFALL_ARENA2 or autodetected)
 make test-play       # opt-in: tests/play/*.lua headless new games against real data
+make test-window     # opt-in: tests/window/*.lua in the game window (display), keeps screenshots
 make clean           # current build type; never `make -j clean all`
 ```
 
@@ -49,7 +50,8 @@ src/
 tools/                   standalone CLIs linked against liblibrefall; tools/lf-dump-*.c are
                          lf-dump subcommands (table in tools/lf-dump.h), not separate tools
 tests/                   test-*.c, one GTest binary each; tests/arena2/ is opt-in;
-                         tests/play/*.lua are scripted play-throughs (make test-play, opt-in)
+                         tests/play/*.lua are scripted play-throughs (make test-play, opt-in);
+                         tests/window/*.lua windowed checks with screenshots (make test-window)
 data/                    default-config.yaml (generated), default-config.c, example-config.c, mods/,
                          tables/*.yaml (provenance-tagged numeric tables, embedded into the library)
 docs/                    org-mode documentation, one directory per subsystem
@@ -155,8 +157,10 @@ which file in `docs/design/<milestone>-contract.org`. Hook point values are appe
 - Tests are hermetic: `G_TEST_OPTION_ISOLATE_DIRS`, fake home trees, synthetic data files. Nothing
   may read the developer's real home, Steam library or ARENA2.
 - Tests touching real game data go in `tests/arena2/` and run only via `make test-arena2`.
-- Nothing may write to the developer's real saves: `make test-play` passes `--saves-dir` with a
-  temporary directory; manual headless runs that save use `--saves-dir` too.
+- Nothing may write to the developer's real saves: `make test-play` and `make test-window` pass
+  `--saves-dir` with a temporary directory; manual headless runs that save use `--saves-dir` too.
+- What is drawn is checked with `make test-window`: review its PNGs (build/<type>/screenshots)
+  after rendering, UI or camera changes; never commit them (they show the user's game art).
 - Once a milestone is integrated, tests assert the real behaviour; skips are only for missing
   real data or opt-in devices, never for contract stubs.
 - Cover failure paths: malformed input returns `GError`, never crashes (`make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests`, built into `build/sanitize`).

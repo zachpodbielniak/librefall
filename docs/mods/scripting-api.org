@@ -4,7 +4,7 @@
 #+categories: librefall mods scripting
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.2.0
+#+version: 0.3.0
 
 =LfScriptApi= (=src/scripting/lf-script-api.h=) publishes librefall to one =LrgScripting= context.  The mod host installs one per script mod, owned by the mod id, before the entry point runs.  Host code can do the same for its own contexts:
 
@@ -30,9 +30,9 @@ Every function is registered under a flat name (=lf_on=, =lf_log=, ...) with =lr
 
 The flat names stay available in every backend.
 
-The M2 areas =player=, =world= and =test= are also bound as nested tables: =lf_player_x= is =lf.player.x= (and still =lf.player_x=), =lf_test_quit= is =lf.test.quit=.  The nested members are emitted quoted, so names reserved in one language work everywhere: Lua =lf.player.class()=, JavaScript =lf.player["class"]()= or =lf.player.class()=, Python =getattr(lf.player, "class")()= (=lf.player.class= is a Python syntax error).  The list of nested areas is =LF_SCRIPT_API_NESTED_AREAS= in =lf-script-api-private.h=.
+The areas =player=, =world=, =test= (M2), =entity=, =items=, =save= and =ui= (M3) are also bound as nested tables: =lf_player_x= is =lf.player.x= (and still =lf.player_x=), =lf_test_quit= is =lf.test.quit=.  The nested members are emitted quoted, so names reserved in one language work everywhere: Lua =lf.player.class()=, JavaScript =lf.player["class"]()= or =lf.player.class()=, Python =getattr(lf.player, "class")()= (=lf.player.class= is a Python syntax error).  The list of nested areas is =LF_SCRIPT_API_NESTED_AREAS= in =lf-script-api-private.h=.
 
-The host functions are grouped into area modules (=src/scripting/lf-script-api-<area>.c=: =core=, =event=, =game=; M2 adds =player=, =world= and =test=), registered in the order of the =LF_SCRIPT_API_MODULES= list in =lf-script-api-private.h=.  The split changes nothing for scripts.
+The host functions are grouped into area modules (=src/scripting/lf-script-api-<area>.c=: =core=, =event=, =game=; M2 adds =player=, =world= and =test=; M3 =entity=, =items=, =save= and =ui=), registered in the order of the =LF_SCRIPT_API_MODULES= list in =lf-script-api-private.h=.  The split changes nothing for scripts.
 
 * Functions
 
@@ -94,7 +94,9 @@ Conventions: positions are engine units (Daggerfall units / 40, Y up, north is -
 | =health()=, =max_health()= (M3) | none | integers | the player entity |
 | =dead()= (M3) | none | boolean | =lf_session_is_player_dead()= |
 
-The latched input is the script's own =LfMotorInput=, handed to =lf_session_set_player_input()= on every change; a new session starts it from zero.
+The latched input is the script's own =LfMotorInput=, handed to =lf_session_set_player_input()= on every change; a new session starts it from zero.  The first latch (=move()=, =jump()=, =crouch()=, =sneak()=, =walk_to()=) connects one =pre-update= handler (late priority, owned by the script) that hands the latched input over again before every tick while any of it is active: a windowed game writes the keyboard's input into the session at the start of every frame, which would otherwise undo a script's =move()= after one tick.  After =stop()= (and with crouch and sneak off) the keyboard has the player again.  A pending =jump()= is handed over once more at the next tick for the same reason.
+
+=look()=, =face()=, =approach()= and =walk_to()= set the session's look.  In a windowed game the camera rig adopts a look the session got from elsewhere since the last tick (keeping only that frame's mouse movement), so a script turns the player's view in the window as it does headless.
 
 ** lf.world (=src/scripting/lf-script-api-world.c=)
 
@@ -133,6 +135,10 @@ The active space's objects are, inside, the objects of the dungeon or interior s
 | =watch(hook)=, =expect_hook(hook)= | hook nick | =true= | counts every emission from now on (earliest priority, never consumes); idempotent; unknown hooks raise |
 | =count(hook)= | hook nick | emissions since =watch()=, 0 when not watched | |
 | =log()= | none | watched hooks in firing order, comma separated | |
+| =screenshot(path)= | file path (=.png=; relative to the working directory; missing directories created) | =true= | windowed only: =lf_game_request_screenshot()= captures the next frame the window draws (3D, weapon, HUD, open windows, after =draw-hud=); a second call before the capture replaces the first; headless raises =LF_ERROR_UNSUPPORTED= |
+| =screenshot_done()= | none | =false= while the capture waits for its frame, =true= once the PNG is written | a failed capture raises its message (=lf_game_get_screenshot_error()=) |
+
+Lua is LuaJIT (Lua 5.1): =math.atan= takes one argument and silently ignores a second, so a two-argument arctangent is =math.atan2= (=local atan2 = math.atan2 or math.atan= works on both).
 
 There are no waits or coroutines (not every backend has them).  A test registers =lf.on("post-update", "tick")= and keeps its own state machine, one step per tick; a step that waits for streaming polls and asserts on its own wait limit.  Because a handler's error never stops the game, =assert= requests the quit before it raises, so a failure in a handler still ends the run with status 1.  The play-through harness and its exit statuses are described in [[file:../../tests/play/README.org][tests/play/README.org]].
 
@@ -193,9 +199,22 @@ Entities are named by their load id as a decimal string (64-bit ids do not fit s
 
 Failures (bad names, missing slots, a dead player, unreadable files) raise with the =GError= message.  See [[file:../save/save-games.org][save/save-games.org]].
 
+** lf.ui (=src/scripting/lf-script-api-ui.c=, M3)
+
+The built-in windows of a windowed game (=src/ui/windows=, see [[file:../ui/windows.org][ui/windows.org]]), opened and closed as their keys do, so scripted windowed checks (=make test-window=, [[file:../../tests/window/README.org][tests/window/README.org]]) and mods can show them without synthesising key presses.  Window names are =LfUiWindowKind= nicks.  The windows belong to the game's window: they need the running =LfGame=, which the API learns from =world-ready= (field =game=) and a =--script= file gets from =lf_mod_host_set_game()=.  Headless (=--no-window=) every call raises =LF_ERROR_UNSUPPORTED=, after the argument checks.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =open(window)= | =inventory=, =pause=, =save=, =load=, =death= | =true= | =lf_ui_windows_open()=: on top of the others, =WINDOW_OPENED=; =loot= raises (it shows a container: =lf.items.open(id)=); unknown names raise; before the window started (windows not installed) raises |
+| =close(window)= | any window nick, =loot= included | =true= when it was open | =lf_ui_windows_close()=, =WINDOW_CLOSED= |
+| =is_open(window)= | window nick | boolean | |
+| =any_open()= | none | boolean | while any is open the game holds the simulation |
+
+While a built-in window is open the session does not tick, so =post-update= stops; a script that waits on an open window advances from =draw-hud=, which fires once per drawn frame.
+
 ** Script files: lf_mod_host_load_script_file()
 
-=librefall --script FILE= loads one file outside the mod directories through =lf_mod_host_load_script_file()=: the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.
+=librefall --script FILE= loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.
 
 * Hook handlers
 

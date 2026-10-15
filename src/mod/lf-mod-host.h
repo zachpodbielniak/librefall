@@ -17,6 +17,7 @@
 #include "hooks/lf-hook-bus.h"
 #include "config/lf-config.h"
 #include "vfs/lf-vfs.h"
+#include "game/lf-game.h"
 
 G_BEGIN_DECLS
 
@@ -257,6 +258,25 @@ void
 lf_mod_host_set_session(
 	LfModHost *self,
 	LfSession *session
+);
+
+/**
+ * lf_mod_host_set_game:
+ * @self: an #LfModHost
+ * @game: (nullable): the running game (its window), or %NULL to forget it
+ *
+ * The windowed counterpart of lf_mod_host_set_session(): `lf.ui` and
+ * `lf.test.screenshot()` act on the game's window, which script APIs
+ * learn from %LF_HOOK_WORLD_READY ("game").  A script loaded during that
+ * emission (`librefall --script FILE` without `--no-window`) cannot see
+ * it, so whoever loads it hands the game over here first.  Scripts
+ * loaded later start with @game; already loaded scripts switch to it.
+ * The host keeps a weak pointer.
+ */
+void
+lf_mod_host_set_game(
+	LfModHost *self,
+	LfGame    *game
 );
 
 /**

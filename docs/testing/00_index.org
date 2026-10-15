@@ -4,7 +4,7 @@
 #+categories: librefall testing
 #+created: 2026-10-15T13:30:00-04:00
 #+updated: 2026-10-15T13:30:00-04:00
-#+version: 0.1.0
+#+version: 0.2.0
 
 - [[file:playthrough.org][playthrough.org]]: the manual windowed checklist for each milestone (M2: walking the opening)
 
@@ -16,6 +16,7 @@
 | =make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests= | synthetic fixtures only   | the same suite under AddressSanitizer and LeakSanitizer (libregnum built with =SANITIZE=1=) |
 | =make test-arena2=                        | real =ARENA2= (autodetected) | readers, builders, collision, world transitions, session start and UI art against the user's own data |
 | =make test-play=                          | real =ARENA2= (autodetected) | =tests/play/*.lua= drive a headless =LfSession= through =lf.player=, =lf.world=, =lf.test= ([[file:../../tests/play/README.org][tests/play/README.org]]) |
+| =make test-window=                        | real =ARENA2=, a display     | =tests/window/*.lua= drive the windowed game (=lf.ui=, =lf.test.screenshot=) and keep a PNG per step under =build/<type>/screenshots/= for review ([[file:../../tests/window/README.org][tests/window/README.org]]) |
 | manual                                    | real =ARENA2=                | the windowed game: [[file:playthrough.org][playthrough.org]] |
 
-Real data is never committed: =make test-arena2= and =make test-play= read the install found by =LIBREFALL_ARENA2= or the install locator ([[file:../installation/00_index.org][installation/]]).
+Real data is never committed: =make test-arena2=, =make test-play= and =make test-window= read the install found by =LIBREFALL_ARENA2= or the install locator ([[file:../installation/00_index.org][installation/]]).

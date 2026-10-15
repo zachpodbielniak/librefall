@@ -19,6 +19,8 @@
  *   watch(hook)             start counting a hook (expect_hook is an alias)
  *   count(hook)             how often a watched hook fired since watch()
  *   log()                   watched hooks in firing order, comma separated
+ *   screenshot(path)        windowed runs: the next drawn frame as a PNG
+ *   screenshot_done()       the capture was written (raises when it failed)
  *
  * There are no coroutines and no waits: a script registers
  * lf.on("post-update", fn) and advances its own state machine one tick at
@@ -385,6 +387,81 @@ host_test_log(
 	return TRUE;
 }
 
+/*
+ * lf.test.screenshot(path) -> true
+ * Queues a capture of the next frame the game window draws (all of it:
+ * 3D, weapon, HUD, windows) as a PNG at @path (relative paths from the
+ * working directory).  Needs a windowed game: headless runs draw
+ * nothing and raise LF_ERROR_UNSUPPORTED.
+ */
+static gboolean
+host_test_screenshot(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfGame *game;
+	const gchar *path;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.test.screenshot", n_args, 1, 1, error))
+		return FALSE;
+	path = lf_script_require_string("lf.test.screenshot", args, 0, error);
+	if (path == NULL)
+		return FALSE;
+	if (*path == '\0') {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.test.screenshot: argument 1 (path) must not be empty");
+		return FALSE;
+	}
+	game = lf_script_api_require_game(LF_SCRIPT_API(user_data), "lf.test.screenshot", error);
+	if (game == NULL)
+		return FALSE;
+
+	lf_game_request_screenshot(game, path);
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
+/*
+ * lf.test.screenshot_done() -> bool
+ * false while the last lf.test.screenshot() waits for its frame, true
+ * once the PNG is written; a failed capture raises its message (so an
+ * assert-free script still fails on it).
+ */
+static gboolean
+host_test_screenshot_done(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfGame *game;
+	const gchar *failure;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.test.screenshot_done", n_args, 0, 0, error))
+		return FALSE;
+	game = lf_script_api_require_game(LF_SCRIPT_API(user_data), "lf.test.screenshot_done",
+	                                  error);
+	if (game == NULL)
+		return FALSE;
+
+	failure = lf_game_get_screenshot_error(game);
+	if (failure != NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_IO, "lf.test.screenshot: %s", failure);
+		return FALSE;
+	}
+	lf_script_return_boolean(return_value, !lf_game_get_screenshot_pending(game));
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_test_functions[] = {
 	{ "lf_test_quit", host_test_quit },
 	{ "lf_test_assert", host_test_assert },
@@ -397,5 +474,7 @@ const LfHostFunction lf_script_api_test_functions[] = {
 	{ "lf_test_expect_hook", host_test_watch },
 	{ "lf_test_count", host_test_count },
 	{ "lf_test_log", host_test_log },
+	{ "lf_test_screenshot", host_test_screenshot },
+	{ "lf_test_screenshot_done", host_test_screenshot_done },
 	{ NULL, NULL }
 };

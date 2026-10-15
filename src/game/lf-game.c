@@ -31,6 +31,7 @@
 
 #include "lf-game-private.h"
 
+#include <errno.h>
 #include <math.h>
 #include <string.h>
 
@@ -409,6 +410,8 @@ sync_rig(
 	motor = lf_session_get_player_motor(game->session);
 	lf_session_get_player_look(game->session, &yaw, &pitch);
 	lf_camera_rig_set_look(game->rig, yaw, pitch);
+	game->synced_look[0] = yaw;
+	game->synced_look[1] = pitch;
 
 	lf_player_motor_get_position(motor, feet);
 	lf_camera_rig_set_player_position(game->rig, feet);
@@ -535,6 +538,27 @@ session_input(LfGame *game)
 		input.sneak = toggle ? game->sneaking : lf_input_is_down(game->input, "sneak");
 		input.crouch = lf_input_is_down(game->input, "crouch");
 		input.jump = lf_input_was_pressed(game->input, "jump");
+	}
+	/*
+	 * The rig holds the look sync_rig() gave it plus this frame's mouse
+	 * look.  When something else turned the player since that sync (a
+	 * script's lf.player.look / face / approach, which run after the
+	 * sync in post-update or in draw-hud), the session's look is the
+	 * truth: the rig adopts it and keeps only this frame's mouse delta,
+	 * otherwise the rig's stale look would overwrite the turn.
+	 */
+	{
+		gfloat session_yaw;
+		gfloat session_pitch;
+
+		lf_session_get_player_look(game->session, &session_yaw, &session_pitch);
+		if (session_yaw != game->synced_look[0] || session_pitch != game->synced_look[1]) {
+			lf_camera_rig_get_look(game->rig, &yaw, &pitch);
+			lf_camera_rig_set_look(game->rig, session_yaw + (yaw - game->synced_look[0]),
+			                       session_pitch + (pitch - game->synced_look[1]));
+			game->synced_look[0] = session_yaw;
+			game->synced_look[1] = session_pitch;
+		}
 	}
 	lf_camera_rig_get_look(game->rig, &yaw, &pitch);
 	input.yaw = yaw;
@@ -1122,6 +1146,45 @@ lf_game_window_pre_update(
 	emit_with_double(game->hooks, LF_HOOK_POST_UPDATE, "delta", delta);
 }
 
+/*
+ * take_screenshot:
+ * Writes the frame drawn so far to the pending screenshot path.  raylib
+ * queues 2D and 3D draws in a render batch that is only flushed when
+ * the buffers swap, after draw_ui returns, and reading the framebuffer
+ * does not flush it.  grl_draw_end_scissor_mode() is graylib's public
+ * flush (EndScissorMode() draws the active batch, then disables the
+ * scissor test, which no frame uses at this point), so the capture holds
+ * every draw of the frame.  Failures are kept for
+ * lf_game_get_screenshot_error() and logged; the game goes on.
+ */
+static void
+take_screenshot(LfGame *game)
+{
+	g_autoptr(LrgScreenshot) shot = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *dir = NULL;
+
+	path = (gchar *)g_steal_pointer(&game->screenshot_path);
+	grl_draw_end_scissor_mode();
+
+	dir = g_path_get_dirname(path);
+	if (g_mkdir_with_parents(dir, 0755) != 0) {
+		game->screenshot_error = g_strdup_printf("%s: cannot create the directory: %s", path,
+		                                         g_strerror(errno));
+	} else {
+		shot = lrg_screenshot_capture(&error);
+		if (shot == NULL || !lrg_screenshot_save_png(shot, path, &error))
+			game->screenshot_error = g_strdup_printf("%s: %s", path, error->message);
+	}
+	if (game->screenshot_error != NULL) {
+		g_warning("screenshot %s", game->screenshot_error);
+		return;
+	}
+	g_message("screenshot %s (%dx%d)", path, lrg_screenshot_get_width(shot),
+	          lrg_screenshot_get_height(shot));
+}
+
 static void
 lf_game_window_draw_ui(LrgGame3DTemplate *template)
 {
@@ -1160,6 +1223,10 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 		lf_hook_event_set_int(hud, "height", height);
 		lf_hook_bus_emit(self->game->hooks, hud);
 	}
+
+	/* last: the capture holds everything this frame drew */
+	if (self->game->screenshot_path != NULL)
+		take_screenshot(self->game);
 }
 
 static void
@@ -1235,6 +1302,8 @@ lf_game_finalize(GObject *object)
 	self = LF_GAME(object);
 	g_free(self->title);
 	g_free(self->upload_error);
+	g_free(self->screenshot_path);
+	g_free(self->screenshot_error);
 
 	G_OBJECT_CLASS(lf_game_parent_class)->finalize(object);
 }
@@ -1504,4 +1573,38 @@ lf_game_get_ui(LfGame *self)
 	g_return_val_if_fail(LF_IS_GAME(self), NULL);
 
 	return self->ui;
+}
+
+/*
+ * lf_game_request_screenshot:
+ * Only remembers the path: take_screenshot() runs at the end of the next
+ * drawn frame (draw_ui).  A new request forgets the last failure.
+ */
+void
+lf_game_request_screenshot(
+	LfGame      *self,
+	const gchar *path
+){
+	g_return_if_fail(LF_IS_GAME(self));
+	g_return_if_fail(path != NULL && *path != '\0');
+
+	g_free(self->screenshot_path);
+	self->screenshot_path = g_strdup(path);
+	g_clear_pointer(&self->screenshot_error, g_free);
+}
+
+gboolean
+lf_game_get_screenshot_pending(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), FALSE);
+
+	return self->screenshot_path != NULL;
+}
+
+const gchar *
+lf_game_get_screenshot_error(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+
+	return self->screenshot_error;
 }

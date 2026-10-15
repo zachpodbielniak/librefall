@@ -22,9 +22,15 @@
  *
  * Movement input is latched: the script's LfMotorInput lives in the
  * LfScriptApi and is handed to lf_session_set_player_input() on every
- * change, so it stays in force for the following ticks.  walk_to()
- * connects one pre-update handler (owned by the script) that turns the
- * look towards the target and walks forward until within tolerance.
+ * change, so it stays in force for the following ticks.  The first
+ * latch connects one pre-update handler (owned by the script,
+ * input_tick()) that hands the latched input over again before every
+ * tick while any of it is active: a windowed game writes the keyboard's
+ * input into the session at the start of every frame, which would
+ * otherwise undo a script's move() after one tick.  Once the script
+ * stops, the keyboard has the player again.  The same handler steers
+ * walk_to(): it turns the look towards the target and walks forward
+ * until within tolerance.
  *
  * Engine space: Y up, 1 unit = 40 Daggerfall units, yaw 0 looks along +Z
  * and the view direction is (sin yaw cos pitch, sin pitch,
@@ -79,6 +85,28 @@ push_input(LfScriptApi *self)
 {
 	if (self->session != NULL)
 		lf_session_set_player_input(self->session, &self->input);
+}
+
+static gboolean
+input_tick(
+	LfHookEvent *event,
+	gpointer     user_data
+);
+
+/*
+ * ensure_input_handler:
+ * One input_tick() pre-update handler per script, owned by it (so
+ * unloading the script removes it), connected on the first latch.
+ */
+static void
+ensure_input_handler(LfScriptApi *self)
+{
+	if (self->walk_handler != 0)
+		return;
+	self->walk_handler = lf_hook_bus_connect_full(self->hooks, LF_HOOK_PRE_UPDATE,
+	                                              self->owner, input_tick,
+	                                              g_object_ref(self), g_object_unref,
+	                                              LF_HOOK_PRIORITY_LATE);
 }
 
 /* the player's eye: the motor's, or the feet plus a standing eye height */
@@ -490,6 +518,7 @@ host_player_move(
 	self->input.right = right;
 	self->input.run = n_args == 3 && lf_script_value_is_truthy(&args[2]);
 	push_input(self);
+	ensure_input_handler(self);
 	lf_script_return_boolean(return_value, TRUE);
 	return TRUE;
 }
@@ -519,6 +548,7 @@ host_player_stop(
 	self->input.up = 0.0f;
 	self->input.run = FALSE;
 	self->input.jump = FALSE;
+	self->jump_pending = FALSE;
 	push_input(self);
 	lf_script_return_boolean(return_value, TRUE);
 	return TRUE;
@@ -543,10 +573,16 @@ host_player_jump(
 	    require_session(user_data, "lf.player.jump", error) == NULL)
 		return FALSE;
 
-	/* only this hand-over carries the jump; later changes must not repeat it */
+	/*
+	 * only this hand-over and the next tick's (input_tick(), after a
+	 * windowed frame replaced the session's input) carry the jump;
+	 * later changes must not repeat it
+	 */
 	self->input.jump = TRUE;
 	push_input(self);
 	self->input.jump = FALSE;
+	self->jump_pending = TRUE;
+	ensure_input_handler(self);
 	lf_script_return_boolean(return_value, TRUE);
 	return TRUE;
 }
@@ -577,6 +613,7 @@ player_toggle(
 	else
 		self->input.sneak = on;
 	push_input(self);
+	ensure_input_handler(self);
 	lf_script_return_boolean(return_value, TRUE);
 	return TRUE;
 }
@@ -607,14 +644,24 @@ host_player_sneak(
 	return player_toggle(user_data, "lf.player.sneak", n_args, args, FALSE, return_value, error);
 }
 
+/* TRUE while the latched input moves, crouches or sneaks the player */
+static gboolean
+input_active(const LfMotorInput *input)
+{
+	return input->forward != 0.0f || input->right != 0.0f || input->up != 0.0f ||
+	       input->run || input->crouch || input->sneak;
+}
+
 /*
- * walk_tick:
- * The pre-update handler behind walk_to(): before the motor steps, turn
- * towards the target (pitch kept) and walk forward; within tolerance,
- * stop and report the arrival through lf.player.walking().
+ * input_tick:
+ * The script's pre-update handler: before the motor steps, a pending
+ * jump goes over once, an active latched input goes over again (see the
+ * file comment), and a walk_to() turns towards its target (pitch kept)
+ * and walks forward; within tolerance it stops and reports the arrival
+ * through lf.player.walking().
  */
 static gboolean
-walk_tick(
+input_tick(
 	LfHookEvent *event,
 	gpointer     user_data
 ){
@@ -626,8 +673,19 @@ walk_tick(
 
 	(void)event;
 	self = LF_SCRIPT_API(user_data);
-	if (!self->walking || self->session == NULL)
+	if (self->session == NULL)
 		return FALSE;
+	if (self->jump_pending) {
+		self->jump_pending = FALSE;
+		self->input.jump = TRUE;
+		push_input(self);
+		self->input.jump = FALSE;
+	}
+	if (!self->walking) {
+		if (input_active(&self->input))
+			push_input(self);
+		return FALSE;
+	}
 
 	lf_session_get_player_position(self->session, feet);
 	dx = (gdouble)(self->walk_target[0] - feet[0]);
@@ -680,12 +738,7 @@ host_player_walk_to(
 	if (require_session(user_data, "lf.player.walk_to", error) == NULL)
 		return FALSE;
 
-	/* one steering handler per script, owned by it, connected on first use */
-	if (self->walk_handler == 0)
-		self->walk_handler = lf_hook_bus_connect_full(self->hooks, LF_HOOK_PRE_UPDATE,
-		                                              self->owner, walk_tick,
-		                                              g_object_ref(self), g_object_unref,
-		                                              LF_HOOK_PRIORITY_LATE);
+	ensure_input_handler(self);
 	self->walk_target[0] = (gfloat)x;
 	self->walk_target[1] = (gfloat)z;
 	self->walk_tolerance = (gfloat)tolerance;

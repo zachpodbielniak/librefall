@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.3.0
+#+updated: 2026-10-15T17:00:00-04:00
+#+version: 0.4.0
 
 * What this is
 
@@ -115,6 +115,8 @@ The entity, item and save modules (units U3.3, U3.4, U3.6; the combat calls of =
 | =lf.items.drop(uid)= | drop at the feet; returns the new pile's id |
 | =lf.save.save(slot[, description])=, =load(slot)= | save; load (the rest of the handler runs in the loaded game) |
 | =lf.save.quicksave()=, =quickload()=, =exists(slot)=, =delete(slot)=, =list()= | quick slot, slot management (=list()= is comma separated, newest first) |
+| =lf.ui.open(window)=, =close(window)=, =is_open(window)=, =any_open()= | the built-in windows (windowed runs only; =tests/window=) |
+| =lf.test.screenshot(path)=, =screenshot_done()= | capture the next drawn frame (windowed runs only) |
 
 Each call is also registered under its flat name (=lf_player_x=, =lf_test_quit=, ...) for crispy C and native scripts.  In Python, =class= is a keyword: use =getattr(lf.player, "class")()=.  See [[file:../../docs/design/m2-contract.org][docs/design/m2-contract.org]] for the full M2 contract.
 
@@ -125,7 +127,7 @@ The script is loaded by =lf_mod_host_load_script_file()= (owner tag =script:<bas
 | Script            | Proves |
 |-------------------+--------|
 | =m2-opening.lua=  | M2: a default new game starts in Privateer's Hold (dungeon, map pixel 109,158) and the player settles at the start; the exit door (approached, activated through the ray cast) leads outside at 109,158; after a teleport to Daggerfall the first building's door leads into an interior, whose exit door leads back out; =dungeon-exit=, =interior-enter=, =interior-exit= fire once each |
-| =m3-fight-loot-save.lua= | M3: the Hold places enemies and treasure and the quick start holds its weapon; with god mode the player kills the nearest enemy with =lf.player.attack()= (=entity-died=, =damage=), loots its corpse or a treasure pile (=item-picked-up=), saves to =m3test= (=save=, =save-slot-written=), kills a second enemy, drops an item and moves, loads =m3test= (=load=) and finds the first enemy dead, the second alive, the saved inventory, gold and position |
+| =m3-fight-loot-save.lua= | M3: the Hold places enemies and treasure and the quick start holds its weapon; with god mode the player kills the nearest class enemy (a human opponent, who carries equipment and a loot table) with =lf.player.attack()= (=entity-died=, =damage=), takes everything from its corpse (=item-picked-up=, =inventory-changed=; an empty corpse sends it on to the next class enemy, up to 12 kills), saves to =m3test= (=save=, =save-slot-written=), kills a second enemy, drops an item and moves, loads =m3test= (=load=) and finds every killed enemy dead and the looted corpse empty, the second enemy alive, the saved inventory, gold and position |
 
 =make tests= compiles every script here (=/script-play/play/scripts-compile= in =tests/test-script-play.c=) so a syntax error is caught without game data; =make test-play= runs them.
 
@@ -151,5 +153,9 @@ function tick(event)
 end
 lf.on("post-update", "tick")
 #+end_src
+
+Lua is LuaJIT (Lua 5.1): =math.atan(y, x)= silently ignores =x=; use =local atan2 = math.atan2 or math.atan=.
+
+What is drawn is checked by the windowed scripts of [[file:../window/README.org][tests/window]] (=make test-window=), which keep screenshots.
 
 Rules: synthetic data only in the repository (scripts reference locations by name, never contain game text), one behaviour per script, and every script ends with =lf.test.quit(0)= on success.
