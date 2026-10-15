@@ -62,8 +62,8 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =rest-start=          | decision   | the player asks to rest or loiter (=lf_rest_start()=); a deny vote refuses the rest | =mode= (nick of =LfRestMode=), =hours= (int, 0 for until-healed) | planned (=LfRest=, M4 U4.3) |
 | =rest-end=            | broadcast  | a rest or loiter ended | =mode= (nick), =reason= (nick of =LfRestEndReason=), =hours= (int, hours passed) | planned (=LfRest=, M4 U4.3) |
 | =music-changed=       | broadcast  | the song manager picked another song or playlist, or stopped the music | =playlist= (nick of =LfMusicPlaylist=), =song= (MIDI.BSA file name, absent when stopped), =environment= (nick of =LfMusicEnvironment=) | planned (=LfMusic=, M4 U4.5) |
-| =video-started=       | broadcast  | a cinematic started playing (intro, later cutscenes) | =name= (file name), =width=, =height= (ints), =duration= (double, seconds) | planned (video state, M4 U4.8) |
-| =video-finished=      | broadcast  | a cinematic ended or was skipped | =name=, =skipped= (bool), =position= (double, seconds played) | planned (video state, M4 U4.8) |
+| =video-started=       | broadcast  | a cinematic started playing (intro, later cutscenes) | =name= (file name), =width=, =height= (ints), =duration= (double, seconds) | emitted (=LfVideoSequence= under the video state, M4 U4.8) |
+| =video-finished=      | broadcast  | a cinematic ended or was skipped | =name=, =skipped= (bool), =position= (double, seconds played) | emitted (=LfVideoSequence= under the video state, M4 U4.8) |
 
 When a point starts firing, the phase that wires it updates its row here in the same change.
 

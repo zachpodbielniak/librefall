@@ -175,6 +175,7 @@
 /* U4.7 (m4-frontend) */
 
 /* U4.8 (m4-video) */
+#include "media/lf-video-sequence.h"
 
 /*
  * M3 units list any further public headers here, each in its own block.

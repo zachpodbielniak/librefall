@@ -7,9 +7,9 @@
  * M4 contract (U4.0); implemented by U4.8 (m4-video) on the VID and FLC
  * readers (lf-vid-file.h, lf-flc-file.h; Daggerfall Unity's VidFile and
  * FlcFile, MIT).  Decoding and timing are GPU-free (tests step it
- * headless); drawing uploads the current frame into a texture (libregnum
- * LrgVideoTexture or a librefall frame uploader) and the VID's 8-bit
- * 11025 Hz PCM plays through libregnum's procedural audio stream.  See
+ * headless); drawing uploads the current frame into a graylib texture
+ * and the VID's 8-bit 11025 Hz PCM, laid out on the frame clock and
+ * upsampled to 44100 Hz, plays through a graylib audio stream.  See
  * docs/design/m4-contract.org and docs/media/video.org.
  */
 
@@ -192,8 +192,9 @@ lf_video_player_draw(
  * @volume: 0 .. 1 (`audio.sfx-volume` x `audio.master-volume`)
  *
  * Presentation: keeps the VID's sound stream fed up to the playback
- * position (silence for FLC); without an audio device it does nothing.
- * (U4.8)
+ * position and resynchronises it when it drifts from the picture
+ * (silence for FLC; finished or skipped players close the stream);
+ * without an audio device it does nothing.  (U4.8)
  */
 void
 lf_video_player_update_audio(

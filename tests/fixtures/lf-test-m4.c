@@ -165,6 +165,115 @@ lf_tm4_vid(void)
 	return g_byte_array_free_to_bytes(b);
 }
 
+/* --- U4.8 (m4-video) block --- */
+
+/* an audio block: 124 (start, with the 11025 Hz rate byte) or 125 */
+static void
+tm4_vid_audio(
+	GByteArray *b,
+	gboolean    start,
+	guint16     length,
+	guint8      level
+){
+	guint i;
+
+	if (start) {
+		lf_tw_u8(b, 124);
+		lf_tw_u16(b, 0);
+		lf_tw_u8(b, 166);
+	} else {
+		lf_tw_u8(b, 125);
+	}
+	lf_tw_u16(b, length);
+	for (i = 0; i < length; i++)
+		lf_tw_u8(b, level);
+}
+
+/* a video block: type 3 (key) or 1 (delta), delay 0, RLE payload */
+static void
+tm4_vid_frame(
+	GByteArray   *b,
+	guint8        type,
+	const guint8 *rle,
+	gsize         length
+){
+	lf_tw_u8(b, type);
+	lf_tw_u16(b, 0);
+	lf_tw_bytes(b, rle, length);
+}
+
+GBytes *
+lf_tm4_vid_av(void)
+{
+	GByteArray *b;
+	/* key frames fill the 4 pixels; the 0 after them is a null block */
+	static const guint8 key0[] = { 0x84, 1, 0 };
+	static const guint8 delta1[] = { 0x01, 2, 0x00 };
+	static const guint8 delta2[] = { 0x81, 0x01, 3, 0x00 };
+	static const guint8 key3[] = { 0x84, 4, 0 };
+
+	b = g_byte_array_new();
+	lf_tw_vid_header(b, LF_TM4_AV_FRAMES, LF_TM4_AV_SIZE, LF_TM4_AV_SIZE, 4);
+	tm4_vid_audio(b, TRUE, 1000, 0xC0);
+	tm4_vid_frame(b, 3, key0, sizeof(key0));
+	tm4_vid_audio(b, FALSE, 800, 0x40);
+	tm4_vid_frame(b, 1, delta1, sizeof(delta1));
+	tm4_vid_frame(b, 1, delta2, sizeof(delta2));
+	tm4_vid_audio(b, FALSE, 2000, 0xA0);
+	tm4_vid_audio(b, FALSE, 100, 0x60);
+	tm4_vid_frame(b, 3, key3, sizeof(key3));
+	tm4_vid_audio(b, FALSE, 50, 0x20);
+	lf_tw_u8(b, 20);
+	return g_byte_array_free_to_bytes(b);
+}
+
+/* one FLC frame with an optional COLOR_256 chunk and a FLI_COPY chunk */
+static void
+tm4_flc_frame(
+	GByteArray   *b,
+	gboolean      palette,
+	const guint8 *pixels
+){
+	gsize frame;
+	gsize chunk;
+	guint i;
+
+	frame = lf_tw_flc_frame_begin(b, 0xF1FA, palette ? 2 : 1);
+	if (palette) {
+		/* one packet: skip entry 0, set entries 1 and 2 */
+		chunk = lf_tw_flc_chunk_begin(b, 4);
+		lf_tw_u16(b, 1);
+		lf_tw_u8(b, 1);
+		lf_tw_u8(b, 2);
+		for (i = 1; i <= 6; i++)
+			lf_tw_u8(b, (guint8)(i * 40));
+		lf_tw_flc_end(b, chunk);
+	}
+	chunk = lf_tw_flc_chunk_begin(b, 16);
+	lf_tw_bytes(b, pixels, (gsize)LF_TM4_AV_SIZE * LF_TM4_AV_SIZE);
+	lf_tw_flc_end(b, chunk);
+	lf_tw_flc_end(b, frame);
+}
+
+GBytes *
+lf_tm4_flc(void)
+{
+	GByteArray *b;
+	static const guint8 f0[] = { 1, 1, 1, 1 };
+	static const guint8 f1[] = { 2, 2, 2, 2 };
+	static const guint8 f2[] = { 1, 2, 1, 2 };
+
+	b = g_byte_array_new();
+	lf_tw_flc_header(b, LF_TM4_FLC_FRAMES, LF_TM4_AV_SIZE, LF_TM4_AV_SIZE,
+	                 LF_TM4_FLC_DELAY_MS);
+	tm4_flc_frame(b, TRUE, f0);
+	tm4_flc_frame(b, FALSE, f1);
+	tm4_flc_frame(b, FALSE, f2);
+	return g_byte_array_free_to_bytes(b);
+}
+
+/* --- end of the U4.8 block --- */
+
 static void
 write_data(
 	const gchar  *dir,

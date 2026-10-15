@@ -13,6 +13,7 @@
 #include "librefall.h"
 #include "formats/lf-items-file-private.h"
 #include "combat/lf-combat-private.h"
+#include "media/lf-video-player-private.h"
 
 #include <libregnum.h>
 #include <yaml-glib.h>
@@ -3167,6 +3168,124 @@ test_magic_def(void)
 	g_test_message("MAGIC.DEF: %u templates, %u artifacts", lf_magic_def_get_count(magic), artifacts);
 }
 
+/* --- U4.8 (m4-video): cinematics through LfVideoPlayer --- */
+
+/*
+ * the intro (DFU's new game wizard order) opens through the VFS, shows
+ * frames of at most 320x200 that change, carries sound, and its first seconds play
+ * headless at 30 Hz
+ */
+static void
+test_m4_video_intro(void)
+{
+	g_autoptr(LfVfs) vfs = NULL;
+	const gchar * const *names;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	vfs = lf_vfs_new(arena2);
+	names = lf_front_end_get_intro_videos();
+	for (i = 0; names[i] != NULL; i++) {
+		g_autoptr(LfVideoPlayer) player = NULL;
+		g_autoptr(GError) error = NULL;
+		g_autoptr(GBytes) first = NULL;
+		gboolean changed;
+		guint width;
+		guint height;
+		guint step;
+
+		player = lf_video_player_new_from_vfs(vfs, names[i], &error);
+		g_assert_no_error(error);
+		lf_video_player_get_size(player, &width, &height);
+		/* ANIM*.VID are 320x200; DAG2.VID is narrower */
+		g_assert_cmpuint(width, >, 0);
+		g_assert_cmpuint(width, <=, 320);
+		g_assert_cmpuint(height, >, 0);
+		g_assert_cmpuint(height, <=, 200);
+		g_assert_cmpfloat(lf_video_player_get_duration(player), >, 1.0);
+		g_assert_cmpuint(lf_video_player_get_audio_length(player), >, 0);
+		first = g_bytes_ref(lf_video_player_get_frame_rgba(player));
+		g_assert_cmpuint(g_bytes_get_size(first), ==, (gsize)width * height * 4);
+
+		/* three seconds at 30 Hz: the clock moves, frames follow it */
+		changed = FALSE;
+		for (step = 0; step < 90 && !lf_video_player_is_finished(player); step++) {
+			guint frame;
+
+			lf_video_player_advance(player, 1.0 / 30.0);
+			frame = lf_video_player_get_frame_index(player);
+			g_assert_cmpfloat(lf_video_player_get_position(player), >=,
+			                  lf_video_player_get_frame_start(player, frame));
+			if (!g_bytes_equal(first, lf_video_player_get_frame_rgba(player)))
+				changed = TRUE;
+		}
+		g_assert_cmpuint(lf_video_player_get_frame_index(player), >, 0);
+		g_assert_true(changed);
+		g_test_message("%s: %ux%u, %u frames, %.2f s, frame %u after %.2f s",
+		               names[i], width, height, lf_video_player_get_frame_count(player),
+		               lf_video_player_get_duration(player),
+		               lf_video_player_get_frame_index(player),
+		               lf_video_player_get_position(player));
+	}
+
+	/* the sequence plays all three, skipping each after its first frames */
+	{
+		g_autoptr(LfVideoSequence) sequence = NULL;
+		guint steps;
+
+		sequence = lf_video_sequence_new(vfs, NULL, names);
+		steps = 0;
+		while (lf_video_sequence_advance(sequence, 1.0 / 30.0)) {
+			LfVideoPlayer *current;
+
+			current = lf_video_sequence_get_current(sequence);
+			if (current != NULL && lf_video_player_get_frame_index(current) >= 5)
+				lf_video_sequence_skip(sequence);
+			g_assert_cmpuint(++steps, <, 10000);
+		}
+		g_assert_cmpuint(lf_video_sequence_get_played_count(sequence), ==, 3);
+		g_assert_true(lf_video_sequence_was_skipped(sequence));
+	}
+}
+
+/* every VID and FLC plays to its end headless (all frames decoded) */
+static void
+test_m4_video_all(void)
+{
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(GPtrArray) names = NULL;
+	gdouble total;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	vfs = lf_vfs_new(arena2);
+	names = list_files("*.VID");
+	g_ptr_array_extend_and_steal(names, list_files("*.FLC"));
+	total = 0.0;
+	for (i = 0; i < names->len; i++) {
+		const gchar *name = (const gchar *)names->pdata[i];
+		g_autoptr(LfVideoPlayer) player = NULL;
+		g_autoptr(GError) error = NULL;
+		guint steps;
+
+		player = lf_video_player_new_from_vfs(vfs, name, &error);
+		if (error != NULL)
+			g_error("%s: %s", name, error->message);
+		steps = 0;
+		while (!lf_video_player_is_finished(player)) {
+			lf_video_player_advance(player, 0.25);
+			g_assert_cmpuint(++steps, <, 100000);
+		}
+		g_assert_false(lf_video_player_was_skipped(player));
+		g_assert_cmpuint(lf_video_player_get_frame_index(player), ==,
+		                 lf_video_player_get_frame_count(player) - 1);
+		total += lf_video_player_get_duration(player);
+	}
+	g_test_message("%u cinematics, %.1f s in all", names->len, total);
+}
+
 gint
 main(
 	gint    argc,
@@ -3229,6 +3348,8 @@ main(
 	g_test_add_func("/arena2/tables/books", test_books);
 	g_test_add_func("/arena2/tables/spells", test_spells_std);
 	g_test_add_func("/arena2/tables/magic", test_magic_def);
+	g_test_add_func("/arena2/m4/video-intro", test_m4_video_intro);
+	g_test_add_func("/arena2/m4/video-all", test_m4_video_all);
 
 	return g_test_run();
 }
