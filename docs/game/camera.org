@@ -11,8 +11,8 @@
 | Mode         | Nick         | Eye                                                    | Looks at                  |
 |--------------+--------------+--------------------------------------------------------+---------------------------|
 | free         | free         | its own point, flies with the look direction           | eye + forward             |
-| first person | first-person | player feet + eye height (1.7)                         | eye + forward             |
-| third person | third-person | pivot - forward * =camera.distance=                    | the pivot                 |
+| first person | first-person | player feet + eye height (1.7, or the motor's eye)     | eye + forward             |
+| third person | third-person | pivot - forward * =camera.distance= (spring arm, below) | the pivot                 |
 
 The pivot is the player's head shifted right by =camera.shoulder-offset= (third person only).  The start mode is =camera.mode= or =--camera=.
 
@@ -35,9 +35,19 @@ Yaw 0 looks down +Z, 90 down +X; pitch is clamped to +-89 degrees and yaw wraps 
 | =LF_CAMERA_RIG_GRAVITY=    | 19.6  | units per second squared                 |
 | =LF_CAMERA_RIG_JUMP_HEIGHT= | 1.0   | apex above the ground                    |
 
-Walking moves along the ground plane regardless of pitch.  Height comes from an optional =LfGroundFunc= (=lf_camera_rig_set_ground_func()=); without one the body keeps its height (no collision yet, see the roadmap).  With ground, the body snaps to it, and =jump= launches at =sqrt(2 g h)= then falls back.  On the overworld the ground function is =lf_overworld_ground_func()= (the streamed terrain; off loaded chunks the body keeps its height).
+Walking moves along the ground plane regardless of pitch.  Height comes from an optional =LfGroundFunc= (=lf_camera_rig_set_ground_func()=); without one the body keeps its height.  This is the M1 viewer's body; a new game (M2) drives the body with =LfPlayerMotor= instead (next section).  With ground, the body snaps to it, and =jump= launches at =sqrt(2 g h)= then falls back.  On the overworld the ground function is =lf_overworld_ground_func()= (the streamed terrain; off loaded chunks the body keeps its height).
 
 =lf_camera_rig_translate(offset)= moves the body and the free camera together without touching the mode or a jump in progress; =LfGame= calls it for floating origin shifts ([[file:../world/overworld.org][world/overworld.org]]).  =lf_camera_rig_set_player_position()= instead resets the vertical speed and, in free mode, snaps the free camera to the body.
+
+* Motor-driven body and spring arm (M2)
+
+A new game moves the player with =LfPlayerMotor= ([[file:../physics/player-motor.org][physics/player-motor.org]]); the rig only places the camera:
+
+- =lf_camera_rig_set_body_driven(TRUE)=: in first and third person =lf_camera_rig_update()= no longer moves the body (nor applies its ground function or jump); the caller sets the motor's feet each frame with =lf_camera_rig_set_player_position()=.  The free camera still flies.  The viewer keeps the default (=FALSE=), its M1 behaviour.
+- =lf_camera_rig_set_eye_height(h)=: eye height above the feet, =lf_player_motor_get_height() - LF_PLAYER_MOTOR_EYE_OFFSET= (1.71 standing, 0.81 crouched); non-finite or negative values are ignored.
+- =lf_camera_rig_set_collision_world(world)=: the third-person *spring arm*.  A ray (=lf_collision_world_raycast_solid()=: trigger-only door boxes do not count) goes from the head (feet + eye height, no shoulder offset) towards the wanted camera position.  On a hit the camera sits 0.2 units in front of it (never closer than 0.1 to the head), immediately, both in =lf_camera_rig_get_eye()= and in the arm state; when the view clears, =lf_camera_rig_update()= lets the arm grow back at 4 units per second.  Without a world the third-person eye is exactly the M1 one.  The target stays the pivot, so the player stays framed.
+
+Per frame (=LfGame=, U2.4): =lf_session_step()=, then =set_player_position(motor feet)=, =set_eye_height(...)=, =lf_camera_rig_update()= (free camera, spring arm), then =get_eye= / =get_target=.
 
 * Third-person body
 

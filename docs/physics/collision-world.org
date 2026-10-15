@@ -1,0 +1,59 @@
+#+title: Collision world
+#+description: LfCollisionWorld: what the player collides with in the active space
+#+authors: Zach Podbielniak
+#+categories: librefall physics collision
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+=LfCollisionWorld= (=src/physics/lf-collision-world.{h,c}=) holds the collision of one space: the dungeon or interior mesh, the streamed exterior chunks, the terrain height field and the scene objects (doors, action models, building door triggers).  =LfWorld= owns one and refills it on every space change; the motor moves through it, the activation ray and the camera's spring arm cast rays into it.
+
+* Layout
+
+One root =LrgCollisionMesh= without triangles of its own holds everything as instances:
+
+| Part                    | Source                                   | Instance id                 | Moves with                         |
+|-------------------------+------------------------------------------+-----------------------------+------------------------------------|
+| space static mesh       | =lf_collision_world_set_static()=        | 0                           | =lf_collision_world_translate()=    |
+| streamed static chunks  | =lf_collision_world_add_static(origin)=  | 0                           | =lf_collision_world_translate()=    |
+| solid scene objects     | =lf_collision_world_add_object()=        | the object's load id        | =lf_collision_world_update_object()= |
+
+- Static data is copied: later changes to the =LfCollisionGeometry= are not seen.  Each static mesh and chunk is its own BVH; a chunk sits at its engine origin through a translation transform, so a floating origin shift only rewrites transforms.
+- Scene objects with collision geometry share one shape mesh per distinct =LfCollisionGeometry= (all doors of one model share a BVH); the shape is built from the geometry the first time it is instanced and dropped with its last object.
+- Objects without collision geometry (static door triggers, =LF_SCENE_OBJECT_KIND_STATIC_DOOR=) never block a capsule.  Ray casts test their oriented local bounds instead, so the activation ray finds building doors.
+- The terrain height field (=lf_collision_world_set_terrain_func()=, normally =lf_overworld_ground_func()=) is solid below the returned height.  The function's =GDestroyNotify= runs when it is replaced, on =clear()= and on dispose.
+
+* Queries
+
+| Function | Semantics |
+|----------+-----------|
+| =lf_collision_world_raycast(origin, direction, max, &hit)= | nearest of: static and object triangles (double-sided), trigger bounds, terrain.  =hit.object_load_id= names the object, =hit.terrain= marks terrain, =hit.tag= is the triangle tag (=LF_COLLISION_TAG_LADDER= on ladders) |
+| =lf_collision_world_move_capsule(feet, radius, height, motion, step, slope, &move)= | move-and-slide (=LrgCharacterController=); snaps to the ground when the motion does not go up |
+| =lf_collision_world_probe_ground(position, max_drop, &height)= | the first walkable surface (normal Y >= cos 45) from 0.05 above the point down to =max_drop= below, looking through steeper surfaces; the terrain counts when it is higher |
+| =get_triangle_count=, =get_object_count= | statistics (objects count each instanced triangle) |
+
+=LfCollisionMove= reports the feet after the move, =grounded= (on a walkable /face/: a capsule resting on a step's edge stands on the tread), =ground_normal=, =ground_load_id= (the object stood on: moving platforms), =hit_wall=, =hit_ceiling= and =stepped=.
+
+Terrain ray casts march the height field in steps of =max(0.25, max_distance / 4096)= units and bisect the crossing 24 times; normals come from finite differences 0.25 units apart.
+
+* In-library helpers
+
+=src/physics/lf-physics-private.h= (not installed, not introspected):
+
+- =lf_collision_world_move_capsule_snap()=: the move with explicit ground snapping (the motor snaps only while walking, never at the end of a jump or fall);
+- =lf_collision_world_raycast_solid()=: ignores trigger-only objects (camera spring arm);
+- =lf_collision_world_can_stand()=: head room for standing up from a crouch;
+- =lf_collision_world_get_object_transform()=: the transform used for a load id (moving platforms);
+- =lf_physics_transform_inverse()=: affine inverse of an =LfTransform=.
+
+* Errors
+
+Non-finite triangles fail =set_static()= / =add_static()= with =LF_ERROR_INVALID_DATA= and leave the previous state untouched; a non-finite chunk origin likewise.  An object with collision but a singular transform fails =add_object()=.  Non-finite query input misses quietly.
+
+* Tests
+
+=tests/test-physics.c= (=/physics/world/*=): the empty world, static ray casts (tags, normals, range, clearing), invalid geometry, streamed chunks with floating origin shifts and id uniqueness, solid objects (shared shapes, updates, removal, objects unaffected by translate), rotated trigger bounds hit by rays and walked through by capsules, a sloped terrain function (rays, capsule, probe, destroy notify), ground probes (floor, block top, ramp, ranges) and capsule moves (wall, stairs).
+
+=make test-arena2= (=/arena2/physics/models=) turns every one of the 10251 ARCH3D models into collision geometry, builds all of them on a grid as one 388k triangle mesh (about 0.2 s) and drops a capsule onto every 50th model; all come to rest.

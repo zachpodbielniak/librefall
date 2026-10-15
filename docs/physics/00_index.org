@@ -1,0 +1,28 @@
+#+title: Physics
+#+description: Collision of the active space and the player's body (M2, U2.3)
+#+authors: Zach Podbielniak
+#+categories: librefall physics
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+- [[file:collision-world.org][collision-world.org]]: =LfCollisionWorld=, static meshes, streamed chunks, scene objects, terrain, ray casts, capsule moves, ground probes
+- [[file:player-motor.org][player-motor.org]]: =LfPlayerMotor=, the port of Daggerfall Unity's player motors: speeds, crouch, jump, gravity, falls, moving platforms, noclip
+
+* Layers
+
+#+begin_example
+ LfSession tick ──▶ LfPlayerMotor (speeds, crouch, jump, gravity, landing hook)
+                        │ lf_collision_world_move_capsule()
+                        ▼
+                    LfCollisionWorld (space static + chunks + objects + terrain)
+                        │ one root LrgCollisionMesh, instances
+                        ▼
+ libregnum          LrgCollisionMesh (BVH, rays, sweeps)   LrgCharacterController (move-and-slide)
+#+end_example
+
+The generic parts live upstream in libregnum (=src/physics/lrg-collision-mesh.*=, =lrg-character-controller.*=, documented in libregnum's =docs/modules/physics/collision-mesh.org= and =character-controller.org=).  No libregnum type appears in librefall's public headers.
+
+The camera rig consumes the motor (=lf_camera_rig_set_body_driven()=, =lf_camera_rig_set_eye_height()=) and casts its third-person spring arm through the collision world: see [[file:../game/camera.org][game/camera.org]].
+
+Everything here is headless and single-threaded; =tests/test-physics.c= runs it on synthetic geometry (floor, wall, ramp, stairs, ledge, crawl space, moving lift) and =make test-arena2= on every ARCH3D model.
