@@ -1,0 +1,61 @@
+#+title: Sound effects
+#+description: LfSfx: playing sound requests through libregnum with volume, distance attenuation and stereo pan
+#+authors: Zach Podbielniak
+#+categories: librefall audio
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfSfx= is the presentation half: it plays =LfSoundLibrary= clips through a private =LrgAudioManager= and listens to an =LfSession='s =sound= signal.  =LfGame= makes one at window start-up:
+
+#+begin_src c
+sounds = lf_sound_library_new(lf_session_get_vfs(session), &error);   /* NULL: silent game */
+sfx = lf_sfx_new(config, sounds);                                   /* opens the audio device */
+lf_sfx_attach_session(sfx, session);                                /* plays LfSession::sound, creates LfSoundEvents */
+
+/* every presented frame */
+lf_sfx_set_listener(sfx, camera_eye, camera_forward);
+lf_sfx_update(sfx);
+#+end_src
+
+| Function | Meaning |
+|----------+---------|
+| =lf_sfx_new()= / =lf_sfx_new_full(config, library, open_device)= | with =open_device= %FALSE nothing touches the device (tests, tools) |
+| =lf_sfx_attach_session()= | plays the session's requests and owns its =LfSoundEvents= (=lf_sfx_get_events()=); =NULL= detaches |
+| =lf_sfx_play(clip, position, volume)= | one voice; =position= =NULL= is flat |
+| =lf_sfx_compute(position, volume, &pan)= | the volume and pan =lf_sfx_play()= would use now (no device needed) |
+| =lf_sfx_set_listener()= / =get_listener()= | the ears (camera eye and view direction) |
+| =lf_sfx_update()= | re-spatialises live voices after the listener moved and frees finished ones |
+| =lf_sfx_stop_all()=, =get_voice_count()=, =has_device()= | |
+| signal =played= (clip, voice, volume, pan) | a clip started |
+
+* Volume, attenuation and pan
+
+#+begin_example
+volume = request (0..1) x audio.sfx-volume x audio.master-volume x gain
+#+end_example
+
+With =audio.positional-sfx= and a position, =gain= and =pan= come from libregnum's =lrg_audio_compute_spatial()= with this attenuation:
+
+| Field | Value | Origin |
+|-------+-------+--------|
+| min distance | =LF_SFX_MIN_DISTANCE= (1 m) | full volume inside |
+| max distance | =LF_SFX_MAX_DISTANCE= (30 m) | silent beyond (DFU 3D preset) |
+| rolloff | 0, linear | DFU =EnemySounds.LinearRolloff= ("more Daggerfall-like") |
+| spatial blend | 1 | DFU plays world sounds fully 3D |
+
+The pan is the direction of the source projected on the camera's right, -1 left .. 1 right, faded to the centre inside the minimum distance.  Without =audio.positional-sfx=, or for a request without a position (footsteps, the player's own hits and voice, UI jingles), the sound is flat: gain 1, pan 0.  Requests whose volume comes out 0 are skipped.
+
+* Clips and voices
+
+Clips are decoded on first use: WAV image from the library (mod override or DAGGER.SND), =LrgWaveData= from memory, then a =GrlSound= in the bank =librefall-sfx= under the clip's decimal index.  A clip that cannot be loaded (past the archive, empty record, broken override) is logged once at debug level and not retried.  Every request is its own libregnum voice (an alias of the bank sound), so a clip overlaps itself (two footsteps, three rats).  libregnum parks finished aliases in a per-sound pool and reuses them, because raylib's =UnloadSoundAlias()= does not free a small converter buffer; the opt-in device test (=LF_TEST_AUDIO_DEVICE=1=) under ASan therefore reports those few pooled buffers at exit.  The manager is private, not =lrg_audio_manager_get_default()=, so its channels stay at 1 and the configuration is applied per request; the device master volume is left alone.
+
+* Without a device
+
+=lf_sfx_new()= opens the default graylib audio device; if it is not ready (no sound server, CI) =has_device()= is %FALSE, every play returns %FALSE and nothing else changes: the session, its =LfSoundEvents= and the volume math keep working.  =LfGame= logs a missing DAGGER.SND at debug level (=report_optional()=) and runs silent.
+
+* libregnum
+
+Positional voices are libregnum API (=lrg_audio_manager_set_listener()=, =play_sound_at()=, =LrgAudioAttenuation=, =lrg_audio_compute_spatial()=; branch =feat/audio-emitter=, =docs/modules/audio/emitter.org=), probed with =LRG_AUDIO_HAS_POSITIONAL=.  Built against a libregnum without it, =LfSfx= plays every sound flat through =lrg_audio_manager_play_sound_multi()= with the computed volume.  graylib and raylib are unchanged.

@@ -1,0 +1,73 @@
+#+title: Sound events
+#+description: LfSoundEvents: which game events make which sounds (ports of Daggerfall Unity's PlayerFootsteps, EnemySounds, action door and action sounds)
+#+authors: Zach Podbielniak
+#+categories: librefall audio
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=lf_sound_events_new(session, library)= connects to the session's hook bus (owner tag =lf-sound-events=, priority late) and turns what happens into =lf_session_play_sound()= requests.  It is headless and draws its own random numbers from a =GRand= seeded with the session seed (salted), so attaching it never changes the gameplay stream of =LfRandom= and the same seed gives the same sounds.  =LfSfx= creates one when it attaches to a session; tests create their own.  Disposing it removes its handlers; it holds the session weakly.
+
+| Source | Hook / signal | Sound | Where |
+|--------+---------------+-------+-------|
+| doors | =post-update= (polls the action system's doors) | dungeon or normal door open / close when a swing *starts* | at the door |
+| actions | =action-triggered= field =index= (the record's sound id) | the clip of that id | at the object |
+| footsteps | =post-update= (the motor) | alternating pair of the ground | flat |
+| landing | =player-landed= | fall damage, hard fall, or a footstep | flat |
+| player hurt | =LfEntity::damaged= of the current player | hit sound, then the pain voice 40 % | flat |
+| monsters | =post-update= (the entity manager) | bark 80 % / move 20 % every 3-9 s within 16 m | at the enemy's chest |
+| gold | =item-picked-up= with =group= =currency=, =group-index= 0 | gold pieces | flat |
+| level up | =level-up= | the fanfare | flat |
+| space change | =space-changed= | silences the arrival landing, forgets doors and monster timers | |
+| climate | =map-pixel-changed= field =climate= | chooses snowy footsteps | |
+
+Not here, by design: weapon swings, hits on enemies, parries and misses (=LfMelee=, U3.5), attack growls (=LfEnemyAi=, U3.3), death cries (=lf_death_handle()=, U3.5), inventory equip sounds (windows, U3.7).  They call =lf_session_play_sound()= themselves.
+
+* Doors
+
+Daggerfall Unity plays a door's sound when the swing begins (=DaggerfallActionDoor.Open= / =Close=), while librefall's =door-opened= hook fires when it ends.  =LfSoundEvents= therefore remembers, for every =LF_SCENE_OBJECT_KIND_DOOR= of the action system's scene, whether it was moving and open on the previous tick; a door that starts moving plays the open sound if it was closed and the close sound if it was open.  The door list is rebuilt when the scene (or its object count) changes, so the cost is one =lf_action_system_is_moving()= per door per tick (58 doors in Privateer's Hold).  In a dungeon the sounds are =dungeon-door-open= / =dungeon-door-close= (=SetDungeonDoorSounds=), elsewhere =normal-door-open= / =normal-door-close= (=SetInteriorDoorSounds=).  A locked door that refuses to open does not move and makes no door sound.
+
+* Action sounds
+
+RDB action records carry a sound id in the field DFU calls =Index= (librefall's =LfSceneObjectAction.sound_index=, emitted as the =index= field of =action-triggered=).  DFU gives every action with a positive index an audio source (=RDBLayout.AddActionAudioSource=) set by id and plays it in =DaggerfallAction.Play=; ids without a clip (text indices) stay silent.  =LfSoundEvents= does the same through =lf_sound_library_get_clip_for_id()=; without a library the action sounds are skipped.
+
+* Footsteps
+
+From =PlayerFootsteps.FixedUpdate=:
+
+- the ground: stone in a dungeon (and before a space is loaded), wood in a building, outside sounds outdoors, snow outdoors in winter (=lf_world_time_get_season()=) unless the climate is snow-free (desert, hot desert, rainforest, subtropical: =WeatherManager.IsSnowFreeClimate=).  Paths and city floors (DFU's =OnExteriorPath= / static geometry stone) and water are not distinguished yet; =lf_sound_events_get_footstep_clips()= returns the current pair;
+- horizontal distance is summed while the motor is grounded and walking, running, sneaking or crouching; past =LF_SOUND_EVENTS_STEP_DISTANCE= (2.5 m, classic) a step plays and the sum restarts.  Clips alternate between the pair;
+- volume =LF_SOUND_EVENTS_FOOTSTEP_VOLUME= (0.7), halved while sneaking or crouching (DFU =IsMovingLessThanHalfSpeed=);
+- no steps while dead, in noclip, airborne or idle; a move of the feet longer than =LF_SOUND_EVENTS_TELEPORT_DISTANCE= (4 m) in one tick is a teleport and restarts the sum silently;
+- footsteps are flat: DFU plays them through a 2D audio source.
+
+* Landing
+
+=player-landed= (=LfPlayerMotor=, AcrobatMotor thresholds): =damage= > 0 plays =fall-damage=; a fall longer than half of =LF_PLAYER_MOTOR_FALL_DAMAGE_THRESHOLD= plays =fall-hard=; any other landing plays a footstep (DFU plays one when grounding is regained).  The first landing after the object is created and after every =space-changed= is the arrival and stays silent (DFU =ignoreLostGrounding=).
+
+* The player hurt
+
+=LfSoundEvents= follows =lf_session_get_player()= every tick (a new player from =lf_session_set_player()= or a loaded game is picked up on the next tick) and listens to its =damaged= signal.  For damage above 0:
+
+- with an attacker other than the player: a weapon hit (=LF_DAMAGE_SOURCE_MELEE=) plays =hit1= .. =hit5= at random, a weaponless blow (=HAND_TO_HAND=, monsters' claws and teeth) =hit3= or =hit4=, an arrow (=RANGED=) =arrow-hit= (=PlayerFootsteps.PlayWeaponHitSound= / =PlayWeaponlessHitSound= / =PlayArrowSound=);
+- except for falls (which have their own sound), 40 % of the time the pain voice (=RemoveHealth=, =Dice100.SuccessRoll(40)=), heavy when the damage is at least a quarter of the maximum health.  =lf_sound_events_get_pain_clip()= is DFU's =GetRaceGenderPainSound= for a Breton (male: =breton-male-pain2=; female: =nord-female-pain2= when heavy, else =redguard-female-pain1= or =dark-elf-female-pain1=), because characters have no race until character creation; the voice follows =lf_entity_get_gender()=.
+
+God mode makes the player's hits apply 0 damage, so they are silent.
+
+* Monsters
+
+From =EnemySounds=, for every living =LfEnemy= of the entity manager with a definition:
+
+- every enemy keeps a timer of =LF_SOUND_EVENTS_ATTRACT_MIN_DELAY= .. =MAX_DELAY= (3 .. 9) whole seconds that runs even out of range, so the player hears it the moment it comes near;
+- when it expires within =LF_SOUND_EVENTS_ATTRACT_RADIUS= (16 m) of the player's eyes the enemy plays its =move_sound= (20 %) or =bark_sound= (80 %) from MONSTER.BSA (=LfMobileEnemy=), at its chest, and the timer restarts;
+- class enemies (mobile ids with bit 128) are mute except the city watch (146), as DFU's =MuteHumanSounds=;
+- the volume drops to =LF_SOUND_EVENTS_MUFFLED_VOLUME= (0.25) when a ray from the enemy to the player's eyes hits the collision world first (static geometry and closed doors, DFU =SetVolumeScale=);
+- timers of enemies that died or left are dropped every tick; a space change drops all.
+
+The per-enemy step is available to tests through =src/audio/lf-sound-events-private.h=.
+
+* Determinism
+
+The sound stream is a =GRand= seeded with =lf_session_get_seed() ^ 0x5f3759df=.  Nothing reads the wall clock: monster timers advance with the hook's =delta=.  Two sessions with one seed request the same sounds for the same play.

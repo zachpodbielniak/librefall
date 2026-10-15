@@ -1,0 +1,48 @@
+#+title: Audio
+#+description: Sound effects of milestone 3 (U3.8): DAGGER.SND clips, positional playback and the sounds the game requests from its hooks
+#+authors: Zach Podbielniak
+#+categories: librefall audio
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+The audio unit (M3, U3.8) lives in =src/audio/= and splits into a headless half and a presentation half:
+
+| Layer | Type | Needs | Page |
+|-------+------+-------+------|
+| data | =LfSoundLibrary=, clip names (=LF_SOUND_CLIP_*=, =lf_sound_clip_*()=) | DAGGER.SND | [[file:sound-library.org][sound-library.org]] |
+| simulation | =LfSoundEvents=: hooks and signals of an =LfSession= become sound requests (=LfSession::sound=) | a session | [[file:sound-events.org][sound-events.org]] |
+| presentation | =LfSfx=: plays the requests through libregnum with distance attenuation and pan | an audio device (optional) | [[file:sound-effects.org][sound-effects.org]] |
+| engine | positional voices of =LrgAudioManager= (listener, emitters, =LrgAudioAttenuation=) | libregnum =feat/audio-emitter= | =deps/libregnum/docs/modules/audio/emitter.org= |
+
+* Flow
+
+#+begin_example
+ gameplay (headless)                          presentation (window)
+ LfActionSystem  door swings ─┐
+ action-triggered (sound id) ─┤
+ LfPlayerMotor   player-landed┤  LfSoundEvents ──▶ lf_session_play_sound() ──▶ LfSession::sound ──▶ LfSfx
+ LfEntity::damaged (player)  ─┤  (own random,                                                         │ clip -> LfSoundLibrary (WAV)
+ LfEntityManager enemies     ─┤   seeded from                                                         │ LrgWaveData -> LrgSoundBank
+ item-picked-up, level-up    ─┘   the session)                                                        ▼
+ LfMelee, LfEnemyAi, lf_death_handle ─────────▶ lf_session_play_sound()                     LrgAudioManager voice
+                                                                                           (gain, pan from the camera)
+#+end_example
+
+- Gameplay code never touches audio: combat (U3.5) and the enemy AI (U3.3) request the sounds only they know about (swings, hits on enemies, parries, attack growls, death cries) with =lf_session_play_sound()=; everything else is derived from hooks by =LfSoundEvents=.
+- Headless runs (=--no-window=, tests, =make test-play=) have no =LfSfx=; requests are still emitted, so scripts and tests can watch =LfSession::sound=.
+- =LfGame= creates the library and =LfSfx= at window start-up (=setup_m3()=) and feeds the camera as the listener every presented frame (=present_m3()=).  Without DAGGER.SND or an audio device the game is silent and logs it at debug level.
+
+* Configuration
+
+| Key | Effect |
+|-----+--------|
+| =audio.master-volume= | multiplies every effect (and music, later) |
+| =audio.sfx-volume= | multiplies every effect |
+| =audio.positional-sfx= | on: positional requests are attenuated and panned; off: every effect is flat |
+
+* Tools and tests
+
+- =lf-dump snd PATH= lists DAGGER.SND (a file or an ARENA2 directory): index, record id, bytes, seconds, DFU name; =--record N= one clip; =--out DIR= writes =N.wav= (with =--record= one clip, without every clip that has samples).
+- =tests/test-audio.c= (hermetic): clip names, WAV parsing, the library on a synthetic DAGGER.SND (errors, cut archives, overrides), =LfSfx= math without a device, every =LfSoundEvents= source on sessions of the synthetic world.  =LF_TEST_AUDIO_DEVICE=1= adds a device run (at a near-silent volume).
+- =make test-arena2=: every DAGGER.SND clip decodes and has the length libregnum reads; every clip librefall requests by name is a real sound; a walk through Privateer's Hold requests stone footsteps and its action records' sound ids resolve.

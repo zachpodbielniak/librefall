@@ -11,6 +11,7 @@
  */
 
 #include "librefall.h"
+#include <libregnum.h>
 
 #include <math.h>
 #include <string.h>
@@ -1340,6 +1341,181 @@ test_quests(void)
 	}
 }
 
+/* --- audio (U3.8): DAGGER.SND clips and sound events in Privateer's Hold --- */
+
+/* every clip decodes; the clips the game requests by name exist and sound */
+static void
+test_audio_sound_library(void)
+{
+	static const gint named[] = {
+		LF_SOUND_CLIP_NORMAL_DOOR_OPEN, LF_SOUND_CLIP_NORMAL_DOOR_CLOSE,
+		LF_SOUND_CLIP_DUNGEON_DOOR_OPEN, LF_SOUND_CLIP_DUNGEON_DOOR_CLOSE,
+		LF_SOUND_CLIP_PLAYER_FOOTSTEP_STONE1, LF_SOUND_CLIP_PLAYER_FOOTSTEP_STONE2,
+		LF_SOUND_CLIP_PLAYER_FOOTSTEP_WOOD1, LF_SOUND_CLIP_PLAYER_FOOTSTEP_WOOD2,
+		LF_SOUND_CLIP_PLAYER_FOOTSTEP_OUTSIDE1, LF_SOUND_CLIP_PLAYER_FOOTSTEP_OUTSIDE2,
+		LF_SOUND_CLIP_PLAYER_FOOTSTEP_SNOW1, LF_SOUND_CLIP_PLAYER_FOOTSTEP_SNOW2,
+		LF_SOUND_CLIP_FALL_DAMAGE, LF_SOUND_CLIP_FALL_HARD,
+		LF_SOUND_CLIP_SWING_LOW_PITCH, LF_SOUND_CLIP_SWING_HIGH_PITCH, LF_SOUND_CLIP_SWING_MEDIUM_PITCH,
+		LF_SOUND_CLIP_HIT1, LF_SOUND_CLIP_HIT1 + 4, LF_SOUND_CLIP_PARRY1, LF_SOUND_CLIP_PARRY1 + 8,
+		LF_SOUND_CLIP_BRETON_MALE_PAIN2, LF_SOUND_CLIP_NORD_FEMALE_PAIN2,
+		LF_SOUND_CLIP_REDGUARD_FEMALE_PAIN1, LF_SOUND_CLIP_DARK_ELF_FEMALE_PAIN1,
+		LF_SOUND_CLIP_GOLD_PIECES, LF_SOUND_CLIP_ARENA_FANFARE_LEVEL_UP, LF_SOUND_CLIP_ARROW_HIT,
+		LF_SOUND_CLIP_EQUIP_LEATHER, LF_SOUND_CLIP_EQUIP_PLATE, LF_SOUND_CLIP_PLAYER_DOOR_BASH,
+		LF_SOUND_CLIP_ACTIVATE_LOCK_UNLOCK, LF_SOUND_CLIP_BODY_FALL
+	};
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSoundLibrary) library = NULL;
+	g_autoptr(GError) error = NULL;
+	guint count;
+	guint empty;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+
+	vfs = lf_vfs_new(arena2);
+	library = lf_sound_library_new(vfs, &error);
+	g_assert_no_error(error);
+	count = lf_sound_library_get_count(library);
+	g_assert_cmpuint(count, >=, 450);
+
+	/* every record is a WAV image libregnum can read (no device needed) */
+	empty = 0;
+	for (i = 0; i < count; i++) {
+		g_autoptr(GBytes) wav = NULL;
+		g_autoptr(LrgWaveData) wave = NULL;
+		const guint8 *data;
+		gsize size;
+
+		wav = lf_sound_library_get_wav(library, (gint)i, &error);
+		g_assert_no_error(error);
+		data = (const guint8 *)g_bytes_get_data(wav, &size);
+		if (size <= LF_SND_WAV_HEADER_SIZE) {
+			empty++;
+			continue;
+		}
+		wave = lrg_wave_data_new_from_memory(".wav", data, size, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(wave);
+		g_assert_cmpfloat_with_epsilon(lrg_wave_data_get_duration(wave),
+		                               lf_sound_library_get_duration(library, (gint)i), 1e-3);
+	}
+	g_assert_cmpuint(empty, <, 20);
+
+	/* the clips librefall requests are real sounds */
+	for (i = 0; i < G_N_ELEMENTS(named); i++) {
+		g_assert_cmpint(named[i], <, (gint)count);
+		g_assert_cmpfloat(lf_sound_library_get_duration(library, named[i]), >, 0.0);
+		g_assert_nonnull(lf_sound_clip_get_name(named[i]));
+	}
+	g_assert_cmpint(lf_sound_library_get_clip_for_id(library,
+		lf_snd_file_get_record_id(lf_sound_library_get_snd_file(library),
+		                          LF_SOUND_CLIP_NORMAL_DOOR_OPEN)), ==, LF_SOUND_CLIP_NORMAL_DOOR_OPEN);
+}
+
+static void
+on_audio_sound(
+	LfSession *session,
+	gint       clip,
+	gboolean   positional,
+	gdouble    x,
+	gdouble    y,
+	gdouble    z,
+	gdouble    volume,
+	gpointer   user_data
+){
+	(void)session;
+	(void)positional;
+	(void)x;
+	(void)y;
+	(void)z;
+	(void)volume;
+	g_array_append_val((GArray *)user_data, clip);
+}
+
+/*
+ * Privateer's Hold: the action records' sound ids resolve to clips, the
+ * player's footsteps on its floors are stone, and every requested clip
+ * exists.
+ */
+static void
+test_audio_privateers_hold(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfSoundLibrary) library = NULL;
+	g_autoptr(LfSoundEvents) events = NULL;
+	g_autoptr(GArray) heard = NULL;
+	g_autoptr(GError) error = NULL;
+	LfScene *scene;
+	LfMotorInput input;
+	guint sounding;
+	guint steps;
+	guint turn;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 1, "debug-fixed-dt", 0.0166, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	library = lf_sound_library_new(vfs, &error);
+	g_assert_no_error(error);
+	heard = g_array_new(FALSE, FALSE, sizeof(gint));
+	g_signal_connect(session, "sound", G_CALLBACK(on_audio_sound), heard);
+	events = lf_sound_events_new(session, library);
+
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_world_get_space(lf_session_get_world(session)), ==, LF_SPACE_DUNGEON);
+
+	/* action records with a sound id map to a clip */
+	scene = lf_world_get_scene(lf_session_get_world(session));
+	sounding = 0;
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		const LfSceneObjectAction *action;
+
+		action = lf_scene_object_get_action(lf_scene_get_object(scene, i));
+		if (action == NULL || action->sound_index <= 0)
+			continue;
+		if (lf_sound_library_get_clip_for_id(library, (guint32)action->sound_index) >= 0)
+			sounding++;
+	}
+	g_test_message("Privateer's Hold: %u actions with a sound", sounding);
+	g_assert_cmpuint(sounding, >, 0);
+
+	/* walk around for a while, turning at walls: stone footsteps */
+	memset(&input, 0, sizeof(input));
+	input.forward = 1.0f;
+	lf_session_set_player_input(session, &input);
+	for (turn = 0; turn < 8; turn++) {
+		lf_session_set_player_look(session, (gfloat)(turn * 45), 0.0f);
+		g_assert_true(lf_session_run_headless(session, 90, &error));
+	}
+	lf_session_set_player_input(session, NULL);
+
+	steps = 0;
+	for (i = 0; i < heard->len; i++) {
+		gint clip;
+
+		clip = g_array_index(heard, gint, i);
+		g_assert_cmpint(clip, <, (gint)lf_sound_library_get_count(library));
+		g_assert_cmpfloat(lf_sound_library_get_duration(library, clip), >, 0.0);
+		if (clip == LF_SOUND_CLIP_PLAYER_FOOTSTEP_STONE1 || clip == LF_SOUND_CLIP_PLAYER_FOOTSTEP_STONE2)
+			steps++;
+	}
+	g_test_message("Privateer's Hold: %u sounds, %u footsteps", heard->len, steps);
+	g_assert_cmpuint(steps, >, 0);
+}
+
 gint
 main(
 	gint    argc,
@@ -1377,6 +1553,8 @@ main(
 	g_test_add_func("/arena2/session/new-game", test_session_new_game);
 	g_test_add_func("/arena2/ui/classic-skin", test_ui_classic_skin);
 	g_test_add_func("/arena2/quests", test_quests);
+	g_test_add_func("/arena2/audio/sound-library", test_audio_sound_library);
+	g_test_add_func("/arena2/audio/privateers-hold", test_audio_privateers_hold);
 
 	return g_test_run();
 }
