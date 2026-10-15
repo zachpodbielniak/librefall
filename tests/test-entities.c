@@ -1655,8 +1655,11 @@ test_ai_approach_and_attack(void)
 	g_assert_true(log.last_target == LF_ENTITY(a.player));
 	/* the player tallies dodging for every attack against them */
 	g_assert_cmpint(lf_player_get_skill_uses(a.player, LF_SKILL_DODGING), >=, 1);
-	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(a.player)) +
-	                (log.hits > 0 ? 1 : 0), >=, 1);
+	/* hits took health; misses (the attack formulas decide) took none */
+	if (log.hits == 0)
+		g_assert_cmpint(lf_entity_get_health(LF_ENTITY(a.player)), ==, 25);
+	else
+		g_assert_cmpint(lf_entity_get_health(LF_ENTITY(a.player)), <, 25);
 
 	/* a dead player is no target any more */
 	lf_entity_die(LF_ENTITY(a.player), NULL);

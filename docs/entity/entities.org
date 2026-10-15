@@ -1,0 +1,71 @@
+#+title: LfEntity
+#+description: The statistics, vitals, damage, death and save state shared by the player and enemies
+#+authors: Zach Podbielniak
+#+categories: librefall entity
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+=src/entity/lf-entity.{h,c}=; a derivable GObject (=LfPlayer= and =LfEnemy= are final subclasses).  Ports the statistics side of Daggerfall Unity's =DaggerfallEntity=.
+
+* State
+
+| Field | Range / meaning | Set by |
+|-------+-----------------+--------|
+| kind | =LfEntityKind= (construct-only) | the subclass |
+| name, career | display name; =LfCareer= (reference kept) | constructors |
+| level | 1 .. | enemy setup, level-ups |
+| attributes | 8 values, 1 .. =LF_FORMULAS_MAX_STAT_VALUE= | =lf_entity_apply_career()= |
+| skills | 35 values, 0 .. 100 | career rules below |
+| health / fatigue / magicka | current and maximum, integers as classic | =fill_vitals= and setters (clamped) |
+| armor | per =LfBodyPart=, lower is better (100 bare) | monsters: =armor-value= x 5 |
+| team, gender | =LfMobileTeam=, =LfMobileGender= | enemy definition |
+| items, equipment | =LfItemCollection= and its =LfEquipTable= (U3.4) | inventory code |
+| gold, position (feet), yaw, load id | | owners |
+
+Live attributes equal the permanent ones until spell effects (M5) add modifiers.
+
+* Careers
+
+=lf_entity_apply_career()= copies the career's attributes (DFU =DaggerfallStats.SetPermanentFromCareer=) and sets skills:
+
+- enemies (kind =monster= or =class=): every skill =min(level * 5 + 30, 100)= (=EnemyEntity.SetEnemyCareer=);
+- everything else (the player): every skill 3 (=DaggerfallSkills.SetDefaults= minimum), minor skills 13, major 18, primary 28 (=SkillsRollout= minimums; the quick-start character adds the 0..3 rolls).
+
+Then the vitals are refilled (=FillVitalSigns=): maximum fatigue =(Strength + Endurance) * 64=, maximum magicka =lf_formulas_spell_points(Intelligence, career multiplier)=, health to its maximum.
+
+* Damage and death
+
+=lf_entity_damage(entity, amount, source, attacker)=:
+
+1. a dead entity takes nothing (returns 0);
+2. the =damage= transform hook runs with =amount= (negative amounts become 0), =source=, =target-load-id=, =target-kind=, =attacker-load-id= and the target as subject; =amount= is read back and clamped to 0 ..;
+3. =debug.god-mode= (=lf_player_set_god_mode()=) turns the player's hits into 0;
+4. 0 cancels the hit: nothing changes, no signal;
+5. health drops by the amount (at most the remaining health), =vitals-changed= and =damaged= (amount, source, attacker) fire;
+6. at 0 health =lf_entity_die(entity, attacker)=.
+
+=lf_entity_die()= runs once: the =die= vfunc (base: health 0, dead flag; =LfEnemy= also turns its billboard into a corpse), =died= (killer), then the =entity-died= hook (=load-id=, =kind=, =name=, =mobile-id= for enemies, =killer-load-id=, =x=, =y=, =z=).  The session connects every entity's =died= to =lf_death_handle()= (U3.5) and the player's to =LfSession::player-died=.
+
+Without a hook bus (=lf_entity_set_hook_bus(NULL)=, unit tests) damage and death work the same without hooks.
+
+* Save state
+
+=lf_entity_save_state()= returns a non-floating =a{sv}=:
+
+| Key | Type | Notes |
+|-----+------+-------|
+| =kind=, =name=, =career=, =gender=, =team= | =s= | nicks; =career= is informational (the owner sets the career on restore) |
+| =level=, =health=, =max-health=, =fatigue=, =max-fatigue=, =magicka=, =max-magicka=, =gold= | =i= | |
+| =attributes= | =ai= (8) | |
+| =skills= | =ai= (35) | |
+| =armor= | =ai= (7) | |
+| =position= | =ad= (3) | feet |
+| =yaw= | =d= | |
+| =load-id= | =t= | |
+| =dead= | =b= | must agree with =health= = 0 |
+| =items= | =av= | =lf_item_collection_save_state()= |
+| =equipment= | =at= | =lf_equip_table_save_state()= |
+| subclass fields | | =LfPlayer=: =god-mode=, =weapon-ready=, =skill-uses= (=ai=), =starting-level-up-sum=; =LfEnemy=: =mobile-id=, =hostile= |
+
+=lf_entity_restore_state(entity, state, templates)= validates every base field (types, ranges, the kind matching the entity, dead versus health) before anything changes, restores the inventory all or nothing (an empty list clears without templates; a non-empty one needs =templates=; an equipment failure puts the previous items back), lets the subclass validate and restore its fields, then applies the base.  Failures are =LF_ERROR_INVALID_DATA= and leave the entity unchanged.  The player's god mode is not restored (it follows =debug.god-mode=).

@@ -131,6 +131,29 @@ The active space's objects are, inside, the objects of the dungeon or interior s
 
 There are no waits or coroutines (not every backend has them).  A test registers =lf.on("post-update", "tick")= and keeps its own state machine, one step per tick; a step that waits for streaming polls and asserts on its own wait limit.  Because a handler's error never stops the game, =assert= requests the quit before it raises, so a failure in a handler still ends the run with status 1.  The play-through harness and its exit statuses are described in [[file:../../tests/play/README.org][tests/play/README.org]].
 
+** lf.entity (=src/scripting/lf-script-api-entity.c=, M3)
+
+Entities are named by their load id as a decimal string (64-bit ids do not fit script numbers); ="1"= is the player.  The functions act on the session's =LfEntityManager= (the enemies of the active space, corpses included) and its =LfPlayer=; an unknown id raises.  See [[file:../entity/00_index.org][entity/]].
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =count()= | none | entities of the active space (not the player) | |
+| =id(index)= | zero-based index below =count()= | load id | |
+| =player()= | none | ="1"= | |
+| =name(id)=, =kind(id)= | load id | display name; =LfEntityKind= nick (=player=, =monster=, =class=) | |
+| =mobile_id(id)= | load id | the enemy's mobile id, -1 for the player | |
+| =health(id)=, =max_health(id)= | load id | integers | |
+| =is_dead(id)= | load id | boolean | |
+| =x(id)=, =y(id)=, =z(id)= | load id | feet, engine space | |
+| =nearest([alive])= | truthy for living only | load id of the entity nearest to the player, or =nil= | |
+| =damage(id, amount)= | load id, 0 .. | damage applied | =lf_entity_damage()= with source =script= (the =damage= hook runs) |
+| =kill(id)= | load id | =true= | =lf_entity_die()= without a killer |
+| =spawn(mobile_id, x, y, z)= | mobile id, engine position | the new enemy's load id | =lf_entity_manager_spawn_enemy()=; walkers drop to the floor; raises without an enemy catalog |
+| =ai_state(id)= | load id | =LfEnemyAiState= nick, =nil= for the player | |
+| =level()= | none | the player's level | |
+| =attribute(name)= | =LfAttribute= nick (=strength= .. =luck=) | the player's live value | |
+| =skill(name)= | =LfSkill= nick (=hand-to-hand=, =dodging=, ...) | the player's live value | |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= loads one file outside the mod directories through =lf_mod_host_load_script_file()=: the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

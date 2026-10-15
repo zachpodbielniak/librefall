@@ -1,0 +1,48 @@
+#+title: Enemies
+#+description: The enemy catalog (tables, careers, random encounters) and how an LfEnemy is set up
+#+authors: Zach Podbielniak
+#+categories: librefall entity
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* LfEnemyCatalog
+
+=src/entity/lf-enemy-catalog.{h,c}=.  Every enemy definition (=LfMobileEnemy=, Daggerfall Unity's =MobileEnemy=) with its career and name:
+
+- numbers from =data/tables/enemies.yaml= (transcribed from DFU =EnemyBasics.Enemies=; numbers only, sound indices resolved from DFU =SoundClips=);
+- careers and names from the user's data: monsters (ids below 128) from =ENEMYnnn.CFG= of MONSTER.BSA (=lf_monster_file_get_career()=, read once and cached; a failure is remembered and logged once at debug level), humanoids (128 + class) from the class array of =lf_class_file_load_classes()=.  No name is ever stored in the repository; an enemy without a career is named =Enemy <id>=;
+- random encounter lists from =data/tables/encounters.yaml= (DFU =RandomEncounters.EncounterTables=, which DFU took from FALL.EXE): list =n= is dungeon type =n= (0 crypt .. 18 cemetery), =underwater-table= (19) the water list, 20-44 the exterior and building lists of later milestones.
+
+=lf_enemy_catalog_new(tables, monsters, classes)= takes the "enemies" table (=LF_ERROR_NOT_FOUND= without it) and the optional "encounters" table and calls =lf_enemy_catalog_new_from_data()=, which mods and tests use with their own tables.
+
+** enemies.yaml rows
+
+=data.enemies= is a sequence of mappings.  Required: =id= (0 .. 65534, unique), =behaviour=, =affinity=, =team= (nicks of =LfMobileBehaviour=, =LfMobileAffinity=, =LfMobileTeam=), =male-texture=, =corpse-texture= ([archive, record]) and =attack-frames=.  Optional with defaults: =female-texture= (as male), =female-corpse-texture=, =gender=, the booleans (=has-idle=, =has-ranged-attack1/2=, =can-open-doors=, =prefers-ranged=, =parry-sounds=, =casts-magic=, =sees-through-invisibility=, =no-shadow=, =has-spell-animation=, =has-seducer-transform1/2=, =passive=; false), =has-ranged-combat= (default DFU =EnemyMotor.hasBowAttack=: ranged group and not a pure caster), the sounds (-1), =min-metal-to-hit= (-1), the damage, health, level, armor and chance numbers (0), =loot-table-key= (a letter A .. U or empty), =glow-color= ([r, g, b]) with =glow-scale= (0 .. 1, stored as the alpha of =glow_color=), and the frame lists =attack-frames2= .. =5=, =ranged-attack-frames=, =spell-frames=, =seducer-transform1/2-frames=.  Frame lists hold at most =LF_MOBILE_ENEMY_MAX_FRAMES= (16) frame indices 0 .. 63 or -1, the hit frame.  Every value is range checked; minimum damage or health above its maximum fails.  Any violation is =LF_ERROR_INVALID_DATA= naming the row and key; the catalog only exists when all rows passed.
+
+** Random encounters
+
+=lf_enemy_catalog_pick_random_encounter(dungeon type, player level, in water, random)= ports the level window of DFU =RandomEncounters.ChooseRandomEnemy=:
+
+| Dice100 roll | window of the 20-entry list |
+|--------------+-----------------------------|
+| 96 .. 100 | 0 .. level + 2 up to level 5, else 0 .. 19 |
+| 81 .. 95 | 0 .. level + 1 |
+| 1 .. 80 | level - 3 .. level + 3 |
+
+A window starting below 0 becomes 0 .. 5, one ending above 19 becomes 14 .. 19, and lists shorter than 20 are clamped as DFU does; then a uniform pick inside the window.  Unknown dungeon types or a missing list give -1.
+
+* LfEnemy
+
+=src/entity/lf-enemy.{h,c}=; =lf_enemy_new(catalog, mobile id, gender, player level, random)= ports =EnemyEntity.SetEnemyCareer= (without equipment, spells and loot: the corpse's loot is rolled by =LfLootSystem= when it dies, spells arrive in M5):
+
+- kind =monster= below id 128, =class= from 128;
+- gender: the definition's if fixed; monsters none; humanoids keep the given gender or pick one (=Random.Range(0, 2)=, DFU =GetTextureArchive=);
+- monsters: level from the definition (at least 1), maximum health =Random.Range(min, max + 1)=, every armor value =armor-value * 5=;
+- humanoids: the player's level (the city watch, id 146, 3 to 6 above), maximum health =lf_formulas_roll_enemy_class_max_health()= (25 while the formula returns nothing), armor 100;
+- the career applied (skills =level * 5 + 30=), team from the definition, hostile unless =passive=;
+- its =LfEnemyAi= and =LfMobileBillboard= (male or female archive).
+
+A hit (=damaged= with an attacker) makes the enemy hostile towards the player when the player hit it, sets the attacker as the AI's target (DFU =MakeEnemyHostileToAttacker=) and plays the hurt animation unless an attack or transformation is playing.  Death turns the billboard into the corpse sprite at once.
+
+Not yet ported: the passive reaction of RDB markers (the scene's spawn records do not carry the marker's action byte; every placed enemy is hostile unless its definition says =passive=), enemy equipment (=AssignEnemyStartingEquipment=, U3.4's item builders), spell lists (M5), soul traps.

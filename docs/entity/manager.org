@@ -1,0 +1,52 @@
+#+title: LfEntityManager
+#+description: The entities of the active space: spawning from RDB markers, per-space records, hit tests, fall and trap damage, save state
+#+authors: Zach Podbielniak
+#+categories: librefall entity
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+=src/entity/lf-entity-manager.{h,c}=.  The session owns one (=lf_session_get_entities()=), built with the session's config, hook bus, world, enemy catalog (when the data allows one) and random source.
+
+* Following the world
+
+The manager connects =LfWorld::space-changed= itself.  On every transition:
+
+1. the records of the space it was in (the key it remembered, =lf_world_get_space_key()= spelling) are refreshed from its enemies (=lf_entity_save_state()= by load id) and the enemies are dropped (=entity-removed= each);
+2. the new space's key is taken and every enemy marker of the world's scene (=LfSceneSpawn=, recorded by the dungeon builder) is turned into an enemy, DFU =RDBLayout=:
+   - fixed markers (199.16): the low byte of =faction_or_mobile_id= is the mobile id (the high byte is garbage), 99 places nothing; above id 43 the marker's flags give the gender (1 female, 2 male);
+   - random markers (199.15): =lf_enemy_catalog_pick_random_encounter()= with the location's dungeon type (=LfLocationSummary.dungeon_type=), the player's level and whether the marker is under water;
+   - each marker has its own random stream, seeded with the session seed mixed with the marker's load id, so the same marker yields the same enemy for a given seed;
+   - aquatic enemies only spawn under water (classic's own check); the marker is under water when the first surface above it is a water triangle of the collision world;
+   - the enemy's load id is the marker's; its sprite records load from the scene's asset store; walkers are put on the floor below the marker (=lf_collision_world_probe_ground()=, 8 m), flyers and swimmers stay at the marker;
+3. a record of an earlier visit is applied (=lf_entity_restore_state()=; the dead come back as corpses), then remembered enemies without a marker (script spawns) are rebuilt from their records;
+4. each enemy is added: hook bus, =entity-added=, then the =entity-spawned= hook (=load-id=, =mobile-id=, =kind=, =name=, =x=, =y=, =z=, =restored=).
+
+Without a catalog nothing spawns and everything else works.  Exterior and interior spaces have no enemy markers in M3 (random exterior encounters and building occupants arrive later).
+
+* Run-time spawns
+
+=lf_entity_manager_spawn_enemy(mobile id, feet)= (scripts: =lf.entity.spawn=) creates an enemy of unspecified gender at the player's level with the next dynamic load id (above =LF_ENTITY_DYNAMIC_LOAD_ID_BASE=), on the floor for walkers.  =lf_entity_manager_add()= adds any entity (=entity-spawned= with =restored= false).
+
+* Update, hit tests, queries
+
+- =lf_entity_manager_update(delta)= runs every enemy's AI (with its animation) on a snapshot of the list, skipping entities removed meanwhile.
+- =lf_entity_manager_raycast(origin, direction, max, alive only)=: the nearest entity whose upright cylinder (radius =LF_ENEMY_AI_RADIUS=, height the sprite's, the player's standing height for others) the ray enters, with caps; a ray starting inside hits at 0.  World geometry is not tested: melee (U3.5) compares with =lf_collision_world_raycast()=.
+- =find=, =find_nearest=, =get_alive_count=, =translate= (floating origin shifts) as documented in the header.
+
+* Fall and trap damage
+
+The manager also connects two hooks (owner =entity-manager=):
+
+- =player-landed=: its =damage= field (the motor's classic fall formula) is applied to the player with source =fall=;
+- =action-triggered= of =hurt22= .. =hurt25=: =magnitude= x the player's level (DFU =DrainHealth=); =hurt21=: =Random.Range(max(1, magnitude), max(1, index))= x the level on the first and every twentieth trigger of the object (DFU =DrainHealth21=); source =action=.
+
+* Save state
+
+=lf_entity_manager_save_state()= refreshes the active space's records and returns =a{sv}= with =spaces= (=a{sv}=: space key -> =a{sv}= load id string -> entity state) and =next-dynamic-id= (=t=).
+
+=lf_entity_manager_restore_state(state, templates)= validates everything first: the shape, every record's key against its =load-id=, a mobile id, and (with a catalog) that the record restores onto a scratch enemy of that mobile id.  Then it replaces the remembered spaces, drops the active enemies and rebuilds the world's current space from the records (call it after the world restored the space).  =LF_ERROR_INVALID_DATA= changes nothing.  =lf_entity_manager_clear()= (new game, before a load) drops the active enemies and forgets every space.
+
+* Script API
+
+The =lf.entity= module ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) reads and changes the manager's entities and the player.
