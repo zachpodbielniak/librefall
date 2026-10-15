@@ -101,6 +101,17 @@ The source is GLib's Mersenne Twister (=GRand=) seeded with =debug.seed=.  With 
 
 A new session looks north (yaw 180), like the camera rig.
 
+* Gameplay (M3)
+
+The session also owns the game data (tables, CLASS*.CFG careers, MONSTER.BSA, FALL.EXE, item templates, loot generator, enemy catalog; each optional, a missing file is a debug line) and the gameplay subsystems: the seeded =LfRandom= gameplay stream, the =LfPlayer=, the =LfEntityManager=, the =LfLootSystem=, the =LfMelee= and the =LfSaveGame=.  The full wiring is in [[file:../design/m3-contract.org][design/m3-contract.org]] ("Session wiring" and "Integration"); in short:
+
+- every tick the player entity takes the motor's feet and the look yaw, then the melee and the entity manager update; a dead player's motor stops;
+- =LfEntityManager::sound= (enemy barks and attack sounds) becomes =lf_session_play_sound()= at the enemy's feet, which emits =LfSession::sound= for =LfSfx= (see [[file:../audio/00_index.org][audio/]]);
+- an =entity-spawned= handler (priority -100, so before mods) gives newly placed orcs, centaurs and class enemies DFU's starting equipment (=lf_loot_generator_assign_enemy_equipment()=); armor they wear lowers their armor values where it is better than the career's.  Enemies coming back from a previous visit or a save keep their saved inventory;
+- every entity's =died= reaches =lf_death_handle()= (corpses, the =player-died= hook); the player's death sets =lf_session_is_player_dead()= and emits =LfSession::player-died=;
+- =lf_session_activate()= first offers the activation to a container in reach (=LfSession::container-opened=);
+- =debug.god-mode= follows into the current player at once.
+
 * Messages
 
 =LfSession::message= (one string) carries player-facing text for the HUD's message line (classic =DaggerfallUI.AddHUDText=).  It re-emits the =message= signals of the activation and the action system; =lf_session_post_message()= adds more.  Every message is also logged at debug level, which is the message line of a headless run (=-v=).

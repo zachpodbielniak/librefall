@@ -3,14 +3,16 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T16:30:00-04:00
+#+version: 0.2.0
 
 * Goal
 
 M3 ends when Privateer's Hold is a fight: the enemies its RDB blocks place (fixed and random enemy markers: rats, bats, imps, ...) spawn as animated directional billboards, sense the player through the dungeon's collision and attack; the player fights with the first-person weapon (WEAPONxx.CIF) under Daggerfall Unity's =FormulaHelper= rules; enemies die and leave corpses with loot; treasure piles can be looted; inventory and equipment work in the classic inventory window; quicksave (F9), quickload (F12) and a save/load window keep all world state (player, position and space, time, dead or living enemies, looted containers, doors and actions, items); a dead player sees the death screen and returns to a load.  Item templates come from the user's FALL.EXE, monsters from MONSTER.BSA (=ENEMYnnn.CFG=), classes from CLASS*.CFG.  =make test-play= proves "kill, loot, save, reload" headless.
 
 This note is the contract unit U3.0.  Everything below is declared in public headers with full GIR documentation and compiles; behaviour that belongs to a later unit is a stub that fails with =LF_ERROR_NOT_IMPLEMENTED= (functions with a =GError=) or does nothing and returns the documented "empty" value (=NULL=, =FALSE=, 0, the =NONE= enum value).  Every stub carries the comment "M3 contract stub: U3.x implements it".  The header comments are normative; this note explains, cross-references and assigns.
+
+*Status: M3 is integrated (see "Integration" at the end).  Every stub below is implemented; the "stub" wording describes the contract as it was handed to the units.*
 
 * Architecture
 
@@ -87,7 +89,7 @@ Appended to M2 enums: =LF_ACTIVATION_OUTCOME_CONTAINER_OPENED= ("container-opene
 
 ** Game data readers (=src/formats/=, U3.1)
 
-- =LfCareer= (=lf-class-file.h=, boxed, reference counted): one 74-byte career record (CLASSnn.CFG or ENEMYnnn.CFG), decoded as DFU's =ClassFile.ReadCareer= into named fields (attributes, primary/major/minor skills, tolerances, proficiencies, attack modifiers, flags, multipliers) plus =raw[74]=.  Real in U3.0: =lf_career_new()= (defaults), =ref=, =unref= (accepts =NULL=), =copy=, =has_skill=.  U3.1: =lf_career_new_from_data()= (validates; never clamps silently).
+- =LfCareer= (=lf-class-file.h=, boxed, reference counted): one 74-byte career record (CLASSnn.CFG or ENEMYnnn.CFG), decoded as DFU's =ClassFile.ReadCareer= into named fields (attributes, primary/major/minor skills, tolerances, proficiencies, attack modifiers, flags, multipliers) plus =raw[74]=.  Real in U3.0: =lf_career_new()= (defaults), =ref=, =unref= (accepts =NULL=), =copy=, =has_skill=.  U3.1: =lf_career_new_from_data()= (validates the record length, the name, spell point codes and the advancement multiplier; out-of-range skill bytes and conflicting tolerance/proficiency flags, which the shipped CLASS18.CFG, ENEMY005.CFG and ENEMY037.CFG contain, decode in DFU's priority order with =raw[]= kept, see [[file:../formats/class.org][formats/class.org]]).
 - =LfClassFile=: one CFG file.  U3.1: =new_from_bytes=, =new_from_file=, =lf_class_file_load_classes(vfs)= (=GPtrArray= indexed by class number 0..18, =NULL= holes for missing files, =LF_ERROR_NOT_FOUND= when none exists).  Real: =get_career=, =lf_class_file_find_class()= (case-insensitive by name).
 - =LfMonsterFile= (=lf-monster-file.h=): MONSTER.BSA; =lf_monster_file_get_career(monster)= decodes and caches =ENEMY%03u.CFG=.  U3.1.
 - =LfItemsFile= / =LfItemTemplate= (=lf-items-file.h=): the 288 templates of FALL.EXE (48-byte records, DFU =ItemsFile=).  Version detection: (1) size + SHA-256 in =data/tables/fall-exe-versions.yaml= (skeleton committed by U3.0, rows by U3.1 from installs it verified, at least the autodetected Steam FALL.EXE), (2) DFU's signature scan with structural validation of every record, accepted only when exactly one candidate passes, (3) =LF_ERROR_UNKNOWN_VERSION=.  =lf_items_file_find(vfs)= looks beside ARENA2, then inside.  Boxed =LfItemTemplate= copy/free are real in U3.0; everything else U3.1.
@@ -163,7 +165,7 @@ New API: =get_random=, =get_tables=, =get_classes=, =get_monsters=, =get_items_f
 
 ** Presentation wiring (=src/game/lf-game.c=, =lf-game-private.h=, U3.0, done)
 
-=setup_m3()= at window start-up: =LfWeaponView=, =LfSoundLibrary= + =LfSfx= attached to the session (optional), =lf_ui_windows_install()= (optional).  Per frame: =game_actions()= (attack held while captured, =ready-weapon= toggles, =quicksave= / =quickload= with a HUD message on failure); a built-in window open pauses the simulation (=lf_ui_windows_any_open()=) and frees the pointer; =present_m3()= updates the weapon view, the HUD vitals from the player (=lf_ui_hud_set_vitals()=), the listener; recoil follows the current player's =damaged= signal.  The world pass draws =lf_entity_manager_draw()= and =lf_loot_system_draw()= after the scene; the UI pass draws the weapon under the frames.  In vanilla swing mode, mouse movement while =attack= is held feeds =lf_melee_add_gesture()= instead of turning.  =report_optional()= logs =LF_ERROR_NOT_IMPLEMENTED= at debug level so contract stubs never trip the warnings-are-fatal tests.
+=setup_m3()= at window start-up: =LfWeaponView=, =LfSoundLibrary= + =LfSfx= attached to the session (optional), =lf_ui_windows_install()= (optional).  Per frame: =game_actions()= (attack held while captured, =ready-weapon= toggles, =quicksave= / =quickload= with a HUD message on failure); a built-in window open pauses the simulation (=lf_ui_windows_any_open()=) and frees the pointer; =present_m3()= updates the weapon view, the HUD vitals from the player (=lf_ui_hud_set_vitals()=), the listener; recoil follows the current player's =damaged= signal.  The world pass draws =lf_entity_manager_draw()= and =lf_loot_system_draw()= after the scene; the UI pass draws the weapon under the frames.  In vanilla swing mode, mouse movement while =attack= is held feeds =lf_melee_add_gesture()= instead of turning.  While the units were stubs, =report_optional()= logged =LF_ERROR_NOT_IMPLEMENTED= at debug level; integration removed that tolerance (a missing DAGGER.SND alone stays a debug line).
 
 ** Spawn records (=src/world/lf-scene.{h,c}=, =lf-dungeon-builder.c=, U3.0, done)
 
@@ -320,3 +322,19 @@ With the stubs, a new game runs as in M2 (no enemies, no items); =--load SLOT= e
 * Fedora packages
 
 None beyond M2.  Positional audio uses graylib's raylib audio (already built); no new libraries.
+
+* Integration
+
+Merged in the order above after libregnum's =feat/audio-emitter= (U3.8's branch name; the doc is =docs/modules/audio/emitter.org=), with the submodule bumped.  Changes integration made beyond the merges:
+
+| Where | Change |
+|-------+--------|
+| =lf-session.c= | =LfEntityManager::sound= (barks, attack sounds) forwarded to =lf_session_play_sound()= (positional, volume 1); newly placed (not restored) enemies get DFU's starting equipment through an =entity-spawned= handler (=lf_loot_generator_get_equipment_variant()= / =assign_enemy_equipment()=; worn armor lowers armor values); the =LF_ERROR_NOT_IMPLEMENTED= tolerance of =report_data()= is gone |
+| =lf-player.c= | the quick start's gear comes from =lf_item_builder_assign_starting_gear()= (weapon equipped); U3.3's own copy of the gear table is removed |
+| =lf-loot-system.c= | =lf_loot_system_add_corpse()= links a restored corpse (same load id) to its enemy instead of creating a second one |
+| =lf-entity-manager.c=, =lf-enemy.c=, =lf-enemy-ai.c= | enemies without a billboard or AI (built with =g_object_new()=) are tolerated by ray casts, drawing, hurt reactions and updates |
+| =lf-save-game.c= | a save copies the motor's feet and the look yaw into the player entity first; a load restores the player's career by name from CLASS*.CFG; restore errors are no longer tolerated as stubs |
+| =lf-new-game.c= | a new game also forgets the old game's remembered door and action records |
+| =lf-game.c= | text typed while a UI frame has focus (the save window's name field), Backspace and Enter reach the frame and not the game's bindings; no =LF_ERROR_NOT_IMPLEMENTED= tolerance |
+| =Makefile=, =rules.mk= | =make test-play= passes =--saves-dir= with a temporary directory; =lf-dump= depends on every =tools/lf-dump*.h= |
+| tests | contract, combat and windows tests updated for real behaviour (magicka from the career, passive targets beside the look line, starting gear); a leak in =test-m3-readers.c= fixed; =tests/play/m3-fight-loot-save.lua= added |

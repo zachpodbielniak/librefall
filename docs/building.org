@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall building
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T16:30:00-04:00
+#+version: 0.2.0
 
 * Fedora packages
 
@@ -19,6 +19,9 @@ librefall builds libregnum from its submodule, so the package list is libregnum'
 | raylib Wayland backend         | =wayland-devel libxkbcommon-devel= (optional; real mouse lock in Wayland sessions, see graylib =WAYLAND=) |
 | libregnum required extras       | =openssl-devel sqlite-devel libpq-devel zlib-ng-compat-devel readline-devel=                   |
 | Scripting backends (optional)   | =luajit-devel python3-devel python3-gobject gjs-devel=                                         |
+| Sanitizer builds (=ASAN=1=)     | =libasan libubsan=                                                                             |
+
+Milestone 3 (enemies, combat, loot, saves, sound effects) needs no new packages: =LfTables= parses =data/tables/*.yaml= with libyaml (already listed), save games use libregnum's =LrgSaveManager= (yaml-glib, built from the submodule), and positional sound effects use graylib's raylib audio (miniaudio, which opens PipeWire/PulseAudio or ALSA at run time).
 
 On Immutablue/Hyacinth Macaw add these to the image build; for a quick experiment use =bootc usr-overlay= only after deciding to.
 
@@ -74,7 +77,7 @@ libregnum is linked as a shared library (=-Wl,-rpath= to its build directory) so
 
 * Scripted play-throughs
 
-=make test-play= (M2) runs every =tests/play/*.lua= through =librefall --no-window --no-yaml-config --no-c-config --no-mods --new-game --seed 1 --fixed-dt 0.0166 --frames $(PLAY_FRAMES) --script FILE= against =$LIBREFALL_ARENA2= or the autodetected install.  A script passes by calling =lf.test.quit(0)=; any other exit status fails the target.  =PLAY_FRAMES= (default 216000, one hour of simulated time at 60 Hz) and =PLAY_FLAGS= can be overridden on the command line.  The harness contract is in [[file:../tests/play/README.org][tests/play/README.org]].  No new Fedora packages are needed: the scripts use the Lua backend libregnum already builds.
+=make test-play= (M2) runs every =tests/play/*.lua= through =librefall --no-window --no-yaml-config --no-c-config --no-mods --new-game --seed 1 --fixed-dt 0.0166 --frames $(PLAY_FRAMES) --saves-dir TMP --script FILE= (=TMP= is a =mktemp -d= directory removed afterwards, so scripts that save never touch the user's saves) against =$LIBREFALL_ARENA2= or the autodetected install.  A script passes by calling =lf.test.quit(0)=; any other exit status fails the target.  =PLAY_FRAMES= (default 216000, one hour of simulated time at 60 Hz) and =PLAY_FLAGS= can be overridden on the command line.  The harness contract is in [[file:../tests/play/README.org][tests/play/README.org]].  No new Fedora packages are needed: the scripts use the Lua backend libregnum already builds.
 
 * Real-data suite
 

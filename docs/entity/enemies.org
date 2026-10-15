@@ -34,7 +34,7 @@ A window starting below 0 becomes 0 .. 5, one ending above 19 becomes 14 .. 19, 
 
 * LfEnemy
 
-=src/entity/lf-enemy.{h,c}=; =lf_enemy_new(catalog, mobile id, gender, player level, random)= ports =EnemyEntity.SetEnemyCareer= (without equipment, spells and loot: the corpse's loot is rolled by =LfLootSystem= when it dies, spells arrive in M5):
+=src/entity/lf-enemy.{h,c}=; =lf_enemy_new(catalog, mobile id, gender, player level, random)= ports =EnemyEntity.SetEnemyCareer= (without equipment, spells and loot: the session equips newly placed orcs, centaurs and class enemies on =entity-spawned= with =lf_loot_generator_assign_enemy_equipment()= (see [[file:../session/session.org][session/session.org]]), the corpse's loot is rolled by =LfLootSystem= when it dies, spells arrive in M5):
 
 - kind =monster= below id 128, =class= from 128;
 - gender: the definition's if fixed; monsters none; humanoids keep the given gender or pick one (=Random.Range(0, 2)=, DFU =GetTextureArchive=);
@@ -45,4 +45,4 @@ A window starting below 0 becomes 0 .. 5, one ending above 19 becomes 14 .. 19, 
 
 A hit (=damaged= with an attacker) makes the enemy hostile towards the player when the player hit it, sets the attacker as the AI's target (DFU =MakeEnemyHostileToAttacker=) and plays the hurt animation unless an attack or transformation is playing.  Death turns the billboard into the corpse sprite at once.
 
-Not yet ported: the passive reaction of RDB markers (the scene's spawn records do not carry the marker's action byte; every placed enemy is hostile unless its definition says =passive=), enemy equipment (=AssignEnemyStartingEquipment=, U3.4's item builders), spell lists (M5), soul traps.
+Not yet ported: the passive reaction of RDB markers (the scene's spawn records do not carry the marker's action byte; every placed enemy is hostile unless its definition says =passive=), spell lists (M5), soul traps.

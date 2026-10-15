@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall index
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T13:30:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T16:30:00-04:00
+#+version: 0.2.0
 
 * Overview
 
@@ -27,6 +27,12 @@
 - [[file:physics/00_index.org][physics/]]: collision of the active space and the player motor
 - [[file:session/00_index.org][session/]]: the simulation root (=LfSession=), the new game and the headless loop
 - [[file:interact/00_index.org][interact/]]: activation ray, RDB action chains, action and static doors
-- [[file:ui/00_index.org][ui/]]: the UI frame model, the classic skin and the classic HUD
+- [[file:ui/00_index.org][ui/]]: the UI frame model, the classic skin, the classic HUD and the M3 windows (inventory, loot, pause, save/load, death)
+- [[file:rules/00_index.org][rules/]]: seeded random streams, provenance-tagged numeric tables, the =FormulaHelper= port
+- [[file:entity/00_index.org][entity/]]: entities, the player, enemies, directional billboards, enemy AI and the entity manager
+- [[file:items/00_index.org][items/]]: item templates, items, inventories, equipment, loot tables, containers and the loot system
+- [[file:combat/00_index.org][combat/]]: melee, the first-person weapon view, camera recoil and death
+- [[file:save/00_index.org][save/]]: save games, quick and auto saves, persistence of every subsystem
+- [[file:audio/00_index.org][audio/]]: the DAGGER.SND sound library, sound events and positional sound effects
 - [[file:testing/00_index.org][testing/]]: test layers and the manual play-through checklist
 - [[file:features/00_index.org][features/]]: optional gameplay features

@@ -14,8 +14,8 @@
 - =lf_player_new_quick(name, career, templates, random)=: DFU's quick start (=StartGameBehaviour= with =SkillsRollout=):
   1. every primary, major and minor skill gets =Random.Range(0, 4)= on top of its minimum, in that order;
   2. maximum health =lf_formulas_roll_max_health(1, Endurance, hit points per level)= (25 while the formula returns nothing);
-  3. 100 gold (=lf_entity_set_gold()=);
-  4. with item templates, =ItemHelper.AssignStartingGear= without gender, race and torch options: a spellbook, a short shirt and casual pants (worn), the class's weapon (by class name: Mage shortsword (steel), Spellsword saber, ... Knight longsword; the Archer also a steel battle axe and 24 arrows; unknown names, i.e. custom classes, an iron longsword).  Items the template table cannot build are skipped with a debug line;
+  3. with item templates, =lf_item_builder_assign_starting_gear(templates, player, class number, TRUE, random)= (DFU =ItemHelper.AssignStartingGear=, see [[file:../items/00_index.org][items/]]): a spellbook, a shirt and trousers for the gender (worn), the class's weapon, equipped in the right hand (DFU leaves it in the pack), the Archer's extras, and 100 gold.  The class number comes from the career's name (custom classes are -1: an iron longsword);
+  4. without templates, or when the builder fails (debug line), only the 100 gold;
   5. the starting level-up skill sum.
 
 * Skills and levels

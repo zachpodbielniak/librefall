@@ -155,6 +155,10 @@ which file in `docs/design/<milestone>-contract.org`. Hook point values are appe
 - Tests are hermetic: `G_TEST_OPTION_ISOLATE_DIRS`, fake home trees, synthetic data files. Nothing
   may read the developer's real home, Steam library or ARENA2.
 - Tests touching real game data go in `tests/arena2/` and run only via `make test-arena2`.
+- Nothing may write to the developer's real saves: `make test-play` passes `--saves-dir` with a
+  temporary directory; manual headless runs that save use `--saves-dir` too.
+- Once a milestone is integrated, tests assert the real behaviour; skips are only for missing
+  real data or opt-in devices, never for contract stubs.
 - Cover failure paths: malformed input returns `GError`, never crashes (`make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests`, built into `build/sanitize`).
 
 ## Things to Avoid

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall roadmap
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T13:30:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T16:30:00-04:00
+#+version: 0.2.0
 
 * Milestone 1: asset layer and world viewer
 
@@ -45,19 +45,33 @@ Left for later milestones:
 
 * Milestone 3: fight, loot, save
 
-In progress.  Enemies of Privateer's Hold spawn from the RDB markers and fight back, the player fights with the first-person weapon under FormulaHelper rules, corpses and treasure piles hold loot, inventory and equipment work in the classic inventory window, quicksave/quickload and a save/load window keep the whole world state, and death leads to the death screen and a load.  Contract: [[file:design/m3-contract.org][design/m3-contract.org]].
+Done.  The enemies of Privateer's Hold (25 fixed and 17 random RDB markers: rats, bats, imps, orcs, skeletal warriors, class enemies) spawn as animated directional billboards, sense the player through the dungeon's collision and attack; the player fights with the first-person weapon (WEAPONxx.CIF) under Daggerfall Unity's =FormulaHelper= rules; enemies die and leave corpses with loot; treasure piles and corpses are looted through the loot window; inventory and equipment work in the classic inventory window; quicksave (F9), quickload (F12) and the save/load window keep the whole world state; a dead player sees the death screen and returns to a load.  Item templates come from the user's FALL.EXE (version table: Steam 1.07.213 and 1.0-cd), monsters from MONSTER.BSA, classes from CLASS*.CFG.  Contract: [[file:design/m3-contract.org][design/m3-contract.org]].
 
 | Unit | Scope                                                                                                                             | Status |
 |------+-----------------------------------------------------------------------------------------------------------------------------------+--------|
 | U3.0 | Contract: headers and stubs of every M3 type, 8 hook points, 10 config keys and 5 bindings, CLI (=--load=, =--list-saves=, =--saves-dir=), spawn records, session and game wiring, embedded =data/tables=, QBN/QRC readers merged | done |
-| U3.1 | Readers: CLASS*.CFG careers, MONSTER.BSA, FALL.EXE item templates (version table + validated signature scan) | planned |
-| U3.2 | Rules: =LfRandom= (gameplay + DFRandom streams), provenance tables, =FormulaHelper= combat subset | planned |
-| U3.3 | Entities, enemy catalog, directional billboards, enemy AI, spawning and per-space persistence | planned |
-| U3.4 | Items, collections, equipment, loot tables, containers and the loot system | planned |
-| U3.5 | Melee, weapon view (WEAPONxx.CIF), camera recoil, death and corpses | planned |
-| U3.6 | Save games on =LrgSaveManager=: every section, quick/auto saves, =--load= | planned |
-| U3.7 | Classic windows: inventory, loot, pause menu, save/load, death screen | planned |
-| U3.8 | DAGGER.SND sound library and positional SFX (upstream libregnum positional audio) | planned |
+| U3.1 | Readers: CLASS*.CFG careers and CLASSES.DAT, MONSTER.BSA, FALL.EXE item templates (version table + validated signature scan); =lf-dump class/monster/items= ([[file:formats/00_index.org][formats/]]) | done |
+| U3.2 | Rules: =LfRandom= (xoroshiro128** gameplay stream + DFRandom), provenance-tagged tables, =FormulaHelper= combat, vitals, levels, resistances ([[file:rules/00_index.org][rules/]]) | done |
+| U3.3 | Entities, player, enemy catalog, directional billboards, enemy AI (senses, motor, attack), spawning and per-space persistence, =lf.entity= ([[file:entity/00_index.org][entity/]]) | done |
+| U3.4 | Items, collections, equipment, loot tables, item builder, containers and the loot system, =lf.items= ([[file:items/00_index.org][items/]]) | done |
+| U3.5 | Melee (gestures, click, hold, handedness), weapon view, camera recoil, death and corpses ([[file:combat/00_index.org][combat/]]) | done |
+| U3.6 | Save games on =LrgSaveManager=: every section, quick/auto saves, =--load=, =--list-saves=, door and action persistence, =lf.save= ([[file:save/00_index.org][save/]]) | done |
+| U3.7 | Classic windows: inventory, loot, pause menu, save/load, death screen ([[file:ui/windows.org][ui/windows.org]]) | done |
+| U3.8 | DAGGER.SND sound library, sound events, positional SFX on libregnum's new positional voices, =lf-dump snd= ([[file:audio/00_index.org][audio/]]) | done |
+
+Integration merged the units in dependency order and wired them together: enemy barks and attack sounds reach the session's sound signal; newly placed orcs, centaurs and class enemies get DFU's starting equipment (armor lowers their armor values); the quick start uses the item builder's starting gear with the weapon in the right hand; a restored corpse is linked again to its enemy by load id; a new game forgets the old game's door and action records; a save stores the player's current position, yaw and career (restored by name); text typed into a focused UI frame (the save name) reaches it in the window; =make test-play= saves into a temporary directory.  Every M3 contract stub is gone, and with them the session's, game's and save game's tolerance of =LF_ERROR_NOT_IMPLEMENTED=.  =tests/play/m3-fight-loot-save.lua= proves "kill, loot, save, reload" headless on the real data.  Checks: [[file:testing/00_index.org][testing/]]; manual list: [[file:testing/playthrough.org][testing/playthrough.org]].
+
+Left for later milestones:
+- enemy spells, ranged attacks and missiles (arrows are not spawned; M5), door opening and bashing by enemies, knockback, enemy fall damage, stealth checks, pacification by language skills, swimmers' water limits;
+- the RDB marker's action byte (DFU's "passive" placed enemies) is not carried by =LfSceneSpawn=: placed enemies are hostile unless their definition is passive;
+- magic items, potions, recipes, poisons and enchantment effects (M5); book titles (M8); shop and house containers (M6); wagon (M8);
+- race, biography, magic and vampirism modifiers in the formulas; player attacks use average reflexes; armor and clothing images use the Breton body and face 0 until character creation (M4);
+- session seed, tick and simulated time are saved but not restored (informational), so a loaded game's random stream continues from the save's random state but not its tick count;
+- outside, saved door and action records apply only to map pixels loaded at the arrival; exterior drops are anchored in engine space (M4: world-anchored positions);
+- blood splashes animate at the scene's shared 5 fps and do not show outside; combat voices, equip delays;
+- footsteps do not yet tell paths, city floors or water apart; pain voices are Breton for everyone;
+- the pause menu's detail bar and controls page are placeholders (M10); after death with no saves the death screen starts a new game (no title menu before M4);
+- raylib leaks 64 bytes per unloaded sound alias (third party, reported in libregnum's docs; libregnum pools at most 8 aliases per sound).
 
 * Upstream libregnum/graylib work
 
@@ -66,7 +80,7 @@ In progress.  Enemies of Privateer's Hold spawn from the RDB markers and fight b
 3. libregnum: =LrgTerrain= chunked heightfield streaming with floating origin - done (used by =LfOverworld=).
 4. libregnum: =LrgSkyDome= and a forward point-light shader for dungeon torches - done (=LrgSkyDome= drives the overworld sky; =LrgLightSet= not wired yet).
 5. =LrgCollisionMesh= (triangle BVH, capsule sweeps) and =LrgCharacterController= - done (M2, used by =LfCollisionWorld= and =LfPlayerMotor=).
-6. M3 (U3.8): positional sound effects in =LrgAudioManager= (listener, voices with distance attenuation and pan); see [[file:design/m3-contract.org][design/m3-contract.org]].
+6. =LrgAudioManager= positional voices (listener, distance attenuation and pan, =lrg_audio_compute_spatial()=) - done (M3, U3.8; [[file:../deps/libregnum/docs/modules/audio/emitter.org][libregnum docs/modules/audio/emitter.org]]).
 7. Later: =LrgMidiSynth= on a vendored, unmodified single-header synth for HMI/MIDI.BSA music.
 
 * After milestone 1

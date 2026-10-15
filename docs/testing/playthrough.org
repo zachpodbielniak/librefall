@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T13:30:00-04:00
-#+updated: 2026-10-15T13:30:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T16:30:00-04:00
+#+version: 0.2.0
 
 The scripted play-throughs (=make test-play=) prove the simulation; this list covers what only a person at the window can judge: what is drawn, how walking feels, and that input reaches the right place.  Run every item against the real data (=LIBREFALL_ARENA2= or the autodetected Steam/GOG install), from a release build (=make=).  Note failures as tickets with the command line, the seed (printed by =--no-window= runs, or set with =--seed=) and a screenshot.
 
@@ -54,3 +54,48 @@ The scripted play-throughs (=make test-play=) prove the simulation; this list co
 ** Errors to watch for
 
 Run once with =-v= and from a terminal: no =CRITICAL=, no =WARNING= from librefall or libregnum.  GLFW messages about window positions on Wayland and libdecor's GTK plugin come from the platform, not from librefall.
+
+* M3: fight, loot, save
+
+Use a scratch save directory so the checks never touch real saves: =build/release/librefall --saves-dir /tmp/lf-saves=.  Turn the sound on (=audio.master-volume=, =audio.sfx-volume=); =-s debug.god-mode=true= helps for the combat items that need time.
+
+** Enemies
+
+1. A new game in Privateer's Hold shows enemies within a few rooms: rats and giant bats near the start, imps, orcs, skeletal warriors and class enemies (thieves, archers, rogues) deeper in.
+2. Every enemy is a billboard that turns its sprite with the view angle (eight directions), stands on the floor (bats fly), walks with its walking animation and never sinks into walls.
+3. An enemy that sees the player (field of view, no wall in between) or hears it barks, approaches, and attacks in melee range: its attack animation reaches the hit frame and the player's health bar drops.
+4. Hits on the player sway the view (=controls.camera-recoil=, =off= disables it) and play the hit and pain sounds; enemies further away are quieter and panned (=audio.positional-sfx=).
+5. Enemies of different teams may fight each other (=enhancements.enemy-infighting=, on by default; =-s enhancements.enemy-infighting=false= stops it).
+
+** Fighting
+
+1. Z (=ready-weapon=) draws the starting weapon (a Spellsword's saber) with its equip sound; the WEAPONxx.CIF frame sits at the bottom right of the screen and bobs while walking (=controls.head-bobbing=).
+2. Vanilla swing mode (=controls.weapon-swing-mode=vanilla=): hold the left mouse button and drag; the swing direction follows the drag (left, right, down, up, diagonals).  =click= swings on a click, =hold= swings while held.
+3. =controls.handedness=left= mirrors the weapon to the left hand.
+4. A hit plays the hit sound and leaves a blood splash; a miss plays the swing sound; striking a wall plays the wall sound.  Damage follows the weapon and the skills, so a level-1 character needs a few hits per rat.
+5. Killing an enemy plays its body-fall sound; the billboard becomes its corpse sprite and stays.
+
+** Loot and inventory
+
+1. Activate (E) a corpse or a treasure pile: the loot window opens over the inventory art with the container's items on the right.
+2. Clicking an item moves it to the inventory; the container icon takes everything; taken gold goes to the gold counter (gold jingle).  An emptied treasure pile disappears.
+3. I opens the inventory: the paper doll shows the worn shirt and trousers and the weapon; clicking a worn item takes it off, clicking an inventory item in equip mode puts it on; the weight label follows the items.
+4. Drop mode (remove) puts an item on the floor as a new pile that can be picked up again.
+5. Windows pause the simulation and free the pointer; Escape closes the top window.
+
+** Saves
+
+1. F9 quicksaves (a HUD message), F12 quickloads: enemies dead at the save stay dead, looted piles stay empty, doors keep their open/closed state, the inventory and gold are those of the save, the player stands where the save was made.
+2. Escape with the pointer free opens the pause menu; Save opens the save window: type a name (letters, digits, space, minus; Backspace, Enter), save; it appears in the list newest first.  Overwriting asks first; the quick and auto slots cannot be overwritten from here.
+3. Load from the pause menu lists the same slots; Delete asks before deleting.
+4. Leaving the Hold and re-entering autosaves (=saves.autosave-on-transition=) and remembers dead enemies and looted piles of the Hold.
+5. =build/release/librefall --saves-dir /tmp/lf-saves --list-saves= lists the slots; =--load quicksave= starts in the saved game.
+
+** Death
+
+1. With =debug.god-mode= off, let the enemies kill the player: the death cry plays, the screen fades for about two seconds and the death screen (DIE_00I0.IMG) shows.
+2. A click or Escape opens the load window when saves exist (closing it returns to the death screen); without saves it starts a new game.
+
+** Errors to watch for
+
+As for M2: from a terminal, no =CRITICAL= or =WARNING= from librefall or libregnum during a fight, a loot, a save and a load.

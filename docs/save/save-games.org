@@ -56,7 +56,7 @@ world:
 | =session= | =seed= (=u=), =tick= (=t=), =time= (=d=, simulated seconds), =random= (=v=, =lf_random_get_state()=, absent while it reports nothing), =yaw=, =pitch= (=d=), =quests= (=as=, the pending quest queue), =player-name=, =player-class= (=s=, M2's character record) | look, random state, quests, character record; seed, tick and time are informational |
 | =time= | =seconds= (=t=, =lf_world_time_to_seconds()=) | =lf_world_time_from_seconds()= |
 | =world= | =lf_world_save_state()=, see [[*World state][World state]] | =lf_world_restore_state()= |
-| =player= | =entity= (=a{sv}=, =lf_entity_save_state()= of the =LfPlayer=), =dead= (=b=, informational), =feet= (=ad=, engine position); outside also =feet-map-x=, =feet-map-y= (=i=) and =feet-offset= (=ad=, the feet relative to that map pixel's origin) | a new =LfPlayer= + =lf_entity_restore_state()= + =lf_session_set_player()=, then the feet |
+| =player= | =entity= (=a{sv}=, =lf_entity_save_state()= of the =LfPlayer=, after copying the motor's feet and the look yaw into it so a save between ticks is current; its =career= is the class name), =dead= (=b=, informational), =feet= (=ad=, engine position); outside also =feet-map-x=, =feet-map-y= (=i=) and =feet-offset= (=ad=, the feet relative to that map pixel's origin) | a new =LfPlayer= + =lf_entity_restore_state()= + the career looked up by name in CLASS*.CFG + =lf_session_set_player()=, then the feet |
 | =entities= | =lf_entity_manager_save_state()= (=spaces=, =next-dynamic-id=; U3.3) | =lf_entity_manager_restore_state()= |
 | =loot= | =lf_loot_system_save_state()= (=spaces=, =removed=; U3.4) | =lf_loot_system_restore_state()= |
 | =actions= | =lf_action_system_save_state(space key)=: space key → load id → record, see [[file:../interact/actions.org][interact/actions.org]] | =lf_action_system_restore_state()= |
@@ -111,15 +111,15 @@ Before phase 2 the running game (when a space is loaded) is captured exactly as 
 3. World: =lf_world_restore_state()=.  The session puts the player at the arrival; the entity manager and loot system fill the new space.
 4. Entities, loot: their =restore_state()= with the saved records (the active space is rebuilt from them).
 5. Actions: =lf_action_system_restore_state()= under the new space key.
-6. Player: a new =LfPlayer= from the saved entity state becomes the session's player (=lf_session_set_player()=: the entity manager, loot system and melee follow, =debug.god-mode= applies, the dead flag follows the entity); the motor moves to the saved feet; the look (yaw, pitch) is applied.
+6. Player: a new =LfPlayer= from the saved entity state (its career found again by name in the session's classes; a class missing from the install leaves none, debug line) becomes the session's player (=lf_session_set_player()=: the entity manager, loot system and melee follow, =debug.god-mode= applies, the dead flag follows the entity); the motor moves to the saved feet; the look (yaw, pitch) is applied.
 7. Session: the random state, the quest queue, the character record.
 8. Registered sections, in name order, for those the save has.
 
 On success the =load= hook fires (=slot=, =kind= and the stored =hooks= fields) and then the =loaded= signal.  If any step fails, the snapshot is restored through the same steps (a registered section that refuses its own earlier state is only logged there) and the load returns the error: the game is as it was before the call.
 
-** Stubs and empty sections
+** Empty sections
 
-Until the M3 units merge, some subsystems are contract stubs: their save functions return empty dictionaries and their restore functions fail with =LF_ERROR_NOT_IMPLEMENTED=.  The save game treats both gracefully: an empty =entities=, =loot= or player =entity= dictionary is not restored (the subsystem stays as the transition left it), and =LF_ERROR_NOT_IMPLEMENTED= from a restore is a debug line, not a failed load.  Every other error fails the load.
+An empty =entities=, =loot= or player =entity= dictionary (a save written while those subsystems had nothing to store) is not restored: the subsystem stays as the transition left it.  Any error from a subsystem's restore fails the load, which then rolls back to the snapshot.  (While the M3 units were contract stubs, =LF_ERROR_NOT_IMPLEMENTED= was tolerated here; integration removed that.)
 
 * Autosave
 
