@@ -1,0 +1,157 @@
+#+title: Formulas
+#+description: lf-formulas.h: the port of Daggerfall Unity's FormulaHelper (attributes, vitals, levels, skills, combat, resistances, items), the order of random draws and every deviation from DFU
+#+authors: Zach Podbielniak
+#+categories: librefall rules combat
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+=src/rules/lf-formulas.{h,c}= ports the gameplay arithmetic of Daggerfall Unity (MIT; =Game/Formulas/FormulaHelper.cs= and the item, entity and weapon code it calls; see [[file:../licenses.org][licenses.org]]).  Each function names the DFU method it ports.  They are pure: they read entities and items through their getters, the built-in tables ([[file:tables.org][tables.org]]) and the =LfRandom= they are given ([[file:random.org][random.org]]); they apply nothing.  Callers do the effects:
+
+| Effect | Caller | Formula used |
+|--------+--------+--------------|
+| damage | =lf_entity_damage()= (the =damage= transform hook, god mode, death) from =LfMelee= (U3.5), =LfEnemyAi= (U3.3) | =lf_formulas_calculate_attack()= |
+| skill tallies | =lf_player_tally_skill()= (U3.3): the weapon skill (=lf_formulas_attack_skill()=) and Critical Strike after a swing that hit; Dodging when an enemy attacks the player; Backstabbing when the target faced away | =lf_formulas_skill_uses_for_advancement()=, =lf_formulas_reflexes_skill_uses()=, =lf_formulas_skill_advancement_multiplier()= |
+| fatigue | swing (=LF_FORMULAS_FATIGUE_LOSS_SWING=, U3.5), per-minute losses (U3.3) | =lf_formulas_fatigue_loss()= |
+| condition | weapon and struck armor or shield (U3.4/U3.5) | =lf_formulas_condition_damage()=, =lf_formulas_shield_protects()=, =lf_formulas_body_part_equip_slot()= |
+| fall damage | =player-landed= (U3.3) | =lf_formulas_fall_damage()= |
+
+Arithmetic follows C#: integer division truncates (as in C); =Mathf.Floor= of a float quotient is an exact floor division; where DFU multiplies in single precision (=int * float=) the port keeps a =gfloat= intermediate so results match to the last integer.
+
+* Attributes and vitals
+
+| Function | Formula | DFU |
+|----------+---------+-----|
+| =damage_modifier(str)= | =floor((str - 50) / 5)= | =DamageModifier= |
+| =max_encumbrance(str)= | =floor(str * 1.5)= | =MaxEncumbrance= |
+| =spell_points(int, mult)= | =floor(int * mult)= (single precision): maximum magicka | =SpellPoints= |
+| =magic_resist(wil)= | =floor(wil / 10)= | =MagicResist= |
+| =to_hit_modifier(agi)=, =hit_points_modifier(end)=, =healing_rate_modifier(end)= | =floor(x / 10) - 5= | same names |
+| =max_fatigue(str, end)= | =(str + end) * 64= (=LF_FORMULAS_FATIGUE_MULTIPLIER=) | =DaggerfallEntity.MaxFatigue= |
+| =fatigue_loss(base, athleticism, improved)= | =(int)(base * 0.9)= with Athleticism, =0.8= improved | =PlayerEntity= update |
+| =health_recovery_rate(medical, end, max, rapid)= | =max(HealingRateModifier + (medical + 60 or 100) * max / 1000, 1)= per hour | =CalculateHealthRecoveryRate= |
+| =fatigue_recovery_rate(max)=, =spell_point_recovery_rate(max, no_regen)= | =max(max / 8, 1)= (0 without regeneration) | same names |
+
+Fatigue losses (=LF_FORMULAS_FATIGUE_LOSS_*=): default 11 per game minute, climbing 22, running 88, swimming 44 (after a failed Swimming roll), jumping 11 per jump, swing 11 per swing (never reduced).
+
+* Health and levels
+
+| Function | Formula | DFU |
+|----------+---------+-----|
+| =roll_max_health(level, end, hppl, random)= | =25 + hppl=, plus =hit_points_per_level_up()= for levels 2..level | =RollMaxHealth= |
+| =hit_points_per_level_up(end, hppl, random)= | =range_inclusive(hppl / 2, hppl) + HitPointsModifier(end)=, at least 1 | =CalculateHitPointsPerLevelUp= |
+| =roll_enemy_class_max_health(level, hppl, random)= | =10 + sum of level draws of Range(1, hppl + 1)= | =RollEnemyClassMaxHealth= |
+| =roll_monster_max_health(min, max, random)= | =Range(min, max + 1)= | =EnemyEntity.SetEnemyCareer= |
+| =monster_armor_value(a)= | =a * 5= for every body part | same |
+| =enemy_skill_level(level)= | =min(level * 5 + 30, 100)= for every skill | same |
+| =class_enemy_level(player_level, watch, random)= | the player's level; the city watch =+ Range(3, 7)= | same |
+| =skill_advancement_multiplier(skill)= | =skills.yaml= (medical 12, running 50, languages 15, ...) | =DaggerfallSkills.GetAdvancementMultiplier= |
+| =skill_uses_for_advancement(v, sm, cm, level)= | =floor(v * sm * cm * 1.04^level * 2 / 5) + 1= | =CalculateSkillUsesForAdvancement= |
+| =reflexes_skill_uses(uses, reflexes)= | =uses * (0x10000 - ((reflexes - 2) << 13)) >> 16= | =PlayerEntity.RaiseSkills= |
+| =level_up_skill_sum(entity)= | all primary skills + major skills - the lowest major + the highest minor | =PlayerEntity.SetCurrentLevelUpSkillSum= |
+| =player_level(start, current)= | =(current - start + 28) / 15= | =CalculatePlayerLevel= |
+| =bonus_pool(random)= | =Range(4, 7)= | =BonusPool= |
+
+Skill uses are capped at =LF_FORMULAS_MAX_SKILL_USES= (20000) by the tally (=PlayerEntity.TallySkill=).  Reflexes default to =LF_FORMULAS_REFLEXES_AVERAGE= (2), the quick-start setting.
+
+* Combat
+
+** Values
+
+| Function | Result | DFU |
+|----------+--------+-----|
+| =hand_to_hand_min_damage(s)=, =max= | =s / 10 + 1=, =s / 5 + 1= | =CalculateHandToHand{Min,Max}Damage= |
+| =weapon_template_{min,max}_damage(t)= | =weapons.yaml= (dagger 1-6 .. dai-katana 3-21, bows 4-16 / 4-18) | =CalculateWeapon{Min,Max}Damage= |
+| =weapon_template_skill(t)=, =_proficiency(t)= | the skill and its =1 << LfProficiencyGroup= bit | =GetWeaponSkillID=, =GetWeaponSkillUsed= |
+| =weapon_material_modifier(m)= | iron -1, steel/silver 0, elven 1, dwarven 2, mithril/adamantium 3, ebony 4, orcish 5, daedric 6 | =GetWeaponMaterialModifier= |
+| =weapon_to_hit(m)= | ten times the modifier | =CalculateWeaponToHit= |
+| =armor_material_value(m)= | leather 3, chain 6, plate iron 7 .. daedric 21 | =GetMaterialArmorValue= |
+| =shield_armor_value(t)=, =shield_protects(t, part)= | buckler 1 (left arm, hands), round 2 and kite 3 (+ legs), tower 4 (+ head) | =GetShieldArmorValue=, =GetShieldProtectedBodyParts= |
+| =body_part_equip_slot(part)= | head, right arm, left arm, chest armor, gloves, legs armor, feet | =GetEquipSlotForBodyPart= |
+| =struck_body_part(random)= | head 2, right arm 3, left arm 3, chest 4, hands 4, legs 3, feet 1 (of 20) | =CalculateStruckBodyPart= |
+| =swing_weapon_state(dir)= | down, down-left, left, right, down-right; all three upward gestures strike up | =FPSWeapon.OnAttackDirection= |
+| =swing_modifiers(dir)= | up +10 hit / -4 damage; down-right +5/-2; down-left -5/+2; down -10/+4; left, right 0 | =CalculateSwingModifiers= |
+| =proficiency_modifiers(a, t)= | expert in the weapon's group (or hand-to-hand): +level hit, =level / 3 + 1= damage | =CalculateProficiencyModifiers= |
+| =melee_weapon_anim_time(speed, ...)= | =3 * (115 - speed) / 980= s per frame | =GetMeleeWeaponAnimTime= |
+| =bow_cooldown_time(speed)= | =(10 * (100 - speed) + 800) / 980= s | =GetBowCooldownTime= |
+| =monster_enemy_group(id)= | =mobiles.yaml= | =GetEnemyEntityEnemyGroup= |
+| =enemy_type_bonus(a, t, mobile)= | +level for a bonus, -level for a phobia towards the target's group; human affinity first; the player is humanoid | =GetBonusOrPenaltyByEnemyType= |
+| =backstab_chance(skill, away)= | the Backstabbing skill when the target faces away, else 0 | =CalculateBackstabChance= |
+| =backstab_damage(d, skill)= | =d * 3= when skill > 1 (the roll is in =calculate_attack=) | =CalculateBackstabDamage= |
+| =condition_damage(d, random)= | =(10 * d + 50) / 100=, or 1 on a 20% roll when 0 | =ApplyConditionDamageThroughPhysicalHit= |
+| =reflexes_chance(r)= | =50 - 10 * (r - 2)= | inside =CalculateAttackDamage= |
+| =monster_fatigue_damage(d)= | =d * 2 * 64= | =FatigueDamage= |
+| =fall_damage(m)= | =(int)(5 * (m - 5))= above 5 m | =PlayerHealth=, =EnemyMotor= |
+
+** To hit (=calculate_successful_hit=)
+
+#+begin_example
+chance = chance_to_hit_mod                      (weapon skill + swing + proficiency + backstab chance + material)
+       + armor value of the struck part         (100 bare; armor lowers it)
+       + adrenaline rush                        (+5 attacker / -5 target below 1/8 health)
+       + (luck_a - luck_t) / 10 + (agi_a - agi_t) / 10
+       - dodging_t / 4
+       + critical_strike_a / 10 on a SuccessRoll(critical_strike_a)
+       + 40 against monsters
+       - 50
+clamped to 3 .. 97, then SuccessRoll(chance)
+#+end_example
+
+** One attack (=calculate_attack= / =calculate_attack_full=)
+
+=lf_formulas_calculate_attack()= takes items and entities; it reads the mobile definitions of =LfEnemy= attackers and targets with =lf_enemy_get_definition()= and the weapon's template index and material with the =LfItem= getters, then calls =lf_formulas_calculate_attack_full()=, which works on plain values (and is what the hermetic tests drive).  The steps and the order of random draws are DFU's:
+
+1. An enemy holding a weapon uses its natural attack instead when the mobile's =(min + max) / 2= is larger than the weapon's.
+2. A weapon whose material is below the target's =min_metal_to_hit= does nothing: =ineffective=, no draw.  The attack skill is the weapon's, or Hand-to-Hand.
+3. The player adds swing and proficiency modifiers and the backstab chance (racial modifiers: 0 until races exist; the quick-start Breton has none).
+4. *Draw*: the struck body part.
+5. Hand-to-hand (the player, class enemies): *draws* the to-hit (critical, then success), then the damage =Range(min, max + 1) + modifiers= (+ Strength modifier for the player only) + enemy type bonus, then the backstab roll.
+6. Monsters: three attacks (damage ranges 1..3 of the mobile); each *draws* the attempt (=Range(0, 100) < reflexes_chance(average)=, i.e. 50 %), then, if the range is not empty, the to-hit, then the damage; a landed attack adds the enemy type bonus.
+7. Weapons: to-hit plus the material's to-hit, *draws* the to-hit, then the damage: =Range(min, max + 1) + modifiers=, the skeletal warrior rule (half for edged, double for silver), + Strength modifier + material modifier, below 1 becomes 0, + enemy type bonus; then the backstab roll.
+8. The damage is at least 0.  =LfAttackResult= reports =hit=, =damage=, =body_part=, =backstab=, =critical= (the critical strike roll succeeded) and =ineffective=.
+
+=weapon_anim_time= is accepted and ignored: DFU hands it only to formula overrides.
+
+* Resistances
+
+=saving_throw_chance(target, flags, modifier)=: effect flags are =LF_FORMULAS_EFFECT_FLAG(LfResistance)= bits (DFU =EffectFlags=: paralysis 1, magic 2, poison 4, fire 8, frost 16, shock 32, disease 64).  The career's tolerances of all flagged kinds are OR-ed as DFU =ToleranceFlags= (=tolerance_flag()=: immune 1, resistant 2, low tolerance 4, critical weakness 8) and each counts once:
+
+#+begin_example
+throw = 50 (+50 immune) (-50 critical weakness) (-25 low tolerance) (+25 resistant) + modifier
+throw >= 100  ->  perfect immunity (returned as 100)
+otherwise throw += Willpower / 10, clamped to 5 .. 95
+#+end_example
+
+=saving_throw(target, flags, modifier, random)= returns the percentage of damage or duration that applies: 0 for perfect immunity; else a d100 above the throw is 100, at or below it within 20 is =100 - 5 * (throw - roll)=, lower is 0.  =modify_effect_amount()= scales an amount by it (single precision, truncated).
+
+* Items
+
+| Function | Rule | DFU |
+|----------+------+-----|
+| =random_weapon_material(level, random)= | =Range(0, 256)= plus =(level - 10)= * 2 (* 4 below 10), clamped 0..256, walked through =random-material-weights= (iron 64, steel 128, silver 10, elven 21, dwarven 13, mithril 8, adamantium 5, ebony 3, orcish 2, daedric 5) | =RandomMaterial= |
+| =random_armor_material(level, random)= | d100 below 70 leather, below 90 chain, else plate =0x200 + random_weapon_material()= | =RandomArmorMaterial= |
+| =is_template_stackable(group, template, ingredient)=, =is_item_stackable(item)= | ingredients, potions (glass bottle 83), books, gold (276), arrows (131), oil (252) | =IsItemStackable= |
+
+* Deviations from Daggerfall Unity
+
+| Where | DFU | librefall | Why |
+|-------+-----+-----------+-----|
+| random sources | =UnityEngine.Random=; =DFRandom= reseeded from the frame count (=CalculateHitPointsPerLevelUp=); =DFRandom.rand() % 100= for the monster attack attempt | every draw from the gameplay stream of the given =LfRandom= | reproducible seeded play and saves; gameplay must not disturb the classic stream |
+| skeletal warrior, edged weapons | halves when =(weapon.flags & 0x10) == 0=, a classic item flag DFU-created items never carry: in practice every weapon | halves weapons not marked =blunt= in =weapons.yaml= (staff, mace, flail, warhammer) | the rule's stated intent (DFU's comment, classic's behaviour) |
+| skeletal warrior / enemy group of class enemies | checked by career index, which for class enemies is =id - 128= and aliases monster rows (the Barbarian class is index 15) | only monsters (ids below 128); class enemies are humans by affinity | an aliasing accident, not a rule |
+| a weapon without a material (-1) | compared as -1 with the minimum metal, so even iron-hittable targets resist | counts as iron | only half-built items have no material |
+| contract header text | =DamageModifier= described as "strength / 10 - 5" | DFU's =floor((strength - 50) / 5)= | the header comment was fixed to the ported formula |
+| not yet ported | race and biography modifiers, magic effect modifiers (=ChanceToHitModifier=, armor spells, improved adrenaline rush and athleticism), =OnMonsterHit= poisons and diseases, the Ring of Namira, vampirism in the enemy type bonus | 0 / absent | they arrive with character creation and spells (M5); the parameters already exist where a value would enter |
+
+* Tests
+
+=tests/test-rules.c= (hermetic, =make tests=):
+
+- deterministic formulas against values worked out by hand from DFU (including the single-precision cases: =spell_points(50, 1.75) = 87=, =skill_uses_for_advancement(30, 12, 1.5, 5) = 263=);
+- every table row the formulas read (all 18 weapons, materials, shields, all 43 monster groups, all 35 skill multipliers);
+- the random formulas by replay: a second =LfRandom= with the same seed makes DFU's draws in DFU's order and the test recomputes DFU's arithmetic; any change in the order or number of draws fails (=/rules/formulas/attack-player=, =attack-enemies=, =rolls=, =materials=, =saving-throws=);
+- the clamps of the to-hit chance, determinism across seeds.
+
+=make test-arena2= (=/arena2/rules/careers=) runs every class of CLASS*.CFG and every monster of MONSTER.BSA through the formulas and checks the =mobiles= table covers the user's MONSTER.BSA.

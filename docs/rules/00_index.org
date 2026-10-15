@@ -1,0 +1,30 @@
+#+title: Rules
+#+description: Gameplay rules of M3 (U3.2): the seeded random source, the provenance-tagged numeric tables and the formulas ported from Daggerfall Unity
+#+authors: Zach Podbielniak
+#+categories: librefall rules
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+- [[file:random.org][random.org]]: =LfRandom=, the gameplay stream (xoroshiro128**), the classic stream (DFRandom), Unity range semantics, save state
+- [[file:tables.org][tables.org]]: =LfTables=, the =data/tables/*.yaml= format, provenance rules, YAML to =GVariant=, lookups, the built-in tables
+- [[file:formulas.org][formulas.org]]: =lf-formulas.h=, the port of =FormulaHelper= (attributes, vitals, levels, skills, combat, resistances, items) and every deviation from DFU
+
+* Layers
+
+#+begin_example
+ callers: LfEntity / LfPlayer (U3.3), LfEnemyAi (U3.3), LfMelee (U3.5), LfLootGenerator (U3.4), LfItem (U3.4)
+     │  pure calls, results applied by the caller (lf_entity_damage(), tallies, condition)
+     ▼
+ lf_formulas_*  (src/rules/lf-formulas.c)
+     │                          │
+     ▼                          ▼
+ LfRandom (session-owned,     LfTables (lf_tables_get_default(): data/tables/*.yaml
+ seeded with debug.seed)       embedded at build time)
+#+end_example
+
+* Rules of the layer
+
+- Formulas never touch the session, hooks or the world.  Every random decision draws from the =LfRandom= handed in; the order of draws is DFU's and is pinned by =tests/test-rules.c= (seeded play and saves depend on it).
+- Numbers DFU hard-codes as tables (weapon damage, materials, shields, skill multipliers, monster groups) live in =data/tables/=; numbers that are part of a formula's shape (the -50 to-hit adjustment, the 20-entry body part table) stay in the code with a comment naming their DFU source.
+- Game data (careers, names, item templates) is read from the user's files by the readers (U3.1); the tables never hold it.
