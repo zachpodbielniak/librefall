@@ -2555,6 +2555,44 @@ test_ui_m3_windows(void)
 	g_assert_true(lf_ui_windows_handle_action(ui, "pause"));
 	g_assert_false(lf_ui_windows_any_open(ui));
 
+	/* the save and load windows over a real save of this session */
+	g_assert_true(lf_save_game_save(lf_session_get_save_game(session), "arena2-ui",
+	                                LF_SAVE_KIND_MANUAL, "Arena2 UI", &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_ui_windows_open(ui, LF_UI_WINDOW_KIND_SAVE));
+	lf_ui_manager_layout(ui, 1280, 800);
+	g_assert_true(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "SaveLoadWindowMain")));
+	g_assert_true(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "SaveLoadWindowNameBackground")));
+	g_assert_cmpstr(lf_ui_button_get_text(LF_UI_BUTTON(lf_ui_manager_get_frame(ui,
+	                "SaveLoadWindowGo"))), ==, "Save");
+	g_assert_true(lf_ui_windows_open(ui, LF_UI_WINDOW_KIND_LOAD));
+	lf_ui_manager_layout(ui, 1280, 800);
+	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_SAVE));
+	g_assert_cmpstr(lf_ui_button_get_text(LF_UI_BUTTON(lf_ui_manager_get_frame(ui,
+	                "SaveLoadWindowGo"))), ==, "Load");
+	{
+		LfUiFrame *slot;
+
+		/* the slot is listed under its description; picking it shows details */
+		slot = lf_ui_manager_get_frame(ui, "SaveLoadWindowSlot0");
+		g_assert_true(lf_ui_frame_is_shown(slot));
+		g_assert_cmpstr(lf_ui_button_get_text(LF_UI_BUTTON(slot)), ==, "Arena2 UI");
+		g_assert_true(lf_ui_button_click(LF_UI_BUTTON(slot), 0));
+		g_test_message("load window details: %s / %s",
+		               lf_ui_font_string_get_text(LF_UI_FONT_STRING(lf_ui_manager_get_frame(ui,
+		                   "SaveLoadWindowDetail1"))),
+		               lf_ui_font_string_get_text(LF_UI_FONT_STRING(lf_ui_manager_get_frame(ui,
+		                   "SaveLoadWindowDetail2"))));
+		g_assert_cmpstr(lf_ui_font_string_get_text(LF_UI_FONT_STRING(lf_ui_manager_get_frame(ui,
+		                "SaveLoadWindowDetail2"))), ==, "Privateer's Hold");
+	}
+	/* loading the slot from the window closes every window */
+	g_assert_true(lf_ui_button_click(LF_UI_BUTTON(lf_ui_manager_get_frame(ui, "SaveLoadWindowGo")), 0));
+	g_assert_false(lf_ui_windows_any_open(ui));
+	g_assert_cmpint(lf_world_get_space(lf_session_get_world(session)), ==, LF_SPACE_DUNGEON);
+	g_assert_true(lf_save_game_delete_slot(lf_session_get_save_game(session), "arena2-ui", &error));
+	g_assert_no_error(error);
+
 	g_clear_object(&ui);
 	g_clear_object(&session);
 	g_rmdir(saves);
