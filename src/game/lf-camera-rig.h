@@ -183,6 +183,20 @@ lf_camera_rig_get_player_position(
 );
 
 /**
+ * lf_camera_rig_translate:
+ * @self: an #LfCameraRig
+ * @offset: (array fixed-size=3): engine offset
+ *
+ * Moves the body and the free camera by @offset without touching the
+ * vertical speed or the mode (a floating origin shift).
+ */
+void
+lf_camera_rig_translate(
+	LfCameraRig  *self,
+	const gfloat *offset
+);
+
+/**
  * lf_camera_rig_set_look:
  * @self: an #LfCameraRig
  * @yaw: degrees, 0 = +Z, 90 = +X

@@ -11,6 +11,12 @@
  * camera, animate the scene and emit the update hooks.  Drawing happens
  * in the active game state (inside the template's 3D pass) and the HUD
  * hook in draw_ui.
+ *
+ * On the overworld (lf_game_new_overworld()) the game also drives an
+ * LfOverworld: the loading state loads and uploads the view distance,
+ * pre_update feeds it the player's position after the rig moved and
+ * applies floating origin shifts, and the world state draws it before
+ * the features' scene.
  */
 
 #include "librefall.h"
@@ -38,6 +44,7 @@ struct _LfGame {
 	LfConfig     *config;
 	LfHookBus    *hooks;
 	LfScene      *scene;
+	LfOverworld  *overworld;    /* NULL for the single-scene viewer */
 	LfInput      *input;
 	LfCameraRig  *rig;
 	GPtrArray    *features;     /* LfFeature, active while running */
@@ -85,6 +92,42 @@ emit_with_double(
 	lf_hook_bus_emit(hooks, event);
 }
 
+/*
+ * update_overworld:
+ * One overworld frame at the rig's position (the free camera's eye in
+ * free mode, so streaming follows what is seen).  A floating origin
+ * shift moves the rig and the flats of the features' scene with it.
+ */
+static void
+update_overworld(
+	LfGame  *game,
+	gdouble  delta
+){
+	gfloat position[3];
+	gfloat offset[3];
+	guint i;
+
+	if (lf_camera_rig_get_mode(game->rig) == LF_CAMERA_MODE_FREE)
+		lf_camera_rig_get_eye(game->rig, position);
+	else
+		lf_camera_rig_get_player_position(game->rig, position);
+
+	if (!lf_overworld_update(game->overworld, position, delta, offset))
+		return;
+
+	lf_camera_rig_translate(game->rig, offset);
+	for (i = 0; i < lf_scene_get_flat_count(game->scene); i++) {
+		gfloat flat[3];
+
+		if (!lf_scene_get_flat(game->scene, i, NULL, NULL, flat))
+			continue;
+		flat[0] += offset[0];
+		flat[1] += offset[1];
+		flat[2] += offset[2];
+		lf_scene_set_flat_position(game->scene, i, flat);
+	}
+}
+
 /* --- world state --- */
 
 static void
@@ -113,6 +156,8 @@ lf_world_state_draw(LrgGameState *state)
 	lf_camera_rig_get_eye(self->game->rig, eye);
 
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_PRE_DRAW);
+	if (self->game->overworld != NULL)
+		lf_overworld_draw(self->game->overworld, eye);
 	lf_scene_draw(self->game->scene, eye);
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
 }
@@ -153,6 +198,17 @@ lf_loading_state_update(
 	self = LF_LOADING_STATE(state);
 	if (++self->frames < 2)
 		return;
+
+	/* the overworld: whole view distance now, behind the loading text */
+	if (self->game->overworld != NULL) {
+		update_overworld(self->game, 0.0);
+		lf_overworld_load_pending(self->game->overworld);
+		if (!lf_overworld_upload(self->game->overworld, &error)) {
+			self->game->upload_error = g_strdup(error->message);
+			lrg_game_template_quit(LRG_GAME_TEMPLATE(self->game->window));
+			return;
+		}
+	}
 
 	if (!lf_scene_upload(self->game->scene, &error)) {
 		self->game->upload_error = g_strdup(error->message);
@@ -216,7 +272,12 @@ lf_game_window_configure(LrgGameTemplate *template)
 	lrg_game_template_set_window_size(template, width, height);
 	lrg_game_3d_template_set_fov(t3d, (gfloat)fov);
 	lrg_game_3d_template_set_near_clip(t3d, LF_GAME_NEAR_CLIP);
-	lrg_game_3d_template_set_far_clip(t3d, LF_GAME_FAR_CLIP);
+	/* the overworld's far plane reaches the edge of the loaded terrain */
+	if (self->game->overworld != NULL)
+		lrg_game_3d_template_set_far_clip(t3d, MAX(LF_GAME_FAR_CLIP,
+		                                           lf_overworld_get_draw_distance(self->game->overworld)));
+	else
+		lrg_game_3d_template_set_far_clip(t3d, LF_GAME_FAR_CLIP);
 }
 
 static void
@@ -248,6 +309,9 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 		lf_feature_deactivate_all(self->game, self->game->features);
 		g_clear_pointer(&self->game->features, g_ptr_array_unref);
 	}
+	/* GPU data goes while the window (and its context) still exists */
+	if (self->game->overworld != NULL)
+		lf_overworld_release_gpu(self->game->overworld);
 	EnableCursor();
 	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->shutdown(template);
 }
@@ -335,6 +399,8 @@ lf_game_window_pre_update(
 	}
 
 	lf_camera_rig_update(game->rig, &move, (gfloat)delta);
+	if (game->overworld != NULL)
+		update_overworld(game, delta);
 
 	camera = lrg_game_3d_template_get_camera(LRG_GAME_3D_TEMPLATE(template));
 	lf_camera_rig_get_eye(game->rig, eye);
@@ -412,6 +478,7 @@ lf_game_dispose(GObject *object)
 	g_clear_object(&self->input);
 	g_clear_object(&self->rig);
 	g_clear_object(&self->scene);
+	g_clear_object(&self->overworld);
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->config);
 
@@ -445,6 +512,7 @@ lf_game_init(LfGame *self)
 {
 	self->window = NULL;
 	self->features = NULL;
+	self->overworld = NULL;
 }
 
 LfGame *
@@ -476,6 +544,40 @@ lf_game_new(
 		start[0] = start[1] = start[2] = 0.0f;
 	lf_camera_rig_set_player_position(self->rig, start);
 	return self;
+}
+
+LfGame *
+lf_game_new_overworld(
+	LfConfig    *config,
+	LfHookBus   *hooks,
+	LfOverworld *overworld,
+	const gchar *title
+){
+	g_autoptr(LfScene) scene = NULL;
+	LfGame *self;
+	gfloat start[3];
+
+	g_return_val_if_fail(LF_IS_CONFIG(config), NULL);
+	g_return_val_if_fail(LF_IS_HOOK_BUS(hooks), NULL);
+	g_return_val_if_fail(LF_IS_OVERWORLD(overworld), NULL);
+
+	/* the features' scene starts empty; lf_game_new() wants one */
+	scene = lf_scene_new(lf_overworld_get_assets(overworld), hooks);
+	self = lf_game_new(config, hooks, scene, title);
+	self->overworld = (LfOverworld *)g_object_ref(overworld);
+
+	lf_overworld_get_start_position(overworld, start);
+	lf_camera_rig_set_player_position(self->rig, start);
+	lf_camera_rig_set_ground_func(self->rig, lf_overworld_ground_func,
+	                              g_object_ref(overworld), g_object_unref);
+	return self;
+}
+
+LfOverworld *
+lf_game_get_overworld(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+	return self->overworld;
 }
 
 LfConfig *

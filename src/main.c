@@ -11,7 +11,7 @@
  *   4. command line overrides
  *   5. Daggerfall data directory resolved (LIBREFALL_ARENA2 wins)
  *   6. mods discovered and loaded (overlays over ARENA2, script handlers)
- *   7. world built and shown
+ *   7. world built and shown (one scene, or the streamed overworld)
  */
 
 #include "librefall.h"
@@ -40,6 +40,7 @@ static gchar     *opt_location = NULL;
 static gchar     *opt_region = NULL;
 static gchar     *opt_dungeon = NULL;
 static gchar     *opt_building = NULL;
+static gboolean   opt_overworld = FALSE;
 static gboolean   opt_list_locations = FALSE;
 static gboolean   opt_list_features = FALSE;
 static gboolean   opt_no_window = FALSE;
@@ -82,12 +83,14 @@ static GOptionEntry entries[] = {
 	{ "building", 'b', 0, G_OPTION_ARG_STRING, &opt_building,
 	  "Enter building N of block (X,Y) of --location (X,Y:N, or N for block 0,0)",
 	  "[X,Y:]N" },
+	{ "overworld", 'o', 0, G_OPTION_ARG_NONE, &opt_overworld,
+	  "Start on the streamed overworld at --location (or world.start-location)", NULL },
 	{ "list-locations", 0, 0, G_OPTION_ARG_NONE, &opt_list_locations,
 	  "List locations (all, or of --region) and exit", NULL },
 	{ "list-features", 0, 0, G_OPTION_ARG_NONE, &opt_list_features,
 	  "List optional features with their configured state and exit", NULL },
 	{ "no-window", 0, 0, G_OPTION_ARG_NONE, &opt_no_window,
-	  "Build the scene, print statistics and exit (no graphics)", NULL },
+	  "Build the scene (or load the overworld), print statistics and exit (no graphics)", NULL },
 	{ "list-mods", 0, 0, G_OPTION_ARG_NONE, &opt_list_mods,
 	  "Load the mods, print id, version, type and state, and exit", NULL },
 	{ "no-mods", 0, 0, G_OPTION_ARG_NONE, &opt_no_mods,
@@ -151,6 +154,9 @@ static const gchar help_description[] =
 	"  librefall --location Daggerfall --building 3,1:5\n"
 	"  librefall --list-locations --region \"Daggerfall\"\n"
 	"  librefall --location Wayrest --no-window\n"
+	"  librefall --overworld\n"
+	"  librefall --overworld --location Wayrest --camera third -s world.view-distance=3\n"
+	"  librefall --overworld --location \"Privateer's Hold\" --region \"Daggerfall\" --no-window\n"
 	"  librefall --list-mods\n"
 	"  librefall --no-mods --location Wayrest\n"
 	"  librefall -s mods.disabled=example-lua,example-python\n"
@@ -453,6 +459,143 @@ check_building(void)
 }
 
 /*
+ * check_overworld:
+ * --overworld streams the exterior world, so it cannot be combined with
+ * --dungeon or --building; checked before the data directory is
+ * resolved so usage errors come first.
+ */
+static gboolean
+check_overworld(void)
+{
+	if (opt_overworld && (opt_dungeon != NULL || opt_building != NULL)) {
+		g_printerr("librefall: --overworld cannot be combined with --dungeon or --building\n");
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * print_overworld_stats:
+ * --no-window --overworld: where the player is and what the initial
+ * load of the full view distance produced.
+ */
+static void
+print_overworld_stats(
+	LfOverworld  *overworld,
+	const gchar  *title,
+	const gfloat *start
+){
+	LfWorldTime *clock;
+	gint x;
+	gint y;
+
+	clock = lf_overworld_get_world_time(overworld);
+	lf_overworld_get_current_map_pixel(overworld, &x, &y);
+	g_print("%s\n", title);
+	g_print("  map pixel  %d, %d\n", x, y);
+	g_print("  view       %d\n",
+	        lf_streaming_plan_get_view_distance(lf_overworld_get_streaming_plan(overworld)));
+	g_print("  loaded     %u\n", lf_overworld_get_loaded_count(overworld));
+	g_print("  chunks     %u\n", lf_overworld_get_terrain_chunk_count(overworld));
+	g_print("  flats      %u\n", lf_overworld_get_flat_count(overworld));
+	g_print("  locations  %u\n", lf_overworld_get_location_count(overworld));
+	/* day and month are zero-based in LfWorldTime */
+	g_print("  time       %02d:%02d 3E %d-%02d-%02d\n",
+	        lf_world_time_get_hour(clock), lf_world_time_get_minute(clock),
+	        lf_world_time_get_year(clock), lf_world_time_get_month(clock) + 1,
+	        lf_world_time_get_day(clock) + 1);
+	g_print("  start      (%.1f, %.1f, %.1f)\n",
+	        (gdouble)start[0], (gdouble)start[1], (gdouble)start[2]);
+}
+
+/*
+ * run_overworld:
+ * --overworld: opens WOODS.WLD, runs Daggerfall Unity's start-up
+ * terrain passes, starts the streamed overworld at the start location
+ * and shows it (or loads the full view distance and prints statistics
+ * with --no-window).  The overworld emits map-pixel-changed and
+ * location-enter itself at its first update.
+ */
+static gint
+run_overworld(
+	LfConfig     *config,
+	LfHookBus    *hooks,
+	LfVfs        *vfs,
+	LfAssets     *assets,
+	LfMapsFile   *maps,
+	LfBlocksFile *blocks
+){
+	g_autoptr(LfWoodsFile) woods = NULL;
+	g_autoptr(LfLocation) location = NULL;
+	g_autoptr(LfOverworld) overworld = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *woods_path = NULL;
+	g_autofree gchar *region = NULL;
+	g_autofree gchar *title = NULL;
+	const gchar *wanted;
+	gfloat start[3];
+	guint r;
+	guint l;
+
+	woods_path = lf_vfs_find_arena2(vfs, "WOODS.WLD");
+	if (woods_path == NULL) {
+		g_printerr("librefall: WOODS.WLD missing from %s\n", lf_vfs_get_arena2_path(vfs));
+		return LF_EXIT_NO_DATA;
+	}
+	woods = lf_woods_file_new_from_file(woods_path, &error);
+	if (woods == NULL)
+		goto failed;
+
+	/* StreamingWorld start-up: soften coasts and location surroundings */
+	lf_terrain_dilate_coastal_climate(maps, 2);
+	if (!lf_terrain_smooth_location_neighbourhood(woods, maps, 20, &error))
+		goto failed;
+
+	/* the start: --location / world.start-location, the city of
+	 * Daggerfall in the Daggerfall region when nothing else is set */
+	wanted = lf_config_get_start_location(config);
+	g_object_get(config, "world-start-region", &region, NULL);
+	if (wanted == NULL)
+		wanted = "Daggerfall";
+	if (region == NULL && opt_location == NULL && g_ascii_strcasecmp(wanted, "Daggerfall") == 0)
+		region = g_strdup("Daggerfall");
+
+	if (!lf_maps_file_find_location(maps, region, wanted, &r, &l, &error))
+		goto failed;
+	location = lf_maps_file_get_location(maps, r, l, &error);
+	if (location == NULL)
+		goto failed;
+
+	overworld = lf_overworld_new(config, hooks, assets, woods, maps, blocks);
+	if (!lf_overworld_start_at_location(overworld, location, start, &error))
+		goto failed;
+
+	title = g_strdup_printf("%s, %s (overworld)", lf_location_get_name(location),
+	                        lf_location_get_region_name(location));
+
+	if (opt_no_window) {
+		/* first update: map pixel and location hooks, then everything */
+		lf_overworld_update(overworld, start, 0.0, NULL);
+		lf_overworld_load_pending(overworld);
+		print_overworld_stats(overworld, title, start);
+		return LF_EXIT_OK;
+	}
+
+	{
+		g_autoptr(LfGame) game = NULL;
+
+		game = lf_game_new_overworld(config, hooks, overworld, title);
+		if (!lf_game_run(game, &error))
+			goto failed;
+	}
+	return LF_EXIT_OK;
+
+failed:
+	g_printerr("librefall: %s\n", error->message);
+	return LF_EXIT_NO_DATA;
+}
+
+/*
  * build_interior:
  * Loads the RMB block at (block_x, block_y) of @location and builds
  * one of its building interiors into @scene.  Fills @block_name and
@@ -625,6 +768,9 @@ run_world(
 	if (blocks == NULL)
 		goto failed;
 
+	if (opt_overworld)
+		return run_overworld(config, hooks, vfs, assets, maps, blocks);
+
 	/* --building was validated by check_building() in main() */
 	interior = opt_building != NULL;
 	building = 0;
@@ -776,7 +922,7 @@ main(
 		return LF_EXIT_OK;
 	}
 
-	if (!check_building())
+	if (!check_building() || !check_overworld())
 		return LF_EXIT_USAGE;
 
 	config = lf_config_get_default();

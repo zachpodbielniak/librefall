@@ -17,6 +17,7 @@
 #include "config/lf-config.h"
 #include "hooks/lf-hook-bus.h"
 #include "world/lf-scene.h"
+#include "world/lf-overworld.h"
 #include "game/lf-input.h"
 #include "game/lf-camera-rig.h"
 
@@ -65,6 +66,46 @@ lf_game_new(
 );
 
 /**
+ * lf_game_new_overworld:
+ * @config: options (window, field of view, mouse)
+ * @hooks: the hook bus
+ * @overworld: a started overworld (lf_overworld_start_at_location())
+ * @title: (nullable): text shown in the title and overlay
+ *
+ * A game on the streamed overworld.  The player starts at the
+ * overworld's start position and walks on its terrain (the rig's ground
+ * function is the overworld's).  The loading state loads the whole view
+ * distance and uploads it; each frame then calls lf_overworld_update()
+ * with the player's position (the free camera's eye in free mode),
+ * applies floating origin shifts to the rig and to the flats of
+ * lf_game_get_scene(), and draws the overworld (sky, terrain, pixel
+ * scenes) before that scene.
+ *
+ * lf_game_get_scene() is an initially empty scene for features and
+ * scripts (the third-person body, `lf.spawn_flat`); its positions are
+ * engine positions and follow floating origin shifts (flats only).
+ *
+ * Returns: (transfer full): a new game
+ */
+LfGame *
+lf_game_new_overworld(
+	LfConfig    *config,
+	LfHookBus   *hooks,
+	LfOverworld *overworld,
+	const gchar *title
+);
+
+/**
+ * lf_game_get_overworld:
+ * @self: an #LfGame
+ *
+ * Returns: (transfer none) (nullable): the overworld, or %NULL for a
+ *   game created with lf_game_new()
+ */
+LfOverworld *
+lf_game_get_overworld(LfGame *self);
+
+/**
  * lf_game_get_config:
  * @self: an #LfGame
  *
@@ -86,7 +127,8 @@ lf_game_get_hooks(LfGame *self);
  * lf_game_get_scene:
  * @self: an #LfGame
  *
- * Returns: (transfer none): the scene being shown
+ * Returns: (transfer none): the scene being shown (on the overworld,
+ *   the scene for features and scripts drawn on top of it)
  */
 LfScene *
 lf_game_get_scene(LfGame *self);
