@@ -429,3 +429,16 @@ lf_hook_event_set_decision(
 ){
 	self->decision = decision;
 }
+
+/* --- private --- */
+
+const GValue *
+lf_hook_event_peek_field(
+	LfHookEvent *self,
+	const gchar *key
+){
+	g_return_val_if_fail(LF_IS_HOOK_EVENT(self), NULL);
+	g_return_val_if_fail(key != NULL, NULL);
+
+	return (const GValue *)g_hash_table_lookup(self->fields, key);
+}

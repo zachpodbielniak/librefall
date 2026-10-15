@@ -1,0 +1,12 @@
+# example-lua/mod.yaml - a minimal Lua script mod for librefall
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+id: example-lua
+name: "Example: Lua"
+version: "0.1.0"
+author: "Zach Podbielniak"
+description: "Logs every location and dungeon the player enters."
+type: script
+entry_point: main.lua

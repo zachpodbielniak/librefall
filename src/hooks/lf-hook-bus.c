@@ -319,6 +319,15 @@ lf_hook_bus_set_default_owner(
 	self->default_owner = g_strdup(owner);
 }
 
+/* the tag set by lf_hook_bus_set_default_owner(), borrowed */
+const gchar *
+lf_hook_bus_get_default_owner(LfHookBus *self)
+{
+	g_return_val_if_fail(LF_IS_HOOK_BUS(self), NULL);
+
+	return self->default_owner;
+}
+
 gboolean
 lf_hook_bus_disconnect(
 	LfHookBus *self,

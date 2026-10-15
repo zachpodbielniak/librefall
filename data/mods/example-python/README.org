@@ -1,0 +1,24 @@
+#+title: example-python
+#+description: Python script mod: lf.config_get and per-frame / time-of-day hooks
+#+authors: Zach Podbielniak
+#+categories: librefall mods examples
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+A Python script mod.  At load it reads =camera.mode= and =world.time-scale= with =lf.config_get()=; it then accumulates the =delta= field of =pre-update= and logs the play time once per real minute, and logs the hour on =time-of-day= (that hook fires once the world clock lands; see =docs/hooks/reference.org=).
+
+* Install
+
+#+begin_src sh
+cp -r /usr/local/share/librefall/mods/example-python ~/.local/share/librefall/mods/
+librefall --list-mods
+#+end_src
+
+* What it shows
+
+- =lf.config_get(key)= returns the option as YAML text (="first-person"=, ="12"=); =lf.config_set(key, value)= takes strings, numbers or booleans.
+- Python handlers receive an event object: =ev.get("delta")=.
+- Module globals keep state between calls (=global elapsed=).
+
+Requires libregnum built with Python (=python3-devel=, GI runtime).

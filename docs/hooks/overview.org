@@ -42,7 +42,7 @@ The bus is single-threaded: use it from the game loop thread.
 
 * Ownership
 
-Every handler may carry an owner tag.  =lf_hook_bus_set_default_owner()= scopes a tag over third-party code: the engine uses ="c-config"= while =lf_config_init()= runs and the mod id while a mod's entry point runs.  =lf_hook_bus_disconnect_owner()= removes all of an owner's handlers, which is how a failed C configuration is rolled back and how a mod is unloaded.
+Every handler may carry an owner tag.  =lf_hook_bus_set_default_owner()= scopes a tag over third-party code: the engine uses ="c-config"= while =lf_config_init()= runs and the mod id while a mod's entry point runs (=lf_hook_bus_get_default_owner()= lets the scoping code restore the previous tag).  =lf_hook_bus_disconnect_owner()= removes all of an owner's handlers, which is how a failed C configuration is rolled back and how a mod is unloaded.
 
 * From scripts
 
@@ -55,3 +55,5 @@ bus.connect_by_name("location-enter", "my-mod",
 #+end_src
 
 =lf_hook_event_to_variant()= serialises an event's scalar fields as =a{sv}= for bridges that cannot hold GObjects.
+
+Script mods do not call the bus directly: =lf.on(hook, "function_name", priority)= connects a handler owned by the mod that calls the named script function.  How the event is handed to each backend (event object, =LfHookEvent=, or hook nick plus =lf.event_*()=) and how return values become consume/vote/subject results is described in [[file:../mods/scripting-api.org][mods/scripting-api.org]].

@@ -61,6 +61,10 @@
 #include "game/lf-game.h"
 #include "features/lf-feature.h"
 
+/* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
+#include "scripting/lf-script-api.h"
+#include "mod/lf-mod-host.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

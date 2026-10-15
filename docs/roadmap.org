@@ -15,7 +15,7 @@
 |     3 | Upstream libregnum billboard batch; LfVfs, LfAssets (texture overrides, hooks), LfModelBatch, DFU transforms, climate swaps | done |
 |     4 | Location (RMB), dungeon (RDB) and building interior builders; =--location= / =--dungeon= / =--building= viewer with free camera | done |
 |     5 | Upstream terrain streaming + sky; WOODS heightmap, streaming world, day/night, climate textures               | planned |
-|     6 | =LfGame= states, camera rig (free/first/third), input from YAML, features (done); mod host + script API + example mods | in progress |
+|     6 | =LfGame= states, camera rig (free/first/third), input from YAML, features, mod host + =lf.*= script API (all backends), example mods, =--list-mods= / =--no-mods= | in progress: =lf.teleport=, =lf.spawn_flat=, =lf.set_camera_mode= still unsupported |
 
 * Upstream libregnum/graylib work
 

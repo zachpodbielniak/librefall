@@ -1,0 +1,60 @@
+#+title: Mod manifest
+#+description: The mod.yaml keys librefall mods use (libregnum LrgModManifest)
+#+authors: Zach Podbielniak
+#+categories: librefall mods
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+Every mod directory holds a =mod.yaml= parsed by libregnum's =LrgModManifest= (=deps/libregnum/src/mod/lrg-mod-manifest.c=).  librefall adds no keys of its own; keys it does not know are kept and readable with =lrg_mod_manifest_get_extra()=.
+
+* Example
+
+#+begin_src yaml
+id: my-mod
+name: "My Mod"
+version: "1.0.0"
+author: "Me"
+description: "Logs location changes and replaces a texture."
+type: script
+entry_point: main.lua
+data_path: data
+priority: normal
+dependencies:
+  - base-textures
+  - { id: optional-music, optional: true }
+load_after: [other-mod]
+load_before: [late-mod]
+#+end_src
+
+* Keys
+
+| Key            | Required | Value                                                     | Meaning |
+|----------------+----------+-----------------------------------------------------------+---------|
+| =id=           | yes      | non-empty, no =/= or =\=                                  | unique id; owner tag of the mod's hooks and overlays; first discovered wins on duplicates |
+| =name=         | no       | string                                                    | display name |
+| =version=      | no       | string                                                    | shown by =--list-mods= |
+| =author=       | no       | string                                                    | |
+| =description=  | no       | string                                                    | |
+| =type=         | no       | =data= (default), =script=, =native=, =game=              | how the mod loads, see below |
+| =entry_point=  | script, native | path relative to the mod directory                  | the file to run |
+| =data_path=    | no       | path relative to the mod directory                        | overlay directory; librefall falls back to =data/= when absent |
+| =priority=     | no       | =lowest=, =low=, =normal=, =high=, =highest=             | breaks ties between mods that are free to load |
+| =dependencies= | no       | list of ids, or maps =id=, =min_version=, =optional=      | required dependencies load first; a missing, disabled or failed one fails this mod; optional ones only order |
+| =load_after=   | no       | list of ids                                               | ordering only |
+| =load_before=  | no       | list of ids                                               | ordering only |
+
+libregnum's DLC keys (=dlc:= with =type=, =store_id=, =price=, =ownership=, ...) are accepted but librefall does not use them.
+
+* Types
+
+| =type=   | =entry_point=                               | What happens |
+|----------+---------------------------------------------+--------------|
+| =data=   | none                                        | only the overlay is mounted |
+| =script= | =.lua=, =.py=, =.js=, =.c= (crispy) or =.so= (native ABI) | a scripting context runs the file with the =lf.*= API, then the optional =lrg_mod_init= function; =lrg_mod_shutdown= runs at unload |
+| =native= | =.so= exporting =gboolean lrg_mod_init(LrgMod *, gpointer *)= | loaded with =GModule=; optional =void lrg_mod_shutdown(LrgMod *, gpointer)=; no =lf.*= functions |
+| =game=   | -                                           | libregnum game modules are not loadable as mods: =LrgMod= fails them with "Unknown mod type" |
+
+* Failures
+
+An unreadable or invalid manifest does not abort discovery: the folder becomes a mod with the folder name as id in the =failed= state, and =--list-mods= shows the parse error.  See [[file:overview.org][overview.org]] for how failures are reported.

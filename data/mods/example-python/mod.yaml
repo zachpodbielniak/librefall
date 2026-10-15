@@ -1,0 +1,12 @@
+# example-python/mod.yaml - a minimal Python script mod for librefall
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+id: example-python
+name: "Example: Python"
+version: "0.1.0"
+author: "Zach Podbielniak"
+description: "Reads options with lf.config_get and reports play time and the in-game hour."
+type: script
+entry_point: main.py

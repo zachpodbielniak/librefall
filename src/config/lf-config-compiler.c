@@ -11,6 +11,7 @@
  */
 
 #include "librefall.h"
+#include "config/lf-config-compiler-private.h"
 
 #define CRISPY_COMPILATION
 #include <crispy.h>
@@ -82,14 +83,15 @@ run_pkg_config(const gchar *args)
 }
 
 /*
- * get_librefall_flags:
+ * lf_config_compiler_get_include_flags:
  * Installed builds publish librefall-1.pc.  Development builds point at
  * the source tree: build/include/librefall (a symlink to src/) for
  * <librefall/librefall.h>, src/ itself for the sub-headers' relative
- * includes, and the vendored engine headers.
+ * includes, and the vendored engine headers.  Shared with the mod host,
+ * which compiles crispy C mods against the same headers.
  */
-static gchar *
-get_librefall_flags(void)
+gchar *
+lf_config_compiler_get_include_flags(void)
 {
 	gchar *flags;
 
@@ -296,7 +298,7 @@ lf_config_compiler_compile(
 	if (expanded == NULL)
 		return NULL;
 
-	lf_flags = get_librefall_flags();
+	lf_flags = lf_config_compiler_get_include_flags();
 	extra_flags = g_strdup_printf("%s %s", lf_flags, expanded);
 
 	/* the hash covers source, flags and compiler version, so editing

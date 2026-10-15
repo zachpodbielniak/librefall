@@ -21,6 +21,8 @@ librefall builds libregnum from its submodule, so the package list is libregnum'
 
 On Immutablue/Hyacinth Macaw add these to the image build; for a quick experiment use =bootc usr-overlay= only after deciding to.
 
+Scripting backends are compiled into libregnum when their packages are present; =config.mk= repeats libregnum's probes (=luajit=, =python3-embed=, =gjs-1.0=, =girepository-2.0= with =BUILD_GIR=1=, the crispy submodule) to pass the same =LRG_HAS_*= defines to librefall, and =make show-config= prints the result.  crispy C mods are compiled at run time and need =gcc=, =pkgconf-pkg-config= and =glib2-devel= on the machine that runs the game.
+
 * Targets
 
 | Target              | Effect                                                                                  |

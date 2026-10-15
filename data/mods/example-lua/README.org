@@ -1,0 +1,24 @@
+#+title: example-lua
+#+description: Minimal Lua script mod: logs location and dungeon entries
+#+authors: Zach Podbielniak
+#+categories: librefall mods examples
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+A Lua (LuaJIT) script mod.  =main.lua= connects two handlers with =lf.on()= and logs the =location-name= / =region-name= fields of =location-enter= and =dungeon-enter= through =lf.log()=.
+
+* Install
+
+#+begin_src sh
+cp -r /usr/local/share/librefall/mods/example-lua ~/.local/share/librefall/mods/
+librefall --list-mods
+#+end_src
+
+* What it shows
+
+- Handlers are named by string: =lf.on("location-enter", "on_location_enter")=.
+- Lua handlers receive an event object: =ev:get("location-name")=.
+- Messages from =lf.log()= are prefixed with the mod id.
+
+See =docs/mods/scripting-api.org= for the full API.
