@@ -7,13 +7,27 @@
  * Direction convention (matches libregnum's 3D template): forward is
  * (sin yaw cos pitch, sin pitch, cos yaw cos pitch); with Y up in a
  * right-handed space the matching right vector is (-cos yaw, 0, sin yaw).
+ *
+ * M2 (U2.3): a body-driven rig follows an LfPlayerMotor (the session
+ * moves the body; the rig only places the camera), the eye height
+ * follows crouching, and the third-person camera sits on a spring arm:
+ * a ray from the head towards the wanted camera position shortens the
+ * arm to the first solid hit at once, and the arm eases back out at
+ * SPRING_ARM_RETURN_SPEED when the view clears.
  */
 
 #include "librefall.h"
+#include "physics/lf-physics-private.h"
 
 #include <math.h>
 
 #define PITCH_LIMIT (89.0f)
+/* gap kept between the third-person camera and what it hit */
+#define SPRING_ARM_MARGIN (0.2f)
+/* shortest arm: the camera never enters the head */
+#define SPRING_ARM_MIN (0.1f)
+/* units per second the arm grows back after an obstruction */
+#define SPRING_ARM_RETURN_SPEED (4.0f)
 #define DEG2RAD(d) ((gfloat)((d) * G_PI / 180.0))
 
 struct _LfCameraRig {
@@ -33,6 +47,12 @@ struct _LfCameraRig {
 	LfGroundFunc    ground;
 	gpointer        ground_data;
 	GDestroyNotify  ground_destroy;
+
+	/* M2: motor-driven body, crouch eye, third-person spring arm */
+	gboolean          body_driven;
+	gfloat            eye_height;
+	LfCollisionWorld *collision;   /* owned, nullable */
+	gfloat            arm;         /* current arm length, < 0 = full */
 };
 
 G_DEFINE_FINAL_TYPE(LfCameraRig, lf_camera_rig, G_TYPE_OBJECT)
@@ -44,6 +64,7 @@ lf_camera_rig_dispose(GObject *object)
 
 	self = LF_CAMERA_RIG(object);
 	g_clear_object(&self->hooks);
+	g_clear_object(&self->collision);
 	lf_camera_rig_set_ground_func(self, NULL, NULL, NULL);
 
 	G_OBJECT_CLASS(lf_camera_rig_parent_class)->dispose(object);
@@ -63,6 +84,8 @@ lf_camera_rig_init(LfCameraRig *self)
 	self->distance = 4.0f;
 	self->shoulder = 0.6f;
 	self->yaw = 180.0f;
+	self->eye_height = LF_CAMERA_RIG_EYE_HEIGHT;
+	self->arm = -1.0f;
 }
 
 LfCameraRig *
@@ -292,6 +315,12 @@ lf_camera_rig_set_ground_func(
 /* --- movement --- */
 
 static void
+update_spring_arm(
+	LfCameraRig *self,
+	gfloat       delta
+);
+
+static void
 update_free(
 	LfCameraRig      *self,
 	const LfRigInput *input,
@@ -366,8 +395,10 @@ lf_camera_rig_update(
 
 	if (self->mode == LF_CAMERA_MODE_FREE)
 		update_free(self, input, delta);
-	else
+	else if (!self->body_driven)
 		update_body(self, input, delta);
+
+	update_spring_arm(self, delta);
 }
 
 /* --- derived camera --- */
@@ -384,8 +415,86 @@ pivot(
 	right_vector(self, right);
 	side = self->mode == LF_CAMERA_MODE_THIRD_PERSON ? self->shoulder : 0.0f;
 	out[0] = self->player[0] + right[0] * side;
-	out[1] = self->player[1] + LF_CAMERA_RIG_EYE_HEIGHT;
+	out[1] = self->player[1] + self->eye_height;
 	out[2] = self->player[2] + right[2] * side;
+}
+
+/*
+ * Third-person geometry: the head (the eye point, no shoulder offset),
+ * the unit direction from the head to the wanted camera position and
+ * the full arm length.
+ */
+static void
+arm_geometry(
+	LfCameraRig *self,
+	gfloat      *head,
+	gfloat      *dir,
+	gfloat      *length
+){
+	gfloat p[3];
+	gfloat fwd[3];
+	gfloat wanted[3];
+	gfloat len;
+	guint axis;
+
+	pivot(self, p);
+	forward_full(self, fwd);
+	head[0] = self->player[0];
+	head[1] = self->player[1] + self->eye_height;
+	head[2] = self->player[2];
+	for (axis = 0; axis < 3; axis++)
+		wanted[axis] = p[axis] - fwd[axis] * self->distance;
+	for (axis = 0; axis < 3; axis++)
+		dir[axis] = wanted[axis] - head[axis];
+	len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+	if (len > 0.0f) {
+		for (axis = 0; axis < 3; axis++)
+			dir[axis] /= len;
+	}
+	*length = len;
+}
+
+/* Longest arm the geometry allows right now (the full length when clear). */
+static gfloat
+arm_allowed(
+	LfCameraRig  *self,
+	const gfloat *head,
+	const gfloat *dir,
+	gfloat        length
+){
+	LfCollisionHit hit;
+
+	if (self->collision == NULL || length <= 0.0f)
+		return length;
+	if (!lf_collision_world_raycast_solid(self->collision, head, dir, length + SPRING_ARM_MARGIN, &hit))
+		return length;
+	return CLAMP(hit.distance - SPRING_ARM_MARGIN, SPRING_ARM_MIN, length);
+}
+
+/* shrinks the arm at once on an obstruction, eases it back afterwards */
+static void
+update_spring_arm(
+	LfCameraRig *self,
+	gfloat       delta
+){
+	gfloat head[3];
+	gfloat dir[3];
+	gfloat length;
+	gfloat allowed;
+
+	if (self->mode != LF_CAMERA_MODE_THIRD_PERSON || self->collision == NULL) {
+		self->arm = -1.0f;
+		return;
+	}
+
+	arm_geometry(self, head, dir, &length);
+	allowed = arm_allowed(self, head, dir, length);
+	if (self->arm < 0.0f || self->arm > length)
+		self->arm = length;
+	if (allowed < self->arm)
+		self->arm = allowed;
+	else
+		self->arm = MIN(allowed, self->arm + SPRING_ARM_RETURN_SPEED * MAX(delta, 0.0f));
 }
 
 void
@@ -406,6 +515,22 @@ lf_camera_rig_get_eye(
 		eye[2] = self->free_eye[2];
 		return;
 	case LF_CAMERA_MODE_THIRD_PERSON:
+		if (self->collision != NULL) {
+			gfloat head[3];
+			gfloat dir[3];
+			gfloat length;
+			gfloat arm;
+
+			/* never further than the geometry allows this frame */
+			arm_geometry(self, head, dir, &length);
+			arm = arm_allowed(self, head, dir, length);
+			if (self->arm >= 0.0f)
+				arm = MIN(arm, self->arm);
+			eye[0] = head[0] + dir[0] * arm;
+			eye[1] = head[1] + dir[1] * arm;
+			eye[2] = head[2] + dir[2] * arm;
+			return;
+		}
 		pivot(self, p);
 		forward_full(self, fwd);
 		eye[0] = p[0] - fwd[0] * self->distance;
@@ -443,11 +568,13 @@ lf_camera_rig_get_target(
 	target[2] = eye[2] + fwd[2];
 }
 
-/* --- M2 contract stubs (U2.0); implemented by U2.3 --- */
+/* --- M2: motor-driven body, crouch eye, spring arm (U2.3) --- */
 
 /*
  * lf_camera_rig_set_body_driven:
- * Stub: the rig keeps moving the body itself until U2.3 lands.
+ * In first and third person lf_camera_rig_update() leaves the body to
+ * the caller (the motor's feet through set_player_position); the free
+ * camera still flies.
  */
 void
 lf_camera_rig_set_body_driven(
@@ -456,12 +583,14 @@ lf_camera_rig_set_body_driven(
 ){
 	g_return_if_fail(LF_IS_CAMERA_RIG(self));
 
-	(void)driven;
+	self->body_driven = driven != FALSE;
+	self->vertical_speed = 0.0f;
+	self->airborne = FALSE;
 }
 
 /*
  * lf_camera_rig_set_eye_height:
- * Stub: the eye stays at LF_CAMERA_RIG_EYE_HEIGHT until U2.3 lands.
+ * Non-finite or negative heights are ignored.
  */
 void
 lf_camera_rig_set_eye_height(
@@ -470,12 +599,14 @@ lf_camera_rig_set_eye_height(
 ){
 	g_return_if_fail(LF_IS_CAMERA_RIG(self));
 
-	(void)height;
+	if (!isfinite(height) || height < 0.0f)
+		return;
+	self->eye_height = height;
 }
 
 /*
  * lf_camera_rig_set_collision_world:
- * Stub: no spring arm until U2.3 lands.
+ * The arm restarts at full length (and is clipped on the next query).
  */
 void
 lf_camera_rig_set_collision_world(
@@ -483,6 +614,8 @@ lf_camera_rig_set_collision_world(
 	LfCollisionWorld *world
 ){
 	g_return_if_fail(LF_IS_CAMERA_RIG(self));
+	g_return_if_fail(world == NULL || LF_IS_COLLISION_WORLD(world));
 
-	(void)world;
+	g_set_object(&self->collision, world);
+	self->arm = -1.0f;
 }

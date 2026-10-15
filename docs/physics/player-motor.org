@@ -1,0 +1,78 @@
+#+title: Player motor
+#+description: LfPlayerMotor: walking, running, sneaking, crouching, jumping and falling, ported from Daggerfall Unity
+#+authors: Zach Podbielniak
+#+categories: librefall physics player
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+=LfPlayerMotor= (=src/physics/lf-player-motor.{h,c}=) is the player's body.  =LfSession= steps it every tick with the latched =LfMotorInput=; it moves an upright capsule through the =LfCollisionWorld= and reports landings on the =player-landed= hook.  It ports the movement rules of Daggerfall Unity's =PlayerMotor=, =AcrobatMotor=, =FrictionMotor=, =PlayerSpeedChanger=, =PlayerHeightChanger= and =PlayerGroundMotor= (MIT, see [[file:../licenses.org][licenses.org]]); Unity's =CharacterController= is replaced by libregnum's =LrgCharacterController= through =lf_collision_world_move_capsule()=.
+
+DFU's Unity units are engine units (both are Daggerfall units / 40, see [[file:../world/coordinates.org][world/coordinates.org]]), so its constants carry over unchanged.
+
+* Constants
+
+| Constant                                  | Value | Source                                        |
+|-------------------------------------------+-------+-----------------------------------------------|
+| =LF_PLAYER_MOTOR_STANDING_HEIGHT=         | 1.8   | =PlayerHeightChanger.controllerStandingHeight= |
+| =LF_PLAYER_MOTOR_CROUCH_HEIGHT=           | 0.9   | =controllerCrouchHeight=                      |
+| =LF_PLAYER_MOTOR_EYE_OFFSET=              | 0.09  | =eyeHeight= (below the capsule top)           |
+| =LF_PLAYER_MOTOR_RADIUS=                  | 0.35  | librefall                                     |
+| =LF_PLAYER_MOTOR_STEP_HEIGHT=             | 0.4   | librefall                                     |
+| =LF_PLAYER_MOTOR_MAX_SLOPE=               | 45    | librefall                                     |
+| =LF_PLAYER_MOTOR_GRAVITY=                 | 20    | =AcrobatMotor.defaultGravity=                 |
+| =LF_PLAYER_MOTOR_JUMP_SPEED=              | 4.5   | =AcrobatMotor.defaultJumpSpeed=               |
+| =LF_PLAYER_MOTOR_FALL_DAMAGE_THRESHOLD=   | 5     | =AcrobatMotor.fallingDamageThreshold=         |
+| =LF_PLAYER_MOTOR_DEFAULT_SPEED_ATTRIBUTE= | 50    | until M3 entities                             |
+
+* Speeds (PlayerSpeedChanger)
+
+With =S= the Speed attribute (=lf_player_motor_set_speed_attribute()=, 1..100) and 39.5 classic speed units per engine unit per second:
+
+| State  | Speed (units/s)                                         | S = 50 |
+|--------+---------------------------------------------------------+--------|
+| walk   | =(S + 150 - drag) / 39.5=, =drag = (100 - max(S, 30)) / 2= | 4.43 |
+| run    | =(S + 150) / 39.5 * (1.35 + running / 200)=              | 8.10 |
+| sneak  | =walk / 2 - 1 / 39.5=                                     | 2.19 |
+| crouch | =(S + 50) / 39.5=                                         | 2.53 |
+
+The Running skill is 50 until M3 entities supply it.  As the contract asks, =run= is ignored while sneaking or crouched (DFU would run at the crouch base).  Run and sneak are decided only while grounded, so a jump keeps its speed.  Diagonal input is scaled by 0.7071 (=limitDiagonalSpeed=).
+
+* One step
+
+=lf_player_motor_step(input, delta)= (=delta= clamped to 0.25 s; non-finite or non-positive steps do nothing; input axes are clamped to -1..1):
+
+1. *Height* (=PlayerHeightChanger=): =crouch= lowers the capsule at once; releasing it stands up only when =lf_collision_world_can_stand()= finds head room for 1.8 (=CanStand=).  The capsule height eases between 0.9 and 1.8 over 0.1 s (=timerFast=); =lf_player_motor_get_height()= and the eye follow it.
+2. *Speed* as above.
+3. *Moving platform* (=PlayerGroundMotor=): when the last step ended on a scene object, the feet follow that object's transform (remembered in its local frame).
+4. *Grounded* (=FrictionMotor.GroundedMovement=, =AcrobatMotor.HandleJumpInput=): the input sets the horizontal velocity along the yaw (the =LfCameraRig= convention: 0 = +Z, 90 = +X; right = (-cos yaw, 0, sin yaw)).  =jump= after at least 0.1 s on the ground sets the vertical speed to 4.5 (x 0.8 crouched) and adds 5 % of the jump speed forward when moving.  *Airborne*: the velocity is kept (DFU's default has no air control); the fall starts where the body left the ground (=CheckInitFall=), a fall without a jump starts with zero vertical speed.
+5. *Gravity and the move*: the vertical speed loses 20 * delta, the capsule moves (snapping to the ground only when it walked: no snap on the jump tick or in the air), a ceiling hit reflects upward speed (=HitHead=), and an airborne wall hit keeps only the horizontal speed that got through.
+6. *Landing*: =player-landed= with =fall-distance= (fall start minus the feet), =damage= = =(int)(5 * (fall - 5))= beyond 5 units (=PlayerHealth.ApplyPlayerFallDamage=; applied by entities from M3, =debug.god-mode= then), =x=, =y=, =z= (feet).  A jump on flat ground therefore lands with a fall distance near zero, exactly as in DFU.  The object stood on is remembered for the next step.
+
+Without a collision world the body walks on a flat plane at the height of the last =set_position()= (headless tests and scripts).
+
+* State
+
+=lf_player_motor_get_state()=: =noclip=; airborne: =jump= while rising from a jump, else =fall=; grounded: =crouch= when crouched, =idle= without input, =run=, =sneak=, else =walk=.
+
+* Other calls
+
+| Function | Semantics |
+|----------+-----------|
+| =set_position(feet)= | teleport: clears speeds and any fall (=ClearFallingDamage=); the body counts as standing, so the next step snaps it to ground within a step or starts a fall from there |
+| =get_position=, =get_eye_position= | feet; eye = feet + height - 0.09 |
+| =get_velocity= | actual displacement per second of the last step |
+| =translate(offset)= | floating origin: feet, fall start (=AdjustFallStart=) and the flat plane move |
+| =set_noclip= / =get_noclip= | =debug.noclip= seeds it; noclip flies along the yaw and =up= at walk (or run) speed through everything; leaving it in mid air starts a fall |
+| =get_last_fall_distance= | of the last landing |
+| =get_speed(state)= | the table above for the current Speed attribute |
+
+* Not yet
+
+Swimming, climbing, levitation, riding and head bobbing (=controls.head-bobbing=, presentation in =LfGame=) are later work; the =up= axis is reserved for levitation.
+
+* Tests
+
+=tests/test-physics.c= (=/physics/motor/*=): the speed formulas (drag floor, clamping), walking directions, strafing, diagonals, run and sneak speeds and states, a wall, stairs and a ramp, jumps (0.1 s rule, apex v²/2g, jump/fall states, landing hook), a 10 unit fall with its damage, crouching under a crawl space (eye, speed, refusing to stand, standing up outside), noclip (through walls, falling back after), the flat plane (jump, floating origin, bad input), a moving lift carrying the player, and teleports (no landing on the floor, a fall from the air, a floating origin shift during a fall).

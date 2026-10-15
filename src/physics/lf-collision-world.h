@@ -278,8 +278,10 @@ lf_collision_world_raycast(
  *
  * Move-and-slide: sweeps the capsule along @motion, slides along walls,
  * climbs steps up to @step_height, snaps down to ground within
- * @step_height while walking, and reports the ground (Unity
- * CharacterController semantics, as Daggerfall Unity relies on).
+ * @step_height while walking (whenever @motion does not go up), and
+ * reports the ground (Unity CharacterController semantics, as
+ * Daggerfall Unity relies on).  Objects without collision geometry
+ * never block.
  *
  * Returns: %TRUE when the move ran (it always does once implemented)
  */

@@ -199,6 +199,117 @@ test_arch3d_models(void)
 	g_assert_cmpuint(back * 1000, <, triangles);
 }
 
+/*
+ * Physics on real models (U2.3): every ARCH3D model becomes collision
+ * geometry the collision world accepts, all of them laid out on a grid
+ * build one mesh, and capsules dropped onto a sample come to rest with
+ * finite positions above the grid floor.
+ */
+static void
+test_physics_models(void)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(LfArch3dFile) arch3d = NULL;
+	g_autoptr(LfCollisionGeometry) all = NULL;
+	g_autoptr(LfCollisionWorld) world = NULL;
+	g_autoptr(GError) error = NULL;
+	gfloat a[3];
+	gfloat b[3];
+	gfloat c[3];
+	gint64 t0;
+	gint64 t1;
+	guint count;
+	guint i;
+	guint dropped;
+	guint grounded;
+
+	if (require_arena2() == NULL)
+		return;
+
+	path = data_path("ARCH3D.BSA");
+	arch3d = lf_arch3d_file_new_from_file(path, &error);
+	g_assert_no_error(error);
+	count = lf_arch3d_file_get_count(arch3d);
+
+	all = lf_collision_geometry_new();
+	world = lf_collision_world_new();
+	for (i = 0; i < count; i++) {
+		g_autoptr(LfMesh) mesh = NULL;
+		g_autoptr(LfCollisionGeometry) single = NULL;
+		LfTransform place;
+
+		mesh = lf_arch3d_file_get_mesh(arch3d, i, &error);
+		g_assert_no_error(error);
+
+		/* every model on its own */
+		single = lf_collision_geometry_new();
+		lf_collision_geometry_append_mesh(single, mesh, NULL, LF_COLLISION_TAG_STATIC);
+		if (!lf_collision_world_set_static(world, single, &error))
+			g_error("ARCH3D.BSA record %u: %s", i, error->message);
+
+		/* and on a 64-unit grid in one big mesh */
+		lf_transform_identity(&place);
+		place.m[12] = (gfloat)(i % 128) * 64.0f;
+		place.m[14] = (gfloat)(i / 128) * 64.0f;
+		lf_collision_geometry_append_mesh(all, mesh, &place, LF_COLLISION_TAG_STATIC);
+	}
+
+	/* a floor under the grid so every capsule lands somewhere */
+	a[0] = -64.0f; a[1] = -50.0f; a[2] = -64.0f;
+	b[0] = 128.0f * 64.0f; b[1] = -50.0f; b[2] = -64.0f;
+	c[0] = 128.0f * 64.0f; c[1] = -50.0f; c[2] = (gfloat)(count / 128 + 1) * 64.0f;
+	lf_collision_geometry_append_triangle(all, a, b, c, LF_COLLISION_TAG_STATIC);
+	b[0] = -64.0f; b[2] = (gfloat)(count / 128 + 1) * 64.0f;
+	lf_collision_geometry_append_triangle(all, a, c, b, LF_COLLISION_TAG_STATIC);
+
+	t0 = g_get_monotonic_time();
+	g_assert_true(lf_collision_world_set_static(world, all, &error));
+	t1 = g_get_monotonic_time();
+	g_assert_no_error(error);
+	g_test_message("collision mesh of all %u models: %u triangles, built in %.1f ms",
+	               count, lf_collision_world_get_triangle_count(world), (t1 - t0) / 1000.0);
+	g_assert_cmpuint(lf_collision_world_get_triangle_count(world), ==,
+	                 lf_collision_geometry_get_triangle_count(all));
+
+	/* drop a capsule onto every 50th model */
+	dropped = 0;
+	grounded = 0;
+	for (i = 0; i < count; i += 50) {
+		gfloat feet[3];
+		gfloat motion[3];
+		gfloat vy;
+		guint tick;
+		LfCollisionMove move;
+
+		feet[0] = (gfloat)(i % 128) * 64.0f + 0.3f;
+		feet[1] = 60.0f;
+		feet[2] = (gfloat)(i / 128) * 64.0f + 0.2f;
+		vy = 0.0f;
+		memset(&move, 0, sizeof(move));
+		for (tick = 0; tick < 240; tick++) {
+			vy -= 20.0f / 60.0f;
+			motion[0] = 0.0f;
+			motion[1] = vy / 60.0f;
+			motion[2] = 0.0f;
+			g_assert_true(lf_collision_world_move_capsule(world, feet, LF_PLAYER_MOTOR_RADIUS,
+			                                              LF_PLAYER_MOTOR_STANDING_HEIGHT, motion,
+			                                              LF_PLAYER_MOTOR_STEP_HEIGHT,
+			                                              LF_PLAYER_MOTOR_MAX_SLOPE, &move));
+			memcpy(feet, move.position, sizeof(feet));
+			if (move.grounded)
+				vy = 0.0f;
+		}
+		g_assert_true(isfinite(feet[0]) && isfinite(feet[1]) && isfinite(feet[2]));
+		g_assert_cmpfloat(feet[1], >=, -50.05f);
+		dropped++;
+		if (move.grounded)
+			grounded++;
+	}
+	g_test_message("%u capsules dropped onto models, %u came to rest on walkable ground",
+	               dropped, grounded);
+	g_assert_cmpuint(grounded * 2, >, dropped);
+}
+
 static void
 test_blocks(void)
 {
@@ -916,6 +1027,7 @@ main(
 	g_test_add_func("/arena2/install", test_install_valid);
 	g_test_add_func("/arena2/bsa", test_bsa_archives);
 	g_test_add_func("/arena2/arch3d", test_arch3d_models);
+	g_test_add_func("/arena2/physics/models", test_physics_models);
 	g_test_add_func("/arena2/blocks", test_blocks);
 	g_test_add_func("/arena2/maps", test_maps);
 	g_test_add_func("/arena2/textures", test_textures);
