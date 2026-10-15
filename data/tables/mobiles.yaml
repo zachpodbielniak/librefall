@@ -1,0 +1,69 @@
+# mobiles.yaml - combat facts about monsters that no game file holds
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U3.2 (rules).  Keys are monster career numbers (ENEMYnnn.CFG inside
+# MONSTER.BSA, DFU `MonsterCareers`, 0 .. 42).  Only two kinds of value
+# live here, both absent from MONSTER.BSA and from the career record:
+#
+# - group: the enemy group a monster belongs to (undead, daedra,
+#   humanoid, animals; none for the atronachs).  A career only stores
+#   its attitude *towards* each group, never its own membership, and
+#   the classic grouping lived in FALL.EXE code (FormulaHelper.
+#   GetEnemyEntityEnemyGroup reconstructs it).
+# - edged-half / silver-double: the skeletal warrior's weapon rule,
+#   hard-coded in classic (FormulaHelper.CalculateWeaponAttackDamage).
+#
+# Everything else about an enemy (health, damage, armor, level, minimum
+# metal, animation) is U3.3's data/tables/enemies.yaml or the career.
+# See docs/rules/tables.org.
+provenance:
+  source: "Daggerfall Unity Game/Formulas/FormulaHelper.cs (GetEnemyEntityEnemyGroup, CalculateWeaponAttackDamage), Game/Entities/EntityEnums.cs (MonsterCareers)"
+  license: "MIT, Copyright (c) 2009-2023 Daggerfall Workshop"
+  notes: "numbers and group nicks only; monster names come from MONSTER.BSA"
+data:
+  monsters:
+    0:  {group: animals}
+    1:  {group: humanoid}
+    2:  {group: humanoid}
+    3:  {group: animals}
+    4:  {group: animals}
+    5:  {group: animals}
+    6:  {group: animals}
+    7:  {group: humanoid}
+    8:  {group: humanoid}
+    9:  {group: humanoid}
+    10: {group: humanoid}
+    11: {group: animals}
+    12: {group: humanoid}
+    13: {group: humanoid}
+    14: {group: humanoid}
+    15: {group: undead, edged-half: true, silver-double: true}
+    16: {group: humanoid}
+    17: {group: undead}
+    18: {group: undead}
+    19: {group: undead}
+    20: {group: animals}
+    21: {group: humanoid}
+    22: {group: humanoid}
+    23: {group: undead}
+    24: {group: humanoid}
+    25: {group: daedra}
+    26: {group: daedra}
+    27: {group: daedra}
+    28: {group: undead}
+    29: {group: daedra}
+    30: {group: undead}
+    31: {group: daedra}
+    32: {group: undead}
+    33: {group: undead}
+    34: {group: animals}
+    35: {group: none}
+    36: {group: none}
+    37: {group: none}
+    38: {group: none}
+    39: {group: animals}
+    40: {group: animals}
+    41: {group: humanoid}
+    42: {group: humanoid}
