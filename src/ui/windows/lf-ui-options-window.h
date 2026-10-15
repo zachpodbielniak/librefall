@@ -4,9 +4,8 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M4 contract (U4.0); implemented by U4.7 (m4-frontend), following
- * Daggerfall Unity's AdvancedSettingsWindow (MIT) for the option set.  See docs/design/m4-contract.org and
- * docs/ui/windows.org.
+ * M4 (U4.7, m4-frontend); the option set follows Daggerfall Unity's
+ * AdvancedSettingsWindow (MIT).  See docs/ui/windows.org.
  */
 
 #if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
@@ -37,9 +36,38 @@ G_BEGIN_DECLS
  * @session: the session it shows
  * @error: return location for a #GError
  *
- * Builds the options window: pages for video (fov, vsync, target fps, intro), audio (master, music, sfx volume, soundfont, music on/off, alternate music, positional sfx), controls (mouse sensitivity, invert y, head bobbing, handedness, weapon swing mode, camera recoil, toggle sneak) and gameplay (start in dungeon, skip intro, skip character creation, the enhancements: light scales, torch from items, loiter limit, enemy infighting, enhanced combat AI).  Changes apply to the session's #LfConfig at once and are written to the user YAML configuration (lf_config_get_user_yaml_path()) with lf_config_save_yaml_file() of a copy holding only the user's own options.  Opened from the pause menu and from the title menu, as the hidden frame tree %LF_UI_OPTIONS_WINDOW_NAME (strata
- * fullscreen, classic 320x200 layout).  lf_ui_windows_install() calls
- * it.  Until U4.7 lands the root is an empty panel.
+ * Builds the options window as the hidden frame tree
+ * %LF_UI_OPTIONS_WINDOW_NAME (strata fullscreen, a 320x200 panel)
+ * with six pages, each a tab button `OptionsWindowTab0` ..
+ * `OptionsWindowTab5`:
+ *
+ * - video: resolution (`video.width`/`video.height` presets),
+ *   fullscreen, vsync, frame limit, field of view, intro, UI scale,
+ *   crosshair, skin;
+ * - audio: master, music and sound volume, music on/off, alternate
+ *   music, positional sound, SoundFont (auto or a found file);
+ * - controls: mouse sensitivity, invert y, head bobbing, toggle sneak,
+ *   handedness, weapon swing mode and sensitivity, camera recoil, start
+ *   camera;
+ * - keys: every bound action; a click on a row waits for a key (Escape
+ *   cancels, Backspace unbinds); the new key replaces the first binding;
+ * - gameplay: start in dungeon, skip intro, random character,
+ *   quick-start character, start cell, tutorial;
+ * - enhancements: light scales, torch from items, loiter limit, enemy
+ *   infighting, enhanced combat AI.
+ *
+ * Rows are `OptionsWindowRow<N>` (label; a click steps forward),
+ * `OptionsWindowRow<N>Less` / `More` and `OptionsWindowRow<N>Value`;
+ * `OptionsWindowStatus` reports the last save, `OptionsWindowClose`
+ * closes.  Changes apply to the session's #LfConfig at once and are
+ * written to the user YAML configuration (lf_config_get_user_yaml_path())
+ * with lf_config_save_yaml_file(): the user file as it is (else the
+ * configuration lf_config_find_yaml() finds, else the defaults) with only
+ * the options and bindings edited here replaced, so command line
+ * overrides of the run are never saved.  Options read at start-up are
+ * marked and take effect on the next start, as do new key bindings.
+ * Opened from the pause menu's Options button and the title menu
+ * (%LF_UI_WINDOW_KIND_OPTIONS).  lf_ui_windows_install() calls it.
  *
  * Returns: (transfer none) (nullable): the root frame, or %NULL with
  *   %LF_ERROR_FAILED when it exists

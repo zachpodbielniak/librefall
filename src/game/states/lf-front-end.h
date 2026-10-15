@@ -25,9 +25,20 @@
 #include "lf-enums.h"
 #include "config/lf-config.h"
 #include "session/lf-session.h"
+#include "ui/lf-ui-manager.h"
 #include "ui/windows/chargen/lf-character-document.h"
 
 G_BEGIN_DECLS
+
+/**
+ * LF_UI_TITLE_MENU_NAME:
+ *
+ * Global name of the title menu's root frame (lf_front_end_attach_ui()):
+ * the classic start window `PICK03I0.IMG` with its Load Game, Start New
+ * Game and Exit buttons (Daggerfall Unity's DaggerfallStartWindow) plus
+ * an Options button and a message line.
+ */
+#define LF_UI_TITLE_MENU_NAME "TitleMenu"
 
 /**
  * lf_front_end_get_intro_videos:
@@ -176,7 +187,11 @@ lf_front_end_start_game(
  * @error: return location for a #GError
  *
  * The title menu's "Load": lf_save_game_load(), then
- * %LF_FRONT_END_STAGE_GAME and #LfFrontEnd::game-started.
+ * %LF_FRONT_END_STAGE_GAME and #LfFrontEnd::game-started.  Any load of
+ * the session's #LfSaveGame while the stage is not
+ * %LF_FRONT_END_STAGE_GAME (the load window opened from the title, a
+ * script) does the same; a load while the game runs is the running
+ * game's own (no #LfFrontEnd::game-started).
  *
  * Returns: %TRUE when the slot was loaded
  */
@@ -205,6 +220,87 @@ lf_front_end_return_to_title(LfFrontEnd *self);
  */
 void
 lf_front_end_quit(LfFrontEnd *self);
+
+/**
+ * lf_front_end_attach_ui:
+ * @self: an #LfFrontEnd
+ * @ui: the UI manager of the window presenting the front end
+ * @error: return location for a #GError
+ *
+ * Builds the hidden title menu %LF_UI_TITLE_MENU_NAME (strata high,
+ * below the built-in windows) in @ui and lets the stages drive @ui from
+ * then on: %LF_FRONT_END_STAGE_TITLE shows the title menu;
+ * %LF_FRONT_END_STAGE_CHARGEN installs the creation windows
+ * (lf_chargen_windows_install()) for the stage's #LfChargen;
+ * %LF_FRONT_END_STAGE_GAME hides the menu, closes the options and load
+ * windows and uninstalls the creation windows.  The HUD
+ * (%LF_UI_HUD_NAME) is hidden while the stage is not
+ * %LF_FRONT_END_STAGE_GAME.  The menu's buttons call
+ * lf_front_end_new_game(), open the load window
+ * (%LF_UI_WINDOW_KIND_LOAD) and the options window
+ * (%LF_UI_WINDOW_KIND_OPTIONS) of lf_ui_windows_install(), and
+ * lf_front_end_quit().  GPU-free.
+ *
+ * Returns: %TRUE on success; %LF_ERROR_FAILED when a UI is attached
+ *   already or the menu's frame name is taken, or the error of the
+ *   creation windows when the stage is %LF_FRONT_END_STAGE_CHARGEN
+ */
+gboolean
+lf_front_end_attach_ui(
+	LfFrontEnd   *self,
+	LfUiManager  *ui,
+	GError      **error
+);
+
+/**
+ * lf_front_end_detach_ui:
+ * @self: an #LfFrontEnd
+ *
+ * Destroys the title menu and the creation windows and shows the HUD
+ * again; does nothing without an attached UI.
+ */
+void
+lf_front_end_detach_ui(LfFrontEnd *self);
+
+/**
+ * lf_front_end_get_ui:
+ * @self: an #LfFrontEnd
+ *
+ * Returns: (transfer none) (nullable): the attached UI manager
+ */
+LfUiManager *
+lf_front_end_get_ui(LfFrontEnd *self);
+
+/**
+ * lf_front_end_handle_action:
+ * @self: an #LfFrontEnd
+ * @action: an input action that went down ("pause", ...)
+ *
+ * The keys of the front end, before the window routes them to the UI:
+ * `pause` (Escape) leaves a focused text field alone (the UI routing
+ * delivers it), else closes the topmost built-in window (options, load),
+ * else steps character creation back (lf_chargen_back(); at the race
+ * step that cancels back to the title).  Nothing in
+ * %LF_FRONT_END_STAGE_GAME.
+ *
+ * Returns: %TRUE when the front end consumed the action
+ */
+gboolean
+lf_front_end_handle_action(
+	LfFrontEnd  *self,
+	const gchar *action
+);
+
+/**
+ * lf_front_end_get_message:
+ * @self: an #LfFrontEnd
+ *
+ * Returns: (transfer none) (nullable): the last failure the title menu
+ *   shows (a new game or the creation windows that could not start), or
+ *   %NULL
+ */
+const gchar *
+lf_front_end_get_message(LfFrontEnd *self);
 
 /**
  * LfFrontEnd::stage-changed:

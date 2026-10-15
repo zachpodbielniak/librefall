@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T13:30:00-04:00
-#+updated: 2026-10-15T16:30:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-15T19:00:00-04:00
+#+version: 0.3.0
 
 The scripted play-throughs (=make test-play=) prove the simulation and =make test-window= photographs the dungeon, the weapon, an enemy, every M3 window, the exterior and the death screen (review the PNGs it keeps); this list covers what only a person at the window can judge: what is drawn, how walking feels, and that input reaches the right place.  Run every item against the real data (=LIBREFALL_ARENA2= or the autodetected Steam/GOG install), from a release build (=make=).  Note failures as tickets with the command line, the seed (printed by =--no-window= runs, or set with =--seed=) and a screenshot.
 
@@ -99,3 +99,37 @@ Use a scratch save directory so the checks never touch real saves: =build/releas
 ** Errors to watch for
 
 As for M2: from a terminal, no =CRITICAL= or =WARNING= from librefall or libregnum during a fight, a loot, a save and a load.
+
+* M4: front end (title, options, loads)
+
+Start =build/release/librefall= with no options (the intro and title are the default; =--new-game= skips both).  Use a scratch =XDG_CONFIG_HOME= when the options must not touch your own configuration.
+
+** Intro and title
+
+1. The intro cinematics play (=ANIM0000.VID=, =ANIM0011.VID=, =DAG2.VID=); any key or click skips the current one; missing files are skipped silently.  With =-s video.intro=false= the title shows at once.
+2. The title is the classic start window (PICK03I0.IMG) filling the 320x200 area, black around it, with an "Options" label under Exit; the pointer is free; the HUD is not drawn.
+3. Escape at the title does nothing; Exit closes the game with status 0.
+
+** New game
+
+1. Start New Game: character creation opens over a dark screen (or, with =--quick-start= / =-s start.quick-character=true=, the quick-start game loads at once; with =-s start.skip-chargen=true= a random character).
+2. Escape in creation steps back; at the race step it returns to the title.
+3. Finishing creation shows "Loading ..." and then the opening: Privateer's Hold, or outside it when Options > Gameplay > Start in dungeon was turned off before.
+4. The HUD appears with the game; the title never comes back during play.
+
+** Load from the title
+
+1. With a save present, Load Game opens the load window over the title; Escape closes it back to the title.
+2. Picking a slot and Load starts the loading screen and the saved game.
+
+** Options
+
+1. Options at the title and the pause menu's Options button open the options window over them; Close or Escape returns.
+2. Each tab shows its rows; arrows and clicks change values; "*" rows say they apply on the next start.
+3. Turning Start in dungeon off and starting a New Game starts outside; restarting librefall keeps the setting; =$XDG_CONFIG_HOME/librefall/config.yaml= holds it and nothing given with =--set= for that run.
+4. Keys: click an action, press a key (a letter, F-key, arrow): the row shows it; Escape cancels, Backspace unbinds; after a restart the new key works.
+5. Volume rows change the sound effects at once (music once M4's music lands).
+
+** Errors to watch for
+
+No =CRITICAL= or =WARNING= from librefall or libregnum between the intro and the first frame of the game, or while saving options.

@@ -212,6 +212,18 @@ The built-in windows of a windowed game (=src/ui/windows=, see [[file:../ui/wind
 
 While a built-in window is open the session does not tick, so =post-update= stops; a script that waits on an open window advances from =draw-hud=, which fires once per drawn frame.
 
+** lf.frontend (=src/scripting/lf-script-api-frontend.c=, M4)
+
+The windowed front end ([[file:../game/front-end.org][game/front-end.org]]): the =LfFrontEnd= of the running =LfGame= (=lf_game_get_front_end()=).  Runs without one (headless =--no-window=, =--load=, viewers) raise =LF_ERROR_UNSUPPORTED= from every call, so scripts can =pcall()= to find out.  A =--script= file loads at =world-ready=, when the stage is =game= already; mods loaded earlier see the menus.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =stage()= | none | =intro=, =title=, =chargen=, =game= | |
+| =new_game()= | none | =true= | the title menu's New Game (quick start, random character or creation, by the =start.*= options); raises once the game runs |
+| =load(slot)= | slot name | =true= | =lf_front_end_load_game()=: the game starts from the slot |
+| =title()= | none | =true= | ends the intro or cancels creation; raises once the game runs |
+| =skip_video()= | none | =true= when the intro was playing | ends the intro, the title follows |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.
