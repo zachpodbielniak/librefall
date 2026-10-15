@@ -1140,15 +1140,17 @@ load_script_on_ready(
 
 /*
  * print_saves:
- * --list-saves (M3, U3.6): the slots of saves.dir, newest first, one per
- * line: slot, kind, character, level, location, real time.  Needs no
- * game data.
+ * --list-saves (M3, U3.6): the slots of saves.dir, newest first, two
+ * lines each: slot, kind, character, level, location and the real time
+ * it was written; then the player-visible description and the game
+ * date.  Needs no game data.
  */
 static gint
 print_saves(LfConfig *config)
 {
 	g_autoptr(GPtrArray) slots = NULL;
 	g_autoptr(GError) error = NULL;
+	g_autoptr(LfWorldTime) clock = NULL;
 	g_autofree gchar *directory = NULL;
 	guint i;
 
@@ -1160,6 +1162,7 @@ print_saves(LfConfig *config)
 		g_printerr("librefall: %s: %s\n", directory, error->message);
 		return LF_EXIT_NO_DATA;
 	}
+	clock = lf_world_time_new();
 	g_print("Save slots in %s: %u\n", directory, slots->len);
 	for (i = 0; i < slots->len; i++) {
 		LfSaveSlotInfo *info;
@@ -1175,6 +1178,15 @@ print_saves(LfConfig *config)
 		        info->level,
 		        info->location_name != NULL ? info->location_name : "",
 		        stamp);
+
+		/* the game date: day and month are zero-based in LfWorldTime */
+		lf_world_time_from_seconds(clock, (guint64)MAX(info->game_time, 0));
+		g_print("  %-16s \"%s\", %02d:%02d 3E %d-%02d-%02d, %s\n", "",
+		        info->description != NULL ? info->description : info->slot,
+		        lf_world_time_get_hour(clock), lf_world_time_get_minute(clock),
+		        lf_world_time_get_year(clock), lf_world_time_get_month(clock) + 1,
+		        lf_world_time_get_day(clock) + 1,
+		        lf_enum_to_nick(LF_TYPE_SPACE, (gint)info->space));
 	}
 	return LF_EXIT_OK;
 }

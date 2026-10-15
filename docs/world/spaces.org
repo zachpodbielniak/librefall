@@ -123,6 +123,10 @@ The world clock is advanced by the session, never here.  The feet are remembered
 | =lf_world_find_object()=      | the active scene's object, or outside one of the loaded pixel scenes' (never a proxy)  |
 | =get_collision=, =get_clock=, =get_maps=, =get_blocks= | borrowed collaborators                                       |
 
+* Persistence (M3)
+
+U3.6 (save).  =lf_world_save_state()= and =lf_world_restore_state()= carry the active space through save games: the space, its map pixel, the interior's building key and the interior's way back out (relative to a map pixel origin, so it survives the overworld restart a load does).  Restoring checks every field and the location at the map pixel first, then enters the space through the normal transition (exterior: =teleport_map_pixel(origin)=; dungeon: =enter_dungeon(location, FALSE)=; interior: =enter_building()= with the saved door index), whose hooks fire as usual, and finally replaces the return point.  A state of space =none= is refused.  The caller places the player.  Fields and order: [[file:../save/save-games.org][save/save-games.org]].
+
 * Signals
 
 | Signal           | Arguments                      | When                                              |

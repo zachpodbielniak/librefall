@@ -30,8 +30,8 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =time-of-day=         | broadcast  | in-game hour changes (overworld clock; a session's clock each tick) | =hour= (0-23), =day= (0-29), =month= (0-11), =year= (ints; day and month zero-based) | emitted (=--overworld=, =LfSession=) |
 | =weather-changed=     | broadcast  | weather changes                                    | =weather= (nick)                                            | planned           |
 | =camera-mode-changed= | broadcast  | camera mode switches                               | =mode=, =previous= (camera mode nicks)                      | emitted           |
-| =save=                | broadcast  | =LfSaveGame= is writing a slot, before the sections | =slot=, =kind= (=LfSaveKind= nick: =manual=, =quick=, =auto=); handlers add their own fields, which are stored in the save's =hooks= section | planned (M3, U3.6) |
-| =load=                | broadcast  | =LfSaveGame= restored a slot, after every section and the player placement | =slot=, =kind= plus the fields =save= handlers stored | planned (M3, U3.6) |
+| =save=                | broadcast  | =LfSaveGame= is writing a slot, before the sections | =slot=, =kind= (=LfSaveKind= nick: =manual=, =quick=, =auto=); handlers add their own fields (scalars), which are stored in the save's =hooks= section | emitted (=LfSaveGame=, M3 U3.6; see [[file:../save/save-games.org][save/save-games.org]]) |
+| =load=                | broadcast  | =LfSaveGame= restored a slot, after every section and the player placement | =slot=, =kind= plus the fields =save= handlers stored | emitted (=LfSaveGame=, M3 U3.6) |
 | =shutdown=            | broadcast  | engine shutting down                               | none                                                        | emitted           |
 | =input-action=        | consumable | an action goes down or up                          | =action=, =pressed= (bool)                                  | emitted           |
 | =chat-command=        | consumable | a console/chat command is entered                  | =command=, =args=                                           | planned           |
@@ -57,7 +57,7 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =inventory-changed=   | broadcast  | an entity's inventory or equipment changed (take, drop, equip, unequip, load) | =load-id= (the entity), =reason= (=take=, =drop=, =equip=, =unequip=, =restore=, =script=), =uid= (the item, when one); subject: the entity | emitted (M3, U3.4: =take=, =drop= by =LfLootSystem=, =equip=, =unequip=, =drop= by =lf.items=; windows U3.7) |
 | =player-died=         | broadcast  | the player died (=lf_death_handle()=, after =entity-died=, before =LfSession::player-died=); subject: the player | =killer-load-id=, =killer-name= (when killed by an entity), =x=, =y=, =z= | emitted (M3, U3.5) |
 | =level-up=            | broadcast  | the player gained a level (=lf_player_tally_skill()=); subject: the player | =level=, =previous-level=, =health-gained= (ints) | emitted (=LfPlayer=, U3.3) |
-| =save-slot-written=   | broadcast  | =LfSaveGame= wrote a slot to disk (after =save=) | =slot=, =kind=, =path=, =description= | planned (M3, U3.6) |
+| =save-slot-written=   | broadcast  | =LfSaveGame= wrote a slot to disk (after =save=) | =slot=, =kind=, =path=, =description= | emitted (=LfSaveGame=, M3 U3.6) |
 
 When a point starts firing, the phase that wires it updates its row here in the same change.
 

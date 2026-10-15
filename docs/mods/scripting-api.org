@@ -180,6 +180,19 @@ Entities are named by their load id as a decimal string (64-bit ids do not fit s
 | =attribute(name)= | =LfAttribute= nick (=strength= .. =luck=) | the player's live value | |
 | =skill(name)= | =LfSkill= nick (=hand-to-hand=, =dodging=, ...) | the player's live value | |
 
+** lf.save (=src/scripting/lf-script-api-save.c=, M3)
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =save(slot [, description])= | slot name (1..64 of =A-Za-z0-9_-=) | =true= | =lf_save_game_save()=, kind =manual= |
+| =load(slot)= | slot name | =true= | =lf_save_game_load()=: the game is restored at once; the rest of the handler runs in the loaded game |
+| =quicksave()=, =quickload()= | none | =true= | slot =quicksave= |
+| =exists(slot)= | slot name | boolean | =false= for a bad name |
+| =delete(slot)= | slot name | =true= | |
+| =list()= | none | slots, newest first, comma separated | =""= without saves |
+
+Failures (bad names, missing slots, a dead player, unreadable files) raise with the =GError= message.  See [[file:../save/save-games.org][save/save-games.org]].
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= loads one file outside the mod directories through =lf_mod_host_load_script_file()=: the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

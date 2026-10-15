@@ -1,0 +1,200 @@
+#+title: Save games
+#+description: LfSaveGame: file format, sections, saving, loading with rollback, quicksave, autosave, slots, hooks, scripts and the command line
+#+authors: Zach Podbielniak
+#+categories: librefall save
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfSaveGame= (=src/save/lf-save-game.{h,c}=) writes and reads save slots for one =LfSession=.  The session owns it (=lf_session_get_save_game()=); it keeps a weak pointer back.  Everything it does is GPU-free and runs in the hermetic tests.
+
+What a save holds follows Daggerfall Unity's =SaveLoadManager= (MIT, behaviour only; no code is ported): the player, the time, where the player is, and the per-scene state of enemies, loot and doors.  The file format is librefall's own.
+
+| Function | Does |
+|----------+------|
+| =lf_save_game_save(slot, kind, description)= | writes =<dir>/<slot>.yaml= |
+| =lf_save_game_load(slot)= | restores a slot; nothing changes on failure |
+| =lf_save_game_quicksave()= / =quickload()= | slot =quicksave= (=LF_SAVE_QUICK_SLOT=), kind =quick=, description "Quicksave" |
+| =lf_save_game_autosave()= | slot =autosave= (=LF_SAVE_AUTO_SLOT=), kind =auto=, when =saves.autosave= is on |
+| =lf_save_game_list_slots()=, =lf_save_game_list_directory(dir)= | =LfSaveSlotInfo= of every slot, newest first |
+| =lf_save_game_slot_exists(slot)=, =lf_save_game_delete_slot(slot)= | |
+| =lf_save_game_register_section(name, save, load, data, destroy)= | an extra section for mods and later milestones |
+| =lf_save_game_is_loading()= | true while a load restores (transitions then do not autosave) |
+| =lf_save_game_get_directory()= / =set_directory()= | =saves.dir=, default =$XDG_DATA_HOME/librefall/saves= |
+
+Signals: =saved= (slot) after a slot was written, =loaded= (slot) after a slot was restored.
+
+* Slots and files
+
+- A slot name is 1 to 64 characters of letters, digits, =-= and =_= (=lf_save_game_is_valid_slot_name()=); anything else is refused with =LF_ERROR_CONFIG=, so a name can never leave the save directory.
+- A slot is the file =<directory>/<slot>.yaml=.  The file name is the slot: a renamed file loads under its new name.
+- Files are written by libregnum's =LrgSaveManager=, which uses =g_file_set_contents()= (a temporary file renamed over the old one), so a crash during a save never leaves half a file.
+- A presentation may keep a screenshot beside a slot as =<slot>.png=; =lf_save_game_delete_slot()= removes it with the slot.  The save system itself writes no screenshot (it is GPU-free).
+- The directory is created on the first save.  =saves.dir= is followed live (the save game listens to the option's notify) unless =lf_save_game_set_directory()= set an explicit directory; passing =NULL= returns to the option.
+
+* File format
+
+One YAML document per slot.  =LrgSaveManager= writes the root keys =version= (the save format, =LF_SAVE_FORMAT_VERSION=, currently 1) and =metadata= (=slot_name=, =display_name=, =timestamp=), then one mapping per registered =LrgSaveable=.  librefall registers one =LfSaveSection= (=src/save/lf-save-section.c=, private) per built-in section; each writes two strings:
+
+#+begin_src yaml
+world:
+  type: a{sv}
+  state: '{''space'': <''dungeon''>, ''map-x'': <109>, ''map-y'': <158>, ...}'
+#+end_src
+
+=state= is =g_variant_print(state, TRUE)= of the section's =GVariant=, =type= its type string.  Printing keeps saves readable and diffable; doubles print with 17 significant digits, so floats come back bit-identical.  Every section is an =a{sv}= dictionary: fields can be added without a format change, and readers look fields up by name and type.
+
+=LrgSaveManager='s =save= aborts the process when a saveable fails (it logs at =G_LOG_LEVEL_ERROR=), so every state is produced before the manager runs and the sections only print what they were handed.  Loading does not use =lrg_save_manager_load()= (it applies sections in hash order and warns about missing ones): the save game reads the file with =lrg_save_context_new_from_file()= and parses every section itself.
+
+** Sections
+
+| Section | Fields | Restored by |
+|---------+--------+-------------|
+| =header= | =slot=, =kind= (=LfSaveKind= nick), =description=, =character-name=, =location-name= (when there is a location), =space= (nick), =space-key=, =level=, =game-time= (=x=, classic seconds), =real-time= (=x=, microseconds since the epoch, UTC), =format-version= (=u=) | listing only; =format-version= is checked |
+| =session= | =seed= (=u=), =tick= (=t=), =time= (=d=, simulated seconds), =random= (=v=, =lf_random_get_state()=, absent while it reports nothing), =yaw=, =pitch= (=d=), =quests= (=as=, the pending quest queue), =player-name=, =player-class= (=s=, M2's character record) | look, random state, quests, character record; seed, tick and time are informational |
+| =time= | =seconds= (=t=, =lf_world_time_to_seconds()=) | =lf_world_time_from_seconds()= |
+| =world= | =lf_world_save_state()=, see [[*World state][World state]] | =lf_world_restore_state()= |
+| =player= | =entity= (=a{sv}=, =lf_entity_save_state()= of the =LfPlayer=), =dead= (=b=, informational), =feet= (=ad=, engine position); outside also =feet-map-x=, =feet-map-y= (=i=) and =feet-offset= (=ad=, the feet relative to that map pixel's origin) | a new =LfPlayer= + =lf_entity_restore_state()= + =lf_session_set_player()=, then the feet |
+| =entities= | =lf_entity_manager_save_state()= (=spaces=, =next-dynamic-id=; U3.3) | =lf_entity_manager_restore_state()= |
+| =loot= | =lf_loot_system_save_state()= (=spaces=, =removed=; U3.4) | =lf_loot_system_restore_state()= |
+| =actions= | =lf_action_system_save_state(space key)=: space key → load id → record, see [[file:../interact/actions.org][interact/actions.org]] | =lf_action_system_restore_state()= |
+| =hooks= | the fields =save= handlers added (strings, ints, doubles, booleans) | handed to the =load= hook |
+| =sections= | registered section name → its state (any type) | the section's load function |
+
+The exterior's engine coordinates are relative to a floating origin that differs between runs, which is why the player section also stores the map pixel under the feet and the offset from its origin; a load converts it back through the new run's =LfStreamingPlan=.  Dungeons and interiors are built at a fixed origin, so their engine positions are stable.
+
+** World state
+
+=lf_world_save_state()= (=src/world/lf-world.c=) holds =space= (nick), =space-key=, =map-x=, =map-y= (the location's pixel inside, the overworld's current pixel outside), =location-name=, =region-name=, for an interior =block-x=, =block-y=, =record=, =door-index= (-1 unknown), =building-type=, =block-name=, and the way back out of an interior: =has-return= and, when set, =return-map-x=, =return-map-y= and =return-x=, =return-y=, =return-z=, =return-yaw= (relative to that pixel's origin, so they survive the overworld restart a load does).
+
+=lf_world_restore_state()= reads and checks every field first (the space, the fields it needs, the location at the map pixel through =lf_maps_file_find_location_at_map_pixel()=, the return point), then enters the space through the normal transition, which is itself all-or-nothing:
+
+| Space | Transition |
+|-------+------------|
+| =exterior= | =lf_world_teleport_map_pixel(map-x, map-y, origin)= |
+| =dungeon= | =lf_world_enter_dungeon(location, FALSE)= (start marker) |
+| =interior= | =lf_world_enter_building(location, block-x, block-y, record, door-index)=, then the saved return point replaces the one the transition captured |
+| =none= | refused: there is no transition into no space |
+
+The transition's hooks fire as usual (=dungeon-enter=, =space-changed=, ...).  The caller places the player afterwards.
+
+* Saving
+
+=lf_save_game_save(slot, kind, description)=:
+
+1. Checks: a valid slot name (=LF_ERROR_CONFIG=); the session still exists, no load is running, a space is loaded and the player is alive (=LF_ERROR_FAILED= otherwise).  A =NULL= description is the slot name.
+2. Emits the =save= hook (=slot=, =kind=).  Handlers add fields; every scalar field other than =hook=, =slot= and =kind= is stored in the =hooks= section.
+3. Collects every section's state (above).  A registered section whose save function fails fails the save, prefixed with the section's name; nothing is written.
+4. Creates the directory (=LF_ERROR_IO= on failure) and writes the file through =LrgSaveManager= (=LF_ERROR_IO= when the write fails).
+5. Emits the =save-slot-written= hook (=slot=, =kind=, =path=, =description=) and the =saved= signal.
+
+* Loading
+
+=lf_save_game_load(slot)= runs in two phases so that a bad file never touches the game.
+
+** Phase 1: read and check
+
+1. A valid slot name (=LF_ERROR_CONFIG=); the file exists (=LF_ERROR_NOT_FOUND=).
+2. The YAML parses (=LF_ERROR_INVALID_DATA=; an unreadable file =LF_ERROR_IO=).
+3. The file's =version= is at most =LF_SAVE_FORMAT_VERSION= (=LF_ERROR_INCOMPATIBLE=).
+4. Every built-in section exists, records the expected type and parses as it (=LF_ERROR_INVALID_DATA=, naming the section).
+5. The header has a =format-version= no newer than this build's (=LF_ERROR_INCOMPATIBLE=); the world names a space other than =none= and a map pixel, and inside a location exists there (=LF_ERROR_NOT_FOUND= from the maps file otherwise).
+
+** Phase 2: restore
+
+Before phase 2 the running game (when a space is loaded) is captured exactly as a save would capture it, in memory.  Then, with =lf_save_game_is_loading()= true:
+
+1. Reset: =lf_entity_manager_clear()=, =lf_loot_system_clear()=, and the action system's remembered spaces are dropped (=lf_action_system_restore_state()= with an empty state, which also returns the current scene's objects to their built state).
+2. Time: the clock is set /before/ the space, because a dungeon's textures follow the season (the contract listed time after the world; this order is strictly better).
+3. World: =lf_world_restore_state()=.  The session puts the player at the arrival; the entity manager and loot system fill the new space.
+4. Entities, loot: their =restore_state()= with the saved records (the active space is rebuilt from them).
+5. Actions: =lf_action_system_restore_state()= under the new space key.
+6. Player: a new =LfPlayer= from the saved entity state becomes the session's player (=lf_session_set_player()=: the entity manager, loot system and melee follow, =debug.god-mode= applies, the dead flag follows the entity); the motor moves to the saved feet; the look (yaw, pitch) is applied.
+7. Session: the random state, the quest queue, the character record.
+8. Registered sections, in name order, for those the save has.
+
+On success the =load= hook fires (=slot=, =kind= and the stored =hooks= fields) and then the =loaded= signal.  If any step fails, the snapshot is restored through the same steps (a registered section that refuses its own earlier state is only logged there) and the load returns the error: the game is as it was before the call.
+
+** Stubs and empty sections
+
+Until the M3 units merge, some subsystems are contract stubs: their save functions return empty dictionaries and their restore functions fail with =LF_ERROR_NOT_IMPLEMENTED=.  The save game treats both gracefully: an empty =entities=, =loot= or player =entity= dictionary is not restored (the subsystem stays as the transition left it), and =LF_ERROR_NOT_IMPLEMENTED= from a restore is a debug line, not a failed load.  Every other error fails the load.
+
+* Autosave
+
+- =lf_save_game_autosave()= writes the =autosave= slot (kind =auto=, description "Autosave") when =saves.autosave= is on and returns =TRUE= without writing when it is off.
+- With =saves.autosave-on-transition= the save game autosaves after every =LfWorld::space-changed= the player caused.  Its handler is connected after every other one (=G_CONNECT_AFTER=; the session has placed the player and the entity manager and loot system have filled the space).  A transition from no space (a new game) and the transitions of a load are not the player's; a dead player does not autosave.  A failing autosave is a warning, never an interruption.
+
+* Listing
+
+=lf_save_game_list_directory(dir)= reads every =<slot>.yaml= whose stem is a valid slot name and returns an =LfSaveSlotInfo= per readable save, newest =real_time= first (equal times by name).  Only the header is interpreted; other files are ignored, and =.yaml= files that are no librefall save are skipped with a warning.  A missing directory is an empty list.  =lf_save_game_list_slots()= lists the save game's directory.
+
+| =LfSaveSlotInfo= field | From |
+|------------------------+------|
+| =slot= | the file name |
+| =kind=, =description=, =character_name=, =location_name=, =space=, =level=, =game_time=, =real_time=, =format_version= | the header |
+| =path= | the file |
+
+* Registered sections
+
+=lf_save_game_register_section(name, save_func, load_func, user_data, destroy)= adds a section for mods and later milestones (quests in M7).  Names are letters, digits and =-=; the built-in names are refused, as is a name already taken.  The save function returns a state of any type (floating references are sunk) or =NULL= with an error; the load function receives exactly what the save function returned.  Sections are saved after the built-in ones and loaded after them, in name order; a save that lacks a section loads without calling its load function.  =lf_save_game_unregister_section()= removes one and calls =destroy=.
+
+* Hooks
+
+| Hook | When | Fields |
+|------+------+--------|
+| =save= | before the sections are collected | =slot=, =kind=; handlers add fields, which are stored |
+| =save-slot-written= | after the file was written | =slot=, =kind=, =path=, =description= |
+| =load= | after a successful restore, player placed | =slot=, =kind= plus the stored fields |
+
+During a load the world's own transition hooks fire while the space is rebuilt (=space-changed= etc.); there is no =new-game= and no autosave.  See [[file:../hooks/reference.org][hooks/reference.org]].
+
+* Scripts: lf.save
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =save(slot [, description])= | slot name | =true= | a manual save |
+| =load(slot)= | slot name | =true= | the game is restored at once; the rest of the handler runs in it |
+| =quicksave()=, =quickload()= | none | =true= | |
+| =exists(slot)= | slot name | boolean | =false= for a bad name |
+| =delete(slot)= | slot name | =true= | |
+| =list()= | none | slots, newest first, comma separated (="quicksave,mysave"=) | |
+
+Failures raise script errors with the =GError= message, so =pcall= sees them.  Flat names (=lf_save_save=, ...) stay registered for crispy C and native modules.
+
+* Command line
+
+| Option | Effect |
+|--------+--------|
+| =--load SLOT= | instead of a new game, =lf_save_game_load()= the slot (windowed or headless; =--script= still loads at =world-ready=); exit status 7 when the load fails |
+| =--list-saves= | prints the slots of =saves.dir= and exits; needs no game data |
+| =--saves-dir DIR= | =saves.dir= |
+
+=--list-saves= prints two lines per slot: slot, kind, character, level, location and the UTC time it was written; then the description, the game date and the space.
+
+#+begin_example
+Save slots in /home/me/.local/share/librefall/saves: 1
+  probe            manual Nameless             level  1  Privateer's Hold         2026-10-15T19:12:38Z
+                   "Probe save", 13:30 3E 405-01-04, dungeon
+#+end_example
+
+* Configuration
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =saves.dir= | null | the save directory; null is =$XDG_DATA_HOME/librefall/saves= |
+| =saves.autosave= | true | keep the autosave slot |
+| =saves.autosave-on-transition= | true | autosave after entering or leaving dungeons and buildings |
+
+* Tests
+
+- =tests/test-save.c= (hermetic): round trips in a dungeon (with the interaction fixture's doors, locks, a running action chain), outside (position relative to the map pixel across a floating origin change) and in a tavern (the saved way back out); each saves again after the load and compares the two files section by section.  Hooks and signals; quicksave, quickload and every autosave rule; the action system's remembered spaces and its rejection of bad states; world states and every malformed one; every load failure (missing, garbage, newer file, newer header, missing section, wrongly typed section, lost location, bad name) leaving the game untouched; a failure after the reset rolled back; registered sections; listing, deleting and screenshots; YAML quoting of awkward names; =lf.save.*=; =--list-saves= and =--load=.
+- =tests/arena2/test-arena2-data.c= (=make test-arena2=): a new game in Privateer's Hold saved into a temporary directory, the dungeon left (autosave), the save loaded: dungeon, position, look and clock are back and the game runs on.
+
+* Limits
+
+- Seed, tick and simulated time are stored but not restored: the session has no setters for them and a session cannot be rewound.
+- The clock is stored in whole seconds.
+- Exterior action records apply to the map pixels loaded at the arrival; objects of pixels streamed in later keep their built state.
+- A new game started in a running session does not forget the action system's remembered spaces (=lf_new_game_start()= clears the entity manager and loot system only).

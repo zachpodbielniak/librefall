@@ -18,6 +18,8 @@ Given an =LfWorld= in =lf_action_system_new()=, the system takes the world's cur
 
 Objects are resolved by load id with =lf_action_system_find_object()=: the system's scene first, then =lf_world_find_object()= (the loaded exterior pixel scenes).
 
+M3 (U3.6): with a world the system also remembers spaces.  Before the reset of a transition it stores the records of the space it leaves under that space's key (=lf_world_get_space_key()=), and after taking the new scene it applies the records remembered for the space it enters, so a dungeon left and re-entered keeps its open doors, changed locks and moved platforms.  See [[*Persistence (M3)][Persistence]].
+
 * Per-object state
 
 Every object the system touched has an entry with two independent, linear animation phases in [0, 1], each in one of DFU's =ActionState= values (start, playing forward, playing reverse, end):
@@ -134,9 +136,31 @@ While a door is open it leaves the collision world (DFU makes its collider a tri
 | =message= | text | locked doors; =LfSession= forwards it |
 | =teleport-player= | x, y, z, yaw (doubles) | teleport actions: feet position and heading of the target object |
 
+* Persistence (M3)
+
+U3.6 (save).  =lf_action_system_save_state(space_key)= refreshes the records of the active space under =space_key= and returns every remembered space as =a{sv}=: space key → =a{sv}= load id (decimal string) → record.  An object has a record once the system touched it (it has an entry) or, without an entry, when it is a door of the active scene whose lock level differs from the level it was built with (=lf_action_system_set_door_lock()= does not create entries).  A space without records is not stored.
+
+| Record field | Type | Meaning |
+|--------------+------+---------|
+| =action-end= | =b= | the action move rests at its end pose |
+| =door-open= | =b= | doors only: the door is open |
+| =lock-level= | =i= | doors only: the current lock level |
+| =activation-count= | =u= | chain links run on the object |
+| =transform= | =ad= | the settled pose, 16 floats column-major; informational |
+
+Moving objects are recorded at the pose they are moving to (DFU saves finished states): a move playing forward is recorded at its end, one playing back at its start, a door swinging open as open.  The settled transform is computed on a scratch copy of the entry, so saving never disturbs a running animation.
+
+=lf_action_system_restore_state(state, space_key)= checks the whole state first (every space an =a{sv}=, every key a decimal load id, every known field of its type; =LF_ERROR_INVALID_DATA= changes nothing), then:
+
+1. returns every object the system touched in the current scene to its built state (start pose, closed, built lock level, collision back) and forgets the entries, so a restore replaces rather than merges;
+2. replaces the remembered spaces;
+3. applies =space_key='s records: each object found gets an entry at rest in the recorded state, its pose recomputed from the phases, its lock and open flag, an open door leaves the collision world.  Records of objects that cannot be found (a changed builder, an exterior pixel not loaded) are skipped with a debug line.
+
+An empty =a{sv}= therefore reverts the scene and forgets every space; the save game uses that as the action system's reset before a load.  =lf_action_system_reset()= keeps the remembered spaces.  Outside, records apply to the objects of the pixel scenes loaded at the arrival.
+
 * Not in M2
 
 - sounds (=sound_index= is carried for M4 audio);
 - DFU's special cases keyed on data (=LID= coffin lids, =WHE= wheels, the =TRP= rotation fix, Castle Daggerfall's magically held foyer doors, =DaggerfallActionDoorSpecial=): they belong in the builder or in a later milestone;
 - walk-on / walk-into contacts (=DaggerfallActionCollision=): the motor reports its ground object (=ground_load_id=); calling =lf_action_system_receive()= with the walk triggers is not wired yet (M3, with combat contacts);
-- saving and restoring phases (M3 saves; DFU =RestartTween=).
+- saving and restoring phases mid-animation (DFU =RestartTween=): M3 saves settle moves at their target instead (see [[*Persistence (M3)][Persistence]]).

@@ -542,7 +542,8 @@ lf_action_system_update(
  * @self: an #LfActionSystem
  *
  * Forgets every moving object and all per-object state (called on
- * space changes).  Objects keep their current transforms.
+ * space changes).  Objects keep their current transforms.  The records
+ * of remembered spaces (lf_action_system_save_state()) are kept.
  */
 void
 lf_action_system_reset(LfActionSystem *self);
@@ -559,6 +560,15 @@ lf_action_system_reset(LfActionSystem *self);
  * returns every remembered space: `a{sv}` space key -> `a{sv}` load id
  * string -> object record.  Moving objects are saved at their end
  * position (DFU saves finished states).
+ *
+ * A record is an `a{sv}` with "action-end" (`b`, the move rests at its
+ * end pose), "door-open" (`b`) and "lock-level" (`i`) for doors,
+ * "activation-count" (`u`) and "transform" (`ad`, the settled pose, 16
+ * floats column-major; informational, restores recompute the pose).
+ * Objects get a record once the system touched them or their lock
+ * differs from the built one.  With a world, the system also remembers
+ * the space it leaves on every #LfWorld::space-changed and applies the
+ * records of the space it enters.
  *
  * Returns: (transfer full): the state
  */
@@ -577,7 +587,11 @@ lf_action_system_save_state(
  *
  * Replaces the remembered spaces and applies @space_key's records to
  * the current scene (doors open, locks, moved platforms, collision).
- * Re-entering a remembered space applies its records too.
+ * Re-entering a remembered space applies its records too.  The whole
+ * state is checked first (load ids, field types); then every object the
+ * system touched in the current scene returns to its built state before
+ * the records apply, so an empty `a{sv}` reverts the scene and forgets
+ * every space.  Records of objects that cannot be found are skipped.
  *
  * Returns: %TRUE on success; nothing changes on error
  */
