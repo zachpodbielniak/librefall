@@ -12,5 +12,4 @@
 - [[file:dungeons.org][dungeons.org]]: RDB dungeon layout, markers, texture tables
 - [[file:interiors.org][interiors.org]]: building interiors, interior markers, --building
 - [[file:scene.org][scene.org]]: LfScene, the viewer window, --location/--dungeon/--building
-
-Terrain streaming pages are added with phase 5.
+- [[file:terrain.org][terrain.org]]: terrain sampling, ground tiles, nature, streaming plan, floating origin, world time

@@ -1,0 +1,1136 @@
+/*
+ * lf-terrain-sampler.c - per map pixel terrain heights, tiles and locations
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Ported from Daggerfall Unity, Assets/Scripts/Terrain/
+ * DefaultTerrainSampler.cs, TerrainHelper.cs and DaggerfallTerrain.cs
+ * (BeginMapPixelDataUpdate / CompleteMapPixelDataUpdate) plus the
+ * location placement of StreamingWorld.cs.
+ * Copyright (C) 2009-2023 Daggerfall Workshop, MIT License.
+ *
+ * Daggerfall Unity schedules these steps as Unity jobs with flattened
+ * arrays whose index is x * 129 + y; librefall stores y * 129 + x and
+ * runs them synchronously.  Floating point is kept in single precision
+ * with the same operation order so results match up to the gradient
+ * noise, whose Unity implementation is closed source.
+ */
+
+#include "librefall.h"
+
+#include <float.h>
+#include <math.h>
+#include <string.h>
+
+#define HDIM          (LF_TERRAIN_HEIGHTMAP_DIM)
+#define TDIM          (LF_TERRAIN_TILEMAP_DIM)
+#define N_HEIGHTS     ((gsize)HDIM * HDIM)
+#define N_TILES       ((gsize)TDIM * TDIM)
+
+/* RMBLayout.RMBTilesPerTerrain; ground records 56+ mark blend space */
+#define TILES_PER_TERRAIN      (128)
+#define LOCATION_TILE_LIMIT    (56)
+
+/* the custom 1 x 1 location position (GetLocationTerrainTileOrigin) */
+#define CUSTOM_TILE_X          (72)
+#define CUSTOM_TILE_Y          (55)
+
+/* StreamingWorld puts locations 2 Daggerfall units above the ground */
+#define LOCATION_LIFT          (2.0f * LF_WORLD_SCALE)
+
+/* CLIMATE.PAK value of the ocean */
+#define OCEAN_CLIMATE          (223)
+
+struct _LfTerrainSample {
+	gint              ref_count;
+	gint              map_pixel_x;
+	gint              map_pixel_y;
+	gint              world_height;
+	gint              world_climate;
+	gint              world_politic;
+	LfClimateSettings climate;
+	gfloat            terrain_scale;
+	gfloat           *heights;
+	guint8           *tilemap;
+	gfloat            average_height;
+	gfloat            max_height;
+	LfLocation       *location;
+	guint             region_index;
+	guint             location_index;
+	gboolean          has_rect;
+	LfTerrainRect     rect;
+	gint              tile_origin_x;
+	gint              tile_origin_y;
+};
+
+struct _LfTerrainSampler {
+	GObject       parent_instance;
+	LfWoodsFile  *woods;
+	LfMapsFile   *maps;
+	LfBlocksFile *blocks;
+	gfloat        terrain_scale;
+};
+
+G_DEFINE_BOXED_TYPE(LfTerrainSample, lf_terrain_sample, lf_terrain_sample_ref, lf_terrain_sample_unref)
+
+G_DEFINE_FINAL_TYPE(LfTerrainSampler, lf_terrain_sampler, G_TYPE_OBJECT)
+
+/* ================================================================== */
+/* TerrainHelper building blocks                                        */
+
+/*
+ * lf_terrain_get_noise:
+ * The integer coordinate times the frequency is a float product, as in
+ * C# (seed 0 adds nothing).
+ */
+gfloat
+lf_terrain_get_noise(
+	gint   x,
+	gint   y,
+	gfloat frequency,
+	gfloat amplitude,
+	gfloat persistence,
+	gint   octaves
+){
+	gfloat final_value;
+	gint i;
+
+	final_value = 0.0f;
+	for (i = 0; i < octaves; i++) {
+		final_value += lf_terrain_perlin_noise((gfloat)x * frequency,
+		                                       (gfloat)y * frequency) * amplitude;
+		frequency *= 2.0f;
+		amplitude *= persistence;
+	}
+	return CLAMP(final_value, 0.0f, 1.0f);
+}
+
+gfloat
+lf_terrain_cubic_interpolate(
+	gfloat v0,
+	gfloat v1,
+	gfloat v2,
+	gfloat v3,
+	gfloat fraction
+){
+	gfloat a;
+	gfloat b;
+	gfloat c;
+	gfloat d;
+
+	a = (v3 - v2) - (v0 - v1);
+	b = (v0 - v1) - a;
+	c = v2 - v0;
+	d = v1;
+	return a * (fraction * fraction * fraction) + b * (fraction * fraction) + c * fraction + d;
+}
+
+/*
+ * lf_terrain_generate_heights:
+ * The small map window starts two pixels west and north of the pixel,
+ * so the bicubic's middle span (columns 1-2, rows 2 to 1) runs from
+ * pixel (x - 1, y) at sample (0, 0) to pixel (x, y - 1) at (128, 128):
+ * sample row 0 is the south edge.  The large map window holds the inner
+ * 3 x 3 relief samples of pixels x - 1 .. x + 1 going north from y, so
+ * the same span of it is the middle three pixels' relief.
+ */
+gfloat *
+lf_terrain_generate_heights(
+	LfWoodsFile *woods,
+	gint         map_pixel_x,
+	gint         map_pixel_y,
+	gsize       *n_heights
+){
+	g_autofree guint8 *shm = NULL;
+	g_autofree guint8 *lhm = NULL;
+	gfloat *heights;
+	gfloat div;
+	gsize n_large;
+	guint ld;
+	gint x;
+	gint y;
+
+	g_return_val_if_fail(LF_IS_WOODS_FILE(woods), NULL);
+
+	/* divisor giving a continuous 0..3 relief coordinate */
+	div = (gfloat)(HDIM - 1) / 3.0f;
+	shm = lf_woods_file_get_height_map_range(woods, map_pixel_x - 2, map_pixel_y - 2, 4, NULL);
+	lhm = lf_woods_file_get_large_height_map_range(woods, map_pixel_x - 1, map_pixel_y, 3, &n_large);
+	ld = 9;
+
+	heights = g_new(gfloat, N_HEIGHTS);
+	for (x = 0; x < HDIM; x++) {
+		for (y = 0; y < HDIM; y++) {
+			gfloat rx;
+			gfloat ry;
+			gint ix;
+			gint iy;
+			gfloat sfracx;
+			gfloat sfracy;
+			gfloat fracx;
+			gfloat fracy;
+			gfloat scaled;
+			gfloat x1;
+			gfloat x2;
+			gfloat x3;
+			gfloat x4;
+			gfloat base_height;
+			gfloat noise_height;
+			gint noise_x;
+			gint noise_y;
+			gfloat low_freq;
+			gfloat high_freq;
+
+			rx = (gfloat)x / div;
+			ry = (gfloat)y / div;
+			ix = CLAMP((gint)floorf(rx), 0, (gint)ld - 4);
+			iy = CLAMP((gint)floorf(ry), 0, (gint)ld - 4);
+			sfracx = (gfloat)x / (gfloat)(HDIM - 1);
+			sfracy = (gfloat)y / (gfloat)(HDIM - 1);
+			fracx = ((gfloat)x - (gfloat)ix * div) / div;
+			fracy = ((gfloat)y - (gfloat)iy * div) / div;
+			scaled = 0.0f;
+
+#define SHM(c, r) ((gfloat)shm[(c) + (r) * 4])
+#define LHM(c, r) ((gfloat)lhm[(c) + (r) * ld])
+			/* bicubic small height map: base elevation */
+			x1 = lf_terrain_cubic_interpolate(SHM(0, 3), SHM(1, 3), SHM(2, 3), SHM(3, 3), sfracx);
+			x2 = lf_terrain_cubic_interpolate(SHM(0, 2), SHM(1, 2), SHM(2, 2), SHM(3, 2), sfracx);
+			x3 = lf_terrain_cubic_interpolate(SHM(0, 1), SHM(1, 1), SHM(2, 1), SHM(3, 1), sfracx);
+			x4 = lf_terrain_cubic_interpolate(SHM(0, 0), SHM(1, 0), SHM(2, 0), SHM(3, 0), sfracx);
+			base_height = lf_terrain_cubic_interpolate(x1, x2, x3, x4, sfracy);
+			scaled += base_height * LF_TERRAIN_BASE_HEIGHT_SCALE;
+
+			/* bicubic large height map: relief over the base */
+			x1 = lf_terrain_cubic_interpolate(LHM(ix, iy), LHM(ix + 1, iy),
+			                                  LHM(ix + 2, iy), LHM(ix + 3, iy), fracx);
+			x2 = lf_terrain_cubic_interpolate(LHM(ix, iy + 1), LHM(ix + 1, iy + 1),
+			                                  LHM(ix + 2, iy + 1), LHM(ix + 3, iy + 1), fracx);
+			x3 = lf_terrain_cubic_interpolate(LHM(ix, iy + 2), LHM(ix + 1, iy + 2),
+			                                  LHM(ix + 2, iy + 2), LHM(ix + 3, iy + 2), fracx);
+			x4 = lf_terrain_cubic_interpolate(LHM(ix, iy + 3), LHM(ix + 1, iy + 3),
+			                                  LHM(ix + 2, iy + 3), LHM(ix + 3, iy + 3), fracx);
+			noise_height = lf_terrain_cubic_interpolate(x1, x2, x3, x4, fracy);
+			scaled += noise_height * LF_TERRAIN_NOISE_MAP_SCALE;
+#undef SHM
+#undef LHM
+
+			/* small ground features: world-continuous noise */
+			noise_x = map_pixel_x * (HDIM - 1) + x;
+			noise_y = (LF_MAP_PIXEL_HEIGHT - map_pixel_y) * (HDIM - 1) + y;
+			low_freq = lf_terrain_get_noise(noise_x, noise_y, 0.3f, 0.5f, 0.5f, 1);
+			high_freq = lf_terrain_get_noise(noise_x, noise_y, 0.9f, 0.5f, 0.5f, 1);
+			scaled += (low_freq * high_freq) * LF_TERRAIN_EXTRA_NOISE_SCALE;
+
+			if (scaled < LF_TERRAIN_OCEAN_ELEVATION)
+				scaled = LF_TERRAIN_OCEAN_ELEVATION;
+			heights[y * HDIM + x] = CLAMP(scaled / LF_TERRAIN_MAX_HEIGHT, 0.0f, 1.0f);
+		}
+	}
+
+	if (n_heights != NULL)
+		*n_heights = N_HEIGHTS;
+	return heights;
+}
+
+void
+lf_terrain_get_location_tile_origin(
+	LfLocation *location,
+	gint       *tile_x,
+	gint       *tile_y
+){
+	gint x;
+	gint y;
+
+	g_return_if_fail(location != NULL);
+
+	x = (TILES_PER_TERRAIN - (gint)lf_location_get_width(location) * LF_RMB_TILES_PER_BLOCK) / 2;
+	y = (TILES_PER_TERRAIN - (gint)lf_location_get_height(location) * LF_RMB_TILES_PER_BLOCK) / 2;
+	if (lf_location_has_custom_position(location)) {
+		x = CUSTOM_TILE_X;
+		y = CUSTOM_TILE_Y;
+	}
+	if (tile_x != NULL)
+		*tile_x = x;
+	if (tile_y != NULL)
+		*tile_y = y;
+}
+
+/*
+ * lf_terrain_blend_location:
+ * In 0..1 space: the location interior is flat at the target; the
+ * bands beside it blend with a strength falling linearly to the pixel
+ * edge; the corner regions use the product of both strengths
+ * (BilinearInterpolator(0, 0, 0, 1, xs, ys)).  "strength" survives
+ * between iterations as in DFU, though only the interior (which
+ * ignores it) can reach the end of the branch chain without setting it.
+ */
+gboolean
+lf_terrain_blend_location(
+	gfloat              *heights,
+	gsize                n_heights,
+	const LfTerrainRect *rect,
+	gfloat               target_height
+){
+	gfloat x_min;
+	gfloat x_max;
+	gfloat y_min;
+	gfloat y_max;
+	gfloat left_scale;
+	gfloat right_scale;
+	gfloat top_scale;
+	gfloat bottom_scale;
+	gfloat strength;
+	gint x;
+	gint y;
+
+	g_return_val_if_fail(heights != NULL, FALSE);
+	g_return_val_if_fail(rect != NULL, FALSE);
+
+	if (n_heights != N_HEIGHTS)
+		return FALSE;
+
+	x_min = rect->x_min / (gfloat)LF_TERRAIN_TILEMAP_DIM;
+	x_max = rect->x_max / (gfloat)LF_TERRAIN_TILEMAP_DIM;
+	y_min = rect->y_min / (gfloat)LF_TERRAIN_TILEMAP_DIM;
+	y_max = rect->y_max / (gfloat)LF_TERRAIN_TILEMAP_DIM;
+
+	left_scale = 1.0f / x_min;
+	right_scale = 1.0f / (1.0f - x_max);
+	top_scale = 1.0f / y_min;
+	bottom_scale = 1.0f / (1.0f - y_max);
+
+	strength = 0.0f;
+	for (y = 0; y < HDIM; y++) {
+		gfloat v;
+		gboolean inside_y;
+
+		v = (gfloat)y / (gfloat)(HDIM - 1);
+		inside_y = (v >= y_min && v <= y_max);
+
+		for (x = 0; x < HDIM; x++) {
+			gfloat u;
+			gboolean inside_x;
+			gfloat height;
+
+			u = (gfloat)x / (gfloat)(HDIM - 1);
+			inside_x = (u >= x_min && u <= x_max);
+
+			if (inside_x || inside_y) {
+				if (inside_y && u <= x_min)
+					strength = u * left_scale;
+				else if (inside_y && u >= x_max)
+					strength = (1.0f - u) * right_scale;
+				else if (inside_x && v <= y_min)
+					strength = v * top_scale;
+				else if (inside_x && v >= y_max)
+					strength = (1.0f - v) * bottom_scale;
+			} else {
+				gfloat xs;
+				gfloat ys;
+
+				xs = 0.0f;
+				ys = 0.0f;
+				if (u <= x_min)
+					xs = u * left_scale;
+				else if (u >= x_max)
+					xs = (1.0f - u) * right_scale;
+				if (v <= y_min)
+					ys = v * top_scale;
+				else if (v >= y_max)
+					ys = (1.0f - v) * bottom_scale;
+				/* BilinearInterpolator(0, 0, 0, 1, xs, ys) */
+				strength = (1.0f - xs) * ((1.0f - ys) * 0.0f + ys * 0.0f) +
+				           xs * ((1.0f - ys) * 0.0f + ys * 1.0f);
+			}
+
+			height = heights[y * HDIM + x];
+			if (inside_x && inside_y)
+				height = target_height;
+			else
+				height = height + (target_height - height) * CLAMP(strength, 0.0f, 1.0f);
+			heights[y * HDIM + x] = height;
+		}
+	}
+	return TRUE;
+}
+
+gint
+lf_terrain_make_key(
+	gint map_pixel_x,
+	gint map_pixel_y
+){
+	return (gint)((guint32)(gint32)(gint16)map_pixel_y << 16) + (gint)(gint16)map_pixel_x;
+}
+
+/* the low 20 bits of every location's map id, for HasLocation scans */
+static GHashTable *
+collect_location_pixels(
+	LfMapsFile  *maps,
+	GError     **error
+){
+	g_autoptr(GHashTable) set = NULL;
+	guint count;
+	guint r;
+
+	set = g_hash_table_new(g_direct_hash, g_direct_equal);
+	count = lf_maps_file_get_region_count(maps);
+	for (r = 0; r < count; r++) {
+		g_autoptr(LfRegion) region = NULL;
+		const LfLocationSummary *locations;
+		guint n;
+		guint i;
+
+		region = lf_maps_file_get_region(maps, r, error);
+		if (region == NULL)
+			return NULL;
+		locations = lf_region_get_locations(region, &n);
+		for (i = 0; i < n; i++) {
+			gint id;
+
+			id = (gint)(locations[i].map_id & 0x000fffff);
+			g_hash_table_add(set, GINT_TO_POINTER(id + 1));
+		}
+	}
+	return (GHashTable *)g_steal_pointer(&set);
+}
+
+/*
+ * lf_terrain_smooth_location_neighbourhood:
+ * Heights are read back from the map while it is being rewritten, so a
+ * pixel smoothed earlier in the scan changes the gradient of later ones,
+ * exactly as DFU's in-place loop does.
+ */
+gboolean
+lf_terrain_smooth_location_neighbourhood(
+	LfWoodsFile  *woods,
+	LfMapsFile   *maps,
+	gint          threshold,
+	GError      **error
+){
+	g_autoptr(GHashTable) pixels = NULL;
+	gint width;
+	gint height;
+	gint x;
+	gint y;
+
+	g_return_val_if_fail(LF_IS_WOODS_FILE(woods), FALSE);
+	g_return_val_if_fail(LF_IS_MAPS_FILE(maps), FALSE);
+
+	pixels = collect_location_pixels(maps, error);
+	if (pixels == NULL)
+		return FALSE;
+
+	width = (gint)lf_woods_file_get_width(woods);
+	height = (gint)lf_woods_file_get_height(woods);
+	for (y = 1; y < height - 1; y++) {
+		for (x = 1; x < width - 1; x++) {
+			gfloat x0y0;
+			gfloat x1y0;
+			gfloat x0y1;
+			gfloat gradient;
+			gfloat average;
+			gfloat counter;
+			gint ax;
+			gint ay;
+
+			if (!g_hash_table_contains(pixels,
+			                           GINT_TO_POINTER(lf_map_coords_get_map_pixel_id(x, y) + 1)))
+				continue;
+
+			/* GetGradient: |dx| + |dy| of the forward differences */
+			x0y0 = (gfloat)lf_woods_file_get_height_value(woods, x, y);
+			x1y0 = (gfloat)lf_woods_file_get_height_value(woods, x + 1, y);
+			x0y1 = (gfloat)lf_woods_file_get_height_value(woods, x, y + 1);
+			gradient = fabsf(x1y0 - x0y0) + fabsf(x0y1 - x0y0);
+			if (gradient <= (gfloat)threshold)
+				continue;
+
+			/* AverageHeights: mean of the 3 x 3 block, truncated */
+			average = 0.0f;
+			counter = 0.0f;
+			for (ay = y - 1; ay < y + 2; ay++) {
+				for (ax = x - 1; ax < x + 2; ax++) {
+					average += (gfloat)lf_woods_file_get_height_value(woods, ax, ay);
+					counter += 1.0f;
+				}
+			}
+			average /= counter;
+			for (ay = y - 1; ay < y + 2; ay++) {
+				for (ax = x - 1; ax < x + 2; ax++)
+					lf_woods_file_set_height_value(woods, ax, ay, (guint8)average);
+			}
+		}
+	}
+	return TRUE;
+}
+
+/*
+ * lf_terrain_dilate_coastal_climate:
+ * TransferLandToOcean reads the PAK at column x + 1 (the same shift
+ * MapsFile.GetClimateIndex applies) from the pass's starting copy.
+ */
+void
+lf_terrain_dilate_coastal_climate(
+	LfMapsFile *maps,
+	guint       passes
+){
+	static const gint dx[8] = { -1, 0, 1, -1, 1, -1, 0, 1 };
+	static const gint dy[8] = { -1, -1, -1, 0, 0, 1, 1, 1 };
+	LfPakFile *pak;
+	guint pass;
+
+	g_return_if_fail(LF_IS_MAPS_FILE(maps));
+
+	pak = lf_maps_file_get_climate_pak(maps);
+	if (pak == NULL)
+		return;
+
+	for (pass = 0; pass < passes; pass++) {
+		g_autofree guint8 *before = NULL;
+		const guint8 *data;
+		gsize n;
+		gint x;
+		gint y;
+
+		data = lf_pak_file_get_data(pak, &n);
+		before = (guint8 *)g_memdup2(data, n);
+
+		for (y = 1; y < LF_MAP_PIXEL_HEIGHT - 1; y++) {
+			for (x = 1; x < LF_MAP_PIXEL_WIDTH - 1; x++) {
+				guint8 src;
+				guint k;
+
+				src = before[(gsize)y * LF_PAK_WIDTH + (gsize)(x + 1)];
+				if (src == OCEAN_CLIMATE)
+					continue;
+				for (k = 0; k < 8; k++) {
+					gint tx;
+					gint ty;
+
+					tx = x + dx[k];
+					ty = y + dy[k];
+					if (before[(gsize)ty * LF_PAK_WIDTH + (gsize)(tx + 1)] == OCEAN_CLIMATE)
+						lf_pak_file_set_value(pak, tx + 1, ty, src);
+				}
+			}
+		}
+	}
+}
+
+/* ================================================================== */
+/* LfTerrainSample                                                      */
+
+static LfTerrainSample *
+sample_new(void)
+{
+	LfTerrainSample *self;
+
+	self = g_new0(LfTerrainSample, 1);
+	self->ref_count = 1;
+	self->world_climate = -1;
+	self->world_politic = -1;
+	self->terrain_scale = LF_TERRAIN_DEFAULT_SCALE;
+	return self;
+}
+
+LfTerrainSample *
+lf_terrain_sample_ref(LfTerrainSample *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+	g_atomic_int_inc(&self->ref_count);
+	return self;
+}
+
+void
+lf_terrain_sample_unref(LfTerrainSample *self)
+{
+	g_return_if_fail(self != NULL);
+	if (!g_atomic_int_dec_and_test(&self->ref_count))
+		return;
+	g_free(self->heights);
+	g_free(self->tilemap);
+	g_clear_pointer(&self->location, lf_location_unref);
+	g_free(self);
+}
+
+void
+lf_terrain_sample_get_map_pixel(
+	LfTerrainSample *self,
+	gint            *map_pixel_x,
+	gint            *map_pixel_y
+){
+	g_return_if_fail(self != NULL);
+	if (map_pixel_x != NULL)
+		*map_pixel_x = self->map_pixel_x;
+	if (map_pixel_y != NULL)
+		*map_pixel_y = self->map_pixel_y;
+}
+
+gint
+lf_terrain_sample_get_world_height(LfTerrainSample *self)
+{
+	g_return_val_if_fail(self != NULL, 0);
+	return self->world_height;
+}
+
+gint
+lf_terrain_sample_get_world_climate(LfTerrainSample *self)
+{
+	g_return_val_if_fail(self != NULL, -1);
+	return self->world_climate;
+}
+
+gint
+lf_terrain_sample_get_world_politic(LfTerrainSample *self)
+{
+	g_return_val_if_fail(self != NULL, -1);
+	return self->world_politic;
+}
+
+void
+lf_terrain_sample_get_climate_settings(
+	LfTerrainSample   *self,
+	LfClimateSettings *out_settings
+){
+	g_return_if_fail(self != NULL);
+	g_return_if_fail(out_settings != NULL);
+	*out_settings = self->climate;
+}
+
+gfloat
+lf_terrain_sample_get_terrain_scale(LfTerrainSample *self)
+{
+	g_return_val_if_fail(self != NULL, LF_TERRAIN_DEFAULT_SCALE);
+	return self->terrain_scale;
+}
+
+const gfloat *
+lf_terrain_sample_get_heights(
+	LfTerrainSample *self,
+	gsize           *n_heights
+){
+	g_return_val_if_fail(self != NULL, NULL);
+	if (n_heights != NULL)
+		*n_heights = N_HEIGHTS;
+	return self->heights;
+}
+
+gfloat
+lf_terrain_sample_get_height(
+	LfTerrainSample *self,
+	gint             x,
+	gint             y
+){
+	g_return_val_if_fail(self != NULL, 0.0f);
+	x = CLAMP(x, 0, HDIM - 1);
+	y = CLAMP(y, 0, HDIM - 1);
+	return self->heights[y * HDIM + x];
+}
+
+const guint8 *
+lf_terrain_sample_get_tilemap(
+	LfTerrainSample *self,
+	gsize           *n_tiles
+){
+	g_return_val_if_fail(self != NULL, NULL);
+	if (n_tiles != NULL)
+		*n_tiles = N_TILES;
+	return self->tilemap;
+}
+
+guint8
+lf_terrain_sample_get_tile(
+	LfTerrainSample *self,
+	gint             x,
+	gint             y
+){
+	g_return_val_if_fail(self != NULL, 0);
+	x = CLAMP(x, 0, TDIM - 1);
+	y = CLAMP(y, 0, TDIM - 1);
+	return self->tilemap[y * TDIM + x];
+}
+
+gfloat
+lf_terrain_sample_get_average_height(LfTerrainSample *self)
+{
+	g_return_val_if_fail(self != NULL, 0.0f);
+	return self->average_height;
+}
+
+gfloat
+lf_terrain_sample_get_max_height(LfTerrainSample *self)
+{
+	g_return_val_if_fail(self != NULL, 0.0f);
+	return self->max_height;
+}
+
+LfLocation *
+lf_terrain_sample_get_location(LfTerrainSample *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+	return self->location;
+}
+
+gboolean
+lf_terrain_sample_get_location_indices(
+	LfTerrainSample *self,
+	guint           *region,
+	guint           *location
+){
+	g_return_val_if_fail(self != NULL, FALSE);
+
+	if (self->location == NULL)
+		return FALSE;
+	if (region != NULL)
+		*region = self->region_index;
+	if (location != NULL)
+		*location = self->location_index;
+	return TRUE;
+}
+
+gboolean
+lf_terrain_sample_get_location_rect(
+	LfTerrainSample *self,
+	LfTerrainRect   *out_rect
+){
+	g_return_val_if_fail(self != NULL, FALSE);
+	g_return_val_if_fail(out_rect != NULL, FALSE);
+
+	if (!self->has_rect) {
+		memset(out_rect, 0, sizeof(*out_rect));
+		return FALSE;
+	}
+	*out_rect = self->rect;
+	return TRUE;
+}
+
+/*
+ * lf_terrain_sample_sample_height:
+ * Bilinear between the four surrounding samples; Unity samples its
+ * triangulated terrain instead, which differs inside a cell only.
+ */
+gfloat
+lf_terrain_sample_sample_height(
+	LfTerrainSample *self,
+	gfloat           u,
+	gfloat           v
+){
+	gfloat gx;
+	gfloat gy;
+	gint x0;
+	gint y0;
+	gfloat fx;
+	gfloat fy;
+	gfloat h00;
+	gfloat h10;
+	gfloat h01;
+	gfloat h11;
+	gfloat h;
+
+	g_return_val_if_fail(self != NULL, 0.0f);
+
+	gx = CLAMP(u, 0.0f, 1.0f) * (gfloat)(HDIM - 1);
+	gy = CLAMP(v, 0.0f, 1.0f) * (gfloat)(HDIM - 1);
+	x0 = MIN((gint)floorf(gx), HDIM - 2);
+	y0 = MIN((gint)floorf(gy), HDIM - 2);
+	fx = gx - (gfloat)x0;
+	fy = gy - (gfloat)y0;
+
+	h00 = self->heights[y0 * HDIM + x0];
+	h10 = self->heights[y0 * HDIM + x0 + 1];
+	h01 = self->heights[(y0 + 1) * HDIM + x0];
+	h11 = self->heights[(y0 + 1) * HDIM + x0 + 1];
+	h = (h00 * (1.0f - fx) + h10 * fx) * (1.0f - fy) + (h01 * (1.0f - fx) + h11 * fx) * fy;
+	return h * LF_TERRAIN_MAX_HEIGHT * self->terrain_scale;
+}
+
+gfloat
+lf_terrain_sample_get_steepness(
+	LfTerrainSample *self,
+	gfloat           u,
+	gfloat           v
+){
+	gfloat step;
+	gfloat u0;
+	gfloat u1;
+	gfloat v0;
+	gfloat v1;
+	gfloat dhdx;
+	gfloat dhdz;
+
+	g_return_val_if_fail(self != NULL, 0.0f);
+
+	/* one heightmap cell either side, one-sided at the pixel edges */
+	step = 1.0f / (gfloat)(HDIM - 1);
+	u = CLAMP(u, 0.0f, 1.0f);
+	v = CLAMP(v, 0.0f, 1.0f);
+	u0 = MAX(u - step, 0.0f);
+	u1 = MIN(u + step, 1.0f);
+	v0 = MAX(v - step, 0.0f);
+	v1 = MIN(v + step, 1.0f);
+
+	dhdx = (lf_terrain_sample_sample_height(self, u1, v) - lf_terrain_sample_sample_height(self, u0, v)) /
+	       ((u1 - u0) * LF_TERRAIN_SIZE);
+	dhdz = (lf_terrain_sample_sample_height(self, u, v1) - lf_terrain_sample_sample_height(self, u, v0)) /
+	       ((v1 - v0) * LF_TERRAIN_SIZE);
+	return (gfloat)(atan(sqrt((gdouble)(dhdx * dhdx + dhdz * dhdz))) * 180.0 / G_PI);
+}
+
+gboolean
+lf_terrain_sample_get_location_origin(
+	LfTerrainSample *self,
+	gfloat          *out_origin
+){
+	gfloat height;
+
+	g_return_val_if_fail(self != NULL, FALSE);
+	g_return_val_if_fail(out_origin != NULL, FALSE);
+
+	if (self->location == NULL) {
+		out_origin[0] = 0.0f;
+		out_origin[1] = 0.0f;
+		out_origin[2] = 0.0f;
+		return FALSE;
+	}
+
+	/* DFU samples at the same fraction on both axes */
+	height = lf_terrain_sample_sample_height(self, LF_TERRAIN_LOCATION_SAMPLE_POS,
+	                                         LF_TERRAIN_LOCATION_SAMPLE_POS);
+	out_origin[0] = (gfloat)self->tile_origin_x * LF_TERRAIN_TILE_SIZE;
+	out_origin[1] = height + LOCATION_LIFT;
+	out_origin[2] = -((gfloat)self->tile_origin_y * LF_TERRAIN_TILE_SIZE);
+	return TRUE;
+}
+
+gint
+lf_terrain_sample_get_ground_archive(
+	LfTerrainSample *self,
+	gboolean         winter
+){
+	gint archive;
+
+	g_return_val_if_fail(self != NULL, 302);
+
+	archive = self->climate.ground_archive;
+	if (winter && self->climate.climate_type != LF_CLIMATE_BASE_TYPE_DESERT)
+		archive += 1;
+	return archive;
+}
+
+gint
+lf_terrain_sample_get_nature_archive(
+	LfTerrainSample *self,
+	gboolean         winter
+){
+	g_return_val_if_fail(self != NULL, 504);
+
+	return lf_climate_get_nature_archive(lf_climate_nature_from_archive(self->climate.nature_archive),
+	                                     winter ? LF_CLIMATE_SEASON_WINTER : LF_CLIMATE_SEASON_SUMMER);
+}
+
+void
+lf_terrain_sample_get_chunk_data(
+	LfTerrainSample  *self,
+	gfloat          **heights,
+	gsize            *n_heights,
+	guint           **materials,
+	guint8          **variants,
+	gsize            *n_cells
+){
+	gfloat *h;
+	guint *m;
+	guint8 *v;
+	gfloat scale;
+	gint i;
+	gint j;
+
+	g_return_if_fail(self != NULL);
+	g_return_if_fail(heights != NULL && materials != NULL && variants != NULL);
+
+	scale = LF_TERRAIN_MAX_HEIGHT * self->terrain_scale;
+	h = g_new(gfloat, N_HEIGHTS);
+	for (j = 0; j < HDIM; j++) {
+		for (i = 0; i < HDIM; i++)
+			h[j * HDIM + i] = self->heights[(HDIM - 1 - j) * HDIM + i] * scale;
+	}
+
+	m = g_new(guint, N_TILES);
+	v = g_new(guint8, N_TILES);
+	for (j = 0; j < TDIM; j++) {
+		for (i = 0; i < TDIM; i++) {
+			guint8 tile;
+
+			tile = self->tilemap[(TDIM - 1 - j) * TDIM + i];
+			m[j * TDIM + i] = lf_terrain_tile_get_record(tile);
+			v[j * TDIM + i] = lf_terrain_tile_get_uv_variant(tile);
+		}
+	}
+
+	*heights = h;
+	*materials = m;
+	*variants = v;
+	if (n_heights != NULL)
+		*n_heights = N_HEIGHTS;
+	if (n_cells != NULL)
+		*n_cells = N_TILES;
+}
+
+/* ================================================================== */
+/* LfTerrainSampler                                                     */
+
+static void
+lf_terrain_sampler_finalize(GObject *object)
+{
+	LfTerrainSampler *self;
+
+	self = LF_TERRAIN_SAMPLER(object);
+	g_clear_object(&self->woods);
+	g_clear_object(&self->maps);
+	g_clear_object(&self->blocks);
+	G_OBJECT_CLASS(lf_terrain_sampler_parent_class)->finalize(object);
+}
+
+static void
+lf_terrain_sampler_class_init(LfTerrainSamplerClass *klass)
+{
+	G_OBJECT_CLASS(klass)->finalize = lf_terrain_sampler_finalize;
+}
+
+static void
+lf_terrain_sampler_init(LfTerrainSampler *self)
+{
+	self->terrain_scale = LF_TERRAIN_DEFAULT_SCALE;
+}
+
+LfTerrainSampler *
+lf_terrain_sampler_new(
+	LfWoodsFile  *woods,
+	LfMapsFile   *maps,
+	LfBlocksFile *blocks
+){
+	LfTerrainSampler *self;
+
+	g_return_val_if_fail(LF_IS_WOODS_FILE(woods), NULL);
+	g_return_val_if_fail(LF_IS_MAPS_FILE(maps), NULL);
+	g_return_val_if_fail(blocks == NULL || LF_IS_BLOCKS_FILE(blocks), NULL);
+
+	self = (LfTerrainSampler *)g_object_new(LF_TYPE_TERRAIN_SAMPLER, NULL);
+	self->woods = (LfWoodsFile *)g_object_ref(woods);
+	self->maps = (LfMapsFile *)g_object_ref(maps);
+	self->blocks = blocks != NULL ? (LfBlocksFile *)g_object_ref(blocks) : NULL;
+	return self;
+}
+
+gfloat
+lf_terrain_sampler_get_terrain_scale(LfTerrainSampler *self)
+{
+	g_return_val_if_fail(LF_IS_TERRAIN_SAMPLER(self), LF_TERRAIN_DEFAULT_SCALE);
+	return self->terrain_scale;
+}
+
+void
+lf_terrain_sampler_set_terrain_scale(
+	LfTerrainSampler *self,
+	gfloat            scale
+){
+	g_return_if_fail(LF_IS_TERRAIN_SAMPLER(self));
+	self->terrain_scale = CLAMP(scale, 1.0f, 10.0f);
+}
+
+/*
+ * set_location_tiles:
+ * TerrainHelper.SetLocationTiles.  Copies each block's ground tiles
+ * into the tilemap (zero bytes become the 0xff placeholder so the
+ * texturing pass leaves them alone) and tracks the bounds of tiles
+ * below record 56; records 56+ are blend space outside city walls.
+ * Blocks that cannot be resolved or read are skipped, as DFU skips
+ * blocks GetBlock() fails on.  Returns FALSE when no tile qualified
+ * (DFU would then produce a degenerate rectangle; librefall leaves the
+ * terrain unflattened instead).
+ */
+static gboolean
+set_location_tiles(
+	LfTerrainSampler *self,
+	LfTerrainSample  *sample
+){
+	gint xmin;
+	gint ymin;
+	gint xmax;
+	gint ymax;
+	gint extra;
+	guint width;
+	guint height;
+	guint bx;
+	guint by;
+
+	if (self->blocks == NULL)
+		return FALSE;
+
+	lf_terrain_get_location_tile_origin(sample->location, &sample->tile_origin_x,
+	                                    &sample->tile_origin_y);
+	xmin = G_MAXINT;
+	ymin = G_MAXINT;
+	xmax = 0;
+	ymax = 0;
+
+	width = lf_location_get_width(sample->location);
+	height = lf_location_get_height(sample->location);
+	for (by = 0; by < height; by++) {
+		for (bx = 0; bx < width; bx++) {
+			g_autoptr(LfRmbBlock) block = NULL;
+			g_autoptr(GError) block_error = NULL;
+			const LfRmbGroundTile *tiles;
+			const gchar *raw;
+			const gchar *name;
+			guint index;
+			guint n;
+			gint tx;
+			gint ty;
+
+			raw = lf_location_get_block_name(sample->location, bx, by);
+			name = raw != NULL ? lf_blocks_file_check_name(self->blocks, raw) : NULL;
+			if (name == NULL || !lf_blocks_file_find_block(self->blocks, name, &index))
+				continue;
+			block = lf_blocks_file_get_rmb(self->blocks, index, &block_error);
+			if (block == NULL) {
+				g_debug("terrain: skipping block %s: %s", name, block_error->message);
+				continue;
+			}
+			tiles = lf_rmb_block_get_ground_tiles(block, &n);
+			if (n < LF_RMB_TILES_PER_BLOCK * LF_RMB_TILES_PER_BLOCK)
+				continue;
+
+			for (ty = 0; ty < LF_RMB_TILES_PER_BLOCK; ty++) {
+				for (tx = 0; tx < LF_RMB_TILES_PER_BLOCK; tx++) {
+					const LfRmbGroundTile *tile;
+					gint xpos;
+					gint ypos;
+
+					/* GroundTiles[tileX, 15 - tileY]: block rows run south */
+					tile = &tiles[(LF_RMB_TILES_PER_BLOCK - 1 - ty) * LF_RMB_TILES_PER_BLOCK + tx];
+					xpos = sample->tile_origin_x + (gint)bx * LF_RMB_TILES_PER_BLOCK + tx;
+					ypos = sample->tile_origin_y + (gint)by * LF_RMB_TILES_PER_BLOCK + ty;
+					if (tile->texture_record >= LOCATION_TILE_LIMIT)
+						continue;
+					if (xpos < 0 || xpos >= TDIM || ypos < 0 || ypos >= TDIM)
+						continue;
+
+					xmin = MIN(xmin, xpos);
+					xmax = MAX(xmax, xpos);
+					ymin = MIN(ymin, ypos);
+					ymax = MAX(ymax, ypos);
+					sample->tilemap[ypos * TDIM + xpos] = tile->tile_bitfield == 0 ?
+					                                      0xff : tile->tile_bitfield;
+				}
+			}
+		}
+	}
+
+	if (xmin == G_MAXINT)
+		return FALSE;
+
+	extra = lf_location_get_summary(sample->location)->location_type == LF_LOCATION_TYPE_TOWN_CITY ? 3 : 2;
+	sample->rect.x_min = (gfloat)(xmin - extra);
+	sample->rect.x_max = (gfloat)(xmax + extra);
+	sample->rect.y_min = (gfloat)(ymin - extra);
+	sample->rect.y_max = (gfloat)(ymax + extra);
+	sample->has_rect = TRUE;
+	return TRUE;
+}
+
+/* CalcAvgMaxHeightJob, summed in DFU's x-major index order */
+static void
+calc_average_max(LfTerrainSample *sample)
+{
+	gfloat sum;
+	gfloat max;
+	gint x;
+	gint y;
+
+	sum = 0.0f;
+	max = -G_MAXFLOAT;
+	for (x = 0; x < HDIM; x++) {
+		for (y = 0; y < HDIM; y++) {
+			gfloat h;
+
+			h = sample->heights[y * HDIM + x];
+			sum += h;
+			if (h > max)
+				max = h;
+		}
+	}
+	sample->average_height = sum / (gfloat)N_HEIGHTS;
+	sample->max_height = max;
+}
+
+LfTerrainSample *
+lf_terrain_sampler_sample(
+	LfTerrainSampler  *self,
+	gint               map_pixel_x,
+	gint               map_pixel_y,
+	GError           **error
+){
+	g_autoptr(LfTerrainSample) sample = NULL;
+	g_autoptr(GError) find_error = NULL;
+	g_autofree guint8 *tile_data = NULL;
+	gsize n_tile_data;
+	guint region;
+	guint location;
+	gsize i;
+
+	g_return_val_if_fail(LF_IS_TERRAIN_SAMPLER(self), NULL);
+
+	if (map_pixel_x < 0 || map_pixel_x >= LF_MAP_PIXEL_WIDTH ||
+	    map_pixel_y < 0 || map_pixel_y >= LF_MAP_PIXEL_HEIGHT) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "map pixel %d,%d is outside the world map", map_pixel_x, map_pixel_y);
+		return NULL;
+	}
+
+	/* TerrainHelper.GetMapPixelData */
+	sample = sample_new();
+	sample->map_pixel_x = map_pixel_x;
+	sample->map_pixel_y = map_pixel_y;
+	sample->terrain_scale = self->terrain_scale;
+	sample->world_height = (gint)lf_woods_file_get_height_value(self->woods, map_pixel_x, map_pixel_y);
+	sample->world_climate = lf_maps_file_get_climate_index(self->maps, map_pixel_x, map_pixel_y);
+	sample->world_politic = lf_maps_file_get_politic_index(self->maps, map_pixel_x, map_pixel_y);
+	lf_maps_file_get_world_climate_settings(sample->world_climate, &sample->climate);
+
+	if (lf_maps_file_find_location_at_map_pixel(self->maps, map_pixel_x, map_pixel_y,
+	                                            &region, &location, &find_error)) {
+		sample->location = lf_maps_file_get_location(self->maps, region, location, error);
+		if (sample->location == NULL)
+			return NULL;
+		sample->region_index = region;
+		sample->location_index = location;
+	} else if (!g_error_matches(find_error, LF_ERROR, LF_ERROR_NOT_FOUND)) {
+		g_propagate_error(error, (GError *)g_steal_pointer(&find_error));
+		return NULL;
+	}
+
+	/* DefaultTerrainSampler */
+	sample->heights = lf_terrain_generate_heights(self->woods, map_pixel_x, map_pixel_y, NULL);
+	sample->tilemap = g_new0(guint8, N_TILES);
+
+	/* location: average, ground tiles, flatten */
+	if (sample->location != NULL) {
+		calc_average_max(sample);
+		if (set_location_tiles(self, sample))
+			lf_terrain_blend_location(sample->heights, N_HEIGHTS, &sample->rect,
+			                          sample->average_height);
+	}
+
+	/* DefaultTerrainTexturing, then the 0xff placeholders back to 0 */
+	tile_data = lf_terrain_tiles_generate_tile_data(sample->heights, N_HEIGHTS, map_pixel_x,
+	                                                map_pixel_y, &n_tile_data);
+	lf_terrain_tiles_assign(tile_data, n_tile_data, sample->tilemap, N_TILES, TRUE);
+	for (i = 0; i < N_TILES; i++) {
+		if (sample->tilemap[i] == 0xff)
+			sample->tilemap[i] = 0;
+	}
+
+	return (LfTerrainSample *)g_steal_pointer(&sample);
+}

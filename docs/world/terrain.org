@@ -1,0 +1,198 @@
+#+title: Terrain and overworld data
+#+description: Headless terrain sampling, ground tiles, nature, streaming plan, floating origin and world time
+#+authors: Zach Podbielniak
+#+categories: librefall world
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+The CPU half of the overworld: everything that decides what the terrain renderer (libregnum's =LrgTerrain=) and the scenes get, computed without a graphics context and covered by =tests/test-overworld.c=.  Ported from Daggerfall Unity (MIT): =Terrain/DefaultTerrainSampler.cs=, =Terrain/TerrainHelper.cs=, =Terrain/TerrainTexturing.cs=, =Terrain/TerrainNature.cs=, =Terrain/DaggerfallTerrain.cs=, =Terrain/StreamingWorld.cs=, =Utility/FloatingOrigin.cs=, =Utility/DaggerfallDateTime.cs=, =Internal/WorldTime.cs=, =Game/SunlightManager.cs= and =Internal/DaggerfallSky.cs=.
+
+* Overview
+
+| Piece             | Type / functions                                   | File                            | DFU source                                   |
+|-------------------+----------------------------------------------------+---------------------------------+----------------------------------------------|
+| Height sampling   | =lf_terrain_generate_heights()=                    | =src/world/lf-terrain-sampler.c= | =DefaultTerrainSampler.GenerateSamplesJob=  |
+| Whole map pixel   | =LfTerrainSampler=, =LfTerrainSample=              | =src/world/lf-terrain-sampler.c= | =DaggerfallTerrain.BeginMapPixelDataUpdate= |
+| Location tiles    | (inside the sampler)                               | =src/world/lf-terrain-sampler.c= | =TerrainHelper.SetLocationTiles=            |
+| Flattening        | =lf_terrain_blend_location()=                      | =src/world/lf-terrain-sampler.c= | =TerrainHelper.BlendLocationTerrainJob=     |
+| Start-up passes   | =lf_terrain_smooth_location_neighbourhood()=, =lf_terrain_dilate_coastal_climate()= | =src/world/lf-terrain-sampler.c= | =TerrainHelper= |
+| Ground tiles      | =lf_terrain_tiles_*()=, =lf_terrain_tile_*()=      | =src/world/lf-terrain-tiles.c=  | =DefaultTerrainTexturing=, =UpdateTileMapDataJob= |
+| Nature            | =lf_world_nature_layout()=                         | =src/world/lf-world-nature.c=   | =DefaultTerrainNature.LayoutNature=         |
+| Streaming         | =LfStreamingPlan=                                  | =src/world/lf-streaming-plan.c= | =StreamingWorld=, =FloatingOrigin=          |
+| Time              | =LfWorldTime=                                      | =src/world/lf-world-time.c=     | =DaggerfallDateTime=, =WorldTime=, =SunlightManager=, =DaggerfallSky= |
+| Unity stand-ins   | =lf_terrain_perlin_noise()=, private RNGs          | =src/world/lf-terrain-random.c= | (Unity engine)                               |
+
+A typical frame:
+
+#+begin_src c
+/* once */
+lf_terrain_dilate_coastal_climate(maps, 2);
+lf_terrain_smooth_location_neighbourhood(woods, maps, 20, NULL);
+sampler = lf_terrain_sampler_new(woods, maps, blocks);
+plan = lf_streaming_plan_new_from_config(config);
+clock = lf_world_time_new_from_config(config);
+lf_streaming_plan_reset(plan, start_x, start_y);
+
+/* every frame */
+lf_world_time_update(clock, delta);
+if (lf_world_time_poll_changes(clock) & LF_WORLD_TIME_CHANGE_HOUR)
+	/* emit LF_HOOK_TIME_OF_DAY with hour/day/month/year */;
+if (lf_streaming_plan_update(plan, player_position))
+	/* emit LF_HOOK_MAP_PIXEL_CHANGED with map-x/map-y/climate */;
+loads = lf_streaming_plan_get_loads(plan, &n);      /* sample, build chunk + nature + location */
+unloads = lf_streaming_plan_get_unloads(plan, &n);  /* drop them */
+if (lf_streaming_plan_rebase(plan, player_position, offset))
+	/* add offset to the player, camera, scenes; LrgTerrain: set origin */;
+#+end_src
+
+* Map pixels and spaces
+
+One world map pixel (1000 x 500 map) is one terrain: 32768 Daggerfall units = =LF_TERRAIN_SIZE= = 819.2 engine units on a side, 128 x 128 ground tiles of 6.4 units, 129 x 129 height samples.
+
+| Space                     | Origin                                    | Axes                              |
+|---------------------------+-------------------------------------------+-----------------------------------|
+| Sample grids (DFU layout) | south-west corner of the pixel            | x east 0-128, y *north* 0-128     |
+| DFU terrain local (Unity) | south-west corner                         | x east, y up, z north             |
+| Map pixel origin (engine) | south-west corner, from =LfStreamingPlan= | x east, y up, *north is -Z*       |
+| =LrgTerrain= chunk        | chunk (map x, map y), north-west corner   | i along +X, j along +Z (south)    |
+
+A DFU terrain-local position =(x, y, z)= is at engine =map pixel origin + (x, y, -z)=.
+
+* Height sampling
+
+=lf_terrain_generate_heights()= follows =DefaultTerrainSampler= sample for sample (version 1).  For sample =(x, y)=, =x, y= in 0..128:
+
+1. *Base*: bicubic over the WOODS.WLD small height map window of map pixels =(px - 2 .. px + 1, py - 2 .. py + 1)= with =sfrac = x / 128= and rows taken bottom-up, so the span used runs from pixel =(px - 1, py)= at sample =(0, 0)= to pixel =(px, py - 1)= at =(128, 128)=.  Times =LF_TERRAIN_BASE_HEIGHT_SCALE= (8).
+2. *Relief*: the 9 x 9 large map window (=lf_woods_file_get_large_height_map_range(px - 1, py, 3)=, the inner 3 x 3 of each pixel's 5 x 5 samples, rows flipped) sampled bicubically at =r = x / (128 / 3)=.  Times =LF_TERRAIN_NOISE_MAP_SCALE= (4).
+3. *Detail*: =GetNoise(nx, ny, 0.3, 0.5, 0.5, 1) * GetNoise(nx, ny, 0.9, 0.5, 0.5, 1) * 10= with world-continuous =nx = px * 128 + x=, =ny = (500 - py) * 128 + y=.
+4. Clamped up to =LF_TERRAIN_OCEAN_ELEVATION= (27.2) and normalized by =LF_TERRAIN_MAX_HEIGHT= (1539), clamped to 0..1.
+
+The cubic is DFU's =CubicInterpolator= (=A = (v3 - v2) - (v0 - v1)=, =B = (v0 - v1) - A=, =C = v2 - v0=, =D = v1=), which is not Catmull-Rom: linear data bends slightly (=f(0.25) = v1 + 0.34375 d= for step =d=).
+
+Engine heights are =normalized * 1539 * terrain scale=; the scale is the sampler's =terrain-scale= (default =LF_TERRAIN_DEFAULT_SCALE= = 1.25, the value of DFU's game scene; the prefab default is 1.5).  It is applied by =lf_terrain_sample_sample_height()=, =lf_terrain_sample_get_chunk_data()= and everything placed on the terrain.
+
+* Locations in a map pixel
+
+The sampler finds the location with =lf_maps_file_find_location_at_map_pixel()= (=ContentReader.HasLocation=: map id low 20 bits = pixel id) and loads it with =lf_maps_file_get_location()=.
+
+** Tile origin
+
+=lf_terrain_get_location_tile_origin()=: =((128 - width * 16) / 2, (128 - height * 16) / 2)= in tiles, rows counted northward; custom-positioned 1 x 1 locations (block name =CUST...=) use =(72, 55)=.
+
+** Ground tiles and rectangle
+
+For each block =(bx, by)= (names resolved with =lf_blocks_file_check_name()=), RMB ground tile =[tx, 15 - ty]= goes to tilemap =(origin.x + 16 bx + tx, origin.y + 16 by + ty)= when its record is below 56; a zero byte is stored as the =0xff= placeholder so texturing leaves it alone, and turned back into 0 at the end.  Records 56+ are blend space (outside city walls) and are left to the texturing pass.  The bounds of the stored tiles, grown by 3 tiles for =TownCity= and 2 otherwise, are the location rectangle (=lf_terrain_sample_get_location_rect()=).
+
+** Flattening
+
+Before flattening, the mean and maximum of all 129 x 129 heights are taken (summed in DFU's x-major order).  =lf_terrain_blend_location()= then, with the rectangle in 0..1 units (=rect / 128=) and =u = x / 128=, =v = y / 128=:
+- inside both ranges: height = mean,
+- in the band beside the rectangle (inside one range): =lerp(h, mean, s)= with =s = u / xmin=, =(1 - u) / (1 - xmax)=, =v / ymin= or =(1 - v) / (1 - ymax)=,
+- in the corner regions: =s = xs * ys= (=BilinearInterpolator(0, 0, 0, 1, xs, ys)=).
+So the terrain falls back to its own height exactly at the pixel edges and neighbours stay seamless.
+
+** Placement
+
+=lf_terrain_sample_get_location_origin()= gives block (0, 0)'s origin relative to the map pixel origin: =(origin.x * 6.4, h + 0.05, -origin.y * 6.4)= where =h= is the terrain height at =LF_TERRAIN_LOCATION_SAMPLE_POS= (=129 * 0.55 / 128=) on both axes, as =StreamingWorld.CreateLocationGameObject= samples it, and 0.05 is DFU's =2 * GlobalScale= lift.  A scene from =lf_location_builder_build()= (which lays block =(x, y)= at engine =(102.4 x, 0, -102.4 y)=) is placed by translating it by map pixel origin + this offset.
+
+* Ground tiles
+
+** Tile byte
+
+| Bits | Meaning                                    |
+|------+--------------------------------------------|
+| 0-5  | ground record 0-55 of the ground archive   |
+| 6    | rotate (=0x40=, =TerrainHelper.rotBit=)     |
+| 7    | flip (=0x80=, =TerrainHelper.flipBit=)      |
+
+The ground archive is the world climate's (=MapsFile.GetWorldClimateSettings=), plus one for snow in winter unless the climate is a desert (=lf_terrain_sample_get_ground_archive()=, =TerrainMaterialProvider.GetClimateInfo=).
+
+DFU's tile atlas holds four variants per record; =lf_terrain_tile_get_atlas_index()= returns =record * 4 + rotate + 2 * flip= (=UpdateTileMapDataJob=; DFU multiplies the whole byte by 4 and truncates to a byte, which drops the flag bits, so the result is the same).
+
+** Corner types
+
+=lf_terrain_tiles_generate_tile_data()= gives each of the 129 x 129 tile corners a type: the height of sample =(int)(129 * x / 129)= (in unnormalized units) at or below 27.2 is water; at or below the beach line 40 plus a jitter of =Random.CreateFromIndex(index).NextFloat(-1.5, 1.5)= is dirt; otherwise fractal noise (seed 417028, frequency 0.05, amplitude 0.9, persistence 0.4, 3 octaves, clamped to -1..1) over the world tile coordinates =(px * 128 + x, 64000 - py * 128 + y)= picks dirt below 0.5, stone above 0.95, grass between.
+
+** Marching squares
+
+=lf_terrain_tiles_assign()= leaves non-zero tiles (location tiles) alone and sets every other tile from its corners =b0 = (x, y)=, =b1 = (x + 1, y)=, =b2 = (x, y + 1)=, =b3 = (x + 1, y + 1)=: =shape = Σ (b_i & 1) << i=, =ring = (b0 + b1 + b2 + b3) >> 2=, tile = =lookup[shape | ring << 4]=.  The 64-entry table (=lf_terrain_tiles_get_lookup_table()=) is =CreateLookupTable=: water→dirt (records 5-7, saddle 48), grass→dirt reversed (10-12, saddle 51), grass→stone (15-17, saddle 53) and stone→stone reversed, each entry with its rotate/flip bits.
+
+** Rotate/flip to =LrgTerrain= variant bits
+
+DFU's tilemap shader (=DaggerfallTilemapTextureArray.shader=) samples the tile at =R * uv + T= with, in Unity texture space (u east, v north, =v = 1= the image's top row):
+
+| DFU variant     | samples           |
+|-----------------+-------------------|
+| 0 (none)        | =(u, v)=          |
+| 1 (rotate)      | =(v, 1 - u)=      |
+| 2 (flip)        | =(1 - u, 1 - v)=  |
+| 3 (both)        | =(1 - v, u)=      |
+
+librefall hands =LrgTerrain= a three-bit =LfTerrainUvVariant= per cell, defined in engine cell space: =s= runs east 0..1 across the cell, =t= runs *south* (+Z) 0..1, and the image is addressed top row first (=v = 0= is the top).  Unrotated, the image's top edge is on the north side, as in DFU.  The bits apply in this order:
+
+1. =LF_TERRAIN_UV_ROTATE= (1): sample =(u, v) = (1 - t, s)= (90 degrees counter-clockwise seen from above with north up; the image's top edge moves to the west side), else =(u, v) = (s, t)=;
+2. =LF_TERRAIN_UV_FLIP_U= (2): =u = 1 - u=;
+3. =LF_TERRAIN_UV_FLIP_V= (4): =v = 1 - v=.
+
+Converting DFU's table to engine space (=t = 1 - v_unity=, =v_image = 1 - v_unity=) gives rotate → =(1 - t, s)=, flip → =(1 - s, 1 - t)=, both → =(t, 1 - s)=, hence:
+
+| DFU tile bits         | =LfTerrainUvVariant=   |
+|-----------------------+------------------------|
+| none                  | 0                      |
+| rotate (=0x40=)       | 1 (rotate)             |
+| flip (=0x80=)         | 6 (flip u + flip v)    |
+| rotate + flip         | 7 (all three)          |
+
+=lf_terrain_uv_variant_apply()= is the reference implementation and the tests check it against the shader's matrices for all four variants.  =lf_terrain_sample_get_chunk_data()= returns per-cell material = record and variant in =LrgTerrain='s row order (j = 0 is the north row).
+
+* Nature
+
+=lf_world_nature_layout()= is =DefaultTerrainNature.LayoutNature=:
+- the location rectangle (only when its x and y minimum are > 0) grows by 4 tiles,
+- chances: dirt 0.2, grass 0.9, stone 0.05, times =clamp(world height / 128, 0.4, 1)= and 0.25 in desert climates,
+- the generator is seeded with the terrain key =(y << 16) + x=,
+- tiles are visited row by row from the south; per tile: skip if steeper than 50 degrees or inside the grown rectangle; draw =Range(0, 1)= for dirt/grass/stone tiles (others are bare) and skip if above the chance; skip below the beach line (40, unscaled); place at =(x * 6.4, height - steepness / 70, -y * 6.4)= relative to the map pixel origin; draw the record =Range(1, 32)= and one more value for the billboard's random start frame (=DaggerfallBillboardBatch.AddItem=), kept as =frame_seed=,
+- the archive is the world climate's nature set, snowy in winter.
+
+=lf_world_nature_add_to_scene()= adds the flats to an =LfScene= (through =LF_HOOK_SPAWN_FLAT=).  Mesh replacements (DFU =MeshReplacement=) are not supported.
+
+* Streaming plan
+
+=LfStreamingPlan= is the bookkeeping of =StreamingWorld= and =FloatingOrigin= without scene objects.
+
+- The loaded set is the =(2d + 1)^2= square around the player's map pixel for view distance =d= (=world.view-distance=, 1-10; DFU allows 1-4), clipped to the map (=PlaceTerrain=).  It changes only when the player's map pixel changes, after a reset (start, teleport, fast travel: =InitWorld=) or when the view distance changes.
+- =lf_streaming_plan_update()= finds the player's pixel through Daggerfall world coordinates exactly as =StreamingWorld= tracks =worldX/worldZ= and =PlayerGPS= derives the pixel (=WorldCoordToMapPixel=), clamped to the map, and returns =TRUE= when it changed (or on the first update after a reset): the game emits =LF_HOOK_MAP_PIXEL_CHANGED= then.
+- Loads come nearest first (rings of Chebyshev distance, each in DFU's north-to-south, west-to-east scan order) so the player's own pixel is built first, like =InitPlayerTerrain=.  Unloads are pixels out of range; DFU pools those terrain objects and recycles them beyond =TerrainDistance=, which is a renderer concern here.
+- =lf_streaming_plan_get_terrain_distance()= is =GetTerrainDist= (Chebyshev).
+
+** Floating origin
+
+Engine =(0, origin height, 0)= is the south-west corner of the origin map pixel; map pixel =(x, y)= has its origin at =((x - ox) * 819.2, origin height, (y - oy) * 819.2)= (=lf_streaming_plan_get_map_pixel_origin()=, =PlaceTerrain='s =(xdif, 0, -ydif) * scale= with Z mirrored).
+
+=lf_streaming_plan_rebase()= is =FloatingOrigin.FixedUpdate=: when the player's pixel is not the origin pixel it returns the offset =(-(cx - ox) * 819.2, 0, -(cy - oy) * 819.2)= and makes the player's pixel the origin; when the player is more than 500 units above or below 0 it adds =-player.y= vertically and accumulates it into the origin height.  The caller adds the offset to every engine position.  World and map pixel conversions (=lf_streaming_plan_engine_to_world()=, =..._world_to_engine()=, =..._engine_to_map_pixel()=) stay consistent across rebases.
+
+For renderers that keep chunks at absolute coordinates (=LrgTerrain= chunk =(map x, map y)= with chunk size 819.2 and its own floating origin), =lf_streaming_plan_get_absolute_origin()= gives the absolute position of the engine origin: =(ox * 819.2, -origin height, (oy + 1) * 819.2)=.
+
+* World time
+
+=LfWorldTime= is =DaggerfallDateTime= driven like =WorldTime=:
+- calendar: 12 months of 30 days, weeks of 7 days restarting every month (=GetDayName= uses the day of the month), zero-based =month= and =day= fields; default 12:00 on the 1st of Midyear 3E 405; =lf_world_time_set_classic_start()= is 13:30 on the 4th of Morning Star 3E 405 (classic minute 523530 after the classic epoch, 12566016000 s after year 0),
+- =lf_world_time_raise_time()= carries seconds → minutes → hours → days → months → years; =lf_world_time_update()= raises by real seconds times =time-scale= (=world.time-scale=, default 12),
+- seasons by clean month boundaries: winter 11, 0, 1; spring 2-4; summer 5-7; fall 8-10 (game order fall, spring, summer, winter, also the sky set order); =lf_world_time_get_climate_season()= maps winter to snow textures and everything else to summer,
+- day 06:00-17:59, night otherwise; city lights 17:00-07:59; Masser/Secunda phases from =(day of year + year * 360 + 3 or -1) % 32=,
+- sun: day fraction =(minute of day - 360) / 720=, pitch =180 * fraction=, direction = forward axis of =Euler(pitch, -90, 0)= (=SunlightManager.Angle=), i.e. =(-cos p, -sin p, 0)=; daylight scale from the game scene's light curve (keys 0/0, 0.15/0.65, 0.5/0.96, 0.85/0.65, 1/0, Unity Hermite with clamped ends), 0 at night,
+- sky: index = climate sky base + season (clear weather), frame = =(int)(sky curve(fraction) * 64)= by day and 0 at night (=SkyRig.prefab= curve: slow around midday, fast ramps at dawn and dusk).
+
+=LfWorldTime= emits nothing.  =lf_world_time_poll_changes()= is =WorldTime.RaiseEvents=: it compares against the date seen at the previous poll and reports =LfWorldTimeChange= flags (hour, day, month, year, dawn, dusk, midday, midnight, lights on/off).  The game emits =LF_HOOK_TIME_OF_DAY= when the hour flag is set.
+
+* Deviations from Daggerfall Unity
+
+- *Gradient noise*: =Mathf.PerlinNoise= is closed source.  =lf_terrain_perlin_noise()= is Ken Perlin's improved noise (reference permutation) at =z = 0=, remapped to =(n + 1) / 2=.  The terrain detail term (at most 10 of 1539) and the dirt/grass/stone pattern therefore differ in detail from DFU while keeping their character; everything else in the height and tile pipeline is exact.
+- *UnityEngine.Random* (nature): closed source; reimplemented as the documented xorshift128 with Unity's seeding (=s(n+1) = s(n) * 1812433253 + 1=), =value = (next & 0x7fffff) / 8388607=.  Placement is deterministic per pixel but not guaranteed identical to DFU's.  The draw order is DFU's.
+- *Unity.Mathematics.Random* (beach jitter): reimplemented from its documented algorithm (Wang hash of =index + 62=, xorshift32, mantissa float); believed exact.
+- *Terrain queries*: =Terrain.SampleHeight= is bilinear here (Unity interpolates its triangulated mesh, which only differs inside a cell); =TerrainData.GetSteepness= is the slope of central differences one heightmap cell apart.
+- *Locations without usable blocks*: DFU would build a degenerate rectangle; librefall leaves the terrain unflattened.  Blocks missing from BLOCKS.BSA or failing to parse are skipped like DFU's =GetBlock()= failures.
+- *Seconds* are double precision (DFU float); integer fields behave identically.
+- *Map clamping*: positions off the map clamp to the edge pixel instead of producing out-of-range pixels.
+- Sampling is synchronous (DFU uses Unity jobs); grids are stored row-major with rows north (DFU's job arrays are x-major).
