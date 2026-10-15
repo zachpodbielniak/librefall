@@ -14,15 +14,15 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =startup=             | broadcast  | before the first frame                             | none                                                        | emitted           |
 | =arena2-mounted=      | broadcast  | Daggerfall data resolved                           | =path= (string), =source= (install source nick)             | emitted           |
 | =mods-loaded=         | broadcast  | all enabled mods loaded                            | =count= (int)                                               | planned (phase 6) |
-| =world-ready=         | broadcast  | first view finished building                       | =location-name=                                             | planned (phase 4) |
-| =pre-update=          | broadcast  | start of each frame's simulation                   | =delta= (double, seconds)                                   | planned (phase 6) |
-| =post-update=         | broadcast  | end of each frame's simulation                     | =delta=                                                     | planned (phase 6) |
-| =pre-draw=            | broadcast  | before the world is drawn                          | none                                                        | planned (phase 6) |
-| =post-draw=           | broadcast  | after the world, before the HUD                    | none                                                        | planned (phase 6) |
-| =draw-hud=            | broadcast  | 2D overlay pass                                    | =width=, =height= (int)                                     | planned (phase 6) |
-| =location-enter=      | broadcast  | player enters a location's area                    | =location-name=, =region-name=, =map-x=, =map-y=            | planned (phase 5) |
+| =world-ready=         | broadcast  | first view finished building                       | =title=                                                     | emitted |
+| =pre-update=          | broadcast  | start of each frame's simulation                   | =delta= (double, seconds)                                   | emitted |
+| =post-update=         | broadcast  | end of each frame's simulation                     | =delta=                                                     | emitted |
+| =pre-draw=            | broadcast  | before the world is drawn                          | none                                                        | emitted |
+| =post-draw=           | broadcast  | after the world, before the HUD                    | none                                                        | emitted |
+| =draw-hud=            | broadcast  | 2D overlay pass                                    | =width=, =height= (int)                                     | emitted |
+| =location-enter=      | broadcast  | player enters a location's area                    | =location-name=, =region-name= (=map-x=, =map-y= in phase 5) | emitted |
 | =location-exit=       | broadcast  | player leaves it                                   | as above                                                    | planned (phase 5) |
-| =dungeon-enter=       | broadcast  | player enters a dungeon                            | =location-name=, =region-name=                              | planned           |
+| =dungeon-enter=       | broadcast  | player enters a dungeon                            | =location-name=, =region-name=                              | emitted |
 | =dungeon-exit=        | broadcast  | player leaves a dungeon                            | as above                                                    | planned           |
 | =interior-enter=      | broadcast  | player enters a building                           | =building-name=, =building-type=                            | planned           |
 | =interior-exit=       | broadcast  | player leaves a building                           | as above                                                    | planned           |
@@ -35,11 +35,11 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =shutdown=            | broadcast  | engine shutting down                               | none                                                        | emitted           |
 | =input-action=        | consumable | an input action fires                              | =action=, =pressed= (bool)                                  | planned (phase 6) |
 | =chat-command=        | consumable | a console/chat command is entered                  | =command=, =args=                                           | planned           |
-| =asset-texture=       | transform  | a texture is loaded; subject: =GrlImage=          | =archive=, =record=, =frame= (int)                          | planned (phase 3) |
+| =asset-texture=       | transform  | a texture is loaded; subject: =GrlImage=          | =archive=, =record=, =frame=, =cutout=, =override=         | emitted |
 | =asset-model=         | transform  | an ARCH3D model is loaded; subject: mesh object   | =model-id= (int)                                            | planned (phase 3) |
 | =asset-block=         | transform  | an RMB/RDB block is loaded                         | =block-name=                                                | planned (phase 4) |
 | =asset-location=      | transform  | a location record is loaded                        | =location-name=, =region-index=, =location-index=           | planned (phase 4) |
-| =spawn-flat=          | transform  | a billboard flat is placed                         | =archive=, =record=, =x=, =y=, =z= (double)                 | planned (phase 4) |
+| =spawn-flat=          | transform  | a billboard flat is placed                         | =archive=, =record=, =x=, =y=, =z=; set =skip= to drop      | emitted |
 | =travel-request=      | decision   | the player asks to travel                          | =destination=, =hour=, =mode= (=walk=, =ride=, =fast=)      | planned           |
 | =enter-building=      | decision   | the player tries to enter a building               | =building-name=, =building-type=, =hour=                    | planned           |
 

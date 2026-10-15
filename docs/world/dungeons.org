@@ -1,0 +1,29 @@
+#+title: Dungeons (RDB blocks)
+#+description: How librefall lays out Daggerfall dungeons
+#+authors: Zach Podbielniak
+#+categories: librefall world
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+Ported from Daggerfall Unity's =RDBLayout.cs=, =DaggerfallDungeon.cs= and =DungeonTextureTables.cs= (MIT).  Code: =src/world/lf-dungeon-builder.c=.
+
+* Layout
+
+Each dungeon block from =lf_location_get_dungeon_blocks()= sits at Unity =(X, 0, Z) * RDBSide=, =RDBSide = 2048 / 40 = 51.2= engine units.
+
+* Objects
+
+| Object | Handling                                                                                               |
+|--------+--------------------------------------------------------------------------------------------------------|
+| Model  | =T(x, -y, z) * Rz * Rx * Ry= (angles =-rot / 5.69=, DFU =GetModelMatrix= order); exit door 70300 only in the starting block |
+| Flat   | positioned by its centre (DFU does not base-align RDB flats); TEXTURE.199 editor flats become markers: record 10 start, record 8 enter; fixed treasure (216) is left for the loot system |
+| Light  | =LF_SCENE_MARKER_LIGHT=                                                                                |
+
+* Texture tables
+
+Dungeon models reference archives 119, 120, 122, 123, 124 and 168; a six-entry table replaces them (=lf_model_batch_set_dungeon_textures()=).  The default table keeps them unchanged.  Door archive 74 gets the location's climate offset added.  Seeded classic and DFU-alternate random tables are planned with the dungeon gameplay phase.
+
+* Not yet built
+
+Enemies (random and fixed), treasure, action objects (moving platforms, levers), water levels and the 3D automap.

@@ -37,6 +37,9 @@ static gboolean   opt_list_installs = FALSE;
 static gchar     *opt_camera = NULL;
 static gchar     *opt_location = NULL;
 static gchar     *opt_region = NULL;
+static gchar     *opt_dungeon = NULL;
+static gboolean   opt_list_locations = FALSE;
+static gboolean   opt_no_window = FALSE;
 static gchar    **opt_set = NULL;
 static gboolean   opt_verbose = FALSE;
 static gboolean   opt_version = FALSE;
@@ -69,6 +72,12 @@ static GOptionEntry entries[] = {
 	  "Start at this location", "NAME" },
 	{ "region", 'r', 0, G_OPTION_ARG_STRING, &opt_region,
 	  "Region of the start location (disambiguation)", "NAME" },
+	{ "dungeon", 'd', 0, G_OPTION_ARG_STRING, &opt_dungeon,
+	  "Enter the dungeon of this location", "NAME" },
+	{ "list-locations", 0, 0, G_OPTION_ARG_NONE, &opt_list_locations,
+	  "List locations (all, or of --region) and exit", NULL },
+	{ "no-window", 0, 0, G_OPTION_ARG_NONE, &opt_no_window,
+	  "Build the scene, print statistics and exit (no graphics)", NULL },
 	{ "set", 's', 0, G_OPTION_ARG_STRING_ARRAY, &opt_set,
 	  "Override an option, e.g. -s video.fov=75 (repeatable)", "KEY=VALUE" },
 	{ "verbose", 'v', 0, G_OPTION_ARG_NONE, &opt_verbose,
@@ -120,6 +129,9 @@ static const gchar help_description[] =
 	"  " LF_INSTALL_ENV "=~/games/DAGGER/ARENA2 librefall\n"
 	"  librefall --arena2 ~/GOG\\ Games/Daggerfall --camera third\n"
 	"  librefall --location \"Daggerfall\" -s video.fov=75 -s world.time-scale=24\n"
+	"  librefall --dungeon \"Privateer's Hold\" --camera free\n"
+	"  librefall --list-locations --region \"Daggerfall\"\n"
+	"  librefall --location Wayrest --no-window\n"
 	"  librefall --generate-yaml-config > ~/.config/librefall/config.yaml\n"
 	"  librefall --generate-c-config > ~/.config/librefall/config.c\n"
 	"  librefall --recompile\n";
@@ -247,6 +259,178 @@ print_installs(LfInstallLocator *locator)
 		line = lf_install_describe((LfInstall *)g_ptr_array_index(installs, i));
 		g_print("%s\n", line);
 	}
+}
+
+/*
+ * list_locations:
+ * Prints "Region: Location" for every location, or for one region.
+ */
+static gint
+list_locations(LfMapsFile *maps)
+{
+	guint r;
+	guint printed;
+
+	printed = 0;
+	for (r = 0; r < lf_maps_file_get_region_count(maps); r++) {
+		g_autoptr(LfRegion) region = NULL;
+		g_autoptr(GError) error = NULL;
+		const LfLocationSummary *locations;
+		guint n;
+		guint i;
+
+		region = lf_maps_file_get_region(maps, r, &error);
+		if (region == NULL)
+			continue;
+		if (opt_region != NULL &&
+		    g_ascii_strcasecmp(lf_region_get_name(region), opt_region) != 0)
+			continue;
+
+		locations = lf_region_get_locations(region, &n);
+		for (i = 0; i < n; i++) {
+			g_print("%s: %s (%s)\n", lf_region_get_name(region), locations[i].name,
+			        lf_enum_to_nick(LF_TYPE_LOCATION_TYPE, (gint)locations[i].location_type));
+			printed++;
+		}
+	}
+
+	if (printed == 0) {
+		g_printerr("librefall: no locations%s%s\n",
+		           opt_region != NULL ? " in region " : "",
+		           opt_region != NULL ? opt_region : "");
+		return LF_EXIT_USAGE;
+	}
+	return LF_EXIT_OK;
+}
+
+static void
+print_scene_stats(
+	LfScene     *scene,
+	const gchar *title
+){
+	LfModelBatch *models;
+	gfloat min[3];
+	gfloat max[3];
+
+	models = lf_scene_get_models(scene);
+	lf_scene_get_bounds(scene, min, max);
+	g_print("%s\n", title);
+	g_print("  triangles  %u\n", lf_model_batch_get_triangle_count(models));
+	g_print("  textures   %u\n", lf_model_batch_get_material_count(models));
+	g_print("  flats      %u\n", lf_scene_get_flat_count(scene));
+	g_print("  lights     %u\n", lf_scene_get_marker_count(scene, LF_SCENE_MARKER_LIGHT));
+	g_print("  starts     %u\n", lf_scene_get_marker_count(scene, LF_SCENE_MARKER_START));
+	g_print("  bounds     (%.1f, %.1f, %.1f) - (%.1f, %.1f, %.1f)\n",
+	        (gdouble)min[0], (gdouble)min[1], (gdouble)min[2],
+	        (gdouble)max[0], (gdouble)max[1], (gdouble)max[2]);
+}
+
+/*
+ * run_world:
+ * Opens the world archives, builds the requested exterior or dungeon
+ * into a scene and shows it (or prints statistics with --no-window).
+ */
+static gint
+run_world(
+	LfConfig  *config,
+	LfHookBus *hooks,
+	LfInstall *install
+){
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(LfBlocksFile) blocks = NULL;
+	g_autoptr(LfLocation) location = NULL;
+	g_autoptr(LfScene) scene = NULL;
+	g_autoptr(LfHookEvent) enter = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *maps_path = NULL;
+	g_autofree gchar *blocks_path = NULL;
+	g_autofree gchar *title = NULL;
+	const gchar *wanted;
+	g_autofree gchar *region = NULL;
+	LfClimateSettings climate;
+	LfBuildOptions options;
+	gboolean dungeon;
+	guint r;
+	guint l;
+
+	vfs = lf_vfs_new(lf_install_get_arena2_path(install));
+	assets = lf_assets_new(vfs, hooks);
+
+	maps_path = lf_vfs_find_arena2(vfs, "MAPS.BSA");
+	blocks_path = lf_vfs_find_arena2(vfs, "BLOCKS.BSA");
+	if (maps_path == NULL || blocks_path == NULL) {
+		g_printerr("librefall: MAPS.BSA or BLOCKS.BSA missing from %s\n",
+		           lf_vfs_get_arena2_path(vfs));
+		return LF_EXIT_NO_DATA;
+	}
+
+	maps = lf_maps_file_new_from_file(maps_path, &error);
+	if (maps == NULL)
+		goto failed;
+
+	if (opt_list_locations)
+		return list_locations(maps);
+
+	blocks = lf_blocks_file_new_from_file(blocks_path, &error);
+	if (blocks == NULL)
+		goto failed;
+
+	/* --dungeon wins over the start location */
+	dungeon = opt_dungeon != NULL;
+	wanted = dungeon ? opt_dungeon : lf_config_get_start_location(config);
+	g_object_get(config, "world-start-region", &region, NULL);
+	if (wanted == NULL) {
+		g_printerr("librefall: no location given (--location or world.start-location)\n");
+		return LF_EXIT_USAGE;
+	}
+
+	if (!lf_maps_file_find_location(maps, region, wanted, &r, &l, &error))
+		goto failed;
+	location = lf_maps_file_get_location(maps, r, l, &error);
+	if (location == NULL)
+		goto failed;
+
+	/* climate and season of the location drive texture swaps */
+	lf_location_get_climate_settings(location, &climate);
+	lf_build_options_from_climate(&options, &climate, LF_CLIMATE_SEASON_SUMMER);
+
+	scene = lf_scene_new(assets, hooks);
+	if (dungeon) {
+		if (!lf_dungeon_builder_build(scene, blocks, location, NULL, &options, &error))
+			goto failed;
+	} else {
+		if (!lf_location_builder_build(scene, blocks, location, &options, &error))
+			goto failed;
+	}
+
+	title = g_strdup_printf("%s%s, %s", dungeon ? "Dungeon of " : "",
+	                        lf_location_get_name(location),
+	                        lf_location_get_region_name(location));
+
+	enter = lf_hook_event_new(dungeon ? LF_HOOK_DUNGEON_ENTER : LF_HOOK_LOCATION_ENTER);
+	lf_hook_event_set_string(enter, "location-name", lf_location_get_name(location));
+	lf_hook_event_set_string(enter, "region-name", lf_location_get_region_name(location));
+	lf_hook_bus_emit(hooks, enter);
+
+	if (opt_no_window) {
+		print_scene_stats(scene, title);
+		return LF_EXIT_OK;
+	}
+
+	{
+		g_autoptr(LfGame) game = NULL;
+
+		game = lf_game_new(config, hooks, scene, title);
+		if (!lf_game_run(game, &error))
+			goto failed;
+	}
+	return LF_EXIT_OK;
+
+failed:
+	g_printerr("librefall: %s\n", error->message);
+	return LF_EXIT_NO_DATA;
 }
 
 gint
@@ -385,14 +569,9 @@ main(
 		lf_enum_to_nick(LF_TYPE_INSTALL_SOURCE, (gint)lf_install_get_source(install)));
 	lf_hook_bus_emit(hooks, mounted);
 
-	/* --- 6. engine --- */
+	/* --- 6. world --- */
 	lf_hook_bus_emit_simple(hooks, LF_HOOK_STARTUP);
-
-	g_print("Daggerfall data: %s (%s)\n",
-	        lf_install_get_arena2_path(install),
-	        lf_enum_to_nick(LF_TYPE_INSTALL_SOURCE, (gint)lf_install_get_source(install)));
-	g_print("The world viewer is not built yet (milestone 1, phases 2-6).\n");
-	status = LF_EXIT_OK;
+	status = run_world(config, hooks, install);
 
 	lf_hook_bus_emit_simple(hooks, LF_HOOK_SHUTDOWN);
 
@@ -402,6 +581,7 @@ main(
 	g_free(opt_camera);
 	g_free(opt_location);
 	g_free(opt_region);
+	g_free(opt_dungeon);
 	g_strfreev(opt_set);
 
 	return status;

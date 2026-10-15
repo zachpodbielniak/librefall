@@ -13,7 +13,7 @@
 |     1 | Build system, LfConfig (YAML), LfConfigCompiler (C config), LfHookBus, install discovery, CLI, docs, tests      | done    |
 |     2 | Format readers + =lf-dump=: BSA, palette, TEXTURE, IMG, CIF/RCI, ARCH3D, BLOCKS (RMB/RDB/RDI), MAPS, PAK, WOODS, SKY, SND, FNT, TEXT.RSC, FLATS.CFG | done |
 |     3 | Upstream libregnum billboard batch; LfVfs, LfAssets (texture overrides, hooks), LfModelBatch, DFU transforms, climate swaps | done |
-|     4 | Location (RMB), dungeon (RDB) and interior builders; =--location= / =--dungeon= viewer with free camera         | next    |
+|     4 | Location (RMB) and dungeon (RDB) builders; =--location= / =--dungeon= viewer with free camera; interiors moved to phase 6 | done |
 |     5 | Upstream terrain streaming + sky; WOODS heightmap, streaming world, day/night, climate textures               | planned |
 |     6 | =LfGame= states, camera rig (free/first/third), input from YAML, mod host + script API + example mods        | planned |
 

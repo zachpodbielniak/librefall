@@ -1,0 +1,48 @@
+#+title: Locations (RMB city blocks)
+#+description: How librefall lays out Daggerfall cities, villages and other exteriors
+#+authors: Zach Podbielniak
+#+categories: librefall world
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+Ported from Daggerfall Unity's =RMBLayout.cs=, =DaggerfallLocation.cs= and =MeshReader.GetSimpleGroundPlaneMesh= (MIT).  Code: =src/world/lf-location-builder.c=.
+
+* Grid
+
+A location is =width x height= RMB blocks.  Block =(x, y)= sits at Unity =(x, 0, y) * RMBSide=, =RMBSide = 4096 * 1/40 = 102.4= engine units, i.e. engine =(x * 102.4, 0, -y * 102.4)=.  Block names come from =lf_location_get_block_name()= and are resolved with =lf_blocks_file_check_name()= (DFU's alternate-name fallback).  A start marker is placed at the grid centre.
+
+* Contents of one block
+
+| Part              | Source records                        | Placement (Unity space, Daggerfall units x 1/40)                                  |
+|-------------------+---------------------------------------+-----------------------------------------------------------------------------------|
+| Building models   | sub-record exterior models            | sub-record =T(x, 0, 4096 - z) R(0, -yrot/5.69, 0)= x model =T(x, -y, z) R(-rot/5.69) S= |
+| Props             | block misc models                     | =T(x, -y - 4, z + 4096) R S=                                                      |
+| Block flats       | block misc flats (lights included)    | =(x, -y - 6, z + 4096)=, base-aligned                                             |
+| Building flats    | sub-record exterior flats             | as block flats plus the sub-record =(x, 0, -z)= (unrotated); TEXTURE.199 skipped  |
+| Nature flats      | ground scenery =[x, 15 - y]=, record > 0 | =(x * 256, -2, y * 256 + 256)= with the location's nature archive               |
+| Ground            | ground tiles =[x, 15 - y]=            | 16 x 16 quads of 256 units at height 1 below zero                                 |
+
+Rotation angles are raw values divided by =LF_BLOCKS_ROTATION_DIVISOR= (2048 / 360).  Matrices are composed in Unity space exactly as DFU writes them, then converted to engine space with =lf_transform_from_unity()= (see [[file:coordinates.org][coordinates.org]]).
+
+** Ground tiles
+
+Tile records 0..55 of the climate ground archive (=lf_climate_get_ground_archive()=: 2/102/302/402 + season).  Records 56 and up are replaced by grass (record 8), as in DFU.  Rotate/flip variants are produced by remapping UVs instead of building rotated atlases: rotate =(u, v) <- (v, 1 - u)=, flip =(1 - u, 1 - v)=, both =(1 - v, u)= (Unity V-up), then converted to raylib's top-down V.
+
+** Climate
+
+=LfBuildOptions= (from =lf_build_options_from_climate()=) select:
+- model texture swaps (=lf_climate_apply()=, applied in =LfModelBatch=; UVs keep the referenced texture's size),
+- the nature billboard archive (500..511, snow in winter for the woodland/mountain sets),
+- the ground archive.
+
+* Deviations from Daggerfall Unity
+
+- Building nature flats: DFU writes the nature height offset into Z (a typo); librefall applies it to Y like every other nature flat.
+- Standalone models (city gates, bulletin boards, custom activations) are batched like everything else for now; interaction comes with the gameplay phases.
+- Doors, buildings, static NPCs and animal sounds are not created yet.
+
+* Hooks
+
+- =spawn-flat= (transform) for every flat: fields =archive=, =record=, =x=, =y=, =z=; set boolean =skip= to drop it.
+- =location-enter= is emitted by the program when the player arrives (=location-name=, =region-name=).

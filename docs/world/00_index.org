@@ -8,4 +8,8 @@
 
 - [[file:coordinates.org][coordinates.org]]: Daggerfall and engine axes, scale, winding, texture space
 
-Location, dungeon and terrain pages are added with their builders (milestone 1, phases 4 and 5).
+- [[file:locations.org][locations.org]]: RMB city block layout, ground, climate
+- [[file:dungeons.org][dungeons.org]]: RDB dungeon layout, markers, texture tables
+- [[file:scene.org][scene.org]]: LfScene, the viewer window, --location/--dungeon
+
+Terrain streaming pages are added with phase 5.
