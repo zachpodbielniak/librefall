@@ -1,0 +1,63 @@
+#+title: Building
+#+description: Fedora packages, make targets and build options for librefall
+#+authors: Zach Podbielniak
+#+categories: librefall building
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Fedora packages
+
+librefall builds libregnum from its submodule, so the package list is libregnum's plus librefall's own needs.
+
+| Purpose                         | Packages                                                                                        |
+|---------------------------------+-------------------------------------------------------------------------------------------------|
+| Toolchain                       | =gcc make pkgconf-pkg-config=                                                                  |
+| GLib stack                      | =glib2-devel json-glib-devel libyaml-devel libsoup3-devel libdex-devel=                        |
+| Introspection                   | =gobject-introspection-devel=                                                                  |
+| raylib (via graylib)            | =mesa-libGL-devel libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel= |
+| libregnum required extras       | =openssl-devel sqlite-devel libpq-devel zlib-ng-compat-devel readline-devel=                   |
+| Scripting backends (optional)   | =luajit-devel python3-devel python3-gobject gjs-devel=                                         |
+
+On Immutablue/Hyacinth Macaw add these to the image build; for a quick experiment use =bootc usr-overlay= only after deciding to.
+
+* Targets
+
+| Target              | Effect                                                                                  |
+|---------------------+-----------------------------------------------------------------------------------------|
+| =make=              | builds libregnum, =liblibrefall.{a,so}=, =librefall=, tools and (by default) GIR        |
+| =make tests=        | builds and runs every =tests/test-*.c=; fails when any binary fails                     |
+| =make test-arena2=  | opt-in suite against real data (=LIBREFALL_ARENA2= or autodetected install)             |
+| =make gir=          | =Librefall-1.gir= / =.typelib=; scanner warnings are fatal                              |
+| =make regen=        | regenerates =data/default-config.yaml= and =docs/configuration/reference.org=          |
+| =make install=      | installs library, headers, binaries, data and GIR under =PREFIX=                       |
+| =make clean=        | removes the current build type's outputs                                                |
+| =make show-config=  | prints the effective build configuration                                                |
+
+* Options
+
+| Variable    | Default      | Meaning                                         |
+|-------------+--------------+-------------------------------------------------|
+| =DEBUG=     | 0            | 1 builds =-g3 -O0= into =build/debug=           |
+| =ASAN=      | 0            | AddressSanitizer (with =DEBUG=1=)               |
+| =UBSAN=     | 0            | UndefinedBehaviorSanitizer (with =DEBUG=1=)     |
+| =BUILD_GIR= | 1            | build introspection data                        |
+| =PREFIX=    | =/usr/local= | installation prefix                             |
+
+* Layout of outputs
+
+#+begin_example
+build/<release|debug>/
+  liblibrefall.a  liblibrefall.so*  librefall  lf-dump
+  gen/lf-default-config.h          embedded C config template
+  gir/Librefall-1.{gir,typelib}
+  tests/test-*
+build/include/librefall -> src/   development include tree for config.c
+#+end_example
+
+libregnum is linked as a shared library (=-Wl,-rpath= to its build directory) so the C configuration and crispy mods resolve engine symbols from the same copy as the game.
+
+* Rules
+
+- Zero warnings: =-Wall -Wextra -Werror= plus prototype, declaration-after-statement and format checks.  Fix code, never flags.
+- Never run =make -j clean all=; clean and build in separate invocations.

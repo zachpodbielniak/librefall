@@ -1,0 +1,9 @@
+#+title: Installation data
+#+description: Locating the user's Daggerfall data
+#+authors: Zach Podbielniak
+#+categories: librefall installation
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+- [[file:discovery.org][discovery.org]]: precedence, launcher autodetection, validation, troubleshooting

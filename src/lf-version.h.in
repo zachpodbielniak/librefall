@@ -1,0 +1,78 @@
+/*
+ * lf-version.h - librefall version information
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Generated from lf-version.h.in by rules.mk.  config.mk holds the
+ * version numbers; edit them there, never in the generated header.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_VERSION_H
+#define LF_VERSION_H
+
+#include <glib.h>
+
+G_BEGIN_DECLS
+
+/**
+ * LF_VERSION_MAJOR:
+ *
+ * Major version of librefall at compile time.
+ */
+#define LF_VERSION_MAJOR (@VERSION_MAJOR@)
+
+/**
+ * LF_VERSION_MINOR:
+ *
+ * Minor version of librefall at compile time.
+ */
+#define LF_VERSION_MINOR (@VERSION_MINOR@)
+
+/**
+ * LF_VERSION_MICRO:
+ *
+ * Micro version of librefall at compile time.
+ */
+#define LF_VERSION_MICRO (@VERSION_MICRO@)
+
+/**
+ * LF_VERSION_STRING:
+ *
+ * Version of librefall at compile time as a string.
+ */
+#define LF_VERSION_STRING "@VERSION@"
+
+/**
+ * LF_CHECK_VERSION:
+ * @major: required major version
+ * @minor: required minor version
+ * @micro: required micro version
+ *
+ * Evaluates to %TRUE when the compile-time version is at least the
+ * given version.
+ */
+#define LF_CHECK_VERSION(major, minor, micro) \
+	(LF_VERSION_MAJOR > (major) || \
+	 (LF_VERSION_MAJOR == (major) && LF_VERSION_MINOR > (minor)) || \
+	 (LF_VERSION_MAJOR == (major) && LF_VERSION_MINOR == (minor) && \
+	  LF_VERSION_MICRO >= (micro)))
+
+/**
+ * lf_get_version:
+ *
+ * Returns the runtime version of the library, which may differ from
+ * %LF_VERSION_STRING when a program runs against a newer library.
+ *
+ * Returns: (transfer none): the version string
+ */
+const gchar *
+lf_get_version(void);
+
+G_END_DECLS
+
+#endif /* LF_VERSION_H */

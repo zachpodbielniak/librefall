@@ -1,0 +1,58 @@
+#+title: FLATS.CFG flat definitions
+#+description: The FLATS.CFG text table of billboard captions, genders and faces, and the LfFlatsFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=FLATS.CFG= describes billboard flats, mostly NPCs: the caption shown when the player clicks one (and used by quest macros), its gender, and the portrait index into =TFAC00I0.RCI= used by the talk window.  Flats are keyed by texture archive and record.
+
+* Layout
+
+Plain text, read as UTF-8 (invalid sequences replaced).  Lines end at =\r\n=, =\r= or =\n=.  Blocks are separated by empty lines; each block has six lines:
+
+| Line | Content                | Field        | Parsed as                         |
+|------+------------------------+--------------+-----------------------------------|
+|    1 | =<archive> <record>=   | archive, record | exactly two fields split on one space, integers |
+|    2 | caption                | =caption=    | text                              |
+|    3 | gender                 | =gender=     | text: ="1"= male, ="2"= female; a leading ="?"= marks flats classic hid in ChildGard mode |
+|    4 | unknown                | =unknown2=   | integer                           |
+|    5 | unknown                | =unknown3=   | integer                           |
+|    6 | face index             | =face_index= | integer                           |
+
+Lines after the sixth are ignored.
+
+* Flat ids
+
+=lf_flats_file_flat_id(archive, record)= = =(archive << 7) + record= (records are 0-127); =lf_flats_file_reverse_flat_id()= splits it again.
+
+* API
+
+| Function                                   | Purpose                                     |
+|--------------------------------------------+---------------------------------------------|
+| =lf_flats_file_new_from_bytes(bytes, err)= | parse                                       |
+| =lf_flats_file_new_from_file(path, err)=   | read and parse                              |
+| =lf_flats_file_get_count()=                | distinct flats                              |
+| =lf_flats_file_get_flat(index)=            | =LfFlatData= in file order (transfer none)  |
+| =lf_flats_file_lookup(archive, record)=    | =LfFlatData= or =NULL= (transfer none)      |
+
+=LfFlatData= is a boxed struct with =lf_flat_data_copy()= / =lf_flat_data_free()=.
+
+* DFU quirks kept
+
+- The empty-line test runs on the raw line, before trimming: a line of spaces is not a separator but an empty field that shifts every field below it.
+- When an archive/record pair is defined twice, the first block wins.
+
+* Errors and deviations
+
+- A block with fewer than six lines, a first line that is not exactly two space-separated fields, or a number that is not a 32-bit integer is =LF_ERROR_INVALID_DATA= (DFU throws).
+- Integers are parsed with =g_ascii_string_to_signed()= on trimmed fields (optional sign, decimal digits); .NET's =int.Parse= additionally accepts inner surrounding whitespace in the first-line fields, which never occurs in the game file.
+- An embedded NUL byte ends the text.
+- No file-name check (DFU requires the path to end in =FLATS.CFG=).
+
+* Provenance
+
+Ported from Daggerfall Unity =Assets/Scripts/API/FlatsFile.cs= (MIT, Copyright (C) 2009-2023 Daggerfall Workshop, original author Michael Rauter "Nystul"); quirk notes cross-checked with the Daggerfall Online JS port =flatsFile.js= (MIT).  Source: =src/formats/lf-flats-file.{h,c}=; tests: =/formats/flats/*=.

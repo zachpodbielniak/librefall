@@ -1,0 +1,32 @@
+#+title: Coordinates
+#+description: Daggerfall and engine coordinate systems and the conversion between them
+#+authors: Zach Podbielniak
+#+categories: librefall world
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Systems
+
+| System     | X    | Y    | Z     | Handedness | Front faces              |
+|------------+------+------+-------+------------+--------------------------|
+| Daggerfall | east | down | north | left       | (as authored)            |
+| DFU/Unity  | east | up   | north | left       | clockwise                |
+| librefall  | east | up   | south | right      | counter-clockwise (GL)   |
+
+* Conversion
+
+#+begin_example
+engine = (x, -y, -z) * LF_WORLD_SCALE        LF_WORLD_SCALE = 1/40
+#+end_example
+
+- 1/40 is Daggerfall Unity's =MeshReader.GlobalScale=: one engine unit is about one metre.
+- Mirroring two axes relative to Daggerfall (one relative to Unity) turns DFU's clockwise-front triangles into counter-clockwise-front triangles, so DFU's fan winding is used unchanged.
+- North is engine -Z, the OpenGL "forward" direction.
+- Normals use the same sign flips and are renormalized.
+
+Functions: =lf_coords_df_to_engine()=, =lf_coords_df_normal_to_engine()= (=world/lf-coords.h=).
+
+* Texture space
+
+Daggerfall texel V grows downward through image rows.  raylib uploads images top row first, so V is used directly: =v_engine = v_texels / height=.  (DFU negates V because Unity stores textures bottom-up.)

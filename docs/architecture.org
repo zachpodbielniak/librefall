@@ -1,0 +1,58 @@
+#+title: Architecture
+#+description: How librefall is layered on libregnum and how data flows from ARENA2 to the screen
+#+authors: Zach Podbielniak
+#+categories: librefall architecture
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Goals
+
+- Run the original Daggerfall data with a native GLib/GObject stack: no Unity, no C#.
+- Keep every reusable behaviour in =liblibrefall= so the executable, tools, the C configuration and GObject-Introspection mods all call the same code.
+- Push generic engine capabilities (billboards, terrain streaming, mesh collision, MIDI, sky) upstream into libregnum/graylib; keep only Daggerfall-specific logic here.
+- Make everything extensible at well-defined points (the hook bus) instead of by patching.
+
+* Layers
+
+| Layer          | Directory             | Responsibility                                                     |
+|----------------+-----------------------+--------------------------------------------------------------------|
+| Core           | =src/= (lf-*)         | errors, enums, version, umbrella header                            |
+| Utilities      | =src/util/=           | case-insensitive filesystem lookup                                 |
+| Configuration  | =src/config/=         | =LfConfig= schema/values, =LfConfigCompiler= (C config)            |
+| Hooks          | =src/hooks/=          | =LfHookBus=, =LfHookEvent=                                         |
+| Data discovery | =src/vfs/=            | =LfInstallLocator=, =LfInstall=; later =LfVfs= (layered archives)  |
+| Formats        | =src/formats/=        | pure parsers for BSA, TEXTURE, ARCH3D, BLOCKS, MAPS, WOODS, ...    |
+| Assets         | =src/assets/=         | palette → RGBA textures, ARCH3D → static batches, climate swaps    |
+| World          | =src/world/=          | coordinates, terrain sampling/streaming, location/dungeon builders |
+| Game           | =src/game/=           | =LfGame= (libregnum 3D template), camera rig, states               |
+| Features       | =src/features/=       | optional gameplay systems (=LfFeature= subclasses)                 |
+| Mods           | =src/mod/=, =src/scripting/= | mod host over =LrgModManager=, script API over =LrgScripting=|
+
+Formats never touch libregnum; they turn bytes into plain records so they can be tested without a GPU and reused by tools.  Assets and world are the only layers that create engine objects.
+
+* Startup order
+
+1. Parse the command line; informational flags (=--version=, =--generate-*=) exit immediately.
+2. Load YAML (=lf_config_find_yaml=); a broken file is fatal and leaves defaults untouched.
+3. Compile and run =config.c= (=LfConfigCompiler=); on failure the YAML state is kept.
+4. Apply command line overrides (=--camera=, =--location=, =--set key=value=).
+5. Emit =config-loaded=.
+6. Resolve the Daggerfall data (=LfInstallLocator=); emit =arena2-mounted=.
+7. Load mods, emit =mods-loaded= (phase 6).
+8. Start the engine (=startup=), build the start location (=world-ready=), run the loop (=pre-update=, =post-update=, =pre-draw=, =post-draw=, =draw-hud=), then =shutdown=.
+
+* Ownership rules
+
+- The default =LfConfig= and =LfHookBus= are process singletons; the C configuration receives both.
+- Handlers connected by the C configuration are owned by ="c-config"=, those of a mod by the mod id; =lf_hook_bus_disconnect_owner()= removes them as a unit.
+- Code loaded at runtime (C config, native/crispy mods) is made resident and never unloaded: it may have registered GTypes or callbacks.
+
+* Data flow (milestone 1 target)
+
+#+begin_example
+ARENA2/*.BSA ──formats──▶ records ──assets──▶ GrlTexture / LrgStaticBatch
+                                   └─world──▶ location / dungeon / terrain chunks ──▶ LfGame draw
+                    ▲                         ▲
+            asset-* transform hooks   spawn-flat / location hooks (mods, C config)
+#+end_example

@@ -1,0 +1,11 @@
+#+title: World
+#+description: Coordinates, terrain streaming, locations and dungeons
+#+authors: Zach Podbielniak
+#+categories: librefall world
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+- [[file:coordinates.org][coordinates.org]]: Daggerfall and engine axes, scale, winding, texture space
+
+Location, dungeon and terrain pages are added with their builders (milestone 1, phases 4 and 5).

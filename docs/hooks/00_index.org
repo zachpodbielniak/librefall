@@ -1,0 +1,10 @@
+#+title: Hooks
+#+description: The librefall hook bus
+#+authors: Zach Podbielniak
+#+categories: librefall hooks
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+- [[file:overview.org][overview.org]]: dispatch model, priorities, reductions, ownership
+- [[file:reference.org][reference.org]]: every hook point, when it fires, its event fields

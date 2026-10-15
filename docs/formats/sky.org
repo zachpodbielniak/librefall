@@ -1,0 +1,48 @@
+#+title: SKY files
+#+description: SKY??.DAT day-sky palettes and images, and the LfSkyFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Each =SKY??.DAT= file is one climate's day sky: two 32-frame animations (record 0 east, record 1 west) of 512×220 images, and 32 palettes, one per frame.  Frames run from sunrise to noon; the afternoon replays them backwards with the halves swapped, which is a renderer concern.  =lf_sky_file_index_to_filename(7)= gives ="SKY07.DAT"=.
+
+* Layout
+
+| Offset             | Size             | Content                                                         |
+|--------------------+------------------+-----------------------------------------------------------------|
+| 0                  | 32 × 776         | palette blocks: 8-byte COL header, then 768 bytes RGB (8-bit)   |
+| 24832              | 524288           | light tables (not read)                                         |
+| 549120             | 64 × 112640      | raw images, index = record × 32 + frame, top row first          |
+| 7758080            |                  | end (=LF_SKY_FILE_SIZE=)                                         |
+
+Palette /n/ is at =n × 776 + 8=; image (/r/, /f/) at =549120 + (r × 32 + f) × 112640=.
+
+* API
+
+| Function                                    | Purpose                                        |
+|---------------------------------------------+------------------------------------------------|
+| =lf_sky_file_new_from_bytes(bytes, err)=    | validate the size (≥ =LF_SKY_FILE_SIZE=)       |
+| =lf_sky_file_new_from_file(path, err)=      | map and validate                               |
+| =lf_sky_file_get_palette(frame, err)=       | =LfPalette= of frame 0-31                      |
+| =lf_sky_file_get_frame(record, frame, err)= | 512×220 =LfIndexedImage= (zero-copy slice)     |
+| =lf_sky_file_index_to_filename(index)=      | ="SKY%02u.DAT"=                                 |
+
+Constants: =LF_SKY_FRAME_WIDTH= (512), =LF_SKY_FRAME_HEIGHT= (220), =LF_SKY_FRAME_COUNT= (32), =LF_SKY_RECORD_COUNT= (2).
+
+* Errors
+
+- A file shorter than =LF_SKY_FILE_SIZE= is =LF_ERROR_INVALID_DATA= at load.
+- Record ≥ 2 or frame ≥ 32 is =LF_ERROR_NOT_FOUND=.
+
+* Deviations from DFU
+
+- DFU reads lazily and silently returns short data from a truncated file; librefall validates the whole size up front.
+- DFU's file-name check (=SKY*= or =*.DAT=) is not applied; the bytes constructor takes no name.
+
+* Provenance
+
+Ported from Daggerfall Unity =Assets/Scripts/API/SkyFile.cs= (MIT, Copyright (C) 2009-2023 Daggerfall Workshop); east/west naming from the Daggerfall Online JS port =skyFile.js= (MIT).  Source: =src/formats/lf-sky-file.{h,c}=; tests: =/formats/sky/*=.

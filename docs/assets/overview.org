@@ -1,0 +1,57 @@
+#+title: Asset layer
+#+description: How librefall turns ARENA2 data and mod files into engine textures and batched geometry
+#+authors: Zach Podbielniak
+#+categories: librefall assets
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Pieces
+
+| Type           | Header                       | Role                                                                  |
+|----------------+------------------------------+-----------------------------------------------------------------------|
+| =LfVfs=        | =vfs/lf-vfs.h=               | ARENA2 directory plus a stack of mod overlay directories             |
+| =LfAssets=     | =assets/lf-assets.h=         | lazily opened archives; caches for palette, models, images, textures  |
+| =LfModelBatch= | =assets/lf-model-batch.h=    | places ARCH3D models into a libregnum =LrgStaticBatch= in engine space |
+
+Format readers (=src/formats/=) never touch the engine; this layer is where Daggerfall data becomes graylib/libregnum objects.
+
+* LfVfs
+
+Two namespaces keep replacement rules simple:
+
+- *ARENA2 names* (="ARCH3D.BSA"=, ="TEXTURE.210"=) resolve only in ARENA2.  Archives are never replaced wholesale.
+- *Override paths* (="textures/TEXTURE.210/3-0.png"=) resolve only in overlays, searched from the most recently added.
+
+All path components match case-insensitively.  Overlays carry an owner tag (the mod id) so =lf_vfs_remove_overlays()= unmounts a mod in one call.
+
+* LfAssets
+
+** Texture pipeline
+
+For =(archive, record, frame)=:
+
+1. Override: =textures/TEXTURE.nnn/<record>-<frame>.png= from the overlays (any resolution).
+2. Original: the frame decoded and expanded through =ART_PAL.COL=.  Model surfaces are opaque; billboards (=cutout=) make palette index 0 transparent.
+3. Hook: =asset-texture= (transform) with the =GrlImage= as subject and fields =archive=, =record=, =frame=, =cutout=, =override=.  A handler may replace the subject.
+
+GPU textures (=lf_assets_get_texture()=) are cached per key, point-filtered and repeating.  =lf_assets_clear_gpu()= drops them before the context goes away.
+
+** Texture sizes
+
+=lf_assets_get_texture_size()= always returns the *original* record size.  Model UVs are normalized with it, so an override at 4x resolution maps exactly like the original.
+
+** Models
+
+=lf_assets_get_mesh()= decodes ARCH3D models once (with DFU's model fix table applied) and caches them.
+
+* LfModelBatch
+
+Adds models to an =LrgStaticBatch=:
+
+- positions and normals converted with =lf_coords_df_to_engine()= (see [[file:../world/coordinates.org][world/coordinates.org]]), then the caller's placement matrix;
+- one material per Daggerfall texture, numbered in order of first use;
+- UV = texel coordinate / original texture size (DFU's V negation is not needed: raylib uploads images top-down);
+- all texture sizes are resolved before anything is added, so a failure adds nothing.
+
+=lf_model_batch_upload()= binds each material's texture (a missing texture is a warning, drawn untextured) and uploads the chunks; =lf_model_batch_draw()= draws by layer mask inside the active camera.

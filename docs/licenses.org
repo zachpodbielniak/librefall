@@ -1,0 +1,60 @@
+#+title: Licenses
+#+description: librefall's license and the provenance of code it ports
+#+authors: Zach Podbielniak
+#+categories: librefall licensing
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* librefall
+
+AGPL-3.0-or-later (see =LICENSE=).  Every source file carries =SPDX-License-Identifier: AGPL-3.0-or-later=.
+
+* Ported sources
+
+| Source                         | License | Use in librefall                                                  | Notice kept in                 |
+|--------------------------------+---------+-------------------------------------------------------------------+--------------------------------|
+| Daggerfall Unity (DFU)         | MIT     | file-format readers, mesh/UV math, RMB/RDB layout, terrain, validation | file headers + this page   |
+| Daggerfall Online (DFO, JS)    | MIT     | design references, travel/QoL behaviour, format notes             | file headers + this page       |
+| DFO vendored MIT mods          | MIT     | Travel Options, Basic Roads, World Tooltips, ... (behaviour)      | per-feature docs               |
+
+MIT notices:
+
+- Daggerfall Unity: Copyright (c) 2009-2023 Daggerfall Workshop.  Permission is hereby granted, free of charge, to any person obtaining a copy of this software ... (full text in DFU's =LICENSE=).
+- Daggerfall Online: Copyright (c) 2026 Lattymoy.  MIT, same terms.
+
+** Ported files
+
+| librefall file                                   | Daggerfall Unity source (MIT)                                      |
+|--------------------------------------------------+--------------------------------------------------------------------|
+| =src/formats/lf-bsa-file.c=                      | =API/BsaFile.cs=                                                   |
+| =src/formats/lf-palette.c=                       | =API/DFPalette.cs=                                                 |
+| =src/formats/lf-texture-file.c=                  | =API/TextureFile.cs=, =API/BaseImageFile.cs=                       |
+| =src/formats/lf-arch3d-file.c=                   | =API/Arch3dFile.cs=, =API/FaceUVTool.cs=                           |
+| =src/formats/lf-arch3d-patch.c= (generated)      | =API/Arch3dPatch.cs=                                               |
+| =src/formats/lf-blocks-file.c=, =lf-block.c=     | =API/BlocksFile.cs=, =API/DFBlock.cs=                              |
+| =src/formats/lf-maps-file.c=, =lf-map-coords.c=  | =API/MapsFile.cs=, =API/DFLocation.cs=, =API/DFRegion.cs=, =API/DFPosition.cs= |
+| =src/formats/lf-pak-file.c=                      | =API/PakFile.cs=                                                   |
+| =src/formats/lf-woods-file.c=                    | =API/WoodsFile.cs=                                                 |
+| =src/formats/lf-img-file.c=                      | =API/ImgFile.cs=, =API/BaseImageFile.cs=                           |
+| =src/formats/lf-cif-rci-file.c=                  | =API/CifRciFile.cs=                                                |
+| =src/formats/lf-sky-file.c=                      | =API/SkyFile.cs=                                                   |
+| =src/formats/lf-snd-file.c=                      | =API/SndFile.cs=, =API/DFSound.cs=                                 |
+| =src/formats/lf-fnt-file.c=                      | =API/FntFile.cs=                                                   |
+| =src/formats/lf-text-rsc.c=                      | =API/TextFile.cs=                                                  |
+| =src/formats/lf-flats-file.c=                    | =API/FlatsFile.cs=                                                 |
+| =src/vfs/lf-install.c=                           | =API/DFValidator.cs= (validation rules)                            |
+| =src/world/lf-climate.c=                         | =Utility/ClimateSwaps.cs=                                          |
+| =src/assets/lf-model-batch.c=                    | =MeshReader.cs= (UV normalization)                                 |
+
+* Excluded sources
+
+These are never ported, only re-derived from documented behaviour:
+
+- DFO =src/**/mw*.js= and other OpenMW-derived files: GPLv3 and depend on Morrowind data.
+- DFO vendor mods without a real license (README says "permission granted to Mac" or is a placeholder): eye-of-the-beholder, immersive-travel, horse-cart-and-cargo, grimoire-ui, low-poly-trees, weapon-widget and similar.
+- Decompiled DLL ports in DFO (Immersive Travel, Eye of the Beholder).
+
+* Game data
+
+The Elder Scrolls II: Daggerfall is © Bethesda Softworks.  librefall ships no game data, quest or book transcriptions, or repainted textures; it reads the user's own install (the game is a free download on Steam and GOG).

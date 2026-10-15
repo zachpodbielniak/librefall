@@ -1,0 +1,88 @@
+#+title: TEXT.RSC text resources
+#+description: The TEXT.RSC message database, its token stream, and the LfTextRsc reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=TEXT.RSC= holds the game's fixed messages (UI prompts, popups, class descriptions, ...).  An index maps 16-bit record ids to offsets; each record is a stream of printable text and formatting bytes terminated by =0xfe=.  =LfTextRsc= resolves records and tokenizes them into =LfTextToken= values.
+
+* Layout
+
+| Offset   | Type        | Field                                               |
+|----------+-------------+-----------------------------------------------------|
+| 0        | u16         | header length /L/; record count = /L/ / 6 − 1       |
+| 2        | (u16, u32)  | per record: id, offset from file start              |
+| ...      | u8[]        | records, each ending at the first =0xfe=            |
+
+The index normally ends with one more (terminator) entry, which the count formula excludes.
+
+* Token stream
+
+| Byte      | =LfTextTokenType=                   | Nick                     | Argument                       |
+|-----------+-------------------------------------+--------------------------+--------------------------------|
+| 0x20-0x7f | =LF_TEXT_TOKEN_TEXT=                | ="text"=                 | run of characters in =text=    |
+| 0x00      | =LF_TEXT_TOKEN_NEW_LINE=            | ="new-line"=             |                                |
+| 0x01      | =LF_TEXT_TOKEN_SAME_LINE_OFFSET=    | ="same-line-offset"=     |                                |
+| 0x02      | =LF_TEXT_TOKEN_PULL_PRECEDING=      | ="pull-preceding"=       |                                |
+| 0xf6      | =LF_TEXT_TOKEN_END_OF_PAGE=         | ="end-of-page"=          |                                |
+| 0xf8      | =LF_TEXT_TOKEN_INPUT_CURSOR=        | ="input-cursor"=         |                                |
+| 0xf9      | =LF_TEXT_TOKEN_FONT=                | ="font"=                 | next byte → =x= (required)     |
+| 0xfb      | =LF_TEXT_TOKEN_POSITION=            | ="position"=             | next byte, if any → =x=        |
+| 0xfc      | =LF_TEXT_TOKEN_JUSTIFY_LEFT=        | ="justify-left"=         |                                |
+| 0xfd      | =LF_TEXT_TOKEN_JUSTIFY_CENTER=      | ="justify-center"=       |                                |
+| 0xfe      | =LF_TEXT_TOKEN_END_OF_RECORD=       | ="end-of-record"=        | only when not the end code     |
+| 0xff      | =LF_TEXT_TOKEN_SUBRECORD_SEPARATOR= | ="subrecord-separator"=  | separates alternatives         |
+| other     | =LF_TEXT_TOKEN_OTHER=               | ="other"=                | the byte is in =code=          |
+
+Each token also records its source byte in =code= (0 for text).  Bytes 0x80-0xff that are not listed (accented characters in localized files) are formatting tokens in DFU too.
+
+* API
+
+| Function                                          | Purpose                                            |
+|---------------------------------------------------+----------------------------------------------------|
+| =lf_text_rsc_new_from_bytes(bytes, err)=          | parse the index                                    |
+| =lf_text_rsc_new_from_file(path, err)=            | map and parse                                      |
+| =lf_text_rsc_get_record_count()=                  | records                                            |
+| =lf_text_rsc_index_to_id(index)= / =id_to_index(id)= | -1 when absent                                  |
+| =lf_text_rsc_get_record_bytes(index, err)=        | raw record including =0xfe=                        |
+| =lf_text_rsc_get_record_bytes_by_id(id, err)=     | the same by id                                     |
+| =lf_text_rsc_get_tokens(id, err)=                 | =GPtrArray= of =LfTextToken= up to =0xfe=          |
+| =lf_text_rsc_parse_tokens(bytes, end_code, err)=  | tokenize any buffer; =end_code= -1 reads it all    |
+
+=LfTextToken= is a boxed struct (=type=, =code=, =text=, =x=, =y=) with =lf_text_token_copy()= / =lf_text_token_free()=.
+
+#+begin_src c
+g_autoptr(GPtrArray) tokens = lf_text_rsc_get_tokens(rsc, 1010, &error);
+for (i = 0; i < tokens->len; i++) {
+	LfTextToken *t = g_ptr_array_index(tokens, i);
+	if (t->type == LF_TEXT_TOKEN_TEXT)
+		g_print("%s", t->text);
+}
+#+end_src
+
+* Errors
+
+- A header length below 6 or a truncated index: =LF_ERROR_INVALID_DATA= at load.
+- A duplicate record id: =LF_ERROR_INVALID_DATA= (DFU's dictionary throws and the load fails).
+- Unknown id or index: =LF_ERROR_NOT_FOUND=.
+- A record offset outside the file or a record without =0xfe=: =LF_ERROR_INVALID_DATA= on access (DFU reads past the end).
+- A font prefix as the last byte of a buffer: =LF_ERROR_INVALID_DATA= (DFU indexes past the end).
+
+* DFU quirks kept
+
+- The position prefix takes whatever byte follows, even the record's =0xfe= terminator, which then no longer ends the record.
+- =0x7f= counts as a text character.
+- Records are located only by scanning for =0xfe=; the next record's offset is not used.
+
+* Deviations from DFU
+
+- An empty buffer tokenizes to an empty array (DFU returns =null=).
+- No file-name check (DFU requires =TEXT.RSC=).
+
+* Provenance
+
+Ported from Daggerfall Unity =Assets/Scripts/API/TextFile.cs= (MIT, Copyright (C) 2009-2023 Daggerfall Workshop).  Source: =src/formats/lf-text-rsc.{h,c}=; tests: =/formats/text-rsc/*=.

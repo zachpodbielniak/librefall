@@ -1,0 +1,18 @@
+#+title: Daggerfall file formats
+#+description: One page per classic data file reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+- [[file:blocks.org][blocks.org]]: BLOCKS.BSA (RMB city blocks, RDB dungeon blocks, RDI)
+- [[file:img.org][img.org]]: .IMG images (headered, headerless, RLE, embedded palettes)
+- [[file:cif-rci.org][cif-rci.org]]: .CIF/.RCI multi-record images and weapon animations
+- [[file:sky.org][sky.org]]: SKY??.DAT sky palettes and images
+- [[file:snd.org][snd.org]]: DAGGER.SND sound effects
+- [[file:fnt.org][fnt.org]]: FONT000?.FNT bitmap fonts
+- [[file:text-rsc.org][text-rsc.org]]: TEXT.RSC text resources and tokens
+- [[file:flats.org][flats.org]]: FLATS.CFG flat definitions
+
+More pages are added as each reader lands (milestone 1, phase 2).

@@ -1,0 +1,45 @@
+#+title: FNT fonts
+#+description: FONT000?.FNT bitmap fonts and the LfFntFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The classic UI text uses five bitmap fonts, =FONT0000.FNT= to =FONT0004.FNT=.  Each holds 240 one-bit glyphs on a 16×16 grid plus a per-glyph pixel width.  In the classic renderer glyph 0 is ASCII 33 (='!'=) and glyphs are spaced 1 pixel apart; that mapping belongs to the text renderer, not the reader.
+
+* Layout
+
+| Offset | Type          | Field                                         |
+|--------+---------------+-----------------------------------------------|
+|      0 | u16           | fixed width                                   |
+|      2 | u16           | fixed height (line height)                    |
+|      4 | 240 × (u16, u16) | glyph data offset (from file start), glyph width |
+|    964 | 240 × u8[32]  | glyph bitmaps (at their offsets)              |
+
+A glyph bitmap is 16 rows of 2 bytes.  Each row is a little-endian u16 whose bit 15 is the leftmost pixel: DFU draws the left eight pixels from byte =2y + 1= and the right eight from byte =2y=, each most significant bit first.
+
+* API
+
+| Function                                          | Purpose                                     |
+|---------------------------------------------------+---------------------------------------------|
+| =lf_fnt_file_new_from_bytes(bytes, err)=          | parse header and glyph table                |
+| =lf_fnt_file_new_from_file(path, err)=            | map and parse                               |
+| =lf_fnt_file_get_fixed_width/height()=            | header                                      |
+| =lf_fnt_file_get_glyph_width(index)=              | pixel width, -1 out of range                |
+| =lf_fnt_file_get_glyph_data(index)=               | the 32 raw bytes                            |
+| =lf_fnt_file_get_glyph_row(index, row)=           | row mask, bit 15 = leftmost                 |
+| =lf_fnt_file_get_glyph_image(index, color, err)=  | 16×16 =LfIndexedImage=: =color= where set, 0 elsewhere (DFU uses 127) |
+
+Constants: =LF_FNT_GLYPH_COUNT= (240), =LF_FNT_GLYPH_DATA_LENGTH= (32), =LF_FNT_GLYPH_DIMENSION= (16).
+
+* Errors and deviations
+
+- A truncated glyph table, or any glyph whose 32 bytes do not lie in the file, is =LF_ERROR_INVALID_DATA= at load.  DFU reads short glyph data silently and then indexes past it when drawing.
+- No file-name check (DFU requires =FONT000*.FNT=).
+
+* Provenance
+
+Ported from Daggerfall Unity =Assets/Scripts/API/FntFile.cs= (MIT, Copyright (C) 2009-2023 Daggerfall Workshop); the ASCII mapping note comes from the Daggerfall Online JS port =fntFile.js= (MIT).  Source: =src/formats/lf-fnt-file.{h,c}=; tests: =/formats/fnt/*=.

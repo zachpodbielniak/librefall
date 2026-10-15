@@ -1,0 +1,408 @@
+/*
+ * main.c - librefall entry point
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Startup order:
+ *   1. command line parsed; informational flags exit early
+ *   2. YAML configuration
+ *   3. C configuration (compiled with crispy, may connect hooks)
+ *   4. command line overrides
+ *   5. Daggerfall data directory resolved (LIBREFALL_ARENA2 wins)
+ *   6. engine start
+ */
+
+#include "librefall.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+/* exit codes */
+#define LF_EXIT_OK          (0)
+#define LF_EXIT_USAGE       (1)
+#define LF_EXIT_NO_DATA     (2)
+#define LF_EXIT_CONFIG      (3)
+
+static gchar     *opt_config = NULL;
+static gchar     *opt_c_config = NULL;
+static gboolean   opt_no_c_config = FALSE;
+static gboolean   opt_no_yaml_config = FALSE;
+static gboolean   opt_recompile = FALSE;
+static gboolean   opt_generate_yaml = FALSE;
+static gboolean   opt_generate_c = FALSE;
+static gboolean   opt_generate_reference = FALSE;
+static gchar     *opt_arena2 = NULL;
+static gboolean   opt_list_installs = FALSE;
+static gchar     *opt_camera = NULL;
+static gchar     *opt_location = NULL;
+static gchar     *opt_region = NULL;
+static gchar    **opt_set = NULL;
+static gboolean   opt_verbose = FALSE;
+static gboolean   opt_version = FALSE;
+static gboolean   opt_license = FALSE;
+
+static GOptionEntry entries[] = {
+	{ "config", 'c', 0, G_OPTION_ARG_FILENAME, &opt_config,
+	  "Use this YAML configuration file", "FILE" },
+	{ "c-config", 0, 0, G_OPTION_ARG_FILENAME, &opt_c_config,
+	  "Use this C configuration source", "FILE" },
+	{ "no-c-config", 0, 0, G_OPTION_ARG_NONE, &opt_no_c_config,
+	  "Skip the C configuration", NULL },
+	{ "no-yaml-config", 0, 0, G_OPTION_ARG_NONE, &opt_no_yaml_config,
+	  "Skip the YAML configuration (built-in defaults only)", NULL },
+	{ "recompile", 0, 0, G_OPTION_ARG_NONE, &opt_recompile,
+	  "Force-compile the C configuration and exit", NULL },
+	{ "generate-yaml-config", 0, 0, G_OPTION_ARG_NONE, &opt_generate_yaml,
+	  "Print the default YAML configuration and exit", NULL },
+	{ "generate-c-config", 0, 0, G_OPTION_ARG_NONE, &opt_generate_c,
+	  "Print the C configuration template and exit", NULL },
+	{ "generate-config-reference", 0, 0, G_OPTION_ARG_NONE, &opt_generate_reference,
+	  "Print the option reference as org-mode and exit", NULL },
+	{ "arena2", 'a', 0, G_OPTION_ARG_FILENAME, &opt_arena2,
+	  "Daggerfall install root, DAGGER or ARENA2 directory", "DIR" },
+	{ "list-installs", 0, 0, G_OPTION_ARG_NONE, &opt_list_installs,
+	  "List every Daggerfall install found and exit", NULL },
+	{ "camera", 0, 0, G_OPTION_ARG_STRING, &opt_camera,
+	  "Start camera: free, first-person (first), third-person (third)", "MODE" },
+	{ "location", 'l', 0, G_OPTION_ARG_STRING, &opt_location,
+	  "Start at this location", "NAME" },
+	{ "region", 'r', 0, G_OPTION_ARG_STRING, &opt_region,
+	  "Region of the start location (disambiguation)", "NAME" },
+	{ "set", 's', 0, G_OPTION_ARG_STRING_ARRAY, &opt_set,
+	  "Override an option, e.g. -s video.fov=75 (repeatable)", "KEY=VALUE" },
+	{ "verbose", 'v', 0, G_OPTION_ARG_NONE, &opt_verbose,
+	  "Print debug messages", NULL },
+	{ "version", 'V', 0, G_OPTION_ARG_NONE, &opt_version,
+	  "Print version and exit", NULL },
+	{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license,
+	  "Print license information and exit", NULL },
+	{ NULL }
+};
+
+static const gchar license_text[] =
+	"librefall - a native GLib/GObject Daggerfall engine\n"
+	"Copyright (C) 2026 Zach Podbielniak\n"
+	"\n"
+	"This program is free software: you can redistribute it and/or modify\n"
+	"it under the terms of the GNU Affero General Public License as published\n"
+	"by the Free Software Foundation, either version 3 of the License, or\n"
+	"(at your option) any later version.\n"
+	"\n"
+	"This program is distributed in the hope that it will be useful,\n"
+	"but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
+	"MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n"
+	"GNU Affero General Public License for more details.\n"
+	"\n"
+	"You should have received a copy of the GNU Affero General Public License\n"
+	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n"
+	"\n"
+	"Portions are ported from Daggerfall Unity (MIT, Daggerfall Workshop) and\n"
+	"Daggerfall Online (MIT); see docs/licenses.org.  The Elder Scrolls II:\n"
+	"Daggerfall game data is not included and is read from your own install.\n";
+
+static const gchar help_description[] =
+	"Configuration precedence (lowest to highest):\n"
+	"  built-in defaults < config.yaml < config.c < command line\n"
+	"\n"
+	"Daggerfall data directory precedence:\n"
+	"  $" LF_INSTALL_ENV " > --arena2 > config.c > arena2.path > autodetect\n"
+	"  (Steam, Flatpak Steam, Heroic/GOG, Wine/Bottles/Lutris, Daggerfall Unity,\n"
+	"   arena2.search-paths, standard directories)\n"
+	"\n"
+	"Files:\n"
+	"  ~/.config/librefall/config.yaml   YAML configuration\n"
+	"  ~/.config/librefall/config.c      C configuration (hooks, scripting)\n"
+	"  ~/.cache/librefall/config/        compiled C configuration cache\n"
+	"\n"
+	"Examples:\n"
+	"  librefall --list-installs\n"
+	"  " LF_INSTALL_ENV "=~/games/DAGGER/ARENA2 librefall\n"
+	"  librefall --arena2 ~/GOG\\ Games/Daggerfall --camera third\n"
+	"  librefall --location \"Daggerfall\" -s video.fov=75 -s world.time-scale=24\n"
+	"  librefall --generate-yaml-config > ~/.config/librefall/config.yaml\n"
+	"  librefall --generate-c-config > ~/.config/librefall/config.c\n"
+	"  librefall --recompile\n";
+
+/*
+ * apply_c_config:
+ * Compiles and runs config.c.  A failing C configuration is reported and
+ * skipped (the YAML configuration stays in effect) unless it was named
+ * explicitly with --c-config or --recompile was requested, in which
+ * case the failure is fatal.
+ */
+static gboolean
+apply_c_config(
+	LfConfig   *config,
+	LfHookBus  *hooks,
+	gboolean   *out_fatal
+){
+	g_autoptr(LfConfigCompiler) compiler = NULL;
+	g_autofree gchar *source = NULL;
+	g_autofree gchar *so_path = NULL;
+	g_autoptr(GError) error = NULL;
+	gboolean explicit_request;
+
+	*out_fatal = FALSE;
+	explicit_request = opt_c_config != NULL || opt_recompile;
+
+	source = lf_config_compiler_find_source(opt_c_config);
+	if (source == NULL) {
+		if (opt_c_config != NULL) {
+			g_printerr("librefall: C configuration '%s' not found\n", opt_c_config);
+			*out_fatal = TRUE;
+			return FALSE;
+		}
+		if (opt_recompile) {
+			g_printerr("librefall: no C configuration to compile\n");
+			*out_fatal = TRUE;
+			return FALSE;
+		}
+		return TRUE;
+	}
+
+	compiler = lf_config_compiler_new(&error);
+	if (compiler == NULL)
+		goto failed;
+
+	so_path = lf_config_compiler_compile(compiler, source, opt_recompile, &error);
+	if (so_path == NULL)
+		goto failed;
+
+	if (opt_recompile) {
+		g_print("compiled %s -> %s\n", source, so_path);
+		return TRUE;
+	}
+
+	if (!lf_config_compiler_load(compiler, so_path, config, hooks, &error))
+		goto failed;
+
+	g_debug("C configuration applied from %s", source);
+	return TRUE;
+
+failed:
+	g_printerr("librefall: C configuration %s: %s\n", source, error->message);
+	if (explicit_request)
+		*out_fatal = TRUE;
+	else
+		g_printerr("librefall: continuing with the YAML configuration only\n");
+	return FALSE;
+}
+
+/* applies --camera, --location, --region and --set */
+static gboolean
+apply_cli_overrides(LfConfig *config)
+{
+	guint i;
+
+	if (opt_camera != NULL) {
+		gint mode;
+
+		if (!lf_enum_from_nick(LF_TYPE_CAMERA_MODE, opt_camera, &mode)) {
+			g_printerr("librefall: unknown camera mode '%s' "
+			           "(free, first-person, third-person)\n", opt_camera);
+			return FALSE;
+		}
+		lf_config_set_camera_mode(config, (LfCameraMode)mode);
+	}
+
+	if (opt_location != NULL)
+		lf_config_set_start_location(config, opt_location);
+	if (opt_region != NULL)
+		g_object_set(config, "world-start-region", opt_region, NULL);
+
+	for (i = 0; opt_set != NULL && opt_set[i] != NULL; i++) {
+		g_auto(GStrv) kv = NULL;
+		g_autoptr(GError) error = NULL;
+
+		kv = g_strsplit(opt_set[i], "=", 2);
+		if (kv[0] == NULL || kv[1] == NULL) {
+			g_printerr("librefall: --set expects KEY=VALUE, got '%s'\n", opt_set[i]);
+			return FALSE;
+		}
+		if (!lf_config_set_from_string(config, g_strstrip(kv[0]), g_strstrip(kv[1]), &error)) {
+			g_printerr("librefall: --set %s: %s\n", opt_set[i], error->message);
+			return FALSE;
+		}
+	}
+
+	return TRUE;
+}
+
+static void
+print_installs(LfInstallLocator *locator)
+{
+	g_autoptr(GPtrArray) installs = NULL;
+	guint i;
+
+	installs = lf_install_locator_scan(locator);
+	if (installs->len == 0) {
+		g_print("No Daggerfall installation found.\n");
+		return;
+	}
+
+	for (i = 0; i < installs->len; i++) {
+		g_autofree gchar *line = NULL;
+
+		line = lf_install_describe((LfInstall *)g_ptr_array_index(installs, i));
+		g_print("%s\n", line);
+	}
+}
+
+gint
+main(
+	gint    argc,
+	gchar **argv
+){
+	g_autoptr(GOptionContext) context = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfInstallLocator) locator = NULL;
+	g_autoptr(LfInstall) install = NULL;
+	g_autoptr(LfHookEvent) mounted = NULL;
+	g_autofree gchar *yaml_path = NULL;
+	g_autofree gchar *yaml_arena2 = NULL;
+	LfConfig *config;
+	LfHookBus *hooks;
+	gboolean fatal;
+	gint status;
+
+	/* --- 1. command line --- */
+	context = g_option_context_new("- run The Elder Scrolls II: Daggerfall on libregnum");
+	g_option_context_set_summary(context,
+		"A native GLib/GObject Daggerfall engine with mods (Lua, Python,\n"
+		"PyGObject, Gjs, crispy C), third-person play and MMO features.");
+	g_option_context_set_description(context, help_description);
+	g_option_context_add_main_entries(context, entries, NULL);
+
+	if (!g_option_context_parse(context, &argc, &argv, &error)) {
+		g_printerr("librefall: %s\n", error->message);
+		return LF_EXIT_USAGE;
+	}
+
+	if (opt_verbose)
+		g_setenv("G_MESSAGES_DEBUG", "all", TRUE);
+
+	if (opt_version) {
+		g_print("librefall %s\n", lf_get_version());
+		return LF_EXIT_OK;
+	}
+	if (opt_license) {
+		g_print("%s", license_text);
+		return LF_EXIT_OK;
+	}
+	if (opt_generate_yaml) {
+		g_autoptr(LfConfig) defaults = NULL;
+		g_autofree gchar *yaml = NULL;
+
+		defaults = lf_config_new();
+		yaml = lf_config_to_yaml(defaults);
+		g_print("%s", yaml);
+		return LF_EXIT_OK;
+	}
+	if (opt_generate_c) {
+		g_print("%s", lf_config_get_default_c_source());
+		return LF_EXIT_OK;
+	}
+	if (opt_generate_reference) {
+		g_autofree gchar *org = NULL;
+
+		org = lf_config_to_org_reference();
+		g_print("%s", org);
+		return LF_EXIT_OK;
+	}
+
+	config = lf_config_get_default();
+	hooks = lf_hook_bus_get_default();
+
+	/* --- 2. YAML configuration --- */
+	if (!opt_no_yaml_config) {
+		yaml_path = lf_config_find_yaml(opt_config);
+		if (yaml_path == NULL && opt_config != NULL) {
+			g_printerr("librefall: configuration '%s' not found\n", opt_config);
+			return LF_EXIT_CONFIG;
+		}
+		if (yaml_path != NULL) {
+			if (!lf_config_load_yaml_file(config, yaml_path, &error)) {
+				g_printerr("librefall: %s\n", error->message);
+				return LF_EXIT_CONFIG;
+			}
+			g_debug("YAML configuration loaded from %s", yaml_path);
+		}
+	}
+	yaml_arena2 = g_strdup(lf_config_get_arena2_path(config));
+
+	/* --- 3. C configuration --- */
+	if (!opt_no_c_config || opt_recompile) {
+		apply_c_config(config, hooks, &fatal);
+		if (fatal)
+			return LF_EXIT_CONFIG;
+		if (opt_recompile)
+			return LF_EXIT_OK;
+	}
+
+	/* --- 4. command line overrides --- */
+	if (!apply_cli_overrides(config))
+		return LF_EXIT_USAGE;
+
+	lf_hook_bus_emit_simple(hooks, LF_HOOK_CONFIG_LOADED);
+
+	/* --- 5. Daggerfall data --- */
+	locator = lf_install_locator_new();
+	{
+		gboolean autodetect;
+		g_auto(GStrv) search_paths = NULL;
+
+		g_object_get(config,
+		             "arena2-autodetect", &autodetect,
+		             "arena2-search-paths", &search_paths,
+		             NULL);
+		lf_install_locator_set_autodetect(locator, autodetect);
+		lf_install_locator_set_search_paths(locator, (const gchar * const *)search_paths);
+	}
+	lf_install_locator_set_explicit(locator, LF_INSTALL_SOURCE_CLI, opt_arena2);
+	lf_install_locator_set_explicit(locator, LF_INSTALL_SOURCE_YAML_CONFIG, yaml_arena2);
+
+	/* the C configuration set the path when it differs from the YAML's */
+	if (g_strcmp0(yaml_arena2, lf_config_get_arena2_path(config)) != 0) {
+		lf_install_locator_set_explicit(locator, LF_INSTALL_SOURCE_C_CONFIG,
+		                                lf_config_get_arena2_path(config));
+	}
+
+	if (opt_list_installs) {
+		print_installs(locator);
+		return LF_EXIT_OK;
+	}
+
+	install = lf_install_locator_resolve(locator, &error);
+	if (install == NULL) {
+		g_printerr("librefall: %s\n", error->message);
+		return LF_EXIT_NO_DATA;
+	}
+
+	mounted = lf_hook_event_new(LF_HOOK_ARENA2_MOUNTED);
+	lf_hook_event_set_string(mounted, "path", lf_install_get_arena2_path(install));
+	lf_hook_event_set_string(mounted, "source",
+		lf_enum_to_nick(LF_TYPE_INSTALL_SOURCE, (gint)lf_install_get_source(install)));
+	lf_hook_bus_emit(hooks, mounted);
+
+	/* --- 6. engine --- */
+	lf_hook_bus_emit_simple(hooks, LF_HOOK_STARTUP);
+
+	g_print("Daggerfall data: %s (%s)\n",
+	        lf_install_get_arena2_path(install),
+	        lf_enum_to_nick(LF_TYPE_INSTALL_SOURCE, (gint)lf_install_get_source(install)));
+	g_print("The world viewer is not built yet (milestone 1, phases 2-6).\n");
+	status = LF_EXIT_OK;
+
+	lf_hook_bus_emit_simple(hooks, LF_HOOK_SHUTDOWN);
+
+	g_free(opt_config);
+	g_free(opt_c_config);
+	g_free(opt_arena2);
+	g_free(opt_camera);
+	g_free(opt_location);
+	g_free(opt_region);
+	g_strfreev(opt_set);
+
+	return status;
+}

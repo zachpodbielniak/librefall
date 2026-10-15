@@ -1,0 +1,72 @@
+#+title: YAML configuration
+#+description: config.yaml search paths, sections, validation and precedence
+#+authors: Zach Podbielniak
+#+categories: librefall configuration
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Where librefall looks
+
+First existing file wins:
+
+1. =--config FILE= (missing file is an error)
+2. =$XDG_CONFIG_HOME/librefall/config.yaml=
+3. =SYSCONFDIR/librefall/config.yaml=
+4. =DATADIR/librefall/config.yaml=
+5. =data/config.yaml= in the source tree (development builds only)
+
+=--no-yaml-config= skips YAML entirely.  Start from the generated defaults:
+
+#+begin_src bash
+librefall --generate-yaml-config > ~/.config/librefall/config.yaml
+#+end_src
+
+* Precedence
+
+built-in defaults < config.yaml < config.c < command line (=--camera=, =--location=, =--region=, =--set key=value=).
+
+The Daggerfall data path is the exception; see [[file:../installation/discovery.org][installation/discovery.org]].
+
+* Sections
+
+| Section     | Kind                     | Contents                                                     |
+|-------------+--------------------------+--------------------------------------------------------------|
+| =arena2:=   | options                  | data path, autodetection, extra search paths                 |
+| =video:=    | options                  | window size, fullscreen, vsync, fps cap, field of view       |
+| =camera:=   | options                  | start mode, third-person distance and shoulder, mouse        |
+| =world:=    | options                  | start location/region, view distance, time scale             |
+| =audio:=    | options                  | volumes                                                      |
+| =mods:=     | options                  | enable, extra search paths, disabled ids                     |
+| =input:=    | action → key or [keys]   | key bindings; =~= unbinds                                    |
+| =features:= | id → bool or mapping     | optional features, options interpreted by each feature       |
+
+Every option with its type, default and range: [[file:reference.org][reference.org]].
+
+#+begin_src yaml
+arena2:
+  path: ~/games/DAGGER        # install root, DAGGER or ARENA2
+camera:
+  mode: third-person
+  distance: 5
+input:
+  jump: [Space, J]
+  automap: ~
+features:
+  quick-loot: true
+  travel-options:
+    enabled: true
+    max-speed: 60
+#+end_src
+
+* Validation rules
+
+- The whole file is parsed and validated before anything is applied; any error leaves the configuration unchanged and names the offending key (=video.width: expected an integer in [320, 16384], got 'wide'=).
+- Values are never clamped: out-of-range numbers, unknown enum values, lists where a scalar is expected and mappings where a value is expected are errors.
+- Unknown keys and sections in the core schema produce a warning and are ignored, so an older binary still starts with a newer file.
+- Absent keys keep their current value; =null= clears string options.
+- Feature options are kept as text and validated by the owning feature.
+
+* Changing the schema
+
+Options are the GObject properties of =LfConfig= (=src/config/lf-config.c=).  A property named =section-key= is the YAML key =section.key=.  After adding one run =make regen=; =test-config= fails if =data/default-config.yaml= no longer matches the schema.

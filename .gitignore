@@ -1,0 +1,27 @@
+# build outputs
+/build/
+/build-*/
+*.o
+*.d
+*.so
+*.so.*
+*.a
+*.gir
+*.typelib
+
+# generated sources
+/src/lf-version.h
+/librefall-1.pc
+
+# local developer config (never commit personal configs)
+/data/config.c
+/data/config.yaml
+
+# worktrees
+/trees/
+
+# editor droppings
+*~
+\#*\#
+.#*
+/compile_commands.json

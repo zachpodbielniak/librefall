@@ -1,0 +1,9 @@
+#+title: Assets
+#+description: Virtual filesystem, asset caches, texture overrides and model batching
+#+authors: Zach Podbielniak
+#+categories: librefall assets
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+- [[file:overview.org][overview.org]]: LfVfs layering, LfAssets caches and override order, LfModelBatch

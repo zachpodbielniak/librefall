@@ -1,0 +1,70 @@
+#+title: C configuration
+#+description: config.c: compiled, cached, hook-registering configuration
+#+authors: Zach Podbielniak
+#+categories: librefall configuration
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* What it is
+
+=config.c= is plain C compiled at startup with gcc through crispy and loaded with GModule, the same model as gst and gowl.  It runs after the YAML file and before command line options, and can do anything the library can: set options, rebind keys, toggle features, and attach handlers to any hook point.
+
+It is trusted code running inside the game.  Never load a configuration you did not write or review.
+
+* Search order
+
+1. =--c-config FILE= (missing file is an error)
+2. =$XDG_CONFIG_HOME/librefall/config.c=
+3. =SYSCONFDIR/librefall/config.c=
+4. =DATADIR/librefall/config.c=
+5. =data/config.c= in the source tree (development builds only)
+
+=--no-c-config= skips it.  Start from the template:
+
+#+begin_src bash
+librefall --generate-c-config > ~/.config/librefall/config.c
+#+end_src
+
+=data/example-config.c= demonstrates every hook reduction.
+
+* Entry point
+
+#+begin_src c
+#include <librefall/librefall.h>
+
+G_MODULE_EXPORT gboolean
+lf_config_init(
+	LfConfig  *config,
+	LfHookBus *hooks
+){
+	lf_config_set_camera_mode(config, LF_CAMERA_MODE_THIRD_PERSON);
+	g_object_set(config, "camera-distance", 5.0, NULL);
+	lf_hook_bus_connect(hooks, LF_HOOK_LOCATION_ENTER, on_location_enter,
+	                    NULL, NULL, LF_HOOK_PRIORITY_DEFAULT);
+	return TRUE;
+}
+#+end_src
+
+Options use the YAML names as GObject properties (=camera.distance= is ="camera-distance"=), or =lf_config_set_from_string(config, "camera.distance", "5", &error)=.
+
+* Lifecycle
+
+1. *Compile*: the source, its =CRISPY_PARAMS= and the gcc version are hashed (SHA256).  A cache hit in =$XDG_CACHE_HOME/librefall/config/= skips gcc.  =--recompile= forces a build and exits.
+2. *Resolve*: the shared object must export =lf_config_init=; otherwise it is closed and nothing ran.
+3. *Apply*: the object is made resident (never unloaded), the configuration is snapshotted, and =lf_config_init= runs with the hook bus's default owner set to ="c-config"=.
+4. *Rollback*: if =lf_config_init= returns =FALSE= every option, binding and feature setting is restored and every =c-config= handler is removed.
+
+A failing configuration found by search is reported and skipped (YAML stays in effect).  One named with =--c-config=, or a failure during =--recompile=, is fatal (exit 3).
+
+* Extra compiler flags
+
+#+begin_src c
+#define CRISPY_PARAMS "$(pkg-config --cflags --libs json-glib-1.0) -DMY_FLAG"
+#+end_src
+
+The value is shell-expanded, so command substitution works.
+
+* Include paths
+
+Installed builds use =pkg-config --cflags librefall-1=.  Development builds use =build/include/librefall= (a symlink to =src/=) plus the libregnum headers in =deps/=.

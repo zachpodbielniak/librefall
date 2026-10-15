@@ -1,0 +1,59 @@
+#+title: Roadmap
+#+description: librefall milestones, phases and the DFO-inspired feature backlog
+#+authors: Zach Podbielniak
+#+categories: librefall roadmap
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Milestone 1: asset layer and world viewer
+
+| Phase | Scope                                                                                                          | Status  |
+|-------+----------------------------------------------------------------------------------------------------------------+---------|
+|     1 | Build system, LfConfig (YAML), LfConfigCompiler (C config), LfHookBus, install discovery, CLI, docs, tests      | done    |
+|     2 | Format readers + =lf-dump=: BSA, palette, TEXTURE, IMG, CIF/RCI, ARCH3D, BLOCKS (RMB/RDB/RDI), MAPS, PAK, WOODS, SKY, SND, FNT, TEXT.RSC, FLATS.CFG | done |
+|     3 | Upstream libregnum billboard batch; LfVfs, LfAssets (texture overrides, hooks), LfModelBatch, DFU transforms, climate swaps | done |
+|     4 | Location (RMB), dungeon (RDB) and interior builders; =--location= / =--dungeon= viewer with free camera         | next    |
+|     5 | Upstream terrain streaming + sky; WOODS heightmap, streaming world, day/night, climate textures               | planned |
+|     6 | =LfGame= states, camera rig (free/first/third), input from YAML, mod host + script API + example mods        | planned |
+
+* Upstream libregnum/graylib work
+
+1. Dropped: graylib indexed images and textured custom meshes turned out unnecessary (palette expansion happens in =LfIndexedImage=; =LrgStaticBatch= already takes texcoords).
+2. libregnum: =LrgBillboardBatch= for flats (NPCs, trees, monsters) - done (uncommitted in =deps/libregnum=).
+3. libregnum: =LrgTerrain= chunked heightfield streaming with floating origin.
+4. libregnum: =LrgSkyDome= and a forward point-light shader for dungeon torches.
+5. Later: =LrgCollisionMesh= (triangle BVH, capsule move-and-slide); =LrgMidiSynth= on a vendored, unmodified single-header synth for HMI/MIDI.BSA music.
+
+* After milestone 1
+
+** Gameplay core
+- Collision and the player controller; doors, interiors, dungeon transitions.
+- Animated NPC/enemy flats, sounds (DAGGER.SND) and music.
+- Classic UI built from IMG/CIF/FNT; HUD, inventory, travel map, automap.
+- Entities, stats, items, spells (port of DFU =FormulaHelper=), factions, guilds.
+- Saves: native (=LrgSaveable=) and classic import.
+- Dialogue (TalkManager) and quests (QuestMachine); data source to decide: classic QBN/QRC from ARENA2 versus DFU text quests.
+
+** Daggerfall Online inspired features (each an =LfFeature= under =features:=)
+- Real-time travel: walk or ride trips at up to 60x time, interrupted by encounters, low health or nearby locations; "follow road" autopilot over a road network (Travel Options + Basic Roads, MIT).
+- Carriage drivers at city gates selling fare-based fast travel (re-derived; the DFO port is not licensable).
+- Portal stone: single-use portal anywhere on the map that party members can follow.
+- Travel view: lifted camera over the streamed world with click-to-route along roads.
+- Party travel: travel to the leader, or ready up and leave together.
+- Mounts, carts and wagons; later ships and sailing.
+- Quick-loot list at the crosshair and a loot banner.
+- Map waypoints (personal, party, guild) shared over chat channels.
+- Quest guidance markers; held map; 3D dungeon map; hotbar and status bar.
+- Loot rarity, salvage, gem sockets; housing and decoration.
+- Third-person body: 8-direction player billboard first, a 3D body system later.
+
+** MMO on libregnum =src/mmo=
+- =librefall-server=: authoritative zone workers sharded by map pixel/location, DTLS transport, interest-managed replication, Postgres persistence.
+- Shared world clock, parties, guilds, chat with channels and item links, trading and a player market, server-judged combat (duels, PvP zone, world bosses).
+- Client prediction depends on libregnum's roadmap item.
+
+** Tooling ideas
+- MCP server (mcp-glib) to inspect and drive a running game from an agent.
+- cmacs integration (D-Bus or MCP) for a live hook/config REPL inside Emacs.
+- =lf-dump= growing into mod tooling: round-trip blocks and locations to YAML (an RMB/RDB editor without Unity).

@@ -1,0 +1,73 @@
+#+title: Mods
+#+description: Mod layout, manifests, load order, scripting backends and asset overrides
+#+authors: Zach Podbielniak
+#+categories: librefall mods
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+Status: design, implemented in milestone 1 phase 6.  The hook bus mods use is already available (see [[file:../hooks/overview.org][hooks/overview.org]]).
+
+* Design principles
+
+- Reuse libregnum: =LrgModManager= for discovery, manifests and dependency order; =LrgScriptingManager= for language backends.  No parallel mod format.
+- Mods change behaviour only through hooks, the script API and the typelib, never by patching engine code.
+- Everything a mod registers is owned by its id, so unloading or failing a mod removes it cleanly.
+
+* Layout
+
+#+begin_example
+~/.local/share/librefall/mods/
+  my-mod/
+    mod.yaml          manifest (libregnum LrgModManifest)
+    main.lua          entry point (any available backend)
+    data/             files layered over ARENA2 in the VFS
+      textures/TEXTURE.210/3-0.png
+      models/456.gltf
+      blocks/GEMSAA01.RMB.yaml
+#+end_example
+
+Search order: =$XDG_DATA_HOME/librefall/mods=, then =mods.search-paths=.  =mods.disabled= lists ids never loaded.
+
+* Manifest
+
+#+begin_src yaml
+id: my-mod
+name: My Mod
+version: 1.0.0
+type: script
+entry_point: main.lua
+dependencies: []
+load_after: [other-mod]
+data_path: data
+#+end_src
+
+* Scripting backends
+
+| Backend   | Extension | Engine access                                                                 |
+|-----------+-----------+-------------------------------------------------------------------------------|
+| Lua       | =.lua=    | =lf.*= host functions                                                         |
+| Python    | =.py=     | =lf.*= host functions                                                         |
+| PyGObject | =.py=     | full =Librefall-1= and =Libregnum-1= typelibs plus =lf.*=                     |
+| Gjs       | =.js=     | full typelibs plus =lf.*=                                                     |
+| crispy C  | =.c=      | the C API directly, compiled at load time and cached                          |
+| Native    | =.so=     | the C API directly                                                            |
+
+Backends missing at build time are reported when a mod needs them, never silently skipped.
+
+* Script API (=lf.*=)
+
+| Function                        | Purpose                                         |
+|---------------------------------+-------------------------------------------------|
+| =lf.on(hook, fn, priority)=     | connect a handler; returns an id                |
+| =lf.off(id)=                    | disconnect                                      |
+| =lf.log(message)=               | log under the mod's id                          |
+| =lf.config_get(key)= / =_set=   | read or set an option by YAML key               |
+| =lf.teleport(location)=         | move the player                                 |
+| =lf.location_info()=            | current location, region, map pixel             |
+| =lf.spawn_flat(archive, record, x, y, z)= | place a billboard                     |
+| =lf.set_camera_mode(mode)=      | switch camera                                   |
+
+* Asset overrides
+
+Files under a mod's =data/= are mounted into the virtual filesystem above ARENA2, in load order (later mods win).  The =asset-*= transform hooks run afterwards, so code can still adjust a replaced asset.

@@ -1,0 +1,9 @@
+#+title: Features
+#+description: Optional gameplay features toggled under features: in config.yaml
+#+authors: Zach Podbielniak
+#+categories: librefall features
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+Each feature gets a page describing behaviour, options and hooks used.  The backlog is in [[file:../roadmap.org][roadmap.org]].

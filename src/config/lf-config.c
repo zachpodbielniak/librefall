@@ -1,0 +1,1657 @@
+/*
+ * lf-config.c - librefall configuration (YAML schema + values)
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * The property table below is the configuration schema.  Values are
+ * stored as one GValue per property; YAML loading stages every parsed
+ * value, validates all of them, and only then applies them so a bad
+ * file never leaves a half-applied configuration behind.
+ */
+
+#include "librefall.h"
+
+#include <yaml-glib.h>
+#include <math.h>
+#include <string.h>
+
+/* sections whose keys are GObject properties, in output order */
+static const gchar * const property_sections[] = {
+	"arena2", "video", "camera", "world", "audio", "mods", NULL
+};
+
+enum {
+	PROP_0,
+
+	/* arena2: */
+	PROP_ARENA2_PATH,
+	PROP_ARENA2_AUTODETECT,
+	PROP_ARENA2_SEARCH_PATHS,
+
+	/* video: */
+	PROP_VIDEO_WIDTH,
+	PROP_VIDEO_HEIGHT,
+	PROP_VIDEO_FULLSCREEN,
+	PROP_VIDEO_VSYNC,
+	PROP_VIDEO_TARGET_FPS,
+	PROP_VIDEO_FOV,
+
+	/* camera: */
+	PROP_CAMERA_MODE,
+	PROP_CAMERA_DISTANCE,
+	PROP_CAMERA_SHOULDER_OFFSET,
+	PROP_CAMERA_MOUSE_SENSITIVITY,
+	PROP_CAMERA_INVERT_Y,
+
+	/* world: */
+	PROP_WORLD_START_LOCATION,
+	PROP_WORLD_START_REGION,
+	PROP_WORLD_VIEW_DISTANCE,
+	PROP_WORLD_TIME_SCALE,
+
+	/* audio: */
+	PROP_AUDIO_MASTER_VOLUME,
+	PROP_AUDIO_MUSIC_VOLUME,
+	PROP_AUDIO_SFX_VOLUME,
+
+	/* mods: */
+	PROP_MODS_ENABLED,
+	PROP_MODS_SEARCH_PATHS,
+	PROP_MODS_DISABLED,
+
+	N_PROPS
+};
+
+static GParamSpec *properties[N_PROPS];
+
+/* default input bindings: action, then up to three key names */
+typedef struct {
+	const gchar *action;
+	const gchar *keys[4];
+} DefaultBinding;
+
+static const DefaultBinding default_bindings[] = {
+	{ "move-forward",       { "W", "Up", NULL } },
+	{ "move-backward",      { "S", "Down", NULL } },
+	{ "strafe-left",        { "A", NULL } },
+	{ "strafe-right",       { "D", NULL } },
+	{ "turn-left",          { "Left", NULL } },
+	{ "turn-right",         { "Right", NULL } },
+	{ "jump",               { "Space", NULL } },
+	{ "crouch",             { "C", NULL } },
+	{ "run",                { "LeftShift", NULL } },
+	{ "activate",           { "E", NULL } },
+	{ "toggle-camera",      { "F5", NULL } },
+	{ "toggle-free-camera", { "F6", NULL } },
+	{ "travel-map",         { "V", NULL } },
+	{ "automap",            { "M", NULL } },
+	{ "screenshot",         { "F12", NULL } },
+	{ "pause",              { "Escape", NULL } }
+};
+
+/* per-feature YAML section: tri-state enabled flag plus raw options */
+typedef struct {
+	gint        enabled;   /* -1 unset, 0 off, 1 on */
+	GHashTable *options;   /* gchar* -> gchar* */
+} FeatureEntry;
+
+struct _LfConfig {
+	GObject     parent_instance;
+
+	GValue      values[N_PROPS];
+	GHashTable *bindings;   /* gchar* action -> GStrv keys */
+	GHashTable *features;   /* gchar* id -> FeatureEntry* */
+};
+
+G_DEFINE_FINAL_TYPE(LfConfig, lf_config, G_TYPE_OBJECT)
+
+/* --- small helpers --- */
+
+static FeatureEntry *
+feature_entry_new(void)
+{
+	FeatureEntry *entry;
+
+	entry = g_new0(FeatureEntry, 1);
+	entry->enabled = -1;
+	entry->options = g_hash_table_new_full(g_str_hash, g_str_equal,
+	                                       g_free, g_free);
+	return entry;
+}
+
+static void
+feature_entry_free(gpointer data)
+{
+	FeatureEntry *entry;
+
+	entry = (FeatureEntry *)data;
+	g_hash_table_unref(entry->options);
+	g_free(entry);
+}
+
+static GHashTable *
+new_bindings_table(void)
+{
+	return g_hash_table_new_full(g_str_hash, g_str_equal,
+	                             g_free, (GDestroyNotify)g_strfreev);
+}
+
+static GHashTable *
+new_features_table(void)
+{
+	return g_hash_table_new_full(g_str_hash, g_str_equal,
+	                             g_free, feature_entry_free);
+}
+
+/*
+ * yaml_path_for_pspec:
+ * "camera-mode" -> "camera.mode": the first dash separates the section.
+ */
+static gchar *
+yaml_path_for_pspec(GParamSpec *pspec)
+{
+	const gchar *name;
+	const gchar *dash;
+
+	name = g_param_spec_get_name(pspec);
+	dash = strchr(name, '-');
+	if (dash == NULL)
+		return g_strdup(name);
+
+	return g_strdup_printf("%.*s.%s", (gint)(dash - name), name, dash + 1);
+}
+
+/* "camera.mode" -> pspec, or NULL */
+static GParamSpec *
+pspec_for_yaml_path(const gchar *path)
+{
+	g_autofree gchar *name = NULL;
+	gchar *dot;
+	guint i;
+
+	if (path == NULL)
+		return NULL;
+
+	name = g_strdup(path);
+	dot = strchr(name, '.');
+	if (dot == NULL)
+		return NULL;
+	*dot = '-';
+
+	for (i = 1; i < N_PROPS; i++) {
+		if (strcmp(g_param_spec_get_name(properties[i]), name) == 0)
+			return properties[i];
+	}
+	return NULL;
+}
+
+static guint
+prop_id_for_pspec(GParamSpec *pspec)
+{
+	guint i;
+
+	for (i = 1; i < N_PROPS; i++) {
+		if (properties[i] == pspec)
+			return i;
+	}
+	return 0;
+}
+
+/* --- string <-> value conversion (shared by YAML and --set) --- */
+
+static gboolean
+parse_boolean(
+	const gchar *text,
+	gboolean    *out
+){
+	if (g_ascii_strcasecmp(text, "true") == 0 ||
+	    g_ascii_strcasecmp(text, "yes") == 0 ||
+	    g_ascii_strcasecmp(text, "on") == 0) {
+		*out = TRUE;
+		return TRUE;
+	}
+	if (g_ascii_strcasecmp(text, "false") == 0 ||
+	    g_ascii_strcasecmp(text, "no") == 0 ||
+	    g_ascii_strcasecmp(text, "off") == 0) {
+		*out = FALSE;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+static gboolean
+is_null_text(const gchar *text)
+{
+	return text == NULL || strcmp(text, "~") == 0 ||
+	       g_ascii_strcasecmp(text, "null") == 0;
+}
+
+/*
+ * value_from_text:
+ * Converts one YAML scalar (or a comma-separated list for string list
+ * options) to a GValue of the pspec's type.  Initializes @out.  Rejects
+ * malformed and out-of-range input instead of clamping: a typo in a
+ * config file must be reported, not silently "fixed".
+ */
+static gboolean
+value_from_text(
+	GParamSpec   *pspec,
+	const gchar  *key,
+	const gchar  *text,
+	GValue       *out,
+	GError      **error
+){
+	GType type;
+
+	type = G_PARAM_SPEC_VALUE_TYPE(pspec);
+	g_value_init(out, type);
+
+	if (type == G_TYPE_STRING) {
+		g_value_set_string(out, is_null_text(text) ? NULL : text);
+		return TRUE;
+	}
+
+	if (text == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+		            "%s: a value is required", key);
+		return FALSE;
+	}
+
+	if (type == G_TYPE_BOOLEAN) {
+		gboolean b;
+
+		if (!parse_boolean(text, &b)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+			            "%s: expected true or false, got '%s'", key, text);
+			return FALSE;
+		}
+		g_value_set_boolean(out, b);
+		return TRUE;
+	}
+
+	if (type == G_TYPE_INT) {
+		GParamSpecInt *ispec;
+		gint64 v;
+		g_autoptr(GError) local = NULL;
+
+		ispec = G_PARAM_SPEC_INT(pspec);
+		if (!g_ascii_string_to_signed(text, 10, ispec->minimum,
+		                              ispec->maximum, &v, &local)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+			            "%s: expected an integer in [%d, %d], got '%s'",
+			            key, ispec->minimum, ispec->maximum, text);
+			return FALSE;
+		}
+		g_value_set_int(out, (gint)v);
+		return TRUE;
+	}
+
+	if (type == G_TYPE_DOUBLE) {
+		GParamSpecDouble *dspec;
+		gchar *end;
+		gdouble v;
+
+		dspec = G_PARAM_SPEC_DOUBLE(pspec);
+		v = g_ascii_strtod(text, &end);
+		if (end == text || *end != '\0' || !isfinite(v) ||
+		    v < dspec->minimum || v > dspec->maximum) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+			            "%s: expected a number in [%g, %g], got '%s'",
+			            key, dspec->minimum, dspec->maximum, text);
+			return FALSE;
+		}
+		g_value_set_double(out, v);
+		return TRUE;
+	}
+
+	if (G_TYPE_IS_ENUM(type)) {
+		gint v;
+
+		if (!lf_enum_from_nick(type, text, &v)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+			            "%s: unknown value '%s'", key, text);
+			return FALSE;
+		}
+		g_value_set_enum(out, v);
+		return TRUE;
+	}
+
+	if (type == G_TYPE_STRV) {
+		g_auto(GStrv) parts = NULL;
+		guint i;
+
+		parts = g_strsplit(text, ",", -1);
+		for (i = 0; parts[i] != NULL; i++)
+			g_strstrip(parts[i]);
+		g_value_take_boxed(out, g_steal_pointer(&parts));
+		return TRUE;
+	}
+
+	g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+	            "%s: unsupported option type %s", key, g_type_name(type));
+	return FALSE;
+}
+
+/*
+ * value_from_node:
+ * YAML-node flavour of value_from_text: mappings are rejected, null
+ * clears string options, and list options require a sequence of
+ * scalars.
+ */
+static gboolean
+value_from_node(
+	GParamSpec   *pspec,
+	const gchar  *key,
+	YamlNode     *node,
+	GValue       *out,
+	GError      **error
+){
+	GType type;
+	YamlNodeType kind;
+
+	type = G_PARAM_SPEC_VALUE_TYPE(pspec);
+	kind = yaml_node_get_node_type(node);
+
+	if (kind == YAML_NODE_MAPPING) {
+		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+		            "%s: expected a value, got a mapping", key);
+		return FALSE;
+	}
+
+	if (type == G_TYPE_STRV) {
+		YamlSequence *seq;
+		GPtrArray *items;
+		guint i;
+		guint n;
+
+		if (kind == YAML_NODE_NULL) {
+			g_value_init(out, G_TYPE_STRV);
+			return TRUE;
+		}
+		if (kind != YAML_NODE_SEQUENCE) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+			            "%s: expected a list", key);
+			return FALSE;
+		}
+
+		seq = yaml_node_get_sequence(node);
+		n = yaml_sequence_get_length(seq);
+		items = g_ptr_array_new_with_free_func(g_free);
+		for (i = 0; i < n; i++) {
+			YamlNode *element;
+
+			element = yaml_sequence_get_element(seq, i);
+			if (yaml_node_get_node_type(element) != YAML_NODE_SCALAR) {
+				g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+				            "%s[%u]: expected a string", key, i);
+				g_ptr_array_unref(items);
+				return FALSE;
+			}
+			g_ptr_array_add(items, g_strdup(yaml_node_get_scalar(element)));
+		}
+		g_ptr_array_add(items, NULL);
+		g_value_init(out, G_TYPE_STRV);
+		g_value_take_boxed(out, g_ptr_array_free(items, FALSE));
+		return TRUE;
+	}
+
+	if (kind == YAML_NODE_SEQUENCE) {
+		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+		            "%s: expected a single value, got a list", key);
+		return FALSE;
+	}
+
+	return value_from_text(pspec, key,
+	                       kind == YAML_NODE_NULL ? NULL : yaml_node_get_scalar(node),
+	                       out, error);
+}
+
+/* renders a value as a YAML scalar or flow sequence */
+static gchar *
+value_to_yaml(const GValue *value)
+{
+	GType type;
+
+	type = G_VALUE_TYPE(value);
+
+	if (type == G_TYPE_STRING) {
+		const gchar *s;
+		g_autofree gchar *escaped = NULL;
+
+		s = g_value_get_string(value);
+		if (s == NULL)
+			return g_strdup("null");
+		escaped = g_strescape(s, NULL);
+		return g_strdup_printf("\"%s\"", escaped);
+	}
+	if (type == G_TYPE_BOOLEAN)
+		return g_strdup(g_value_get_boolean(value) ? "true" : "false");
+	if (type == G_TYPE_INT)
+		return g_strdup_printf("%d", g_value_get_int(value));
+	if (type == G_TYPE_DOUBLE) {
+		gchar buf[G_ASCII_DTOSTR_BUF_SIZE];
+
+		return g_strdup(g_ascii_dtostr(buf, sizeof(buf), g_value_get_double(value)));
+	}
+	if (G_TYPE_IS_ENUM(type))
+		return g_strdup(lf_enum_to_nick(type, g_value_get_enum(value)));
+	if (type == G_TYPE_STRV) {
+		const gchar * const *strv;
+		GString *out;
+		guint i;
+
+		strv = (const gchar * const *)g_value_get_boxed(value);
+		out = g_string_new("[");
+		for (i = 0; strv != NULL && strv[i] != NULL; i++) {
+			g_autofree gchar *escaped = NULL;
+
+			escaped = g_strescape(strv[i], NULL);
+			g_string_append_printf(out, "%s\"%s\"", i > 0 ? ", " : "", escaped);
+		}
+		g_string_append_c(out, ']');
+		return g_string_free(out, FALSE);
+	}
+	return g_strdup("null");
+}
+
+/* --- GObject plumbing --- */
+
+static void
+lf_config_get_property(
+	GObject    *object,
+	guint       prop_id,
+	GValue     *value,
+	GParamSpec *pspec
+){
+	LfConfig *self;
+
+	self = LF_CONFIG(object);
+	if (prop_id == 0 || prop_id >= N_PROPS) {
+		G_OBJECT_WARN_INVALID_PROPERTY_ID(object, prop_id, pspec);
+		return;
+	}
+	g_value_copy(&self->values[prop_id], value);
+}
+
+static void
+lf_config_set_property(
+	GObject      *object,
+	guint         prop_id,
+	const GValue *value,
+	GParamSpec   *pspec
+){
+	LfConfig *self;
+
+	self = LF_CONFIG(object);
+	if (prop_id == 0 || prop_id >= N_PROPS) {
+		G_OBJECT_WARN_INVALID_PROPERTY_ID(object, prop_id, pspec);
+		return;
+	}
+
+	/* explicit notify only on change keeps "notify" meaningful for
+	 * live-reload consumers */
+	if (g_param_values_cmp(pspec, &self->values[prop_id], value) == 0)
+		return;
+
+	g_value_copy(value, &self->values[prop_id]);
+	g_object_notify_by_pspec(object, pspec);
+}
+
+static void
+lf_config_finalize(GObject *object)
+{
+	LfConfig *self;
+	guint i;
+
+	self = LF_CONFIG(object);
+	for (i = 1; i < N_PROPS; i++)
+		g_value_unset(&self->values[i]);
+	g_hash_table_unref(self->bindings);
+	g_hash_table_unref(self->features);
+
+	G_OBJECT_CLASS(lf_config_parent_class)->finalize(object);
+}
+
+#define RW_FLAGS (G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS)
+
+static void
+lf_config_class_init(LfConfigClass *klass)
+{
+	GObjectClass *object_class;
+
+	object_class = G_OBJECT_CLASS(klass);
+	object_class->get_property = lf_config_get_property;
+	object_class->set_property = lf_config_set_property;
+	object_class->finalize = lf_config_finalize;
+
+	/**
+	 * LfConfig:arena2-path:
+	 *
+	 * Daggerfall install root, DAGGER directory or ARENA2 directory.
+	 */
+	properties[PROP_ARENA2_PATH] = g_param_spec_string("arena2-path", NULL,
+		"Daggerfall install root, DAGGER or ARENA2 directory (null: autodetect)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:arena2-autodetect:
+	 *
+	 * Search Steam, GOG/Heroic, Wine and standard directories.
+	 */
+	properties[PROP_ARENA2_AUTODETECT] = g_param_spec_boolean("arena2-autodetect", NULL,
+		"Search Steam, GOG/Heroic, Wine and standard directories for Daggerfall",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:arena2-search-paths:
+	 *
+	 * Extra directories searched for a Daggerfall install.
+	 */
+	properties[PROP_ARENA2_SEARCH_PATHS] = g_param_spec_boxed("arena2-search-paths", NULL,
+		"Extra directories searched for a Daggerfall install, after launchers",
+		G_TYPE_STRV, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-width:
+	 *
+	 * Window width in pixels.
+	 */
+	properties[PROP_VIDEO_WIDTH] = g_param_spec_int("video-width", NULL,
+		"Window width in pixels", 320, 16384, 1280, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-height:
+	 *
+	 * Window height in pixels.
+	 */
+	properties[PROP_VIDEO_HEIGHT] = g_param_spec_int("video-height", NULL,
+		"Window height in pixels", 200, 16384, 720, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-fullscreen:
+	 *
+	 * Start in fullscreen.
+	 */
+	properties[PROP_VIDEO_FULLSCREEN] = g_param_spec_boolean("video-fullscreen", NULL,
+		"Start in fullscreen", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-vsync:
+	 *
+	 * Synchronize frames with the display refresh.
+	 */
+	properties[PROP_VIDEO_VSYNC] = g_param_spec_boolean("video-vsync", NULL,
+		"Synchronize frames with the display refresh", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-target-fps:
+	 *
+	 * Frame rate cap; 0 means uncapped.
+	 */
+	properties[PROP_VIDEO_TARGET_FPS] = g_param_spec_int("video-target-fps", NULL,
+		"Frame rate cap (0: uncapped)", 0, 1000, 60, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-fov:
+	 *
+	 * Vertical field of view in degrees.
+	 */
+	properties[PROP_VIDEO_FOV] = g_param_spec_double("video-fov", NULL,
+		"Vertical field of view in degrees", 30.0, 120.0, 65.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:camera-mode:
+	 *
+	 * Camera mode at startup.
+	 */
+	properties[PROP_CAMERA_MODE] = g_param_spec_enum("camera-mode", NULL,
+		"Camera at startup: free, first-person or third-person",
+		LF_TYPE_CAMERA_MODE, LF_CAMERA_MODE_FIRST_PERSON, RW_FLAGS);
+
+	/**
+	 * LfConfig:camera-distance:
+	 *
+	 * Third-person camera distance in meters.
+	 */
+	properties[PROP_CAMERA_DISTANCE] = g_param_spec_double("camera-distance", NULL,
+		"Third-person camera distance in meters", 1.0, 30.0, 4.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:camera-shoulder-offset:
+	 *
+	 * Third-person sideways offset in meters (negative: left shoulder).
+	 */
+	properties[PROP_CAMERA_SHOULDER_OFFSET] = g_param_spec_double("camera-shoulder-offset", NULL,
+		"Third-person sideways offset in meters (negative: left shoulder)",
+		-3.0, 3.0, 0.6, RW_FLAGS);
+
+	/**
+	 * LfConfig:camera-mouse-sensitivity:
+	 *
+	 * Mouse look sensitivity in degrees per pixel.
+	 */
+	properties[PROP_CAMERA_MOUSE_SENSITIVITY] = g_param_spec_double("camera-mouse-sensitivity", NULL,
+		"Mouse look sensitivity in degrees per pixel", 0.01, 5.0, 0.15, RW_FLAGS);
+
+	/**
+	 * LfConfig:camera-invert-y:
+	 *
+	 * Invert vertical mouse look.
+	 */
+	properties[PROP_CAMERA_INVERT_Y] = g_param_spec_boolean("camera-invert-y", NULL,
+		"Invert vertical mouse look", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-start-location:
+	 *
+	 * Location to start at.
+	 */
+	properties[PROP_WORLD_START_LOCATION] = g_param_spec_string("world-start-location", NULL,
+		"Location to start at (e.g. \"Daggerfall\", \"Privateer's Hold\")",
+		"Daggerfall", RW_FLAGS);
+
+	/**
+	 * LfConfig:world-start-region:
+	 *
+	 * Region used to disambiguate the start location.
+	 */
+	properties[PROP_WORLD_START_REGION] = g_param_spec_string("world-start-region", NULL,
+		"Region used to disambiguate the start location (null: any)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-view-distance:
+	 *
+	 * Streamed terrain radius in world map pixels.
+	 */
+	properties[PROP_WORLD_VIEW_DISTANCE] = g_param_spec_int("world-view-distance", NULL,
+		"Streamed terrain radius around the player in world map pixels",
+		1, 10, 2, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-time-scale:
+	 *
+	 * Game seconds per real second.
+	 */
+	properties[PROP_WORLD_TIME_SCALE] = g_param_spec_double("world-time-scale", NULL,
+		"Game seconds that pass per real second", 0.0, 1000.0, 12.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-master-volume:
+	 *
+	 * Master volume.
+	 */
+	properties[PROP_AUDIO_MASTER_VOLUME] = g_param_spec_double("audio-master-volume", NULL,
+		"Master volume", 0.0, 1.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-music-volume:
+	 *
+	 * Music volume.
+	 */
+	properties[PROP_AUDIO_MUSIC_VOLUME] = g_param_spec_double("audio-music-volume", NULL,
+		"Music volume", 0.0, 1.0, 0.7, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-sfx-volume:
+	 *
+	 * Sound effect volume.
+	 */
+	properties[PROP_AUDIO_SFX_VOLUME] = g_param_spec_double("audio-sfx-volume", NULL,
+		"Sound effect volume", 0.0, 1.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:mods-enabled:
+	 *
+	 * Load mods at startup.
+	 */
+	properties[PROP_MODS_ENABLED] = g_param_spec_boolean("mods-enabled", NULL,
+		"Load mods at startup", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:mods-search-paths:
+	 *
+	 * Extra mod directories, searched after the XDG data directory.
+	 */
+	properties[PROP_MODS_SEARCH_PATHS] = g_param_spec_boxed("mods-search-paths", NULL,
+		"Extra mod directories (searched after $XDG_DATA_HOME/librefall/mods)",
+		G_TYPE_STRV, RW_FLAGS);
+
+	/**
+	 * LfConfig:mods-disabled:
+	 *
+	 * Mod ids that are never loaded.
+	 */
+	properties[PROP_MODS_DISABLED] = g_param_spec_boxed("mods-disabled", NULL,
+		"Mod ids that are never loaded", G_TYPE_STRV, RW_FLAGS);
+
+	g_object_class_install_properties(object_class, N_PROPS, properties);
+}
+
+static void
+lf_config_init(LfConfig *self)
+{
+	guint i;
+
+	/* every value starts at its schema default */
+	for (i = 1; i < N_PROPS; i++) {
+		g_value_init(&self->values[i], G_PARAM_SPEC_VALUE_TYPE(properties[i]));
+		g_param_value_set_default(properties[i], &self->values[i]);
+	}
+
+	self->bindings = new_bindings_table();
+	for (i = 0; i < G_N_ELEMENTS(default_bindings); i++) {
+		g_hash_table_insert(self->bindings,
+		                    g_strdup(default_bindings[i].action),
+		                    g_strdupv((gchar **)default_bindings[i].keys));
+	}
+
+	self->features = new_features_table();
+}
+
+/* --- construction --- */
+
+LfConfig *
+lf_config_new(void)
+{
+	return (LfConfig *)g_object_new(LF_TYPE_CONFIG, NULL);
+}
+
+LfConfig *
+lf_config_get_default(void)
+{
+	static LfConfig *default_config = NULL;
+
+	/* process lifetime, shared with the C config */
+	if (g_once_init_enter_pointer(&default_config))
+		g_once_init_leave_pointer(&default_config, lf_config_new());
+
+	return default_config;
+}
+
+static void
+copy_tables(
+	LfConfig *dst,
+	LfConfig *src
+){
+	GHashTableIter iter;
+	gpointer key;
+	gpointer data;
+
+	g_hash_table_remove_all(dst->bindings);
+	g_hash_table_iter_init(&iter, src->bindings);
+	while (g_hash_table_iter_next(&iter, &key, &data))
+		g_hash_table_insert(dst->bindings, g_strdup((const gchar *)key),
+		                    g_strdupv((gchar **)data));
+
+	g_hash_table_remove_all(dst->features);
+	g_hash_table_iter_init(&iter, src->features);
+	while (g_hash_table_iter_next(&iter, &key, &data)) {
+		FeatureEntry *from;
+		FeatureEntry *to;
+		GHashTableIter opt_iter;
+		gpointer opt_key;
+		gpointer opt_value;
+
+		from = (FeatureEntry *)data;
+		to = feature_entry_new();
+		to->enabled = from->enabled;
+		g_hash_table_iter_init(&opt_iter, from->options);
+		while (g_hash_table_iter_next(&opt_iter, &opt_key, &opt_value))
+			g_hash_table_insert(to->options, g_strdup((const gchar *)opt_key),
+			                    g_strdup((const gchar *)opt_value));
+		g_hash_table_insert(dst->features, g_strdup((const gchar *)key), to);
+	}
+}
+
+LfConfig *
+lf_config_copy(LfConfig *self)
+{
+	LfConfig *copy;
+
+	g_return_val_if_fail(LF_IS_CONFIG(self), NULL);
+
+	copy = lf_config_new();
+	lf_config_assign(copy, self);
+	return copy;
+}
+
+void
+lf_config_assign(
+	LfConfig *self,
+	LfConfig *source
+){
+	guint i;
+
+	g_return_if_fail(LF_IS_CONFIG(self));
+	g_return_if_fail(LF_IS_CONFIG(source));
+
+	if (self == source)
+		return;
+
+	/* go through set_property so notify fires for changed options */
+	g_object_freeze_notify(G_OBJECT(self));
+	for (i = 1; i < N_PROPS; i++)
+		g_object_set_property(G_OBJECT(self), g_param_spec_get_name(properties[i]),
+		                      &source->values[i]);
+	g_object_thaw_notify(G_OBJECT(self));
+
+	copy_tables(self, source);
+}
+
+gchar *
+lf_config_find_yaml(const gchar *explicit_path)
+{
+	gchar *path;
+
+	if (explicit_path != NULL)
+		return g_file_test(explicit_path, G_FILE_TEST_IS_REGULAR) ?
+		       g_strdup(explicit_path) : NULL;
+
+	path = g_build_filename(g_get_user_config_dir(), "librefall", "config.yaml", NULL);
+	if (g_file_test(path, G_FILE_TEST_IS_REGULAR))
+		return path;
+	g_free(path);
+
+	path = g_build_filename(LF_SYSCONFDIR, "librefall", "config.yaml", NULL);
+	if (g_file_test(path, G_FILE_TEST_IS_REGULAR))
+		return path;
+	g_free(path);
+
+	path = g_build_filename(LF_DATADIR, "librefall", "config.yaml", NULL);
+	if (g_file_test(path, G_FILE_TEST_IS_REGULAR))
+		return path;
+	g_free(path);
+
+#ifdef LF_DEV_PROJECT_DIR
+	path = g_build_filename(LF_DEV_PROJECT_DIR, "data", "config.yaml", NULL);
+	if (g_file_test(path, G_FILE_TEST_IS_REGULAR))
+		return path;
+	g_free(path);
+#endif
+
+	return NULL;
+}
+
+/* --- YAML loading (stage, validate, apply) --- */
+
+typedef struct {
+	GParamSpec *pspec;
+	GValue      value;
+} StagedValue;
+
+static void
+staged_value_free(gpointer data)
+{
+	StagedValue *staged;
+
+	staged = (StagedValue *)data;
+	g_value_unset(&staged->value);
+	g_free(staged);
+}
+
+typedef struct {
+	GPtrArray  *values;     /* StagedValue* */
+	GHashTable *bindings;   /* replacement entries only */
+	GHashTable *features;   /* replacement entries only */
+} Staging;
+
+static void
+staging_clear(Staging *staging)
+{
+	g_clear_pointer(&staging->values, g_ptr_array_unref);
+	g_clear_pointer(&staging->bindings, g_hash_table_unref);
+	g_clear_pointer(&staging->features, g_hash_table_unref);
+}
+
+static gboolean
+is_property_section(const gchar *name)
+{
+	return g_strv_contains(property_sections, name);
+}
+
+static gboolean
+stage_property_section(
+	Staging      *staging,
+	const gchar  *section,
+	YamlNode     *node,
+	GError      **error
+){
+	YamlMapping *mapping;
+	guint i;
+	guint n;
+
+	if (yaml_node_get_node_type(node) == YAML_NODE_NULL)
+		return TRUE;
+	if (yaml_node_get_node_type(node) != YAML_NODE_MAPPING) {
+		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+		            "%s: expected a mapping", section);
+		return FALSE;
+	}
+
+	mapping = yaml_node_get_mapping(node);
+	n = yaml_mapping_get_size(mapping);
+	for (i = 0; i < n; i++) {
+		const gchar *key;
+		g_autofree gchar *path = NULL;
+		GParamSpec *pspec;
+		StagedValue *staged;
+
+		key = yaml_mapping_get_key(mapping, i);
+		path = g_strdup_printf("%s.%s", section, key);
+		pspec = pspec_for_yaml_path(path);
+
+		/* typos in core sections are reported but not fatal, so an
+		 * older binary still starts with a newer config file */
+		if (pspec == NULL) {
+			g_warning("config: unknown key '%s' ignored", path);
+			continue;
+		}
+
+		staged = g_new0(StagedValue, 1);
+		staged->pspec = pspec;
+		if (!value_from_node(pspec, path, yaml_mapping_get_member(mapping, key),
+		                     &staged->value, error)) {
+			staged_value_free(staged);
+			return FALSE;
+		}
+		g_ptr_array_add(staging->values, staged);
+	}
+	return TRUE;
+}
+
+static gboolean
+stage_input_section(
+	Staging      *staging,
+	YamlNode     *node,
+	GError      **error
+){
+	YamlMapping *mapping;
+	guint i;
+	guint n;
+
+	if (yaml_node_get_node_type(node) == YAML_NODE_NULL)
+		return TRUE;
+	if (yaml_node_get_node_type(node) != YAML_NODE_MAPPING) {
+		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+		            "input: expected a mapping of action: keys");
+		return FALSE;
+	}
+
+	mapping = yaml_node_get_mapping(node);
+	n = yaml_mapping_get_size(mapping);
+	for (i = 0; i < n; i++) {
+		const gchar *action;
+		YamlNode *value;
+		YamlNodeType kind;
+		GPtrArray *keys;
+
+		action = yaml_mapping_get_key(mapping, i);
+		value = yaml_mapping_get_member(mapping, action);
+		kind = yaml_node_get_node_type(value);
+		keys = g_ptr_array_new_with_free_func(g_free);
+
+		/* one key, a list of keys, or null (unbind) */
+		if (kind == YAML_NODE_SCALAR) {
+			g_ptr_array_add(keys, g_strdup(yaml_node_get_scalar(value)));
+		} else if (kind == YAML_NODE_SEQUENCE) {
+			YamlSequence *seq;
+			guint j;
+
+			seq = yaml_node_get_sequence(value);
+			for (j = 0; j < yaml_sequence_get_length(seq); j++) {
+				YamlNode *element;
+
+				element = yaml_sequence_get_element(seq, j);
+				if (yaml_node_get_node_type(element) != YAML_NODE_SCALAR) {
+					g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+					            "input.%s[%u]: expected a key name", action, j);
+					g_ptr_array_unref(keys);
+					return FALSE;
+				}
+				g_ptr_array_add(keys, g_strdup(yaml_node_get_scalar(element)));
+			}
+		} else if (kind == YAML_NODE_MAPPING) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+			            "input.%s: expected a key name or list", action);
+			g_ptr_array_unref(keys);
+			return FALSE;
+		}
+
+		g_ptr_array_add(keys, NULL);
+		g_hash_table_replace(staging->bindings, g_strdup(action),
+		                     g_ptr_array_free(keys, FALSE));
+	}
+	return TRUE;
+}
+
+static gboolean
+stage_features_section(
+	Staging      *staging,
+	YamlNode     *node,
+	GError      **error
+){
+	YamlMapping *mapping;
+	guint i;
+	guint n;
+
+	if (yaml_node_get_node_type(node) == YAML_NODE_NULL)
+		return TRUE;
+	if (yaml_node_get_node_type(node) != YAML_NODE_MAPPING) {
+		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+		            "features: expected a mapping of feature: settings");
+		return FALSE;
+	}
+
+	mapping = yaml_node_get_mapping(node);
+	n = yaml_mapping_get_size(mapping);
+	for (i = 0; i < n; i++) {
+		const gchar *id;
+		YamlNode *value;
+		YamlNodeType kind;
+		FeatureEntry *entry;
+
+		id = yaml_mapping_get_key(mapping, i);
+		value = yaml_mapping_get_member(mapping, id);
+		kind = yaml_node_get_node_type(value);
+		entry = feature_entry_new();
+
+		if (kind == YAML_NODE_SCALAR) {
+			/* shorthand: "quick-loot: true" */
+			gboolean b;
+
+			if (!parse_boolean(yaml_node_get_scalar(value), &b)) {
+				g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+				            "features.%s: expected true, false or a mapping", id);
+				feature_entry_free(entry);
+				return FALSE;
+			}
+			entry->enabled = b ? 1 : 0;
+		} else if (kind == YAML_NODE_MAPPING) {
+			YamlMapping *opts;
+			guint j;
+
+			opts = yaml_node_get_mapping(value);
+			for (j = 0; j < yaml_mapping_get_size(opts); j++) {
+				const gchar *opt;
+				YamlNode *opt_node;
+
+				opt = yaml_mapping_get_key(opts, j);
+				opt_node = yaml_mapping_get_member(opts, opt);
+
+				if (strcmp(opt, "enabled") == 0) {
+					gboolean b;
+
+					if (yaml_node_get_node_type(opt_node) != YAML_NODE_SCALAR ||
+					    !parse_boolean(yaml_node_get_scalar(opt_node), &b)) {
+						g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+						            "features.%s.enabled: expected true or false", id);
+						feature_entry_free(entry);
+						return FALSE;
+					}
+					entry->enabled = b ? 1 : 0;
+					continue;
+				}
+
+				/* everything else belongs to the feature; keep scalars
+				 * as text and let the owner validate them */
+				if (yaml_node_get_node_type(opt_node) == YAML_NODE_SCALAR) {
+					g_hash_table_replace(entry->options, g_strdup(opt),
+					                     g_strdup(yaml_node_get_scalar(opt_node)));
+				} else {
+					g_warning("config: features.%s.%s is not a scalar; ignored", id, opt);
+				}
+			}
+		} else if (kind != YAML_NODE_NULL) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+			            "features.%s: expected true, false or a mapping", id);
+			feature_entry_free(entry);
+			return FALSE;
+		}
+
+		g_hash_table_replace(staging->features, g_strdup(id), entry);
+	}
+	return TRUE;
+}
+
+static gboolean
+load_root(
+	LfConfig     *self,
+	YamlNode     *root,
+	GError      **error
+){
+	Staging staging;
+	YamlMapping *mapping;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer data;
+	guint i;
+	guint n;
+
+	/* an empty document is a valid, empty configuration */
+	if (root == NULL || yaml_node_get_node_type(root) == YAML_NODE_NULL)
+		return TRUE;
+
+	if (yaml_node_get_node_type(root) != YAML_NODE_MAPPING) {
+		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+		            "configuration root must be a mapping");
+		return FALSE;
+	}
+
+	staging.values = g_ptr_array_new_with_free_func(staged_value_free);
+	staging.bindings = new_bindings_table();
+	staging.features = new_features_table();
+
+	/* stage: parse and validate everything, touching no live state */
+	mapping = yaml_node_get_mapping(root);
+	n = yaml_mapping_get_size(mapping);
+	for (i = 0; i < n; i++) {
+		const gchar *section;
+		YamlNode *node;
+		gboolean ok;
+
+		section = yaml_mapping_get_key(mapping, i);
+		node = yaml_mapping_get_member(mapping, section);
+
+		if (is_property_section(section))
+			ok = stage_property_section(&staging, section, node, error);
+		else if (strcmp(section, "input") == 0)
+			ok = stage_input_section(&staging, node, error);
+		else if (strcmp(section, "features") == 0)
+			ok = stage_features_section(&staging, node, error);
+		else {
+			g_warning("config: unknown section '%s' ignored", section);
+			ok = TRUE;
+		}
+
+		if (!ok) {
+			staging_clear(&staging);
+			return FALSE;
+		}
+	}
+
+	/* apply: every value validated, now commit */
+	g_object_freeze_notify(G_OBJECT(self));
+	for (i = 0; i < staging.values->len; i++) {
+		StagedValue *staged;
+
+		staged = (StagedValue *)g_ptr_array_index(staging.values, i);
+		g_object_set_property(G_OBJECT(self),
+		                      g_param_spec_get_name(staged->pspec),
+		                      &staged->value);
+	}
+	g_object_thaw_notify(G_OBJECT(self));
+
+	g_hash_table_iter_init(&iter, staging.bindings);
+	while (g_hash_table_iter_next(&iter, &key, &data)) {
+		g_hash_table_iter_steal(&iter);
+		g_hash_table_replace(self->bindings, key, data);
+	}
+
+	g_hash_table_iter_init(&iter, staging.features);
+	while (g_hash_table_iter_next(&iter, &key, &data)) {
+		g_hash_table_iter_steal(&iter);
+		g_hash_table_replace(self->features, key, data);
+	}
+
+	staging_clear(&staging);
+	return TRUE;
+}
+
+gboolean
+lf_config_load_yaml_data(
+	LfConfig     *self,
+	const gchar  *data,
+	gssize        length,
+	GError      **error
+){
+	g_autoptr(YamlParser) parser = NULL;
+
+	g_return_val_if_fail(LF_IS_CONFIG(self), FALSE);
+	g_return_val_if_fail(data != NULL, FALSE);
+
+	parser = yaml_parser_new();
+	if (!yaml_parser_load_from_data(parser, data, length, error))
+		return FALSE;
+
+	return load_root(self, yaml_parser_get_root(parser), error);
+}
+
+gboolean
+lf_config_load_yaml_file(
+	LfConfig     *self,
+	const gchar  *path,
+	GError      **error
+){
+	g_autofree gchar *contents = NULL;
+	gsize length;
+	g_autoptr(GError) local = NULL;
+
+	g_return_val_if_fail(LF_IS_CONFIG(self), FALSE);
+	g_return_val_if_fail(path != NULL, FALSE);
+
+	if (!g_file_get_contents(path, &contents, &length, error))
+		return FALSE;
+
+	if (!lf_config_load_yaml_data(self, contents, (gssize)length, &local)) {
+		/* prefix the file name so users know which file to fix */
+		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "%s: %s", path, local->message);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+gboolean
+lf_config_set_from_string(
+	LfConfig     *self,
+	const gchar  *key,
+	const gchar  *value,
+	GError      **error
+){
+	GParamSpec *pspec;
+	GValue gv = G_VALUE_INIT;
+
+	g_return_val_if_fail(LF_IS_CONFIG(self), FALSE);
+	g_return_val_if_fail(key != NULL, FALSE);
+
+	pspec = pspec_for_yaml_path(key);
+	if (pspec == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "unknown option '%s'", key);
+		return FALSE;
+	}
+
+	if (!value_from_text(pspec, key, value, &gv, error)) {
+		g_value_unset(&gv);
+		return FALSE;
+	}
+
+	g_object_set_property(G_OBJECT(self), g_param_spec_get_name(pspec), &gv);
+	g_value_unset(&gv);
+	return TRUE;
+}
+
+gchar *
+lf_config_get_value_string(
+	LfConfig    *self,
+	const gchar *key
+){
+	GParamSpec *pspec;
+
+	g_return_val_if_fail(LF_IS_CONFIG(self), NULL);
+	g_return_val_if_fail(key != NULL, NULL);
+
+	pspec = pspec_for_yaml_path(key);
+	if (pspec == NULL)
+		return NULL;
+	return value_to_yaml(&self->values[prop_id_for_pspec(pspec)]);
+}
+
+gchar **
+lf_config_list_keys(void)
+{
+	g_autoptr(GTypeClass) klass = NULL;
+	GPtrArray *keys;
+	guint i;
+
+	/* the class must exist for properties[] to be populated */
+	klass = (GTypeClass *)g_type_class_ref(LF_TYPE_CONFIG);
+
+	keys = g_ptr_array_new();
+	for (i = 1; i < N_PROPS; i++)
+		g_ptr_array_add(keys, yaml_path_for_pspec(properties[i]));
+	g_ptr_array_add(keys, NULL);
+	return (gchar **)g_ptr_array_free(keys, FALSE);
+}
+
+/* --- generation --- */
+
+static const gchar *
+type_label(GParamSpec *pspec)
+{
+	GType type;
+
+	type = G_PARAM_SPEC_VALUE_TYPE(pspec);
+	if (type == G_TYPE_STRING)
+		return "string";
+	if (type == G_TYPE_BOOLEAN)
+		return "boolean";
+	if (type == G_TYPE_INT)
+		return "integer";
+	if (type == G_TYPE_DOUBLE)
+		return "number";
+	if (type == G_TYPE_STRV)
+		return "list of strings";
+	if (G_TYPE_IS_ENUM(type))
+		return "enum";
+	return g_type_name(type);
+}
+
+/* human-readable allowed range or choices, or NULL */
+static gchar *
+range_label(GParamSpec *pspec)
+{
+	GType type;
+
+	type = G_PARAM_SPEC_VALUE_TYPE(pspec);
+	if (type == G_TYPE_INT)
+		return g_strdup_printf("%d .. %d", G_PARAM_SPEC_INT(pspec)->minimum,
+		                       G_PARAM_SPEC_INT(pspec)->maximum);
+	if (type == G_TYPE_DOUBLE)
+		return g_strdup_printf("%g .. %g", G_PARAM_SPEC_DOUBLE(pspec)->minimum,
+		                       G_PARAM_SPEC_DOUBLE(pspec)->maximum);
+	if (G_TYPE_IS_ENUM(type)) {
+		GEnumClass *klass;
+		GString *out;
+		guint i;
+
+		klass = G_PARAM_SPEC_ENUM(pspec)->enum_class;
+		out = g_string_new(NULL);
+		for (i = 0; i < klass->n_values; i++)
+			g_string_append_printf(out, "%s%s", i > 0 ? ", " : "",
+			                       klass->values[i].value_nick);
+		return g_string_free(out, FALSE);
+	}
+	return NULL;
+}
+
+gchar *
+lf_config_to_yaml(LfConfig *self)
+{
+	GString *out;
+	g_auto(GStrv) actions = NULL;
+	g_auto(GStrv) features = NULL;
+	guint s;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_CONFIG(self), NULL);
+
+	out = g_string_new(
+		"# librefall configuration\n"
+		"#\n"
+		"# Precedence (lowest to highest): built-in defaults, this file,\n"
+		"# the C configuration (config.c), command line options.\n"
+		"# The Daggerfall data path also honours $LIBREFALL_ARENA2, which\n"
+		"# overrides everything else.\n"
+		"#\n"
+		"# Reference: docs/configuration/reference.org\n");
+
+	for (s = 0; property_sections[s] != NULL; s++) {
+		g_string_append_printf(out, "\n%s:\n", property_sections[s]);
+
+		for (i = 1; i < N_PROPS; i++) {
+			g_autofree gchar *path = NULL;
+			g_autofree gchar *value = NULL;
+			g_autofree gchar *range = NULL;
+			const gchar *dot;
+
+			path = yaml_path_for_pspec(properties[i]);
+			if (!g_str_has_prefix(path, property_sections[s]) ||
+			    path[strlen(property_sections[s])] != '.')
+				continue;
+
+			dot = strchr(path, '.');
+			value = value_to_yaml(&self->values[i]);
+			range = range_label(properties[i]);
+
+			g_string_append_printf(out, "  # %s", g_param_spec_get_blurb(properties[i]));
+			if (range != NULL)
+				g_string_append_printf(out, " [%s]", range);
+			g_string_append_printf(out, "\n  %s: %s\n", dot + 1, value);
+		}
+	}
+
+	/* input bindings, sorted for stable output */
+	g_string_append(out, "\n# Input bindings: action: key or [keys]\ninput:\n");
+	actions = lf_config_list_actions(self);
+	for (i = 0; actions[i] != NULL; i++) {
+		const gchar * const *keys;
+		guint k;
+
+		keys = lf_config_get_binding(self, actions[i]);
+		g_string_append_printf(out, "  %s: [", actions[i]);
+		for (k = 0; keys != NULL && keys[k] != NULL; k++)
+			g_string_append_printf(out, "%s\"%s\"", k > 0 ? ", " : "", keys[k]);
+		g_string_append(out, "]\n");
+	}
+
+	/* features: owned by each feature, so only what is set is listed */
+	g_string_append(out,
+		"\n# Optional features: id: true|false or a mapping with enabled: and\n"
+		"# feature-specific options.  See docs/features/.\n"
+		"features:\n");
+	features = lf_config_list_features(self);
+	if (features[0] == NULL)
+		g_string_append(out, "  # third-person-body: { enabled: true }\n");
+	for (i = 0; features[i] != NULL; i++) {
+		FeatureEntry *entry;
+		GHashTableIter iter;
+		gpointer k;
+		gpointer v;
+
+		entry = (FeatureEntry *)g_hash_table_lookup(self->features, features[i]);
+		g_string_append_printf(out, "  %s:\n", features[i]);
+		if (entry->enabled >= 0)
+			g_string_append_printf(out, "    enabled: %s\n",
+			                       entry->enabled ? "true" : "false");
+		g_hash_table_iter_init(&iter, entry->options);
+		while (g_hash_table_iter_next(&iter, &k, &v)) {
+			g_autofree gchar *escaped = NULL;
+
+			escaped = g_strescape((const gchar *)v, NULL);
+			g_string_append_printf(out, "    %s: \"%s\"\n", (const gchar *)k, escaped);
+		}
+	}
+
+	return g_string_free(out, FALSE);
+}
+
+gchar *
+lf_config_to_org_reference(void)
+{
+	g_autoptr(LfConfig) defaults = NULL;
+	GString *out;
+	guint i;
+
+	defaults = lf_config_new();
+	out = g_string_new(
+		"#+title: Configuration reference\n"
+		"#+description: Every librefall option, generated from the LfConfig schema\n"
+		"#+authors: Zach Podbielniak\n"
+		"#+categories: librefall configuration\n"
+		"\n"
+		"Generated by =librefall --generate-config-reference=.  Do not edit;\n"
+		"change the property definitions in =src/config/lf-config.c= instead.\n"
+		"\n"
+		"| Key | Type | Default | Range | Description |\n"
+		"|-----+------+---------+-------+-------------|\n");
+
+	for (i = 1; i < N_PROPS; i++) {
+		g_autofree gchar *path = NULL;
+		g_autofree gchar *value = NULL;
+		g_autofree gchar *range = NULL;
+
+		path = yaml_path_for_pspec(properties[i]);
+		value = value_to_yaml(&defaults->values[i]);
+		range = range_label(properties[i]);
+
+		g_string_append_printf(out, "| =%s= | %s | =%s= | %s | %s |\n",
+		                       path, type_label(properties[i]), value,
+		                       range != NULL ? range : "",
+		                       g_param_spec_get_blurb(properties[i]));
+	}
+
+	return g_string_free(out, FALSE);
+}
+
+/* --- typed accessors --- */
+
+const gchar *
+lf_config_get_arena2_path(LfConfig *self)
+{
+	g_return_val_if_fail(LF_IS_CONFIG(self), NULL);
+	return g_value_get_string(&self->values[PROP_ARENA2_PATH]);
+}
+
+void
+lf_config_set_arena2_path(
+	LfConfig    *self,
+	const gchar *path
+){
+	g_return_if_fail(LF_IS_CONFIG(self));
+	g_object_set(self, "arena2-path", path, NULL);
+}
+
+LfCameraMode
+lf_config_get_camera_mode(LfConfig *self)
+{
+	g_return_val_if_fail(LF_IS_CONFIG(self), LF_CAMERA_MODE_FIRST_PERSON);
+	return (LfCameraMode)g_value_get_enum(&self->values[PROP_CAMERA_MODE]);
+}
+
+void
+lf_config_set_camera_mode(
+	LfConfig     *self,
+	LfCameraMode  mode
+){
+	g_return_if_fail(LF_IS_CONFIG(self));
+	g_object_set(self, "camera-mode", mode, NULL);
+}
+
+const gchar *
+lf_config_get_start_location(LfConfig *self)
+{
+	g_return_val_if_fail(LF_IS_CONFIG(self), NULL);
+	return g_value_get_string(&self->values[PROP_WORLD_START_LOCATION]);
+}
+
+void
+lf_config_set_start_location(
+	LfConfig    *self,
+	const gchar *name
+){
+	g_return_if_fail(LF_IS_CONFIG(self));
+	g_object_set(self, "world-start-location", name, NULL);
+}
+
+/* --- input bindings --- */
+
+const gchar * const *
+lf_config_get_binding(
+	LfConfig    *self,
+	const gchar *action
+){
+	g_return_val_if_fail(LF_IS_CONFIG(self), NULL);
+	g_return_val_if_fail(action != NULL, NULL);
+
+	return (const gchar * const *)g_hash_table_lookup(self->bindings, action);
+}
+
+void
+lf_config_set_binding(
+	LfConfig            *self,
+	const gchar         *action,
+	const gchar * const *keys
+){
+	g_return_if_fail(LF_IS_CONFIG(self));
+	g_return_if_fail(action != NULL);
+
+	if (keys == NULL) {
+		g_hash_table_remove(self->bindings, action);
+		return;
+	}
+	g_hash_table_replace(self->bindings, g_strdup(action),
+	                     g_strdupv((gchar **)keys));
+}
+
+gchar **
+lf_config_list_actions(LfConfig *self)
+{
+	GPtrArray *names;
+	GHashTableIter iter;
+	gpointer key;
+
+	g_return_val_if_fail(LF_IS_CONFIG(self), NULL);
+
+	names = g_ptr_array_new();
+	g_hash_table_iter_init(&iter, self->bindings);
+	while (g_hash_table_iter_next(&iter, &key, NULL))
+		g_ptr_array_add(names, g_strdup((const gchar *)key));
+	g_ptr_array_sort_values(names, (GCompareFunc)g_strcmp0);
+	g_ptr_array_add(names, NULL);
+	return (gchar **)g_ptr_array_free(names, FALSE);
+}
+
+/* --- features --- */
+
+gboolean
+lf_config_feature_is_enabled(
+	LfConfig    *self,
+	const gchar *feature,
+	gboolean     default_enabled
+){
+	FeatureEntry *entry;
+
+	g_return_val_if_fail(LF_IS_CONFIG(self), default_enabled);
+	g_return_val_if_fail(feature != NULL, default_enabled);
+
+	entry = (FeatureEntry *)g_hash_table_lookup(self->features, feature);
+	if (entry == NULL || entry->enabled < 0)
+		return default_enabled;
+	return entry->enabled == 1;
+}
+
+void
+lf_config_set_feature_enabled(
+	LfConfig    *self,
+	const gchar *feature,
+	gboolean     enabled
+){
+	FeatureEntry *entry;
+
+	g_return_if_fail(LF_IS_CONFIG(self));
+	g_return_if_fail(feature != NULL);
+
+	entry = (FeatureEntry *)g_hash_table_lookup(self->features, feature);
+	if (entry == NULL) {
+		entry = feature_entry_new();
+		g_hash_table_insert(self->features, g_strdup(feature), entry);
+	}
+	entry->enabled = enabled ? 1 : 0;
+}
+
+const gchar *
+lf_config_get_feature_option(
+	LfConfig    *self,
+	const gchar *feature,
+	const gchar *option
+){
+	FeatureEntry *entry;
+
+	g_return_val_if_fail(LF_IS_CONFIG(self), NULL);
+	g_return_val_if_fail(feature != NULL, NULL);
+	g_return_val_if_fail(option != NULL, NULL);
+
+	entry = (FeatureEntry *)g_hash_table_lookup(self->features, feature);
+	if (entry == NULL)
+		return NULL;
+	return (const gchar *)g_hash_table_lookup(entry->options, option);
+}
+
+gchar **
+lf_config_list_features(LfConfig *self)
+{
+	GPtrArray *names;
+	GHashTableIter iter;
+	gpointer key;
+
+	g_return_val_if_fail(LF_IS_CONFIG(self), NULL);
+
+	names = g_ptr_array_new();
+	g_hash_table_iter_init(&iter, self->features);
+	while (g_hash_table_iter_next(&iter, &key, NULL))
+		g_ptr_array_add(names, g_strdup((const gchar *)key));
+	g_ptr_array_sort_values(names, (GCompareFunc)g_strcmp0);
+	g_ptr_array_add(names, NULL);
+	return (gchar **)g_ptr_array_free(names, FALSE);
+}

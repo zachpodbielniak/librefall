@@ -1,0 +1,133 @@
+# Makefile - librefall
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A native GLib/GObject Daggerfall engine built on libregnum.
+#
+#   make              build libregnum (submodule), liblibrefall, librefall, tools
+#   make tests        build and run the hermetic GTest suite
+#   make test-arena2  run the opt-in suite against real Daggerfall data
+#   make gir          build Librefall-1.gir/.typelib
+#   make DEBUG=1      debug build into build/debug
+#   make help         list every target
+
+include config.mk
+
+# =============================================================================
+# Sources
+# =============================================================================
+
+# Library sources: every .c under src/ except the program entry point.
+LIB_SRCS := $(filter-out src/main.c,$(wildcard src/*.c) $(wildcard src/*/*.c))
+LIB_HDRS := $(wildcard src/*.h) $(wildcard src/*/*.h)
+PUBLIC_HDRS := $(filter-out %-private.h,$(LIB_HDRS))
+LIB_OBJS := $(patsubst src/%.c,$(OBJDIR)/%.o,$(LIB_SRCS))
+
+# Headers that make up the public, introspected API (generated version
+# header included once it exists).
+GIR_HDRS := $(filter-out %-private.h,$(LIB_HDRS))
+
+BIN_SRCS := src/main.c
+BIN_OBJS := $(OBJDIR)/main.o
+BIN := $(OUTDIR)/librefall
+
+TOOL_SRCS := $(wildcard tools/*.c)
+TOOL_BINS := $(patsubst tools/%.c,$(OUTDIR)/%,$(TOOL_SRCS))
+
+TEST_SRCS := $(wildcard tests/test-*.c)
+TEST_BINS := $(patsubst tests/%.c,$(OUTDIR)/tests/%,$(TEST_SRCS))
+TEST_HELPER_SRCS := $(wildcard tests/fixtures/*.c)
+TEST_HELPER_OBJS := $(patsubst tests/fixtures/%.c,$(OBJDIR)/tests/fixtures/%.o,$(TEST_HELPER_SRCS))
+
+LIB_STATIC := $(OUTDIR)/liblibrefall.a
+LIB_SHARED := $(OUTDIR)/liblibrefall.so
+LIB_SHARED_SONAME := $(LIB_SHARED).$(SO_VERSION)
+LIB_SHARED_VERSION := $(LIB_SHARED).$(VERSION)
+
+PC_FILE := librefall-$(API_VERSION).pc
+
+GEN_VERSION_H := src/lf-version.h
+GEN_DEFAULT_CONFIG_H := $(OUTDIR)/gen/lf-default-config.h
+
+# =============================================================================
+# Top-level targets
+# =============================================================================
+
+.PHONY: all deps lib bin tools tests test test-arena2 gir check-deps help regen
+
+all: check-deps deps
+	@$(MAKE) --no-print-directory lib bin tools
+ifeq ($(BUILD_GIR),1)
+	@$(MAKE) --no-print-directory gir
+endif
+
+check-deps:
+	$(foreach dep,$(DEPS_REQUIRED),$(call check_dep,$(dep)))
+	@test -f $(LIBREGNUM_DIR)/Makefile || \
+		{ echo "deps/libregnum missing: run 'git submodule update --init --recursive'"; exit 1; }
+
+# libregnum decides its own incrementality; always delegate.
+deps:
+	@$(MAKE) --no-print-directory -C $(LIBREGNUM_DIR) $(LRG_MAKE_FLAGS)
+
+lib: $(GEN_VERSION_H) $(LIB_STATIC) $(LIB_SHARED) $(PC_FILE)
+
+bin: lib $(BIN)
+
+tools: lib $(TOOL_BINS)
+
+gir: lib $(GIROUTDIR)/$(TYPELIB_FILE)
+
+# Build every test binary, then run each one, counting results.  A failed
+# build or a single failed test fails the target.
+tests: lib $(TEST_BINS)
+	@pass=0; fail=0; failed=""; \
+	for t in $(TEST_BINS); do \
+		if LIBREFALL_NO_AUTODETECT=1 G_DEBUG=fatal-criticals $$t; then \
+			pass=$$((pass + 1)); \
+		else \
+			fail=$$((fail + 1)); failed="$$failed $$t"; \
+		fi; \
+	done; \
+	echo ""; \
+	echo "Test binaries passed: $$pass, failed: $$fail"; \
+	if [ $$fail -ne 0 ]; then echo "Failed:$$failed"; exit 1; fi
+
+test: tests
+
+# Opt-in: exercises readers against a real ARENA2 directory.  Uses
+# LIBREFALL_ARENA2 when set, otherwise the autodetected install.
+test-arena2: lib $(OUTDIR)/tests/arena2/test-arena2-data
+	@$(OUTDIR)/tests/arena2/test-arena2-data
+
+# Regenerate files derived from the LfConfig schema.  test-config fails
+# when data/default-config.yaml drifts from the schema.
+regen: bin
+	@echo "  REGEN   data/default-config.yaml docs/configuration/reference.org"
+	@$(BIN) --generate-yaml-config > data/default-config.yaml
+	@$(MKDIR_P) docs/configuration
+	@$(BIN) --generate-config-reference > docs/configuration/reference.org
+
+help:
+	@echo "librefall $(VERSION) targets:"
+	@echo "  all          libregnum + liblibrefall + librefall + tools (+ gir)"
+	@echo "  deps         build the libregnum submodule"
+	@echo "  lib          liblibrefall.a / .so and $(PC_FILE)"
+	@echo "  bin          the librefall executable"
+	@echo "  tools        lf-dump and other tools"
+	@echo "  tests        build and run the hermetic GTest suite"
+	@echo "  test-arena2  run reader tests against real Daggerfall data"
+	@echo "  gir          $(GIR_FILE) and $(TYPELIB_FILE)"
+	@echo "  regen        regenerate default-config.yaml and the option reference"
+	@echo "  compile-commands  write compile_commands.json for clangd"
+	@echo "  install      install library, binaries, headers, data, gir"
+	@echo "  clean        remove the current build type's outputs"
+	@echo "  clean-all    remove every build output (not libregnum's)"
+	@echo "  show-config  print the effective configuration"
+	@echo ""
+	@echo "Options: DEBUG=1 ASAN=1 UBSAN=1 BUILD_GIR=0 PREFIX=/usr"
+
+include rules.mk
+
+-include $(LIB_OBJS:.o=.d) $(BIN_OBJS:.o=.d)

@@ -1,0 +1,92 @@
+# librefall configuration
+#
+# Precedence (lowest to highest): built-in defaults, this file,
+# the C configuration (config.c), command line options.
+# The Daggerfall data path also honours $LIBREFALL_ARENA2, which
+# overrides everything else.
+#
+# Reference: docs/configuration/reference.org
+
+arena2:
+  # Daggerfall install root, DAGGER or ARENA2 directory (null: autodetect)
+  path: null
+  # Search Steam, GOG/Heroic, Wine and standard directories for Daggerfall
+  autodetect: true
+  # Extra directories searched for a Daggerfall install, after launchers
+  search-paths: []
+
+video:
+  # Window width in pixels [320 .. 16384]
+  width: 1280
+  # Window height in pixels [200 .. 16384]
+  height: 720
+  # Start in fullscreen
+  fullscreen: false
+  # Synchronize frames with the display refresh
+  vsync: true
+  # Frame rate cap (0: uncapped) [0 .. 1000]
+  target-fps: 60
+  # Vertical field of view in degrees [30 .. 120]
+  fov: 65
+
+camera:
+  # Camera at startup: free, first-person or third-person [free, first-person, third-person]
+  mode: first-person
+  # Third-person camera distance in meters [1 .. 30]
+  distance: 4
+  # Third-person sideways offset in meters (negative: left shoulder) [-3 .. 3]
+  shoulder-offset: 0.59999999999999998
+  # Mouse look sensitivity in degrees per pixel [0.01 .. 5]
+  mouse-sensitivity: 0.14999999999999999
+  # Invert vertical mouse look
+  invert-y: false
+
+world:
+  # Location to start at (e.g. "Daggerfall", "Privateer's Hold")
+  start-location: "Daggerfall"
+  # Region used to disambiguate the start location (null: any)
+  start-region: null
+  # Streamed terrain radius around the player in world map pixels [1 .. 10]
+  view-distance: 2
+  # Game seconds that pass per real second [0 .. 1000]
+  time-scale: 12
+
+audio:
+  # Master volume [0 .. 1]
+  master-volume: 1
+  # Music volume [0 .. 1]
+  music-volume: 0.69999999999999996
+  # Sound effect volume [0 .. 1]
+  sfx-volume: 1
+
+mods:
+  # Load mods at startup
+  enabled: true
+  # Extra mod directories (searched after $XDG_DATA_HOME/librefall/mods)
+  search-paths: []
+  # Mod ids that are never loaded
+  disabled: []
+
+# Input bindings: action: key or [keys]
+input:
+  activate: ["E"]
+  automap: ["M"]
+  crouch: ["C"]
+  jump: ["Space"]
+  move-backward: ["S", "Down"]
+  move-forward: ["W", "Up"]
+  pause: ["Escape"]
+  run: ["LeftShift"]
+  screenshot: ["F12"]
+  strafe-left: ["A"]
+  strafe-right: ["D"]
+  toggle-camera: ["F5"]
+  toggle-free-camera: ["F6"]
+  travel-map: ["V"]
+  turn-left: ["Left"]
+  turn-right: ["Right"]
+
+# Optional features: id: true|false or a mapping with enabled: and
+# feature-specific options.  See docs/features/.
+features:
+  # third-person-body: { enabled: true }

@@ -1,0 +1,114 @@
+#+title: WOODS.WLD
+#+description: World height map and per-pixel terrain samples: byte layout, coordinate system, librefall API and Daggerfall Unity provenance
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=WOODS.WLD= holds the shape of the whole Iliac Bay at map pixel resolution. Its two parts drive Daggerfall Unity's terrain sampler (=DefaultTerrainSampler=):
+
+- the *small height map*: one byte per map pixel (1000 x 500), the coarse elevation of the world.
+- a 47-byte *pixel record* per map pixel, whose 5 x 5 *large map* samples add medium-scale relief inside a pixel.
+
+librefall reads it with =LfWoodsFile= (final GObject). The height map is copied into an owned, writable buffer because DFU's =TerrainHelper= smooths the neighbourhood of locations in place; pixel records are read from the original file bytes.
+
+All integers are little-endian.
+
+* Coordinate system
+
+WOODS.WLD uses map pixels: X from 0 (west) to width - 1, Y from 0 (*north*) to height - 1, the same grid as MAPS.BSA's map pixels (see [[file:maps.org][maps.org]] for the conversions to longitude/latitude and world units). The shipped file is 1000 x 500. Note that CLIMATE.PAK and POLITIC.PAK are 1001 columns wide and are sampled at X + 1 to line up with this height map.
+
+* Layout
+
+** Header (144 bytes)
+
+| Offset | Type      | Field                  | Use                                           |
+|--------+-----------+------------------------+-----------------------------------------------|
+|      0 | u32       | =OffsetSize=           | ignored                                       |
+|      4 | u32       | =Width=                | map pixel columns (1000)                      |
+|      8 | u32       | =Height=               | map pixel rows (500)                          |
+|     12 | u32       | =NullValue1=           | ignored                                       |
+|     16 | u32       | =DataSection1Offset=   | ignored (DFU does not read data section 1)    |
+|     20 | u32       | =Unknown1=             | ignored                                       |
+|     24 | u32       | =Unknown2=             | ignored                                       |
+|     28 | u32       | =HeightMapOffset=      | file offset of the small height map           |
+|     32 | 28 x u32  | =NullValue2=           | ignored                                       |
+
+** Pixel offset table
+
+Directly after the header: =Width * Height= u32 file offsets, row-major (entry =y * width + x=), each pointing at that pixel's record.
+
+** Pixel record (47 bytes, =LfWoodsPixelData=)
+
+| Offset | Type      | Field              | Meaning                                                      |
+|--------+-----------+--------------------+--------------------------------------------------------------|
+|      0 | u16       | =unknown1=         | unknown                                                      |
+|      2 | u32       | =null_value1=      | zero                                                         |
+|      6 | u16       | =file_index=       | unknown index                                                |
+|      8 | u8        | =climate=          | a climate value; the game uses CLIMATE.PAK instead           |
+|      9 | u8        | =climate_noise=    | climate noise                                                |
+|     10 | 3 x u32   | =null_value2=      | zero                                                         |
+|     22 | 25 x u8   | =elevation_noise=  | the 5 x 5 large map samples, row-major (index y * 5 + x)     |
+
+DFU only reads the 25 samples (=GetLargeMapData= reads at offset + 22); the other fields follow its commented-out =PixelData= structure and are exposed raw.
+
+** Small height map
+
+=Width * Height= bytes at =HeightMapOffset=, row-major with row 0 at the north edge.
+
+* Terrain sampling accessors
+
+| Function                                        | DFU (=WoodsFile=)                     | Behaviour                                                                 |
+|-------------------------------------------------+---------------------------------------+---------------------------------------------------------------------------|
+| =lf_woods_file_get_height_value()=              | =GetHeightMapValue=                   | height byte; X and Y clamped to the map                                    |
+| =lf_woods_file_get_height_map_range()=          | =GetHeightMapValuesRange1Dim=         | dim x dim clamped heights from (x, y), index =y * dim + x=                |
+| =lf_woods_file_get_large_map_data()=            | =GetLargeMapData=                     | the 25 samples of a clamped pixel, as stored                              |
+| =lf_woods_file_get_large_height_map_range()=    | =GetLargeHeightMapValuesRange=        | (dim * 3)^2 samples, see below                                            |
+| =lf_woods_file_get_height_map()=                | =Buffer= (get)                        | the whole height map, =(transfer none)=                                   |
+| =lf_woods_file_set_height_value()=              | =Buffer= (write, =TerrainHelper=)     | write one height; out-of-range coordinates return =FALSE=                 |
+| =lf_woods_file_get_pixel_data()=                | (commented-out =PixelData=)           | the whole 47-byte record of a clamped pixel                               |
+
+DFU's clamp is =x < 0 -> 0= and =x >= width - 1 -> width - 1= (likewise for Y), so out-of-range pixels read the nearest edge.
+
+=DefaultTerrainSampler.ScheduleGenerateSamplesJob= calls =GetHeightMapValuesRange1Dim(mx - 2, my - 2, 4)= for the small heights around a map pixel and =GetLargeHeightMapValuesRange(mx - 1, my, 3)= for the large samples; =TerrainHelper.GetMapPixelData= calls =GetHeightMapValue=.
+
+** Large height map range
+
+For a 3 x 3 grid DFU builds a 9 x 9 array:
+
+- source pixels go east from =map_pixel_x= (x = 0 .. dim - 1) and *north* from =map_pixel_y= (=map_pixel_y - y=, y = 0 .. dim - 1);
+- of each pixel's 5 x 5 samples only the inner 3 x 3 (indices 1-3) are kept;
+- sample rows are flipped: output =(start_x + ix - 1, start_y + iy - 1)= takes stored sample =(ix, 4 - iy)=.
+
+Stored sample rows run north to south like the height map; the flip and the descending map Y make the output's row index grow northward. librefall returns the array row-major: output (X, Y) is at =Y * (dim * 3) + X= (DFU's =dstData[X, Y]=).
+
+* Errors
+
+| Condition                                                          | Error                    |
+|--------------------------------------------------------------------+--------------------------|
+| header shorter than 144 bytes                                      | =LF_ERROR_INVALID_DATA=  |
+| zero width or height, or a dimension above =G_MAXINT=              | =LF_ERROR_INVALID_DATA=  |
+| offset table does not fit the file                                 | =LF_ERROR_INVALID_DATA=  |
+| any pixel record (offset + 47) outside the file                    | =LF_ERROR_INVALID_DATA=  |
+| height map (offset + width * height) outside the file              | =LF_ERROR_INVALID_DATA=  |
+
+Everything is validated at load time, so the accessors cannot fail and never read out of bounds.
+
+* Daggerfall Unity behaviour: kept and changed
+
+Kept: header layout, the clamp form, the +22 large map offset, the inner 3 x 3 with flipped rows and the descending source Y in =GetLargeHeightMapValuesRange=, and a writable height map.
+
+Changed:
+
+- DFU requires =Width * Height == 1000 * 500=; librefall accepts any non-zero size whose tables fit the file, so tests can use a 4 x 3 world. The clamps and the row stride use the header's width and height (identical for the shipped file).
+- DFU never checks pixel offsets (a bad one throws on first use) and its height map read silently returns fewer bytes on a short file; librefall rejects both at load time.
+- =GetHeightMapValuesRange= (the 2D variant) and =GetHeightMapDFBitmap= are covered by =lf_woods_file_get_height_map_range()= and =lf_woods_file_get_height_map()=.
+
+* Provenance
+
+Ported from Daggerfall Unity (MIT, Copyright (C) 2009-2023 Daggerfall Workshop): =Assets/Scripts/API/WoodsFile.cs=, with the call sites in =Assets/Scripts/Terrain/DefaultTerrainSampler.cs= and =TerrainHelper.cs= deciding what to expose. The Daggerfall.js port's =woodsFile.js= (MIT) was used to cross-check the quirks.
+
+Tests: =tests/test-formats-maps.c= (=/formats/woods/*=) builds a 4 x 3 world byte by byte, checks clamping, ranges, the pixel record and the large height map range against hand-derived values, every prefix of the file, and each corrupt header and offset case.

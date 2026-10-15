@@ -1,0 +1,9 @@
+#+title: Mods
+#+description: librefall mod system
+#+authors: Zach Podbielniak
+#+categories: librefall mods
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+- [[file:overview.org][overview.org]]: mod layout, manifest, load order, scripting backends, asset overrides

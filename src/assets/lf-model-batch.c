@@ -1,0 +1,262 @@
+/*
+ * lf-model-batch.c - Daggerfall models merged into a static GPU batch
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * UV normalization follows Daggerfall Unity's MeshReader (MIT): texel
+ * coordinates are divided by the texture record's size.  DFU negates V
+ * because Unity textures are stored bottom-up; raylib uploads images
+ * top-down, so V is used as is.
+ */
+
+#include "librefall.h"
+
+#include <libregnum.h>
+
+typedef struct {
+	guint archive;
+	guint record;
+} MaterialKey;
+
+struct _LfModelBatch {
+	GObject         parent_instance;
+
+	LfAssets       *assets;
+	LrgStaticBatch *batch;
+	GHashTable     *materials;   /* guint key (archive << 8 | record) -> material id + 1 */
+	GArray         *keys;        /* MaterialKey, indexed by material id */
+	guint           triangles;
+};
+
+G_DEFINE_FINAL_TYPE(LfModelBatch, lf_model_batch, G_TYPE_OBJECT)
+
+static void
+lf_model_batch_dispose(GObject *object)
+{
+	LfModelBatch *self;
+
+	self = LF_MODEL_BATCH(object);
+	g_clear_object(&self->batch);
+	g_clear_object(&self->assets);
+
+	G_OBJECT_CLASS(lf_model_batch_parent_class)->dispose(object);
+}
+
+static void
+lf_model_batch_finalize(GObject *object)
+{
+	LfModelBatch *self;
+
+	self = LF_MODEL_BATCH(object);
+	g_hash_table_unref(self->materials);
+	g_array_unref(self->keys);
+
+	G_OBJECT_CLASS(lf_model_batch_parent_class)->finalize(object);
+}
+
+static void
+lf_model_batch_class_init(LfModelBatchClass *klass)
+{
+	GObjectClass *object_class;
+
+	object_class = G_OBJECT_CLASS(klass);
+	object_class->dispose = lf_model_batch_dispose;
+	object_class->finalize = lf_model_batch_finalize;
+}
+
+static void
+lf_model_batch_init(LfModelBatch *self)
+{
+	self->batch = lrg_static_batch_new();
+	self->materials = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->keys = g_array_new(FALSE, FALSE, sizeof(MaterialKey));
+	self->triangles = 0;
+}
+
+LfModelBatch *
+lf_model_batch_new(LfAssets *assets)
+{
+	LfModelBatch *self;
+
+	g_return_val_if_fail(LF_IS_ASSETS(assets), NULL);
+
+	self = (LfModelBatch *)g_object_new(LF_TYPE_MODEL_BATCH, NULL);
+	self->assets = (LfAssets *)g_object_ref(assets);
+	return self;
+}
+
+/* stable material id for a texture, assigned in order of first use */
+static guint
+material_for(
+	LfModelBatch *self,
+	guint         archive,
+	guint         record
+){
+	guint key;
+	gpointer stored;
+	MaterialKey mk;
+
+	key = (archive << 8) | (record & 0xff);
+	stored = g_hash_table_lookup(self->materials, GUINT_TO_POINTER(key));
+	if (stored != NULL)
+		return GPOINTER_TO_UINT(stored) - 1;
+
+	mk.archive = archive;
+	mk.record = record;
+	g_array_append_val(self->keys, mk);
+	g_hash_table_insert(self->materials, GUINT_TO_POINTER(key),
+	                    GUINT_TO_POINTER(self->keys->len));
+	return self->keys->len - 1;
+}
+
+gboolean
+lf_model_batch_add_mesh(
+	LfModelBatch     *self,
+	LfMesh           *mesh,
+	const GrlMatrix  *transform,
+	guint             layer,
+	GError          **error
+){
+	guint s;
+
+	g_return_val_if_fail(LF_IS_MODEL_BATCH(self), FALSE);
+	g_return_val_if_fail(mesh != NULL, FALSE);
+
+	/* resolve every texture size first so a failure adds nothing */
+	for (s = 0; s < lf_mesh_get_submesh_count(mesh); s++) {
+		guint archive;
+		guint record;
+		guint w;
+		guint h;
+
+		lf_mesh_get_submesh_texture(mesh, s, &archive, &record);
+		if (!lf_assets_get_texture_size(self->assets, archive, record, &w, &h, error))
+			return FALSE;
+	}
+
+	for (s = 0; s < lf_mesh_get_submesh_count(mesh); s++) {
+		const LfMeshPoint *pts;
+		g_autofree guint32 *indices = NULL;
+		g_autofree gfloat *positions = NULL;
+		g_autofree gfloat *normals = NULL;
+		g_autofree gfloat *texcoords = NULL;
+		guint archive;
+		guint record;
+		guint w;
+		guint h;
+		guint n_points;
+		guint n_indices;
+		guint i;
+
+		lf_mesh_get_submesh_texture(mesh, s, &archive, &record);
+		lf_assets_get_texture_size(self->assets, archive, record, &w, &h, NULL);
+		pts = lf_mesh_get_submesh_points(mesh, s, &n_points);
+		indices = lf_mesh_triangulate_submesh(mesh, s, &n_indices);
+		if (n_points == 0 || n_indices == 0)
+			continue;
+
+		positions = g_new(gfloat, (gsize)n_points * 3);
+		normals = g_new(gfloat, (gsize)n_points * 3);
+		texcoords = g_new(gfloat, (gsize)n_points * 2);
+		for (i = 0; i < n_points; i++) {
+			gfloat df_pos[3];
+			gfloat df_nrm[3];
+
+			df_pos[0] = pts[i].x;
+			df_pos[1] = pts[i].y;
+			df_pos[2] = pts[i].z;
+			df_nrm[0] = pts[i].nx;
+			df_nrm[1] = pts[i].ny;
+			df_nrm[2] = pts[i].nz;
+			lf_coords_df_to_engine(df_pos, &positions[i * 3]);
+			lf_coords_df_normal_to_engine(df_nrm, &normals[i * 3]);
+			texcoords[i * 2 + 0] = pts[i].u / (gfloat)w;
+			texcoords[i * 2 + 1] = pts[i].v / (gfloat)h;
+		}
+
+		if (!lrg_static_batch_add_mesh(self->batch, positions, normals, texcoords, NULL,
+		                               n_points, indices, n_indices, transform,
+		                               material_for(self, archive, record), layer, error))
+			return FALSE;
+		self->triangles += n_indices / 3;
+	}
+
+	return TRUE;
+}
+
+gboolean
+lf_model_batch_add_model(
+	LfModelBatch     *self,
+	guint32           model_id,
+	const GrlMatrix  *transform,
+	guint             layer,
+	GError          **error
+){
+	LfMesh *mesh;
+
+	g_return_val_if_fail(LF_IS_MODEL_BATCH(self), FALSE);
+
+	mesh = lf_assets_get_mesh(self->assets, model_id, error);
+	if (mesh == NULL)
+		return FALSE;
+	return lf_model_batch_add_mesh(self, mesh, transform, layer, error);
+}
+
+guint
+lf_model_batch_get_material_count(LfModelBatch *self)
+{
+	g_return_val_if_fail(LF_IS_MODEL_BATCH(self), 0);
+	return self->keys->len;
+}
+
+guint
+lf_model_batch_get_triangle_count(LfModelBatch *self)
+{
+	g_return_val_if_fail(LF_IS_MODEL_BATCH(self), 0);
+	return self->triangles;
+}
+
+gpointer
+lf_model_batch_get_static_batch(LfModelBatch *self)
+{
+	g_return_val_if_fail(LF_IS_MODEL_BATCH(self), NULL);
+	return self->batch;
+}
+
+gboolean
+lf_model_batch_upload(
+	LfModelBatch  *self,
+	GError       **error
+){
+	guint m;
+
+	g_return_val_if_fail(LF_IS_MODEL_BATCH(self), FALSE);
+
+	for (m = 0; m < self->keys->len; m++) {
+		MaterialKey *mk;
+		GrlTexture *texture;
+		g_autoptr(GError) tex_error = NULL;
+
+		mk = &g_array_index(self->keys, MaterialKey, m);
+		texture = lf_assets_get_texture(self->assets, mk->archive, mk->record, 0,
+		                                FALSE, &tex_error);
+		if (texture == NULL) {
+			g_warning("model batch: TEXTURE.%03u record %u: %s",
+			          mk->archive, mk->record, tex_error->message);
+			continue;
+		}
+		lrg_static_batch_set_material_texture(self->batch, m, texture);
+	}
+
+	return lrg_static_batch_upload(self->batch, error);
+}
+
+void
+lf_model_batch_draw(
+	LfModelBatch *self,
+	guint32       layer_mask
+){
+	g_return_if_fail(LF_IS_MODEL_BATCH(self));
+	lrg_static_batch_draw(self->batch, layer_mask);
+}

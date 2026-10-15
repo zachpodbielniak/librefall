@@ -1,0 +1,25 @@
+#+title: librefall documentation
+#+description: Index of the librefall documentation tree
+#+authors: Zach Podbielniak
+#+categories: librefall index
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+- [[file:architecture.org][architecture.org]]: layers, data flow and startup order
+- [[file:building.org][building.org]]: Fedora packages, make targets, build options
+- [[file:roadmap.org][roadmap.org]]: milestone and phase plan, DFO-inspired feature backlog
+- [[file:licenses.org][licenses.org]]: licensing of librefall and of the code it ports
+
+* Subsystems
+
+- [[file:configuration/00_index.org][configuration/]]: YAML configuration, C configuration, generated option reference
+- [[file:hooks/00_index.org][hooks/]]: the hook bus, reductions, hook point reference
+- [[file:installation/00_index.org][installation/]]: finding the Daggerfall data (Steam, GOG, Wine, env vars)
+- [[file:assets/00_index.org][assets/]]: virtual filesystem, texture overrides, model batching
+- [[file:mods/00_index.org][mods/]]: mod packaging and scripting backends
+- [[file:formats/00_index.org][formats/]]: Daggerfall file formats (one page per reader)
+- [[file:world/00_index.org][world/]]: coordinates, terrain, locations, dungeons
+- [[file:features/00_index.org][features/]]: optional gameplay features

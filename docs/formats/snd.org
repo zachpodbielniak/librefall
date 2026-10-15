@@ -1,0 +1,64 @@
+#+title: DAGGER.SND sounds
+#+description: The DAGGER.SND sound archive and the LfSndFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=DAGGER.SND= holds every sound effect.  It is a BSA archive (see =LfBsaFile=) with a number directory: each record has a 32-bit sound id, and its payload is nothing but raw PCM.
+
+| Property    | Value                 |
+|-------------+-----------------------|
+| channels    | 1                     |
+| sample type | unsigned 8-bit        |
+| sample rate | 11025 Hz (=LF_SND_SAMPLE_RATE=) |
+
+* Layout
+
+| Offset        | Type     | Field                                  |
+|---------------+----------+----------------------------------------|
+| 0             | i16      | record count                           |
+| 2             | u16      | directory type (=0x0200=, numbers)     |
+| 4             | u8[]     | records' samples, back to back         |
+| end - 8 × n   | u32, i32 | per record: sound id, size in bytes    |
+
+* WAV header
+
+=lf_snd_file_get_wav()= prepends the 44-byte header DFU's =CreatePcmHeader()= builds:
+
+| Offset | Value                    |
+|--------+--------------------------|
+|      0 | ="RIFF"=, u32 data + 36  |
+|      8 | ="WAVE"=, ="fmt "=       |
+|     16 | u32 16 (fmt length)      |
+|     20 | u16 1 (PCM), u16 1 channel |
+|     24 | u32 11025, u32 11025 bytes/s |
+|     32 | u16 1 block align, u16 8 bits |
+|     36 | ="data"=, u32 data length |
+
+* API
+
+| Function                                 | Purpose                                     |
+|------------------------------------------+---------------------------------------------|
+| =lf_snd_file_new_from_bytes(bytes, err)= | parse the archive                           |
+| =lf_snd_file_new_from_file(path, err)=   | map and parse                               |
+| =lf_snd_file_get_count()=                | records                                     |
+| =lf_snd_file_get_record_id(index)=       | sound id                                    |
+| =lf_snd_file_get_record_index(id)=       | first record with =id=, or -1               |
+| =lf_snd_file_get_samples(index, err)=    | raw u8 PCM as =GBytes= (zero-copy slice)    |
+| =lf_snd_file_get_wav(index, err)=        | complete WAV image                          |
+| =lf_snd_file_get_bsa_file()=             | the underlying =LfBsaFile=                  |
+
+Bad indices are =LF_ERROR_NOT_FOUND=; a malformed archive fails the load with =LF_ERROR_INVALID_DATA= (from =LfBsaFile=).
+
+* Deviations from DFU
+
+- No file-name check (DFU requires the path to end in =DAGGER.SND=).
+- No per-record cache: samples are slices of the mapped archive.
+
+* Provenance
+
+Ported from Daggerfall Unity =Assets/Scripts/API/SndFile.cs= and =DFSound.cs= (MIT, Copyright (C) 2009-2023 Daggerfall Workshop).  Source: =src/formats/lf-snd-file.{h,c}=; tests: =/formats/snd/*=.

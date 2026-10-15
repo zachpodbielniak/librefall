@@ -1,0 +1,91 @@
+/*
+ * lf-fs.h - filesystem helpers (case-insensitive lookup)
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Daggerfall shipped on DOS, so its data files are referred to in
+ * upper case, while Steam, GOG and hand-copied installs on Linux use
+ * whatever case the copy produced.  These helpers resolve names the
+ * way DOS did: exact match first, then a case-insensitive directory
+ * scan.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_FS_H
+#define LF_FS_H
+
+#include <glib.h>
+
+G_BEGIN_DECLS
+
+/**
+ * lf_fs_find_child_ci:
+ * @dir: an existing directory
+ * @name: a single path component, matched without regard to ASCII case
+ *
+ * Finds the entry @name inside @dir.  An exact match is preferred; when
+ * several entries differ only in case the first one in directory order
+ * wins.
+ *
+ * Returns: (transfer full) (nullable): the full path of the entry, or
+ *   %NULL when nothing matches.  Free with g_free().
+ */
+gchar *
+lf_fs_find_child_ci(
+	const gchar *dir,
+	const gchar *name
+);
+
+/**
+ * lf_fs_resolve_ci:
+ * @base: an existing directory
+ * @relative: a relative path using '/' separators, e.g. "DF/DAGGER/ARENA2"
+ *
+ * Resolves each component of @relative below @base with
+ * lf_fs_find_child_ci().
+ *
+ * Returns: (transfer full) (nullable): the resolved full path, or %NULL
+ *   when any component is missing.  Free with g_free().
+ */
+gchar *
+lf_fs_resolve_ci(
+	const gchar *base,
+	const gchar *relative
+);
+
+/**
+ * lf_fs_count_matching_ci:
+ * @dir: an existing directory
+ * @pattern: a glob pattern in upper case, e.g. "TEXTURE.???"
+ *
+ * Counts regular files in @dir whose upper-cased name matches @pattern.
+ *
+ * Returns: the number of matching files; 0 when @dir cannot be read
+ */
+guint
+lf_fs_count_matching_ci(
+	const gchar *dir,
+	const gchar *pattern
+);
+
+/**
+ * lf_fs_expand_home:
+ * @path: a path that may start with "~/"
+ * @home_dir: the home directory to substitute
+ *
+ * Returns: (transfer full): @path with a leading "~" replaced by
+ *   @home_dir.  Free with g_free().
+ */
+gchar *
+lf_fs_expand_home(
+	const gchar *path,
+	const gchar *home_dir
+);
+
+G_END_DECLS
+
+#endif /* LF_FS_H */

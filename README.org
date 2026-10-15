@@ -1,0 +1,37 @@
+#+title: librefall
+#+description: A native GLib/GObject engine for The Elder Scrolls II: Daggerfall, built on libregnum
+#+authors: Zach Podbielniak
+#+categories: librefall
+
+librefall runs the original /The Elder Scrolls II: Daggerfall/ data on [[file:deps/libregnum][libregnum]], a GObject game engine, with no Unity involved. It aims for what Daggerfall Unity offers (the classic game, modernised) plus the Daggerfall Online additions: third-person play, real-time travel, MMO features and quality-of-life systems, all moddable through Lua, Python, PyGObject, Gjs and C (crispy).
+
+* Status
+
+Milestone 1, phase 1 (scaffold) is complete: build system, YAML + C configuration, the hook bus, Daggerfall install discovery and the CLI. See [[file:docs/roadmap.org][docs/roadmap.org]] for the phase plan.
+
+* Quick start
+
+#+begin_src bash
+git submodule update --init --recursive
+make
+make tests
+build/release/librefall --list-installs
+#+end_src
+
+Point librefall at your Daggerfall data if it is not detected:
+
+#+begin_src bash
+LIBREFALL_ARENA2=~/games/DAGGER/ARENA2 build/release/librefall
+#+end_src
+
+* Documentation
+
+- [[file:docs/00_index.org][docs/00_index.org]]: index of all documentation
+- [[file:docs/building.org][docs/building.org]]: Fedora packages and build targets
+- [[file:docs/configuration/yaml.org][docs/configuration/yaml.org]]: YAML configuration
+- [[file:docs/configuration/c-config.org][docs/configuration/c-config.org]]: C configuration and hooks
+- [[file:AGENTS.md][AGENTS.md]]: contributor and agent guide
+
+* License
+
+AGPL-3.0-or-later. Portions are ported from Daggerfall Unity and Daggerfall Online (both MIT); see [[file:docs/licenses.org][docs/licenses.org]]. Daggerfall game data is not included; it is read from your own install (the game is free on Steam and GOG).

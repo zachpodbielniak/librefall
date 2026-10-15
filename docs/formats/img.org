@@ -1,0 +1,89 @@
+#+title: IMG images
+#+description: The *.IMG single-image format and the LfImgFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+An =*.IMG= file holds one 8-bit palette-indexed image: title screens, menu backgrounds, the travel map, icons and HUD pieces.  =LfImgFile= decodes it to an =LfIndexedImage= when the file is loaded and, for the six palettized files, also returns the embedded =LfPalette=.
+
+* Layout
+
+** Headered files
+
+| Offset | Type | Field             | Notes                                                 |
+|--------+------+-------------------+-------------------------------------------------------|
+|      0 | i16  | x offset          | draw offset                                           |
+|      2 | i16  | y offset          |                                                       |
+|      4 | i16  | width             | 1-4096, otherwise =LF_ERROR_INVALID_DATA=             |
+|      6 | i16  | height            | 1-4096                                                |
+|      8 | u16  | compression       | 0 uncompressed, 2 RLE (see below)                     |
+|     10 | u16  | pixel data length | not needed for decoding                               |
+|     12 | u8[] | pixels            | width × height bytes, top row first, or an RLE stream |
+|    ... | u8[768] | palette        | only in the six palettized files, 6-bit RGB           |
+
+** Headerless files
+
+Files whose length is exactly one of the following carry no header; the image size comes from the length and the data is raw (never compressed).
+
+| Length | Size    | Length | Size    | Length | Size    |
+|--------+---------+--------+---------+--------+---------|
+|     44 | 22×22   |   2140 | 107×20  |  26496 | 184×144 |
+|    289 | 17×17   |   2916 | 81×36   |  64000 | 320×200 |
+|    441 | 49×9    |   3200 | 40×80   |  64768 | 320×200 |
+|    512 | 32×16   |   3938 | 179×22  |  68800 | 320×215 |
+|    720 | 9×80    |   4280 | 107×40  | 112128 | 512×219 |
+|    990 | 45×22   |   4508 | 322×14  |        |         |
+|   1720 | 43×40   |  20480 | 320×64  |        |         |
+
+The 64768-byte entry is a 320×200 image followed by its 768-byte palette.  The 44-byte entry maps to 22×22 although that needs 484 bytes: DFU reads what is there into a zeroed buffer, so the missing pixels are index 0.  librefall does the same for headerless files only.
+
+** RLE stream (compression 2)
+
+A code byte =c= > 127 is followed by one pixel byte repeated =c - 127= times; otherwise =c + 1= literal pixel bytes follow.  Decoding stops once width × height pixels are written.  A run that would overflow the image or read past the file is =LF_ERROR_INVALID_DATA=.
+
+* Palettes
+
+| File name pattern            | Palette        |
+|------------------------------+----------------|
+| CHGN00I0, DIE_00I0, PICK02I0, PICK03I0, PRIS00I0, TITL00I0 | embedded (scaled ×4, byte wrap-around) |
+| =FMAP*=                      | =FMAP_PAL.COL= |
+| =NITE*=                      | =NIGHTSKY.COL= |
+| =DANK02I0.IMG=               | =DANKBMAP.COL= |
+| =TMAP00I0.IMG=               | =MAP.PAL=      |
+| everything else              | =ART_PAL.COL=  |
+
+=FMAP0I00.IMG=, =FMAP0I01.IMG= and =FMAP0I16.IMG= hold no image; loading them fails with =LF_ERROR_UNSUPPORTED=.
+
+* API
+
+| Function                                    | Purpose                                                  |
+|---------------------------------------------+----------------------------------------------------------|
+| =lf_img_file_new_from_bytes(bytes, name, err)= | parse; =name= drives headerless/palette/unsupported rules |
+| =lf_img_file_new_from_file(path, err)=      | map a file and parse it                                  |
+| =lf_img_file_get_image()=                   | the decoded =LfIndexedImage= (transfer full)             |
+| =lf_img_file_get_palette()=                 | embedded palette or =NULL=                                |
+| =lf_img_file_get_palette_name()=            | palette file to draw with, =NULL= when palettized        |
+| =lf_img_file_palette_name_for(name)=        | the same rule without loading a file                     |
+| =lf_img_file_filename_has_palette(name)=    | =TRUE= for the six palettized files                      |
+| =lf_img_file_is_filename_supported(name)=   | =FALSE= for the three empty FMAP files                   |
+| =lf_img_file_get_width/height/offset/compression()=, =is_headerless()=, =is_palettized()= | header fields |
+
+#+begin_src c
+g_autoptr(LfImgFile) img = lf_img_file_new_from_file("ARENA2/TITL00I0.IMG", &error);
+g_autoptr(LfIndexedImage) image = lf_img_file_get_image(img);
+g_autoptr(GBytes) rgba = lf_indexed_image_to_rgba(image, lf_img_file_get_palette(img), -1);
+#+end_src
+
+* Deviations from DFU
+
+- DFU copies width × height raw bytes whatever the compression field says.  librefall decodes compression 2 with the RLE scheme above (the same one CIF records use) and keeps the raw copy for every other code.
+- File-name rules are case-insensitive (DFU compares exact upper-case names).
+- Headered files whose pixel data or embedded palette is short fail with =LF_ERROR_INVALID_DATA= instead of yielding a partial image.
+
+* Provenance
+
+Ported from Daggerfall Unity =Assets/Scripts/API/ImgFile.cs= and =BaseImageFile.cs= (MIT, Copyright (C) 2009-2023 Daggerfall Workshop); cross-checked against the Daggerfall Online JS port =imgFile.js= (MIT).  Source: =src/formats/lf-img-file.{h,c}=; tests: =tests/test-formats-misc.c= (=/formats/img/*=).

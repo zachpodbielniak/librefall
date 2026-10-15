@@ -1,0 +1,375 @@
+/*
+ * lf-assets.c - cached access to Daggerfall assets with mod overrides
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#include "librefall.h"
+
+#define TEXTURE_KEY(archive, record, frame, cutout) \
+	((guint64)(archive) << 40 | (guint64)(record) << 24 | \
+	 (guint64)(frame) << 1 | (guint64)((cutout) ? 1 : 0))
+
+struct _LfAssets {
+	GObject       parent_instance;
+
+	LfVfs        *vfs;
+	LfHookBus    *hooks;          /* nullable */
+	LfPalette    *palette;        /* lazily loaded */
+	LfArch3dFile *arch3d;         /* lazily loaded */
+	GHashTable   *texture_files;  /* GUINT_TO_POINTER(archive) -> LfTextureFile* */
+	GHashTable   *meshes;         /* GUINT_TO_POINTER(model id) -> LfMesh* */
+	GHashTable   *textures;       /* guint64* key -> GrlTexture* */
+};
+
+G_DEFINE_FINAL_TYPE(LfAssets, lf_assets, G_TYPE_OBJECT)
+
+static void
+lf_assets_dispose(GObject *object)
+{
+	LfAssets *self;
+
+	self = LF_ASSETS(object);
+	g_clear_object(&self->vfs);
+	g_clear_object(&self->hooks);
+	g_clear_object(&self->arch3d);
+	g_clear_pointer(&self->palette, lf_palette_unref);
+	if (self->texture_files != NULL)
+		g_hash_table_remove_all(self->texture_files);
+	if (self->meshes != NULL)
+		g_hash_table_remove_all(self->meshes);
+	if (self->textures != NULL)
+		g_hash_table_remove_all(self->textures);
+
+	G_OBJECT_CLASS(lf_assets_parent_class)->dispose(object);
+}
+
+static void
+lf_assets_finalize(GObject *object)
+{
+	LfAssets *self;
+
+	self = LF_ASSETS(object);
+	g_hash_table_unref(self->texture_files);
+	g_hash_table_unref(self->meshes);
+	g_hash_table_unref(self->textures);
+
+	G_OBJECT_CLASS(lf_assets_parent_class)->finalize(object);
+}
+
+static void
+lf_assets_class_init(LfAssetsClass *klass)
+{
+	GObjectClass *object_class;
+
+	object_class = G_OBJECT_CLASS(klass);
+	object_class->dispose = lf_assets_dispose;
+	object_class->finalize = lf_assets_finalize;
+}
+
+static void
+lf_assets_init(LfAssets *self)
+{
+	self->texture_files = g_hash_table_new_full(g_direct_hash, g_direct_equal,
+	                                            NULL, g_object_unref);
+	self->meshes = g_hash_table_new_full(g_direct_hash, g_direct_equal,
+	                                     NULL, (GDestroyNotify)lf_mesh_unref);
+	self->textures = g_hash_table_new_full(g_int64_hash, g_int64_equal,
+	                                       g_free, g_object_unref);
+}
+
+LfAssets *
+lf_assets_new(
+	LfVfs     *vfs,
+	LfHookBus *hooks
+){
+	LfAssets *self;
+
+	g_return_val_if_fail(LF_IS_VFS(vfs), NULL);
+	g_return_val_if_fail(hooks == NULL || LF_IS_HOOK_BUS(hooks), NULL);
+
+	self = (LfAssets *)g_object_new(LF_TYPE_ASSETS, NULL);
+	self->vfs = (LfVfs *)g_object_ref(vfs);
+	self->hooks = hooks != NULL ? (LfHookBus *)g_object_ref(hooks) : NULL;
+	return self;
+}
+
+LfVfs *
+lf_assets_get_vfs(LfAssets *self)
+{
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+	return self->vfs;
+}
+
+LfPalette *
+lf_assets_get_palette(
+	LfAssets  *self,
+	GError   **error
+){
+	g_autoptr(GBytes) bytes = NULL;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+
+	if (self->palette != NULL)
+		return self->palette;
+
+	bytes = lf_vfs_map_arena2(self->vfs, "ART_PAL.COL", error);
+	if (bytes == NULL)
+		return NULL;
+	self->palette = lf_palette_new_from_bytes(bytes, 1, error);
+	return self->palette;
+}
+
+LfTextureFile *
+lf_assets_get_texture_file(
+	LfAssets  *self,
+	guint      archive,
+	GError   **error
+){
+	LfTextureFile *file;
+	g_autofree gchar *name = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+
+	file = (LfTextureFile *)g_hash_table_lookup(self->texture_files,
+	                                            GUINT_TO_POINTER(archive));
+	if (file != NULL)
+		return file;
+
+	name = g_strdup_printf("TEXTURE.%03u", archive);
+	bytes = lf_vfs_map_arena2(self->vfs, name, error);
+	if (bytes == NULL)
+		return NULL;
+
+	file = lf_texture_file_new_from_bytes(bytes, name, error);
+	if (file == NULL)
+		return NULL;
+
+	g_hash_table_insert(self->texture_files, GUINT_TO_POINTER(archive), file);
+	return file;
+}
+
+gboolean
+lf_assets_get_texture_size(
+	LfAssets  *self,
+	guint      archive,
+	guint      record,
+	guint     *width,
+	guint     *height,
+	GError   **error
+){
+	LfTextureFile *file;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), FALSE);
+	g_return_val_if_fail(width != NULL && height != NULL, FALSE);
+
+	file = lf_assets_get_texture_file(self, archive, error);
+	if (file == NULL)
+		return FALSE;
+
+	if (!lf_texture_file_get_size(file, record, width, height) ||
+	    *width == 0 || *height == 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "TEXTURE.%03u has no usable record %u", archive, record);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * decode_original:
+ * Decodes a frame from the game data through ART_PAL.COL.  Model
+ * surfaces are opaque; billboards treat index 0 as transparent.
+ */
+static GrlImage *
+decode_original(
+	LfAssets  *self,
+	guint      archive,
+	guint      record,
+	guint      frame,
+	gboolean   cutout,
+	GError   **error
+){
+	LfTextureFile *file;
+	LfPalette *palette;
+	g_autoptr(LfIndexedImage) indexed = NULL;
+	g_autoptr(GBytes) rgba = NULL;
+
+	file = lf_assets_get_texture_file(self, archive, error);
+	if (file == NULL)
+		return NULL;
+	palette = lf_assets_get_palette(self, error);
+	if (palette == NULL)
+		return NULL;
+
+	indexed = lf_texture_file_get_frame(file, record, frame, error);
+	if (indexed == NULL)
+		return NULL;
+
+	rgba = lf_indexed_image_to_rgba(indexed, palette, cutout ? LF_TRANSPARENT_INDEX : -1);
+	return grl_image_new_from_pixels((gint)lf_indexed_image_get_width(indexed),
+	                                 (gint)lf_indexed_image_get_height(indexed),
+	                                 GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+	                                 (const guint8 *)g_bytes_get_data(rgba, NULL));
+}
+
+GrlImage *
+lf_assets_load_texture_image(
+	LfAssets  *self,
+	guint      archive,
+	guint      record,
+	guint      frame,
+	gboolean   cutout,
+	GError   **error
+){
+	g_autoptr(GrlImage) image = NULL;
+	g_autofree gchar *relative = NULL;
+	g_autofree gchar *override = NULL;
+	const gchar *owner;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+
+	/* 1. mod override from the VFS overlays */
+	relative = g_strdup_printf("textures/TEXTURE.%03u/%u-%u.png", archive, record, frame);
+	override = lf_vfs_find_override(self->vfs, relative, &owner);
+	if (override != NULL) {
+		image = grl_image_new_from_file(override);
+		if (image == NULL)
+			g_warning("assets: override %s (from %s) is not a readable image; "
+			          "using the original", override, owner != NULL ? owner : "?");
+		else
+			g_debug("assets: TEXTURE.%03u %u-%u overridden by %s", archive, record,
+			        frame, override);
+	}
+
+	/* 2. the original data */
+	if (image == NULL) {
+		image = decode_original(self, archive, record, frame, cutout, error);
+		if (image == NULL)
+			return NULL;
+	}
+
+	/* 3. transform hook: handlers may replace the subject */
+	if (self->hooks != NULL &&
+	    lf_hook_bus_get_handler_count(self->hooks, LF_HOOK_ASSET_TEXTURE) > 0) {
+		g_autoptr(LfHookEvent) event = NULL;
+		gpointer subject;
+
+		event = lf_hook_event_new(LF_HOOK_ASSET_TEXTURE);
+		lf_hook_event_set_int(event, "archive", archive);
+		lf_hook_event_set_int(event, "record", record);
+		lf_hook_event_set_int(event, "frame", frame);
+		lf_hook_event_set_boolean(event, "cutout", cutout);
+		lf_hook_event_set_boolean(event, "override", override != NULL);
+		lf_hook_event_set_subject(event, image);
+		lf_hook_bus_emit(self->hooks, event);
+
+		subject = lf_hook_event_get_subject(event);
+		if (subject != NULL && GRL_IS_IMAGE(subject) && subject != (gpointer)image) {
+			g_object_unref(image);
+			image = (GrlImage *)g_object_ref(subject);
+		}
+	}
+
+	return (GrlImage *)g_steal_pointer(&image);
+}
+
+GrlTexture *
+lf_assets_get_texture(
+	LfAssets  *self,
+	guint      archive,
+	guint      record,
+	guint      frame,
+	gboolean   cutout,
+	GError   **error
+){
+	guint64 key;
+	GrlTexture *texture;
+	g_autoptr(GrlImage) image = NULL;
+	guint64 *stored_key;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+
+	key = TEXTURE_KEY(archive, record, frame, cutout);
+	texture = (GrlTexture *)g_hash_table_lookup(self->textures, &key);
+	if (texture != NULL)
+		return texture;
+
+	image = lf_assets_load_texture_image(self, archive, record, frame, cutout, error);
+	if (image == NULL)
+		return NULL;
+
+	texture = grl_texture_new_from_image(image);
+	if (texture == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "cannot upload TEXTURE.%03u %u-%u (no graphics context?)",
+		            archive, record, frame);
+		return NULL;
+	}
+
+	/* Daggerfall art is low resolution: keep texels crisp */
+	grl_texture_set_filter(texture, GRL_TEXTURE_FILTER_POINT);
+	grl_texture_set_wrap(texture, GRL_TEXTURE_WRAP_REPEAT);
+
+	stored_key = g_new(guint64, 1);
+	*stored_key = key;
+	g_hash_table_insert(self->textures, stored_key, texture);
+	return texture;
+}
+
+LfArch3dFile *
+lf_assets_get_arch3d(
+	LfAssets  *self,
+	GError   **error
+){
+	g_autofree gchar *path = NULL;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+
+	if (self->arch3d != NULL)
+		return self->arch3d;
+
+	path = lf_vfs_find_arena2(self->vfs, "ARCH3D.BSA");
+	if (path == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "ARCH3D.BSA not found");
+		return NULL;
+	}
+	self->arch3d = lf_arch3d_file_new_from_file(path, error);
+	return self->arch3d;
+}
+
+LfMesh *
+lf_assets_get_mesh(
+	LfAssets  *self,
+	guint32    model_id,
+	GError   **error
+){
+	LfMesh *mesh;
+	LfArch3dFile *arch;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+
+	mesh = (LfMesh *)g_hash_table_lookup(self->meshes, GUINT_TO_POINTER(model_id));
+	if (mesh != NULL)
+		return mesh;
+
+	arch = lf_assets_get_arch3d(self, error);
+	if (arch == NULL)
+		return NULL;
+
+	mesh = lf_arch3d_file_get_mesh_by_id(arch, model_id, error);
+	if (mesh == NULL)
+		return NULL;
+
+	g_hash_table_insert(self->meshes, GUINT_TO_POINTER(model_id), mesh);
+	return mesh;
+}
+
+void
+lf_assets_clear_gpu(LfAssets *self)
+{
+	g_return_if_fail(LF_IS_ASSETS(self));
+	g_hash_table_remove_all(self->textures);
+}

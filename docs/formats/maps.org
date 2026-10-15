@@ -1,0 +1,351 @@
+#+title: MAPS.BSA, CLIMATE.PAK and POLITIC.PAK
+#+description: World location archive and world-map PAK grids: record layouts, coordinate systems, librefall API and Daggerfall Unity provenance
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=MAPS.BSA= lists every location in the Iliac Bay: its name, where it is on the world map, what kind of place it is, which city blocks (RMB) make up its exterior and, for dungeons, which dungeon blocks (RDB) make up the interior. It is a name-directory BSA (see =LfBsaFile=) holding four records per region. =CLIMATE.PAK= and =POLITIC.PAK= are two run-length encoded 1001 x 500 byte grids over the world map giving each map pixel's climate and owning region.
+
+librefall reads them with:
+
+- =LfMapsFile= (final GObject): the archive, its built-in region tables, cached region decoding, location decoding, searches and the climate/politic lookups.
+- =LfRegion= and =LfLocation= (reference-counted, immutable boxed types): a decoded region (=DFRegion=) and a decoded location (=DFLocation=). Their records are plain public structs (=LfLocationSummary=, =LfLocationRecordHeader=, =LfLocationDoor=, =LfLocationBuilding=, =LfDungeonBlock=) returned as =(transfer none)= arrays.
+- =LfPakFile= (final GObject): an unpacked, writable PAK grid.
+- =lf_map_coords_*()= (plain functions, =src/formats/lf-map-coords.h=): the coordinate conversions from =MapsFile=.
+
+All integers are little-endian. Offsets in the tables are relative to the start of the structure being described.
+
+* Coordinate systems
+
+Daggerfall uses four related coordinate systems for the world. The constants are in =lf-map-coords.h=.
+
+| System              | Range                         | Axis directions              | Unit per map pixel             |
+|---------------------+-------------------------------+------------------------------+--------------------------------|
+| map pixel (x, y)    | 0-999, 0-499                  | X east, Y *south* (row 0 north) | 1                           |
+| longitude, latitude | 0-127999, 0-63999             | east, *north*                | 128 (=LF_WORLD_MAP_TILE_DIM=)  |
+| world (x, z)        | 0-32767999, 0-16383999        | east, *north*                | 32768 (=LF_WORLD_MAP_TERRAIN_DIM=) |
+| map pixel id        | 0-499999                      | row-major from the north-west | 1                             |
+
+One map pixel is one terrain tile in the game; an exterior RMB block is 4096 world units (=LF_WORLD_MAP_RMB_DIM=), so a map pixel is 8 x 8 blocks. Latitude and world Z count north from the south edge, which is why every conversion flips Y through the hard-coded =499=.
+
+| Function                                                   | DFU (=MapsFile=)                       | Formula                                         |
+|------------------------------------------------------------+----------------------------------------+-------------------------------------------------|
+| =lf_map_coords_longitude_latitude_to_map_pixel()=          | =LongitudeLatitudeToMapPixel=          | x = lon / 128, y = 499 - lat / 128              |
+| =lf_map_coords_map_pixel_to_longitude_latitude()=          | =MapPixelToLongitudeLatitude=          | lon = x * 128, lat = (499 - y) * 128            |
+| =lf_map_coords_get_map_pixel_id()=                         | =GetMapPixelID=                        | id = y * 1000 + x                               |
+| =lf_map_coords_get_pixel_from_pixel_id()=                  | =GetPixelFromPixelID=                  | x = id % 1000, y = (id - x) / 1000              |
+| =lf_map_coords_get_map_pixel_id_from_longitude_latitude()= | =GetMapPixelIDFromLongitudeLatitude=   | composition of the two above                    |
+| =lf_map_coords_map_pixel_to_world_coord()=                 | =MapPixelToWorldCoord=                 | wx = x * 32768, wz = (499 - y) * 32768          |
+| =lf_map_coords_world_coord_to_map_pixel()=                 | =WorldCoordToMapPixel=                 | x = wx / 32768, y = 499 - wz / 32768            |
+| =lf_map_coords_world_coord_to_longitude_latitude()=        | =WorldCoordToLongitudeLatitude=        | through the map pixel, so snapped to 128        |
+
+Worked values (from the formulas, used by the tests): longitude 12864 / latitude 38372 is map pixel (100, 200), id 200100; map pixel (100, 200) is longitude 12800 / latitude 38272 and world (3276800, 9797632). =MapPixelToWorldCoord= gives the south-west corner of the pixel.
+
+C# integer arithmetic is reproduced exactly: division and =%= truncate toward zero (=WorldCoordToMapPixel(-1, -1)= is (0, 499), =GetPixelFromPixelID(-1)= is (-1, 0)), and products wrap at 32 bits like unchecked C# (=MapPixelToWorldCoord(70000, ...)= gives -2001207296), computed through =guint32= so the C code has no undefined behaviour.
+
+A location's map id relates to its map pixel by =map_id & 0xfffff == map pixel id= (=ContentReader= keys its map dictionary this way).
+
+* MAPS.BSA
+
+** Archive layout
+
+The BSA must use a name directory; a number directory is rejected with =LF_ERROR_INVALID_DATA=. Records come in groups of four per region, in this order (DFU =LoadRegion=):
+
+| Record     | Index        | Contents                                         |
+|------------+--------------+--------------------------------------------------|
+| =MAPPITEM= | region*4 + 0 | exterior location records                        |
+| =MAPDITEM= | region*4 + 1 | dungeon records                                  |
+| =MAPTABLE= | region*4 + 2 | 17-byte location summaries                       |
+| =MAPNAMES= | region*4 + 3 | location count + 32-byte names                   |
+
+Record names are not checked; only the index matters. The region count is the record count / 4 (62 in the shipped file), capped at =LF_MAPS_REGION_COUNT= (62) because region names come from a built-in table.
+
+** Built-in region tables
+
+These are compiled into =FALL.EXE= and copied by DFU into =MapsFile.cs=; librefall carries them in =lf-maps-file.c=.
+
+| Table                              | Accessor                            | Values                                   |
+|------------------------------------+-------------------------------------+------------------------------------------|
+| region names (62)                  | =lf_maps_file_get_region_name()=    | ="Alik'r Desert"= ... ="Cybiades"=       |
+| region races (name banks)          | =lf_maps_file_get_region_race()=    | 0 Breton, 1 Redguard                     |
+| region temple faction ids          | =lf_maps_file_get_region_temple()=  | e.g. 106, 82, 0 for none                 |
+| RMB block prefixes (45)            | internal                            | =TVRN= =GENR= ... =WITC=                 |
+| RMB second letters                 | internal                            | =A L M S=                                |
+| RDB block letters                  | internal                            | =N W L S B M=                            |
+
+=lf_maps_file_get_region_index()= finds a region by name, ignoring ASCII case (DFU compares exactly).
+
+** MAPNAMES
+
+| Offset     | Type          | Field                                   |
+|------------+---------------+-----------------------------------------|
+|          0 | u32           | location count                          |
+| 4 + 32 * i | char[32]      | name of location i, NUL padded          |
+
+Two shipped names fill all 32 bytes with no terminator ("The Unfortunate Porcupine Hostel" in Bhoriane, "The Feather and Barbarian Tavern" in Kambria). DFU scans for the NUL without a bound and then truncates to 32 characters; librefall reads the fixed 32-byte field, which yields the same names without reading the next entry. Invalid UTF-8 is replaced with U+FFFD, as .NET's UTF-8 decoder does.
+
+** MAPTABLE (17 bytes per location)
+
+| Offset | Type | Field        | Decoding (DFU =ReadMapTable=)                              |
+|--------+------+--------------+------------------------------------------------------------|
+|      0 | i32  | =MapId=      | as is                                                      |
+|      4 | u32  | bitfield     | longitude = (bitfield & 0x1ffffff) >> 8 (bits 8-24)        |
+|        |      |              | location type = (u32)(4 * bitfield) >> 27 (bits 25-29)    |
+|        |      |              | discovered = bit 30                                        |
+|      8 | i32  | latitude raw | latitude = (raw & 0xffffff) >> 8 (bits 8-23)               |
+|     12 | u8   | dungeon type | =LfDungeonType=                                            |
+|     13 | u32  | =Key=        | key for the contents of the location                       |
+
+The 32-bit wrap in =4 * bitfield= is load-bearing: it drops bits 30-31 before the shift. Bits 0-7 of the bitfield and of the latitude are never used. =LfLocationSummary= also carries =map_pixel_x/y= derived with =LongitudeLatitudeToMapPixel=.
+
+*** Location types (=LfLocationType=)
+
+| Value | Name                                 | Nick                 |
+|-------+--------------------------------------+----------------------|
+|     0 | =LF_LOCATION_TYPE_TOWN_CITY=         | =town-city=          |
+|     1 | =LF_LOCATION_TYPE_TOWN_HAMLET=       | =town-hamlet=        |
+|     2 | =LF_LOCATION_TYPE_TOWN_VILLAGE=      | =town-village=       |
+|     3 | =LF_LOCATION_TYPE_HOME_FARMS=        | =home-farms=         |
+|     4 | =LF_LOCATION_TYPE_DUNGEON_LABYRINTH= | =dungeon-labyrinth=  |
+|     5 | =LF_LOCATION_TYPE_RELIGION_TEMPLE=   | =religion-temple=    |
+|     6 | =LF_LOCATION_TYPE_TAVERN=            | =tavern=             |
+|     7 | =LF_LOCATION_TYPE_DUNGEON_KEEP=      | =dungeon-keep=       |
+|     8 | =LF_LOCATION_TYPE_HOME_WEALTHY=      | =home-wealthy=       |
+|     9 | =LF_LOCATION_TYPE_RELIGION_CULT=     | =religion-cult=      |
+|    10 | =LF_LOCATION_TYPE_DUNGEON_RUIN=      | =dungeon-ruin=       |
+|    11 | =LF_LOCATION_TYPE_HOME_POOR=         | =home-poor=          |
+|    12 | =LF_LOCATION_TYPE_GRAVEYARD=         | =graveyard=          |
+|    13 | =LF_LOCATION_TYPE_COVEN=             | =coven=              |
+|    14 | =LF_LOCATION_TYPE_HOME_YOUR_SHIPS=   | =home-your-ships=    |
+| 65535 | =LF_LOCATION_TYPE_NONE=              | =none=               |
+
+The field is 5 bits wide; unnamed values 15-31 are passed through.
+
+*** Dungeon types (=LfDungeonType=)
+
+0 crypt, 1 orc stronghold, 2 human stronghold, 3 prison, 4 desecrated temple, 5 mine, 6 natural cave, 7 coven, 8 vampire haunt, 9 laboratory, 10 harpy nest, 11 ruined castle, 12 spider nest, 13 giant stronghold, 14 dragon's den, 15 barbarian stronghold, 16 volcanic caves, 17 scorpion nest, 18 cemetery, 255 no dungeon. Nicks are the names in kebab case (=dragons-den=, =no-dungeon=).
+
+** MAPPITEM (exterior records)
+
+The record starts with one u32 offset per location (the MAPNAMES count of them). Location i's record is at =count * 4 + offset[i]=.
+
+*** Location record element (shared with dungeons)
+
+| Offset  | Type      | Field                                          |
+|---------+-----------+------------------------------------------------|
+|       0 | u32       | door count n                                   |
+|       4 | n x 6     | doors (below)                                  |
+|  4 + 6n | 112       | record header (below)                          |
+
+Door (=LfLocationDoor=, 6 bytes): u16 =building_data_index=, u8 =null_value=, u8 =mask=, u8 =unknown1=, u8 =unknown2=.
+
+Record header (=LfLocationRecordHeader=, 112 bytes):
+
+| Offset | Type     | Field                    | Exposed                          |
+|--------+----------+--------------------------+----------------------------------|
+|      0 | u32      | =AlwaysOne1=             | no                               |
+|      4 | u16      | =NullValue1=             | no                               |
+|      6 | u8       | =NullValue2=             | no                               |
+|      7 | i32      | =X=                      | =x=                              |
+|     11 | u32      | =NullValue3=             | no                               |
+|     15 | i32      | =Y=                      | =y=                              |
+|     19 | u16      | =IsExterior=             | =is_exterior= (0x8000)           |
+|     21 | u16      | =NullValue4=             | no                               |
+|     23 | u32      | =Unknown1=               | =unknown1=                       |
+|     27 | u32      | =Unknown2=               | =unknown2=                       |
+|     31 | u16      | =AlwaysOne2=             | no                               |
+|     33 | u16      | =LocationId=             | =location_id=                    |
+|     35 | u32      | =NullValue5=             | no                               |
+|     39 | u16      | =IsInterior=             | =is_interior=                    |
+|     41 | u32      | =ExteriorLocationId=     | =exterior_location_id=           |
+|     45 | 26       | =NullValue6=             | no                               |
+|     71 | char[32] | =LocationName=           | =location_name=                  |
+|    103 | 9        | =Unknown3=               | no                               |
+
+=LocationId= at header offset 33 is what DFU's =ReadLocationIdFast= reads.
+
+*** Building list
+
+| Offset | Type      | Field                                    |
+|--------+-----------+------------------------------------------|
+|      0 | u16       | building count n                         |
+|      2 | 5         | unknown                                  |
+|      7 | n x 26    | buildings (=LfLocationBuilding=)         |
+
+Building (=DFLocation.BuildingData=, 26 bytes): u16 =name_seed=, u32 =service_time_limit=, u16 =unknown=, u16 =unknown2=, u32 =unknown3=, u32 =unknown4=, u16 =faction_id=, i16 =sector=, u16 =location_id=, u8 =building_type=, u8 =quality=. =building_type= is the raw =DFLocation.BuildingTypes= byte.
+
+*** Exterior data (416 bytes)
+
+| Offset | Type      | Field                       | Accessor                                   |
+|--------+-----------+-----------------------------+--------------------------------------------|
+|      0 | char[32]  | =AnotherName=               | =lf_location_get_another_name()=           |
+|     32 | i32       | =MapId=                     | =lf_location_get_exterior_map_id()=        |
+|     36 | u32       | =LocationId=                | =lf_location_get_exterior_location_id()=   |
+|     40 | u8        | =Width= (blocks)            | =lf_location_get_width()=                  |
+|     41 | u8        | =Height= (blocks)           | =lf_location_get_height()=                 |
+|     42 | 4         | =Unknown2=                  |                                            |
+|     46 | u8        | =Letter1ForRMBName=         | =lf_location_get_letter1()=                |
+|     47 | u8        | =PortTownAndUnknown=        | =lf_location_get_port_town_and_unknown()=  |
+|     48 | u8        | =Unknown3=                  |                                            |
+|     49 | 64 x u8   | =BlockIndex=                | =lf_location_get_block_raw()=              |
+|    113 | 64 x u8   | =BlockNumber=               | =lf_location_get_block_raw()=              |
+|    177 | 64 x u8   | =BlockCharacter=            | =lf_location_get_block_raw()=              |
+|    241 | 34        | =Unknown4=                  |                                            |
+|    275 | u64       | =NullValue1=                |                                            |
+|    283 | u8        | =NullValue2=                |                                            |
+|    284 | 22 x u32  | =Unknown5=                  |                                            |
+|    372 | 40        | =NullValue3=                |                                            |
+|    412 | u32       | =Unknown6=                  |                                            |
+
+DFU declares =Unknown3= before =Letter1ForRMBName= but reads Letter1, PortTown, Unknown3 in that order; the table follows the read order. A non-zero =PortTownAndUnknown= marks a port town (=lf_location_is_port_town()=; the bank window sells ships only there).
+
+The block grid is row-major: block (x, y) is entry =y * width + x=. Width * height must be at most 64.
+
+*** RMB block names (=ResolveRmbBlockName=)
+
+Name = prefix + letter1 + letter2 + number + =".RMB"=:
+
+- prefix: =rmb_block_prefixes[BlockIndex]= (45 entries; 13 and 14 are both =TEMP=).
+- letter1: the character =Letter1ForRMBName= when =BlockCharacter & 0x10=, otherwise =A=.
+- letter2: ="ALMS"[(byte)(2 * BlockCharacter) >> 6]=. The byte cast drops bit 7, so only bits 5-6 matter.
+- number: temples (index 13/14) use the letter ='A' + (BlockCharacter & 0x0f)= followed by the unpadded number; every other block uses the number padded to at least two digits (="{0:00}"=, so 105 stays =105=).
+
+Examples: index 1, number 5, character 0x80 gives =GENRAA05.RMB=; index 13, number 7, character 0x53 with Letter1 =B= gives =TEMPBMD7.RMB=.
+
+=lf_location_has_custom_position()= is DFU's =HasCustomLocationPosition=: a 1 x 1 location whose block starts with =CUST=.
+
+** MAPDITEM (dungeon records)
+
+| Offset          | Type      | Field                                               |
+|-----------------+-----------+-----------------------------------------------------|
+|               0 | u32       | dungeon count n                                     |
+|       4 + 8 * i | u32       | offset of dungeon i, relative to 4 + 8n             |
+|       8 + 8 * i | u16       | =IsDungeon= (always 1)                              |
+|      10 + 8 * i | u16       | =ExteriorLocationId=                                |
+|          4 + 8n | ...       | dungeon records                                     |
+
+A location has a dungeon when an entry's =ExteriorLocationId= equals its exterior record header's =LocationId=; the first match wins and entries after it are not read.
+
+Dungeon record: a location record element (doors + 112-byte header, as above; the dungeon's doors are not exposed), then:
+
+| Offset | Type   | Field                              |
+|--------+--------+------------------------------------|
+|      0 | u16    | =NullValue1=                       |
+|      2 | u32    | =Unknown1=                         |
+|      6 | u32    | =Unknown2=                         |
+|     10 | u16    | =BlockCount= n                     |
+|     12 | 5      | =Unknown3=                         |
+|     17 | n x 4  | dungeon blocks                     |
+
+Dungeon block (=LfDungeonBlock=, 4 bytes): i8 =x=, i8 =z=, u16 bitfield with =block_number = bitfield & 0x3ff=, =is_starting_block = bitfield & 0x400=, =block_index = bitfield >> 11=. The name is ="NWLSBM"[block_index]= + the number zero-padded to 7 digits + =".RDB"= (e.g. =W0000005.RDB=).
+
+Classic moves one Orsinium border block: when the dungeon header's =LocationId= is 50015, block 13's Z becomes -2. librefall applies this as DFU does.
+
+* CLIMATE.PAK and POLITIC.PAK
+
+** Layout
+
+| Offset      | Type      | Field                                           |
+|-------------+-----------+-------------------------------------------------|
+|  4 * row    | u32       | file offset of row's runs, for rows 0-499       |
+| row offset  | runs      | (u16 count, u8 value) until 1001 bytes are out  |
+
+Each row unpacks to 1001 bytes (=LF_PAK_WIDTH=); there are 500 rows (=LF_PAK_HEIGHT=). =lf_pak_file_get_value()= returns -1 outside the grid; =lf_pak_file_set_value()= edits the in-memory grid (DFU's =SetClimateIndex=/=SetPoliticIndex= for mods, and the terrain layer's climate smoothing in =TerrainHelper=).
+
+** Values
+
+CLIMATE.PAK holds =LfClimate= values:
+
+| Value | Name                           | Nick                | Base type   | Ground archive | Nature archive        | Sky base | People   |
+|-------+--------------------------------+---------------------+-------------+----------------+-----------------------+----------+----------|
+|   223 | =LF_CLIMATE_OCEAN=             | =ocean=             | swamp       |            402 | 504 temperate woodland |       24 | Breton   |
+|   224 | =LF_CLIMATE_DESERT=            | =desert=            | desert      |              2 | 503 desert            |        8 | Redguard |
+|   225 | =LF_CLIMATE_DESERT2=           | =desert2=           | desert      |              2 | 503 desert            |        8 | Redguard |
+|   226 | =LF_CLIMATE_MOUNTAIN=          | =mountain=          | mountain    |            102 | 510 mountains         |        0 | Nord     |
+|   227 | =LF_CLIMATE_RAINFOREST=        | =rainforest=        | swamp       |            402 | 500 rain forest       |       24 | Redguard |
+|   228 | =LF_CLIMATE_SWAMP=             | =swamp=             | swamp       |            402 | 502 swamp             |       24 | Breton   |
+|   229 | =LF_CLIMATE_SUBTROPICAL=       | =subtropical=       | desert      |              2 | 501 subtropical       |       24 | Breton   |
+|   230 | =LF_CLIMATE_MOUNTAIN_WOODS=    | =mountain-woods=    | temperate   |            102 | 506 woodland hills    |       16 | Breton   |
+|   231 | =LF_CLIMATE_WOODLANDS=         | =woodlands=         | temperate   |            302 | 504 temperate woodland |      16 | Breton   |
+|   232 | =LF_CLIMATE_HAUNTED_WOODLANDS= | =haunted-woodlands= | temperate   |            302 | 508 haunted woodlands |       16 | Breton   |
+| other | default                        |                     | temperate   |            302 | 504 temperate woodland |      16 | Breton   |
+
+The columns after the name are =lf_maps_file_get_world_climate_settings()= (=GetWorldClimateSettings=), returned as =LfClimateSettings=. =people= is the =FactionFile.FactionRaces= value (0 Nord, 2 Redguard, 3 Breton). =LF_CLIMATE_DEFAULT= is woodlands (231). =LfClimateBaseType= values are the texture archive offsets: =none= -1, =desert= 0, =mountain= 100, =temperate= 300, =swamp= 400.
+
+POLITIC.PAK holds region index + 128 on land and 64 on water. =lf_maps_file_get_region_for_map_pixel()= returns politic - 128 when that is a valid region index (the travel map, talk and paper doll windows do this), otherwise -1.
+
+** The +1 column shift
+
+The PAK grids are one column wider than the map. =MapsFile.GetClimateIndex= and =GetPoliticIndex= sample at =(x + 1, y)= "to line up with height map"; =lf_maps_file_get_climate_index()= and =lf_maps_file_get_politic_index()= do the same. But =MapsFile.ReadClimatePoliticData=, which fills a =DFLocation='s climate and politic, samples the location's map pixel *without* the shift. librefall keeps both behaviours: =lf_location_get_climate_index()= and =lf_location_get_politic_index()= are unshifted.
+
+* API
+
+| Function                                          | Purpose                                                             |
+|---------------------------------------------------+---------------------------------------------------------------------|
+| =lf_maps_file_new_from_bytes()=                   | wrap a MAPS.BSA image; no PAKs attached                             |
+| =lf_maps_file_new_from_file()=                    | map MAPS.BSA and load CLIMATE.PAK / POLITIC.PAK beside it           |
+| =lf_maps_file_set_climate_pak()= / =_politic_pak()= | attach or replace PAK grids                                       |
+| =lf_maps_file_get_region_count()=                 | regions in the archive                                              |
+| =lf_maps_file_get_region()=                       | decode (and cache) a region as =LfRegion=                           |
+| =lf_maps_file_get_location()=                     | decode a full =LfLocation=                                          |
+| =lf_maps_file_find_location()=                    | find by location name, optionally within a named region             |
+| =lf_maps_file_find_location_at_map_pixel()=       | find the location at a map pixel (=ContentReader.HasLocation=)      |
+| =lf_maps_file_get_climate_index()=                | CLIMATE.PAK at (x + 1, y)                                           |
+| =lf_maps_file_get_politic_index()=                | POLITIC.PAK at (x + 1, y)                                           |
+| =lf_maps_file_get_region_for_map_pixel()=         | politic - 128, or -1                                                |
+| =lf_maps_file_get_world_climate_settings()=       | climate value to texture/sky/people settings                        |
+| =lf_region_get_locations()=                       | every =LfLocationSummary=                                           |
+| =lf_region_find_location()= / =_by_map_id()=      | first match by name (ASCII case-insensitive) or map id              |
+| =lf_location_get_block_names()=                   | resolved RMB names, row-major                                       |
+| =lf_location_get_dungeon_blocks()=                | the dungeon layout as stored                                        |
+| =lf_pak_file_new_from_bytes()= / =_from_file()=   | unpack a PAK                                                        |
+
+=lf_maps_file_new_from_file()= looks for =CLIMATE.PAK= and =POLITIC.PAK= in MAPS.BSA's directory ignoring case. A missing PAK is not an error (lookups return -1); a present but malformed one is. Regions are decoded on first use and cached in the =LfMapsFile=, so an instance must not be shared between threads without a lock.
+
+** Errors
+
+| Condition                                                        | Error                    |
+|------------------------------------------------------------------+--------------------------|
+| region or location index out of range, name not found            | =LF_ERROR_NOT_FOUND=     |
+| BSA malformed or a number directory                              | =LF_ERROR_INVALID_DATA=  |
+| MAPNAMES count larger than MAPNAMES or MAPTABLE can hold          | =LF_ERROR_INVALID_DATA=  |
+| record offset outside its record, or any read past its end       | =LF_ERROR_INVALID_DATA=  |
+| door, building, dungeon or dungeon block count past the record   | =LF_ERROR_INVALID_DATA=  |
+| exterior grid larger than 64 blocks                              | =LF_ERROR_INVALID_DATA=  |
+| RMB block index >= 45 or RDB letter index >= 6                   | =LF_ERROR_INVALID_DATA=  |
+| PAK row table or a row's runs truncated                          | =LF_ERROR_INVALID_DATA=  |
+
+Every count is checked against the bytes remaining before anything is allocated, so hostile counts cannot cause large allocations.
+
+* Daggerfall Unity behaviour: kept and changed
+
+Kept:
+
+- record order per region; MAPTABLE bitfield masks including the 32-bit wrap; the =(byte)(2 * character)= truncation in RMB names; temple numbering; 7-digit RDB numbers.
+- an empty record in a region's group gives a region with no locations (DFU's =LoadRegion= fails and =GetRegion= returns an empty =DFRegion=).
+- dungeon matching on the exterior header's =LocationId=, first match.
+- the Orsinium block 13 fix.
+- duplicate location names: the first one wins (=MapNameLookup=).
+- =GetClimateIndex=/=GetPoliticIndex= +1 shift versus the unshifted =ReadClimatePoliticData=.
+
+Changed:
+
+- Failures are =GError=s instead of exceptions swallowed into empty structs.
+- Names (MAPNAMES, =AnotherName=, =LocationName=) are fixed 32-byte fields; DFU's unbounded terminator scan would run into the next field for an unterminated name (only MAPNAMES is capped in DFU).
+- The Orsinium fix is skipped when the layout has 14 blocks or fewer (DFU would throw).
+- A zero =Letter1ForRMBName= with bit 0x10 set is dropped from the name instead of embedding a NUL; codes above 127 are encoded in UTF-8 as DFU's =char.ConvertFromUtf32= does.
+- Region and location name searches ignore ASCII case.
+- A PAK run that overshoots its row is clipped. DFU writes it into the next row, which that row's decode then overwrites, so the result is the same; DFU only differs on the last row, where it throws.
+- Missing PAK files give -1 lookups; DFU leaves its buffer zeroed (climate 0).
+
+Not ported: =WorldDataReplacement= (mod location injection, belongs in the mod layer), the "smaller dungeons" layout rewrite (a game-layer option tied to quests and settings), =AutoDiscard= (librefall caches decoded regions instead), and =PatchRegionIndex= (a save-game compatibility shim).
+
+* Provenance
+
+Ported from Daggerfall Unity (MIT, Copyright (C) 2009-2023 Daggerfall Workshop): =Assets/Scripts/API/MapsFile.cs=, =DFRegion.cs=, =DFLocation.cs=, =DFPosition.cs= and =PakFile.cs=, with =ContentReader.HasLocation= for the map pixel search and =FileProxy.ReadCString= for string decoding. The Daggerfall.js port's =mapsFile.js= (MIT) was used to cross-check quirks. There are no large static tables; the region, race, temple and block-name tables are small and transcribed directly.
+
+Tests: =tests/test-formats-maps.c= builds a three-region MAPS.BSA (a populated region with a port town and an Orsinium-tagged dungeon, an empty region, and a second populated region) plus synthetic PAK grids, and checks every prefix of each record and every corrupt count.

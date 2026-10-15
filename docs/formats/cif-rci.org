@@ -1,0 +1,99 @@
+#+title: CIF and RCI images
+#+description: Multi-record *.CIF / *.RCI images, weapon animations, and the LfCifRciFile reader
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=*.CIF= and =*.RCI= files hold several images: inventory and paper-doll pieces, face portraits, buttons, and the first-person weapon animations.  Every record is drawn with =ART_PAL.COL=.  =LfCifRciFile= parses the record table when loaded and decodes frames on request into =LfIndexedImage=.
+
+The layout (=LfCifRciLayout=) is chosen from the file name:
+
+| Layout   | Nick     | Files                                    |
+|----------+----------+------------------------------------------|
+| grid     | ="grid"=   | any =*.RCI=, and =FACES.CIF=             |
+| weapon   | ="weapon"= | names containing =WEAPO= (=WEAPON04.CIF=) |
+| images   | ="images"= | every other =*.CIF=                      |
+
+* Grid layout (RCI)
+
+Headerless raw images of a fixed size, back to back.  Record count = file length / (width × height); trailing bytes are ignored.
+
+| File                               | Size  |
+|------------------------------------+-------|
+| =FACES.CIF=, =CHLD00I0.RCI=, =TFAC00I0.RCI= | 64×64 |
+| =BUTTONS.RCI=                      | 32×16 |
+| =MPOP.RCI=                         | 17×17 |
+| =NOTE.RCI=                         | 44×9  |
+| =SPOP.RCI=                         | 22×22 |
+
+An RCI with any other name loads successfully with zero records (DFU behaviour).
+
+* Images layout
+
+A contiguous run of single-frame IMG records, read until the file ends (at least one):
+
+| Offset | Type | Field             |
+|--------+------+-------------------|
+|      0 | i16  | x offset          |
+|      2 | i16  | y offset          |
+|      4 | i16  | width             |
+|      6 | i16  | height            |
+|      8 | u16  | compression       |
+|     10 | u16  | pixel data length |
+|     12 | u8[] | pixel data        |
+
+The next record starts at 12 + pixel data length.  Compression 0 is width × height raw bytes, compression 2 the RLE stream described in [[file:img.org][img.org]]; any other code decodes with =LF_ERROR_UNSUPPORTED= (DFU returns an empty bitmap).
+
+* Weapon layout
+
+An IMG record (the "wielding" image) unless the file is =WEAPON09.CIF= (the bow), then animation records until the end of the file (at least one):
+
+| Offset | Type     | Field                                    |
+|--------+----------+------------------------------------------|
+|      0 | u16      | width (of every frame)                   |
+|      2 | u16      | height                                   |
+|      4 | u16      | last frame width                         |
+|      6 | i16      | x offset                                 |
+|      8 | i16      | last frame y offset                      |
+|     10 | i16      | data length (unused)                     |
+|     12 | u16[31]  | frame offsets, relative to the record    |
+|     74 | u16      | total record size                        |
+|     76 | ...      | RLE frame data                           |
+
+The frame count is the number of non-zero offsets; frame /n/ is decoded from offset slot /n/ with the CIF RLE scheme into a full width × height image.  The next record starts at record + total size.
+
+* API
+
+| Function                                         | Purpose                                         |
+|--------------------------------------------------+-------------------------------------------------|
+| =lf_cif_rci_file_new_from_bytes(bytes, name, err)= | parse; =name= selects the layout and grid size |
+| =lf_cif_rci_file_new_from_file(path, err)=       | map and parse                                   |
+| =lf_cif_rci_file_get_layout()=                   | =LfCifRciLayout=                                |
+| =lf_cif_rci_file_get_record_count()=             | records                                         |
+| =lf_cif_rci_file_get_record_type(rec)=           | =LF_CIF_RECORD_IMAGE= / =LF_CIF_RECORD_WEAPON_ANIM= |
+| =lf_cif_rci_file_get_frame_count(rec)=           | 1, or the weapon frame count                    |
+| =lf_cif_rci_file_get_size/offset(rec, ...)=      | dimensions and draw offset ((0,0) for weapons)  |
+| =lf_cif_rci_file_get_weapon_info(rec, ...)=      | last frame width, x offset, last frame y offset |
+| =lf_cif_rci_file_get_frame(rec, frame, err)=     | decode (transfer full)                          |
+
+* Limits and errors
+
+- At most 64 records in images and weapon layouts (DFU's fixed array; more fails the load).  Grid files are unlimited (DFU sizes =TFAC00I0.RCI= for 503).
+- A weapon record whose total size is smaller than its 76-byte header is =LF_ERROR_INVALID_DATA= (DFU would loop on a zero size).
+- Truncated headers fail the load; truncated or overflowing pixel data fails only that frame's decode.
+- Bad record/frame indices are =LF_ERROR_NOT_FOUND=.
+
+* Deviations from DFU
+
+- File-name rules are case-insensitive.
+- Uncompressed image records are read as width × height bytes, not pixel-data-length bytes, so the image always matches its dimensions.
+- Weapon records always report the animation size; DFU reports the (zero) IMG header size for a one-frame animation.
+- Short pixel data is an error instead of a partially filled bitmap.
+
+* Provenance
+
+Ported from Daggerfall Unity =Assets/Scripts/API/CifRciFile.cs= and =BaseImageFile.cs= (MIT, Copyright (C) 2009-2023 Daggerfall Workshop); the 64-record bound follows the Daggerfall Online JS port =cifRciFile.js= (MIT).  Source: =src/formats/lf-cif-rci-file.{h,c}=; tests: =/formats/cif-rci/*=.

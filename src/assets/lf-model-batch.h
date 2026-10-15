@@ -1,0 +1,153 @@
+/*
+ * lf-model-batch.h - Daggerfall models merged into a static GPU batch
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_MODEL_BATCH_H
+#define LF_MODEL_BATCH_H
+
+#include <glib-object.h>
+#include <graylib.h>
+#include "lf-types.h"
+#include "assets/lf-assets.h"
+#include "formats/lf-mesh.h"
+
+G_BEGIN_DECLS
+
+#define LF_TYPE_MODEL_BATCH (lf_model_batch_get_type())
+
+G_DECLARE_FINAL_TYPE(LfModelBatch, lf_model_batch, LF, MODEL_BATCH, GObject)
+
+/**
+ * LfModelBatch:
+ *
+ * Collects placed ARCH3D models (a city block, a dungeon, an interior)
+ * into a libregnum static batch: one material per Daggerfall texture
+ * (archive, record), chunks of at most 65535 vertices, a few draw calls
+ * per scene.
+ *
+ * Adding converts to engine space (see lf-coords.h): positions
+ * (x, -y, -z) / 40, normals likewise, UVs divided by the texture's
+ * original size so replacement textures of any resolution line up.
+ * Adding works headlessly; lf_model_batch_upload() and
+ * lf_model_batch_draw() need a graphics context.
+ */
+
+/**
+ * lf_model_batch_new:
+ * @assets: the asset store providing texture sizes and textures
+ *
+ * Returns: (transfer full): an empty batch
+ */
+LfModelBatch *
+lf_model_batch_new(LfAssets *assets);
+
+/**
+ * lf_model_batch_add_mesh:
+ * @self: an #LfModelBatch
+ * @mesh: a decoded model
+ * @transform: (nullable): engine-space placement applied after the
+ *   Daggerfall-to-engine conversion; %NULL places it at the origin
+ * @layer: batch layer 0..31 (e.g. exterior, interior, props)
+ * @error: return location for a #GError
+ *
+ * Returns: %TRUE on success; on failure nothing is added
+ */
+gboolean
+lf_model_batch_add_mesh(
+	LfModelBatch     *self,
+	LfMesh           *mesh,
+	const GrlMatrix  *transform,
+	guint             layer,
+	GError          **error
+);
+
+/**
+ * lf_model_batch_add_model:
+ * @self: an #LfModelBatch
+ * @model_id: ARCH3D object id
+ * @transform: (nullable): engine-space placement
+ * @layer: batch layer 0..31
+ * @error: return location for a #GError
+ *
+ * Loads the model through the asset store, then as
+ * lf_model_batch_add_mesh().
+ *
+ * Returns: %TRUE on success
+ */
+gboolean
+lf_model_batch_add_model(
+	LfModelBatch     *self,
+	guint32           model_id,
+	const GrlMatrix  *transform,
+	guint             layer,
+	GError          **error
+);
+
+/**
+ * lf_model_batch_get_material_count:
+ * @self: an #LfModelBatch
+ *
+ * Returns: the number of distinct textures used
+ */
+guint
+lf_model_batch_get_material_count(LfModelBatch *self);
+
+/**
+ * lf_model_batch_get_triangle_count:
+ * @self: an #LfModelBatch
+ *
+ * Returns: triangles merged so far
+ */
+guint
+lf_model_batch_get_triangle_count(LfModelBatch *self);
+
+/**
+ * lf_model_batch_get_static_batch:
+ * @self: an #LfModelBatch
+ *
+ * Returns: (transfer none) (type GObject.Object): the underlying
+ *   LrgStaticBatch, for culling and layer control
+ */
+gpointer
+lf_model_batch_get_static_batch(LfModelBatch *self);
+
+/**
+ * lf_model_batch_upload:
+ * @self: an #LfModelBatch
+ * @error: return location for a #GError
+ *
+ * Loads every material's texture and uploads the geometry.  A texture
+ * that fails to load is reported with g_warning() and drawn untextured;
+ * only a geometry upload failure is an error.
+ *
+ * Returns: %TRUE when the geometry was uploaded
+ */
+gboolean
+lf_model_batch_upload(
+	LfModelBatch  *self,
+	GError       **error
+);
+
+/**
+ * lf_model_batch_draw:
+ * @self: an #LfModelBatch
+ * @layer_mask: bit mask of layers to draw
+ *
+ * Draws the uploaded batch inside the active 3D camera.
+ */
+void
+lf_model_batch_draw(
+	LfModelBatch *self,
+	guint32       layer_mask
+);
+
+G_END_DECLS
+
+#endif /* LF_MODEL_BATCH_H */

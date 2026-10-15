@@ -1,0 +1,57 @@
+#+title: Hook bus
+#+description: How librefall dispatches hooks to the C config, features and mods
+#+authors: Zach Podbielniak
+#+categories: librefall hooks
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Model
+
+=LfHookBus= holds, per =LfHookPoint=, a list of handlers sorted by ascending priority (ties keep connection order).  The engine creates an =LfHookEvent= with named fields, calls =lf_hook_bus_emit()=, and reads the outcome back from the event and the return value.
+
+#+begin_src c
+typedef gboolean (*LfHookFunc)(LfHookEvent *event, gpointer user_data);
+#+end_src
+
+* Reductions
+
+| Reduction  | Handlers run                            | Return of =emit=                 | Handler communicates with                  |
+|------------+-----------------------------------------+----------------------------------+--------------------------------------------|
+| broadcast  | all                                     | =TRUE=                           | side effects; return value ignored         |
+| consumable | in order until one returns =TRUE=       | =TRUE= if consumed               | return =TRUE= to consume                   |
+| transform  | all, each sees the previous result      | =TRUE=                           | =lf_hook_event_set_subject()=, fields      |
+| decision   | all                                     | =FALSE= if any denied            | =lf_hook_event_vote()=: deny > allow > none |
+
+The reduction of each point is fixed in =lf_hook_point_get_reduction()= and listed in [[file:reference.org][reference.org]].
+
+* Priorities
+
+Lower runs first: =LF_HOOK_PRIORITY_EARLY= (-100), =LF_HOOK_PRIORITY_DEFAULT= (0), =LF_HOOK_PRIORITY_LATE= (100); any =gint= is allowed and compared without overflow.
+
+* Re-entrancy
+
+Emission iterates a reference-held snapshot:
+
+- a handler disconnected during emission is skipped if it has not run yet;
+- a handler connected during emission runs from the next emission;
+- a handler may disconnect itself;
+- a handler's =GDestroyNotify= runs only when no emission still references it.
+
+The bus is single-threaded: use it from the game loop thread.
+
+* Ownership
+
+Every handler may carry an owner tag.  =lf_hook_bus_set_default_owner()= scopes a tag over third-party code: the engine uses ="c-config"= while =lf_config_init()= runs and the mod id while a mod's entry point runs.  =lf_hook_bus_disconnect_owner()= removes all of an owner's handlers, which is how a failed C configuration is rolled back and how a mod is unloaded.
+
+* From scripts
+
+Hook names are the =LfHookPoint= nicks (="location-enter"=).  =lf_hook_bus_connect_by_name()= is the entry point used by script bridges.  From PyGObject:
+
+#+begin_src python
+bus.connect_by_name("location-enter", "my-mod",
+                    lambda ev, data: print(ev.get_string("location-name")) or False,
+                    None, 0)
+#+end_src
+
+=lf_hook_event_to_variant()= serialises an event's scalar fields as =a{sv}= for bridges that cannot hold GObjects.
