@@ -1,0 +1,170 @@
+/*
+ * lf-test-world.c - a complete synthetic ARENA2 directory
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#include <librefall.h>
+#include "fixtures/lf-test-world.h"
+#include "fixtures/lf-test-blocks.h"
+#include "fixtures/lf-test-data.h"
+#include "fixtures/lf-test-maps.h"
+#include "fixtures/lf-test-writer.h"
+
+#include <glib/gstdio.h>
+
+/* minimum TEXTURE.nnn count LfInstall validation demands */
+#define LF_TL_TEXTURE_FILES (472)
+
+static void
+write_file(
+	const gchar *dir,
+	const gchar *name,
+	GBytes      *bytes
+){
+	g_autofree gchar *path = NULL;
+
+	path = g_build_filename(dir, name, NULL);
+	g_assert_true(g_file_set_contents(path, g_bytes_get_data(bytes, NULL),
+	                                  (gssize)g_bytes_get_size(bytes), NULL));
+}
+
+/* an empty file, unless @name already exists */
+static void
+touch_file(
+	const gchar *dir,
+	const gchar *name
+){
+	g_autofree gchar *path = NULL;
+
+	path = g_build_filename(dir, name, NULL);
+	if (!g_file_test(path, G_FILE_TEST_EXISTS))
+		g_assert_true(g_file_set_contents(path, "", 0, NULL));
+}
+
+/*
+ * add_block:
+ * Appends @name with @payload unless it is listed already (blocks are
+ * shared between locations) or listed in @omit.  @payload is consumed.
+ */
+static void
+add_block(
+	GPtrArray           *names,
+	GPtrArray           *records,
+	const gchar         *name,
+	GBytes              *payload,
+	const gchar * const *omit
+){
+	guint i;
+
+	for (i = 0; i < names->len; i++) {
+		if (g_strcmp0((const gchar *)g_ptr_array_index(names, i), name) == 0) {
+			g_bytes_unref(payload);
+			return;
+		}
+	}
+	if (omit != NULL && g_strv_contains(omit, name)) {
+		g_bytes_unref(payload);
+		return;
+	}
+	g_ptr_array_add(names, g_strdup(name));
+	g_ptr_array_add(records, payload);
+}
+
+/*
+ * collect_blocks:
+ * Walks every location of every region of @maps and adds the blocks
+ * its exterior grid and dungeon reference.
+ */
+static void
+collect_blocks(
+	LfMapsFile          *maps,
+	GPtrArray           *names,
+	GPtrArray           *records,
+	const gchar * const *omit
+){
+	guint r;
+
+	for (r = 0; r < lf_maps_file_get_region_count(maps); r++) {
+		g_autoptr(LfRegion) region = NULL;
+		g_autoptr(GError) error = NULL;
+		guint l;
+
+		region = lf_maps_file_get_region(maps, r, &error);
+		g_assert_no_error(error);
+
+		for (l = 0; l < lf_region_get_location_count(region); l++) {
+			g_autoptr(LfLocation) location = NULL;
+			const gchar * const *exterior;
+			const LfDungeonBlock *dungeon;
+			guint n;
+			guint i;
+
+			location = lf_maps_file_get_location(maps, r, l, &error);
+			g_assert_no_error(error);
+
+			/* exterior RMB grid */
+			exterior = lf_location_get_block_names(location, &n);
+			for (i = 0; i < n; i++) {
+				add_block(names, records, exterior[i],
+				          lf_tb_rmb(1000, LF_TL_BUILDING_X, LF_TL_BUILDING_Z, 0), omit);
+			}
+
+			/* dungeon RDB blocks */
+			dungeon = lf_location_get_dungeon_blocks(location, &n);
+			for (i = 0; i < n; i++)
+				add_block(names, records, dungeon[i].block_name, lf_tb_rdb(1000, 0), omit);
+		}
+	}
+}
+
+gchar *
+lf_tl_make_world(
+	const gchar         *root,
+	const gchar * const *omit
+){
+	g_autofree gchar *arena2 = NULL;
+	g_autoptr(GBytes) maps_bytes = NULL;
+	g_autoptr(GBytes) climate = NULL;
+	g_autoptr(GBytes) politic = NULL;
+	g_autoptr(GBytes) blocks = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(GPtrArray) names = NULL;
+	g_autoptr(GPtrArray) records = NULL;
+	g_autoptr(GError) error = NULL;
+	guint i;
+
+	/* palette, model 1000, TEXTURE.210/302/504 */
+	arena2 = lf_td_make_arena2(root);
+
+	/* map data: the uncorrupted fixture, uniformly temperate */
+	maps_bytes = lf_tm_build_maps(LF_TM_CORRUPT_NONE);
+	climate = lf_tm_build_pak(LF_CLIMATE_WOODLANDS, NULL, 0);
+	politic = lf_tm_build_pak(64, lf_tm_politic_points, LF_TM_N_POLITIC_POINTS);
+	write_file(arena2, "MAPS.BSA", maps_bytes);
+	write_file(arena2, "CLIMATE.PAK", climate);
+	write_file(arena2, "POLITIC.PAK", politic);
+
+	/* BLOCKS.BSA: whatever the locations ask for */
+	maps = lf_maps_file_new_from_bytes(maps_bytes, &error);
+	g_assert_no_error(error);
+	names = g_ptr_array_new_with_free_func(g_free);
+	records = g_ptr_array_new_with_free_func((GDestroyNotify)g_bytes_unref);
+	collect_blocks(maps, names, records, omit);
+	blocks = lf_tw_bsa_names(names->len, (const gchar * const *)names->pdata,
+	                         (GBytes * const *)records->pdata);
+	write_file(arena2, "BLOCKS.BSA", blocks);
+
+	/* placeholders that only install validation looks at */
+	touch_file(arena2, "DAGGER.SND");
+	touch_file(arena2, "WOODS.WLD");
+	for (i = 0; i < LF_TL_TEXTURE_FILES; i++) {
+		g_autofree gchar *name = NULL;
+
+		name = g_strdup_printf("TEXTURE.%03u", i);
+		touch_file(arena2, name);
+	}
+
+	return (gchar *)g_steal_pointer(&arena2);
+}

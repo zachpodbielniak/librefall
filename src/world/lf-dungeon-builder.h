@@ -49,7 +49,8 @@ lf_dungeon_default_texture_table(void);
  * @block: an RDB dungeon block
  * @block_x: block X in the dungeon grid
  * @block_z: block Z in the dungeon grid
- * @starting_block: whether this is the entrance block (keeps exit doors)
+ * @starting_block: whether this is the entrance block (keeps exit doors
+ *   and its start markers)
  * @texture_table: (nullable) (array fixed-size=6): dungeon texture table,
  *   %NULL for the default
  * @options: (nullable): build options (climate offset for doors)
@@ -58,8 +59,11 @@ lf_dungeon_default_texture_table(void);
  * Adds one block as Daggerfall Unity's RDBLayout does: every model of
  * every object root (positioned, then rotated Z, X, Y), flats placed by
  * their centre, and markers for lights and the editor start/enter flats
- * (TEXTURE.199 records 10 and 8), which are not drawn.  Enemies,
- * treasure and actions are added by later systems.
+ * (TEXTURE.199 records 10 and 8), which are not drawn.  Start markers
+ * and enter markers are recorded only for the starting block, as DaggerfallDungeon only
+ * takes the player start from the entrance block (most RDB blocks carry
+ * start flats).  Enemies, treasure and actions are added by later
+ * systems.
  *
  * Returns: %TRUE on success
  */

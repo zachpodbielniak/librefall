@@ -17,7 +17,7 @@ Each dungeon block from =lf_location_get_dungeon_blocks()= sits at Unity =(X, 0,
 | Object | Handling                                                                                               |
 |--------+--------------------------------------------------------------------------------------------------------|
 | Model  | =T(x, -y, z) * Rz * Rx * Ry= (angles =-rot / 5.69=, DFU =GetModelMatrix= order); exit door 70300 only in the starting block |
-| Flat   | positioned by its centre (DFU does not base-align RDB flats); TEXTURE.199 editor flats become markers: record 10 start, record 8 enter; fixed treasure (216) is left for the loot system |
+| Flat   | positioned by its centre (DFU does not base-align RDB flats); TEXTURE.199 editor flats become markers: record 10 start (starting block only, as DFU's =DaggerfallDungeon= takes the player start from the entrance block alone), record 8 enter (also starting block only); fixed treasure (216) is left for the loot system |
 | Light  | =LF_SCENE_MARKER_LIGHT=                                                                                |
 
 * Texture tables
