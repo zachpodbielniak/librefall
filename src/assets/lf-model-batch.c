@@ -291,6 +291,28 @@ lf_model_batch_get_material_count(LfModelBatch *self)
 	return self->keys->len;
 }
 
+gboolean
+lf_model_batch_get_material_texture(
+	LfModelBatch *self,
+	guint         material,
+	guint        *archive,
+	guint        *record
+){
+	const MaterialKey *key;
+
+	g_return_val_if_fail(LF_IS_MODEL_BATCH(self), FALSE);
+
+	if (material >= self->keys->len)
+		return FALSE;
+
+	key = &g_array_index(self->keys, MaterialKey, material);
+	if (archive != NULL)
+		*archive = key->archive;
+	if (record != NULL)
+		*record = key->record;
+	return TRUE;
+}
+
 guint
 lf_model_batch_get_triangle_count(LfModelBatch *self)
 {

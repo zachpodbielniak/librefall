@@ -78,12 +78,14 @@ lf_td_texture_archive(
 	return g_byte_array_free_to_bytes(b);
 }
 
-GBytes *
-lf_td_quad_model(
-	guint archive,
-	guint record,
-	guint texture_w,
-	guint texture_h
+/* quad_model: lf_td_quad_model() with the face at raw height @raw_y */
+static GBytes *
+quad_model(
+	guint  archive,
+	guint  record,
+	guint  texture_w,
+	guint  texture_h,
+	gint32 raw_y
 ){
 	static const gint32 pts[4][3] = {
 		{ 0, 0, 0 }, { 2560, 0, 0 }, { 2560, 0, 2560 }, { 0, 0, 2560 }
@@ -109,7 +111,7 @@ lf_td_quad_model(
 
 	for (i = 0; i < 4; i++) {
 		lf_tw_i32(b, pts[i][0]);
-		lf_tw_i32(b, pts[i][1]);
+		lf_tw_i32(b, pts[i][1] + raw_y);
 		lf_tw_i32(b, pts[i][2]);
 	}
 	lf_tw_i32(b, 0);
@@ -135,6 +137,27 @@ lf_td_quad_model(
 	lf_tw_i16(b, 0);
 
 	return g_byte_array_free_to_bytes(b);
+}
+
+GBytes *
+lf_td_quad_model(
+	guint archive,
+	guint record,
+	guint texture_w,
+	guint texture_h
+){
+	return quad_model(archive, record, texture_w, texture_h, 0);
+}
+
+GBytes *
+lf_td_quad_model_at(
+	guint  archive,
+	guint  record,
+	guint  texture_w,
+	guint  texture_h,
+	gfloat y
+){
+	return quad_model(archive, record, texture_w, texture_h, (gint32)(y * 256.0f));
 }
 
 static void
@@ -208,4 +231,48 @@ lf_td_rm_rf(const gchar *path)
 		lf_td_rm_rf(child);
 	}
 	g_rmdir(path);
+}
+
+void
+lf_td_add_interior_data(const gchar *arena2)
+{
+	g_autoptr(GBytes) door_tex = NULL;
+	g_autoptr(GBytes) village_tex = NULL;
+	g_autoptr(GBytes) editor_tex = NULL;
+	g_autoptr(GBytes) furniture_tex = NULL;
+	g_autoptr(GBytes) people_tex = NULL;
+	g_autoptr(GBytes) arch3d = NULL;
+	g_autoptr(GBytes) plain = NULL;
+	g_autoptr(GBytes) door = NULL;
+	g_autoptr(GBytes) prop = NULL;
+	g_autoptr(GBytes) action_door = NULL;
+	guint32 ids[4];
+	GBytes *records[4];
+
+	door_tex = lf_td_texture_archive(4, 8, 8);
+	village_tex = lf_td_texture_archive(4, 8, 8);
+	editor_tex = lf_td_texture_archive(23, 8, 16);
+	furniture_tex = lf_td_texture_archive(4, 8, 8);
+	people_tex = lf_td_texture_archive(4, 8, 32);
+	write_bytes(arena2, "TEXTURE.074", door_tex);
+	write_bytes(arena2, "TEXTURE.064", village_tex);
+	write_bytes(arena2, "TEXTURE.199", editor_tex);
+	write_bytes(arena2, "TEXTURE.205", furniture_tex);
+	write_bytes(arena2, "TEXTURE.182", people_tex);
+
+	/* same model 1000 as lf_td_make_arena2(), plus the interior ones */
+	plain = lf_td_quad_model(210, 1, 8, 4);
+	door = lf_td_quad_model(74, 0, 8, 8);
+	prop = lf_td_quad_model_at(64, 0, 8, 8, 5.0f);
+	action_door = lf_td_quad_model(210, 2, 8, 4);
+	ids[0] = 1000;
+	ids[1] = 2000;
+	ids[2] = 3000;
+	ids[3] = 9001;
+	records[0] = plain;
+	records[1] = door;
+	records[2] = prop;
+	records[3] = action_door;
+	arch3d = lf_tw_bsa_numbers(4, ids, records);
+	write_bytes(arena2, "ARCH3D.BSA", arch3d);
 }

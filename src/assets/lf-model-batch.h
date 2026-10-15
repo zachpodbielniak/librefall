@@ -145,6 +145,27 @@ guint
 lf_model_batch_get_material_count(LfModelBatch *self);
 
 /**
+ * lf_model_batch_get_material_texture:
+ * @self: an #LfModelBatch
+ * @material: a material id, 0 to lf_model_batch_get_material_count() - 1
+ * @archive: (out) (optional): TEXTURE archive drawn (after climate or
+ *   dungeon swaps)
+ * @record: (out) (optional): record inside the archive
+ *
+ * Which texture a material draws; material ids are the chunk materials
+ * of the static batch.
+ *
+ * Returns: %TRUE when @material exists
+ */
+gboolean
+lf_model_batch_get_material_texture(
+	LfModelBatch *self,
+	guint         material,
+	guint        *archive,
+	guint        *record
+);
+
+/**
  * lf_model_batch_get_triangle_count:
  * @self: an #LfModelBatch
  *

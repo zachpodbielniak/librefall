@@ -41,6 +41,29 @@ lf_tb_rdb(
 	gint32  y_rotation
 );
 
+/*
+ * lf_tb_rmb_interior:
+ * Two buildings, both with model 1000 as their exterior.  Building 0 has
+ * an empty interior.  Building 1 (building type 15, a tavern) has an
+ * interior holding, in file order:
+ *   models  1000 type 0 at (100, -40, 200);
+ *           2000 (door face) type 0 at (0, 0, 0) rotated 512 (-90 deg);
+ *           3000 type 3 (prop) at (300, -40, 400);
+ *           31000 type 0 at (0, 0, 0) (absent from the synthetic
+ *           ARCH3D; DFU filters it in ARMRGL01.RMB building 1)
+ *   flats   199.8 enter at (64, -32, 128), or 199.4 rest there when
+ *           @enter_marker is FALSE; 199.4 rest at (500, 0, 500);
+ *           199.19 treasure at (10, 0, 10); 199.21 ladder bottom at
+ *           (20, 0, 20); 199.22 ladder top at (20, -100, 20); 210.3
+ *           light at (256, -128, 256); 205.0 furniture at (32, 0, 64)
+ *   section 3  (16, -8, 24)
+ *   people  182.2 at (400, 0, 300)
+ *   doors   at (128, 0, 256), y rotation 256 (-45 deg), model index 6
+ *           (model 9001)
+ */
+GBytes *
+lf_tb_rmb_interior(gboolean enter_marker);
+
 G_END_DECLS
 
 #endif /* LF_TEST_BLOCKS_H */

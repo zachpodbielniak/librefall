@@ -112,6 +112,141 @@ lf_tb_rmb(
 	return g_byte_array_free_to_bytes(b);
 }
 
+/* RmbBlock3dObjectRecord with an object type and Y rotation */
+static void
+write_model_full(
+	GByteArray *b,
+	guint32     model_id,
+	guint8      object_type,
+	gint32      x,
+	gint32      y,
+	gint32      z,
+	gint16      y_rotation
+){
+	lf_tw_i16(b, (gint16)(model_id / 100));
+	lf_tw_u8(b, (guint8)(model_id % 100));
+	lf_tw_u8(b, object_type);
+	lf_tw_zeros(b, 12 + 8);
+	lf_tw_i32(b, x);
+	lf_tw_i32(b, y);
+	lf_tw_i32(b, z);
+	lf_tw_i32(b, x);
+	lf_tw_i32(b, y);
+	lf_tw_i32(b, z);
+	lf_tw_u32(b, 0);
+	lf_tw_i16(b, y_rotation);
+	lf_tw_u16(b, 0);
+	lf_tw_zeros(b, 4 + 4 + 2);
+}
+
+/* RmbBlockHeader with every record count */
+static void
+write_full_header(
+	GByteArray *b,
+	guint8      models,
+	guint8      flats,
+	guint8      section3,
+	guint8      people,
+	guint8      doors
+){
+	lf_tw_u8(b, models);
+	lf_tw_u8(b, flats);
+	lf_tw_u8(b, section3);
+	lf_tw_u8(b, people);
+	lf_tw_u8(b, doors);
+	lf_tw_zeros(b, 12);
+}
+
+GBytes *
+lf_tb_rmb_interior(gboolean enter_marker)
+{
+	GByteArray *b;
+	gsize sizes;
+	gsize start;
+	guint i;
+
+	b = g_byte_array_new();
+	lf_tw_u8(b, 2);     /* buildings */
+	lf_tw_u8(b, 0);     /* misc models */
+	lf_tw_u8(b, 0);     /* misc flats */
+
+	for (i = 0; i < 32; i++) {
+		lf_tw_u32(b, 0);
+		lf_tw_u32(b, 0);
+		lf_tw_i32(b, i == 1 ? 2048 : 0);
+		lf_tw_i32(b, i == 1 ? 1024 : 0);
+		lf_tw_i32(b, 0);
+	}
+
+	/* building data: 24 bytes, then type and quality */
+	for (i = 0; i < 32; i++) {
+		lf_tw_zeros(b, 24);
+		lf_tw_u8(b, i == 1 ? 15 : 17);
+		lf_tw_u8(b, 0);
+	}
+	lf_tw_zeros(b, 32 * 4);    /* section 2 */
+	sizes = b->len;
+	lf_tw_zeros(b, 32 * 4);
+
+	lf_tw_zeros(b, 8);
+	lf_tw_zeros(b, 256);       /* ground tiles */
+	for (i = 0; i < 256; i++)
+		lf_tw_u8(b, 0xff);
+	lf_tw_zeros(b, 4096);
+	lf_tw_fixed(b, "TEST.RMB", 13);
+	lf_tw_zeros(b, 32 * 13);
+
+	/* building 0: exterior model, empty interior */
+	start = b->len;
+	write_full_header(b, 1, 0, 0, 0, 0);
+	write_model_full(b, 1000, 0, 0, 0, 0, 0);
+	write_full_header(b, 0, 0, 0, 0, 0);
+	lf_tw_patch_u32(b, sizes, (guint32)(b->len - start));
+
+	/* building 1 */
+	start = b->len;
+	write_full_header(b, 1, 0, 0, 0, 0);
+	write_model_full(b, 1000, 0, 0, 0, 0, 0);
+
+	write_full_header(b, 4, 7, 1, 1, 1);
+	write_model_full(b, 1000, 0, 100, -40, 200, 0);
+	write_model_full(b, 2000, 0, 0, 0, 0, 512);
+	write_model_full(b, 3000, 3, 300, -40, 400, 0);
+	write_model_full(b, 31000, 0, 0, 0, 0, 0);
+
+	write_flat(b, 64, -32, 128, 199, enter_marker ? 8 : 4);
+	write_flat(b, 500, 0, 500, 199, 4);
+	write_flat(b, 10, 0, 10, 199, 19);
+	write_flat(b, 20, 0, 20, 199, 21);
+	write_flat(b, 20, -100, 20, 199, 22);
+	write_flat(b, 256, -128, 256, 210, 3);
+	write_flat(b, 32, 0, 64, 205, 0);
+
+	/* section 3 */
+	lf_tw_i32(b, 16);
+	lf_tw_i32(b, -8);
+	lf_tw_i32(b, 24);
+	lf_tw_u8(b, 0);
+	lf_tw_u8(b, 0);
+	lf_tw_i16(b, 0);
+
+	/* people: same layout as flats */
+	write_flat(b, 400, 0, 300, 182, 2);
+
+	/* door */
+	lf_tw_i32(b, 128);
+	lf_tw_i32(b, 0);
+	lf_tw_i32(b, 256);
+	lf_tw_i16(b, 256);
+	lf_tw_i16(b, 0);
+	lf_tw_u8(b, 6);
+	lf_tw_u8(b, 0);
+	lf_tw_u8(b, 0);
+	lf_tw_patch_u32(b, sizes + 4, (guint32)(b->len - start));
+
+	return g_byte_array_free_to_bytes(b);
+}
+
 GBytes *
 lf_tb_rdb(
 	guint32 model_id,

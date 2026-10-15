@@ -1,0 +1,155 @@
+#+title: Interiors (RMB building records)
+#+description: How librefall lays out the inside of Daggerfall buildings
+#+authors: Zach Podbielniak
+#+categories: librefall world
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+Ported from Daggerfall Unity's =Internal/DaggerfallInterior.cs= (MIT), with the static door detection of =MeshReader.LoadVertices= and =GameObjectHelper.GetStaticDoors=.  Code: =src/world/lf-interior-builder.c=; tests: =tests/test-interiors.c=.
+
+* Overview
+
+Every building of an RMB city block (a /subrecord/) carries two record sets: the exterior (laid out by the location builder, see [[file:locations.org][locations.org]]) and the interior.  =lf_interior_builder_build()= turns one interior record set into an =LfScene=, exactly as DFU's =DaggerfallInterior.DoLayout= does when the player walks through a door: models, flats, people, action doors and spawn points.
+
+#+begin_src c
+gboolean lf_interior_builder_build (LfScene              *scene,
+                                    LfRmbBlock           *block,
+                                    guint                 building,  /* subrecord index */
+                                    const LfBuildOptions *options,   /* nullable */
+                                    GError              **error);
+
+gint lf_interior_builder_get_building_type (LfRmbBlock *block, guint building);
+#+end_src
+
+The interior is built in its own space: the building origin is the scene origin, as in DFU (interiors are separate scenes there, not children of the exterior).  All matrices are composed in Unity space as DFU writes them and converted once with =lf_transform_from_unity()=; points convert by negating Z (see [[file:coordinates.org][coordinates.org]]).  =s= below is =GlobalScale= = =LF_WORLD_SCALE= = 1/40.
+
+* Validation
+
+As DFU's =AssignBlockData=:
+
+| Condition                                        | Result                                   |
+|--------------------------------------------------+------------------------------------------|
+| =building= >= number of subrecords               | =LF_ERROR_NOT_FOUND=                     |
+| the interior has no 3D model records             | =LF_ERROR_NOT_FOUND= ("no interior models") |
+| a model is missing from ARCH3D.BSA               | =LF_ERROR_NOT_FOUND= from the asset layer |
+| a billboard texture is missing                   | =LF_ERROR_NOT_FOUND= from the asset layer |
+
+* Climate and season
+
+DFU passes the location's climate base to =DoLayout= but never a season: =DaggerfallInterior.climateSeason= keeps its =Summer= default, and windows are =WindowStyle.Disabled=.  librefall does the same: =options->climate= and =options->apply_climate= are honoured, =options->season= is ignored (always summer), =ground= and =nature= are unused.  Any dungeon texture table left on the scene's model batch is cleared first.
+
+* Models (=AddModels=)
+
+For each interior 3D object record:
+
+| Step         | Math                                                                                         |
+|--------------+----------------------------------------------------------------------------------------------|
+| Filter       | =IsBadInteriorModel=: model 31000 is dropped in the buildings listed below                    |
+| Position     | =(x, -y, z) * s=                                                                             |
+| Prop (type 3)| =(x, +y, z) * s + (0, -bottom.y, 0)=: DFU uses =+YPos= here and lifts the model to its lowest vertex; =-bottom.y = max(Daggerfall y) * s= |
+| Rotation     | Unity Euler =(-xrot, -yrot, -zrot) / 5.68889= (only Y is stored on disk)                     |
+| Scale        | =RMBLayout.GetModelScaleVector=: zero components mean 1                                       |
+| Matrix       | =Matrix4x4.TRS(position, Quaternion.Euler(rotation), scale)=                                  |
+
+The bad-model table keys on the block's name, because the builder receives a block rather than its BLOCKS.BSA index.  The names are the ones DFU writes next to each index:
+
+| Block          | DFU index | Buildings    |
+|----------------+-----------+--------------|
+| ARMRGL01.RMB   |        51 | 1            |
+| GENRGM00.RMB   |        84 | 8, 9, 10, 11 |
+| GENRGL01.RMB   |        88 | 2, 3, 4      |
+| TVRNGL04.RMB   |        96 | 2, 5, 6      |
+| FIGHGL00.RMB   |       106 | 1            |
+| RESIGL00.RMB   |       154 | 0, 1, 2      |
+| RESIGL04.RMB   |       155 | 0, 1, 2, 3   |
+| RESIGL03.RMB   |       156 | 0, 1         |
+| RESIGM01.RMB   |       158 | 6, 7         |
+| RENRGS00.RMB   |       159 | 0            |
+| TVRNGL02.RMB   |       169 | 5, 8         |
+| GENRBM00.RMB   |       388 | 2, 3, 4, 5   |
+| LIBRBL00.RMB   |       502 | 2            |
+| CUSTGA07.RMB   |       513 | 1, 2, 12     |
+| CUSTGA08.RMB   |       514 | 0, 5, 6      |
+| CUSTGA10.RMB   |       516 | 0            |
+| CUSTGA11.RMB   |       534 | 10           |
+| CUSTGA13.RMB   |       537 | 5            |
+| CUSTGA34.RMB   |       538 | 12           |
+| CUSTGA32.RMB   |       574 | 10, 12       |
+| CUSTGA29.RMB   |       575 | 12, 13       |
+| RESIBL02.RMB   |       597 | 7, 8         |
+| RESIBM01.RMB   |       601 | 6, 7         |
+| RESIGL02.RMB   |       680 | 7, 8         |
+| CUSTAA02.RMB   |       697 | 0, 1, 2, 3   |
+| ARMRBL01.RMB   |      1195 | 1            |
+| CUSTGA05.RMB   |      1278 | 1, 2, 3, 4   |
+
+** Static doors
+
+Every face of a submesh textured from a door archive is one door (=MeshReader.LoadVertices=).  Archives above 100 are reduced to their base (=archive % 100=) except 331 (dungeon ruin entrances, record 0 is plain stone and not a door) and 156 (Scourg exterior); door bases are 74 (building), 56 (dungeon entrance), 331 and 95 (dungeon exit).  The door centre is the midpoint of the face's points 0 and 2 in model space (=GetStaticDoors=), carried through the model matrix.  Inside a building these doors lead outside, so each becomes an =LF_SCENE_MARKER_ENTER=.
+
+* Flats (=AddFlats=)
+
+Positions are =(x, -y, z) * s= and flats stand on that point (DFU adds half the billboard height to reach the centre; =lf_scene_add_flat()= does the same).  Every flat passes through the =spawn-flat= hook.
+
+| Archive.record | DFU marker    | librefall                                                                 |
+|----------------+---------------+---------------------------------------------------------------------------|
+| 199.8          | =Enter=       | not drawn; =LF_SCENE_MARKER_START= at the billboard centre                |
+| 199.4          | =Rest=        | not drawn; =LF_SCENE_MARKER_REST=; also a start marker when the interior has no 199.8 |
+| 199.19         | =Treasure=    | not drawn; =LF_SCENE_MARKER_TREASURE=                                     |
+| 199.21         | =LadderBottom=| not drawn; =LF_SCENE_MARKER_LADDER_BOTTOM=                                |
+| 199.22         | =LadderTop=   | not drawn; =LF_SCENE_MARKER_LADDER_TOP=                                   |
+| other 199.x    | (listed)      | not drawn, no marker                                                      |
+| 210.x (lights) |               | drawn, plus =LF_SCENE_MARKER_LIGHT= at centre + DFU's per-record offset   |
+| anything else  |               | drawn                                                                     |
+
+Editor flats are hidden in DFU's live scenes (=DaggerfallBillboard=), so they are never drawn.  Their marker position is the billboard transform, i.e. the centre: base + height / 2, which needs TEXTURE.199 for the height.
+
+=FindClosestEnterMarker= accepts both 199.8 and 199.4 because some buildings use a rest marker where an enter marker belongs, and picks the one closest to the door the player used.  Without a door to measure from, librefall makes enter markers the start markers and promotes rest markers only when there is no enter marker.
+
+Light offsets (=AddLight=, engine units, added to the billboard centre): record 0 -0.1, 2 and 3 +0.1, 5 +0.15, 6 +0.6, 9 +0.4, 11 -0.4, 13 -0.35, 14 and 15 +height/2, 17 +0.2, 20 +0.6, 21 +height/2.4, 22 -0.5, 24 -1.85, 25 -1.0, 27 -0.02, others 0.  Range, intensity and colour are left for the lighting work (=AmbientLitInteriors= is not modelled; markers are always recorded).
+
+* People (=AddPeople=)
+
+People records are drawn as standing billboards at =(x, -y, z) * s=.  Only placement is ported; see /Not ported/ for behaviour.
+
+* Action doors (=AddActionDoors=)
+
+Each door record places model =9000 + door_model_index % 5= (identical doors exist at 910x-980x with different origins, so DFU sticks to 9000-9004) with =TRS((x, -y, z) * s, Euler(0, -yrot / 5.68889, 0), 1)=, and records an =LF_SCENE_MARKER_DOOR= at the hinge position.  The door is static geometry for now.
+
+* Spawn points (=AddSpawnPoints=)
+
+Section 3 records are enemy spawn/waypoint positions: =LF_SCENE_MARKER_SPAWN= at =(x, -y, z) * s=.
+
+* Building types
+
+=LfBuildingType= registers DFU's =DFLocation.BuildingTypes= values with nicks (=alchemist=, =house-for-sale=, =armorer=, =bank=, =town4=, =bookseller=, =clothing-store=, =furniture-store=, =gem-store=, =general-store=, =library=, =guild-hall=, =pawn-shop=, =weapon-smith=, =temple=, =tavern=, =palace=, =house1= ... =house6=, =town23=, =ship=, =special1= ... =special4=).  =lf_interior_builder_get_building_type()= reads the type byte from the block's building data (DFU =DaggerfallInterior.BuildingData=), or returns -1 for a missing building.
+
+* Command line
+
+=--building= (=-b=) builds an interior of the =--location= instead of its exterior.  Buildings are addressed like DFU's =BuildingDirectory= keys: block layout column and row, then the subrecord index.
+
+| Form     | Meaning                                                  |
+|----------+----------------------------------------------------------|
+| =N=      | building N of the block at layout (0, 0)                  |
+| =X,Y:N=  | building N of the block at layout column X, row Y         |
+
+#+begin_src bash
+librefall --location Daggerfall --building 2 --no-window   # statistics only
+librefall --location Daggerfall --building 3,1:5           # walk around inside
+#+end_src
+
+=--building= needs =--location= and cannot be combined with =--dungeon=; N runs from 0 to 31.  The viewer starts at the first start marker.  On entry the =interior-enter= hook fires with =building-index=, =building-type= (int), =building-type-name= (nick, when known), =block-x=, =block-y=, =block-name=, =location-name= and =region-name= (see [[file:../hooks/reference.org][hooks/reference.org]]).
+
+* Not ported (gameplay systems)
+
+These parts of =DaggerfallInterior= need systems that do not exist yet; the builder records the markers they will need:
+
+- Furniture actions (=AddFurnitureAction=): shop shelves as loot containers, bookshelves in libraries, guild halls and temples, private house containers, owned-house containers, and their save load ids.
+- Treasure piles for treasure markers in taverns and Thieves Guild / Dark Brotherhood buildings (=LootTables.GenerateLoot=).
+- Ladder behaviour (=DaggerfallLadder=) and convex ladder colliders.
+- Opening action doors, their colliders and save ids (=DaggerfallActionDoor=, =SerializableActionDoor=).
+- Static NPC behaviour (=StaticNPC=, talk), quest NPC setup (=QuestMachine.SetupIndividualStaticNPC=), and hiding people when a shop or house is closed, the player owns the house, or the player is not a member of a TG/DB house's guild.
+- Point lights (range, intensity, colour) and =AmbientLitInteriors=.
+- Model and flat replacements (=MeshReplacement=, custom doors) and the automap layout (=DoLayoutAutomap=).
+- Matching the closest enter marker to the door used, and finding the exit door (=FindLowestOuterInteriorDoor=); these come with the exterior door system.
