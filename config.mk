@@ -121,6 +121,53 @@ DEP_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(DEPS_REQUIRED) 2>/dev/null)
 DEP_LIBS := $(shell $(PKG_CONFIG) --libs $(DEPS_REQUIRED) 2>/dev/null)
 
 # =============================================================================
+# libregnum scripting backends
+# =============================================================================
+
+# libregnum compiles a scripting backend in only when its runtime is found,
+# and guards the backend headers in <libregnum.h> with LRG_HAS_* defines.
+# These probes mirror libregnum's config.mk (same pkg-config modules, same
+# GI gating, BUILD_GIR is forwarded to the sub-make) so librefall sees the
+# same set.  The mod host still asks LrgScriptingManager at runtime, which
+# is the authority on what the linked libregnum actually provides.
+probe = $(shell $(PKG_CONFIG) --exists $(1) 2>/dev/null && echo 1 || echo 0)
+
+HAS_LUAJIT := $(call probe,luajit)
+HAS_GI := 0
+ifeq ($(BUILD_GIR),1)
+HAS_GI := $(call probe,girepository-2.0)
+endif
+# Python (PyGObject bridge) and Gjs both build on the GI runtime
+HAS_PYTHON := 0
+HAS_GJS := 0
+ifeq ($(HAS_GI),1)
+HAS_PYTHON := $(call probe,python3-embed)
+HAS_GJS := $(call probe,gjs-1.0)
+endif
+HAS_CRISPY := $(if $(wildcard $(CRISPY_DIR)/src/crispy.h),1,0)
+
+LRG_FEATURE_CFLAGS :=
+LRG_FEATURE_LIBS :=
+ifeq ($(HAS_LUAJIT),1)
+LRG_FEATURE_CFLAGS += -DLRG_HAS_LUAJIT=1
+endif
+ifeq ($(HAS_PYTHON),1)
+LRG_FEATURE_CFLAGS += -DLRG_HAS_PYTHON=1
+endif
+ifeq ($(HAS_GJS),1)
+LRG_FEATURE_CFLAGS += -DLRG_HAS_GJS=1
+endif
+ifeq ($(HAS_CRISPY),1)
+LRG_FEATURE_CFLAGS += -DLRG_HAS_CRISPY=1
+endif
+# lrg-scripting-gi.h includes <girepository/girepository.h>; the script API
+# also adds librefall's typelib directory to the default GI repository.
+ifeq ($(HAS_GI),1)
+LRG_FEATURE_CFLAGS += -DLRG_HAS_GI=1 $(shell $(PKG_CONFIG) --cflags girepository-2.0)
+LRG_FEATURE_LIBS += $(shell $(PKG_CONFIG) --libs girepository-2.0)
+endif
+
+# =============================================================================
 # Compiler flags
 # =============================================================================
 
@@ -163,12 +210,15 @@ DEFINE_CFLAGS := -D_GNU_SOURCE \
 	-DLF_DATADIR=\"$(DATADIR)\" \
 	-DLF_DEV_INCLUDE_DIR=\"$(DEV_INCLUDE_DIR)\" \
 	-DLF_DEV_PROJECT_DIR=\"$(PROJECT_ROOT)\" \
-	-DLF_DEV_LIBREGNUM_DIR=\"$(LIBREGNUM_DIR)\"
+	-DLF_DEV_LIBREGNUM_DIR=\"$(LIBREGNUM_DIR)\" \
+	-DLF_DEV_GIR_DIR=\"$(PROJECT_ROOT)/$(GIROUTDIR)\" \
+	-DLF_DEV_LRG_GIR_DIR=\"$(LRG_GIRDIR)\" \
+	-DLF_TYPELIBDIR=\"$(TYPELIBDIR)\"
 
 CFLAGS_INC := -I$(PROJECT_ROOT)/src
 
 BASE_CFLAGS := $(CSTD) $(WARN_CFLAGS) $(OPT_CFLAGS) $(SAN_FLAGS) \
-	$(DEFINE_CFLAGS) $(CFLAGS_INC) $(LRG_CFLAGS) $(DEP_CFLAGS)
+	$(DEFINE_CFLAGS) $(CFLAGS_INC) $(LRG_CFLAGS) $(LRG_FEATURE_CFLAGS) $(DEP_CFLAGS)
 
 LIB_CFLAGS := $(BASE_CFLAGS) -fPIC -DLIBREFALL_COMPILATION
 
@@ -177,13 +227,13 @@ LIB_CFLAGS := $(BASE_CFLAGS) -fPIC -DLIBREFALL_COMPILATION
 LRG_LIBS := -L$(LRG_LIBDIR) -llibregnum -Wl,-rpath,$(LRG_LIBDIR)
 
 LIB_LDFLAGS := -shared -Wl,-soname,liblibrefall.so.$(SO_VERSION) $(SAN_FLAGS)
-LIB_LIBS := $(LRG_LIBS) $(DEP_LIBS) -lm
+LIB_LIBS := $(LRG_LIBS) $(LRG_FEATURE_LIBS) $(DEP_LIBS) -lm
 
 # Executables and tests link the shared librefall and export their symbols
 # dynamically so C configs can call back into the host.
 EXE_LDFLAGS := $(SAN_FLAGS) -Wl,--export-dynamic \
 	-L$(PROJECT_ROOT)/$(OUTDIR) -llibrefall \
-	-Wl,-rpath,$(PROJECT_ROOT)/$(OUTDIR) $(LRG_LIBS) $(DEP_LIBS) -lm
+	-Wl,-rpath,$(PROJECT_ROOT)/$(OUTDIR) $(LRG_LIBS) $(LRG_FEATURE_LIBS) $(DEP_LIBS) -lm
 
 # =============================================================================
 # GObject Introspection
@@ -209,3 +259,4 @@ show-config:
 	@echo "  LRG_LIBDIR   = $(LRG_LIBDIR)"
 	@echo "  BUILD_GIR    = $(BUILD_GIR)"
 	@echo "  ASAN/UBSAN   = $(ASAN)/$(UBSAN)"
+	@echo "  scripting    = lua=$(HAS_LUAJIT) python=$(HAS_PYTHON) gjs=$(HAS_GJS) gi=$(HAS_GI) crispy=$(HAS_CRISPY)"

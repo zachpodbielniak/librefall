@@ -29,6 +29,15 @@ lf_hook_event_set_decision(
 	LfHookDecision  decision
 );
 
+/* borrow a field's stored value (string, gint64, gdouble, gboolean or
+ * object), or NULL when absent; used by script bridges to copy fields
+ * without knowing their type */
+const GValue *
+lf_hook_event_peek_field(
+	LfHookEvent *self,
+	const gchar *key
+);
+
 G_END_DECLS
 
 #endif /* LF_HOOK_EVENT_PRIVATE_H */

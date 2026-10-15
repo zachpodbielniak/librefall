@@ -198,6 +198,17 @@ lf_hook_bus_set_default_owner(
 );
 
 /**
+ * lf_hook_bus_get_default_owner:
+ * @self: an #LfHookBus
+ *
+ * Lets code that scopes ownership restore the previous tag afterwards.
+ *
+ * Returns: (transfer none) (nullable): the current default owner tag
+ */
+const gchar *
+lf_hook_bus_get_default_owner(LfHookBus *self);
+
+/**
  * lf_hook_bus_disconnect:
  * @self: an #LfHookBus
  * @handler_id: an id returned by a connect call
