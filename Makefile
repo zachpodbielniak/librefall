@@ -10,6 +10,7 @@
 #   make test-arena2  run the opt-in suite against real Daggerfall data
 #   make gir          build Librefall-1.gir/.typelib
 #   make DEBUG=1      debug build into build/debug
+#   make DEBUG=1 ASAN=1   sanitized build into build/sanitize (libregnum SANITIZE=1)
 #   make help         list every target
 
 include config.mk
@@ -67,7 +68,12 @@ check-deps:
 	@test -f $(LIBREGNUM_DIR)/Makefile || \
 		{ echo "deps/libregnum missing: run 'git submodule update --init --recursive'"; exit 1; }
 
-# libregnum decides its own incrementality; always delegate.
+# libregnum decides its own incrementality; always delegate.  Our own
+# command-line variables (ASAN=1, ...) must not leak through MAKEFLAGS into
+# libregnum's vendored sub-makes: crispy would build an instrumented
+# archive into the build/debug directory a plain debug build shares.
+# LRG_MAKE_FLAGS passes everything libregnum needs explicitly.
+deps: MAKEOVERRIDES :=
 deps:
 	@$(MAKE) --no-print-directory -C $(LIBREGNUM_DIR) $(LRG_MAKE_FLAGS)
 

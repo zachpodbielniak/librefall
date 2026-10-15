@@ -78,7 +78,20 @@ GIR_COMPILER ?= g-ir-compiler
 # Build directories
 # =============================================================================
 
+# Sanitized builds (DEBUG=1 with ASAN=1 and/or UBSAN=1) get their own
+# directory here and in libregnum (SANITIZE=1, build/sanitize): neither
+# make rebuilds objects when flags change, so sharing build/debug would
+# mix instrumented and plain objects.
+SANITIZED := 0
 ifeq ($(DEBUG),1)
+ifneq ($(ASAN)$(UBSAN),00)
+SANITIZED := 1
+endif
+endif
+
+ifeq ($(SANITIZED),1)
+BUILD_TYPE := sanitize
+else ifeq ($(DEBUG),1)
 BUILD_TYPE := debug
 else
 BUILD_TYPE := release
@@ -95,6 +108,7 @@ DEV_INCLUDE_DIR := $(PROJECT_ROOT)/$(BUILDDIR)/include
 # =============================================================================
 
 LIBREGNUM_DIR ?= $(PROJECT_ROOT)/deps/libregnum
+
 LRG_BUILDDIR := $(LIBREGNUM_DIR)/build/$(BUILD_TYPE)
 LRG_LIBDIR := $(LRG_BUILDDIR)/lib
 LRG_GIRDIR := $(LRG_BUILDDIR)/gir
@@ -104,8 +118,8 @@ CRISPY_DIR := $(LIBREGNUM_DIR)/deps/crispy
 
 # Flags forwarded to the libregnum sub-make.  Steam/CAD/MCP are not needed
 # by librefall, keep them off so the dependency build stays lean.
-LRG_MAKE_FLAGS := DEBUG=$(DEBUG) STEAM=0 CAD=0 MCP=0 BUILD_GIR=$(BUILD_GIR) \
-	BUILD_EXAMPLES=0 BUILD_TESTS=0
+LRG_MAKE_FLAGS := DEBUG=$(DEBUG) SANITIZE=$(SANITIZED) STEAM=0 CAD=0 MCP=0 \
+	BUILD_GIR=$(BUILD_GIR) BUILD_EXAMPLES=0 BUILD_TESTS=0
 
 # =============================================================================
 # pkg-config dependencies

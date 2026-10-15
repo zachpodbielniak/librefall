@@ -43,13 +43,19 @@ Scripting backends are compiled into libregnum when their packages are present; 
 | =DEBUG=     | 0            | 1 builds =-g3 -O0= into =build/debug=           |
 | =ASAN=      | 0            | AddressSanitizer (with =DEBUG=1=)               |
 | =UBSAN=     | 0            | UndefinedBehaviorSanitizer (with =DEBUG=1=)     |
+
+A sanitized build (=DEBUG=1= with =ASAN=1= or =UBSAN=1=) goes to =build/sanitize= and links libregnum's own =SANITIZE=1= build (=deps/libregnum/build/sanitize=).  Neither make rebuilds objects when only flags change, so sanitized and plain debug objects are kept apart.  The =deps= target also clears =MAKEOVERRIDES= so =ASAN=1= on our command line cannot reach libregnum's vendored sub-makes (crispy would otherwise write an instrumented archive into the =build/debug= that plain debug builds link).
+
+#+begin_src bash
+make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests
+#+end_src
 | =BUILD_GIR= | 1            | build introspection data                        |
 | =PREFIX=    | =/usr/local= | installation prefix                             |
 
 * Layout of outputs
 
 #+begin_example
-build/<release|debug>/
+build/<release|debug|sanitize>/
   liblibrefall.a  liblibrefall.so*  librefall  lf-dump
   gen/lf-default-config.h          embedded C config template
   gir/Librefall-1.{gir,typelib}

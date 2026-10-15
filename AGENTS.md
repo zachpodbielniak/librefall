@@ -139,7 +139,7 @@ pkg-config checks as libregnum; tests skip a backend only when the linked libreg
 - Tests are hermetic: `G_TEST_OPTION_ISOLATE_DIRS`, fake home trees, synthetic data files. Nothing
   may read the developer's real home, Steam library or ARENA2.
 - Tests touching real game data go in `tests/arena2/` and run only via `make test-arena2`.
-- Cover failure paths: malformed input returns `GError`, never crashes (`make DEBUG=1 ASAN=1 tests`).
+- Cover failure paths: malformed input returns `GError`, never crashes (`make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests`, built into `build/sanitize`).
 
 ## Things to Avoid
 
