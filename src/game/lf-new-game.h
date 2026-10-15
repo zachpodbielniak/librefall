@@ -64,6 +64,10 @@ G_BEGIN_DECLS
  *   %LF_NEW_GAME_QUICK_NAME
  * @tutorial: start the tutorial quest when quests exist (`start.tutorial`;
  *   recorded in M2, used from M7)
+ * @character: (nullable): the character character creation finished
+ *   (M4); when set it replaces the quick-start character and
+ *   @quick_character, @quick_class and @character_name are ignored.
+ *   Owned (a reference); set with lf_new_game_options_set_character()
  *
  * Everything lf_new_game_start() needs.  A boxed type: copy with
  * lf_new_game_options_copy(), free with lf_new_game_options_free(); the
@@ -79,6 +83,7 @@ typedef struct {
 	gchar    *quick_class;
 	gchar    *character_name;
 	gboolean  tutorial;
+	LfCharacterDocument *character;
 } LfNewGameOptions;
 
 GType lf_new_game_options_get_type(void) G_GNUC_CONST;
@@ -121,6 +126,21 @@ void
 lf_new_game_options_free(LfNewGameOptions *options);
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfNewGameOptions, lf_new_game_options_free)
+
+/**
+ * lf_new_game_options_set_character:
+ * @options: options
+ * @character: (nullable): a finished character (a reference is taken),
+ *   %NULL for the quick-start character
+ *
+ * M4: the character lf_new_game_start() builds the player from
+ * (lf_character_document_create_player()).
+ */
+void
+lf_new_game_options_set_character(
+	LfNewGameOptions    *options,
+	LfCharacterDocument *character
+);
 
 /**
  * lf_new_game_get_start_space:

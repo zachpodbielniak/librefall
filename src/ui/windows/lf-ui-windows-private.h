@@ -123,12 +123,37 @@ struct _LfUiWindows {
 	GHashTable       *textures;
 	GHashTable       *imgs;
 
+	/* M4 windows (contract U4.0): each keeps its view state in its own
+	 * opaque record, defined and owned by the window's file; the notify
+	 * frees it with the state.  Character sheet and rest window: U4.3;
+	 * options window: U4.7. */
+	gpointer          sheet_state;
+	GDestroyNotify    sheet_state_free;
+	gpointer          rest_state;
+	GDestroyNotify    rest_state_free;
+	gpointer          options_state;
+	GDestroyNotify    options_state_free;
+
 	/* connections, undone when the manager goes */
 	gulong            container_id;
 	gulong            died_id;
 	guint             inventory_hook;
 	GWeakRef          hooks;
 };
+
+/*
+ * lf_ui_win_set_state:
+ * Replaces one of the M4 opaque view states (@slot is &w->sheet_state,
+ * &w->rest_state or &w->options_state, @notify_slot its notify), freeing
+ * the old one.
+ */
+G_GNUC_INTERNAL void
+lf_ui_win_set_state(
+	gpointer       *slot,
+	GDestroyNotify *notify_slot,
+	gpointer        state,
+	GDestroyNotify  notify
+);
 
 /* the windows state of a manager; created (and attached) on first use */
 G_GNUC_INTERNAL LfUiWindows *

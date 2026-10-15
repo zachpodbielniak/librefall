@@ -1,0 +1,240 @@
+/*
+ * lf-progression.h - skill advancement, levels, fatigue and encumbrance
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M4 contract (U4.0); implemented by U4.3 (m4-progression), porting
+ * Daggerfall Unity's PlayerEntity (skill checks, level ups, fatigue),
+ * FormulaHelper and PlayerSpeedChanger (encumbrance) (MIT).  See
+ * docs/design/m4-contract.org and docs/entity/progression.org.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_PROGRESSION_H
+#define LF_PROGRESSION_H
+
+#include <glib-object.h>
+
+#include "lf-types.h"
+#include "lf-enums.h"
+#include "config/lf-config.h"
+#include "hooks/lf-hook-bus.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LF_PROGRESSION_SKILL_CHECK_MINUTES:
+ *
+ * Game minutes between two skill advancement checks (Daggerfall Unity
+ * PlayerEntity: every 6 hours of game time, and on every rest).
+ */
+#define LF_PROGRESSION_SKILL_CHECK_MINUTES (360)
+
+/**
+ * LF_PROGRESSION_BONUS_POINTS_MIN:
+ *
+ * Fewest attribute bonus points a level up gives (a roll of
+ * #LF_PROGRESSION_BONUS_POINTS_MIN .. #LF_PROGRESSION_BONUS_POINTS_MAX).
+ */
+#define LF_PROGRESSION_BONUS_POINTS_MIN (4)
+
+/**
+ * LF_PROGRESSION_BONUS_POINTS_MAX:
+ *
+ * Most attribute bonus points a level up gives.
+ */
+#define LF_PROGRESSION_BONUS_POINTS_MAX (6)
+
+#define LF_TYPE_PROGRESSION (lf_progression_get_type())
+G_DECLARE_FINAL_TYPE(LfProgression, lf_progression, LF, PROGRESSION, GObject)
+
+/**
+ * lf_progression_new:
+ * @config: the configuration
+ * @hooks: the hook bus (%LF_HOOK_LEVEL_UP is the player's own)
+ *
+ * The player's progression rules, owned and stepped by the session
+ * (lf_session_get_progression()).  GPU-free and deterministic: every
+ * roll draws from the session's #LfRandom.
+ *
+ * Returns: (transfer full): a new #LfProgression without a player
+ */
+LfProgression *
+lf_progression_new(
+	LfConfig  *config,
+	LfHookBus *hooks
+);
+
+/**
+ * lf_progression_set_player:
+ * @self: an #LfProgression
+ * @player: (nullable): the player it follows (held weakly; the session
+ *   calls this whenever the player entity is replaced)
+ */
+void
+lf_progression_set_player(
+	LfProgression *self,
+	LfPlayer      *player
+);
+
+/**
+ * lf_progression_get_player:
+ * @self: an #LfProgression
+ *
+ * Returns: (transfer none) (nullable): the player
+ */
+LfPlayer *
+lf_progression_get_player(LfProgression *self);
+
+/**
+ * lf_progression_step:
+ * @self: an #LfProgression
+ * @session: the session
+ * @dt: simulated seconds of this tick
+ *
+ * One tick after the motor moved: tallies movement skills (running,
+ * jumping, climbing, swimming, stealth while sneaking), drains fatigue
+ * as Daggerfall Unity does per game minute (more while running and
+ * jumping; exhaustion at 0 makes the player collapse), and runs a skill
+ * check every %LF_PROGRESSION_SKILL_CHECK_MINUTES game minutes.  Does
+ * nothing for a dead player or while resting (#LfRest recovers
+ * instead).  (U4.3)
+ */
+void
+lf_progression_step(
+	LfProgression *self,
+	LfSession     *session,
+	gdouble        dt
+);
+
+/**
+ * lf_progression_check_skills:
+ * @self: an #LfProgression
+ * @random: the random source
+ *
+ * Daggerfall Unity's RaiseSkills and CheckForLevelUp: skills whose
+ * tallies reached their threshold gain a point, then the level follows
+ * the level-up skill sum.  A level up adds the health roll, rolls
+ * %LF_PROGRESSION_BONUS_POINTS_MIN .. %LF_PROGRESSION_BONUS_POINTS_MAX
+ * attribute bonus points (pending until the character sheet spends
+ * them), fires %LF_HOOK_LEVEL_UP and #LfProgression::level-up.  (U4.3)
+ *
+ * Returns: %TRUE when the player gained at least one level
+ */
+gboolean
+lf_progression_check_skills(
+	LfProgression *self,
+	LfRandom      *random
+);
+
+/**
+ * lf_progression_get_bonus_points:
+ * @self: an #LfProgression
+ *
+ * Returns: attribute bonus points of level ups not yet spent
+ */
+gint
+lf_progression_get_bonus_points(LfProgression *self);
+
+/**
+ * lf_progression_spend_bonus_points:
+ * @self: an #LfProgression
+ * @deltas: (array fixed-size=8): points to add per #LfAttribute (each
+ *   >= 0, at most to the attribute maximum)
+ * @error: return location for a #GError
+ *
+ * Spends pending bonus points (the character sheet's level-up mode).
+ * Nothing changes unless every delta is valid and the sum does not
+ * exceed lf_progression_get_bonus_points().  (U4.3)
+ *
+ * Returns: %TRUE when spent; %FALSE with %LF_ERROR_INVALID_DATA
+ */
+gboolean
+lf_progression_spend_bonus_points(
+	LfProgression  *self,
+	const gint     *deltas,
+	GError        **error
+);
+
+/**
+ * lf_progression_get_encumbrance_ratio:
+ * @self: an #LfProgression
+ *
+ * Returns: carried weight divided by the carrying capacity (Daggerfall
+ *   Unity: strength x 1.5 kg); above 1 the player is over-encumbered
+ */
+gdouble
+lf_progression_get_encumbrance_ratio(LfProgression *self);
+
+/**
+ * lf_progression_get_speed_scale:
+ * @self: an #LfProgression
+ *
+ * Returns: the factor the motor's walk and run speeds take from
+ *   encumbrance and exhaustion (1 unencumbered, 0 cannot move;
+ *   Daggerfall Unity's PlayerSpeedChanger)
+ */
+gdouble
+lf_progression_get_speed_scale(LfProgression *self);
+
+/**
+ * lf_progression_recover:
+ * @self: an #LfProgression
+ * @minutes: game minutes passed
+ * @resting: %TRUE for resting (FormulaHelper recovery rates), %FALSE
+ *   for loitering (no recovery)
+ *
+ * Recovers health, fatigue and magicka for @minutes of rest; called by
+ * #LfRest for every hour it passes.  (U4.3)
+ */
+void
+lf_progression_recover(
+	LfProgression *self,
+	gint           minutes,
+	gboolean       resting
+);
+
+/**
+ * lf_progression_save_state:
+ * @self: an #LfProgression
+ *
+ * Returns: (transfer full): the progression's state (`a{sv}`: pending
+ *   bonus points, the time of the last skill check, fatigue timers)
+ */
+GVariant *
+lf_progression_save_state(LfProgression *self);
+
+/**
+ * lf_progression_restore_state:
+ * @self: an #LfProgression
+ * @state: a state lf_progression_save_state() wrote
+ * @error: return location for a #GError
+ *
+ * Validates everything before changing anything.  (U4.3)
+ *
+ * Returns: %TRUE when restored
+ */
+gboolean
+lf_progression_restore_state(
+	LfProgression  *self,
+	GVariant       *state,
+	GError        **error
+);
+
+/**
+ * LfProgression::level-up:
+ * @progression: the #LfProgression
+ * @level: the new level
+ * @bonus_points: attribute bonus points pending now
+ *
+ * The player gained a level (after %LF_HOOK_LEVEL_UP); the presentation
+ * shows the classic level-up message and opens the character sheet.
+ */
+
+G_END_DECLS
+
+#endif /* LF_PROGRESSION_H */

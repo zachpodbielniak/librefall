@@ -123,6 +123,57 @@ lf_scene_spawn_free(LfSceneSpawn *self);
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfSceneSpawn, lf_scene_spawn_free)
 
+/**
+ * LfSceneLight:
+ * @kind: where the light came from
+ * @load_id: stable id of the light's flat, marker or model
+ *   (lf_scene_object_make_load_id() of its block, grid position and
+ *   record offset); 0 when it has none
+ * @position: engine position of the light's centre (scene space: add the
+ *   scene origin like every other scene position)
+ * @color: linear RGB colour, each 0 .. 1
+ * @radius: reach in metres; the light fades to nothing at @radius
+ * @intensity: brightness multiplier (1 is a classic torch)
+ * @texture_archive: the flat's archive (210 for light flats), -1 for
+ *   markers and models
+ * @texture_record: the flat's record, or the model id, -1 for markers
+ *
+ * One light source of a scene: light flats, light markers and lit
+ * models recorded by the builders (M4, U4.6) and read by #LfLighting.
+ * Plain data (no pointers): copies are memory copies.
+ */
+struct _LfSceneLight {
+	LfSceneLightKind kind;
+	guint64          load_id;
+	gfloat           position[3];
+	gfloat           color[3];
+	gfloat           radius;
+	gfloat           intensity;
+	gint             texture_archive;
+	gint             texture_record;
+};
+
+GType lf_scene_light_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SCENE_LIGHT (lf_scene_light_get_type())
+
+/**
+ * lf_scene_light_copy:
+ * @self: a light record
+ *
+ * Returns: (transfer full): a copy
+ */
+LfSceneLight *
+lf_scene_light_copy(const LfSceneLight *self);
+
+/**
+ * lf_scene_light_free:
+ * @self: (transfer full): a light record
+ */
+void
+lf_scene_light_free(LfSceneLight *self);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfSceneLight, lf_scene_light_free)
+
 #define LF_TYPE_SCENE (lf_scene_get_type())
 
 G_DECLARE_FINAL_TYPE(LfScene, lf_scene, LF, SCENE, GObject)
@@ -359,6 +410,44 @@ lf_scene_get_spawn_count(LfScene *self);
  */
 const LfSceneSpawn *
 lf_scene_get_spawn(
+	LfScene *self,
+	guint    index
+);
+
+/**
+ * lf_scene_add_light:
+ * @self: an #LfScene
+ * @light: a light record (copied)
+ *
+ * Records a light source (M4 contract; builders call it, U4.6).  Lights
+ * are data only: nothing is drawn differently until #LfLighting uses
+ * them.
+ */
+void
+lf_scene_add_light(
+	LfScene            *self,
+	const LfSceneLight *light
+);
+
+/**
+ * lf_scene_get_light_count:
+ * @self: an #LfScene
+ *
+ * Returns: light records, in build order
+ */
+guint
+lf_scene_get_light_count(LfScene *self);
+
+/**
+ * lf_scene_get_light:
+ * @self: an #LfScene
+ * @index: an index below lf_scene_get_light_count()
+ *
+ * Returns: (transfer none) (nullable): the record, valid as long as the
+ *   scene and until the next lf_scene_add_light()
+ */
+const LfSceneLight *
+lf_scene_get_light(
 	LfScene *self,
 	guint    index
 );

@@ -30,6 +30,7 @@
  */
 
 #include "lf-game-private.h"
+#include "game/states/lf-states-private.h"
 
 #include <errno.h>
 #include <math.h>
@@ -116,6 +117,25 @@ lf_game_fail(
 	g_free(game->upload_error);
 	game->upload_error = g_strdup(message);
 	lrg_game_template_quit(LRG_GAME_TEMPLATE(game->window));
+}
+
+void
+lf_game_show_loading(LfGame *game)
+{
+	LfLoadingState *loading;
+
+	loading = (LfLoadingState *)g_object_new(LF_TYPE_LOADING_STATE, NULL);
+	loading->game = game;
+	game->loading = TRUE;
+	game->world_ready = FALSE;
+	lrg_game_template_replace_state(LRG_GAME_TEMPLATE(game->window), LRG_GAME_STATE(loading));
+}
+
+gboolean
+lf_game_front_end_active(LfGame *game)
+{
+	return game->front_end != NULL &&
+	       lf_front_end_get_stage(game->front_end) != LF_FRONT_END_STAGE_GAME;
 }
 
 void
@@ -319,6 +339,67 @@ setup_m3(LfGame *game)
 		if (!lf_ui_windows_install(game->ui, game->session, &error))
 			report_optional("windows", error);
 	}
+}
+
+/* ------------------------------------------------------------------ */
+/* M4: music, lighting, front end (wiring by the M4 contract, U4.0)     */
+
+/*
+ * setup_m4:
+ * Window start-up: the music player (no SoundFont or MIDI.BSA: one
+ * warning, the game stays without music; a contract stub: a debug
+ * line) follows the session's song manager.
+ */
+static void
+setup_m4(LfGame *game)
+{
+	g_autoptr(GError) error = NULL;
+
+	game->music_player = lf_music_player_new(game->config, lf_session_get_vfs(game->session),
+	                                         &error);
+	if (game->music_player != NULL) {
+		lf_music_player_attach(game->music_player, lf_session_get_music(game->session),
+		                       game->session);
+	} else if (g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED)) {
+		g_debug("game: music: %s", error->message);
+	} else {
+		g_warning("game: no music: %s", error->message);
+	}
+}
+
+/* per presented frame: the synthesizer's stream */
+static void
+present_m4(
+	LfGame  *game,
+	gdouble  delta
+){
+	if (game->music_player != NULL)
+		lf_music_player_update(game->music_player, delta);
+}
+
+/* window shutdown: the music stops, the lighting shader goes */
+static void
+shutdown_m4(LfGame *game)
+{
+	if (game->music_player != NULL) {
+		lf_music_player_attach(game->music_player, NULL, NULL);
+		lf_music_player_stop(game->music_player);
+	}
+	lf_lighting_release_gpu(lf_session_get_lighting(game->session));
+}
+
+/* LfFrontEnd::game-started: upload the world, then play */
+static void
+on_front_end_game_started(
+	LfFrontEnd *front_end,
+	gpointer    user_data
+){
+	LfGame *game;
+
+	(void)front_end;
+	game = LF_GAME(user_data);
+	if (game->window != NULL)
+		lf_game_show_loading(game);
 }
 
 /* window shutdown: GPU data and voices go while the context exists */
@@ -611,6 +692,7 @@ update_session(
 	if (!game->paused)
 		lf_session_step(game->session, delta);
 	present_m3(game, delta);
+	present_m4(game, delta);
 
 	/* the rig moves only the free camera; the body is the motor's */
 	memset(&still, 0, sizeof(still));
@@ -679,6 +761,8 @@ lf_world_state_draw(LrgGameState *state)
 
 		/* the session world's space: overworld outside, scene inside */
 		world = lf_session_get_world(self->game->session);
+		/* M4: everything of the world draws lit (U4.6) */
+		lf_lighting_begin_draw(lf_session_get_lighting(self->game->session), eye);
 		if (lf_world_get_space(world) == LF_SPACE_EXTERIOR)
 			lf_overworld_draw(lf_world_get_overworld(world), eye);
 		else if (self->game->shown != NULL)
@@ -691,6 +775,7 @@ lf_world_state_draw(LrgGameState *state)
 		if (lf_session_get_loot(self->game->session) != NULL)
 			lf_loot_system_draw(lf_session_get_loot(self->game->session),
 			                    lf_session_get_assets(self->game->session), eye);
+		lf_lighting_end_draw(lf_session_get_lighting(self->game->session));
 	}
 	lf_scene_draw(self->game->scene, eye);
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
@@ -741,6 +826,11 @@ lf_loading_state_update(
 
 	(void)delta;
 	self = LF_LOADING_STATE(state);
+	/* M4: the front end's fallback new game failed before the window */
+	if (self->game->upload_error != NULL) {
+		lrg_game_template_quit(LRG_GAME_TEMPLATE(self->game->window));
+		return;
+	}
 	if (++self->frames < 2)
 		return;
 
@@ -804,6 +894,30 @@ lf_game_window_create_initial_state(LrgGameTemplate *template)
 	LfLoadingState *loading;
 
 	self = LF_GAME_WINDOW(template);
+
+	/* M4: the front end's state; without one (a contract stub) the
+	 * quick-start character starts the game at once */
+	if (lf_game_front_end_active(self->game)) {
+		LrgGameState *front;
+
+		front = lf_front_end_state_new(self->game, self->game->front_end);
+		if (front != NULL) {
+			self->game->loading = FALSE;
+			return front;
+		}
+		{
+			g_autoptr(GError) error = NULL;
+
+			/* the loading state below is the initial state already */
+			g_debug("game: no front-end states yet; quick-start game");
+			g_signal_handler_block(self->game->front_end, self->game->game_started_id);
+			if (!lf_front_end_start_game(self->game->front_end, NULL, &error)) {
+				g_free(self->game->upload_error);
+				self->game->upload_error = g_strdup(error->message);
+			}
+			g_signal_handler_unblock(self->game->front_end, self->game->game_started_id);
+		}
+	}
 	loading = (LfLoadingState *)g_object_new(LF_TYPE_LOADING_STATE, NULL);
 	loading->game = self->game;
 	self->game->loading = TRUE;
@@ -883,8 +997,11 @@ lf_game_window_post_startup(LrgGameTemplate *template)
 	}
 	if (self->game->session != NULL)
 		setup_m3(self->game);
+	if (self->game->session != NULL)
+		setup_m4(self->game);
 
-	set_capture(self, TRUE);
+	/* the front end's menus want the pointer */
+	set_capture(self, !lf_game_front_end_active(self->game));
 }
 
 static void
@@ -908,6 +1025,7 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 			lf_overworld_release_gpu(overworld);
 		g_clear_object(&self->game->shown);
 		shutdown_m3(self->game);
+		shutdown_m4(self->game);
 	}
 	if (self->game->ui != NULL && lf_ui_manager_get_skin(self->game->ui) != NULL)
 		lf_ui_skin_release_gpu(lf_ui_manager_get_skin(self->game->ui));
@@ -984,8 +1102,8 @@ lf_game_window_on_focus_lost(LrgGameTemplate *template)
  * when a frame consumed this frame's click or key, which then does not
  * reach the game (no re-capture, no quit).
  */
-static gboolean
-route_ui_input(LfGame *game)
+gboolean
+lf_game_route_ui_input(LfGame *game)
 {
 	gfloat x;
 	gfloat y;
@@ -1053,6 +1171,17 @@ lf_game_window_pre_update(
 	game = self->game;
 
 	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->pre_update(template, delta);
+
+	/* M4: the front end's menus get input and the UI; the world waits */
+	if (lf_game_front_end_active(game)) {
+		lf_input_poll(game->input);
+		lf_game_route_ui_input(game);
+		if (game->ui != NULL)
+			lf_ui_manager_update(game->ui, delta);
+		if (lf_session_get_quit_requested(game->session, NULL))
+			lrg_game_template_quit(template);
+		return;
+	}
 	if (!game->world_ready)
 		return;
 
@@ -1069,10 +1198,15 @@ lf_game_window_pre_update(
 	/* Escape frees the pointer first; with the pointer free it opens the
 	 * pause menu (M3 windows) or, without the windows, quits.  A click
 	 * into the window locks the pointer again. */
-	ui_consumed = route_ui_input(game);
+	ui_consumed = lf_game_route_ui_input(game);
 	if (game->ui != NULL && !ui_consumed) {
 		if (lf_input_was_pressed(game->input, "inventory"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "inventory");
+		/* M4: the character sheet and the rest window */
+		if (lf_input_was_pressed(game->input, "character-sheet"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "character-sheet");
+		if (lf_input_was_pressed(game->input, "rest"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "rest");
 		if (lf_input_was_pressed(game->input, "pause") && !game->captured)
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "pause");
 		/* windows want the pointer */
@@ -1195,6 +1329,19 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	self = LF_GAME_WINDOW(template);
 	lrg_game_template_get_window_size(LRG_GAME_TEMPLATE(template), &width, &height);
 
+	/* M4: the front end draws its own screen (videos, title art) under
+	 * the UI frames (menus, creation windows) */
+	if (lf_game_front_end_active(self->game)) {
+		lf_front_end_state_draw_ui(self->game, width, height);
+		if (self->game->ui != NULL) {
+			lf_ui_manager_layout(self->game->ui, width, height);
+			lf_ui_manager_draw(self->game->ui, width, height);
+		}
+		if (self->game->screenshot_path != NULL)
+			take_screenshot(self->game);
+		return;
+	}
+
 	if (self->game->loading) {
 		g_autoptr(GrlColor) text = NULL;
 		g_autofree gchar *line = NULL;
@@ -1274,6 +1421,10 @@ lf_game_dispose(GObject *object)
 		self->sync_hook_id = 0;
 	}
 	g_clear_object(&self->window);
+	if (self->front_end != NULL)
+		g_clear_signal_handler(&self->game_started_id, self->front_end);
+	g_clear_object(&self->front_end);
+	g_clear_object(&self->music_player);
 	if (self->recoil_player != NULL)
 		g_clear_signal_handler(&self->recoil_id, self->recoil_player);
 	g_clear_weak_pointer(&self->recoil_player);
@@ -1607,4 +1758,31 @@ lf_game_get_screenshot_error(LfGame *self)
 	g_return_val_if_fail(LF_IS_GAME(self), NULL);
 
 	return self->screenshot_error;
+}
+
+/* --- M4 (contract U4.0) --- */
+
+void
+lf_game_set_front_end(
+	LfGame     *self,
+	LfFrontEnd *front_end
+){
+	g_return_if_fail(LF_IS_GAME(self));
+	g_return_if_fail(self->session != NULL);
+	g_return_if_fail(front_end == NULL || LF_IS_FRONT_END(front_end));
+
+	if (self->front_end != NULL)
+		g_clear_signal_handler(&self->game_started_id, self->front_end);
+	g_set_object(&self->front_end, front_end);
+	if (front_end != NULL)
+		self->game_started_id = g_signal_connect(front_end, "game-started",
+		                                         G_CALLBACK(on_front_end_game_started), self);
+}
+
+LfFrontEnd *
+lf_game_get_front_end(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+
+	return self->front_end;
 }

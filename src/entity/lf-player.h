@@ -179,6 +179,150 @@ lf_player_get_level_up_skill_sum(LfPlayer *self);
 gdouble
 lf_player_get_encumbrance(LfPlayer *self);
 
+/* ------------------------------------------------------------------ */
+/* M4 contract (U4.0): the character creation record on the player     */
+
+/**
+ * lf_player_get_race:
+ * @self: an #LfPlayer
+ *
+ * Returns: the player's race (%LF_RACE_BRETON for quick-start
+ *   characters, %LF_RACE_NONE before anything set one)
+ */
+LfRace
+lf_player_get_race(LfPlayer *self);
+
+/**
+ * lf_player_set_race:
+ * @self: an #LfPlayer
+ * @race: a race
+ */
+void
+lf_player_set_race(
+	LfPlayer *self,
+	LfRace    race
+);
+
+/**
+ * lf_player_get_face_index:
+ * @self: an #LfPlayer
+ *
+ * Returns: the chosen face (0 .. 9; FACES.CIF / the race's head CIF
+ *   record), 0 by default
+ */
+gint
+lf_player_get_face_index(LfPlayer *self);
+
+/**
+ * lf_player_set_face_index:
+ * @self: an #LfPlayer
+ * @face_index: a face, 0 .. 9
+ */
+void
+lf_player_set_face_index(
+	LfPlayer *self,
+	gint      face_index
+);
+
+/**
+ * lf_player_get_reflexes:
+ * @self: an #LfPlayer
+ *
+ * Returns: the reflexes chosen in character creation
+ *   (%LF_REFLEXES_AVERAGE by default)
+ */
+LfReflexes
+lf_player_get_reflexes(LfPlayer *self);
+
+/**
+ * lf_player_set_reflexes:
+ * @self: an #LfPlayer
+ * @reflexes: the reflexes
+ */
+void
+lf_player_set_reflexes(
+	LfPlayer   *self,
+	LfReflexes  reflexes
+);
+
+/**
+ * lf_player_get_reputation:
+ * @self: an #LfPlayer
+ * @group: a social group
+ *
+ * Returns: the player's reputation with @group (0 by default; custom
+ *   classes and biography answers change it)
+ */
+gint
+lf_player_get_reputation(
+	LfPlayer      *self,
+	LfSocialGroup  group
+);
+
+/**
+ * lf_player_set_reputation:
+ * @self: an #LfPlayer
+ * @group: a social group
+ * @value: the reputation (clamped to -100 .. 100)
+ */
+void
+lf_player_set_reputation(
+	LfPlayer      *self,
+	LfSocialGroup  group,
+	gint           value
+);
+
+/**
+ * lf_player_get_biography_modifier:
+ * @self: an #LfPlayer
+ * @modifier: which modifier
+ *
+ * Returns: the lasting modifier biography answers gave (0 by default)
+ */
+gint
+lf_player_get_biography_modifier(
+	LfPlayer            *self,
+	LfBiographyModifier  modifier
+);
+
+/**
+ * lf_player_set_biography_modifier:
+ * @self: an #LfPlayer
+ * @modifier: which modifier
+ * @value: the modifier
+ */
+void
+lf_player_set_biography_modifier(
+	LfPlayer            *self,
+	LfBiographyModifier  modifier,
+	gint                 value
+);
+
+/**
+ * lf_player_get_starting_level_up_skill_sum:
+ * @self: an #LfPlayer
+ *
+ * Returns: the level-up skill sum the character started with (Daggerfall
+ *   Unity's `startingLevelUpSkillSum`); levels follow how far the
+ *   current sum grew past it
+ */
+gint
+lf_player_get_starting_level_up_skill_sum(LfPlayer *self);
+
+/**
+ * lf_player_set_starting_level_up_skill_sum:
+ * @self: an #LfPlayer
+ * @sum: the starting sum
+ *
+ * Character creation sets it once the skills are final (bonus skill
+ * points included); lf_player_new() sets it from the career's skills.
+ */
+void
+lf_player_set_starting_level_up_skill_sum(
+	LfPlayer *self,
+	gint      sum
+);
+
 G_END_DECLS
 
 #endif /* LF_PLAYER_H */

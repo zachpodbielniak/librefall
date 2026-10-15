@@ -1,0 +1,112 @@
+/*
+ * lf-race-template.h - what a race gives a character
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M4 contract (U4.0); lf_race_template_lookup() is implemented by U4.2
+ * (m4-chargen) from data/tables/races.yaml (numbers and flags only,
+ * provenance Daggerfall Unity's RaceTemplate and its race classes, MIT).  See
+ * docs/design/m4-contract.org and docs/entity/races.org.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_RACE_TEMPLATE_H
+#define LF_RACE_TEMPLATE_H
+
+#include <glib-object.h>
+
+#include "lf-types.h"
+#include "lf-enums.h"
+#include "formats/lf-namegen-file.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LfRaceTemplate:
+ * @race: the race
+ * @name: the race's name ("Breton", ...; a game mechanic label, not
+ *   game text)
+ * @name_bank: the NAMEGEN.DAT bank its names come from
+ * @resistance_flags: resistances (bit 1 << #LfResistance)
+ * @immunity_flags: immunities (bit 1 << #LfResistance)
+ * @low_tolerance_flags: low tolerances (bit 1 << #LfResistance)
+ * @critical_weakness_flags: critical weaknesses (bit 1 << #LfResistance)
+ * @special_abilities: race abilities as Daggerfall Unity's
+ *   `DFCareer.RaceFlags` bits (night vision, water breathing,
+ *   acute hearing, expert climber, ...)
+ *
+ * The fixed traits of a playable race.  Reference counted; never
+ * changed after lf_race_template_lookup() built it.
+ */
+struct _LfRaceTemplate {
+	LfRace      race;
+	gchar      *name;
+	LfNameBank  name_bank;
+	guint       resistance_flags;
+	guint       immunity_flags;
+	guint       low_tolerance_flags;
+	guint       critical_weakness_flags;
+	guint       special_abilities;
+
+	/*< private >*/
+	gint        ref_count;
+};
+
+GType lf_race_template_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_RACE_TEMPLATE (lf_race_template_get_type())
+
+/**
+ * lf_race_template_new:
+ * @race: the race
+ *
+ * An empty template for @race (no name, %LF_NAME_BANK_BRETON, no flags);
+ * readers fill it.
+ *
+ * Returns: (transfer full): a new #LfRaceTemplate
+ */
+LfRaceTemplate *
+lf_race_template_new(LfRace race);
+
+/**
+ * lf_race_template_ref:
+ * @self: an #LfRaceTemplate
+ *
+ * Returns: (transfer full): @self
+ */
+LfRaceTemplate *
+lf_race_template_ref(LfRaceTemplate *self);
+
+/**
+ * lf_race_template_unref:
+ * @self: (nullable): an #LfRaceTemplate
+ */
+void
+lf_race_template_unref(LfRaceTemplate *self);
+
+/**
+ * lf_race_template_lookup:
+ * @tables: the tables (data/tables/races.yaml)
+ * @race: a playable race
+ * @error: return location for a #GError
+ *
+ * The template of @race from the race table.  (U4.2)
+ *
+ * Returns: (transfer full) (nullable): the template, or %NULL with
+ *   %LF_ERROR_NOT_FOUND for %LF_RACE_NONE or a race the table lacks
+ */
+LfRaceTemplate *
+lf_race_template_lookup(
+	LfTables  *tables,
+	LfRace     race,
+	GError   **error
+);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfRaceTemplate, lf_race_template_unref)
+
+G_END_DECLS
+
+#endif /* LF_RACE_TEMPLATE_H */

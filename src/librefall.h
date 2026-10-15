@@ -140,6 +140,43 @@
 #include "ui/windows/lf-ui-death-screen.h"
 
 /*
+ * M4 (front end, character creation, progression, audio, lighting;
+ * docs/design/m4-contract.org).
+ */
+#include "entity/lf-race-template.h"
+#include "rules/lf-name-generator.h"
+#include "ui/windows/chargen/lf-character-document.h"
+#include "ui/windows/chargen/lf-chargen.h"
+#include "ui/windows/chargen/lf-chargen-windows.h"
+#include "entity/lf-progression.h"
+#include "entity/lf-rest.h"
+#include "ui/windows/lf-ui-character-sheet.h"
+#include "ui/windows/lf-ui-rest-window.h"
+#include "ui/windows/lf-ui-options-window.h"
+#include "audio/lf-music.h"
+#include "audio/lf-music-player.h"
+#include "audio/lf-ambience.h"
+#include "world/lf-lighting.h"
+#include "media/lf-video-player.h"
+#include "game/states/lf-front-end.h"
+
+/*
+ * M4 units list any further public headers here, each in its own block.
+ */
+
+/* U4.2 (m4-chargen) */
+
+/* U4.3 (m4-progression) */
+
+/* U4.4 + U4.5 (m4-music) */
+
+/* U4.6 (m4-lighting) */
+
+/* U4.7 (m4-frontend) */
+
+/* U4.8 (m4-video) */
+
+/*
  * M3 units list any further public headers here, each in its own block.
  */
 

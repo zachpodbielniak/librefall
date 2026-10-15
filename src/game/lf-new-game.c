@@ -80,6 +80,8 @@ lf_new_game_options_copy(const LfNewGameOptions *options)
 	copy->region = g_strdup(options->region);
 	copy->quick_class = g_strdup(options->quick_class);
 	copy->character_name = g_strdup(options->character_name);
+	copy->character = options->character != NULL
+	                  ? lf_character_document_ref(options->character) : NULL;
 	return copy;
 }
 
@@ -92,7 +94,53 @@ lf_new_game_options_free(LfNewGameOptions *options)
 	g_free(options->region);
 	g_free(options->quick_class);
 	g_free(options->character_name);
+	g_clear_pointer(&options->character, lf_character_document_unref);
 	g_free(options);
+}
+
+void
+lf_new_game_options_set_character(
+	LfNewGameOptions    *options,
+	LfCharacterDocument *character
+){
+	g_return_if_fail(options != NULL);
+
+	if (character != NULL)
+		lf_character_document_ref(character);
+	g_clear_pointer(&options->character, lf_character_document_unref);
+	options->character = character;
+}
+
+/*
+ * emit_character_created:
+ * M4: the character-created hook, once the player entity of a created
+ * character exists and before the start transition.
+ */
+static void
+emit_character_created(
+	LfSession                 *session,
+	const LfCharacterDocument *character,
+	LfPlayer                  *player
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	LfHookBus *hooks;
+
+	hooks = lf_session_get_hooks(session);
+	if (lf_hook_bus_get_handler_count(hooks, LF_HOOK_CHARACTER_CREATED) == 0)
+		return;
+	event = lf_hook_event_new(LF_HOOK_CHARACTER_CREATED);
+	lf_hook_event_set_string(event, "name", lf_entity_get_name(LF_ENTITY(player)));
+	lf_hook_event_set_string(event, "race", lf_enum_to_nick(LF_TYPE_RACE, (gint)character->race));
+	lf_hook_event_set_string(event, "gender",
+	                         lf_enum_to_nick(LF_TYPE_MOBILE_GENDER, (gint)character->gender));
+	if (character->career != NULL && character->career->name != NULL)
+		lf_hook_event_set_string(event, "class", character->career->name);
+	lf_hook_event_set_int(event, "class-index", character->class_index);
+	lf_hook_event_set_boolean(event, "custom-class", character->is_custom);
+	lf_hook_event_set_string(event, "reflexes",
+	                         lf_enum_to_nick(LF_TYPE_REFLEXES, (gint)character->reflexes));
+	lf_hook_event_set_object(event, "player", G_OBJECT(player));
+	lf_hook_bus_emit(hooks, event);
 }
 
 /*
@@ -207,7 +255,8 @@ emit_new_game(
 	}
 	lf_hook_event_set_string(event, "character-name", lf_session_get_player_name(session));
 	lf_hook_event_set_string(event, "character-class", lf_session_get_player_class(session));
-	lf_hook_event_set_boolean(event, "quick-character", options->quick_character);
+	/* M4: a quick-start character whenever no created character was given */
+	lf_hook_event_set_boolean(event, "quick-character", options->character == NULL);
 	lf_hook_event_set_boolean(event, "tutorial", options->tutorial);
 	lf_hook_bus_emit(hooks, event);
 }
@@ -283,35 +332,53 @@ lf_new_game_start(
 	lf_world_time_set_classic_start(clock);
 	lf_world_time_poll_changes(clock);
 
-	/* --- 4. the character: quick start until character creation (M4) --- */
+	/* --- 4. the character: created (M4) or quick start --- */
 	old_name = g_strdup(lf_session_get_player_name(session));
 	old_class = g_strdup(lf_session_get_player_class(session));
-	if (!options->quick_character)
-		g_debug("new game: character creation arrives in M4; using a quick-start character");
-	name = options->character_name != NULL && options->character_name[0] != '\0'
-	       ? options->character_name : LF_NEW_GAME_QUICK_NAME;
-	class_name = options->quick_class != NULL && options->quick_class[0] != '\0'
-	             ? options->quick_class : "Spellsword";
-	lf_session_set_player_character(session, name, class_name);
-
-	/* M3: the player entity, a quick-start character of the class
-	 * (CLASS*.CFG; without the files a plain entity) */
 	old_player = lf_session_get_player(session) != NULL
 	             ? (LfPlayer *)g_object_ref(lf_session_get_player(session)) : NULL;
-	if (lf_session_get_random(session) != NULL) {
-		g_autoptr(LfPlayer) player = NULL;
-		GPtrArray *classes;
+	if (options->character != NULL) {
+		g_autoptr(LfPlayer) created = NULL;
 		LfCareer *career;
-		gint class_index;
 
-		classes = lf_session_get_classes(session);
-		class_index = lf_class_file_find_class(classes, class_name);
-		career = class_index >= 0 ? (LfCareer *)g_ptr_array_index(classes, class_index) : NULL;
-		if (career == NULL && classes != NULL)
-			g_debug("new game: class '%s' is not in CLASS*.CFG", class_name);
-		player = lf_player_new_quick(name, career, lf_session_get_item_templates(session),
-		                             lf_session_get_random(session));
-		lf_session_set_player(session, player);
+		created = lf_character_document_create_player(options->character, session, error);
+		if (created == NULL) {
+			lf_world_time_from_seconds(clock, old_time);
+			lf_world_time_poll_changes(clock);
+			return FALSE;
+		}
+		lf_session_set_player(session, created);
+		career = lf_entity_get_career(LF_ENTITY(created));
+		name = lf_entity_get_name(LF_ENTITY(created));
+		class_name = career != NULL && career->name != NULL ? career->name : "";
+		lf_session_set_player_character(session, name, class_name);
+		name = lf_session_get_player_name(session);
+		class_name = lf_session_get_player_class(session);
+		emit_character_created(session, options->character, created);
+	} else {
+		name = options->character_name != NULL && options->character_name[0] != '\0'
+		       ? options->character_name : LF_NEW_GAME_QUICK_NAME;
+		class_name = options->quick_class != NULL && options->quick_class[0] != '\0'
+		             ? options->quick_class : "Spellsword";
+		lf_session_set_player_character(session, name, class_name);
+
+		/* M3: the player entity, a quick-start character of the class
+		 * (CLASS*.CFG; without the files a plain entity) */
+		if (lf_session_get_random(session) != NULL) {
+			g_autoptr(LfPlayer) player = NULL;
+			GPtrArray *classes;
+			LfCareer *career;
+			gint class_index;
+
+			classes = lf_session_get_classes(session);
+			class_index = lf_class_file_find_class(classes, class_name);
+			career = class_index >= 0 ? (LfCareer *)g_ptr_array_index(classes, class_index) : NULL;
+			if (career == NULL && classes != NULL)
+				g_debug("new game: class '%s' is not in CLASS*.CFG", class_name);
+			player = lf_player_new_quick(name, career, lf_session_get_item_templates(session),
+			                             lf_session_get_random(session));
+			lf_session_set_player(session, player);
+		}
 	}
 
 	/* --- 5. the world: dungeon start marker, or the exterior origin --- */

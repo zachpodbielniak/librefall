@@ -74,6 +74,16 @@ G_BEGIN_DECLS
  * @LF_HOOK_PLAYER_DIED: the player died (after %LF_HOOK_ENTITY_DIED)
  * @LF_HOOK_LEVEL_UP: an entity, usually the player, gained a level
  * @LF_HOOK_SAVE_SLOT_WRITTEN: a save slot was written to disk
+ * @LF_HOOK_CHARACTER_CREATED: character creation finished; the new
+ *   player entity exists, before the new game's start transition
+ * @LF_HOOK_REST_START: the player asks to rest or loiter (decision; a
+ *   deny vote refuses the rest)
+ * @LF_HOOK_REST_END: a rest or loiter ended (finished, healed,
+ *   interrupted or cancelled)
+ * @LF_HOOK_MUSIC_CHANGED: the song manager picked another song or
+ *   playlist, or stopped the music
+ * @LF_HOOK_VIDEO_STARTED: a cinematic (VID or FLC) started playing
+ * @LF_HOOK_VIDEO_FINISHED: a cinematic ended or was skipped
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -145,6 +155,15 @@ typedef enum {
 	LF_HOOK_PLAYER_DIED,
 	LF_HOOK_LEVEL_UP,
 	LF_HOOK_SAVE_SLOT_WRITTEN,
+
+	/* M4 (front end, character creation, progression, audio, lighting);
+	 * reductions in lf_hook_point_get_reduction() */
+	LF_HOOK_CHARACTER_CREATED,
+	LF_HOOK_REST_START,
+	LF_HOOK_REST_END,
+	LF_HOOK_MUSIC_CHANGED,
+	LF_HOOK_VIDEO_STARTED,
+	LF_HOOK_VIDEO_FINISHED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1438,8 +1457,12 @@ GType lf_save_kind_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_SAVE: the save window
  * @LF_UI_WINDOW_KIND_LOAD: the load window
  * @LF_UI_WINDOW_KIND_DEATH: the death screen
+ * @LF_UI_WINDOW_KIND_CHARACTER_SHEET: the classic character sheet (M4)
+ * @LF_UI_WINDOW_KIND_REST: the rest / loiter window (M4)
+ * @LF_UI_WINDOW_KIND_OPTIONS: the options window (M4; also opened
+ *   from the title menu)
  *
- * The built-in M3 windows (lf_ui_windows_open()).
+ * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
 typedef enum {
 	LF_UI_WINDOW_KIND_INVENTORY,
@@ -1447,7 +1470,10 @@ typedef enum {
 	LF_UI_WINDOW_KIND_PAUSE,
 	LF_UI_WINDOW_KIND_SAVE,
 	LF_UI_WINDOW_KIND_LOAD,
-	LF_UI_WINDOW_KIND_DEATH
+	LF_UI_WINDOW_KIND_DEATH,
+	LF_UI_WINDOW_KIND_CHARACTER_SHEET,
+	LF_UI_WINDOW_KIND_REST,
+	LF_UI_WINDOW_KIND_OPTIONS
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;
@@ -1479,6 +1505,401 @@ typedef enum {
 
 GType lf_body_part_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_BODY_PART (lf_body_part_get_type())
+
+/* ------------------------------------------------------------------ */
+/* M4 (front end, character creation, progression, audio, lighting)     */
+
+/**
+ * LfRace:
+ * @LF_RACE_NONE: no race (enemies, an unfinished character)
+ * @LF_RACE_BRETON: Breton
+ * @LF_RACE_REDGUARD: Redguard
+ * @LF_RACE_NORD: Nord
+ * @LF_RACE_DARK_ELF: Dark Elf
+ * @LF_RACE_HIGH_ELF: High Elf
+ * @LF_RACE_WOOD_ELF: Wood Elf
+ * @LF_RACE_KHAJIIT: Khajiit
+ * @LF_RACE_ARGONIAN: Argonian
+ *
+ * The playable races, numbered as Daggerfall Unity's `Races` (and the
+ * classic race ids of the save format).
+ */
+typedef enum {
+	LF_RACE_NONE = 0,
+	LF_RACE_BRETON = 1,
+	LF_RACE_REDGUARD = 2,
+	LF_RACE_NORD = 3,
+	LF_RACE_DARK_ELF = 4,
+	LF_RACE_HIGH_ELF = 5,
+	LF_RACE_WOOD_ELF = 6,
+	LF_RACE_KHAJIIT = 7,
+	LF_RACE_ARGONIAN = 8
+} LfRace;
+
+GType lf_race_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_RACE (lf_race_get_type())
+
+/**
+ * LF_RACE_COUNT:
+ *
+ * Number of playable races (%LF_RACE_BRETON .. %LF_RACE_ARGONIAN).
+ */
+#define LF_RACE_COUNT (8)
+
+/**
+ * LfReflexes:
+ * @LF_REFLEXES_VERY_HIGH: very high reflexes
+ * @LF_REFLEXES_HIGH: high reflexes
+ * @LF_REFLEXES_AVERAGE: average reflexes
+ * @LF_REFLEXES_LOW: low reflexes
+ * @LF_REFLEXES_VERY_LOW: very low reflexes
+ *
+ * The player's reflexes chosen in character creation (Daggerfall
+ * Unity's `PlayerReflexes`): lower reflexes make the game easier and
+ * advance levels faster.  The values are the integer the formulas take
+ * (lf_formulas_*() "reflexes" arguments).
+ */
+typedef enum {
+	LF_REFLEXES_VERY_HIGH = 0,
+	LF_REFLEXES_HIGH = 1,
+	LF_REFLEXES_AVERAGE = 2,
+	LF_REFLEXES_LOW = 3,
+	LF_REFLEXES_VERY_LOW = 4
+} LfReflexes;
+
+GType lf_reflexes_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_REFLEXES (lf_reflexes_get_type())
+
+/**
+ * LfBiographyModifier:
+ * @LF_BIOGRAPHY_MODIFIER_RESIST_DISEASE: bonus to resisting disease (BIOG "RD")
+ * @LF_BIOGRAPHY_MODIFIER_RESIST_MAGIC: bonus to resisting magic (BIOG "MR")
+ * @LF_BIOGRAPHY_MODIFIER_AVOID_HIT: chance to avoid hits (BIOG "AE")
+ * @LF_BIOGRAPHY_MODIFIER_RESIST_POISON: bonus to resisting poison (BIOG "RP")
+ * @LF_BIOGRAPHY_MODIFIER_FATIGUE: maximum fatigue modifier (BIOG "FT")
+ * @LF_BIOGRAPHY_MODIFIER_REACTION: NPC reaction modifier (BIOG "RF")
+ *
+ * Lasting player modifiers a biography answer can give (Daggerfall
+ * Unity's PlayerEntity `biography*Mod` fields, set by
+ * `BiogFile.ApplyPlayerEffect`).
+ */
+typedef enum {
+	LF_BIOGRAPHY_MODIFIER_RESIST_DISEASE,
+	LF_BIOGRAPHY_MODIFIER_RESIST_MAGIC,
+	LF_BIOGRAPHY_MODIFIER_AVOID_HIT,
+	LF_BIOGRAPHY_MODIFIER_RESIST_POISON,
+	LF_BIOGRAPHY_MODIFIER_FATIGUE,
+	LF_BIOGRAPHY_MODIFIER_REACTION
+} LfBiographyModifier;
+
+GType lf_biography_modifier_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_BIOGRAPHY_MODIFIER (lf_biography_modifier_get_type())
+
+/**
+ * LF_BIOGRAPHY_MODIFIER_COUNT:
+ *
+ * Number of #LfBiographyModifier values.
+ */
+#define LF_BIOGRAPHY_MODIFIER_COUNT (6)
+
+/**
+ * LfSocialGroup:
+ * @LF_SOCIAL_GROUP_COMMONERS: commoners
+ * @LF_SOCIAL_GROUP_MERCHANTS: merchants
+ * @LF_SOCIAL_GROUP_SCHOLARS: scholars
+ * @LF_SOCIAL_GROUP_NOBILITY: nobility
+ * @LF_SOCIAL_GROUP_UNDERWORLD: the underworld
+ *
+ * The social groups whose reputation character creation sets (custom
+ * class reputation, biography answers; Daggerfall Unity's
+ * `FactionFile.SocialGroups` 0 .. 4).  M6 extends reputation to
+ * factions.
+ */
+typedef enum {
+	LF_SOCIAL_GROUP_COMMONERS,
+	LF_SOCIAL_GROUP_MERCHANTS,
+	LF_SOCIAL_GROUP_SCHOLARS,
+	LF_SOCIAL_GROUP_NOBILITY,
+	LF_SOCIAL_GROUP_UNDERWORLD
+} LfSocialGroup;
+
+GType lf_social_group_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SOCIAL_GROUP (lf_social_group_get_type())
+
+/**
+ * LF_SOCIAL_GROUP_COUNT:
+ *
+ * Number of #LfSocialGroup values.
+ */
+#define LF_SOCIAL_GROUP_COUNT (5)
+
+/**
+ * LfChargenStep:
+ * @LF_CHARGEN_STEP_RACE: the race map (CreateCharRaceSelect)
+ * @LF_CHARGEN_STEP_GENDER: male or female
+ * @LF_CHARGEN_STEP_CLASS_METHOD: generate a class from questions or pick one
+ * @LF_CHARGEN_STEP_CLASS_QUESTIONS: the ten CLASSES.DAT questions
+ * @LF_CHARGEN_STEP_CLASS_LIST: the class list (and "Custom")
+ * @LF_CHARGEN_STEP_CUSTOM_CLASS: the custom class builder (skills,
+ *   attributes, hit points, special advantages and disadvantages,
+ *   reputation)
+ * @LF_CHARGEN_STEP_BIOGRAPHY_METHOD: answer the biography questions or
+ *   let them be answered at random
+ * @LF_CHARGEN_STEP_BIOGRAPHY_QUESTIONS: the BIOG??T0.TXT questions
+ * @LF_CHARGEN_STEP_NAME: the name (with NAMEGEN random names)
+ * @LF_CHARGEN_STEP_FACE: the face
+ * @LF_CHARGEN_STEP_BONUS_STATS: distribute the bonus attribute points
+ * @LF_CHARGEN_STEP_BONUS_SKILLS: distribute the bonus skill points
+ * @LF_CHARGEN_STEP_REFLEXES: the reflexes
+ * @LF_CHARGEN_STEP_SUMMARY: the summary sheet (accept, or go back)
+ * @LF_CHARGEN_STEP_DONE: the character is finished
+ *
+ * The steps of classic character creation, in Daggerfall Unity's
+ * `StartNewGameWizard.WizardStages` order.
+ */
+typedef enum {
+	LF_CHARGEN_STEP_RACE,
+	LF_CHARGEN_STEP_GENDER,
+	LF_CHARGEN_STEP_CLASS_METHOD,
+	LF_CHARGEN_STEP_CLASS_QUESTIONS,
+	LF_CHARGEN_STEP_CLASS_LIST,
+	LF_CHARGEN_STEP_CUSTOM_CLASS,
+	LF_CHARGEN_STEP_BIOGRAPHY_METHOD,
+	LF_CHARGEN_STEP_BIOGRAPHY_QUESTIONS,
+	LF_CHARGEN_STEP_NAME,
+	LF_CHARGEN_STEP_FACE,
+	LF_CHARGEN_STEP_BONUS_STATS,
+	LF_CHARGEN_STEP_BONUS_SKILLS,
+	LF_CHARGEN_STEP_REFLEXES,
+	LF_CHARGEN_STEP_SUMMARY,
+	LF_CHARGEN_STEP_DONE
+} LfChargenStep;
+
+GType lf_chargen_step_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_CHARGEN_STEP (lf_chargen_step_get_type())
+
+/**
+ * LfRestMode:
+ * @LF_REST_MODE_UNTIL_HEALED: rest until health, fatigue and magicka are full
+ * @LF_REST_MODE_FOR_HOURS: rest a number of hours
+ * @LF_REST_MODE_LOITER: pass hours without recovering (limited by
+ *   `enhancements.loiter-limit-hours`)
+ *
+ * How the player rests (Daggerfall Unity's `DaggerfallRestWindow`
+ * rest modes).
+ */
+typedef enum {
+	LF_REST_MODE_UNTIL_HEALED,
+	LF_REST_MODE_FOR_HOURS,
+	LF_REST_MODE_LOITER
+} LfRestMode;
+
+GType lf_rest_mode_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_REST_MODE (lf_rest_mode_get_type())
+
+/**
+ * LfRestEndReason:
+ * @LF_REST_END_REASON_FINISHED: the hours asked for have passed
+ * @LF_REST_END_REASON_HEALED: health, fatigue and magicka are full
+ * @LF_REST_END_REASON_INTERRUPTED: an enemy appeared or attacked
+ * @LF_REST_END_REASON_CANCELLED: the player stopped resting
+ * @LF_REST_END_REASON_LOITER_LIMIT: loitering reached
+ *   `enhancements.loiter-limit-hours`
+ *
+ * Why a rest ended (field "reason" of %LF_HOOK_REST_END).
+ */
+typedef enum {
+	LF_REST_END_REASON_FINISHED,
+	LF_REST_END_REASON_HEALED,
+	LF_REST_END_REASON_INTERRUPTED,
+	LF_REST_END_REASON_CANCELLED,
+	LF_REST_END_REASON_LOITER_LIMIT
+} LfRestEndReason;
+
+GType lf_rest_end_reason_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_REST_END_REASON (lf_rest_end_reason_get_type())
+
+/**
+ * LfMusicEnvironment:
+ * @LF_MUSIC_ENVIRONMENT_CASTLE: inside a castle
+ * @LF_MUSIC_ENVIRONMENT_CITY: outside, inside a location's area
+ * @LF_MUSIC_ENVIRONMENT_DUNGEON_EXTERIOR: outside, at a dungeon's location
+ * @LF_MUSIC_ENVIRONMENT_DUNGEON_INTERIOR: inside a dungeon
+ * @LF_MUSIC_ENVIRONMENT_GRAVEYARD: outside, at a graveyard
+ * @LF_MUSIC_ENVIRONMENT_MAGES_GUILD: inside a Mages Guild
+ * @LF_MUSIC_ENVIRONMENT_FIGHTER_TRAINERS: inside a Fighters Guild or
+ *   knightly order
+ * @LF_MUSIC_ENVIRONMENT_INTERIOR: inside any other building
+ * @LF_MUSIC_ENVIRONMENT_PALACE: inside a palace
+ * @LF_MUSIC_ENVIRONMENT_SHOP: inside a shop
+ * @LF_MUSIC_ENVIRONMENT_TAVERN: inside a tavern
+ * @LF_MUSIC_ENVIRONMENT_TEMPLE_GOOD: inside a temple of a good god
+ * @LF_MUSIC_ENVIRONMENT_TEMPLE_NEUTRAL: inside a temple of a neutral god
+ * @LF_MUSIC_ENVIRONMENT_TEMPLE_BAD: inside a temple of a bad god
+ * @LF_MUSIC_ENVIRONMENT_WILDERNESS: outside, away from locations
+ *
+ * Where the player is, as the song manager sees it (Daggerfall Unity's
+ * `SongManager.PlayerMusicEnvironment`).
+ */
+typedef enum {
+	LF_MUSIC_ENVIRONMENT_CASTLE,
+	LF_MUSIC_ENVIRONMENT_CITY,
+	LF_MUSIC_ENVIRONMENT_DUNGEON_EXTERIOR,
+	LF_MUSIC_ENVIRONMENT_DUNGEON_INTERIOR,
+	LF_MUSIC_ENVIRONMENT_GRAVEYARD,
+	LF_MUSIC_ENVIRONMENT_MAGES_GUILD,
+	LF_MUSIC_ENVIRONMENT_FIGHTER_TRAINERS,
+	LF_MUSIC_ENVIRONMENT_INTERIOR,
+	LF_MUSIC_ENVIRONMENT_PALACE,
+	LF_MUSIC_ENVIRONMENT_SHOP,
+	LF_MUSIC_ENVIRONMENT_TAVERN,
+	LF_MUSIC_ENVIRONMENT_TEMPLE_GOOD,
+	LF_MUSIC_ENVIRONMENT_TEMPLE_NEUTRAL,
+	LF_MUSIC_ENVIRONMENT_TEMPLE_BAD,
+	LF_MUSIC_ENVIRONMENT_WILDERNESS
+} LfMusicEnvironment;
+
+GType lf_music_environment_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_MUSIC_ENVIRONMENT (lf_music_environment_get_type())
+
+/**
+ * LfMusicWeather:
+ * @LF_MUSIC_WEATHER_SUNNY: clear sky
+ * @LF_MUSIC_WEATHER_CLOUDY: clouds
+ * @LF_MUSIC_WEATHER_OVERCAST: overcast or fog
+ * @LF_MUSIC_WEATHER_RAIN: rain or thunderstorm
+ * @LF_MUSIC_WEATHER_SNOW: snow
+ *
+ * The weather as the song manager sees it (Daggerfall Unity's
+ * `SongManager.PlayerMusicWeather`).  Until weather lands (M8) it is
+ * always %LF_MUSIC_WEATHER_SUNNY.
+ */
+typedef enum {
+	LF_MUSIC_WEATHER_SUNNY,
+	LF_MUSIC_WEATHER_CLOUDY,
+	LF_MUSIC_WEATHER_OVERCAST,
+	LF_MUSIC_WEATHER_RAIN,
+	LF_MUSIC_WEATHER_SNOW
+} LfMusicWeather;
+
+GType lf_music_weather_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_MUSIC_WEATHER (lf_music_weather_get_type())
+
+/**
+ * LfMusicPlaylist:
+ * @LF_MUSIC_PLAYLIST_NONE: no music
+ * @LF_MUSIC_PLAYLIST_DUNGEON: dungeon interiors
+ * @LF_MUSIC_PLAYLIST_SUNNY: outside by day, clear sky
+ * @LF_MUSIC_PLAYLIST_CLOUDY: outside by day, clouds
+ * @LF_MUSIC_PLAYLIST_OVERCAST: outside by day, overcast
+ * @LF_MUSIC_PLAYLIST_RAIN: outside by day, rain
+ * @LF_MUSIC_PLAYLIST_SNOW: outside by day, snow
+ * @LF_MUSIC_PLAYLIST_SNEAKING: sneaking (unused by the classic rules)
+ * @LF_MUSIC_PLAYLIST_TEMPLE_GOOD: temples of good gods
+ * @LF_MUSIC_PLAYLIST_TEMPLE_NEUTRAL: temples of neutral gods
+ * @LF_MUSIC_PLAYLIST_TEMPLE_BAD: temples of bad gods
+ * @LF_MUSIC_PLAYLIST_TAVERN: taverns
+ * @LF_MUSIC_PLAYLIST_NIGHT: outside at night, graveyards, dungeon exteriors
+ * @LF_MUSIC_PLAYLIST_SHOP: shops
+ * @LF_MUSIC_PLAYLIST_MAGES_GUILD: the Mages Guild
+ * @LF_MUSIC_PLAYLIST_INTERIOR: other buildings
+ * @LF_MUSIC_PLAYLIST_PALACE: palaces
+ * @LF_MUSIC_PLAYLIST_CASTLE: castles
+ * @LF_MUSIC_PLAYLIST_COURT: a court (crime and punishment, M6)
+ * @LF_MUSIC_PLAYLIST_KNIGHT: the Fighters Guild and knightly orders
+ *
+ * The song lists of Daggerfall Unity's `SongManager`; the songs of each
+ * (MIDI.BSA indices, classic and `audio.alternate-music` variants) live
+ * in `data/tables/music.yaml`.
+ */
+typedef enum {
+	LF_MUSIC_PLAYLIST_NONE,
+	LF_MUSIC_PLAYLIST_DUNGEON,
+	LF_MUSIC_PLAYLIST_SUNNY,
+	LF_MUSIC_PLAYLIST_CLOUDY,
+	LF_MUSIC_PLAYLIST_OVERCAST,
+	LF_MUSIC_PLAYLIST_RAIN,
+	LF_MUSIC_PLAYLIST_SNOW,
+	LF_MUSIC_PLAYLIST_SNEAKING,
+	LF_MUSIC_PLAYLIST_TEMPLE_GOOD,
+	LF_MUSIC_PLAYLIST_TEMPLE_NEUTRAL,
+	LF_MUSIC_PLAYLIST_TEMPLE_BAD,
+	LF_MUSIC_PLAYLIST_TAVERN,
+	LF_MUSIC_PLAYLIST_NIGHT,
+	LF_MUSIC_PLAYLIST_SHOP,
+	LF_MUSIC_PLAYLIST_MAGES_GUILD,
+	LF_MUSIC_PLAYLIST_INTERIOR,
+	LF_MUSIC_PLAYLIST_PALACE,
+	LF_MUSIC_PLAYLIST_CASTLE,
+	LF_MUSIC_PLAYLIST_COURT,
+	LF_MUSIC_PLAYLIST_KNIGHT
+} LfMusicPlaylist;
+
+GType lf_music_playlist_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_MUSIC_PLAYLIST (lf_music_playlist_get_type())
+
+/**
+ * LfAmbientPreset:
+ * @LF_AMBIENT_PRESET_NONE: no ambient sounds
+ * @LF_AMBIENT_PRESET_DUNGEON: dungeon drips, groans and rattles
+ * @LF_AMBIENT_PRESET_RAIN: rain
+ * @LF_AMBIENT_PRESET_STORM: rain with thunder
+ * @LF_AMBIENT_PRESET_SUNNY_DAY: birds by day
+ * @LF_AMBIENT_PRESET_CLEAR_NIGHT: crickets and owls at night
+ *
+ * Random ambient sound sets (Daggerfall Unity's
+ * `AmbientEffectsPlayer.AmbientSoundPresets`).
+ */
+typedef enum {
+	LF_AMBIENT_PRESET_NONE,
+	LF_AMBIENT_PRESET_DUNGEON,
+	LF_AMBIENT_PRESET_RAIN,
+	LF_AMBIENT_PRESET_STORM,
+	LF_AMBIENT_PRESET_SUNNY_DAY,
+	LF_AMBIENT_PRESET_CLEAR_NIGHT
+} LfAmbientPreset;
+
+GType lf_ambient_preset_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_AMBIENT_PRESET (lf_ambient_preset_get_type())
+
+/**
+ * LfFrontEndStage:
+ * @LF_FRONT_END_STAGE_INTRO: the intro cinematics (`video.intro`)
+ * @LF_FRONT_END_STAGE_TITLE: the title screen and main menu (New Game,
+ *   Load, Options, Exit)
+ * @LF_FRONT_END_STAGE_CHARGEN: classic character creation
+ * @LF_FRONT_END_STAGE_GAME: the session plays (a new game was started
+ *   or a save loaded)
+ *
+ * The stages of the windowed front end (#LfFrontEnd), in launch order.
+ */
+typedef enum {
+	LF_FRONT_END_STAGE_INTRO,
+	LF_FRONT_END_STAGE_TITLE,
+	LF_FRONT_END_STAGE_CHARGEN,
+	LF_FRONT_END_STAGE_GAME
+} LfFrontEndStage;
+
+GType lf_front_end_stage_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_FRONT_END_STAGE (lf_front_end_stage_get_type())
+
+/**
+ * LfSceneLightKind:
+ * @LF_SCENE_LIGHT_KIND_FLAT: a light billboard (torch, candle, brazier:
+ *   the light flats of TEXTURE.210)
+ * @LF_SCENE_LIGHT_KIND_MARKER: an editor light marker of an RDB/RMB block
+ * @LF_SCENE_LIGHT_KIND_MODEL: a model that gives light (lamps, fires)
+ *
+ * Where a scene light record (#LfSceneLight) came from.
+ */
+typedef enum {
+	LF_SCENE_LIGHT_KIND_FLAT,
+	LF_SCENE_LIGHT_KIND_MARKER,
+	LF_SCENE_LIGHT_KIND_MODEL
+} LfSceneLightKind;
+
+GType lf_scene_light_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SCENE_LIGHT_KIND (lf_scene_light_kind_get_type())
 
 /**
  * LF_BODY_PART_COUNT:

@@ -87,7 +87,29 @@ lf_ui_windows_state_unref(gpointer data)
 	g_free(w->pause_note);
 	g_hash_table_unref(w->textures);
 	g_hash_table_unref(w->imgs);
+	lf_ui_win_set_state(&w->sheet_state, &w->sheet_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->rest_state, &w->rest_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->options_state, &w->options_state_free, NULL, NULL);
 	g_free(w);
+}
+
+/* lf_ui_win_set_state: the old state goes through its own notify */
+void
+lf_ui_win_set_state(
+	gpointer       *slot,
+	GDestroyNotify *notify_slot,
+	gpointer        state,
+	GDestroyNotify  notify
+){
+	gpointer old;
+	GDestroyNotify old_notify;
+
+	old = *slot;
+	old_notify = *notify_slot;
+	*slot = state;
+	*notify_slot = notify;
+	if (old != NULL && old_notify != NULL)
+		old_notify(old);
 }
 
 /*
@@ -644,6 +666,12 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_SAVE_WINDOW_NAME;
 	case LF_UI_WINDOW_KIND_DEATH:
 		return LF_UI_DEATH_SCREEN_NAME;
+	case LF_UI_WINDOW_KIND_CHARACTER_SHEET:
+		return LF_UI_CHARACTER_SHEET_NAME;
+	case LF_UI_WINDOW_KIND_REST:
+		return LF_UI_REST_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_OPTIONS:
+		return LF_UI_OPTIONS_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -877,7 +905,9 @@ lf_ui_windows_install(
 ){
 	static const gchar *const roots[] = {
 		LF_UI_INVENTORY_WINDOW_NAME, LF_UI_LOOT_WINDOW_NAME, LF_UI_PAUSE_MENU_NAME,
-		LF_UI_SAVE_WINDOW_NAME, LF_UI_DEATH_SCREEN_NAME
+		LF_UI_SAVE_WINDOW_NAME, LF_UI_DEATH_SCREEN_NAME,
+		/* M4 */
+		LF_UI_CHARACTER_SHEET_NAME, LF_UI_REST_WINDOW_NAME, LF_UI_OPTIONS_WINDOW_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -908,7 +938,10 @@ lf_ui_windows_install(
 	    lf_ui_loot_window_create(ui, session, &local) == NULL ||
 	    lf_ui_pause_menu_create(ui, session, &local) == NULL ||
 	    lf_ui_save_window_create(ui, session, &local) == NULL ||
-	    lf_ui_death_screen_create(ui, session, &local) == NULL) {
+	    lf_ui_death_screen_create(ui, session, &local) == NULL ||
+	    lf_ui_character_sheet_create(ui, session, &local) == NULL ||
+	    lf_ui_rest_window_create(ui, session, &local) == NULL ||
+	    lf_ui_options_window_create(ui, session, &local) == NULL) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1113,6 +1146,25 @@ lf_ui_windows_handle_action(
 		}
 		lf_ui_windows_close(ui, top);
 		return TRUE;
+	}
+
+	/* M4: the character sheet and the rest window toggle like the
+	 * inventory, closing whatever else is open first */
+	if (strcmp(action, "character-sheet") == 0 || strcmp(action, "rest") == 0) {
+		LfUiWindowKind kind;
+
+		kind = strcmp(action, "rest") == 0 ? LF_UI_WINDOW_KIND_REST
+		                                   : LF_UI_WINDOW_KIND_CHARACTER_SHEET;
+		if (kind_is_open(w, kind))
+			return lf_ui_windows_close(ui, kind);
+		while (w->stack->len > 0) {
+			LfUiWindowKind top;
+
+			top = g_array_index(w->stack, LfUiWindowKind, w->stack->len - 1);
+			if (!lf_ui_windows_close(ui, top))
+				g_array_remove_index(w->stack, w->stack->len - 1);
+		}
+		return lf_ui_windows_open(ui, kind);
 	}
 
 	if (strcmp(action, "inventory") == 0) {

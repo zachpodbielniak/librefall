@@ -1,0 +1,190 @@
+/*
+ * lf-lighting.h - ambient, sun, torch and point lights of the active space
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M4 contract (U4.0); implemented by U4.6 (m4-lighting), following
+ * Daggerfall Unity's DaggerfallSky/SunlightManager, PlayerAmbientLight,
+ * EnablePlayerTorch and DaggerfallLight (MIT): dungeon ambient and
+ * point lights from light flats and LIGHT markers, the player's torch,
+ * exterior day/night light from #LfWorldTime, lit interiors.  The
+ * computation is GPU-free (owned and stepped by the session); drawing
+ * goes through libregnum's LrgLightSet between lf_lighting_begin_draw()
+ * and lf_lighting_end_draw().  See docs/design/m4-contract.org and
+ * docs/world/lighting.org.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_LIGHTING_H
+#define LF_LIGHTING_H
+
+#include <glib-object.h>
+
+#include "lf-types.h"
+#include "lf-enums.h"
+#include "config/lf-config.h"
+#include "world/lf-scene.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LF_LIGHTING_TORCH_RADIUS:
+ *
+ * Reach of the player's torch in metres at
+ * `enhancements.player-torch-light-scale` 1.
+ */
+#define LF_LIGHTING_TORCH_RADIUS (8.0f)
+
+#define LF_TYPE_LIGHTING (lf_lighting_get_type())
+G_DECLARE_FINAL_TYPE(LfLighting, lf_lighting, LF, LIGHTING, GObject)
+
+/**
+ * lf_lighting_new:
+ * @config: the configuration (`enhancements.dungeon-ambient-light-scale`,
+ *   `enhancements.night-ambient-light-scale`,
+ *   `enhancements.player-torch-light-scale`,
+ *   `enhancements.player-torch-from-items`)
+ *
+ * The session's lighting (lf_session_get_lighting()).  Until the first
+ * update it is full white ambient light, as M3 drew everything.
+ *
+ * Returns: (transfer full): a new #LfLighting
+ */
+LfLighting *
+lf_lighting_new(LfConfig *config);
+
+/**
+ * lf_lighting_update:
+ * @self: an #LfLighting
+ * @session: the session
+ * @dt: simulated seconds of this tick
+ *
+ * Follows the world: on a space change it takes the new scene's light
+ * records (lf_scene_get_light()); every tick it sets the ambient colour
+ * (dungeons: DFU's dungeon ambient x `dungeon-ambient-light-scale`;
+ * exteriors: the daylight of #LfWorldTime, at night x
+ * `night-ambient-light-scale`; interiors: DFU's interior day and night
+ * ambient), the sun (exteriors by day) and the player's torch (on in
+ * dungeons, interiors without lights and outside at night; with
+ * `player-torch-from-items` only while a light source is equipped; its
+ * reach x `player-torch-light-scale`, 0 switches it off).  (U4.6)
+ */
+void
+lf_lighting_update(
+	LfLighting *self,
+	LfSession  *session,
+	gdouble     dt
+);
+
+/**
+ * lf_lighting_get_ambient:
+ * @self: an #LfLighting
+ * @rgb: (out caller-allocates) (array fixed-size=3): linear colour 0 .. 1
+ */
+void
+lf_lighting_get_ambient(
+	LfLighting *self,
+	gfloat     *rgb
+);
+
+/**
+ * lf_lighting_get_sun:
+ * @self: an #LfLighting
+ * @direction: (out caller-allocates) (array fixed-size=3): unit vector
+ *   the light travels along (engine space, Y up)
+ * @rgb: (out caller-allocates) (array fixed-size=3): linear colour
+ *
+ * Returns: %TRUE when a directional light (the sun) shines
+ */
+gboolean
+lf_lighting_get_sun(
+	LfLighting *self,
+	gfloat     *direction,
+	gfloat     *rgb
+);
+
+/**
+ * lf_lighting_get_torch:
+ * @self: an #LfLighting
+ * @position: (out caller-allocates) (array fixed-size=3): engine position
+ * @rgb: (out caller-allocates) (array fixed-size=3): linear colour
+ * @radius: (out): reach in metres
+ *
+ * Returns: %TRUE when the player's torch is lit
+ */
+gboolean
+lf_lighting_get_torch(
+	LfLighting *self,
+	gfloat     *position,
+	gfloat     *rgb,
+	gfloat     *radius
+);
+
+/**
+ * lf_lighting_get_light_count:
+ * @self: an #LfLighting
+ *
+ * Returns: point lights of the active space (scene records, without the
+ *   torch)
+ */
+guint
+lf_lighting_get_light_count(LfLighting *self);
+
+/**
+ * lf_lighting_get_light:
+ * @self: an #LfLighting
+ * @index: below lf_lighting_get_light_count()
+ *
+ * Returns: (transfer none) (nullable): the light, positions in current
+ *   engine space (the floating origin applied)
+ */
+const LfSceneLight *
+lf_lighting_get_light(
+	LfLighting *self,
+	guint       index
+);
+
+/**
+ * lf_lighting_begin_draw:
+ * @self: an #LfLighting
+ * @eye: (array fixed-size=3): the camera position
+ *
+ * Presentation: selects the lights nearest @eye, uploads ambient, sun,
+ * torch and point lights into the LrgLightSet shader and makes the
+ * world's model batches, terrain and billboards draw with it until
+ * lf_lighting_end_draw().  Without a graphics context or GLSL 330 it
+ * does nothing and everything draws unlit, as in M3.  (U4.6)
+ */
+void
+lf_lighting_begin_draw(
+	LfLighting   *self,
+	const gfloat *eye
+);
+
+/**
+ * lf_lighting_end_draw:
+ * @self: an #LfLighting
+ *
+ * Presentation: back to raylib's default shader (the UI, the weapon
+ * view and the sky draw unlit).  (U4.6)
+ */
+void
+lf_lighting_end_draw(LfLighting *self);
+
+/**
+ * lf_lighting_release_gpu:
+ * @self: an #LfLighting
+ *
+ * Presentation: drops the shader while the window's context exists.
+ * (U4.6)
+ */
+void
+lf_lighting_release_gpu(LfLighting *self);
+
+G_END_DECLS
+
+#endif /* LF_LIGHTING_H */

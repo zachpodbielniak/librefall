@@ -55,6 +55,7 @@ static gboolean   opt_no_window = FALSE;
 static gboolean   opt_list_mods = FALSE;
 static gboolean   opt_no_mods = FALSE;
 static gboolean   opt_new_game = FALSE;
+static gboolean   opt_quick_start = FALSE;
 static gboolean   opt_start_in_dungeon = FALSE;
 static gboolean   opt_no_start_in_dungeon = FALSE;
 static gchar     *opt_start_cell = NULL;
@@ -116,6 +117,8 @@ static GOptionEntry entries[] = {
 	  "Start without loading any mod", NULL },
 	{ "new-game", 'n', 0, G_OPTION_ARG_NONE, &opt_new_game,
 	  "Start a new game (the default without a viewer flag)", NULL },
+	{ "quick-start", 'q', 0, G_OPTION_ARG_NONE, &opt_quick_start,
+	  "Start new games with the quick-start character (start.quick-character)", NULL },
 	{ "start-in-dungeon", 0, 0, G_OPTION_ARG_NONE, &opt_start_in_dungeon,
 	  "New game starts inside the start location's dungeon (start.in-dungeon=true)", NULL },
 	{ "no-start-in-dungeon", 0, 0, G_OPTION_ARG_NONE, &opt_no_start_in_dungeon,
@@ -192,6 +195,8 @@ static const gchar help_description[] =
 	"\n"
 	"Examples:\n"
 	"  librefall\n"
+	"  librefall --new-game --quick-start\n"
+	"  librefall -s start.skip-intro=true -s start.skip-chargen=true\n"
 	"  librefall --new-game --no-start-in-dungeon --camera third\n"
 	"  librefall --new-game --start-cell 207,213\n"
 	"  librefall --no-window --new-game --seed 1 --fixed-dt 0.0166 --frames 600\n"
@@ -407,6 +412,12 @@ apply_cli_overrides(LfConfig *config)
 	/* --- new game options (validated by check_new_game()) --- */
 	if (opt_new_game && opt_location != NULL)
 		g_object_set(config, "start-location", opt_location, NULL);
+	if (opt_quick_start)
+		g_object_set(config, "start-quick-character", TRUE, NULL);
+	/* --new-game goes straight to character creation (or the quick
+	 * start): no intro, no title menu */
+	if (opt_new_game)
+		g_object_set(config, "start-skip-intro", TRUE, NULL);
 	if (opt_start_in_dungeon)
 		g_object_set(config, "start-in-dungeon", TRUE, NULL);
 	if (opt_no_start_in_dungeon)
@@ -1202,6 +1213,13 @@ print_saves(LfConfig *config)
  * StartNewCharacter rules), or with --load SLOT restored from a save
  * game (M3, U3.6), then
  *
+ * - windowed without --load (M4): an LfFrontEnd begins at the stage
+ *   lf_front_end_resolve_first_stage() picks (intro, title menu,
+ *   character creation; --new-game skips the intro and the title); a
+ *   first stage of GAME starts the game before the window opens;
+ * - headless: always the quick-start character (no intro, title or
+ *   character creation), so play scripts are deterministic;
+ *
  * - windowed: LfGame presents the session (world-ready fires once the
  *   first space is uploaded, with "title", "game" and "session");
  * - --no-window: world-ready fires at once with "title" and "session",
@@ -1221,6 +1239,7 @@ run_new_game(
 ){
 	g_autoptr(LfSession) session = NULL;
 	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfFrontEnd) front_end = NULL;
 	g_autoptr(GError) error = NULL;
 	ScriptLoad load;
 	const gchar *title;
@@ -1243,8 +1262,17 @@ run_new_game(
 			g_printerr("librefall: --load %s: %s\n", opt_load, error->message);
 			return LF_EXIT_LOAD;
 		}
+	} else if (!opt_no_window) {
+		/* --- M4: the front end; GAME as first stage starts at once --- */
+		front_end = lf_front_end_new(session);
+		if (!lf_front_end_begin(front_end, &error)) {
+			g_printerr("librefall: new game: %s\n", error->message);
+			return LF_EXIT_GAME;
+		}
 	} else {
+		/* headless runs always skip the front end: quick start */
 		options = lf_new_game_options_new_from_config(config);
+		options->quick_character = TRUE;
 		if (!lf_new_game_start(session, options, &error)) {
 			g_printerr("librefall: new game: %s\n", error->message);
 			return LF_EXIT_GAME;
@@ -1271,6 +1299,8 @@ run_new_game(
 		/* lf_game_new_for_session() cannot fail for valid arguments;
 		 * window and graphics failures come from lf_game_run() */
 		game = lf_game_new_for_session(config, hooks, session, title);
+		if (front_end != NULL)
+			lf_game_set_front_end(game, front_end);
 		if (!lf_game_run(game, &error)) {
 			g_printerr("librefall: %s\n", error->message);
 			exit_code = LF_EXIT_GAME;

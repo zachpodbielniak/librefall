@@ -48,6 +48,13 @@ struct _LfPlayer {
 	gboolean  weapon_ready;
 	gint      skill_uses[LF_SKILL_COUNT];
 	gint      starting_level_up_sum;
+
+	/* M4 contract: the character creation record */
+	LfRace     race;
+	gint       face_index;
+	LfReflexes reflexes;
+	gint       reputation[LF_SOCIAL_GROUP_COUNT];
+	gint       biography[LF_BIOGRAPHY_MODIFIER_COUNT];
 };
 
 G_DEFINE_FINAL_TYPE(LfPlayer, lf_player, LF_TYPE_ENTITY)
@@ -67,6 +74,87 @@ lf_player_save_state(
 	                            g_variant_new_fixed_array(G_VARIANT_TYPE_INT32, self->skill_uses,
 	                                                      LF_SKILL_COUNT, sizeof(gint32)));
 	g_variant_dict_insert(dict, "starting-level-up-sum", "i", self->starting_level_up_sum);
+
+	/* M4: the character creation record */
+	g_variant_dict_insert(dict, "race", "s", lf_enum_to_nick(LF_TYPE_RACE, (gint)self->race));
+	g_variant_dict_insert(dict, "face-index", "i", self->face_index);
+	g_variant_dict_insert(dict, "reflexes", "s",
+	                      lf_enum_to_nick(LF_TYPE_REFLEXES, (gint)self->reflexes));
+	g_variant_dict_insert_value(dict, "reputation",
+	                            g_variant_new_fixed_array(G_VARIANT_TYPE_INT32, self->reputation,
+	                                                      LF_SOCIAL_GROUP_COUNT, sizeof(gint32)));
+	g_variant_dict_insert_value(dict, "biography-modifiers",
+	                            g_variant_new_fixed_array(G_VARIANT_TYPE_INT32, self->biography,
+	                                                      LF_BIOGRAPHY_MODIFIER_COUNT,
+	                                                      sizeof(gint32)));
+}
+
+/*
+ * restore_m4:
+ * The M4 fields are optional (saves written before M4 lack them and keep
+ * the defaults); present but malformed ones fail the load.  Parses into
+ * @out_* only; the caller applies them once everything validated.
+ */
+static gboolean
+restore_m4(
+	GVariantDict  *dict,
+	LfRace        *out_race,
+	gint          *out_face,
+	LfReflexes    *out_reflexes,
+	gint          *out_reputation,
+	gint          *out_biography,
+	GError       **error
+){
+	g_autoptr(GVariant) reputation = NULL;
+	g_autoptr(GVariant) biography = NULL;
+	const gchar *nick;
+	const gint32 *values;
+	gsize count;
+	gint value;
+	guint i;
+
+	if (g_variant_dict_lookup(dict, "race", "&s", &nick)) {
+		if (!lf_enum_from_nick(LF_TYPE_RACE, nick, &value)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "player state: unknown race '%s'",
+			            nick);
+			return FALSE;
+		}
+		*out_race = (LfRace)value;
+	}
+	if (g_variant_dict_lookup(dict, "face-index", "i", &value))
+		*out_face = value;
+	if (g_variant_dict_lookup(dict, "reflexes", "&s", &nick)) {
+		if (!lf_enum_from_nick(LF_TYPE_REFLEXES, nick, &value)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "player state: unknown reflexes '%s'", nick);
+			return FALSE;
+		}
+		*out_reflexes = (LfReflexes)value;
+	}
+	reputation = g_variant_dict_lookup_value(dict, "reputation", G_VARIANT_TYPE("ai"));
+	if (reputation != NULL) {
+		values = (const gint32 *)g_variant_get_fixed_array(reputation, &count, sizeof(gint32));
+		if (count != LF_SOCIAL_GROUP_COUNT) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "player state: \"reputation\" needs %d values", LF_SOCIAL_GROUP_COUNT);
+			return FALSE;
+		}
+		for (i = 0; i < LF_SOCIAL_GROUP_COUNT; i++)
+			out_reputation[i] = (gint)values[i];
+	}
+	biography = g_variant_dict_lookup_value(dict, "biography-modifiers", G_VARIANT_TYPE("ai"));
+	if (biography != NULL) {
+		values = (const gint32 *)g_variant_get_fixed_array(biography, &count, sizeof(gint32));
+		if (count != LF_BIOGRAPHY_MODIFIER_COUNT) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "player state: \"biography-modifiers\" needs %d values",
+			            LF_BIOGRAPHY_MODIFIER_COUNT);
+			return FALSE;
+		}
+		for (i = 0; i < LF_BIOGRAPHY_MODIFIER_COUNT; i++)
+			out_biography[i] = (gint)values[i];
+	}
+	return TRUE;
 }
 
 /* reads them back, validated before anything changes */
@@ -84,6 +172,11 @@ lf_player_restore_state(
 	gint starting;
 	gsize count;
 	guint i;
+	LfRace race;
+	gint face;
+	LfReflexes reflexes;
+	gint reputation[LF_SOCIAL_GROUP_COUNT];
+	gint biography[LF_BIOGRAPHY_MODIFIER_COUNT];
 
 	self = LF_PLAYER(entity);
 	uses = g_variant_dict_lookup_value(dict, "skill-uses", G_VARIANT_TYPE("ai"));
@@ -106,8 +199,21 @@ lf_player_restore_state(
 		}
 	}
 
+	race = self->race;
+	face = self->face_index;
+	reflexes = self->reflexes;
+	memcpy(reputation, self->reputation, sizeof(reputation));
+	memcpy(biography, self->biography, sizeof(biography));
+	if (!restore_m4(dict, &race, &face, &reflexes, reputation, biography, error))
+		return FALSE;
+
 	/* god mode follows debug.god-mode (the session), not the save */
 	(void)god_mode;
+	self->race = race;
+	self->face_index = face;
+	self->reflexes = reflexes;
+	memcpy(self->reputation, reputation, sizeof(reputation));
+	memcpy(self->biography, biography, sizeof(biography));
 	self->weapon_ready = weapon_ready;
 	self->starting_level_up_sum = starting;
 	for (i = 0; i < LF_SKILL_COUNT; i++)
@@ -127,6 +233,9 @@ lf_player_init(LfPlayer *self)
 {
 	self->god_mode = FALSE;
 	self->weapon_ready = FALSE;
+	self->race = LF_RACE_NONE;
+	self->face_index = 0;
+	self->reflexes = LF_REFLEXES_AVERAGE;
 }
 
 /*
@@ -238,6 +347,8 @@ lf_player_new_quick(
 		lf_entity_set_gold(entity, LF_PLAYER_STARTING_GOLD);
 	}
 
+	/* M4: DFU's quick start (StartGameBehaviour) is a Breton */
+	self->race = LF_RACE_BRETON;
 	self->starting_level_up_sum = lf_player_get_level_up_skill_sum(self);
 	return self;
 }
@@ -513,4 +624,126 @@ lf_player_get_encumbrance(LfPlayer *self)
 	entity = LF_ENTITY(self);
 	return lf_item_collection_get_weight(lf_entity_get_items(entity)) +
 	       (gdouble)lf_entity_get_gold(entity) / 400.0;
+}
+
+/* --- M4 contract (U4.0): the character creation record --- */
+
+LfRace
+lf_player_get_race(LfPlayer *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER(self), LF_RACE_NONE);
+
+	return self->race;
+}
+
+void
+lf_player_set_race(
+	LfPlayer *self,
+	LfRace    race
+){
+	g_return_if_fail(LF_IS_PLAYER(self));
+
+	self->race = race;
+}
+
+gint
+lf_player_get_face_index(LfPlayer *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER(self), 0);
+
+	return self->face_index;
+}
+
+void
+lf_player_set_face_index(
+	LfPlayer *self,
+	gint      face_index
+){
+	g_return_if_fail(LF_IS_PLAYER(self));
+	g_return_if_fail(face_index >= 0);
+
+	self->face_index = face_index;
+}
+
+LfReflexes
+lf_player_get_reflexes(LfPlayer *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER(self), LF_REFLEXES_AVERAGE);
+
+	return self->reflexes;
+}
+
+void
+lf_player_set_reflexes(
+	LfPlayer   *self,
+	LfReflexes  reflexes
+){
+	g_return_if_fail(LF_IS_PLAYER(self));
+	g_return_if_fail(reflexes >= LF_REFLEXES_VERY_HIGH && reflexes <= LF_REFLEXES_VERY_LOW);
+
+	self->reflexes = reflexes;
+}
+
+gint
+lf_player_get_reputation(
+	LfPlayer      *self,
+	LfSocialGroup  group
+){
+	g_return_val_if_fail(LF_IS_PLAYER(self), 0);
+	g_return_val_if_fail(group >= 0 && group < LF_SOCIAL_GROUP_COUNT, 0);
+
+	return self->reputation[group];
+}
+
+void
+lf_player_set_reputation(
+	LfPlayer      *self,
+	LfSocialGroup  group,
+	gint           value
+){
+	g_return_if_fail(LF_IS_PLAYER(self));
+	g_return_if_fail(group >= 0 && group < LF_SOCIAL_GROUP_COUNT);
+
+	self->reputation[group] = CLAMP(value, -100, 100);
+}
+
+gint
+lf_player_get_biography_modifier(
+	LfPlayer            *self,
+	LfBiographyModifier  modifier
+){
+	g_return_val_if_fail(LF_IS_PLAYER(self), 0);
+	g_return_val_if_fail(modifier >= 0 && modifier < LF_BIOGRAPHY_MODIFIER_COUNT, 0);
+
+	return self->biography[modifier];
+}
+
+void
+lf_player_set_biography_modifier(
+	LfPlayer            *self,
+	LfBiographyModifier  modifier,
+	gint                 value
+){
+	g_return_if_fail(LF_IS_PLAYER(self));
+	g_return_if_fail(modifier >= 0 && modifier < LF_BIOGRAPHY_MODIFIER_COUNT);
+
+	self->biography[modifier] = value;
+}
+
+gint
+lf_player_get_starting_level_up_skill_sum(LfPlayer *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER(self), 0);
+
+	return self->starting_level_up_sum;
+}
+
+void
+lf_player_set_starting_level_up_skill_sum(
+	LfPlayer *self,
+	gint      sum
+){
+	g_return_if_fail(LF_IS_PLAYER(self));
+
+	self->starting_level_up_sum = sum;
 }

@@ -28,6 +28,8 @@ video:
   target-fps: 60
   # Vertical field of view in degrees [30 .. 120]
   fov: 65
+  # Play the intro cinematics (ANIM0000.VID, ANIM0011.VID, DAG2.VID) before the title screen; any key skips one
+  intro: true
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]
@@ -74,14 +76,14 @@ start:
   in-dungeon: true
   # New game start location by name, overriding start.cell-x/y (region from world.start-region; null: use the cell)
   location: null
-  # Skip character creation with a quick-start character
-  quick-character: true
+  # Start new games with a quick-start character of start.quick-class instead of character creation (--quick-start forces it; headless runs always use it)
+  quick-character: false
   # Class of the quick-start character: a class name from CLASS*.CFG (Mage, Spellsword, Battlemage, Sorcerer, Healer, Nightblade, Bard, Burglar, Rogue, Acrobat, Thief, Assassin, Monk, Archer, Ranger, Barbarian, Warrior, Knight)
   quick-class: "Spellsword"
-  # Skip the intro video and title screen (they arrive in M4 and M9)
-  skip-intro: true
-  # Skip character creation (full creation arrives in M4)
-  skip-chargen: true
+  # Skip the intro cinematics and the title menu: launching starts a new game at once
+  skip-intro: false
+  # Skip the character creation windows with a random character (race, class, biography, name and face rolled)
+  skip-chargen: false
   # Start the tutorial quest with a new game (quests arrive in M7)
   tutorial: true
 
@@ -94,6 +96,12 @@ audio:
   sfx-volume: 1
   # Attenuate and pan sound effects by where they come from (off: every sound is flat)
   positional-sfx: true
+  # SoundFont (.sf2) for the music (null: the first of /usr/share/soundfonts/default.sf2, /usr/share/soundfonts/FluidR3_GM.sf2, /usr/share/sounds/sf2/FluidR3_GM.sf2; Fedora package fluid-soundfont-gm; none found: no music)
+  soundfont: null
+  # Play MIDI.BSA music chosen by the song manager
+  music-enabled: true
+  # Use Daggerfall Unity's alternate song lists (AlternateMusic) for exteriors and dungeons
+  alternate-music: false
 
 ui:
   # UI skin: classic (Daggerfall's art, 320x200) or modern (libregnum theme) [classic, modern]
@@ -108,6 +116,16 @@ enhancements:
   enemy-infighting: true
   # Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI)
   enhanced-combat-ai: true
+  # Scale of the ambient light inside dungeons (0: only torches and light sources) [0 .. 1]
+  dungeon-ambient-light-scale: 1
+  # Scale of the exterior ambient light at night [0 .. 1]
+  night-ambient-light-scale: 1
+  # Scale of the light the player carries in dungeons and at night (0: none) [0 .. 1]
+  player-torch-light-scale: 1
+  # The player's light needs an equipped light source item (torch, lantern, candle) instead of always being on
+  player-torch-from-items: false
+  # Longest loiter of the rest window, in hours [1 .. 999]
+  loiter-limit-hours: 3
 
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
@@ -140,6 +158,7 @@ input:
   activate: ["E"]
   attack: ["MouseLeft"]
   automap: ["M"]
+  character-sheet: ["F7"]
   crouch: ["C"]
   inventory: ["I"]
   jump: ["Space"]
@@ -153,6 +172,7 @@ input:
   quickload: ["F12"]
   quicksave: ["F9"]
   ready-weapon: ["Z"]
+  rest: ["R"]
   run: ["LeftShift"]
   screenshot: ["F11"]
   sneak: ["LeftControl"]

@@ -42,6 +42,10 @@ G_BEGIN_DECLS
  *   the validated signature scan); librefall refuses to guess
  * @LF_ERROR_INCOMPATIBLE: a save game was written by an incompatible
  *   format version, or for different game data
+ * @LF_ERROR_NOT_ALLOWED: the game refuses the request in its current state
+ *   (resting with enemies nearby, a rest hook denied it)
+ * @LF_ERROR_CANCELLED: the player cancelled the operation (character
+ *   creation, a video)
  *
  * Error codes for the %LF_ERROR domain.
  */
@@ -57,7 +61,9 @@ typedef enum {
 	LF_ERROR_UNSUPPORTED,
 	LF_ERROR_NOT_IMPLEMENTED,
 	LF_ERROR_UNKNOWN_VERSION,
-	LF_ERROR_INCOMPATIBLE
+	LF_ERROR_INCOMPATIBLE,
+	LF_ERROR_NOT_ALLOWED,
+	LF_ERROR_CANCELLED
 } LfError;
 
 /**

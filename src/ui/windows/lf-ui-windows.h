@@ -33,7 +33,8 @@ G_BEGIN_DECLS
  * @error: return location for a #GError
  *
  * Creates every built-in window hidden (`InventoryWindow`, `LootWindow`,
- * `PauseMenu`, `SaveLoadWindow`, `DeathScreen`; see each window's
+ * `PauseMenu`, `SaveLoadWindow`, `DeathScreen`, and from M4
+ * `CharacterSheetWindow`, `RestWindow`, `OptionsWindow`; see each window's
  * header) and connects them to the session: #LfSession::container-opened
  * opens the loot window, #LfSession::player-died the death screen.  The
  * windows are ordinary named frames: addons may hide, replace or extend
@@ -124,6 +125,8 @@ lf_ui_windows_any_open(LfUiManager *ui);
  * Routing of the window keys, before the game sees them:
  *
  * - `inventory`: toggles the inventory (closes the loot window);
+ * - `character-sheet`, `rest` (M4): toggle the character sheet and the
+ *   rest window, closing other windows first;
  * - `pause`: closes the topmost window, or with none open and the
  *   pointer free opens the pause menu (the game frees a captured
  *   pointer first);

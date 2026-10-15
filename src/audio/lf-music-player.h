@@ -1,0 +1,173 @@
+/*
+ * lf-music-player.h - plays the song manager's MIDI.BSA songs
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M4 contract (U4.0); implemented by U4.4 (m4-music): HMI songs of
+ * MIDI.BSA converted to SMF (lf_midi_bsa_get_smf()) and synthesized
+ * through a SoundFont by libregnum's LrgMidiSynth (upstream, on a
+ * vendored unmodified TinySoundFont/TinyMidiLoader, MIT).  Presentation
+ * only: without an audio device or a SoundFont every call is a no-op.
+ * See docs/design/m4-contract.org and docs/audio/music.org.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_MUSIC_PLAYER_H
+#define LF_MUSIC_PLAYER_H
+
+#include <glib-object.h>
+
+#include "lf-types.h"
+#include "config/lf-config.h"
+#include "vfs/lf-vfs.h"
+#include "audio/lf-music.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LF_MUSIC_PLAYER_CROSSFADE:
+ *
+ * Seconds one song fades into the next when the playlist changes.
+ */
+#define LF_MUSIC_PLAYER_CROSSFADE (1.5)
+
+/**
+ * lf_music_player_get_soundfont_candidates:
+ *
+ * The SoundFonts tried when `audio.soundfont` is unset, in order:
+ * `/usr/share/soundfonts/default.sf2`,
+ * `/usr/share/soundfonts/FluidR3_GM.sf2`,
+ * `/usr/share/sounds/sf2/FluidR3_GM.sf2` (Fedora: fluid-soundfont-gm).
+ *
+ * Returns: (transfer none) (array zero-terminated=1): the paths
+ */
+const gchar * const *
+lf_music_player_get_soundfont_candidates(void);
+
+/**
+ * lf_music_player_find_soundfont:
+ * @config: the configuration (`audio.soundfont`)
+ * @error: return location for a #GError
+ *
+ * The SoundFont to use: `audio.soundfont` when set (it must exist: a set
+ * but missing file is an error, never a silent fallback), otherwise the
+ * first existing lf_music_player_get_soundfont_candidates() entry.
+ *
+ * Returns: (transfer full) (nullable): the path, or %NULL with
+ *   %LF_ERROR_NOT_FOUND (callers warn once and keep the music off)
+ */
+gchar *
+lf_music_player_find_soundfont(
+	LfConfig  *config,
+	GError   **error
+);
+
+#define LF_TYPE_MUSIC_PLAYER (lf_music_player_get_type())
+G_DECLARE_FINAL_TYPE(LfMusicPlayer, lf_music_player, LF, MUSIC_PLAYER, GObject)
+
+/**
+ * lf_music_player_new:
+ * @config: the configuration (`audio.music-volume`, `audio.master-volume`,
+ *   `audio.soundfont`)
+ * @vfs: the data files (MIDI.BSA)
+ * @error: return location for a #GError
+ *
+ * Opens MIDI.BSA and loads the SoundFont (lf_music_player_find_soundfont())
+ * into an LrgMidiSynth.  Needs the audio device of the running game.
+ * (U4.4)
+ *
+ * Returns: (transfer full) (nullable): the player, or %NULL with
+ *   %LF_ERROR_NOT_FOUND (no MIDI.BSA, no SoundFont) or
+ *   %LF_ERROR_INVALID_DATA (an unreadable SoundFont)
+ */
+LfMusicPlayer *
+lf_music_player_new(
+	LfConfig  *config,
+	LfVfs     *vfs,
+	GError   **error
+);
+
+/**
+ * lf_music_player_attach:
+ * @self: an #LfMusicPlayer
+ * @music: (nullable): the song manager to follow (#LfMusic::song-changed),
+ *   %NULL detaches
+ * @session: (nullable): the session reported to lf_music_song_finished()
+ *
+ * Plays whatever @music asks for from now on (its current song at once).
+ * (U4.4)
+ */
+void
+lf_music_player_attach(
+	LfMusicPlayer *self,
+	LfMusic       *music,
+	LfSession     *session
+);
+
+/**
+ * lf_music_player_play:
+ * @self: an #LfMusicPlayer
+ * @song: a MIDI.BSA file name (e.g. "16.HMI")
+ * @error: return location for a #GError
+ *
+ * Converts the song (lf_midi_bsa_get_smf()) and plays it, looping
+ * between its loopStart/loopEnd markers when it has them, crossfading
+ * from the song playing.  (U4.4)
+ *
+ * Returns: %TRUE when it plays
+ */
+gboolean
+lf_music_player_play(
+	LfMusicPlayer  *self,
+	const gchar    *song,
+	GError        **error
+);
+
+/**
+ * lf_music_player_stop:
+ * @self: an #LfMusicPlayer
+ *
+ * Fades the music out.  (U4.4)
+ */
+void
+lf_music_player_stop(LfMusicPlayer *self);
+
+/**
+ * lf_music_player_update:
+ * @self: an #LfMusicPlayer
+ * @delta: real seconds since the last frame
+ *
+ * Per presented frame: feeds the synthesizer's stream, follows volume
+ * changes, reports the end of a song that does not loop.  (U4.4)
+ */
+void
+lf_music_player_update(
+	LfMusicPlayer *self,
+	gdouble        delta
+);
+
+/**
+ * lf_music_player_is_playing:
+ * @self: an #LfMusicPlayer
+ *
+ * Returns: whether a song plays
+ */
+gboolean
+lf_music_player_is_playing(LfMusicPlayer *self);
+
+/**
+ * lf_music_player_get_song:
+ * @self: an #LfMusicPlayer
+ *
+ * Returns: (transfer none) (nullable): the song playing
+ */
+const gchar *
+lf_music_player_get_song(LfMusicPlayer *self);
+
+G_END_DECLS
+
+#endif /* LF_MUSIC_PLAYER_H */

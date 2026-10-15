@@ -70,6 +70,11 @@ struct _LfGame {
 	gulong          recoil_id;
 	gboolean        paused;        /* a built-in window holds the game */
 
+	/* M4 presentation (wired by the M4 contract, U4.0) */
+	LfFrontEnd     *front_end;     /* nullable: intro, title, chargen */
+	gulong          game_started_id;
+	LfMusicPlayer  *music_player;  /* nullable: no SoundFont, no device */
+
 	/* lf_game_request_screenshot(): the next drawn frame goes to a PNG */
 	gchar          *screenshot_path;   /* pending capture, or NULL */
 	gchar          *screenshot_error;  /* why the last capture failed, or NULL */
@@ -111,6 +116,32 @@ lf_game_state_noop(LrgGameState *state);
  */
 G_GNUC_INTERNAL void
 lf_game_show_world(LfGame *game);
+
+/*
+ * lf_game_show_loading:
+ * Replaces the current state by a new loading state (M4: after the
+ * front end started the game); it uploads the world's space and shows
+ * the world state, which emits world-ready.
+ */
+G_GNUC_INTERNAL void
+lf_game_show_loading(LfGame *game);
+
+/*
+ * lf_game_front_end_active:
+ * TRUE while a front end is set and its stage is not GAME: the window
+ * presents the front-end states and the session does not step.
+ */
+G_GNUC_INTERNAL gboolean
+lf_game_front_end_active(LfGame *game);
+
+/*
+ * lf_game_route_ui_input:
+ * Pointer, Escape and typed text to the UI frames while the pointer is
+ * free; TRUE when a frame consumed them.  The front-end states use it
+ * for the title menu and the creation windows.
+ */
+G_GNUC_INTERNAL gboolean
+lf_game_route_ui_input(LfGame *game);
 
 /*
  * lf_game_upload_space:

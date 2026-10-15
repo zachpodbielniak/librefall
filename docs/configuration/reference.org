@@ -17,6 +17,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =video.vsync= | boolean | =true= |  | Synchronize frames with the display refresh |
 | =video.target-fps= | integer | =60= | 0 .. 1000 | Frame rate cap (0: uncapped) |
 | =video.fov= | number | =65= | 30 .. 120 | Vertical field of view in degrees |
+| =video.intro= | boolean | =true= |  | Play the intro cinematics (ANIM0000.VID, ANIM0011.VID, DAG2.VID) before the title screen; any key skips one |
 | =camera.mode= | enum | =first-person= | free, first-person, third-person | Camera at startup: free, first-person or third-person |
 | =camera.distance= | number | =4= | 1 .. 30 | Third-person camera distance in meters |
 | =camera.shoulder-offset= | number | =0.59999999999999998= | -3 .. 3 | Third-person sideways offset in meters (negative: left shoulder) |
@@ -36,20 +37,28 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =start.cell-y= | integer | =158= | 0 .. 499 | New game start world map pixel Y |
 | =start.in-dungeon= | boolean | =true= |  | Start a new game inside the start location's dungeon when it has one |
 | =start.location= | string | =null= |  | New game start location by name, overriding start.cell-x/y (region from world.start-region; null: use the cell) |
-| =start.quick-character= | boolean | =true= |  | Skip character creation with a quick-start character |
+| =start.quick-character= | boolean | =false= |  | Start new games with a quick-start character of start.quick-class instead of character creation (--quick-start forces it; headless runs always use it) |
 | =start.quick-class= | string | ="Spellsword"= |  | Class of the quick-start character: a class name from CLASS*.CFG (Mage, Spellsword, Battlemage, Sorcerer, Healer, Nightblade, Bard, Burglar, Rogue, Acrobat, Thief, Assassin, Monk, Archer, Ranger, Barbarian, Warrior, Knight) |
-| =start.skip-intro= | boolean | =true= |  | Skip the intro video and title screen (they arrive in M4 and M9) |
-| =start.skip-chargen= | boolean | =true= |  | Skip character creation (full creation arrives in M4) |
+| =start.skip-intro= | boolean | =false= |  | Skip the intro cinematics and the title menu: launching starts a new game at once |
+| =start.skip-chargen= | boolean | =false= |  | Skip the character creation windows with a random character (race, class, biography, name and face rolled) |
 | =start.tutorial= | boolean | =true= |  | Start the tutorial quest with a new game (quests arrive in M7) |
 | =audio.master-volume= | number | =1= | 0 .. 1 | Master volume |
 | =audio.music-volume= | number | =0.69999999999999996= | 0 .. 1 | Music volume |
 | =audio.sfx-volume= | number | =1= | 0 .. 1 | Sound effect volume |
 | =audio.positional-sfx= | boolean | =true= |  | Attenuate and pan sound effects by where they come from (off: every sound is flat) |
+| =audio.soundfont= | string | =null= |  | SoundFont (.sf2) for the music (null: the first of /usr/share/soundfonts/default.sf2, /usr/share/soundfonts/FluidR3_GM.sf2, /usr/share/sounds/sf2/FluidR3_GM.sf2; Fedora package fluid-soundfont-gm; none found: no music) |
+| =audio.music-enabled= | boolean | =true= |  | Play MIDI.BSA music chosen by the song manager |
+| =audio.alternate-music= | boolean | =false= |  | Use Daggerfall Unity's alternate song lists (AlternateMusic) for exteriors and dungeons |
 | =ui.skin= | enum | =classic= | classic, modern | UI skin: classic (Daggerfall's art, 320x200) or modern (libregnum theme) |
 | =ui.scale= | integer | =0= | 0 .. 16 | UI scale factor (0: the largest whole factor that fits the window) |
 | =ui.crosshair= | boolean | =true= |  | Draw a crosshair in the middle of the view |
 | =enhancements.enemy-infighting= | boolean | =true= |  | Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting) |
 | =enhancements.enhanced-combat-ai= | boolean | =true= |  | Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI) |
+| =enhancements.dungeon-ambient-light-scale= | number | =1= | 0 .. 1 | Scale of the ambient light inside dungeons (0: only torches and light sources) |
+| =enhancements.night-ambient-light-scale= | number | =1= | 0 .. 1 | Scale of the exterior ambient light at night |
+| =enhancements.player-torch-light-scale= | number | =1= | 0 .. 1 | Scale of the light the player carries in dungeons and at night (0: none) |
+| =enhancements.player-torch-from-items= | boolean | =false= |  | The player's light needs an equipped light source item (torch, lantern, candle) instead of always being on |
+| =enhancements.loiter-limit-hours= | integer | =3= | 1 .. 999 | Longest loiter of the rest window, in hours |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |

@@ -153,10 +153,10 @@ test_config_defaults(void)
 	check_option(config, "start.cell-x", "109");
 	check_option(config, "start.cell-y", "158");
 	check_option(config, "start.in-dungeon", "true");
-	check_option(config, "start.quick-character", "true");
+	check_option(config, "start.quick-character", "false");
 	check_option(config, "start.quick-class", "\"Spellsword\"");
-	check_option(config, "start.skip-intro", "true");
-	check_option(config, "start.skip-chargen", "true");
+	check_option(config, "start.skip-intro", "false");
+	check_option(config, "start.skip-chargen", "false");
 	check_option(config, "start.tutorial", "true");
 	check_option(config, "controls.head-bobbing", "true");
 	check_option(config, "controls.toggle-sneak", "false");

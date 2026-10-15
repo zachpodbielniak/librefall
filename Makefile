@@ -21,10 +21,10 @@ include config.mk
 # Sources
 # =============================================================================
 
-# Library sources: every .c under src/ (two directory levels deep, e.g.
-# src/ui/windows/) except the program entry point.
-LIB_SRCS := $(filter-out src/main.c,$(wildcard src/*.c) $(wildcard src/*/*.c) $(wildcard src/*/*/*.c))
-LIB_HDRS := $(wildcard src/*.h) $(wildcard src/*/*.h) $(wildcard src/*/*/*.h)
+# Library sources: every .c under src/ (three directory levels deep, e.g.
+# src/ui/windows/chargen/) except the program entry point.
+LIB_SRCS := $(filter-out src/main.c,$(wildcard src/*.c) $(wildcard src/*/*.c) $(wildcard src/*/*/*.c) $(wildcard src/*/*/*/*.c))
+LIB_HDRS := $(wildcard src/*.h) $(wildcard src/*/*.h) $(wildcard src/*/*/*.h) $(wildcard src/*/*/*/*.h)
 PUBLIC_HDRS := $(filter-out %-private.h,$(LIB_HDRS))
 LIB_OBJS := $(patsubst src/%.c,$(OBJDIR)/%.o,$(LIB_SRCS))
 

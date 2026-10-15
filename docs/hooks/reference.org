@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall hooks
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T18:00:00-04:00
 #+version: 0.1.0
 
 Status column: /emitted/ means the engine emits it today; /planned/ points are defined so configs and mods can register now, and start firing when the phase that owns them lands.
@@ -58,12 +58,24 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =player-died=         | broadcast  | the player died (=lf_death_handle()=, after =entity-died=, before =LfSession::player-died=); subject: the player | =killer-load-id=, =killer-name= (when killed by an entity), =x=, =y=, =z= | emitted (M3, U3.5) |
 | =level-up=            | broadcast  | the player gained a level (=lf_player_tally_skill()=); subject: the player | =level=, =previous-level=, =health-gained= (ints) | emitted (=LfPlayer=, U3.3) |
 | =save-slot-written=   | broadcast  | =LfSaveGame= wrote a slot to disk (after =save=) | =slot=, =kind=, =path=, =description= | emitted (=LfSaveGame=, M3 U3.6) |
+| =character-created=   | broadcast  | character creation finished: =lf_new_game_start()= built the player from an =LfCharacterDocument=, before the start transition and =new-game= | =name=, =race= (nick), =gender= (nick), =class=, =reflexes= (nick) (strings), =class-index= (int), =custom-class= (bool), =player= (object) | emitted (=lf-new-game.c=, M4 U4.0) |
+| =rest-start=          | decision   | the player asks to rest or loiter (=lf_rest_start()=); a deny vote refuses the rest | =mode= (nick of =LfRestMode=), =hours= (int, 0 for until-healed) | planned (=LfRest=, M4 U4.3) |
+| =rest-end=            | broadcast  | a rest or loiter ended | =mode= (nick), =reason= (nick of =LfRestEndReason=), =hours= (int, hours passed) | planned (=LfRest=, M4 U4.3) |
+| =music-changed=       | broadcast  | the song manager picked another song or playlist, or stopped the music | =playlist= (nick of =LfMusicPlaylist=), =song= (MIDI.BSA file name, absent when stopped), =environment= (nick of =LfMusicEnvironment=) | planned (=LfMusic=, M4 U4.5) |
+| =video-started=       | broadcast  | a cinematic started playing (intro, later cutscenes) | =name= (file name), =width=, =height= (ints), =duration= (double, seconds) | planned (video state, M4 U4.8) |
+| =video-finished=      | broadcast  | a cinematic ended or was skipped | =name=, =skipped= (bool), =position= (double, seconds played) | planned (video state, M4 U4.8) |
 
 When a point starts firing, the phase that wires it updates its row here in the same change.
 
 * Numbering
 
-=LfHookPoint= values are append-only: compiled C configurations and native mods carry the numbers, so the M2 points (=space-changed= .. =ui-frame-created=) follow =enter-building=, and the M3 points (=entity-spawned= .. =save-slot-written=) follow =ui-frame-created=, whatever their reduction.  Scripts always use the nicks.
+=LfHookPoint= values are append-only: compiled C configurations and native mods carry the numbers, so the M2 points (=space-changed= .. =ui-frame-created=) follow =enter-building=, the M3 points (=entity-spawned= .. =save-slot-written=) follow =ui-frame-created=, and the M4 points (=character-created= .. =video-finished=) follow =save-slot-written=, whatever their reduction.  Scripts always use the nicks.
+
+* M4 ordering
+
+- Launch (windowed, =LfFrontEnd=): =video-started= / =video-finished= per intro cinematic, then (character creation or the quick start) =character-created= (created characters only) → the start transition's hooks (=space-changed= ...) → =new-game= → =world-ready= once the window uploaded the world.  Headless runs never show the front end.
+- Resting: =rest-start= (decision) → =time-of-day= per game hour passed → =level-up= when the rest's skill check raised the level → =rest-end=.
+- Music: =music-changed= at most once per =LF_MUSIC_CHECK_INTERVAL= while the context changes.
 
 * M3 ordering
 

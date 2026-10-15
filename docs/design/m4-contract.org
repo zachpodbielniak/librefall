@@ -1,0 +1,281 @@
+#+title: M4 contract: front end, character creation, progression, audio, lighting
+#+description: Interfaces, semantics, ownership and unit plan of milestone 4 (intro and title, classic character creation, progression and rest, music and ambience, lighting, options)
+#+authors: Zach Podbielniak
+#+categories: librefall design m4
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T18:30:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M4 ends when launching librefall is the classic game: the intro cinematics play (=ANIM0000.VID=, =ANIM0011.VID=, =DAG2.VID=, as Daggerfall Unity's new game wizard; any key skips one; =video.intro=, =start.skip-intro=), then the title and main menu (New Game, Load, Options, Exit).  New Game runs the full classic character creation (race map, gender, class list or the CLASSES.DAT questionnaire, custom class with special advantages and disadvantages and reputation, the BIOG*.TXT biography questionnaire with its effects applied, a name with NAMEGEN random names, the face, bonus attributes, bonus skills, reflexes, the summary) and starts the opening (=start.in-dungeon= respected); =start.skip-chargen= (a random character) and =start.quick-character= / =--quick-start= (the quick-start Spellsword) skip the windows.  Progression works (skill tallies, level ups with bonus points, fatigue, encumbrance), the rest window rests and loiters (interruptions, the loiter limit), the classic character sheet shows the character.  Music plays (MIDI.BSA songs converted HMI -> SMF, synthesized through a SoundFont by libregnum's =LrgMidiSynth=; no SoundFont: one warning and no music) under Daggerfall Unity's =SongManager= context rules, with random ambient sounds.  Dungeons are lit by their light flats and LIGHT markers and the player's torch, exteriors follow the day, interiors are lit; everything through libregnum's =LrgLightSet= without breaking the existing rendering.  The options window edits =LfConfig= (video, audio, controls, gameplay including =start.in-dungeon=) and saves the user YAML configuration.
+
+This note is the contract unit U4.0.  Everything below is declared in public headers with full GIR documentation and compiles; behaviour that belongs to a later unit is a stub that fails with =LF_ERROR_NOT_IMPLEMENTED= (functions with a =GError=) or does nothing and returns the documented "empty" value.  Every stub carries the comment "M4 contract stub: U4.x implements it".  The header comments are normative; this note explains, cross-references and assigns.
+
+* Architecture
+
+#+begin_example
+            presentation (LfGame, window)                               simulation (LfSession, headless)
+ ┌──────────────────────────────────────────────────────┐   ┌──────────────────────────────────────────────────────┐
+ │ main.c: windowed -> LfFrontEnd (game/states, U4.7)    │──▶│ lf_new_game_start(options + LfCharacterDocument)      │
+ │   intro  : lf_video_state_new() (U4.8) LfVideoPlayer   │   │   character-created -> start transition -> new-game   │
+ │   title  : lf_front_end_state_new() (U4.7)             │   │ LfChargen (U4.2) -> LfCharacterDocument -> LfPlayer   │
+ │   chargen: lf_chargen_windows_install() (U4.2)         │   │   readers: BIOG, CLASSES.DAT, NAMEGEN (lane, merged)  │
+ │   game-started -> loading state -> world-ready         │   │ tick: ... entities -> LfRest | LfProgression (U4.3)   │
+ │ LfMusicPlayer (U4.4) follows LfMusic::song-changed     │◀──│        -> LfMusic (U4.5) -> LfAmbience (U4.5)          │
+ │   LrgMidiSynth (libregnum upstream, U4.4)              │   │        -> LfLighting (U4.6)                            │
+ │ world draw between lf_lighting_begin/end_draw (U4.6)   │◀──│ LfScene light records (builders, U4.6)                │
+ │ windows: CharacterSheet, Rest (U4.3), Options (U4.7)   │   │ save section "progression"                            │
+ └──────────────────────────────────────────────────────┘   └──────────────────────────────────────────────────────┘
+ headless (--no-window): never a front end; always the quick-start character (tests/play stay deterministic)
+#+end_example
+
+** Rules for every M4 type
+
+- Single-threaded, as M2/M3.
+- Ownership: constructors return =(transfer full)=, getters =(transfer none)=.  The session owns =LfProgression=, =LfRest=, =LfMusic=, =LfAmbience=, =LfLighting=; =LfGame= owns its =LfFrontEnd= (a reference from =lf_game_set_front_end()=) and =LfMusicPlayer=; the front end owns its =LfChargen=; the chargen owns its =LfCharacterDocument= and hands it out with =LfChargen::finished= (receivers take a reference).  Back references to the player are weak pointers.
+- Headless first: progression, rest, chargen rules, music selection, ambience selection, lighting computation and video decoding are GPU- and audio-free and run in the hermetic tests.  Presentation-only functions say so (=*_draw=, =*_begin_draw=, =*_release_gpu=, =LfMusicPlayer=, the windows and states).
+- Determinism: every random decision (attribute rolls, random names and biography answers, song picks, ambient waits) draws from the session's =LfRandom=.  Nothing in the simulation reads wall-clock time.
+- Errors in =LF_ERROR=; new codes =LF_ERROR_NOT_ALLOWED= (resting with enemies near, a denied hook, a new game while one runs) and =LF_ERROR_CANCELLED= (the player cancelled creation or a video).
+- Optional data degrades: no BIOG file disables answering by hand (random answers still need it: without it the biography is empty), no CLASSES.DAT disables the questionnaire, no NAMEGEN.DAT disables random names, no MIDI.BSA or SoundFont means no music (one warning), a missing intro file is skipped.  Missing CLASS*.CFG makes creation fail (the front end then reports it).
+- Game data is read from the user's ARENA2 at run time.  Numeric tables a unit needs go in =data/tables/*.yaml= with a provenance header (numbers and file names only, never game text).
+
+* Types and functions
+
+Headers are the reference; this section names semantics and who implements what.  "Real" marks what the contract implemented completely (tested in =tests/test-m4-contract.c=).
+
+** Enums (=src/lf-enums.h=, U4.0, done)
+
+| Enum                  | Values (nicks)                                                                 | Notes |
+|-----------------------+--------------------------------------------------------------------------------+-------|
+| =LfRace=              | =none= (0), =breton= (1) .. =argonian= (8)                                      | DFU =Races= numbers; =LF_RACE_COUNT= 8 |
+| =LfReflexes=          | =very-high= (0) .. =very-low= (4)                                               | DFU =PlayerReflexes=, the formulas' integer |
+| =LfBiographyModifier= | =resist-disease=, =resist-magic=, =avoid-hit=, =resist-poison=, =fatigue=, =reaction= | DFU =biography*Mod= |
+| =LfSocialGroup=       | =commoners=, =merchants=, =scholars=, =nobility=, =underworld=                  | DFU =FactionFile.SocialGroups= 0..4 |
+| =LfChargenStep=       | =race=, =gender=, =class-method=, =class-questions=, =class-list=, =custom-class=, =biography-method=, =biography-questions=, =name=, =face=, =bonus-stats=, =bonus-skills=, =reflexes=, =summary=, =done= | DFU =WizardStages= order |
+| =LfRestMode=          | =until-healed=, =for-hours=, =loiter=                                           | |
+| =LfRestEndReason=     | =finished=, =healed=, =interrupted=, =cancelled=, =loiter-limit=                | field "reason" of =rest-end= |
+| =LfMusicEnvironment=  | =castle= .. =wilderness= (15)                                                   | DFU =PlayerMusicEnvironment= |
+| =LfMusicWeather=      | =sunny=, =cloudy=, =overcast=, =rain=, =snow=                                   | always =sunny= until M8 |
+| =LfMusicPlaylist=     | =none=, =dungeon=, =sunny= .. =knight= (20)                                     | DFU =SongManager= lists |
+| =LfAmbientPreset=     | =none=, =dungeon=, =rain=, =storm=, =sunny-day=, =clear-night=                  | DFU =AmbientSoundPresets= |
+| =LfFrontEndStage=     | =intro=, =title=, =chargen=, =game=                                             | |
+| =LfSceneLightKind=    | =flat=, =marker=, =model=                                                       | =LfSceneLight.kind= |
+
+Appended: =LfUiWindowKind= gains =character-sheet=, =rest=, =options=; =LfError= gains =NOT_ALLOWED=, =CANCELLED=.  Forward declarations of every M4 type are in =src/lf-types.h=.
+
+** Readers (merged lanes, done)
+
+The reader lanes were merged into the contract branch: =LfBiogFile= (=BIOGccTb.TXT=, effects parsed into =LfBiogEffect=), =LfClassesDat=, =LfNamegenFile= / =LfNameBank=, =LfFactionFile=, =LfRumorFile=, =LfBookFile=, =LfSpellsStd=, =LfMagicDef= (lane =feat/lane-readers=) and =LfVidFile=, =LfFlcFile=, =LfHmiFile= + =lf_hmi_to_smf()=, =LfMidiBsa=, =LfSmfInfo= (lane =feat/lane-media=), with their =lf-dump= subcommands (=biog=, =classes=, =namegen=, =faction=, =rumor=, =book=, =spells=, =magic=, =vid=, =flc=, =midi=) and [[file:../formats/00_index.org][formats]] docs.  M4 units only call them.
+
+** Character creation (=src/ui/windows/chargen/=, =src/entity/lf-race-template.*=, =src/rules/lf-name-generator.*=, U4.2)
+
+- =LfCharacterDocument= (boxed, reference counted; DFU =CharacterDocument=): race, gender, career (owned reference), classic class index (custom classes: the most similar classic class, which picks the BIOG questionnaire), custom flag, name, face, starting/working attributes and skills, bonus attribute points, reflexes, rolled maximum health, starting reputation per social group, biography variant, raw biography effect lines and backstory lines.  Real in U4.0: =new=, =ref=, =unref=, =copy= (deep, the career too), =set_career=, =set_name=, =set_biography=.  U4.2: =validate()= (finished record: =LF_ERROR_INVALID_DATA= naming the first problem) and =create_player()= (DFU =StartGameBehaviour.SetCharacterSheet= + =AssignStartingEquipment= + =BiogFile.ApplyPlayerEffect=: level 1, rolled health, vitals from attributes, starting level-up skill sum, class gear and gold, the biography effects on skills, gold, items, reputation, resistances and the =LfBiographyModifier= values).
+- =LfChargen= (GPU-free flow; DFU =StartNewGameWizard= and the =CreateChar*= windows' rules): one function per step (=select_race=, =select_gender=, =choose_class_method=, =answer_class_question= (CLASSES.DAT tallies), =select_class= (-1 custom), =set_custom_class= (validates the custom class: skill picks, the difficulty dagger range; =BiogFile.GetClassAffinityIndex=), =choose_biography_method=, =answer_biography_question=, =random_name=, =set_name=, =set_face= (rolls the attributes), =reroll_attributes=, =add_attribute_points=, =add_skill_points= (separate primary/major/minor pools), =select_reflexes=, =next=, =accept= (validate, =finished=), =back= (the cancel branches; at the race step =cancelled=), =roll_random= (=start.skip-chargen=)).  Every function is the only place its rule lives; windows and scripts call them.  Signals =step-changed=, =message=, =finished=, =cancelled=.  Real in U4.0: =new=, =get_step=, =get_document=, =get_session=, the signals; all rules U4.2.
+- =lf_chargen_windows_install(ui, chargen)= / =uninstall=: the ~17 classic windows as the frame tree =ChargenWindow= with one child per step (="ChargenWindow<Step>"=), classic 320x200 layouts over the user's art (TAMRIEL2.IMG race map, CHGN00I0.IMG, CUST*.IMG, BIOG00I0.IMG, CHAR00I0.IMG ...), following =step-changed= and =message=.  All U4.2.
+- =LfRaceTemplate= (boxed): name, NAMEGEN bank, resistance/immunity/low tolerance/critical weakness flags, special abilities; =lf_race_template_lookup(tables, race)= reads =data/tables/races.yaml= (U4.2 writes it; numbers and flags, provenance DFU =RaceTemplate= and its race classes).  Real in U4.0: =new=, =ref=, =unref=.
+- =LfNameGenerator= (DFU =NameHelper=): =bank_for_race=, =first_name=, =full_name= drawing from =LfRandom=.  NPCs (M6) reuse it.  Real in U4.0: =new=.
+- =LfPlayer= gains the creation record (real in U4.0, saved in the player state, older saves keep the defaults): race (quick start: Breton once U4.2 sets it), face, reflexes, reputation per social group (clamped -100..100), biography modifiers, starting level-up skill sum.
+
+** Progression and rest (=src/entity/lf-progression.*=, =src/entity/lf-rest.*=, U4.3)
+
+- =LfProgression= (session-owned, weak player; DFU =PlayerEntity= skill checks and level ups, =FormulaHelper=, =PlayerSpeedChanger=): =step()= every tick after the enemies (not while resting or dead): movement skill tallies (running, jumping, climbing, swimming, stealth), fatigue drain per game minute (more running and jumping; exhaustion collapses the player), a skill check every =LF_PROGRESSION_SKILL_CHECK_MINUTES=; =check_skills()= (raise skills whose tallies reached their threshold, level up from the level-up skill sum: health roll, =LF_PROGRESSION_BONUS_POINTS_MIN..MAX= pending bonus points, =level-up= hook and signal); =get_bonus_points=, =spend_bonus_points= (the sheet's level-up mode, validated before applying); =get_encumbrance_ratio= (weight / (STR x 1.5)); =get_speed_scale= (the motor's walk/run factor from encumbrance and exhaustion: U4.3 applies it through the existing motor API from =step()=); =recover(minutes, resting)=; =save_state= / =restore_state= (save section ="progression"=, registered by the session).  Real in U4.0: =new=, =set_player=, =get_player=, =get_bonus_points=, the signal, neutral stubs.
+- =LfRest= (session-owned; DFU =DaggerfallRestWindow= rules): =start(session, mode, hours)= asks =rest-start= (decision), refuses with enemies within =LF_REST_ENEMY_RANGE= (25 m), a dead player, a running rest, hours outside 1..99 (loiter capped by =enhancements.loiter-limit-hours=); =step()= passes one game hour per =LF_REST_HOUR_SECONDS= of simulated time (=lf_world_time_raise_time()=; the session emits =time-of-day=), recovers through =lf_progression_recover()= (not loitering), runs the rest skill check, ends on finished / healed / an enemy in range / =cancel()= / the loiter limit with =rest-end= and =LfRest::finished=.  While resting the session does not step the motor.  Real in U4.0: =new=, getters, the signal.
+- Windows (U4.3): =CharacterSheetWindow= (=lf-ui-character-sheet.{h,c}=; INFO00I0.IMG layout: name, race, class, level, gold, attributes, skill lists, vitals, encumbrance, reflexes, history; level-up mode spends bonus points; U4.3 connects =LfProgression::level-up= in its create function to open it) and =RestWindow= (=lf-ui-rest-window.{h,c}=; REST00I0.IMG: until healed, for hours, loiter, the counter, stop; shows the refusal on =LF_ERROR_NOT_ALLOWED=).  Real in U4.0: the hidden roots with an empty dimmed panel, installed by =lf_ui_windows_install()=; the actions =character-sheet= (F7) and =rest= (R) toggle them through =lf_ui_windows_handle_action()= (closing other windows first).  Their view state goes in =LfUiWindows.sheet_state= / =rest_state= (opaque, =lf_ui_win_set_state()=).
+
+** Music and ambience (=src/audio/=, U4.4 + U4.5, unit m4-music)
+
+- =LfMusic= (session-owned song manager, GPU/audio-free; DFU =SongManager=, U4.5): =lf_music_get_environment(session)= (space, building type, temple alignment, location area, graveyards, dungeon locations), =lf_music_select_playlist(environment, weather, night, dungeon_exterior_is_night)= (pure), =get_playlist_songs(playlist, alternate)= (MIDI.BSA file names from =data/tables/music.yaml=, which U4.5 writes: file names and numbers only, provenance DFU =SongFiles= / =SongManager=), =update()= every tick (a check every =LF_MUSIC_CHECK_INTERVAL=; a new playlist picks a song from =LfRandom=, not the last one when the list has more; =song-changed= + =music-changed=; =audio.music-enabled= off selects =none=), =song_finished()= (the player reports the end of a song that does not loop: next song).  Real in U4.0: =new=, getters, the signal.
+- =LfMusicPlayer= (presentation, U4.4): =new(config, vfs)= opens MIDI.BSA and loads the SoundFont into =LrgMidiSynth=; =attach(music, session)= follows =song-changed=; =play(song)= converts with =lf_midi_bsa_get_smf()= and plays, looping between loopStart/loopEnd, crossfading over =LF_MUSIC_PLAYER_CROSSFADE=; =stop=, =update(delta)= (stream feeding, =audio.music-volume= x =audio.master-volume=, =song_finished=), =is_playing=, =get_song=.  Real in U4.0: =lf_music_player_get_soundfont_candidates()= and =lf_music_player_find_soundfont()= (=audio.soundfont= when set, and then it must exist; else =/usr/share/soundfonts/default.sf2=, =/usr/share/soundfonts/FluidR3_GM.sf2=, =/usr/share/sounds/sf2/FluidR3_GM.sf2=; none: =LF_ERROR_NOT_FOUND=, the game warns once and stays silent).
+- =LfAmbience= (session-owned, GPU-free; DFU =AmbientEffectsPlayer=, U4.5): =select_preset(session)= (dungeon; outside the weather, then day or night; interiors quiet), =update()= plays one clip of the preset through =lf_session_play_sound()= (positional, a few metres from the player) after a random wait of =LF_AMBIENCE_MIN_INTERVAL..MAX_INTERVAL= seconds; =get_preset=, =get_played_count=.  Clip ids are =LF_SOUND_CLIP_*= / DAGGER.SND indices.  Real in U4.0: =new=, getters.
+
+** Lighting (=src/world/lf-lighting.*=, scene light records, U4.6)
+
+- =LfSceneLight= (=lf-scene.h=, plain boxed record, real in U4.0): kind, load id, scene-space position, linear colour, radius (m), intensity, flat archive/record (-1 for markers).  =lf_scene_add_light= / =get_light_count= / =get_light= (real).  U4.6 makes the builders record them: dungeon blocks' light flats (TEXTURE.210) and LIGHT editor markers, interior light flats and lamps, exterior city lights.
+- =LfLighting= (session-owned; DFU =SunlightManager=, =PlayerAmbientLight=, =EnablePlayerTorch=, =DaggerfallLight=): =update()= every tick takes the active scene's lights on a space change and sets the ambient (dungeons: DFU dungeon ambient x =enhancements.dungeon-ambient-light-scale=; exteriors: =LfWorldTime= daylight, at night x =enhancements.night-ambient-light-scale=; interiors: DFU interior day/night ambient), the sun (exterior days) and the torch (dungeons, unlit interiors, nights; with =enhancements.player-torch-from-items= only with an equipped light source; reach =LF_LIGHTING_TORCH_RADIUS= x =enhancements.player-torch-light-scale=, 0 off).  Getters =get_ambient=, =get_sun=, =get_torch=, =get_light_count=, =get_light= (engine space, floating origin applied).  Presentation: =begin_draw(eye)= selects and uploads into an =LrgLightSet= and makes model batches, terrain and billboards draw with its shader until =end_draw()=; =release_gpu()=.  Without a context or GLSL 330 everything draws unlit as in M3.  Real in U4.0: =new= and the getters (white ambient, no sun, no torch, no lights).  =lf-game.c= already brackets the world draw (scene/overworld, entities, loot) with =begin_draw= / =end_draw= and releases the GPU at shutdown; the sky, the weapon view and the UI stay unlit.
+- U4.6 also owns the draw paths that must use the shader: =lf_scene_draw()= and object drawing in =src/world/lf-scene.c= (draw section only), =src/assets/lf-model-batch.c=, =lf_overworld_draw()= in =src/world/lf-overworld.c=, and the light recording in =lf-dungeon-builder.c=, =lf-interior-builder.c=, =lf-location-builder.c=.  Any libregnum change it needs (e.g. billboard batch shader, per-material emissive flats) is an upstream commit with tests and =docs/modules/*.org=.
+
+** Front end (=src/game/states/=, U4.7; intro playback U4.8)
+
+- =LfFrontEnd= (GPU-free stage machine, real in U4.0): =lf_front_end_resolve_first_stage(config)= (pure: intro when =video.intro= and not =start.skip-intro=; title when only =video.intro= is off; with =start.skip-intro=: game for =start.quick-character= or =start.skip-chargen=, else chargen), =lf_front_end_get_intro_videos()=, =new(session)=, =begin()= (enters the first stage; chargen and game run =new_game()= at once), =intro_finished()=, =new_game()= (quick start, a random character via =lf_chargen_roll_random()=, or the chargen stage with an =LfChargen= whose =finished= starts the game and =cancelled= returns to the title; while character creation is a contract stub the quick start is used, a tolerance integration removes), =start_game(character)= (=lf_new_game_start()= with the =start.*= options and the character; stage game; =game-started=), =load_game(slot)=, =return_to_title()=, =quit()= (=lf_session_request_quit(0)=).  Signals =stage-changed=, =game-started=.  U4.7 owns the file afterwards and may refine it.
+- Private states (=src/game/states/lf-states-private.h=, not scanned): =lf_front_end_state_new(game, front_end)= (U4.7: intro through =lf_video_state_new()=, then the title and main menu (New Game, Load (the save window in load mode or a front-end load list), Options (=OptionsWindow=), Exit), then the creation windows over a dark screen, following =stage-changed=), =lf_front_end_state_draw_ui(game, w, h)= (U4.7; the title art, delegating to =lf_video_state_draw_ui()=), =lf_video_state_new(game, names, done, data)= and =lf_video_state_draw_ui()= (U4.8: plays the names one after another through the session's VFS, any key or click skips one, missing files are skipped, =video-started= / =video-finished= per file, =done(skipped)= once).  Stubs return =NULL=: =LfGame= then starts the quick-start game, as M3.
+- =LfGame= wiring (real in U4.0): =lf_game_set_front_end()= / =get_front_end()=; =create_initial_state= uses the front-end state while the stage is not game (pointer free); =game-started= replaces it by the loading state (upload, world state, =world-ready=); while the front end is active the window polls input, routes the UI (=lf_game_route_ui_input()=, internal) and updates the frames, and =draw_ui= draws =lf_front_end_state_draw_ui()= then the frames; a requested quit closes the window.  =lf_game_show_loading()= and =lf_game_front_end_active()= are internal helpers.
+- =OptionsWindow= (=src/ui/windows/lf-ui-options-window.{h,c}=, U4.7): pages for video (fov, vsync, target fps, intro), audio (volumes, SoundFont, music on/off, alternate music, positional sfx), controls (mouse sensitivity, invert y, head bobbing, handedness, swing mode, recoil, toggle sneak) and gameplay (start in dungeon, skip intro, skip creation, the enhancements); changes apply to the session's =LfConfig= at once and are saved with =lf_config_save_yaml_file()= to =lf_config_get_user_yaml_path()= — of a copy loaded from the user file with only the edited options changed, so command line overrides of this run are not written.  Opened from the title menu and from the pause menu (U4.7 adds the button in =lf-ui-pause-menu.c=).  Real in U4.0: the root with an empty panel, =LF_UI_WINDOW_KIND_OPTIONS= opens it.  Its view state goes in =LfUiWindows.options_state=.
+- =lf_config_get_user_yaml_path()= and =lf_config_save_yaml_file()= (real in U4.0): atomic write (temporary file renamed), the directory created.
+- =controls.head-bobbing= is already read every frame by =sync_rig()= and the weapon view; the options window only edits it.
+
+** Video (=src/media/lf-video-player.*=, U4.8)
+
+=LfVideoPlayer=: =new_from_bytes(bytes, name)= / =new_from_vfs(vfs, name)= (".VID" -> =LfVidFile=, ".FLC"/".FLI" -> =LfFlcFile=; DFU =VidFile= / =FlcFile= timing), =get_name=, =get_size=, =get_duration=, =get_position=, =get_frame_index=, =advance(dt)= (decodes every frame passed; VID frames are deltas), =get_frame_rgba()=, =is_finished=, =skip= / =was_skipped= (real), presentation =draw(screen_w, screen_h)= (letterboxed upload through libregnum =LrgVideoTexture= or a librefall frame uploader), =update_audio(volume)= (the VID's 8-bit 11025 Hz PCM through libregnum's procedural audio stream), =release_gpu=.  Real in U4.0: the object, getters, skip.  M9 reuses it for cutscenes and endings.
+
+** Session wiring (=src/session/lf-session.{h,c}=, U4.0, done)
+
+=create_m4()= (inside =create_gameplay()=, before the default player): progression, rest, music (with the session tables), ambience, lighting; the save section ="progression"= (=lf_progression_save_state= / =restore_state=).  Tick order after the enemies: =lf_rest_step()= while resting, else =lf_progression_step()= (alive only); then =lf_music_update()=, =lf_ambience_update()=, =lf_lighting_update()=.  The motor does not step while resting.  =lf_session_set_player()= also sets the progression's player.  New getters: =get_progression=, =get_rest=, =get_music=, =get_ambience=, =get_lighting=.  Units never edit =lf-session.c=.
+
+** New game (=src/game/lf-new-game.{h,c}=, U4.0, done)
+
+=LfNewGameOptions.character= (=lf_new_game_options_set_character()=): with a character, step 4 builds the player with =lf_character_document_create_player()= (a failure restores the clock and leaves everything else as it was), mirrors name and class, and emits =character-created= before the start transition.  Without one, the quick-start character of M3.  The =new-game= hook's "quick-character" field is now "no created character was given".
+
+** Fixes outside the contract files
+
+- =src/save/lf-save-game.c=: a registered section's state was sunk with =g_variant_ref_sink()=, which leaked every non-floating (=transfer full=) state; it now uses =g_variant_take_ref()=.  Found by the sanitized suite once the "progression" section existed.
+- The sanitized build (=make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests=) links and passes: with =BUILD_GIR=0= neither libregnum nor librefall define =LRG_HAS_GI=, so no =lrg_scripting_gi_*= symbol is referenced; the stale report came from an older =build/sanitize= of libregnum, which =deps= rebuilds.
+
+** Presentation wiring (=src/game/lf-game.c=, =lf-game-private.h=, U4.0, done)
+
+=setup_m4()=: =LfMusicPlayer= attached to the session's music (no SoundFont or MIDI.BSA: one warning; a contract stub: debug).  =present_m4()= per frame: =lf_music_player_update()=.  =shutdown_m4()=: music detached and stopped, =lf_lighting_release_gpu()=.  Input: =character-sheet= and =rest= go to =lf_ui_windows_handle_action()=.
+
+* Hooks
+
+Appended to =LfHookPoint= after =save-slot-written=; reductions in =lf_hook_point_get_reduction()=; fields in [[file:../hooks/reference.org][hooks/reference.org]].
+
+| Hook                | Reduction | Emitted by (unit) |
+|---------------------+-----------+-------------------|
+| =character-created= | broadcast | =lf_new_game_start()= with a character (U4.0, done) |
+| =rest-start=        | decision  | =lf_rest_start()= (U4.3) |
+| =rest-end=          | broadcast | =LfRest= (U4.3) |
+| =music-changed=     | broadcast | =LfMusic= (U4.5) |
+| =video-started=     | broadcast | the video state (U4.8) |
+| =video-finished=    | broadcast | the video state (U4.8) |
+
+Each unit updates the Status column of its rows when it lands.
+
+* Configuration
+
+New or changed =LfConfig= properties (regenerated =data/default-config.yaml= and [[file:../configuration/reference.org][configuration/reference.org]]):
+
+| Key                                          | Type   | Default | Meaning |
+|----------------------------------------------+--------+---------+---------|
+| =video.intro=                                | bool   | true    | play the intro cinematics |
+| =start.skip-intro=                           | bool   | false (was true) | no intro and no title menu |
+| =start.skip-chargen=                         | bool   | false (was true) | a random character instead of the creation windows |
+| =start.quick-character=                      | bool   | false (was true) | the quick-start character of =start.quick-class= (=--quick-start= forces it; headless always uses it) |
+| =audio.soundfont=                            | string | null    | SoundFont; null searches the candidates |
+| =audio.music-enabled=                        | bool   | true    | music on |
+| =audio.alternate-music=                      | bool   | false   | DFU =AlternateMusic= lists |
+| =enhancements.dungeon-ambient-light-scale=   | double | 1.0     | 0 .. 1 |
+| =enhancements.night-ambient-light-scale=     | double | 1.0     | 0 .. 1 |
+| =enhancements.player-torch-light-scale=      | double | 1.0     | 0 .. 1, 0 no torch |
+| =enhancements.player-torch-from-items=       | bool   | false   | the torch needs an equipped light source |
+| =enhancements.loiter-limit-hours=            | int    | 3       | 1 .. 999 |
+
+New default bindings: =character-sheet= (F7), =rest= (R).
+
+* Command line (=src/main.c=, U4.0)
+
+| Option                | Effect |
+|-----------------------+--------|
+| =--quick-start=, =-q= | =start.quick-character=true= |
+| =--new-game=          | now also =start.skip-intro=true= (straight to creation or the quick start) |
+
+Run modes: windowed without =--load= creates an =LfFrontEnd= and =lf_front_end_begin()=; a first stage of game starts the game before the window opens, otherwise =lf_game_set_front_end()=.  =--load SLOT= skips the front end.  Headless (=--no-window=) never creates a front end and always starts the quick-start character (=options->quick_character= forced), so =tests/play/*.lua= and every =lf_ts_run_librefall()= test behave as in M3.
+
+* Script API
+
+=LF_SCRIPT_API_MODULES= gains =chargen=, =progression=, =music=, =lighting=, =frontend= (all nested).  The tables are empty in U4.0; the owning unit adds at least:
+
+| Module (unit) | Functions |
+|---------------+-----------|
+| =chargen= (U4.2) | =begin()= (a headless =LfChargen= for the session), =step()= (nick), =race(nick)=, =gender(nick)=, =class_method(generate)=, =answer_class(n)=, =class(index)=, =biography_method(by_hand)=, =answer_biography(n)=, =random_name()=, =name(text)=, =face(n)=, =reroll()=, =add_attribute(name, points)=, =add_skill(name, points)=, =reflexes(nick)=, =next()=, =accept()=, =back()=, =random()=, =start()= (=lf_new_game_start()= with the finished document) |
+| =progression= (U4.3) | =level()=, =bonus_points()=, =spend(name, points)=, =skill_uses(name)=, =check_skills()=, =encumbrance()=, =fatigue()=, =rest(mode, hours)=, =resting()=, =cancel_rest()=, =hours_rested()= |
+| =music= (U4.5) | =environment()=, =playlist()=, =song()=, =ambient_preset()= |
+| =lighting= (U4.6) | =ambient()= (r, g, b), =torch()= (lit, radius), =lights()= (count), =sun()= |
+| =frontend= (U4.7) | =stage()=, =new_game()=, =load(slot)=, =title()=, =skip_video()=; errors when the run has no front end (headless) |
+
+The function lists go into [[file:../mods/scripting-api.org][mods/scripting-api.org]] and [[file:../../tests/play/README.org][tests/play/README.org]].  Integration adds =tests/play/m4-chargen-progression.lua= (headless: =lf.chargen= builds a character, starts, rests, checks the progression and music hooks).
+
+* lf-dump
+
+No new subcommands in U4.0 (the lanes added =biog=, =classes=, =namegen=, =faction=, =rumor=, =book=, =spells=, =magic=, =vid=, =flc=, =midi=).  A unit that needs one (e.g. U4.6 =lights= for an RDB block) asks integration for the table row.
+
+* Build (=Makefile=, U4.0, done)
+
+Library sources and headers are collected three directory levels deep (=src/*/*/*/*.c=), for =src/ui/windows/chargen/=.  =src/media/= and =src/game/states/= need nothing more.
+
+* Fixtures (=tests/fixtures/lf-test-m4.{c,h}=)
+
+=lf_tm4_biog(class)= (12 questions, two answers each, parseable effects), =lf_tm4_namegen()= (two parts in every set of every bank), =lf_tm4_hmi(notes, program)= (a looped song), =lf_tm4_midi_bsa()= (=LF_TM4_SONG_COUNT= songs "00.HMI" ..), =lf_tm4_vid()= (a 4x2 VID of =LF_TM4_VID_FRAMES= key frames with audio), =lf_tm4_add_m4_data(arena2)= (BIOG00T0..BIOG17T0, NAMEGEN.DAT, MIDI.BSA, ANIM0000.VID; call =lf_tm_add_m3_data()= for the classes and CLASSES.DAT).  Every writer is checked against its reader in =test-m4-contract=.  Units extend the writers they use (chargen: BIOG/NAMEGEN; music: MIDI.BSA; video: VID) in their own block of the file; a synthetic SF2 writer for U4.4's tests belongs to U4.4 (in libregnum's tests, or here).  All text is invented.
+
+* libregnum upstream API (U4.4)
+
+A MIDI synthesizer in libregnum's audio module (libregnum worktree, own branch =feat/midi-synth=, =tests/test-midi-synth.c=, =docs/modules/audio/midi-synth.org= + index row; libregnum code style, =LRG_AVAILABLE_IN_ALL=).  It vendors *unmodified* TinySoundFont (=tsf.h=) and TinyMidiLoader (=tml.h=) (MIT, single headers, with their license notices) under =deps/= or =src/audio/vendor/= of libregnum, compiled in one private translation unit.  Rendering is headless (tests render PCM without a device); playback feeds an =LrgProceduralAudio= stream (or the =LrgAudioMixer= bus) on graylib's raylib audio; raylib is not modified.
+
+#+begin_src c
+/* lrg-midi-synth.h */
+#define LRG_TYPE_MIDI_SYNTH (lrg_midi_synth_get_type ())
+G_DECLARE_FINAL_TYPE (LrgMidiSynth, lrg_midi_synth, LRG, MIDI_SYNTH, GObject)
+
+LrgMidiSynth *lrg_midi_synth_new              (guint          sample_rate);   /* 44100 typical; stereo */
+gboolean      lrg_midi_synth_load_soundfont   (LrgMidiSynth  *self,
+                                               const gchar   *path,
+                                               GError       **error);        /* G_IO_ERROR / LRG_MIDI_SYNTH_ERROR_INVALID */
+gboolean      lrg_midi_synth_load_soundfont_bytes (LrgMidiSynth *self,
+                                               GBytes        *sf2,
+                                               GError       **error);
+gboolean      lrg_midi_synth_has_soundfont    (LrgMidiSynth  *self);
+gboolean      lrg_midi_synth_play             (LrgMidiSynth  *self,
+                                               GBytes        *smf,          /* Standard MIDI File, format 0 or 1 */
+                                               gboolean       loop,         /* loop at the end, or between the
+                                                                               "loopStart"/"loopEnd" marker meta
+                                                                               events when present */
+                                               gdouble        fade_in,      /* seconds; crossfades from the song
+                                                                               playing, which fades out meanwhile */
+                                               GError       **error);
+void          lrg_midi_synth_stop             (LrgMidiSynth  *self,
+                                               gdouble        fade_out);    /* seconds; 0 stops at once */
+gboolean      lrg_midi_synth_is_playing       (LrgMidiSynth  *self);
+gboolean      lrg_midi_synth_is_finished      (LrgMidiSynth  *self);         /* a non-looping song ended */
+void          lrg_midi_synth_set_volume       (LrgMidiSynth  *self,
+                                               gfloat         volume);      /* 0 .. 1, applied smoothly */
+gfloat        lrg_midi_synth_get_volume       (LrgMidiSynth  *self);
+gdouble       lrg_midi_synth_get_position     (LrgMidiSynth  *self);         /* seconds into the song */
+guint         lrg_midi_synth_render           (LrgMidiSynth  *self,
+                                               gfloat        *frames,       /* interleaved stereo */
+                                               guint          n_frames);    /* headless; returns frames written */
+gboolean      lrg_midi_synth_start_stream     (LrgMidiSynth  *self,
+                                               GError       **error);        /* needs the audio device */
+void          lrg_midi_synth_update           (LrgMidiSynth  *self);         /* per frame: feeds the stream */
+void          lrg_midi_synth_stop_stream      (LrgMidiSynth  *self);
+#+end_src
+
+Tests: a synthetic SF2 (one sine sample, one preset) and a synthetic SMF render non-silent PCM, loop markers wrap the position, a crossfade mixes both songs, a malformed SF2/SMF fails with =GError= (ASAN clean).  Integration bumps the submodule after the branch merges; until then =LfMusicPlayer= builds behind =#ifdef LRG_TYPE_MIDI_SYNTH= (or a probe in =config.mk= documented by U4.4) and fails with =LF_ERROR_UNSUPPORTED= without it.
+
+U4.6 uses the existing =LrgLightSet= (=src/graphics/lrg-light-set.h=); U4.8 may use the existing =LrgVideoTexture= and =LrgProceduralAudio=.  Any upstream change they need follows the same rules (own libregnum branch, tests, docs).
+
+* Units and file ownership
+
+Only the owning unit edits a file during the fan-out; U4.0 files not listed are frozen for M4 (ask integration).  Units add tests as =tests/test-<unit>.c= (wildcards: no Makefile edits), docs under their =docs/<area>/= with a =00_index.org= (linked from [[file:../00_index.org][docs/00_index.org]] at integration if missing), public headers in their block of =src/librefall.h= (blocks prepared), rows in [[file:../licenses.org][licenses.org]] for ports (DFU, TinySoundFont/TinyMidiLoader in libregnum's own), and update the Status column of their hook rows.  Private helpers (=*-private.h= in the unit's own directory) need no one's permission.
+
+| Unit | Worktree / branch | Scope | Owns | Depends on |
+|------+-------------------+-------+------+------------|
+| U4.0 | =m4-contract= | this contract | =src/lf-enums.*=, =src/lf-error.h=, =src/lf-types.h=, =src/hooks/lf-hook-bus.c=, =src/config/lf-config.{h,c}= + regenerated files, =src/main.c=, =src/librefall.h=, =src/scripting/lf-script-api-private.h=, =tools/lf-dump.h=, =Makefile=, =rules.mk=, =src/session/lf-session.{h,c}=, =src/game/lf-game.{h,c}=, =src/game/lf-game-private.h=, =src/game/lf-new-game.{h,c}=, =src/game/states/lf-states-private.h=, =src/world/lf-scene.h= (light records), =src/entity/lf-player.{h,c}= (creation record), =src/ui/windows/lf-ui-windows.{h,c}= and =lf-ui-windows-private.h=, =docs/hooks/reference.org= rows, =docs/design/=, =tests/test-m{2,3,4}-contract.c=, =tests/fixtures/lf-test-m4.{c,h}= skeleton | - |
+| U4.2 | =m4-chargen= / =feat/m4-chargen= | character creation | =src/ui/windows/chargen/*=, =src/entity/lf-race-template.{h,c}=, =src/rules/lf-name-generator.{h,c}=, =data/tables/races.yaml=, =src/scripting/lf-script-api-chargen.c=, =tests/test-chargen.c=, BIOG/NAMEGEN block of =lf-test-m4.{c,h}=, =docs/ui/chargen.org=, =docs/entity/races.org=, =docs/rules/names.org= | readers (merged) |
+| U4.3 | =m4-progression= / =feat/m4-progression= | progression, rest, character sheet, rest window | =src/entity/lf-progression.{h,c}=, =src/entity/lf-rest.{h,c}=, =src/ui/windows/lf-ui-character-sheet.{h,c}=, =src/ui/windows/lf-ui-rest-window.{h,c}=, progression tables in =data/tables/= (e.g. =progression.yaml=), =src/scripting/lf-script-api-progression.c=, =tests/test-progression.c=, =docs/entity/progression.org=, M4 rows of =docs/ui/windows.org= (sheet, rest) | - |
+| U4.4 + U4.5 | =m4-music= / =feat/m4-music= (+ libregnum =feat/midi-synth=) | MIDI synth upstream, music player, song manager, ambience | libregnum: =src/audio/lrg-midi-synth.*=, the vendored headers, its tests and =docs/modules/audio/midi-synth.org=; librefall: =src/audio/lf-music.{h,c}=, =lf-music-player.{h,c}=, =lf-ambience.{h,c}=, =data/tables/music.yaml=, =src/scripting/lf-script-api-music.c=, =tests/test-music.c=, MIDI.BSA block of =lf-test-m4.{c,h}=, =docs/audio/music.org=, =docs/audio/ambience.org= | - |
+| U4.6 | =m4-lighting= / =feat/m4-lighting= | lights and drawing with them | =src/world/lf-lighting.{h,c}=, =src/world/lf-scene.c= (light records already real; the draw functions), =src/assets/lf-model-batch.c=, the draw part of =src/world/lf-overworld.c=, light recording in =src/world/lf-dungeon-builder.c=, =lf-interior-builder.c=, =lf-location-builder.c=, lighting tables in =data/tables/= (e.g. =lighting.yaml=), =src/scripting/lf-script-api-lighting.c=, =tests/test-lighting.c=, =docs/world/lighting.org= | - |
+| U4.7 | =m4-frontend= / =feat/m4-frontend= | title, main menu, options, load from the title, chargen host | =src/game/states/lf-front-end.{h,c}=, =src/game/states/lf-front-end-states.c= (and further =lf-*-state.c= files of its own), =src/ui/windows/lf-ui-options-window.{h,c}=, the Options button of =src/ui/windows/lf-ui-pause-menu.c=, =src/scripting/lf-script-api-frontend.c=, =tests/test-front-end.c=, =docs/game/front-end.org=, M4 rows of =docs/ui/windows.org= (options), =docs/testing/playthrough.org= (M4 windowed checklist) | U4.2 (windows), U4.8 (video state), against stubs |
+| U4.8 | =m4-video= / =feat/m4-video= | cinematics | =src/media/*=, =src/game/states/lf-video-state.c=, =tests/test-video.c=, VID block of =lf-test-m4.{c,h}=, =docs/media/video.org= (+ =docs/media/00_index.org=) | - |
+| integration | =m4-integration= | merge, bump libregnum, play script | =tests/play/m4-*.lua=, =tests/play/README.org=, =docs/roadmap.org=, frozen-file fixes, removal of the stub tolerances (front end quick-start fallback, =LF_ERROR_NOT_IMPLEMENTED= debug lines in =setup_m4()=) | all |
+
+Merge order at integration: libregnum =feat/midi-synth= (bump the submodule) → U4.8 → U4.2 → U4.3 → U4.4/U4.5 → U4.6 → U4.7, then =make clean all=, =make tests=, =make gir=, =make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests=, =make test-arena2=, =make test-play=, =make test-window= (title, creation windows, a lit dungeon).
+
+* What is real in U4.0 and what is a stub
+
+| Real (tested in =tests/test-m4-contract.c=) | Stub (later unit) |
+|---------------------------------------------+-------------------|
+| hooks, reductions, enums, error codes, config keys and bindings, =lf_config_save_yaml_file()=, CLI (=--quick-start=, =--new-game= skips the intro), module tables, build globs | |
+| =LfFrontEnd= stage machine and quick start, =LfGame= front-end wiring | front-end and video states (U4.7, U4.8) |
+| =LfCharacterDocument= record, new game with a character, =character-created= | =validate=, =create_player=, every =LfChargen= rule, windows, race table, names (U4.2) |
+| =LfPlayer= creation record (and its save state) | progression rules, rest, sheet and rest window layouts (U4.3) |
+| SoundFont search; =LfMusic= / =LfAmbience= objects | selection, playback, synth (U4.4, U4.5) |
+| =LfSceneLight= records; =LfLighting= getters (white ambient) | builders' lights, the computation and the shader (U4.6) |
+| =LfVideoPlayer= object and skip | decoding, drawing, audio (U4.8) |
+| windows: roots of =CharacterSheetWindow=, =RestWindow=, =OptionsWindow= and their actions | their layouts (U4.3, U4.7) |
+| fixtures (each writer checked against its reader) | |
+
+With the stubs, a plain windowed =librefall= starts the quick-start game as in M3 (no intro, no title, no music, unlit); headless runs are unchanged.
+
+* Fedora packages
+
+- =fluid-soundfont-gm= (runtime, optional): the default SoundFont at =/usr/share/soundfonts/FluidR3_GM.sf2=.  Without it the game warns once and plays no music.
+- Nothing new to build: TinySoundFont/TinyMidiLoader are vendored single headers in libregnum; video uses graylib's raylib textures and audio streams.

@@ -281,6 +281,35 @@ const gchar *
 lf_game_get_screenshot_error(LfGame *self);
 
 /**
+ * lf_game_set_front_end:
+ * @self: a session #LfGame (lf_game_new_for_session())
+ * @front_end: (nullable): the front end to present before the game, or
+ *   %NULL
+ *
+ * M4: set before lf_game_run().  While @front_end's stage is not
+ * %LF_FRONT_END_STAGE_GAME the window shows the front-end states
+ * (intro, title menu, character creation; the session does not step),
+ * with the pointer free; #LfFrontEnd::game-started switches to the
+ * loading state, which uploads the world and emits world-ready.  Without
+ * a front end (or once its stage is %LF_FRONT_END_STAGE_GAME) the game
+ * starts as in M3: the session's game must already have started.
+ */
+void
+lf_game_set_front_end(
+	LfGame     *self,
+	LfFrontEnd *front_end
+);
+
+/**
+ * lf_game_get_front_end:
+ * @self: an #LfGame
+ *
+ * Returns: (transfer none) (nullable): the front end
+ */
+LfFrontEnd *
+lf_game_get_front_end(LfGame *self);
+
+/**
  * lf_game_run:
  * @self: an #LfGame
  * @error: return location for a #GError

@@ -51,7 +51,12 @@ G_BEGIN_DECLS
 	X(entity) \
 	X(items) \
 	X(save) \
-	X(ui)
+	X(ui) \
+	X(chargen) \
+	X(progression) \
+	X(music) \
+	X(lighting) \
+	X(frontend)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -59,7 +64,8 @@ G_BEGIN_DECLS
  * (and still as lf.<area>_<member>).  core, event and game keep their
  * M1 flat-only layout.
  */
-#define LF_SCRIPT_API_NESTED_AREAS { "player", "world", "test", "entity", "items", "save", "ui", NULL }
+#define LF_SCRIPT_API_NESTED_AREAS { "player", "world", "test", "entity", "items", "save", "ui", \
+                                     "chargen", "progression", "music", "lighting", "frontend", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {

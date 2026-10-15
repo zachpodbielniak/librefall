@@ -66,6 +66,7 @@ struct _LfScene {
 	GArray            *flats;       /* Flat */
 	GArray            *markers;     /* Marker */
 	GArray            *spawns;      /* LfSceneSpawn (M3 contract) */
+	GArray            *lights;      /* LfSceneLight (M4 contract) */
 	GArray            *materials;   /* FlatMaterial, indexed by material id */
 	GHashTable        *first_frame; /* (archive << 8 | record) -> first material + 1 */
 	gfloat             anim_time;
@@ -95,6 +96,23 @@ lf_scene_spawn_free(LfSceneSpawn *self)
 }
 
 G_DEFINE_BOXED_TYPE(LfSceneSpawn, lf_scene_spawn, lf_scene_spawn_copy, lf_scene_spawn_free)
+
+/* LfSceneLight holds no pointers either (M4 contract) */
+LfSceneLight *
+lf_scene_light_copy(const LfSceneLight *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+
+	return (LfSceneLight *)g_memdup2(self, sizeof(LfSceneLight));
+}
+
+void
+lf_scene_light_free(LfSceneLight *self)
+{
+	g_free(self);
+}
+
+G_DEFINE_BOXED_TYPE(LfSceneLight, lf_scene_light, lf_scene_light_copy, lf_scene_light_free)
 
 G_DEFINE_FINAL_TYPE(LfScene, lf_scene, G_TYPE_OBJECT)
 
@@ -130,6 +148,7 @@ lf_scene_finalize(GObject *object)
 	g_array_unref(self->flats);
 	g_array_unref(self->markers);
 	g_array_unref(self->spawns);
+	g_array_unref(self->lights);
 	g_array_unref(self->materials);
 	g_hash_table_unref(self->first_frame);
 	g_hash_table_unref(self->objects_by_id);
@@ -157,6 +176,7 @@ lf_scene_init(LfScene *self)
 	self->flats = g_array_new(FALSE, FALSE, sizeof(Flat));
 	self->markers = g_array_new(FALSE, FALSE, sizeof(Marker));
 	self->spawns = g_array_new(FALSE, FALSE, sizeof(LfSceneSpawn));
+	self->lights = g_array_new(FALSE, FALSE, sizeof(LfSceneLight));
 	self->materials = g_array_new(FALSE, FALSE, sizeof(FlatMaterial));
 	self->first_frame = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->textures_uploaded = 0;
@@ -518,6 +538,42 @@ lf_scene_get_spawn(
 	if (index >= self->spawns->len)
 		return NULL;
 	return &g_array_index(self->spawns, LfSceneSpawn, index);
+}
+
+/*
+ * lf_scene_add_light:
+ * Light records are kept in build order (M4 contract); #LfLighting
+ * reads them when the space becomes active.
+ */
+void
+lf_scene_add_light(
+	LfScene            *self,
+	const LfSceneLight *light
+){
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(light != NULL);
+
+	g_array_append_val(self->lights, *light);
+}
+
+guint
+lf_scene_get_light_count(LfScene *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE(self), 0);
+
+	return self->lights->len;
+}
+
+const LfSceneLight *
+lf_scene_get_light(
+	LfScene *self,
+	guint    index
+){
+	g_return_val_if_fail(LF_IS_SCENE(self), NULL);
+
+	if (index >= self->lights->len)
+		return NULL;
+	return &g_array_index(self->lights, LfSceneLight, index);
 }
 
 gboolean

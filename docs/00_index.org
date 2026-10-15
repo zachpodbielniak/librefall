@@ -12,7 +12,7 @@
 - [[file:building.org][building.org]]: Fedora packages, make targets, build options
 - [[file:roadmap.org][roadmap.org]]: milestone and phase plan, DFO-inspired feature backlog
 - [[file:licenses.org][licenses.org]]: licensing of librefall and of the code it ports
-- [[file:design/00_index.org][design/]]: milestone contracts and design notes (M2: [[file:design/m2-contract.org][m2-contract.org]], M3: [[file:design/m3-contract.org][m3-contract.org]])
+- [[file:design/00_index.org][design/]]: milestone contracts and design notes (M2: [[file:design/m2-contract.org][m2-contract.org]], M3: [[file:design/m3-contract.org][m3-contract.org]], M4: [[file:design/m4-contract.org][m4-contract.org]])
 
 * Subsystems
 

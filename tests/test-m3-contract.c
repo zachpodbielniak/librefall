@@ -60,7 +60,7 @@ test_hook_nicks_and_reductions(void)
 
 	/* append-only numbering: M3 points follow ui-frame-created */
 	g_assert_cmpint(LF_HOOK_ENTITY_SPAWNED, ==, LF_HOOK_UI_FRAME_CREATED + 1);
-	g_assert_cmpint(LF_HOOK_SAVE_SLOT_WRITTEN + 1, ==, LF_HOOK_LAST);
+	g_assert_cmpint(LF_HOOK_SAVE_SLOT_WRITTEN + 1, ==, LF_HOOK_CHARACTER_CREATED);
 }
 
 /* a damage handler halves the amount; the emitter reads it back */

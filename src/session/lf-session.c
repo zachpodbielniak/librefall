@@ -33,6 +33,9 @@
 /* the headless loop's frame length without a fixed dt (60 Hz) */
 #define LF_SESSION_HEADLESS_DT (1.0 / 60.0)
 
+/* M4: the save section of LfProgression's state */
+#define LF_SESSION_PROGRESSION_SECTION "progression"
+
 /* Daggerfall Unity's StreamingWorld start-up passes (main.c --overworld) */
 #define LF_SESSION_COAST_PASSES     (2)
 #define LF_SESSION_SMOOTH_THRESHOLD (20)
@@ -70,6 +73,13 @@ struct _LfSession {
 	LfMelee             *melee;       /* owned */
 	LfSaveGame          *save;        /* owned */
 	guint                spawned_hook; /* entity-spawned: enemy equipment */
+
+	/* M4: progression, rest, music, ambience, lighting (all GPU-free) */
+	LfProgression       *progression; /* owned */
+	LfRest              *rest;        /* owned */
+	LfMusic             *music;       /* owned */
+	LfAmbience          *ambience;    /* owned */
+	LfLighting          *lighting;    /* owned */
 	gboolean             player_dead;
 	GRand          *rand;        /* owned */
 	GPtrArray      *quests;      /* owned gchar *, NULL-terminated */
@@ -110,6 +120,13 @@ lf_session_dispose(GObject *object)
 	if (self->spawned_hook != 0 && self->hooks != NULL)
 		lf_hook_bus_disconnect(self->hooks, self->spawned_hook);
 	self->spawned_hook = 0;
+	if (self->save != NULL)
+		lf_save_game_unregister_section(self->save, LF_SESSION_PROGRESSION_SECTION);
+	g_clear_object(&self->lighting);
+	g_clear_object(&self->ambience);
+	g_clear_object(&self->music);
+	g_clear_object(&self->rest);
+	g_clear_object(&self->progression);
 	g_clear_object(&self->save);
 	g_clear_object(&self->melee);
 	g_clear_object(&self->loot);
@@ -534,6 +551,45 @@ on_god_mode_changed(
 	lf_player_set_god_mode(self->player, god_mode);
 }
 
+/* M4: the progression's save section (lf_save_game_register_section()) */
+static GVariant *
+save_progression(
+	gpointer   user_data,
+	GError   **error
+){
+	(void)error;
+	return lf_progression_save_state(LF_PROGRESSION(user_data));
+}
+
+static gboolean
+load_progression(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	return lf_progression_restore_state(LF_PROGRESSION(user_data), state, error);
+}
+
+/*
+ * create_m4:
+ * M4 subsystems (wired by the M4 contract, U4.0): progression and rest
+ * (U4.3), song manager and ambience (U4.5), lighting (U4.6).  Created
+ * before the default player so lf_session_set_player() reaches them.
+ */
+static void
+create_m4(LfSession *self)
+{
+	self->progression = lf_progression_new(self->config, self->hooks);
+	self->rest = lf_rest_new(self->config, self->hooks);
+	self->music = lf_music_new(self->config, self->hooks, self->tables);
+	self->ambience = lf_ambience_new(self->config);
+	self->lighting = lf_lighting_new(self->config);
+	if (self->save != NULL)
+		lf_save_game_register_section(self->save, LF_SESSION_PROGRESSION_SECTION,
+		                              save_progression, load_progression,
+		                              g_object_ref(self->progression), g_object_unref);
+}
+
 /*
  * create_gameplay:
  * The M3 subsystems, in dependency order: random source, default
@@ -559,6 +615,8 @@ create_gameplay(LfSession *self)
 		self->spawned_hook = lf_hook_bus_connect_full(self->hooks, LF_HOOK_ENTITY_SPAWNED,
 		                                              "session", on_entity_spawned, self,
 		                                              NULL, -100);
+
+	create_m4(self);
 
 	/* a default character until a new game or a load replaces it */
 	player = lf_player_new(NULL, NULL);
@@ -689,7 +747,8 @@ run_tick(
 	 * player stands still) --- */
 	input = self->input;
 	input.yaw = self->yaw;
-	if (!self->player_dead)
+	/* M4: a resting player does not move (the rest passes the hours) */
+	if (!self->player_dead && !(self->rest != NULL && lf_rest_is_resting(self->rest)))
 		lf_player_motor_step(self->motor, &input, (gfloat)delta);
 	self->input.jump = FALSE;
 
@@ -716,6 +775,15 @@ run_tick(
 		lf_melee_update(self->melee, (gfloat)delta);
 	if (self->entities != NULL)
 		lf_entity_manager_update(self->entities, (gfloat)delta);
+
+	/* --- M4: resting or progression, then music, ambience, lighting --- */
+	if (lf_rest_is_resting(self->rest))
+		lf_rest_step(self->rest, self, delta);
+	else if (!self->player_dead)
+		lf_progression_step(self->progression, self, delta);
+	lf_music_update(self->music, self, delta);
+	lf_ambience_update(self->ambience, self, delta);
+	lf_lighting_update(self->lighting, self, delta);
 
 	/* --- world clock --- */
 	lf_world_time_update(self->clock, delta);
@@ -1292,6 +1360,8 @@ lf_session_set_player(
 		lf_entity_manager_set_player(self->entities, player);
 	if (self->loot != NULL)
 		lf_loot_system_set_player(self->loot, player);
+	if (self->progression != NULL)
+		lf_progression_set_player(self->progression, player);
 
 	career = lf_entity_get_career(LF_ENTITY(player));
 	if (lf_entity_get_name(LF_ENTITY(player))[0] != '\0' && career != NULL && career->name != NULL)
@@ -1371,4 +1441,46 @@ lf_session_open_container(
 	g_return_if_fail(LF_IS_CONTAINER(container));
 
 	g_signal_emit(self, signals[SIGNAL_CONTAINER_OPENED], 0, container);
+}
+
+/* --- M4 subsystems (contract U4.0) --- */
+
+LfProgression *
+lf_session_get_progression(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->progression;
+}
+
+LfRest *
+lf_session_get_rest(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->rest;
+}
+
+LfMusic *
+lf_session_get_music(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->music;
+}
+
+LfAmbience *
+lf_session_get_ambience(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->ambience;
+}
+
+LfLighting *
+lf_session_get_lighting(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->lighting;
 }

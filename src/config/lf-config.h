@@ -203,6 +203,43 @@ gchar *
 lf_config_to_yaml(LfConfig *self);
 
 /**
+ * lf_config_get_user_yaml_path:
+ *
+ * The per-user YAML configuration the options window saves to and
+ * lf_config_find_yaml() searches first:
+ * `$XDG_CONFIG_HOME/librefall/config.yaml`.  The file need not exist.
+ *
+ * Returns: (transfer full): the path
+ */
+gchar *
+lf_config_get_user_yaml_path(void);
+
+/**
+ * lf_config_save_yaml_file:
+ * @self: an #LfConfig
+ * @path: (nullable): where to write; %NULL is
+ *   lf_config_get_user_yaml_path()
+ * @error: return location for a #GError
+ *
+ * Writes lf_config_to_yaml() to @path, creating its directory, through
+ * a temporary file renamed over the old one (a failed write leaves the
+ * old file intact).  Every option is written, including values a
+ * command line override (`--set`, `--seed`, ...) set for this run:
+ * callers that save from a running game (the options window) save a
+ * copy holding only the options they edit (lf_config_copy() of a
+ * configuration loaded from the user file).
+ *
+ * Returns: %TRUE when the file was written; %FALSE with
+ *   %LF_ERROR_IO otherwise
+ */
+gboolean
+lf_config_save_yaml_file(
+	LfConfig     *self,
+	const gchar  *path,
+	GError      **error
+);
+
+/**
  * lf_config_to_org_reference:
  *
  * Renders the schema (key, type, default, range, description) as an

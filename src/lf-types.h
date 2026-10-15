@@ -101,6 +101,35 @@ typedef struct _LfSaveGame LfSaveGame;
 typedef struct _LfSoundLibrary LfSoundLibrary;
 typedef struct _LfSfx LfSfx;
 
+/*
+ * M4 types (front end, character creation, progression, audio,
+ * lighting), declared early: the session, the game and the windows
+ * pass them around before their headers are included.
+ */
+
+/* ui/windows/chargen/, entity/ */
+typedef struct _LfCharacterDocument LfCharacterDocument;
+typedef struct _LfChargen LfChargen;
+typedef struct _LfRaceTemplate LfRaceTemplate;
+typedef struct _LfProgression LfProgression;
+typedef struct _LfRest LfRest;
+
+/* rules/ */
+typedef struct _LfNameGenerator LfNameGenerator;
+
+/* audio/ */
+typedef struct _LfMusic LfMusic;
+typedef struct _LfMusicPlayer LfMusicPlayer;
+typedef struct _LfAmbience LfAmbience;
+
+/* world/ */
+typedef struct _LfLighting LfLighting;
+typedef struct _LfSceneLight LfSceneLight;
+
+/* game/states/, media/ */
+typedef struct _LfFrontEnd LfFrontEnd;
+typedef struct _LfVideoPlayer LfVideoPlayer;
+
 G_END_DECLS
 
 #endif /* LF_TYPES_H */

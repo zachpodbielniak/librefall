@@ -73,6 +73,13 @@ Left for later milestones:
 - the pause menu's detail bar and controls page are placeholders (M10); after death with no saves the death screen starts a new game (no title menu before M4);
 - raylib leaks 64 bytes per unloaded sound alias (third party, reported in libregnum's docs; libregnum pools at most 8 aliases per sound).
 
+* Milestone 4: front end, character creation, progression, audio, lighting
+
+In progress.  Launching shows the intro cinematics and the title menu, New Game runs the classic character creation (or =start.skip-chargen= / =--quick-start=), progression, rest and the character sheet work, MIDI.BSA music plays through a SoundFont with the =SongManager= context rules and ambient sounds, dungeons are lit by their lights and the player's torch, the options window saves the user configuration.  Headless runs keep the quick-start character.
+
+- Contract (U4.0): done.  Hooks =character-created=, =rest-start=, =rest-end=, =music-changed=, =video-started=, =video-finished=; the M4 configuration keys (=video.intro=, =audio.soundfont= ...; =start.skip-intro=, =start.skip-chargen=, =start.quick-character= now default to false); =LfFrontEnd= with the quick-start fallback; the reader lanes (BIOG, CLASSES.DAT, NAMEGEN, FACTION, RUMOR, BOOK, SPELLS.STD, MAGIC.DEF; VID, FLC, HMI -> SMF, MIDI.BSA) merged.  [[file:design/m4-contract.org][design/m4-contract.org]].
+- Units: U4.2 character creation, U4.3 progression and rest, U4.4 + U4.5 MIDI synth (libregnum), music and ambience, U4.6 lighting, U4.7 title, menu and options, U4.8 cinematics.
+
 * Upstream libregnum/graylib work
 
 1. Dropped: graylib indexed images and textured custom meshes turned out unnecessary (palette expansion happens in =LfIndexedImage=; =LrgStaticBatch= already takes texcoords).

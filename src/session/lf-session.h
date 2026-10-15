@@ -729,6 +729,70 @@ lf_session_open_container(
  * the death screen.
  */
 
+/* ------------------------------------------------------------------ */
+/* M4 contract (U4.0)                                                   */
+
+/**
+ * lf_session_get_progression:
+ * @self: an #LfSession
+ *
+ * Skill tallies, level ups, fatigue and encumbrance of the player
+ * (U4.3).  Stepped every tick after the enemies unless the player rests
+ * or is dead; its state is the save section "progression".
+ *
+ * Returns: (transfer none): the progression
+ */
+LfProgression *
+lf_session_get_progression(LfSession *self);
+
+/**
+ * lf_session_get_rest:
+ * @self: an #LfSession
+ *
+ * Resting and loitering (U4.3).  While it rests the motor does not move
+ * and lf_rest_step() runs instead of the progression.
+ *
+ * Returns: (transfer none): the rest state
+ */
+LfRest *
+lf_session_get_rest(LfSession *self);
+
+/**
+ * lf_session_get_music:
+ * @self: an #LfSession
+ *
+ * The song manager (U4.5), updated every tick; the windowed game plays
+ * its choice through #LfMusicPlayer.
+ *
+ * Returns: (transfer none): the song manager
+ */
+LfMusic *
+lf_session_get_music(LfSession *self);
+
+/**
+ * lf_session_get_ambience:
+ * @self: an #LfSession
+ *
+ * Random ambient sounds (U4.5), updated every tick; they arrive as
+ * #LfSession::sound.
+ *
+ * Returns: (transfer none): the ambience
+ */
+LfAmbience *
+lf_session_get_ambience(LfSession *self);
+
+/**
+ * lf_session_get_lighting:
+ * @self: an #LfSession
+ *
+ * The lights of the active space (U4.6), updated every tick; the
+ * windowed game draws with them.
+ *
+ * Returns: (transfer none): the lighting
+ */
+LfLighting *
+lf_session_get_lighting(LfSession *self);
+
 G_END_DECLS
 
 #endif /* LF_SESSION_H */

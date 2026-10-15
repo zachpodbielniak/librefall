@@ -15,6 +15,7 @@
 #include <yaml-glib.h>
 #include <math.h>
 #include <string.h>
+#include <errno.h>
 
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
@@ -37,6 +38,7 @@ enum {
 	PROP_VIDEO_VSYNC,
 	PROP_VIDEO_TARGET_FPS,
 	PROP_VIDEO_FOV,
+	PROP_VIDEO_INTRO,
 
 	/* camera: */
 	PROP_CAMERA_MODE,
@@ -75,6 +77,9 @@ enum {
 	PROP_AUDIO_MUSIC_VOLUME,
 	PROP_AUDIO_SFX_VOLUME,
 	PROP_AUDIO_POSITIONAL_SFX,
+	PROP_AUDIO_SOUNDFONT,
+	PROP_AUDIO_MUSIC_ENABLED,
+	PROP_AUDIO_ALTERNATE_MUSIC,
 
 	/* ui: */
 	PROP_UI_SKIN,
@@ -84,6 +89,11 @@ enum {
 	/* enhancements: */
 	PROP_ENHANCEMENTS_ENEMY_INFIGHTING,
 	PROP_ENHANCEMENTS_ENHANCED_COMBAT_AI,
+	PROP_ENHANCEMENTS_DUNGEON_AMBIENT_LIGHT_SCALE,
+	PROP_ENHANCEMENTS_NIGHT_AMBIENT_LIGHT_SCALE,
+	PROP_ENHANCEMENTS_PLAYER_TORCH_LIGHT_SCALE,
+	PROP_ENHANCEMENTS_PLAYER_TORCH_FROM_ITEMS,
+	PROP_ENHANCEMENTS_LOITER_LIMIT_HOURS,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -127,6 +137,8 @@ static const DefaultBinding default_bindings[] = {
 	{ "attack",             { "MouseLeft", NULL } },
 	{ "ready-weapon",       { "Z", NULL } },
 	{ "inventory",          { "I", NULL } },
+	{ "character-sheet",    { "F7", NULL } },
+	{ "rest",               { "R", NULL } },
 	{ "mode-steal",         { "F1", NULL } },
 	{ "mode-grab",          { "F2", NULL } },
 	{ "mode-info",          { "F3", NULL } },
@@ -652,6 +664,16 @@ lf_config_class_init(LfConfigClass *klass)
 		"Vertical field of view in degrees", 30.0, 120.0, 65.0, RW_FLAGS);
 
 	/**
+	 * LfConfig:video-intro:
+	 *
+	 * Play the intro cinematics at launch.
+	 */
+	properties[PROP_VIDEO_INTRO] = g_param_spec_boolean("video-intro", NULL,
+		"Play the intro cinematics (ANIM0000.VID, ANIM0011.VID, DAG2.VID) before the title "
+		"screen; any key skips one",
+		TRUE, RW_FLAGS);
+
+	/**
 	 * LfConfig:camera-mode:
 	 *
 	 * Camera mode at startup.
@@ -820,10 +842,12 @@ lf_config_class_init(LfConfigClass *klass)
 	/**
 	 * LfConfig:start-quick-character:
 	 *
-	 * Skip character creation with a quick-start character.
+	 * Start new games with a quick-start character.
 	 */
 	properties[PROP_START_QUICK_CHARACTER] = g_param_spec_boolean("start-quick-character", NULL,
-		"Skip character creation with a quick-start character", TRUE, RW_FLAGS);
+		"Start new games with a quick-start character of start.quick-class instead of "
+		"character creation (--quick-start forces it; headless runs always use it)",
+		FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:start-quick-class:
@@ -839,19 +863,21 @@ lf_config_class_init(LfConfigClass *klass)
 	/**
 	 * LfConfig:start-skip-intro:
 	 *
-	 * Skip the intro video and title screen.
+	 * Skip the intro cinematics and the title menu.
 	 */
 	properties[PROP_START_SKIP_INTRO] = g_param_spec_boolean("start-skip-intro", NULL,
-		"Skip the intro video and title screen (they arrive in M4 and M9)",
-		TRUE, RW_FLAGS);
+		"Skip the intro cinematics and the title menu: launching starts a new game at once",
+		FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:start-skip-chargen:
 	 *
-	 * Skip character creation.
+	 * Skip the character creation windows with a random character.
 	 */
 	properties[PROP_START_SKIP_CHARGEN] = g_param_spec_boolean("start-skip-chargen", NULL,
-		"Skip character creation (full creation arrives in M4)", TRUE, RW_FLAGS);
+		"Skip the character creation windows with a random character (race, class, "
+		"biography, name and face rolled)",
+		FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:start-tutorial:
@@ -896,6 +922,35 @@ lf_config_class_init(LfConfigClass *klass)
 		TRUE, RW_FLAGS);
 
 	/**
+	 * LfConfig:audio-soundfont:
+	 *
+	 * SoundFont (SF2) the music synthesizer plays MIDI.BSA with.
+	 */
+	properties[PROP_AUDIO_SOUNDFONT] = g_param_spec_string("audio-soundfont", NULL,
+		"SoundFont (.sf2) for the music (null: the first of "
+		"/usr/share/soundfonts/default.sf2, /usr/share/soundfonts/FluidR3_GM.sf2, "
+		"/usr/share/sounds/sf2/FluidR3_GM.sf2; Fedora package fluid-soundfont-gm; "
+		"none found: no music)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-music-enabled:
+	 *
+	 * Play music.
+	 */
+	properties[PROP_AUDIO_MUSIC_ENABLED] = g_param_spec_boolean("audio-music-enabled", NULL,
+		"Play MIDI.BSA music chosen by the song manager", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-alternate-music:
+	 *
+	 * Use the alternate (FM) song lists.
+	 */
+	properties[PROP_AUDIO_ALTERNATE_MUSIC] = g_param_spec_boolean("audio-alternate-music", NULL,
+		"Use Daggerfall Unity's alternate song lists (AlternateMusic) for exteriors and dungeons",
+		FALSE, RW_FLAGS);
+
+	/**
 	 * LfConfig:ui-skin:
 	 *
 	 * UI skin.
@@ -938,6 +993,57 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_ENHANCEMENTS_ENHANCED_COMBAT_AI] = g_param_spec_boolean("enhancements-enhanced-combat-ai", NULL,
 		"Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI)",
 		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-dungeon-ambient-light-scale:
+	 *
+	 * Scale of the ambient light in dungeons.
+	 */
+	properties[PROP_ENHANCEMENTS_DUNGEON_AMBIENT_LIGHT_SCALE] = g_param_spec_double(
+		"enhancements-dungeon-ambient-light-scale", NULL,
+		"Scale of the ambient light inside dungeons (0: only torches and light sources)",
+		0.0, 1.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-night-ambient-light-scale:
+	 *
+	 * Scale of the exterior ambient light at night.
+	 */
+	properties[PROP_ENHANCEMENTS_NIGHT_AMBIENT_LIGHT_SCALE] = g_param_spec_double(
+		"enhancements-night-ambient-light-scale", NULL,
+		"Scale of the exterior ambient light at night",
+		0.0, 1.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-player-torch-light-scale:
+	 *
+	 * Scale of the player's torch.
+	 */
+	properties[PROP_ENHANCEMENTS_PLAYER_TORCH_LIGHT_SCALE] = g_param_spec_double(
+		"enhancements-player-torch-light-scale", NULL,
+		"Scale of the light the player carries in dungeons and at night (0: none)",
+		0.0, 1.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-player-torch-from-items:
+	 *
+	 * The player's torch needs a light source item.
+	 */
+	properties[PROP_ENHANCEMENTS_PLAYER_TORCH_FROM_ITEMS] = g_param_spec_boolean(
+		"enhancements-player-torch-from-items", NULL,
+		"The player's light needs an equipped light source item (torch, lantern, candle) "
+		"instead of always being on",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-loiter-limit-hours:
+	 *
+	 * Longest loiter in hours.
+	 */
+	properties[PROP_ENHANCEMENTS_LOITER_LIMIT_HOURS] = g_param_spec_int(
+		"enhancements-loiter-limit-hours", NULL,
+		"Longest loiter of the rest window, in hours",
+		1, 999, 3, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:
@@ -1170,6 +1276,51 @@ lf_config_find_yaml(const gchar *explicit_path)
 #endif
 
 	return NULL;
+}
+
+/*
+ * lf_config_get_user_yaml_path:
+ * The first path lf_config_find_yaml() tries without --config.
+ */
+gchar *
+lf_config_get_user_yaml_path(void)
+{
+	return g_build_filename(g_get_user_config_dir(), "librefall", "config.yaml", NULL);
+}
+
+/*
+ * lf_config_save_yaml_file:
+ * g_file_set_contents() writes a temporary file beside @path and
+ * renames it over the old one, so readers never see half a file.
+ */
+gboolean
+lf_config_save_yaml_file(
+	LfConfig     *self,
+	const gchar  *path,
+	GError      **error
+){
+	g_autofree gchar *target = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *text = NULL;
+	g_autoptr(GError) local = NULL;
+
+	g_return_val_if_fail(LF_IS_CONFIG(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	target = path != NULL ? g_strdup(path) : lf_config_get_user_yaml_path();
+	dir = g_path_get_dirname(target);
+	if (g_mkdir_with_parents(dir, 0755) != 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_IO, "%s: cannot create the directory: %s",
+		            dir, g_strerror(errno));
+		return FALSE;
+	}
+
+	text = lf_config_to_yaml(self);
+	if (!g_file_set_contents(target, text, -1, &local)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_IO, "%s: %s", target, local->message);
+		return FALSE;
+	}
+	return TRUE;
 }
 
 /* --- YAML loading (stage, validate, apply) --- */

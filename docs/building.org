@@ -23,6 +23,8 @@ librefall builds libregnum from its submodule, so the package list is libregnum'
 
 Milestone 3 (enemies, combat, loot, saves, sound effects) needs no new packages: =LfTables= parses =data/tables/*.yaml= with libyaml (already listed), save games use libregnum's =LrgSaveManager= (yaml-glib, built from the submodule), and positional sound effects use graylib's raylib audio (miniaudio, which opens PipeWire/PulseAudio or ALSA at run time).
 
+Milestone 4 (front end, music, lighting) needs no new build packages: the MIDI synthesizer is libregnum's =LrgMidiSynth= on vendored, unmodified single-header TinySoundFont/TinyMidiLoader, cinematics use graylib's textures and audio streams.  At run time the music wants a General MIDI SoundFont: =fluid-soundfont-gm= installs =/usr/share/soundfonts/FluidR3_GM.sf2=, which librefall finds by itself (or set =audio.soundfont=); without one the game warns once and plays no music.
+
 On Immutablue/Hyacinth Macaw add these to the image build; for a quick experiment use =bootc usr-overlay= only after deciding to.
 
 Scripting backends are compiled into libregnum when their packages are present; =config.mk= repeats libregnum's probes (=luajit=, =python3-embed=, =gjs-1.0=, =girepository-2.0= with =BUILD_GIR=1=, the crispy submodule) to pass the same =LRG_HAS_*= defines to librefall, and =make show-config= prints the result.  crispy C mods are compiled at run time and need =gcc=, =pkgconf-pkg-config= and =glib2-devel= on the machine that runs the game.
