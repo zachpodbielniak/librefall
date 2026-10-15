@@ -535,3 +535,120 @@ lf_tb_rdb_actions(void)
 
 	return g_byte_array_free_to_bytes(b);
 }
+
+/* --- lf_tb_rdb_spawns (M3 contract: enemy and treasure markers) --- */
+
+typedef struct {
+	guint8  type;        /* 1 model, 3 flat */
+	gint32  pos[3];
+	guint16 archive;     /* flats */
+	guint16 record;
+	guint8  magnitude;
+	guint8  sound_index;
+} SpawnObject;
+
+static const SpawnObject spawn_objects[LF_TB_SPAWN_N_OBJECTS] = {
+	{ 1, { 0, 0, 0 },       0,   0,  0, 0 },
+	{ 3, { 0, -64, 0 },     199, 10, 0, 0 },
+	{ 3, { 100, 0, 100 },   199, 16, 1, 0x83 },
+	{ 3, { 200, 0, 100 },   199, 15, 0, 0 },
+	{ 3, { 300, 0, 100 },   199, 19, 0, 0 },
+	{ 3, { 400, 0, 100 },   216, 2,  0, 0 }
+};
+
+gint32
+lf_tb_rdb_spawns_offset(guint index)
+{
+	return (gint32)(ACTION_OBJECTS_START + index * 25);
+}
+
+GBytes *
+lf_tb_rdb_spawns(void)
+{
+	GByteArray *b;
+	gsize unknown_header;
+	gsize resources;
+	gsize res;
+	gsize unknown;
+	guint i;
+
+	b = g_byte_array_new();
+	lf_tw_u32(b, 0);
+	lf_tw_u32(b, 1);
+	lf_tw_u32(b, 1);
+	lf_tw_u32(b, RDB_ROOTS_OFFSET);
+	lf_tw_u32(b, 0);
+
+	/* model references: 0 = 1000 */
+	for (i = 0; i < 750; i++) {
+		lf_tw_fixed(b, i == 0 ? "01000" : "", 5);
+		lf_tw_fixed(b, "", 3);
+	}
+	lf_tw_zeros(b, 750 * 4);
+
+	unknown_header = b->len;
+	lf_tw_u32(b, 0);
+	lf_tw_u32(b, 1);
+	lf_tw_u32(b, 2);
+	lf_tw_u32(b, 3);
+	lf_tw_u32(b, 4);
+	lf_tw_zeros(b, 32);
+	lf_tw_fixed(b, "DAGR", 4);
+	lf_tw_zeros(b, 456);
+	g_assert(b->len == RDB_ROOTS_OFFSET);
+
+	lf_tw_i32(b, ACTION_OBJECTS_START);
+
+	/* objects: doubly linked list in index order */
+	resources = ACTION_OBJECTS_START + LF_TB_SPAWN_N_OBJECTS * 25;
+	res = resources;
+	for (i = 0; i < LF_TB_SPAWN_N_OBJECTS; i++) {
+		const SpawnObject *o;
+
+		o = &spawn_objects[i];
+		lf_tw_i32(b, i + 1 < LF_TB_SPAWN_N_OBJECTS ? lf_tb_rdb_spawns_offset(i + 1) : -1);
+		lf_tw_i32(b, i > 0 ? lf_tb_rdb_spawns_offset(i - 1) : -1);
+		lf_tw_i32(b, o->pos[0]);
+		lf_tw_i32(b, o->pos[1]);
+		lf_tw_i32(b, o->pos[2]);
+		lf_tw_u8(b, o->type);
+		lf_tw_u32(b, (guint32)res);
+		res += o->type == 1 ? 23 : 11;
+	}
+	g_assert(b->len == resources);
+
+	/* resources: the floor model, then flats (magnitude, sound index) */
+	for (i = 0; i < LF_TB_SPAWN_N_OBJECTS; i++) {
+		const SpawnObject *o;
+
+		o = &spawn_objects[i];
+		if (o->type == 1) {
+			lf_tw_i32(b, 0);
+			lf_tw_i32(b, 0);
+			lf_tw_i32(b, 0);
+			lf_tw_u16(b, 0);
+			lf_tw_u32(b, 0);
+			lf_tw_u8(b, 0);
+			lf_tw_i32(b, 0);
+		} else {
+			lf_tw_u16(b, (guint16)(o->archive << 7 | o->record));
+			lf_tw_u16(b, 0);
+			lf_tw_u8(b, o->magnitude);
+			lf_tw_u8(b, o->sound_index);
+			lf_tw_i32(b, -1);
+			lf_tw_u8(b, 0);
+		}
+	}
+
+	/* unknown list: one stored entry and a terminator */
+	unknown = b->len;
+	lf_tw_patch_u32(b, unknown_header, (guint32)unknown);
+	lf_tw_i32(b, (gint32)(unknown + 10));
+	lf_tw_i16(b, 1);
+	lf_tw_i32(b, 0);
+	lf_tw_i32(b, -1);
+	lf_tw_i16(b, 0);
+	lf_tw_i32(b, 0);
+
+	return g_byte_array_free_to_bytes(b);
+}

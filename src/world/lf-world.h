@@ -404,6 +404,57 @@ lf_world_get_maps(LfWorld *self);
 LfBlocksFile *
 lf_world_get_blocks(LfWorld *self);
 
+/* --- M3 contract (U3.0): persistence --- */
+
+/**
+ * lf_world_get_space_key:
+ * @self: an #LfWorld
+ *
+ * A stable name of the active space for per-space records (dead enemies,
+ * looted containers, door states): "none", "exterior",
+ * "dungeon:<map x>,<map y>" or
+ * "interior:<map x>,<map y>:<block x>,<block y>:<record>".
+ *
+ * Returns: (transfer full): the key
+ */
+gchar *
+lf_world_get_space_key(LfWorld *self);
+
+/**
+ * lf_world_save_state:
+ * @self: an #LfWorld
+ *
+ * The active space for save games (U3.6): `a{sv}` with "space" (nick),
+ * "map-x", "map-y", the interior's "block-x", "block-y", "record",
+ * "door-index", and the exterior return point of an interior
+ * ("return-x", "return-y", "return-z", "return-yaw", "return-map-x",
+ * "return-map-y", "has-return").
+ *
+ * Returns: (transfer full): the state
+ */
+GVariant *
+lf_world_save_state(LfWorld *self);
+
+/**
+ * lf_world_restore_state:
+ * @self: an #LfWorld
+ * @state: a state from lf_world_save_state()
+ * @error: return location for a #GError
+ *
+ * Rebuilds the saved space through the normal transitions
+ * (lf_world_enter_dungeon(), lf_world_enter_building(),
+ * lf_world_teleport_map_pixel(); hooks fire as usual) and restores the
+ * interior's return point.  The caller places the player afterwards.
+ *
+ * Returns: %TRUE on success; on failure the world is as before
+ */
+gboolean
+lf_world_restore_state(
+	LfWorld   *self,
+	GVariant  *state,
+	GError   **error
+);
+
 G_END_DECLS
 
 #endif /* LF_WORLD_H */

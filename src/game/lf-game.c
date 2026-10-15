@@ -140,7 +140,202 @@ report_optional(
 ){
 	if (error == NULL)
 		return;
+	/* a contract stub whose unit has not landed is expected, not a fault */
+	if (g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED)) {
+		g_debug("game: %s: %s", what, error->message);
+		return;
+	}
 	g_warning("game: %s: %s", what, error->message);
+}
+
+/* ------------------------------------------------------------------ */
+/* M3: combat, loot, saves, sounds (wiring by the M3 contract, U3.0)    */
+
+/* LfEntity::damaged of the player: the camera recoil (U3.5) */
+static void
+on_player_damaged(
+	LfEntity       *player,
+	gint            amount,
+	LfDamageSource  source,
+	LfEntity       *attacker,
+	gpointer        user_data
+){
+	LfGame *game;
+	gint recoil;
+
+	(void)source;
+	(void)attacker;
+	game = LF_GAME(user_data);
+	if (amount <= 0)
+		return;
+	g_object_get(game->config, "controls-camera-recoil", &recoil, NULL);
+	lf_camera_rig_add_recoil(game->rig, (LfCameraRecoil)recoil,
+	                         (gfloat)amount / (gfloat)MAX(lf_entity_get_max_health(player), 1));
+}
+
+/* the player entity may be replaced (new game, load): follow it */
+static void
+track_player(LfGame *game)
+{
+	LfPlayer *player;
+
+	player = lf_session_get_player(game->session);
+	if (player == game->recoil_player)
+		return;
+	if (game->recoil_player != NULL)
+		g_clear_signal_handler(&game->recoil_id, game->recoil_player);
+	g_clear_weak_pointer(&game->recoil_player);
+	if (player == NULL)
+		return;
+	g_set_weak_pointer(&game->recoil_player, player);
+	game->recoil_id = g_signal_connect(player, "damaged", G_CALLBACK(on_player_damaged), game);
+}
+
+/*
+ * game_actions:
+ * The M3 input actions of a presented session, after the windows had
+ * their turn: attack (held; vanilla gestures come from the mouse look),
+ * ready-weapon, quicksave, quickload.  Failures go to the message line.
+ */
+static void
+game_actions(LfGame *game)
+{
+	LfMelee *melee;
+	LfSaveGame *save;
+
+	melee = lf_session_get_melee(game->session);
+	if (melee != NULL) {
+		lf_melee_set_attack_held(melee, game->captured && !game->paused &&
+		                         lf_input_is_down(game->input, "attack"));
+		if (lf_input_was_pressed(game->input, "ready-weapon"))
+			lf_melee_toggle_ready(melee);
+	}
+
+	save = lf_session_get_save_game(game->session);
+	if (save == NULL)
+		return;
+	if (lf_input_was_pressed(game->input, "quicksave")) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_save_game_quicksave(save, &error)) {
+			lf_session_post_message(game->session, "Quicksave failed.");
+			report_optional("quicksave", error);
+		}
+	}
+	if (lf_input_was_pressed(game->input, "quickload")) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_save_game_quickload(save, &error)) {
+			lf_session_post_message(game->session, "Quickload failed.");
+			report_optional("quickload", error);
+		}
+	}
+}
+
+/*
+ * present_m3:
+ * Per presented frame after the session stepped: the weapon view
+ * follows the melee state (first person only), the HUD bars the
+ * player's vitals, the listener the camera.
+ */
+static void
+present_m3(
+	LfGame  *game,
+	gdouble  delta
+){
+	LfPlayer *player;
+	gfloat eye[3];
+	gfloat target[3];
+	gfloat forward[3];
+	gfloat length;
+
+	track_player(game);
+	player = lf_session_get_player(game->session);
+
+	if (game->weapon_view != NULL && lf_session_get_melee(game->session) != NULL) {
+		lf_weapon_view_set_visible(game->weapon_view,
+			lf_camera_rig_get_mode(game->rig) == LF_CAMERA_MODE_FIRST_PERSON &&
+			!lf_session_is_player_dead(game->session));
+		lf_weapon_view_update(game->weapon_view, lf_session_get_melee(game->session),
+		                      (gfloat)delta,
+		                      lf_player_motor_get_state(lf_session_get_player_motor(game->session)) !=
+		                      LF_MOTOR_STATE_IDLE);
+	}
+
+	if (game->ui != NULL && player != NULL) {
+		gfloat health;
+		gfloat fatigue;
+		gfloat magicka;
+
+		lf_entity_get_vital_fractions(LF_ENTITY(player), &health, &fatigue, &magicka);
+		lf_ui_hud_set_vitals(game->ui, health, fatigue, magicka);
+	}
+
+	if (game->sfx != NULL) {
+		lf_camera_rig_get_eye(game->rig, eye);
+		lf_camera_rig_get_target(game->rig, target);
+		forward[0] = target[0] - eye[0];
+		forward[1] = target[1] - eye[1];
+		forward[2] = target[2] - eye[2];
+		length = sqrtf(forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2]);
+		if (length > 1e-6f) {
+			forward[0] /= length;
+			forward[1] /= length;
+			forward[2] /= length;
+			lf_sfx_set_listener(game->sfx, eye, forward);
+		}
+		lf_sfx_update(game->sfx);
+	}
+}
+
+/*
+ * setup_m3:
+ * Window start-up: the weapon view, the sound effects (without
+ * DAGGER.SND or an audio device the game is silent) and the built-in
+ * windows (inventory, loot, pause, save/load, death).
+ */
+static void
+setup_m3(LfGame *game)
+{
+	LfAssets *assets;
+
+	assets = lf_session_get_assets(game->session);
+	game->weapon_view = lf_weapon_view_new(game->config, assets);
+
+	{
+		g_autoptr(GError) error = NULL;
+
+		game->sounds = lf_sound_library_new(lf_session_get_vfs(game->session), &error);
+		if (game->sounds == NULL) {
+			report_optional("sound effects", error);
+		} else {
+			game->sfx = lf_sfx_new(game->config, game->sounds);
+			lf_sfx_attach_session(game->sfx, game->session);
+		}
+	}
+
+	if (game->ui != NULL) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_ui_windows_install(game->ui, game->session, &error))
+			report_optional("windows", error);
+	}
+}
+
+/* window shutdown: GPU data and voices go while the context exists */
+static void
+shutdown_m3(LfGame *game)
+{
+	if (game->weapon_view != NULL)
+		lf_weapon_view_release_gpu(game->weapon_view);
+	if (lf_session_get_entities(game->session) != NULL)
+		lf_entity_manager_release_gpu(lf_session_get_entities(game->session));
+	if (lf_session_get_loot(game->session) != NULL)
+		lf_loot_system_release_gpu(lf_session_get_loot(game->session));
+	if (game->sfx != NULL) {
+		lf_sfx_stop_all(game->sfx);
+		lf_sfx_attach_session(game->sfx, NULL);
+	}
 }
 
 /* --- presenting a session --- */
@@ -386,7 +581,14 @@ update_session(
 	}
 
 	session_input(game);
-	lf_session_step(game->session, delta);
+	game_actions(game);
+
+	/* a built-in window (inventory, pause, save/load, death) holds the
+	 * simulation, as classic Daggerfall pauses behind its windows */
+	game->paused = game->ui != NULL && lf_ui_windows_any_open(game->ui);
+	if (!game->paused)
+		lf_session_step(game->session, delta);
+	present_m3(game, delta);
 
 	/* the rig moves only the free camera; the body is the motor's */
 	memset(&still, 0, sizeof(still));
@@ -459,6 +661,14 @@ lf_world_state_draw(LrgGameState *state)
 			lf_overworld_draw(lf_world_get_overworld(world), eye);
 		else if (self->game->shown != NULL)
 			lf_scene_draw(self->game->shown, eye);
+
+		/* M3: enemies, corpses and treasure piles */
+		if (lf_session_get_entities(self->game->session) != NULL)
+			lf_entity_manager_draw(lf_session_get_entities(self->game->session),
+			                       lf_session_get_assets(self->game->session), eye);
+		if (lf_session_get_loot(self->game->session) != NULL)
+			lf_loot_system_draw(lf_session_get_loot(self->game->session),
+			                    lf_session_get_assets(self->game->session), eye);
 	}
 	lf_scene_draw(self->game->scene, eye);
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
@@ -649,6 +859,8 @@ lf_game_window_post_startup(LrgGameTemplate *template)
 		if (!lf_ui_manager_load_skin(self->game->ui, lf_session_get_assets(self->game->session), &error))
 			report_optional("UI skin", error);
 	}
+	if (self->game->session != NULL)
+		setup_m3(self->game);
 
 	set_capture(self, TRUE);
 }
@@ -673,6 +885,7 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 		if (overworld != NULL)
 			lf_overworld_release_gpu(overworld);
 		g_clear_object(&self->game->shown);
+		shutdown_m3(self->game);
 	}
 	if (self->game->ui != NULL && lf_ui_manager_get_skin(self->game->ui) != NULL)
 		lf_ui_skin_release_gpu(lf_ui_manager_get_skin(self->game->ui));
@@ -703,6 +916,24 @@ lf_game_window_on_mouse_look(
 		return;
 	if (fabsf(delta_x) > LF_GAME_MOUSE_MAX_DELTA || fabsf(delta_y) > LF_GAME_MOUSE_MAX_DELTA)
 		return;
+
+	/* M3: a vanilla swing gesture (attack held, weapon drawn) moves the
+	 * weapon, not the view (Daggerfall Unity's WeaponManager) */
+	if (game->session != NULL && lf_session_get_melee(game->session) != NULL &&
+	    lf_input_is_down(game->input, "attack") &&
+	    lf_melee_is_ready(lf_session_get_melee(game->session))) {
+		gint mode;
+		gint width;
+		gint height;
+
+		g_object_get(game->config, "controls-weapon-swing-mode", &mode, NULL);
+		if (mode == LF_WEAPON_SWING_MODE_VANILLA) {
+			lrg_game_template_get_window_size(LRG_GAME_TEMPLATE(template), &width, &height);
+			lf_melee_add_gesture(lf_session_get_melee(game->session), delta_x, delta_y,
+			                     (gfloat)MAX(width, height));
+			return;
+		}
+	}
 
 	g_object_get(game->config,
 	             "camera-mouse-sensitivity", &sensitivity,
@@ -784,9 +1015,19 @@ lf_game_window_pre_update(
 
 	lf_input_poll(game->input);
 
-	/* Escape frees the pointer first and quits on a second press; a
-	 * click into the window locks it again */
+	/* Escape frees the pointer first; with the pointer free it opens the
+	 * pause menu (M3 windows) or, without the windows, quits.  A click
+	 * into the window locks the pointer again. */
 	ui_consumed = route_ui_input(game);
+	if (game->ui != NULL && !ui_consumed) {
+		if (lf_input_was_pressed(game->input, "inventory"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "inventory");
+		if (lf_input_was_pressed(game->input, "pause") && !game->captured)
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "pause");
+		/* windows want the pointer */
+		if (game->captured && lf_ui_windows_any_open(game->ui))
+			set_capture(self, FALSE);
+	}
 	if (lf_input_was_pressed(game->input, "pause")) {
 		if (game->captured) {
 			set_capture(self, FALSE);
@@ -795,6 +1036,7 @@ lf_game_window_pre_update(
 			return;
 		}
 	} else if (!game->captured && !ui_consumed &&
+	           !(game->ui != NULL && lf_ui_windows_any_open(game->ui)) &&
 	           grl_input_is_mouse_button_pressed(GRL_MOUSE_BUTTON_LEFT)) {
 		set_capture(self, TRUE);
 	}
@@ -873,6 +1115,10 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 		return;
 	}
 
+	/* M3: the first-person weapon under the HUD */
+	if (self->game->weapon_view != NULL)
+		lf_weapon_view_draw(self->game->weapon_view, width, height);
+
 	/* the frames (HUD, windows) first, the draw-hud hook on top */
 	if (self->game->ui != NULL) {
 		lf_ui_manager_layout(self->game->ui, width, height);
@@ -934,6 +1180,12 @@ lf_game_dispose(GObject *object)
 		self->sync_hook_id = 0;
 	}
 	g_clear_object(&self->window);
+	if (self->recoil_player != NULL)
+		g_clear_signal_handler(&self->recoil_id, self->recoil_player);
+	g_clear_weak_pointer(&self->recoil_player);
+	g_clear_object(&self->sfx);
+	g_clear_object(&self->sounds);
+	g_clear_object(&self->weapon_view);
 	g_clear_pointer(&self->features, g_ptr_array_unref);
 	g_clear_object(&self->shown);
 	g_clear_object(&self->ui);

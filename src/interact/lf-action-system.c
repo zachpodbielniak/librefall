@@ -1355,3 +1355,37 @@ lf_action_system_reset(LfActionSystem *self)
 	g_hash_table_remove_all(self->by_object);
 	g_ptr_array_set_size(self->entries, 0);
 }
+
+/* ------------------------------------------------------------------ */
+/* M3 contract (U3.0): persistence stubs, implemented by U3.6           */
+
+GVariant *
+lf_action_system_save_state(
+	LfActionSystem *self,
+	const gchar    *space_key
+){
+	GVariantDict dict;
+
+	g_return_val_if_fail(LF_IS_ACTION_SYSTEM(self), NULL);
+	(void)space_key;
+
+	g_variant_dict_init(&dict, NULL);
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+gboolean
+lf_action_system_restore_state(
+	LfActionSystem  *self,
+	GVariant        *state,
+	const gchar     *space_key,
+	GError         **error
+){
+	g_return_val_if_fail(LF_IS_ACTION_SYSTEM(self), FALSE);
+	g_return_val_if_fail(state != NULL, FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+	(void)space_key;
+
+	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
+	            "lf_action_system_restore_state is not implemented yet (M3 unit U3.6)");
+	return FALSE;
+}

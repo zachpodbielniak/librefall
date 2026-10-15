@@ -46,6 +46,14 @@ controls:
   head-bobbing: true
   # The sneak key toggles sneaking instead of being held
   toggle-sneak: false
+  # First-person weapon hand: right (classic), left, by-hand or dual-wield [right, left, by-hand, dual-wield]
+  handedness: right
+  # Attack input: vanilla (hold attack and drag the mouse), click (each click swings) or hold (holding attack keeps swinging) [vanilla, click, hold]
+  weapon-swing-mode: vanilla
+  # Mouse gesture sensitivity of vanilla swings (higher: shorter drags swing) [0.1 .. 10]
+  weapon-sensitivity: 1
+  # Camera shake when the player is hit: off, low, medium, high or very-high [off, low, medium, high, very-high]
+  camera-recoil: high
 
 world:
   # Location to start at (e.g. "Daggerfall", "Privateer's Hold")
@@ -84,6 +92,8 @@ audio:
   music-volume: 0.69999999999999996
   # Sound effect volume [0 .. 1]
   sfx-volume: 1
+  # Attenuate and pan sound effects by where they come from (off: every sound is flat)
+  positional-sfx: true
 
 ui:
   # UI skin: classic (Daggerfall's art, 320x200) or modern (libregnum theme) [classic, modern]
@@ -92,6 +102,20 @@ ui:
   scale: 0
   # Draw a crosshair in the middle of the view
   crosshair: true
+
+enhancements:
+  # Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting)
+  enemy-infighting: true
+  # Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI)
+  enhanced-combat-ai: true
+
+saves:
+  # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
+  dir: null
+  # Keep an automatic save slot ("autosave")
+  autosave: true
+  # Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave)
+  autosave-on-transition: true
 
 mods:
   # Load mods at startup
@@ -114,8 +138,10 @@ debug:
 # Input bindings: action: key or [keys]
 input:
   activate: ["E"]
+  attack: ["MouseLeft"]
   automap: ["M"]
   crouch: ["C"]
+  inventory: ["I"]
   jump: ["Space"]
   mode-grab: ["F2"]
   mode-info: ["F3"]
@@ -124,8 +150,11 @@ input:
   move-backward: ["S", "Down"]
   move-forward: ["W", "Up"]
   pause: ["Escape"]
+  quickload: ["F12"]
+  quicksave: ["F9"]
+  ready-weapon: ["Z"]
   run: ["LeftShift"]
-  screenshot: ["F12"]
+  screenshot: ["F11"]
   sneak: ["LeftControl"]
   strafe-left: ["A"]
   strafe-right: ["D"]

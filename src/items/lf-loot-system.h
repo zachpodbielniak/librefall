@@ -1,0 +1,299 @@
+/*
+ * lf-loot-system.h - the containers of the active space
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M3 contract (U3.0); implemented by U3.4 (items).  Treasure placement
+ * follows Daggerfall Unity's RDBLayout.AddRandomTreasure and fixed
+ * treasure; corpses follow EnemyDeath (MIT).  See docs/items/loot.org.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_LOOT_SYSTEM_H
+#define LF_LOOT_SYSTEM_H
+
+#include <glib-object.h>
+
+#include "lf-types.h"
+#include "assets/lf-assets.h"
+#include "items/lf-container.h"
+#include "items/lf-loot-generator.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LF_LOOT_SYSTEM_REACH:
+ *
+ * How far the player reaches a container, in metres (DFU
+ * `PlayerActivate.DefaultActivationDistance`, 128 DF units).
+ */
+#define LF_LOOT_SYSTEM_REACH (3.2f)
+
+#define LF_TYPE_LOOT_SYSTEM (lf_loot_system_get_type())
+
+G_DECLARE_FINAL_TYPE(LfLootSystem, lf_loot_system, LF, LOOT_SYSTEM, GObject)
+
+/**
+ * LfLootSystem:
+ *
+ * Owns the #LfContainer objects of the active #LfWorld space and
+ * remembers them per space key, like #LfEntityManager does for enemies:
+ * on #LfWorld::space-changed the scene's treasure spawns become piles
+ * (contents rolled once with lf_loot_generator_generate_treasure()),
+ * known containers of a previous visit come back with what was left,
+ * emptied piles stay gone.  lf_loot_system_add_corpse() turns a dead
+ * enemy into a corpse container.
+ *
+ * Taking items: lf_loot_system_take() moves an item into the player's
+ * inventory (gold becomes the player's gold), fires
+ * %LF_HOOK_ITEM_PICKED_UP ("uid", "template", "group", "group-index",
+ * "name", "count", "container-load-id"; subject: the item) and the
+ * owner's %LF_HOOK_INVENTORY_CHANGED.
+ *
+ * Without item templates (no FALL.EXE) piles and corpses exist but
+ * stay empty.
+ *
+ * Signals: #LfLootSystem::container-added (#LfContainer),
+ * #LfLootSystem::container-removed (#LfContainer).
+ */
+
+/**
+ * lf_loot_system_new:
+ * @hooks: the hook bus
+ * @world: (nullable): the world to follow; %NULL in unit tests
+ * @templates: (nullable): item templates
+ * @generator: (nullable): the loot generator
+ * @random: the random source
+ *
+ * Returns: (transfer full): an empty loot system
+ */
+LfLootSystem *
+lf_loot_system_new(
+	LfHookBus           *hooks,
+	LfWorld             *world,
+	LfItemTemplateTable *templates,
+	LfLootGenerator     *generator,
+	LfRandom            *random
+);
+
+/**
+ * lf_loot_system_set_player:
+ * @self: an #LfLootSystem
+ * @player: (nullable): who takes items (its level scales loot)
+ */
+void
+lf_loot_system_set_player(
+	LfLootSystem *self,
+	LfPlayer     *player
+);
+
+/**
+ * lf_loot_system_get_count:
+ * @self: an #LfLootSystem
+ *
+ * Returns: containers in the active space
+ */
+guint
+lf_loot_system_get_count(LfLootSystem *self);
+
+/**
+ * lf_loot_system_get_container:
+ * @self: an #LfLootSystem
+ * @index: an index
+ *
+ * Returns: (transfer none) (nullable): the container
+ */
+LfContainer *
+lf_loot_system_get_container(
+	LfLootSystem *self,
+	guint         index
+);
+
+/**
+ * lf_loot_system_find:
+ * @self: an #LfLootSystem
+ * @load_id: a container load id
+ *
+ * Returns: (transfer none) (nullable): the container
+ */
+LfContainer *
+lf_loot_system_find(
+	LfLootSystem *self,
+	guint64       load_id
+);
+
+/**
+ * lf_loot_system_add:
+ * @self: an #LfLootSystem
+ * @container: a container; a reference is kept
+ */
+void
+lf_loot_system_add(
+	LfLootSystem *self,
+	LfContainer  *container
+);
+
+/**
+ * lf_loot_system_add_corpse:
+ * @self: an #LfLootSystem
+ * @enemy: a dead enemy
+ *
+ * Creates its corpse container at its position with its load id, rolls
+ * its loot (lf_loot_generator_generate_for_enemy()), moves its inventory
+ * in, and sets lf_enemy_set_corpse().
+ *
+ * Returns: (transfer none): the corpse container
+ */
+LfContainer *
+lf_loot_system_add_corpse(
+	LfLootSystem *self,
+	LfEnemy      *enemy
+);
+
+/**
+ * lf_loot_system_drop:
+ * @self: an #LfLootSystem
+ * @item: an item of the player's inventory
+ * @position: (array fixed-size=3): where to drop it
+ *
+ * Moves @item into a new dropped-loot container (DFU drop).
+ *
+ * Returns: (transfer none) (nullable): the container
+ */
+LfContainer *
+lf_loot_system_drop(
+	LfLootSystem *self,
+	LfItem       *item,
+	const gfloat *position
+);
+
+/**
+ * lf_loot_system_pick:
+ * @self: an #LfLootSystem
+ * @origin: (array fixed-size=3): ray start (the eye)
+ * @direction: (array fixed-size=3): unit direction
+ * @max_distance: ray length in metres
+ * @out_distance: (out) (optional): distance to the container
+ *
+ * The nearest container whose billboard box the ray hits (activation).
+ *
+ * Returns: (transfer none) (nullable): the container
+ */
+LfContainer *
+lf_loot_system_pick(
+	LfLootSystem *self,
+	const gfloat *origin,
+	const gfloat *direction,
+	gfloat        max_distance,
+	gfloat       *out_distance
+);
+
+/**
+ * lf_loot_system_take:
+ * @self: an #LfLootSystem
+ * @container: a container
+ * @item: an item of @container
+ *
+ * Returns: %TRUE when the player took @item (fails without a player or
+ *   when @item is not in @container)
+ */
+gboolean
+lf_loot_system_take(
+	LfLootSystem *self,
+	LfContainer  *container,
+	LfItem       *item
+);
+
+/**
+ * lf_loot_system_take_all:
+ * @self: an #LfLootSystem
+ * @container: a container
+ *
+ * Returns: stacks taken
+ */
+guint
+lf_loot_system_take_all(
+	LfLootSystem *self,
+	LfContainer  *container
+);
+
+/**
+ * lf_loot_system_translate:
+ * @self: an #LfLootSystem
+ * @offset: (array fixed-size=3): floating origin shift
+ */
+void
+lf_loot_system_translate(
+	LfLootSystem *self,
+	const gfloat *offset
+);
+
+/**
+ * lf_loot_system_clear:
+ * @self: an #LfLootSystem
+ *
+ * Drops every container and every remembered space.
+ */
+void
+lf_loot_system_clear(LfLootSystem *self);
+
+/**
+ * lf_loot_system_save_state:
+ * @self: an #LfLootSystem
+ *
+ * Returns: (transfer full): `a{sv}` with "spaces" (space key -> `av` of
+ *   lf_container_save_state()) and "removed" (space key -> `at` of
+ *   emptied pile load ids)
+ */
+GVariant *
+lf_loot_system_save_state(LfLootSystem *self);
+
+/**
+ * lf_loot_system_restore_state:
+ * @self: an #LfLootSystem
+ * @state: a state from lf_loot_system_save_state()
+ * @error: return location for a #GError
+ *
+ * Replaces every remembered space and rebuilds the active one.
+ *
+ * Returns: %TRUE on success; nothing changes on error
+ */
+gboolean
+lf_loot_system_restore_state(
+	LfLootSystem  *self,
+	GVariant      *state,
+	GError       **error
+);
+
+/**
+ * lf_loot_system_draw:
+ * @self: an #LfLootSystem
+ * @assets: the asset store
+ * @eye: (array fixed-size=3): the camera
+ *
+ * Presentation only: draws treasure piles and drops (corpses are drawn
+ * by their entity's billboard).
+ */
+void
+lf_loot_system_draw(
+	LfLootSystem *self,
+	LfAssets     *assets,
+	const gfloat *eye
+);
+
+/**
+ * lf_loot_system_release_gpu:
+ * @self: an #LfLootSystem
+ *
+ * Presentation only: drops GPU data.
+ */
+void
+lf_loot_system_release_gpu(LfLootSystem *self);
+
+G_END_DECLS
+
+#endif /* LF_LOOT_SYSTEM_H */

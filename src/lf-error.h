@@ -37,6 +37,11 @@ G_BEGIN_DECLS
  * @LF_ERROR_UNSUPPORTED: the operation or data variant is not supported
  * @LF_ERROR_NOT_IMPLEMENTED: the function is declared by a milestone
  *   contract but its implementation has not landed yet
+ * @LF_ERROR_UNKNOWN_VERSION: a data file is not a version librefall
+ *   knows (e.g. a FALL.EXE neither in the version table nor matched by
+ *   the validated signature scan); librefall refuses to guess
+ * @LF_ERROR_INCOMPATIBLE: a save game was written by an incompatible
+ *   format version, or for different game data
  *
  * Error codes for the %LF_ERROR domain.
  */
@@ -50,7 +55,9 @@ typedef enum {
 	LF_ERROR_INSTALL_NOT_FOUND,
 	LF_ERROR_INSTALL_INCOMPLETE,
 	LF_ERROR_UNSUPPORTED,
-	LF_ERROR_NOT_IMPLEMENTED
+	LF_ERROR_NOT_IMPLEMENTED,
+	LF_ERROR_UNKNOWN_VERSION,
+	LF_ERROR_INCOMPATIBLE
 } LfError;
 
 /**

@@ -1,0 +1,322 @@
+#+title: M3 contract: fight, loot, save
+#+description: Interfaces, semantics, ownership and unit plan of milestone 3 (enemies, combat, loot, inventory, save games, death, sound effects)
+#+authors: Zach Podbielniak
+#+categories: librefall design m3
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M3 ends when Privateer's Hold is a fight: the enemies its RDB blocks place (fixed and random enemy markers: rats, bats, imps, ...) spawn as animated directional billboards, sense the player through the dungeon's collision and attack; the player fights with the first-person weapon (WEAPONxx.CIF) under Daggerfall Unity's =FormulaHelper= rules; enemies die and leave corpses with loot; treasure piles can be looted; inventory and equipment work in the classic inventory window; quicksave (F9), quickload (F12) and a save/load window keep all world state (player, position and space, time, dead or living enemies, looted containers, doors and actions, items); a dead player sees the death screen and returns to a load.  Item templates come from the user's FALL.EXE, monsters from MONSTER.BSA (=ENEMYnnn.CFG=), classes from CLASS*.CFG.  =make test-play= proves "kill, loot, save, reload" headless.
+
+This note is the contract unit U3.0.  Everything below is declared in public headers with full GIR documentation and compiles; behaviour that belongs to a later unit is a stub that fails with =LF_ERROR_NOT_IMPLEMENTED= (functions with a =GError=) or does nothing and returns the documented "empty" value (=NULL=, =FALSE=, 0, the =NONE= enum value).  Every stub carries the comment "M3 contract stub: U3.x implements it".  The header comments are normative; this note explains, cross-references and assigns.
+
+* Architecture
+
+#+begin_example
+                presentation (LfGame, window)                         simulation (LfSession, headless)
+ ┌────────────────────────────────────────────────┐   ┌───────────────────────────────────────────────────────────┐
+ │ LfInput: attack, ready-weapon, inventory,      │──▶│ LfMelee (U3.5) ── lf_formulas_* (U3.2) ── LfRandom (U3.2)   │
+ │   quicksave, quickload, pause                  │   │    │ hit test: lf_entity_manager_raycast()                 │
+ │ LfWeaponView (U3.5): WEAPONxx.CIF              │◀──│    ▼                                                       │
+ │ lf_entity_manager_draw / lf_loot_system_draw   │◀──│ LfEntityManager (U3.3) ── LfEnemy ── LfEnemyAi, LfMobileBillboard │
+ │ LfSfx (U3.8) on LfSession::sound               │◀──│    │  spawns from LfSceneSpawn (dungeon builder, U3.0)     │
+ │ LfUiManager + windows (U3.7): inventory, loot, │◀──│ LfLootSystem (U3.4) ── LfContainer ── LfItemCollection     │
+ │   pause, save/load, death; HUD vitals          │   │    │  LfLootGenerator, LfItemTemplateTable, LfEquipTable    │
+ │ camera recoil (U3.5) on the player's damaged   │   │ LfPlayer (U3.3) follows the motor every tick              │
+ └────────────────────────────────────────────────┘   │ LfSaveGame (U3.6) on LrgSaveManager: every section         │
+                                                      │ game data: LfClassFile, LfMonsterFile, LfItemsFile (U3.1), │
+ main.c: --load SLOT, --list-saves, --saves-dir       │   LfTables (U3.2, data/tables/*.yaml embedded),            │
+                                                      │   LfEnemyCatalog (U3.3)                                    │
+                                                      └───────────────────────────────────────────────────────────┘
+#+end_example
+
+** Rules for every M3 type
+
+- Single-threaded, as M2: every call comes from the thread that created the session.
+- Ownership: constructors return =(transfer full)=; getters return =(transfer none)=.  The session owns the game data objects, the random source, the player, the entity manager, the loot system, the melee and the save game.  The entity manager owns enemies (an enemy owns its AI and billboard); the loot system owns containers; an entity owns its item collection and equip table; equip tables borrow items from their collection.  Back references (AI to enemy, melee and save game to session, container to its corpse entity) are weak pointers.
+- Headless first: everything under =src/rules=, =src/entity=, =src/items=, =src/save=, =src/combat/lf-melee.c=, =src/combat/lf-death.c= is GPU- and audio-free and runs in the hermetic tests.  Presentation-only functions say so in their documentation (=*_draw=, =*_release_gpu=, =LfWeaponView=, =LfSfx=, the windows).
+- Determinism: every random decision of gameplay draws from the session's =LfRandom= (seeded with =debug.seed=), so =--seed N --fixed-dt S= runs are reproducible and =make test-play= is stable.  Nothing in the simulation reads wall-clock time.
+- Errors: recoverable failures return =GError= in =LF_ERROR=; =g_return_*= only guards programming errors.  Data never crashes.  New codes: =LF_ERROR_UNKNOWN_VERSION= (a FALL.EXE librefall refuses to guess about), =LF_ERROR_INCOMPATIBLE= (a save game of a newer format or other data).
+- Optional data degrades, never fails: a missing CLASS*.CFG, MONSTER.BSA or FALL.EXE (or a reader stub) is a debug line and the session keeps working (no enemies, empty containers, no starting gear).  Present but broken or unknown files are a warning.  =report_data()= in =lf-session.c= implements the rule; units keep it.
+- State for saves is a =GVariant=: every subsystem exposes =*_save_state()= returning a non-floating =a{sv}= (or the documented type) and =*_restore_state()= that validates everything before changing anything.  U3.6 wraps each in an =LrgSaveable= section; no libregnum type appears in a public librefall header.
+- Per-space persistence keys on =lf_world_get_space_key()= (frozen spellings: =none=, =exterior=, =dungeon:X,Y=, =interior:X,Y:BX,BY:R=); records key on =load_id= (=guint64=, decimal strings in =a{sv}= keys and script bridges).
+- Engine space and units as M2: Y up, metres (1 unit = 40 Daggerfall units), yaw 0 looks along +Z.
+
+* Types and functions
+
+Headers are the reference; this section names semantics and who implements what.  "Real in U3.0" marks what the contract implemented completely (tested in =tests/test-m3-contract.c=).
+
+** Enums (=src/lf-enums.h=, U3.0, done)
+
+All registered with nicks; values append-only.  Where the value is a classic number it is noted.
+
+| Enum                  | Values (nicks)                                                                 | Notes |
+|-----------------------+--------------------------------------------------------------------------------+-------|
+| =LfAttribute=         | =strength= .. =luck= (8)                                                       | DFU =DFCareer.Stats=; =LF_ATTRIBUTE_COUNT= |
+| =LfSkill=             | =none= (-1), =medical= (0) .. =critical-strike= (34)                           | classic skill numbers; =LF_SKILL_COUNT= 35 |
+| =LfResistance=        | =paralysis=, =magic=, =poison=, =fire=, =frost=, =shock=, =disease=            | effect flag bit = 1 << value |
+| =LfTolerance=         | =normal=, =immune=, =resistant=, =low-tolerance=, =critical-weakness=          | |
+| =LfProficiencyGroup=  | =short-blades= .. =missile-weapons= (6)                                        | bit = 1 << value |
+| =LfProficiency=       | =normal=, =forbidden=, =expert=                                                | |
+| =LfAttackModifier=    | =normal=, =bonus=, =phobia=                                                    | |
+| =LfEntityKind=        | =player=, =monster=, =class=, =npc=                                            | |
+| =LfMobileTeam=        | =player-enemy= .. =city-watch= (22)                                            | DFU =MobileTeams= order |
+| =LfMobileBehaviour=   | =general=, =flying=, =aquatic=, =spectral=, =guard=                            | |
+| =LfMobileAffinity=    | =none=, =daylight=, =darkness=, =undead=, =animal=, =daedra=, =golem=, =water=, =human= | |
+| =LfMobileGender=      | =unspecified=, =female=, =male=                                                | |
+| =LfMobileState=       | =move=, =primary-attack=, =hurt=, =idle=, =ranged-attack1=, =spell=, =ranged-attack2=, =seducer-transform1=, =seducer-transform2= | DFU =MobileStates= |
+| =LfEnemyAiState=      | =idle=, =pursuing=, =attacking=, =searching=, =fleeing=, =dead=                | librefall's |
+| =LfSpawnKind=         | =fixed-enemy=, =random-enemy=, =random-treasure=, =fixed-treasure=             | RDB markers |
+| =LfItemGroup=         | =none= (-1), =drugs= (0) .. =currency= (28)                                    | DFU =ItemGroups= |
+| =LfEquipSlot=         | =none= (-1), =amulet0= (0) .. =feet= (26)                                      | DFU =EquipSlots=; =LF_EQUIP_SLOT_COUNT= 27 |
+| =LfWeaponType=        | =none= (-1), =long-blade= (0) .. =werecreature= (16)                           | DFU =WeaponTypes= |
+| =LfWeaponState=       | =idle=, =strike-down=, =strike-down-left=, =strike-left=, =strike-right=, =strike-down-right=, =strike-up= | = WEAPONxx.CIF record |
+| =LfSwingDirection=    | =none=, =up-left=, =up=, =up-right=, =left=, =right=, =down-left=, =down=, =down-right= | DFU =MouseDirections= |
+| =LfWeaponSwingMode=   | =vanilla=, =click=, =hold=                                                     | =controls.weapon-swing-mode= |
+| =LfHandedness=        | =right=, =left=, =by-hand=, =dual-wield=                                       | =controls.handedness= |
+| =LfCameraRecoil=      | =off=, =low=, =medium=, =high=, =very-high=                                    | =controls.camera-recoil= |
+| =LfDamageSource=      | =melee=, =hand-to-hand=, =ranged=, =fall=, =action=, =spell=, =poison=, =script= | field "source" of =damage= |
+| =LfContainerKind=     | =random-treasure=, =corpse=, =dropped-loot=, =shop-shelves=, =house-container= | DFU =LootContainerTypes= |
+| =LfSaveKind=          | =manual=, =quick=, =auto=                                                      | |
+| =LfUiWindowKind=      | =inventory=, =loot=, =pause=, =save=, =load=, =death=                          | |
+| =LfBodyPart=          | =head=, =right-arm=, =left-arm=, =chest=, =hands=, =legs=, =feet=              | DFU =BodyParts=; =LF_BODY_PART_COUNT= |
+
+Appended to M2 enums: =LF_ACTIVATION_OUTCOME_CONTAINER_OPENED= ("container-opened").  Forward declarations of every M3 type are in =src/lf-types.h=.
+
+** Game data readers (=src/formats/=, U3.1)
+
+- =LfCareer= (=lf-class-file.h=, boxed, reference counted): one 74-byte career record (CLASSnn.CFG or ENEMYnnn.CFG), decoded as DFU's =ClassFile.ReadCareer= into named fields (attributes, primary/major/minor skills, tolerances, proficiencies, attack modifiers, flags, multipliers) plus =raw[74]=.  Real in U3.0: =lf_career_new()= (defaults), =ref=, =unref= (accepts =NULL=), =copy=, =has_skill=.  U3.1: =lf_career_new_from_data()= (validates; never clamps silently).
+- =LfClassFile=: one CFG file.  U3.1: =new_from_bytes=, =new_from_file=, =lf_class_file_load_classes(vfs)= (=GPtrArray= indexed by class number 0..18, =NULL= holes for missing files, =LF_ERROR_NOT_FOUND= when none exists).  Real: =get_career=, =lf_class_file_find_class()= (case-insensitive by name).
+- =LfMonsterFile= (=lf-monster-file.h=): MONSTER.BSA; =lf_monster_file_get_career(monster)= decodes and caches =ENEMY%03u.CFG=.  U3.1.
+- =LfItemsFile= / =LfItemTemplate= (=lf-items-file.h=): the 288 templates of FALL.EXE (48-byte records, DFU =ItemsFile=).  Version detection: (1) size + SHA-256 in =data/tables/fall-exe-versions.yaml= (skeleton committed by U3.0, rows by U3.1 from installs it verified, at least the autodetected Steam FALL.EXE), (2) DFU's signature scan with structural validation of every record, accepted only when exactly one candidate passes, (3) =LF_ERROR_UNKNOWN_VERSION=.  =lf_items_file_find(vfs)= looks beside ARENA2, then inside.  Boxed =LfItemTemplate= copy/free are real in U3.0; everything else U3.1.
+
+** Rules (=src/rules/=, U3.2)
+
+- =LfRandom=: two streams.  Gameplay: a 64-bit generator of U3.2's choice (documented, pinned by tests), Unity =Random.Range= semantics (integers exclude the maximum, floats include it), =dice100= / =success_roll= (DFU =Dice100=), state as =GVariant= =(ttu)= for saves.  Classic: =DFRandom= (=next * 1103515245 + 12345=, =(next >> 16) & 0x7FFF=) with its modulo bias.  Real in U3.0: =new=, =get_seed=, =reseed= (records the seed).  The session's instance is seeded with =lf_session_get_seed()=; M2's =lf_session_random_*= keep their =GRand= so M2 play scripts do not change.
+- =LfTables=: provenance-tagged YAML tables, embedded at build time (see "Build").  Each file: =provenance.source=, =provenance.license= (mandatory), =provenance.notes=, =data=.  YAML maps to =GVariant= (=a{sv}=, =av=, =x=, =d=, =b=, =s=, =mv=); =lf_tables_lookup*(name, "a/0/b")= paths.  Real in U3.0: =new=, =get_default= (empty set while =new_builtin= is a stub; a broken built-in table is a critical).  Tables never hold game prose; names come from the user's files.
+- =lf-formulas.h=: pure functions porting =FormulaHelper= (attribute modifiers, health rolls, level and skill advancement, hand-to-hand and weapon damage ranges, struck body part, swing modifiers, weapon animation time, =calculate_successful_hit=, =calculate_attack= filling =LfAttackResult=, backstab, fall damage, random materials, stackability).  Applying damage is never their job: callers use =lf_entity_damage()=.  All U3.2.
+
+** Entities (=src/entity/=, U3.3)
+
+- =LfEntity= (derivable; vfuncs =die=, =save_state=, =restore_state=): kind (construct-only property), name, career, level, 8 attributes, 35 skills, integer vitals (health, fatigue = (STR+END)*64, magicka), armor per body part, team, gender, an =LfItemCollection= with its =LfEquipTable=, gold, feet position and yaw, load id, hook bus.  Signals =damaged= (int, =LfDamageSource=, entity), =died= (entity), =vitals-changed=.  Real in U3.0: storage, getters and setters with their clamps, =get_vital_fractions=, =get_tolerance= (from the career), =set_hook_bus=, =is_dead=, the signals.  U3.3: =apply_career=, =damage= (the =damage= transform hook, god mode, death at 0), =die= (=entity-died=), =save_state= / =restore_state=.
+- =LfPlayer= (final, kind player, load id =LF_ENTITY_PLAYER_LOAD_ID=, team player-ally): god mode, weapon ready, skill tallies and level-ups (=level-up= hook), encumbrance.  Real in U3.0: =lf_player_new()=; =lf_player_new_quick()= is =lf_player_new()= until U3.3 adds the quick-start rules (attributes, skills, rolled health, gold, =ItemHelper.AssignStartingGear=).
+- =LfEnemyCatalog= / =LfMobileEnemy= (boxed): DFU's =MobileEnemy= table from =data/tables/enemies.yaml= (U3.3 writes it; numbers only, provenance DFU =EnemyBasics.cs=), careers from MONSTER.BSA (ids < 128) or the classes (128 ..), names from the careers, random encounters per dungeon type from =data/tables/encounters.yaml=.  Frame sequences are fixed arrays of =LF_MOBILE_ENEMY_MAX_FRAMES= with =LF_MOBILE_ENEMY_HIT_FRAME= (-1) marking the hit.  Boxed copy/free real in U3.0.
+- =LfEnemy= (final): built by =lf_enemy_new(catalog, mobile_id, gender, player_level, random)=, owns its =LfEnemyAi= and =LfMobileBillboard=, hostility, corpse container.  Real in U3.0: getters, =set_hostile=, =set_corpse=.
+- =LfMobileBillboard=: DFU =DaggerfallMobileUnit= state (GPU-free: =set_state=, =update=, =get_frame= picking record =state*5 + 0..4= and the mirror flag for 8 view directions, =set_corpse=) plus presentation =draw= / =release_gpu=.  Signals =attack-frame=, =animation-done=.  Real in U3.0: =new=, =get_archive=, =get_state=, =is_corpse=, the signals.
+- =LfEnemyAi=: senses (sight =LF_ENEMY_AI_SIGHT_RANGE= with a collision ray, hearing =LF_ENEMY_AI_HEARING_RANGE=), motor (capsule move-and-slide through =lf_collision_world_move_capsule()=, flying/swimming by behaviour, =enhancements.enhanced-combat-ai= strafing, backing, fleeing), attack (=LF_ENEMY_AI_MELEE_RANGE=; damage at the billboard's =attack-frame=), infighting (=enhancements.enemy-infighting=).  Signals =state-changed=, =attacked=.  Real in U3.0: =new=, state and target getters/setter.
+- =LfEntityManager=: the enemies of the active space; follows =LfWorld::space-changed= itself (U3.3 connects it): stores the old space's records, spawns from the new scene's =LfSceneSpawn= list (fixed: the low byte of =faction_or_mobile_id=, 99 = none; random: =lf_enemy_catalog_pick_random_encounter()= with a random stream derived from the spawn's load id so the same marker gives the same enemy), places them on the ground, applies remembered records (corpses come back as corpses), emits =entity-spawned=.  Real in U3.0: constructor, accessors, =add= / =remove= / =get_count= / =get_entity= / =find= / =get_alive_count= / =find_nearest= / =translate=, signals =entity-added=, =entity-removed=.  U3.3: =spawn_enemy=, =raycast= (upright cylinders), =update=, =clear=, =save_state= / =restore_state=, =draw= / =release_gpu=.
+
+** Items (=src/items/=, U3.4)
+
+- =LfItemTemplateTable=: FALL.EXE templates joined with =data/tables/item-groups.yaml= (DFU =ItemHelper= group layout: group, group index, equip slot, weapon type, skill).  All U3.4.
+- =LfItem=: template, group/group index, material (DFU material value, -1 none), condition, stack (gold pieces for currency), dye, unique =uid= (process counter; saves restore stored uids); derived name, weight, value, armor value, inventory texture; =save_state= / =new_from_state=.  Real in U3.0: =get_uid=, =set_uid=.
+- =LfItemCollection=: ordered stacks with merging on add, transfer, gold count, weight, =changed= signal, state =av=.  Real in U3.0: =new=, =get_count=, =get_item=, =find=, =contains=, the signal.  U3.4: =add= (stacking), =remove=, =transfer*=, =clear=, weight, gold, state.
+- =LfEquipTable=: 27 slots borrowing items of the owner's collection; DFU =ItemEquipTable= rules; =get_armor_values= per body part; state =at= of uids.  Real in U3.0: =new=, =get_item=.
+- =LfLootGenerator=: DFU =LootTables= from =data/tables/loot.yaml= (keys A..U), enemy loot, treasure by dungeon type.  All U3.4.
+- =LfContainer=: kind, load id, position, items, name, billboard texture, weak corpse entity, generated flag; state.  Real in U3.0: everything except =save_state= / =new_from_state=.
+- =LfLootSystem=: the containers of the active space; follows =space-changed= like the entity manager (treasure spawns become piles rolled once; emptied piles stay gone); =add_corpse=, =drop=, =pick= (activation ray), =take= / =take_all= (gold becomes the player's gold; =item-picked-up=, =inventory-changed=), state, draw.  Real in U3.0: constructor, =set_player=, =get_count=, =get_container=, =find=, =add=, =translate=, signals =container-added=, =container-removed=.
+
+** Combat (=src/combat/=, U3.5)
+
+- =LfMelee= (GPU-free, owned by the session, stepped after the action system): ready/sheathe, attack input per =controls.weapon-swing-mode= (vanilla gestures through =lf_melee_add_gesture()= with =LF_MELEE_GESTURE_THRESHOLD= / =controls.weapon-sensitivity=, click, hold), handedness, weapon state and frame timing (=lf_formulas_melee_weapon_anim_time()=), hit at =LF_MELEE_HIT_FRAME=: =lf_entity_manager_raycast()= within =LF_MELEE_REACH= not behind the first collision hit, =lf_formulas_calculate_attack()=, =lf_entity_damage()=, skill tallies, fatigue, sounds (=lf_session_play_sound()=: swing, hit, parry).  Signals =swing=, =hit=, =miss=.  Real in U3.0: =lf_melee_new()= and the signals.
+- =LfWeaponView= (presentation): the CIF of the weapon type (=lf_weapon_view_get_cif_name()=, real in U3.0: DFU =WeaponBasics.GetWeaponFilename=, magic variants =WEAPO1xx.CIF=), CIF frame offsets scaled from 320x200, mirrored for the left hand, metal tint, bob; hidden when sheathed, outside first person, or dead.  Real in U3.0: =new=, =set_visible=.
+- =lf_death_handle(session, entity, killer)=: enemies → corpse billboard + =lf_loot_system_add_corpse()= + death sound; the player → =player-died= hook.  The session calls it for every =LfEntity::died= and then, for the player, sets the dead flag and emits =LfSession::player-died=.
+- =lf_camera_rig_add_recoil(rig, strength, damage_fraction)= (=src/game/lf-camera-rig.{h,c}=, U3.5): DFU =CameraRecoiler=; =LfGame= calls it on the player's =damaged= signal.
+
+** Save games (=src/save/=, U3.6)
+
+=LfSaveGame= on =LrgSaveManager=, one =LrgSaveable= per section, each section a =GVariant= printed into the libregnum save context:
+
+| Section    | Content                                                              | From |
+|------------+----------------------------------------------------------------------+------|
+| =header=   | =LfSaveSlotInfo= fields, =LF_SAVE_FORMAT_VERSION=                    | U3.6 |
+| =session=  | seed, tick, =lf_random_get_state()=, look yaw and pitch, quest queue | U3.6 (session getters) |
+| =time=     | =lf_world_time_to_seconds()=                                         | M2 API |
+| =world=    | =lf_world_save_state()=                                              | U3.6 in =lf-world.c= |
+| =player=   | =lf_entity_save_state()= of the player, motor feet                   | U3.3 state, U3.6 glue |
+| =entities= | =lf_entity_manager_save_state()=                                     | U3.3 |
+| =loot=     | =lf_loot_system_save_state()=                                        | U3.4 |
+| =actions=  | =lf_action_system_save_state()= (per space: transforms, open, locks) | U3.6 in =lf-action-system.c= |
+| =hooks=    | fields =save= handlers added                                         | U3.6 |
+| =sections= | =lf_save_game_register_section()= sections (mods, later milestones)  | U3.6 |
+
+Loading validates the whole file (format version, every section's =GVariant= type) before touching the game; a failed load leaves the running game untouched.  Order: reset (entity manager and loot system cleared, action system reset), world (transition hooks fire, autosave suppressed through =lf_save_game_is_loading()=), time, entities, loot, actions, player entity (=lf_session_set_player()=) and its feet and look, random state, then =load=.  Quicksave =LF_SAVE_QUICK_SLOT=, autosave =LF_SAVE_AUTO_SLOT= (=saves.autosave=; with =saves.autosave-on-transition= after every player-caused =space-changed=), slot names =[A-Za-z0-9_-]{1,64}= (=lf_save_game_is_valid_slot_name()=, real in U3.0).  Files are written atomically (=g_file_set_contents=-style rename).  Real in U3.0: =LfSaveSlotInfo= boxed, =new=, =default_directory=, =get/set_directory= (=saves.dir=, default =$XDG_DATA_HOME/librefall/saves=), =is_valid_slot_name=, =register_section= / =unregister_section= (built-in names refused), =is_loading=, signals =saved=, =loaded=.  U3.6 also adds =lf_world_save_state= / =lf_world_restore_state= (=lf-world.c=) and =lf_action_system_save_state= / =lf_action_system_restore_state= (=lf-action-system.c=), declared and stubbed by U3.0.
+
+** Audio (=src/audio/=, U3.8)
+
+- =LfSoundLibrary=: DAGGER.SND clips as WAV images (=lf_snd_file_get_wav()=, M1), cached, with mod overrides =sound/<index>.wav=; clip constants =LF_SOUND_CLIP_*= are DFU =SoundClips= indices (= DAGGER.SND record indices).  All U3.8.
+- =LfSfx= (presentation): plays clips through libregnum's audio manager with =audio.sfx-volume= x =audio.master-volume=; with =audio.positional-sfx= attenuation by distance (=LF_SFX_MIN_DISTANCE= .. =LF_SFX_MAX_DISTANCE=) and stereo pan around the listener; =lf_sfx_attach_session()= plays every =LfSession::sound=.  Real in U3.0: =lf_sfx_new()=.  No audio device: every call is a no-op.
+
+** Windows (=src/ui/windows/=, U3.7)
+
+=lf_ui_windows_install(ui, session)= builds =InventoryWindow=, =LootWindow=, =PauseMenu=, =SaveLoadWindow=, =DeathScreen= (hidden, strata fullscreen, classic 320x200 layouts from the user's IMG/CIF art) and connects =LfSession::container-opened= (loot window) and =LfSession::player-died= (death screen after the fade).  =lf_ui_windows_open/close/is_open/any_open/open_loot=, =lf_ui_windows_handle_action()= routes =inventory= and =pause= (Escape with a free pointer opens the pause menu; with the windows missing it still quits, as M2).  UI events =WINDOW_OPENED= / =WINDOW_CLOSED= ("window": nick) are added to =docs/ui/events.org= by U3.7, plus =PLAYER_DEAD=, =INVENTORY_CHANGED=, =LOOT_OPENED=.  Each window's frame tree has its own header (=lf-ui-inventory-window.h= ...) with the root frame name constant and a =create= function.  All U3.7.
+
+** Session wiring (=src/session/lf-session.{h,c}=, U3.0, done)
+
+=lf_session_new()= now also (after M2's objects) loads the game data (=load_game_data()=: tables, classes, MONSTER.BSA, FALL.EXE, item template table, loot generator, enemy catalog; each optional) and creates the gameplay (=create_gameplay()=: =LfRandom= with the session seed, entity manager, loot system, melee, save game, a default player).  The tick gains, after the action system: the player entity takes the motor's feet and the look yaw; =lf_melee_update()= (not while dead); =lf_entity_manager_update()=; floating origin shifts also translate entities and containers.  A dead player's motor stops.  =lf_session_activate()= first offers the activation to a container in reach that is nearer than the first collision hit.
+
+New API: =get_random=, =get_tables=, =get_classes=, =get_monsters=, =get_items_file=, =get_item_templates=, =get_enemies=, =get_player= / =set_player= (follows into entity manager and loot system, applies =debug.god-mode= (also live: the session follows the option's notify), mirrors name and class into M2's character record), =is_player_dead=, =get_entities=, =get_loot=, =get_melee=, =get_save_game=, =play_sound= (signal =sound=: clip, positional, x, y, z, volume), =open_container= (signal =container-opened=), signal =player-died= (killer).  Units never edit =lf-session.c=; they implement behaviour inside their types.
+
+=lf_new_game_start()= (=src/game/lf-new-game.c=, U3.0 edit) clears the entity manager and loot system, then creates the quick-start player with =lf_player_new_quick(name, career of start.quick-class, templates, random)= before the start transition (so spawns can scale with the player), restoring the old player on failure.
+
+** Presentation wiring (=src/game/lf-game.c=, =lf-game-private.h=, U3.0, done)
+
+=setup_m3()= at window start-up: =LfWeaponView=, =LfSoundLibrary= + =LfSfx= attached to the session (optional), =lf_ui_windows_install()= (optional).  Per frame: =game_actions()= (attack held while captured, =ready-weapon= toggles, =quicksave= / =quickload= with a HUD message on failure); a built-in window open pauses the simulation (=lf_ui_windows_any_open()=) and frees the pointer; =present_m3()= updates the weapon view, the HUD vitals from the player (=lf_ui_hud_set_vitals()=), the listener; recoil follows the current player's =damaged= signal.  The world pass draws =lf_entity_manager_draw()= and =lf_loot_system_draw()= after the scene; the UI pass draws the weapon under the frames.  In vanilla swing mode, mouse movement while =attack= is held feeds =lf_melee_add_gesture()= instead of turning.  =report_optional()= logs =LF_ERROR_NOT_IMPLEMENTED= at debug level so contract stubs never trip the warnings-are-fatal tests.
+
+** Spawn records (=src/world/lf-scene.{h,c}=, =lf-dungeon-builder.c=, U3.0, done)
+
+=LfSceneSpawn= (boxed): kind, load id (the marker object's =lf_scene_object_make_load_id()=), position, marker archive and record, =faction_or_mobile_id=, flags, sound index (classic spawn distance type), block grid position, starting block.  =lf_scene_add_spawn= / =get_spawn_count= / =get_spawn=.  The dungeon builder records editor flats 199.16 (fixed enemy), 199.15 (random enemy), 199.19 (random treasure) and TEXTURE.216 flats (fixed treasure; no longer drawn as flats: the loot system draws the pile).  Interiors keep M2's =LF_SCENE_MARKER_TREASURE= markers (house containers arrive in M6).
+
+* Hooks
+
+Appended to =LfHookPoint= after =ui-frame-created= (numbering is append-only); reductions in =lf_hook_point_get_reduction()=; fields in [[file:../hooks/reference.org][hooks/reference.org]].
+
+| Hook                | Reduction | Emitted by (unit) |
+|---------------------+-----------+-------------------|
+| =entity-spawned=    | broadcast | =LfEntityManager= (U3.3) |
+| =entity-died=       | broadcast | =lf_entity_die()= (U3.3) |
+| =damage=            | transform | =lf_entity_damage()= (U3.3); callers =LfMelee= (U3.5), =LfEnemyAi= (U3.3), fall damage and trap actions (U3.3 wires =player-landed= damage and =hurt21..25= through the action system's =action-triggered= hook) |
+| =item-picked-up=    | broadcast | =LfLootSystem= (U3.4) |
+| =inventory-changed= | broadcast | =LfLootSystem=, =LfEquipTable= owners, windows (U3.4, U3.7) |
+| =player-died=       | broadcast | =lf_death_handle()= (U3.5) |
+| =level-up=          | broadcast | =LfPlayer= (U3.3) |
+| =save-slot-written= | broadcast | =LfSaveGame= (U3.6) |
+
+The existing =save= and =load= points start firing with U3.6.  Each unit updates the Status column of its rows when it lands.
+
+* Configuration
+
+New =LfConfig= properties (sections =enhancements= and =saves= are new; regenerated =data/default-config.yaml= and [[file:../configuration/reference.org][configuration/reference.org]]):
+
+| Key                                 | Type   | Default   | Meaning |
+|-------------------------------------+--------+-----------+---------|
+| =controls.handedness=               | enum   | =right=   | =LfHandedness= |
+| =controls.weapon-swing-mode=        | enum   | =vanilla= | =LfWeaponSwingMode= |
+| =controls.weapon-sensitivity=       | double | 1.0       | gesture sensitivity (0.1 .. 10) |
+| =controls.camera-recoil=            | enum   | =high=    | =LfCameraRecoil= (DFU default 3) |
+| =enhancements.enemy-infighting=     | bool   | true      | DFU =EnemyInfighting= |
+| =enhancements.enhanced-combat-ai=   | bool   | true      | DFU =EnhancedCombatAI= |
+| =saves.dir=                         | string | null      | save directory, null = =$XDG_DATA_HOME/librefall/saves= |
+| =saves.autosave=                    | bool   | true      | keep the autosave slot |
+| =saves.autosave-on-transition=      | bool   | true      | autosave on entering/leaving dungeons and buildings |
+| =audio.positional-sfx=              | bool   | true      | attenuate and pan sound effects |
+
+New default input bindings: =attack= (MouseLeft), =ready-weapon= (Z), =inventory= (I), =quicksave= (F9), =quickload= (F12); =screenshot= moves from F12 to F11; =pause= stays Escape (pause menu when the pointer is free).
+
+* Command line (=src/main.c=, U3.0)
+
+| Option            | Effect |
+|-------------------+--------|
+| =--load SLOT=     | instead of a new game, =lf_save_game_load()= the slot (windowed or headless, =--script= still loads at =world-ready=); validated before any data is read: slot name rules, exclusive with =--new-game= and with viewer flags |
+| =--list-saves=    | print the slots of =saves.dir= (=print_saves()= on =lf_save_game_list_directory()=) and exit; needs no game data |
+| =--saves-dir DIR= | =saves.dir= |
+
+Exit status 7: =--load= failed.  =print_saves()= belongs to U3.6 (it may refine the output); the =--load= branch in =run_new_game()= is the contract's.
+
+* Script API
+
+=LF_SCRIPT_API_MODULES= gains =entity=, =items=, =save=, all nested (=lf.entity.*=, =lf.items.*=, =lf.save.*= plus flat =lf_entity_*= etc.).  The tables in =src/scripting/lf-script-api-{entity,items,save}.c= are empty in U3.0; the owning unit adds at least:
+
+| Module (unit) | Functions |
+|---------------+-----------|
+| =entity= (U3.3) | =count()=, =id(i)= (load id string), =player()= (="1"=), =name(id)=, =kind(id)=, =mobile_id(id)=, =health(id)=, =max_health(id)=, =is_dead(id)=, =x(id)= / =y(id)= / =z(id)=, =nearest([alive])=, =damage(id, amount)= (source =script=), =kill(id)=, =spawn(mobile_id, x, y, z)=, =ai_state(id)=, =level()=, =attribute(name)=, =skill(name)= |
+| =items= (U3.4) | =count()= (player inventory stacks), =name(i)=, =uid(i)=, =gold()=, =equip(uid)=, =unequip(uid)=, =equipped(slot)=, =containers()=, =container_id(i)=, =container_items(id)=, =open(id)= (=lf_session_open_container()=), =take(id, uid)=, =take_all(id)=, =drop(uid)= |
+| =save= (U3.6)   | =save(slot)=, =load(slot)=, =quicksave()=, =quickload()=, =exists(slot)=, =delete(slot)=, =list()= (comma-separated slots) |
+
+U3.5 adds the combat functions to the =player= module (=src/scripting/lf-script-api-player.c=, an M2 file no other M3 unit touches): =lf.player.attack([direction])= (=lf_melee_attack()=), =lf.player.ready_weapon([bool])=, =lf.player.weapon_ready()=, =lf.player.health()=, =lf.player.max_health()=, =lf.player.dead()=.  The function list goes into [[file:../mods/scripting-api.org][mods/scripting-api.org]] and [[file:../../tests/play/README.org][tests/play/README.org]].
+
+* lf-dump
+
+New subcommands (stubs in U3.0): =class= (CLASSnn.CFG file or a whole ARENA2), =monster= (MONSTER.BSA; =--record ID= decodes ENEMYnnn.CFG), =items= (FALL.EXE templates and detected version; =--record N=) by U3.1, =snd= (DAGGER.SND list; =--record N --out DIR= exports WAV) by U3.8.  Files =tools/lf-dump-{class,monster,items,snd}.c=.
+
+* Build (=Makefile=, =rules.mk=, U3.0, done)
+
+- Library sources and headers are collected two directory levels deep (=src/*/*/*.c=), for =src/ui/windows/=.
+- =data/tables/*.yaml= are embedded into =build/<type>/gen/lf-tables-data.h= (=lf_embedded_tables[]= of name and text, one =lf_table_<name>= string each, dashes as underscores); only =src/rules/lf-tables.c= includes it.  Adding a table needs no Makefile edit.
+
+* Fixtures (=tests/fixtures/=)
+
+- =lf-test-m3.{c,h}= (U3.0 skeleton, then owned by U3.1): exact career records (=lf_tm_career_record()=), a MONSTER.BSA of =LF_TM_MONSTER_COUNT= synthetic monsters, a synthetic FALL.EXE (=lf_tm_fall_exe()=, U3.1 makes it pass its validation), =lf_tm_add_m3_data(arena2)= writing all of them (class 1 is named =Spellsword= so the quick class resolves).  Synthetic names only.
+- =lf-test-blocks.{c,h}=: =lf_tb_rdb_spawns()= (U3.0): one floor model and the four spawn markers plus a start marker; offsets by =lf_tb_rdb_spawns_offset()=.  U3.3 may add further enemy fixtures here (it owns the file's M3 additions).
+- The session fixture (=lf-test-session.*=) is unchanged; units call =lf_tm_add_m3_data(world.arena2)= after =lf_ts_world_setup()= when they need data.
+
+* libregnum upstream API (U3.8)
+
+Positional sound effects belong in libregnum's audio manager (libregnum worktree, own branch, =tests/test-audio-positional.c=, =docs/modules/audio/positional.org= + index row; libregnum code style, =LRG_AVAILABLE_IN_ALL=).  graylib/raylib are not modified: panning and volume use the existing per-sound volume/pan setters through graylib.
+
+#+begin_src c
+/* lrg-audio-manager.h additions */
+typedef struct {
+  gfloat min_distance;   /* full volume inside */
+  gfloat max_distance;   /* silent beyond */
+  gfloat rolloff;        /* 1.0 = inverse distance clamped (Unity's logarithmic-like default) */
+  gfloat spatial_blend;  /* 0 = flat 2D, 1 = fully positional */
+} LrgAudioAttenuation;
+
+void      lrg_audio_manager_set_listener      (LrgAudioManager *self,
+                                               const gfloat    *position,   /* 3 floats */
+                                               const gfloat    *forward,    /* unit */
+                                               const gfloat    *up);        /* unit, nullable: +Y */
+guint     lrg_audio_manager_play_sound_at     (LrgAudioManager           *self,
+                                               const gchar               *bank_name,
+                                               const gchar               *sound_name,
+                                               const gfloat              *position,
+                                               gfloat                     volume,
+                                               const LrgAudioAttenuation *attenuation); /* nullable: defaults */
+                                               /* returns a voice id, 0 when nothing played */
+gboolean  lrg_audio_manager_set_voice_position (LrgAudioManager *self,
+                                                guint            voice,
+                                                const gfloat    *position);
+gboolean  lrg_audio_manager_stop_voice        (LrgAudioManager *self,
+                                               guint            voice);
+gboolean  lrg_audio_manager_is_voice_playing  (LrgAudioManager *self,
+                                               guint            voice);
+void      lrg_audio_compute_spatial           (const gfloat              *listener_position,
+                                               const gfloat              *listener_forward,
+                                               const gfloat              *listener_up,
+                                               const gfloat              *source_position,
+                                               const LrgAudioAttenuation *attenuation,
+                                               gfloat                    *out_gain,      /* 0..1 */
+                                               gfloat                    *out_pan);      /* -1 left .. 1 right */
+#+end_src
+
+=lrg_audio_compute_spatial()= is pure (unit-tested without a device); =lrg_audio_manager_update()= re-applies gain and pan of live voices.  Several voices of one sound play at once (=GrlSound= aliases).  Integration bumps the submodule after the libregnum branch merges; until then =LfSfx= may play flat through =lrg_audio_manager_play_sound()= behind a =#if LRG_CHECK_VERSION= or a probe documented in its unit.
+
+* Units and file ownership
+
+Only the owning unit edits a file during the fan-out; U3.0 files not listed are frozen for M3 (ask integration).  Units add new tests as =tests/test-<unit>.c= (wildcards: no Makefile edits), new docs under their =docs/<area>/= with a =00_index.org= (and link it from [[file:../00_index.org][docs/00_index.org]] at integration if missing), public headers in their own block of =src/librefall.h= (blocks prepared), rows in [[file:../licenses.org][licenses.org]] for ports, and update the Status column of their hook rows.  A unit that needs a contract change asks integration instead of editing a frozen file; small additions of private helpers (=*-private.h= in the unit's own directory) need no one's permission.
+
+| Unit | Worktree / branch | Scope | Owns | Depends on |
+|------+-------------------+-------+------+------------|
+| U3.0 | =m3-contract= | this contract | =src/lf-enums.*=, =src/lf-error.h=, =src/lf-types.h=, =src/hooks/lf-hook-bus.c= (reductions), =src/config/lf-config.c= + regenerated files, =src/main.c= (except =print_saves()=), =src/librefall.h=, =src/scripting/lf-script-api-private.h=, =tools/lf-dump.h=, =Makefile=, =rules.mk=, =src/session/lf-session.{h,c}=, =src/game/lf-game.c=, =src/game/lf-game-private.h=, =src/game/lf-new-game.c=, =src/world/lf-scene.{h,c}=, =src/world/lf-dungeon-builder.c=, =docs/hooks/reference.org= rows, =docs/design/=, =tests/test-m3-contract.c=, =tests/test-m2-contract.c= | - |
+| U3.1 | =m3-readers= / =feat/m3-readers= | MONSTER.BSA, CLASS*.CFG, FALL.EXE readers | =src/formats/lf-class-file.{h,c}=, =lf-monster-file.{h,c}=, =lf-items-file.{h,c}=, =data/tables/fall-exe-versions.yaml=, =tools/lf-dump-{class,monster,items}.c=, =tests/test-m3-readers.c=, =tests/fixtures/lf-test-m3.{c,h}=, =tests/arena2/test-arena2-data.c= (M3 additions: every class, every monster, FALL.EXE version detected), =docs/formats/class.org=, =monster.org=, =items.org= (+ =docs/formats/00_index.org= rows) | - |
+| U3.2 | =m3-rules= / =feat/m3-rules= | random, tables, formulas | =src/rules/*=, the rule tables U3.2 needs in =data/tables/= (e.g. weapon damage, materials), =tests/test-rules.c=, =docs/rules/= (=random.org=, =tables.org=, =formulas.org=) | - (formulas read entities and items through their getters; tests build entities with the contract's real setters) |
+| U3.3 | =m3-entities= / =feat/m3-entities= | entities, enemies, billboards, AI, spawning | =src/entity/*=, =data/tables/enemies.yaml=, =data/tables/encounters.yaml=, =src/scripting/lf-script-api-entity.c=, =tests/test-entities.c=, M3 additions to =tests/fixtures/lf-test-blocks.{c,h}=, =docs/entity/= | U3.1, U3.2 (integrates against stubs) |
+| U3.4 | =m3-items= / =feat/m3-items= | items, equipment, loot, containers | =src/items/*=, =data/tables/item-groups.yaml=, =data/tables/loot.yaml=, =src/scripting/lf-script-api-items.c=, =tests/test-items.c=, =docs/items/= | U3.1, U3.2 |
+| U3.5 | =m3-combat= / =feat/m3-combat= | melee, weapon view, recoil, death | =src/combat/*=, =lf_camera_rig_add_recoil()= in =src/game/lf-camera-rig.c= (and its header doc), the M3 functions of =src/scripting/lf-script-api-player.c=, =tests/test-combat.c=, =docs/combat/=, =docs/game/camera.org= (recoil) | U3.2, U3.3, U3.4 |
+| U3.6 | =m3-save= / =feat/m3-save= | save games | =src/save/*=, =lf_world_save_state/restore_state= in =src/world/lf-world.c=, =lf_action_system_save_state/restore_state= in =src/interact/lf-action-system.c=, =print_saves()= in =src/main.c=, =src/scripting/lf-script-api-save.c=, =tests/test-save.c=, =docs/save/= | U3.3, U3.4 (states; integrates against stubs) |
+| U3.7 | =m3-windows= / =feat/m3-windows= | inventory, loot, pause, save/load, death windows | =src/ui/windows/*=, =tests/test-ui-windows.c=, =docs/ui/windows.org=, M3 rows of =docs/ui/events.org=, =docs/ui/00_index.org= row | U3.4, U3.6 (data through session getters) |
+| U3.8 | =m3-audio= / =feat/m3-audio= (+ libregnum =feat/positional-audio=) | DAGGER.SND library, positional SFX | libregnum: =src/audio/lrg-audio-manager.*= additions, its tests and =docs/modules/audio/*.org=; librefall: =src/audio/*=, =tools/lf-dump-snd.c=, =tests/test-audio.c=, =docs/audio/= | - |
+| integration | =m3-integration= | merge, bump libregnum, play script | =tests/play/m3-fight-loot-save.lua=, =tests/play/README.org=, =docs/roadmap.org=, =docs/testing/playthrough.org= (M3 checklist), frozen-file fixes | all |
+
+Merge order at integration: U3.8's libregnum branch (bump the submodule) → U3.1 → U3.2 → U3.3 → U3.4 → U3.5 → U3.6 → U3.7 → U3.8 (librefall), then =make clean all=, =make tests=, =make gir=, =make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests=, =make test-arena2=, =make test-play=.  The M3 play-through (=tests/play/m3-fight-loot-save.lua=): new game in Privateer's Hold; =lf.entity.count() > 0=; walk to the nearest enemy (=lf.player.walk_to=), =lf.player.attack()= until it dies (=entity-died= watched; the script turns on god mode with =lf.config_set("debug.god-mode", true)=, which the session applies to the player at once); open its corpse or a treasure pile and =take_all=; =lf.save.save("m3test")=; kill or move something else; =lf.save.load("m3test")=; assert the first enemy is still dead, the items are in the inventory, the position is the saved one; quit 0.
+
+* What is real in U3.0 and what is a stub
+
+| Real (tested in =tests/test-m3-contract.c=) | Stub (later unit) |
+|-----------------------------------------------+-------------------|
+| hooks, reductions, enums, error codes, config keys and bindings, CLI checks of =--load=, module tables, lf-dump table, build changes | |
+| =LfSceneSpawn= and its recording by the dungeon builder; =lf_world_get_space_key()= | =lf_world_save_state()= (minimal), =restore_state=, action system state (U3.6) |
+| session wiring: subsystems exist, the player entity follows the motor, sound and container signals, the quick player of a new game | readers (U3.1), all rules (U3.2) |
+| =LfCareer= container, =lf_class_file_find_class()=, =LfItemTemplate=, =LfMobileEnemy=, =LfSaveSlotInfo= boxed types | |
+| =LfEntity= state, =LfPlayer= state, =LfEnemy= accessors, entity manager registry, =LfContainer= record, loot system registry, item collection registry, equip table slots | damage, death, spawning, AI, billboards, stacking, equipping, loot, taking (U3.3, U3.4) |
+| constructors of =LfRandom=, =LfTables=, =LfMelee=, =LfWeaponView=, =LfSfx=, =LfSaveGame=, =LfMobileBillboard=, =LfEnemyAi= | combat (U3.5), save/load (U3.6), windows (U3.7), sound (U3.8) |
+| =lf_weapon_view_get_cif_name()=, save slot names, save sections, save directory | |
+
+With the stubs, a new game runs as in M2 (no enemies, no items); =--load SLOT= exits 7 with "not implemented yet (M3 unit U3.6)"; =--list-saves= exits 2 the same way; the windows, sounds and weapon are absent with debug messages.
+
+* Fedora packages
+
+None beyond M2.  Positional audio uses graylib's raylib audio (already built); no new libraries.

@@ -45,11 +45,13 @@ src/
   util/                  lf-fs (case-insensitive path helpers)
   formats/ assets/ world/ game/ features/ mod/ scripting/   (added per roadmap phase)
   session/ physics/ interact/ ui/   M2 spine (see docs/design/m2-contract.org)
+  rules/ entity/ items/ combat/ save/ audio/ ui/windows/   M3 (docs/design/m3-contract.org)
 tools/                   standalone CLIs linked against liblibrefall; tools/lf-dump-*.c are
                          lf-dump subcommands (table in tools/lf-dump.h), not separate tools
 tests/                   test-*.c, one GTest binary each; tests/arena2/ is opt-in;
                          tests/play/*.lua are scripted play-throughs (make test-play, opt-in)
-data/                    default-config.yaml (generated), default-config.c, example-config.c, mods/
+data/                    default-config.yaml (generated), default-config.c, example-config.c, mods/,
+                         tables/*.yaml (provenance-tagged numeric tables, embedded into the library)
 docs/                    org-mode documentation, one directory per subsystem
 deps/libregnum           engine submodule (brings graylib, raylib, yaml-glib, crispy)
 ```

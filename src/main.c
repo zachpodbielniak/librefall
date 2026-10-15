@@ -31,6 +31,7 @@
 #define LF_EXIT_GAME        (4)  /* the session, new game or game loop failed */
 #define LF_EXIT_SCRIPT      (5)  /* --script could not be loaded */
 #define LF_EXIT_TIMEOUT     (6)  /* --script never called lf.test.quit() */
+#define LF_EXIT_LOAD        (7)  /* --load could not restore the slot */
 
 static gchar     *opt_config = NULL;
 static gchar     *opt_c_config = NULL;
@@ -61,6 +62,9 @@ static gchar     *opt_script = NULL;
 static gint       opt_frames = 0;
 static gint64     opt_seed = -1;
 static gdouble    opt_fixed_dt = -1.0;
+static gchar     *opt_load = NULL;
+static gboolean   opt_list_saves = FALSE;
+static gchar     *opt_saves_dir = NULL;
 static gchar    **opt_set = NULL;
 static gboolean   opt_verbose = FALSE;
 static gboolean   opt_version = FALSE;
@@ -126,6 +130,12 @@ static GOptionEntry entries[] = {
 	  "Seed of the simulation's random source (debug.seed)", "N" },
 	{ "fixed-dt", 0, 0, G_OPTION_ARG_DOUBLE, &opt_fixed_dt,
 	  "Fixed simulation tick in seconds (debug.fixed-dt)", "S" },
+	{ "load", 0, 0, G_OPTION_ARG_STRING, &opt_load,
+	  "Start by loading a save slot instead of a new game (quicksave, autosave or a name)", "SLOT" },
+	{ "list-saves", 0, 0, G_OPTION_ARG_NONE, &opt_list_saves,
+	  "List the save slots of saves.dir and exit", NULL },
+	{ "saves-dir", 0, 0, G_OPTION_ARG_FILENAME, &opt_saves_dir,
+	  "Directory of save games (saves.dir)", "DIR" },
 	{ "set", 's', 0, G_OPTION_ARG_STRING_ARRAY, &opt_set,
 	  "Override an option, e.g. -s video.fov=75 (repeatable)", "KEY=VALUE" },
 	{ "verbose", 'v', 0, G_OPTION_ARG_NONE, &opt_verbose,
@@ -176,7 +186,8 @@ static const gchar help_description[] =
 	"\n"
 	"Exit status:\n"
 	"  0 ok, 1 usage, 2 data missing or unreadable, 3 configuration,\n"
-	"  4 game failed, 5 --script failed to load, 6 --script never quit;\n"
+	"  4 game failed, 5 --script failed to load, 6 --script never quit,\n"
+	"  7 --load failed;\n"
 	"  a --script's lf.test.quit(N) exits with N\n"
 	"\n"
 	"Examples:\n"
@@ -186,6 +197,8 @@ static const gchar help_description[] =
 	"  librefall --no-window --new-game --seed 1 --fixed-dt 0.0166 --frames 600\n"
 	"  librefall --no-window --new-game --seed 1 --fixed-dt 0.0166 --frames 100000 \\\n"
 	"            --script tests/play/m2-opening.lua\n"
+	"  librefall --load quicksave\n"
+	"  librefall --list-saves --saves-dir ~/games/librefall-saves\n"
 	"  librefall --list-installs\n"
 	"  librefall --list-features\n"
 	"  " LF_INSTALL_ENV "=~/games/DAGGER/ARENA2 librefall\n"
@@ -305,7 +318,7 @@ parse_start_cell(
 static gboolean
 is_viewer_run(void)
 {
-	if (opt_new_game)
+	if (opt_new_game || opt_load != NULL)
 		return FALSE;
 	return opt_location != NULL || opt_dungeon != NULL || opt_building != NULL ||
 	       opt_overworld || opt_list_locations;
@@ -328,6 +341,21 @@ check_new_game(void)
 	                     opt_overworld || opt_list_locations)) {
 		g_printerr("librefall: --new-game cannot be combined with --dungeon, --building, "
 		           "--overworld or --list-locations\n");
+		return FALSE;
+	}
+	/* --- M3: --load replaces the new game --- */
+	if (opt_load != NULL && opt_new_game) {
+		g_printerr("librefall: --load and --new-game exclude each other\n");
+		return FALSE;
+	}
+	if (opt_load != NULL && (opt_location != NULL || opt_dungeon != NULL ||
+	                         opt_building != NULL || opt_overworld || opt_list_locations)) {
+		g_printerr("librefall: --load cannot be combined with a viewer flag\n");
+		return FALSE;
+	}
+	if (opt_load != NULL && !lf_save_game_is_valid_slot_name(opt_load)) {
+		g_printerr("librefall: --load expects a slot name (letters, digits, '-', '_'), "
+		           "got '%s'\n", opt_load);
 		return FALSE;
 	}
 	if (opt_start_in_dungeon && opt_no_start_in_dungeon) {
@@ -394,6 +422,8 @@ apply_cli_overrides(LfConfig *config)
 		g_object_set(config, "debug-seed", (gint)opt_seed, NULL);
 	if (opt_fixed_dt >= 0.0)
 		g_object_set(config, "debug-fixed-dt", opt_fixed_dt, NULL);
+	if (opt_saves_dir != NULL)
+		g_object_set(config, "saves-dir", opt_saves_dir, NULL);
 
 	for (i = 0; opt_set != NULL && opt_set[i] != NULL; i++) {
 		g_auto(GStrv) kv = NULL;
@@ -1109,9 +1139,51 @@ load_script_on_ready(
 }
 
 /*
+ * print_saves:
+ * --list-saves (M3, U3.6): the slots of saves.dir, newest first, one per
+ * line: slot, kind, character, level, location, real time.  Needs no
+ * game data.
+ */
+static gint
+print_saves(LfConfig *config)
+{
+	g_autoptr(GPtrArray) slots = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *directory = NULL;
+	guint i;
+
+	g_object_get(config, "saves-dir", &directory, NULL);
+	if (directory == NULL)
+		directory = lf_save_game_default_directory();
+	slots = lf_save_game_list_directory(directory, &error);
+	if (slots == NULL) {
+		g_printerr("librefall: %s: %s\n", directory, error->message);
+		return LF_EXIT_NO_DATA;
+	}
+	g_print("Save slots in %s: %u\n", directory, slots->len);
+	for (i = 0; i < slots->len; i++) {
+		LfSaveSlotInfo *info;
+		g_autoptr(GDateTime) when = NULL;
+		g_autofree gchar *stamp = NULL;
+
+		info = (LfSaveSlotInfo *)g_ptr_array_index(slots, i);
+		when = g_date_time_new_from_unix_utc(info->real_time / G_USEC_PER_SEC);
+		stamp = when != NULL ? g_date_time_format_iso8601(when) : g_strdup("?");
+		g_print("  %-16s %-6s %-20s level %2d  %-24s %s\n", info->slot,
+		        lf_enum_to_nick(LF_TYPE_SAVE_KIND, (gint)info->kind),
+		        info->character_name != NULL ? info->character_name : "",
+		        info->level,
+		        info->location_name != NULL ? info->location_name : "",
+		        stamp);
+	}
+	return LF_EXIT_OK;
+}
+
+/*
  * run_new_game:
  * The default run: an LfSession started with LfNewGame (start.* options,
- * StartNewCharacter rules), then
+ * StartNewCharacter rules), or with --load SLOT restored from a save
+ * game (M3, U3.6), then
  *
  * - windowed: LfGame presents the session (world-ready fires once the
  *   first space is uploaded, with "title", "game" and "session");
@@ -1148,10 +1220,18 @@ run_new_game(
 		return LF_EXIT_NO_DATA;
 	}
 
-	options = lf_new_game_options_new_from_config(config);
-	if (!lf_new_game_start(session, options, &error)) {
-		g_printerr("librefall: new game: %s\n", error->message);
-		return LF_EXIT_GAME;
+	if (opt_load != NULL) {
+		/* --- M3: a save slot instead of a new game --- */
+		if (!lf_save_game_load(lf_session_get_save_game(session), opt_load, &error)) {
+			g_printerr("librefall: --load %s: %s\n", opt_load, error->message);
+			return LF_EXIT_LOAD;
+		}
+	} else {
+		options = lf_new_game_options_new_from_config(config);
+		if (!lf_new_game_start(session, options, &error)) {
+			g_printerr("librefall: new game: %s\n", error->message);
+			return LF_EXIT_GAME;
+		}
 	}
 
 	/* --- --script: loaded by the first world-ready --- */
@@ -1315,6 +1395,10 @@ main(
 
 	lf_hook_bus_emit_simple(hooks, LF_HOOK_CONFIG_LOADED);
 
+	/* listing saves needs no game data either */
+	if (opt_list_saves)
+		return print_saves(config);
+
 	/* listing mods needs no game data: they load without overlays */
 	if (opt_list_mods) {
 		mods = load_mods(config, hooks, NULL);
@@ -1401,6 +1485,8 @@ main(
 	g_free(opt_building);
 	g_free(opt_start_cell);
 	g_free(opt_script);
+	g_free(opt_load);
+	g_free(opt_saves_dir);
 	g_strfreev(opt_set);
 
 	return status;

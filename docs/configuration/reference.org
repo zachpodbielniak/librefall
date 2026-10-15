@@ -24,6 +24,10 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =camera.invert-y= | boolean | =false= |  | Invert vertical mouse look |
 | =controls.head-bobbing= | boolean | =true= |  | Bob the first-person view while walking |
 | =controls.toggle-sneak= | boolean | =false= |  | The sneak key toggles sneaking instead of being held |
+| =controls.handedness= | enum | =right= | right, left, by-hand, dual-wield | First-person weapon hand: right (classic), left, by-hand or dual-wield |
+| =controls.weapon-swing-mode= | enum | =vanilla= | vanilla, click, hold | Attack input: vanilla (hold attack and drag the mouse), click (each click swings) or hold (holding attack keeps swinging) |
+| =controls.weapon-sensitivity= | number | =1= | 0.1 .. 10 | Mouse gesture sensitivity of vanilla swings (higher: shorter drags swing) |
+| =controls.camera-recoil= | enum | =high= | off, low, medium, high, very-high | Camera shake when the player is hit: off, low, medium, high or very-high |
 | =world.start-location= | string | ="Daggerfall"= |  | Location to start at (e.g. "Daggerfall", "Privateer's Hold") |
 | =world.start-region= | string | =null= |  | Region used to disambiguate the start location (null: any) |
 | =world.view-distance= | integer | =2= | 1 .. 10 | Streamed terrain radius around the player in world map pixels |
@@ -40,9 +44,15 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =audio.master-volume= | number | =1= | 0 .. 1 | Master volume |
 | =audio.music-volume= | number | =0.69999999999999996= | 0 .. 1 | Music volume |
 | =audio.sfx-volume= | number | =1= | 0 .. 1 | Sound effect volume |
+| =audio.positional-sfx= | boolean | =true= |  | Attenuate and pan sound effects by where they come from (off: every sound is flat) |
 | =ui.skin= | enum | =classic= | classic, modern | UI skin: classic (Daggerfall's art, 320x200) or modern (libregnum theme) |
 | =ui.scale= | integer | =0= | 0 .. 16 | UI scale factor (0: the largest whole factor that fits the window) |
 | =ui.crosshair= | boolean | =true= |  | Draw a crosshair in the middle of the view |
+| =enhancements.enemy-infighting= | boolean | =true= |  | Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting) |
+| =enhancements.enhanced-combat-ai= | boolean | =true= |  | Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI) |
+| =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
+| =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
+| =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |
 | =mods.enabled= | boolean | =true= |  | Load mods at startup |
 | =mods.search-paths= | list of strings | =[]= |  | Extra mod directories (searched after $XDG_DATA_HOME/librefall/mods) |
 | =mods.disabled= | list of strings | =[]= |  | Mod ids that are never loaded |

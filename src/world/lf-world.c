@@ -1671,3 +1671,68 @@ lf_world_get_blocks(LfWorld *self)
 
 	return self->blocks;
 }
+
+/* ------------------------------------------------------------------ */
+/* M3 contract (U3.0): persistence                                      */
+
+/*
+ * lf_world_get_space_key:
+ * Implemented by the contract: the per-space records of the entity
+ * manager, the loot system and the action system all key on it, so its
+ * spelling is frozen (saves store it).
+ */
+gchar *
+lf_world_get_space_key(LfWorld *self)
+{
+	LfBuildingKey key;
+	gint map_x;
+	gint map_y;
+
+	g_return_val_if_fail(LF_IS_WORLD(self), NULL);
+
+	switch (self->space) {
+	case LF_SPACE_EXTERIOR:
+		return g_strdup("exterior");
+	case LF_SPACE_DUNGEON:
+		lf_world_get_map_pixel(self, &map_x, &map_y);
+		return g_strdup_printf("dungeon:%d,%d", map_x, map_y);
+	case LF_SPACE_INTERIOR:
+		lf_world_get_map_pixel(self, &map_x, &map_y);
+		memset(&key, 0, sizeof(key));
+		lf_world_get_interior(self, &key, NULL);
+		return g_strdup_printf("interior:%d,%d:%u,%u:%u", map_x, map_y,
+		                       key.block_x, key.block_y, key.record);
+	case LF_SPACE_NONE:
+	default:
+		return g_strdup("none");
+	}
+}
+
+/* M3 stub: U3.6 (save) implements it */
+GVariant *
+lf_world_save_state(LfWorld *self)
+{
+	GVariantDict dict;
+
+	g_return_val_if_fail(LF_IS_WORLD(self), NULL);
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "space", "s", lf_enum_to_nick(LF_TYPE_SPACE, (gint)self->space));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+/* M3 stub: U3.6 (save) implements it */
+gboolean
+lf_world_restore_state(
+	LfWorld   *self,
+	GVariant  *state,
+	GError   **error
+){
+	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
+	g_return_val_if_fail(state != NULL, FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
+	            "lf_world_restore_state is not implemented yet (M3 unit U3.6)");
+	return FALSE;
+}

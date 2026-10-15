@@ -547,6 +547,48 @@ lf_action_system_update(
 void
 lf_action_system_reset(LfActionSystem *self);
 
+/* --- M3 contract (U3.0): persistence, implemented by U3.6 --- */
+
+/**
+ * lf_action_system_save_state:
+ * @self: an #LfActionSystem
+ * @space_key: the active space's key (lf_world_get_space_key())
+ *
+ * Remembers the active scene's door and action objects (transform,
+ * open, lock level, activation count, by load id) under @space_key and
+ * returns every remembered space: `a{sv}` space key -> `a{sv}` load id
+ * string -> object record.  Moving objects are saved at their end
+ * position (DFU saves finished states).
+ *
+ * Returns: (transfer full): the state
+ */
+GVariant *
+lf_action_system_save_state(
+	LfActionSystem *self,
+	const gchar    *space_key
+);
+
+/**
+ * lf_action_system_restore_state:
+ * @self: an #LfActionSystem
+ * @state: a state from lf_action_system_save_state()
+ * @space_key: the active space's key
+ * @error: return location for a #GError
+ *
+ * Replaces the remembered spaces and applies @space_key's records to
+ * the current scene (doors open, locks, moved platforms, collision).
+ * Re-entering a remembered space applies its records too.
+ *
+ * Returns: %TRUE on success; nothing changes on error
+ */
+gboolean
+lf_action_system_restore_state(
+	LfActionSystem  *self,
+	GVariant        *state,
+	const gchar     *space_key,
+	GError         **error
+);
+
 G_END_DECLS
 
 #endif /* LF_ACTION_SYSTEM_H */

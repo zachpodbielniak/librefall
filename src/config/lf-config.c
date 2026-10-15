@@ -19,7 +19,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "audio", "ui",
-	"mods", "debug", NULL
+	"enhancements", "saves", "mods", "debug", NULL
 };
 
 enum {
@@ -48,6 +48,10 @@ enum {
 	/* controls: */
 	PROP_CONTROLS_HEAD_BOBBING,
 	PROP_CONTROLS_TOGGLE_SNEAK,
+	PROP_CONTROLS_HANDEDNESS,
+	PROP_CONTROLS_WEAPON_SWING_MODE,
+	PROP_CONTROLS_WEAPON_SENSITIVITY,
+	PROP_CONTROLS_CAMERA_RECOIL,
 
 	/* world: */
 	PROP_WORLD_START_LOCATION,
@@ -70,11 +74,21 @@ enum {
 	PROP_AUDIO_MASTER_VOLUME,
 	PROP_AUDIO_MUSIC_VOLUME,
 	PROP_AUDIO_SFX_VOLUME,
+	PROP_AUDIO_POSITIONAL_SFX,
 
 	/* ui: */
 	PROP_UI_SKIN,
 	PROP_UI_SCALE,
 	PROP_UI_CROSSHAIR,
+
+	/* enhancements: */
+	PROP_ENHANCEMENTS_ENEMY_INFIGHTING,
+	PROP_ENHANCEMENTS_ENHANCED_COMBAT_AI,
+
+	/* saves: */
+	PROP_SAVES_DIR,
+	PROP_SAVES_AUTOSAVE,
+	PROP_SAVES_AUTOSAVE_ON_TRANSITION,
 
 	/* mods: */
 	PROP_MODS_ENABLED,
@@ -110,6 +124,9 @@ static const DefaultBinding default_bindings[] = {
 	{ "run",                { "LeftShift", NULL } },
 	{ "sneak",              { "LeftControl", NULL } },
 	{ "activate",           { "E", NULL } },
+	{ "attack",             { "MouseLeft", NULL } },
+	{ "ready-weapon",       { "Z", NULL } },
+	{ "inventory",          { "I", NULL } },
 	{ "mode-steal",         { "F1", NULL } },
 	{ "mode-grab",          { "F2", NULL } },
 	{ "mode-info",          { "F3", NULL } },
@@ -118,7 +135,9 @@ static const DefaultBinding default_bindings[] = {
 	{ "toggle-free-camera", { "F6", NULL } },
 	{ "travel-map",         { "V", NULL } },
 	{ "automap",            { "M", NULL } },
-	{ "screenshot",         { "F12", NULL } },
+	{ "quicksave",          { "F9", NULL } },
+	{ "quickload",          { "F12", NULL } },
+	{ "screenshot",         { "F11", NULL } },
 	{ "pause",              { "Escape", NULL } }
 };
 
@@ -691,6 +710,43 @@ lf_config_class_init(LfConfigClass *klass)
 		"The sneak key toggles sneaking instead of being held", FALSE, RW_FLAGS);
 
 	/**
+	 * LfConfig:controls-handedness:
+	 *
+	 * Which hand draws the first-person weapon.
+	 */
+	properties[PROP_CONTROLS_HANDEDNESS] = g_param_spec_enum("controls-handedness", NULL,
+		"First-person weapon hand: right (classic), left, by-hand or dual-wield",
+		LF_TYPE_HANDEDNESS, LF_HANDEDNESS_RIGHT, RW_FLAGS);
+
+	/**
+	 * LfConfig:controls-weapon-swing-mode:
+	 *
+	 * How the attack input swings the weapon.
+	 */
+	properties[PROP_CONTROLS_WEAPON_SWING_MODE] = g_param_spec_enum("controls-weapon-swing-mode", NULL,
+		"Attack input: vanilla (hold attack and drag the mouse), click (each click swings) "
+		"or hold (holding attack keeps swinging)",
+		LF_TYPE_WEAPON_SWING_MODE, LF_WEAPON_SWING_MODE_VANILLA, RW_FLAGS);
+
+	/**
+	 * LfConfig:controls-weapon-sensitivity:
+	 *
+	 * Mouse gesture sensitivity of vanilla swings.
+	 */
+	properties[PROP_CONTROLS_WEAPON_SENSITIVITY] = g_param_spec_double("controls-weapon-sensitivity", NULL,
+		"Mouse gesture sensitivity of vanilla swings (higher: shorter drags swing)",
+		0.1, 10.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:controls-camera-recoil:
+	 *
+	 * Camera shake when the player is hit.
+	 */
+	properties[PROP_CONTROLS_CAMERA_RECOIL] = g_param_spec_enum("controls-camera-recoil", NULL,
+		"Camera shake when the player is hit: off, low, medium, high or very-high",
+		LF_TYPE_CAMERA_RECOIL, LF_CAMERA_RECOIL_HIGH, RW_FLAGS);
+
+	/**
 	 * LfConfig:world-start-location:
 	 *
 	 * Location to start at.
@@ -831,6 +887,15 @@ lf_config_class_init(LfConfigClass *klass)
 		"Sound effect volume", 0.0, 1.0, 1.0, RW_FLAGS);
 
 	/**
+	 * LfConfig:audio-positional-sfx:
+	 *
+	 * Attenuate and pan sound effects by their position.
+	 */
+	properties[PROP_AUDIO_POSITIONAL_SFX] = g_param_spec_boolean("audio-positional-sfx", NULL,
+		"Attenuate and pan sound effects by where they come from (off: every sound is flat)",
+		TRUE, RW_FLAGS);
+
+	/**
 	 * LfConfig:ui-skin:
 	 *
 	 * UI skin.
@@ -855,6 +920,50 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_UI_CROSSHAIR] = g_param_spec_boolean("ui-crosshair", NULL,
 		"Draw a crosshair in the middle of the view", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-enemy-infighting:
+	 *
+	 * Enemies of different teams fight each other.
+	 */
+	properties[PROP_ENHANCEMENTS_ENEMY_INFIGHTING] = g_param_spec_boolean("enhancements-enemy-infighting", NULL,
+		"Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-enhanced-combat-ai:
+	 *
+	 * Enemies strafe, back off and flee.
+	 */
+	properties[PROP_ENHANCEMENTS_ENHANCED_COMBAT_AI] = g_param_spec_boolean("enhancements-enhanced-combat-ai", NULL,
+		"Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:saves-dir:
+	 *
+	 * Directory of save games.
+	 */
+	properties[PROP_SAVES_DIR] = g_param_spec_string("saves-dir", NULL,
+		"Directory of save games (null: $XDG_DATA_HOME/librefall/saves)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:saves-autosave:
+	 *
+	 * Keep an automatic save slot.
+	 */
+	properties[PROP_SAVES_AUTOSAVE] = g_param_spec_boolean("saves-autosave", NULL,
+		"Keep an automatic save slot (\"autosave\")", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:saves-autosave-on-transition:
+	 *
+	 * Autosave when entering or leaving a dungeon or building.
+	 */
+	properties[PROP_SAVES_AUTOSAVE_ON_TRANSITION] = g_param_spec_boolean("saves-autosave-on-transition", NULL,
+		"Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave)",
+		TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:mods-enabled:

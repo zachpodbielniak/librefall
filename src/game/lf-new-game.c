@@ -231,6 +231,7 @@ lf_new_game_start(
 	g_autoptr(LfLocation) location = NULL;
 	g_autofree gchar *old_name = NULL;
 	g_autofree gchar *old_class = NULL;
+	g_autoptr(LfPlayer) old_player = NULL;
 	LfWorld *world;
 	LfWorldTime *clock;
 	LfArrivalPoint arrival;
@@ -260,6 +261,10 @@ lf_new_game_start(
 	lf_session_set_player_input(session, NULL);
 	lf_session_clear_pending_quests(session);
 	lf_action_system_reset(lf_session_get_action_system(session));
+	if (lf_session_get_entities(session) != NULL)
+		lf_entity_manager_clear(lf_session_get_entities(session));
+	if (lf_session_get_loot(session) != NULL)
+		lf_loot_system_clear(lf_session_get_loot(session));
 
 	/* --- 3. the classic start time, 13:30 4 Morning Star 3E 405 --- */
 	old_time = lf_world_time_to_seconds(clock);
@@ -277,6 +282,26 @@ lf_new_game_start(
 	             ? options->quick_class : "Spellsword";
 	lf_session_set_player_character(session, name, class_name);
 
+	/* M3: the player entity, a quick-start character of the class
+	 * (CLASS*.CFG; without the files a plain entity) */
+	old_player = lf_session_get_player(session) != NULL
+	             ? (LfPlayer *)g_object_ref(lf_session_get_player(session)) : NULL;
+	if (lf_session_get_random(session) != NULL) {
+		g_autoptr(LfPlayer) player = NULL;
+		GPtrArray *classes;
+		LfCareer *career;
+		gint class_index;
+
+		classes = lf_session_get_classes(session);
+		class_index = lf_class_file_find_class(classes, class_name);
+		career = class_index >= 0 ? (LfCareer *)g_ptr_array_index(classes, class_index) : NULL;
+		if (career == NULL && classes != NULL)
+			g_debug("new game: class '%s' is not in CLASS*.CFG", class_name);
+		player = lf_player_new_quick(name, career, lf_session_get_item_templates(session),
+		                             lf_session_get_random(session));
+		lf_session_set_player(session, player);
+	}
+
 	/* --- 5. the world: dungeon start marker, or the exterior origin --- */
 	if (space == LF_SPACE_DUNGEON)
 		ok = lf_world_enter_dungeon(world, location, FALSE, error);
@@ -286,6 +311,8 @@ lf_new_game_start(
 		lf_world_time_from_seconds(clock, old_time);
 		lf_world_time_poll_changes(clock);
 		lf_session_set_player_character(session, old_name, old_class);
+		if (old_player != NULL)
+			lf_session_set_player(session, old_player);
 		return FALSE;
 	}
 

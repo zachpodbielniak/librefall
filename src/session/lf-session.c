@@ -8,7 +8,10 @@
  * the world archives, the asset store, the world clock, the world and
  * its collision, the player motor, the action system, the activation,
  * the quick-start character, a seeded random source and the queue of
- * quests waiting for the quest machine (M7).  LfGame (U2.4) presents a
+ * quests waiting for the quest machine (M7); since M3 also the game
+ * tables, the player entity, the entity manager, the loot system, the
+ * melee state and the save game (wired here by the M3 contract, U3.0;
+ * each subsystem's behaviour is its unit's).  LfGame (U2.4) presents a
  * session; `librefall --no-window --new-game` runs it headless through
  * lf_session_run_headless().
  *
@@ -49,6 +52,24 @@ struct _LfSession {
 	LfPlayerMotor  *motor;       /* owned */
 	LfActionSystem *actions;     /* owned */
 	LfActivation   *activation;  /* owned */
+
+	/* M3: game data (each nullable: missing data degrades) */
+	LfTables            *tables;      /* owned (the shared default) */
+	GPtrArray           *classes;     /* owned LfCareer*, nullable */
+	LfMonsterFile       *monsters;    /* owned, nullable */
+	LfItemsFile         *items_file;  /* owned, nullable */
+	LfItemTemplateTable *templates;   /* owned, nullable */
+	LfEnemyCatalog      *enemies;     /* owned, nullable */
+	LfLootGenerator     *loot_gen;    /* owned, nullable */
+
+	/* M3: simulation */
+	LfRandom            *random;      /* owned */
+	LfPlayer            *player;      /* owned */
+	LfEntityManager     *entities;    /* owned */
+	LfLootSystem        *loot;        /* owned */
+	LfMelee             *melee;       /* owned */
+	LfSaveGame          *save;        /* owned */
+	gboolean             player_dead;
 	GRand          *rand;        /* owned */
 	GPtrArray      *quests;      /* owned gchar *, NULL-terminated */
 	gchar          *player_name;
@@ -69,6 +90,9 @@ G_DEFINE_FINAL_TYPE(LfSession, lf_session, G_TYPE_OBJECT)
 
 enum {
 	SIGNAL_MESSAGE,
+	SIGNAL_SOUND,
+	SIGNAL_CONTAINER_OPENED,
+	SIGNAL_PLAYER_DIED,
 	N_SIGNALS
 };
 
@@ -80,6 +104,21 @@ lf_session_dispose(GObject *object)
 	LfSession *self;
 
 	self = LF_SESSION(object);
+
+	/* M3 dependants first: they hold the world and the player */
+	g_clear_object(&self->save);
+	g_clear_object(&self->melee);
+	g_clear_object(&self->loot);
+	g_clear_object(&self->entities);
+	g_clear_object(&self->player);
+	g_clear_object(&self->random);
+	g_clear_object(&self->loot_gen);
+	g_clear_object(&self->enemies);
+	g_clear_object(&self->templates);
+	g_clear_object(&self->items_file);
+	g_clear_object(&self->monsters);
+	g_clear_pointer(&self->classes, g_ptr_array_unref);
+	g_clear_object(&self->tables);
 
 	/* dependants first: activation and actions hold the world */
 	g_clear_object(&self->activation);
@@ -125,6 +164,18 @@ lf_session_class_init(LfSessionClass *klass)
 	signals[SIGNAL_MESSAGE] = g_signal_new("message",
 		G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 		G_TYPE_NONE, 1, G_TYPE_STRING);
+
+	/* M3; documented in lf-session.h */
+	signals[SIGNAL_SOUND] = g_signal_new("sound",
+		G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		G_TYPE_NONE, 6, G_TYPE_INT, G_TYPE_BOOLEAN, G_TYPE_DOUBLE, G_TYPE_DOUBLE,
+		G_TYPE_DOUBLE, G_TYPE_DOUBLE);
+	signals[SIGNAL_CONTAINER_OPENED] = g_signal_new("container-opened",
+		G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		G_TYPE_NONE, 1, LF_TYPE_CONTAINER);
+	signals[SIGNAL_PLAYER_DIED] = g_signal_new("player-died",
+		G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		G_TYPE_NONE, 1, LF_TYPE_ENTITY);
 }
 
 static void
@@ -282,6 +333,165 @@ open_archives(
 	return TRUE;
 }
 
+/* ------------------------------------------------------------------ */
+/* M3: game data and gameplay subsystems                                 */
+
+/*
+ * report_data:
+ * Optional game data that is missing (or whose reader has not landed)
+ * only degrades the game: a debug line.  Data that exists but is broken
+ * or of an unknown version is worth a warning.
+ */
+static void
+report_data(
+	const gchar  *what,
+	const GError *error
+){
+	if (error == NULL)
+		return;
+	if (g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND) ||
+	    g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED))
+		g_debug("session: %s unavailable: %s", what, error->message);
+	else
+		g_warning("session: %s unavailable: %s", what, error->message);
+}
+
+/*
+ * load_game_data:
+ * CLASS*.CFG, MONSTER.BSA and FALL.EXE, then what is built from them
+ * (enemy catalog, item templates, loot generator).  Nothing here fails
+ * the session: without monsters no enemy spawns, without FALL.EXE
+ * containers stay empty and the player has no starting gear.
+ */
+static void
+load_game_data(LfSession *self)
+{
+	g_autofree gchar *monster_path = NULL;
+	g_autofree gchar *fall_exe = NULL;
+
+	self->tables = (LfTables *)g_object_ref(lf_tables_get_default());
+
+	{
+		g_autoptr(GError) error = NULL;
+
+		self->classes = lf_class_file_load_classes(self->vfs, &error);
+		report_data("CLASS*.CFG", error);
+	}
+
+	monster_path = lf_vfs_find_arena2(self->vfs, "MONSTER.BSA");
+	if (monster_path != NULL) {
+		g_autoptr(GError) error = NULL;
+
+		self->monsters = lf_monster_file_new_from_file(monster_path, &error);
+		report_data("MONSTER.BSA", error);
+	}
+
+	fall_exe = lf_items_file_find(self->vfs);
+	if (fall_exe != NULL) {
+		g_autoptr(GError) error = NULL;
+
+		self->items_file = lf_items_file_new_from_file(fall_exe, &error);
+		report_data("FALL.EXE item templates", error);
+	}
+	if (self->items_file != NULL) {
+		g_autoptr(GError) error = NULL;
+
+		self->templates = lf_item_template_table_new(self->items_file, self->tables, &error);
+		report_data("item template table", error);
+	}
+	if (self->templates != NULL) {
+		g_autoptr(GError) error = NULL;
+
+		self->loot_gen = lf_loot_generator_new(self->templates, self->tables, &error);
+		report_data("loot tables", error);
+	}
+	if (self->monsters != NULL || self->classes != NULL) {
+		g_autoptr(GError) error = NULL;
+
+		self->enemies = lf_enemy_catalog_new(self->tables, self->monsters, self->classes, &error);
+		report_data("enemy catalog", error);
+	}
+}
+
+/*
+ * on_entity_died:
+ * Every death, the player's or an enemy's: lf_death_handle() (corpse,
+ * loot, the player-died hook; U3.5), then for the player the dead flag
+ * and LfSession::player-died for the presentation.
+ */
+static void
+on_entity_died(
+	LfEntity *entity,
+	LfEntity *killer,
+	gpointer  user_data
+){
+	LfSession *self;
+
+	self = LF_SESSION(user_data);
+	lf_death_handle(self, entity, killer);
+	if (self->player != NULL && entity == LF_ENTITY(self->player)) {
+		self->player_dead = TRUE;
+		g_signal_emit(self, signals[SIGNAL_PLAYER_DIED], 0, killer);
+	}
+}
+
+/* every entity the manager adds reports its death to the session */
+static void
+on_entity_added(
+	LfEntityManager *entities,
+	LfEntity        *entity,
+	gpointer         user_data
+){
+	(void)entities;
+	g_signal_connect_object(entity, "died", G_CALLBACK(on_entity_died), user_data,
+	                        (GConnectFlags)0);
+}
+
+/* debug.god-mode changed (a script, the console): the player follows */
+static void
+on_god_mode_changed(
+	GObject    *config,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	LfSession *self;
+	gboolean god_mode;
+
+	(void)pspec;
+	self = LF_SESSION(user_data);
+	if (self->player == NULL)
+		return;
+	g_object_get(config, "debug-god-mode", &god_mode, NULL);
+	lf_player_set_god_mode(self->player, god_mode);
+}
+
+/*
+ * create_gameplay:
+ * The M3 subsystems, in dependency order: random source, default
+ * player, entity manager, loot system, melee, save game.
+ */
+static void
+create_gameplay(LfSession *self)
+{
+	g_autoptr(LfPlayer) player = NULL;
+
+	self->random = lf_random_new((guint64)self->seed);
+	self->entities = lf_entity_manager_new(self->config, self->hooks, self->world,
+	                                       self->enemies, self->random);
+	g_signal_connect_object(self->entities, "entity-added", G_CALLBACK(on_entity_added),
+	                        self, (GConnectFlags)0);
+	self->loot = lf_loot_system_new(self->hooks, self->world, self->templates,
+	                                self->loot_gen, self->random);
+	self->melee = lf_melee_new(self);
+	self->save = lf_save_game_new(self);
+
+	/* a default character until a new game or a load replaces it */
+	player = lf_player_new(NULL, NULL);
+	lf_session_set_player(self, player);
+	g_signal_connect_object(self->config, "notify::debug-god-mode",
+	                        G_CALLBACK(on_god_mode_changed), self, (GConnectFlags)0);
+}
+
 LfSession *
 lf_session_new(
 	LfConfig   *config,
@@ -336,6 +546,10 @@ lf_session_new(
 	seed_random(self, seed);
 	lf_session_set_fixed_dt(self, fixed_dt);
 	lf_world_time_poll_changes(self->clock);
+
+	/* --- M3: game data, then the gameplay subsystems --- */
+	load_game_data(self);
+	create_gameplay(self);
 
 	/* the camera rig's default heading: looking north (-Z) */
 	self->yaw = 180.0f;
@@ -396,19 +610,37 @@ run_tick(
 
 	emit_delta(self, LF_HOOK_PRE_UPDATE, delta);
 
-	/* --- player: the latched intent with the session's look --- */
+	/* --- player: the latched intent with the session's look (a dead
+	 * player stands still) --- */
 	input = self->input;
 	input.yaw = self->yaw;
-	lf_player_motor_step(self->motor, &input, (gfloat)delta);
+	if (!self->player_dead)
+		lf_player_motor_step(self->motor, &input, (gfloat)delta);
 	self->input.jump = FALSE;
 
 	/* --- world: streaming, scene animation, floating origin --- */
 	lf_player_motor_get_position(self->motor, feet);
-	if (lf_world_update(self->world, feet, delta, offset))
+	if (lf_world_update(self->world, feet, delta, offset)) {
 		lf_player_motor_translate(self->motor, offset);
+		if (self->entities != NULL)
+			lf_entity_manager_translate(self->entities, offset);
+		if (self->loot != NULL)
+			lf_loot_system_translate(self->loot, offset);
+	}
 
 	/* --- doors, platforms and their collision --- */
 	lf_action_system_update(self->actions, (gfloat)delta);
+
+	/* --- M3: the player entity follows the motor; attacks; enemies --- */
+	if (self->player != NULL) {
+		lf_player_motor_get_position(self->motor, feet);
+		lf_entity_set_position(LF_ENTITY(self->player), feet);
+		lf_entity_set_yaw(LF_ENTITY(self->player), self->yaw);
+	}
+	if (self->melee != NULL && !self->player_dead)
+		lf_melee_update(self->melee, (gfloat)delta);
+	if (self->entities != NULL)
+		lf_entity_manager_update(self->entities, (gfloat)delta);
 
 	/* --- world clock --- */
 	lf_world_time_update(self->clock, delta);
@@ -697,6 +929,32 @@ lf_session_activate(
 	direction[2] = cosf(yaw) * cosf(pitch);
 	lf_player_motor_get_eye_position(self->motor, eye);
 
+	/* --- M3: a container in reach, not behind the first wall, opens --- */
+	if (self->loot != NULL) {
+		LfContainer *container;
+		LfCollisionHit hit;
+		gfloat distance;
+
+		container = lf_loot_system_pick(self->loot, eye, direction, LF_LOOT_SYSTEM_REACH, &distance);
+		if (container != NULL &&
+		    (!lf_collision_world_raycast(lf_world_get_collision(self->world), eye, direction,
+		                                 distance, &hit) || hit.distance >= distance)) {
+			lf_session_open_container(self, container);
+			if (out_result != NULL) {
+				memset(out_result, 0, sizeof(*out_result));
+				out_result->outcome = LF_ACTIVATION_OUTCOME_CONTAINER_OPENED;
+				out_result->hit = TRUE;
+				out_result->distance = distance;
+				out_result->position[0] = eye[0] + direction[0] * distance;
+				out_result->position[1] = eye[1] + direction[1] * distance;
+				out_result->position[2] = eye[2] + direction[2] * distance;
+				out_result->object_load_id = lf_container_get_load_id(container);
+				out_result->object_kind = LF_SCENE_OBJECT_KIND_CONTAINER;
+			}
+			return TRUE;
+		}
+	}
+
 	return lf_activation_activate(self->activation, eye, direction, out_result, error);
 }
 
@@ -860,4 +1118,182 @@ lf_session_post_message(
 
 	g_debug("session message: %s", text);
 	g_signal_emit(session, signals[SIGNAL_MESSAGE], 0, text);
+}
+
+/* ------------------------------------------------------------------ */
+/* M3 contract (U3.0): fight, loot, save                                 */
+
+LfRandom *
+lf_session_get_random(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->random;
+}
+
+LfTables *
+lf_session_get_tables(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->tables != NULL ? self->tables : lf_tables_get_default();
+}
+
+GPtrArray *
+lf_session_get_classes(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->classes;
+}
+
+LfMonsterFile *
+lf_session_get_monsters(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->monsters;
+}
+
+LfItemsFile *
+lf_session_get_items_file(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->items_file;
+}
+
+LfItemTemplateTable *
+lf_session_get_item_templates(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->templates;
+}
+
+LfEnemyCatalog *
+lf_session_get_enemies(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->enemies;
+}
+
+LfPlayer *
+lf_session_get_player(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->player;
+}
+
+/*
+ * lf_session_set_player:
+ * The old player's death handler goes with it; the subsystems that hold
+ * the player follow; god mode comes from debug.god-mode; the M2
+ * character record (name, class) mirrors the entity.
+ */
+void
+lf_session_set_player(
+	LfSession *self,
+	LfPlayer  *player
+){
+	LfCareer *career;
+	gboolean god_mode;
+
+	g_return_if_fail(LF_IS_SESSION(self));
+	g_return_if_fail(LF_IS_PLAYER(player));
+
+	if (self->player != NULL)
+		g_signal_handlers_disconnect_by_data(self->player, self);
+	g_set_object(&self->player, player);
+	self->player_dead = lf_entity_is_dead(LF_ENTITY(player));
+	g_signal_connect_object(player, "died", G_CALLBACK(on_entity_died), self, (GConnectFlags)0);
+	lf_entity_set_hook_bus(LF_ENTITY(player), self->hooks);
+
+	g_object_get(self->config, "debug-god-mode", &god_mode, NULL);
+	lf_player_set_god_mode(player, god_mode);
+	if (self->entities != NULL)
+		lf_entity_manager_set_player(self->entities, player);
+	if (self->loot != NULL)
+		lf_loot_system_set_player(self->loot, player);
+
+	career = lf_entity_get_career(LF_ENTITY(player));
+	if (lf_entity_get_name(LF_ENTITY(player))[0] != '\0' && career != NULL && career->name != NULL)
+		lf_session_set_player_character(self, lf_entity_get_name(LF_ENTITY(player)), career->name);
+}
+
+gboolean
+lf_session_is_player_dead(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), FALSE);
+
+	return self->player_dead;
+}
+
+LfEntityManager *
+lf_session_get_entities(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->entities;
+}
+
+LfLootSystem *
+lf_session_get_loot(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->loot;
+}
+
+LfMelee *
+lf_session_get_melee(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->melee;
+}
+
+LfSaveGame *
+lf_session_get_save_game(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->save;
+}
+
+/* the simulation only asks; LfSfx (presentation) plays */
+void
+lf_session_play_sound(
+	LfSession    *self,
+	gint          clip,
+	const gfloat *position,
+	gfloat        volume
+){
+	g_return_if_fail(LF_IS_SESSION(self));
+
+	if (clip < 0)
+		return;
+	g_signal_emit(self, signals[SIGNAL_SOUND], 0, clip, position != NULL,
+	              position != NULL ? (gdouble)position[0] : 0.0,
+	              position != NULL ? (gdouble)position[1] : 0.0,
+	              position != NULL ? (gdouble)position[2] : 0.0,
+	              (gdouble)CLAMP(volume, 0.0f, 1.0f));
+}
+
+/*
+ * lf_session_open_container:
+ * Contents are rolled by the loot system when the container was placed
+ * (U3.4); opening only announces it to the presentation and scripts.
+ */
+void
+lf_session_open_container(
+	LfSession   *self,
+	LfContainer *container
+){
+	g_return_if_fail(LF_IS_SESSION(self));
+	g_return_if_fail(LF_IS_CONTAINER(container));
+
+	g_signal_emit(self, signals[SIGNAL_CONTAINER_OPENED], 0, container);
 }

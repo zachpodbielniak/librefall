@@ -90,6 +90,63 @@
 #include "game/lf-new-game.h"
 
 /*
+ * M3 (fight, loot, save; docs/design/m3-contract.org).  Session and
+ * world headers above only use the forward declarations of lf-types.h.
+ */
+#include "formats/lf-class-file.h"
+#include "formats/lf-monster-file.h"
+#include "formats/lf-items-file.h"
+#include "rules/lf-random.h"
+#include "rules/lf-tables.h"
+#include "rules/lf-formulas.h"
+#include "items/lf-item-template-table.h"
+#include "items/lf-item.h"
+#include "items/lf-item-collection.h"
+#include "items/lf-equip-table.h"
+#include "items/lf-loot-generator.h"
+#include "items/lf-container.h"
+#include "entity/lf-entity.h"
+#include "entity/lf-player.h"
+#include "entity/lf-enemy-catalog.h"
+#include "entity/lf-mobile-billboard.h"
+#include "entity/lf-enemy-ai.h"
+#include "entity/lf-enemy.h"
+#include "entity/lf-entity-manager.h"
+#include "items/lf-loot-system.h"
+#include "combat/lf-melee.h"
+#include "combat/lf-weapon-view.h"
+#include "combat/lf-death.h"
+#include "save/lf-save-game.h"
+#include "audio/lf-sound-library.h"
+#include "audio/lf-sfx.h"
+#include "ui/windows/lf-ui-windows.h"
+#include "ui/windows/lf-ui-inventory-window.h"
+#include "ui/windows/lf-ui-loot-window.h"
+#include "ui/windows/lf-ui-pause-menu.h"
+#include "ui/windows/lf-ui-save-window.h"
+#include "ui/windows/lf-ui-death-screen.h"
+
+/*
+ * M3 units list any further public headers here, each in its own block.
+ */
+
+/* U3.1 (readers) */
+
+/* U3.2 (rules) */
+
+/* U3.3 (entities) */
+
+/* U3.4 (items) */
+
+/* U3.5 (combat) */
+
+/* U3.6 (save) */
+
+/* U3.7 (windows) */
+
+/* U3.8 (audio) */
+
+/*
  * M2 units list any further public headers here, each in its own block
  * (separate blocks keep parallel merges conflict-free).
  */

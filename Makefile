@@ -20,9 +20,10 @@ include config.mk
 # Sources
 # =============================================================================
 
-# Library sources: every .c under src/ except the program entry point.
-LIB_SRCS := $(filter-out src/main.c,$(wildcard src/*.c) $(wildcard src/*/*.c))
-LIB_HDRS := $(wildcard src/*.h) $(wildcard src/*/*.h)
+# Library sources: every .c under src/ (two directory levels deep, e.g.
+# src/ui/windows/) except the program entry point.
+LIB_SRCS := $(filter-out src/main.c,$(wildcard src/*.c) $(wildcard src/*/*.c) $(wildcard src/*/*/*.c))
+LIB_HDRS := $(wildcard src/*.h) $(wildcard src/*/*.h) $(wildcard src/*/*/*.h)
 PUBLIC_HDRS := $(filter-out %-private.h,$(LIB_HDRS))
 LIB_OBJS := $(patsubst src/%.c,$(OBJDIR)/%.o,$(LIB_SRCS))
 
@@ -54,6 +55,13 @@ PC_FILE := librefall-$(API_VERSION).pc
 
 GEN_VERSION_H := src/lf-version.h
 GEN_DEFAULT_CONFIG_H := $(OUTDIR)/gen/lf-default-config.h
+
+# Numeric tables (data/tables/*.yaml, provenance-tagged; see
+# docs/rules/tables.org) are embedded into the library as C strings so
+# LfTables works without installed data.  Only src/rules/lf-tables.c
+# includes the generated header.
+TABLE_SRCS := $(sort $(wildcard data/tables/*.yaml))
+GEN_TABLES_H := $(OUTDIR)/gen/lf-tables-data.h
 
 # =============================================================================
 # Top-level targets

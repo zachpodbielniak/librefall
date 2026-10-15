@@ -27,6 +27,9 @@
 /* editor flats in TEXTURE.199 */
 #define EDITOR_ENTER_MARKER     (8)
 #define EDITOR_START_MARKER     (10)
+#define EDITOR_RANDOM_MONSTER   (15)
+#define EDITOR_FIXED_MONSTER    (16)
+#define EDITOR_RANDOM_TREASURE  (19)
 #define FIXED_TREASURE_ARCHIVE  (216)
 
 /* RDBLayout special models */
@@ -77,6 +80,8 @@ typedef struct {
 	LfRdbBlock  *block;
 	const gchar *scope;
 	guint        grid;
+	gint         block_x;    /* layout grid position (spawn records) */
+	gint         block_z;
 	GHashTable  *targets;    /* gint32 offset set */
 	GHashTable  *created;    /* gint32 offset -> LfSceneObject * (scene owns) */
 	GArray      *pending;    /* PendingLink */
@@ -445,6 +450,8 @@ block_build_init(
 	bb->scope = name != NULL ? name : "RDB";
 	/* the grid makes ids unique when a dungeon repeats a block */
 	bb->grid = (((guint)block_x & 0xffffu) << 16) | ((guint)block_z & 0xffffu);
+	bb->block_x = block_x;
+	bb->block_z = block_z;
 	bb->targets = g_hash_table_new(g_direct_hash, g_direct_equal);
 	bb->created = g_hash_table_new(g_direct_hash, g_direct_equal);
 	bb->pending = g_array_new(FALSE, FALSE, sizeof(PendingLink));
@@ -770,6 +777,42 @@ add_flat_object(
 	register_object(scene, bb, obj->position, object, next);
 }
 
+/*
+ * add_spawn:
+ * Records an M3 spawn marker (enemy or treasure) for the entity manager
+ * and the loot system: DFU RDBLayout places fixed enemies at 199.16,
+ * random enemies at 199.15, random treasure at 199.19 and keeps the
+ * TEXTURE.216 piles as fixed treasure.  The marker's object load id is
+ * the spawned thing's save id.
+ */
+static void
+add_spawn(
+	LfScene           *scene,
+	BlockBuild        *bb,
+	const LfRdbObject *obj,
+	LfSpawnKind        kind,
+	const gfloat      *engine,
+	gboolean           starting_block
+){
+	LfSceneSpawn spawn;
+
+	memset(&spawn, 0, sizeof(spawn));
+	spawn.kind = kind;
+	spawn.load_id = object_load_id(bb, obj->position);
+	spawn.position[0] = engine[0];
+	spawn.position[1] = engine[1];
+	spawn.position[2] = engine[2];
+	spawn.texture_archive = obj->resources.flat_resource.texture_archive;
+	spawn.texture_record = obj->resources.flat_resource.texture_record;
+	spawn.faction_or_mobile_id = obj->resources.flat_resource.faction_or_mobile_id;
+	spawn.flags = obj->resources.flat_resource.flags;
+	spawn.sound_index = obj->resources.flat_resource.sound_index;
+	spawn.block_x = bb->block_x;
+	spawn.block_z = bb->block_z;
+	spawn.starting_block = starting_block;
+	lf_scene_add_spawn(scene, &spawn);
+}
+
 static gboolean
 add_flat(
 	LfScene            *scene,
@@ -803,12 +846,20 @@ add_flat(
 			lf_scene_add_marker(scene, LF_SCENE_MARKER_START, engine);
 		else if (record == EDITOR_ENTER_MARKER && starting_block)
 			lf_scene_add_marker(scene, LF_SCENE_MARKER_ENTER, engine);
+		else if (record == EDITOR_FIXED_MONSTER)
+			add_spawn(scene, bb, obj, LF_SPAWN_KIND_FIXED_ENEMY, engine, starting_block);
+		else if (record == EDITOR_RANDOM_MONSTER)
+			add_spawn(scene, bb, obj, LF_SPAWN_KIND_RANDOM_ENEMY, engine, starting_block);
+		else if (record == EDITOR_RANDOM_TREASURE)
+			add_spawn(scene, bb, obj, LF_SPAWN_KIND_RANDOM_TREASURE, engine, starting_block);
 		return TRUE;
 	}
 
-	/* fixed treasure markers are replaced by loot piles later */
-	if (archive == FIXED_TREASURE_ARCHIVE)
+	/* fixed treasure markers are replaced by loot piles (LfLootSystem) */
+	if (archive == FIXED_TREASURE_ARCHIVE) {
+		add_spawn(scene, bb, obj, LF_SPAWN_KIND_FIXED_TREASURE, engine, starting_block);
 		return TRUE;
+	}
 
 	if (archive == LF_CLIMATE_ARCHIVE_LIGHTS)
 		lf_scene_add_marker(scene, LF_SCENE_MARKER_LIGHT, engine);

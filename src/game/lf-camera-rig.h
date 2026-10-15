@@ -320,6 +320,24 @@ lf_camera_rig_set_collision_world(
 	LfCollisionWorld *world
 );
 
+/**
+ * lf_camera_rig_add_recoil:
+ * @self: an #LfCameraRig
+ * @strength: the configured strength (`controls.camera-recoil`)
+ * @damage_fraction: damage taken as a fraction of maximum health
+ *
+ * Shakes the first-person view when the player is hit (Daggerfall
+ * Unity's CameraRecoiler); the offset decays over a fraction of a
+ * second and never changes the look direction the motor uses.  M3
+ * contract (U3.0); implemented by U3.5 (combat).
+ */
+void
+lf_camera_rig_add_recoil(
+	LfCameraRig    *self,
+	LfCameraRecoil  strength,
+	gfloat          damage_fraction
+);
+
 G_END_DECLS
 
 #endif /* LF_CAMERA_RIG_H */

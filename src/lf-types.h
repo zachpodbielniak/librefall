@@ -57,6 +57,50 @@ typedef struct _LfUiManager LfUiManager;
 typedef struct _LfUiFrame LfUiFrame;
 typedef struct _LfUiSkin LfUiSkin;
 
+/*
+ * M3 types (fight, loot, save), declared early: the combat formulas take
+ * entities and items, entities hold item collections, saves reach every
+ * subsystem.
+ */
+
+/* rules/ */
+typedef struct _LfRandom LfRandom;
+typedef struct _LfTables LfTables;
+
+/* entity/ */
+typedef struct _LfEntity LfEntity;
+typedef struct _LfPlayer LfPlayer;
+typedef struct _LfEnemy LfEnemy;
+typedef struct _LfEntityManager LfEntityManager;
+typedef struct _LfEnemyCatalog LfEnemyCatalog;
+typedef struct _LfEnemyAi LfEnemyAi;
+typedef struct _LfMobileBillboard LfMobileBillboard;
+
+/* items/ */
+typedef struct _LfItem LfItem;
+typedef struct _LfItemCollection LfItemCollection;
+typedef struct _LfItemTemplateTable LfItemTemplateTable;
+typedef struct _LfEquipTable LfEquipTable;
+typedef struct _LfContainer LfContainer;
+typedef struct _LfLootGenerator LfLootGenerator;
+typedef struct _LfLootSystem LfLootSystem;
+
+/* formats/ (M3 readers) */
+typedef struct _LfClassFile LfClassFile;
+typedef struct _LfMonsterFile LfMonsterFile;
+typedef struct _LfItemsFile LfItemsFile;
+
+/* combat/ */
+typedef struct _LfMelee LfMelee;
+typedef struct _LfWeaponView LfWeaponView;
+
+/* save/ */
+typedef struct _LfSaveGame LfSaveGame;
+
+/* audio/ */
+typedef struct _LfSoundLibrary LfSoundLibrary;
+typedef struct _LfSfx LfSfx;
+
 G_END_DECLS
 
 #endif /* LF_TYPES_H */

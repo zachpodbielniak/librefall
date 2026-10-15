@@ -108,6 +108,33 @@ lf_tb_rdb_actions(void);
 gint32
 lf_tb_rdb_actions_offset(guint index);
 
+/*
+ * LfTbRdbSpawn:
+ * Objects of lf_tb_rdb_spawns() (M3 contract), in list order (one root,
+ * object i at block offset lf_tb_rdb_spawns_offset(i)).
+ */
+typedef enum {
+	LF_TB_SPAWN_FLOOR,           /* model 1000 at the origin */
+	LF_TB_SPAWN_START,           /* editor flat 199.10 at (0, -64, 0) */
+	LF_TB_SPAWN_FIXED_ENEMY,     /* 199.16 at (100, 0, 100); magnitude 1 (imp),
+	                              * sound index 0x83 (high byte garbage), flags 0 */
+	LF_TB_SPAWN_RANDOM_ENEMY,    /* 199.15 at (200, 0, 100) */
+	LF_TB_SPAWN_RANDOM_TREASURE, /* 199.19 at (300, 0, 100) */
+	LF_TB_SPAWN_FIXED_TREASURE,  /* 216.2 at (400, 0, 100) */
+	LF_TB_SPAWN_N_OBJECTS
+} LfTbRdbSpawn;
+
+/*
+ * lf_tb_rdb_spawns:
+ * One root holding the LfTbRdbSpawn list; model reference 0 = 1000.
+ */
+GBytes *
+lf_tb_rdb_spawns(void);
+
+/* block offset of object @index of lf_tb_rdb_spawns() */
+gint32
+lf_tb_rdb_spawns_offset(guint index);
+
 G_END_DECLS
 
 #endif /* LF_TEST_BLOCKS_H */

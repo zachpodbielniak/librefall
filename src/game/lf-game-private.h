@@ -60,6 +60,14 @@ struct _LfGame {
 	gboolean      ready_emitted;
 	gboolean      sneaking;      /* controls.toggle-sneak state */
 	gfloat        bob_phase;     /* controls.head-bobbing */
+
+	/* M3 presentation (wired by the M3 contract, U3.0) */
+	LfWeaponView   *weapon_view;   /* first-person weapon, nullable */
+	LfSoundLibrary *sounds;        /* DAGGER.SND, nullable */
+	LfSfx          *sfx;           /* sound effects, nullable */
+	LfPlayer       *recoil_player; /* weak: whose "damaged" shakes the rig */
+	gulong          recoil_id;
+	gboolean        paused;        /* a built-in window holds the game */
 };
 
 struct _LfGameWindow {

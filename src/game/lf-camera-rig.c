@@ -619,3 +619,15 @@ lf_camera_rig_set_collision_world(
 	g_set_object(&self->collision, world);
 	self->arm = -1.0f;
 }
+
+/* M3 contract (U3.0) stub: U3.5 (combat) implements the recoil */
+void
+lf_camera_rig_add_recoil(
+	LfCameraRig    *self,
+	LfCameraRecoil  strength,
+	gfloat          damage_fraction
+){
+	g_return_if_fail(LF_IS_CAMERA_RIG(self));
+	(void)strength;
+	(void)damage_fraction;
+}

@@ -65,6 +65,7 @@ struct _LfScene {
 	LrgBillboardBatch *billboards;
 	GArray            *flats;       /* Flat */
 	GArray            *markers;     /* Marker */
+	GArray            *spawns;      /* LfSceneSpawn (M3 contract) */
 	GArray            *materials;   /* FlatMaterial, indexed by material id */
 	GHashTable        *first_frame; /* (archive << 8 | record) -> first material + 1 */
 	gfloat             anim_time;
@@ -77,6 +78,23 @@ struct _LfScene {
 	GHashTable        *object_models;     /* model id -> LfModelBatch (owned) */
 	GHashTable        *model_collision;   /* model id -> LfCollisionGeometry (owned) */
 };
+
+/* LfSceneSpawn holds no pointers: copies are plain memory copies */
+LfSceneSpawn *
+lf_scene_spawn_copy(const LfSceneSpawn *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+
+	return (LfSceneSpawn *)g_memdup2(self, sizeof(LfSceneSpawn));
+}
+
+void
+lf_scene_spawn_free(LfSceneSpawn *self)
+{
+	g_free(self);
+}
+
+G_DEFINE_BOXED_TYPE(LfSceneSpawn, lf_scene_spawn, lf_scene_spawn_copy, lf_scene_spawn_free)
 
 G_DEFINE_FINAL_TYPE(LfScene, lf_scene, G_TYPE_OBJECT)
 
@@ -111,6 +129,7 @@ lf_scene_finalize(GObject *object)
 	self = LF_SCENE(object);
 	g_array_unref(self->flats);
 	g_array_unref(self->markers);
+	g_array_unref(self->spawns);
 	g_array_unref(self->materials);
 	g_hash_table_unref(self->first_frame);
 	g_hash_table_unref(self->objects_by_id);
@@ -137,6 +156,7 @@ lf_scene_init(LfScene *self)
 	self->billboards = lrg_billboard_batch_new();
 	self->flats = g_array_new(FALSE, FALSE, sizeof(Flat));
 	self->markers = g_array_new(FALSE, FALSE, sizeof(Marker));
+	self->spawns = g_array_new(FALSE, FALSE, sizeof(LfSceneSpawn));
 	self->materials = g_array_new(FALSE, FALSE, sizeof(FlatMaterial));
 	self->first_frame = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->textures_uploaded = 0;
@@ -462,6 +482,42 @@ lf_scene_get_marker(
 		}
 	}
 	return FALSE;
+}
+
+/*
+ * lf_scene_add_spawn:
+ * Spawn records are kept in build order; the entity manager and the loot
+ * system walk them on every space change (M3 contract, U3.0).
+ */
+void
+lf_scene_add_spawn(
+	LfScene            *self,
+	const LfSceneSpawn *spawn
+){
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(spawn != NULL);
+
+	g_array_append_val(self->spawns, *spawn);
+}
+
+guint
+lf_scene_get_spawn_count(LfScene *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE(self), 0);
+
+	return self->spawns->len;
+}
+
+const LfSceneSpawn *
+lf_scene_get_spawn(
+	LfScene *self,
+	guint    index
+){
+	g_return_val_if_fail(LF_IS_SCENE(self), NULL);
+
+	if (index >= self->spawns->len)
+		return NULL;
+	return &g_array_index(self->spawns, LfSceneSpawn, index);
 }
 
 gboolean

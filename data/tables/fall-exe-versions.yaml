@@ -1,0 +1,14 @@
+# fall-exe-versions.yaml - known FALL.EXE releases (LfItemsFile)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# M3 contract skeleton (U3.0); U3.1 (readers) fills the rows from
+# installs it verified.  Numbers only: file size, SHA-256 digest and the
+# offset of the item template table.  See docs/formats/items.org.
+provenance:
+  source: "measured from user-owned FALL.EXE files (size, SHA-256, item table offset)"
+  license: "AGPL-3.0-or-later (librefall); contains no game data"
+  notes: "an unknown FALL.EXE falls back to the validated signature scan"
+data:
+  versions: []

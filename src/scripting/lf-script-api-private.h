@@ -14,7 +14,8 @@
  *                            NULL-terminated LfHostFunction table named
  *                            lf_script_api_<area>_functions
  *
- * Adding an area (M2: player, world, test; later ui, quest, ...) means
+ * Adding an area (M2: player, world, test; M3: entity, items, save;
+ * later ui, quest, ...) means
  * one new file and one X(<area>) line in LF_SCRIPT_API_MODULES below;
  * nothing else changes.  Registration and the `lf` namespace prelude
  * follow the order of the list, then the order of each table.
@@ -46,7 +47,10 @@ G_BEGIN_DECLS
 	X(game) \
 	X(player) \
 	X(world) \
-	X(test)
+	X(test) \
+	X(entity) \
+	X(items) \
+	X(save)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -54,7 +58,7 @@ G_BEGIN_DECLS
  * (and still as lf.<area>_<member>).  core, event and game keep their
  * M1 flat-only layout.
  */
-#define LF_SCRIPT_API_NESTED_AREAS { "player", "world", "test", NULL }
+#define LF_SCRIPT_API_NESTED_AREAS { "player", "world", "test", "entity", "items", "save", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {

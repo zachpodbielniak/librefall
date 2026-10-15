@@ -56,6 +56,7 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_ASSET_BLOCK:
 	case LF_HOOK_ASSET_LOCATION:
 	case LF_HOOK_SPAWN_FLAT:
+	case LF_HOOK_DAMAGE:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:
@@ -92,6 +93,13 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_PLAYER_LANDED:
 	case LF_HOOK_UI_EVENT:
 	case LF_HOOK_UI_FRAME_CREATED:
+	case LF_HOOK_ENTITY_SPAWNED:
+	case LF_HOOK_ENTITY_DIED:
+	case LF_HOOK_ITEM_PICKED_UP:
+	case LF_HOOK_INVENTORY_CHANGED:
+	case LF_HOOK_PLAYER_DIED:
+	case LF_HOOK_LEVEL_UP:
+	case LF_HOOK_SAVE_SLOT_WRITTEN:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

@@ -50,7 +50,11 @@ typedef struct {
 	X(texture, "list a TEXTURE.nnn archive; export frames with --out") \
 	X(model, "list ARCH3D.BSA models; --record ID details one, --out exports it as Wavefront OBJ") \
 	X(qbn, "decode a quest's QBN logic (--text adds QRC messages); --stats DIR checks every QBN/QRC in DIR") \
-	X(qrc, "list a quest's QRC messages")
+	X(qrc, "list a quest's QRC messages") \
+	X(class, "decode CLASSnn.CFG careers (FILE, or an ARENA2 directory for all classes)") \
+	X(monster, "list MONSTER.BSA; --record ID decodes ENEMYnnn.CFG") \
+	X(items, "list FALL.EXE item templates with the detected version; --record N details one") \
+	X(snd, "list DAGGER.SND clips; --record N --out DIR exports one as WAV")
 
 #define LF_DUMP_DECLARE_COMMAND(name, usage) \
 	gint lf_dump_cmd_##name(const LfDumpOptions *opts, const gchar *path);

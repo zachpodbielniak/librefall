@@ -30,8 +30,8 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =time-of-day=         | broadcast  | in-game hour changes (overworld clock; a session's clock each tick) | =hour= (0-23), =day= (0-29), =month= (0-11), =year= (ints; day and month zero-based) | emitted (=--overworld=, =LfSession=) |
 | =weather-changed=     | broadcast  | weather changes                                    | =weather= (nick)                                            | planned           |
 | =camera-mode-changed= | broadcast  | camera mode switches                               | =mode=, =previous= (camera mode nicks)                      | emitted           |
-| =save=                | broadcast  | a save is written                                  | =slot=; handlers add their own fields                       | planned           |
-| =load=                | broadcast  | a save was read                                    | =slot= plus stored fields                                   | planned           |
+| =save=                | broadcast  | =LfSaveGame= is writing a slot, before the sections | =slot=, =kind= (=LfSaveKind= nick: =manual=, =quick=, =auto=); handlers add their own fields, which are stored in the save's =hooks= section | planned (M3, U3.6) |
+| =load=                | broadcast  | =LfSaveGame= restored a slot, after every section and the player placement | =slot=, =kind= plus the fields =save= handlers stored | planned (M3, U3.6) |
 | =shutdown=            | broadcast  | engine shutting down                               | none                                                        | emitted           |
 | =input-action=        | consumable | an action goes down or up                          | =action=, =pressed= (bool)                                  | emitted           |
 | =chat-command=        | consumable | a console/chat command is entered                  | =command=, =args=                                           | planned           |
@@ -50,12 +50,27 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =player-landed=       | broadcast  | the player touched ground after a jump or fall (=LfPlayerMotor=) | =fall-distance= (double), =damage= (int, classic formula; not applied before M3), =x=, =y=, =z= (doubles, feet) | emitted (M2, U2.3) |
 | =ui-event=            | broadcast  | =lf_ui_manager_fire_event()= delivered a UI event to its registered frames | =event= (string, e.g. =PLAYER_ENTERING_WORLD=; names in [[file:../ui/events.org][ui/events.org]]) plus the event's own fields | emitted (M2, U2.7) |
 | =ui-frame-created=    | broadcast  | =lf_ui_manager_create_frame()= created a frame; subject: the =LfUiFrame= | =type= (string: =Frame=, =Texture=, =FontString=, =Button=), =name=, =owner= (strings, when set) | emitted (M2, U2.7) |
+| =entity-spawned=      | broadcast  | an entity joined the active space (=LfEntityManager=: placed enemies on entering a space, script/encounter spawns); subject: the =LfEntity= | =load-id= (int; decimal string in scripts), =mobile-id= (int), =kind= (=LfEntityKind= nick), =name=, =x=, =y=, =z= (doubles, feet), =restored= (bool: from a previous visit or a save) | planned (M3, U3.3) |
+| =entity-died=         | broadcast  | an entity's health reached 0 (=lf_entity_die()=, after =LfEntity::died=); subject: the entity | =load-id=, =kind=, =name=, =mobile-id= (enemies), =killer-load-id= (when there is a killer), =x=, =y=, =z= | planned (M3, U3.3) |
+| =damage=              | transform  | =lf_entity_damage()= before damage is applied; a handler may change =amount= (0 cancels the hit); subject: the target | =amount= (int, read back after all handlers, clamped to 0 ..), =source= (=LfDamageSource= nick), =target-load-id=, =target-kind=, =attacker-load-id= (when there is one) | planned (M3, U3.3; callers U3.3, U3.5) |
+| =item-picked-up=      | broadcast  | the player took an item (=lf_loot_system_take()=); subject: the =LfItem= | =uid=, =template=, =group= (=LfItemGroup= nick), =group-index=, =name=, =count= (stack size or gold pieces), =container-load-id= | planned (M3, U3.4) |
+| =inventory-changed=   | broadcast  | an entity's inventory or equipment changed (take, drop, equip, unequip, load) | =load-id= (the entity), =reason= (=take=, =drop=, =equip=, =unequip=, =restore=, =script=), =uid= (the item, when one) | planned (M3, U3.4) |
+| =player-died=         | broadcast  | the player died (=lf_death_handle()=, after =entity-died=, before =LfSession::player-died=); subject: the player | =killer-load-id=, =killer-name= (when killed by an entity), =x=, =y=, =z= | planned (M3, U3.5) |
+| =level-up=            | broadcast  | the player gained a level (=lf_player_tally_skill()=); subject: the player | =level=, =previous-level=, =health-gained= (ints) | planned (M3, U3.3) |
+| =save-slot-written=   | broadcast  | =LfSaveGame= wrote a slot to disk (after =save=) | =slot=, =kind=, =path=, =description= | planned (M3, U3.6) |
 
 When a point starts firing, the phase that wires it updates its row here in the same change.
 
 * Numbering
 
-=LfHookPoint= values are append-only: compiled C configurations and native mods carry the numbers, so the M2 points (=space-changed= .. =ui-frame-created=) follow =enter-building= whatever their reduction.  Scripts always use the nicks.
+=LfHookPoint= values are append-only: compiled C configurations and native mods carry the numbers, so the M2 points (=space-changed= .. =ui-frame-created=) follow =enter-building=, and the M3 points (=entity-spawned= .. =save-slot-written=) follow =ui-frame-created=, whatever their reduction.  Scripts always use the nicks.
+
+* M3 ordering
+
+- Damage: =damage= (transform) → health changes → =LfEntity::damaged= → at 0 health =LfEntity::died= → =entity-died= → (player) =lf_death_handle()= emits =player-died= → =LfSession::player-died=.  An enemy's death also creates its corpse container before =lf_death_handle()= returns.
+- Entering a space: the M2 transition hooks, then (=LfEntityManager=, =LfLootSystem= follow =LfWorld::space-changed=) one =entity-spawned= per enemy, then =space-changed=.  The order between the entity manager's and the loot system's handlers is not specified.
+- Saving: =save= → sections written → =save-slot-written=.  Loading: the world's own transition hooks fire while the space is rebuilt (=space-changed= etc.; no autosave and no =new-game=), then =load=.
+- Taking an item: =item-picked-up=, then =inventory-changed= (reason =take=).
 
 * M2 ordering
 

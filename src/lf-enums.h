@@ -64,6 +64,16 @@ G_BEGIN_DECLS
  * @LF_HOOK_PLAYER_LANDED: the player touched the ground after a jump or fall
  * @LF_HOOK_UI_EVENT: a UI event was fired to the frames registered for it
  * @LF_HOOK_UI_FRAME_CREATED: a UI frame was created
+ * @LF_HOOK_ENTITY_SPAWNED: an entity (enemy, the player) entered the
+ *   active space
+ * @LF_HOOK_ENTITY_DIED: an entity's health reached zero
+ * @LF_HOOK_DAMAGE: an entity is about to take damage (transform; a
+ *   handler may change the "amount" field, 0 cancels the hit)
+ * @LF_HOOK_ITEM_PICKED_UP: the player took an item into the inventory
+ * @LF_HOOK_INVENTORY_CHANGED: an entity's inventory or equipment changed
+ * @LF_HOOK_PLAYER_DIED: the player died (after %LF_HOOK_ENTITY_DIED)
+ * @LF_HOOK_LEVEL_UP: an entity, usually the player, gained a level
+ * @LF_HOOK_SAVE_SLOT_WRITTEN: a save slot was written to disk
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -125,6 +135,16 @@ typedef enum {
 	LF_HOOK_PLAYER_LANDED,
 	LF_HOOK_UI_EVENT,
 	LF_HOOK_UI_FRAME_CREATED,
+
+	/* M3 (fight, loot, save); reductions in lf_hook_point_get_reduction() */
+	LF_HOOK_ENTITY_SPAWNED,
+	LF_HOOK_ENTITY_DIED,
+	LF_HOOK_DAMAGE,
+	LF_HOOK_ITEM_PICKED_UP,
+	LF_HOOK_INVENTORY_CHANGED,
+	LF_HOOK_PLAYER_DIED,
+	LF_HOOK_LEVEL_UP,
+	LF_HOOK_SAVE_SLOT_WRITTEN,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -416,6 +436,8 @@ GType lf_activation_mode_get_type(void) G_GNUC_CONST;
  * @LF_ACTIVATION_OUTCOME_EXITED: the player left an interior or dungeon
  * @LF_ACTIVATION_OUTCOME_LADDER: the player climbed a ladder
  * @LF_ACTIVATION_OUTCOME_INFO: info mode described the target
+ * @LF_ACTIVATION_OUTCOME_CONTAINER_OPENED: a treasure pile, corpse or
+ *   dropped loot within reach opened (#LfSession::container-opened; M3)
  *
  * What one lf_activation_activate() call did.
  */
@@ -430,7 +452,8 @@ typedef enum {
 	LF_ACTIVATION_OUTCOME_BUILDING_DENIED,
 	LF_ACTIVATION_OUTCOME_EXITED,
 	LF_ACTIVATION_OUTCOME_LADDER,
-	LF_ACTIVATION_OUTCOME_INFO
+	LF_ACTIVATION_OUTCOME_INFO,
+	LF_ACTIVATION_OUTCOME_CONTAINER_OPENED
 } LfActivationOutcome;
 
 GType lf_activation_outcome_get_type(void) G_GNUC_CONST;
@@ -593,6 +616,911 @@ typedef enum {
 
 GType lf_ui_justify_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_UI_JUSTIFY (lf_ui_justify_get_type())
+
+
+/* ------------------------------------------------------------------ */
+/* M3 (fight, loot, save): entities, items, combat, saves               */
+
+/**
+ * LfAttribute:
+ * @LF_ATTRIBUTE_STRENGTH: Strength: damage modifier, encumbrance
+ * @LF_ATTRIBUTE_INTELLIGENCE: Intelligence: spell points
+ * @LF_ATTRIBUTE_WILLPOWER: Willpower: magic resistance
+ * @LF_ATTRIBUTE_AGILITY: Agility: to-hit modifier
+ * @LF_ATTRIBUTE_ENDURANCE: Endurance: hit points, healing
+ * @LF_ATTRIBUTE_PERSONALITY: Personality: reactions, prices
+ * @LF_ATTRIBUTE_SPEED: Speed: movement and attack speed
+ * @LF_ATTRIBUTE_LUCK: Luck: a little of everything
+ *
+ * The eight primary attributes (Daggerfall Unity's `DFCareer.Stats`).
+ * Values index #LfCareer.attributes and lf_entity_get_attribute().
+ */
+typedef enum {
+	LF_ATTRIBUTE_STRENGTH,
+	LF_ATTRIBUTE_INTELLIGENCE,
+	LF_ATTRIBUTE_WILLPOWER,
+	LF_ATTRIBUTE_AGILITY,
+	LF_ATTRIBUTE_ENDURANCE,
+	LF_ATTRIBUTE_PERSONALITY,
+	LF_ATTRIBUTE_SPEED,
+	LF_ATTRIBUTE_LUCK
+} LfAttribute;
+
+GType lf_attribute_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ATTRIBUTE (lf_attribute_get_type())
+
+/**
+ * LfSkill:
+ * @LF_SKILL_NONE: no skill
+ * @LF_SKILL_MEDICAL: Medical
+ * @LF_SKILL_ETIQUETTE: Etiquette
+ * @LF_SKILL_STREETWISE: Streetwise
+ * @LF_SKILL_JUMPING: Jumping
+ * @LF_SKILL_ORCISH: Orcish
+ * @LF_SKILL_HARPY: Harpy
+ * @LF_SKILL_GIANTISH: Giantish
+ * @LF_SKILL_DRAGONISH: Dragonish
+ * @LF_SKILL_NYMPH: Nymph
+ * @LF_SKILL_DAEDRIC: Daedric
+ * @LF_SKILL_SPRIGGAN: Spriggan
+ * @LF_SKILL_CENTAURIAN: Centaurian
+ * @LF_SKILL_IMPISH: Impish
+ * @LF_SKILL_LOCKPICKING: Lockpicking
+ * @LF_SKILL_MERCANTILE: Mercantile
+ * @LF_SKILL_PICKPOCKET: Pickpocket
+ * @LF_SKILL_STEALTH: Stealth
+ * @LF_SKILL_SWIMMING: Swimming
+ * @LF_SKILL_CLIMBING: Climbing
+ * @LF_SKILL_BACKSTABBING: Backstabbing
+ * @LF_SKILL_DODGING: Dodging
+ * @LF_SKILL_RUNNING: Running
+ * @LF_SKILL_DESTRUCTION: Destruction
+ * @LF_SKILL_RESTORATION: Restoration
+ * @LF_SKILL_ILLUSION: Illusion
+ * @LF_SKILL_ALTERATION: Alteration
+ * @LF_SKILL_THAUMATURGY: Thaumaturgy
+ * @LF_SKILL_MYSTICISM: Mysticism
+ * @LF_SKILL_SHORT_BLADE: Short Blade
+ * @LF_SKILL_LONG_BLADE: Long Blade
+ * @LF_SKILL_HAND_TO_HAND: Hand-to-Hand
+ * @LF_SKILL_AXE: Axe
+ * @LF_SKILL_BLUNT_WEAPON: Blunt Weapon
+ * @LF_SKILL_ARCHERY: Archery
+ * @LF_SKILL_CRITICAL_STRIKE: Critical Strike
+ *
+ * The 35 skills (Daggerfall Unity's `DFCareer.Skills`); the values are the
+ * classic skill numbers used by CLASS*.CFG and ENEMY*.CFG.  %LF_SKILL_NONE
+ * marks an empty primary/major/minor slot.
+ */
+typedef enum {
+	LF_SKILL_NONE = -1,
+	LF_SKILL_MEDICAL = 0,
+	LF_SKILL_ETIQUETTE = 1,
+	LF_SKILL_STREETWISE = 2,
+	LF_SKILL_JUMPING = 3,
+	LF_SKILL_ORCISH = 4,
+	LF_SKILL_HARPY = 5,
+	LF_SKILL_GIANTISH = 6,
+	LF_SKILL_DRAGONISH = 7,
+	LF_SKILL_NYMPH = 8,
+	LF_SKILL_DAEDRIC = 9,
+	LF_SKILL_SPRIGGAN = 10,
+	LF_SKILL_CENTAURIAN = 11,
+	LF_SKILL_IMPISH = 12,
+	LF_SKILL_LOCKPICKING = 13,
+	LF_SKILL_MERCANTILE = 14,
+	LF_SKILL_PICKPOCKET = 15,
+	LF_SKILL_STEALTH = 16,
+	LF_SKILL_SWIMMING = 17,
+	LF_SKILL_CLIMBING = 18,
+	LF_SKILL_BACKSTABBING = 19,
+	LF_SKILL_DODGING = 20,
+	LF_SKILL_RUNNING = 21,
+	LF_SKILL_DESTRUCTION = 22,
+	LF_SKILL_RESTORATION = 23,
+	LF_SKILL_ILLUSION = 24,
+	LF_SKILL_ALTERATION = 25,
+	LF_SKILL_THAUMATURGY = 26,
+	LF_SKILL_MYSTICISM = 27,
+	LF_SKILL_SHORT_BLADE = 28,
+	LF_SKILL_LONG_BLADE = 29,
+	LF_SKILL_HAND_TO_HAND = 30,
+	LF_SKILL_AXE = 31,
+	LF_SKILL_BLUNT_WEAPON = 32,
+	LF_SKILL_ARCHERY = 33,
+	LF_SKILL_CRITICAL_STRIKE = 34
+} LfSkill;
+
+GType lf_skill_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SKILL (lf_skill_get_type())
+
+/**
+ * LfResistance:
+ * @LF_RESISTANCE_PARALYSIS: paralysis
+ * @LF_RESISTANCE_MAGIC: magic
+ * @LF_RESISTANCE_POISON: poison
+ * @LF_RESISTANCE_FIRE: fire
+ * @LF_RESISTANCE_FROST: frost
+ * @LF_RESISTANCE_SHOCK: shock
+ * @LF_RESISTANCE_DISEASE: disease
+ *
+ * The effect kinds a career tolerates (Daggerfall Unity's `DFCareer`
+ * tolerance fields and `EffectFlags`, bit = 1 << value).  Values index
+ * #LfCareer.tolerances.
+ */
+typedef enum {
+	LF_RESISTANCE_PARALYSIS,
+	LF_RESISTANCE_MAGIC,
+	LF_RESISTANCE_POISON,
+	LF_RESISTANCE_FIRE,
+	LF_RESISTANCE_FROST,
+	LF_RESISTANCE_SHOCK,
+	LF_RESISTANCE_DISEASE
+} LfResistance;
+
+GType lf_resistance_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_RESISTANCE (lf_resistance_get_type())
+
+/**
+ * LfTolerance:
+ * @LF_TOLERANCE_NORMAL: no special tolerance
+ * @LF_TOLERANCE_IMMUNE: immune
+ * @LF_TOLERANCE_RESISTANT: resistant
+ * @LF_TOLERANCE_LOW_TOLERANCE: low tolerance
+ * @LF_TOLERANCE_CRITICAL_WEAKNESS: critical weakness
+ *
+ * How a career tolerates an #LfResistance (Daggerfall Unity's
+ * `DFCareer.Tolerance`).
+ */
+typedef enum {
+	LF_TOLERANCE_NORMAL,
+	LF_TOLERANCE_IMMUNE,
+	LF_TOLERANCE_RESISTANT,
+	LF_TOLERANCE_LOW_TOLERANCE,
+	LF_TOLERANCE_CRITICAL_WEAKNESS
+} LfTolerance;
+
+GType lf_tolerance_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_TOLERANCE (lf_tolerance_get_type())
+
+/**
+ * LfProficiencyGroup:
+ * @LF_PROFICIENCY_GROUP_SHORT_BLADES: short blades
+ * @LF_PROFICIENCY_GROUP_LONG_BLADES: long blades
+ * @LF_PROFICIENCY_GROUP_HAND_TO_HAND: hand-to-hand
+ * @LF_PROFICIENCY_GROUP_AXES: axes
+ * @LF_PROFICIENCY_GROUP_BLUNT_WEAPONS: blunt weapons
+ * @LF_PROFICIENCY_GROUP_MISSILE_WEAPONS: missile weapons
+ *
+ * Weapon groups a career is forbidden or expert in (Daggerfall Unity's
+ * `DFCareer.ProficiencyFlags`, bit = 1 << value).  Values index
+ * #LfCareer.proficiencies.
+ */
+typedef enum {
+	LF_PROFICIENCY_GROUP_SHORT_BLADES,
+	LF_PROFICIENCY_GROUP_LONG_BLADES,
+	LF_PROFICIENCY_GROUP_HAND_TO_HAND,
+	LF_PROFICIENCY_GROUP_AXES,
+	LF_PROFICIENCY_GROUP_BLUNT_WEAPONS,
+	LF_PROFICIENCY_GROUP_MISSILE_WEAPONS
+} LfProficiencyGroup;
+
+GType lf_proficiency_group_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_PROFICIENCY_GROUP (lf_proficiency_group_get_type())
+
+/**
+ * LfProficiency:
+ * @LF_PROFICIENCY_NORMAL: normal
+ * @LF_PROFICIENCY_FORBIDDEN: forbidden
+ * @LF_PROFICIENCY_EXPERT: expert
+ *
+ * Skill level of a career with a weapon group (Daggerfall Unity's
+ * `DFCareer.Proficiency`).
+ */
+typedef enum {
+	LF_PROFICIENCY_NORMAL,
+	LF_PROFICIENCY_FORBIDDEN,
+	LF_PROFICIENCY_EXPERT
+} LfProficiency;
+
+GType lf_proficiency_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_PROFICIENCY (lf_proficiency_get_type())
+
+/**
+ * LfAttackModifier:
+ * @LF_ATTACK_MODIFIER_NORMAL: no modifier
+ * @LF_ATTACK_MODIFIER_BONUS: bonus to hit and damage
+ * @LF_ATTACK_MODIFIER_PHOBIA: phobia: penalty
+ *
+ * A career's attitude towards an enemy group (Daggerfall Unity's
+ * `DFCareer.AttackModifier`).
+ */
+typedef enum {
+	LF_ATTACK_MODIFIER_NORMAL,
+	LF_ATTACK_MODIFIER_BONUS,
+	LF_ATTACK_MODIFIER_PHOBIA
+} LfAttackModifier;
+
+GType lf_attack_modifier_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ATTACK_MODIFIER (lf_attack_modifier_get_type())
+
+/**
+ * LfEntityKind:
+ * @LF_ENTITY_KIND_PLAYER: the player (#LfPlayer)
+ * @LF_ENTITY_KIND_MONSTER: a monster (#LfEnemy, MONSTER.BSA career ENEMY000..042)
+ * @LF_ENTITY_KIND_CLASS: a humanoid enemy with a class career (#LfEnemy, ids 128..146)
+ * @LF_ENTITY_KIND_NPC: a town person (M6)
+ *
+ * What an #LfEntity is.
+ */
+typedef enum {
+	LF_ENTITY_KIND_PLAYER,
+	LF_ENTITY_KIND_MONSTER,
+	LF_ENTITY_KIND_CLASS,
+	LF_ENTITY_KIND_NPC
+} LfEntityKind;
+
+GType lf_entity_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ENTITY_KIND (lf_entity_kind_get_type())
+
+/**
+ * LfMobileTeam:
+ * @LF_MOBILE_TEAM_PLAYER_ENEMY: hostile to the player only
+ * @LF_MOBILE_TEAM_PLAYER_ALLY: the player and allies
+ * @LF_MOBILE_TEAM_VERMIN: rats, bats
+ * @LF_MOBILE_TEAM_SPRIGGANS: spriggans
+ * @LF_MOBILE_TEAM_BEARS: bears
+ * @LF_MOBILE_TEAM_TIGERS: tigers
+ * @LF_MOBILE_TEAM_SPIDERS: spiders
+ * @LF_MOBILE_TEAM_ORCS: orcs
+ * @LF_MOBILE_TEAM_CENTAURS: centaurs
+ * @LF_MOBILE_TEAM_WERECREATURES: werecreatures
+ * @LF_MOBILE_TEAM_NYMPHS: nymphs
+ * @LF_MOBILE_TEAM_AQUATIC: water creatures
+ * @LF_MOBILE_TEAM_HARPIES: harpies
+ * @LF_MOBILE_TEAM_UNDEAD: undead
+ * @LF_MOBILE_TEAM_GIANTS: giants
+ * @LF_MOBILE_TEAM_SCORPIONS: scorpions
+ * @LF_MOBILE_TEAM_MAGIC: atronachs, imps
+ * @LF_MOBILE_TEAM_DAEDRA: daedra
+ * @LF_MOBILE_TEAM_DRAGONLINGS: dragonlings
+ * @LF_MOBILE_TEAM_KNIGHTS_AND_MAGES: knights and mages
+ * @LF_MOBILE_TEAM_CRIMINALS: criminals
+ * @LF_MOBILE_TEAM_CITY_WATCH: the city watch
+ *
+ * Enemy teams (Daggerfall Unity's `MobileTeams`); enemies of different
+ * teams fight each other with `enhancements.enemy-infighting`.
+ */
+typedef enum {
+	LF_MOBILE_TEAM_PLAYER_ENEMY,
+	LF_MOBILE_TEAM_PLAYER_ALLY,
+	LF_MOBILE_TEAM_VERMIN,
+	LF_MOBILE_TEAM_SPRIGGANS,
+	LF_MOBILE_TEAM_BEARS,
+	LF_MOBILE_TEAM_TIGERS,
+	LF_MOBILE_TEAM_SPIDERS,
+	LF_MOBILE_TEAM_ORCS,
+	LF_MOBILE_TEAM_CENTAURS,
+	LF_MOBILE_TEAM_WERECREATURES,
+	LF_MOBILE_TEAM_NYMPHS,
+	LF_MOBILE_TEAM_AQUATIC,
+	LF_MOBILE_TEAM_HARPIES,
+	LF_MOBILE_TEAM_UNDEAD,
+	LF_MOBILE_TEAM_GIANTS,
+	LF_MOBILE_TEAM_SCORPIONS,
+	LF_MOBILE_TEAM_MAGIC,
+	LF_MOBILE_TEAM_DAEDRA,
+	LF_MOBILE_TEAM_DRAGONLINGS,
+	LF_MOBILE_TEAM_KNIGHTS_AND_MAGES,
+	LF_MOBILE_TEAM_CRIMINALS,
+	LF_MOBILE_TEAM_CITY_WATCH
+} LfMobileTeam;
+
+GType lf_mobile_team_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_MOBILE_TEAM (lf_mobile_team_get_type())
+
+/**
+ * LfMobileBehaviour:
+ * @LF_MOBILE_BEHAVIOUR_GENERAL: walks on the ground
+ * @LF_MOBILE_BEHAVIOUR_FLYING: flies
+ * @LF_MOBILE_BEHAVIOUR_AQUATIC: swims, water only
+ * @LF_MOBILE_BEHAVIOUR_SPECTRAL: flies, translucent
+ * @LF_MOBILE_BEHAVIOUR_GUARD: the city watch
+ *
+ * Movement class of an enemy (Daggerfall Unity's `MobileBehaviour`).
+ */
+typedef enum {
+	LF_MOBILE_BEHAVIOUR_GENERAL,
+	LF_MOBILE_BEHAVIOUR_FLYING,
+	LF_MOBILE_BEHAVIOUR_AQUATIC,
+	LF_MOBILE_BEHAVIOUR_SPECTRAL,
+	LF_MOBILE_BEHAVIOUR_GUARD
+} LfMobileBehaviour;
+
+GType lf_mobile_behaviour_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_MOBILE_BEHAVIOUR (lf_mobile_behaviour_get_type())
+
+/**
+ * LfMobileAffinity:
+ * @LF_MOBILE_AFFINITY_NONE: no affinity
+ * @LF_MOBILE_AFFINITY_DAYLIGHT: daylight creatures
+ * @LF_MOBILE_AFFINITY_DARKNESS: darkness creatures
+ * @LF_MOBILE_AFFINITY_UNDEAD: undead
+ * @LF_MOBILE_AFFINITY_ANIMAL: animals
+ * @LF_MOBILE_AFFINITY_DAEDRA: daedra
+ * @LF_MOBILE_AFFINITY_GOLEM: golems
+ * @LF_MOBILE_AFFINITY_WATER: water creatures
+ * @LF_MOBILE_AFFINITY_HUMAN: humans
+ *
+ * Enemy grouping for resistances and attack modifiers (Daggerfall
+ * Unity's `MobileAffinity`).
+ */
+typedef enum {
+	LF_MOBILE_AFFINITY_NONE,
+	LF_MOBILE_AFFINITY_DAYLIGHT,
+	LF_MOBILE_AFFINITY_DARKNESS,
+	LF_MOBILE_AFFINITY_UNDEAD,
+	LF_MOBILE_AFFINITY_ANIMAL,
+	LF_MOBILE_AFFINITY_DAEDRA,
+	LF_MOBILE_AFFINITY_GOLEM,
+	LF_MOBILE_AFFINITY_WATER,
+	LF_MOBILE_AFFINITY_HUMAN
+} LfMobileAffinity;
+
+GType lf_mobile_affinity_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_MOBILE_AFFINITY (lf_mobile_affinity_get_type())
+
+/**
+ * LfMobileGender:
+ * @LF_MOBILE_GENDER_UNSPECIFIED: monsters, or pick at random
+ * @LF_MOBILE_GENDER_FEMALE: female
+ * @LF_MOBILE_GENDER_MALE: male
+ *
+ * Gender of a mobile (Daggerfall Unity's `MobileGender`); humanoid
+ * enemies pick male or female textures.
+ */
+typedef enum {
+	LF_MOBILE_GENDER_UNSPECIFIED,
+	LF_MOBILE_GENDER_FEMALE,
+	LF_MOBILE_GENDER_MALE
+} LfMobileGender;
+
+GType lf_mobile_gender_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_MOBILE_GENDER (lf_mobile_gender_get_type())
+
+/**
+ * LfMobileState:
+ * @LF_MOBILE_STATE_MOVE: walking or flying (records 0-4)
+ * @LF_MOBILE_STATE_PRIMARY_ATTACK: melee attack (records 5-9)
+ * @LF_MOBILE_STATE_HURT: struck (records 10-14)
+ * @LF_MOBILE_STATE_IDLE: standing (records 15-19)
+ * @LF_MOBILE_STATE_RANGED_ATTACK1: bow attack (records 20-24)
+ * @LF_MOBILE_STATE_SPELL: casting (ranged or primary attack frames)
+ * @LF_MOBILE_STATE_RANGED_ATTACK2: second bow attack (records 25-29)
+ * @LF_MOBILE_STATE_SEDUCER_TRANSFORM1: Daedra Seducer crouch (record 23)
+ * @LF_MOBILE_STATE_SEDUCER_TRANSFORM2: Daedra Seducer wings (record 22)
+ *
+ * Animation of a directional enemy billboard (Daggerfall Unity's
+ * `MobileStates`); see #LfMobileBillboard.
+ */
+typedef enum {
+	LF_MOBILE_STATE_MOVE,
+	LF_MOBILE_STATE_PRIMARY_ATTACK,
+	LF_MOBILE_STATE_HURT,
+	LF_MOBILE_STATE_IDLE,
+	LF_MOBILE_STATE_RANGED_ATTACK1,
+	LF_MOBILE_STATE_SPELL,
+	LF_MOBILE_STATE_RANGED_ATTACK2,
+	LF_MOBILE_STATE_SEDUCER_TRANSFORM1,
+	LF_MOBILE_STATE_SEDUCER_TRANSFORM2
+} LfMobileState;
+
+GType lf_mobile_state_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_MOBILE_STATE (lf_mobile_state_get_type())
+
+/**
+ * LfEnemyAiState:
+ * @LF_ENEMY_AI_STATE_IDLE: no target; standing or wandering
+ * @LF_ENEMY_AI_STATE_PURSUING: moving towards a sensed target
+ * @LF_ENEMY_AI_STATE_ATTACKING: in an attack animation
+ * @LF_ENEMY_AI_STATE_SEARCHING: target lost; going to its last known position
+ * @LF_ENEMY_AI_STATE_FLEEING: running away (low health with enhanced combat AI)
+ * @LF_ENEMY_AI_STATE_DEAD: dead; no more thinking
+ *
+ * What an #LfEnemyAi is doing.
+ */
+typedef enum {
+	LF_ENEMY_AI_STATE_IDLE,
+	LF_ENEMY_AI_STATE_PURSUING,
+	LF_ENEMY_AI_STATE_ATTACKING,
+	LF_ENEMY_AI_STATE_SEARCHING,
+	LF_ENEMY_AI_STATE_FLEEING,
+	LF_ENEMY_AI_STATE_DEAD
+} LfEnemyAiState;
+
+GType lf_enemy_ai_state_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ENEMY_AI_STATE (lf_enemy_ai_state_get_type())
+
+/**
+ * LfSpawnKind:
+ * @LF_SPAWN_KIND_FIXED_ENEMY: a fixed enemy (editor flat 199.16; the mobile id is in faction_or_mobile_id)
+ * @LF_SPAWN_KIND_RANDOM_ENEMY: a random enemy for the dungeon type (editor flat 199.15)
+ * @LF_SPAWN_KIND_RANDOM_TREASURE: a random treasure pile (editor flat 199.19)
+ * @LF_SPAWN_KIND_FIXED_TREASURE: a placed treasure flat (TEXTURE.216)
+ *
+ * What an #LfSceneSpawn places when a space is entered (RDB editor
+ * flats, Daggerfall Unity's `RDBLayout`).
+ */
+typedef enum {
+	LF_SPAWN_KIND_FIXED_ENEMY,
+	LF_SPAWN_KIND_RANDOM_ENEMY,
+	LF_SPAWN_KIND_RANDOM_TREASURE,
+	LF_SPAWN_KIND_FIXED_TREASURE
+} LfSpawnKind;
+
+GType lf_spawn_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SPAWN_KIND (lf_spawn_kind_get_type())
+
+/**
+ * LfItemGroup:
+ * @LF_ITEM_GROUP_NONE: no group
+ * @LF_ITEM_GROUP_DRUGS: drugs
+ * @LF_ITEM_GROUP_USELESS_ITEMS1: useless items
+ * @LF_ITEM_GROUP_ARMOR: armor
+ * @LF_ITEM_GROUP_WEAPONS: weapons
+ * @LF_ITEM_GROUP_MAGIC_ITEMS: magic items
+ * @LF_ITEM_GROUP_ARTIFACTS: artifacts
+ * @LF_ITEM_GROUP_MENS_CLOTHING: men's clothing
+ * @LF_ITEM_GROUP_BOOKS: books
+ * @LF_ITEM_GROUP_FURNITURE: furniture
+ * @LF_ITEM_GROUP_USELESS_ITEMS2: useless items
+ * @LF_ITEM_GROUP_RELIGIOUS_ITEMS: religious items
+ * @LF_ITEM_GROUP_MAPS: maps
+ * @LF_ITEM_GROUP_WOMENS_CLOTHING: women's clothing
+ * @LF_ITEM_GROUP_PAINTINGS: paintings
+ * @LF_ITEM_GROUP_GEMS: gems
+ * @LF_ITEM_GROUP_PLANT_INGREDIENTS1: plant ingredients
+ * @LF_ITEM_GROUP_PLANT_INGREDIENTS2: plant ingredients
+ * @LF_ITEM_GROUP_CREATURE_INGREDIENTS1: creature ingredients
+ * @LF_ITEM_GROUP_CREATURE_INGREDIENTS2: creature ingredients
+ * @LF_ITEM_GROUP_CREATURE_INGREDIENTS3: creature ingredients
+ * @LF_ITEM_GROUP_MISCELLANEOUS_INGREDIENTS1: miscellaneous ingredients
+ * @LF_ITEM_GROUP_METAL_INGREDIENTS: metal ingredients
+ * @LF_ITEM_GROUP_MISCELLANEOUS_INGREDIENTS2: miscellaneous ingredients
+ * @LF_ITEM_GROUP_TRANSPORTATION: horse, cart, ship
+ * @LF_ITEM_GROUP_DEEDS: house deeds
+ * @LF_ITEM_GROUP_JEWELLERY: jewellery
+ * @LF_ITEM_GROUP_QUEST_ITEMS: quest items
+ * @LF_ITEM_GROUP_MISC_ITEMS: miscellaneous items
+ * @LF_ITEM_GROUP_CURRENCY: gold, letters of credit
+ *
+ * Item template groups (Daggerfall Unity's `ItemGroups`); an item is
+ * identified by its group and its index inside the group.
+ */
+typedef enum {
+	LF_ITEM_GROUP_NONE = -1,
+	LF_ITEM_GROUP_DRUGS = 0,
+	LF_ITEM_GROUP_USELESS_ITEMS1 = 1,
+	LF_ITEM_GROUP_ARMOR = 2,
+	LF_ITEM_GROUP_WEAPONS = 3,
+	LF_ITEM_GROUP_MAGIC_ITEMS = 4,
+	LF_ITEM_GROUP_ARTIFACTS = 5,
+	LF_ITEM_GROUP_MENS_CLOTHING = 6,
+	LF_ITEM_GROUP_BOOKS = 7,
+	LF_ITEM_GROUP_FURNITURE = 8,
+	LF_ITEM_GROUP_USELESS_ITEMS2 = 9,
+	LF_ITEM_GROUP_RELIGIOUS_ITEMS = 10,
+	LF_ITEM_GROUP_MAPS = 11,
+	LF_ITEM_GROUP_WOMENS_CLOTHING = 12,
+	LF_ITEM_GROUP_PAINTINGS = 13,
+	LF_ITEM_GROUP_GEMS = 14,
+	LF_ITEM_GROUP_PLANT_INGREDIENTS1 = 15,
+	LF_ITEM_GROUP_PLANT_INGREDIENTS2 = 16,
+	LF_ITEM_GROUP_CREATURE_INGREDIENTS1 = 17,
+	LF_ITEM_GROUP_CREATURE_INGREDIENTS2 = 18,
+	LF_ITEM_GROUP_CREATURE_INGREDIENTS3 = 19,
+	LF_ITEM_GROUP_MISCELLANEOUS_INGREDIENTS1 = 20,
+	LF_ITEM_GROUP_METAL_INGREDIENTS = 21,
+	LF_ITEM_GROUP_MISCELLANEOUS_INGREDIENTS2 = 22,
+	LF_ITEM_GROUP_TRANSPORTATION = 23,
+	LF_ITEM_GROUP_DEEDS = 24,
+	LF_ITEM_GROUP_JEWELLERY = 25,
+	LF_ITEM_GROUP_QUEST_ITEMS = 26,
+	LF_ITEM_GROUP_MISC_ITEMS = 27,
+	LF_ITEM_GROUP_CURRENCY = 28
+} LfItemGroup;
+
+GType lf_item_group_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ITEM_GROUP (lf_item_group_get_type())
+
+/**
+ * LfEquipSlot:
+ * @LF_EQUIP_SLOT_NONE: not equipped
+ * @LF_EQUIP_SLOT_AMULET0: amulet or torc
+ * @LF_EQUIP_SLOT_AMULET1: second amulet
+ * @LF_EQUIP_SLOT_BRACELET0: bracelet
+ * @LF_EQUIP_SLOT_BRACELET1: second bracelet
+ * @LF_EQUIP_SLOT_RING0: ring
+ * @LF_EQUIP_SLOT_RING1: second ring
+ * @LF_EQUIP_SLOT_BRACER0: bracer
+ * @LF_EQUIP_SLOT_BRACER1: second bracer
+ * @LF_EQUIP_SLOT_MARK0: mark
+ * @LF_EQUIP_SLOT_MARK1: second mark
+ * @LF_EQUIP_SLOT_CRYSTAL0: crystal
+ * @LF_EQUIP_SLOT_CRYSTAL1: second crystal
+ * @LF_EQUIP_SLOT_HEAD: helm
+ * @LF_EQUIP_SLOT_RIGHT_ARM: right pauldron
+ * @LF_EQUIP_SLOT_CLOAK1: cloak
+ * @LF_EQUIP_SLOT_LEFT_ARM: left pauldron
+ * @LF_EQUIP_SLOT_CLOAK2: second cloak
+ * @LF_EQUIP_SLOT_CHEST_CLOTHES: shirt, robe
+ * @LF_EQUIP_SLOT_CHEST_ARMOR: cuirass
+ * @LF_EQUIP_SLOT_RIGHT_HAND: right weapon or two-handed weapon
+ * @LF_EQUIP_SLOT_GLOVES: gauntlets
+ * @LF_EQUIP_SLOT_LEFT_HAND: left weapon or shield
+ * @LF_EQUIP_SLOT_UNKNOWN1: unused
+ * @LF_EQUIP_SLOT_LEGS_ARMOR: greaves
+ * @LF_EQUIP_SLOT_LEGS_CLOTHES: trousers, skirt
+ * @LF_EQUIP_SLOT_UNKNOWN2: unused
+ * @LF_EQUIP_SLOT_FEET: boots, shoes
+ *
+ * Equipment slots (Daggerfall Unity's `EquipSlots`).
+ */
+typedef enum {
+	LF_EQUIP_SLOT_NONE = -1,
+	LF_EQUIP_SLOT_AMULET0 = 0,
+	LF_EQUIP_SLOT_AMULET1 = 1,
+	LF_EQUIP_SLOT_BRACELET0 = 2,
+	LF_EQUIP_SLOT_BRACELET1 = 3,
+	LF_EQUIP_SLOT_RING0 = 4,
+	LF_EQUIP_SLOT_RING1 = 5,
+	LF_EQUIP_SLOT_BRACER0 = 6,
+	LF_EQUIP_SLOT_BRACER1 = 7,
+	LF_EQUIP_SLOT_MARK0 = 8,
+	LF_EQUIP_SLOT_MARK1 = 9,
+	LF_EQUIP_SLOT_CRYSTAL0 = 10,
+	LF_EQUIP_SLOT_CRYSTAL1 = 11,
+	LF_EQUIP_SLOT_HEAD = 12,
+	LF_EQUIP_SLOT_RIGHT_ARM = 13,
+	LF_EQUIP_SLOT_CLOAK1 = 14,
+	LF_EQUIP_SLOT_LEFT_ARM = 15,
+	LF_EQUIP_SLOT_CLOAK2 = 16,
+	LF_EQUIP_SLOT_CHEST_CLOTHES = 17,
+	LF_EQUIP_SLOT_CHEST_ARMOR = 18,
+	LF_EQUIP_SLOT_RIGHT_HAND = 19,
+	LF_EQUIP_SLOT_GLOVES = 20,
+	LF_EQUIP_SLOT_LEFT_HAND = 21,
+	LF_EQUIP_SLOT_UNKNOWN1 = 22,
+	LF_EQUIP_SLOT_LEGS_ARMOR = 23,
+	LF_EQUIP_SLOT_LEGS_CLOTHES = 24,
+	LF_EQUIP_SLOT_UNKNOWN2 = 25,
+	LF_EQUIP_SLOT_FEET = 26
+} LfEquipSlot;
+
+GType lf_equip_slot_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_EQUIP_SLOT (lf_equip_slot_get_type())
+
+/**
+ * LfWeaponType:
+ * @LF_WEAPON_TYPE_NONE: no weapon shown
+ * @LF_WEAPON_TYPE_LONG_BLADE: long blade
+ * @LF_WEAPON_TYPE_LONG_BLADE_MAGIC: magic long blade
+ * @LF_WEAPON_TYPE_STAFF: staff
+ * @LF_WEAPON_TYPE_STAFF_MAGIC: magic staff
+ * @LF_WEAPON_TYPE_DAGGER: dagger
+ * @LF_WEAPON_TYPE_DAGGER_MAGIC: magic dagger
+ * @LF_WEAPON_TYPE_MACE: mace
+ * @LF_WEAPON_TYPE_MACE_MAGIC: magic mace
+ * @LF_WEAPON_TYPE_FLAIL: flail
+ * @LF_WEAPON_TYPE_FLAIL_MAGIC: magic flail
+ * @LF_WEAPON_TYPE_WARHAMMER: warhammer
+ * @LF_WEAPON_TYPE_WARHAMMER_MAGIC: magic warhammer
+ * @LF_WEAPON_TYPE_BATTLEAXE: battle axe
+ * @LF_WEAPON_TYPE_BATTLEAXE_MAGIC: magic battle axe
+ * @LF_WEAPON_TYPE_BOW: bow
+ * @LF_WEAPON_TYPE_MELEE: hand-to-hand
+ * @LF_WEAPON_TYPE_WERECREATURE: werecreature claws
+ *
+ * First-person weapon animation sets (Daggerfall Unity's
+ * `WeaponTypes`); each maps to a WEAPONxx.CIF (see
+ * lf_weapon_view_get_cif_name()).
+ */
+typedef enum {
+	LF_WEAPON_TYPE_NONE = -1,
+	LF_WEAPON_TYPE_LONG_BLADE = 0,
+	LF_WEAPON_TYPE_LONG_BLADE_MAGIC = 1,
+	LF_WEAPON_TYPE_STAFF = 2,
+	LF_WEAPON_TYPE_STAFF_MAGIC = 3,
+	LF_WEAPON_TYPE_DAGGER = 4,
+	LF_WEAPON_TYPE_DAGGER_MAGIC = 5,
+	LF_WEAPON_TYPE_MACE = 6,
+	LF_WEAPON_TYPE_MACE_MAGIC = 7,
+	LF_WEAPON_TYPE_FLAIL = 8,
+	LF_WEAPON_TYPE_FLAIL_MAGIC = 9,
+	LF_WEAPON_TYPE_WARHAMMER = 10,
+	LF_WEAPON_TYPE_WARHAMMER_MAGIC = 11,
+	LF_WEAPON_TYPE_BATTLEAXE = 12,
+	LF_WEAPON_TYPE_BATTLEAXE_MAGIC = 13,
+	LF_WEAPON_TYPE_BOW = 14,
+	LF_WEAPON_TYPE_MELEE = 15,
+	LF_WEAPON_TYPE_WERECREATURE = 16
+} LfWeaponType;
+
+GType lf_weapon_type_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_WEAPON_TYPE (lf_weapon_type_get_type())
+
+/**
+ * LfWeaponState:
+ * @LF_WEAPON_STATE_IDLE: held still (record 0)
+ * @LF_WEAPON_STATE_STRIKE_DOWN: chop (record 1)
+ * @LF_WEAPON_STATE_STRIKE_DOWN_LEFT: diagonal (record 2)
+ * @LF_WEAPON_STATE_STRIKE_LEFT: swing left (record 3)
+ * @LF_WEAPON_STATE_STRIKE_RIGHT: swing right (record 4)
+ * @LF_WEAPON_STATE_STRIKE_DOWN_RIGHT: diagonal (record 5)
+ * @LF_WEAPON_STATE_STRIKE_UP: thrust (record 6)
+ *
+ * First-person weapon animations (Daggerfall Unity's `WeaponStates`);
+ * the value is the WEAPONxx.CIF record.
+ */
+typedef enum {
+	LF_WEAPON_STATE_IDLE,
+	LF_WEAPON_STATE_STRIKE_DOWN,
+	LF_WEAPON_STATE_STRIKE_DOWN_LEFT,
+	LF_WEAPON_STATE_STRIKE_LEFT,
+	LF_WEAPON_STATE_STRIKE_RIGHT,
+	LF_WEAPON_STATE_STRIKE_DOWN_RIGHT,
+	LF_WEAPON_STATE_STRIKE_UP
+} LfWeaponState;
+
+GType lf_weapon_state_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_WEAPON_STATE (lf_weapon_state_get_type())
+
+/**
+ * LfSwingDirection:
+ * @LF_SWING_DIRECTION_NONE: no gesture
+ * @LF_SWING_DIRECTION_UP_LEFT: up and left
+ * @LF_SWING_DIRECTION_UP: up
+ * @LF_SWING_DIRECTION_UP_RIGHT: up and right
+ * @LF_SWING_DIRECTION_LEFT: left
+ * @LF_SWING_DIRECTION_RIGHT: right
+ * @LF_SWING_DIRECTION_DOWN_LEFT: down and left
+ * @LF_SWING_DIRECTION_DOWN: down
+ * @LF_SWING_DIRECTION_DOWN_RIGHT: down and right
+ *
+ * Mouse gesture of an attack (Daggerfall Unity's
+ * `WeaponManager.MouseDirections`).
+ */
+typedef enum {
+	LF_SWING_DIRECTION_NONE,
+	LF_SWING_DIRECTION_UP_LEFT,
+	LF_SWING_DIRECTION_UP,
+	LF_SWING_DIRECTION_UP_RIGHT,
+	LF_SWING_DIRECTION_LEFT,
+	LF_SWING_DIRECTION_RIGHT,
+	LF_SWING_DIRECTION_DOWN_LEFT,
+	LF_SWING_DIRECTION_DOWN,
+	LF_SWING_DIRECTION_DOWN_RIGHT
+} LfSwingDirection;
+
+GType lf_swing_direction_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SWING_DIRECTION (lf_swing_direction_get_type())
+
+/**
+ * LfWeaponSwingMode:
+ * @LF_WEAPON_SWING_MODE_VANILLA: hold attack and drag the mouse (classic)
+ * @LF_WEAPON_SWING_MODE_CLICK: each click swings in a random direction
+ * @LF_WEAPON_SWING_MODE_HOLD: holding attack keeps swinging
+ *
+ * How the attack input swings the weapon (`controls.weapon-swing-mode`,
+ * Daggerfall Unity's `WeaponSwingMode`).
+ */
+typedef enum {
+	LF_WEAPON_SWING_MODE_VANILLA,
+	LF_WEAPON_SWING_MODE_CLICK,
+	LF_WEAPON_SWING_MODE_HOLD
+} LfWeaponSwingMode;
+
+GType lf_weapon_swing_mode_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_WEAPON_SWING_MODE (lf_weapon_swing_mode_get_type())
+
+/**
+ * LfHandedness:
+ * @LF_HANDEDNESS_RIGHT: right hand (classic)
+ * @LF_HANDEDNESS_LEFT: left hand, mirrored
+ * @LF_HANDEDNESS_BY_HAND: the hand the weapon is equipped in
+ * @LF_HANDEDNESS_DUAL_WIELD: by hand, alternating two weapons
+ *
+ * How the first-person weapon is drawn (`controls.handedness`,
+ * Daggerfall Unity's `Handedness`).
+ */
+typedef enum {
+	LF_HANDEDNESS_RIGHT,
+	LF_HANDEDNESS_LEFT,
+	LF_HANDEDNESS_BY_HAND,
+	LF_HANDEDNESS_DUAL_WIELD
+} LfHandedness;
+
+GType lf_handedness_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_HANDEDNESS (lf_handedness_get_type())
+
+/**
+ * LfCameraRecoil:
+ * @LF_CAMERA_RECOIL_OFF: no recoil
+ * @LF_CAMERA_RECOIL_LOW: low
+ * @LF_CAMERA_RECOIL_MEDIUM: medium
+ * @LF_CAMERA_RECOIL_HIGH: high
+ * @LF_CAMERA_RECOIL_VERY_HIGH: very high
+ *
+ * Strength of the camera shake when the player is hit
+ * (`controls.camera-recoil`, Daggerfall Unity's `CameraRecoilSetting`).
+ */
+typedef enum {
+	LF_CAMERA_RECOIL_OFF,
+	LF_CAMERA_RECOIL_LOW,
+	LF_CAMERA_RECOIL_MEDIUM,
+	LF_CAMERA_RECOIL_HIGH,
+	LF_CAMERA_RECOIL_VERY_HIGH
+} LfCameraRecoil;
+
+GType lf_camera_recoil_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_CAMERA_RECOIL (lf_camera_recoil_get_type())
+
+/**
+ * LfDamageSource:
+ * @LF_DAMAGE_SOURCE_MELEE: a weapon hit
+ * @LF_DAMAGE_SOURCE_HAND_TO_HAND: an unarmed or monster natural attack
+ * @LF_DAMAGE_SOURCE_RANGED: an arrow or thrown missile
+ * @LF_DAMAGE_SOURCE_FALL: falling
+ * @LF_DAMAGE_SOURCE_ACTION: an RDB trap action (hurt21..25)
+ * @LF_DAMAGE_SOURCE_SPELL: a spell effect (M5)
+ * @LF_DAMAGE_SOURCE_POISON: poison or disease
+ * @LF_DAMAGE_SOURCE_SCRIPT: a script or console command
+ *
+ * Where damage comes from (field "source" of %LF_HOOK_DAMAGE).
+ */
+typedef enum {
+	LF_DAMAGE_SOURCE_MELEE,
+	LF_DAMAGE_SOURCE_HAND_TO_HAND,
+	LF_DAMAGE_SOURCE_RANGED,
+	LF_DAMAGE_SOURCE_FALL,
+	LF_DAMAGE_SOURCE_ACTION,
+	LF_DAMAGE_SOURCE_SPELL,
+	LF_DAMAGE_SOURCE_POISON,
+	LF_DAMAGE_SOURCE_SCRIPT
+} LfDamageSource;
+
+GType lf_damage_source_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_DAMAGE_SOURCE (lf_damage_source_get_type())
+
+/**
+ * LfContainerKind:
+ * @LF_CONTAINER_KIND_RANDOM_TREASURE: a dungeon treasure pile
+ * @LF_CONTAINER_KIND_CORPSE: a dead enemy's body
+ * @LF_CONTAINER_KIND_DROPPED_LOOT: items the player dropped
+ * @LF_CONTAINER_KIND_SHOP_SHELVES: shop shelves (M6)
+ * @LF_CONTAINER_KIND_HOUSE_CONTAINER: furniture in a house (M6)
+ *
+ * What an #LfContainer is (Daggerfall Unity's `LootContainerTypes`).
+ */
+typedef enum {
+	LF_CONTAINER_KIND_RANDOM_TREASURE,
+	LF_CONTAINER_KIND_CORPSE,
+	LF_CONTAINER_KIND_DROPPED_LOOT,
+	LF_CONTAINER_KIND_SHOP_SHELVES,
+	LF_CONTAINER_KIND_HOUSE_CONTAINER
+} LfContainerKind;
+
+GType lf_container_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_CONTAINER_KIND (lf_container_kind_get_type())
+
+/**
+ * LfSaveKind:
+ * @LF_SAVE_KIND_MANUAL: named save from the save window or a script
+ * @LF_SAVE_KIND_QUICK: quicksave (F9)
+ * @LF_SAVE_KIND_AUTO: autosave (`saves.autosave`, on transitions with `saves.autosave-on-transition`)
+ *
+ * Why a save slot was written.
+ */
+typedef enum {
+	LF_SAVE_KIND_MANUAL,
+	LF_SAVE_KIND_QUICK,
+	LF_SAVE_KIND_AUTO
+} LfSaveKind;
+
+GType lf_save_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SAVE_KIND (lf_save_kind_get_type())
+
+/**
+ * LfUiWindowKind:
+ * @LF_UI_WINDOW_KIND_INVENTORY: the classic inventory and paper doll
+ * @LF_UI_WINDOW_KIND_LOOT: inventory beside a container
+ * @LF_UI_WINDOW_KIND_PAUSE: the pause menu (Escape with a free pointer)
+ * @LF_UI_WINDOW_KIND_SAVE: the save window
+ * @LF_UI_WINDOW_KIND_LOAD: the load window
+ * @LF_UI_WINDOW_KIND_DEATH: the death screen
+ *
+ * The built-in M3 windows (lf_ui_windows_open()).
+ */
+typedef enum {
+	LF_UI_WINDOW_KIND_INVENTORY,
+	LF_UI_WINDOW_KIND_LOOT,
+	LF_UI_WINDOW_KIND_PAUSE,
+	LF_UI_WINDOW_KIND_SAVE,
+	LF_UI_WINDOW_KIND_LOAD,
+	LF_UI_WINDOW_KIND_DEATH
+} LfUiWindowKind;
+
+GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_UI_WINDOW_KIND (lf_ui_window_kind_get_type())
+
+
+/**
+ * LfBodyPart:
+ * @LF_BODY_PART_HEAD: head
+ * @LF_BODY_PART_RIGHT_ARM: right arm
+ * @LF_BODY_PART_LEFT_ARM: left arm
+ * @LF_BODY_PART_CHEST: chest
+ * @LF_BODY_PART_HANDS: hands
+ * @LF_BODY_PART_LEGS: legs
+ * @LF_BODY_PART_FEET: feet
+ *
+ * Body parts an attack can strike; each has its own armor value
+ * (Daggerfall Unity's `BodyParts`).
+ */
+typedef enum {
+	LF_BODY_PART_HEAD,
+	LF_BODY_PART_RIGHT_ARM,
+	LF_BODY_PART_LEFT_ARM,
+	LF_BODY_PART_CHEST,
+	LF_BODY_PART_HANDS,
+	LF_BODY_PART_LEGS,
+	LF_BODY_PART_FEET
+} LfBodyPart;
+
+GType lf_body_part_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_BODY_PART (lf_body_part_get_type())
+
+/**
+ * LF_BODY_PART_COUNT:
+ *
+ * Number of #LfBodyPart values.
+ */
+#define LF_BODY_PART_COUNT (7)
+
+/**
+ * LF_ATTRIBUTE_COUNT:
+ *
+ * Number of #LfAttribute values.
+ */
+#define LF_ATTRIBUTE_COUNT (8)
+
+/**
+ * LF_SKILL_COUNT:
+ *
+ * Number of skills (%LF_SKILL_MEDICAL .. %LF_SKILL_CRITICAL_STRIKE).
+ */
+#define LF_SKILL_COUNT (35)
+
+/**
+ * LF_RESISTANCE_COUNT:
+ *
+ * Number of #LfResistance values.
+ */
+#define LF_RESISTANCE_COUNT (7)
+
+/**
+ * LF_PROFICIENCY_GROUP_COUNT:
+ *
+ * Number of #LfProficiencyGroup values.
+ */
+#define LF_PROFICIENCY_GROUP_COUNT (6)
+
+/**
+ * LF_EQUIP_SLOT_COUNT:
+ *
+ * Number of equipment slots (%LF_EQUIP_SLOT_AMULET0 .. %LF_EQUIP_SLOT_FEET).
+ */
+#define LF_EQUIP_SLOT_COUNT (27)
 
 /**
  * lf_enum_from_nick:

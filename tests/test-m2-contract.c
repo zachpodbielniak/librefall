@@ -53,7 +53,8 @@ test_hook_nicks_and_reductions(void)
 
 	/* append-only numbering: M2 points follow enter-building */
 	g_assert_cmpint(LF_HOOK_SPACE_CHANGED, ==, LF_HOOK_ENTER_BUILDING + 1);
-	g_assert_cmpint(LF_HOOK_UI_FRAME_CREATED + 1, ==, LF_HOOK_LAST);
+	/* (M3 appends after ui-frame-created; see test-m3-contract.c) */
+	g_assert_cmpint(LF_HOOK_UI_FRAME_CREATED, ==, LF_HOOK_SPACE_CHANGED + 7);
 }
 
 /* a consumable activate handler stops the default behaviour */

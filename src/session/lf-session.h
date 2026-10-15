@@ -86,6 +86,17 @@ G_DECLARE_FINAL_TYPE(LfSession, lf_session, LF, SESSION, GObject)
  *    changes);
  * 6. %LF_HOOK_POST_UPDATE ("delta"); the tick counter increments.
  *
+ * M3 adds (created by lf_session_new(), see docs/design/m3-contract.org):
+ * the game tables (#LfTables, CLASS*.CFG careers, MONSTER.BSA, FALL.EXE
+ * templates; each optional: missing data degrades, never fails), the
+ * #LfRandom gameplay source (seeded with the session seed), the
+ * #LfPlayer entity, the #LfEntityManager, the #LfLootSystem, the
+ * #LfMelee and the #LfSaveGame.  The tick gains, after the action
+ * system: the player entity follows the motor; lf_melee_update();
+ * lf_entity_manager_update(); a floating origin shift also moves
+ * entities and containers.  While the player is dead the motor and the
+ * melee stop (the world keeps running).
+ *
  * The session never touches the GPU and is single-threaded: every call
  * comes from the thread that created it.
  */
@@ -319,7 +330,10 @@ lf_session_teleport_player(
  * @error: return location for a #GError
  *
  * lf_activation_activate() from the player's eye along the look
- * direction.
+ * direction.  M3: first, a container (lf_loot_system_pick()) within
+ * %LF_LOOT_SYSTEM_REACH that is nearer than the first collision hit
+ * opens instead (lf_session_open_container(), outcome
+ * %LF_ACTIVATION_OUTCOME_CONTAINER_OPENED).
  *
  * Returns: %TRUE unless an error occurred
  */
@@ -505,6 +519,215 @@ lf_session_get_action_system(LfSession *self);
  */
 LfActivation *
 lf_session_get_activation(LfSession *self);
+
+/* ------------------------------------------------------------------ */
+/* M3 contract (U3.0): fight, loot, save                                 */
+
+/**
+ * lf_session_get_random:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none) (nullable): the gameplay random source,
+ *   seeded with lf_session_get_seed(); %NULL for a session not made by
+ *   lf_session_new()
+ */
+LfRandom *
+lf_session_get_random(LfSession *self);
+
+/**
+ * lf_session_get_tables:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none): the numeric tables (the built-in ones,
+ *   lf_tables_get_default())
+ */
+LfTables *
+lf_session_get_tables(LfSession *self);
+
+/**
+ * lf_session_get_classes:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none) (nullable) (element-type LfCareer): the
+ *   CLASS*.CFG careers indexed by class number, %NULL when the data has
+ *   none or they could not be read
+ */
+GPtrArray *
+lf_session_get_classes(LfSession *self);
+
+/**
+ * lf_session_get_monsters:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none) (nullable): MONSTER.BSA, %NULL when absent
+ */
+LfMonsterFile *
+lf_session_get_monsters(LfSession *self);
+
+/**
+ * lf_session_get_items_file:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none) (nullable): FALL.EXE's item templates, %NULL
+ *   when FALL.EXE is absent or an unknown version
+ */
+LfItemsFile *
+lf_session_get_items_file(LfSession *self);
+
+/**
+ * lf_session_get_item_templates:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none) (nullable): the item template table, %NULL
+ *   without FALL.EXE templates
+ */
+LfItemTemplateTable *
+lf_session_get_item_templates(LfSession *self);
+
+/**
+ * lf_session_get_enemies:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none) (nullable): the enemy catalog, %NULL when
+ *   the data lacks it (no enemies spawn)
+ */
+LfEnemyCatalog *
+lf_session_get_enemies(LfSession *self);
+
+/**
+ * lf_session_get_player:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none) (nullable): the player entity (a default
+ *   character until lf_new_game_start() or a load replaces it); %NULL
+ *   for a session not made by lf_session_new()
+ */
+LfPlayer *
+lf_session_get_player(LfSession *self);
+
+/**
+ * lf_session_set_player:
+ * @self: an #LfSession
+ * @player: the new player entity (a reference is kept)
+ *
+ * Replaces the player (new game, load): the entity manager, loot system
+ * and melee follow, `debug.god-mode` is applied, and the player name and
+ * class of lf_session_get_player_name() follow the entity.
+ */
+void
+lf_session_set_player(
+	LfSession *self,
+	LfPlayer  *player
+);
+
+/**
+ * lf_session_is_player_dead:
+ * @self: an #LfSession
+ *
+ * Returns: %TRUE once the player died (until a load or new game)
+ */
+gboolean
+lf_session_is_player_dead(LfSession *self);
+
+/**
+ * lf_session_get_entities:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none) (nullable): the entity manager
+ */
+LfEntityManager *
+lf_session_get_entities(LfSession *self);
+
+/**
+ * lf_session_get_loot:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none) (nullable): the loot system
+ */
+LfLootSystem *
+lf_session_get_loot(LfSession *self);
+
+/**
+ * lf_session_get_melee:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none) (nullable): the player's melee state
+ */
+LfMelee *
+lf_session_get_melee(LfSession *self);
+
+/**
+ * lf_session_get_save_game:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none) (nullable): the save slots
+ */
+LfSaveGame *
+lf_session_get_save_game(LfSession *self);
+
+/**
+ * lf_session_play_sound:
+ * @self: an #LfSession
+ * @clip: a DAGGER.SND clip index (#LfSoundLibrary)
+ * @position: (array fixed-size=3) (nullable): engine position, %NULL
+ *   for a flat sound
+ * @volume: 0..1
+ *
+ * Asks the presentation to play a sound: emits #LfSession::sound.  The
+ * simulation never plays audio itself; headless runs ignore it.
+ */
+void
+lf_session_play_sound(
+	LfSession    *self,
+	gint          clip,
+	const gfloat *position,
+	gfloat        volume
+);
+
+/**
+ * lf_session_open_container:
+ * @self: an #LfSession
+ * @container: a container of the active space
+ *
+ * Emits #LfSession::container-opened (the loot window opens; scripts
+ * take items with lf_loot_system_take()).  #LfLootSystem rolls random
+ * contents once, when it places the container.
+ */
+void
+lf_session_open_container(
+	LfSession   *self,
+	LfContainer *container
+);
+
+/**
+ * LfSession::sound:
+ * @session: the #LfSession
+ * @clip: the DAGGER.SND clip index
+ * @positional: whether @x, @y, @z are meaningful
+ * @x: engine X
+ * @y: engine Y
+ * @z: engine Z
+ * @volume: 0..1
+ *
+ * A sound request (lf_session_play_sound()); #LfSfx plays it.
+ */
+
+/**
+ * LfSession::container-opened:
+ * @session: the #LfSession
+ * @container: the #LfContainer
+ *
+ * The player opened a container (lf_session_open_container()).
+ */
+
+/**
+ * LfSession::player-died:
+ * @session: the #LfSession
+ * @killer: (nullable): the #LfEntity that killed the player
+ *
+ * The player died, after %LF_HOOK_PLAYER_DIED; the presentation shows
+ * the death screen.
+ */
 
 G_END_DECLS
 

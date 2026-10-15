@@ -1,0 +1,325 @@
+/*
+ * lf-enemy-catalog.h - enemy definitions: statistics table + careers
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M3 contract (U3.0); implemented by U3.3 (entities).  The numbers come
+ * from data/tables/enemies.yaml (provenance: Daggerfall Unity's
+ * EnemyBasics.cs, MIT) and data/tables/encounters.yaml (DFU
+ * RandomEncounters); names and careers from the user's MONSTER.BSA and
+ * CLASS*.CFG.  See docs/entity/enemies.org.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_ENEMY_CATALOG_H
+#define LF_ENEMY_CATALOG_H
+
+#include <glib-object.h>
+
+#include "lf-types.h"
+#include "lf-enums.h"
+#include "formats/lf-class-file.h"
+#include "formats/lf-monster-file.h"
+#include "rules/lf-tables.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LF_MOBILE_ENEMY_MAX_FRAMES:
+ *
+ * Longest animation frame sequence an #LfMobileEnemy holds.
+ */
+#define LF_MOBILE_ENEMY_MAX_FRAMES (16)
+
+/**
+ * LF_MOBILE_ENEMY_HIT_FRAME:
+ *
+ * The value in an attack frame sequence that marks the moment the
+ * attack hits (Daggerfall Unity's `-1` entries); it is not drawn.
+ */
+#define LF_MOBILE_ENEMY_HIT_FRAME (-1)
+
+/**
+ * LF_MOBILE_ENEMY_FIRST_CLASS_ID:
+ *
+ * Mobile id of the first humanoid enemy (Mage); class n is
+ * `LF_MOBILE_ENEMY_FIRST_CLASS_ID + n`.
+ */
+#define LF_MOBILE_ENEMY_FIRST_CLASS_ID (128)
+
+/**
+ * LfMobileEnemy:
+ * @id: mobile id (DFU `MobileTypes`: 0 rat .. 42 lamia, 128 mage .. 146
+ *   city watch)
+ * @behaviour: movement class
+ * @affinity: grouping for resistances and attack modifiers
+ * @gender: fixed gender, or unspecified (pick at random for humanoids)
+ * @passive: not hostile until attacked (DFU `MobileReactions.Passive`)
+ * @has_ranged_combat: DFU `MobileCombatFlags.Ranged`
+ * @casts_spells: DFU `MobileCombatFlags.Spells` / `CastsMagic`
+ * @male_texture: TEXTURE archive of the male (or only) sprite set
+ * @female_texture: TEXTURE archive of the female sprite set
+ * @corpse_texture_archive: corpse billboard archive
+ * @corpse_texture_record: corpse billboard record
+ * @female_corpse_texture_archive: female corpse archive (0: as male)
+ * @female_corpse_texture_record: female corpse record
+ * @has_idle: has an idle animation group
+ * @has_ranged_attack1: has the RangedAttack1 group
+ * @has_ranged_attack2: has the RangedAttack2 group
+ * @can_open_doors: opens doors to pursue
+ * @prefers_ranged: prefers ranged attacks and spells
+ * @blood_index: blood splash record in TEXTURE.380
+ * @move_sound: DAGGER.SND index of the moving sound (-1 none)
+ * @bark_sound: DAGGER.SND index of the bark (-1 none)
+ * @attack_sound: DAGGER.SND index of the attack (-1 none)
+ * @sight_modifier: +/- sight range
+ * @hearing_modifier: +/- hearing range
+ * @min_metal_to_hit: minimum weapon material to hurt it (DFU
+ *   `WeaponMaterialTypes`, -1 none)
+ * @min_damage: first hit minimum damage
+ * @max_damage: first hit maximum damage
+ * @min_damage2: second hit minimum damage
+ * @max_damage2: second hit maximum damage
+ * @min_damage3: third hit minimum damage
+ * @max_damage3: third hit maximum damage
+ * @min_health: minimum health (monsters)
+ * @max_health: maximum health (monsters)
+ * @level: level (monsters; classes scale with the player)
+ * @armor_value: armor value of every body part
+ * @parry_sounds: misses against it play parry sounds
+ * @map_chance: chance in percent to carry a map
+ * @loot_table_key: loot table letter ("A" .. "U")
+ * @weight: classic weight (knock-back)
+ * @sees_through_invisibility: ignores invisibility effects
+ * @no_shadow: casts no shadow
+ * @glow_color: emitted light as 0xRRGGBBAA, 0 for none
+ * @soul_points: enchantment points of its trapped soul
+ * @attack_frames: primary attack frame sequences 1..5 concatenated:
+ *   sequence n starts at `n * LF_MOBILE_ENEMY_MAX_FRAMES`
+ * @n_attack_frames: length of each sequence (0 when absent)
+ * @attack_chances: chance in percent of sequences 2..5 (index 0 unused)
+ * @ranged_attack_frames: bow attack sequence
+ * @n_ranged_attack_frames: its length
+ * @has_spell_animation: has its own spell frames
+ * @spell_frames: spell sequence
+ * @n_spell_frames: its length
+ * @has_seducer_transform1: has the crouch transform
+ * @has_seducer_transform2: has the wings transform
+ * @seducer_transform1_frames: crouch sequence
+ * @n_seducer_transform1_frames: its length
+ * @seducer_transform2_frames: wings sequence
+ * @n_seducer_transform2_frames: its length
+ * @team: infighting team
+ *
+ * One enemy definition (Daggerfall Unity's `MobileEnemy`).  Frame
+ * sequences hold frame indices of the state's records with
+ * %LF_MOBILE_ENEMY_HIT_FRAME where the attack lands.
+ */
+typedef struct {
+	gint              id;
+	LfMobileBehaviour behaviour;
+	LfMobileAffinity  affinity;
+	LfMobileGender    gender;
+	gboolean          passive;
+	gboolean          has_ranged_combat;
+	gboolean          casts_spells;
+	gint              male_texture;
+	gint              female_texture;
+	gint              corpse_texture_archive;
+	gint              corpse_texture_record;
+	gint              female_corpse_texture_archive;
+	gint              female_corpse_texture_record;
+	gboolean          has_idle;
+	gboolean          has_ranged_attack1;
+	gboolean          has_ranged_attack2;
+	gboolean          can_open_doors;
+	gboolean          prefers_ranged;
+	gint              blood_index;
+	gint              move_sound;
+	gint              bark_sound;
+	gint              attack_sound;
+	gint              sight_modifier;
+	gint              hearing_modifier;
+	gint              min_metal_to_hit;
+	gint              min_damage;
+	gint              max_damage;
+	gint              min_damage2;
+	gint              max_damage2;
+	gint              min_damage3;
+	gint              max_damage3;
+	gint              min_health;
+	gint              max_health;
+	gint              level;
+	gint              armor_value;
+	gboolean          parry_sounds;
+	gint              map_chance;
+	gchar            *loot_table_key;
+	gint              weight;
+	gboolean          sees_through_invisibility;
+	gboolean          no_shadow;
+	guint32           glow_color;
+	gint              soul_points;
+	gint              attack_frames[80];
+	guint             n_attack_frames[5];
+	gint              attack_chances[5];
+	gint              ranged_attack_frames[16];
+	guint             n_ranged_attack_frames;
+	gboolean          has_spell_animation;
+	gint              spell_frames[16];
+	guint             n_spell_frames;
+	gboolean          has_seducer_transform1;
+	gboolean          has_seducer_transform2;
+	gint              seducer_transform1_frames[16];
+	guint             n_seducer_transform1_frames;
+	gint              seducer_transform2_frames[16];
+	guint             n_seducer_transform2_frames;
+	LfMobileTeam      team;
+} LfMobileEnemy;
+
+GType lf_mobile_enemy_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_MOBILE_ENEMY (lf_mobile_enemy_get_type())
+
+/**
+ * lf_mobile_enemy_copy:
+ * @self: a definition
+ *
+ * Returns: (transfer full): a deep copy
+ */
+LfMobileEnemy *
+lf_mobile_enemy_copy(const LfMobileEnemy *self);
+
+/**
+ * lf_mobile_enemy_free:
+ * @self: (transfer full): a definition
+ */
+void
+lf_mobile_enemy_free(LfMobileEnemy *self);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfMobileEnemy, lf_mobile_enemy_free)
+
+#define LF_TYPE_ENEMY_CATALOG (lf_enemy_catalog_get_type())
+
+G_DECLARE_FINAL_TYPE(LfEnemyCatalog, lf_enemy_catalog, LF, ENEMY_CATALOG, GObject)
+
+/**
+ * LfEnemyCatalog:
+ *
+ * Every enemy definition the game knows, with its career: monsters
+ * (ids < 128) take theirs from MONSTER.BSA, humanoids (128 ..) from the
+ * class careers.  Also the random encounter lists per dungeon type.
+ * The session builds one when the data allows (lf_session_get_enemies()).
+ */
+
+/**
+ * lf_enemy_catalog_new:
+ * @tables: the tables holding "enemies" and "encounters"
+ * @monsters: (nullable): MONSTER.BSA
+ * @classes: (nullable) (element-type LfCareer): class careers from
+ *   lf_class_file_load_classes()
+ * @error: return location for a #GError
+ *
+ * Returns: (transfer full) (nullable): the catalog, or %NULL with
+ *   %LF_ERROR_INVALID_DATA (a malformed table) or %LF_ERROR_NOT_FOUND
+ *   (no "enemies" table)
+ */
+LfEnemyCatalog *
+lf_enemy_catalog_new(
+	LfTables       *tables,
+	LfMonsterFile  *monsters,
+	GPtrArray      *classes,
+	GError        **error
+);
+
+/**
+ * lf_enemy_catalog_get_count:
+ * @self: an #LfEnemyCatalog
+ *
+ * Returns: number of definitions
+ */
+guint
+lf_enemy_catalog_get_count(LfEnemyCatalog *self);
+
+/**
+ * lf_enemy_catalog_get_ids:
+ * @self: an #LfEnemyCatalog
+ * @out_count: (out): number of ids
+ *
+ * Returns: (transfer none) (array length=out_count): the mobile ids,
+ *   ascending
+ */
+const gint *
+lf_enemy_catalog_get_ids(
+	LfEnemyCatalog *self,
+	guint          *out_count
+);
+
+/**
+ * lf_enemy_catalog_lookup:
+ * @self: an #LfEnemyCatalog
+ * @mobile_id: a mobile id
+ *
+ * Returns: (transfer none) (nullable): the definition, or %NULL
+ */
+const LfMobileEnemy *
+lf_enemy_catalog_lookup(
+	LfEnemyCatalog *self,
+	gint            mobile_id
+);
+
+/**
+ * lf_enemy_catalog_get_career:
+ * @self: an #LfEnemyCatalog
+ * @mobile_id: a mobile id
+ *
+ * Returns: (transfer none) (nullable): the career (MONSTER.BSA for
+ *   monsters, the class for humanoids), or %NULL when the data lacks it
+ */
+LfCareer *
+lf_enemy_catalog_get_career(
+	LfEnemyCatalog *self,
+	gint            mobile_id
+);
+
+/**
+ * lf_enemy_catalog_get_name:
+ * @self: an #LfEnemyCatalog
+ * @mobile_id: a mobile id
+ *
+ * Returns: (transfer none) (nullable): the career's name from the
+ *   user's data, or %NULL
+ */
+const gchar *
+lf_enemy_catalog_get_name(
+	LfEnemyCatalog *self,
+	gint            mobile_id
+);
+
+/**
+ * lf_enemy_catalog_pick_random_encounter:
+ * @self: an #LfEnemyCatalog
+ * @dungeon_type: the location's dungeon type (DFU `DungeonTypes`)
+ * @player_level: the player's level
+ * @in_water: the spawn point is under water
+ * @random: the random source
+ *
+ * Daggerfall Unity's `RandomEncounters.ChooseRandomEnemy` for a random
+ * RDB enemy marker.
+ *
+ * Returns: a mobile id, or -1 when the table has none
+ */
+gint
+lf_enemy_catalog_pick_random_encounter(
+	LfEnemyCatalog *self,
+	gint            dungeon_type,
+	gint            player_level,
+	gboolean        in_water,
+	LfRandom       *random
+);
+
+G_END_DECLS
+
+#endif /* LF_ENEMY_CATALOG_H */

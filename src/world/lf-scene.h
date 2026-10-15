@@ -18,6 +18,7 @@
 #include "assets/lf-model-batch.h"
 #include "world/lf-collision-geometry.h"
 #include "world/lf-scene-object.h"
+#include "lf-enums.h"
 
 G_BEGIN_DECLS
 
@@ -60,6 +61,67 @@ typedef enum {
 
 GType lf_scene_marker_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_SCENE_MARKER (lf_scene_marker_get_type())
+
+/**
+ * LfSceneSpawn:
+ * @kind: what to place
+ * @load_id: stable id of the marker (lf_scene_object_make_load_id() of
+ *   the block, its grid position and the marker's record offset), the
+ *   load id of the enemy or container placed there
+ * @position: engine position of the marker (feet for enemies, the
+ *   bottom centre for treasure)
+ * @texture_archive: the marker flat's archive (199, or 216 for fixed
+ *   treasure)
+ * @texture_record: the marker flat's record
+ * @faction_or_mobile_id: the RDB flat's `faction_or_mobile_id`; fixed
+ *   enemies use its low byte as the mobile id (DFU ignores the garbage
+ *   high byte; 99 means none)
+ * @flags: the RDB flat's flags (gender for humanoids)
+ * @sound_index: the RDB flat's sound index (DFU's classic spawn
+ *   distance type for fixed enemies)
+ * @block_x: the RDB block's X in the dungeon layout grid
+ * @block_z: the RDB block's Z in the dungeon layout grid
+ * @starting_block: the marker lies in the dungeon's starting block
+ *
+ * One place where entering a space spawns something: RDB editor flats
+ * 199.15 (random enemy), 199.16 (fixed enemy), 199.19 (random treasure)
+ * and TEXTURE.216 flats (fixed treasure), recorded by the dungeon
+ * builder for #LfEntityManager and #LfLootSystem.
+ */
+typedef struct {
+	LfSpawnKind kind;
+	guint64     load_id;
+	gfloat      position[3];
+	gint        texture_archive;
+	gint        texture_record;
+	guint16     faction_or_mobile_id;
+	guint16     flags;
+	guint8      sound_index;
+	gint        block_x;
+	gint        block_z;
+	gboolean    starting_block;
+} LfSceneSpawn;
+
+GType lf_scene_spawn_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SCENE_SPAWN (lf_scene_spawn_get_type())
+
+/**
+ * lf_scene_spawn_copy:
+ * @self: a spawn
+ *
+ * Returns: (transfer full): a copy
+ */
+LfSceneSpawn *
+lf_scene_spawn_copy(const LfSceneSpawn *self);
+
+/**
+ * lf_scene_spawn_free:
+ * @self: (transfer full): a spawn
+ */
+void
+lf_scene_spawn_free(LfSceneSpawn *self);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfSceneSpawn, lf_scene_spawn_free)
 
 #define LF_TYPE_SCENE (lf_scene_get_type())
 
@@ -265,6 +327,40 @@ lf_scene_get_marker(
 	LfSceneMarker  kind,
 	guint          index,
 	gfloat        *position
+);
+
+/**
+ * lf_scene_add_spawn:
+ * @self: an #LfScene
+ * @spawn: a spawn record (copied)
+ */
+void
+lf_scene_add_spawn(
+	LfScene            *self,
+	const LfSceneSpawn *spawn
+);
+
+/**
+ * lf_scene_get_spawn_count:
+ * @self: an #LfScene
+ *
+ * Returns: spawn records, in build order
+ */
+guint
+lf_scene_get_spawn_count(LfScene *self);
+
+/**
+ * lf_scene_get_spawn:
+ * @self: an #LfScene
+ * @index: an index below lf_scene_get_spawn_count()
+ *
+ * Returns: (transfer none) (nullable): the record, valid as long as the
+ *   scene
+ */
+const LfSceneSpawn *
+lf_scene_get_spawn(
+	LfScene *self,
+	guint    index
 );
 
 /**
