@@ -1,0 +1,94 @@
+#+title: Numeric tables
+#+description: LfTables: provenance-tagged data/tables/*.yaml, their format, how YAML becomes GVariant, lookups and the built-in tables
+#+authors: Zach Podbielniak
+#+categories: librefall rules tables
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+Some numbers the rules need are in no Daggerfall file in readable form: they were compiled into FALL.EXE code and Daggerfall Unity carries them as C# =switch= statements or arrays.  librefall keeps such numbers in small YAML files under =data/tables/=, one table per file, each with its provenance.  =LfTables= (=src/rules/lf-tables.{h,c}=) loads them.  Everything the user's game files hold (careers, names, item templates, texts) is read from those files instead; a table never holds Bethesda prose.
+
+* File format
+
+#+begin_src yaml
+# NAME.yaml - what the table is (comment header: copyright, SPDX, owner unit)
+provenance:
+  source: "Daggerfall Unity Game/Formulas/FormulaHelper.cs (CalculateWeaponMinDamage)"
+  license: "MIT, Copyright (c) 2009-2023 Daggerfall Workshop"
+  notes: "numbers only"
+data:
+  weapons:
+    113: {min-damage: 1, max-damage: 6, skill: short-blade}
+#+end_src
+
+| Rule | Enforced by |
+|------+-------------|
+| the file name (without =.yaml=) is the table name, =[a-z0-9-]+= | loader |
+| the document is a mapping of exactly =provenance= and =data= | loader |
+| =provenance.source= and =provenance.license= are non-empty strings; =provenance.notes= is optional; nothing else | loader |
+| strings inside =data= are identifiers: one line, at most 80 bytes (a SHA-256 hex digest fits) | loader |
+| keys are unique scalars without =/= (the path separator) | loader |
+| nesting at most 32 levels | loader |
+| numbers only, never game text; names come from the user's files | review, and the 80-byte rule |
+
+A table that breaks a loader rule fails with =LF_ERROR_INVALID_DATA= naming the table and the YAML line; nothing is added or replaced.
+
+* YAML to GVariant
+
+YAML is parsed with libyaml's document API (=yaml-0.1=, already a dependency).  yaml-glib's parser is not used here because it drops the scalar style, and a quoted ="12"= must stay a string.
+
+| YAML                                              | GVariant      |
+|---------------------------------------------------+---------------|
+| mapping                                           | =a{sv}= (document order kept) |
+| sequence                                          | =av=          |
+| plain =~=, =null=, =Null=, =NULL=, empty          | =mv= (nothing) |
+| plain =true= / =True= / =TRUE=, =false= ...       | =b=           |
+| plain =[-+]?[0-9]+=, =0x...=, =0o...=             | =x= (out of 64-bit range: error) |
+| plain decimal or exponent float, =.inf=, =-.inf=, =.nan= | =d=     |
+| any other plain scalar; every quoted or block scalar | =s=        |
+
+Tags do not change the type: libyaml's document API gives every untagged scalar the default =!!str= tag, so an explicit tag cannot be told apart.  Quote a value to keep it a string.  Anchors and aliases work (the alias repeats the anchored node).  Mapping keys are taken as text, so =113:= and ="113":= are the same key.
+
+* Lookups
+
+- =lf_tables_get_data(name)=: the =data= node (=transfer none=).
+- =lf_tables_lookup(name, path)=: =/=-separated path below =data=; mapping members by key, sequence elements by decimal index (="weapons/113/max-damage"=, ="shields/112/protects/0"=).  The =v= boxes are unwrapped at each step; a missing key, an index out of range, a non-numeric index or a step into a scalar gives =NULL=.  An empty or =NULL= path returns =data= itself.
+- =lookup_int= (=x= only), =lookup_double= (=x= or =d=), =lookup_string= (=s= only).
+- =lf_tables_get_names()= (sorted), =has_table()=, =get_provenance()= (=provenance.source=).
+
+* Loading
+
+| Function | Behaviour |
+|----------+-----------|
+| =lf_tables_new_builtin()= | every =data/tables/*.yaml=, embedded by =rules.mk= into =build/<type>/gen/lf-tables-data.h=; all parsed before any is applied |
+| =lf_tables_get_default()= | the built-in set, loaded once per process (=g_once=); a broken built-in table is a build defect: =g_critical= and an empty set |
+| =lf_tables_load_data(name, yaml)= | adds or replaces one table |
+| =lf_tables_load_directory(path)= | every =*.yaml= of a directory (sorted; other files ignored), all validated before any is applied; errors name the file |
+
+The session holds a reference to the default set (=lf_session_get_tables()=); the formulas read the default set directly.  Adding a table needs no Makefile change.
+
+* Built-in tables
+
+| Table | Owner | Content | Provenance |
+|-------+-------+---------+------------|
+| =fall-exe-versions= | U3.1 | known FALL.EXE releases (size, SHA-256, item table offset) | measured from user-owned files |
+| =weapons= | U3.2 | per weapon template (113 dagger .. 130 long bow): =min-damage=, =max-damage=, =skill= (an =LfSkill= nick), =blunt= | DFU =FormulaHelper.CalculateWeaponMin/MaxDamage=, =DaggerfallUnityItem.GetWeaponSkillUsed= |
+| =materials= | U3.2 | =weapon-materials= (=modifier= by material 0..9), =random-material-weights= (=ItemBuilder.materialsByModifier=), =armor-materials= (=armor= by DFU =ArmorMaterialTypes= value), =shields= (=armor= and =protects= body part nicks by template 109..112) | DFU =DaggerfallUnityItem=, =ItemBuilder= |
+| =skills= | U3.2 | =advancement-multipliers= by skill nick | DFU =DaggerfallSkills.GetAdvancementMultiplier= |
+| =mobiles= | U3.2 | the minimal monster facts no game file holds (below) | DFU =FormulaHelper.GetEnemyEntityEnemyGroup=, =CalculateWeaponAttackDamage= |
+| =enemies=, =encounters= | U3.3 | DFU's =MobileEnemy= table and random encounters | DFU =EnemyBasics.cs= |
+| =item-groups=, =loot= | U3.4 | item group layout, loot tables | DFU =ItemHelper=, =LootTables= |
+
+** The mobiles table: exactly which fields and why
+
+=data/tables/mobiles.yaml= is keyed by monster career number (=ENEMYnnn.CFG= in MONSTER.BSA, DFU =MonsterCareers= 0..42) and holds only:
+
+| Field | Values | Why it is not read from the game |
+|-------+--------+----------------------------------|
+| =group= | =undead=, =daedra=, =humanoid=, =animals=, =none= (=LfEnemyGroup= nicks) | A career record stores the career's attack modifier /towards/ each group (=undead_attack_modifier= ...), never which group the monster itself belongs to.  Classic decided membership in FALL.EXE code; DFU reconstructs it in =GetEnemyEntityEnemyGroup= (including its corrections: dreugh and lamia humanoid, zombie undead, the two dragonling ids animals). |
+| =edged-half= | =true= on the skeletal warrior (15) | Classic hard-codes "half damage from edged weapons" for this one monster in its damage code; nothing in ENEMY015.CFG says it. |
+| =silver-double= | =true= on the skeletal warrior | The same hard-coded rule for silver weapons. |
+
+Every other per-monster number (health, damage ranges, armor, level, minimum metal to hit, affinity, sounds, animation) is in U3.3's =enemies.yaml= or in the career itself; the formulas read them through =lf_enemy_get_definition()= / =LfMobileEnemy= and =LfCareer=.  =make test-arena2= (=/arena2/rules/careers=) checks that every monster record of the user's MONSTER.BSA has its =group= row.

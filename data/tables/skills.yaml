@@ -1,0 +1,49 @@
+# skills.yaml - skill advancement multipliers (LfFormulas)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U3.2 (rules).  Keys are LfSkill nicks.  The multiplier scales the uses
+# a skill needs before it rises (lf_formulas_skill_uses_for_advancement).
+# See docs/rules/tables.org.
+provenance:
+  source: "Daggerfall Unity Game/Entities/DaggerfallSkills.cs (GetAdvancementMultiplier)"
+  license: "MIT, Copyright (c) 2009-2023 Daggerfall Workshop"
+  notes: "numbers only"
+data:
+  advancement-multipliers:
+    medical: 12
+    etiquette: 1
+    streetwise: 1
+    jumping: 5
+    orcish: 15
+    harpy: 15
+    giantish: 15
+    dragonish: 15
+    nymph: 15
+    daedric: 15
+    spriggan: 15
+    centaurian: 15
+    impish: 15
+    lockpicking: 2
+    mercantile: 1
+    pickpocket: 2
+    stealth: 2
+    swimming: 1
+    climbing: 2
+    backstabbing: 1
+    dodging: 4
+    running: 50
+    destruction: 1
+    restoration: 2
+    illusion: 1
+    alteration: 1
+    thaumaturgy: 2
+    mysticism: 1
+    short-blade: 2
+    long-blade: 2
+    hand-to-hand: 2
+    axe: 2
+    blunt-weapon: 2
+    archery: 1
+    critical-strike: 8

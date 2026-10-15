@@ -1,0 +1,46 @@
+# materials.yaml - weapon and armor material numbers (LfFormulas)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U3.2 (rules).  Keys are DFU material values: WeaponMaterialTypes 0 (iron)
+# .. 9 (daedric); ArmorMaterialTypes 0 (leather), 256/259 (chain), 512 + n
+# (plate of weapon material n).  Shields are keyed by item template index
+# (109 buckler .. 112 tower shield).  See docs/rules/tables.org.
+provenance:
+  source: "Daggerfall Unity Game/Items/DaggerfallUnityItem.cs (GetWeaponMaterialModifier, GetMaterialArmorValue, GetShieldArmorValue, GetShieldProtectedBodyParts), Game/Items/ItemBuilder.cs (materialsByModifier), Game/Items/ItemEnums.cs"
+  license: "MIT, Copyright (c) 2009-2023 Daggerfall Workshop"
+  notes: "numbers and body part nicks only"
+data:
+  weapon-materials:
+    0: {modifier: -1}
+    1: {modifier: 0}
+    2: {modifier: 0}
+    3: {modifier: 1}
+    4: {modifier: 2}
+    5: {modifier: 3}
+    6: {modifier: 3}
+    7: {modifier: 4}
+    8: {modifier: 5}
+    9: {modifier: 6}
+  # FormulaHelper.RandomMaterial walks these weights, iron first
+  random-material-weights: [64, 128, 10, 21, 13, 8, 5, 3, 2, 5]
+  armor-materials:
+    0:   {armor: 3}
+    256: {armor: 6}
+    259: {armor: 6}
+    512: {armor: 7}
+    513: {armor: 9}
+    514: {armor: 9}
+    515: {armor: 11}
+    516: {armor: 13}
+    517: {armor: 15}
+    518: {armor: 15}
+    519: {armor: 17}
+    520: {armor: 19}
+    521: {armor: 21}
+  shields:
+    109: {armor: 1, protects: [left-arm, hands]}
+    110: {armor: 2, protects: [left-arm, hands, legs]}
+    111: {armor: 3, protects: [left-arm, hands, legs]}
+    112: {armor: 4, protects: [head, left-arm, hands, legs]}

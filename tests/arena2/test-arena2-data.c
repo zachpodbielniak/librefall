@@ -1146,6 +1146,103 @@ test_session_new_game(void)
 	g_assert_cmpint(lf_world_get_space(lf_session_get_world(session)), ==, LF_SPACE_DUNGEON);
 }
 
+/* --- M3 rules (U3.2): formulas over the real careers --- */
+
+/*
+ * Every career of CLASS*.CFG and MONSTER.BSA goes through the rules: the
+ * built-in tables cover every monster (an enemy group row per ENEMYnnn
+ * record), and health, magicka, fatigue and skill advancement stay in
+ * sane ranges for every class.  Skips cleanly while the readers are
+ * contract stubs (U3.1 not merged) or the files are missing.
+ */
+static void
+test_rules_careers(void)
+{
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(GPtrArray) classes = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	g_autofree gchar *monster_path = NULL;
+	guint checked;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+
+	g_assert_true(lf_tables_has_table(lf_tables_get_default(), "mobiles"));
+	random = lf_random_new(1);
+	checked = 0;
+
+	vfs = lf_vfs_new(arena2);
+	classes = lf_class_file_load_classes(vfs, &error);
+	if (classes == NULL) {
+		g_test_message("classes unavailable: %s", error->message);
+		g_clear_error(&error);
+	} else {
+		for (i = 0; i < classes->len; i++) {
+			LfCareer *career;
+			g_autoptr(LfPlayer) player = NULL;
+			gint level;
+			gint health;
+
+			career = (LfCareer *)g_ptr_array_index(classes, i);
+			if (career == NULL)
+				continue;
+			g_test_message("class %u %s", i, career->name);
+			g_assert_cmpint(career->hit_points_per_level, >, 0);
+			for (level = 1; level <= 20; level++) {
+				health = lf_formulas_roll_max_health(level, career->attributes[LF_ATTRIBUTE_ENDURANCE],
+				                                     career->hit_points_per_level, random);
+				g_assert_cmpint(health, >=, 25 + career->hit_points_per_level + (level - 1));
+				health = lf_formulas_roll_enemy_class_max_health(level, career->hit_points_per_level,
+				                                                 random);
+				g_assert_cmpint(health, >=, 10 + level);
+				g_assert_cmpint(health, <=, 10 + level * career->hit_points_per_level);
+			}
+			g_assert_cmpint(lf_formulas_spell_points(career->attributes[LF_ATTRIBUTE_INTELLIGENCE],
+			                                         career->spell_point_multiplier_value), >=, 0);
+			g_assert_cmpint(lf_formulas_max_fatigue(career->attributes[LF_ATTRIBUTE_STRENGTH],
+			                                        career->attributes[LF_ATTRIBUTE_ENDURANCE]), >, 0);
+			g_assert_cmpint(lf_formulas_skill_uses_for_advancement(50, 2,
+			                                                       career->advancement_multiplier, 1), >, 0);
+			player = lf_player_new("Rules", career);
+			g_assert_cmpint(lf_formulas_level_up_skill_sum(LF_ENTITY(player)), >=, 0);
+			checked++;
+		}
+	}
+
+	monster_path = data_path("MONSTER.BSA");
+	if (monster_path != NULL) {
+		g_autoptr(LfMonsterFile) monsters = NULL;
+
+		monsters = lf_monster_file_new_from_file(monster_path, &error);
+		if (monsters == NULL) {
+			g_test_message("MONSTER.BSA unavailable: %s", error->message);
+			g_clear_error(&error);
+		} else {
+			for (i = 0; i < 128; i++) {
+				g_autoptr(LfCareer) career = NULL;
+				g_autofree gchar *path = NULL;
+				g_autofree gchar *group = NULL;
+
+				if (!lf_monster_file_has_monster(monsters, i))
+					continue;
+				career = lf_monster_file_get_career(monsters, i, &error);
+				g_assert_no_error(error);
+				g_assert_nonnull(career);
+				/* every monster of the file has its group row */
+				path = g_strdup_printf("monsters/%u/group", i);
+				group = lf_tables_lookup_string(lf_tables_get_default(), "mobiles", path);
+				g_test_message("monster %u %s: %s", i, career->name, group);
+				g_assert_nonnull(group);
+				checked++;
+			}
+		}
+	}
+	if (checked == 0)
+		g_test_skip("no careers readable yet (U3.1 readers)");
+}
+
 /* --- UI (U2.7): the classic skin's fonts and HUD art --- */
 
 static void
@@ -1589,6 +1686,7 @@ main(
 	g_test_add_func("/arena2/m3/classes", test_m3_classes);
 	g_test_add_func("/arena2/m3/monsters", test_m3_monsters);
 	g_test_add_func("/arena2/m3/items", test_m3_items);
+	g_test_add_func("/arena2/rules/careers", test_rules_careers);
 
 	return g_test_run();
 }

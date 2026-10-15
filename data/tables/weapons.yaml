@@ -1,0 +1,32 @@
+# weapons.yaml - base damage and skill of each weapon template (LfFormulas)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U3.2 (rules).  Keys are FALL.EXE item template indices (DFU `Weapons`
+# enum, 113 Dagger .. 130 Long Bow).  Numbers and skill nicks only; the
+# weapon names come from the user's FALL.EXE.  See docs/rules/tables.org.
+provenance:
+  source: "Daggerfall Unity Game/Formulas/FormulaHelper.cs (CalculateWeaponMinDamage, CalculateWeaponMaxDamage), Game/Items/DaggerfallUnityItem.cs (GetWeaponSkillUsed), Game/Items/ItemEnums.cs (Weapons)"
+  license: "MIT, Copyright (c) 2009-2023 Daggerfall Workshop"
+  notes: "blunt marks the weapons the skeletal warrior rule does not halve (DFU tests an item flag that new items never carry)"
+data:
+  weapons:
+    113: {min-damage: 1, max-damage: 6,  skill: short-blade,  blunt: false}
+    114: {min-damage: 1, max-damage: 8,  skill: short-blade,  blunt: false}
+    115: {min-damage: 1, max-damage: 8,  skill: blunt-weapon, blunt: true}
+    116: {min-damage: 1, max-damage: 8,  skill: short-blade,  blunt: false}
+    117: {min-damage: 1, max-damage: 10, skill: short-blade,  blunt: false}
+    118: {min-damage: 1, max-damage: 12, skill: long-blade,   blunt: false}
+    119: {min-damage: 3, max-damage: 12, skill: long-blade,   blunt: false}
+    120: {min-damage: 2, max-damage: 16, skill: long-blade,   blunt: false}
+    121: {min-damage: 3, max-damage: 16, skill: long-blade,   blunt: false}
+    122: {min-damage: 2, max-damage: 18, skill: long-blade,   blunt: false}
+    123: {min-damage: 3, max-damage: 21, skill: long-blade,   blunt: false}
+    124: {min-damage: 1, max-damage: 12, skill: blunt-weapon, blunt: true}
+    125: {min-damage: 2, max-damage: 14, skill: blunt-weapon, blunt: true}
+    126: {min-damage: 3, max-damage: 18, skill: blunt-weapon, blunt: true}
+    127: {min-damage: 2, max-damage: 12, skill: axe,          blunt: false}
+    128: {min-damage: 2, max-damage: 16, skill: axe,          blunt: false}
+    129: {min-damage: 4, max-damage: 16, skill: archery,      blunt: false}
+    130: {min-damage: 4, max-damage: 18, skill: archery,      blunt: false}

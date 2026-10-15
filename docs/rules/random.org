@@ -1,0 +1,70 @@
+#+title: Random source
+#+description: LfRandom: the deterministic gameplay stream, the classic DFRandom stream, Unity range semantics and save state
+#+authors: Zach Podbielniak
+#+categories: librefall rules random
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+=LfRandom= (=src/rules/lf-random.{h,c}=) is the one random source of gameplay: combat rolls, loot, enemy health, AI choices.  The session owns one (=lf_session_get_random()=), seeded with =lf_session_get_seed()= (=debug.seed=), so =--seed N --fixed-dt S= runs replay exactly and =make test-play= is stable.  Nothing in the simulation reads wall-clock time or a global generator.  M2's =lf_session_random_*= keep their own =GRand= so M2 play scripts do not change.
+
+An =LfRandom= holds two independent streams.
+
+* Gameplay stream
+
+| Part      | Choice                                                                                       |
+|-----------+----------------------------------------------------------------------------------------------|
+| generator | xoroshiro128** 1.0 (Blackman and Vigna; public-domain reference algorithm, re-implemented)    |
+| seeding   | the 64-bit seed is expanded by SplitMix64 into the two state words (=lf_random_reseed()=)      |
+| word      | =lf_random_next_u32()= returns the high 32 bits of one 64-bit output                          |
+| state     | two =guint64= words, never both zero (SplitMix64 cannot produce that; =set_state= refuses it) |
+
+Why xoroshiro128**: 128 bits of state fit the contract's =(ttu)= save tuple with the classic word, it passes BigCrush, it is a dozen lines of portable 64-bit arithmetic (x86_64 and aarch64 give identical output), and every seed including 0 is valid after SplitMix64.
+
+Golden outputs pinned by =tests/test-rules.c= (=/rules/random/golden=):
+
+| Seed | State words after seeding                       | First five =next_u32()=                                       |
+|------+-------------------------------------------------+---------------------------------------------------------------|
+| 0    | =0xe220a8397b1dcdaf=, =0x6e789e6aa1b965f4=        | =0xdec90d52 0x6d33ac6f 0xab21904e 0x87afdbc1 0x64c1fc97=        |
+| 42   |                                                 | =0x69e85b36 0x3bc32c54 0x3e35de64 0x106e3c00 0x03cca171=        |
+
+The first state word of seed 0 is the well-known first SplitMix64 output, which cross-checks the seeding against the reference.
+
+** Ranges (Unity semantics)
+
+| Function                         | Range            | Notes |
+|----------------------------------+------------------+-------|
+| =lf_random_range(min, max)=      | [min, max)       | Unity =Random.Range(int, int)=; =min= when =max <= min= (no draw) |
+| =lf_random_range_inclusive=      | [min, max]       | =min= when =max < min=; the full 2^32 span takes one raw word |
+| =lf_random_double=               | [0, 1)           | 53 random bits |
+| =lf_random_float_range=          | [min, max]       | Unity =Random.Range(float, float)=: both ends reachable (u32 / (2^32 - 1)) |
+| =lf_random_dice100=              | [1, 100]         | DFU =Dice100.Roll()= = =Range(1, 101)= |
+| =lf_random_success_roll(chance)= | TRUE / FALSE     | DFU =Dice100.SuccessRoll()= = =Range(0, 100) < chance= |
+
+Integer ranges have no modulo bias: draws below =2^32 mod width= are rejected (Lemire's threshold) and redrawn, so a range of 3 is even (=/rules/random/unbiased=).  Widths are computed in 64 bits; =[G_MININT, G_MAXINT)= does not overflow.  A rejected draw advances the state, which is fine: the order of draws, not their count, is what callers rely on, and both are deterministic.
+
+* Classic stream
+
+DFU =API/DFRandom.cs= (MIT) reimplements the C library generator Daggerfall used, for content derived from seeds (building names, location-seeded dungeon content) that must match classic:
+
+#+begin_example
+next = next * 1103515245 + 12345
+rand() = (next >> 16) & 0x7FFF
+random_range(min, max) = rand() % (max - min) + min      (biased, as classic)
+#+end_example
+
+=lf_random_classic_seed()= is =srand()=, =lf_random_classic_rand()= is =rand()=, =lf_random_classic_range()= is =random_range()= (=min= when =max <= min=, where DFU would divide by zero).  It starts at 1 like DFRandom; from seed 1 it yields 16838, 5758, 10113, 17515, 31051 (the ANSI C sample =rand()=, pinned by the tests).
+
+DFU keeps =next= in a 64-bit =ulong=; the output only reads bits 16..30 and a multiplication only carries upwards, so librefall stores the low 32 bits and gets identical results.
+
+Reseeding the gameplay stream never touches the classic stream and vice versa.
+
+* Save state
+
+=lf_random_get_state()= returns a non-floating =(ttu)=: the two xoroshiro words and the classic =next=.  =lf_random_set_state()= checks the type and that the words are not both zero before changing anything (=LF_ERROR_INVALID_DATA= otherwise); the seed reported by =lf_random_get_seed()= does not change (the save game stores the session seed itself).  A restored instance replays both streams draw for draw (=/rules/random/state=).
+
+* Where DFU used another source
+
+DFU's formulas mostly call =UnityEngine.Random=; a few reseed =DFRandom= from the frame count (=CalculateHitPointsPerLevelUp=) or call =DFRandom.rand()= (the monster attack attempt in =CalculateAttackDamage=).  librefall draws all of them from the gameplay stream: frame-count seeds would break reproducibility, and gameplay draws must not disturb the classic stream that seeded content relies on.  See [[file:formulas.org][formulas.org]].
