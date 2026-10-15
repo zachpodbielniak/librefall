@@ -734,7 +734,7 @@ apply_record(
 		        lf_entity_get_name(LF_ENTITY(enemy)), error->message);
 		return FALSE;
 	}
-	if (lf_entity_is_dead(LF_ENTITY(enemy)))
+	if (lf_entity_is_dead(LF_ENTITY(enemy)) && lf_enemy_get_billboard(enemy) != NULL)
 		lf_mobile_billboard_set_corpse(lf_enemy_get_billboard(enemy));
 	return TRUE;
 }
@@ -1157,7 +1157,8 @@ lf_entity_manager_raycast(
 			continue;
 		lf_entity_get_position(entity, feet);
 		height = LF_PLAYER_MOTOR_STANDING_HEIGHT;
-		if (LF_IS_ENEMY(entity))
+		/* an enemy built without a sprite keeps the standing height */
+		if (LF_IS_ENEMY(entity) && lf_enemy_get_billboard(LF_ENEMY(entity)) != NULL)
 			lf_mobile_billboard_get_size(lf_enemy_get_billboard(LF_ENEMY(entity)), NULL, &height);
 		t = ray_cylinder(origin, unit, feet, LF_ENEMY_AI_RADIUS, MAX(height, 0.1f));
 		if (t >= 0.0f && t <= best_distance) {
@@ -1191,7 +1192,8 @@ lf_entity_manager_update(
 		LfEntity *entity;
 
 		entity = (LfEntity *)g_ptr_array_index(snapshot, i);
-		if (LF_IS_ENEMY(entity) && g_ptr_array_find(self->entities, entity, NULL))
+		if (LF_IS_ENEMY(entity) && lf_enemy_get_ai(LF_ENEMY(entity)) != NULL &&
+		    g_ptr_array_find(self->entities, entity, NULL))
 			lf_enemy_ai_update(lf_enemy_get_ai(LF_ENEMY(entity)), self, delta);
 	}
 }
@@ -1370,6 +1372,8 @@ lf_entity_manager_draw(
 		entity = (LfEntity *)g_ptr_array_index(self->entities, i);
 		if (!LF_IS_ENEMY(entity))
 			continue;
+		if (lf_enemy_get_billboard(LF_ENEMY(entity)) == NULL)
+			continue;
 		lf_entity_get_position(entity, feet);
 		lf_mobile_billboard_draw(lf_enemy_get_billboard(LF_ENEMY(entity)), assets, feet,
 		                         lf_entity_get_yaw(entity), eye);
@@ -1387,7 +1391,7 @@ lf_entity_manager_release_gpu(LfEntityManager *self)
 		LfEntity *entity;
 
 		entity = (LfEntity *)g_ptr_array_index(self->entities, i);
-		if (LF_IS_ENEMY(entity))
+		if (LF_IS_ENEMY(entity) && lf_enemy_get_billboard(LF_ENEMY(entity)) != NULL)
 			lf_mobile_billboard_release_gpu(lf_enemy_get_billboard(LF_ENEMY(entity)));
 	}
 }

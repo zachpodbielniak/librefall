@@ -6,12 +6,9 @@
  *
  * Hermetic: item tables are built from synthetic templates and the
  * shipped data/tables/item-groups.yaml and loot.yaml (fixtures/
- * lf-test-items.c).  Parts that depend on other M3 units adapt to
- * whether those have landed: with the contract's LfRandom stub every
- * roll fails and ranges return their minimum, with the stub of
- * lf_formulas_is_item_stackable() nothing stacks.  Assertions that need
- * the real behaviour are skipped (and say so) until then; everything
- * this unit implements is asserted either way.
+ * lf-test-items.c).  The rolls and stacking rules of the other M3
+ * units (LfRandom, lf_formulas_is_item_stackable()) are real and
+ * asserted; the helpers below check that they are.
  */
 
 #include <librefall.h>
@@ -833,10 +830,7 @@ test_collection_stacking(void)
 	g_assert_false(lf_item_is_stackable_with(gold1, gold1));
 	g_assert_false(lf_item_is_stackable_with(gold1, dagger1));
 
-	if (!stacking_is_real(table)) {
-		g_test_skip("lf_formulas_is_item_stackable() is the M3 contract stub (U3.2)");
-		return;
-	}
+	g_assert_true(stacking_is_real(table));
 
 	a = lf_item_collection_new();
 	b = lf_item_collection_new();
@@ -1452,10 +1446,7 @@ test_loot_rolls(void)
 	lf_loot_generator_generate_treasure(generator, 77, 1, random1, treasure);
 	g_assert_cmpuint(lf_item_collection_get_count(treasure), ==, 0);
 
-	if (!random_is_real()) {
-		g_test_skip("LfRandom is the M3 contract stub (U3.2): chance rolls never succeed");
-		return;
-	}
+	g_assert_true(random_is_real());
 
 	/* "T" always gives weapons and armor; "H" always weapons */
 	lf_item_collection_clear(one);
@@ -1538,10 +1529,7 @@ test_loot_enemies(void)
 	lf_loot_generator_generate_for_enemy(generator, bare, 1, random, loot);
 	g_assert_cmpuint(lf_item_collection_get_count(loot), ==, 0);
 
-	if (!random_is_real()) {
-		g_test_skip("LfRandom is the M3 contract stub (U3.2): map chances never succeed");
-		return;
-	}
+	g_assert_true(random_is_real());
 	/* a sure map */
 	definition.map_chance = 100;
 	for (i = 0; i < 3; i++)

@@ -71,7 +71,11 @@ static const gchar examples[] =
 	"  lf-dump model ARENA2/ARCH3D.BSA --record 456 --out /tmp/models\n"
 	"  lf-dump qbn ARENA2/A0C00Y00.QBN --text\n"
 	"  lf-dump qbn --stats ARENA2\n"
-	"  lf-dump qrc ARENA2/A0C00Y00.QRC\n";
+	"  lf-dump qrc ARENA2/A0C00Y00.QRC\n"
+	"  lf-dump class ARENA2\n"
+	"  lf-dump monster ARENA2/MONSTER.BSA --record 0\n"
+	"  lf-dump items DAGGER/FALL.EXE --record 113\n"
+	"  lf-dump snd ARENA2/DAGGER.SND --record 309 --out /tmp/snd\n";
 
 static const gchar license_text[] =
 	"lf-dump - part of librefall\n"

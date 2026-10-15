@@ -9,9 +9,8 @@
  * placed with the contract's real setters, so target selection, the
  * swing state machine, death handling and the script functions are
  * checked independently of the rules (U3.2) and entity behaviour
- * (U3.3).  Checks that need those units' damage and attack rolls skip
- * themselves while the contract stubs are in place, and run in full
- * once the units are merged.
+ * (U3.3); the checks that need those units' damage and attack rolls
+ * assert them (the units are integrated).
  */
 
 #include <librefall.h>
@@ -336,9 +335,10 @@ test_target_selection(void)
 	lf_entity_manager_remove(manager, LF_ENTITY(near));
 	far = make_enemy(0.0f, 0.0f, LF_MELEE_REACH + LF_MELEE_SPHERE_RADIUS + LF_ENEMY_AI_RADIUS + 0.2f);
 	behind = make_enemy(0.0f, 0.0f, -1.0f);
-	passive = make_enemy(0.2f, 0.0f, 1.0f);
+	/* beside the look line, inside the arc: the arc protects them */
+	passive = make_enemy(0.6f, 0.0f, 1.0f);
 	lf_enemy_set_hostile(passive, FALSE);
-	ally = make_enemy(-0.2f, 0.0f, 1.0f);
+	ally = make_enemy(-0.6f, 0.0f, 1.0f);
 	lf_entity_set_team(LF_ENTITY(ally), LF_MOBILE_TEAM_PLAYER_ALLY);
 	lf_entity_manager_add(manager, LF_ENTITY(far));
 	lf_entity_manager_add(manager, LF_ENTITY(behind));
@@ -346,6 +346,18 @@ test_target_selection(void)
 	lf_entity_manager_add(manager, LF_ENTITY(ally));
 	g_assert_null(lf_melee_find_target(manager, NULL, LF_ENTITY(player), eye, forward,
 	                                   NULL, NULL));
+
+	/* DFU: a passive enemy the look points straight at is struck */
+	{
+		gfloat ahead[3] = { 0.0f, 0.0f, 1.0f };
+		gfloat aside[3] = { 0.6f, 0.0f, 1.0f };
+
+		lf_entity_set_position(LF_ENTITY(passive), ahead);
+		target = lf_melee_find_target(manager, NULL, LF_ENTITY(player), eye, forward,
+		                              NULL, NULL);
+		g_assert_true(target == LF_ENTITY(passive));
+		lf_entity_set_position(LF_ENTITY(passive), aside);
+	}
 
 	/* far below the eye (a different floor) is out of reach too */
 	lf_entity_manager_add(manager, LF_ENTITY(near));
@@ -796,11 +808,11 @@ test_hit_resolution(void)
 		g_assert_true(heard(&sounds, LF_COMBAT_CLIP_HIT1 + 2) ||
 		              heard(&sounds, LF_COMBAT_CLIP_HIT1 + 3));
 
-	/* with the rules and damage merged, swing until it connects: the
-	 * damage hook sees hand-to-hand from the player and transforms it */
-	if (!rules_available() || !damage_available()) {
-		g_test_message("attack rolls and damage need U3.2 and U3.3; checked the target only");
-	} else {
+	/* swing until it connects: the damage hook sees hand-to-hand from
+	 * the player and transforms it */
+	g_assert_true(rules_available());
+	g_assert_true(damage_available());
+	{
 		gint before;
 
 		for (swings = 0; swings < 200 && log.hits == 0; swings++) {
@@ -1094,10 +1106,7 @@ test_death_by_damage(void)
 	LfPlayer *player;
 	DeathLog deaths;
 
-	if (!damage_available()) {
-		g_test_skip("lf_entity_damage() is a contract stub until U3.3 merges");
-		return;
-	}
+	g_assert_true(damage_available());
 
 	lf_ts_world_setup(&world);
 	session = lf_ts_world_new_session(&world);

@@ -227,8 +227,12 @@ on_damaged(
 	if (attacker != NULL && attacker != entity) {
 		if (LF_IS_PLAYER(attacker))
 			self->hostile = TRUE;
-		lf_enemy_ai_set_target(self->ai, attacker);
+		if (self->ai != NULL)
+			lf_enemy_ai_set_target(self->ai, attacker);
 	}
+	/* a bare enemy (g_object_new, tests) has neither AI nor sprite */
+	if (self->billboard == NULL)
+		return;
 	state = lf_mobile_billboard_get_state(self->billboard);
 	if (state != LF_MOBILE_STATE_PRIMARY_ATTACK && state != LF_MOBILE_STATE_RANGED_ATTACK1 &&
 	    state != LF_MOBILE_STATE_RANGED_ATTACK2 && state != LF_MOBILE_STATE_SEDUCER_TRANSFORM1 &&

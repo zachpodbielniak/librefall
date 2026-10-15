@@ -1326,18 +1326,13 @@ test_events_real_enemy(void)
 	catalog = lf_session_get_enemies(f.session);
 	ids_count = 0;
 	ids = catalog != NULL ? lf_enemy_catalog_get_ids(catalog, &ids_count) : NULL;
-	if (catalog == NULL || ids == NULL || ids_count == 0) {
-		g_test_skip("no enemy catalog yet");
-		events_teardown(&f);
-		return;
-	}
+	g_assert_nonnull(catalog);
+	g_assert_nonnull(ids);
+	g_assert_cmpuint(ids_count, >, 0);
 	enemy = lf_enemy_new(catalog, ids[0], LF_MOBILE_GENDER_UNSPECIFIED, 1,
 	                     lf_session_get_random(f.session), &error);
-	if (enemy == NULL) {
-		g_test_skip(error->message);
-		events_teardown(&f);
-		return;
-	}
+	g_assert_no_error(error);
+	g_assert_nonnull(enemy);
 	definition = lf_enemy_get_definition(enemy);
 	if (definition == NULL || (definition->bark_sound < 0 && definition->move_sound < 0)) {
 		g_test_skip("the first synthetic monster has no sounds");

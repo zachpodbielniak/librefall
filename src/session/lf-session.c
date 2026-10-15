@@ -69,6 +69,7 @@ struct _LfSession {
 	LfLootSystem        *loot;        /* owned */
 	LfMelee             *melee;       /* owned */
 	LfSaveGame          *save;        /* owned */
+	guint                spawned_hook; /* entity-spawned: enemy equipment */
 	gboolean             player_dead;
 	GRand          *rand;        /* owned */
 	GPtrArray      *quests;      /* owned gchar *, NULL-terminated */
@@ -106,6 +107,9 @@ lf_session_dispose(GObject *object)
 	self = LF_SESSION(object);
 
 	/* M3 dependants first: they hold the world and the player */
+	if (self->spawned_hook != 0 && self->hooks != NULL)
+		lf_hook_bus_disconnect(self->hooks, self->spawned_hook);
+	self->spawned_hook = 0;
 	g_clear_object(&self->save);
 	g_clear_object(&self->melee);
 	g_clear_object(&self->loot);
@@ -338,9 +342,9 @@ open_archives(
 
 /*
  * report_data:
- * Optional game data that is missing (or whose reader has not landed)
- * only degrades the game: a debug line.  Data that exists but is broken
- * or of an unknown version is worth a warning.
+ * Optional game data that is missing only degrades the game: a debug
+ * line.  Data that exists but is broken or of an unknown version is
+ * worth a warning.
  */
 static void
 report_data(
@@ -349,8 +353,7 @@ report_data(
 ){
 	if (error == NULL)
 		return;
-	if (g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND) ||
-	    g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED))
+	if (g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND))
 		g_debug("session: %s unavailable: %s", what, error->message);
 	else
 		g_warning("session: %s unavailable: %s", what, error->message);
@@ -447,6 +450,72 @@ on_entity_added(
 	                        (GConnectFlags)0);
 }
 
+/* LfEntityManager::sound: enemy barks and attack sounds, positional */
+static void
+on_entity_sound(
+	LfEntityManager *entities,
+	gint             clip,
+	gdouble          x,
+	gdouble          y,
+	gdouble          z,
+	gpointer         user_data
+){
+	gfloat position[3];
+
+	(void)entities;
+	position[0] = (gfloat)x;
+	position[1] = (gfloat)y;
+	position[2] = (gfloat)z;
+	lf_session_play_sound(LF_SESSION(user_data), clip, position, 1.0f);
+}
+
+/*
+ * on_entity_spawned:
+ * A newly placed enemy (not one coming back from a previous visit or a
+ * save, whose inventory is part of its record) gets DFU's starting
+ * equipment: orcs, centaurs and class enemies are armed and armored
+ * (lf_loot_generator_assign_enemy_equipment()).  Worn armor lowers the
+ * enemy's armor values where it is better than the career's.
+ */
+static gboolean
+on_entity_spawned(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfSession *self;
+	LfEnemy *enemy;
+	gint values[LF_BODY_PART_FEET + 1];
+	gint variant;
+	gint level;
+	guint i;
+
+	self = LF_SESSION(user_data);
+	if (self->loot_gen == NULL || lf_hook_event_get_boolean(event, "restored", FALSE))
+		return FALSE;
+	if (!LF_IS_ENEMY(lf_hook_event_get_subject(event)))
+		return FALSE;
+	enemy = LF_ENEMY(lf_hook_event_get_subject(event));
+	if (lf_entity_is_dead(LF_ENTITY(enemy)) ||
+	    lf_item_collection_get_count(lf_entity_get_items(LF_ENTITY(enemy))) > 0)
+		return FALSE;
+	variant = lf_loot_generator_get_equipment_variant(self->loot_gen,
+	                                                  lf_enemy_get_mobile_id(enemy),
+	                                                  lf_entity_get_kind(LF_ENTITY(enemy)),
+	                                                  self->random);
+	if (variant < 0)
+		return FALSE;
+	level = self->player != NULL ? lf_entity_get_level(LF_ENTITY(self->player)) : 1;
+	lf_loot_generator_assign_enemy_equipment(self->loot_gen, LF_ENTITY(enemy),
+	                                         lf_enemy_get_mobile_id(enemy), level, variant,
+	                                         self->random);
+	lf_equip_table_get_armor_values(lf_entity_get_equipment(LF_ENTITY(enemy)), values);
+	for (i = 0; i <= (guint)LF_BODY_PART_FEET; i++) {
+		if (values[i] < lf_entity_get_armor_value(LF_ENTITY(enemy), (LfBodyPart)i))
+			lf_entity_set_armor_value(LF_ENTITY(enemy), (LfBodyPart)i, values[i]);
+	}
+	return FALSE;
+}
+
 /* debug.god-mode changed (a script, the console): the player follows */
 static void
 on_god_mode_changed(
@@ -480,10 +549,16 @@ create_gameplay(LfSession *self)
 	                                       self->enemies, self->random);
 	g_signal_connect_object(self->entities, "entity-added", G_CALLBACK(on_entity_added),
 	                        self, (GConnectFlags)0);
+	g_signal_connect_object(self->entities, "sound", G_CALLBACK(on_entity_sound),
+	                        self, (GConnectFlags)0);
 	self->loot = lf_loot_system_new(self->hooks, self->world, self->templates,
 	                                self->loot_gen, self->random);
 	self->melee = lf_melee_new(self);
 	self->save = lf_save_game_new(self);
+	if (self->loot_gen != NULL)
+		self->spawned_hook = lf_hook_bus_connect_full(self->hooks, LF_HOOK_ENTITY_SPAWNED,
+		                                              "session", on_entity_spawned, self,
+		                                              NULL, -100);
 
 	/* a default character until a new game or a load replaces it */
 	player = lf_player_new(NULL, NULL);

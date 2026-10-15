@@ -67,8 +67,9 @@ struct _LfEntityClass {
  * Damage goes through lf_entity_damage(): the %LF_HOOK_DAMAGE transform
  * hook may change the amount, the result is applied, #LfEntity::damaged
  * fires, and an entity whose health reaches 0 dies (lf_entity_die():
- * the die vfunc, #LfEntity::died, then %LF_HOOK_ENTITY_DIED; the player
- * adds %LF_HOOK_PLAYER_DIED).  Entities are GPU-free; the session's
+ * the die vfunc, #LfEntity::died, then %LF_HOOK_ENTITY_DIED; for the player
+ * the session then calls lf_death_handle(), which emits
+ * %LF_HOOK_PLAYER_DIED).  Entities are GPU-free; the session's
  * #LfEntityManager owns the enemies, the session owns the #LfPlayer.
  *
  * Signals:

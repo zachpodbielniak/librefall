@@ -140,11 +140,6 @@ report_optional(
 ){
 	if (error == NULL)
 		return;
-	/* a contract stub whose unit has not landed is expected, not a fault */
-	if (g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED)) {
-		g_debug("game: %s: %s", what, error->message);
-		return;
-	}
 	g_warning("game: %s: %s", what, error->message);
 }
 
@@ -306,7 +301,10 @@ setup_m3(LfGame *game)
 		g_autoptr(GError) error = NULL;
 
 		game->sounds = lf_sound_library_new(lf_session_get_vfs(game->session), &error);
-		if (game->sounds == NULL) {
+		/* no DAGGER.SND is a silent game, not a fault */
+		if (game->sounds == NULL && g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND)) {
+			g_debug("game: sound effects: %s", error->message);
+		} else if (game->sounds == NULL) {
 			report_optional("sound effects", error);
 		} else {
 			game->sfx = lf_sfx_new(game->config, game->sounds);
@@ -982,6 +980,35 @@ route_ui_input(LfGame *game)
 		consumed |= lf_ui_manager_pointer_button(game->ui, 0, FALSE, x, y);
 	if (lf_input_was_pressed(game->input, "pause") && lf_ui_manager_get_focus(game->ui) != NULL)
 		consumed |= lf_ui_manager_key(game->ui, "Escape", TRUE);
+
+	/*
+	 * Text entry: while a frame has keyboard focus (the save window's
+	 * name field) typed characters, Backspace and Enter go to it, and
+	 * the game's own bindings (the inventory key) do not see them.
+	 */
+	if (lf_ui_manager_get_focus(game->ui) != NULL) {
+		gint c;
+
+		while ((c = grl_input_get_char_pressed()) > 0) {
+			gchar text[8];
+			gint length;
+
+			if (!g_unichar_validate((gunichar)c) || !g_unichar_isprint((gunichar)c))
+				continue;
+			length = g_unichar_to_utf8((gunichar)c, text);
+			text[length] = '\0';
+			lf_ui_manager_key(game->ui, text, TRUE);
+			consumed = TRUE;
+		}
+		if (grl_input_is_key_pressed(GRL_KEY_BACKSPACE)) {
+			lf_ui_manager_key(game->ui, "Backspace", TRUE);
+			consumed = TRUE;
+		}
+		if (grl_input_is_key_pressed(GRL_KEY_ENTER) || grl_input_is_key_pressed(GRL_KEY_KP_ENTER)) {
+			lf_ui_manager_key(game->ui, "Enter", TRUE);
+			consumed = TRUE;
+		}
+	}
 	return consumed;
 }
 

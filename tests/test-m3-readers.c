@@ -857,10 +857,7 @@ test_items_builtin_table(void)
 	gsize i;
 
 	tables = lf_tables_get_default();
-	if (!lf_tables_has_table(tables, "fall-exe-versions")) {
-		g_test_skip("the built-in tables are not loaded (LfTables, U3.2)");
-		return;
-	}
+	g_assert_true(lf_tables_has_table(tables, "fall-exe-versions"));
 	g_assert_nonnull(lf_tables_get_provenance(tables, "fall-exe-versions"));
 	versions = lf_tables_lookup(tables, "fall-exe-versions", "versions");
 	g_assert_nonnull(versions);
@@ -870,6 +867,8 @@ test_items_builtin_table(void)
 	for (i = 0; i < g_variant_n_children(list); i++) {
 		g_autoptr(GVariant) child = NULL;
 		g_autoptr(GVariant) row = NULL;
+		g_autoptr(GVariant) size = NULL;
+		g_autoptr(GVariant) offset = NULL;
 		const gchar *digest;
 
 		child = g_variant_get_child_value(list, i);
@@ -879,8 +878,10 @@ test_items_builtin_table(void)
 		g_assert_true(g_variant_lookup(row, "name", "&s", NULL));
 		g_assert_true(g_variant_lookup(row, "sha256", "&s", &digest));
 		g_assert_cmpuint(strlen(digest), ==, 64);
-		g_assert_true(g_variant_lookup_value(row, "size", NULL) != NULL);
-		g_assert_true(g_variant_lookup_value(row, "offset", NULL) != NULL);
+		size = g_variant_lookup_value(row, "size", NULL);
+		offset = g_variant_lookup_value(row, "offset", NULL);
+		g_assert_nonnull(size);
+		g_assert_nonnull(offset);
 	}
 }
 

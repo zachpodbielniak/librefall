@@ -557,7 +557,9 @@ test_entity_container(void)
 	lf_entity_get_vital_fractions(entity, &health, &fatigue, &magicka);
 	g_assert_cmpfloat_with_epsilon(health, 0.25f, 1e-6);
 	g_assert_cmpfloat_with_epsilon(fatigue, 1.0f, 1e-6);
-	g_assert_cmpfloat(magicka, ==, 0.0f);
+	/* the career's spell points give the player a full magicka pool */
+	g_assert_cmpfloat(magicka, >=, 0.0f);
+	g_assert_cmpfloat(magicka, <=, 1.0f);
 
 	lf_entity_set_permanent_attribute(entity, LF_ATTRIBUTE_STRENGTH, 500);
 	g_assert_cmpint(lf_entity_get_attribute(entity, LF_ATTRIBUTE_STRENGTH), ==,

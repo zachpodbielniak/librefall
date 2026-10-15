@@ -210,7 +210,8 @@ entity_height(LfEntity *entity)
 {
 	gfloat height;
 
-	if (LF_IS_ENEMY(entity)) {
+	/* an enemy built without a sprite counts as standing height */
+	if (LF_IS_ENEMY(entity) && lf_enemy_get_billboard(LF_ENEMY(entity)) != NULL) {
 		lf_mobile_billboard_get_size(lf_enemy_get_billboard(LF_ENEMY(entity)), NULL, &height);
 		return MAX(height, 0.2f);
 	}

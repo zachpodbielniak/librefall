@@ -310,9 +310,8 @@ lookup_floats(
 
 /*
  * tolerate:
- * A subsystem whose restore is still a contract stub cannot fail a
- * load: its state stays as the world transition left it (debug line).
- * Every other error is the load's.
+ * A subsystem's restore error fails the load, prefixed with @what (the
+ * caller then rolls back to the snapshot).
  */
 static gboolean
 tolerate(
@@ -322,11 +321,6 @@ tolerate(
 ){
 	if (local == NULL)
 		return TRUE;
-	if (g_error_matches(local, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED)) {
-		g_debug("save: %s not restored: %s", what, local->message);
-		g_error_free(local);
-		return TRUE;
-	}
 	g_propagate_prefixed_error(error, local, "%s: ", what);
 	return FALSE;
 }
@@ -443,6 +437,17 @@ collect_player(
 
 	g_variant_dict_init(&dict, NULL);
 	if (player != NULL) {
+		gfloat look_yaw;
+		gfloat look_pitch;
+
+		/*
+		 * The session copies the motor into the entity once per tick;
+		 * a save between ticks (a teleport, a script) must not store
+		 * a stale position or yaw.
+		 */
+		lf_session_get_player_look(self->session, &look_yaw, &look_pitch);
+		lf_entity_set_position(LF_ENTITY(player), feet);
+		lf_entity_set_yaw(LF_ENTITY(player), look_yaw);
 		entity = dict_or_empty(lf_entity_save_state(LF_ENTITY(player)), "the player entity", error);
 		if (entity == NULL) {
 			g_variant_dict_clear(&dict);
@@ -660,10 +665,31 @@ restore_player(
 		player = lf_player_new(NULL, NULL);
 		local = NULL;
 		if (lf_entity_restore_state(LF_ENTITY(player), entity,
-		                            lf_session_get_item_templates(self->session), &local))
+		                            lf_session_get_item_templates(self->session), &local)) {
+			const gchar *career_name;
+			GPtrArray *classes;
+
+			/*
+			 * The career is not part of an entity's state: the save
+			 * keeps its name and the class files give it back (a
+			 * class missing from this install leaves none).
+			 */
+			classes = lf_session_get_classes(self->session);
+			if (classes != NULL && g_variant_lookup(entity, "career", "&s", &career_name)) {
+				gint index;
+
+				index = lf_class_file_find_class(classes, career_name);
+				if (index >= 0)
+					lf_entity_set_career(LF_ENTITY(player),
+					                     (LfCareer *)g_ptr_array_index(classes, (guint)index));
+				else
+					g_debug("save game: the saved class \"%s\" is not in this install",
+					        career_name);
+			}
 			lf_session_set_player(self->session, player);
-		else if (!tolerate(error, local, "the player"))
+		} else if (!tolerate(error, local, "the player")) {
 			return FALSE;
+		}
 	}
 
 	/* --- where --- */
@@ -795,7 +821,7 @@ restore_mod_sections(
  * the season), world (its transition hooks fire; no autosave), entities,
  * loot, actions, the player entity with its feet and look, the session
  * state, then the registered sections.  Sections whose subsystem wrote
- * an empty dictionary (still a contract stub when saved) leave that
+ * an empty dictionary leave that
  * subsystem as the transition made it.  @rollback marks the restore of
  * the snapshot after a failed load (see restore_mod_sections()).
  */

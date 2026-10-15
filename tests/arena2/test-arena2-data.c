@@ -1156,8 +1156,7 @@ test_session_new_game(void)
  * Every career of CLASS*.CFG and MONSTER.BSA goes through the rules: the
  * built-in tables cover every monster (an enemy group row per ENEMYnnn
  * record), and health, magicka, fatigue and skill advancement stay in
- * sane ranges for every class.  Skips cleanly while the readers are
- * contract stubs (U3.1 not merged) or the files are missing.
+ * sane ranges for every class.  At least one career must be checked.
  */
 static void
 test_rules_careers(void)
@@ -1243,8 +1242,7 @@ test_rules_careers(void)
 			}
 		}
 	}
-	if (checked == 0)
-		g_test_skip("no careers readable yet (U3.1 readers)");
+	g_assert_cmpuint(checked, >, 0);
 }
 
 /* --- UI (U2.7): the classic skin's fonts and HUD art --- */
@@ -1648,6 +1646,8 @@ test_m3_items(void)
 	cd = lf_fs_resolve_ci(df, "DFCD/DAGGER/FALL.EXE");
 	if (cd != NULL && g_strcmp0(cd, path) != 0)
 		check_fall_exe(cd);
+}
+
 /* =========================================================================
  * M3, U3.4 (items): templates, loot and starting gear over the real data
  * ========================================================================= */
@@ -1655,8 +1655,8 @@ test_m3_items(void)
 /*
  * real_item_templates:
  * The template table over the user's FALL.EXE and the built-in
- * item-groups table, or NULL with the test skipped while the reader
- * (U3.1) or the table loader (U3.2) is a contract stub.
+ * item-groups table, or NULL with the test skipped when the install has
+ * no FALL.EXE next to ARENA2.
  */
 static LfItemTemplateTable *
 real_item_templates(void)
@@ -1670,19 +1670,12 @@ real_item_templates(void)
 	vfs = lf_vfs_new(arena2);
 	fall_exe = lf_items_file_find(vfs);
 	if (fall_exe == NULL) {
-		g_test_skip("FALL.EXE not found next to ARENA2 (or the U3.1 reader is a stub)");
+		g_test_skip("FALL.EXE not found next to ARENA2");
 		return NULL;
 	}
 	items = lf_items_file_new_from_file(fall_exe, &error);
-	if (items == NULL && g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED)) {
-		g_test_skip("the FALL.EXE reader is the M3 contract stub (U3.1)");
-		return NULL;
-	}
 	g_assert_no_error(error);
-	if (!lf_tables_has_table(lf_tables_get_default(), "item-groups")) {
-		g_test_skip("the built-in tables are not loaded yet (U3.2)");
-		return NULL;
-	}
+	g_assert_true(lf_tables_has_table(lf_tables_get_default(), "item-groups"));
 	table = lf_item_template_table_new(items, lf_tables_get_default(), &error);
 	g_assert_no_error(error);
 	g_assert_nonnull(table);
@@ -1797,10 +1790,7 @@ test_m3_privateers_hold_loot(void)
 	vfs = lf_vfs_new(arena2);
 	session = lf_session_new(config, hooks, vfs, &error);
 	g_assert_no_error(error);
-	if (lf_session_get_item_templates(session) == NULL) {
-		g_test_skip("no item templates (FALL.EXE reader U3.1 or tables U3.2 not landed)");
-		return;
-	}
+	g_assert_nonnull(lf_session_get_item_templates(session));
 	options = lf_new_game_options_new_from_config(config);
 	g_assert_true(lf_new_game_start(session, options, &error));
 	g_assert_no_error(error);
@@ -2107,10 +2097,7 @@ test_entities_session(void)
 	vfs = lf_vfs_new(arena2);
 	session = lf_session_new(config, hooks, vfs, &error);
 	g_assert_no_error(error);
-	if (lf_session_get_enemies(session) == NULL) {
-		g_test_skip("the session has no enemy catalog yet (M3 units U3.1/U3.2)");
-		return;
-	}
+	g_assert_nonnull(lf_session_get_enemies(session));
 	options = lf_new_game_options_new_from_config(config);
 	g_assert_true(lf_new_game_start(session, options, &error));
 	g_assert_no_error(error);

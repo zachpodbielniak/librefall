@@ -261,6 +261,18 @@ lf_new_game_start(
 	lf_session_set_player_input(session, NULL);
 	lf_session_clear_pending_quests(session);
 	lf_action_system_reset(lf_session_get_action_system(session));
+	{
+		g_autoptr(GVariant) none = NULL;
+		g_autofree gchar *key = NULL;
+		g_autoptr(GError) local = NULL;
+
+		/* the old game's remembered doors and actions are forgotten too */
+		none = g_variant_ref_sink(g_variant_new("a{sv}", NULL));
+		key = lf_world_get_space_key(world);
+		if (!lf_action_system_restore_state(lf_session_get_action_system(session), none, key,
+		                                    &local))
+			g_debug("new game: action records not cleared: %s", local->message);
+	}
 	if (lf_session_get_entities(session) != NULL)
 		lf_entity_manager_clear(lf_session_get_entities(session));
 	if (lf_session_get_loot(session) != NULL)

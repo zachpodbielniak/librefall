@@ -9,9 +9,8 @@
  * are checked on the 320x200 canvas a manager uses without a skin and
  * with the classic and modern skins loaded from synthetic fonts and art;
  * interactions go through the manager's pointer and key routing and
- * lf_ui_button_click().  Behaviour that needs a later M3 unit (stacking
- * items, equipping, saving) is checked when that unit's code is present
- * and skipped while its contract stub still answers.
+ * lf_ui_button_click().  Behaviour of the other M3 units the windows
+ * use (items, equipping, saving) is asserted with the real code.
  */
 
 #include <librefall.h>
@@ -855,10 +854,8 @@ test_save_window_typing(
 	g_assert_cmpstr(text_of(t, "SaveLoadWindowNameText"), ==, "Ab 1_");
 
 	/* with no saves the list is empty and says so */
-	if (!saves_are_stubs(t))
-		g_assert_cmpstr(text_of(t, "SaveLoadWindowDetail1"), ==, "No saved games.");
-	else
-		g_assert_nonnull(text_of(t, "SaveLoadWindowStatus"));
+	g_assert_false(saves_are_stubs(t));
+	g_assert_cmpstr(text_of(t, "SaveLoadWindowDetail1"), ==, "No saved games.");
 	g_assert_false(lf_ui_frame_is_shown(frame_of(t, "SaveLoadWindowSlot0")));
 	g_assert_false(lf_ui_button_get_enabled(LF_UI_BUTTON(frame_of(t, "SaveLoadWindowDelete"))));
 
@@ -899,13 +896,7 @@ test_save_window_flow(
 	type_keys(t, keys);
 	click(t, "SaveLoadWindowGo");
 
-	if (saves_are_stubs(t)) {
-		/* the stub's refusal stays in the window */
-		g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_SAVE));
-		g_assert_nonnull(strstr(text_of(t, "SaveLoadWindowStatus"), "not implemented"));
-		g_test_skip("saving needs U3.6 (save games)");
-		return;
-	}
+	g_assert_false(saves_are_stubs(t));
 
 	/* saved: the window closed, the slot exists as "my-game" */
 	g_assert_false(lf_ui_windows_any_open(t->ui));
@@ -1010,6 +1001,9 @@ test_inventory_empty(
 	(void)data;
 	new_game(t);
 	player = player_of(t);
+	/* the quick start's gear (synthetic FALL.EXE) is put away first */
+	lf_equip_table_clear(lf_entity_get_equipment(LF_ENTITY(player)));
+	lf_item_collection_clear(lf_entity_get_items(LF_ENTITY(player)));
 	lf_entity_set_gold(LF_ENTITY(player), 123);
 	lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_INVENTORY);
 
@@ -1087,10 +1081,9 @@ test_inventory_items(
 	lf_item_collection_clear(items);
 	sword = make_item(t, 5);
 	dagger = make_item(t, 0);
-	if (sword == NULL || dagger == NULL || lf_item_collection_add(items, sword) == NULL) {
-		g_test_skip("items need U3.1 (FALL.EXE) and U3.4 (items)");
-		return;
-	}
+	g_assert_nonnull(sword);
+	g_assert_nonnull(dagger);
+	g_assert_nonnull(lf_item_collection_add(items, sword));
 	lf_item_collection_add(items, dagger);
 	lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_INVENTORY);
 
@@ -1115,10 +1108,7 @@ test_inventory_items(
 	changed = t->events->len;
 	click(t, "InventoryWindowEquipButton");
 	click(t, "InventoryWindowLocalItem0");
-	if (lf_equip_table_get_slot(equip, sword) == LF_EQUIP_SLOT_NONE) {
-		g_test_skip("equipping needs U3.4 (equip table)");
-		return;
-	}
+	g_assert_cmpint(lf_equip_table_get_slot(equip, sword), !=, LF_EQUIP_SLOT_NONE);
 	g_assert_true(logged(t, "INVENTORY_CHANGED -"));
 	g_assert_cmpuint(t->events->len, >, changed);
 	g_assert_true(lf_ui_button_get_enabled(LF_UI_BUTTON(frame_of(t, "InventoryWindowLocalItem0"))));
@@ -1155,13 +1145,11 @@ test_loot_window(
 	g_assert_cmpstr(source_of(t, "LootWindowRemoteIconArt"), ==, "cif:INVE16I0.CIF/0/0");
 	g_assert_false(lf_ui_button_get_enabled(LF_UI_BUTTON(frame_of(t, "LootWindowRemoteItem0"))));
 
-	/* items in the container need U3.4 */
+	/* an item in the container */
 	sword = make_item(t, 5);
 	items = lf_container_get_items(container);
-	if (sword == NULL || lf_item_collection_add(items, sword) == NULL) {
-		g_test_skip("container items need U3.1 and U3.4");
-		return;
-	}
+	g_assert_nonnull(sword);
+	g_assert_nonnull(lf_item_collection_add(items, sword));
 	lf_ui_windows_close(t->ui, LF_UI_WINDOW_KIND_LOOT);
 	lf_ui_windows_open_loot(t->ui, container);
 	g_assert_true(lf_ui_button_get_enabled(LF_UI_BUTTON(frame_of(t, "LootWindowRemoteItem0"))));

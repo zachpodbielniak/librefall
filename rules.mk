@@ -107,9 +107,10 @@ $(OUTDIR)/%: tools/%.c $(LIB_SHARED) $(GEN_VERSION_H)
 	@$(CC) $(BASE_CFLAGS) -MMD -MP -o $@ $< $(EXE_LDFLAGS)
 
 # lf-dump links its subcommand files (tools/lf-dump-*.c).  Several
-# sources in one gcc call cannot share one -MMD file, so the header is
-# an explicit prerequisite instead.
-$(OUTDIR)/lf-dump: tools/lf-dump.c $(LF_DUMP_SRCS) tools/lf-dump.h $(LIB_SHARED) $(GEN_VERSION_H)
+# sources in one gcc call cannot share one -MMD file, so its headers
+# (tools/lf-dump*.h) are explicit prerequisites instead.
+LF_DUMP_HDRS := $(wildcard tools/lf-dump*.h)
+$(OUTDIR)/lf-dump: tools/lf-dump.c $(LF_DUMP_SRCS) $(LF_DUMP_HDRS) $(LIB_SHARED) $(GEN_VERSION_H)
 	@echo "  CC/LD   $@"
 	@$(CC) $(BASE_CFLAGS) -Itools -o $@ tools/lf-dump.c $(LF_DUMP_SRCS) $(EXE_LDFLAGS)
 

@@ -9,8 +9,7 @@
  * from the session fixture's ARENA2 with the RDB spawn fixture as every
  * dungeon block, AI runs in hand-built collision rooms.  Checks that
  * depend on other M3 units (random streams, formulas, built-in tables)
- * adapt to whether those have landed, so the suite passes against the
- * contract stubs and after integration alike.
+ * assert their real behaviour (the units are integrated).
  */
 
 #include <librefall.h>
@@ -586,10 +585,7 @@ test_catalog_builtin(void)
 	guint t;
 
 	tables = lf_tables_get_default();
-	if (!lf_tables_has_table(tables, "enemies")) {
-		g_test_skip("the built-in tables are not loaded yet (M3 unit U3.2)");
-		return;
-	}
+	g_assert_true(lf_tables_has_table(tables, "enemies"));
 	catalog = lf_enemy_catalog_new(tables, NULL, NULL, &error);
 	g_assert_no_error(error);
 	g_assert_cmpuint(lf_enemy_catalog_get_count(catalog), ==, 61);
@@ -1020,24 +1016,22 @@ test_player_quick_and_levels(void)
 	g_assert_cmpint(sum, >, 0);
 	before = lf_entity_get_skill(entity, LF_SKILL_LONG_BLADE);
 	needed = lf_formulas_skill_uses_for_advancement(before, 2, career->advancement_multiplier, 1);
-	if (needed > 1) {
+	g_assert_cmpint(needed, >, 1);
+	{
 		lf_player_tally_skill(player, LF_SKILL_LONG_BLADE, 1, random);
 		g_assert_cmpint(lf_player_get_skill_uses(player, LF_SKILL_LONG_BLADE), ==, 1);
 		g_assert_cmpint(lf_entity_get_skill(entity, LF_SKILL_LONG_BLADE), ==, before);
 		lf_player_tally_skill(player, LF_SKILL_LONG_BLADE, needed - 1, random);
 		g_assert_cmpint(lf_entity_get_skill(entity, LF_SKILL_LONG_BLADE), ==, before + 1);
 		g_assert_cmpint(lf_player_get_skill_uses(player, LF_SKILL_LONG_BLADE), ==, 0);
-	} else {
-		g_test_message("skill advancement formula not landed yet (M3 unit U3.2)");
-		lf_player_tally_skill(player, LF_SKILL_LONG_BLADE, 1, random);
-		g_assert_cmpint(lf_entity_get_skill(entity, LF_SKILL_LONG_BLADE), ==, before);
 	}
 	/* uses are clamped (DFU 20000 cap, never negative) */
 	lf_player_tally_skill(player, LF_SKILL_RUNNING, -50, random);
 	g_assert_cmpint(lf_player_get_skill_uses(player, LF_SKILL_RUNNING), ==, 0);
 
 	/* --- level-ups follow lf_formulas_player_level() --- */
-	if (lf_formulas_player_level(10, 40) > 1) {
+	g_assert_cmpint(lf_formulas_player_level(10, 40), >, 1);
+	{
 		gint start_level;
 
 		start_level = lf_entity_get_level(entity);
@@ -1048,10 +1042,6 @@ test_player_quick_and_levels(void)
 		g_assert_cmpuint(count_nick(&log, "level-up"), ==,
 		                 (guint)(lf_entity_get_level(entity) - start_level));
 		g_assert_cmpint(lf_hook_event_get_int(log.last, "level", 0), ==, lf_entity_get_level(entity));
-	} else {
-		g_test_message("player level formula not landed yet (M3 unit U3.2)");
-		g_assert_false(lf_player_tally_skill(player, LF_SKILL_MEDICAL, 0, random));
-		g_assert_cmpuint(count_nick(&log, "level-up"), ==, 0);
 	}
 	hook_log_clear(&log);
 
@@ -1635,15 +1625,12 @@ test_ai_approach_and_attack(void)
 	/* it barked on noticing the player */
 	g_assert_cmpuint(log.sounds, >=, 1);
 
-	/* --- the attack: with a working random stream it attacks by itself --- */
-	if (random_works()) {
-		for (i = 0; i < 10 * 60 && log.attacks == 0; i++)
-			lf_entity_manager_update(a.manager, 1.0f / 60.0f);
-		g_assert_cmpuint(log.attacks, >=, 1);
-		g_assert_cmpint(log.last_clip, ==, 117);
-	} else {
-		g_test_message("random stream not landed yet (M3 unit U3.2): forcing the swing");
-	}
+	/* --- the attack: the rat attacks by itself on its Speed roll --- */
+	g_assert_true(random_works());
+	for (i = 0; i < 10 * 60 && log.attacks == 0; i++)
+		lf_entity_manager_update(a.manager, 1.0f / 60.0f);
+	g_assert_cmpuint(log.attacks, >=, 1);
+	g_assert_cmpint(log.last_clip, ==, 117);
 
 	/* a swing at melee range reaches its hit frame and the formulas */
 	log.attacks = 0;

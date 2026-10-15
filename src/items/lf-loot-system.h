@@ -153,7 +153,9 @@ lf_loot_system_add(
  *
  * Creates its corpse container at its position with its load id, rolls
  * its loot (lf_loot_generator_generate_for_enemy()), moves its inventory
- * in, and sets lf_enemy_set_corpse().
+ * in, and sets lf_enemy_set_corpse().  An enemy that already has a
+ * corpse returns it; a corpse restored from a previous visit or a save
+ * (same load id) is linked to @enemy and returned instead of a new one.
  *
  * Returns: (transfer none): the corpse container
  */

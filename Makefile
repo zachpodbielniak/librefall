@@ -125,7 +125,9 @@ test-arena2: lib $(OUTDIR)/tests/arena2/test-arena2-data
 # new game; the run passes when the script calls lf.test.quit(0) and
 # fails on any other exit status (a failed lf.test.assert, a script
 # error, or running out of frames).  User configuration and mods are
-# skipped so runs are reproducible.  See tests/play/README.org.
+# skipped so runs are reproducible; saves go to a temporary directory
+# (--saves-dir) that is removed afterwards, never the user's saves.  See
+# tests/play/README.org.
 PLAY_SCRIPTS := $(sort $(wildcard tests/play/*.lua))
 PLAY_FRAMES ?= 216000
 PLAY_FLAGS ?= --no-window --no-yaml-config --no-c-config --no-mods \
@@ -134,14 +136,16 @@ PLAY_FLAGS ?= --no-window --no-yaml-config --no-c-config --no-mods \
 test-play: bin
 	@pass=0; fail=0; failed=""; \
 	if [ -z "$(PLAY_SCRIPTS)" ]; then echo "No tests/play/*.lua scripts."; fi; \
+	saves=$$(mktemp -d); \
 	for t in $(PLAY_SCRIPTS); do \
 		echo "  PLAY    $$t"; \
-		if $(BIN) $(PLAY_FLAGS) --script $$t; then \
+		if $(BIN) $(PLAY_FLAGS) --saves-dir $$saves --script $$t; then \
 			pass=$$((pass + 1)); \
 		else \
 			fail=$$((fail + 1)); failed="$$failed $$t"; \
 		fi; \
 	done; \
+	rm -rf "$$saves"; \
 	echo ""; \
 	echo "Play scripts passed: $$pass, failed: $$fail"; \
 	if [ $$fail -ne 0 ]; then echo "Failed:$$failed"; exit 1; fi

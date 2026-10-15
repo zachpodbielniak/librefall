@@ -14,10 +14,8 @@
  * The central check is the round trip: save A, change everything, load
  * A, save B; then A and B must hold the same state, section by section
  * (only what a session cannot rewind, its tick and wall clock, may
- * differ).  Subsystems that are still contract stubs (entities, loot,
- * the player entity before U3.3/U3.4 merge) save empty dictionaries,
- * which round-trip as well; once they are real the same comparison
- * covers them.
+ * differ).  The comparison covers every subsystem: entities, loot, the
+ * player entity, doors and actions, time and the world.
  */
 
 #include <librefall.h>
@@ -1502,10 +1500,7 @@ test_dead_player(
 	player = lf_session_get_player(f->session);
 	lf_player_set_god_mode(player, FALSE);
 	lf_entity_die(LF_ENTITY(player), NULL);
-	if (!lf_session_is_player_dead(f->session)) {
-		g_test_skip("lf_entity_die() is still a contract stub (U3.3)");
-		return;
-	}
+	g_assert_true(lf_session_is_player_dead(f->session));
 	g_assert_false(lf_save_game_quicksave(f->save, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_FAILED);
 }

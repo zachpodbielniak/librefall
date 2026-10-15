@@ -30,53 +30,16 @@
 /* starting gold (DFU ItemHelper.AssignStartingGear) */
 #define LF_PLAYER_STARTING_GOLD (100)
 
-/* template indices of the starting gear (DFU ItemEnums: MensClothing,
- * MiscItems, Weapons values are FALL.EXE template indices) */
-#define LF_PLAYER_TEMPLATE_SHORT_SHIRT  (165)
-#define LF_PLAYER_TEMPLATE_CASUAL_PANTS (151)
-#define LF_PLAYER_TEMPLATE_SPELLBOOK    (132)
-#define LF_PLAYER_TEMPLATE_TANTO        (114)
-#define LF_PLAYER_TEMPLATE_STAFF        (115)
-#define LF_PLAYER_TEMPLATE_SHORTSWORD   (116)
-#define LF_PLAYER_TEMPLATE_BROADSWORD   (118)
-#define LF_PLAYER_TEMPLATE_SABER        (119)
-#define LF_PLAYER_TEMPLATE_LONGSWORD    (120)
-#define LF_PLAYER_TEMPLATE_MACE         (124)
-#define LF_PLAYER_TEMPLATE_WARHAMMER    (126)
-#define LF_PLAYER_TEMPLATE_BATTLE_AXE   (127)
-#define LF_PLAYER_TEMPLATE_LONG_BOW     (130)
-#define LF_PLAYER_TEMPLATE_ARROW        (131)
-
-/* DFU WeaponMaterialTypes */
-#define LF_PLAYER_MATERIAL_IRON  (0)
-#define LF_PLAYER_MATERIAL_STEEL (1)
-
-/* the archer's extra arrows */
-#define LF_PLAYER_ARCHER_ARROWS (24)
-
 /*
  * Class identifiers in classic class order (DFU ClassCareers), used to
- * find the starting weapon of a career by its name; any other name is a
- * custom class.
+ * give the item builder the class number of a career by its name; any
+ * other name is a custom class.
  */
 static const gchar * const class_ids[18] = {
 	"Mage", "Spellsword", "Battlemage", "Sorcerer", "Healer", "Nightblade",
 	"Bard", "Burglar", "Rogue", "Acrobat", "Thief", "Assassin", "Monk",
 	"Archer", "Ranger", "Barbarian", "Warrior", "Knight"
 };
-
-/* DFU StartingWeaponTypesByClass / StartingWeaponMaterialsByClass */
-static const gint class_weapons[18] = {
-	LF_PLAYER_TEMPLATE_SHORTSWORD, LF_PLAYER_TEMPLATE_SABER, LF_PLAYER_TEMPLATE_SABER,
-	LF_PLAYER_TEMPLATE_SHORTSWORD, LF_PLAYER_TEMPLATE_MACE, LF_PLAYER_TEMPLATE_SHORTSWORD,
-	LF_PLAYER_TEMPLATE_SHORTSWORD, LF_PLAYER_TEMPLATE_TANTO, LF_PLAYER_TEMPLATE_SABER,
-	LF_PLAYER_TEMPLATE_SHORTSWORD, LF_PLAYER_TEMPLATE_SHORTSWORD, LF_PLAYER_TEMPLATE_LONGSWORD,
-	LF_PLAYER_TEMPLATE_STAFF, LF_PLAYER_TEMPLATE_LONG_BOW, LF_PLAYER_TEMPLATE_BATTLE_AXE,
-	LF_PLAYER_TEMPLATE_WARHAMMER, LF_PLAYER_TEMPLATE_BROADSWORD, LF_PLAYER_TEMPLATE_LONGSWORD
-};
-static const gint class_materials[18] = { 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0 };
-
-#define LF_PLAYER_ARCHER_CLASS (13)
 
 struct _LfPlayer {
 	LfEntity  parent_instance;
@@ -205,84 +168,6 @@ class_index_of(LfCareer *career)
 }
 
 /*
- * add_template_item:
- * Adds one item of template @template_index (weapons with @material)
- * and returns it (borrowed from the inventory), or NULL when the table
- * or the item unit cannot make it (logged at debug level: missing
- * FALL.EXE data only costs the starting gear).
- */
-static LfItem *
-add_template_item(
-	LfPlayer            *self,
-	LfItemTemplateTable *templates,
-	gint                 template_index,
-	gint                 material,
-	gint                 stack
-){
-	g_autoptr(GError) error = NULL;
-	g_autoptr(LfItem) item = NULL;
-	LfItemGroup group;
-	gint group_index;
-
-	group = lf_item_template_table_get_group(templates, template_index, &group_index);
-	if (group == LF_ITEM_GROUP_NONE) {
-		g_debug("player: starting item template %d is unknown", template_index);
-		return NULL;
-	}
-	if (group == LF_ITEM_GROUP_WEAPONS)
-		item = lf_item_new_weapon(templates, group_index, material, &error);
-	else
-		item = lf_item_new(templates, group, group_index, &error);
-	if (item == NULL) {
-		g_debug("player: no starting item %d: %s", template_index,
-		        error != NULL ? error->message : "unknown");
-		return NULL;
-	}
-	if (stack > 1)
-		lf_item_set_stack_count(item, stack);
-	lf_item_collection_add(lf_entity_get_items(LF_ENTITY(self)), item);
-	return lf_item_collection_contains(lf_entity_get_items(LF_ENTITY(self)), item) ? item : NULL;
-}
-
-/*
- * assign_starting_gear:
- * DFU ItemHelper.AssignStartingGear without the gender, race and torch
- * options: a spellbook, a shirt and pants (worn), the class's weapon
- * (the archer also a steel battle axe and arrows; custom classes an iron
- * longsword) and 100 gold.
- */
-static void
-assign_starting_gear(
-	LfPlayer            *self,
-	LfItemTemplateTable *templates
-){
-	LfEquipTable *equipment;
-	LfItem *item;
-	gint index;
-
-	equipment = lf_entity_get_equipment(LF_ENTITY(self));
-	add_template_item(self, templates, LF_PLAYER_TEMPLATE_SPELLBOOK, -1, 1);
-	item = add_template_item(self, templates, LF_PLAYER_TEMPLATE_SHORT_SHIRT, -1, 1);
-	if (item != NULL)
-		lf_equip_table_equip(equipment, item, NULL);
-	item = add_template_item(self, templates, LF_PLAYER_TEMPLATE_CASUAL_PANTS, -1, 1);
-	if (item != NULL)
-		lf_equip_table_equip(equipment, item, NULL);
-
-	index = class_index_of(lf_entity_get_career(LF_ENTITY(self)));
-	if (index < 0) {
-		add_template_item(self, templates, LF_PLAYER_TEMPLATE_LONGSWORD, LF_PLAYER_MATERIAL_IRON, 1);
-		return;
-	}
-	add_template_item(self, templates, class_weapons[index], class_materials[index], 1);
-	if (index == LF_PLAYER_ARCHER_CLASS) {
-		add_template_item(self, templates, LF_PLAYER_TEMPLATE_BATTLE_AXE, LF_PLAYER_MATERIAL_STEEL, 1);
-		add_template_item(self, templates, LF_PLAYER_TEMPLATE_ARROW, LF_PLAYER_MATERIAL_IRON,
-		                  LF_PLAYER_ARCHER_ARROWS);
-	}
-}
-
-/*
  * lf_player_new_quick:
  * The career's attributes and skills with SkillsRollout's 0..3 roll on
  * every primary, major and minor skill, rolled maximum health, starting
@@ -335,10 +220,23 @@ lf_player_new_quick(
 	lf_entity_set_max_health(entity, health);
 	lf_entity_set_health(entity, health);
 
-	/* --- gear and gold --- */
-	lf_entity_set_gold(entity, LF_PLAYER_STARTING_GOLD);
-	if (templates != NULL)
-		assign_starting_gear(self, templates);
+	/*
+	 * --- gear and gold ---
+	 * DFU ItemHelper.AssignStartingGear through the item builder (it adds
+	 * the 100 gold); the quick start hands the player the weapon ready
+	 * to swing.  Without FALL.EXE templates only the gold is given.
+	 */
+	if (templates != NULL) {
+		g_autoptr(GError) gear_error = NULL;
+
+		if (!lf_item_builder_assign_starting_gear(templates, entity, class_index_of(career), TRUE,
+		                                          random, &gear_error)) {
+			g_debug("player: no starting gear: %s", gear_error->message);
+			lf_entity_set_gold(entity, LF_PLAYER_STARTING_GOLD);
+		}
+	} else {
+		lf_entity_set_gold(entity, LF_PLAYER_STARTING_GOLD);
+	}
 
 	self->starting_level_up_sum = lf_player_get_level_up_skill_sum(self);
 	return self;

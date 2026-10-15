@@ -511,7 +511,21 @@ lf_loot_system_add_corpse(
 	if (lf_enemy_get_corpse(enemy) != NULL)
 		return lf_enemy_get_corpse(enemy);
 
+	/*
+	 * A corpse restored from a previous visit or a save does not store
+	 * its link to the enemy: the enemy's own load id finds it again.
+	 */
 	entity = LF_ENTITY(enemy);
+	{
+		LfContainer *existing;
+
+		existing = lf_loot_system_find(self, lf_entity_get_load_id(entity));
+		if (existing != NULL && lf_container_get_kind(existing) == LF_CONTAINER_KIND_CORPSE) {
+			lf_container_set_entity(existing, entity);
+			lf_enemy_set_corpse(enemy, existing);
+			return existing;
+		}
+	}
 	lf_entity_get_position(entity, position);
 	corpse = lf_container_new(LF_CONTAINER_KIND_CORPSE, lf_entity_get_load_id(entity), position);
 	lf_container_set_name(corpse, lf_entity_get_name(entity));
