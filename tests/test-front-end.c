@@ -1027,6 +1027,86 @@ test_script_api(
 	g_assert_null(lf_game_get_front_end(game));
 }
 
+/*
+ * lf.chargen with a front end at character creation: begin() takes the
+ * front end's own creation (its windows follow the script's steps),
+ * random() finishes it, the front end starts the game, start() reports
+ * the start without beginning a second game.
+ */
+static const gchar script_chargen[] =
+	"function run(ev)\n"
+	"  at_race = lf.chargen.begin() == 'race'\n"
+	"  to_gender = lf.chargen.race('breton') == 'gender'\n"
+	"  early_start = not pcall(lf.chargen.start)\n"
+	"  name = lf.chargen.random()\n"
+	"  in_game = lf.frontend.stage() == 'game'\n"
+	"  started = lf.chargen.start() == true\n"
+	"end\n"
+	"lf.on('shutdown', 'run')\n";
+
+static void
+test_script_chargen(
+	Fe            *t,
+	gconstpointer  data
+){
+	static const gchar *const flags[] = {
+		"at_race", "to_gender", "early_start", "in_game", "started"
+	};
+	g_autoptr(LfGame) game = NULL;
+	g_autoptr(LfModHost) host = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfHookEvent) shutdown = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *owner = NULL;
+	LfChargen *chargen;
+	guint i;
+
+	(void)data;
+	if (!lrg_scripting_manager_is_available(lrg_scripting_manager_get_default(),
+	                                        LRG_SCRIPT_LANGUAGE_LUA)) {
+		g_test_skip("the lua scripting backend is not built into libregnum");
+		return;
+	}
+	to_title(t);
+	g_assert_true(lf_front_end_new_game(t->front_end, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_front_end_get_stage(t->front_end), ==, LF_FRONT_END_STAGE_CHARGEN);
+	chargen = lf_front_end_get_chargen(t->front_end);
+	g_assert_nonnull(chargen);
+	g_assert_nonnull(lf_ui_manager_get_frame(t->ui, LF_UI_CHARGEN_WINDOW_NAME));
+	game = lf_game_new_for_session(t->world.config, t->world.hooks, t->session, "test");
+	lf_game_set_front_end(game, t->front_end);
+
+	path = g_build_filename(t->world.root, "chargen.lua", NULL);
+	g_assert_true(g_file_set_contents(path, script_chargen, -1, &error));
+	g_assert_no_error(error);
+	host = lf_mod_host_new(t->world.config, t->world.hooks, NULL);
+	lf_mod_host_set_session(host, t->session);
+	lf_mod_host_set_game(host, game);
+	owner = lf_mod_host_load_script_file(host, path, &error);
+	g_assert_no_error(error);
+
+	/* the front end's creation follows the script */
+	g_object_ref(chargen);
+	shutdown = lf_hook_event_new(LF_HOOK_SHUTDOWN);
+	lf_hook_bus_emit(t->world.hooks, shutdown);
+	for (i = 0; i < G_N_ELEMENTS(flags); i++)
+		if (!lua_boolean(host, owner, flags[i]))
+			g_error("lf.chargen with the front end: check %s failed", flags[i]);
+	g_assert_cmpint(lf_chargen_get_step(chargen), ==, LF_CHARGEN_STEP_DONE);
+	g_object_unref(chargen);
+
+	/* one game, started by the front end with the script's character */
+	g_assert_cmpint(lf_front_end_get_stage(t->front_end), ==, LF_FRONT_END_STAGE_GAME);
+	g_assert_cmpuint(t->started, ==, 1);
+	g_assert_nonnull(lf_session_get_player(t->session));
+	g_assert_null(lf_ui_manager_get_frame(t->ui, LF_UI_CHARGEN_WINDOW_NAME));
+
+	lf_mod_host_set_game(host, NULL);
+	g_clear_object(&host);
+	lf_game_set_front_end(game, NULL);
+}
+
 gint
 main(
 	gint    argc,
@@ -1051,6 +1131,7 @@ main(
 	ADD("/front-end/options/capture-consumes", test_options_capture_consumes);
 	ADD("/front-end/options/pause-menu", test_pause_options);
 	ADD("/front-end/script/lf-frontend", test_script_api);
+	ADD("/front-end/script/lf-chargen", test_script_chargen);
 #undef ADD
 
 	return g_test_run();

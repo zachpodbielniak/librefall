@@ -84,7 +84,7 @@ The session does not step while the front end is active: the window only polls i
 
 * Script API: lf.frontend
 
-=src/scripting/lf-script-api-frontend.c=; the functions need the running =LfGame= with a front end, so headless runs raise from every call ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+=src/scripting/lf-script-api-frontend.c=; the functions need the running =LfGame= with a front end, so headless runs raise from every call ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  A =--script= of a windowed run whose front end opens on the intro, the title or creation loads with the front end, before the window runs (=load_script()= in =src/main.c=), and advances from =draw-hud= (=front-end= true while the front end is drawn); =lf.chargen.begin()= at the =chargen= stage drives the front end's own =LfChargen=, so the creation windows follow the script and accepting starts the game.  =tests/window/m4-front-end.lua= uses this to photograph the intro, the title, the options window and every creation window.
 
 | Function | Returns | Does |
 |----------+---------+------|

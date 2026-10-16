@@ -1308,6 +1308,30 @@ take_screenshot(LfGame *game)
 	          lrg_screenshot_get_height(shot));
 }
 
+/*
+ * emit_draw_hud:
+ * The draw-hud hook of one drawn frame ("width", "height", and
+ * "front-end": TRUE while the intro, title or character creation is
+ * shown instead of the world).  Skipped without handlers.
+ */
+static void
+emit_draw_hud(
+	LfGame   *game,
+	gint      width,
+	gint      height,
+	gboolean  front_end
+){
+	g_autoptr(LfHookEvent) hud = NULL;
+
+	if (game->hooks == NULL || lf_hook_bus_get_handler_count(game->hooks, LF_HOOK_DRAW_HUD) == 0)
+		return;
+	hud = lf_hook_event_new(LF_HOOK_DRAW_HUD);
+	lf_hook_event_set_int(hud, "width", width);
+	lf_hook_event_set_int(hud, "height", height);
+	lf_hook_event_set_boolean(hud, "front-end", front_end);
+	lf_hook_bus_emit(game->hooks, hud);
+}
+
 static void
 lf_game_window_draw_ui(LrgGame3DTemplate *template)
 {
@@ -1319,13 +1343,16 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	lrg_game_template_get_window_size(LRG_GAME_TEMPLATE(template), &width, &height);
 
 	/* M4: the front end draws its own screen (videos, title art) under
-	 * the UI frames (menus, creation windows) */
+	 * the UI frames (menus, creation windows); draw-hud still fires
+	 * once per drawn frame, marked "front-end", so a script loaded with
+	 * the front end (a window test) advances while no world is shown */
 	if (lf_game_front_end_active(self->game)) {
 		lf_front_end_state_draw_ui(self->game, width, height);
 		if (self->game->ui != NULL) {
 			lf_ui_manager_layout(self->game->ui, width, height);
 			lf_ui_manager_draw(self->game->ui, width, height);
 		}
+		emit_draw_hud(self->game, width, height, TRUE);
 		if (self->game->screenshot_path != NULL)
 			take_screenshot(self->game);
 		return;
@@ -1351,14 +1378,7 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 		lf_ui_manager_draw(self->game->ui, width, height);
 	}
 
-	if (lf_hook_bus_get_handler_count(self->game->hooks, LF_HOOK_DRAW_HUD) > 0) {
-		g_autoptr(LfHookEvent) hud = NULL;
-
-		hud = lf_hook_event_new(LF_HOOK_DRAW_HUD);
-		lf_hook_event_set_int(hud, "width", width);
-		lf_hook_event_set_int(hud, "height", height);
-		lf_hook_bus_emit(self->game->hooks, hud);
-	}
+	emit_draw_hud(self->game, width, height, FALSE);
 
 	/* last: the capture holds everything this frame drew */
 	if (self->game->screenshot_path != NULL)

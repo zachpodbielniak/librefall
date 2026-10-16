@@ -126,7 +126,8 @@ static GOptionEntry entries[] = {
 	{ "start-cell", 0, 0, G_OPTION_ARG_STRING, &opt_start_cell,
 	  "New game start world map pixel (start.cell-x, start.cell-y)", "X,Y" },
 	{ "script", 0, 0, G_OPTION_ARG_FILENAME, &opt_script,
-	  "Run this script (.lua, .py, .js, .c) after world-ready; see tests/play/README.org", "FILE" },
+	  "Run this script (.lua, .py, .js, .c) after world-ready, or with the windowed "
+	  "front end; see tests/play/README.org", "FILE" },
 	{ "frames", 0, 0, G_OPTION_ARG_INT, &opt_frames,
 	  "With --no-window: simulation frames to run (with --script, 0 runs until lf.test.quit)", "N" },
 	{ "seed", 0, 0, G_OPTION_ARG_INT64, &opt_seed,
@@ -1103,7 +1104,12 @@ print_session_stats(LfSession *session)
  * ScriptLoad:
  * --script is loaded by a late world-ready handler, so the file's top
  * level runs once the world exists and after every mod saw world-ready,
- * windowed or headless alike.
+ * windowed or headless alike.  The one exception is a windowed run that
+ * opens on the front end (intro, title or character creation, M4): the
+ * world does not exist until the player starts a game, so the script
+ * loads with the front end, before the window runs (load_script()), and
+ * drives it through lf.frontend and lf.chargen; it can still wait for
+ * world-ready with lf.on().
  */
 typedef struct {
 	LfConfig   *config;
@@ -1115,19 +1121,23 @@ typedef struct {
 	gboolean    failed;
 } ScriptLoad;
 
-static gboolean
-load_script_on_ready(
-	LfHookEvent *event,
-	gpointer     user_data
+/*
+ * load_script:
+ * Loads --script once into the mod host (created here under --no-mods),
+ * handing it the session and, windowed, the game (lf.ui, lf.frontend,
+ * lf.test.screenshot).  A script that does not load asks the session to
+ * quit with LF_EXIT_SCRIPT and sets @load->failed.
+ */
+static void
+load_script(
+	ScriptLoad *load,
+	LfGame     *game
 ){
-	ScriptLoad *load;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *owner = NULL;
-	GObject *game;
 
-	load = (ScriptLoad *)user_data;
 	if (load->loaded || load->failed)
-		return FALSE;
+		return;
 
 	/*
 	 * a host created here (--no-mods) missed this world-ready, and so do
@@ -1137,20 +1147,32 @@ load_script_on_ready(
 	if (*load->mods == NULL)
 		*load->mods = lf_mod_host_new(load->config, load->hooks, load->vfs);
 	lf_mod_host_set_session(*load->mods, load->session);
-	/* windowed: the game too (lf.ui, lf.test.screenshot); headless has none */
-	game = lf_hook_event_get_object(event, "game");
-	if (game != NULL && LF_IS_GAME(game))
-		lf_mod_host_set_game(*load->mods, (LfGame *)game);
+	if (game != NULL)
+		lf_mod_host_set_game(*load->mods, game);
 	owner = lf_mod_host_load_script_file(*load->mods, opt_script, &error);
 	if (owner == NULL) {
 		g_printerr("librefall: --script %s: %s\n", opt_script, error->message);
 		load->failed = TRUE;
 		/* windowed: stop the game loop; headless checks the flag */
 		lf_session_request_quit(load->session, LF_EXIT_SCRIPT);
-		return FALSE;
+		return;
 	}
 	g_debug("--script %s loaded as %s", opt_script, owner);
 	load->loaded = TRUE;
+}
+
+/* the late world-ready handler: load_script() with the event's game */
+static gboolean
+load_script_on_ready(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	GObject *game;
+
+	/* windowed: the game too; headless has none */
+	game = lf_hook_event_get_object(event, "game");
+	load_script((ScriptLoad *)user_data,
+	            game != NULL && LF_IS_GAME(game) ? (LfGame *)game : NULL);
 	return FALSE;
 }
 
@@ -1225,7 +1247,9 @@ print_saves(LfConfig *config)
  * - --no-window: world-ready fires at once with "title" and "session",
  *   then --frames simulation frames run headless.
  *
- * --script loads at world-ready (load_script_on_ready()).  The exit
+ * --script loads at world-ready (load_script_on_ready()), or, windowed
+ * with a front end that opens on the intro, the title or character
+ * creation, before the window runs (load_script()).  The exit
  * status is the script's lf.test.quit(N) when something requested a
  * quit, else LF_EXIT_TIMEOUT for a headless script run and LF_EXIT_OK
  * otherwise.  @mods may point at NULL (--no-mods).
@@ -1301,6 +1325,15 @@ run_new_game(
 		game = lf_game_new_for_session(config, hooks, session, title);
 		if (front_end != NULL)
 			lf_game_set_front_end(game, front_end);
+		/* a script for a run that opens on the front end loads now */
+		if (opt_script != NULL && front_end != NULL &&
+		    lf_front_end_get_stage(front_end) != LF_FRONT_END_STAGE_GAME) {
+			load_script(&load, game);
+			if (load.failed) {
+				lf_hook_bus_disconnect(hooks, script_handler);
+				return LF_EXIT_SCRIPT;
+			}
+		}
 		if (!lf_game_run(game, &error)) {
 			g_printerr("librefall: %s\n", error->message);
 			exit_code = LF_EXIT_GAME;

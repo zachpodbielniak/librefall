@@ -19,7 +19,7 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =post-update=         | broadcast  | end of each frame's simulation (a session: each tick) | =delta=                                                     | emitted |
 | =pre-draw=            | broadcast  | before the world is drawn                          | none                                                        | emitted |
 | =post-draw=           | broadcast  | after the world, before the HUD                    | none                                                        | emitted |
-| =draw-hud=            | broadcast  | 2D overlay pass                                    | =width=, =height= (int)                                     | emitted |
+| =draw-hud=            | broadcast  | 2D overlay pass, once per drawn frame (also while the windowed front end shows the intro, title or character creation) | =width=, =height= (int), =front-end= (bool: the front end is drawn instead of the world; HUD overlays skip those frames) | emitted |
 | =location-enter=      | broadcast  | player enters a location's area (viewer: once built; overworld: its map pixel) | =location-name=, =region-name=; on the overworld also =map-x=, =map-y= (ints) | emitted |
 | =location-exit=       | broadcast  | player leaves its map pixel on the overworld (after =map-pixel-changed=) | =location-name=, =region-name=, =map-x=, =map-y=            | emitted (=--overworld=) |
 | =dungeon-enter=       | broadcast  | player enters a dungeon (=LfWorld=, =--dungeon=)   | =location-name=, =region-name=, =map-x=, =map-y= (=LfWorld=) | emitted (=LfWorld=: M2) |

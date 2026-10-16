@@ -263,11 +263,11 @@ The player's progression and resting on the session the API knows (=world-ready=
 
 ** lf.chargen (=src/scripting/lf-script-api-chargen.c=, M4)
 
-Character creation without windows, under the same rules (=LfChargen=, see [[file:../ui/chargen.org][ui/chargen.org]]).  =begin()= makes a creation for the script's session (learnt from =world-ready= or the mod host) and keeps it on the API; the step functions return the nick of the step they lead to (=LfChargenStep=: =race=, =gender=, =class-method=, ..., =summary=, =done=).  Refused choices (a wrong step, a value out of range, points left) raise with the =GError= message.
+Character creation without windows, under the same rules (=LfChargen=, see [[file:../ui/chargen.org][ui/chargen.org]]).  =begin()= makes a creation for the script's session (learnt from =world-ready= or the mod host) and keeps it on the API.  In a windowed run whose front end shows character creation (=lf.frontend.stage()= is =chargen=), =begin()= takes the front end's own creation instead: the creation windows follow every step the script makes (=tests/window/m4-front-end.lua= photographs them), =accept()= (or =random()=) starts the game through the front end as the summary's button does, and =start()= then only reports that it did. the step functions return the nick of the step they lead to (=LfChargenStep=: =race=, =gender=, =class-method=, ..., =summary=, =done=).  Refused choices (a wrong step, a value out of range, points left) raise with the =GError= message.
 
 | Function | Arguments | Returns | Notes |
 |----------+-----------+---------+-------|
-| =begin()= | none | ="race"= | a new creation; its data loaded (raises without classes) |
+| =begin()= | none | step nick (="race"= for a new creation) | a new creation, its data loaded (raises without classes); or the front end's creation at its current step |
 | =step()= | none | step nick | |
 | =race(nick)= | =LfRace= nick (=breton= .. =argonian=) | step | |
 | =gender(nick)= | =male=, =female= | step | |
@@ -288,11 +288,11 @@ Character creation without windows, under the same rules (=LfChargen=, see [[fil
 | =reflexes(nick)= | =very-high= .. =very-low= | step | |
 | =next()=, =accept()=, =back()= | none | step | =accept()= emits =finished= |
 | =random()= | none | the name | =start.skip-chargen='s random character (begins a creation when none was begun) |
-| =start()= | none | =true= | =lf_new_game_start()= with the finished character (=character-created=) |
+| =start()= | none | =true= | =lf_new_game_start()= with the finished character (=character-created=); for the front end's creation =true= when accepting started the game, else raises with the front end's message |
 
 ** lf.frontend (=src/scripting/lf-script-api-frontend.c=, M4)
 
-The windowed front end ([[file:../game/front-end.org][game/front-end.org]]): the =LfFrontEnd= of the running =LfGame= (=lf_game_get_front_end()=).  Runs without one (headless =--no-window=, =--load=, viewers) raise =LF_ERROR_UNSUPPORTED= from every call, so scripts can =pcall()= to find out.  A =--script= file loads at =world-ready=, when the stage is =game= already; mods loaded earlier see the menus.
+The windowed front end ([[file:../game/front-end.org][game/front-end.org]]): the =LfFrontEnd= of the running =LfGame= (=lf_game_get_front_end()=).  Runs without one (headless =--no-window=, =--load=, viewers) raise =LF_ERROR_UNSUPPORTED= from every call, so scripts can =pcall()= to find out.  A =--script= file normally loads at =world-ready=, when the stage is =game= already; a windowed run that opens on the front end (no =--new-game=, or =--new-game= without the quick start: creation) loads it with the front end instead, before the window runs, so the script sees the intro, the title and the creation windows.  Such a script advances from =draw-hud=, which fires once per drawn frame with =front-end= true while no world is shown, and may wait for the game with =lf.on("world-ready", ...)=.  Mods loaded at startup see the menus too.
 
 | Function | Arguments | Returns | Notes |
 |----------+-----------+---------+-------|
@@ -304,7 +304,7 @@ The windowed front end ([[file:../game/front-end.org][game/front-end.org]]): the
 
 ** Script files: lf_mod_host_load_script_file()
 
-=librefall --script FILE= loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.
+=librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.
 
 * Hook handlers
 

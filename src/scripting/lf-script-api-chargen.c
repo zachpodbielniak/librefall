@@ -8,7 +8,11 @@
  * table lf.chargen and as the flat names lf_chargen_*.  begin() makes a
  * headless LfChargen for the API's session (held on the LfScriptApi);
  * the other functions call its step functions, so scripts follow the
- * same rules as the windows:
+ * same rules as the windows.  In a windowed run whose front end shows
+ * character creation, begin() takes the front end's own LfChargen
+ * instead: the creation windows follow every step a script makes (a
+ * window test photographs them), and accepting the summary starts the
+ * game through the front end, as the window's button does:
  *
  *   begin() -> step                     a new creation (data loaded)
  *   step() -> nick                      "race", "gender", ..., "done"
@@ -34,7 +38,9 @@
  *   reflexes(nick)                      "very-high" .. "very-low"
  *   next() / accept() / back()          the step buttons
  *   random() -> name                    start.skip-chargen's character
- *   start() -> true                     lf_new_game_start() with it
+ *   start() -> true                     lf_new_game_start() with it; for
+ *                                       the front end's creation, true
+ *                                       once accepting started the game
  *
  * Refused choices raise script errors with the GError message (pcall()
  * sees them).  Functions other than begin() need a creation begun.
@@ -48,6 +54,8 @@
 
 /* where the creation hangs on the LfScriptApi */
 #define CHARGEN_KEY "lf-script-chargen"
+/* set (to the front end, weakly) when begin() took the front end's creation */
+#define CHARGEN_FRONT_END_KEY "lf-script-chargen-front-end"
 
 /* the creation begin() made, or an error */
 static LfChargen *
@@ -133,18 +141,33 @@ host_chargen_begin(
 	GError       **error
 ){
 	g_autoptr(LfChargen) chargen = NULL;
+	LfScriptApi *api;
+	LfFrontEnd *front_end;
 	LfSession *session;
 
 	(void)scripting;
 	(void)args;
 	if (!lf_script_check_arity("lf.chargen.begin", n_args, 0, 0, error))
 		return FALSE;
-	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.chargen.begin", error);
+	api = LF_SCRIPT_API(user_data);
+	session = lf_script_api_require_session(api, "lf.chargen.begin", error);
 	if (session == NULL)
 		return FALSE;
-	chargen = lf_chargen_new(session);
-	if (!lf_chargen_load_data(chargen, error))
-		return FALSE;
+
+	/* --- a front end showing its creation windows: drive that one --- */
+	front_end = api->game != NULL ? lf_game_get_front_end(api->game) : NULL;
+	if (front_end != NULL &&
+	    lf_front_end_get_stage(front_end) == LF_FRONT_END_STAGE_CHARGEN &&
+	    lf_front_end_get_chargen(front_end) != NULL) {
+		chargen = (LfChargen *)g_object_ref(lf_front_end_get_chargen(front_end));
+		g_object_set_data(G_OBJECT(user_data), CHARGEN_FRONT_END_KEY, front_end);
+	} else {
+		/* --- otherwise a creation of the script's own --- */
+		chargen = lf_chargen_new(session);
+		if (!lf_chargen_load_data(chargen, error))
+			return FALSE;
+		g_object_set_data(G_OBJECT(user_data), CHARGEN_FRONT_END_KEY, NULL);
+	}
 	g_object_set_data_full(G_OBJECT(user_data), CHARGEN_KEY, g_object_ref(chargen),
 	                       g_object_unref);
 	return_step(return_value, chargen);
@@ -814,6 +837,8 @@ host_chargen_start(
 	GError       **error
 ){
 	g_autoptr(LfNewGameOptions) options = NULL;
+	LfScriptApi *api;
+	LfFrontEnd *front_end;
 	LfChargen *chargen;
 	LfSession *session;
 
@@ -828,6 +853,33 @@ host_chargen_start(
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "lf.chargen.start: the character is not finished (accept() or random())");
 		return FALSE;
+	}
+
+	/*
+	 * the front end's creation: LfChargen::finished already started the
+	 * game through the front end (a second start would begin another);
+	 * the front end's own failure message explains a game that did not
+	 */
+	api = LF_SCRIPT_API(user_data);
+	front_end = (LfFrontEnd *)g_object_get_data(G_OBJECT(user_data), CHARGEN_FRONT_END_KEY);
+	if (front_end != NULL) {
+		const gchar *message;
+
+		/* the pointer is only compared until the game shows it is alive */
+		if (api->game == NULL || lf_game_get_front_end(api->game) != front_end) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+			            "lf.chargen.start: the front end of this creation is gone");
+			return FALSE;
+		}
+		if (lf_front_end_get_stage(front_end) != LF_FRONT_END_STAGE_GAME) {
+			message = lf_front_end_get_message(front_end);
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+			            "lf.chargen.start: the front end did not start the game%s%s",
+			            message != NULL ? ": " : "", message != NULL ? message : "");
+			return FALSE;
+		}
+		lf_script_return_boolean(return_value, TRUE);
+		return TRUE;
 	}
 	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.chargen.start", error);
 	if (session == NULL)

@@ -134,8 +134,10 @@ hud_draw(
 	g_autoptr(GrlColor) text = NULL;
 	g_autofree gchar *line = NULL;
 
-	(void)event;
 	game = (LfGame *)user_data;
+	/* the intro, title and creation screens carry no world to describe */
+	if (lf_hook_event_get_boolean(event, "front-end", FALSE))
+		return FALSE;
 
 	text = grl_color_new(230, 220, 180, 255);
 	line = g_strdup_printf("%s  |  %s  |  %u flats",

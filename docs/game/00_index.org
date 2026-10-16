@@ -79,4 +79,4 @@ Drawing: =pre-draw=, the overworld outside or the uploaded inside scene, the fea
 7. overworld only: =lf_overworld_update()= at the player's feet (the free camera's eye in free mode): clock and =time-of-day=, =map-pixel-changed= / =location-exit= / =location-enter=, unloads, up to the load budget of loads, scene animation, floating origin; a shift moves the rig (=lf_camera_rig_translate()=) and the flats of the scene
 8. point the camera at the rig's eye and target
 9. animate flats, then =post-update= (=delta=)
-10. draw: =pre-draw=, the overworld (lazy upload, sky dome, terrain, pixel scenes), the scene, =post-draw=, then =draw-hud= (=width=, =height=)
+10. draw: =pre-draw=, the overworld (lazy upload, sky dome, terrain, pixel scenes), the scene, =post-draw=, then =draw-hud= (=width=, =height=, =front-end= false; while the front end is shown its screen and frames are drawn instead, followed by =draw-hud= with =front-end= true)

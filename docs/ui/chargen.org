@@ -16,7 +16,7 @@ Three layers, each usable without the next:
 | the record | =src/ui/windows/chargen/lf-character-document.{h,c}= | no | =LfCharacterDocument=: the finished character; =validate()=, =create_player()= |
 | the windows | =src/ui/windows/chargen/lf-chargen-windows.{h,c}= | presentation | the =ChargenWindow= frame tree over the classic art; clicks and keys call =LfChargen= |
 
-Scripts drive the same flow through =lf.chargen= (below).  The front end (U4.7, [[file:../game/front-end.org][game/front-end.org]]) creates the =LfChargen=, installs the windows and starts the game from =LfChargen::finished=; =start.skip-chargen= uses =lf_chargen_roll_random()=.
+Scripts drive the same flow through =lf.chargen= (below).  The front end (U4.7, [[file:../game/front-end.org][game/front-end.org]]) creates the =LfChargen=, installs the windows and starts the game from =LfChargen::finished=; =start.skip-chargen= uses =lf_chargen_roll_random()=.  A script running with a front end at creation (=lf.chargen.begin()= in a windowed run, see [[file:../mods/scripting-api.org][mods/scripting-api.org]]) drives the front end's own =LfChargen=, so the windows follow its steps and accepting starts the game as the summary's button does.
 
 * The flow: LfChargen
 
