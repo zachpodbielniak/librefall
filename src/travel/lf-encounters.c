@@ -51,7 +51,6 @@ struct _LfEncounters {
 
 	gboolean    enabled;
 	gboolean    started;          /* last_minute is valid */
-	gboolean    prevent;          /* skip the minutes up to now once */
 	guint32     last_minute;      /* classic minutes of the last update */
 	guint       spawn_count;
 
@@ -615,14 +614,14 @@ lf_encounters_prevent_spawns(
 		self->last_minute = lf_world_time_to_classic(clock);
 		self->started = TRUE;
 	}
-	self->prevent = TRUE;
 }
 
 /*
  * lf_encounters_update:
  * PlayerEntity.Update's "catch up time and break if something spawns".
  * The context is read once: the player does not move between the
- * replayed minutes.
+ * replayed minutes.  The table follows the replayed minute's day or
+ * night (DFU asks the clock, which already shows the end of the jump).
  */
 guint
 lf_encounters_update(
@@ -664,11 +663,6 @@ lf_encounters_update(
 		first = now - LF_ENCOUNTERS_MAX_CATCH_UP_MINUTES + 1;
 	self->last_minute = now;
 
-	/* PreventEnemySpawns lasts one update */
-	if (self->prevent) {
-		self->prevent = FALSE;
-		return 0;
-	}
 	if (!self->enabled || lf_session_is_player_dead(session))
 		return 0;
 	if (!lf_encounters_get_context(session, &context))
@@ -680,9 +674,16 @@ lf_encounters_update(
 	        lf_progression_enemy_near(session, LF_REST_ENEMY_RANGE);
 
 	for (minute = first; minute <= now; minute++) {
+		LfEncounterContext at;
+		guint32 time_of_day;
+
 		if (!lf_encounters_roll_spawn(&context, minute, resting, alert, random))
 			continue;
-		if (lf_encounters_spawn(self, session, -1, &error) != NULL)
+		/* the table of the replayed minute's day or night */
+		at = context;
+		time_of_day = minute % MINUTES_PER_DAY;
+		at.is_day = time_of_day >= DAY_START_MINUTE && time_of_day <= DAY_END_MINUTE;
+		if (lf_encounters_spawn(self, session, lf_encounters_choose_table(&at), &error) != NULL)
 			return 1;
 		g_debug("%s", error->message);
 		g_clear_error(&error);

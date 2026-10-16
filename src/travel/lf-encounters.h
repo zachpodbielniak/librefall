@@ -299,8 +299,8 @@ lf_encounters_spawn(
  * Replays every game minute since the previous update (at most
  * %LF_ENCOUNTERS_MAX_CATCH_UP_MINUTES) with lf_encounters_roll_spawn()
  * and stops at the first spawn, as PlayerEntity.Update does.  Nothing
- * happens while disabled, before the world has a space, with the
- * player dead, or in the update after lf_encounters_prevent_spawns().
+ * happens while disabled, before the world has a space or with the
+ * player dead.
  *
  * Returns: the enemies spawned (0 or 1)
  */
@@ -317,7 +317,8 @@ lf_encounters_update(
  * @session: the session
  *
  * PlayerEntity.PreventEnemySpawns: the minutes up to now are skipped
- * (fast travel, a loaded save, a teleport).
+ * (fast travel, a loaded save, a teleport); call it after the clock
+ * moved.
  */
 void
 lf_encounters_prevent_spawns(
