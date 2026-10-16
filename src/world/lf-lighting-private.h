@@ -222,6 +222,26 @@ lf_lighting_get_fog(
 	LfFogSettings *out
 );
 
+/*
+ * lf_lighting_get_window_emission:
+ * @rgb: (out caller-allocates): 3 floats, the colour (times intensity)
+ *   window texels emit in the active space: DFU's day glass by day, the
+ *   night colour while the city lights are on, black inside
+ */
+void
+lf_lighting_get_window_emission(
+	LfLighting *self,
+	gfloat     *rgb
+);
+
+/*
+ * lf_lighting_get_torch_intensity:
+ * The torch's intensity of the last update (outside multiplied by the
+ * exterior exposure); 0 while it is out.
+ */
+gfloat
+lf_lighting_get_torch_intensity(LfLighting *self);
+
 G_END_DECLS
 
 #endif /* LF_LIGHTING_PRIVATE_H */

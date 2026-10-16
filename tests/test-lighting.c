@@ -557,6 +557,15 @@ test_dungeon(
 	g_assert_cmpfloat_with_epsilon(pos[1], feet[1] + LF_CAMERA_RIG_EYE_HEIGHT, EPS);
 	g_assert_cmpfloat(rgb[0], >, 0.0f);
 
+	/* full torch, no window glow underground */
+	{
+		gfloat window[3];
+
+		g_assert_cmpfloat_with_epsilon(lf_lighting_get_torch_intensity(lighting), 1.0f, 1e-4f);
+		lf_lighting_get_window_emission(lighting, window);
+		assert_gray(window, 0.0f);
+	}
+
 	/* DFU's dungeon fog: exponential 0.005 to black */
 	{
 		LfFogSettings fog;
@@ -714,9 +723,28 @@ test_exterior(
 		settle(f->session);
 	}
 
+	/* by day the glass shows DFU's day window colour x 0.5 */
+	{
+		gfloat window[3];
+
+		lf_lighting_get_window_emission(lighting, window);
+		g_assert_cmpfloat_with_epsilon(window[0], 0.349f * 0.5f, 1e-3f);
+		g_assert_cmpfloat_with_epsilon(window[2], 0.698f * 0.5f, 1e-3f);
+	}
+
 	/* midnight: night ambient, the faint moon, the torch, city lights */
 	set_hour(f->session, 0);
 	settle(f->session);
+	{
+		gfloat window[3];
+
+		/* lit windows (night colour x 0.8) and a torch at the exposure */
+		lf_lighting_get_window_emission(lighting, window);
+		g_assert_cmpfloat_with_epsilon(window[0], 0.8f, 1e-3f);
+		g_assert_cmpfloat_with_epsilon(window[1], 0.714f * 0.8f, 1e-3f);
+		g_assert_cmpfloat_with_epsilon(lf_lighting_get_torch_intensity(lighting),
+		                               EXPOSURE, 1e-4f);
+	}
 	lf_lighting_get_ambient(lighting, rgb);
 	assert_gray(rgb, EXTERIOR_NIGHT * EXPOSURE);
 	g_assert_true(lf_lighting_get_sun(lighting, direction, rgb));

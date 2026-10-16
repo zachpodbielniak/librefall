@@ -4,7 +4,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # Numbers from Daggerfall Unity (MIT): the ambient colours of
-# PlayerAmbientLight.cs, the sun of Prefabs/World/SunlightRig.prefab,
+# PlayerAmbientLight.cs, the window emission of MaterialReader.cs, the
+# sun of Prefabs/World/SunlightRig.prefab,
 # the point lights of Prefabs/Scene/DaggerfallLight [Dungeon|Interior|
 # City].prefab (range, intensity) and RDBLayout.AddLight (an RDB light's
 # range is its radius x GlobalScale x 3), the torch of
@@ -16,7 +17,7 @@
 provenance:
   source: "Daggerfall Unity PlayerAmbientLight.cs, SunlightManager.cs, EnablePlayerTorch.cs, RDBLayout.cs, DaggerfallInterior.cs, RMBLayout.cs and the DaggerfallLight, SunlightRig and PlayerAdvanced prefabs"
   license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
-  notes: "numbers only; flame colours, moon and exposure are librefall choices"
+  notes: "numbers only; flame colours, moon, exposure and shading are librefall choices; window colours from MaterialReader.cs"
 data:
   ambient:
     # PlayerAmbientLight colours (linear 0..1)
@@ -32,8 +33,27 @@ data:
     # PlayerAmbientLight.FadeDuration: dungeon ambient changes fade
     fade-seconds: 3.0
   exterior:
-    # librefall: ambient and sun outside are multiplied by this
+    # librefall: ambient, sun and the player's torch outside are
+    # multiplied by this
     exposure: 0.6
+  shading:
+    # librefall: the summed light of a surface rolls off softly towards
+    # this (LrgLightSet light limit; noon stays unchanged, a torch next
+    # to a wall no longer turns it white); 0 turns it off
+    light-limit: 1.5
+    # librefall: the light grid (LrgLightSet) every light is sorted into
+    # so each lights its own surroundings: cell edge (m) and cells per
+    # side around the camera
+    grid-cell: 8.0
+    grid-cells: 128
+  windows:
+    # MaterialReader window emission (index 0xFF of exterior window
+    # textures): Day/NightWindowColor x Day/NightWindowIntensity; night
+    # while the city lights are on, none inside
+    day-color: [0.349, 0.604, 0.698]
+    day-intensity: 0.5
+    night-color: [1.0, 0.714, 0.220]
+    night-intensity: 0.8
   sun:
     # SunlightRig SunLight: colour x intensity, times the daylight scale
     color: [0.99, 1.0, 0.93]

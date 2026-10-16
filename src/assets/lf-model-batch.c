@@ -374,6 +374,21 @@ lf_model_batch_upload(
 			continue;
 		}
 		lrg_static_batch_set_material_texture(self->batch, m, texture);
+
+		/* window glass glows (MaterialReader window emission); the
+		 * lighting sets the colour by day, night and space */
+		if (lf_assets_is_exterior_window(mk->archive, mk->record)) {
+			GrlTexture *emission;
+			g_autoptr(GError) emission_error = NULL;
+
+			emission = lf_assets_get_window_emission(self->assets, mk->archive, mk->record,
+			                                         0, &emission_error);
+			if (emission != NULL)
+				lrg_static_batch_set_material_emission(self->batch, m, emission);
+			else if (emission_error != NULL)
+				g_warning("model batch: window mask TEXTURE.%03u record %u: %s",
+				          mk->archive, mk->record, emission_error->message);
+		}
 	}
 
 	return lrg_static_batch_upload(self->batch, error);

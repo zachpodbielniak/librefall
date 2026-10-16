@@ -92,6 +92,11 @@ typedef struct {
 	gfloat interior_intensity;
 	gfloat city_radius;
 	gfloat city_intensity;
+	gfloat light_limit;
+	gfloat grid_cell;
+	guint  grid_cells;
+	gfloat window_day[3];
+	gfloat window_night[3];
 } Params;
 
 struct _LfLighting {
@@ -139,6 +144,9 @@ struct _LfLighting {
 	 * hand), replaced every tick by lf_lighting_set_cast_lights() */
 	GArray      *cast_lights;    /* LfSceneLight, engine space */
 	GArray      *cast_ids;       /* guint light set ids of the last upload */
+
+	/* window emission of the space (MaterialReader window styles) */
+	gfloat        window[3];
 
 	/* distance fog (DFU WeatherManager) */
 	LfFogWeather  fog_weather;
@@ -229,6 +237,25 @@ get_params(void)
 		p->interior_intensity = table_number("interior-light/intensity", 1.0f);
 		p->city_radius = table_number("city-light/radius", 18.0f);
 		p->city_intensity = table_number("city-light/intensity", 1.0f);
+		p->light_limit = MAX(table_number("shading/light-limit", 0.0f), 0.0f);
+		p->grid_cell = table_number("shading/grid-cell", 8.0f);
+		p->grid_cells = (guint)CLAMP(table_number("shading/grid-cells", 128.0f), 0.0f,
+		                             (gfloat)LRG_LIGHT_SET_GRID_MAX_CELLS);
+		if (p->grid_cell <= 0.0f || p->grid_cells < 2)
+			p->grid_cells = 0;
+		{
+			gfloat intensity;
+			guint k;
+
+			table_rgb("windows/day-color", p->window_day, 0.0f);
+			intensity = table_number("windows/day-intensity", 0.0f);
+			for (k = 0; k < 3; k++)
+				p->window_day[k] *= intensity;
+			table_rgb("windows/night-color", p->window_night, 0.0f);
+			intensity = table_number("windows/night-intensity", 0.0f);
+			for (k = 0; k < 3; k++)
+				p->window_night[k] *= intensity;
+		}
 
 		g_once_init_leave(&params_once, 1);
 	}
@@ -866,6 +893,10 @@ lf_lighting_update(
 		self->torch_radius = LF_LIGHTING_TORCH_RADIUS * (gfloat)torch_scale;
 		self->torch_intensity = p->torch_intensity;
 	}
+	/* outside, the torch gets the exposure the sun and ambient get, so a
+	 * wall next to it is never brighter than at noon */
+	if (space == LF_SPACE_EXTERIOR)
+		self->torch_intensity *= p->exposure;
 	if (self->torch_radius <= 0.0f)
 		self->torch_on = FALSE;
 	for (k = 0; k < 3; k++)
@@ -882,7 +913,13 @@ lf_lighting_update(
 			self->spell_position, self->spell_color, &self->spell_radius,
 			&self->spell_intensity);
 
-	/* --- 6. distance fog (WeatherManager.SetFog, SetSkyFogColor) --- */
+	/* --- 6. windows: day glass, lit at night while the city lights
+	 * burn; none inside (DaggerfallInterior: WindowStyle.Disabled) --- */
+	for (k = 0; k < 3; k++)
+		self->window[k] = space != LF_SPACE_EXTERIOR ? 0.0f :
+		                  city_lights ? p->window_night[k] : p->window_day[k];
+
+	/* --- 7. distance fog (WeatherManager.SetFog, SetSkyFogColor) --- */
 	lf_lighting_get_fog_settings(space, self->fog_weather, &self->fog);
 	if (self->fog.enabled && space == LF_SPACE_EXTERIOR && world != NULL &&
 	    lf_world_get_overworld(world) != NULL) {
@@ -966,6 +1003,24 @@ lf_lighting_get_fog_settings(
 	default:
 		break;
 	}
+}
+
+gfloat
+lf_lighting_get_torch_intensity(LfLighting *self)
+{
+	g_return_val_if_fail(LF_IS_LIGHTING(self), 0.0f);
+	return self->torch_on ? self->torch_intensity : 0.0f;
+}
+
+void
+lf_lighting_get_window_emission(
+	LfLighting *self,
+	gfloat     *rgb
+){
+	g_return_if_fail(LF_IS_LIGHTING(self));
+	g_return_if_fail(rgb != NULL);
+
+	memcpy(rgb, self->window, sizeof(self->window));
 }
 
 void
@@ -1269,8 +1324,16 @@ lf_lighting_begin_draw(
 
 	/* without a context or GLSL 330 there is no shader: stay unlit */
 	if (self->light_set == NULL) {
+		const Params *p;
+
+		p = get_params();
 		self->light_set = lrg_light_set_new();
 		self->gpu_dirty = TRUE;
+		/* every light lights its own surroundings (a dungeon has 90, a
+		 * city 155): the light grid instead of the 16 nearest the eye */
+		if (p->grid_cells > 0)
+			lrg_light_set_set_grid(self->light_set, p->grid_cell, p->grid_cells);
+		lrg_light_set_set_light_limit(self->light_set, p->light_limit);
 	}
 	shader = lrg_light_set_get_shader(self->light_set);
 	if (shader == NULL)
@@ -1309,7 +1372,16 @@ lf_lighting_begin_draw(
 		lrg_light_set_clear_fog(self->light_set);
 	}
 
-	/* selects the 16 lights nearest the eye and uploads the uniforms */
+	/* window emission (lit windows at night) */
+	{
+		GrlColor window;
+
+		window = to_color(self->window);
+		lrg_light_set_set_emission(self->light_set, &window, 1.0f);
+	}
+
+	/* sorts the lights into the grid around the eye and uploads the
+	 * uniforms */
 	lrg_light_set_apply(self->light_set, eye[0], eye[1], eye[2]);
 
 	draw_shader = shader;

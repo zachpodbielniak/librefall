@@ -8,7 +8,7 @@
 
 * Overview
 
-Until M4 every surface drew at its texture's full brightness.  Since M4 (unit U4.6) the world is lit like Daggerfall Unity: dungeons are dark between their torches and around the player's own torch, building interiors are lit by their candles and lamps, exteriors follow the day (a sun by day, a faint moon and the city lights by night).  Everything goes through libregnum's =LrgLightSet=: one forward shader (an ambient colour, one directional light, the 16 point lights nearest the camera) for the static geometry, and the same lights evaluated on the CPU for billboards.
+Until M4 every surface drew at its texture's full brightness.  Since M4 (unit U4.6) the world is lit like Daggerfall Unity: dungeons are dark between their torches and around the player's own torch, building interiors are lit by their candles and lamps, exteriors follow the day (a sun by day, a faint moon and the city lights by night).  Everything goes through libregnum's =LrgLightSet=: one forward shader (an ambient colour, one directional light and every point light through a world-space light grid, a soft light limit and window emission) for the static geometry, and the same lights evaluated on the CPU for billboards.
 
 The work splits into three layers:
 
@@ -81,6 +81,26 @@ The copy is redone only when its source changes: another scene, a scene's light 
 
 Every update also asks the player's effects for a spell light (=lf_effects_get_spell_light()=, see [[file:../magic/illusion.org][magic/illusion.org]]): the Light effect's magic candle (white, 15 m, 1.4 m in front of the player) or a Mage Light (its colour, 18 m, intensity 1.1, on the player).  It is drawn as a second dynamic point light next to the torch (=upload_spell_light()=) and goes out with the effect; =lf_lighting_get_spell_light()= (=lf-effects-b-private.h=) reports it for tests.
 
+** Every light lights its surroundings (light grid)
+
+A dungeon has up to about 90 point lights (Privateer's Hold) and a city at night about 155 (Daggerfall); the shader used to receive only the 16 nearest the eye, so distant rooms and streets went dark and lights popped while walking.  =lf_lighting_begin_draw()= now gives its =LrgLightSet= a light grid (=lrg_light_set_set_grid()=, numbers in =data/tables/lighting.yaml= =shading/grid-cell= 8 m and =shading/grid-cells= 128, a 1024 m square around the eye): every light is sorted into the 8 m cells its radius reaches (at most 16 per cell, strongest relative to its reach first) and each fragment adds the lights of its own cell.  Billboards are lit from the same cell lists on the CPU.  =grid-cells: 0= returns to the old 16 nearest lights.
+
+** Light limit and the outdoor torch
+
+The shader sums ambient, sun and lights without Unity's tonemapping.  Two rules keep the player's torch from turning nearby walls white outside at night:
+- outside, the torch is multiplied by the exterior exposure (0.6) like the ambient and sun are (=lf_lighting_get_torch_intensity()=, private),
+- every space rolls the summed light off softly towards =shading/light-limit= (1.5, =lrg_light_set_set_light_limit()=): levels up to 1.125 (noon on a surface facing the sun is 1.14) pass unchanged, brighter sums approach 1.5.
+
+** Window emission (=MaterialReader= window styles)
+
+Exterior window textures (=lf_assets_is_exterior_window()=, DFU's =ClimateSwaps.IsExteriorWindow()= table) get an emission mask of their palette index 0xFF texels (=lf_assets_get_window_emission()=, bound by =LfModelBatch= through =lrg_static_batch_set_material_emission()=).  The lighting chooses the colour (=lf_lighting_get_window_emission()=, private; =data/tables/lighting.yaml= =windows/=):
+
+| Situation                     | Colour (x intensity)                        |
+|-------------------------------+---------------------------------------------|
+| exterior, city lights off     | day glass (89, 154, 178) x 0.5              |
+| exterior, city lights on      | night windows (255, 182, 56) x 0.8          |
+| interior, dungeon             | none (DFU =WindowStyle.Disabled=)           |
+
 ** Distance fog (=WeatherManager.SetFog=, =DaggerfallSky.SetSkyFogColor=)
 
 Every lit surface (models, terrain, lit billboards) fades towards a fog colour with distance, through =LrgLightSet='s fog (=lrg_light_set_set_fog()=, uploaded with the other uniforms in =lf_lighting_begin_draw()=).  =lf_lighting_get_fog_settings(space, weather)= holds Daggerfall Unity's numbers:
@@ -103,7 +123,7 @@ Every lit surface (models, terrain, lit billboards) fades towards a fog colour w
 =begin_draw=:
 1. Without =lf_lighting_set_enabled()= or without a graphics context or GLSL 330 (=lrg_light_set_get_shader()= returns =NULL=) it does nothing: everything draws unlit, as in M3.
 2. Re-uploads the point lights into the =LrgLightSet= when they changed, moves the torch light, sets ambient and directional.
-3. =lrg_light_set_apply(eye)=: selects the 16 lights nearest the eye (the torch is always among them: the camera is inside its sphere) and uploads the uniforms.
+3. Sets the fog, the window emission colour and =lrg_light_set_apply(eye)=: the light grid sorts every light into the cells around the eye and the uniforms and grid textures are uploaded.
 4. Publishes the shader (=lf_lighting_get_draw_shader()=, private) and binds the light set (=lrg_light_set_bind()=).
 
 Users of the shader:
