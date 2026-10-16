@@ -1,19 +1,68 @@
 #+title: The main quest
-#+description: What the main quest asks of the player and how its endings work, without the story's text
+#+description: How librefall runs Daggerfall's main quest from your data, its special systems, the seven endings with their cinematics, what follows an ending, and how it is certified; without the story's text
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 1.0.0
+
+This page explains how the story is run, not what happens in it: no plot, no names beyond what the options and hooks already use.
 
 * How it starts
 
-U7.5 with U7.1: the letter and the first story quest; the main quest needs the classic quest files of the user's data.
+The main quest is the classic one, read from your data: the story quests =S0000001= to =S0000999= (and the quest that opens the story, =_BRISIEN=) as QBN/QRC files of ARENA2.  A new game starts =_BRISIEN= together with the tutorial (and the story's two background quests, =S0000977= and =S0000999=), as Daggerfall Unity's new character does; after a while the story finds you.  From there each story quest starts the next, with the deadlines, letters, people and places the quest files describe.  You need nothing extra: no Daggerfall Unity install, no patch.
 
-* What librefall adds or changes
+With =quests.source: dfu= or =qbn+dfu-override= and a Daggerfall Unity install, its text versions of the quests are used instead where they exist ([[file:playing.org][playing.org]]); the story runs the same way.
 
-U7.5: the Totem and the Mantella, the endings (seven, one per receiver of the Mantella), the ending cinematics and =quests.after-ending=.
+* What librefall adds to the quest files
+
+Some of the story is not in the quest files but hard-coded in the original executable; librefall carries those rules as Daggerfall Unity does ([[file:../quests/main-quest.org][quests/main-quest.org]]):
+
+- the story quests are never removed by the quest machine's housekeeping, and the few protected ones never end early;
+- the two unique story items (=LF_MAIN_QUEST_ITEM_TOTEM=, =LF_MAIN_QUEST_ITEM_MANTELLA=) with their pictures and uses;
+- the special place the quests refer to by its fixed id, and the special areas and story dungeons that keep their look;
+- the people who only show a text instead of talking;
+- the Daedra quests and their artifacts as rewards ([[file:playing.org][playing.org]], Daedra and artifacts);
+- "play video" and "play song" from the quest files: the story's cinematics play from your data's =ANIM*.VID= files over the game, which waits for them.  Quest cinematics cannot be skipped, as in the classic game; the intro can (any key).
+
+* The endings
+
+The story ends when one of seven receivers is chosen at the end.  Each choice sets one global quest variable and plays its ending cinematic; when the cinematic finishes, librefall marks the game completed:
+
+| Ending (nick) | Global variable |
+|---------------+-----------------|
+| =daggerfall= | 11 |
+| =king-of-worms= | 12 |
+| =orsinium= | 13 |
+| =sentinel= | 14 |
+| =underking= | 16 |
+| =wayrest= | 17 |
+| =blades= | 18 |
+
+What follows is =quests.after-ending=:
+
+| Value | After the ending cinematic |
+|-------+----------------------------|
+| =continue= (default) | play on in the world, as Daggerfall Unity does |
+| =credits= | the credits, then play on |
+| =title= | back to the title menu (save before the end if you want to come back) |
+
+The ending reached is saved with the game.  Mods and =config.c= hear it as the =game-completed= hook (fields =ending=, =global=, =after=; example in [[file:c-config.org][c-config.org]]); scripts ask =lf.mainquest.ending()= and =lf.mainquest.completed()=.
+
+* Looking at the main quest without playing
+
+#+begin_src sh
+build/release/lf-dump mainquest ~/path/to/ARENA2
+#+end_src
+
+lists the story quests of your data (protected ones marked) and the endings' global variables.
 
 * Certification
 
-U7.5: that =make test-certify= plays the main quest and every ending headless ([[file:../testing/certification.org][testing/certification.org]]).
+=make test-certify= plays, headless on your own data, the opening, the first quest of each guild, the whole main quest and every one of the seven endings, checking that each ending's cinematic is requested and =game-completed= fires ([[file:../testing/certification.org][testing/certification.org]]).  It writes nothing outside a temporary directory.
+
+* If something goes wrong
+
+- A quest that cannot find a person or a place logs a warning with =-v=; the journal (L) shows the quest's current notes.
+- A save from before a step lets you replay it; keep a manual save before the final choice to see other endings.
+- Report a broken step with the save, the quest name from the journal and the =-v= output ([[file:troubleshooting.org][troubleshooting.org]]).

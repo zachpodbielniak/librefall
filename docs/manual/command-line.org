@@ -1,0 +1,137 @@
+#+title: Command line
+#+description: Every librefall command line option, the environment variables, the exit statuses and examples
+#+authors: Zach Podbielniak
+#+categories: librefall manual
+#+created: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 1.0.0
+
+=librefall --help= prints the same list with examples.  Options given on the command line win over =config.c=, =config.yaml= and the defaults, and are never saved: the options window writes only what it changed ([[file:options.org][options.org]]).
+
+* Configuration
+
+| Option | Effect |
+|--------+--------|
+| =-c=, =--config FILE= | use this YAML file instead of the search (=~/.config/librefall/config.yaml=, then the system's) |
+| =--c-config FILE= | use this =config.c= (a missing or failing file is fatal: exit 3) |
+| =--no-c-config= | skip =config.c= |
+| =--no-yaml-config= | skip =config.yaml=: built-in defaults only |
+| =--recompile= | compile =config.c= now, report, exit |
+| =-s=, =--set KEY=VALUE= | set any =config.yaml= key for this run (repeatable): =-s video.fov=75 -s world.time-scale=24=; lists as =a,b,c= |
+| =--generate-yaml-config= | print the commented default =config.yaml= and exit |
+| =--generate-c-config= | print the =config.c= template and exit |
+| =--generate-config-reference= | print the option reference as org-mode and exit |
+
+* The game data
+
+| Option | Effect |
+|--------+--------|
+| =-a=, =--arena2 DIR= | the Daggerfall install root, =DAGGER= or =ARENA2= directory |
+| =--list-installs= | list every install found, with its status, and exit |
+| =--spells FILE= | read the standard spells from this =SPELLS.STD= (=magic.spells-path=) |
+| =--quest-source MODE= | =qbn= (classic quest files), =dfu= (Daggerfall Unity's quest text) or =qbn+dfu-override= (=quests.source=) |
+| =--dfu-path PATH= | a Daggerfall Unity install for its quest text (=quests.dfu-path=) |
+
+* Starting a game
+
+| Option | Effect |
+|--------+--------|
+| (none) | the intro, the title menu, then whatever you choose |
+| =-n=, =--new-game= | straight to a new game: no intro and no title (character creation unless a quick or random character is configured) |
+| =-q=, =--quick-start= | new games use the quick-start character (=start.quick-character=) |
+| =--start-in-dungeon=, =--no-start-in-dungeon= | start inside or outside the start location's dungeon (=start.in-dungeon=) |
+| =--start-cell X,Y= | the new game's world map pixel (=start.cell-x=, =start.cell-y=) |
+| =--start-quest NAME= | also start this quest with the new game (repeatable) |
+| =--camera MODE= | =free=, =first-person= (=first=) or =third-person= (=third=) (=camera.mode=) |
+| =--load SLOT= | load a save slot instead of a new game: =quicksave=, =autosave= or a manual slot (exit 7 when it fails) |
+| =--list-saves= | list the slots of the save directory and exit (needs no game data) |
+| =--saves-dir DIR= | use this save directory (=saves.dir=) |
+| =--import-classic N= | start a new game, then import the classic save =SAVEN= (0 .. 5) beside ARENA2 |
+| =--list-classic-saves= | list the classic saves beside ARENA2 and exit |
+| =--unlimited-magicka= | the player's spells cost nothing (=debug.unlimited-magicka=) |
+
+* Viewers
+
+These start a viewer of a place instead of a game (no character, no quests):
+
+| Option | Effect |
+|--------+--------|
+| =-l=, =--location NAME= | a location's exterior |
+| =-r=, =--region NAME= | the region, when the location's name is ambiguous |
+| =-d=, =--dungeon NAME= | the dungeon of this location |
+| =-b=, =--building [X,Y:]N= | building N of block X,Y of =--location= (N alone: block 0,0) |
+| =-o=, =--overworld= | the streamed world at =--location= (or =world.start-location=) |
+| =--list-locations= | list the locations (all, or of =--region=) and exit |
+
+* Mods and features
+
+| Option | Effect |
+|--------+--------|
+| =--list-mods= | load the mods, print id, version, type and state, and exit |
+| =--no-mods= | start without any mod or UI addon |
+| =--list-features= | list the optional features with their state and exit |
+
+* Headless and scripted runs
+
+| Option | Effect |
+|--------+--------|
+| =--no-window= | no window and no graphics: a viewer builds its scene, prints statistics and exits; a game runs the simulation headless |
+| =--frames N= | with =--no-window=: the number of simulation frames (with =--script=, 0 runs until the script quits) |
+| =--script FILE= | run a script (=.lua=, =.py=, =.js=, =.c=) once the world is ready, or with the windowed front end; see [[file:../../tests/play/README.org][tests/play/README.org]] |
+| =--seed N= | seed of the simulation's random source (=debug.seed=) |
+| =--fixed-dt S= | a fixed simulation step in seconds (=debug.fixed-dt=) |
+| =--perf-log FILE= | write the frame timing breakdown to FILE, =-= for standard error (=debug.perf-log=; [[file:troubleshooting.org][troubleshooting.org]]) |
+
+* Information
+
+| Option | Effect |
+|--------+--------|
+| =-v=, =--verbose= | print debug messages (where the data came from, rejected installs, mods, quests) |
+| =-V=, =--version= | print the version and exit |
+| =--license= | print the license (AGPL-3.0-or-later) and exit |
+| =-h=, =--help= | the option list with examples |
+
+* Environment
+
+| Variable | Effect |
+|----------+--------|
+| =LIBREFALL_ARENA2= | the game data; wins over everything (a colon-separated list is tried in order) |
+| =LIBREFALL_NO_AUTODETECT=1= | never search for an install |
+| =LIBREFALL_PERF_LOG= | as =--perf-log= (a file, or =1= / =stderr=); with =LIBREFALL_PERF_INTERVAL=, =LIBREFALL_PERF_SPIKE_MS=, =LIBREFALL_PERF_GPU=0=, =LIBREFALL_PERF_UNCAPPED=1= ([[file:../world/performance.org][world/performance.org]]) |
+| =XDG_CONFIG_HOME=, =XDG_DATA_HOME=, =XDG_CACHE_HOME= | where the configuration, saves and mods, and caches go |
+
+* Exit status
+
+| Status | Meaning |
+|--------+---------|
+| 0 | ok |
+| 1 | usage error (an unknown option, a bad =-s KEY=VALUE=, conflicting viewer options) |
+| 2 | the game data is missing or unreadable (or an empty classic save slot) |
+| 3 | configuration error (a broken =config.yaml=, a missing =--config= file, a =--c-config= that fails) |
+| 4 | the game failed |
+| 5 | a =--script= failed to load |
+| 6 | a =--script= never called =lf.test.quit()= within =--frames= |
+| 7 | =--load= failed |
+| N | a script's =lf.test.quit(N)= |
+
+* Examples
+
+#+begin_src sh
+librefall                                             # intro, title menu
+librefall --new-game --quick-start                    # straight into Privateer's Hold
+librefall -s start.skip-intro=true -s start.skip-chargen=true
+librefall --new-game --no-start-in-dungeon --camera third
+librefall --new-game --start-cell 207,213
+librefall --load quicksave
+librefall --new-game --import-classic 0
+librefall --new-game --quest-source qbn+dfu-override --dfu-path ~/games/DaggerfallUnity
+librefall --list-saves --saves-dir ~/games/librefall-saves
+librefall --new-game --perf-log - -s video.target-fps=0
+LIBREFALL_ARENA2=~/games/DAGGER/ARENA2 librefall
+librefall --arena2 ~/GOG\ Games/Daggerfall --camera third
+librefall --overworld --location Wayrest --camera third -s world.view-distance=3
+librefall --dungeon "Privateer's Hold" --camera free
+librefall --no-window --new-game --seed 1 --fixed-dt 0.0166 --frames 600
+librefall -s mods.disabled=example-lua,example-python
+librefall --generate-yaml-config > ~/.config/librefall/config.yaml
+#+end_src

@@ -14,19 +14,23 @@ native).
 - Library: `liblibrefall` (`Lf` / `lf_` / `LF_`), GIR namespace `Librefall-1`
 - Executable: `librefall`; tools in `tools/` (e.g. `lf-dump`)
 - License: AGPL-3.0-or-later
-- Status and phase plan: `docs/roadmap.org`
+- Status and phase plan: `docs/roadmap.org`; user manual: `docs/manual/`; docs index: `docs/00_index.org`;
+  architecture: `docs/architecture.org`; current milestone contract: `docs/design/m7-contract.org`
 
 ## Build Commands
 
 ```bash
 make                 # libregnum submodule + liblibrefall + librefall + tools + GIR
+make lib bin tools   # librefall only (libregnum already built); LIBREGNUM_DIR=... for another tree
 make DEBUG=1         # debug build in build/debug
-make tests           # build AND run the hermetic GTest suite
+make tests           # build AND run the hermetic GTest suite ("Test binaries passed: N, failed: 0")
 make gir             # Librefall-1.gir / .typelib (scanner warnings are fatal)
 make regen           # regenerate data/default-config.yaml + docs/configuration/reference.org
-make test-arena2     # opt-in: readers against real data ($LIBREFALL_ARENA2 or autodetected)
+make test-arena2     # opt-in: readers and builders against real data ($LIBREFALL_ARENA2 or autodetected)
 make test-play       # opt-in: tests/play/*.lua headless new games against real data
 make test-window     # opt-in: tests/window/*.lua in the game window (display), keeps screenshots
+make test-certify    # opt-in: tests/certify/*.lua: opening, guilds, main quest, endings (M7)
+make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests   # sanitizers (build/sanitize)
 make clean           # current build type; never `make -j clean all`
 ```
 
@@ -42,25 +46,51 @@ src/
   main.c                 executable entry point (thin; logic lives in the library)
   config/                LfConfig (YAML schema), LfConfigCompiler (crispy C config)
   hooks/                 LfHookBus, LfHookEvent
-  vfs/                   LfInstall, LfInstallLocator (+ ARENA2 archives, later)
-  util/                  lf-fs (case-insensitive path helpers)
-  formats/ assets/ world/ game/ features/ mod/ scripting/   (added per roadmap phase)
-  session/ physics/ interact/ ui/   M2 spine (see docs/design/m2-contract.org)
+  vfs/                   LfInstall, LfInstallLocator, LfVfs (ARENA2 + mod overlays)
+  util/                  lf-fs (case-insensitive path helpers), the private perf log
+  formats/ assets/ world/ game/ features/ mod/ scripting/   M1
+  session/ physics/ interact/ ui/   M2 spine (docs/design/m2-contract.org)
   rules/ entity/ items/ combat/ save/ audio/ ui/windows/   M3 (docs/design/m3-contract.org)
   media/ game/states/ ui/windows/chargen/   M4 (docs/design/m4-contract.org)
   magic/ magic/effects/ ui/windows/magic/   M5 (docs/design/m5-contract.org)
   quest/ travel/ automap/ ui/addons/ save/classic/   lanes merged by the M6 contract
   society/ talk/ economy/ crime/ ui/windows/<area>/  M6 (docs/design/m6-contract.org)
+  magic/special/ magic/artifacts/ quest/special/ ui/windows/{daedra,credits}/   M7 (docs/design/m7-contract.org)
 tools/                   standalone CLIs linked against liblibrefall; tools/lf-dump-*.c are
                          lf-dump subcommands (table in tools/lf-dump.h), not separate tools
-tests/                   test-*.c, one GTest binary each; tests/arena2/ is opt-in;
-                         tests/play/*.lua are scripted play-throughs (make test-play, opt-in);
-                         tests/window/*.lua windowed checks with screenshots (make test-window)
-data/                    default-config.yaml (generated), default-config.c, example-config.c, mods/,
-                         tables/*.yaml (provenance-tagged numeric tables, embedded into the library)
-docs/                    org-mode documentation, one directory per subsystem
+tests/                   test-*.c, one GTest binary each (wildcards: no Makefile edit for new ones);
+                         fixtures/lf-test-*.{c,h} synthetic data writers shared by the tests;
+                         arena2/ real-data C tests (make test-arena2);
+                         play/*.lua headless play-throughs (make test-play);
+                         window/*.lua windowed checks with screenshots (make test-window);
+                         certify/*.lua certification play-throughs (make test-certify);
+                         perf/ the perf scenes (tests/perf/run-perf.sh SCENE, not a make target)
+data/                    default-config.yaml (generated), default-config.c, example-config.c, mods/
+                         (example mods and the example UI addon), tables/*.yaml (provenance-tagged
+                         numeric tables, embedded into the library)
+docs/                    org-mode documentation, one directory per subsystem; docs/manual/ is the
+                         user manual, docs/api/headers.org maps every public header to its page,
+                         docs/design/ holds the milestone contracts and the parity audit
 deps/libregnum           engine submodule (brings graylib, raylib, yaml-glib, crispy)
+trees/                   git worktrees for feature work (not committed)
 ```
+
+## Workflow
+
+- Work happens in a git worktree under `trees/<name>` on its own branch
+  (`git worktree add trees/<name> -b <branch> master`), never in the main checkout; merging into
+  master is the integration step's job.
+- Commits follow Conventional Commits (`feat(scope): ...`, `fix`, `docs`, `test`, `refactor`, ...),
+  without attribution or `Co-Authored-By` lines. Do not push unless asked.
+- A milestone starts with its contract (below); units then implement exactly their files against
+  the declared headers, with tests and docs in the same change; an integration step merges them
+  in the contract's order and runs every target (`make clean all`, `make tests`, `make gir`, the
+  ASAN build, `test-arena2`, `test-play`, `test-certify`, `test-window`).
+- libregnum work happens in its own worktree (`git -C deps/libregnum worktree add
+  ../../trees/<name> -b <branch> master`), built there, used with `LIBREGNUM_DIR=<that tree>`;
+  never run `make deps`, `make clean` or a build inside the shared `deps/libregnum` checkout
+  from a unit.
+- Never mutate the host system to get a package: report the Fedora package name instead.
 
 ## Code Style
 
@@ -158,19 +188,45 @@ which file in `docs/design/<milestone>-contract.org`. Hook point values are appe
 ## Testing
 
 - `tests/test-<area>.c`, GTest, one binary each; `make tests` builds and runs them all.
-- Tests are hermetic: `G_TEST_OPTION_ISOLATE_DIRS`, fake home trees, synthetic data files. Nothing
-  may read the developer's real home, Steam library or ARENA2.
-- Tests touching real game data go in `tests/arena2/` and run only via `make test-arena2`.
-- Nothing may write to the developer's real saves: `make test-play` and `make test-window` pass
-  `--saves-dir` with a temporary directory; manual headless runs that save use `--saves-dir` too.
+- Tests are hermetic: `G_TEST_OPTION_ISOLATE_DIRS`, fake home trees, synthetic data files
+  (`tests/fixtures/lf-test-*`). Nothing may read the developer's real home, Steam library or
+  ARENA2; tests may read the source tree (`LF_DEV_PROJECT_DIR`), e.g. data/ and docs/.
+- Real game data is opt-in and never committed:
+
+  | Target | What | Isolation |
+  |--------|------|-----------|
+  | `make test-arena2` | `tests/arena2/*.c` against the autodetected install | finds the install, then `g_test_init(G_TEST_OPTION_ISOLATE_DIRS)` |
+  | `make test-play` | `tests/play/*.lua`, headless, `--seed 1 --fixed-dt 0.0166` | XDG dirs and `--saves-dir` in temporary directories |
+  | `make test-window` | `tests/window/*.lua` in the game window, one PNG per step | the same; `WINDOW_DISPLAY=auto` uses a private headless mutter when the screen is locked |
+  | `make test-certify` | `tests/certify/*.lua`: opening, guilds' first quests, main quest, endings | the same as test-play |
+  | `tests/perf/run-perf.sh SCENE` | perf scenes with the frame timing log | the same |
+
+- Every test, real-data test, play, window, certify or perf script points `saves.dir` and the XDG
+  directories at temporary directories; manual headless runs that save use `--saves-dir` too.
 - What is drawn is checked with `make test-window`: review its PNGs (build/<type>/screenshots)
   after rendering, UI or camera changes; never commit them (they show the user's game art).
+- Performance: `--perf-log FILE` (or `LIBREFALL_PERF_LOG`) logs the frame stages; the targets
+  and scenes are in `docs/world/performance.org`.
 - Once a milestone is integrated, tests assert the real behaviour; skips are only for missing
   real data or opt-in devices, never for contract stubs.
 - Cover failure paths: malformed input returns `GError`, never crashes (`make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests`, built into `build/sanitize`).
   `tests/lsan.supp` may only suppress leaks inside third-party code (GLFW, Mesa), never ours.
 - Sessions that tick play random ambient sounds (`LfAmbience`): tests that count sounds skip them
   with `lf_ambience_clip_is_ambient()` instead of relying on a seed.
+- `tests/test-m7-docs.c` keeps the docs honest: every docs directory has a `00_index.org` linking
+  all its pages, every `file:` link resolves, every public header is listed in
+  `docs/api/headers.org` (or named by a page), and the manual names every config key, input
+  action and long CLI option. A new header, option, action or flag therefore comes with its docs.
+
+## Documentation
+
+- Org-mode under `docs/`, one directory per subsystem, each with a `00_index.org` that links every
+  page; updated in the same change as the code.
+- Player-facing changes also update the user manual (`docs/manual/`): options in `options.org`,
+  keys in `controls.org`, flags in `command-line.org`, behaviour in the relevant page.
+- New public headers get a row in `docs/api/headers.org` pointing at their design page.
+- Hooks are documented in `docs/hooks/reference.org`, script functions in
+  `docs/mods/scripting-api.org`, ports in `docs/licenses.org`.
 
 ## Things to Avoid
 

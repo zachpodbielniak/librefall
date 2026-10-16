@@ -19,7 +19,7 @@ Branch =feat/lane-movement=.  New files plus additive edits of physics files and
 | motor modes (climb, hang, rappel, swim, levitate along the look, jump skill, exterior water tiles, footsteps, save state) | =src/physics/lf-player-motor.{h,c}= (extended), =lf-player-motor-private.h=, =lf-motor-climb.c=, =lf-motor-swim.c=, =lf-motor-types.{h,c}= | [[file:../../physics/movement.org][physics/movement.org]], [[file:../../physics/player-motor.org][physics/player-motor.org]] |
 | water | =src/physics/lf-water.{h,c}=, water rectangles in =src/physics/lf-collision-world.{h,c}= | [[file:../../physics/water.org][physics/water.org]], [[file:../../physics/collision-world.org][physics/collision-world.org]] |
 | session rules (breath, drowning, abilities, tallies, fatigue, messages, sounds, save section) | =src/physics/lf-movement.{h,c}= | [[file:../../physics/movement.org][physics/movement.org]] |
-| presentation | =src/physics/lf-head-bobber.{h,c}=, =src/physics/lf-water-renderer.{h,c}=, =src/physics/lf-movement-feature{.c,-private.h}= | [[file:../../physics/water.org][physics/water.org]], [[file:../../features/movement.org][features/movement.org]] |
+| presentation | =src/physics/lf-head-bobber.{h,c}=, =src/physics/lf-water-renderer.{h,c}=, =src/physics/lf-movement-feature{.c,-private.h}= | [[file:../../physics/water.org][physics/water.org]], =docs/features/movement.org= (removed with the interim feature by the M7 contract) |
 | tests | =tests/test-movement.c=, =tests/arena2/test-arena2-movement.c=, =tests/window/movement-water.lua= | |
 
 Edits outside =src/physics/= (all small, none in the M6 list):

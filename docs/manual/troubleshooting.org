@@ -1,27 +1,110 @@
 #+title: Troubleshooting
-#+description: When librefall does not find the data, shows nothing, plays no sound or runs slowly
+#+description: When librefall does not find the data, shows nothing, plays no music, does not hold the mouse on Wayland, runs slowly, refuses a configuration, a mod or a save; and how to report a bug
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 1.0.0
 
-* The data is not found
+Run from a terminal with =-v= first: librefall says what it found, what it rejected and why.
 
-U7.5: =--list-installs=, =LIBREFALL_ARENA2=, =--arena2=.
+* The data is not found (exit status 2)
 
-* Nothing on screen, no sound
+#+begin_src sh
+librefall --list-installs     # every candidate with its status
+librefall -v --list-installs  # and why the others were rejected
+#+end_src
 
-U7.5: the display (Wayland, X11), the SoundFont, =audio.*=.
+- Nothing listed: install the game (Steam, GOG; [[file:game-data.org][game-data.org]]) or point at it with =LIBREFALL_ARENA2=, =--arena2= or =arena2.path=.
+- =incomplete=: the directory lacks files (a minimal CD install); use a full copy.
+- An explicit path that is wrong is an error naming that path; librefall does not fall back to another install.  Check =LIBREFALL_ARENA2= in your environment and =arena2.path= in =config.yaml=.
+- Flatpak Steam: the data is under =~/.var/app/com.valvesoftware.Steam/=, which librefall searches; a Steam library on another drive is found through =libraryfolders.vdf=.
 
-* Performance
+* The window stays black or never appears
 
-U7.5: =video.target-fps=, =video.vsync=, =world.view-distance=, =--perf-log= ([[file:../world/performance.org][world/performance.org]]).
+- Messages from GLFW about window positions on Wayland, and =libdecor-gtk-WARNING= lines, come from the platform's window decorations, not from librefall; they are harmless.
+- On Wayland a hidden window (another workspace, a locked or blanked screen) is not presented, and the game waits in the GPU driver until it is shown again.  This is the compositor's behaviour; bring the window back.
+- "Loading librefall..." for more than a few seconds: the first start builds the start location from your data; with =-v= you see the steps.  A slow disk (a network share) makes this longer.
+- Check that OpenGL works at all (=glxinfo -B= from =glx-utils=, or any other GL program); raylib's desktop renderer needs OpenGL 3.3.
+- Try a plain window: =-s video.fullscreen=false -s video.width=1280 -s video.height=720=.
+
+* No music
+
+The music needs a General MIDI SoundFont.  Without one librefall warns once at start-up and plays only sound effects.
+
+#+begin_src sh
+sudo dnf install fluid-soundfont-gm   # or add it to your image build
+librefall -s audio.soundfont=/path/to/any.sf2
+#+end_src
+
+Also check =audio.music-enabled=, =audio.music-volume= and =audio.master-volume= (the pause menu has the volume bars, the options window the rest).  The options window's Audio page lists the SoundFonts it found.
+
+* No sound at all
+
+Sound goes through raylib's audio (miniaudio), which opens PipeWire, PulseAudio or ALSA.  Check the system's output device and =audio.master-volume= / =audio.sfx-volume=.  =audio.positional-sfx: false= plays every effect at full volume, centred, which helps tell a positional problem from a device problem.
+
+* The mouse does not stay in the window (Wayland)
+
+- librefall locks the pointer at the first frame; Escape releases it on purpose, a click in the window locks it again, and switching windows releases it.
+- If the view stutters or the pointer escapes at the window's edge under Wayland, librefall was built without GLFW's Wayland backend and runs through XWayland, which can only warp the pointer back.  Install =wayland-devel= and =libxkbcommon-devel= and rebuild libregnum (=make deps=, then =make=); GLFW then uses Wayland's real pointer lock ([[file:installing.org][installing.org]]).  Building libregnum with =make -C deps/libregnum WAYLAND=1= fails loudly if the packages are still missing.
+- Mouse look too fast or too slow: =camera.mouse-sensitivity= (degrees per pixel), =camera.invert-y=.
+
+* It runs slowly
+
+The defaults hold 60 frames per second outdoors and in dungeons on a current integrated GPU.  If yours does not:
+
+| Setting | Effect |
+|---------+--------|
+| =world.view-distance= | the biggest lever outdoors: 1 draws a quarter of the default's terrain and nature |
+| =video.width=, =video.height=, =video.fullscreen= | fewer pixels |
+| =video.texture-filter: point= | the cheapest sampling |
+| =enhancements.spell-lighting: false= | fewer lights during fights |
+| =video.vsync=, =video.target-fps= | the cap (60); =target-fps: 0= with =vsync: false= shows the headroom |
+
+** Measuring: the performance log
+
+#+begin_src sh
+librefall --perf-log -                         # to standard error
+librefall --perf-log /tmp/lf.perf              # to a file
+LIBREFALL_PERF_LOG=1 librefall                 # the same through the environment
+LIBREFALL_PERF_UNCAPPED=1 librefall --perf-log -   # without the frame cap: the real headroom
+#+end_src
+
+Every 120 frames (=LIBREFALL_PERF_INTERVAL=) a line like
+
+#+begin_example
+perf: frame 1000 fps 220.5 frame-ms 4.54 min 2.72 max 11.63 | cpu update 0.60 stream 0.00 light 0.34 sky 0.27 terrain 0.16 models 0.22 flats 0.16 actors 0.02 ui 0.74 upload 0.00 | gpu ... | flats 39801 flat-batches 9 scenes 8 scenes-culled 17 chunks 8
+#+end_example
+
+gives the frame rate and, per stage, the CPU and GPU milliseconds: =update= (input, simulation, AI, physics), =stream= (loading the world), =light=, =sky=, =terrain=, =models=, =flats= (trees, people, monsters), =actors=, =ui=, =upload=.  A frame longer than 50 ms (=LIBREFALL_PERF_SPIKE_MS=) gets its own =perf: spike= line.  =LIBREFALL_PERF_GPU=0= turns the GPU timers off.  Attach a log of a slow scene to a bug report; how to read it in depth is in [[file:../world/performance.org][world/performance.org]].
+
+* The configuration is refused (exit status 3)
+
+- =config.yaml=: the message names the problem (a syntax error, a value out of range, a wrong type); nothing of the file is applied.  =librefall --no-yaml-config= starts without it; =librefall --generate-yaml-config= prints a valid template.
+- =config.c=: a compiler error is printed with the file's line; a configuration found by the search is skipped (the YAML stays), one named with =--c-config= stops the game.  =librefall --recompile= compiles and reports without starting.  It needs =gcc=, =pkgconf-pkg-config= and =glib2-devel= at run time.
+- =-s key=value=: the key must exist (=librefall --generate-config-reference= lists them) and the value must fit (exit status 1).
+
+* A mod or an addon does not load
+
+=librefall --list-mods= shows each mod's state and, for =failed=, the reason (a manifest error, a missing dependency, a script error with its line, a scripting language not built in).  A missing language means its development package was absent when libregnum was built (=luajit-devel=, =python3-devel=, =gjs-devel=); install it and rebuild.  =--no-mods= rules mods out of any other problem.
 
 * Saves
 
-U7.5: where saves live (=saves.dir=), importing classic saves.
+- Where: =~/.local/share/librefall/saves/= (=saves.dir=, =--saves-dir=).  =librefall --list-saves= lists them.
+- "You cannot save now": while dead or while rappelling.
+- A load fails and nothing changed: the message says why (a save of a newer version, a damaged file, a place your data lacks).  Keep the file for the bug report.
+- Classic saves: [[file:saves.org][saves.org]].
 
 * Reporting a bug
 
-U7.5: what to include (the command line, =-v= output, the save).
+Include:
+
+1. =librefall --version= and the commit (=git log -1 --oneline=);
+2. the command line, and your =config.yaml= / =config.c= if you have them (or whether =--no-yaml-config --no-c-config --no-mods= changes anything);
+3. the terminal output of a run with =-v=;
+4. which data: =librefall --list-installs= (Steam, GOG, other);
+5. the save that shows the problem, and a screenshot (F11);
+6. for performance, a =--perf-log= file of the slow scene;
+7. for a crash, a backtrace (=gdb --args build/release/librefall ...=, then =bt=), ideally from =make DEBUG=1=.
+
+Headless runs are reproducible with =--seed N --fixed-dt 0.0166=, which makes a script that shows the problem the best report of all ([[file:../../tests/play/README.org][tests/play/README.org]]).

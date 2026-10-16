@@ -1,19 +1,178 @@
-#+title: Mods and addons
-#+description: Installing and enabling mods and UI addons
+#+title: Mods and UI addons
+#+description: Installing, listing, enabling and disabling mods and UI addons, and writing them in Lua, Python, JavaScript or C, with examples
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 1.0.0
 
-* Installing mods
+librefall has two kinds of add-on content, both found in the same mod directories:
 
-U7.5: where mods go, =--list-mods=, =mods.disabled=.
+- *mods* change the game: scripts that react to hooks (Lua, Python, JavaScript, C compiled at run time, or native =.so=), data files layered over ARENA2 (replacement textures, for example), new optional features;
+- *UI addons* change the interface, World of Warcraft style: frames declared in YAML and driven by scripts, with saved variables per account and per character.
+
+Mods never patch the engine: they work through hooks, the =lf.*= script API, the GObject typelib and data overlays, and everything a mod connects belongs to it, so disabling or a failure removes it cleanly.  One broken mod never stops the others or the game.
+
+* Installing
+
+A mod is a directory with a =mod.yaml= inside.  Copy it into =~/.local/share/librefall/mods/=:
+
+#+begin_example
+~/.local/share/librefall/mods/
+  my-mod/
+    mod.yaml          the manifest
+    main.lua          the entry point (scripts)
+    data/             files layered over ARENA2 (optional)
+      textures/TEXTURE.210/3-0.png
+    ui/, scripts/     a UI addon's frame files and scripts
+#+end_example
+
+More directories can be searched with =mods.search-paths=; a mod in =~/.local/share/librefall/mods= wins over one with the same id elsewhere.  The order in which mods load follows their declared dependencies (=dependencies=, =load_after=, =load_before=), then =priority=.
+
+* Listing, enabling, disabling
+
+#+begin_src sh
+librefall --list-mods                                  # id, version, type, state (loaded, disabled, failed: reason)
+librefall --no-mods                                    # one run without any mod or addon
+librefall -s mods.disabled=example-lua,example-python  # one run without these
+#+end_src
+
+#+begin_src yaml
+mods:
+  enabled: true
+  search-paths: [~/games/librefall-mods]
+  disabled: [noisy-mod]
+#+end_src
+
+A mod whose language is not built into this librefall (for example Python without =python3-devel= at build time) is listed as =failed= with the reason; nothing is skipped silently.
 
 * UI addons
 
-U7.5: the bundled addon, =ui.addons-enabled=, =ui.addons-disabled=.
+The source tree ships one addon, =example-ui-addon=: a small panel at the top right with your health and the current location.  It loads in a default run (from =data/mods= of the source tree, or =PREFIX/share/librefall/mods= when installed).
 
-* Writing your own
+| Option | Effect |
+|--------+--------|
+| =ui.addons-enabled: false= | no addons at all |
+| =ui.addons-disabled: [example-ui-addon]= | these addons never load |
+| =--no-mods= | no addons for this run |
 
-See [[file:../mods/00_index.org][mods/]] and [[file:../ui/addons.org][ui/addons.org]].
+An addon's own switch (=lf.ui.enable_addon(id, on)= from a script) is remembered in =~/.config/librefall/addons/addons.yaml=; the addons' saved variables live beside it in =~/.config/librefall/addons/=, per account and per character.
+
+* Writing a script mod
+
+A Lua mod that talks when you enter a dungeon or level up.  =mod.yaml=:
+
+#+begin_src yaml
+id: rest-reminder
+name: "Rest reminder"
+version: "1.0.0"
+author: "You"
+description: "Reminds you to rest before a dungeon."
+type: script
+entry_point: main.lua
+#+end_src
+
+=main.lua=:
+
+#+begin_src lua
+-- handlers are named by string; ev:get(field) reads the hook's fields
+function on_dungeon_enter(ev)
+	lf.log("entering " .. tostring(ev:get("location-name")) .. ": rest first if you are hurt")
+end
+
+function on_level_up(ev)
+	lf.log("level up!")
+end
+
+lf.on("dungeon-enter", "on_dungeon_enter")
+lf.on("level-up", "on_level_up")
+#+end_src
+
+=librefall --list-mods= shows it as =loaded=.  The same in Python (=main.py=, =entry_point: main.py=):
+
+#+begin_src python
+def on_dungeon_enter(ev) -> None:
+    lf.log("entering %s" % ev.get("location-name"))
+
+
+lf.on("dungeon-enter", "on_dungeon_enter")
+#+end_src
+
+What scripts can do:
+
+| Module | For |
+|--------+-----|
+| =lf.on(hook, "fn" [, priority])=, =lf.log()=, =lf.version()=, =lf.config_get(key)= / =config_set(key, value)= | hooks, logging, options |
+| =lf.player=, =lf.world=, =lf.entity=, =lf.items=, =lf.magic=, =lf.quest=, =lf.travel=, =lf.save=, ... | the game: the player's state and movement, places and teleports, enemies, items, spells, quests, fast travel, saves |
+| =lf.special=, =lf.mainquest=, =lf.nav= | curses, Daedra and artifacts; the main quest and its endings; enemy paths |
+| =lf.ui= | UI addons (frames, events, saved variables) |
+| =lf.test= | scripted play-throughs and checks (=--script=) |
+
+The complete list, per module, is [[file:../mods/scripting-api.org][mods/scripting-api.org]]; every hook and its fields are in [[file:../hooks/reference.org][hooks/reference.org]].  The bundled =data/mods/example-lua=, =example-python= and =example-crispy= are working starting points; the manifest format is [[file:../mods/manifest.org][mods/manifest.org]].
+
+| Language | Entry point | Needs at build time | Notes |
+|----------+-------------+---------------------+-------|
+| Lua | =.lua= | =luajit-devel= | the quickest to write |
+| Python | =.py= | =python3-devel= (and =python3-gobject= for =import gi=) | |
+| JavaScript | =.js= | =gjs-devel= | also gets =imports.gi.Librefall= |
+| C (crispy) | =.c= | | compiled on first load with gcc, cached in =~/.cache/librefall/mods= |
+| native | =.so= | | a shared object exporting =lrg_mod_init= |
+
+A data-only mod (=type: data=) just layers its =data/= directory over ARENA2: a file at =data/textures/TEXTURE.210/3-0.png= replaces frame 0 of record 3 of =TEXTURE.210=.
+
+* Writing a UI addon
+
+An addon is a mod whose =mod.yaml= has a =ui:= section instead of an entry point:
+
+#+begin_src yaml
+id: my-hud
+name: "My HUD"
+version: "1.0.0"
+type: data
+ui:
+  title: "My HUD"
+  interface: "1"
+  scripts: [scripts/main.lua]
+  frames: [ui/hud.yaml]
+  saved-variables-per-character: [last-location]
+#+end_src
+
+=ui/hud.yaml= declares frames (types =Frame=, =Texture=, =FontString=, =Button=, ...), templates, anchors, the UI events a frame listens to, and the script functions that handle them:
+
+#+begin_src yaml
+frames:
+  - name: MyHudPanel
+    type: Frame
+    size: [96, 24]
+    anchors:
+      - point: top-right
+        relative-to: UIParent
+        x: -4
+        y: 4
+    events: [PLAYER_ENTERING_WORLD, LOCATION_ENTERED]
+    scripts:
+      on-load: MyHud_OnLoad
+      on-event: MyHud_OnEvent
+#+end_src
+
+=scripts/main.lua= fills it with =lf.ui=:
+
+#+begin_src lua
+function MyHud_OnLoad(frame)
+	lf.ui.create_frame("FontString", "MyHudText", frame)
+	lf.ui.set_point("MyHudText", "top-left", frame, "top-left", 3, 3)
+	lf.ui.set_text("MyHudText", lf.ui.saved_get("last-location", "character") or "")
+end
+
+function MyHud_OnEvent(frame, event)
+	local name = lf.ui.arg("location-name") or "The wilderness"
+	lf.ui.set_text("MyHudText", name)
+	lf.ui.saved_set("last-location", name, "character")
+end
+#+end_src
+
+Addons can also hide, replace or extend the built-in frames (the HUD's compass, vitals and messages are ordinary named frames).  The full frame file format, the UI events, =lf.ui= and the C API are in [[file:../ui/addons.org][ui/addons.org]], [[file:../ui/events.org][ui/events.org]] and [[file:../ui/frames.org][ui/frames.org]]; the bundled =data/mods/example-ui-addon= is a complete, commented addon.
+
+* Features
+
+Optional gameplay systems that a mod or librefall itself registers, switched in the =features:= section of =config.yaml= ([[file:options.org][options.org]], [[file:../features/00_index.org][features/]]); =librefall --list-features= lists them.

@@ -1,0 +1,70 @@
+#+title: Beyond the classic game
+#+description: The third-person camera and the other Daggerfall Online and Daggerfall Unity style features librefall adds, with the options that switch them, and what is planned
+#+authors: Zach Podbielniak
+#+categories: librefall manual
+#+created: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 1.0.0
+
+librefall plays the classic rules by default.  On top of them it adds what Daggerfall Unity offers as options, and the first of the Daggerfall Online style features: a third-person game, a scriptable interface and a world that is open to mods.  Everything here can be switched off.
+
+* Third person
+
+| What | How |
+|------+-----|
+| switch first and third person | F5 (=toggle-camera=) |
+| start in third person | =camera.mode: third-person=, or =--camera third= |
+| distance behind the player | =camera.distance= (4 m; 1 .. 30) |
+| over which shoulder | =camera.shoulder-offset= (0.6 m to the right; negative: the left shoulder) |
+| the player's body | the =third-person-body= feature: a billboard of the player, from =archive= / =record= of the game's textures |
+| a free camera | F6 (=toggle-free-camera=): fly away from the body and come back to it |
+
+The camera sits on a spring arm: when a wall or a ceiling comes between the camera and the player it moves in front of it at once, and eases back out when the view clears, so the player stays in view in narrow dungeon corridors.  The body is a single flat for now; an animated, eight-direction body is on the roadmap.  Every switch emits the =camera-mode-changed= hook for mods.
+
+* An open, scriptable game
+
+- *C configuration* ([[file:c-config.org][c-config.org]]): a compiled =config.c= with hooks for almost everything the game does: vetoing travel, replacing textures as they load, reacting to quests and the endings.
+- *Mods* in Lua, Python, JavaScript and C, and *UI addons* in the style of World of Warcraft: frames in YAML, scripts, events, saved variables, hiding or replacing the built-in HUD ([[file:mods.org][mods.org]]).
+- *Data overrides*: a mod's =data/= directory layers replacement textures over ARENA2.
+- *Headless play*: =--no-window --script FILE= runs the game without graphics, driven by a script; the project's own play-throughs and certification run this way.
+- *The typelib*: =Librefall-1= exposes the engine to any GObject-Introspection language.
+
+* The world
+
+- *One streamed world*: the whole Iliac Bay is walkable without loading screens between map pixels; terrain, nature and towns stream in on worker threads (=world.view-distance=).
+- *Rendering*: the painted classic sky, distance fog, the weather in 3D (rain and snow, lightning flashes), a light grid for many lights at night, lit windows, translucent spectral enemies, textures with mipmaps (=video.texture-filter=), and the UI and the cinematics scaled to any window size.  60 frames per second outdoors on an integrated GPU at the defaults ([[file:troubleshooting.org][troubleshooting.org]]).
+- *Movement*: climbing with Daggerfall Unity's optional advanced climbing (hanging, rappelling), swimming in dungeon water and the sea with breath and drowning, the head bob.
+- *Enemies* that find their way to you on the dungeon's walk grid when they lose sight of you (=enhancements.enemy-pathfinding=, librefall's addition), that fly, swim, shoot and shout (=enhancements.combat-voices=).
+
+* Daggerfall Unity's options
+
+| Option | Daggerfall Unity setting | Effect |
+|--------+--------------------------+--------|
+| =enhancements.advanced-climbing= | AdvancedClimbing | hang, rappel, climb down and sideways |
+| =enhancements.enemy-infighting= | EnemyInfighting | monsters of different kinds fight each other |
+| =enhancements.enhanced-combat-ai= | EnhancedCombatAI | enemies strafe, back off and flee |
+| =enhancements.combat-voices= | CombatVoices | humanoid enemies shout |
+| =enhancements.guild-quest-list-box= | GuildQuestListBox | guild quest givers list every quest you qualify for |
+| =enhancements.spell-lighting= | EnableSpellLighting | spells give light |
+| =enhancements.player-torch-from-items= | (light sources) | the player's light needs an equipped torch, lantern or candle |
+| =enhancements.*-light-scale= | (darkness settings) | darker dungeons and nights |
+| =audio.alternate-music= | AlternateMusic | the alternative song lists |
+| =controls.instant-repairs= | InstantRepairs | repairs without waiting days |
+| =controls.allow-magic-repairs= | AllowMagicRepairs | magic items can be repaired |
+| =controls.handedness= | Handedness | the weapon in the left hand, by hand, or dual-wielded |
+| =controls.weapon-swing-mode= | (swing input) | click or hold to swing instead of dragging |
+| =ui.modern-talk-style= | EnableModernConversationStyleInTalkWindow | the whole conversation stays on screen |
+| =ui.shop-quality= | ShopQualityPresentation | the shop quality as a popup, a HUD line or not at all |
+| =ui.quest-clocks-as-countdown= | ShowQuestJournalClocksAsCountdown | days left instead of the deadline |
+| =ui.illegal-rest-warning= | IllegalRestWarning | ask before resting in the street |
+| =map.dungeon-memory= | AutomapNumberOfDungeons | how many automaps are remembered |
+| =quests.can-drop-items= | CanDropQuestItems | quest items can be dropped |
+| =quests.rumor-weight= | QuestRumorWeight | how often "any news?" answers with a quest rumour |
+| =quests.source=, =quests.dfu-path= | (quest packs) | Daggerfall Unity's quest text |
+| =quests.after-ending= | | play on, show the credits, or return to the title after the ending ([[file:main-quest.org][main-quest.org]]) |
+
+librefall's own: =travel.random-encounters= (ambushes during fast travel), =world.weather= (off: always clear, for screenshots), =ui.skin: modern=, =ui.crosshair=, =audio.positional-sfx=, and the =debug.*= cheats ([[file:options.org][options.org]]).
+
+* Planned
+
+The Daggerfall Online inspired backlog, each as an optional feature: real-time travel along roads, carriage drivers at the city gates, portal stones, a travel view with click-to-route, mounts and carts in the world, a quick-loot list, map waypoints and quest markers, a hotbar, loot rarity, housing; and later the multiplayer server (shared world, parties, chat, trading).  None of these is in the game yet; their order is in [[file:../roadmap.org][roadmap.org]].

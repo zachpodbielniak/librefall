@@ -1,66 +1,102 @@
 #+title: Architecture
-#+description: How librefall is layered on libregnum and how data flows from ARENA2 to the screen
+#+description: How librefall is layered on libregnum, the split between the headless simulation and its presentation, startup order, the tick, ownership rules and data flow from ARENA2 to the screen
 #+authors: Zach Podbielniak
 #+categories: librefall architecture
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 0.2.0
 
 * Goals
 
 - Run the original Daggerfall data with a native GLib/GObject stack: no Unity, no C#.
 - Keep every reusable behaviour in =liblibrefall= so the executable, tools, the C configuration and GObject-Introspection mods all call the same code.
-- Push generic engine capabilities (billboards, terrain streaming, mesh collision, MIDI, sky) upstream into libregnum/graylib; keep only Daggerfall-specific logic here.
-- Make everything extensible at well-defined points (the hook bus) instead of by patching.
+- Separate the simulation from its presentation: everything that decides what happens runs headless, without a GPU, and is tested that way; the window only reads input into it, steps it and draws it.
+- Push generic engine capabilities (billboards, terrain streaming, mesh collision, MIDI, sky, weather rendering, light grids) upstream into libregnum/graylib; keep only Daggerfall-specific logic here.
+- Make everything extensible at well-defined points (the hook bus, the script API, data overlays, features) instead of by patching.
 
 * Layers
 
-| Layer          | Directory             | Responsibility                                                     |
-|----------------+-----------------------+--------------------------------------------------------------------|
-| Core           | =src/= (lf-*)         | errors, enums, version, umbrella header                            |
-| Utilities      | =src/util/=           | case-insensitive filesystem lookup                                 |
-| Configuration  | =src/config/=         | =LfConfig= schema/values, =LfConfigCompiler= (C config)            |
-| Hooks          | =src/hooks/=          | =LfHookBus=, =LfHookEvent=                                         |
-| Data discovery | =src/vfs/=            | =LfInstallLocator=, =LfInstall=; later =LfVfs= (layered archives)  |
-| Formats        | =src/formats/=        | pure parsers for BSA, TEXTURE, ARCH3D, BLOCKS, MAPS, WOODS, ...    |
-| Assets         | =src/assets/=         | palette → RGBA textures, ARCH3D → static batches, climate swaps    |
-| World          | =src/world/=          | coordinates, terrain sampling/streaming, location/dungeon builders |
-| Physics (M2)   | =src/physics/=        | =LfCollisionWorld= (on libregnum =LrgCollisionMesh=), =LfPlayerMotor= |
-| Interaction (M2) | =src/interact/=     | =LfActivation= (activate ray, modes), =LfActionSystem= (RDB actions, doors) |
-| Session (M2)   | =src/session/=        | =LfSession=: the GPU-free simulation root (world, player, clock, tick) |
-| UI (M2)        | =src/ui/=             | WoW-style frame model: =LfUiManager=, =LfUiFrame= and widgets, =LfUiSkin= |
-| Game           | =src/game/=           | =LfGame= (libregnum 3D template), camera rig, states; from M2 the presentation of an =LfSession=, and =LfNewGame= |
-| Features       | =src/features/=       | optional gameplay systems (=LfFeature= subclasses)                 |
-| Mods           | =src/mod/=, =src/scripting/= | mod host over =LrgModManager=, script API over =LrgScripting=|
+| Layer | Directory | Responsibility | Design notes |
+|-------+-----------+----------------+--------------|
+| Core | =src/= (=lf-*=) | errors, enums and their nicks, forward declarations, version, the umbrella header | [[file:api/core.org][api/core.org]] |
+| Utilities | =src/util/= | case-insensitive filesystem lookup, the private frame timing log | [[file:api/core.org][api/core.org]], [[file:world/performance.org][world/performance.org]] |
+| Configuration | =src/config/= | =LfConfig= (the schema is its properties), =LfConfigCompiler= (=config.c=) | [[file:configuration/00_index.org][configuration/]] |
+| Hooks | =src/hooks/= | =LfHookBus=, =LfHookEvent=, the four reductions | [[file:hooks/00_index.org][hooks/]] |
+| Data discovery and VFS | =src/vfs/= | =LfInstallLocator=, =LfInstall=, =LfVfs= (ARENA2 plus mod overlays) | [[file:installation/00_index.org][installation/]], [[file:assets/00_index.org][assets/]] |
+| Formats | =src/formats/= | pure parsers of every classic file (BSA, TEXTURE, ARCH3D, BLOCKS, MAPS, WOODS, QBN/QRC, VID, FLC, HMI, ...) | [[file:formats/00_index.org][formats/]] |
+| Rules | =src/rules/= | seeded random streams, provenance-tagged numeric tables (=data/tables/*.yaml=), the =FormulaHelper= port | [[file:rules/00_index.org][rules/]] |
+| Assets | =src/assets/= | palette to RGBA textures with mipmaps, ARCH3D to static batches, climate swaps, overrides | [[file:assets/00_index.org][assets/]] |
+| World | =src/world/= | coordinates, terrain, locations, dungeons, interiors, the streamed overworld (threaded), the world clock, lighting, sky, weather | [[file:world/00_index.org][world/]] |
+| Physics | =src/physics/= | =LfCollisionWorld=, =LfPlayerMotor= (walk, climb, hang, rappel, swim, levitate), =LfMovement=, water, the head bob | [[file:physics/00_index.org][physics/]] |
+| Interaction | =src/interact/= | =LfActivation= (the ray, modes), =LfActionSystem= (RDB action chains, doors) | [[file:interact/00_index.org][interact/]] |
+| Entities | =src/entity/= | entities, the player, races, progression, rest, enemies and their AI and navigation, NPCs and townsfolk | [[file:entity/00_index.org][entity/]] |
+| Items | =src/items/= | templates, items, collections, equipment, loot | [[file:items/00_index.org][items/]] |
+| Combat | =src/combat/= | melee, the weapon view, casting, missiles, death | [[file:combat/00_index.org][combat/]] |
+| Magic | =src/magic/= | the effect framework, every effect, spellbooks, magic items; =special/=: curses, Daedra summoning; =artifacts/= | [[file:magic/00_index.org][magic/]] |
+| Quests | =src/quest/= | the IR, the QBN/QRC and Daggerfall Unity front ends, the machine, the session world, the certification harness; =special/=: the main quest | [[file:quests/00_index.org][quests/]] |
+| Society, talk, economy, crime | =src/society/=, =src/talk/=, =src/economy/=, =src/crime/= | factions and guilds, conversations and rumours, shops, banks, taverns, training, crimes, guards and the court | [[file:society/00_index.org][society/]], [[file:talk/00_index.org][talk/]], [[file:economy/00_index.org][economy/]], [[file:crime/00_index.org][crime/]] |
+| Travel, automap | =src/travel/=, =src/automap/= | fast travel, the travel map, encounters; the 3D automap and the town map | [[file:travel/00_index.org][travel/]], [[file:automap/00_index.org][automap/]] |
+| Audio, media | =src/audio/=, =src/media/= | the sound library, sound events, positional effects, music, ambience; VID/FLC players, the intro, the cinematics queue | [[file:audio/00_index.org][audio/]], [[file:media/00_index.org][media/]] |
+| Saves | =src/save/= | =LfSaveGame= (slots, sections), =classic/= (DOS save import) | [[file:save/00_index.org][save/]] |
+| Session | =src/session/= | =LfSession=: the GPU-free simulation root that owns every system above and runs the tick | [[file:session/00_index.org][session/]] |
+| UI | =src/ui/= | the WoW-style frame model (=LfUiManager=, frames, widgets, skins), the HUD, every window (=windows/<area>/=), UI addons (=addons/=), the UI event bridge | [[file:ui/00_index.org][ui/]] |
+| Game | =src/game/= | =LfGame= (the window on libregnum's 3D template), input actions, the camera rig, the front end (=states/=), the new game | [[file:game/00_index.org][game/]] |
+| Features | =src/features/= | optional gameplay systems (=LfFeature= subclasses) | [[file:features/00_index.org][features/]] |
+| Mods and scripting | =src/mod/=, =src/scripting/= | the mod host over =LrgModManager=, the =lf.*= script API over =LrgScripting= | [[file:mods/00_index.org][mods/]] |
 
-Formats never touch libregnum; they turn bytes into plain records so they can be tested without a GPU and reused by tools.  Assets and world are the only layers that create engine objects.
+Formats never touch libregnum; they turn bytes into plain records so they can be tested without a GPU and reused by tools.  Assets, world rendering, the UI and the game are the only layers that create engine (GPU) objects; everything from rules to the session runs headless.  The executable (=src/main.c=) is a thin command line over the library; =tools/lf-dump= reads the formats directly.
+
+* Simulation and presentation
+
+#+begin_example
+             presentation (windowed only)                         simulation (headless as well)
+ ┌──────────────────────────────────────────────┐       ┌───────────────────────────────────────────────┐
+ │ LfGame: window, input actions ──────────────────────▶ │ LfSession: world, player, motor, entities,    │
+ │   camera rig, weapon view, sky, terrain,      │ step  │   NPCs, magic, quests, guilds, economy, law,   │
+ │   scenes, billboards, water, weather,  ◀──────────────│   travel, saves, cinematics, main quest, ...   │
+ │   cinematics, UI (HUD, windows, addons)       │ read  │   every roll from LfRandom, no wall clock      │
+ └──────────────────────────────────────────────┘       └───────────────────────────────────────────────┘
+          ▲ draw hooks, UI events                                   ▲ hooks, lf.* script API, config.c
+#+end_example
+
+=--no-window= runs the session alone: the scripted play-throughs (=make test-play=), the certification (=make test-certify=) and most hermetic tests drive it through =lf.player=, =lf.world=, =lf.test= and the C API.  The presentation never decides game rules; when it needs the session to wait (a cinematic, a modal window), the session is held, and headless runs finish such requests at once.  The milestone contracts define the details: [[file:design/m2-contract.org][M2]] (the split), [[file:design/m7-contract.org][M7]] (the tick order with every subsystem).
 
 * Startup order
 
-1. Parse the command line; informational flags (=--version=, =--generate-*=) exit immediately.
-2. Load YAML (=lf_config_find_yaml=); a broken file is fatal and leaves defaults untouched.
+1. Parse the command line; informational flags (=--version=, =--license=, =--generate-*=, =--list-saves=) exit immediately.
+2. Load YAML (=lf_config_find_yaml()=); a broken file is fatal and leaves defaults untouched.
 3. Compile and run =config.c= (=LfConfigCompiler=); on failure the YAML state is kept.
-4. Apply command line overrides (=--camera=, =--location=, =--set key=value=).
+4. Apply command line overrides (=--camera=, =--start-cell=, =-s key=value=, ...).
 5. Emit =config-loaded=.
-6. Resolve the Daggerfall data (=LfInstallLocator=); emit =arena2-mounted=.
+6. Resolve the Daggerfall data (=LfInstallLocator=); emit =arena2-mounted=.  =--list-installs=, =--list-locations=, =--list-classic-saves= answer here.
 7. Create the VFS, load mods (=LfModHost=: overlays, script API, default hook owner per mod), emit =mods-loaded=; =--no-mods= skips loading but still emits it.
-8. Start the engine (=startup=), then either the viewer (a viewer flag: build the start location, =world-ready=) or, from M2 and by default, a new game (=LfSession= + =lf_new_game_start()=, =new-game=, =world-ready=, optional =--script=); run the loop (=pre-update=, =post-update=, =pre-draw=, =post-draw=, =draw-hud=), then =shutdown=.
-
-From M2 the simulation (=LfSession=) and its presentation (=LfGame=) are separate: the session runs headless with =--no-window= (scripted play-throughs, =make test-play=) and =LfGame= only reads input into it, steps it and draws it.  See [[file:design/m2-contract.org][design/m2-contract.org]].
+8. Create the session.  Then one of:
+   - a viewer flag (=--location=, =--dungeon=, =--building=, =--overworld=): build the place, =world-ready=;
+   - =--load SLOT=: restore the slot;
+   - =--new-game= (or headless): =lf_new_game_start()= with the configured start, =new-game=, =world-ready=, optional =--import-classic=;
+   - otherwise, windowed: the front end (the intro, the title menu, character creation), which starts or loads the game.
+9. Run the loop: windowed, =LfGame= (=startup=, =pre-update=, the session's tick, =post-update=, =pre-draw=, =post-draw=, =draw-hud=, =shutdown=); headless, =--frames= ticks of the session with an optional =--script=.
+10. Unload mods after =shutdown=; exit with the session's quit status (scripts' =lf.test.quit(N)=) or the documented exit status ([[file:manual/command-line.org][manual/command-line.org]]).
 
 * Ownership rules
 
 - The default =LfConfig= and =LfHookBus= are process singletons; the C configuration receives both.
+- The session owns every simulation object (=(transfer none)= getters); constructors return =(transfer full)=; nothing in the simulation reads wall-clock time, and every roll comes from the session's =LfRandom=, so a seed and a fixed step reproduce a run.
 - Handlers connected by the C configuration are owned by ="c-config"=, those of a mod by the mod id; =lf_hook_bus_disconnect_owner()= removes them as a unit.
 - The C configuration is made resident and never unloaded: it may have registered GTypes or callbacks.
 - Mod code is unloaded with its mod (libregnum closes crispy/native modules), so the mod host removes a mod's hooks and overlays *before* unloading it; C mods must not register GTypes or callbacks outside the hook bus.
 - Mods are unloaded after =shutdown= has been emitted.
+- Saves have one section per subsystem; a load validates everything before it changes anything.
 
-* Data flow (milestone 1 target)
+* Data flow
 
 #+begin_example
-ARENA2/*.BSA ──formats──▶ records ──assets──▶ GrlTexture / LrgStaticBatch
-                                   └─world──▶ location / dungeon / terrain chunks ──▶ LfGame draw
-                    ▲                         ▲
-            asset-* transform hooks   spawn-flat / location hooks (mods, C config)
+ARENA2/*.BSA, TEXTURE.nnn, WOODS.WLD, *.QBN ... ──formats──▶ records ──assets──▶ textures, static batches, billboards
+        (LfVfs: mod overlays first)              │                └─world──▶ locations, dungeons, terrain, interiors ──▶ LfGame draw
+                                                 ├─rules/tables──▶ entities, items, magic, economy, law (LfSession tick)
+                                                 └─quest front ends──▶ IR ──▶ quest machine ──▶ the session world
+           ▲                                             ▲
+   asset-* transform hooks, overlays            location, spawn and quest hooks (mods, config.c), lf.* scripts
 #+end_example
+
+See [[file:design/00_index.org][design/]] for each milestone's contract, and [[file:api/headers.org][api/headers.org]] for every public header.

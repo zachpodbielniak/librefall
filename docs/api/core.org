@@ -1,0 +1,92 @@
+#+title: Core headers
+#+description: librefall.h, lf-types.h, lf-enums.h, lf-error.h, lf-version.h, util/lf-fs.h and vfs/lf-install.h: the declarations every other header builds on
+#+authors: Zach Podbielniak
+#+categories: librefall api
+#+created: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 0.1.0
+
+* The umbrella header (=src/librefall.h=)
+
+The only header users include: =#include <librefall/librefall.h>= (installed, =pkg-config --cflags librefall-1=) or =#include "librefall.h"= inside the library.  It defines =LIBREFALL_INSIDE=, includes every public header in dependency order, and undefines it again.  Every public header refuses to be included directly:
+
+#+begin_src c
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+#+end_src
+
+=LIBREFALL_COMPILATION= is defined for the library's own sources (and the GIR scanner), so private headers (=*-private.h=, neither installed nor scanned) can include public ones.  Each milestone contract prepares a block of =librefall.h= for its units' new headers.
+
+* Forward declarations (=src/lf-types.h=)
+
+The typedefs of every GObject and boxed type, so headers can name each other's types without including each other: =typedef struct _LfSession LfSession;= and so on, grouped by milestone.  Each type's own header declares it fully (=G_DECLARE_FINAL_TYPE= for leaf types, =G_DECLARE_DERIVABLE_TYPE= only for real extension points such as =LfFeature=, boxed types for shared value records such as =LfInstall=).
+
+* Enums (=src/lf-enums.h=, =lf-enums.c=)
+
+Every public enum, registered with =G_DEFINE_ENUM_TYPE=.  The value *nicks* are the stable names used by YAML, the command line, hooks and scripts (=third-person=, =location-enter=, =king-of-worms=); the numeric values are append-only, because compiled C configurations and native mods carry them.
+
+| Function | Does |
+|----------+------|
+| =lf_enum_from_nick(type, nick, &value)= | the value of a nick; =FALSE= for an unknown one |
+| =lf_enum_to_nick(type, value)= | the nick of a value (=NULL= when unknown) |
+
+The hook points (=LfHookPoint=) and their reductions are documented in [[file:../hooks/reference.org][hooks/reference.org]]; the other enums with the subsystem that owns them ([[file:headers.org][headers.org]]).
+
+* Errors (=src/lf-error.h=)
+
+Recoverable failures return a =GError= in the =LF_ERROR= domain (=lf_error_quark()=); =g_return_*= guards are only for programming errors, never for validating data files.  Milestones add no new codes without need.
+
+| Code | Meaning |
+|------+---------|
+| =LF_ERROR_FAILED= | generic failure |
+| =LF_ERROR_NOT_FOUND= | a file, record or symbol does not exist |
+| =LF_ERROR_INVALID_DATA= | input data is malformed or truncated |
+| =LF_ERROR_IO= | reading or writing a file failed |
+| =LF_ERROR_CONFIG= | a configuration value is invalid |
+| =LF_ERROR_COMPILE= | compiling a C configuration or script failed |
+| =LF_ERROR_INSTALL_NOT_FOUND= | no Daggerfall installation was found |
+| =LF_ERROR_INSTALL_INCOMPLETE= | an installation lacks required files |
+| =LF_ERROR_UNSUPPORTED= | the operation or data variant is not supported |
+| =LF_ERROR_NOT_IMPLEMENTED= | declared by a milestone contract, implemented by a later unit (none may remain at a milestone's end) |
+| =LF_ERROR_UNKNOWN_VERSION= | a data file of a version librefall does not know |
+| =LF_ERROR_INCOMPATIBLE= | a save game written by an incompatible version |
+| =LF_ERROR_NOT_ALLOWED= | the game refuses the request in its current state (saving while dead, a hook's deny vote) |
+| =LF_ERROR_CANCELLED= | the player cancelled the operation |
+
+* Version (=src/lf-version.h.in=)
+
+=rules.mk= generates =lf-version.h= from =lf-version.h.in= with the numbers of =config.mk=; never edit the generated header.
+
+| Symbol | Meaning |
+|--------+---------|
+| =LF_VERSION_MAJOR=, =LF_VERSION_MINOR=, =LF_VERSION_MICRO=, =LF_VERSION_STRING= | the version at compile time |
+| =LF_CHECK_VERSION(major, minor, micro)= | =TRUE= when the compile-time version is at least that |
+| =lf_get_version()= | the run-time version of the library (it may differ from a =config.c= compiled earlier) |
+
+* Case-insensitive files (=src/util/lf-fs.h=)
+
+Daggerfall names its files in upper case, while Steam, GOG and hand-copied installs on Linux keep whatever case the copy produced.  These helpers resolve names the way DOS did: an exact match first, then a case-insensitive scan of the directory.
+
+| Function | Does |
+|----------+------|
+| =lf_fs_find_child_ci(dir, name)= | the full path of entry =name= in =dir= (exact match preferred; among several case variants the first in directory order), or =NULL= |
+| =lf_fs_resolve_ci(base, relative)= | resolves ="DF/DAGGER/ARENA2"= component by component below =base= |
+| =lf_fs_count_matching_ci(dir, pattern)= | the regular files whose upper-cased name matches a glob (="TEXTURE.???"=) |
+| =lf_fs_expand_home(path, home)= | replaces a leading =~= |
+
+Every reader and the virtual filesystem open data files through them.
+
+* Installations (=src/vfs/lf-install.h=)
+
+=LfInstall= is one candidate Daggerfall installation, a reference-counted boxed type: where it came from (=LfInstallSource=: =env=, =cli=, =c-config=, =yaml-config=, =steam=, =steam-flatpak=, =heroic=, =heroic-flatpak=, =wine=, =daggerfall-unity=, =search-path=, =standard=), the path examined, a human-readable detail (the Steam library, the Heroic entry), the ARENA2 directory found below it and its status (=LfInstallStatus=: =valid=, =incomplete=, =not-found=) with the list of missing files.
+
+| Function | Does |
+|----------+------|
+| =lf_install_new(source, path, detail)= | examines =path= at once: descends the known layouts (=ARENA2=, =DAGGER/ARENA2=, =DF/DAGGER/ARENA2=) case-insensitively and validates what it finds |
+| =lf_install_ref()=, =unref()= | |
+| =get_source()=, =get_path()=, =get_detail()=, =get_arena2_path()=, =get_status()=, =get_missing()=, =is_valid()= | the result |
+| =lf_install_describe()= | the one-line summary =--list-installs= prints |
+| =lf_install_find_arena2(path)= | the ARENA2 directory at or below a path, without validating it |
+
+=LfInstallLocator= (=src/vfs/lf-install-locator.h=) produces them in precedence order; the search and the validation rules are in [[file:../installation/discovery.org][installation/discovery.org]].

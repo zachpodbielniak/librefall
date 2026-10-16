@@ -1,16 +1,39 @@
 #+title: User manual
-#+description: How to install, play, configure and extend librefall: the player's guide
+#+description: How to install, run, play, configure and extend librefall: the player's guide
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 1.0.0
 
-The player's guide to librefall: what it needs, how to start, how to play the classic game and what librefall adds.  The design notes for contributors are elsewhere ([[file:../00_index.org][docs/]]).  This manual is the M7 deliverable of U7.5 (=m7-docs=); the M7 contract wrote its outline, each page's sections are U7.5's to write.
+The player's guide to librefall: what it needs, how to build and start it, how to play the classic game and what librefall adds on top.  It is written for people who want to play; the design notes for contributors are elsewhere ([[file:../00_index.org][docs/]]), and every page here links to them where a detail matters.
 
-- [[file:getting-started.org][getting-started.org]]: the Daggerfall data, building, the first start, the title menu, a new character, Privateer's Hold
-- [[file:playing.org][playing.org]]: controls, the HUD, the windows, travel, towns, guilds, quests, magic, rest, saving
-- [[file:main-quest.org][main-quest.org]]: the main quest from the letter to the endings, without spoilers of the story text
-- [[file:options.org][options.org]]: the options window, =config.yaml=, =config.c=, the command line; every key in [[file:../configuration/reference.org][configuration/reference.org]]
-- [[file:mods.org][mods.org]]: installing mods and UI addons; writing them in [[file:../mods/00_index.org][mods/]]
-- [[file:troubleshooting.org][troubleshooting.org]]: data not found, black screens, sound, performance, saves, reporting a bug
+librefall plays /The Elder Scrolls II: Daggerfall/ (1996) from the data of your own copy of the game, with a native C/GObject engine ([[file:../../deps/libregnum][libregnum]]) instead of the DOS executable or Unity.  It follows Daggerfall Unity's rules and fixes (the game logic is ported from it), and adds the Daggerfall Online style extras: a third-person camera, a WoW-style UI addon system, and mods and configuration in Lua, Python, JavaScript and C.
+
+* Read in this order
+
+1. [[file:installing.org][installing.org]]: the Fedora packages, building, the SoundFont for music, Wayland support
+2. [[file:game-data.org][game-data.org]]: getting the free game data and how librefall finds it (Steam native and Flatpak, GOG, Heroic, Wine, =LIBREFALL_ARENA2=)
+3. [[file:getting-started.org][getting-started.org]]: the first start, the title menu, a new character, the quick start, Privateer's Hold, starting elsewhere
+4. [[file:controls.org][controls.org]]: the default keys and mouse, activation modes, rebinding
+5. [[file:playing.org][playing.org]]: the HUD and the windows, travel, towns, guilds, quests, magic, curses, Daedra, resting
+6. [[file:saves.org][saves.org]]: saving and loading, quick and auto saves, importing a classic DOS save
+
+* Reference
+
+- [[file:command-line.org][command-line.org]]: every command line option, with examples and exit statuses
+- [[file:options.org][options.org]]: the options window and every key of =config.yaml=, section by section
+- [[file:c-config.org][c-config.org]]: =config.c=, the compiled C configuration, and hooks with examples
+- [[file:mods.org][mods.org]]: installing, enabling and writing mods and UI addons, with examples
+- [[file:beyond-classic.org][beyond-classic.org]]: the third-person camera and the other Daggerfall Online and Daggerfall Unity style features
+- [[file:main-quest.org][main-quest.org]]: how the main quest is run, the seven endings and what follows them, without the story's text
+- [[file:differences.org][differences.org]]: known differences from classic Daggerfall and Daggerfall Unity
+- [[file:lf-dump.org][lf-dump.org]]: inspecting and exporting the game data with =lf-dump=
+- [[file:troubleshooting.org][troubleshooting.org]]: data not found, black screens, no music, the mouse on Wayland, performance logging, reporting a bug
+
+* Conventions
+
+- Commands are shown as you type them in a shell; =librefall= means the binary, which a source build leaves at =build/release/librefall= (see [[file:installing.org][installing.org]]).
+- An option written =section.key= (=video.fov=) is a key of =config.yaml=; every such key can also be set for one run with =-s section.key=value=.
+- =~/.config=, =~/.local/share= and =~/.cache= stand for =$XDG_CONFIG_HOME=, =$XDG_DATA_HOME= and =$XDG_CACHE_HOME=.
+- The game data (ARENA2) is never part of librefall; nothing in this manual quotes the game's text.

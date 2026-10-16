@@ -1,0 +1,86 @@
+#+title: The game data
+#+description: Getting the free Daggerfall data and how librefall finds it: Steam native and Flatpak, GOG and Heroic, Wine prefixes, Daggerfall Unity, LIBREFALL_ARENA2
+#+authors: Zach Podbielniak
+#+categories: librefall manual
+#+created: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 1.0.0
+
+librefall contains no game data.  It reads the original files of Daggerfall (the =ARENA2= directory: models, textures, maps, quests, music, sounds, videos and text) from your own copy, at run time, and never copies or changes them.  Bethesda gives the game away for free.
+
+* Getting the game
+
+- *Steam*: "The Elder Scrolls II: Daggerfall" is a free download.  Install it like any game; it runs under DOSBox (or Proton) in Steam, but librefall only needs the files.  The native Steam client and the Flatpak (=com.valvesoftware.Steam=) both work.
+- *GOG*: the free GOG release, installed with GOG Galaxy under Wine, with Heroic (native or Flatpak), or by hand.
+- *Older downloads and CDs*: any complete =DAGGER= directory with =ARENA2= inside, copied to a directory of your choice.  File name case does not matter (=dagger/arena2= copied from a CD works).
+- *Daggerfall Unity*: if you already set Daggerfall Unity up, librefall reads the path from its settings.
+
+A minimal CD install (data left on the CD) is reported as =incomplete=; use the full data of one of the releases above.
+
+* Checking what librefall finds
+
+#+begin_src sh
+librefall --list-installs
+#+end_src
+
+prints every candidate with where it came from, its status and the ARENA2 path, for example:
+
+#+begin_example
+steam-flatpak   valid      ~/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/The Elder Scrolls Daggerfall/DF/DAGGER/ARENA2  (Steam library ...)
+#+end_example
+
+| Status | Meaning |
+|--------+---------|
+| =valid= | usable: =ARCH3D.BSA=, =BLOCKS.BSA=, =MAPS.BSA=, =DAGGER.SND=, =WOODS.WLD= and at least 472 =TEXTURE.nnn= files (Daggerfall Unity's own test) |
+| =incomplete= | an ARENA2 directory with files missing; listed, never used |
+| =not-found= | nothing that looks like ARENA2 at or below the path |
+
+=-v= (=--verbose=) also prints every rejected candidate and why.
+
+* Where librefall looks
+
+Without anything configured, librefall searches, in this order, and takes the first valid install:
+
+1. *Steam (native)*: =~/.local/share/Steam=, =~/.steam/steam=, =~/.steam/root=.
+2. *Steam (Flatpak)*: =~/.var/app/com.valvesoftware.Steam/.local/share/Steam= and =.../.steam/steam=.  For each Steam root, every library of =steamapps/libraryfolders.vdf= (other drives) is searched, by the app manifest of the free release (=appmanifest_1812390.acf=), the older id 275170, any manifest whose name contains "Daggerfall", then the usual directory names; the data sits at =DF/DAGGER/ARENA2= inside.
+3. *Heroic (GOG)*: =~/.config/heroic= and the Heroic Flatpak's config (=gog_store/installed.json=), and =~/Games/Heroic/*Daggerfall*=.
+4. *Wine prefixes*: =~/.wine=, Bottles (native and Flatpak), Lutris (=~/Games/*=); inside =drive_c= the GOG, GOG Galaxy and Steam locations and =DAGGER=.
+5. *Daggerfall Unity*: =MyDaggerfallPath= of its =settings.ini=.
+6. *=arena2.search-paths=* from =config.yaml=.
+7. *Standard directories*: =~/.local/share/librefall/arena2=, =~/GOG Games/Daggerfall=, =~/Games/Daggerfall=, =~/Games/DAGGER=, =~/dosbox/DAGGER=, =~/DOS/DAGGER=, =/usr/share/games/daggerfall=, =/usr/local/share/games/daggerfall=, =/opt/daggerfall=.
+
+The complete rules are in [[file:../installation/discovery.org][installation/discovery.org]].
+
+* Choosing an install yourself
+
+Any of these accepts the install root, the =DAGGER= directory or =ARENA2= itself.  From the strongest to the weakest:
+
+| Order | How | Example |
+|-------+-----+---------|
+| 1 | the environment variable =LIBREFALL_ARENA2= (a colon-separated list is tried in order) | =LIBREFALL_ARENA2=~/games/DAGGER/ARENA2 librefall= |
+| 2 | the command line | =librefall --arena2 "~/GOG Games/Daggerfall"= |
+| 3 | =config.c= | =lf_config_set_arena2_path(config, "/data/DAGGER");= |
+| 4 | =config.yaml= | =arena2: { path: ~/games/DAGGER }= |
+| 5 | autodetection | unless =arena2.autodetect: false= or =LIBREFALL_NO_AUTODETECT=1= |
+
+The strongest source that is set decides alone: if it points at the wrong place, librefall stops with an error that names it (exit status 2) instead of quietly playing another install.  To keep extra places in the search without overriding it, list them in =arena2.search-paths=:
+
+#+begin_src yaml
+arena2:
+  path: null
+  autodetect: true
+  search-paths:
+    - ~/games/daggerfall-cd-copy
+#+end_src
+
+* Optional data
+
+| Data | Option | What it adds |
+|------+--------+--------------|
+| =SPELLS.STD= | =magic.spells-path=, =--spells FILE= | the standard spells sold by the Mages Guild; librefall looks in ARENA2, then the =DAGGER= directory above it |
+| a Daggerfall Unity install | =quests.dfu-path=, =--dfu-path=, with =quests.source= | Daggerfall Unity's quest text files instead of, or over, the classic QBN/QRC quests ([[file:playing.org][playing.org]]) |
+| classic saves =SAVE0= .. =SAVE5= beside ARENA2 | =--list-classic-saves=, =--import-classic N= | importing a DOS character ([[file:saves.org][saves.org]]) |
+
+* What is read, and what is written
+
+librefall only reads the install.  Everything it writes goes to your home directory: =~/.config/librefall/= (=config.yaml=, =config.c=, the UI addons' settings), =~/.local/share/librefall/= (=saves/=, =mods/=) and =~/.cache/librefall/= (compiled =config.c= and C mods).  =saves.dir= and =--saves-dir= move the saves.

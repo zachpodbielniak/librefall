@@ -1,0 +1,40 @@
+#+title: Inspecting the game data
+#+description: lf-dump, the command line inspector for Daggerfall's data files: listing archives, exporting textures, models, sounds, music and videos, and reading quests
+#+authors: Zach Podbielniak
+#+categories: librefall manual
+#+created: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 1.0.0
+
+=lf-dump= (=build/release/lf-dump=) reads your data with the same readers the game uses.  It is useful for mod authors (which texture is that?), for bug reports (does the data decode?) and for curiosity.  It only reads; exports go where =--out= says.
+
+#+begin_src sh
+lf-dump COMMAND FILE [--record N] [--frame N] [--out DIR]
+lf-dump --help        # every command with examples
+#+end_src
+
+| Command | FILE | Shows or exports |
+|---------+------+------------------|
+| =bsa= | any =*.BSA= | the records of an archive |
+| =texture= | =TEXTURE.nnn= | records and frames; =--out= writes PNGs (=-r=, =-f= pick one) |
+| =model= | =ARCH3D.BSA= | the models; =--record ID --out DIR= writes a Wavefront OBJ |
+| =snd= | =DAGGER.SND= | the sound clips; =--record N --out DIR= writes a WAV |
+| =midi= | =MIDI.BSA= or an =.HMI= | the songs; =--out= writes Standard MIDI files |
+| =vid=, =flc= | an =ANIM*.VID=, a Daedra =*.FLC= | frames (and audio) as PNG and WAV |
+| =class=, =monster=, =classes=, =biog= | =CLASSnn.CFG= / ARENA2, =MONSTER.BSA=, =CLASSES.DAT=, =BIOG??T0.TXT= | careers, the class questionnaire, biographies |
+| =items=, =magic=, =spells=, =effects= | =FALL.EXE=, =MAGIC.DEF=, =SPELLS.STD=, ARENA2 | item templates, magic items and artifacts, spells and the effects they map to |
+| =faction=, =namegen=, =rumor=, =book= | =FACTION.TXT=, =NAMEGEN.DAT=, =RUMOR.DAT=, =BOOKS/BOK*.TXT= | factions, name banks, rumours, books |
+| =qbn=, =qrc=, =quest= | a quest's =.QBN= / =.QRC=, or a quest name | a quest's logic, its messages, librefall's compiled form with warnings; =qbn --stats ARENA2= checks every quest |
+| =buildings= | ARENA2 with =--location NAME= | a town's buildings: names, kinds, quality, owners, hours |
+| =mainquest= | ARENA2 | the story quests, their cinematics, the endings' global variables ([[file:main-quest.org][main-quest.org]]) |
+
+Examples:
+
+#+begin_src sh
+lf-dump texture ~/DAGGER/ARENA2/TEXTURE.210 -r 3 -f 0 --out /tmp/tex
+lf-dump model ~/DAGGER/ARENA2/ARCH3D.BSA --record 456 --out /tmp/models
+lf-dump buildings ~/DAGGER/ARENA2 --location Daggerfall
+lf-dump mainquest ~/DAGGER/ARENA2
+#+end_src
+
+The file formats behind each command are described in [[file:../formats/00_index.org][formats/]].

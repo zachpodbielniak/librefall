@@ -3,10 +3,15 @@
 #+authors: Zach Podbielniak
 #+categories: librefall formats
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 0.2.0
 
+- [[file:bsa.org][bsa.org]]: the BSA container shared by the archives below (=LfBsaFile=)
+- [[file:arch3d.org][arch3d.org]]: ARCH3D.BSA 3D models, the model fix table and =LfMesh=
+- [[file:texture.org][texture.org]]: TEXTURE.nnn wall, ground and billboard archives
 - [[file:blocks.org][blocks.org]]: BLOCKS.BSA (RMB city blocks, RDB dungeon blocks, RDI)
+- [[file:maps.org][maps.org]]: MAPS.BSA locations, CLIMATE.PAK and POLITIC.PAK world map grids
+- [[file:woods.org][woods.org]]: WOODS.WLD world height map and terrain samples
 - [[file:img.org][img.org]]: .IMG images (headered, headerless, RLE, embedded palettes)
 - [[file:cif-rci.org][cif-rci.org]]: .CIF/.RCI multi-record images and weapon animations
 - [[file:sky.org][sky.org]]: SKY??.DAT sky palettes and images
@@ -31,4 +36,4 @@
 - [[file:flc.org][flc.org]]: the Daedra *.FLC animations (Autodesk FLI/FLC)
 - [[file:hmi.org][hmi.org]]: MIDI.BSA HMI songs, the HMI to Standard MIDI File converter and the SMF validator
 
-More pages are added as each reader lands (milestone 1, phase 2).
+Every public header's page is listed in [[file:../api/headers.org][api/headers.org]].
