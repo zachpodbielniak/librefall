@@ -496,8 +496,9 @@ stand_near(
  * travel_to_pixel:
  * The player leaves the building or dungeon by its door and fast
  * travels to map pixel @x, @y (lf_travel_plan() and lf_travel_execute()
- * on foot, cautiously, camping: free of charge and arriving by day; the
- * trip's encounters are off, a certification is not about ambushes).
+ * on foot, recklessly, camping: free of charge and as fast as walking
+ * goes, quests have deadlines; the trip's encounters are off, a
+ * certification is not about ambushes).
  * When the travel map refuses (an enemy nearby, the sun for a vampire)
  * the harness moves the player there itself (lf_world_teleport_map_pixel())
  * and lets the trip's time pass, logging why.
@@ -542,7 +543,7 @@ travel_to_pixel(
 		return FALSE;
 	}
 	lf_travel_options_init(&choices);
-	choices.speed_cautious = TRUE;
+	choices.speed_cautious = FALSE;
 	choices.sleep_inn = FALSE;
 	choices.travel_ship = FALSE;
 	encounters = lf_travel_get_encounters(travel);

@@ -177,8 +177,8 @@ end
 -- questionnaire, the biography by hand, a NAMEGEN name, a face, every
 -- bonus point, reflexes, the summary), then lf.chargen.start(): a new
 -- game with the character at the configured start.  @opts: race,
--- gender, attribute (where the bonus points go), reflexes.  Returns the
--- name.
+-- gender, class (picked from the list instead of the questionnaire),
+-- attribute (where the bonus points go), reflexes.  Returns the name.
 function cert.chargen(opts)
 	opts = opts or {}
 	local race = opts.race or "breton"
@@ -186,16 +186,24 @@ function cert.chargen(opts)
 	lf.test.assert_eq(lf.chargen.begin(), "race", "a creation starts at the race map")
 	lf.test.assert_eq(lf.chargen.race(race), "gender", "race -> gender")
 	lf.test.assert_eq(lf.chargen.gender(gender), "class-method", "gender -> class method")
-	lf.test.assert_eq(lf.chargen.class_method(true), "class-questions", "the questionnaire")
-	local step = "class-questions"
-	local answers = 0
-	while step == "class-questions" and lf.chargen.suggested_class() == nil do
-		step = lf.chargen.answer_class(answers % 3)
-		answers = answers + 1
-		lf.test.assert(answers <= 10, "ten class questions at most")
+	local step
+	if opts.class ~= nil then
+		-- the class picked from the list
+		lf.test.assert_eq(lf.chargen.class_method(false), "class-list", "the class list")
+		lf.test.assert_eq(lf.chargen.class(opts.class), "biography-method",
+		                  "the class " .. opts.class)
+	else
+		lf.test.assert_eq(lf.chargen.class_method(true), "class-questions", "the questionnaire")
+		step = "class-questions"
+		local answers = 0
+		while step == "class-questions" and lf.chargen.suggested_class() == nil do
+			step = lf.chargen.answer_class(answers % 3)
+			answers = answers + 1
+			lf.test.assert(answers <= 10, "ten class questions at most")
+		end
+		lf.test.assert(lf.chargen.suggested_class() ~= nil, "the questionnaire suggests a class")
+		lf.test.assert_eq(lf.chargen.confirm_class(true), "biography-method", "Yes to the class")
 	end
-	lf.test.assert(lf.chargen.suggested_class() ~= nil, "the questionnaire suggests a class")
-	lf.test.assert_eq(lf.chargen.confirm_class(true), "biography-method", "Yes to the class")
 	lf.test.assert_eq(lf.chargen.biography_method(true), "biography-questions",
 	                  "the biography by hand")
 	step = "biography-questions"
@@ -224,6 +232,384 @@ function cert.chargen(opts)
 	lf.test.assert(lf.chargen.start(), "the new game starts with the created character")
 	lf.test.assert_eq(lf.player.name(), name, "the player is the created character")
 	return name
+end
+
+-- --- towns and halls ---
+
+-- the key, block and record of the nearest building door whose building
+-- name contains @pattern (plain text), nil when none has streamed in
+function cert.find_building(pattern)
+	local best, best_d = nil, nil
+	local i = 0
+	while true do
+		local door = lf.world.building_door(i)
+		if door == nil then
+			break
+		end
+		local bx, by, record = string.match(lf.world.object_building(door), "^(%d+),(%d+),(%d+),")
+		local key = tonumber(bx) * 65536 + tonumber(by) * 256 + tonumber(record)
+		local name = lf.society.building_name(key)
+		if name ~= nil and string.find(name, pattern, 1, true) then
+			local dx = lf.world.object_x(door) - lf.player.x()
+			local dz = lf.world.object_z(door) - lf.player.z()
+			if best_d == nil or dx * dx + dz * dz < best_d then
+				best = { door = door, key = key, name = name, bx = tonumber(bx), by = tonumber(by),
+				         record = tonumber(record) }
+				best_d = dx * dx + dz * dz
+			end
+		end
+		i = i + 1
+	end
+	return best
+end
+
+-- a step function: walk up to the door of the nearest building named
+-- like @pattern and open it (the real ray cast); waits for the town's
+-- blocks to stream in.  Stores the building in cert.building.
+function cert.enter_building(pattern)
+	return function()
+		if lf.world.space() == "interior" then
+			lf.world.exit()
+			return false
+		end
+		local b = cert.find_building(pattern)
+		if b == nil then
+			return false
+		end
+		lf.player.approach(b.door)
+		local outcome = lf.player.activate()
+		lf.test.assert_eq(outcome, "entered-building", "the door of " .. b.name .. " opens")
+		cert.building = b
+		lf.log("entered", b.name, "key", b.key)
+		return true
+	end
+end
+
+-- the load id of a person in the active space for whom @accept(id)
+-- answers true, nil when none
+function cert.find_npc(accept)
+	for i = 0, lf.npc.count() - 1 do
+		local id = lf.npc.id(i)
+		if accept(id) then
+			return id
+		end
+	end
+	return nil
+end
+
+-- --- solving a quest through the harness ---
+
+-- the resources of a run from lf.test.quest_describe(): a list of
+-- { kind, symbol, state } (state: the text after the colon)
+function cert.resources(uid)
+	local text = lf.test.quest_describe(uid)
+	local out = {}
+	if text == nil then
+		return out
+	end
+	for line in string.gmatch(text, "[^\n]+") do
+		local kind, symbol, rest = string.match(line, "^  (%a+) ([^ ]+)(.*)$")
+		if kind ~= nil then
+			out[#out + 1] = { kind = kind, symbol = symbol, state = string.match(rest, ": (.*)$") or "" }
+		end
+	end
+	return out
+end
+
+-- one harness action (goto, meet, defeat, take): ok, error.  A person
+-- who does not stand where they live while their hall or shop is closed
+-- is met again at noon (the player waits for the opening hours).
+function cert.act(action, uid, symbol)
+	local ok, err = pcall(lf.test["quest_" .. action], uid, symbol)
+	if not ok and action == "meet" and string.find(tostring(err), "does not stand", 1, true) then
+		lf.log("waiting for the opening hours to meet", symbol)
+		lf.world.advance_to_hour(12)
+		ok, err = pcall(lf.test["quest_" .. action], uid, symbol)
+	end
+	return ok, err
+end
+
+-- one action of the player on a run, or nil: the foes placed somewhere,
+-- the items lying somewhere, the persons placed somewhere, then the
+-- questor; each tried a bounded number of times (@tries: symbol -> count)
+local function next_action(uid, tries)
+	local res = cert.resources(uid)
+	local function fresh(symbol, limit)
+		return (tries[symbol] or 0) < limit
+	end
+	-- hidden (0x1) or destroyed (0x4) people are not there to meet
+	local function present(r)
+		local flags = tonumber(string.match(r.state, "%[flags 0x(%x+)%]") or "0", 16)
+		return flags % 2 == 0 and math.floor(flags / 4) % 2 == 0
+	end
+	for _, r in ipairs(res) do
+		if r.kind == "foe" and string.find(r.state, "placed at", 1, true) and
+		   not string.find(r.state, "^[1-9]") and fresh(r.symbol, 1) then
+			return "defeat", r.symbol
+		end
+	end
+	for _, r in ipairs(res) do
+		if r.kind == "item" and string.find(r.state, "^placed at") and fresh(r.symbol, 1) then
+			return "take", r.symbol
+		end
+	end
+	for _, r in ipairs(res) do
+		if r.kind == "person" and string.find(r.state, "^placed at") and present(r) and
+		   fresh(r.symbol, 2) then
+			return "meet", r.symbol
+		end
+	end
+	for _, r in ipairs(res) do
+		if r.kind == "person" and string.find(r.state, "^questor at") and present(r) and
+		   fresh(r.symbol, 2) then
+			return "meet", r.symbol
+		end
+	end
+	return nil
+end
+
+-- a step function playing quest run @uid to its end through the
+-- harness's actions (goto, meet, defeat, take), one action every
+-- @gap ticks (default 30, the quest machine ticks at 10 Hz); done when
+-- the run is no longer active.  People are met by cert.act().  Each
+-- resource is tried a few times while the run stays as it is; whenever
+-- the run changes (its description differs) every resource may be tried
+-- again.  With nothing left to try the player waits six hours (quest
+-- timers place people and items later) and tries again, at most @waits
+-- times (default 40, ten days), then the run fails with the run's
+-- description.  Each action and its outcome is logged.
+function cert.solve(uid, gap, waits)
+	gap = gap or 30
+	waits = waits or 40
+	local tries = {}
+	local last = nil
+	local seen = nil
+	local waited = 0
+	return function()
+		local status = lf.quest.status(uid)
+		if status ~= "active" then
+			return true
+		end
+		if last ~= nil and lf.test.ticks() - last < gap then
+			return false
+		end
+		last = lf.test.ticks()
+		-- the run's state without its clocks' seconds
+		local now = string.gsub(lf.test.quest_describe(uid) or "", "  clock [^\n]*\n", "")
+		if now ~= seen then
+			tries = {}
+			seen = now
+		end
+		local action, symbol = next_action(uid, tries)
+		if action == nil then
+			waited = waited + 1
+			if waited > waits then
+				cert.describe_all()
+				lf.test.fail("quest run " .. uid .. " stalled: nothing left for the player to do")
+			end
+			lf.log("solve", uid, "waits six hours (" .. waited .. ")")
+			lf.world.advance_to_hour((math.floor(lf.world.hour()) + 6) % 24)
+			tries = {}
+			return false
+		end
+		tries[symbol] = (tries[symbol] or 0) + 1
+		local ok, err = cert.act(action, uid, symbol)
+		lf.log("solve", uid, action, symbol, ok and "ok" or ("failed: " .. tostring(err)))
+		return false
+	end
+end
+
+-- a step function following @book, a playbook written for one quest
+-- from its QBN logic: a list of
+--   { "meet", symbol }  { "take", symbol }  { "defeat", symbol }
+--   { "goto", symbol }  the harness's actions, which must succeed
+--   { "task", name [, days] }  waits until the run's task is set, letting
+--                       up to @days (default 21) pass six hours at a time
+--   { "ended" }         waits until the run is no longer active
+-- and the step is done when the book is finished and the run ended.
+function cert.playbook(uid, book)
+	local index = 1
+	local waited = 0
+	local pause = 0
+	return function()
+		if pause > 0 then
+			pause = pause - 1
+			return false
+		end
+		local entry = book[index]
+		if entry == nil then
+			return lf.quest.status(uid) ~= "active"
+		end
+		local what = entry[1]
+		if what == "task" then
+			if lf.quest.task(uid, entry[2]) or lf.test.quest_task_seen(nil, entry[2]) and
+			   lf.quest.status(uid) ~= "active" then
+				lf.log("playbook", uid, "task", entry[2], "set")
+				index = index + 1
+				waited = 0
+				return false
+			end
+			waited = waited + 1
+			lf.test.assert(waited <= (entry[3] or 21) * 4,
+			               "task " .. entry[2] .. " set within " .. (entry[3] or 21) .. " days")
+			lf.world.advance_to_hour((math.floor(lf.world.hour()) + 6) % 24)
+			pause = 12
+			return false
+		elseif what == "ended" then
+			return lf.quest.status(uid) ~= "active"
+		end
+		local ok, err = cert.act(what, uid, entry[2])
+		lf.test.assert(ok, "playbook: " .. what .. " " .. entry[2] .. ": " .. tostring(err))
+		lf.log("playbook", uid, what, entry[2], "ok", "at", lf.world.hour())
+		index = index + 1
+		pause = 12
+		return false
+	end
+end
+
+-- --- a guild's first quest ---
+
+-- the steps that join a guild in a town's hall and play its first
+-- quest: @g = {
+--   town, region       where the hall is ("Daggerfall", "Daggerfall")
+--   hall               a plain-text pattern of the hall's name
+--   faction            the guild's faction name (lf.society.faction)
+--   join               true: join through the guild's service (can_join,
+--                      join); false: the guild is joined by its quest
+--   giver(id)          optional: accepts the person who gives the quest
+--                      (always one of the guild's own people)
+--   playbooks          optional: quest name -> cert.playbook() list, for
+--                      quests the generic solver cannot play
+--   avoid              optional: quest name -> why another member's offer
+--                      is taken instead (a known engine gap, logged)
+-- }
+-- The run's uid lands in g.uid, the quest's name in g.quest.
+function cert.guild_steps(g)
+	local faction = nil
+	local gold = nil
+	local reputation = nil
+	local giver = nil
+	return {
+		{ "exit-the-hold", function()
+			if lf.world.space() == "exterior" then
+				return true
+			end
+			local door = lf.world.nearest("static-door")
+			lf.player.approach(door)
+			lf.test.assert_eq(lf.player.activate(), "exited", "out of Privateer's Hold")
+			return true
+		end },
+		{ "travel-to-" .. g.town, function()
+			local interrupted = lf.travel.go_to(g.town, g.region)
+			lf.test.assert(not interrupted, "the trip to " .. g.town .. " went through")
+			lf.test.assert_eq(lf.world.location(), g.town, "arrived at " .. g.town)
+			-- by day: halls open at 11:00
+			lf.world.advance_to_hour(12)
+			return true
+		end },
+		{ "enter-the-hall", cert.enter_building(g.hall), 1800 },
+		{ "join", function()
+			faction = lf.society.faction(g.faction)
+			lf.test.assert(faction ~= nil and faction > 0, g.faction .. " is a faction")
+			lf.log("faction", g.faction, faction, "guild", lf.society.guild_kind(faction))
+			if g.join then
+				local can = lf.society.can_join(faction)
+				lf.test.assert(can == true, "the player may join " .. g.faction .. ": " .. tostring(can))
+				lf.test.assert(lf.society.join(faction), "joined " .. g.faction)
+				lf.test.assert(lf.society.is_member(faction), "a member of " .. g.faction)
+				lf.test.assert_eq(lf.society.rank(faction), 0, "at rank 0")
+				lf.log("joined", g.faction, "as", tostring(lf.society.title(faction)))
+			end
+			return true
+		end },
+		{ "ask-for-work", function()
+			if lf.npc.count() == 0 then
+				return false
+			end
+			local kind = lf.society.guild_kind(faction)
+			-- each question picks a quest (the guild's list, at random):
+			-- the one asked is the one accepted
+			local offers = {}
+			giver = cert.find_npc(function(id)
+				if g.giver ~= nil and not g.giver(id) then
+					return false
+				end
+				-- a member of the guild (its own faction or one of its
+				-- service factions), not a guest of another order
+				local f = lf.npc.faction(id)
+				if f == nil or f <= 0 or lf.society.guild_kind(f) ~= kind then
+					return false
+				end
+				local ok, offer = pcall(lf.quest.offer, id)
+				offers[id] = ok and offer or nil
+				if ok and offer ~= nil and g.avoid ~= nil and g.avoid[offer] ~= nil then
+					lf.log("passing over", offer, "offered by", lf.npc.name(id), ":", g.avoid[offer])
+					return false
+				end
+				return ok and offer ~= nil
+			end)
+			lf.test.assert(giver ~= nil, "someone in " .. cert.building.name .. " offers work")
+			g.quest = offers[giver]
+			gold = lf.items.gold()
+			reputation = lf.society.reputation(faction)
+			lf.log("offer from", lf.npc.name(giver), "(", lf.npc.faction(giver), "):", g.quest)
+			g.uid = lf.quest.accept(g.quest, giver)
+			lf.test.assert(g.uid ~= nil and g.uid > 0, "the quest " .. g.quest .. " starts")
+			return true
+		end, 600 },
+		{ "the-quest-runs", function()
+			if lf.quest.status(g.uid) ~= "active" then
+				return false
+			end
+			lf.log("journal:", lf.quest.log())
+			cert.describe(g.quest)
+			return true
+		end, 120 },
+		{ "play-the-quest", cert.solve_until_end(g), 60000 },
+		{ "paid", function()
+			cert.describe(g.quest)
+			lf.test.assert(lf.quest.success(g.uid), g.quest .. " succeeded")
+			lf.test.assert_eq(lf.test.quest_ended(g.quest), true, "quest-ended with success")
+			lf.log("gold", gold, "->", lf.items.gold(), "reputation", reputation, "->",
+			       lf.society.reputation(faction), "rank", lf.society.rank(faction))
+			lf.test.assert(lf.items.gold() > gold or lf.society.reputation(faction) > reputation,
+			               "the guild paid in gold or standing")
+			lf.test.assert(lf.society.reputation(faction) > reputation,
+			               "the guild's reputation rose")
+			lf.test.assert(lf.society.is_member(faction), "still a member of " .. g.faction)
+			return true
+		end },
+	}
+end
+
+-- a step function: the playbook g.playbooks[g.quest] when the script
+-- has one for the quest offered, else cert.solve(), of g.uid (both set
+-- by an earlier step)
+function cert.solve_until_end(g)
+	local solver = nil
+	return function()
+		if solver == nil then
+			if g.playbooks ~= nil and g.playbooks[g.quest] ~= nil then
+				lf.log("playing", g.quest, "by its playbook")
+				solver = cert.playbook(g.uid, g.playbooks[g.quest])
+			else
+				solver = cert.solve(g.uid)
+			end
+		end
+		return solver()
+	end
+end
+
+-- --- blockers ---
+
+-- the blockers met so far (an engine gap a certification had to step
+-- around with an explicit shortcut); cert.run fails at the end when
+-- there is one
+cert.blockers = {}
+
+function cert.blocker(text)
+	cert.blockers[#cert.blockers + 1] = text
+	lf.log("BLOCKER: " .. text)
 end
 
 -- --- the state machine ---
@@ -255,6 +641,15 @@ function cert.run(steps)
 			index = index + 1
 			since = lf.test.ticks()
 			if steps[index] == nil then
+				if #cert.blockers > 0 then
+					lf.log("cert: all " .. #steps .. " steps ran, with " .. #cert.blockers ..
+					       " blocker(s):")
+					for _, b in ipairs(cert.blockers) do
+						lf.log("  BLOCKER: " .. b)
+					end
+					lf.test.quit(2)
+					return
+				end
 				lf.log("cert: all " .. #steps .. " steps passed at tick " .. lf.test.ticks())
 				lf.test.quit(0)
 			else
