@@ -1,0 +1,96 @@
+#+title: Vampirism and lycanthropy
+#+description: The vampire and werebeast gameplay around the curse effects: infection, dreams, transformation, clans, cemeteries, feeding, the beast form, the rules for rest, travel, inventory, talk and crime, presentation data, racial and cure quests, cures
+#+authors: Zach Podbielniak
+#+categories: librefall magic curses vampirism lycanthropy
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The curses are two layers:
+
+- the effects (U5.2c, [[file:special.org][special.org]], [[file:diseases.org][diseases.org]]): the stage one infections =Vampirism-Infection=, =Werewolf-Infection=, =Wereboar-Infection= (a warning dream after a day, the curse after three more days, an evening two weeks later for vampires) and the stage two racial overrides =Vampirism-Curse= and =Lycanthropy-Curse= (advantages, immunities, sun and holy damage through Passive-Specials, thirst, the urge to kill, Hircine's Ring, full moons, the shapechange, the cures);
+- the gameplay around them (M9 lane special, M11 U11.2): =src/magic/special/lf-curses.{h,c}=, ported from Daggerfall Unity (MIT): =VampirismInfection= and =LycanthropyInfection= (videos, region, cemetery, record 401), =VampirismEffect= and =LycanthropyEffect= (rules, presentation, quests), =PlayerEntity= (the clan spells, the 38 / 84 day quest clock, =PreviousVampireClan=), =FormulaHelper.GetVampireClan= and the quest action =CurePcDisease=.
+
+The effects keep their own clocks; the gameplay layer only watches them from the session tick and needs no hook into the effect manager.
+
+* Stages
+
+=LfCurse= (=none=, =vampire=, =werewolf=, =wereboar=) and =LfCurseStage= (=none=, =infected=, =dreamed=, =cursed=) describe the player: =lf_curses_get_curse()=, =lf_curses_get_infection()=, =lf_curses_get_stage()=.  A cured curse or infection that waits for its last round already counts as gone.
+
+| Day | Vampirism | Lycanthropy |
+|-----+-----------+-------------|
+| 0 | infected (a vampire's hit at DFU's special infection chance, or =lf_curses_infect()=); the region is remembered | infected (a werewolf's or wereboar's hit) |
+| 1 | the dream: video ANIM0004.VID | the dream: video ANIM0002.VID |
+| 4 | the curse (the effects raise the time to an evening two weeks later and cure everything, the infection too); then the transformation below | the curse and the shapechange spell |
+
+=lf_curses_infect()= assigns an infection past saving throws and immunities (only a player above level 1 catches it, and never over a curse, as DFU); =lf_curses_make_cursed()= gives the curse at once with its spells (classic save import, debug, scripts: no videos, no cemetery).
+
+* The transformation
+
+=LfCurses= (=lf_curses_get_for_session()=) runs it when a curse appears that a followed infection led to:
+
+1. the clan: =lf_curses_clan_for_region()= of the region of infection (DFU =GetVampireClan=: the =vam= of the region's province faction in the user's FACTION.TXT; Lyrezi without one); a different clan replaces the Lyrezi default and its spells;
+2. the "death" video ANIM0012.VID (=LfCurses::video-requested=; DFU plays it before the curse, librefall after: the effect has already raised the time);
+3. the wake in a cemetery: =lf_curses_pick_cemetery()= picks a random location of the current region whose dungeon is a cemetery (DFU =GetRandomCemetery=) and the world enters it at its start marker; a region without one leaves the player where they are;
+4. TEXT.RSC record 401 (=LfCurses::text-requested=);
+5. =LfCurses::transformed=.
+
+Lycanthropes get the shapechange spell and =transformed=.  A curse found without an infection (a load, the import, =make_cursed=) only emits =transformed=.  The region is the location's (inside or at a location) or else the POLITIC.PAK region of the player's map pixel (DFU =PlayerGPS.CurrentRegionIndex=).
+
+* Clans
+
+=LfVampireClan= values are the clans' FACTION.TXT ids (DFU =VampireClans=).  The clan decides one of the advantages (the Anthotis also gain Intelligence) and the spells: every vampire learns 4, 90 and 91 of SPELLS.STD, each clan its own (=data/tables/diseases.yaml=, =vampirism/clan-spells=), all at minimum cost and tagged "vampire".  =lf_curses_set_vampire_clan()= moves a vampire to another clan with its spells; =lf_curses_teach_spells()= adds the missing ones; =lf_vampire_clan_get_name()= names them.  On the real data every one of the 62 regions has a clan and nine clans appear (=make test-arena2=).
+
+* Feeding and the urge to kill
+
+- A vampire feeds with any strike that hits (DFU =OnWeaponHitEntity=; the effects' =lf_effects_attach()= feeds on every weapon hit) and is sated for a day: =lf_curses_is_sated()=.  A vampire who has not fed may not rest (=lf_curses_check_rest()=: =not-sated=, TEXT.RSC 36).
+- A lycanthrope must kill an innocent once a month: afterwards the urge rises and health wanes (the effect).  =lf_curses_is_sated()= is FALSE while the urge rises.
+- =lf_curses_feed()= sates either at once (DFU's =vamp_feedme=, quests, scripts).
+
+* The beast form
+
+=lf_curses_shapechange()= (DFU =MorphSelf=, also the shapechange spell): once a day into the beast unless forced or wearing Hircine's Ring, back at any time; health refills; the hands empty.  While transformed (=lf_curses_is_transformed()=):
+
+| Rule | Function | DFU |
+|------+----------+-----|
+| the claws: WEAPON11.CIF, the high pitched swing, no draw sound | =lf_curses_get_weapon_type()= returns =werecreature= | =SetFPSWeapon= |
+| no inventory | =lf_curses_check_inventory()=: =shapechanged= | =GetSuppressInventory= |
+| no answers when talking | =lf_curses_check_talk()=: =shapechanged= | =GetSuppressTalk= |
+| no crimes recorded | =lf_curses_suppresses_crime()= | =SuppressCrime= |
+| no town population spawns | =lf_curses_suppresses_population()= | =SuppressPopulationSpawns= |
+| the beast's voices instead of the optional combat voices | =lf_curses_suppresses_combat_voices()=, =lf_curses_roll_attack_sound()= (attack 10%, else bark 20%) | =OnWeaponHitEntity= |
+| the beast's head and paper doll, no body or items | =lf_curses_get_head_image()= (WERE01I0.IMG wolf, WERE00I0.IMG boar), =lf_curses_get_paper_doll_background()= (WOLF00I0.IMG, BOAR00I0.IMG), =lf_curses_suppresses_paper_doll()= | =GetCustomHeadImageData=, =GetCustomPaperDollBackgroundTexture= |
+
+=lf_curses_refusal_message()= gives the HUD line of the refusals without a TEXT.RSC record (DFU's own English strings).
+
+* Vampires' other rules
+
+- No fast travel by day: =lf_curses_check_fast_travel()= returns =sunlight=.
+- The compound race: =lf_curses_get_race_name()= ("Vampire", "Werewolf", "Wereboar"), the head (VAMP00I0.CIF: females record race - 1, males 8 + race - 1), the paper doll background (SCBG08I0.IMG), all cut at (8, 7, 110, 184) of the 125 x 198 image.
+- Attack voices: bark 20%, else attack, by gender (=lf_curses_roll_attack_sound()=).
+- Silver or better weapons only, immunity to disease and paralysis, sun and holy damage: the effects (=lf_effect_manager_has_vampirism()= for the combat rules).
+
+* Quests and cures
+
+- Every 38 game days (minute multiples of 54720, DFU =PlayerEntity=) a vampire may get a clan quest: before the first one P0A01L00 at a roll of 1 .. 100 below 50 (then the clan's flag is set), afterwards a quest of the vampire guild group for the clan's faction at the same odds (=quest-requested= with a =NULL= name and the clan's faction id).  Lycanthropes get none.
+- Every 84 game days (multiples of 120960) a cure quest may start: =$CUREVAM= at a roll of 10 .. 100 below 30; =$CUREWER= at 1 .. 100 below 30 unless one is running.
+- =lf_curses_roll_quest()= rolls one on demand.  Requests go out as =LfCurses::quest-requested= and to the quest function the quest machine sets (=lf_curses_set_quest_func()=).
+- Cures come from those quests: the quest action "cure vampirism" / "cure lycanthropy" calls =lf_curses_cure_player()= (=lf_curses_cure()= on the player: the curse ends at the next round with its spells, the time raised a minute; a lycanthrope returns to human form with full health); a vampire's clan is remembered (=lf_curses_get_previous_clan()=, DFU =PreviousVampireClan=).  Infections are cured by =lf_curses_cure()= too, or by any cure disease.  =LfCurses::cured= lets the quest machine end the curse's quests (DFU =EndVampireQuests=: every running "P0" quest; =EndLycanthropyQuests=: =$CUREWER=).  Neither classic Daggerfall nor DFU sells a cure: temples cure diseases, not curses, and once the curse is set no cure disease touches it.
+
+* State
+
+The keeper's state is the save section "curses": the followed infection's key, its region and whether its dream was requested, the curse already handled, the minute of the last tick, the previous clan and whether a lycanthropy cure quest runs.  A new game, or a load of a save without the section, adopts the player as found (no transformation for an existing curse).  The curses' own state (clan, feeding, kind, transformation) is the effects' save data.
+
+* Interim wiring and lane requests
+
+Until the session owns it, =lf_special_attach()= creates the keeper as object data of the session, registers the save section and connects =POST_UPDATE= (=lf_curses_update()=), =NEW_GAME= and =LOAD=.  Everything that belongs to other systems (the game playing the videos and message boxes, melee using the claws, rest and travel asking the rules, the inventory and talk refusals, crime and population, the character sheet's race, head and paper doll, the quest machine's starts and cures, the save import) is listed in [[file:../design/lane-requests/special.org][the lane request]].
+
+* Script API
+
+=lf.special= (=src/scripting/lf-script-api-special.c=, listed by the next contract): =curse()=, =stage()=, =infect(curse)=, =make_cursed(curse[, clan])=, =cure()=, =clan()=, =set_clan(clan)=, =feed()=, =sated()=, =transformed()=, =shapechange([force])=, =check_rest()=, =check_travel()=.
+
+* Tests
+
+=tests/test-special.c= (=/special/curses/*=, =/special/save=): clans by region from a synthetic FACTION.TXT, cemeteries; a vampirism infection to a Haarvenu vampire with its dream, death, record 401, clan spells and cure; a wereboar infection; the vampire's rules (clan change, thirst, rest, travel by day and night, race, heads, background, voices); the werewolf's rules in both forms and the cure; racial and cure quests and their clock; the state and its refusals; the save sections through a real save and load.  =tests/arena2/test-arena2-special.c=: VAMP00I0.CIF's heads, the beast images, the dream and death videos, a clan for every real region and cemeteries in most, and a real new game's vampirism infection ending in a vampire of a real clan in a real cemetery.

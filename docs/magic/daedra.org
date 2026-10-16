@@ -1,0 +1,80 @@
+#+title: Daedra summoning
+#+description: The sixteen Daedra Princes, their summoning days, the summoning service the guilds call, and the Daedra summoned window with the FLC animation and the quest offer
+#+authors: Zach Podbielniak
+#+categories: librefall magic daedra quests ui
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daedra summoning (M9 lane special, U9.3) ports Daggerfall Unity's =DaggerfallQuestPopupWindow= summoning service, =DaggerfallDaedraSummonedWindow= and =FormulaHelper.CalculateDaedraSummoningCost= / =CalculateDaedraSummoningChance= (MIT).  The summoning NPCs of the Mages Guild, the temples and the witches covens offer it as a guild service (M6); the service picks the Daedra, takes the gold, rolls, and the summoned window plays the Daedra's FLC animation while it speaks and offers its quest.
+
+| Part | File | Role |
+|------+------+------|
+| table | =data/tables/daedra.yaml= | the sixteen Daedra (faction, quest, day, FLC, weather bonus), the foes, the formulas' numbers, the TEXT.RSC record ids |
+| service | =src/magic/special/lf-daedra.{h,c}= | =LfDaedra= records, =LfDaedraSummoning= (state, selection, the paid summoning, the answer, the foes) |
+| window | =src/ui/windows/daedra/lf-ui-daedra-window.{h,c}= | =LfUiDaedraWindow=: the animation, the words in chunks, Y / N |
+| wiring | =src/magic/special/lf-special.{h,c}= | the session's service and its save section "daedra" |
+
+* The Daedra
+
+=data/tables/daedra.yaml= transcribes DFU's =daedraData= in its order (index 0 is Hircine, index 8 Sheogorath).  Each row: the Daedra's FACTION.TXT id (=FactionFile.FactionIDs= 1 .. 16), the classic quest it offers, its summoning day (day of the year 1 .. 360, =lf_world_time_get_day_of_year()=), its FLC in ARENA2 and the weather that grants the bonus.  Numbers, file and quest names only; the Daedra's words come from the quest's messages and TEXT.RSC.
+
+| Index | Faction | Day | Animation | Bonus |
+|-------+---------+-----+-----------+-------|
+| 0 | 4 | 155 | HIRCINE.FLC | always |
+| 1 | 1 | 1 | CLAVICUS.FLC | always |
+| 2 | 2 | 320 | MEHRUNES.FLC | always |
+| 3 | 3 | 350 | MOLAGBAL.FLC | always |
+| 4 | 5 | 46 | SANGUINE.FLC | rain |
+| 5 | 6 | 99 | PERYITE.FLC | rain |
+| 6 | 7 | 278 | MALACATH.FLC | always |
+| 7 | 8 | 65 | HERMAEUS.FLC | always |
+| 8 | 9 | 32 | SHEOGRTH.FLC | thunder |
+| 9 | 10 | 302 | BOETHIAH.FLC | rain |
+| 10 | 11 | 129 | NAMIRA.FLC | always |
+| 11 | 12 | 13 | MERIDIA.FLC | always |
+| 12 | 13 | 190 | VAERNIMA.FLC | always |
+| 13 | 14 | 248 | NOCTURNA.FLC | rain |
+| 14 | 15 | 283 | MEPHALA.FLC | always |
+| 15 | 16 | 81 | AZURA.FLC | always |
+
+=lf_daedra_get()=, =lf_daedra_get_count()=, =lf_daedra_find_by_faction()= and =lf_daedra_find_by_day()= (the first Daedra of the day in table order, as DFU) read it; the records are owned by the library.  =lf_daedra_get_foe()= lists DFU's =daedricFoes= (Daedra Lord 31, Daedra Seducer 29, Daedroth 27, Fire Daedra 26, Frost Daedra 25).
+
+* Formulas
+
+- Cost (=lf_daedra_summoning_cost()=): 200000 - 1000 x the player's reputation with the summoner's faction.
+- Chance (=lf_daedra_summoning_chance()=): 30 + the player's reputation with the Daedra + the weather bonus.
+- Weather bonus (=lf_daedra_weather_bonus()=): 30 when the Daedra's condition holds: no condition always, rain in rain or a storm (DFU's =IsRaining= is true in storms), thunder in a storm; otherwise 0.
+
+* The service
+
+=LfDaedraSummoning= is the session's (=lf_daedra_summoning_get_for_session()=).  It keeps DFU's =PlayerEntity.DaedraSummonDay= / =DaedraSummonIndex= (the coven's Daedra of the day) and, until the factions of M6 hold them, each Daedra's =Summoned= flag and the player's reputation with it (0 at a new game; =lf_daedra_summoning_set_reputation_func()= lets the factions answer instead).  The state is the save section "daedra" (=summon-day=, =summon-index=, =summoned= (ai), =reputations= (a{ii})); a new game forgets it.
+
+The guild service drives it with an =LfDaedraSummoner= (the NPC's faction id, faction type, guild group and the player's reputation with it):
+
+1. =lf_daedra_summoning_select()= (DFU =DaedraSummoningService=): the Glenmoril witches (faction 419) always summon Hircine (DFU reversed classic on purpose); a witches coven (faction type 8) rolls one Daedra a day, never Hircine (=Random.Range(1, 16)=), and keeps it all day; everyone else only the Daedra whose summoning day it is.  =NULL= means no summoning today: show TEXT.RSC 480 (a random sub-record: =lf_ui_daedra_window_record_lines()= with a random source).  Otherwise ask with record 481 and the cost.
+2. On yes, =lf_daedra_summoning_summon()= (DFU =ConfirmSummon_OnButtonClick=): not enough gold returns =not-enough-gold= (show the cost); the gold is paid; Sheogorath replaces the Daedra at 5% (15% in a storm); the chance is rolled (d100 at or below it).  A failure is =failed= (record 484) and at a witches coven (guild group 22) 1 .. 3 foes of one daedric kind attack (4 .. 64 m).  A Daedra met before is =summoned-before=: the summoned window with record 482.  Otherwise the meeting is recorded and the result is =offered=: the summoned window with the quest's offer.  Every paid summoning emits =LfDaedraSummoning::summoned= (Daedra, result).
+3. The answer, =lf_daedra_summoning_answer()= (DFU =DaggerfallDaedraSummonedWindow.Update=): yes emits =LfDaedraSummoning::quest-requested= (quest, summoner faction; the quest machine starts it as =QuestListsManager.GetQuest(quest, factionId)=); no brings 3 .. 5 foes of one daedric kind (8 .. 64 m).
+
+=lf_daedra_summoning_spawn_foes()= stands in for DFU's =FoeSpawner=: hostile enemies on a ring around the player, headings spread evenly from a random start, distances random between the minimum and min(maximum, 2 x minimum + 4 m) so they arrive soon; there is no line of sight or navigation search yet.  Every roll draws from the session's =LfRandom=.
+
+* The summoned window
+
+=LfUiDaedraWindow= follows DFU's window:
+
+- the Daedra's FLC (=lf_video_player_new_from_vfs()=, the user's ARENA2) plays full screen and loops (a finished player is opened again; DFU's =FLCPlayer= loops); a missing file leaves a black screen with the words;
+- the words show four lines at a time (=LF_UI_DAEDRA_WINDOW_LINES=, DFU =TextLinesPerChunk=), centred above a 13 pixel bottom margin; a click (or Enter, Space, Escape) shows the next chunk;
+- an offer (=lf_ui_daedra_window_new_offer()= with the quest's =QuestorOffer=, =AcceptQuest= and =RefuseQuest= lines) waits on its last chunk for Y or N with the blinking cursor at (310, 190); clicks do nothing then.  The answer runs =lf_daedra_summoning_answer()=, emits =LfUiDaedraWindow::answered= and shows the answer's lines; a click after their last chunk closes the window;
+- a text (=lf_ui_daedra_window_new_text()=, e.g. record 482 through =lf_ui_daedra_window_record_lines()=, which expands the macros the HUD knows) closes after its last chunk.
+
+The model is headless (chunks, answer, video decoding) and runs in the hermetic tests.  =lf_ui_daedra_window_attach()= creates the frames =DaedraSummonedWindow= (full screen, fullscreen strata, clicks, keys and the focus), =DaedraSummonedText= and =DaedraSummonedCursor=; the root's update script plays the animation, its click and key scripts drive the model; the window is the UI manager's open Daedra window (=lf_ui_daedra_window_get_open()=) until it closes and destroys its frames (=LfUiDaedraWindow::closed=).  =lf_ui_daedra_window_draw()= draws the animation; the game calls it before the UI pass (lane request).
+
+* Script API
+
+=lf.special= (=src/scripting/lf-script-api-special.c=, listed by the next contract): =daedra_count()=, =daedra(index)= ("faction,quest,day,video,bonus"), =summon(faction, type, group, reputation[, day[, weather]])= ("result,index"), =answer(index, faction, accept)= (foes spawned), =set_daedra_reputation(faction, reputation)=.
+
+* Tests
+
+=tests/test-special.c= (=/special/daedra/*=, =/special/window/*=): the table and formulas, the selection rules (Glenmoril, covens, days), every summoning outcome with its gold, Sheogorath, foes and signals, the state and its refusals, the reputation function; the window's chunks, Y / N, closing, a random sub-record of TEXT.RSC, the frames, the looping FLC through the UI's updates, N through the UI's key routing.  =tests/arena2/test-arena2-special.c=: the sixteen real FLCs open and play, the summoning's TEXT.RSC records exist, Hircine's window runs over his real animation.

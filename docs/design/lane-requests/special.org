@@ -1,0 +1,126 @@
+#+title: Lane request: special (M9 U9.3, M11 U11.2)
+#+description: Umbrella includes, enums, hooks, session and game wiring, combat, rest, travel, inventory, talk, crime, character sheet, quest machine, guild services, script module and build changes the special lane (artifacts, Daedra summoning, vampirism and lycanthropy) needs from the next contract
+#+authors: Zach Podbielniak
+#+categories: librefall design m9 m11 special
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* What the lane built
+
+Branch =feat/lane-special=.  New files only, plus the additive end of =src/magic/effects/lf-effects-special.c= (curse accessors, declared in the new =lf-effects-special-private.h=), rows in [[file:../../licenses.org][licenses.org]] and links in the docs indices:
+
+| Area | Files | Docs |
+|------+-------+------|
+| artifacts | =src/magic/artifacts/lf-artifacts.{h,c}= | [[file:../../magic/artifacts.org][magic/artifacts.org]] |
+| Daedra summoning | =src/magic/special/lf-daedra.{h,c}=, =data/tables/daedra.yaml= | [[file:../../magic/daedra.org][magic/daedra.org]] |
+| Daedra summoned window | =src/ui/windows/daedra/lf-ui-daedra-window.{h,c}= | [[file:../../magic/daedra.org][magic/daedra.org]] |
+| vampirism and lycanthropy | =src/magic/special/lf-curses.{h,c}=, =src/magic/effects/lf-effects-special-private.h= | [[file:../../magic/curses.org][magic/curses.org]] |
+| session wiring (interim) | =src/magic/special/lf-special.{h,c}=, =lf-special-private.h= | above |
+| script module | =src/scripting/lf-script-api-special.c= | below |
+| tests | =tests/test-special.c=, =tests/arena2/test-arena2-special.c= | |
+
+Until the requests below land, everything works through an interim path that needs no shared file: =lf_special_attach(session)= (also called by =lf_curses_get_for_session()= and =lf_daedra_summoning_get_for_session()=) keeps =LfCurses= and =LfDaedraSummoning= as object data of the session, registers the save sections "curses" and "daedra" with =lf_save_game_register_section()=, and connects =POST_UPDATE= (=lf_curses_update()=, =lf_artifacts_take_oghma_level_up()=), =NEW_GAME= and =LOAD= with owner ="special"=.  Nothing calls =lf_special_attach()= yet in a real run: request 4 is the one that turns the lane on.
+
+* 1. Umbrella header (=src/librefall.h=)
+
+A block after the M5 headers:
+
+#+begin_src c
+/* M9 lane special (U9.3, M11 U11.2) */
+#include "magic/artifacts/lf-artifacts.h"
+#include "magic/special/lf-daedra.h"
+#include "magic/special/lf-curses.h"
+#include "magic/special/lf-special.h"
+#include "ui/windows/daedra/lf-ui-daedra-window.h"
+#+end_src
+
+=lf-curses.h= includes =formats/lf-faction-file.h= and =formats/lf-maps-file.h=; =lf-ui-daedra-window.h= includes =lf-daedra.h=.  The tests then drop their =#define LIBREFALL_INSIDE= blocks.
+
+* 2. Enums (=src/lf-enums.{h,c}=, optional)
+
+The lane registers its enums in its own files with =G_DEFINE_ENUM_TYPE=: =LfArtifact= (=lf-artifacts.c=), =LfCurse=, =LfCurseStage=, =LfVampireClan=, =LfCurseRefusal= (=lf-curses.c=), =LfDaedraWeather=, =LfDaedraSummonResult= (=lf-daedra.c=).  The contract may move them unchanged.  Needed in any case:
+
+- =LfUiWindowKind= gains =LF_UI_WINDOW_KIND_DAEDRA_SUMMONED= (nick =daedra-summoned=), so =lf_ui_windows_any_open()= holds the simulation while a Daedra speaks and Escape routing knows it.
+
+* 3. Hooks (=src/lf-enums.h=, =lf_hook_point_get_reduction()=, =docs/hooks/reference.org=)
+
+No hook point is required: the lane's events are GObject signals (=LfCurses::video-requested=, =text-requested=, =quest-requested=, =transformed=, =cured=; =LfDaedraSummoning::summoned=, =quest-requested=; =LfUiDaedraWindow::answered=, =closed=).  Requested, so scripts and addons see them:
+
+| Hook | Reduction | Emitted by | Fields |
+|------+-----------+------------+--------|
+| =curse-changed= | broadcast | =LfCurses= on =transformed= and =cured= | =curse= (nick of =LfCurse=, "none" when cured), =previous= (nick), =clan= (nick of =LfVampireClan=), =stage= (nick) |
+| =daedra-summoned= | broadcast | =LfDaedraSummoning= on =summoned= | =daedra= (faction id), =index= (table row), =result= (nick of =LfDaedraSummonResult=), =quest=, =video= |
+
+Row update: =inventory-changed= gains the reason =reward= (=lf_artifacts_give()=).
+
+* 4. Session (=src/session/lf-session.{h,c}=)
+
+- In =create_gameplay()= after =lf_effects_attach()=: =lf_special_attach(self)=.  That alone makes curses, Daedra summoning and the Oghma level up work in every run (headless included).
+- Optionally own the objects: =lf_session_get_curses()= and =lf_session_get_daedra_summoning()= (the =*_get_for_session()= functions become those getters; =lf_special_attach()= then only connects the hooks and the save sections, which keep their names).
+- The vampire's wake in the cemetery enters the dungeon through =lf_world_enter_dungeon()=.  DFU imports no enemies there and suppresses random spawns for the next update (=PreventEnemySpawns=): the session (or the encounters of the travel lane) needs a way to enter a dungeon without its enemies, e.g. =lf_session_suppress_enemy_spawns(session)= called by =LfCurses= right before.
+
+* 5. Game and presentation (=src/game/lf-game.c=, =src/ui/windows/lf-ui-windows.{c,h}=)
+
+- =LfCurses::video-requested=: play the ARENA2 video in the video state, *without* skipping on any key (DFU =EndOnAnyKey = false=): =lf_video_state_new()= needs a "no skip" flag, or a second constructor.  The simulation waits while it plays.
+- =LfCurses::text-requested= and the summoning's TEXT.RSC records (480 random sub-record, 481 with the cost, 484): a message box of the record's lines (=lf_ui_daedra_window_record_lines()= formats them, sub-records chosen with the session's random).
+- Daedra summoned window: =lf_ui_windows_open(LF_UI_WINDOW_KIND_DAEDRA_SUMMONED)= attaches an =LfUiDaedraWindow= (=lf_ui_daedra_window_attach()=); in =draw_ui= before the UI pass: =w = lf_ui_daedra_window_get_open(game->ui); if (w != NULL) lf_ui_daedra_window_draw(w, width, height);=.  Opened on =LfDaedraSummoning::summoned=: =offered= with the quest's =QuestorOffer= / =AcceptQuest= / =RefuseQuest= messages (=lf_ui_daedra_window_new_offer()=, from the quest machine after loading the quest), =summoned-before= with record 482 (=lf_ui_daedra_window_new_text()=), =failed= as a message box (484).
+
+* 6. Combat (=src/combat/lf-melee.c=, =src/combat/lf-weapon-view.c=, the combat formulas)
+
+- =weapon_type_of()= for the player: =lf_curses_get_weapon_type(lf_entity_get_effects(player), type)= so a transformed lycanthrope swings its claws (WEAPON11.CIF is already mapped, the werecreature skill path already exists); the high pitched swing (=swing-high-pitch=) and no draw sound.
+- After a hit: =lf_curses_roll_attack_sound()= plays the vampire's or beast's voice; the optional combat voices are off while =lf_curses_suppresses_combat_voices()=.
+- The material rule: vampires (always) and transformed lycanthropes take damage only from silver or better weapons (DFU =MinMetalToHit=); the formulas read =lf_effect_manager_has_vampirism()= / =lf_curses_is_transformed()=.
+
+* 7. Rest, travel, inventory, talk, crime, population
+
+| System | Call | On refusal |
+|--------+------+------------|
+| =lf_rest_start()= (=src/entity/lf-rest.c=) | =lf_curses_check_rest()= | TEXT.RSC =LF_CURSES_TEXT_NOT_SATED= (36), no rest |
+| fast travel (lane travel, =lf_travel_execute()= or the travel map's open) | =lf_curses_check_fast_travel(manager, clock)= | =lf_curses_refusal_message()= as a message box |
+| inventory (=lf_ui_windows_handle_action()= for =inventory=) | =lf_curses_check_inventory()= | its message on the HUD |
+| talk (M6 =src/talk/=) | =lf_curses_check_talk()= | "You get no response." |
+| crime (M6 =src/society/=) | =lf_curses_suppresses_crime()= | no crime recorded |
+| town population (M6 NPCs) | =lf_curses_suppresses_population()= | no spawns |
+
+* 8. Character sheet and HUD (=src/ui/windows/lf-ui-character-sheet.c=, the large HUD head)
+
+- Race label: =lf_curses_get_race_name()= when non-NULL.
+- Head: =lf_curses_get_head_image()= (VAMP00I0.CIF record, WERE0xI0.IMG) replaces the race head.
+- Paper doll: =lf_curses_get_paper_doll_background()= (file and sub-rectangle) replaces the background; =lf_curses_suppresses_paper_doll()= hides the body and items.
+- Level-up mode: pending points from =lf_artifacts_take_oghma_level_up()= (already taken every tick) arrive without a new level; nothing else to do.  Please add =lf_progression_add_bonus_points(progression, points)= to =src/entity/lf-progression.{h,c}= so =lf_artifacts_take_oghma_level_up()= can stop going through the progression's save state.
+
+* 9. Quest machine (=src/quest/=, lane quest)
+
+- =lf_curses_set_quest_func()= with a function that starts =$CUREVAM=, =$CUREWER= and =P0A01L00= by name (=lf_quest_machine_start_quest_by_name()=) and, for a =NULL= name, a quest of the vampire guild group (DFU =GuildGroups.Vampires=, 23) for the clan's faction id at the player's reputation and level.
+- =LfCurses::cured=: end the curse's quests (vampire: every running quest whose name starts with "P0"; lycanthrope: =$CUREWER=), DFU =EndVampireQuests= / =EndLycanthropyQuests=.
+- =LF_QUEST_EFFECT_CURE_VAMPIRISM= / =LF_QUEST_EFFECT_CURE_LYCANTHROPY= of =lf_quest_world_player_effect()= in =lf-quest-session-world.c=: =lf_curses_cure_player(lf_curses_get_for_session(session))=.
+- Item resources that are artifacts (classic item group =Artifacts=, or a resource naming one: DFU =Item _x_ artifact Name=): =make_item()= creates them with =lf_artifacts_create_reward(session, name)= (or =lf_artifacts_create(session, subgroup)= when the group index is the subtype).
+- =LfDaedraSummoning::quest-requested= (quest, summoner faction): load the quest with the summoner as its giver and start it.  The offer window needs the quest's messages before it starts: the quest machine should expose a "load without starting" plus message expansion (=lf_quest_machine_expand_message()=) for =QuestorOffer= (1001), =AcceptQuest= and =RefuseQuest=.
+- Media requests of the machine (=lf_quest_world_play_media()=) and =LfCurses::video-requested= should share the presentation's no-skip video path.
+
+* 10. Guild services (M6 =src/society/=)
+
+The Daedra summoning service of the Mages Guild, the temples (DFU =GuildServices.DaedraSummoning= of the =MG_= and =T..._= service ids) and the witches covens:
+
+- builds an =LfDaedraSummoner= from the NPC's faction (id, FACTION.TXT type, guild group, the player's reputation with it);
+- =lf_daedra_summoning_select(summoning, &summoner, day_of_year)=: =NULL= shows record 480, else asks with 481 and =lf_daedra_summoning_cost()=;
+- on yes =lf_daedra_summoning_summon(summoning, &summoner, day, weather, &daedra, &cost)= with the weather of lane travel (=LF_DAEDRA_WEATHER_RAIN= in rain, =THUNDER= in a storm);
+- plugs the factions in with =lf_daedra_summoning_set_reputation_func()= and keeps the =Summoned= flag (=0x40=) in the faction data; until then the service keeps both itself.
+
+* 11. Script API (=src/scripting/lf-script-api-private.h=)
+
+- =LF_SCRIPT_API_MODULES= gains =X(special)=; =LF_SCRIPT_API_NESTED_AREAS= gains ="special"=.  The functions are listed in the header comment of =src/scripting/lf-script-api-special.c= and in [[file:../../magic/curses.org][curses.org]] / [[file:../../magic/daedra.org][daedra.org]]; integration adds them to =docs/mods/scripting-api.org= and a =tests/play/special-*.lua= (headless: make a vampire, check rest and travel, cure; give an artifact; summon with adored Daedra).
+
+* 12. Classic save import (lane addons, =src/save/classic/=)
+
+A classic character that is a vampire or a lycanthrope: =lf_curses_make_cursed(manager, curse, clan)= with the clan of SAVEVARS (DFU =CharacterRecord=: Anthotis when the record says so, else the regional clan).
+
+* 13. Build (=Makefile=)
+
+=test-arena2= runs every =tests/arena2/*= binary (as the travel lane asked): =tests/arena2/test-arena2-special.c= builds with the existing pattern rule (=make build/release/tests/arena2/test-arena2-special=).
+
+* 14. Docs
+
+- =docs/hooks/reference.org=: the rows of request 3.
+- =docs/roadmap.org=: M9 U9.3 (Daedra summoning, artifacts) and M11 U11.2 (vampirism, lycanthropy) as landed behind these requests.
