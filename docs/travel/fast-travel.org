@@ -1,0 +1,141 @@
+#+title: Fast travel
+#+description: Travel time and cost (TravelTimeCalculator), the trip itself (performFastTravel), arrival beside the location, discovered locations
+#+authors: Zach Podbielniak
+#+categories: librefall travel
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Fast travel is two layers, both GPU-free and headless:
+
+- =src/travel/lf-travel-time.{h,c}=: the arithmetic of Daggerfall Unity's =TravelTimeCalculator=, which reproduces classic Daggerfall's integer maths exactly.  Pure functions over =MAPS.BSA= with =CLIMATE.PAK=: =lf_travel_time_calculate()=, =lf_travel_time_calculate_cost()=, =lf_travel_time_days()=, =lf_travel_plan_compute()= (all three in an =LfTravelPlan=) and =lf_travel_plan_get_point()= (where the traveller is after so many minutes).
+- =src/travel/lf-travel.{h,c}=: =LfTravel=, the session's fast travel.  It plans a trip from the player's map pixel with the travel popup's choices and what the player owns, checks the travel map's rules, asks the =travel-request= hook, takes the gold, moves the world, places the player beside the location, rests the player, passes the time, raises the skills and remembers the discovered locations.
+
+The presentation is the travel map window ([[file:travel-map.org][travel-map.org]]); scripts use =lf.travel= (once registered, see the lane request).
+
+* Travel time (=lf_travel_time_calculate()=)
+
+** The line of pixels
+
+The trip walks the classic line from the start pixel to the destination: every move steps one pixel along the longer axis; an accumulator adds the shorter distance and when it is strictly greater than the longer distance it steps the shorter axis too and subtracts the longer distance.  The start pixel is free, every pixel entered (the destination included) costs minutes.  Both directions give the same length.
+
+** Minutes per pixel
+
+| Terrain (CLIMATE.PAK)                  | Index | Modifier | Foot (transport 256) | Cart (192) | Horse (128) |
+|----------------------------------------+-------+----------+----------------------+------------+-------------|
+| desert (224), desert 2 (225)           | 0     | 240      | 108                  | 80         | 54          |
+| mountain (226)                         | 1     | 220      | 116                  | 86         | 58          |
+| rainforest (227), swamp (228)          | 2, 3  | 200      | 124                  | 92         | 62          |
+| subtropical (229)                      | 4     | 230      | 112                  | 83         | 56          |
+| mountain woods, woodlands, haunted (230-232) | 5 | 250   | 104                  | 77         | 52          |
+| ocean (223)                            | -     | -        | 51 by ship, 255 otherwise | same  | same        |
+
+Land: =(((102 * transport) >> 8) * (256 - modifier + 256)) >> 8=; the transport is 256 on foot, 192 with a small cart, 128 with a horse (a horse wins over a cart).  Camping out (no inns) multiplies each pixel by 300 and shifts right by 8 (=104 -> 121=, =51 -> 59=, =255 -> 298=).  Reckless travel halves the total (=total >> 1=, after summing).  A pixel without climate data (out of range, no =CLIMATE.PAK=) counts as the default woodlands; Daggerfall Unity would index past its table there.
+
+** Golden values (=tests/test-travel.c=)
+
+| Trip                                   | Choices                       | Minutes |
+|----------------------------------------+-------------------------------+---------|
+| (10,10) -> (20,13), woodlands          | cautious, inns, foot          | 10 x 104 = 1040 |
+| same                                   | reckless                      | 520     |
+| same                                   | cautious, camping             | 10 x 121 = 1210 |
+| same                                   | reckless, camping             | 605     |
+| same                                   | horse                         | 10 x 52 = 520 |
+| same                                   | cart                          | 10 x 77 = 770 |
+| (59,40) -> (91,40), 30 ocean pixels    | cautious, inns, ship          | 30 x 51 + 2 x 104 = 1738 |
+| (30,y) -> (31,y), one pixel of each climate | inns / camping           | the table above |
+
+The line (10,10) -> (20,13) passes (11,10), (12,10), (13,10), (14,11), ...: after 4 x 104 minutes the traveller is at (14,11).
+
+* Cost (=lf_travel_time_calculate_cost()=)
+
+- Hours: =(minutes + 59) / 60=.
+- Inns (unless the rooms are free, DFU's knightly orders): =5 * ((hours - ocean pixels) / 24)=, clamped at 0 (DFU's fix; classic could go negative over long sea voyages), plus 5 for the first night.  Camping costs nothing.
+- Passage: by ship without owning one, =25 * (ocean pixels / 24 + 1)=.
+- The gold check (=lf_travel_can_afford()=) wants the total and the inn pieces; until letters of credit exist all gold is pieces.
+
+| Minutes | Ocean | Choices                | Inns | Total |
+|---------+-------+------------------------+------+-------|
+| 1040    | 0     | inns                   | 5    | 5     |
+| 3000    | 0     | inns                   | 15   | 15    |
+| 3000    | 30    | inns, ship (not owned) | 5    | 55    |
+| 3000    | 30    | inns, owned ship       | 5    | 5     |
+| 3000    | 0     | camping                | 0    | 0     |
+
+The popup's days: whole days plus one for a remainder (=lf_travel_time_days()=; classic always adds one).
+
+* The trip (=lf_travel_execute()=)
+
+DaggerfallTravelPopUp.performFastTravel, in this order (nothing changes when a step refuses):
+
+1. The rules of the travel map (=lf_travel_check_can_travel()=, DaggerfallUI's =dfuiOpenTravelMapWindow=): a living player, outside, no enemy within =LF_TRAVEL_ENEMY_RANGE= (25.6 m, 1024 classic units, =GameManager.AreEnemiesNearby=), and not a character harmed by sunlight by day.  Refusals are =LF_ERROR_NOT_ALLOWED=.
+2. The plan must still start at the player's pixel (=LF_ERROR_INVALID_DATA= otherwise).
+3. =travel-request= (decision): see the fields below.  A deny vote refuses.
+4. The gold check.
+5. With travel encounters on, =lf_encounters_roll_travel_interruption()= may stop the trip part way ([[file:encounters.org][encounters.org]]).
+6. =lf_world_teleport_map_pixel(..., LF_ARRIVAL_ORIGIN)=; a failure here (no WOODS.WLD, a broken block) is returned and nothing was paid.
+7. The gold is taken.
+8. Arrival (not interrupted): =StreamingWorld.PositionPlayerToLocation= with =DirectionFromStartMarker=, see below.  The destination is discovered.
+9. A cautious traveller arrives with full health, fatigue and (unless the career has no spell point regeneration) magicka.
+10. The clock advances by the trip's minutes; then a character harmed by sunlight who would arrive by day waits until dusk (18:00), and a cautious traveller who would arrive before 07:10 or after 17:59 waits until 07:10.
+11. =lf_encounters_prevent_spawns()= (the travelled minutes produce no wandering monsters, =PlayerEntity.PreventEnemySpawns=), =lf_player_raise_skills()=, the popup's choices are remembered.  An interrupted trip posts "Your journey has been interrupted." and spawns its encounter.
+12. =LfTravel::travelled= with the =LfTravelResult= (arrival pixel, minutes, gold, interrupted, side).
+
+** Arrival beside the location
+
+The location's scene origin is its south-west corner and its blocks run east (+X) and north (-Z) in engine space ([[file:../world/coordinates.org][coordinates.org]]).  The side is chosen from the travel direction (world X grows east like map X, world Z north while map Y grows south): with both deltas zero a random side, otherwise the side facing the traveller, the squarer side with probability proportional to its share of the distance (DFU's =px / (px + pz)=).  The player stands a tenth of a block outside the middle of that side, on the terrain, facing the location (north side: yaw 0, looking south; south: 180; east: 270; west: 90).  Cities and the player's ships use the start marker nearest to that spot instead (markers are at eye level; the feet are 1.7 m lower).  Without a location in the pixel (an interrupted trip) the world's =LF_ARRIVAL_ORIGIN= stands.  The side's random draw uses the session's =LfRandom= (DFU seeds from the clock).
+
+** The =travel-request= hook
+
+| Field         | Type   | Meaning |
+|---------------+--------+---------|
+| =destination= | string | the location's name, empty without one |
+| =region=      | string | its region's name, empty without one |
+| =map-x=, =map-y= | int | destination pixel |
+| =from-x=, =from-y= | int | start pixel |
+| =hour=        | int    | the hour at departure |
+| =mode=        | string | ="fast"= (=walk= and =ride= stay for DFO-style real-time travel) |
+| =minutes=, =days=, =cost= | int | the plan |
+| =speed=       | string | =cautious=, =reckless= |
+| =sleep=       | string | =inn=, =camp= |
+| =transport=   | string | =ship= (by ship), else =horse=, =cart= or =foot= |
+
+These extend the reference row's planned fields; the lane request asks integration to update [[file:../hooks/reference.org][hooks/reference.org]].
+
+* Ships
+
+=lf_travel_set_owns_ship()= marks a ship as owned (free passage) until the bank sells ships.  =lf_travel_set_ship_passage(FALSE)= makes "by ship" an owners-only choice (=lf_travel_plan()= refuses it with =LF_ERROR_NOT_ALLOWED=); the default is Daggerfall Unity's: anyone may sail and pays passage.
+
+* Discovered locations
+
+=PlayerGPS.DiscoverLocation=: =lf_travel_discover()= adds a map pixel; =lf_travel_is_discovered()= is true for those, for locations flagged discovered in MAPS.BSA and with =lf_travel_set_reveal_all()= (DFU's =map_reveallocations=, not saved).  Arriving at a location discovers it.  Walking into one should too: the lane request asks the session to discover the location on =location-enter=.
+
+* Saves
+
+=lf_travel_save_state()= / =lf_travel_restore_state()=: =a{sv}= with ="discovered"= (=au=, sorted map pixel ids), ="owns-ship"=, ="speed-cautious"=, ="sleep-inn"=, ="travel-ship"=.  Restoring validates everything first.  The lane request asks for the save section ="travel"=.
+
+* Until the contract wires it
+
+- =lf_travel_get_for_session()= keeps the session's =LfTravel= as object data; integration replaces it with =lf_session_get_travel()=.
+- Travel encounters follow the configuration key =travel.random-encounters= when the configuration has it (requested; default off: neither classic nor Daggerfall Unity interrupt fast travel).
+
+* API
+
+| Function | Purpose |
+|----------+---------|
+| =lf_travel_options_init()= | the popup's defaults (cautious, inns, ship) |
+| =lf_travel_time_calculate()=, =_calculate_cost()=, =_days()= | the arithmetic |
+| =lf_travel_plan_compute()=, =lf_travel_plan_get_point()= | a trip; a point on it |
+| =lf_travel_get_for_session()= | the session's fast travel |
+| =lf_travel_get_player_pixel()=, =lf_travel_fill_player_options()= | where the player is and what they own |
+| =lf_travel_check_can_travel()=, =lf_travel_plan()=, =lf_travel_can_afford()=, =lf_travel_execute()=, =lf_travel_to_location()= | the trip |
+| =lf_travel_discover()=, =_is_discovered()=, =_set_reveal_all()=, =_get_discovered_count()= | discovered locations |
+| =lf_travel_set_encounters()=, =_set_owns_ship()=, =_set_ship_passage()=, =_get_choices()=, =_set_choices()= | settings |
+| =lf_travel_save_state()=, =_restore_state()= | saves |
+
+* Tests
+
+- =tests/test-travel.c= (hermetic): every climate, the options, the line, the cost table, plan points, the discovered set and its state, and fast travel in the synthetic session (Castle Test to Sentinel Docks: hook fields, side and yaw, clock, gold, rest; the 07:10 rule; refusals: off the map, ship passage, a deny vote, short of gold, a stale plan, indoors).
+- =tests/arena2/test-arena2-travel.c= (real data): Daggerfall (207, 213) to Wayrest (859, 244), cautious with inns by ship: 40183 minutes, 28 days, 605 gold, 533 ocean pixels; the session arrives beside Wayrest and runs on.
