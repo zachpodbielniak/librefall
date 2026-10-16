@@ -187,6 +187,37 @@ lf_tm5a_spells_std(void)
 
 /* --- U5.3 (casting) block --- */
 
+GBytes *
+lf_tm5_casting_spells_std(void)
+{
+	g_autoptr(GBytes) base = NULL;
+	GByteArray *b;
+
+	base = lf_tm5_spells_std();
+	b = g_byte_array_new();
+	g_byte_array_append(b, (const guint8 *)g_bytes_get_data(base, NULL),
+	                    (guint)g_bytes_get_size(base));
+	/* element: 0 fire, 1 cold, 3 shock, 4 magic; range: 0 caster, 2 at
+	 * range, 3 around caster, 4 area at range; (4, 0) Damage-Health,
+	 * (10, 8) Heal-Health */
+	lf_tm5_spell_record(b, "Invented Bolt", LF_TM5_SPELL_BOLT, 3, 2, 4, 0, -1, -1, 5, 1);
+	lf_tm5_spell_record(b, "Invented Blast", LF_TM5_SPELL_BLAST, 0, 4, 4, 0, -1, -1, 5, 1);
+	lf_tm5_spell_record(b, "Invented Nova", LF_TM5_SPELL_NOVA, 1, 3, 4, 0, -1, -1, 4, 1);
+	lf_tm5_spell_record(b, "Invented Mend", LF_TM5_SPELL_MEND, 4, 0, 10, 8, -1, -1, 3, 2);
+	g_assert_cmpuint(b->len, ==, LF_TM5_CASTING_SPELL_COUNT * LF_SPELLS_STD_RECORD_SIZE);
+	return g_byte_array_free_to_bytes(b);
+}
+
+void
+lf_tm5_casting_add_data(const gchar *arena2)
+{
+	g_autoptr(GBytes) spells = NULL;
+
+	lf_tm5_add_m5_data(arena2);
+	spells = lf_tm5_casting_spells_std();
+	write_bytes(arena2, "SPELLS.STD", spells);
+}
+
 /* --- U5.4 (windows) block --- */
 
 /* --- U5.5 (items) block --- */

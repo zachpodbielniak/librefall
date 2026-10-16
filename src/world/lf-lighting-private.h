@@ -116,6 +116,35 @@ lf_lighting_scene_find_zone(
 GrlShader *
 lf_lighting_get_draw_shader(void);
 
+/*
+ * M5 (U5.3): transient spell lights.
+ *
+ * lf_lighting_set_cast_lights:
+ * Replaces the spell lights (missiles, impacts, the casting hand; engine
+ * space) with a copy of @lights; the next lf_lighting_begin_draw()
+ * uploads them beside the space's lights and the torch.  LfSpellCast
+ * sets them every tick while enhancements.spell-lighting is on (an empty
+ * list otherwise).  Headless: only the list is kept.
+ *
+ * lf_lighting_get_cast_light_count / lf_lighting_get_cast_light:
+ * Read the current list (tests).
+ */
+void
+lf_lighting_set_cast_lights(
+	LfLighting         *self,
+	const LfSceneLight *lights,
+	guint               n_lights
+);
+
+guint
+lf_lighting_get_cast_light_count(LfLighting *self);
+
+const LfSceneLight *
+lf_lighting_get_cast_light(
+	LfLighting *self,
+	guint       index
+);
+
 G_END_DECLS
 
 #endif /* LF_LIGHTING_PRIVATE_H */

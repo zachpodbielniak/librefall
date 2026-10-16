@@ -101,8 +101,11 @@ lf_spell_cast_new(LfSession *session);
  * release frame (lf_spell_cast_update()); other entities release at once.
  * Called by lf_effect_manager_cast_ready_spell().
  *
- * Returns: %TRUE when the cast started; contract stub:
- *   %LF_ERROR_NOT_IMPLEMENTED
+ * Bundles with `no_casting_anims` (and elements without an animation)
+ * release at once for the player too.
+ *
+ * Returns: %TRUE when the cast started (or was released); %FALSE with
+ *   %LF_ERROR_NOT_ALLOWED while the player's animation already plays
  */
 gboolean
 lf_spell_cast_begin(
@@ -120,8 +123,8 @@ lf_spell_cast_begin(
  *
  * Delivers @bundle by its target type (see #LfSpellCast) from the
  * caster's position and aim, then lf_effect_manager_spell_released() of
- * the caster.  Contract stub: lf_effect_manager_release_spell() (caster
- * only and touch without a target).
+ * the caster.  The cast sound plays first (flat for the player, at the
+ * caster otherwise).  A touch spell without anyone in reach is dropped.
  */
 void
 lf_spell_cast_release(
@@ -138,8 +141,10 @@ lf_spell_cast_release(
  * DFU `GetEntityTargetInTouchRange`: a sphere cast of radius 0.25 m over
  * %LF_SPELL_CAST_TOUCH_RANGE along the caster's aim.
  *
- * Returns: (transfer none) (nullable): the entity in reach; contract
- *   stub: %NULL
+ * The world's solid surfaces block it; the caster never touches itself;
+ * the player is a candidate when someone else casts.
+ *
+ * Returns: (transfer none) (nullable): the entity in reach
  */
 LfEntity *
 lf_spell_cast_find_touch_target(
@@ -154,7 +159,8 @@ lf_spell_cast_find_touch_target(
  *
  * Advances the cast animation (releasing at its frame) and steps every
  * missile; finished missiles go.  Called by the session every tick after
- * the entities.  Contract stub: steps and drops missiles only.
+ * the entities.  Afterwards it hands #LfLighting this tick's spell
+ * lights (with `enhancements.spell-lighting`).
  */
 void
 lf_spell_cast_update(
@@ -240,7 +246,10 @@ lf_spell_cast_translate(
  * @eye: (array fixed-size=3): the camera
  *
  * Presentation only: missiles, trails and impacts in the 3D pass.
- * Contract stub: draws nothing.
+ * Missiles are element billboards (TEXTURE.375 .. 379, record 0
+ * flying, record 1 the impact) facing the camera about Y; their trails
+ * are particles drawn by libregnum's LrgParticleBillboardRenderer.
+ * Called inside the camera's 3D mode.
  */
 void
 lf_spell_cast_draw(
@@ -257,7 +266,9 @@ lf_spell_cast_draw(
  * @screen_height: the window height
  *
  * Presentation only: the first-person cast animation over the world
- * (the weapon view hides while it plays).  Contract stub: nothing.
+ * (the weapon view hides while it plays): the element CIF's record of
+ * the current step as a mirrored pair of hands on the bottom edge,
+ * swapped for `controls.handedness` left.
  */
 void
 lf_spell_cast_draw_hand(

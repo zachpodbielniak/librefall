@@ -245,7 +245,7 @@ The session's =LfLighting= as of its last update: the ambient colour, the sun or
 | =enabled()= | none | boolean | the debug switch (=lf_lighting_get_enabled()=) |
 | =set_enabled(on)= | truthy value | the value set | =false= draws the world unlit (as M3); the rules keep running |
 
-** lf.magic (=src/scripting/lf-script-api-magic.c=, M5 U5.0)
+** lf.magic (=src/scripting/lf-script-api-magic.c=, M5 U5.0; casting functions U5.3)
 
 The player's magic on the session the API knows; works headless.  See [[file:../magic/effects.org][magic/effects.org]].  Without a session every call raises =LF_ERROR_UNSUPPORTED=; bad arguments raise.
 
@@ -257,8 +257,12 @@ The player's magic on the session the API knows; works headless.  See [[file:../
 | =spell_count()= | none | integer | spells in the spellbook |
 | =spell_name(i)= | zero-based index | string | nil past the end |
 | =learn(spell_id)= | SPELLS.STD id | the new spell's index | raises when the user's SPELLS.STD lacks it or no registered effect implements it |
-| =cast(spell)= | spellbook name (case-insensitive) or index | boolean | readies and casts (=lf_effect_manager_set_ready_spell()=, =cast_ready_spell()=); =false= when the game refused (spell points, silence, a =spell-cast= veto, no touch target) |
-| =cast_standard(spell_id)= | SPELLS.STD id | boolean | the same with a standard spell |
+| =cast(spell[, animate])= | spellbook name (case-insensitive) or index; optional truthy =animate= | boolean | readies and casts (=lf_effect_manager_set_ready_spell()=, =cast_ready_spell()=); =false= when the game refused (spell points, silence, a =spell-cast= veto, no touch target).  Without =animate= the player's cast animation is skipped and the spell released at once (its effects or its missile exist when the call returns); with it the animation plays and the spell leaves on the release frame (U5.3) |
+| =cast_standard(spell_id[, animate])= | SPELLS.STD id | boolean | the same with a standard spell |
+| =casting()= | none | boolean | the player's cast animation plays (=lf_spell_cast_is_casting()=, U5.3) |
+| =missiles()= | none | integer | missiles in flight or showing their impact (=lf_spell_cast_get_missile_count()=, U5.3) |
+| =missile_position(i)= | zero-based index | string | ="x,y,z"= engine position, nil past the end (U5.3) |
+| =missile_impacted(i)= | zero-based index | boolean | the missile hit something or burst (=false= past the end, U5.3) |
 | =ready_spell()= | none | string | the ready spell's name, nil for none |
 | =abort()= | none | =true= | forgets the ready spell |
 | =magicka()=, =max_magicka()= | none | integer | spell points |

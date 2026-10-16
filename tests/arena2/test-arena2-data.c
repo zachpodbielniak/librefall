@@ -13,6 +13,7 @@
 #include "librefall.h"
 #include "formats/lf-items-file-private.h"
 #include "combat/lf-combat-private.h"
+#include "combat/lf-casting-private.h"
 #include "ui/windows/chargen/lf-chargen-private.h"
 #include "media/lf-video-player-private.h"
 #include "magic/effects/lf-effects-c-private.h"
@@ -4863,6 +4864,168 @@ test_m5_magic_items(void)
 	}
 }
 
+/* ------------------------------------------------------------------ */
+/* M5 casting (U5.3)                                                    */
+
+static const LfEffectElement casting_elements[] = {
+	LF_EFFECT_ELEMENT_FIRE, LF_EFFECT_ELEMENT_COLD, LF_EFFECT_ELEMENT_POISON,
+	LF_EFFECT_ELEMENT_SHOCK, LF_EFFECT_ELEMENT_MAGIC
+};
+
+/*
+ * test_casting_cifs:
+ * Every element's cast animation CIF holds the six records FPSSpellCasting
+ * shows (one frame each, decodable), fitting the 300 x 200 design, and
+ * both hands lay out on the bottom edge of a 1920 x 1080 window.
+ */
+static void
+test_casting_cifs(void)
+{
+	guint e;
+
+	if (require_arena2() == NULL)
+		return;
+
+	for (e = 0; e < G_N_ELEMENTS(casting_elements); e++) {
+		g_autoptr(GError) error = NULL;
+		g_autoptr(LfCifRciFile) cif = NULL;
+		g_autofree gchar *path = NULL;
+		const gchar *name;
+		gint step;
+
+		name = lf_casting_anim_filename(casting_elements[e]);
+		path = data_path(name);
+		if (path == NULL)
+			g_error("%s: missing", name);
+		cif = lf_cif_rci_file_new_from_file(path, &error);
+		if (cif == NULL)
+			g_error("%s: %s", name, error->message);
+		if (lf_cif_rci_file_get_record_count(cif) < 6)
+			g_error("%s: %u records", name, lf_cif_rci_file_get_record_count(cif));
+		for (step = 0; step < LF_CASTING_ANIM_STEPS; step++) {
+			g_autoptr(LfIndexedImage) image = NULL;
+			g_autoptr(GError) frame_error = NULL;
+			gfloat left[4];
+			gfloat right[4];
+			guint width;
+			guint height;
+			gint record;
+
+			record = lf_casting_anim_record(step);
+			g_assert_true(lf_cif_rci_file_get_size(cif, (guint)record, &width, &height));
+			if (width == 0 || height == 0 || width > 320 || height > 200)
+				g_error("%s record %d: %ux%u", name, record, width, height);
+			image = lf_cif_rci_file_get_frame(cif, (guint)record, 0, &frame_error);
+			if (image == NULL)
+				g_error("%s record %d: %s", name, record, frame_error->message);
+			lf_casting_hand_layout(casting_elements[e], record, (gint)width, (gint)height,
+			                       1920.0f, 1080.0f, FALSE, left, right);
+			g_assert_cmpfloat(left[1], >=, 0.0f);
+			g_assert_cmpfloat_with_epsilon(left[1] + left[3], 1080.0f, 1e-2f);
+			g_assert_cmpfloat(left[0], >=, 0.0f);
+			g_assert_cmpfloat(right[0] + right[2], <=, 1920.0f + 1e-2f);
+		}
+	}
+}
+
+/*
+ * test_casting_missiles:
+ * Each element's missile archive has the flying record 0 and the impact
+ * record 1, with frames that decode and a billboard size.
+ */
+static void
+test_casting_missiles(void)
+{
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(GError) error = NULL;
+	guint e;
+
+	if (require_arena2() == NULL)
+		return;
+	vfs = lf_vfs_new(arena2);
+	hooks = lf_hook_bus_new();
+	assets = lf_assets_new(vfs, hooks);
+
+	for (e = 0; e < G_N_ELEMENTS(casting_elements); e++) {
+		LfTextureFile *file;
+		guint archive;
+		guint record;
+
+		archive = lf_casting_missile_archive(casting_elements[e]);
+		file = lf_assets_get_texture_file(assets, archive, &error);
+		if (file == NULL)
+			g_error("TEXTURE.%u: %s", archive, error->message);
+		g_assert_cmpuint(lf_texture_file_get_record_count(file), >=, 2);
+		for (record = 0; record < 2; record++) {
+			gfloat width;
+			gfloat height;
+			guint frames;
+			guint frame;
+
+			frames = lf_texture_file_get_frame_count(file, record);
+			if (frames == 0)
+				g_error("TEXTURE.%u record %u: no frames", archive, record);
+			g_assert_true(lf_assets_get_billboard_size(assets, archive, record, &width, &height,
+			                                           NULL));
+			g_assert_cmpfloat(width, >, 0.0f);
+			g_assert_cmpfloat(height, >, 0.0f);
+			for (frame = 0; frame < frames; frame++) {
+				g_autoptr(GrlImage) image = NULL;
+
+				image = lf_assets_load_texture_image(assets, archive, record, frame, TRUE, &error);
+				if (image == NULL)
+					g_error("TEXTURE.%u %u/%u: %s", archive, record, frame, error->message);
+			}
+		}
+	}
+}
+
+/*
+ * test_casting_enemy_spells:
+ * Every spell id of data/tables/enemy-spells.yaml (monsters and class
+ * sets) is a record of the user's SPELLS.STD.
+ */
+static void
+test_casting_enemy_spells(void)
+{
+	g_autoptr(LfSpellsStd) spells = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = NULL;
+	gint mobile;
+	gint level;
+	guint total;
+
+	if (require_arena2() == NULL)
+		return;
+	path = lf_spells_std_find(arena2);
+	if (path == NULL) {
+		g_test_skip("this install has no SPELLS.STD");
+		return;
+	}
+	spells = lf_spells_std_new_from_file(path, &error);
+	g_assert_no_error(error);
+
+	total = 0;
+	for (mobile = 0; mobile < 160; mobile++) {
+		for (level = 0; level <= (mobile >= 128 ? 21 : 0); level += 3) {
+			g_autoptr(GArray) ids = NULL;
+			guint i;
+
+			ids = lf_enemy_spells_get_list(mobile, level, TRUE);
+			for (i = 0; i < ids->len; i++) {
+				if (lf_spells_std_lookup(spells, (guint)g_array_index(ids, gint, i)) == NULL)
+					g_error("enemy %d level %d: spell %d is not in SPELLS.STD", mobile, level,
+					        g_array_index(ids, gint, i));
+				total++;
+			}
+		}
+	}
+	g_assert_cmpuint(total, >, 0);
+	g_test_message("enemy spells: %u references found in SPELLS.STD", total);
+}
+
 gint
 main(
 	gint    argc,
@@ -4945,6 +5108,10 @@ main(
 	/* M5 effects (U5.2b) */
 	g_test_add_func("/arena2/m5/effects-b", test_m5_effects_b);
 	g_test_add_func("/arena2/m5/magic-items", test_m5_magic_items);
+	/* M5 casting (U5.3) */
+	g_test_add_func("/arena2/m5/casting/cifs", test_casting_cifs);
+	g_test_add_func("/arena2/m5/casting/missiles", test_casting_missiles);
+	g_test_add_func("/arena2/m5/casting/enemy-spells", test_casting_enemy_spells);
 
 	return g_test_run();
 }

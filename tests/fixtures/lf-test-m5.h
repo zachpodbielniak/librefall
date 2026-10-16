@@ -91,6 +91,23 @@ lf_tm5a_spells_std(void);
 
 /* --- U5.3 (casting) block --- */
 
+/* the spells lf_tm5_casting_spells_std() adds to the base four: the
+ * imp's list (7, 10, 29, 44; data/tables/enemy-spells.yaml) and an area
+ * around caster spell */
+#define LF_TM5_SPELL_BOLT   (7)   /* shock Damage-Health 5-5 + 1-1 per 1, single at range */
+#define LF_TM5_SPELL_BLAST  (10)  /* fire Damage-Health 5-5 + 1-1 per 1, area at range */
+#define LF_TM5_SPELL_NOVA   (16)  /* cold Damage-Health 4-4 + 1-1 per 1, area around caster */
+#define LF_TM5_SPELL_MEND   (29)  /* magic Heal-Health 3-3 + 2-2 per 1 on the caster */
+#define LF_TM5_CASTING_SPELL_COUNT (LF_TM5_SPELL_COUNT + 4)
+
+/* SPELLS.STD: lf_tm5_spells_std()'s records and the four above */
+GBytes *
+lf_tm5_casting_spells_std(void);
+
+/* lf_tm5_add_m5_data() with lf_tm5_casting_spells_std() as SPELLS.STD */
+void
+lf_tm5_casting_add_data(const gchar *arena2);
+
 /* --- U5.4 (windows) block --- */
 
 /* --- U5.5 (items) block --- */

@@ -35,6 +35,7 @@
 
 #include "librefall.h"
 #include "entity/lf-entity-private.h"
+#include "combat/lf-casting-private.h"
 
 #include <math.h>
 
@@ -843,6 +844,60 @@ pick_attack_variant(
 	return 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* M5 (U5.3): spells                                                    */
+
+/*
+ * try_spell:
+ * DFU EnemyMotor.DoTouchSpell and DoRangedAttack's spell branch, at
+ * classic rate with the target seen and detected, in front (22.5
+ * degrees) and no other one-shot playing: within melee reach once the
+ * melee timer ran out, or between the ranged distances one time in
+ * LF_CASTING_ENEMY_RANGED_ODDS.  lf_enemy_spells_try_cast() picks the
+ * spell (none may fit) and casts it.  TRUE when a spell was cast (the
+ * melee attack waits).
+ */
+static gboolean
+try_spell(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	g_autoptr(GError) error = NULL;
+	LfSession *session;
+	LfRandom *random;
+	gfloat target_feet[3];
+	gboolean touch;
+	gboolean ranged;
+
+	if (!self->classic_tick || self->target == NULL || !self->in_sight || !self->detected)
+		return FALSE;
+	if (lf_spellbook_get_count(lf_entity_get_spellbook(LF_ENTITY(self->enemy))) == 0 ||
+	    lf_mobile_billboard_is_playing_one_shot(lf_enemy_get_billboard(self->enemy)))
+		return FALSE;
+	session = lf_effect_manager_get_session(lf_entity_get_effects(LF_ENTITY(self->enemy)));
+	if (session == NULL)
+		return FALSE;
+	lf_entity_get_position(self->target, target_feet);
+	if (!within_yaw(LF_ENTITY(self->enemy), target_feet, ATTACK_YAW_TOLERANCE))
+		return FALSE;
+
+	random = lf_entity_manager_get_random(manager);
+	touch = self->melee_timer <= 0.0f && self->distance <= LF_ENEMY_AI_MELEE_RANGE;
+	ranged = self->distance > LF_CASTING_ENEMY_MIN_RANGED &&
+	         self->distance < LF_CASTING_ENEMY_MAX_RANGED &&
+	         lf_random_range(random, 0, LF_CASTING_ENEMY_RANGED_ODDS) == 0;
+	if (!touch && !ranged)
+		return FALSE;
+	if (!lf_enemy_spells_try_cast(self->enemy, session, self->target, &error)) {
+		if (error != NULL)
+			g_debug("enemy ai: spell: %s", error->message);
+		return FALSE;
+	}
+	if (touch)
+		reset_melee_timer(self, manager);
+	return TRUE;
+}
+
 /*
  * try_attack:
  * DFU EnemyAttack.FixedUpdate + MeleeAnimation: at classic rate, with
@@ -1166,8 +1221,9 @@ lf_enemy_ai_update(
 	}
 	lf_entity_get_position(entity, after);
 
-	/* --- attack --- */
-	try_attack(self, manager);
+	/* --- attack (M5, U5.3: a spell first when one fits) --- */
+	if (!try_spell(self, manager))
+		try_attack(self, manager);
 
 	/* --- what it is doing --- */
 	if (lf_entity_is_dead(entity))

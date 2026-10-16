@@ -134,6 +134,10 @@ struct _LfLighting {
 	gfloat       spell_radius;
 	gfloat       spell_intensity;
 	guint        spell_id;
+	/* M5 (U5.3): transient spell lights (missiles, impacts, the casting
+	 * hand), replaced every tick by lf_lighting_set_cast_lights() */
+	GArray      *cast_lights;    /* LfSceneLight, engine space */
+	GArray      *cast_ids;       /* guint light set ids of the last upload */
 };
 
 G_DEFINE_FINAL_TYPE(LfLighting, lf_lighting, G_TYPE_OBJECT)
@@ -420,6 +424,8 @@ lf_lighting_finalize(GObject *object)
 
 	self = LF_LIGHTING(object);
 	g_array_unref(self->lights);
+	g_array_unref(self->cast_lights);
+	g_array_unref(self->cast_ids);
 
 	G_OBJECT_CLASS(lf_lighting_parent_class)->finalize(object);
 }
@@ -441,6 +447,8 @@ lf_lighting_init(LfLighting *self)
 	guint i;
 
 	self->lights = g_array_new(FALSE, FALSE, sizeof(LfSceneLight));
+	self->cast_lights = g_array_new(FALSE, FALSE, sizeof(LfSceneLight));
+	self->cast_ids = g_array_new(FALSE, FALSE, sizeof(guint));
 	for (i = 0; i < 3; i++) {
 		self->ambient[i] = 1.0f;
 		self->target[i] = 1.0f;
@@ -981,6 +989,7 @@ upload_lights(LfLighting *self)
 	lrg_light_set_clear_point_lights(self->light_set);
 	self->torch_id = LRG_LIGHT_SET_INVALID_LIGHT;
 	self->spell_id = LRG_LIGHT_SET_INVALID_LIGHT;
+	g_array_set_size(self->cast_ids, 0);
 	for (i = 0; i < self->lights->len; i++) {
 		const LfSceneLight *light;
 		GrlColor color;
@@ -1055,6 +1064,76 @@ upload_spell_light(LfLighting *self)
 	lrg_light_set_set_point_light_enabled(self->light_set, self->spell_id, TRUE);
 }
 
+/* =========================================================================
+ * M5 (U5.3): spell lights
+ * ========================================================================= */
+
+/*
+ * upload_cast_lights:
+ * Replaces the light set's spell lights with the current list: the old
+ * ids go, the current lights are added (a handful per frame at most).
+ */
+static void
+upload_cast_lights(LfLighting *self)
+{
+	guint i;
+
+	for (i = 0; i < self->cast_ids->len; i++)
+		lrg_light_set_remove_point_light(self->light_set,
+		                                 g_array_index(self->cast_ids, guint, i));
+	g_array_set_size(self->cast_ids, 0);
+	for (i = 0; i < self->cast_lights->len; i++) {
+		const LfSceneLight *light;
+		GrlColor color;
+		guint id;
+
+		light = &g_array_index(self->cast_lights, LfSceneLight, i);
+		if (light->radius <= 0.0f || light->intensity <= 0.0f)
+			continue;
+		color = to_color(light->color);
+		id = lrg_light_set_add_point_light(self->light_set, light->position[0],
+		                                   light->position[1], light->position[2],
+		                                   &color, light->radius);
+		lrg_light_set_set_point_light_intensity(self->light_set, id, light->intensity);
+		g_array_append_val(self->cast_ids, id);
+	}
+}
+
+/* the list is copied; the next begin_draw uploads it */
+void
+lf_lighting_set_cast_lights(
+	LfLighting         *self,
+	const LfSceneLight *lights,
+	guint               n_lights
+){
+	g_return_if_fail(LF_IS_LIGHTING(self));
+	g_return_if_fail(lights != NULL || n_lights == 0);
+
+	g_array_set_size(self->cast_lights, 0);
+	if (n_lights > 0)
+		g_array_append_vals(self->cast_lights, lights, n_lights);
+}
+
+guint
+lf_lighting_get_cast_light_count(LfLighting *self)
+{
+	g_return_val_if_fail(LF_IS_LIGHTING(self), 0);
+
+	return self->cast_lights->len;
+}
+
+const LfSceneLight *
+lf_lighting_get_cast_light(
+	LfLighting *self,
+	guint       index
+){
+	g_return_val_if_fail(LF_IS_LIGHTING(self), NULL);
+
+	if (index >= self->cast_lights->len)
+		return NULL;
+	return &g_array_index(self->cast_lights, LfSceneLight, index);
+}
+
 void
 lf_lighting_begin_draw(
 	LfLighting   *self,
@@ -1083,6 +1162,7 @@ lf_lighting_begin_draw(
 		upload_lights(self);
 	upload_torch(self);
 	upload_spell_light(self);
+	upload_cast_lights(self);
 
 	ambient = to_color(self->ambient);
 	lrg_light_set_set_ambient(self->light_set, &ambient);
@@ -1130,6 +1210,7 @@ lf_lighting_release_gpu(LfLighting *self)
 	self->gpu_dirty = TRUE;
 	self->torch_id = LRG_LIGHT_SET_INVALID_LIGHT;
 	self->spell_id = LRG_LIGHT_SET_INVALID_LIGHT;
+	g_array_set_size(self->cast_ids, 0);
 }
 
 /* --- M5 (U5.2b): the spell light --- */
