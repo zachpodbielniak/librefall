@@ -1158,9 +1158,31 @@ end_swing(LfMelee *self)
 }
 
 /*
- * resolve_hit:
- * WeaponManager.MeleeDamage and WeaponDamage at the hit frame.
+ * strike_townsperson:
+ * WeaponManager.WeaponDamage on a MobilePersonNPC, shared by swings and
+ * arrows: anyone but a guard falls (murder); a guard is assaulted and
+ * turns on the player.  The crime system reports and spawns the watch.
  */
+static void
+strike_townsperson(
+	LfMelee *self,
+	LfNpc   *npc,
+	gint     clip
+){
+	g_autoptr(LfNpc) hold = NULL;
+	LfCrimeSystem *crime;
+	gboolean killed;
+
+	hold = (LfNpc *)g_object_ref(npc);
+	killed = lf_npc_get_kind(npc) != LF_NPC_KIND_GUARD;
+	lf_session_play_sound(self->session, clip, NULL, 1.0f);
+	if (killed)
+		lf_npc_kill(npc);
+	crime = lf_session_get_crime(self->session);
+	if (crime != NULL)
+		lf_crime_system_person_attacked(crime, self->session, npc, killed);
+}
+
 /*
  * hit_townsperson:
  * The walking person (not a static one: Daggerfall Unity's weapons pass
@@ -1176,10 +1198,8 @@ hit_townsperson(
 ){
 	LfCollisionHit wall;
 	LfNpcManager *npcs;
-	LfCrimeSystem *crime;
 	LfNpc *npc;
 	gfloat distance;
-	gboolean killed;
 
 	npcs = lf_session_get_npcs(self->session);
 	if (npcs == NULL)
@@ -1190,16 +1210,7 @@ hit_townsperson(
 	if (collision != NULL && lf_collision_world_raycast_solid(collision, eye, forward, LF_MELEE_REACH, &wall) &&
 	    wall.distance < distance)
 		return FALSE;
-
-	g_object_ref(npc);
-	killed = lf_npc_get_kind(npc) != LF_NPC_KIND_GUARD;
-	lf_session_play_sound(self->session, LF_COMBAT_CLIP_HIT1, NULL, 1.0f);
-	if (killed)
-		lf_npc_kill(npc);
-	crime = lf_session_get_crime(self->session);
-	if (crime != NULL)
-		lf_crime_system_person_attacked(crime, self->session, npc, killed);
-	g_object_unref(npc);
+	strike_townsperson(self, npc, LF_COMBAT_CLIP_HIT1);
 	return TRUE;
 }
 
@@ -1515,6 +1526,8 @@ step_arrows(
 		PlayerArrow *flight;
 		LfCollisionHit wall_hit;
 		LfEntity *victim;
+		LfNpc *person;
+		gfloat person_at;
 		gfloat length;
 		gfloat wall;
 		gfloat nearest;
@@ -1541,6 +1554,15 @@ step_arrows(
 				nearest = at;
 				victim = other;
 			}
+		}
+		/* M7 parity: a walking townsperson in the way takes the arrow
+		 * (DaggerfallMissile hands it to WeaponDamage as a swing) */
+		person = lf_casting_sweep_townsperson(self->session, flight->position, flight->direction,
+		                                      nearest, &person_at);
+		if (person != NULL && person_at <= nearest) {
+			strike_townsperson(self, person, LF_COMBAT_CLIP_ARROW_HIT);
+			g_array_remove_index(self->arrows, i);
+			continue;
 		}
 		if (victim != NULL) {
 			g_autoptr(LfEntity) target = (LfEntity *)g_object_ref(victim);

@@ -107,7 +107,7 @@ A swing with no entity in reach can strike a walking townsperson (=lf_npc_manage
 
 * Bows, knock-back and voices (M7 integration)
 
-- A bow shoots an arrow from the player's aim when the swing releases (=ShootBow=): the arrows are an inventory stack of the arrow template, one is used per shot; with none the HUD says "You have no arrows." and nothing flies.  Arrows step every tick (=step_arrows=), hit the first entity their segment reaches (=LF_COMBAT_CLIP_ARROW_HIT=) and resolve as a bow hit; walls stop them.  Townspeople are not hit by arrows yet.
+- A bow shoots an arrow from the player's aim when the swing releases (=ShootBow=): the arrows are an inventory stack of the arrow template, one is used per shot; with none the HUD says "You have no arrows." and nothing flies.  Arrows step every tick (=step_arrows=), hit the first entity their segment reaches (=LF_COMBAT_CLIP_ARROW_HIT=) and resolve as a bow hit; walls stop them.  A walking townsperson the arrow reaches first takes it as a swing does (=strike_townsperson=, DFU =WeaponDamage= on a =MobilePersonNPC=): anyone but a guard falls (murder), a guard is assaulted.
 - A hit knocks the target back (=AttackKnockback=: the damage against the target's weight) and plays its pain voice 40% of the time (=lf_enemy_ai_play_pain_voice()=); the attack sound is rolled per swing.
 - An archer's arrow that hits the player lands in the player's inventory (=BowDamage=).
 

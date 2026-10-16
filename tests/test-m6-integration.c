@@ -438,6 +438,72 @@ test_strike_townsfolk(
 	g_assert_cmpint(lf_crime_system_get_crime(crime), ==, LF_CRIME_ASSAULT);
 }
 
+/* a bow and arrows equipped by the player (short bow, arrows) */
+static void
+arm_bow(Fx *f)
+{
+	g_autoptr(LfItem) bow = NULL;
+	g_autoptr(LfItem) arrows = NULL;
+	g_autoptr(GError) error = NULL;
+	LfItemTemplateTable *templates;
+	LfEntity *player;
+	LfItem *stored;
+
+	player = LF_ENTITY(lf_session_get_player(f->session));
+	templates = lf_session_get_item_templates(f->session);
+	bow = lf_item_new_weapon(templates, 16, 0, &error);
+	g_assert_no_error(error);
+	arrows = lf_item_new_weapon(templates, 18, 0, &error);
+	g_assert_no_error(error);
+	lf_item_set_stack_count(arrows, 10);
+	stored = lf_item_collection_add(lf_entity_get_items(player), bow);
+	g_assert_cmpint(lf_equip_table_equip(lf_entity_get_equipment(player), stored, NULL), !=,
+	                LF_EQUIP_SLOT_NONE);
+	lf_item_collection_add(lf_entity_get_items(player), arrows);
+}
+
+/* shoots, then lets the arrow fly for a second */
+static void
+shoot(Fx *f)
+{
+	g_autoptr(GError) error = NULL;
+
+	swing(f);
+	g_assert_true(lf_session_run_headless(f->session, 60, &error));
+	g_assert_no_error(error);
+}
+
+static void
+test_shoot_townsfolk(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(LfNpc) walker = NULL;
+	g_autoptr(LfNpc) guard = NULL;
+	LfCrimeSystem *crime;
+	LfNpcManager *npcs;
+
+	(void)data;
+	crime = lf_session_get_crime(f->session);
+	npcs = lf_session_get_npcs(f->session);
+	arm_bow(f);
+
+	/* a townsperson ten metres off, far out of a sword's reach, takes
+	 * the arrow and falls: murder */
+	walker = person_ahead(f, LF_NPC_KIND_MOBILE, 9201, 10.0f);
+	shoot(f);
+	g_assert_true(lf_npc_is_dead(walker));
+	g_assert_cmpint(lf_crime_system_get_crime(crime), ==, LF_CRIME_MURDER);
+	lf_crime_system_clear_crime(crime);
+	lf_npc_manager_remove(npcs, walker);
+
+	/* a guard is not killed: assault */
+	guard = person_ahead(f, LF_NPC_KIND_GUARD, 9202, 10.0f);
+	shoot(f);
+	g_assert_false(lf_npc_is_dead(guard));
+	g_assert_cmpint(lf_crime_system_get_crime(crime), ==, LF_CRIME_ASSAULT);
+}
+
 int
 main(
 	int    argc,
@@ -450,5 +516,6 @@ main(
 	g_test_add("/m6-integration/rest-inside", Fx, NULL, fx_setup, test_rest_inside, fx_teardown);
 	g_test_add("/m6-integration/knights", Fx, NULL, fx_setup, test_knights, fx_teardown);
 	g_test_add("/m6-integration/strike-townsfolk", Fx, NULL, fx_setup, test_strike_townsfolk, fx_teardown);
+	g_test_add("/m6-integration/shoot-townsfolk", Fx, NULL, fx_setup, test_shoot_townsfolk, fx_teardown);
 	return g_test_run();
 }
