@@ -4,7 +4,8 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M7 contract (U7.0); U7.2 (m7-certify) owns this file.  Host functions
+ * M7 contract (U7.0); U7.2 (m7-certify) owns this file and implemented
+ * the actions behind it (quest/lf-quest-certify.c).  Host functions
  * of the lf.test table (listed in lf-script-api-test.c's table, so they
  * nest as lf.test.*) over #LfQuestRecorder, the session's #LfCinematics
  * and the lf_quest_certify_*() actions of quest/lf-quest-certify.h:
@@ -25,8 +26,11 @@
  *   cinematics() -> string           the first file of every finished
  *                                    cinematic, comma separated
  *
- * The four actions raise the certify functions' errors (the contract's
- * stubs: "not implemented (M7 U7.2)").
+ * The four actions raise the certify functions' errors ("certify: ..."
+ * messages: an unknown run or symbol, nobody standing where a person
+ * lives, an item lying nowhere, a dead player); the certification
+ * library tests/certify/lib/cert.lua catches them with pcall where a
+ * failure is a finding rather than the end of the run.
  */
 
 #include "librefall.h"

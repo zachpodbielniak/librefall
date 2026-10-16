@@ -271,3 +271,58 @@ lf_tm7_magic_def(void)
 	}
 	return g_byte_array_free_to_bytes(b);
 }
+
+/* --- U7.2 (m7-certify) --- */
+
+static const gchar certify_quest[] =
+	"Quest: TQCERT\n"
+	"DisplayName: The Certified Errand\n"
+	"-- An invented quest for the certification harness tests.\n"
+	"QRC:\n"
+	"\n"
+	"QuestLogEntry:  [1010]\n"
+	"Bring the gem from _ruin_ to _gate_.\n"
+	"\n"
+	"Message:  1011\n"
+	"_gate_ takes the gem.\n"
+	"\n"
+	"QBN:\n"
+	"Item _gem_ letter\n"
+	"\n"
+	"Person _gate_ group Innkeeper male local\n"
+	"\n"
+	"Place _inn_ local tavern\n"
+	"Place _ruin_ remote ruinedcastle\n"
+	"\n"
+	"Foe _ghoul_ is 1 Rat\n"
+	"\n"
+	"--\tQuest start-up:\n"
+	"\tlog 1010 step 0\n"
+	"\tplace npc _gate_ at _inn_\n"
+	"\tplace item _gem_ at _ruin_\n"
+	"\tplace foe _ghoul_ at _ruin_\n"
+	"\tpc at _ruin_ set _there_\n"
+	"\n"
+	"variable _there_\n"
+	"\n"
+	"_slain_ task:\n"
+	"\tkilled 1 _ghoul_\n"
+	"\n"
+	"_met_ task:\n"
+	"\tclicked npc _gate_\n"
+	"\n"
+	"_done_ task:\n"
+	"\ttoting _gem_ and _gate_ clicked saying 1011\n"
+	"\tend quest\n";
+
+void
+lf_tm7_write_certify_pack(const gchar *dir)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(GError) error = NULL;
+
+	lf_tm7_write_story_pack(dir);
+	path = g_build_filename(dir, "Quests", LF_TM7_CERT_QUEST ".txt", NULL);
+	g_assert_true(g_file_set_contents(path, certify_quest, -1, &error));
+	g_assert_no_error(error);
+}

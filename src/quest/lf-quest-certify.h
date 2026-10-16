@@ -4,7 +4,7 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M7 contract (U7.0); U7.2 (m7-certify) implements the stubs.  The
+ * M7 contract (U7.0); U7.2 (m7-certify) implements the actions.  The
  * certification scripts (the Lua scripts of tests/certify, `make test-certify`) play
  * the opening, each guild's first quest, the main quest and every ending
  * headless on the user's data.  A full play-through by walking is out of
@@ -140,15 +140,26 @@ lf_quest_recorder_clear(LfQuestRecorder *self);
  * @error: return location for a #GError
  *
  * Takes the player to the place the run bound @symbol to, as fast
- * travel and a door would: the exterior of its town (travel's arrival
- * rule), then into its building or dungeon, at the quest marker the
- * place uses (or the dungeon's start marker).  Time passes as for fast
- * travel unless the place is in the current town.  (M7 contract stub:
- * U7.2 implements it.)
+ * travel and a door would: out of the building or dungeon the player is
+ * in by its door, fast travel (lf_travel_plan() and lf_travel_execute():
+ * on foot, reckless, camping, the trip's encounters off) to the exterior
+ * of its town (travel's arrival rule), then in through the door of its
+ * building or dungeon (lf_world_enter_building(), lf_world_enter_dungeon()).
+ * The quest world then places what waits there
+ * (lf_quest_session_world_update()) and the player stands next to what
+ * the run put at the place (its item's container, a person, a foe: the
+ * quest marker the place uses), else at the door's arrival point (the
+ * dungeon's start marker).  Time passes as for fast travel unless the
+ * place is in the current town; when the travel map refuses the trip
+ * (enemies nearby, the gold) the player is carried there and the trip's
+ * time passes all the same.  A place the player is at already stays as
+ * it is.
  *
  * Returns: %TRUE when the player stands there; %FALSE with
- *   %LF_ERROR_NOT_FOUND for an unknown run or symbol or a place that is
- *   not bound yet
+ *   %LF_ERROR_NOT_FOUND for an unknown or finished run, an unknown symbol,
+ *   a resource that is not a place or a place that is not bound yet,
+ *   %LF_ERROR_NOT_ALLOWED while the player is dead, or the world's error
+ *   when the door or the trip fails
  */
 gboolean
 lf_quest_certify_goto(
@@ -165,12 +176,20 @@ lf_quest_certify_goto(
  * @symbol: a Person resource of the run
  * @error: return location for a #GError
  *
- * Goes to the person's place (lf_quest_certify_goto() of its site),
- * stands in front of them and clicks them in talk mode, as the player
- * does (%LF_HOOK_NPC_CLICKED, the quest's "clicked npc" conditions).
- * (M7 contract stub: U7.2 implements it.)
+ * Goes to the person's place (as lf_quest_certify_goto(): where the
+ * quest put them with "place npc", else their binding: the questor's
+ * hall, a home), stands in front of them and clicks them in talk mode
+ * through the NPC manager, as the player does (lf_npc_manager_click():
+ * %LF_HOOK_NPC_CLICKED, the quest's "clicked npc" conditions).  When the
+ * quest's own person does not stand there, an individual of the
+ * person's faction the place shows (a ruler at court) is clicked.
  *
- * Returns: %TRUE when the person was clicked
+ * Returns: %TRUE when the person was clicked; %FALSE with
+ *   %LF_ERROR_NOT_FOUND for an unknown run or symbol, a resource that is
+ *   not a person, a person not bound, or nobody standing there for them
+ *   (a person the quest never placed: hidden while their hall is closed,
+ *   or never placed by the quest world), %LF_ERROR_NOT_ALLOWED for a
+ *   hidden or destroyed person or a dead player
  */
 gboolean
 lf_quest_certify_meet(
@@ -187,12 +206,18 @@ lf_quest_certify_meet(
  * @symbol: a Foe resource of the run
  * @error: return location for a #GError
  *
- * Goes to the foe, and kills every spawned instance of it through the
- * damage path (lf_entity_damage() from the player: %LF_HOOK_DAMAGE,
- * %LF_HOOK_ENTITY_DIED, the quest's "killed foe" conditions).  (M7
- * contract stub: U7.2 implements it.)
+ * Goes to the foe (the place the quest put it, when the player is not
+ * there), and kills every living enemy the quest world spawned for it
+ * through the damage path: the player walks up to each and strikes it
+ * (lf_entity_damage() from the player, %LF_DAMAGE_SOURCE_MELEE, as many
+ * blows as it takes: %LF_HOOK_DAMAGE, %LF_HOOK_ENTITY_DIED, the quest's
+ * "killed foe" and "injured foe" conditions).
  *
- * Returns: %TRUE when the foe is dead
+ * Returns: %TRUE when the foe is dead (also when its enemies all died
+ *   already); %FALSE with %LF_ERROR_NOT_FOUND for an unknown run or
+ *   symbol, a resource that is not a foe, or a foe with no enemy spawned
+ *   and none killed, %LF_ERROR_FAILED when an enemy survives 64 blows (a
+ *   damage hook), %LF_ERROR_NOT_ALLOWED while the player is dead
  */
 gboolean
 lf_quest_certify_defeat(
@@ -209,11 +234,20 @@ lf_quest_certify_defeat(
  * @symbol: an Item resource of the run
  * @error: return location for a #GError
  *
- * Takes the quest item where it lies (its container, its holder's
- * corpse or the person who gives it), as the loot window does.  (M7
- * contract stub: U7.2 implements it.)
+ * Takes the quest item where it lies, as the loot window does: the
+ * place the quest put it (when the player is not there), then the
+ * container holding it (its own container at an item marker, or a
+ * corpse or pile holding it), walked up to, and the item taken
+ * (lf_loot_system_take(): %LF_HOOK_ITEM_PICKED_UP,
+ * %LF_HOOK_INVENTORY_CHANGED).  An item a person hands over is the
+ * person's: lf_quest_certify_meet().
  *
- * Returns: %TRUE when the player carries it
+ * Returns: %TRUE when the player carries it (at once when they did
+ *   already; gold: when the purse grew); %FALSE with
+ *   %LF_ERROR_NOT_FOUND for an unknown run or symbol, a resource that is
+ *   not an item or an item lying nowhere the player can take it,
+ *   %LF_ERROR_FAILED when the take was refused or the quest does not see
+ *   the item carried, %LF_ERROR_NOT_ALLOWED while the player is dead
  */
 gboolean
 lf_quest_certify_take(
@@ -228,10 +262,19 @@ lf_quest_certify_take(
  * @session: the session
  * @uid: a quest run
  *
- * A human-readable state of a run for a failing certification's log:
- * its tasks (set or not), its timers, its resources and where they are
- * bound.  (M7 contract stub: U7.2 implements it; the stub returns
- * %NULL.)
+ * A human-readable state of a run for a failing certification's log
+ * (and for scripts that decide what to do next): the first line is
+ * "NAME (uid U) STATUS" (", succeeded" when it gave its reward), then
+ * "tasks set: ..." and "tasks clear: ..." (task names, "-" for none),
+ * "resources:" and one line per resource, two spaces in: "KIND SYMBOL
+ * "NAME": STATE" with STATE, for places, the site ("dungeon Name at
+ * X,Y (region R, location L, building B)", ", the player is here"),
+ * for persons where they are ("placed at SITE", "questor at SITE",
+ * "home SITE" or "home nowhere") and ", faction F", for items
+ * "carried", "placed at SITE" or "not given", for foes "N killed" and
+ * ", placed at SITE", for clocks "running" or "stopped" and the seconds
+ * left; a resource with presentation flags ends with " [flags 0xF]"
+ * (#LfQuestResourceFlags).
  *
  * Returns: (transfer full) (nullable): the description, %NULL for an
  *   unknown run

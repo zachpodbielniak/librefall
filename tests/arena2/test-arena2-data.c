@@ -6416,6 +6416,131 @@ test_m7_polish_books(void)
 }
 
 
+/* --- M7 certification harness (U7.2) --- */
+
+/* removes a temporary directory tree (the test's saves) */
+static void
+cert_remove_tree(const gchar *path)
+{
+	g_autoptr(GDir) dir = NULL;
+	const gchar *name;
+
+	dir = g_dir_open(path, 0, NULL);
+	while (dir != NULL && (name = g_dir_read_name(dir)) != NULL) {
+		g_autofree gchar *child = NULL;
+
+		child = g_build_filename(path, name, NULL);
+		if (g_file_test(child, G_FILE_TEST_IS_DIR) && !g_file_test(child, G_FILE_TEST_IS_SYMLINK))
+			cert_remove_tree(child);
+		else
+			g_remove(child);
+	}
+	g_rmdir(path);
+}
+
+/* the uid of a quest's run in the session's machine, asserted */
+static guint64
+cert_uid(
+	LfSession   *session,
+	const gchar *name
+){
+	guint64 uid;
+
+	uid = lf_quest_machine_find_quest(lf_session_get_quest_machine(session), name);
+	g_assert_cmpuint(uid, >, 0);
+	return uid;
+}
+
+/*
+ * The certification actions on the user's data (tests/certify play the
+ * whole game; this is the harness's own check): a new game in
+ * Privateer's Hold; _BRISIEN described; its tavern reached from inside
+ * the Hold (out through the door, fast travel, in through the tavern's
+ * door); Brisienna not met before her letter's timer placed her; ten
+ * days later she stands in the tavern and is clicked, and her quest's
+ * "clicked" task is set by its own condition.
+ */
+static void
+test_m7_certify_harness(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *saves = NULL;
+	g_autofree gchar *text = NULL;
+	const LfQuestBinding *tavern;
+	LfQuestMachine *machine;
+	guint64 uid;
+	guint i;
+	gint x;
+	gint y;
+
+	if (require_arena2() == NULL)
+		return;
+
+	saves = g_dir_make_tmp("lf-cert-saves-XXXXXX", &error);
+	g_assert_no_error(error);
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 1, "debug-fixed-dt", 0.0166, "saves-dir", saves,
+	             "debug-god-mode", TRUE, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_session_run_headless(session, 60, &error));
+	g_assert_no_error(error);
+	machine = lf_session_get_quest_machine(session);
+	uid = cert_uid(session, "_BRISIEN");
+
+	/* the description names the run, its tasks and its tavern */
+	text = lf_quest_certify_describe(session, uid);
+	g_assert_nonnull(text);
+	g_assert_true(g_str_has_prefix(text, "_BRISIEN (uid "));
+	g_assert_nonnull(strstr(text, "place dirtypit"));
+	g_assert_nonnull(strstr(text, "person P.00"));
+	g_test_message("%s", text);
+
+	/* not placed before her letter: nowhere to meet her */
+	g_assert_false(lf_quest_certify_meet(session, uid, "P.00", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+
+	/* from inside the Hold to the tavern: door, fast travel, door */
+	tavern = lf_quest_machine_get_binding(machine, uid, "dirtypit");
+	g_assert_nonnull(tavern);
+	g_assert_cmpint(tavern->site_kind, ==, LF_QUEST_SITE_BUILDING);
+	g_assert_true(lf_quest_certify_goto(session, uid, "dirtypit", &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_world_get_space(lf_session_get_world(session)), ==, LF_SPACE_INTERIOR);
+	g_assert_true(lf_world_get_map_pixel(lf_session_get_world(session), &x, &y));
+	g_assert_cmpint(x, ==, tavern->map_x);
+	g_assert_cmpint(y, ==, tavern->map_y);
+	g_assert_true(lf_quest_world_is_player_at(LF_QUEST_WORLD(lf_session_get_quest_world(session)),
+	                                          tavern));
+
+	/* her letter's timer (one to two weeks) places her in the tavern */
+	for (i = 0; i < 60 && !lf_quest_machine_is_task_set(machine, uid, "S.00"); i++) {
+		lf_world_time_raise_time(lf_session_get_world_time(session), 6.0 * 3600.0);
+		g_assert_true(lf_session_run_headless(session, 12, &error));
+		g_assert_no_error(error);
+	}
+	g_assert_true(lf_quest_machine_is_task_set(machine, uid, "S.00"));
+	g_assert_true(lf_quest_certify_meet(session, uid, "P.00", &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_session_run_headless(session, 12, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_quest_machine_is_task_set(machine, uid, "S.03"));
+	g_assert_true(lf_quest_machine_get_global(machine, 31));
+	g_clear_object(&session);
+	cert_remove_tree(saves);
+}
+
 gint
 main(
 	gint    argc,
@@ -6527,6 +6652,8 @@ main(
 	g_test_add_func("/arena2/m6/crime/town", test_m6_crime_town);
 	/* M7 polish (U7.4) */
 	g_test_add_func("/arena2/m7/polish/books", test_m7_polish_books);
+	/* M7 certification harness (U7.2) */
+	g_test_add_func("/arena2/m7/certify/harness", test_m7_certify_harness);
 
 	return g_test_run();
 }
