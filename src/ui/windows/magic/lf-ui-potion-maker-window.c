@@ -34,7 +34,10 @@
 #include "librefall.h"
 #include "ui/windows/magic/lf-ui-magic-private.h"
 
-#define PM_ART             "classic:MASK00I0.IMG"
+/* DFU's DaggerfallPotionMakerWindow loads the art with
+ * alternateAlphaIndex 12 over a 60 % black NativePanel */
+#define PM_ART             "classic:MASK00I0.IMG?alpha=12"
+#define PM_BACKDROP_ALPHA  (0.60f)
 #define PM_INGREDIENTS     (12)
 #define PM_COLUMNS         (3)
 #define PM_CAULDRON        (8)
@@ -647,6 +650,9 @@ lf_ui_potion_maker_window_create(
 	root = lf_ui_win_make_root(w, LF_UI_POTION_MAKER_WINDOW_NAME, 0.5f, &panel, &local);
 	background = lf_ui_magic_texture(w, panel, "PotionMakerWindowBackground", 0.0f, 0.0f,
 	                                 LF_UI_WIN_NATIVE_W, LF_UI_WIN_NATIVE_H, PM_ART, &local);
+	if (background != NULL)
+		lf_ui_texture_set_backdrop(LF_UI_TEXTURE(background), 0.0f, 0.0f, 0.0f,
+		                           PM_BACKDROP_ALPHA);
 
 	/* the ingredients grid (scroller at (5, 30), list at + (11, 0)) */
 	for (i = 0; i < PM_INGREDIENTS; i++)

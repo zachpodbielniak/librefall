@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui m5 magic
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T01:30:00-04:00
+#+version: 0.1.1
 
 The magic windows of milestone 5 (unit U5.4, [[file:../design/m5-contract.org][m5-contract.org]]) are ordinary frame trees of the WoW-style frame model ([[file:frames.org][frames.org]]), built hidden by =lf_ui_windows_install()= next to the M3 and M4 windows ([[file:windows.org][windows.org]]) and drawn by both skins ([[file:skins.org][skins.org]]) without skin-specific code.  Every part has a global name, so addons (M10) can hide, move, retexture or replace it; a part an addon destroyed is skipped, never dereferenced.  Layouts and behaviour are ported from Daggerfall Unity's windows (MIT, rows in [[file:../licenses.org][licenses.org]]); the art and the effect descriptions come from the user's ARENA2 at run time.  The windows only call the magic system's public API ([[file:../magic/00_index.org][magic/]]): what a spell costs, whether it may be readied, how a potion brews or an item takes enchantments is decided there, never in the UI.
 
@@ -87,7 +87,7 @@ A click selects a spell; a click on the selected spell (DFU's double click) or C
 
 * Spellmaker (=SpellmakerWindow=)
 
-=SpellmakerWindowBackground= (=INFO01I0.IMG=) fills the panel; positions are panel coordinates.
+=SpellmakerWindowBackground= (=classic:INFO01I0.IMG?alpha=12=) fills the panel; positions are panel coordinates.  As in DFU (=alternateAlphaIndex= 12, =NativePanel.BackgroundColor= black at 75 %), palette index 12 (the parchment of the effect list, the title and the frame) is transparent and the texture's 75 % black backdrop (=lf_ui_texture_set_backdrop()=, see [[file:frames.org][frames.org]]) shows through it over the dimmed game.
 
 | Frame | DFU rectangle | Content |
 |-------+---------------+---------|
@@ -106,7 +106,7 @@ Buy: an empty spell ("The spell has no effects"), too little gold (1702), no nam
 
 ** The settings editor (=SpellmakerWindowEditor=)
 
-=MASK05I0.IMG= over the panel, mouse-opaque.  =SpellmakerWindowEditorDescription= (5,19) is the effect's spellmaker description with the editor's values in its macros, wrapped to 306 units.  Eleven spinners =SpellmakerWindowEditor<Name>= (Frames 24x16 with =<Name>Up= (0,0,24,5), =<Name>Value= (centred at 12,5), =<Name>Down= (0,11,24,5)):
+=MASK05I0.IMG= over the panel (=?alpha=12= with a 65 % black backdrop, DFU's =DaggerfallEffectSettingsEditorWindow=), mouse-opaque.  =SpellmakerWindowEditorDescription= (5,19) is the effect's spellmaker description with the editor's values in its macros, wrapped to 306 units.  Eleven spinners =SpellmakerWindowEditor<Name>= (Frames 24x16 with =<Name>Up= (0,0,24,5), =<Name>Value= (centred at 12,5), =<Name>Down= (0,11,24,5)):
 
 | Name | Position | Range |
 |------+----------+-------|
@@ -118,7 +118,7 @@ Only the components the effect supports show.  Raising a magnitude minimum above
 
 * Potion maker (=PotionMakerWindow=)
 
-=PotionMakerWindowBackground= (=MASK00I0.IMG=) fills the panel.
+=PotionMakerWindowBackground= (=MASK00I0.IMG=, index 12 transparent over a 60 % black backdrop as in DFU) fills the panel.
 
 | Frame | DFU rectangle | Content |
 |-------+---------------+---------|
@@ -134,7 +134,7 @@ The cauldron holds references to the player's stacks and nothing leaves the inve
 
 * Item maker (=ItemMakerWindow=)
 
-=ItemMakerWindowBackground= (=ITEM00I0.IMG=) fills the panel.
+=ItemMakerWindowBackground= (=ITEM00I0.IMG=, index 12 transparent over a 60 % black backdrop as in DFU) fills the panel.
 
 | Frame | DFU rectangle | Content |
 |-------+---------------+---------|
@@ -169,7 +169,6 @@ No dimming (DFU's clear parent panel): only the picker =UseMagicItemWindowPicker
 
 * Limits and later milestones
 
-- The classic skin has no alternate transparent palette index: DFU loads =INFO01I0=, =MASK05I0=, =MASK00I0= and =ITEM00I0= with index 12 transparent over a 60-75 % black panel; here the art is opaque.
 - Mod spell icon packs, tooltips on the HUD icons, the effect description pop-up's text tokens (colour and centring codes are flattened to lines).
 - Guild gating, spell seller prices, the spellbook item check: M6.  The potion and enchantment calls the potion maker, item maker and use magic item window make are U5.5's ([[file:../items/magic.org][items/magic.org]]); the windows show exactly what they answer.
 
@@ -196,4 +195,4 @@ Differences: the Teleport box shows the labels "Anchor" / "Teleport" instead of 
 - =/magic-windows/effect-choice= (integration): the HUD opens the window for a pending Create Item, a row conjures the item, another window delays it, closing or the click beside cancels without reopening;
 - =/magic-windows/gate-and-routing=, =create-twice=, =no-player=: the crafting gate, the keys, the prompt's focus on close, double creation, windows without a player and after the session is gone.
 
-=tests/arena2/test-arena2-data.c= (=/arena2/m5/magic-windows=, =make test-arena2=): the windows' art decodes at DFU's sizes (=SPBK00I0= 259x164, =INFO01I0=, =MASK05I0=, =MASK00I0=, =ITEM00I0= 320x200, =ITEM01I0= 81x36, =ICON00I0= 320x64 holding the 69 icons, =MASK04I0= / =MASK01I0= 40x80, =PICK00I0=); the starting spells show in the spellbook; buy mode offers every standard spell that converts, each icon decodes, and the Damage / Heal Health descriptions come from TEXT.RSC with no macro left; the spellmaker's groups and the editor's description.
+=tests/arena2/test-arena2-data.c= (=/arena2/m5/magic-windows=, =make test-arena2=): the windows' art decodes at DFU's sizes (=SPBK00I0= 259x164, =INFO01I0=, =MASK05I0=, =MASK00I0=, =ITEM00I0= 320x200, =ITEM01I0= 81x36, =ICON00I0= 320x64 holding the 69 icons, =MASK04I0= / =MASK01I0= 40x80, =PICK00I0=); the four maker panels decoded with =?alpha=12= have at least a tenth of their pixels transparent, more than with index 0; the starting spells show in the spellbook; buy mode offers every standard spell that converts, each icon decodes, and the Damage / Heal Health descriptions come from TEXT.RSC with no macro left; the spellmaker's groups and the editor's description.

@@ -47,7 +47,10 @@
 
 #include <string.h>
 
-#define IM_ART             "classic:ITEM00I0.IMG"
+/* DFU's DaggerfallItemMakerWindow loads the art with
+ * alternateAlphaIndex 12 over a 60 % black NativePanel */
+#define IM_ART             "classic:ITEM00I0.IMG?alpha=12"
+#define IM_BACKDROP_ALPHA  (0.60f)
 #define IM_GOLD_ART        "ITEM01I0.IMG"
 #define IM_TABS            (4)
 #define IM_ITEM_SLOTS      (4)
@@ -1089,6 +1092,9 @@ lf_ui_item_maker_window_create(
 	root = lf_ui_win_make_root(w, LF_UI_ITEM_MAKER_WINDOW_NAME, 0.5f, &panel, &local);
 	background = lf_ui_magic_texture(w, panel, "ItemMakerWindowBackground", 0.0f, 0.0f,
 	                                 LF_UI_WIN_NATIVE_W, LF_UI_WIN_NATIVE_H, IM_ART, &local);
+	if (background != NULL)
+		lf_ui_texture_set_backdrop(LF_UI_TEXTURE(background), 0.0f, 0.0f, 0.0f,
+		                           IM_BACKDROP_ALPHA);
 
 	/* tabs with their gold marks */
 	for (i = 0; i < IM_TABS; i++) {

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T01:30:00-04:00
+#+version: 0.1.1
 
 * The frame tree
 
@@ -105,4 +105,8 @@ The game routes input to the UI only while the pointer is free (not captured for
 | =texture:210/3/0=                   | a TEXTURE.nnn frame through =LfAssets= (texture overrides apply) |
 | =mod:my-mod/icons/compass.png=      | an image in the =data/= overlay of mod =my-mod= (no empty, =.= or =..= components, no backslashes) |
 
-Malformed sources fail with =LF_ERROR_INVALID_DATA=.  =lf_ui_texture_source_get_key()= gives the canonical spec of the whole image (no rectangle), which skins cache by.
+The palette-indexed kinds (=classic:= and =cif:=) also take =?alpha=N= before the rectangle (=classic:INFO01I0.IMG?alpha=12#0,0,64,14=): palette index N (0 .. 255) is decoded fully transparent instead of index 0, which is then opaque.  It is Daggerfall Unity's =alternateAlphaIndex= (=ImageReader.GetTexture(name, 0, 0, true, 12)=, =BaseImageFile.GetColor32()=), used by the spellmaker, its settings editor, the potion maker and the item maker (see [[file:magic-windows.org][magic-windows.org]]).  =texture:= and =mod:= sources refuse it.
+
+Malformed sources fail with =LF_ERROR_INVALID_DATA=.  =lf_ui_texture_source_get_key()= gives the canonical spec of the whole image (no rectangle; =?alpha=N= kept when N is not 0), which skins cache by, so the same file decoded with two transparent indices is two images.
+
+A texture's backdrop (=lf_ui_texture_set_backdrop()=) is a colour filled over its rectangle just before the image, multiplied by the frame's effective alpha but not by the tint: Daggerfall Unity's panel =BackgroundColor= drawn under its =BackgroundTexture=.  The image's transparent pixels show the backdrop and, through it, whatever lies below.  Solid colour textures (=lf_ui_texture_set_color()=) have no backdrop.

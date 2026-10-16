@@ -256,6 +256,8 @@ test_source_parse(void)
 	g_autoptr(LfUiTextureSource) c = NULL;
 	g_autoptr(LfUiTextureSource) d = NULL;
 	g_autoptr(LfUiTextureSource) e = NULL;
+	g_autoptr(LfUiTextureSource) f = NULL;
+	g_autoptr(LfUiTextureSource) g = NULL;
 	g_autoptr(LfUiTextureSource) copy = NULL;
 	g_autofree gchar *key = NULL;
 
@@ -268,8 +270,32 @@ test_source_parse(void)
 	g_assert_cmpint(a->y, ==, 0);
 	g_assert_cmpint(a->width, ==, 64);
 	g_assert_cmpint(a->height, ==, 14);
+	g_assert_cmpint(a->alpha_index, ==, LF_TRANSPARENT_INDEX);
 	key = lf_ui_texture_source_get_key(a);
 	g_assert_cmpstr(key, ==, "classic:COMPASS.IMG");
+	g_clear_pointer(&key, g_free);
+
+	/* another transparent palette index (DFU's alternateAlphaIndex) */
+	f = lf_ui_texture_source_parse("classic:info01i0.img?alpha=12#0,0,4,4", &error);
+	g_assert_no_error(error);
+	g_assert_cmpstr(f->file, ==, "INFO01I0.IMG");
+	g_assert_cmpint(f->alpha_index, ==, 12);
+	g_assert_true(f->has_rect);
+	g_assert_cmpint(f->width, ==, 4);
+	key = lf_ui_texture_source_get_key(f);
+	g_assert_cmpstr(key, ==, "classic:INFO01I0.IMG?alpha=12");
+	g_clear_pointer(&key, g_free);
+	g = lf_ui_texture_source_parse("cif:test.cif/1?alpha=0", &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(g->alpha_index, ==, 0);
+	key = lf_ui_texture_source_get_key(g);
+	g_assert_cmpstr(key, ==, "cif:TEST.CIF/1/0");
+	g_clear_pointer(&key, g_free);
+	g_clear_pointer(&g, lf_ui_texture_source_free);
+	g = lf_ui_texture_source_parse("cif:test.cif/1/2?alpha=255", &error);
+	g_assert_no_error(error);
+	key = lf_ui_texture_source_get_key(g);
+	g_assert_cmpstr(key, ==, "cif:TEST.CIF/1/2?alpha=255");
 	g_clear_pointer(&key, g_free);
 
 	b = lf_ui_texture_source_parse("cif:WEAPON04.CIF/3/2", &error);
@@ -333,7 +359,13 @@ test_source_errors(void)
 		"mod:only-id",                    /* no path */
 		"mod:id/../secret.png",           /* escapes the overlay */
 		"mod:id//x.png",                  /* empty component */
-		"mod:id\\x.png"                   /* backslash */
+		"mod:id\\x.png",                  /* backslash */
+		"classic:COMPASS.IMG?alpha=256",  /* not a palette index */
+		"classic:COMPASS.IMG?alpha=",     /* no index */
+		"classic:COMPASS.IMG?alpha=-1",   /* negative */
+		"classic:COMPASS.IMG?beta=1",     /* unknown option */
+		"texture:210/3/1?alpha=12",       /* not palette indexed here */
+		"mod:id/x.png?alpha=12"           /* not palette indexed */
 	};
 	guint i;
 
@@ -811,6 +843,10 @@ test_strata_order(
 	medium_b = make_texture(u->ui, "MEDB", NULL);
 	raised = make_texture(u->ui, "RAISED", NULL);
 	lf_ui_frame_set_level(raised, 0);
+	g_assert_false(lf_ui_texture_get_backdrop(LF_UI_TEXTURE(raised), rgba));
+	lf_ui_texture_set_backdrop(LF_UI_TEXTURE(raised), 0.0f, 0.0f, 0.0f, 0.75f);
+	g_assert_true(lf_ui_texture_get_backdrop(LF_UI_TEXTURE(raised), rgba));
+	g_assert_cmpfloat(rgba[3], ==, 0.75f);
 	hidden = make_texture(u->ui, "HIDDEN", NULL);
 	lf_ui_frame_hide(hidden);
 	faded = make_texture(u->ui, "FADED", NULL);
@@ -852,7 +888,7 @@ test_strata_order(
 	calls = g_strjoinv("|", (gchar **)skin->calls->pdata);
 	g_assert_cmpstr(calls, ==,
 		"texture classic:LOW.IMG|texture classic:LOWCHILD.IMG|fill|"
-		"texture classic:RAISED.IMG|texture classic:MEDA.IMG|texture classic:MEDB.IMG|"
+		"fill|texture classic:RAISED.IMG|texture classic:MEDA.IMG|texture classic:MEDB.IMG|"
 		"texture classic:DIALOG.IMG");
 
 	/* the topmost mouse-enabled frame wins hit tests */
@@ -1541,6 +1577,26 @@ test_classic_load(
 	opaque = grl_image_get_pixel(image, 1, 0);
 	g_assert_cmpuint(transparent->a, ==, 0);
 	g_assert_cmpuint(opaque->a, ==, 255);
+
+	/* "?alpha=1": index 1 is cut out instead, index 0 is opaque, and
+	 * the image is decoded and cached apart from the plain one */
+	{
+		g_autoptr(GrlColor) zero = NULL;
+		g_autoptr(GrlColor) one = NULL;
+		GrlImage *alternate;
+
+		alternate = lf_ui_skin_classic_load_image(classic, "classic:COMPASS.IMG?alpha=1", &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(alternate);
+		g_assert_true(alternate != image);
+		zero = grl_image_get_pixel(alternate, 0, 0);
+		one = grl_image_get_pixel(alternate, 1, 0);
+		g_assert_cmpuint(zero->a, ==, 255);
+		g_assert_cmpuint(one->a, ==, 0);
+		g_assert_true(alternate == lf_ui_skin_classic_load_image(classic,
+		                                                          "classic:COMPASS.IMG?alpha=1#1,1,2,2",
+		                                                          NULL));
+	}
 	g_assert_true(lf_ui_skin_classic_get_image_size(classic, "classic:COMPASS.IMG#2,1,6,3", &w, &h, NULL));
 	g_assert_cmpuint(w, ==, 6);
 	g_assert_cmpuint(h, ==, 3);

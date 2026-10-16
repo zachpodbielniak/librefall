@@ -50,8 +50,13 @@
 
 #include <string.h>
 
-#define SM_ART               "classic:INFO01I0.IMG"
-#define SM_EDITOR_ART        "classic:MASK05I0.IMG"
+/* DFU loads both with alternateAlphaIndex 12 (DaggerfallSpellMakerWindow
+ * and DaggerfallEffectSettingsEditorWindow): the parchment fill of index
+ * 12 is cut out and the panels' black BackgroundColor shows through */
+#define SM_ART               "classic:INFO01I0.IMG?alpha=12"
+#define SM_EDITOR_ART        "classic:MASK05I0.IMG?alpha=12"
+#define SM_BACKDROP_ALPHA    (0.75f)
+#define SM_EDITOR_BACKDROP_ALPHA (0.65f)
 #define SM_SLOTS             (3)
 #define SM_TARGETS           (5)
 #define SM_ELEMENTS          (5)
@@ -936,6 +941,7 @@ build_editor(
 	                             LF_UI_WIN_NATIVE_W, LF_UI_WIN_NATIVE_H, SM_EDITOR_ART, error);
 	if (editor == NULL)
 		return;
+	lf_ui_texture_set_backdrop(LF_UI_TEXTURE(editor), 0.0f, 0.0f, 0.0f, SM_EDITOR_BACKDROP_ALPHA);
 	lf_ui_frame_set_level(editor, lf_ui_frame_get_level(panel) + LF_UI_MAGIC_LEVEL_OVERLAY - 5);
 	lf_ui_frame_set_mouse_enabled(editor, TRUE);
 	lf_ui_frame_hide(editor);
@@ -1015,6 +1021,9 @@ lf_ui_spellmaker_window_create(
 	root = lf_ui_win_make_root(w, LF_UI_SPELLMAKER_WINDOW_NAME, 0.5f, &panel, &local);
 	background = lf_ui_magic_texture(w, panel, "SpellmakerWindowBackground", 0.0f, 0.0f,
 	                                 LF_UI_WIN_NATIVE_W, LF_UI_WIN_NATIVE_H, SM_ART, &local);
+	if (background != NULL)
+		lf_ui_texture_set_backdrop(LF_UI_TEXTURE(background), 0.0f, 0.0f, 0.0f,
+		                           SM_BACKDROP_ALPHA);
 
 	/* effect slots: the display name centred, large font in classic */
 	for (i = 0; i < SM_SLOTS; i++) {

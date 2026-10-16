@@ -5065,10 +5065,10 @@ test_m5_magic_windows(void)
 	} art[] = {
 		{ "classic:SPBK00I0.IMG", 259, 164 },
 		{ "classic:SPBK01I0.IMG", 259, 164 },
-		{ "classic:INFO01I0.IMG", 320, 200 },
-		{ "classic:MASK05I0.IMG", 320, 200 },
-		{ "classic:MASK00I0.IMG", 320, 200 },
-		{ "classic:ITEM00I0.IMG", 320, 200 },
+		{ "classic:INFO01I0.IMG?alpha=12", 320, 200 },
+		{ "classic:MASK05I0.IMG?alpha=12", 320, 200 },
+		{ "classic:MASK00I0.IMG?alpha=12", 320, 200 },
+		{ "classic:ITEM00I0.IMG?alpha=12", 320, 200 },
 		{ "classic:ITEM01I0.IMG", 81, 36 }
 	};
 	g_autoptr(LfConfig) config = NULL;
@@ -5117,6 +5117,49 @@ test_m5_magic_windows(void)
 		g_test_message("%s: %ux%u", art[i].source, width, height);
 		g_assert_cmpuint(width, ==, art[i].width);
 		g_assert_cmpuint(height, ==, art[i].height);
+	}
+
+	/* DFU's alternateAlphaIndex 12: the parchment fill of the maker art
+	 * is index 12, so a large part of each panel becomes transparent
+	 * (the spellmaker's effect list and title: about 60 %), while the
+	 * plain decode keeps it opaque */
+	for (i = 2; i < 6; i++) {
+		g_auto(GStrv) plain = NULL;
+		GrlImage *image;
+		guint cut;
+		guint cut_plain;
+		guint x;
+		guint y;
+
+		plain = g_strsplit(art[i].source, "?", 2);
+		cut = 0;
+		cut_plain = 0;
+		image = lf_ui_skin_classic_load_image(classic, art[i].source, &error);
+		g_assert_no_error(error);
+		for (y = 0; y < art[i].height; y++) {
+			for (x = 0; x < art[i].width; x++) {
+				g_autoptr(GrlColor) pixel = NULL;
+
+				pixel = grl_image_get_pixel(image, (gint)x, (gint)y);
+				if (pixel->a == 0)
+					cut++;
+			}
+		}
+		image = lf_ui_skin_classic_load_image(classic, plain[0], &error);
+		g_assert_no_error(error);
+		for (y = 0; y < art[i].height; y++) {
+			for (x = 0; x < art[i].width; x++) {
+				g_autoptr(GrlColor) pixel = NULL;
+
+				pixel = grl_image_get_pixel(image, (gint)x, (gint)y);
+				if (pixel->a == 0)
+					cut_plain++;
+			}
+		}
+		g_test_message("%s: %u transparent pixels (%u with index 0)", art[i].source, cut,
+		               cut_plain);
+		g_assert_cmpuint(cut, >=, art[i].width * art[i].height / 10);
+		g_assert_cmpuint(cut, >, cut_plain);
 	}
 	g_assert_true(lf_ui_skin_classic_get_image_size(classic, "classic:ICON00I0.IMG", &width,
 	                                                &height, &error));

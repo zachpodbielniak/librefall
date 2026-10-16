@@ -208,15 +208,17 @@ get_palette(
 	return palette;
 }
 
-/* an RGBA image from indexed pixels; index 0 is transparent */
+/* an RGBA image from indexed pixels; @alpha_index is transparent
+ * (index 0, or the source's "?alpha=N") */
 static GrlImage *
 image_from_indexed(
 	LfIndexedImage *indexed,
-	LfPalette      *palette
+	LfPalette      *palette,
+	gint            alpha_index
 ){
 	g_autoptr(GBytes) rgba = NULL;
 
-	rgba = lf_indexed_image_to_rgba(indexed, palette, 0);
+	rgba = lf_indexed_image_to_rgba(indexed, palette, alpha_index);
 	return grl_image_new_from_pixels((gint)lf_indexed_image_get_width(indexed),
 	                                 (gint)lf_indexed_image_get_height(indexed),
 	                                 GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
@@ -247,7 +249,7 @@ decode_classic(
 			return NULL;
 	}
 	indexed = lf_img_file_get_image(img);
-	return image_from_indexed(indexed, palette);
+	return image_from_indexed(indexed, palette, source->alpha_index);
 }
 
 static GrlImage *
@@ -273,7 +275,7 @@ decode_cif(
 	palette = get_palette(self, "ART_PAL.COL", error);
 	if (palette == NULL)
 		return NULL;
-	return image_from_indexed(indexed, palette);
+	return image_from_indexed(indexed, palette, source->alpha_index);
 }
 
 /* a mod image: the overlay owned by the mod must provide the path */

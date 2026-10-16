@@ -141,6 +141,20 @@ source_of(
 	return lf_ui_texture_get_source(LF_UI_TEXTURE(frame_of(t, name)));
 }
 
+/* the black backdrop alpha of a Texture, -1 without one */
+static gfloat
+backdrop_of(
+	Mw          *t,
+	const gchar *name
+){
+	gfloat rgba[4];
+
+	if (!lf_ui_texture_get_backdrop(LF_UI_TEXTURE(frame_of(t, name)), rgba))
+		return -1.0f;
+	g_assert_cmpfloat(rgba[0] + rgba[1] + rgba[2], ==, 0.0f);
+	return rgba[3];
+}
+
 static void
 click(
 	Mw          *t,
@@ -785,7 +799,12 @@ test_spellmaker(
 
 	(void)data;
 	g_assert_true(lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_SPELLMAKER));
-	g_assert_cmpstr(source_of(t, "SpellmakerWindowBackground"), ==, "classic:INFO01I0.IMG");
+	/* DFU: INFO01I0 / MASK05I0 with index 12 cut out over 75 % / 65 % black */
+	g_assert_cmpstr(source_of(t, "SpellmakerWindowBackground"), ==,
+	                "classic:INFO01I0.IMG?alpha=12");
+	g_assert_cmpfloat(backdrop_of(t, "SpellmakerWindowBackground"), ==, 0.75f);
+	g_assert_cmpstr(source_of(t, "SpellmakerWindowEditor"), ==, "classic:MASK05I0.IMG?alpha=12");
+	g_assert_cmpfloat(backdrop_of(t, "SpellmakerWindowEditor"), ==, 0.65f);
 
 	/* defaults: caster, magic, icon 1, nothing costs anything */
 	g_assert_true(shown(t, "SpellmakerWindowTargetCasterSelected"));
@@ -1188,7 +1207,9 @@ test_potion_maker(
 	lf_item_collection_add(items, sheet);
 
 	g_assert_true(lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_POTION_MAKER));
-	g_assert_cmpstr(source_of(t, "PotionMakerWindowBackground"), ==, "classic:MASK00I0.IMG");
+	g_assert_cmpstr(source_of(t, "PotionMakerWindowBackground"), ==,
+	                "classic:MASK00I0.IMG?alpha=12");
+	g_assert_cmpfloat(backdrop_of(t, "PotionMakerWindowBackground"), ==, 0.60f);
 	g_assert_true(shown(t, "PotionMakerWindowIngredient0Icon"));
 	g_assert_true(shown(t, "PotionMakerWindowIngredient1Icon"));
 	g_assert_false(shown(t, "PotionMakerWindowIngredient2Icon"));
@@ -1367,7 +1388,9 @@ test_item_maker(
 	}
 
 	g_assert_true(lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_ITEM_MAKER));
-	g_assert_cmpstr(source_of(t, "ItemMakerWindowBackground"), ==, "classic:ITEM00I0.IMG");
+	g_assert_cmpstr(source_of(t, "ItemMakerWindowBackground"), ==,
+	                "classic:ITEM00I0.IMG?alpha=12");
+	g_assert_cmpfloat(backdrop_of(t, "ItemMakerWindowBackground"), ==, 0.60f);
 	g_assert_true(shown(t, "ItemMakerWindowTabWeaponsAndArmorSelected"));
 	g_assert_cmpstr(source_of(t, "ItemMakerWindowTabWeaponsAndArmorSelected"), ==,
 	                "classic:ITEM01I0.IMG#0,0,81,9");

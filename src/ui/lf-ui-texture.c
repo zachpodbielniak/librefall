@@ -191,10 +191,25 @@ parse_mod(
 	return TRUE;
 }
 
+/* "alpha=N" with N a palette index; FALSE for anything else */
+static gboolean
+parse_alpha(
+	const gchar       *text,
+	LfUiTextureSource *source
+){
+	gint64 index;
+
+	if (!g_str_has_prefix(text, "alpha=") || !parse_number(text + 6, 0, 255, &index))
+		return FALSE;
+	source->alpha_index = (gint)index;
+	return TRUE;
+}
+
 /*
  * lf_ui_texture_source_parse:
- * "<prefix>:<body>[#x,y,w,h]"; the prefix is matched ignoring case,
- * ARENA2 file names are upper-cased, mod paths keep their case.
+ * "<prefix>:<body>[?alpha=N][#x,y,w,h]"; the prefix is matched ignoring
+ * case, ARENA2 file names are upper-cased, mod paths keep their case.
+ * The alpha option is only valid for the palette-indexed kinds.
  */
 LfUiTextureSource *
 lf_ui_texture_source_parse(
@@ -206,6 +221,7 @@ lf_ui_texture_source_parse(
 	g_autofree gchar *body = NULL;
 	const gchar *colon;
 	const gchar *hash;
+	gchar *query;
 	gboolean ok;
 
 	g_return_val_if_fail(spec != NULL, NULL);
@@ -227,6 +243,21 @@ lf_ui_texture_source_parse(
 		            "texture source '%s': the rectangle must be '#x,y,width,height' "
 		            "with x, y >= 0 and a positive size", spec);
 		return NULL;
+	}
+
+	/* "?alpha=N": another transparent palette index (classic and cif) */
+	source->alpha_index = LF_TRANSPARENT_INDEX;
+	query = strchr(body, '?');
+	if (query != NULL) {
+		*query = '\0';
+		if ((g_ascii_strcasecmp(prefix, "classic") != 0 &&
+		     g_ascii_strcasecmp(prefix, "cif") != 0) ||
+		    !parse_alpha(query + 1, source)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "texture source '%s': only classic and cif sources take an "
+			            "option, '?alpha=N' with a palette index 0 .. 255", spec);
+			return NULL;
+		}
 	}
 
 	/* the body by kind */
@@ -268,6 +299,9 @@ lf_ui_texture_source_get_key(const LfUiTextureSource *source)
 
 	switch (source->kind) {
 	case LF_UI_TEXTURE_SOURCE_CIF:
+		if (source->alpha_index != LF_TRANSPARENT_INDEX)
+			return g_strdup_printf("cif:%s/%u/%u?alpha=%d", source->file, source->record,
+			                       source->frame, source->alpha_index);
 		return g_strdup_printf("cif:%s/%u/%u", source->file, source->record, source->frame);
 	case LF_UI_TEXTURE_SOURCE_TEXTURE:
 		return g_strdup_printf("texture:%u/%u/%u", source->archive, source->record,
@@ -276,6 +310,8 @@ lf_ui_texture_source_get_key(const LfUiTextureSource *source)
 		return g_strdup_printf("mod:%s/%s", source->mod_id, source->file);
 	case LF_UI_TEXTURE_SOURCE_CLASSIC:
 	default:
+		if (source->alpha_index != LF_TRANSPARENT_INDEX)
+			return g_strdup_printf("classic:%s?alpha=%d", source->file, source->alpha_index);
 		return g_strdup_printf("classic:%s", source->file);
 	}
 }
@@ -289,6 +325,7 @@ struct _LfUiTexture {
 	gfloat     tint[4];
 	gfloat     color[4];
 	gboolean   has_color;
+	gfloat     backdrop[4];      /* filled under the image; alpha 0: none */
 };
 
 G_DEFINE_FINAL_TYPE(LfUiTexture, lf_ui_texture, LF_TYPE_UI_FRAME)
@@ -315,6 +352,14 @@ lf_ui_texture_draw(
 	}
 	if (self->source == NULL)
 		return;
+
+	/* the backdrop first, so the image's transparent pixels show it */
+	if (self->backdrop[3] > 0.0f) {
+		memcpy(rgba, self->backdrop, sizeof(rgba));
+		rgba[3] *= alpha;
+		if (rgba[3] > 0.0f)
+			lf_ui_skin_draw_fill(skin, rect, rgba);
+	}
 	memcpy(rgba, self->tint, sizeof(rgba));
 	rgba[3] *= alpha;
 	if (rgba[3] > 0.0f)
@@ -425,4 +470,32 @@ lf_ui_texture_get_color(
 
 	memcpy(rgba, self->color, 4 * sizeof(gfloat));
 	return self->has_color;
+}
+
+void
+lf_ui_texture_set_backdrop(
+	LfUiTexture *self,
+	gfloat       red,
+	gfloat       green,
+	gfloat       blue,
+	gfloat       alpha
+){
+	g_return_if_fail(LF_IS_UI_TEXTURE(self));
+
+	self->backdrop[0] = CLAMP(red, 0.0f, 1.0f);
+	self->backdrop[1] = CLAMP(green, 0.0f, 1.0f);
+	self->backdrop[2] = CLAMP(blue, 0.0f, 1.0f);
+	self->backdrop[3] = CLAMP(alpha, 0.0f, 1.0f);
+}
+
+gboolean
+lf_ui_texture_get_backdrop(
+	LfUiTexture *self,
+	gfloat      *rgba
+){
+	g_return_val_if_fail(LF_IS_UI_TEXTURE(self), FALSE);
+	g_return_val_if_fail(rgba != NULL, FALSE);
+
+	memcpy(rgba, self->backdrop, 4 * sizeof(gfloat));
+	return self->backdrop[3] > 0.0f;
 }

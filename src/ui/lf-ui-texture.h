@@ -56,6 +56,8 @@ GType lf_ui_texture_source_kind_get_type(void) G_GNUC_CONST;
  * @y: sub-rectangle top, source pixels
  * @width: sub-rectangle width (> 0)
  * @height: sub-rectangle height (> 0)
+ * @alpha_index: the palette index decoded fully transparent
+ *   (%LF_TRANSPARENT_INDEX unless the source names another one)
  *
  * A parsed texture source string.  Every kind accepts an optional
  * `#x,y,w,h` suffix selecting a sub-rectangle of the image in its
@@ -66,6 +68,12 @@ GType lf_ui_texture_source_kind_get_type(void) G_GNUC_CONST;
  * - `texture:210/3/0`
  * - `mod:my-mod/icons/compass.png` (a file under the mod's `data/`
  *   overlay; `..` components are refused)
+ *
+ * The palette-indexed kinds (classic and cif) also accept `?alpha=N`
+ * before the rectangle: palette index N (0 .. 255) becomes the
+ * transparent one instead of index 0, which is then opaque.  Daggerfall
+ * Unity's `alternateAlphaIndex`, e.g. `classic:INFO01I0.IMG?alpha=12`
+ * for the spellmaker.
  *
  * Boxed; copy with lf_ui_texture_source_copy().
  */
@@ -81,6 +89,7 @@ typedef struct {
 	gint                   y;
 	gint                   width;
 	gint                   height;
+	gint                   alpha_index;
 } LfUiTextureSource;
 
 GType lf_ui_texture_source_get_type(void) G_GNUC_CONST;
@@ -122,8 +131,9 @@ lf_ui_texture_source_free(LfUiTextureSource *source);
  * @source: an #LfUiTextureSource
  *
  * The canonical spec of the whole image, without the sub-rectangle
- * ("classic:COMPASS.IMG", "cif:WEAPON04.CIF/0/2"): what skins cache
- * decoded images and GPU textures by.
+ * ("classic:COMPASS.IMG", "cif:WEAPON04.CIF/0/2", with "?alpha=N" for
+ * another transparent index): what skins cache decoded images and GPU
+ * textures by.
  *
  * Returns: (transfer full): the key
  */
@@ -148,11 +158,14 @@ G_DECLARE_FINAL_TYPE(LfUiTexture, lf_ui_texture, LF, UI_TEXTURE, LfUiFrame)
  * - `texture:archive/record/frame`: a TEXTURE.nnn frame;
  * - `mod:<mod-id>/path.png`: an image shipped by a mod.
  *
- * Every source may end with `#x,y,w,h` (see #LfUiTextureSource).  The
- * image is stretched over the frame's rectangle and multiplied by the
- * tint and the frame's effective alpha.  A texture without a source
- * draws nothing unless it was given a solid colour
- * (lf_ui_texture_set_color()).
+ * Every source may end with `#x,y,w,h` and the indexed ones may name
+ * another transparent palette index with `?alpha=N` (see
+ * #LfUiTextureSource).  The image is stretched over the frame's
+ * rectangle and multiplied by the tint and the frame's effective alpha.
+ * A texture without a source draws nothing unless it was given a solid
+ * colour (lf_ui_texture_set_color()).  A backdrop colour
+ * (lf_ui_texture_set_backdrop()) fills the rectangle under the image,
+ * so its transparent pixels show that colour.
  *
  * Created with lf_ui_manager_create_frame(manager, "Texture", ...).
  */
@@ -236,6 +249,44 @@ lf_ui_texture_set_color(
  */
 gboolean
 lf_ui_texture_get_color(
+	LfUiTexture *self,
+	gfloat      *rgba
+);
+
+/**
+ * lf_ui_texture_set_backdrop:
+ * @self: an #LfUiTexture
+ * @red: 0..1
+ * @green: 0..1
+ * @blue: 0..1
+ * @alpha: 0..1; 0 removes the backdrop
+ *
+ * A colour filled over the texture's rectangle before its image is
+ * drawn (multiplied by the frame's effective alpha, not by the tint),
+ * as a Daggerfall Unity panel draws its `BackgroundColor` under its
+ * `BackgroundTexture`: the transparent pixels of the image (index 0,
+ * or the `?alpha=N` index) show the backdrop and whatever lies below
+ * it.  Kept when the source changes; a solid colour texture
+ * (lf_ui_texture_set_color()) draws no backdrop.
+ */
+void
+lf_ui_texture_set_backdrop(
+	LfUiTexture *self,
+	gfloat       red,
+	gfloat       green,
+	gfloat       blue,
+	gfloat       alpha
+);
+
+/**
+ * lf_ui_texture_get_backdrop:
+ * @self: an #LfUiTexture
+ * @rgba: (out caller-allocates) (array fixed-size=4): the backdrop colour
+ *
+ * Returns: %TRUE when the texture has a backdrop (alpha above 0)
+ */
+gboolean
+lf_ui_texture_get_backdrop(
 	LfUiTexture *self,
 	gfloat      *rgba
 );
