@@ -162,6 +162,22 @@ lf_tm5_add_m5_data(const gchar *arena2)
 
 /* --- U5.2a/b/c (effects) blocks --- */
 
+/* U5.2a: two effects per record where DFU's schools allow it */
+GBytes *
+lf_tm5a_spells_std(void)
+{
+	GByteArray *b;
+
+	b = g_byte_array_new();
+	lf_tm5_spell_record(b, "Invented Sap", LF_TM5A_SPELL_SAP, 4, 1, 7, 0, 1, 2, 4, 1);
+	lf_tm5_spell_record(b, "Invented Vigor", LF_TM5A_SPELL_VIGOR, 4, 0, 9, 3, 3, 1, 4, 1);
+	lf_tm5_spell_record(b, "Invented Unmaking", LF_TM5A_SPELL_UNMAKE, 0, 2, 5, -1, -1, -1, 4, 1);
+	lf_tm5_spell_record(b, "Invented Mending", LF_TM5A_SPELL_MEND, 4, 0, 18, -1, 20, -1, 4, 1);
+	lf_tm5_spell_record(b, "Invented Siphon", LF_TM5A_SPELL_SIPHON, 4, 1, 11, 8, 10, 7, 4, 1);
+	g_assert_cmpuint(b->len, ==, LF_TM5A_SPELL_COUNT * LF_SPELLS_STD_RECORD_SIZE);
+	return g_byte_array_free_to_bytes(b);
+}
+
 /* --- U5.3 (casting) block --- */
 
 /* --- U5.4 (windows) block --- */

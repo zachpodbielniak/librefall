@@ -398,11 +398,23 @@ test_registry(void)
 	groups = lf_effect_registry_get_group_names(registry, LF_MAGIC_STATION_SPELLMAKER);
 	g_assert_true(g_strv_contains((const gchar * const *)groups, "Damage"));
 	g_assert_true(g_strv_contains((const gchar * const *)groups, "Glow"));
+	/* the effect units add Heal-Fatigue and Heal-SpellPoints (U5.2a) */
 	group = lf_effect_registry_get_templates_in_group(registry, "Heal",
 	                                                  LF_MAGIC_STATION_POTION_MAKER);
-	g_assert_cmpuint(group->len, ==, 1);
+	g_assert_cmpuint(group->len, >=, 1);
+	{
+		gboolean found;
+		guint i;
+
+		found = FALSE;
+		for (i = 0; i < group->len; i++)
+			found = found || g_strcmp0(lf_effect_get_key(LF_EFFECT(g_ptr_array_index(group, i))),
+			                           LF_EFFECT_KEY_HEAL_HEALTH) == 0;
+		g_assert_true(found);
+	}
 	keys = lf_effect_registry_get_keys(registry);
-	g_assert_cmpstr(keys[0], ==, LF_EFFECT_KEY_DAMAGE_HEALTH);
+	g_assert_true(g_strv_contains((const gchar * const *)keys, LF_EFFECT_KEY_DAMAGE_HEALTH));
+	g_assert_cmpint(g_strcmp0(keys[0], keys[1]), <, 0);
 
 	g_assert_cmpuint(lf_effect_registry_unregister_owner(registry, "mod-x"), ==, 1);
 	g_assert_null(lf_effect_registry_instantiate(registry, "Script-Glow", NULL));

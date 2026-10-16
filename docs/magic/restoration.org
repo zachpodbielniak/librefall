@@ -1,0 +1,61 @@
+#+title: Restoration effects
+#+description: The 27 classes of Daggerfall Unity's Effects/Restoration ported onto LfEffect: cures, fortify attribute, free action, heals, regenerate and spell absorption
+#+authors: Zach Podbielniak
+#+categories: librefall magic effects restoration
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:59:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/magic/effects/lf-effects-restoration.c= (unit U5.2a, with the contract's reference effect =Heal-Health=) ports every file of Daggerfall Unity's =Game/MagicAndEffects/Effects/Restoration= (MIT) onto the framework of [[file:effects.org][effects.org]].  =lf_effects_register_restoration()= registers the 25 concrete classes in the order of DFU's directory; =FortifyEffect= and =HealEffect= are private abstract GTypes (=LfFortifyEffect=, an =LfIncumbentEffect=; =LfHealEffect=, an =LfEffect=).  The concrete classes are made with =LF_EFFECTS_A_LEAF= from rows of DFU's =SetProperties()=, as described in [[file:destruction.org][destruction.org]].
+
+DFU's =SetPotionProperties()= recipes of this school (cure disease, purification, cure poison, free action, stamina, restore power, the healing potions) are not registered here: =lf_potion_register_recipes()= (U5.5) adds every recipe from =data/tables/potion-recipes.yaml= to the registry.
+
+* Effects
+
+| Key | Classic | Components | Targets / elements | Stations | Costs (A, B) | Behaviour |
+|-----+---------+------------+--------------------+----------+--------------+-----------|
+| =Cure-Disease= | 3/0 | chance | all / magic | spellmaker, potion maker | C 8, 100 | =lf_effect_manager_cure_all_diseases()= |
+| =Cure-Poison= | 3/1 | chance | all / magic | spellmaker, potion maker | C 8, 100 | =lf_effect_manager_cure_all_poisons()= |
+| =Cure-Paralyzation= | 3/2 | chance | all / magic | spellmaker | C 20, 140 | ends the =Paralyze= incumbent (=lf_effect_manager_end_incumbent()=) |
+| =Fortify-<Attribute>= (8) | 9/0 .. 9/7 | duration, magnitude | all / magic | spellmaker (Strength also potion maker) | D 28, 100; M 40, 120 | =FortifyEffect= |
+| =FreeAction= | 26/- | duration | all / magic | spellmaker, potion maker | D 20, 8 | incumbent; immune to paralysis while it runs |
+| =Heal-<Attribute>= (8) | 10/0 .. 10/7 | magnitude | all / magic | spellmaker | M 40, 28 | =HealEffect= |
+| =Heal-Health= | 10/8 | magnitude | all / magic | spellmaker, potion maker | M 20, 28 | the contract's reference effect |
+| =Heal-Fatigue= | 10/9 | magnitude | all / magic | spellmaker, potion maker | M 8, 28 | fatigue up by the magnitude x 64 |
+| =Heal-SpellPoints= | none | magnitude | caster / magic | potion maker | none | spell points up (a potion-only effect: no school, no text) |
+| =Regenerate= | 18/- | duration, magnitude | all / magic | spellmaker | D 100, 20; M 8, 8 | incumbent; every round health up |
+| =SpellAbsorption= | 20/- | duration, custom chance | all / magic | spellmaker | D 28, 140; C 28, 140 | incumbent marker the manager's absorption reads |
+
+Every class but =Heal-SpellPoints= has the Restoration school.  The attribute subgroups follow =LfAttribute= (0 Strength .. 7 Luck).  TEXT.RSC records are DFU's (1509 .. 1576 spellmaker, 1209 .. 1276 spellbook).
+
+* Behaviour
+
+** Cures
+
+Chance effects without duration: the manager rolls the chance on cast and drops a failed cure (the player sees "Spell effect failed." on a self spell); a successful one acts in the magic round it gets when it lands, and its bundle leaves at the next round.  Cure Disease removes every disease bundle (infections included), Cure Poison every poison bundle.  Cure Paralyzation drops the running =Paralyze= incumbent's rounds to 0; the bundle goes at the next magic round.  The registry patches classic spell 10's Cure Paralysis slot to =FreeAction=, as DFU does.
+
+** Fortify attribute
+
+An incumbent per attribute /and settings/ (DFU =IsLikeKind= compares the settings): the first raises the attribute by its magnitude (=lf_effect_change_stat_mod()=) for its duration; a second cast with the same settings adds its rounds, one with other settings becomes a separate incumbent with its own bonus.  Save data: ="stat"= (the =LfAttribute= nick).
+
+** Free action
+
+The host carries =LF_ENTITY_EFFECT_FLAGS_IMMUNE_PARALYSIS= while the effect runs: set at start and resume (so it holds before the next tick and right after a load), every tick through the constant effect (the manager clears the constant state first), and cleared at the end.  While immune, =lf_effect_manager_assign_bundle()= drops incoming paralysis.  Same key and added rounds are the incumbent defaults DFU uses.
+
+** Heals
+
+=HealEffect= heals the host's damage of one attribute by the magnitude across its live effects (=lf_effect_manager_heal_attribute()=: drains, transfers, any negative modifier), as DFU; like DFU it does not restore attribute loss from diseases.  An attribute heal on an undamaged host changes nothing.  Heal Fatigue adds the magnitude x 64 (classic fatigue units), Heal Spell Points the magnitude, both clamped to the maxima.
+
+** Regenerate
+
+An incumbent per settings (same key and equal settings): every round the host's health rises by the magnitude; a cast with other settings runs beside it.  The player hears "You are regenerating." when one lands.
+
+** Spell absorption
+
+A marker incumbent: =lf_effect_manager_assign_bundle()= rolls its chance (=chance_base + chance_plus x floor(host level / chance_per_level)=, DFU's custom chance) for every Destruction effect of a spell from another caster, when the host has room for the effect's spell point cost; an absorbed effect does nothing and the cost is added to the host's spell points.  Further casts add their rounds.
+
+* Tests
+
+=tests/test-effects-a.c=: cures with failed and successful chances (stand-in disease and poison bundles of a test effect, a stand-in =Paralyze= while U5.2b's is absent), fortify stacking, separate incumbents and expiry, free action immunity and its end, the vital and attribute heals, regenerate stacking, spell absorption of a touch spell, and a save / load of drain, fortify and free action.  The classic spell conversion and the real SPELLS.STD check are shared with [[file:destruction.org][destruction.org]].
