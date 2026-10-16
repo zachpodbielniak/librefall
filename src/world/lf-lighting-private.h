@@ -145,6 +145,83 @@ lf_lighting_get_cast_light(
 	guint       index
 );
 
+/*
+ * LfFogWeather:
+ * The outdoor weather as the fog sees it (DFU WeatherManager's fog
+ * settings).  Sunny until the weather system sets another one with
+ * lf_lighting_set_fog_weather().
+ */
+typedef enum {
+	LF_FOG_WEATHER_SUNNY,
+	LF_FOG_WEATHER_OVERCAST,
+	LF_FOG_WEATHER_RAIN,
+	LF_FOG_WEATHER_SNOW,
+	LF_FOG_WEATHER_HEAVY_FOG
+} LfFogWeather;
+
+/*
+ * LfFogSettings:
+ * @enabled: FALSE: no fog (no space loaded)
+ * @type: linear or exponential (Unity's FogMode)
+ * @density: exponential density per metre
+ * @start: linear start distance (metres)
+ * @end: linear end distance (metres)
+ * @sky_color: TRUE: the colour is the sky's clear colour (SetSkyFogColor)
+ * @rgb: the colour otherwise (0-1)
+ *
+ * DFU WeatherManager: sunny and overcast linear to 2400 m, rain
+ * exponential 0.003, snow 0.005, heavy fog 0.05 (grey), interiors
+ * exponential 0.001 and dungeons 0.005, both black.  Outdoors the
+ * colour follows the sky, except grey for anything denser than rain.
+ */
+typedef struct {
+	gboolean   enabled;
+	LrgFogType type;
+	gfloat     density;
+	gfloat     start;
+	gfloat     end;
+	gboolean   sky_color;
+	gfloat     rgb[3];
+} LfFogSettings;
+
+/*
+ * lf_lighting_get_fog_settings:
+ * DFU's fog for @space and @weather (the weather only matters
+ * outdoors).
+ */
+void
+lf_lighting_get_fog_settings(
+	LfSpace        space,
+	LfFogWeather   weather,
+	LfFogSettings *out
+);
+
+/*
+ * lf_lighting_set_fog_weather / lf_lighting_get_fog_weather:
+ * The outdoor weather of the fog (and nothing else).
+ */
+void
+lf_lighting_set_fog_weather(
+	LfLighting   *self,
+	LfFogWeather  weather
+);
+
+LfFogWeather
+lf_lighting_get_fog_weather(LfLighting *self);
+
+/*
+ * lf_lighting_get_fog:
+ * The fog of the last lf_lighting_update(): settings with the colour
+ * resolved (the sky's clear colour outdoors) and the linear end capped
+ * at the overworld's draw distance, so streamed terrain never ends in a
+ * hard edge.  Returns @out->enabled.
+ */
+gboolean
+lf_lighting_get_fog(
+	LfLighting    *self,
+	LfFogSettings *out
+);
+
 G_END_DECLS
 
 #endif /* LF_LIGHTING_PRIVATE_H */

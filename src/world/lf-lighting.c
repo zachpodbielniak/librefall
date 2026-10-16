@@ -30,6 +30,7 @@
 #include "librefall.h"
 #include "magic/effects/lf-effects-b-private.h"
 #include "world/lf-lighting-private.h"
+#include "world/lf-sky-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -138,6 +139,10 @@ struct _LfLighting {
 	 * hand), replaced every tick by lf_lighting_set_cast_lights() */
 	GArray      *cast_lights;    /* LfSceneLight, engine space */
 	GArray      *cast_ids;       /* guint light set ids of the last upload */
+
+	/* distance fog (DFU WeatherManager) */
+	LfFogWeather  fog_weather;
+	LfFogSettings fog;            /* resolved by the last update */
 };
 
 G_DEFINE_FINAL_TYPE(LfLighting, lf_lighting, G_TYPE_OBJECT)
@@ -468,6 +473,7 @@ lf_lighting_init(LfLighting *self)
 	self->have_source = FALSE;
 	self->gpu_dirty = TRUE;
 	self->torch_id = LRG_LIGHT_SET_INVALID_LIGHT;
+	self->fog_weather = LF_FOG_WEATHER_SUNNY;
 	self->spell_on = FALSE;
 	self->spell_id = LRG_LIGHT_SET_INVALID_LIGHT;
 
@@ -875,6 +881,119 @@ lf_lighting_update(
 			lf_entity_get_effects(LF_ENTITY(lf_session_get_player(session))), session,
 			self->spell_position, self->spell_color, &self->spell_radius,
 			&self->spell_intensity);
+
+	/* --- 6. distance fog (WeatherManager.SetFog, SetSkyFogColor) --- */
+	lf_lighting_get_fog_settings(space, self->fog_weather, &self->fog);
+	if (self->fog.enabled && space == LF_SPACE_EXTERIOR && world != NULL &&
+	    lf_world_get_overworld(world) != NULL) {
+		LfOverworld *overworld;
+		gfloat reach;
+
+		overworld = lf_world_get_overworld(world);
+		if (self->fog.sky_color)
+			lf_overworld_get_sky_horizon_color(overworld, self->fog.rgb);
+		/* the terrain ends at the draw distance: be fully fogged there */
+		reach = lf_overworld_get_draw_distance(overworld);
+		if (self->fog.type == LRG_FOG_TYPE_LINEAR && reach > 0.0f)
+			self->fog.end = MIN(self->fog.end, reach);
+	}
+}
+
+/* =========================================================================
+ * Fog
+ * ========================================================================= */
+
+/* DFU WeatherManager.*FogSettings */
+#define FOG_LINEAR_END       (2400.0f)
+#define FOG_RAIN_DENSITY     (0.003f)
+#define FOG_SNOW_DENSITY     (0.005f)
+#define FOG_HEAVY_DENSITY    (0.05f)
+#define FOG_INTERIOR_DENSITY (0.001f)
+#define FOG_DUNGEON_DENSITY  (0.005f)
+
+void
+lf_lighting_get_fog_settings(
+	LfSpace        space,
+	LfFogWeather   weather,
+	LfFogSettings *out
+){
+	g_return_if_fail(out != NULL);
+
+	memset(out, 0, sizeof(*out));
+	switch (space) {
+	case LF_SPACE_EXTERIOR:
+		out->enabled = TRUE;
+		out->sky_color = TRUE;
+		switch (weather) {
+		case LF_FOG_WEATHER_RAIN:
+			out->type = LRG_FOG_TYPE_EXPONENTIAL;
+			out->density = FOG_RAIN_DENSITY;
+			break;
+		case LF_FOG_WEATHER_SNOW:
+			/* denser than rain: SetSkyFogColor turns it grey */
+			out->type = LRG_FOG_TYPE_EXPONENTIAL;
+			out->density = FOG_SNOW_DENSITY;
+			out->sky_color = FALSE;
+			break;
+		case LF_FOG_WEATHER_HEAVY_FOG:
+			out->type = LRG_FOG_TYPE_EXPONENTIAL;
+			out->density = FOG_HEAVY_DENSITY;
+			out->sky_color = FALSE;
+			break;
+		case LF_FOG_WEATHER_SUNNY:
+		case LF_FOG_WEATHER_OVERCAST:
+		default:
+			out->type = LRG_FOG_TYPE_LINEAR;
+			out->start = 0.0f;
+			out->end = FOG_LINEAR_END;
+			break;
+		}
+		if (!out->sky_color)
+			out->rgb[0] = out->rgb[1] = out->rgb[2] = 0.5f;   /* Color.gray */
+		break;
+	case LF_SPACE_INTERIOR:
+		/* SetFog(isInteriorOrDungeonFog): black */
+		out->enabled = TRUE;
+		out->type = LRG_FOG_TYPE_EXPONENTIAL;
+		out->density = FOG_INTERIOR_DENSITY;
+		break;
+	case LF_SPACE_DUNGEON:
+		out->enabled = TRUE;
+		out->type = LRG_FOG_TYPE_EXPONENTIAL;
+		out->density = FOG_DUNGEON_DENSITY;
+		break;
+	case LF_SPACE_NONE:
+	default:
+		break;
+	}
+}
+
+void
+lf_lighting_set_fog_weather(
+	LfLighting   *self,
+	LfFogWeather  weather
+){
+	g_return_if_fail(LF_IS_LIGHTING(self));
+	self->fog_weather = weather;
+}
+
+LfFogWeather
+lf_lighting_get_fog_weather(LfLighting *self)
+{
+	g_return_val_if_fail(LF_IS_LIGHTING(self), LF_FOG_WEATHER_SUNNY);
+	return self->fog_weather;
+}
+
+gboolean
+lf_lighting_get_fog(
+	LfLighting    *self,
+	LfFogSettings *out
+){
+	g_return_val_if_fail(LF_IS_LIGHTING(self), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	*out = self->fog;
+	return out->enabled;
 }
 
 /* =========================================================================
@@ -1177,6 +1296,17 @@ lf_lighting_begin_draw(
 		lrg_light_set_set_directional(self->light_set, &direction, &sun);
 	} else {
 		lrg_light_set_set_directional(self->light_set, NULL, NULL);
+	}
+
+	/* the fog of the space (uploaded with the other uniforms) */
+	if (self->fog.enabled) {
+		GrlColor fog_color;
+
+		fog_color = to_color(self->fog.rgb);
+		lrg_light_set_set_fog(self->light_set, self->fog.type, &fog_color,
+		                      self->fog.density, self->fog.start, self->fog.end);
+	} else {
+		lrg_light_set_clear_fog(self->light_set);
 	}
 
 	/* selects the 16 lights nearest the eye and uploads the uniforms */

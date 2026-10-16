@@ -32,6 +32,7 @@
 #include <string.h>
 
 #include "world/lf-lighting-private.h"
+#include "world/lf-sky-private.h"
 #include "fixtures/lf-test-data.h"
 #include "fixtures/lf-test-blocks.h"
 #include "fixtures/lf-test-items.h"
@@ -556,6 +557,16 @@ test_dungeon(
 	g_assert_cmpfloat_with_epsilon(pos[1], feet[1] + LF_CAMERA_RIG_EYE_HEIGHT, EPS);
 	g_assert_cmpfloat(rgb[0], >, 0.0f);
 
+	/* DFU's dungeon fog: exponential 0.005 to black */
+	{
+		LfFogSettings fog;
+
+		g_assert_true(lf_lighting_get_fog(lighting, &fog));
+		g_assert_cmpint(fog.type, ==, LRG_FOG_TYPE_EXPONENTIAL);
+		g_assert_cmpfloat_with_epsilon(fog.density, 0.005f, 1e-6f);
+		assert_gray(fog.rgb, 0.0f);
+	}
+
 	/* the ambient scale fades in over DFU's three seconds */
 	g_object_set(f->world.config, "enhancements-dungeon-ambient-light-scale", 0.5, NULL);
 	lf_lighting_update(lighting, f->session, 1.5);
@@ -673,6 +684,35 @@ test_exterior(
 	g_assert_cmpfloat(rgb[0], <=, EXTERIOR_NOON * EXPOSURE + EPS);
 	g_assert_false(lf_lighting_get_torch(lighting, NULL, NULL, NULL));
 	g_assert_cmpuint(lf_lighting_get_light_count(lighting), ==, 0);
+
+	/* sunny fog: linear from the eye, ending by the draw distance, in
+	 * the sky's horizon colour */
+	{
+		LfFogSettings fog;
+		LfOverworld *overworld;
+		gfloat sky[3];
+
+		overworld = lf_world_get_overworld(lf_session_get_world(f->session));
+		g_assert_true(lf_lighting_get_fog(lighting, &fog));
+		g_assert_cmpint(fog.type, ==, LRG_FOG_TYPE_LINEAR);
+		g_assert_cmpfloat(fog.start, ==, 0.0f);
+		g_assert_cmpfloat(fog.end, <=, 2400.0f);
+		g_assert_cmpfloat(fog.end, <=, lf_overworld_get_draw_distance(overworld));
+		g_assert_cmpfloat(fog.end, >, 0.0f);
+		lf_overworld_get_sky_horizon_color(overworld, sky);
+		g_assert_cmpfloat_with_epsilon(fog.rgb[0], sky[0], EPS);
+		g_assert_cmpfloat_with_epsilon(fog.rgb[2], sky[2], EPS);
+
+		/* snow: exponential 0.005, grey */
+		lf_lighting_set_fog_weather(lighting, LF_FOG_WEATHER_SNOW);
+		settle(f->session);
+		g_assert_true(lf_lighting_get_fog(lighting, &fog));
+		g_assert_cmpint(fog.type, ==, LRG_FOG_TYPE_EXPONENTIAL);
+		assert_gray(fog.rgb, 0.5f);
+		lf_lighting_set_fog_weather(lighting, LF_FOG_WEATHER_SUNNY);
+		g_assert_cmpint(lf_lighting_get_fog_weather(lighting), ==, LF_FOG_WEATHER_SUNNY);
+		settle(f->session);
+	}
 
 	/* midnight: night ambient, the faint moon, the torch, city lights */
 	set_hour(f->session, 0);
@@ -1071,6 +1111,45 @@ test_draw_gpu(
 	lf_lighting_release_gpu(lighting);
 }
 
+/* DFU WeatherManager's fog settings per space and weather */
+static void
+test_fog_settings(void)
+{
+	LfFogSettings fog;
+
+	lf_lighting_get_fog_settings(LF_SPACE_NONE, LF_FOG_WEATHER_SUNNY, &fog);
+	g_assert_false(fog.enabled);
+
+	lf_lighting_get_fog_settings(LF_SPACE_EXTERIOR, LF_FOG_WEATHER_SUNNY, &fog);
+	g_assert_true(fog.enabled);
+	g_assert_cmpint(fog.type, ==, LRG_FOG_TYPE_LINEAR);
+	g_assert_cmpfloat(fog.end, ==, 2400.0f);
+	g_assert_true(fog.sky_color);
+	lf_lighting_get_fog_settings(LF_SPACE_EXTERIOR, LF_FOG_WEATHER_OVERCAST, &fog);
+	g_assert_cmpint(fog.type, ==, LRG_FOG_TYPE_LINEAR);
+
+	/* rain keeps the sky colour, denser weather turns grey */
+	lf_lighting_get_fog_settings(LF_SPACE_EXTERIOR, LF_FOG_WEATHER_RAIN, &fog);
+	g_assert_cmpint(fog.type, ==, LRG_FOG_TYPE_EXPONENTIAL);
+	g_assert_cmpfloat_with_epsilon(fog.density, 0.003f, 1e-6f);
+	g_assert_true(fog.sky_color);
+	lf_lighting_get_fog_settings(LF_SPACE_EXTERIOR, LF_FOG_WEATHER_SNOW, &fog);
+	g_assert_cmpfloat_with_epsilon(fog.density, 0.005f, 1e-6f);
+	g_assert_false(fog.sky_color);
+	assert_gray(fog.rgb, 0.5f);
+	lf_lighting_get_fog_settings(LF_SPACE_EXTERIOR, LF_FOG_WEATHER_HEAVY_FOG, &fog);
+	g_assert_cmpfloat_with_epsilon(fog.density, 0.05f, 1e-6f);
+
+	/* interiors and dungeons: black exponential, the weather ignored */
+	lf_lighting_get_fog_settings(LF_SPACE_INTERIOR, LF_FOG_WEATHER_SNOW, &fog);
+	g_assert_cmpint(fog.type, ==, LRG_FOG_TYPE_EXPONENTIAL);
+	g_assert_cmpfloat_with_epsilon(fog.density, 0.001f, 1e-6f);
+	assert_gray(fog.rgb, 0.0f);
+	g_assert_false(fog.sky_color);
+	lf_lighting_get_fog_settings(LF_SPACE_DUNGEON, LF_FOG_WEATHER_RAIN, &fog);
+	g_assert_cmpfloat_with_epsilon(fog.density, 0.005f, 1e-6f);
+}
+
 int
 main(
 	int   argc,
@@ -1083,6 +1162,7 @@ main(
 
 	g_test_add_func("/lighting/describe", test_describe);
 	g_test_add_func("/lighting/zones", test_zones);
+	g_test_add_func("/lighting/fog-settings", test_fog_settings);
 	g_test_add("/lighting/builder-dungeon", BuildFixture, NULL,
 	           build_setup, test_builder_dungeon, build_teardown);
 	g_test_add("/lighting/builder-dungeon-merge-castle", BuildFixture, NULL,
