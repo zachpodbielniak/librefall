@@ -8,5 +8,9 @@
 
 - [[file:effects.org][effects.org]]: the effect framework (contract U5.0): =LfEffect= and its lifecycle, incumbents, scripted effects, bundles, =LfEffectManager= (assigning bundles, magic rounds, modifiers, constant state, cures, saves, the ready spell and the cast flow), =LfEffectRegistry= (templates, classic keys, recipes, SPELLS.STD conversion), =LfMagic= (the round clock, starting spells), spellbooks, the reference effects
 - [[file:formulas.org][formulas.org]]: =lf-magic-formulas.h=: classic keys and indices, caster level, effect and spell costs, saving throws, effect flags and elements
+- [[file:enchanting.org][enchanting.org]]: the 24 Enchanting effects (U5.2c): the item maker's offers and costs, held constant effects and magic rounds, the payloads =lf_enchant_do_payloads()= calls
+- [[file:special.org][special.org]]: the 13 Special effects (U5.2c): the artifact powers, Passive-Specials, the racial overrides vampirism and lycanthropy and their queries
+- [[file:diseases.org][diseases.org]]: the 22 Diseases classes (U5.2c): the disease clock and data, the vampirism and lycanthropy infections, monster hits and poisoned weapons (=lf_effects_attach()=)
+- [[file:poisons.org][poisons.org]]: the poison effect and its 12 classic variants (U5.2c)
 
 The effect schools (=src/magic/effects/=), casting and missiles (=src/combat/lf-spell-cast.*=), the magic windows (=src/ui/windows/magic/=), potions, enchantments and magic items get their own pages from their units (M5 U5.2 .. U5.5); until then [[file:../design/m5-contract.org][the M5 contract]] describes them.

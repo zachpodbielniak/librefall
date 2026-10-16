@@ -1,0 +1,49 @@
+#+title: Poisons
+#+description: The poison effect of U5.2c: one incumbent type with the 12 classic poisons as variants, their timing, payloads, drugs, cures and saves
+#+authors: Zach Podbielniak
+#+categories: librefall magic effects poisons
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:59:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/magic/effects/lf-effects-poisons.c= ports Daggerfall Unity's =Game/MagicAndEffects/Effects/Poisons/PoisonEffect.cs= (MIT).  One incumbent type with twelve variants registers twelve templates, keyed =Poison-<DFU name>= (=lf_poison_get_effect_key()=, =LfPoison= 128 .. 139); the variant is the poison.  Poisons arrive as bundles of type =poison= (=lf_effects_c_inflict_poison()=, poisoned weapons through =lf_effects_attach()=, potions of U5.5); a host has one poison of a kind at a time (the same poison again changes nothing).
+
+* Lifecycle
+
+1. Start: the minute of poisoning; a wait of =min-minutes-to-start= .. =max-minutes-to-start= and a duration of =min-rounds= .. =max-rounds= minutes (=data/tables/poisons.yaml=, inclusive).
+2. Each magic round: for every game minute passed, one increment while minutes remain: the wait counts down first (state =waiting=, then =active=), then the poison works and "You feel somewhat bad." (player); when the duration is spent the state is =complete=.
+3. Complete: a drug's raised attributes fall back to 0 once; when every attribute the poison lowered is healed (cures, potions, rest) it cures itself.  The poison and its attribute damage stay until then.
+4. Cure (=lf_effects_c_poison_cure()=, DFU =CurePoison=): no more minutes, complete, incumbency resigned, the forced round goes; =lf_effect_manager_cure_all_poisons()= removes the bundles at once.
+
+The effect keeps one forced round forever (DFU =RoundsRemaining=) until cured.
+
+* The poisons
+
+DFU's =Random.Range(int, int)= excludes its upper bound; the port uses =lf_random_range()= alike.
+
+| Variant | Key | Kind | Wait (min) | Duration (min) | Each minute |
+|---------+-----+------+------------+----------------+-------------|
+| 128 | =Poison-Nux_Vomica= | weapon | 4 | 3-10 | 2-11 health |
+| 129 | =Poison-Arsenic= | weapon | 10 | 20-1000 | 2 health, -1 Endurance |
+| 130 | =Poison-Moonseed= | weapon | 0 | 1-4 | 1-9 health |
+| 131 | =Poison-Drothweed= | weapon | 5-10 | 5-30 | -5..9 Strength, -1..4 Agility, -1..4 Speed |
+| 132 | =Poison-Somnalius= | weapon | 0 | 2-10 | 10-99 fatigue (x64) |
+| 133 | =Poison-Pyrrhic_Acid= | weapon | 0 | 1-2 | 1-29 health |
+| 134 | =Poison-Magebane= | weapon | 2 | 5-20 | -1..4 Willpower, 5-14 magicka |
+| 135 | =Poison-Thyrwort= | weapon | 0 | 1-3 | -5..19 Willpower, -10..19 Personality |
+| 136 | =Poison-Indulcet= | drug | 2-12 | 2-6 | 10-99 fatigue (x64), +4..9 Luck |
+| 137 | =Poison-Sursum= | drug | 1-4 | 2 | -10..29 Intelligence, +5..19 Strength |
+| 138 | =Poison-Quaesto_Vil= | drug | 2-12 | 1-4 | -1..3 Willpower, +5..9 fatigue (x64) |
+| 139 | =Poison-Aegrotat= | drug | 0 | 5-20 | -1..4 Endurance, +5..9 magicka |
+
+Health goes through =lf_entity_damage()= with source =poison= (the =damage= hook sees it; god mode spares the player).
+
+* Saves
+
+Save data =(uiiiib)=: last minute, minutes to start, minutes remaining, state, forced rounds, positive stats removed.  The variant comes back with the key.  The query helpers of =lf-effects-c-private.h= (=lf_effects_c_poison_get_state()=, =_get_minutes()=, =_is_drug()=) serve tests and the HUD.
+
+* Tests
+
+=tests/test-effects-c.c= (=/effects-c/poisons/*=): each of the 12 poisons from the wait through its course to the cure once its attribute damage is healed (keys, variants, timing from the table, drugs); Nux Vomica's wait and damage, the same poison twice, the cure; Quaesto Vil's Willpower and fatigue; Sursum's Strength gift taken back at completion; poison saves and refused broken save data.
