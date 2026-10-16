@@ -642,13 +642,45 @@ test_flow_questionnaire(
 	g_assert_no_error(error);
 	expected = lf_classes_dat_find_class(dat, tallies[0], tallies[1], tallies[2]);
 	g_assert_cmpint(expected, >=, 0);
-	assert_step(chargen, LF_CHARGEN_STEP_BIOGRAPHY_METHOD);
-	g_assert_cmpint(lf_chargen_get_document(chargen)->class_index, ==, expected);
+	/* the class is suggested and waits for Yes / No (EndQuestions) */
+	assert_step(chargen, LF_CHARGEN_STEP_CLASS_QUESTIONS);
+	g_assert_cmpint(lf_chargen_get_suggested_class(chargen), ==, expected);
 	expected_message = g_strdup_printf("Invented class description %d.", expected);
 	g_assert_cmpuint(t->messages->len, ==, 1);
 	g_assert_cmpstr((const gchar *)g_ptr_array_index(t->messages, 0), ==, expected_message);
+	g_assert_false(lf_chargen_answer_class_question(chargen, 0, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_cmpint(lf_chargen_get_suggested_class(chargen), ==, expected);
 
-	/* back from the biography method is the class list (DFU's "No") */
+	/* "No" turns the class down: the class list (DFU noClassIndex) */
+	g_assert_true(lf_chargen_confirm_suggested_class(chargen, FALSE, &error));
+	g_assert_no_error(error);
+	assert_step(chargen, LF_CHARGEN_STEP_CLASS_LIST);
+	g_assert_cmpint(lf_chargen_get_suggested_class(chargen), ==, -1);
+	g_assert_false(lf_chargen_confirm_suggested_class(chargen, TRUE, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+
+	/* the questionnaire again: "Yes" takes the suggested class */
+	g_assert_true(lf_chargen_back(chargen));
+	assert_step(chargen, LF_CHARGEN_STEP_RACE);
+	g_assert_true(lf_chargen_select_race(chargen, LF_RACE_KHAJIIT, &error));
+	g_assert_true(lf_chargen_select_gender(chargen, LF_MOBILE_GENDER_MALE, &error));
+	g_assert_true(lf_chargen_choose_class_method(chargen, TRUE, &error));
+	g_assert_cmpint(lf_chargen_get_suggested_class(chargen), ==, -1);
+	for (q = 0; q < LF_CHARGEN_CLASS_QUESTION_COUNT; q++)
+		g_assert_true(lf_chargen_answer_class_question(chargen, q % 3, &error));
+	g_assert_no_error(error);
+	expected = lf_chargen_get_suggested_class(chargen);
+	g_assert_cmpint(expected, >=, 0);
+	g_assert_true(lf_chargen_confirm_suggested_class(chargen, TRUE, &error));
+	g_assert_no_error(error);
+	assert_step(chargen, LF_CHARGEN_STEP_BIOGRAPHY_METHOD);
+	g_assert_cmpint(lf_chargen_get_document(chargen)->class_index, ==, expected);
+	g_assert_cmpint(lf_chargen_get_suggested_class(chargen), ==, -1);
+
+	/* back from the biography method is the class list */
 	g_assert_true(lf_chargen_back(chargen));
 	assert_step(chargen, LF_CHARGEN_STEP_CLASS_LIST);
 }
@@ -1740,6 +1772,47 @@ test_windows_flow(
 	g_assert_false(visible(t, LF_UI_CHARGEN_WINDOW_NAME));
 }
 
+/*
+ * A message box belongs to its step: the reputation note the biography
+ * ends with shows over the name window, and a later step (driven here
+ * by the flow itself, as a script does) does not keep it.
+ */
+static void
+test_windows_message_follows_step(
+	Win           *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	guint i;
+
+	(void)data;
+	to_biography(t->chargen, LF_RACE_DARK_ELF, 1);
+	g_assert_true(lf_chargen_choose_biography_method(t->chargen, TRUE, &error));
+	g_assert_true(lf_chargen_answer_biography_question(t->chargen, 0, &error));
+	for (i = 1; i < LF_BIOG_QUESTION_COUNT; i++)
+		g_assert_true(lf_chargen_answer_biography_question(t->chargen, 1, &error));
+	g_assert_no_error(error);
+	assert_step(t->chargen, LF_CHARGEN_STEP_NAME);
+	g_assert_true(visible(t, "ChargenWindowMessage"));
+	g_assert_true(g_str_has_prefix(text_of(t, "ChargenWindowMessageText"), "Commoners lower"));
+
+	g_assert_true(lf_chargen_set_name(t->chargen, "Ron S", &error));
+	g_assert_no_error(error);
+	assert_step(t->chargen, LF_CHARGEN_STEP_FACE);
+	g_assert_false(visible(t, "ChargenWindowMessage"));
+	g_assert_true(visible(t, "ChargenWindowFace"));
+
+	/* a refusal shown at a step goes with that step too */
+	g_assert_true(lf_chargen_set_face(t->chargen, 2, &error));
+	click(t, "ChargenWindowBonusStatsOk");
+	g_assert_true(visible(t, "ChargenWindowMessage"));
+	spend_attributes(t->chargen);
+	g_assert_true(lf_chargen_next(t->chargen, &error));
+	g_assert_no_error(error);
+	assert_step(t->chargen, LF_CHARGEN_STEP_BONUS_SKILLS);
+	g_assert_false(visible(t, "ChargenWindowMessage"));
+}
+
 /* the class questionnaire window and the custom class window */
 static void
 test_windows_classes(
@@ -1764,13 +1837,26 @@ test_windows_classes(
 		key(t, i % 2 == 0 ? "B" : "C");
 	g_assert_cmpstr(text_of(t, "ChargenWindowClassQuestionsNumber"), ==, "Question 10 of 10");
 	click(t, "ChargenWindowClassQuestionsAnswerA");
-	assert_step(t->chargen, LF_CHARGEN_STEP_BIOGRAPHY_METHOD);
-	message = take_message(t);
-	g_assert_true(g_str_has_prefix(message, "Invented class description"));
 
-	/* --- back to the list (the questionnaire's "No"), then Custom --- */
-	key(t, "Escape");
+	/* --- the suggested class: its description as a Yes / No box --- */
+	assert_step(t->chargen, LF_CHARGEN_STEP_CLASS_QUESTIONS);
+	g_assert_cmpint(lf_chargen_get_suggested_class(t->chargen), >=, 0);
+	g_assert_false(visible(t, "ChargenWindowMessage"));
+	g_assert_true(visible(t, "ChargenWindowConfirm"));
+	g_assert_true(visible(t, "ChargenWindowConfirmYes"));
+	g_assert_true(visible(t, "ChargenWindowConfirmNo"));
+	message = g_strdup(text_of(t, "ChargenWindowConfirmText"));
+	g_assert_true(g_str_has_prefix(message, "Invented class description"));
+	g_assert_cmpstr(text_of(t, "ChargenWindowClassQuestionsLine0"), ==, "");
+	/* the box is modal: an answer key does nothing */
+	key(t, "A");
+	assert_step(t->chargen, LF_CHARGEN_STEP_CLASS_QUESTIONS);
+	g_assert_true(visible(t, "ChargenWindowConfirm"));
+
+	/* --- "No": the class list, then Custom --- */
+	click(t, "ChargenWindowConfirmNo");
 	assert_step(t->chargen, LF_CHARGEN_STEP_CLASS_LIST);
+	g_assert_false(visible(t, "ChargenWindowConfirm"));
 	{
 		guint rows;
 
@@ -2026,6 +2112,8 @@ main(
 	g_test_add("/chargen/windows/install", Win, NULL, win_setup, test_windows_install,
 	           win_teardown);
 	g_test_add("/chargen/windows/flow", Win, NULL, win_setup, test_windows_flow, win_teardown);
+	g_test_add("/chargen/windows/message-follows-step", Win, NULL, win_setup,
+	           test_windows_message_follows_step, win_teardown);
 	g_test_add("/chargen/windows/classes", Win, NULL, win_setup, test_windows_classes,
 	           win_teardown);
 	g_test_add("/chargen/script/lua", Cg, NULL, cg_setup, test_script, cg_teardown);

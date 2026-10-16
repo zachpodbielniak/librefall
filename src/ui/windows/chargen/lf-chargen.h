@@ -189,12 +189,16 @@ lf_chargen_get_class_question(LfChargen *self);
  * @answer: 0 (a), 1 (b) or 2 (c)
  * @error: return location for a #GError
  *
- * Tallies the answer (warrior, rogue, mage as CLASSES.DAT says); after
- * the last question the class CLASSES.DAT selects becomes the
- * document's, its TEXT.RSC description is the #LfChargen::message, and
- * the step moves to %LF_CHARGEN_STEP_BIOGRAPHY_METHOD (whose back is
- * the class list: the classic "No") (no class: %LF_CHARGEN_STEP_CLASS_LIST,
- * as Daggerfall Unity).  (U4.2)
+ * Tallies the answer (warrior, rogue, mage as CLASSES.DAT says).  After
+ * the last question the class CLASSES.DAT selects is suggested
+ * (lf_chargen_get_suggested_class()): its TEXT.RSC description, which
+ * asks whether the character should be of that class, is the
+ * #LfChargen::message and the step stays at
+ * %LF_CHARGEN_STEP_CLASS_QUESTIONS until
+ * lf_chargen_confirm_suggested_class() answers it (Daggerfall Unity's
+ * Yes / No box of CreateCharClassQuestions.EndQuestions).  When no class
+ * matches the step moves to %LF_CHARGEN_STEP_CLASS_LIST.  A further
+ * answer while the suggestion waits is refused.  (U4.2)
  *
  * Returns: %TRUE when the answer was taken
  */
@@ -202,6 +206,38 @@ gboolean
 lf_chargen_answer_class_question(
 	LfChargen  *self,
 	guint       answer,
+	GError    **error
+);
+
+/**
+ * lf_chargen_get_suggested_class:
+ * @self: an #LfChargen
+ *
+ * Returns: the classic class (0 .. 17) the answered questionnaire
+ *   suggests and that waits for lf_chargen_confirm_suggested_class(), or
+ *   -1 when no suggestion waits
+ */
+gint
+lf_chargen_get_suggested_class(LfChargen *self);
+
+/**
+ * lf_chargen_confirm_suggested_class:
+ * @self: an #LfChargen
+ * @accept: %TRUE for "Yes", %FALSE for "No"
+ * @error: return location for a #GError
+ *
+ * The answer to the questionnaire's suggestion: "Yes" makes the class
+ * the document's and moves to %LF_CHARGEN_STEP_BIOGRAPHY_METHOD; "No"
+ * turns it down and moves to %LF_CHARGEN_STEP_CLASS_LIST (Daggerfall
+ * Unity: `noClassIndex`, the wizard then shows the class list).  (U4.2)
+ *
+ * Returns: %TRUE when the step advanced; %FALSE with
+ *   %LF_ERROR_INVALID_DATA when no suggestion waits
+ */
+gboolean
+lf_chargen_confirm_suggested_class(
+	LfChargen  *self,
+	gboolean    accept,
 	GError    **error
 );
 

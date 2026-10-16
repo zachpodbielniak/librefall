@@ -726,8 +726,10 @@ take_classic_class(
 /*
  * lf_chargen_answer_class_question:
  * AnswerAndPlayAnim: the answer's path from the table, a tally; after
- * the tenth the class CLASSES.DAT names (its description as the
- * message), or the class list when none matches.
+ * the tenth the class CLASSES.DAT names waits as the suggestion (its
+ * description, a yes/no question, as the message: EndQuestions), or the
+ * class list follows when none matches.  The message is emitted after
+ * the step change so it belongs to the step the player then sees.
  */
 gboolean
 lf_chargen_answer_class_question(
@@ -735,6 +737,7 @@ lf_chargen_answer_class_question(
 	guint       answer,
 	GError    **error
 ){
+	g_autofree gchar *fallback = NULL;
 	guint path;
 	gint class_index;
 
@@ -744,6 +747,12 @@ lf_chargen_answer_class_question(
 	if (!require_step(self, "answer_class_question", LF_CHARGEN_STEP_CLASS_QUESTIONS,
 	                  LF_CHARGEN_STEP_CLASS_QUESTIONS, error))
 		return FALSE;
+	if (self->class_question >= LF_CHARGEN_CLASS_QUESTION_COUNT) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "answer_class_question: every question is answered; "
+		            "accept or refuse the suggested class");
+		return FALSE;
+	}
 	if (answer >= LF_CHARGEN_CLASS_ANSWERS) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "answer_class_question: answer %u is not a, b or c", answer);
@@ -761,19 +770,58 @@ lf_chargen_answer_class_question(
 	                                        self->tallies[LF_CHARGEN_PATH_WARRIOR],
 	                                        self->tallies[LF_CHARGEN_PATH_ROGUE],
 	                                        self->tallies[LF_CHARGEN_PATH_MAGE]);
-	self->suggested_class = class_index;
 	if (classic_career(self, class_index) == NULL) {
+		self->suggested_class = -1;
+		set_step(self, LF_CHARGEN_STEP_CLASS_LIST);
 		lf_chargen_emit_message(self, "The questions did not point to a class; choose one.");
+		return TRUE;
+	}
+
+	/* --- the suggestion waits for Yes or No (the step stays) --- */
+	self->suggested_class = class_index;
+	fallback = g_strdup_printf("%s.  Is this your class?",
+	                           classic_career(self, class_index)->name);
+	emit_record(self, LF_CHARGEN_TEXT_CLASS_DESCRIPTION + class_index, fallback);
+	return TRUE;
+}
+
+gint
+lf_chargen_get_suggested_class(LfChargen *self)
+{
+	g_return_val_if_fail(LF_IS_CHARGEN(self), -1);
+
+	return self->step == LF_CHARGEN_STEP_CLASS_QUESTIONS ? self->suggested_class : -1;
+}
+
+/*
+ * lf_chargen_confirm_suggested_class:
+ * ConfirmDialog_OnButtonClick and CreateCharClassQuestions_OnClose:
+ * "Yes" takes the class, "No" (noClassIndex) leads to the class list.
+ */
+gboolean
+lf_chargen_confirm_suggested_class(
+	LfChargen  *self,
+	gboolean    accept,
+	GError    **error
+){
+	gint class_index;
+
+	g_return_val_if_fail(LF_IS_CHARGEN(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	class_index = lf_chargen_get_suggested_class(self);
+	if (class_index < 0 || classic_career(self, class_index) == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "confirm_suggested_class: the class questionnaire suggests no class "
+		            "(step '%s')", lf_enum_to_nick(LF_TYPE_CHARGEN_STEP, (gint)self->step));
+		return FALSE;
+	}
+	self->suggested_class = -1;
+	if (!accept) {
 		set_step(self, LF_CHARGEN_STEP_CLASS_LIST);
 		return TRUE;
 	}
 	take_classic_class(self, class_index);
-	{
-		g_autofree gchar *fallback = NULL;
-
-		fallback = g_strdup_printf("Your class is %s.", classic_career(self, class_index)->name);
-		emit_record(self, LF_CHARGEN_TEXT_CLASS_DESCRIPTION + class_index, fallback);
-	}
 	self->skills_need_roll = TRUE;
 	set_step(self, LF_CHARGEN_STEP_BIOGRAPHY_METHOD);
 	return TRUE;
@@ -862,10 +910,12 @@ lf_chargen_set_custom_class(
 
 /*
  * finish_biography:
- * The end of both biography paths: the reputation changes digested and
- * reported, the backstory generated, effects and backstory stored.
+ * The end of both biography paths: the reputation changes digested,
+ * the backstory generated, effects and backstory stored.  Returns the
+ * reputation note (NULL without a questionnaire) for the caller to emit
+ * once the step changed, so the message box belongs to the next step.
  */
-static void
+static gchar *
 finish_biography(LfChargen *self)
 {
 	g_autofree gchar *note = NULL;
@@ -885,8 +935,7 @@ finish_biography(LfChargen *self)
 	g_ptr_array_add(effects, NULL);
 	lf_character_document_set_biography(self->document, (const gchar * const *)effects->pdata,
 	                                    (const gchar * const *)backstory);
-	if (self->biog != NULL)
-		lf_chargen_emit_message(self, note);
+	return self->biog != NULL ? (gchar *)g_steal_pointer(&note) : NULL;
 }
 
 /* every question answered at random (StartNewGameWizard's autoBiog) */
@@ -966,6 +1015,8 @@ lf_chargen_choose_biography_method(
 	gboolean    answer_questions,
 	GError    **error
 ){
+	g_autofree gchar *note = NULL;
+
 	g_return_val_if_fail(LF_IS_CHARGEN(self), FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
@@ -981,8 +1032,9 @@ lf_chargen_choose_biography_method(
 		return TRUE;
 	}
 	answer_randomly(self);
-	finish_biography(self);
+	note = finish_biography(self);
 	set_step(self, LF_CHARGEN_STEP_NAME);
+	lf_chargen_emit_message(self, note);
 	return TRUE;
 }
 
@@ -993,6 +1045,7 @@ lf_chargen_answer_biography_question(
 	guint       answer,
 	GError    **error
 ){
+	g_autofree gchar *note = NULL;
 	const gchar * const *effects;
 	guint question;
 	guint i;
@@ -1016,8 +1069,9 @@ lf_chargen_answer_biography_question(
 	self->biography_question++;
 	if (self->biography_question < lf_biog_file_get_question_count(self->biog))
 		return TRUE;
-	finish_biography(self);
+	note = finish_biography(self);
 	set_step(self, LF_CHARGEN_STEP_NAME);
+	lf_chargen_emit_message(self, note);
 	return TRUE;
 }
 
@@ -1461,6 +1515,7 @@ lf_chargen_roll_random(
 	LfChargen  *self,
 	GError    **error
 ){
+	g_autofree gchar *note = NULL;
 	g_autoptr(GArray) classes = NULL;
 	g_autofree gchar *name = NULL;
 	LfRandom *random;
@@ -1500,7 +1555,8 @@ lf_chargen_roll_random(
 	/* --- the biography, answered at random (its note is a message) --- */
 	start_biography(self, FALSE, NULL);
 	answer_randomly(self);
-	finish_biography(self);
+	note = finish_biography(self);
+	lf_chargen_emit_message(self, note);
 
 	/* --- name and face --- */
 	name = lf_chargen_random_name(self);

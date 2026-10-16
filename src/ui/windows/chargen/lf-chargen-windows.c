@@ -48,7 +48,8 @@ typedef enum {
 typedef enum {
 	CG_CONFIRM_NONE,
 	CG_CONFIRM_RACE,
-	CG_CONFIRM_CLASS
+	CG_CONFIRM_CLASS,
+	CG_CONFIRM_SUGGESTED    /* the questionnaire's class (EndQuestions) */
 } CgConfirm;
 
 /* click ids */
@@ -1435,7 +1436,8 @@ refresh_class_questions(CgState *s)
 
 		name = g_strdup_printf("ChargenWindowClassQuestionsLine%u", i);
 		index = s->question_scroll + i;
-		if (lines == NULL && i == 0)
+		/* every question answered: the pane is blank under the Yes / No box */
+		if (lines == NULL && i == 0 && position < LF_CHARGEN_CLASS_QUESTION_COUNT)
 			set_textf(s, name, "Question %u: answer a, b or c.", position + 1);
 		else
 			set_text(s, name, index < count ? lines[index] : "");
@@ -2043,6 +2045,36 @@ confirm_class(
 	                : g_strdup_printf("%s.  Is this your class?", career->name);
 }
 
+/*
+ * confirm_suggested:
+ * CreateCharClassQuestions.EndQuestions: the suggested class's
+ * description as a Yes / No box.  @text is the flow's message; NULL
+ * reads the description again (a window installed while it waits).
+ */
+static void
+confirm_suggested(
+	CgState     *s,
+	const gchar *text
+){
+	g_autofree gchar *record = NULL;
+	gint class_index;
+
+	class_index = lf_chargen_get_suggested_class(s->chargen);
+	if (class_index < 0)
+		return;
+	if (text == NULL)
+		record = lf_chargen_data_record_text(s->chargen,
+		                                     LF_CHARGEN_TEXT_CLASS_DESCRIPTION + class_index);
+	s->confirm = CG_CONFIRM_SUGGESTED;
+	g_free(s->confirm_text);
+	if (text != NULL)
+		s->confirm_text = g_strdup(text);
+	else if (record != NULL)
+		s->confirm_text = (gchar *)g_steal_pointer(&record);
+	else
+		s->confirm_text = g_strdup("Do you accept the class the questions suggest?");
+}
+
 /* a chargen call failed: show why unless the flow showed a message itself */
 static void
 refused(
@@ -2293,6 +2325,10 @@ cg_action(
 		} else if (id == ID_CONFIRM_YES && confirm == CG_CONFIRM_CLASS) {
 			close_picker(s);
 			if (!lf_chargen_select_class(chargen, s->pending_class, &error))
+				refused(s, error);
+		} else if (confirm == CG_CONFIRM_SUGGESTED) {
+			/* "No" turns the class down: the class list follows */
+			if (!lf_chargen_confirm_suggested_class(chargen, id == ID_CONFIRM_YES, &error))
 				refused(s, error);
 		}
 		goto done;
@@ -2764,6 +2800,12 @@ enter_step(CgState *s)
 
 	doc = lf_chargen_get_document(s->chargen);
 	s->confirm = CG_CONFIRM_NONE;
+	/*
+	 * A message box belongs to the step it was shown in: the flow emits
+	 * the notes that announce a step (the reputation change, "choose a
+	 * class") after the step changed, so they come after this.
+	 */
+	g_clear_pointer(&s->message, g_free);
 	close_picker(s);
 	switch (lf_chargen_get_step(s->chargen)) {
 	case LF_CHARGEN_STEP_RACE:
@@ -2774,6 +2816,7 @@ enter_step(CgState *s)
 		break;
 	case LF_CHARGEN_STEP_CLASS_QUESTIONS:
 		s->question_scroll = 0;
+		confirm_suggested(s, NULL);
 		break;
 	case LF_CHARGEN_STEP_CUSTOM_CLASS:
 		reset_custom(s);
@@ -2827,8 +2870,16 @@ on_message(
 	const gchar *text,
 	gpointer     user_data
 ){
-	(void)chargen;
-	show_message((CgState *)user_data, text);
+	CgState *s;
+
+	s = (CgState *)user_data;
+	/* the questionnaire's suggestion is a question: Yes / No */
+	if (lf_chargen_get_suggested_class(chargen) >= 0 && s->confirm == CG_CONFIRM_NONE) {
+		confirm_suggested(s, text);
+		cg_refresh(s);
+		return;
+	}
+	show_message(s, text);
 }
 
 /* ------------------------------------------------------------------ */

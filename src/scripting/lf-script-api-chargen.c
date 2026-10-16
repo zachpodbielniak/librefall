@@ -19,6 +19,9 @@
  *   race(nick) / gender(nick)           "breton" .. "argonian"; "male", "female"
  *   class_method(generate)              true: the questionnaire
  *   answer_class(n)                     0, 1, 2 or "a", "b", "c"
+ *   suggested_class() -> name|nil       the questionnaire's class waiting
+ *                                       for Yes / No
+ *   confirm_class(yes)                  true takes it, false: the list
  *   class(index_or_name)                0 .. 17, a class name, -1 custom
  *   custom_class(name, skills, hp[, advantages[, reputation]])
  *                                       skills: 12 skill nicks "a,b,..."
@@ -289,6 +292,59 @@ host_chargen_answer_class(
 		return FALSE;
 	chargen = require_chargen(user_data, "lf.chargen.answer_class", error);
 	if (chargen == NULL || !lf_chargen_answer_class_question(chargen, answer, error))
+		return FALSE;
+	return_step(return_value, chargen);
+	return TRUE;
+}
+
+/* lf.chargen.suggested_class() -> name|nil */
+static gboolean
+host_chargen_suggested_class(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfChargen *chargen;
+	GPtrArray *classes;
+	gint index;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.chargen.suggested_class", n_args, 0, 0, error))
+		return FALSE;
+	chargen = require_chargen(user_data, "lf.chargen.suggested_class", error);
+	if (chargen == NULL)
+		return FALSE;
+	index = lf_chargen_get_suggested_class(chargen);
+	classes = lf_chargen_get_classes(chargen);
+	if (index >= 0 && classes != NULL && (guint)index < classes->len &&
+	    g_ptr_array_index(classes, index) != NULL)
+		lf_script_return_string(return_value,
+		                        ((LfCareer *)g_ptr_array_index(classes, index))->name);
+	return TRUE;
+}
+
+/* lf.chargen.confirm_class(yes) -> step */
+static gboolean
+host_chargen_confirm_class(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfChargen *chargen;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.chargen.confirm_class", n_args, 1, 1, error))
+		return FALSE;
+	chargen = require_chargen(user_data, "lf.chargen.confirm_class", error);
+	if (chargen == NULL ||
+	    !lf_chargen_confirm_suggested_class(chargen, lf_script_value_is_truthy(&args[0]), error))
 		return FALSE;
 	return_step(return_value, chargen);
 	return TRUE;
@@ -985,6 +1041,8 @@ const LfHostFunction lf_script_api_chargen_functions[] = {
 	{ "lf_chargen_gender", host_chargen_gender },
 	{ "lf_chargen_class_method", host_chargen_class_method },
 	{ "lf_chargen_answer_class", host_chargen_answer_class },
+	{ "lf_chargen_suggested_class", host_chargen_suggested_class },
+	{ "lf_chargen_confirm_class", host_chargen_confirm_class },
 	{ "lf_chargen_class", host_chargen_class },
 	{ "lf_chargen_custom_class", host_chargen_custom_class },
 	{ "lf_chargen_biography_method", host_chargen_biography_method },

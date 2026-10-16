@@ -58,14 +58,21 @@ lf.test.assert_eq(lf.chargen.gender("male"), "class-method", "gender -> class me
 lf.test.assert_eq(lf.chargen.class_method(true), "class-questions", "the questionnaire")
 local step = "class-questions"
 local answers = 0
-while step == "class-questions" do
+while step == "class-questions" and lf.chargen.suggested_class() == nil do
 	lf.test.assert_eq(lf.chargen.question(), answers, "the questions come in order")
 	step = lf.chargen.answer_class(answers % 3)
 	answers = answers + 1
 	lf.test.assert(answers <= 10, "ten class questions at most")
 end
 lf.test.assert_eq(answers, 10, "ten class questions")
-lf.test.assert_eq(step, "biography-method", "the class result leads to the biography")
+-- the suggested class waits for Yes / No (DFU EndQuestions)
+lf.test.assert_eq(step, "class-questions", "the suggestion waits for an answer")
+local suggested = lf.chargen.suggested_class()
+lf.test.assert(suggested ~= nil, "the questionnaire suggests a class")
+lf.test.assert(not pcall(lf.chargen.answer_class, 0), "no eleventh question")
+step = lf.chargen.confirm_class(true)
+lf.test.assert_eq(step, "biography-method", "Yes to the class leads to the biography")
+lf.log("the questionnaire suggested", suggested)
 lf.test.assert_eq(lf.chargen.biography_method(true), "biography-questions",
                  "the biography questionnaire by hand")
 local bio_answers = 0

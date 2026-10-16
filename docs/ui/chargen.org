@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui chargen m4
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T22:00:00-04:00
+#+version: 0.2.0
 
 Character creation is the classic Daggerfall wizard: race on the map of Tamriel, gender, a class from the list or from the class questionnaire or built as a custom class (with special advantages, disadvantages and reputation adjustments), a biography answered by hand or at random, a name (typed or drawn from NAMEGEN.DAT), a face, bonus attribute points, bonus skill points, reflexes, and the summary.  It is M4 unit U4.2 of [[file:../design/m4-contract.org][m4-contract.org]] and a port of Daggerfall Unity's =StartNewGameWizard= and =CreateChar*= windows (MIT; see [[file:../licenses.org][licenses.org]]).
 
@@ -45,7 +45,7 @@ The steps are =LfChargenStep=, in =StartNewGameWizard='s order.  Every function 
 | =race= | =select_race(race)=: a playable race | =gender= |
 | =gender= | =select_gender()=: male or female | =class-method= |
 | =class-method= | =choose_class_method(generate)= | =class-questions= or =class-list= |
-| =class-questions= | =answer_class_question(0..2)=, ten times | =biography-method= with the class CLASSES.DAT names (its TEXT.RSC 2100 + class description as =message=); no class: =class-list= |
+| =class-questions= | =answer_class_question(0..2)=, ten times, then =confirm_suggested_class(yes)= | after the tenth answer the class CLASSES.DAT names is suggested (=get_suggested_class()=; its TEXT.RSC 2100 + class description, which asks whether the character should be of that class, as =message=) and the step stays; Yes: =biography-method= with that class; No: =class-list=; no class at all: =class-list= |
 | =class-list= | =select_class(0..17)=; =-1= for a custom class | =biography-method= or =custom-class= |
 | =custom-class= | =set_custom_class(career, reputation)= (below) | =biography-method= |
 | =biography-method= | =choose_biography_method(by_hand)= | =biography-questions= or, answered at random, =name= |
@@ -65,7 +65,7 @@ The steps are =LfChargenStep=, in =StartNewGameWizard='s order.  Every function 
 | =gender=, =class-list=, =summary= (its Restart button) | =race= (the race is cleared) |
 | =class-method= | =gender= |
 | =class-questions= | =class-method= |
-| =custom-class=, =biography-method= | =class-list= (=biography-method='s back is the questionnaire's "No") |
+| =custom-class=, =biography-method= | =class-list= |
 | =biography-questions=, =name= | =biography-method= |
 | =face= | =name= |
 | =bonus-stats= | =face= (the roll is kept) |
@@ -82,7 +82,7 @@ The steps are =LfChargenStep=, in =StartNewGameWizard='s order.  Every function 
 
 ** The class questionnaire
 
-Ten distinct questions of the 40 in TEXT.RSC record 9000 are picked from the session's random source (=GetQuestions=: a random pick, moved to the next free question when taken).  Each answer counts for the path of the answer table: 0 warrior, 1 rogue, 2 mage.  After the tenth answer CLASSES.DAT maps the three counts to a class (=lf_classes_dat_find_class()=).
+Ten distinct questions of the 40 in TEXT.RSC record 9000 are picked from the session's random source (=GetQuestions=: a random pick, moved to the next free question when taken).  Each answer counts for the path of the answer table: 0 warrior, 1 rogue, 2 mage.  After the tenth answer CLASSES.DAT maps the three counts to a class (=lf_classes_dat_find_class()=).  As in Daggerfall Unity's =CreateCharClassQuestions.EndQuestions= the class is only suggested: its description is a Yes / No question.  =lf_chargen_confirm_suggested_class(TRUE)= takes the class and moves to the biography method; =FALSE= turns it down and moves to the class list (DFU sets =noClassIndex= and the wizard shows the list).  While the suggestion waits a further answer is refused; the back step returns to the class method (a new questionnaire).
 
 The answer table is not in a data file; it is part of FALL.EXE.  =lf_chargen_data_load_answer_table()= reads it from the user's FALL.EXE (found as =lf_items_file_find()= finds it):
 
@@ -194,7 +194,9 @@ Starting spells (=AssignStartingSpells=) arrive with magic (M5).
 
 * The windows
 
-=lf_chargen_windows_install(ui, chargen)= builds the tree and shows it; it follows =step-changed= (the current step's pane) and =message= (the message box).  It hides itself at =done=.  =lf_chargen_windows_uninstall(ui)= destroys it.  The windows keep only view state (the selection, the text being typed, the custom class being edited); every rule is an =LfChargen= call.  A refused call shows its =GError= message unless the flow already showed its own note.
+=lf_chargen_windows_install(ui, chargen)= builds the tree and shows it; it follows =step-changed= (the current step's pane) and =message= (the message box; the questionnaire's suggested class becomes the yes / no box instead).  It hides itself at =done=.
+
+A message box belongs to the step it is shown at: a step change closes it (as a refused call's note, a note the player did not dismiss does not cover the next window).  The flow emits the notes that announce a step after the step changed, so they show over that step: the biography's reputation note over the name window, "choose a class" over the class list.  =lf_chargen_windows_uninstall(ui)= destroys it.  The windows keep only view state (the selection, the text being typed, the custom class being edited); every rule is an =LfChargen= call.  A refused call shows its =GError= message unless the flow already showed its own note.
 
 ** Frame tree
 
@@ -218,7 +220,7 @@ Starting spells (=AssignStartingSpells=) arrive with magic (M5).
 | =ChargenWindowReflexes= | =CHAR05I0.IMG= | TEXT.RSC 307, the reflex rows (127, 148 + 9n, highlight =CHAR05I1.IMG= row n), OK |
 | =ChargenWindowSummary= | =CHAR04I0.IMG= | name field (100, 5), both rollouts, reflex rows (246, 95), face picker, Restart (263, 147), OK |
 | =ChargenWindowPicker= | | the list picker (16 rows, scroll buttons, Cancel) |
-| =ChargenWindowConfirm= | | yes / no box (race and class descriptions) |
+| =ChargenWindowConfirm= | | yes / no box (race and class descriptions, the questionnaire's suggested class; Y / Enter and N / Escape) |
 | =ChargenWindowMessage= | | message box: a click (or Enter, Escape, Space) closes it |
 
 Sounds go through =lf_session_play_sound()= (the game plays them): the race's DAGGER.SND clip when a province is picked, =dice-roll= when the attributes are rolled, =ignite= for every questionnaire answer.
@@ -265,6 +267,6 @@ lf.chargen.start()     -- lf_new_game_start() with the character
 
 * Tests
 
-- =tests/test-chargen.c= (hermetic): the race table and a broken table; NAMEGEN names (seeded, every bank's pattern, empty sets); the answer table (scan, known size, ambiguity, the fallback equals DFU's table); TEXT.RSC questions; every special advantage's cost read back from the class, conflicts and limits; the list, questionnaire and custom class flows with every refusal and its classic note; points and rolls; every back branch; random characters per seed; the document's checks; the player built from a document with every effect kind; a new game with a created character and =character-created=; missing CLASSES.DAT, NAMEGEN.DAT, TEXT.RSC, BIOG and class files; the windows driven by clicks and keys (race map pixels, pickers, the custom class panes, typing); =lf.chargen= from Lua.
+- =tests/test-chargen.c= (hermetic): the race table and a broken table; NAMEGEN names (seeded, every bank's pattern, empty sets); the answer table (scan, known size, ambiguity, the fallback equals DFU's table); TEXT.RSC questions; every special advantage's cost read back from the class, conflicts and limits; the list, questionnaire (the suggestion, an eleventh answer refused, No to the class list, Yes to the biography) and custom class flows with every refusal and its classic note; points and rolls; every back branch; random characters per seed; the document's checks; the player built from a document with every effect kind; a new game with a created character and =character-created=; missing CLASSES.DAT, NAMEGEN.DAT, TEXT.RSC, BIOG and class files; the windows driven by clicks and keys (race map pixels, pickers, the questionnaire's Yes / No box, the custom class panes, typing), a message box closing with its step (=/chargen/windows/message-follows-step=); =lf.chargen= from Lua.
 - Fixtures: =lf_tm4_text_rsc()=, =lf_tm4_biog_rich()=, =lf_tm4_race_map()=, =lf_tm4_fall_exe_with_answers()=, =lf_tm4_add_chargen_data()= in =tests/fixtures/lf-test-m4.{h,c}= (invented text only).
 - =make test-arena2=: =/arena2/m4/chargen-art= (every picture of the windows decodes at its classic size through the classic skin, all heads of every race and gender, the bodies, TAMRIEL2.IMG's colours), =/arena2/m4/chargen-data= (FALL.EXE's answer table, the 40 questions, the descriptions, every class's random biography with every macro expanded, names for every race and gender, random characters built into players).
