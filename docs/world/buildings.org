@@ -60,7 +60,7 @@ The decision's fields are =building-key=, =building-type= (nick), =building-name
 
 =lf_building_directory_mark_discovered(key)= / =is_discovered()= keep the discovered buildings of every town (by its map id).  An attached directory discovers the building the player enters (=interior-enter=: =block-x=, =block-y=, =building-index=), and on every town it collects marks the halls of the Thieves Guild and the Dark Brotherhood for their members (=RevealGuildHallOnMap=).  =lf_building_directory_set_custom_name(key, name)= names a building (a quest place) and discovers it; custom names belong to the current town and are not saved.
 
-The directory is the town map's =LfAutomapNameProvider=: a building of the current town shows its custom name, its name once discovered, its type while undiscovered, nothing for residences; a building the directory does not know shows the type of a public building, as the map does without a directory.
+The directory is the town map's =LfAutomapNameProvider=: a building of the current town shows its custom name or its name once discovered (a door clicked, the building entered, a "where is" answer, a quest), and nothing while undiscovered or for residences, as Daggerfall Unity's plates default to an empty name (M6 integration; the unit had shown the type); a building the directory does not know shows the type of a public building, as the map does without a directory.
 
 * Attachment
 

@@ -216,7 +216,7 @@ Start a quick-start game (=librefall --new-game --quick-start=).  =make test-pla
 ** The town
 
 1. In Daggerfall by day townsfolk come out of sight and walk the streets (by night they go home); guards walk among them.
-2. M opens the town map: shops, guilds and taverns coloured; undiscovered buildings show their kind ("General Store"), entered ones their names ("The Mole and Mug").
+2. M opens the town map: shops, guilds and taverns coloured; a building is named once discovered (its door clicked, entered, or shown by a "where is" answer: "The Mole and Mug"), undiscovered ones and houses carry no plate.
 3. Shops and guild halls open and close by the hour (DFU's opening hours); a closed or private door is locked: grab tells the lock, steal mode picks it (a crime when seen).
 
 ** People and talk

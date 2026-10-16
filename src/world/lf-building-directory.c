@@ -1250,10 +1250,12 @@ lf_building_directory_attach(
 /*
  * get_building_name (LfAutomapNameProvider):
  * ExteriorAutomap.CreateBuildingNameplates: a building of the current
- * town shows its custom name, or its name once discovered, or its type
- * while undiscovered (residences nothing); a building the directory does
- * not know shows the type of a public building, as the town map does
- * without a directory.
+ * town shows its custom name, or its name once discovered (a door
+ * clicked, the building entered, a "where is" answer, a quest), and
+ * nothing while undiscovered or when it is a residence (M6 integration:
+ * DFU's empty default plate); a building the directory does not know
+ * shows the type of a public building, as the town map does without a
+ * directory.
  */
 static gchar *
 get_building_name(
@@ -1279,10 +1281,10 @@ get_building_name(
 		if (custom != NULL)
 			return g_strdup(custom);
 		type = (gint)info->building_type;
-		if (lf_exterior_automap_is_residence(type))
+		if (lf_exterior_automap_is_residence(type) || !lf_building_directory_is_discovered(self, key) ||
+		    info->name == NULL)
 			return NULL;
-		if (lf_building_directory_is_discovered(self, key) && info->name != NULL)
-			return g_strdup(info->name);
+		return g_strdup(info->name);
 	} else {
 		type = building->building_type;
 	}

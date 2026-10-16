@@ -963,6 +963,7 @@ test_summoning(
 ){
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *quest = NULL;
+	gchar *first_quest;
 	LfGuildManager *guilds;
 	LfFactionTable *factions;
 	LfWorldTime *clock;
@@ -1012,12 +1013,18 @@ test_summoning(
 	g_assert_cmpint(result, ==, LF_GUILD_SUMMON_QUEST);
 	g_assert_nonnull(quest);
 	g_assert_cmpint(lf_entity_get_gold(t->player), ==, 1000000 - (200000 - 10 * 1000));
-	g_clear_pointer(&quest, g_free);
-	/* summoned before: no second quest (unless Sheogorath stepped in) */
+	first_quest = g_steal_pointer(&quest);
+	/* summoned before: no second quest from the same prince (Sheogorath
+	 * steps in one time in twenty, on either summoning, with his own) */
 	result = lf_guild_manager_summon(guilds, t->session, LF_TM6S_COVEN, &quest, &error);
 	g_assert_cmpint(result, !=, LF_GUILD_SUMMON_FAILED);
-	if (result == LF_GUILD_SUMMON_QUEST)
-		g_assert_cmpstr(quest, ==, "60C00Y00");
+	if (result == LF_GUILD_SUMMON_QUEST) {
+		g_assert_nonnull(quest);
+		g_assert_cmpstr(quest, !=, first_quest);
+		g_assert_true(g_strcmp0(quest, "60C00Y00") == 0 || g_strcmp0(first_quest, "60C00Y00") == 0);
+	}
+	g_clear_pointer(&quest, g_free);
+	g_clear_pointer(&first_quest, g_free);
 
 	/* a prince who hates the player stays away; a coven's failure calls foes */
 	lf_faction_table_set_reputation(factions, LF_TM6S_HIRCINE, -100, NULL);
@@ -1498,15 +1505,13 @@ test_directory_discovery(
 	key = lf_building_directory_make_key(0, 0, 0);
 	tavern = lf_building_directory_lookup(t->directory, key);
 
-	/* plates: undiscovered public buildings show their type */
+	/* plates: undiscovered buildings show nothing (DFU's empty plate) */
 	memset(&building, 0, sizeof(building));
 	building.key.block_x = 0;
 	building.key.block_y = 0;
 	building.key.record = 0;
 	building.building_type = LF_BUILDING_TYPE_TAVERN;
-	plate = lf_automap_name_provider_get_building_name(provider, NULL, &building);
-	g_assert_cmpstr(plate, ==, "Tavern");
-	g_clear_pointer(&plate, g_free);
+	g_assert_null(lf_automap_name_provider_get_building_name(provider, NULL, &building));
 	g_assert_false(lf_building_directory_is_discovered(t->directory, key));
 	lf_building_directory_mark_discovered(t->directory, key);
 	g_assert_true(lf_building_directory_is_discovered(t->directory, key));
