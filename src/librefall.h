@@ -258,6 +258,36 @@
 #include "ui/windows/quest/lf-ui-message-box.h"
 
 /*
+ * M7 contract (docs/design/m7-contract.org): the lanes merged by the
+ * contract (special, movement, enemy AI; the render and performance
+ * lanes added functions to headers already listed) and the main quest.
+ */
+#include "magic/artifacts/lf-artifacts.h"
+#include "magic/special/lf-daedra.h"
+#include "magic/special/lf-curses.h"
+#include "ui/windows/daedra/lf-ui-daedra-window.h"
+#include "physics/lf-head-bobber.h"
+#include "physics/lf-movement.h"
+#include "physics/lf-water-renderer.h"
+#include "entity/lf-nav-grid.h"
+#include "media/lf-cinematics.h"
+#include "quest/special/lf-main-quest.h"
+#include "quest/lf-quest-certify.h"
+#include "ui/windows/credits/lf-ui-credits-window.h"
+
+/*
+ * M7 units list any further public headers here, each in its own block.
+ */
+
+/* U7.1 (m7-mainquest) */
+
+/* U7.2 (m7-certify) */
+
+/* U7.3 (m7-parity) */
+
+/* U7.4 (m7-polish) */
+
+/*
  * M6 units list any further public headers here, each in its own block.
  */
 

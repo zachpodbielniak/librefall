@@ -134,6 +134,10 @@ M7's quest machine drains the queue when it starts.  The headless statistics pri
 
 =lf_session_run_headless(frames)= is the =--no-window= loop: each frame calls =lf_session_step()= with the fixed dt (exactly one tick) or 1/60 s; =frames= 0 runs until a quit.  The quit flag is checked before every frame, so a quit requested before the loop (a script's top level) runs no frame at all.  The loop has no failure mode today and returns =TRUE=; the =GError= is reserved.
 
+* M7: the lanes and the main quest
+
+=create_m7()= (after the player and its effects exist) adds the movement rules (=lf_session_get_movement()=; its own pre- and post-update handlers and the ="movement"= save section), the curse keeper and the Daedra summoning (=lf_session_get_curses()=, =get_daedra_summoning()=; sections ="curses"=, ="daedra"=; their quests started through the quest machine; =curse-changed= and =daedra-summoned=), the cinematics (=lf_session_get_cinematics()=; finished on the tick without a presenter, [[file:../media/cinematics.org][media/cinematics.org]]) and the main quest (=lf_session_get_main_quest()=, section ="mainquest"=, [[file:../quests/main-quest.org][quests/main-quest.org]]).  The tick runs the curses, the Oghma Infinium's points, the cinematics and the main quest after the law.  =lf_session_suppress_enemy_spawns()= makes the next space change arrive without enemies.  =video.texture-filter= reaches the session's assets at creation and on change.
+
 * Tests
 
 =tests/test-session.c= runs on the synthetic world of =tests/fixtures/lf-test-session.{c,h}= (=lf_tl_make_overworld()=: MAPS with a town that has a dungeon, BLOCKS, WOODS).  It covers construction and its failures (missing or corrupt archives, missing or corrupt WOODS), the seed (same seed same draws, clock seeds reproduce), fixed and variable ticks (accumulator, cap, junk deltas, hook order and deltas), the clock and =time-of-day=, the headless loop and quits, determinism of two sessions, the look, character and quest queue, message forwarding (also after the session is gone), the new game start rule (see [[file:new-game.org][new-game.org]]) and the =librefall= binary headless.

@@ -119,6 +119,14 @@ struct _LfSession {
 	LfCrimeSystem       *crime;       /* owned */
 	LfQuestLists        *quest_lists; /* owned, nullable (no quest data) */
 	GArray              *m6_hooks;    /* guint handler ids on self->hooks */
+
+	/* M7 contract: the lanes (movement, special) and the main quest */
+	LfMovement          *movement;    /* owned: breath, drowning, motor skills */
+	LfCurses            *curses;      /* owned: vampirism, lycanthropy */
+	LfDaedraSummoning   *summoning;   /* owned: Daedra summoning service */
+	LfCinematics        *cinematics;  /* owned: in-game videos */
+	LfMainQuest         *main_quest;  /* owned: endings, story rules */
+	gboolean             suppress_spawns; /* the next space keeps its enemies out */
 	GPtrArray           *sections;    /* gchar * save sections registered */
 	GRand          *rand;        /* owned */
 	GPtrArray      *quests;      /* owned gchar *, NULL-terminated */
@@ -192,6 +200,20 @@ lf_session_dispose(GObject *object)
 		lf_npc_manager_attach(self->npcs, NULL);
 	if (self->quest_world != NULL)
 		lf_quest_session_world_attach(self->quest_world, NULL);
+	/* M7 contract: the lanes' objects let go of the session first */
+	if (self->movement != NULL)
+		lf_movement_detach(self->movement);
+	if (self->main_quest != NULL)
+		lf_main_quest_detach(self->main_quest);
+	if (self->curses != NULL)
+		g_signal_handlers_disconnect_by_data(self->curses, self);
+	if (self->summoning != NULL)
+		g_signal_handlers_disconnect_by_data(self->summoning, self);
+	g_clear_object(&self->main_quest);
+	g_clear_object(&self->cinematics);
+	g_clear_object(&self->summoning);
+	g_clear_object(&self->curses);
+	g_clear_object(&self->movement);
 	g_clear_object(&self->quest_lists);
 	g_clear_object(&self->crime);
 	g_clear_object(&self->economy);
@@ -775,6 +797,9 @@ SESSION_SECTION(npcs, LfNpcManager, lf_npc_manager)
 SESSION_SECTION(talk, LfTalkManager, lf_talk_manager)
 SESSION_SECTION(economy, LfEconomy, lf_economy)
 SESSION_SECTION(crime, LfCrimeSystem, lf_crime_system)
+SESSION_SECTION(curses, LfCurses, lf_curses)
+SESSION_SECTION(daedra, LfDaedraSummoning, lf_daedra_summoning)
+SESSION_SECTION(mainquest, LfMainQuest, lf_main_quest)
 
 /* registers one section and remembers its name for dispose */
 static void
@@ -1072,6 +1097,15 @@ on_new_game(
 	 * otherwise run _TUTOR__ and _BRISIEN twice */
 	if (self->quest_machine != NULL)
 		lf_quest_machine_reset(self->quest_machine);
+	/* M7 contract: the special lane and the main quest start over */
+	if (self->curses != NULL)
+		lf_curses_session_reset(self->curses, FALSE);
+	if (self->summoning != NULL)
+		lf_daedra_summoning_reset(self->summoning);
+	if (self->cinematics != NULL)
+		lf_cinematics_clear(self->cinematics);
+	if (self->main_quest != NULL)
+		lf_main_quest_reset(self->main_quest);
 	start_pending_quests(self);
 	return FALSE;
 }
@@ -1088,6 +1122,12 @@ on_loaded(
 	self = LF_SESSION(user_data);
 	if (self->encounters != NULL)
 		lf_encounters_prevent_spawns(self->encounters, self);
+	/* M7 contract: a save without the "curses" section adopts the
+	 * loaded player; queued cinematics belong to the old game */
+	if (self->curses != NULL)
+		lf_curses_session_reset(self->curses, TRUE);
+	if (self->cinematics != NULL)
+		lf_cinematics_clear(self->cinematics);
 	return FALSE;
 }
 
@@ -1278,6 +1318,294 @@ create_m6(LfSession *self)
 	add_hook(self, LF_HOOK_CONFIG_LOADED, on_config_loaded, 0);
 }
 
+/* --- M7 contract: the special lane, cinematics and the main quest --- */
+
+/* LfCurses::video-requested: an unskippable cinematic (DFU EndOnAnyKey
+ * false for the infection's dream and the vampire's death) */
+static void
+on_curse_video(
+	LfCurses    *curses,
+	const gchar *name,
+	gpointer     user_data
+){
+	LfSession *self;
+	const gchar *names[2];
+
+	(void)curses;
+	self = LF_SESSION(user_data);
+	if (self->cinematics == NULL || name == NULL || *name == '\0')
+		return;
+	names[0] = name;
+	names[1] = NULL;
+	lf_cinematics_request(self->cinematics, names, LF_CINEMATIC_REASON_CURSE, FALSE, NULL);
+}
+
+/* curse-changed: transformed or cured */
+static void
+emit_curse_changed(
+	LfSession *self,
+	LfCurse    curse,
+	LfCurse    previous
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	LfEffectManager *effects;
+
+	if (lf_hook_bus_get_handler_count(self->hooks, LF_HOOK_CURSE_CHANGED) == 0)
+		return;
+	effects = self->player != NULL ? lf_entity_get_effects(LF_ENTITY(self->player)) : NULL;
+	event = lf_hook_event_new(LF_HOOK_CURSE_CHANGED);
+	lf_hook_event_set_string(event, "curse", lf_enum_to_nick(LF_TYPE_CURSE, (gint)curse));
+	lf_hook_event_set_string(event, "previous", lf_enum_to_nick(LF_TYPE_CURSE, (gint)previous));
+	lf_hook_event_set_string(event, "clan",
+	                         lf_enum_to_nick(LF_TYPE_VAMPIRE_CLAN,
+	                                         effects != NULL ?
+	                                         (gint)lf_curses_get_vampire_clan(effects) :
+	                                         (gint)LF_VAMPIRE_CLAN_NONE));
+	lf_hook_event_set_string(event, "stage",
+	                         lf_enum_to_nick(LF_TYPE_CURSE_STAGE,
+	                                         effects != NULL ?
+	                                         (gint)lf_curses_get_stage(effects) : 0));
+	lf_hook_bus_emit(self->hooks, event);
+}
+
+static void
+on_curse_transformed(
+	LfCurses *curses,
+	LfCurse   curse,
+	gpointer  user_data
+){
+	(void)curses;
+	emit_curse_changed(LF_SESSION(user_data), curse, LF_CURSE_NONE);
+}
+
+/*
+ * on_curse_cured:
+ * DFU EndVampireQuests / EndLycanthropyQuests: every running quest of
+ * the curse ends (vampires: the "P0" racial quests; werecreatures:
+ * $CUREWER), then curse-changed.
+ */
+static void
+on_curse_cured(
+	LfCurses *curses,
+	LfCurse   curse,
+	gpointer  user_data
+){
+	LfSession *self;
+
+	(void)curses;
+	self = LF_SESSION(user_data);
+	if (self->quest_machine != NULL) {
+		g_autofree guint64 *uids = NULL;
+		guint n_uids;
+		guint i;
+
+		uids = lf_quest_machine_get_quest_uids(self->quest_machine, &n_uids);
+		for (i = 0; i < n_uids; i++) {
+			const gchar *name;
+
+			if (lf_quest_machine_get_status(self->quest_machine, uids[i]) != LF_QUEST_STATUS_ACTIVE)
+				continue;
+			name = quest_name_of(self, uids[i]);
+			if ((curse == LF_CURSE_VAMPIRE && g_ascii_strncasecmp(name, "P0", 2) == 0) ||
+			    (curse != LF_CURSE_VAMPIRE && g_ascii_strcasecmp(name, "$CUREWER") == 0))
+				lf_quest_machine_end_quest(self->quest_machine, uids[i]);
+		}
+	}
+	emit_curse_changed(self, LF_CURSE_NONE, curse);
+}
+
+/*
+ * start_curse_quest:
+ * LfCursesQuestFunc: the racial and cure quests by name ($CUREVAM,
+ * $CUREWER, P0A01L00); a NULL name asks for a quest of the vampire guild
+ * group for the clan's faction at the player's reputation (DFU
+ * GetGuildQuest(Vampires)).
+ */
+static gboolean
+start_curse_quest(
+	const gchar *name,
+	gint         faction_id,
+	gboolean     is_cure,
+	gpointer     user_data
+){
+	LfSession *self;
+	g_autoptr(GError) error = NULL;
+	const gchar *pick;
+
+	(void)is_cure;
+	self = LF_SESSION(user_data);
+	if (self->quest_machine == NULL)
+		return FALSE;
+	pick = name;
+	if (pick == NULL && self->quest_lists != NULL) {
+		gint reputation;
+
+		reputation = self->factions != NULL ?
+		             lf_faction_table_get_reputation(self->factions, faction_id) : 0;
+		pick = lf_quest_lists_pick_guild_quest(self->quest_lists, self->random,
+		                                       LF_GUILD_GROUP_VAMPIRES, TRUE, reputation);
+	}
+	if (pick == NULL)
+		return FALSE;
+	if (lf_quest_machine_start_quest_by_name(self->quest_machine, pick, &error) == 0) {
+		g_message("session: the curse's quest %s did not start: %s", pick, error->message);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * on_daedra_quest:
+ * LfDaedraSummoning::quest-requested: the accepted Daedra quest starts
+ * with the summoner's faction as its giver (DFU
+ * QuestListsManager.GetQuest(quest, factionId)).
+ */
+static void
+on_daedra_quest(
+	LfDaedraSummoning *summoning,
+	const gchar       *quest_name,
+	gint               faction_id,
+	gpointer           user_data
+){
+	LfSession *self;
+	g_autoptr(LfQuest) quest = NULL;
+	g_autoptr(GError) error = NULL;
+
+	(void)summoning;
+	self = LF_SESSION(user_data);
+	if (self->quest_machine == NULL || self->quest_library == NULL || quest_name == NULL)
+		return;
+	quest = lf_quest_library_load(self->quest_library, quest_name, &error);
+	if (quest == NULL) {
+		g_message("session: the Daedra quest %s: %s", quest_name, error->message);
+		return;
+	}
+	lf_quest_set_faction_id(quest, faction_id);
+	if (lf_quest_machine_start_quest(self->quest_machine, quest, &error) == 0)
+		g_message("session: the Daedra quest %s did not start: %s", quest_name, error->message);
+}
+
+/* daedra-summoned (special lane request 3) */
+static void
+on_daedra_summoned(
+	LfDaedraSummoning    *summoning,
+	const LfDaedra       *daedra,
+	LfDaedraSummonResult  result,
+	gpointer              user_data
+){
+	LfSession *self;
+	g_autoptr(LfHookEvent) event = NULL;
+
+	(void)summoning;
+	self = LF_SESSION(user_data);
+	if (daedra == NULL || lf_hook_bus_get_handler_count(self->hooks, LF_HOOK_DAEDRA_SUMMONED) == 0)
+		return;
+	event = lf_hook_event_new(LF_HOOK_DAEDRA_SUMMONED);
+	lf_hook_event_set_int(event, "daedra", daedra->faction_id);
+	lf_hook_event_set_int(event, "index", (gint64)daedra->index);
+	lf_hook_event_set_string(event, "result",
+	                         lf_enum_to_nick(LF_TYPE_DAEDRA_SUMMON_RESULT, (gint)result));
+	lf_hook_event_set_string(event, "quest", daedra->quest != NULL ? daedra->quest : "");
+	lf_hook_event_set_string(event, "video", daedra->video != NULL ? daedra->video : "");
+	lf_hook_bus_emit(self->hooks, event);
+}
+
+/*
+ * apply_texture_filter:
+ * video.texture-filter (render lane) on the session's assets: new
+ * uploads use it; an unknown name keeps the current filter.  Already
+ * uploaded textures keep theirs until their scene uploads again (the
+ * next space), so a live change never drops textures a drawn scene
+ * still uses.
+ */
+static void
+apply_texture_filter(LfSession *self)
+{
+	g_autofree gchar *filter = NULL;
+
+	g_object_get(self->config, "video-texture-filter", &filter, NULL);
+	if (filter == NULL)
+		return;
+	if (!lf_assets_set_texture_filter(self->assets, filter))
+		g_warning("video.texture-filter: unknown filter \"%s\"; keeping %s", filter,
+		          lf_assets_get_texture_filter(self->assets));
+}
+
+static void
+on_texture_filter_changed(
+	GObject    *config,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	(void)config;
+	(void)pspec;
+	apply_texture_filter(LF_SESSION(user_data));
+}
+
+/*
+ * on_space_suppressed:
+ * After every handler of LfWorld::space-changed (the entity manager
+ * placed the space's enemies): a requested suppression removes them and
+ * keeps wandering monsters away for the arrival (DFU PlayerEnterExit
+ * with importEnemies false, then PreventEnemySpawns).
+ */
+static void
+on_space_suppressed(
+	LfWorld  *world,
+	LfSpace   space,
+	LfSpace   previous,
+	gpointer  user_data
+){
+	LfSession *self;
+
+	(void)world;
+	(void)space;
+	(void)previous;
+	self = LF_SESSION(user_data);
+	if (!self->suppress_spawns)
+		return;
+	self->suppress_spawns = FALSE;
+	if (self->entities != NULL)
+		lf_entity_manager_clear(self->entities);
+	if (self->encounters != NULL)
+		lf_encounters_prevent_spawns(self->encounters, self);
+}
+
+/*
+ * create_m7:
+ * The lanes merged by the M7 contract and the main quest: the movement
+ * rules (they register their own "movement" save section and tick from
+ * their pre- and post-update handlers), the curses and the Daedra
+ * summoning (saved as "curses" and "daedra", ticked by run_tick()), the
+ * cinematics and the main quest ("mainquest").  Runs after the player
+ * and its effects exist.
+ */
+static void
+create_m7(LfSession *self)
+{
+	self->movement = lf_movement_new(self);
+
+	self->curses = lf_curses_new(self);
+	lf_curses_session_reset(self->curses, FALSE);
+	lf_curses_set_quest_func(self->curses, start_curse_quest, self, NULL);
+	g_signal_connect(self->curses, "video-requested", G_CALLBACK(on_curse_video), self);
+	g_signal_connect(self->curses, "transformed", G_CALLBACK(on_curse_transformed), self);
+	g_signal_connect(self->curses, "cured", G_CALLBACK(on_curse_cured), self);
+
+	self->summoning = lf_daedra_summoning_new(self);
+	g_signal_connect(self->summoning, "quest-requested", G_CALLBACK(on_daedra_quest), self);
+	g_signal_connect(self->summoning, "summoned", G_CALLBACK(on_daedra_summoned), self);
+
+	self->cinematics = lf_cinematics_new(self->hooks);
+	self->main_quest = lf_main_quest_new(self);
+	g_signal_connect_object(self->world, "space-changed", G_CALLBACK(on_space_suppressed), self,
+	                        G_CONNECT_AFTER);
+
+	add_section(self, "curses", save_curses, load_curses, self->curses);
+	add_section(self, "daedra", save_daedra, load_daedra, self->summoning);
+	add_section(self, LF_MAIN_QUEST_SAVE_SECTION, save_mainquest, load_mainquest, self->main_quest);
+}
+
 /*
  * create_gameplay:
  * The M3 subsystems, in dependency order: random source, default
@@ -1327,6 +1655,8 @@ create_gameplay(LfSession *self)
 	 * finds the world's doors */
 	lf_building_directory_attach(self->buildings, self);
 	lf_crime_system_attach(self->crime, self);
+	/* M7 contract: the lanes and the main quest (after the player) */
+	create_m7(self);
 	g_signal_connect_object(self->config, "notify::debug-god-mode",
 	                        G_CALLBACK(on_god_mode_changed), self, (GConnectFlags)0);
 }
@@ -1356,6 +1686,9 @@ lf_session_new(
 	if (!open_archives(self, error))
 		return NULL;
 	self->assets = lf_assets_new(vfs, hooks);
+	apply_texture_filter(self);
+	g_signal_connect_object(config, "notify::video-texture-filter",
+	                        G_CALLBACK(on_texture_filter_changed), self, (GConnectFlags)0);
 
 	/* --- simulation: clock, world, player, interaction --- */
 	self->clock = lf_world_time_new_from_config(config);
@@ -1453,6 +1786,8 @@ run_tick(
 	 * player stands still) --- */
 	input = self->input;
 	input.yaw = self->yaw;
+	/* movement lane: levitation flies along the look */
+	input.pitch = self->pitch;
 	/* M4: a resting player does not move (the rest passes the hours) */
 	if (!self->player_dead && !(self->rest != NULL && lf_rest_is_resting(self->rest)))
 		lf_player_motor_step(self->motor, &input, (gfloat)delta);
@@ -1536,6 +1871,17 @@ run_tick(
 		lf_economy_update(self->economy, self);
 	if (self->crime != NULL)
 		lf_crime_system_update(self->crime, self, delta);
+
+	/* --- M7 contract: the curses follow the player (infections,
+	 * dreams, transformations, racial quests), the Oghma Infinium's
+	 * level up, the cinematics without a presenter, the main quest --- */
+	if (self->curses != NULL)
+		lf_curses_update(self->curses);
+	lf_artifacts_take_oghma_level_up(self);
+	if (self->cinematics != NULL)
+		lf_cinematics_update(self->cinematics);
+	if (self->main_quest != NULL)
+		lf_main_quest_update(self->main_quest, delta);
 
 	/* --- world clock --- */
 	lf_world_time_update(self->clock, delta);
@@ -2445,4 +2791,54 @@ lf_session_get_crime(LfSession *self)
 	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
 
 	return self->crime;
+}
+
+/* --- M7 contract getters --- */
+
+LfMovement *
+lf_session_get_movement(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->movement;
+}
+
+LfCurses *
+lf_session_get_curses(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->curses;
+}
+
+LfDaedraSummoning *
+lf_session_get_daedra_summoning(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->summoning;
+}
+
+LfCinematics *
+lf_session_get_cinematics(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->cinematics;
+}
+
+LfMainQuest *
+lf_session_get_main_quest(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->main_quest;
+}
+
+void
+lf_session_suppress_enemy_spawns(LfSession *self)
+{
+	g_return_if_fail(LF_IS_SESSION(self));
+
+	self->suppress_spawns = TRUE;
 }

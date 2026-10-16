@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall roadmap
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T01:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
 #+version: 0.4.0
 
 * Milestone 1: asset layer and world viewer
@@ -176,6 +176,19 @@ Lanes merged by the contract (their plan milestones):
 - M10 UI addons, =lf.ui= addon functions, the UI event catalogue (U10.1 .. U10.3; [[file:ui/addons.org][ui/addons.org]], [[file:ui/events.org][ui/events.org]]).
 - M11 classic save import (U11.1; [[file:save/classic.org][save/classic.org]]): =--import-classic N=.
 - U8.5 (books), M10 U10.4 / U10.5 (upstream widgets, modern skin), M11 U11.2 / U11.3 remain.
+
+* Milestone 7: main quest, endings, lane integration, parity and certification
+
+In progress.  The whole base game playable end to end: the special, movement, enemy AI, render and performance lanes merged and reachable, the main quest =S0000001= .. =S0000999= with its special systems and every ending's cinematics, Daggerfall Unity parity, and certification scripts on the user's data.  Contract: [[file:design/m7-contract.org][design/m7-contract.org]].
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U7.0 | Contract: the five lanes merged and wired (session ownership, ticks, saves, hooks, configuration, =--perf-log=, =video.vsync= / =target-fps=, the water renderer and tint, the head bob, the Daedra window, unskippable videos, the weather on libregnum's renderers, script modules =special=, =nav=, =lf.player= movement fields), =LfCinematics=, =LfMainQuest= (state, endings, completion), the certification recorder and =make test-certify=, threaded overworld streaming, staggered enemy AI, isolated real-data runs, =lf-dump mainquest=, the parity audit and manual skeletons; libregnum =fix/m7-test-term= (on =feat/perf=) | done (libregnum master merge pending) |
+| U7.1 | The main quest: story rules, Totem and Mantella, Lysandus, Daedra quests and artifacts, "play song", ending detection, credits and title after the end ([[file:quests/main-quest.org][quests/main-quest.org]]) | open |
+| U7.2 | Certification harness and scripts: opening, guilds' first quests, main quest, endings ([[file:testing/certification.org][testing/certification.org]]) | open |
+| U7.3 | Parity audit and the missing windows ([[file:design/dfu-parity.org][design/dfu-parity.org]]) | open |
+| U7.4 | The lane requests' open items, rendering and 60 FPS acceptance | open |
+| U7.5 | The user manual ([[file:manual/00_index.org][manual/]]) and the docs | open |
 
 * Upstream libregnum/graylib work
 

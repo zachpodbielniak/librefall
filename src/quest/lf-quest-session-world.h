@@ -158,12 +158,11 @@ lf_quest_session_world_find_foe(
 );
 
 /*
- * M6 (towns): quest persons, talk events and quest offers.  Declared by
- * the M6 contract (U6.0) in lf-quest-session-world-town.c; U6.7
- * (m6-quests) implements them and binds quest places to the town's
+ * M6 (towns): quest persons, talk events and quest offers
+ * (lf-quest-session-world-town.c).  Quest places are bound to the town's
  * buildings (#LfBuildingDirectory), persons to #LfNpc placed by
- * #LfNpcManager, and replaces the interim reputation with #LfFactionTable
- * and #LfCrimeSystem.  See docs/design/m6-contract.org.
+ * #LfNpcManager; reputation and crimes go to #LfFactionTable and
+ * #LfCrimeSystem.  See docs/quests/offers.org.
  */
 
 /**

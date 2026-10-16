@@ -19,6 +19,11 @@
  *   name(), class()                        the character
  *   attack([direction]), ready_weapon([on]) M3 (U3.5): melee
  *   weapon_ready(), health(), max_health(), dead()
+ *   mode(), water_depth()                  the motor's LfMotorMode and
+ *                                          LfWaterDepth nicks (M7 contract,
+ *                                          movement lane)
+ *   breath(), max_breath(), slipping()     LfMovement's breath, the motor
+ *                                          sliding down a wall
  *
  * Movement input is latched: the script's LfMotorInput lives in the
  * LfScriptApi and is handed to lf_session_set_player_input() on every
@@ -1102,6 +1107,141 @@ host_player_dead(
 	return TRUE;
 }
 
+/* --- M7 contract: movement lane --- */
+
+static gboolean
+host_player_mode(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfPlayerMotor *motor;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.player.mode", n_args, 0, 0, error))
+		return FALSE;
+	motor = require_motor(user_data, "lf.player.mode", error);
+	if (motor == NULL)
+		return FALSE;
+	lf_script_return_string(return_value,
+	                        lf_enum_to_nick(LF_TYPE_MOTOR_MODE, (gint)lf_player_motor_get_mode(motor)));
+	return TRUE;
+}
+
+static gboolean
+host_player_water_depth(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfPlayerMotor *motor;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.player.water_depth", n_args, 0, 0, error))
+		return FALSE;
+	motor = require_motor(user_data, "lf.player.water_depth", error);
+	if (motor == NULL)
+		return FALSE;
+	lf_script_return_string(return_value,
+	                        lf_enum_to_nick(LF_TYPE_WATER_DEPTH,
+	                                        (gint)lf_player_motor_get_water_depth(motor)));
+	return TRUE;
+}
+
+/* the session's movement rules */
+static LfMovement *
+require_movement(
+	gpointer      user_data,
+	const gchar  *name,
+	GError      **error
+){
+	LfSession *session;
+	LfMovement *movement;
+
+	session = require_session(user_data, name, error);
+	if (session == NULL)
+		return NULL;
+	movement = lf_session_get_movement(session);
+	if (movement == NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "%s: the session has no movement rules",
+		            name);
+	return movement;
+}
+
+static gboolean
+host_player_breath(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfMovement *movement;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.player.breath", n_args, 0, 0, error))
+		return FALSE;
+	movement = require_movement(user_data, "lf.player.breath", error);
+	if (movement == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, lf_movement_get_breath(movement));
+	return TRUE;
+}
+
+static gboolean
+host_player_max_breath(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfMovement *movement;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.player.max_breath", n_args, 0, 0, error))
+		return FALSE;
+	movement = require_movement(user_data, "lf.player.max_breath", error);
+	if (movement == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, lf_movement_get_max_breath(movement));
+	return TRUE;
+}
+
+static gboolean
+host_player_slipping(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfPlayerMotor *motor;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.player.slipping", n_args, 0, 0, error))
+		return FALSE;
+	motor = require_motor(user_data, "lf.player.slipping", error);
+	if (motor == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_player_motor_is_slipping(motor));
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_player_functions[] = {
 	{ "lf_player_x", host_player_x },
 	{ "lf_player_y", host_player_y },
@@ -1130,5 +1270,11 @@ const LfHostFunction lf_script_api_player_functions[] = {
 	{ "lf_player_health", host_player_health },
 	{ "lf_player_max_health", host_player_max_health },
 	{ "lf_player_dead", host_player_dead },
+	/* M7 contract: movement lane */
+	{ "lf_player_mode", host_player_mode },
+	{ "lf_player_water_depth", host_player_water_depth },
+	{ "lf_player_breath", host_player_breath },
+	{ "lf_player_max_breath", host_player_max_breath },
+	{ "lf_player_slipping", host_player_slipping },
 	{ NULL, NULL }
 };

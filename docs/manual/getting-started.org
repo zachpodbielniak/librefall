@@ -1,0 +1,23 @@
+#+title: Getting started
+#+description: Installing the Daggerfall data, building librefall and starting the first game
+#+authors: Zach Podbielniak
+#+categories: librefall manual
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* What you need
+
+U7.5: the free Daggerfall download (Steam, GOG or the Bethesda archive) and where librefall looks for it ([[file:../installation/discovery.org][installation/discovery.org]]); the Fedora packages ([[file:../building.org][building.org]]); a General MIDI SoundFont for music.
+
+* Building
+
+U7.5: =make=, where the binary is, running from the build tree.
+
+* The first start
+
+U7.5: the intro cinematics, the title menu, a new character (the questionnaire or the class list), the quick start (=--new-game --quick-start=).
+
+* Privateer's Hold
+
+U7.5: the opening dungeon and how to leave it; =start.in-dungeon= and =--start-cell=.

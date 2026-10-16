@@ -76,6 +76,10 @@ Two GObject signals report the loaded set, so =LfWorld= keeps one collision chun
 
 The season is read when the pixel loads; already loaded pixels keep theirs until they reload.
 
+** Threaded streaming (M7 contract)
+
+=lf_overworld_set_threaded(overworld, TRUE)= moves steps 1 and 4's layout off the main thread: two =GThreadPool= workers sample the pending pixels nearest first (at most six ahead) and lay out their nature; =lf_overworld_update()= builds the scenes of the pixels whose samples are ready, up to the load budget, and leaves the others queued.  The sampling path is pure (=LfMapsFile= decodes its regions under a lock, =LfBlocksFile= its blocks), so the pixels and their content are those of synchronous streaming; only the frame a pixel appears in can differ.  A pixel dropped from the queue while it is sampled is freed when its worker finishes (reference counted); a season change between the sample and the build lays the nature out again.  The windowed game turns it on (=lf-game-m7.c=); headless runs keep the synchronous default so play scripts stay deterministic; =lf_overworld_load_pending()= never waits for a worker.
+
 * Floating origin and scene placement
 
 The terrain lives at absolute coordinates (chunk =(x, y)= covers =[x * 819.2, (x + 1) * 819.2]= east and =[y * 819.2, (y + 1) * 819.2]= south) and =LrgTerrain='s own origin is set to =lf_streaming_plan_get_absolute_origin()=, so a rebase only changes a model matrix.

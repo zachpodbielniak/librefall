@@ -24,10 +24,6 @@
 #include "fixtures/lf-test-writer.h"
 
 /* the lane's headers are not in the umbrella header yet */
-#define LIBREFALL_INSIDE
-#include "magic/special/lf-special-private.h"
-#include "ui/windows/daedra/lf-ui-daedra-window.h"
-#undef LIBREFALL_INSIDE
 #include "magic/effects/lf-effects-c-private.h"
 #include "magic/effects/lf-effects-special-private.h"
 
@@ -940,8 +936,10 @@ test_special_save(void)
 	fx_init(&fx);
 	dir = g_build_filename(g_get_user_data_dir(), "special-saves", NULL);
 	g_object_set(fx.world.config, "saves-dir", dir, NULL);
-	lf_special_attach(fx.session);
-	g_assert_true(lf_special_is_attached(fx.session));
+	/* the session owns both since the M7 contract */
+	g_assert_true(lf_session_get_curses(fx.session) == lf_curses_get_for_session(fx.session));
+	g_assert_true(lf_session_get_daedra_summoning(fx.session) ==
+	              lf_daedra_summoning_get_for_session(fx.session));
 	options = lf_new_game_options_new_from_config(fx.world.config);
 	saves = lf_session_get_save_game(fx.session);
 	lf_save_game_set_directory(saves, dir);

@@ -70,9 +70,10 @@ The view owns an =LrgWeatherManager= (day/night off) with four registered weathe
 
 - =lf_weather_view_sync(view, weather, space)=: rain and thunder rain, snow snows, fog veils; nothing else and nothing inside (=PlayerWeather= switches its particles off indoors).  Doors switch at once, a change outside fades over =LF_WEATHER_VIEW_TRANSITION= (3 s) through the manager.
 - =lf_weather_view_update(view, delta)=: steps the manager (intensities, wind, lightning) and up to =LF_WEATHER_VIEW_MAX_PARTICLES= (600) normalized screen particles scaled by the effect's intensity: rain falls 1.6 screens a second, snow 0.12 with a sway, both drift with the wind and wrap.  GPU-free.
-- =lf_weather_view_draw(view, w, h)=: after the world, before the UI: the fog veil (up to 45 % of the fog colour), rain streaks or snow flakes in the effects' colours, the lightning flash.
+- =lf_weather_view_draw_world(view, eye)= (M7 contract): inside the 3D pass after the lit world and the water: libregnum's world-space rain streaks and snow flakes in a 14 m box around the eye (=lrg_weather_manager_render_world()=; the effects are switched to =LRG_WEATHER_SPACE_WORLD=).
+- =lf_weather_view_draw(view, w, h)=: after the world, before the UI: libregnum's overlay pass (=lrg_weather_manager_render_overlay()=): the lightning flash and a light fog veil (25 %); the distance fog itself is =LfLighting='s (Daggerfall Unity's fog settings, [[file:lighting.org][lighting.org]]).
 
-libregnum's =lrg_rain_render()=, =lrg_snow_render()= and =lrg_fog_render()= are stubs today, so the drawing is librefall's from the effects' parameters.  When libregnum's effects render themselves (an upstream unit with its own tests and docs), the view should call =lrg_weather_manager_render()= instead.
+The particle count of =lf_weather_view_update()= stays as a GPU-free measure for the tests; the drawing is libregnum's since the M7 contract (libregnum =feat/weather-render=).
 
 * Saves
 

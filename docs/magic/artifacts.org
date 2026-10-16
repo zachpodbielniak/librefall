@@ -59,7 +59,7 @@ Classic Daggerfall and Daggerfall Unity never put artifacts into random loot or 
 
 * The Oghma Infinium
 
-Using the book runs its payload (U5.2c): the book is used up and the player is marked (object data "lf-oghma-level-up").  =lf_artifacts_take_oghma_level_up()= turns the mark into =LF_ARTIFACT_OGHMA_BONUS_POOL= (30) pending attribute points of the session's =LfProgression= without a new level (DFU's =OghmaLevelUp= level-up mode of the character sheet), clearing the mark.  =lf_special_attach()= calls it after every tick, so the points are pending by the time the character sheet opens.  The progression has no "add points" call yet: the points go in through its own save state (read, raise =bonus-points=, restore), which keeps its validation; the lane request asks for =lf_progression_add_bonus_points()=.
+Using the book runs its payload (U5.2c): the book is used up and the player is marked (object data "lf-oghma-level-up").  =lf_artifacts_take_oghma_level_up()= turns the mark into =LF_ARTIFACT_OGHMA_BONUS_POOL= (30) pending attribute points of the session's =LfProgression= without a new level (DFU's =OghmaLevelUp= level-up mode of the character sheet), clearing the mark.  The session calls it every tick, so the points are pending by the time the character sheet opens; they go in through =lf_progression_add_bonus_points()= (M7 contract), capped as a saved pool is.
 
 * Tests
 

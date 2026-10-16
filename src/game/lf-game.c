@@ -40,10 +40,6 @@
 #define LF_GAME_FAR_CLIP   (2000.0f)
 #define LF_GAME_NEAR_CLIP  (0.05f)
 
-/* first-person head bob: amplitude (engine units) and steps per unit */
-#define LF_GAME_BOB_AMPLITUDE  (0.035f)
-#define LF_GAME_BOB_FREQUENCY  (1.4f)
-
 G_DEFINE_FINAL_TYPE(LfGame, lf_game, G_TYPE_OBJECT)
 G_DEFINE_FINAL_TYPE(LfGameWindow, lf_game_window, LRG_TYPE_GAME_3D_TEMPLATE)
 G_DEFINE_FINAL_TYPE(LfLoadingState, lf_loading_state, LRG_TYPE_GAME_STATE)
@@ -616,8 +612,8 @@ lf_game_upload_space(
  * sync_rig:
  * The rig follows the session: look from the session (transitions and
  * scripts turn the player there), body at the motor's feet, eye at the
- * motor's height (crouching), with a small first-person head bob while
- * walking on the ground.
+ * motor's height (crouching), with the first-person head bob of the
+ * movement lane (LfHeadBobber, lf_game_head_bob_m7()).
  */
 static void
 sync_rig(
@@ -626,11 +622,9 @@ sync_rig(
 ){
 	LfPlayerMotor *motor;
 	gfloat feet[3];
-	gfloat velocity[3];
 	gfloat yaw;
 	gfloat pitch;
 	gfloat eye;
-	gboolean bob;
 
 	motor = lf_session_get_player_motor(game->session);
 	lf_session_get_player_look(game->session, &yaw, &pitch);
@@ -642,21 +636,7 @@ sync_rig(
 	lf_camera_rig_set_player_position(game->rig, feet);
 
 	eye = lf_player_motor_get_height(motor) - LF_PLAYER_MOTOR_EYE_OFFSET;
-	g_object_get(game->config, "controls-head-bobbing", &bob, NULL);
-	lf_player_motor_get_velocity(motor, velocity);
-	if (bob && lf_player_motor_is_grounded(motor) &&
-	    lf_camera_rig_get_mode(game->rig) == LF_CAMERA_MODE_FIRST_PERSON) {
-		gfloat speed;
-
-		speed = sqrtf(velocity[0] * velocity[0] + velocity[2] * velocity[2]);
-		if (speed > 0.1f) {
-			game->bob_phase += (gfloat)delta * speed * LF_GAME_BOB_FREQUENCY;
-			game->bob_phase = fmodf(game->bob_phase, (gfloat)(2.0 * G_PI));
-		} else {
-			game->bob_phase = 0.0f;
-		}
-		eye += sinf(game->bob_phase * 2.0f) * LF_GAME_BOB_AMPLITUDE;
-	}
+	eye += lf_game_head_bob_m7(game, delta);
 	lf_camera_rig_set_eye_height(game->rig, eye);
 }
 
@@ -690,6 +670,9 @@ on_space_changed(
 	(void)world;
 	game = LF_GAME(user_data);
 	game->transition_pending = TRUE;
+	/* a new space starts the head bob at rest */
+	if (game->bobber != NULL)
+		lf_head_bobber_reset(game->bobber);
 
 	if (game->ui != NULL) {
 		g_autoptr(LfHookEvent) args = NULL;
@@ -833,6 +816,9 @@ update_session(
 	/* a built-in window (inventory, pause, save/load, death) holds the
 	 * simulation, as classic Daggerfall pauses behind its windows */
 	game->paused = game->ui != NULL && lf_ui_windows_any_open(game->ui);
+	/* M7: a cinematic holds the simulation while it plays */
+	if (lf_game_present_m7(game, delta))
+		game->paused = TRUE;
 	if (!game->paused)
 		lf_session_step(game->session, delta);
 	present_m3(game, delta);
@@ -933,6 +919,8 @@ lf_world_state_draw(LrgGameState *state)
 			                   lf_session_get_assets(self->game->session), eye);
 		lf_perf_end(LF_PERF_ACTORS);
 		lf_lighting_end_draw(lf_session_get_lighting(self->game->session));
+		/* M7 contract: water surfaces, rain and snow (translucent, last) */
+		lf_game_draw_world_m7(self->game, eye);
 	}
 	lf_scene_draw(self->game->scene, eye);
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
@@ -1147,8 +1135,10 @@ lf_game_window_post_startup(LrgGameTemplate *template)
 		setup_m3(self->game);
 	if (self->game->session != NULL)
 		setup_m4(self->game);
-	if (self->game->session != NULL)
+	if (self->game->session != NULL) {
 		setup_lanes(self->game);
+		lf_game_setup_m7(self->game);
+	}
 
 	/* the front end's menus want the pointer */
 	set_capture(self, !lf_game_front_end_active(self->game));
@@ -1174,6 +1164,7 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 		if (overworld != NULL)
 			lf_overworld_release_gpu(overworld);
 		g_clear_object(&self->game->shown);
+		lf_game_shutdown_m7(self->game);
 		shutdown_lanes(self->game);
 		shutdown_m3(self->game);
 		shutdown_m4(self->game);
@@ -1601,7 +1592,17 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	}
 
 	lf_perf_begin(LF_PERF_UI);
-	/* M8 lane: rain, snow, fog and lightning over the world, under the HUD */
+	/* M7: a cinematic covers everything; else the underwater tint and a
+	 * Daedra's animation under the weapon and the frames */
+	if (lf_game_draw_ui_m7(self->game, width, height)) {
+		emit_draw_hud(self->game, width, height, FALSE);
+		lf_perf_end(LF_PERF_UI);
+		if (self->game->screenshot_path != NULL)
+			take_screenshot(self->game);
+		return;
+	}
+	/* M8 lane: the lightning flash and the fog veil (rain and snow are in
+	 * the 3D pass since the M7 contract) */
 	if (self->game->weather_view != NULL)
 		lf_weather_view_draw(self->game->weather_view, width, height);
 
@@ -1657,9 +1658,6 @@ lf_game_window_class_init(LfGameWindowClass *klass)
 	template_class->on_focus_lost = lf_game_window_on_focus_lost;
 	t3d_class->draw_world = lf_game_window_draw_world;
 	t3d_class->draw_ui = lf_game_window_draw_ui;
-	/* the world draws in the states (LfWorldState); the template's
-	 * default reference grid must not draw over it */
-	t3d_class->draw_world = NULL;
 	t3d_class->on_mouse_look = lf_game_window_on_mouse_look;
 }
 
@@ -1698,6 +1696,9 @@ lf_game_dispose(GObject *object)
 	g_clear_object(&self->addons);
 	g_clear_object(&self->ui_events);
 	g_clear_object(&self->weather_view);
+	g_clear_object(&self->cinematic);
+	g_clear_object(&self->water);
+	g_clear_object(&self->bobber);
 	g_clear_weak_pointer(&self->mods);
 	if (self->recoil_player != NULL)
 		g_clear_signal_handler(&self->recoil_id, self->recoil_player);
@@ -1746,6 +1747,7 @@ lf_game_class_init(LfGameClass *klass)
 static void
 lf_game_init(LfGame *self)
 {
+	self->bobber = lf_head_bobber_new();
 	self->window = NULL;
 	self->features = NULL;
 	self->overworld = NULL;
@@ -1918,8 +1920,11 @@ lf_game_run(
 	GError **error
 ){
 	g_autofree gchar *title = NULL;
+	g_autofree gchar *perf_log = NULL;
 	gint width;
 	gint height;
+	gboolean vsync;
+	gint target_fps;
 	gchar *argv[2];
 	gint status;
 
@@ -1933,10 +1938,21 @@ lf_game_run(
 	g_object_get(self->config,
 	             "video-width", &width,
 	             "video-height", &height,
+	             "video-vsync", &vsync,
+	             "video-target-fps", &target_fps,
+	             "debug-perf-log", &perf_log,
 	             NULL);
 	title = g_strdup_printf("librefall - %s", self->title);
 	lrg_game_template_set_title(LRG_GAME_TEMPLATE(self->window), title);
 	lrg_game_template_set_window_size(LRG_GAME_TEMPLATE(self->window), width, height);
+	/* video.vsync and video.target-fps (perf lane): the host reads them
+	 * when it opens the window; the template's target-fps runs 1 .. 240,
+	 * so "uncapped" (0) and anything above become its highest rate */
+	if (target_fps <= 0 || target_fps > 240)
+		target_fps = 240;
+	g_object_set(self->window, "vsync", vsync, "target-fps", target_fps, NULL);
+	/* debug.perf-log / --perf-log before the first frame mark */
+	lf_perf_set_log(perf_log);
 
 	/* librefall parsed its own command line already */
 	argv[0] = (gchar *)"librefall";

@@ -52,6 +52,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_QUEST_PROMPT:
 	case LF_HOOK_QUEST_REQUEST:
 	case LF_HOOK_NPC_CLICKED:
+	case LF_HOOK_ENEMY_SOUND:
+	case LF_HOOK_QUEST_VIDEO:
 		return LF_HOOK_REDUCTION_CONSUMABLE;
 
 	case LF_HOOK_ASSET_TEXTURE:
@@ -131,6 +133,11 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_CRIME_COMMITTED:
 	case LF_HOOK_ARRESTED:
 	case LF_HOOK_SENTENCED:
+	case LF_HOOK_CURSE_CHANGED:
+	case LF_HOOK_DAEDRA_SUMMONED:
+	case LF_HOOK_ENEMY_PACIFIED:
+	case LF_HOOK_ENEMY_PATH:
+	case LF_HOOK_GAME_COMPLETED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

@@ -1,0 +1,49 @@
+#+title: The main quest
+#+description: LfMainQuest: the story quests, what Daggerfall Unity hard-codes for them, the endings and the end of the game
+#+authors: Zach Podbielniak
+#+categories: librefall quests m7
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The quest machine runs the main quest from the user's QBN/QRC files like any quest ([[file:vm.org][vm.org]]).  =LfMainQuest= (=src/quest/special/lf-main-quest.{h,c}=, owned by the session, save section ="mainquest"=) carries what the files do not say: Daggerfall Unity's hard-coded rules for the story and the endings.  The M7 contract implemented the object, the endings' table, the completion and its hook, "play video"; U7.1 (=m7-mainquest=) implements the rest.
+
+* The story's rules
+
+| Rule | Daggerfall Unity | librefall | Status |
+|------+------------------+-----------+--------|
+| Story quests start with =S0000= | =QuestMachine.ClearState(keepStoryQuests)= | =lf_main_quest_is_story_quest()= | real |
+| =S0000999=, =S0000977=, =_BRISIEN= never end early | =QuestMachine.IsProtectedQuest= | =lf_main_quest_is_protected_quest()= | real; the machine's use: U7.1 |
+| Main story dungeons keep their textures | =DaggerfallDungeon.IsMainStoryDungeon= | =lf_main_quest_is_story_dungeon()= (=data/tables/main-quest.yaml=) | U7.1 |
+| The Mantellan Crux's place id 50000 | =Place.cs= | =LF_MAIN_QUEST_MANTELLAN_CRUX_SITE= | U7.1 (the quest world's site binding) |
+| The Daggerfall treasure room is a special area | =PlayerEnterExit= | =lf_main_quest_is_special_area()= | U7.1 |
+| Static people with show-text actions are not talked to (the castle guard, Sheogorath, the Benefactor) | =PlayerActivate.ActivateStaticNPC= | the activation and the people (U7.1) | U7.1 |
+| The Totem (280) and the Mantella (282) | =ItemEnums.QuestItems= | =LF_MAIN_QUEST_ITEM_TOTEM=, =LF_MAIN_QUEST_ITEM_MANTELLA= | U7.1 (quest items, their pictures and their uses) |
+| "play video N" | =PlayVideo.cs= (=EndOnAnyKey= false) | =lf_main_quest_play_video()= → [[file:../media/cinematics.org][cinematics]] | real |
+| "play song NAME" | =PlaySong.cs= | =lf_main_quest_play_song()= | U7.1 |
+
+* Endings
+
+The final quest gives the Mantella to one of seven receivers; each ending sets one global quest variable (Daggerfall Unity =Quests-GlobalVars.txt=) and plays its ending cinematic, which the quest file names.
+
+| =LfEnding= | Global variable | Receiver |
+|------------+-----------------+----------|
+| =daggerfall= | 11 | Gothryd (Daggerfall) |
+| =king-of-worms= | 12 | the King of Worms |
+| =orsinium= | 13 | Gortwog (Orsinium) |
+| =sentinel= | 14 | Akorithi (Sentinel) |
+| =underking= | 16 | the Underking |
+| =wayrest= | 17 | Eadwyre (Wayrest) |
+| =blades= | 18 | Brisienna (the Blades) |
+
+When the ending's cinematic finishes, U7.1 calls =lf_main_quest_complete(ending)=: =game-completed= fires (=ending=, =global=, =after=), =LfMainQuest::completed= follows, and =quests.after-ending= decides: =continue= (Daggerfall Unity), =credits= (the credits window, =LF_UI_WINDOW_KIND_CREDITS=, then play on) or =title= (back to the title menu).
+
+* Scripts
+
+=lf.mainquest.ending()=, =completed()=, =complete(ending)=, =global(ending)=, =story(name)=, =protected(name)=, =play_video(n)= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  =lf-dump mainquest ARENA2= lists the story quests and the endings.
+
+* Tests
+
+=tests/test-m7-contract.c= (=/session/main-quest=); U7.1 adds =tests/test-main-quest.c= with the fixture's story pack (=lf_tm7_write_story_pack()=) and =tests/arena2/test-arena2-main-quest.c=.

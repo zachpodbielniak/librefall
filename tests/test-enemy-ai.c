@@ -19,11 +19,6 @@
 #include <math.h>
 #include <string.h>
 
-/* the lane's headers are not in the umbrella header yet */
-#define LIBREFALL_INSIDE
-#include "entity/lf-nav-grid.h"
-#undef LIBREFALL_INSIDE
-
 /* DFU MobileTypes of the built-in table */
 #define ID_RAT          (0)
 #define ID_IMP          (1)

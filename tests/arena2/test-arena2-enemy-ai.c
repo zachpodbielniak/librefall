@@ -24,11 +24,6 @@
 #include <math.h>
 #include <string.h>
 
-/* the lane's headers are not in the umbrella header yet */
-#define LIBREFALL_INSIDE
-#include "entity/lf-nav-grid.h"
-#undef LIBREFALL_INSIDE
-
 /* seconds one dungeon's walk grid may take to bake (release build;
  * debug and sanitizer builds get four times as long) */
 #define BAKE_BUDGET (3.0)
@@ -606,14 +601,17 @@ main(
 	g_autoptr(LfInstallLocator) locator = NULL;
 	g_autoptr(LfInstall) install = NULL;
 
-	g_test_init(&argc, &argv, NULL);
-
+	/* the install is found with the user's directories, then the tests
+	 * run with isolated ones: saves, addons and caches never reach the
+	 * user's (M7 contract) */
 	locator = lf_install_locator_new();
 	install = lf_install_locator_resolve(locator, NULL);
 	if (install != NULL)
 		arena2 = g_strdup(lf_install_get_arena2_path(install));
 	else
 		g_printerr("# no Daggerfall data found; every test is skipped\n");
+
+	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	g_test_add_func("/arena2/enemy-ai/grid/privateers-hold", test_privateers_hold_grid);
 	g_test_add_func("/arena2/enemy-ai/grid/large-dungeons", test_large_dungeons);

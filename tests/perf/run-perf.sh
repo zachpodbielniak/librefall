@@ -55,6 +55,7 @@ main () {
 	local scene
 	local script
 	local saves
+	local iso
 	local status
 
 	while [[ $# -gt 0 ]]
@@ -104,10 +105,14 @@ main () {
 	script="${out}/${scene}.lua"
 	cat "${SELF_DIR}/${scene}.steps.lua" "${SELF_DIR}/driver.lua" > "${script}" || exit 1
 	saves="$(mktemp -d)" || exit 1
+	# the user's XDG directories stay untouched (saves, addons, caches)
+	iso="$(mktemp -d)" || exit 1
 	rm -f "${out}/${scene}.perf"
 
 	(
 		cd "${out}/${scene}" || exit 1
+		XDG_DATA_HOME="${iso}/data" XDG_CONFIG_HOME="${iso}/config" \
+		XDG_CACHE_HOME="${iso}/cache" XDG_STATE_HOME="${iso}/state" \
 		LIBREFALL_PERF_LOG="${out}/${scene}.perf" \
 		LIBREFALL_PERF_INTERVAL="${LIBREFALL_PERF_INTERVAL:-200}" \
 		"${ROOT}/tests/window/run-display.sh" "${display}" timeout "${timeout_s}" \
@@ -116,7 +121,7 @@ main () {
 			--script "${script}"
 	) > "${out}/${scene}.log" 2>&1
 	status=$?
-	rm -rf "${saves}"
+	rm -rf "${saves}" "${iso}"
 
 	grep -E 'PERF (scene|timeout|act error)' "${out}/${scene}.log"
 	echo "run-perf.sh: ${scene} exited ${status}; ${out}/${scene}.perf"

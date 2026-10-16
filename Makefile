@@ -68,7 +68,7 @@ GEN_TABLES_H := $(OUTDIR)/gen/lf-tables-data.h
 # Top-level targets
 # =============================================================================
 
-.PHONY: all deps lib bin tools tests test test-arena2 test-play test-window gir check-deps help regen
+.PHONY: all deps lib bin tools tests test test-arena2 test-play test-certify test-window gir check-deps help regen
 
 all: check-deps deps
 	@$(MAKE) --no-print-directory lib bin tools
@@ -117,16 +117,35 @@ tests: lib $(BIN) $(TEST_BINS)
 
 test: tests
 
+# The opt-in real-data targets never touch the user's directories: the
+# XDG data, config, cache and state directories point into a temporary
+# directory for the whole run (saves.dir defaults below XDG_DATA_HOME,
+# addon variables below XDG_CONFIG_HOME, compiled mods below
+# XDG_CACHE_HOME), which is removed afterwards.  The install locator
+# finds Steam, Flatpak Steam, GOG and Wine installs from $HOME, which
+# stays.  ISOLATE opens such a directory in a recipe, UNISOLATE removes
+# it.
+ISOLATE = iso=$$(mktemp -d) && \
+	export XDG_DATA_HOME="$$iso/data" XDG_CONFIG_HOME="$$iso/config" \
+	       XDG_CACHE_HOME="$$iso/cache" XDG_STATE_HOME="$$iso/state" && \
+	mkdir -p "$$XDG_DATA_HOME" "$$XDG_CONFIG_HOME" "$$XDG_CACHE_HOME" "$$XDG_STATE_HOME"
+UNISOLATE = rm -rf "$$iso"
+
 # Opt-in: exercises readers, builders and importers against a real
 # ARENA2 directory.  Uses LIBREFALL_ARENA2 when set, otherwise the
 # autodetected install.  Every tests/arena2/test-arena2-*.c is one
 # binary (the $(OUTDIR)/tests/arena2/% rule builds them); all run, and
-# the first failure fails the target.
+# the first failure fails the target.  Isolated as above.
 ARENA2_TEST_SRCS := $(sort $(wildcard tests/arena2/test-arena2-*.c))
 ARENA2_TEST_BINS := $(patsubst tests/arena2/%.c,$(OUTDIR)/tests/arena2/%,$(ARENA2_TEST_SRCS))
 
 test-arena2: lib $(ARENA2_TEST_BINS)
-	@for t in $(ARENA2_TEST_BINS); do echo "  ARENA2  $$t"; $$t || exit 1; done
+	@$(ISOLATE); status=0; \
+	for t in $(ARENA2_TEST_BINS); do \
+		echo "  ARENA2  $$t"; \
+		if ! $$t; then status=1; break; fi; \
+	done; \
+	$(UNISOLATE); exit $$status
 
 # Opt-in: scripted play-throughs against real data (LIBREFALL_ARENA2 or
 # the autodetected install).  Each tests/play/*.lua drives a headless
@@ -142,7 +161,7 @@ PLAY_FLAGS ?= --no-window --no-yaml-config --no-c-config --no-mods \
 	--new-game --seed 1 --fixed-dt 0.0166 --frames $(PLAY_FRAMES)
 
 test-play: bin
-	@pass=0; fail=0; failed=""; \
+	@$(ISOLATE); pass=0; fail=0; failed=""; \
 	if [ -z "$(PLAY_SCRIPTS)" ]; then echo "No tests/play/*.lua scripts."; fi; \
 	saves=$$(mktemp -d); \
 	for t in $(PLAY_SCRIPTS); do \
@@ -153,7 +172,7 @@ test-play: bin
 			fail=$$((fail + 1)); failed="$$failed $$t"; \
 		fi; \
 	done; \
-	rm -rf "$$saves"; \
+	rm -rf "$$saves"; $(UNISOLATE); \
 	echo ""; \
 	echo "Play scripts passed: $$pass, failed: $$fail"; \
 	if [ $$fail -ne 0 ]; then echo "Failed:$$failed"; exit 1; fi
@@ -182,7 +201,7 @@ WINDOW_FLAGS ?= --no-yaml-config --no-c-config --no-mods --seed 1
 WINDOW_START ?= --new-game --quick-start
 
 test-window: bin
-	@pass=0; fail=0; failed=""; \
+	@$(ISOLATE); pass=0; fail=0; failed=""; \
 	if [ -z "$(WINDOW_SCRIPTS)" ]; then echo "No tests/window/*.lua scripts."; fi; \
 	saves=$$(mktemp -d); \
 	for t in $(WINDOW_SCRIPTS); do \
@@ -201,9 +220,37 @@ test-window: bin
 			fail=$$((fail + 1)); failed="$$failed $$t"; \
 		fi; \
 	done; \
-	rm -rf "$$saves"; \
+	rm -rf "$$saves"; $(UNISOLATE); \
 	echo ""; \
 	echo "Window scripts passed: $$pass, failed: $$fail (screenshots in $(WINDOW_SHOTS))"; \
+	if [ $$fail -ne 0 ]; then echo "Failed:$$failed"; exit 1; fi
+
+# Opt-in: the certification scripts (M7, docs/testing/certification.org).
+# Each tests/certify/*.lua plays a whole stretch of the game headless on
+# the user's data: the opening, each guild's first quest, the main quest
+# and every ending, driving the player through lf.test's quest helpers.
+# Same isolation and flags as test-play with a longer frame budget;
+# CERTIFY_SCRIPTS selects a subset.
+CERTIFY_SCRIPTS ?= $(sort $(wildcard tests/certify/*.lua))
+CERTIFY_FRAMES ?= 2000000
+CERTIFY_FLAGS ?= --no-window --no-yaml-config --no-c-config --no-mods \
+	--new-game --seed 1 --fixed-dt 0.0166 --frames $(CERTIFY_FRAMES)
+
+test-certify: bin
+	@$(ISOLATE); pass=0; fail=0; failed=""; \
+	if [ -z "$(CERTIFY_SCRIPTS)" ]; then echo "No tests/certify/*.lua scripts."; fi; \
+	saves=$$(mktemp -d); \
+	for t in $(CERTIFY_SCRIPTS); do \
+		echo "  CERTIFY $$t"; \
+		if $(BIN) $(CERTIFY_FLAGS) --saves-dir $$saves --script $$t; then \
+			pass=$$((pass + 1)); \
+		else \
+			fail=$$((fail + 1)); failed="$$failed $$t"; \
+		fi; \
+	done; \
+	rm -rf "$$saves"; $(UNISOLATE); \
+	echo ""; \
+	echo "Certification scripts passed: $$pass, failed: $$fail"; \
 	if [ $$fail -ne 0 ]; then echo "Failed:$$failed"; exit 1; fi
 
 # Regenerate files derived from the LfConfig schema.  test-config fails
@@ -224,6 +271,7 @@ help:
 	@echo "  tests        build and run the hermetic GTest suite"
 	@echo "  test-arena2  run reader tests against real Daggerfall data"
 	@echo "  test-play    run tests/play/*.lua headless against real data"
+	@echo "  test-certify run tests/certify/*.lua: opening, guilds, main quest, endings"
 	@echo "  test-window  run tests/window/*.lua in a window, keep screenshots"
 	@echo "               (WINDOW_DISPLAY=auto|host|headless|xvfb, WINDOW_TIMEOUT=180)"
 	@echo "  gir          $(GIR_FILE) and $(TYPELIB_FILE)"

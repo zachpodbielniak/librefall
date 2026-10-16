@@ -1058,6 +1058,87 @@ lf_session_get_economy(LfSession *self);
 LfCrimeSystem *
 lf_session_get_crime(LfSession *self);
 
+/* --- M7 contract: the lanes and the main quest --- */
+
+/**
+ * lf_session_get_movement:
+ * @self: an #LfSession
+ *
+ * Breath, drowning, the motor's live skills, climbing and swimming
+ * tallies and fatigue, water sounds (movement lane, owned since the M7
+ * contract); saved as section "movement" (%LF_MOVEMENT_SAVE_SECTION).
+ *
+ * Returns: (transfer none) (nullable): the movement rules
+ */
+LfMovement *
+lf_session_get_movement(LfSession *self);
+
+/**
+ * lf_session_get_curses:
+ * @self: an #LfSession
+ *
+ * Vampirism and lycanthropy (special lane): updated every tick after
+ * the law, reset by a new game, adopted from the player after a load
+ * without its section; saved as section "curses".  Its videos go to the
+ * cinematics, its quests to the quest machine, its transformations and
+ * cures to %LF_HOOK_CURSE_CHANGED.
+ *
+ * Returns: (transfer none) (nullable): the curse keeper
+ */
+LfCurses *
+lf_session_get_curses(LfSession *self);
+
+/**
+ * lf_session_get_daedra_summoning:
+ * @self: an #LfSession
+ *
+ * The Daedra summoning service (special lane): reset by a new game,
+ * saved as section "daedra"; an accepted Daedra quest starts with the
+ * summoner's faction; every summoning emits %LF_HOOK_DAEDRA_SUMMONED.
+ *
+ * Returns: (transfer none) (nullable): the summoning service
+ */
+LfDaedraSummoning *
+lf_session_get_daedra_summoning(LfSession *self);
+
+/**
+ * lf_session_get_cinematics:
+ * @self: an #LfSession
+ *
+ * The in-game cinematics (M7): quests' videos, curses' videos, endings.
+ * Without a presenter every request finishes on the next tick.
+ *
+ * Returns: (transfer none) (nullable): the cinematics queue
+ */
+LfCinematics *
+lf_session_get_cinematics(LfSession *self);
+
+/**
+ * lf_session_get_main_quest:
+ * @self: an #LfSession
+ *
+ * The main quest's companion (M7): endings, completion, story rules;
+ * updated every tick after the quest machine, reset by a new game, saved
+ * as section "mainquest".
+ *
+ * Returns: (transfer none) (nullable): the main quest
+ */
+LfMainQuest *
+lf_session_get_main_quest(LfSession *self);
+
+/**
+ * lf_session_suppress_enemy_spawns:
+ * @self: an #LfSession
+ *
+ * The next space change arrives without enemies: the space's placed
+ * enemies are removed right after they spawn (their %LF_HOOK_ENTITY_SPAWNED
+ * has fired) and wandering monsters keep away for the arrival (the
+ * vampire's wake in a cemetery: DFU PlayerEnterExit without imported
+ * enemies, PreventEnemySpawns).
+ */
+void
+lf_session_suppress_enemy_spawns(LfSession *self);
+
 G_END_DECLS
 
 #endif /* LF_SESSION_H */

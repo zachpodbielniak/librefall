@@ -702,6 +702,10 @@ enemy_from_spawn(
 		return NULL;
 	}
 	lf_entity_set_load_id(LF_ENTITY(enemy), spawn->load_id);
+	/* DFU RDBLayout passes the flat's sound index as the classic spawn
+	 * distance type of fixed and random enemies (M7 contract) */
+	if (lf_enemy_get_ai(enemy) != NULL)
+		lf_enemy_ai_set_spawn_distance_type(lf_enemy_get_ai(enemy), spawn->sound_index);
 	load_sprite(self, enemy);
 	feet[0] = spawn->position[0];
 	feet[1] = spawn->position[1];

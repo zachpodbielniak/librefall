@@ -17,7 +17,6 @@
 
 #include "librefall.h"
 #include "ui/windows/daedra/lf-ui-daedra-window.h"
-#include "magic/special/lf-special-private.h"
 
 #include <string.h>
 

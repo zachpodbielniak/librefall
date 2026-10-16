@@ -10,8 +10,8 @@
  * timer queries, the GPU time of the same stages is measured with
  * timestamp queries read back a few frames later.  Every
  * LIBREFALL_PERF_INTERVAL frames (default 120) one line of averages
- * goes to the file LIBREFALL_PERF_LOG names, or to stderr for "1" or
- * "stderr".  A frame longer than LIBREFALL_PERF_SPIKE_MS (default 50)
+ * goes to the file LIBREFALL_PERF_LOG (or `debug.perf-log`, `--perf-log`)
+ * names, or to stderr for "1", "-" or "stderr".  A frame longer than LIBREFALL_PERF_SPIKE_MS (default 50)
  * also gets a line of its own with its stage times ("perf: spike"), so
  * streaming hitches can be told apart.  LIBREFALL_PERF_UNCAPPED=1 turns
  * the frame cap and vsync off to show the headroom, LIBREFALL_PERF_GPU=0
@@ -59,6 +59,18 @@ typedef enum {
 	LF_PERF_COUNT_CHUNKS,        /* terrain chunks drawn */
 	LF_PERF_N_COUNTERS
 } LfPerfCounter;
+
+/*
+ * lf_perf_set_log:
+ * @target: (nullable): `debug.perf-log`: a file, "-" or "stderr" for
+ *   standard error, NULL for none
+ * The log target when LIBREFALL_PERF_LOG is not set (the environment
+ * wins, so scripts keep working).  Must run before the first
+ * lf_perf_enabled() / frame mark (lf_game_run() calls it); later calls
+ * are ignored.
+ */
+void
+lf_perf_set_log(const gchar *target);
 
 /*
  * lf_perf_enabled:

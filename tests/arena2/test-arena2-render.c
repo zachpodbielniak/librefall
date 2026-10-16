@@ -192,14 +192,17 @@ main(
 	g_autoptr(LfInstallLocator) locator = NULL;
 	g_autoptr(LfInstall) install = NULL;
 
-	g_test_init(&argc, &argv, NULL);
-
+	/* the install is found with the user's directories, then the tests
+	 * run with isolated ones: saves, addons and caches never reach the
+	 * user's (M7 contract) */
 	locator = lf_install_locator_new();
 	install = lf_install_locator_resolve(locator, NULL);
 	if (install != NULL)
 		arena2 = g_strdup(lf_install_get_arena2_path(install));
 	else
 		g_printerr("# no Daggerfall data found; every test is skipped\n");
+
+	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	g_test_add_func("/arena2/render/sky-sets", test_sky_sets);
 	g_test_add_func("/arena2/render/window-glass", test_window_glass);

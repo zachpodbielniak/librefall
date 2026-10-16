@@ -60,6 +60,10 @@ struct _LfCameraRig {
 	gfloat            recoil_scale;       /* degrees at full timer */
 	gfloat            recoil_axis[2];     /* unit: pitch, yaw share */
 	guint32           recoil_seed;        /* sway axis sequence */
+
+	/* M7 contract (movement lane): the head bob's view offset */
+	gfloat            bob_side;           /* along the view's right */
+	gfloat            bob_nod[2];         /* pitch, yaw degrees */
 };
 
 G_DEFINE_FINAL_TYPE(LfCameraRig, lf_camera_rig, G_TYPE_OBJECT)
@@ -555,6 +559,14 @@ lf_camera_rig_get_eye(
 	case LF_CAMERA_MODE_FIRST_PERSON:
 	default:
 		pivot(self, eye);
+		/* the head bob sways the first-person eye sideways */
+		if (self->bob_side != 0.0f) {
+			gfloat right[3];
+
+			right_vector(self, right);
+			eye[0] += right[0] * self->bob_side;
+			eye[2] += right[2] * self->bob_side;
+		}
 		return;
 	}
 }
@@ -578,17 +590,22 @@ lf_camera_rig_get_target(
 
 	lf_camera_rig_get_eye(self, eye);
 	forward_full(self, fwd);
-	if (self->mode == LF_CAMERA_MODE_FIRST_PERSON && self->recoil_timer > 0.0f) {
+	if (self->mode == LF_CAMERA_MODE_FIRST_PERSON &&
+	    (self->recoil_timer > 0.0f || self->bob_nod[0] != 0.0f || self->bob_nod[1] != 0.0f)) {
 		gfloat sway;
 		gfloat yaw;
 		gfloat pitch;
 		gfloat cp;
 
-		/* the sway offsets the view only; the look stays the motor's */
-		sway = sinf(self->recoil_timer) * self->recoil_scale *
-		       (self->recoil_timer / self->recoil_timer_start);
-		pitch = CLAMP(self->pitch + sway * self->recoil_axis[0], -PITCH_LIMIT, PITCH_LIMIT);
-		yaw = self->yaw + sway * self->recoil_axis[1];
+		/* the sway and the head bob's nod offset the view only; the
+		 * look stays the motor's */
+		sway = 0.0f;
+		if (self->recoil_timer > 0.0f)
+			sway = sinf(self->recoil_timer) * self->recoil_scale *
+			       (self->recoil_timer / self->recoil_timer_start);
+		pitch = CLAMP(self->pitch + sway * self->recoil_axis[0] + self->bob_nod[0],
+		              -PITCH_LIMIT, PITCH_LIMIT);
+		yaw = self->yaw + sway * self->recoil_axis[1] + self->bob_nod[1];
 		cp = cosf(DEG2RAD(pitch));
 		fwd[0] = sinf(DEG2RAD(yaw)) * cp;
 		fwd[1] = sinf(DEG2RAD(pitch));
@@ -633,6 +650,24 @@ lf_camera_rig_set_eye_height(
 	if (!isfinite(height) || height < 0.0f)
 		return;
 	self->eye_height = height;
+}
+
+/*
+ * lf_camera_rig_set_view_offset:
+ * Non-finite values count as 0.  Only the first-person view uses them.
+ */
+void
+lf_camera_rig_set_view_offset(
+	LfCameraRig *self,
+	gfloat       side,
+	gfloat       pitch,
+	gfloat       yaw
+){
+	g_return_if_fail(LF_IS_CAMERA_RIG(self));
+
+	self->bob_side = isfinite(side) ? side : 0.0f;
+	self->bob_nod[0] = isfinite(pitch) ? pitch : 0.0f;
+	self->bob_nod[1] = isfinite(yaw) ? yaw : 0.0f;
 }
 
 /*

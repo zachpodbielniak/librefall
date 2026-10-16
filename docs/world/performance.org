@@ -25,7 +25,7 @@ On an AMD Radeon 890M (radeonsi, Mesa 26.2) the windowed game ran outdoors at 4-
 
 ** LIBREFALL_PERF_LOG
 
-=src/util/lf-perf.c= (private, =util/lf-perf-private.h=) splits every frame into stages and logs averages.  It is off unless the environment asks for it; off, every call is one branch.
+=src/util/lf-perf.c= (private, =util/lf-perf-private.h=) splits every frame into stages and logs averages.  It is off unless the environment asks for it, or =--perf-log FILE= / =debug.perf-log= (M7 contract; =-= for standard error; the environment wins); off, every call is one branch.  =video.vsync= and =video.target-fps= are applied to the window since the M7 contract.
 
 | Variable                   | Meaning                                                                                              |
 |----------------------------+------------------------------------------------------------------------------------------------------|
@@ -119,8 +119,8 @@ Fix: libregnum =physics/lrg-collision-mesh.c= caches each instance's world box a
 
 * Remaining bottlenecks
 
-- *Enemy AI line of sight* (=src/entity/lf-enemy-ai.c=, the enemy AI lane): every 62.5 ms "classic update" each enemy without a target checks every other entity (infighting) with a ray; all enemies share the same phase, so in Castle Daggerfall one frame in four costs 25-35 ms and misses vsync (46-53 FPS at 60 Hz).  When a frame is slower than 62.5 ms every frame is a classic update and the cost feeds itself: runs either recover at 95-160 FPS uncapped or stay at 7-8 FPS for a while.  Staggering the classic timer per enemy and bounding the candidates (range before sight, a spatial query) belongs to that lane; see the lane request.
-- *Map pixel sampling on the main thread*: =lf_terrain_sampler_sample()= (heights, tiles, location blend) about 8.5 ms and the nature layout and flats about 4.5 ms per pixel, one pixel a frame.  Crossing a pixel boundary costs 4-5 frames of 25-37 ms.  Sampling on a worker thread (the sampler's readers would need to be made thread-safe) or splitting a pixel's work over frames would remove it.
+- *Enemy AI line of sight* (fixed by the M7 contract): every 62.5 ms "classic update" each enemy without a target checked every other entity (infighting) with a ray, all enemies in the same frame (Castle Daggerfall: one frame in four at 25-35 ms).  The classic timers are now spread by load id over the interval and =get_targets()= casts its sight rays best possible candidate first, stopping when nobody left can win.  To be measured again by U7.4.
+- *Map pixel sampling on the main thread* (fixed by the M7 contract): about 14 ms per pixel (sampling 8.5, nature 4.5).  The window samples on worker threads now ([[file:overworld.org][overworld.org]], "Threaded streaming"); the main thread builds the scenes only.  To be measured again by U7.4.
 - The GPU billboard upload of a streamed tile (3-5 ms in that frame) and its terrain upload (4-9 ms).
 
 * Visual checks

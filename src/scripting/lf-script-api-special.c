@@ -5,9 +5,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * M9 lane special (U9.3, M11 U11.2).  One area module of the lf.* script
- * API, ready to be listed: until the contract adds X(special) to
- * LF_SCRIPT_API_MODULES and "special" to LF_SCRIPT_API_NESTED_AREAS
- * (docs/design/lane-requests/special.org) the table is not registered.
+ * API, registered by the M7 contract (X(special), nested as lf.special).
  * Every function acts on the player of the session the API knows:
  *
  *   curse() -> string               the player's curse nick ("none",
@@ -48,7 +46,6 @@
 
 #include "librefall.h"
 #include "scripting/lf-script-api-private.h"
-#include "magic/special/lf-special-private.h"
 
 /* the session's player's effect manager, or LF_ERROR_UNSUPPORTED */
 static LfEffectManager *

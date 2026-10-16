@@ -620,6 +620,7 @@ struct _LfMapsFile {
 
 	LfBsaFile  *bsa;
 	guint       region_count;
+	GMutex      regions_lock;                    /* guards the lazy regions */
 	LfRegion   *regions[LF_MAPS_REGION_COUNT];   /* decoded on demand */
 	LfPakFile  *climate;
 	LfPakFile  *politic;
@@ -639,6 +640,7 @@ lf_maps_file_finalize(GObject *object)
 	g_clear_object(&self->bsa);
 	g_clear_object(&self->climate);
 	g_clear_object(&self->politic);
+	g_mutex_clear(&self->regions_lock);
 
 	G_OBJECT_CLASS(lf_maps_file_parent_class)->finalize(object);
 }
@@ -652,7 +654,7 @@ lf_maps_file_class_init(LfMapsFileClass *klass)
 static void
 lf_maps_file_init(LfMapsFile *self)
 {
-	(void)self;
+	g_mutex_init(&self->regions_lock);
 }
 
 LfMapsFile *
@@ -981,13 +983,20 @@ lf_maps_file_get_region(
 		return NULL;
 	}
 
+	/* the overworld's streaming worker samples beside the main thread
+	 * (M7 contract): one decode per region, under the lock */
+	g_mutex_lock(&self->regions_lock);
 	if (self->regions[index] == NULL) {
 		region = decode_region(self, index, error);
-		if (region == NULL)
+		if (region == NULL) {
+			g_mutex_unlock(&self->regions_lock);
 			return NULL;
+		}
 		self->regions[index] = region;
 	}
-	return lf_region_ref(self->regions[index]);
+	region = lf_region_ref(self->regions[index]);
+	g_mutex_unlock(&self->regions_lock);
+	return region;
 }
 
 /*

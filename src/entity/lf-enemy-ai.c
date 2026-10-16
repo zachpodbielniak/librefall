@@ -603,12 +603,34 @@ mute_human_sounds(LfEnemyAi *self)
 	return id >= LF_MOBILE_ENEMY_FIRST_CLASS_ID && id != ID_CITY_WATCH;
 }
 
+/* a new event of @point about @self's enemy (load-id as a string,
+ * mobile-id), or NULL when nobody listens */
+static LfHookEvent *
+enemy_event(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	LfHookPoint      point
+){
+	LfHookBus *hooks;
+	LfHookEvent *event;
+	g_autofree gchar *load_id = NULL;
+
+	hooks = manager != NULL ? lf_entity_manager_get_hooks(manager) : NULL;
+	if (hooks == NULL || lf_hook_bus_get_handler_count(hooks, point) == 0)
+		return NULL;
+	event = lf_hook_event_new(point);
+	load_id = g_strdup_printf("%" G_GUINT64_FORMAT, lf_entity_get_load_id(LF_ENTITY(self->enemy)));
+	lf_hook_event_set_string(event, "load-id", load_id);
+	lf_hook_event_set_int(event, "mobile-id", lf_enemy_get_mobile_id(self->enemy));
+	return event;
+}
+
 /*
  * emit_sound:
- * Every enemy sound goes out here: #LfEnemyAi::sound for listeners
- * (the enemy-sound hook of the lane request), then the session's
- * positional sound at @volume, or LfEntityManager::sound without a
- * session (volume 1).
+ * Every enemy sound goes out here: the enemy-sound hook (M7 contract;
+ * a consuming handler mutes or replaces the sound), #LfEnemyAi::sound
+ * for listeners, then the session's positional sound at @volume, or
+ * LfEntityManager::sound without a session (volume 1).
  */
 static void
 emit_sound(
@@ -627,6 +649,21 @@ emit_sound(
 	if (position == NULL) {
 		lf_entity_get_position(LF_ENTITY(self->enemy), where);
 		position = where;
+	}
+	{
+		g_autoptr(LfHookEvent) event = NULL;
+
+		event = enemy_event(self, manager, LF_HOOK_ENEMY_SOUND);
+		if (event != NULL) {
+			lf_hook_event_set_int(event, "clip", clip);
+			lf_hook_event_set_string(event, "kind", kind);
+			lf_hook_event_set_double(event, "volume", (gdouble)volume);
+			lf_hook_event_set_double(event, "x", (gdouble)position[0]);
+			lf_hook_event_set_double(event, "y", (gdouble)position[1]);
+			lf_hook_event_set_double(event, "z", (gdouble)position[2]);
+			if (lf_hook_bus_emit(lf_entity_manager_get_hooks(manager), event))
+				return;
+		}
 	}
 	g_signal_emit(self, signals[SIGNAL_SOUND], 0, kind, clip, volume);
 	session = get_session(self);
@@ -666,15 +703,16 @@ probe_water(
 	const gfloat    *position
 ){
 	LfCollisionWorld *collision;
-	LfCollisionHit hit;
-	gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+	gfloat surface;
 
+	/* water triangles are water rectangles of the collision world, not
+	 * ray targets (movement lane): the surface over the position, if it
+	 * is not too far above */
 	collision = lf_entity_manager_get_collision_world(manager);
-	if (collision == NULL ||
-	    !lf_collision_world_raycast(collision, position, up, WATER_PROBE_RISE, &hit) ||
-	    hit.tag != LF_COLLISION_TAG_WATER)
+	if (collision == NULL || !lf_collision_world_get_water_surface(collision, position, &surface) ||
+	    surface < position[1] || surface - position[1] > WATER_PROBE_RISE)
 		return LF_ENEMY_AI_NO_WATER;
-	return hit.position[1];
+	return surface;
 }
 
 /* whether the player stands in a dungeon or building (DFU IsPlayerInside);
@@ -858,6 +896,46 @@ may_target(
 	return infighting && lf_entity_get_team(other) != team;
 }
 
+/* one GetTargets candidate before its sight ray */
+typedef struct {
+	LfEntity *entity;
+	gfloat    base;       /* +5 for an enemy without a target */
+	gfloat    near;       /* 30 - distance, at least 0 */
+	gboolean  need_sight; /* an enemy that would not be spawned counts only seen */
+	guint     index;      /* DFU's candidate order (ties keep the first) */
+} TargetCandidate;
+
+/* best possible priority first, then DFU's order */
+static gint
+compare_candidates(
+	gconstpointer a,
+	gconstpointer b
+){
+	const TargetCandidate *x;
+	const TargetCandidate *y;
+	gfloat ux;
+	gfloat uy;
+
+	x = (const TargetCandidate *)a;
+	y = (const TargetCandidate *)b;
+	ux = x->base + 10.0f + x->near;
+	uy = y->base + 10.0f + y->near;
+	if (ux != uy)
+		return ux > uy ? -1 : 1;
+	return x->index < y->index ? -1 : (x->index > y->index ? 1 : 0);
+}
+
+/* (priority, order) beats (best, best_index) */
+static gboolean
+beats(
+	gfloat priority,
+	guint  index,
+	gfloat best,
+	guint  best_index
+){
+	return priority > best || (priority == best && index < best_index);
+}
+
 /*
  * get_targets:
  * DFU GetTargets: every candidate (the active space's enemies, then the
@@ -866,6 +944,13 @@ may_target(
  * classic counts only when seen.  The best becomes the target (none
  * when there are no candidates), the second best the secondary target
  * with enhanced combat AI.
+ *
+ * Cheaper than DFU's loop with the same result (M7 contract, perf lane
+ * request 4): the cheap rules (may_target(), the distance part) go
+ * first for every candidate, then sight rays are cast best possible
+ * priority first and stop once no remaining candidate can beat the
+ * places still open (the best, or the second with enhanced combat AI).
+ * Ties keep DFU's candidate order.
  */
 static void
 get_targets(
@@ -873,11 +958,14 @@ get_targets(
 	LfEntityManager *manager,
 	gboolean         enhanced
 ){
+	g_autoptr(GArray) candidates = NULL;
 	LfEntity *best;
 	LfEntity *second;
 	LfPlayer *player;
 	gfloat best_priority;
 	gfloat second_priority;
+	guint best_index;
+	guint second_index;
 	gboolean saw_best;
 	gboolean saw_second;
 	gfloat feet[3];
@@ -891,46 +979,70 @@ get_targets(
 	second = NULL;
 	best_priority = -1.0f;
 	second_priority = -1.0f;
+	best_index = G_MAXUINT;
+	second_index = G_MAXUINT;
 	saw_best = FALSE;
 	saw_second = FALSE;
 
+	/* --- 1. the cheap rules for every candidate --- */
+	candidates = g_array_new(FALSE, FALSE, sizeof(TargetCandidate));
 	player = lf_entity_manager_get_player(manager);
 	count = lf_entity_manager_get_count(manager);
 	for (i = 0; i <= count; i++) {
-		LfEntity *candidate;
+		TargetCandidate c;
 		gfloat other[3];
+
+		c.entity = i < count ? lf_entity_manager_get_entity(manager, i) :
+		           (player != NULL ? LF_ENTITY(player) : NULL);
+		if (c.entity == NULL || !may_target(self, c.entity, infighting))
+			continue;
+		c.base = 0.0f;
+		c.need_sight = FALSE;
+		if (LF_IS_ENEMY(c.entity)) {
+			LfEnemyAi *other_ai;
+
+			other_ai = lf_enemy_get_ai(LF_ENEMY(c.entity));
+			if (other_ai != NULL && !other_ai->would_be_spawned)
+				c.need_sight = TRUE;
+			if (other_ai != NULL && other_ai->target == NULL)
+				c.base = 5.0f;
+		}
+		lf_entity_get_position(c.entity, other);
+		c.near = MAX(30.0f - lf_entity_distance(feet, other), 0.0f);
+		c.index = i;
+		g_array_append_val(candidates, c);
+	}
+	g_array_sort(candidates, compare_candidates);
+
+	/* --- 2. sight rays, best possible first --- */
+	for (i = 0; i < candidates->len; i++) {
+		TargetCandidate *c;
 		gfloat priority;
 		gboolean see;
 
-		candidate = i < count ? lf_entity_manager_get_entity(manager, i) :
-		            (player != NULL ? LF_ENTITY(player) : NULL);
-		if (candidate == NULL || !may_target(self, candidate, infighting))
+		c = &g_array_index(candidates, TargetCandidate, i);
+		/* nobody left can take an open place */
+		if (!beats(c->base + 10.0f + c->near, c->index,
+		           enhanced ? second_priority : best_priority,
+		           enhanced ? second_index : best_index))
+			break;
+		see = lf_enemy_ai_can_see(self, manager, c->entity);
+		if (c->need_sight && !see)
 			continue;
-		see = lf_enemy_ai_can_see(self, manager, candidate);
-		priority = 0.0f;
-		if (LF_IS_ENEMY(candidate)) {
-			LfEnemyAi *other_ai;
-
-			other_ai = lf_enemy_get_ai(LF_ENEMY(candidate));
-			if (other_ai != NULL && !other_ai->would_be_spawned && !see)
-				continue;
-			if (other_ai != NULL && other_ai->target == NULL)
-				priority += 5.0f;
-		}
-		lf_entity_get_position(candidate, other);
-		if (see)
-			priority += 10.0f;
-		priority += MAX(30.0f - lf_entity_distance(feet, other), 0.0f);
-		if (priority > best_priority) {
+		priority = c->base + (see ? 10.0f : 0.0f) + c->near;
+		if (beats(priority, c->index, best_priority, best_index)) {
 			second_priority = best_priority;
+			second_index = best_index;
 			second = best;
 			saw_second = saw_best;
 			best_priority = priority;
-			best = candidate;
+			best_index = c->index;
+			best = c->entity;
 			saw_best = see;
-		} else if (priority > second_priority) {
+		} else if (beats(priority, c->index, second_priority, second_index)) {
 			second_priority = priority;
-			second = candidate;
+			second_index = c->index;
+			second = c->entity;
 			saw_second = see;
 		}
 	}
@@ -1312,9 +1424,39 @@ try_pacify(
 	}
 	chance += lf_player_is_weapon_ready(player) ? -25 : 10;
 	if (lf_random_range(lf_entity_manager_get_random(manager), 0, 200) < chance) {
+		g_autoptr(LfHookEvent) event = NULL;
+		LfSession *session;
+
 		lf_enemy_set_hostile(self->enemy, FALSE);
 		lf_player_tally_skill(player, skill, 3);
 		g_signal_emit(self, signals[SIGNAL_PACIFIED], 0, (gint)skill);
+		/* M7 contract: enemy-pacified and DFU's languagePacified line */
+		event = enemy_event(self, manager, LF_HOOK_ENEMY_PACIFIED);
+		if (event != NULL) {
+			lf_hook_event_set_string(event, "skill", lf_enum_to_nick(LF_TYPE_SKILL, (gint)skill));
+			lf_hook_event_set_int(event, "chance", chance);
+			lf_hook_bus_emit(lf_entity_manager_get_hooks(manager), event);
+		}
+		session = get_session(self);
+		if (session != NULL) {
+			g_autofree gchar *line = NULL;
+			g_autofree gchar *skill_name = NULL;
+			const gchar *who;
+			gchar *c;
+
+			/* the skill's nick as words ("streetwise", "dragonish") */
+			skill_name = g_strdup(lf_enum_to_nick(LF_TYPE_SKILL, (gint)skill));
+			for (c = skill_name; c != NULL && *c != '\0'; c++)
+				if (*c == '-')
+					*c = ' ';
+			if (skill_name != NULL && skill_name[0] != '\0')
+				skill_name[0] = g_ascii_toupper(skill_name[0]);
+			who = lf_entity_get_name(entity);
+			line = g_strdup_printf("%s pacified by %s skill.",
+			                       who != NULL && *who != '\0' ? who : "Enemy",
+			                       skill_name != NULL ? skill_name : "language");
+			lf_session_post_message(session, line);
+		}
 	} else if (skill != LF_SKILL_ETIQUETTE && skill != LF_SKILL_STREETWISE) {
 		lf_player_tally_skill(player, skill, 1);
 	}
@@ -2031,6 +2173,18 @@ plan_path(
 	points = lf_nav_grid_find_path(grid, feet, goal, 0, door_passable, &query, &expanded,
 	                               &n_floats, &error);
 	budget->tokens -= (gfloat)MAX(expanded, 1u);
+	/* M7 contract: enemy-path for debugging overlays and mods */
+	{
+		g_autoptr(LfHookEvent) event = NULL;
+
+		event = enemy_event(self, manager, LF_HOOK_ENEMY_PATH);
+		if (event != NULL) {
+			lf_hook_event_set_int(event, "waypoints", points != NULL ? (gint64)(n_floats / 3) : 0);
+			lf_hook_event_set_int(event, "expanded", (gint64)expanded);
+			lf_hook_event_set_boolean(event, "found", points != NULL);
+			lf_hook_bus_emit(lf_entity_manager_get_hooks(manager), event);
+		}
+	}
 	memcpy(self->path_goal, goal, sizeof(gfloat) * 3);
 	self->replan_timer = PATH_REPLAN;
 	g_array_set_size(self->path, 0);
@@ -3840,45 +3994,6 @@ attract_sounds(
 }
 
 /*
- * adopt_marker:
- * Interim until the entity manager passes it (lane request): the
- * classic spawn distance type of an enemy placed by an RDB marker is
- * the marker's sound index byte (DFU ClassicSpawnDistanceType); the
- * marker is found in the world's scene by the enemy's load id.
- * Script spawns and enemies without a world keep type 0.
- */
-static void
-adopt_marker(
-	LfEnemyAi       *self,
-	LfEntityManager *manager
-){
-	LfWorld *world;
-	LfScene *scene;
-	guint64 load_id;
-	guint count;
-	guint i;
-
-	world = lf_entity_manager_get_world(manager);
-	if (world == NULL || self->spawn_type != 0)
-		return;
-	scene = lf_world_get_scene(world);
-	load_id = lf_entity_get_load_id(LF_ENTITY(self->enemy));
-	if (scene == NULL || load_id == 0)
-		return;
-	count = lf_scene_get_spawn_count(scene);
-	for (i = 0; i < count; i++) {
-		const LfSceneSpawn *spawn;
-
-		spawn = lf_scene_get_spawn(scene, i);
-		if (spawn != NULL && spawn->load_id == load_id &&
-		    (spawn->kind == LF_SPAWN_KIND_FIXED_ENEMY || spawn->kind == LF_SPAWN_KIND_RANDOM_ENEMY)) {
-			lf_enemy_ai_set_spawn_distance_type(self, spawn->sound_index);
-			return;
-		}
-	}
-}
-
-/*
  * dormant_check:
  * librefall's update budget: an enemy without a target or arrows,
  * standing on the ground, unpushed and farther than
@@ -3980,8 +4095,13 @@ lf_enemy_ai_update(
 		self->initialised = TRUE;
 		self->dormant_delta = (gfloat)(lf_entity_get_load_id(entity) % 16u) *
 		                      (LF_ENEMY_AI_DORMANT_INTERVAL / 16.0f);
+		/* M7 contract (perf lane request 4): spread the classic updates
+		 * of a space's enemies over the interval instead of running all
+		 * of them in the same frame (deterministic: the load id, no
+		 * random draw; the first target search still runs at once) */
+		self->classic_timer = (gfloat)(lf_entity_get_load_id(entity) % 16u) *
+		                      (CLASSIC_INTERVAL / 16.0f);
 		self->last_yaw = lf_entity_get_yaw(entity);
-		adopt_marker(self, manager);
 	}
 	delta = dormant_check(self, manager, delta);
 	if (delta <= 0.0f)

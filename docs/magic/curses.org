@@ -83,9 +83,9 @@ Lycanthropes get the shapechange spell and =transformed=.  A curse found without
 
 The keeper's state is the save section "curses": the followed infection's key, its region and whether its dream was requested, the curse already handled, the minute of the last tick, the previous clan and whether a lycanthropy cure quest runs.  A new game, or a load of a save without the section, adopts the player as found (no transformation for an existing curse).  The curses' own state (clan, feeding, kind, transformation) is the effects' save data.
 
-* Interim wiring and lane requests
+* Session wiring
 
-Until the session owns it, =lf_special_attach()= creates the keeper as object data of the session, registers the save section and connects =POST_UPDATE= (=lf_curses_update()=), =NEW_GAME= and =LOAD=.  Everything that belongs to other systems (the game playing the videos and message boxes, melee using the claws, rest and travel asking the rules, the inventory and talk refusals, crime and population, the character sheet's race, head and paper doll, the quest machine's starts and cures, the save import) is listed in [[file:../design/lane-requests/special.org][the lane request]].
+Since the M7 contract the session owns the keeper (=lf_session_get_curses()=; =lf_curses_get_for_session()= is its getter): it is updated every tick after the law, adopts the player on a new game and after a load without its section (=lf_curses_session_reset()=), saves as ="curses"=; its videos are unskippable cinematics ([[file:../media/cinematics.org][media/cinematics.org]]), its TEXT.RSC records message boxes, its quests start through the quest machine (=$CUREVAM=, =$CUREWER=, =P0A01L00= by name, a vampire guild quest of the clan for a =NULL= name), a cure ends the curse's quests, and transformations and cures fire =curse-changed=.  What other systems still have to ask (melee and the claws, rest and travel, the inventory and talk, crime and population, the character sheet, the classic import) is listed in [[file:../design/lane-requests/special.org][the lane request]]'s status (U7.4).
 
 * Script API
 

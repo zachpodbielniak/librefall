@@ -1,0 +1,33 @@
+#+title: In-game cinematics
+#+description: LfCinematics: the queue of quest, curse and ending videos, its hook and how the window and headless runs play it
+#+authors: Zach Podbielniak
+#+categories: librefall media m7
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* What it is
+
+=LfCinematics= (=src/media/lf-cinematics.{h,c}=, M7 contract) is the session's queue of every cinematic that plays during a game: a quest's "play video N" (=ANIM%04d.VID=, Daggerfall Unity =Questing/Actions/PlayVideo.cs=), a curse's dream and the vampire's death (=LfCurses::video-requested=), the main quest's endings and a script's =lf.mainquest.play_video()=.  The launch intro is the front end's own video state ([[file:video.org][video.org]]).
+
+* Requests
+
+=lf_cinematics_request(cinematics, names, reason, skippable, quest)= first emits =quest-video= (consumable; fields =id=, =video=, =videos=, =reason=, =skippable=, =quest=).  A consuming handler skips the request (0 is returned; it still joins the history).  Otherwise the request is queued and =LfCinematics::requested= emitted.  =lf_cinematics_request_video(n)= requests =ANIMnnnn.VID=, never skippable: Daggerfall Unity sets =EndOnAnyKey= false for quest and curse videos.
+
+| Reason (=LfCinematicReason=) | From |
+|------------------------------+------|
+| =quest= | =lf_main_quest_play_video()= (the quest world's =LF_QUEST_MEDIA_VIDEO=) |
+| =curse= | =LfCurses::video-requested= (the session) |
+| =ending= | U7.1's ending detection |
+| =script= | scripts and mods |
+| =intro= | a scripted replay of the intro |
+
+* Playing
+
+- The windowed game is the presenter (=lf_cinematics_set_presenter()= at start-up): while a request is queued it plays the current one over a black screen at the UI scale, the session holds (no ticks), a key skips it only when the request allows; then =lf_cinematics_finish()= and the next one (=src/game/lf-game-m7.c=).  =video-started= and =video-finished= fire per file as for the intro.
+- Headless runs and runs without a window have no presenter: the session's tick (after the quest machine) finishes every queued request in order, not skipped.  The order of events (=quest-video=, =LfCinematics::finished=) is the same either way, so play scripts see what the window would show.
+- =lf_cinematics_get_history()= lists the first file of every finished request (=lf.test.cinematics()=).  A new game and a load clear the queue and the history.
+
+* Tests
+
+=tests/test-m7-contract.c= (=/m7-contract/cinematics=, =/session/main-quest=, =/session/quest-media=): order, the presenter's hold, finishing out of turn, the headless tick, a consuming =quest-video= handler, the quest world's routing.

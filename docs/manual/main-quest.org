@@ -1,0 +1,19 @@
+#+title: The main quest
+#+description: What the main quest asks of the player and how its endings work, without the story's text
+#+authors: Zach Podbielniak
+#+categories: librefall manual
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* How it starts
+
+U7.5 with U7.1: the letter and the first story quest; the main quest needs the classic quest files of the user's data.
+
+* What librefall adds or changes
+
+U7.5: the Totem and the Mantella, the endings (seven, one per receiver of the Mantella), the ending cinematics and =quests.after-ending=.
+
+* Certification
+
+U7.5: that =make test-certify= plays the main quest and every ending headless ([[file:../testing/certification.org][testing/certification.org]]).

@@ -10,7 +10,6 @@ Each feature gets a page describing behaviour, options and hooks used.  The back
 
 - [[file:third-person-body.org][third-person-body]]: the player billboard in third person
 - [[file:hud.org][hud]]: development overlay
-- [[file:movement.org][movement]]: interim wiring of the session's movement rules and the water renderer (movement lane)
 
 =librefall --list-features= prints every registered feature with its configured and default state.
 

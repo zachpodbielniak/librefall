@@ -37,7 +37,6 @@
 #include "magic/special/lf-curses.h"
 #include "magic/effects/lf-effects-c-private.h"
 #include "magic/effects/lf-effects-special-private.h"
-#include "magic/special/lf-special-private.h"
 
 #include <string.h>
 
@@ -1467,7 +1466,15 @@ lf_curses_restore_state(
 	return TRUE;
 }
 
-/* --- the interim session wiring (lf-special-private.h) --- */
+/* --- the session's wiring (M7 contract: the session owns the keeper) --- */
+
+LfCurses *
+lf_curses_get_for_session(LfSession *session)
+{
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+
+	return lf_session_get_curses(session);
+}
 
 void
 lf_curses_session_reset(

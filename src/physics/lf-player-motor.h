@@ -569,8 +569,4 @@ lf_player_motor_restore_state(
 
 G_END_DECLS
 
-#include "physics/lf-head-bobber.h"
-#include "physics/lf-movement.h"
-#include "physics/lf-water-renderer.h"
-
 #endif /* LF_PLAYER_MOTOR_H */

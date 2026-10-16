@@ -66,6 +66,7 @@ static gdouble    opt_fixed_dt = -1.0;
 static gchar     *opt_load = NULL;
 static gboolean   opt_list_saves = FALSE;
 static gchar     *opt_saves_dir = NULL;
+static gchar     *opt_perf_log = NULL;
 static gchar    **opt_set = NULL;
 static gchar     *opt_spells = NULL;
 static gboolean   opt_unlimited_magicka = FALSE;
@@ -161,6 +162,8 @@ static GOptionEntry entries[] = {
 	  "List the save slots of saves.dir and exit", NULL },
 	{ "saves-dir", 0, 0, G_OPTION_ARG_FILENAME, &opt_saves_dir,
 	  "Directory of save games (saves.dir)", "DIR" },
+	{ "perf-log", 0, 0, G_OPTION_ARG_FILENAME, &opt_perf_log,
+	  "Write the frame timing breakdown to FILE, - for stderr (debug.perf-log)", "FILE" },
 	{ "set", 's', 0, G_OPTION_ARG_STRING_ARRAY, &opt_set,
 	  "Override an option, e.g. -s video.fov=75 (repeatable)", "KEY=VALUE" },
 	{ "verbose", 'v', 0, G_OPTION_ARG_NONE, &opt_verbose,
@@ -231,6 +234,7 @@ static const gchar help_description[] =
 	"  librefall --new-game --quest-source qbn+dfu-override --dfu-path ~/games/DaggerfallUnity\n"
 	"  librefall --no-window --new-game --start-quest M0B00Y16 --frames 600\n"
 	"  librefall --list-saves --saves-dir ~/games/librefall-saves\n"
+	"  librefall --new-game --perf-log - -s video.target-fps=0\n"
 	"  librefall --list-installs\n"
 	"  librefall --list-features\n"
 	"  " LF_INSTALL_ENV "=~/games/DAGGER/ARENA2 librefall\n"
@@ -492,6 +496,8 @@ apply_cli_overrides(LfConfig *config)
 		g_object_set(config, "debug-fixed-dt", opt_fixed_dt, NULL);
 	if (opt_saves_dir != NULL)
 		g_object_set(config, "saves-dir", opt_saves_dir, NULL);
+	if (opt_perf_log != NULL)
+		g_object_set(config, "debug-perf-log", opt_perf_log, NULL);
 
 	for (i = 0; opt_set != NULL && opt_set[i] != NULL; i++) {
 		g_auto(GStrv) kv = NULL;
@@ -1771,6 +1777,7 @@ main(
 	g_free(opt_spells);
 	g_free(opt_load);
 	g_free(opt_saves_dir);
+	g_free(opt_perf_log);
 	g_free(opt_quest_source);
 	g_free(opt_dfu_path);
 	g_strfreev(opt_start_quest);

@@ -47,7 +47,7 @@ An =LfWater= (=src/physics/lf-water.{h,c}=) is a list of rectangles with surface
 
 Under water, DFU switches Unity's fog to exponential (density up to 0.25, colour (14, 25, 21)) as the camera passes a band 0.36 .. 0.38 above the level (=UnderwaterFog=: camera Y + 50 classic units - 0.95 compared with level + 0.38): =lf_water_get_fog_factor()= is that blend.  The renderer has no fog, so the tint is a full view of the fog colour at 0.6 x the factor: =lf_water_renderer_draw_underwater()= in a 2D pass, or =lf_water_renderer_draw_underwater_3d()= as a box around the eye drawn last in the 3D pass (depth test off).  A swimmer at the surface (crouched, eyes 0.04 above the water) is inside the band, as in DFU.
 
-The windowed game draws neither until the wiring of [[file:../design/lane-requests/movement.org][the lane request]] lands (or the =movement= feature is registered at start-up, which =main.c= does not do for any built-in feature yet).  =tests/window/movement-water.lua= photographs the surface from above, the tint on the flooded floor and the surface from below in Maorn's Guard.
+Since the M7 contract the windowed game draws both: =LfGame= owns one =LfWaterRenderer=, draws the session's water surfaces after the lit world (=lf_water_renderer_draw_session()=, translucent, last) and the underwater tint under the weapon and the HUD (=lf_water_renderer_draw_underwater()= with the camera eye).  =tests/window/movement-water.lua= photographs the surface from above, the tint on the flooded floor and the surface from below in Maorn's Guard.
 
 * Real data
 

@@ -7,6 +7,7 @@
 #+version: 0.2.0
 
 - [[file:playthrough.org][playthrough.org]]: the manual windowed checklist for each milestone (M2: walking the opening)
+- [[file:certification.org][certification.org]]: =make test-certify=, the M7 certification scripts and the lf.test quest harness
 
 * Layers
 
@@ -17,6 +18,7 @@
 | =make test-arena2=                        | real =ARENA2= (autodetected) | readers, builders, collision, world transitions, session start and UI art against the user's own data |
 | =make test-play=                          | real =ARENA2= (autodetected) | =tests/play/*.lua= drive a headless =LfSession= through =lf.player=, =lf.world=, =lf.test= ([[file:../../tests/play/README.org][tests/play/README.org]]) |
 | =make test-window=                        | real =ARENA2=, a display     | =tests/window/*.lua= drive the windowed game (=lf.ui=, =lf.test.screenshot=) and keep a PNG per step under =build/<type>/screenshots/= for review ([[file:../../tests/window/README.org][tests/window/README.org]]) |
+| =make test-certify=                       | real =ARENA2= (autodetected) | =tests/certify/*.lua= play the opening, each guild's first quest, the main quest and every ending headless ([[file:certification.org][certification.org]]) |
 | manual                                    | real =ARENA2=                | the windowed game: [[file:playthrough.org][playthrough.org]] |
 
-Real data is never committed: =make test-arena2=, =make test-play= and =make test-window= read the install found by =LIBREFALL_ARENA2= or the install locator ([[file:../installation/00_index.org][installation/]]).
+Real data is never committed: =make test-arena2=, =make test-play=, =make test-certify= and =make test-window= read the install found by =LIBREFALL_ARENA2= or the install locator ([[file:../installation/00_index.org][installation/]]).  Since the M7 contract each of them runs with the XDG data, config, cache and state directories in a temporary directory (and =--saves-dir= a temporary one), so nothing reaches the user's saves, addon variables or caches; the real-data C tests find the install first and then call =g_test_init()= with =G_TEST_OPTION_ISOLATE_DIRS=.

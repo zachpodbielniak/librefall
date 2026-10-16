@@ -1,0 +1,42 @@
+#+title: Certification
+#+description: make test-certify: the scripts that play the opening, each guild's first quest, the main quest and every ending headless on the user's data
+#+authors: Zach Podbielniak
+#+categories: librefall testing m7
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M7 is certified when scripts play, headless on the user's own data, the opening (Privateer's Hold to the exterior), the first quest of each guild (the Fighters Guild, the Mages Guild, the Thieves Guild, the Dark Brotherhood, a temple, a knightly order), the whole main quest (=S0000001= to the end) and every one of the seven endings.  The scripts live in =tests/certify/= and run with =make test-certify= ([[file:../../tests/certify/README.org][tests/certify/README.org]]).  The M7 contract added the target, the harness API and its recorder; U7.2 (=m7-certify=) implements the actions and writes the scripts.
+
+* Isolation
+
+Like =test-play=: no user configuration or mods, a temporary =saves.dir=, and the XDG data, config, cache and state directories in a temporary directory removed after the run (the =ISOLATE= recipe of the Makefile).  =CERTIFY_FRAMES= (default 2 000 000 ticks at 1/60 s) bounds a run; =CERTIFY_SCRIPTS= selects some.
+
+* The harness
+
+A full play-through by walking is out of reach for a script; the harness acts as the player would at each step, through the game's own paths (=src/quest/lf-quest-certify.h=):
+
+| lf.test | C | What the player would do |
+|---------+---+--------------------------|
+| =quest_goto(uid, place)= | =lf_quest_certify_goto()= | travel to the place's town, enter its building or dungeon at the quest marker |
+| =quest_meet(uid, person)= | =lf_quest_certify_meet()= | walk up to the person and click them in talk mode |
+| =quest_defeat(uid, foe)= | =lf_quest_certify_defeat()= | kill every spawned instance through the damage path |
+| =quest_take(uid, item)= | =lf_quest_certify_take()= | take the item from where it lies |
+| =quest_describe(uid)= | =lf_quest_certify_describe()= | (the log of a failing run: tasks, timers, bindings) |
+
+and watches what the quests answer with an =LfQuestRecorder= (=quest_watch()=, =quest_log()=, =quest_message_seen(quest, id)=, =quest_task_seen(quest, task)=, =quest_ended(quest)=) and the cinematics (=cinematics()=).  =lf.quest.set_task()= / =set_global()= stay the explicit shortcuts: a script that uses them says why in a comment.  =lf.mainquest.ending()= and =completed()= check the endings.
+
+* Scripts (U7.2)
+
+| Script | Certifies |
+|--------+-----------|
+| =tests/certify/opening.lua= | the new game in Privateer's Hold, its exit, the first town |
+| =tests/certify/guild-*.lua= | joining each guild and its first quest |
+| =tests/certify/main-quest.lua= | =S0000001= .. the final quest, with saves and loads between chapters |
+| =tests/certify/ending-*.lua= | each ending from a save before the choice: the ending cinematic, =game-completed=, =quests.after-ending= |
+
+* Status
+
+The contract's harness: the recorder, =cinematics()=, the target; the four actions fail with =LF_ERROR_NOT_IMPLEMENTED= until U7.2.

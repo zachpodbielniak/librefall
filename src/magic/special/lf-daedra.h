@@ -311,9 +311,8 @@ lf_daedra_summoning_new(LfSession *session);
  * lf_daedra_summoning_get_for_session:
  * @session: the session
  *
- * The session's service, created on first use: until the session owns
- * it (lane request) it lives as object data of @session and registers
- * the "daedra" save section.
+ * The session's service: lf_session_get_daedra_summoning() (the session
+ * owns it and saves it as section "daedra" since the M7 contract).
  *
  * Returns: (transfer none): the service
  */

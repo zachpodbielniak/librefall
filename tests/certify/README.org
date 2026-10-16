@@ -1,0 +1,9 @@
+#+title: Certification scripts
+#+description: tests/certify: Lua scripts that play the opening, each guild's first quest, the main quest and every ending headless on the user's data
+#+authors: Zach Podbielniak
+#+categories: librefall testing m7
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+Run them with =make test-certify= (all) or =make test-certify CERTIFY_SCRIPTS=tests/certify/opening.lua=.  Each script is a =--script= file as in [[file:../play/README.org][tests/play]]: it registers =lf.on("post-update", ...)=, drives the player with =lf.player=, =lf.world= and the lf.test quest helpers, asserts with =lf.test.assert()= and ends with =lf.test.quit(0)=.  The harness and the list of scripts: [[file:../../docs/testing/certification.org][docs/testing/certification.org]].  The scripts are U7.2's (=m7-certify=).

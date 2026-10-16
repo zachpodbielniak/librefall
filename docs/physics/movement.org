@@ -15,9 +15,9 @@ The movement lane completes =LfPlayerMotor= ([[file:player-motor.org][player-mot
 | motor modes | =src/physics/lf-player-motor.c=, =lf-motor-climb.c=, =lf-motor-swim.c=, =lf-player-motor-private.h=, =lf-motor-types.{h,c}= | the step of every mode, the =LfMotorMode= / =LfWaterDepth= enums, =LfMotorAbilities=, signals, save state |
 | water | =src/physics/lf-water.{h,c}=, the water planes of =LfCollisionWorld= | where the player swims; see [[file:water.org][water.org]] |
 | session rules | =src/physics/lf-movement.{h,c}= | breath and drowning, the player's skills into the motor, tallies, fatigue, HUD messages, water sounds, the save section |
-| presentation | =src/physics/lf-head-bobber.{h,c}=, =src/physics/lf-water-renderer.{h,c}=, =src/physics/lf-movement-feature.c= | the head bob, the water surfaces, the underwater tint; the =movement= feature wires the last two in the windowed game for now |
+| presentation | =src/physics/lf-head-bobber.{h,c}=, =src/physics/lf-water-renderer.{h,c}= | the head bob, the water surfaces, the underwater tint; =LfGame= draws them (M7 contract) |
 
-The session and game wiring that still has to land in shared files is listed in [[file:../design/lane-requests/movement.org][design/lane-requests/movement.org]].  Until then: swimming works everywhere with no wiring (the motor reads the collision world's water), the windowed game gets breath, water rendering and the tint from the =movement= feature, and headless sessions get breath through =lf_movement_get_for_session()= (tests, scripts).
+The M7 contract applied the session and game wiring of [[file:../design/lane-requests/movement.org][design/lane-requests/movement.org]]: the session owns the movement (=lf_session_get_movement()=; =lf_movement_get_for_session()= is its getter), passes the look pitch to the motor, and =LfGame= draws the water, the tint and the head bob (=LfHeadBobber= through =lf_camera_rig_set_view_offset()=); the interim =movement= feature is gone.
 
 * Modes
 

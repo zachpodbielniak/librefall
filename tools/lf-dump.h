@@ -73,7 +73,8 @@ typedef struct {
 	X(midi, "list MIDI.BSA (or one .HMI) songs; --record N details one, --out writes .mid files") \
 	X(effects, "list the registered magic effects and map SPELLS.STD (FILE, or an ARENA2 directory) to them; --stats only counts") \
 	X(quest, "print a quest's IR and warnings: FILE is a .QBN (ARENA2 beside it) or a quest NAME (ARENA2 from $LIBREFALL_ARENA2); --source qbn|dfu|qbn+dfu-override, --dfu-path PATH") \
-	X(buildings, "list a town's buildings (names, types, quality, owners, hours): FILE is an ARENA2 directory, --location NAME the town (M6)")
+	X(buildings, "list a town's buildings (names, types, quality, owners, hours): FILE is an ARENA2 directory, --location NAME the town (M6)") \
+	X(mainquest, "list the main quest's story quests of an ARENA2 directory with their videos and the endings' global variables (M7)")
 
 #define LF_DUMP_DECLARE_COMMAND(name, usage) \
 	gint lf_dump_cmd_##name(const LfDumpOptions *opts, const gchar *path);

@@ -1,37 +1,38 @@
-libmutter-Message: 06:08:13.198: Running Mutter (using mutter 50.5) as a Wayland display server
-libmutter-Message: 06:08:13.313: Added device '/dev/dri/renderD128' (amdgpu) using no mode setting.
-libmutter-Message: 06:08:13.317: Created gbm renderer for '/dev/dri/renderD128'
-libmutter-Message: 06:08:13.317: GPU /dev/dri/renderD128 selected as primary
-** Message: 06:08:13.320: Obtained a high priority EGL context
-libmutter-Message: 06:08:13.362: Added virtual monitor Meta-0
-libmutter-Message: 06:08:13.368: Using Wayland display name 'librefall-window-2782749'
-dbus-daemon[2782755]: [session uid=1000 pid=2782755 pidfd=5] Activating service name='org.freedesktop.portal.Desktop' requested by ':1.1' (uid=1000 pid=2782792 comm="build/release/librefall --new-game --quick-start -" label="unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023")
-dbus-daemon[2782755]: [session uid=1000 pid=2782755 pidfd=5] Activating service name='org.freedesktop.impl.portal.PermissionStore' requested by ':1.2' (uid=1000 pid=2782826 comm="/usr/libexec/xdg-desktop-portal" label="unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023")
-dbus-daemon[2782755]: [session uid=1000 pid=2782755 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
-dbus-daemon[2782755]: [session uid=1000 pid=2782755 pidfd=5] Activating service name='org.freedesktop.portal.Documents' requested by ':1.2' (uid=1000 pid=2782826 comm="/usr/libexec/xdg-desktop-portal" label="unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023")
-dbus-daemon[2782755]: [session uid=1000 pid=2782755 pidfd=5] Successfully activated service 'org.freedesktop.portal.Documents'
-dbus-daemon[2782755]: [session uid=1000 pid=2782755 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gnome' requested by ':1.2' (uid=1000 pid=2782826 comm="/usr/libexec/xdg-desktop-portal" label="unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023")
+libmutter-Message: 10:13:25.084: Running Mutter (using mutter 50.5) as a Wayland display server
+libmutter-Message: 10:13:25.134: Added device '/dev/dri/renderD128' (amdgpu) using no mode setting.
+libmutter-Message: 10:13:25.136: Created gbm renderer for '/dev/dri/renderD128'
+libmutter-Message: 10:13:25.136: GPU /dev/dri/renderD128 selected as primary
+** Message: 10:13:25.139: Obtained a high priority EGL context
+libmutter-Message: 10:13:25.165: Added virtual monitor Meta-0
+libmutter-Message: 10:13:25.169: Using Wayland display name 'librefall-window-3755205'
+dbus-daemon[3755211]: [session uid=1000 pid=3755211 pidfd=5] Activating service name='org.freedesktop.portal.Desktop' requested by ':1.1' (uid=1000 pid=3755244 comm="build/release/librefall --no-yaml-config --no-c-co" label="unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023")
+dbus-daemon[3755211]: [session uid=1000 pid=3755211 pidfd=5] Activating service name='org.freedesktop.impl.portal.PermissionStore' requested by ':1.2' (uid=1000 pid=3755301 comm="/usr/libexec/xdg-desktop-portal" label="unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023")
+dbus-daemon[3755211]: [session uid=1000 pid=3755211 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
+dbus-daemon[3755211]: [session uid=1000 pid=3755211 pidfd=5] Activating service name='org.freedesktop.portal.Documents' requested by ':1.2' (uid=1000 pid=3755301 comm="/usr/libexec/xdg-desktop-portal" label="unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023")
+dbus-daemon[3755211]: [session uid=1000 pid=3755211 pidfd=5] Successfully activated service 'org.freedesktop.portal.Documents'
+dbus-daemon[3755211]: [session uid=1000 pid=3755211 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gnome' requested by ':1.2' (uid=1000 pid=3755301 comm="/usr/libexec/xdg-desktop-portal" label="unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023")
 
-** (xdg-desktop-portal-gnome:2782861): WARNING **: 06:08:14.180: GDK backend forced via env var, portal dialogs will not work properly.
+** (xdg-desktop-portal-gnome:3755323): WARNING **: 10:13:25.865: GDK backend forced via env var, portal dialogs will not work properly.
 Non-compatible display server, exposing settings only.
-dbus-daemon[2782755]: [session uid=1000 pid=2782755 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.desktop.gnome'
-dbus-daemon[2782755]: [session uid=1000 pid=2782755 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.2' (uid=1000 pid=2782826 comm="/usr/libexec/xdg-desktop-portal" label="unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023")
-dbus-daemon[2782755]: [session uid=1000 pid=2782755 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.desktop.gtk'
-dbus-daemon[2782755]: [session uid=1000 pid=2782755 pidfd=5] Activating service name='org.freedesktop.secrets' requested by ':1.2' (uid=1000 pid=2782826 comm="/usr/libexec/xdg-desktop-portal" label="unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023")
+dbus-daemon[3755211]: [session uid=1000 pid=3755211 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.desktop.gnome'
+dbus-daemon[3755211]: [session uid=1000 pid=3755211 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.2' (uid=1000 pid=3755301 comm="/usr/libexec/xdg-desktop-portal" label="unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023")
+dbus-daemon[3755211]: [session uid=1000 pid=3755211 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.desktop.gtk'
+dbus-daemon[3755211]: [session uid=1000 pid=3755211 pidfd=5] Activating service name='org.freedesktop.secrets' requested by ':1.2' (uid=1000 pid=3755301 comm="/usr/libexec/xdg-desktop-portal" label="unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023")
 discover_other_daemon: 1GNOME_KEYRING_CONTROL=/run/user/1000/keyring
-dbus-daemon[2782755]: [session uid=1000 pid=2782755 pidfd=5] Successfully activated service 'org.freedesktop.portal.Desktop'
+dbus-daemon[3755211]: [session uid=1000 pid=3755211 pidfd=5] Successfully activated service 'org.freedesktop.portal.Desktop'
 
-(mutter:2782756): libmutter-WARNING **: 06:08:14.568: Client provided invalid window geometry for xdg_surface#27 ((null) - W0 (librefall - librefall)). Working around.
+(mutter:3755212): libmutter-WARNING **: 10:13:26.181: Client provided invalid window geometry for xdg_surface#27 ((null) - W0 (librefall - librefall)). Working around.
 
-(mutter:2782756): libmutter-WARNING **: 06:08:14.569: Client provided invalid window geometry for xdg_surface#27 ((null) - W0 (librefall - librefall)). Working around.
+(mutter:3755212): libmutter-WARNING **: 10:13:26.183: Client provided invalid window geometry for xdg_surface#27 ((null) - W0 (librefall - librefall)). Working around.
 
-(mutter:2782756): libmutter-WARNING **: 06:08:14.687: Client provided invalid window geometry for xdg_surface#27 ((null) - W0 (librefall - librefall)). Working around.
+(mutter:3755212): libmutter-WARNING **: 10:13:26.267: Client provided invalid window geometry for xdg_surface#27 ((null) - W0 (librefall - librefall)). Working around.
 
-(mutter:2782756): libmutter-WARNING **: 06:08:14.687: Client provided invalid window geometry for xdg_surface#27 ((null) - W0 (librefall - librefall)). Working around.
+(mutter:3755212): libmutter-WARNING **: 10:13:26.268: Client provided invalid window geometry for xdg_surface#27 ((null) - W0 (librefall - librefall)). Working around.
 
-(mutter:2782756): libmutter-WARNING **: 06:08:14.687: Buggy client ((null)) committed initial non-empty content without acknowledging configuration, working around.
+(mutter:3755212): libmutter-WARNING **: 10:13:26.268: Buggy client ((null)) committed initial non-empty content without acknowledging configuration, working around.
+
+(/usr/libexec/xdg-desktop-portal:3755301): xdg-desktop-portal-WARNING **: 10:13:51.001: Failed to create secret proxy: Error calling StartServiceByName for org.freedesktop.secrets: Timeout was reached
+dbus-daemon[3755211]: [session uid=1000 pid=3755211 pidfd=5] Failed to activate service 'org.freedesktop.secrets': timed out (service_start_timeout=120000ms)
 Mutter terminated with a failure: The command exited with a nonzero status: 31744
 
-libmutter-Message: 06:08:23.613: Removed virtual monitor Meta-0
-
-(/usr/libexec/xdg-desktop-portal:2782826): xdg-desktop-portal-WARNING **: 06:08:23.627: Failed to create secret proxy: Error calling StartServiceByName for org.freedesktop.secrets: The connection is closed
+libmutter-Message: 10:15:55.339: Removed virtual monitor Meta-0

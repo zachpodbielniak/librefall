@@ -625,8 +625,7 @@ do_service(
 
 		npc = state->npc != NULL ? (LfNpc *)g_object_ref(state->npc) : NULL;
 		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_GUILD_SERVICES);
-		if (npc != NULL && !lf_ui_quest_offer_window_open(w->ui, npc, &error) &&
-		    !g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED))
+		if (npc != NULL && !lf_ui_quest_offer_window_open(w->ui, npc, &error))
 			lf_session_post_message(session, error->message);
 		break;
 	}

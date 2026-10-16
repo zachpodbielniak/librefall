@@ -151,6 +151,23 @@ gint
 lf_progression_get_bonus_points(LfProgression *self);
 
 /**
+ * lf_progression_add_bonus_points:
+ * @self: an #LfProgression
+ * @points: attribute bonus points to add (> 0)
+ *
+ * Adds pending bonus points without a level up (the Oghma Infinium,
+ * special lane; DFU's character sheet bonus pool).  The pool is capped
+ * as a saved one is.
+ *
+ * Returns: the pending points afterwards
+ */
+gint
+lf_progression_add_bonus_points(
+	LfProgression *self,
+	gint           points
+);
+
+/**
  * lf_progression_spend_bonus_points:
  * @self: an #LfProgression
  * @deltas: (array fixed-size=8): points to add per #LfAttribute (each

@@ -1,0 +1,16 @@
+#+title: User manual
+#+description: How to install, play, configure and extend librefall: the player's guide
+#+authors: Zach Podbielniak
+#+categories: librefall manual
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+The player's guide to librefall: what it needs, how to start, how to play the classic game and what librefall adds.  The design notes for contributors are elsewhere ([[file:../00_index.org][docs/]]).  This manual is the M7 deliverable of U7.5 (=m7-docs=); the M7 contract wrote its outline, each page's sections are U7.5's to write.
+
+- [[file:getting-started.org][getting-started.org]]: the Daggerfall data, building, the first start, the title menu, a new character, Privateer's Hold
+- [[file:playing.org][playing.org]]: controls, the HUD, the windows, travel, towns, guilds, quests, magic, rest, saving
+- [[file:main-quest.org][main-quest.org]]: the main quest from the letter to the endings, without spoilers of the story text
+- [[file:options.org][options.org]]: the options window, =config.yaml=, =config.c=, the command line; every key in [[file:../configuration/reference.org][configuration/reference.org]]
+- [[file:mods.org][mods.org]]: installing mods and UI addons; writing them in [[file:../mods/00_index.org][mods/]]
+- [[file:troubleshooting.org][troubleshooting.org]]: data not found, black screens, sound, performance, saves, reporting a bug

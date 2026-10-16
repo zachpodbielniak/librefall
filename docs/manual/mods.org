@@ -1,0 +1,19 @@
+#+title: Mods and addons
+#+description: Installing and enabling mods and UI addons
+#+authors: Zach Podbielniak
+#+categories: librefall manual
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* Installing mods
+
+U7.5: where mods go, =--list-mods=, =mods.disabled=.
+
+* UI addons
+
+U7.5: the bundled addon, =ui.addons-enabled=, =ui.addons-disabled=.
+
+* Writing your own
+
+See [[file:../mods/00_index.org][mods/]] and [[file:../ui/addons.org][ui/addons.org]].

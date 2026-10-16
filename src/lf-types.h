@@ -204,6 +204,29 @@ typedef struct _LfCrimeSystem LfCrimeSystem;
 /* quest/ (M6) */
 typedef struct _LfQuestLists LfQuestLists;
 
+/*
+ * M7 (docs/design/m7-contract.org): the lanes merged by the contract
+ * and the main quest.
+ */
+
+/* physics/ (movement lane) */
+typedef struct _LfMovement LfMovement;
+typedef struct _LfWater LfWater;
+typedef struct _LfWaterRenderer LfWaterRenderer;
+typedef struct _LfHeadBobber LfHeadBobber;
+
+/* magic/ (special lane) */
+typedef struct _LfCurses LfCurses;
+typedef struct _LfDaedraSummoning LfDaedraSummoning;
+
+/* entity/ (enemy AI lane) */
+typedef struct _LfNavGrid LfNavGrid;
+
+/* media/, quest/ (M7) */
+typedef struct _LfCinematics LfCinematics;
+typedef struct _LfMainQuest LfMainQuest;
+typedef struct _LfQuestRecorder LfQuestRecorder;
+
 G_END_DECLS
 
 #endif /* LF_TYPES_H */

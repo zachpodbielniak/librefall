@@ -159,8 +159,8 @@ lf_travel_get_encounters(LfTravel *self);
  * @self: an #LfTravel
  * @owns: the player owns a ship (free passage)
  *
- * Until the bank sells ships (M6) this is the flag scripts and tests
- * set.
+ * The bank sets it when the player buys or sells a ship (#LfBank);
+ * scripts and tests may set it too.
  */
 void
 lf_travel_set_owns_ship(

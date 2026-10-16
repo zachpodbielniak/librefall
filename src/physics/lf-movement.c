@@ -33,8 +33,6 @@
 #define KHAJIIT_CLIMB_BONUS   (30)
 /* save section format */
 #define SECTION_VERSION       (1)
-/* the session's movement as object data (lf_movement_get_for_session()) */
-#define SESSION_DATA_KEY      "lf-movement"
 /* the configuration key of DFU's AdvancedClimbing option */
 #define ADVANCED_CLIMBING_KEY "enhancements-advanced-climbing"
 
@@ -735,16 +733,10 @@ lf_movement_new(LfSession *session)
 LfMovement *
 lf_movement_get_for_session(LfSession *session)
 {
-	LfMovement *self;
-
 	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
 
-	self = (LfMovement *)g_object_get_data(G_OBJECT(session), SESSION_DATA_KEY);
-	if (self != NULL)
-		return self;
-	self = lf_movement_new(session);
-	g_object_set_data_full(G_OBJECT(session), SESSION_DATA_KEY, self, g_object_unref);
-	return self;
+	/* the session owns the movement since the M7 contract */
+	return lf_session_get_movement(session);
 }
 
 void

@@ -16,6 +16,9 @@
  *   activate(id)                                        activate as if in reach
  *   enter_dungeon(name[, region]), enter_building(bx, by, record), exit(),
  *   teleport(map_x, map_y[, arrival]), teleport_to(name[, region[, arrival]])
+ *   water_surface(x, z)                                 engine Y of the water
+ *                                                       over x, z, or nil (M7
+ *                                                       contract, movement lane)
  *
  * Load ids cross the bridge as decimal strings.  Object indices are
  * zero-based in every language.  A transition a script starts also puts
@@ -1077,8 +1080,43 @@ host_world_teleport_to(
 	                      arrival, return_value, error);
 }
 
+/* lf.world.water_surface(x, z) (M7 contract, movement lane) */
+static gboolean
+host_world_water_surface(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfWorld *world;
+	LfCollisionWorld *collision;
+	gdouble x;
+	gdouble z;
+	gfloat position[3];
+	gfloat surface;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.world.water_surface", n_args, 2, 2, error) ||
+	    !lf_script_require_number("lf.world.water_surface", args, 0, &x, error) ||
+	    !lf_script_require_number("lf.world.water_surface", args, 1, &z, error))
+		return FALSE;
+	world = lf_script_api_require_world(LF_SCRIPT_API(user_data), "lf.world.water_surface", error);
+	if (world == NULL)
+		return FALSE;
+	collision = lf_world_get_collision(world);
+	position[0] = (gfloat)x;
+	position[1] = 0.0f;
+	position[2] = (gfloat)z;
+	if (collision != NULL && lf_collision_world_get_water_surface(collision, position, &surface))
+		lf_script_return_double(return_value, (gdouble)surface);
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_world_functions[] = {
 	{ "lf_world_space", host_world_space },
+	{ "lf_world_water_surface", host_world_water_surface },
 	{ "lf_world_hour", host_world_hour },
 	{ "lf_world_advance_to_hour", host_world_advance_to_hour },
 	{ "lf_world_map_x", host_world_map_x },

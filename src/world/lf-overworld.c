@@ -43,6 +43,32 @@
 /* the sky dome sits well inside the far plane */
 #define SKY_RADIUS_RATIO (0.9f)
 
+/* threaded streaming (M7 contract, perf lane request 5): pending pixels
+ * sampled ahead on worker threads, at most this many at once */
+#define PREFETCH_IN_FLIGHT (6)
+#define PREFETCH_THREADS   (2)
+
+/*
+ * Prefetch:
+ * One map pixel sampled on a worker: the terrain sample and its nature
+ * layout.  Reference counted: the table and the worker each hold one,
+ * so a pixel dropped from the queue while it is sampled is freed by
+ * whichever lets go last.  `done` and the results are read only under
+ * the overworld's prefetch lock.
+ */
+typedef struct {
+	gint              ref_count;
+	gint              x;
+	gint              y;
+	gboolean          winter;      /* the season the nature was laid out for */
+	gboolean          done;
+	LfTerrainSampler *sampler;     /* owned */
+	LfTerrainSample  *sample;      /* NULL when sampling failed */
+	LfNatureFlat     *flats;
+	guint             n_flats;
+	gchar            *error;
+} Prefetch;
+
 typedef struct {
 	gint         x;
 	gint         y;
@@ -86,6 +112,12 @@ struct _LfOverworld {
 	gboolean           needs_upload;
 	gboolean           upload_warned;
 	gboolean           clock_shared;      /* the clock's owner advances it */
+
+	/* M7 contract: streaming on worker threads (lf_overworld_set_threaded()) */
+	gboolean           threaded;
+	GThreadPool       *pool;              /* NULL until threaded */
+	GMutex             prefetch_lock;
+	GHashTable        *prefetch;          /* pixel key -> Prefetch * (a ref) */
 };
 
 enum {
@@ -129,6 +161,69 @@ lookup_record(
 	return (PixelRecord *)g_hash_table_lookup(self->pixels, pixel_key(x, y));
 }
 
+/* --- threaded sampling --- */
+
+static Prefetch *
+prefetch_ref(Prefetch *job)
+{
+	g_atomic_int_inc(&job->ref_count);
+	return job;
+}
+
+static void
+prefetch_unref(gpointer data)
+{
+	Prefetch *job;
+
+	job = (Prefetch *)data;
+	if (job == NULL || !g_atomic_int_dec_and_test(&job->ref_count))
+		return;
+	g_clear_object(&job->sampler);
+	g_clear_pointer(&job->sample, lf_terrain_sample_unref);
+	g_free(job->flats);
+	g_free(job->error);
+	g_free(job);
+}
+
+/*
+ * prefetch_run:
+ * The worker: TerrainHelper's sampling and the nature layout, both pure
+ * functions of the pixel and the read-only archives (MAPS.BSA decodes
+ * its regions under its own lock, BLOCKS.BSA its blocks).
+ */
+static void
+prefetch_run(
+	gpointer data,
+	gpointer user_data
+){
+	LfOverworld *self;
+	Prefetch *job;
+	LfTerrainSample *sample;
+	LfNatureFlat *flats;
+	guint n_flats;
+	GError *error;
+
+	job = (Prefetch *)data;
+	self = (LfOverworld *)user_data;
+	error = NULL;
+	flats = NULL;
+	n_flats = 0;
+	sample = lf_terrain_sampler_sample(job->sampler, job->x, job->y, &error);
+	if (sample != NULL)
+		flats = lf_world_nature_layout(sample, job->winter, &n_flats);
+
+	g_mutex_lock(&self->prefetch_lock);
+	job->sample = sample;
+	job->flats = flats;
+	job->n_flats = n_flats;
+	if (error != NULL)
+		job->error = g_strdup(error->message);
+	job->done = TRUE;
+	g_mutex_unlock(&self->prefetch_lock);
+	g_clear_error(&error);
+	prefetch_unref(job);
+}
+
 /* --- GObject --- */
 
 static void
@@ -137,6 +232,13 @@ lf_overworld_dispose(GObject *object)
 	LfOverworld *self;
 
 	self = LF_OVERWORLD(object);
+	/* the workers finish before anything they read goes */
+	if (self->pool != NULL) {
+		g_thread_pool_free(self->pool, TRUE, TRUE);
+		self->pool = NULL;
+	}
+	if (self->prefetch != NULL)
+		g_hash_table_remove_all(self->prefetch);
 	if (self->pixels != NULL)
 		g_hash_table_remove_all(self->pixels);
 	g_clear_pointer(&self->current_location, lf_location_unref);
@@ -165,6 +267,8 @@ lf_overworld_finalize(GObject *object)
 	g_array_unref(self->pending);
 	g_hash_table_unref(self->known_materials);
 	g_array_unref(self->new_materials);
+	g_hash_table_unref(self->prefetch);
+	g_mutex_clear(&self->prefetch_lock);
 
 	G_OBJECT_CLASS(lf_overworld_parent_class)->finalize(object);
 }
@@ -197,6 +301,8 @@ lf_overworld_init(LfOverworld *self)
 	self->known_materials = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->new_materials = g_array_new(FALSE, FALSE, sizeof(guint));
 	self->budget = LF_OVERWORLD_DEFAULT_LOAD_BUDGET;
+	g_mutex_init(&self->prefetch_lock);
+	self->prefetch = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, prefetch_unref);
 }
 
 /*
@@ -443,17 +549,27 @@ build_location(
  */
 static void
 add_nature(
-	LfOverworld      *self,
-	PixelRecord      *rec,
-	LfTerrainSample  *sample
+	LfOverworld        *self,
+	PixelRecord        *rec,
+	LfTerrainSample    *sample,
+	const LfNatureFlat *ready,
+	guint               n_ready
 ){
-	g_autofree LfNatureFlat *flats = NULL;
+	g_autofree LfNatureFlat *own = NULL;
+	const LfNatureFlat *flats;
 	gfloat origin[3];
 	guint n_flats;
 	guint skipped;
 	guint i;
 
-	flats = lf_world_nature_layout(sample, is_winter(self), &n_flats);
+	/* a worker's layout (same season), else laid out here */
+	if (ready != NULL) {
+		flats = ready;
+		n_flats = n_ready;
+	} else {
+		own = lf_world_nature_layout(sample, is_winter(self), &n_flats);
+		flats = own;
+	}
 	origin[0] = -rec->anchor[0];
 	origin[1] = -rec->anchor[1];
 	origin[2] = -rec->anchor[2];
@@ -483,15 +599,17 @@ add_nature(
  * Returns the record, or NULL when the pixel was loaded already.
  */
 static PixelRecord *
-load_pixel(
+load_pixel_from(
 	LfOverworld *self,
 	gint         x,
-	gint         y
+	gint         y,
+	Prefetch    *ready
 ){
 	g_autoptr(LfTerrainSample) sample = NULL;
 	g_autoptr(GError) error = NULL;
 	PixelRecord *rec;
 	LfLocation *location;
+	gboolean use_flats;
 
 	if (lookup_record(self, x, y) != NULL)
 		return NULL;
@@ -502,7 +620,17 @@ load_pixel(
 	g_hash_table_insert(self->pixels, pixel_key(x, y), rec);
 	self->needs_upload = TRUE;
 
-	sample = lf_terrain_sampler_sample(self->sampler, x, y, &error);
+	/* a worker's sample, or sampled here (the same pure function) */
+	use_flats = FALSE;
+	if (ready != NULL && ready->sample != NULL) {
+		sample = lf_terrain_sample_ref(ready->sample);
+		use_flats = ready->winter == is_winter(self);
+	} else if (ready != NULL) {
+		g_set_error_literal(&error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		                    ready->error != NULL ? ready->error : "sampling failed");
+	} else {
+		sample = lf_terrain_sampler_sample(self->sampler, x, y, &error);
+	}
 	if (sample == NULL) {
 		g_warning("overworld: map pixel (%d, %d) not sampled: %s", x, y, error->message);
 		rec->scene = lf_scene_new(self->assets, self->hooks);
@@ -532,9 +660,98 @@ load_pixel(
 	if (rec->scene == NULL)
 		rec->scene = lf_scene_new(self->assets, self->hooks);
 
-	add_nature(self, rec, sample);
+	add_nature(self, rec, sample, use_flats ? ready->flats : NULL, use_flats ? ready->n_flats : 0);
 	g_signal_emit(self, signals[SIGNAL_PIXEL_LOADED], 0, x, y);
 	return rec;
+}
+
+/* a pixel sampled on this thread */
+static PixelRecord *
+load_pixel(
+	LfOverworld *self,
+	gint         x,
+	gint         y
+){
+	return load_pixel_from(self, x, y, NULL);
+}
+
+/* forgets a pixel's prefetch (a worker still sampling it keeps its ref) */
+static void
+drop_prefetch(
+	LfOverworld *self,
+	gint         x,
+	gint         y
+){
+	if (g_hash_table_size(self->prefetch) == 0)
+		return;
+	g_mutex_lock(&self->prefetch_lock);
+	g_hash_table_remove(self->prefetch, pixel_key(x, y));
+	g_mutex_unlock(&self->prefetch_lock);
+}
+
+/*
+ * submit_prefetches:
+ * Threaded streaming: the pending pixels, nearest first, go to the
+ * workers until PREFETCH_IN_FLIGHT are being sampled or wait to be
+ * built.
+ */
+static void
+submit_prefetches(LfOverworld *self)
+{
+	guint i;
+
+	if (!self->threaded || self->pool == NULL)
+		return;
+	for (i = 0; i < self->pending->len; i++) {
+		LfMapPixel *p;
+		Prefetch *job;
+
+		if (g_hash_table_size(self->prefetch) >= PREFETCH_IN_FLIGHT)
+			return;
+		p = &g_array_index(self->pending, LfMapPixel, i);
+		if (g_hash_table_contains(self->prefetch, pixel_key(p->x, p->y)))
+			continue;
+		job = g_new0(Prefetch, 1);
+		job->ref_count = 1;
+		job->x = p->x;
+		job->y = p->y;
+		job->winter = is_winter(self);
+		job->sampler = (LfTerrainSampler *)g_object_ref(self->sampler);
+		g_mutex_lock(&self->prefetch_lock);
+		g_hash_table_insert(self->prefetch, pixel_key(p->x, p->y), job);
+		g_mutex_unlock(&self->prefetch_lock);
+		/* the worker's reference */
+		g_thread_pool_push(self->pool, prefetch_ref(job), NULL);
+	}
+}
+
+/*
+ * take_prefetch:
+ * The finished prefetch of a pixel (the caller owns the reference), or
+ * NULL while it is still being sampled or was never submitted (@pending
+ * tells which).
+ */
+static Prefetch *
+take_prefetch(
+	LfOverworld *self,
+	gint         x,
+	gint         y,
+	gboolean    *pending
+){
+	Prefetch *job;
+
+	*pending = FALSE;
+	g_mutex_lock(&self->prefetch_lock);
+	job = (Prefetch *)g_hash_table_lookup(self->prefetch, pixel_key(x, y));
+	if (job != NULL && !job->done) {
+		*pending = TRUE;
+		job = NULL;
+	} else if (job != NULL) {
+		prefetch_ref(job);
+		g_hash_table_remove(self->prefetch, pixel_key(x, y));
+	}
+	g_mutex_unlock(&self->prefetch_lock);
+	return job;
 }
 
 /*
@@ -593,6 +810,7 @@ unqueue(
 		p = &g_array_index(self->pending, LfMapPixel, i);
 		if (p->x == x && p->y == y) {
 			g_array_remove_index(self->pending, i);
+			drop_prefetch(self, x, y);
 			return;
 		}
 	}
@@ -654,23 +872,49 @@ apply_plan(LfOverworld *self)
 	sort_pending(self);
 }
 
-/* loads up to @max queued pixels; returns how many were loaded */
+/*
+ * load_queued:
+ * Loads up to @max queued pixels, nearest first; returns how many were
+ * loaded.  Synchronous streaming samples each one here.  Threaded
+ * streaming (@wait FALSE) builds only pixels whose sample is ready and
+ * leaves the others queued for a later frame, so the main thread only
+ * builds scenes; with @wait (lf_overworld_load_pending()) a pixel still
+ * being sampled is sampled here again rather than waited for.
+ */
 static guint
 load_queued(
 	LfOverworld *self,
-	guint        max
+	guint        max,
+	gboolean     wait
 ){
 	guint loaded;
+	guint i;
 
 	loaded = 0;
-	while (loaded < max && self->pending->len > 0) {
+	i = 0;
+	while (loaded < max && i < self->pending->len) {
 		LfMapPixel p;
+		Prefetch *job;
+		gboolean in_flight;
 
-		p = g_array_index(self->pending, LfMapPixel, 0);
-		g_array_remove_index(self->pending, 0);
-		if (load_pixel(self, p.x, p.y) != NULL)
+		p = g_array_index(self->pending, LfMapPixel, i);
+		job = NULL;
+		in_flight = FALSE;
+		if (self->threaded) {
+			job = take_prefetch(self, p.x, p.y, &in_flight);
+			if (job == NULL && !wait) {
+				i++;
+				continue;
+			}
+		}
+		g_array_remove_index(self->pending, i);
+		if (in_flight)
+			drop_prefetch(self, p.x, p.y);
+		if (load_pixel_from(self, p.x, p.y, job) != NULL)
 			loaded++;
+		prefetch_unref(job);
 	}
+	submit_prefetches(self);
 	return loaded;
 }
 
@@ -678,7 +922,48 @@ guint
 lf_overworld_load_pending(LfOverworld *self)
 {
 	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0);
-	return load_queued(self, G_MAXUINT);
+	return load_queued(self, G_MAXUINT, TRUE);
+}
+
+void
+lf_overworld_set_threaded(
+	LfOverworld *self,
+	gboolean     threaded
+){
+	g_autoptr(GError) error = NULL;
+
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+
+	threaded = threaded != FALSE;
+	if (threaded == self->threaded)
+		return;
+	if (!threaded) {
+		/* back to synchronous: the workers finish, their results go */
+		if (self->pool != NULL)
+			g_thread_pool_free(self->pool, TRUE, TRUE);
+		self->pool = NULL;
+		g_mutex_lock(&self->prefetch_lock);
+		g_hash_table_remove_all(self->prefetch);
+		g_mutex_unlock(&self->prefetch_lock);
+		self->threaded = FALSE;
+		return;
+	}
+	self->pool = g_thread_pool_new(prefetch_run, self, PREFETCH_THREADS, FALSE, &error);
+	if (self->pool == NULL) {
+		g_warning("overworld: no streaming threads (%s); sampling stays on the main thread",
+		          error != NULL ? error->message : "unknown error");
+		return;
+	}
+	self->threaded = TRUE;
+	submit_prefetches(self);
+}
+
+gboolean
+lf_overworld_get_threaded(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
+
+	return self->threaded;
 }
 
 /* --- start --- */
@@ -730,6 +1015,9 @@ lf_overworld_start_at_map_pixel(
 	/* InitWorld: forget everything, the start pixel becomes the origin
 	 * (the plan clamps it to the map) */
 	g_array_set_size(self->pending, 0);
+	g_mutex_lock(&self->prefetch_lock);
+	g_hash_table_remove_all(self->prefetch);
+	g_mutex_unlock(&self->prefetch_lock);
 	clear_pixels(self);
 	lrg_terrain_clear(self->terrain);
 	self->n_locations = 0;
@@ -929,7 +1217,7 @@ lf_overworld_update(
 	/* 3. and 4. stream */
 	lf_perf_begin(LF_PERF_STREAM);
 	apply_plan(self);
-	load_queued(self, self->budget);
+	load_queued(self, self->budget, FALSE);
 	lf_perf_end(LF_PERF_STREAM);
 
 	/* 5. animate */

@@ -1400,6 +1400,8 @@ lf_script_api_dispose(GObject *object)
 		self->scripting = NULL;
 	}
 	g_clear_object(&self->last_location);
+	/* M7: the quest recorder disconnects from the bus */
+	g_clear_object(&self->quest_recorder);
 	if (self->game != NULL) {
 		g_object_remove_weak_pointer(G_OBJECT(self->game), (gpointer *)&self->game);
 		self->game = NULL;

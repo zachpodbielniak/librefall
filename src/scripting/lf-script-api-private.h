@@ -17,7 +17,8 @@
  * Adding an area (M2: player, world, test; M3: entity, items, save, ui;
  * M4: chargen, progression, music, lighting, frontend; M5: magic; the
  * lanes applied by the M6 contract: travel, weather, automap, quest; M6:
- * npc, talk, society, economy, crime) means
+ * npc, talk, society, economy, crime; the lanes applied by the M7
+ * contract: special, nav; M7: mainquest) means
  * one new file and one X(<area>) line in LF_SCRIPT_API_MODULES below;
  * nothing else changes.  Registration and the `lf` namespace prelude
  * follow the order of the list, then the order of each table.
@@ -68,7 +69,10 @@ G_BEGIN_DECLS
 	X(talk) \
 	X(society) \
 	X(economy) \
-	X(crime)
+	X(crime) \
+	X(special) \
+	X(nav) \
+	X(mainquest)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -79,7 +83,8 @@ G_BEGIN_DECLS
 #define LF_SCRIPT_API_NESTED_AREAS { "player", "world", "test", "entity", "items", "save", "ui", \
                                      "chargen", "progression", "music", "lighting", "frontend", \
                                      "magic", "travel", "weather", "automap", "quest", "npc", \
-                                     "talk", "society", "economy", "crime", NULL }
+                                     "talk", "society", "economy", "crime", "special", "nav", \
+                                     "mainquest", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {
@@ -122,6 +127,10 @@ struct _LfScriptApi {
 	GHashTable      *watch_counts;   /* hook nick -> GUINT_TO_POINTER(count) */
 	GString         *watch_log;      /* nicks in firing order, comma separated */
 	guint            assert_failures;
+
+	/* lf.test quest helpers (M7, lf-script-api-test-quest.c): what the
+	 * quests did since the first helper call or lf.test.quest_watch() */
+	LfQuestRecorder *quest_recorder; /* owned, nullable */
 };
 
 /* one host function: flat name ("lf_" + namespace member) and callback */
@@ -135,6 +144,31 @@ typedef struct {
 	G_GNUC_INTERNAL extern const LfHostFunction lf_script_api_##area##_functions[];
 
 LF_SCRIPT_API_MODULES(LF_SCRIPT_API_DECLARE_MODULE)
+
+/*
+ * The certification helpers of lf.test (M7 contract; U7.2 owns
+ * lf-script-api-test-quest.c): host functions listed in the test
+ * module's table (lf-script-api-test.c) so they nest as lf.test.*.
+ */
+#define LF_SCRIPT_API_DECLARE_HOST(fn) \
+	G_GNUC_INTERNAL gboolean fn(LrgScripting *scripting, guint n_args, const GValue *args, \
+	                            GValue *return_value, gpointer user_data, GError **error);
+
+LF_SCRIPT_API_DECLARE_HOST(lf_script_test_quest_watch)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_test_quest_log)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_test_quest_message_seen)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_test_quest_task_seen)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_test_quest_ended)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_test_quest_goto)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_test_quest_meet)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_test_quest_defeat)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_test_quest_take)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_test_quest_describe)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_test_cinematics)
+
+/* the API's quest recorder, created on first use (lf-script-api-test-quest.c) */
+G_GNUC_INTERNAL LfQuestRecorder *
+lf_script_api_quest_recorder(LfScriptApi *self);
 
 /* --- GValue helpers --- */
 

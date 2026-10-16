@@ -305,6 +305,26 @@ lf_camera_rig_set_eye_height(
 );
 
 /**
+ * lf_camera_rig_set_view_offset:
+ * @self: an #LfCameraRig
+ * @side: eye offset along the view's right, engine units
+ * @pitch: degrees added to the view's pitch
+ * @yaw: degrees added to the view's yaw
+ *
+ * The first-person head bob (#LfHeadBobber): moves the eye sideways and
+ * nods the view without changing the look (lf_camera_rig_get_look()).
+ * The vertical part of the bob goes into the eye height.  Other camera
+ * modes ignore it.  0, 0, 0 (the default) turns it off.
+ */
+void
+lf_camera_rig_set_view_offset(
+	LfCameraRig *self,
+	gfloat       side,
+	gfloat       pitch,
+	gfloat       yaw
+);
+
+/**
  * lf_camera_rig_set_collision_world:
  * @self: an #LfCameraRig
  * @world: (nullable): geometry the third-person camera must not pass

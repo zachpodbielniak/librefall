@@ -762,6 +762,11 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_QUEST_OFFER_NAME;
 	case LF_UI_WINDOW_KIND_MESSAGE_BOX:
 		return LF_UI_MESSAGE_BOX_NAME;
+	/* M7 contract */
+	case LF_UI_WINDOW_KIND_DAEDRA_SUMMONED:
+		return LF_UI_DAEDRA_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_CREDITS:
+		return LF_UI_CREDITS_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -839,13 +844,16 @@ kind_is_open(
  * self_managed:
  * The lanes' map windows open and close themselves (their own checks,
  * key handling, WINDOW_OPENED / WINDOW_CLOSED): the stack only follows
- * them, adopting one that showed without lf_ui_windows_open().
+ * them, adopting one that showed without lf_ui_windows_open().  The
+ * Daedra summoned window (M7 contract, special lane) is built per
+ * summoning (lf_ui_daedra_window_attach()) and closes on its last click.
  */
 static gboolean
 self_managed(LfUiWindowKind kind)
 {
 	return kind == LF_UI_WINDOW_KIND_TRAVEL_MAP || kind == LF_UI_WINDOW_KIND_AUTOMAP ||
-	       kind == LF_UI_WINDOW_KIND_EXTERIOR_AUTOMAP;
+	       kind == LF_UI_WINDOW_KIND_EXTERIOR_AUTOMAP ||
+	       kind == LF_UI_WINDOW_KIND_DAEDRA_SUMMONED;
 }
 
 /* forgets windows whose roots were hidden or destroyed behind our back,
@@ -855,7 +863,7 @@ stack_prune(LfUiWindows *w)
 {
 	static const LfUiWindowKind adopted[] = {
 		LF_UI_WINDOW_KIND_TRAVEL_MAP, LF_UI_WINDOW_KIND_AUTOMAP,
-		LF_UI_WINDOW_KIND_EXTERIOR_AUTOMAP
+		LF_UI_WINDOW_KIND_EXTERIOR_AUTOMAP, LF_UI_WINDOW_KIND_DAEDRA_SUMMONED
 	};
 	guint i;
 
@@ -946,6 +954,9 @@ open_kind(
 			opened = lf_ui_travel_map_window_open(w->ui, &error);
 		else if (kind == LF_UI_WINDOW_KIND_AUTOMAP)
 			opened = lf_ui_automap_window_open(w->ui);
+		else if (kind == LF_UI_WINDOW_KIND_DAEDRA_SUMMONED)
+			/* only a summoning builds one; this re-raises it */
+			opened = lf_ui_daedra_window_get_open(w->ui) != NULL;
 		else
 			opened = lf_ui_exterior_automap_window_open(w->ui);
 		if (!opened)
@@ -1107,8 +1118,7 @@ on_npc_activated(
 	}
 	if (session == NULL)
 		session = lf_ui_windows_get_session(w);
-	if (!opened && error != NULL && session != NULL &&
-	    !g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED))
+	if (!opened && error != NULL && session != NULL)
 		lf_session_post_message(session, error->message);
 }
 
@@ -1207,6 +1217,187 @@ on_quest_prompt(
 	                       on_prompt_answered, answer, prompt_answer_free);
 }
 
+/* --- M7 contract: the special lane's windows and the end of the game --- */
+
+/* a TEXT.RSC record as a message box (the curses' and the summoning's
+ * texts); a missing record is logged, nothing shows */
+static void
+show_record(
+	LfUiManager *ui,
+	LfSession   *session,
+	guint        record
+){
+	g_auto(GStrv) lines = NULL;
+	g_autoptr(GError) error = NULL;
+
+	lines = lf_ui_daedra_window_record_lines(session, record, lf_session_get_random(session),
+	                                         &error);
+	if (lines == NULL) {
+		g_debug("windows: TEXT.RSC record %u: %s", record, error->message);
+		return;
+	}
+	lf_ui_message_box_show(ui, (const gchar *const *)lines, NULL, NULL, NULL, NULL);
+}
+
+/* LfCurses::text-requested */
+static void
+on_curse_text(
+	LfCurses *curses,
+	gint      record,
+	gpointer  user_data
+){
+	LfUiWindows *w;
+	g_autoptr(LfSession) session = NULL;
+
+	(void)curses;
+	w = lf_ui_windows_state_peek(LF_UI_MANAGER(user_data));
+	session = w != NULL ? lf_ui_windows_get_session(w) : NULL;
+	if (session != NULL && record >= 0)
+		show_record(LF_UI_MANAGER(user_data), session, (guint)record);
+}
+
+/*
+ * offer_lines:
+ * The Daedra's quest messages (QuestorOffer, AcceptQuest, RefuseQuest)
+ * from a held run of the quest (DFU parses the quest before asking); the
+ * held run is dropped at once: the answer starts a fresh run through
+ * LfDaedraSummoning::quest-requested.
+ */
+static void
+offer_lines(
+	LfSession    *session,
+	const gchar  *quest_name,
+	gint          faction_id,
+	gchar      ***offer,
+	gchar      ***accept,
+	gchar      ***refuse
+){
+	LfQuestMachine *machine;
+	LfQuestLibrary *library;
+	g_autoptr(LfQuest) quest = NULL;
+	g_autoptr(GError) error = NULL;
+	guint64 uid;
+
+	*offer = NULL;
+	*accept = NULL;
+	*refuse = NULL;
+	machine = lf_session_get_quest_machine(session);
+	library = lf_session_get_quest_library(session);
+	if (machine == NULL || library == NULL || quest_name == NULL)
+		return;
+	quest = lf_quest_library_load(library, quest_name, &error);
+	if (quest == NULL) {
+		g_debug("windows: the Daedra quest %s: %s", quest_name, error->message);
+		return;
+	}
+	lf_quest_set_faction_id(quest, faction_id);
+	uid = lf_quest_machine_prepare_quest(machine, quest, &error);
+	if (uid == 0) {
+		g_debug("windows: the Daedra quest %s: %s", quest_name, error->message);
+		return;
+	}
+	*offer = lf_quest_machine_expand_message(machine, uid, LF_QUEST_MSG_ID_QUESTOR_OFFER, -1);
+	*accept = lf_quest_machine_expand_message(machine, uid, LF_QUEST_MSG_ID_ACCEPT_QUEST, -1);
+	*refuse = lf_quest_machine_expand_message(machine, uid, LF_QUEST_MSG_ID_REFUSE_QUEST, -1);
+	lf_quest_machine_discard_quest(machine, uid);
+}
+
+/*
+ * on_daedra_summoned:
+ * LfDaedraSummoning::summoned: an offering Daedra speaks in its window
+ * (QuestorOffer, then Y / N), one summoned before speaks record 482 in
+ * it, a failed summoning is a message box of record 484.
+ */
+static void
+on_daedra_summoned(
+	LfDaedraSummoning    *summoning,
+	const LfDaedra       *daedra,
+	LfDaedraSummonResult  result,
+	gpointer              user_data
+){
+	LfUiManager *ui;
+	LfUiWindows *w;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfUiDaedraWindow) window = NULL;
+	g_autoptr(GError) error = NULL;
+
+	(void)summoning;
+	ui = LF_UI_MANAGER(user_data);
+	w = lf_ui_windows_state_peek(ui);
+	session = w != NULL ? lf_ui_windows_get_session(w) : NULL;
+	if (session == NULL || daedra == NULL)
+		return;
+
+	switch (result) {
+	case LF_DAEDRA_SUMMON_OFFERED: {
+		g_auto(GStrv) offer = NULL;
+		g_auto(GStrv) accept = NULL;
+		g_auto(GStrv) refuse = NULL;
+		static const gchar *const empty[] = { "", NULL };
+
+		offer_lines(session, daedra->quest, daedra->faction_id, &offer, &accept, &refuse);
+		window = lf_ui_daedra_window_new_offer(session, daedra, daedra->faction_id,
+		                                       offer != NULL ? (const gchar *const *)offer : empty,
+		                                       (const gchar *const *)accept,
+		                                       (const gchar *const *)refuse);
+		break;
+	}
+	case LF_DAEDRA_SUMMON_SUMMONED_BEFORE: {
+		g_auto(GStrv) lines = NULL;
+
+		lines = lf_ui_daedra_window_record_lines(session, LF_DAEDRA_TEXT_SUMMONED_BEFORE,
+		                                         lf_session_get_random(session), NULL);
+		if (lines != NULL)
+			window = lf_ui_daedra_window_new_text(session, daedra, (const gchar *const *)lines);
+		break;
+	}
+	case LF_DAEDRA_SUMMON_FAILED:
+		show_record(ui, session, LF_DAEDRA_TEXT_FAILED);
+		return;
+	case LF_DAEDRA_SUMMON_NOT_TODAY:
+	case LF_DAEDRA_SUMMON_NOT_ENOUGH_GOLD:
+	default:
+		return;
+	}
+	if (window == NULL)
+		return;
+	if (!lf_ui_daedra_window_attach(window, ui, &error)) {
+		g_message("windows: the Daedra summoned window: %s", error->message);
+		return;
+	}
+	open_kind(w, LF_UI_WINDOW_KIND_DAEDRA_SUMMONED);
+}
+
+/*
+ * on_game_completed:
+ * LfMainQuest::completed with quests.after-ending "credits": the credits
+ * window (U7.1 fills it).  "title" is the game's (LfGame returns to the
+ * front end's title); "continue" shows nothing.
+ */
+static void
+on_game_completed(
+	LfMainQuest *main_quest,
+	LfEnding     ending,
+	gpointer     user_data
+){
+	LfUiManager *ui;
+	LfUiWindows *w;
+	g_autoptr(LfSession) session = NULL;
+	LfAfterEnding after;
+
+	(void)main_quest;
+	ui = LF_UI_MANAGER(user_data);
+	w = lf_ui_windows_state_peek(ui);
+	session = w != NULL ? lf_ui_windows_get_session(w) : NULL;
+	if (session == NULL)
+		return;
+	g_object_get(lf_session_get_config(session), "quests-after-ending", &after, NULL);
+	if (after != LF_AFTER_ENDING_CREDITS)
+		return;
+	lf_ui_credits_window_refresh(ui, ending);
+	open_kind(w, LF_UI_WINDOW_KIND_CREDITS);
+}
+
 /*
  * lf_ui_windows_install:
  * A failure half way destroys the windows built so far, so a retry can
@@ -1235,7 +1426,9 @@ lf_ui_windows_install(
 		LF_UI_TALK_WINDOW_NAME, LF_UI_MERCHANT_SERVICES_NAME, LF_UI_TRADE_WINDOW_NAME,
 		LF_UI_GUILD_SERVICES_NAME, LF_UI_BANK_WINDOW_NAME, LF_UI_TAVERN_WINDOW_NAME,
 		LF_UI_COURT_WINDOW_NAME, LF_UI_QUEST_JOURNAL_NAME, LF_UI_QUEST_OFFER_NAME,
-		LF_UI_MESSAGE_BOX_NAME
+		LF_UI_MESSAGE_BOX_NAME,
+		/* M7 */
+		LF_UI_CREDITS_WINDOW_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -1291,7 +1484,9 @@ lf_ui_windows_install(
 	    lf_ui_court_window_create(ui, session, &local) == NULL ||
 	    lf_ui_quest_journal_window_create(ui, session, &local) == NULL ||
 	    lf_ui_quest_offer_window_create(ui, session, &local) == NULL ||
-	    lf_ui_message_box_create(ui, session, &local) == NULL) {
+	    lf_ui_message_box_create(ui, session, &local) == NULL ||
+	    /* M7 */
+	    lf_ui_credits_window_create(ui, session, &local) == NULL) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1322,6 +1517,16 @@ lf_ui_windows_install(
 		g_signal_connect_object(lf_session_get_quest_world(session), "show-prompt",
 		                        G_CALLBACK(on_quest_prompt), ui, (GConnectFlags)0);
 	}
+	/* M7 contract: the curses' texts, the Daedra, the end of the game */
+	if (lf_session_get_curses(session) != NULL)
+		g_signal_connect_object(lf_session_get_curses(session), "text-requested",
+		                        G_CALLBACK(on_curse_text), ui, (GConnectFlags)0);
+	if (lf_session_get_daedra_summoning(session) != NULL)
+		g_signal_connect_object(lf_session_get_daedra_summoning(session), "summoned",
+		                        G_CALLBACK(on_daedra_summoned), ui, (GConnectFlags)0);
+	if (lf_session_get_main_quest(session) != NULL)
+		g_signal_connect_object(lf_session_get_main_quest(session), "completed",
+		                        G_CALLBACK(on_game_completed), ui, (GConnectFlags)0);
 	if (lf_session_get_buildings(session) != NULL)
 		lf_ui_exterior_automap_window_set_name_provider(ui,
 			LF_AUTOMAP_NAME_PROVIDER(lf_session_get_buildings(session)));
@@ -1433,12 +1638,17 @@ lf_ui_windows_close(
 	/* the lanes' windows close themselves (WINDOW_CLOSED included) */
 	if (self_managed(kind)) {
 		g_array_remove_index(w->stack, (guint)stack_find(w, kind));
-		if (kind == LF_UI_WINDOW_KIND_TRAVEL_MAP)
+		if (kind == LF_UI_WINDOW_KIND_TRAVEL_MAP) {
 			lf_ui_travel_map_window_close(ui);
-		else if (kind == LF_UI_WINDOW_KIND_AUTOMAP)
+		} else if (kind == LF_UI_WINDOW_KIND_AUTOMAP) {
 			lf_ui_automap_window_close(ui);
-		else
+		} else if (kind == LF_UI_WINDOW_KIND_DAEDRA_SUMMONED) {
+			root = kind_root(w, kind);
+			if (root != NULL)
+				lf_ui_frame_hide(root);
+		} else {
 			lf_ui_exterior_automap_window_close(ui);
+		}
 		if (w->stack->len == 0)
 			w->next_level = WINDOWS_BASE_LEVEL;
 		return TRUE;

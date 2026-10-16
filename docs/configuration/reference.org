@@ -18,6 +18,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =video.target-fps= | integer | =60= | 0 .. 1000 | Frame rate cap (0: uncapped) |
 | =video.fov= | number | =65= | 30 .. 120 | Vertical field of view in degrees |
 | =video.intro= | boolean | =true= |  | Play the intro cinematics (ANIM0000.VID, ANIM0011.VID, DAG2.VID) before the title screen; any key skips one |
+| =video.texture-filter= | string | ="point-mipmapped"= |  | How world textures are sampled: point, point-mipmapped (Daggerfall Unity's Point filter with mipmaps), bilinear or trilinear; an unknown name keeps point-mipmapped |
 | =camera.mode= | enum | =first-person= | free, first-person, third-person | Camera at startup: free, first-person or third-person |
 | =camera.distance= | number | =4= | 1 .. 30 | Third-person camera distance in meters |
 | =camera.shoulder-offset= | number | =0.59999999999999998= | -3 .. 3 | Third-person sideways offset in meters (negative: left shoulder) |
@@ -76,12 +77,16 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =enhancements.loiter-limit-hours= | integer | =3= | 1 .. 999 | Longest loiter of the rest window, in hours |
 | =enhancements.spell-lighting= | boolean | =true= |  | Spell missiles, impacts and the casting hand give light (Daggerfall Unity's EnableSpellLighting) |
 | =enhancements.guild-quest-list-box= | boolean | =false= |  | Guild quest givers list the quests the player qualifies for instead of offering one at random (Daggerfall Unity GuildQuestListBox) |
+| =enhancements.advanced-climbing= | boolean | =false= |  | Climb down and sideways, let go with jump or crouch, hang from ceilings and rappel (Daggerfall Unity AdvancedClimbing) |
+| =enhancements.enemy-pathfinding= | boolean | =true= |  | Enemies that cannot see their target follow paths on the dungeon's walk grid (librefall's; off: Daggerfall Unity's steering and search only) |
+| =enhancements.combat-voices= | boolean | =true= |  | Humanoid enemies shout when they attack and when they are hit (Daggerfall Unity CombatVoices) |
 | =magic.spells-path= | string | =null= |  | SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the DAGGER directory above it; not found: a message and no standard spells) |
 | =quests.source= | string | ="qbn"= |  | Where quests come from: qbn (the QBN/QRC files of ARENA2), dfu (Daggerfall Unity quest text from quests.dfu-path) or qbn+dfu-override (QBN, but a quest that also exists as text uses the text) |
 | =quests.dfu-path= | string | =null= |  | A Daggerfall Unity install, its StreamingAssets or its Quests directory (Tables beside it); an explicitly set path without them is an error |
 | =quests.disabled= | list of strings | =[]= |  | Quest names that are never started (e.g. _BRISIEN) |
 | =quests.can-drop-items= | boolean | =false= |  | Quest items may be dropped like other items (Daggerfall Unity CanDropQuestItems) |
 | =quests.rumor-weight= | integer | =50= | 1 .. 100 | Chance in percent that "any news?" answers with a rumour of a running quest rather than a general one (Daggerfall Unity QuestRumorWeight) |
+| =quests.after-ending= | enum | =continue= | continue, credits, title | What follows the main quest's ending cinematic: continue (play on, as Daggerfall Unity), credits (the credits, then play on) or title (back to the title menu) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |
@@ -95,3 +100,4 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =debug.unlimited-magicka= | boolean | =false= |  | The player's spells cost no spell points and are never refused for lack of them |
 | =debug.spellmaker-anywhere= | boolean | =false= |  | The spellmaker, potion maker and item maker open anywhere, not only through the Mages Guild's services (M6) |
 | =debug.reveal-automap= | boolean | =false= |  | The automap reveals every dungeon and interior whole on arrival |
+| =debug.perf-log= | string | =null= |  | Write the frame timing breakdown (docs/world/performance.org) to this file, or to standard error for "-" or "stderr" (null: off unless LIBREFALL_PERF_LOG is set) |

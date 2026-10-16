@@ -60,8 +60,9 @@ lf_ui_windows_install(
  * Shows the window on top of the others and fires the
  * `WINDOW_OPENED` UI event ("window": the kind's nick).  The crafting
  * stations (%LF_UI_WINDOW_KIND_SPELLMAKER, %LF_UI_WINDOW_KIND_POTION_MAKER,
- * %LF_UI_WINDOW_KIND_ITEM_MAKER) open only with
- * `debug.spellmaker-anywhere` until M6 opens them in the mages guild.
+ * %LF_UI_WINDOW_KIND_ITEM_MAKER) open from a guild window that grants
+ * them to a member of sufficient rank (the mages guild, the covens)
+ * or anywhere with `debug.spellmaker-anywhere`.
  *
  * Returns: %FALSE when the windows are not installed or the window may
  *   not open

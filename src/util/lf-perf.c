@@ -93,6 +93,9 @@ typedef struct {
 
 static Perf perf;
 
+/* debug.perf-log (lf_perf_set_log()); the environment wins */
+static gchar *configured_log;
+
 static const gchar *const stage_names[LF_PERF_N_STAGES] = {
 	"update", "stream", "light", "sky", "terrain", "models", "flats", "actors", "ui", "upload"
 };
@@ -125,11 +128,14 @@ perf_init(void)
 	perf.initialised = TRUE;
 	target = g_getenv("LIBREFALL_PERF_LOG");
 	if (target == NULL || *target == '\0')
+		target = configured_log;
+	if (target == NULL || *target == '\0')
 		return;
 
 	perf.enabled = TRUE;
 	perf.out = stderr;
-	if (g_strcmp0(target, "1") != 0 && g_strcmp0(target, "stderr") != 0) {
+	if (g_strcmp0(target, "1") != 0 && g_strcmp0(target, "stderr") != 0 &&
+	    g_strcmp0(target, "-") != 0) {
 		perf.out = fopen(target, "a");
 		if (perf.out == NULL) {
 			g_warning("perf: cannot open %s; logging to stderr", target);
@@ -157,6 +163,22 @@ perf_init(void)
 		perf.gpu = perf.gen_queries != NULL && perf.query_counter != NULL &&
 		           perf.get_query_ui64 != NULL && perf.flush != NULL;
 	}
+}
+
+/*
+ * lf_perf_set_log:
+ * Only before the first measurement: perf_init() reads the target once.
+ */
+void
+lf_perf_set_log(const gchar *target)
+{
+	if (perf.initialised) {
+		g_debug("perf: the log target is read at the first frame; %s ignored",
+		        target != NULL ? target : "(null)");
+		return;
+	}
+	g_free(configured_log);
+	configured_log = g_strdup(target);
 }
 
 gboolean

@@ -72,6 +72,13 @@ Doors (=OpenDoors=, =HandleBashing=): an enemy that can open doors (=can-open-do
 
 Every sound goes out through =emit_sound()=: =LfEnemyAi::sound= (kind, clip, volume) for listeners, then the session's positional sound at that volume, or =LfEntityManager::sound= without a session.  Kinds: =bark=, =move=, =attack=, =hit=, =parry=, =miss=, =voice=, =arrow-shoot=, =arrow-hit=, =fall-damage=.  Attract sounds (=EnemySounds=): with the player within 16 m, every 3 .. 9 s a move sound (one time in five) or a bark, at a quarter volume when static geometry or a door is between them; humanoids but the watch are silent.
 
+* M7 contract additions
+
+- Hooks: =enemy-sound= (consumable, before every sound), =enemy-pacified= (with the HUD line "NAME pacified by SKILL skill."), =enemy-path= (every planned path); [[file:../hooks/reference.org][hooks/reference.org]].
+- The entity manager passes a placed enemy's classic spawn distance type (the RDB flat's sound index) at spawn.
+- Staggered classic updates: each enemy's classic timer starts at its load id's phase of the 62.5 ms interval, so a space's enemies do not all run their classic update in the same frame; =get_targets()= checks every candidate's cheap rules first and casts sight rays best possible candidate first, stopping when no remaining one can win (the targets of DFU's loop, fewer rays).
+- The water probe asks the collision world's water rectangles (=lf_collision_world_get_water_surface()=, movement lane).
+
 * The update budget
 
 librefall's: an enemy without a target or arrows, on the ground, unpushed and farther than =LF_ENEMY_AI_DORMANT_DISTANCE= (48 m) from the player (or with no player) is dormant (=lf_enemy_ai_is_dormant()=): it runs only every =LF_ENEMY_AI_DORMANT_INTERVAL= (0.25 s) with the gathered time, phases staggered by load id.  Walk-grid queries share a per-manager budget of samples expanded (400 000 per second, at most 120 000 banked), refilled by the first enemy's updates; an enemy without budget follows DFU's search until the next try.

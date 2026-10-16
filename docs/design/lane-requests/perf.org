@@ -3,10 +3,12 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design performance
 #+created: 2026-10-16T06:00:00-04:00
-#+updated: 2026-10-16T06:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
 #+version: 0.1.0
 
-* Status: open
+* Status: applied
+
+Applied by the M7 contract (=feat/m7-contract=, [[file:../m7-contract.org][design/m7-contract.org]], section "Lanes applied"): 1 (the librefall side builds against libregnum =feat/perf=; the merge into libregnum =master= is listed in the contract), 2 (=--perf-log FILE= and =debug.perf-log=; the environment wins), 3 (=video.vsync= and =video.target-fps= set on the window before it opens), 4 (enemy classic updates spread over the interval by load id; =get_targets()= casts sight rays best possible candidate first and stops when nobody left can win; same targets as DFU's loop), 5 (=lf_overworld_set_threaded()=: two worker threads sample and lay out nature for the pending pixels, the main thread only builds scenes; =LfMapsFile= decodes its regions under a lock; the windowed game turns it on, headless runs stay synchronous and deterministic).  Nothing left open.  The text below is kept as the record of what was asked.
 
 Branch =feat/lane-perf= (librefall) on top of =feat/lane-render=, and =feat/perf= in libregnum on top of =feat/render-fixes= (which contains =feat/weather-render=).  Measurements, causes and fixes: [[file:../../world/performance.org][world/performance.org]].  The lane edited only render and draw code, its own new files, =src/physics/lf-collision-world.c= (a ray box test) and two places in =src/game/lf-game.c=: the frame marks of the timing log around =pre_update= and render audit D1 (=t3d_class->draw_world = NULL=, also requested in [[file:render.org][render.org]]; apply it once).
 

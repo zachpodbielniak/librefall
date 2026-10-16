@@ -39,6 +39,7 @@ enum {
 	PROP_VIDEO_TARGET_FPS,
 	PROP_VIDEO_FOV,
 	PROP_VIDEO_INTRO,
+	PROP_VIDEO_TEXTURE_FILTER,
 
 	/* camera: */
 	PROP_CAMERA_MODE,
@@ -113,6 +114,9 @@ enum {
 	PROP_ENHANCEMENTS_LOITER_LIMIT_HOURS,
 	PROP_ENHANCEMENTS_SPELL_LIGHTING,
 	PROP_ENHANCEMENTS_GUILD_QUEST_LIST_BOX,
+	PROP_ENHANCEMENTS_ADVANCED_CLIMBING,
+	PROP_ENHANCEMENTS_ENEMY_PATHFINDING,
+	PROP_ENHANCEMENTS_COMBAT_VOICES,
 
 	/* magic: */
 	PROP_MAGIC_SPELLS_PATH,
@@ -123,6 +127,7 @@ enum {
 	PROP_QUESTS_DISABLED,
 	PROP_QUESTS_CAN_DROP_ITEMS,
 	PROP_QUESTS_RUMOR_WEIGHT,
+	PROP_QUESTS_AFTER_ENDING,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -142,6 +147,7 @@ enum {
 	PROP_DEBUG_UNLIMITED_MAGICKA,
 	PROP_DEBUG_SPELLMAKER_ANYWHERE,
 	PROP_DEBUG_REVEAL_AUTOMAP,
+	PROP_DEBUG_PERF_LOG,
 
 	N_PROPS
 };
@@ -725,6 +731,16 @@ lf_config_class_init(LfConfigClass *klass)
 		TRUE, RW_FLAGS);
 
 	/**
+	 * LfConfig:video-texture-filter:
+	 *
+	 * How world textures are sampled.
+	 */
+	properties[PROP_VIDEO_TEXTURE_FILTER] = g_param_spec_string("video-texture-filter", NULL,
+		"How world textures are sampled: point, point-mipmapped (Daggerfall Unity's Point "
+		"filter with mipmaps), bilinear or trilinear; an unknown name keeps point-mipmapped",
+		"point-mipmapped", RW_FLAGS);
+
+	/**
 	 * LfConfig:camera-mode:
 	 *
 	 * Camera mode at startup.
@@ -1267,6 +1283,39 @@ lf_config_class_init(LfConfigClass *klass)
 		FALSE, RW_FLAGS);
 
 	/**
+	 * LfConfig:enhancements-advanced-climbing:
+	 *
+	 * Climb down and sideways, hang from ceilings, rappel.
+	 */
+	properties[PROP_ENHANCEMENTS_ADVANCED_CLIMBING] = g_param_spec_boolean(
+		"enhancements-advanced-climbing", NULL,
+		"Climb down and sideways, let go with jump or crouch, hang from ceilings and rappel "
+		"(Daggerfall Unity AdvancedClimbing)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-enemy-pathfinding:
+	 *
+	 * Enemies that lost sight follow walk-grid paths.
+	 */
+	properties[PROP_ENHANCEMENTS_ENEMY_PATHFINDING] = g_param_spec_boolean(
+		"enhancements-enemy-pathfinding", NULL,
+		"Enemies that cannot see their target follow paths on the dungeon's walk grid "
+		"(librefall's; off: Daggerfall Unity's steering and search only)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-combat-voices:
+	 *
+	 * Humanoid enemies shout when they attack and are hit.
+	 */
+	properties[PROP_ENHANCEMENTS_COMBAT_VOICES] = g_param_spec_boolean(
+		"enhancements-combat-voices", NULL,
+		"Humanoid enemies shout when they attack and when they are hit (Daggerfall Unity "
+		"CombatVoices)",
+		TRUE, RW_FLAGS);
+
+	/**
 	 * LfConfig:magic-spells-path:
 	 *
 	 * SPELLS.STD to read the standard spells from.
@@ -1323,6 +1372,16 @@ lf_config_class_init(LfConfigClass *klass)
 		"Chance in percent that \"any news?\" answers with a rumour of a running quest "
 		"rather than a general one (Daggerfall Unity QuestRumorWeight)",
 		1, 100, 50, RW_FLAGS);
+
+	/**
+	 * LfConfig:quests-after-ending:
+	 *
+	 * What follows an ending of the main quest.
+	 */
+	properties[PROP_QUESTS_AFTER_ENDING] = g_param_spec_enum("quests-after-ending", NULL,
+		"What follows the main quest's ending cinematic: continue (play on, as Daggerfall "
+		"Unity), credits (the credits, then play on) or title (back to the title menu)",
+		LF_TYPE_AFTER_ENDING, LF_AFTER_ENDING_CONTINUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:
@@ -1438,6 +1497,16 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_DEBUG_REVEAL_AUTOMAP] = g_param_spec_boolean("debug-reveal-automap", NULL,
 		"The automap reveals every dungeon and interior whole on arrival",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:debug-perf-log:
+	 *
+	 * Where the frame timing log goes.
+	 */
+	properties[PROP_DEBUG_PERF_LOG] = g_param_spec_string("debug-perf-log", NULL,
+		"Write the frame timing breakdown (docs/world/performance.org) to this file, or to "
+		"standard error for \"-\" or \"stderr\" (null: off unless LIBREFALL_PERF_LOG is set)",
+		NULL, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

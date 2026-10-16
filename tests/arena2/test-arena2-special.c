@@ -20,11 +20,6 @@
 #include "librefall.h"
 #include "items/lf-magic-items-private.h"
 
-#define LIBREFALL_INSIDE
-#include "magic/special/lf-special-private.h"
-#include "ui/windows/daedra/lf-ui-daedra-window.h"
-#undef LIBREFALL_INSIDE
-
 #include <string.h>
 
 static gchar *arena2 = NULL;
@@ -56,7 +51,6 @@ real_session(void)
 	session = lf_session_new(config, hooks, vfs, &error);
 	g_assert_no_error(error);
 	g_assert_nonnull(session);
-	lf_special_attach(session);
 	options = lf_new_game_options_new_from_config(config);
 	g_assert_true(lf_new_game_start(session, options, &error));
 	g_assert_no_error(error);
@@ -351,14 +345,17 @@ main(
 	g_autoptr(LfInstallLocator) locator = NULL;
 	g_autoptr(LfInstall) install = NULL;
 
-	g_test_init(&argc, &argv, NULL);
-
+	/* the install is found with the user's directories, then the tests
+	 * run with isolated ones: saves, addons and caches never reach the
+	 * user's (M7 contract) */
 	locator = lf_install_locator_new();
 	install = lf_install_locator_resolve(locator, NULL);
 	if (install != NULL)
 		arena2 = g_strdup(lf_install_get_arena2_path(install));
 	else
 		g_printerr("# no Daggerfall data found; every test is skipped\n");
+
+	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	g_test_add_func("/arena2/special/artifacts", test_artifacts);
 	g_test_add_func("/arena2/special/daedra-flcs", test_daedra_flcs);

@@ -15,7 +15,6 @@
 
 #include "librefall.h"
 #include "magic/special/lf-daedra.h"
-#include "magic/special/lf-special-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -671,6 +670,29 @@ lf_daedra_summoning_spawn_foes(
 
 /* --- state --- */
 
+/* GCompareFunc of GINT_TO_POINTER keys (the saved summoned flags) */
+static gint
+compare_ints(
+	gconstpointer a,
+	gconstpointer b
+){
+	gint x;
+	gint y;
+
+	x = GPOINTER_TO_INT(a);
+	y = GPOINTER_TO_INT(b);
+	return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+/* the session's service (M7 contract: the session owns it) */
+LfDaedraSummoning *
+lf_daedra_summoning_get_for_session(LfSession *session)
+{
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+
+	return lf_session_get_daedra_summoning(session);
+}
+
 GVariant *
 lf_daedra_summoning_save_state(LfDaedraSummoning *self)
 {
@@ -684,14 +706,14 @@ lf_daedra_summoning_save_state(LfDaedraSummoning *self)
 
 	/* sorted for stable saves */
 	g_variant_builder_init(&ids, G_VARIANT_TYPE("ai"));
-	keys = g_list_sort(g_hash_table_get_keys(self->summoned), (GCompareFunc)lf_special_compare_ints);
+	keys = g_list_sort(g_hash_table_get_keys(self->summoned), (GCompareFunc)compare_ints);
 	for (l = keys; l != NULL; l = l->next)
 		g_variant_builder_add(&ids, "i", GPOINTER_TO_INT(l->data));
 	g_list_free(keys);
 
 	g_variant_builder_init(&reps, G_VARIANT_TYPE("a{ii}"));
 	keys = g_list_sort(g_hash_table_get_keys(self->reputations),
-	                   (GCompareFunc)lf_special_compare_ints);
+	                   (GCompareFunc)compare_ints);
 	for (l = keys; l != NULL; l = l->next)
 		g_variant_builder_add(&reps, "{ii}", GPOINTER_TO_INT(l->data),
 		                      GPOINTER_TO_INT(g_hash_table_lookup(self->reputations, l->data)));

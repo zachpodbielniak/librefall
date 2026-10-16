@@ -675,15 +675,30 @@ lf_curses_new(LfSession *session);
  * lf_curses_get_for_session:
  * @session: the session
  *
- * The session's keeper, created on first use: until the session owns it
- * (lane request) it lives as object data of @session, updates itself
- * after every tick (%LF_HOOK_POST_UPDATE) and registers the "curses"
- * save section.
+ * The session's keeper: lf_session_get_curses() (the session owns it,
+ * updates it every tick and saves it as section "curses" since the M7
+ * contract).
  *
- * Returns: (transfer none): the keeper
+ * Returns: (transfer none) (nullable): the keeper
  */
 LfCurses *
 lf_curses_get_for_session(LfSession *session);
+
+/**
+ * lf_curses_session_reset:
+ * @self: an #LfCurses
+ * @load: %TRUE after a load, %FALSE for a new game
+ *
+ * The keeper adopts the session's player as it is now (its curse,
+ * infection and clan), unless @load is %TRUE and the load just restored
+ * the "curses" section (lf_curses_restore_state()).  The session calls
+ * it on %LF_HOOK_NEW_GAME and %LF_HOOK_LOAD.
+ */
+void
+lf_curses_session_reset(
+	LfCurses *self,
+	gboolean  load
+);
 
 /**
  * lf_curses_update:

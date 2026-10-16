@@ -101,13 +101,28 @@ lf_weather_view_update(
 );
 
 /**
+ * lf_weather_view_draw_world:
+ * @self: an #LfWeatherView
+ * @eye: (array fixed-size=3): the camera's eye, engine units
+ *
+ * Presentation, inside the 3D pass after the lit world: rain streaks and
+ * snow flakes in a box around @eye (libregnum's world-space weather
+ * effects).  Nothing indoors or in clear weather.
+ */
+void
+lf_weather_view_draw_world(
+	LfWeatherView *self,
+	const gfloat  *eye
+);
+
+/**
  * lf_weather_view_draw:
  * @self: an #LfWeatherView
  * @screen_width: the screen in pixels
  * @screen_height: the screen in pixels
  *
- * Presentation only: rain streaks, snow flakes, the fog veil and the
- * lightning flash over the 3D world.
+ * Presentation only, after the 3D pass: the lightning flash and the fog
+ * veil over the world (the rain and snow are lf_weather_view_draw_world()).
  */
 void
 lf_weather_view_draw(

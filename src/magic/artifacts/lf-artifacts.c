@@ -368,24 +368,15 @@ lf_artifacts_player_has(
 
 /*
  * lf_artifacts_take_oghma_level_up:
- * The progression has no "add points" call yet (see the lane request),
- * so the points go in through its own save state: the state is read,
- * "bonus-points" raised (capped by the progression's own validation) and
- * restored.  The mark goes either way so a full pool does not retry.
+ * The book's mark becomes pending bonus points of the progression
+ * (lf_progression_add_bonus_points(), capped there).  The mark goes
+ * either way so a full pool does not retry.
  */
 gboolean
 lf_artifacts_take_oghma_level_up(LfSession *session)
 {
-	g_autoptr(GVariant) state = NULL;
-	g_autoptr(GVariant) changed = NULL;
-	g_autoptr(GError) error = NULL;
-	GVariantBuilder builder;
-	GVariantIter iter;
 	LfProgression *progression;
 	LfPlayer *player;
-	const gchar *key;
-	GVariant *value;
-	gint points;
 
 	g_return_val_if_fail(LF_IS_SESSION(session), FALSE);
 
@@ -396,21 +387,6 @@ lf_artifacts_take_oghma_level_up(LfSession *session)
 	progression = lf_session_get_progression(session);
 	if (progression == NULL)
 		return FALSE;
-
-	points = lf_progression_get_bonus_points(progression) + LF_ARTIFACT_OGHMA_BONUS_POOL;
-	state = lf_progression_save_state(progression);
-	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
-	g_variant_iter_init(&iter, state);
-	while (g_variant_iter_next(&iter, "{&sv}", &key, &value)) {
-		if (strcmp(key, "bonus-points") != 0)
-			g_variant_builder_add(&builder, "{sv}", key, value);
-		g_variant_unref(value);
-	}
-	g_variant_builder_add(&builder, "{sv}", "bonus-points", g_variant_new_int32(points));
-	changed = g_variant_ref_sink(g_variant_builder_end(&builder));
-	if (!lf_progression_restore_state(progression, changed, &error)) {
-		g_message("artifacts: the Oghma Infinium's points were refused: %s", error->message);
-		return FALSE;
-	}
+	lf_progression_add_bonus_points(progression, LF_ARTIFACT_OGHMA_BONUS_POOL);
 	return TRUE;
 }

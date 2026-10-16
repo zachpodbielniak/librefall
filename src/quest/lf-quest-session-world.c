@@ -2990,6 +2990,25 @@ world_play_media(
 		lf_session_play_sound(self->session, id, NULL, 1.0f);
 		return;
 	}
+	/* M7 contract: "play video" queues an unskippable cinematic and
+	 * "play song" goes to the main quest (U7.1); an unknown song stays a
+	 * request */
+	if (self->session != NULL && lf_session_get_main_quest(self->session) != NULL) {
+		LfMainQuest *main_quest;
+
+		main_quest = lf_session_get_main_quest(self->session);
+		if (kind == LF_QUEST_MEDIA_VIDEO && id >= 0) {
+			lf_main_quest_play_video(main_quest, id, NULL);
+			return;
+		}
+		if (kind == LF_QUEST_MEDIA_SONG && name != NULL) {
+			g_autoptr(GError) error = NULL;
+
+			if (lf_main_quest_play_song(main_quest, name, &error))
+				return;
+			g_debug("quest world: play song %s: %s", name, error->message);
+		}
+	}
 	what = g_strconcat("media:", lf_enum_to_nick(LF_TYPE_QUEST_MEDIA_KIND, (gint)kind), NULL);
 	request(self, 0, what, id, name);
 }
@@ -3046,6 +3065,14 @@ world_player_effect(
 				if (lf_npc_manager_spawn_guards(lf_session_get_npcs(self->session), self->session,
 				                                value > 0 ? 3u : 2u, &error) > 0)
 					return;
+			}
+			break;
+		/* M7 contract (special lane request 9): the curses' cures */
+		case LF_QUEST_EFFECT_CURE_VAMPIRISM:
+		case LF_QUEST_EFFECT_CURE_LYCANTHROPY:
+			if (lf_session_get_curses(self->session) != NULL) {
+				lf_curses_cure_player(lf_session_get_curses(self->session));
+				return;
 			}
 			break;
 		case LF_QUEST_EFFECT_ENEMIES_CLEAR: {

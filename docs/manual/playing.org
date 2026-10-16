@@ -1,0 +1,35 @@
+#+title: Playing
+#+description: Controls, the HUD, windows, travel, towns, quests, magic, resting and saving
+#+authors: Zach Podbielniak
+#+categories: librefall manual
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* Controls
+
+U7.5: the default bindings (=docs/configuration/reference.org=, the =bindings= section) and rebinding.
+
+* The HUD and the windows
+
+U7.5: compass, vitals, messages, active effects; the inventory, character sheet, spellbook, journal, maps, rest, pause menu.
+
+* Travel
+
+U7.5: walking the streamed world, the travel map, fast travel and its costs, ships, random encounters.
+
+* Towns and people
+
+U7.5: buildings and their hours, talking, shops, banks, taverns, guilds and temples, the law.
+
+* Quests
+
+U7.5: quest offers, the journal, letters, quest timers.
+
+* Magic
+
+U7.5: casting, the spellmaker, potions, enchanting, curses (vampirism, lycanthropy), Daedra summoning, artifacts.
+
+* Resting and saving
+
+U7.5: rest and loiter, quick save and load, the autosave, the save window.

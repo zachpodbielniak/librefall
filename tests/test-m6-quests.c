@@ -1295,12 +1295,13 @@ test_world_requests(
 
 	(void)data;
 	w = LF_QUEST_WORLD(f->qworld);
+	/* since the M7 contract a video is a cinematic, not a request */
 	lf_quest_world_play_media(w, LF_QUEST_MEDIA_VIDEO, 4, NULL);
+	g_assert_cmpuint(lf_cinematics_get_pending_count(lf_session_get_cinematics(f->session)), ==, 1);
 	lf_quest_world_player_effect(w, LF_QUEST_EFFECT_DISEASE, 3, NULL);
 	lf_quest_world_player_effect(w, LF_QUEST_EFFECT_ENEMIES_CLEAR, 0, NULL);
-	g_assert_cmpuint(f->requests->len, ==, 2);
-	g_assert_cmpstr(g_ptr_array_index(f->requests, 0), ==, "media:video");
-	g_assert_cmpstr(g_ptr_array_index(f->requests, 1), ==, "effect:disease");
+	g_assert_cmpuint(f->requests->len, ==, 1);
+	g_assert_cmpstr(g_ptr_array_index(f->requests, 0), ==, "effect:disease");
 
 	/* teleporting to nowhere fails quietly */
 	lf_quest_binding_init(&none, NULL);

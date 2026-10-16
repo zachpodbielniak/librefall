@@ -557,6 +557,22 @@ lf_progression_get_bonus_points(LfProgression *self)
 }
 
 /*
+ * lf_progression_add_bonus_points:
+ * Capped at the largest pool a save may hold (MAX_PENDING_POINTS).
+ */
+gint
+lf_progression_add_bonus_points(
+	LfProgression *self,
+	gint           points
+){
+	g_return_val_if_fail(LF_IS_PROGRESSION(self), 0);
+
+	if (points > 0)
+		self->bonus_points = MIN(self->bonus_points + points, MAX_PENDING_POINTS);
+	return self->bonus_points;
+}
+
+/*
  * lf_progression_spend_bonus_points:
  * Validate everything, then apply.  When every attribute is at the
  * maximum afterwards the rest of the pool is dropped, as the character

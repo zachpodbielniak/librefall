@@ -1,0 +1,108 @@
+#+title: Daggerfall Unity parity audit
+#+description: Every Daggerfall Unity gameplay window and feature, its librefall equivalent, and the audit's verdict (the M7 parity deliverable)
+#+authors: Zach Podbielniak
+#+categories: librefall design m7 parity
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+M7 ends when every Daggerfall Unity gameplay window and feature has an equivalent in librefall.  This file is the audit's deliverable: one row per window (=Assets/Scripts/Game/UserInterfaceWindows/*.cs=) and per gameplay feature, the librefall file or document that covers it, and a verdict.  The M7 contract ([[file:m7-contract.org][m7-contract.org]]) wrote the skeleton with the contract's best mapping; U7.3 (=m7-parity=) checks each row against the running game on the user's data, fills the verdicts and implements what is missing (or files it as a lane request when it belongs to another unit's files).
+
+Verdicts:
+
+| Verdict | Meaning |
+|---------+---------|
+| =todo= | not audited yet (the contract's default) |
+| =parity= | the same behaviour, checked in a play or window script or by hand (say which) |
+| =partial= | present with named differences (listed in the notes) |
+| =missing= | no equivalent yet: U7.3 implements it or names the unit that does |
+| =n/a= | Daggerfall Unity only, not a gameplay feature (editor windows, post-processing pages, demo windows) or replaced by a librefall design (say which) |
+
+* Windows
+
+| DFU window | librefall | Verdict | Notes |
+|------------+-----------+---------+-------|
+| =DaggerfallStartWindow= | =src/game/states/lf-front-end-states.c= (title menu) | todo | |
+| =DaggerfallStartNewGameWizard=, =CreateChar*= (15 windows) | =src/ui/windows/chargen/= | todo | class questionnaire animations not drawn (M4 note) |
+| =DaggerfallUnitySetupGameWizard= | =src/vfs/lf-install-locator.c=, =--list-installs= | todo | librefall finds the data without a wizard |
+| =DaggerfallHUD= | =src/ui/lf-ui-hud.c= | todo | breath bar (movement lane request 10) |
+| =DaggerfallInventoryWindow= | =src/ui/windows/lf-ui-inventory-window.c= | todo | |
+| =DaggerfallCharacterSheetWindow= | =src/ui/windows/lf-ui-character-sheet.c= | todo | curse heads and paper dolls (special lane request 8) |
+| =DaggerfallPlayerHistoryWindow= | none | todo | the biography's history text |
+| =DaggerfallPauseOptionsWindow= | =src/ui/windows/lf-ui-pause-menu.c= | todo | detail bar and controls page (M3 note) |
+| =DaggerfallControlsWindow=, =DaggerfallJoystickControlsWindow=, =DaggerfallUnityMouseControlsWindow= | =src/ui/windows/lf-ui-options-window.c= (bindings) | todo | rebinding page (M10 U10.5) |
+| =DaggerfallAdvancedSettingsWindow= | options window, =librefall -s=, =config.yaml= | todo | |
+| =DaggerfallUnitySaveGameWindow= | =src/ui/windows/lf-ui-save-window.c= | todo | |
+| =DaggerfallLoadClassicGameWindow= | =--import-classic N=, =--list-classic-saves= | todo | no window: the CLI imports |
+| =DaggerfallRestWindow= | =src/ui/windows/lf-ui-rest-window.c= | todo | |
+| =DaggerfallSpellBookWindow= | =src/ui/windows/magic/lf-ui-spellbook-window.c= | todo | |
+| =DaggerfallSpellMakerWindow=, =SpellIconPickerWindow= | =src/ui/windows/magic/lf-ui-spellmaker-window.c= | todo | |
+| =DaggerfallPotionMakerWindow= | =src/ui/windows/magic/lf-ui-potion-maker-window.c= | todo | |
+| =DaggerfallItemMakerWindow= | =src/ui/windows/magic/lf-ui-item-maker-window.c= | todo | |
+| =DaggerfallUseMagicItemWindow= | =src/ui/windows/magic/lf-ui-use-magic-item-window.c= | todo | |
+| =DaggerfallListPickerWindow= | =src/ui/windows/magic/lf-ui-effect-choice-window.c= and the window's own lists | todo | |
+| =DaggerfallMessageBox=, =DaggerfallInputMessageBox=, =DaggerfallPopupWindow= | =src/ui/windows/quest/lf-ui-message-box.c= | todo | text input box |
+| =DaggerfallTalkWindow= | =src/ui/windows/talk/lf-ui-talk-window.c= | todo | "copy to logbook" (M6 note) |
+| =DaggerfallMerchantServicePopupWindow=, =DaggerfallMerchantRepairPopupWindow=, =DaggerfallTradeWindow= | =src/ui/windows/merchant/lf-ui-merchant-window.c= | todo | |
+| =DaggerfallBankingWindow=, =DaggerfallBankPurchasePopUp= | =src/ui/windows/bank/lf-ui-bank-window.c= | todo | |
+| =DaggerfallTavernWindow= | =src/ui/windows/tavern/lf-ui-tavern-window.c= | todo | |
+| =DaggerfallGuildServicePopupWindow=, =DaggerfallGuildServiceTraining=, =DaggerfallGuildServiceDonation=, =DaggerfallGuildServiceCureDisease=, =DaggerfallWitchesCovenPopupWindow= | =src/ui/windows/guild/lf-ui-guild-window.c= | todo | Daedra summoning service (special lane request 10) |
+| =DaggerfallTeleportPopUp= | guild window (typed town name) | todo | a travel-map teleport mode (M6 note) |
+| =DaggerfallQuestPopupWindow= | =src/ui/windows/quest/lf-ui-quest-offer-window.c= | todo | |
+| =DaggerfallQuestOfferWindow= | =src/ui/windows/quest/lf-ui-quest-offer-window.c= | todo | |
+| =DaggerfallQuestJournalWindow= | =src/ui/windows/quest/lf-ui-quest-journal-window.c= | todo | |
+| =DaggerfallDaedraSummonedWindow= | =src/ui/windows/daedra/lf-ui-daedra-window.c= | todo | |
+| =DaggerfallCourtWindow= | =src/ui/windows/court/lf-ui-court-window.c= | todo | surrender prompt (M6 note) |
+| =DaggerfallTravelMapWindow=, =DaggerfallTravelPopUp= | =src/ui/windows/travel/lf-ui-travel-map-window.c= | todo | |
+| =DaggerfallTransportWindow= | none | todo | foot, horse, cart, ship choice |
+| =DaggerfallAutomapWindow= | =src/ui/windows/automap/lf-ui-automap-window.c= | todo | |
+| =DaggerfallExteriorAutomapWindow= | =src/ui/windows/automap/lf-ui-exterior-automap-window.c= | todo | |
+| =DaggerfallBookReaderWindow= | none | todo | books (plan M8 U8.5) |
+| =DaggerfallVidPlayerWindow= | =src/game/states/lf-video-state.c= (intro), =src/game/lf-game-m7.c= (cinematics) | todo | |
+| =DaggerfallBaseWindow=, =DaggerfallPopupWindow=, =UIWindowFactory=, =WindowMessages=, =HardStrings= | =src/ui/lf-ui-manager.c=, =src/ui/windows/lf-ui-windows.c= | n/a | framework |
+| =DaggerfallEffectSettingsEditorWindow= | none | n/a | an editor tool |
+| =GameEffectsConfigWindow= and its =*ConfigPage= pages, =ColorPicker= | none | n/a | Unity post-processing (=video.retro-mode= is librefall's) |
+| =DemoClassQuestionsWindow=, =DemoFLCWindow= | none | n/a | demos |
+
+* Gameplay features
+
+| DFU feature (main files) | librefall | Verdict | Notes |
+|--------------------------+-----------+---------+-------|
+| Start a new character (=Game/Utility/StartGameBehaviour.cs=) | =src/session/lf-new-game.c= | todo | |
+| Enter and exit (=Game/PlayerEnterExit.cs=) | =src/world/lf-world.c=, =src/interact/lf-activation.c= | todo | special areas (U7.1: =lf_main_quest_is_special_area()=) |
+| Activation (=Game/PlayerActivate.cs=) | =src/interact/lf-activation.c= | todo | WALLAA02 doors (render lane request 5) |
+| Movement, climbing, swimming (=Game/Player*Motor.cs=, =ClimbingMotor.cs=, =LevitateMotor.cs=) | =src/physics/lf-player-motor.c=, =lf-motor-climb.c=, =lf-motor-swim.c=, =lf-movement.c= | todo | |
+| Head bob (=Game/Player/HeadBobber.cs=) | =src/physics/lf-head-bobber.c= | todo | |
+| Weapons and combat (=Game/WeaponManager.cs=, =FormulaHelper.cs=) | =src/combat/=, =src/rules/= | todo | knockback, curse rules (lane requests) |
+| Enemy AI (=Game/EnemyMotor.cs=, =EnemySenses.cs=, =EnemyAttack.cs=) | =src/entity/lf-enemy-ai.c=, =lf-nav-grid.c= | todo | |
+| Magic effects (=Game/MagicAndEffects/=) | =src/magic/= | todo | |
+| Vampirism and lycanthropy | =src/magic/special/lf-curses.c= | todo | |
+| Artifacts (=Game/Items/ItemHelper.cs= artifacts) | =src/magic/artifacts/lf-artifacts.c= | todo | |
+| Items, loot, shops (=Game/Items/=, =Internal/DaggerfallLoot.cs=) | =src/items/=, =src/economy/= | todo | |
+| Factions, guilds (=Game/Guilds/=, =PersistentFactionData.cs=) | =src/society/= | todo | |
+| Talk (=Game/TalkManager.cs=, =MacroHelper.cs=) | =src/talk/= | todo | |
+| Crime and the law (=PlayerEntity.cs= crimes, =DaggerfallCourtWindow.cs=) | =src/crime/= | todo | |
+| Quests (=Game/Questing/=) | =src/quest/= | todo | |
+| Main quest special cases (=QuestMachine.cs=, =Place.cs=, =PlayerActivate.cs=, =DaggerfallDungeon.cs=) | =src/quest/special/lf-main-quest.c= | todo | U7.1 |
+| Travel (=TravelTimeCalculator.cs=, travel windows) | =src/travel/= | todo | |
+| Random encounters (=Utility/RandomEncounters.cs=) | =src/travel/lf-encounters.c= | todo | |
+| Weather (=Game/Weather/=, =WeatherManager.cs=) | =src/world/lf-weather.c=, =lf-weather-view.c= | todo | |
+| Sky (=Internal/DaggerfallSky.cs=) | =src/world/lf-sky.c= | todo | |
+| Lighting (=Utility/*Light*=, =PlayerAmbientLight.cs=) | =src/world/lf-lighting.c= | todo | glowing enemies' lights (enemy AI lane request 7) |
+| Automap (=Game/Automap.cs=, =ExteriorAutomap.cs=) | =src/automap/= | todo | |
+| Music and sound (=Game/SongManager.cs=, =DaggerfallAudioSource.cs=) | =src/audio/= | todo | "play song" (U7.1) |
+| Saves (=Game/Serialization/=) | =src/save/= | todo | |
+| Classic save import (=API/Save/=) | =src/save/classic/= | todo | curses of a classic character (special lane request 12) |
+| Books (=Game/Items/ItemHelper.cs= books, =BookReader=) | none | todo | |
+| Videos (=VidFile.cs=, =FlcFile.cs=) | =src/media/= | todo | |
+| Settings (=SettingsManager.cs=) | =LfConfig= (=docs/configuration/reference.org=) | todo | |
+| Mods (=Game/Utility/ModSupport/=) | =src/mod/=, UI addons | todo | librefall's own mod system |
+
+* How U7.3 audits
+
+1. For each row, the running game on the user's data (=librefall --new-game=, a play or window script where one exists) against Daggerfall Unity's code; note the DFU file and method checked.
+2. =parity= only with a check named in the notes (a play script, a window script screenshot, a hermetic test, or "by hand" with the steps).
+3. A =missing= row is implemented by U7.3 in new files under the area's directory (its own window header, block in =src/librefall.h=, test, docs) or assigned to the unit whose files it needs (U7.4 for the lane request leftovers).
+4. =docs/roadmap.org= gets the summary: counts per verdict and the remaining =partial= notes.

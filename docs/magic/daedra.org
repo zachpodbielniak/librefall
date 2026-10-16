@@ -15,7 +15,7 @@ Daedra summoning (M9 lane special, U9.3) ports Daggerfall Unity's =DaggerfallQue
 | table | =data/tables/daedra.yaml= | the sixteen Daedra (faction, quest, day, FLC, weather bonus), the foes, the formulas' numbers, the TEXT.RSC record ids |
 | service | =src/magic/special/lf-daedra.{h,c}= | =LfDaedra= records, =LfDaedraSummoning= (state, selection, the paid summoning, the answer, the foes) |
 | window | =src/ui/windows/daedra/lf-ui-daedra-window.{h,c}= | =LfUiDaedraWindow=: the animation, the words in chunks, Y / N |
-| wiring | =src/magic/special/lf-special.{h,c}= | the session's service and its save section "daedra" |
+| wiring | =src/session/lf-session.c= (M7 contract) | the session's service, its save section "daedra", =daedra-summoned=, the accepted quest; the windows open the summoned window (=lf-ui-windows.c=) |
 
 * The Daedra
 

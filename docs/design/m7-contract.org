@@ -1,0 +1,188 @@
+#+title: M7 contract: main quest, endings, lane integration, parity and certification
+#+description: Interfaces, semantics, ownership and unit plan of milestone 7, how the contract merged and applied the special, movement, enemy AI, render and performance lanes, and the libregnum branch it needs
+#+authors: Zach Podbielniak
+#+categories: librefall design m7
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M7 ends when the whole base game is playable end to end and renders correctly:
+
+- every finished lane is merged and reachable: special magic (artifacts, Daedra summoning, vampirism and lycanthropy), movement (climbing, swimming, dungeon water, the head bob), enemy AI (navigation, fliers, swimmers, archers, senses), rendering (the painted sky, fog, the light grid, lit windows, spectral enemies, mipmapped textures, UI and video scaling) and performance (60 FPS outdoors, GPU billboards, culling);
+- the main quest =S0000001= .. =S0000999= runs start to finish with its special systems (the Totem and the Mantella, Lysandus, the Daedra quests, the artifacts) and every ending plays its cinematics;
+- every Daggerfall Unity gameplay window and feature has an equivalent ([[file:dfu-parity.org][dfu-parity.org]]);
+- certification scripts prove the opening, each guild's first quest, the main quest and every ending headless on the user's real data ([[file:../testing/certification.org][testing/certification.org]]).
+
+This note is the contract unit U7.0.  It did three things:
+
+1. It merged the five finished lanes (=feat/lane-special=, =feat/lane-movement=, =feat/lane-enemy-ai=, =feat/lane-perf= with =feat/lane-render=) and applied their requests, fixing the known issues listed for the contract ([[*Lanes applied][Lanes applied]], [[*Known issues fixed][Known issues fixed]]).
+2. It declared every M7 interface with full GIR documentation, implemented what every unit needs to share (the cinematics queue, the main quest's state and endings, the quest recorder), wired them into the session, the game, the windows, the configuration, the CLI and the script API, and left the units' behaviour as stubs.  A stub returns the documented empty value or fails with =LF_ERROR_NOT_IMPLEMENTED=; each carries the comment "M7 contract stub: U7.x implements it".  The header comments are normative.
+3. It wrote the skeletons of the M7 deliverables: the parity audit ([[file:dfu-parity.org][dfu-parity.org]]), the user manual ([[file:../manual/00_index.org][manual/]]), the certification target and harness ([[file:../testing/certification.org][testing/certification.org]]), the shared fixtures (=tests/fixtures/lf-test-m7.{c,h}=).
+
+* Architecture
+
+#+begin_example
+          presentation (LfGame, window)                               simulation (LfSession, headless)
+ ┌──────────────────────────────────────────────────────┐   ┌──────────────────────────────────────────────────────┐
+ │ lf-game-m7.c: plays LfCinematics' current request ◀──┼───│ LfCinematics: quest videos, curse videos, endings    │
+ │   (session held, key skips only when allowed)        │   │   ◀─ LfMainQuest (play video, endings, completion)   │
+ │ water surfaces + underwater tint (LfWaterRenderer)   │   │   ◀─ LfCurses::video-requested                       │
+ │ head bob (LfHeadBobber → lf_camera_rig_set_view_off.)│   │ LfMovement (breath, drowning, motor skills, save)    │
+ │ rain/snow in 3D, flash + veil (LfWeatherView on Lrg) │   │ LfCurses, LfDaedraSummoning (saves, hooks, quests)   │
+ │ Daedra summoned window, curse texts, credits window  │   │ enemy AI: enemy-sound/-pacified/-path, nav grid      │
+ │ overworld streaming on worker threads                │   │ LfQuestRecorder + lf_quest_certify_* (U7.2)          │
+ └──────────────────────────────────────────────────────┘   └──────────────────────────────────────────────────────┘
+#+end_example
+
+Tick order (=run_tick()= in =lf-session.c=), M6's with the M7 additions in bold: pre-update (*=LfMovement= copies the player's skills into the motor*) → the motor (*with the look pitch*) → the world → actions → the player entity → melee → the automap → the NPCs → the entities → casting and magic → rest or progression → encounters → the weather → music, ambience, lighting → the quest machine, the quest world → guild ranks, the economy, the law → *the curses, the Oghma Infinium's points, the cinematics (headless: finish), the main quest* → the clock → post-update (*=LfMovement=: breath, drowning, fatigue, tallies*).
+
+** Rules for every M7 type
+
+- As M6: single-threaded simulation, =(transfer full)= constructors, =(transfer none)= getters, the session owns every object, headless first, every roll from the session's =LfRandom=, nothing reads wall-clock time in the simulation.  The one exception is presentation-side: the overworld's worker threads (=lf_overworld_set_threaded()=) only run pure sampling functions; headless runs keep the synchronous default.
+- Game data from the user's ARENA2 at run time; numbers a unit needs in =data/tables/*.yaml= with a provenance header (=main-quest.yaml= is U7.1's).  No Bethesda text in the repository (the fixtures' quests are invented, named in the unused =S00009xx= range).
+- Errors in =LF_ERROR=; no new error codes.  Saves: one session section per subsystem (="mainquest"= is new; ="curses"=, ="daedra"=, ="movement"= moved into the session).
+- Ports name their Daggerfall Unity sources in the file header and in [[file:../licenses.org][licenses.org]].
+
+* Types and functions
+
+Headers are the reference.  "Real" marks what the contract implemented (tested in =tests/test-m7-contract.c=).
+
+** Enums (=src/lf-enums.h=, U7.0, done)
+
+| Enum | Values (nicks) | Notes |
+|------+----------------+-------|
+| =LfEnding= | =none=, =daggerfall=, =sentinel=, =wayrest=, =orsinium=, =king-of-worms=, =underking=, =blades= | =LF_ENDING_COUNT= (7); global variables 11, 14, 17, 13, 12, 16, 18 (=lf_ending_get_global_var()=) |
+| =LfCinematicReason= | =script=, =quest=, =curse=, =ending=, =intro= | the =reason= of =quest-video= |
+| =LfAfterEnding= | =continue=, =credits=, =title= | =quests.after-ending= |
+
+Appended: =LfUiWindowKind= gains =daedra-summoned= (special lane) and =credits= (U7.1).  Forward declarations of the lanes' and M7 types are in =src/lf-types.h=.  The lanes' own enums (=LfArtifact=, =LfCurse=, =LfCurseStage=, =LfVampireClan=, =LfCurseRefusal=, =LfDaedraWeather=, =LfDaedraSummonResult=, =LfMotorMode=, =LfWaterDepth=, =LfBobStyle=) stay in their files.
+
+** Cinematics (=src/media/lf-cinematics.h=, real)
+
+=LfCinematics=: the session's FIFO of cinematic requests.  =lf_cinematics_request(names, reason, skippable, quest)= emits =quest-video= (a consuming handler skips it), queues it and emits =::requested=; =request_video(n)= queues =ANIMnnnn.VID= unskippable.  =get_current()=, =get_pending_count()=, =get_names()=, =get_reason()=, =get_skippable()=, =get_quest()=; =finish(id, skipped)= ends the current one (=::finished=); =set_presenter()= / =has_presenter()= / =is_holding()=: the window plays the queue and holds the session, without a presenter =update()= (the session's tick) finishes everything; =get_history()= (first file of each finished request), =clear()= (new game, load).  See [[file:../media/cinematics.org][media/cinematics.org]].
+
+** Main quest (=src/quest/special/lf-main-quest.h=)
+
+=LfMainQuest= (session-owned, section ="mainquest"=, =LF_MAIN_QUEST_STATE_VERSION= 1).  Real: =new()=, =detach()=, =reset()=, =get_ending()=, =is_completed()=, =complete(ending)= (=game-completed= with =ending=, =global=, =after=, then =::completed=), =play_video(n, quest)= (a quest cinematic), =save_state()= / =restore_state()= (validated), =lf_main_quest_is_story_quest()=, =is_protected_quest()=, =lf_ending_get_global_var()=, =lf_ending_from_global_var()=; constants =LF_MAIN_QUEST_PREFIX=, =LF_MAIN_QUEST_ITEM_TOTEM= (280), =LF_MAIN_QUEST_ITEM_MANTELLA= (282), =LF_MAIN_QUEST_MANTELLAN_CRUX_SITE= (50000).  Stubs (U7.1): =update()= (the ending detection: an ending global set by the final quest, its cinematic marked =ending=, =complete()= when it finishes; the story's hard-coded behaviours), =play_song()= (=LF_ERROR_NOT_IMPLEMENTED=), =is_story_dungeon()= and =is_special_area()= (=FALSE=).  The quest world routes =LF_QUEST_MEDIA_VIDEO= to =play_video()= and =LF_QUEST_MEDIA_SONG= to =play_song()= (an unknown song stays a =quest-request=).  See [[file:../quests/main-quest.org][quests/main-quest.org]].
+
+Window: =src/ui/windows/credits/lf-ui-credits-window.h= (=CreditsWindow=, =lf_ui_credits_window_create()= real root, =lf_ui_credits_window_refresh(ui, ending)= stub).  The windows open it on =LfMainQuest::completed= when =quests.after-ending= is =credits=; =title= is U7.1's (=LfGame= back to the front end's title).
+
+** Certification harness (=src/quest/lf-quest-certify.h=)
+
+Real: =LfQuestRecorder= (=new(hooks)=, =has_message()=, =has_task()=, =has_ended()=, =get_log()=, =get_line_count()=, =clear()=; lines =started:Q:UID=, =ended:Q:1|0=, =task:Q:T:1|0=, =message:Q:ID=, =video:Q:FILE=, =completed:ENDING=; connected early so a consuming =quest-video= handler does not hide a request).  Stubs (U7.2): =lf_quest_certify_goto()=, =meet()=, =defeat()=, =take()= (=LF_ERROR_NOT_IMPLEMENTED=), =describe()= (=NULL=).  Semantics in the header and [[file:../testing/certification.org][testing/certification.org]].
+
+** Session (=src/session/lf-session.h=, done)
+
+New getters =lf_session_get_movement()=, =get_curses()=, =get_daedra_summoning()=, =get_cinematics()=, =get_main_quest()=; =lf_session_suppress_enemy_spawns()= (the next space change removes the placed enemies after they spawned and keeps wandering monsters away; for the vampire's wake).  =create_m7()= runs after the player and its effects exist.  New game: the curses adopt the new player, the summonings and cinematics are forgotten, the main quest resets.  Load: the curses adopt the loaded player unless the save restored their section; the cinematics are cleared.
+
+** Overworld (=src/world/lf-overworld.h=, done)
+
+=lf_overworld_set_threaded()= / =get_threaded()=: pending map pixels are sampled (terrain, tiles, location placement) and their nature laid out on two worker threads, at most six ahead; each update builds the ready ones on the main thread within the load budget.  =LfMapsFile= decodes regions under a lock (=LfBlocksFile= already had one); the rest of the sampling path is pure.  Same pixels as synchronous streaming (checked by =/m7-contract/overworld/threaded=); the window turns it on.
+
+** Camera rig (=src/game/lf-camera-rig.h=, done)
+
+=lf_camera_rig_set_view_offset(rig, side, pitch, yaw)=: the head bob's sideways eye offset and nod in first person, without changing the look.
+
+** Progression (=src/entity/lf-progression.h=, done)
+
+=lf_progression_add_bonus_points()= (special lane request 8; the Oghma Infinium).
+
+* Hooks
+
+Appended after =building-locked=: =curse-changed=, =daedra-summoned= (broadcast; emitted by the session from =LfCurses= and =LfDaedraSummoning=), =enemy-sound= (consumable), =enemy-pacified=, =enemy-path= (broadcast; emitted by =LfEnemyAi=), =quest-video= (consumable; =LfCinematics=), =game-completed= (broadcast; =LfMainQuest=).  Fields, emitters and the M7 ordering: [[file:../hooks/reference.org][hooks/reference.org]].  Updated rows: =inventory-changed= (reason =reward=), =player-landed= (water, climbing), =save= (the =movement= section refuses while rappelling).
+
+* Configuration
+
+| Key | Type | Default | Meaning | Reader |
+|-----+------+---------+---------+--------|
+| =video.texture-filter= | string | =point-mipmapped= | =point=, =point-mipmapped=, =bilinear=, =trilinear= | session's assets (render lane) |
+| =enhancements.advanced-climbing= | bool | false | DFU AdvancedClimbing | =LfMovement= (movement lane) |
+| =enhancements.enemy-pathfinding= | bool | true | walk-grid paths for enemies that lost sight | =LfEnemyAi= (enemy AI lane) |
+| =enhancements.combat-voices= | bool | true | DFU CombatVoices | =LfEnemyAi= (enemy AI lane) |
+| =quests.after-ending= | enum =continue= / =credits= / =title= | =continue= | what follows an ending | windows, game (U7.1) |
+| =debug.perf-log= | string | null | the frame timing log ("-" or "stderr": standard error) | =lf_game_run()= (perf lane) |
+
+=video.vsync= and =video.target-fps= existed and are now applied (=lf_game_run()=; "uncapped" is the template's highest rate, 240).  Regenerated: =data/default-config.yaml=, [[file:../configuration/reference.org][configuration/reference.org]].
+
+* Command line (=src/main.c=, done)
+
+| Option | Effect |
+|--------+--------|
+| =--perf-log FILE= | =debug.perf-log= (=-= for standard error) |
+
+* Script API
+
+=LF_SCRIPT_API_MODULES= gains =special= (the lane's module, now registered), =nav= (=lf.nav.path()=, =samples()=) and =mainquest= (=lf.mainquest.*=), all nested.  =lf.player= gains =mode()=, =water_depth()=, =breath()=, =max_breath()=, =slipping()=; =lf.world= gains =water_surface(x, z)=; =lf.entity= gains =ai_target()=, =ai_set_target()=, =ai_path_length()=, =ai_dormant()=, =knockback()=, =language()=; =lf.test= gains the certification helpers (=quest_watch()=, =quest_log()=, =quest_message_seen()=, =quest_task_seen()=, =quest_ended()=, =quest_goto()=, =quest_meet()=, =quest_defeat()=, =quest_take()=, =quest_describe()=, =cinematics()=; =src/scripting/lf-script-api-test-quest.c=, rows in the test module's table).  Lists: [[file:../mods/scripting-api.org][mods/scripting-api.org]].
+
+* lf-dump
+
+New subcommand =mainquest ARENA2= (=tools/lf-dump-mainquest.c=): the story quests (protected ones marked) and the endings' global variables; U7.1 adds each quest's videos and songs and which ending each video belongs to.
+
+* Build
+
+- =make test-certify= (=tests/certify/*.lua=, =CERTIFY_FRAMES=, =CERTIFY_SCRIPTS=).
+- =test-arena2=, =test-play=, =test-certify= and =test-window= run with the XDG data, config, cache and state directories in a temporary directory (the =ISOLATE= / =UNISOLATE= recipe fragments); =tests/perf/run-perf.sh= does the same.
+- Sources, headers, tests and fixtures are still collected by wildcards: new units need no Makefile edits.
+
+* Fixtures (=tests/fixtures/lf-test-m7.{c,h}=)
+
+=lf_tm7_write_story_pack(dir)=: the M6 Daggerfall Unity quest pack plus two invented story quests (=S0000990= plays video 5 and sets a global, =S0000991= plays video 10 and ends when the Blades ending's global 18 is set) and invented global variable names.  Blocks for U7.1 and U7.2.
+
+* libregnum upstream
+
+The lanes need libregnum =feat/perf= (which contains =feat/render-fixes= and =feat/weather-render=): distance fog in =LrgLightSet= and lit billboards, the weather renderers (=lrg_weather_manager_render_world()= / =render_overlay()=), =lrg_texture_set_sampling()=, the light grid, light limit and emission maps, the GPU billboard path, the collision instance tree, the terrain one-pass build and the template's target FPS fix.  No public API was changed by =feat/perf= itself.
+
+The contract added =fix/m7-test-term= on top of =feat/perf= (=bd8cd0f=, worktree =trees/lrg-m7=): =tests/test-term.c= drops the system libdecor GTK plugin's =Gtk-WARNING= ("gtk_disable_setlocale() must be called before gtk_init()", logged by GLFW's Wayland decorations for the second window) through a log writer instead of aborting; everything else stays fatal.  The warning comes from the system's libdecor plugin, not from libregnum.  The libregnum tests for weather (45), weather-render (21), light-set (11), billboard-batch (10), static-batch (13), terrain (12), collision-mesh (18), sky-dome (7) and term (17) pass on that branch.
+
+The librefall submodule points at =bd8cd0f=.  *Open:* merging =fix/m7-test-term= into libregnum =master= (a fast-forward: it is =feat/perf= plus one commit) and checking out the new master in =deps/libregnum= with a rebuild (=make deps=) was not done by the contract: the session refused changes to the shared libregnum master and its checkout.  Until then units build with =LIBREGNUM_DIR=/var/home/zach/source/projects/librefall/trees/lrg-m7= (built in release with GIR).
+
+No further libregnum API is required by M7.  Optional upstream work a unit may take (own branch, tests, =docs/modules/*.org=): an =LrgCharacterMove.touching_sides= flag (movement lane request 13), per-texel emission in =LrgBillboardBatch= (the spectral eyes, render lane note), a =target-fps= range starting at 0 for a true "uncapped".
+
+* Units and file ownership
+
+Only the owning unit edits a file during the fan-out; contract files not listed are frozen for M7 (ask integration).  Units add tests as =tests/test-<unit>.c= (wildcards), docs under their =docs/<area>/=, public headers in their block of =src/librefall.h= (blocks prepared), rows in [[file:../licenses.org][licenses.org]] for ports.
+
+| Unit | Worktree / branch | Scope | Owns | Depends on |
+|------+-------------------+-------+------+------------|
+| U7.0 | =m7-contract= / =feat/m7-contract= | this contract and the lane application | =src/lf-enums.*=, =src/lf-types.h=, =src/lf-error.h=, =src/hooks/lf-hook-bus.c=, =src/config/lf-config.{h,c}= + regenerated files, =src/main.c=, =src/librefall.h=, =src/scripting/lf-script-api-private.h=, =lf-script-api.c=, the test module's table rows, =tools/lf-dump.{h,c}=, =Makefile=, =rules.mk=, =src/session/lf-session.{h,c}=, =src/game/lf-game{.c,-private.h}=, =src/game/lf-game-m7.c=, =src/game/lf-camera-rig.{h,c}=, =src/ui/windows/lf-ui-windows.{h,c}=, =src/media/lf-cinematics.{h,c}=, =docs/hooks/reference.org=, =docs/design/m7-contract.org=, =tests/test-m7-contract.c= | - |
+| U7.1 | =m7-mainquest= / =feat/m7-mainquest= | the main quest end to end: the story's hard-coded rules, Totem and Mantella, Lysandus, the Daedra quests' artifacts as quest rewards, "play song", the ending detection, the credits window and =title=, =lf-dump mainquest= | =src/quest/special/*=, =data/tables/main-quest.yaml=, =src/ui/windows/credits/*=, =src/scripting/lf-script-api-mainquest.c=, =tools/lf-dump-mainquest.c=, the main quest blocks of =src/quest/lf-quest-session-world.c= (site 50000, artifact item resources, protected quests in the machine's clear), its block of =src/interact/lf-activation.c= (show-text people), =tests/test-main-quest.c=, =tests/arena2/test-arena2-main-quest.c=, its fixture block, =docs/quests/main-quest.org= | - |
+| U7.2 | =m7-certify= / =feat/m7-certify= | the certification harness and scripts | =src/quest/lf-quest-certify.{h,c}= (the actions; the recorder may grow), =src/scripting/lf-script-api-test-quest.c=, =tests/certify/*=, =tests/test-certify.c=, its fixture block, =docs/testing/certification.org= | U7.1 (endings) against stubs |
+| U7.3 | =m7-parity= / =feat/m7-parity= | the parity audit and what it finds missing (new windows: books, transport, player history, a text input box, the travel-map teleport) | =docs/design/dfu-parity.org=, new files under =src/ui/windows/<new area>/= with their headers and =librefall.h= block, =tests/test-parity-*.c=, =tests/window/m7-parity*.lua= | U7.1, U7.4 for rows in their files |
+| U7.4 | =m7-polish= / =feat/m7-polish= | the lane requests' open items (listed in each [[file:lane-requests/00_index.org][lane request]]'s status), rendering and 60 FPS acceptance | =src/combat/lf-melee.c=, =lf-weapon-view.c=, =src/entity/lf-rest.c= (curse block), =src/entity/lf-entity-manager.c= (nav grid at transitions, aquatic water level), =src/world/lf-lighting.c= (glow lights), =src/world/lf-overworld.c= (tile query), =src/audio/lf-sound-events.c=, =src/ui/lf-ui-hud.c= (breath bar), =src/ui/windows/lf-ui-character-sheet.c=, =src/ui/windows/guild/*= (Daedra service), =src/save/classic/*= (curses), =src/magic/special/lf-curses.c= (spawn suppression), =src/interact/lf-activation.c= (WALLAA02 doors; not U7.1's block), =src/ui/lf-ui-skin-modern.c=, =src/entity/lf-enemy-ai.c=, =src/travel/*= and =src/talk/*= / =src/crime/*= / =src/entity/lf-npc-manager.c= curse checks, =tests/test-m7-polish.c= | - |
+| U7.5 | =m7-docs= / =feat/m7-docs= | the user manual, the docs indexes, the play-through checklist, building notes | =docs/manual/*=, =docs/testing/playthrough.org=, =docs/building.org=, =docs/architecture.org=, index pages | all (writes against the contract, updates at integration) |
+| integration | =m7-integration= | merge, libregnum, acceptance | =docs/roadmap.org=, =tests/play/m7-*.lua=, =tests/window/m7-*.lua=, frozen-file fixes | all |
+
+Merge order at integration: libregnum (=fix/m7-test-term= into =master=, submodule) → U7.1 → U7.4 → U7.2 → U7.3 → U7.5, then =make clean all=, =make tests=, =make gir=, =make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests=, =make test-arena2=, =make test-play=, =make test-certify=, =make test-window=.
+
+* What is real in U7.0 and what is a stub
+
+| Real (tested in =tests/test-m7-contract.c= and the lanes' tests) | Stub (later unit) |
+|------------------------------------------------------------------+-------------------|
+| hooks, reductions, enums, window kinds, config keys, =--perf-log= | |
+| the five lanes in the session, the game and the windows | the open lane items (U7.4) |
+| =LfCinematics= and its presentation | |
+| =LfMainQuest= state, endings table, completion and its hook, "play video", save section | ending detection, story rules, "play song", story dungeons, special areas (U7.1) |
+| the credits window's root | its layout (U7.1) |
+| =LfQuestRecorder=, =lf.test.cinematics()= | =lf_quest_certify_*()= (U7.2) |
+| threaded overworld streaming | |
+| the parity audit's skeleton, the manual's outline | their content (U7.3, U7.5) |
+
+* Lanes applied
+
+The contract merged =feat/lane-special=, =feat/lane-movement=, =feat/lane-enemy-ai= and =feat/lane-perf= (with =feat/lane-render=) in that order.  Conflicts: the doc indexes and =docs/licenses.org= (both sides kept), and =src/entity/lf-enemy-ai.c= (the enemy AI lane's rewrite kept, the M6 acceptance fix =lf_enemy_ai_respond_private()= ported onto it).  Each request's status section says what was applied and what is left to whom: [[file:lane-requests/special.org][special]], [[file:lane-requests/movement.org][movement]], [[file:lane-requests/enemy-ai.org][enemy AI]], [[file:lane-requests/render.org][render]], [[file:lane-requests/perf.org][perf]].  Interim shims removed: =src/magic/special/lf-special.{h,c}= and =lf-special-private.h= (object data on the session), the =movement= built-in feature (=src/physics/lf-movement-feature*=), the test files' =LIBREFALL_INSIDE= includes, =adopt_marker()= in the enemy AI, the Oghma Infinium's detour through the progression's save state.  Cross-lane fixes: the AI's water probe uses the movement lane's water rectangles (water triangles are no longer ray targets); the render lane's =draw_world = NULL= line dropped (the M6 no-op override stays, =test-game-shell= checks it).
+
+* Known issues fixed
+
+- Enemy AI burst (perf request 4): classic updates spread by load id over the 62.5 ms interval; =get_targets()= checks the cheap rules for every candidate and casts sight rays best possible first, stopping when no remaining candidate can win (same targets as DFU's loop).
+- Streaming on the main thread (perf request 5): =lf_overworld_set_threaded()=.
+- Real-data runs wrote the user's directories (an arena2 test overwrote =~/.local/share/librefall/saves/autosave.yaml=): every real-data target and the perf script isolate the XDG directories; the lanes' arena2 tests find the install before =g_test_init(G_TEST_OPTION_ISOLATE_DIRS)=.
+- =test-music=: passes 6 of 6 runs in release here, on the merged tree and on the M6 verification build; no failure could be reproduced, so nothing was changed.  The integration's ASAN run is the next check.
+- Dead =LF_ERROR_NOT_IMPLEMENTED= filters and stale interim comments (the M6 verifier's list): =lf-ui-merchant-window.c=, =lf-ui-guild-window.c=, =lf-ui-windows.c= (filters removed), =lf-ui-windows.h= (crafting stations), =lf-travel.h= (ships), =lf-quest-session-world.h= (the M6 block comment).
+- A committed conflict marker in =docs/design/00_index.org= (from the lane merge) removed.
+- Known, not fixed: =/crime/doors= fails about one run in twelve on master as well (the activation enters a building the =building-locked= hook denied); flagged for a separate task.
+
+* Fedora packages
+
+Nothing new: plain GLib (=GThreadPool=) on the existing graylib and libregnum; libregnum's weather renderers need no new library.

@@ -124,6 +124,20 @@ G_BEGIN_DECLS
  * @LF_HOOK_SENTENCED: a court sentenced the player (M6)
  * @LF_HOOK_BUILDING_LOCKED: the game decides whether a building's door
  *   is locked (decision: allow opens it, deny locks it; M6)
+ * @LF_HOOK_CURSE_CHANGED: the player became a vampire or a werecreature,
+ *   or was cured (M7 contract, special lane)
+ * @LF_HOOK_DAEDRA_SUMMONED: a Daedra summoning was answered (summoned,
+ *   summoned before, failed; M7 contract, special lane)
+ * @LF_HOOK_ENEMY_SOUND: an enemy is about to make a sound (consumable:
+ *   a consuming handler mutes or replaces it; M7 contract, enemy AI lane)
+ * @LF_HOOK_ENEMY_PACIFIED: a language skill pacified an enemy (M7
+ *   contract, enemy AI lane)
+ * @LF_HOOK_ENEMY_PATH: an enemy planned a walk-grid path (M7 contract,
+ *   enemy AI lane)
+ * @LF_HOOK_QUEST_VIDEO: a cinematic is about to play outside the intro
+ *   (quest "play video", a curse's dream, an ending; consumable: a
+ *   consuming handler skips it; M7)
+ * @LF_HOOK_GAME_COMPLETED: the main quest ended with an ending (M7)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -235,6 +249,16 @@ typedef enum {
 	LF_HOOK_ARRESTED,
 	LF_HOOK_SENTENCED,
 	LF_HOOK_BUILDING_LOCKED,
+
+	/* M7 contract: the special and enemy AI lanes, cinematics, endings;
+	 * reductions in lf_hook_point_get_reduction() */
+	LF_HOOK_CURSE_CHANGED,
+	LF_HOOK_DAEDRA_SUMMONED,
+	LF_HOOK_ENEMY_SOUND,
+	LF_HOOK_ENEMY_PACIFIED,
+	LF_HOOK_ENEMY_PATH,
+	LF_HOOK_QUEST_VIDEO,
+	LF_HOOK_GAME_COMPLETED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1565,6 +1589,10 @@ GType lf_save_kind_get_type(void) G_GNUC_CONST;
  *   or the guild quest list (M6, U6.7)
  * @LF_UI_WINDOW_KIND_MESSAGE_BOX: the classic message box: quest
  *   popups and letters, prompts, shop quality, notices (M6, U6.7)
+ * @LF_UI_WINDOW_KIND_DAEDRA_SUMMONED: a summoned Daedra speaks over its
+ *   FLC animation (M7 contract, special lane)
+ * @LF_UI_WINDOW_KIND_CREDITS: the end of the game after an ending
+ *   cinematic (`quests.after-ending` "credits"; M7, U7.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1596,7 +1624,9 @@ typedef enum {
 	LF_UI_WINDOW_KIND_COURT,
 	LF_UI_WINDOW_KIND_QUEST_JOURNAL,
 	LF_UI_WINDOW_KIND_QUEST_OFFER,
-	LF_UI_WINDOW_KIND_MESSAGE_BOX
+	LF_UI_WINDOW_KIND_MESSAGE_BOX,
+	LF_UI_WINDOW_KIND_DAEDRA_SUMMONED,
+	LF_UI_WINDOW_KIND_CREDITS
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;
@@ -3080,6 +3110,89 @@ GType lf_court_plea_get_type(void) G_GNUC_CONST;
  * Number of #LfEffectModifier values.
  */
 #define LF_EFFECT_MODIFIER_COUNT (6)
+
+/* --- M7: main quest, endings, cinematics (M7 contract) --- */
+
+/**
+ * LfEnding:
+ * @LF_ENDING_NONE: no ending (the main quest is not finished)
+ * @LF_ENDING_DAGGERFALL: the Mantella went to Daggerfall (Gothryd)
+ * @LF_ENDING_SENTINEL: to Sentinel (Akorithi)
+ * @LF_ENDING_WAYREST: to Wayrest (Eadwyre)
+ * @LF_ENDING_ORSINIUM: to Orsinium (Gortwog)
+ * @LF_ENDING_KING_OF_WORMS: to the King of Worms
+ * @LF_ENDING_UNDERKING: to the Underking
+ * @LF_ENDING_BLADES: to the Blades for the Emperor (Brisienna)
+ *
+ * The seven endings of the main quest: whom the player gave the
+ * Mantella (the Numidium).  Each ending is one global quest variable the
+ * final quest sets (DFU Quests-GlobalVars.txt: 11, 17, 13, 14, 12, 16,
+ * 18; lf_ending_get_global_var()) and one ending cinematic, which the
+ * main quest reads from the user's quest data.  Values are append-only.
+ */
+typedef enum {
+	LF_ENDING_NONE,
+	LF_ENDING_DAGGERFALL,
+	LF_ENDING_SENTINEL,
+	LF_ENDING_WAYREST,
+	LF_ENDING_ORSINIUM,
+	LF_ENDING_KING_OF_WORMS,
+	LF_ENDING_UNDERKING,
+	LF_ENDING_BLADES
+} LfEnding;
+
+GType lf_ending_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ENDING (lf_ending_get_type())
+
+/**
+ * LF_ENDING_COUNT:
+ *
+ * The number of real endings (%LF_ENDING_NONE excluded).
+ */
+#define LF_ENDING_COUNT (7)
+
+/**
+ * LfCinematicReason:
+ * @LF_CINEMATIC_REASON_SCRIPT: a script or mod asked for it
+ * @LF_CINEMATIC_REASON_QUEST: a quest's "play video" action
+ * @LF_CINEMATIC_REASON_CURSE: a curse's dream or transformation (the
+ *   special lane's #LfCurses::video-requested)
+ * @LF_CINEMATIC_REASON_ENDING: the main quest's ending
+ * @LF_CINEMATIC_REASON_INTRO: the new game's intro (the front end plays
+ *   the launch intro itself; this is for a scripted replay)
+ *
+ * Why an #LfCinematics request was made (the `reason` field of
+ * %LF_HOOK_QUEST_VIDEO).  Values are append-only.
+ */
+typedef enum {
+	LF_CINEMATIC_REASON_SCRIPT,
+	LF_CINEMATIC_REASON_QUEST,
+	LF_CINEMATIC_REASON_CURSE,
+	LF_CINEMATIC_REASON_ENDING,
+	LF_CINEMATIC_REASON_INTRO
+} LfCinematicReason;
+
+GType lf_cinematic_reason_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_CINEMATIC_REASON (lf_cinematic_reason_get_type())
+
+/**
+ * LfAfterEnding:
+ * @LF_AFTER_ENDING_CONTINUE: the game goes on after the ending
+ *   cinematic (Daggerfall Unity)
+ * @LF_AFTER_ENDING_CREDITS: the credits window, then the game goes on
+ * @LF_AFTER_ENDING_TITLE: back to the title menu (classic Daggerfall
+ *   ends the program)
+ *
+ * What follows an ending (`quests.after-ending`).
+ */
+typedef enum {
+	LF_AFTER_ENDING_CONTINUE,
+	LF_AFTER_ENDING_CREDITS,
+	LF_AFTER_ENDING_TITLE
+} LfAfterEnding;
+
+GType lf_after_ending_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_AFTER_ENDING (lf_after_ending_get_type())
 
 /**
  * lf_enum_from_nick:

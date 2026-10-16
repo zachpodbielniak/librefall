@@ -19,6 +19,14 @@
  *   kill(id)                            lf_entity_die()
  *   spawn(mobile_id, x, y, z)           lf_entity_manager_spawn_enemy()
  *   ai_state(id)                        LfEnemyAiState nick (nil for the player)
+ *   ai_target(id)                       the enemy's target id, or nil (M7
+ *                                       contract, enemy AI lane)
+ *   ai_set_target(id, target)           forces a target (nil: none)
+ *   ai_path_length(id)                  walk-grid waypoints left
+ *   ai_dormant(id)                      the enemy sleeps far from the player
+ *   knockback(id, speed, dx, dy, dz)    pushes the enemy along a direction
+ *   language(mobile_id)                 the LfSkill nick that pacifies it
+ *                                       ("none")
  *   level(), attribute(name), skill(name)   the player
  *
  * Unknown ids fail with LF_ERROR_NOT_FOUND so a script error names them.
@@ -525,6 +533,179 @@ host_entity_ai_state(
 }
 
 /* =========================================================================
+ * Enemy AI (M7 contract, enemy AI lane request 8)
+ * ========================================================================= */
+
+/* argument @index as an enemy's AI */
+static LfEnemyAi *
+require_ai(
+	gpointer       user_data,
+	const gchar   *name,
+	const GValue  *args,
+	guint          index,
+	GError       **error
+){
+	LfEntity *entity;
+	LfEnemyAi *ai;
+
+	entity = require_entity(user_data, name, args, index, error);
+	if (entity == NULL)
+		return NULL;
+	ai = LF_IS_ENEMY(entity) ? lf_enemy_get_ai(LF_ENEMY(entity)) : NULL;
+	if (ai == NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "%s: entity %s is not an enemy", name,
+		            lf_entity_get_name(entity) != NULL ? lf_entity_get_name(entity) : "?");
+	return ai;
+}
+
+static gboolean
+host_entity_ai_target(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEnemyAi *ai;
+	LfEntity *target;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.entity.ai_target", n_args, 1, 1, error))
+		return FALSE;
+	ai = require_ai(user_data, "lf.entity.ai_target", args, 0, error);
+	if (ai == NULL)
+		return FALSE;
+	target = lf_enemy_ai_get_target(ai);
+	if (target != NULL)
+		lf_script_return_load_id(return_value, lf_entity_get_load_id(target));
+	return TRUE;
+}
+
+static gboolean
+host_entity_ai_set_target(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEnemyAi *ai;
+	LfEntity *target;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.entity.ai_set_target", n_args, 1, 2, error))
+		return FALSE;
+	ai = require_ai(user_data, "lf.entity.ai_set_target", args, 0, error);
+	if (ai == NULL)
+		return FALSE;
+	target = NULL;
+	if (n_args == 2 && G_IS_VALUE(&args[1])) {
+		target = require_entity(user_data, "lf.entity.ai_set_target", args, 1, error);
+		if (target == NULL)
+			return FALSE;
+	}
+	lf_enemy_ai_set_target(ai, target);
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
+static gboolean
+host_entity_ai_path_length(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEnemyAi *ai;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.entity.ai_path_length", n_args, 1, 1, error))
+		return FALSE;
+	ai = require_ai(user_data, "lf.entity.ai_path_length", args, 0, error);
+	if (ai == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, (gint64)lf_enemy_ai_get_path_length(ai));
+	return TRUE;
+}
+
+static gboolean
+host_entity_ai_dormant(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEnemyAi *ai;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.entity.ai_dormant", n_args, 1, 1, error))
+		return FALSE;
+	ai = require_ai(user_data, "lf.entity.ai_dormant", args, 0, error);
+	if (ai == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_enemy_ai_is_dormant(ai));
+	return TRUE;
+}
+
+static gboolean
+host_entity_knockback(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEnemyAi *ai;
+	gdouble speed;
+	gfloat direction[3];
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.entity.knockback", n_args, 5, 5, error))
+		return FALSE;
+	ai = require_ai(user_data, "lf.entity.knockback", args, 0, error);
+	if (ai == NULL ||
+	    !lf_script_require_number("lf.entity.knockback", args, 1, &speed, error) ||
+	    !lf_script_require_position("lf.entity.knockback", args, 2, direction, error))
+		return FALSE;
+	lf_enemy_ai_knockback(ai, (gfloat)speed, direction);
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
+static gboolean
+host_entity_language(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	gint64 mobile_id;
+
+	(void)scripting;
+	(void)user_data;
+	if (!lf_script_check_arity("lf.entity.language", n_args, 1, 1, error))
+		return FALSE;
+	if (!lf_script_value_get_int64(&args[0], &mobile_id)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.entity.language: argument 1 (mobile id) must be a number");
+		return FALSE;
+	}
+	lf_script_return_string(return_value,
+	                        lf_enum_to_nick(LF_TYPE_SKILL,
+	                                        (gint)lf_enemy_ai_get_language_skill((gint)mobile_id)));
+	return TRUE;
+}
+
+/* =========================================================================
  * The player's statistics
  * ========================================================================= */
 
@@ -632,6 +813,13 @@ const LfHostFunction lf_script_api_entity_functions[] = {
 	{ "lf_entity_kill", host_entity_kill },
 	{ "lf_entity_spawn", host_entity_spawn },
 	{ "lf_entity_ai_state", host_entity_ai_state },
+	/* M7 contract: enemy AI lane */
+	{ "lf_entity_ai_target", host_entity_ai_target },
+	{ "lf_entity_ai_set_target", host_entity_ai_set_target },
+	{ "lf_entity_ai_path_length", host_entity_ai_path_length },
+	{ "lf_entity_ai_dormant", host_entity_ai_dormant },
+	{ "lf_entity_knockback", host_entity_knockback },
+	{ "lf_entity_language", host_entity_language },
 	{ "lf_entity_level", host_entity_level },
 	{ "lf_entity_attribute", host_entity_attribute },
 	{ "lf_entity_skill", host_entity_skill },

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
 #+version: 0.1.0
 
 Each milestone starts with a contract unit (=Ux.0=) that fixes the shared interfaces every parallel unit codes against.  Its note lives here and stays the reference while the milestone is in flight; the subsystem docs take over once the units land.
@@ -12,9 +12,7 @@ Each milestone starts with a contract unit (=Ux.0=) that fixes the shared interf
 - [[file:m3-contract.org][m3-contract.org]]: M3 "Fight, loot, save": game data readers (CLASS*.CFG, MONSTER.BSA, FALL.EXE), rules (=LfRandom=, tables, formulas), entities and enemy AI, items, loot and containers, melee and the weapon view, save games, the classic windows, sound effects, hooks, configuration, CLI, the libregnum positional audio API, and which unit owns which file
 - [[file:m4-contract.org][m4-contract.org]]: M4 "Front end, character creation, progression, audio, lighting": the merged reader lanes, =LfFrontEnd= and its states, =LfCharacterDocument= and =LfChargen=, progression and rest, the song manager, music player and the libregnum =LrgMidiSynth= API, ambience, lighting, video playback, the new windows, hooks, configuration, CLI, and which unit owns which file
 - [[file:m5-contract.org][m5-contract.org]]: M5 "Magic": the effect framework implemented by the contract (effects, incumbents, scripted effects, bundles, the effect manager, the registry, costs and saving throws, spellbooks, the round clock, starting spells), the 153 effect classes split over three units, casting and missiles, enemy spellcasting, the magic windows, potions, enchantments and magic items, hooks, configuration, CLI, =lf.magic=, the libregnum particle billboard renderer API, and which unit owns which file
-<<<<<<< HEAD
 - [[file:m6-contract.org][m6-contract.org]]: M6 "Towns, NPCs, talk, factions, guilds, commerce, crime and live quests": the four lanes merged and wired (quests, travel and weather, automaps, UI addons and classic saves), factions and guilds, the building directory, NPCs and townsfolk, talk and macros, the economy, crime and the court, live quests in towns, the town windows, hooks, configuration, CLI, the script modules, and which unit owns which file
-- [[file:lane-requests/00_index.org][lane-requests/]]: what parallel lanes need from the next contract (shared files they may not edit); the four requests are applied (M6 contract)
-=======
-- [[file:lane-requests/00_index.org][lane-requests/]]: what parallel lanes need from the next contract (shared files they may not edit)
->>>>>>> feat/lane-special
+- [[file:m7-contract.org][m7-contract.org]]: M7 "Main quest, endings, lane integration, parity and certification": the special, movement, enemy AI, render and performance lanes merged and wired, the cinematics, the main quest and its endings, the certification harness, the parity audit, the user manual, hooks, configuration, CLI, the script modules, the libregnum branch, and which unit owns which file
+- [[file:dfu-parity.org][dfu-parity.org]]: the Daggerfall Unity parity audit: every gameplay window and feature, its librefall equivalent and the verdict (M7 U7.3)
+- [[file:lane-requests/00_index.org][lane-requests/]]: what parallel lanes need from the next contract (shared files they may not edit); the nine requests are applied (M6 and M7 contracts)

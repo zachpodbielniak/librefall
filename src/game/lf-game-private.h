@@ -59,7 +59,6 @@ struct _LfGame {
 	gboolean      transition_pending;
 	gboolean      ready_emitted;
 	gboolean      sneaking;      /* controls.toggle-sneak state */
-	gfloat        bob_phase;     /* controls.head-bobbing */
 	gfloat        synced_look[2]; /* yaw, pitch sync_rig() last gave the rig */
 
 	/* M3 presentation (wired by the M3 contract, U3.0) */
@@ -82,6 +81,14 @@ struct _LfGame {
 	LfUiAddonHost   *addons;        /* nullable: --no-mods, no window */
 	LfUiEventBridge *ui_events;     /* nullable */
 	LfModHost       *mods;          /* weak: whose search paths addons use */
+
+	/* M7 contract presentation: the movement lane's water and head bob,
+	 * the session's cinematics (lf-game-m7.c) */
+	LfWaterRenderer *water;         /* nullable before the window */
+	LfHeadBobber    *bobber;        /* owned */
+	LfVideoSequence *cinematic;     /* the playing request, or NULL */
+	guint            cinematic_id;  /* its LfCinematics id */
+	gboolean         cinematic_skippable;
 
 	/* lf_game_request_screenshot(): the next drawn frame goes to a PNG */
 	gchar          *screenshot_path;   /* pending capture, or NULL */
@@ -141,6 +148,69 @@ lf_game_show_loading(LfGame *game);
  */
 G_GNUC_INTERNAL gboolean
 lf_game_front_end_active(LfGame *game);
+
+/*
+ * lf_game_setup_m7:
+ * Window start-up (post_startup): the water renderer, the cinematics
+ * presenter.  (lf-game-m7.c)
+ */
+G_GNUC_INTERNAL void
+lf_game_setup_m7(LfGame *game);
+
+/*
+ * lf_game_present_m7:
+ * Per presented frame, before the session steps: plays the session's
+ * current cinematic (starting it, skipping it on a key when allowed,
+ * finishing it) and advances an open Daedra window's animation.
+ * Returns TRUE while a cinematic holds the simulation.
+ */
+G_GNUC_INTERNAL gboolean
+lf_game_present_m7(
+	LfGame  *game,
+	gdouble  delta
+);
+
+/*
+ * lf_game_draw_world_m7:
+ * Inside the world state's 3D pass, after the lit world: the space's
+ * water surfaces and the rain and snow around the eye.
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_m7(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+/*
+ * lf_game_draw_ui_m7:
+ * The 2D pass before the weapon and the HUD: a playing cinematic covers
+ * the screen (returns TRUE: nothing else draws), else the underwater
+ * tint and an open Daedra window's animation.
+ */
+G_GNUC_INTERNAL gboolean
+lf_game_draw_ui_m7(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
+/*
+ * lf_game_head_bob_m7:
+ * sync_rig()'s head bob: advances the bobber and gives the rig its
+ * sideways offset and nod; returns the vertical offset for the eye.
+ */
+G_GNUC_INTERNAL gfloat
+lf_game_head_bob_m7(
+	LfGame  *game,
+	gdouble  delta
+);
+
+/*
+ * lf_game_shutdown_m7:
+ * Window shutdown, while the context exists: GPU data, the presenter.
+ */
+G_GNUC_INTERNAL void
+lf_game_shutdown_m7(LfGame *game);
 
 /*
  * lf_game_route_ui_input:

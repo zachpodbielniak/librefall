@@ -22,6 +22,21 @@
  *   screenshot(path)        windowed runs: the next drawn frame as a PNG
  *   screenshot_done()       the capture was written (raises when it failed)
  *
+ * M7 contract: the certification helpers (lf-script-api-test-quest.c,
+ * U7.2; docs/testing/certification.org):
+ *
+ *   quest_watch()                   start recording what the quests do
+ *   quest_log()                     the recorder's lines, "\n" separated
+ *   quest_message_seen(quest, id)   a quest (nil: any) showed message id
+ *   quest_task_seen(quest, task)    a task was set
+ *   quest_ended(quest)              nil while running, else its success
+ *   quest_goto(uid, place)          the player goes to a quest place
+ *   quest_meet(uid, person)         ... stands before a person and clicks
+ *   quest_defeat(uid, foe)          ... kills a quest foe
+ *   quest_take(uid, item)           ... takes a quest item
+ *   quest_describe(uid)             a run's tasks, timers and bindings
+ *   cinematics()                    videos played, comma separated
+ *
  * There are no coroutines and no waits: a script registers
  * lf.on("post-update", fn) and advances its own state machine one tick at
  * a time, which every backend (Lua, Python, Gjs, crispy C) supports.
@@ -476,5 +491,17 @@ const LfHostFunction lf_script_api_test_functions[] = {
 	{ "lf_test_log", host_test_log },
 	{ "lf_test_screenshot", host_test_screenshot },
 	{ "lf_test_screenshot_done", host_test_screenshot_done },
+	/* M7 contract: the certification helpers (lf-script-api-test-quest.c) */
+	{ "lf_test_quest_watch", lf_script_test_quest_watch },
+	{ "lf_test_quest_log", lf_script_test_quest_log },
+	{ "lf_test_quest_message_seen", lf_script_test_quest_message_seen },
+	{ "lf_test_quest_task_seen", lf_script_test_quest_task_seen },
+	{ "lf_test_quest_ended", lf_script_test_quest_ended },
+	{ "lf_test_quest_goto", lf_script_test_quest_goto },
+	{ "lf_test_quest_meet", lf_script_test_quest_meet },
+	{ "lf_test_quest_defeat", lf_script_test_quest_defeat },
+	{ "lf_test_quest_take", lf_script_test_quest_take },
+	{ "lf_test_quest_describe", lf_script_test_quest_describe },
+	{ "lf_test_cinematics", lf_script_test_cinematics },
 	{ NULL, NULL }
 };

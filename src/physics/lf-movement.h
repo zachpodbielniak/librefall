@@ -100,13 +100,10 @@ lf_movement_new(LfSession *session);
  * lf_movement_get_for_session:
  * @session: a session
  *
- * The movement of @session, created (lf_movement_new()) and kept as
- * object data of the session on the first call, released with it.
- * Interim path until the session owns one (see
- * docs/design/lane-requests/movement.org); integration keeps the name
- * as a getter.
+ * The movement of @session: lf_session_get_movement() (the session
+ * owns it since the M7 contract).
  *
- * Returns: (transfer none): the session's movement
+ * Returns: (transfer none) (nullable): the session's movement
  */
 LfMovement *
 lf_movement_get_for_session(LfSession *session);

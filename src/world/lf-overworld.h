@@ -224,6 +224,38 @@ guint
 lf_overworld_get_load_budget(LfOverworld *self);
 
 /**
+ * lf_overworld_set_threaded:
+ * @self: an #LfOverworld
+ * @threaded: sample pending map pixels on worker threads
+ *
+ * Threaded streaming (M7 contract): the pending map pixels, nearest
+ * first, are sampled (terrain heights, tiles, location placement) and
+ * their nature laid out on two worker threads, at most six ahead; each
+ * lf_overworld_update() builds the scenes of the pixels whose samples
+ * are ready (up to the load budget) on the calling thread, so crossing
+ * a pixel boundary no longer costs a frame the sampling's 14 ms.  The
+ * results are those of synchronous streaming (the same pure
+ * functions); only the frame a pixel appears in can differ, so the
+ * windowed game turns it on and headless runs keep the deterministic
+ * synchronous default.  lf_overworld_load_pending() never waits for a
+ * worker.  Turning it off waits for the workers.
+ */
+void
+lf_overworld_set_threaded(
+	LfOverworld *self,
+	gboolean     threaded
+);
+
+/**
+ * lf_overworld_get_threaded:
+ * @self: an #LfOverworld
+ *
+ * Returns: whether streaming samples on worker threads
+ */
+gboolean
+lf_overworld_get_threaded(LfOverworld *self);
+
+/**
  * lf_overworld_set_load_budget:
  * @self: an #LfOverworld
  * @budget: map pixels loaded per lf_overworld_update(), at least 1

@@ -1566,8 +1566,7 @@ services_action(
 		break;
 	}
 	session = lf_ui_windows_get_session(w);
-	if (!ok && error != NULL && session != NULL &&
-	    !g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED))
+	if (!ok && error != NULL && session != NULL)
 		lf_session_post_message(session, error->message);
 }
 

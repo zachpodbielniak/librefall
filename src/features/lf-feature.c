@@ -11,7 +11,6 @@
 
 #include "librefall.h"
 #include "features/lf-feature-builtin-private.h"
-#include "physics/lf-movement-feature-private.h"
 
 typedef struct {
 	gboolean active;
@@ -135,8 +134,6 @@ lf_feature_registry_ensure_builtin(void)
 {
 	lf_feature_registry_register(LF_TYPE_FEATURE_THIRD_PERSON_BODY);
 	lf_feature_registry_register(LF_TYPE_FEATURE_HUD);
-	/* movement lane: interim wiring of LfMovement and LfWaterRenderer */
-	lf_feature_registry_register(LF_TYPE_FEATURE_MOVEMENT);
 }
 
 gchar *

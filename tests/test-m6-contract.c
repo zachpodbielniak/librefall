@@ -73,7 +73,8 @@ test_hook_nicks_and_reductions(void)
 	 * M6's follow quest-request */
 	g_assert_cmpint(LF_HOOK_QUEST_STARTED, ==, LF_HOOK_MAGIC_ROUND + 1);
 	g_assert_cmpint(LF_HOOK_NPC_CLICKED, ==, LF_HOOK_QUEST_REQUEST + 1);
-	g_assert_cmpint(LF_HOOK_BUILDING_LOCKED + 1, ==, LF_HOOK_LAST);
+	/* the M7 contract's points follow building-locked */
+	g_assert_cmpint(LF_HOOK_BUILDING_LOCKED + 1, ==, LF_HOOK_CURSE_CHANGED);
 }
 
 /* --- enums --- */

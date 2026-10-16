@@ -93,6 +93,10 @@ Conventions: positions are engine units (Daggerfall units / 40, Y up, north is -
 | =weapon_ready()= (M3) | none | boolean | |
 | =health()=, =max_health()= (M3) | none | integers | the player entity |
 | =dead()= (M3) | none | boolean | =lf_session_is_player_dead()= |
+| =mode()= (M7 contract, movement lane) | none | =LfMotorMode= nick (=ground=, =swim=, =climb=, =hang=, =rappel=, =levitate=, =noclip=) | |
+| =water_depth()= (M7 contract) | none | =LfWaterDepth= nick (=none=, =shallow=, =swimming=, =submerged=) | |
+| =breath()=, =max_breath()= (M7 contract) | none | integers | =LfMovement=: breath left under water (0 in air), Endurance / 2 |
+| =slipping()= (M7 contract) | none | boolean | the motor slides down a wall |
 
 The latched input is the script's own =LfMotorInput=, handed to =lf_session_set_player_input()= on every change; a new session starts it from zero.  The first latch (=move()=, =jump()=, =crouch()=, =sneak()=, =walk_to()=) connects one =pre-update= handler (late priority, owned by the script) that hands the latched input over again before every tick while any of it is active: a windowed game writes the keyboard's input into the session at the start of every frame, which would otherwise undo a script's =move()= after one tick.  After =stop()= (and with crouch and sneak off) the keyboard has the player again.  A pending =jump()= is handed over once more at the next tick for the same reason.
 
@@ -139,6 +143,14 @@ The active space's objects are, inside, the objects of the dungeon or interior s
 | =log()= | none | watched hooks in firing order, comma separated | |
 | =screenshot(path)= | file path (=.png=; relative to the working directory; missing directories created) | =true= | windowed only: =lf_game_request_screenshot()= captures the next frame the window draws (3D, weapon, HUD, open windows, after =draw-hud=); a second call before the capture replaces the first; headless raises =LF_ERROR_UNSUPPORTED= |
 | =screenshot_done()= | none | =false= while the capture waits for its frame, =true= once the PNG is written | a failed capture raises its message (=lf_game_get_screenshot_error()=) |
+| =quest_watch()= (M7) | none | =true= | starts the script's =LfQuestRecorder= (every quest helper starts it; call this first to record from the start) |
+| =quest_log()= (M7) | none | the recorder's lines, "\n" separated | lines =started:Q:UID=, =ended:Q:1/0=, =task:Q:TASK:1/0=, =message:Q:ID=, =video:Q:FILE=, =completed:ENDING= |
+| =quest_message_seen(quest, id)= (M7) | quest name or =nil= for any, message id | boolean | |
+| =quest_task_seen(quest, task)= (M7) | quest name or =nil=, task symbol | boolean | the task was set |
+| =quest_ended(quest)= (M7) | quest name | =nil= while no run ended, else its success | |
+| =quest_goto(uid, place)=, =quest_meet(uid, person)=, =quest_defeat(uid, foe)=, =quest_take(uid, item)= (M7, U7.2) | quest uid, resource symbol | =true= | the certification actions (=lf_quest_certify_*()=, [[file:../testing/certification.org][testing/certification.org]]); they raise the action's error |
+| =quest_describe(uid)= (M7, U7.2) | quest uid | string or =nil= | a run's tasks, timers and bindings |
+| =cinematics()= (M7) | none | the first file of every finished cinematic, comma separated | =LfCinematics= history |
 
 Lua is LuaJIT (Lua 5.1): =math.atan= takes one argument and silently ignores a second, so a two-argument arctangent is =math.atan2= (=local atan2 = math.atan2 or math.atan= works on both).
 
@@ -184,6 +196,12 @@ Entities are named by their load id as a decimal string (64-bit ids do not fit s
 | =kill(id)= | load id | =true= | =lf_entity_die()= without a killer |
 | =spawn(mobile_id, x, y, z)= | mobile id, engine position | the new enemy's load id | =lf_entity_manager_spawn_enemy()=; walkers drop to the floor; raises without an enemy catalog |
 | =ai_state(id)= | load id | =LfEnemyAiState= nick, =nil= for the player | |
+| =ai_target(id)= (M7 contract, enemy AI lane) | load id | the target's load id or =nil= | |
+| =ai_set_target(id [, target])= (M7 contract) | load ids; none or =nil= clears | =true= | |
+| =ai_path_length(id)= (M7 contract) | load id | walk-grid waypoints left | |
+| =ai_dormant(id)= (M7 contract) | load id | boolean | far from the player, updated less often |
+| =knockback(id, speed, dx, dy, dz)= (M7 contract) | load id, speed, direction | =true= | =lf_enemy_ai_knockback()= |
+| =language(mobile_id)= (M7 contract) | mobile id | =LfSkill= nick that pacifies it (=none=) | |
 | =level()= | none | the player's level | |
 | =attribute(name)= | =LfAttribute= nick (=strength= .. =luck=) | the player's live value | |
 | =skill(name)= | =LfSkill= nick (=hand-to-hand=, =dodging=, ...) | the player's live value | |
@@ -487,6 +505,36 @@ Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/
 | =arrest()=, =arrested()= | the guards take the player (=false= without a crime); waiting for the court |
 | =court([plea])= | judges (plea nick, =guilty= by default) and serves the sentence: the punishment's nick |
 | =reputation_loss(crime)= | the classic legal reputation loss of a crime |
+
+** M7 contract modules
+
+*** lf.world addition (movement lane)
+
+| Function | Returns |
+|----------+---------|
+| =water_surface(x, z)= | the engine Y of the water over x, z, or =nil= |
+
+*** lf.special (=src/scripting/lf-script-api-special.c=, special lane)
+
+The functions are listed in the file's header comment and in [[file:../magic/curses.org][magic/curses.org]], [[file:../magic/daedra.org][magic/daedra.org]], [[file:../magic/artifacts.org][magic/artifacts.org]]: =curse()=, =stage()=, =infect(curse)=, =make_cursed(curse [, clan])=, =cure()=, =clan()=, =set_clan(clan)=, =feed()=, =sated()=, =transformed()=, =shapechange([force])=, =check_rest()=, =check_travel()=, =give_artifact(name)=, =has_artifact(name)=, =daedra_count()=, =daedra(index)=, =summon(...)=, =answer(index, faction, accept)=, =set_daedra_reputation(faction, reputation)=.
+
+*** lf.nav (=src/scripting/lf-script-api-nav.c=, enemy AI lane)
+
+| Function | Returns |
+|----------+---------|
+| =path(x, y, z, x2, y2, z2)= | the walk-grid waypoints "x,y,z,..." between two feet positions, or =nil= (no grid outside, no path) |
+| =samples()= | walkable samples of the current space's grid, 0 without one |
+
+*** lf.mainquest (=src/scripting/lf-script-api-mainquest.c=, M7; U7.1)
+
+| Function | Returns |
+|----------+---------|
+| =ending()= | =LfEnding= nick (=none= before the end) |
+| =completed()= | an ending played to its end |
+| =complete(ending)= | =true=: completes the game (=game-completed= fires) |
+| =global(ending)= | the ending's global quest variable |
+| =story(name)=, =protected(name)= | a story quest; a quest that never ends early |
+| =play_video(n)= | queues =ANIMnnnn.VID= as a quest cinematic: its id, 0 when a =quest-video= handler skipped it |
 
 ** Script files: lf_mod_host_load_script_file()
 

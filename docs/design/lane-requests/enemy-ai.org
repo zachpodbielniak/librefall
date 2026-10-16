@@ -3,8 +3,12 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design enemy-ai
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
 #+version: 0.1.0
+
+* Status: applied
+
+Applied by the M7 contract (=feat/m7-contract=, [[file:../m7-contract.org][design/m7-contract.org]], section "Lanes applied"): 1, 2, 3 (=enemy-sound=, =enemy-pacified= with the HUD line, =enemy-path=), 4 (the spawn distance type passed at spawn; =adopt_marker()= removed), 8 (=lf.entity.ai_*=, =knockback=, =language=, the =lf.nav= module), 9.  The water probe of the AI follows the movement lane's water rectangles (=lf_collision_world_get_water_surface()=).  The performance lane's request 4 is applied here too (staggered classic updates, sight rays best candidate first).  Left open, owned by U7.4 (=m7-polish=): 4 (baking the walk grid during a transition, the aquatic enemies' water level at spawn), 5 (the dungeon water levels per block for the AI), 6 (knockback and pain voices from the player's melee), 7 (glowing enemies' lights), 10 (arrows into the target's inventory).  The text below is kept as the record of what was asked.
 
 * What the lane built
 
