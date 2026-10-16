@@ -48,6 +48,56 @@ lf_tm6_add_m6_data(const gchar *arena2);
 
 /* --- U6.3 (npcs) block --- */
 
+/*
+ * The people block lf_tm6_people_rmb() writes (every exterior block of
+ * the session fixture after lf_tm6_add_people_data()):
+ *
+ *   ground   every tile a road (record 46) except the northern tile row,
+ *            water (record 0); scenery none
+ *   automap  empty except a building square, pixels x and y 16 .. 31
+ *   building 0 (house1, type 17) at (1024, 2048): exterior model 1000 and
+ *            one exterior person 182.1 of the lord (206) at (64, 0, 64)
+ *   building 1 (general store, type 9, faction 205, quality 12, name seed
+ *            77) at (2048, 1024): exterior model 1000; interior models
+ *            1000 and door face 2000, an enter marker 199.8 at
+ *            (64, -32, 128) and two people: 182.2 of the merchants (205)
+ *            at (400, 0, 300) and 182.3 without faction, female (flags
+ *            32), at (600, 0, 300)
+ *   block    a light 210.1 at (100, 0, 200) and a person 182.0 of the
+ *            merchants (205) at (2000, 0, -1000)
+ */
+#define LF_TM6_PEOPLE_STORE          (1)     /* building record with people */
+#define LF_TM6_PEOPLE_STORE_TYPE     (9)
+#define LF_TM6_PEOPLE_BLOCKED_MIN    (16)    /* automap square, pixels */
+#define LF_TM6_PEOPLE_BLOCKED_MAX    (31)
+
+/* the RMB block described above */
+GBytes *
+lf_tm6_people_rmb(void);
+
+/*
+ * lf_tm6_people_rdb:
+ * lf_tb_rdb(1000, 0) plus a person: TEXTURE.182 record 1 of the lord
+ * (206), female (flags 32), at (512, -32, 256) (object 3 of the root).
+ */
+GBytes *
+lf_tm6_people_rdb(void);
+
+/* an invented FLATS.CFG: 182.1 female with portrait 7, 182.2 male with 9 */
+GBytes *
+lf_tm6_flats_cfg(void);
+
+/*
+ * lf_tm6_add_people_data:
+ * On a session fixture ARENA2 (lf_ts_world_setup()): FACTION.TXT,
+ * NAMEGEN.DAT (lf_tm4_namegen()), FLATS.CFG, the interior models and
+ * people archive (lf_td_add_interior_data()), and BLOCKS.BSA rewritten
+ * with lf_tm6_people_rmb() for every exterior block and
+ * lf_tm6_people_rdb() for every dungeon block.
+ */
+void
+lf_tm6_add_people_data(const gchar *arena2);
+
 /* --- U6.4 (talk) block --- */
 
 /* --- U6.5 (economy) block --- */

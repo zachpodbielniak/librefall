@@ -24,6 +24,7 @@
 #include "formats/lf-maps-file.h"
 #include "formats/lf-blocks-file.h"
 #include "rules/lf-random.h"
+#include "world/lf-coords.h"
 
 G_BEGIN_DECLS
 
@@ -31,9 +32,17 @@ G_BEGIN_DECLS
  * LF_CITY_NAVIGATION_TILES_PER_BLOCK:
  *
  * Navigation cells per RMB block side (Daggerfall Unity's 64: one per
- * automap pixel, 4 world units).
+ * automap pixel, 64 Daggerfall units).
  */
 #define LF_CITY_NAVIGATION_TILES_PER_BLOCK (64)
+
+/**
+ * LF_CITY_NAVIGATION_TILE_SIDE:
+ *
+ * The side of one navigation cell in engine units (metres): 64
+ * Daggerfall units, Daggerfall Unity's CityNavigation.DaggerfallUnitsPerTile.
+ */
+#define LF_CITY_NAVIGATION_TILE_SIDE (64.0f * LF_WORLD_SCALE)
 
 #define LF_TYPE_CITY_NAVIGATION (lf_city_navigation_get_type())
 
@@ -43,7 +52,11 @@ G_DECLARE_FINAL_TYPE(LfCityNavigation, lf_city_navigation, LF, CITY_NAVIGATION, 
  * LfCityNavigation:
  *
  * The navigation grid of one town: a weight per cell (0 blocked,
- * higher prefers roads), built from the location's RMB blocks.  Mobile
+ * higher prefers roads: 15 roads, 12 grass, 7 other ground, 6 dirt,
+ * 4 stone, 0 water), built from the location's RMB blocks: a cell is
+ * walkable where the block's automap is empty.  Columns run west to
+ * east from the town's south-west corner, rows north to south (row 0
+ * is the town's northern edge, as in Daggerfall Unity).  Mobile
  * townsfolk spawn on random walkable cells near the player and walk
  * from cell to cell.  Positions convert between grid cells and engine
  * space through the town's origin, which follows the floating origin
