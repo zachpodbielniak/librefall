@@ -1,0 +1,74 @@
+#+title: Enchanting effects
+#+description: The 24 item enchantment effects of U5.2c: what the item maker offers, the held constant effects and magic rounds, and the payloads lf_enchant_do_payloads() delivers
+#+authors: Zach Podbielniak
+#+categories: librefall magic effects enchanting
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:59:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/magic/effects/lf-effects-enchanting.c= ports Daggerfall Unity's =Game/MagicAndEffects/Effects/Enchanting= (MIT): one static GType per DFU class, registered by =lf_effects_register_enchanting()= in DFU's directory order.  An enchantment effect lives three lives:
+
+1. *An item maker offer.*  =lf_effect_get_enchantment_settings()= lists the =LfEnchantmentSettings= the effect offers: its classic type (=LfEnchantmentType=), the classic parameter (a SPELLS.STD spell id, a skill, a monster, a condition), the primary name (the effect's group: DFU's short English label), the secondary name (the parameter's label, a spell's or creature's name from the user's data) and the enchantment point cost from =data/tables/enchantment-effects.yaml=.  =lf_effect_is_enchantment_exclusive_to()= tells which offers cannot share an item, =lf_effect_get_forced_enchantments()= what a trapped soul brings along.
+2. *A held effect.*  While an enchanted item is equipped its enchantments run as effects of an =LfLiveBundle= of type =held-magic-item= tied to the item (=lf_live_bundle_get_from_equipped_item()=; U5.5 creates it).  The effect's enchantment parameter is =lf_effect_get_enchantment_param()=.  Constant effects run every tick, magic rounds once per game minute; the manager keeps the bundle while the item stays equipped.
+3. *A payload.*  =lf_enchant_do_payloads()= (U5.5) calls =lf_effect_enchantment_payload()= on the registry's template for each moment the effect declares in its =payload_flags=: =enchanted= (the item maker made the item), =used=, =equipped=, =strikes= (a weapon hit), =breaks=, =magic-round= (per round while held), =reroll-effect=.  Payloads run on templates, as in DFU: they act on the entities and the item they are handed and report what happened in an =LfPayloadResult= (damage added to a strike, durability lost, item used up).  A payload returns =TRUE= when it did something.
+
+All effects: key = DFU =EnchantmentTypes= name, no spell icon, allowed station the item maker only.  Item maker flags as DFU: =allow-multiple-primary=, =allow-multiple-secondary=, =alpha-sort-secondary=, =weapon-only=.
+
+* The effects
+
+| Key | Classic type | Parameters (cost) | Payload flags | Behaviour |
+|-----+--------------+-------------------+---------------+-----------|
+| =AbsorbsSpells= | 9 | none (1500) | held | constant: =absorbing-spells= flag (the manager's spell absorption) |
+| =BadReactionsFrom= | 22 | 0 humanoids (-120), 1 animals (-80), 2 daedra (-120) | held | each round: the kind within 8 m?  then constant: decreased armor -5 (kept highest), chance to hit -5 |
+| =BadRepWith= | 25 | 0 commoners .. 4 underworld (-1000), 5 all (-5000) | held | reaction -10 with the group (all: groups 0 .. 4); exclusive: "all" with itself, the opposite =GoodRepWith= of the same group |
+| =CastWhenHeld= | 1 | 25 SPELLS.STD spells (table) | equipped, magic-round, reroll-effect | equipped: the spell as a held bundle (=item-recast= flag, saving throws bypassed), the cast sound for the player, the item loses the spell's casting cost in condition, reroll time now; magic round: 1 condition every 4 rounds (60 while resting); reroll: recast without wear |
+| =CastWhenStrikes= | 2 | 12 spells (table) | strikes | a damaging hit assigns the spell to the victim (cast by the wielder, non-player failures shown); 10 durability |
+| =CastWhenUsed= | 0 | 36 spells (table) | used | a caster-only spell lands on the user (saving throws and chance bypassed, cast by the item); others become the free ready spell; 10 durability, also when the item is broken (nothing cast then) |
+| =EnhancesSkill= | 10 | the 35 skills (900 each) | held | start: +15 to the skill |
+| =ExtraSpellPts= | 3 | 0-3 seasons (500), 4-6 full / half / new moon (200), 7-10 near undead (700), daedra (800), humanoids (900), animals (1000) | held | constant: +75 maximum magicka while the condition holds (company within 18 m) |
+| =ExtraWeight= | 23 | none (-100) | enchanted | the item weighs four times as much; exclusive with =FeatherWeight= |
+| =FeatherWeight= | 11 | none (100) | enchanted | the item weighs 0.25 kg; exclusive with =ExtraWeight= |
+| =GoodRepWith= | 14 | as =BadRepWith= (1000, all 5000) | held | reaction +10; exclusivity mirrored |
+| =HealthLeech= | 21 | 0 whenever used (-4000), 1 unless used daily (-500), 2 unless used weekly (-200) | held, used, strikes, enchanted | strikes, uses and enchanting record the time on the item; whenever used: 8 health per strike, 16 per use; held and unused for a day / week: 1 health every 4 rounds |
+| =ImprovesTalents= | 13 | 0 hearing (500), 1 athleticism (600), 2 adrenaline rush (600) | held | constant (player): the improved talent flag |
+| =IncreasedWeightAllowance= | 7 | 0 +25% (400), 1 +50% (600) | held | constant: weight allowance modifier 25 or 50 (the best item counts) |
+| =ItemDeteriorates= | 16 | 0 all the time (-3000), 1 in sunlight (-1500), 2 in holy places (-500) | held | 1 condition every 4 rounds where it applies; at 0 the item breaks |
+| =LowDamageVs= | 20 | 0 undead (-800), 1 daedra (-900), 2 humanoid (-1000), 3 animals (-1200) | strikes | -5 damage against enemies of the affinity; exclusive with =PotentVs= of the same group |
+| =PotentVs= | 4 | as =LowDamageVs= (800 .. 1200) | strikes | +5 damage; exclusive with =LowDamageVs= of the same group |
+| =RegensHealth= | 5 | 0 all the time (4000), 1 in sunlight (3000), 2 in darkness (3000) | held | 1 health every 4 rounds where it applies |
+| =RepairsObjects= | 8 | none (900) | held | player: every 4 rounds the first worn item of the inventory gains 1 condition (enchanted items never: DFU's =AllowMagicRepairs= default) |
+| =SoulBound= | 15 | the souls the player holds (=souls= costs by mobile id) | enchanted, breaks | offers the filled soul gems (and Azura's Star) of the player's inventory; forced enchantments of DFU's nine soul types; enchanted: the gem goes (else the star empties); breaks: the soul escapes as a hostile creature beside the user |
+| =StrengthensArmor= | 12 | none (700) | held | constant: increased armor modifier -5 (DFU sign: lower is better; the lowest counts); exclusive with =WeakensArmor= |
+| =UserTakesDamage= | 17 | 0 in sunlight (-6000), 1 in holy places (-1000) | held | 1 health every 4 rounds there |
+| =VampiricEffect= | 6 | 0 at range (2000), 1 when strikes (1000) | held, strikes | at range: every 4 rounds each enemy within 2.25 m loses 1 health to the wielder; when strikes: the wielder heals the strike's damage |
+| =WeakensArmor= | 24 | none (-700) | held | constant: decreased armor modifier +5 (the highest counts); exclusive with =StrengthensArmor= |
+
+Without SPELLS.STD the cast-when effects offer nothing (the contract's "spell enchantments are empty"); with it every listed spell the user's file holds is offered under its own name.  The offers read the spells of the session =lf_effects_attach()= last saw, else the default registry.
+
+* The game around an effect
+
+The helpers of =lf-effects-c-private.h= (shared with Special, Diseases and Poisons) read what DFU's effects read from its singletons:
+
+| Helper | DFU | librefall |
+|--------+-----+-----------|
+| =lf_effects_c_magic_rounds()= | =EntityEffectBroker.MagicRoundsSinceStartup= | =lf_magic_get_rounds()= (reset at new game and load); the "every 4 rounds" effects test =% 4= |
+| =lf_effects_c_classic_minute()= | =ToClassicDaggerfallTime()= | =lf_world_time_to_classic()= of the session |
+| =lf_effects_c_in_sunlight()= | =PlayerEnterExit.IsPlayerInSunlight= | day on the clock and the player outside |
+| =lf_effects_c_in_holy_place()= | =IsPlayerInHolyPlace= | inside a temple, or a building of the Fighter Trainers (faction 849, read from the RMB block) |
+| =lf_effects_c_moon_phase()= | =MassarLunarPhase=, =SecundaLunarPhase= | =lf_world_time_get_lunar_phase()= |
+| =lf_effects_c_nearby()= | =PlayerGPS.GetNearbyObjects= | living enemies of the session's entity manager within a radius, filtered by mobile affinity |
+| =lf_effects_c_lower_condition()= | =DaggerfallUnityItem.LowerCondition= | at 0 the =breaks= payloads run (=lf_enchant_do_payloads()=), the item is unequipped and leaves the inventory |
+| =lf_effects_c_reaction_mod()= | =PlayerEntity.GetReactionMod= | the live effects' reaction per social group this round (Masque of Clavicus, Good/Bad Rep With) |
+
+* Gaps until later milestones
+
+- Reactions (Good/Bad Rep With, Bad Reactions From's reputation side): kept as =lf_effects_c_reaction_mod()= for the NPC reactions of M6.
+- The armor and chance to hit modifiers are accumulated in DFU's signs; the combat formulas read them when they take magic into account.
+- Custom spell bundle offers of mods (DFU =CustomSpellBundleOffer=) are not offered yet; a custom parameter is accepted and does nothing.
+- DFU's =SyntheticTimeIncrease= (no item wear during time skips) has no counterpart; resting wears held items 15 times slower.
+
+* Tests
+
+=tests/test-effects-c.c= (=/effects-c/enchanting/*=): every offer and cost, exclusivity, the cast-when payloads (caster-only, ready spell, broken item, held bundle and wear, rerolls), the weight payloads, health leech, potent/low damage against an animal, vampiric drain, the held constant effects (flags, best-of modifiers, skills, seasons), the round effects (regeneration, repairs, deterioration), bad reactions near a rat, reactions, soul bound (offers, forced sets, consumed gem, escaped soul), breaking items.  =make test-arena2= (=/arena2/m5/effects-c/*=): every listed spell exists in the user's SPELLS.STD, every MAGIC.DEF enchantment maps to an implemented effect.

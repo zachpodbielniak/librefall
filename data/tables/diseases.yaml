@@ -1,0 +1,135 @@
+# diseases.yaml - disease data, monster hit infections, curse spells
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U5.2c (m5-effects-c).  Numbers transcribed from Daggerfall Unity (MIT):
+#
+#   diseases          DiseaseEffect.GetClassicDiseaseData: FALL.EXE
+#                     1.07.213 offset 0x1C0053, one row per LfDisease
+#                     (0 Witches' Pox .. 16 Wizard Fever) in the column
+#                     order STR INT WIL AGI END PER SPD LUC HEA FAT SPL
+#                     min-damage max-damage min-days max-days; a min-days
+#                     of `permanent` means the symptoms never stop.
+#   monster-hits      FormulaHelper.OnMonsterHit and specialInfectionChance:
+#                     mobile ids (DFU MobileTypes) and what their hits do.
+#                     `effect` is one of disease (chance in percent, a
+#                     disease list), paralyze (the monster readies the
+#                     standard `spell`), fatigue (2 x 64 fatigue per point
+#                     of damage), werewolf / wereboar / vampirism (the
+#                     special infection at `special-infection-chance`
+#                     percent; vampires also give list `disease-list` at
+#                     `disease-chance` percent).
+#   disease-lists     the classic lists A, B and C (LfDisease numbers).
+#   vampirism         PlayerEntity.AssignPlayerVampireSpells: SPELLS.STD
+#                     ids every vampire learns and those of each clan
+#                     (DFU VampireClans, faction ids 150 .. 158), the
+#                     default clan (Lyrezi) and the stat bonus.
+#   lycanthropy       PlayerEntity.AssignPlayerLycanthropySpell (the
+#                     shapechange spell id) and LycanthropyEffect's bonus.
+#
+# Spell names, disease names and messages come from the user's data and
+# Daggerfall Unity's short English labels in the code: no game text here.
+provenance:
+  source: "Daggerfall Unity DiseaseEffect.cs (GetClassicDiseaseData), FormulaHelper.cs (OnMonsterHit, specialInfectionChance), PlayerEntity.cs (AssignPlayerVampireSpells, AssignPlayerLycanthropySpell), VampirismEffect.cs, LycanthropyEffect.cs"
+  license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
+  notes: "numbers and identifiers only"
+data:
+  permanent: 255
+  diseases:
+    # WitchesPox
+    - [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 2, 10, 255, 255]
+    # Plague
+    - [1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 30, 255, 255]
+    # YellowFever
+    - [0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 5, 10, 255, 255]
+    # StomachRot
+    - [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 5, 255, 255]
+    # Consumption
+    - [1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 2, 10, 255, 255]
+    # BrainFever
+    - [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 5, 255, 255]
+    # SwampRot
+    - [1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 2, 10, 255, 255]
+    # CalironsCurse
+    - [1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 5, 10, 3, 18]
+    # Cholera
+    - [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 5, 30, 255, 255]
+    # Leprosy
+    - [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 5, 30, 255, 255]
+    # WoundRot
+    - [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 2, 4, 255, 255]
+    # RedDeath
+    - [0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 2, 10, 255, 255]
+    # BloodRot
+    - [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 5, 10, 3, 18]
+    # TyphoidFever
+    - [0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 2, 10, 255, 255]
+    # Dementia
+    - [0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 2, 10, 255, 255]
+    # Chrondiasis
+    - [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 5, 10, 255, 255]
+    # WizardFever
+    - [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 4, 3, 18]
+  disease-lists:
+    a: [1]
+    b: [1, 3, 5]
+    c: [1, 2, 3, 4, 5, 6, 8, 9, 11, 13, 14]
+  monster-hits:
+    special-infection-chance: 0.6
+    monsters:
+      # Rat
+      - {mobile: 0, effect: disease, chance: 5, list: b}
+      # GiantBat
+      - {mobile: 3, effect: disease, chance: 2, list: b}
+      # Spider
+      - {mobile: 6, effect: paralyze, spell: 66}
+      # Werewolf
+      - {mobile: 9, effect: werewolf}
+      # Nymph
+      - {mobile: 10, effect: fatigue}
+      # Wereboar
+      - {mobile: 14, effect: wereboar}
+      # Zombie
+      - {mobile: 17, effect: disease, chance: 2, list: c}
+      # Mummy
+      - {mobile: 19, effect: disease, chance: 5, list: c}
+      # GiantScorpion
+      - {mobile: 20, effect: paralyze, spell: 66}
+      # Vampire
+      - {mobile: 28, effect: vampirism, disease-chance: 2.0, disease-list: a}
+      # VampireAncient
+      - {mobile: 30, effect: vampirism, disease-chance: 2.0, disease-list: a}
+      # Lamia
+      - {mobile: 42, effect: fatigue}
+  vampirism:
+    default-clan: 153
+    stat-bonus: 20
+    skill-bonus: 30
+    # the clan that also raises Intelligence (Anthotis)
+    intelligence-clan: 157
+    common-spells: [4, 90, 91]
+    clan-spells:
+      # Vraseth
+      "150": [85]
+      # Haarvenu
+      "151": [20, 33]
+      # Thrafey
+      "152": [64]
+      # Lyrezi
+      "153": [23, 6]
+      # Montalion
+      "154": [94]
+      # Khulari
+      "155": [50]
+      # Garlythi
+      "156": [17]
+      # Anthotis
+      "157": []
+      # Selenu
+      "158": [11, 12, 13]
+  lycanthropy:
+    spell: 92
+    stat-bonus: 40
+    skill-bonus: 30
+    health-limit-minimum: 4

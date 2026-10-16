@@ -735,10 +735,11 @@ test_rounds_and_mods(void)
 	/* two more rounds run, the third ends it */
 	lf_effect_manager_magic_round(manager);
 	lf_effect_manager_magic_round(manager);
+	/* spell bundles: the player's Passive-Specials (U5.2c) joins at the update */
 	g_assert_cmpint(lf_effect_get_rounds_remaining(effect), ==, 0);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 1);
+	g_assert_cmpuint(lf_effect_manager_count_bundles(manager, LF_BUNDLE_TYPE_SPELL), ==, 1);
 	lf_effect_manager_magic_round(manager);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 0);
+	g_assert_cmpuint(lf_effect_manager_count_bundles(manager, LF_BUNDLE_TYPE_SPELL), ==, 0);
 	lf_effect_manager_update(manager, 0.1);
 	g_assert_cmpint(lf_entity_get_attribute(LF_ENTITY(player), LF_ATTRIBUTE_STRENGTH), ==,
 	                strength);

@@ -686,6 +686,18 @@ lf_item_get_unit_weight(LfItem *self)
 	return self->weight;
 }
 
+/* M5 (U5.2c): the weight enchantments set the raw weight of one item */
+void
+lf_item_set_unit_weight(
+	LfItem  *self,
+	gdouble  weight
+){
+	g_return_if_fail(LF_IS_ITEM(self));
+	g_return_if_fail(isfinite(weight) && weight >= 0.0);
+
+	self->weight = weight;
+}
+
 gdouble
 lf_item_get_weight(LfItem *self)
 {

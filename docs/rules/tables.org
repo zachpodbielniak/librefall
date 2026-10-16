@@ -84,6 +84,9 @@ The session holds a reference to the default set (=lf_session_get_tables()=); th
 | =races= | U4.2 | per =LfRace= nick: the race's name, NAMEGEN bank, TEXT.RSC description, sound clip, paper doll and head files, resistance flags, backstory labels ([[file:../entity/races.org][entity/races.org]]) | DFU =RaceTemplate.cs=, =MacroHelper.GetNameBank=, =BiogFileMCP= |
 | =class-questions= | U4.2 | the class questionnaire's answer paths: FALL.EXE builds (size, offset) and the fallback table ([[file:../ui/chargen.org][ui/chargen.org]]) | DFU =CreateCharClassQuestions.answerTable=; offsets measured from user-owned files |
 | =starting-spells= | U5.0 | SPELLS.STD ids the classic classes 0 .. 6 start with, and the set a custom class with a magic school uses ([[file:../magic/effects.org][magic/effects.org]]) | DFU =Resources/StartingSpells.txt= (FALL.EXE numbers), =StartGameBehaviour.SetStartingSpells= |
+| =diseases= | U5.2c | the 17 classic diseases' daily data, the disease lists, monster hit infections, the curses' spells and bonuses ([[file:../magic/diseases.org][magic/diseases.org]]) | DFU =DiseaseEffect.GetClassicDiseaseData= (FALL.EXE 1.07.213 offset 0x1C0053), =FormulaHelper.OnMonsterHit=, =PlayerEntity= curse spells |
+| =poisons= | U5.2c | the classic poisons' waits and durations, the drugs ([[file:../magic/poisons.org][magic/poisons.org]]) | DFU =PoisonEffect.Start=, =IsDrugType= |
+| =enchantment-effects= | U5.2c | the Enchanting effects' classic parameters and enchantment point costs, the artifact powers' creatures ([[file:../magic/enchanting.org][magic/enchanting.org]]) | DFU =Effects/Enchanting/*.cs= (=classicSpellIDs=, =classicSpellCosts=, =classicParamCosts=, =enchantCost=), =WabbajackEffect.careerIDs= |
 
 ** The mobiles table: exactly which fields and why
 

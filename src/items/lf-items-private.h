@@ -283,6 +283,18 @@ lf_item_set_message(
 gdouble
 lf_item_get_unit_weight(LfItem *self);
 
+/*
+ * lf_item_set_unit_weight:
+ * Sets the weight in kilograms of one item (M5, U5.2c: the Extra Weight
+ * and Feather Weight enchantments change it when an item is enchanted;
+ * saves keep it).  Negative or non-finite weights are refused.
+ */
+void
+lf_item_set_unit_weight(
+	LfItem  *self,
+	gdouble  weight
+);
+
 /* --- LfLootGenerator --- */
 
 /*

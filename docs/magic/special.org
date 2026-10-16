@@ -1,0 +1,76 @@
+#+title: Special effects
+#+description: The 13 Special effects of U5.2c: the artifact powers, Passive-Specials, the racial overrides vampirism and lycanthropy, and the lycanthropy and vampirism queries
+#+authors: Zach Podbielniak
+#+categories: librefall magic effects special
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:59:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/magic/effects/lf-effects-special.c= ports Daggerfall Unity's =Game/MagicAndEffects/Effects/Special= (MIT).  Twelve types are registered by =lf_effects_register_special()=; =RacialOverrideEffect= is a private abstract type, the base of the two curses.  None shows a spell icon.
+
+| Key | DFU class | Base | Payload flags | Summary |
+|-----+-----------+------+---------------+---------|
+| =Azuras_Star= | =AzurasStarEffect= | effect | held, used | used: releases the star's trapped soul (or says there is none); held: =lf_effects_c_azuras_star_equipped()= for soul trapping |
+| =Lycanthropy-Curse= | =LycanthropyEffect= | racial override | | the werewolf / wereboar curse (below) |
+| =Mace_of_Molag_Bal= | =MaceOfMolagBalEffect= | incumbent | strikes, held | strikes: a victim failing to save versus magic loses spell points to the wielder (even above the maximum), or without any 1-6 Strength (a Drain-Strength on the victim, the same as a buff on the wielder); the bonuses fade 12 minutes after the last strike; durability = damage |
+| =Masque_of_Clavicus= | =MasqueOfClavicusEffect= | effect | held | reaction + live Personality / 5 with every social group (=lf_effects_c_reaction_mod()=) |
+| =Mehrunes_Razor= | =MehrunesRazorEffect= | effect | strikes | a victim failing to save versus magic dies: the strike adds its remaining health, durability the same |
+| =Oghma_Infinium= | =OghmaInfiniumEffect= | effect | used | used by the player: marks the Oghma level up ("lf-oghma-level-up" object data on the player) and the book is used up |
+| =Passive-Specials= | =PassiveSpecialsEffect= | incumbent | | the player's career specials (below) |
+| =Ring_of_Namira= | =RingOfNamiraEffect= | effect | none | the wearer was hit: the attacker takes the damage back (daedra half, undead double, animals and spriggans nothing); durability = reflected damage |
+| =Sanguine_Rose= | =SanguineRoseEffect= | effect | used | with a non-allied enemy within 12 m a Daedroth spawns on the player's team; 100 durability |
+| =Skull_of_Corruption= | =SkullOfCorruptionEffect= | effect | used | the nearest non-allied enemy within 12 m is cloned on the player's team; 100 durability |
+| =Vampirism-Curse= | =VampirismEffect= | racial override | | the vampire's curse (below) |
+| =Wabbajack= | =WabbajackEffect= | effect | strikes | an enemy struck becomes a random other creature of DFU's list at its place, keeping its damage; the staff's creatures are not changed again |
+
+The artifact powers are keyed by DFU's =ArtifactsSubTypes= names.  MAGIC.DEF artifacts carry them as classic enchantment type 26 (=special-artifact-effect=) with the subtype as parameter: =lf_effects_c_artifact_key()= maps a parameter to its key, and each artifact effect's =lf_effect_get_enchantment_settings()= returns that one enchantment (not offered at the item maker: no station) so =lf_effect_find_enchantment_settings()= finds it.  Hircine's Ring (3) has no effect of its own; the lycanthropy curse reads it.
+
+* Passive specials
+
+The player always carries =Passive-Specials= (the effect manager assigns it whenever it is missing, DFU =PassiveSpecialsCheck=): an incumbent in a bundle of type =none= that keeps one round forever.
+
+- Constant: light powered magery (=LfCareer.light_powered_magery=) costs 33% of the raw maximum magicka at night or inside (reduced) or all of it (unable); darkness powered magery the same in sunlight.
+- Every 4 rounds: regeneration (=LfCareer.regeneration=: always, in darkness = night or dungeon, in light = day and not in a dungeon; in water waits for swimming) heals 1; sun damage (career, or a vampire player) 12 in sunlight; holy damage (career, or a vampire player) 12 in holy places.  This is the vampire's sunlight and holy place damage the contract asks of =lf_effects_attach()=.
+
+* Racial overrides
+
+=RacialOverrideEffect= is an incumbent of which a host has at most one (any two overrides are of a like kind): it keeps one round forever until cured; =lf_effects_c_get_racial_override()= finds it.  Curing (=lf_effects_end_vampirism()=, =lf_effects_end_lycanthropy()=) resigns the incumbency, drops the forced round and raises the time by a minute (DFU), so the bundle goes at the next magic round; the curse's tagged spells leave the spellbook.
+
+** Vampirism
+
+- Start: the clan of the stage one infection (=Vampirism-Infection=; Lyrezi without one), fed now, and =lf_effect_manager_cure_all()= (the infection included).
+- Constant: immune to disease and paralysis.  DFU's silver-or-better weapons rule is for the combat rules (=lf_effect_manager_has_vampirism()=).
+- Each round: +20 to every attribute but Intelligence (Anthotis: all), +30 Jumping, Running, Stealth, Critical Strike, Climbing, Hand-to-Hand (=diseases.yaml=).
+- Thirst: =lf_effects_c_vampire_feed()= (every weapon hit of the player, through =lf_effects_attach()=), =lf_effects_c_vampire_is_sated()= (fed within a day; resting checks it in M6).
+- Save data: clan, last fed, the initial quest flag.
+
+** Lycanthropy
+
+- Start: the werewolf or wereboar kind of the infection (also set by =lf_effects_c_set_lycanthropy_type()=), sated, =cure_all()=.
+- Constant: immune to disease; the beast's move sounds every 4-20 seconds of simulation while transformed (the enemy catalog's werewolf / wereboar move sound); a month without killing an innocent raises the urge (a HUD message every 120 seconds) and lowers the maximum health by 24 points a day down to 4 (=max-health-limiter=).  Hircine's Ring suppresses the urge.
+- Each round: Hircine's Ring in either ring slot, the full moons, +40 Strength, Agility, Endurance, Speed, +30 to seven skills; a full moon forces the change (classic lets the player change back for the rest of the round).
+- =lf_effects_c_morph_self()= (DFU =MorphSelf=, for the Morph Self spell of U5.2b): into the beast once a day unless forced or ringed (the hands' items unequipped), back any time; health refills each change.
+- An innocent killed by the player (the city watch now, town people with M6; the =entity-died= hook) sates the urge.
+- Save data: kind, last innocent, last change, ring, transformed.
+
+** Queries of lf-effects.h
+
+| Function | DFU | Result |
+|----------+-----+--------|
+| =lf_effects_get_lycanthropy_type()= | =LycanthropyType= | the curse's kind, =none= without one |
+| =lf_effects_is_transformed_lycanthrope()= | =IsTransformedLycanthrope= | in beast form |
+| =lf_effects_end_vampirism()= | =EndVampirism= | cures the curse, removes the vampire spells |
+| =lf_effects_end_lycanthropy()= | =EndLycanthropy= | human form, full health, cures the curse, removes the shapechange spell |
+
+* Gaps until later milestones
+
+- The compound race (paper doll background, heads, race name), vampire and lycanthrope quests (=StartQuest=), crimes and population suppression while transformed, the wereclaw weapon view and the inventory / talk suppression are presentation and M6 systems; the state they need is kept (=transformed=, clan, satiation).
+- The vampire's clan comes from the region's faction of the infection (=FACTION.TXT=, M6); until then every vampire is Lyrezi.
+- The Oghma level up needs the character sheet's bonus points (=LfProgression= has no way to add them yet); the mark is set for it.
+- Wabbajack spares quest foes once quests have them (M6).
+
+* Tests
+
+=tests/test-effects-c.c= (=/effects-c/special/*=): the Mace's drain and Strength buff and their fading, the Razor's kill and Namira's reflections, Azura's Star, the Oghma Infinium, the summons and the Wabbajack, Passive-Specials (forced round, regeneration, magery at night), vampirism (cure all, flags, advantages, thirst, cure) and lycanthropy (advantages, shapechanges and their cooldown, the urge and the health limit, cure); saves of the curses.

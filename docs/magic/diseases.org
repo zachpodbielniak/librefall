@@ -1,0 +1,64 @@
+#+title: Diseases
+#+description: The 22 Diseases classes of U5.2c (the disease clock and data, the 17 classic diseases, the vampirism and lycanthropy infections) and lf_effects_attach(): monster hits, poisoned weapons, the curses' hits
+#+authors: Zach Podbielniak
+#+categories: librefall magic effects diseases
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:59:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/magic/effects/lf-effects-diseases.c= ports Daggerfall Unity's =Game/MagicAndEffects/Effects/Diseases= (MIT) and the infection half of =FormulaHelper= (=OnMonsterHit=, =InflictDisease=, =InflictPoison=, =FatigueDamage=).  Twenty types are registered by =lf_effects_register_diseases()= in DFU's order; =DiseaseEffect= and =LycanthropyInfection= are private abstract types.
+
+* The disease clock
+
+A disease (=DiseaseEffect=) is an incumbent in a bundle of type =disease= (=lf_effect_manager_create_disease()=) with one forced round forever; its own clock counts game days:
+
+1. Start: only the player above level 1 catches a disease (any other host's disease ends at once).  The day of infection is remembered; a temporary disease rolls its days of symptoms (=min-days= .. =max-days=), a permanent one (=min-days= 255) never stops.
+2. Each magic round: nothing on the day of infection (incubation).  For every day passed since the last (rests and travel pass several) the day's damage (=min-damage= .. =max-damage=) times each column lowers the eight attributes (attribute damage of the effect, healed by cures) and the vitals (health through =lf_entity_damage()= with source =poison=, fatigue, magicka); "You feel somewhat bad."; a temporary disease ends when its days ran out.
+3. End: the forced round goes, the bundle at the next round.  =lf_effects_c_disease_cure()= (DFU =CureDisease=) does the same; =lf_effect_manager_cure_disease()= and =cure_all_diseases()= remove the bundles at once.
+4. One disease of a key per host: a second catch is dropped.
+
+The 17 classic diseases (Witches' Pox .. Wizard Fever, =LfDisease= 0 .. 16) are one type each, keyed =Disease-<DFU name>= (=lf_disease_get_effect_key()=); their numbers are =data/tables/diseases.yaml= (FALL.EXE 1.07.213, offset 0x1C0053, through DFU).  Save data: forced rounds, incubation over, last day, days left and the infections' own state.
+
+* The infections
+
+=Vampirism-Infection=, =Werewolf-Infection=, =Wereboar-Infection= are permanent no-symptom diseases that bypass saving throws and run their own stages:
+
+- Becoming the incumbent: a host that already has a racial override, or (lycanthropy) the opposite kind's infection, ends it at once.  A second infection of the kind ends itself.
+- One day after infection: the warning dream (DFU =ANIM0004.VID= / =ANIM0002.VID=).
+- More than three days after infection, after the dream: vampirism raises the time to an evening two weeks later, adds the vampire spells (=diseases.yaml=: Levitate, Charm Mortal, Calm Humanoid and the clan's; minimum casting cost, tag "vampire") and assigns =Vampirism-Curse=; lycanthropy adds the shapechange spell (92; minimum cost, no casting animation, tag "lycanthrope") and assigns =Lycanthropy-Curse= of its kind.  Either curse cures the infection; the infection ends.
+
+The stage videos, the "death" video, the transfer to a random cemetery of the region and the message box are presentation and travel that arrive with integration and M6: the stages advance with the clock without waiting for them.  The clan of the infection's region needs the factions (M6): Lyrezi until then.
+
+* lf_effects_attach()
+
+The session calls it once after creating the magic system.  It remembers the session (template payloads and the item maker's offers use it) and connects three handlers to the session's hook bus (owner =builtin-effects=); each looks the player up at every event, so they follow the player across new games and loads:
+
+| Hook | Priority | Does |
+|------+----------+------|
+| =damage= | last (=G_MAXINT=) | a melee or natural hit that still deals damage: a poisoned weapon in the attacker's right hand poisons the victim (=lf_effects_c_inflict_poison()=) and is clean again; an enemy attacker's monster specials (below); the player attacker's curse weapon hit (a vampire feeds) |
+| =entity-died= | late | the player killed an innocent: a lycanthrope is sated |
+| =magic-round= | late | releases the enemies a Wabbajack replaced |
+
+** Monster hits (DFU OnMonsterHit)
+
+From =diseases.yaml= (=monster-hits=), by the attacker's mobile id:
+
+| Monsters | Effect |
+|----------+--------|
+| Rat (5%), Giant Bat (2%) | a disease of list B (Plague, Stomach Rot, Brain Fever) |
+| Zombie (2%), Mummy (5%) | a disease of list C (eleven diseases) |
+| Spider, Giant Scorpion | unless the victim is paralysed, the monster readies the standard spell 66 (paralysis) for free; enemies cast ready spells at once |
+| Werewolf, Wereboar | 0.6%: the player's werewolf / wereboar infection (special infection: disease immunity does not stop it) |
+| Vampire, Vampire Ancient | one roll: 0.6% the vampirism infection, else 2% a disease of list A (Plague) |
+| Nymph, Lamia | 2 x 64 fatigue per point of damage |
+
+** InflictDisease, InflictPoison
+
+- =lf_effects_c_inflict_disease()=: the player above level 1, failing a disease saving throw, catches a random disease of the list (saving throws bypassed afterwards).
+- =lf_effects_c_inflict_poison()=: a career immune to poison or a player race immune to it resists; a poison saving throw unless bypassed; a target above level 1 gets the poison bundle (=Poison-<name>=).
+
+* Tests
+
+=tests/test-effects-c.c= (=/effects-c/diseases/*=, =/effects-c/attach/*=): each of the 17 diseases through incubation and a day of symptoms (every column of its row), cures, a temporary disease running out, one disease per key, level 1 players and enemies never ill, =InflictDisease=; the three infections through the dream to their curse and kind, the opposite lycanthropy refused; poisoned weapons through the damage hook, the vampire's feeding hit, a rat's bites until illness, =InflictPoison= rules; saves of diseases.

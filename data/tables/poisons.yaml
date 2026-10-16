@@ -1,0 +1,23 @@
+# poisons.yaml - timing of the classic poisons (PoisonEffect)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U5.2c (m5-effects-c).  Numbers transcribed from Daggerfall Unity's
+# PoisonEffect.Start (MIT): one column per poison in LfPoison order
+# (128 Nux Vomica .. 139 Aegrotat; 0-7 weapon poisons, 8-11 drugs).  A
+# poison waits min-minutes-to-start .. max-minutes-to-start game minutes,
+# then works for min-rounds .. max-rounds minutes (both inclusive).
+# `first` is the LfPoison value of column 0 and `drugs` the columns whose
+# positive attribute changes vanish when the poison has run its course.
+provenance:
+  source: "Daggerfall Unity PoisonEffect.cs (Start, IsDrugType)"
+  license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
+  notes: "numbers only"
+data:
+  first: 128
+  min-minutes-to-start: [4, 10, 0, 5, 0, 0, 2, 0, 2, 1, 2, 0]
+  max-minutes-to-start: [4, 10, 0, 10, 0, 0, 2, 0, 12, 4, 12, 0]
+  min-rounds: [3, 20, 1, 5, 2, 1, 5, 1, 2, 2, 1, 5]
+  max-rounds: [10, 1000, 4, 30, 10, 2, 20, 3, 6, 2, 4, 20]
+  drugs: [8, 9, 10, 11]
