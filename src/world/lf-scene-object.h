@@ -40,7 +40,8 @@ G_BEGIN_DECLS
  *   move (%LF_ACTION_KIND_TRANSLATION and the ±X/Y/Z kinds, whose
  *   classic magnitude is resolved as Daggerfall Unity does: axis byte
  *   × 8), classic angle units (2048 per turn) to rotate, or the
- *   damage, text or spell index depending on @kind
+ *   damage, text or spell index depending on @kind; the global
+ *   variable (the classic axis byte) of %LF_ACTION_KIND_SET_GLOBAL_VAR
  * @duration: seconds the movement takes (classic duration / 20 as
  *   Daggerfall Unity's DaggerfallAction; the ±X/Y/Z kinds use classic 50)
  * @sound_index: DAGGER.SND sound played when the action starts, -1 for none

@@ -13,6 +13,8 @@
  *   object_count([kind]), object_id(index[, kind])      the active space's
  *   nearest([kind]), object_x/_y/_z(id), object_kind(id) scene objects
  *   object_building(id), building_door(index), find_door(bx, by, record)
+ *   object_action(id)                                   "kind,magnitude,next" of the
+ *                                                       object's RDB action (M7)
  *   activate(id)                                        activate as if in reach
  *   enter_dungeon(name[, region]), enter_building(bx, by, record), exit(),
  *   teleport(map_x, map_y[, arrival]), teleport_to(name[, region[, arrival]])
@@ -742,6 +744,42 @@ host_world_object_kind(
 	return TRUE;
 }
 
+/*
+ * lf.world.object_action(id) -> "kind,magnitude,next" or nil
+ * M7 (integration): the object's RDB action, its LfActionKind nick, the
+ * magnitude (for set-global-var, the variable) and the load id of the
+ * next object of its chain (0 none); nil for an object with no action.
+ */
+static gboolean
+host_world_object_action(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autofree gchar *text = NULL;
+	const LfSceneObjectAction *action;
+	LfScriptObjectRef ref;
+	LfWorld *world;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.world.object_action", n_args, 1, 1, error))
+		return FALSE;
+	world = require_world(user_data, "lf.world.object_action", error);
+	if (world == NULL || !require_object(world, "lf.world.object_action", args, 0, &ref, error))
+		return FALSE;
+	action = lf_scene_object_get_action(ref.object);
+	if (action == NULL || action->kind == LF_ACTION_KIND_NONE)
+		return TRUE;
+	text = g_strdup_printf("%s,%d,%" G_GUINT64_FORMAT,
+	                       lf_enum_to_nick(LF_TYPE_ACTION_KIND, (gint)action->kind),
+	                       action->magnitude, action->next_load_id);
+	lf_script_return_string(return_value, text);
+	return TRUE;
+}
+
 /* lf.world.object_building(id) -> "block_x,block_y,record,door_index" or nil */
 static gboolean
 host_world_object_building(
@@ -1130,6 +1168,7 @@ const LfHostFunction lf_script_api_world_functions[] = {
 	{ "lf_world_object_y", host_world_object_y },
 	{ "lf_world_object_z", host_world_object_z },
 	{ "lf_world_object_kind", host_world_object_kind },
+	{ "lf_world_object_action", host_world_object_action },
 	{ "lf_world_object_building", host_world_object_building },
 	{ "lf_world_building_door", host_world_building_door },
 	{ "lf_world_find_door", host_world_find_door },

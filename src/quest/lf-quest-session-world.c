@@ -2139,7 +2139,18 @@ make_item(
 		g_message("quest world: item %s: %s", r->name, error->message);
 		return NULL;
 	}
-	return lf_item_new(templates, (LfItemGroup)r->item_group, MAX(r->item_subgroup, 0), NULL);
+	{
+		LfItem *item;
+
+		item = lf_item_new(templates, (LfItemGroup)r->item_group, MAX(r->item_subgroup, 0), NULL);
+		/* classic quests use subgroups that are no template index of
+		 * groups with one template (S0000017's painting is 13, 3;
+		 * Daggerfall Unity's decompiled script says 13, 0): the
+		 * group's first template stands in */
+		if (item == NULL && r->item_subgroup > 0)
+			item = lf_item_new(templates, (LfItemGroup)r->item_group, 0, NULL);
+		return item;
+	}
 }
 
 /*
@@ -2461,6 +2472,9 @@ remember_item(
 	value = g_new(guint64, 1);
 	*value = lf_item_get_uid(item);
 	g_hash_table_insert(self->items, item_key(uid, resource), value);
+	/* quest items never stack: S0000022's lich dust merged into the dust
+	 * S0000018 had left with the player and was lost to its quest */
+	lf_item_set_quest_uid(item, uid);
 }
 
 static gboolean give_to_target(LfQuestSessionWorld *self, LfQuest *quest, guint64 uid,

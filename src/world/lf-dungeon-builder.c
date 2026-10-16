@@ -448,6 +448,11 @@ fill_action(
 		set_rotation(action, euler, unity_world);
 		break;
 	}
+	case LF_ACTION_KIND_SET_GLOBAL_VAR:
+		/* DaggerfallAction.SetGlobalVar: the variable is the raw axis
+		 * value (Lysandus' tomb sets 43, "Lysandus satisfied") */
+		action->magnitude = MAX(axis_raw, 0);
+		break;
 	default:
 		break;
 	}

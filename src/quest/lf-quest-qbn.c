@@ -43,6 +43,19 @@ typedef struct {
 	gint        *foe_map;
 	gint        *state_map;     /* QBN state -> IR task */
 	gint         headless;      /* IR task of the start-up actions, -1 */
+
+	/* scratch states (see version_state()): the IR task a state stands
+	 * for at the record being converted, whether a condition defined it
+	 * and whether another record read it since, and its version count */
+	gint        *cur_task;
+	gboolean    *defined;
+	gboolean    *read_since;
+	guint       *versions;
+
+	/* records owned by "not state" (see negated_owner_task()): the
+	 * persist-until task and the clearing task of each state, -1 none */
+	gint        *until_task;
+	gint        *clear_task;
 } QbnCtx;
 
 /* --- QRC text --- */
@@ -497,7 +510,7 @@ ref_arg(
 		lf_quest_arg_resource(out, LF_QUEST_ARG_FOE, (guint)c->foe_map[a->index]);
 		break;
 	case LF_QBN_ARG_STATE:
-		lf_quest_arg_task(out, (guint)c->state_map[a->index], a->negated ? LF_QUEST_ARG_FLAG_NEGATED : 0);
+		lf_quest_arg_task(out, (guint)c->cur_task[a->index], a->negated ? LF_QUEST_ARG_FLAG_NEGATED : 0);
 		break;
 	default:
 		break;
@@ -570,6 +583,17 @@ const_value(
 	return (gint64)action->args[i].value;
 }
 
+/* the message handling of convert_action(), below */
+static gboolean
+convert_action_message(
+	QbnCtx             *c,
+	guint               record,
+	const LfQbnAction  *a,
+	guint               task,
+	guint               message,
+	GError            **error
+);
+
 /* the per-opcode switch, below */
 static gboolean
 convert_record(
@@ -615,9 +639,251 @@ opcode_takes_message(guint opcode)
 }
 
 /*
+ * Errata: classic records that Daggerfall Unity's hand-checked scripts
+ * moved out of a global variable's state.  S0000015 hangs "when the
+ * curse is lifted, Mynisera and the King of Worms are satisfied: start
+ * S0000008 and end" on global 1 ("Gothryd got the Totem"), so finishing
+ * Lysandus' revenge also told S0000008 and S0000016 that Gothryd had
+ * the Totem: every later ending also played Gothryd's.  Daggerfall Unity
+ * gives those records a task of their own (_S.13_), and so does this.
+ */
+static const struct {
+	const gchar *quest;
+	guint        global;    /* the global variable of the owning state */
+	const gchar *task;      /* the task the records move to */
+} qbn_errata[] = {
+	{ "S0000015", 1, "S.13" },
+};
+
+/* the IR task an erratum moves @state's records to, -1 when none */
+static gint
+errata_task(
+	QbnCtx   *c,
+	gint      state,
+	GError  **error
+){
+	const LfQbnState *record;
+	guint i;
+	gint task;
+
+	record = lf_qbn_file_get_state(c->qbn, (guint)state);
+	if (record == NULL || !record->global)
+		return -1;
+	for (i = 0; i < G_N_ELEMENTS(qbn_errata); i++) {
+		if (g_ascii_strcasecmp(lf_quest_get_name(c->quest), qbn_errata[i].quest) != 0 ||
+		    record->global_index != qbn_errata[i].global)
+			continue;
+		task = lf_quest_find_task(c->quest, qbn_errata[i].task);
+		if (task < 0)
+			task = lf_quest_add_task(c->quest, qbn_errata[i].task, LF_QUEST_TASK_STANDARD, -1,
+			                         error);
+		return task;
+	}
+	return -1;
+}
+
+/*
+ * Errata, S0000008: record 104 clears "delivered" (S.41) and "Nulfaga
+ * available" (S.40) every tick the Totem is delivered.  Classic runs it
+ * after record 101 has read both, so "Nulfaga available" is a one-tick
+ * event; tasks run in task order here, the clear came first and S0000016
+ * never started.  Daggerfall Unity's script replaces it with
+ * _clearnulfaga_ ("when clicked Nulfaga and not delivered: clear"), and
+ * so does this: the record is skipped and that task added.
+ */
+#define S0000008_CLEAR_RECORD (104u)
+#define S0000008_NULFAGA_STATE (40)
+#define S0000008_DELIVERED_STATE (41)
+
+static gboolean
+is_s0000008(QbnCtx *c)
+{
+	return g_ascii_strcasecmp(lf_quest_get_name(c->quest), "S0000008") == 0 &&
+	       lf_qbn_file_get_section_count(c->qbn, LF_QBN_SECTION_STATE) >
+	           (guint)S0000008_DELIVERED_STATE &&
+	       lf_qbn_file_get_section_count(c->qbn, LF_QBN_SECTION_ACTION) > S0000008_CLEAR_RECORD &&
+	       lf_qbn_file_get_action(c->qbn, S0000008_CLEAR_RECORD)->opcode == LF_QBN_OP_CLEAR;
+}
+
+/* adds S0000008's "S.41c": when S.40 and not S.41, clear S.40 and itself */
+static gboolean
+add_s0000008_clear(
+	QbnCtx  *c,
+	GError **error
+){
+	LfQuestArg when[2];
+	LfQuestArg clear[2];
+	gint task;
+
+	task = lf_quest_add_task(c->quest, "S.41c", LF_QUEST_TASK_STANDARD, -1, error);
+	if (task < 0)
+		return FALSE;
+	lf_quest_arg_task(&when[0], (guint)c->cur_task[S0000008_NULFAGA_STATE], 0);
+	lf_quest_arg_task(&when[1], (guint)c->cur_task[S0000008_DELIVERED_STATE],
+	                  LF_QUEST_ARG_FLAG_NEGATED);
+	lf_quest_arg_task(&clear[0], (guint)c->cur_task[S0000008_NULFAGA_STATE], 0);
+	lf_quest_arg_task(&clear[1], (guint)task, 0);
+	return lf_quest_add_action(c->quest, (guint)task, LF_QUEST_OP_WHEN_TASK, 0, when, 2, error) >= 0 &&
+	       lf_quest_add_action(c->quest, (guint)task, LF_QUEST_OP_CLEAR_TASK, 0, clear, 2, error) >= 0;
+}
+
+/* the classic opcodes that are conditions of their owning state */
+static gboolean
+opcode_is_condition(guint opcode)
+{
+	switch (opcode) {
+	case LF_QBN_OP_TOTING_ITEM_AND_CLICKED_NPC:
+	case LF_QBN_OP_KILLED_FOE:
+	case LF_QBN_OP_CLICKED_ITEM:
+	case LF_QBN_OP_DROPPED_ITEM_AT_PLACE:
+	case LF_QBN_OP_INJURED_FOE:
+	case LF_QBN_OP_CLICKED_NPC:
+	case LF_QBN_OP_DAILY_FROM:
+	case LF_QBN_OP_WHEN_AND:
+	case LF_QBN_OP_WHEN_OR:
+	case LF_QBN_OP_CLICKED_NPC_GOLD:
+	case LF_QBN_OP_LEVEL_COMPLETED:
+	case LF_QBN_OP_WHEN_NPC_AVAILABLE:
+	case LF_QBN_OP_WHEN_REPUTE_WITH:
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
+/*
+ * version_state:
+ * Classic runs a quest's records in order, so a state can be a scratch
+ * value: S0000999 sets state 16 from "level 3 completed", reads it in
+ * the next "when" (Queen Aubk-i's quest), then sets it again from
+ * "level 5 completed" for Cyndassa's, and so on for all seven royal
+ * families.  Read as one task, the seven level conditions became one
+ * "any of them", and every story quest opened at level 3.  Template
+ * (whose decompiled scripts Daggerfall Unity runs) gives each such
+ * definition its own task; so does this: a condition record of a state
+ * that another record read since the state's last definition starts a
+ * new task ("S.16v2", "S.16v3", ...), and later records refer to the
+ * newest one.  Conditions of one state in a row (S0000001's three
+ * "toting ... clicked" of S.05, any of which ends it) stay one task.
+ */
+static gboolean
+version_state(
+	QbnCtx             *c,
+	const LfQbnAction  *a,
+	GError            **error
+){
+	g_autofree gchar *name = NULL;
+	gint target;
+	gint task;
+
+	if (a->args[0].kind != LF_QBN_ARG_STATE || a->args[0].index < 0 ||
+	    !opcode_is_condition(a->opcode))
+		return TRUE;
+	target = a->args[0].index;
+	if (lf_quest_get_task(c->quest, (guint)c->state_map[target])->kind == LF_QUEST_TASK_GLOBAL_VAR)
+		return TRUE;
+	if (c->defined[target] && c->read_since[target]) {
+		c->versions[target]++;
+		name = g_strdup_printf("%s%s%u", lf_quest_get_task(c->quest, (guint)c->state_map[target])->name,
+		                       "v", c->versions[target]);
+		task = lf_quest_add_task(c->quest, name, LF_QUEST_TASK_STANDARD, -1, error);
+		if (task < 0)
+			return FALSE;
+		c->cur_task[target] = task;
+	}
+	c->defined[target] = TRUE;
+	c->read_since[target] = FALSE;
+	return TRUE;
+}
+
+/* the states @a refers to besides its owner were read (version_state()) */
+static void
+mark_reads(
+	QbnCtx            *c,
+	const LfQbnAction *a
+){
+	gint owner;
+	guint i;
+
+	owner = a->args[0].kind == LF_QBN_ARG_STATE ? a->args[0].index : -1;
+	for (i = 1; i < a->n_args; i++) {
+		if (a->args[i].kind == LF_QBN_ARG_STATE && a->args[i].index >= 0 &&
+		    a->args[i].index != owner)
+			c->read_since[a->args[i].index] = TRUE;
+	}
+}
+
+/*
+ * negated_owner_task:
+ * A record owned by "not state N" (the owner reference's negation bit)
+ * runs while N is not set.  An action is the body of a persist-until
+ * task, Template's and Daggerfall Unity's "until N performed:" (the
+ * _BRISIEN start-up that starts the main quest before the player leaves
+ * Privateer's Hold; S0000021's King of Worms muted until the zombies
+ * come).  A condition clears N when it holds (Daggerfall Unity's
+ * A0C00Y00 _S.15_: "clicked item ...; clear _S.03_"): it goes into a
+ * task of its own that clears N, added to after the last record.
+ * Returns the IR task, or -1 with @error set.
+ */
+static gint
+negated_owner_task(
+	QbnCtx             *c,
+	const LfQbnAction  *a,
+	GError            **error
+){
+	g_autofree gchar *name = NULL;
+	const gchar *base;
+	gint state;
+	gint task;
+
+	state = a->args[0].index;
+	base = lf_quest_get_task(c->quest, (guint)c->cur_task[state])->name;
+	if (opcode_is_condition(a->opcode)) {
+		if (c->clear_task[state] >= 0)
+			return c->clear_task[state];
+		name = g_strdup_printf("%s.clear", base);
+		task = lf_quest_add_task(c->quest, name, LF_QUEST_TASK_STANDARD, -1, error);
+		c->clear_task[state] = task;
+		return task;
+	}
+	if (c->until_task[state] >= 0)
+		return c->until_task[state];
+	name = g_strdup_printf("until.%s", base);
+	task = lf_quest_add_task(c->quest, name, LF_QUEST_TASK_PERSIST_UNTIL, -1, error);
+	if (task >= 0)
+		lf_quest_set_task_target(c->quest, (guint)task, (guint)c->cur_task[state]);
+	c->until_task[state] = task;
+	return task;
+}
+
+/* the clearing tasks of negated owners clear their state (after the last record) */
+static gboolean
+finish_negated_owners(
+	QbnCtx  *c,
+	GError **error
+){
+	guint n;
+	guint i;
+
+	n = lf_qbn_file_get_section_count(c->qbn, LF_QBN_SECTION_STATE);
+	for (i = 0; i < n; i++) {
+		LfQuestArg arg;
+
+		if (c->clear_task[i] < 0)
+			continue;
+		lf_quest_arg_task(&arg, (guint)c->cur_task[i], 0);
+		if (lf_quest_add_action(c->quest, (guint)c->clear_task[i], LF_QUEST_OP_CLEAR_TASK, 0,
+		                        &arg, 1, error) < 0)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/*
  * Converts one action record.  The first argument names the owning
- * state (or "none": the start-up task); convert_record() reorders the
- * rest into the IR schema.  Opcode semantics: docs/formats/qbn.org.
+ * state (or "none": the start-up task; or "not N", see
+ * negated_owner_task()); convert_record() reorders the rest into the IR
+ * schema.  Opcode semantics: docs/formats/qbn.org.
  */
 static gboolean
 convert_action(
@@ -628,14 +894,55 @@ convert_action(
 	const LfQbnAction *a;
 	guint task;
 	guint message;
+	gboolean ok;
 
 	a = lf_qbn_file_get_action(c->qbn, record);
-	if (a->args[0].kind == LF_QBN_ARG_STATE && a->args[0].index >= 0)
-		task = (guint)c->state_map[a->args[0].index];
-	else
-		task = (guint)c->headless;
-	message = a->message != LF_QBN_NO_MESSAGE ? a->message : 0;
+	if (a->args[0].kind == LF_QBN_ARG_STATE && a->args[0].index >= 0 && a->args[0].negated) {
+		gint owner;
 
+		owner = negated_owner_task(c, a, error);
+		if (owner < 0)
+			return FALSE;
+		message = a->message != LF_QBN_NO_MESSAGE ? a->message : 0;
+		ok = convert_action_message(c, record, a, (guint)owner, message, error);
+		mark_reads(c, a);
+		/* the negated owner itself was read */
+		c->read_since[a->args[0].index] = TRUE;
+		return ok;
+	}
+	if (!version_state(c, a, error))
+		return FALSE;
+	if (a->args[0].kind == LF_QBN_ARG_STATE && a->args[0].index >= 0) {
+		g_autoptr(GError) local = NULL;
+		gint moved;
+
+		task = (guint)c->cur_task[a->args[0].index];
+		moved = errata_task(c, a->args[0].index, &local);
+		if (local != NULL) {
+			g_propagate_error(error, g_steal_pointer(&local));
+			return FALSE;
+		}
+		if (moved >= 0)
+			task = (guint)moved;
+	} else {
+		task = (guint)c->headless;
+	}
+	message = a->message != LF_QBN_NO_MESSAGE ? a->message : 0;
+	ok = convert_action_message(c, record, a, task, message, error);
+	mark_reads(c, a);
+	return ok;
+}
+
+/* convert_action(), once the owning task is decided */
+static gboolean
+convert_action_message(
+	QbnCtx             *c,
+	guint               record,
+	const LfQbnAction  *a,
+	guint               task,
+	guint               message,
+	GError            **error
+){
 	/*
 	 * A message word on an opcode with no "saying" form is shown when
 	 * the record runs: Template decompiles it as a "say N" line after
@@ -1010,9 +1317,31 @@ lf_quest_new_from_qbn(
 	ok = convert_messages(&c, error) &&
 	     declare_resources(&c, error) &&
 	     declare_tasks(&c, error);
+	n = lf_qbn_file_get_section_count(qbn, LF_QBN_SECTION_STATE);
+	c.cur_task = g_new0(gint, n + 1);
+	c.defined = g_new0(gboolean, n + 1);
+	c.read_since = g_new0(gboolean, n + 1);
+	c.versions = g_new0(guint, n + 1);
+	c.until_task = g_new0(gint, n + 1);
+	c.clear_task = g_new0(gint, n + 1);
+	for (i = 0; i <= n; i++) {
+		c.until_task[i] = -1;
+		c.clear_task[i] = -1;
+	}
+	for (i = 0; ok && i < n; i++) {
+		c.cur_task[i] = c.state_map[i];
+		c.versions[i] = 1;
+	}
 	n = lf_qbn_file_get_section_count(qbn, LF_QBN_SECTION_ACTION);
-	for (i = 0; ok && i < n; i++)
+	for (i = 0; ok && i < n; i++) {
+		if (i == S0000008_CLEAR_RECORD && is_s0000008(&c))
+			continue;
 		ok = convert_action(&c, i, error);
+	}
+	if (ok && is_s0000008(&c))
+		ok = add_s0000008_clear(&c, error);
+	if (ok)
+		ok = finish_negated_owners(&c, error);
 
 	g_hash_table_unref(c.qrc_names);
 	g_free(c.item_map);
@@ -1021,6 +1350,12 @@ lf_quest_new_from_qbn(
 	g_free(c.clock_map);
 	g_free(c.foe_map);
 	g_free(c.state_map);
+	g_free(c.cur_task);
+	g_free(c.defined);
+	g_free(c.read_since);
+	g_free(c.versions);
+	g_free(c.until_task);
+	g_free(c.clear_task);
 	if (!ok) {
 		g_prefix_error(error, "%s: ", name);
 		return NULL;

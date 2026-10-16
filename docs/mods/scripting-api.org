@@ -116,6 +116,7 @@ The latched input is the script's own =LfMotorInput=, handed to =lf_session_set_
 | =nearest([kind])= | nick | load id of the object whose centre is closest to the feet, or =nil= | |
 | =object_x(id)=, =object_y(id)=, =object_z(id)= | load id | the object's position (transform translation, engine space) | |
 | =object_kind(id)= | load id | kind nick | |
+| =object_action(id)= | load id | ="kind,magnitude,next"=: the RDB action's =LfActionKind= nick, its magnitude (the variable of =set-global-var=) and the next object's load id (0 none); =nil= without an action | M7 |
 | =object_building(id)= | load id | ="block_x,block_y,record,door_index"= for a building door, else =nil= | |
 | =building_door([index])= | zero-based, default 0 | load id of the index-th static door with a building key, or =nil= | "building 0's door" |
 | =find_door(block_x, block_y, record)= | integers | load id of that building's first door, or =nil= | |
@@ -424,7 +425,7 @@ Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/
 | =id(index)= | a person's load id (0 based), =nil= past the end |
 | =name(load_id)= | the person's name, =nil= |
 | =service(load_id)= | =LfNpcService= nick |
-| =click(load_id)= | boolean: clicks the person as the player would (talk mode) |
+| =click(load_id [, mode])= | boolean: clicks the person as the player would, in talk mode or the =LfActivationMode= nick given (M7: ="steal"= picks a passer-by's pocket) |
 | =kind(load_id)= | =LfNpcKind= nick: =static=, =mobile=, =guard= |
 | =faction(load_id)= | the person's faction id |
 | =building(load_id)= | packed building key, -1 outside |
@@ -473,6 +474,7 @@ Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/
 | =building(name)=, =building_name(key)= | a town building's key (-1); its name (=nil=) |
 | =building_open(key)=, =building_locked(key)= | opening hours now; the door rule with =building-locked= |
 | =discover(key)=, =discovered(key)= | marks a building discovered; boolean |
+| =crime_tally(thieving)= | M7: ="tally,letter"=, the Thieves Guild's (=true=) or the Dark Brotherhood's (=false=) crime tally (100 once the invitation came) and the classic minute its letter is due (0 none); =lf_guild_manager_get_crime_tally()= |
 
 *** lf.economy (U6.5)
 

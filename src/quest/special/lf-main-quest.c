@@ -289,7 +289,8 @@ finish_pending(LfMainQuest *self)
 
 /*
  * action-triggered: the "show text" links of an action chain
- * (DaggerfallAction.Play calls ShowText / ShowTextWithInput)
+ * (DaggerfallAction.Play calls ShowText / ShowTextWithInput) and the
+ * "set global variable" links
  */
 static gboolean
 on_action_triggered(
@@ -306,6 +307,16 @@ on_action_triggered(
 	action = lf_hook_event_get_string(event, "action");
 	if (action == NULL)
 		return FALSE;
+	/* DaggerfallAction.SetGlobalVar (MIT License, Copyright (C) 2009-2023
+	 * Daggerfall Workshop): a dungeon's action sets a quest global, as
+	 * Lysandus' tomb sets "Lysandus satisfied" (43) for S0000022 */
+	if (g_strcmp0(action, lf_enum_to_nick(LF_TYPE_ACTION_KIND, LF_ACTION_KIND_SET_GLOBAL_VAR)) == 0) {
+		index = lf_hook_event_get_int(event, "magnitude", -1);
+		if (self->session != NULL && lf_session_get_quest_machine(self->session) != NULL &&
+		    index >= 0 && index < LF_QUEST_GLOBAL_VAR_COUNT)
+			lf_quest_machine_set_global(lf_session_get_quest_machine(self->session), (guint)index, TRUE);
+		return FALSE;
+	}
 	if (g_strcmp0(action, lf_enum_to_nick(LF_TYPE_ACTION_KIND, LF_ACTION_KIND_SHOW_TEXT)) == 0)
 		question = FALSE;
 	else if (g_strcmp0(action, lf_enum_to_nick(LF_TYPE_ACTION_KIND,

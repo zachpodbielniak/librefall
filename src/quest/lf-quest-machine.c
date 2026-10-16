@@ -1440,6 +1440,14 @@ lf_quest_machine_schedule_rearm(
 	LfQuestRun *run,
 	guint       resource
 ){
+	/* classic quests (the QBN front end) let every task of the tick see
+	 * a click: Queen Barenziah's "clicked" (S0000011 S.00) comes before
+	 * the "toting the book and clicked" that ends the quest, and taking
+	 * the click first kept the book from ever being handed over.  The
+	 * first-come click is Daggerfall Unity's fix for its own scripts
+	 * (Quest.ScheduleClickRearm, N0B00Y16), kept for them. */
+	if (lf_quest_get_source(run->quest) == LF_QUEST_SOURCE_QBN)
+		return;
 	g_array_append_val(run->rearms, resource);
 }
 

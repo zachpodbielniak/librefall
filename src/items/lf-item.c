@@ -61,6 +61,7 @@ struct _LfItem {
 	 * timeHealthLeechLastUsed) */
 	GArray              *custom;         /* CustomEnchantment */
 	gchar               *custom_name;    /* nullable */
+	guint64              quest_uid;      /* M7: the quest run it belongs to, 0 none */
 	gint                 enchantment_points;
 	gint                 poison;         /* LfPoison */
 	gint                 potion_recipe;  /* 0 none */
@@ -944,6 +945,9 @@ lf_item_is_stackable_with(
 		return FALSE;
 	if (lf_item_is_enchanted(self) || lf_item_is_enchanted(other))
 		return FALSE;
+	/* M7: quest items never stack (DFU IsStackable: IsQuestItem) */
+	if (self->quest_uid != 0 || other->quest_uid != 0)
+		return FALSE;
 	/* M5: potions of different recipes, poisoned or named items never stack */
 	if (self->potion_recipe != other->potion_recipe || self->poison != other->poison ||
 	    self->custom_name != NULL || other->custom_name != NULL)
@@ -1040,6 +1044,8 @@ magic_save_state(LfItem *self)
 	g_variant_builder_add(&builder, "{sv}", "identified", g_variant_new_boolean(self->identified));
 	g_variant_builder_add(&builder, "{sv}", "time-rerolled", g_variant_new_uint32(self->time_rerolled));
 	g_variant_builder_add(&builder, "{sv}", "time-leech", g_variant_new_uint32(self->time_leech));
+	if (self->quest_uid != 0)
+		g_variant_builder_add(&builder, "{sv}", "quest-uid", g_variant_new_uint64(self->quest_uid));
 	return g_variant_builder_end(&builder);
 }
 
@@ -1071,6 +1077,7 @@ magic_restore_state(
 	(void)g_variant_lookup(magic, "identified", "b", &self->identified);
 	(void)g_variant_lookup(magic, "time-rerolled", "u", &self->time_rerolled);
 	(void)g_variant_lookup(magic, "time-leech", "u", &self->time_leech);
+	(void)g_variant_lookup(magic, "quest-uid", "t", &self->quest_uid);
 }
 
 GVariant *
@@ -1303,6 +1310,22 @@ lf_item_clear_enchantments(LfItem *self)
 
 	g_array_set_size(self->enchantments, 0);
 	g_array_set_size(self->custom, 0);
+}
+
+guint64
+lf_item_get_quest_uid(LfItem *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM(self), 0);
+	return self->quest_uid;
+}
+
+void
+lf_item_set_quest_uid(
+	LfItem  *self,
+	guint64  uid
+){
+	g_return_if_fail(LF_IS_ITEM(self));
+	self->quest_uid = uid;
 }
 
 const gchar *

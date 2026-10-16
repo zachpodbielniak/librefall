@@ -488,6 +488,31 @@ void
 lf_item_clear_enchantments(LfItem *self);
 
 /**
+ * lf_item_get_quest_uid:
+ * @self: an #LfItem
+ *
+ * M7: the quest run the item belongs to (Daggerfall Unity's
+ * DaggerfallUnityItem.IsQuestItem / QuestUID).  Quest items never stack,
+ * so a quest's item stays its own object in the inventory.  Saved with
+ * the item.
+ *
+ * Returns: the run's uid, 0 for an ordinary item
+ */
+guint64
+lf_item_get_quest_uid(LfItem *self);
+
+/**
+ * lf_item_set_quest_uid:
+ * @self: an #LfItem
+ * @uid: a quest run's uid, 0 to make it an ordinary item
+ */
+void
+lf_item_set_quest_uid(
+	LfItem  *self,
+	guint64  uid
+);
+
+/**
  * lf_item_get_custom_name:
  * @self: an #LfItem
  *
