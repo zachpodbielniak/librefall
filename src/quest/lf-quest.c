@@ -32,6 +32,7 @@ struct _LfQuest {
 	GHashTable         *task_names;     /* bare name -> index + 1 */
 	GPtrArray          *task_actions;   /* per task: GArray of guint */
 	GPtrArray          *actions;        /* LfQuestAction */
+	GPtrArray          *warnings;       /* gchar *, NULL-terminated */
 };
 
 G_DEFINE_FINAL_TYPE(LfQuest, lf_quest, G_TYPE_OBJECT)
@@ -358,6 +359,7 @@ lf_quest_finalize(GObject *object)
 	g_ptr_array_unref(self->tasks);
 	g_ptr_array_unref(self->task_actions);
 	g_ptr_array_unref(self->actions);
+	g_ptr_array_unref(self->warnings);
 
 	G_OBJECT_CLASS(lf_quest_parent_class)->finalize(object);
 }
@@ -379,6 +381,7 @@ lf_quest_init(LfQuest *self)
 	self->task_names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->task_actions = g_ptr_array_new_with_free_func((GDestroyNotify)g_array_unref);
 	self->actions = g_ptr_array_new_with_free_func((GDestroyNotify)lf_quest_action_free);
+	self->warnings = g_ptr_array_new_null_terminated(0, g_free, TRUE);
 }
 
 LfQuest *
@@ -959,6 +962,32 @@ lf_quest_get_action(
 	if (index >= self->actions->len)
 		return NULL;
 	return (const LfQuestAction *)g_ptr_array_index(self->actions, index);
+}
+
+/* --- diagnostics --- */
+
+void
+lf_quest_add_warning(
+	LfQuest     *self,
+	const gchar *warning
+){
+	g_return_if_fail(LF_IS_QUEST(self));
+	g_return_if_fail(warning != NULL);
+
+	g_ptr_array_add(self->warnings, g_strdup(warning));
+}
+
+const gchar * const *
+lf_quest_get_warnings(LfQuest *self)
+{
+	static const gchar * const none[] = { NULL };
+
+	g_return_val_if_fail(LF_IS_QUEST(self), NULL);
+
+	/* an empty null-terminated GPtrArray may not have allocated pdata */
+	if (self->warnings->len == 0 || self->warnings->pdata == NULL)
+		return none;
+	return (const gchar * const *)self->warnings->pdata;
 }
 
 /* --- dump --- */

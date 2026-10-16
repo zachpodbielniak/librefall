@@ -3099,6 +3099,8 @@ lf_quest_new_from_dfu_text(
 		return NULL;
 	}
 
+	for (i = 0; i < warns->len; i++)
+		lf_quest_add_warning(quest, (const gchar *)g_ptr_array_index(warns, i));
 	if (warnings != NULL) {
 		g_ptr_array_add(warns, NULL);
 		*warnings = (gchar **)g_ptr_array_free(g_steal_pointer(&warns), FALSE);

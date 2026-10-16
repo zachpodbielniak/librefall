@@ -938,6 +938,30 @@ gint
 lf_quest_get_headless_task(LfQuest *self);
 
 /**
+ * lf_quest_add_warning:
+ * @self: an #LfQuest
+ * @warning: what a front end could not represent
+ *
+ * Records a front end diagnostic (an action dropped because it names
+ * nothing, a line no template matches).
+ */
+void
+lf_quest_add_warning(
+	LfQuest     *self,
+	const gchar *warning
+);
+
+/**
+ * lf_quest_get_warnings:
+ * @self: an #LfQuest
+ *
+ * Returns: (transfer none) (array zero-terminated=1): the front end's
+ *   diagnostics, empty for a quest built without any
+ */
+const gchar * const *
+lf_quest_get_warnings(LfQuest *self);
+
+/**
  * lf_quest_dump:
  * @self: an #LfQuest
  *

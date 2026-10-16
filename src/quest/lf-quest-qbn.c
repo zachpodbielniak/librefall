@@ -513,7 +513,12 @@ live_ref(
 	       action->args[i].index >= 0;
 }
 
-/* appends one IR action and records its classic origin */
+/*
+ * Appends one IR action and records its classic origin.  A record the
+ * IR cannot hold (a required reference that is "none" in the shipped
+ * data, such as a place-npc without a person) is dropped with a quest
+ * warning, as Daggerfall Unity's scripts drop such lines.
+ */
 static gboolean
 emit(
 	QbnCtx            *c,
@@ -526,12 +531,17 @@ emit(
 	guint              record,
 	GError           **error
 ){
+	g_autoptr(GError) local = NULL;
+	g_autofree gchar *warning = NULL;
 	gint index;
 
-	index = lf_quest_add_action(c->quest, task, op, message, args, n_args, error);
+	(void)error;
+	index = lf_quest_add_action(c->quest, task, op, message, args, n_args, &local);
 	if (index < 0) {
-		g_prefix_error(error, "record %u (opcode 0x%02x): ", record, action->opcode);
-		return FALSE;
+		warning = g_strdup_printf("record %u (opcode 0x%02x) dropped: %s",
+		                          record, action->opcode, local->message);
+		lf_quest_add_warning(c->quest, warning);
+		return TRUE;
 	}
 	lf_quest_set_action_origin(c->quest, (guint)index, (gint)action->opcode, (gint)record, NULL);
 	return TRUE;
@@ -548,10 +558,54 @@ const_value(
 	return (gint64)action->args[i].value;
 }
 
+/* the per-opcode switch, below */
+static gboolean
+convert_record(
+	QbnCtx             *c,
+	guint               record,
+	const LfQbnAction  *a,
+	guint               task,
+	guint               message,
+	GError            **error
+);
+
+/*
+ * The classic opcodes whose message word belongs to the action itself
+ * ("saying N", "notify N", "say N", "msg N"); every other opcode's
+ * message is a separate "say".
+ */
+static gboolean
+opcode_takes_message(guint opcode)
+{
+	switch (opcode) {
+	case LF_QBN_OP_TOTING_ITEM_AND_CLICKED_NPC:
+	case LF_QBN_OP_KILLED_FOE:
+	case LF_QBN_OP_CLICKED_ITEM:
+	case LF_QBN_OP_DROPPED_ITEM_AT_PLACE:
+	case LF_QBN_OP_END_QUEST:
+	case LF_QBN_OP_CREATE_FOE:
+	case LF_QBN_OP_SEND_FOE:
+	case LF_QBN_OP_INJURED_FOE:
+	case LF_QBN_OP_GET_ITEM:
+	case LF_QBN_OP_CLICKED_NPC:
+	case LF_QBN_OP_CLICKED_NPC_GOLD:
+	case LF_QBN_OP_TAKE_ITEM:
+	case LF_QBN_OP_PC_AT:
+	case LF_QBN_OP_SAY:
+	case LF_QBN_OP_ADD_FACE:
+	case LF_QBN_OP_ADD_FOE_FACE:
+	case LF_QBN_OP_ITEM_USED_DO:
+	case LF_QBN_OP_GIVE_PC_NOTIFY:
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
 /*
  * Converts one action record.  The first argument names the owning
- * state (or "none": the start-up task); the switch reorders the rest
- * into the IR schema.  Opcode semantics: docs/formats/qbn.org.
+ * state (or "none": the start-up task); convert_record() reorders the
+ * rest into the IR schema.  Opcode semantics: docs/formats/qbn.org.
  */
 static gboolean
 convert_action(
@@ -560,11 +614,8 @@ convert_action(
 	GError  **error
 ){
 	const LfQbnAction *a;
-	LfQuestArg args[LF_QUEST_MAX_PARAMS];
 	guint task;
 	guint message;
-	guint i;
-	guint n;
 
 	a = lf_qbn_file_get_action(c->qbn, record);
 	if (a->args[0].kind == LF_QBN_ARG_STATE && a->args[0].index >= 0)
@@ -572,6 +623,37 @@ convert_action(
 	else
 		task = (guint)c->headless;
 	message = a->message != LF_QBN_NO_MESSAGE ? a->message : 0;
+
+	/*
+	 * A message word on an opcode with no "saying" form is shown when
+	 * the record runs: Template decompiles it as a "say N" line after
+	 * the action, and so does the IR.
+	 */
+	if (message != 0 && !opcode_takes_message(a->opcode)) {
+		gboolean ok;
+
+		ok = convert_record(c, record, a, task, 0, error);
+		if (ok)
+			ok = emit(c, task, LF_QUEST_OP_SAY, message, NULL, 0, a, record, error);
+		return ok;
+	}
+	return convert_record(c, record, a, task, message, error);
+}
+
+/* the switch proper: one classic record, its message already decided */
+static gboolean
+convert_record(
+	QbnCtx             *c,
+	guint               record,
+	const LfQbnAction  *a,
+	guint               task,
+	guint               message,
+	GError            **error
+){
+	LfQuestArg args[LF_QUEST_MAX_PARAMS];
+	guint i;
+	guint n;
+
 	for (i = 0; i < LF_QUEST_MAX_PARAMS; i++)
 		lf_quest_arg_none(&args[i]);
 

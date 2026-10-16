@@ -43,9 +43,13 @@ G_BEGIN_DECLS
  * "S.NN" and unnamed resources "<kind>.NN" like Template's decompiler
  * does, so names match Daggerfall Unity's scripts where possible.
  *
+ * A record the IR cannot hold (a required reference stored as "none",
+ * which a few shipped quests have) is dropped and listed by
+ * lf_quest_get_warnings().
+ *
  * Returns: (transfer full) (nullable): the quest, or %NULL with
- *   %LF_ERROR_INVALID_DATA (an action whose arguments do not fit the
- *   IR, which the shipped data never produces)
+ *   %LF_ERROR_INVALID_DATA (an opcode the reader does not know, which
+ *   the shipped data never has)
  */
 LfQuest *
 lf_quest_new_from_qbn(
