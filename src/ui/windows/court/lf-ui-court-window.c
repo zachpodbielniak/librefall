@@ -33,6 +33,7 @@
 #include "ui/windows/lf-ui-windows-private.h"
 #include "ui/windows/magic/lf-ui-magic-private.h"
 #include "crime/lf-crime-private.h"
+#include "ui/lf-ui-private.h"
 
 #include <string.h>
 
@@ -46,6 +47,9 @@
 #define COURT_BUTTON_W       (70.0f)
 #define COURT_BUTTON_H       (11.0f)
 #define COURT_WRAP           (52)
+#define COURT_TEXT_TOP       (5.0f)
+#define COURT_LINE_H         (8.0f)
+#define COURT_BUTTON_GAP     (4.0f)
 #define COURT_DAY_SECONDS    (0.3)
 
 /* TEXT.RSC records of the court (DaggerfallCourtWindow's constants) */
@@ -158,7 +162,44 @@ replace_all(
 	return joined;
 }
 
-/* wraps every line of @text at @width characters on spaces */
+/* appends @words (one line's) to @out, wrapping at @width characters */
+static void
+wrap_words(
+	GString     *out,
+	const gchar *line,
+	gint         width,
+	gint        *column
+){
+	g_auto(GStrv) words = NULL;
+	guint j;
+
+	words = g_strsplit(line, " ", -1);
+	for (j = 0; words[j] != NULL; j++) {
+		gint len;
+
+		len = (gint)strlen(words[j]);
+		if (len == 0)
+			continue;
+		if (*column > 0 && *column + 1 + len > width) {
+			g_string_append_c(out, '\n');
+			*column = 0;
+		} else if (*column > 0) {
+			g_string_append_c(out, ' ');
+			(*column)++;
+		}
+		g_string_append(out, words[j]);
+		*column += len;
+	}
+}
+
+/*
+ * wrap_text:
+ * A record's own lines are kept when every one fits @width characters
+ * (the court's texts are laid out for its box).  When a macro made one
+ * too long (%pen expands to a whole clause), each paragraph (lines up to
+ * a blank one) is joined and wrapped again on spaces: wrapping the long
+ * line alone left a stub of a word or two on a line of its own.
+ */
 static gchar *
 wrap_text(
 	const gchar *text,
@@ -166,35 +207,30 @@ wrap_text(
 ){
 	g_auto(GStrv) lines = NULL;
 	GString *out;
+	gboolean fits;
+	gint column;
 	guint i;
 
-	out = g_string_new(NULL);
 	lines = g_strsplit(text != NULL ? text : "", "\n", -1);
+	fits = TRUE;
 	for (i = 0; lines[i] != NULL; i++) {
-		g_auto(GStrv) words = NULL;
-		gint column;
-		guint j;
+		g_strstrip(lines[i]);
+		if (g_utf8_strlen(lines[i], -1) > width)
+			fits = FALSE;
+	}
+	if (fits)
+		return g_strjoinv("\n", lines);
 
-		if (i > 0)
-			g_string_append_c(out, '\n');
-		words = g_strsplit(lines[i], " ", -1);
-		column = 0;
-		for (j = 0; words[j] != NULL; j++) {
-			gint len;
-
-			len = (gint)strlen(words[j]);
-			if (len == 0)
-				continue;
-			if (column > 0 && column + 1 + len > width) {
-				g_string_append_c(out, '\n');
-				column = 0;
-			} else if (column > 0) {
-				g_string_append_c(out, ' ');
-				column++;
-			}
-			g_string_append(out, words[j]);
-			column += len;
+	out = g_string_new(NULL);
+	column = 0;
+	for (i = 0; lines[i] != NULL; i++) {
+		/* a blank line ends the paragraph and stays */
+		if (lines[i][0] == '\0') {
+			g_string_append(out, column > 0 ? "\n\n" : "\n");
+			column = 0;
+			continue;
 		}
+		wrap_words(out, lines[i], width, &column);
 	}
 	return g_string_free(out, FALSE);
 }
@@ -284,6 +320,59 @@ set_button(
 	lf_ui_frame_show(button);
 }
 
+/*
+ * layout_box:
+ * The message box keeps its bottom edge and grows upwards to hold the
+ * text, with the buttons in a row of their own under the last line (the
+ * charge runs to six or seven lines once %pen is expanded, and the
+ * buttons sat on the last one).  The text's height is the skin's
+ * measure, else COURT_LINE_H per line (headless runs have no skin).
+ */
+static void
+layout_box(
+	LfUiWindows *w,
+	const gchar *text,
+	gboolean     buttons
+){
+	LfUiFrame *box;
+	LfUiFrame *label;
+	gfloat text_w;
+	gfloat text_h;
+	gfloat height;
+	gfloat button_y;
+	guint lines;
+	guint i;
+
+	box = lf_ui_win_get(w, "CourtWindowMessage", LF_TYPE_UI_TEXTURE);
+	if (box == NULL)
+		return;
+	lines = 0;
+	for (i = 0; text != NULL && text[i] != '\0'; i++)
+		if (text[i] == '\n')
+			lines++;
+	if (text != NULL && *text != '\0')
+		lines++;
+	label = lf_ui_win_get(w, "CourtWindowMessageText", LF_TYPE_UI_FONT_STRING);
+	if (label == NULL || !lf_ui_font_string_measure(LF_UI_FONT_STRING(label), &text_w, &text_h))
+		text_h = (gfloat)lines * COURT_LINE_H;
+
+	button_y = COURT_TEXT_TOP + text_h + COURT_BUTTON_GAP;
+	height = buttons ? button_y + COURT_BUTTON_H + COURT_BUTTON_GAP
+	                 : COURT_TEXT_TOP + text_h + COURT_TEXT_TOP;
+	height = MAX(height, COURT_BOX_H);
+	if (buttons)
+		button_y = height - COURT_BUTTON_H - COURT_BUTTON_GAP;
+	lf_ui_frame_clear_all_points(box);
+	lf_ui_frame_set_point(box, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f,
+	                      COURT_BOX_Y + COURT_BOX_H - height);
+	lf_ui_frame_set_size(box, COURT_BOX_W, height);
+	lf_ui_win_place(lf_ui_win_get(w, "CourtWindowLeft", LF_TYPE_UI_BUTTON),
+	                COURT_BOX_W / 2.0f - COURT_BUTTON_W - 8.0f, button_y, COURT_BUTTON_W,
+	                COURT_BUTTON_H);
+	lf_ui_win_place(lf_ui_win_get(w, "CourtWindowRight", LF_TYPE_UI_BUTTON),
+	                COURT_BOX_W / 2.0f + 8.0f, button_y, COURT_BUTTON_W, COURT_BUTTON_H);
+}
+
 /* the art, the message, the buttons and the counter of the current step */
 static void
 refresh(LfUiWindows *w)
@@ -314,6 +403,7 @@ refresh(LfUiWindows *w)
 	}
 	set_button(w, "CourtWindowLeft", left);
 	set_button(w, "CourtWindowRight", right);
+	layout_box(w, state->text, left != NULL);
 
 	if (prison)
 		count = g_strdup_printf("Days until freedom: %d", MAX(state->days_left, 0));
@@ -622,7 +712,8 @@ court_button(
 	button = lf_ui_win_make(w, "Button", name, parent, error);
 	if (button == NULL)
 		return;
-	lf_ui_win_place(button, x, COURT_BOX_H - COURT_BUTTON_H - 4.0f, COURT_BUTTON_W, COURT_BUTTON_H);
+	lf_ui_win_place(button, x, COURT_BOX_H - COURT_BUTTON_H - COURT_BUTTON_GAP, COURT_BUTTON_W,
+	                COURT_BUTTON_H);
 	lf_ui_win_on_click(button, w, court_action, id);
 	label = lf_ui_button_get_font_string(LF_UI_BUTTON(button));
 	if (label != NULL) {
@@ -695,7 +786,7 @@ lf_ui_court_window_create(
 	}
 	child = lf_ui_win_make(w, "FontString", "CourtWindowMessageText", box, &local);
 	if (child != NULL) {
-		lf_ui_frame_set_point(child, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, 5.0f);
+		lf_ui_frame_set_point(child, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, COURT_TEXT_TOP);
 		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_CENTER);
 	}
 	if (box != NULL) {
