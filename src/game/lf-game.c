@@ -1604,6 +1604,19 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 		take_screenshot(self->game);
 }
 
+/*
+ * lf_game_window_draw_world:
+ * The game states draw the world (lf_world_state_draw()).  The
+ * template's default draws a 20 x 20 metre reference grid at the engine
+ * origin, which showed as grey lines across the floors of interiors
+ * (they sit near the origin; outside, the terrain hid it): nothing.
+ */
+static void
+lf_game_window_draw_world(LrgGame3DTemplate *self)
+{
+	(void)self;
+}
+
 static void
 lf_game_window_class_init(LfGameWindowClass *klass)
 {
@@ -1619,6 +1632,7 @@ lf_game_window_class_init(LfGameWindowClass *klass)
 	template_class->pre_update = lf_game_window_pre_update;
 	template_class->create_initial_state = lf_game_window_create_initial_state;
 	template_class->on_focus_lost = lf_game_window_on_focus_lost;
+	t3d_class->draw_world = lf_game_window_draw_world;
 	t3d_class->draw_ui = lf_game_window_draw_ui;
 	t3d_class->on_mouse_look = lf_game_window_on_mouse_look;
 }

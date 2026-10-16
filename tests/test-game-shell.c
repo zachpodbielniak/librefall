@@ -16,6 +16,7 @@
 #include <raylib.h>
 
 #include "fixtures/lf-test-data.h"
+#include "game/lf-game-private.h"
 
 #define EPS (1e-4f)
 
@@ -761,6 +762,26 @@ static const gchar *yaml_body_bad =
 	"  third-person-body:\n"
 	"    archive: nope\n";
 
+/*
+ * The game window draws no world of its own: libregnum's
+ * LrgGame3DTemplate draws a reference grid at the origin by default,
+ * which showed as grey lines across every interior's floor.
+ */
+static void
+test_window_draws_no_grid(void)
+{
+	LrgGame3DTemplateClass *klass;
+	LrgGame3DTemplateClass *parent;
+
+	klass = (LrgGame3DTemplateClass *)g_type_class_ref(LF_TYPE_GAME_WINDOW);
+	parent = (LrgGame3DTemplateClass *)g_type_class_peek_parent(klass);
+	g_assert_nonnull(klass->draw_world);
+	g_assert_true(klass->draw_world != parent->draw_world);
+	/* it touches neither the window nor the graphics context */
+	klass->draw_world(NULL);
+	g_type_class_unref(klass);
+}
+
 int
 main(
 	int    argc,
@@ -768,6 +789,7 @@ main(
 ){
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
+	g_test_add_func("/game-shell/window/no-grid", test_window_draws_no_grid);
 	g_test_add_func("/game-shell/input/parse-key", test_input_parse_key);
 	g_test_add_func("/game-shell/input/default-bindings", test_input_default_bindings);
 	g_test_add_func("/game-shell/input/unknown-key", test_input_unknown_key_skipped);

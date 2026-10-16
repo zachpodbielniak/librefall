@@ -12,7 +12,7 @@
 
 * LfGame
 
-=LfGame= (=src/game/lf-game.c=) is a plain GObject; the window is a private subclass of libregnum's =LrgGame3DTemplate=, so libregnum types stay out of librefall's public headers.  It owns the =LfInput=, the =LfCameraRig= and the active features, and exposes them (and the config, hook bus, scene and title) through =lf_game_get_*()= for features and mods.
+=LfGame= (=src/game/lf-game.c=) is a plain GObject; the window is a private subclass of libregnum's =LrgGame3DTemplate=, so libregnum types stay out of librefall's public headers.  The window overrides the template's =draw_world= with nothing: the game states draw the world, and the template's default (a 20 x 20 metre reference grid at the engine origin, raylib's =DrawGrid= in light grey) showed as grey lines across the floors of interiors, which are built near the origin (outside, the terrain covered it; =/game-shell/window/no-grid=).  It owns the =LfInput=, the =LfCameraRig= and the active features, and exposes them (and the config, hook bus, scene and title) through =lf_game_get_*()= for features and mods.
 
 Three kinds of game:
 
