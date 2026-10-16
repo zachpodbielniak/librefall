@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall magic curses vampirism lycanthropy
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T23:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.3.0
 
 * Overview
 
@@ -51,11 +51,14 @@ Lycanthropes get the shapechange spell and =transformed=.  A curse found without
 
 * The beast form
 
+A vampire has no other form: Daggerfall's vampires look like the person they were (DFU's =VampirismEffect= sets no FPS weapon and no body), so the first-person hands and the third-person body stay the person's; the curse shows in the character sheet's and the HUD's head and in the race name.
+
 =lf_curses_shapechange()= (DFU =MorphSelf=, also the shapechange spell): once a day into the beast unless forced or wearing Hircine's Ring, back at any time; health refills; the hands empty.  While transformed (=lf_curses_is_transformed()=):
 
 | Rule | Function | DFU |
 |------+----------+-----|
-| the claws: WEAPON11.CIF, the high pitched swing, no draw sound | =lf_curses_get_weapon_type()= returns =werecreature= | =SetFPSWeapon= |
+| the claws: WEAPON11.CIF, the high pitched swing, no draw sound; out at once when the player changes (librefall: DFU waits for the ready key, so a player who changed saw no claws) | =lf_curses_get_weapon_type()= returns =werecreature=; the change readies the weapon (=lycanthropy_morph()=) | =SetFPSWeapon= |
+| the beast's sprite in third person (werewolf archive 264, wereboar 269) | =LfPlayerBody='s beast archive, set by the =third-person-body= feature ([[file:../entity/player-body.org][entity/player-body.org]]) | (no third person in DFU) |
 | no inventory | =lf_curses_check_inventory()=: =shapechanged= | =GetSuppressInventory= |
 | no answers when talking | =lf_curses_check_talk()=: =shapechanged= | =GetSuppressTalk= |
 | no crimes recorded | =lf_curses_suppresses_crime()= | =SuppressCrime= |

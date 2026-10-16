@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall combat magic m5
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.2.0
 
 * Overview
 
@@ -65,6 +65,16 @@ The session owns one =LfSpellCast= (=lf_session_get_spell_cast()=) and ticks it 
 | =area-around-caster= | an =LfMissile= that bursts at the caster's centre at once | everyone within 4 m of the caster's centre but the caster |
 
 "Everyone" is every living entity of the entity manager plus the session's player (who is not one of the manager's entities): enemies' spells reach the player, the player's areas reach every enemy, and nobody is immune by team.  Areas do not check line of sight (DFU's overlap sphere does not either): a wall does not shelter.
+
+** Townsfolk (M7 acceptance)
+
+DFU's walking people are entities of their own (=MobilePersonNPC= with a =CivilianNPC= behaviour), so the player's spells reach them and =PlayerAggro()= makes a crime of it.  librefall's townsfolk are =LfNpc= people, not entities; =lf-casting.c= reaches them for the player's spells only:
+
+- a touch: =lf_spell_cast_find_touch_townsperson()= (the people's billboards along the aim, up to the touch's entity or wall or 3 m); a person in reach also lets the touch cast start (=lf_effect_manager_cast_ready_spell()= refuses only when neither an entity nor a person is in reach), and the release spends the spell on them;
+- a bolt (=single-at-range=, =area-at-range=): =lf_missile_step()= stops at the first walking person nearer than any entity or wall (=lf_casting_sweep_townsperson()=); a single target's payload is theirs, an area bursts there;
+- every burst (=area-at-range=, =area-around-caster=) reaches the walking people within its radius (=lf_casting_hit_townsfolk_around()=, their middle a metre above the feet).
+
+What a person suffers is decided by =lf_casting_bundle_harm()= from the bundle's effect keys, DFU's effects that call =PlayerAggro()= or =*FromSource()=: =Damage-Health=, =ContinuousDamage-Health= and =Transfer-Health= kill a townsperson (murder; a guard person only takes the assault), the other =Damage-*=, =ContinuousDamage-*=, =Transfer-*=, =Drain-*=, =Paralyze= and =Silence= are assault; anything else (healing, cures, buffs) does nothing and is no crime.  The crime goes to =lf_crime_system_person_attacked()= as a weapon's would ([[file:../crime/crime.org][crime/crime.org]]).  Static people are never hit (as weapons pass through them); enemies' spells pass through townsfolk.
 
 ** Aim (GetAimPosition / GetAimDirection)
 
@@ -201,6 +211,7 @@ The spell's settings are the registry's conversion of the user's SPELLS.STD reco
   - =/spell-cast/missile/area-at-feet=: an area at range spell aimed at the floor hits its own caster;
   - =/spell-cast/missile/lifespan=: straight flight without a session, single targets fizzle, areas burst at the end of their life, then finish;
   - =/spell-cast/touch=: out of reach the cast is refused and costs nothing; in reach (the sphere's radius counts) the target is hit at release; a target that stepped away is missed; a wall blocks touch;
+  - =/spell-cast/townsfolk= (M7 acceptance): the harm of bundles, a static person never touched, a healing touch spent on a walker without a crime, a draining touch (assault, the person lives), a fiery touch (murder, the person dies), a bolt stopped by the next walker (murder), a draining burst around the player (assault);
   - =/spell-cast/area-around-caster=: the selection (with and without the caster), dead entities ignored, the burst spares the caster;
   - =/spell-cast/clear-translate-lights=: clearing mid-animation frees the manager, the weapon view's hand-off, spell lights follow missiles and the option, the floating origin, clearing drops missiles and lights;
   - =/enemy-spells/lists=: the table (monsters, class sets by level, non-casters), spell points;

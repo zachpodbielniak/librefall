@@ -210,6 +210,22 @@ gboolean
 lf_ui_daedra_window_click(LfUiDaedraWindow *self);
 
 /**
+ * lf_ui_daedra_window_close:
+ * @self: the window
+ *
+ * Closes the window from outside its own clicks (lf_ui_windows_close(),
+ * a script's `lf.ui.close("daedra-summoned")`).  DFU's window has no way
+ * out but Y or N, so an offer still waiting for its answer is refused
+ * first (lf_ui_daedra_window_answer() with N: the refusal's foes come);
+ * then the frames and the animation go and #LfUiDaedraWindow::closed is
+ * emitted, as after the last click.  Nothing happens to a closed window.
+ *
+ * Returns: %TRUE when the window was open
+ */
+gboolean
+lf_ui_daedra_window_close(LfUiDaedraWindow *self);
+
+/**
  * lf_ui_daedra_window_answer:
  * @self: the window
  * @accept: Y or N

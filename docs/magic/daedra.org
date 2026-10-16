@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall magic daedra quests ui
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T23:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.3.0
 
 * Overview
 
@@ -71,7 +71,9 @@ The guild window's summoning service (M7 integration) goes through the same path
 - an offer (=lf_ui_daedra_window_new_offer()= with the quest's =QuestorOffer=, =AcceptQuest= and =RefuseQuest= lines) waits on its last chunk for Y or N with the blinking cursor at (310, 190); clicks do nothing then.  The answer runs =lf_daedra_summoning_answer()=, emits =LfUiDaedraWindow::answered= and shows the answer's lines; a click after their last chunk closes the window;
 - a text (=lf_ui_daedra_window_new_text()=, e.g. record 482 through =lf_ui_daedra_window_record_lines()=, which expands the macros the HUD knows) closes after its last chunk.
 
-The model is headless (chunks, answer, video decoding) and runs in the hermetic tests.  =lf_ui_daedra_window_attach()= creates the frames =DaedraSummonedWindow= (full screen, fullscreen strata, clicks, keys and the focus), =DaedraSummonedText= and =DaedraSummonedCursor=; the root's update script plays the animation, its click and key scripts drive the model; the window is the UI manager's open Daedra window (=lf_ui_daedra_window_get_open()=) until it closes and destroys its frames (=LfUiDaedraWindow::closed=).  =lf_ui_daedra_window_draw()= draws the animation; the game calls it before the UI pass (lane request).
+The model is headless (chunks, answer, video decoding) and runs in the hermetic tests.  =lf_ui_daedra_window_attach()= creates the frames =DaedraSummonedWindow= (full screen, fullscreen strata, clicks, keys and the focus), =DaedraSummonedText= and =DaedraSummonedCursor=; the root's update script plays the animation, its click and key scripts drive the model; the window is the UI manager's open Daedra window (=lf_ui_daedra_window_get_open()=) until it closes and destroys its frames (=LfUiDaedraWindow::closed=).  =lf_ui_daedra_window_draw()= draws the animation; the game calls it before the UI pass (lane request) and hides the first-person hands while it shows.
+
+The window is modal, as DFU's (M7 acceptance): while it is open the game's keys (the character sheet, the inventory, the maps, the journal and every other window key) do nothing (=lf_ui_windows_handle_action()= swallows them) and Escape acts as the window's own Escape (a click once answered, nothing while the offer waits).  A close from outside its own clicks (=lf_ui_windows_close()=, a script's =lf.ui.close("daedra-summoned")=, the player's death closing every window) is =lf_ui_daedra_window_close()=: an offer still waiting for its answer is refused (DFU's window has no other way out than Y or N), then the window closes as after its last click: its frames are destroyed, it is no longer the open Daedra window, and the FLC stops drawing.  Before the M7 acceptance fixes such a close only hid the root frame, so the FLC stayed on screen and the offer stayed unanswered.
 
 * Script API
 
@@ -79,4 +81,4 @@ The model is headless (chunks, answer, video decoding) and runs in the hermetic 
 
 * Tests
 
-=tests/test-special.c= (=/special/daedra/*=, =/special/window/*=): the table and formulas, the selection rules (Glenmoril, covens, days), every summoning outcome with its gold, Sheogorath, foes and signals, the state and its refusals, the reputation function; the window's chunks, Y / N, closing, a random sub-record of TEXT.RSC, the frames, the looping FLC through the UI's updates, N through the UI's key routing.  =tests/arena2/test-arena2-special.c=: the sixteen real FLCs open and play, the summoning's TEXT.RSC records exist, Hircine's window runs over his real animation.
+=tests/test-special.c= (=/special/daedra/*=, =/special/window/*=): the table and formulas, the selection rules (Glenmoril, covens, days), every summoning outcome with its gold, Sheogorath, foes and signals, the state and its refusals, the reputation function; the window's chunks, Y / N, closing, a random sub-record of TEXT.RSC, the frames, the looping FLC through the UI's updates, N through the UI's key routing.  =tests/test-society.c= =/society/guilds/daedra-window-modal=: the window installed by the windows' summoning handler swallows F7, I and M and waits on Escape; the forced close refuses the offer (its foes), destroys the frames and lets F7 open the sheet again; an answered window is read on with Escape.  =tests/window/m7-curses.lua=: Hircine's FLC on screen, F7 pressed, then =lf.ui.close()= leaving no FLC behind.  =tests/certify/cert-daedra.lua=: Hircine's quest X0C00Y00 accepted, played and rewarded with the Hircine Ring on the user's data.  =tests/arena2/test-arena2-special.c=: the sixteen real FLCs open and play, the summoning's TEXT.RSC records exist, Hircine's window runs over his real animation.

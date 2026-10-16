@@ -165,6 +165,7 @@ LF_SCRIPT_API_DECLARE_HOST(lf_script_test_quest_defeat)
 LF_SCRIPT_API_DECLARE_HOST(lf_script_test_quest_take)
 LF_SCRIPT_API_DECLARE_HOST(lf_script_test_quest_describe)
 LF_SCRIPT_API_DECLARE_HOST(lf_script_test_cinematics)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_test_give_gold)
 
 /* M7 polish: keys through the game's input (lf-script-api-test-input.c) */
 LF_SCRIPT_API_DECLARE_HOST(lf_script_test_press_key)

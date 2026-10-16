@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T17:00:00-04:00
-#+updated: 2026-10-15T22:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.3.0
 
 * What this is
 
@@ -50,6 +50,7 @@ The user's configuration and mods are skipped and saves go to a temporary direct
 | =m6-lanes.lua= | the merged lanes' windows (M6 contract): =01-automap= (M inside the Hold; a window kind holding the game), =02-outside= (Daggerfall), =03-travel-map= (V outside), =04-town-map= (M outside: the town map with its name plates), =05-quest-journal= (L: the journal's LGBK00I0 page with the quick start's quests) |
 | =m6-towns.lua= | M6 towns (integration), the clock still at noon: =01-daggerfall-noon= (Daggerfall once its doors stream in: the quest boxes closed, the player walks 30 m in through the east gate, the townsfolk come out, and the player looks at the nearest townsperson beyond 10 m (=lf.npc.face()=): a walker on a street inside the walls), =02-town-map= (M: the name plates of discovered buildings), =03-tavern-people= (inside the Mole and Mug), then the windows a person's click opens through =npc-activated=: =04-talk= (TALK01I0), =05-tavern= (Room, Talk, Food and Drinks), =06-bank= / =07-bank-window= (BANK00I0), =08-shop= / =09-merchant= (GNRC01I0 or REPR01I0, over the shop quality box), =10-trade= (Sell: the trade window over INVE00I0 with the paper doll, the item icons, SHOP00I0's cost panel and INVE10I0's buttons, above the shop quality box), =11-mages-guild= / =12-guild-window= (GILD00I0); =13-court= (an arrest after a witnessed theft opens CORT01I0; the charge wrapped inside the box, the plea buttons below it); =14-quest-journal= (L) |
 
+| =m7-curses.lua= | M7 acceptance: =00-outside= (out of Privateer's Hold), =01-werewolf-first-person= (the werewolf's curse and the change: the claws, WEAPON11.CIF, are out at once; asserts =lf.special.transformed()= and the readied weapon), =02-werewolf-third-person= (the beast's sprite, enemy archive 264, walking away), =03-person-third-person= (changed back: the person's sprite), =04-hircine= (the Glenmoril Witches call Hircine: his FLC and offer over the world, no hands), =05-hircine-after-f7= (F7 pressed: the window still waits for Y or N, no character sheet), =06-hircine-closed= (=lf.ui.close()=: the window itself closes, the FLC is gone, no window open) |
 | =m7-polish.lua= | M7 polish, classic skin, every step through the real keys (=lf.test.press_key()=) where a key exists: =01-hud= (after the quick start's boxes stop coming), =02-third-person= (F5), =03-inventory= (I), =04-character-sheet= (F7), =05-spellbook= (B; Cast on its plaque), =06-rest= (R), =07-pause= (Escape; Options on its plaque), =08-options=, =09-save=, =10-load=, =11-automap-top= (M: the room's walls outlined), =12-automap-3d= (Grid; M closes it), =13-daggerfall-person= (noon, through the east gate, a townsperson in sight: =lf.npc.in_sight()= and a bearing under 2 degrees are asserted), =14-travel-map= (V, V closes), =15-town-map= (M: centred on the town, the whole city; M closes), =16-quest-journal= (L), =17-tavern-person= (the Mole and Mug: a person in sight, walked up to), =18-talk=, =19-book-dealer= (the shopkeeper framed; one copy of every book under 2500 gold), =20-merchant= (TALK / SELL in one font), =21-trade=, =22-guild-person=, =23-guild-window= (the service row in the art's font), =24-shoplifting= (=lf.economy.steal()=) |
 | =m7-polish-modern.lua= | =window-start: --new-game --quick-start -s ui.skin=modern=: runs =m7-polish.lua= (=dofile= beside itself), so every window and the HUD are photographed in the modern skin too |
 

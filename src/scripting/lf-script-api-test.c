@@ -38,6 +38,7 @@
  *   quest_take(uid, item)           ... takes a quest item
  *   quest_describe(uid)             a run's tasks, timers and bindings
  *   cinematics()                    videos played, comma separated
+ *   give_gold(amount)               a certification's purse grows
  *
  * M7 polish (lf-script-api-test-input.c): press_key(name[, frames]),
  * keys_held() - keys through the game's input, windowed runs only.
@@ -547,6 +548,7 @@ const LfHostFunction lf_script_api_test_functions[] = {
 	{ "lf_test_quest_take", lf_script_test_quest_take },
 	{ "lf_test_quest_describe", lf_script_test_quest_describe },
 	{ "lf_test_cinematics", lf_script_test_cinematics },
+	{ "lf_test_give_gold", lf_script_test_give_gold },
 	/* M7 polish: keys through the input (lf-script-api-test-input.c) */
 	{ "lf_test_press_key", lf_script_test_press_key },
 	{ "lf_test_keys_held", lf_script_test_keys_held },

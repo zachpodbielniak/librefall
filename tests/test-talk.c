@@ -984,6 +984,16 @@ conversation(LfUiManager *ui)
 	return g_string_free(all, FALSE);
 }
 
+/* the notebook's notes */
+static guint
+count_notes(LfSession *session)
+{
+	g_auto(GStrv) notes = NULL;
+
+	notes = lf_quest_session_world_get_notes(lf_session_get_quest_world(session));
+	return notes != NULL ? g_strv_length(notes) : 0;
+}
+
 static void
 test_talk_window(
 	Tk            *t,
@@ -998,6 +1008,7 @@ test_talk_window(
 	g_autofree gchar *expected = NULL;
 	LfTalkManager *talk;
 	LfLocation *location;
+	guint notes_before;
 
 	(void)data;
 	talk = lf_session_get_talk(t->session);
@@ -1052,10 +1063,35 @@ test_talk_window(
 		g_assert_cmpfloat(rect.y, >, 30.0f);
 	}
 
+	/* M7 parity: the logbook button marks the selected row (twice
+	 * unmarks it); closing copies the marked rows into the notebook,
+	 * a blank line between separated runs */
+	notes_before = count_notes(t->session);
+	click(ui, "TalkWindowLineButton2");
+	click(ui, "TalkWindowLogbook");
+	click(ui, "TalkWindowLineButton4");
+	click(ui, "TalkWindowLogbook");
+	click(ui, "TalkWindowLogbook");
+	click(ui, "TalkWindowLineButton0");
+	click(ui, "TalkWindowLogbook");
+
 	/* goodbye closes the window and ends the conversation */
 	click(ui, "TalkWindowGoodbye");
 	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_TALK));
 	g_assert_null(lf_talk_manager_get_npc(talk));
+	g_assert_cmpuint(count_notes(t->session), ==, notes_before + 1);
+	{
+		g_auto(GStrv) notes = NULL;
+
+		notes = lf_quest_session_world_get_notes(lf_session_get_quest_world(t->session));
+		g_assert_cmpstr(notes[notes_before], ==, "Greet neutral Tess.\n\nWhere am I?");
+	}
+
+	/* nothing marked: no note */
+	g_assert_true(lf_ui_talk_window_open(ui, npc, &error));
+	click(ui, "TalkWindowLineButton0");
+	click(ui, "TalkWindowGoodbye");
+	g_assert_cmpuint(count_notes(t->session), ==, notes_before + 1);
 
 	/* a refusal keeps the window closed */
 	hater = make_npc(4701, "Grim Fixture");

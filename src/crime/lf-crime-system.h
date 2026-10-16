@@ -251,6 +251,53 @@ lf_crime_system_arrest(
  */
 
 /**
+ * LfCrimeSystem::surrender-asked:
+ * @crime_system: the crime system
+ * @crime: the #LfCrime pursued
+ *
+ * A guard reached the player during a pursuit: "do you surrender?"
+ * (Daggerfall Unity's EnemyAttack, TEXT.RSC record 15), asked once per
+ * pursuit.  Only emitted while a handler is connected (the windowed
+ * game's yes / no box); the presenter answers with
+ * lf_crime_system_answer_surrender().  Without one the guards apply
+ * the forced surrender rule at once (lf_crime_system_update()).
+ */
+
+/**
+ * lf_crime_system_answer_surrender:
+ * @self: an #LfCrimeSystem
+ * @session: the session
+ * @surrender: yes (SurrenderToCityGuards(true): always the court) or no
+ * @error: return location for a #GError
+ *
+ * The player's answer to #LfCrimeSystem::surrender-asked.  After a no
+ * the guards fight on; a guard's hit the player would not survive then
+ * rolls the forced surrender rule (a legal reputation above 0 always,
+ * below -20 never, else a coin flip): taken, the hit leaves 1 health
+ * and the arrest follows on the next lf_crime_system_update().
+ *
+ * Returns: %TRUE when the player was arrested; %FALSE for a no, or
+ *   with %LF_ERROR_NOT_ALLOWED when no pursuit asks
+ */
+gboolean
+lf_crime_system_answer_surrender(
+	LfCrimeSystem  *self,
+	LfSession      *session,
+	gboolean        surrender,
+	GError        **error
+);
+
+/**
+ * lf_crime_system_is_surrender_asked:
+ * @self: an #LfCrimeSystem
+ *
+ * Returns: %TRUE when this pursuit's "do you surrender?" was put (DFU
+ *   HaveShownSurrenderToGuardsDialogue; saved)
+ */
+gboolean
+lf_crime_system_is_surrender_asked(LfCrimeSystem *self);
+
+/**
  * lf_crime_system_update:
  * @self: an #LfCrimeSystem
  * @session: the session
@@ -259,9 +306,12 @@ lf_crime_system_arrest(
  * Follows the guards and the town: leaving the pursuit's town (another
  * map pixel, or outside its location area) ends the pursuit (Daggerfall
  * Unity's OnExitLocationRect and fast travel); a living guard within
- * reach of the player takes them as SurrenderToCityGuards(false) rules
- * once per pursuit (a legal reputation above 0 always, below -20 never:
- * the guards fight on; else on a coin flip), then lf_crime_system_arrest();
+ * reach of the player asks for a surrender when a presenter listens
+ * (#LfCrimeSystem::surrender-asked), else takes them as
+ * SurrenderToCityGuards(false) rules once per pursuit (a legal
+ * reputation above 0 always, below -20 never: the guards fight on; else
+ * on a coin flip), then lf_crime_system_arrest(); an arrest a fatal
+ * guard's hit decided (lf_crime_system_answer_surrender()) follows here;
  * once per game minute in a town a legal reputation below -10 (5%) or a
  * banishment (10%) makes a person who sees the player call the guards
  * (%LF_CRIME_CRIMINAL_CONSPIRACY); a person in a building the player

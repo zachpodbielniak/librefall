@@ -38,6 +38,45 @@ struct _LfFeatureThirdPersonBody {
 
 G_DEFINE_FINAL_TYPE(LfFeatureThirdPersonBody, lf_feature_third_person_body, LF_TYPE_FEATURE)
 
+/*
+ * beast_archive:
+ * M7: a lycanthrope in beast form is drawn as its beast, the enemy
+ * sprites of DFU MobileTypes.Werewolf (9) and Wereboar (14) from the
+ * enemy catalogue; -1 otherwise (vampires have no other form in
+ * Daggerfall: they keep their person).
+ */
+static gint
+beast_archive(
+	LfSession *session,
+	LfPlayer  *player
+){
+	LfEffectManager *effects;
+	LfEntityManager *entities;
+	LfEnemyCatalog *catalog;
+	const LfMobileEnemy *beast;
+	gint mobile_id;
+
+	effects = lf_entity_get_effects(LF_ENTITY(player));
+	if (effects == NULL || !lf_curses_is_transformed(effects))
+		return -1;
+	switch (lf_curses_get_curse(effects)) {
+	case LF_CURSE_WEREWOLF:
+		mobile_id = 9;
+		break;
+	case LF_CURSE_WEREBOAR:
+		mobile_id = 14;
+		break;
+	case LF_CURSE_NONE:
+	case LF_CURSE_VAMPIRE:
+	default:
+		return -1;
+	}
+	entities = lf_session_get_entities(session);
+	catalog = entities != NULL ? lf_entity_manager_get_catalog(entities) : NULL;
+	beast = catalog != NULL ? lf_enemy_catalog_lookup(catalog, mobile_id) : NULL;
+	return beast != NULL ? beast->male_texture : -1;
+}
+
 /* the session's player picks the archive (race, gender, face as outfit) */
 static void
 body_follow_character(LfFeatureThirdPersonBody *self)
@@ -52,6 +91,7 @@ body_follow_character(LfFeatureThirdPersonBody *self)
 	lf_player_body_set_character(self->body, lf_player_get_race(player),
 	                             lf_entity_get_gender(LF_ENTITY(player)),
 	                             lf_player_get_face_index(player) % 4);
+	lf_player_body_set_beast_archive(self->body, beast_archive(session, player));
 }
 
 static gboolean

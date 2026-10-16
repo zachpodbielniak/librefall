@@ -866,6 +866,145 @@ test_touch(void)
 	lf_ts_world_teardown(&world);
 }
 
+/*
+ * test_townsfolk:
+ * M7 parity (DFU HandleAttackFromSource through PlayerAggro): the
+ * player's harmful touch, bolt and burst reach walking townsfolk; a
+ * health damaging spell kills the person (murder), others are assault;
+ * healing is no crime; static people are never hit.
+ */
+static LfNpc *
+townsperson(
+	LfSession *session,
+	LfNpcKind  kind,
+	guint64    load_id,
+	gfloat     x,
+	gfloat     z
+){
+	LfNpc *npc;
+	gfloat feet[3];
+	gfloat eye[3];
+
+	lf_player_motor_get_eye_position(lf_session_get_player_motor(session), eye);
+	npc = lf_npc_new(kind, load_id);
+	feet[0] = x;
+	feet[1] = eye[1] - 1.6f;
+	feet[2] = z;
+	lf_npc_set_position(npc, feet);
+	lf_npc_manager_add(lf_session_get_npcs(session), npc);
+	return npc;
+}
+
+static void
+test_townsfolk(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfEffectBundleSettings) grasp = NULL;
+	g_autoptr(LfEffectBundleSettings) heal = NULL;
+	g_autoptr(LfEffectBundleSettings) drain = NULL;
+	g_autoptr(LfEffectBundleSettings) blast = NULL;
+	g_autoptr(LfEffectBundle) heal_bundle = NULL;
+	g_autoptr(LfEffectBundle) drain_bundle = NULL;
+	g_autoptr(LfNpc) walker = NULL;
+	g_autoptr(LfNpc) statue = NULL;
+	g_autoptr(LfNpc) second = NULL;
+	g_autoptr(LfNpc) third = NULL;
+	g_autoptr(GError) error = NULL;
+	LfCrimeSystem *crime;
+	LfSpellCast *cast;
+	LfEffectManager *manager;
+	LfMissile *missile;
+	LfPlayer *player;
+	gfloat eye[3];
+	guint ticks;
+
+	lf_ts_world_setup(&world);
+	session = lf_ts_world_new_session(&world);
+	cast = lf_session_get_spell_cast(session);
+	player = lf_session_get_player(session);
+	give_magicka(LF_ENTITY(player));
+	manager = lf_entity_get_effects(LF_ENTITY(player));
+	crime = lf_session_get_crime(session);
+	g_assert_nonnull(crime);
+	player_eye(session, eye);
+
+	/* --- the harm of bundles by their effects --- */
+	heal = make_spell(LF_EFFECT_TARGET_TOUCH, LF_EFFECT_ELEMENT_MAGIC, "Heal-Health", 5);
+	drain = make_spell(LF_EFFECT_TARGET_TOUCH, LF_EFFECT_ELEMENT_MAGIC, "Drain-Strength", 5);
+	heal_bundle = lf_effect_bundle_new(heal, NULL);
+	drain_bundle = lf_effect_bundle_new(drain, NULL);
+	g_assert_cmpint(lf_casting_bundle_harm(heal_bundle), ==, LF_CASTING_HARM_NONE);
+	g_assert_cmpint(lf_casting_bundle_harm(drain_bundle), ==, LF_CASTING_HARM_ASSAULT);
+
+	/* --- a static person is never touched --- */
+	statue = townsperson(session, LF_NPC_KIND_STATIC, 7001, eye[0], eye[2] + 1.5f);
+	g_assert_null(lf_spell_cast_find_touch_townsperson(cast, LF_ENTITY(player)));
+	lf_npc_manager_remove(lf_session_get_npcs(session), statue);
+
+	/* --- a harmless touch on a walker: spent, no crime --- */
+	walker = townsperson(session, LF_NPC_KIND_MOBILE, 7002, eye[0], eye[2] + 1.5f);
+	g_assert_true(lf_spell_cast_find_touch_townsperson(cast, LF_ENTITY(player)) == walker);
+	lf_entity_set_magicka(LF_ENTITY(player), 100);
+	g_assert_true(lf_effect_manager_set_ready_spell(manager, heal, FALSE, &error));
+	g_assert_true(lf_effect_manager_cast_ready_spell(manager, &error));
+	g_assert_no_error(error);
+	lf_spell_cast_finish_private(cast);
+	g_assert_cmpint(lf_crime_system_get_crime(crime), ==, LF_CRIME_NONE);
+	g_assert_false(lf_npc_is_dead(walker));
+
+	/* --- a draining touch: assault, the person lives --- */
+	lf_entity_set_magicka(LF_ENTITY(player), 100);
+	g_assert_true(lf_effect_manager_set_ready_spell(manager, drain, FALSE, &error));
+	g_assert_true(lf_effect_manager_cast_ready_spell(manager, &error));
+	lf_spell_cast_finish_private(cast);
+	g_assert_cmpint(lf_crime_system_get_crime(crime), ==, LF_CRIME_ASSAULT);
+	g_assert_false(lf_npc_is_dead(walker));
+
+	/* --- a fiery touch: the person dies, murder --- */
+	grasp = make_spell(LF_EFFECT_TARGET_TOUCH, LF_EFFECT_ELEMENT_FIRE, LF_EFFECT_KEY_DAMAGE_HEALTH,
+	                   8);
+	lf_entity_set_magicka(LF_ENTITY(player), 100);
+	g_assert_true(lf_effect_manager_set_ready_spell(manager, grasp, FALSE, &error));
+	g_assert_true(lf_effect_manager_cast_ready_spell(manager, &error));
+	lf_spell_cast_finish_private(cast);
+	g_assert_true(lf_npc_is_dead(walker));
+	g_assert_cmpint(lf_crime_system_get_crime(crime), ==, LF_CRIME_MURDER);
+	g_assert_null(lf_spell_cast_find_touch_townsperson(cast, LF_ENTITY(player)));
+
+	/* --- a bolt stops at the next walker and kills them --- */
+	lf_crime_system_clear_crime(crime);
+	second = townsperson(session, LF_NPC_KIND_MOBILE, 7003, eye[0], eye[2] + 8.0f);
+	blast = make_spell(LF_EFFECT_TARGET_SINGLE_AT_RANGE, LF_EFFECT_ELEMENT_FIRE,
+	                   LF_EFFECT_KEY_DAMAGE_HEALTH, 10);
+	lf_entity_set_magicka(LF_ENTITY(player), 100);
+	g_assert_true(lf_effect_manager_set_ready_spell(manager, blast, FALSE, &error));
+	g_assert_true(lf_effect_manager_cast_ready_spell(manager, &error));
+	lf_spell_cast_finish_private(cast);
+	missile = lf_spell_cast_get_missile(cast, 0);
+	for (ticks = 0; ticks < 120 && !lf_missile_has_impacted(missile); ticks++)
+		lf_spell_cast_update(cast, TICK);
+	g_assert_true(lf_missile_has_impacted(missile));
+	g_assert_true(lf_npc_is_dead(second));
+	g_assert_cmpint(lf_crime_system_get_crime(crime), ==, LF_CRIME_MURDER);
+
+	/* --- a drain burst around the player: assault on the walker near --- */
+	lf_crime_system_clear_crime(crime);
+	third = townsperson(session, LF_NPC_KIND_MOBILE, 7004, eye[0] + 2.0f, eye[2]);
+	g_clear_pointer(&blast, lf_effect_bundle_settings_unref);
+	blast = make_spell(LF_EFFECT_TARGET_AREA_AROUND_CASTER, LF_EFFECT_ELEMENT_MAGIC,
+	                   "Drain-Strength", 5);
+	lf_entity_set_magicka(LF_ENTITY(player), 100);
+	g_assert_true(lf_effect_manager_set_ready_spell(manager, blast, FALSE, &error));
+	g_assert_true(lf_effect_manager_cast_ready_spell(manager, &error));
+	lf_spell_cast_finish_private(cast);
+	g_assert_cmpint(lf_crime_system_get_crime(crime), ==, LF_CRIME_ASSAULT);
+	g_assert_false(lf_npc_is_dead(third));
+
+	g_clear_object(&session);
+	lf_ts_world_teardown(&world);
+}
+
 static void
 test_area_around_caster(void)
 {
@@ -1478,6 +1617,7 @@ main(
 	g_test_add_func("/spell-cast/missile/lifespan", test_missile_lifespan);
 	g_test_add_func("/spell-cast/touch", test_touch);
 	g_test_add_func("/spell-cast/area-around-caster", test_area_around_caster);
+	g_test_add_func("/spell-cast/townsfolk", test_townsfolk);
 	g_test_add_func("/spell-cast/clear-translate-lights", test_clear_translate_lights);
 	g_test_add_func("/enemy-spells/lists", test_enemy_spell_lists);
 	g_test_add_func("/enemy-spells/session", test_enemy_spells_session);

@@ -2099,6 +2099,10 @@ lycanthropy_morph(
 		unequip_slot(host, LF_EQUIP_SLOT_RIGHT_HAND);
 		unequip_slot(host, LF_EQUIP_SLOT_LEFT_HAND);
 		lycanthropy_init_move_sound(self, manager);
+		/* librefall: the beast's claws are out at once (DFU waits for
+		 * the ready key; a player who changed saw no claws until then) */
+		if (LF_IS_PLAYER(host))
+			lf_player_set_weapon_ready(LF_PLAYER(host), TRUE);
 	} else {
 		self->transformed = FALSE;
 	}

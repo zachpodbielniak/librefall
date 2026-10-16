@@ -153,6 +153,24 @@ lf_spell_cast_find_touch_target(
 );
 
 /**
+ * lf_spell_cast_find_touch_townsperson:
+ * @self: an #LfSpellCast
+ * @caster: the caster
+ *
+ * The walking townsperson the player's touch reaches before any entity
+ * or wall (M7 parity: DFU's people are touch targets too; a harmful
+ * touch on one is a crime, see docs/crime/crime.org).  Static people and
+ * other casters' touches never reach one.
+ *
+ * Returns: (transfer none) (nullable): the person in reach
+ */
+LfNpc *
+lf_spell_cast_find_touch_townsperson(
+	LfSpellCast *self,
+	LfEntity    *caster
+);
+
+/**
  * lf_spell_cast_update:
  * @self: an #LfSpellCast
  * @delta: seconds of simulation

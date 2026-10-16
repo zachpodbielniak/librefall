@@ -249,6 +249,76 @@ lf_casting_is_player(
 	LfEntity  *entity
 );
 
+/* --- the player's spells at townsfolk (M7 parity: DFU HandleAttackFromSource) --- */
+
+/*
+ * LfCastingHarm:
+ * What a bundle does to a townsperson it reaches: nothing (heals,
+ * buffs), an assault (the effects whose start calls PlayerAggro or
+ * *FromSource: damage, drain, transfer, paralyse, silence) or a lethal
+ * assault (damage to health: the person dies, as from a weapon).
+ */
+typedef enum {
+	LF_CASTING_HARM_NONE,
+	LF_CASTING_HARM_ASSAULT,
+	LF_CASTING_HARM_LETHAL
+} LfCastingHarm;
+
+/*
+ * lf_casting_bundle_harm:
+ * The harm of @bundle's effects by their keys.
+ */
+LfCastingHarm
+lf_casting_bundle_harm(LfEffectBundle *bundle);
+
+/*
+ * lf_casting_sweep_townsperson:
+ * The nearest walking townsperson (static people are not hit, as by
+ * weapons) a spell from @origin along @direction reaches within
+ * @max_distance; NULL without one.  @out_distance gets the distance.
+ */
+LfNpc *
+lf_casting_sweep_townsperson(
+	LfSession    *session,
+	const gfloat *origin,
+	const gfloat *direction,
+	gfloat        max_distance,
+	gfloat       *out_distance
+);
+
+/*
+ * lf_casting_hit_townsperson:
+ * The player's harmful @bundle reached @npc: a lethal one kills a
+ * townsperson (a guard survives), then the crime system hears of the
+ * assault or murder (lf_crime_system_person_attacked()).  Nothing for
+ * another caster or a harmless bundle.
+ *
+ * Returns: %TRUE when the person was attacked
+ */
+gboolean
+lf_casting_hit_townsperson(
+	LfSession      *session,
+	LfEffectBundle *bundle,
+	LfEntity       *caster,
+	LfNpc          *npc
+);
+
+/*
+ * lf_casting_hit_townsfolk_around:
+ * lf_casting_hit_townsperson() on every walking person within @radius
+ * of @centre (an area spell's burst).
+ *
+ * Returns: the number attacked
+ */
+guint
+lf_casting_hit_townsfolk_around(
+	LfSession      *session,
+	LfEffectBundle *bundle,
+	LfEntity       *caster,
+	const gfloat   *centre,
+	gfloat          radius
+);
+
 /* --- LfMissile internals --- */
 
 /*

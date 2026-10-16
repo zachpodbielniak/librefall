@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall talk m6 ui
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.3.0
 
 The talk window (=src/ui/windows/talk/lf-ui-talk-window.{h,c}=, window kind =talk=) ports Daggerfall Unity's =DaggerfallTalkWindow= (MIT, row in [[file:../licenses.org][licenses.org]]) onto the frame model ([[file:../ui/frames.org][ui/frames.org]]).  It is a frame tree built hidden by =lf_ui_windows_install()=; every part has a global name, so addons can hide, move, retexture or replace it.  The art comes from the user's ARENA2.  The window only calls the talk manager ([[file:talk.org][talk.org]]).
 
@@ -26,14 +26,13 @@ The windows' NPC routing opens it for a person whose service is talk (=LfNpcMana
 | =TalkWindowPlayerSays= | 123, 8, 124 x 38 | the question, wrapped, blue |
 | =TalkWindowTopicText0= .. =12=, =TalkWindowTopic0= .. =12= | 6, 71 + 8 i; 94 x 8 | the topic rows (text and hit area) |
 | =TalkWindowTopicUp= / =Down= (+ =Art=) | 102, 69 / 102, 161; 9 x 16 | =INVE06I0.IMG= green arrows while there is more, =INVE07I0.IMG= red otherwise |
-| =TalkWindowLine0= .. =14=, =TalkWindowLineBlock0= .. =14= | 189, 65 + 8 i; 114 x 8 | the conversation rows and their modern-style blocks |
+| =TalkWindowLine0= .. =14=, =TalkWindowLineBlock0= .. =14=, =TalkWindowLineButton0= .. =14= | 189, 65 + 8 i; 114 x 8 | the conversation rows, their modern-style blocks and their hit areas (a click selects the row) |
 | =TalkWindowConvUp= / =Down= (+ =Art=) | 303, 64 / 303, 176; 9 x 16 | the conversation's arrows |
 | =TalkWindowTonePolite= / =Normal= / =Blunt= | 258, 18 / 28 / 38; 6 x 6 | the tones |
 | =TalkWindowToneMark= | the selected tone's box | DFU's red mark (162, 36, 12) |
 | =TalkWindowOkay= | 4, 186, 107 x 10 | asks the selected topic |
 | =TalkWindowGoodbye= | 118, 183, 67 x 10 | closes the window |
-
-DFU's logbook button (copying lines to the notebook) has no notebook to copy to yet and is not built.
+| =TalkWindowLogbook= | 118, 158, 67 x 18 | DFU's logbook button: marks the selected row for the notebook (M7 acceptance) |
 
 * Behaviour
 
@@ -42,8 +41,9 @@ DFU's logbook button (copying lines to the notebook) has no notebook to copy to 
 - A click on a topic selects it (white) and shows what the player would say; a second click on it, or Okay, asks it: the question (blue) and the answer (yellow) are added to the conversation, which scrolls to the newest line.  The next question gets follow-up words.
 - Work asks nothing until Okay: selecting the category shows the work question at once (DFU =SetTalkCategoryWork=).
 - A tone applies to the next question and updates the shown one.
+- The logbook (DFU =ButtonLogbook_OnMouseClick=, =OnRightMouseClick=, =OnPop=; M7 acceptance): a click on a conversation row selects it (light grey); the logbook button marks the selected row (white) or unmarks a marked one, a right click marks every row.  Closing the window copies the marked rows into the notebook as one note (=lf_quest_session_world_add_note()=, the journal's notes), in the conversation's order, a blank line where marked runs are separated; nothing marked, no note.
 - =ui.modern-talk-style= (DFU =EnableModernConversationStyleInTalkWindow=): conversation text at 0.8 scale on coloured blocks, questions blue-grey (0.3, 0.35, 0.43), answers olive (0.32, 0.31, 0.06).
 
 * Tests
 
-=tests/test-talk.c= =/talk/window=: opening (name, greeting, portrait, background, the grey categories), "tell me about", selecting and asking ("where am I"), the tone mark, Goodbye ending the conversation, a refusal keeping the window closed.
+=tests/test-talk.c= =/talk/window=: opening (name, greeting, portrait, background, the grey categories), "tell me about", selecting and asking ("where am I"), the tone mark, the logbook (two rows marked, one marked and unmarked, the note with its blank line; nothing marked, no note), Goodbye ending the conversation, a refusal keeping the window closed.

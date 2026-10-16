@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design m7 parity
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T23:00:00-04:00
-#+version: 1.1.0
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 1.2.0
 
 * Purpose
 
@@ -23,15 +23,15 @@ Verdicts:
 
 | Table | parity | partial | missing | n/a | rows |
 |-------+--------+---------+---------+-----+------|
-| Windows | 50 | 10 | 0 | 11 | 71 |
-| HUD and UI components | 17 | 9 | 0 | 8 | 34 |
-| Gameplay features | 26 | 7 | 0 | 2 | 35 |
+| Windows | 53 | 7 | 0 | 11 | 71 |
+| HUD and UI components | 18 | 8 | 0 | 8 | 34 |
+| Gameplay features | 30 | 3 | 0 | 2 | 35 |
 | Settings | 51 | 10 | 6 | 23 | 90 |
 | Input actions | 24 | 3 | 0 | 2 | 29 |
 
 Counts are table rows; a row may group related DFU settings or actions (the 35 =[Effects]= settings are one row, the shadow settings another).
 
-Every window, HUD part and gameplay feature now has an equivalent (the breath bar since the M7 integration); the =partial= rows name their differences.  Since the M7 acceptance fixes every input action and every control setting has an equivalent (auto-run, slide, key look, analog sticks, the pad's window pointer, mouse smoothing, the bow drawback and the left-hand bow, the enhanced item lists, retro rendering; =tests/test-controls.c=).  The six =missing= rows left are not part of the base game: shadows (classic Daggerfall casts none; the shadow and spell shadow rows), and four optional Daggerfall Unity deviations from classic (random dungeon textures, smaller dungeons, the alternative enemy selection, the undocked large HUD), each justified in its row and below ([[*Open items and requests][Open items and requests]]).
+Every window, HUD part and gameplay feature now has an equivalent (the breath bar since the M7 integration; the character sheet's spellbook and logbook buttons, the talk window's logbook button, the guards' surrender prompt and the crimes of spells at townsfolk since the M7 acceptance fixes); the =partial= rows name their differences, none of which leaves a gameplay feature without its equivalent.  Since the M7 acceptance fixes every input action and every control setting has an equivalent (auto-run, slide, key look, analog sticks, the pad's window pointer, mouse smoothing, the bow drawback and the left-hand bow, the enhanced item lists, retro rendering; =tests/test-controls.c=).  The six =missing= rows left are not part of the base game: shadows (classic Daggerfall casts none; the shadow and spell shadow rows), and four optional Daggerfall Unity deviations from classic (random dungeon textures, smaller dungeons, the alternative enemy selection, the undocked large HUD), each justified in its row and below ([[*Open items and requests][Open items and requests]]).
 
 What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui/parity-windows.org]], [[file:../ui/hud-extras.org][ui/hud-extras.org]]):
 
@@ -65,13 +65,13 @@ What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui
 | =CreateCharSummary= | chargen | parity | =tests/test-chargen.c= |
 | =DaggerfallUnitySetupGameWizard= | =src/vfs/lf-install-locator.c=, =--list-installs=, =arena2.path= | n/a | librefall finds the data itself (Steam, Flatpak Steam, GOG, Wine); no wizard |
 | =DaggerfallHUD= | =src/ui/lf-ui-hud.c=, =src/ui/windows/hud/lf-ui-hud-extras.c= | parity | the HUD's parts are rated one by one in the next table |
-| =DaggerfallInventoryWindow= | =src/ui/windows/lf-ui-inventory-window.c= | partial | =tests/test-ui-windows.c=; the wagon (=tests/test-parity-transport.c=) and reading books (=tests/test-parity-windows.c=) added by U7.3; differences: no enhanced item lists (=EnableEnhancedItemLists=, 16 small rows), the wagon replaces the loot target instead of switching the remote list, no item animations (TEXTURE.434) |
-| =DaggerfallCharacterSheetWindow= | =src/ui/windows/lf-ui-character-sheet.c= | partial | =tests/test-progression.c=; the history button opens the history window (U7.3, =tests/test-parity-windows.c=); the logbook button shows a note instead of the journal, curse heads and paper dolls are U7.4's (special lane request 8) |
+| =DaggerfallInventoryWindow= | =src/ui/windows/lf-ui-inventory-window.c= | partial | =tests/test-ui-windows.c=; the wagon (=tests/test-parity-transport.c=) and reading books (=tests/test-parity-windows.c=) added by U7.3; the enhanced item lists with =ui.enhanced-item-lists= (=tests/test-ui-windows.c= =/ui-windows/inventory/enhanced-lists=); differences: the wagon replaces the loot target instead of switching the remote list, no item animations (TEXTURE.434) |
+| =DaggerfallCharacterSheetWindow= | =src/ui/windows/lf-ui-character-sheet.c= | parity | =tests/test-progression.c= =/progression/windows/character-sheet=: the inventory, spellbook (=dfuiOpenSpellBookWindow=) and logbook (=dfuiOpenQuestJournalWindow=) buttons close the sheet and open their windows (M7 acceptance); the history button opens the history window (U7.3, =tests/test-parity-windows.c=); the curse heads and paper dolls (M7 integration, special lane request 8) |
 | =DaggerfallPlayerHistoryWindow= | =src/ui/windows/history/lf-ui-player-history-window.c= | parity | =tests/test-parity-windows.c= =/parity-windows/history= (LGBK00I0, 21 lines, paging, exit to the first page) |
 | =DaggerfallPauseOptionsWindow= | =src/ui/windows/lf-ui-pause-menu.c= | partial | =tests/test-ui-windows.c=; Controls now opens the Keys page (U7.3); the detail bar is a placeholder (no detail levels in librefall's renderer) |
 | =DaggerfallControlsWindow= | =src/ui/windows/lf-ui-options-window.c= (Keys page) | parity | =tests/test-front-end.c= (capture, cancel, unbind, conflicts), =tests/test-parity-windows.c= (reached from the pause menu) |
-| =DaggerfallJoystickControlsWindow= | =src/game/lf-input.c= gamepad keys, options rows =controls.enable-controller=, =controls.joystick-deadzone= | partial | =tests/test-parity-core.c= =/parity-core/input/gamepad=; pad buttons and stick directions bind like keys; no analog look or joystick cursor, no per-axis inversion |
-| =DaggerfallUnityMouseControlsWindow= | options rows =camera.mouse-sensitivity=, =camera.invert-y= | partial | =tests/test-front-end.c=; no mouse look smoothing (=controls.mouse-smoothing= of the plan was never added) |
+| =DaggerfallJoystickControlsWindow= | =src/game/lf-input.c= gamepad keys, options rows =controls.enable-controller=, =controls.joystick-deadzone= | partial | =tests/test-parity-core.c= =/parity-core/input/gamepad=; pad buttons and stick directions bind like keys; analog look, analog walking and the pad's window pointer (M7 acceptance, =tests/test-controls.c= =/controls/sticks=, =/controls/pad-pointer=); no per-axis inversion |
+| =DaggerfallUnityMouseControlsWindow= | options rows =camera.mouse-sensitivity=, =camera.invert-y=, the key =controls.mouse-smoothing= | partial | =tests/test-front-end.c=; mouse look smoothing (=controls.mouse-smoothing=, M7 acceptance, =tests/test-controls.c= =/controls/mouse-smoothing=) is set in =config.yaml= or with =-s=, not on the options page |
 | =DaggerfallAdvancedSettingsWindow= | options window, =librefall -s=, =config.yaml= | parity | =tests/test-front-end.c=; the settings themselves are rated in [[*Settings][Settings]] |
 | =DaggerfallUnitySaveGameWindow= | =src/ui/windows/lf-ui-save-window.c= | parity | =tests/test-ui-windows.c=, =/arena2/ui/m3-windows= |
 | =DaggerfallLoadClassicGameWindow= | =--import-classic N=, =--list-classic-saves= (=src/save/classic/=) | n/a | replaced by the command line import ([[file:../save/classic.org][save/classic.org]]) |
@@ -85,7 +85,7 @@ What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui
 | =DaggerfallMessageBox= | =src/ui/windows/quest/lf-ui-message-box.c= | parity | =tests/test-m6-quests.c=, the wagon prompt (=tests/test-parity-windows.c=) |
 | =DaggerfallInputMessageBox= | =src/ui/windows/input/lf-ui-input-box.c=, the shared prompt | parity | =tests/test-parity-windows.c= =/parity-windows/input-box= |
 | =DaggerfallPopupWindow= | every popup's root (=lf_ui_win_make_root()=) | n/a | framework |
-| =DaggerfallTalkWindow= | =src/ui/windows/talk/lf-ui-talk-window.c= | partial | =tests/test-talk.c=; no "copy to logbook" button (the notebook takes notes through the journal's "Add note" instead) |
+| =DaggerfallTalkWindow= | =src/ui/windows/talk/lf-ui-talk-window.c= | parity | =tests/test-talk.c= =/talk/window=; the logbook button (M7 acceptance, =ButtonLogbook_OnMouseClick=, =OnPop=): a click on a conversation row selects it, the button marks or unmarks it (a right click marks every row), closing the window copies the marked rows into the notebook as one note |
 | =DaggerfallMerchantServicePopupWindow= | =src/ui/windows/merchant/lf-ui-merchant-window.c= | parity | =tests/test-economy.c= =/economy/windows= |
 | =DaggerfallMerchantRepairPopupWindow= | merchant window (REPR01I0) | parity | =tests/test-economy.c= |
 | =DaggerfallTradeWindow= | =lf-ui-merchant-window.c= (buy, sell, repair, identify, steal) | parity | =tests/test-economy.c=; magic repairs with =controls.allow-magic-repairs= (DFU has no other recharge service) |
@@ -95,13 +95,13 @@ What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui
 | =DaggerfallGuildServiceTraining= | guild window, =LfEconomy= training | parity | =tests/test-economy.c= =/economy/training= |
 | =DaggerfallGuildServiceDonation= | guild window (prompt) | parity | =tests/test-society.c= |
 | =DaggerfallGuildServiceCureDisease= | guild window | parity | =tests/test-society.c= |
-| =DaggerfallWitchesCovenPopupWindow= | guild window (coven layout, DAED00I0) | parity | =tests/test-society.c=; the Daedra summoning service is U7.4's (special lane request 10) |
+| =DaggerfallWitchesCovenPopupWindow= | guild window (coven layout, DAED00I0) | parity | =tests/test-society.c=; the Daedra summoning service through the Daedra summoned window (M7 integration, special lane request 10; =tests/test-society.c= =/society/guilds/summoning=) |
 | =DaggerfallTeleportPopUp= | =src/ui/windows/teleport/lf-ui-teleport-window.c=, the travel map's pick mode | parity | =tests/test-parity-windows.c= =/parity-windows/teleport=, =pick-mode= (TELE00I0, the map's pick, Yes and No) |
 | =DaggerfallQuestPopupWindow= | =src/ui/windows/quest/lf-ui-quest-offer-window.c= | parity | =tests/test-m6-quests.c= |
 | =DaggerfallQuestOfferWindow= | =lf-ui-quest-offer-window.c= | parity | =tests/test-m6-quests.c= |
 | =DaggerfallQuestJournalWindow= | =src/ui/windows/quest/lf-ui-quest-journal-window.c= | partial | =tests/test-m6-quests.c=; clocks as countdown (=ui.quest-clocks-as-countdown=); notes through "Add note" (U7.3, =tests/test-parity-windows.c=); DFU's click-to-delete and move of single notes is not offered |
-| =DaggerfallDaedraSummonedWindow= | =src/ui/windows/daedra/lf-ui-daedra-window.c= | parity | =tests/test-special.c=, =/arena2/special/daedra-window= |
-| =DaggerfallCourtWindow= | =src/ui/windows/court/lf-ui-court-window.c= | partial | =tests/test-crime.c=; no "surrender?" prompt before the arrest (the guard's arrival rolls DFU's forced surrender) |
+| =DaggerfallDaedraSummonedWindow= | =src/ui/windows/daedra/lf-ui-daedra-window.c= | parity | =tests/test-special.c=, =/arena2/special/daedra-window=; modal like DFU's (the game's keys do nothing while it shows; a forced close, =lf.ui.close()=, closes the window itself and refuses a waiting offer), =tests/test-society.c= =/society/guilds/daedra-window-modal=, =tests/window/m7-curses.lua=; a Daedra quest played to its artifact on real data: =tests/certify/cert-daedra.lua= |
+| =DaggerfallCourtWindow= | =src/ui/windows/court/lf-ui-court-window.c= | parity | =tests/test-crime.c=; the guards' "do you surrender?" (=EnemyAttack=, TEXT.RSC 15) as a yes / no box before the arrest (M7 acceptance, =/crime/surrender=): asked when the first guard reaches the player (DFU: at the first guard's hit), yes is the court, after a no a fatal guard hit is the forced surrender rule |
 | =DaggerfallTravelMapWindow=, =DaggerfallTravelPopUp= | =src/ui/windows/travel/lf-ui-travel-map-window.c= | parity | =tests/test-travel-map.c=, =tests/play/m8-travel.lua=; teleport mode added (U7.3) |
 | =DaggerfallTransportWindow= | =src/ui/windows/transport/lf-ui-transport-window.c= | parity | =tests/test-parity-transport.c= =/parity-transport/window= |
 | =DaggerfallAutomapWindow= | =src/ui/windows/automap/lf-ui-automap-window.c= | partial | =tests/test-automap.c=, =tests/play/m8-automap.lua=; no mouse zoom and drag (M10) |
@@ -136,7 +136,7 @@ What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui
 | =HUDQuestDebugger= | =lf.quest= script functions, =lf-dump quest= | n/a | a debugging aid |
 | =ToolTip= | =HudTooltip= (U7.3) | partial | =tests/test-parity-windows.c= =/parity-windows/tooltips=; under the frame instead of at the pointer; on the large HUD's and the new windows' buttons |
 | =PaperDoll= | the inventory's paper doll | parity | =tests/test-ui-windows.c= |
-| =ItemListScroller= | the inventory's lists | partial | four rows; the enhanced 16-row lists are not offered |
+| =ItemListScroller= | the inventory's lists, =lf-ui-item-list.c= | parity | four rows, or the enhanced sixteen with =ui.enhanced-item-lists= (M7 acceptance) |
 | =SpellIconCollection= | =lf-ui-magic-private.h= icons | parity | =tests/test-magic-windows.c= |
 | =StatsRollout=, =SkillsRollout=, =ReflexPicker=, =FacePicker= | chargen | parity | =tests/test-chargen.c= |
 | =EnchantmentListPicker= | the item maker | parity | =tests/test-magic-windows.c= |
@@ -161,34 +161,34 @@ What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui
 | DFU feature (main files) | librefall | Verdict | Check / notes |
 |--------------------------+-----------+---------+---------------|
 | Start a new character (=Game/Utility/StartGameBehaviour.cs=) | =src/game/lf-new-game.c= | parity | =tests/test-session.c=, =tests/play/m2-opening.lua=, =tests/test-chargen.c= |
-| Enter and exit (=Game/PlayerEnterExit.cs=) | =src/world/lf-world.c=, =src/interact/lf-activation.c= | parity | =tests/test-world-spaces.c=, =tests/play/m2-opening.lua=; special areas are U7.1's (=lf_main_quest_is_special_area()=) |
-| Activation (=Game/PlayerActivate.cs=) | =src/interact/lf-activation.c= | parity | =tests/test-interact.c=; WALLAA02 doors U7.4 (render lane request 5); the dungeon exit's wagon prompt added (U7.3) |
+| Enter and exit (=Game/PlayerEnterExit.cs=) | =src/world/lf-world.c=, =src/interact/lf-activation.c= | parity | =tests/test-world-spaces.c=, =tests/play/m2-opening.lua=; the special areas (U7.1, =lf_main_quest_is_special_area()=) |
+| Activation (=Game/PlayerActivate.cs=) | =src/interact/lf-activation.c= | parity | =tests/test-interact.c=; the WALLAA02 doors (render lane request 5, M7); the dungeon exit's wagon prompt added (U7.3) |
 | Movement, climbing, swimming, levitation (=Game/Player*Motor.cs=, =ClimbingMotor.cs=, =LevitateMotor.cs=) | =src/physics/= | parity | =tests/test-movement.c=, =tests/test-physics.c=, =/arena2/movement/*= |
 | Riding (=TransportManager.cs=, =PlayerSpeedChanger.cs=) | =LfTransport=, =lf_player_motor_set_ride_base()= (U7.3) | partial | =tests/test-parity-transport.c=; no riding capsule height, no riding sounds |
 | Ships (=DaggerfallBankManager.cs=, =TransportManager.UpdateMode=) | =LfTransport=, =LfBank= | partial | =tests/test-parity-transport.c= =/parity-transport/ship=; the return arrives at a start marker, not the exact feet |
 | The wagon (=PlayerEntity.WagonItems=) | =LfTransport= wagon (U7.3) | parity | =tests/test-parity-transport.c= =/parity-transport/wagon=, =indoors= |
 | Head bob (=Game/Player/HeadBobber.cs=) | =src/physics/lf-head-bobber.c= | parity | =tests/test-movement.c=; the horse style (U7.3, =tests/test-parity-transport.c=) |
 | Third-person body | =LfPlayerBody= (U7.3), the =third-person-body= feature | n/a | not in DFU (a Daggerfall Online idea and the plan's request); now an eight-direction walking townsperson sprite following the rig's yaw (=tests/test-parity-core.c=, =tests/test-game-shell.c=, =/arena2/parity/body-archives=) |
-| Weapons and combat (=Game/WeaponManager.cs=, =FormulaHelper.cs=) | =src/combat/=, =src/rules/= | parity | =tests/test-combat.c=, =tests/test-rules.c=; knockback and curse rules: U7.4 |
+| Weapons and combat (=Game/WeaponManager.cs=, =FormulaHelper.cs=) | =src/combat/=, =src/rules/= | parity | =tests/test-combat.c=, =tests/test-rules.c=; the knock-back of the player's hits and the curses' combat rules since the M7 integration |
 | Enemy AI (=EnemyMotor.cs=, =EnemySenses.cs=, =EnemyAttack.cs=) | =src/entity/lf-enemy-ai.c=, =lf-nav-grid.c= | parity | =tests/test-enemy-ai.c=, =/arena2/enemy-ai/*= |
 | Magic effects (=Game/MagicAndEffects/=) | =src/magic/= | parity | =tests/test-effects-a.c= .. =c=, =/arena2/m5/*= |
-| Vampirism and lycanthropy | =src/magic/special/lf-curses.c= | parity | =tests/test-special.c= |
+| Vampirism and lycanthropy | =src/magic/special/lf-curses.c=, =LfPlayerBody= | parity | =tests/test-special.c=; the beast form is seen: the claws (=WEAPON11.CIF=) are out at once in first person, the third-person body is the werewolf's or wereboar's sprite (M7 acceptance, =tests/test-parity-core.c=, =tests/window/m7-curses.lua=); a vampire has no other form in Daggerfall (DFU's =VampirismEffect= changes no weapon or body), so its body stays the person |
 | Artifacts (=ItemHelper.cs= artifacts) | =src/magic/artifacts/lf-artifacts.c= | parity | =tests/test-special.c=, =/arena2/special/artifacts= |
 | Items, loot, shops (=Game/Items/=, =DaggerfallLoot.cs=) | =src/items/=, =src/economy/= | parity | =tests/test-items.c=, =tests/test-economy.c= |
 | Books (=ItemHelper= books, =BookReader=) | =lf_book_catalog_*()=, the book reader (U7.3) | partial | =tests/test-parity-windows.c=, =/arena2/parity/books=; book items keep the template's name and price, not the title's |
 | Factions, guilds (=Game/Guilds/=, =PersistentFactionData.cs=) | =src/society/= | parity | =tests/test-society.c= |
 | Talk (=Game/TalkManager.cs=, =MacroHelper.cs=) | =src/talk/= | parity | =tests/test-talk.c= |
-| Crime and the law (=PlayerEntity.cs= crimes, =DaggerfallCourtWindow.cs=) | =src/crime/= | partial | =tests/test-crime.c=; no surrender prompt, no crimes from spells at townspeople |
+| Crime and the law (=PlayerEntity.cs= crimes, =DaggerfallCourtWindow.cs=, =DaggerfallEntityBehaviour.HandleAttackFromSource=) | =src/crime/=, =src/combat/lf-casting.c= | parity | =tests/test-crime.c= (the surrender prompt, =/crime/surrender=), =tests/test-spell-cast.c= =/spell-cast/townsfolk= (M7 acceptance: the player's harmful touch, bolt or burst at a walking townsperson is assault, health damage kills them and is murder; healing is no crime; static people are not hit, as by weapons) |
 | Quests (=Game/Questing/=) | =src/quest/= | parity | =tests/test-quest.c=, =tests/test-m6-quests.c=, =/arena2/quests/*= |
 | Escort faces (=HUDEscortingNPCFaces=, the quest actions) | =LfEscortFaces= (U7.3) | parity | =tests/test-parity-windows.c= |
-| Main quest special cases (=QuestMachine.cs=, =Place.cs=, =PlayerActivate.cs=, =DaggerfallDungeon.cs=) | =src/quest/special/lf-main-quest.c= | partial | U7.1 (the contract's stubs are U7.1's) |
+| Main quest special cases (=QuestMachine.cs=, =Place.cs=, =PlayerActivate.cs=, =DaggerfallDungeon.cs=) | =src/quest/special/lf-main-quest.c=, =lf-mantellan-crux.c= | parity | U7.1 implemented the contract's stubs ([[file:../quests/main-quest.org][quests/main-quest.org]]): the special areas and story dungeons, "play video" and "play song", the Totem and the Mantella, the Crux, the endings; =tests/certify/cert-mainquest.lua= and =cert-endings.lua= play them on real data |
 | Travel (=TravelTimeCalculator.cs=, travel windows) | =src/travel/= | parity | =tests/test-travel.c=, =tests/play/m8-travel.lua= |
 | Random encounters (=Utility/RandomEncounters.cs=) | =src/travel/lf-encounters.c= | parity | =tests/test-encounters.c= |
 | Weather (=Game/Weather/=, =WeatherManager.cs=) | =src/world/lf-weather.c=, =lf-weather-view.c= | parity | =tests/test-weather.c= |
 | Sky (=Internal/DaggerfallSky.cs=) | =src/world/lf-sky.c= | parity | =tests/test-sky.c= |
-| Lighting (=Utility/*Light*=, =PlayerAmbientLight.cs=) | =src/world/lf-lighting.c= | partial | =tests/test-lighting.c=; glowing enemies' lights are U7.4's (enemy AI lane request 7) |
+| Lighting (=Utility/*Light*=, =PlayerAmbientLight.cs=) | =src/world/lf-lighting.c=, the glowing enemies' lights in =src/combat/lf-spell-cast.c= | parity | =tests/test-lighting.c=; glowing enemies carry their light aura since the M7 integration (enemy AI lane request 7) |
 | Automap (=Game/Automap.cs=, =ExteriorAutomap.cs=) | =src/automap/= | parity | =tests/test-automap.c= |
-| Music and sound (=Game/SongManager.cs=, =DaggerfallAudioSource.cs=) | =src/audio/= | partial | =tests/test-music.c=, =tests/test-audio.c=; "play song" is U7.1's |
+| Music and sound (=Game/SongManager.cs=, =DaggerfallAudioSource.cs=) | =src/audio/=, =lf_main_quest_play_song()= | parity | =tests/test-music.c=, =tests/test-audio.c=; the quests' "play song" since U7.1 ([[file:../quests/main-quest.org][quests/main-quest.org]]) |
 | Saves (=Game/Serialization/=) | =src/save/= | parity | =tests/test-save.c=; the transport, history and escort faces sections added (U7.3) |
 | Classic save import (=API/Save/=) | =src/save/classic/= | parity | =tests/test-classic-saves.c=; curses of a classic character: U7.4 (special lane request 12) |
 | Location discovery and its HUD line (=PlayerGPS.DiscoverLocation=) | =LfTravel= discovery, =LfLocationAlerts= (U7.3) | parity | =tests/test-travel.c=, =tests/test-parity-windows.c= |
@@ -335,13 +335,19 @@ Every value of =InputManager.Actions= appears in a row; the joystick axis and UI
 
 * Open items and requests
 
-To other units (the parity unit does not own their files):
+Every request U7.3 handed to other units is done:
 
-- U7.4: the breath bar (movement lane request 10, =src/ui/lf-ui-hud.c=); the character sheet's curse heads and paper dolls and its logbook button opening the journal (=lf-ui-character-sheet.c=); the bow drawback and left-hand bow (=lf-melee.c=); glowing enemies' lights; the Daedra summoning service.
-- U7.1: the main quest's special areas and dungeons, "play song".
-- M7 integration status: applied the breath bar, the curse heads and paper dolls, glowing enemies' lights, the guild window's Daedra summoning through the Daedra window, the player's bow and its arrows (no drawback or left-hand bow yet), loot books named by their titles; the bow drawback and the left-hand bow followed with the M7 acceptance fixes; still open: the logbook button and the items below.
-- Integration (frozen files) and the M7 acceptance fixes: key look (=LookUp=, =LookDown=, =CenterView=), =AutoRun=, =Slide=, analog stick movement and look, the pad's window pointer, mouse smoothing (=src/game/lf-controls.c=, =lf-game.c=), the enhanced item lists (=lf-ui-item-list.c=), the bow drawback and the left-hand bow with =switch-hand= (=lf-melee.c=, =lf-item-template-table.c=) and retro rendering (=lf-game.c=) are done; still open there: DFU's surrender prompt and spell crimes (=src/crime/=), the talk window's "copy to logbook".
-- Deliberately not done (not part of the base game, which librefall reproduces): shadows (classic Daggerfall casts none; a libregnum shadow-map renderer would be needed), random dungeon textures, smaller dungeons, the alternative enemy selection and the undocked large HUD (DFU options that change the classic game's look or content).  Still backlog: a BSS reader (the large HUD's compass frames), a CFA reader (the riding animation).
+- U7.4 and the M7 integration: the breath bar (movement lane request 10), the character sheet's curse heads and paper dolls, glowing enemies' lights, the guild window's Daedra summoning through the Daedra window, the player's bow and its arrows, loot books named by their titles.
+- U7.1: the main quest's special areas and dungeons, "play song" (rows above).
+- The M7 acceptance fixes: key look (=LookUp=, =LookDown=, =CenterView=), =AutoRun=, =Slide=, analog stick movement and look, the pad's window pointer, mouse smoothing (=src/game/lf-controls.c=, =lf-game.c=), the enhanced item lists (=lf-ui-item-list.c=), the bow drawback and the left-hand bow with =switch-hand= (=lf-melee.c=, =lf-item-template-table.c=), retro rendering (=lf-game.c=); then the character sheet's spellbook and logbook buttons (=lf-ui-character-sheet.c=), the talk window's logbook button (=lf-ui-talk-window.c=), DFU's surrender prompt (=src/crime/lf-crime-system.c=, the windows' yes / no box) and the crimes of the player's spells at townsfolk (=src/combat/lf-casting.c=, =lf-missile.c=, =lf-spell-cast.c=), the Daedra summoned window made modal with a real close, the beast form drawn (claws, the third-person beast).
+
+The lanes' last requests ([[file:lane-requests/00_index.org][lane-requests/]]):
+
+- Movement lane request 11: the Kynareth temple's deep breath is applied (=lf_guild_deep_breath()= over every membership when the head goes under, =src/physics/lf-movement.c=, as =GuildManager.DeepBreath=).  The climbing and swimming fatigue stays in =LfMovement= on top of =LfProgression='s default loss: the per-minute total is DFU's (=ClimbingFatigueLoss=, =SwimmingFatigueLoss= replace =DefaultFatigueLoss=) and the motor's modes are the movement's, so moving the code into progression would change no number; deliberately not done.
+- Movement lane request 13 (optional): an upstream =touching_sides= flag; the climber's wall rays give the same answer, not needed.
+- Enemy AI lane request 5: done by the movement lane's =add_block_water()= (=src/world/lf-dungeon-builder.c=): every RDB block gets its own water plane at its start marker's level (=lf_water_rdb_block_level()=, =RDBLayout.AddWater=), and the AI's water probe and the aquatic enemies' spawn level read the plane of the block they are in (=lf_collision_world_get_water_surface()=; =/arena2/movement/dungeon-water= counts the wet blocks of every dungeon and swims in them, =tests/test-enemy-ai.c= keeps fish under their plane).  No separate per-block table is needed.
+
+Deliberately not done (not part of the base game, which librefall reproduces): shadows (classic Daggerfall casts none; a libregnum shadow-map renderer would be needed), random dungeon textures, smaller dungeons, the alternative enemy selection and the undocked large HUD (DFU options that change the classic game's look or content).  Still backlog, cosmetic: a BSS reader (the large HUD's compass frames), a CFA reader (the riding animation), the constellation animations of the class questions.
 
 Shared files U7.3 touched (additive; see the unit's report): =src/lf-enums.{h,c}= (five window kinds), =src/config/lf-config.c= (seven options and the =transport= binding; =make regen=), =src/session/lf-session.c= (four attach calls), =src/game/lf-new-game.c= (the =backstory= field), =src/game/lf-input.{h,c}= (gamepad keys), =src/physics/lf-player-motor{.h,.c,-private.h}=, =src/physics/lf-head-bobber.{h,c}= (riding), =src/features/lf-feature-builtin.c= (the body), =src/ui/windows/lf-ui-windows.c= (the kinds' roots, the install, the actions), =lf-ui-inventory-window.c= (books, the wagon), =lf-ui-options-window.c= (rows), =travel/lf-ui-travel-map-window.{h,c}= (pick mode), =guild/lf-ui-guild-window.c= (teleport), =tests/test-game-shell.c= (the body's expectations), =docs/hooks/reference.org=.
 

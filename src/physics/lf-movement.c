@@ -8,7 +8,8 @@
  * Movement lane.  Ports the parts of Daggerfall Unity's PlayerEnterExit
  * (block water, the large splash, the "cannot float" warning),
  * PlayerEntity.FixedUpdate / Update (breath and drowning, per minute
- * climbing and swimming fatigue, the Swimming tally), ClimbingMotor's
+ * climbing and swimming fatigue, the Swimming tally), GuildManager.
+ * DeepBreath (the guilds' longer deep breath), ClimbingMotor's
  * and RappelMotor's HUD messages and PlayerFootsteps' water sounds
  * (Daggerfall Unity, Copyright (c) Daggerfall Workshop, MIT License; see
  * docs/licenses.org).
@@ -278,11 +279,40 @@ lf_movement_get_max_breath(LfMovement *self)
 }
 
 /*
+ * deep_breath:
+ * GuildManager.DeepBreath: every guild the player belongs to may
+ * lengthen the breath taken when the head goes under (Kynareth's
+ * temple: (10 + rank) / 10 of it, lf_guild_deep_breath()).
+ */
+static gint
+deep_breath(
+	LfMovement *self,
+	gint        breath
+){
+	g_autoptr(GArray) memberships = NULL;
+	LfGuildManager *guilds;
+	guint i;
+
+	guilds = self->session != NULL ? lf_session_get_guilds(self->session) : NULL;
+	if (guilds == NULL)
+		return breath;
+	memberships = lf_guild_manager_get_memberships(guilds);
+	for (i = 0; memberships != NULL && i < memberships->len; i++) {
+		LfGuild *guild;
+
+		guild = lf_guild_manager_get_guild(guilds, g_array_index(memberships, gint, i));
+		if (guild != NULL)
+			breath = lf_guild_deep_breath(guild, breath);
+	}
+	return breath;
+}
+
+/*
  * classic_tick:
  * PlayerEntity.FixedUpdate's breath on a classic tick: a deep breath
- * when the head goes under (the guilds' DeepBreath bonus is the guild
- * lane's), one point lost every 19 ticks (an Argonian keeps it half of
- * the time), drowning at 0.  Air or Water Breathing clears it.
+ * when the head goes under (with the guilds' DeepBreath bonus), one
+ * point lost every 19 ticks (an Argonian keeps it half of the time),
+ * drowning at 0.  Air or Water Breathing clears it.
  */
 static void
 classic_tick(
@@ -300,7 +330,7 @@ classic_tick(
 	}
 
 	if (self->breath == 0)
-		set_breath(self, MAX(lf_movement_get_max_breath(self), 1));
+		set_breath(self, MAX(deep_breath(self, lf_movement_get_max_breath(self)), 1));
 	if (self->breath_tally >= LF_MOVEMENT_BREATH_TICKS - 1) {
 		gint breath;
 

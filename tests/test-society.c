@@ -530,6 +530,16 @@ test_guild_rules(void)
 	g_assert_cmpuint(skills->len, ==, 9);
 	g_clear_pointer(&skills, g_array_unref);
 
+	/* Kynareth's temple lengthens a member's deep breath (the movement's
+	 * deep breath asks every membership); not a member: unchanged */
+	{
+		g_autoptr(LfGuild) kynareth = NULL;
+
+		kynareth = lf_guild_new(LF_GUILD_KIND_TEMPLE, 35);
+		g_assert_cmpint(lf_guild_deep_breath(kynareth, 20), ==, 20);
+		g_assert_cmpint(lf_guild_deep_breath(temple, 20), ==, 20);
+	}
+
 	/* a temple of a deity the table does not know uses the default row */
 	{
 		g_autoptr(LfGuild) other = NULL;
@@ -1818,6 +1828,82 @@ test_window_stations_and_coven(
 	g_clear_object(&ui);
 }
 
+/*
+ * test_daedra_window_modal:
+ * The Daedra summoned window is modal: the game's keys (F7 and the
+ * rest) neither close it nor open anything over it, Escape waits for
+ * Y / N like the window's own key.  A forced close (lf_ui_windows_close(),
+ * a script's lf.ui.close) closes the window itself, not only its root:
+ * the offer is refused (the refusal's foes come) and the FLC stops
+ * drawing (lf_ui_daedra_window_get_open() is NULL).
+ */
+static void
+test_daedra_window_modal(
+	Soc           *t,
+	gconstpointer  data
+){
+	g_autoptr(LfUiManager) ui = NULL;
+	g_autoptr(GError) error = NULL;
+	LfDaedraSummoning *summoning;
+	LfUiDaedraWindow *window;
+	LfEntityManager *entities;
+	guint before;
+
+	(void)data;
+	ui = lf_ui_manager_new(t->world.config, t->world.hooks);
+	g_assert_true(lf_ui_windows_install(ui, t->session, &error));
+	g_assert_no_error(error);
+	summoning = lf_session_get_daedra_summoning(t->session);
+	entities = lf_session_get_entities(t->session);
+
+	/* an offer opens the window */
+	g_signal_emit_by_name(summoning, "summoned", lf_daedra_get(0), LF_DAEDRA_SUMMON_OFFERED);
+	window = lf_ui_daedra_window_get_open(ui);
+	g_assert_nonnull(window);
+	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_DAEDRA_SUMMONED));
+
+	/* the game's keys are swallowed: nothing opens, nothing closes */
+	g_assert_true(lf_ui_windows_handle_action(ui, "character-sheet"));
+	g_assert_true(lf_ui_windows_handle_action(ui, "inventory"));
+	g_assert_true(lf_ui_windows_handle_action(ui, "automap"));
+	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_CHARACTER_SHEET));
+	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_INVENTORY));
+	g_assert_true(lf_ui_daedra_window_get_open(ui) == window);
+	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_DAEDRA_SUMMONED));
+
+	/* Escape while the offer waits does nothing */
+	g_assert_true(lf_ui_windows_handle_action(ui, "pause"));
+	g_assert_true(lf_ui_daedra_window_get_open(ui) == window);
+	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_PAUSE));
+
+	/* the forced close refuses the offer and closes the window itself */
+	before = lf_entity_manager_get_count(entities);
+	g_assert_true(lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_DAEDRA_SUMMONED));
+	g_assert_null(lf_ui_daedra_window_get_open(ui));
+	g_assert_null(lf_ui_manager_get_frame(ui, LF_UI_DAEDRA_WINDOW_NAME));
+	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_DAEDRA_SUMMONED));
+	g_assert_false(lf_ui_windows_any_open(ui));
+	g_assert_cmpuint(lf_entity_manager_get_count(entities), >, before);
+
+	/* the keys work again: F7 opens the character sheet */
+	g_assert_true(lf_ui_windows_handle_action(ui, "character-sheet"));
+	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_CHARACTER_SHEET));
+	lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_CHARACTER_SHEET);
+
+	/* an answered window: Escape reads on and closes it */
+	g_signal_emit_by_name(summoning, "summoned", lf_daedra_get(0), LF_DAEDRA_SUMMON_OFFERED);
+	window = lf_ui_daedra_window_get_open(ui);
+	g_assert_nonnull(window);
+	while (!lf_ui_daedra_window_is_waiting(window))
+		g_assert_true(lf_ui_daedra_window_click(window));
+	g_assert_true(lf_ui_daedra_window_answer(window, TRUE));
+	while (lf_ui_daedra_window_get_open(ui) != NULL)
+		g_assert_true(lf_ui_windows_handle_action(ui, "pause"));
+	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_DAEDRA_SUMMONED));
+	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_PAUSE));
+	g_clear_object(&ui);
+}
+
 /* --- the script module, headless --- */
 
 static const gchar society_script[] =
@@ -1892,6 +1978,8 @@ main(
 	g_test_add("/society/guilds/temple", Soc, NULL, soc_setup, test_temple_services,
 	           soc_teardown);
 	g_test_add("/society/guilds/summoning", Soc, NULL, soc_setup, test_summoning, soc_teardown);
+	g_test_add("/society/guilds/daedra-window-modal", Soc, NULL, soc_setup,
+	           test_daedra_window_modal, soc_teardown);
 	g_test_add("/society/guilds/teleport-knights", Soc, NULL, soc_setup,
 	           test_teleport_and_knights, soc_teardown);
 	g_test_add("/society/buildings/collect", Town, NULL, town_setup, test_directory_collect,

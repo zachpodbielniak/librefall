@@ -3,14 +3,14 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing m7
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T22:00:00-04:00
-#+version: 0.3.0
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.4.0
 
 * Goal
 
-M7 is certified when scripts play, headless on the user's own data, the opening (character creation, Privateer's Hold to the exterior, the trip to Daggerfall, Lady Brisienna's letter), the first quest of each guild (the Fighters Guild, the Mages Guild, the Thieves Guild, the Dark Brotherhood, a temple, a knightly order), the whole main quest (=S0000001= .. =S0000022=, in story order), every one of the seven endings, and save and load at every stage boundary.  The scripts live in =tests/certify/= and run with =make test-certify= ([[file:../../tests/certify/README.org][tests/certify/README.org]]).  The M7 contract added the target, the harness API and its recorder; U7.2 (=m7-certify=) implemented the actions and wrote the scripts.
+M7 is certified when scripts play, headless on the user's own data, the opening (character creation, Privateer's Hold to the exterior, the trip to Daggerfall, Lady Brisienna's letter), the first quest of each guild (the Fighters Guild, the Mages Guild, the Thieves Guild, the Dark Brotherhood, a temple, a knightly order), the whole main quest (=S0000001= .. =S0000022=, in story order), a Daedra quest played to its artifact (M7 acceptance), every one of the seven endings, and save and load at every stage boundary.  The scripts live in =tests/certify/= and run with =make test-certify= ([[file:../../tests/certify/README.org][tests/certify/README.org]]).  The M7 contract added the target, the harness API and its recorder; U7.2 (=m7-certify=) implemented the actions and wrote the scripts.
 
-A certification never sets a quest task by hand to pass: every task is satisfied by what the player does (travel, doors, talking, fighting, taking).  Travel may be teleport-assisted and time may be skipped.  What the engine cannot do yet is reported as a *blocker*: the script logs it, steps around it with an explicit shortcut (a task or global set by hand, a quest started by name, each commented in the script) so that the rest is still exercised, and fails at the end with status 2.  Since the M7 integration no script needs a shortcut: all ten pass on the user's data.
+A certification never sets a quest task by hand to pass: every task is satisfied by what the player does (travel, doors, talking, fighting, taking).  Travel may be teleport-assisted and time may be skipped.  What the engine cannot do yet is reported as a *blocker*: the script logs it, steps around it with an explicit shortcut (a task or global set by hand, a quest started by name, each commented in the script) so that the rest is still exercised, and fails at the end with status 2.  Since the M7 integration no script needs a shortcut: all eleven pass on the user's data.
 
 * Running
 
@@ -167,6 +167,7 @@ Entries: ={"level", n}=, ={"visit", faction}=, ={"click", faction}=, ={"started"
 | =cert-guild-order.lua= | the Knights of the Dragon: join, B0B00Y00 (a vampire, a lady), +5 | passes |
 | =cert-guild-thieves.lua= | the Thieves Guild: ten pockets picked in Daggerfall's streets, the letter three days later starts O0A0AL00, the thief member at his home, the clothing, membership | passes |
 | =cert-guild-brotherhood.lua= | the Dark Brotherhood: three townspeople killed, the letter starts L0A01L00 (its playbook: the apothecary, the decanter taken and dropped in the mansion, the member), membership | passes |
+| =cert-daedra.lua= (M7 acceptance) | a Daedra quest and its artifact: the Glenmoril Witches' summoning service (faction 419, which always calls Hircine) paid until the prince appears (=lf.special.summon()=, the =LfDaedraSummoning= call of the coven's window; =lf.test.give_gold()= is the purse for its 200000 gold), his offer accepted as the Daedra summoned window's Y (=lf.special.answer()=: X0C00Y00 starts with the coven as its giver), the quest played through the harness (Peristyr Wicksley met, the wereboar in The Tristyrick Academy killed, Peristyr met again), then the reward: X0C00Y00 succeeded and the Hircine Ring is carried | passes |
 | =cert-mainquest.lua= | the opening, then every chapter of =mq.WALK= to King Gothryd's ending | passes |
 | =cert-save.lua= | the same walk with a save and a load after the opening and after every chapter: quests, globals, journal, gold, inventory, place must survive | passes |
 | =cert-endings.lua= | the walk to S0000015, S0000008 played to the final choice (saved), then for each of the seven recipients: the save loaded, the Mantella given, the recipient's global, Nulfaga, S0000016, the Crux walked (=lib/crux.lua=), ANIM0003.VID then the ending's video, the ending's global, =lf.mainquest.ending()=, =completed()=, =completed:= in the recorder | passes: blades, underking, daggerfall, sentinel, wayrest, orsinium, king-of-worms |

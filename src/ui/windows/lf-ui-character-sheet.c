@@ -559,11 +559,20 @@ sheet_action(
 		lf_ui_windows_open(w->ui, LF_UI_WINDOW_KIND_INVENTORY);
 		return;
 	case SHEET_SPELLBOOK:
-		show_info(w, "Your spellbook arrives with magic.");
-		break;
-	case SHEET_LOGBOOK:
-		show_info(w, "Your logbook arrives with quests.");
-		break;
+		/* DFU dfuiOpenSpellBookWindow: the spellbook over the world,
+		 * the sheet closes first (pending points kept, as above) */
+		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_CHARACTER_SHEET);
+		lf_ui_windows_open(w->ui, LF_UI_WINDOW_KIND_SPELLBOOK);
+		return;
+	case SHEET_LOGBOOK: {
+		g_autoptr(GError) error = NULL;
+
+		/* DFU dfuiOpenQuestJournalWindow: the quest journal (L) */
+		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_CHARACTER_SHEET);
+		if (!lf_ui_quest_journal_window_open(w->ui, &error))
+			g_message("character sheet: the logbook: %s", error->message);
+		return;
+	}
 	case SHEET_INFO_CLOSE:
 		g_clear_pointer(&state->info, g_free);
 		break;

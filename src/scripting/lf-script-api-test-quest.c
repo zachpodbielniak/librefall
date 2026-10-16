@@ -25,6 +25,10 @@
  *   quest_describe(uid) -> string|nil
  *   cinematics() -> string           the first file of every finished
  *                                    cinematic, comma separated
+ *   give_gold(amount) -> int         the player's purse grows by amount
+ *                                    (a certification's money for priced
+ *                                    services: the Daedra summoning's
+ *                                    100000 gold and more); the new total
  *
  * The four actions raise the certify functions' errors ("certify: ..."
  * messages: an unknown run or symbol, nobody standing where a person
@@ -341,5 +345,43 @@ lf_script_test_cinematics(
 	}
 	lf_script_return_string(return_value, out->str);
 	g_string_free(out, TRUE);
+	return TRUE;
+}
+
+/* lf.test.give_gold(amount): the purse of a certification (M7) */
+gboolean
+lf_script_test_give_gold(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfPlayer *player;
+	gint64 amount;
+	gint64 total;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.test.give_gold", n_args, 1, 1, error))
+		return FALSE;
+	if (!lf_script_value_get_int64(&args[0], &amount) || amount < 0 || amount > G_MAXINT / 2) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.test.give_gold: argument 1 (amount) must be a number in 0 .. %d",
+		            G_MAXINT / 2);
+		return FALSE;
+	}
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.test.give_gold", error);
+	if (session == NULL)
+		return FALSE;
+	player = lf_session_get_player(session);
+	if (player == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "lf.test.give_gold: no player");
+		return FALSE;
+	}
+	total = MIN((gint64)lf_entity_get_gold(LF_ENTITY(player)) + amount, (gint64)G_MAXINT);
+	lf_entity_set_gold(LF_ENTITY(player), (gint)total);
+	lf_script_return_int(return_value, total);
 	return TRUE;
 }

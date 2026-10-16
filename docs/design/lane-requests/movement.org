@@ -3,12 +3,12 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design movement physics
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T23:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.3.0
 
 * Status: applied
 
-Applied by the M7 contract (=feat/m7-contract=, [[file:../m7-contract.org][design/m7-contract.org]], section "Lanes applied"): 1.1 and 1.2 (the session owns =LfMovement=, =lf_session_get_movement()=, the look pitch reaches the motor), 2 (=LfGame= draws the water surfaces and the underwater tint and drives =LfHeadBobber= through =lf_camera_rig_set_view_offset()=; the interim =movement= feature is gone), 4, 7, 8, 12.  Left open, owned by U7.4 (=m7-polish=): 1.3 and 6 (exterior water tiles: an overworld tile query), 9 (wet footsteps), 10 (the breath bar), 11 (fatigue in the progression, the Kynareth bonus), 13 (an upstream =touching_sides= flag, optional).  The M7 integration applied 1.3 and 6 (=lf_overworld_get_tile_at()=; the session tells the motor about water tiles), 9 (no dry step in water), 10 (the HUD breath bar).  Left open: 11 (fatigue in the progression, the Kynareth bonus) and 13 (optional).  The text below is kept as the record of what was asked.
+Applied by the M7 contract (=feat/m7-contract=, [[file:../m7-contract.org][design/m7-contract.org]], section "Lanes applied"): 1.1 and 1.2 (the session owns =LfMovement=, =lf_session_get_movement()=, the look pitch reaches the motor), 2 (=LfGame= draws the water surfaces and the underwater tint and drives =LfHeadBobber= through =lf_camera_rig_set_view_offset()=; the interim =movement= feature is gone), 4, 7, 8, 12.  Left open, owned by U7.4 (=m7-polish=): 1.3 and 6 (exterior water tiles: an overworld tile query), 9 (wet footsteps), 10 (the breath bar), 11 (fatigue in the progression, the Kynareth bonus), 13 (an upstream =touching_sides= flag, optional).  The M7 integration applied 1.3 and 6 (=lf_overworld_get_tile_at()=; the session tells the motor about water tiles), 9 (no dry step in water), 10 (the HUD breath bar).  The M7 acceptance fixes closed the rest: 11 (the Kynareth temple's deep breath: =deep_breath()= in =lf-movement.c= asks =lf_guild_deep_breath()= of every membership when the head goes under, as =GuildManager.DeepBreath=; the climbing and swimming fatigue deliberately stays in =LfMovement= on top of =LfProgression='s default loss, which already gives DFU's per-minute totals, so folding it into progression would change no number) and 13 (not needed: the climber's wall rays answer what =touching_sides= would).  Nothing is left open.  The text below is kept as the record of what was asked.
 
 * What the lane built
 

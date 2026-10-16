@@ -267,6 +267,9 @@ lf_missile_impact_private(
 	if (type == LF_EFFECT_TARGET_AREA_AT_RANGE || type == LF_EFFECT_TARGET_AREA_AROUND_CASTER) {
 		targets = lf_casting_area_targets(session, self->position, LF_MISSILE_EXPLOSION_RADIUS,
 		                                  exclude);
+		/* M7 parity: the player's burst reaches the townsfolk too */
+		lf_casting_hit_townsfolk_around(session, self->bundle, self->caster, self->position,
+		                                LF_MISSILE_EXPLOSION_RADIUS);
 	} else {
 		targets = g_ptr_array_new_with_free_func(g_object_unref);
 		if (target != NULL && target != exclude)
@@ -320,6 +323,28 @@ lf_missile_step(
 	if (session != NULL && travel > 0.0f)
 		hit_entity = lf_casting_sweep(session, self->position, direction, LF_MISSILE_RADIUS,
 		                              travel, self->caster, &entity_distance, &wall);
+	/* M7 parity: the player's missiles stop at a walking townsperson
+	 * nearer than the rest (DFU's people have colliders) */
+	if (session != NULL && travel > 0.0f && self->caster != NULL &&
+	    lf_casting_is_player(session, self->caster)) {
+		LfNpc *npc;
+		gfloat npc_distance;
+
+		npc = lf_casting_sweep_townsperson(session, self->position, direction,
+		                                   hit_entity != NULL ? entity_distance : MIN(wall, travel),
+		                                   &npc_distance);
+		if (npc != NULL) {
+			g_autoptr(LfNpc) hold_npc = (LfNpc *)g_object_ref(npc);
+
+			for (i = 0; i < 3; i++)
+				self->position[i] += direction[i] * npc_distance;
+			lf_missile_impact_private(self, session, NULL, NULL);
+			/* a single target's payload is the person's */
+			if (lf_missile_get_target(self) == LF_EFFECT_TARGET_SINGLE_AT_RANGE)
+				lf_casting_hit_townsperson(session, self->bundle, self->caster, hold_npc);
+			return;
+		}
+	}
 	if (hit_entity != NULL || wall <= travel) {
 		stop = hit_entity != NULL ? entity_distance : wall;
 		for (i = 0; i < 3; i++)

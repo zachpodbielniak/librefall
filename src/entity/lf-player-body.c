@@ -35,6 +35,7 @@ struct _LfPlayerBody {
 
 	gint                archive;
 	gboolean            archive_forced;
+	gint                beast;     /* the beast form's archive, -1 */
 	guint               frames;
 
 	gfloat              feet[3];
@@ -68,6 +69,7 @@ static void
 lf_player_body_init(LfPlayerBody *self)
 {
 	self->archive = lf_npc_mobile_archive(LF_RACE_BRETON, LF_MOBILE_GENDER_MALE, 0, FALSE);
+	self->beast = -1;
 	self->frames = BODY_DEFAULT_FRAMES;
 }
 
@@ -110,12 +112,38 @@ lf_player_body_set_archive(
 	self->frames = BODY_DEFAULT_FRAMES;
 }
 
+/*
+ * lf_player_body_set_beast_archive:
+ * The beast replaces the person while set; a change of the archive
+ * drawn rereads its frame count.
+ */
+void
+lf_player_body_set_beast_archive(
+	LfPlayerBody *self,
+	gint          archive
+){
+	g_return_if_fail(LF_IS_PLAYER_BODY(self));
+
+	archive = archive >= 0 ? archive : -1;
+	if (archive == self->beast)
+		return;
+	self->beast = archive;
+	self->frames = BODY_DEFAULT_FRAMES;
+}
+
+/* the archive drawn: the beast over the person */
+static gint
+drawn_archive(LfPlayerBody *self)
+{
+	return self->beast >= 0 ? self->beast : self->archive;
+}
+
 gint
 lf_player_body_get_archive(LfPlayerBody *self)
 {
 	g_return_val_if_fail(LF_IS_PLAYER_BODY(self), -1);
 
-	return self->archive;
+	return drawn_archive(self);
 }
 
 void
@@ -242,24 +270,26 @@ lf_player_body_draw(
 	gboolean flip;
 	gint record;
 	gint frame;
+	gint archive;
 	guint index;
 
 	g_return_if_fail(LF_IS_PLAYER_BODY(self));
 	g_return_if_fail(LF_IS_ASSETS(assets));
 	g_return_if_fail(eye != NULL);
 
-	if (!self->has_feet || self->archive < 0)
+	archive = drawn_archive(self);
+	if (!self->has_feet || archive < 0)
 		return;
 	lf_player_body_get_frame(self, eye, &record, &frame, &flip);
-	file = lf_assets_get_texture_file(assets, (guint)self->archive, NULL);
+	file = lf_assets_get_texture_file(assets, (guint)archive, NULL);
 	if (file == NULL || (guint)record >= lf_texture_file_get_record_count(file))
 		return;
 	self->frames = MAX(lf_texture_file_get_frame_count(file, (guint)record), 1u);
 	frame %= (gint)self->frames;
-	texture = lf_assets_get_texture(assets, (guint)self->archive, (guint)record, (guint)frame, TRUE,
+	texture = lf_assets_get_texture(assets, (guint)archive, (guint)record, (guint)frame, TRUE,
 	                                NULL);
 	if (texture == NULL ||
-	    !lf_assets_get_billboard_size(assets, (guint)self->archive, (guint)record, &width, &height,
+	    !lf_assets_get_billboard_size(assets, (guint)archive, (guint)record, &width, &height,
 	                                  NULL))
 		return;
 

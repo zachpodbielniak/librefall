@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall physics player movement
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.2.0
 
 * Overview
 
@@ -141,14 +141,14 @@ Jumping 0 keeps the plain 4.5 jump speed of a motor without a player (scripts, t
 |------+------+-----|
 | =pre-update= | abilities, the session's dice and =enhancements.advanced-climbing= (when the configuration has the key) into the motor; binds the player's effect manager to the motor | |
 | =LfWorld::space-changed=, =origin-shifted= | the water of the new space (=lf_collision_world_fill_water()=) as the motor's =LfWater=; breath back to air | =PlayerEnterExit= |
-| =post-update=, per classic tick | breath: submerged without Water Breathing and not levitating, a deep breath of =Endurance / 2= when the head goes under, one point every 19 ticks (Argonians keep it half of the time), at 0 the player dies (=lf_entity_die()=, not in god mode); air clears it | =PlayerEntity.FixedUpdate= |
+| =post-update=, per classic tick | breath: submerged without Water Breathing and not levitating, a deep breath of =Endurance / 2= when the head goes under (lengthened by the guilds' =DeepBreath=, below), one point every 19 ticks (Argonians keep it half of the time), at 0 the player dies (=lf_entity_die()=, not in god mode); air clears it | =PlayerEntity.FixedUpdate= |
 | =post-update=, per game minute (not resting) | climbing: the climbing fatigue loss (22) instead of the default (11); swimming: a failed Swimming roll (never an Argonian) loses the swimming amount (44), every minute tallies Swimming | =PlayerEntity.Update= |
 | =post-update= | "You are carrying too much to stay afloat." once while sinking | =PlayerEnterExit= |
 | =LfPlayerMotor::skill-used= | =lf_player_tally_skill()= | =TallySkill= |
 | =LfPlayerMotor::mode-changed= | "Climbing mode.", "Hanging mode.", "Rappel mode." | HUD texts |
 | =LfPlayerMotor::splash=, =footstep= | =SplashLarge=, =SplashSmall=, =SplashSmallLow= through =lf_session_play_sound()= | =PlayerFootsteps= |
 
-The guilds' =DeepBreath= bonus (Kynareth temple ranks) belongs to the guild lane.  =LfMovement:breath= notifies for a breath bar; =lf_movement_get_max_breath()= gives its scale.
+The guilds' =DeepBreath= bonus (M7 acceptance, =GuildManager.DeepBreath=): the deep breath goes through =lf_guild_deep_breath()= of every guild the player belongs to; the Temple of Kynareth (=deep-breath= in =data/tables/guilds.yaml=) makes it =(10 + rank) / 10= times as long, the other guilds leave it.  The breath bar shows full while the breath is above =lf_movement_get_max_breath()=.  =LfMovement:breath= notifies for a breath bar; =lf_movement_get_max_breath()= gives its scale.
 
 * Saving
 

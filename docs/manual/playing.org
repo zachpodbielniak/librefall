@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T23:00:00-04:00
-#+version: 1.1.0
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 1.2.0
 
 librefall plays Daggerfall's rules as Daggerfall Unity restored them: the same formulas, the same quests from your data, the same windows over the original art.  This page is a tour for someone who knows roughly what Daggerfall is; it says where each system lives and what librefall does differently.  The keys are in [[file:controls.org][controls.org]].
 
@@ -66,11 +66,11 @@ Details for developers: [[file:../physics/movement.org][physics/movement.org]].
 * Towns and people
 
 - Buildings have opening hours; shops close at night, and a locked door can be picked (steal mode) at the risk of a crime.
-- *Talking* (activate a person): ask about places, people, work and news (=quests.rumor-weight=); the topics and answers come from your data.  =ui.modern-talk-style= keeps the whole conversation on screen.
+- *Talking* (activate a person): ask about places, people, work and news (=quests.rumor-weight=); the topics and answers come from your data.  =ui.modern-talk-style= keeps the whole conversation on screen.  The logbook button copies lines to your notebook: click a line, then the button (again to take it back; a right click takes every line); they are written as one note when you say goodbye.
 - *Shops*: buy, sell, repair (=controls.instant-repairs=, =controls.allow-magic-repairs=), identify; the quality of a shop shows on entering (=ui.shop-quality=).  General stores sell a horse and a cart.
 - *Banks*: deposit and withdraw gold, letters of credit, loans (with due dates; default and the bank remembers), and houses and ships for sale.
 - *Taverns*: rooms for rent, food and drink.
-- *The law*: theft, trespassing, assault, murder, pickpocketing and vagrancy (resting in the street; =ui.illegal-rest-warning= asks first) are crimes when seen.  Guards come; surrender and the court judges you (a fine, prison time or banishment, by the classic rules), or fight on.  Each region remembers your legal reputation.
+- *The law*: theft, trespassing, assault, murder, pickpocketing and vagrancy (resting in the street; =ui.illegal-rest-warning= asks first) are crimes when seen.  Guards come and ask whether you surrender: yes, and the court judges you (a fine, prison time or banishment, by the classic rules); no, and they fight, though a blow that would kill you may still end in an arrest.  Harmful spells at townspeople are assault, and a killing spell is murder.  Each region remembers your legal reputation.
 
 * Guilds, temples and orders
 
@@ -95,7 +95,7 @@ Join the Fighters Guild, the Mages Guild, the temples of the Nine, the knightly 
 A vampire's bite or a werewolf's or wereboar's claw can infect you.  A dream follows, then the curse:
 
 - *Vampirism*: you wake in a cemetery as a vampire of the clan of the region where you were infected; you gain the clan's powers, fear the sun and holy places, and must feed.  The vampire clans' quests and a cure exist, as in the classic game.
-- *Lycanthropy*: you can change shape at will and must when the moons are full; Hircine's quests can cure you.
+- *Lycanthropy*: you can change shape at will and must when the moons are full; Hircine's quests can cure you.  In the beast's form your claws are out, and in third person you see the werewolf or wereboar.
 
 The curse's cinematics (the dream, the transformation) play from your data.  =curse-changed= tells mods about it.  Details: [[file:../magic/curses.org][magic/curses.org]].
 

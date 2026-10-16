@@ -1170,6 +1170,20 @@ test_character_sheet(
 	click(ui, "CharacterSheetInventory", 0);
 	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_INVENTORY));
 	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_CHARACTER_SHEET));
+
+	/* so do the spellbook and the logbook buttons (DFU's
+	 * dfuiOpenSpellBookWindow and dfuiOpenQuestJournalWindow) */
+	lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_INVENTORY);
+	g_assert_true(lf_ui_windows_handle_action(ui, "character-sheet"));
+	click(ui, "CharacterSheetSpellbook", 0);
+	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_SPELLBOOK));
+	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_CHARACTER_SHEET));
+	g_assert_false(shown(ui, "CharacterSheetInfo"));
+	lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_SPELLBOOK);
+	g_assert_true(lf_ui_windows_handle_action(ui, "character-sheet"));
+	click(ui, "CharacterSheetLogbook", 0);
+	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_QUEST_JOURNAL));
+	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_CHARACTER_SHEET));
 }
 
 static void

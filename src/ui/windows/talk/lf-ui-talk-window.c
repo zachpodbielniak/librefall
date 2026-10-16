@@ -13,7 +13,12 @@
  * the person's name and portrait (TFAC00I0.RCI, FACES.CIF for persons
  * of an individual faction), what the player says, the topic list with
  * its groups ("Previous List" returns) and arrows (INVE06I0 / INVE07I0),
- * the conversation with its arrows, the three tones and Okay / Goodbye.
+ * the conversation with its arrows, the three tones and Okay / Goodbye,
+ * and the logbook button (M7 parity, DFU ButtonLogbook_OnMouseClick and
+ * OnPop): a click on a conversation row selects it, the logbook button
+ * marks or unmarks the selected row for copying (a right click marks
+ * every row) and closing the window copies the marked rows into the
+ * notebook as one note, in order, a blank line between separated runs.
  * A click selects a topic and shows the question; a second click on it
  * (DFU's double click) or Okay asks it.  ui.modern-talk-style is
  * Daggerfall Unity's EnableModernConversationStyleInTalkWindow: smaller
@@ -59,7 +64,9 @@ enum {
 	UI_CONV_DOWN,
 	UI_TONE_POLITE,
 	UI_TONE_NORMAL,
-	UI_TONE_BLUNT
+	UI_TONE_BLUNT,
+	UI_LOGBOOK,
+	UI_LINE = 80                    /* .. + TALK_CONV_ROWS - 1 */
 };
 
 /* a row of the topic list: a topic, a group or the way back */
@@ -69,6 +76,7 @@ enum {
 typedef struct {
 	gchar    *text;
 	gboolean  question;
+	gboolean  copied;     /* marked for the notebook */
 } TalkLine;
 
 /* the window's view state (w->talk_state) */
@@ -84,6 +92,7 @@ typedef struct {
 	gchar          *question;     /* what the player says */
 	GPtrArray      *lines;        /* TalkLine * */
 	guint           line_scroll;
+	gint            line_selected; /* conversation row, -1 none */
 	gboolean        talking;
 } TalkState;
 
@@ -373,7 +382,13 @@ refresh_conversation(
 		row = state->line_scroll + i;
 		line = row < state->lines->len ? (const TalkLine *)g_ptr_array_index(state->lines, row) : NULL;
 		lf_ui_win_set_text(w, name, line != NULL ? line->text : "");
-		if (line != NULL && line->question)
+		/* marked rows are white, the selected one a light grey (DFU
+		 * marks copied rows with another shadow colour) */
+		if (line != NULL && line->copied)
+			set_label_color(w, name, 1.0f, 1.0f, 1.0f);
+		else if (line != NULL && (gint)row == state->line_selected)
+			set_label_color(w, name, 0.8f, 0.8f, 0.8f);
+		else if (line != NULL && line->question)
 			set_label_color(w, name, 0.698f, 0.812f, 1.0f);
 		else
 			set_label_color(w, name, 0.953f, 0.937f, 0.173f);
@@ -521,6 +536,66 @@ click_topic(
 		state->question = lf_talk_manager_get_question(talk, topic, state->tone);
 }
 
+/*
+ * copy_click:
+ * ButtonLogbook_OnMouseClick toggles the selected row's mark;
+ * OnRightMouseClick marks every row.
+ */
+static void
+copy_click(
+	TalkState *state,
+	gboolean   all
+){
+	guint i;
+
+	if (all) {
+		for (i = 0; i < state->lines->len; i++)
+			((TalkLine *)g_ptr_array_index(state->lines, i))->copied = TRUE;
+		return;
+	}
+	if (state->line_selected < 0 || (guint)state->line_selected >= state->lines->len)
+		return;
+	i = (guint)state->line_selected;
+	((TalkLine *)g_ptr_array_index(state->lines, i))->copied =
+		!((TalkLine *)g_ptr_array_index(state->lines, i))->copied;
+}
+
+/*
+ * copy_to_notebook:
+ * OnPop: the marked rows in order become one note; a gap between
+ * marked runs is a blank line.  Nothing marked, no note.
+ */
+static void
+copy_to_notebook(
+	LfSession *session,
+	TalkState *state
+){
+	g_autoptr(GString) note = NULL;
+	gint previous;
+	guint i;
+
+	if (session == NULL || lf_session_get_quest_world(session) == NULL)
+		return;
+	note = g_string_new(NULL);
+	previous = -1;
+	for (i = 0; i < state->lines->len; i++) {
+		TalkLine *line;
+
+		line = (TalkLine *)g_ptr_array_index(state->lines, i);
+		if (!line->copied)
+			continue;
+		if (previous >= 0) {
+			g_string_append_c(note, '\n');
+			if ((gint)i - previous != 1)
+				g_string_append_c(note, '\n');
+		}
+		g_string_append(note, line->text);
+		previous = (gint)i;
+	}
+	if (previous >= 0)
+		lf_quest_session_world_add_note(lf_session_get_quest_world(session), note->str);
+}
+
 static void
 talk_action(
 	LfUiWindows *w,
@@ -529,12 +604,20 @@ talk_action(
 ){
 	TalkState *state;
 
-	(void)args;
 	state = ui_state(w);
 	if (state == NULL)
 		return;
 	if (id >= UI_TOPIC && id < UI_TOPIC + TALK_TOPIC_ROWS) {
 		click_topic(w, state, (guint)(id - UI_TOPIC));
+	} else if (id >= UI_LINE && id < UI_LINE + TALK_CONV_ROWS) {
+		guint row;
+
+		/* a conversation row is selected (blank rows too, as DFU's list) */
+		row = state->line_scroll + (guint)(id - UI_LINE);
+		if (row < state->lines->len)
+			state->line_selected = (gint)row;
+	} else if (id == UI_LOGBOOK) {
+		copy_click(state, args != NULL && lf_hook_event_get_int(args, "button", 0) == 1);
 	} else {
 		switch (id) {
 		case UI_TELL_ME_ABOUT:
@@ -628,6 +711,7 @@ on_show(
 		state->tone = LF_TALK_TONE_NORMAL;
 		g_ptr_array_set_size(state->lines, 0);
 		state->line_scroll = 0;
+		state->line_selected = -1;
 		session = lf_ui_windows_get_session(w);
 		greeting = talk_of(session) != NULL ? lf_talk_manager_get_greeting(talk_of(session)) : NULL;
 		add_lines(w, state, greeting, FALSE);
@@ -655,6 +739,11 @@ on_hide(
 	w = lf_ui_windows_state_ref((LfUiWindows *)user_data);
 	state = ui_state(w);
 	session = lf_ui_windows_get_session(w);
+	if (state != NULL) {
+		copy_to_notebook(session, state);
+		g_ptr_array_set_size(state->lines, 0);
+		state->line_selected = -1;
+	}
 	if (state != NULL && state->talking) {
 		state->talking = FALSE;
 		if (talk_of(session) != NULL)
@@ -763,6 +852,7 @@ build(
 	make_button(w, panel, "TalkWindowWork", 4.0f, 56.0f, 107.0f, 10.0f, UI_WORK, error);
 	make_button(w, panel, "TalkWindowOkay", 4.0f, 186.0f, 107.0f, 10.0f, UI_OKAY, error);
 	make_button(w, panel, "TalkWindowGoodbye", 118.0f, 183.0f, 67.0f, 10.0f, UI_GOODBYE, error);
+	make_button(w, panel, "TalkWindowLogbook", 118.0f, 158.0f, 67.0f, 18.0f, UI_LOGBOOK, error);
 
 	/* the person */
 	make_label(w, panel, "TalkWindowName", 117.0f, 53.0f, 197.0f, 10.0f, LF_UI_JUSTIFY_CENTER, error);
@@ -801,6 +891,9 @@ build(
 		if (frame != NULL)
 			lf_ui_frame_hide(frame);
 		make_label(w, panel, line, TALK_CONV_X, y, TALK_CONV_W, TALK_ROW_H, LF_UI_JUSTIFY_LEFT, error);
+		g_free(line);
+		line = g_strdup_printf("TalkWindowLineButton%u", i);
+		make_button(w, panel, line, TALK_CONV_X, y, TALK_CONV_W, TALK_ROW_H, UI_LINE + (gint)i, error);
 	}
 	make_texture(w, panel, "TalkWindowConvUpArt", 303.0f, 64.0f, TALK_ARROW_W, TALK_ARROW_H, NULL, error);
 	make_texture(w, panel, "TalkWindowConvDownArt", 303.0f, 176.0f, TALK_ARROW_W, TALK_ARROW_H, NULL, error);
@@ -851,6 +944,7 @@ lf_ui_talk_window_create(
 	state->lines = g_ptr_array_new_with_free_func(talk_line_free);
 	state->group = -1;
 	state->selected = -1;
+	state->line_selected = -1;
 	lf_ui_win_set_state(&w->talk_state, &w->talk_state_free, state, talk_state_free);
 
 	panel = NULL;

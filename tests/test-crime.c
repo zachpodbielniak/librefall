@@ -550,6 +550,131 @@ test_guards(
 	g_assert_cmpint(lf_crime_system_get_crime(law(f)), ==, LF_CRIME_MURDER);
 }
 
+/* counts LfCrimeSystem::surrender-asked (a presenter listens) */
+static void
+on_surrender_asked(
+	LfCrimeSystem *crime,
+	LfCrime        charge,
+	gpointer       user_data
+){
+	(void)crime;
+	(void)charge;
+	(*(guint *)user_data)++;
+}
+
+/* the guard @distance metres east of the player */
+static void
+guard_at(
+	Fixture  *f,
+	LfEntity *guard,
+	gfloat    distance
+){
+	gfloat feet[3];
+
+	lf_session_get_player_position(f->session, feet);
+	feet[0] += distance;
+	lf_entity_set_position(guard, feet);
+}
+
+/*
+ * M7 parity (DFU EnemyAttack's surrender dialogue): with a presenter
+ * the first reach asks once, yes is the court; after a no the guards
+ * fight, and a fatal guard hit is the forced surrender rule (taken:
+ * 1 health, the arrest on the next update; a criminal's name: the hit
+ * kills).  The windows show the question as a yes / no box.
+ */
+static void
+test_surrender(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(LfUiManager) ui = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GError) error = NULL;
+	LfEntity *guard;
+	gulong handler;
+	guint asked;
+	guint i;
+
+	(void)data;
+	go_to_town(f);
+	guard = spawn_guard(f, 10.0f);
+	g_assert_nonnull(guard);
+	asked = 0;
+	handler = g_signal_connect(law(f), "surrender-asked", G_CALLBACK(on_surrender_asked), &asked);
+
+	/* --- nobody asks without a pursuit --- */
+	g_assert_false(lf_crime_system_answer_surrender(law(f), f->session, TRUE, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+
+	/* --- the first reach asks, once; yes is the court --- */
+	lf_crime_system_change_legal_reputation(law(f), TOWN_REGION, 50, "test");
+	lf_crime_system_commit(law(f), f->session, LF_CRIME_PICKPOCKETING, TRUE);
+	guard_at(f, guard, 1.0f);
+	for (i = 0; i < 5; i++)
+		lf_crime_system_update(law(f), f->session, 0.1);
+	g_assert_cmpuint(asked, ==, 1);
+	g_assert_true(lf_crime_system_is_surrender_asked(law(f)));
+	g_assert_false(lf_crime_system_is_arrested(law(f)));
+	g_assert_true(lf_crime_system_answer_surrender(law(f), f->session, TRUE, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_crime_system_is_arrested(law(f)));
+	g_assert_cmpuint(f->courts, ==, 1);
+
+	/* --- no: the guards fight; a survivable hit is a hit --- */
+	lf_crime_system_clear_crime(law(f));
+	lf_crime_system_commit(law(f), f->session, LF_CRIME_PICKPOCKETING, TRUE);
+	g_assert_false(lf_crime_system_is_surrender_asked(law(f)));
+	lf_crime_system_update(law(f), f->session, 0.1);
+	g_assert_cmpuint(asked, ==, 2);
+	g_assert_false(lf_crime_system_answer_surrender(law(f), f->session, FALSE, &error));
+	g_assert_no_error(error);
+	for (i = 0; i < 5; i++)
+		lf_crime_system_update(law(f), f->session, 0.1);
+	g_assert_false(lf_crime_system_is_arrested(law(f)));
+	lf_entity_set_health(player(f), lf_entity_get_max_health(player(f)));
+	lf_entity_damage(player(f), 2, LF_DAMAGE_SOURCE_MELEE, guard);
+	g_assert_cmpint(lf_entity_get_health(player(f)), ==, lf_entity_get_max_health(player(f)) - 2);
+
+	/* the asked flag is saved */
+	state = lf_crime_system_save_state(law(f));
+	lf_crime_system_reset(law(f));
+	g_assert_true(lf_crime_system_restore_state(law(f), state, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_crime_system_is_surrender_asked(law(f)));
+
+	/* --- a fatal hit, a good name: 1 health, then the court --- */
+	lf_crime_system_change_legal_reputation(law(f), TOWN_REGION,
+		50 - lf_crime_system_get_legal_reputation(law(f), TOWN_REGION), "test");
+	lf_entity_damage(player(f), 1000, LF_DAMAGE_SOURCE_MELEE, guard);
+	g_assert_false(lf_entity_is_dead(player(f)));
+	g_assert_cmpint(lf_entity_get_health(player(f)), ==, 1);
+	g_assert_false(lf_crime_system_is_arrested(law(f)));
+	lf_crime_system_update(law(f), f->session, 0.1);
+	g_assert_true(lf_crime_system_is_arrested(law(f)));
+	g_assert_cmpuint(f->courts, ==, 2);
+	g_assert_cmpuint(asked, ==, 2);
+
+	/* --- the windows ask with a yes / no box; Yes is the court --- */
+	g_signal_handler_disconnect(law(f), handler);
+	lf_crime_system_clear_crime(law(f));
+	lf_entity_set_health(player(f), lf_entity_get_max_health(player(f)));
+	ui = lf_ui_manager_new(f->world.config, f->world.hooks);
+	g_assert_true(lf_ui_windows_install(ui, f->session, &error));
+	g_assert_no_error(error);
+	lf_crime_system_commit(law(f), f->session, LF_CRIME_PICKPOCKETING, TRUE);
+	guard_at(f, guard, 1.0f);
+	lf_crime_system_update(law(f), f->session, 0.1);
+	g_assert_cmpuint(lf_ui_message_box_get_count(ui), ==, 1);
+	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_MESSAGE_BOX));
+	g_assert_true(lf_ui_message_box_answer(ui, 0));
+	g_assert_true(lf_crime_system_is_arrested(law(f)));
+	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_COURT));
+	g_assert_cmpuint(f->courts, ==, 3);
+	g_clear_object(&ui);
+}
+
 /* people: hurting and killing */
 static void
 test_people(
@@ -1394,6 +1519,7 @@ main(
 	g_test_add("/crime/arrest", Fixture, NULL, fixture_setup, test_arrest, fixture_teardown);
 	g_test_add("/crime/guards", Fixture, NULL, fixture_setup, test_guards, fixture_teardown);
 	g_test_add("/crime/people", Fixture, NULL, fixture_setup, test_people, fixture_teardown);
+	g_test_add("/crime/surrender", Fixture, NULL, fixture_setup, test_surrender, fixture_teardown);
 	g_test_add("/crime/court/sentence", Fixture, NULL, fixture_setup, test_court_sentence,
 	           fixture_teardown);
 	g_test_add("/crime/court/apply", Fixture, NULL, fixture_setup, test_court_apply, fixture_teardown);

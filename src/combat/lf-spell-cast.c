@@ -311,11 +311,23 @@ lf_spell_cast_release(
 	play_cast_sound(self, caster, bundle);
 
 	switch (target) {
-	case LF_EFFECT_TARGET_TOUCH:
-		/* the touch sphere decides (nothing in reach: dropped) */
+	case LF_EFFECT_TARGET_TOUCH: {
+		LfNpc *npc;
+
+		/* the touch sphere decides (nothing in reach: dropped); M7
+		 * parity: a walking townsperson nearer than any entity takes
+		 * the player's touch (a harmful one is a crime), the spell is
+		 * spent on them */
+		npc = lf_spell_cast_find_touch_townsperson(self, caster);
+		if (npc != NULL) {
+			lf_casting_hit_townsperson(self->session, bundle, caster, npc);
+			lf_effect_manager_release_spell(manager, NULL);
+			return;
+		}
 		lf_effect_manager_release_spell(manager,
 		                                lf_spell_cast_find_touch_target(self, caster));
 		return;
+	}
 
 	case LF_EFFECT_TARGET_SINGLE_AT_RANGE:
 	case LF_EFFECT_TARGET_AREA_AT_RANGE:
@@ -364,6 +376,38 @@ lf_spell_cast_find_touch_target(
 	lf_casting_aim(self->session, caster, origin, direction);
 	return lf_casting_sweep(self->session, origin, direction, LF_CASTING_TOUCH_RADIUS,
 	                        LF_SPELL_CAST_TOUCH_RANGE, caster, NULL, NULL);
+}
+
+/*
+ * lf_spell_cast_find_touch_townsperson:
+ * The touch's sphere cast first (its entity and wall bound the reach),
+ * then the people's billboards along the same aim.
+ */
+LfNpc *
+lf_spell_cast_find_touch_townsperson(
+	LfSpellCast *self,
+	LfEntity    *caster
+){
+	LfEntity *touched;
+	gfloat origin[3];
+	gfloat direction[3];
+	gfloat entity_distance;
+	gfloat wall;
+
+	g_return_val_if_fail(LF_IS_SPELL_CAST(self), NULL);
+	g_return_val_if_fail(LF_IS_ENTITY(caster), NULL);
+
+	if (!lf_casting_is_player(self->session, caster))
+		return NULL;
+	lf_casting_aim(self->session, caster, origin, direction);
+	entity_distance = 0.0f;
+	wall = G_MAXFLOAT;
+	touched = lf_casting_sweep(self->session, origin, direction, LF_CASTING_TOUCH_RADIUS,
+	                           LF_SPELL_CAST_TOUCH_RANGE, caster, &entity_distance, &wall);
+	return lf_casting_sweep_townsperson(self->session, origin, direction,
+	                                    touched != NULL ? entity_distance
+	                                                    : MIN(wall, LF_SPELL_CAST_TOUCH_RANGE),
+	                                    NULL);
 }
 
 /* ------------------------------------------------------------------ */

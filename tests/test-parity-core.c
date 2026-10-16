@@ -46,6 +46,15 @@ test_body_archives(void)
 	lf_player_body_set_archive(body, 504);
 	lf_player_body_set_character(body, LF_RACE_REDGUARD, LF_MOBILE_GENDER_FEMALE, 0);
 	g_assert_cmpint(lf_player_body_get_archive(body), ==, 504);
+
+	/* M7: a lycanthrope's beast form wins over both, -1 gives the
+	 * person back */
+	lf_player_body_set_beast_archive(body, 264);
+	g_assert_cmpint(lf_player_body_get_archive(body), ==, 264);
+	lf_player_body_set_character(body, LF_RACE_NORD, LF_MOBILE_GENDER_MALE, 1);
+	g_assert_cmpint(lf_player_body_get_archive(body), ==, 264);
+	lf_player_body_set_beast_archive(body, -1);
+	g_assert_cmpint(lf_player_body_get_archive(body), ==, 504);
 }
 
 static void

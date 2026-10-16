@@ -773,9 +773,11 @@ test_lycanthrope_rules(void)
 	random = lf_random_new(5);
 	g_assert_cmpint(lf_curses_roll_attack_sound(fx.manager, LF_MOBILE_GENDER_MALE, random), ==, -1);
 
-	/* the beast */
+	/* the beast, its claws out at once */
+	lf_player_set_weapon_ready(fx.player, FALSE);
 	g_assert_true(lf_curses_shapechange(fx.manager, TRUE));
 	g_assert_true(lf_curses_is_transformed(fx.manager));
+	g_assert_true(lf_player_is_weapon_ready(fx.player));
 	g_assert_cmpint(lf_curses_check_inventory(fx.manager), ==, LF_CURSE_REFUSAL_SHAPECHANGED);
 	g_assert_cmpint(lf_curses_check_talk(fx.manager), ==, LF_CURSE_REFUSAL_SHAPECHANGED);
 	g_assert_true(lf_curses_suppresses_crime(fx.manager));

@@ -1147,6 +1147,67 @@ on_court(
 		g_debug("windows: court: %s", error->message);
 }
 
+/*
+ * The guards' "do you surrender?" (DFU EnemyAttack, TEXT.RSC record 15)
+ * as a yes / no box; the answer goes to the crime system.  A dismissed
+ * box is a no, as closing DFU's box without Yes.
+ */
+#define SURRENDER_TEXT_RECORD (15u)
+
+static void
+surrender_answer_free(gpointer data)
+{
+	g_weak_ref_clear((GWeakRef *)data);
+	g_free(data);
+}
+
+static void
+on_surrender_answered(
+	gint     button,
+	gpointer user_data
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GError) error = NULL;
+	LfCrimeSystem *crime;
+
+	session = (LfSession *)g_weak_ref_get((GWeakRef *)user_data);
+	crime = session != NULL ? lf_session_get_crime(session) : NULL;
+	if (crime == NULL)
+		return;
+	if (!lf_crime_system_answer_surrender(crime, session, button == 0, &error) && error != NULL)
+		g_debug("windows: surrender: %s", error->message);
+}
+
+static void
+on_surrender_asked(
+	LfCrimeSystem *crime,
+	LfCrime        charge,
+	gpointer       user_data
+){
+	static const gchar *const buttons[] = { "Yes", "No", NULL };
+	static const gchar *const fallback[] = { "Do you surrender to the guards?", NULL };
+	g_autoptr(LfSession) session = NULL;
+	g_auto(GStrv) lines = NULL;
+	g_autoptr(GError) error = NULL;
+	LfUiWindows *w;
+	GWeakRef *ref;
+
+	(void)crime;
+	(void)charge;
+	w = lf_ui_windows_state_peek(LF_UI_MANAGER(user_data));
+	session = w != NULL ? lf_ui_windows_get_session(w) : NULL;
+	if (session == NULL)
+		return;
+	lines = lf_ui_daedra_window_record_lines(session, SURRENDER_TEXT_RECORD, NULL, &error);
+	if (lines == NULL)
+		g_debug("windows: surrender text: %s", error->message);
+	ref = g_new0(GWeakRef, 1);
+	g_weak_ref_init(ref, session);
+	lf_ui_message_box_show(LF_UI_MANAGER(user_data),
+	                       lines != NULL ? (const gchar *const *)lines : fallback, buttons,
+	                       on_surrender_answered, ref, surrender_answer_free);
+}
+
 /* a prompt's answer from the message box (-1: dismissed, unanswered) */
 typedef struct {
 	GWeakRef machine;
@@ -1521,9 +1582,13 @@ lf_ui_windows_install(
 	if (lf_session_get_npcs(session) != NULL)
 		g_signal_connect_object(lf_session_get_npcs(session), "npc-activated",
 		                        G_CALLBACK(on_npc_activated), ui, (GConnectFlags)0);
-	if (lf_session_get_crime(session) != NULL)
+	if (lf_session_get_crime(session) != NULL) {
 		g_signal_connect_object(lf_session_get_crime(session), "court",
 		                        G_CALLBACK(on_court), ui, (GConnectFlags)0);
+		/* M7 parity: the guards' surrender prompt */
+		g_signal_connect_object(lf_session_get_crime(session), "surrender-asked",
+		                        G_CALLBACK(on_surrender_asked), ui, (GConnectFlags)0);
+	}
 	if (lf_session_get_quest_world(session) != NULL) {
 		g_signal_connect_object(lf_session_get_quest_world(session), "show-message",
 		                        G_CALLBACK(on_quest_message), ui, (GConnectFlags)0);
@@ -1656,9 +1721,16 @@ lf_ui_windows_close(
 		} else if (kind == LF_UI_WINDOW_KIND_AUTOMAP) {
 			lf_ui_automap_window_close(ui);
 		} else if (kind == LF_UI_WINDOW_KIND_DAEDRA_SUMMONED) {
-			root = kind_root(w, kind);
-			if (root != NULL)
-				lf_ui_frame_hide(root);
+			/* the window itself closes (a waiting offer is refused):
+			 * hiding only its root left the model open, so its FLC
+			 * kept drawing over the world and the offer stayed open */
+			if (lf_ui_daedra_window_get_open(ui) != NULL) {
+				lf_ui_daedra_window_close(lf_ui_daedra_window_get_open(ui));
+			} else {
+				root = kind_root(w, kind);
+				if (root != NULL)
+					lf_ui_frame_hide(root);
+			}
 		} else {
 			lf_ui_exterior_automap_window_close(ui);
 		}
@@ -1753,6 +1825,15 @@ lf_ui_windows_handle_action(
 	    g_array_index(w->stack, LfUiWindowKind, w->stack->len - 1) == LF_UI_WINDOW_KIND_DEATH) {
 		if (strcmp(action, "pause") == 0 && w->death_ready)
 			lf_ui_death_screen_advance(w);
+		return TRUE;
+	}
+
+	/* the Daedra summoned window is modal like DFU's (its Y / N, clicks
+	 * and keys are its own): the game's keys do nothing while it shows,
+	 * Escape acts as its own Escape (a click once answered) */
+	if (lf_ui_daedra_window_get_open(ui) != NULL) {
+		if (strcmp(action, "pause") == 0)
+			lf_ui_daedra_window_key(lf_ui_daedra_window_get_open(ui), "Escape");
 		return TRUE;
 	}
 

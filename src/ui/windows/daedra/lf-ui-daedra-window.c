@@ -430,17 +430,19 @@ lf_ui_daedra_window_click(LfUiDaedraWindow *self)
 	return TRUE;
 }
 
-gboolean
-lf_ui_daedra_window_answer(
+/*
+ * answer_now:
+ * HandleAnswer without the waiting check (the forced close answers an
+ * offer whose last chunk was not reached yet): the summoning runs the
+ * answer, the answer's lines replace the offer's.
+ */
+static void
+answer_now(
 	LfUiDaedraWindow *self,
 	gboolean          accept
 ){
 	LfDaedraSummoning *summoning;
 
-	g_return_val_if_fail(LF_IS_UI_DAEDRA_WINDOW(self), FALSE);
-
-	if (!lf_ui_daedra_window_is_waiting(self))
-		return FALSE;
 	self->phase = PHASE_ANSWER;
 	self->lines = accept ? self->accept : self->refuse;
 	self->chunk = 0;
@@ -450,6 +452,39 @@ lf_ui_daedra_window_answer(
 	}
 	sync_frames(self);
 	g_signal_emit(self, signals[SIGNAL_ANSWERED], 0, accept);
+}
+
+gboolean
+lf_ui_daedra_window_answer(
+	LfUiDaedraWindow *self,
+	gboolean          accept
+){
+	g_return_val_if_fail(LF_IS_UI_DAEDRA_WINDOW(self), FALSE);
+
+	if (!lf_ui_daedra_window_is_waiting(self))
+		return FALSE;
+	answer_now(self, accept);
+	return TRUE;
+}
+
+/*
+ * lf_ui_daedra_window_close:
+ * The forced close: a waiting offer is answered N (the summoning's
+ * refusal runs, so the offer never stays pending behind a window that
+ * is gone), then the window closes like after its last click.
+ */
+gboolean
+lf_ui_daedra_window_close(LfUiDaedraWindow *self)
+{
+	g_return_val_if_fail(LF_IS_UI_DAEDRA_WINDOW(self), FALSE);
+
+	if (self->phase == PHASE_CLOSED)
+		return FALSE;
+	g_object_ref(self);
+	if (self->phase == PHASE_OFFER)
+		answer_now(self, FALSE);
+	close_window(self);
+	g_object_unref(self);
 	return TRUE;
 }
 

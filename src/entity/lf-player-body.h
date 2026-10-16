@@ -99,6 +99,23 @@ lf_player_body_set_archive(
 );
 
 /**
+ * lf_player_body_set_beast_archive:
+ * @self: an #LfPlayerBody
+ * @archive: the beast's TEXTURE archive (an enemy's move records 0 .. 4,
+ *   e.g. the werewolf's 264, the wereboar's 269), or -1 for none
+ *
+ * A lycanthrope in beast form looks like the beast: while @archive is
+ * set it is drawn instead of the people archive (and of a forced one);
+ * -1 shows the person again.  lf_player_body_get_archive() reports the
+ * archive drawn.
+ */
+void
+lf_player_body_set_beast_archive(
+	LfPlayerBody *self,
+	gint          archive
+);
+
+/**
  * lf_player_body_get_archive:
  * @self: an #LfPlayerBody
  *

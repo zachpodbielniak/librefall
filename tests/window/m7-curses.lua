@@ -1,0 +1,145 @@
+-- m7-curses.lua - the werewolf's form and the Daedra summoned window in
+-- the game window (M7 acceptance)
+--
+-- Copyright (C) 2026 Zach Podbielniak
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+--
+-- Run by `make test-window` (see tests/window/README.org).  Outside
+-- Privateer's Hold the quick-start character becomes a werewolf and
+-- changes into the beast: in first person the claws (WEAPON11.CIF) are
+-- out at once, in third person the body is the werewolf's sprite (enemy
+-- archive 264, LfPlayerBody's beast archive); changed back, the body is
+-- the person again.  Then the Glenmoril Witches call Hircine: his FLC
+-- and offer fill the screen, the character sheet's key (F7) does
+-- nothing while the window waits for Y or N, and lf.ui.close() closes
+-- the window itself (the offer is refused): the FLC is gone from the
+-- next shot.  The windows hold the simulation, so the script advances
+-- from draw-hud.
+
+local SHOT_LIMIT = 600
+
+-- closes the quest message boxes the quick start's quests open
+local function dismiss_messages()
+	local guard = 0
+	while lf.ui.is_open("message-box") and guard < 16 do
+		lf.ui.close("message-box")
+		guard = guard + 1
+	end
+end
+
+local steps = {
+	{ name = "00-outside", wait = 120,
+	  act = function()
+		dismiss_messages()
+		lf.world.exit()
+	  end },
+	{ name = "01-werewolf-first-person", wait = 30,
+	  act = function()
+		dismiss_messages()
+		lf.test.assert(lf.special.make_cursed("werewolf"), "the werewolf's curse")
+		lf.test.assert(lf.special.shapechange(true), "into the beast")
+		lf.set_camera_mode("first-person")
+	  end,
+	  check = function()
+		lf.test.assert(lf.special.transformed(), "01: the beast")
+		lf.test.assert(lf.player.weapon_ready(), "01: the claws are out")
+	  end },
+	{ name = "02-werewolf-third-person", wait = 60,
+	  act = function()
+		lf.set_camera_mode("third-person")
+		lf.player.move(1, 0)
+	  end,
+	  check = function()
+		lf.player.stop()
+		lf.test.assert(lf.special.transformed(), "02: still the beast")
+	  end },
+	{ name = "03-person-third-person", wait = 30,
+	  act = function()
+		lf.test.assert(lf.special.shapechange(true), "back to the person")
+	  end,
+	  check = function()
+		lf.test.assert(not lf.special.transformed(), "03: the person again")
+		lf.set_camera_mode("first-person")
+	  end },
+	{ name = "04-hircine", wait = 30,
+	  act = function()
+		dismiss_messages()
+		local result = "failed"
+		local tries = 0
+		while string.find(result, "^offered") == nil and tries < 20 do
+			-- each try is paid (200000 gold at reputation 0)
+			if lf.items.gold() < 200000 then
+				lf.test.give_gold(200000)
+			end
+			result = lf.special.summon(419, 8, 22, 0)
+			tries = tries + 1
+		end
+		lf.log("summon", result, "after", tries)
+		lf.test.assert(string.find(result, "^offered") ~= nil, "Hircine offers his quest")
+	  end,
+	  check = function()
+		lf.test.assert(lf.ui.is_open("daedra-summoned"), "04: the Daedra summoned window")
+	  end },
+	{ name = "05-hircine-after-f7", wait = 30,
+	  act = function()
+		lf.test.press_key("F7")
+	  end,
+	  check = function()
+		lf.test.assert(lf.ui.is_open("daedra-summoned"), "05: F7 leaves the offer open")
+		lf.test.assert(not lf.ui.is_open("character-sheet"), "05: no character sheet over it")
+	  end },
+	{ name = "06-hircine-closed", wait = 30,
+	  act = function()
+		lf.test.assert(lf.ui.close("daedra-summoned"), "the window closes")
+	  end,
+	  check = function()
+		lf.test.assert(not lf.ui.is_open("daedra-summoned"), "06: closed")
+		lf.test.assert(not lf.ui.any_open(), "06: no window open")
+	  end },
+}
+
+local index = 1
+local phase = "act"
+local frames = 0
+
+function frame(event)
+	local step = steps[index]
+	if step == nil then
+		return
+	end
+	frames = frames + 1
+	if phase == "act" then
+		lf.log("step", step.name)
+		if step.act then
+			step.act()
+		end
+		phase = "wait"
+		frames = 0
+	elseif phase == "wait" then
+		-- the quick start's quests keep opening boxes: none may cover a
+		-- shot (the Daedra window is no message box)
+		if lf.ui.is_open("message-box") then
+			dismiss_messages()
+			frames = 0
+		elseif frames >= step.wait then
+			lf.test.screenshot(step.name .. ".png")
+			phase = "shot"
+			frames = 0
+		end
+	elseif phase == "shot" then
+		if lf.test.screenshot_done() then
+			if step.check then
+				step.check()
+			end
+			index = index + 1
+			phase = "act"
+			if index > #steps then
+				lf.test.quit(0)
+			end
+		else
+			lf.test.assert(frames < SHOT_LIMIT, step.name .. ": the screenshot is written")
+		end
+	end
+end
+
+lf.on("draw-hud", "frame")

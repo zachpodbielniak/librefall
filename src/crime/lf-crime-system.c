@@ -27,8 +27,11 @@
  * Differences from DFU (docs/crime/crime.org): the reputation loss is
  * taken when a witnessed crime is committed (once per pursuit, a worse
  * crime adds the difference) instead of at the first guard's hit; a
- * guard reaching the player applies the forced surrender rule at once
- * (no "surrender?" prompt yet); breaking into a building is a crime when
+ * guard reaching the player asks "do you surrender?" (EnemyAttack's
+ * TEXT.RSC 15 prompt at the first guard's hit) when a presenter (the
+ * windowed game) listens, else applies the forced surrender rule at
+ * once; after a refusal the rule decides at the guard's fatal hit (M7
+ * parity); breaking into a building is a crime when
  * a person sees the pick (DFU never punishes exterior lock picks) or
  * finds the player inside afterwards (trespassing); theft from house
  * furniture is rolled per item taken instead of per window close.
@@ -85,6 +88,9 @@ struct _LfCrimeSystem {
 	gboolean    arrested;
 	gint        half_lost;         /* given back after the sentence */
 	gboolean    surrender_rolled;  /* the guards decided to fight on */
+	gboolean    surrender_asked;   /* "do you surrender?" was put (DFU
+	                                * HaveShownSurrenderToGuardsDialogue) */
+	gboolean    arrest_pending;    /* a fatal hit became a surrender */
 
 	/* the regions */
 	gint        legal[LF_REGION_COUNT];
@@ -123,6 +129,7 @@ G_DEFINE_FINAL_TYPE(LfCrimeSystem, lf_crime_system, G_TYPE_OBJECT)
 
 enum {
 	SIGNAL_COURT,
+	SIGNAL_SURRENDER_ASKED,
 	N_SIGNALS
 };
 
@@ -197,6 +204,8 @@ lf_crime_system_class_init(LfCrimeSystemClass *klass)
 	/* documented in lf-crime-system.h */
 	signals[SIGNAL_COURT] = g_signal_new("court", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, LF_TYPE_CRIME);
+	signals[SIGNAL_SURRENDER_ASKED] = g_signal_new("surrender-asked", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, LF_TYPE_CRIME);
 }
 
 /* the pursuit ends: nothing pursued, no arrest */
@@ -210,6 +219,8 @@ clear_pursuit(LfCrimeSystem *self)
 	self->loss_applied = 0;
 	self->arrested = FALSE;
 	self->surrender_rolled = FALSE;
+	self->surrender_asked = FALSE;
+	self->arrest_pending = FALSE;
 }
 
 static void
@@ -703,6 +714,8 @@ lf_crime_system_commit(
 	if (self->crime == LF_CRIME_NONE || self->region != region || self->arrested) {
 		self->loss_applied = 0;
 		self->surrender_rolled = FALSE;
+		self->surrender_asked = FALSE;
+		self->arrest_pending = FALSE;
 		self->arrested = FALSE;
 	}
 	self->loss_applied += delta;
@@ -885,40 +898,113 @@ follow_pursuit(
 }
 
 /*
+ * forced_surrender:
+ * SurrenderToCityGuards(false): a legal reputation above 0 always
+ * goes to court, below -20 never (the guards fight on), else on a coin
+ * flip.
+ */
+static gboolean
+forced_surrender(
+	LfCrimeSystem *self,
+	LfSession     *session
+){
+	LfRandom *random;
+	gint legal;
+
+	legal = lf_crime_system_get_legal_reputation(self, self->region);
+	if (legal > 0)
+		return TRUE;
+	if (legal < -20)
+		return FALSE;
+	random = lf_session_get_random(session);
+	return random == NULL || lf_random_range(random, 0, 2) != 0;
+}
+
+/* the pending arrest (a fatal hit or a "yes") goes to court */
+static void
+arrest_now(
+	LfCrimeSystem *self,
+	LfSession     *session
+){
+	g_autoptr(GError) error = NULL;
+
+	self->arrest_pending = FALSE;
+	if (!lf_crime_system_arrest(self, session, &error) && error != NULL)
+		g_debug("crime: arrest: %s", error->message);
+}
+
+/*
  * guards_reach:
- * A guard next to the player: SurrenderToCityGuards(false), rolled
- * once per pursuit.
+ * A guard next to the player.  With a presenter connected to
+ * #LfCrimeSystem::surrender-asked (the windowed game's yes / no box)
+ * the first reach of a pursuit asks; the answer comes through
+ * lf_crime_system_answer_surrender(), a refusal leaves the decision to
+ * the guards' fatal hit (on_damage()).  Without one the forced rule is
+ * rolled at once, once per pursuit.
  */
 static void
 guards_reach(
 	LfCrimeSystem *self,
 	LfSession     *session
 ){
-	g_autoptr(GError) error = NULL;
-	LfRandom *random;
-	gboolean take;
-	gint legal;
-
-	if (self->crime == LF_CRIME_NONE || self->arrested || self->surrender_rolled)
+	if (self->crime == LF_CRIME_NONE || self->arrested)
+		return;
+	if (self->arrest_pending) {
+		arrest_now(self, session);
+		return;
+	}
+	if (self->surrender_rolled || self->surrender_asked)
 		return;
 	if (guard_within(session, (gfloat)lf_crime_table_double("guards/arrest-distance", 2.5)) == NULL)
 		return;
-	legal = lf_crime_system_get_legal_reputation(self, self->region);
-	if (legal > 0)
-		take = TRUE;
-	else if (legal < -20)
-		take = FALSE;
-	else {
-		random = lf_session_get_random(session);
-		take = random == NULL || lf_random_range(random, 0, 2) != 0;
+	if (g_signal_has_handler_pending(self, signals[SIGNAL_SURRENDER_ASKED], 0, FALSE)) {
+		self->surrender_asked = TRUE;
+		g_signal_emit(self, signals[SIGNAL_SURRENDER_ASKED], 0, self->crime);
+		return;
 	}
-	if (!take) {
+	if (!forced_surrender(self, session)) {
 		self->surrender_rolled = TRUE;
 		g_debug("crime: the guards fight on");
 		return;
 	}
-	if (!lf_crime_system_arrest(self, session, &error) && error != NULL)
-		g_debug("crime: arrest: %s", error->message);
+	arrest_now(self, session);
+}
+
+/*
+ * lf_crime_system_answer_surrender:
+ * SurrenderToGuardsDialogue_OnButtonClick: yes is
+ * SurrenderToCityGuards(true) (always the court), no lets the guards
+ * fight on.
+ */
+gboolean
+lf_crime_system_answer_surrender(
+	LfCrimeSystem  *self,
+	LfSession      *session,
+	gboolean        surrender,
+	GError        **error
+){
+	g_return_val_if_fail(LF_IS_CRIME_SYSTEM(self), FALSE);
+	g_return_val_if_fail(LF_IS_SESSION(session), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	if (self->crime == LF_CRIME_NONE || self->arrested) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "crime: nobody asks for a surrender");
+		return FALSE;
+	}
+	self->surrender_asked = TRUE;
+	if (!surrender) {
+		g_debug("crime: the player refuses to surrender");
+		return FALSE;
+	}
+	return lf_crime_system_arrest(self, session, error);
+}
+
+gboolean
+lf_crime_system_is_surrender_asked(LfCrimeSystem *self)
+{
+	g_return_val_if_fail(LF_IS_CRIME_SYSTEM(self), FALSE);
+
+	return self->surrender_asked;
 }
 
 /*
@@ -1165,6 +1251,48 @@ lf_crime_system_attempt_theft(
 
 /* --- hook handlers --- */
 
+/*
+ * guard_fatal_hit:
+ * EnemyAttack.ApplyDamageToPlayer after a refused surrender: a guard's
+ * hit the player would not survive is SurrenderToCityGuards(false);
+ * when the guards take the player the hit leaves 1 health and the
+ * arrest follows on the next update (not inside the hit).  TRUE when
+ * the event was the player's.
+ */
+static gboolean
+guard_fatal_hit(
+	LfCrimeSystem *self,
+	LfHookEvent   *event
+){
+	LfEntityManager *entities;
+	LfEntity *attacker;
+	LfEntity *player;
+	GObject *subject;
+	gint64 amount;
+
+	player = session_player(self->session);
+	subject = lf_hook_event_get_subject(event);
+	if (player == NULL || subject != G_OBJECT(player))
+		return FALSE;
+	amount = lf_hook_event_get_int(event, "amount", 0);
+	if (!self->surrender_asked || self->crime == LF_CRIME_NONE || self->arrested ||
+	    self->arrest_pending || amount < (gint64)lf_entity_get_health(player))
+		return TRUE;
+	entities = lf_session_get_entities(self->session);
+	attacker = entities != NULL
+	           ? lf_entity_manager_find(entities,
+	                                    (guint64)lf_hook_event_get_int(event, "attacker-load-id", -1))
+	           : NULL;
+	if (attacker == NULL || lf_entity_get_team(attacker) != LF_MOBILE_TEAM_CITY_WATCH)
+		return TRUE;
+	if (!forced_surrender(self, self->session))
+		return TRUE;
+	lf_hook_event_set_int(event, "amount", MAX(lf_entity_get_health(player) - 1, 0));
+	self->arrest_pending = TRUE;
+	g_debug("crime: the guards take the beaten player");
+	return TRUE;
+}
+
 /* HandleAttackFromSource for guards: the player hurting the city watch */
 static gboolean
 on_damage(
@@ -1176,6 +1304,8 @@ on_damage(
 
 	self = LF_CRIME_SYSTEM(user_data);
 	if (self->session == NULL)
+		return FALSE;
+	if (guard_fatal_hit(self, event))
 		return FALSE;
 	if (lf_hook_event_get_int(event, "attacker-load-id", 0) != (gint64)LF_ENTITY_PLAYER_LOAD_ID ||
 	    lf_hook_event_get_int(event, "amount", 0) <= 0)
@@ -1709,6 +1839,8 @@ lf_crime_system_save_state(LfCrimeSystem *self)
 	g_variant_builder_add(&builder, "{sv}", "in-town", g_variant_new_boolean(self->pursuit_in_town));
 	g_variant_builder_add(&builder, "{sv}", "loss", g_variant_new_int32(self->loss_applied));
 	g_variant_builder_add(&builder, "{sv}", "arrested", g_variant_new_boolean(self->arrested));
+	g_variant_builder_add(&builder, "{sv}", "surrender-asked",
+	                      g_variant_new_boolean(self->surrender_asked));
 	g_variant_builder_add(&builder, "{sv}", "lockpicks", g_variant_builder_end(&picks));
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }
@@ -1743,6 +1875,7 @@ lf_crime_system_restore_state(
 	g_autoptr(GVariant) in_town = NULL;
 	g_autoptr(GVariant) loss = NULL;
 	g_autoptr(GVariant) arrested = NULL;
+	g_autoptr(GVariant) asked = NULL;
 	g_autoptr(GVariant) picks = NULL;
 	GVariantIter iter;
 	const gchar *problem;
@@ -1776,6 +1909,7 @@ lf_crime_system_restore_state(
 	in_town = lookup_typed(state, "in-town", G_VARIANT_TYPE_BOOLEAN);
 	loss = lookup_typed(state, "loss", G_VARIANT_TYPE_INT32);
 	arrested = lookup_typed(state, "arrested", G_VARIANT_TYPE_BOOLEAN);
+	asked = lookup_typed(state, "surrender-asked", G_VARIANT_TYPE_BOOLEAN);
 	picks = lookup_typed(state, "lockpicks", G_VARIANT_TYPE("a(iii)"));
 	if (crime == NULL || legal == NULL || banished == NULL) {
 		problem = "\"crime\", \"legal\" or \"banished\" is missing or of the wrong type";
@@ -1825,6 +1959,8 @@ lf_crime_system_restore_state(
 	self->arrested = arrested != NULL && g_variant_get_boolean(arrested) && self->crime != LF_CRIME_NONE;
 	if (self->arrested)
 		self->half_lost = lf_crime_get_reputation_loss(self->crime) / 2;
+	/* optional (older saves): the prompt was not shown */
+	self->surrender_asked = asked != NULL && g_variant_get_boolean(asked);
 	if (self->crime == LF_CRIME_NONE)
 		clear_pursuit(self);
 	if (picks != NULL) {

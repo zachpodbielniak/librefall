@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall crime m6
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.2.0
 
 * Overview
 
@@ -35,8 +35,8 @@ The private header =src/crime/lf-crime-private.h= joins them: the activation onl
 | =attempted-breaking-and-entering= | 1 | 10 | a seen failed lock pick on a building |
 | =trespassing= | 2 | 5 | being found inside a building one broke into |
 | =breaking-and-entering= | 3 | 10 | a seen successful lock pick on a building |
-| =assault= | 4 | 8 | hurting a person or a guard, killing a guard person |
-| =murder= | 5 | 20 | killing a person or a city watch enemy |
+| =assault= | 4 | 8 | hurting a person or a guard (a weapon, or a harmful spell of the player's), killing a guard person |
+| =murder= | 5 | 20 | killing a person (a weapon or a health damaging spell) or a city watch enemy |
 | =tax-evasion= | 6 | 10 | quests |
 | =criminal-conspiracy= | 7 | 2 | a low reputation or a banishment seen in town |
 | =vagrancy= | 8 | 1 | camping in a town's area |
@@ -68,7 +68,8 @@ Difference from DFU: DFU takes the reputation when the first guard hits the play
 =lf_crime_system_update()= runs every tick:
 
 - Leaving the pursuit's map pixel (walking away, fast travel) ends the pursuit, and so does stepping out of the town's area outside when the crime was committed in it (DFU =PlayerGPS_OnExitLocationRect= and =OnPostFastTravel=).  The reputation stays lost.
-- A living city watch entity (team =city-watch=, enemy 146) within 2.5 metres of the player decides once per pursuit as DFU's =SurrenderToCityGuards(false)=: a legal reputation above 0 is always taken, below -20 never (the guards fight on), otherwise a coin flip from the session's random stream.  Taken means =lf_crime_system_arrest()=.  Difference from DFU: DFU first asks "do you surrender?" when a guard hits, and only rolls the forced surrender when a hit would kill the player; librefall has no surrender prompt yet, so the roll happens when a guard arrives (a voluntary surrender is =lf.crime.arrest()= or =lf_crime_system_arrest()=).
+- A living city watch entity (team =city-watch=, enemy 146) within 2.5 metres of the player asks "do you surrender?" once per pursuit (M7 acceptance; DFU =EnemyAttack.ApplyDamageToPlayer=, TEXT.RSC record 15) when a presenter listens to =LfCrimeSystem::surrender-asked=: the windowed game shows a yes / no message box (=lf-ui-windows.c=; a dismissed box is a no).  The answer is =lf_crime_system_answer_surrender()=: yes is =SurrenderToCityGuards(true)=, always the court; after a no the guards fight on, and a city watch's hit the player would not survive (the =damage= hook, =guard_fatal_hit()=) rolls the forced rule =SurrenderToCityGuards(false)=: a legal reputation above 0 is always taken, below -20 never, otherwise a coin flip from the session's random stream.  Taken, the hit leaves 1 health and the arrest follows on the next update (=lf_crime_system_arrest()=); not taken, the hit lands.  Without a presenter (headless runs, the library alone) the forced rule is rolled once when the guard arrives, as before.  Difference from DFU: DFU asks at the first guard's hit, librefall when the first guard reaches the player (the guards' arrival is librefall's arrest trigger); the flag is saved like DFU's =HaveShownSurrenderToGuardsDialogue= and resets with the pursuit.
+- The player's spells at walking townsfolk (M7 acceptance; DFU =EntityEffect.PlayerAggro= -> =HandleAttackFromSource= for a =CivilianNPC=): a touch, a bolt (stopped by the first walking person in its way) or a burst (everyone within its radius) of the player whose effects attack (=Damage-*=, =ContinuousDamage-*=, =Transfer-*=, =Drain-*=, =Paralyze=, =Silence=; =lf_casting_bundle_harm()=) is =lf_crime_system_person_attacked()=: health damage kills a townsperson (murder; a guard person survives it, assault), the others are assault.  Healing and other kind spells are no crime; static people are not hit, as by weapons.
 - Once per game minute in a town, a region reputation below -10 (5%) or a banishment from the region (10%) is a criminal conspiracy when a person sees the player (DFU =PlayerEntity.Update=, =SpawnCityGuards(false)=).  The rolls happen only in those cases, so a law-abiding game never moves the random stream.  A clock jump of more than an hour (rest, travel, prison) is skipped, as DFU's =PreventEnemySpawns=.
 - A person standing in a building the player broke into who sees the player commits trespassing once.
 
@@ -114,7 +115,7 @@ Resting inside a town's buildings (rented rooms, guild halls, owned houses) is t
 
 * Saves
 
-Section ="crime"=, =LF_CRIME_SYSTEM_STATE_VERSION= 1: ="crime"= (i), ="legal"= (=ai=, 62 values), ="banished"= (=ai=, region indices), ="region"= (i), ="pursuit"= (=(ii)=, when known), ="in-town"= (b), ="loss"= (i), ="arrested"= (b), ="lockpicks"= (=a(iii)=: map id, packed building key, the Lockpicking level that failed).  Restoring validates everything first (unknown crime, the wrong number of regions, a banishment of no region, a wrong version or type: =LF_ERROR_INVALID_DATA= and a reset law).  A new game resets the law (the session's =new-game= handler).
+Section ="crime"=, =LF_CRIME_SYSTEM_STATE_VERSION= 1: ="crime"= (i), ="legal"= (=ai=, 62 values), ="banished"= (=ai=, region indices), ="region"= (i), ="pursuit"= (=(ii)=, when known), ="in-town"= (b), ="loss"= (i), ="arrested"= (b), ="surrender-asked"= (b, optional: older saves had no prompt), ="lockpicks"= (=a(iii)=: map id, packed building key, the Lockpicking level that failed).  Restoring validates everything first (unknown crime, the wrong number of regions, a banishment of no region, a wrong version or type: =LF_ERROR_INVALID_DATA= and a reset law).  A new game resets the law (the session's =new-game= handler).
 
 * Script API (=lf.crime=)
 
@@ -135,4 +136,4 @@ Section ="crime"=, =LF_CRIME_SYSTEM_STATE_VERSION= 1: ="crime"= (i), ="legal"= (
 
 * Tests
 
-=tests/test-crime.c= (hermetic, the session fixture's town and dungeon; the watch walking up to an arrest is =/npcs/session/watch= of =tests/test-npcs.c=, whose town has a walkable grid): the formulas, committing (hook order and fields, the loss per pursuit, unseen crimes, loan defaults, limits), the pursuit, arrests, the guards (arrest or fight, assault and murder of guards), people, the court ([[file:court.org][court.org]]), pickpocketing, theft, vagrancy, building doors (skipped until the building directory locks doors), interior doors, saves and =lf.crime= headless.  =tests/arena2/test-arena2-data.c= (=make test-arena2=) checks the crime names against the user's TEXT.RSC court records and the city watch against the user's MONSTER.BSA-backed enemy catalogue.
+=tests/test-crime.c= (hermetic, the session fixture's town and dungeon; the watch walking up to an arrest is =/npcs/session/watch= of =tests/test-npcs.c=, whose town has a walkable grid): the formulas, committing (hook order and fields, the loss per pursuit, unseen crimes, loan defaults, limits), the pursuit, arrests, the guards (arrest or fight, assault and murder of guards), the surrender prompt (=/crime/surrender=: asked once, yes and no, the fatal hit, the saved flag, the windows' box), people, the court ([[file:court.org][court.org]]), pickpocketing, theft, vagrancy, building doors (skipped until the building directory locks doors), interior doors, saves and =lf.crime= headless.  =tests/arena2/test-arena2-data.c= (=make test-arena2=) checks the crime names against the user's TEXT.RSC court records and the city watch against the user's MONSTER.BSA-backed enemy catalogue.

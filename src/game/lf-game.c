@@ -312,9 +312,11 @@ present_m3(
 	player = lf_session_get_player(game->session);
 
 	if (game->weapon_view != NULL && lf_session_get_melee(game->session) != NULL) {
+		/* M7: the Daedra's FLC covers the screen, the hands too */
 		lf_weapon_view_set_visible(game->weapon_view,
 			lf_camera_rig_get_mode(game->rig) == LF_CAMERA_MODE_FIRST_PERSON &&
-			!lf_session_is_player_dead(game->session));
+			!lf_session_is_player_dead(game->session) &&
+			!(game->ui != NULL && lf_ui_daedra_window_get_open(game->ui) != NULL));
 		lf_weapon_view_update(game->weapon_view, lf_session_get_melee(game->session),
 		                      (gfloat)delta,
 		                      lf_player_motor_get_state(lf_session_get_player_motor(game->session)) !=

@@ -568,7 +568,8 @@ lf_effect_manager_cast_ready_spell(
 	/* --- a player's touch spell needs someone in reach --- */
 	caster = self->session != NULL ? lf_session_get_spell_cast(self->session) : NULL;
 	if (lf_effect_manager_is_player(self) && settings->target == LF_EFFECT_TARGET_TOUCH &&
-	    caster != NULL && lf_spell_cast_find_touch_target(caster, self->entity) == NULL) {
+	    caster != NULL && lf_spell_cast_find_touch_target(caster, self->entity) == NULL &&
+	    lf_spell_cast_find_touch_townsperson(caster, self->entity) == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no target in reach");
 		return FALSE;
 	}

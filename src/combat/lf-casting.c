@@ -15,8 +15,10 @@
  * AlignLeftHand, AlignRightHand), WeaponBasics.GetMagicAnimFilename,
  * DaggerfallMissile.cs (GetMissileTextureArchive, GetAimPosition,
  * GetAimDirection, DoAreaOfEffect, GetEntityTargetInTouchRange) and the
- * values of Prefabs/Missiles/(element)Missile.prefab.  See docs/licenses.org and
- * docs/combat/spells.org.
+ * values of Prefabs/Missiles/(element)Missile.prefab; M7 acceptance:
+ * EntityEffect.PlayerAggro and DaggerfallEntityBehaviour.
+ * HandleAttackFromSource for the player's spells at townsfolk.  See
+ * docs/licenses.org and docs/combat/spells.org.
  */
 
 #include "librefall.h"
@@ -25,6 +27,7 @@
 #include "physics/lf-physics-private.h"
 
 #include <math.h>
+#include <string.h>
 
 /* below this a direction component counts as zero */
 #define EPSILON (1e-6f)
@@ -555,4 +558,161 @@ lf_casting_sweep(
 	if (best != NULL && out_distance != NULL)
 		*out_distance = best_distance;
 	return best;
+}
+
+/* ------------------------------------------------------------------ */
+/* townsfolk                                                            */
+
+/*
+ * lf_casting_bundle_harm:
+ * DFU's effects that call PlayerAggro() or DamageHealthFromSource()
+ * and friends on their host (Damage-*, ContinuousDamage-*, Transfer-*,
+ * Drain-*, Paralyze, Silence); health damage is lethal to a
+ * townsperson.
+ */
+LfCastingHarm
+lf_casting_bundle_harm(LfEffectBundle *bundle)
+{
+	LfEffectBundleSettings *settings;
+	LfCastingHarm harm;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_EFFECT_BUNDLE(bundle), LF_CASTING_HARM_NONE);
+
+	settings = lf_effect_bundle_get_settings(bundle);
+	harm = LF_CASTING_HARM_NONE;
+	for (i = 0; settings != NULL && i < lf_effect_bundle_settings_get_effect_count(settings); i++) {
+		const LfEffectEntry *entry;
+		const gchar *key;
+
+		entry = lf_effect_bundle_settings_get_effect(settings, i);
+		key = entry != NULL ? entry->key : NULL;
+		if (key == NULL)
+			continue;
+		if (strcmp(key, "Damage-Health") == 0 || strcmp(key, "ContinuousDamage-Health") == 0 ||
+		    strcmp(key, "Transfer-Health") == 0)
+			return LF_CASTING_HARM_LETHAL;
+		if (g_str_has_prefix(key, "Damage-") || g_str_has_prefix(key, "ContinuousDamage-") ||
+		    g_str_has_prefix(key, "Transfer-") || g_str_has_prefix(key, "Drain-") ||
+		    strcmp(key, "Paralyze") == 0 || strcmp(key, "Silence") == 0)
+			harm = LF_CASTING_HARM_ASSAULT;
+	}
+	return harm;
+}
+
+/* a walking person still standing */
+static gboolean
+hittable(LfNpc *npc)
+{
+	return npc != NULL && !lf_npc_is_dead(npc) && lf_npc_get_kind(npc) != LF_NPC_KIND_STATIC;
+}
+
+LfNpc *
+lf_casting_sweep_townsperson(
+	LfSession    *session,
+	const gfloat *origin,
+	const gfloat *direction,
+	gfloat        max_distance,
+	gfloat       *out_distance
+){
+	LfNpcManager *npcs;
+	LfNpc *npc;
+	gfloat distance;
+
+	g_return_val_if_fail(origin != NULL && direction != NULL, NULL);
+
+	npcs = session != NULL ? lf_session_get_npcs(session) : NULL;
+	if (npcs == NULL || max_distance <= 0.0f)
+		return NULL;
+	distance = 0.0f;
+	npc = lf_npc_manager_pick(npcs, origin, direction, max_distance, &distance);
+	if (!hittable(npc))
+		return NULL;
+	if (out_distance != NULL)
+		*out_distance = distance;
+	return npc;
+}
+
+gboolean
+lf_casting_hit_townsperson(
+	LfSession      *session,
+	LfEffectBundle *bundle,
+	LfEntity       *caster,
+	LfNpc          *npc
+){
+	g_autoptr(LfNpc) hold = NULL;
+	LfCastingHarm harm;
+	LfCrimeSystem *crime;
+	gboolean killed;
+
+	g_return_val_if_fail(LF_IS_EFFECT_BUNDLE(bundle), FALSE);
+	g_return_val_if_fail(npc == NULL || LF_IS_NPC(npc), FALSE);
+
+	/* --- only the player's harmful spells (DFU PlayerAggro) --- */
+	if (session == NULL || !hittable(npc) || caster == NULL ||
+	    !lf_casting_is_player(session, caster))
+		return FALSE;
+	harm = lf_casting_bundle_harm(bundle);
+	if (harm == LF_CASTING_HARM_NONE)
+		return FALSE;
+
+	/* --- the person falls to health damage; the crime --- */
+	hold = (LfNpc *)g_object_ref(npc);
+	killed = harm == LF_CASTING_HARM_LETHAL && lf_npc_get_kind(npc) != LF_NPC_KIND_GUARD;
+	if (killed)
+		lf_npc_kill(npc);
+	crime = lf_session_get_crime(session);
+	if (crime != NULL)
+		lf_crime_system_person_attacked(crime, session, npc, killed);
+	return TRUE;
+}
+
+guint
+lf_casting_hit_townsfolk_around(
+	LfSession      *session,
+	LfEffectBundle *bundle,
+	LfEntity       *caster,
+	const gfloat   *centre,
+	gfloat          radius
+){
+	g_autoptr(GPtrArray) reached = NULL;
+	LfNpcManager *npcs;
+	guint count;
+	guint hit;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_EFFECT_BUNDLE(bundle), 0);
+	g_return_val_if_fail(centre != NULL, 0);
+
+	npcs = session != NULL ? lf_session_get_npcs(session) : NULL;
+	if (npcs == NULL || caster == NULL || !lf_casting_is_player(session, caster) ||
+	    lf_casting_bundle_harm(bundle) == LF_CASTING_HARM_NONE)
+		return 0;
+
+	/* --- collect first: a killed person may leave the manager --- */
+	reached = g_ptr_array_new_with_free_func(g_object_unref);
+	count = lf_npc_manager_get_count(npcs);
+	for (i = 0; i < count; i++) {
+		LfNpc *npc;
+		gfloat at[3];
+		gfloat dx;
+		gfloat dy;
+		gfloat dz;
+
+		npc = lf_npc_manager_get_npc(npcs, i);
+		if (!hittable(npc))
+			continue;
+		lf_npc_get_position(npc, at);
+		/* the person's middle, a metre above the feet */
+		dx = at[0] - centre[0];
+		dy = at[1] + 1.0f - centre[1];
+		dz = at[2] - centre[2];
+		if (sqrtf(dx * dx + dy * dy + dz * dz) <= radius)
+			g_ptr_array_add(reached, g_object_ref(npc));
+	}
+	hit = 0;
+	for (i = 0; i < reached->len; i++)
+		if (lf_casting_hit_townsperson(session, bundle, caster, LF_NPC(g_ptr_array_index(reached, i))))
+			hit++;
+	return hit;
 }
