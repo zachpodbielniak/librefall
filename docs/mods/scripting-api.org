@@ -415,6 +415,7 @@ Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/
 | =max_population()= | the most townsfolk the town allows |
 | =spawn_guards([count])= | city watch near the player (0 or no count: 2 .. 5); raises outside towns |
 | =refresh()= | places the people of the space again |
+| =face(load_id)= | =true=; the player looks at the person, level |
 
 *** lf.talk (U6.4)
 

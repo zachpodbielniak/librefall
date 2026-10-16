@@ -25,6 +25,8 @@
  *   spawn_guards([count]) -> int     city watch near the player (0 or no
  *                                    count: 2 .. 5); errors outside towns
  *   refresh()                        places the people of the space again
+ *   face(load_id) -> true            turns the player to look at a person
+ *                                    (level: yaw only, pitch 0)
  */
 
 #include "librefall.h"
@@ -300,6 +302,43 @@ host_npc_distance(
 	return TRUE;
 }
 
+/*
+ * lf.npc.face(load_id) -> true
+ * The player looks at the person, level (a window check photographs a
+ * townsperson on the street); lf.player.face() does the same for scene
+ * objects.
+ */
+static gboolean
+host_npc_face(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfNpc *npc;
+	gfloat feet[3];
+	gfloat at[3];
+	gdouble yaw;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.npc.face", n_args, 1, 1, error);
+	if (session == NULL)
+		return FALSE;
+	npc = require_npc(session, "lf.npc.face", args, error);
+	if (npc == NULL)
+		return FALSE;
+	lf_session_get_player_position(session, feet);
+	lf_npc_get_position(npc, at);
+	/* engine yaw: 0 looks along +Z, 90 along +X (lf_entity_yaw_towards) */
+	yaw = atan2((gdouble)(at[0] - feet[0]), (gdouble)(at[2] - feet[2])) * 180.0 / G_PI;
+	lf_session_set_player_look(session, (gfloat)yaw, 0.0f);
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
 static gboolean
 host_npc_kill(
 	LrgScripting  *scripting,
@@ -433,5 +472,6 @@ const LfHostFunction lf_script_api_npc_functions[] = {
 	{ "lf_npc_max_population", host_npc_max_population },
 	{ "lf_npc_spawn_guards", host_npc_spawn_guards },
 	{ "lf_npc_refresh", host_npc_refresh },
+	{ "lf_npc_face", host_npc_face },
 	{ NULL, NULL }
 };

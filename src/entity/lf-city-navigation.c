@@ -29,6 +29,10 @@
 /* GetRandomSpawnPosition gives up after this many tries */
 #define SPAWN_ATTEMPTS  (24)
 
+/* lf_city_navigation_keep_inside_walls(): a town is walled when less
+ * than this percentage of its central walkable cells reach the edge */
+#define LF_CITY_NAVIGATION_WALLED_SHARE (10u)
+
 /* CityNavigation.FormatNavigation clamps towns to 8 x 8 blocks */
 #define MAX_BLOCKS      (8)
 
@@ -201,6 +205,104 @@ set_rmb_data(
 	return TRUE;
 }
 
+/*
+ * lf_city_navigation_keep_inside_walls:
+ * Flood fill (an explicit stack, no recursion) from every walkable edge
+ * cell marks the outside; the central half of the grid then tells a
+ * walled town (its middle is unreachable from the edge) from an open
+ * one.  Only a walled town loses its outside cells.
+ */
+guint
+lf_city_navigation_keep_inside_walls(
+	guint8 *grid,
+	guint   width,
+	guint   height
+){
+	g_autofree guint8 *outside = NULL;
+	g_autoptr(GArray) stack = NULL;
+	guint central;
+	guint central_outside;
+	guint blocked;
+	guint x;
+	guint y;
+	guint i;
+
+	g_return_val_if_fail(grid != NULL, 0);
+	if (width < 4 || height < 4)
+		return 0;
+
+	/* --- seed the fill with the walkable cells of the edge --- */
+	outside = (guint8 *)g_malloc0((gsize)width * height);
+	stack = g_array_new(FALSE, FALSE, sizeof(guint));
+	for (y = 0; y < height; y++) {
+		for (x = 0; x < width; x++) {
+			if (x != 0 && y != 0 && x != width - 1 && y != height - 1)
+				continue;
+			i = y * width + x;
+			if ((grid[i] >> WEIGHT_SHIFT) == 0 || outside[i])
+				continue;
+			outside[i] = 1;
+			g_array_append_val(stack, i);
+		}
+	}
+
+	/* --- flood the walkable cells joined to the edge --- */
+	while (stack->len > 0) {
+		guint cell;
+		guint cx;
+		guint cy;
+		guint next[4];
+		guint n;
+		guint k;
+
+		cell = g_array_index(stack, guint, stack->len - 1);
+		g_array_set_size(stack, stack->len - 1);
+		cx = cell % width;
+		cy = cell / width;
+		n = 0;
+		if (cx > 0)
+			next[n++] = cell - 1;
+		if (cx + 1 < width)
+			next[n++] = cell + 1;
+		if (cy > 0)
+			next[n++] = cell - width;
+		if (cy + 1 < height)
+			next[n++] = cell + width;
+		for (k = 0; k < n; k++) {
+			if (outside[next[k]] || (grid[next[k]] >> WEIGHT_SHIFT) == 0)
+				continue;
+			outside[next[k]] = 1;
+			g_array_append_val(stack, next[k]);
+		}
+	}
+
+	/* --- walled when the middle of the town is cut off from the edge --- */
+	central = 0;
+	central_outside = 0;
+	for (y = height / 4; y < height - height / 4; y++) {
+		for (x = width / 4; x < width - width / 4; x++) {
+			i = y * width + x;
+			if ((grid[i] >> WEIGHT_SHIFT) == 0)
+				continue;
+			central++;
+			if (outside[i])
+				central_outside++;
+		}
+	}
+	if (central == 0 || central_outside * 100u >= central * LF_CITY_NAVIGATION_WALLED_SHARE)
+		return 0;
+
+	/* --- a walled town: the land outside its walls is nobody's street --- */
+	blocked = 0;
+	for (i = 0; i < width * height; i++) {
+		if (!outside[i])
+			continue;
+		grid[i] = 0;
+		blocked++;
+	}
+	return blocked;
+}
+
 LfCityNavigation *
 lf_city_navigation_new(
 	LfLocation    *location,
@@ -248,6 +350,9 @@ lf_city_navigation_new(
 				return NULL;
 		}
 	}
+
+	/* --- walled towns keep their people inside the walls --- */
+	lf_city_navigation_keep_inside_walls(self->grid, self->width, self->height);
 	return (LfCityNavigation *)g_steal_pointer(&self);
 }
 

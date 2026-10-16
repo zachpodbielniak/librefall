@@ -90,6 +90,20 @@ lf_entity_manager_emit_sound_private(
 	const gfloat    *position
 );
 
+/* --- enemy AI --- */
+
+/*
+ * lf_enemy_ai_respond_private:
+ * DFU PlayerEntity.SpawnCityGuard: the city watch answers a crime, so
+ * it knows @target at once (MakeEnemyHostileToAttacker) and pursues
+ * three times longer than usual before giving up.
+ */
+G_GNUC_INTERNAL void
+lf_enemy_ai_respond_private(
+	LfEnemyAi *self,
+	LfEntity  *target
+);
+
 /* --- horizontal maths --- */
 
 /* forward vector (x, z) of a yaw in degrees */

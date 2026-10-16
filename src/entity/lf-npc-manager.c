@@ -1982,12 +1982,17 @@ spawn_guard(
 	GError          **error
 ){
 	LfEnemy *guard;
+	LfPlayer *player;
 
 	guard = lf_entity_manager_spawn_enemy(entities, LF_NPC_CITY_WATCH_MOBILE_ID, feet, error);
 	if (guard == NULL)
 		return FALSE;
 	lf_entity_set_yaw(LF_ENTITY(guard), yaw);
 	lf_enemy_set_hostile(guard, TRUE);
+	/* responding to a crime: the watch comes for the player at once */
+	player = lf_entity_manager_get_player(entities);
+	if (player != NULL && lf_enemy_get_ai(guard) != NULL)
+		lf_enemy_ai_respond_private(lf_enemy_get_ai(guard), LF_ENTITY(player));
 	return TRUE;
 }
 

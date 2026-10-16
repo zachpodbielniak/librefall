@@ -467,6 +467,74 @@ test_navigation_errors(void)
 	nav_teardown(&f);
 }
 
+/*
+ * A walled town keeps its people inside: a 64 x 64 grid of road (weight
+ * 15) with a closed wall ring at cells 8 and 55 (the gate drawn on the
+ * automap, as Daggerfall's) loses the land outside the ring; with a gap
+ * in the ring (an open town) every cell stays, and so does a town whose
+ * middle has no walkable cell.
+ */
+#define WALL_SIDE (64u)
+
+static void
+make_ring(
+	guint8   *grid,
+	gboolean  gap
+){
+	guint x;
+	guint y;
+
+	for (y = 0; y < WALL_SIDE; y++) {
+		for (x = 0; x < WALL_SIDE; x++) {
+			gboolean wall;
+
+			wall = (x == 8 || x == 55 || y == 8 || y == 55) && x >= 8 && x <= 55 && y >= 8 &&
+			       y <= 55;
+			/* a three-cell gap in the eastern wall */
+			if (gap && x == 55 && y >= 30 && y <= 32)
+				wall = FALSE;
+			grid[y * WALL_SIDE + x] = wall ? 0 : (guint8)(15u << 4);
+		}
+	}
+}
+
+static void
+test_navigation_walls(void)
+{
+	guint8 grid[WALL_SIDE * WALL_SIDE];
+	guint outside;
+	guint i;
+
+	/* --- walled: the ring's outside is blocked, its inside kept --- */
+	make_ring(grid, FALSE);
+	outside = WALL_SIDE * WALL_SIDE - 48u * 48u;
+	g_assert_cmpuint(lf_city_navigation_keep_inside_walls(grid, WALL_SIDE, WALL_SIDE), ==, outside);
+	g_assert_cmpuint(grid[0], ==, 0);
+	g_assert_cmpuint(grid[30 * WALL_SIDE + 60], ==, 0);
+	g_assert_cmpuint(grid[30 * WALL_SIDE + 30], ==, 15u << 4);
+	g_assert_cmpuint(grid[9 * WALL_SIDE + 9], ==, 15u << 4);
+	/* again: nothing outside is left to block */
+	g_assert_cmpuint(lf_city_navigation_keep_inside_walls(grid, WALL_SIDE, WALL_SIDE), ==, 0);
+
+	/* --- a gate gap: the streets run out, an open town keeps all --- */
+	make_ring(grid, TRUE);
+	g_assert_cmpuint(lf_city_navigation_keep_inside_walls(grid, WALL_SIDE, WALL_SIDE), ==, 0);
+	g_assert_cmpuint(grid[0], ==, 15u << 4);
+
+	/* --- nothing walkable in the middle: no judgement, no change --- */
+	for (i = 0; i < WALL_SIDE * WALL_SIDE; i++) {
+		guint x;
+		guint y;
+
+		x = i % WALL_SIDE;
+		y = i / WALL_SIDE;
+		grid[i] = x >= 16 && x < 48 && y >= 16 && y < 48 ? 0 : (guint8)(15u << 4);
+	}
+	g_assert_cmpuint(lf_city_navigation_keep_inside_walls(grid, WALL_SIDE, WALL_SIDE), ==, 0);
+	/* too small to tell */
+	g_assert_cmpuint(lf_city_navigation_keep_inside_walls(grid, 3, 3), ==, 0);
+}
+
 /* ------------------------------------------------------------------ */
 /* the walker                                                          */
 /* ------------------------------------------------------------------ */
@@ -1071,6 +1139,75 @@ test_session_quest_persons(void)
 	session_teardown(&f);
 }
 
+/*
+ * The city watch answers a crime (DFU PlayerEntity.SpawnCityGuard): with
+ * enemy data, a witnessed theft in town brings guards that know the
+ * player at once, walk up through the town and, the player of good
+ * name, arrest them.  Before, they stood idle where they appeared.
+ */
+static void
+test_session_watch(void)
+{
+	SessionFixture f;
+	g_autoptr(GError) error = NULL;
+	LfEntityManager *entities;
+	LfCrimeSystem *law;
+	LfWorld *world;
+	LfArrivalPoint arrival;
+	guint guards;
+	guint arrested;
+	guint i;
+
+	memset(&f, 0, sizeof(f));
+	lf_ts_world_setup(&f.world);
+	lf_tm6_add_people_data(f.world.arena2);
+	lf_tm_add_m3_data(f.world.arena2);
+	f.session = lf_ts_world_new_session(&f.world);
+	set_hour(f.session, 10);
+	world = lf_session_get_world(f.session);
+	g_assert_true(lf_world_teleport_map_pixel(world, LF_TS_TOWN_X, LF_TS_TOWN_Y, LF_ARRIVAL_ORIGIN,
+	                                          &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_world_get_arrival(world, &arrival));
+	lf_session_teleport_player(f.session, arrival.position);
+	g_assert_true(lf_session_run_headless(f.session, 5, &error));
+	g_assert_no_error(error);
+	g_assert_nonnull(lf_npc_manager_get_navigation(lf_session_get_npcs(f.session)));
+	entities = lf_session_get_entities(f.session);
+	g_assert_nonnull(lf_enemy_catalog_lookup(lf_entity_manager_get_catalog(entities),
+	                                         LF_NPC_CITY_WATCH_MOBILE_ID));
+
+	/* --- a witnessed theft: the watch comes and knows the player --- */
+	law = lf_session_get_crime(f.session);
+	lf_crime_system_attach(law, f.session);
+	lf_crime_system_change_legal_reputation(law, lf_crime_get_player_region(f.session), 50, "test");
+	lf_crime_system_commit(law, f.session, LF_CRIME_THEFT, TRUE);
+	guards = 0;
+	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+		LfEntity *e;
+
+		e = lf_entity_manager_get_entity(entities, i);
+		if (!LF_IS_ENEMY(e) || lf_enemy_get_mobile_id(LF_ENEMY(e)) != LF_NPC_CITY_WATCH_MOBILE_ID)
+			continue;
+		guards++;
+		g_assert_true(lf_enemy_ai_get_target(lf_enemy_get_ai(LF_ENEMY(e))) ==
+		              LF_ENTITY(lf_session_get_player(f.session)));
+	}
+	g_assert_cmpuint(guards, >=, 2);
+
+	/* --- they walk up and take the player in: no script arrest --- */
+	arrested = 0;
+	for (i = 0; i < 60 * 60 && !lf_crime_system_is_arrested(law); i++) {
+		g_assert_true(lf_session_run_headless(f.session, 1, &error));
+		g_assert_no_error(error);
+	}
+	if (lf_crime_system_is_arrested(law))
+		arrested = 1;
+	g_assert_cmpuint(arrested, ==, 1);
+	g_test_message("arrested after %u ticks by %u guards", i, guards);
+	session_teardown(&f);
+}
+
 static void
 test_session_town(void)
 {
@@ -1187,10 +1324,14 @@ test_session_town(void)
 				e = lf_entity_manager_get_entity(entities, i);
 				if (LF_IS_ENEMY(e) && lf_enemy_get_mobile_id(LF_ENEMY(e)) == LF_NPC_CITY_WATCH_MOBILE_ID) {
 					g_assert_true(lf_enemy_is_hostile(LF_ENEMY(e)));
+					/* answering a crime, the watch knows the player at once */
+					g_assert_true(lf_enemy_ai_get_target(lf_enemy_get_ai(LF_ENEMY(e))) ==
+					              LF_ENTITY(lf_session_get_player(f.session)));
 					guards++;
 				}
 			}
 			g_assert_cmpuint(guards, ==, 2);
+			g_test_message("the city watch came: %u guards", guards);
 		} else {
 			g_assert_cmpuint(spawned, ==, 0);
 			g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
@@ -1365,6 +1506,8 @@ main(
 	g_test_add_func("/npcs/rules/mobile", test_rules_mobile);
 	g_test_add_func("/npcs/navigation/grid", test_navigation);
 	g_test_add_func("/npcs/navigation/errors", test_navigation_errors);
+	g_test_add_func("/npcs/navigation/walls", test_navigation_walls);
+	g_test_add_func("/npcs/session/watch", test_session_watch);
 	g_test_add_func("/npcs/walker", test_walker);
 	g_test_add_func("/npcs/session/interior", test_session_interior);
 	g_test_add_func("/npcs/session/state-errors", test_session_state_errors);

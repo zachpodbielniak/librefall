@@ -1089,6 +1089,25 @@ lf_enemy_ai_set_target(
 	}
 }
 
+/*
+ * lf_enemy_ai_respond_private:
+ * A forced target with DFU's tripled GiveUpTimer: guards spawned out of
+ * sight on the other side of a block would otherwise stand idle until
+ * the player happened to walk into their senses.
+ */
+void
+lf_enemy_ai_respond_private(
+	LfEnemyAi *self,
+	LfEntity  *target
+){
+	g_return_if_fail(LF_IS_ENEMY_AI(self));
+	g_return_if_fail(LF_IS_ENTITY(target));
+
+	lf_enemy_ai_set_target(self, target);
+	self->detected = TRUE;
+	self->give_up = GIVE_UP_SECONDS * 3.0f;
+}
+
 gboolean
 lf_enemy_ai_is_moving(LfEnemyAi *self)
 {

@@ -307,6 +307,26 @@ lf_city_navigation_get_origin(
 	gfloat           *out
 );
 
+/*
+ * lf_city_navigation_keep_inside_walls:
+ * A walled town's people stay inside its walls.  @grid is @width x
+ * @height cell bytes (0 blocked).  The walkable cells joined to the
+ * grid's edge (4-neighbourhood) are the land outside the town; when
+ * fewer than LF_CITY_NAVIGATION_WALLED_SHARE percent of the walkable
+ * cells of the grid's central half are among them, the town is walled
+ * (the gates are drawn on the automap, so the inside is cut off) and
+ * the outside cells are blocked.  Open towns, whose streets run out to
+ * the edge, keep every cell.  Returns the number of cells blocked.
+ * Daggerfall Unity's CityNavigation has no such rule: its townsfolk
+ * walk the snow outside Daggerfall's walls.
+ */
+guint
+lf_city_navigation_keep_inside_walls(
+	guint8 *grid,
+	guint   width,
+	guint   height
+);
+
 /* the number of RMB blocks the grid covers (population size) */
 guint
 lf_city_navigation_get_block_count(LfCityNavigation *self);
