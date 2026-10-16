@@ -202,6 +202,10 @@ fixture_setup(
 	g_free(lf_tl_make_spaces_world(f->world.root));
 	lf_tm_add_m3_data(f->world.arena2);
 	lf_tm6_add_m6_data(f->world.arena2);
+	/* a fixed seed: the lockpicking, witness and court rolls repeat run
+	 * after run, so a failure reproduces instead of flaking (debug.seed 0
+	 * would derive a new seed from the clock every time) */
+	g_object_set(f->world.config, "debug-seed", 4242, NULL);
 	f->session = lf_ts_world_new_session(&f->world);
 	f->seen = g_ptr_array_new_with_free_func(seen_free);
 	for (i = 0; i < G_N_ELEMENTS(points); i++)
