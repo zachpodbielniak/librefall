@@ -23,7 +23,7 @@ G_BEGIN_DECLS
 #define LF_TM5_SPELL_SPARK    (8)   /* shock Damage-Health 5-5 + 1-1 per 1, at range */
 #define LF_TM5_SPELL_BALM     (97)  /* Heal-Health 3-3 + 2-2 per 1 on the caster */
 #define LF_TM5_SPELL_GRASP    (20)  /* fire Damage-Health 2-2 + 0-0 per 1, by touch */
-#define LF_TM5_SPELL_UNKNOWN  (44)  /* only an unimplemented effect (8/1) */
+#define LF_TM5_SPELL_UNKNOWN  (44)  /* only an effect no unit implements (45/1) */
 #define LF_TM5_SPELL_COUNT    (4)
 
 /* the templates of lf_tm5_magic_def() */
