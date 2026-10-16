@@ -37,7 +37,30 @@ typedef struct {
 	GPtrArray *messages;   /* gchar *, LfSession::message texts */
 	guint      quit_at;    /* post-update count requesting a quit, 0 never */
 	guint      post;       /* post-update count */
+	gchar    **queued;     /* the quest queue when new-game began */
 } Fixture;
+
+/*
+ * capture_queue:
+ * An early new-game handler (before the session's, which hands the
+ * queue to the quest machine and clears it): what StartNewCharacter
+ * queued.
+ */
+static gboolean
+capture_queue(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	Fixture *f;
+
+	(void)event;
+	f = (Fixture *)user_data;
+	if (f->session == NULL)
+		return FALSE;
+	g_strfreev(f->queued);
+	f->queued = g_strdupv((gchar **)lf_session_get_pending_quests(f->session));
+	return FALSE;
+}
 
 static void
 fixture_setup(
@@ -50,6 +73,7 @@ fixture_setup(
 	lf_ts_world_setup(&f->world);
 	f->events = g_ptr_array_new_with_free_func(g_object_unref);
 	f->messages = g_ptr_array_new_with_free_func(g_free);
+	lf_hook_bus_connect(f->world.hooks, LF_HOOK_NEW_GAME, capture_queue, f, NULL, -1000);
 }
 
 static void
@@ -60,6 +84,7 @@ fixture_teardown(
 	(void)data;
 
 	g_clear_object(&f->session);
+	g_clear_pointer(&f->queued, g_strfreev);
 	g_ptr_array_unref(f->events);
 	g_ptr_array_unref(f->messages);
 	lf_ts_world_teardown(&f->world);
@@ -884,8 +909,12 @@ assert_started(
 	lf_session_get_player_look(s, &yaw, NULL);
 	g_assert_cmpfloat_with_epsilon(yaw, fmodf(fmodf(arrival.yaw, 360.0f) + 360.0f, 360.0f), 1e-3f);
 
-	/* StartNewCharacter's quests, queued for M7 */
-	quests = lf_session_get_pending_quests(s);
+	/* StartNewCharacter's quests, queued before new-game; the session's
+	 * new-game handler hands them to the quest machine (this data has
+	 * none) and empties the queue */
+	g_assert_null(lf_session_get_pending_quests(s)[0]);
+	g_assert_nonnull(f->queued);
+	quests = (const gchar * const *)f->queued;
 	if (tutorial) {
 		g_assert_cmpstr(quests[0], ==, "_TUTOR__");
 		g_assert_cmpstr(quests[1], ==, "_BRISIEN");
@@ -1081,7 +1110,8 @@ test_binary_headless(
 	g_assert_nonnull(strstr(out, "character  Nameless (Spellsword)"));
 	g_assert_nonnull(strstr(out, "ticks      5 (0.100 s)"));
 	g_assert_nonnull(strstr(out, "seed       3"));
-	g_assert_nonnull(strstr(out, "quests     _TUTOR__, _BRISIEN (pending)"));
+	/* the queued quests went to the quest machine; this data has none */
+	g_assert_nonnull(strstr(out, "quests     none\n"));
 
 	/* the same flags give the same run */
 	status = lf_ts_run_librefall(f->world.arena2, dungeon, &out2, &err2);

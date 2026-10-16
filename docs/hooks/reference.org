@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall hooks
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T18:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
 #+version: 0.1.0
 
 Status column: /emitted/ means the engine emits it today; /planned/ points are defined so configs and mods can register now, and start firing when the phase that owns them lands.
@@ -28,7 +28,7 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =interior-exit=       | broadcast  | player leaves a building (=LfWorld=)               | as above                                                    | emitted (M2, U2.4) |
 | =map-pixel-changed=   | broadcast  | player crosses a world map pixel (and at the first overworld update after a start) | =map-x=, =map-y= (ints), =climate= (int CLIMATE.PAK value, -1 without), =climate-name= (=LfClimate= nick, when known) | emitted (=--overworld=) |
 | =time-of-day=         | broadcast  | in-game hour changes (overworld clock; a session's clock each tick) | =hour= (0-23), =day= (0-29), =month= (0-11), =year= (ints; day and month zero-based) | emitted (=--overworld=, =LfSession=) |
-| =weather-changed=     | broadcast  | weather changes                                    | =weather= (nick)                                            | planned           |
+| =weather-changed=     | broadcast  | the active weather changed (=LfWeather=, at its first application, a new day or climate, a forced weather) | =weather=, =previous= (=LfWeatherType= nicks), =climate= (=LfWeatherClimate= nick of the slot applied, when known), =map-x=, =map-y= (ints) | emitted (=LfWeather=, M8 travel lane; session-owned since the M6 contract) |
 | =camera-mode-changed= | broadcast  | camera mode switches                               | =mode=, =previous= (camera mode nicks)                      | emitted           |
 | =save=                | broadcast  | =LfSaveGame= is writing a slot, before the sections | =slot=, =kind= (=LfSaveKind= nick: =manual=, =quick=, =auto=); handlers add their own fields (scalars), which are stored in the save's =hooks= section | emitted (=LfSaveGame=, M3 U3.6; see [[file:../save/save-games.org][save/save-games.org]]) |
 | =load=                | broadcast  | =LfSaveGame= restored a slot, after every section and the player placement | =slot=, =kind= plus the fields =save= handlers stored | emitted (=LfSaveGame=, M3 U3.6) |
@@ -40,7 +40,7 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =asset-block=         | transform  | an RMB/RDB block is loaded                         | =block-name=                                                | planned (phase 4) |
 | =asset-location=      | transform  | a location record is loaded                        | =location-name=, =region-index=, =location-index=           | planned (phase 4) |
 | =spawn-flat=          | transform  | a billboard flat is placed                         | =archive=, =record=, =x=, =y=, =z=; set =skip= to drop      | emitted |
-| =travel-request=      | decision   | the player asks to travel                          | =destination=, =hour=, =mode= (=walk=, =ride=, =fast=)      | planned           |
+| =travel-request=      | decision   | the player asks to travel (=lf_travel_execute()=); a deny vote refuses the trip (=LF_ERROR_NOT_ALLOWED=) | =destination=, =region= (strings, empty without a location), =map-x=, =map-y=, =from-x=, =from-y=, =hour=, =minutes=, =days=, =cost= (ints), =mode= (="fast"=; =walk=, =ride= kept for real-time travel), =speed= (=cautious=, =reckless=), =sleep= (=inn=, =camp=), =transport= (=ship=, =horse=, =cart=, =foot=) | emitted (=LfTravel=, M8 travel lane) |
 | =enter-building=      | decision   | the player activates a building door (=LfActivation=); default allow in M2 | =building-name= (empty until M6), =building-type= (int, -1 when unknown), =hour= (int), =block-x=, =block-y=, =record=, =door-index= (ints) | emitted (=LfActivation=, U2.5; see [[file:../interact/activation.org][interact/activation.org]]) |
 | =space-changed=       | broadcast  | =LfWorld= finished a transition, after the enter/exit hooks and the =space-changed= signal | =space=, =previous= (=LfSpace= nicks: =none=, =exterior=, =dungeon=, =interior=), =location-name=, =region-name= (when there is a location), =map-x=, =map-y= (ints), =x=, =y=, =z= (doubles, arrival feet), =yaw= (double) | emitted (M2, U2.4) |
 | =new-game=            | broadcast  | =lf_new_game_start()= put the player at the start  | =map-x=, =map-y= (ints), =space= (nick), =location-name=, =region-name= (when there is a location), =character-name=, =character-class= (strings), =quick-character=, =tutorial= (bools) | emitted (U2.6) |
@@ -48,7 +48,7 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =action-triggered=    | broadcast  | one link of an RDB action chain ran (=LfActionSystem=) | =load-id= (int), =action= (=LfActionKind= nick), =model-id=, =chain-index=, =magnitude=, =index= (ints; =index= is the record's sound/text index), =x=, =y=, =z= (doubles, object position); subject: the object | emitted (=LfActionSystem=, U2.5; see [[file:../interact/actions.org][interact/actions.org]]); since M5 the session's spell traps act on =cast-spell= links ([[file:../combat/spells.org][combat/spells.org]]) |
 | =door-opened=         | broadcast  | an action door finished opening or closing        | =load-id= (int), =open= (bool), =lock-level= (int), =x=, =y=, =z= (doubles); subject: the door | emitted (=LfActionSystem=, U2.5) |
 | =player-landed=       | broadcast  | the player touched ground after a jump or fall (=LfPlayerMotor=) | =fall-distance= (double), =damage= (int, classic formula; =LfEntityManager= applies it to the player, source =fall=, since M3), =x=, =y=, =z= (doubles, feet) | emitted (M2, U2.3) |
-| =ui-event=            | broadcast  | =lf_ui_manager_fire_event()= delivered a UI event to its registered frames | =event= (string, e.g. =PLAYER_ENTERING_WORLD=; names in [[file:../ui/events.org][ui/events.org]]) plus the event's own fields | emitted (M2, U2.7) |
+| =ui-event=            | broadcast  | =lf_ui_manager_fire_event()= delivered a UI event to its registered frames | =event= (string, e.g. =PLAYER_ENTERING_WORLD=; the typed catalogue is [[file:../ui/events.org][ui/events.org]]) plus the event's own fields | emitted (M2, U2.7; =LfUiEventBridge= since the M10 lane) |
 | =ui-frame-created=    | broadcast  | =lf_ui_manager_create_frame()= created a frame; subject: the =LfUiFrame= | =type= (string: =Frame=, =Texture=, =FontString=, =Button=), =name=, =owner= (strings, when set) | emitted (M2, U2.7) |
 | =entity-spawned=      | broadcast  | an entity joined the active space (=LfEntityManager=: placed enemies on entering a space, script/encounter spawns); subject: the =LfEntity= | =load-id= (int; decimal string in scripts), =mobile-id= (int), =kind= (=LfEntityKind= nick), =name=, =x=, =y=, =z= (doubles, feet), =restored= (bool: from a previous visit or a save) | emitted (=LfEntityManager=, U3.3; see [[file:../entity/manager.org][entity/manager.org]]) |
 | =entity-died=         | broadcast  | an entity's health reached 0 (=lf_entity_die()=, after =LfEntity::died=); subject: the entity | =load-id=, =kind=, =name=, =mobile-id= (enemies), =killer-load-id= (when there is a killer), =x=, =y=, =z= | emitted (=lf_entity_die()=, U3.3) |
@@ -71,7 +71,34 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =effect-round=        | broadcast  | a script-registered effect (=lf.magic.register_effect()=) runs a magic round; built-in effects never fire it, except Morph Self (U5.2b: key =MorphSelf=, on a host with lycanthropy, for the racial override to change shape) | as =effect-started=, plus =magnitude= (int, rolled and resisted) when the effect supports magnitude | emitted (=LfScriptedEffect=, M5 U5.0) |
 | =magic-round=         | broadcast  | a magic round passed (one per game minute; up to two days of rounds at once after rests and travel), after every entity's effects ran it | =round= (int, rounds since the last reset), =minute= (int, classic game minute) | emitted (=LfMagic=, M5 U5.0) |
 
+| =quest-started=       | broadcast  | a quest run started (=LfQuestMachine::quest-started=, its start-up task set) | =uid= (int), =quest= (string), =source= (=LfQuestSourceKind= nick), =display-name= (string, when set) | emitted (session, M7 quest lane; M6 contract) |
+| =quest-ended=         | broadcast  | a quest run ended and was tombstoned            | =uid=, =quest=, =success= (bool)                            | emitted (session, M6 contract) |
+| =quest-task-set=      | broadcast  | a quest task was set or cleared (=LfQuestMachine::task-changed=) | =uid=, =quest=, =task= (string), =set= (bool)    | emitted (session, M6 contract) |
+| =quest-message=       | broadcast  | a quest showed a message (=LfQuestSessionWorld::show-message=) | =uid=, =quest=, =message= (int), =kind= (=LfQuestMessageKind= nick: =popup=, =quest-complete=, =note=, =rumor=, =hud=), =text= (lines joined with "\n") | emitted (session, M6 contract) |
+| =quest-prompt=        | consumable | a quest asks the player a question (=show-prompt=); a consuming handler answers it itself (=lf.quest.answer()=); the windowed game also shows a yes / no message box | =uid=, =quest=, =prompt=, =message= (ints), =text= | emitted (session, M6 contract) |
+| =quest-request=       | consumable | a quest asks for something no subsystem performs yet (=LfQuestSessionWorld::request=); a consuming handler performed it | =uid=, =request= (string: =talk:add-dialog=, =face:add=, =reveal=, =teleport=, =media:video=, =effect:disease=, =foe:restrain=, =give-item=, =place=, =resource= ...), =value= (int), =text= | emitted (session, M6 contract) |
+| =npc-clicked=         | consumable | the player clicked a person (=lf_npc_manager_click()=, from =lf_session_activate()= or =lf.npc.click()=); a consuming handler (a quest person, a mod) replaces the default service, info message or pickpocketing; subject: the =LfNpc= | =load-id= (int), =name= (when known), =faction= (int), =kind= (=LfNpcKind= nick), =service= (=LfNpcService= nick), =building-key= (int, -1 outside), =mode= (=LfActivationMode= nick) | emitted (=LfNpcManager=, M6 contract; NPC placement U6.3) |
+| =talk-started=        | broadcast  | a conversation began (=lf_talk_manager_begin()=); subject: the person | =load-id=, =name=, =faction= (int), =reaction= (int) | planned (U6.4) |
+| =talk-ended=          | broadcast  | the conversation ended (=lf_talk_manager_end()=) | =load-id=, =name=                                        | planned (U6.4) |
+| =topic-asked=         | transform  | the player asked a topic (=lf_talk_manager_ask()=); a handler may replace =answer= | =question= (=LfTalkQuestion= nick), =caption=, =tone= (=LfTalkTone= nick), =answer= (string, read back), =load-id= (the person), =quest-uid= (quest topics) | planned (U6.4) |
+| =reputation-changed=  | broadcast  | the player's reputation with a faction (=LfFactionTable=) or a region's legal reputation (=LfCrimeSystem=) changed | =kind= (=faction=, =legal=), =faction= (int, kind faction), =region= (int, kind legal), =previous=, =reputation=, =delta= (ints), =reason= (string: =quest=, =crime=, =court=, =script=, ... when given) | planned (U6.2, U6.6) |
+| =faction-joined=      | broadcast  | the player joined a guild, temple or order (=lf_guild_manager_join()=) | =faction= (int), =name=, =guild= (=LfGuildKind= nick), =rank= (int) | planned (U6.2) |
+| =guild-promoted=      | broadcast  | the player's rank in a guild rose (the monthly rank check, a quest) | =faction=, =guild=, =rank=, =previous= (ints / nick), =title= (the new rank's title) | planned (U6.2) |
+| =item-bought=         | broadcast  | the player bought an item (=lf_shop_buy()=); subject: the =LfItem= | =uid=, =name=, =price= (int), =building-key= (int), =quality= (int) | planned (U6.5) |
+| =item-sold=           | broadcast  | the player sold an item (=lf_shop_sell()=); subject: the =LfItem= | as =item-bought= | planned (U6.5) |
+| =crime-committed=     | broadcast  | a crime counts (=lf_crime_system_commit()=: trespassing, breaking in, theft, pickpocketing, assault, murder, vagrancy, quest crimes, a defaulted loan) | =crime= (=LfCrime= nick), =region= (int), =witnessed= (bool), =legal-reputation= (int, after the loss) | planned (U6.6) |
+| =arrested=            | broadcast  | the guards took the player (=lf_crime_system_arrest()=) | =crime= (nick), =region= (int) | planned (U6.6) |
+| =sentenced=           | broadcast  | a court's sentence was served (=lf_court_apply()=) | =crime=, =punishment= (=LfPunishment= nick), =fine=, =days=, =region= (ints) | planned (U6.6) |
+| =building-locked=     | decision   | the game decides whether a building's doors are locked (=lf_building_directory_is_door_locked()=: closed hours, locked residences); allow opens them, deny locks them | =building-key= (int), =building-type= (nick), =building-name= (when named), =hour= (int), =locked= (bool, the rule's verdict) | planned (U6.2; the door activation U6.6) |
+
 When a point starts firing, the phase that wires it updates its row here in the same change.
+
+* M6 ordering
+
+- New game: the start transition's hooks → the session's =new-game= handler (priority -90: towns and law reset, the automap emptied, the queued quests =_TUTOR__= and =_BRISIEN= started, skipping =quests.disabled=: =quest-started= each) → other =new-game= handlers → =world-ready=.  =--start-quest= and =--import-classic= run in a late =new-game= handler.
+- Clicking a person: =npc-clicked= (consumable) → (not consumed) =LfNpcManager::npc-activated= → the service's window; talking: =talk-started= → =topic-asked= per question → =talk-ended=.
+- A crime: =crime-committed= → =reputation-changed= (kind =legal=) → the guards; an arrest: =arrested= → =LfCrimeSystem::court= → =sentenced= (and =reputation-changed= when the court changes the legal reputation).
+- A quest message: =quest-message= (all kinds); prompts: =quest-prompt= (consumable) then the presentation's message box.
 
 * M5 ordering
 
@@ -81,7 +108,7 @@ When a point starts firing, the phase that wires it updates its row here in the 
 
 * Numbering
 
-=LfHookPoint= values are append-only: compiled C configurations and native mods carry the numbers, so the M2 points (=space-changed= .. =ui-frame-created=) follow =enter-building=, the M3 points (=entity-spawned= .. =save-slot-written=) follow =ui-frame-created=, the M4 points (=character-created= .. =video-finished=) follow =save-slot-written=, and the M5 points (=spell-cast= .. =magic-round=) follow =video-finished=, whatever their reduction.  Scripts always use the nicks.
+=LfHookPoint= values are append-only: compiled C configurations and native mods carry the numbers, so the M2 points (=space-changed= .. =ui-frame-created=) follow =enter-building=, the M3 points (=entity-spawned= .. =save-slot-written=) follow =ui-frame-created=, the M4 points (=character-created= .. =video-finished=) follow =save-slot-written=, the M5 points (=spell-cast= .. =magic-round=) follow =video-finished=, the quest lane's points (=quest-started= .. =quest-request=, applied by the M6 contract) follow =magic-round=, and the M6 points (=npc-clicked= .. =building-locked=) follow =quest-request=, whatever their reduction.  Scripts always use the nicks.
 
 * M4 ordering
 

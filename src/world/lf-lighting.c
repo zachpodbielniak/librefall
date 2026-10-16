@@ -766,6 +766,7 @@ lf_lighting_update(
 	gfloat feet[3];
 	gfloat target[3];
 	gfloat daylight;
+	gfloat sunlight;
 	gboolean night;
 	gboolean city_lights;
 	gboolean snap;
@@ -782,6 +783,13 @@ lf_lighting_update(
 	space = world != NULL ? lf_world_get_space(world) : LF_SPACE_NONE;
 	clock = lf_session_get_world_time(session);
 	daylight = clock != NULL ? lf_world_time_get_daylight_scale(clock) : 1.0f;
+	/* WeatherManager.SetSunlightScale: overcast, rain, storms and snow
+	 * dim the sun (the session's #LfWeather, M8 travel lane) */
+	sunlight = lf_session_get_weather(session) != NULL
+	           ? lf_weather_get_sunlight_scale(lf_session_get_weather(session),
+	                                           clock != NULL ? lf_world_time_get_season(clock)
+	                                                         : LF_WORLD_SEASON_SUMMER)
+	           : 1.0f;
 	night = clock != NULL && lf_world_time_is_night(clock);
 	city_lights = space == LF_SPACE_EXTERIOR && clock != NULL &&
 	              lf_world_time_is_city_lights_on(clock);
@@ -856,7 +864,8 @@ lf_lighting_update(
 	if (space == LF_SPACE_EXTERIOR && clock != NULL && daylight > 0.0f) {
 		lf_world_time_get_sun_direction(clock, self->sun_direction);
 		for (k = 0; k < 3; k++)
-			self->sun_color[k] = p->sun_color[k] * p->sun_intensity * daylight * p->exposure;
+			self->sun_color[k] = p->sun_color[k] * p->sun_intensity * daylight * sunlight *
+			                     p->exposure;
 		self->sun_on = TRUE;
 	} else if (space == LF_SPACE_EXTERIOR && night && p->moon_intensity > 0.0f &&
 	           night_scale > 0.0) {

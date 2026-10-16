@@ -1,0 +1,147 @@
+#+title: Lane requests: automap
+#+description: What the automap lane (M8 U8.3) needs from integration: headers, session ownership and ticking, the save section, configuration keys, window kinds and routing, the widget registration, input forwarding, the script API module and the test-arena2 target
+#+authors: Zach Podbielniak
+#+categories: librefall design m8 automap
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Status: applied
+
+Applied by the M6 contract (=feat/m6-contract=, [[file:../m6-contract.org][design/m6-contract.org]], section "Lanes applied"): every item below is in the shared files, the interim shims are gone.  Items left open: section 9 (model-accurate reveal from the builders) stays optional; mouse wheel zoom and drag need frame wheel and drag events (M10).  The text below is kept as the record of what was asked.
+
+The automap lane (branch =feat/lane-automap=) ran while M5 was changing master, so it only added files under =src/automap/=, =src/ui/windows/automap/=, =docs/automap/=, =tests/test-automap.c= and =tests/arena2/test-arena2-automap.c= (plus licence rows).  Everything below is wiring in shared files that integration (or the next contract unit) does.  Nothing here is needed for the lane's own tests, which pass on the branch as is.
+
+The subsystem is documented in [[file:../../automap/00_index.org][automap/00_index.org]].
+
+* 1. Public headers (=src/librefall.h=)
+
+Include, in this order, after the world and UI headers:
+
+#+begin_src c
+/* M8 lane: automaps */
+#include "automap/lf-automap-geometry.h"
+#include "automap/lf-automap.h"
+#include "automap/lf-automap-camera.h"
+#include "automap/lf-exterior-automap.h"
+#include "automap/lf-automap-renderer.h"
+#include "ui/windows/automap/lf-ui-automap-view.h"
+#include "ui/windows/automap/lf-ui-automap-window.h"
+#include "ui/windows/automap/lf-ui-exterior-automap-window.h"
+#+end_src
+
+Forward declarations in =src/lf-types.h= are optional (the headers declare their types with =G_DECLARE_*=).  =src/automap/lf-automap-private.h= (which includes them as if from inside =librefall.h=) stays valid afterwards; the tests may then include =librefall.h= alone.  The headers are already scanned by =make gir= (they match =src/*/*.h= and =src/*/*/*/*.h=) and add the =Lf.Automap*=, =Lf.ExteriorAutomap*=, =Lf.UiAutomapView= types to =Librefall-1=.
+
+* 2. Session ownership and ticking (=src/session/lf-session.{h,c}=)
+
+- Own one =LfAutomap= created in =create_gameplay()= (or =create_m4()='s successor) and attach it: =lf_automap_attach(automap, session)= (it follows =LfWorld::space-changed= itself: dungeons and interiors get their geometry and the arrival point as the entrance; the exterior clears the space).
+- New getter: =LfAutomap *lf_session_get_automap(LfSession *self)= (transfer none, nullable), GIR-documented in =lf-session.h=.
+- Every tick, after the player motor moved and before the enemies: =lf_automap_update(automap, session, dt)= (it scans at 5 Hz itself, and does nothing outside, without geometry or while the player is dead).
+- A new game starts with an empty automap (DFU =OnNewGame=): replace the object (re-attach) or restore an empty state.
+- Apply the configuration (section 4) when the session is created and on =config-loaded=.
+
+* 3. Save section (=src/session/lf-session.c=, =src/save/=)
+
+Register a section ="automap"= with =lf_automap_save_state()= / =lf_automap_restore_state()= (=a{sv}=, version =LF_AUTOMAP_STATE_VERSION=, layout in [[file:../../automap/automap.org][automap.org]]).  Order does not matter: restoring before the world's section makes the re-entered space recall its record; restoring after it recalls the record for the current space at once.  An absent section (older saves) means an empty automap.  A failed restore (=LF_ERROR_INVALID_DATA=) should log and keep an empty automap rather than fail the load.
+
+* 4. Configuration (=src/config/lf-config.c=, then =make regen=)
+
+| Key | Type | Default | Use |
+|-----+------+---------+-----|
+| =map.dungeon-memory= | int | 50 | =lf_automap_set_memory_limit()=: spaces whose discovery is kept (1 .. 1000) |
+| =map.show-all-buildings= | bool | false | the town map colours ships and special buildings from the start (=lf_ui_automap_view_set_show_all()=) |
+| =debug.reveal-automap= | bool | false | =lf_automap_reveal_all()= after every space change (the plan's debug key) |
+
+The options window (M4) may list =map.dungeon-memory= under gameplay.
+
+* 5. Windows and routing
+
+** 5.1 Window kinds (=src/lf-enums.{h,c}=, =src/ui/windows/lf-ui-windows.c=)
+
+Append to =LfUiWindowKind=: =LF_UI_WINDOW_KIND_AUTOMAP= (nick ="automap"=) and =LF_UI_WINDOW_KIND_EXTERIOR_AUTOMAP= (="exterior-automap"=), so that:
+
+- =lf_ui_windows_any_open()= sees them: the game pauses the simulation and frees the pointer while a map is open (as classic and DFU do);
+- =lf_ui_win_root_name()= maps them to =LF_UI_AUTOMAP_WINDOW_NAME= / =LF_UI_EXTERIOR_AUTOMAP_WINDOW_NAME=;
+- =lf_ui_windows_open/close/is_open()= with those kinds call =lf_ui_automap_window_open()= / =lf_ui_exterior_automap_window_open()= and their =close= (the windows already fire =WINDOW_OPENED= / =WINDOW_CLOSED= with these nicks), and the stack keeps them like any other window (Escape closes the topmost).
+
+** 5.2 Installation (=lf_ui_windows_install()=)
+
+#+begin_src c
+lf_ui_automap_window_create(ui, session, lf_session_get_automap(session), &error);
+lf_ui_exterior_automap_window_create(ui, session, &error);
+#+end_src
+
+** 5.3 The =automap= action (=lf_ui_windows_handle_action()= and =src/game/lf-game.c=)
+
+The binding exists already (=automap= = M).  In =lf_game_window_pre_update()= beside =inventory= / =rest=:
+
+#+begin_src c
+if (lf_input_was_pressed(game->input, "automap"))
+	ui_consumed |= lf_ui_windows_handle_action(game->ui, "automap");
+#+end_src
+
+and in =lf_ui_windows_handle_action()=: ="automap"= → =lf_ui_automap_toggle(ui)= (closes an open map; otherwise the town map outside, the automap inside), closing other windows first like =character-sheet=.  While a map is open its root has the keyboard focus, so M arrives as the character "m" and closes it (handled by the window).
+
+** 5.4 Widget registration (=src/ui/lf-ui-manager.c=)
+
+Add the view to the widget table (and to the "known:" list of the error message):
+
+#+begin_src c
+{ "AutomapView", lf_ui_automap_view_get_type }
+#+end_src
+
+Without it both windows put a plain =Frame= in the map area and nothing is drawn there.  A public =lf_ui_manager_register_widget_type(manager, name, type)= would serve UI addons (M10) as well; either works for the automap.
+
+** 5.5 Input forwarding (=lf_game_route_ui_input()=)
+
+The focused frame receives printable characters, Backspace, Enter and Escape today.  The map windows also understand ="Up"=, ="Down"=, ="Left"=, ="Right"=, ="PageUp"=, ="PageDown"=, ="Home"= and ="Tab"=; forwarding those keys (=grl_input_is_key_pressed()= for =GRL_KEY_UP= ...) while a frame has the focus gives DFU's arrow-key panning.  Mouse wheel zoom and drag would need wheel and drag events on frames (M10, =OnMouseWheel= / =OnDrag*=).
+
+** 5.6 GPU release
+
+=LfUiAutomapView= owns its =LfAutomapRenderer= (render texture, town texture).  They are freed when the UI manager is disposed; that must happen before the window closes (it already does for the skins' textures).  If the order cannot be guaranteed, call =lf_automap_renderer_release_gpu(lf_ui_automap_view_get_renderer(view))= in the game's shutdown.
+
+* 6. Script API (=src/scripting/lf-script-api-private.h=, new =lf-script-api-automap.c=)
+
+A nested module =automap= in =LF_SCRIPT_API_MODULES=:
+
+| Function | Returns |
+|----------+---------|
+| =lf.automap.space()= | the current space key or nil |
+| =lf.automap.segments()=, =lf.automap.revealed()= | segment count, revealed count |
+| =lf.automap.reveal_all()=, =lf.automap.hide_all()= | |
+| =lf.automap.entrance()= | x, y, z, discovered (nil outside) |
+| =lf.automap.notes()= | list of {id, x, y, z, text} |
+| =lf.automap.add_note(text [, x, y, z])= | id (at the player without a position) |
+| =lf.automap.edit_note(id, text)=, =lf.automap.remove_note(id)= | boolean |
+| =lf.automap.open()=, =lf.automap.close()=, =lf.automap.is_open()= | windowed only: =lf_ui_automap_toggle()= / the window functions; error headless |
+| =lf.automap.click(button)= | windowed only: =lf_ui_automap_window_click()= or the town window's |
+
+Then =docs/mods/scripting-api.org= and =tests/play/README.org= rows, and a play script (e.g. =tests/play/m8-automap.lua=: start in Privateer's Hold, walk, assert =revealed()= grows, save, load, compare).
+
+* 7. Tests and the build (=Makefile=)
+
+=make test-arena2= runs only =tests/arena2/test-arena2-data=.  Run every =tests/arena2/test-arena2-*.c= binary (or at least =test-arena2-automap=):
+
+#+begin_src makefile
+ARENA2_TEST_SRCS := $(wildcard tests/arena2/test-arena2-*.c)
+ARENA2_TEST_BINS := $(patsubst tests/arena2/%.c,$(OUTDIR)/tests/arena2/%,$(ARENA2_TEST_SRCS))
+test-arena2: lib $(ARENA2_TEST_BINS)
+	@for t in $(ARENA2_TEST_BINS); do $$t || exit 1; done
+#+end_src
+
+Until then: =make build/release/tests/arena2/test-arena2-automap && build/release/tests/arena2/test-arena2-automap=.
+
+* 8. Documentation
+
+- =docs/00_index.org=: a row for [[file:../../automap/00_index.org][automap/]].
+- =docs/design/00_index.org=: a row for =lane-requests/= (this note).
+- =docs/ui/windows.org=: a line pointing at [[file:../../automap/windows.org][automap/windows.org]] once the kinds exist.
+- =docs/roadmap.org=: U8.3 status.
+
+* 9. Optional: model-accurate reveal (=src/world/lf-scene-geometry.c=)
+
+DFU reveals whole models.  The automap cuts the collision sink into connected pieces inside 8 m cells, which in practice follows the models closely (Privateer's Hold: 213 connected pieces, 966 segments).  If the builders recorded, per static model, its first collision triangle, triangle count and block (=lf_scene_geometry_add_static_mesh()= knows all three), the automap could use them as explicit segments (=lf_automap_geometry_new_segment()= / =add_triangle()=) for exactly DFU's granularity.  Not needed for correctness.
+
+* 10. Hooks
+
+None.  The automap adds no hook points; scripts use the module of section 6, the UI uses the =WINDOW_OPENED= / =WINDOW_CLOSED= events with the new window nicks.

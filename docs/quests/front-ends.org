@@ -1,0 +1,90 @@
+#+title: Quest front ends
+#+description: Classic QBN/QRC and Daggerfall Unity quest text to the IR, source selection, and the differential test between the two
+#+authors: Zach Podbielniak
+#+categories: librefall quests formats
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Classic front end (=lf-quest-qbn.c=)
+
+=lf_quest_new_from_qbn(name, qbn, qrc, error)= (or =lf_quest_new_from_arena2(arena2, name, error)=, which finds =NAME.QBN= and the optional =NAME.QRC= case-insensitively) converts a decoded quest ([[file:../formats/qbn.org][formats/qbn.org]]) in three passes.
+
+** Names
+
+Every hashed record is named, in order of preference, by
+1. the debug symbol table (7 shipped files have one);
+2. a QRC macro (=_x_=, =__x_=, ===x_= ...) whose hash equals the record's;
+3. Template's defaults: =S.NN= for states, =I.NN= items, =P.NN= persons, =L.NN= places, =F.NN= foes, NN the record number; a clock takes its state's name (they share one symbol).
+
+So names match Daggerfall Unity's scripts (decompiled by Template, which uses the same defaults) wherever the data allows; colliding names get a =#N= suffix.
+
+** Declarations
+
+Resources in section order (items, persons, places, clocks, foes) with their classic attributes; gold items keep max/min as =gold_max=/=gold_min= (0xffff: the level-based default), 0xffff group/subgroup become -1, a 0 face becomes -1, clock minutes become seconds with =clock_n_values= 2.  Then the headless =startup= task (when any action's first argument is "none"), then one task per state: =global-var= when the state mirrors a global, =standard= when actions hang off it, =variable= otherwise.
+
+** Actions
+
+Each action record maps to one IR opcode with its arguments reordered into the IR schema ([[file:opcodes.org][opcodes.org]] lists every mapping).  Special cases:
+- records with several reward or state slots (=give pc=, =have item=, =start task=) become one IR action per used slot; =clear=, =pick one of= and =when= keep their lists;
+- =when-and= / =when-or= become one =when-task= whose terms after the first carry =or= for =when-or=; the "not" flag becomes =negated=;
+- =clicked-npc-gold= becomes =clicked-npc= with gold and an otherwise-task; =send-foe= is =create-foe= with =send=; =give-pc-notify= is =give-pc= in notify mode; cures of vampirism and lycanthropy are =cure-pc-disease= kinds 1 and 2; =create-npc= is =create-npc= when it names a person, =create-npc-at= otherwise;
+- =log=, =prompt= and =rumor-mill= take their message from a constant, not the record's message word;
+- a message word on an opcode without a "saying" form (24 records: =reveal= 11, =give-item-to-foe= 4, =when-and= 3, =change-repute= 2, =clear=, =place-foe=, =make-permanent=, =make-pc-ill= 1 each) becomes a =say= after the action, which is how Template decompiles them (=reveal _newdung_ readmap= / =say 1080=);
+- a required reference stored as "none" cannot be represented; the record is dropped with a quest warning (2 records: =place npc= without a person in =A0C00Y06= and =A0C01Y06=).
+
+QRC messages become markup lines: text runs are joined, new-line and justify codes end a line, centre adds =<ce>=, =0xff= becomes a =<--->= variant separator, font and position codes are dropped (=lf_quest_qrc_message_lines()=).
+
+* Daggerfall Unity front end (=lf-quest-dfu.c=)
+
+A port of Daggerfall Unity's parser (=Questing/Parser.cs=, =Task.cs=, the resource classes, =QuestResource.ParseMessageTags=, =Utility/Table.cs= and the 82 action templates; MIT, notices in the file header and [[file:../licenses.org][licenses.org]]).
+
+** Tables (=LfQuestDfuTables=)
+
+The name tables come from the user's Daggerfall Unity install, never from librefall: =Quests-Places=, =-Foes=, =-Items=, =-Factions=, =-GlobalVars= and =-StaticMessages= are required, =-Diseases=, =-Spells= and =-Sounds= optional.  The format is =Table.cs='s: =schema: a,*b= (=*= marks the key, =$= string literals), =-= comment lines, =//= inline comments, comma rows, decimal or =0x= numbers, case-sensitive keys, first row wins on duplicates.  =lf_quest_dfu_find_tables_dir()= / =lf_quest_dfu_find_quests_dir()= accept the install root, its =StreamingAssets= or the =Quests= directory.
+
+** Parsing
+
+Exactly Daggerfall Unity's structure: a first pass splits =Quest:= / =DisplayName:=, the =QRC:= section and the =QBN:= section (QBN comment lines dropped); QRC message blocks are =Name:  id= headers (=[id]= takes the static message's id) followed by text up to a blank line that is not a paragraph break; QBN lines are classified by their untrimmed start (=clock=, =item=, =person=, =foe=, =place= declare resources; =variable=; =task:= and =until ... performed:= blocks; a first word naming a global variable links a task; the first other block is the headless task).  After every task is declared, each action line is matched against the action templates in Daggerfall Unity's registration order, with Daggerfall Unity's regular expressions (PCRE with duplicate names, which GLib resolves to the first group that matched).
+
+Failures mirror Daggerfall Unity: what it throws on while parsing is an =LF_ERROR_INVALID_DATA= (no name, no QRC or QBN section, a bad message header, a declaration the tables cannot resolve, more than two clock times, an unknown line signature, a duplicate symbol); what it only logs or defers to run time (no template matches a line, an action naming an undeclared symbol, an unknown table name inside an action) drops the action and becomes a warning (=warnings= out parameter and =lf_quest_get_warnings()=).
+
+** Template-order quirks kept
+
+Because the first matching template wins and Daggerfall Unity's patterns are unanchored:
+- =unrestrain foe F= parses as =restrain foe= (the restrain pattern matches inside it and is registered first);
+- =clicked foe F say N= parses as =say N= (=Say= is registered before =ClickedFoe=);
+- =\w+= excludes =.=, so place arguments written =_L.00_= in =pc at=, =reveal= and =dialog link= lines do not resolve (M0B11Y18, S0000016, S0000503 and S0000007 in the shipped scripts; reported as warnings).
+
+These are Daggerfall Unity's behaviour; librefall reproduces them so the same script means the same thing in both engines.
+
+* Source selection (=LfQuestLibrary=)
+
+=lf_quest_library_new(arena2, dfu_path, mode, error)= with =LfQuestSourceMode=:
+
+| Mode               | Option value         | Loads                                                     |
+|--------------------+----------------------+-----------------------------------------------------------|
+| qbn                | =qbn=                | =ARENA2/NAME.QBN= + =.QRC=                                |
+| dfu                | =dfu=                | Daggerfall Unity =Quests/NAME.txt= with its =Tables=       |
+| qbn-dfu-override   | =qbn+dfu-override=   | the text when it exists, the classic pair otherwise       |
+
+=lf_quest_source_mode_parse()= accepts the option spelling (the enum nick cannot contain =+=).  Built quests are cached; =lf_quest_library_attach()= makes the library a machine's loader (=start quest=, =run quest=, restoring saves).  The values come from the requested =quests.source= and =quests.dfu-path= options.
+
+* Differential test
+
+=tests/arena2/test-arena2-quests.c= builds every quest present in both sources with both front ends (227 of the 232 classic quests have a Daggerfall Unity script) and compares the IR.  Text resources and tasks are paired with classic ones by the hash the classic record stores, then by Template's =S.NN= naming, then by position.  Results on the Steam data and Daggerfall Unity's =master= scripts (2026-10-16):
+
+| Measure                                              | Result                                   |
+|------------------------------------------------------+------------------------------------------|
+| quests compared                                      | 227                                      |
+| quests with equal resource counts per kind           | 165                                      |
+| places: paired / attributes equal                    | 277 / 234 (scope, p1, p2)                |
+| persons: paired / attributes equal                   | 497 / 425 (group, faction)               |
+| items: paired / attributes equal                     | 462 / 451 (gold or group+subgroup)       |
+| foes: paired / attributes equal                      | 382 / 382 (type, count)                  |
+| clocks: paired / attributes equal                    | 329 / 274 (flags but bit 0, type, times) |
+| text tasks: paired (hash, S.NN, position)            | 2894: 1245 + 1158 + 192                  |
+| paired tasks with the same opcode multiset           | 2000                                     |
+| quests with the same whole opcode multiset           | 63                                       |
+
+The rest are Daggerfall Unity's documented edits (added =_clearclick_= / =_badend_= tasks with =when=, =say= and =clear=, removed delays, named questors in the main quest, extra =remove foe= / =take= lines) and Template's lossy table names (a classic dungeon type printed as the generic =dungeon=, =Local_4.10k= printed as =Local_4.0=, clock flag 1 omitted).  The largest opcode differences, text minus classic summed over all quests: =when-task= +164, =say= +122, =take-item= +26, =log-message= +26, =start-task= +24, =add-dialog= +24, =unset-task= +22, =make-permanent= +19, =dialog-link= +17.  The quests inspected by hand (=A0C00Y00=, =10C00Y00=, =M0B00Y00=) differ only by such edits; splitting classic message words into =say= actions removed the one systematic difference found (=say= went from +145 to +122).  The test reports and does not fail on differences; it fails when a quest does not build in either front end.

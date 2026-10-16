@@ -1,0 +1,49 @@
+# weather.yaml - regional weather chances (LfWeather)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Percent chances of each weather per weather climate and season, as
+# Daggerfall Unity ships them in Resources/WeatherTable.json (taken from
+# the weather table of The Daggerfall Chronicles, p. 47).  A weather
+# without an entry has no chance; each season adds up to 100 (LfWeather
+# normalizes a season that does not).  Weather climates: desert (CLIMATE
+# 224, 225), mountains (226, 230), jungle (227), swamp (228 and the
+# ocean 223), subtropical (229), woodlands (231, 232).  See
+# docs/world/weather.org.
+provenance:
+  source: "Daggerfall Unity Assets/Resources/WeatherTable.json (Daggerfall Chronicles p. 47)"
+  license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
+  notes: "numbers only; keys are LfWeatherType nicks and season names"
+data:
+  climates:
+    desert:
+      winter: {sunny: 75, cloudy: 15, fog: 3, rain: 5, thunder: 2}
+      spring: {sunny: 75, cloudy: 15, rain: 5, thunder: 5}
+      summer: {sunny: 85, cloudy: 15}
+      fall: {sunny: 80, cloudy: 15, rain: 3, thunder: 2}
+    mountains:
+      winter: {sunny: 18, cloudy: 20, overcast: 25, fog: 2, snow: 35}
+      spring: {sunny: 30, cloudy: 23, overcast: 15, fog: 2, rain: 20, thunder: 10}
+      summer: {sunny: 45, cloudy: 25, overcast: 15, rain: 10, thunder: 5}
+      fall: {sunny: 30, cloudy: 18, overcast: 20, fog: 2, rain: 20, thunder: 10}
+    jungle:
+      winter: {sunny: 15, cloudy: 20, overcast: 25, fog: 3, rain: 25, thunder: 12}
+      spring: {sunny: 20, cloudy: 15, overcast: 10, fog: 3, rain: 37, thunder: 15}
+      summer: {sunny: 35, cloudy: 20, overcast: 10, rain: 25, thunder: 10}
+      fall: {sunny: 20, cloudy: 20, overcast: 20, rain: 25, thunder: 15}
+    swamp:
+      winter: {sunny: 15, cloudy: 20, overcast: 25, fog: 25, snow: 15}
+      spring: {sunny: 10, cloudy: 10, overcast: 20, fog: 20, rain: 25, thunder: 15}
+      summer: {sunny: 25, cloudy: 15, overcast: 15, fog: 15, rain: 20, thunder: 10}
+      fall: {sunny: 15, cloudy: 15, overcast: 15, fog: 20, rain: 20, thunder: 15}
+    subtropical:
+      winter: {sunny: 20, cloudy: 20, overcast: 20, fog: 5, rain: 25, thunder: 10}
+      spring: {sunny: 30, cloudy: 15, overcast: 10, fog: 3, rain: 27, thunder: 15}
+      summer: {sunny: 40, cloudy: 15, overcast: 10, rain: 20, thunder: 15}
+      fall: {sunny: 25, cloudy: 20, overcast: 15, rain: 25, thunder: 15}
+    woodlands:
+      winter: {sunny: 25, cloudy: 15, overcast: 20, fog: 5, rain: 10, snow: 25}
+      spring: {sunny: 35, cloudy: 15, overcast: 10, fog: 5, rain: 25, thunder: 10}
+      summer: {sunny: 60, cloudy: 20, overcast: 5, rain: 10, thunder: 5}
+      fall: {sunny: 25, cloudy: 15, overcast: 20, fog: 10, rain: 20, thunder: 10}

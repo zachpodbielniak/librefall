@@ -39,6 +39,9 @@ static gchar    *opt_out = NULL;
 static gchar    *opt_palette = NULL;
 static gboolean  opt_stats = FALSE;
 static gboolean  opt_text = FALSE;
+static gchar    *opt_source = NULL;
+static gchar    *opt_dfu_path = NULL;
+static gchar    *opt_location = NULL;
 static gboolean  opt_version = FALSE;
 static gboolean  opt_license = FALSE;
 
@@ -55,6 +58,12 @@ static GOptionEntry entries[] = {
 	  "qbn: treat the path as a directory and report decoding statistics", NULL },
 	{ "text", 't', 0, G_OPTION_ARG_NONE, &opt_text,
 	  "qbn: also print the quest's QRC messages", NULL },
+	{ "source", 0, 0, G_OPTION_ARG_STRING, &opt_source,
+	  "quest: qbn (default), dfu or qbn+dfu-override", "MODE" },
+	{ "dfu-path", 0, 0, G_OPTION_ARG_FILENAME, &opt_dfu_path,
+	  "quest: a Daggerfall Unity install for quest text", "PATH" },
+	{ "location", 'l', 0, G_OPTION_ARG_STRING, &opt_location,
+	  "buildings: the town to list", "NAME" },
 	{ "version", 'V', 0, G_OPTION_ARG_NONE, &opt_version,
 	  "Print version and exit", NULL },
 	{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license,
@@ -82,7 +91,10 @@ static const gchar examples[] =
 	"  lf-dump spells ARENA2/SPELLS.STD\n"
 	"  lf-dump vid ARENA2/ANIM0000.VID --frame 10 --out /tmp/vid\n"
 	"  lf-dump flc ARENA2/AZURA.FLC --out /tmp/flc\n"
-	"  lf-dump midi ARENA2/MIDI.BSA --record 3 --out /tmp/music\n";
+	"  lf-dump midi ARENA2/MIDI.BSA --record 3 --out /tmp/music\n"
+	"  lf-dump quest ARENA2/_BRISIEN.QBN\n"
+	"  lf-dump quest _TUTOR__ --source dfu --dfu-path ~/games/DaggerfallUnity\n"
+	"  lf-dump buildings ARENA2 --location Daggerfall\n";
 
 static const gchar license_text[] =
 	"lf-dump - part of librefall\n"
@@ -170,6 +182,9 @@ main(
 	opts.palette = opt_palette;
 	opts.stats = opt_stats;
 	opts.text = opt_text;
+	opts.source = opt_source;
+	opts.dfu_path = opt_dfu_path;
+	opts.location = opt_location;
 
 	command = argv[1];
 	status = LF_DUMP_EXIT_USAGE;
@@ -188,5 +203,8 @@ main(
 
 	g_free(opt_out);
 	g_free(opt_palette);
+	g_free(opt_source);
+	g_free(opt_dfu_path);
+	g_free(opt_location);
 	return status;
 }

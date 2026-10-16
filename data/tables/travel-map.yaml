@@ -1,0 +1,74 @@
+# travel-map.yaml - the travel map's region maps and location colours
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Where each region map image (FMAP*.IMG, 320 x 160, from the user's
+# ARENA2) lies on the 1000 x 500 world map: the map pixel of its
+# top-left corner and how many panel pixels one map pixel covers.
+# Numbers from Daggerfall Unity's DaggerfallTravelMapWindow
+# (PopulateRegionOffsetDict, GetRegionMapScale and the Betony / Cybiades
+# corrections of UpdateMouseOverLocation folded into the origins:
+# Betony (19) and Cybiades (61) show a 4x zoomed map).  Regions 0, 1 and
+# 16 have two or four map images (A..D, left to right then down).
+# dot-colors are FMAP_PAL.COL indices per location kind (GetPixelColorIndex
+# order).  See docs/travel/travel-map.org.
+provenance:
+  source: "Daggerfall Unity Assets/Scripts/Game/UserInterfaceWindows/DaggerfallTravelMapWindow.cs"
+  license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
+  notes: "file names and numbers only; the art and the palette are read from ARENA2"
+data:
+  dot-colors: [237, 240, 243, 246, 0, 53, 51, 55, 96, 101, 39, 33, 35, 37]
+  identify-color: 244
+  maps:
+    - {name: FMAPAI00.IMG, x: 212, y: 340, scale: 1}
+    - {name: FMAPBI00.IMG, x: 322, y: 340, scale: 1}
+    - {name: FMAPAI01.IMG, x: 583, y: 279, scale: 1}
+    - {name: FMAPBI01.IMG, x: 680, y: 279, scale: 1}
+    - {name: FMAPCI01.IMG, x: 583, y: 340, scale: 1}
+    - {name: FMAPDI01.IMG, x: 680, y: 340, scale: 1}
+    - {name: FMAP0I05.IMG, x: 381, y: 4, scale: 1}
+    - {name: FMAP0I09.IMG, x: 525, y: 114, scale: 1}
+    - {name: FMAP0I11.IMG, x: 437, y: 340, scale: 1}
+    - {name: FMAPAI16.IMG, x: 578, y: 0, scale: 1}
+    - {name: FMAPBI16.IMG, x: 680, y: 0, scale: 1}
+    - {name: FMAPCI16.IMG, x: 578, y: 52, scale: 1}
+    - {name: FMAPDI16.IMG, x: 680, y: 52, scale: 1}
+    - {name: FMAP0I17.IMG, x: 39, y: 106, scale: 1}
+    - {name: FMAP0I18.IMG, x: 20, y: 29, scale: 1}
+    - {name: FMAP0I19.IMG, x: 80, y: 242, scale: 4}
+    - {name: FMAP0I20.IMG, x: 217, y: 293, scale: 1}
+    - {name: FMAP0I21.IMG, x: 263, y: 79, scale: 1}
+    - {name: FMAP0I22.IMG, x: 548, y: 219, scale: 1}
+    - {name: FMAP0I23.IMG, x: 680, y: 146, scale: 1}
+    - {name: FMAP0I26.IMG, x: 680, y: 80, scale: 1}
+    - {name: FMAP0I32.IMG, x: 41, y: 0, scale: 1}
+    - {name: FMAP0I33.IMG, x: 660, y: 101, scale: 1}
+    - {name: FMAP0I34.IMG, x: 578, y: 40, scale: 1}
+    - {name: FMAP0I35.IMG, x: 525, y: 3, scale: 1}
+    - {name: FMAP0I36.IMG, x: 440, y: 40, scale: 1}
+    - {name: FMAP0I37.IMG, x: 448, y: 0, scale: 1}
+    - {name: FMAP0I38.IMG, x: 366, y: 0, scale: 1}
+    - {name: FMAP0I39.IMG, x: 300, y: 8, scale: 1}
+    - {name: FMAP0I40.IMG, x: 202, y: 0, scale: 1}
+    - {name: FMAP0I41.IMG, x: 223, y: 6, scale: 1}
+    - {name: FMAP0I42.IMG, x: 148, y: 76, scale: 1}
+    - {name: FMAP0I43.IMG, x: 15, y: 340, scale: 1}
+    - {name: FMAP0I44.IMG, x: 61, y: 340, scale: 1}
+    - {name: FMAP0I45.IMG, x: 86, y: 338, scale: 1}
+    - {name: FMAP0I46.IMG, x: 132, y: 340, scale: 1}
+    - {name: FMAP0I47.IMG, x: 344, y: 309, scale: 1}
+    - {name: FMAP0I48.IMG, x: 381, y: 251, scale: 1}
+    - {name: FMAP0I49.IMG, x: 553, y: 255, scale: 1}
+    - {name: FMAP0I50.IMG, x: 661, y: 217, scale: 1}
+    - {name: FMAP0I51.IMG, x: 672, y: 275, scale: 1}
+    - {name: FMAP0I52.IMG, x: 680, y: 256, scale: 1}
+    - {name: FMAP0I53.IMG, x: 680, y: 340, scale: 1}
+    - {name: FMAP0I54.IMG, x: 491, y: 340, scale: 1}
+    - {name: FMAP0I55.IMG, x: 293, y: 340, scale: 1}
+    - {name: FMAP0I56.IMG, x: 263, y: 340, scale: 1}
+    - {name: FMAP0I57.IMG, x: 680, y: 157, scale: 1}
+    - {name: FMAP0I58.IMG, x: 17, y: 53, scale: 1}
+    - {name: FMAP0I59.IMG, x: 0, y: 0, scale: 1}
+    - {name: FMAP0I60.IMG, x: 107, y: 11, scale: 1}
+    - {name: FMAP0I61.IMG, x: 394, y: 324, scale: 4}

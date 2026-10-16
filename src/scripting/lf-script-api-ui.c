@@ -27,6 +27,10 @@
  *
  * The windows belong to the game's window: they exist only when the
  * game runs windowed (without --no-window) and once its window started.
+ * The addon functions (create_frame, register_event, replace, saved
+ * variables, game queries, ...) live in lf-script-api-ui-addons.c and
+ * are spliced into this table.
+ *
  * Without a game the calls raise LF_ERROR_UNSUPPORTED; argument checks
  * come first.  While a window is open the session does not tick, so
  * post-update handlers stop: a script that waits on an open window
@@ -35,6 +39,7 @@
 
 #include "librefall.h"
 #include "scripting/lf-script-api-private.h"
+#include "scripting/lf-script-api-ui-addons-private.h"
 
 /*
  * read_kind:
@@ -262,5 +267,7 @@ const LfHostFunction lf_script_api_ui_functions[] = {
 	{ "lf_ui_is_open", host_ui_is_open },
 	{ "lf_ui_any_open", host_ui_any_open },
 	{ "lf_ui_click", host_ui_click },
+	/* M10: frames, events, addons, saved variables, game queries */
+	LF_SCRIPT_API_UI_ADDON_FUNCTIONS
 	{ NULL, NULL }
 };

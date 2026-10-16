@@ -123,6 +123,25 @@ lf_input_parse_key(
 	return FALSE;
 }
 
+/* lf_input_key_name: letters, digits, F and keypad keys, then the table */
+gchar *
+lf_input_key_name(gint code)
+{
+	guint i;
+
+	if ((code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9'))
+		return g_strdup_printf("%c", (gchar)code);
+	if (code >= GRL_KEY_F1 && code <= GRL_KEY_F12)
+		return g_strdup_printf("F%d", code - GRL_KEY_F1 + 1);
+	if (code >= GRL_KEY_KP_0 && code <= GRL_KEY_KP_9)
+		return g_strdup_printf("KP%d", code - GRL_KEY_KP_0);
+	for (i = 0; i < G_N_ELEMENTS(key_names); i++) {
+		if (key_names[i].code == code)
+			return g_strdup(key_names[i].name);
+	}
+	return NULL;
+}
+
 typedef struct {
 	LfInputDevice device;
 	gint          code;

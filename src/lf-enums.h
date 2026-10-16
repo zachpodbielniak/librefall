@@ -95,6 +95,35 @@ G_BEGIN_DECLS
  * @LF_HOOK_EFFECT_ROUND: a script-registered effect runs a magic round
  *   (only effects registered through lf.magic.register_effect())
  * @LF_HOOK_MAGIC_ROUND: a magic round passed (once per game minute)
+ * @LF_HOOK_QUEST_STARTED: a quest run started (M7 quest lane, wired by
+ *   the M6 contract)
+ * @LF_HOOK_QUEST_ENDED: a quest run ended and was tombstoned
+ * @LF_HOOK_QUEST_TASK_SET: a quest task was set or cleared
+ * @LF_HOOK_QUEST_MESSAGE: a quest showed a message (popup, note, rumour)
+ * @LF_HOOK_QUEST_PROMPT: a quest asks the player a question
+ *   (consumable: a consuming handler answers it itself)
+ * @LF_HOOK_QUEST_REQUEST: a quest asks for something no subsystem
+ *   performs yet (consumable: a consuming handler performed it)
+ * @LF_HOOK_NPC_CLICKED: the player activated a person, static or
+ *   mobile (consumable: a consuming handler replaces the default talk,
+ *   trade or service reaction; M6)
+ * @LF_HOOK_TALK_STARTED: a conversation with an NPC began (M6)
+ * @LF_HOOK_TALK_ENDED: the conversation ended (M6)
+ * @LF_HOOK_TOPIC_ASKED: the player asked a topic in the talk window
+ *   (transform: a handler may replace the answer; M6)
+ * @LF_HOOK_REPUTATION_CHANGED: the player's reputation with a faction
+ *   or the legal reputation of a region changed (M6)
+ * @LF_HOOK_FACTION_JOINED: the player joined a guild, temple, order or
+ *   other joinable faction (M6)
+ * @LF_HOOK_GUILD_PROMOTED: the player's rank in a guild rose (M6)
+ * @LF_HOOK_ITEM_BOUGHT: the player bought an item (M6)
+ * @LF_HOOK_ITEM_SOLD: the player sold an item (M6)
+ * @LF_HOOK_CRIME_COMMITTED: the player committed a crime that counts
+ *   (seen, or found out; M6)
+ * @LF_HOOK_ARRESTED: guards arrested the player (M6)
+ * @LF_HOOK_SENTENCED: a court sentenced the player (M6)
+ * @LF_HOOK_BUILDING_LOCKED: the game decides whether a building's door
+ *   is locked (decision: allow opens it, deny locks it; M6)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -183,6 +212,29 @@ typedef enum {
 	LF_HOOK_EFFECT_ENDED,
 	LF_HOOK_EFFECT_ROUND,
 	LF_HOOK_MAGIC_ROUND,
+
+	/* M7 quest lane (applied by the M6 contract) */
+	LF_HOOK_QUEST_STARTED,
+	LF_HOOK_QUEST_ENDED,
+	LF_HOOK_QUEST_TASK_SET,
+	LF_HOOK_QUEST_MESSAGE,
+	LF_HOOK_QUEST_PROMPT,
+	LF_HOOK_QUEST_REQUEST,
+
+	/* M6 (towns); reductions in lf_hook_point_get_reduction() */
+	LF_HOOK_NPC_CLICKED,
+	LF_HOOK_TALK_STARTED,
+	LF_HOOK_TALK_ENDED,
+	LF_HOOK_TOPIC_ASKED,
+	LF_HOOK_REPUTATION_CHANGED,
+	LF_HOOK_FACTION_JOINED,
+	LF_HOOK_GUILD_PROMOTED,
+	LF_HOOK_ITEM_BOUGHT,
+	LF_HOOK_ITEM_SOLD,
+	LF_HOOK_CRIME_COMMITTED,
+	LF_HOOK_ARRESTED,
+	LF_HOOK_SENTENCED,
+	LF_HOOK_BUILDING_LOCKED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -476,6 +528,8 @@ GType lf_activation_mode_get_type(void) G_GNUC_CONST;
  * @LF_ACTIVATION_OUTCOME_INFO: info mode described the target
  * @LF_ACTIVATION_OUTCOME_CONTAINER_OPENED: a treasure pile, corpse or
  *   dropped loot within reach opened (#LfSession::container-opened; M3)
+ * @LF_ACTIVATION_OUTCOME_NPC: a person within reach was clicked
+ *   (lf_npc_manager_click(); M6)
  *
  * What one lf_activation_activate() call did.
  */
@@ -491,7 +545,8 @@ typedef enum {
 	LF_ACTIVATION_OUTCOME_EXITED,
 	LF_ACTIVATION_OUTCOME_LADDER,
 	LF_ACTIVATION_OUTCOME_INFO,
-	LF_ACTIVATION_OUTCOME_CONTAINER_OPENED
+	LF_ACTIVATION_OUTCOME_CONTAINER_OPENED,
+	LF_ACTIVATION_OUTCOME_NPC
 } LfActivationOutcome;
 
 GType lf_activation_outcome_get_type(void) G_GNUC_CONST;
@@ -1488,6 +1543,28 @@ GType lf_save_kind_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_USE_MAGIC_ITEM: the list of usable magic items (M5)
  * @LF_UI_WINDOW_KIND_EFFECT_CHOICE: the choice an effect waits for
  *   (Create Item, Dispel Magic, Teleport, Identify; M5)
+ * @LF_UI_WINDOW_KIND_TRAVEL_MAP: the travel map and its travel popup
+ *   (M8 travel lane; V)
+ * @LF_UI_WINDOW_KIND_AUTOMAP: the dungeon and interior automap (M8
+ *   automap lane; M inside)
+ * @LF_UI_WINDOW_KIND_EXTERIOR_AUTOMAP: the town map (M8 automap lane;
+ *   M outside)
+ * @LF_UI_WINDOW_KIND_TALK: the talk window (M6, U6.4)
+ * @LF_UI_WINDOW_KIND_MERCHANT_SERVICES: the shopkeeper's service popup
+ *   (talk, sell, buy, repair, identify; M6, U6.5)
+ * @LF_UI_WINDOW_KIND_TRADE: the trade window (buy, sell, repair,
+ *   identify; M6, U6.5)
+ * @LF_UI_WINDOW_KIND_GUILD_SERVICES: a guild's, temple's or order's
+ *   service popup (join, training, quests, spells, ...; M6, U6.2)
+ * @LF_UI_WINDOW_KIND_BANK: the banking window (M6, U6.5)
+ * @LF_UI_WINDOW_KIND_TAVERN: the tavern popup (rooms, drinks; M6, U6.5)
+ * @LF_UI_WINDOW_KIND_COURT: the court window (sentencing; M6, U6.6)
+ * @LF_UI_WINDOW_KIND_QUEST_JOURNAL: the quest journal and notes (M6,
+ *   U6.7)
+ * @LF_UI_WINDOW_KIND_QUEST_OFFER: a questor's or guild's quest offer,
+ *   or the guild quest list (M6, U6.7)
+ * @LF_UI_WINDOW_KIND_MESSAGE_BOX: the classic message box: quest
+ *   popups and letters, prompts, shop quality, notices (M6, U6.7)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1506,7 +1583,20 @@ typedef enum {
 	LF_UI_WINDOW_KIND_POTION_MAKER,
 	LF_UI_WINDOW_KIND_ITEM_MAKER,
 	LF_UI_WINDOW_KIND_USE_MAGIC_ITEM,
-	LF_UI_WINDOW_KIND_EFFECT_CHOICE
+	LF_UI_WINDOW_KIND_EFFECT_CHOICE,
+	LF_UI_WINDOW_KIND_TRAVEL_MAP,
+	LF_UI_WINDOW_KIND_AUTOMAP,
+	LF_UI_WINDOW_KIND_EXTERIOR_AUTOMAP,
+	LF_UI_WINDOW_KIND_TALK,
+	LF_UI_WINDOW_KIND_MERCHANT_SERVICES,
+	LF_UI_WINDOW_KIND_TRADE,
+	LF_UI_WINDOW_KIND_GUILD_SERVICES,
+	LF_UI_WINDOW_KIND_BANK,
+	LF_UI_WINDOW_KIND_TAVERN,
+	LF_UI_WINDOW_KIND_COURT,
+	LF_UI_WINDOW_KIND_QUEST_JOURNAL,
+	LF_UI_WINDOW_KIND_QUEST_OFFER,
+	LF_UI_WINDOW_KIND_MESSAGE_BOX
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;
@@ -2450,6 +2540,490 @@ typedef enum {
 
 GType lf_enchantment_type_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_ENCHANTMENT_TYPE (lf_enchantment_type_get_type())
+
+/*
+ * M6 (towns; docs/design/m6-contract.org).
+ */
+
+/**
+ * LfFactionType:
+ * @LF_FACTION_TYPE_NONE: no type
+ * @LF_FACTION_TYPE_DAEDRA: a Daedra prince
+ * @LF_FACTION_TYPE_GOD: a god (temples follow one)
+ * @LF_FACTION_TYPE_GROUP: a group (guilds, orders, the Dark Brotherhood)
+ * @LF_FACTION_TYPE_SUBGROUP: a subgroup of a group
+ * @LF_FACTION_TYPE_INDIVIDUAL: an individual (rulers, quest givers)
+ * @LF_FACTION_TYPE_OFFICIAL: an official
+ * @LF_FACTION_TYPE_VAMPIRE_CLAN: a vampire clan
+ * @LF_FACTION_TYPE_PROVINCE: a province or region
+ * @LF_FACTION_TYPE_WITCHES_COVEN: a witches coven
+ * @LF_FACTION_TYPE_TEMPLE: a temple
+ * @LF_FACTION_TYPE_KNIGHTLY_GUARD: a knightly order or guard
+ * @LF_FACTION_TYPE_MAGIC_USER: magic users
+ * @LF_FACTION_TYPE_GENERIC: a generic group
+ * @LF_FACTION_TYPE_THIEVES: thieves
+ * @LF_FACTION_TYPE_COURTS: a court
+ * @LF_FACTION_TYPE_PEOPLE: the people of a region
+ *
+ * The type field of a FACTION.TXT faction (Daggerfall Unity's
+ * `FactionFile.FactionTypes`).
+ */
+typedef enum {
+	LF_FACTION_TYPE_NONE = -1,
+	LF_FACTION_TYPE_DAEDRA = 0,
+	LF_FACTION_TYPE_GOD = 1,
+	LF_FACTION_TYPE_GROUP = 2,
+	LF_FACTION_TYPE_SUBGROUP = 3,
+	LF_FACTION_TYPE_INDIVIDUAL = 4,
+	LF_FACTION_TYPE_OFFICIAL = 5,
+	LF_FACTION_TYPE_VAMPIRE_CLAN = 6,
+	LF_FACTION_TYPE_PROVINCE = 7,
+	LF_FACTION_TYPE_WITCHES_COVEN = 8,
+	LF_FACTION_TYPE_TEMPLE = 9,
+	LF_FACTION_TYPE_KNIGHTLY_GUARD = 10,
+	LF_FACTION_TYPE_MAGIC_USER = 11,
+	LF_FACTION_TYPE_GENERIC = 12,
+	LF_FACTION_TYPE_THIEVES = 13,
+	LF_FACTION_TYPE_COURTS = 14,
+	LF_FACTION_TYPE_PEOPLE = 15
+} LfFactionType;
+
+GType lf_faction_type_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_FACTION_TYPE (lf_faction_type_get_type())
+
+/**
+ * LfGuildGroup:
+ * @LF_GUILD_GROUP_NONE: no guild group
+ * @LF_GUILD_GROUP_GGROUP0: unnamed group 0
+ * @LF_GUILD_GROUP_GGROUP1: unnamed group 1
+ * @LF_GUILD_GROUP_OBLIVION: Oblivion (Daedra)
+ * @LF_GUILD_GROUP_DARK_BROTHERHOOD: the Dark Brotherhood
+ * @LF_GUILD_GROUP_GENERAL_POPULACE: the general populace (the Thieves
+ *   Guild when the social group is the underworld)
+ * @LF_GUILD_GROUP_BARDS: bards
+ * @LF_GUILD_GROUP_THE_FEY: the fey
+ * @LF_GUILD_GROUP_PROSTITUTES: prostitutes
+ * @LF_GUILD_GROUP_GGROUP8: unnamed group 8
+ * @LF_GUILD_GROUP_KNIGHTLY_ORDER: a knightly order
+ * @LF_GUILD_GROUP_MAGES_GUILD: the Mages Guild
+ * @LF_GUILD_GROUP_FIGHTERS_GUILD: the Fighters Guild
+ * @LF_GUILD_GROUP_GGROUP12: unnamed group 12
+ * @LF_GUILD_GROUP_GGROUP13: unnamed group 13
+ * @LF_GUILD_GROUP_NECROMANCERS: necromancers
+ * @LF_GUILD_GROUP_REGION: a region
+ * @LF_GUILD_GROUP_GGROUP16: unnamed group 16
+ * @LF_GUILD_GROUP_HOLY_ORDER: a temple (holy order)
+ * @LF_GUILD_GROUP_GGROUP18: unnamed group 18
+ * @LF_GUILD_GROUP_GGROUP19: unnamed group 19
+ * @LF_GUILD_GROUP_GGROUP20: unnamed group 20
+ * @LF_GUILD_GROUP_GGROUP21: unnamed group 21
+ * @LF_GUILD_GROUP_WITCHES: witches
+ * @LF_GUILD_GROUP_VAMPIRES: vampires
+ * @LF_GUILD_GROUP_ORSINIUM: Orsinium
+ *
+ * The ggroup field of a FACTION.TXT faction (Daggerfall Unity's
+ * `FactionFile.GuildGroups`); it decides which guild a faction's NPCs
+ * and halls belong to.
+ */
+typedef enum {
+	LF_GUILD_GROUP_NONE = -1,
+	LF_GUILD_GROUP_GGROUP0 = 0,
+	LF_GUILD_GROUP_GGROUP1 = 1,
+	LF_GUILD_GROUP_OBLIVION = 2,
+	LF_GUILD_GROUP_DARK_BROTHERHOOD = 3,
+	LF_GUILD_GROUP_GENERAL_POPULACE = 4,
+	LF_GUILD_GROUP_BARDS = 5,
+	LF_GUILD_GROUP_THE_FEY = 6,
+	LF_GUILD_GROUP_PROSTITUTES = 7,
+	LF_GUILD_GROUP_GGROUP8 = 8,
+	LF_GUILD_GROUP_KNIGHTLY_ORDER = 9,
+	LF_GUILD_GROUP_MAGES_GUILD = 10,
+	LF_GUILD_GROUP_FIGHTERS_GUILD = 11,
+	LF_GUILD_GROUP_GGROUP12 = 12,
+	LF_GUILD_GROUP_GGROUP13 = 13,
+	LF_GUILD_GROUP_NECROMANCERS = 14,
+	LF_GUILD_GROUP_REGION = 15,
+	LF_GUILD_GROUP_GGROUP16 = 16,
+	LF_GUILD_GROUP_HOLY_ORDER = 17,
+	LF_GUILD_GROUP_GGROUP18 = 18,
+	LF_GUILD_GROUP_GGROUP19 = 19,
+	LF_GUILD_GROUP_GGROUP20 = 20,
+	LF_GUILD_GROUP_GGROUP21 = 21,
+	LF_GUILD_GROUP_WITCHES = 22,
+	LF_GUILD_GROUP_VAMPIRES = 23,
+	LF_GUILD_GROUP_ORSINIUM = 24
+} LfGuildGroup;
+
+GType lf_guild_group_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_GUILD_GROUP (lf_guild_group_get_type())
+
+/**
+ * LfGuildKind:
+ * @LF_GUILD_KIND_NONE: not a joinable guild
+ * @LF_GUILD_KIND_FIGHTERS_GUILD: the Fighters Guild
+ * @LF_GUILD_KIND_MAGES_GUILD: the Mages Guild
+ * @LF_GUILD_KIND_THIEVES_GUILD: the Thieves Guild
+ * @LF_GUILD_KIND_DARK_BROTHERHOOD: the Dark Brotherhood
+ * @LF_GUILD_KIND_TEMPLE: one of the eight temples (holy orders)
+ * @LF_GUILD_KIND_KNIGHTLY_ORDER: one of the knightly orders
+ * @LF_GUILD_KIND_WITCHES_COVEN: a witches coven (services only)
+ *
+ * The guild implementations of Daggerfall Unity's `Game/Guilds`
+ * (FightersGuild, MagesGuild, ThievesGuild, DarkBrotherhood, Temple,
+ * KnightlyOrder; witches covens are a non-member guild).
+ */
+typedef enum {
+	LF_GUILD_KIND_NONE,
+	LF_GUILD_KIND_FIGHTERS_GUILD,
+	LF_GUILD_KIND_MAGES_GUILD,
+	LF_GUILD_KIND_THIEVES_GUILD,
+	LF_GUILD_KIND_DARK_BROTHERHOOD,
+	LF_GUILD_KIND_TEMPLE,
+	LF_GUILD_KIND_KNIGHTLY_ORDER,
+	LF_GUILD_KIND_WITCHES_COVEN
+} LfGuildKind;
+
+GType lf_guild_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_GUILD_KIND (lf_guild_kind_get_type())
+
+/**
+ * LfGuildService:
+ * @LF_GUILD_SERVICE_TRAINING: skill training for gold
+ * @LF_GUILD_SERVICE_QUESTS: the guild's quests
+ * @LF_GUILD_SERVICE_REPAIR: item repair
+ * @LF_GUILD_SERVICE_IDENTIFY: identifying magic items
+ * @LF_GUILD_SERVICE_DONATE: a donation (temples)
+ * @LF_GUILD_SERVICE_CURE_DISEASE: curing diseases (temples)
+ * @LF_GUILD_SERVICE_BUY_POTIONS: buying potions
+ * @LF_GUILD_SERVICE_MAKE_POTIONS: the potion maker
+ * @LF_GUILD_SERVICE_BUY_SPELLS: buying spells (temples, orders)
+ * @LF_GUILD_SERVICE_BUY_SPELLS_MAGES: buying spells in the Mages Guild
+ * @LF_GUILD_SERVICE_MAKE_SPELLS: the spellmaker
+ * @LF_GUILD_SERVICE_BUY_MAGIC_ITEMS: buying magic items
+ * @LF_GUILD_SERVICE_MAKE_MAGIC_ITEMS: the item maker
+ * @LF_GUILD_SERVICE_SELL_MAGIC_ITEMS: selling magic items
+ * @LF_GUILD_SERVICE_TELEPORT: the Mages Guild teleport service
+ * @LF_GUILD_SERVICE_DAEDRA_SUMMONING: summoning a Daedra prince
+ * @LF_GUILD_SERVICE_SPYMASTER: the Thieves Guild spymaster
+ * @LF_GUILD_SERVICE_BUY_SOULGEMS: buying soul gems
+ * @LF_GUILD_SERVICE_RECEIVE_ARMOR: a knightly order's armor
+ * @LF_GUILD_SERVICE_RECEIVE_HOUSE: a knightly order's house
+ *
+ * A service a guild NPC offers (Daggerfall Unity's
+ * `Guilds.GuildServices`).
+ */
+typedef enum {
+	LF_GUILD_SERVICE_TRAINING,
+	LF_GUILD_SERVICE_QUESTS,
+	LF_GUILD_SERVICE_REPAIR,
+	LF_GUILD_SERVICE_IDENTIFY,
+	LF_GUILD_SERVICE_DONATE,
+	LF_GUILD_SERVICE_CURE_DISEASE,
+	LF_GUILD_SERVICE_BUY_POTIONS,
+	LF_GUILD_SERVICE_MAKE_POTIONS,
+	LF_GUILD_SERVICE_BUY_SPELLS,
+	LF_GUILD_SERVICE_BUY_SPELLS_MAGES,
+	LF_GUILD_SERVICE_MAKE_SPELLS,
+	LF_GUILD_SERVICE_BUY_MAGIC_ITEMS,
+	LF_GUILD_SERVICE_MAKE_MAGIC_ITEMS,
+	LF_GUILD_SERVICE_SELL_MAGIC_ITEMS,
+	LF_GUILD_SERVICE_TELEPORT,
+	LF_GUILD_SERVICE_DAEDRA_SUMMONING,
+	LF_GUILD_SERVICE_SPYMASTER,
+	LF_GUILD_SERVICE_BUY_SOULGEMS,
+	LF_GUILD_SERVICE_RECEIVE_ARMOR,
+	LF_GUILD_SERVICE_RECEIVE_HOUSE
+} LfGuildService;
+
+GType lf_guild_service_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_GUILD_SERVICE (lf_guild_service_get_type())
+
+/**
+ * LfNpcKind:
+ * @LF_NPC_KIND_STATIC: a static person placed by an RMB block or an
+ *   interior (shopkeepers, guild members, nobles, quest givers)
+ * @LF_NPC_KIND_MOBILE: a townsperson walking the city navigation grid
+ * @LF_NPC_KIND_GUARD: a city guard (spawned for crimes)
+ *
+ * What kind of person an #LfNpc is.
+ */
+typedef enum {
+	LF_NPC_KIND_STATIC,
+	LF_NPC_KIND_MOBILE,
+	LF_NPC_KIND_GUARD
+} LfNpcKind;
+
+GType lf_npc_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_NPC_KIND (lf_npc_kind_get_type())
+
+/**
+ * LfNpcService:
+ * @LF_NPC_SERVICE_TALK: a conversation (the talk window)
+ * @LF_NPC_SERVICE_MERCHANT: a shopkeeper's services (buy, sell, repair,
+ *   identify, talk)
+ * @LF_NPC_SERVICE_GUILD: a guild, temple or order member's services
+ * @LF_NPC_SERVICE_BANK: a banker (the banking window)
+ * @LF_NPC_SERVICE_TAVERN: an innkeeper (rooms, drinks, talk)
+ * @LF_NPC_SERVICE_NONE: nothing (a guard, a dead or busy person)
+ *
+ * What clicking a person offers by default (Daggerfall Unity's
+ * StaticNPC / PlayerActivate service dispatch); a consumed
+ * %LF_HOOK_NPC_CLICKED (a quest person, a mod) replaces it.
+ */
+typedef enum {
+	LF_NPC_SERVICE_TALK,
+	LF_NPC_SERVICE_MERCHANT,
+	LF_NPC_SERVICE_GUILD,
+	LF_NPC_SERVICE_BANK,
+	LF_NPC_SERVICE_TAVERN,
+	LF_NPC_SERVICE_NONE
+} LfNpcService;
+
+GType lf_npc_service_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_NPC_SERVICE (lf_npc_service_get_type())
+
+/**
+ * LfTalkTone:
+ * @LF_TALK_TONE_POLITE: polite
+ * @LF_TALK_TONE_NORMAL: normal
+ * @LF_TALK_TONE_BLUNT: blunt
+ *
+ * The tone the player asks in (Daggerfall Unity's
+ * `DaggerfallTalkWindow.TalkTone`); it shifts the reaction roll.
+ */
+typedef enum {
+	LF_TALK_TONE_POLITE,
+	LF_TALK_TONE_NORMAL,
+	LF_TALK_TONE_BLUNT
+} LfTalkTone;
+
+GType lf_talk_tone_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_TALK_TONE (lf_talk_tone_get_type())
+
+/**
+ * LfTalkQuestion:
+ * @LF_TALK_QUESTION_NONE: not a question (a group or navigation entry)
+ * @LF_TALK_QUESTION_NEWS: "any news?" (rumours)
+ * @LF_TALK_QUESTION_WHERE_AM_I: "where am I?"
+ * @LF_TALK_QUESTION_ORGANIZATION: "tell me about" an organization
+ * @LF_TALK_QUESTION_WORK: "where is" work
+ * @LF_TALK_QUESTION_LOCAL_BUILDING: "where is" a building of the town
+ * @LF_TALK_QUESTION_REGIONAL: "where is" a location of the region
+ * @LF_TALK_QUESTION_PERSON: "where is" a person
+ * @LF_TALK_QUESTION_THING: "where is" a thing (not used by classic)
+ * @LF_TALK_QUESTION_QUEST_LOCATION: "tell me about" a quest place
+ * @LF_TALK_QUESTION_QUEST_PERSON: "tell me about" a quest person
+ * @LF_TALK_QUESTION_QUEST_ITEM: "tell me about" a quest item
+ *
+ * The question of a talk topic (Daggerfall Unity's
+ * `TalkManager.QuestionType`).
+ */
+typedef enum {
+	LF_TALK_QUESTION_NONE,
+	LF_TALK_QUESTION_NEWS,
+	LF_TALK_QUESTION_WHERE_AM_I,
+	LF_TALK_QUESTION_ORGANIZATION,
+	LF_TALK_QUESTION_WORK,
+	LF_TALK_QUESTION_LOCAL_BUILDING,
+	LF_TALK_QUESTION_REGIONAL,
+	LF_TALK_QUESTION_PERSON,
+	LF_TALK_QUESTION_THING,
+	LF_TALK_QUESTION_QUEST_LOCATION,
+	LF_TALK_QUESTION_QUEST_PERSON,
+	LF_TALK_QUESTION_QUEST_ITEM
+} LfTalkQuestion;
+
+GType lf_talk_question_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_TALK_QUESTION (lf_talk_question_get_type())
+
+/**
+ * LfTradeMode:
+ * @LF_TRADE_MODE_SELL: the player sells to a shop
+ * @LF_TRADE_MODE_BUY: the player buys the shop's stock
+ * @LF_TRADE_MODE_REPAIR: the shop repairs the player's items
+ * @LF_TRADE_MODE_IDENTIFY: the shop identifies magic items
+ * @LF_TRADE_MODE_SELL_MAGIC: the player sells magic items to a guild
+ *
+ * What a trade window does (Daggerfall Unity's
+ * `DaggerfallTradeWindow.WindowModes` without Inventory).
+ */
+typedef enum {
+	LF_TRADE_MODE_SELL,
+	LF_TRADE_MODE_BUY,
+	LF_TRADE_MODE_REPAIR,
+	LF_TRADE_MODE_IDENTIFY,
+	LF_TRADE_MODE_SELL_MAGIC
+} LfTradeMode;
+
+GType lf_trade_mode_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_TRADE_MODE (lf_trade_mode_get_type())
+
+/**
+ * LfShopQualityPresentation:
+ * @LF_SHOP_QUALITY_PRESENTATION_POPUP: a message box on entering, as
+ *   classic Daggerfall
+ * @LF_SHOP_QUALITY_PRESENTATION_HUD: a HUD line for
+ *   `ui.shop-quality-hud-delay` seconds
+ * @LF_SHOP_QUALITY_PRESENTATION_NONE: nothing
+ *
+ * How entering a shop tells its quality (`ui.shop-quality`, Daggerfall
+ * Unity's ShopQualityPresentation).
+ */
+typedef enum {
+	LF_SHOP_QUALITY_PRESENTATION_POPUP,
+	LF_SHOP_QUALITY_PRESENTATION_HUD,
+	LF_SHOP_QUALITY_PRESENTATION_NONE
+} LfShopQualityPresentation;
+
+GType lf_shop_quality_presentation_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SHOP_QUALITY_PRESENTATION (lf_shop_quality_presentation_get_type())
+
+/**
+ * LfBankTransaction:
+ * @LF_BANK_TRANSACTION_DEPOSIT_GOLD: deposit gold
+ * @LF_BANK_TRANSACTION_WITHDRAW_GOLD: withdraw gold
+ * @LF_BANK_TRANSACTION_DEPOSIT_LOC: deposit a letter of credit
+ * @LF_BANK_TRANSACTION_WITHDRAW_LOC: withdraw as a letter of credit
+ * @LF_BANK_TRANSACTION_LOAN: take a loan
+ * @LF_BANK_TRANSACTION_REPAY_LOAN: repay a loan
+ * @LF_BANK_TRANSACTION_BUY_HOUSE: buy a house of the region
+ * @LF_BANK_TRANSACTION_SELL_HOUSE: sell the region's house
+ * @LF_BANK_TRANSACTION_BUY_SHIP: buy a ship
+ * @LF_BANK_TRANSACTION_SELL_SHIP: sell the ship
+ *
+ * A banking window transaction (Daggerfall Unity's
+ * `DaggerfallBankManager.TransactionType`).
+ */
+typedef enum {
+	LF_BANK_TRANSACTION_DEPOSIT_GOLD,
+	LF_BANK_TRANSACTION_WITHDRAW_GOLD,
+	LF_BANK_TRANSACTION_DEPOSIT_LOC,
+	LF_BANK_TRANSACTION_WITHDRAW_LOC,
+	LF_BANK_TRANSACTION_LOAN,
+	LF_BANK_TRANSACTION_REPAY_LOAN,
+	LF_BANK_TRANSACTION_BUY_HOUSE,
+	LF_BANK_TRANSACTION_SELL_HOUSE,
+	LF_BANK_TRANSACTION_BUY_SHIP,
+	LF_BANK_TRANSACTION_SELL_SHIP
+} LfBankTransaction;
+
+GType lf_bank_transaction_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_BANK_TRANSACTION (lf_bank_transaction_get_type())
+
+/**
+ * LfCrime:
+ * @LF_CRIME_NONE: no crime
+ * @LF_CRIME_ATTEMPTED_BREAKING_AND_ENTERING: a failed lock pick on a
+ *   building door
+ * @LF_CRIME_TRESPASSING: being in a closed building
+ * @LF_CRIME_BREAKING_AND_ENTERING: entering by a picked lock
+ * @LF_CRIME_ASSAULT: attacking a person or guard
+ * @LF_CRIME_MURDER: killing a person or guard
+ * @LF_CRIME_TAX_EVASION: tax evasion (quests)
+ * @LF_CRIME_CRIMINAL_CONSPIRACY: criminal conspiracy (quests)
+ * @LF_CRIME_VAGRANCY: resting in town where it is illegal
+ * @LF_CRIME_SMUGGLING: smuggling (quests)
+ * @LF_CRIME_PIRACY: piracy (quests)
+ * @LF_CRIME_HIGH_TREASON: high treason (quests)
+ * @LF_CRIME_PICKPOCKETING: pickpocketing
+ * @LF_CRIME_THEFT: theft from a shop or house
+ * @LF_CRIME_TREASON: treason (quests)
+ * @LF_CRIME_LOAN_DEFAULT: an unpaid bank loan
+ *
+ * Daggerfall Unity's `PlayerEntity.Crimes` (the values are classic's).
+ */
+typedef enum {
+	LF_CRIME_NONE = 0,
+	LF_CRIME_ATTEMPTED_BREAKING_AND_ENTERING = 1,
+	LF_CRIME_TRESPASSING = 2,
+	LF_CRIME_BREAKING_AND_ENTERING = 3,
+	LF_CRIME_ASSAULT = 4,
+	LF_CRIME_MURDER = 5,
+	LF_CRIME_TAX_EVASION = 6,
+	LF_CRIME_CRIMINAL_CONSPIRACY = 7,
+	LF_CRIME_VAGRANCY = 8,
+	LF_CRIME_SMUGGLING = 9,
+	LF_CRIME_PIRACY = 10,
+	LF_CRIME_HIGH_TREASON = 11,
+	LF_CRIME_PICKPOCKETING = 12,
+	LF_CRIME_THEFT = 13,
+	LF_CRIME_TREASON = 14,
+	LF_CRIME_LOAN_DEFAULT = 15
+} LfCrime;
+
+GType lf_crime_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_CRIME (lf_crime_get_type())
+
+/**
+ * LfPunishment:
+ * @LF_PUNISHMENT_NONE: acquitted or released
+ * @LF_PUNISHMENT_FINE: a fine
+ * @LF_PUNISHMENT_PRISON: days in prison
+ * @LF_PUNISHMENT_BANISHMENT: banishment from the region
+ * @LF_PUNISHMENT_EXECUTION: execution (the game ends)
+ *
+ * The sentence of the court window (Daggerfall Unity's
+ * `DaggerfallCourtWindow`).
+ */
+typedef enum {
+	LF_PUNISHMENT_NONE,
+	LF_PUNISHMENT_FINE,
+	LF_PUNISHMENT_PRISON,
+	LF_PUNISHMENT_BANISHMENT,
+	LF_PUNISHMENT_EXECUTION
+} LfPunishment;
+
+GType lf_punishment_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_PUNISHMENT (lf_punishment_get_type())
+
+/**
+ * LfCourtPlea:
+ * @LF_COURT_PLEA_GUILTY: plead guilty (a lighter sentence)
+ * @LF_COURT_PLEA_NOT_GUILTY_DEBATE: plead not guilty and argue
+ *   (Etiquette / Streetwise check)
+ * @LF_COURT_PLEA_NOT_GUILTY_BRIBE: plead not guilty and bribe the judge
+ *   (Mercantile check, gold)
+ *
+ * What the player says in court.
+ */
+typedef enum {
+	LF_COURT_PLEA_GUILTY,
+	LF_COURT_PLEA_NOT_GUILTY_DEBATE,
+	LF_COURT_PLEA_NOT_GUILTY_BRIBE
+} LfCourtPlea;
+
+GType lf_court_plea_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_COURT_PLEA (lf_court_plea_get_type())
+
+/**
+ * LF_REPUTATION_MIN:
+ *
+ * The lowest reputation with a faction or legal reputation of a region
+ * (Daggerfall Unity clamps both to -100 .. 100).
+ */
+#define LF_REPUTATION_MIN (-100)
+
+/**
+ * LF_REPUTATION_MAX:
+ *
+ * The highest reputation with a faction or legal reputation.
+ */
+#define LF_REPUTATION_MAX (100)
+
+/**
+ * LF_REGION_COUNT:
+ *
+ * Number of regions of the world map (Daggerfall's 62 region slots).
+ */
+#define LF_REGION_COUNT (62)
+
+/**
+ * LF_GUILD_RANK_COUNT:
+ *
+ * Ranks of a guild, 0 (the lowest) .. 9 (Daggerfall Unity's
+ * `Guild.rankReqReputation` table).
+ */
+#define LF_GUILD_RANK_COUNT (10)
 
 /**
  * LF_BODY_PART_COUNT:

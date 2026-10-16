@@ -47,6 +47,20 @@ lf_input_parse_key(
 	gint          *code
 );
 
+/**
+ * lf_input_key_name:
+ * @code: a keyboard key code (graylib / raylib)
+ *
+ * The inverse of lf_input_parse_key() for keys: "W", "7", "F5", "KP8",
+ * "LeftShift" (the first name of a key with two).  The game hands these
+ * names to UI addon key bindings (M10).
+ *
+ * Returns: (transfer full) (nullable): the key's name, %NULL for a code
+ *   without one
+ */
+gchar *
+lf_input_key_name(gint code);
+
 #define LF_TYPE_INPUT (lf_input_get_type())
 
 G_DECLARE_FINAL_TYPE(LfInput, lf_input, LF, INPUT, GObject)

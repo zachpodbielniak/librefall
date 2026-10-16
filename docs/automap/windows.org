@@ -1,0 +1,79 @@
+#+title: Automap windows
+#+description: AutomapWindow, ExteriorAutomapWindow and the AutomapView widget on the LfUiFrame model: frames, buttons, keys, notes, routing
+#+authors: Zach Podbielniak
+#+categories: librefall automap ui m8
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:30:00-04:00
+#+version: 0.1.0
+
+Ports of Daggerfall Unity's =DaggerfallAutomapWindow= and =DaggerfallExteriorAutomapWindow= (MIT) onto the frame model of [[file:../ui/frames.org][ui/frames.org]], built with the helpers of the built-in windows ([[file:../ui/windows.org][ui/windows.org]]).  Both work with the classic and the modern skin (the modern skin draws the classic art through its embedded classic skin).
+
+* The =AutomapView= widget (=LfUiAutomapView=)
+
+A final =LfUiFrame= subclass whose draw is the automap, in the place of DFU's =panelRenderAutomap=:
+
+- =lf_ui_automap_view_show_dungeon(view, automap, camera)=: renders =LfAutomapRenderer= into a texture the size of the frame's rectangle in screen pixels (the manager's canvas scale; the canvas has no offset) and draws it there;
+- =lf_ui_automap_view_show_exterior(view, town, origin)=: draws the town layout scaled and rotated around its pivot, the player's arrow, then the name plates through the skin, centred on their anchors and only when they fit inside the view.
+
+The town view keeps its own state (pivot in layout pixels, scale in virtual units per layout pixel 0.25 .. 8, rotation clockwise, =show_all=): =lf_ui_automap_view_reset_exterior()= (centred on the player, north up, scale 1), =pan_exterior(up, right)= (virtual units along the screen), =rotate_exterior()=, =zoom_exterior()=.  The player comes from the session (=lf_ui_automap_view_set_session()=, weak).
+
+The widget type name is ="AutomapView"= (=LF_UI_AUTOMAP_VIEW_TYPE_NAME=).  Until integration registers it in =LfUiManager='s widget table, both windows create a plain =Frame= in its place (nothing is drawn there; every other part works), and the town window keeps its view state in a detached =LfUiAutomapView= so it behaves the same headless.
+
+* =AutomapWindow= (dungeons and interiors)
+
+=lf_ui_automap_window_create(ui, session, automap, error)= builds the hidden frame tree; =lf_ui_automap_window_open()= resets the view on the player (DFU =UpdateAutomapStateOnWindowPush=), shows it at a high level of stratum =fullscreen=, gives the root the keyboard focus and fires =WINDOW_OPENED= (="window": "automap"=); it refuses outside (the automap has no space).  =lf_ui_automap_window_close()= fires =WINDOW_CLOSED=.
+
+| Frame | Type | Place (classic) | Contents |
+|-------+------+-----------------+----------|
+| =AutomapWindow= | Frame | canvas | root, keyboard enabled (keys below) |
+| =AutomapWindowDim=, =AutomapWindowPanel= | | | the shared dim layer and 320x200 panel |
+| =AutomapWindowArt= | Texture | 0, 0, 320, 200 | =classic:AMAP00I0.IMG= |
+| =AutomapWindowView= | AutomapView | 1, 1, 318, 169 | the map |
+| =AutomapWindowGrid= | Button | 78, 171, 27, 19 | switch top / 3D |
+| =AutomapWindowGridArt= | Texture | over the grid button | =classic:AMAP01I0.IMG=, shown in the 3D view (DFU swaps the button's texture) |
+| =AutomapWindowForward=, =...Backward=, =...Left=, =...Right= | Button | 105 / 126 / 149 / 170, 171, 21, 19 | pan 2 m times the zoom |
+| =AutomapWindowRotateLeft=, =...RotateRight= | Button | 193 / 214, 171, 21, 19 | rotate 15 degrees |
+| =AutomapWindowUpstairs=, =...Downstairs= | Button | 237 / 258, 171, 21, 19 | move the slice plane 1 m |
+| =AutomapWindowExit= | Button | 281, 171, 28, 19 | close |
+| =AutomapWindowCompass= | Button | 3, 172, 76, 17 | reset the view |
+| =AutomapWindowStatus= | FontString | 4, 160 | the note near the player ("Note: ..."), else "N of M revealed, K notes" |
+| =AutomapWindowNotePrompt= (+ =Label=, =Text=) | Texture, FontStrings | 40, 70, 240, 30 | the note prompt |
+
+DFU moves the view while a button is held; here one click is one step.  DFU's mouse dragging, wheel zoom and teleporter markers are not ported.
+
+* =ExteriorAutomapWindow= (towns)
+
+=lf_ui_exterior_automap_window_create(ui, session, error)=; =lf_ui_exterior_automap_window_open()= works outside in a map pixel with a town: it reads the town's layout (once per location; kept until another town is shown), applies the name provider (=lf_ui_exterior_automap_window_set_name_provider()=), centres the view on the player and fires =WINDOW_OPENED= (="window": "exterior-automap"=).
+
+| Frame | Type | Place (classic) | Contents |
+|-------+------+-----------------+----------|
+| =ExteriorAutomapWindowArt= | Texture | 0, 0, 320, 200 | =classic:AMAP00I0.IMG= |
+| =ExteriorAutomapWindowView= | AutomapView | 1, 1, 318, 169 | the town |
+| =ExteriorAutomapWindowGrid= .. =...Compass= | Button | as the dungeon window | grid: colour every building (=show_all=); upstairs / downstairs: zoom in / out (x 1.25); pan 16 units; rotate 15 degrees; compass: reset |
+| =ExteriorAutomapWindowCaption= | Texture | 0, 190, 320, 10 | =classic:TOWN00I0.IMG= |
+| =ExteriorAutomapWindowTempleColor=, =...ShopColor=, =...TavernColor= | Texture | 97 / 141 / 183, 2, 5, 5 in the caption | the legend swatches (DFU =panel*Color=) |
+| =ExteriorAutomapWindowLocation= | FontString | 4, 4 | the location's name |
+
+* Keys
+
+The root holds the focus while open, so =lf_ui_manager_key()= delivers keys to it (the game forwards printable characters, Backspace, Enter and Escape to a focused frame); =lf_ui_automap_window_handle_key()= / =lf_ui_exterior_automap_window_handle_key()= take the same names:
+
+| Key | Dungeon window | Town window |
+|-----+----------------+-------------|
+| =w= =a= =s= =d=, =Up= =Left= =Down= =Right= | pan | pan |
+| =q= =e=, =,= =.= | rotate left / right | rotate |
+| =r= =f=, =PageUp= =PageDown= | slice up / down | zoom in / out |
+| =+= (=\==) =-= | zoom in / out | zoom in / out |
+| =g=, space, =Tab= | top / 3D | colour every building |
+| =h=, =Home= | reset the view | reset the view |
+| =n= | write a note at the player (editing one within 2 m) | |
+| =x= | remove the note nearest the player (within 3 m) | |
+| =m= (the automap key), =Escape= | close | close |
+
+While the note prompt is open every key types into it (60 characters at most); Enter keeps the note (an empty one is a plain marker), Escape drops it, Backspace deletes a character; buttons are ignored.  The game forwards the arrow, page and Home keys and Tab to the focused map window (applied by the M6 contract).
+
+* Routing
+
+=lf_ui_automap_toggle(ui)= is the =automap= action (M): it closes whichever automap window is open; otherwise it opens the town map outside (when its window exists and the player is in a town) or the dungeon automap inside.  Scripts and tests can press buttons with =lf_ui_automap_window_click(ui, "Grid")= / =lf_ui_exterior_automap_window_click()=.
+
+The windows are not =LfUiWindowKind= windows yet: =lf_ui_windows_any_open()= does not see them, so the game neither pauses nor frees the pointer for them until integration adds the kinds ([[file:../design/lane-requests/automap.org][lane-requests/automap.org]]).

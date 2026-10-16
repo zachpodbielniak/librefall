@@ -117,10 +117,16 @@ tests: lib $(BIN) $(TEST_BINS)
 
 test: tests
 
-# Opt-in: exercises readers against a real ARENA2 directory.  Uses
-# LIBREFALL_ARENA2 when set, otherwise the autodetected install.
-test-arena2: lib $(OUTDIR)/tests/arena2/test-arena2-data
-	@$(OUTDIR)/tests/arena2/test-arena2-data
+# Opt-in: exercises readers, builders and importers against a real
+# ARENA2 directory.  Uses LIBREFALL_ARENA2 when set, otherwise the
+# autodetected install.  Every tests/arena2/test-arena2-*.c is one
+# binary (the $(OUTDIR)/tests/arena2/% rule builds them); all run, and
+# the first failure fails the target.
+ARENA2_TEST_SRCS := $(sort $(wildcard tests/arena2/test-arena2-*.c))
+ARENA2_TEST_BINS := $(patsubst tests/arena2/%.c,$(OUTDIR)/tests/arena2/%,$(ARENA2_TEST_SRCS))
+
+test-arena2: lib $(ARENA2_TEST_BINS)
+	@for t in $(ARENA2_TEST_BINS); do echo "  ARENA2  $$t"; $$t || exit 1; done
 
 # Opt-in: scripted play-throughs against real data (LIBREFALL_ARENA2 or
 # the autodetected install).  Each tests/play/*.lua drives a headless

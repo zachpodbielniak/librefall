@@ -66,7 +66,9 @@ static const LfUiWidgetType widget_types[] = {
 	{ "Frame", lf_ui_frame_get_type },
 	{ "Texture", lf_ui_texture_get_type },
 	{ "FontString", lf_ui_font_string_get_type },
-	{ "Button", lf_ui_button_get_type }
+	{ "Button", lf_ui_button_get_type },
+	/* M8 automap lane (applied by the M6 contract): the map views */
+	{ "AutomapView", lf_ui_automap_view_get_type }
 };
 
 /* --- argument bags --- */
@@ -383,7 +385,8 @@ lf_ui_manager_create_frame(
 	}
 	if (type == G_TYPE_INVALID) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
-		            "unknown UI widget type '%s' (known: Frame, Texture, FontString, Button)",
+		            "unknown UI widget type '%s' (known: Frame, Texture, FontString, Button, "
+		            "AutomapView)",
 		            type_name);
 		return NULL;
 	}

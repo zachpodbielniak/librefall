@@ -58,7 +58,7 @@ test_hook_nicks_and_reductions(void)
 
 	/* append-only numbering: M5 points follow video-finished */
 	g_assert_cmpint(LF_HOOK_SPELL_CAST, ==, LF_HOOK_VIDEO_FINISHED + 1);
-	g_assert_cmpint(LF_HOOK_MAGIC_ROUND + 1, ==, LF_HOOK_LAST);
+	g_assert_cmpint(LF_HOOK_MAGIC_ROUND + 1, ==, LF_HOOK_QUEST_STARTED);
 }
 
 /* --- enums --- */

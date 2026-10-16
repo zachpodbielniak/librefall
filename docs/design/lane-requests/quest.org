@@ -1,0 +1,108 @@
+#+title: Lane request: quest engine core
+#+description: Hooks, options, CLI flags, umbrella includes, session wiring, save section and script API the quest lane (M7 U7.1-U7.4 core) asks the next milestone contract to apply
+#+authors: Zach Podbielniak
+#+categories: librefall design quests lane-request
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Status: applied
+
+Applied by the M6 contract (=feat/m6-contract=, [[file:../m6-contract.org][design/m6-contract.org]], section "Lanes applied"): every item below is in the shared files, the interim shims are gone.  Items left open: the quest UI beyond the message box routing (journal, letters, offers) and the town binding of places and persons are M6 unit U6.7; quest item use and drop rules from the inventory (U6.7, =quests.can-drop-items=).  The text below is kept as the record of what was asked.
+
+* Context
+
+The quest lane (branch =feat/lane-quest=) added =src/quest/= (IR, both front ends, the machine, the world interface, the session world, the quest library), =tests/test-quest.c= with =tests/fixtures/lf-test-quest.[ch]=, =tests/arena2/test-arena2-quests.c= and =docs/quests/=.  It edited none of the contract-owned files.  Everything below is what the next contract (=Ux.0=) should apply so the engine runs in the game.  Names follow the plan's M7 section.
+
+* Umbrella header (=src/librefall.h=)
+
+After the formats includes (it needs =lf-qbn-file.h=, =lf-qrc-file.h=) and the session/entity includes:
+
+#+begin_src c
+/* M7: quests */
+#include "quest/lf-quest-types.h"
+#include "quest/lf-quest.h"
+#include "quest/lf-quest-qbn.h"
+#include "quest/lf-quest-dfu.h"
+#include "quest/lf-quest-world.h"
+#include "quest/lf-quest-machine.h"
+#include "quest/lf-quest-library.h"
+#include "quest/lf-quest-session-world.h"
+#+end_src
+
+=lf-quest-machine-private.h= stays private.  Once these are in the umbrella header, =tests/fixtures/lf-test-quest.h= and =tests/arena2/test-arena2-quests.c= can drop their =#define LIBREFALL_COMPILATION=.
+
+* Hook points (=src/lf-enums.h=, =docs/hooks/reference.org=)
+
+| Hook (nick)        | Reduction  | Fired by                                                                 | Fields                                                                                   |
+|--------------------+------------+--------------------------------------------------------------------------+------------------------------------------------------------------------------------------|
+| =quest-started=    | broadcast  | =LfQuestMachine::quest-started=                                          | =uid= (int), =quest= (string), =source= (=LfQuestSourceKind= nick), =display-name= (string, when set) |
+| =quest-ended=      | broadcast  | =LfQuestMachine::quest-ended= (after tombstoning)                        | =uid=, =quest=, =success= (bool)                                                         |
+| =quest-task-set=   | broadcast  | =LfQuestMachine::task-changed=                                           | =uid=, =quest=, =task= (string), =set= (bool)                                            |
+| =quest-message=    | broadcast  | =LfQuestMachine::message= (or =LfQuestSessionWorld::show-message=, which carries the text) | =uid=, =quest=, =message= (int), =kind= (=LfQuestMessageKind= nick), =text= (string, lines joined with "\n") |
+| =quest-prompt=     | consumable | =LfQuestSessionWorld::show-prompt=; a handler that consumes it answers it itself (scripts, the UI) | =uid=, =quest=, =prompt= (int), =message= (int), =text=                     |
+| =quest-request=    | consumable | =LfQuestSessionWorld::request=; a consuming handler (a mod, a later subsystem) performed it | =uid=, =request= (string: =talk:add-dialog=, =face:add=, =reveal=, =teleport=, =media:video=, =effect:disease=, =foe:restrain=, =give-item=, =place=, =resource= ...), =value= (int), =text= (string) |
+
+* Configuration (=src/config/lf-config.c=, then =make regen=)
+
+| Key                            | Type    | Default | Meaning                                                                                       |
+|--------------------------------+---------+---------+-----------------------------------------------------------------------------------------------|
+| =quests.source=                | string  | =qbn=   | =qbn=, =dfu= or =qbn+dfu-override= (parse with =lf_quest_source_mode_parse()=)                |
+| =quests.dfu-path=              | string  | =""=    | a Daggerfall Unity install, its StreamingAssets or its Quests directory (Tables beside it)    |
+| =quests.disabled=              | strv    | empty   | quest names never started (the plan's =quests.disabled=)                                      |
+| =ui.quest-clocks-as-countdown= | boolean | false   | =lf_quest_machine_set_clocks_as_countdown()=                                                   |
+
+An explicitly set =quests.dfu-path= that does not contain Quests and Tables is an error (=LF_ERROR_CONFIG= from =lf_quest_library_new()=), never a silent fallback, as for =arena2.path=.
+
+* CLI (=src/main.c=)
+
+- =--quest-source MODE= and =--dfu-path PATH= (override the options above).
+- =--start-quest NAME= (repeatable): start quests by name after the new game (debugging, =make test-play= scripts).
+- =lf-dump quest NAME [--source qbn|dfu] [--dfu-path PATH]=: print =lf_quest_dump()= and the quest's warnings (subcommand registration in the lf-dump table; the implementation can live in a new =tools/lf-dump-quest.c=).
+
+* Session wiring (=src/session/lf-session.c=)
+
+1. Create =LfQuestLibrary= from the install's ARENA2 path, =quests.source= and =quests.dfu-path=; on a configuration error report it like other data errors and run without quests.
+2. Create =LfQuestSessionWorld= on the session and =LfQuestMachine= on it; seed the machine from the session seed (=lf_quest_machine_set_seed()=); =lf_quest_library_attach(library, machine)=; =lf_quest_session_world_attach(world, machine)=; apply =ui.quest-clocks-as-countdown=.
+3. Accessors: =lf_session_get_quest_machine()=, =lf_session_get_quest_library()=, =lf_session_get_quest_world()=.
+4. Each =lf_session_step()=: =lf_quest_machine_update(machine, dt)= after the world and entities update, then =lf_quest_session_world_update(world)=.
+5. New game: start every queued quest (=lf_session_get_pending_quests()=: =_TUTOR__=, =_BRISIEN=) with =lf_quest_machine_start_quest_by_name()=, skipping =quests.disabled=, then clear the queue (the queue's documented M7 hand-off).
+6. Bridge the machine and session-world signals to the hooks above.
+7. Events into the machine:
+   - =location-enter= / =location-exit= hooks: =lf_quest_machine_location_entered(type)= with the location's map table type, =lf_quest_machine_location_exited()=;
+   - activation of an enemy the session world spawned (=lf_quest_session_world_find_foe()=): =lf_quest_machine_click()= (=clicked foe=);
+   - using an inventory item that is a quest item: =lf_quest_machine_item_used()=; dropping one: ask =lf_quest_machine_item_dropped()= and drop (consume) only when it returns TRUE, otherwise refuse the drop as Daggerfall does for quest items;
+   - M5 casting is already wired by =LfQuestSessionWorld= (=spell-cast=, =effect-started=); M6 NPCs: =lf_quest_machine_npc_clicked(faction)= and =lf_quest_machine_click()= for quest persons.
+
+* Save game (=src/save/=)
+
+A built-in section =quests=: save = =lf_quest_machine_save_state()=, load = =lf_quest_machine_restore_state()= (it reloads quests through the library and refuses a quest whose shape changed; on error log it and start without quests rather than failing the load).  The interim reputation of =LfQuestSessionWorld= is not saved; factions (M6) replace it.
+
+* UI (U7.5)
+
+- =LfQuestSessionWorld::show-message= with kind =popup= or =quest-complete=: the classic message box (lines carry =<ce>= for centred lines); =note=: the notebook; =rumor=: the talk system's rumour mill.
+- =show-prompt=: a yes/no (or 2-4 button) box that calls =lf_quest_machine_answer_prompt()=.
+- The journal window reads =lf_quest_machine_get_log(machine, 0)= and refreshes on =journal-changed=.
+
+* Script API (new =src/scripting/lf-script-api-quest.c=, registered in =lf-script-api-private.h=)
+
+| Function                          | Maps to                                                        |
+|-----------------------------------+----------------------------------------------------------------|
+| =lf.quest.start(name)= -> uid     | =lf_quest_machine_start_quest_by_name()=                       |
+| =lf.quest.list()=                 | =lf_quest_machine_get_quest_uids()= with names and statuses     |
+| =lf.quest.status(uid)=            | =lf_quest_machine_get_status()= nick, =get_success()=           |
+| =lf.quest.task(uid, name)= / =lf.quest.set_task(uid, name, bool)= | =is_task_set()= / =set_task()=            |
+| =lf.quest.global(i)= / =lf.quest.set_global(i, bool)= | =get_global()= / =set_global()=                 |
+| =lf.quest.click(uid, resource)=   | =lf_quest_find_resource()= then =lf_quest_machine_click()=     |
+| =lf.quest.kill(uid, foe)=         | =lf_quest_machine_foe_killed()=                                 |
+| =lf.quest.answer(prompt, button)= | =lf_quest_machine_answer_prompt()=                              |
+| =lf.quest.log()=                  | =lf_quest_machine_get_log(machine, 0)= as tables                |
+| =lf.quest.end(uid)=               | =lf_quest_machine_end_quest()=                                  |
+
+PyGObject and Gjs reach the same through the =Librefall-1= typelib once the headers are in the umbrella header (they are already scanned: =make gir= is clean).
+
+* Build and tests (=Makefile=)
+
+- =make test-arena2= should also build and run =$(OUTDIR)/tests/arena2/test-arena2-quests= (it skips the text cases without =LIBREFALL_DFU_QUESTS= or the default checkout).
+- =docs/00_index.org= should link =quests/00_index.org= (the lane left the shared index alone).
+- =tests/play/m7-tutorial.lua= (U7.5/integration): start =_TUTOR__= and =_BRISIEN= headless and assert the start-up messages and journal steps through =lf.quest.*=.

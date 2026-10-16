@@ -432,6 +432,102 @@ shutdown_m4(LfGame *game)
 		lf_spell_cast_release_gpu(lf_session_get_spell_cast(game->session));
 }
 
+/* ------------------------------------------------------------------ */
+/* Lanes (wired by the M6 contract): weather view, UI addons, automaps  */
+
+/*
+ * setup_lanes:
+ * Window start-up: the weather on screen (M8 travel lane), the UI event
+ * bridge and the UI addons (M10 lane: mods with a ui: section, from the
+ * mod host's directories; none under --no-mods).  Addon failures are
+ * logged, never fatal.
+ */
+static void
+setup_lanes(LfGame *game)
+{
+	g_auto(GStrv) paths = NULL;
+	gboolean enabled;
+	guint i;
+
+	game->weather_view = lf_weather_view_new();
+	if (game->ui == NULL)
+		return;
+
+	game->ui_events = lf_ui_event_bridge_new(game->ui, game->hooks);
+	lf_ui_event_bridge_set_session(game->ui_events, game->session);
+
+	g_object_get(game->config, "ui-addons-enabled", &enabled, NULL);
+	if (game->mods == NULL || !enabled)
+		return;
+	game->addons = lf_ui_addon_host_new(game->ui, game->config, game->hooks);
+	lf_ui_addon_host_set_session(game->addons, game->session);
+	lf_ui_addon_host_set_game(game->addons, game);
+	lf_ui_addon_host_attach_save_game(game->addons, lf_session_get_save_game(game->session));
+	paths = lf_mod_host_get_search_paths(game->mods);
+	for (i = 0; paths != NULL && paths[i] != NULL; i++)
+		lf_ui_addon_host_add_search_path(game->addons, paths[i]);
+	{
+		g_autoptr(GError) error = NULL;
+
+		if (lf_ui_addon_host_discover(game->addons, &error) == 0 && error != NULL)
+			g_message("ui addons: %s", error->message);
+	}
+	{
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_ui_addon_host_load_all(game->addons, &error))
+			g_message("ui addons: %s", error->message);
+	}
+}
+
+/* per presented frame: the weather view follows the session's weather */
+static void
+present_lanes(
+	LfGame  *game,
+	gdouble  delta
+){
+	if (game->weather_view != NULL) {
+		lf_weather_view_sync(game->weather_view, lf_session_get_weather(game->session),
+		                     lf_world_get_space(lf_session_get_world(game->session)));
+		lf_weather_view_update(game->weather_view, (gfloat)delta);
+	}
+	/* while a window holds the simulation, vitals do not change: one poll */
+	if (game->ui_events != NULL && game->paused)
+		lf_ui_event_bridge_poll(game->ui_events);
+}
+
+/* GPU data of the automap views while the context exists */
+static void
+release_automap_views(LfGame *game)
+{
+	static const gchar *const views[] = { "AutomapWindowView", "ExteriorAutomapWindowView" };
+	guint i;
+
+	if (game->ui == NULL)
+		return;
+	for (i = 0; i < G_N_ELEMENTS(views); i++) {
+		LfUiFrame *frame;
+
+		frame = lf_ui_manager_get_frame(game->ui, views[i]);
+		if (frame != NULL && LF_IS_UI_AUTOMAP_VIEW(frame) &&
+		    lf_ui_automap_view_get_renderer(LF_UI_AUTOMAP_VIEW(frame)) != NULL)
+			lf_automap_renderer_release_gpu(
+				lf_ui_automap_view_get_renderer(LF_UI_AUTOMAP_VIEW(frame)));
+	}
+}
+
+/* window shutdown: addons write their variables before the UI goes */
+static void
+shutdown_lanes(LfGame *game)
+{
+	g_clear_object(&game->addons);
+	g_clear_object(&game->ui_events);
+	release_automap_views(game);
+	if (game->session != NULL && lf_session_get_npcs(game->session) != NULL)
+		lf_npc_manager_release_gpu(lf_session_get_npcs(game->session));
+	g_clear_object(&game->weather_view);
+}
+
 /* LfFrontEnd::game-started: upload the world, then play */
 static void
 on_front_end_game_started(
@@ -737,6 +833,7 @@ update_session(
 		lf_session_step(game->session, delta);
 	present_m3(game, delta);
 	present_m4(game, delta);
+	present_lanes(game, delta);
 
 	/* the rig moves only the free camera; the body is the motor's */
 	memset(&still, 0, sizeof(still));
@@ -818,6 +915,10 @@ lf_world_state_draw(LrgGameState *state)
 			                       lf_session_get_assets(self->game->session), eye);
 		if (lf_session_get_loot(self->game->session) != NULL)
 			lf_loot_system_draw(lf_session_get_loot(self->game->session),
+			                    lf_session_get_assets(self->game->session), eye);
+		/* M6: the people of the space (U6.3) */
+		if (lf_session_get_npcs(self->game->session) != NULL)
+			lf_npc_manager_draw(lf_session_get_npcs(self->game->session),
 			                    lf_session_get_assets(self->game->session), eye);
 		/* M5: missiles, trails, impacts (U5.3) */
 		if (lf_session_get_spell_cast(self->game->session) != NULL)
@@ -1038,6 +1139,8 @@ lf_game_window_post_startup(LrgGameTemplate *template)
 		setup_m3(self->game);
 	if (self->game->session != NULL)
 		setup_m4(self->game);
+	if (self->game->session != NULL)
+		setup_lanes(self->game);
 
 	/* the front end's menus want the pointer */
 	set_capture(self, !lf_game_front_end_active(self->game));
@@ -1063,6 +1166,7 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 		if (overworld != NULL)
 			lf_overworld_release_gpu(overworld);
 		g_clear_object(&self->game->shown);
+		shutdown_lanes(self->game);
 		shutdown_m3(self->game);
 		shutdown_m4(self->game);
 	}
@@ -1189,6 +1293,40 @@ lf_game_route_ui_input(LfGame *game)
 			lf_ui_manager_key(game->ui, "Enter", TRUE);
 			consumed = TRUE;
 		}
+		/* M8 lane: the map windows pan, zoom and switch with these */
+		{
+			static const struct {
+				gint         key;
+				const gchar *name;
+			} keys[] = {
+				{ GRL_KEY_UP, "Up" }, { GRL_KEY_DOWN, "Down" }, { GRL_KEY_LEFT, "Left" },
+				{ GRL_KEY_RIGHT, "Right" }, { GRL_KEY_PAGE_UP, "PageUp" },
+				{ GRL_KEY_PAGE_DOWN, "PageDown" }, { GRL_KEY_HOME, "Home" },
+				{ GRL_KEY_TAB, "Tab" }
+			};
+			guint i;
+
+			for (i = 0; i < G_N_ELEMENTS(keys); i++) {
+				if (grl_input_is_key_pressed((GrlKey)keys[i].key)) {
+					lf_ui_manager_key(game->ui, keys[i].name, TRUE);
+					consumed = TRUE;
+				}
+			}
+		}
+	}
+
+	/* M10 lane: "key:<name>" bindings of UI addons (the game's own
+	 * actions still see the key; bound actions go through input-action) */
+	if (game->addons != NULL) {
+		gint code;
+
+		while ((code = (gint)grl_input_get_key_pressed()) > 0) {
+			g_autofree gchar *name = NULL;
+
+			name = lf_input_key_name(code);
+			if (name != NULL)
+				lf_ui_addon_host_handle_key(game->addons, name, TRUE);
+		}
 	}
 	return consumed;
 }
@@ -1261,6 +1399,14 @@ lf_game_window_pre_update(
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "potion-maker");
 		if (lf_input_was_pressed(game->input, "item-maker"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "item-maker");
+		/* lanes: the travel map (V) and the automaps (M); M6: the quest
+		 * journal (L) */
+		if (lf_input_was_pressed(game->input, "travel-map"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "travel-map");
+		if (lf_input_was_pressed(game->input, "automap"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "automap");
+		if (lf_input_was_pressed(game->input, "quest-journal"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "quest-journal");
 		if (lf_input_was_pressed(game->input, "pause") && !game->captured)
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "pause");
 		/* windows want the pointer */
@@ -1433,6 +1579,10 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 		return;
 	}
 
+	/* M8 lane: rain, snow, fog and lightning over the world, under the HUD */
+	if (self->game->weather_view != NULL)
+		lf_weather_view_draw(self->game->weather_view, width, height);
+
 	/* M3: the first-person weapon under the HUD */
 	if (self->game->weapon_view != NULL)
 		lf_weapon_view_draw(self->game->weapon_view, width, height);
@@ -1505,6 +1655,10 @@ lf_game_dispose(GObject *object)
 	}
 	g_clear_object(&self->front_end);
 	g_clear_object(&self->music_player);
+	g_clear_object(&self->addons);
+	g_clear_object(&self->ui_events);
+	g_clear_object(&self->weather_view);
+	g_clear_weak_pointer(&self->mods);
 	if (self->recoil_player != NULL)
 		g_clear_signal_handler(&self->recoil_id, self->recoil_player);
 	g_clear_weak_pointer(&self->recoil_player);
@@ -1921,4 +2075,23 @@ lf_game_get_front_end(LfGame *self)
 	g_return_val_if_fail(LF_IS_GAME(self), NULL);
 
 	return self->front_end;
+}
+
+void
+lf_game_set_mod_host(
+	LfGame    *self,
+	LfModHost *mods
+){
+	g_return_if_fail(LF_IS_GAME(self));
+	g_return_if_fail(mods == NULL || LF_IS_MOD_HOST(mods));
+
+	g_set_weak_pointer(&self->mods, mods);
+}
+
+LfUiAddonHost *
+lf_game_get_addon_host(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+
+	return self->addons;
 }

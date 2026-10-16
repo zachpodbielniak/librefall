@@ -189,6 +189,91 @@
 #include "ui/windows/magic/lf-ui-effect-choice-window.h"
 
 /*
+ * Lanes applied by the M6 contract (docs/design/lane-requests/): the M7
+ * quest engine, M8 travel, encounters and weather, M8 automaps, M10 UI
+ * addons and the UI event catalogue, M11 classic save import.
+ */
+#include "quest/lf-quest-types.h"
+#include "quest/lf-quest.h"
+#include "quest/lf-quest-qbn.h"
+#include "quest/lf-quest-dfu.h"
+#include "quest/lf-quest-world.h"
+#include "quest/lf-quest-machine.h"
+#include "quest/lf-quest-library.h"
+#include "travel/lf-travel-time.h"
+#include "travel/lf-travel.h"
+#include "travel/lf-encounters.h"
+#include "travel/lf-travel-map.h"
+#include "world/lf-weather.h"
+#include "world/lf-weather-view.h"
+#include "ui/windows/travel/lf-ui-travel-map-window.h"
+#include "automap/lf-automap-geometry.h"
+#include "automap/lf-automap.h"
+#include "automap/lf-automap-camera.h"
+#include "automap/lf-exterior-automap.h"
+#include "automap/lf-automap-renderer.h"
+#include "ui/windows/automap/lf-ui-automap-view.h"
+#include "ui/windows/automap/lf-ui-automap-window.h"
+#include "ui/windows/automap/lf-ui-exterior-automap-window.h"
+#include "ui/lf-ui-events.h"
+#include "ui/addons/lf-ui-addon-host.h"
+#include "save/classic/lf-classic-save-tree.h"
+#include "save/classic/lf-classic-records.h"
+#include "save/classic/lf-classic-save-vars.h"
+#include "save/classic/lf-classic-saves.h"
+#include "save/classic/lf-classic-import.h"
+
+/*
+ * M6 (towns, NPCs, talk, factions, guilds, commerce, crime, live
+ * quests; docs/design/m6-contract.org).
+ */
+#include "society/lf-faction-table.h"
+#include "society/lf-guild.h"
+#include "society/lf-guild-manager.h"
+#include "world/lf-building-directory.h"
+#include "entity/lf-npc.h"
+#include "entity/lf-city-navigation.h"
+#include "entity/lf-mobile-npc.h"
+#include "entity/lf-npc-manager.h"
+#include "talk/lf-macro-context.h"
+#include "talk/lf-macros.h"
+#include "talk/lf-rumor-mill.h"
+#include "talk/lf-talk-manager.h"
+#include "economy/lf-trade.h"
+#include "economy/lf-shop.h"
+#include "economy/lf-bank.h"
+#include "economy/lf-economy.h"
+#include "crime/lf-crime-system.h"
+#include "crime/lf-court.h"
+#include "quest/lf-quest-lists.h"
+#include "quest/lf-quest-session-world.h"
+#include "ui/windows/talk/lf-ui-talk-window.h"
+#include "ui/windows/merchant/lf-ui-merchant-window.h"
+#include "ui/windows/bank/lf-ui-bank-window.h"
+#include "ui/windows/tavern/lf-ui-tavern-window.h"
+#include "ui/windows/guild/lf-ui-guild-window.h"
+#include "ui/windows/court/lf-ui-court-window.h"
+#include "ui/windows/quest/lf-ui-quest-journal-window.h"
+#include "ui/windows/quest/lf-ui-quest-offer-window.h"
+#include "ui/windows/quest/lf-ui-message-box.h"
+
+/*
+ * M6 units list any further public headers here, each in its own block.
+ */
+
+/* U6.2 (m6-society) */
+
+/* U6.3 (m6-npcs) */
+
+/* U6.4 (m6-talk) */
+
+/* U6.5 (m6-economy) */
+
+/* U6.6 (m6-crime) */
+
+/* U6.7 (m6-quests) */
+
+/*
  * M5 units list any further public headers here, each in its own block.
  */
 

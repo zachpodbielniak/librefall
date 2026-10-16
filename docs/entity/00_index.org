@@ -14,6 +14,7 @@
 - [[file:manager.org][manager.org]]: =LfEntityManager=, spawning from RDB markers, per-space records, hit tests, fall and trap damage, save state
 - [[file:progression.org][progression.org]]: =LfProgression= and =LfRest= (M4, U4.3): level-up bonus points, fatigue and exhaustion, encumbrance and speed, resting and loitering
 - [[file:races.org][races.org]]: =LfRaceTemplate= and =data/tables/races.yaml= (M4)
+- [[file:npcs.org][npcs.org]]: =LfNpc=, =LfMobileNpc=, =LfCityNavigation=, =LfNpcManager=: static NPCs, townsfolk, guards, clicking people (M6, U6.3; interfaces in [[file:../design/m6-contract.org][design/m6-contract.org]])
 
 * Layers
 

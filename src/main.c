@@ -69,6 +69,11 @@ static gchar     *opt_saves_dir = NULL;
 static gchar    **opt_set = NULL;
 static gchar     *opt_spells = NULL;
 static gboolean   opt_unlimited_magicka = FALSE;
+static gchar     *opt_quest_source = NULL;
+static gchar     *opt_dfu_path = NULL;
+static gchar    **opt_start_quest = NULL;
+static gint       opt_import_classic = -1;
+static gboolean   opt_list_classic_saves = FALSE;
 static gboolean   opt_verbose = FALSE;
 static gboolean   opt_version = FALSE;
 static gboolean   opt_license = FALSE;
@@ -131,6 +136,16 @@ static GOptionEntry entries[] = {
 	  "Read the standard spells from this SPELLS.STD (magic.spells-path)", "FILE" },
 	{ "unlimited-magicka", 0, 0, G_OPTION_ARG_NONE, &opt_unlimited_magicka,
 	  "The player's spells cost nothing (debug.unlimited-magicka)", NULL },
+	{ "quest-source", 0, 0, G_OPTION_ARG_STRING, &opt_quest_source,
+	  "Where quests come from: qbn, dfu or qbn+dfu-override (quests.source)", "MODE" },
+	{ "dfu-path", 0, 0, G_OPTION_ARG_FILENAME, &opt_dfu_path,
+	  "A Daggerfall Unity install for quest text (quests.dfu-path)", "PATH" },
+	{ "start-quest", 0, 0, G_OPTION_ARG_STRING_ARRAY, &opt_start_quest,
+	  "Start this quest when the new game starts (repeatable)", "NAME" },
+	{ "import-classic", 0, 0, G_OPTION_ARG_INT, &opt_import_classic,
+	  "Import classic save SAVE<N> (0..5) beside ARENA2 after the new game starts", "N" },
+	{ "list-classic-saves", 0, 0, G_OPTION_ARG_NONE, &opt_list_classic_saves,
+	  "List the classic saves beside ARENA2 and exit", NULL },
 	{ "script", 0, 0, G_OPTION_ARG_FILENAME, &opt_script,
 	  "Run this script (.lua, .py, .js, .c) after world-ready, or with the windowed "
 	  "front end; see tests/play/README.org", "FILE" },
@@ -211,6 +226,10 @@ static const gchar help_description[] =
 	"  librefall --no-window --new-game --seed 1 --fixed-dt 0.0166 --frames 100000 \\\n"
 	"            --script tests/play/m2-opening.lua\n"
 	"  librefall --load quicksave\n"
+	"  librefall --new-game --import-classic 0\n"
+	"  librefall --list-classic-saves\n"
+	"  librefall --new-game --quest-source qbn+dfu-override --dfu-path ~/games/DaggerfallUnity\n"
+	"  librefall --no-window --new-game --start-quest M0B00Y16 --frames 600\n"
 	"  librefall --list-saves --saves-dir ~/games/librefall-saves\n"
 	"  librefall --list-installs\n"
 	"  librefall --list-features\n"
@@ -388,6 +407,26 @@ check_new_game(void)
 		g_printerr("librefall: --seed must be 0..%d\n", G_MAXINT);
 		return FALSE;
 	}
+	/* --- lanes applied by the M6 contract --- */
+	if (opt_quest_source != NULL) {
+		LfQuestSourceMode mode;
+
+		if (!lf_quest_source_mode_parse(opt_quest_source, &mode)) {
+			g_printerr("librefall: --quest-source expects qbn, dfu or qbn+dfu-override, "
+			           "got '%s'\n", opt_quest_source);
+			return FALSE;
+		}
+	}
+	if (opt_import_classic != -1 && (opt_import_classic < 0 || opt_import_classic > 5)) {
+		g_printerr("librefall: --import-classic expects a slot 0..5, got %d\n",
+		           opt_import_classic);
+		return FALSE;
+	}
+	if ((opt_import_classic >= 0 || opt_start_quest != NULL) &&
+	    (opt_load != NULL || is_viewer_run())) {
+		g_printerr("librefall: --import-classic and --start-quest need a new game\n");
+		return FALSE;
+	}
 	if (is_viewer_run() && (opt_script != NULL || opt_frames > 0)) {
 		g_printerr("librefall: --script and --frames need a new game, not a viewer flag\n");
 		return FALSE;
@@ -427,6 +466,11 @@ apply_cli_overrides(LfConfig *config)
 		g_object_set(config, "magic-spells-path", opt_spells, NULL);
 	if (opt_unlimited_magicka)
 		g_object_set(config, "debug-unlimited-magicka", TRUE, NULL);
+	/* lanes: the quest sources */
+	if (opt_quest_source != NULL)
+		g_object_set(config, "quests-source", opt_quest_source, NULL);
+	if (opt_dfu_path != NULL)
+		g_object_set(config, "quests-dfu-path", opt_dfu_path, NULL);
 	/* --new-game goes straight to character creation (or the quick
 	 * start): no intro, no title menu */
 	if (opt_new_game)
@@ -1104,12 +1148,31 @@ print_session_stats(LfSession *session)
 	        (gdouble)feet[0], (gdouble)feet[1], (gdouble)feet[2]);
 	g_print("  seed       %u\n", lf_session_get_seed(session));
 
-	/* quests StartNewCharacter would start; the quest machine is M7 */
-	quests = lf_session_get_pending_quests(session);
+	/* the quests the machine runs, then any still queued */
 	g_print("  quests     ");
+	{
+		g_autofree guint64 *uids = NULL;
+		LfQuestMachine *machine;
+		guint n_uids;
+
+		machine = lf_session_get_quest_machine(session);
+		n_uids = 0;
+		if (machine != NULL)
+			uids = lf_quest_machine_get_quest_uids(machine, &n_uids);
+		for (i = 0; i < n_uids; i++) {
+			LfQuest *quest;
+
+			quest = lf_quest_machine_get_quest(machine, uids[i]);
+			g_print("%s%s", i > 0 ? ", " : "",
+			        quest != NULL && lf_quest_get_name(quest) != NULL ? lf_quest_get_name(quest)
+			                                                          : "?");
+		}
+		g_print("%s", n_uids == 0 ? "none" : "");
+	}
+	quests = lf_session_get_pending_quests(session);
 	for (i = 0; quests[i] != NULL; i++)
-		g_print("%s%s", i > 0 ? ", " : "", quests[i]);
-	g_print("%s (pending)\n", i == 0 ? "none" : "");
+		g_print("%s%s", i == 0 ? " (pending: " : ", ", quests[i]);
+	g_print("%s\n", i > 0 ? ")" : "");
 }
 
 /*
@@ -1242,6 +1305,112 @@ print_saves(LfConfig *config)
 }
 
 /*
+ * NewGameExtras:
+ * What --start-quest and --import-classic do once a new game started
+ * (headless at once, windowed when the front end starts the game): a
+ * late %LF_HOOK_NEW_GAME handler, after the session started the queued
+ * quests.  A classic save that cannot be imported asks the session to
+ * quit with LF_EXIT_NO_DATA.
+ */
+typedef struct {
+	LfSession *session;
+	LfVfs     *vfs;
+	gboolean   failed;
+} NewGameExtras;
+
+/* --import-classic N: SAVE<N> beside ARENA2 onto the new game */
+static gboolean
+import_classic(
+	NewGameExtras  *extras,
+	GError        **error
+){
+	g_autofree gchar *saves_dir = NULL;
+	g_autoptr(LfClassicSave) save = NULL;
+	g_autoptr(LfClassicImport) import = NULL;
+
+	saves_dir = lf_classic_saves_find_dir(lf_vfs_get_arena2_path(extras->vfs));
+	if (saves_dir == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no SAVE0..SAVE5 beside %s",
+		            lf_vfs_get_arena2_path(extras->vfs));
+		return FALSE;
+	}
+	save = lf_classic_save_open(saves_dir, (guint)opt_import_classic, error);
+	if (save == NULL)
+		return FALSE;
+	import = lf_classic_import_new(save, error);
+	if (import == NULL)
+		return FALSE;
+	return lf_classic_import_apply(import, extras->session, error);
+}
+
+static gboolean
+on_new_game_extras(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	NewGameExtras *extras;
+	LfQuestMachine *machine;
+	guint i;
+
+	(void)event;
+	extras = (NewGameExtras *)user_data;
+
+	if (opt_import_classic >= 0) {
+		g_autoptr(GError) error = NULL;
+
+		if (!import_classic(extras, &error)) {
+			g_printerr("librefall: --import-classic %d: %s\n", opt_import_classic,
+			           error->message);
+			extras->failed = TRUE;
+			lf_session_request_quit(extras->session, LF_EXIT_NO_DATA);
+			return FALSE;
+		}
+	}
+
+	machine = lf_session_get_quest_machine(extras->session);
+	for (i = 0; opt_start_quest != NULL && opt_start_quest[i] != NULL; i++) {
+		g_autoptr(GError) error = NULL;
+
+		if (machine == NULL ||
+		    lf_quest_machine_start_quest_by_name(machine, opt_start_quest[i], &error) == 0)
+			g_printerr("librefall: --start-quest %s: %s\n", opt_start_quest[i],
+			           error != NULL ? error->message : "no quest machine");
+	}
+	return FALSE;
+}
+
+/* --list-classic-saves: the classic slots beside ARENA2 */
+static gint
+print_classic_saves(const gchar *arena2)
+{
+	g_autofree gchar *saves_dir = NULL;
+	g_autoptr(GArray) slots = NULL;
+	guint i;
+
+	saves_dir = lf_classic_saves_find_dir(arena2);
+	if (saves_dir == NULL) {
+		g_print("No classic saves beside %s\n", arena2);
+		return LF_EXIT_OK;
+	}
+	slots = lf_classic_saves_list(saves_dir);
+	g_print("Classic saves in %s: %u\n", saves_dir, slots->len);
+	for (i = 0; i < slots->len; i++) {
+		g_autoptr(GError) error = NULL;
+		g_autoptr(LfClassicSave) save = NULL;
+		guint slot;
+
+		slot = g_array_index(slots, guint, i);
+		save = lf_classic_save_open(saves_dir, slot, &error);
+		if (save == NULL)
+			g_print("  SAVE%u  (unreadable: %s)\n", slot, error->message);
+		else
+			g_print("  SAVE%u  %s\n", slot,
+			        lf_classic_save_get_name(save) != NULL ? lf_classic_save_get_name(save) : "");
+	}
+	return LF_EXIT_OK;
+}
+
+/*
  * run_new_game:
  * The default run: an LfSession started with LfNewGame (start.* options,
  * StartNewCharacter rules), or with --load SLOT restored from a save
@@ -1278,9 +1447,11 @@ run_new_game(
 	g_autoptr(LfFrontEnd) front_end = NULL;
 	g_autoptr(GError) error = NULL;
 	ScriptLoad load;
+	NewGameExtras extras;
 	const gchar *title;
 	gint exit_code;
 	guint script_handler;
+	guint extras_handler;
 
 	title = "librefall";
 
@@ -1291,6 +1462,16 @@ run_new_game(
 		g_printerr("librefall: %s\n", error->message);
 		return LF_EXIT_NO_DATA;
 	}
+
+	/* --- --start-quest, --import-classic: after the new game starts --- */
+	memset(&extras, 0, sizeof(extras));
+	extras.session = session;
+	extras.vfs = vfs;
+	extras_handler = 0;
+	if (opt_import_classic >= 0 || opt_start_quest != NULL)
+		extras_handler = lf_hook_bus_connect_full(hooks, LF_HOOK_NEW_GAME, "librefall",
+		                                          on_new_game_extras, &extras, NULL,
+		                                          LF_HOOK_PRIORITY_LATE);
 
 	if (opt_load != NULL) {
 		/* --- M3: a save slot instead of a new game --- */
@@ -1312,6 +1493,10 @@ run_new_game(
 		if (!lf_new_game_start(session, options, &error)) {
 			g_printerr("librefall: new game: %s\n", error->message);
 			return LF_EXIT_GAME;
+		}
+		if (extras.failed) {
+			lf_hook_bus_disconnect(hooks, extras_handler);
+			return LF_EXIT_NO_DATA;
 		}
 	}
 
@@ -1335,6 +1520,8 @@ run_new_game(
 		/* lf_game_new_for_session() cannot fail for valid arguments;
 		 * window and graphics failures come from lf_game_run() */
 		game = lf_game_new_for_session(config, hooks, session, title);
+		/* M10 lane: UI addons come from the mods' directories */
+		lf_game_set_mod_host(game, *mods);
 		if (front_end != NULL)
 			lf_game_set_front_end(game, front_end);
 		/* a script for a run that opens on the front end loads now */
@@ -1382,6 +1569,8 @@ run_new_game(
 
 	if (script_handler != 0)
 		lf_hook_bus_disconnect(hooks, script_handler);
+	if (extras_handler != 0)
+		lf_hook_bus_disconnect(hooks, extras_handler);
 	return exit_code;
 }
 
@@ -1535,6 +1724,8 @@ main(
 		g_printerr("librefall: %s\n", error->message);
 		return LF_EXIT_NO_DATA;
 	}
+	if (opt_list_classic_saves)
+		return print_classic_saves(lf_install_get_arena2_path(install));
 
 	mounted = lf_hook_event_new(LF_HOOK_ARENA2_MOUNTED);
 	lf_hook_event_set_string(mounted, "path", lf_install_get_arena2_path(install));
@@ -1580,6 +1771,9 @@ main(
 	g_free(opt_spells);
 	g_free(opt_load);
 	g_free(opt_saves_dir);
+	g_free(opt_quest_source);
+	g_free(opt_dfu_path);
+	g_strfreev(opt_start_quest);
 	g_strfreev(opt_set);
 
 	return status;

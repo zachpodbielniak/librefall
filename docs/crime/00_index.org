@@ -1,0 +1,12 @@
+#+title: Crime
+#+description: Crimes, witnesses, guards, arrests, the court, prison and banishment, legal reputation (M6)
+#+authors: Zach Podbielniak
+#+categories: librefall crime m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+The M6 contract created this index; the interfaces are in [[file:../design/m6-contract.org][design/m6-contract.org]] and the public headers.  The units write the pages below as they implement them (a link to a page that does not exist yet marks work in flight).
+
+- [[file:crime.org][crime.org]]: =LfCrimeSystem=: crimes, legal reputation, guards, arrests (U6.6)
+- [[file:court.org][court.org]]: =LfSentence=, the court window, prison and banishment (U6.6)

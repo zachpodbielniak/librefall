@@ -1,0 +1,138 @@
+#+title: Lane request: UI addons and classic saves
+#+description: Shared-file changes the UI addon (M10 U10.1-U10.3) and classic save import (M11 U11.1) lane needs from integration
+#+authors: Zach Podbielniak
+#+categories: librefall design
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Status: applied
+
+Applied by the M6 contract (=feat/m6-contract=, [[file:../m6-contract.org][design/m6-contract.org]], section "Lanes applied"): every item below is in the shared files, the interim shims are gone.  Items left open: =lf.ui.cast()= and =lf.ui.use_item()= through the M5 paths (the addon lane's own code); a new session handed to the addon host when the front end replaces it (the session is not replaced today).  The text below is kept as the record of what was asked.
+
+Branch =feat/lane-addons=.  Everything below is additive; none of it is needed for the lane's own tests to pass (they include the new headers directly and build their hosts by hand).  Docs: [[file:../../ui/addons.org][ui/addons.org]], [[file:../../ui/events.org][ui/events.org]], [[file:../../save/classic.org][save/classic.org]].
+
+* 1. Umbrella header (=src/librefall.h=)
+
+After ="ui/lf-ui-hud.h"=:
+
+#+begin_src c
+#include "ui/lf-ui-events.h"
+#include "ui/addons/lf-ui-addon-host.h"
+#+end_src
+
+After ="save/lf-save-game.h"= and after the entity, item and session headers (=lf-classic-import.h= includes =entity/lf-player.h=, =items/lf-item-template-table.h=, =session/lf-session.h=):
+
+#+begin_src c
+#include "save/classic/lf-classic-save-tree.h"
+#include "save/classic/lf-classic-records.h"
+#include "save/classic/lf-classic-save-vars.h"
+#include "save/classic/lf-classic-saves.h"
+#include "save/classic/lf-classic-import.h"
+#+end_src
+
+Then delete the =#define LIBREFALL_INSIDE= ... =#undef LIBREFALL_INSIDE= shims (marked "lane:") at the top of =tests/test-ui-addons.c=, =tests/test-classic-saves.c= and =tests/arena2/test-arena2-classic.c=.  =make gir= already scans the new headers (no scanner warnings).
+
+* 2. Configuration keys (=src/config/lf-config.c=, then =make regen=)
+
+| Property             | YAML key             | Type | Default | Meaning |
+|----------------------+----------------------+------+---------+---------|
+| =ui-addons-enabled=  | =ui.addons-enabled=  | bool | true    | load UI addons at all |
+| =ui-addons-disabled= | =ui.addons-disabled= | strv | empty   | addon ids never loaded (the player's own switches live in =$XDG_CONFIG_HOME/librefall/addons/addons.yaml=) |
+
+The plan writes them =ui.addons.enabled= / =ui.addons.disabled=; with the =section-key= property mapping they become =ui.addons-enabled= / =ui.addons-disabled=.  No code change is needed in the lane: =LfUiAddonHost= reads both properties (and =mods-disabled=) whenever =g_object_class_find_property()= finds them, at creation and at every discovery.  =docs/configuration/reference.org= gets the two rows from =make regen=.
+
+* 3. Command line (=src/main.c=)
+
+| Option | Effect |
+|--------+--------|
+| =--import-classic N= | after the new game starts (headless or windowed), import classic save slot N (0..5) from beside ARENA2; exit status 2 when the slot is empty, missing or broken |
+
+#+begin_src c
+static gint opt_import_classic = -1;
+/* GOptionEntry: { "import-classic", 0, 0, G_OPTION_ARG_INT, &opt_import_classic,
+ *                 "Import classic save SAVE<N> (0..5) after the new game starts", "N" } */
+
+/* in run_new_game(), once lf_new_game_start() succeeded */
+if (opt_import_classic >= 0) {
+	g_autofree gchar *saves_dir = NULL;
+	g_autoptr(LfClassicSave) save = NULL;
+	g_autoptr(LfClassicImport) import = NULL;
+
+	saves_dir = lf_classic_saves_find_dir(lf_vfs_get_arena2_path(vfs));
+	if (saves_dir == NULL) {
+		g_printerr("librefall: no SAVE0..SAVE5 beside %s\n", lf_vfs_get_arena2_path(vfs));
+		return 2;
+	}
+	save = lf_classic_save_open(saves_dir, (guint)opt_import_classic, &error);
+	import = save != NULL ? lf_classic_import_new(save, &error) : NULL;
+	if (import == NULL || !lf_classic_import_apply(import, session, &error)) {
+		g_printerr("librefall: --import-classic %d: %s\n", opt_import_classic, error->message);
+		return 2;
+	}
+}
+#+end_src
+
+=--help= gets a usage example: =librefall --new-game --import-classic 0=.  Optionally =--list-classic-saves= (=lf_classic_saves_list()= + =lf_classic_save_get_name()=).
+
+* 4. Presentation wiring (=src/game/lf-game.c=, =lf-game-private.h=)
+
+At window start-up, after =lf_ui_windows_install()=:
+
+#+begin_src c
+game->ui_events = lf_ui_event_bridge_new(game->ui, hooks);
+lf_ui_event_bridge_set_session(game->ui_events, session);
+game->addons = lf_ui_addon_host_new(game->ui, config, hooks);
+lf_ui_addon_host_set_session(game->addons, session);
+lf_ui_addon_host_set_game(game->addons, game);
+lf_ui_addon_host_attach_save_game(game->addons, lf_session_get_save_game(session));
+paths = lf_mod_host_get_search_paths(mods);      /* the same directories as mods */
+for (i = 0; paths[i] != NULL; i++)
+	lf_ui_addon_host_add_search_path(game->addons, paths[i]);
+if (lf_ui_addon_host_discover(game->addons, &error) == 0 && error != NULL)
+	g_message("ui addons: %s", error->message);
+if (!lf_ui_addon_host_load_all(game->addons, &error))
+	g_message("ui addons: %s", error->message);     /* never fatal */
+#+end_src
+
+- Keys: before the game's own key handling, =if (lf_ui_addon_host_handle_key(game->addons, key_name, pressed)) continue;= (key names as =lf_ui_manager_key()= receives them).  Input actions need nothing: the host consumes bound actions on =input-action=.
+- A new session (front end: new game or load): =lf_ui_event_bridge_set_session()=, =lf_ui_addon_host_set_session()= and =lf_ui_addon_host_attach_save_game()= on the new session's save game.
+- While a window holds the simulation, =lf_ui_event_bridge_poll(game->ui_events)= once per drawn frame (optional; vitals cannot change then).
+- Teardown, before the UI manager: =g_clear_object(&game->addons)= (writes account variables, restores replaced frames), =g_clear_object(&game->ui_events)=.
+- =--no-mods= should also skip addons (do not create the host, or skip discovery).
+
+* 5. Session (=src/session/lf-session.c=)
+
+Nothing.  =lf_classic_import_apply()= uses the existing public API (=set_player=, =get_world_time=, =teleport_player=, =set_player_look=, =get_save_game=) and registers its own =classic-import= save section.
+
+* 6. Mod host (=src/mod/lf-mod-host.c=)
+
+Nothing required.  Optional: =--list-mods= marks mods with a =ui:= section as addons (=lrg_mod_manifest_get_extra()=, key ="ui"=).
+
+* 7. Script API registrations (=src/scripting/lf-script-api-private.h=)
+
+Nothing: the M10 functions are spliced into the existing =ui= area table (=lf_script_api_ui_functions[]= in =src/scripting/lf-script-api-ui.c=, through =LF_SCRIPT_API_UI_ADDON_FUNCTIONS= from =src/scripting/lf-script-api-ui-addons-private.h=), so they are bound as =lf.ui.<member>= and =lf_ui_<member>= with no module table change.  Please add the function list (the =lf.ui= table of [[file:../../ui/addons.org][ui/addons.org]]) to =docs/mods/scripting-api.org= and =tests/play/README.org=.
+
+Once M5's casting lands (U5.3: =lf_effect_manager_set_ready_spell()= and the cast flow), =lf.ui.cast(spell)= in =src/scripting/lf-script-api-ui-addons.c= can ready and cast instead of raising =LF_ERROR_NOT_IMPLEMENTED=, and =lf.ui.use_item()= can use magic items and potions through the M5 windows' paths; both are lane-owned code and need no shared-file change.
+
+* 8. Hooks (=src/lf-enums.h=, =docs/hooks/reference.org=)
+
+No new hook points.  The UI events are catalogued in =src/ui/lf-ui-events.c= and [[file:../../ui/events.org][ui/events.org]]; optionally the =ui-event= row of the hook reference can link there.
+
+* 9. Build (=Makefile=)
+
+=make test-arena2= should also build and run =tests/arena2/test-arena2-classic.c= (the =$(OUTDIR)/tests/arena2/%= rule already builds it):
+
+#+begin_src makefile
+test-arena2: lib $(OUTDIR)/tests/arena2/test-arena2-data $(OUTDIR)/tests/arena2/test-arena2-classic
+	@$(OUTDIR)/tests/arena2/test-arena2-data
+	@$(OUTDIR)/tests/arena2/test-arena2-classic
+#+end_src
+
+* 10. Roadmap and docs
+
+=docs/roadmap.org=: M10 U10.1 (addon host), U10.2 (=lf.ui=), U10.3 (event catalogue) and M11 U11.1 (classic import, pending only =--import-classic=) done.  =docs/licenses.org= already lists the ported DFU files.
+
+* Fedora packages
+
+None beyond the existing build (=glib2-devel=, libregnum's =yaml-glib= and scripting backends; Lua addons need libregnum built with LuaJIT, =luajit-devel=).

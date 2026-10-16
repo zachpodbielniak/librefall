@@ -1,0 +1,245 @@
+#+title: M6 contract: towns, NPCs, talk, factions, guilds, commerce, crime and live quests
+#+description: Interfaces, semantics, ownership and unit plan of milestone 6, and how the contract applied the quest, travel, automap and addon lanes
+#+authors: Zach Podbielniak
+#+categories: librefall design m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M6 ends when towns are alive and quests run.  Static NPCs (the RMB blocks' and interiors' people flats, with factions, names and the building they keep) and mobile townsfolk walking the city navigation grid; guards; the building directory names every building (shops, guild halls, temples, taverns, palaces, houses) and drives the town map's name plates; talking works in the classic talk window (Daggerfall Unity's =TalkManager=: tone, topics "where is", "tell me about", "any news", work; directions; reactions from faction and reputation; =MacroHelper= text macros everywhere, the HUD and quests included); factions from FACTION.TXT with persistent reputation; guilds (Fighters, Mages, Thieves, Dark Brotherhood, temples, knightly orders, witches covens): joining, ranks and promotion, services (training, spell buying, the spellmaker, potion maker and item maker, healing, curing diseases, identification, recharging), guild quests offered from the quest lists; merchants buy, sell, repair and identify by shop quality and opening hours; locked buildings and breaking in; taverns (rooms, drinks); banks (deposits, withdrawals, letters of credit, loans, houses and ships); crime (trespassing, theft, assault, murder, pickpocketing), guards' arrest, the court window with sentencing, prison, fines and banishment, legal reputation per region; and the quest machine fully wired: a new game starts =_TUTOR__= and =_BRISIEN= (Brisienna's letter arrives as the quest says), quest places bind to real buildings, dungeons and sites, quest persons stand in buildings and are talked to, quest items and foes appear, the journal, letters and popups show, guild and questor offers work, quests save and load.
+
+This note is the contract unit U6.0.  It did two things:
+
+1. It merged the four finished lanes (quest engine, travel and weather, automaps, UI addons with classic save import) and applied every item of their requests, so all four are reachable in the running game ([[*Lanes applied][Lanes applied]]).
+2. It declared every M6 interface in public headers with full GIR documentation, wired the M6 objects into the session, the game, the windows, the configuration, the CLI and the script API, and left behaviour that belongs to a unit as stubs.  A stub returns the documented empty value, or fails with =LF_ERROR_NOT_IMPLEMENTED= when it has a =GError=; every stub carries the comment "M6 contract stub: U6.x implements it".  The header comments are normative; this note explains, cross-references and assigns.
+
+* Architecture
+
+#+begin_example
+            presentation (LfGame, window)                                 simulation (LfSession, headless)
+ ┌──────────────────────────────────────────────────────────┐   ┌──────────────────────────────────────────────────────────┐
+ │ activate (E) ─▶ lf_session_activate ─────────────────────┼──▶│ LfNpcManager (U6.3): pick, click ─▶ npc-clicked (consum.) │
+ │                                                            │   │   quest persons (U6.7) ◀── consumed │ not consumed         │
+ │ LfUiWindows routing ◀── LfNpcManager::npc-activated ──────┼───│                                     ▼ npc-activated      │
+ │   talk (U6.4) · merchant/trade/bank/tavern (U6.5)          │   │ LfTalkManager + LfMacros + LfRumorMill (U6.4)            │
+ │   guild services (U6.2) · court (U6.6, ◀ ::court)          │   │ LfFactionTable, LfGuildManager, LfBuildingDirectory (U6.2)│
+ │   quest journal (L) / offer / message box (U6.7)           │   │ LfEconomy: LfShop, LfBank, rooms, training (U6.5)         │
+ │   travel map (V), automap / town map (M) (lanes)           │   │ LfCrimeSystem, lf_court_* (U6.6)                          │
+ │ LfWeatherView (lane) · UI addons + event bridge (lane)     │   │ LfQuestMachine on LfQuestSessionWorld, LfQuestLists (U6.7)│
+ │ lf_npc_manager_draw (people billboards, U6.3)              │   │ lanes: LfTravel, LfEncounters, LfWeather, LfAutomap       │
+ └──────────────────────────────────────────────────────────┘   │ saves: one section per subsystem (below)                  │
+                                                                 └──────────────────────────────────────────────────────────┘
+#+end_example
+
+Tick order (=run_tick()= in =lf-session.c=): pre-update → the player motor → the world (floating origin: the motor, entities, loot, missiles, *NPCs and building positions* follow) → actions → the player entity → melee → *the automap* → *the NPCs* → the entities → casting and magic → rest or progression → *encounters* → *the weather* (unless =world.weather= is off) → music, ambience, lighting → *the quest machine, then the quest world's placements* → *guild rank checks, the economy, the law* → the clock → post-update.
+
+** Rules for every M6 type
+
+- Single-threaded, as before.  Constructors return =(transfer full)=, getters =(transfer none)=.  The session owns every M6 object; objects that need the session hold it weakly.
+- Headless first: everything but drawing and the windows runs in the hermetic tests and in =--no-window= play scripts.  Presentation-only functions say so (=*_draw=, =*_release_gpu=, the windows).
+- Determinism: every roll draws from the session's =LfRandom= (=lf_session_get_random()=); nothing in the simulation reads wall-clock time; schedules (rank checks, loans, rooms, repairs, shop restocking, prison) follow the game clock (=LfWorldTime=).
+- Game data comes from the user's ARENA2 at run time (FACTION.TXT, RUMOR.DAT of imported saves, TEXT.RSC for every text: greetings, answers, shop quality, guild and court texts, NAMEGEN for names, QBN/QRC for quests).  Numbers a unit needs (guild rank requirements, training caps, opening hours, shop stock groups, crime losses, sentence tables) go in =data/tables/*.yaml= with a provenance header, numbers and keys only.  No Bethesda text in the repository.
+- Errors in =LF_ERROR=: the game refusing (gold, rank, closed shop, a person who will not talk) is =LF_ERROR_NOT_ALLOWED=, missing persons, topics, quests or buildings =LF_ERROR_NOT_FOUND=.  No new error codes.
+- Saves: each subsystem is one session save section with =a{sv}= and a ="version"= (=LF_<TYPE>_STATE_VERSION=).  A section that fails to restore is logged and the subsystem keeps a fresh state (the load goes on); an absent section (an older save) leaves the subsystem as it is.
+- Ports name their Daggerfall Unity sources (MIT) in the file header and add a row to [[file:../licenses.org][licenses.org]].
+
+* Types and functions
+
+Headers are the reference; this section names semantics and who implements what.  "Real" marks what the contract implemented (tested in =tests/test-m6-contract.c=).
+
+** Enums (=src/lf-enums.h=, U6.0, done)
+
+| Enum | Values (nicks) | Notes |
+|------+----------------+-------|
+| =LfFactionType= | =none= (-1), =daedra= (0) .. =people= (15) | DFU =FactionFile.FactionTypes= |
+| =LfGuildGroup= | =none= (-1), =ggroup0= .. =orsinium= (24) | DFU =FactionFile.GuildGroups= (ggroup); =general-populace= is the Thieves Guild with the underworld social group |
+| =LfGuildKind= | =none=, =fighters-guild=, =mages-guild=, =thieves-guild=, =dark-brotherhood=, =temple=, =knightly-order=, =witches-coven= | the guild implementations |
+| =LfGuildService= | =training=, =quests=, =repair=, =identify=, =donate=, =cure-disease=, =buy-potions=, =make-potions=, =buy-spells=, =buy-spells-mages=, =make-spells=, =buy-magic-items=, =make-magic-items=, =sell-magic-items=, =teleport=, =daedra-summoning=, =spymaster=, =buy-soulgems=, =receive-armor=, =receive-house= | DFU =GuildServices= |
+| =LfNpcKind= | =static=, =mobile=, =guard= | |
+| =LfNpcService= | =talk=, =merchant=, =guild=, =bank=, =tavern=, =none= | what a click offers by default |
+| =LfTalkTone= | =polite=, =normal=, =blunt= | DFU =TalkTone= |
+| =LfTalkQuestion= | =none=, =news=, =where-am-i=, =organization=, =work=, =local-building=, =regional=, =person=, =thing=, =quest-location=, =quest-person=, =quest-item= | DFU =TalkManager.QuestionType=; also the topic categories |
+| =LfTradeMode= | =sell=, =buy=, =repair=, =identify=, =sell-magic= | DFU =DaggerfallTradeWindow.WindowModes= |
+| =LfShopQualityPresentation= | =popup=, =hud=, =none= | =ui.shop-quality= |
+| =LfBankTransaction= | =deposit-gold= .. =sell-ship= | DFU =TransactionType= |
+| =LfCrime= | =none= (0) .. =loan-default= (15) | DFU =PlayerEntity.Crimes=, classic numbers |
+| =LfCourtPlea= | =guilty=, =not-guilty-debate=, =not-guilty-bribe= | |
+| =LfPunishment= | =none=, =fine=, =prison=, =banishment=, =execution= | |
+
+Constants: =LF_REPUTATION_MIN= (-100), =LF_REPUTATION_MAX= (100), =LF_REGION_COUNT= (62), =LF_GUILD_RANK_COUNT= (10).  Appended: =LfUiWindowKind= gains the lanes' =travel-map=, =automap=, =exterior-automap= and M6's =talk=, =merchant-services=, =trade=, =guild-services=, =bank=, =tavern=, =court=, =quest-journal=, =quest-offer=, =message-box=; =LfActivationOutcome= gains =npc=.  Forward declarations of every lane and M6 type are in =src/lf-types.h=.
+
+** Society (=src/society/=, U6.2)
+
+- =LfFactionTable= (=lf-faction-table.h=): FACTION.TXT at run time (=lf_faction_table_new()= from an =LfFactionFile=, =new_from_vfs()=, real) with the player's reputation per faction: =get_faction()= (current data, =rep= is the player's reputation), =find()=, =get_name()=, =get_faction_type()=, =get_guild_group()=, =get_social_group()=, =get_parent()=, =get_region_faction()=, =get_reputation()=, =set_reputation()=, =change_reputation()= (DFU =PersistentFactionData.ChangeReputation= with propagation to allies, enemies and the parent), =get_social_reputation()= (talk reactions), =reset()=, save / restore.  Every change emits =reputation-changed= (kind =faction=).  Without FACTION.TXT the session makes an empty table.
+- =LfGuild= (=lf-guild.h=): one guild, temple or order (identity real: =new=, =get_kind=, =get_faction_id=): membership and rank, =get_rank_title()=, =get_required_reputation()=, =offers_service()=, =can_rest()=, =hall_access_anytime()=, =free_healing()=, =alter_reward()=, =reduced_repair_cost()=, =reduced_identify_cost()= (the contract's stubs pass prices and rewards through unchanged).  The kind selects DFU's subclass rules inside the implementation.
+- =LfGuildManager= (=lf-guild-manager.h=): =get_guild()= (created on first use; =NULL= for factions without a guild), =get_guild_kind()=, =get_memberships()=, =is_member()=, =get_rank()=, =can_join()=, =join()= (=faction-joined=), =leave()= (expulsion), =update()= (the 28-day rank checks: =guild-promoted=, demotion and expulsion messages), =get_npc_services()= (DFU =GuildNpcServices=), =check_service()= (membership, rank, the temple's deity, the Witches Festival; the windows ask it before the spellmaker, potion maker, item maker or a trade window — this replaces M5's =debug.spellmaker-anywhere= gate for the guild path), =reset()=, save / restore.
+- =LfBuildingDirectory= (=src/world/lf-building-directory.h=): =LfBuildingInfo= (boxed, real: key, block and record, =LfBuildingType=, owner faction, quality 1 .. 20, name seed, generated name, position, town map anchor); =make_key()= / =split_key()= (DFU =MakeBuildingKey=, real), =get_hours()= (opening hours by type), =set_location()= (collect and name the town's buildings; the contract's stub remembers the town and stays empty), =get_location()= (real), =get_count()=, =get_building()=, =lookup()=, =find_by_type()=, =find_by_name()=, =is_open()=, =is_door_locked()= (the rule, then the =building-locked= decision), =mark_discovered()=, =is_discovered()=, =translate()=, save / restore (discovered buildings per town).  It implements =LfAutomapNameProvider= (real fallback: the type name of every non-residence, as the town map shows without a provider; U6.2 makes it discovered buildings and quest places with their names).  The session follows =location-enter= with =set_location()=; the windows hand it to the town map.
+- Window: =src/ui/windows/guild/lf-ui-guild-window.h= (=GuildServicesWindow=, =lf_ui_guild_window_open(ui, npc)=).
+
+** People (=src/entity/=, U6.3)
+
+- =LfNpc= (=lf-npc.h=, real): kind, stable load id, name, faction, race, gender, billboard flat and talk portrait (=set_appearance()=), position, building key, default service, dead, quest person (uid, resource; set by U6.7).
+- =LfMobileNpc= (=lf-mobile-npc.h=): a townsperson's walk on the grid (=new=, =get_npc=, =get_yaw= real; =update()= and =is_walking()= stubs).
+- =LfCityNavigation= (=lf-city-navigation.h=): the town's walkable grid (DFU =CityNavigation=): =new()= from a location and BLOCKS.BSA with the town's origin, =get_size()=, =get_weight()=, =world_to_cell()=, =cell_to_world()=, =find_spawn_cell()=, =translate()= (all stubs).
+- =LfNpcManager= (=lf-npc-manager.h=): the people of the active space.  Real: =new=, =attach()= (the weak session), =get_count()=, =get_npc()=, =find()=, =find_in_building()=, =add()= / =remove()= (=npc-added=, =npc-removed= signals), =click()= (emits =npc-clicked=; unconsumed: info mode posts "You see NAME.", steal mode does nothing until U6.6, grab and talk emit =npc-activated= with the person's service), an empty save state.  Stubs: placing static NPCs on space changes (RMB and interior people flats, faction, NAMEGEN names, faces, the building owner's service), townsfolk by day near the player, =update()=, =translate()=, =pick()= (the activation ray against the billboards within =LF_NPC_REACH=), =get_navigation()=, =spawn_guards()= (city watch enemies through the entity manager), =draw()=, =release_gpu()=.  =lf_session_activate()= asks =pick()= after the containers and before the activation's objects (outcome =npc=).
+
+** Talk (=src/talk/=, U6.4)
+
+- =LfMacroContext= (=lf-macro-context.h=, real): the interface a text's source implements (=resolve(macro)=), and =LfMacroTable=, a fixed-value context chained to a parent.
+- =LfMacros= (=lf-macros.h=): the expander every text goes through.  Real: =new=, =resolve()= (the context, then registered functions), =register()= / =unregister()=, =expand_lines()= (over =expand()=).  Stubs: =expand()= (returns the text unchanged) and the session's global macros (the player, time, place, region, weather; DFU =MacroHelper=).  U6.4 also expands the HUD's TEXT.RSC messages (its block of =src/ui/lf-ui-hud.c=) and gives the quest world (U6.7) its macros.
+- =LfRumorMill= (=lf-rumor-mill.h=): general rumours (RUMOR.DAT records, TEXT.RSC news) and quest rumours, =pick()= with =quests.rumor-weight=, save / restore.
+- =LfTalkManager= (=lf-talk-manager.h=): =LfTalkTopic= (boxed, real), =new=, =get_rumor_mill()= (real); =begin()= (=talk-started=; refusals =LF_ERROR_NOT_ALLOWED=), =end()= (=talk-ended=), =get_npc()=, =get_greeting()=, =get_topics(category)= (the contract's stub: empty), =ask()= (=topic-asked=, directions mark buildings discovered), =get_reaction()= (DFU =GetReactionToPlayer=), =add_quest_topic()= / =remove_quest_topics()= (quests' "add dialog"), =reset()=, save / restore.
+- Window: =src/ui/windows/talk/lf-ui-talk-window.h= (=TalkWindow=, =lf_ui_talk_window_open(ui, npc)=; the classic layout and =ui.modern-talk-style=).
+
+** Economy (=src/economy/=, U6.5)
+
+- =lf-trade.h=: =lf_trade_get_price()= (DFU =CalculateTradePrice=: Mercantile, Personality, quality, guild discounts), =get_repair_cost()=, =get_repair_days()=, =get_identify_cost()=.
+- =LfShop= (=lf-shop.h=): a trading building (=new= from an =LfBuildingInfo=, =get_building()= real; =get_stock()= returns the empty stock until U6.5 stocks it), =buy()= (=item-bought=), =sell()= (=item-sold=; quest items refused), =repair()= (=controls.instant-repairs=, =controls.allow-magic-repairs=), =collect_repairs()=, =identify()=.
+- =LfBank= (=lf-bank.h=): balance and loan per region, =get_max_loan()=, =transact()= (every =LfBankTransaction=, letters of credit as items), =owns_house()=, =owns_ship()= (the travel lane's ship), =check_loans()= (=loan-default= crimes).
+- =LfEconomy= (=lf-economy.h=): the session's commerce (=new=, =get_bank()= real): =get_shop(key)= (from the building directory), =rent_room()=, =has_room()= (legal rest in a tavern), =buy_drink()=, =get_training_price()=, =train()= (DFU =TrainingService=), =update()= (rooms, repairs, loans per game hour), =reset()=, save / restore.
+- Windows: =src/ui/windows/merchant/lf-ui-merchant-window.h= (=MerchantServicesWindow=, =TradeWindow=; =lf_ui_merchant_services_open(ui, npc)=, =lf_ui_trade_window_open(ui, mode, building_key)=), =bank/lf-ui-bank-window.h= (=BankWindow=, =lf_ui_bank_window_open(ui, region)=), =tavern/lf-ui-tavern-window.h= (=TavernWindow=, =lf_ui_tavern_window_open(ui, npc)=).  The shop quality message on entering a shop (=ui.shop-quality=, =ui.shop-quality-hud-delay=) is U6.5's.
+
+** Crime (=src/crime/=, U6.6)
+
+- =LfCrimeSystem= (=lf-crime-system.h=): =new= (real) and the =court= signal (real); =commit()= (=crime-committed=, the classic legal reputation loss per crime, guards in towns), =get_crime()=, =clear_crime()=, =get_legal_reputation()=, =change_legal_reputation()= (=reputation-changed= kind =legal=), =is_banished()= / =set_banished()=, =arrest()= (=arrested=, then =court=), =update()= (guards reach the player; leaving town ends the pursuit), =reset()=, save / restore.
+- =lf-court.h=: =LfSentence= (boxed, real), =lf_court_sentence(session, plea, out)= (DFU =DaggerfallCourtWindow=), =lf_court_apply()= (fine, prison days on the clock, banishment, execution; =sentenced=).
+- U6.6 also owns the building door block of =src/interact/lf-activation.c= (locked doors through =lf_building_directory_is_door_locked()=, lock picking, =attempted-breaking-and-entering= / =breaking-and-entering=, trespassing after hours, the =enter-building= hook's =building-name=), the steal mode of =lf_npc_manager_click()= (pickpocketing) and theft in shops and houses, assault and murder from damage to persons and guards, and vagrancy with =ui.illegal-rest-warning= (its block of =src/entity/lf-rest.c=).
+- Window: =src/ui/windows/court/lf-ui-court-window.h= (=CourtWindow=, =lf_ui_court_window_open(ui, crime)=), opened by the windows on =LfCrimeSystem::court=.
+
+** Live quests (=src/quest/=, U6.7)
+
+- The lane's engine is merged and wired ([[*Lanes applied][below]]): =LfQuestLibrary= (=quests.source=, =quests.dfu-path=), =LfQuestSessionWorld= and =LfQuestMachine= on the session, the new game's queued quests started, hooks, the save section, =lf.quest=, =lf-dump quest=.
+- =LfQuestLists= (=lf-quest-lists.h=): =LfQuestListEntry= (boxed, real), =lf_quest_list_entry_parse_name()= (the guild letter, membership and reputation a classic quest name encodes), =new()= from the library (real), =get_count()=, =get_guild_quests()= (the list box of =enhancements.guild-quest-list-box=), =pick_guild_quest()=, =pick_social_quest()= (DFU =QuestListsManager= rules as code over the quest names of the user's data).
+- =LfQuestSessionWorld= extensions (=lf-quest-session-world.h=, stubs in =lf-quest-session-world-town.c=): =npc_clicked()= (quest persons take the click: =lf_quest_machine_click()=; every person's faction reaches =lf_quest_machine_npc_clicked()=), =get_person()=, =get_offer()=, =accept_offer()=.  U6.7 owns =lf-quest-session-world.c= and the new file: places bound to the town's buildings (=LfBuildingDirectory=) and dungeons, persons placed as =LfNpc= in buildings (=lf_npc_manager_add()=), the =npc-clicked= handler, quest topics and rumours to the talk manager, the macros through =LfMacros=, and the interim reputation replaced by =LfFactionTable= and =LfCrimeSystem=; the quest item rules (=quests.can-drop-items=, =lf_quest_machine_item_used()= / =item_dropped()= from the inventory).
+- Windows: =src/ui/windows/quest/lf-ui-quest-journal-window.h= (=QuestJournalWindow=, L), =lf-ui-quest-offer-window.h= (=QuestOfferWindow=), =lf-ui-message-box.h= (=MessageBoxWindow=, =lf_ui_message_box_show()=: queued boxes with up to four buttons; the stub answers -1 at once).  The windows already route =show-message= (popup, quest complete) and =show-prompt= (Yes / No, answered through =lf_quest_machine_answer_prompt()=) to the message box.
+
+** Session, game and windows wiring (U6.0, done)
+
+- =lf-session.c=: =create_lanes()= and =create_m6()= after =create_m5()=; getters =lf_session_get_travel()=, =get_encounters()=, =get_weather()=, =get_automap()=, =get_quest_machine()=, =get_quest_library()=, =get_quest_world()=, =get_quest_lists()=, =get_factions()=, =get_guilds()=, =get_buildings()=, =get_npcs()=, =get_macros()=, =get_talk()=, =get_economy()=, =get_crime()=; the tick order above; save sections ="travel"=, ="weather"=, ="automap"=, ="quests"=, ="factions"=, ="guilds"=, ="buildings"=, ="npcs"=, ="talk"=, ="economy"=, ="crime"=; hooks: =new-game= (priority -90: reset the towns and the law, empty the automap, prevent spawns, start the queued quests minus =quests.disabled=), =load= (prevent spawns), =location-enter= (discover, the building directory, "pc enters"), =location-exit= ("pc exits"), =config-loaded= (=travel.*=, =world.random-encounters=, =map.dungeon-memory=); =debug.reveal-automap= on space changes; the weather and the encounters roll from random streams of their own seeded from the session seed (=lf_weather_set_random()=, =lf_encounters_set_random()=; DFU rolls them apart from its game random), so their rolls never shift combat, loot or AI and the M2 .. M5 play scripts keep their runs; the quest signals become the quest hooks; the activation picks people.  Units never edit =lf-session.c=; they ask integration.
+- =lf-game.c=: the weather view (synced every frame, drawn over the world under the HUD), the UI event bridge and the addon host (=lf_game_set_mod_host()=; none under =--no-mods= or with =ui.addons-enabled= off), addon key bindings, the =travel-map=, =automap= and =quest-journal= actions, the map keys forwarded to focused frames, the NPC billboards in the lit world pass, GPU release of the automap renderers and NPCs.
+- =lf-ui-windows.c=: the lanes' windows and the M6 roots installed; the lanes' windows are self-managed kinds the stack follows; routing of =npc-activated=, =court=, quest messages and prompts; the town map's name provider.  =lf-ui-windows-private.h= has one opaque state slot per M6 window (=talk_state= .. =message_state=) and =lf_ui_win_make_contract_root()=.
+- =lf-ui-manager.c=: the =AutomapView= widget type.
+
+* Hooks
+
+Appended to =LfHookPoint= after =magic-round=: the quest lane's =quest-started=, =quest-ended=, =quest-task-set=, =quest-message= (broadcast), =quest-prompt=, =quest-request= (consumable), then M6's =npc-clicked= (consumable), =talk-started=, =talk-ended= (broadcast), =topic-asked= (transform), =reputation-changed=, =faction-joined=, =guild-promoted=, =item-bought=, =item-sold=, =crime-committed=, =arrested=, =sentenced= (broadcast), =building-locked= (decision).  Fields and emitters are in [[file:../hooks/reference.org][hooks/reference.org]] (each unit sets its rows to /emitted/ when it fires them); the travel lane's =travel-request= and =weather-changed= rows were updated.
+
+* Configuration
+
+New =LfConfig= properties (regenerated =data/default-config.yaml= and [[file:../configuration/reference.org][configuration/reference.org]]); new sections =travel=, =map=, =quests=:
+
+| Key | Type | Default | Meaning | Reader |
+|-----+------+---------+---------+--------|
+| =world.random-encounters= | bool | true | wandering monsters | session (lane) |
+| =world.weather= | bool | true | false keeps it sunny | session (lane) |
+| =travel.random-encounters= | bool | false | ambushes on fast travel | session (lane) |
+| =travel.ship-passage= | bool | true | passage by ship for hire | session (lane) |
+| =map.dungeon-memory= | int 1 .. 1000 | 50 | automap records kept | session (lane) |
+| =map.show-all-buildings= | bool | false | the town map colours every building | automap view (lane) |
+| =ui.quest-clocks-as-countdown= | bool | false | quest clocks count down | session (lane) |
+| =ui.addons-enabled=, =ui.addons-disabled= | bool, strv | true, [] | UI addons | addon host (lane) |
+| =ui.modern-talk-style= | bool | false | DFU EnableModernConversationStyleInTalkWindow | U6.4 |
+| =ui.shop-quality= | enum =popup= / =hud= / =none= | =popup= | DFU ShopQualityPresentation | U6.5 |
+| =ui.shop-quality-hud-delay= | int 1 .. 10 | 4 | DFU ShopQualityHUDDelay | U6.5 |
+| =ui.illegal-rest-warning= | bool | true | DFU IllegalRestWarning | U6.6 |
+| =controls.instant-repairs=, =controls.allow-magic-repairs= | bool | false | DFU InstantRepairs, AllowMagicRepairs | U6.5 |
+| =enhancements.guild-quest-list-box= | bool | false | DFU GuildQuestListBox | U6.7 |
+| =quests.source= | string | ="qbn"= | =qbn=, =dfu=, =qbn+dfu-override= | session (lane) |
+| =quests.dfu-path= | string | null | a Daggerfall Unity install for quest text | session (lane) |
+| =quests.disabled= | strv | [] | quests never started | session (lane) |
+| =quests.can-drop-items= | bool | false | DFU CanDropQuestItems | U6.7 |
+| =quests.rumor-weight= | int 1 .. 100 | 50 | DFU QuestRumorWeight | U6.4 |
+| =debug.reveal-automap= | bool | false | every space revealed on arrival | session (lane) |
+
+New binding: =quest-journal= (L, DFU LogBook).  =travel-map= (V) and =automap= (M) were bound before and now open their windows.
+
+* Command line (=src/main.c=, U6.0, done)
+
+| Option | Effect |
+|--------+--------|
+| =--quest-source MODE= | =quests.source= (validated) |
+| =--dfu-path PATH= | =quests.dfu-path= |
+| =--start-quest NAME= (repeatable) | starts quests after the new game (a late =new-game= handler) |
+| =--import-classic N= | imports classic save SAVE<N> beside ARENA2 after the new game; exit status 2 when the slot is empty, missing or broken |
+| =--list-classic-saves= | lists the classic saves beside ARENA2 |
+
+The headless summary prints the quests the machine runs (and any still queued).
+
+* Script API
+
+=LF_SCRIPT_API_MODULES= gains =travel=, =weather= (the lane's modules), =automap=, =quest= (written by the contract from the lane requests) and M6's =npc=, =talk=, =society=, =economy=, =crime= (thin wrappers over the M6 C API; =src/scripting/lf-script-api-m6-private.h= has their shared helpers), all nested.  Function lists: [[file:../mods/scripting-api.org][mods/scripting-api.org]].  Each unit owns its module file afterwards (=npc= U6.3, =talk= U6.4, =society= U6.2, =economy= U6.5, =crime= U6.6, =quest= U6.7).
+
+* lf-dump
+
+New subcommands: =quest FILE= (real: a =.QBN= path or a quest name with =$LIBREFALL_ARENA2=, =--source=, =--dfu-path=; prints =lf_quest_dump()= and the warnings) and =buildings ARENA2 --location NAME= (U6.2: the building directory of a town; until then it lists no buildings).
+
+* Build
+
+Nothing structural: sources, headers (four levels deep: =src/ui/windows/<area>/=), tests and tables are collected by wildcards.  =make test-arena2= now builds and runs every =tests/arena2/test-arena2-*.c= (data, quests, travel, automap, classic).
+
+* Fixtures (=tests/fixtures/lf-test-m6.{c,h}=)
+
+=lf_tm6_faction_txt()= (an invented FACTION.TXT: the realm 201 of region 0, the fighters 202 and mages 203 guilds, the temple 204, merchants 205, a lord 206, thieves 207 enemy of 202), =lf_tm6_add_m6_data(arena2)=.  Checked against the reader in =test-m6-contract=.  Units extend it in their own blocks (U6.2 buildings in an RMB town of =lf-test-session=, U6.3 people flats, U6.4 TEXT.RSC talk records, U6.5 shop templates, U6.6 guards, U6.7 synthetic QBN guild quests with =lf-test-qbn=).  All names are invented.
+
+* libregnum upstream API
+
+None is required by M6.  People are drawn like enemies (=LfMobileBillboard= on =LrgBillboardBatch=); if U6.3 needs a libregnum change (for example instanced billboards for crowds) it follows the upstream process (a libregnum worktree and branch, tests, =docs/modules/*.org=, merged and bumped at integration).  The weather lane's optional upstream work (=lrg_rain_render()=, =lrg_snow_render()=, =lrg_fog_render()=, renderer fog) stays open; =LfWeatherView= draws the weather itself meanwhile.
+
+* Units and file ownership
+
+Only the owning unit edits a file during the fan-out; files of the contract not listed are frozen for M6 (ask integration).  Units add tests as =tests/test-<unit>.c= (wildcards: no Makefile edits), docs under their =docs/<area>/= (indexes prepared: [[file:../society/00_index.org][society/]], [[file:../talk/00_index.org][talk/]], [[file:../economy/00_index.org][economy/]], [[file:../crime/00_index.org][crime/]], =entity/npcs.org=, =quests/offers.org=, =quests/windows.org=), public headers in their block of =src/librefall.h= (blocks prepared), rows in [[file:../licenses.org][licenses.org]] for ports, the Status column of their hook rows, and fixture blocks.  Private helpers (=*-private.h= in the unit's own directory) need no one's permission.
+
+| Unit | Worktree / branch | Scope | Owns | Depends on |
+|------+-------------------+-------+------+------------|
+| U6.0 | =m6-contract= / =feat/m6-contract= | this contract, the lane application | =src/lf-enums.*=, =src/lf-types.h=, =src/lf-error.h=, =src/hooks/lf-hook-bus.c=, =src/config/lf-config.{h,c}= + regenerated files, =src/main.c=, =src/librefall.h=, =src/scripting/lf-script-api-private.h=, =lf-script-api-m6-private.h=, =lf-script-api-m6.c=, =lf-script-api-automap.c=, =tools/lf-dump.{h,c}=, =tools/lf-dump-quest.c=, =Makefile=, =rules.mk=, =src/session/lf-session.{h,c}=, =src/game/lf-game{.c,.h,-private.h}=, =src/game/lf-input.{h,c}=, =src/ui/lf-ui-manager.c=, =src/ui/windows/lf-ui-windows.{h,c}=, =lf-ui-windows-private.h=, =src/talk/lf-macro-context.{h,c}=, =docs/hooks/reference.org=, =docs/design/=, =tests/test-m6-contract.c=, =tests/fixtures/lf-test-m6.{c,h}= skeleton | - |
+| U6.2 | =m6-society= / =feat/m6-society= | factions, reputation, guilds and their services, the building directory | =src/society/*=, =src/world/lf-building-directory.{h,c}=, =src/ui/windows/guild/*=, =src/scripting/lf-script-api-society.c=, =tools/lf-dump-buildings.c=, the guild gate of the crafting stations (its block of =lf-ui-windows.c='s =crafting_allowed()=, with integration), =data/tables/guilds.yaml=, =data/tables/buildings.yaml=, =tests/test-society.c=, its fixture block, =docs/society/*=, =docs/world/buildings.org= | - |
+| U6.3 | =m6-npcs= / =feat/m6-npcs= | static NPCs, townsfolk, navigation, guards | =src/entity/lf-npc.{h,c}= (the contract's record: additions only), =lf-mobile-npc.{h,c}=, =lf-city-navigation.{h,c}=, =lf-npc-manager.{h,c}=, =src/entity/lf-npc-private.h=, =src/scripting/lf-script-api-npc.c=, =tests/test-npcs.c=, its fixture block, =docs/entity/npcs.org= | U6.2 (factions, buildings) against stubs |
+| U6.4 | =m6-talk= / =feat/m6-talk= | talk, macros, rumours | =src/talk/lf-macros.{h,c}=, =lf-rumor-mill.{h,c}=, =lf-talk-manager.{h,c}=, =src/ui/windows/talk/*=, its block of =src/ui/lf-ui-hud.c= (macro expansion of HUD texts), =src/scripting/lf-script-api-talk.c=, =tests/test-talk.c=, its fixture block, =docs/talk/*= | U6.2, U6.3 against stubs |
+| U6.5 | =m6-economy= / =feat/m6-economy= | shops, repairs, banks, taverns, training | =src/economy/*=, =src/ui/windows/{merchant,bank,tavern}/*=, =src/scripting/lf-script-api-economy.c=, =data/tables/shops.yaml=, =data/tables/training.yaml=, =tests/test-economy.c=, its fixture block, =docs/economy/*= | U6.2 (quality, guilds), U6.3 (shopkeepers) against stubs |
+| U6.6 | =m6-crime= / =feat/m6-crime= | crime, guards' response, court, prison, locked buildings | =src/crime/*=, =src/ui/windows/court/*=, the building door block of =src/interact/lf-activation.c=, the vagrancy block of =src/entity/lf-rest.c=, =src/scripting/lf-script-api-crime.c=, =data/tables/crimes.yaml=, =tests/test-crime.c=, its fixture block, =docs/crime/*= | U6.2 (doors), U6.3 (guards, witnesses) against stubs |
+| U6.7 | =m6-quests= / =feat/m6-quests= | live quests in towns, offers, journal, letters, popups | =src/quest/lf-quest-session-world.{h,c}=, =lf-quest-session-world-town.c=, =lf-quest-lists.{h,c}=, other =src/quest/*= fixes, =src/ui/windows/quest/*=, =src/scripting/lf-script-api-quest.c=, =tests/test-m6-quests.c=, =tests/play/m6-*.lua= (quest parts), its fixture block, =docs/quests/*= | U6.2, U6.3, U6.4 against stubs |
+| integration | =m6-integration= | merge, play scripts, acceptance | =tests/play/m6-*.lua=, =tests/window/m6-*.lua=, =tests/play/README.org=, =docs/mods/scripting-api.org= rows, =docs/roadmap.org=, frozen-file fixes | all |
+
+Merge order at integration: U6.2 → U6.3 → U6.4 → U6.5 → U6.6 → U6.7, then =make clean all=, =make tests=, =make gir=, =make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests=, =make test-arena2=, =make test-play=, =make test-window=.
+
+* What is real in U6.0 and what is a stub
+
+| Real (tested in =tests/test-m6-contract.c=) | Stub (later unit) |
+|---------------------------------------------+-------------------|
+| hooks, reductions, enums, window kinds, config keys and the binding, CLI, the script modules, =lf-dump quest=, the test-arena2 target | =lf-dump buildings= output (U6.2) |
+| the four lanes in the game (sections below) | |
+| =LfFactionTable= construction from FACTION.TXT, its save section | every faction query and reputation change (U6.2) |
+| =LfGuild= identity, =LfGuildManager= object and save section | memberships, ranks, services (U6.2) |
+| =LfBuildingInfo=, building keys, the directory object, its town, the name provider's fallback | collecting, naming, hours, locks, discovery (U6.2) |
+| =LfNpc=; =LfNpcManager= list, click dispatch, signals; =LfMobileNpc= object | placement, townsfolk, picking, guards, drawing, navigation (U6.3) |
+| =LfMacroContext=, =LfMacroTable=, =LfMacros= resolution and registration, =LfTalkTopic=, =LfTalkManager= and =LfRumorMill= objects | expansion, global macros, conversations, rumours (U6.4) |
+| =LfShop= with its building and empty stock, =LfBank=, =LfEconomy= objects | prices, stock, trading, banking, rooms, training (U6.5) |
+| =LfCrimeSystem= object and =court= signal, =LfSentence= | the law, the court (U6.6) |
+| =LfQuestLists= object and =LfQuestListEntry= | quest lists, offers, persons and places in towns (U6.7) |
+| the M6 windows' empty roots, routing, the stack | their layouts (U6.2 .. U6.7) |
+| fixtures (each writer checked against its reader) | |
+
+With the stubs a game plays as before M6 plus the lanes: quests run (their towns-bound conditions wait for U6.7), the travel map, the automaps, weather and addons work, people are not placed yet and their windows open empty.
+
+* Lanes applied
+
+The contract merged =feat/lane-quest=, =feat/lane-travel=, =feat/lane-automap= and =feat/lane-addons= (in that order; only the shared doc indexes and =docs/licenses.org= conflicted, resolved by keeping both sides) and applied every item of [[file:lane-requests/00_index.org][their requests]]:
+
+- Umbrella includes for every lane header; the lanes' =LIBREFALL_INSIDE= / =LIBREFALL_COMPILATION= test shims and =src/automap/lf-automap-private.h= removed.
+- The quest hooks with their reductions and rows; the travel rows updated.
+- The configuration keys, CLI flags, script modules and =lf-dump quest= above.
+- The session owns the travel, encounters, weather, automap and quest machine (the lanes' object-data getters =lf_travel_get_for_session()=, =lf_encounters_get_for_session()=, =lf_weather_get_for_session()= are now thin session getters, the encounters' and weather's own =POST_UPDATE= ticks are gone), ticks them in the requested order, saves them, discovers locations on =location-enter=, starts the queued quests and feeds the machine location events.
+- The weather reaches the music (weather playlists), the ambience (rain and storm presets) and the lighting (sunlight scale); =LfGame= draws the weather view.  Not done: the overworld sky index and night sky, renderer fog (upstream).
+- The window kinds =travel-map=, =automap=, =exterior-automap=; their windows installed with their view states in =LfUiWindows=; the =travel-map= and =automap= actions; the =AutomapView= widget; map keys forwarded; the automap renderers released at shutdown.
+- The UI event bridge and addon host created by =LfGame= with the mod host's directories, key bindings, teardown before the UI.
+- =--import-classic N= and =--list-classic-saves=.
+- =make test-arena2= runs every =tests/arena2/test-arena2-*.c=.
+- Play scripts =tests/play/m7-quests.lua=, =m8-travel.lua=, =m8-automap.lua= (headless, real data) and the window check =tests/window/m6-lanes.lua=.
+
+Deferred from the requests (owners named in [[file:../roadmap.org][roadmap.org]]): the overworld sky and fog from the weather, the model-accurate automap reveal (optional), =lf.ui.cast()= / =use_item()= through the M5 paths (the addon lane's own code), the quest UI beyond the message box routing (U6.7).
+
+* Fedora packages
+
+Nothing new: the M6 code is plain GLib on the existing graylib / libregnum; Lua addons and play scripts need libregnum built with LuaJIT (=luajit-devel=), as before.

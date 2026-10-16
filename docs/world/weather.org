@@ -1,0 +1,95 @@
+#+title: Weather
+#+description: LfWeather (regional weather from the climate weathers, sky, fog, sunlight, music and ambience) and LfWeatherView (rain, snow, fog and lightning)
+#+authors: Zach Podbielniak
+#+categories: librefall world weather
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M8 lane travel, U8.4.  Two objects:
+
+- =src/world/lf-weather.{h,c}= (=LfWeather=, simulation, GPU-free): Daggerfall Unity's =WeatherManager= without its rendering, =PlayerWeather='s state, =Weather/Weather.cs= and the weather table.
+- =src/world/lf-weather-view.{h,c}= (=LfWeatherView=, presentation): the precipitation on screen through libregnum's weather module.
+
+* The table
+
+=data/tables/weather.yaml= holds DFU's =Resources/WeatherTable.json= (taken from the Daggerfall Chronicles, p. 47): for each weather climate (desert, mountains, jungle, swamp, subtropical, woodlands) and season the percent chance of each weather (=LfWeatherType=: sunny, cloudy, overcast, fog, rain, thunder, snow; the nicks are the keys).  A season that does not add up to 100 is normalized with a warning (=WeatherClimateSeason.Validate=); without the table it is always sunny.
+
+=lf_weather_roll()= (=WeatherClimateSeason.GetWeather=): a uniform draw in [0, 100] walks the cumulative chances in DFU's order sunny, cloudy, overcast, fog, rain, snow, thunder.
+
+Climate mappings:
+
+| CLIMATE.PAK | Table climate (=lf_weather_climate_from_world()=) | Daily slot (=lf_weather_climate_slot()=) |
+|-------------+-----------------------------------------------+------------------------------------------|
+| 223 ocean | swamp | desert |
+| 224, 225 deserts | desert | desert |
+| 226 mountain | mountains | mountains |
+| 227 rainforest | jungle | jungle |
+| 228 swamp | swamp | swamp |
+| 229 subtropical | subtropical | subtropical |
+| 230 mountain woods | mountains | woodlands |
+| 231, 232 woods | woodlands | woodlands |
+
+The slot column is =TravelTimeCalculator.climateIndices= as =SetWeatherFromWeatherClimateArray= uses it; the two mappings disagree for the ocean and the mountain woods exactly as in DFU.
+
+* The state machine (=lf_weather_update()=)
+
+1. The first update (a new game; DFU's =StartGameBehaviour=) and every update that sees a later classic day (=minutes / 1440=, =PlayerEntity='s =daysPast=) roll one weather per slot for the season (=SetClimateWeathers=).  A clock set backwards only rewinds the day.
+2. Outside only (=WeatherManager.Update= returns early inside): the slot of the player's pixel becomes the active weather when it was just rolled, changed by a script, or the player walked or travelled into another slot (=SetWeatherFromWeatherClimateArray=, which DFU runs after a day change and after =StreamingWorld.OnInitWorld=).  Simplification: DFU re-rolls from the table (not the slot) when a respawner finds another climate base; librefall always uses the slot, so walking back and forth on one day keeps the weathers.
+3. After a restore the saved weather stands until a new day or slot (DFU sets the saved weather on load).
+
+=lf_weather_set_weather()= (=SetWeather=) forces a weather (quests, =lf.weather.set=); the next day or slot change replaces it.  A change emits =LfWeather::changed= and =weather-changed= with the fields =weather= and =previous= (=LfWeatherType= nicks), =climate= (the slot's =LfWeatherClimate= nick), =map-x=, =map-y=.
+
+* Derived state
+
+| Weather | Flags | Sky style | Outdoor fog | Sunlight | Music | Ambience (day / night) |
+|---------+-------+-----------+-------------+----------+-------+------------------------|
+| sunny | - | normal | linear 0-2400 | 1.0 (winter 0.65) | sunny | sunny day / clear night |
+| cloudy | - | normal | linear 0-2400 | 1.0 (winter 0.65) | cloudy | sunny day / clear night |
+| overcast | overcast | normal | linear 0-2400 | 0.65 | overcast | sunny day / clear night |
+| fog | overcast | rain 1 or 2 | exponential 0.05, over the sky too, grey | 0.65 | overcast | sunny day / clear night |
+| rain | raining, overcast | rain 1 or 2 | exponential 0.003 | 0.45 | rain | rain |
+| thunder | raining, storming, overcast | rain 1 or 2 | exponential 0.003 | 0.25 | rain | storm |
+| snow | snowing, overcast | snow 1 or 2 | exponential 0.005, grey | 0.45 | snow | sunny day / clear night |
+
+- Inside: buildings exponential 0.001, dungeons 0.005, black (=OnTransitionToInterior=, =OnTransitionToDungeon=).
+- The sky style is a SKY set offset from the climate's sky base (=LfClimateSettings.sky_base=): normal shows base + season, rain base + 4 or 5, snow base + 6 or 7 (=DaggerfallSky.ApplyTimeAndSpace=); the variant is a coin flip of the session's =LfRandom= (=SetRainOvercast=, =SetSnowOvercast=).  Any style but normal hides the clear night sky.
+- Fog colour (=lf_weather_get_fog_color()=, =SetSkyFogColor=): exponential fog denser than rain's is grey (127), otherwise the sky's clear colour.
+- Sunlight (=SetSunlightScale=): the weather wins over winter.
+- =lf_weather_is_snow_free_climate()= (=IsSnowFreeClimate=: deserts, rainforest, subtropical) is there for footsteps and ground.
+
+* Sky colour (=lf_weather_read_sky_color()=)
+
+DFU's clear colour is the bottom-left pixel of the west sky image, the horizon.  By day it reads =SKYnn.DAT=: the frame for the hour (=lf_world_time_get_sky_frame()=; frames from 32 replay 63 - n with the halves swapped, so the west horizon then comes from the east record) with that frame's palette.  At night it reads =NITEnnI0.IMG= of the sky set's family (sets 0-7 use NITE03, 8-15 NITE01, 16-23 NITE02, others NITE00) with =NIGHTSKY.COL=.  The real data gives colours for every family by day, at night and in rain (=tests/arena2/test-arena2-travel.c=).
+
+* The view (=LfWeatherView=)
+
+The view owns an =LrgWeatherManager= (day/night off) with four registered weathers: ="rain"= (=LrgRain= at 0.6), ="storm"= (=LrgRain= at 1.0 and =LrgLightning=), ="snow"= (=LrgSnow= at 0.7) and ="fog"= (=LrgFog=).
+
+- =lf_weather_view_sync(view, weather, space)=: rain and thunder rain, snow snows, fog veils; nothing else and nothing inside (=PlayerWeather= switches its particles off indoors).  Doors switch at once, a change outside fades over =LF_WEATHER_VIEW_TRANSITION= (3 s) through the manager.
+- =lf_weather_view_update(view, delta)=: steps the manager (intensities, wind, lightning) and up to =LF_WEATHER_VIEW_MAX_PARTICLES= (600) normalized screen particles scaled by the effect's intensity: rain falls 1.6 screens a second, snow 0.12 with a sway, both drift with the wind and wrap.  GPU-free.
+- =lf_weather_view_draw(view, w, h)=: after the world, before the UI: the fog veil (up to 45 % of the fog colour), rain streaks or snow flakes in the effects' colours, the lightning flash.
+
+libregnum's =lrg_rain_render()=, =lrg_snow_render()= and =lrg_fog_render()= are stubs today, so the drawing is librefall's from the effects' parameters.  When libregnum's effects render themselves (an upstream unit with its own tests and docs), the view should call =lrg_weather_manager_render()= instead.
+
+* Saves
+
+=lf_weather_save_state()= / =lf_weather_restore_state()=: =a{sv}= with ="weather"= (=i=), ="sky-style"= (=i=), ="slots"= (=ai=, six), ="day"= (=x=), ="initialized"= (=b=).  Restoring validates first and emits no hook.  The session saves it as section ="weather"=.
+
+* Consumers
+
+The M6 contract wired the weather's readers:
+
+- =LfMusic= (=lf_music_update()=): =lf_weather_get_music_weather()= picks the weather playlists.
+- =LfAmbience= (=lf_ambience_select_preset()=): outside, =lf_weather_get_ambient_preset()= (rain and storm presets).
+- =LfLighting=: the exterior sun times =lf_weather_get_sunlight_scale()=.
+- =LfGame=: an =LfWeatherView= synced and updated every presented frame, drawn after the world and before the HUD.
+- The session owns the weather (=lf_session_get_weather()=; =lf_weather_get_for_session()= returns it), updates it every tick before the music, ambience and lighting (=world.weather= off keeps it sunny) and saves it.  Its rolls draw from a stream of its own (=lf_weather_set_random()=, seeded from the session seed; not saved, so a loaded game's later weather may differ from an unbroken run's).
+
+Left for later: =LfOverworld='s sky (=lf_weather_get_sky_index()=, =lf_weather_shows_night_sky()=) and the fog settings and colour once the renderer has fog (a libregnum shader change, upstream).
+
+* Tests
+
+=tests/test-weather.c= (hermetic): the table, normalization and the missing table, the roll odds and determinism, the climate mappings, every weather's derived state and the hook, the climate weathers and their application, the session state machine outside (first roll, a forced slot with the hook, three days later) and inside (nothing until out), the save state and its validation, the sky colour from a synthetic SKY file (morning, afternoon, missing files, night without NITE art) and the view (clear, rain fading in, inside, snow, storm, fog).

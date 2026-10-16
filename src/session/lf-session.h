@@ -385,10 +385,12 @@ lf_session_set_player_character(
  * @self: an #LfSession
  * @quest_name: a quest name such as `_BRISIEN`
  *
- * Queues a quest to start once the quest machine exists (M7).  A new
- * game queues `_TUTOR__` (with `start.tutorial`) and `_BRISIEN`, as
+ * Queues a quest to start with the next %LF_HOOK_NEW_GAME.  A new game
+ * queues `_TUTOR__` (with `start.tutorial`) and `_BRISIEN`, as
  * Daggerfall Unity's `StartNewCharacter` starts them; a name already
- * queued is not added twice.
+ * queued is not added twice.  The session's new game handler starts
+ * every queued quest the quest machine can load (skipping
+ * `quests.disabled`) and clears the queue (M6 contract).
  */
 void
 lf_session_add_pending_quest(
@@ -821,6 +823,208 @@ lf_session_get_magic(LfSession *self);
  */
 LfSpellCast *
 lf_session_get_spell_cast(LfSession *self);
+
+/*
+ * Lanes applied by the M6 contract and M6 (docs/design/m6-contract.org).
+ */
+
+/**
+ * lf_session_get_travel:
+ * @self: an #LfSession
+ *
+ * Fast travel (M8 travel lane): discovered locations (each
+ * %LF_HOOK_LOCATION_ENTER discovers the location), the travel options,
+ * the ship; saved as section "travel".
+ *
+ * Returns: (transfer none) (nullable): the fast travel
+ */
+LfTravel *
+lf_session_get_travel(LfSession *self);
+
+/**
+ * lf_session_get_encounters:
+ * @self: an #LfSession
+ *
+ * Wandering monsters (M8 travel lane), stepped every tick after the rest
+ * and progression (`world.random-encounters`); a new game and a load
+ * prevent spawns at the arrival.
+ *
+ * Returns: (transfer none) (nullable): the encounters
+ */
+LfEncounters *
+lf_session_get_encounters(LfSession *self);
+
+/**
+ * lf_session_get_weather:
+ * @self: an #LfSession
+ *
+ * The regional weather (M8 travel lane), updated every tick before the
+ * music, ambience and lighting read it (`world.weather` off keeps it
+ * sunny); saved as section "weather".
+ *
+ * Returns: (transfer none) (nullable): the weather
+ */
+LfWeather *
+lf_session_get_weather(LfSession *self);
+
+/**
+ * lf_session_get_automap:
+ * @self: an #LfSession
+ *
+ * The automap of dungeons and interiors (M8 automap lane), attached to
+ * the session (it follows #LfWorld::space-changed), updated every tick
+ * after the player moved and before the enemies, emptied by a new game
+ * and saved as section "automap".  `map.dungeon-memory` and
+ * `debug.reveal-automap` apply.
+ *
+ * Returns: (transfer none) (nullable): the automap
+ */
+LfAutomap *
+lf_session_get_automap(LfSession *self);
+
+/**
+ * lf_session_get_quest_machine:
+ * @self: an #LfSession
+ *
+ * The quest machine (M7 quest lane) on the session's
+ * #LfQuestSessionWorld, seeded from the session seed, updated every tick
+ * after the world and the entities; its signals become the quest hooks
+ * (%LF_HOOK_QUEST_STARTED ... %LF_HOOK_QUEST_REQUEST); saved as section
+ * "quests".  It exists without quest data too (nothing loads by name).
+ *
+ * Returns: (transfer none) (nullable): the machine
+ */
+LfQuestMachine *
+lf_session_get_quest_machine(LfSession *self);
+
+/**
+ * lf_session_get_quest_library:
+ * @self: an #LfSession
+ *
+ * Where quests load from (`quests.source`, `quests.dfu-path`).
+ *
+ * Returns: (transfer none) (nullable): the library, %NULL when the
+ *   configured sources are missing (reported at start)
+ */
+LfQuestLibrary *
+lf_session_get_quest_library(LfSession *self);
+
+/**
+ * lf_session_get_quest_world:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none) (nullable): the quest world (game services of
+ *   the quest machine)
+ */
+LfQuestSessionWorld *
+lf_session_get_quest_world(LfSession *self);
+
+/**
+ * lf_session_get_quest_lists:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none) (nullable): the offerable quests (M6, U6.7),
+ *   %NULL without a quest library
+ */
+LfQuestLists *
+lf_session_get_quest_lists(LfSession *self);
+
+/**
+ * lf_session_get_factions:
+ * @self: an #LfSession
+ *
+ * The factions with the player's reputation (M6, U6.2); reset by a new
+ * game, saved as section "factions".  Without FACTION.TXT the table is
+ * empty.
+ *
+ * Returns: (transfer none) (nullable): the faction table
+ */
+LfFactionTable *
+lf_session_get_factions(LfSession *self);
+
+/**
+ * lf_session_get_guilds:
+ * @self: an #LfSession
+ *
+ * Guild memberships (M6, U6.2), stepped every tick, reset by a new game,
+ * saved as section "guilds".
+ *
+ * Returns: (transfer none) (nullable): the guild manager
+ */
+LfGuildManager *
+lf_session_get_guilds(LfSession *self);
+
+/**
+ * lf_session_get_buildings:
+ * @self: an #LfSession
+ *
+ * The buildings of the town at the player's map pixel (M6, U6.2),
+ * following %LF_HOOK_LOCATION_ENTER; saved as section "buildings".
+ *
+ * Returns: (transfer none) (nullable): the building directory
+ */
+LfBuildingDirectory *
+lf_session_get_buildings(LfSession *self);
+
+/**
+ * lf_session_get_npcs:
+ * @self: an #LfSession
+ *
+ * The people of the active space (M6, U6.3): attached to the session,
+ * stepped every tick after the player moved, moved with the floating
+ * origin, clicked by lf_session_activate() (a person in reach comes
+ * before the activation's objects); saved as section "npcs".
+ *
+ * Returns: (transfer none) (nullable): the NPC manager
+ */
+LfNpcManager *
+lf_session_get_npcs(LfSession *self);
+
+/**
+ * lf_session_get_macros:
+ * @self: an #LfSession
+ *
+ * Returns: (transfer none) (nullable): the text macro expander (M6,
+ *   U6.4)
+ */
+LfMacros *
+lf_session_get_macros(LfSession *self);
+
+/**
+ * lf_session_get_talk:
+ * @self: an #LfSession
+ *
+ * Conversations, topics and rumours (M6, U6.4); reset by a new game,
+ * saved as section "talk".
+ *
+ * Returns: (transfer none) (nullable): the talk manager
+ */
+LfTalkManager *
+lf_session_get_talk(LfSession *self);
+
+/**
+ * lf_session_get_economy:
+ * @self: an #LfSession
+ *
+ * Shops, the bank, taverns and training (M6, U6.5), stepped every tick,
+ * reset by a new game, saved as section "economy".
+ *
+ * Returns: (transfer none) (nullable): the economy
+ */
+LfEconomy *
+lf_session_get_economy(LfSession *self);
+
+/**
+ * lf_session_get_crime:
+ * @self: an #LfSession
+ *
+ * The law (M6, U6.6): crimes, legal reputation, guards, arrests;
+ * stepped every tick, reset by a new game, saved as section "crime".
+ *
+ * Returns: (transfer none) (nullable): the crime system
+ */
+LfCrimeSystem *
+lf_session_get_crime(LfSession *self);
 
 G_END_DECLS
 

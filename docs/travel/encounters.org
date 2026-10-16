@@ -1,0 +1,58 @@
+#+title: Random encounters
+#+description: LfEncounters: the encounter tables, wandering monsters, rest interruptions and the travel ambush
+#+authors: Zach Podbielniak
+#+categories: librefall travel entity
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/travel/lf-encounters.{h,c}= ports Daggerfall Unity's =RandomEncounters.ChooseRandomEnemy= (which table), =PlayerEntity.IntermittentEnemySpawn= with =FormulaHelper.RollRandomSpawn_*= (when), and the distances of =GameObjectHelper.CreateFoeSpawner= (where).  The lists themselves are =data/tables/encounters.yaml= (read by =LfEnemyCatalog=, see [[file:../entity/enemies.org][entity/enemies.org]]), and the level window inside a list is =lf_enemy_catalog_pick_random_encounter()=.  Spawns go through =lf_entity_manager_spawn_enemy()=, which emits =entity-spawned=.  Every random decision draws from the session's =LfRandom=.
+
+* Which table (=lf_encounters_choose_table()=)
+
+| Where | Table |
+|-------+-------|
+| under water | 19 |
+| a dungeon | its dungeon type, 0-18 |
+| a guild hall / temple / palace or house 1 / house 2 / house 3 | 40 / 41 / 42 / 43 / 44 |
+| any other building | 39 |
+| outside, by climate: desert (and desert 2), mountain, rainforest, subtropical, swamp and the woods (mountain woods, woodlands), haunted woodlands | 20-22, 23-25, 26-28, 29-31, 32-34, 35-37 |
+
+Of each outside triple the first is a location area at night, the second the wilderness by day, the third the wilderness at night.  A location area by day and the ocean have none.  The context (=LfEncounterContext=, =lf_encounters_get_context()=) is read from the world: the space, the dungeon's type, the building's type, the pixel's climate, whether the player stands in the location's area (its blocks plus two ground tiles of clearance) and the time of day.
+
+* When (=lf_encounters_roll_spawn()=, =lf_encounters_update()=)
+
+Every update replays the classic game minutes since the previous one (at most a week; the clock jumps an hour at a time while resting) and stops at the first spawn, as =PlayerEntity.Update= does.  A spawn can only happen in the twelve spawn minutes of every 144 (=((minute / 12) % 12) == 0=):
+
+| Where | Roll |
+|-------+------|
+| a location area at night (before 06:00, after 18:00) | 1 in 24 |
+| the wilderness by day / at night | 1 in 36 / 1 in 24 |
+| a dungeon, resting, with enemies already near (DFU's enemy alert) | 1 in 36 |
+| a location area by day, a building, a dungeon otherwise | never |
+
+The table follows the replayed minute's day or night (DFU asks the clock, which already shows the end of the jump).  Nothing spawns while disabled (=lf_encounters_set_enabled()=), with the player dead or before the world has a space.  =lf_encounters_prevent_spawns()= skips the minutes up to now (fast travel calls it after the clock moved; loads and teleports should too).
+
+"Enemies already near" approximates DFU's =EnemyAlertActive= (an enemy's senses targeting the player) with a living hostile enemy within the rest range (25 m).  As in DFU, an awake player in a dungeon meets no wandering monsters.
+
+* Where (=lf_encounters_spawn()=)
+
+Around the player in twelve directions starting at a random angle: the open ground reaches as far as a chest-high ray goes (a wall stops it a metre short); a direction blocked closer than the minimum is skipped, otherwise the spot is at a random distance between the minimum and the reach (at most twice the minimum), dropped to the ground below (collision, else the overworld terrain).  The minimum is 10 m outside and 8 m in dungeons (DFU's =minLocationDistance=, =minWildernessDistance=, =minDungeonDistance=).  No room: =LF_ERROR_FAILED= and no spawn.  =LfEncounters::spawned= follows each spawn.
+
+* Rest interruptions
+
+A spawn while resting is within the rest's enemy range (25 m), so =LfRest= ends the rest at its next hour with the reason =interrupted= (=tests/test-encounters.c=, =/encounters/session/rest=).  The session steps the encounters right after the rest and gives them a random stream of their own seeded from the session seed (=lf_encounters_set_random()=), so wandering monsters never shift combat, loot or AI rolls (applied by the M6 contract).
+
+* The travel ambush (=lf_encounters_roll_travel_interruption()=)
+
+Neither classic Daggerfall nor Daggerfall Unity interrupt fast travel; DFO's Travel Options mod (MIT) does.  librefall's rule, used by =lf_travel_execute()= when travel encounters are on: every started day of the trip rolls =LF_ENCOUNTERS_TRAVEL_CHANCE= (10 %) percent, halved when staying at inns and doubled when travelling recklessly; the first success stops the trip at a random minute of that day, on the pixel reached by then (=lf_travel_plan_get_point()=).  An ambush on an ocean pixel, before leaving the start pixel or at the destination does not happen.  The traveller then pays the whole trip (the inns were booked), spends the minutes so far, stands at the pixel's origin, reads "Your journey has been interrupted." and meets one encounter of the place.
+
+* Until the contract wires it
+
+=lf_encounters_get_for_session()= keeps the session's =LfEncounters= as object data and steps it from its own =POST_UPDATE= handler; integration replaces it with =lf_session_get_encounters()= and an explicit call after =lf_rest_step()= / =lf_progression_step()= in =run_tick()=.
+
+* Tests
+
+=tests/test-encounters.c=: every table of the choice, the spawn minutes, the roll odds (1/36, 1/24 over 36000 rolls), the dungeon and building rules, the ambush odds over 400 seeds (1 - 0.9^12 for a twelve-day camping walk), a forced spawn at the right distance, the catch-up (disabled, prevented, a week outside), a rest interrupted by a spawn, a quiet dungeon.

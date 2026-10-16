@@ -1,0 +1,26 @@
+# example-ui-addon/mod.yaml - a WoW-style UI addon for librefall
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A mod with a `ui:` section is a UI addon (docs/ui/addons.org).  It has
+# no entry_point: the addon host runs ui.scripts and builds ui.frames.
+
+id: example-ui-addon
+name: "Example: UI addon"
+version: "0.1.0"
+author: "Zach Podbielniak"
+description: "A small HUD panel with the player's health and the current location."
+type: data
+
+ui:
+  title: "Example HUD"
+  interface: "1"
+  scripts:
+    - scripts/main.lua
+  frames:
+    - ui/hud.yaml
+  saved-variables:
+    - visits
+  saved-variables-per-character:
+    - last-location

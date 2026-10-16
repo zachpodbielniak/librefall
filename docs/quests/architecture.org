@@ -1,0 +1,59 @@
+#+title: Quest engine architecture
+#+description: How classic and Daggerfall Unity quests become one IR that the quest machine runs against the game
+#+authors: Zach Podbielniak
+#+categories: librefall quests architecture
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daggerfall's quests ship as compiled pairs in =ARENA2=: =NAME.QBN= (logic) and =NAME.QRC= (text).  Daggerfall Unity replaced them with decompiled and hand-edited script text (=StreamingAssets/Quests/NAME.txt=).  librefall reads both, builds the same intermediate representation from either, and runs that IR in a port of Daggerfall Unity's quest machine.
+
+#+begin_example
+ ARENA2/NAME.QBN + NAME.QRC          DFU Quests/NAME.txt + Tables/Quests-*.txt
+   LfQbnFile / LfQrcFile (formats/)    LfQuestDfuTables
+          |                                   |
+   lf_quest_new_from_qbn()           lf_quest_new_from_dfu_text()
+          \_______________   ________________/
+                          \ /
+                        LfQuest  (IR: resources, tasks, actions, messages)
+                           |      LfQuestLibrary picks the source by name
+                           v      (qbn | dfu | qbn+dfu-override)
+                     LfQuestMachine  (runs, 10 Hz, saveable)
+                           |
+                     LfQuestWorld    (interface: the game's services)
+                     |            \
+          LfQuestSessionWorld    test fake (tests/fixtures/lf-test-quest.c)
+          (LfSession: time, player, inventory, entity manager, HUD)
+#+end_example
+
+* Files
+
+| File                                       | Role                                                                                       |
+|--------------------------------------------+--------------------------------------------------------------------------------------------|
+| =src/quest/lf-quest-types.[ch]=            | enums, the opcode table (=LfQuestOpInfo=), symbol helpers, source mode parsing             |
+| =src/quest/lf-quest.[ch]=                  | the IR (=LfQuest=) and its boxed records, schema-checked builder, dump, warnings           |
+| =src/quest/lf-quest-qbn.[ch]=              | classic front end: QBN/QRC to IR                                                           |
+| =src/quest/lf-quest-dfu.[ch]=              | Daggerfall Unity front end: tables and quest text to IR (port of =Parser.cs= and friends)  |
+| =src/quest/lf-quest-library.[ch]=          | loads quests by name from the selected sources; a machine's loader                         |
+| =src/quest/lf-quest-world.[ch]=            | the =LfQuestWorld= interface, its wrappers and =LfQuestBinding=                           |
+| =src/quest/lf-quest-machine.[ch]=          | the machine: runs, tick loop, tasks, clocks, text, journal, events, prompts, save/restore   |
+| =src/quest/lf-quest-machine-ops.c=         | one handler per opcode (conditions and actions)                                            |
+| =src/quest/lf-quest-machine-private.h=     | run-time records shared by the machine and its handlers                                    |
+| =src/quest/lf-quest-session-world.[ch]=    | =LfQuestWorld= on an =LfSession=                                                           |
+
+The headers are in =librefall.h= and the engine runs in the game: the M6 contract applied [[file:../design/lane-requests/quest.org][the lane request]] (hooks, options, CLI, session wiring, script API, save section; see [[file:../design/m6-contract.org][design/m6-contract.org]]).
+
+* Status (M7 core, U7.1-U7.4)
+
+- IR: complete for every classic record and every Daggerfall Unity declaration form.
+- Classic front end: all 232 shipped quests build; two records the IR cannot hold (a =place npc= naming no person, in =A0C00Y06= and =A0C01Y06=) are dropped with a quest warning.
+- Text front end: all 265 Daggerfall Unity scripts parse; 9 lines are reported as warnings (exactly the lines Daggerfall Unity itself ignores or cannot resolve).
+- Machine: every one of the 85 IR opcodes has a handler.  Opcodes whose effect lives in a subsystem not yet in master (towns, NPCs, talk, factions, spells, travel map) call the world, whose session implementation emits them as requests; see [[file:opcodes.org][opcodes.org]].
+- Differential (real data): see [[file:front-ends.org::*Differential test][front-ends.org]].
+
+* Tests
+
+- =tests/test-quest.c= (hermetic, =make tests=): the opcode table, the IR builder and its errors, the classic front end on the invented quest of =tests/fixtures/lf-test-qbn.h=, the text front end on invented tables and scripts (=tests/fixtures/lf-test-quest.c=, including one line per action template), parse errors and warnings, the machine against the scripted world (a full quest from start to reward, deadlines, when/and/or/not, rearming, clicks, gold, every handler, every condition, journal, globals, run quest, the clock macro, start/schedule/update rate), save/restore round trips and restore errors, the quest library in all three modes, and =LfQuestSessionWorld= on a synthetic new game (spawning a quest foe, its death reported through the hook bus, the gold reward).
+- =tests/arena2/test-arena2-quests.c= (opt-in): every classic quest builds, every text quest parses, the differential, and a 200-tick smoke run of every classic quest with save/restore.  It is built by =make build/release/tests/arena2/test-arena2-quests= and run directly until the contract adds it to =make test-arena2= (requested).

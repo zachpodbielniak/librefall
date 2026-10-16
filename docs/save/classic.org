@@ -1,0 +1,152 @@
+#+title: Classic save import
+#+description: Reading classic Daggerfall saves (SAVE0..SAVE5) and turning them into librefall state
+#+authors: Zach Podbielniak
+#+categories: librefall save
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+The original game keeps up to six saves in =SAVE0= .. =SAVE5= beside =ARENA2=.  librefall reads them and turns one into a running game: the character with its inventory, where it stood, the world time, and the raw classic state later milestones need.  Milestone M11, unit U11.1.  The readers port Daggerfall Unity's =API/Save/*= (MIT; [[file:../licenses.org][licenses.org]]).
+
+* Overview
+
+#+begin_example
+ SAVEn/SAVETREE.DAT ─▶ LfClassicSaveTree ─▶ LfClassicCharacter, LfClassicItem ┐
+ SAVEn/SAVEVARS.DAT ─▶ LfClassicSaveVars ──────────────────────────────────────┤
+ SAVEn/SAVENAME.TXT, IMAGE.RAW ─▶ LfClassicSave ──────────────────────────────┴─▶ LfClassicImport
+                                                                                      │ to_variant()  (raw state)
+                                                                                      │ create_player()
+                                                                                      └ apply(session) ─▶ LfSaveGame
+#+end_example
+
+=LfClassicImport= reads and converts without a session (testable, usable by tools); =lf_classic_import_apply()= puts the result into a started session, after which an ordinary =LfSaveGame= save writes a librefall save of the imported game.
+
+* Files of a save
+
+| File | Reader | Required | Contents |
+|------+--------+----------+----------|
+| =SAVETREE.DAT= | =LfClassicSaveTree= | yes | header, building records, the record tree (character, items, containers, position, quests, ...) |
+| =SAVEVARS.DAT= | =LfClassicSaveVars= | yes | fixed-offset variables: biography modifiers, travel flags, 64 global variables, world time, weather, cheats, region and faction data |
+| =SAVENAME.TXT= | =LfClassicSave= | no | the save's name (a C string) |
+| =IMAGE.RAW= | =LfClassicSave= | no (but marks a used slot) | an 80x50 picture in =ART_PAL.COL= indices |
+| =MAPSAVE.SAV=, =RUMOR.DAT=, =BIO.DAT= | - | - | not read yet: discovered locations (M8), rumours (M6), the biography text |
+
+File names are matched without regard to case.  =lf_classic_saves_find_dir(arena2)= returns the directory beside ARENA2 when it has any =SAVEn= directory; =lf_classic_saves_list()= returns the slots holding both =SAVETREE.DAT= and =IMAGE.RAW= (DFU =SaveGames.EnumerateSaves=).
+
+* SAVETREE.DAT
+
+| Part | Layout |
+|------+--------|
+| header (19 bytes) | i32 version (must be =0x126=), i32 x, y, z (a character position classic does not use for placement), u16 map id (=0xffff= outside locations), u8 environment (1 outside, 2 building, 3 dungeon) |
+| building block | i32 length, then =length / 26= records: u16 name seed, u32 service time, u16, u16, u32, u32 (unknown), u16 faction id, i16 sector, u16 location id, u8 building type, u8 quality |
+| records | to the end of the file: i32 length, then the record; light records (type 7) store their length divided by 39 |
+
+Every record starts with a 71-byte root: u8 type, i16 pitch, yaw, roll (offset 1), i32 x, y, z (7), u16 sprite index (27), u16 inventory picture (29), u32 record id (31), u8 quest id (38), u32 parent id (39), u32 time in game minutes (43), u32 item object, quest object, next, child, sublist head (47..66), u32 parent type (67).  =lf_classic_record_get_data()= returns the bytes after the root.
+
+Reading follows DFU, including its handling of damaged saves: zero-length records are skipped; a record that would end at or after the end of the file stops reading; a duplicate record id is counted (=lf_classic_save_tree_get_duplicate_count()=) and dropped; a record shorter than its root is kept as /failed/ with zero root fields.  Records whose parent id is not in the file are top-level.  Two deliberate differences: a failed record (whose id reads as 0) never becomes a parent, and parent links that would form a cycle are cut, so walking the tree always terminates.  =lf_classic_save_tree_find_records()= walks depth first, parents before children (DFU =FindRecords=).
+
+=LfClassicRecordType= names every type DFU knows (nicks such as =character=, =item=, =character-position=, =qbn-data=, =container=); unknown type bytes are kept (=lf_classic_record_get_type_id()=).
+
+** The character record (type 3)
+
+=lf_classic_character_new_from_record()= needs =0x230 + 74= data bytes.  Offsets from the start of the data:
+
+| Offset | Field |
+|--------+-------|
+| 0x00 | name (32 bytes, NUL terminated; read as ISO-8859-1) |
+| 0x20 | 8 x i16 current attributes, then 8 x i16 base attributes |
+| 0x40 | u8 gender (low bit: female), u8 transport flags, u8 lowest metal to hit, u8 race (DFU race = value + 1), 7 x i8 armour values |
+| 0x50 | u32 + u32 skills raised this level, i32 starting level-up skill sum, i16 base health (the maximum DFU imports) |
+| 0x74 | u32 house, u32 ship, i16 current health, i16 maximum health, u8 face, u8 level |
+| 0x83 | u8 reflexes |
+| 0x85 | u32 gold, 4 bytes magic effect flags, i16 current and maximum spell points, 5 x i16 reputation (commoners, merchants, scholars, nobility, underworld), u16 fatigue (x64 units) |
+| 0x9d | 35 x (i16 skill, i16 use counter, i16 zero) |
+| after the skills | 27 x u32 equipped item record ids |
+| 0x1f2 | u8 original race of a transformed character |
+| 0x21d | u8 vampire clan |
+| 0x224 | i8 biography reaction modifier, 5 x u8 resistances (fire, frost, disease and poison, shock, magicka) |
+| 0x230 | the 74-byte career (CLASS*.CFG layout, parsed with =lf_career_new_from_data()=) |
+
+=lf_classic_character_strip_transformation()= (DFU =StripTransformedRace=): a vampire (race 9), werewolf (10) or wereboar (11) gets its original race back and loses the transformation's bonuses (vampire: -20 to every attribute except intelligence unless the clan is Anthotis, -30 to jumping, running, stealth, critical strike, climbing and hand-to-hand; werebeast: -40 to strength, speed, agility and endurance, -30 to swimming, running, stealth, critical strike, climbing, hand-to-hand and jumping), never below 0.  The transformations themselves return as effects with M11 U11.2; a lycanthropy only recorded as a disease is not stripped yet.
+
+** Item records (type 2)
+
+107 data bytes: name (32), u16 group, u16 index, u32 value, u16 unknown, u16 flags, u16 condition, u16 maximum condition, u8 unknown, u8 type-dependent (arrow stack, potion recipe), u16 inventory picture (archive << 7 | record), u16 world picture, u16 material, u8 dye, u32 weight (quarter kilograms), u16 enchantment points, u16 message, u8 variants, u8 draw order, then 10 x (i16 enchantment type, i16 parameter).
+
+=lf_classic_save_tree_get_inventory()= (DFU =AssignItemsAndSpells=): the items below the character record whose parent is a container; items with an inventory picture of 0 or 0xffff (hacked saves) are dropped; a container with sprite index 4 is the wagon.
+
+* SAVEVARS.DAT
+
+Files shorter than =0x17d0= bytes are refused; every field is read at its offset:
+
+| Offset | Field |
+|--------+-------|
+| 0x30 | 5 x i32 biography modifiers (resist disease, resist magic, avoid hit, resist poison, fatigue) |
+| 0x7c | u8 emperor's son (one of six names) |
+| 0xf5 | i16 travel flags |
+| 0x33f | mace of Molag Bal bonuses and limits (4 x 32 bits) |
+| 0x34f | 64 x u8 global variables |
+| 0x38f | i16 last spell cost |
+| 0x391 | u8 day |
+| 0x3a3 | u8 crime committed |
+| 0x3a6 | u8 in dungeon water |
+| 0x3ab | i32 breath remaining |
+| 0x3bf | u8 UI flags (0x40: weapon drawn) |
+| 0x3c9 | u32 world time in classic minutes |
+| 0x3d9 | u8 using the left-hand weapon |
+| 0x3da | 62 x 80-byte region records (29 values, 29 flags, 14 flags, precipitation override, punishment flags, i16 legal reputation, u16 persecuted temple, u16 price adjustment) |
+| 0x173b | u8 cheat flags (0x08 all maps revealed, 0x40 god mode) |
+| 0x1750 | u32 ship (25600000 small, 51200000 large) |
+| 0x179a | u32 last skill check time |
+| 0x17a2 | 6 x u8 climate weathers (the copy classic uses) |
+| 0x17d0 | 92-byte faction records to the end (type, region, ruler, name[26], i16 reputation, power, id, ...) |
+
+* The import
+
+=lf_classic_import_new(save)= reads the character (required), strips a transformation, collects the inventory and wagon, takes the position and look from the =character-position= record (falling back to the header), the environment and map id from the header, the time from SAVEVARS.DAT, and keeps the quest records (=qbn-data=, =quest-holder=, =quest-npc=) raw.
+
+Conversions:
+
+| Classic | librefall |
+|---------+-----------|
+| world X, Z | map pixel =X / 32768=, =499 - Z / 32768= (=lf_map_coords_world_coord_to_map_pixel()=); the exact spot through the overworld's streaming plan |
+| yaw (2048 units a turn, 0 north, clockwise) | =180 - yaw x 360 / 2048= degrees (=LfCameraRig= convention) |
+| pitch (256 units per 45 degrees, positive down) | =-pitch x 45 / 256= degrees, positive up |
+| environment | outside: the exterior; dungeon: the location's dungeon at its entrance; building: outside the location (building interiors need the building keys, a later step) |
+| base health | maximum health; current health at least 1 (an import is never dead) |
+| race (value + 1) | =LfRace= (1 Breton .. 8 Argonian) |
+| gender low bit | =LfMobileGender= |
+| item | the template's item (weapons and armour with their material) with the classic condition, maximum condition, dye, value, weight (/4 kg), message, inventory picture and enchantments; arrows keep their stack (=type-dependent=) |
+
+=lf_classic_import_create_player(import, templates, &skipped, error)= builds the =LfPlayer=: name, gender, the record's career (else a default one), level, attributes, skills and their use counters, armour values, vitals, gold, race, face, reflexes, reputation, the five SAVEVARS biography modifiers plus the reaction modifier, the starting level-up skill sum, and the inventory with the equipment the record lists.  Items whose template this FALL.EXE lacks are skipped and counted; wagon items are not carried (librefall has no wagon yet).
+
+=lf_classic_import_apply(import, session, error)= needs a started session (a world): it sets the player (=lf_session_set_player()=), the world time (=lf_world_time_from_classic()=), the place (=lf_world_teleport_map_pixel()=, the exact exterior spot, the dungeon) and the look, stores =lf_classic_import_to_variant()= on the session (=lf_classic_import_get_session_state()=) and registers the =classic-import= save section, so every later save carries the raw state and a load restores it.
+
+** The raw state
+
+=lf_classic_import_to_variant()= returns one =a{sv}=:
+
+| Key | Type | Contents |
+|-----+------+----------|
+| =format= | u | 1 |
+| =save-name=, =slot= | s, i | |
+| =character= | a{sv} | name, race, transformed-race, female, level, health, max-health, fatigue, magicka, max-magicka, gold, class, reflexes, face, attributes, skills, skill-uses, reputation |
+| =items= | aa{sv} | record-id, name, group, group-index, material, condition, max-condition, stack, weight, value, dye, wagon, equipped, enchantments (a(ii)) |
+| =position= | a{sv} | world-x, world-y, world-z, map-x, map-y, yaw, pitch, environment, map-id |
+| =time= | u | classic minutes |
+| =globals= | ay | the 64 global variables (M7) |
+| =quests= | a(uuay) | record id, type, the whole record (M7) |
+| =biography= | ai | the five modifiers |
+| =region-legal-reputation= | ai | 62 regions (M6) |
+| =factions= | a(ii) | faction id, reputation (M6) |
+| =god-mode=, =weapon-drawn= | b | |
+| =last-skill-check= | u | classic minutes |
+
+* Command line
+
+=librefall --import-classic N= (requested from integration, [[file:../design/lane-requests/addons-saves.org][addons-saves.org]]) starts a new game, then imports =SAVEN= from beside ARENA2 with =lf_classic_import_new()= and =lf_classic_import_apply()=.  Exit status 2 when the slot is empty or broken.
+
+* Tests
+
+- =tests/test-classic-saves.c= (hermetic): a synthetic save written field by field (character, inventory and wagon containers, a dagger equipped, a hacked item, a wagon item, an unknown template, arrows, the position record, a quest record and its duplicate, a parent cycle, a light record, empty and short records); the tree, vars, records, transformation stripping, slot discovery (mixed-case names, empty slot), the variant, truncation of every length (fails cleanly or parses), and the import applied to the synthetic session world, saved and loaded through =LfSaveGame=.
+- =tests/arena2/test-arena2-classic.c= (=make test-arena2=): imports every used slot beside the user's ARENA2 and checks name, level, race and map pixel; with every slot empty it skips with a message.

@@ -1,0 +1,1714 @@
+/*
+ * lf-ui-travel-map-window.c - the travel map and the travel popup
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Daggerfall Unity's DaggerfallTravelMapWindow and DaggerfallTravelPopUp
+ * (MIT License, Copyright (C) 2009-2023 Daggerfall Workshop,
+ * https://github.com/Interkarma/daggerfall-unity): their layouts (the
+ * rectangles below are DFU's, in native 320x200 pixels), the overview,
+ * the region panel with its border, dots, crosshair and zoom, the
+ * buttons, the find prompt and location list, the popup's toggles,
+ * labels and countdown.  The rules live in #LfTravelMap (geometry,
+ * dots, search) and #LfTravel (plans, the trip); this file only shows
+ * them.  Differences: a click on a dot selects and opens the popup at
+ * once (DFU selects on hover), the player's region is named rather
+ * than flashed on the overview, and the find prompt and list are
+ * librefall panels instead of DFU's message boxes.
+ *
+ * The view state (TravelState) lives in the windows state's
+ * travel_state slot (applied by the M6 contract).  See
+ * docs/travel/travel-map.org.
+ */
+
+#include "librefall.h"
+#include "ui/windows/lf-ui-windows-private.h"
+#include "ui/windows/travel/lf-ui-travel-map-window.h"
+#include "travel/lf-travel-time.h"
+#include "travel/lf-travel.h"
+#include "travel/lf-travel-map.h"
+
+#include <string.h>
+
+
+#define OVERVIEW_ART  "classic:TRAV0I00.IMG"
+#define BORDER_ART    "classic:MBRD00I0.IMG"
+#define FIND_ART      "classic:TRAV0I03.IMG#0,0,45,11"
+#define AT_ART        "classic:TRAV0I03.IMG#0,11,45,11"
+#define FILTER_ON     "TRAV01I0.IMG"
+#define FILTER_OFF    "TRAV01I1.IMG"
+#define ARROW_DOWN    "classic:TRAVAI05.IMG"
+#define ARROW_UP      "classic:TRAVBI05.IMG"
+#define ARROW_RIGHT   "classic:TRAVCI05.IMG"
+#define ARROW_LEFT    "classic:TRAVDI05.IMG"
+#define POPUP_ART     "classic:TRAV0I04.IMG"
+
+/* DaggerfallTravelPopUp.nativePanelRect: the popup's origin */
+#define POPUP_X (49.0f)
+#define POPUP_Y (28.0f)
+#define POPUP_W (223.0f)
+#define POPUP_H (97.0f)
+
+/* the zoom (DFU zoomfactor) */
+#define ZOOM_FACTOR (2)
+
+/* identify: flash interval and flashes (DFU identifyFlash*) */
+#define IDENTIFY_INTERVAL (0.5)
+#define IDENTIFY_FLASHES (4)
+
+/* rows of the location list and the longest typed name (DFU 32) */
+#define LIST_ROWS (12)
+#define FIND_MAX_CHARS (32)
+
+/* the popup's toggle colour (DFU toggleColor 85, 117, 48) */
+#define TOGGLE_R (85.0f / 255.0f)
+#define TOGGLE_G (117.0f / 255.0f)
+#define TOGGLE_B (48.0f / 255.0f)
+
+/* what a click acts on */
+enum {
+	ACT_OVERVIEW,
+	ACT_REGION,
+	ACT_FIND,
+	ACT_AT,
+	ACT_FILTER_DUNGEONS,
+	ACT_FILTER_TEMPLES,
+	ACT_FILTER_HOMES,
+	ACT_FILTER_TOWNS,
+	ACT_ARROW_H,
+	ACT_ARROW_V,
+	ACT_EXIT,
+	ACT_PROMPT_OK,
+	ACT_PROMPT_CANCEL,
+	ACT_PROMPT_FOCUS,
+	ACT_LIST_UP,
+	ACT_LIST_DOWN,
+	ACT_LIST_CLOSE,
+	ACT_POPUP_CAUTIOUS,
+	ACT_POPUP_RECKLESS,
+	ACT_POPUP_FOOT,
+	ACT_POPUP_SHIP,
+	ACT_POPUP_INN,
+	ACT_POPUP_CAMP,
+	ACT_POPUP_BEGIN,
+	ACT_POPUP_EXIT,
+	ACT_LIST_ROW      /* + row */
+};
+
+/* the window's view state */
+typedef struct {
+	LfTravelMap        *map;              /* owned, created on first use */
+	gint                region;           /* -1: the overview */
+	guint               map_index;
+	LfTravelMapFilter   filters;
+
+	gboolean            zoom;
+	gint                zoom_x;           /* panel pixel at the zoomed top-left */
+	gint                zoom_y;
+
+	gboolean            selected;
+	LfTravelMapDot      selection;
+	gchar              *selection_name;
+
+	gboolean            identifying;      /* the crosshair flashes */
+	gboolean            identify_on;
+	gdouble             identify_timer;
+	guint               identify_flashes;
+	gint                cross_x;          /* map pixel of the crosshair */
+	gint                cross_y;
+
+	gboolean            prompt;
+	GString            *typed;
+
+	gboolean            listing;
+	GArray             *list;             /* guint location indices */
+	guint               list_scroll;
+
+	gboolean            popup;
+	LfTravelOptions     choices;
+	LfTravelPlan        plan;
+	gboolean            plan_ok;
+	gboolean            counting;
+	gint                countdown;
+	gdouble             countdown_timer;
+	gchar              *note;
+
+	guint               dot_frames;       /* dot frames created */
+	guint               dots_shown;
+	gboolean            open;
+} TravelState;
+
+static void
+travel_state_free(gpointer data)
+{
+	TravelState *state;
+
+	state = (TravelState *)data;
+	g_clear_object(&state->map);
+	g_free(state->selection_name);
+	g_string_free(state->typed, TRUE);
+	g_array_unref(state->list);
+	g_free(state->note);
+	g_free(state);
+}
+
+static TravelState *
+travel_state(LfUiManager *ui)
+{
+	LfUiWindows *w;
+
+	w = lf_ui_windows_state_peek(ui);
+	return w != NULL ? (TravelState *)w->travel_state : NULL;
+}
+
+/* --- the session's pieces --- */
+
+/* the session's travel, or NULL */
+static LfTravel *
+session_travel(LfSession *session)
+{
+	return session != NULL ? lf_travel_get_for_session(session) : NULL;
+}
+
+/* the travel map (created with the session's maps and art), or NULL */
+static LfTravelMap *
+ensure_map(
+	TravelState *state,
+	LfSession   *session
+){
+	LfWorld *world;
+	LfMapsFile *maps;
+
+	if (state->map != NULL)
+		return state->map;
+	world = session != NULL ? lf_session_get_world(session) : NULL;
+	maps = world != NULL ? lf_world_get_maps(world) : NULL;
+	if (maps == NULL)
+		return NULL;
+	state->map = lf_travel_map_new(maps, lf_session_get_tables(session));
+	if (lf_session_get_vfs(session) != NULL) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_travel_map_load_art(state->map, lf_session_get_vfs(session), &error))
+			g_debug("travel map: %s", error->message);
+	}
+	return state->map;
+}
+
+/* --- small helpers --- */
+
+static void
+set_color(
+	LfUiWindows *w,
+	const gchar *name,
+	gfloat       r,
+	gfloat       g,
+	gfloat       b,
+	gfloat       a
+){
+	LfUiFrame *frame;
+
+	frame = lf_ui_win_get(w, name, LF_TYPE_UI_TEXTURE);
+	if (frame != NULL)
+		lf_ui_texture_set_color(LF_UI_TEXTURE(frame), r, g, b, a);
+}
+
+/* the point of a click in a frame's own native pixels (@w x @h) */
+static gboolean
+click_point(
+	LfUiWindows *w,
+	const gchar *name,
+	LfHookEvent *args,
+	gfloat       width,
+	gfloat       height,
+	gint        *out_x,
+	gint        *out_y
+){
+	LfUiFrame *frame;
+	LfUiRect rect;
+	gdouble x;
+	gdouble y;
+
+	frame = lf_ui_win_get(w, name, LF_TYPE_UI_FRAME);
+	if (frame == NULL || args == NULL || !lf_ui_frame_get_rect(frame, &rect) ||
+	    rect.width <= 0.0f || rect.height <= 0.0f)
+		return FALSE;
+	x = lf_hook_event_get_double(args, "x", -1.0);
+	y = lf_hook_event_get_double(args, "y", -1.0);
+	*out_x = (gint)((x - rect.x) * width / rect.width);
+	*out_y = (gint)((y - rect.y) * height / rect.height);
+	return *out_x >= 0 && *out_y >= 0 && *out_x < (gint)width && *out_y < (gint)height;
+}
+
+/* a region panel point (zoom applied) to the unzoomed panel */
+static void
+unzoom(
+	TravelState *state,
+	gint        *x,
+	gint        *y
+){
+	if (!state->zoom)
+		return;
+	*x = state->zoom_x + *x / ZOOM_FACTOR;
+	*y = state->zoom_y + *y / ZOOM_FACTOR;
+}
+
+/* an unzoomed panel point to the shown panel; FALSE when outside */
+static gboolean
+zoom_point(
+	TravelState *state,
+	gint        *x,
+	gint        *y
+){
+	if (state->zoom) {
+		*x = (*x - state->zoom_x) * ZOOM_FACTOR;
+		*y = (*y - state->zoom_y) * ZOOM_FACTOR;
+	}
+	return *x >= 0 && *y >= 0 && *x < LF_TRAVEL_MAP_REGION_W && *y < LF_TRAVEL_MAP_REGION_H;
+}
+
+/* the player's map pixel and region, -1 / -1 without */
+static gint
+player_region(
+	TravelState *state,
+	LfSession   *session,
+	gint        *out_x,
+	gint        *out_y
+){
+	gint x;
+	gint y;
+
+	if (session == NULL || state->map == NULL || !lf_travel_get_player_pixel(session, &x, &y))
+		return -1;
+	if (out_x != NULL)
+		*out_x = x;
+	if (out_y != NULL)
+		*out_y = y;
+	return lf_travel_map_get_region_of_pixel(state->map, x, y);
+}
+
+/* StartIdentify: the crosshair flashes on @map_x, @map_y */
+static void
+start_identify(
+	TravelState *state,
+	gint         map_x,
+	gint         map_y
+){
+	state->identifying = TRUE;
+	state->identify_on = TRUE;
+	state->identify_timer = 0.0;
+	state->identify_flashes = 0;
+	state->cross_x = map_x;
+	state->cross_y = map_y;
+}
+
+/* --- refresh --- */
+
+/* the dot frames: created on demand, hidden beyond the dots shown */
+static void
+refresh_dots(
+	LfUiWindows *w,
+	TravelState *state,
+	LfTravel    *travel
+){
+	g_autoptr(GArray) dots = NULL;
+	LfUiFrame *region_frame;
+	guint shown;
+	guint i;
+
+	shown = 0;
+	region_frame = lf_ui_win_get(w, "TravelMapWindowRegion", LF_TYPE_UI_TEXTURE);
+	if (state->region >= 0 && state->map != NULL && region_frame != NULL)
+		dots = lf_travel_map_list_dots(state->map, travel, (guint)state->region,
+		                               state->map_index, state->filters);
+
+	for (i = 0; dots != NULL && i < dots->len; i++) {
+		const LfTravelMapDot *dot;
+		g_autofree gchar *name = NULL;
+		LfUiFrame *frame;
+		guint8 rgb[3];
+		gint x;
+		gint y;
+
+		dot = &g_array_index(dots, LfTravelMapDot, i);
+		x = dot->panel_x;
+		y = dot->panel_y;
+		if (!zoom_point(state, &x, &y))
+			continue;
+
+		name = g_strdup_printf("TravelMapWindowDot%u", shown);
+		frame = lf_ui_win_get(w, name, LF_TYPE_UI_TEXTURE);
+		if (frame == NULL) {
+			g_autoptr(GError) error = NULL;
+
+			frame = lf_ui_win_make(w, "Texture", name, region_frame, &error);
+			if (frame == NULL)
+				break;
+			lf_ui_frame_set_mouse_enabled(frame, FALSE);
+			state->dot_frames++;
+		}
+		lf_ui_win_place(frame, (gfloat)x, (gfloat)y, state->zoom ? (gfloat)ZOOM_FACTOR : 1.0f,
+		                state->zoom ? (gfloat)ZOOM_FACTOR : 1.0f);
+		lf_travel_map_get_dot_color(state->map, dot->kind, rgb);
+		lf_ui_texture_set_color(LF_UI_TEXTURE(frame), (gfloat)rgb[0] / 255.0f,
+		                        (gfloat)rgb[1] / 255.0f, (gfloat)rgb[2] / 255.0f, 1.0f);
+		lf_ui_frame_show(frame);
+		shown++;
+	}
+	for (i = shown; i < state->dot_frames; i++) {
+		g_autofree gchar *name = g_strdup_printf("TravelMapWindowDot%u", i);
+
+		lf_ui_win_set_shown(w, name, FALSE);
+	}
+	state->dots_shown = shown;
+}
+
+/* the crosshair lines through the identified pixel */
+static void
+refresh_crosshair(
+	LfUiWindows *w,
+	TravelState *state
+){
+	LfUiFrame *h;
+	LfUiFrame *v;
+	gboolean show;
+	gint x;
+	gint y;
+
+	h = lf_ui_win_get(w, "TravelMapWindowCrossH", LF_TYPE_UI_TEXTURE);
+	v = lf_ui_win_get(w, "TravelMapWindowCrossV", LF_TYPE_UI_TEXTURE);
+	if (h == NULL || v == NULL)
+		return;
+
+	show = state->region >= 0 && state->map != NULL && state->identifying && state->identify_on;
+	if (show) {
+		lf_travel_map_pixel_to_panel(state->map, (guint)state->region, state->map_index,
+		                             state->cross_x, state->cross_y, &x, &y);
+		show = zoom_point(state, &x, &y);
+	}
+	if (!show) {
+		lf_ui_frame_hide(h);
+		lf_ui_frame_hide(v);
+		return;
+	}
+	lf_ui_win_place(h, 0.0f, (gfloat)y, (gfloat)LF_TRAVEL_MAP_REGION_W, 1.0f);
+	lf_ui_win_place(v, (gfloat)x, 0.0f, 1.0f, (gfloat)LF_TRAVEL_MAP_REGION_H);
+	lf_ui_frame_show(h);
+	lf_ui_frame_show(v);
+}
+
+/* the region image, whole or the zoomed quarter */
+static void
+refresh_region_art(
+	LfUiWindows *w,
+	TravelState *state
+){
+	g_auto(GStrv) names = NULL;
+	g_autofree gchar *source = NULL;
+	g_autofree gchar *plain = NULL;
+	guint width;
+	guint height;
+
+	if (state->region < 0)
+		return;
+	names = lf_travel_map_get_region_map_names((guint)state->region);
+	if (state->map_index >= g_strv_length(names))
+		return;
+	plain = g_strdup_printf("classic:%s", names[state->map_index]);
+	if (state->zoom) {
+		gfloat ratio_x;
+		gfloat ratio_y;
+
+		/* DFU ZoomMapTextures: the crop scales with the image */
+		width = LF_TRAVEL_MAP_REGION_W;
+		height = LF_TRAVEL_MAP_REGION_H;
+		if (!lf_ui_win_image_size(w, plain, &width, &height) || width == 0 || height == 0) {
+			width = LF_TRAVEL_MAP_REGION_W;
+			height = LF_TRAVEL_MAP_REGION_H;
+		}
+		ratio_x = (gfloat)width / (gfloat)LF_TRAVEL_MAP_REGION_W;
+		ratio_y = (gfloat)height / (gfloat)LF_TRAVEL_MAP_REGION_H;
+		source = g_strdup_printf("%s#%d,%d,%d,%d", plain, (gint)((gfloat)state->zoom_x * ratio_x),
+		                         (gint)((gfloat)state->zoom_y * ratio_y),
+		                         (gint)((gfloat)(LF_TRAVEL_MAP_REGION_W / ZOOM_FACTOR) * ratio_x),
+		                         (gint)((gfloat)(LF_TRAVEL_MAP_REGION_H / ZOOM_FACTOR) * ratio_y));
+		lf_ui_win_set_source(w, "TravelMapWindowRegion", source);
+	} else {
+		lf_ui_win_set_source(w, "TravelMapWindowRegion", plain);
+	}
+}
+
+static void
+refresh_buttons(
+	LfUiWindows *w,
+	TravelState *state
+){
+	guint count;
+
+	lf_ui_win_set_source(w, "TravelMapWindowFilterDungeons",
+	                     (state->filters & LF_TRAVEL_MAP_FILTER_DUNGEONS)
+	                     ? "classic:" FILTER_OFF "#0,0,99,11" : "classic:" FILTER_ON "#0,0,99,11");
+	lf_ui_win_set_source(w, "TravelMapWindowFilterTemples",
+	                     (state->filters & LF_TRAVEL_MAP_FILTER_TEMPLES)
+	                     ? "classic:" FILTER_OFF "#0,11,99,11" : "classic:" FILTER_ON "#0,11,99,11");
+	lf_ui_win_set_source(w, "TravelMapWindowFilterHomes",
+	                     (state->filters & LF_TRAVEL_MAP_FILTER_HOMES)
+	                     ? "classic:" FILTER_OFF "#99,0,80,11" : "classic:" FILTER_ON "#99,0,80,11");
+	lf_ui_win_set_source(w, "TravelMapWindowFilterTowns",
+	                     (state->filters & LF_TRAVEL_MAP_FILTER_TOWNS)
+	                     ? "classic:" FILTER_OFF "#99,11,80,11" : "classic:" FILTER_ON "#99,11,80,11");
+
+	/* SetupArrowButtons */
+	count = state->region >= 0 && state->map != NULL
+	        ? lf_travel_map_get_map_count(state->map, (guint)state->region) : 0;
+	lf_ui_win_set_shown(w, "TravelMapWindowArrowH", count > 1);
+	lf_ui_win_set_source(w, "TravelMapWindowArrowH",
+	                     state->map_index % 2 == 0 ? ARROW_RIGHT : ARROW_LEFT);
+	lf_ui_win_set_shown(w, "TravelMapWindowArrowV", count > 2);
+	lf_ui_win_set_source(w, "TravelMapWindowArrowV", state->map_index > 1 ? ARROW_UP : ARROW_DOWN);
+	lf_ui_win_set_shown(w, "TravelMapWindowFind", state->region >= 0);
+}
+
+/* the region label: the region, or "region : location" */
+static void
+refresh_label(
+	LfUiWindows *w,
+	TravelState *state,
+	LfSession   *session
+){
+	g_autofree gchar *text = NULL;
+	gint region;
+
+	region = state->region;
+	if (region < 0)
+		region = player_region(state, session, NULL, NULL);
+	if (region < 0) {
+		lf_ui_win_set_text(w, "TravelMapWindowRegionLabel", NULL);
+		return;
+	}
+	if (state->region >= 0 && state->selected && state->selection_name != NULL)
+		text = g_strdup_printf("%s : %s", lf_maps_file_get_region_name((guint)region),
+		                       state->selection_name);
+	else
+		text = g_strdup(lf_maps_file_get_region_name((guint)region));
+	lf_ui_win_set_text(w, "TravelMapWindowRegionLabel", text);
+}
+
+/* DaggerfallTravelPopUp.UpdateLabels / UpdateTogglePanels */
+static void
+refresh_popup(
+	LfUiWindows *w,
+	TravelState *state,
+	LfSession   *session
+){
+	g_autofree gchar *gold = NULL;
+	g_autofree gchar *cost = NULL;
+	g_autofree gchar *days = NULL;
+	LfPlayer *player;
+	LfUiFrame *frame;
+
+	lf_ui_win_set_shown(w, "TravelMapWindowPopup", state->popup);
+	lf_ui_win_set_text(w, "TravelMapWindowPopupNote", state->popup ? state->note : NULL);
+	if (!state->popup)
+		return;
+
+	if (!state->counting && session != NULL && state->selected) {
+		g_autoptr(GError) error = NULL;
+
+		state->plan_ok = lf_travel_plan(session_travel(session), session, state->selection.map_x,
+		                                state->selection.map_y, &state->choices, &state->plan,
+		                                &error);
+		if (!state->plan_ok) {
+			g_free(state->note);
+			state->note = g_strdup(error->message);
+			lf_ui_win_set_text(w, "TravelMapWindowPopupNote", state->note);
+		}
+	}
+
+	player = session != NULL ? lf_session_get_player(session) : NULL;
+	gold = g_strdup_printf("%d", player != NULL ? lf_entity_get_gold(LF_ENTITY(player)) : 0);
+	cost = g_strdup_printf("%d", state->plan_ok ? state->plan.total_cost : 0);
+	days = g_strdup_printf("%d", state->counting ? state->countdown
+	                                             : (state->plan_ok ? state->plan.days : 0));
+	lf_ui_win_set_text(w, "TravelMapWindowPopupGold", gold);
+	lf_ui_win_set_text(w, "TravelMapWindowPopupCost", cost);
+	lf_ui_win_set_text(w, "TravelMapWindowPopupTime", days);
+
+	/* the toggle marks, relative to the popup's origin */
+	frame = lf_ui_win_get(w, "TravelMapWindowPopupSpeedMark", LF_TYPE_UI_TEXTURE);
+	if (frame != NULL)
+		lf_ui_win_place(frame, 52.25f - POPUP_X, (state->choices.speed_cautious ? 53.0f : 63.25f) -
+		                POPUP_Y, 4.75f, 4.75f);
+	frame = lf_ui_win_get(w, "TravelMapWindowPopupSleepMark", LF_TYPE_UI_TEXTURE);
+	if (frame != NULL)
+		lf_ui_win_place(frame, (state->choices.sleep_inn ? 52.25f : 165.0f) - POPUP_X,
+		                85.5f - POPUP_Y, 4.75f, 4.75f);
+	frame = lf_ui_win_get(w, "TravelMapWindowPopupTransportMark", LF_TYPE_UI_TEXTURE);
+	if (frame != NULL)
+		lf_ui_win_place(frame, 165.0f - POPUP_X, (state->choices.travel_ship ? 63.25f : 53.0f) -
+		                POPUP_Y, 4.75f, 4.75f);
+}
+
+/* the find prompt and the location list */
+static void
+refresh_panels(
+	LfUiWindows *w,
+	TravelState *state,
+	LfSession   *session
+){
+	g_autofree gchar *typed = NULL;
+	g_autoptr(LfRegion) region = NULL;
+	guint row;
+
+	lf_ui_win_set_shown(w, "TravelMapWindowPrompt", state->prompt);
+	typed = g_strdup_printf("%s_", state->typed->str);
+	lf_ui_win_set_text(w, "TravelMapWindowPromptText", typed);
+
+	lf_ui_win_set_shown(w, "TravelMapWindowList", state->listing);
+	if (state->listing && state->map != NULL && state->region >= 0)
+		region = lf_maps_file_get_region(lf_travel_map_get_maps(state->map),
+		                                 (guint)state->region, NULL);
+	for (row = 0; row < LIST_ROWS; row++) {
+		g_autofree gchar *name = g_strdup_printf("TravelMapWindowListRow%u", row);
+		const LfLocationSummary *summary;
+		guint index;
+		LfUiFrame *button;
+
+		summary = NULL;
+		index = state->list_scroll + row;
+		if (region != NULL && index < state->list->len)
+			summary = lf_region_get_location(region, g_array_index(state->list, guint, index));
+		button = lf_ui_win_get(w, name, LF_TYPE_UI_BUTTON);
+		if (button == NULL)
+			continue;
+		lf_ui_button_set_text(LF_UI_BUTTON(button), summary != NULL ? summary->name : NULL);
+		if (summary != NULL)
+			lf_ui_frame_show(button);
+		else
+			lf_ui_frame_hide(button);
+	}
+	(void)session;
+}
+
+static void
+refresh(LfUiWindows *w)
+{
+	g_autoptr(LfSession) session = NULL;
+	TravelState *state;
+	gboolean in_region;
+
+	state = travel_state(w->ui);
+	if (state == NULL)
+		return;
+	session = lf_ui_windows_get_session(w);
+	ensure_map(state, session);
+
+	in_region = state->region >= 0;
+	lf_ui_win_set_shown(w, "TravelMapWindowRegion", in_region);
+	lf_ui_win_set_shown(w, "TravelMapWindowBorder", in_region && !state->zoom);
+	refresh_region_art(w, state);
+	refresh_dots(w, state, session_travel(session));
+	refresh_crosshair(w, state);
+	refresh_buttons(w, state);
+	refresh_label(w, state, session);
+	refresh_panels(w, state, session);
+	refresh_popup(w, state, session);
+}
+
+/* --- actions --- */
+
+static void
+clear_selection(TravelState *state)
+{
+	state->selected = FALSE;
+	g_clear_pointer(&state->selection_name, g_free);
+}
+
+/* selects location @index of the open region (its dot, even if filtered) */
+static gboolean
+select_location(
+	TravelState *state,
+	guint        index
+){
+	g_autoptr(LfRegion) region = NULL;
+	const LfLocationSummary *summary;
+
+	if (state->map == NULL || state->region < 0)
+		return FALSE;
+	region = lf_maps_file_get_region(lf_travel_map_get_maps(state->map), (guint)state->region,
+	                                 NULL);
+	summary = region != NULL ? lf_region_get_location(region, index) : NULL;
+	if (summary == NULL)
+		return FALSE;
+	clear_selection(state);
+	state->selected = TRUE;
+	memset(&state->selection, 0, sizeof(state->selection));
+	state->selection.map_x = summary->map_pixel_x;
+	state->selection.map_y = summary->map_pixel_y;
+	state->selection.location_index = index;
+	state->selection.location_type = summary->location_type;
+	state->selection.kind = lf_travel_map_get_dot_kind(summary->location_type,
+	                                                   LF_TRAVEL_MAP_FILTER_NONE);
+	lf_travel_map_pixel_to_panel(state->map, (guint)state->region, state->map_index,
+	                             summary->map_pixel_x, summary->map_pixel_y,
+	                             &state->selection.panel_x, &state->selection.panel_y);
+	state->selection_name = g_strdup(summary->name);
+	return TRUE;
+}
+
+/* OpenRegionPanel */
+static gboolean
+open_region(
+	LfUiWindows *w,
+	TravelState *state,
+	gint         region
+){
+	g_autoptr(LfSession) session = NULL;
+	gint x;
+	gint y;
+
+	session = lf_ui_windows_get_session(w);
+	if (ensure_map(state, session) == NULL || region < 0 ||
+	    lf_travel_map_get_map_count(state->map, (guint)region) == 0)
+		return FALSE;
+	state->region = region;
+	state->map_index = 0;
+	state->zoom = FALSE;
+	state->prompt = FALSE;
+	state->listing = FALSE;
+	state->popup = FALSE;
+	clear_selection(state);
+
+	/* UpdateCrosshair: the player when the region is the player's */
+	if (player_region(state, session, &x, &y) == region)
+		start_identify(state, x, y);
+	else
+		state->identifying = FALSE;
+	return TRUE;
+}
+
+/* CloseRegionPanel */
+static void
+close_region(TravelState *state)
+{
+	state->region = -1;
+	state->map_index = 0;
+	state->zoom = FALSE;
+	state->identifying = FALSE;
+	state->prompt = FALSE;
+	state->listing = FALSE;
+	state->popup = FALSE;
+	clear_selection(state);
+}
+
+static void
+open_popup(TravelState *state)
+{
+	if (!state->selected)
+		return;
+	state->popup = TRUE;
+	state->counting = FALSE;
+	g_clear_pointer(&state->note, g_free);
+}
+
+/* the find prompt's answer: HandleLocationFindEvent */
+static guint
+find_location(
+	LfUiWindows *w,
+	TravelState *state,
+	const gchar *name
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GArray) matches = NULL;
+	guint count;
+
+	session = lf_ui_windows_get_session(w);
+	state->prompt = FALSE;
+	if (state->map == NULL || state->region < 0)
+		return 0;
+	matches = lf_travel_map_find(state->map, session_travel(session), (guint)state->region, name);
+	count = matches->len;
+	if (count == 0) {
+		lf_ui_win_set_text(w, "TravelMapWindowRegionLabel", "No such place.");
+		if (session != NULL)
+			lf_session_post_message(session, "There is no such place in this region.");
+		return 0;
+	}
+	if (count == 1) {
+		select_location(state, g_array_index(matches, guint, 0));
+		start_identify(state, state->selection.map_x, state->selection.map_y);
+		state->identify_flashes = IDENTIFY_FLASHES - 2;
+		return 1;
+	}
+	g_array_set_size(state->list, 0);
+	g_array_append_vals(state->list, matches->data, matches->len);
+	state->list_scroll = 0;
+	state->listing = TRUE;
+	return count;
+}
+
+/* orders location indices by name (DFU's OrderBy) */
+static gint
+compare_names(
+	gconstpointer a,
+	gconstpointer b,
+	gpointer      user_data
+){
+	LfRegion *region;
+	const LfLocationSummary *sa;
+	const LfLocationSummary *sb;
+
+	region = (LfRegion *)user_data;
+	sa = lf_region_get_location(region, *(const guint *)a);
+	sb = lf_region_get_location(region, *(const guint *)b);
+	if (sa == NULL || sb == NULL)
+		return 0;
+	return g_ascii_strcasecmp(sa->name, sb->name);
+}
+
+/* the region's locations, filtered, by name (the list shortcut) */
+static void
+list_region(
+	LfUiWindows *w,
+	TravelState *state
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GArray) dots = NULL;
+	g_autoptr(LfRegion) region = NULL;
+	guint i;
+
+	if (state->map == NULL || state->region < 0)
+		return;
+	session = lf_ui_windows_get_session(w);
+	dots = lf_travel_map_list_dots(state->map, session_travel(session), (guint)state->region,
+	                               state->map_index, state->filters);
+	g_array_set_size(state->list, 0);
+	for (i = 0; i < dots->len; i++)
+		g_array_append_val(state->list, g_array_index(dots, LfTravelMapDot, i).location_index);
+	region = lf_maps_file_get_region(lf_travel_map_get_maps(state->map), (guint)state->region,
+	                                 NULL);
+	if (region != NULL)
+		g_array_sort_with_data(state->list, compare_names, region);
+	state->list_scroll = 0;
+	state->listing = state->list->len > 0;
+}
+
+/* a click on the region panel: a dot, another region, or nothing */
+static void
+region_click(
+	LfUiWindows *w,
+	TravelState *state,
+	LfHookEvent *args
+){
+	g_autoptr(LfSession) session = NULL;
+	LfTravelMapDot dot;
+	gint button;
+	gint x;
+	gint y;
+	gint map_x;
+	gint map_y;
+	gint other;
+
+	if (state->region < 0 || state->map == NULL ||
+	    !click_point(w, "TravelMapWindowRegion", args, (gfloat)LF_TRAVEL_MAP_REGION_W,
+	                 (gfloat)LF_TRAVEL_MAP_REGION_H, &x, &y))
+		return;
+	session = lf_ui_windows_get_session(w);
+	button = args != NULL ? lf_hook_event_get_int(args, "button", 0) : 0;
+
+	/* right click: zoom around the point (ZoomMapTextures) */
+	if (button == 1) {
+		if (state->zoom) {
+			state->zoom = FALSE;
+			return;
+		}
+		state->zoom = TRUE;
+		state->zoom_x = CLAMP(x - LF_TRAVEL_MAP_REGION_W / (2 * ZOOM_FACTOR), 0,
+		                      LF_TRAVEL_MAP_REGION_W - LF_TRAVEL_MAP_REGION_W / ZOOM_FACTOR);
+		state->zoom_y = CLAMP(y - LF_TRAVEL_MAP_REGION_H / (2 * ZOOM_FACTOR), 0,
+		                      LF_TRAVEL_MAP_REGION_H - LF_TRAVEL_MAP_REGION_H / ZOOM_FACTOR);
+		return;
+	}
+
+	unzoom(state, &x, &y);
+	if (lf_travel_map_location_at(state->map, session_travel(session), (guint)state->region,
+	                              state->map_index, x, y, state->filters, &dot)) {
+		select_location(state, dot.location_index);
+		open_popup(state);
+		return;
+	}
+
+	/* MouseOverOtherRegion: switch to the region under the point */
+	if (lf_travel_map_panel_to_pixel(state->map, (guint)state->region, state->map_index, x, y,
+	                                 &map_x, &map_y)) {
+		other = lf_travel_map_get_region_of_pixel(state->map, map_x, map_y);
+		if (other >= 0 && other != state->region)
+			open_region(w, state, other);
+	}
+}
+
+/* DaggerfallTravelPopUp's begin: the gold check, then the countdown */
+static void
+popup_begin(
+	LfUiWindows *w,
+	TravelState *state
+){
+	g_autoptr(LfSession) session = NULL;
+
+	session = lf_ui_windows_get_session(w);
+	if (session == NULL || !state->popup || state->counting)
+		return;
+	refresh_popup(w, state, session);
+	if (!state->plan_ok)
+		return;
+	if (!lf_travel_can_afford(session, &state->plan)) {
+		g_free(state->note);
+		state->note = g_strdup("You do not have enough gold.");
+		return;
+	}
+	state->counting = TRUE;
+	state->countdown = state->plan.days;
+	state->countdown_timer = 0.0;
+}
+
+/* performFastTravel at the end of the countdown */
+static void
+popup_travel(
+	LfUiWindows *w,
+	TravelState *state
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GError) error = NULL;
+	LfTravelPlan plan;
+
+	state->counting = FALSE;
+	session = lf_ui_windows_get_session(w);
+	if (session == NULL)
+		return;
+	plan = state->plan;
+	if (!lf_travel_execute(session_travel(session), session, &plan, NULL, &error)) {
+		g_free(state->note);
+		state->note = g_strdup(error->message);
+		return;
+	}
+	lf_ui_travel_map_window_close(w->ui);
+}
+
+static void
+travel_action(
+	LfUiWindows *w,
+	gint         id,
+	LfHookEvent *args
+){
+	g_autoptr(LfSession) session = NULL;
+	TravelState *state;
+	gint x;
+	gint y;
+
+	state = travel_state(w->ui);
+	if (state == NULL || !state->open)
+		return;
+	session = lf_ui_windows_get_session(w);
+	ensure_map(state, session);
+
+	/* the popup and the countdown are modal */
+	if (state->counting)
+		return;
+	if (state->popup && id < ACT_POPUP_CAUTIOUS)
+		return;
+	if ((state->prompt || state->listing) && id < ACT_PROMPT_OK)
+		return;
+
+	switch (id) {
+	case ACT_OVERVIEW:
+		if (state->region < 0 && state->map != NULL &&
+		    click_point(w, "TravelMapWindowOverview", args, LF_UI_WIN_NATIVE_W,
+		                LF_UI_WIN_NATIVE_H, &x, &y))
+			open_region(w, state, lf_travel_map_region_at(state->map, x, y));
+		break;
+	case ACT_REGION:
+		region_click(w, state, args);
+		break;
+	case ACT_FIND:
+		if (state->region >= 0) {
+			state->prompt = TRUE;
+			g_string_truncate(state->typed, 0);
+		}
+		break;
+	case ACT_AT:
+		/* AtButtonClickHandler: the crosshair back on the player */
+		if (state->region >= 0 && player_region(state, session, &x, &y) >= 0)
+			start_identify(state, x, y);
+		break;
+	case ACT_FILTER_DUNGEONS:
+		state->filters ^= LF_TRAVEL_MAP_FILTER_DUNGEONS;
+		break;
+	case ACT_FILTER_TEMPLES:
+		state->filters ^= LF_TRAVEL_MAP_FILTER_TEMPLES;
+		break;
+	case ACT_FILTER_HOMES:
+		state->filters ^= LF_TRAVEL_MAP_FILTER_HOMES;
+		break;
+	case ACT_FILTER_TOWNS:
+		state->filters ^= LF_TRAVEL_MAP_FILTER_TOWNS;
+		break;
+	case ACT_ARROW_H:
+	case ACT_ARROW_V:
+		if (state->region >= 0 && state->map != NULL) {
+			state->map_index = lf_travel_map_next_map(state->map, (guint)state->region,
+			                                          state->map_index, id == ACT_ARROW_V);
+			state->zoom = FALSE;
+		}
+		break;
+	case ACT_EXIT:
+		/* CloseTravelWindows: the region first, then the window */
+		if (state->region >= 0)
+			close_region(state);
+		else
+			lf_ui_travel_map_window_close(w->ui);
+		break;
+	case ACT_PROMPT_OK:
+		find_location(w, state, state->typed->str);
+		break;
+	case ACT_PROMPT_CANCEL:
+		state->prompt = FALSE;
+		break;
+	case ACT_LIST_UP:
+		state->list_scroll = state->list_scroll >= LIST_ROWS ? state->list_scroll - LIST_ROWS : 0;
+		break;
+	case ACT_LIST_DOWN:
+		if (state->list_scroll + LIST_ROWS < state->list->len)
+			state->list_scroll += LIST_ROWS;
+		break;
+	case ACT_LIST_CLOSE:
+		state->listing = FALSE;
+		break;
+	case ACT_POPUP_CAUTIOUS:
+	case ACT_POPUP_RECKLESS:
+		state->choices.speed_cautious = !state->choices.speed_cautious;
+		break;
+	case ACT_POPUP_FOOT:
+	case ACT_POPUP_SHIP:
+		state->choices.travel_ship = !state->choices.travel_ship;
+		break;
+	case ACT_POPUP_INN:
+	case ACT_POPUP_CAMP:
+		state->choices.sleep_inn = !state->choices.sleep_inn;
+		break;
+	case ACT_POPUP_BEGIN:
+		popup_begin(w, state);
+		break;
+	case ACT_POPUP_EXIT:
+		state->popup = FALSE;
+		break;
+	case ACT_PROMPT_FOCUS:
+		break;
+	default:
+		if (id >= ACT_LIST_ROW && id < ACT_LIST_ROW + LIST_ROWS) {
+			guint index;
+
+			index = state->list_scroll + (guint)(id - ACT_LIST_ROW);
+			if (index < state->list->len) {
+				state->listing = FALSE;
+				select_location(state, g_array_index(state->list, guint, index));
+				start_identify(state, state->selection.map_x, state->selection.map_y);
+				open_popup(state);
+			}
+		}
+		break;
+	}
+	if (state->open)
+		refresh(w);
+}
+
+/*
+ * on_key:
+ * The window's keys (the root holds the focus while it is open; the
+ * find field takes the typing while the prompt shows).
+ */
+static void
+on_key(
+	LfUiFrame   *frame,
+	LfUiScript   slot,
+	LfHookEvent *args,
+	gpointer     user_data
+){
+	LfUiWindows *w;
+	TravelState *state;
+	const gchar *key;
+	gint action;
+
+	(void)frame;
+	(void)slot;
+	w = lf_ui_windows_state_ref((LfUiWindows *)user_data);
+	state = travel_state(w->ui);
+	key = args != NULL ? lf_hook_event_get_string(args, "key") : NULL;
+	if (state == NULL || key == NULL || !state->open || state->counting) {
+		lf_ui_windows_state_unref(w);
+		return;
+	}
+
+	action = -1;
+	if (state->prompt) {
+		/* the find prompt types */
+		if (g_ascii_strcasecmp(key, "Enter") == 0 || g_ascii_strcasecmp(key, "Return") == 0) {
+			action = ACT_PROMPT_OK;
+		} else if (g_ascii_strcasecmp(key, "Escape") == 0) {
+			action = ACT_PROMPT_CANCEL;
+		} else if (g_ascii_strcasecmp(key, "Backspace") == 0) {
+			if (state->typed->len > 0)
+				g_string_truncate(state->typed, state->typed->len - 1);
+		} else if (g_ascii_strcasecmp(key, "Space") == 0) {
+			if (state->typed->len < FIND_MAX_CHARS)
+				g_string_append_c(state->typed, ' ');
+		} else if (strlen(key) == 1 && g_ascii_isprint(key[0]) &&
+		           state->typed->len < FIND_MAX_CHARS) {
+			g_string_append_c(state->typed, key[0]);
+		}
+	} else if (state->popup) {
+		if (g_ascii_strcasecmp(key, "Escape") == 0 || g_ascii_strcasecmp(key, "e") == 0)
+			action = ACT_POPUP_EXIT;
+		else if (g_ascii_strcasecmp(key, "Enter") == 0 || g_ascii_strcasecmp(key, "Return") == 0 ||
+		         g_ascii_strcasecmp(key, "b") == 0)
+			action = ACT_POPUP_BEGIN;
+		else if (g_ascii_strcasecmp(key, "s") == 0)
+			action = ACT_POPUP_CAUTIOUS;
+		else if (g_ascii_strcasecmp(key, "t") == 0)
+			action = ACT_POPUP_SHIP;
+		else if (g_ascii_strcasecmp(key, "i") == 0)
+			action = ACT_POPUP_INN;
+	} else if (state->listing) {
+		if (g_ascii_strcasecmp(key, "Escape") == 0)
+			action = ACT_LIST_CLOSE;
+	} else if (g_ascii_strcasecmp(key, "Escape") == 0) {
+		action = ACT_EXIT;
+	} else if (state->region < 0) {
+		g_autoptr(LfSession) session = lf_ui_windows_get_session(w);
+
+		/* Enter opens the player's region while identifying */
+		if (g_ascii_strcasecmp(key, "Enter") == 0 || g_ascii_strcasecmp(key, "Return") == 0)
+			open_region(w, state, player_region(state, session, NULL, NULL));
+	} else if (g_ascii_strcasecmp(key, "f") == 0) {
+		action = ACT_FIND;
+	} else if (g_ascii_strcasecmp(key, "l") == 0) {
+		list_region(w, state);
+	}
+
+	if (action >= 0)
+		travel_action(w, action, NULL);
+	else if (state->open)
+		refresh(w);
+	lf_ui_windows_state_unref(w);
+}
+
+/* the crosshair flash and the countdown (real time) */
+static void
+on_update(
+	LfUiFrame   *frame,
+	LfUiScript   slot,
+	LfHookEvent *args,
+	gpointer     user_data
+){
+	LfUiWindows *w;
+	TravelState *state;
+	gdouble delta;
+	gboolean changed;
+
+	(void)frame;
+	(void)slot;
+	w = lf_ui_windows_state_ref((LfUiWindows *)user_data);
+	state = travel_state(w->ui);
+	delta = args != NULL ? lf_hook_event_get_double(args, "elapsed",
+	                                                lf_hook_event_get_double(args, "delta", 0.0))
+	                     : 0.0;
+	if (state == NULL || !state->open || delta <= 0.0) {
+		lf_ui_windows_state_unref(w);
+		return;
+	}
+
+	changed = FALSE;
+	/* AnimateIdentify */
+	if (state->identifying) {
+		state->identify_timer += delta;
+		if (state->identify_timer >= IDENTIFY_INTERVAL) {
+			state->identify_timer = 0.0;
+			state->identify_on = !state->identify_on;
+			if (state->identify_on && ++state->identify_flashes > IDENTIFY_FLASHES) {
+				state->identifying = FALSE;
+				state->identify_on = FALSE;
+			}
+			changed = TRUE;
+		}
+	}
+	/* TickCountdown */
+	if (state->counting) {
+		state->countdown_timer += delta;
+		while (state->counting && state->countdown_timer >= LF_UI_TRAVEL_MAP_COUNTDOWN_TICK) {
+			state->countdown_timer -= LF_UI_TRAVEL_MAP_COUNTDOWN_TICK;
+			if (state->countdown > 0)
+				state->countdown--;
+			if (state->countdown <= 0)
+				popup_travel(w, state);
+		}
+		changed = TRUE;
+	}
+	if (changed && state->open)
+		refresh(w);
+	lf_ui_windows_state_unref(w);
+}
+
+/* --- building --- */
+
+static LfUiFrame *
+art(
+	LfUiWindows  *w,
+	LfUiFrame    *parent,
+	const gchar  *name,
+	const gchar  *source,
+	gfloat        x,
+	gfloat        y,
+	gfloat        width,
+	gfloat        height,
+	gint          id,
+	GError      **error
+){
+	LfUiFrame *frame;
+
+	frame = lf_ui_win_make(w, "Texture", name, parent, error);
+	if (frame == NULL)
+		return NULL;
+	lf_ui_win_place(frame, x, y, width, height);
+	if (source != NULL)
+		lf_ui_texture_set_source(LF_UI_TEXTURE(frame), source);
+	if (id >= 0)
+		lf_ui_win_on_click(frame, w, travel_action, id);
+	return frame;
+}
+
+/* an invisible click area */
+static LfUiFrame *
+area(
+	LfUiWindows  *w,
+	LfUiFrame    *parent,
+	const gchar  *name,
+	gfloat        x,
+	gfloat        y,
+	gfloat        width,
+	gfloat        height,
+	gint          id,
+	GError      **error
+){
+	LfUiFrame *frame;
+
+	frame = lf_ui_win_make(w, "Frame", name, parent, error);
+	if (frame == NULL)
+		return NULL;
+	lf_ui_win_place(frame, x, y, width, height);
+	lf_ui_win_on_click(frame, w, travel_action, id);
+	return frame;
+}
+
+static LfUiFrame *
+label(
+	LfUiWindows  *w,
+	LfUiFrame    *parent,
+	const gchar  *name,
+	gfloat        x,
+	gfloat        y,
+	GError      **error
+){
+	LfUiFrame *frame;
+
+	frame = lf_ui_win_make(w, "FontString", name, parent, error);
+	if (frame != NULL)
+		lf_ui_frame_set_point(frame, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, x, y);
+	return frame;
+}
+
+static LfUiFrame *
+text_button(
+	LfUiWindows  *w,
+	LfUiFrame    *parent,
+	const gchar  *name,
+	const gchar  *text,
+	gfloat        x,
+	gfloat        y,
+	gfloat        width,
+	gint          id,
+	GError      **error
+){
+	LfUiFrame *button;
+
+	button = lf_ui_win_make(w, "Button", name, parent, error);
+	if (button == NULL)
+		return NULL;
+	lf_ui_win_place(button, x, y, width, 9.0f);
+	lf_ui_button_set_text(LF_UI_BUTTON(button), text);
+	lf_ui_win_on_click(button, w, travel_action, id);
+	return button;
+}
+
+/* a dark panel for the prompt and the list */
+static LfUiFrame *
+box(
+	LfUiWindows  *w,
+	LfUiFrame    *parent,
+	const gchar  *name,
+	gfloat        x,
+	gfloat        y,
+	gfloat        width,
+	gfloat        height,
+	GError      **error
+){
+	LfUiFrame *frame;
+
+	frame = art(w, parent, name, NULL, x, y, width, height, -1, error);
+	if (frame == NULL)
+		return NULL;
+	lf_ui_texture_set_color(LF_UI_TEXTURE(frame), 0.1f, 0.1f, 0.15f, 0.95f);
+	lf_ui_frame_set_level(frame, lf_ui_frame_get_level(parent) + 20);
+	lf_ui_frame_set_mouse_enabled(frame, TRUE);
+	lf_ui_frame_hide(frame);
+	return frame;
+}
+
+static void
+build_prompt(
+	LfUiWindows  *w,
+	LfUiFrame    *panel,
+	GError      **error
+){
+	LfUiFrame *prompt;
+	LfUiFrame *field;
+	LfUiFrame *child;
+
+	prompt = box(w, panel, "TravelMapWindowPrompt", 4.0f, 70.0f, 312.0f, 40.0f, error);
+	if (prompt == NULL)
+		return;
+	label(w, prompt, "TravelMapWindowPromptLabel", 4.0f, 3.0f, error);
+	lf_ui_win_set_text(w, "TravelMapWindowPromptLabel", "Find which place?");
+	field = area(w, prompt, "TravelMapWindowPromptField", 4.0f, 14.0f, 304.0f, 10.0f,
+	             ACT_PROMPT_FOCUS, error);
+	if (field != NULL) {
+		lf_ui_frame_set_keyboard_enabled(field, TRUE);
+		lf_ui_frame_set_script(field, LF_UI_SCRIPT_ON_KEY_DOWN, on_key,
+		                       lf_ui_windows_state_ref(w), lf_ui_windows_state_unref);
+		child = art(w, field, "TravelMapWindowPromptFieldBackground", NULL, 0.0f, 0.0f, 304.0f,
+		            10.0f, -1, error);
+		if (child != NULL)
+			lf_ui_texture_set_color(LF_UI_TEXTURE(child), 0.3f, 0.3f, 0.3f, 1.0f);
+		label(w, field, "TravelMapWindowPromptText", 2.0f, 1.0f, error);
+	}
+	text_button(w, prompt, "TravelMapWindowPromptOk", "OK", 100.0f, 27.0f, 40.0f, ACT_PROMPT_OK,
+	            error);
+	text_button(w, prompt, "TravelMapWindowPromptCancel", "Cancel", 172.0f, 27.0f, 48.0f,
+	            ACT_PROMPT_CANCEL, error);
+}
+
+static void
+build_list(
+	LfUiWindows  *w,
+	LfUiFrame    *panel,
+	GError      **error
+){
+	LfUiFrame *list;
+	guint row;
+
+	list = box(w, panel, "TravelMapWindowList", 60.0f, 14.0f, 200.0f, 12.0f + 10.0f * LIST_ROWS + 12.0f,
+	           error);
+	if (list == NULL)
+		return;
+	for (row = 0; row < LIST_ROWS; row++) {
+		g_autofree gchar *name = g_strdup_printf("TravelMapWindowListRow%u", row);
+
+		text_button(w, list, name, NULL, 4.0f, 6.0f + 10.0f * (gfloat)row, 192.0f,
+		            ACT_LIST_ROW + (gint)row, error);
+	}
+	text_button(w, list, "TravelMapWindowListUp", "Up", 4.0f, 8.0f + 10.0f * LIST_ROWS, 40.0f,
+	            ACT_LIST_UP, error);
+	text_button(w, list, "TravelMapWindowListDown", "Down", 50.0f, 8.0f + 10.0f * LIST_ROWS, 40.0f,
+	            ACT_LIST_DOWN, error);
+	text_button(w, list, "TravelMapWindowListClose", "Close", 150.0f, 8.0f + 10.0f * LIST_ROWS,
+	            46.0f, ACT_LIST_CLOSE, error);
+}
+
+/* the travel popup: DFU's rectangles minus the popup's origin */
+static void
+build_popup(
+	LfUiWindows  *w,
+	LfUiFrame    *panel,
+	GError      **error
+){
+	LfUiFrame *popup;
+	LfUiFrame *mark;
+	static const struct {
+		const gchar *name;
+		gfloat x;
+		gfloat y;
+		gfloat width;
+		gfloat height;
+		gint id;
+	} areas[] = {
+		{ "TravelMapWindowPopupCautious", 50.0f, 51.0f, 108.0f, 9.0f, ACT_POPUP_CAUTIOUS },
+		{ "TravelMapWindowPopupReckless", 50.0f, 61.0f, 108.0f, 9.0f, ACT_POPUP_RECKLESS },
+		{ "TravelMapWindowPopupFoot", 163.0f, 51.0f, 108.0f, 9.0f, ACT_POPUP_FOOT },
+		{ "TravelMapWindowPopupShip", 163.0f, 61.0f, 108.0f, 9.0f, ACT_POPUP_SHIP },
+		{ "TravelMapWindowPopupInn", 50.0f, 83.0f, 108.0f, 9.0f, ACT_POPUP_INN },
+		{ "TravelMapWindowPopupCamp", 163.0f, 83.0f, 108.0f, 9.0f, ACT_POPUP_CAMP },
+		{ "TravelMapWindowPopupBegin", 222.0f, 98.0f, 48.0f, 10.0f, ACT_POPUP_BEGIN },
+		{ "TravelMapWindowPopupExit", 222.0f, 112.0f, 48.0f, 10.0f, ACT_POPUP_EXIT }
+	};
+	static const gchar *const marks[] = {
+		"TravelMapWindowPopupSpeedMark",
+		"TravelMapWindowPopupSleepMark",
+		"TravelMapWindowPopupTransportMark"
+	};
+	guint i;
+
+	popup = art(w, panel, "TravelMapWindowPopup", POPUP_ART, POPUP_X, POPUP_Y, POPUP_W, POPUP_H,
+	            -1, error);
+	if (popup == NULL)
+		return;
+	lf_ui_frame_set_level(popup, lf_ui_frame_get_level(panel) + 30);
+	lf_ui_frame_set_mouse_enabled(popup, TRUE);
+	lf_ui_frame_hide(popup);
+
+	for (i = 0; i < G_N_ELEMENTS(areas); i++)
+		area(w, popup, areas[i].name, areas[i].x - POPUP_X, areas[i].y - POPUP_Y,
+		     areas[i].width, areas[i].height, areas[i].id, error);
+	for (i = 0; i < G_N_ELEMENTS(marks); i++) {
+		mark = art(w, popup, marks[i], NULL, 0.0f, 0.0f, 4.75f, 4.75f, -1, error);
+		if (mark != NULL)
+			lf_ui_texture_set_color(LF_UI_TEXTURE(mark), TOGGLE_R, TOGGLE_G, TOGGLE_B, 1.0f);
+	}
+	label(w, popup, "TravelMapWindowPopupGold", 148.0f - POPUP_X, 97.0f - POPUP_Y, error);
+	label(w, popup, "TravelMapWindowPopupCost", 117.0f - POPUP_X, 107.0f - POPUP_Y, error);
+	label(w, popup, "TravelMapWindowPopupTime", 129.0f - POPUP_X, 117.0f - POPUP_Y, error);
+	label(w, panel, "TravelMapWindowPopupNote", 52.0f, POPUP_Y + POPUP_H + 3.0f, error);
+}
+
+LfUiFrame *
+lf_ui_travel_map_window_create(
+	LfUiManager  *ui,
+	LfSession    *session,
+	GError      **error
+){
+	g_autoptr(GError) local = NULL;
+	LfUiWindows *w;
+	LfUiFrame *root;
+	LfUiFrame *panel;
+	LfUiFrame *region;
+	LfUiFrame *frame;
+	TravelState *state;
+	guint8 rgb[3] = { 163, 39, 15 };
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), NULL);
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
+
+	if (lf_ui_manager_get_frame(ui, LF_UI_TRAVEL_MAP_WINDOW_NAME) != NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s exists already",
+		            LF_UI_TRAVEL_MAP_WINDOW_NAME);
+		return NULL;
+	}
+	w = lf_ui_windows_state_ensure(ui, session);
+
+	/* DFU's ParentPanel is black */
+	panel = NULL;
+	root = lf_ui_win_make_root(w, LF_UI_TRAVEL_MAP_WINDOW_NAME, 1.0f, &panel, &local);
+
+	/* --- the overview, the region panel and its overlays --- */
+	art(w, panel, "TravelMapWindowOverview", OVERVIEW_ART, 0.0f, 0.0f, LF_UI_WIN_NATIVE_W,
+	    LF_UI_WIN_NATIVE_H, ACT_OVERVIEW, &local);
+	region = art(w, panel, "TravelMapWindowRegion", NULL, (gfloat)LF_TRAVEL_MAP_REGION_X,
+	             (gfloat)LF_TRAVEL_MAP_REGION_Y, (gfloat)LF_TRAVEL_MAP_REGION_W,
+	             (gfloat)LF_TRAVEL_MAP_REGION_H, ACT_REGION, &local);
+	if (region != NULL) {
+		lf_ui_frame_set_level(region, lf_ui_frame_get_level(panel) + 5);
+		lf_ui_frame_hide(region);
+	}
+	frame = art(w, panel, "TravelMapWindowBorder", BORDER_ART, (gfloat)LF_TRAVEL_MAP_REGION_X,
+	            (gfloat)LF_TRAVEL_MAP_REGION_Y, (gfloat)LF_TRAVEL_MAP_REGION_W,
+	            (gfloat)LF_TRAVEL_MAP_REGION_H, -1, &local);
+	if (frame != NULL) {
+		lf_ui_frame_set_level(frame, lf_ui_frame_get_level(panel) + 10);
+		lf_ui_frame_set_mouse_enabled(frame, FALSE);
+		lf_ui_frame_hide(frame);
+	}
+	if (region != NULL) {
+		art(w, region, "TravelMapWindowCrossH", NULL, 0.0f, 0.0f, 1.0f, 1.0f, -1, &local);
+		art(w, region, "TravelMapWindowCrossV", NULL, 0.0f, 0.0f, 1.0f, 1.0f, -1, &local);
+	}
+	frame = label(w, panel, "TravelMapWindowRegionLabel", 0.0f, 2.0f, &local);
+	if (frame != NULL) {
+		lf_ui_frame_clear_all_points(frame);
+		lf_ui_frame_set_point(frame, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, 2.0f);
+		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(frame), LF_UI_JUSTIFY_CENTER);
+	}
+
+	/* --- the buttons (DFU SetupButtons) --- */
+	art(w, panel, "TravelMapWindowFind", FIND_ART, 3.0f, 175.0f, 45.0f, 11.0f, ACT_FIND, &local);
+	art(w, panel, "TravelMapWindowAt", AT_ART, 3.0f, 186.0f, 45.0f, 11.0f, ACT_AT, &local);
+	art(w, panel, "TravelMapWindowFilterDungeons", NULL, 50.0f, 175.0f, 99.0f, 11.0f,
+	    ACT_FILTER_DUNGEONS, &local);
+	art(w, panel, "TravelMapWindowFilterTemples", NULL, 50.0f, 186.0f, 99.0f, 11.0f,
+	    ACT_FILTER_TEMPLES, &local);
+	art(w, panel, "TravelMapWindowFilterHomes", NULL, 149.0f, 175.0f, 80.0f, 11.0f,
+	    ACT_FILTER_HOMES, &local);
+	art(w, panel, "TravelMapWindowFilterTowns", NULL, 149.0f, 186.0f, 80.0f, 11.0f,
+	    ACT_FILTER_TOWNS, &local);
+	art(w, panel, "TravelMapWindowArrowH", ARROW_RIGHT, 231.0f, 176.0f, 22.0f, 20.0f, ACT_ARROW_H,
+	    &local);
+	art(w, panel, "TravelMapWindowArrowV", ARROW_DOWN, 254.0f, 176.0f, 22.0f, 20.0f, ACT_ARROW_V,
+	    &local);
+	area(w, panel, "TravelMapWindowExit", 278.0f, 175.0f, 39.0f, 22.0f, ACT_EXIT, &local);
+
+	/* --- prompt, list, popup --- */
+	if (panel != NULL) {
+		build_prompt(w, panel, &local);
+		build_list(w, panel, &local);
+		build_popup(w, panel, &local);
+	}
+
+	if (local != NULL) {
+		root = lf_ui_manager_get_frame(ui, LF_UI_TRAVEL_MAP_WINDOW_NAME);
+		if (root != NULL)
+			lf_ui_manager_destroy_frame(ui, root);
+		g_propagate_error(error, g_steal_pointer(&local));
+		return NULL;
+	}
+
+	/* --- the view state and the scripts --- */
+	state = g_new0(TravelState, 1);
+	state->region = -1;
+	state->typed = g_string_new(NULL);
+	state->list = g_array_new(FALSE, FALSE, sizeof(guint));
+	lf_travel_get_choices(lf_travel_get_for_session(session), &state->choices);
+	{
+		LfUiWindows *windows;
+
+		windows = lf_ui_windows_state_ensure(ui, session);
+		lf_ui_win_set_state(&windows->travel_state, &windows->travel_state_free, state, travel_state_free);
+	}
+
+	lf_ui_frame_set_keyboard_enabled(root, TRUE);
+	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_KEY_DOWN, on_key, lf_ui_windows_state_ref(w),
+	                       lf_ui_windows_state_unref);
+	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_UPDATE, on_update, lf_ui_windows_state_ref(w),
+	                       lf_ui_windows_state_unref);
+
+	/* the crosshair's colour once the art is known */
+	if (ensure_map(state, session) != NULL)
+		lf_travel_map_get_identify_color(state->map, rgb);
+	set_color(w, "TravelMapWindowCrossH", (gfloat)rgb[0] / 255.0f, (gfloat)rgb[1] / 255.0f,
+	          (gfloat)rgb[2] / 255.0f, 1.0f);
+	set_color(w, "TravelMapWindowCrossV", (gfloat)rgb[0] / 255.0f, (gfloat)rgb[1] / 255.0f,
+	          (gfloat)rgb[2] / 255.0f, 1.0f);
+	refresh(w);
+	return root;
+}
+
+/* --- opening and closing --- */
+
+gboolean
+lf_ui_travel_map_window_open(
+	LfUiManager  *ui,
+	GError      **error
+){
+	g_autoptr(LfSession) session = NULL;
+	LfUiWindows *w;
+	LfUiFrame *root;
+	TravelState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	w = lf_ui_windows_state_peek(ui);
+	state = travel_state(ui);
+	root = lf_ui_manager_get_frame(ui, LF_UI_TRAVEL_MAP_WINDOW_NAME);
+	if (w == NULL || state == NULL || root == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "travel map: no window");
+		return FALSE;
+	}
+	session = lf_ui_windows_get_session(w);
+	if (session == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "travel map: no session");
+		return FALSE;
+	}
+	if (!lf_travel_check_can_travel(session, error)) {
+		const gchar *message;
+
+		message = (*error)->message;
+		if (g_str_has_prefix(message, "travel: "))
+			message += strlen("travel: ");
+		lf_session_post_message(session, message);
+		return FALSE;
+	}
+
+	/* OnPush: the overview, the popup's remembered choices */
+	close_region(state);
+	state->counting = FALSE;
+	lf_travel_get_choices(session_travel(session), &state->choices);
+	state->open = TRUE;
+	lf_ui_frame_set_level(root, ++w->next_level);
+	lf_ui_frame_show(root);
+	lf_ui_manager_set_focus(ui, root);
+	refresh(w);
+	lf_ui_win_fire(w, "WINDOW_OPENED", "travel-map");
+	return TRUE;
+}
+
+void
+lf_ui_travel_map_window_close(LfUiManager *ui)
+{
+	LfUiWindows *w;
+	LfUiFrame *root;
+	TravelState *state;
+
+	g_return_if_fail(LF_IS_UI_MANAGER(ui));
+
+	w = lf_ui_windows_state_peek(ui);
+	state = travel_state(ui);
+	root = lf_ui_manager_get_frame(ui, LF_UI_TRAVEL_MAP_WINDOW_NAME);
+	if (w == NULL || state == NULL || root == NULL || !state->open)
+		return;
+	state->open = FALSE;
+	state->counting = FALSE;
+	state->popup = FALSE;
+	lf_ui_frame_hide(root);
+	if (lf_ui_manager_get_focus(ui) != NULL)
+		lf_ui_manager_set_focus(ui, NULL);
+	lf_ui_win_fire(w, "WINDOW_CLOSED", "travel-map");
+}
+
+gboolean
+lf_ui_travel_map_window_is_open(LfUiManager *ui)
+{
+	TravelState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	state = travel_state(ui);
+	return state != NULL && state->open;
+}
+
+gboolean
+lf_ui_travel_map_window_toggle(
+	LfUiManager  *ui,
+	GError      **error
+){
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	if (lf_ui_travel_map_window_is_open(ui)) {
+		lf_ui_travel_map_window_close(ui);
+		return FALSE;
+	}
+	return lf_ui_travel_map_window_open(ui, error);
+}
+
+/* --- script and test entry points --- */
+
+gboolean
+lf_ui_travel_map_window_open_region(
+	LfUiManager *ui,
+	gint         region
+){
+	g_autoptr(LfSession) session = NULL;
+	LfUiWindows *w;
+	TravelState *state;
+	gboolean ok;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	w = lf_ui_windows_state_peek(ui);
+	state = travel_state(ui);
+	if (w == NULL || state == NULL)
+		return FALSE;
+	session = lf_ui_windows_get_session(w);
+	ensure_map(state, session);
+	if (region < 0)
+		region = player_region(state, session, NULL, NULL);
+	ok = open_region(w, state, region);
+	refresh(w);
+	return ok;
+}
+
+gint
+lf_ui_travel_map_window_get_region(LfUiManager *ui)
+{
+	TravelState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), -1);
+
+	state = travel_state(ui);
+	return state != NULL ? state->region : -1;
+}
+
+guint
+lf_ui_travel_map_window_get_dot_count(LfUiManager *ui)
+{
+	TravelState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), 0);
+
+	state = travel_state(ui);
+	return state != NULL ? state->dots_shown : 0;
+}
+
+guint
+lf_ui_travel_map_window_find(
+	LfUiManager *ui,
+	const gchar *name
+){
+	LfUiWindows *w;
+	TravelState *state;
+	guint count;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), 0);
+
+	w = lf_ui_windows_state_peek(ui);
+	state = travel_state(ui);
+	if (w == NULL || state == NULL)
+		return 0;
+	count = find_location(w, state, name);
+	refresh(w);
+	return count;
+}
+
+const gchar *
+lf_ui_travel_map_window_get_selection(
+	LfUiManager *ui,
+	gint        *out_x,
+	gint        *out_y
+){
+	TravelState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), NULL);
+
+	state = travel_state(ui);
+	if (state == NULL || !state->selected)
+		return NULL;
+	if (out_x != NULL)
+		*out_x = state->selection.map_x;
+	if (out_y != NULL)
+		*out_y = state->selection.map_y;
+	return state->selection_name;
+}
+
+gboolean
+lf_ui_travel_map_window_open_popup(LfUiManager *ui)
+{
+	LfUiWindows *w;
+	TravelState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	w = lf_ui_windows_state_peek(ui);
+	state = travel_state(ui);
+	if (w == NULL || state == NULL || !state->selected)
+		return FALSE;
+	open_popup(state);
+	refresh(w);
+	return TRUE;
+}

@@ -1,0 +1,80 @@
+#+title: Travel map
+#+description: LfTravelMap (region images, dots, filters, search) and the classic travel map window with its travel popup
+#+authors: Zach Podbielniak
+#+categories: librefall travel ui
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daggerfall Unity's =DaggerfallTravelMapWindow= and =DaggerfallTravelPopUp= in two parts:
+
+- =src/travel/lf-travel-map.{h,c}= (=LfTravelMap=, GPU-free): every rule of the map: which images show a region, where they lie on the 1000 x 500 world map, the region under a point of the overview, the location dots with their filters and the discovered set, the location under a click, panel/map pixel conversions, the search.
+- =src/ui/windows/travel/lf-ui-travel-map-window.{h,c}=: the window over the user's art, built from the UI frame model like the other classic windows ([[file:../ui/windows.org][ui/windows.org]]).  It only shows the map's rules and calls =LfTravel= ([[file:fast-travel.org][fast-travel.org]]).
+
+* Region images and their places
+
+=lf_travel_map_get_region_map_names()= (=GetRegionMapNames=): region 0 has =FMAPAI00.IMG= and =FMAPBI00.IMG=, regions 1 and 16 four images =FMAP[A-D]Inn.IMG=, every other region =FMAP0Inn.IMG=.  =data/tables/travel-map.yaml= places each image: the map pixel of its top-left corner and the panel pixels per map pixel (DFU's =PopulateRegionOffsetDict= and =GetRegionMapScale=).  Two DFU corrections are folded into the table so dots, clicks and the crosshair agree:
+
+- Betony (19) is drawn four times larger; DFU's mouse code adds (60, 212) to its offset (80, 123) / 4, so its origin is (80, 242) at scale 4.
+- Cybiades (61) is also a 4x map; DFU only corrected the mouse (=440 + (x - 440) / 4=), which gives the origin (394, 324) at scale 4.  DFU still draws its dots at scale 1, which puts them off the art; librefall draws them where the mouse finds them.
+
+A region whose images are not all in the table cannot be opened (=lf_travel_map_get_map_count()= is 0): the sea regions and the unused ones.  The arrows (=lf_travel_map_next_map()=) toggle left/right between even and odd images and move two images up/down.
+
+* Dots
+
+=lf_travel_map_list_dots()= (=UpdateMapLocationDotsTexture=): every location of the region that
+
+- has a dot kind (=lf_travel_map_get_dot_kind()=, =GetPixelColorIndex=): 0-4 dungeons (labyrinth, keep, ruin, graveyard, coven), 5-7 homes (farm, wealthy, poor), 8-9 temples (temple, cult), 10-13 towns (tavern, city, hamlet, village); the player's ships have none;
+- passes the filters (=LF_TRAVEL_MAP_FILTER_DUNGEONS=, =_HOMES=, =_TEMPLES=, =_TOWNS= each hide their group);
+- is discovered (=lf_travel_is_discovered()=; =NULL= travel shows everything);
+- lies in a pixel of the region (=POLITIC.PAK=; without it any pixel) inside the 320 x 160 panel.
+
+The colours are =FMAP_PAL.COL= indices 237, 240, 243, 246, 0, 53, 51, 55, 96, 101, 39, 33, 35, 37 (table =dot-colors=), the crosshair and identify colour index 244.  Without the palette, DFU's documented RGB values are used.  On the real data the city-state of Daggerfall shows 1331 dots.
+
+=lf_travel_map_location_at()= is more forgiving than DFU's hover: the nearest dot within two panel pixels.
+
+* Search
+
+=lf_travel_map_find()= replaces DFU's fuzzy =DaggerfallDistance= matcher with a plain one: an exact name (any case, surrounding spaces ignored) wins alone; otherwise the names starting with the text, then the names containing it, then the names within an edit distance of two, each tier sorted by name.  Undiscovered locations are not found.
+
+* The window
+
+Root =TravelMapWindow= (fullscreen, black backdrop) with the 320 x 200 panel =TravelMapWindowPanel=.  DFU's rectangles, in native pixels:
+
+| Frame | Rect | Art / role |
+|-------+------+------------|
+| =TravelMapWindowOverview= | 0,0 320x200 | =TRAV0I00.IMG=; a click picks the region under it through =TRAV0I01.IMG= |
+| =TravelMapWindowRegion= | 0,12 320x160 | =FMAP*.IMG= (zoomed: the quarter of the image as a sub-rectangle); clicks select dots or switch region |
+| =TravelMapWindowBorder= | 0,12 320x160 | =MBRD00I0.IMG=, hidden while zoomed |
+| =TravelMapWindowDot<n>= | 1x1 (2x2 zoomed) | one per dot, coloured |
+| =TravelMapWindowCrossH= / =CrossV= | lines | the flashing crosshair: the player, or the found location |
+| =TravelMapWindowRegionLabel= | top, centred | region, or "region : location" |
+| =TravelMapWindowFind= / =At= | 3,175 / 3,186 45x11 | =TRAV0I03.IMG= halves |
+| =TravelMapWindowFilterDungeons= / =Temples= | 50,175 / 50,186 99x11 | =TRAV01I0.IMG= (shown) / =TRAV01I1.IMG= (hidden) |
+| =TravelMapWindowFilterHomes= / =Towns= | 149,175 / 149,186 80x11 | same |
+| =TravelMapWindowArrowH= / =ArrowV= | 231,176 / 254,176 22x20 | =TRAVCI05= / =TRAVDI05= (right/left), =TRAVAI05= / =TRAVBI05= (down/up) |
+| =TravelMapWindowExit= | 278,175 39x22 | back to the overview, then close |
+| =TravelMapWindowPrompt= | panel | the find prompt (typed name, OK, Cancel) |
+| =TravelMapWindowList= | panel | several matches or the L list (12 rows, Up, Down, Close) |
+| =TravelMapWindowPopup= | 49,28 223x97 | =TRAV0I04.IMG=: the toggles (cautious 50,51; reckless 50,61; foot/horse 163,51; ship 163,61; inns 50,83; camp 163,83, all 108x9), begin 222,98 and exit 222,112 (48x10), marks 4.75 px in DFU's toggle green, gold at 148,97, cost at 117,107, days at 129,117 |
+
+Behaviour:
+
+- Opening (=lf_ui_travel_map_window_open()=) applies =lf_travel_check_can_travel()=; a refusal goes to the HUD and the window stays shut.  The overview names the player's region; Enter opens it.
+- A click on a dot selects the location and opens the popup (DFU selects on hover and opens on click).  Right click zooms twice around the point (=ZoomMapTextures=) and back.
+- The popup re-plans on every toggle (=lf_travel_plan()=) and shows the player's gold, the cost and the days.  Begin checks the gold ("You do not have enough gold."), then counts the days down at 0.05 s each (=TickCountdown=) and calls =lf_travel_execute()=; success closes the map, a refusal shows under the popup.
+- Find (=TravelMapWindowFind= or F) asks for a name; one match is selected and marked with the crosshair (a click or the popup opens it), several are listed; L lists the region's shown locations by name.
+- Keys: Escape steps back (popup, prompt, list, region, window), B or Enter begin, E closes the popup, S / T / I toggle speed, transport and sleep.
+- The crosshair flashes four times (half a second each) when a region opens on the player or a location is found (=AnimateIdentify=).
+
+Differences from DFU: the player's region is named rather than flashed on the overview; the find prompt and the list are librefall panels (DFU uses its message boxes with TEXT.RSC texts, which librefall does not copy); no confirmation box after a find (the popup is the confirmation); the dots have no outline.
+
+* Until the contract wires it
+
+The window is the =LfUiWindowKind= =travel-map=: =lf_ui_windows_install()= builds it, its view state lives in the windows' state, the =travel-map= action (V) toggles it and the game holds the simulation while it is open (applied by the M6 contract).
+
+* Tests
+
+=tests/test-travel-map.c= (hermetic): the image names and places, the arrows, panel/pixel conversions including a 4x map, the picker, dot kinds and filters, the dots and clicks on the synthetic MAPS.BSA, the search tiers, and the window over the synthetic session: open, a region, a filter, a click on the dot, the popup's labels and toggles, the countdown and the trip, find through the keyboard, Escape, the refusal indoors.  =tests/arena2/test-arena2-travel.c=: all art decodes, the picker names at least 40 regions, Daggerfall's dots.

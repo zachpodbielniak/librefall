@@ -1,0 +1,169 @@
+/*
+ * lf-weather-view.h - rain, snow, fog and lightning on screen
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M8 lane travel (U8.4).  The presentation of #LfWeather through
+ * libregnum's weather module (LrgWeatherManager, LrgRain, LrgSnow,
+ * LrgFog, LrgLightning), as Daggerfall Unity's PlayerWeather shows its
+ * rain and snow particles.  See docs/world/weather.org.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_WEATHER_VIEW_H
+#define LF_WEATHER_VIEW_H
+
+#include <glib-object.h>
+
+#include "lf-types.h"
+#include "lf-enums.h"
+#include "world/lf-weather.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LF_WEATHER_VIEW_TRANSITION:
+ *
+ * Seconds a change of weather fades over outside.
+ */
+#define LF_WEATHER_VIEW_TRANSITION (3.0f)
+
+/**
+ * LF_WEATHER_VIEW_MAX_PARTICLES:
+ *
+ * Screen particles of the heaviest rain or snow.
+ */
+#define LF_WEATHER_VIEW_MAX_PARTICLES (600)
+
+#define LF_TYPE_WEATHER_VIEW (lf_weather_view_get_type())
+
+G_DECLARE_FINAL_TYPE(LfWeatherView, lf_weather_view, LF, WEATHER_VIEW, GObject)
+
+/**
+ * LfWeatherView:
+ *
+ * Owns an LrgWeatherManager with four registered weathers: "rain"
+ * (LrgRain), "storm" (heavier LrgRain and LrgLightning), "snow"
+ * (LrgSnow) and "fog" (LrgFog).  lf_weather_view_sync() follows the
+ * simulation's #LfWeather (no precipitation inside, as PlayerWeather
+ * switches its particles off indoors; changes fade over
+ * %LF_WEATHER_VIEW_TRANSITION), lf_weather_view_update() steps the
+ * manager (intensities, lightning) and the screen particles, and
+ * lf_weather_view_draw() draws them after the world and before the UI.
+ * Everything but the drawing runs without a GPU.  The libregnum
+ * effects keep the state (intensity, colours, counts, wind, flashes);
+ * the streaks, flakes, veil and flash are drawn here with graylib
+ * until libregnum's effects render themselves (their render functions
+ * are stubs as of this lane).
+ */
+
+/**
+ * lf_weather_view_new:
+ *
+ * Returns: (transfer full): a weather view showing clear skies
+ */
+LfWeatherView *
+lf_weather_view_new(void);
+
+/**
+ * lf_weather_view_sync:
+ * @self: an #LfWeatherView
+ * @weather: (nullable): the simulation's weather, %NULL for clear
+ * @space: the active space
+ *
+ * Selects the registered weather for the active weather type: rain,
+ * storm (thunder), snow, fog, or none (sunny, cloudy, overcast, and
+ * every space but the exterior).  Entering or leaving a building
+ * switches at once, a change outside fades.
+ */
+void
+lf_weather_view_sync(
+	LfWeatherView *self,
+	LfWeather     *weather,
+	LfSpace        space
+);
+
+/**
+ * lf_weather_view_update:
+ * @self: an #LfWeatherView
+ * @delta: real seconds
+ *
+ * Steps the weather manager and the screen particles.
+ */
+void
+lf_weather_view_update(
+	LfWeatherView *self,
+	gfloat         delta
+);
+
+/**
+ * lf_weather_view_draw:
+ * @self: an #LfWeatherView
+ * @screen_width: the screen in pixels
+ * @screen_height: the screen in pixels
+ *
+ * Presentation only: rain streaks, snow flakes, the fog veil and the
+ * lightning flash over the 3D world.
+ */
+void
+lf_weather_view_draw(
+	LfWeatherView *self,
+	gint           screen_width,
+	gint           screen_height
+);
+
+/**
+ * lf_weather_view_get_active:
+ * @self: an #LfWeatherView
+ *
+ * Returns: (nullable): the registered weather shown ("rain", "storm",
+ *   "snow", "fog"), %NULL for clear
+ */
+const gchar *
+lf_weather_view_get_active(LfWeatherView *self);
+
+/**
+ * lf_weather_view_get_intensity:
+ * @self: an #LfWeatherView
+ *
+ * Returns: the current intensity of the shown weather (0 .. 1, rising
+ *   during a transition), 0 when clear
+ */
+gfloat
+lf_weather_view_get_intensity(LfWeatherView *self);
+
+/**
+ * lf_weather_view_get_particle_count:
+ * @self: an #LfWeatherView
+ *
+ * Returns: rain drops or snow flakes drawn this frame
+ */
+guint
+lf_weather_view_get_particle_count(LfWeatherView *self);
+
+/**
+ * lf_weather_view_is_flashing:
+ * @self: an #LfWeatherView
+ *
+ * Returns: %TRUE while a lightning flash lights the screen
+ */
+gboolean
+lf_weather_view_is_flashing(LfWeatherView *self);
+
+/**
+ * lf_weather_view_get_manager:
+ * @self: an #LfWeatherView
+ *
+ * Returns: (transfer none): the libregnum LrgWeatherManager (mods may
+ *   register further weathers)
+ */
+GObject *
+lf_weather_view_get_manager(LfWeatherView *self);
+
+G_END_DECLS
+
+#endif /* LF_WEATHER_VIEW_H */

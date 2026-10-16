@@ -1,0 +1,70 @@
+#+title: The quest world interface
+#+description: LfQuestWorld, the game services the quest machine uses, their defaults, and what LfQuestSessionWorld implements on today's session
+#+authors: Zach Podbielniak
+#+categories: librefall quests world
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The machine never touches the game directly.  =LfQuestWorld= is a GInterface whose members are all optional: the =lf_quest_world_*()= wrappers call the implementation's member when present and otherwise return a neutral default, so a world implements what its milestone supports and quests degrade instead of failing (a place that cannot be bound is never "here", a spawn that cannot happen is retried, an effect without a subsystem is a no-op).
+
+Two implementations exist:
+- =LfQuestSessionWorld= (=src/quest/lf-quest-session-world.c=) on an =LfSession=;
+- =LfTqmWorld= (=tests/fixtures/lf-test-quest.c=), a scripted fake that logs every request for the hermetic tests.
+
+* Members
+
+| Member                      | Default        | Used by                                                          |
+|-----------------------------+----------------+------------------------------------------------------------------|
+| =get_time=                  | 0              | clocks, daily from, give pc hours, spawn and sound intervals, log times, tombstones |
+| =get_player_level=          | 1              | level completed, default gold                                    |
+| =get_player_skill= / =_attribute= | 0        | when skill / attribute                                           |
+| =get_player_gold= / =set_=  | 0 / no-op      | clicked ... gold, pay money, gold items                          |
+| =get_reputation= / =change_reputation= | 0 / no-op | repute conditions and changes, guild quest endings (+5 / -2) |
+| =change_legal_reputation=   | no-op          | legal repute                                                     |
+| =get_environment=           | -1             | season, weather, climate                                         |
+| =is_player_in_town=         | TRUE           | give pc (notify, silently) waits for it                          |
+| =bind_resource=             | unbound        | every resource at quest start (=LfQuestBinding=)                  |
+| =quest_ended=               | no-op          | tombstoning: forget placed resources                             |
+| =is_player_at= / =_at_type= | FALSE          | pc at, dropped ... at                                            |
+| =get_travel_minutes=        | -1 (a day)     | travel clocks                                                    |
+| =place_resource=            | no-op          | place item / foe / npc, create npc                               |
+| =resource_changed=          | no-op          | hide, restore, destroy, mute, questor, restrain, permanent flags |
+| =player_has_item=           | FALSE          | toting, have item                                                |
+| =give_item= / =take_item=   | no-op          | give pc, get item, give item, take                               |
+| =spawn_foe=                 | 0 (retry)      | create foe, send                                                 |
+| =foe_command=               | no-op          | restrain, unrestrain, remove, kill, cast on, infighting, team    |
+| =show_message=              | no-op          | say, saying N, quest complete, notes, rumours, HUD lines         |
+| =show_prompt=               | no-op          | prompt, promptmulti (answer with =lf_quest_machine_answer_prompt()=) |
+| =talk=                      | no-op          | add dialog, dialog link, rumours, questors                       |
+| =escort_face=               | no-op          | add / drop face                                                  |
+| =reveal= / =teleport=       | no-op / FALSE  | reveal, teleport pc, transfer pc                                 |
+| =play_media=                | no-op          | play sound, play video, play song                                |
+| =player_effect=             | no-op          | diseases, cures, training, crime, guards, enemies, world updates |
+| =expand_macro=              | keep           | =%= context macros                                               |
+
+=LfQuestBinding= carries what =bind_resource= decided: display names for the four name macros (=name=, =location_name=, =place_name=, =region_name=), =details= and =faction_name=, a site (=site_kind= building/dungeon/exterior, region, location, building, map pixel), a person's faction and gender, a gold amount.  The machine fills defaults (names = the symbol) first and computes gold when the world leaves it unset.
+
+* LfQuestSessionWorld
+
+Implemented on today's master:
+
+| Service                        | How                                                                        |
+|--------------------------------+----------------------------------------------------------------------------|
+| time                           | =lf_world_time_to_seconds()= of the session clock                          |
+| level, skills, attributes, gold| the =LfPlayer= (=lf_entity_get_level/skill/attribute/gold=)                 |
+| season                         | =lf_world_time_get_season()= mapped to fall, summer, spring, winter        |
+| in town                        | anywhere but a dungeon                                                     |
+| item names, foe names          | =bind_resource=: an item made from the FALL.EXE template for its group and subgroup; the enemy catalog's name |
+| quest items                    | real =LfItem=s in the player's inventory, keyed by run and resource; gold to the purse |
+| foes                           | =lf_entity_manager_spawn_enemy()= around the player; =entity-died= and =damage= hooks report kills and injuries back to the machine (=lf_quest_session_world_attach()=); kill and remove act on the spawned enemies |
+| spell casts                    | the M5 =spell-cast= hook (player caster: the standard spell id) and =effect-started= (player caster: the effect key) as =lf_quest_machine_spell_cast()= |
+| placed foes                    | spawned by =lf_quest_session_world_update()= when the player is at the bound site |
+| player at a site               | the space kind and map pixel match the binding                             |
+| HUD lines                      | =lf_session_post_message()=                                                |
+| %pcn, %pcf                     | the player's name                                                          |
+| reputation, legal reputation   | an interim per-world table until factions exist (M6); not saved            |
+
+Not faked, waiting for their milestone: binding places to sites (towns and dungeon selection, M6/M8) and persons to NPCs (M6), so =pc at=, placed resources and NPC conditions stay inert in a real game until then.  Message boxes and prompts are the =show-message= and =show-prompt= signals for the presentation; everything else (talk, faces, map reveals, teleports, media, player effects, foe AI commands, items for foes and NPCs, resource flags) is the =request= signal, so scripts and later subsystems can observe it.  The session owns and steps the machine, saves it and bridges its signals to hooks (applied by the M6 contract, [[file:../design/lane-requests/quest.org][the lane request]]); M6 U6.7 binds places and persons in towns and replaces the interim reputation ([[file:../design/m6-contract.org][design/m6-contract.org]]).

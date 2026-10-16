@@ -13,8 +13,8 @@
  * The flow, once per LF_MUSIC_CHECK_INTERVAL of simulated time:
  *
  *   1. the context: where the player is (lf_music_get_environment(),
- *      SongManager.UpdatePlayerMusicEnvironment), the weather (always
- *      sunny until the weather system exists), day or night, the game
+ *      SongManager.UpdatePlayerMusicEnvironment), the weather (the
+ *      session's #LfWeather, M8 travel lane), day or night, the game
  *      day and the location;
  *   2. the playlist for it (lf_music_select_playlist(),
  *      SongManager.AssignPlaylist), or none while audio.music-enabled is
@@ -788,11 +788,15 @@ lf_music_update(
 	game_day = clock != NULL ? (gint64)(lf_world_time_to_classic(clock) / 1440u) : 0;
 	location_key = world != NULL ? current_location_key(world) : g_strdup("");
 
-	/* 2. the playlist (weather: sunny until the weather system exists) */
+	/* 2. the playlist (the weather since the M6 contract applied the M8
+	 * travel lane; sunny without one) */
 	if (!enabled || world == NULL || lf_world_get_space(world) == LF_SPACE_NONE)
 		playlist = LF_MUSIC_PLAYLIST_NONE;
 	else
-		playlist = lf_music_select_playlist(self->environment, LF_MUSIC_WEATHER_SUNNY,
+		playlist = lf_music_select_playlist(self->environment,
+		                                    lf_session_get_weather(session) != NULL
+		                                    ? lf_weather_get_music_weather(lf_session_get_weather(session))
+		                                    : LF_MUSIC_WEATHER_SUNNY,
 		                                    night, TRUE);
 
 	/* 3. a new song for a new list, a new day or a new location */

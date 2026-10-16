@@ -11,7 +11,8 @@
  *
  * and is listed once in LF_DUMP_COMMANDS below with its usage line.
  * The Makefile links every tools/lf-dump-*.c into lf-dump, so a new
- * subcommand (qbn in M7, cfg/monster in M3, ...) is one file plus one
+ * subcommand (qbn in M7, cfg/monster in M3, quest and buildings in M6,
+ * ...) is one file plus one
  * line here.  tools/lf-dump-png.c is the exception: shared helpers
  * declared at the end of this header, not a subcommand.
  */
@@ -40,6 +41,9 @@ typedef struct {
 	const gchar *palette;  /* -p: palette file, NULL for ART_PAL.COL */
 	gboolean     stats;    /* --stats: summarize a directory (qbn) */
 	gboolean     text;     /* --text: also print message text (qbn) */
+	const gchar *source;   /* --source: quest source mode (quest), NULL qbn */
+	const gchar *dfu_path; /* --dfu-path: Daggerfall Unity install (quest) */
+	const gchar *location; /* --location: a town's name (buildings) */
 } LfDumpOptions;
 
 /*
@@ -67,7 +71,9 @@ typedef struct {
 	X(vid, "list a VID cinematic's frames; --out exports frames as PNG and the audio as WAV") \
 	X(flc, "list an FLC animation; --out exports its frames as PNG") \
 	X(midi, "list MIDI.BSA (or one .HMI) songs; --record N details one, --out writes .mid files") \
-	X(effects, "list the registered magic effects and map SPELLS.STD (FILE, or an ARENA2 directory) to them; --stats only counts")
+	X(effects, "list the registered magic effects and map SPELLS.STD (FILE, or an ARENA2 directory) to them; --stats only counts") \
+	X(quest, "print a quest's IR and warnings: FILE is a .QBN (ARENA2 beside it) or a quest NAME (ARENA2 from $LIBREFALL_ARENA2); --source qbn|dfu|qbn+dfu-override, --dfu-path PATH") \
+	X(buildings, "list a town's buildings (names, types, quality, owners, hours): FILE is an ARENA2 directory, --location NAME the town (M6)")
 
 #define LF_DUMP_DECLARE_COMMAND(name, usage) \
 	gint lf_dump_cmd_##name(const LfDumpOptions *opts, const gchar *path);

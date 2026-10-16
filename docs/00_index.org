@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall index
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T20:00:00-04:00
-#+version: 0.3.0
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.4.0
 
 * Overview
 
@@ -12,7 +12,7 @@
 - [[file:building.org][building.org]]: Fedora packages, make targets, build options
 - [[file:roadmap.org][roadmap.org]]: milestone and phase plan, DFO-inspired feature backlog
 - [[file:licenses.org][licenses.org]]: licensing of librefall and of the code it ports
-- [[file:design/00_index.org][design/]]: milestone contracts and design notes (M2: [[file:design/m2-contract.org][m2-contract.org]], M3: [[file:design/m3-contract.org][m3-contract.org]], M4: [[file:design/m4-contract.org][m4-contract.org]], M5: [[file:design/m5-contract.org][m5-contract.org]])
+- [[file:design/00_index.org][design/]]: milestone contracts and design notes (M2: [[file:design/m2-contract.org][m2-contract.org]], M3: [[file:design/m3-contract.org][m3-contract.org]], M4: [[file:design/m4-contract.org][m4-contract.org]], M5: [[file:design/m5-contract.org][m5-contract.org]], M6: [[file:design/m6-contract.org][m6-contract.org]]; lane requests: [[file:design/lane-requests/00_index.org][lane-requests/]])
 
 * Subsystems
 
@@ -22,14 +22,21 @@
 - [[file:assets/00_index.org][assets/]]: virtual filesystem, texture overrides, model batching
 - [[file:mods/00_index.org][mods/]]: mod packaging and scripting backends
 - [[file:formats/00_index.org][formats/]]: Daggerfall file formats (one page per reader)
-- [[file:world/00_index.org][world/]]: coordinates, terrain, locations, dungeons, lighting
+- [[file:world/00_index.org][world/]]: coordinates, terrain, locations, dungeons, lighting, weather
+- [[file:travel/00_index.org][travel/]]: the travel map, fast travel and random encounters
+- [[file:automap/00_index.org][automap/]]: the dungeon and interior automap and the town map
+- [[file:quests/00_index.org][quests/]]: the quest engine (IR, the QBN/QRC and Daggerfall Unity front ends, the machine, the session world), offers, the journal
+- [[file:society/00_index.org][society/]]: factions and reputation, guilds, temples and orders, the building directory (M6)
+- [[file:talk/00_index.org][talk/]]: conversations, text macros, rumours (M6)
+- [[file:economy/00_index.org][economy/]]: shops, repairs, banks, taverns, training (M6)
+- [[file:crime/00_index.org][crime/]]: crimes, guards, the court, legal reputation (M6)
 - [[file:game/00_index.org][game/]]: the game window, input actions, the camera rig and the front end (intro, title, options)
 - [[file:physics/00_index.org][physics/]]: collision of the active space and the player motor
 - [[file:session/00_index.org][session/]]: the simulation root (=LfSession=), the new game and the headless loop
 - [[file:interact/00_index.org][interact/]]: activation ray, RDB action chains, action and static doors
-- [[file:ui/00_index.org][ui/]]: the UI frame model, the classic skin, the classic HUD, the windows (inventory, loot, pause, save/load, death, character sheet, rest, options) and character creation
+- [[file:ui/00_index.org][ui/]]: the UI frame model, the classic skin, the classic HUD, the windows (inventory, loot, pause, save/load, death, character sheet, rest, options, magic, the M6 town windows), character creation, UI addons and the UI event catalogue
 - [[file:rules/00_index.org][rules/]]: seeded random streams, provenance-tagged numeric tables, the =FormulaHelper= port
-- [[file:entity/00_index.org][entity/]]: entities, the player, races, progression and rest, enemies, directional billboards, enemy AI and the entity manager
+- [[file:entity/00_index.org][entity/]]: entities, the player, races, progression and rest, enemies, directional billboards, enemy AI, the entity manager, NPCs and townsfolk (M6)
 - [[file:items/00_index.org][items/]]: item templates, items, inventories, equipment, loot tables, containers and the loot system
 - [[file:combat/00_index.org][combat/]]: melee, the first-person weapon view, camera recoil and death
 - [[file:magic/00_index.org][magic/]]: the effect framework (effects, bundles, the effect manager and registry, costs and saving throws, spellbooks, the magic round clock, starting spells)

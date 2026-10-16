@@ -1,0 +1,21 @@
+#+title: Quests
+#+description: Index of the quest engine documentation: IR, front ends, machine, opcodes, world interface
+#+authors: Zach Podbielniak
+#+categories: librefall quests index
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Pages
+
+- [[file:architecture.org][architecture.org]]: the quest engine at a glance: data flow, files, status, tests
+- [[file:ir.org][ir.org]]: the quest IR (=LfQuest=): resources, tasks, actions, messages
+- [[file:front-ends.org][front-ends.org]]: the classic QBN/QRC front end, the Daggerfall Unity text front end, the quest library and the differential test
+- [[file:vm.org][vm.org]]: the quest machine (=LfQuestMachine=): ticks, task semantics, clocks, messages and macros, journal, persistence
+- [[file:opcodes.org][opcodes.org]]: every IR opcode with its classic opcodes, Daggerfall Unity class, parameters and handler status
+- [[file:world.org][world.org]]: =LfQuestWorld=, the services the machine asks the game for, and what =LfQuestSessionWorld= implements today
+
+- [[file:offers.org][offers.org]]: =LfQuestLists=, guild and questor offers, quest persons and places in towns (M6, U6.7)
+- [[file:windows.org][windows.org]]: the quest journal, offers and the message box (M6, U6.7)
+
+Related: [[file:../formats/qbn.org][formats/qbn.org]] and [[file:../formats/qrc.org][formats/qrc.org]] (the classic readers), [[file:../design/lane-requests/quest.org][design/lane-requests/quest.org]] (the lane's wiring, applied by the M6 contract: [[file:../design/m6-contract.org][design/m6-contract.org]]).

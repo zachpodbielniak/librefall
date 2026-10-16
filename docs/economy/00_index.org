@@ -1,0 +1,14 @@
+#+title: Economy
+#+description: Shops, repairs and identification, banks, letters of credit, loans, houses and ships, taverns, training (M6)
+#+authors: Zach Podbielniak
+#+categories: librefall economy m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+The M6 contract created this index; the interfaces are in [[file:../design/m6-contract.org][design/m6-contract.org]] and the public headers.  The units write the pages below as they implement them (a link to a page that does not exist yet marks work in flight).
+
+- [[file:trade.org][trade.org]]: the trade formulas (U6.5)
+- [[file:shops.org][shops.org]]: =LfShop=: stock, buying, selling, repairs (U6.5)
+- [[file:banks.org][banks.org]]: =LfBank=: accounts, loans, houses, ships (U6.5)
+- [[file:windows.org][windows.org]]: the merchant, trade, bank and tavern windows (U6.5)

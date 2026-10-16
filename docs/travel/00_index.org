@@ -1,0 +1,15 @@
+#+title: Travel
+#+description: The travel map, fast travel and random encounters
+#+authors: Zach Podbielniak
+#+categories: librefall travel
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+M8 (lane travel, units U8.1 and U8.2).  The weather (U8.4) lives under [[file:../world/weather.org][world/weather.org]].
+
+- [[file:fast-travel.org][fast-travel.org]]: =LfTravelTimeCalculator= (travel time and cost), =LfTravel= (plan, pay, pass the time, arrive beside the location), the =travel-request= hook, discovered locations, saves
+- [[file:travel-map.org][travel-map.org]]: =LfTravelMap= (region images, dots, filters, search) and the classic travel map window with its travel popup
+- [[file:encounters.org][encounters.org]]: =LfEncounters= (the encounter tables, wandering monsters, rest interruptions, the travel ambush)
+
+The lane's requests to the next contract (hooks, configuration, bindings, session wiring, script modules) are in [[file:../design/lane-requests/travel.org][design/lane-requests/travel.org]].

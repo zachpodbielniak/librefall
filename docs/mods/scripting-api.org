@@ -344,6 +344,59 @@ The windowed front end ([[file:../game/front-end.org][game/front-end.org]]): the
 | =title()= | none | =true= | ends the intro or cancels creation; raises once the game runs |
 | =skip_video()= | none | =true= when the intro was playing | ends the intro, the title follows |
 
+** lf.ui addon functions (=src/scripting/lf-script-api-ui-addons.c=, M10 lane)
+
+The UI addon functions (frames, templates, scripts, bindings, saved variables, game queries) join the =ui= area: every name is =lf.ui.<member>= and the flat =lf_ui_<member>=.  The full table is in [[file:../ui/addons.org][ui/addons.org]] (=* lf.ui=); the windowed game creates the addon host at start-up (applied by the M6 contract).
+
+** lf.travel (=src/scripting/lf-script-api-travel.c=, M8 travel lane)
+
+Fast travel and random encounters of the session (registered by the M6 contract): =x()=, =y()= (the player's map pixel), =can_travel()=, =time(x, y [, cautious, inn, ship])=, =days(...)=, =cost(...)=, =go(x, y [, ...])= (true when ambushed), =go_to(name [, region])=, =discover(x, y)=, =discovered()=, =reveal(on)=, =ambushes(on)=, =owns_ship(on)=, =encounters(on)=, =spawn_encounter([table])= (load id), =encounter_count()=.  See [[file:../travel/fast-travel.org][travel/fast-travel.org]].
+
+** lf.weather (=src/scripting/lf-script-api-weather.c=, M8 travel lane)
+
+The session's weather: =current()=, =set(nick)=, =slot(climate)=, =set_slot(climate, nick)=, =climate()=, =raining()=, =storming()=, =snowing()=, =overcast()=, =sky_index()=, =fog_density()=, =sunlight()=.  See [[file:../world/weather.org][world/weather.org]].
+
+** lf.automap (=src/scripting/lf-script-api-automap.c=, M8 automap lane, written by the M6 contract)
+
+| Function | Returns |
+|----------+---------|
+| =space()= | the current space's key, nil outside |
+| =segments()=, =revealed()= | segment count, revealed count of the current space |
+| =reveal_all()=, =hide_all()= | =true= |
+| =entrance()= | ="x,y,z,discovered"= (engine space, 1 or 0), nil without one |
+| =notes()= | ="id:x,y,z:text"= per note, separated by =;= |
+| =add_note(text [, x, y, z])= | the note's id (at the player without a position), 0 outside |
+| =edit_note(id, text)=, =remove_note(id)= | boolean |
+| =open()=, =close()=, =is_open()= | windowed only (an error headless): the =automap= action and the map windows |
+| =click(button)= | windowed only: a button of the open map window (="Grid"=, ="Exit"=, ...) |
+
+** lf.quest (=src/scripting/lf-script-api-quest.c=, M7 quest lane, written by the M6 contract; U6.7 extends it)
+
+| Function | Returns |
+|----------+---------|
+| =start(name)= | the run's uid (=lf_quest_machine_start_quest_by_name()=; an unknown quest raises) |
+| =list()= | ="uid:name:status"= per run, comma separated, oldest first |
+| =status(uid)= | =LfQuestStatus= nick (=none=, =scheduled=, =active=, =complete=, =tombstoned=) |
+| =success(uid)= | boolean |
+| =task(uid, name)=, =set_task(uid, name, on)= | boolean, =true= |
+| =global(i)=, =set_global(i, on)= | the 64 global quest variables |
+| =click(uid, symbol)=, =kill(uid, symbol)= | clicks a resource / reports a foe killed; =false= for an unknown symbol |
+| =answer(prompt, button)= | =lf_quest_machine_answer_prompt()= |
+| =log()= | the journal: ="uid:quest:step"= per step, comma separated |
+| =stop(uid)= | ends a run now (=end= is a Lua keyword) |
+
+** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
+
+Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]); each unit owns its module and adds functions.  Until a unit lands, its C functions answer empty values or raise =LF_ERROR_NOT_IMPLEMENTED=.
+
+| Module | Functions (unit) |
+|--------+------------------|
+| =lf.npc= | =count()=, =id(index)= (load id), =name(load_id)=, =service(load_id)= (=LfNpcService= nick), =click(load_id)= (U6.3) |
+| =lf.talk= | =start(load_id)=, =topics(category)= (captions separated by =\|=), =ask(category, index [, tone])= (the answer), =stop()=, =expand(text)= (macros) (U6.4) |
+| =lf.society= | =faction(name)=, =faction_name(id)=, =reputation(id)=, =change_reputation(id, delta [, propagate])=, =is_member(id)=, =rank(id)=, =join(id)=, =building(name)=, =building_name(key)= (U6.2) |
+| =lf.economy= | =balance([region])=, =deposit(amount [, region])=, =withdraw(amount [, region])=, =rent_room(key, days)=, =training_price(skill)=, =train(skill [, faction])= (U6.5) |
+| =lf.crime= | =commit(crime [, witnessed])=, =current()=, =legal_reputation([region])=, =arrest()= (U6.6) |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

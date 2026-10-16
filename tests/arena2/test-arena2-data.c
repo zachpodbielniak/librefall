@@ -1390,7 +1390,10 @@ test_session_new_game(void)
 	g_assert_true(lf_world_get_arrival(lf_session_get_world(session), &arrival));
 	lf_session_get_player_position(session, feet);
 	g_assert_cmpmem(feet, sizeof(feet), arrival.position, sizeof(arrival.position));
-	g_assert_cmpstr(lf_session_get_pending_quests(session)[0], ==, "_TUTOR__");
+	/* the queued quests run on the user's QBN/QRC (M6 contract) */
+	g_assert_null(lf_session_get_pending_quests(session)[0]);
+	g_assert_cmpuint(lf_quest_machine_find_quest(lf_session_get_quest_machine(session), "_TUTOR__"), >, 0);
+	g_assert_cmpuint(lf_quest_machine_find_quest(lf_session_get_quest_machine(session), "_BRISIEN"), >, 0);
 
 	/* a second of headless play stays in the dungeon */
 	g_assert_true(lf_session_run_headless(session, 60, &error));

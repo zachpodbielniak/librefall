@@ -56,6 +56,10 @@ controls:
   weapon-sensitivity: 1
   # Camera shake when the player is hit: off, low, medium, high or very-high [off, low, medium, high, very-high]
   camera-recoil: high
+  # Shops and guilds repair items at once instead of keeping them for days (Daggerfall Unity InstantRepairs; M6)
+  instant-repairs: false
+  # Shops and guilds also repair magic items, which classic Daggerfall refuses (Daggerfall Unity AllowMagicRepairs; M6)
+  allow-magic-repairs: false
 
 world:
   # Location to start at (e.g. "Daggerfall", "Privateer's Hold")
@@ -66,6 +70,10 @@ world:
   view-distance: 2
   # Game seconds that pass per real second [0 .. 1000]
   time-scale: 12
+  # Wandering monsters appear outside at night and in dungeons over time (Daggerfall's intermittent spawns; LfEncounters)
+  random-encounters: true
+  # The regional weather changes with the climate and the day (false keeps it sunny, for reproducible screenshots)
+  weather: true
 
 start:
   # New game start world map pixel X (109,158 is Privateer's Hold) [0 .. 999]
@@ -84,8 +92,20 @@ start:
   skip-intro: false
   # Skip the character creation windows with a random character (race, class, biography, name and face rolled)
   skip-chargen: false
-  # Start the tutorial quest with a new game (quests arrive in M7)
+  # Start the tutorial quest (_TUTOR__) with a new game
   tutorial: true
+
+travel:
+  # Fast travel may be interrupted by an ambush on the way (librefall's rule; classic and Daggerfall Unity never interrupt a trip)
+  random-encounters: false
+  # A player without a ship may pay for passage between port towns
+  ship-passage: true
+
+map:
+  # Dungeons and interiors whose automap discovery is remembered (Daggerfall Unity AutomapNumberOfDungeons) [1 .. 1000]
+  dungeon-memory: 50
+  # The town map colours ships and special buildings before they are discovered
+  show-all-buildings: false
 
 audio:
   # Master volume [0 .. 1]
@@ -110,6 +130,20 @@ ui:
   scale: 0
   # Draw a crosshair in the middle of the view
   crosshair: true
+  # Quest texts show the days left on a quest clock instead of the days it was set to (Daggerfall Unity ShowQuestJournalClocksAsCountdown)
+  quest-clocks-as-countdown: false
+  # Load UI addons (mods with a ui: section; never with --no-mods)
+  addons-enabled: true
+  # UI addon ids that are never loaded (the player's own switches live in $XDG_CONFIG_HOME/librefall/addons/addons.yaml)
+  addons-disabled: []
+  # The talk window keeps the whole conversation and shows the player's questions in it (Daggerfall Unity EnableModernConversationStyleInTalkWindow)
+  modern-talk-style: false
+  # How entering a shop tells its quality: popup (classic), hud or none (Daggerfall Unity ShopQualityPresentation) [popup, hud, none]
+  shop-quality: popup
+  # Seconds the shop quality line shows with ui.shop-quality=hud (Daggerfall Unity ShopQualityHUDDelay) [1 .. 10]
+  shop-quality-hud-delay: 4
+  # Ask before resting in town streets, where it is vagrancy (Daggerfall Unity IllegalRestWarning)
+  illegal-rest-warning: true
 
 enhancements:
   # Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting)
@@ -128,10 +162,24 @@ enhancements:
   loiter-limit-hours: 3
   # Spell missiles, impacts and the casting hand give light (Daggerfall Unity's EnableSpellLighting)
   spell-lighting: true
+  # Guild quest givers list the quests the player qualifies for instead of offering one at random (Daggerfall Unity GuildQuestListBox)
+  guild-quest-list-box: false
 
 magic:
   # SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the DAGGER directory above it; not found: a message and no standard spells)
   spells-path: null
+
+quests:
+  # Where quests come from: qbn (the QBN/QRC files of ARENA2), dfu (Daggerfall Unity quest text from quests.dfu-path) or qbn+dfu-override (QBN, but a quest that also exists as text uses the text)
+  source: "qbn"
+  # A Daggerfall Unity install, its StreamingAssets or its Quests directory (Tables beside it); an explicitly set path without them is an error
+  dfu-path: null
+  # Quest names that are never started (e.g. _BRISIEN)
+  disabled: []
+  # Quest items may be dropped like other items (Daggerfall Unity CanDropQuestItems)
+  can-drop-items: false
+  # Chance in percent that "any news?" answers with a rumour of a running quest rather than a general one (Daggerfall Unity QuestRumorWeight) [1 .. 100]
+  rumor-weight: 50
 
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
@@ -160,8 +208,10 @@ debug:
   noclip: false
   # The player's spells cost no spell points and are never refused for lack of them
   unlimited-magicka: false
-  # The spellmaker, potion maker and item maker open anywhere (until M6 places them in the mages guild they open only with this option)
+  # The spellmaker, potion maker and item maker open anywhere, not only through the Mages Guild's services (M6)
   spellmaker-anywhere: false
+  # The automap reveals every dungeon and interior whole on arrival
+  reveal-automap: false
 
 # Input bindings: action: key or [keys]
 input:
@@ -183,6 +233,7 @@ input:
   move-forward: ["W", "Up"]
   pause: ["Escape"]
   potion-maker: ["F10"]
+  quest-journal: ["L"]
   quickload: ["F12"]
   quicksave: ["F9"]
   ready-weapon: ["Z"]
