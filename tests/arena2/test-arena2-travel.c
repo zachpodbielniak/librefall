@@ -301,15 +301,17 @@ main(
 	g_autoptr(LfInstallLocator) locator = NULL;
 	g_autoptr(LfInstall) install = NULL;
 
-	/* the user's data directories stay untouched (saves, autosaves) */
-	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
-
 	locator = lf_install_locator_new();
 	install = lf_install_locator_resolve(locator, NULL);
 	if (install != NULL)
 		arena2 = g_strdup(lf_install_get_arena2_path(install));
 	else
 		g_printerr("# no Daggerfall data found; every test is skipped\n");
+
+	/* the install is found first (the user's HOME); then every test runs
+	 * with isolated directories, so saves and autosaves never reach the
+	 * user's own */
+	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	g_test_add_func("/arena2/travel/map-art", test_travel_map_art);
 	g_test_add_func("/arena2/travel/sky-colors", test_sky_colors);

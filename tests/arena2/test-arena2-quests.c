@@ -894,9 +894,6 @@ main(
 	g_autofree gchar *fallback = NULL;
 	const gchar *env;
 
-	/* the user's data directories stay untouched (saves, autosaves) */
-	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
-
 	locator = lf_install_locator_new();
 	install = lf_install_locator_resolve(locator, NULL);
 	if (install != NULL)
@@ -921,6 +918,11 @@ main(
 			g_clear_pointer(&dfu_quests, g_free);
 		}
 	}
+
+	/* the install is found first (the user's HOME); then every test runs
+	 * with isolated directories, so saves and autosaves never reach the
+	 * user's own */
+	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	g_test_add_func("/arena2/quests/qbn-ir", test_qbn_ir);
 	g_test_add_func("/arena2/quests/dfu-ir", test_dfu_ir);
