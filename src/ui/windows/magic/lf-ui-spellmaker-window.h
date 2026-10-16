@@ -50,6 +50,7 @@ G_BEGIN_DECLS
  * to the player's spellbook.  Opening it is allowed with `debug.spellmaker-
  * anywhere` until M6 gates it to the mages guild.  The hidden frame tree
  * %LF_UI_SPELLMAKER_WINDOW_NAME.  lf_ui_windows_install() calls it.
+ * Frame names and behaviour: docs/ui/magic-windows.org.
  *
  * Returns: (transfer none) (nullable): the root frame, or %NULL with
  *   %LF_ERROR_FAILED when it exists

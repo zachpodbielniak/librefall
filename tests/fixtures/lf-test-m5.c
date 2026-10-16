@@ -166,4 +166,46 @@ lf_tm5_add_m5_data(const gchar *arena2)
 
 /* --- U5.4 (windows) block --- */
 
+/* an IMG with a 12-byte header and a ramp of palette indices 1 .. 255
+ * (index 0 is transparent in the UI) */
+static GBytes *
+window_img(
+	gint w,
+	gint h
+){
+	GByteArray *b;
+	gint i;
+
+	b = g_byte_array_new();
+	lf_tw_img_header(b, 0, 0, (gint16)w, (gint16)h, 0, (guint16)(w * h));
+	for (i = 0; i < w * h; i++)
+		lf_tw_u8(b, (guint8)(1 + i % 255));
+	return g_byte_array_free_to_bytes(b);
+}
+
+void
+lf_tm5_add_window_art(const gchar *arena2)
+{
+	static const struct {
+		const gchar *name;
+		gint         w;
+		gint         h;
+	} art[] = {
+		{ "ICON00I0.IMG", LF_TM5_ICON_ATLAS_W, LF_TM5_ICON_ATLAS_H },
+		{ "MASK04I0.IMG", LF_TM5_MASK_W, LF_TM5_MASK_H },
+		{ "MASK01I0.IMG", LF_TM5_MASK_W, LF_TM5_MASK_H },
+		{ "SPBK00I0.IMG", LF_TM5_SPELLBOOK_W, LF_TM5_SPELLBOOK_H },
+		{ "SPBK01I0.IMG", LF_TM5_SPELLBOOK_W, LF_TM5_SPELLBOOK_H },
+		{ "PICK00I0.IMG", LF_TM5_PICKER_W, LF_TM5_PICKER_H }
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(art); i++) {
+		g_autoptr(GBytes) bytes = NULL;
+
+		bytes = window_img(art[i].w, art[i].h);
+		write_bytes(arena2, art[i].name, bytes);
+	}
+}
+
 /* --- U5.5 (items) block --- */

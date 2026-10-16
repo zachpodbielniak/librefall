@@ -38,11 +38,12 @@ G_BEGIN_DECLS
  * @session: the session it shows
  * @error: return location for a #GError
  *
- * Builds the list of the player's usable magic items
- * (lf_enchant_is_usable()); choosing one uses it (lf_enchant_use_item()) and
- * closes the window.  Opened by the `use-magic-item` action (U, N).  The
- * hidden frame tree %LF_UI_USE_MAGIC_ITEM_WINDOW_NAME.
- * lf_ui_windows_install() calls it.
+ * Builds the list of the player's usable magic items: potions
+ * (lf_potion_drink()) and items with a used payload (lf_enchant_is_usable(),
+ * lf_enchant_use_item()); choosing one closes the window and uses it.
+ * Opened by the `use-magic-item` action (U, N).  The hidden frame tree
+ * %LF_UI_USE_MAGIC_ITEM_WINDOW_NAME.  lf_ui_windows_install() calls it.
+ * Frame names and behaviour: docs/ui/magic-windows.org.
  *
  * Returns: (transfer none) (nullable): the root frame, or %NULL with
  *   %LF_ERROR_FAILED when it exists

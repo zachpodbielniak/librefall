@@ -46,6 +46,7 @@ G_BEGIN_DECLS
  * gems' forced enchantments, the name, enchanting (lf_enchant_apply()) for
  * the gold price.  Gated like the spellmaker.  The hidden frame tree
  * %LF_UI_ITEM_MAKER_WINDOW_NAME.  lf_ui_windows_install() calls it.
+ * Frame names and behaviour: docs/ui/magic-windows.org.
  *
  * Returns: (transfer none) (nullable): the root frame, or %NULL with
  *   %LF_ERROR_FAILED when it exists
