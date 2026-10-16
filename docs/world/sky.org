@@ -46,3 +46,5 @@ Textures use point filtering and clamp addressing; =lf_overworld_release_gpu()= 
 * Tests
 
 =tests/test-sky.c= (hermetic): selection by season, weather, afternoon swap, frame clamp and night picture mapping; decode of a synthetic =SKY07.DAT= (palette per frame, halves, swap, clear and zenith colours); the night picture (stars only on clear indices, the seam, the clear colour); a missing file leaves the sky unloaded with =LF_ERROR_NOT_FOUND=.
+
+=tests/arena2/test-arena2-render.c= (opt-in, =make test-arena2=): every SKY set of the four sky bases (seasons and weathers, morning and the swapped afternoon) and the four night pictures decode from the real data with non-black clear colours; the same binary checks window glass masks and the spectral enemies.
