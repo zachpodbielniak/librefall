@@ -1,0 +1,54 @@
+#+title: Dungeon water
+#+description: Where the player swims: RDB water levels, the dungeon builder's water planes, the collision world's water, LfWater, the water renderer and the underwater tint
+#+authors: Zach Podbielniak
+#+categories: librefall physics water dungeons
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Classic water is a level
+
+A Daggerfall dungeon block has no water geometry.  Its start marker (the editor flat TEXTURE.199 record 10) carries a water level in its sound index: level = =-8 * sound index= classic units, 0 meaning no water (=DaggerfallBillboard=, Daggerfall Unity, MIT).  Everything in the block below that level is water.  Daggerfall Unity reads the level of every block (=DaggerfallDungeon.LayoutDungeon=, =FindMarkers=), puts a water plane over the whole block (=RDBLayout.AddWater=: engine Y = =-level * 0.025=) and tests the player's capsule centre against the level of the block the player is in (=PlayerEnterExit=).  The plane has no collider: nothing stands on water and no ray stops at it.
+
+=lf_water_rdb_block_level()= reads the level (=LF_WATER_LEVEL_NONE=, 10000, without water); =lf_water_level_to_engine()= converts it.
+
+* The pipeline
+
+#+begin_example
+ RDB start marker ──▶ lf_dungeon_builder_add_rdb()          (world)
+   sound index         two LF_COLLISION_TAG_WATER triangles over the
+                       block square at the surface height, in the
+                       scene's collision sink
+                              │ lf_world_* rebuilds the space's collision
+                              ▼
+ LfCollisionWorld        water triangles never enter a mesh: each static
+                         chunk keeps them as water rectangles (X/Z bounds
+                         at a height), moved by floating origin shifts
+     │ lf_collision_world_get_water_surface()      │ lf_collision_world_fill_water()
+     ▼                                             ▼
+ LfPlayerMotor (no LfWater set)            LfWater (LfMovement's, set on the motor;
+ LfEntityManager (water creatures)         LfWaterRenderer's scratch copy)
+#+end_example
+
+- *Dungeon builder* (=src/world/lf-dungeon-builder.c=, =add_block_water()=): for a block at grid (X, Z) the square is engine X in =[X, X + 1] * 51.2= and Z in =[-(Z + 1), -Z] * 51.2= (the Z mirror between Unity and engine space), the same square the lighting zones use.
+- *Collision world* (=lf_collision_world_set_static()=, =add_static()=): water triangles are split off before the BVH is built; identical rectangles (the two halves of a quad) are kept once; water inside a scene object's shape is dropped.  Ray casts and capsule moves therefore pass through water; =lf_collision_world_get_water_surface()= answers "the highest surface over this X/Z", =lf_collision_world_fill_water()= copies all rectangles into an =LfWater= with their classic levels recomputed, =lf_collision_world_get_water_count()= counts them.
+- *Player motor*: without an =LfWater= (=lf_player_motor_set_water(NULL)=, the default) it asks the collision world, so swimming needs no wiring; =LfMovement= sets its own =LfWater= (refilled on every space change and origin shift) so other systems (the renderer, scripts) see the same water.  Depths and swimming: [[file:movement.org][movement.org]].
+- *Entity manager*: a spawn marker is in water when a water surface lies above it (=RDBLayout.AddEnemy='s level comparison), so random markers there draw from the underwater encounter table and aquatic enemies are no longer rejected.
+
+=lf_water_new_for_dungeon(blocks, location)= builds the same regions straight from MAPS.BSA and BLOCKS.BSA (no scene); the arena2 test compares both paths.
+
+* LfWater
+
+An =LfWater= (=src/physics/lf-water.{h,c}=) is a list of rectangles with surface heights: =add_region()=, =clear()=, =get_region_count()= / =get_region()=, =get_surface()= (the highest surface over an X/Z), =get_depth_at()= / =lf_water_classify_depth()= (the =LfWaterDepth= of a capsule: =LF_WATER_SUBMERGED_OFFSET= 0.95, =LF_WATER_SWIM_OFFSET= 0.30, =LF_WATER_SHALLOW_OFFSET= 0.57 against the capsule centre; =LF_WATER_SURFACE_OFFSET= 0.32 caps a rising swimmer), =get_fog_factor()= and =translate()=.
+
+* Rendering
+
+=LfWaterRenderer= (=src/physics/lf-water-renderer.{h,c}=) draws one quad per region at its surface in an =LrgStaticBatch=, double-sided, translucent (DFU's =_transparency= 0.6), with depth writes off, after the opaque world.  DFU's =FXDungeonWaterBasic= shader blends Unity standard asset maps (a wave normal map and a fresnel ramp) with the horizon colour (.172, .463, .435); those textures are not Daggerfall data, so the quad wears the dungeon climate's own water tile instead (record 0 of the location's ground archive: 2 desert, 102 mountain, 302 temperate, 402 swamp), repeating every terrain tile (6.4 units), its frames cycling at 5 per second, tinted (110, 200, 190).  =lf_water_renderer_draw_session()= takes the motor's water (or the collision world's), the location's climate and the session clock.
+
+Under water, DFU switches Unity's fog to exponential (density up to 0.25, colour (14, 25, 21)) as the camera passes a band 0.36 .. 0.38 above the level (=UnderwaterFog=: camera Y + 50 classic units - 0.95 compared with level + 0.38): =lf_water_get_fog_factor()= is that blend.  The renderer has no fog, so the tint is a full view of the fog colour at 0.6 x the factor: =lf_water_renderer_draw_underwater()= in a 2D pass, or =lf_water_renderer_draw_underwater_3d()= as a box around the eye drawn last in the 3D pass (depth test off).  A swimmer at the surface (crouched, eyes 0.04 above the water) is inside the band, as in DFU.
+
+The windowed game draws neither until the wiring of [[file:../design/lane-requests/movement.org][the lane request]] lands (or the =movement= feature is registered at start-up, which =main.c= does not do for any built-in feature yet).  =tests/window/movement-water.lua= photographs the surface from above, the tint on the flooded floor and the surface from below in Maorn's Guard.
+
+* Real data
+
+=tests/arena2/test-arena2-movement.c= on the Steam data: 4232 dungeons, 2436 of them with water in at least one block; 32 of the 187 distinct RDB blocks used by dungeons carry a level.  Maorn's Guard (Alik'r Desert) has three flooded blocks, a floor at Y 1.62 under water at 6.2; the player put there swims (=swim=, submerged, breath running) and rises until the head is at the surface; six aquatic enemies spawn in it.
