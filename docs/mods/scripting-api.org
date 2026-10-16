@@ -245,6 +245,26 @@ The session's =LfLighting= as of its last update: the ambient colour, the sun or
 | =enabled()= | none | boolean | the debug switch (=lf_lighting_get_enabled()=) |
 | =set_enabled(on)= | truthy value | the value set | =false= draws the world unlit (as M3); the rules keep running |
 
+** lf.magic (=src/scripting/lf-script-api-magic.c=, M5 U5.0)
+
+The player's magic on the session the API knows; works headless.  See [[file:../magic/effects.org][magic/effects.org]].  Without a session every call raises =LF_ERROR_UNSUPPORTED=; bad arguments raise.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =active_effects()= | none | string | keys of the live effects, comma separated, in assignment order |
+| =effect_count()= | none | integer | live effects |
+| =has_effect(key)= | effect key | boolean | |
+| =spell_count()= | none | integer | spells in the spellbook |
+| =spell_name(i)= | zero-based index | string | nil past the end |
+| =learn(spell_id)= | SPELLS.STD id | the new spell's index | raises when the user's SPELLS.STD lacks it or no registered effect implements it |
+| =cast(spell)= | spellbook name (case-insensitive) or index | boolean | readies and casts (=lf_effect_manager_set_ready_spell()=, =cast_ready_spell()=); =false= when the game refused (spell points, silence, a =spell-cast= veto, no touch target) |
+| =cast_standard(spell_id)= | SPELLS.STD id | boolean | the same with a standard spell |
+| =ready_spell()= | none | string | the ready spell's name, nil for none |
+| =abort()= | none | =true= | forgets the ready spell |
+| =magicka()=, =max_magicka()= | none | integer | spell points |
+| =run_rounds(n)= | 0 .. 2880 | =true= | n magic rounds at once (as n game minutes) |
+| =register_effect(key, group, subgroup[, options])= | key, names, comma-separated options | =true= | a scripted effect owned by the script's mod (removed with it): options =duration=, =chance=, =magnitude=, =no-icon=, target nicks (=caster=, =touch=, =target-at-range=, =area-around-caster=, =area-at-range=), element nicks (=fire= .. =magic=), a school (=destruction= .. =mysticism=), stations (=spellmaker=, =potion-maker=, =item-maker=); the script acts in =effect-started=, =effect-round= (with =magnitude=) and =effect-ended= handlers on its key |
+
 ** lf.progression (=src/scripting/lf-script-api-progression.c=, M4 U4.3)
 
 The player's progression and resting on the session the API knows (=world-ready=, or =lf_mod_host_set_session()=); works headless.  See [[file:../entity/progression.org][entity/progression.org]].

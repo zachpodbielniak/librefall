@@ -1,0 +1,162 @@
+#+title: The effect framework
+#+description: LfEffect, incumbents, scripted effects, bundles, LfEffectManager, LfEffectRegistry, LfMagic and spellbooks: the port of Daggerfall Unity's EntityEffect, EntityEffectManager and EntityEffectBroker
+#+authors: Zach Podbielniak
+#+categories: librefall magic effects
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Everything magical in Daggerfall is an /effect/ inside a /bundle/: a spell is a bundle of up to three effects with a target type and an element; a potion, a disease, a poison, the constant power of an equipped item, vampirism and lycanthropy are bundles too.  librefall ports Daggerfall Unity's framework (=Game/MagicAndEffects/=, MIT) to GObject:
+
+| DFU                           | librefall                                   | Header |
+|-------------------------------+---------------------------------------------+--------|
+| =IEntityEffect=, =BaseEntityEffect= | =LfEffect= (derivable)                 | =src/magic/lf-effect.h= |
+| =IncumbentEffect=             | =LfIncumbentEffect= (derivable)             | =src/magic/lf-incumbent-effect.h= |
+| custom effects of mods        | =LfScriptedEffect= (scripts), =LfEffect= subclasses (native, PyGObject, Gjs) | =src/magic/lf-scripted-effect.h= |
+| =EffectProperties=, =EffectSettings=, =EffectCosts=, =EnchantmentParam=, =EnchantmentSettings=, =PayloadCallbackResults=, =PotionRecipe= | =LfEffectProperties=, =LfEffectSettings=, =LfEffectCosts=, =LfEnchantmentParam=, =LfEnchantmentSettings=, =LfPayloadResult=, =LfPotionRecipe= | =src/magic/lf-effect-types.h= |
+| =EffectEntry=, =EffectBundleSettings= | =LfEffectEntry=, =LfEffectBundleSettings= | =src/magic/lf-effect-bundle.h= |
+| =EntityEffectBundle=          | =LfEffectBundle=                            | same |
+| =LiveEffectBundle=            | =LfLiveBundle=                              | same |
+| =EntityEffectManager=         | =LfEffectManager= (one per =LfEntity=)      | =src/magic/lf-effect-manager.h= |
+| =EntityEffectBroker=          | =LfEffectRegistry= + =LfMagic=              | =src/magic/lf-effect-registry.h=, =src/magic/lf-magic.h= |
+| =FormulaHelper= magic parts   | =lf_magic_*= ([[file:formulas.org][formulas.org]]) | =src/magic/lf-magic-formulas.h= |
+| =DaggerfallEntity= spellbook  | =LfSpellbook= (one per =LfEntity=)          | =src/magic/lf-spellbook.h= |
+
+#+begin_example
+ SPELLS.STD (user data) ──► LfEffectRegistry ◄── lf_effects_register_builtin() (src/magic/effects/, 10 school files)
+                               │  templates by key, classic key map,        ◄── lf.magic.register_effect() (scripts)
+                               │  recipes, standard spells                   ◄── lf_effect_registry_register_type() (mods)
+                               ▼
+ spellbook ─► LfEffectBundleSettings ─► LfEffectManager (caster)
+                                         set_ready_spell → cast_ready_spell ── spell-cast (decision)
+                                                  │ pay, tally, LfSpellCast (animation, missile, area; U5.3)
+                                                  ▼
+                              LfEffectManager (target) receive_spell ── spell-hit
+                                assign_bundle: absorb / reflect / resist / start / chance / incumbent / save
+                                  ▼                                  ── effect-started
+                              LfLiveBundle ── LfEffect instances
+ LfMagic (session): each game minute ─► every manager's magic_round ── magic-round
+                    each tick         ─► every manager's update (constant effects, modifiers, auto casts)
+#+end_example
+
+* Effects (=LfEffect=)
+
+An effect type sets its properties in its instance init (=lf_effect_get_properties_mut()=, as DFU's =SetProperties()=): the key (DFU's: ="Damage-Health"=), the classic group and subgroup (=lf_magic_make_classic_key()=), group and subgroup names, the TEXT.RSC records of its descriptions (read from the user's data), which components it supports (duration, chance, magnitude), the chance function, allowed targets, elements and crafting stations (masks of the enum bits), the school skill, the cost constants of each component, item maker and payload flags.  Recipes are added with =lf_effect_add_potion_recipe()= or by the recipes table (=lf_potion_register_recipes()=).
+
+Defaults are DFU's =BaseEntityEffect= constructor: icon shown, no components, chance on cast, caster only, magic only, no station, no skill; settings all 1.
+
+** Lifecycle
+
+| Call (manager)                | Virtual method   | Base behaviour (DFU) |
+|-------------------------------+------------------+----------------------|
+| =lf_effect_start()=           | =start=          | remember the manager and caster (weak), rounds = base + plus × max(1, ⌊level ÷ per level⌋) with duration support (else 0), roll the chance |
+| =lf_effect_resume()=          | =resume=         | from a save: rounds, chance, the four modifier arrays, variants, ended; then =restore_data= with the effect's own ="data"= |
+| =lf_effect_constant_effect()= | =constant_effect=| every tick while running; sets flags, concealment, modifiers on the manager |
+| =lf_effect_magic_round()=     | =magic_round=    | once when the effect lands and once per magic round while rounds remain; the base removes a round |
+| =lf_effect_end()=             | =end=            | sets the ended flag |
+
+Subclasses chain up first.  =get_magnitude()= rolls base + plus × ⌊level ÷ per level⌋ and, unless the bundle targets the caster, applies the host's saving throw (=lf_magic_modify_effect_amount()=).  All rolls draw from the manager's random source (the session's =LfRandom=, else a seed 0 stream), never from wall-clock time.
+
+** Modifiers
+
+Each effect carries attribute, attribute maximum, skill and resistance modifiers (=lf_effect_set_stat_mod()= and friends); the manager sums them every tick and the entity reads the sums: =lf_entity_get_attribute()= is permanent + modifier clamped to 0 .. 100 + maximum modifier, =lf_entity_get_skill()= permanent + modifier.  A live attribute reduced to 0 kills the host.  =heal_attribute_damage()= raises a negative modifier towards 0 (drains heal this way).
+
+** Variants
+
+Multi-variant types (DFU =VariantCount=: poisons, elemental resistance, ...) call =lf_effect_set_variant_count()= in their instance init and implement =set_variant=, which rewrites key and properties.  The registry stores one template per variant; instances get the template's variant.
+
+** Enchantment virtual methods
+
+=get_enchantment_settings=, =enchantment_payload=, =get_forced_enchantments= and =is_enchantment_exclusive_to= are DFU's enchantment interface for the item maker and =lf_enchant_do_payloads()= (U5.5).  The base offers nothing.
+
+** Saves
+
+=lf_effect_save_state()= is DFU's =EffectSaveData_v1= as an =a{sv}=: key, settings, rounds, chance outcome, modifiers, variants, ended, incumbent flag, enchantment parameter and the effect's own data (the =save_data= virtual method).
+
+* Incumbent effects (=LfIncumbentEffect=)
+
+DFU =IncumbentEffect=: on start the new instance looks, in the host's bundles of the same bundle type, for a running incumbent of a like kind (=is_like_kind=, default: same key).  None: it becomes the incumbent (=become_incumbent=); otherwise it folds its state into the incumbent (=add_state=, default: add its rounds) and the manager drops it.  =lf_effect_manager_find_incumbent(key)= is DFU's =FindIncumbentEffect<T>=; the framework uses it for ="SpellAbsorption"=, ="SpellReflection"= and ="SpellResistance"=.
+
+* Scripted effects (=LfScriptedEffect=)
+
+=lf.magic.register_effect(key, group, subgroup, options)= registers a template with the given properties (options: =duration=, =chance=, =magnitude=, =no-icon=, target and element nicks, a school skill nick, station nicks), owned by the script's mod (unloading the mod removes it).  The effect counts its rounds; the script implements its behaviour in handlers of =effect-started=, =effect-round= (fired by scripted effects only, with the rolled magnitude) and =effect-ended=, filtering on the ="key"= field.  Native mods and PyGObject/Gjs mods subclass =LfEffect= and call =lf_effect_registry_register_type()=.
+
+* Bundles
+
+- =LfEffectBundleSettings= is a spell as data: type, target, element, name, icon, flags, the effect entries (key + settings + optional enchantment parameter) and the SPELLS.STD id it came from.  Spellbooks, the spellmaker, potions, items and saves hold these; they are reference counted and shared read-only (copy before changing).  =lf_effect_bundle_settings_save_state()= / =new_from_state()= round-trip them.
+- =LfEffectBundle= is one bundle on its way: settings, caster (weak), the equipped item of a held bundle, the item that cast it, the reflection count.
+- =LfLiveBundle= is a bundle on an entity: copies of the settings' header, the caster (weak, with its kind and load id for saves), the items, and the live effects it owns.
+
+* The effect manager (=LfEffectManager=)
+
+Every =LfEntity= owns one (=lf_entity_get_effects()=).  The session sets itself on the player and on every entity its entity manager adds, which gives the manager the session's registry, random source and hook bus.
+
+** The ready spell and the cast
+
+| Step | Call | Rule (DFU) |
+|------+------+------------|
+| 1 | =set_ready_spell(settings, no_cost)= | refused while silenced (unless free) or while a cast runs; version ≥ 1 and at least one effect; a player needs the spell points (=lf_magic_total_costs()= with the player's skills) unless free, in god mode or with =debug.unlimited-magicka= ("You do not have the spell points.") |
+| 2 | =cast_ready_spell()= | a ready spell, no cast running, not silenced; =spell-cast= (decision: a deny keeps the spell ready and the points); a player's touch spell needs a target in reach (=lf_spell_cast_find_touch_target()=); the cost is paid (not for free spells or with =debug.unlimited-magicka=); a player tallies one use of each effect's school; =lf_spell_cast_begin()= of the session takes over |
+| 3 | (=LfSpellCast=, U5.3) | the player's animation releases at its release frame, other entities at once; delivery by target type through =lf_effect_manager_release_spell()= (caster, touch) or missiles and areas (=lf_effect_manager_receive_spell()= per target) |
+| 4 | =spell_released()= | the ready spell becomes the last spell (=recast_last_spell()=), =LfEffectManager::spell-released= |
+
+The manager's per-tick update casts automatically as DFU's =Update= does: a player's caster-only spell (or one without casting animation) at once (=instantCast=), an enemy's ready spell always.  While U5.3 is a stub (=lf_spell_cast_begin()= reports =LF_ERROR_NOT_IMPLEMENTED=) the manager releases spells itself; integration removes that tolerance.
+
+** Assigning a bundle
+
+=lf_effect_manager_assign_bundle(bundle, flags)= is DFU's =AssignBundle=, effect by effect:
+
+1. instantiate through the registry (unknown keys: a warning, skipped);
+2. hard immunities: disease bundles on a disease-immune host (unless =special-infection=), =Paralyze= on a paralysis-immune host (career immune, the constant flags, the player's race unless the career has a low tolerance or critical weakness);
+3. for spells with a caster: absorption (destruction effects whose casting cost fits the free spell points: the =SpellAbsorption= incumbent's chance, the career's absorption: always, in darkness (inside or at night), in light (outside by day), or the =absorbing-spells= flag; the points are refunded, a self-cast spell at most its cost), reflection (=SpellReflection=, once per bundle, the bundle goes back to the caster's manager), resistance (=SpellResistance=, never against caster-only spells), the last two skipped with =bypass-saving-throws=;
+4. start; an on-cast chance that failed drops the effect ("Spell effect failed." for a player's self spell, "Save versus spell made." otherwise);
+5. an incumbent that folded into the running one: dropped (=bundle-assigned= still fires for the HUD);
+6. a saving throw against effects without magnitude (other targets only; =lf_magic_effect_saving_throw()= = 0 drops it);
+7. =Paralyze= on a god mode player: dropped;
+8. kept: =effect-started=, then the first magic round.
+
+A live bundle with at least one effect is kept (=LfEffectManager::bundle-assigned=).
+
+** Magic rounds and ticks
+
+=lf_effect_manager_magic_round()= (DFU =DoMagicRound=): clears the direct modifiers; every effect with rounds left runs a round (all effects of an equipped item's bundle do), effects with duration and no rounds left end; a bundle without rounds left (and not held by an equipped item) is removed — after the round, so effects may remove bundles safely.  =lf_effect_manager_update()= every tick: pending removals, the constant state cleared then rebuilt by =constant_effect= (dead hosts: none), magicka clamped to the maximum, modifiers summed (the fatigue and magicka maxima follow live Strength, Endurance and Intelligence), death at a live attribute of 0, the automatic casts.
+
+** Constant state
+
+Effects set, every tick: =LfEntityEffectFlags= (paralyzed, silenced, water walking/breathing, enhanced climbing/jumping, slow falling, absorbing spells, levitating, immunities, improved talents), =LfConcealment= (invisible, blending, shade; normal or true), the =LfEffectModifier= integers (=max-magicka= adds to =lf_entity_get_max_magicka()=, =max-health-limiter= caps =lf_entity_get_max_health()=, weight allowance, armor, to-hit) and resistance chances per =LfResistElement= (checked first by the saving throw).  Units read them (the motor for levitation and water walking, the AI for concealment, combat for armor and to-hit).
+
+** Diseases, poisons, curses, cures
+
+Keys: =lf_disease_get_effect_key()= ("Disease-WitchesPox" ..), =lf_poison_get_effect_key()= ("Poison-Nux_Vomica" ..), =LF_EFFECT_KEY_VAMPIRISM_INFECTION=, =WEREWOLF_INFECTION=, =WEREBOAR_INFECTION=, =VAMPIRISM_CURSE=, =LYCANTHROPY_CURSE=.  =create_disease()= and =create_bundle_for_key()= build the bundles DFU's =CreateDisease=, =CreatePoison=, =CreateVampirism*= and =CreateLycanthropy*= build; =cure_disease()=, =cure_all_diseases()=, =cure_all_poisons()=, =cure_all_attributes()=, =cure_all_skills()=, =cure_all()= (vitals to the maxima too), =heal_attribute()=, =has_vampirism()=, =has_lycanthropy()=.
+
+** Saves
+
+=lf_effect_manager_save_state()= is part of =lf_entity_save_state()= (="effects"=, next to ="spellbook"=); restoring validates every bundle first (a broken state changes nothing), instantiates effects by key (unregistered keys are dropped with a warning), resumes them, finds items by uid in the host's inventory and casters by load id in the session.  Saves before M5 restore with no effects and an empty spellbook.
+
+* The registry (=LfEffectRegistry=)
+
+One template per key, each with an owner ("builtin", a mod id).  Registration (=register_type()=) instantiates the type, checks every variant's key, stores the templates, maps their classic keys (spell family only; the first mapping of a classic key wins, a duplicate is warned about) and indexes their recipes; a failure changes nothing.  Queries: =get_template()=, =get_template_by_classic_key()=, =instantiate()=, =get_group_names(stations)= and =get_templates_in_group()= for the spellmaker, =get_enchantment_templates()= for the item maker, the recipe index.
+
+Standard spells: =set_standard_spells()= maps SPELLS.STD ids to records (the first of two records with one id wins, as DFU).  =spell_to_bundle_settings()= converts a record: target and element from the classic numbers, name and icon from the user's file, every used slot an implemented effect maps to (subtype -1 is 255; spell 10's Cure Paralysis slot is patched to Free Action as DFU does), with =record_to_settings()= copying only the components the effect supports (per-level values at least 1).
+
+=lf_effect_registry_get_default()= is a process-wide built-in registry for managers without a session (tests, tools).  Sessions use their own (=lf_magic_get_registry()=), so scripts register into the session's.
+
+* The magic system (=LfMagic=)
+
+The session's =LfMagic= (=lf_session_get_magic()=) holds the registry, the user's SPELLS.STD (=magic.spells-path=, else ARENA2 or the DAGGER directory; missing: one message and no standard spells; a broken file or a broken configured path: a warning) and MAGIC.DEF.  =lf_magic_update()= runs every tick after the entities and the spell caster: one magic round per game minute passed (=lf_world_time_to_classic()=, at most two days of rounds at once, as DFU), each round running every manager and then =magic-round=; then every manager's update.  The clock resets on =new-game= and =load=.
+
+Starting spells (=lf_magic_get_starting_spell_ids()=, =lf_magic_assign_starting_spells()=): the classic classes 0 .. 6 (Mage, Spellsword, Battlemage, Sorcerer, Healer, Nightblade, Bard) have sets in =data/tables/starting-spells.yaml= (ids only, from DFU's StartingSpells.txt); a custom class with a magic school among its primary or major skills gets the Spellsword's.  =lf_new_game_start()= assigns them; spells the user's SPELLS.STD lacks or no registered effect implements are skipped.
+
+* Spellbooks (=LfSpellbook=)
+
+Every entity owns an ordered list of spells (=lf_entity_get_spellbook()=): add, remove, move, find by name (case-insensitive) or SPELLS.STD id, =LfSpellbook::changed=, saved with the entity.
+
+* The reference effects
+
+=Damage-Health= (Destruction, classic 4/0: magnitude, other targets, all elements, spellmaker, costs 20/28; each round damages the host by the rolled magnitude as =spell= damage from the caster) and =Heal-Health= (Restoration, classic 10/8: magnitude, all targets, magic only, spellmaker and potion maker, costs 20/28; each round heals) prove the framework; the school units port the other 151 classes.
+
+* Tests
+
+=tests/test-magic.c= covers the records, the registry (duplicates, replacement, variants, scripted effects, owners, groups, recipes), the SPELLS.STD conversion over the fixture, the cost formulas against hand-computed values, saving throws, self heal, damage with a saving throw, rounds and expiry, modifiers and constant state, incumbents, cures and keys, entity save and restore, the ready spell and the cast with a vetoing hook, spellbooks and starting spells.  =tests/test-m5-contract.c= covers the session wiring, the new game's starting spells and =lf.magic= in a headless run.

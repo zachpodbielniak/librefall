@@ -1,0 +1,28 @@
+# starting-spells.yaml - the spells new characters know (LfMagic)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# M5 contract (U5.0).  SPELLS.STD spell ids per classic class number
+# (CLASS00.CFG .. CLASS06.CFG: Mage, Spellsword, Battlemage, Sorcerer,
+# Healer, Nightblade, Bard), in the order the character learns them.
+# Daggerfall Unity read these numbers from FALL.EXE's starting spell
+# table into its Resources/StartingSpells.txt; only the numbers are kept
+# here (the spells' names and data come from the player's SPELLS.STD at
+# run time).  Classes 7 .. 17 start without spells; a custom class with a
+# magic school among its primary or major skills uses set 1
+# (`custom-class-set`), as StartGameBehaviour.SetStartingSpells does.
+# See docs/magic/effects.org.
+provenance:
+  source: "Daggerfall Unity Assets/Resources/StartingSpells.txt and Assets/Scripts/Game/Utility/StartGameBehaviour.cs (SetStartingSpells)"
+  license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
+data:
+  custom-class-set: 1
+  classes:
+    - [1, 37, 2, 97, 8]
+    - [8, 44, 37]
+    - [8, 2, 37]
+    - [1, 37, 2, 97, 8]
+    - [97, 2, 1, 37]
+    - [44, 2]
+    - [37]

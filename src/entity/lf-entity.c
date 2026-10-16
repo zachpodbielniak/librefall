@@ -55,6 +55,10 @@ typedef struct {
 	guint64           load_id;
 	LfHookBus        *hooks;             /* owned, nullable */
 	gboolean          dead;
+
+	/* M5: live magic and known spells (owned) */
+	LfEffectManager  *effects;
+	LfSpellbook      *spellbook;
 } LfEntityPrivate;
 
 G_DEFINE_TYPE_WITH_PRIVATE(LfEntity, lf_entity, G_TYPE_OBJECT)
@@ -83,6 +87,8 @@ lf_entity_dispose(GObject *object)
 	LfEntityPrivate *priv;
 
 	priv = (LfEntityPrivate *)lf_entity_get_instance_private(LF_ENTITY(object));
+	g_clear_object(&priv->effects);
+	g_clear_object(&priv->spellbook);
 	g_clear_object(&priv->equipment);
 	g_clear_object(&priv->items);
 	g_clear_object(&priv->hooks);
@@ -243,6 +249,8 @@ lf_entity_init(LfEntity *self)
 	priv->team = LF_MOBILE_TEAM_PLAYER_ENEMY;
 	priv->items = lf_item_collection_new();
 	priv->equipment = lf_equip_table_new(priv->items);
+	priv->effects = lf_effect_manager_new(self);
+	priv->spellbook = lf_spellbook_new();
 }
 
 /* --- plain state (implemented by the contract) --- */
@@ -328,16 +336,29 @@ lf_entity_set_level(
 	get_priv(self)->level = MAX(level, 1);
 }
 
-/* no attribute modifiers before M5: the live value is the permanent one */
+/*
+ * lf_entity_get_attribute:
+ * DFU DaggerfallStats.GetLiveStatValue: the permanent value plus the
+ * effect manager's summed modifier, clamped to 0 .. the maximum plus its
+ * modifier.
+ */
 gint
 lf_entity_get_attribute(
 	LfEntity    *self,
 	LfAttribute  attribute
 ){
+	LfEntityPrivate *priv;
+	gint value;
+	gint max_value;
+
 	g_return_val_if_fail(LF_IS_ENTITY(self), 0);
 	g_return_val_if_fail((guint)attribute < LF_ATTRIBUTE_COUNT, 0);
 
-	return get_priv(self)->attributes[attribute];
+	priv = get_priv(self);
+	value = priv->attributes[attribute] + lf_effect_manager_get_stat_mod(priv->effects, attribute);
+	max_value = LF_FORMULAS_MAX_STAT_VALUE +
+	            lf_effect_manager_get_stat_max_mod(priv->effects, attribute);
+	return CLAMP(value, 0, MAX(max_value, 0));
 }
 
 gint
@@ -357,7 +378,8 @@ lf_entity_get_permanent_attribute(
  * DFU computes MaxFatigue ((Strength + Endurance) x 64) and MaxMagicka
  * (FormulaHelper.SpellPoints of Intelligence and the career) from the
  * live attributes whenever they are read; librefall stores them, so an
- * attribute change recomputes them.  The current values stay, clamped
+ * attribute change recomputes them (and the effect manager calls
+ * lf_entity_refresh_vital_maxima_private() after summing modifiers).  The current values stay, clamped
  * to the new maxima (a raised maximum is not refilled).
  */
 static void
@@ -369,17 +391,18 @@ update_vital_maxima(LfEntity *self)
 	gint max_magicka;
 
 	priv = get_priv(self);
-	max_fatigue = (priv->attributes[LF_ATTRIBUTE_STRENGTH] +
-	               priv->attributes[LF_ATTRIBUTE_ENDURANCE]) * 64;
+	max_fatigue = (lf_entity_get_attribute(self, LF_ATTRIBUTE_STRENGTH) +
+	               lf_entity_get_attribute(self, LF_ATTRIBUTE_ENDURANCE)) * 64;
 	multiplier = priv->career != NULL ? priv->career->spell_point_multiplier_value : 0.0;
-	max_magicka = MAX(lf_formulas_spell_points(priv->attributes[LF_ATTRIBUTE_INTELLIGENCE],
+	max_magicka = MAX(lf_formulas_spell_points(lf_entity_get_attribute(self,
+	                                                                   LF_ATTRIBUTE_INTELLIGENCE),
 	                                           multiplier), 0);
 	if (max_fatigue == priv->max_fatigue && max_magicka == priv->max_magicka)
 		return;
 	priv->max_fatigue = max_fatigue;
 	priv->fatigue = MIN(priv->fatigue, max_fatigue);
 	priv->max_magicka = max_magicka;
-	priv->magicka = MIN(priv->magicka, max_magicka);
+	priv->magicka = MIN(priv->magicka, lf_entity_get_max_magicka(self));
 	vitals_changed(self);
 }
 
@@ -407,7 +430,9 @@ lf_entity_get_skill(
 	g_return_val_if_fail(LF_IS_ENTITY(self), 0);
 	g_return_val_if_fail(skill >= 0 && skill < LF_SKILL_COUNT, 0);
 
-	return get_priv(self)->skills[skill];
+	/* DFU GetLiveSkillValue: permanent plus the effects' modifier */
+	return get_priv(self)->skills[skill] +
+	       lf_effect_manager_get_skill_mod(get_priv(self)->effects, skill);
 }
 
 void
@@ -433,9 +458,17 @@ lf_entity_get_health(LfEntity *self)
 gint
 lf_entity_get_max_health(LfEntity *self)
 {
+	LfEntityPrivate *priv;
+	gint limiter;
+
 	g_return_val_if_fail(LF_IS_ENTITY(self), 1);
 
-	return get_priv(self)->max_health;
+	/* DFU GetMaxHealth: a positive MaxHealthLimiter caps the maximum */
+	priv = get_priv(self);
+	limiter = lf_effect_manager_get_modifier(priv->effects, LF_EFFECT_MODIFIER_MAX_HEALTH_LIMITER);
+	if (limiter > 0)
+		return MAX(MIN(priv->max_health, limiter), 1);
+	return priv->max_health;
 }
 
 void
@@ -448,7 +481,7 @@ lf_entity_set_health(
 	g_return_if_fail(LF_IS_ENTITY(self));
 
 	priv = get_priv(self);
-	priv->health = CLAMP(health, 0, priv->max_health);
+	priv->health = CLAMP(health, 0, lf_entity_get_max_health(self));
 	vitals_changed(self);
 }
 
@@ -508,9 +541,14 @@ lf_entity_get_magicka(LfEntity *self)
 gint
 lf_entity_get_max_magicka(LfEntity *self)
 {
+	LfEntityPrivate *priv;
+
 	g_return_val_if_fail(LF_IS_ENTITY(self), 0);
 
-	return get_priv(self)->max_magicka;
+	/* DFU MaxMagicka: the raw maximum plus MaxMagickaModifier */
+	priv = get_priv(self);
+	return MAX(priv->max_magicka +
+	           lf_effect_manager_get_modifier(priv->effects, LF_EFFECT_MODIFIER_MAX_MAGICKA), 0);
 }
 
 void
@@ -523,7 +561,7 @@ lf_entity_set_magicka(
 	g_return_if_fail(LF_IS_ENTITY(self));
 
 	priv = get_priv(self);
-	priv->magicka = CLAMP(magicka, 0, priv->max_magicka);
+	priv->magicka = CLAMP(magicka, 0, lf_entity_get_max_magicka(self));
 	vitals_changed(self);
 }
 
@@ -544,7 +582,8 @@ lf_entity_get_vital_fractions(
 	if (out_fatigue != NULL)
 		*out_fatigue = priv->max_fatigue > 0 ? (gfloat)priv->fatigue / (gfloat)priv->max_fatigue : 0.0f;
 	if (out_magicka != NULL)
-		*out_magicka = priv->max_magicka > 0 ? (gfloat)priv->magicka / (gfloat)priv->max_magicka : 0.0f;
+		*out_magicka = lf_entity_get_max_magicka(self) > 0
+		               ? (gfloat)priv->magicka / (gfloat)lf_entity_get_max_magicka(self) : 0.0f;
 }
 
 gint
@@ -849,6 +888,38 @@ lf_entity_dict_lookup(
 	return value;
 }
 
+/* --- M5: magic --- */
+
+LfEffectManager *
+lf_entity_get_effects(LfEntity *self)
+{
+	g_return_val_if_fail(LF_IS_ENTITY(self), NULL);
+
+	return get_priv(self)->effects;
+}
+
+LfSpellbook *
+lf_entity_get_spellbook(LfEntity *self)
+{
+	g_return_val_if_fail(LF_IS_ENTITY(self), NULL);
+
+	return get_priv(self)->spellbook;
+}
+
+LfHookBus *
+lf_entity_get_hook_bus(LfEntity *self)
+{
+	g_return_val_if_fail(LF_IS_ENTITY(self), NULL);
+
+	return get_priv(self)->hooks;
+}
+
+void
+lf_entity_refresh_vital_maxima_private(LfEntity *self)
+{
+	update_vital_maxima(self);
+}
+
 void
 lf_entity_emit_hook_private(
 	LfEntity    *self,
@@ -1145,6 +1216,8 @@ lf_entity_save_state(LfEntity *self)
 {
 	g_autoptr(GVariant) items = NULL;
 	g_autoptr(GVariant) equipment = NULL;
+	g_autoptr(GVariant) spellbook = NULL;
+	g_autoptr(GVariant) effects = NULL;
 	LfEntityPrivate *priv;
 	GVariantDict dict;
 	gdouble position[3];
@@ -1187,6 +1260,12 @@ lf_entity_save_state(LfEntity *self)
 	equipment = lf_equip_table_save_state(priv->equipment);
 	if (equipment != NULL)
 		g_variant_dict_insert_value(&dict, "equipment", equipment);
+
+	/* M5: the spellbook and the live effects (full references) */
+	spellbook = lf_spellbook_save_state(priv->spellbook);
+	g_variant_dict_insert_value(&dict, "spellbook", spellbook);
+	effects = lf_effect_manager_save_state(priv->effects);
+	g_variant_dict_insert_value(&dict, "effects", effects);
 
 	if (LF_ENTITY_GET_CLASS(self)->save_state != NULL)
 		LF_ENTITY_GET_CLASS(self)->save_state(self, &dict);
@@ -1443,6 +1522,28 @@ restore_inventory(
 	return TRUE;
 }
 
+/* the M5 spellbook and live effects of a state, when it has them */
+static gboolean
+restore_magic(
+	LfEntity      *self,
+	GVariantDict  *dict,
+	GError       **error
+){
+	g_autoptr(GVariant) spellbook = NULL;
+	g_autoptr(GVariant) effects = NULL;
+	LfEntityPrivate *priv;
+
+	priv = get_priv(self);
+	spellbook = g_variant_dict_lookup_value(dict, "spellbook", G_VARIANT_TYPE("aa{sv}"));
+	if (spellbook != NULL && !lf_spellbook_restore_state(priv->spellbook, spellbook, error))
+		return FALSE;
+	effects = g_variant_dict_lookup_value(dict, "effects", G_VARIANT_TYPE("aa{sv}"));
+	if (effects != NULL)
+		return lf_effect_manager_restore_state(priv->effects, effects, error);
+	lf_effect_manager_clear(priv->effects);
+	return TRUE;
+}
+
 /*
  * lf_entity_restore_state:
  * Validates the base fields, restores the inventory (all or nothing),
@@ -1486,6 +1587,13 @@ lf_entity_restore_state(
 	}
 	if (LF_ENTITY_GET_CLASS(self)->restore_state != NULL &&
 	    !LF_ENTITY_GET_CLASS(self)->restore_state(self, &dict, error)) {
+		g_free(base.name);
+		return FALSE;
+	}
+
+	/* --- M5: spellbook and effects (optional: older saves lack them;
+	 * each validates its whole state before it changes) --- */
+	if (!restore_magic(self, &dict, error)) {
 		g_free(base.name);
 		return FALSE;
 	}

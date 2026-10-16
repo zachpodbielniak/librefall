@@ -37,7 +37,11 @@ G_DECLARE_FINAL_TYPE(LfItem, lf_item, LF, ITEM, GObject)
  * stack size, dye colour and a unique id (`uid`, unique within a save;
  * equip tables and save games refer to items by it).  Gold is an item
  * of %LF_ITEM_GROUP_CURRENCY whose stack size is the number of pieces.
- * Magic properties arrive in M5.
+ * M5 adds the magic properties: classic and custom enchantments, a
+ * custom name, enchantment points, an applied poison, a potion recipe,
+ * the artifact index, a trapped soul, identification and the payload
+ * timers (DFU `DaggerfallUnityItem`); the magic system (#LfEffectManager,
+ * lf_enchant_do_payloads()) applies them.
  *
  * Name, weight and value are derived from the template and material as
  * DFU does (`DaggerfallUnityItem.LongName`, `.EffectiveWeight`, `.Value`).
@@ -349,8 +353,8 @@ lf_item_is_stackable_with(
  * lf_item_is_enchanted:
  * @self: an #LfItem
  *
- * Returns: %TRUE when the item carries enchantments (enchanted items
- *   never stack; their effects arrive with the magic system in M5)
+ * Returns: %TRUE when the item carries classic or custom enchantments
+ *   (enchanted items never stack)
  */
 gboolean
 lf_item_is_enchanted(LfItem *self);
@@ -388,8 +392,7 @@ lf_item_get_enchantment(
  * @type: a classic enchantment type (DFU `EnchantmentTypes`, at least 0)
  * @param: its parameter
  *
- * Records an enchantment.  M3 keeps and saves enchantments without
- * applying them (placeholder for the M5 magic system).
+ * Records a classic enchantment (lf_enchant_do_payloads() applies it).
  */
 void
 lf_item_add_enchantment(
@@ -405,8 +408,11 @@ lf_item_add_enchantment(
  * Returns: (transfer full): `a{sv}` with "uid" (`t`), "template",
  *   "group", "group-index", "material", "condition", "max-condition",
  *   "stack", "dye", "variant", "message", "value", "archive", "record"
- *   (`i`), "weight" (`d`, kilograms of one item) and "enchantments"
- *   (`a(ii)`), plus later milestones' fields
+ *   (`i`), "weight" (`d`, kilograms of one item), "enchantments"
+ *   (`a(ii)`) and (M5, optional when restoring) "magic" (`a{sv}`:
+ *   "custom" `a(ss)`, "name", "enchantment-points", "poison",
+ *   "potion-recipe", "artifact", "trapped-soul", "identified",
+ *   "time-rerolled", "time-leech")
  */
 GVariant *
 lf_item_save_state(LfItem *self);
@@ -425,6 +431,252 @@ lf_item_new_from_state(
 	LfItemTemplateTable  *templates,
 	GVariant             *state,
 	GError              **error
+);
+
+/* --- M5: magic properties --- */
+
+/**
+ * lf_item_add_custom_enchantment:
+ * @self: an #LfItem
+ * @effect_key: the enchantment effect's key
+ * @param: (nullable): its custom parameter
+ *
+ * Records a custom enchantment (DFU `CustomEnchantment`: effects without
+ * a classic type, from the item maker or mods).
+ */
+void
+lf_item_add_custom_enchantment(
+	LfItem      *self,
+	const gchar *effect_key,
+	const gchar *param
+);
+
+/**
+ * lf_item_get_custom_enchantment_count:
+ * @self: an #LfItem
+ *
+ * Returns: number of custom enchantments
+ */
+guint
+lf_item_get_custom_enchantment_count(LfItem *self);
+
+/**
+ * lf_item_get_custom_enchantment:
+ * @self: an #LfItem
+ * @index: an index
+ * @out_key: (out) (optional) (transfer none): the effect key
+ * @out_param: (out) (optional) (transfer none) (nullable): the parameter
+ *
+ * Returns: %TRUE when @index exists
+ */
+gboolean
+lf_item_get_custom_enchantment(
+	LfItem       *self,
+	guint         index,
+	const gchar **out_key,
+	const gchar **out_param
+);
+
+/**
+ * lf_item_clear_enchantments:
+ * @self: an #LfItem
+ *
+ * Drops every classic and custom enchantment (the item maker replaces
+ * them).
+ */
+void
+lf_item_clear_enchantments(LfItem *self);
+
+/**
+ * lf_item_get_custom_name:
+ * @self: an #LfItem
+ *
+ * Returns: (transfer none) (nullable): the item's own name (MAGIC.DEF
+ *   items, enchanted items), which lf_item_get_name() returns when set
+ */
+const gchar *
+lf_item_get_custom_name(LfItem *self);
+
+/**
+ * lf_item_set_custom_name:
+ * @self: an #LfItem
+ * @name: (nullable): the name; %NULL or "" restores the derived name
+ */
+void
+lf_item_set_custom_name(
+	LfItem      *self,
+	const gchar *name
+);
+
+/**
+ * lf_item_get_enchantment_points:
+ * @self: an #LfItem
+ *
+ * Returns: the enchantment points stored with the item (DFU
+ *   `enchantmentPoints`)
+ */
+gint
+lf_item_get_enchantment_points(LfItem *self);
+
+/**
+ * lf_item_set_enchantment_points:
+ * @self: an #LfItem
+ * @points: the points (negative values become 0)
+ */
+void
+lf_item_set_enchantment_points(
+	LfItem *self,
+	gint    points
+);
+
+/**
+ * lf_item_get_poison:
+ * @self: an #LfItem
+ *
+ * Returns: the poison applied to a weapon, %LF_POISON_NONE without one
+ */
+LfPoison
+lf_item_get_poison(LfItem *self);
+
+/**
+ * lf_item_set_poison:
+ * @self: an #LfItem
+ * @poison: the poison
+ */
+void
+lf_item_set_poison(
+	LfItem   *self,
+	LfPoison  poison
+);
+
+/**
+ * lf_item_get_potion_recipe:
+ * @self: an #LfItem
+ *
+ * Returns: the recipe key of a potion (lf_potion_recipe_get_key()), 0
+ *   for none
+ */
+gint
+lf_item_get_potion_recipe(LfItem *self);
+
+/**
+ * lf_item_set_potion_recipe:
+ * @self: an #LfItem
+ * @recipe_key: a recipe key, 0 for none
+ */
+void
+lf_item_set_potion_recipe(
+	LfItem *self,
+	gint    recipe_key
+);
+
+/**
+ * lf_item_get_artifact:
+ * @self: an #LfItem
+ *
+ * Returns: the MAGIC.DEF template index of an artifact, -1 otherwise
+ */
+gint
+lf_item_get_artifact(LfItem *self);
+
+/**
+ * lf_item_set_artifact:
+ * @self: an #LfItem
+ * @magic_def_index: the artifact's MAGIC.DEF index, -1 for none
+ */
+void
+lf_item_set_artifact(
+	LfItem *self,
+	gint    magic_def_index
+);
+
+/**
+ * lf_item_is_artifact:
+ * @self: an #LfItem
+ *
+ * Returns: %TRUE for an artifact
+ */
+gboolean
+lf_item_is_artifact(LfItem *self);
+
+/**
+ * lf_item_get_trapped_soul:
+ * @self: an #LfItem
+ *
+ * Returns: the mobile id of the soul in a soul gem, -1 for none
+ */
+gint
+lf_item_get_trapped_soul(LfItem *self);
+
+/**
+ * lf_item_set_trapped_soul:
+ * @self: an #LfItem
+ * @mobile_id: a mobile id, -1 for none
+ */
+void
+lf_item_set_trapped_soul(
+	LfItem *self,
+	gint    mobile_id
+);
+
+/**
+ * lf_item_is_identified:
+ * @self: an #LfItem
+ *
+ * Returns: %TRUE when the item's enchantments are known (the default)
+ */
+gboolean
+lf_item_is_identified(LfItem *self);
+
+/**
+ * lf_item_set_identified:
+ * @self: an #LfItem
+ * @identified: the flag
+ */
+void
+lf_item_set_identified(
+	LfItem   *self,
+	gboolean  identified
+);
+
+/**
+ * lf_item_get_time_effects_rerolled:
+ * @self: an #LfItem
+ *
+ * Returns: classic minute of the last reroll of the held effects
+ */
+guint32
+lf_item_get_time_effects_rerolled(LfItem *self);
+
+/**
+ * lf_item_set_time_effects_rerolled:
+ * @self: an #LfItem
+ * @classic_minute: lf_world_time_to_classic() of the reroll
+ */
+void
+lf_item_set_time_effects_rerolled(
+	LfItem  *self,
+	guint32  classic_minute
+);
+
+/**
+ * lf_item_get_time_health_leech:
+ * @self: an #LfItem
+ *
+ * Returns: classic minute of the last health leech
+ */
+guint32
+lf_item_get_time_health_leech(LfItem *self);
+
+/**
+ * lf_item_set_time_health_leech:
+ * @self: an #LfItem
+ * @classic_minute: the minute
+ */
+void
+lf_item_set_time_health_leech(
+	LfItem  *self,
+	guint32  classic_minute
 );
 
 G_END_DECLS

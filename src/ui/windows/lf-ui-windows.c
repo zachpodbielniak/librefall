@@ -91,6 +91,12 @@ lf_ui_windows_state_unref(gpointer data)
 	lf_ui_win_set_state(&w->sheet_state, &w->sheet_state_free, NULL, NULL);
 	lf_ui_win_set_state(&w->rest_state, &w->rest_state_free, NULL, NULL);
 	lf_ui_win_set_state(&w->options_state, &w->options_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->spellbook_state, &w->spellbook_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->spellmaker_state, &w->spellmaker_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->potion_maker_state, &w->potion_maker_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->item_maker_state, &w->item_maker_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->use_item_state, &w->use_item_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->effects_state, &w->effects_state_free, NULL, NULL);
 	g_free(w);
 }
 
@@ -691,6 +697,16 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_REST_WINDOW_NAME;
 	case LF_UI_WINDOW_KIND_OPTIONS:
 		return LF_UI_OPTIONS_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_SPELLBOOK:
+		return LF_UI_SPELLBOOK_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_SPELLMAKER:
+		return LF_UI_SPELLMAKER_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_POTION_MAKER:
+		return LF_UI_POTION_MAKER_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_ITEM_MAKER:
+		return LF_UI_ITEM_MAKER_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_USE_MAGIC_ITEM:
+		return LF_UI_USE_MAGIC_ITEM_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -926,7 +942,11 @@ lf_ui_windows_install(
 		LF_UI_INVENTORY_WINDOW_NAME, LF_UI_LOOT_WINDOW_NAME, LF_UI_PAUSE_MENU_NAME,
 		LF_UI_SAVE_WINDOW_NAME, LF_UI_DEATH_SCREEN_NAME,
 		/* M4 */
-		LF_UI_CHARACTER_SHEET_NAME, LF_UI_REST_WINDOW_NAME, LF_UI_OPTIONS_WINDOW_NAME
+		LF_UI_CHARACTER_SHEET_NAME, LF_UI_REST_WINDOW_NAME, LF_UI_OPTIONS_WINDOW_NAME,
+		/* M5 */
+		LF_UI_SPELLBOOK_WINDOW_NAME, LF_UI_SPELLMAKER_WINDOW_NAME,
+		LF_UI_POTION_MAKER_WINDOW_NAME, LF_UI_ITEM_MAKER_WINDOW_NAME,
+		LF_UI_USE_MAGIC_ITEM_WINDOW_NAME, LF_UI_ACTIVE_EFFECTS_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -960,7 +980,13 @@ lf_ui_windows_install(
 	    lf_ui_death_screen_create(ui, session, &local) == NULL ||
 	    lf_ui_character_sheet_create(ui, session, &local) == NULL ||
 	    lf_ui_rest_window_create(ui, session, &local) == NULL ||
-	    lf_ui_options_window_create(ui, session, &local) == NULL) {
+	    lf_ui_options_window_create(ui, session, &local) == NULL ||
+	    lf_ui_spellbook_window_create(ui, session, &local) == NULL ||
+	    lf_ui_spellmaker_window_create(ui, session, &local) == NULL ||
+	    lf_ui_potion_maker_window_create(ui, session, &local) == NULL ||
+	    lf_ui_item_maker_window_create(ui, session, &local) == NULL ||
+	    lf_ui_use_magic_item_window_create(ui, session, &local) == NULL ||
+	    lf_ui_active_effects_create(ui, session, &local) == NULL) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -987,6 +1013,20 @@ lf_ui_windows_install(
 	return TRUE;
 }
 
+/* debug.spellmaker-anywhere of the session's configuration (M5) */
+static gboolean
+crafting_allowed(LfUiWindows *w)
+{
+	g_autoptr(LfSession) session = NULL;
+	gboolean allowed;
+
+	session = lf_ui_windows_get_session(w);
+	if (session == NULL)
+		return FALSE;
+	g_object_get(lf_session_get_config(session), "debug-spellmaker-anywhere", &allowed, NULL);
+	return allowed;
+}
+
 gboolean
 lf_ui_windows_open(
 	LfUiManager    *ui,
@@ -1000,6 +1040,11 @@ lf_ui_windows_open(
 	if (w == NULL || kind == LF_UI_WINDOW_KIND_LOOT)
 		return FALSE;
 	if (lf_ui_win_root_name(kind) == NULL)
+		return FALSE;
+	/* M5: the crafting stations open only with debug.spellmaker-anywhere
+	 * until M6 places them in the mages guild */
+	if ((kind == LF_UI_WINDOW_KIND_SPELLMAKER || kind == LF_UI_WINDOW_KIND_POTION_MAKER ||
+	     kind == LF_UI_WINDOW_KIND_ITEM_MAKER) && !crafting_allowed(w))
 		return FALSE;
 	/* opening the inventory replaces the loot view of the same art */
 	if (kind == LF_UI_WINDOW_KIND_INVENTORY && kind_is_open(w, LF_UI_WINDOW_KIND_LOOT))
@@ -1175,12 +1220,21 @@ lf_ui_windows_handle_action(
 	}
 
 	/* M4: the character sheet and the rest window toggle like the
-	 * inventory, closing whatever else is open first */
-	if (strcmp(action, "character-sheet") == 0 || strcmp(action, "rest") == 0) {
+	 * inventory, closing whatever else is open first; M5: so do the
+	 * spellbook (cast-spell, spellbook) and the use magic item window */
+	if (strcmp(action, "character-sheet") == 0 || strcmp(action, "rest") == 0 ||
+	    strcmp(action, "cast-spell") == 0 || strcmp(action, "spellbook") == 0 ||
+	    strcmp(action, "use-magic-item") == 0) {
 		LfUiWindowKind kind;
 
-		kind = strcmp(action, "rest") == 0 ? LF_UI_WINDOW_KIND_REST
-		                                   : LF_UI_WINDOW_KIND_CHARACTER_SHEET;
+		if (strcmp(action, "rest") == 0)
+			kind = LF_UI_WINDOW_KIND_REST;
+		else if (strcmp(action, "character-sheet") == 0)
+			kind = LF_UI_WINDOW_KIND_CHARACTER_SHEET;
+		else if (strcmp(action, "use-magic-item") == 0)
+			kind = LF_UI_WINDOW_KIND_USE_MAGIC_ITEM;
+		else
+			kind = LF_UI_WINDOW_KIND_SPELLBOOK;
 		if (kind_is_open(w, kind))
 			return lf_ui_windows_close(ui, kind);
 		while (w->stack->len > 0) {
