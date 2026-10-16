@@ -344,6 +344,26 @@ const gchar *
 lf_talk_manager_get_work_quest(LfTalkManager *self);
 
 /**
+ * lf_talk_manager_take_work:
+ * @self: an #LfTalkManager
+ * @npc: the person the player clicked
+ *
+ * Whether @npc offers the work a "work" answer told of (Daggerfall
+ * Unity's IsNpcOfferingQuest over npcsWithWork): a static person with
+ * the talk service, not a quest person, standing in the building of
+ * the work questor (lf_talk_manager_get_work_questor()).  A %TRUE
+ * answer hands the work over (DFU RemoveNpcQuestor): the windows open
+ * the quest offer for @npc and the next "work" question picks anew.
+ *
+ * Returns: %TRUE when @npc offers the work
+ */
+gboolean
+lf_talk_manager_take_work(
+	LfTalkManager *self,
+	LfNpc         *npc
+);
+
+/**
  * lf_talk_manager_reset:
  * @self: an #LfTalkManager
  *

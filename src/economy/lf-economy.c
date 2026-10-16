@@ -537,6 +537,22 @@ room_cost(
 	return per_day * days;
 }
 
+/*
+ * knight_room:
+ * M6 integration: DaggerfallTavernWindow's KnightlyOrder.FreeTavernRooms
+ * (a high enough rank, or the order of the region the player is in).
+ */
+static gboolean
+knight_room(LfEconomy *self)
+{
+	LfGuildManager *guilds;
+	LfGuild *knight;
+
+	guilds = self->session != NULL ? lf_session_get_guilds(self->session) : NULL;
+	knight = guilds != NULL ? lf_guild_manager_get_membership(guilds, LF_GUILD_KIND_KNIGHTLY_ORDER) : NULL;
+	return knight != NULL && lf_guild_free_tavern_rooms(knight, lf_economy_player_region(self->session));
+}
+
 gint
 lf_economy_get_room_price(
 	LfEconomy *self,
@@ -549,6 +565,8 @@ lf_economy_get_room_price(
 
 	info = lf_economy_lookup_building(self, key);
 	if (info == NULL || days < 1)
+		return 0;
+	if (knight_room(self))
 		return 0;
 	return lf_economy_trade_price(self->session, room_cost(lf_economy_now(self->session), days),
 	                              CLAMP(info->quality, 1, 20), FALSE);
@@ -592,7 +610,8 @@ lf_economy_rent_room(
 		return refuse(error, "You do not have enough gold.");
 	lf_economy_deduct_gold(self->session, price);
 	if (price == 0)
-		lf_session_post_message(self->session, "The room is free for Heart's Day.");
+		lf_session_post_message(self->session, knight_room(self) ? "The room is free for a knight such as you."
+		                                                         : "The room is free for Heart's Day.");
 
 	/* --- a new room, or more nights in the old one --- */
 	if (room != NULL && room->expiry > now) {

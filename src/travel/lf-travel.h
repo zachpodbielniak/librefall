@@ -228,7 +228,11 @@ lf_travel_get_player_pixel(
  *   replaced
  *
  * DaggerfallTravelPopUp.OnPush: a horse (transportation item 1) or a
- * small cart (item 0) in the player's inventory, the owned ship.
+ * small cart (item 0) in the player's inventory, the owned ship; a
+ * guild membership with free ship travel also counts as a ship, and a
+ * knightly order's free inns set @free_tavern_rooms (never cleared).
+ * lf_travel_plan() also applies the memberships' fast travel to the
+ * trip's time before pricing it.
  */
 void
 lf_travel_fill_player_options(

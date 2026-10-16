@@ -310,7 +310,8 @@ lf_economy_get_shop_quality_text(
  * @days: nights to stay
  *
  * CalculateRoomCost (7 gold a night, Heart's Day free) bargained at the
- * tavern's quality.
+ * tavern's quality; free for a knightly order's member whose rank or
+ * region earns it (KnightlyOrder.FreeTavernRooms).
  *
  * Returns: the price, 0 for an unknown tavern
  */

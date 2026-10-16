@@ -384,18 +384,108 @@ The session's weather: =current()=, =set(nick)=, =slot(climate)=, =set_slot(clim
 | =answer(prompt, button)= | =lf_quest_machine_answer_prompt()= |
 | =log()= | the journal: ="uid:quest:step"= per step, comma separated |
 | =stop(uid)= | ends a run now (=end= is a Lua keyword) |
+| =site(uid, symbol)= | how a place resource was bound: ="kind:map_x,map_y:building:name"= (=LfQuestSiteKind= nick), =nil= when unbound (U6.7) |
+| =person(uid, symbol)= | the load id of a Person resource's NPC, =nil= (U6.7) |
+| =offer(npc)= | the quest a person (load id) offers, =nil= for none (U6.7) |
+| =accept(name, npc)= | starts an offered quest with the person as its questor; the run's uid (U6.7) |
+| =has_item(uid, symbol)= | the player carries the quest item (U6.7) |
+| =use_item(item)= | uses an inventory item (uid) as the inventory's use mode does: letters are read (U6.7) |
+| =notebook(page)= | ="notes"=, ="finished"= or ="messages"=: the entries separated by blank lines (U6.7) |
 
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
-Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]); each unit owns its module and adds functions.  Until a unit lands, its C functions answer empty values or raise =LF_ERROR_NOT_IMPLEMENTED=.
+Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].
 
-| Module | Functions (unit) |
-|--------+------------------|
-| =lf.npc= | =count()=, =id(index)= (load id), =name(load_id)=, =service(load_id)= (=LfNpcService= nick), =click(load_id)= (U6.3) |
-| =lf.talk= | =start(load_id)=, =topics(category)= (captions separated by =\|=), =ask(category, index [, tone])= (the answer), =stop()=, =expand(text)= (macros) (U6.4) |
-| =lf.society= | =faction(name)=, =faction_name(id)=, =reputation(id)=, =change_reputation(id, delta [, propagate])=, =is_member(id)=, =rank(id)=, =join(id)=, =building(name)=, =building_name(key)= (U6.2) |
-| =lf.economy= | =balance([region])=, =deposit(amount [, region])=, =withdraw(amount [, region])=, =rent_room(key, days)=, =training_price(skill)=, =train(skill [, faction])= (U6.5) |
-| =lf.crime= | =commit(crime [, witnessed])=, =current()=, =legal_reputation([region])=, =arrest()= (U6.6) |
+*** lf.npc (U6.3)
+
+| Function | Returns |
+|----------+---------|
+| =count()= | people in the active space |
+| =id(index)= | a person's load id (0 based), =nil= past the end |
+| =name(load_id)= | the person's name, =nil= |
+| =service(load_id)= | =LfNpcService= nick |
+| =click(load_id)= | boolean: clicks the person as the player would (talk mode) |
+| =kind(load_id)= | =LfNpcKind= nick: =static=, =mobile=, =guard= |
+| =faction(load_id)= | the person's faction id |
+| =building(load_id)= | packed building key, -1 outside |
+| =race(load_id)= | =LfRace= nick |
+| =distance(load_id)= | metres from the player's feet |
+| =kill(load_id)= | boolean: marks the person dead (crimes are the crime system's) |
+| =mobile_count()= | townsfolk walking now |
+| =max_population()= | the most townsfolk the town allows |
+| =spawn_guards([count])= | city watch near the player (0 or no count: 2 .. 5); raises outside towns |
+| =refresh()= | places the people of the space again |
+
+*** lf.talk (U6.4)
+
+| Function | Returns |
+|----------+---------|
+| =start(load_id)= | boolean: begins talking to a person |
+| =topics(category)= | the captions of a category (=LfTalkQuestion= nick: =local-building=, =person=, =work=, =organization=, =news=) separated by =\|= |
+| =ask(category, index [, tone])= | the answer (tone =polite=, =normal=, =blunt=) |
+| =stop()= | =true=: ends the conversation |
+| =expand(text)= | the text with its macros expanded |
+| =greeting()= | the person's greeting, =nil= |
+| =question(category, index [, tone])= | what the player says asking it, =nil= |
+| =reaction(load_id)= | the person's reaction to the player (below -20: no answer) |
+| =rumors()= | rumours in the mill |
+
+*** lf.society (U6.2)
+
+| Function | Returns |
+|----------+---------|
+| =faction(name)= | a faction's id, -1 |
+| =faction_name(id)= | the name, =nil= |
+| =reputation(id)=, =set_reputation(id, value)= | the player's reputation; =true= |
+| =change_reputation(id, delta [, propagate])= | the new reputation (propagated to allies, enemies and the tree by default) |
+| =is_member(id)=, =rank(id)= | boolean; the rank (-1 not a member) |
+| =join(id)=, =leave(id)= | boolean |
+| =can_join(id)= | =true= when eligible, else the refusal as a string |
+| =check_service(id, service)= | =true= when the =LfGuildService= nick is allowed now, else the reason |
+| =guild_kind(id)= | =LfGuildKind= nick (=none=) |
+| =title(id)= | the player's rank title, =nil= |
+| =power(id)= | the faction's power |
+| =legal(region)= | the region's legal reputation store |
+| =building(name)=, =building_name(key)= | a town building's key (-1); its name (=nil=) |
+| =building_open(key)=, =building_locked(key)= | opening hours now; the door rule with =building-locked= |
+| =discover(key)=, =discovered(key)= | marks a building discovered; boolean |
+
+*** lf.economy (U6.5)
+
+| Function | Returns |
+|----------+---------|
+| =balance([region])= | gold in a region's bank (default: the player's region) |
+| =deposit(amount [, region])=, =withdraw(amount [, region])= | boolean |
+| =letter(amount [, region])=, =deposit_letters([region])= | boolean: a letter of credit; every letter into the account |
+| =loan(amount [, region])=, =repay(amount [, region])= | boolean |
+| =loan_amount([region])=, =max_loan([region])= | ints |
+| =buy_house([key])=, =sell_house()=, =owns_house([region])= | booleans |
+| =buy_ship([kind])=, =sell_ship()=, =owns_ship()= | booleans (kind 0 small, 1 large) |
+| =building()= | the key of the building the player is in, -1 |
+| =stock_count(key)=, =stock_uid(key, index)= | goods on sale (stocked on first look); a good's uid |
+| =buy(key, uid)=, =sell(key, uid)=, =repair(key, uid)=, =identify(key, uid)= | booleans |
+| =collect(key)= | finished repairs handed back |
+| =price(key, uid [, mode])= | a trade price (=LfTradeMode= nick, =buy= by default) |
+| =open(key)= | the shop trades now |
+| =rent_room(key, days)=, =has_room(key)= | booleans (rooms are free for knights whose order grants it) |
+| =buy_food(key [, dish])= | boolean (0 ale .. 10 stew) |
+| =training_price(skill)=, =train(skill [, faction])= | the price (=LfSkill= nick); boolean |
+| =price_adjustment([region])= | the regional price adjustment, per mille |
+
+*** lf.crime (U6.6)
+
+| Function | Returns |
+|----------+---------|
+| =commit(crime [, witnessed])= | =true=: records a crime (=LfCrime= nick, witnessed by default) |
+| =current()=, =region()= | the pursued crime's nick (=none=) and region (-1) |
+| =clear()= | =true=: the pursuit ends |
+| =legal_reputation([region])= | the region's legal reputation |
+| =change_legal_reputation(delta [, region])= | the new reputation (reason =script=) |
+| =banished([region])=, =set_banished(banished [, region])= | boolean; =true= |
+| =in_town()= | the player is in a town |
+| =arrest()=, =arrested()= | the guards take the player (=false= without a crime); waiting for the court |
+| =court([plea])= | judges (plea nick, =guilty= by default) and serves the sentence: the punishment's nick |
+| =reputation_loss(crime)= | the classic legal reputation loss of a crime |
 
 ** Script files: lf_mod_host_load_script_file()
 

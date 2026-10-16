@@ -1025,6 +1025,48 @@ end_swing(LfMelee *self)
  * resolve_hit:
  * WeaponManager.MeleeDamage and WeaponDamage at the hit frame.
  */
+/*
+ * hit_townsperson:
+ * The walking person (not a static one: Daggerfall Unity's weapons pass
+ * through those) the swing reaches before any wall.  Returns TRUE when
+ * one was hit; the swing then hits nothing else.
+ */
+static gboolean
+hit_townsperson(
+	LfMelee          *self,
+	LfCollisionWorld *collision,
+	const gfloat     *eye,
+	const gfloat     *forward
+){
+	LfCollisionHit wall;
+	LfNpcManager *npcs;
+	LfCrimeSystem *crime;
+	LfNpc *npc;
+	gfloat distance;
+	gboolean killed;
+
+	npcs = lf_session_get_npcs(self->session);
+	if (npcs == NULL)
+		return FALSE;
+	npc = lf_npc_manager_pick(npcs, eye, forward, LF_MELEE_REACH, &distance);
+	if (npc == NULL || lf_npc_get_kind(npc) == LF_NPC_KIND_STATIC)
+		return FALSE;
+	if (collision != NULL && lf_collision_world_raycast_solid(collision, eye, forward, LF_MELEE_REACH, &wall) &&
+	    wall.distance < distance)
+		return FALSE;
+
+	g_object_ref(npc);
+	killed = lf_npc_get_kind(npc) != LF_NPC_KIND_GUARD;
+	lf_session_play_sound(self->session, LF_COMBAT_CLIP_HIT1, NULL, 1.0f);
+	if (killed)
+		lf_npc_kill(npc);
+	crime = lf_session_get_crime(self->session);
+	if (crime != NULL)
+		lf_crime_system_person_attacked(crime, self->session, npc, killed);
+	g_object_unref(npc);
+	return TRUE;
+}
+
 static void
 resolve_hit(LfMelee *self)
 {
@@ -1084,6 +1126,15 @@ resolve_hit(LfMelee *self)
 		                             &distance, point);
 		if (found != NULL)
 			target = (LfEntity *)g_object_ref(found);
+	}
+
+	/* M6 integration: a townsperson in reach (WeaponManager's
+	 * MobilePersonNPC hit): an ordinary one dies (murder), a guard
+	 * turns on the player (assault: the crime system calls the watch,
+	 * which takes the guards among the townsfolk first) */
+	if (target == NULL && hit_townsperson(self, collision, eye, forward)) {
+		g_signal_emit(self, signals[SIGNAL_MISS], 0, NULL);
+		return;
 	}
 
 	/* thin air or a wall (WeaponEnvDamage: a thud or a clang) */

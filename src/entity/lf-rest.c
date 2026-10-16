@@ -28,6 +28,7 @@
 #include "librefall.h"
 #include "entity/lf-progression-private.h"
 #include "crime/lf-crime-private.h"
+#include "economy/lf-economy-private.h"
 
 #include <math.h>
 
@@ -194,6 +195,49 @@ finish(
  * Validation first (nothing changes on a refusal), the decision hook
  * last, so a handler only votes on a rest that could start.
  */
+/*
+ * may_rest_inside:
+ * Daggerfall Unity's CanRest for a building of a town: outside a
+ * building (or outside a town) anything goes here; inside, a room the
+ * economy rents to the player, the house the bank says the player owns
+ * in this region, or a guild hall (not a tavern) of a guild that lets
+ * the player rest.
+ */
+static gboolean
+may_rest_inside(LfSession *session)
+{
+	const LfBuildingInfo *info;
+	LfEconomy *economy;
+	LfGuildManager *guilds;
+	LfBank *bank;
+	gint region;
+	gint key;
+
+	key = lf_economy_current_building_key(session);
+	if (key == LF_BUILDING_KEY_NONE || !lf_crime_is_player_in_town(session, FALSE, FALSE))
+		return TRUE;
+	economy = lf_session_get_economy(session);
+	if (economy == NULL)
+		return TRUE;
+	if (lf_economy_has_room(economy, key))
+		return TRUE;
+	region = lf_economy_player_region(session);
+	bank = lf_economy_get_bank(economy);
+	if (bank != NULL && region >= 0 && lf_bank_owns_house(bank, region) &&
+	    lf_bank_get_house_key(bank, region) == key)
+		return TRUE;
+	info = lf_economy_lookup_building(economy, key);
+	guilds = lf_session_get_guilds(session);
+	if (info != NULL && guilds != NULL && info->building_type != LF_BUILDING_TYPE_TAVERN) {
+		LfGuild *guild;
+
+		guild = lf_guild_manager_get_guild(guilds, info->faction_id);
+		if (guild != NULL && lf_guild_can_rest(guild))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 gboolean
 lf_rest_start(
 	LfRest      *self,
@@ -260,6 +304,15 @@ lf_rest_start(
 	if (lf_session_get_crime(session) != NULL &&
 	    !lf_crime_system_check_rest(lf_session_get_crime(session), session, mode, error))
 		return FALSE;
+
+	/* --- M6 integration: inside a town's building (DFU CanRest) the
+	 * player rests only in a rented room, in the house the player owns,
+	 * or in a guild hall whose members may rest (taverns excluded: their
+	 * data marks them all as fighters' halls) --- */
+	if (mode != LF_REST_MODE_LOITER && !may_rest_inside(session)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "rest: You have not rented a room here.");
+		return FALSE;
+	}
 
 	/* --- the hook --- */
 	event = lf_hook_event_new(LF_HOOK_REST_START);

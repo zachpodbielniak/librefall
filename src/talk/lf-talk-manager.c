@@ -250,6 +250,15 @@ lf_talk_manager_init(LfTalkManager *self)
 	self->race_faction = -1;
 }
 
+static void
+on_politics(
+	LfFactionTable *table,
+	const gchar    *event,
+	gint            faction,
+	gint            other,
+	LfTalkManager  *self
+);
+
 LfTalkManager *
 lf_talk_manager_new(LfSession *session)
 {
@@ -259,6 +268,11 @@ lf_talk_manager_new(LfSession *session)
 
 	self = (LfTalkManager *)g_object_new(LF_TYPE_TALK_MANAGER, NULL);
 	g_set_weak_pointer(&self->session, session);
+	/* M6 integration: the faction politics of the session's table become
+	 * news (DFU AddNonQuestRumor from RegionPowerAndConditionsUpdate) */
+	if (session != NULL && lf_session_get_factions(session) != NULL)
+		g_signal_connect_object(lf_session_get_factions(session), "politics", G_CALLBACK(on_politics),
+		                        self, (GConnectFlags)0);
 	return self;
 }
 
@@ -1649,6 +1663,93 @@ seed_news(LfTalkManager *self)
 	}
 }
 
+/*
+ * add_politics_rumor:
+ * DFU AddNonQuestRumor: the record's text, told for 43140 minutes; a
+ * sign's message (types 26, 27, 28 and the calamities) carries flag 1,
+ * a spoken rumour flag 8.
+ */
+static void
+add_politics_rumor(
+	LfTalkManager *self,
+	gint           faction1,
+	gint           faction2,
+	gint           region,
+	gint           type,
+	gint           text_id
+){
+	g_autofree gchar *text = NULL;
+	LfWorldTime *clock;
+	LfMacros *macros;
+	guint32 now;
+	gint flags;
+
+	macros = talk_macros(self);
+	if (macros == NULL)
+		return;
+	text = lf_macros_get_record_text(macros, (guint)text_id);
+	if (text == NULL)
+		return;
+	clock = lf_session_get_world_time(self->session);
+	now = clock != NULL ? lf_world_time_to_classic(clock) : 0;
+	flags = (type == 26 || type == 27 || type == 28 || type == 4 || type == 7 || type == 10 || type == 18) ? 1 : 8;
+	lf_rumor_mill_add_rumor(self->rumors, faction1, faction2, region, type, flags, now + LF_TALK_RUMOR_LIFETIME,
+	                        text_id, text);
+}
+
+/* a province faction's own region for its sign messages, -1 otherwise */
+static gint
+province_region(
+	LfFactionTable *table,
+	gint            faction
+){
+	const LfFactionData *data;
+
+	data = lf_faction_table_get_faction(table, faction);
+	if (data == NULL || data->type != LF_FACTION_TYPE_PROVINCE)
+		return -1;
+	return data->region;
+}
+
+/*
+ * on_politics:
+ * LfFactionTable::politics, as RegionPowerAndConditionsUpdate tells it:
+ * alliances and rivalries ending (1402, 1403), starting (1400, 1401,
+ * each province with its sign message 1481 or 1482 in its own region)
+ * and new rulers (1480, type 12).
+ */
+static void
+on_politics(
+	LfFactionTable *table,
+	const gchar    *event,
+	gint            faction,
+	gint            other,
+	LfTalkManager  *self
+){
+	gint region;
+
+	if (self->session == NULL || event == NULL)
+		return;
+	if (g_strcmp0(event, "alliance-ended") == 0) {
+		add_politics_rumor(self, faction, other, -1, LF_TALK_RUMOR_TYPE_GENERAL, 1402);
+	} else if (g_strcmp0(event, "rivalry-ended") == 0) {
+		add_politics_rumor(self, faction, other, -1, LF_TALK_RUMOR_TYPE_GENERAL, 1403);
+	} else if (g_strcmp0(event, "alliance-started") == 0 || g_strcmp0(event, "rivalry-started") == 0) {
+		gboolean alliance;
+
+		alliance = g_strcmp0(event, "alliance-started") == 0;
+		region = province_region(table, faction);
+		if (region != -1)
+			add_politics_rumor(self, faction, other, region, alliance ? 26 : 27, alliance ? 1481 : 1482);
+		region = province_region(table, other);
+		if (region != -1)
+			add_politics_rumor(self, other, faction, region, alliance ? 26 : 27, alliance ? 1481 : 1482);
+		add_politics_rumor(self, faction, other, -1, LF_TALK_RUMOR_TYPE_GENERAL, alliance ? 1400 : 1401);
+	} else if (g_strcmp0(event, "new-ruler") == 0) {
+		add_politics_rumor(self, faction, 0, -1, 12, 1480);
+	}
+}
+
 /* whether the mill holds a general rumour */
 static gboolean
 has_common_rumors(LfTalkManager *self)
@@ -2117,6 +2218,34 @@ lf_talk_manager_get_work_quest(LfTalkManager *self)
 	g_return_val_if_fail(LF_IS_TALK_MANAGER(self), NULL);
 
 	return self->work_quest;
+}
+
+/*
+ * lf_talk_manager_take_work:
+ * The clicked static talker of the work questor's building stands in
+ * for the questor (DFU places the work questor on a person of the
+ * building); the work is then given away.
+ */
+gboolean
+lf_talk_manager_take_work(
+	LfTalkManager *self,
+	LfNpc         *npc
+){
+	guint64 uid;
+
+	g_return_val_if_fail(LF_IS_TALK_MANAGER(self), FALSE);
+	g_return_val_if_fail(LF_IS_NPC(npc), FALSE);
+
+	if (self->work_questor == NULL || self->work_quest == NULL)
+		return FALSE;
+	if (lf_npc_get_kind(npc) != LF_NPC_KIND_STATIC || lf_npc_get_service(npc) != LF_NPC_SERVICE_TALK ||
+	    lf_npc_get_quest_person(npc, &uid, NULL))
+		return FALSE;
+	if (lf_npc_get_building_key(npc) == LF_BUILDING_KEY_NONE ||
+	    lf_npc_get_building_key(npc) != lf_npc_get_building_key(self->work_questor))
+		return FALSE;
+	clear_work(self);
+	return TRUE;
 }
 
 void

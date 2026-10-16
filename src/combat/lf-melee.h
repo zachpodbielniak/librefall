@@ -67,9 +67,12 @@ G_DECLARE_FINAL_TYPE(LfMelee, lf_melee, LF, MELEE, GObject)
  * not behind a wall), lf_formulas_calculate_attack(), lf_entity_damage()
  * (source melee or hand-to-hand), skill tallies (weapon skill, critical
  * strike, backstabbing), fatigue cost, a passive target turns hostile;
- * sounds through lf_session_play_sound() (swing, hit, parry).  Hitting
- * an action object or door does what DFU does (bash) in a later
- * milestone.
+ * sounds through lf_session_play_sound() (swing, hit, parry).  With
+ * no entity in reach a walking townsperson can be struck
+ * (lf_npc_manager_pick()): an ordinary one dies and the swing is a
+ * murder, a guard's is an assault (lf_crime_system_person_attacked());
+ * #LfMelee::miss is emitted for these swings.  Hitting an action object
+ * or door does what DFU does (bash) in a later milestone.
  *
  * GPU-free: #LfWeaponView draws it.  The session owns one
  * (lf_session_get_melee()) and steps it after the motor.

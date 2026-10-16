@@ -1083,10 +1083,19 @@ on_npc_activated(
 		break;
 	case LF_NPC_SERVICE_TALK:
 	default:
+		/* M6 integration: a talker in the building a "work" answer
+		 * named offers that work (DFU TalkToStaticNPC's QuestOffer) */
+		session = lf_ui_windows_get_session(w);
+		if (session != NULL && lf_session_get_talk(session) != NULL &&
+		    lf_talk_manager_take_work(lf_session_get_talk(session), npc)) {
+			opened = lf_ui_quest_offer_window_open(ui, npc, &error);
+			break;
+		}
 		opened = lf_ui_talk_window_open(ui, npc, &error);
 		break;
 	}
-	session = lf_ui_windows_get_session(w);
+	if (session == NULL)
+		session = lf_ui_windows_get_session(w);
 	if (!opened && error != NULL && session != NULL &&
 	    !g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED))
 		lf_session_post_message(session, error->message);

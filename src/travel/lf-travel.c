@@ -257,6 +257,48 @@ lf_travel_get_player_pixel(
 	return world != NULL && lf_world_get_map_pixel(world, out_x, out_y);
 }
 
+/*
+ * guild_benefits:
+ * M6 integration, the guild memberships' travel benefits
+ * (DaggerfallTravelPopUp.OnPush and TravelTimeCalculator): free passage
+ * on ships (GuildManager.FreeShipTravel), free inns for a knightly
+ * order's members (KnightlyOrder.FreeTavernRooms, by the region the
+ * player is in), and, with @minutes, the trip shortened by every
+ * membership in turn (GuildManager.FastTravel).
+ */
+static gint
+guild_benefits(
+	LfSession       *session,
+	LfTravelOptions *options,
+	gint             minutes
+){
+	g_autoptr(GArray) memberships = NULL;
+	LfGuildManager *guilds;
+	LfGuild *knight;
+	guint i;
+
+	guilds = lf_session_get_guilds(session);
+	if (guilds == NULL)
+		return minutes;
+	memberships = lf_guild_manager_get_memberships(guilds);
+	for (i = 0; memberships != NULL && i < memberships->len; i++) {
+		LfGuild *guild;
+
+		guild = lf_guild_manager_get_guild(guilds, g_array_index(memberships, gint, i));
+		if (guild == NULL)
+			continue;
+		if (options != NULL && lf_guild_free_ship_travel(guild))
+			options->has_ship = TRUE;
+		if (minutes >= 0)
+			minutes = lf_guild_fast_travel(guild, minutes);
+	}
+	knight = lf_guild_manager_get_membership(guilds, LF_GUILD_KIND_KNIGHTLY_ORDER);
+	if (options != NULL && knight != NULL &&
+	    lf_guild_free_tavern_rooms(knight, lf_crime_get_player_region(session)))
+		options->free_tavern_rooms = TRUE;
+	return minutes;
+}
+
 void
 lf_travel_fill_player_options(
 	LfTravel        *self,
@@ -274,6 +316,7 @@ lf_travel_fill_player_options(
 	options->has_horse = FALSE;
 	options->has_cart = FALSE;
 	options->has_ship = self->owns_ship;
+	(void)guild_benefits(session, options, -1);
 
 	player = lf_session_get_player(session);
 	items = player != NULL ? lf_entity_get_items(LF_ENTITY(player)) : NULL;
@@ -389,6 +432,18 @@ lf_travel_plan(
 
 	lf_travel_plan_compute(lf_world_get_maps(world), from_x, from_y, to_x, to_y, &options,
 	                       out_plan);
+	/* the guilds' fast travel shortens the trip before it is priced */
+	{
+		gint minutes;
+
+		minutes = guild_benefits(session, NULL, out_plan->minutes);
+		if (minutes != out_plan->minutes) {
+			out_plan->minutes = minutes;
+			out_plan->days = lf_travel_time_days(minutes);
+			lf_travel_time_calculate_cost(minutes, out_plan->ocean_pixels, &options,
+			                              &out_plan->pieces_cost, &out_plan->total_cost);
+		}
+	}
 	return TRUE;
 }
 

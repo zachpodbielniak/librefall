@@ -1313,6 +1313,12 @@ create_gameplay(LfSession *self)
 	lf_effects_attach(self);
 	/* M5 integration: cast-spell actions (spell traps) */
 	lf_spell_trap_attach(self);
+	/* M6 integration: the towns' systems follow the session from the
+	 * start (they would also attach on their first tick): the building
+	 * directory follows towns, interiors and the doors' rules, the law
+	 * finds the world's doors */
+	lf_building_directory_attach(self->buildings, self);
+	lf_crime_system_attach(self->crime, self);
 	g_signal_connect_object(self->config, "notify::debug-god-mode",
 	                        G_CALLBACK(on_god_mode_changed), self, (GConnectFlags)0);
 }
@@ -2125,6 +2131,9 @@ lf_session_set_player(
 		lf_loot_system_set_player(self->loot, player);
 	if (self->progression != NULL)
 		lf_progression_set_player(self->progression, player);
+	/* M6: the faction table reads the player's social standing */
+	if (self->factions != NULL)
+		lf_faction_table_set_player(self->factions, player);
 	lf_effect_manager_set_session(lf_entity_get_effects(LF_ENTITY(player)), self);
 
 	career = lf_entity_get_career(LF_ENTITY(player));
