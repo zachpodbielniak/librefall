@@ -1,0 +1,42 @@
+# enemy-spells.yaml - the spells spellcasting enemies know (lf-enemy-spells.c)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# M5 (U5.3).  SPELLS.STD spell ids per monster (mobile id = DFU
+# MonsterCareers value) and the class enemy lists by level / 3, as
+# Daggerfall Unity's EnemyEntity took them from FALL.EXE (ImpSpells ..
+# AncientLichSpells, EnemyClassSpells), with SetEnemySpells' spell
+# points (10 x level + 100) and magic school skill (80).  Numbers only:
+# the spells' names and effects come from the player's SPELLS.STD at run
+# time.  See docs/combat/spells.org.
+provenance:
+  source: "Daggerfall Unity Assets/Scripts/Game/Entities/EnemyEntity.cs (spell lists, SetEnemyCareer, SetEnemySpells)"
+  license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
+data:
+  spell-points-base: 100
+  spell-points-per-level: 10
+  school-skill: 80
+  # level / 3 picks a set, at most the last
+  class-sets:
+    - [16, 20]                     # FrostDaedraSpells
+    - [22, 23, 31]                 # DaedrothSpells
+    - [6, 7, 22, 25, 31]           # OrcShamanSpells
+    - [8, 50]                      # VampireAncientSpells
+    - [8, 10, 14, 60, 67]          # DaedraLordSpells
+    - [8, 10, 14, 34, 60]          # LichSpells
+    - [8, 10, 14, 29, 31, 34, 60]  # AncientLichSpells
+  monsters:
+    - { id: 1,  spells: [7, 10, 29, 44] }                # Imp
+    - { id: 18, spells: [34] }                           # Ghost
+    - { id: 21, spells: [6, 7, 22, 25, 31] }             # Orc shaman
+    - { id: 23, spells: [28, 31] }                       # Wraith
+    - { id: 25, spells: [16, 20] }                       # Frost daedra
+    - { id: 26, spells: [14, 25] }                       # Fire daedra
+    - { id: 27, spells: [22, 23, 31] }                   # Daedroth
+    - { id: 28, spells: [51] }                           # Vampire
+    - { id: 29, spells: [52, 67] }                       # Daedra seducer
+    - { id: 30, spells: [8, 50] }                        # Vampire ancient
+    - { id: 31, spells: [8, 10, 14, 60, 67] }            # Daedra lord
+    - { id: 32, spells: [8, 10, 14, 34, 60] }            # Lich
+    - { id: 33, spells: [8, 10, 14, 29, 31, 34, 60] }    # Ancient lich

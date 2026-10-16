@@ -38,8 +38,10 @@ G_BEGIN_DECLS
  * spells, and gives spellcasting class enemies magicka.  Called once for
  * a newly spawned enemy (the session's entity-spawned handler).
  *
- * Returns: %TRUE on success (an enemy without spells succeeds); contract
- *   stub: %LF_ERROR_NOT_IMPLEMENTED
+ * Spells missing from the user's SPELLS.STD (or not convertible) are
+ * skipped.
+ *
+ * Returns: %TRUE on success (an enemy without spells succeeds)
  */
 gboolean
 lf_enemy_spells_assign(
@@ -60,8 +62,13 @@ lf_enemy_spells_assign(
  * with a clear line, a caster-only spell when it benefits), with at
  * least 1 magicka left.
  *
- * Returns: (transfer none) (nullable): the spell, %NULL for none;
- *   contract stub: %NULL
+ * Within melee reach the candidates are touch spells and caster-only
+ * spells (with `enhancements.enhanced-combat-ai`: touch and area around
+ * caster), between 6 and 51.2 m single and area at range spells.  A
+ * spell whose effects the target (the caster, for caster-only spells)
+ * already carries is not chosen.
+ *
+ * Returns: (transfer none) (nullable): the spell, %NULL for none
  */
 LfEffectBundleSettings *
 lf_enemy_spells_choose(
@@ -84,7 +91,7 @@ lf_enemy_spells_choose(
  * which releases at once for enemies).
  *
  * Returns: %TRUE when a spell was cast; %FALSE without error when there
- *   was nothing to cast; contract stub: %FALSE
+ *   was nothing to cast
  */
 gboolean
 lf_enemy_spells_try_cast(

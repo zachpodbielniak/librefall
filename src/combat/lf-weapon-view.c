@@ -30,6 +30,7 @@
 
 #include "librefall.h"
 #include "combat/lf-combat-private.h"
+#include "combat/lf-casting-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -66,6 +67,9 @@ struct _LfWeaponView {
 	GHashTable   *files;      /* CIF name -> LfCifRciFile */
 	GHashTable   *textures;   /* "NAME/metal/record/frame" -> GrlTexture */
 	GHashTable   *failed;     /* names and keys already reported */
+
+	/* M5 (U5.3): the player's cast animation plays (the weapon hides) */
+	gboolean      casting;
 };
 
 G_DEFINE_FINAL_TYPE(LfWeaponView, lf_weapon_view, G_TYPE_OBJECT)
@@ -415,6 +419,18 @@ lf_weapon_view_update(
 	weapon = lf_melee_get_weapon(melee);
 	self->material = weapon != NULL ? lf_item_get_material(weapon) : -1;
 
+	/* --- M5 (U5.3): hidden while the player's cast animation plays; the
+	 * session's caster announced itself to the melee on its first cast --- */
+	{
+		GWeakRef *ref;
+		GObject *cast;
+
+		ref = (GWeakRef *)g_object_get_data(G_OBJECT(melee), LF_CASTING_MELEE_KEY);
+		cast = ref != NULL ? g_weak_ref_get(ref) : NULL;
+		self->casting = cast != NULL && lf_spell_cast_is_casting(LF_SPELL_CAST(cast));
+		g_clear_object(&cast);
+	}
+
 	g_object_get(self->config, "controls-head-bobbing", &bobbing, NULL);
 	if (bobbing && moving && self->state == LF_WEAPON_STATE_IDLE) {
 		self->bob_phase = fmodf(self->bob_phase + delta * BOB_FREQUENCY * 2.0f * (gfloat)G_PI,
@@ -552,7 +568,7 @@ lf_weapon_view_draw(
 
 	g_return_if_fail(LF_IS_WEAPON_VIEW(self));
 
-	if (!self->visible || !self->ready || width <= 0 || height <= 0)
+	if (!self->visible || !self->ready || self->casting || width <= 0 || height <= 0)
 		return;
 	name = lf_weapon_view_get_cif_name(self->type);
 	if (name == NULL)

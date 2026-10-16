@@ -121,6 +121,11 @@ struct _LfLighting {
 	gboolean     gpu_used;        /* the shader exists (needs release_gpu) */
 	guint        torch_id;
 	gboolean     drawing;
+
+	/* M5 (U5.3): transient spell lights (missiles, impacts, the casting
+	 * hand), replaced every tick by lf_lighting_set_spell_lights() */
+	GArray      *spell_lights;    /* LfSceneLight, engine space */
+	GArray      *spell_ids;       /* guint light set ids of the last upload */
 };
 
 G_DEFINE_FINAL_TYPE(LfLighting, lf_lighting, G_TYPE_OBJECT)
@@ -407,6 +412,8 @@ lf_lighting_finalize(GObject *object)
 
 	self = LF_LIGHTING(object);
 	g_array_unref(self->lights);
+	g_array_unref(self->spell_lights);
+	g_array_unref(self->spell_ids);
 
 	G_OBJECT_CLASS(lf_lighting_parent_class)->finalize(object);
 }
@@ -428,6 +435,8 @@ lf_lighting_init(LfLighting *self)
 	guint i;
 
 	self->lights = g_array_new(FALSE, FALSE, sizeof(LfSceneLight));
+	self->spell_lights = g_array_new(FALSE, FALSE, sizeof(LfSceneLight));
+	self->spell_ids = g_array_new(FALSE, FALSE, sizeof(guint));
 	for (i = 0; i < 3; i++) {
 		self->ambient[i] = 1.0f;
 		self->target[i] = 1.0f;
@@ -957,6 +966,7 @@ upload_lights(LfLighting *self)
 
 	lrg_light_set_clear_point_lights(self->light_set);
 	self->torch_id = LRG_LIGHT_SET_INVALID_LIGHT;
+	g_array_set_size(self->spell_ids, 0);
 	for (i = 0; i < self->lights->len; i++) {
 		const LfSceneLight *light;
 		GrlColor color;
@@ -1003,6 +1013,76 @@ upload_torch(LfLighting *self)
 	lrg_light_set_set_point_light_enabled(self->light_set, self->torch_id, TRUE);
 }
 
+/* =========================================================================
+ * M5 (U5.3): spell lights
+ * ========================================================================= */
+
+/*
+ * upload_spell_lights:
+ * Replaces the light set's spell lights with the current list: the old
+ * ids go, the current lights are added (a handful per frame at most).
+ */
+static void
+upload_spell_lights(LfLighting *self)
+{
+	guint i;
+
+	for (i = 0; i < self->spell_ids->len; i++)
+		lrg_light_set_remove_point_light(self->light_set,
+		                                 g_array_index(self->spell_ids, guint, i));
+	g_array_set_size(self->spell_ids, 0);
+	for (i = 0; i < self->spell_lights->len; i++) {
+		const LfSceneLight *light;
+		GrlColor color;
+		guint id;
+
+		light = &g_array_index(self->spell_lights, LfSceneLight, i);
+		if (light->radius <= 0.0f || light->intensity <= 0.0f)
+			continue;
+		color = to_color(light->color);
+		id = lrg_light_set_add_point_light(self->light_set, light->position[0],
+		                                   light->position[1], light->position[2],
+		                                   &color, light->radius);
+		lrg_light_set_set_point_light_intensity(self->light_set, id, light->intensity);
+		g_array_append_val(self->spell_ids, id);
+	}
+}
+
+/* the list is copied; the next begin_draw uploads it */
+void
+lf_lighting_set_spell_lights(
+	LfLighting         *self,
+	const LfSceneLight *lights,
+	guint               n_lights
+){
+	g_return_if_fail(LF_IS_LIGHTING(self));
+	g_return_if_fail(lights != NULL || n_lights == 0);
+
+	g_array_set_size(self->spell_lights, 0);
+	if (n_lights > 0)
+		g_array_append_vals(self->spell_lights, lights, n_lights);
+}
+
+guint
+lf_lighting_get_spell_light_count(LfLighting *self)
+{
+	g_return_val_if_fail(LF_IS_LIGHTING(self), 0);
+
+	return self->spell_lights->len;
+}
+
+const LfSceneLight *
+lf_lighting_get_spell_light(
+	LfLighting *self,
+	guint       index
+){
+	g_return_val_if_fail(LF_IS_LIGHTING(self), NULL);
+
+	if (index >= self->spell_lights->len)
+		return NULL;
+	return &g_array_index(self->spell_lights, LfSceneLight, index);
+}
+
 void
 lf_lighting_begin_draw(
 	LfLighting   *self,
@@ -1030,6 +1110,7 @@ lf_lighting_begin_draw(
 	if (self->gpu_dirty)
 		upload_lights(self);
 	upload_torch(self);
+	upload_spell_lights(self);
 
 	ambient = to_color(self->ambient);
 	lrg_light_set_set_ambient(self->light_set, &ambient);
@@ -1076,4 +1157,5 @@ lf_lighting_release_gpu(LfLighting *self)
 	self->gpu_used = FALSE;
 	self->gpu_dirty = TRUE;
 	self->torch_id = LRG_LIGHT_SET_INVALID_LIGHT;
+	g_array_set_size(self->spell_ids, 0);
 }

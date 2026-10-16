@@ -1,0 +1,207 @@
+#+title: Spell casting
+#+description: LfSpellCast, LfMissile and enemy spellcasting: the cast animation, release by target type, missiles, areas, touch, spell lights, the libregnum particle trails (M5, U5.3)
+#+authors: Zach Podbielniak
+#+categories: librefall combat magic m5
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Casting is everything between "the spell points are paid" and "the bundle lands".  The effect framework ([[file:../magic/effects.org][magic/effects.org]]) decides /whether/ a spell may be cast (=lf_effect_manager_cast_ready_spell()=: silence, the =spell-cast= decision hook, a player's touch spell needs someone in reach, the cost, the skill tallies) and /what/ a bundle does to the entity it reaches (=lf_effect_manager_receive_spell()= / =assign_bundle()=).  The casting unit decides /how/ the spell travels and /whom/ it reaches:
+
+| Part | File | Headless | DFU source (MIT) |
+|------+------+----------+------------------|
+| =LfSpellCast= | =src/combat/lf-spell-cast.{h,c}= | simulation yes, =*_draw*= no | =FPSSpellCasting.cs=, =EntityEffectManager.cs= (=CastReadySpell=, =CastNoAnimSpell=, =PlayerSpellCasting_OnReleaseFrame=, =EnemyCastReadySpell=) |
+| =LfMissile= | =src/combat/lf-missile.{h,c}= | yes | =DaggerfallMissile.cs= |
+| enemy spells | =src/combat/lf-enemy-spells.{h,c}=, =data/tables/enemy-spells.yaml=, the spell block of =src/entity/lf-enemy-ai.c= | yes | =EnemyEntity.cs= (=SetEnemySpells=), =EnemyMotor.cs= (=DoRangedAttack=, =DoTouchSpell=, =CanCast*Spell=), =EnemyAttack.cs= |
+| shared helpers | =src/combat/lf-casting.c=, =lf-casting-private.h= | yes | =WeaponBasics.GetMagicAnimFilename=, =DaggerfallMissile= aiming and areas, the missile prefabs |
+| the particle trails | libregnum =LrgParticleBillboardRenderer= ([[file:../../deps/libregnum/docs/modules/particles/billboard-renderer.org][billboard-renderer.org]] once the submodule is bumped) | build yes, draw no | - |
+
+The session owns one =LfSpellCast= (=lf_session_get_spell_cast()=) and ticks it after the entities (=lf_spell_cast_update()=), moves its missiles with the floating origin (=lf_spell_cast_translate()=) and clears it on every space change (=lf_spell_cast_clear()=).  =LfGame= draws the missiles in the lit world pass (=lf_spell_cast_draw()=) and the hands over the world, after the weapon (=lf_spell_cast_draw_hand()=).
+
+* The flow of one cast
+
+#+begin_example
+ input (attack with a spell ready, the spellbook, scripts, the AI)
+   └─ lf_effect_manager_cast_ready_spell()          (framework, U5.0)
+        spell-cast hook (decision) → touch check → pay → tally
+        └─ lf_spell_cast_begin(caster, bundle)
+             ├─ the player: the cast animation (7 steps of 0.04 s)
+             │    └─ step 5: lf_spell_cast_release()
+             └─ anyone else, or no casting animation: lf_spell_cast_release() at once
+                  ├─ cast sound (lf_magic_cast_sound(); flat for the player)
+                  ├─ caster       → lf_effect_manager_release_spell(NULL)
+                  ├─ touch        → lf_effect_manager_release_spell(find_touch_target())
+                  ├─ at range     → LfMissile from the aim, then spell_released()
+                  ├─ area at range→ LfMissile from the aim, then spell_released()
+                  └─ around caster→ LfMissile bursting at the caster at once, then spell_released()
+ every tick: lf_missile_step() → contact → lf_missile_impact_private()
+                  → spell-hit + assign_bundle on the target(s)
+#+end_example
+
+=lf_effect_manager_release_spell()= and =lf_effect_manager_spell_released()= clear the manager's ready spell, store the last spell (for recast) and emit =LfEffectManager::spell-released=; from then on the manager accepts a new spell even while the missile is still in flight.
+
+* The cast animation (FPSSpellCasting)
+
+- Only the session's player plays it.  Enemies, NPCs, and any bundle whose settings have =no_casting_anims= (or whose element has no animation, =LF_EFFECT_ELEMENT_NONE=) release at once.
+- Seven steps of =LF_SPELL_CAST_FRAME_SECONDS= (0.04 s, DFU's =animSpeed=, slower than classic) showing the CIF records 0 1 2 3 4 5 0 (=frameIndices=).  The spell is released when the step counter reaches =LF_SPELL_CAST_RELEASE_FRAME= (5), 0.2 s after the cast; the animation ends at step 7 (0.28 s).  =lf_spell_cast_get_frame()= returns the step (0 .. 6), -1 when idle; =lf_spell_cast_is_casting()= is =TRUE= while it plays.
+- A second cast while the animation plays is refused (=LF_ERROR_NOT_ALLOWED=; the manager also refuses because its cast is in progress).
+- The element picks the CIF (=lf_casting_anim_filename()=): fire =FIRE00C6.CIF=, cold =FRST00C6.CIF=, poison =POIS00C6.CIF=, shock =SHOK00C6.CIF=, magic =MJIC00C6.CIF=, read from the user's ARENA2 with =ART_PAL.COL= (the CIF palette), palette index 0 transparent, point filtered, uploaded once per record.
+- Layout (=lf_casting_hand_layout()=): both hands stand on the bottom edge, scaled from DFU's 300 x 200 design to the window (the art is stretched on wide screens, as in DFU).  The left hand is the record as stored, the right hand its mirror.  The small frames (records 0 and 5, and fire's record 4) are drawn =0.134= of the width further in from the sides (=smallFrameAdjust=).
+- Handedness: with =controls.handedness= =left= the two hands swap sides (the unmirrored record on the right).  The places do not change, only which hand is which.
+- While the animation plays the first-person weapon hides: =LfSpellCast= announces itself to the session's =LfMelee= (object data =LF_CASTING_MELEE_KEY=, a weak reference) on its first cast, and =LfWeaponView= reads it in its update (U5.3's block of =lf-weapon-view.c=).
+- =lf_spell_cast_clear()= stops an animation that has not released yet and tells the caster's manager (=lf_effect_manager_spell_released()=) so it does not wait forever; the spell points stay spent (the spell fizzles, as a space change mid-cast does in DFU).
+
+* Targets
+
+| Target (=LfEffectTarget=) | Delivery | Who is reached |
+|---------------------------+----------+----------------|
+| =caster= | =lf_effect_manager_release_spell(manager, NULL)= | the caster (no =spell-hit=) |
+| =touch= | =lf_spell_cast_find_touch_target()= at release, then =release_spell()= | the first living entity a sphere of 0.25 m meets along the caster's aim within =LF_SPELL_CAST_TOUCH_RANGE= (3 m), before the first solid surface; nothing in reach: the spell is dropped |
+| =single-at-range= | an =LfMissile= from the aim | the first entity the missile's sphere meets; a wall: nobody |
+| =area-at-range= | an =LfMissile= from the aim | at the impact (an entity or a wall, or where it is when its lifespan ends) everyone within =LF_MISSILE_EXPLOSION_RADIUS= (4 m), *its caster included* (DFU's =DoAreaOfEffect= without =ignoreCaster=) |
+| =area-around-caster= | an =LfMissile= that bursts at the caster's centre at once | everyone within 4 m of the caster's centre but the caster |
+
+"Everyone" is every living entity of the entity manager plus the session's player (who is not one of the manager's entities): enemies' spells reach the player, the player's areas reach every enemy, and nobody is immune by team.  Areas do not check line of sight (DFU's overlap sphere does not either): a wall does not shelter.
+
+** Aim (GetAimPosition / GetAimDirection)
+
+- The player: from the eye (=lf_player_motor_get_eye_position()=) along the look (=lf_session_get_player_look()=), the camera's forward.
+- Anyone else: from its centre (feet + half its height) towards its AI target's centre; without a target along its heading.  DFU predicts the target's next position with enhanced combat AI; librefall aims at the current position (the missile is fast: 25 m/s).
+
+** Entity shapes
+
+Missiles and touch spells hit an entity's vertical cylinder: radius =LF_ENEMY_AI_RADIUS= (0.35 m), height its sprite's height (=lf_mobile_billboard_get_size()=) or the player's standing height (1.8 m).  A sphere sweep is a ray against the cylinder grown by the sphere's radius on its sides and caps (=lf_casting_sweep_entity()=; the rounded rim counts as square, a few centimetres generous at the corners).  Area distance is the distance from the burst centre to the cylinder (=lf_casting_distance_to_entity()=), 0 inside.
+
+* Missiles (DaggerfallMissile)
+
+| Constant | Value | DFU |
+|----------+-------+-----|
+| =LF_MISSILE_SPEED= | 25 m/s | =MovementSpeed= |
+| =LF_MISSILE_RADIUS= | 0.45 m | =ColliderRadius= |
+| =LF_MISSILE_EXPLOSION_RADIUS= | 4 m | =ExplosionRadius= |
+| =LF_MISSILE_LIFESPAN= | 8 s | =LifespanInSeconds= |
+| =LF_MISSILE_POST_IMPACT_LIFESPAN= | 0.6 s | =PostImpactLifespanInSeconds= |
+
+Every =lf_missile_step()=:
+
+1. the age advances (non-finite or non-positive steps do nothing);
+2. after an impact nothing else happens (the impact animation plays out);
+3. the sphere sweeps this step's travel: the collision world's first solid surface (=lf_collision_world_raycast_solid()= of travel + radius from the centre, the centre stopping one radius short) and every living candidate but the missile's caster (=lf_casting_sweep()=);
+4. on contact the centre moves to the contact point and the missile impacts (=lf_missile_impact_private()=): its velocity becomes zero, the element's impact sound plays at the point, and the payload is delivered by =lf_effect_manager_receive_spell()= (=spell-hit=, then the bundle with its saving throws, resistances, reflection and absorption) to the target or the area;
+5. otherwise it moves the whole step; at the end of its lifespan an area at range missile bursts where it is, any other simply fizzles.
+
+=lf_missile_is_finished()=: 0.6 s after the impact, or at the end of the lifespan without one.  =lf_spell_cast_update()= drops finished missiles.  A missile without a session flies straight and hits nothing (unit tests).  The collision world is the player motor's (the active space's); missiles never cross a space change.
+
+The contact test is one ray for the world (DFU starts with a ray too and sphere casts afterwards): a missile grazing a corner can pass a few centimetres closer than DFU's.
+
+** Per element (the missile prefabs)
+
+| Element | Archive (flying record 0, impact record 1) | Impact sound | Light colour |
+|---------+-------------------------------------------+--------------+--------------|
+| fire | TEXTURE.375 | 89 | 0.60 0.09 0.03 |
+| cold (and none) | TEXTURE.376 | 90 | 0.62 0.79 0.79 |
+| poison | TEXTURE.377 | 87 | 0.40 0.63 0.24 |
+| shock | TEXTURE.378 | 88 | 0.27 0.49 0.75 |
+| magic | TEXTURE.379 | 86 | 0.40 0.54 0.47 |
+
+The cast sound (DAGGER.SND 349 .. 353, =lf_magic_cast_sound()=) plays at release: flat for the player, at the caster's centre for anyone else.
+
+* Spell lights
+
+With =enhancements.spell-lighting= (default on) =LfSpellCast= hands =LfLighting= one point light per missile every tick (the prefab's colour, 6 m and intensity 1; x 1.5 after the impact, DFU's =PostImpactLightMultiplier=) and, while the player's animation plays, a small light (3 m, 0.75) half a metre in front of the eye in the element's colour.  The lights go through a private, additive interface of =src/world/lf-lighting.c= (=lf_lighting_set_spell_lights()=, =lf_lighting_get_spell_light_count()=, =lf_lighting_get_spell_light()= in =lf-lighting-private.h=): the list is copied headless and uploaded beside the space's lights and the torch by the next =lf_lighting_begin_draw()=.  With the option off the list is emptied.
+
+* Drawing (presentation only)
+
+- *Missiles*: an =LrgBillboardBatch= rebuilt every frame, facing the camera about Y as DFU's missile billboards (=FaceY=), emissive (unlit), centred on the missile, sized by =lf_assets_get_billboard_size()=.  Record 0 loops at 5 fps while flying, record 1 plays once at 15 fps after the impact and holds its last frame.  A missing archive is reported once (=g_debug=) and the missile is not drawn.
+- *Trails*: one =LrgParticleSystem= per element (512 particles, additive blending, a 0.12 m spawn circle, 0.27 .. 0.45 s life, 0.13 .. 0.22 m dots in a brightened element colour); each frame every flying missile emits 60 particles per second of /session/ time at its position, and the systems advance by the session time since the last draw (at most 0.1 s).  libregnum's =LrgParticleBillboardRenderer= draws them (its generated soft dot, depth test on, depth writes off).  The simulation never touches the trails: they cannot change a headless run.  The code is behind =#ifdef LRG_TYPE_PARTICLE_BILLBOARD_RENDERER=, so librefall still builds (without trails) against a libregnum that lacks the renderer.
+- *Hands*: =lf_spell_cast_draw_hand()= (see the animation above).
+- =lf_spell_cast_release_gpu()= drops the hand textures, the missile batch and the renderer's dot texture before the window closes.
+
+* Enemy spellcasting
+
+** Which enemies know which spells (SetEnemySpells)
+
+=lf_enemy_spells_assign()= runs once for every newly spawned enemy (the session's =entity-spawned= handler; restored enemies keep their saved spellbook and magicka).  The lists are DFU's numbers from FALL.EXE, kept in =data/tables/enemy-spells.yaml=:
+
+| Enemy | SPELLS.STD ids |
+|-------+----------------|
+| Imp (1) | 7, 10, 29, 44 |
+| Ghost (18) | 34 |
+| Orc shaman (21) | 6, 7, 22, 25, 31 |
+| Wraith (23) | 28, 31 |
+| Frost daedra (25) | 16, 20 |
+| Fire daedra (26) | 14, 25 |
+| Daedroth (27) | 22, 23, 31 |
+| Vampire (28) | 51 |
+| Daedra seducer (29) | 52, 67 |
+| Vampire ancient (30) | 8, 50 |
+| Daedra lord (31) | 8, 10, 14, 60, 67 |
+| Lich (32) | 8, 10, 14, 34, 60 |
+| Ancient lich (33) | 8, 10, 14, 29, 31, 34, 60 |
+| class enemies whose definition =casts_spells= | the set of level / 3 (capped at the last): frost daedra, daedroth, orc shaman, vampire ancient, daedra lord, lich, ancient lich lists |
+
+An enemy with a list gets 80 in every magic school and =10 x level + 100= spell points, full.  librefall derives maximum magicka from the career (Intelligence x the career's spell point multiplier), so the enemy gets a private copy of its career whose multiplier yields exactly those points; a saved enemy restores the saved maximum (its catalog career comes back on load, so a later Intelligence change recomputes the maximum from that career).  Spells the user's SPELLS.STD lacks, or whose effects no registered class implements, are skipped (=g_debug=); without SPELLS.STD enemies cast nothing.  =lf_enemy_spells_get_list()= and =lf_enemy_spells_get_max_magicka()= expose the table.
+
+** When an enemy casts (EnemyMotor, the AI's spell block)
+
+At classic update rate (16 Hz), with its target seen and detected, within 22.5 degrees of its heading and no other one-shot animation playing, an enemy with spells tries one (=try_spell()= in =lf-enemy-ai.c=) before its melee attack:
+
+- *touch reach*: the melee timer has run out and the target is within =LF_ENEMY_AI_MELEE_RANGE= (2.25 m); a successful cast resets the melee timer (=DoTouchSpell=);
+- *ranged*: the target is between 6 and 51.2 m (=minRangedDistance=, =maxRangedDistance=) and a 1 in 40 roll succeeds (=DoRangedAttack='s =Random.value < 1/40f=).
+
+A cast this tick skips the melee attack.
+
+** What it casts (CanCastTouchSpell / CanCastRangedSpell)
+
+=lf_enemy_spells_choose()=:
+
+1. no spell points, no spells, dead: nothing;
+2. within melee reach the candidates are touch spells and, with classic AI, caster-only spells, with =enhancements.enhanced-combat-ai= area around caster spells instead; in the ranged band single and area at range spells; anywhere else nothing;
+3. one candidate at random (the session's =LfRandom=);
+4. nothing when its target already carries every effect of it (=EffectsAlreadyOnTarget=; for a caster-only spell the caster itself is checked: a heal is not cast twice on top of itself);
+5. a ranged spell needs a clear path: a missile's sphere from the enemy's centre towards the target meets the target before any wall or other entity (=HasClearPathToShootProjectile=).
+
+=lf_enemy_spells_try_cast()= then readies the spell (enemies are never refused for spell points: they pay what they have, as classic), switches the sprite to its spell animation (=LF_MOBILE_STATE_SPELL=), and casts; enemies release at once, so a missile is in flight the same tick.
+
+* Script functions
+
+=lf.magic= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) gains, from this unit: =cast(spell[, animate])= and =cast_standard(id[, animate])= (without =animate= the player's animation is skipped, =lf_spell_cast_finish_private()=, so scripts see the effect or the missile at once; with it the animation plays), =casting()=, =missiles()=, =missile_position(i)= ("x,y,z") and =missile_impacted(i)=.
+
+* Configuration
+
+| Key | Effect here |
+|-----+-------------|
+| =enhancements.spell-lighting= | the missile and hand lights |
+| =enhancements.enhanced-combat-ai= | enemies' touch-range spell choice (area around caster instead of caster-only) |
+| =controls.handedness= | which side the unmirrored hand is drawn on |
+| =debug.unlimited-magicka= | the player's spells cost nothing (framework) |
+
+* Tests
+
+- =tests/test-spell-cast.c= (hermetic, =make tests=):
+  - =/spell-cast/tables=: CIF names, the frame sequence, the hand layout (scaling, small frames, fire's frame 4, left-handed), archives, impact sounds, colours;
+  - =/spell-cast/geometry=: sphere sweeps against a cylinder (front, side, above, behind, from above, starting inside), distances to it;
+  - =/spell-cast/player-animation=: the cost is deducted at the cast, nothing leaves before step 5, the release frame launches the missile, plays the cast sound and frees the manager, the animation ends after step 6;
+  - =/spell-cast/no-anim-and-caster=: =no_casting_anims= heals at once, an animated heal lands on the release frame, =finish_private()=;
+  - =/spell-cast/missile/hits-enemy=: the missile starts at the eye at 25 m/s, moves one step per tick, stops at the nearer of two enemies at the grown cylinder, =spell-hit= names target and caster, the impact sound, the post-impact life;
+  - =/spell-cast/missile/wall-and-area=: a wall stops a bolt with nobody hit; an area at range blast at the wall reaches both enemies within 4 m (one behind the wall), not the far one nor the caster 12 m away;
+  - =/spell-cast/missile/area-at-feet=: an area at range spell aimed at the floor hits its own caster;
+  - =/spell-cast/missile/lifespan=: straight flight without a session, single targets fizzle, areas burst at the end of their life, then finish;
+  - =/spell-cast/touch=: out of reach the cast is refused and costs nothing; in reach (the sphere's radius counts) the target is hit at release; a target that stepped away is missed; a wall blocks touch;
+  - =/spell-cast/area-around-caster=: the selection (with and without the caster), dead entities ignored, the burst spares the caster;
+  - =/spell-cast/clear-translate-lights=: clearing mid-animation frees the manager, the weapon view's hand-off, spell lights follow missiles and the option, the floating origin, clearing drops missiles and lights;
+  - =/enemy-spells/lists=: the table (monsters, class sets by level, non-casters), spell points;
+  - =/enemy-spells/session=: a spawned imp learns its fixture spells, spell points and school skills; choice by distance and AI mode; a cast launches a missile that hits the player; no spell points, no spell; a rat learns nothing;
+  - =/enemy-spells/ai=: a whole session where an imp 12 m away casts at the player within 30 s;
+  - =/spell-cast/script=: =lf.magic.cast(name, true)=, =casting()=, =missiles()=, =missile_position()=, =missile_impacted()=, =cast_standard()= at once.
+- libregnum =tests/test-particle-billboard-renderer.c= (branch =feat/particle-billboards=): the renderer's geometry.
+- =tests/arena2/test-arena2-data.c= (=make test-arena2=): =/arena2/m5/casting/cifs= (the five CIFs: six records, decodable, on screen), =/arena2/m5/casting/missiles= (TEXTURE.375 .. 379: flying and impact records, every frame decodes, a billboard size), =/arena2/m5/casting/enemy-spells= (every id of =enemy-spells.yaml= is in the user's SPELLS.STD).
+
+* Gaps
+
+- Enemy aim does not predict the target's movement (DFU's =PredictNextTargetPos= with enhanced AI).
+- Enemies cast their spell at once; the spell animation of the sprite plays alongside (DFU too releases enemy spells as soon as they are readied).
+- The world contact of a missile is a single ray (see Missiles).
+- Action records that cast spells at the player (=LF_ACTION_KIND_CAST_SPELL=) are not wired here; they belong to the action system.

@@ -4,8 +4,8 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * One area module of the lf.* script API (M5 contract, U5.0; U5.3 owns it
- * afterwards and may add functions), bound as the nested table lf.magic
+ * One area module of the lf.* script API (M5 contract, U5.0; owned by
+ * U5.3, which added the casting functions), bound as the nested table lf.magic
  * and as the flat names lf_magic_*.  Every function acts on the player
  * of the session the API learnt from world-ready (or the mod host):
  *
@@ -18,11 +18,24 @@
  *                                   nil past the end
  *   learn(spell_id) -> int          adds a SPELLS.STD spell to the
  *                                   spellbook; its index
- *   cast(spell) -> bool             readies a spellbook spell (name, or
+ *   cast(spell[, animate]) -> bool  readies a spellbook spell (name, or
  *                                   index) and casts it; false when the
  *                                   game refused (spell points, silence,
- *                                   a spell-cast veto, no touch target)
- *   cast_standard(spell_id) -> bool the same with a SPELLS.STD spell
+ *                                   a spell-cast veto, no touch target).
+ *                                   The cast animation is skipped and the
+ *                                   spell released at once unless animate
+ *                                   is true (then casting() is true until
+ *                                   it ends; the spell leaves on its
+ *                                   release frame)
+ *   cast_standard(spell_id[, animate]) -> bool
+ *                                   the same with a SPELLS.STD spell
+ *   casting() -> bool               the player's cast animation plays
+ *   missiles() -> int               missiles in flight or showing their
+ *                                   impact
+ *   missile_position(index) -> string | nil
+ *                                   "x,y,z": engine position of a
+ *                                   missile (0 based), nil past the end
+ *   missile_impacted(index) -> bool a missile hit something (or burst)
  *   ready_spell() -> string         the ready spell's name, nil for none
  *   abort() -> true                 forgets the ready spell
  *   magicka() -> int                current spell points
@@ -47,6 +60,7 @@
 
 #include "librefall.h"
 #include "scripting/lf-script-api-private.h"
+#include "combat/lf-casting-private.h"
 
 #include <string.h>
 
@@ -254,14 +268,21 @@ host_magic_learn(
 	return TRUE;
 }
 
-/* readies @spell and casts it; a refusal is FALSE without error */
+/*
+ * readies @spell and casts it; a refusal is FALSE without error.  Without
+ * @animate the player's cast animation runs to its end at once (scripts
+ * see the spell's effect right away).
+ */
 static gboolean
 cast_settings(
+	LfSession              *session,
 	LfPlayer               *player,
-	LfEffectBundleSettings *spell
+	LfEffectBundleSettings *spell,
+	gboolean                animate
 ){
 	g_autoptr(GError) refused = NULL;
 	LfEffectManager *manager;
+	LfSpellCast *caster;
 
 	manager = player_effects(player);
 	if (!lf_effect_manager_set_ready_spell(manager, spell, FALSE, &refused) ||
@@ -269,7 +290,19 @@ cast_settings(
 		g_debug("lf.magic.cast: %s", refused->message);
 		return FALSE;
 	}
+	caster = session != NULL ? lf_session_get_spell_cast(session) : NULL;
+	if (!animate && caster != NULL)
+		lf_spell_cast_finish_private(caster);
 	return TRUE;
+}
+
+/* the optional second argument of cast() and cast_standard() */
+static gboolean
+animate_argument(
+	guint         n_args,
+	const GValue *args
+){
+	return n_args > 1 && lf_script_value_is_truthy(&args[1]);
 }
 
 /* lf.magic.cast(spell) -> bool */
@@ -284,14 +317,16 @@ host_magic_cast(
 ){
 	LfEffectBundleSettings *spell;
 	LfSpellbook *book;
+	LfSession *session;
 	LfPlayer *player;
 	const gchar *name;
 	gint64 index;
 
 	(void)scripting;
-	if (!lf_script_check_arity("lf.magic.cast", n_args, 1, 1, error))
+	if (!lf_script_check_arity("lf.magic.cast", n_args, 1, 2, error))
 		return FALSE;
-	player = require_player(user_data, "lf.magic.cast", NULL, error);
+	session = NULL;
+	player = require_player(user_data, "lf.magic.cast", &session, error);
 	if (player == NULL)
 		return FALSE;
 	book = lf_entity_get_spellbook(LF_ENTITY(player));
@@ -313,11 +348,12 @@ host_magic_cast(
 		            "lf.magic.cast: the spellbook has no such spell");
 		return FALSE;
 	}
-	lf_script_return_boolean(return_value, cast_settings(player, spell));
+	lf_script_return_boolean(return_value,
+	                         cast_settings(session, player, spell, animate_argument(n_args, args)));
 	return TRUE;
 }
 
-/* lf.magic.cast_standard(spell_id) -> bool */
+/* lf.magic.cast_standard(spell_id[, animate]) -> bool */
 static gboolean
 host_magic_cast_standard(
 	LrgScripting  *scripting,
@@ -333,7 +369,7 @@ host_magic_cast_standard(
 	gdouble id;
 
 	(void)scripting;
-	if (!lf_script_check_arity("lf.magic.cast_standard", n_args, 1, 1, error) ||
+	if (!lf_script_check_arity("lf.magic.cast_standard", n_args, 1, 2, error) ||
 	    !lf_script_require_number("lf.magic.cast_standard", args, 0, &id, error))
 		return FALSE;
 	player = require_player(user_data, "lf.magic.cast_standard", &session, error);
@@ -343,7 +379,144 @@ host_magic_cast_standard(
 		lf_magic_get_registry(lf_session_get_magic(session)), (gint)id, error);
 	if (spell == NULL)
 		return FALSE;
-	lf_script_return_boolean(return_value, cast_settings(player, spell));
+	lf_script_return_boolean(return_value,
+	                         cast_settings(session, player, spell, animate_argument(n_args, args)));
+	return TRUE;
+}
+
+/* the session's caster, or a script error */
+static LfSpellCast *
+require_spell_cast(
+	gpointer      user_data,
+	const gchar  *name,
+	GError      **error
+){
+	LfSession *session;
+	LfSpellCast *caster;
+
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), name, error);
+	if (session == NULL)
+		return NULL;
+	caster = lf_session_get_spell_cast(session);
+	if (caster == NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "%s: the session casts no spells",
+		            name);
+	return caster;
+}
+
+/* lf.magic.casting() -> bool */
+static gboolean
+host_magic_casting(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSpellCast *caster;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.magic.casting", n_args, 0, 0, error))
+		return FALSE;
+	caster = require_spell_cast(user_data, "lf.magic.casting", error);
+	if (caster == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_spell_cast_is_casting(caster));
+	return TRUE;
+}
+
+/* lf.magic.missiles() -> int */
+static gboolean
+host_magic_missiles(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSpellCast *caster;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.magic.missiles", n_args, 0, 0, error))
+		return FALSE;
+	caster = require_spell_cast(user_data, "lf.magic.missiles", error);
+	if (caster == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, (gint64)lf_spell_cast_get_missile_count(caster));
+	return TRUE;
+}
+
+/* the missile of the first argument, NULL past the end */
+static gboolean
+argument_missile(
+	gpointer       user_data,
+	const gchar   *name,
+	guint          n_args,
+	const GValue  *args,
+	LfMissile    **out,
+	GError       **error
+){
+	LfSpellCast *caster;
+	gdouble index;
+
+	if (!lf_script_check_arity(name, n_args, 1, 1, error) ||
+	    !lf_script_require_number(name, args, 0, &index, error))
+		return FALSE;
+	caster = require_spell_cast(user_data, name, error);
+	if (caster == NULL)
+		return FALSE;
+	*out = index >= 0.0 ? lf_spell_cast_get_missile(caster, (guint)index) : NULL;
+	return TRUE;
+}
+
+/* lf.magic.missile_position(index) -> "x,y,z" | nil */
+static gboolean
+host_magic_missile_position(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autofree gchar *text = NULL;
+	LfMissile *missile;
+	gfloat position[3];
+
+	(void)scripting;
+	missile = NULL;
+	if (!argument_missile(user_data, "lf.magic.missile_position", n_args, args, &missile, error))
+		return FALSE;
+	if (missile == NULL)
+		return TRUE;
+	lf_missile_get_position(missile, position);
+	text = g_strdup_printf("%.3f,%.3f,%.3f", (gdouble)position[0], (gdouble)position[1],
+	                       (gdouble)position[2]);
+	lf_script_return_string(return_value, text);
+	return TRUE;
+}
+
+/* lf.magic.missile_impacted(index) -> bool */
+static gboolean
+host_magic_missile_impacted(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfMissile *missile;
+
+	(void)scripting;
+	missile = NULL;
+	if (!argument_missile(user_data, "lf.magic.missile_impacted", n_args, args, &missile, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, missile != NULL && lf_missile_has_impacted(missile));
 	return TRUE;
 }
 
@@ -607,5 +780,9 @@ const LfHostFunction lf_script_api_magic_functions[] = {
 	{ "lf_magic_max_magicka", host_magic_max_magicka },
 	{ "lf_magic_run_rounds", host_magic_run_rounds },
 	{ "lf_magic_register_effect", host_magic_register_effect },
+	{ "lf_magic_casting", host_magic_casting },
+	{ "lf_magic_missiles", host_magic_missiles },
+	{ "lf_magic_missile_position", host_magic_missile_position },
+	{ "lf_magic_missile_impacted", host_magic_missile_impacted },
 	{ NULL, NULL }
 };

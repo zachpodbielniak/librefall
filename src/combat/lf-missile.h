@@ -4,8 +4,7 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M5 contract (U5.0); flight and impact implemented by U5.3
- * (m5-casting), following Daggerfall Unity's DaggerfallMissile.cs (MIT
+ * M5 contract (U5.0); flight and impact by U5.3 (m5-casting), following Daggerfall Unity's DaggerfallMissile.cs (MIT
  * License, Copyright (C) 2009-2023 Daggerfall Workshop).  See
  * docs/design/m5-contract.org and docs/combat/spells.org.
  */
@@ -212,8 +211,12 @@ lf_missile_translate(
  * the entities (not its caster), and on contact or at the end of its
  * lifespan delivers the payload: one target, or every entity within
  * %LF_MISSILE_EXPLOSION_RADIUS for area at range (%LF_HOOK_SPELL_HIT
- * then lf_effect_manager_assign_bundle() each).  U5.3; the contract stub
- * only ages the missile and moves it in a straight line.
+ * then lf_effect_manager_assign_bundle() each, through
+ * lf_effect_manager_receive_spell()).  The sphere stops at the first
+ * contact; the impact sound plays there.  At the end of its lifespan an
+ * area at range missile bursts where it is and any other fizzles.
+ * Without a session the missile flies straight and hits nothing.
+ * Non-finite or non-positive @delta does nothing.
  */
 void
 lf_missile_step(
