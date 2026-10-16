@@ -1,0 +1,88 @@
+#+title: Factions and reputation
+#+description: LfFactionTable: FACTION.TXT at run time, the player's reputation and its propagation, faction politics, the legal reputation store, saves (U6.2)
+#+authors: Zach Podbielniak
+#+categories: librefall society m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.2.0
+
+* Overview
+
+=LfFactionTable= (=src/society/lf-faction-table.{h,c}=) is the run-time faction data of a game: every faction of the user's FACTION.TXT (read by =LfFactionFile=, M4) with the values that change while playing.  It ports Daggerfall Unity's =PersistentFactionData= and the faction part of =PlayerEntity.RegionPowerAndConditionsUpdate= (MIT, see [[file:../licenses.org][licenses.org]]).
+
+The session owns one (=lf_session_get_factions()=).  Without FACTION.TXT the session makes an empty table that answers every query with its empty value.  A new game resets it to the file (=lf_faction_table_reset()=); saves carry what changed (section ="factions"=).
+
+* What the table keeps
+
+Each faction is copied into an entry: the file's =LfFactionData= (name, type, parent, region, power, flags, ruler, allies, enemies, social and guild group, ...) whose =rep= field is the player's reputation, its children in file order (linked by the parent field), and the ruler's power bonus and name seed, which classic draws while reading the file (=FactionFile=: one =rand() << 16 | rand()= and one =random_range_inclusive(0, 50) + 20= per faction, in file order, from classic's random stream started at seed 1).
+
+| Query | Daggerfall Unity | Notes |
+|-------+------------------+-------|
+| =get_faction()=, =get_name()=, =get_faction_type()=, =get_guild_group()=, =get_social_group()=, =get_parent()=, =get_children()= | =GetFactionData=, =GetFactionName= | the current values |
+| =find()= | =GetFactionID= | case-insensitive, the first faction of a name |
+| =find_factions(type, sgroup, ggroup, region)= | =FindFactions= | -1 ignores a field |
+| =find_by_type_and_region()= | =FindFactionByTypeAndRegion= | falls back to the last faction of the type without a region |
+| =get_region_faction(region)= | =GetRegionFaction= | the province whose 0-based region field matches |
+| =get_parent_group()= | =GetParentGroupFaction= | the nearest group, province or temple above |
+| =get_relation()=, =is_related()=, =count_common_relations()= | =GetFaction2RelationToFaction1=, =IsFaction2RelatedToFaction1=, =GetNumberOfCommonAlliesAndEnemies= | |
+
+* Reputation
+
+Reputations are clamped to =LF_REPUTATION_MIN= .. =LF_REPUTATION_MAX= (-100 .. 100).  Every value that actually changes emits =reputation-changed= (kind =faction=; fields =faction=, =previous=, =reputation=, =delta= and the caller's =reason=).
+
+=lf_faction_table_change_reputation(id, delta, propagate, reason)= without propagation changes one faction.  With propagation it is =ChangeReputation(propagate: true)=, matched to classic:
+
+1. The faction's three allies change by =delta / 2=, its three enemies by =-delta / 2= (C integer division, like C#).
+2. A knightly order (guild group 9) changes itself by =delta= and propagates =delta= to the generic knightly order (id 844), whose tree takes it.
+3. Any other faction walks up to its root (the Dark Brotherhood, id 108, counts as a root).  When the root has children, the whole tree changes: the faction the change started at, the root and the questor factions (the =quests= rows of =guilds.yaml= =npc-services=) by =delta=, every other faction by =delta / 2=; a lone faction changes alone.
+4. When the root is a god, the generic temple (id 450) propagates =delta= too.
+
+The ids come from =data/tables/guilds.yaml= (=faction-ids=).  A depth guard stops data that would make the generic factions propagate to each other.
+
+=lf_faction_table_get_social_reputation(group)= is the player's standing with a social group, which classic keeps on the player (=PlayerEntity.SGroupReputations=): the table reads =lf_player_get_reputation()= of the player set with =lf_faction_table_set_player()=.  =LfGuildManager= keeps the session's player attached every tick.
+
+* Power, flags, rulers, alliances
+
+| Function | Daggerfall Unity |
+|----------+------------------|
+| =get_power()=, =change_power()= | =ChangePower=, clamped to 1 .. 100 |
+| =get_flag()=, =set_flag()= | =GetFlag=, =SetFlag= (0x10 ruler immune, 0x40 summoned) |
+| =set_ruler()=, =get_ruler_data()= | =SetRulerType=; the power bonus and name seed |
+| =is_ally()=, =is_enemy()=, =start_allies()=, =end_allies()=, =start_enemies()=, =end_enemies()= | the same names |
+
+* Faction politics
+
+=lf_faction_table_advance(minutes, random)= runs the regional politics for every boundary the classic minute crossed since the last call (the first call, and the first after a reset, only remembers the minute; going back in time, as a load does, restarts the bookkeeping):
+
+- every 7 days (10080 minutes) each faction taking part (provinces, groups and subgroups, except the generic and special ids of =guilds.yaml= =politics/excluded=, DFU =isFactionValidForRumorMill=) rolls its power: a d100 against parent power / 10 + allies' power / 10 + the ruler bonus - enemies' power / 10 raises it by one, else it falls by one; a child more powerful than the faction raises it once more;
+- every 38 days (54720 minutes, on the same boundaries, as classic's minute loop) an alliance may end (failing (power / 5 + bonus + 3 x common) / 5 + 70), a rivalry may end (succeeding (power / 5 + bonus + 3 x common) / 5), a free ally slot may take a random unrelated faction, a free enemy slot a random unrelated or cousin faction, and a ruler who is not immune may be replaced (new power bonus and name seed).
+
+Each change emits the =LfFactionTable::politics= signal (="alliance-started"=, ="alliance-ended"=, ="rivalry-started"=, ="rivalry-ended"=, ="new-ruler"=, the faction and the other one) for the rumour mill (U6.4) to turn into rumours, as DFU's =AddNonQuestRumor= calls do.  Wars between bordering provinces and the regional calamities (famine, plague, persecution) are not simulated; they need region condition flags that no M6 unit keeps yet.
+
+=LfGuildManager= advances the politics every tick with a random stream of its own (seeded from the session seed, saved in the ="guilds"= section), so the politics never shift the rolls of combat, loot or the AI.
+
+* The legal reputation store
+
+=lf_faction_table_get_legal_reputation(region)= and =change_legal_reputation(region, delta, reason)= keep one value per region (=LF_REGION_COUNT=, DFU =PlayerEntity.RegionData.LegalRep=), clamped like reputations, emitting =reputation-changed= with kind =legal= and the region.  It is offered to =LfCrimeSystem= (U6.6) as its storage; a reset zeroes it as DFU's =ZeroAllReputations= does.
+
+* Saves
+
+Section ="factions"=, =a{sv}=:
+
+| Key | Type | Contents |
+|-----+------+----------|
+| =version= | =u= | =LF_FACTION_TABLE_STATE_VERSION= (1) |
+| =factions= | =a(iii)= | id, reputation, flags of every faction whose reputation or flags differ from the file |
+| =politics= | =a(iiiiiiiiiu)= | id, power, ruler, allies 1 .. 3, enemies 1 .. 3, ruler bonus, ruler seed of every faction whose politics differ from the file |
+| =legal= | =ai= | the 62 legal reputations |
+| =politics-time= | =u= | the classic minute the politics reached |
+
+Restoring resets first; a wrong version fails with =LF_ERROR_INCOMPATIBLE=, a wrong type with =LF_ERROR_INVALID_DATA=, both leaving the table reset.  Ids the data lacks are skipped.
+
+* Script API
+
+=lf.society.faction(name)=, =faction_name(id)=, =reputation(id)=, =set_reputation(id, value)=, =change_reputation(id, delta [, propagate])=, =power(id)=, =legal(region)=; see [[file:guilds.org][guilds.org]] for the guild functions.
+
+* Tests
+
+=tests/test-society.c= (=/society/factions/*=) on the invented FACTION.TXT of =lf_tm6_society_faction_txt()=; =make test-arena2= (=/arena2/m6/society/factions=) on the user's file: the classic guild ids, the province factions, a Mages Guild quest's propagation, a year of politics through a save.

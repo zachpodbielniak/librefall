@@ -16,4 +16,5 @@
 - [[file:overworld.org][overworld.org]]: LfOverworld, the streamed world in the game: loading, hooks, floating origin, rendering, --overworld
 - [[file:lighting.org][lighting.org]]: LfLighting, light records of the builders, ambient/sun/moon/torch rules, drawing with LrgLightSet (M4)
 - [[file:spaces.org][spaces.org]]: LfWorld, the space switcher (exterior, dungeon, interior), transitions, arrivals, collision per space (M2)
+- [[file:buildings.org][buildings.org]]: LfBuildingDirectory, the buildings of a town: the MAPS merge, names from FALL.EXE, hours, doors, discovery, the town map's plates (M6, U6.2)
 - [[file:weather.org][weather.org]]: LfWeather, regional weather from the climate weathers, sky, fog, sunlight, music and ambience, the rain/snow/fog view (M8 lane travel)

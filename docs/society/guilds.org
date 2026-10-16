@@ -1,0 +1,113 @@
+#+title: Guilds, temples and orders
+#+description: LfGuild and LfGuildManager: which guild a faction belongs to, joining, ranks and promotions, services and benefits, the initiation quests, saves (U6.2)
+#+authors: Zach Podbielniak
+#+categories: librefall society m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.2.0
+
+* Overview
+
+=LfGuild= (=src/society/lf-guild.{h,c}=) is one guild, temple, knightly order or witches coven with the player's membership; =LfGuildManager= (=src/society/lf-guild-manager.{h,c}=) owns the guilds of a game.  They port Daggerfall Unity's =Game/Guilds= (=Guild=, =FightersGuild=, =MagesGuild=, =ThievesGuild=, =DarkBrotherhood=, =Temple=, =KnightlyOrder=, =NonMemberGuild=, =GuildManager=, =Services=) and the service parts of =DaggerfallGuildServicePopupWindow=, =DaggerfallGuildServiceCureDisease=, =DaggerfallGuildServiceDonation=, =DaggerfallGuildServiceTraining=, =DaggerfallQuestPopupWindow= (Daedra summoning), =DaggerfallWitchesCovenPopupWindow= and =DaggerfallTeleportPopUp= (MIT, see [[file:../licenses.org][licenses.org]]).
+
+Instead of subclasses a guild reads its kind's rows of =data/tables/guilds.yaml= when it is created.  Every number lives there (rank requirements, service ranks, benefits, skills, the temples' per-deity rows, the =GuildNpcServices= ids, the TEXT.RSC message ids, the Daedra table); every word comes from the user's data (TEXT.RSC messages, FACTION.TXT names, the rank titles of FALL.EXE).
+
+The session owns the manager (=lf_session_get_guilds()=), steps it every tick (=lf_guild_manager_update()=) and saves it (section ="guilds"=).
+
+* Which guild a faction belongs to
+
+=lf_guild_manager_get_guild(faction)= creates the guild on first use; =get_guild_kind()= also answers for people whose guild depends on the hall.
+
+1. The =GuildNpcServices= factions (=guilds.yaml= =npc-services=: the trainers, questers, spell sellers, healers, smiths ... of every guild) name their kind; a temple's deity-specific people their deity.  The generic temple people (missionaries 240, treasurers 810, healers 813) and the knightly orders' smiths, questers and seneschals (845, 846, 848) have a kind but no guild: the hall says which (=lf_guild_manager_get_hall_faction(npc, building)=, PlayerActivate's rule: the building's faction when it is a guild's, else the person's).
+2. Otherwise the faction's guild group, as =GuildManager.GetGuildGroup= reads it (a god without one takes its first child's; the shops' faction 510 is no guild):
+
+| Group | Kind | The guild's own faction |
+|-------+------+-------------------------|
+| fighters guild (11) | fighters guild | 41 when FACTION.TXT has it, else the top of the faction's chain of the same group |
+| mages guild (10) | mages guild | 40, likewise |
+| dark brotherhood (3) | dark brotherhood | 108, likewise |
+| general populace (4) | thieves guild, only for 42 and its descendants or a thieves-type faction | 42, likewise |
+| holy order (17) | temple | the nearest god at or above (DFU =Temple.GetDivine=), or the temple itself; not the generic temple or order |
+| knightly order (9) | knightly order | the order (a listed =KnightlyOrder.Orders= id or a group) |
+| witches (22), or a coven type | witches coven | the coven |
+
+The synthetic and the real data both resolve this way: the shared fixture's guilds (202 .. 207) have no classic ids and find themselves through the chain.
+
+There is one membership per kind (DFU keys memberships by guild group): one temple and one knightly order at a time.
+
+* Ranks
+
+Ten ranks (=LF_GUILD_RANK_COUNT=).  Rank r needs a reputation of =rank-reputation[r]= (0, 10 .. 90) with the guild's faction and, among the guild's =guild-skills=, one skill at =rank-skill-high[r]= and a second at least at =rank-skill-low[r]= (permanent values: the live value minus the effects' modifier).  =lf_guild_calculate_rank()= is =CalculateNewRank=: the highest rank met, -1 (expulsion) for a negative reputation, except the Thieves Guild and the Dark Brotherhood, which never expel (rank 0).  =lf_guild_is_eligible()= is =IsEligibleToJoin=: rank 0's requirements.
+
+=lf_guild_manager_update()= runs =Guild.UpdateRank= for every membership whose last rank change lies 28 or more days back (=rank-check-days=; classic checks when the player visits the hall, librefall every tick and on a visit):
+
+- a higher rank is a promotion: the rank and the date change, the guild's promotion message (TEXT.RSC, the rank's own record where =promotion-ranks= or the temple's rank data name one) is posted to the HUD and =guild-promoted= fires (=faction=, =guild=, =rank=, =previous=, =title=); the thieves' promotions to ranks 6 and 8 and every brotherhood promotion also reveal an undiscovered location of the current region on the travel map (=DiscoverRandomLocation=, =%dng=);
+- a negative rank expels (message 668, the membership ends);
+- a lower rank demotes (message 667).
+
+The rank titles are read from the user's FALL.EXE (=lf_guild_manager_load_names()=, run once by =update()=): its name pool (see [[file:../world/buildings.org][buildings.org]]) at the =rank-titles= ordinals of =guilds.yaml=.  Without FALL.EXE (or of an unknown release) ranks have no title.  =lf_guild_get_rank_title()= / =lf_guild_manager_get_rank_title()= answer MacroHelper's =%lev= / =%pct=.
+
+* Joining and leaving
+
+=lf_guild_manager_can_join()= refuses (=LF_ERROR_NOT_ALLOWED= with the reason) a faction that is no guild, the Thieves Guild, the Dark Brotherhood and covens (not joined by asking), a guild the player belongs to, a second temple or order, a guild that is an enemy of one of the player's guilds, and a player without rank 0's reputation ("reputation") or skills ("skills").  =lf_guild_manager_join()= then joins at rank 0 today and fires =faction-joined= (=faction=, =name=, =guild=, =rank=).  =lf_guild_manager_leave()= ends a membership.
+
+The Thieves Guild and the Dark Brotherhood are joined by winning their initiation quests (=guilds.yaml= =initiation-quests=, DFU =QuestMachine_OnQuestEnded=): the manager listens to =quest-ended= and joins on its next update (the pending joins are saved).
+
+* Services
+
+=lf_guild_manager_get_npc_services(npc_faction)= is the service a person offers (=GuildNpcServices=; a coven's people offer summoning and quests).  =lf_guild_manager_check_service(faction, service)= is =DoGuildService='s access check: a member by the rank the service needs (=service-ranks=; the temples by their deity's row, -1 meaning anyone, as DFU's =row <= rank= comparison treats it), a visitor by the services open to anyone (temples train visitors), without a guild the non-member guild's (=service-ranks/none=).  Refusals say "for members only" or "rank is too low".  The windows ask before every service, the crafting stations included (this replaces M5's =debug.spellmaker-anywhere= gate for guild halls).
+
+| Service | Who does it |
+|---------+-------------|
+| quests | the quest offer window (U6.7) |
+| repair, identify, sell magic items, buy potions / magic items / soul gems | the trade window of the hall (U6.5) |
+| training | the guild window and =lf_economy_train()= (U6.5); price and skills here |
+| donation, curing | =lf_guild_manager_donate()=, =lf_guild_manager_cure()= |
+| buying spells | the spellbook window in buy mode (M5) |
+| spellmaker, potion maker, item maker | the M5 windows, opened by the guild window's grant |
+| teleportation | =lf_guild_manager_teleport()= |
+| Daedra summoning | =lf_guild_manager_get_summoning()=, =lf_guild_manager_summon()= |
+| spymaster | the talk window (U6.4) |
+| the knights' armor and house | =lf_guild_manager_offer_armor()=, =take_armor()=, =receive_house()= |
+
+** Visiting
+
+=lf_guild_manager_visit(faction)= is the popup's =OnPush=: the due rank check, free healing for temple members of the deity's healing rank (message 350), the offer to restore damaged attributes (=lf_guild_manager_restore_attributes()=), a sorcerer's magicka in the Mages Guild (careers without magicka regeneration, message 465).
+
+** Training
+
+=lf_guild_manager_get_training_price()= is =GetTrainingPrice= (100 gold per level for members, 400 for visitors), =get_training_skills()= the trainer's skills (a temple's deity's for anyone), =lf_guild_get_training_max()= 50.  The window offers the price (message 8), checks the gold (454), lists the skills, refuses a skill above the maximum (4022) and calls =lf_economy_train()=, which pays, passes three hours and tallies the skill (U6.5; message 5221, or 4023 too soon).
+
+** Curing and donations
+
+=lf_guild_manager_get_cure_price(faction, quality)= is the cure window's price: 250 gold per disease, Arkay's members pay (10 - rank) / 10, =CalculateCost= by the temple's quality (the regional price adjustment is the economy's), half on the North Winds Festival, the buying price of =CalculateTradePrice= (the player's Mercantile and Personality); 0 on South Wind's Prayer and the harvest festivals, -1 without a disease.  =lf_guild_manager_cure()= pays and cures every disease.
+
+=lf_guild_manager_donate(faction, amount)= takes the gold; a d100 at or under 2 x amount / max(|reputation|, 1) + 1 raises the reputation with the deity by one, without propagation (classic).  DFU's blessing is a stub there as well.
+
+** Daedra summoning
+
+=lf_guild_manager_get_summoning(summoner)=: the Glenmoril witches (419) always call the prince of hunts, other covens one prince a day (remembered for the day and saved), everyone else only the prince whose summoning day it is (=daedra= table).  The price is 200000 - 1000 x the summoner's reputation.  =lf_guild_manager_summon()= pays; Sheogorath takes the prince's place on a 5% roll (15% in a thunderstorm); the roll succeeds at or under 30 + the prince's reputation + 30 in the prince's weather.  A failure at a coven calls one to three daedric foes beside the player (=lf_entity_manager_spawn_enemy()=).  A prince already summoned (flag 0x40) gives =LF_GUILD_SUMMON_BEFORE=; otherwise the flag is set and the prince's quest name is returned (=LF_GUILD_SUMMON_QUEST=; the window starts it).
+
+** Teleportation
+
+=lf_guild_manager_teleport(faction, region, location)= needs the Mages Guild's rank 8, a discovered location (=lf_travel_is_discovered()=), and jumps there at a random start marker (=lf_world_teleport_map_pixel()=), free and instant, preventing spawns on arrival.
+
+** Knightly orders
+
+=lf_guild_manager_offer_armor()= gives three to six pieces of the rank's material (iron at rank 0; armor templates 102 .. 108) to choose from, once per rank; =take_armor()= puts the chosen piece in the inventory and remembers the rank.  =receive_house()= gives a house at rank 9 once, when the player owns none in the region (the bank's =buy-house= transaction with amount 0, a gift: U6.5).  Members of rank 4 (or in the order's region) sleep in taverns for free, of rank 6 travel by ship for free (=lf_guild_free_tavern_rooms()=, =lf_guild_free_ship_travel()=).
+
+** Other benefits
+
+Fighters: rest in the hall, halls open at any hour from rank 6, quest rewards x (10 + rank) / 10 (=lf_guild_alter_reward()=), repairs x (10 - rank) / 10 (=lf_guild_reduced_repair_cost()=).  Mages: halls from rank 6, the library from rank 2.  Thieves and brotherhood: halls at any hour, their halls marked on the town map.  Temples: Akatosh's members travel (95 - rank)% of the time (=lf_guild_fast_travel()=), Kynareth's hold their breath (10 + rank) / 10 longer (=lf_guild_deep_breath()=), Stendarr's escape a deadly blow with chance rank / 50 (=lf_guild_get_avoid_death_chance()=).
+
+* Saves
+
+Section ="guilds"=, =a{sv}=: =version= (u, 1), =memberships= (=a(iix)=: faction, rank, classic minute of the last rank change), =flags= (=a(ii)=: the knights' armor and house flags), =summon= (=(ii)=: the coven's prince of the day and that day), =pending= (=as=: initiation quests won), =politics-random= (the politics stream's state).  A wrong version fails with =LF_ERROR_INCOMPATIBLE=, a wrong type with =LF_ERROR_INVALID_DATA=; both leave no memberships.  Vampire memberships (DFU keeps a second set while the player is a vampire) are not separate yet.
+
+* Script API
+
+=lf.society.is_member(id)=, =rank(id)=, =title(id)=, =join(id)=, =leave(id)=, =can_join(id)= (=true= or the reason), =guild_kind(id)=, =check_service(id, service)= (=true= or the reason).
+
+* Tests
+
+=tests/test-society.c= (=/society/guilds/*=) with the invented factions, TEXT.RSC and name pool of the U6.2 fixture block; =make test-arena2= (=/arena2/m6/society/guilds=): the classic guild ids, the temples' gods, the service factions, ten different rank titles per guild from the user's FALL.EXE.

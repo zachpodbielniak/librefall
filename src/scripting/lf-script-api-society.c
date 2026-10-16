@@ -6,9 +6,9 @@
  *
  * One area module of the lf.* script API, created by the M6 contract
  * (U6.0) as thin wrappers over the C API; U6.2 (m6-society) owns it and adds
- * functions as its subsystem grows.  Until U6.2 (m6-society) lands, the C
- * functions are contract stubs (empty answers, or
- * LF_ERROR_NOT_IMPLEMENTED raised as script errors).
+ * functions as its subsystem grows.  Refusals of the game (joining,
+ * services) are LF_ERROR_NOT_ALLOWED script errors for join(), and the
+ * reason as a string for can_join() / check_service().
  *
  *   faction(name) -> int             a faction's id, -1 for none
  *   faction_name(id) -> string | nil
@@ -25,9 +25,9 @@
  *   guild_kind(id) -> string         the LfGuildKind nick ("none")
  *   title(id) -> string | nil        the player's rank title
  *   leave(id) -> bool
- *   can_join(id) -> bool, string     eligible, else false and the reason
- *   check_service(id, service) -> bool, string
- *                                    an LfGuildService nick allowed now
+ *   can_join(id) -> true | string    true when eligible, else the reason
+ *   check_service(id, service) -> true | string
+ *                                    an LfGuildService nick allowed now, else the reason
  *   power(id) -> int                 the faction's power
  *   legal(region) -> int             the legal reputation store
  *   building_open(key) -> bool       opening hours now
