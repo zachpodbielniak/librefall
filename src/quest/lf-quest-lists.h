@@ -44,8 +44,15 @@ G_BEGIN_DECLS
  * @member: %TRUE for members only, %FALSE for joining quests
  * @min_reputation: the reputation with the offering faction it needs
  * @one_time: offered once per game (main quest, special quests)
+ * @deity: temple quests of one divine only: the deity's faction id
+ *   (Daggerfall Unity's Temple.Divines: 21 Arkay .. 35 Kynareth), -1
+ *   for any hall of the guild group (U6.7)
+ * @adult: the quest shows nudity (Daggerfall Unity's flag X; offered
+ *   all the same, the flag is informational) (U6.7)
  *
- * One offerable quest.  A boxed type.
+ * One offerable quest.  @min_reputation is the classic "minReq": below
+ * 10 a guild rank (guild quests) or the player's level (social quests),
+ * from 10 on a reputation.  A boxed type.
  */
 typedef struct {
 	gchar        *name;
@@ -54,6 +61,8 @@ typedef struct {
 	gboolean      member;
 	gint          min_reputation;
 	gboolean      one_time;
+	gint          deity;
+	gboolean      adult;
 } LfQuestListEntry;
 
 GType
@@ -132,7 +141,11 @@ lf_quest_lists_get_count(LfQuestLists *self);
  * @reputation: the player's reputation with the guild's faction
  *
  * The quests a guild offers the player now (the guild quest list box of
- * `enhancements.guild-quest-list-box` shows them all).
+ * `enhancements.guild-quest-list-box` shows them all).  The rank a
+ * requirement below 10 compares with is taken as @reputation / 10 (the
+ * guilds' rank thresholds are ten points apart); temple quests of one
+ * divine are left out.  lf_quest_lists_get_guild_quests_ranked() takes
+ * the real rank and the hall's faction.
  *
  * Returns: (transfer container) (element-type LfQuestListEntry): the
  *   entries (borrowed)
@@ -153,7 +166,8 @@ lf_quest_lists_get_guild_quests(
  * @member: whether the player is a member
  * @reputation: the reputation with the guild's faction
  *
- * GetGuildQuest: one quest at random among those offered.
+ * GetGuildQuest: one quest at random among those offered
+ * (lf_quest_lists_get_guild_quests()).
  *
  * Returns: (transfer none) (nullable): the quest's name, %NULL when the
  *   guild has nothing for the player
@@ -174,7 +188,9 @@ lf_quest_lists_pick_guild_quest(
  * @social_group: the questor's social group
  * @reputation: the player's reputation with the social group
  *
- * GetSocialQuest: a questor's quest (nobles, merchants, commoners).
+ * GetSocialQuest: a questor's quest (nobles, merchants, commoners);
+ * requirements below 10 compare with level 1 here (see
+ * lf_quest_lists_pick_social_quest_leveled()).
  *
  * Returns: (transfer none) (nullable): the quest's name
  */
@@ -184,6 +200,137 @@ lf_quest_lists_pick_social_quest(
 	LfRandom     *random,
 	gint          social_group,
 	gint          reputation
+);
+
+/* --- U6.7 (m6-quests) additions --- */
+
+/**
+ * lf_quest_lists_get_entry:
+ * @self: an #LfQuestLists
+ * @name: a quest name (any case)
+ *
+ * Returns: (transfer none) (nullable): the quest's entry, %NULL when
+ *   the lists do not offer it
+ */
+const LfQuestListEntry *
+lf_quest_lists_get_entry(
+	LfQuestLists *self,
+	const gchar  *name
+);
+
+/**
+ * lf_quest_lists_get_guild_quests_ranked:
+ * @self: an #LfQuestLists
+ * @guild_group: the guild group of the hall
+ * @member: whether the player is a member
+ * @rank: the player's rank in the guild (0 .. 9; 0 for non-members)
+ * @reputation: the player's reputation with the guild's faction
+ * @divine: temples: the faction id of the hall's divine (Daggerfall
+ *   Unity's Temple.GetDivine: the hall's faction, or the parent of a
+ *   templar order); 0 or -1 elsewhere
+ *
+ * Daggerfall Unity's QuestListsManager.GetGuildQuestPool: entries of
+ * @guild_group whose membership matches (the quests of one divine only
+ * in that divine's temple), whose requirement is met (non-members:
+ * none; below 10 the rank, else the reputation) and that are not
+ * one-time quests already accepted.
+ *
+ * Returns: (transfer container) (element-type LfQuestListEntry): the
+ *   entries (borrowed)
+ */
+GPtrArray *
+lf_quest_lists_get_guild_quests_ranked(
+	LfQuestLists *self,
+	LfGuildGroup  guild_group,
+	gboolean      member,
+	gint          rank,
+	gint          reputation,
+	gint          divine
+);
+
+/**
+ * lf_quest_lists_pick_guild_quest_ranked:
+ * @self: an #LfQuestLists
+ * @random: the random source
+ * @guild_group: the guild group of the hall
+ * @member: whether the player is a member
+ * @rank: the player's rank in the guild
+ * @reputation: the reputation with the guild's faction
+ * @divine: temples: the hall's divine, 0 or -1 elsewhere
+ *
+ * Returns: (transfer none) (nullable): a quest of
+ *   lf_quest_lists_get_guild_quests_ranked() at random, %NULL for none
+ */
+const gchar *
+lf_quest_lists_pick_guild_quest_ranked(
+	LfQuestLists *self,
+	LfRandom     *random,
+	LfGuildGroup  guild_group,
+	gboolean      member,
+	gint          rank,
+	gint          reputation,
+	gint          divine
+);
+
+/**
+ * lf_quest_lists_pick_social_quest_leveled:
+ * @self: an #LfQuestLists
+ * @random: the random source
+ * @social_group: the questor's social group
+ * @reputation: the player's reputation with the social group
+ * @level: the player's level
+ *
+ * GetSocialQuest: entries of @social_group whose requirement is met
+ * (below 10 the level, else the reputation), one-time quests accepted
+ * before left out.
+ *
+ * Returns: (transfer none) (nullable): the quest's name, %NULL for none
+ */
+const gchar *
+lf_quest_lists_pick_social_quest_leveled(
+	LfQuestLists *self,
+	LfRandom     *random,
+	gint          social_group,
+	gint          reputation,
+	gint          level
+);
+
+/**
+ * lf_quest_lists_mark_accepted:
+ * @self: an #LfQuestLists
+ * @name: a quest name
+ *
+ * Records that the player accepted @name (QuestMachine_OnQuestStarted):
+ * a one-time quest is not offered again.
+ */
+void
+lf_quest_lists_mark_accepted(
+	LfQuestLists *self,
+	const gchar  *name
+);
+
+/**
+ * lf_quest_lists_get_accepted:
+ * @self: an #LfQuestLists
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the one-time
+ *   quests accepted, sorted (the quest world saves them)
+ */
+gchar **
+lf_quest_lists_get_accepted(LfQuestLists *self);
+
+/**
+ * lf_quest_lists_set_accepted:
+ * @self: an #LfQuestLists
+ * @names: (array zero-terminated=1) (nullable): one-time quests
+ *   accepted, %NULL for none (a new game)
+ *
+ * Replaces the record of accepted one-time quests.
+ */
+void
+lf_quest_lists_set_accepted(
+	LfQuestLists        *self,
+	const gchar * const *names
 );
 
 G_END_DECLS

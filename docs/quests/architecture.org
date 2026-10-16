@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall quests architecture
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T06:00:00-04:00
+#+version: 0.2.0
 
 * Overview
 
@@ -41,7 +41,9 @@ Daggerfall's quests ship as compiled pairs in =ARENA2=: =NAME.QBN= (logic) and =
 | =src/quest/lf-quest-machine.[ch]=          | the machine: runs, tick loop, tasks, clocks, text, journal, events, prompts, save/restore   |
 | =src/quest/lf-quest-machine-ops.c=         | one handler per opcode (conditions and actions)                                            |
 | =src/quest/lf-quest-machine-private.h=     | run-time records shared by the machine and its handlers                                    |
-| =src/quest/lf-quest-session-world.[ch]=    | =LfQuestWorld= on an =LfSession=                                                           |
+| =src/quest/lf-quest-session-world.[ch]=    | =LfQuestWorld= on an =LfSession= (with =-town.c=: clicks and offers; =-private.h=: the instance and the test seam) |
+| =src/quest/lf-quest-sites.c=, =-private.h= | site selection helpers: building types, quest markers of RMB and RDB blocks (M6, U6.7)     |
+| =src/quest/lf-quest-lists.[ch]=            | =LfQuestLists=: offerable quests from the quest names (M6, U6.7)                            |
 
 The headers are in =librefall.h= and the engine runs in the game: the M6 contract applied [[file:../design/lane-requests/quest.org][the lane request]] (hooks, options, CLI, session wiring, script API, save section; see [[file:../design/m6-contract.org][design/m6-contract.org]]).
 
@@ -50,10 +52,14 @@ The headers are in =librefall.h= and the engine runs in the game: the M6 contrac
 - IR: complete for every classic record and every Daggerfall Unity declaration form.
 - Classic front end: all 232 shipped quests build; two records the IR cannot hold (a =place npc= naming no person, in =A0C00Y06= and =A0C01Y06=) are dropped with a quest warning.
 - Text front end: all 265 Daggerfall Unity scripts parse; 9 lines are reported as warnings (exactly the lines Daggerfall Unity itself ignores or cannot resolve).
-- Machine: every one of the 85 IR opcodes has a handler.  Opcodes whose effect lives in a subsystem not yet in master (towns, NPCs, talk, factions, spells, travel map) call the world, whose session implementation emits them as requests; see [[file:opcodes.org][opcodes.org]].
+- Machine: every one of the 85 IR opcodes has a handler.  Opcodes whose effect lives in another subsystem call the world; since M6 (U6.7) the session world binds places to real buildings, dungeons and exteriors, persons to NPCs placed in the town, items and foes to quest markers, and routes talk, reputation, crimes, reveals and teleports to their subsystems; what is still missing (videos, songs, diseases, escort faces, foe AI orders) is a request ([[file:world.org][world.org]]); see [[file:opcodes.org][opcodes.org]].
+- Offers and windows (M6, U6.7): guild and questor offers ([[file:offers.org][offers.org]]), the message box, journal and offer window ([[file:windows.org][windows.org]]).
 - Differential (real data): see [[file:front-ends.org::*Differential test][front-ends.org]].
 
 * Tests
 
 - =tests/test-quest.c= (hermetic, =make tests=): the opcode table, the IR builder and its errors, the classic front end on the invented quest of =tests/fixtures/lf-test-qbn.h=, the text front end on invented tables and scripts (=tests/fixtures/lf-test-quest.c=, including one line per action template), parse errors and warnings, the machine against the scripted world (a full quest from start to reward, deadlines, when/and/or/not, rearming, clicks, gold, every handler, every condition, journal, globals, run quest, the clock macro, start/schedule/update rate), save/restore round trips and restore errors, the quest library in all three modes, and =LfQuestSessionWorld= on a synthetic new game (spawning a quest foe, its death reported through the hook bus, the gold reward).
-- =tests/arena2/test-arena2-quests.c= (opt-in): every classic quest builds, every text quest parses, the differential, and a 200-tick smoke run of every classic quest with save/restore.  It is built by =make build/release/tests/arena2/test-arena2-quests= and run directly until the contract adds it to =make test-arena2= (requested).
+- =tests/arena2/test-arena2-quests.c= (opt-in, =make test-arena2=): every classic quest builds, every text quest parses, the differential, and a 200-tick smoke run of every classic quest with save/restore.
+- =tests/test-m6-quests.c= (hermetic, M6 U6.7): the quest lists, the site helpers on synthetic RMB blocks, held runs, and =LfQuestSessionWorld= in the synthetic town with interiors (a town quest end to end, fixed and remote places, an individual, reveal and teleport, offers, clicks, quest items, the notebook, the save section, requests) and the quest windows.
+- =tests/arena2/test-arena2-m6-quests.c= (opt-in, M6 U6.7): quest lists from the classic names, the quest markers of Daggerfall's buildings and the region's dungeons, the new game's =_TUTOR__= and =_BRISIEN= bound to real sites, and Brisienna's letter arriving, her waiting in the tavern and taking the click.
+- =tests/play/m6-quests.lua= (opt-in, =make test-play=): the same letter flow through the script API, with a quick save and load.

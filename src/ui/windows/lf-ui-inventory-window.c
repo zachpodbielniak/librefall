@@ -1048,6 +1048,18 @@ use_item(
 		lf_ui_win_inventory_changed(w, "use", item);
 		return;
 	}
+
+	/* --- M6 (U6.7): a quest item (a letter) shows its "used" message --- */
+	{
+		g_autoptr(LfSession) session = NULL;
+
+		session = lf_ui_windows_get_session(w);
+		if (session != NULL && lf_session_get_quest_world(session) != NULL &&
+		    lf_quest_session_world_use_item(lf_session_get_quest_world(session), item)) {
+			lf_ui_win_inventory_changed(w, "use", item);
+			return;
+		}
+	}
 	show_info(w, loot, g_strdup("You cannot use this item."));
 }
 

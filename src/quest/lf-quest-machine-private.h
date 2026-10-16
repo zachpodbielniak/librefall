@@ -78,6 +78,8 @@ typedef struct {
 	LfQuestActionState    *actions;
 	LfQuestResourceState  *resources;
 	gboolean               started;
+	gboolean               bound;       /* resources bound (run_bind) */
+	gboolean               held;        /* prepared offer: bound, not started */
 	gboolean               complete;
 	gboolean               success;
 	gboolean               tombstoned;

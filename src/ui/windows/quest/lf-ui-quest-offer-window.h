@@ -4,7 +4,7 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M6 contract (U6.0); implemented by U6.7 (m6-quests), porting
+ * Implemented by U6.7 (m6-quests), porting
  * Daggerfall Unity's DaggerfallQuestOfferWindow and the guild quest list
  * box of DaggerfallGuildServicePopupWindow (MIT License, Copyright (C)
  * 2009-2023 Daggerfall Workshop). See docs/quests/windows.org.
@@ -43,8 +43,10 @@ G_BEGIN_DECLS
  *
  * Builds the quest offer hidden as the frame tree
  * %LF_UI_QUEST_OFFER_NAME (strata fullscreen, the classic 320x200 panel
- * "QuestOfferWindowPanel").  lf_ui_windows_install() calls it; the M6
- * contract builds the empty root, U6.7 (m6-quests) its layout.
+ * "QuestOfferWindowPanel" with the guild quest list
+ * "QuestOfferWindowList": "QuestOfferWindowTitle",
+ * "QuestOfferWindowEntry0" .. 7, "...Up", "...Down", "...Cancel").
+ * lf_ui_windows_install() calls it.
  *
  * Returns: (transfer none) (nullable): the root, or %NULL with
  *   %LF_ERROR_FAILED when it exists
@@ -62,9 +64,12 @@ lf_ui_quest_offer_window_create(
  * @questor: the questor or guild member asked for work
  * @error: return location for a #GError
  *
- * Shows the offer (lf_quest_session_world_get_offer()), or the guild
- * quest list with `enhancements.guild-quest-list-box`; accepting starts
- * the quest (lf_quest_session_world_accept_offer()).
+ * Shows the offer (lf_quest_session_world_get_offer(), prepared with
+ * lf_quest_session_world_prepare_offer()) as its QuestorOffer message
+ * with Yes / No in the message box, or first the guild quest list with
+ * `enhancements.guild-quest-list-box`; Yes starts the quest
+ * (lf_quest_session_world_accept_offer()) and shows AcceptQuest, No
+ * drops it and shows RefuseQuest.
  *
  * Returns: %TRUE when an offer showed; %LF_ERROR_NOT_FOUND without work
  */

@@ -4,7 +4,7 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M6 contract (U6.0); implemented by U6.7 (m6-quests), porting
+ * Implemented by U6.7 (m6-quests), porting
  * Daggerfall Unity's DaggerfallMessageBox (centred text lines, up to
  * four buttons, quest popups, letters and prompts) (MIT License,
  * Copyright (C) 2009-2023 Daggerfall Workshop). See
@@ -44,8 +44,9 @@ G_BEGIN_DECLS
  *
  * Builds the message box hidden as the frame tree
  * %LF_UI_MESSAGE_BOX_NAME (strata fullscreen, the classic 320x200 panel
- * "MessageBoxWindowPanel").  lf_ui_windows_install() calls it; the M6
- * contract builds the empty root, U6.7 (m6-quests) its layout.
+ * "MessageBoxWindowPanel" with "MessageBoxWindowBox", its
+ * "MessageBoxWindowText" and "MessageBoxWindowButton0" .. 3).
+ * lf_ui_windows_install() calls it.
  *
  * Returns: (transfer none) (nullable): the root, or %NULL with
  *   %LF_ERROR_FAILED when it exists
@@ -91,6 +92,40 @@ lf_ui_message_box_show(
 	LfUiMessageBoxFunc  func,
 	gpointer            user_data,
 	GDestroyNotify      destroy
+);
+
+/**
+ * lf_ui_message_box_get_count:
+ * @ui: the UI manager
+ *
+ * Returns: the boxes waiting, the one showing included
+ */
+guint
+lf_ui_message_box_get_count(LfUiManager *ui);
+
+/**
+ * lf_ui_message_box_get_lines:
+ * @ui: the UI manager
+ *
+ * Returns: (transfer full) (array zero-terminated=1) (nullable): the
+ *   lines of the box showing, %NULL when none
+ */
+gchar **
+lf_ui_message_box_get_lines(LfUiManager *ui);
+
+/**
+ * lf_ui_message_box_answer:
+ * @ui: the UI manager
+ * @button: a button index of the box showing, or -1 to dismiss it
+ *
+ * Answers the box showing as a click would (scripts, tests).
+ *
+ * Returns: %TRUE when a box took the answer
+ */
+gboolean
+lf_ui_message_box_answer(
+	LfUiManager *ui,
+	gint         button
 );
 
 G_END_DECLS

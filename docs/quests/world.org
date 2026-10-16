@@ -1,10 +1,10 @@
 #+title: The quest world interface
-#+description: LfQuestWorld, the game services the quest machine uses, their defaults, and what LfQuestSessionWorld implements on today's session
+#+description: LfQuestWorld, the game services the quest machine uses, their defaults, and how LfQuestSessionWorld realises them in towns, dungeons and the session
 #+authors: Zach Podbielniak
 #+categories: librefall quests world
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T06:00:00-04:00
+#+version: 0.2.0
 
 * Overview
 
@@ -49,22 +49,93 @@ Two implementations exist:
 
 * LfQuestSessionWorld
 
-Implemented on today's master:
+=LfQuestSessionWorld= (=src/quest/lf-quest-session-world.c=, the town half in =lf-quest-session-world-town.c=, the site helpers in =lf-quest-sites.c=) implements every member on an =LfSession= (M6, unit U6.7).  It ports the world side of Daggerfall Unity's quest system: =Questing/Place.cs= (site selection), =Person.cs= (persons), =Item.cs= placement, =Components/QuestResourceBehaviour.cs= (people and items in the scene), =PlayerActivate.StaticNPCClick= (clicks) and =PlayerNotebook= (MIT, see [[file:../licenses.org][licenses.org]]).
 
 | Service                        | How                                                                        |
 |--------------------------------+----------------------------------------------------------------------------|
 | time                           | =lf_world_time_to_seconds()= of the session clock                          |
 | level, skills, attributes, gold| the =LfPlayer= (=lf_entity_get_level/skill/attribute/gold=)                 |
 | season                         | =lf_world_time_get_season()= mapped to fall, summer, spring, winter        |
-| in town                        | anywhere but a dungeon                                                     |
-| item names, foe names          | =bind_resource=: an item made from the FALL.EXE template for its group and subgroup; the enemy catalog's name |
-| quest items                    | real =LfItem=s in the player's inventory, keyed by run and resource; gold to the purse |
-| foes                           | =lf_entity_manager_spawn_enemy()= around the player; =entity-died= and =damage= hooks report kills and injuries back to the machine (=lf_quest_session_world_attach()=); kill and remove act on the spawned enemies |
-| spell casts                    | the M5 =spell-cast= hook (player caster: the standard spell id) and =effect-started= (player caster: the effect key) as =lf_quest_machine_spell_cast()= |
-| placed foes                    | spawned by =lf_quest_session_world_update()= when the player is at the bound site |
-| player at a site               | the space kind and map pixel match the binding                             |
-| HUD lines                      | =lf_session_post_message()=                                                |
-| %pcn, %pcf                     | the player's name                                                          |
-| reputation, legal reputation   | an interim per-world table until factions exist (M6); not saved            |
+| in town                        | anywhere but a dungeon (give pc also waits for 07:00 .. 18:00)              |
+| places                         | bound to real sites (below)                                               |
+| persons                        | bound to people and placed as =LfNpc= (below)                              |
+| item names, foe names          | an item made from the FALL.EXE template for its group and subgroup; the enemy catalog's name |
+| quest items                    | real =LfItem=s keyed by run and resource (by item uid, so they survive saves); in the player's inventory, gold to the purse; an item placed at a site waits in a dropped-loot container (load id =LF_QUEST_ITEM_LOAD_ID=) at an item marker, put out again on every visit until the player has it |
+| using and dropping items       | =lf_quest_session_world_use_item()= (the inventory's use mode) runs =lf_quest_machine_item_used()= (the item's "used" message: letters); a drop (=inventory-changed= reason =drop=) is offered to "dropped ... at" (=lf_quest_machine_item_dropped()=, the item leaves the game) and otherwise goes back to the inventory unless =quests.can-drop-items= |
+| foes                           | spawned at the site's quest spawn markers (or 5 m around the player for "create foe" / "send"); =entity-died= and =damage= report kills and injuries; kill and remove act on the spawned enemies |
+| spell casts                    | =spell-cast= (the standard spell id) and =effect-started= (the effect key) of the player |
+| player at a site, at a type    | the space, the map pixel and, inside, the building key match; =IsPlayerAtBuildingType= (p2 -1 wildcards by p3, guild halls by faction) and =IsPlayerAtDungeonType= (MAPS.BSA dungeon type) |
+| travel time                    | =lf_travel_time_calculate()= of a cautious trip from the player's pixel     |
+| reputation                     | =lf_faction_table_change_reputation()= with propagation (reason "quest") for factions the table knows; a world table for the rest (saved) |
+| legal reputation               | =lf_crime_system_change_legal_reputation()= in the player's region          |
+| talk                           | "add dialog" / "dialog link": one quest topic per resource (=lf_talk_manager_add_quest_topic()=, answered by its anyInfo message; a place's building shows on the town map); rumours to the rumour mill (the post-quest ones outlive the quest); topics and rumours leave with the quest |
+| reveal                         | =lf_travel_discover()=; a building of the town the player is in is marked discovered; "read map" adds a note |
+| teleport                       | =lf_world_enter_building()= / =lf_world_enter_dungeon()= / =lf_world_teleport_map_pixel()=, then the quest marker when one is asked for |
+| media                          | sounds through =lf_session_play_sound()=; videos and songs are requests (the cinematics of M9, the music system) |
+| player effects                 | crimes through =lf_crime_system_commit()= (the crime named by the quest); city guards through =lf_npc_manager_spawn_guards()=; "enemies clear" removes every enemy; diseases, cures, training, hostility and world updates are requests |
+| messages                       | HUD lines to =lf_session_post_message()=; notes to the notebook, message boxes to its message history; every message is the =show-message= signal (the windows show popups, see [[file:windows.org][windows.org]]) |
+| macros                         | the quest's own ("%qdt" the day the quest started, the pronouns "%g", "%g1", "%g2", "%g2self", "%g3" of its first bound person), then the session's =LfMacros= (=lf_macros_resolve()=), then "%pcn" / "%pcf" |
+| escort faces, foe AI orders    | requests                                                                   |
 
-Not faked, waiting for their milestone: binding places to sites (towns and dungeon selection, M6/M8) and persons to NPCs (M6), so =pc at=, placed resources and NPC conditions stay inert in a real game until then.  Message boxes and prompts are the =show-message= and =show-prompt= signals for the presentation; everything else (talk, faces, map reveals, teleports, media, player effects, foe AI commands, items for foes and NPCs, resource flags) is the =request= signal, so scripts and later subsystems can observe it.  The session owns and steps the machine, saves it and bridges its signals to hooks (applied by the M6 contract, [[file:../design/lane-requests/quest.org][the lane request]]); M6 U6.7 binds places and persons in towns and replaces the interim reputation ([[file:../design/m6-contract.org][design/m6-contract.org]]).
+** Places
+
+=bind_resource= realises a Place (Daggerfall Unity's =Place.SetResource=):
+
+| Scope            | p1 | Site                                                                                 |
+|------------------+----+--------------------------------------------------------------------------------------|
+| local            | 0  | a building of the town the player is in (=SetupLocalSite=); houses fall back to any house; none (or the wilderness) fails the quest with =LF_ERROR_NOT_FOUND=, as Daggerfall Unity throws |
+| local            | 1  | a remote dungeon (Daggerfall has no local dungeons)                                    |
+| remote           | 0  | a building of another town of the region (=SelectRemoteTownSite=: random locations, not the current one, not dungeons, the MAPS.BSA quick check, up to 500 draws, houses falling back to any house after 250) |
+| remote           | 1  | a dungeon of the region of dungeon type p2 (-1: any of 0 .. 16) with quest markers, falling back to any type (=SelectRemoteDungeonSite=) |
+| remote           | 2  | a location of location type p2 (-1 any): an exterior site                               |
+| fixed (permanent)| id | the location whose exterior has location id p1 (a town: an exterior site; 50000 is Mantellan Crux, a dungeon), else p1 - 1 (a dungeon site, or the building whose MAPS.BSA record carries p1) |
+
+Building candidates (=CollectQuestSitesOfBuildingType=) match the type (p2, or with p2 = -1 the set p3 picks: 0 any valid type, 1 a house, 2 a shop), guild halls the faction p3 (0 any), never the Thieves Guild's (42) or the Dark Brotherhood's (108), never one another running quest's place holds (guild halls excepted), and need a quest marker.  Dungeons another quest holds are skipped too (fixed places count).  The site is the location (region, location index, map pixel, names) and, for buildings, the building key (=lf_building_directory_make_key()=); the name is the building directory's (the town the player is in, or a directory set up for the remote town), "The <surname> Residence" for houses (a NAMEGEN surname of the region's people), else the building type.
+
+The buildings come from the location's RMB blocks (=lf_quest_sites_collect_buildings()=, =RMBLayout.GetLocationBuildingData=: named buildings take the location's MAPS.BSA records of the same type in block order for their name seed, faction and quality) with the quest markers of their interiors: TEXTURE.199 record 11 (spawn) and 18 (item) at the interior builder's engine position.  Dungeon markers are the same flats of every RDB block of the dungeon at the dungeon builder's positions (=lf_quest_sites_collect_dungeon_markers()=).  Results are cached per location.  Every choice (sites, persons' names, genders, faces, homes, offers) draws from the world's own random stream, seeded from the session seed (reseeded by a new game or a load), so binding a quest never shifts the session's combat and loot rolls.  Tests replace both readers through =lf_quest_session_world_set_sites_funcs()= (=lf-quest-session-world-private.h=).
+
+** Persons
+
+=bind_resource= realises a Person (=Person.SetResource=):
+
+| Person                             | Faction                                                                 |
+|------------------------------------+-------------------------------------------------------------------------|
+| group Questor (21)                 | the NPC the offer came from (=lf_quest_session_world_prepare_offer()=), else the last one clicked (=QuestMachine.LastNPCClicked=); the binding takes its name, faction, gender and home (the building it stands in) and the NPC is marked the quest's person |
+| an individual (a named NPC, or a faction of type individual) | the faction; the name is the faction's |
+| faction                            | the faction                                                             |
+| faction type                       | =GetFactionTypeFactionID=: the region's province (=lf_faction_table_get_region_faction()=), court or people, the Mages Guild for magic users, the Thieves Guild, the generic temple or knightly order, else a random faction of the type |
+| career (occupation 0 .. 20) and Local_X.Y groups | =GetCareerFactionID=: merchants (510), the Mages Guild (40), the generic temple (450), nobles (242), else the region's people |
+
+The gender is the requested one or random (witches and prostitutes are women); individuals and Daedra keep their faction's name, everyone else gets a NAMEGEN name of the region's name bank; the face is the requested one or random.  The home (=AssignHomeTown=): questors and individuals "at home" live where the player is, other individuals wait for "place npc"; everyone else gets a local or remote building of the career's type (a palace for a noble, a tavern for an innkeeper), else a house, the scope from the person record (or a coin toss).  FACTION.TXT data comes from the =LfFactionTable= and, for factions the table does not answer, from FACTION.TXT read by the world.
+
+Each person (other than a questor) is an =LfNpc= of kind static with the load id =LF_QUEST_PERSON_LOAD_ID(uid, resource)=, its name, faction, race (the region's), gender, the faction's billboard flat and a face.  "place npc" and "create npc" set where it stands; =lf_quest_session_world_update()= adds it to the =LfNpcManager= at the site's spawn marker (the action's marker, else one picked by resource index; next to the player when the space has none) whenever the player is at the site, and removes it when the player leaves or the quest hides or destroys it.  A questor stays the world's NPC: after a load the world finds it again by load id when its building fills.
+
+** Clicks and the notebook
+
+A click on a person (=npc-clicked=, grab and talk modes) is the quest's when the person is a quest's Person (=lf_quest_machine_click()=; muted or destroyed persons let the talk go on); every click with a faction feeds "when ... is available".  The notebook keeps notes (quest notes, "read map" notes, the player's =lf_quest_session_world_add_note()=), the journals of finished quests (=lf_quest_machine_get_run_log()= when a quest is tombstoned) and the quest message boxes shown; the journal window shows them ([[file:windows.org][windows.org]]).
+
+** Offers
+
+See [[file:offers.org][offers.org]].
+
+** The save section "quest-world"
+
+The machine saves its runs ("quests"); the world saves what it keeps besides, as the session save section "quest-world" (registered by =lf_quest_session_world_attach()=, restored in name order before "quests", so it never needs the runs):
+
+| Key          | Type                              | What                                                      |
+|--------------+-----------------------------------+-----------------------------------------------------------|
+| =version=    | u                                 | =LF_QUEST_SESSION_WORLD_STATE_VERSION= (1)                 |
+| =persons=    | a(tubtsiiiiiii(iiiiii)iu)         | run, resource, questor, NPC load id, name, faction, race, gender, flat archive and record, face, building key, site (kind, region, location, building, map x, map y), marker, flags |
+| =placements= | a(tu(iiiiii)ib)                   | items and foes placed at sites, with their marker and whether they were put out this visit |
+| =items=      | a(tut)                            | run, resource, item uid of every quest item                |
+| =foes=       | a(ttu)                            | spawned enemy load id, run, foe resource                   |
+| =reputation=, =legal= | a(ii), i                 | the world's own reputation table                           |
+| =factions=   | a(ti)                             | offered quests' factions (reapplied to the reloaded quests) |
+| =accepted=   | as                                | one-time quests taken (=LfQuestLists=)                     |
+| =notes=, =finished=, =messages= | aas            | the notebook                                              |
+
+A section that does not parse (another version) is logged and the world starts fresh; a save without it leaves the world as it is.  A new game (=new-game=, before the session starts the new game's quests) clears everything.
+
+* Requests
+
+The =request= signal (the session's =quest-request= hook) carries what no subsystem performs: =media:video=, =media:song=, =effect:disease=, =effect:cure-disease=, =effect:cure-vampirism=, =effect:cure-lycanthropy=, =effect:train-skill=, =effect:enemies-hostile=, =effect:world-update= (and =effect:crime= / =effect:city-guards= when the crime system or the people manager is missing), =face:add=, =face:drop=, =foe:<command>= for the AI orders, =give-item= for items given to foes and persons, =resource= for flag changes of resources that are not persons.
