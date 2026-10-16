@@ -17,6 +17,7 @@
 
 #define LIBREFALL_INSIDE
 #include "world/lf-weather.h"
+#include "world/lf-weather-view.h"
 #undef LIBREFALL_INSIDE
 
 #include <glib/gstdio.h>
@@ -596,6 +597,67 @@ test_sky_color(void)
 	g_rmdir(root);
 }
 
+/* ------------------------------------------------------------------ */
+/* the presentation (no GPU: lf_weather_view_draw() is not called)     */
+/* ------------------------------------------------------------------ */
+
+static void
+test_view(void)
+{
+	g_autoptr(LfWeather) weather = NULL;
+	g_autoptr(LfWeatherView) view = NULL;
+	guint i;
+
+	weather = lf_weather_new(NULL, NULL);
+	view = lf_weather_view_new();
+	g_assert_nonnull(lf_weather_view_get_manager(view));
+
+	/* clear skies show nothing */
+	lf_weather_view_sync(view, weather, LF_SPACE_EXTERIOR);
+	lf_weather_view_update(view, 0.5f);
+	g_assert_null(lf_weather_view_get_active(view));
+	g_assert_cmpuint(lf_weather_view_get_particle_count(view), ==, 0);
+
+	/* rain fades in outside */
+	lf_weather_set_weather(weather, LF_WEATHER_TYPE_RAIN, NULL);
+	lf_weather_view_sync(view, weather, LF_SPACE_EXTERIOR);
+	g_assert_cmpstr(lf_weather_view_get_active(view), ==, "rain");
+	for (i = 0; i < 20; i++)
+		lf_weather_view_update(view, 0.5f);
+	g_assert_cmpfloat(lf_weather_view_get_intensity(view), >, 0.0f);
+	g_assert_cmpuint(lf_weather_view_get_particle_count(view), >, 0);
+	g_assert_cmpuint(lf_weather_view_get_particle_count(view), <=, LF_WEATHER_VIEW_MAX_PARTICLES);
+
+	/* inside: off at once */
+	lf_weather_view_sync(view, weather, LF_SPACE_INTERIOR);
+	lf_weather_view_update(view, 0.1f);
+	g_assert_null(lf_weather_view_get_active(view));
+	g_assert_cmpuint(lf_weather_view_get_particle_count(view), ==, 0);
+
+	/* snow, storm and fog outside */
+	lf_weather_set_weather(weather, LF_WEATHER_TYPE_SNOW, NULL);
+	lf_weather_view_sync(view, weather, LF_SPACE_EXTERIOR);
+	g_assert_cmpstr(lf_weather_view_get_active(view), ==, "snow");
+	for (i = 0; i < 20; i++)
+		lf_weather_view_update(view, 0.5f);
+	g_assert_cmpuint(lf_weather_view_get_particle_count(view), >, 0);
+	lf_weather_set_weather(weather, LF_WEATHER_TYPE_THUNDER, NULL);
+	lf_weather_view_sync(view, weather, LF_SPACE_EXTERIOR);
+	g_assert_cmpstr(lf_weather_view_get_active(view), ==, "storm");
+	lf_weather_set_weather(weather, LF_WEATHER_TYPE_FOG, NULL);
+	lf_weather_view_sync(view, weather, LF_SPACE_EXTERIOR);
+	g_assert_cmpstr(lf_weather_view_get_active(view), ==, "fog");
+	g_assert_false(lf_weather_view_is_flashing(view));
+	for (i = 0; i < 20; i++)
+		lf_weather_view_update(view, 0.5f);
+	g_assert_cmpfloat(lf_weather_view_get_intensity(view), >, 0.0f);
+	g_assert_cmpuint(lf_weather_view_get_particle_count(view), ==, 0);
+
+	/* no weather object: clear */
+	lf_weather_view_sync(view, NULL, LF_SPACE_EXTERIOR);
+	g_assert_null(lf_weather_view_get_active(view));
+}
+
 gint
 main(
 	gint    argc,
@@ -613,5 +675,6 @@ main(
 	g_test_add_func("/weather/session/inside", test_session_inside);
 	g_test_add_func("/weather/state/invalid", test_state_invalid);
 	g_test_add_func("/weather/sky-color", test_sky_color);
+	g_test_add_func("/weather/view", test_view);
 	return g_test_run();
 }
