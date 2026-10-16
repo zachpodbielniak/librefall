@@ -15,7 +15,8 @@
  *                            lf_script_api_<area>_functions
  *
  * Adding an area (M2: player, world, test; M3: entity, items, save, ui;
- * later quest, ...) means
+ * M4: chargen, progression, music, lighting, frontend; M5: magic; later
+ * quest, ...) means
  * one new file and one X(<area>) line in LF_SCRIPT_API_MODULES below;
  * nothing else changes.  Registration and the `lf` namespace prelude
  * follow the order of the list, then the order of each table.
@@ -56,7 +57,8 @@ G_BEGIN_DECLS
 	X(progression) \
 	X(music) \
 	X(lighting) \
-	X(frontend)
+	X(frontend) \
+	X(magic)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -65,7 +67,8 @@ G_BEGIN_DECLS
  * M1 flat-only layout.
  */
 #define LF_SCRIPT_API_NESTED_AREAS { "player", "world", "test", "entity", "items", "save", "ui", \
-                                     "chargen", "progression", "music", "lighting", "frontend", NULL }
+                                     "chargen", "progression", "music", "lighting", "frontend", \
+                                     "magic", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {

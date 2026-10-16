@@ -161,6 +161,49 @@
 #include "game/states/lf-front-end.h"
 
 /*
+ * M5 (magic; docs/design/m5-contract.org).
+ */
+#include "magic/lf-effect-types.h"
+#include "magic/lf-effect.h"
+#include "magic/lf-incumbent-effect.h"
+#include "magic/lf-scripted-effect.h"
+#include "magic/lf-effect-bundle.h"
+#include "magic/lf-effect-manager.h"
+#include "magic/lf-effect-registry.h"
+#include "magic/lf-magic-formulas.h"
+#include "magic/lf-spellbook.h"
+#include "magic/lf-magic.h"
+#include "magic/lf-magic-items.h"
+#include "magic/effects/lf-effects.h"
+#include "combat/lf-missile.h"
+#include "combat/lf-spell-cast.h"
+#include "combat/lf-enemy-spells.h"
+#include "items/lf-enchant.h"
+#include "items/lf-potion.h"
+#include "ui/windows/magic/lf-ui-spellbook-window.h"
+#include "ui/windows/magic/lf-ui-spellmaker-window.h"
+#include "ui/windows/magic/lf-ui-potion-maker-window.h"
+#include "ui/windows/magic/lf-ui-item-maker-window.h"
+#include "ui/windows/magic/lf-ui-use-magic-item-window.h"
+#include "ui/windows/magic/lf-ui-active-effects.h"
+
+/*
+ * M5 units list any further public headers here, each in its own block.
+ */
+
+/* U5.2a (m5-effects-a) */
+
+/* U5.2b (m5-effects-b) */
+
+/* U5.2c (m5-effects-c) */
+
+/* U5.3 (m5-casting) */
+
+/* U5.4 (m5-windows) */
+
+/* U5.5 (m5-items) */
+
+/*
  * M4 units list any further public headers here, each in its own block.
  */
 

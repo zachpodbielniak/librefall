@@ -168,10 +168,13 @@ lf_entity_set_level(
  * @self: an #LfEntity
  * @attribute: an attribute
  *
- * The live value (permanent value plus modifiers; spell effects add
- * modifiers in M5).
+ * The live value (DFU `GetLiveStatValue`): the permanent value plus the
+ * modifier of the entity's live effects
+ * (lf_effect_manager_get_stat_mod()), clamped to 0 ..
+ * %LF_FORMULAS_MAX_STAT_VALUE plus the maximum's modifier.  A live value
+ * of 0 kills the entity (#LfEffectManager).
  *
- * Returns: the value, 1 .. %LF_FORMULAS_MAX_STAT_VALUE
+ * Returns: the live value
  */
 gint
 lf_entity_get_attribute(
@@ -215,7 +218,8 @@ lf_entity_set_permanent_attribute(
  * @self: an #LfEntity
  * @skill: a skill (not %LF_SKILL_NONE)
  *
- * Returns: the live skill value
+ * Returns: the live skill value: permanent plus the live effects'
+ *   modifier (lf_effect_manager_get_skill_mod())
  */
 gint
 lf_entity_get_skill(
@@ -248,6 +252,9 @@ lf_entity_get_health(LfEntity *self);
 /**
  * lf_entity_get_max_health:
  * @self: an #LfEntity
+ *
+ * Capped by a positive %LF_EFFECT_MODIFIER_MAX_HEALTH_LIMITER of the
+ * live effects (DFU `MaxHealthLimiter`).
  *
  * Returns: maximum health
  */
@@ -319,7 +326,8 @@ lf_entity_get_magicka(LfEntity *self);
  * lf_entity_get_max_magicka:
  * @self: an #LfEntity
  *
- * Returns: maximum spell points
+ * Returns: maximum spell points, with the live effects'
+ *   %LF_EFFECT_MODIFIER_MAX_MAGICKA added (DFU `MaxMagicka`)
  */
 gint
 lf_entity_get_max_magicka(LfEntity *self);
@@ -611,7 +619,10 @@ lf_entity_is_dead(LfEntity *self);
  * (`ai`), "health", "max-health", "fatigue", "max-fatigue", "magicka",
  * "max-magicka", "armor" (`ai`), "team", "gold", "position" (`ad`),
  * "yaw", "load-id", "dead", "items" (lf_item_collection_save_state()),
- * "equipment" (lf_equip_table_save_state()), plus subclass fields.
+ * "equipment" (lf_equip_table_save_state()), "spellbook"
+ * (lf_spellbook_save_state()), "effects" (lf_effect_manager_save_state()),
+ * plus subclass fields.  The spellbook and the effects are optional when
+ * restoring (saves before M5).
  *
  * Returns: (transfer full): a floating-free `a{sv}` #GVariant
  */
@@ -634,6 +645,34 @@ lf_entity_restore_state(
 	LfItemTemplateTable  *templates,
 	GError              **error
 );
+
+/**
+ * lf_entity_get_effects:
+ * @self: an #LfEntity
+ *
+ * Returns: (transfer none): the entity's live magic (M5)
+ */
+LfEffectManager *
+lf_entity_get_effects(LfEntity *self);
+
+/**
+ * lf_entity_get_spellbook:
+ * @self: an #LfEntity
+ *
+ * Returns: (transfer none): the spells the entity knows (M5)
+ */
+LfSpellbook *
+lf_entity_get_spellbook(LfEntity *self);
+
+/**
+ * lf_entity_get_hook_bus:
+ * @self: an #LfEntity
+ *
+ * Returns: (transfer none) (nullable): the bus set with
+ *   lf_entity_set_hook_bus()
+ */
+LfHookBus *
+lf_entity_get_hook_bus(LfEntity *self);
 
 G_END_DECLS
 

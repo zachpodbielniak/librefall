@@ -1,0 +1,51 @@
+#+title: Magic formulas
+#+description: lf-magic-formulas.h: classic effect keys, target and element indices, caster level, effect and spell costs, saving throws, effect flags and elements (Daggerfall Unity FormulaHelper port)
+#+authors: Zach Podbielniak
+#+categories: librefall magic formulas
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:00:00-04:00
+#+version: 0.1.0
+
+* Classic keys and indices
+
+| Function | Rule |
+|----------+------|
+| =lf_magic_make_classic_key(group, subgroup, family)= | (family << 16) + (group << 8) + subgroup; subgroup -1 is stored as 255 (=LF_MAGIC_SUBGROUP_NONE=); family 0 spells, 1 powers (never mapped) |
+| =lf_effect_target_from_classic(n)= | SPELLS.STD range type 0 caster, 1 touch, 2 target at range, 3 area around caster, 4 area at range |
+| =lf_effect_element_from_classic(n)= | 0 fire, 1 cold, 2 poison, 3 shock, 4 magic |
+
+* Caster level
+
+=lf_magic_caster_level(caster, effect)= is the caster's level, 1 without a caster (DFU =CalculateCasterLevel=; the effect is passed for future overrides).
+
+* Costs
+
+DFU =CalculateEffectCosts= per effect, with the caster's live school skill (0 without caster):
+
+- component gold = trunc(offset + a × starting + b × trunc(increase ÷ per level)) (=lf_magic_component_cost()=);
+- duration: (base, plus, per level); chance: (base, plus, per level); magnitude: ((min + max) ÷ 2 of the base, (min + max) ÷ 2 of the plus, per level), each only when supported;
+- an effect without components (Teleport) costs the fudge component (a 60, b 100, offset 160 at 1, 1, 1);
+- spell points = gold × (110 − skill) ÷ 400.
+
+=lf_magic_total_costs()= (DFU =CalculateTotalEffectCosts=): the sum over the bundle's registered effects, then the target multiplier (=lf_magic_apply_target_cost_multiplier()=: ×1 caster and touch, ×1.5 at range, ×2 area around caster, ×2.5 area at range, truncated) on both; =minimum_casting_cost= forces 5 points; at least 5 points (=LF_EFFECT_MANAGER_MIN_CAST_COST=).  The ready spell is priced with the player's skills (DFU's default for enemy casts too).
+
+=lf_magic_effect_casting_cost()= (spell absorption): one effect's points with the target multiplier, at least 5.
+
+Example (=tests/test-magic.c=): Damage-Health 5-5 + 1-1 per 1 at skill 0 costs 20 × 5 + 28 × 1 = 128 gold and 128 × 110 ÷ 400 = 35 points; at range 192 gold and 52 points.
+
+* Saving throws
+
+=lf_magic_saving_throw(element, effect_flags, target, modifier, random)= is DFU's =SavingThrow=:
+
+1. an active resistance effect for the element (=lf_effect_manager_is_resisting()=): a successful roll of its chance resists fully (0);
+2. 50; the player's race flags for the element (resistance +30, immunity sets 100, low tolerance −25, critical weakness −50, in that order); the career tolerances of every flag of the effect (immune +50, resistant +25, low tolerance −25, critical weakness −50, each once); the player's biography modifiers (resist magic, poison, disease); the modifier;
+3. ≥ 100: 0 (perfect immunity);
+4. + Willpower ÷ 10, clamped to 5 .. 95; a d100 at or below it resists: fully, or prorated to 100 − 5 × (throw − roll) within 20 of it.
+
+The career and Willpower part is =lf_formulas_saving_throw_chance()= (M3); race and biography arrive through its modifier, which reproduces DFU's order exactly because every step is a sum before the ≥ 100 test.
+
+=lf_magic_effect_saving_throw(effect, target, random)= uses =lf_magic_effect_flags()= (paralysis for =Paralyze=, disease for disease bundles, the bundle element's flag), =lf_magic_effect_resist_element()= (magic for magic-only effects, else the bundle's element; poison resists as disease-or-poison) and =lf_magic_resistance_modifier()= (the live resistance of the best matching element: disease/poison first, then fire, frost, shock, magic).  =lf_magic_modify_effect_amount()= scales a magnitude or duration by it (DFU =ModifyEffectAmount=).
+
+* Cast sounds
+
+=lf_magic_cast_sound(element)=: DAGGER.SND 349 magic, 350 poison, 351 shock, 352 fire, 353 cold (DFU =GetCastSoundID=).

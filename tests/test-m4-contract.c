@@ -53,9 +53,10 @@ test_hook_nicks_and_reductions(void)
 		                expected[i].reduction);
 	}
 
-	/* append-only numbering: M4 points follow save-slot-written */
+	/* append-only numbering: M4 points follow save-slot-written, M5's
+	 * follow video-finished */
 	g_assert_cmpint(LF_HOOK_CHARACTER_CREATED, ==, LF_HOOK_SAVE_SLOT_WRITTEN + 1);
-	g_assert_cmpint(LF_HOOK_VIDEO_FINISHED + 1, ==, LF_HOOK_LAST);
+	g_assert_cmpint(LF_HOOK_VIDEO_FINISHED + 1, ==, LF_HOOK_SPELL_CAST);
 }
 
 /* --- enums and errors --- */

@@ -34,8 +34,10 @@ G_BEGIN_DECLS
  *
  * Creates every built-in window hidden (`InventoryWindow`, `LootWindow`,
  * `PauseMenu`, `SaveLoadWindow`, `DeathScreen`, and from M4
- * `CharacterSheetWindow`, `RestWindow`, `OptionsWindow`; see each window's
- * header) and connects them to the session: #LfSession::container-opened
+ * `CharacterSheetWindow`, `RestWindow`, `OptionsWindow`, from M5
+ * `SpellbookWindow`, `SpellmakerWindow`, `PotionMakerWindow`,
+ * `ItemMakerWindow`, `UseMagicItemWindow` and the shown HUD icon row
+ * `HudActiveEffects`; see each window's header) and connects them to the session: #LfSession::container-opened
  * opens the loot window, #LfSession::player-died the death screen.  The
  * windows are ordinary named frames: addons may hide, replace or extend
  * them (M10).
@@ -56,9 +58,13 @@ lf_ui_windows_install(
  *   lf_ui_windows_open_loot())
  *
  * Shows the window on top of the others and fires the
- * `WINDOW_OPENED` UI event ("window": the kind's nick).
+ * `WINDOW_OPENED` UI event ("window": the kind's nick).  The crafting
+ * stations (%LF_UI_WINDOW_KIND_SPELLMAKER, %LF_UI_WINDOW_KIND_POTION_MAKER,
+ * %LF_UI_WINDOW_KIND_ITEM_MAKER) open only with
+ * `debug.spellmaker-anywhere` until M6 opens them in the mages guild.
  *
- * Returns: %FALSE when the windows are not installed
+ * Returns: %FALSE when the windows are not installed or the window may
+ *   not open
  */
 gboolean
 lf_ui_windows_open(
@@ -127,6 +133,8 @@ lf_ui_windows_any_open(LfUiManager *ui);
  * - `inventory`: toggles the inventory (closes the loot window);
  * - `character-sheet`, `rest` (M4): toggle the character sheet and the
  *   rest window, closing other windows first;
+ * - `cast-spell`, `spellbook` (M5): toggle the spellbook, and
+ *   `use-magic-item` the use magic item window, the same way;
  * - `pause`: closes the topmost window, or with none open and the
  *   pointer free opens the pause menu (the game frees a captured
  *   pointer first);
