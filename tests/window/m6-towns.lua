@@ -6,8 +6,8 @@
 --
 -- Run by `make test-window` (see tests/window/README.org).  From the
 -- quick start the script goes to Daggerfall at noon (the clock stands
--- still), lets the townsfolk come out, and keeps one PNG per step:
--- the street, the town map with its name plates, the Mole and Mug's
+-- still), walks in through the east gate, lets the townsfolk come out,
+-- and keeps one PNG per step: the street inside the walls, the town map with its name plates, the Mole and Mug's
 -- people, then the windows a person's click opens through the real
 -- routing (LfNpcManager::npc-activated): talk, the tavern, the bank,
 -- a shop's services, the Mages Guild's services; then the court window
@@ -16,6 +16,7 @@
 
 local SHOT_LIMIT = 600
 local LOAD_LIMIT = 1200
+local walked_in = false
 
 lf.config_set("world.time-scale", 0)
 
@@ -99,7 +100,38 @@ local steps = {
 		lf.world.teleport_to("Daggerfall", "Daggerfall")
 	  end,
 	  ready = function()
-		return lf.world.building_door(0) ~= nil and lf.npc.mobile_count() > 0
+		-- the quick start's quest boxes hold the game: close them first
+		dismiss_messages()
+		if lf.world.building_door(0) == nil then
+			return false
+		end
+		-- the arrival is outside the east gate: walk 30 m west through
+		-- it into the city's street, looking along it
+		if not walked_in then
+			walked_in = true
+			lf.player.walk_to(lf.player.x() - 30, lf.player.z(), 1.0)
+			return false
+		end
+		return not lf.player.walking() and lf.npc.mobile_count() > 0
+	  end,
+	  -- right before the shot: look at the nearest townsperson
+	  aim = function()
+		local nearest = nil
+		local best = 0
+		for i = 0, lf.npc.count() - 1 do
+			local id = lf.npc.id(i)
+			local kind = lf.npc.kind(id)
+			if kind == "mobile" or kind == "guard" then
+				local d = lf.npc.distance(id)
+				if d > 10 and (nearest == nil or d < best) then
+					nearest = id
+					best = d
+				end
+			end
+		end
+		lf.test.assert(nearest ~= nil, "a townsperson in the city")
+		lf.npc.face(nearest)
+		lf.log("looking at", lf.npc.name(nearest), string.format("%.1f m", best))
 	  end,
 	  check = function()
 		lf.log("townsfolk", lf.npc.mobile_count())
@@ -200,7 +232,9 @@ function frame(event)
 		phase = "wait"
 		frames = 0
 	elseif phase == "wait" then
-		if frames >= step.wait then
+		if frames == step.wait and step.aim then
+			step.aim()
+		elseif frames > step.wait or (frames == step.wait and not step.aim) then
 			lf.test.screenshot(step.name .. ".png")
 			phase = "shot"
 			frames = 0

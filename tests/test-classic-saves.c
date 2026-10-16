@@ -1046,6 +1046,145 @@ test_import_errors(void)
 	lf_td_rm_rf(root);
 }
 
+/* ------------------------------------------------------------------ */
+/* the command line: --list-classic-saves, --new-game --import-classic */
+
+/* build/<type>/librefall beside build/<type>/tests/<this test> */
+static gchar *
+binary_path(void)
+{
+	g_autofree gchar *self = NULL;
+	g_autofree gchar *tests_dir = NULL;
+	g_autofree gchar *out_dir = NULL;
+	g_autoptr(GError) error = NULL;
+
+	self = g_file_read_link("/proc/self/exe", &error);
+	g_assert_no_error(error);
+	tests_dir = g_path_get_dirname(self);
+	out_dir = g_path_get_dirname(tests_dir);
+	return g_build_filename(out_dir, "librefall", NULL);
+}
+
+/*
+ * The binary on @arena2 (LIBREFALL_ARENA2, no autodetection, no
+ * configuration files, no mods) with @args; the exit status, -1 when it
+ * did not exit normally.  The test's isolated HOME and XDG dirs are
+ * inherited.
+ */
+static gint
+run_librefall(
+	const gchar          *arena2,
+	const gchar * const  *args,
+	gchar               **out_stdout,
+	gchar               **out_stderr
+){
+	g_autofree gchar *binary = NULL;
+	g_auto(GStrv) envp = NULL;
+	g_autoptr(GPtrArray) argv = NULL;
+	g_autoptr(GError) error = NULL;
+	gint wait_status;
+	guint i;
+
+	binary = binary_path();
+	if (!g_file_test(binary, G_FILE_TEST_IS_EXECUTABLE))
+		g_error("%s not built; run `make bin tests`", binary);
+	argv = g_ptr_array_new();
+	g_ptr_array_add(argv, binary);
+	g_ptr_array_add(argv, (gpointer)"--no-c-config");
+	g_ptr_array_add(argv, (gpointer)"--no-yaml-config");
+	g_ptr_array_add(argv, (gpointer)"--no-mods");
+	for (i = 0; args[i] != NULL; i++)
+		g_ptr_array_add(argv, (gpointer)args[i]);
+	g_ptr_array_add(argv, NULL);
+
+	envp = g_get_environ();
+	envp = g_environ_setenv(envp, LF_INSTALL_ENV, arena2, TRUE);
+	envp = g_environ_setenv(envp, "LIBREFALL_NO_AUTODETECT", "1", TRUE);
+	g_assert_true(g_spawn_sync(NULL, (gchar **)argv->pdata, envp, G_SPAWN_DEFAULT, NULL, NULL,
+	                           out_stdout, out_stderr, &wait_status, &error));
+	g_assert_no_error(error);
+	if (g_spawn_check_wait_status(wait_status, &error))
+		return 0;
+	if (g_error_matches(error, G_SPAWN_EXIT_ERROR, error->code))
+		return error->code;
+	return -1;
+}
+
+/*
+ * --list-classic-saves and --new-game --import-classic N on a synthetic
+ * install with SAVE0 beside ARENA2: the listing names the save, the
+ * import brings the classic character, place and time into the new
+ * game (the session's summary), and a slot without a save fails with
+ * LF_EXIT_NO_DATA (2) and its reason.
+ */
+static void
+test_import_cli(void)
+{
+	LfTsWorld world;
+	g_autofree gchar *parent = NULL;
+	g_autofree gchar *saves = NULL;
+	g_autofree gchar *out = NULL;
+	g_autofree gchar *err = NULL;
+	g_autofree gchar *place = NULL;
+	gint status;
+
+	lf_ts_world_setup(&world);
+	lf_tm_add_m3_data(world.arena2);
+	parent = g_path_get_dirname(world.arena2);
+	write_save(parent, "SAVE0", LF_CLASSIC_ENVIRONMENT_DUNGEON, 0, 0);
+	saves = g_build_filename(world.root, "saves", NULL);
+
+	/* --- the listing --- */
+	{
+		static const gchar * const args[] = { "--list-classic-saves", NULL };
+
+		status = run_librefall(world.arena2, args, &out, &err);
+		if (status != 0)
+			g_test_message("librefall stderr:\n%s", err);
+		g_assert_cmpint(status, ==, 0);
+		g_assert_nonnull(strstr(out, "SAVE0"));
+		g_assert_nonnull(strstr(out, "Before the Hold"));
+		g_clear_pointer(&out, g_free);
+		g_clear_pointer(&err, g_free);
+	}
+
+	/* --- the import onto a new game --- */
+	{
+		const gchar *args[] = {
+			"--no-window", "--new-game", "--seed", "7", "--frames", "3",
+			"-s", "world.view-distance=1", "--saves-dir", saves,
+			"--import-classic", "0", NULL
+		};
+
+		status = run_librefall(world.arena2, args, &out, &err);
+		if (status != 0)
+			g_test_message("librefall stderr:\n%s", err);
+		g_assert_cmpint(status, ==, 0);
+		g_assert_nonnull(strstr(out, "character  Test Hero"));
+		place = g_strdup_printf("map pixel  %d, %d", LF_TS_DUNGEON_X, LF_TS_DUNGEON_Y);
+		g_assert_nonnull(strstr(out, place));
+		g_assert_nonnull(strstr(out, "space      dungeon"));
+		g_clear_pointer(&out, g_free);
+		g_clear_pointer(&err, g_free);
+	}
+
+	/* --- a slot without a save --- */
+	{
+		const gchar *args[] = {
+			"--no-window", "--new-game", "--seed", "7", "--frames", "3",
+			"-s", "world.view-distance=1", "--saves-dir", saves,
+			"--import-classic", "1", NULL
+		};
+
+		status = run_librefall(world.arena2, args, &out, &err);
+		g_assert_cmpint(status, ==, 2);
+		g_assert_nonnull(strstr(err, "--import-classic 1"));
+		g_assert_nonnull(strstr(err, "SAVE1"));
+	}
+
+	lf_ts_world_teardown(&world);
+}
+
 gint
 main(
 	gint    argc,
@@ -1062,5 +1201,6 @@ main(
 	g_test_add_func("/classic/import/variant", test_import_variant);
 	g_test_add_func("/classic/import/apply", test_import_apply);
 	g_test_add_func("/classic/import/errors", test_import_errors);
+	g_test_add_func("/classic/import/cli", test_import_cli);
 	return g_test_run();
 }
