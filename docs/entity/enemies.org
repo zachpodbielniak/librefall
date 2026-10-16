@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall entity
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.1
 
 * LfEnemyCatalog
 
@@ -43,6 +43,6 @@ A window starting below 0 becomes 0 .. 5, one ending above 19 becomes 14 .. 19, 
 - the career applied (skills =level * 5 + 30=), team from the definition, hostile unless =passive=;
 - its =LfEnemyAi= and =LfMobileBillboard= (male or female archive).
 
-A hit (=damaged= with an attacker) makes the enemy hostile towards the player when the player hit it, sets the attacker as the AI's target (DFU =MakeEnemyHostileToAttacker=) and plays the hurt animation unless an attack or transformation is playing.  Death turns the billboard into the corpse sprite at once.
+A hit (=damaged= with an attacker) makes the enemy hostile towards the player when the player hit it and calls =lf_enemy_ai_react_to_attacker()= (DFU =MakeEnemyHostileToAttacker=: the attacker becomes the target unless the current target is seen within 2 m; a player ally hit by the player returns to its own team), and plays the hurt animation unless an attack or transformation is playing.  Death turns the billboard into the corpse sprite at once.
 
 Not yet ported: the passive reaction of RDB markers (the scene's spawn records do not carry the marker's action byte; every placed enemy is hostile unless its definition says =passive=), spell lists (M5), soul traps.

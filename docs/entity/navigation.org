@@ -1,0 +1,48 @@
+#+title: LfNavGrid
+#+description: The layered walk grid enemies follow through dungeons and buildings: baking, links, doors, queries, path repair
+#+authors: Zach Podbielniak
+#+categories: librefall entity navigation
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+=src/entity/lf-nav-grid.{h,c}= (enemy AI lane).  Daggerfall Unity's enemies only steer: =ClearPathToPosition=, =ObstacleCheck=, =FallCheck= and =FindDetour= get them around a pillar but not through a dungeon.  librefall gives an enemy that cannot see its target a path along the floors to where the target was, and keeps DFU's steering for everything in sight.
+
+* Why a grid and not LrgNavMesh
+
+libregnum's =LrgNavMesh= links triangles that share complete edges exactly and rejects non-manifold edges; it expects input that "already describes unobstructed walkable surfaces".  Daggerfall dungeons are soups of block models: floors meet in T-junctions, overlap at block seams, run under walls and carry steps, sills and narrow stair treads.  The grid samples that soup per cell instead, needs no topology, and takes the walls and doors from the collision world the enemies move in, so its links match what their capsules meet.
+
+* Samples
+
+Every walkable triangle (slope at most =LF_NAV_GRID_MAX_SLOPE=, 50 degrees: Daggerfall's stair ramps are 45 .. 48 degrees; water excluded) is rasterised on cells of =LF_NAV_GRID_CELL_SIZE= (0.5 m): every cell centre inside the triangle in the XZ plane becomes a sample at the triangle's height there, and a cell the triangle only partly covers samples the triangle's point nearest its centre, so thin floor strips (doorway sills, model seams) are not lost.  Samples of a column closer than 0.15 m merge (the higher wins).  A sample needs =LF_NAV_GRID_CLEARANCE= (1 m) of head room: nothing solid in it except scene objects (doors).  The outer sides of ceilings are as flat as floors; they stay (a roof test dropped real floors in stairwells) and form islands nothing walks to.
+
+* Links
+
+Each sample tries its eight neighbours (diagonals only across squares whose four sides are linked, so no corner is cut and no ray is needed):
+
+- heights within =LF_NAV_GRID_CLIMB= (0.42 m, the capsule's 0.4 m step) link directly;
+- up to =LF_NAV_GRID_STAIR= (1.2 m) only through the tread test: the ground half way between them lies within a climb of both (a ramp, or a staircase whose treads are narrower than a cell); a single taller step never links;
+- a ray at =LF_NAV_GRID_KNEE= (0.7 m) above the higher sample between them must meet no static geometry; scene objects (doors) are passed through and turn the link into an object link that remembers the object's load id.
+
+Samples missing an orthogonal link are wall samples; connected regions (object links connect) are labelled once.
+
+* Baking
+
+=lf_nav_grid_bake(grid, geometry, collision, scene, error)=.  The ray tests run as job batches on up to eight worker threads (they only read the grid and the collision world; results do not depend on the thread count).  With the scene, dense hazard maps skip most rays: a link needs one only where a steep triangle or a scene object's bounds reach the knee height in either cell, a head-room test only where some triangle reaches into the band above the sample.  Measured with real data (=make test-arena2=, release build, a loaded machine): Privateer's Hold 84 000 samples in 0.07 - 0.2 s; Daggerfall, Wayrest, Sentinel, Lysandus' Tomb, Scourg Barrow, Direnni Tower, Orsinium, Mantellan Crux 180 000 - 320 000 samples in 0.5 - 1.5 s each (the test's budget is 3 s per dungeon).
+
+=lf_nav_grid_ensure_for_world(world)= bakes the grid of the world's current dungeon or interior from =lf_scene_get_collision_geometry()= on first use and attaches it to the collision world (=lf_nav_grid_attach()=, tied to the scene, so the next space bakes its own); a failed bake is remembered for the scene.  Exteriors have none (floating origin shifts move exteriors; their enemies steer).  Until the lane request moves the bake to the space change, the first enemy that needs a path pays for it.
+
+* Queries
+
+=lf_nav_grid_find_path(grid, start, goal, max_search, object_func, data, &expanded, &n_floats, error)=:
+
+- both ends project onto the nearest sample within two rings of cells, no higher than a climb above the feet and no lower than 3 m below, reachable from the point by a knee-height ray (an enemy pressed against a wall does not project into it);
+- different regions fail at once (=LF_ERROR_NOT_FOUND=);
+- A* with an octile heuristic over generation-stamped scratch arrays (no per-query clearing), costs: the step, the height change, 2 cells for a wall sample (paths keep a cell off walls where they can, so a capsule rounds corners), 1.5 m for an object link; object links only when =object_func= allows them (the AI: an open door, or a closed unlocked one when the enemy opens doors);
+- the result is straightened: from each kept point the farthest of the next 16 whose straight line stays over samples at the interpolated height and whose centre line and both flanks (=LF_NAV_GRID_AGENT_RADIUS=, 0.35 m) meet no wall; a door is always a corner.
+
+=lf_nav_grid_project()=, =lf_nav_grid_is_connected()= and the counters serve the AI and tests.
+
+* Following and repair (LfEnemyAi)
+
+An enemy plans when it has no path, used it up, its goal moved more than 2 m (at most once a second) or it is stuck; arrives at a waypoint within 0.45 m; and gives up the path for DFU's search when it arrives or no path exists.  An enemy that makes no half metre of progress for 2 s on a leg cannot walk it (a sill between two samples, a gap narrower than its capsule): =lf_nav_grid_block()= removes the link of the sample under it that points towards the waypoint, for every enemy, and it plans again.  Flyers plan from the floor below them and fly a metre above the waypoints; swimmers never use the grid.  Queries share the manager's budget ([[file:ai.org][ai.org]]).
