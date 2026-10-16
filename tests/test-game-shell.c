@@ -570,7 +570,7 @@ game_fixture_teardown(
 static GPtrArray *
 activate(GameFixture *f)
 {
-	lf_feature_registry_ensure_builtin();
+	/* lf_feature_activate_all() registers the built-ins itself */
 	return lf_feature_activate_all(f->game, f->config);
 }
 
@@ -734,6 +734,30 @@ test_features_bad_option(
 	g_assert_cmpuint(lf_hook_bus_get_handler_count(f->hooks, LF_HOOK_DRAW_HUD), ==, 0);
 }
 
+/*
+ * A game activates the built-in features on a registry nobody has touched:
+ * run in a subprocess so no earlier test has registered them yet.
+ */
+static void
+test_features_fresh_registry(
+	GameFixture   *f,
+	gconstpointer  data
+){
+	g_autoptr(GPtrArray) active = NULL;
+
+	(void)data;
+	if (!g_test_subprocess()) {
+		g_test_trap_subprocess(NULL, 0, G_TEST_SUBPROCESS_DEFAULT);
+		g_test_trap_assert_passed();
+		return;
+	}
+
+	active = lf_feature_activate_all(f->game, f->config);
+	g_assert_nonnull(find_active(active, "third-person-body"));
+	g_assert_cmpuint(lf_scene_get_flat_count(f->scene), ==, 1);
+	lf_feature_deactivate_all(f->game, active);
+}
+
 static void
 test_game_accessors(
 	GameFixture   *f,
@@ -782,6 +806,8 @@ main(
 	g_test_add_func("/game-shell/rig/third-person", test_rig_third_person);
 	g_test_add_func("/game-shell/rig/toggles", test_rig_toggles);
 
+	g_test_add("/game-shell/features/fresh-registry", GameFixture, yaml_body_504,
+	           game_fixture_setup, test_features_fresh_registry, game_fixture_teardown);
 	g_test_add_func("/game-shell/features/registry", test_features_registry);
 	g_test_add_func("/game-shell/features/register-twice", test_features_duplicate_id);
 	g_test_add("/game-shell/features/activation", GameFixture, yaml_body_504,
