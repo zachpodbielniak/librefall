@@ -331,8 +331,10 @@ end
 
 -- one action of the player on a run, or nil: the foes placed somewhere,
 -- the items lying somewhere, the persons placed somewhere, then the
--- questor; each tried a bounded number of times (@tries: symbol -> count)
-local function next_action(uid, tries)
+-- questor, last the people at home; each tried a bounded number of
+-- times while the run stays as it is (@tries: symbol -> count), people
+-- at home once (@homes: symbol -> true)
+local function next_action(uid, tries, homes)
 	local res = cert.resources(uid)
 	local function fresh(symbol, limit)
 		return (tries[symbol] or 0) < limit
@@ -365,6 +367,14 @@ local function next_action(uid, tries)
 			return "meet", r.symbol
 		end
 	end
+	-- last: people the quest never placed, at their homes
+	for _, r in ipairs(res) do
+		if r.kind == "person" and string.find(r.state, "^home building") and present(r) and
+		   homes[r.symbol] == nil then
+			homes[r.symbol] = true
+			return "meet", r.symbol
+		end
+	end
 	return nil
 end
 
@@ -382,6 +392,7 @@ function cert.solve(uid, gap, waits)
 	gap = gap or 30
 	waits = waits or 40
 	local tries = {}
+	local homes = {}
 	local last = nil
 	local seen = nil
 	local waited = 0
@@ -400,10 +411,18 @@ function cert.solve(uid, gap, waits)
 			tries = {}
 			seen = now
 		end
-		local action, symbol = next_action(uid, tries)
+		local action, symbol = next_action(uid, tries, homes)
 		if action == nil then
 			waited = waited + 1
 			if waited > waits then
+				for _, r in ipairs(cert.resources(uid)) do
+					if r.kind == "person" and string.find(r.state, "^home building") then
+						cert.blocker("quest run " .. uid .. ": person " .. r.symbol ..
+						             " lives at home (" .. r.state .. ") but nobody stands " ..
+						             "there: the quest world never places a person the " ..
+						             "quest did not place (DFU Person.Tick / PlaceAtHome)")
+					end
+				end
 				cert.describe_all()
 				lf.test.fail("quest run " .. uid .. " stalled: nothing left for the player to do")
 			end
@@ -579,6 +598,94 @@ function cert.guild_steps(g)
 			lf.test.assert(lf.society.is_member(faction), "still a member of " .. g.faction)
 			return true
 		end },
+	}
+end
+
+-- the steps for a guild joined by its initiation quest (the Thieves
+-- Guild, the Dark Brotherhood): @g = {
+--   town, region       where the crimes are committed
+--   faction            the guild's faction name
+--   crime, count       the crime (LfCrime nick) and how many make the
+--                      guild send its letter (classic: ten thefts,
+--                      fifteen murders)
+--   initiation         the initiation quest's name
+-- }
+-- The crimes, then up to four days outside for the guild's letter (the
+-- quest starting by itself); when it never comes the gap is a blocker
+-- and the initiation quest is started by name (an explicit shortcut, so
+-- the rest is still certified).  The letter is read, the quest played
+-- (cert.solve()), and the guild must have made the player a member.
+function cert.initiation_steps(g)
+	local before = nil
+	local faction = nil
+	return {
+		{ "exit-the-hold", function()
+			if lf.world.space() == "exterior" then
+				return true
+			end
+			lf.player.approach(lf.world.nearest("static-door"))
+			lf.test.assert_eq(lf.player.activate(), "exited", "out of Privateer's Hold")
+			return true
+		end },
+		{ "travel-to-" .. g.town, function()
+			lf.test.assert(not lf.travel.go_to(g.town, g.region), "the trip went through")
+			faction = lf.society.faction(g.faction)
+			lf.test.assert(faction > 0, g.faction .. " is a faction")
+			lf.test.assert(not lf.society.is_member(faction), "not a member yet")
+			before = cert.items()
+			return true
+		end },
+		{ "commit-" .. g.crime, function()
+			-- lf.crime.commit records the crime as the act would (the
+			-- script API has no steal-mode click or murder of a passer-by)
+			for i = 1, g.count do
+				lf.crime.commit(g.crime, false)
+			end
+			lf.crime.clear()
+			return true
+		end },
+		{ "wait-for-the-letter", (function()
+			local skip = cert.skip_hours(24 * 4)
+			return function()
+				if cert.status(g.initiation) ~= nil then
+					lf.log(g.initiation, "started by itself")
+					return true
+				end
+				if skip() then
+					cert.blocker("no " .. g.faction .. " letter: " .. g.count .. " " .. g.crime ..
+					             " and four days outside never start " .. g.initiation ..
+					             " (DFU PlayerEntity.TallyCrimeGuildRequirements and " ..
+					             "HandleStartingCrimeGuildQuests are not ported)")
+					-- explicit shortcut: the invitation the engine lacks
+					lf.quest.start(g.initiation)
+					return true
+				end
+				return false
+			end
+		end)(), 200 },
+		{ "read-the-letter", function()
+			g.uid = cert.uid(g.initiation)
+			if g.uid == nil or lf.quest.status(g.uid) ~= "active" then
+				return false
+			end
+			g.quest = g.initiation
+			for uid, name in pairs(cert.items()) do
+				if before[uid] == nil and lf.quest.use_item(uid) then
+					lf.log("read", name)
+				end
+			end
+			return true
+		end, 600 },
+		{ "play-the-initiation", cert.solve_until_end(g), 60000 },
+		{ "joined", function()
+			cert.describe(g.initiation)
+			if lf.quest.status(g.uid) == "active" then
+				return false
+			end
+			lf.test.assert(lf.quest.success(g.uid), g.initiation .. " succeeded")
+			-- the guild manager joins on its next update
+			return lf.society.is_member(faction)
+		end, 600 },
 	}
 end
 

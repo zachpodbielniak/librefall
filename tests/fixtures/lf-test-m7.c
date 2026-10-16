@@ -95,7 +95,6 @@ static const gchar certify_quest[] =
 	"Item _gem_ letter\n"
 	"\n"
 	"Person _gate_ group Innkeeper male local\n"
-	"Person _stranger_ group Innkeeper female local\n"
 	"\n"
 	"Place _inn_ local tavern\n"
 	"Place _ruin_ remote ruinedcastle\n"

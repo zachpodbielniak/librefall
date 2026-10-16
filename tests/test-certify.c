@@ -386,7 +386,7 @@ test_play_through(
 /* errors                                                              */
 /* ------------------------------------------------------------------ */
 
-/* unknown runs and symbols, resources of another kind, an unplaced person */
+/* unknown runs and symbols, resources of another kind, a dead player */
 static void
 test_errors(
 	Fx            *f,
@@ -428,13 +428,6 @@ test_errors(
 	g_clear_error(&error);
 	/* none of that moved the player */
 	g_assert_cmpint(lf_world_get_space(world(f)), ==, space);
-
-	/* a person the quest never placed stands nowhere (the world has no home NPCs) */
-	g_assert_false(lf_quest_certify_meet(f->session, uid, "stranger", &error));
-	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
-	g_assert_nonnull(strstr(error->message, "does not stand"));
-	g_clear_error(&error);
-	g_assert_false(task(f, uid, "met"));
 
 	/* nothing was set by the failures */
 	run(f, 12);

@@ -60,7 +60,6 @@ lf_tm7_write_story_pack(const gchar *dir);
  *
  *   gem       a letter placed in ruin
  *   gate      an innkeeper (local) placed at inn
- *   stranger  an innkeeper (local) never placed
  *   inn       a local tavern
  *   ruin      a remote ruined castle (the session fixture's dungeon)
  *   ghoul     one rat placed in ruin
