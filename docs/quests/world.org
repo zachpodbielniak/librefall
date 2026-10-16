@@ -134,7 +134,7 @@ The machine saves its runs ("quests"); the world saves what it keeps besides, as
 | =accepted=   | as                                | one-time quests taken (=LfQuestLists=)                     |
 | =notes=, =finished=, =messages= | aas            | the notebook                                              |
 
-A section that does not parse (another version) is logged and the world starts fresh; a save without it leaves the world as it is.  A new game (=new-game=, before the session starts the new game's quests) clears everything.
+A section that does not parse (another version) is logged and the world starts fresh; a save without it leaves the world as it is.  A new game (=new-game=, before the session starts the new game's quests) clears everything; the session's =new-game= handler also resets the machine (=lf_quest_machine_reset()=: no runs, prompts, globals or events, uids from 1 again) before it starts the new game's quests, so a second new game in the same session (the death screen without saves, the title's New Game after returning to it) runs =_TUTOR__= and =_BRISIEN= once.
 
 * Requests
 

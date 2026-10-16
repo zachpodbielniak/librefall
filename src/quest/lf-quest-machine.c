@@ -241,6 +241,33 @@ lf_quest_machine_set_clocks_as_countdown(
 	self->clocks_countdown = countdown != FALSE;
 }
 
+/*
+ * lf_quest_machine_reset:
+ * A new game: no runs, no prompts, cleared globals and events.  Run
+ * uids start again at 1, so the new game's quests read 1 and 2 as a
+ * fresh session's do.
+ */
+void
+lf_quest_machine_reset(LfQuestMachine *self)
+{
+	guint i;
+
+	g_return_if_fail(LF_IS_QUEST_MACHINE(self));
+
+	g_ptr_array_set_size(self->runs, 0);
+	g_ptr_array_set_size(self->prompts, 0);
+	for (i = 0; i < LF_QUEST_GLOBAL_VAR_COUNT; i++)
+		self->globals[i] = FALSE;
+	self->next_uid = 1;
+	self->next_prompt = 1;
+	self->accumulator = 0.0;
+	self->npc_clicked = -1;
+	self->spell_cast = -1;
+	g_clear_pointer(&self->effect_cast, g_free);
+	self->location_current = -1;
+	self->location_previous = -1;
+}
+
 /* --- random --- */
 
 /* splitmix64 spreads the seed so that small seeds give unrelated states */

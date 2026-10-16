@@ -1180,6 +1180,67 @@ test_world_notebook_reset(
 	g_assert_cmpuint(lf_quest_session_world_get_placement_count(f->qworld), ==, 0);
 }
 
+/* the names of every run of the machine, oldest first, "," separated */
+static gchar *
+run_names(Fx *f)
+{
+	g_autofree guint64 *uids = NULL;
+	GString *out;
+	guint n;
+	guint i;
+
+	uids = lf_quest_machine_get_quest_uids(f->machine, &n);
+	out = g_string_new(NULL);
+	for (i = 0; i < n; i++) {
+		LfQuest *quest;
+
+		quest = lf_quest_machine_get_quest(f->machine, uids[i]);
+		if (i > 0)
+			g_string_append_c(out, ',');
+		g_string_append(out, quest != NULL ? lf_quest_get_name(quest) : "?");
+	}
+	return g_string_free(out, FALSE);
+}
+
+/*
+ * A second new game in the same session (the death screen without
+ * saves, the title's New Game after Exit to title) starts the new
+ * game's quests once: the old game's runs, globals and prompts go.
+ */
+static void
+test_world_second_new_game(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *first = NULL;
+	g_autofree gchar *during = NULL;
+	g_autofree gchar *second = NULL;
+	g_autofree guint64 *uids = NULL;
+	guint n;
+
+	(void)data;
+	/* the fixture's new game queued the start quests the data has */
+	first = run_names(f);
+	start(f, "TQTOWN");
+	lf_quest_machine_set_global(f->machine, 3, TRUE);
+	run(f, 6);
+	during = run_names(f);
+	g_assert_nonnull(strstr(during, "TQTOWN"));
+
+	options = lf_new_game_options_new_from_config(f->world.config);
+	g_assert_true(lf_new_game_start(f->session, options, &error));
+	g_assert_no_error(error);
+	second = run_names(f);
+	g_assert_cmpstr(second, ==, first);
+	g_assert_false(lf_quest_machine_get_global(f->machine, 3));
+	/* uids start over as in a fresh session */
+	uids = lf_quest_machine_get_quest_uids(f->machine, &n);
+	if (n > 0)
+		g_assert_cmpuint(uids[0], ==, 1);
+}
+
 /* the save section keeps persons, placements, items and the notebook */
 static void
 test_world_save_load(
@@ -1484,6 +1545,8 @@ main(
 	g_test_add("/m6-quests/world/notebook-reset", Fx, NULL, fx_setup, test_world_notebook_reset,
 	           fx_teardown);
 	g_test_add("/m6-quests/world/save-load", Fx, NULL, fx_setup, test_world_save_load, fx_teardown);
+	g_test_add("/m6-quests/world/second-new-game", Fx, NULL, fx_setup, test_world_second_new_game,
+	           fx_teardown);
 	g_test_add("/m6-quests/world/requests", Fx, NULL, fx_setup, test_world_requests, fx_teardown);
 	g_test_add("/m6-quests/windows/message-box", Fx, NULL, fx_setup, test_windows_message_box,
 	           fx_teardown);

@@ -336,6 +336,19 @@ lf_quest_machine_update(
 );
 
 /**
+ * lf_quest_machine_reset:
+ * @self: an #LfQuestMachine
+ *
+ * Forgets every run (scheduled, active and tombstoned), every pending
+ * prompt, the global variables and the location and event state, as a
+ * new game needs (Daggerfall Unity's QuestMachine.ClearState).  The
+ * world, the loader, the clock mode and the random generator are kept.
+ * Nothing is signalled for the forgotten runs.
+ */
+void
+lf_quest_machine_reset(LfQuestMachine *self);
+
+/**
  * lf_quest_machine_end_quest:
  * @self: an #LfQuestMachine
  * @uid: a quest run

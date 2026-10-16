@@ -1064,6 +1064,11 @@ on_new_game(
 	lf_automap_hide_all(self->automap);
 	if (self->encounters != NULL)
 		lf_encounters_prevent_spawns(self->encounters, self);
+	/* the old game's quests end with it: a second new game in the same
+	 * session (death screen without saves, title -> New Game) would
+	 * otherwise run _TUTOR__ and _BRISIEN twice */
+	if (self->quest_machine != NULL)
+		lf_quest_machine_reset(self->quest_machine);
 	start_pending_quests(self);
 	return FALSE;
 }
