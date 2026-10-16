@@ -22,7 +22,8 @@
 - [[file:assets/00_index.org][assets/]]: virtual filesystem, texture overrides, model batching
 - [[file:mods/00_index.org][mods/]]: mod packaging and scripting backends
 - [[file:formats/00_index.org][formats/]]: Daggerfall file formats (one page per reader)
-- [[file:world/00_index.org][world/]]: coordinates, terrain, locations, dungeons, lighting
+- [[file:world/00_index.org][world/]]: coordinates, terrain, locations, dungeons, lighting, weather
+- [[file:travel/00_index.org][travel/]]: the travel map, fast travel and random encounters
 - [[file:game/00_index.org][game/]]: the game window, input actions, the camera rig and the front end (intro, title, options)
 - [[file:physics/00_index.org][physics/]]: collision of the active space and the player motor
 - [[file:session/00_index.org][session/]]: the simulation root (=LfSession=), the new game and the headless loop

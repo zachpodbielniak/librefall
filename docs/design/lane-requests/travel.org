@@ -1,0 +1,199 @@
+#+title: Lane request: travel (M8 U8.1, U8.2, U8.4)
+#+description: Hooks, configuration keys, bindings, umbrella includes, session and game wiring, window kind and script modules the travel lane needs from the next contract
+#+authors: Zach Podbielniak
+#+categories: librefall design m8 travel
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* What the lane built
+
+Branch =feat/lane-travel=.  New files only (plus rows in [[file:../../licenses.org][licenses.org]] and links in the docs indices):
+
+| Area | Files | Docs |
+|------+-------+------|
+| travel time, fast travel | =src/travel/lf-travel-time.{h,c}=, =src/travel/lf-travel.{h,c}= | [[file:../../travel/fast-travel.org][travel/fast-travel.org]] |
+| travel map rules, window | =src/travel/lf-travel-map.{h,c}=, =data/tables/travel-map.yaml=, =src/ui/windows/travel/lf-ui-travel-map-window.{h,c}= | [[file:../../travel/travel-map.org][travel/travel-map.org]] |
+| random encounters | =src/travel/lf-encounters.{h,c}= (lists: the existing =data/tables/encounters.yaml=) | [[file:../../travel/encounters.org][travel/encounters.org]] |
+| weather | =src/world/lf-weather.{h,c}=, =data/tables/weather.yaml=, =src/world/lf-weather-view.{h,c}= | [[file:../../world/weather.org][world/weather.org]] |
+| script modules | =src/scripting/lf-script-api-travel.c=, =src/scripting/lf-script-api-weather.c= | below |
+| tests | =tests/test-travel.c=, =tests/test-travel-map.c=, =tests/test-encounters.c=, =tests/test-weather.c=, =tests/arena2/test-arena2-travel.c= | |
+
+Until the requests below land, every object works through an interim path that needs no shared file: =lf_travel_get_for_session()=, =lf_encounters_get_for_session()= and =lf_weather_get_for_session()= keep their object as object data of the session (the last two step themselves from a =POST_UPDATE= handler); the travel map window keeps its view state as object data of the UI manager and opens with =lf_ui_travel_map_window_open()=.  Integration replaces the interim paths and keeps the function names as thin getters.
+
+* 1. Umbrella header (=src/librefall.h=)
+
+A block after the M4 headers:
+
+#+begin_src c
+/* M8 lane travel (U8.1, U8.2, U8.4) */
+#include "travel/lf-travel-time.h"
+#include "travel/lf-travel.h"
+#include "travel/lf-encounters.h"
+#include "travel/lf-travel-map.h"
+#include "world/lf-weather.h"
+#include "world/lf-weather-view.h"
+#include "ui/windows/travel/lf-ui-travel-map-window.h"
+#+end_src
+
+=lf-weather-view.h= declares no libregnum type (its manager getter returns =GObject *=).  The tests then drop their =#define LIBREFALL_INSIDE= blocks.
+
+* 2. Enums (=src/lf-enums.h=, optional)
+
+The lane registers its enums in its own files with =G_DEFINE_ENUM_TYPE= / =G_DEFINE_FLAGS_TYPE=: =LfWeatherType= (nicks =sunny= .. =snow=, DFU =WeatherType= values, saved), =LfWeatherClimate=, =LfWeatherSkyStyle=, =LfWeatherFogMode= (=lf-weather.c=) and =LfTravelMapFilter= (=lf-travel-map.c=).  The contract may move them to =lf-enums.{h,c}= unchanged.  Needed there in any case:
+
+- =LfUiWindowKind= gains =LF_UI_WINDOW_KIND_TRAVEL_MAP= (nick =travel-map=).
+
+* 3. Hooks (=docs/hooks/reference.org=; no new hook points)
+
+| Hook | Change |
+|------+--------|
+| =travel-request= (decision) | status: emitted by =lf_travel_execute()= (M8 lane travel).  Fields: =destination=, =region= (strings, empty without a location), =map-x=, =map-y=, =from-x=, =from-y=, =hour=, =minutes=, =days=, =cost= (ints), =mode= (="fast"=; =walk= / =ride= kept for real-time travel), =speed= (=cautious=, =reckless=), =sleep= (=inn=, =camp=), =transport= (=ship=, =horse=, =cart=, =foot=).  A deny vote refuses the trip (=LF_ERROR_NOT_ALLOWED=). |
+| =weather-changed= (broadcast) | status: emitted by =LfWeather= (M8 lane travel).  Fields: =weather=, =previous= (=LfWeatherType= nicks), =climate= (=LfWeatherClimate= nick of the slot applied, when known), =map-x=, =map-y= (ints). |
+
+* 4. Configuration (=src/config/lf-config.c=, =make regen=)
+
+| Key | Type | Default | Meaning | Read by |
+|-----+------+---------+---------+---------|
+| =travel.random-encounters= | bool | false | fast travel may be interrupted by an ambush (librefall's rule; classic and DFU never interrupt) | =lf_travel_get_for_session()= already reads it when the property exists (=travel-random-encounters=) |
+| =travel.ship-passage= | bool | true | a player without a ship may pay for passage | =lf_travel_set_ship_passage()= at creation |
+| =world.random-encounters= | bool | true | wandering monsters (=LfEncounters=) | =lf_encounters_set_enabled()= at creation |
+| =world.weather= | bool | true | false keeps the weather sunny (deterministic screenshots) | session: skip =lf_weather_update()= |
+
+* 5. Bindings and input
+
+- =travel-map= (V) is already bound.  =lf_ui_windows_handle_action()= routes it to =lf_ui_travel_map_window_toggle()= (closing other windows first, as the M4 windows do); a refusal (indoors, enemies near, sunlight) goes to the HUD (the toggle already posts it).
+- Escape closes it like the other windows (the window also handles Escape itself while it has the focus).
+- =lf_ui_windows_any_open()= counts it, so =LfGame= holds the simulation while the map is open (the countdown runs on UI time and executes the trip itself).
+
+* 6. Windows (=src/ui/windows/lf-ui-windows.{h,c}=, =lf-ui-windows-private.h=)
+
+- =lf_ui_windows_install()= calls =lf_ui_travel_map_window_create()=.
+- =lf_ui_win_root_name(LF_UI_WINDOW_KIND_TRAVEL_MAP)= is ="TravelMapWindow"=; =lf_ui_windows_open()= / =close()= drive it; =on_opening= calls the window's open path (the travel rules and its reset).  The window then fires =WINDOW_OPENED= / =WINDOW_CLOSED= through the stack instead of itself.
+- =LfUiWindows= gains =travel_state= / =travel_state_free= (the window moves =TravelState= there from the manager's object data).
+
+* 7. Session (=src/session/lf-session.{h,c}=)
+
+- Own =LfTravel=, =LfEncounters= and =LfWeather= (created in =create_gameplay()=; the weather with the session's tables and hooks) with getters =lf_session_get_travel()=, =lf_session_get_encounters()=, =lf_session_get_weather()=; the three =lf_*_get_for_session()= become those getters (the weather's and encounters' =POST_UPDATE= handlers go away).
+- Tick order in =run_tick()=, after =lf_rest_step()= / =lf_progression_step()=: =lf_encounters_update()= (a spawn near a resting player interrupts the rest at its next hour), then =lf_weather_update()= before =lf_music_update()=, =lf_ambience_update()= and =lf_lighting_update()= (they read it).
+- Save sections ="travel"= (=lf_travel_save_state()= / =restore_state()=) and ="weather"= (=lf_weather_save_state()= / =restore_state()=).  After a load and after =lf_session_teleport_player()= / script teleports: =lf_encounters_prevent_spawns()=.
+- =location-enter=: =lf_travel_discover()= of the location's map pixel (=PlayerGPS.DiscoverLocation=).
+
+* 8. Consumers of the weather (files of other units)
+
+- =src/audio/lf-music.c= (=lf_music_update()=): =lf_weather_get_music_weather(lf_session_get_weather(session))= instead of =LF_MUSIC_WEATHER_SUNNY=.
+- =src/audio/lf-ambience.c= (=lf_ambience_select_preset()=): outside, =lf_weather_get_ambient_preset(weather, is_day)= (rain and storm presets).
+- =src/world/lf-lighting.c=: exterior sun and daylight ambient times =lf_weather_get_sunlight_scale(weather, season)=.
+- =src/world/lf-overworld.c= (sky): the sky set from =lf_weather_get_sky_index()= and its clear colour from =lf_weather_read_sky_color()= for the sky dome / clear colour; no night sky while =lf_weather_shows_night_sky()= is false; fog from =lf_weather_get_fog()= and =lf_weather_get_fog_color()= once the renderer has fog (a libregnum shader change, upstream).
+
+* 9. Game (=src/game/lf-game.c=)
+
+- =setup=: an =LfWeatherView=.  Per frame: =lf_weather_view_sync(view, lf_session_get_weather(session), lf_world_get_space(world))=, =lf_weather_view_update(view, delta)=; draw =lf_weather_view_draw(view, w, h)= after the world (after =lf_lighting_end_draw()=) and before the HUD.
+- Upstream (libregnum, own branch, tests, =docs/modules/weather/*.org=): =lrg_rain_render()=, =lrg_snow_render()=, =lrg_fog_render()= are stubs; when they draw, =LfWeatherView= calls =lrg_weather_manager_render()= instead of drawing itself.
+
+* 10. Script API (=src/scripting/lf-script-api-private.h=)
+
+#+begin_src c
+#define LF_SCRIPT_API_MODULES(X) \
+	... \
+	X(frontend) \
+	X(travel) \
+	X(weather)
+
+#define LF_SCRIPT_API_NESTED_AREAS { ..., "frontend", "travel", "weather", NULL }
+#+end_src
+
+The modules' tables exist (=lf_script_api_travel_functions=, =lf_script_api_weather_functions=, each with a =G_GNUC_INTERNAL= declaration the macro then repeats).  Rows for [[file:../../mods/scripting-api.org][mods/scripting-api.org]] and =tests/play/README.org=:
+
+| Module | Functions |
+|--------+-----------|
+| =travel= | =x()=, =y()=, =can_travel()=, =time(x, y [, cautious, inn, ship])=, =days(...)=, =cost(...)=, =go(x, y [, ...])= (true when ambushed), =go_to(name [, region])=, =discover(x, y)=, =discovered()=, =reveal(on)=, =ambushes(on)=, =owns_ship(on)=, =encounters(on)=, =spawn_encounter([table])= (load id), =encounter_count()= |
+| =weather= | =current()=, =set(nick)=, =slot(climate)=, =set_slot(climate, nick)=, =climate()=, =raining()=, =storming()=, =snowing()=, =overcast()=, =sky_index()=, =fog_density()=, =sunlight()= |
+
+A play script for =tests/play/m8-travel.lua= (real data, headless, run like the M2-M4 scripts with =--new-game --seed 1 --fixed-dt 0.0166=):
+
+#+begin_src lua
+-- m8-travel.lua - milestone 8 fast travel and weather, headless
+--
+-- Copyright (C) 2026 Zach Podbielniak
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+--
+-- The quick start in Privateer's Hold: travel is refused inside; the
+-- script teleports out to Daggerfall, travels to Wayrest (the hook
+-- fires, the clock moves days, the player arrives at Wayrest's pixel),
+-- lets a tick roll the new day's weathers, forces another weather on
+-- the pixel's climate slot (applied at the next tick with
+-- weather-changed) and quits 0.
+
+local WAIT_LIMIT = 600
+
+lf.test.watch("travel-request")
+lf.test.watch("weather-changed")
+
+local state = "start"
+local since = lf.test.ticks()
+
+local function enter(next_state)
+	state = next_state
+	since = lf.test.ticks()
+end
+
+function tick(ev)
+	lf.test.assert(lf.test.ticks() - since < WAIT_LIMIT, "step " .. state .. " in time")
+	if state == "start" then
+		-- (until the session owns the weather, this creates it and its tick)
+		lf.test.assert(lf.weather.current() ~= nil, "a weather")
+		lf.test.assert(not lf.travel.can_travel(), "no travel from inside the Hold")
+		lf.world.teleport_to("Daggerfall", "Daggerfall")
+		enter("outside")
+	elseif state == "outside" then
+		lf.test.assert(lf.travel.can_travel(), "travel from Daggerfall")
+		local days = lf.travel.days(859, 244)
+		lf.test.assert(days >= 3 and days <= 40, "Wayrest is days away")
+		lf.travel.owns_ship(true)
+		lf.test.assert_eq(lf.travel.go_to("Wayrest", "Wayrest"), false, "no ambush")
+		lf.test.assert_eq(lf.travel.x(), 859, "at Wayrest's pixel (x)")
+		lf.test.assert_eq(lf.travel.y(), 244, "at Wayrest's pixel (y)")
+		lf.test.assert_eq(lf.test.count("travel-request"), 1, "travel-request fired once")
+		lf.test.assert_eq(lf.world.location(), "Wayrest", "beside Wayrest")
+		enter("arrived")
+	elseif state == "arrived" then
+		-- the tick after the trip rolled the new day's weathers
+		local wet = lf.weather.current() == "rain" and "snow" or "rain"
+		lf.weather.set_slot(lf.weather.climate(), wet)
+		forced = wet
+		enter("weather")
+	elseif state == "weather" then
+		if lf.weather.current() ~= forced then
+			return
+		end
+		lf.test.assert(lf.test.count("weather-changed") >= 1, "weather-changed fired")
+		lf.test.quit(0)
+	end
+end
+
+lf.on("post-update", "tick")
+#+end_src
+
+* 11. Build (=Makefile=)
+
+=test-arena2= runs only =test-arena2-data=.  Run every =tests/arena2/test-*.c= instead (the pattern rule already builds them):
+
+#+begin_src makefile
+ARENA2_TEST_SRCS := $(wildcard tests/arena2/test-*.c)
+ARENA2_TEST_BINS := $(patsubst tests/arena2/%.c,$(OUTDIR)/tests/arena2/%,$(ARENA2_TEST_SRCS))
+
+test-arena2: lib $(ARENA2_TEST_BINS)
+	@for t in $(ARENA2_TEST_BINS); do $$t || exit 1; done
+#+end_src
+
+* 12. Docs
+
+- [[file:../../hooks/reference.org][hooks/reference.org]]: the two rows above.
+- [[file:../../configuration/reference.org][configuration/reference.org]]: regenerated with the keys.
+- [[file:../../ui/windows.org][ui/windows.org]]: a row for the travel map (see [[file:../../travel/travel-map.org][travel/travel-map.org]]).
+- [[file:../../roadmap.org][roadmap.org]]: M8 U8.1, U8.2, U8.4 done in the lane; U8.3 (automap) and U8.5 (books) remain.
+
+* Fedora packages
+
+Nothing new: graylib, libregnum's weather module and GLib are already required.
