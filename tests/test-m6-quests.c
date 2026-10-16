@@ -867,6 +867,12 @@ test_world_where(
 	g_free(value);
 	value = lf_quest_world_expand_macro(w, lf_quest_machine_get_quest(f->machine, uid), uid, "%zzz");
 	g_assert_null(value);
+
+	/* ui.quest-clocks-as-countdown reaches the machine at run time */
+	g_object_set(lf_session_get_config(f->session), "ui-quest-clocks-as-countdown", TRUE, NULL);
+	g_assert_true(f->machine->clocks_countdown);
+	g_object_set(lf_session_get_config(f->session), "ui-quest-clocks-as-countdown", FALSE, NULL);
+	g_assert_false(f->machine->clocks_countdown);
 	leave(f);
 	g_assert_false(lf_quest_world_is_player_at(w, inn));
 }

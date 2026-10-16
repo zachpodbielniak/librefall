@@ -160,6 +160,9 @@ disconnect_hooks(LfQuestSessionWorld *self)
 	self->inventory_handler = 0;
 	self->new_game_handler = 0;
 	lf_qsw_town_disconnect(self);
+	if (self->countdown_handler != 0)
+		g_signal_handler_disconnect(lf_session_get_config(self->session), self->countdown_handler);
+	self->countdown_handler = 0;
 	if (self->section && lf_session_get_save_game(self->session) != NULL)
 		lf_save_game_unregister_section(lf_session_get_save_game(self->session),
 		                                LF_QUEST_SESSION_WORLD_SECTION);
@@ -660,6 +663,23 @@ on_new_game(
 	return FALSE;
 }
 
+/* ui.quest-clocks-as-countdown changed at run time: the clocks follow */
+static void
+on_countdown_changed(
+	GObject    *config,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	LfQuestSessionWorld *self;
+	gboolean countdown;
+
+	(void)pspec;
+	self = LF_QUEST_SESSION_WORLD(user_data);
+	g_object_get(config, "ui-quest-clocks-as-countdown", &countdown, NULL);
+	if (self->machine != NULL)
+		lf_quest_machine_set_clocks_as_countdown(self->machine, countdown);
+}
+
 /* the save section adapters (defined with the save code below) */
 static GVariant *save_section(gpointer user_data, GError **error);
 static gboolean load_section(GVariant *state, gpointer user_data, GError **error);
@@ -698,6 +718,9 @@ lf_quest_session_world_attach(
 	self->new_game_handler = lf_hook_bus_connect_full(hooks, LF_HOOK_NEW_GAME, HOOK_OWNER,
 	                                                  on_new_game, self, NULL, -95);
 	lf_qsw_town_connect(self);
+	self->countdown_handler = g_signal_connect(lf_session_get_config(self->session),
+	                                           "notify::ui-quest-clocks-as-countdown",
+	                                           G_CALLBACK(on_countdown_changed), self);
 	save = lf_session_get_save_game(self->session);
 	if (save != NULL)
 		self->section = lf_save_game_register_section(save, LF_QUEST_SESSION_WORLD_SECTION,

@@ -100,6 +100,7 @@ struct _LfQuestSessionWorld {
 	guint                npc_handler;       /* npc-clicked */
 	guint                inventory_handler; /* inventory-changed (quest item drops) */
 	guint                new_game_handler;  /* new-game: a fresh world */
+	gulong               countdown_handler; /* notify::ui-quest-clocks-as-countdown */
 	gboolean             section;           /* the save section is registered */
 
 	GHashTable          *items;         /* "uid:resource" -> guint64 * item uid */
