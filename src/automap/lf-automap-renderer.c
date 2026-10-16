@@ -16,7 +16,7 @@
  * rlgl's immediate batch with per-vertex colours, both sides drawn.
  */
 
-#include "automap/lf-automap-private.h"
+#include "librefall.h"
 
 #include <graylib.h>
 #include <math.h>

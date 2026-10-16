@@ -76,6 +76,13 @@ struct _LfGame {
 	gulong          stage_changed_id;  /* back to the title after a death */
 	LfMusicPlayer  *music_player;  /* nullable: no SoundFont, no device */
 
+	/* lanes applied by the M6 contract: weather on screen (M8), UI
+	 * addons and the UI event bridge (M10) */
+	LfWeatherView   *weather_view;  /* nullable before the window */
+	LfUiAddonHost   *addons;        /* nullable: --no-mods, no window */
+	LfUiEventBridge *ui_events;     /* nullable */
+	LfModHost       *mods;          /* weak: whose search paths addons use */
+
 	/* lf_game_request_screenshot(): the next drawn frame goes to a PNG */
 	gchar          *screenshot_path;   /* pending capture, or NULL */
 	gchar          *screenshot_error;  /* why the last capture failed, or NULL */

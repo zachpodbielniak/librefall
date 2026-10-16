@@ -17,12 +17,6 @@
 #include "fixtures/lf-test-session.h"
 #include "fixtures/lf-test-m3.h"
 
-/* lane: until librefall.h includes the addon headers (docs/design/lane-requests/addons-saves.org) */
-#define LIBREFALL_INSIDE
-#include "ui/lf-ui-events.h"
-#include "ui/addons/lf-ui-addon-host.h"
-#undef LIBREFALL_INSIDE
-
 #include <libregnum.h>
 #include <glib/gstdio.h>
 #include <string.h>

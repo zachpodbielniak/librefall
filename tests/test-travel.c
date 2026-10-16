@@ -17,13 +17,6 @@
 #include "fixtures/lf-test-maps.h"
 #include "fixtures/lf-test-session.h"
 
-/* the lane's headers are not in the umbrella header yet */
-#define LIBREFALL_INSIDE
-#include "travel/lf-travel-time.h"
-#include "travel/lf-travel.h"
-#include "travel/lf-encounters.h"
-#undef LIBREFALL_INSIDE
-
 #include <math.h>
 #include <string.h>
 
@@ -384,6 +377,7 @@ test_session_travel(
 	LfPlayer *player;
 	gfloat feet[3];
 	gfloat yaw;
+	guint discovered;
 	gint x;
 	gint y;
 
@@ -406,6 +400,9 @@ test_session_travel(
 	g_assert_cmpint(plan.days, ==, 1);
 	g_assert_cmpint(plan.total_cost, ==, 5);
 	g_assert_true(lf_travel_can_afford(t->session, &plan));
+
+	/* the session already knows the start (location-enter discovers) */
+	discovered = lf_travel_get_discovered_count(t->travel);
 
 	/* hurt the player: a cautious traveller arrives rested */
 	lf_entity_set_health(LF_ENTITY(player), 1);
@@ -438,7 +435,7 @@ test_session_travel(
 	g_assert_cmpint(result.gold_paid, ==, 5);
 	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(player)), ==,
 	                lf_entity_get_max_health(LF_ENTITY(player)));
-	g_assert_cmpuint(lf_travel_get_discovered_count(t->travel), ==, 1);
+	g_assert_cmpuint(lf_travel_get_discovered_count(t->travel), ==, discovered + 1);
 
 	/* the next ticks run normally */
 	lf_session_step(t->session, 1.0 / 60.0);

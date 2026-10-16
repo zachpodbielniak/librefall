@@ -6,7 +6,7 @@
 #+updated: 2026-10-16T00:00:00-04:00
 #+version: 0.2.0
 
-Lanes run beside a milestone's workflow and may not edit its shared files (=src/lf-enums.h=, =src/config/lf-config.c= and the regenerated files, =docs/hooks/reference.org=, =src/main.c=, =src/librefall.h=, =src/scripting/lf-script-api-private.h=, =Makefile= / =rules.mk=, =src/session/lf-session.c=, =src/game/lf-game.c=, =src/ui/windows/lf-ui-windows.c=).  Each lane lists here exactly what the next contract applies for it.
+Lanes run beside a milestone's workflow and may not edit its shared files (=src/lf-enums.h=, =src/config/lf-config.c= and the regenerated files, =docs/hooks/reference.org=, =src/main.c=, =src/librefall.h=, =src/scripting/lf-script-api-private.h=, =Makefile= / =rules.mk=, =src/session/lf-session.c=, =src/game/lf-game.c=, =src/ui/windows/lf-ui-windows.c=).  Each lane lists here exactly what the next contract applies for it.  The four requests below were applied by the M6 contract ([[file:../m6-contract.org][m6-contract.org]]); each file says what is left open.
 
 - [[file:quest.org][quest.org]]: the quest engine core (M7 U7.1-U7.4)
 - [[file:travel.org][travel.org]]: M8 lane travel (U8.1 travel map and fast travel, U8.2 random encounters, U8.4 weather)

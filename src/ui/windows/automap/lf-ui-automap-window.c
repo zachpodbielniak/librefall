@@ -17,21 +17,19 @@
  * teleporter markers are not ported; notes are written at the player's
  * position (DFU places them where the map is double-clicked).
  *
- * The window is not one of the M3/M4 LfUiWindowKind windows (the lane
- * that wrote it may not extend that enum); its state hangs off the
- * manager as object data, and the frame helpers of
- * lf-ui-windows-private.h build it.  docs/design/lane-requests/automap.org
- * lists the routing integration adds (the `automap` action, pausing the
- * game while open).
+ * The window is the LfUiWindowKind "automap" (applied by the M6
+ * contract): lf_ui_windows_install() builds it, its state is the
+ * windows state's automap_state slot, the `automap` action toggles it
+ * and the game pauses while it is open; the frame helpers of
+ * lf-ui-windows-private.h build it.
  */
 
-#include "automap/lf-automap-private.h"
+#include "librefall.h"
 #include "ui/windows/lf-ui-windows-private.h"
 
 #include <math.h>
 #include <string.h>
 
-#define STATE_KEY        "lf-ui-automap-window"
 #define VIEW_NAME        "AutomapWindowView"
 #define NOTE_EDIT_RADIUS (2.0f)
 #define NOTE_DROP_RADIUS (3.0f)
@@ -76,7 +74,7 @@ static const ButtonRect buttons[N_BUTTONS] = {
 	{ "Compass",     3.0f,   172.0f, 76.0f, 17.0f }
 };
 
-/* the window's state (object data of the manager) */
+/* the window's state (the windows state's automap_state slot) */
 typedef struct {
 	LfUiManager     *ui;          /* borrowed: the data dies with it */
 	GWeakRef         session;
@@ -103,7 +101,10 @@ state_free(gpointer data)
 static AutomapState *
 get_state(LfUiManager *ui)
 {
-	return (AutomapState *)g_object_get_data(G_OBJECT(ui), STATE_KEY);
+	LfUiWindows *w;
+
+	w = lf_ui_windows_state_peek(ui);
+	return w != NULL ? (AutomapState *)w->automap_state : NULL;
 }
 
 static LfUiFrame *
@@ -550,7 +551,12 @@ lf_ui_automap_window_create(
 	state->automap = g_object_ref(automap);
 	state->camera = lf_automap_camera_new();
 	state->typed = g_string_new(NULL);
-	g_object_set_data_full(G_OBJECT(ui), STATE_KEY, state, state_free);
+	{
+		LfUiWindows *windows;
+
+		windows = lf_ui_windows_state_ensure(ui, session);
+		lf_ui_win_set_state(&windows->automap_state, &windows->automap_state_free, state, state_free);
+	}
 
 	lf_ui_frame_set_keyboard_enabled(root, TRUE);
 	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_KEY_DOWN, on_key, NULL, NULL);

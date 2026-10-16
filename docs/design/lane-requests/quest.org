@@ -6,6 +6,10 @@
 #+updated: 2026-10-16T00:00:00-04:00
 #+version: 0.1.0
 
+* Status: applied
+
+Applied by the M6 contract (=feat/m6-contract=, [[file:../m6-contract.org][design/m6-contract.org]], section "Lanes applied"): every item below is in the shared files, the interim shims are gone.  Items left open: the quest UI beyond the message box routing (journal, letters, offers) and the town binding of places and persons are M6 unit U6.7; quest item use and drop rules from the inventory (U6.7, =quests.can-drop-items=).  The text below is kept as the record of what was asked.
+
 * Context
 
 The quest lane (branch =feat/lane-quest=) added =src/quest/= (IR, both front ends, the machine, the world interface, the session world, the quest library), =tests/test-quest.c= with =tests/fixtures/lf-test-quest.[ch]=, =tests/arena2/test-arena2-quests.c= and =docs/quests/=.  It edited none of the contract-owned files.  Everything below is what the next contract (=Ux.0=) should apply so the engine runs in the game.  Names follow the plan's M7 section.

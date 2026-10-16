@@ -15,4 +15,7 @@
 - [[file:opcodes.org][opcodes.org]]: every IR opcode with its classic opcodes, Daggerfall Unity class, parameters and handler status
 - [[file:world.org][world.org]]: =LfQuestWorld=, the services the machine asks the game for, and what =LfQuestSessionWorld= implements today
 
-Related: [[file:../formats/qbn.org][formats/qbn.org]] and [[file:../formats/qrc.org][formats/qrc.org]] (the classic readers), [[file:../design/lane-requests/quest.org][design/lane-requests/quest.org]] (hooks, options and wiring requested from the next contract).
+- [[file:offers.org][offers.org]]: =LfQuestLists=, guild and questor offers, quest persons and places in towns (M6, U6.7)
+- [[file:windows.org][windows.org]]: the quest journal, offers and the message box (M6, U6.7)
+
+Related: [[file:../formats/qbn.org][formats/qbn.org]] and [[file:../formats/qrc.org][formats/qrc.org]] (the classic readers), [[file:../design/lane-requests/quest.org][design/lane-requests/quest.org]] (the lane's wiring, applied by the M6 contract: [[file:../design/m6-contract.org][design/m6-contract.org]]).

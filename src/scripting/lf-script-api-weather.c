@@ -5,9 +5,8 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * One area module of the lf.* script API (M8 lane travel), bound as the
- * nested table lf.weather and the flat names lf_weather_* once
- * LF_SCRIPT_API_MODULES lists X(weather) (lane request
- * docs/design/lane-requests/travel.org).  The session's #LfWeather:
+ * nested table lf.weather and the flat names lf_weather_* (registered by
+ * the M6 contract in LF_SCRIPT_API_MODULES).  The session's #LfWeather:
  *
  *   current()                 the active weather (LfWeatherType nick:
  *                             "sunny", "cloudy", "overcast", "fog",
@@ -30,8 +29,6 @@
 #include "librefall.h"
 #include "scripting/lf-script-api-private.h"
 #include "world/lf-weather.h"
-
-G_GNUC_INTERNAL extern const LfHostFunction lf_script_api_weather_functions[];
 
 /* the session's weather (after an arity check), or an error */
 static LfWeather *

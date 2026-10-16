@@ -3,8 +3,12 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design m8 travel
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
 #+version: 0.1.0
+
+* Status: applied
+
+Applied by the M6 contract (=feat/m6-contract=, [[file:../m6-contract.org][design/m6-contract.org]], section "Lanes applied"): every item below is in the shared files, the interim shims are gone.  Items left open: the overworld sky from =lf_weather_get_sky_index()= / =lf_weather_shows_night_sky()= and renderer fog (upstream libregnum); the play script =tests/play/m8-travel.lua= is added.  The text below is kept as the record of what was asked.
 
 * What the lane built
 

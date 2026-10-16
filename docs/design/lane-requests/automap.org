@@ -3,8 +3,12 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design m8 automap
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T23:30:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
 #+version: 0.1.0
+
+* Status: applied
+
+Applied by the M6 contract (=feat/m6-contract=, [[file:../m6-contract.org][design/m6-contract.org]], section "Lanes applied"): every item below is in the shared files, the interim shims are gone.  Items left open: section 9 (model-accurate reveal from the builders) stays optional; mouse wheel zoom and drag need frame wheel and drag events (M10).  The text below is kept as the record of what was asked.
 
 The automap lane (branch =feat/lane-automap=) ran while M5 was changing master, so it only added files under =src/automap/=, =src/ui/windows/automap/=, =docs/automap/=, =tests/test-automap.c= and =tests/arena2/test-arena2-automap.c= (plus licence rows).  Everything below is wiring in shared files that integration (or the next contract unit) does.  Nothing here is needed for the lane's own tests, which pass on the branch as is.
 

@@ -16,6 +16,7 @@
 #include "lf-types.h"
 #include "quest/lf-quest-world.h"
 #include "quest/lf-quest-machine.h"
+#include "entity/lf-npc.h"
 
 G_BEGIN_DECLS
 
@@ -146,6 +147,88 @@ lf_quest_session_world_find_foe(
 	guint64              load_id,
 	guint64             *uid,
 	guint               *foe
+);
+
+/*
+ * M6 (towns): quest persons, talk events and quest offers.  Declared by
+ * the M6 contract (U6.0) in lf-quest-session-world-town.c; U6.7
+ * (m6-quests) implements them and binds quest places to the town's
+ * buildings (#LfBuildingDirectory), persons to #LfNpc placed by
+ * #LfNpcManager, and replaces the interim reputation with #LfFactionTable
+ * and #LfCrimeSystem.  See docs/design/m6-contract.org.
+ */
+
+/**
+ * lf_quest_session_world_npc_clicked:
+ * @self: an #LfQuestSessionWorld
+ * @npc: the person the player clicked
+ *
+ * A click on a person (%LF_HOOK_NPC_CLICKED): a quest's Person is
+ * clicked in the machine (lf_quest_machine_click()), any person's
+ * faction reaches lf_quest_machine_npc_clicked().
+ *
+ * Returns: %TRUE when a quest took the click (the default talk is
+ *   skipped)
+ */
+gboolean
+lf_quest_session_world_npc_clicked(
+	LfQuestSessionWorld *self,
+	LfNpc               *npc
+);
+
+/**
+ * lf_quest_session_world_get_person:
+ * @self: an #LfQuestSessionWorld
+ * @uid: a quest run
+ * @resource: a Person resource index
+ *
+ * Returns: (transfer none) (nullable): the person placed for the
+ *   resource, %NULL while it is not placed
+ */
+LfNpc *
+lf_quest_session_world_get_person(
+	LfQuestSessionWorld *self,
+	guint64              uid,
+	guint                resource
+);
+
+/**
+ * lf_quest_session_world_get_offer:
+ * @self: an #LfQuestSessionWorld
+ * @questor: the questor or guild member asked for work
+ * @error: return location for a #GError
+ *
+ * Picks the quest the person offers (#LfQuestLists: the guild of the
+ * person's faction with the player's membership and reputation, or the
+ * questor's social group).
+ *
+ * Returns: (transfer full) (nullable): the quest's name; %NULL with
+ *   %LF_ERROR_NOT_FOUND when the person has no work for the player
+ */
+gchar *
+lf_quest_session_world_get_offer(
+	LfQuestSessionWorld  *self,
+	LfNpc                *questor,
+	GError              **error
+);
+
+/**
+ * lf_quest_session_world_accept_offer:
+ * @self: an #LfQuestSessionWorld
+ * @name: a quest name from lf_quest_session_world_get_offer()
+ * @questor: the person who offered it (the quest's Questor resource)
+ * @error: return location for a #GError
+ *
+ * Starts the quest with @questor bound as its questor.
+ *
+ * Returns: the run's uid, 0 with the machine's error
+ */
+guint64
+lf_quest_session_world_accept_offer(
+	LfQuestSessionWorld  *self,
+	const gchar          *name,
+	LfNpc                *questor,
+	GError              **error
 );
 
 G_END_DECLS

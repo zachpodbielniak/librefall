@@ -21,8 +21,6 @@
 #include <math.h>
 #include <string.h>
 
-#include "automap/lf-automap-private.h"
-
 static gchar *arena2 = NULL;
 
 static const gchar *

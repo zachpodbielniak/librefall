@@ -141,8 +141,8 @@ lf_ambience_new(LfConfig *config)
 /*
  * lf_ambience_select_preset:
  * Dungeons have their own preset (DFU sets it on the dungeon's player);
- * outside, WeatherManager.SetAmbientEffects: rain, storm (with the
- * weather of M8; always clear until then), then day or night.  Building
+ * outside, WeatherManager.SetAmbientEffects: rain, storm (the session's
+ * #LfWeather), else day or night.  Building
  * interiors are quiet.
  */
 LfAmbientPreset
@@ -162,6 +162,10 @@ lf_ambience_select_preset(LfSession *session)
 		return LF_AMBIENT_PRESET_DUNGEON;
 	case LF_SPACE_EXTERIOR:
 		clock = lf_session_get_world_time(session);
+		/* the weather's rain and storm presets (M8 travel lane) */
+		if (lf_session_get_weather(session) != NULL)
+			return lf_weather_get_ambient_preset(lf_session_get_weather(session),
+			                                     clock == NULL || lf_world_time_is_day(clock));
 		if (clock != NULL && lf_world_time_is_day(clock))
 			return LF_AMBIENT_PRESET_SUNNY_DAY;
 		if (clock != NULL && lf_world_time_is_night(clock))

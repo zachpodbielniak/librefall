@@ -19,8 +19,8 @@
 
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
-	"arena2", "video", "camera", "controls", "world", "start", "audio", "ui",
-	"enhancements", "magic", "saves", "mods", "debug", NULL
+	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
+	"enhancements", "magic", "quests", "saves", "mods", "debug", NULL
 };
 
 enum {
@@ -54,12 +54,16 @@ enum {
 	PROP_CONTROLS_WEAPON_SWING_MODE,
 	PROP_CONTROLS_WEAPON_SENSITIVITY,
 	PROP_CONTROLS_CAMERA_RECOIL,
+	PROP_CONTROLS_INSTANT_REPAIRS,
+	PROP_CONTROLS_ALLOW_MAGIC_REPAIRS,
 
 	/* world: */
 	PROP_WORLD_START_LOCATION,
 	PROP_WORLD_START_REGION,
 	PROP_WORLD_VIEW_DISTANCE,
 	PROP_WORLD_TIME_SCALE,
+	PROP_WORLD_RANDOM_ENCOUNTERS,
+	PROP_WORLD_WEATHER,
 
 	/* start: */
 	PROP_START_CELL_X,
@@ -71,6 +75,12 @@ enum {
 	PROP_START_SKIP_INTRO,
 	PROP_START_SKIP_CHARGEN,
 	PROP_START_TUTORIAL,
+
+	/* travel, map (M8 lanes, applied by the M6 contract) */
+	PROP_TRAVEL_RANDOM_ENCOUNTERS,
+	PROP_TRAVEL_SHIP_PASSAGE,
+	PROP_MAP_DUNGEON_MEMORY,
+	PROP_MAP_SHOW_ALL_BUILDINGS,
 
 	/* audio: */
 	PROP_AUDIO_MASTER_VOLUME,
@@ -85,6 +95,13 @@ enum {
 	PROP_UI_SKIN,
 	PROP_UI_SCALE,
 	PROP_UI_CROSSHAIR,
+	PROP_UI_QUEST_CLOCKS_AS_COUNTDOWN,
+	PROP_UI_ADDONS_ENABLED,
+	PROP_UI_ADDONS_DISABLED,
+	PROP_UI_MODERN_TALK_STYLE,
+	PROP_UI_SHOP_QUALITY,
+	PROP_UI_SHOP_QUALITY_HUD_DELAY,
+	PROP_UI_ILLEGAL_REST_WARNING,
 
 	/* enhancements: */
 	PROP_ENHANCEMENTS_ENEMY_INFIGHTING,
@@ -95,9 +112,17 @@ enum {
 	PROP_ENHANCEMENTS_PLAYER_TORCH_FROM_ITEMS,
 	PROP_ENHANCEMENTS_LOITER_LIMIT_HOURS,
 	PROP_ENHANCEMENTS_SPELL_LIGHTING,
+	PROP_ENHANCEMENTS_GUILD_QUEST_LIST_BOX,
 
 	/* magic: */
 	PROP_MAGIC_SPELLS_PATH,
+
+	/* quests (M7 quest lane and M6) */
+	PROP_QUESTS_SOURCE,
+	PROP_QUESTS_DFU_PATH,
+	PROP_QUESTS_DISABLED,
+	PROP_QUESTS_CAN_DROP_ITEMS,
+	PROP_QUESTS_RUMOR_WEIGHT,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -116,6 +141,7 @@ enum {
 	PROP_DEBUG_NOCLIP,
 	PROP_DEBUG_UNLIMITED_MAGICKA,
 	PROP_DEBUG_SPELLMAKER_ANYWHERE,
+	PROP_DEBUG_REVEAL_AUTOMAP,
 
 	N_PROPS
 };
@@ -157,8 +183,8 @@ static const DefaultBinding default_bindings[] = {
 	{ "recast-spell",       { "Q", NULL } },
 	{ "abort-spell",        { "X", NULL } },
 	{ "use-magic-item",     { "U", "N", NULL } },
-	/* the crafting stations: only with debug.spellmaker-anywhere until
-	 * the guilds place them (M6) */
+	/* the crafting stations: only with debug.spellmaker-anywhere (the
+	 * Mages Guild's services open them in M6) */
 	{ "spellmaker",         { "F8", NULL } },
 	{ "potion-maker",       { "F10", NULL } },
 	{ "item-maker",         { "Equal", NULL } },
@@ -169,6 +195,8 @@ static const DefaultBinding default_bindings[] = {
 	{ "toggle-camera",      { "F5", NULL } },
 	{ "toggle-free-camera", { "F6", NULL } },
 	{ "travel-map",         { "V", NULL } },
+	/* M6: the quest journal (Daggerfall Unity LogBook) */
+	{ "quest-journal",      { "L", NULL } },
 	{ "automap",            { "M", NULL } },
 	{ "quicksave",          { "F9", NULL } },
 	{ "quickload",          { "F12", NULL } },
@@ -792,6 +820,26 @@ lf_config_class_init(LfConfigClass *klass)
 		LF_TYPE_CAMERA_RECOIL, LF_CAMERA_RECOIL_HIGH, RW_FLAGS);
 
 	/**
+	 * LfConfig:controls-instant-repairs:
+	 *
+	 * Shops repair items at once.
+	 */
+	properties[PROP_CONTROLS_INSTANT_REPAIRS] = g_param_spec_boolean("controls-instant-repairs", NULL,
+		"Shops and guilds repair items at once instead of keeping them for days (Daggerfall "
+		"Unity InstantRepairs; M6)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:controls-allow-magic-repairs:
+	 *
+	 * Shops repair magic items.
+	 */
+	properties[PROP_CONTROLS_ALLOW_MAGIC_REPAIRS] = g_param_spec_boolean("controls-allow-magic-repairs", NULL,
+		"Shops and guilds also repair magic items, which classic Daggerfall refuses (Daggerfall "
+		"Unity AllowMagicRepairs; M6)",
+		FALSE, RW_FLAGS);
+
+	/**
 	 * LfConfig:world-start-location:
 	 *
 	 * Location to start at.
@@ -825,6 +873,26 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_WORLD_TIME_SCALE] = g_param_spec_double("world-time-scale", NULL,
 		"Game seconds that pass per real second", 0.0, 1000.0, 12.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-random-encounters:
+	 *
+	 * Wandering monsters appear.
+	 */
+	properties[PROP_WORLD_RANDOM_ENCOUNTERS] = g_param_spec_boolean("world-random-encounters", NULL,
+		"Wandering monsters appear outside at night and in dungeons over time (Daggerfall's "
+		"intermittent spawns; LfEncounters)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-weather:
+	 *
+	 * The weather changes.
+	 */
+	properties[PROP_WORLD_WEATHER] = g_param_spec_boolean("world-weather", NULL,
+		"The regional weather changes with the climate and the day (false keeps it sunny, "
+		"for reproducible screenshots)",
+		TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:start-cell-x:
@@ -908,8 +976,46 @@ lf_config_class_init(LfConfigClass *klass)
 	 * Start the tutorial quest with a new game.
 	 */
 	properties[PROP_START_TUTORIAL] = g_param_spec_boolean("start-tutorial", NULL,
-		"Start the tutorial quest with a new game (quests arrive in M7)",
+		"Start the tutorial quest (_TUTOR__) with a new game",
 		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-random-encounters:
+	 *
+	 * Fast travel may be interrupted.
+	 */
+	properties[PROP_TRAVEL_RANDOM_ENCOUNTERS] = g_param_spec_boolean("travel-random-encounters", NULL,
+		"Fast travel may be interrupted by an ambush on the way (librefall's rule; classic "
+		"and Daggerfall Unity never interrupt a trip)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-ship-passage:
+	 *
+	 * Passage by ship can be bought.
+	 */
+	properties[PROP_TRAVEL_SHIP_PASSAGE] = g_param_spec_boolean("travel-ship-passage", NULL,
+		"A player without a ship may pay for passage between port towns",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:map-dungeon-memory:
+	 *
+	 * Spaces whose automap discovery is kept.
+	 */
+	properties[PROP_MAP_DUNGEON_MEMORY] = g_param_spec_int("map-dungeon-memory", NULL,
+		"Dungeons and interiors whose automap discovery is remembered (Daggerfall Unity "
+		"AutomapNumberOfDungeons)",
+		1, 1000, 50, RW_FLAGS);
+
+	/**
+	 * LfConfig:map-show-all-buildings:
+	 *
+	 * The town map colours every building from the start.
+	 */
+	properties[PROP_MAP_SHOW_ALL_BUILDINGS] = g_param_spec_boolean("map-show-all-buildings", NULL,
+		"The town map colours ships and special buildings before they are discovered",
+		FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:audio-master-volume:
@@ -1000,6 +1106,76 @@ lf_config_class_init(LfConfigClass *klass)
 		"Draw a crosshair in the middle of the view", TRUE, RW_FLAGS);
 
 	/**
+	 * LfConfig:ui-quest-clocks-as-countdown:
+	 *
+	 * Quest journal clocks show the time left.
+	 */
+	properties[PROP_UI_QUEST_CLOCKS_AS_COUNTDOWN] = g_param_spec_boolean(
+		"ui-quest-clocks-as-countdown", NULL,
+		"Quest texts show the days left on a quest clock instead of the days it was set to "
+		"(Daggerfall Unity ShowQuestJournalClocksAsCountdown)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-addons-enabled:
+	 *
+	 * Load UI addons.
+	 */
+	properties[PROP_UI_ADDONS_ENABLED] = g_param_spec_boolean("ui-addons-enabled", NULL,
+		"Load UI addons (mods with a ui: section; never with --no-mods)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-addons-disabled:
+	 *
+	 * UI addon ids that are never loaded.
+	 */
+	properties[PROP_UI_ADDONS_DISABLED] = g_param_spec_boxed("ui-addons-disabled", NULL,
+		"UI addon ids that are never loaded (the player's own switches live in "
+		"$XDG_CONFIG_HOME/librefall/addons/addons.yaml)",
+		G_TYPE_STRV, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-modern-talk-style:
+	 *
+	 * The talk window's modern conversation style.
+	 */
+	properties[PROP_UI_MODERN_TALK_STYLE] = g_param_spec_boolean("ui-modern-talk-style", NULL,
+		"The talk window keeps the whole conversation and shows the player's questions in "
+		"it (Daggerfall Unity EnableModernConversationStyleInTalkWindow)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-shop-quality:
+	 *
+	 * How entering a shop tells its quality.
+	 */
+	properties[PROP_UI_SHOP_QUALITY] = g_param_spec_enum("ui-shop-quality", NULL,
+		"How entering a shop tells its quality: popup (classic), hud or none (Daggerfall "
+		"Unity ShopQualityPresentation)",
+		LF_TYPE_SHOP_QUALITY_PRESENTATION, LF_SHOP_QUALITY_PRESENTATION_POPUP, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-shop-quality-hud-delay:
+	 *
+	 * Seconds the shop quality HUD line shows.
+	 */
+	properties[PROP_UI_SHOP_QUALITY_HUD_DELAY] = g_param_spec_int("ui-shop-quality-hud-delay", NULL,
+		"Seconds the shop quality line shows with ui.shop-quality=hud (Daggerfall Unity "
+		"ShopQualityHUDDelay)",
+		1, 10, 4, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-illegal-rest-warning:
+	 *
+	 * Ask before resting where it is a crime.
+	 */
+	properties[PROP_UI_ILLEGAL_REST_WARNING] = g_param_spec_boolean("ui-illegal-rest-warning", NULL,
+		"Ask before resting in town streets, where it is vagrancy (Daggerfall Unity "
+		"IllegalRestWarning)",
+		TRUE, RW_FLAGS);
+
+	/**
 	 * LfConfig:enhancements-enemy-infighting:
 	 *
 	 * Enemies of different teams fight each other.
@@ -1080,6 +1256,17 @@ lf_config_class_init(LfConfigClass *klass)
 		TRUE, RW_FLAGS);
 
 	/**
+	 * LfConfig:enhancements-guild-quest-list-box:
+	 *
+	 * Guilds offer a list of quests to choose from.
+	 */
+	properties[PROP_ENHANCEMENTS_GUILD_QUEST_LIST_BOX] = g_param_spec_boolean(
+		"enhancements-guild-quest-list-box", NULL,
+		"Guild quest givers list the quests the player qualifies for instead of offering one "
+		"at random (Daggerfall Unity GuildQuestListBox)",
+		FALSE, RW_FLAGS);
+
+	/**
 	 * LfConfig:magic-spells-path:
 	 *
 	 * SPELLS.STD to read the standard spells from.
@@ -1088,6 +1275,54 @@ lf_config_class_init(LfConfigClass *klass)
 		"SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the "
 		"DAGGER directory above it; not found: a message and no standard spells)",
 		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:quests-source:
+	 *
+	 * Where quests are loaded from.
+	 */
+	properties[PROP_QUESTS_SOURCE] = g_param_spec_string("quests-source", NULL,
+		"Where quests come from: qbn (the QBN/QRC files of ARENA2), dfu (Daggerfall Unity "
+		"quest text from quests.dfu-path) or qbn+dfu-override (QBN, but a quest that also "
+		"exists as text uses the text)",
+		"qbn", RW_FLAGS);
+
+	/**
+	 * LfConfig:quests-dfu-path:
+	 *
+	 * A Daggerfall Unity install for quest text.
+	 */
+	properties[PROP_QUESTS_DFU_PATH] = g_param_spec_string("quests-dfu-path", NULL,
+		"A Daggerfall Unity install, its StreamingAssets or its Quests directory (Tables "
+		"beside it); an explicitly set path without them is an error",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:quests-disabled:
+	 *
+	 * Quest names that are never started.
+	 */
+	properties[PROP_QUESTS_DISABLED] = g_param_spec_boxed("quests-disabled", NULL,
+		"Quest names that are never started (e.g. _BRISIEN)", G_TYPE_STRV, RW_FLAGS);
+
+	/**
+	 * LfConfig:quests-can-drop-items:
+	 *
+	 * Quest items may be dropped.
+	 */
+	properties[PROP_QUESTS_CAN_DROP_ITEMS] = g_param_spec_boolean("quests-can-drop-items", NULL,
+		"Quest items may be dropped like other items (Daggerfall Unity CanDropQuestItems)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:quests-rumor-weight:
+	 *
+	 * Chance in percent that "any news" tells a quest rumour.
+	 */
+	properties[PROP_QUESTS_RUMOR_WEIGHT] = g_param_spec_int("quests-rumor-weight", NULL,
+		"Chance in percent that \"any news?\" answers with a rumour of a running quest "
+		"rather than a general one (Daggerfall Unity QuestRumorWeight)",
+		1, 100, 50, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:
@@ -1191,8 +1426,17 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_DEBUG_SPELLMAKER_ANYWHERE] = g_param_spec_boolean(
 		"debug-spellmaker-anywhere", NULL,
-		"The spellmaker, potion maker and item maker open anywhere (until M6 places them "
-		"in the mages guild they open only with this option)",
+		"The spellmaker, potion maker and item maker open anywhere, not only through the "
+		"Mages Guild's services (M6)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:debug-reveal-automap:
+	 *
+	 * The automap shows every space whole.
+	 */
+	properties[PROP_DEBUG_REVEAL_AUTOMAP] = g_param_spec_boolean("debug-reveal-automap", NULL,
+		"The automap reveals every dungeon and interior whole on arrival",
 		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);

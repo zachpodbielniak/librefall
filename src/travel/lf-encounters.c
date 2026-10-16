@@ -23,9 +23,6 @@
 #include <math.h>
 #include <string.h>
 
-#define ENCOUNTERS_DATA_KEY "lf-encounters"
-#define ENCOUNTERS_TICK_PRIORITY (110)
-
 /* classic day boundaries of IntermittentEnemySpawn (minutes of the day) */
 #define DAY_START_MINUTE (360)
 #define DAY_END_MINUTE   (1080)
@@ -41,11 +38,6 @@
 /* the location area's clearance around its blocks (ground tiles) */
 #define LOCATION_CLEARANCE_TILES (2.0f)
 
-typedef struct {
-	LfEncounters *encounters;  /* weak */
-	LfSession    *session;     /* weak */
-} EncountersTick;
-
 struct _LfEncounters {
 	GObject     parent_instance;
 
@@ -53,9 +45,7 @@ struct _LfEncounters {
 	gboolean    started;          /* last_minute is valid */
 	guint32     last_minute;      /* classic minutes of the last update */
 	guint       spawn_count;
-
-	LfHookBus  *hooks;            /* the tick's bus (owned) */
-	guint       tick_id;
+	LfRandom   *random;           /* owned, nullable: the session's */
 };
 
 enum {
@@ -70,23 +60,14 @@ G_DEFINE_FINAL_TYPE(LfEncounters, lf_encounters, G_TYPE_OBJECT)
 static void
 lf_encounters_dispose(GObject *object)
 {
-	LfEncounters *self;
-
-	self = LF_ENCOUNTERS(object);
-	if (self->tick_id != 0 && self->hooks != NULL)
-		lf_hook_bus_disconnect(self->hooks, self->tick_id);
-	self->tick_id = 0;
-	g_clear_object(&self->hooks);
+	g_clear_object(&LF_ENCOUNTERS(object)->random);
 	G_OBJECT_CLASS(lf_encounters_parent_class)->dispose(object);
 }
 
 static void
 lf_encounters_class_init(LfEncountersClass *klass)
 {
-	GObjectClass *object_class;
-
-	object_class = G_OBJECT_CLASS(klass);
-	object_class->dispose = lf_encounters_dispose;
+	G_OBJECT_CLASS(klass)->dispose = lf_encounters_dispose;
 
 	signals[SIGNAL_SPAWNED] = g_signal_new("spawned", G_TYPE_FROM_CLASS(klass),
 	                                       G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
@@ -105,58 +86,24 @@ lf_encounters_new(void)
 	return (LfEncounters *)g_object_new(LF_TYPE_ENCOUNTERS, NULL);
 }
 
-/* --- the session's encounters (interim, see the header) --- */
-
-static void
-encounters_tick_free(gpointer data)
-{
-	EncountersTick *tick;
-
-	tick = (EncountersTick *)data;
-	g_clear_weak_pointer(&tick->encounters);
-	g_clear_weak_pointer(&tick->session);
-	g_free(tick);
-}
-
-static gboolean
-on_post_update(
-	LfHookEvent *event,
-	gpointer     user_data
-){
-	EncountersTick *tick;
-
-	tick = (EncountersTick *)user_data;
-	if (tick->encounters != NULL && tick->session != NULL)
-		lf_encounters_update(tick->encounters, tick->session,
-		                     lf_hook_event_get_double(event, "delta", 0.0));
-	return FALSE;
-}
-
+/* the session owns its encounters (lf_session_get_encounters()) */
 LfEncounters *
 lf_encounters_get_for_session(LfSession *session)
 {
-	LfEncounters *self;
-	EncountersTick *tick;
-	LfHookBus *hooks;
-
 	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
 
-	self = (LfEncounters *)g_object_get_data(G_OBJECT(session), ENCOUNTERS_DATA_KEY);
-	if (self != NULL)
-		return self;
+	return lf_session_get_encounters(session);
+}
 
-	self = lf_encounters_new();
-	g_object_set_data_full(G_OBJECT(session), ENCOUNTERS_DATA_KEY, self, g_object_unref);
-	hooks = lf_session_get_hooks(session);
-	if (hooks != NULL) {
-		self->hooks = (LfHookBus *)g_object_ref(hooks);
-		tick = g_new0(EncountersTick, 1);
-		g_set_weak_pointer(&tick->encounters, self);
-		g_set_weak_pointer(&tick->session, session);
-		self->tick_id = lf_hook_bus_connect(hooks, LF_HOOK_POST_UPDATE, on_post_update, tick,
-		                                    encounters_tick_free, ENCOUNTERS_TICK_PRIORITY);
-	}
-	return self;
+void
+lf_encounters_set_random(
+	LfEncounters *self,
+	LfRandom     *random
+){
+	g_return_if_fail(LF_IS_ENCOUNTERS(self));
+	g_return_if_fail(random == NULL || LF_IS_RANDOM(random));
+
+	g_set_object(&self->random, random);
 }
 
 void
@@ -547,7 +494,7 @@ lf_encounters_spawn(
 
 	catalog = lf_session_get_enemies(session);
 	entities = lf_session_get_entities(session);
-	random = lf_session_get_random(session);
+	random = self->random != NULL ? self->random : lf_session_get_random(session);
 	if (catalog == NULL || entities == NULL || random == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
 		            "encounters: the session has no enemies");
@@ -645,7 +592,7 @@ lf_encounters_update(
 	(void)delta;
 
 	clock = lf_session_get_world_time(session);
-	random = lf_session_get_random(session);
+	random = self->random != NULL ? self->random : lf_session_get_random(session);
 	if (clock == NULL || random == NULL)
 		return 0;
 

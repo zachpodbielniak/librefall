@@ -249,7 +249,7 @@ if (!lf_ui_addon_host_load_all(host, &error))    /* failures never stop the othe
 	g_message("%s", error->message);
 #+end_src
 
-=LfUiEventBridge= (=src/ui/lf-ui-events.h=) turns hooks into UI events and polls the player's vitals; see [[file:events.org][events.org]].  The integration wiring (configuration keys, game and session hand-over, umbrella header) is listed in [[file:../design/lane-requests/addons-saves.org][the lane request]].
+=LfUiEventBridge= (=src/ui/lf-ui-events.h=) turns hooks into UI events and polls the player's vitals; see [[file:events.org][events.org]].  The game creates the bridge and the addon host at window start-up (=ui.addons-enabled=, =ui.addons-disabled=; no addons under =--no-mods=), hands them the session and the save game and frees them before the UI; applied by the M6 contract from [[file:../design/lane-requests/addons-saves.org][the lane request]].
 
 * Example
 

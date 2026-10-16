@@ -14,7 +14,7 @@
  * Daggerfall Workshop, https://github.com/Interkarma/daggerfall-unity).
  */
 
-#include "automap/lf-automap-private.h"
+#include "librefall.h"
 #include "ui/lf-ui-private.h"
 
 #include <math.h>

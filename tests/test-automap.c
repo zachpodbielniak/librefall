@@ -19,7 +19,6 @@
 #include <math.h>
 #include <string.h>
 
-#include "automap/lf-automap-private.h"
 #include "fixtures/lf-test-blocks.h"
 #include "fixtures/lf-test-session.h"
 

@@ -34,15 +34,7 @@
 #ifndef LF_TEST_QUEST_H
 #define LF_TEST_QUEST_H
 
-#define LIBREFALL_COMPILATION
 #include <librefall.h>
-#include "quest/lf-quest.h"
-#include "quest/lf-quest-qbn.h"
-#include "quest/lf-quest-dfu.h"
-#include "quest/lf-quest-world.h"
-#include "quest/lf-quest-machine.h"
-#include "quest/lf-quest-library.h"
-#include "quest/lf-quest-session-world.h"
 
 G_BEGIN_DECLS
 

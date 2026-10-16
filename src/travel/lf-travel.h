@@ -125,13 +125,11 @@ lf_travel_new(void);
  * lf_travel_get_for_session:
  * @session: an #LfSession
  *
- * The session's fast travel.  Until #LfSession owns it (lane request
- * docs/design/lane-requests/travel.org) it is created on first use and
- * kept as object data of the session; travel encounters then follow
- * the optional configuration key `travel.random-encounters` when the
- * configuration has it.
+ * The session's fast travel: the same as lf_session_get_travel() (kept
+ * for the travel lane's callers).  The session creates it with
+ * `travel.random-encounters` and `travel.ship-passage` applied.
  *
- * Returns: (transfer none): the fast travel
+ * Returns: (transfer none) (nullable): the fast travel
  */
 LfTravel *
 lf_travel_get_for_session(LfSession *session);

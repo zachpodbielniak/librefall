@@ -14,7 +14,7 @@
  * models' textures; librefall uses a flat palette per surface kind.
  */
 
-#include "automap/lf-automap-private.h"
+#include "librefall.h"
 
 #include <math.h>
 #include <string.h>

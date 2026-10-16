@@ -21,13 +21,12 @@
  * type, else a detached one, so the window behaves the same headless.
  */
 
-#include "automap/lf-automap-private.h"
+#include "librefall.h"
 #include "ui/windows/lf-ui-windows-private.h"
 
 #include <math.h>
 #include <string.h>
 
-#define STATE_KEY     "lf-ui-exterior-automap-window"
 #define VIEW_NAME     "ExteriorAutomapWindowView"
 #define PAN_STEP      (16.0f)     /* virtual units */
 #define ROTATE_STEP   (15.0f)
@@ -108,7 +107,10 @@ state_free(gpointer data)
 static ExteriorState *
 get_state(LfUiManager *ui)
 {
-	return (ExteriorState *)g_object_get_data(G_OBJECT(ui), STATE_KEY);
+	LfUiWindows *w;
+
+	w = lf_ui_windows_state_peek(ui);
+	return w != NULL ? (ExteriorState *)w->exterior_automap_state : NULL;
 }
 
 /* the location name line */
@@ -353,7 +355,12 @@ lf_ui_exterior_automap_window_create(
 	else
 		state->view = (LfUiAutomapView *)g_object_new(LF_TYPE_UI_AUTOMAP_VIEW, NULL);
 	lf_ui_automap_view_set_session(state->view, session);
-	g_object_set_data_full(G_OBJECT(ui), STATE_KEY, state, state_free);
+	{
+		LfUiWindows *windows;
+
+		windows = lf_ui_windows_state_ensure(ui, session);
+		lf_ui_win_set_state(&windows->exterior_automap_state, &windows->exterior_automap_state_free, state, state_free);
+	}
 
 	lf_ui_frame_set_keyboard_enabled(root, TRUE);
 	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_KEY_DOWN, on_key, NULL, NULL);

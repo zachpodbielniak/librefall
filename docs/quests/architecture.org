@@ -43,7 +43,7 @@ Daggerfall's quests ship as compiled pairs in =ARENA2=: =NAME.QBN= (logic) and =
 | =src/quest/lf-quest-machine-private.h=     | run-time records shared by the machine and its handlers                                    |
 | =src/quest/lf-quest-session-world.[ch]=    | =LfQuestWorld= on an =LfSession=                                                           |
 
-None of these headers is in =librefall.h= yet (the umbrella header belongs to the milestone contract); code inside the library and the tests include them with =LIBREFALL_COMPILATION=.  The requested integration (hooks, options, CLI, session wiring, script API, umbrella includes, save section) is listed in [[file:../design/lane-requests/quest.org][the lane request]].
+The headers are in =librefall.h= and the engine runs in the game: the M6 contract applied [[file:../design/lane-requests/quest.org][the lane request]] (hooks, options, CLI, session wiring, script API, save section; see [[file:../design/m6-contract.org][design/m6-contract.org]]).
 
 * Status (M7 core, U7.1-U7.4)
 

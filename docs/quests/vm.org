@@ -95,7 +95,7 @@ Unknown symbols and macros the world does not expand stay as written.  =lf_quest
 
 * Signals
 
-=quest-started= (uid, name), =quest-ended= (uid, name, success), =task-changed= (uid, task, set), =message= (uid, message id, kind), =journal-changed= (uid).  The requested hooks =quest-started=, =quest-ended=, =quest-task-set= and =quest-message= bridge them to the hook bus ([[file:../design/lane-requests/quest.org][lane request]]).
+=quest-started= (uid, name), =quest-ended= (uid, name, success), =task-changed= (uid, task, set), =message= (uid, message id, kind), =journal-changed= (uid).  The session bridges them to the hooks =quest-started=, =quest-ended= and =quest-task-set=; the session world's =show-message=, =show-prompt= and =request= become =quest-message=, =quest-prompt= and =quest-request= ([[file:../hooks/reference.org][hooks/reference.org]]; applied by the M6 contract).
 
 * Persistence
 

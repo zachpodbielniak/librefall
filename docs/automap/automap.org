@@ -75,7 +75,7 @@ The most recent =lf_automap_get_memory_limit()= records are kept (default =LF_AU
 
 =lf_automap_restore_state()= validates everything before it touches the automap (type, version, bit set lengths, finite positions, note ids > 0) and fails with =LF_ERROR_INVALID_DATA= otherwise.  The current space keeps its geometry and recalls its record from the state.  Privateer's Hold after a full reveal is a few hundred bytes.
 
-The save section ("automap") and its registration are integration's (see the lane request).
+The session registers the save section ("automap"); a section that fails to restore is logged and leaves an empty automap (applied by the M6 contract).
 
 * View (=LfAutomapCamera=)
 

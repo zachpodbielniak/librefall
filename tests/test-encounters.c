@@ -15,11 +15,6 @@
 #include "fixtures/lf-test-m3.h"
 #include "fixtures/lf-test-session.h"
 
-#define LIBREFALL_INSIDE
-#include "travel/lf-travel-time.h"
-#include "travel/lf-encounters.h"
-#undef LIBREFALL_INSIDE
-
 #include <math.h>
 #include <string.h>
 

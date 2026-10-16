@@ -157,6 +157,40 @@ struct _LfUiWindows {
 	gpointer          choice_state;
 	GDestroyNotify    choice_state_free;
 
+	/* M8 lanes (applied by the M6 contract): the travel map, the
+	 * automap and the town map keep their view state here */
+	gpointer          travel_state;
+	GDestroyNotify    travel_state_free;
+	gpointer          automap_state;
+	GDestroyNotify    automap_state_free;
+	gpointer          exterior_automap_state;
+	GDestroyNotify    exterior_automap_state_free;
+
+	/* M6 windows (contract U6.0): talk (U6.4); merchant services, trade,
+	 * bank, tavern (U6.5); guild services (U6.2); court (U6.6); quest
+	 * journal, quest offer, message box (U6.7).  Each window file
+	 * defines and owns its record. */
+	gpointer          talk_state;
+	GDestroyNotify    talk_state_free;
+	gpointer          merchant_state;
+	GDestroyNotify    merchant_state_free;
+	gpointer          trade_state;
+	GDestroyNotify    trade_state_free;
+	gpointer          bank_state;
+	GDestroyNotify    bank_state_free;
+	gpointer          tavern_state;
+	GDestroyNotify    tavern_state_free;
+	gpointer          guild_state;
+	GDestroyNotify    guild_state_free;
+	gpointer          court_state;
+	GDestroyNotify    court_state_free;
+	gpointer          journal_state;
+	GDestroyNotify    journal_state_free;
+	gpointer          offer_state;
+	GDestroyNotify    offer_state_free;
+	gpointer          message_state;
+	GDestroyNotify    message_state_free;
+
 	/* connections, undone when the manager goes */
 	gulong            container_id;
 	gulong            died_id;
@@ -176,6 +210,21 @@ lf_ui_win_set_state(
 	GDestroyNotify *notify_slot,
 	gpointer        state,
 	GDestroyNotify  notify
+);
+
+/*
+ * lf_ui_win_make_contract_root:
+ * The M6 contract's window skeleton: an empty dimmed root @name (with
+ * its "<name>Panel") when no frame has the name yet, else
+ * %LF_ERROR_FAILED.  The M6 window units replace the call with their
+ * layouts.
+ */
+G_GNUC_INTERNAL LfUiFrame *
+lf_ui_win_make_contract_root(
+	LfUiManager  *ui,
+	LfSession    *session,
+	const gchar  *name,
+	GError      **error
 );
 
 /* the windows state of a manager; created (and attached) on first use */

@@ -139,15 +139,30 @@ lf_encounters_new(void);
  * lf_encounters_get_for_session:
  * @session: an #LfSession
  *
- * The session's random encounters.  Until #LfSession owns them (lane
- * request docs/design/lane-requests/travel.org) they are created on
- * first use, kept as object data of the session and stepped by a
- * %LF_HOOK_POST_UPDATE handler of their own.
+ * The session's random encounters: the same as
+ * lf_session_get_encounters() (kept for the travel lane's callers).  The
+ * session creates them and steps them every tick.
  *
- * Returns: (transfer none): the encounters
+ * Returns: (transfer none) (nullable): the encounters
  */
 LfEncounters *
 lf_encounters_get_for_session(LfSession *session);
+
+/**
+ * lf_encounters_set_random:
+ * @self: an #LfEncounters
+ * @random: (nullable): the stream spawn rolls and enemy choices draw
+ *   from, %NULL for the session's
+ *
+ * The session gives the encounters a stream of their own (seeded from
+ * the session seed), so wandering monsters never shift the rolls of
+ * combat, loot or AI.
+ */
+void
+lf_encounters_set_random(
+	LfEncounters *self,
+	LfRandom     *random
+);
 
 /**
  * lf_encounters_set_enabled:

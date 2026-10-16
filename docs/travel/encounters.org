@@ -43,7 +43,7 @@ Around the player in twelve directions starting at a random angle: the open grou
 
 * Rest interruptions
 
-A spawn while resting is within the rest's enemy range (25 m), so =LfRest= ends the rest at its next hour with the reason =interrupted= (=tests/test-encounters.c=, =/encounters/session/rest=).  This needs the session to step the encounters after the rest (the interim =POST_UPDATE= handler does; the lane request asks for the explicit tick).
+A spawn while resting is within the rest's enemy range (25 m), so =LfRest= ends the rest at its next hour with the reason =interrupted= (=tests/test-encounters.c=, =/encounters/session/rest=).  The session steps the encounters right after the rest and gives them a random stream of their own seeded from the session seed (=lf_encounters_set_random()=), so wandering monsters never shift combat, loot or AI rolls (applied by the M6 contract).
 
 * The travel ambush (=lf_encounters_roll_travel_interruption()=)
 

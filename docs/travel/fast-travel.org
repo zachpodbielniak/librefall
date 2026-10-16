@@ -13,7 +13,7 @@ Fast travel is two layers, both GPU-free and headless:
 - =src/travel/lf-travel-time.{h,c}=: the arithmetic of Daggerfall Unity's =TravelTimeCalculator=, which reproduces classic Daggerfall's integer maths exactly.  Pure functions over =MAPS.BSA= with =CLIMATE.PAK=: =lf_travel_time_calculate()=, =lf_travel_time_calculate_cost()=, =lf_travel_time_days()=, =lf_travel_plan_compute()= (all three in an =LfTravelPlan=) and =lf_travel_plan_get_point()= (where the traveller is after so many minutes).
 - =src/travel/lf-travel.{h,c}=: =LfTravel=, the session's fast travel.  It plans a trip from the player's map pixel with the travel popup's choices and what the player owns, checks the travel map's rules, asks the =travel-request= hook, takes the gold, moves the world, places the player beside the location, rests the player, passes the time, raises the skills and remembers the discovered locations.
 
-The presentation is the travel map window ([[file:travel-map.org][travel-map.org]]); scripts use =lf.travel= (once registered, see the lane request).
+The presentation is the travel map window ([[file:travel-map.org][travel-map.org]]); scripts use =lf.travel= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
 
 * Travel time (=lf_travel_time_calculate()=)
 
@@ -102,7 +102,7 @@ The location's scene origin is its south-west corner and its blocks run east (+X
 | =sleep=       | string | =inn=, =camp= |
 | =transport=   | string | =ship= (by ship), else =horse=, =cart= or =foot= |
 
-These extend the reference row's planned fields; the lane request asks integration to update [[file:../hooks/reference.org][hooks/reference.org]].
+[[file:../hooks/reference.org][hooks/reference.org]] lists them.
 
 * Ships
 
@@ -110,11 +110,11 @@ These extend the reference row's planned fields; the lane request asks integrati
 
 * Discovered locations
 
-=PlayerGPS.DiscoverLocation=: =lf_travel_discover()= adds a map pixel; =lf_travel_is_discovered()= is true for those, for locations flagged discovered in MAPS.BSA and with =lf_travel_set_reveal_all()= (DFU's =map_reveallocations=, not saved).  Arriving at a location discovers it.  Walking into one should too: the lane request asks the session to discover the location on =location-enter=.
+=PlayerGPS.DiscoverLocation=: =lf_travel_discover()= adds a map pixel; =lf_travel_is_discovered()= is true for those, for locations flagged discovered in MAPS.BSA and with =lf_travel_set_reveal_all()= (DFU's =map_reveallocations=, not saved).  Arriving at a location discovers it.  Walking into one does too: the session discovers the location on =location-enter=.
 
 * Saves
 
-=lf_travel_save_state()= / =lf_travel_restore_state()=: =a{sv}= with ="discovered"= (=au=, sorted map pixel ids), ="owns-ship"=, ="speed-cautious"=, ="sleep-inn"=, ="travel-ship"=.  Restoring validates everything first.  The lane request asks for the save section ="travel"=.
+=lf_travel_save_state()= / =lf_travel_restore_state()=: =a{sv}= with ="discovered"= (=au=, sorted map pixel ids), ="owns-ship"=, ="speed-cautious"=, ="sleep-inn"=, ="travel-ship"=.  Restoring validates everything first.  The session saves it as section ="travel"=.
 
 * Until the contract wires it
 

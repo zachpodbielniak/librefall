@@ -127,6 +127,28 @@ Left for later milestones:
 - the classic skin has no alternate transparent palette index for INFO01I0, MASK05I0, MASK00I0 and ITEM00I0 (drawn opaque); no tooltips on the HUD icons; mod spell icon packs;
 - =lf_effect_manager_clear()= (new game, load) emits no =bundle-removed=, so the HUD icons catch up at the next UI update; equip payloads run for the player only.
 
+* Milestone 6: towns, NPCs, talk, factions, guilds, commerce, crime and live quests
+
+In progress.  The contract (U6.0, [[file:design/m6-contract.org][design/m6-contract.org]]) merged the four lanes and wired them into the game, and declared every M6 interface; the units fill them in.
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U6.0 | Contract: the quest, travel, automap and addon lanes merged and reachable in the game (session ownership, ticks, saves, hooks, configuration, CLI =--quest-source=, =--dfu-path=, =--start-quest=, =--import-classic=, =--list-classic-saves=, window kinds and actions, weather view, addon host, =lf.quest=, =lf.travel=, =lf.weather=, =lf.automap=, =lf-dump quest=, every test-arena2 binary); 13 M6 hooks and 6 quest hooks, the M6 enums, configuration keys and the =quest-journal= binding; headers and stubs for society, people, talk, economy, crime, quest lists and the town windows; =LfNpc=, the NPC list and click dispatch, macro contexts, building keys real | done |
+| U6.2 | Factions and reputation, guilds, temples and orders, their services, the building directory | planned |
+| U6.3 | Static NPCs, townsfolk on the city navigation grid, guards | planned |
+| U6.4 | The talk manager and window, macros everywhere, rumours | planned |
+| U6.5 | Shops, repairs, identification, banks, taverns, training | planned |
+| U6.6 | Crime, guards' response, the court, prison, banishment, locked buildings | planned |
+| U6.7 | Live quests in towns: places, persons, offers, the journal, letters and popups | planned |
+
+Lanes merged by the contract (their plan milestones):
+- M7 quest engine core (U7.1 .. U7.4): the IR, the QBN/QRC and Daggerfall Unity front ends, the machine, the session world, the library ([[file:quests/00_index.org][quests/]]); a new game starts =_TUTOR__= and =_BRISIEN=; =tests/play/m7-quests.lua=.
+- M8 travel (U8.1 travel map and fast travel, U8.2 random encounters, U8.4 weather; [[file:travel/00_index.org][travel/]], [[file:world/weather.org][world/weather.org]]); =tests/play/m8-travel.lua=.  Left: the sky and fog from the weather.
+- M8 automap (U8.3; [[file:automap/00_index.org][automap/]]); =tests/play/m8-automap.lua=, =tests/window/m6-lanes.lua=.  Left: the town map's names (U6.2), mouse zoom and drag (M10).
+- M10 UI addons, =lf.ui= addon functions, the UI event catalogue (U10.1 .. U10.3; [[file:ui/addons.org][ui/addons.org]], [[file:ui/events.org][ui/events.org]]).
+- M11 classic save import (U11.1; [[file:save/classic.org][save/classic.org]]): =--import-classic N=.
+- U8.5 (books), M10 U10.4 / U10.5 (upstream widgets, modern skin), M11 U11.2 / U11.3 remain.
+
 * Upstream libregnum/graylib work
 
 1. Dropped: graylib indexed images and textured custom meshes turned out unnecessary (palette expansion happens in =LfIndexedImage=; =LrgStaticBatch= already takes texcoords).

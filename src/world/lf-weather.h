@@ -214,15 +214,30 @@ lf_weather_new(
  * lf_weather_get_for_session:
  * @session: an #LfSession
  *
- * The session's weather.  Until #LfSession owns one (lane request
- * docs/design/lane-requests/travel.org) it is created on first use with
- * the session's tables and hooks, kept as object data of the session,
- * and stepped by a %LF_HOOK_POST_UPDATE handler of its own.
+ * The session's weather: the same as lf_session_get_weather() (kept for
+ * the travel lane's callers).  The session creates it with its tables
+ * and hooks and updates it every tick (unless `world.weather` is off).
  *
- * Returns: (transfer none): the weather
+ * Returns: (transfer none) (nullable): the weather
  */
 LfWeather *
 lf_weather_get_for_session(LfSession *session);
+
+/**
+ * lf_weather_set_random:
+ * @self: an #LfWeather
+ * @random: (nullable): the stream lf_weather_update() rolls from, %NULL
+ *   for the session's
+ *
+ * The session gives the weather a stream of its own (seeded from the
+ * session seed), as Daggerfall Unity rolls weather apart from its game
+ * random, so the weather's rolls never shift combat, loot or AI rolls.
+ */
+void
+lf_weather_set_random(
+	LfWeather *self,
+	LfRandom  *random
+);
 
 /**
  * lf_weather_climate_from_world:

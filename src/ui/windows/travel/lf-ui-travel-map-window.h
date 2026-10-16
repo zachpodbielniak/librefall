@@ -68,8 +68,9 @@ G_BEGIN_DECLS
  * transport and sleep, E closes the popup.
  *
  * Every rule is #LfTravelMap's and #LfTravel's (the session's,
- * lf_travel_get_for_session()).  Until the window is a #LfUiWindowKind
- * (lane request) it is opened with lf_ui_travel_map_window_open().
+ * lf_session_get_travel()).  The window is the #LfUiWindowKind
+ * %LF_UI_WINDOW_KIND_TRAVEL_MAP: lf_ui_windows_install() creates it and
+ * the `travel-map` action toggles it.
  *
  * Returns: (transfer none) (nullable): the root frame, or %NULL with
  *   %LF_ERROR_FAILED when it exists

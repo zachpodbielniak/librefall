@@ -152,6 +152,58 @@ typedef struct _LfMagic LfMagic;
 typedef struct _LfSpellCast LfSpellCast;
 typedef struct _LfMissile LfMissile;
 
+/*
+ * M8 lanes (travel, automap) and the M7 quest lane, applied by the M6
+ * contract (docs/design/m6-contract.org).
+ */
+typedef struct _LfTravel LfTravel;
+typedef struct _LfEncounters LfEncounters;
+typedef struct _LfWeather LfWeather;
+typedef struct _LfAutomap LfAutomap;
+typedef struct _LfQuestMachine LfQuestMachine;
+typedef struct _LfQuestLibrary LfQuestLibrary;
+typedef struct _LfQuestSessionWorld LfQuestSessionWorld;
+typedef struct _LfWeatherView LfWeatherView;
+typedef struct _LfModHost LfModHost;
+typedef struct _LfUiAddonHost LfUiAddonHost;
+typedef struct _LfUiEventBridge LfUiEventBridge;
+
+/*
+ * M6 (towns; docs/design/m6-contract.org).
+ */
+
+/* society/ */
+typedef struct _LfFactionTable LfFactionTable;
+typedef struct _LfGuild LfGuild;
+typedef struct _LfGuildManager LfGuildManager;
+
+/* world/ */
+typedef struct _LfBuildingDirectory LfBuildingDirectory;
+
+/* entity/ */
+typedef struct _LfNpc LfNpc;
+typedef struct _LfMobileNpc LfMobileNpc;
+typedef struct _LfCityNavigation LfCityNavigation;
+typedef struct _LfNpcManager LfNpcManager;
+
+/* talk/ */
+typedef struct _LfMacroContext LfMacroContext;
+typedef struct _LfMacroTable LfMacroTable;
+typedef struct _LfMacros LfMacros;
+typedef struct _LfRumorMill LfRumorMill;
+typedef struct _LfTalkManager LfTalkManager;
+
+/* economy/ */
+typedef struct _LfShop LfShop;
+typedef struct _LfBank LfBank;
+typedef struct _LfEconomy LfEconomy;
+
+/* crime/ */
+typedef struct _LfCrimeSystem LfCrimeSystem;
+
+/* quest/ (M6) */
+typedef struct _LfQuestLists LfQuestLists;
+
 G_END_DECLS
 
 #endif /* LF_TYPES_H */

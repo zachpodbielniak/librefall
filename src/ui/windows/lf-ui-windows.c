@@ -98,6 +98,20 @@ lf_ui_windows_state_unref(gpointer data)
 	lf_ui_win_set_state(&w->use_item_state, &w->use_item_state_free, NULL, NULL);
 	lf_ui_win_set_state(&w->effects_state, &w->effects_state_free, NULL, NULL);
 	lf_ui_win_set_state(&w->choice_state, &w->choice_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->travel_state, &w->travel_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->automap_state, &w->automap_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->exterior_automap_state, &w->exterior_automap_state_free,
+	                    NULL, NULL);
+	lf_ui_win_set_state(&w->talk_state, &w->talk_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->merchant_state, &w->merchant_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->trade_state, &w->trade_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->bank_state, &w->bank_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->tavern_state, &w->tavern_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->guild_state, &w->guild_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->court_state, &w->court_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->journal_state, &w->journal_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->offer_state, &w->offer_state_free, NULL, NULL);
+	lf_ui_win_set_state(&w->message_state, &w->message_state_free, NULL, NULL);
 	g_free(w);
 }
 
@@ -710,9 +724,55 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_USE_MAGIC_ITEM_WINDOW_NAME;
 	case LF_UI_WINDOW_KIND_EFFECT_CHOICE:
 		return LF_UI_EFFECT_CHOICE_WINDOW_NAME;
+	/* lanes applied by the M6 contract */
+	case LF_UI_WINDOW_KIND_TRAVEL_MAP:
+		return LF_UI_TRAVEL_MAP_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_AUTOMAP:
+		return LF_UI_AUTOMAP_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_EXTERIOR_AUTOMAP:
+		return LF_UI_EXTERIOR_AUTOMAP_WINDOW_NAME;
+	/* M6 */
+	case LF_UI_WINDOW_KIND_TALK:
+		return LF_UI_TALK_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_MERCHANT_SERVICES:
+		return LF_UI_MERCHANT_SERVICES_NAME;
+	case LF_UI_WINDOW_KIND_TRADE:
+		return LF_UI_TRADE_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_GUILD_SERVICES:
+		return LF_UI_GUILD_SERVICES_NAME;
+	case LF_UI_WINDOW_KIND_BANK:
+		return LF_UI_BANK_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_TAVERN:
+		return LF_UI_TAVERN_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_COURT:
+		return LF_UI_COURT_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_QUEST_JOURNAL:
+		return LF_UI_QUEST_JOURNAL_NAME;
+	case LF_UI_WINDOW_KIND_QUEST_OFFER:
+		return LF_UI_QUEST_OFFER_NAME;
+	case LF_UI_WINDOW_KIND_MESSAGE_BOX:
+		return LF_UI_MESSAGE_BOX_NAME;
 	default:
 		return NULL;
 	}
+}
+
+/* the M6 contract's empty window roots (lf-ui-windows-private.h) */
+LfUiFrame *
+lf_ui_win_make_contract_root(
+	LfUiManager  *ui,
+	LfSession    *session,
+	const gchar  *name,
+	GError      **error
+){
+	LfUiWindows *w;
+
+	if (lf_ui_manager_get_frame(ui, name) != NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s exists already", name);
+		return NULL;
+	}
+	w = lf_ui_windows_state_ensure(ui, session);
+	return lf_ui_win_make_root(w, name, 0.5f, NULL, error);
 }
 
 /* --- the window stack --- */
@@ -765,11 +825,37 @@ kind_is_open(
 	return root != NULL && lf_ui_frame_is_shown(root);
 }
 
-/* forgets windows whose roots were hidden or destroyed behind our back */
+/*
+ * self_managed:
+ * The lanes' map windows open and close themselves (their own checks,
+ * key handling, WINDOW_OPENED / WINDOW_CLOSED): the stack only follows
+ * them, adopting one that showed without lf_ui_windows_open().
+ */
+static gboolean
+self_managed(LfUiWindowKind kind)
+{
+	return kind == LF_UI_WINDOW_KIND_TRAVEL_MAP || kind == LF_UI_WINDOW_KIND_AUTOMAP ||
+	       kind == LF_UI_WINDOW_KIND_EXTERIOR_AUTOMAP;
+}
+
+/* forgets windows whose roots were hidden or destroyed behind our back,
+ * and adopts a self-managed window that showed itself */
 static void
 stack_prune(LfUiWindows *w)
 {
+	static const LfUiWindowKind adopted[] = {
+		LF_UI_WINDOW_KIND_TRAVEL_MAP, LF_UI_WINDOW_KIND_AUTOMAP,
+		LF_UI_WINDOW_KIND_EXTERIOR_AUTOMAP
+	};
 	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(adopted); i++) {
+		LfUiFrame *root;
+
+		root = kind_root(w, adopted[i]);
+		if (root != NULL && lf_ui_frame_is_shown(root) && stack_find(w, adopted[i]) < 0)
+			g_array_append_val(w->stack, adopted[i]);
+	}
 
 	i = 0;
 	while (i < w->stack->len) {
@@ -840,6 +926,25 @@ open_kind(
 		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_LOAD);
 	if (kind == LF_UI_WINDOW_KIND_LOAD && kind_is_open(w, LF_UI_WINDOW_KIND_SAVE))
 		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_SAVE);
+
+	/* the lanes' windows run their own open path (checks, focus, events) */
+	if (self_managed(kind)) {
+		g_autoptr(GError) error = NULL;
+		gboolean opened;
+
+		if (kind == LF_UI_WINDOW_KIND_TRAVEL_MAP)
+			opened = lf_ui_travel_map_window_open(w->ui, &error);
+		else if (kind == LF_UI_WINDOW_KIND_AUTOMAP)
+			opened = lf_ui_automap_window_open(w->ui);
+		else
+			opened = lf_ui_exterior_automap_window_open(w->ui);
+		if (!opened)
+			return FALSE;
+		if (stack_find(w, kind) < 0)
+			g_array_append_val(w->stack, kind);
+		lf_ui_frame_set_level(root, ++w->next_level);
+		return TRUE;
+	}
 
 	if (stack_find(w, kind) >= 0)
 		g_array_remove_index(w->stack, (guint)stack_find(w, kind));
@@ -931,6 +1036,157 @@ on_inventory_changed(
 }
 
 /*
+ * on_npc_activated:
+ * M6 routing: a person's default service opens its window (the talk
+ * window, the shopkeeper's, guild's, bank's or tavern's), closing what
+ * else is open first.  A refusal (the person will not talk) goes to the
+ * HUD as the window's error.
+ */
+static void
+on_npc_activated(
+	LfNpcManager *npcs,
+	LfNpc        *npc,
+	LfNpcService  service,
+	gpointer      user_data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfSession) session = NULL;
+	LfUiManager *ui;
+	LfUiWindows *w;
+	gboolean opened;
+
+	(void)npcs;
+	ui = LF_UI_MANAGER(user_data);
+	w = lf_ui_windows_state_peek(ui);
+	if (w == NULL || service == LF_NPC_SERVICE_NONE)
+		return;
+	while (w->stack->len > 0) {
+		LfUiWindowKind top;
+
+		top = g_array_index(w->stack, LfUiWindowKind, w->stack->len - 1);
+		if (!lf_ui_windows_close(ui, top))
+			g_array_remove_index(w->stack, w->stack->len - 1);
+	}
+	switch (service) {
+	case LF_NPC_SERVICE_MERCHANT:
+		opened = lf_ui_merchant_services_open(ui, npc, &error);
+		break;
+	case LF_NPC_SERVICE_GUILD:
+		opened = lf_ui_guild_window_open(ui, npc, &error);
+		break;
+	case LF_NPC_SERVICE_BANK:
+		opened = lf_ui_bank_window_open(ui, -1, &error);
+		break;
+	case LF_NPC_SERVICE_TAVERN:
+		opened = lf_ui_tavern_window_open(ui, npc, &error);
+		break;
+	case LF_NPC_SERVICE_TALK:
+	default:
+		opened = lf_ui_talk_window_open(ui, npc, &error);
+		break;
+	}
+	session = lf_ui_windows_get_session(w);
+	if (!opened && error != NULL && session != NULL &&
+	    !g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED))
+		lf_session_post_message(session, error->message);
+}
+
+/* M6 routing: the crime system's court opens the court window */
+static void
+on_court(
+	LfCrimeSystem *crime,
+	LfCrime        charge,
+	gpointer       user_data
+){
+	g_autoptr(GError) error = NULL;
+
+	(void)crime;
+	if (!lf_ui_court_window_open(LF_UI_MANAGER(user_data), charge, &error))
+		g_debug("windows: court: %s", error->message);
+}
+
+/* a prompt's answer from the message box (-1: dismissed, unanswered) */
+typedef struct {
+	GWeakRef machine;
+	guint    prompt;
+} PromptAnswer;
+
+static void
+prompt_answer_free(gpointer data)
+{
+	PromptAnswer *answer;
+
+	answer = (PromptAnswer *)data;
+	g_weak_ref_clear(&answer->machine);
+	g_free(answer);
+}
+
+static void
+on_prompt_answered(
+	gint     button,
+	gpointer user_data
+){
+	g_autoptr(LfQuestMachine) machine = NULL;
+	PromptAnswer *answer;
+
+	answer = (PromptAnswer *)user_data;
+	machine = (LfQuestMachine *)g_weak_ref_get(&answer->machine);
+	if (machine != NULL && button >= 0)
+		lf_quest_machine_answer_prompt(machine, answer->prompt, button);
+}
+
+/*
+ * on_quest_message:
+ * M6 routing (U6.7 implements the box): quest popups and the "quest
+ * complete" box show in the message box; notes, rumours and HUD lines
+ * are the journal's, the talk system's and the HUD's.
+ */
+static void
+on_quest_message(
+	LfQuestSessionWorld *world,
+	guint64              uid,
+	LfQuestMessageKind   kind,
+	guint                message,
+	gchar              **lines,
+	gpointer             user_data
+){
+	(void)world;
+	(void)uid;
+	(void)message;
+	if (lines == NULL ||
+	    (kind != LF_QUEST_MESSAGE_POPUP && kind != LF_QUEST_MESSAGE_QUEST_COMPLETE))
+		return;
+	lf_ui_message_box_show(LF_UI_MANAGER(user_data), (const gchar *const *)lines, NULL, NULL,
+	                       NULL, NULL);
+}
+
+/* a quest's question: a yes / no message box answering the machine */
+static void
+on_quest_prompt(
+	LfQuestSessionWorld *world,
+	guint64              uid,
+	guint                prompt,
+	guint                message,
+	gchar              **lines,
+	gpointer             user_data
+){
+	static const gchar *const buttons[] = { "Yes", "No", NULL };
+	LfSession *session;
+	PromptAnswer *answer;
+
+	(void)uid;
+	(void)message;
+	session = lf_quest_session_world_get_session(world);
+	if (session == NULL || lines == NULL)
+		return;
+	answer = g_new0(PromptAnswer, 1);
+	g_weak_ref_init(&answer->machine, lf_session_get_quest_machine(session));
+	answer->prompt = prompt;
+	lf_ui_message_box_show(LF_UI_MANAGER(user_data), (const gchar *const *)lines, buttons,
+	                       on_prompt_answered, answer, prompt_answer_free);
+}
+
+/*
  * lf_ui_windows_install:
  * A failure half way destroys the windows built so far, so a retry can
  * succeed.
@@ -950,7 +1206,15 @@ lf_ui_windows_install(
 		LF_UI_SPELLBOOK_WINDOW_NAME, LF_UI_SPELLMAKER_WINDOW_NAME,
 		LF_UI_POTION_MAKER_WINDOW_NAME, LF_UI_ITEM_MAKER_WINDOW_NAME,
 		LF_UI_USE_MAGIC_ITEM_WINDOW_NAME, LF_UI_ACTIVE_EFFECTS_NAME,
-		LF_UI_EFFECT_CHOICE_WINDOW_NAME
+		LF_UI_EFFECT_CHOICE_WINDOW_NAME,
+		/* lanes applied by the M6 contract */
+		LF_UI_TRAVEL_MAP_WINDOW_NAME, LF_UI_AUTOMAP_WINDOW_NAME,
+		LF_UI_EXTERIOR_AUTOMAP_WINDOW_NAME,
+		/* M6 */
+		LF_UI_TALK_WINDOW_NAME, LF_UI_MERCHANT_SERVICES_NAME, LF_UI_TRADE_WINDOW_NAME,
+		LF_UI_GUILD_SERVICES_NAME, LF_UI_BANK_WINDOW_NAME, LF_UI_TAVERN_WINDOW_NAME,
+		LF_UI_COURT_WINDOW_NAME, LF_UI_QUEST_JOURNAL_NAME, LF_UI_QUEST_OFFER_NAME,
+		LF_UI_MESSAGE_BOX_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -991,7 +1255,22 @@ lf_ui_windows_install(
 	    lf_ui_item_maker_window_create(ui, session, &local) == NULL ||
 	    lf_ui_use_magic_item_window_create(ui, session, &local) == NULL ||
 	    lf_ui_active_effects_create(ui, session, &local) == NULL ||
-	    lf_ui_effect_choice_window_create(ui, session, &local) == NULL) {
+	    lf_ui_effect_choice_window_create(ui, session, &local) == NULL ||
+	    /* lanes applied by the M6 contract */
+	    lf_ui_travel_map_window_create(ui, session, &local) == NULL ||
+	    lf_ui_automap_window_create(ui, session, lf_session_get_automap(session), &local) == NULL ||
+	    lf_ui_exterior_automap_window_create(ui, session, &local) == NULL ||
+	    /* M6 */
+	    lf_ui_talk_window_create(ui, session, &local) == NULL ||
+	    lf_ui_merchant_services_create(ui, session, &local) == NULL ||
+	    lf_ui_trade_window_create(ui, session, &local) == NULL ||
+	    lf_ui_guild_window_create(ui, session, &local) == NULL ||
+	    lf_ui_bank_window_create(ui, session, &local) == NULL ||
+	    lf_ui_tavern_window_create(ui, session, &local) == NULL ||
+	    lf_ui_court_window_create(ui, session, &local) == NULL ||
+	    lf_ui_quest_journal_window_create(ui, session, &local) == NULL ||
+	    lf_ui_quest_offer_window_create(ui, session, &local) == NULL ||
+	    lf_ui_message_box_create(ui, session, &local) == NULL) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1008,6 +1287,23 @@ lf_ui_windows_install(
 		G_CALLBACK(on_container_opened), ui, 0);
 	w->died_id = g_signal_connect_object(session, "player-died",
 		G_CALLBACK(on_player_died), ui, 0);
+	/* M6: people, the court, quest messages and prompts; the town map's
+	 * name plates come from the building directory */
+	if (lf_session_get_npcs(session) != NULL)
+		g_signal_connect_object(lf_session_get_npcs(session), "npc-activated",
+		                        G_CALLBACK(on_npc_activated), ui, (GConnectFlags)0);
+	if (lf_session_get_crime(session) != NULL)
+		g_signal_connect_object(lf_session_get_crime(session), "court",
+		                        G_CALLBACK(on_court), ui, (GConnectFlags)0);
+	if (lf_session_get_quest_world(session) != NULL) {
+		g_signal_connect_object(lf_session_get_quest_world(session), "show-message",
+		                        G_CALLBACK(on_quest_message), ui, (GConnectFlags)0);
+		g_signal_connect_object(lf_session_get_quest_world(session), "show-prompt",
+		                        G_CALLBACK(on_quest_prompt), ui, (GConnectFlags)0);
+	}
+	if (lf_session_get_buildings(session) != NULL)
+		lf_ui_exterior_automap_window_set_name_provider(ui,
+			LF_AUTOMAP_NAME_PROVIDER(lf_session_get_buildings(session)));
 	hooks = lf_session_get_hooks(session);
 	if (hooks != NULL) {
 		g_weak_ref_set(&w->hooks, hooks);
@@ -1106,6 +1402,19 @@ lf_ui_windows_close(
 	w = lf_ui_windows_state_peek(ui);
 	if (w == NULL || !kind_is_open(w, kind))
 		return FALSE;
+	/* the lanes' windows close themselves (WINDOW_CLOSED included) */
+	if (self_managed(kind)) {
+		g_array_remove_index(w->stack, (guint)stack_find(w, kind));
+		if (kind == LF_UI_WINDOW_KIND_TRAVEL_MAP)
+			lf_ui_travel_map_window_close(ui);
+		else if (kind == LF_UI_WINDOW_KIND_AUTOMAP)
+			lf_ui_automap_window_close(ui);
+		else
+			lf_ui_exterior_automap_window_close(ui);
+		if (w->stack->len == 0)
+			w->next_level = WINDOWS_BASE_LEVEL;
+		return TRUE;
+	}
 	index = stack_find(w, kind);
 	g_array_remove_index(w->stack, (guint)index);
 	root = kind_root(w, kind);
@@ -1262,6 +1571,55 @@ lf_ui_windows_handle_action(
 				g_array_remove_index(w->stack, w->stack->len - 1);
 		}
 		return lf_ui_windows_open(ui, kind);
+	}
+
+	/* lanes: the travel map (V) and the automaps (M) toggle, closing the
+	 * other windows first; their refusals go to the HUD themselves */
+	if (strcmp(action, "travel-map") == 0 || strcmp(action, "automap") == 0) {
+		gboolean travel;
+
+		travel = strcmp(action, "travel-map") == 0;
+		if (travel && kind_is_open(w, LF_UI_WINDOW_KIND_TRAVEL_MAP))
+			return lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_TRAVEL_MAP);
+		if (!travel && (kind_is_open(w, LF_UI_WINDOW_KIND_AUTOMAP) ||
+		                kind_is_open(w, LF_UI_WINDOW_KIND_EXTERIOR_AUTOMAP))) {
+			lf_ui_automap_toggle(ui);
+			stack_prune(w);
+			return TRUE;
+		}
+		while (w->stack->len > 0) {
+			LfUiWindowKind top;
+
+			top = g_array_index(w->stack, LfUiWindowKind, w->stack->len - 1);
+			if (!lf_ui_windows_close(ui, top))
+				g_array_remove_index(w->stack, w->stack->len - 1);
+		}
+		if (travel) {
+			g_autoptr(GError) error = NULL;
+
+			if (!lf_ui_travel_map_window_toggle(ui, &error))
+				return FALSE;
+		} else if (!lf_ui_automap_toggle(ui)) {
+			return FALSE;
+		}
+		stack_prune(w);
+		return TRUE;
+	}
+
+	/* M6: the quest journal (L) toggles like the inventory */
+	if (strcmp(action, "quest-journal") == 0) {
+		g_autoptr(GError) error = NULL;
+
+		if (kind_is_open(w, LF_UI_WINDOW_KIND_QUEST_JOURNAL))
+			return lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_QUEST_JOURNAL);
+		while (w->stack->len > 0) {
+			LfUiWindowKind top;
+
+			top = g_array_index(w->stack, LfUiWindowKind, w->stack->len - 1);
+			if (!lf_ui_windows_close(ui, top))
+				g_array_remove_index(w->stack, w->stack->len - 1);
+		}
+		return lf_ui_quest_journal_window_open(ui, &error);
 	}
 
 	if (strcmp(action, "inventory") == 0) {

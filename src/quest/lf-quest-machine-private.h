@@ -6,14 +6,14 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Not installed and not scanned.  Tests may include it (with
- * LIBREFALL_COMPILATION) to inspect run-time state.
+ * Not installed and not scanned.  Tests may include it (after
+ * librefall.h) to inspect run-time state.
  */
 
 #ifndef LF_QUEST_MACHINE_PRIVATE_H
 #define LF_QUEST_MACHINE_PRIVATE_H
 
-#include "quest/lf-quest-machine.h"
+#include "librefall.h"
 
 G_BEGIN_DECLS
 

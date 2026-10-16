@@ -201,6 +201,36 @@ The spellbook (=SpellbookWindow=), the spellmaker (=SpellmakerWindow=), the poti
 | =lf_ui_windows_open()= with =spellmaker=, =potion-maker=, =item-maker= | the crafting stations; only with =debug.spellmaker-anywhere= until M6 |
 | =lf_ui_spellbook_window_set_buy_mode()= then =lf_ui_windows_open(spellbook)= | the spellbook as a guild's spell seller (M6) |
 
+* Lanes: maps (applied by the M6 contract)
+
+The travel map (=TravelMapWindow=, [[file:../travel/travel-map.org][travel/travel-map.org]]), the automap (=AutomapWindow=) and the town map (=ExteriorAutomapWindow=, [[file:../automap/windows.org][automap/windows.org]]) are installed with the others and are window kinds (=travel-map=, =automap=, =exterior-automap=).  They open and close themselves (their own checks, keys and =WINDOW_OPENED= / =WINDOW_CLOSED=); the stack follows them, adopting one that showed itself, so =lf_ui_windows_any_open()= holds the game while a map is open and Escape closes the topmost.
+
+| Action | Window |
+|--------+--------|
+| =travel-map= (V) | toggles the travel map, closing every other window first; a refusal (indoors, enemies near) goes to the HUD |
+| =automap= (M) | toggles the town map outside, the automap inside (=lf_ui_automap_toggle()=), closing every other window first |
+
+While a map has the keyboard focus the game forwards Up, Down, Left, Right, PageUp, PageDown, Home and Tab to it (=lf_game_route_ui_input()=).  The town map's name plates come from the session's building directory (=lf_ui_exterior_automap_window_set_name_provider()=).
+
+* Town windows (M6)
+
+Installed with the others as empty roots by the M6 contract; each unit fills its layout ([[file:../design/m6-contract.org][design/m6-contract.org]]).
+
+| Kind (nick) | Root | Opened by | Unit |
+|-------------+------+-----------+------|
+| =talk= | =TalkWindow= | a person's =talk= service, =lf_ui_talk_window_open()= | U6.4 |
+| =merchant-services= | =MerchantServicesWindow= | a shopkeeper's =merchant= service | U6.5 |
+| =trade= | =TradeWindow= | the services popup, =lf_ui_trade_window_open()= | U6.5 |
+| =guild-services= | =GuildServicesWindow= | a guild member's =guild= service | U6.2 |
+| =bank= | =BankWindow= | a banker's =bank= service | U6.5 |
+| =tavern= | =TavernWindow= | an innkeeper's =tavern= service | U6.5 |
+| =court= | =CourtWindow= | =LfCrimeSystem::court= after an arrest | U6.6 |
+| =quest-journal= | =QuestJournalWindow= | =quest-journal= (L) toggles it | U6.7 |
+| =quest-offer= | =QuestOfferWindow= | asking a questor for work | U6.7 |
+| =message-box= | =MessageBoxWindow= | quest popups and prompts (=LfQuestSessionWorld::show-message= / =show-prompt=), =lf_ui_message_box_show()= | U6.7 |
+
+Clicking a person (=lf_npc_manager_click()=) emits =npc-clicked=; when no handler consumes it, =LfNpcManager::npc-activated= carries the person's =LfNpcService= and the windows close what is open and open the service's window.
+
 * UI events
 
 =WINDOW_OPENED=, =WINDOW_CLOSED=, =LOOT_OPENED=, =INVENTORY_CHANGED=, =PLAYER_DEAD=; fields in [[file:events.org][events.org]].
@@ -209,7 +239,7 @@ The spellbook (=SpellbookWindow=), the spellmaker (=SpellmakerWindow=), the poti
 
 - The paper doll's geographic backgrounds (a DFU option) are not ported; armour values on the doll are not drawn.
 - Magic items, usable items and spellbooks: M5 ([[file:magic-windows.org][magic-windows.org]]); item animations (=TEXTURE.434=) are not drawn yet.
-- Wagon, shops, theft, house containers: M6.
+- Wagon, house containers: later; shops, theft and the town windows: M6 (above).
 - The options window is M4's ([[*Options (=OptionsWindow=, M4)][Options]]); addon templates for the windows and a modern-skin options window: M10.
 - =LfGame= forwards only Escape to the focused frame (=route_ui_input()=); typing a save name in the game window needs the other keys forwarded too (integration).
 

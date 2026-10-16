@@ -17,7 +17,7 @@
  * LrgCollisionMesh with the segment index as the triangle tag.
  */
 
-#include "automap/lf-automap-private.h"
+#include "librefall.h"
 
 #include <libregnum.h>
 #include <math.h>

@@ -20,7 +20,7 @@
  * ZPos / 64 down from the block's top edge.
  */
 
-#include "automap/lf-automap-private.h"
+#include "librefall.h"
 
 #include <math.h>
 #include <string.h>

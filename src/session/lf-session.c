@@ -37,6 +37,13 @@
 /* M4: the save section of LfProgression's state */
 #define LF_SESSION_PROGRESSION_SECTION "progression"
 
+/* seed mixes of the weather's and the encounters' own random streams */
+#define LF_SESSION_WEATHER_STREAM   (G_GUINT64_CONSTANT(0x5745415448455221))
+#define LF_SESSION_ENCOUNTER_STREAM (G_GUINT64_CONSTANT(0x454e434f554e5452))
+
+/* the hook owner of the session's own handlers */
+#define LF_SESSION_HOOK_OWNER "session"
+
 /* Daggerfall Unity's StreamingWorld start-up passes (main.c --overworld) */
 #define LF_SESSION_COAST_PASSES     (2)
 #define LF_SESSION_SMOOTH_THRESHOLD (20)
@@ -87,6 +94,29 @@ struct _LfSession {
 	LfMagic             *magic;       /* owned */
 	LfSpellCast         *spell_cast;  /* owned */
 	guint                magic_hooks[2]; /* new-game, load: round clock reset */
+
+	/* lanes applied by the M6 contract: travel, encounters, weather
+	 * (M8), automap (M8), quests (M7) */
+	LfTravel            *travel;      /* owned */
+	LfEncounters        *encounters;  /* owned */
+	LfWeather           *weather;     /* owned */
+	LfAutomap           *automap;     /* owned */
+	LfQuestLibrary      *quest_library; /* owned, nullable (no quest data) */
+	LfQuestSessionWorld *quest_world; /* owned */
+	LfQuestMachine      *quest_machine; /* owned */
+
+	/* M6: towns (GPU-free) */
+	LfFactionTable      *factions;    /* owned */
+	LfGuildManager      *guilds;      /* owned */
+	LfBuildingDirectory *buildings;   /* owned */
+	LfNpcManager        *npcs;        /* owned */
+	LfMacros            *macros;      /* owned */
+	LfTalkManager       *talk;        /* owned */
+	LfEconomy           *economy;     /* owned */
+	LfCrimeSystem       *crime;       /* owned */
+	LfQuestLists        *quest_lists; /* owned, nullable (no quest data) */
+	GArray              *m6_hooks;    /* guint handler ids on self->hooks */
+	GPtrArray           *sections;    /* gchar * save sections registered */
 	GRand          *rand;        /* owned */
 	GPtrArray      *quests;      /* owned gchar *, NULL-terminated */
 	gchar          *player_name;
@@ -137,6 +167,45 @@ lf_session_dispose(GObject *object)
 	}
 	if (self->save != NULL)
 		lf_save_game_unregister_section(self->save, LF_SESSION_PROGRESSION_SECTION);
+	/* M6 contract: the lanes' and M6 hooks, save sections and objects */
+	if (self->m6_hooks != NULL) {
+		guint i;
+
+		for (i = 0; i < self->m6_hooks->len; i++)
+			if (self->hooks != NULL)
+				lf_hook_bus_disconnect(self->hooks, g_array_index(self->m6_hooks, guint, i));
+		g_clear_pointer(&self->m6_hooks, g_array_unref);
+	}
+	if (self->sections != NULL) {
+		guint i;
+
+		for (i = 0; i < self->sections->len; i++)
+			if (self->save != NULL)
+				lf_save_game_unregister_section(self->save,
+				                                (const gchar *)g_ptr_array_index(self->sections, i));
+		g_clear_pointer(&self->sections, g_ptr_array_unref);
+	}
+	if (self->npcs != NULL)
+		lf_npc_manager_attach(self->npcs, NULL);
+	if (self->quest_world != NULL)
+		lf_quest_session_world_attach(self->quest_world, NULL);
+	g_clear_object(&self->quest_lists);
+	g_clear_object(&self->crime);
+	g_clear_object(&self->economy);
+	g_clear_object(&self->talk);
+	g_clear_object(&self->macros);
+	g_clear_object(&self->npcs);
+	g_clear_object(&self->buildings);
+	g_clear_object(&self->guilds);
+	g_clear_object(&self->factions);
+	g_clear_object(&self->quest_machine);
+	g_clear_object(&self->quest_world);
+	g_clear_object(&self->quest_library);
+	/* the automap's world connection goes with either object */
+	g_clear_object(&self->automap);
+	g_clear_object(&self->weather);
+	g_clear_object(&self->encounters);
+	g_clear_object(&self->travel);
 	g_clear_object(&self->spell_cast);
 	g_clear_object(&self->magic);
 	g_clear_object(&self->lighting);
@@ -656,6 +725,551 @@ create_m5(LfSession *self)
 	                                                on_magic_clock_reset, self, NULL, -100);
 }
 
+/* ------------------------------------------------------------------ */
+/* Lanes and M6 (wired by the M6 contract, U6.0)                        */
+
+/*
+ * SESSION_SECTION:
+ * The save section adapters of one subsystem: save is its
+ * <prefix>_save_state(), load its <prefix>_restore_state().  A section
+ * that fails to restore is logged and skipped (the subsystem keeps a
+ * fresh state) rather than failing the whole load, as the lanes asked
+ * for the automap and the quests; an absent section (an older save)
+ * leaves the subsystem as it is.
+ */
+#define SESSION_SECTION(name, Type, prefix) \
+static GVariant * \
+save_##name( \
+	gpointer   user_data, \
+	GError   **error \
+){ \
+	(void)error; \
+	return prefix##_save_state((Type *)user_data); \
+} \
+\
+static gboolean \
+load_##name( \
+	GVariant  *state, \
+	gpointer   user_data, \
+	GError   **error \
+){ \
+	g_autoptr(GError) local = NULL; \
+\
+	(void)error; \
+	if (!prefix##_restore_state((Type *)user_data, state, &local)) \
+		g_message("session: save section \"%s\" skipped: %s", #name, local->message); \
+	return TRUE; \
+}
+
+SESSION_SECTION(travel, LfTravel, lf_travel)
+SESSION_SECTION(weather, LfWeather, lf_weather)
+SESSION_SECTION(automap, LfAutomap, lf_automap)
+SESSION_SECTION(quests, LfQuestMachine, lf_quest_machine)
+SESSION_SECTION(factions, LfFactionTable, lf_faction_table)
+SESSION_SECTION(guilds, LfGuildManager, lf_guild_manager)
+SESSION_SECTION(buildings, LfBuildingDirectory, lf_building_directory)
+SESSION_SECTION(npcs, LfNpcManager, lf_npc_manager)
+SESSION_SECTION(talk, LfTalkManager, lf_talk_manager)
+SESSION_SECTION(economy, LfEconomy, lf_economy)
+SESSION_SECTION(crime, LfCrimeSystem, lf_crime_system)
+
+/* registers one section and remembers its name for dispose */
+static void
+add_section(
+	LfSession          *self,
+	const gchar        *name,
+	LfSaveSectionSave   save,
+	LfSaveSectionLoad   load,
+	gpointer            object
+){
+	if (self->save == NULL)
+		return;
+	lf_save_game_register_section(self->save, name, save, load, g_object_ref(object),
+	                              g_object_unref);
+	g_ptr_array_add(self->sections, g_strdup(name));
+}
+
+/* connects a session handler and remembers it for dispose */
+static void
+add_hook(
+	LfSession      *self,
+	LfHookPoint     point,
+	LfHookFunc      callback,
+	gint            priority
+){
+	guint id;
+
+	id = lf_hook_bus_connect_full(self->hooks, point, LF_SESSION_HOOK_OWNER, callback, self,
+	                              NULL, priority);
+	g_array_append_val(self->m6_hooks, id);
+}
+
+/* --- quest machine and session world signals become hooks --- */
+
+/* the quest name of a run, or "" */
+static const gchar *
+quest_name_of(
+	LfSession *self,
+	guint64    uid
+){
+	LfQuest *quest;
+
+	quest = self->quest_machine != NULL ? lf_quest_machine_get_quest(self->quest_machine, uid)
+	                                    : NULL;
+	return quest != NULL && lf_quest_get_name(quest) != NULL ? lf_quest_get_name(quest) : "";
+}
+
+static void
+on_quest_started(
+	LfQuestMachine *machine,
+	guint64         uid,
+	const gchar    *name,
+	gpointer        user_data
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	LfSession *self;
+	LfQuest *quest;
+	const gchar *nick;
+
+	self = LF_SESSION(user_data);
+	event = lf_hook_event_new(LF_HOOK_QUEST_STARTED);
+	lf_hook_event_set_int(event, "uid", (gint64)uid);
+	lf_hook_event_set_string(event, "quest", name != NULL ? name : "");
+	quest = lf_quest_machine_get_quest(machine, uid);
+	if (quest != NULL) {
+		nick = lf_enum_to_nick(LF_TYPE_QUEST_SOURCE_KIND, (gint)lf_quest_get_source(quest));
+		if (nick != NULL)
+			lf_hook_event_set_string(event, "source", nick);
+		if (lf_quest_get_display_name(quest) != NULL)
+			lf_hook_event_set_string(event, "display-name", lf_quest_get_display_name(quest));
+	}
+	lf_hook_bus_emit(self->hooks, event);
+}
+
+static void
+on_quest_ended(
+	LfQuestMachine *machine,
+	guint64         uid,
+	const gchar    *name,
+	gboolean        success,
+	gpointer        user_data
+){
+	g_autoptr(LfHookEvent) event = NULL;
+
+	(void)machine;
+	event = lf_hook_event_new(LF_HOOK_QUEST_ENDED);
+	lf_hook_event_set_int(event, "uid", (gint64)uid);
+	lf_hook_event_set_string(event, "quest", name != NULL ? name : "");
+	lf_hook_event_set_boolean(event, "success", success);
+	lf_hook_bus_emit(LF_SESSION(user_data)->hooks, event);
+}
+
+static void
+on_quest_task_changed(
+	LfQuestMachine *machine,
+	guint64         uid,
+	const gchar    *task,
+	gboolean        set,
+	gpointer        user_data
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	LfSession *self;
+
+	(void)machine;
+	self = LF_SESSION(user_data);
+	if (lf_hook_bus_get_handler_count(self->hooks, LF_HOOK_QUEST_TASK_SET) == 0)
+		return;
+	event = lf_hook_event_new(LF_HOOK_QUEST_TASK_SET);
+	lf_hook_event_set_int(event, "uid", (gint64)uid);
+	lf_hook_event_set_string(event, "quest", quest_name_of(self, uid));
+	lf_hook_event_set_string(event, "task", task != NULL ? task : "");
+	lf_hook_event_set_boolean(event, "set", set);
+	lf_hook_bus_emit(self->hooks, event);
+}
+
+static void
+on_quest_show_message(
+	LfQuestSessionWorld *world,
+	guint64              uid,
+	LfQuestMessageKind   kind,
+	guint                message,
+	gchar              **lines,
+	gpointer             user_data
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	g_autofree gchar *text = NULL;
+	LfSession *self;
+	const gchar *nick;
+
+	(void)world;
+	self = LF_SESSION(user_data);
+	event = lf_hook_event_new(LF_HOOK_QUEST_MESSAGE);
+	lf_hook_event_set_int(event, "uid", (gint64)uid);
+	lf_hook_event_set_string(event, "quest", quest_name_of(self, uid));
+	lf_hook_event_set_int(event, "message", (gint64)message);
+	nick = lf_enum_to_nick(LF_TYPE_QUEST_MESSAGE_KIND, (gint)kind);
+	if (nick != NULL)
+		lf_hook_event_set_string(event, "kind", nick);
+	text = lines != NULL ? g_strjoinv("\n", lines) : g_strdup("");
+	lf_hook_event_set_string(event, "text", text);
+	lf_hook_bus_emit(self->hooks, event);
+}
+
+static void
+on_quest_show_prompt(
+	LfQuestSessionWorld *world,
+	guint64              uid,
+	guint                prompt,
+	guint                message,
+	gchar              **lines,
+	gpointer             user_data
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	g_autofree gchar *text = NULL;
+	LfSession *self;
+
+	(void)world;
+	self = LF_SESSION(user_data);
+	event = lf_hook_event_new(LF_HOOK_QUEST_PROMPT);
+	lf_hook_event_set_int(event, "uid", (gint64)uid);
+	lf_hook_event_set_string(event, "quest", quest_name_of(self, uid));
+	lf_hook_event_set_int(event, "prompt", (gint64)prompt);
+	lf_hook_event_set_int(event, "message", (gint64)message);
+	text = lines != NULL ? g_strjoinv("\n", lines) : g_strdup("");
+	lf_hook_event_set_string(event, "text", text);
+	/* consumed: a handler (a script, the message box) answers it */
+	lf_hook_bus_emit(self->hooks, event);
+}
+
+static void
+on_quest_request(
+	LfQuestSessionWorld *world,
+	guint64              uid,
+	const gchar         *request,
+	gint                 value,
+	const gchar         *text,
+	gpointer             user_data
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	LfSession *self;
+
+	(void)world;
+	self = LF_SESSION(user_data);
+	event = lf_hook_event_new(LF_HOOK_QUEST_REQUEST);
+	lf_hook_event_set_int(event, "uid", (gint64)uid);
+	lf_hook_event_set_string(event, "request", request != NULL ? request : "");
+	lf_hook_event_set_int(event, "value", value);
+	lf_hook_event_set_string(event, "text", text != NULL ? text : "");
+	if (!lf_hook_bus_emit(self->hooks, event))
+		g_debug("session: quest %" G_GUINT64_FORMAT " request %s (%d) not handled", uid,
+		        request != NULL ? request : "?", value);
+}
+
+/*
+ * on_location_enter:
+ * The traveller knows the place (PlayerGPS.DiscoverLocation), the
+ * building directory follows the town, quests hear "pc enters".
+ */
+static gboolean
+on_location_enter(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfSession *self;
+	LfLocation *location;
+	gint map_x;
+	gint map_y;
+
+	(void)event;
+	self = LF_SESSION(user_data);
+	location = self->world != NULL ? lf_world_get_location(self->world) : NULL;
+	if (self->world != NULL && lf_world_get_map_pixel(self->world, &map_x, &map_y) &&
+	    self->travel != NULL)
+		lf_travel_discover(self->travel, map_x, map_y);
+	if (self->buildings != NULL) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_building_directory_set_location(self->buildings, location, self->blocks,
+		                                        self->factions, &error))
+			g_warning("session: building directory: %s", error->message);
+	}
+	if (self->quest_machine != NULL)
+		lf_quest_machine_location_entered(self->quest_machine,
+			location != NULL ? (gint)lf_location_get_summary(location)->location_type : -1);
+	return FALSE;
+}
+
+/* "pc exits"; the directory forgets the town */
+static gboolean
+on_location_exit(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfSession *self;
+
+	(void)event;
+	self = LF_SESSION(user_data);
+	if (self->quest_machine != NULL)
+		lf_quest_machine_location_exited(self->quest_machine);
+	return FALSE;
+}
+
+/* the quests the new game queued (_TUTOR__, _BRISIEN), minus quests.disabled */
+static void
+start_pending_quests(LfSession *self)
+{
+	g_auto(GStrv) disabled = NULL;
+	const gchar * const *pending;
+	guint i;
+
+	if (self->quest_machine == NULL || self->quest_library == NULL)
+		return;
+	g_object_get(self->config, "quests-disabled", &disabled, NULL);
+	pending = lf_session_get_pending_quests(self);
+	for (i = 0; pending[i] != NULL; i++) {
+		g_autoptr(GError) error = NULL;
+
+		if (disabled != NULL && g_strv_contains((const gchar * const *)disabled, pending[i]))
+			continue;
+		if (lf_quest_machine_start_quest_by_name(self->quest_machine, pending[i], &error) != 0)
+			continue;
+		/* data without the quest (a demo, a test tree) only degrades */
+		if (g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND))
+			g_debug("session: quest %s: %s", pending[i], error->message);
+		else
+			g_message("session: quest %s: %s", pending[i], error->message);
+	}
+	lf_session_clear_pending_quests(self);
+}
+
+/*
+ * on_new_game:
+ * A new game: fresh towns and law, an empty automap, then the start
+ * quests.  Runs early so later handlers see the quests running.
+ */
+static gboolean
+on_new_game(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfSession *self;
+
+	(void)event;
+	self = LF_SESSION(user_data);
+	lf_faction_table_reset(self->factions);
+	lf_guild_manager_reset(self->guilds);
+	lf_talk_manager_reset(self->talk);
+	lf_economy_reset(self->economy);
+	lf_crime_system_reset(self->crime);
+	lf_automap_hide_all(self->automap);
+	if (self->encounters != NULL)
+		lf_encounters_prevent_spawns(self->encounters, self);
+	start_pending_quests(self);
+	return FALSE;
+}
+
+/* a load: no wandering monster right at the arrival */
+static gboolean
+on_loaded(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfSession *self;
+
+	(void)event;
+	self = LF_SESSION(user_data);
+	if (self->encounters != NULL)
+		lf_encounters_prevent_spawns(self->encounters, self);
+	return FALSE;
+}
+
+/* map.*, debug.reveal-automap, travel.*, world.random-encounters */
+static void
+apply_lane_config(LfSession *self)
+{
+	gboolean travel_encounters;
+	gboolean ship_passage;
+	gboolean world_encounters;
+	gint memory;
+
+	g_object_get(self->config,
+	             "travel-random-encounters", &travel_encounters,
+	             "travel-ship-passage", &ship_passage,
+	             "world-random-encounters", &world_encounters,
+	             "map-dungeon-memory", &memory,
+	             NULL);
+	lf_travel_set_encounters(self->travel, travel_encounters);
+	lf_travel_set_ship_passage(self->travel, ship_passage);
+	lf_encounters_set_enabled(self->encounters, world_encounters);
+	lf_automap_set_memory_limit(self->automap, (guint)memory);
+}
+
+static gboolean
+on_config_loaded(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)event;
+	apply_lane_config(LF_SESSION(user_data));
+	return FALSE;
+}
+
+/* debug.reveal-automap: every space whole on arrival */
+static void
+on_automap_space(
+	LfWorld  *world,
+	LfSpace   space,
+	LfSpace   previous,
+	gpointer  user_data
+){
+	LfSession *self;
+	gboolean reveal;
+
+	(void)world;
+	(void)space;
+	(void)previous;
+	self = LF_SESSION(user_data);
+	g_object_get(self->config, "debug-reveal-automap", &reveal, NULL);
+	if (reveal && self->automap != NULL)
+		lf_automap_reveal_all(self->automap);
+}
+
+/*
+ * create_quests:
+ * The quest library (quests.source, quests.dfu-path) on the install's
+ * ARENA2; a configuration error is reported and the game runs without
+ * quests.  The session world and the machine always exist, so scripts
+ * and saves find them.
+ */
+static void
+create_quests(LfSession *self)
+{
+	g_autofree gchar *source = NULL;
+	g_autofree gchar *dfu_path = NULL;
+	LfQuestSourceMode mode;
+	gboolean countdown;
+
+	g_object_get(self->config, "quests-source", &source, "quests-dfu-path", &dfu_path,
+	             "ui-quest-clocks-as-countdown", &countdown, NULL);
+	if (!lf_quest_source_mode_parse(source, &mode)) {
+		g_warning("session: quests.source \"%s\" is not qbn, dfu or qbn+dfu-override; "
+		          "using qbn", source != NULL ? source : "");
+		mode = LF_QUEST_SOURCE_MODE_QBN;
+	}
+	{
+		g_autoptr(GError) error = NULL;
+
+		self->quest_library = lf_quest_library_new(lf_vfs_get_arena2_path(self->vfs),
+		                                           dfu_path != NULL && *dfu_path != '\0'
+		                                           ? dfu_path : NULL,
+		                                           mode, &error);
+		if (self->quest_library == NULL)
+			g_message("session: no quests: %s", error->message);
+	}
+
+	self->quest_world = lf_quest_session_world_new(self);
+	self->quest_machine = lf_quest_machine_new(LF_QUEST_WORLD(self->quest_world));
+	lf_quest_machine_set_seed(self->quest_machine, (guint64)self->seed);
+	lf_quest_machine_set_clocks_as_countdown(self->quest_machine, countdown);
+	if (self->quest_library != NULL) {
+		lf_quest_library_attach(self->quest_library, self->quest_machine);
+		self->quest_lists = lf_quest_lists_new(self->quest_library);
+	}
+	lf_quest_session_world_attach(self->quest_world, self->quest_machine);
+
+	g_signal_connect_object(self->quest_machine, "quest-started",
+	                        G_CALLBACK(on_quest_started), self, (GConnectFlags)0);
+	g_signal_connect_object(self->quest_machine, "quest-ended",
+	                        G_CALLBACK(on_quest_ended), self, (GConnectFlags)0);
+	g_signal_connect_object(self->quest_machine, "task-changed",
+	                        G_CALLBACK(on_quest_task_changed), self, (GConnectFlags)0);
+	g_signal_connect_object(self->quest_world, "show-message",
+	                        G_CALLBACK(on_quest_show_message), self, (GConnectFlags)0);
+	g_signal_connect_object(self->quest_world, "show-prompt",
+	                        G_CALLBACK(on_quest_show_prompt), self, (GConnectFlags)0);
+	g_signal_connect_object(self->quest_world, "request",
+	                        G_CALLBACK(on_quest_request), self, (GConnectFlags)0);
+	add_section(self, "quests", save_quests, load_quests, self->quest_machine);
+}
+
+/*
+ * create_lanes:
+ * The merged lanes' session objects: fast travel, random encounters,
+ * the weather (M8 travel lane), the automap (M8 automap lane) and the
+ * quest machine (M7 quest lane), with their save sections and hooks.
+ */
+static void
+create_lanes(LfSession *self)
+{
+	self->travel = lf_travel_new();
+	self->encounters = lf_encounters_new();
+	self->weather = lf_weather_new(self->tables, self->hooks);
+	/* streams of their own (DFU rolls weather and wandering monsters apart
+	 * from its game random), so neither shifts combat, loot or AI rolls */
+	{
+		g_autoptr(LfRandom) weather_random = NULL;
+		g_autoptr(LfRandom) encounter_random = NULL;
+
+		weather_random = lf_random_new((guint64)self->seed ^ LF_SESSION_WEATHER_STREAM);
+		encounter_random = lf_random_new((guint64)self->seed ^ LF_SESSION_ENCOUNTER_STREAM);
+		lf_weather_set_random(self->weather, weather_random);
+		lf_encounters_set_random(self->encounters, encounter_random);
+	}
+	self->automap = lf_automap_new();
+	lf_automap_attach(self->automap, self);
+	apply_lane_config(self);
+	g_signal_connect_object(self->world, "space-changed", G_CALLBACK(on_automap_space),
+	                        self, G_CONNECT_AFTER);
+
+	add_section(self, "travel", save_travel, load_travel, self->travel);
+	add_section(self, "weather", save_weather, load_weather, self->weather);
+	add_section(self, "automap", save_automap, load_automap, self->automap);
+
+	create_quests(self);
+}
+
+/*
+ * create_m6:
+ * M6 subsystems (wired by the M6 contract, U6.0; each unit implements
+ * its own): factions and guilds (U6.2), the building directory (U6.2),
+ * the people (U6.3), macros and talk (U6.4), the economy (U6.5), the law
+ * (U6.6).  Missing FACTION.TXT degrades to an empty faction table.
+ */
+static void
+create_m6(LfSession *self)
+{
+	{
+		g_autoptr(GError) error = NULL;
+
+		self->factions = lf_faction_table_new_from_vfs(self->vfs, self->hooks, &error);
+		report_data("FACTION.TXT", error);
+		if (self->factions == NULL)
+			self->factions = lf_faction_table_new(NULL, self->hooks);
+	}
+	self->guilds = lf_guild_manager_new(self->factions, self->hooks);
+	self->buildings = lf_building_directory_new();
+	self->npcs = lf_npc_manager_new(self->config, self->hooks, self->random);
+	lf_npc_manager_attach(self->npcs, self);
+	self->macros = lf_macros_new(self);
+	self->talk = lf_talk_manager_new(self);
+	self->economy = lf_economy_new(self);
+	self->crime = lf_crime_system_new(self->config, self->hooks);
+
+	add_section(self, "factions", save_factions, load_factions, self->factions);
+	add_section(self, "guilds", save_guilds, load_guilds, self->guilds);
+	add_section(self, "buildings", save_buildings, load_buildings, self->buildings);
+	add_section(self, "npcs", save_npcs, load_npcs, self->npcs);
+	add_section(self, "talk", save_talk, load_talk, self->talk);
+	add_section(self, "economy", save_economy, load_economy, self->economy);
+	add_section(self, "crime", save_crime, load_crime, self->crime);
+
+	add_hook(self, LF_HOOK_NEW_GAME, on_new_game, -90);
+	add_hook(self, LF_HOOK_LOAD, on_loaded, -90);
+	add_hook(self, LF_HOOK_LOCATION_ENTER, on_location_enter, -100);
+	add_hook(self, LF_HOOK_LOCATION_EXIT, on_location_exit, -100);
+	add_hook(self, LF_HOOK_CONFIG_LOADED, on_config_loaded, 0);
+}
+
 /*
  * create_gameplay:
  * The M3 subsystems, in dependency order: random source, default
@@ -684,6 +1298,11 @@ create_gameplay(LfSession *self)
 
 	create_m4(self);
 	create_m5(self);
+	/* M6 contract: the merged lanes, then the towns */
+	self->m6_hooks = g_array_new(FALSE, FALSE, sizeof(guint));
+	self->sections = g_ptr_array_new_with_free_func(g_free);
+	create_lanes(self);
+	create_m6(self);
 
 	/* a default character until a new game or a load replaces it */
 	player = lf_player_new(NULL, NULL);
@@ -835,6 +1454,11 @@ run_tick(
 			lf_loot_system_translate(self->loot, offset);
 		if (self->spell_cast != NULL)
 			lf_spell_cast_translate(self->spell_cast, offset);
+		/* M6: the people and the town's buildings */
+		if (self->npcs != NULL)
+			lf_npc_manager_translate(self->npcs, offset);
+		if (self->buildings != NULL)
+			lf_building_directory_translate(self->buildings, offset);
 	}
 
 	/* --- doors, platforms and their collision --- */
@@ -848,6 +1472,12 @@ run_tick(
 	}
 	if (self->melee != NULL && !self->player_dead)
 		lf_melee_update(self->melee, (gfloat)delta);
+	/* --- M8 lane: the automap follows the player (before the enemies);
+	 * M6: the people of the space walk --- */
+	if (self->automap != NULL)
+		lf_automap_update(self->automap, self, delta);
+	if (self->npcs != NULL)
+		lf_npc_manager_update(self->npcs, self, delta);
 	if (self->entities != NULL)
 		lf_entity_manager_update(self->entities, (gfloat)delta);
 
@@ -862,9 +1492,36 @@ run_tick(
 		lf_rest_step(self->rest, self, delta);
 	else if (!self->player_dead)
 		lf_progression_step(self->progression, self, delta);
+	/* --- M8 lane: wandering monsters (a spawn near a resting player
+	 * ends the rest at its next hour), then the weather the music,
+	 * ambience and lighting read (world.weather off keeps it sunny) --- */
+	if (self->encounters != NULL)
+		lf_encounters_update(self->encounters, self, delta);
+	if (self->weather != NULL) {
+		gboolean weather_on;
+
+		g_object_get(self->config, "world-weather", &weather_on, NULL);
+		if (weather_on)
+			lf_weather_update(self->weather, self, delta);
+	}
 	lf_music_update(self->music, self, delta);
 	lf_ambience_update(self->ambience, self, delta);
 	lf_lighting_update(self->lighting, self, delta);
+
+	/* --- M7 lane: the quest machine after the world and the entities,
+	 * then the foes it placed at the player's site --- */
+	if (self->quest_machine != NULL)
+		lf_quest_machine_update(self->quest_machine, delta);
+	if (self->quest_world != NULL)
+		lf_quest_session_world_update(self->quest_world);
+
+	/* --- M6: guild ranks, the economy, the law (each follows the clock) --- */
+	if (self->guilds != NULL)
+		lf_guild_manager_update(self->guilds, self);
+	if (self->economy != NULL)
+		lf_economy_update(self->economy, self);
+	if (self->crime != NULL)
+		lf_crime_system_update(self->crime, self, delta);
 
 	/* --- world clock --- */
 	lf_world_time_update(self->clock, delta);
@@ -1176,6 +1833,31 @@ lf_session_activate(
 				out_result->object_kind = LF_SCENE_OBJECT_KIND_CONTAINER;
 			}
 			return TRUE;
+		}
+	}
+
+	/* --- M6: a person in reach, not behind the first wall --- */
+	if (self->npcs != NULL) {
+		LfNpc *npc;
+		LfCollisionHit hit;
+		gfloat distance;
+
+		npc = lf_npc_manager_pick(self->npcs, eye, direction, LF_NPC_REACH, &distance);
+		if (npc != NULL &&
+		    (!lf_collision_world_raycast(lf_world_get_collision(self->world), eye, direction,
+		                                 distance, &hit) || hit.distance >= distance)) {
+			if (out_result != NULL) {
+				memset(out_result, 0, sizeof(*out_result));
+				out_result->outcome = LF_ACTIVATION_OUTCOME_NPC;
+				out_result->hit = TRUE;
+				out_result->distance = distance;
+				out_result->position[0] = eye[0] + direction[0] * distance;
+				out_result->position[1] = eye[1] + direction[1] * distance;
+				out_result->position[2] = eye[2] + direction[2] * distance;
+				out_result->object_load_id = lf_npc_get_load_id(npc);
+			}
+			return lf_npc_manager_click(self->npcs, self, npc,
+			                            lf_activation_get_mode(self->activation), error);
 		}
 	}
 
@@ -1583,4 +2265,135 @@ lf_session_get_spell_cast(LfSession *self)
 	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
 
 	return self->spell_cast;
+}
+
+/* ------------------------------------------------------------------ */
+/* Lanes and M6 getters (M6 contract)                                   */
+
+LfTravel *
+lf_session_get_travel(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->travel;
+}
+
+LfEncounters *
+lf_session_get_encounters(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->encounters;
+}
+
+LfWeather *
+lf_session_get_weather(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->weather;
+}
+
+LfAutomap *
+lf_session_get_automap(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->automap;
+}
+
+LfQuestMachine *
+lf_session_get_quest_machine(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->quest_machine;
+}
+
+LfQuestLibrary *
+lf_session_get_quest_library(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->quest_library;
+}
+
+LfQuestSessionWorld *
+lf_session_get_quest_world(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->quest_world;
+}
+
+LfQuestLists *
+lf_session_get_quest_lists(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->quest_lists;
+}
+
+LfFactionTable *
+lf_session_get_factions(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->factions;
+}
+
+LfGuildManager *
+lf_session_get_guilds(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->guilds;
+}
+
+LfBuildingDirectory *
+lf_session_get_buildings(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->buildings;
+}
+
+LfNpcManager *
+lf_session_get_npcs(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->npcs;
+}
+
+LfMacros *
+lf_session_get_macros(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->macros;
+}
+
+LfTalkManager *
+lf_session_get_talk(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->talk;
+}
+
+LfEconomy *
+lf_session_get_economy(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->economy;
+}
+
+LfCrimeSystem *
+lf_session_get_crime(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->crime;
 }

@@ -21,7 +21,6 @@ The automaps of milestone 8 (unit U8.3, written as a parallel lane while M5 ran;
 | =src/automap/lf-automap-camera.{h,c}= | =LfAutomapCamera=, =LfAutomapViewMode=, =lf_automap_surface_color()=, =lf_automap_clip_below()= |
 | =src/automap/lf-automap-renderer.{h,c}= | =LfAutomapRenderer= (presentation, GPU) |
 | =src/automap/lf-exterior-automap.{h,c}= | =LfExteriorAutomap=, =LfExteriorAutomapBuilding=, =LfAutomapNameProvider= |
-| =src/automap/lf-automap-private.h= | one include of every automap header (until =librefall.h= includes them) |
 | =src/ui/windows/automap/lf-ui-automap-view.{h,c}= | =LfUiAutomapView= ("AutomapView" widget) |
 | =src/ui/windows/automap/lf-ui-automap-window.{h,c}= | =AutomapWindow=, =lf_ui_automap_toggle()= |
 | =src/ui/windows/automap/lf-ui-exterior-automap-window.{h,c}= | =ExteriorAutomapWindow= |

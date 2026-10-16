@@ -5,9 +5,8 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * One area module of the lf.* script API (M8 lane travel), bound as the
- * nested table lf.travel and the flat names lf_travel_* once
- * LF_SCRIPT_API_MODULES lists X(travel) (lane request
- * docs/design/lane-requests/travel.org).  Everything works on the
+ * nested table lf.travel and the flat names lf_travel_* (registered by
+ * the M6 contract in LF_SCRIPT_API_MODULES).  Everything works on the
  * session the API learnt from world-ready (or the mod host):
  *
  *   x(), y()                    the player's map pixel
@@ -36,8 +35,6 @@
 #include "travel/lf-travel-time.h"
 #include "travel/lf-travel.h"
 #include "travel/lf-encounters.h"
-
-G_GNUC_INTERNAL extern const LfHostFunction lf_script_api_travel_functions[];
 
 /* the session, or an error */
 static LfSession *

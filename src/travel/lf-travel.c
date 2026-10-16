@@ -22,11 +22,6 @@
 
 #include <string.h>
 
-#define TRAVEL_DATA_KEY "lf-travel"
-
-/* the optional configuration key of travel encounters (lane request) */
-#define CONFIG_ENCOUNTERS "travel-random-encounters"
-
 /* DaggerfallDateTime.DuskHour */
 #define DUSK_HOUR (18)
 
@@ -94,25 +89,13 @@ lf_travel_new(void)
 	return (LfTravel *)g_object_new(LF_TYPE_TRAVEL, NULL);
 }
 
+/* the session owns its fast travel (lf_session_get_travel()) */
 LfTravel *
 lf_travel_get_for_session(LfSession *session)
 {
-	LfTravel *self;
-	LfConfig *config;
-
 	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
 
-	self = (LfTravel *)g_object_get_data(G_OBJECT(session), TRAVEL_DATA_KEY);
-	if (self != NULL)
-		return self;
-
-	self = lf_travel_new();
-	config = lf_session_get_config(session);
-	if (config != NULL &&
-	    g_object_class_find_property(G_OBJECT_GET_CLASS(config), CONFIG_ENCOUNTERS) != NULL)
-		g_object_get(config, CONFIG_ENCOUNTERS, &self->encounters, NULL);
-	g_object_set_data_full(G_OBJECT(session), TRAVEL_DATA_KEY, self, g_object_unref);
-	return self;
+	return lf_session_get_travel(session);
 }
 
 /* --- flags --- */

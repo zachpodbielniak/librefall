@@ -22,10 +22,6 @@
 #include <math.h>
 #include <string.h>
 
-/* the session object data key and the tick priority */
-#define WEATHER_DATA_KEY "lf-weather"
-#define WEATHER_TICK_PRIORITY (100)
-
 /* applied_slot after a restore: adopt the next pixel's slot silently */
 #define RESTORED_SLOT (-2)
 
@@ -107,12 +103,6 @@ static const LfWeatherClimate climate_slots[10] = {
 	LF_WEATHER_CLIMATE_WOODLANDS     /* haunted woodlands */
 };
 
-/* the session tick connection of lf_weather_get_for_session() */
-typedef struct {
-	LfWeather *weather;   /* weak */
-	LfSession *session;   /* weak */
-} WeatherTick;
-
 struct _LfWeather {
 	GObject            parent_instance;
 
@@ -131,8 +121,7 @@ struct _LfWeather {
 	gint               map_x;            /* the player's pixel, for the hook */
 	gint               map_y;
 
-	guint              tick_id;          /* POST_UPDATE handler, 0 none */
-	WeatherTick       *tick;
+	LfRandom          *random;           /* owned, nullable: the session's */
 };
 
 enum {
@@ -150,10 +139,8 @@ lf_weather_dispose(GObject *object)
 	LfWeather *self;
 
 	self = LF_WEATHER(object);
-	if (self->tick_id != 0 && self->hooks != NULL)
-		lf_hook_bus_disconnect(self->hooks, self->tick_id);
-	self->tick_id = 0;
 	g_clear_object(&self->hooks);
+	g_clear_object(&self->random);
 	G_OBJECT_CLASS(lf_weather_parent_class)->dispose(object);
 }
 
@@ -258,57 +245,24 @@ lf_weather_new(
 	return self;
 }
 
-/* --- the session's weather (interim, see the header) --- */
-
-static void
-weather_tick_free(gpointer data)
-{
-	WeatherTick *tick;
-
-	tick = (WeatherTick *)data;
-	g_clear_weak_pointer(&tick->weather);
-	g_clear_weak_pointer(&tick->session);
-	g_free(tick);
-}
-
-static gboolean
-on_post_update(
-	LfHookEvent *event,
-	gpointer     user_data
-){
-	WeatherTick *tick;
-
-	tick = (WeatherTick *)user_data;
-	if (tick->weather != NULL && tick->session != NULL)
-		lf_weather_update(tick->weather, tick->session,
-		                  lf_hook_event_get_double(event, "delta", 0.0));
-	return FALSE;
-}
-
+/* the session owns its weather (lf_session_get_weather()) */
 LfWeather *
 lf_weather_get_for_session(LfSession *session)
 {
-	LfWeather *self;
-	WeatherTick *tick;
-
 	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
 
-	self = (LfWeather *)g_object_get_data(G_OBJECT(session), WEATHER_DATA_KEY);
-	if (self != NULL)
-		return self;
+	return lf_session_get_weather(session);
+}
 
-	self = lf_weather_new(lf_session_get_tables(session), lf_session_get_hooks(session));
-	g_object_set_data_full(G_OBJECT(session), WEATHER_DATA_KEY, self, g_object_unref);
+void
+lf_weather_set_random(
+	LfWeather *self,
+	LfRandom  *random
+){
+	g_return_if_fail(LF_IS_WEATHER(self));
+	g_return_if_fail(random == NULL || LF_IS_RANDOM(random));
 
-	/* the weather follows the session's ticks until the session owns it */
-	if (self->hooks != NULL) {
-		tick = g_new0(WeatherTick, 1);
-		g_set_weak_pointer(&tick->weather, self);
-		g_set_weak_pointer(&tick->session, session);
-		self->tick_id = lf_hook_bus_connect(self->hooks, LF_HOOK_POST_UPDATE, on_post_update,
-		                                    tick, weather_tick_free, WEATHER_TICK_PRIORITY);
-	}
-	return self;
+	g_set_object(&self->random, random);
 }
 
 /* --- climates --- */
@@ -586,7 +540,7 @@ lf_weather_update(
 	(void)delta;
 
 	clock = lf_session_get_world_time(session);
-	random = lf_session_get_random(session);
+	random = self->random != NULL ? self->random : lf_session_get_random(session);
 	if (clock == NULL || random == NULL)
 		return;
 

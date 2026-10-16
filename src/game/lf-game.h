@@ -310,6 +310,32 @@ LfFrontEnd *
 lf_game_get_front_end(LfGame *self);
 
 /**
+ * lf_game_set_mod_host:
+ * @self: an #LfGame
+ * @mods: (nullable): the mod host of the run (weak), %NULL without mods
+ *
+ * M10 lane (applied by the M6 contract): UI addons are mods with a
+ * `ui:` section, discovered in the same directories as @mods.  Set
+ * before lf_game_run(); without a mod host (`--no-mods`) no addon
+ * loads.
+ */
+void
+lf_game_set_mod_host(
+	LfGame    *self,
+	LfModHost *mods
+);
+
+/**
+ * lf_game_get_addon_host:
+ * @self: an #LfGame
+ *
+ * Returns: (transfer none) (nullable): the UI addon host, %NULL before
+ *   the window started or without mods
+ */
+LfUiAddonHost *
+lf_game_get_addon_host(LfGame *self);
+
+/**
  * lf_game_run:
  * @self: an #LfGame
  * @error: return location for a #GError

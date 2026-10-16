@@ -70,7 +70,7 @@ The root holds the focus while open, so =lf_ui_manager_key()= delivers keys to i
 | =x= | remove the note nearest the player (within 3 m) | |
 | =m= (the automap key), =Escape= | close | close |
 
-While the note prompt is open every key types into it (60 characters at most); Enter keeps the note (an empty one is a plain marker), Escape drops it, Backspace deletes a character; buttons are ignored.  The arrow, page and Home names need the game to forward those keys (lane request).
+While the note prompt is open every key types into it (60 characters at most); Enter keeps the note (an empty one is a plain marker), Escape drops it, Backspace deletes a character; buttons are ignored.  The game forwards the arrow, page and Home keys and Tab to the focused map window (applied by the M6 contract).
 
 * Routing
 

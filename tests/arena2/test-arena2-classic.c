@@ -13,15 +13,6 @@
 
 #include <librefall.h>
 
-/* lane: until librefall.h includes the classic save headers (docs/design/lane-requests/addons-saves.org) */
-#define LIBREFALL_INSIDE
-#include "save/classic/lf-classic-save-tree.h"
-#include "save/classic/lf-classic-records.h"
-#include "save/classic/lf-classic-save-vars.h"
-#include "save/classic/lf-classic-saves.h"
-#include "save/classic/lf-classic-import.h"
-#undef LIBREFALL_INSIDE
-
 static gchar *arena2 = NULL;
 
 /* imports one slot and checks what any real save must satisfy */

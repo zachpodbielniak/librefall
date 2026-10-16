@@ -73,7 +73,7 @@ Differences from DFU: the player's region is named rather than flashed on the ov
 
 * Until the contract wires it
 
-The window is not yet an =LfUiWindowKind=: it is built with =lf_ui_travel_map_window_create()= and opened with =lf_ui_travel_map_window_open()= / =_toggle()=, and its view state is object data of the UI manager.  The lane request asks for the kind =travel-map=, a state slot, installation in =lf_ui_windows_install()=, the =travel-map= action (V, already bound) routed to the toggle, and the game holding the simulation while it is open.
+The window is the =LfUiWindowKind= =travel-map=: =lf_ui_windows_install()= builds it, its view state lives in the windows' state, the =travel-map= action (V) toggles it and the game holds the simulation while it is open (applied by the M6 contract).
 
 * Tests
 

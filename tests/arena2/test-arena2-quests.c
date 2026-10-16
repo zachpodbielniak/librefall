@@ -20,13 +20,7 @@
  *                                ticks against a permissive world
  */
 
-#define LIBREFALL_COMPILATION
 #include "librefall.h"
-#include "quest/lf-quest.h"
-#include "quest/lf-quest-qbn.h"
-#include "quest/lf-quest-dfu.h"
-#include "quest/lf-quest-world.h"
-#include "quest/lf-quest-machine.h"
 
 #include <string.h>
 

@@ -4,9 +4,9 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Opt-in (M8 lane travel; built by the tests/arena2 pattern rule, run
- * by `make test-arena2` once its recipe runs every tests/arena2 binary,
- * see docs/design/lane-requests/travel.org): uses $LIBREFALL_ARENA2 or
+ * Opt-in (M8 lane travel; built by the tests/arena2 pattern rule and
+ * run by `make test-arena2` with every tests/arena2 binary): uses
+ * $LIBREFALL_ARENA2 or
  * the autodetected install and skips every case without one.  Checks
  * that the travel map's art loads (overview, region picker, palette,
  * every placed region image, the popup and button art), that the
@@ -16,13 +16,6 @@
  */
 
 #include "librefall.h"
-
-#define LIBREFALL_INSIDE
-#include "travel/lf-travel-time.h"
-#include "travel/lf-travel.h"
-#include "travel/lf-travel-map.h"
-#include "world/lf-weather.h"
-#undef LIBREFALL_INSIDE
 
 #include <string.h>
 

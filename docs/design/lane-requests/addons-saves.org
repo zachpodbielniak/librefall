@@ -3,8 +3,12 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
 #+version: 0.1.0
+
+* Status: applied
+
+Applied by the M6 contract (=feat/m6-contract=, [[file:../m6-contract.org][design/m6-contract.org]], section "Lanes applied"): every item below is in the shared files, the interim shims are gone.  Items left open: =lf.ui.cast()= and =lf.ui.use_item()= through the M5 paths (the addon lane's own code); a new session handed to the addon host when the front end replaces it (the session is not replaced today).  The text below is kept as the record of what was asked.
 
 Branch =feat/lane-addons=.  Everything below is additive; none of it is needed for the lane's own tests to pass (they include the new headers directly and build their hosts by hand).  Docs: [[file:../../ui/addons.org][ui/addons.org]], [[file:../../ui/events.org][ui/events.org]], [[file:../../save/classic.org][save/classic.org]].
 

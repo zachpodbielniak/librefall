@@ -17,15 +17,6 @@
 #include "fixtures/lf-test-session.h"
 #include "fixtures/lf-test-writer.h"
 
-/* lane: until librefall.h includes the classic save headers (docs/design/lane-requests/addons-saves.org) */
-#define LIBREFALL_INSIDE
-#include "save/classic/lf-classic-save-tree.h"
-#include "save/classic/lf-classic-records.h"
-#include "save/classic/lf-classic-save-vars.h"
-#include "save/classic/lf-classic-saves.h"
-#include "save/classic/lf-classic-import.h"
-#undef LIBREFALL_INSIDE
-
 #include <glib/gstdio.h>
 #include <string.h>
 

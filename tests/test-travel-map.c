@@ -17,13 +17,6 @@
 #include "fixtures/lf-test-maps.h"
 #include "fixtures/lf-test-session.h"
 
-#define LIBREFALL_INSIDE
-#include "travel/lf-travel-time.h"
-#include "travel/lf-travel.h"
-#include "travel/lf-travel-map.h"
-#include "ui/windows/travel/lf-ui-travel-map-window.h"
-#undef LIBREFALL_INSIDE
-
 #include <string.h>
 
 /* region 0's first image over (90, 190): Sentinel Docks at panel (10, 10) */
@@ -304,8 +297,8 @@ win_open(
 	t->ui = lf_ui_manager_new(t->world.config, t->world.hooks);
 	g_assert_true(lf_ui_windows_install(t->ui, t->session, &error));
 	g_assert_no_error(error);
-	g_assert_nonnull(lf_ui_travel_map_window_create(t->ui, t->session, &error));
-	g_assert_no_error(error);
+	/* lf_ui_windows_install() creates the travel map (M6 contract) */
+	g_assert_nonnull(lf_ui_manager_get_frame(t->ui, LF_UI_TRAVEL_MAP_WINDOW_NAME));
 	g_assert_null(lf_ui_travel_map_window_create(t->ui, t->session, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_FAILED);
 	lf_ui_manager_layout(t->ui, 320, 200);

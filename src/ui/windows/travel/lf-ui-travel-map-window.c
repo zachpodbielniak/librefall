@@ -17,8 +17,8 @@
  * than flashed on the overview, and the find prompt and list are
  * librefall panels instead of DFU's message boxes.
  *
- * The view state lives in object data of the UI manager (TravelState)
- * until the windows state has a slot for it (lane request).  See
+ * The view state (TravelState) lives in the windows state's
+ * travel_state slot (applied by the M6 contract).  See
  * docs/travel/travel-map.org.
  */
 
@@ -31,7 +31,6 @@
 
 #include <string.h>
 
-#define STATE_KEY "lf-travel-map-window"
 
 #define OVERVIEW_ART  "classic:TRAV0I00.IMG"
 #define BORDER_ART    "classic:MBRD00I0.IMG"
@@ -157,7 +156,10 @@ travel_state_free(gpointer data)
 static TravelState *
 travel_state(LfUiManager *ui)
 {
-	return (TravelState *)g_object_get_data(G_OBJECT(ui), STATE_KEY);
+	LfUiWindows *w;
+
+	w = lf_ui_windows_state_peek(ui);
+	return w != NULL ? (TravelState *)w->travel_state : NULL;
 }
 
 /* --- the session's pieces --- */
@@ -1483,7 +1485,12 @@ lf_ui_travel_map_window_create(
 	state->typed = g_string_new(NULL);
 	state->list = g_array_new(FALSE, FALSE, sizeof(guint));
 	lf_travel_get_choices(lf_travel_get_for_session(session), &state->choices);
-	g_object_set_data_full(G_OBJECT(ui), STATE_KEY, state, travel_state_free);
+	{
+		LfUiWindows *windows;
+
+		windows = lf_ui_windows_state_ensure(ui, session);
+		lf_ui_win_set_state(&windows->travel_state, &windows->travel_state_free, state, travel_state_free);
+	}
 
 	lf_ui_frame_set_keyboard_enabled(root, TRUE);
 	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_KEY_DOWN, on_key, lf_ui_windows_state_ref(w),

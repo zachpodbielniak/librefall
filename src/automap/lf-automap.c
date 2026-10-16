@@ -19,7 +19,7 @@
  * rays makes up for one centre ray revealing whole models in DFU.
  */
 
-#include "automap/lf-automap-private.h"
+#include "librefall.h"
 
 #include <math.h>
 #include <string.h>

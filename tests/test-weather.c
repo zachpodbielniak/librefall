@@ -15,11 +15,6 @@
 #include "fixtures/lf-test-m3.h"
 #include "fixtures/lf-test-session.h"
 
-#define LIBREFALL_INSIDE
-#include "world/lf-weather.h"
-#include "world/lf-weather-view.h"
-#undef LIBREFALL_INSIDE
-
 #include <glib/gstdio.h>
 #include <math.h>
 #include <string.h>
