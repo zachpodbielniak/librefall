@@ -263,7 +263,7 @@ The player's magic on the session the API knows; works headless.  See [[file:../
 | =missiles()= | none | integer | missiles in flight or showing their impact (=lf_spell_cast_get_missile_count()=, U5.3) |
 | =missile_position(i)= | zero-based index | string | ="x,y,z"= engine position, nil past the end (U5.3) |
 | =missile_impacted(i)= | zero-based index | boolean | the missile hit something or burst (=false= past the end, U5.3) |
-| =choice_key()= | none | string | the key of the player's effect waiting for a choice (=CreateItem=, =DispelMagic=, =Teleport=, =Identify=), nil for none (=lf_effects_find_choice()=, integration) |
+| =choice_key()= | none | string | the key of the player's effect waiting for a choice (=CreateItem=, =Dispel-Magic=, =Teleport-Effect=, =Identify=), nil for none (=lf_effects_find_choice()=, integration) |
 | =choice_count()=, =choice_label(i)= | none; zero-based index | integer; string | its choices; nil past the end |
 | =choose(i)= | choice index, =-1= cancels | boolean | =lf_effects_choose()=; =false= without a pending choice or when the game refused (logged) |
 | =recipes()= | none | string | the registered potion recipe keys, comma separated (integration) |
