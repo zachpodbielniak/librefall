@@ -505,8 +505,7 @@ on_session_message(
 	const gchar *text,
 	gpointer     user_data
 ){
-	(void)session;
-	lf_ui_hud_add_message(LF_UI_MANAGER(user_data), text);
+	lf_ui_hud_add_message_for(LF_UI_MANAGER(user_data), text, lf_session_get_message_seconds(session));
 }
 
 /* creates one HUD frame; the first failure is kept in @error */
@@ -731,6 +730,16 @@ lf_ui_hud_add_message(
 	LfUiManager *ui,
 	const gchar *text
 ){
+	return lf_ui_hud_add_message_for(ui, text, 0.0);
+}
+
+/* PopupText.AddText(text, delay): @seconds <= 0 is the usual time */
+gboolean
+lf_ui_hud_add_message_for(
+	LfUiManager *ui,
+	const gchar *text,
+	gdouble      seconds
+){
 	g_autoptr(LfHookEvent) args = NULL;
 	LfUiHud *hud;
 
@@ -740,7 +749,7 @@ lf_ui_hud_add_message(
 	hud = find_hud(ui);
 	if (hud == NULL)
 		return FALSE;
-	messages_push(hud, text, LF_UI_HUD_MESSAGE_SECONDS);
+	messages_push(hud, text, seconds > 0.0 ? seconds : LF_UI_HUD_MESSAGE_SECONDS);
 
 	args = lf_ui_args_new();
 	lf_hook_event_set_string(args, "text", text);

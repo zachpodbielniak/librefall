@@ -51,6 +51,9 @@
 struct _LfSession {
 	GObject         parent_instance;
 
+	gdouble         message_seconds;  /* while "message" is emitted: the
+	                                   * poster's display time, 0 default */
+
 	LfConfig       *config;      /* owned */
 	LfHookBus      *hooks;       /* owned */
 	LfVfs          *vfs;         /* owned */
@@ -2035,6 +2038,38 @@ lf_session_post_message(
 
 	g_debug("session message: %s", text);
 	g_signal_emit(session, signals[SIGNAL_MESSAGE], 0, text);
+}
+
+/*
+ * lf_session_post_message_for:
+ * The display time rides along on the instance for the length of the
+ * emission (the "message" signal keeps its one-string signature, so
+ * every existing handler still hears the text); nested posts restore
+ * the outer value.
+ */
+void
+lf_session_post_message_for(
+	LfSession   *session,
+	const gchar *text,
+	gdouble      seconds
+){
+	gdouble outer;
+
+	g_return_if_fail(LF_IS_SESSION(session));
+	g_return_if_fail(text != NULL);
+
+	outer = session->message_seconds;
+	session->message_seconds = MAX(seconds, 0.0);
+	lf_session_post_message(session, text);
+	session->message_seconds = outer;
+}
+
+gdouble
+lf_session_get_message_seconds(LfSession *session)
+{
+	g_return_val_if_fail(LF_IS_SESSION(session), 0.0);
+
+	return session->message_seconds;
 }
 
 /* ------------------------------------------------------------------ */

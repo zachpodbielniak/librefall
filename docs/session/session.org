@@ -114,7 +114,7 @@ The session also owns the game data (tables, CLASS*.CFG careers, MONSTER.BSA, FA
 
 * Messages
 
-=LfSession::message= (one string) carries player-facing text for the HUD's message line (classic =DaggerfallUI.AddHUDText=).  It re-emits the =message= signals of the activation and the action system; =lf_session_post_message()= adds more.  Every message is also logged at debug level, which is the message line of a headless run (=-v=).
+=LfSession::message= (one string) carries player-facing text for the HUD's message line (classic =DaggerfallUI.AddHUDText=).  It re-emits the =message= signals of the activation and the action system; =lf_session_post_message()= adds more, and =lf_session_post_message_for()= adds one with its own display time (readable by handlers through =lf_session_get_message_seconds()= during the emission; the signal keeps its one-string signature).  Every message is also logged at debug level, which is the message line of a headless run (=-v=).
 
 * Pending quests
 

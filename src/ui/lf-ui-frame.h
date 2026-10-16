@@ -230,6 +230,10 @@ lf_ui_frame_get_level(LfUiFrame *self);
  * lf_ui_frame_set_level:
  * @self: an #LfUiFrame
  * @level: the level
+ *
+ * Sets the frame's own level.  Descendants that have their own level
+ * move by the same amount, so a subtree keeps its inner order relative
+ * to the frame (descendants without one follow their parent anyway).
  */
 void
 lf_ui_frame_set_level(

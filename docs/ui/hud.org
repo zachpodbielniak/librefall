@@ -40,7 +40,7 @@ Three bars of =MAIN03I0.IMG= (health), =MAIN04I0.IMG= (fatigue) and =MAIN05I0.IM
 
 * Messages
 
-=LfSession::message= (door locked, action texts, scripts' =lf_session_post_message()=) and =lf_ui_hud_add_message()= queue a line and fire the =PLAYER_MESSAGE= UI event with =text=.  The queue follows =PopupText=:
+=LfSession::message= (door locked, action texts, scripts' =lf_session_post_message()=) and =lf_ui_hud_add_message()= queue a line for =LF_UI_HUD_MESSAGE_SECONDS=; =lf_session_post_message_for()= and =lf_ui_hud_add_message_for()= give a line its own time (DFU =AddHUDText(text, delay)=, e.g. the shop quality lines with =ui.shop-quality-hud-delay=; the HUD reads it with =lf_session_get_message_seconds()= while the signal runs).  Both and fire the =PLAYER_MESSAGE= UI event with =text=.  The queue follows =PopupText=:
 
 - the first line of an empty queue is shown for =LF_UI_HUD_MESSAGE_SECONDS= (4 s); lines added while it counts down extend the countdown to at least that long;
 - when the countdown passes zero the rows scroll up over =LF_UI_HUD_MESSAGE_POP_SECONDS= (1 s) and the oldest line leaves; each further line then leaves one pop delay after the previous;

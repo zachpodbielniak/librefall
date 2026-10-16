@@ -27,6 +27,15 @@
 /* windows open above each other; levels grow so the newest is on top */
 #define WINDOWS_BASE_LEVEL (10)
 
+/*
+ * the level step between stacked windows: a window raises inner frames
+ * (boxes, popups, pickers) up to a few dozen levels above its root, and
+ * all window roots share the fullscreen stratum, so the next window
+ * must start above the deepest of them (a message box left open under
+ * the trade window drew over its lists with a step of one)
+ */
+#define WINDOWS_LEVEL_STRIDE (100)
+
 /* --- state --- */
 
 static void
@@ -943,14 +952,16 @@ open_kind(
 			return FALSE;
 		if (stack_find(w, kind) < 0)
 			g_array_append_val(w->stack, kind);
-		lf_ui_frame_set_level(root, ++w->next_level);
+		w->next_level += WINDOWS_LEVEL_STRIDE;
+		lf_ui_frame_set_level(root, w->next_level);
 		return TRUE;
 	}
 
 	if (stack_find(w, kind) >= 0)
 		g_array_remove_index(w->stack, (guint)stack_find(w, kind));
 	g_array_append_val(w->stack, kind);
-	lf_ui_frame_set_level(root, ++w->next_level);
+	w->next_level += WINDOWS_LEVEL_STRIDE;
+	lf_ui_frame_set_level(root, w->next_level);
 	on_opening(w, kind);
 	lf_ui_frame_show(root);
 	lf_ui_win_fire(w, "WINDOW_OPENED", kind_nick(kind));

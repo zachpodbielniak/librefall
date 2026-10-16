@@ -811,6 +811,54 @@ make_texture(
 	return frame;
 }
 
+
+/*
+ * test_level_subtree:
+ * Setting a frame's level moves the own levels of its descendants by
+ * the same amount: a box raised five above its panel stays above the
+ * panel and below a sibling tree raised later (stacked windows).
+ */
+static void
+test_level_subtree(
+	Ui            *u,
+	gconstpointer  data
+){
+	LfUiFrame *first;
+	LfUiFrame *panel;
+	LfUiFrame *box;
+	LfUiFrame *box_text;
+	LfUiFrame *second;
+	LfUiFrame *second_panel;
+
+	(void)data;
+	first = make_frame(u->ui, "Frame", "LevelFirst", NULL);
+	lf_ui_frame_set_level(first, 10);
+	panel = make_frame(u->ui, "Frame", "LevelFirstPanel", first);
+	box = make_frame(u->ui, "Frame", "LevelFirstBox", panel);
+	lf_ui_frame_set_level(box, lf_ui_frame_get_level(panel) + 5);
+	box_text = make_frame(u->ui, "Frame", "LevelFirstText", box);
+	g_assert_cmpint(lf_ui_frame_get_level(box), ==, 16);
+	g_assert_cmpint(lf_ui_frame_get_level(box_text), ==, 17);
+
+	/* raising the tree keeps the box five above the panel */
+	lf_ui_frame_set_level(first, 110);
+	g_assert_cmpint(lf_ui_frame_get_level(panel), ==, 111);
+	g_assert_cmpint(lf_ui_frame_get_level(box), ==, 116);
+	g_assert_cmpint(lf_ui_frame_get_level(box_text), ==, 117);
+
+	/* a tree raised above it draws above the whole first tree */
+	second = make_frame(u->ui, "Frame", "LevelSecond", NULL);
+	second_panel = make_frame(u->ui, "Frame", "LevelSecondPanel", second);
+	lf_ui_frame_set_level(second, 210);
+	g_assert_cmpint(lf_ui_frame_get_level(second_panel), >, lf_ui_frame_get_level(box_text));
+
+	/* lowering moves them back down; setting the same level is a no-op */
+	lf_ui_frame_set_level(first, 20);
+	g_assert_cmpint(lf_ui_frame_get_level(box), ==, 26);
+	lf_ui_frame_set_level(first, 20);
+	g_assert_cmpint(lf_ui_frame_get_level(box), ==, 26);
+}
+
 static void
 test_strata_order(
 	Ui            *u,
@@ -2083,6 +2131,23 @@ test_hud_messages(
 	lf_ui_manager_update(h->u.ui, 0.2);
 	g_assert_cmpuint(lf_ui_hud_get_message_count(h->u.ui), <, 12);
 	g_assert_cmpuint(seen.count, ==, 15);
+
+	/* a message posted with its own time (ui.shop-quality-hud-delay) */
+	lf_ui_manager_update(h->u.ui, 60.0);
+	g_assert_cmpuint(lf_ui_hud_get_message_count(h->u.ui), ==, 0);
+	g_assert_cmpfloat(lf_session_get_message_seconds(h->session), ==, 0.0);
+	lf_session_post_message_for(h->session, "Rusty relics lie about.", 9.0);
+	g_assert_cmpfloat(lf_session_get_message_seconds(h->session), ==, 0.0);
+	g_assert_cmpuint(lf_ui_hud_get_message_count(h->u.ui), ==, 1);
+	lf_ui_manager_update(h->u.ui, LF_UI_HUD_MESSAGE_SECONDS + LF_UI_HUD_MESSAGE_POP_SECONDS + 0.5);
+	g_assert_cmpuint(lf_ui_hud_get_message_count(h->u.ui), ==, 1);
+	lf_ui_manager_update(h->u.ui, 9.0 + LF_UI_HUD_MESSAGE_POP_SECONDS -
+	                     (LF_UI_HUD_MESSAGE_SECONDS + LF_UI_HUD_MESSAGE_POP_SECONDS + 0.5) + 0.1);
+	g_assert_cmpuint(lf_ui_hud_get_message_count(h->u.ui), ==, 0);
+	/* one second is shorter than the default */
+	g_assert_true(lf_ui_hud_add_message_for(h->u.ui, "brief", 1.0));
+	lf_ui_manager_update(h->u.ui, 1.0 + LF_UI_HUD_MESSAGE_POP_SECONDS + 0.1);
+	g_assert_cmpuint(lf_ui_hud_get_message_count(h->u.ui), ==, 0);
 	g_free(seen.text);
 }
 
@@ -2227,6 +2292,7 @@ main(
 	           test_layout_stretch_scale_cycle, ui_teardown);
 	g_test_add("/ui/layout/font-string", Ui, NULL, ui_setup, test_layout_font_string, ui_teardown);
 	g_test_add("/ui/strata/order", Ui, NULL, ui_setup, test_strata_order, ui_teardown);
+	g_test_add("/ui/strata/level-subtree", Ui, NULL, ui_setup, test_level_subtree, ui_teardown);
 	g_test_add("/ui/events/dispatch", Ui, NULL, ui_setup, test_events, ui_teardown);
 	g_test_add("/ui/frame/visibility-scripts", Ui, NULL, ui_setup,
 	           test_visibility_and_scripts, ui_teardown);

@@ -616,15 +616,47 @@ lf_ui_frame_get_level(LfUiFrame *self)
 	return lf_ui_frame_get_level(priv->parent) + 1;
 }
 
+/* adds @delta to the own levels in the subtree under @self */
+static void
+shift_child_levels(
+	LfUiFrame *self,
+	gint       delta
+){
+	LfUiFramePrivate *priv;
+	guint i;
+
+	priv = PRIV(self);
+	for (i = 0; i < priv->children->len; i++) {
+		LfUiFrame *child;
+
+		child = (LfUiFrame *)g_ptr_array_index(priv->children, i);
+		if (PRIV(child)->level_set)
+			PRIV(child)->level += delta;
+		shift_child_levels(child, delta);
+	}
+}
+
+/*
+ * lf_ui_frame_set_level:
+ * Descendants with their own level move by the same amount (WoW's
+ * SetFrameLevel): a child raised above its siblings ("panel + 5")
+ * stays that far above its parent when a window is raised, instead of
+ * keeping an absolute level that another window's frames can pass.
+ */
 void
 lf_ui_frame_set_level(
 	LfUiFrame *self,
 	gint       level
 ){
+	gint delta;
+
 	g_return_if_fail(LF_IS_UI_FRAME(self));
 
+	delta = level - lf_ui_frame_get_level(self);
 	PRIV(self)->level = level;
 	PRIV(self)->level_set = TRUE;
+	if (delta != 0)
+		shift_child_levels(self, delta);
 }
 
 /* --- anchors --- */

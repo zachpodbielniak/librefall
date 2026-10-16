@@ -162,7 +162,7 @@ Acceptance fixes:
 
 Left for later milestones:
 - regional wars, famine, plague and crime waves (DFU =RegionData= conditions) are not simulated; DFU's separate vampire clan memberships, the temple blessing, the Mages Guild library, the item recharge service (magic repairs, =controls.allow-magic-repairs=) and a travel-map teleport mode (the guild window takes a typed town name); the spellmaker's "needs a spellbook" and the potion maker's ingredient checks;
-- guild reward scaling for quest rewards (=lf_guild_alter_reward()= is not applied by the quest world); =ui.shop-quality-hud-delay= is not honoured (the HUD line has no per-message duration); the owned ship's own scenes (only the ownership and travel flags);
+- guild reward scaling for quest rewards (=lf_guild_alter_reward()= is not applied by the quest world); the owned ship's own scenes (only the ownership and travel flags);
 - people: a house the player owns does not hide its people, lycanthropes do not empty the streets, the population switches at 06:00 and 18:00 (no hourly curve), quest persons placed in a town's streets stand still, the talk window has no "copy to logbook" (no notebook yet), and a work questor is any talker of its building rather than one of DFU's 25 % pool;
 - crime: no surrender prompt (a guard's arrival rolls DFU's forced surrender; =lf.crime.arrest()= surrenders), no crimes from spells cast at townspeople, static people cannot be struck (as in DFU);
 - quests: videos, songs, diseases, faces and foe AI orders stay =quest-request= events; classic save import does not bring guild memberships;

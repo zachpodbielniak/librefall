@@ -119,6 +119,26 @@ lf_ui_hud_add_message(
 );
 
 /**
+ * lf_ui_hud_add_message_for:
+ * @ui: the UI manager holding the HUD
+ * @text: a message
+ * @seconds: how long it stays before it scrolls away; 0 or less for
+ *   %LF_UI_HUD_MESSAGE_SECONDS
+ *
+ * lf_ui_hud_add_message() with the message's own time (Daggerfall
+ * Unity's `PopupText.AddText(text, delay)`).  #LfSession::message
+ * comes here with lf_session_get_message_seconds().
+ *
+ * Returns: %FALSE when there is no HUD
+ */
+gboolean
+lf_ui_hud_add_message_for(
+	LfUiManager *ui,
+	const gchar *text,
+	gdouble      seconds
+);
+
+/**
  * lf_ui_hud_get_message_count:
  * @ui: the UI manager holding the HUD
  *

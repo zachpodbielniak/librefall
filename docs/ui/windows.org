@@ -18,7 +18,7 @@ The windows of milestone 3 (unit U3.7, [[file:../design/m3-contract.org][m3-cont
 
 * Window stack and routing
 
-The windows form a stack: =lf_ui_windows_open()= puts a window on top (its root frame's level rises above the others; all roots are in stratum =fullscreen=) and fires =WINDOW_OPENED= with the =LfUiWindowKind= nick; =lf_ui_windows_close()= hides it and fires =WINDOW_CLOSED=.  A root an addon hid or destroyed counts as closed.  Save and load share one frame tree (=SaveLoadWindow=): opening one closes the other.  The inventory and the loot window replace each other.
+The windows form a stack: =lf_ui_windows_open()= puts a window on top (its root frame's level rises 100 above the window under it, room for the levels a window raises its boxes, popups and pickers to; all roots are in stratum =fullscreen=, and raising a root moves its subtree with it, see [[file:frames.org][frames.org]]) and fires =WINDOW_OPENED= with the =LfUiWindowKind= nick; =lf_ui_windows_close()= hides it and fires =WINDOW_CLOSED=.  A root an addon hid or destroyed counts as closed.  Save and load share one frame tree (=SaveLoadWindow=): opening one closes the other.  The inventory and the loot window replace each other.
 
 =lf_ui_windows_handle_action()= is called by the game for the =inventory= and =pause= actions (=pause= only while the pointer is free; with a captured pointer Escape frees the pointer first):
 

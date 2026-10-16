@@ -1208,11 +1208,15 @@ on_interior_enter(
 		g_object_get(lf_session_get_config(self->session), "ui-shop-quality", &how, NULL);
 		if (how == LF_SHOP_QUALITY_PRESENTATION_HUD) {
 			g_auto(GStrv) lines = NULL;
+			gint delay;
 			guint i;
 
+			/* AddHUDText(text, ShopQualityHUDDelay) */
+			delay = 4;
+			g_object_get(lf_session_get_config(self->session), "ui-shop-quality-hud-delay", &delay, NULL);
 			lines = lf_economy_get_shop_quality_text(self, CLAMP(info->quality, 1, 20));
 			for (i = 0; lines != NULL && lines[i] != NULL; i++)
-				lf_session_post_message(self->session, lines[i]);
+				lf_session_post_message_for(self->session, lines[i], (gdouble)delay);
 		} else if (how == LF_SHOP_QUALITY_PRESENTATION_POPUP) {
 			g_signal_emit(self, signals[SIGNAL_SHOP_QUALITY], 0, key, CLAMP(info->quality, 1, 20));
 		}

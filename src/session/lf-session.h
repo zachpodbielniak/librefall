@@ -442,6 +442,38 @@ lf_session_post_message(
 );
 
 /**
+ * lf_session_post_message_for:
+ * @session: an #LfSession
+ * @text: a player-facing message
+ * @seconds: how long the HUD shows it; 0 or less for the HUD's default
+ *   (%LF_UI_HUD_MESSAGE_SECONDS)
+ *
+ * Emits #LfSession::message like lf_session_post_message(); while the
+ * signal runs, lf_session_get_message_seconds() returns @seconds
+ * (Daggerfall Unity's `DaggerfallUI.AddHUDText(text, delay)`, e.g. the
+ * shop quality lines with `ui.shop-quality-hud-delay`).
+ */
+void
+lf_session_post_message_for(
+	LfSession   *session,
+	const gchar *text,
+	gdouble      seconds
+);
+
+/**
+ * lf_session_get_message_seconds:
+ * @session: an #LfSession
+ *
+ * For #LfSession::message handlers: the display time the current
+ * message was posted with.
+ *
+ * Returns: the seconds of lf_session_post_message_for(), 0 for a
+ *   message without its own time (or outside an emission)
+ */
+gdouble
+lf_session_get_message_seconds(LfSession *session);
+
+/**
  * lf_session_get_config:
  * @self: an #LfSession
  *
