@@ -1,0 +1,66 @@
+#+title: Artifacts
+#+description: The 23 classic artifacts: catalogue, MAGIC.DEF templates, their powers, creation for quest rewards and scripts, the Oghma Infinium's level up
+#+authors: Zach Podbielniak
+#+categories: librefall magic artifacts
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/magic/artifacts/lf-artifacts.{h,c}= (M9 lane special, U9.3) is the artifact layer above the M5 magic items: it names the 23 artifacts of Daggerfall Unity's =ArtifactsSubTypes=, finds their MAGIC.DEF templates, creates artifact items for quest rewards, the Daedra and scripts, and takes the Oghma Infinium's level up.  Ported from Daggerfall Unity (MIT): =Game/Items/ItemEnums.cs= (=ArtifactsSubTypes=), =Game/Items/ItemHelper.cs= (=GetArtifactTemplate=, =LegacyGetArtifactSubType=), =Game/UserInterfaceWindows/DaggerfallCharacterSheetWindow.cs= (the Oghma bonus pool).  The item itself is made by =lf_magic_items_create()= (DFU =SetArtifact=, U5.5, [[file:../items/magic.org][items/magic.org]]).
+
+Everything is read from the user's data at run time: MAGIC.DEF's names, values, materials, uses and enchantments.  librefall only knows the subtype numbers and DFU's identifiers.
+
+* The catalogue
+
+=LfArtifact= (enum registered in =lf-artifacts.c=; nicks in lower case with dashes) is DFU's =ArtifactsSubTypes=: the value is the parameter of a classic special artifact enchantment (enchantment type 26) and the artifact's ordinal among MAGIC.DEF's artifact templates.
+
+| Value | Nick | DFU name (key) | Own power (Special effect) |
+|-------+------+----------------+----------------------------|
+| 0 | =masque-of-clavicus= | =Masque_of_Clavicus= | yes: reactions |
+| 1 | =mehrunes-razor= | =Mehrunes_Razor= | yes: instant kill |
+| 2 | =mace-of-molag-bal= | =Mace_of_Molag_Bal= | yes: drains spell points or Strength |
+| 3 | =hircine-ring= | =Hircine_Ring= | none: the lycanthropy curse looks for it |
+| 4 | =sanguine-rose= | =Sanguine_Rose= | yes: a Daedroth ally |
+| 5 | =oghma-infinium= | =Oghma_Infinium= | yes: 30 attribute points |
+| 6 | =wabbajack= | =Wabbajack= | yes: transforms the struck |
+| 7 | =ring-of-namira= | =Ring_of_Namira= | yes: reflects damage |
+| 8 | =skull-of-corruption= | =Skull_of_Corruption= | yes: clones an enemy as an ally |
+| 9 | =azuras-star= | =Azuras_Star= | yes: a reusable soul gem |
+| 10 .. 22 | =volendrung= .. =ebony-blade= | =Volendrung=, =Warlocks_Ring=, =Auriels_Bow=, =Necromancers_Amulet=, =Chrysamere=, =Lords_Mail=, =Staff_of_Magnus=, =Ring_of_Khajiit=, =Ebony_Mail=, =Auriels_Shield=, =Spell_Breaker=, =Skeletons_Key=, =Ebony_Blade= | none: MAGIC.DEF's classic enchantments (cast when held / used / strikes, absorbs spells, repairs, ...) |
+
+The names the user's MAGIC.DEF gives them are matched by =lf_artifact_from_name()=; =make test-arena2= (=/arena2/special/artifacts=) checks that every one of them maps back to its subtype.
+
+** The powers
+
+The ten powers of their own are the Special effects of U5.2c ([[file:special.org][special.org]]): keyed by the DFU name, registered by =lf_effects_register_special()=, carried by MAGIC.DEF as enchantment 26 with the subtype as parameter.  =lf_artifact_get_effect_key()= returns that key (=NULL= for Hircine's Ring and the artifacts without one).  The thirteen others are ordinary classic enchantments; =lf_enchant_do_payloads()= (U5.5) runs them like any enchanted item.  =make test-arena2= checks that every enchantment of every artifact template resolves to an effect key and that every power is registered.
+
+* Functions
+
+| Function | DFU | Result |
+|----------+-----+--------|
+| =lf_artifact_get_key()= | =ArtifactsSubTypes.ToString()= | the DFU name |
+| =lf_artifact_from_name()= | =LegacyGetArtifactSubType= | an artifact from a DFU name, a nick or an item name; case, apostrophes, spaces, dashes and underscores do not matter and a name that contains an artifact's name names it ("The Mace of Molag Bal"); the classic spellings "Hircine's Ring", "Masque of Clavicus Vile", "Ring of Khajiiti" are known |
+| =lf_artifact_get_effect_key()= | | the key of the artifact's own Special effect |
+| =lf_artifacts_get_template_index()= | =GetArtifactTemplate= | the MAGIC.DEF template of the n-th artifact template |
+| =lf_artifacts_get_item_artifact()= | =GetArtifactSubType= | the artifact an item is (=lf_item_get_artifact()= holds its template) |
+| =lf_artifacts_create()= | =ItemBuilder.CreateItem(Artifacts, n)= | the item, identified, the image of the player's gender |
+| =lf_artifacts_create_reward()= | quest =Item _x_ artifact Name= | an artifact by DFU name, nick or the MAGIC.DEF name |
+| =lf_artifacts_give()= | | into the player's inventory; =inventory-changed= with reason =reward= |
+| =lf_artifacts_player_has()= | | the player carries it |
+| =lf_artifacts_take_oghma_level_up()= | =OghmaLevelUp= | the book's 30 bonus points |
+
+Errors are =LF_ERROR_NOT_FOUND= (no MAGIC.DEF, too few artifact templates, an unknown name); nothing else fails.
+
+* Loot and rewards
+
+Classic Daggerfall and Daggerfall Unity never put artifacts into random loot or shops: they come from quests (the Daedra quests, the main quest) and from the =give pc= quest actions.  The quest machine resolves an =artifact= item resource with =lf_artifacts_create_reward()= (lane request); scripts use =lf.special.give_artifact(name)= (and the M5 =lf.magic.give_artifact(name)= by MAGIC.DEF name).  =lf_magic_items_create_random()= keeps choosing regular templates only.
+
+* The Oghma Infinium
+
+Using the book runs its payload (U5.2c): the book is used up and the player is marked (object data "lf-oghma-level-up").  =lf_artifacts_take_oghma_level_up()= turns the mark into =LF_ARTIFACT_OGHMA_BONUS_POOL= (30) pending attribute points of the session's =LfProgression= without a new level (DFU's =OghmaLevelUp= level-up mode of the character sheet), clearing the mark.  =lf_special_attach()= calls it after every tick, so the points are pending by the time the character sheet opens.  The progression has no "add points" call yet: the points go in through its own save state (read, raise =bonus-points=, restore), which keeps its validation; the lane request asks for =lf_progression_add_bonus_points()=.
+
+* Tests
+
+=tests/test-special.c= (=/special/artifacts/*=): the catalogue and name matching, every power registered, the 23 templates of a synthetic MAGIC.DEF (one regular template first) by subtype and back, items, rewards by DFU and MAGIC.DEF name, refusals, giving with its hook, the Oghma level up by call and by tick.  =tests/arena2/test-arena2-special.c= (=/arena2/special/artifacts=): the real MAGIC.DEF's 23 artifacts by subtype and by their own names, their powers and enchantments, their items, a quest reward.

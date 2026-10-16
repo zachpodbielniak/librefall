@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall magic effects special
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T23:59:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
 #+version: 0.1.0
 
 * Overview
@@ -66,9 +66,8 @@ The player always carries =Passive-Specials= (the effect manager assigns it when
 
 * Gaps until later milestones
 
-- The compound race (paper doll background, heads, race name), vampire and lycanthrope quests (=StartQuest=), crimes and population suppression while transformed, the wereclaw weapon view and the inventory / talk suppression are presentation and M6 systems; the state they need is kept (=transformed=, clan, satiation).
-- The vampire's clan comes from the region's faction of the infection (=FACTION.TXT=, M6); until then every vampire is Lyrezi.
-- The Oghma level up needs the character sheet's bonus points (=LfProgression= has no way to add them yet); the mark is set for it.
+- The gameplay around the curses (the dreams and the vampire's death, the clan of the region of infection, the cemetery, the compound race's name, heads and paper doll, the wereclaws, the inventory, talk, crime and population rules, the vampire's rest and travel rules, racial and cure quests) is the M9 lane special's: [[file:curses.org][curses.org]].  The lane adds accessors for it in =lf-effects-special-private.h= (the clan, the first-quest flag, the feeding and kill minutes).
+- The Oghma level up: =lf_artifacts_take_oghma_level_up()= turns the mark into 30 pending bonus points ([[file:artifacts.org][artifacts.org]]).
 - Wabbajack spares quest foes once quests have them (M6).
 
 * Tests
