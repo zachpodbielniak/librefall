@@ -44,6 +44,10 @@ MIT notices:
 | =src/formats/lf-text-rsc.c=                      | =API/TextFile.cs=                                                  |
 | =src/formats/lf-flats-file.c=                    | =API/FlatsFile.cs=                                                 |
 | =src/formats/lf-qbn-file.c=, =lf-qrc-file.c= (UQ.1) | reference only, no code ported: the opcode table names the =Game/Questing/Actions/*.cs= class implementing each keyword, and the place/person/item field docs follow the columns of =StreamingAssets/Tables/Quests-*.txt= (Template 1.11 data); the binary layout itself comes from the UESP notes cited in =docs/formats/qbn.org= |
+| =src/quest/lf-quest-dfu.c= (M7 lane)            | =Game/Questing/Parser.cs=, =Task.cs= (headers), =Clock.cs=, =Item.cs=, =Person.cs=, =Place.cs=, =Foe.cs=, =QuestResource.cs= (=ParseMessageTags=), =Message.cs= (markup), =Utility/Table.cs=, and the patterns of every =Game/Questing/Actions= class (template order from =QuestMachine.RegisterActionTemplates=) |
+| =src/quest/lf-quest-machine.c= (M7 lane)        | =Game/Questing/QuestMachine.cs= (=Tick=), =Quest.cs= (=Update=, =EndQuest=, =TombstoneQuest=, log steps, =ShowMessagePopup=), =Task.cs= (=Update=, trigger value, rearming), =Clock.cs= (durations, =Tick=, =StartTimer=), =QuestResource.cs= (clicks), =Utility/QuestMacroHelper.cs= (macro forms), =Item.cs= (=CreateGold= default) |
+| =src/quest/lf-quest-machine-ops.c= (M7 lane)    | =Game/Questing/Actions/*.cs=: =CheckTrigger=, =Update=, =InitialiseOnSet=, =RearmAction= of every class |
+| =src/quest/lf-quest-types.c= (M7 lane)          | =Game/Questing/Actions/*.cs=: keyword, class name, =IsTriggerCondition=, =IsAlwaysOnTriggerCondition=, =allowRearm= per opcode (table data, no code) |
 | =src/formats/lf-biog-file.c=                     | =API/BiogFile.cs= (parsing, =ApplyPlayerEffect= syntax)            |
 | =src/formats/lf-classes-dat.c=                   | =Game/UserInterfaceWindows/CreateCharClassQuestions.cs= (=GetHeaderIndex=, =GetClassIndex=) |
 | =src/formats/lf-namegen-file.c=                  | =Game/Utility/NameHelper.cs= (=BankTypes=; layout checked against =Resources/NameGen.txt=) |

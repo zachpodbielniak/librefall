@@ -1,0 +1,70 @@
+#+title: The quest IR
+#+description: LfQuest and its records: resources, tasks, actions with typed arguments, messages
+#+authors: Zach Podbielniak
+#+categories: librefall quests ir
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfQuest= is what both front ends produce and what =LfQuestMachine= runs.  It is built once and then treated as immutable: all run-time state lives in the machine, so one quest object can back several runs (a quest given twice) and saves contain state only, never the IR.
+
+A quest has a name (="_BRISIEN"=, ="A0C00Y00"=), the front end that built it (=LfQuestSourceKind=), an optional display name (Daggerfall Unity's =DisplayName:=), the quest giver's faction (guild quests change reputation when they end), messages, resources, tasks and actions.  Front ends record what they could not represent with =lf_quest_add_warning()=; =lf_quest_get_warnings()= lists them.
+
+* Names
+
+Resources and tasks have separate name spaces (a clock and the task its expiry sets share a name).  Names are stored bare: decorations (=_x_=, ===x_=, =__x_=, =#x=) are stripped with =lf_quest_symbol_strip()= and every lookup accepts either form.  Each record keeps the classic hash of its name (=lf_quest_symbol_hash()=, the QBN hash), so text names can be matched to classic records.
+
+* Messages (=LfQuestMessage=)
+
+| Field   | Meaning                                                                                       |
+|---------+-----------------------------------------------------------------------------------------------|
+| =id=    | the QRC id; 1000-1010 have fixed roles (=LF_QUEST_MSG_ID_*=: offer, refuse, accept, fail, complete, rumours, questor after success/failure, log entry) |
+| =lines= | Daggerfall Unity markup: one string per line, =<ce>= prefix for a centred line, a =<--->= line between alternative variants; macros unexpanded |
+
+A second message with an id already present is ignored (the classic lookup returns the first; 17 shipped QRC files repeat an id).  =lf_quest_message_get_variant()= returns one variant's lines.
+
+* Resources (=LfQuestResource=)
+
+One list for all kinds; arguments index it.  Every attribute is in the classic encoding so both front ends agree; fields that do not apply keep their defaults (-1, 0, the enum's first value).
+
+| Kind   | Fields                                                                                                     | Classic record              | Text declaration                                                     |
+|--------+------------------------------------------------------------------------------------------------------------+-----------------------------+----------------------------------------------------------------------|
+| place  | =place_scope= (fixed/local/remote), =place_p1..p3= (Quests-Places columns), =place_site= (table name)      | scope, p1, p2, p3           | =place P local/remote/permanent SITE=, =randompermanent A,B=          |
+| person | =person_group= (>= 0 occupation, -1 faction id, -2 faction type, -3..-8 social group), =person_faction=, =person_gender=, =person_face=, =person_locality=, =person_at_home=, =person_individual= | group, faction, face, locality | =person P named N / group G / factiontype T / faction F= + =male=, =female=, =face N=, =local=, =remote=, =atHome= |
+| item   | =item_kind= (item/commodity/gold/once), =item_group=, =item_subgroup=, =item_template=, =item_key=, =item_artifact=, =item_name=, =gold_min=, =gold_max= | kind, group, subgroup (gold: max/min) | =item I NAME [key K]=, =artifact NAME=, =item class C subclass S / template T=, =gold [range L to H]= |
+| foe    | =foe_type= (MONSTER.BSA / Quests-Foes numbering), =foe_count= (1-8)                                       | type, count                 | =foe F is [N] NAME=                                                   |
+| clock  | =clock_flags= (low byte "flag", high byte what Template prints as "range min"), =clock_type= ("range max"), =clock_n_values=, =clock_min_seconds=, =clock_max_seconds= | flags, type, min/max minutes | =clock C [d.hh:mm] [d.hh:mm] [flag F] [range A B]=                   |
+
+All kinds carry =info_message= (=anyInfo=), =used_message= (=used=), =rumors_message= (=rumors=) and =qbn_record= (the classic record, -1 for text).
+
+* Tasks (=LfQuestTask=)
+
+| Kind            | Meaning                                                                                    |
+|-----------------+--------------------------------------------------------------------------------------------|
+| =headless=      | the start-up block; set when the quest starts (classic: actions whose first argument is "none") |
+| =standard=      | a task set by its own conditions or by other actions                                       |
+| =persist-until= | =until X performed:=; set from the start, its actions rearm every tick until =target= is set |
+| =variable=      | a flag with no actions (=variable X=; a classic state nothing hangs off)                    |
+| =global-var=    | mirrors one of the 64 global variables (=global_var=; classic state byte 2/3, text =GlobalVarName X=) |
+
+=qbn_state= names the classic state a task came from.  =lf_quest_get_task_action()= lists a task's actions in run order.
+
+* Actions (=LfQuestAction=)
+
+| Field        | Meaning                                                                                         |
+|--------------+-------------------------------------------------------------------------------------------------|
+| =op=         | the =LfQuestOp=                                                                                  |
+| =task=       | the owning task: conditions set it, actions run while it is set                                 |
+| =message=    | the message the action shows (=say N=, =saying N=, =notify N=, the logged or prompted message), 0 none |
+| =args=       | =LfQuestArg= in the order of the opcode's schema                                                |
+| =qbn_opcode=, =qbn_record=, =source= | where the action came from                                              |
+
+=LfQuestArg= has a kind (none, task, place, person, item, foe, clock, int, string), an index (tasks and resources), a value, a text, and flags (=negated=, =or=: the terms of =when-task=).
+
+=lf_quest_add_action()= checks every argument against =lf_quest_op_get_info()=: the count (exact, or at least one for the variadic task lists), each kind (an optional parameter may be none; a "resource" parameter takes any resource kind), indices in range and resource kinds matching.  The machine therefore never re-checks arguments.
+
+* Opcodes
+
+85 opcodes: Daggerfall Unity's 82 registered action classes with =StartStopTimer= split in two, plus the two classic opcodes Daggerfall Unity has no keyword for (=0x11= =place-unknown=, =0x3c= =play-sound-once=).  The full table: [[file:opcodes.org][opcodes.org]].
