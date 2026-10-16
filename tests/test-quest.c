@@ -960,6 +960,7 @@ test_machine_main_flow(void)
 	g_assert_cmpuint(((LfQuestLogEntry *)g_ptr_array_index(log, 0))->message, ==, 1010);
 	g_assert_cmpstr(((LfQuestLogEntry *)g_ptr_array_index(log, 0))->lines[0], ==,
 	                "I must reach Site-inn within 1 days.");
+
 	g_assert_false(lf_quest_machine_is_task_set(machine, uid, "arrived"));
 
 	/* the questor's offer expands every macro form */
@@ -1091,6 +1092,34 @@ test_machine_deadline(void)
 	g_assert_false(lf_quest_machine_get_success(machine, uid));
 	lf_tqm_world_assert_logged(world, "talk:rumor:-:-:-:1006");
 	g_assert_cmpuint(ended, ==, 1);
+}
+
+/* "=clock_" shows the set length, or the days left in countdown mode */
+static void
+test_machine_clock_macro(void)
+{
+	g_autoptr(LfTqmWorld) world = NULL;
+	g_autoptr(LfQuestMachine) machine = NULL;
+	g_autoptr(LfQuest) quest = NULL;
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) text = NULL;
+	guint64 uid;
+
+	world = lf_tqm_world_new();
+	machine = new_machine(world);
+	quest = lf_tqm_parse("Quest: TCM\nQRC:\nMessage:  1011\n=wait_ days\n\nQBN:\n"
+	                     "Clock _wait_ 3.00:00\n\n\tstart timer _wait_\n");
+	uid = lf_quest_machine_start_quest(machine, quest, &error);
+	g_assert_no_error(error);
+	ticks(machine, 1);
+	world->time += 86400 + 43200;
+	ticks(machine, 1);
+	text = lf_quest_machine_expand_message(machine, uid, 1011, 0);
+	g_assert_cmpstr(text[0], ==, "3 days");
+	g_strfreev(text);
+	lf_quest_machine_set_clocks_as_countdown(machine, TRUE);
+	text = lf_quest_machine_expand_message(machine, uid, 1011, 0);
+	g_assert_cmpstr(text[0], ==, "2 days");
 }
 
 /* builds a quest with tasks a, b, c and a "result" task conditioned by @terms */
@@ -2046,6 +2075,7 @@ main(
 	g_test_add_func("/quest/dfu/warnings", test_dfu_warnings);
 	g_test_add_func("/quest/machine/main-flow", test_machine_main_flow);
 	g_test_add_func("/quest/machine/deadline", test_machine_deadline);
+	g_test_add_func("/quest/machine/clock-macro", test_machine_clock_macro);
 	g_test_add_func("/quest/machine/when-task", test_machine_when_task);
 	g_test_add_func("/quest/machine/rearm", test_machine_rearm);
 	g_test_add_func("/quest/machine/clicks", test_machine_clicks);

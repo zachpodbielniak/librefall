@@ -109,6 +109,7 @@ struct _LfQuestMachine {
 	guint                    next_prompt;
 	guint64                  rng;
 	gdouble                  accumulator;
+	gboolean                 clocks_countdown;
 	gboolean                 globals[LF_QUEST_GLOBAL_VAR_COUNT];
 
 	LfQuestMachineLoadFunc   loader;

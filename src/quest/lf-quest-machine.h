@@ -244,6 +244,21 @@ lf_quest_machine_set_seed(
 );
 
 /**
+ * lf_quest_machine_set_clocks_as_countdown:
+ * @self: an #LfQuestMachine
+ * @countdown: %TRUE to show remaining time
+ *
+ * What a clock's "=clock_" macro shows: the days it was set to (the
+ * classic behaviour, default) or the days remaining (the requested
+ * `ui.quest-clocks-as-countdown` option).
+ */
+void
+lf_quest_machine_set_clocks_as_countdown(
+	LfQuestMachine *self,
+	gboolean        countdown
+);
+
+/**
  * lf_quest_machine_start_quest:
  * @self: an #LfQuestMachine
  * @quest: the quest

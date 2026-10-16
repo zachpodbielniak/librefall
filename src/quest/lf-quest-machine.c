@@ -232,6 +232,15 @@ lf_quest_machine_set_loader(
 	self->loader_destroy = destroy;
 }
 
+void
+lf_quest_machine_set_clocks_as_countdown(
+	LfQuestMachine *self,
+	gboolean        countdown
+){
+	g_return_if_fail(LF_IS_QUEST_MACHINE(self));
+	self->clocks_countdown = countdown != FALSE;
+}
+
 /* --- random --- */
 
 /* splitmix64 spreads the seed so that small seeds give unrelated states */
@@ -652,7 +661,8 @@ expand_macro_cb(
 			break;
 		case 7: /* =x_: details; a clock's days */
 			if (r->kind == LF_QUEST_RESOURCE_CLOCK)
-				expansion = days_string(state->clock_start);
+				expansion = days_string(ctx->machine->clocks_countdown ? state->clock_remaining
+				                                                       : state->clock_start);
 			else
 				expansion = g_strdup(state->binding.details != NULL ? state->binding.details
 				                                                    : state->binding.name);
