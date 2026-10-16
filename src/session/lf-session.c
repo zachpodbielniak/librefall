@@ -539,8 +539,7 @@ on_entity_spawned(
 	if (self->magic != NULL && !lf_entity_is_dead(LF_ENTITY(enemy))) {
 		g_autoptr(GError) error = NULL;
 
-		if (!lf_enemy_spells_assign(enemy, self->magic, &error) &&
-		    !g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED))
+		if (!lf_enemy_spells_assign(enemy, self->magic, &error))
 			g_warning("session: enemy spells: %s", error->message);
 	}
 	if (self->loot_gen == NULL)

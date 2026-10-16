@@ -581,18 +581,14 @@ lf_effect_manager_cast_ready_spell(
 	self->last_cost = self->ready_no_cost ? 0 : self->ready_cost;
 	self->cast_in_progress = TRUE;
 
+	/* the session's caster plays the animation and releases the spell by
+	 * its target type; a manager outside a session (tests, tools) has
+	 * none and releases at once */
 	if (caster != NULL) {
-		g_autoptr(GError) local = NULL;
-
-		if (lf_spell_cast_begin(caster, self->entity, self->ready, &local))
+		if (lf_spell_cast_begin(caster, self->entity, self->ready, error))
 			return TRUE;
-		/* M5 contract tolerance: while U5.3 is a stub the spell is
-		 * released at once; integration removes this branch */
-		if (!g_error_matches(local, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED)) {
-			self->cast_in_progress = FALSE;
-			g_propagate_error(error, g_steal_pointer(&local));
-			return FALSE;
-		}
+		self->cast_in_progress = FALSE;
+		return FALSE;
 	}
 	lf_effect_manager_release_spell(self, NULL);
 	return TRUE;

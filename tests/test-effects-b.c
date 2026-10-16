@@ -29,6 +29,29 @@
 #include "fixtures/lf-test-m5.h"
 #include "fixtures/lf-test-session.h"
 
+/*
+ * The player always carries U5.2c's Passive-Specials bundle (one bundle,
+ * one effect, assigned at the first update); the counts below leave it
+ * out so the assertions count only what the test cast.
+ */
+static guint
+passive_specials_present(LfEffectManager *manager)
+{
+	return lf_effect_manager_has_effect(manager, LF_EFFECT_KEY_PASSIVE_SPECIALS) ? 1u : 0u;
+}
+
+static guint
+cast_bundle_count(LfEffectManager *manager)
+{
+	return lf_effect_manager_get_bundle_count(manager) - passive_specials_present(manager);
+}
+
+static guint
+cast_effect_count(LfEffectManager *manager)
+{
+	return lf_effect_manager_get_effect_count(manager) - passive_specials_present(manager);
+}
+
 /* DFU mobile ids (MonsterCareers / ClassCareers) */
 #define RAT              (0)
 #define ORC              (7)
@@ -410,13 +433,13 @@ test_flags(void)
 		/* a second cast stacks its 3 rounds onto the incumbent (DFU AddState) */
 		g_assert_null(cast_on(LF_ENTITY(player), LF_ENTITY(player), rows[i].key, 3, 100, 0));
 		g_assert_cmpint(lf_effect_get_rounds_remaining(effect), ==, 5);
-		g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 1);
+		g_assert_cmpuint(cast_bundle_count(manager), ==, 1);
 
 		/* the flag drops by itself once the effect is gone */
 		rounds(manager, 5);
 		g_assert_true(lf_effect_manager_has_flag(manager, rows[i].flag));
 		rounds(manager, 1);
-		g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 0);
+		g_assert_cmpuint(cast_bundle_count(manager), ==, 0);
 		g_assert_false(lf_effect_manager_has_flag(manager, rows[i].flag));
 	}
 }
@@ -488,7 +511,7 @@ test_elemental_resistance(void)
 
 	/* same element stacks, other elements are other incumbents */
 	g_assert_null(cast_on(LF_ENTITY(player), LF_ENTITY(player), keys[0], 3, 30, 0));
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 5);
+	g_assert_cmpuint(cast_bundle_count(manager), ==, 5);
 
 	/* gone: no resistance */
 	rounds(manager, 10);
@@ -586,7 +609,7 @@ test_concealment(void)
 	}
 	/* Normal and True are separate incumbents; the same kind stacks */
 	g_assert_null(cast_on(LF_ENTITY(player), LF_ENTITY(player), "Shadow-True", 2, 100, 0));
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, G_N_ELEMENTS(rows));
+	g_assert_cmpuint(cast_bundle_count(manager), ==, G_N_ELEMENTS(rows));
 	rounds(manager, 5);
 	g_assert_cmpuint(lf_effect_manager_get_concealment(manager), ==, 0);
 }
@@ -651,7 +674,7 @@ test_morph_self(void)
 	                                                                             "MorphSelf")),
 	                ==, 0);
 	rounds(manager, 1);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 0);
+	g_assert_cmpuint(cast_bundle_count(manager), ==, 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -861,7 +884,7 @@ test_dispel_magic(void)
 	/* two spells on the player: its own Shield, an enemy's Silence */
 	cast_on(LF_ENTITY(player), LF_ENTITY(player), "Shield", 20, 100, 5);
 	cast_on(LF_ENTITY(enemy), LF_ENTITY(player), "Silence", 20, 100, 0);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 2);
+	g_assert_cmpuint(cast_bundle_count(manager), ==, 2);
 
 	/* chance 0: the player's own spell is always dispelled */
 	g_assert_nonnull(cast_on(LF_ENTITY(player), LF_ENTITY(player), "Dispel-Magic", 1, 0, 0));
@@ -910,7 +933,7 @@ test_dispel_magic(void)
 	g_assert_true(lf_effects_choose(choice, -1, NULL));
 	g_assert_null(lf_effects_find_choice(manager));
 	rounds(manager, 1);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 0);
+	g_assert_cmpuint(cast_bundle_count(manager), ==, 0);
 
 	/* an enemy host never opens a prompt */
 	g_assert_nonnull(cast_on(LF_ENTITY(enemy), LF_ENTITY(enemy), "Dispel-Magic", 1, 100, 0));
@@ -1222,7 +1245,7 @@ test_teleport(void)
 	/* the anchor is used up */
 	g_assert_false(lf_effects_has_teleport_anchor(game.manager));
 	rounds(game.manager, 1);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(game.manager), ==, 0);
+	g_assert_cmpuint(cast_bundle_count(game.manager), ==, 0);
 
 	/* the saved anchor comes back and takes the player across spaces */
 	g_assert_true(lf_effect_manager_restore_state(game.manager, state, &error));
@@ -1267,7 +1290,7 @@ test_teleport(void)
 	                         100, 0));
 	g_assert_true(lf_effects_choose(lf_effects_find_choice(game.manager), 0, NULL));
 	rounds(game.manager, 1);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(game.manager), ==, 1);
+	g_assert_cmpuint(cast_bundle_count(game.manager), ==, 1);
 
 	game_teardown(&game);
 }
@@ -1434,7 +1457,7 @@ test_create_item(void)
 	                         0));
 	g_assert_true(lf_effects_choose(lf_effects_find_choice(game.manager), -1, NULL));
 	rounds(game.manager, 1);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(game.manager), ==, 0);
+	g_assert_cmpuint(cast_bundle_count(game.manager), ==, 0);
 	game_teardown(&game);
 }
 
@@ -1536,8 +1559,8 @@ test_save_restore(void)
 	/* the waiting Lock keeps its round after a load */
 	rounds(back, 3);
 	g_assert_true(lf_effect_manager_has_effect(back, "Lock"));
-	g_assert_cmpuint(lf_effect_manager_get_effect_count(back), ==,
-	                 lf_effect_manager_get_effect_count(manager));
+	g_assert_cmpuint(cast_effect_count(back), ==,
+	                 cast_effect_count(manager));
 }
 
 int

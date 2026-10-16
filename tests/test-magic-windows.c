@@ -13,11 +13,12 @@
  * synthetic item templates of lf-test-items (ingredients, a recipe
  * sheet, a potion bottle) and a test enchantment effect class.
  *
- * Potions, enchanting and magic item use belong to U5.5: where those
- * calls are still contract stubs the tests check that the window shows
- * exactly what the API answers (lf_potion_find_recipe(),
- * lf_enchant_get_settings_cost(), ...) and never leaves a half-done
- * state, so the same tests hold once U5.5 is merged.
+ * Potions, enchanting and magic item use are U5.5's: the tests check
+ * that the window shows exactly what the API answers
+ * (lf_potion_find_recipe(), lf_enchant_get_settings_cost(), ...) and
+ * never leaves a half-done state.  The full effect registry offers more
+ * groups and powers than a picker's nine rows, so rows are found by
+ * label, scrolling with the picker's arrow (picker_find()).
  */
 
 #include <librefall.h>
@@ -698,19 +699,69 @@ test_spellbook_buy(
 /* the spellmaker                                                      */
 /* ------------------------------------------------------------------ */
 
+/*
+ * looks for the row reading @label in the picker @prefix (its rows are
+ * @prefix "Row0" .. "Row8"), scrolling down with the arrow until the
+ * list stops moving: the full registry offers more groups and powers
+ * than the picker's nine rows.  Clicks the row when @do_click.
+ */
+static gboolean
+picker_find(
+	Mw          *t,
+	const gchar *prefix,
+	const gchar *label,
+	gboolean     do_click
+){
+	g_autofree gchar *down = NULL;
+	guint tries;
+
+	down = g_strdup_printf("%sRowDown", prefix);
+	for (tries = 0; tries < 256; tries++) {
+		g_autofree gchar *first = NULL;
+		g_autofree gchar *row0 = NULL;
+		guint r;
+
+		for (r = 0; r < 9; r++) {
+			g_autofree gchar *row = NULL;
+
+			row = g_strdup_printf("%sRow%u", prefix, r);
+			if (g_strcmp0(text_of(t, row), label) == 0) {
+				if (do_click)
+					click(t, row);
+				return TRUE;
+			}
+		}
+		row0 = g_strdup_printf("%sRow0", prefix);
+		first = g_strdup(text_of(t, row0));
+		if (first == NULL)
+			return FALSE;
+		click(t, down);
+		if (g_strcmp0(text_of(t, row0), first) == 0)
+			return FALSE;
+	}
+	return FALSE;
+}
+
+/* clicks the spellmaker picker's row reading @label */
+static void
+pick(
+	Mw          *t,
+	const gchar *label
+){
+	if (!picker_find(t, "SpellmakerWindowPicker", label, TRUE))
+		g_error("the spellmaker picker never shows '%s'", label);
+}
+
 /* Add effect > Damage > Health: the editor opens on slot @slot */
 static void
 add_damage_health(Mw *t)
 {
 	click(t, "SpellmakerWindowAddEffect");
 	g_assert_true(shown(t, "SpellmakerWindowPicker"));
-	g_assert_cmpstr(text_of(t, "SpellmakerWindowPickerRow0"), ==, "Damage");
-	g_assert_cmpstr(text_of(t, "SpellmakerWindowPickerRow1"), ==, "Heal");
-	click(t, "SpellmakerWindowPickerRow0");
+	pick(t, "Damage");
 	g_assert_true(shown(t, "SpellmakerWindowPicker"));
 	g_assert_cmpstr(text_of(t, "SpellmakerWindowPickerTitle"), ==, "Damage");
-	g_assert_cmpstr(text_of(t, "SpellmakerWindowPickerRow0"), ==, "Health");
-	click(t, "SpellmakerWindowPickerRow0");
+	pick(t, "Health");
 	g_assert_false(shown(t, "SpellmakerWindowPicker"));
 	g_assert_true(shown(t, "SpellmakerWindowEditor"));
 }
@@ -1347,8 +1398,7 @@ test_item_maker(
 	/* a power with variants: the second picker; Beta forces the curse */
 	click(t, "ItemMakerWindowPowers");
 	g_assert_true(shown(t, "ItemMakerWindowPicker"));
-	g_assert_cmpstr(text_of(t, "ItemMakerWindowPickerRow0"), ==, "Test Power");
-	click(t, "ItemMakerWindowPickerRow0");
+	g_assert_true(picker_find(t, "ItemMakerWindowPicker", "Test Power", TRUE));
 	g_assert_true(shown(t, "ItemMakerWindowPicker"));
 	g_assert_cmpstr(text_of(t, "ItemMakerWindowPickerRow0"), ==, "Alpha");
 	g_assert_cmpstr(text_of(t, "ItemMakerWindowPickerRow1"), ==, "Beta");
@@ -1360,7 +1410,7 @@ test_item_maker(
 
 	/* one instance only: the power is no longer offered */
 	click(t, "ItemMakerWindowPowers");
-	g_assert_null(text_of(t, "ItemMakerWindowPickerRow0"));
+	g_assert_false(picker_find(t, "ItemMakerWindowPicker", "Test Power", FALSE));
 	click(t, "ItemMakerWindowPicker");
 
 	/* the totals are the API's */
@@ -1375,6 +1425,9 @@ test_item_maker(
 
 		beta = enchantment(2, "Beta", 20);
 		curse = enchantment(3, "Curse", -5);
+		/* Beta forced the curse: forced side effects carry their parent and
+		 * cost no points (DFU GetTotalEnchantmentCost(false)) */
+		curse->parent_enchantment = 1;
 		chosen = g_ptr_array_new();
 		g_ptr_array_add(chosen, beta);
 		g_ptr_array_add(chosen, curse);
@@ -1396,11 +1449,11 @@ test_item_maker(
 
 	/* a single side effect variant is added straight away */
 	click(t, "ItemMakerWindowSideEffects");
-	click(t, "ItemMakerWindowPickerRow0");
+	g_assert_true(picker_find(t, "ItemMakerWindowPicker", "Test Power", TRUE));
 	g_assert_false(shown(t, "ItemMakerWindowPicker"));
 	g_assert_cmpstr(text_of(t, "ItemMakerWindowSideEffect0"), ==, "Test Power Curse (-5)");
 	click(t, "ItemMakerWindowPowers");
-	click(t, "ItemMakerWindowPickerRow0");
+	g_assert_true(picker_find(t, "ItemMakerWindowPicker", "Test Power", TRUE));
 	click(t, "ItemMakerWindowPickerRow0");                 /* Alpha */
 	g_assert_cmpstr(text_of(t, "ItemMakerWindowPower0"), ==, "Test Power Alpha (10)");
 

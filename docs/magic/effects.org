@@ -102,7 +102,7 @@ Every =LfEntity= owns one (=lf_entity_get_effects()=).  The session sets itself 
 | 3 | (=LfSpellCast=, U5.3) | the player's animation releases at its release frame, other entities at once; delivery by target type through =lf_effect_manager_release_spell()= (caster, touch) or missiles and areas (=lf_effect_manager_receive_spell()= per target) |
 | 4 | =spell_released()= | the ready spell becomes the last spell (=recast_last_spell()=), =LfEffectManager::spell-released= |
 
-The manager's per-tick update casts automatically as DFU's =Update= does: a player's caster-only spell (or one without casting animation) at once (=instantCast=), an enemy's ready spell always.  While U5.3 is a stub (=lf_spell_cast_begin()= reports =LF_ERROR_NOT_IMPLEMENTED=) the manager releases spells itself; integration removes that tolerance.
+The manager's per-tick update casts automatically as DFU's =Update= does: a player's caster-only spell (or one without casting animation) at once (=instantCast=), an enemy's ready spell always.  In a session =lf_effect_manager_cast_ready_spell()= hands the paid spell to the session's =LfSpellCast= (=lf_spell_cast_begin()=: the CIF animation, then release by target type, see [[file:../combat/spells.org][combat/spells.org]]); its error is the cast's error.  A manager outside a session (tests, tools) releases the spell at once.
 
 ** Assigning a bundle
 

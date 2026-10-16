@@ -170,7 +170,7 @@ No dimming (DFU's clear parent panel): only the picker =UseMagicItemWindowPicker
 
 - The classic skin has no alternate transparent palette index: DFU loads =INFO01I0=, =MASK05I0=, =MASK00I0= and =ITEM00I0= with index 12 transparent over a 60-75 % black panel; here the art is opaque.
 - Mod spell icon packs, tooltips on the HUD icons, the effect description pop-up's text tokens (colour and centring codes are flattened to lines).
-- Guild gating, spell seller prices, the spellbook item check: M6.  U5.5 implements the potion and enchantment calls the potion maker, item maker and use magic item window make; until then they answer as the contract's stubs (no recipe found, capacity 0, "not implemented"), which the windows show faithfully.
+- Guild gating, spell seller prices, the spellbook item check: M6.  The potion and enchantment calls the potion maker, item maker and use magic item window make are U5.5's ([[file:../items/magic.org][items/magic.org]]); the windows show exactly what they answer.
 
 * Tests
 

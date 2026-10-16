@@ -25,6 +25,29 @@
 #include "fixtures/lf-test-m5.h"
 #include "magic/effects/lf-effects-a-private.h"
 
+/*
+ * The player always carries U5.2c's Passive-Specials bundle (one bundle,
+ * one effect, assigned at the first update); the counts below leave it
+ * out so the assertions count only what the test cast.
+ */
+static guint
+passive_specials_present(LfEffectManager *manager)
+{
+	return lf_effect_manager_has_effect(manager, LF_EFFECT_KEY_PASSIVE_SPECIALS) ? 1u : 0u;
+}
+
+static guint
+cast_bundle_count(LfEffectManager *manager)
+{
+	return lf_effect_manager_get_bundle_count(manager) - passive_specials_present(manager);
+}
+
+static guint
+cast_effect_count(LfEffectManager *manager)
+{
+	return lf_effect_manager_get_effect_count(manager) - passive_specials_present(manager);
+}
+
 /* ------------------------------------------------------------------ */
 /* test effect types                                                   */
 
@@ -443,9 +466,9 @@ test_damage(void)
 	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(target)), ==, 30);
 
 	/* one-round effects leave at the next magic round */
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager_of(target)), ==, 3);
+	g_assert_cmpuint(cast_bundle_count(manager_of(target)), ==, 3);
 	lf_effect_manager_magic_round(manager_of(target));
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager_of(target)), ==, 0);
+	g_assert_cmpuint(cast_bundle_count(manager_of(target)), ==, 0);
 	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(caster)), ==, 50);
 }
 
@@ -505,7 +528,7 @@ test_continuous_damage(void)
 	/* a second cast stacks its rounds onto the incumbent and does no damage now */
 	g_assert_null(cast_exact(LF_ENTITY(caster), LF_ENTITY(target), "ContinuousDamage-Health",
 	                         5, 3, 0));
-	g_assert_cmpuint(lf_effect_manager_get_effect_count(manager), ==, 1);
+	g_assert_cmpuint(cast_effect_count(manager), ==, 1);
 	g_assert_cmpint(lf_effect_get_rounds_remaining(effect), ==, 5);
 	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(target)), ==, 45);
 
@@ -513,7 +536,7 @@ test_continuous_damage(void)
 		lf_effect_manager_magic_round(manager);
 	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(target)), ==, 20);
 	lf_effect_manager_magic_round(manager);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 0);
+	g_assert_cmpuint(cast_bundle_count(manager), ==, 0);
 	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(target)), ==, 20);
 
 	/* fatigue and spell points */
@@ -524,7 +547,7 @@ test_continuous_damage(void)
 	g_assert_nonnull(cast_exact(LF_ENTITY(caster), LF_ENTITY(target),
 	                            "ContinuousDamage-SpellPoints", 10, 2, 0));
 	/* the kinds are separate incumbents */
-	g_assert_cmpuint(lf_effect_manager_get_effect_count(manager), ==, 2);
+	g_assert_cmpuint(cast_effect_count(manager), ==, 2);
 	lf_effect_manager_magic_round(manager);
 	g_assert_cmpint(lf_entity_get_magicka(LF_ENTITY(target)), ==, 80);
 }
@@ -582,7 +605,7 @@ test_drain(void)
 
 	/* a second drain adds to the incumbent */
 	g_assert_null(cast_exact(LF_ENTITY(caster), LF_ENTITY(target), "Drain-Strength", 5, 1, 0));
-	g_assert_cmpuint(lf_effect_manager_get_effect_count(manager), ==, 1);
+	g_assert_cmpuint(cast_effect_count(manager), ==, 1);
 	g_assert_cmpint(lf_effects_a_drain_get_magnitude(drain), ==, 15);
 
 	/* drains never run out of rounds */
@@ -590,7 +613,7 @@ test_drain(void)
 		lf_effect_manager_magic_round(manager);
 		lf_effect_manager_update(manager, 0.1);
 	}
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 1);
+	g_assert_cmpuint(cast_bundle_count(manager), ==, 1);
 	g_assert_cmpint(lf_entity_get_attribute(LF_ENTITY(target), LF_ATTRIBUTE_STRENGTH), ==, 35);
 
 	/* never below 1 relative to the permanent value */
@@ -602,7 +625,7 @@ test_drain(void)
 
 	/* another attribute is another incumbent */
 	g_assert_nonnull(cast_exact(LF_ENTITY(caster), LF_ENTITY(target), "Drain-Luck", 3, 1, 0));
-	g_assert_cmpuint(lf_effect_manager_get_effect_count(manager), ==, 2);
+	g_assert_cmpuint(cast_effect_count(manager), ==, 2);
 
 	/* healing: Heal-Strength (self) lowers the drain; healed out it ends */
 	cast_exact(LF_ENTITY(target), LF_ENTITY(target), "Heal-Strength", 40, 1, 0);
@@ -622,7 +645,7 @@ test_drain(void)
 	lf_effect_manager_cure_all_attributes(manager);
 	lf_effect_manager_update(manager, 0.1);
 	lf_effect_manager_magic_round(manager);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 0);
+	g_assert_cmpuint(cast_bundle_count(manager), ==, 0);
 }
 
 static void
@@ -777,13 +800,13 @@ test_vampiric_fortify(void)
 	lf_effect_manager_magic_round(manager);
 	g_assert_false(lf_vampiric_fortify_effect_is_linked(LF_VAMPIRIC_FORTIFY_EFFECT(link)));
 	lf_effect_manager_magic_round(manager);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 0);
+	g_assert_cmpuint(cast_bundle_count(manager), ==, 0);
 
 	/* only the player links */
 	enemy = make_enemy(TRUE);
 	g_assert_null(cast_exact(LF_ENTITY(enemy), LF_ENTITY(target), "TestA-Vampiric-Strength", 7,
 	                         1, 0));
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 0);
+	g_assert_cmpuint(cast_bundle_count(manager), ==, 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -807,11 +830,14 @@ test_cures(void)
 	                      "TestA-Ailment", &settings);
 	poison = make_bundle(LF_ENTITY(player), LF_BUNDLE_TYPE_POISON, LF_EFFECT_TARGET_CASTER,
 	                     "TestA-Ailment", &settings);
-	paralysis = make_bundle(LF_ENTITY(player), LF_BUNDLE_TYPE_SPELL, LF_EFFECT_TARGET_CASTER,
-	                        LF_EFFECT_KEY_PARALYZE, &settings);
 	g_assert_nonnull(lf_effect_manager_assign_bundle(manager, disease, LF_ASSIGN_FLAGS_NONE));
 	g_assert_nonnull(lf_effect_manager_assign_bundle(manager, poison, LF_ASSIGN_FLAGS_NONE));
-	g_assert_nonnull(lf_effect_manager_assign_bundle(manager, paralysis, LF_ASSIGN_FLAGS_NONE));
+	/* the real Paralyze (U5.2b) rolls its chance and the saving throw */
+	fixed_settings(&settings, 0, 10, 100);
+	paralysis = make_bundle(LF_ENTITY(player), LF_BUNDLE_TYPE_SPELL, LF_EFFECT_TARGET_CASTER,
+	                        LF_EFFECT_KEY_PARALYZE, &settings);
+	g_assert_nonnull(lf_effect_manager_assign_bundle(manager, paralysis,
+	                                                 LF_ASSIGN_FLAGS_BYPASS_SAVING_THROWS));
 
 	/* a failed chance cures nothing */
 	g_assert_null(cast_exact(LF_ENTITY(player), LF_ENTITY(player), "Cure-Poison", 0, 1, 0));
@@ -865,7 +891,7 @@ test_fortify(void)
 	for (i = 0; i < 7; i++)
 		lf_effect_manager_magic_round(manager);
 	lf_effect_manager_update(manager, 0.1);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 0);
+	g_assert_cmpuint(cast_bundle_count(manager), ==, 0);
 	g_assert_cmpint(lf_entity_get_attribute(LF_ENTITY(player), LF_ATTRIBUTE_STRENGTH), ==, 50);
 }
 
@@ -886,20 +912,22 @@ test_free_action(void)
 	lf_effect_manager_update(manager, 0.1);
 	g_assert_true(lf_effect_manager_has_flag(manager, LF_ENTITY_EFFECT_FLAGS_IMMUNE_PARALYSIS));
 
-	/* paralysis cannot land */
-	fixed_settings(&settings, 0, 5, 0);
+	/* paralysis cannot land, even past its chance and the saving throw */
+	fixed_settings(&settings, 0, 5, 100);
 	paralysis = make_bundle(LF_ENTITY(player), LF_BUNDLE_TYPE_SPELL, LF_EFFECT_TARGET_CASTER,
 	                        LF_EFFECT_KEY_PARALYZE, &settings);
-	g_assert_null(lf_effect_manager_assign_bundle(manager, paralysis, LF_ASSIGN_FLAGS_NONE));
+	g_assert_null(lf_effect_manager_assign_bundle(manager, paralysis,
+	                                              LF_ASSIGN_FLAGS_BYPASS_SAVING_THROWS));
 
 	/* the end lifts the immunity */
 	lf_effect_manager_magic_round(manager);
 	lf_effect_manager_magic_round(manager);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 0);
+	g_assert_cmpuint(cast_bundle_count(manager), ==, 0);
 	g_assert_false(lf_effect_manager_is_immune_to_paralysis(manager));
 	lf_effect_manager_update(manager, 0.1);
 	g_assert_false(lf_effect_manager_has_flag(manager, LF_ENTITY_EFFECT_FLAGS_IMMUNE_PARALYSIS));
-	g_assert_nonnull(lf_effect_manager_assign_bundle(manager, paralysis, LF_ASSIGN_FLAGS_NONE));
+	g_assert_nonnull(lf_effect_manager_assign_bundle(manager, paralysis,
+	                                                 LF_ASSIGN_FLAGS_BYPASS_SAVING_THROWS));
 }
 
 static void
@@ -956,7 +984,7 @@ test_regenerate(void)
 		lf_effect_manager_magic_round(manager);
 	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(player)), ==, 54 + 21);
 	lf_effect_manager_magic_round(manager);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 0);
+	g_assert_cmpuint(cast_bundle_count(manager), ==, 0);
 }
 
 static void
@@ -1018,7 +1046,7 @@ test_save_restore(void)
 	manager = manager_of(loaded);
 	g_assert_true(lf_effect_manager_restore_state(manager, state, &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 3);
+	g_assert_cmpuint(cast_bundle_count(manager), ==, 3);
 
 	drain = lf_effect_manager_find_effect(manager, "Drain-Willpower");
 	g_assert_nonnull(drain);
