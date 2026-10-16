@@ -47,7 +47,9 @@ G_BEGIN_DECLS
  * closes the window.  Opened by the `cast-spell` (Backspace) and `spellbook`
  * (B) actions, as the hidden frame tree %LF_UI_SPELLBOOK_WINDOW_NAME (strata
  * fullscreen, classic 320x200 layout).  The buying mode of guild spell
- * sellers arrives in M6.  lf_ui_windows_install() calls it.
+ * sellers (lf_ui_spellbook_window_set_buy_mode()) is ready for M6.
+ * lf_ui_windows_install() calls it.  Frame names and behaviour:
+ * docs/ui/magic-windows.org.
  *
  * Returns: (transfer none) (nullable): the root frame, or %NULL with
  *   %LF_ERROR_FAILED when it exists
@@ -58,6 +60,37 @@ lf_ui_spellbook_window_create(
 	LfSession    *session,
 	GError      **error
 );
+
+/**
+ * lf_ui_spellbook_window_set_buy_mode:
+ * @ui: the UI manager holding the windows
+ * @buy_mode: %TRUE for a guild's spell seller
+ *
+ * DFU `DaggerfallSpellBookWindow(buyMode: true)`: the window lists the
+ * standard spells of the user's SPELLS.STD (without the internal "!"
+ * ones, sorted by name) at four times their spell point cost, shows the
+ * player's gold (SPBK01I0.IMG art) and its Buy button takes the gold and
+ * adds the spell to the player's spellbook.  Set it before
+ * lf_ui_windows_open() (an open window switches at once); closing the
+ * window ends buy mode, so the spellbook keys always open the player's
+ * own spells.  M6 opens it at the mages guild's spell seller.
+ *
+ * Returns: %FALSE when the windows are not installed
+ */
+gboolean
+lf_ui_spellbook_window_set_buy_mode(
+	LfUiManager *ui,
+	gboolean     buy_mode
+);
+
+/**
+ * lf_ui_spellbook_window_get_buy_mode:
+ * @ui: the UI manager holding the windows
+ *
+ * Returns: %TRUE while the spellbook is in buy mode
+ */
+gboolean
+lf_ui_spellbook_window_get_buy_mode(LfUiManager *ui);
 
 G_END_DECLS
 

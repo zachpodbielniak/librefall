@@ -38,11 +38,14 @@ G_BEGIN_DECLS
  * @session: the session it shows
  * @error: return location for a #GError
  *
- * Builds the potion maker (MASK05I0.IMG layout): the player's ingredients,
- * the cauldron (lf_potion_find_recipe() shows the potion when the mix
- * matches), the price, mixing (lf_potion_brew()).  Gated like the spellmaker
- * (`debug.spellmaker-anywhere` until M6).  The hidden frame tree
- * %LF_UI_POTION_MAKER_WINDOW_NAME.  lf_ui_windows_install() calls it.
+ * Builds the potion maker (MASK00I0.IMG layout, DFU's; MASK05I0.IMG is
+ * the spellmaker's settings editor): the player's ingredients, the
+ * cauldron (lf_potion_find_recipe() shows the potion when the mix
+ * matches), the carried recipes, the gold, mixing (lf_potion_brew()).
+ * Gated like the spellmaker (`debug.spellmaker-anywhere` until M6).  The
+ * hidden frame tree %LF_UI_POTION_MAKER_WINDOW_NAME.
+ * lf_ui_windows_install() calls it.  Frame names and behaviour:
+ * docs/ui/magic-windows.org.
  *
  * Returns: (transfer none) (nullable): the root frame, or %NULL with
  *   %LF_ERROR_FAILED when it exists

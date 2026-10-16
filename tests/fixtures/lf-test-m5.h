@@ -110,6 +110,27 @@ lf_tm5_casting_add_data(const gchar *arena2);
 
 /* --- U5.4 (windows) block --- */
 
+/* the art of lf_tm5_add_window_art(): sizes of the synthetic images */
+#define LF_TM5_ICON_ATLAS_W   (320)   /* ICON00I0.IMG: 20 icons of 16 per row */
+#define LF_TM5_ICON_ATLAS_H   (48)    /* three rows: 60 icons (classic: 69) */
+#define LF_TM5_MASK_W         (40)    /* MASK04I0.IMG, MASK01I0.IMG */
+#define LF_TM5_MASK_H         (80)
+#define LF_TM5_SPELLBOOK_W    (259)   /* SPBK00I0.IMG, SPBK01I0.IMG */
+#define LF_TM5_SPELLBOOK_H    (164)
+#define LF_TM5_PICKER_W       (190)   /* PICK00I0.IMG */
+#define LF_TM5_PICKER_H       (125)
+
+/*
+ * lf_tm5_add_window_art:
+ * Writes small synthetic IMG files (a 12-byte header and a pixel ramp,
+ * no game art) for the magic windows: ICON00I0.IMG with three rows of
+ * spell icons, MASK04I0.IMG and MASK01I0.IMG (target and element
+ * icons), SPBK00I0.IMG / SPBK01I0.IMG (the spellbook) and PICK00I0.IMG
+ * (the list picker).
+ */
+void
+lf_tm5_add_window_art(const gchar *arena2);
+
 /* --- U5.5 (items) block --- */
 
 /* item template indices the U5.5 tests use (FALL.EXE numbering) */
