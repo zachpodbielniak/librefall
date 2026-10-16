@@ -1,0 +1,121 @@
+#+title: Quest opcodes
+#+description: Every IR opcode: the classic opcodes and Daggerfall Unity class it comes from, its parameters, and how far its handler reaches today
+#+authors: Zach Podbielniak
+#+categories: librefall quests opcodes
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfQuestOp= has 85 values: Daggerfall Unity's 82 registered action classes (=QuestMachine.RegisterActionTemplates=) with =StartStopTimer= split into =start-timer= and =stop-timer=, plus the two classic opcodes Daggerfall Unity has no keyword for.  Every one of the 69 classic opcodes maps to one of them (the hermetic test checks it).  =lf_quest_op_get_info()= returns the row as an =LfQuestOpInfo=; parameter order is the IR's (the classic front end reorders record arguments into it).
+
+Columns:
+- Classic: the QBN opcodes that become this IR opcode ([[file:../formats/qbn.org][formats/qbn.org]]).
+- Kind: =action=, =cond= (a condition: it sets its task), =cond*= (an always-on condition, checked every tick, able to clear its task).
+- Parameters: =kind:role=; =?= optional (may be =none=), =...= repeats.  Messages are not parameters: =LfQuestAction.message= holds them.
+- Handler: what the machine does today.
+  - *VM*: complete inside the machine (task logic, clocks, journal, prompts, quest starts); a note names the game event it waits for when that event is not wired yet.
+  - *session*: complete through =LfQuestSessionWorld= on today's master (time, player attributes and gold, inventory, entity spawning and its hooks).
+  - *world* / *request*: the handler is complete and calls =LfQuestWorld=; =LfQuestSessionWorld= emits it as a =request= signal until the named milestone provides the subsystem.
+
+Totals: 35 VM, 21 session, 29 world/request.  Of the 69 classic opcodes, 46 reach VM or session handlers and 23 (=0x00= place item, =0x0a= / =0x0b= dialog, =0x13= / =0x1b= reveal, =0x1e= place npc, =0x26= rumour, =0x27= give item to foe, =0x31= / =0x3a= / =0x3b= cures, =0x32= video, =0x37= / =0x38= / =0x3f= / =0x40= faces, =0x3c= / =0x54= sounds, =0x44= restrain, =0x45= spell on foe, =0x48= disease, =0x51= create npc, =0x53= transfer) end in world requests for towns, NPCs, talk, the travel map, spells, the escort bar and media.
+
+* Table
+
+| IR opcode | Classic | DFU class | Kind | Parameters | Handler |
+|-----------+---------+-----------+------+------------+---------|
+| =when-pc-enters-exits= | - | =WhenPcEntersExits= | cond | int:enters int:location-type | VM (location events; wiring requested) |
+| =when-npc-is-available= | 0x4e | =WhenNpcIsAvailable= | cond* | int:faction string:npc? | VM (NPC clicks: M6) |
+| =when-repute-with= | 0x4f | =WhenReputeWith= | cond* | int:faction int:minimum string:npc? | session (interim reputation; factions M6) |
+| =when-skill-level= | - | =WhenSkillLevel= | cond | int:skill int:minimum string:skill-name? | session |
+| =when-attribute-level= | - | =WhenAttributeLevel= | cond | int:attribute int:minimum string:attribute-name? | session |
+| =when-task= | 0x34 0x35 | =WhenTask= | cond* | task:task... | VM |
+| =clicked-npc= | 0x1c 0x47 | =ClickedNpc= | cond | person:person int:gold? task:otherwise? | VM (NPC clicks: M6) |
+| =clicked-item= | 0x03 | =ClickedItem= | cond | item:item | VM (quest item clicks: wiring) |
+| =level-completed= | 0x4d | =LevelCompleted= | cond | int:level | session |
+| =injured-foe= | 0x15 | =InjuredFoe= | cond | foe:foe | session (damage hook) |
+| =killed-foe= | 0x02 | =KilledFoe= | cond | foe:foe int:count | session (entity-died hook) |
+| =toting-item-and-clicked-npc= | 0x01 | =TotingItemAndClickedNpc= | cond | item:item person:person | session inventory + VM (NPC clicks: M6) |
+| =daily-from= | 0x1f | =DailyFrom= | cond* | int:from-minute int:to-minute | session |
+| =dropped-item-at-place= | 0x05 | =DroppedItemAtPlace= | cond* | item:item place:place | VM (drop wiring; sites: M6/M8) |
+| =season= | - | =Season= | cond* | int:season string:season-name? | session |
+| =weather= | - | =Weather= | cond* | int:weather string:weather-name? | world (weather: M8) |
+| =climate= | - | =Climate= | cond* | int:climate int:base string:climate-name? | world (climate: M8) |
+| =clicked-foe= | - | =ClickedFoe= | cond | foe:foe int:gold? task:otherwise? | VM (foe clicks: wiring) |
+| =end-quest= | 0x06 | =EndQuest= | action | - | VM |
+| =prompt= | 0x1d | =Prompt= | action | task:yes task:no | VM (message box: U7.5) |
+| =prompt-multi= | - | =PromptMulti= | action | int:button-1 task:task-1 int:button-2 task:task-2 int:button-3? task:task-3? int:button-4? task:task-4? | VM (message box: U7.5) |
+| =say= | 0x33 | =Say= | action | - | VM (message box: U7.5) |
+| =play-sound= | 0x54 | =PlaySound= | action | int:sound int:minutes int:count string:sound-name? | request (sound ids) |
+| =play-sound-once= | 0x3c | - | action | int:sound | request (sound ids) |
+| =start-task= | 0x23 | =StartTask= | action | task:task | VM |
+| =clear-task= | 0x07 | =ClearTask= | action | task:task... | VM |
+| =unset-task= | - | =UnsetTask= | action | task:task... | VM |
+| =pick-one-of= | 0x22 | =PickOneOf= | action | task:task... | VM |
+| =log-message= | 0x17 | =LogMessage= | action | int:step | VM |
+| =remove-log-message= | 0x18 | =RemoveLogMessage= | action | int:step | VM |
+| =journal-note= | - | =JournalNote= | action | - | VM (notebook: U7.5) |
+| =play-video= | 0x32 | =PlayVideo= | action | int:video | request (video state, M4) |
+| =pc-at= | 0x2b | =PcAt= | action | place:place? task:task int:do int:type-p1 int:type-p2 int:type-p3 | VM + session (sites: M6/M8) |
+| =create-npc-at= | 0x51 | =CreateNpcAt= | action | place:place | VM (no effect, as in DFU) |
+| =create-npc= | 0x51 | =CreateNpc= | action | person:person | request (NPCs: M6) |
+| =place-npc= | 0x1e | =PlaceNpc= | action | person:person place:place int:marker | request (NPCs: M6) |
+| =place-item= | 0x00 | =PlaceItem= | action | item:item place:place int:marker int:marker-preference | request (quest containers) |
+| =place-foe= | 0x16 | =PlaceFoe= | action | foe:foe place:place int:marker | session (spawns at a bound site; sites: M6/M8) |
+| =place-unknown= | 0x11 | - | action | place:place int:value int:minutes | VM (no effect) |
+| =give-pc= | 0x04 0x4c | =GivePc= | action | item:item? int:mode | session (inventory, purse) |
+| =give-item= | 0x27 | =GiveItem= | action | item:item resource:target | request (foe/NPC inventories) |
+| =get-item= | 0x1a | =GetItem= | action | item:item person:person? | session |
+| =take-item= | 0x24 | =TakeItem= | action | item:item | session |
+| =start-timer= | 0x0c | =StartStopTimer= | action | clock:clock | VM |
+| =stop-timer= | 0x0d | =StartStopTimer= | action | clock:clock | VM |
+| =create-foe= | 0x09 0x57 | =CreateFoe= | action | foe:foe int:minutes int:count int:percent int:send | session |
+| =hide-npc= | 0x2e | =HideNpc= | action | person:person | VM flags (NPCs: M6) |
+| =restore-npc= | 0x30 | =RestoreNpc= | action | person:person | VM flags (NPCs: M6) |
+| =destroy-npc= | 0x2c | =DestroyNpc= | action | person:person | VM flags (NPCs: M6) |
+| =mute-npc= | 0x52 | =MuteNpc= | action | person:person | VM flags (NPCs: M6) |
+| =add-as-questor= | 0x55 | =AddAsQuestor= | action | person:person | VM flags + request (talk: M6) |
+| =drop-as-questor= | 0x56 | =DropAsQuestor= | action | person:person | VM flags + request (talk: M6) |
+| =add-face= | 0x37 0x3f | =AddFace= | action | resource:target | request (escort bar) |
+| =drop-face= | 0x38 0x40 | =DropFace= | action | resource:target | request (escort bar) |
+| =start-quest= | 0x08 | =StartQuest= | action | int:index-1 int:index-2 string:quest? | VM (loader) |
+| =run-quest= | - | =RunQuest= | action | string:quest task:success task:failure | VM (loader) |
+| =change-repute-with= | 0x3d | =ChangeReputeWith= | action | person:person int:amount | session (interim reputation; factions M6) |
+| =repute-exceeds-do= | 0x25 | =ReputeExceedsDo= | action | person:person int:minimum task:task | session (interim reputation; factions M6) |
+| =reveal-location= | 0x13 0x1b | =RevealLocation= | action | place:place int:read-map int:region int:location | request (travel map: M8) |
+| =restrain-foe= | 0x44 | =RestrainFoe= | action | foe:foe task:state? | request (enemy AI) |
+| =unrestrain-foe= | - | =UnrestrainFoe= | action | foe:foe | request (enemy AI) |
+| =make-permanent= | 0x36 | =MakePermanent= | action | item:item | VM flag (item flag: request) |
+| =have-item= | 0x46 | =HaveItem= | action | item:item task:task | session |
+| =item-used-do= | 0x39 | =ItemUsedDo= | action | item:item task:task | VM (item use wiring) |
+| =teleport-pc= | 0x53 | =TeleportPc= | action | place:place int:marker int:transfer | request (sites: M8) |
+| =dialog-link= | 0x0b | =DialogLink= | action | place:place? person:person? item:item? | request (talk: M6) |
+| =add-dialog= | 0x0a | =AddDialog= | action | place:place? person:person? item:item? | request (talk: M6) |
+| =rumor-mill= | 0x26 | =RumorMill= | action | - | request (talk: M6) |
+| =make-pc-diseased= | 0x48 | =MakePcDiseased= | action | int:disease string:disease-name? | request (diseases: M5/M11) |
+| =cure-pc-disease= | 0x31 0x3a 0x3b | =CurePcDisease= | action | int:kind int:disease string:disease-name? | request (diseases: M5/M11) |
+| =cast-spell-do= | 0x49 | =CastSpellDo= | action | int:spell task:task string:spell-name? | VM (cast events: M5) |
+| =cast-effect-do= | - | =CastEffectDo= | action | string:effect task:task | VM (cast events: M5) |
+| =cast-spell-on-foe= | 0x45 | =CastSpellOnFoe= | action | foe:foe int:spell string:spell-name? int:custom | request (spells: M5) |
+| =remove-foe= | - | =RemoveFoe= | action | foe:foe | session |
+| =kill-foe= | - | =KillFoe= | action | foe:foe | session |
+| =legal-repute= | 0x41 | =LegalRepute= | action | int:amount | session (interim; crime: M6) |
+| =world-update= | - | =WorldUpdate= | action | string:update | request (world variants: M8) |
+| =enemies= | - | =Enemies= | action | int:clear | request (enemy AI) |
+| =pay-money= | - | =PayMoney= | action | int:amount int:gold-only task:paid task:not-paid | session |
+| =change-foe-infighting= | - | =ChangeFoeInfighting= | action | foe:foe int:attackable | request (enemy AI) |
+| =change-foe-team= | - | =ChangeFoeTeam= | action | foe:foe int:team string:team-name? | request (enemy AI) |
+| =play-song= | - | =PlaySong= | action | string:song | request (music) |
+| =set-player-crime= | - | =SetPlayerCrime= | action | string:crime | request (crime: M6) |
+| =spawn-city-guards= | - | =SpawnCityGuards= | action | int:immediate | request (guards: M6) |
+| =train-pc= | - | =TrainPc= | action | int:skill string:skill-name? | request (training: M6) |
+
+* Notes
+
+- =pc-at= is an action, not a condition: while its task runs it sets the target task when the player is at the place and clears it otherwise.  =have-item= likewise sets its task while the item is carried; =repute-exceeds-do= completes once reputation is reached.
+- =give-pc= in notify or silent mode waits until the player is in town between 7:00 and 18:00, then 40-500 ticks; offer mode (the classic reward) marks the quest successful, shows the fixed "quest complete" message (1004) and hands the item over.  =give pc nothing= also succeeds.
+- =get-item= of gold adds the amount to the purse with a HUD line; a classic =get item= naming a person gives the item to that person.
+- =create-foe= spawns every interval with its chance; a spawn the world cannot place yet is retried each tick; the count is per task activation (=initialise= restarts it).  =send= spawns only where the player is in a location.
+- =pay-money= pays from the purse for both =gold= and =money= (letters of credit come with banks, M6).
+- =cast-spell-do= with a spell the tables do not know completes at once, as Daggerfall Unity does.

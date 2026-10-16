@@ -1,0 +1,102 @@
+#+title: The quest machine
+#+description: LfQuestMachine: the tick loop, task and action semantics, clocks, text, journal, events, prompts, persistence
+#+authors: Zach Podbielniak
+#+categories: librefall quests vm
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfQuestMachine= runs IR quests against an =LfQuestWorld=.  It is a port of Daggerfall Unity's =QuestMachine.Tick=, =Quest.Update=, =Task.Update=, =Clock= and the 82 action classes (MIT; notices in the source files and [[file:../licenses.org][licenses.org]]), restructured so that:
+- run-time state is kept per run in arrays indexed like the IR (=LfQuestRun= in =lf-quest-machine-private.h=), so the IR stays immutable and saves are plain arrays;
+- everything that touches the game goes through =LfQuestWorld= ([[file:world.org][world.org]]);
+- randomness (pick one of, clock durations, spawn rolls, message variants, default gold) comes from the machine's own seeded and saved xorshift64* generator, so runs are reproducible and survive save/load;
+- events Daggerfall Unity reads from singletons (last NPC clicked, the spell being cast, the location type) are pushed in by the game.
+
+#+begin_src c
+g_autoptr(LfQuestMachine) machine = lf_quest_machine_new(world);
+lf_quest_library_attach(library, machine);          /* loader for start quest */
+lf_quest_machine_set_seed(machine, seed);
+uid = lf_quest_machine_start_quest_by_name(machine, "_BRISIEN", &error);
+...
+lf_quest_machine_update(machine, dt);                /* every frame */
+#+end_src
+
+* Runs
+
+A run is one started quest, identified by a 64-bit =uid= (never 0).  =lf_quest_machine_start_quest()= starts at once; =lf_quest_machine_schedule_quest()= (and the =start quest= / =run quest= actions) start at the beginning of the next tick.  Starting binds every resource through the world (=LfQuestBinding=: the site of a place, the NPC of a person, names for macros), picks gold amounts (the range, or Daggerfall Unity's default 150-200 x (level / 2 + 1, at most 10)), sizes the clocks, and sets the headless and persist-until tasks.  A world error while binding stops the quest (a scheduled one is dropped with a warning).
+
+=lf_quest_machine_get_status()=: =scheduled=, =active=, =complete= (ended this tick), =tombstoned= (finished; queryable for a game week, then forgotten), =none=.
+
+* Ticks
+
+=lf_quest_machine_update(dt)= accumulates real time and runs one tick per tenth of a second (=LF_QUEST_MACHINE_TICKS_PER_SECOND=, Daggerfall Unity's rate), at most ten per call; =lf_quest_machine_tick()= runs one.  A tick:
+1. starts scheduled runs;
+2. updates every active run (runs started during this loop wait for the next tick);
+3. tombstones runs that completed: rumours after success or failure go to the talk system, questors are dropped, the world forgets placed resources, =quest-ended= is emitted;
+4. forgets tombstones older than a game week (=LF_QUEST_TOMBSTONE_SECONDS=);
+5. clears the one-tick events (NPC clicked, spell cast).
+
+A run's update (=Quest.Update=): count down =ticks-to-end= (=end quest= completes the run two ticks later so actions started just before it still run); tick the clocks; update the tasks in order, stopping when an action broke the quest (=end quest=) or it completed; release clicks a task consumed before the next task sees them; finally clear every click (clicks last one tick).
+
+* Tasks and actions
+
+=Task.Update= exactly:
+- a condition is checked while its task is clear; an always-on condition (=when=, =daily from=, =dropped ... at=, =when ... is available=, =when repute with=, =season=, =weather=, =climate=) is checked every tick, the first one in a task assigning the task's value (so it can clear the task again) and later ones only setting it;
+- while the task is set, each action not yet complete runs (=initialise= first when the task has just been set: =create foe= restarts its cycle); actions complete themselves when done;
+- clearing a task (any assignment of false, every time) rearms its actions: a complete action runs again unless its class forbids it (=end quest=, =say=, =prompt=, =give pc=, =add face=, =start quest=, =run quest=, =change repute=, =train pc=, =journal note=, =prompt multi=); =mute npc= unmutes, =play sound= restarts its count;
+- a persist-until task clears itself once its target is set and otherwise rearms its actions every tick;
+- a global-var task reads and writes the machine's global variable; =unset= drops a task for good.
+
+=when-task= evaluates its terms left to right like =WhenTask.CheckEvals= ("and" needs both sides, "or" either, "not" negates, a true "and" followed by an "or" is true at once).
+
+* Clocks
+
+Durations follow =Clock.SetResource=: no time given, a random minute to a week; one time, that time; two times, random between them when ordered, else the first; flag 16 (or flag 1 on a targeted clock of length 0), the cautious round trip to every place (each at least a day, times 2.5).  A clock named =_2place_= with no length measures the one-way trip to =place= when started.  A running clock counts down game time (=lf_quest_world_get_time()=); at zero it sets the task of the same name and finishes.  =lf_quest_machine_get_clock()= reports running and remaining seconds.
+
+* Text
+
+Messages pick a random variant (the journal uses the first) and expand macros like =QuestMacroHelper=:
+
+| Macro       | Expands to                                                          |
+|-------------+---------------------------------------------------------------------|
+| =_x_=       | the bound name (person, item, foe, place); clocks have none          |
+| =__x_=      | the town                                                             |
+| =___x_=     | the place (dungeon, building)                                        |
+| =____x_=    | the region                                                           |
+| ===x_=      | a clock's days (set length, or remaining with =lf_quest_machine_set_clocks_as_countdown()=); the binding's details otherwise |
+| ====x_=     | the faction                                                          |
+| =%name=     | =lf_quest_world_expand_macro()= (=%pcn= ...)                         |
+
+Unknown symbols and macros the world does not expand stay as written.  =lf_quest_machine_expand_message()= gives the same text to the UI.  Messages marked once per quest (the first spawn of =create foe ... msg N=) show once.  A message id the quest lacks shows nothing.
+
+* Journal
+
+=log N step S= adds a step (a step logged again replaces the old one in place), =remove log step S= removes it.  =lf_quest_machine_get_log(uid)= (0: every active quest) returns =LfQuestLogEntry= records with expanded text and the game time each was logged; finished quests have no steps (=Quest.GetLogMessages=).  =journal-changed= fires on every change.
+
+* Events from the game
+
+| Call                                       | Effect                                                                 |
+|--------------------------------------------+------------------------------------------------------------------------|
+| =lf_quest_machine_click(uid, resource)=    | a person, item or foe was clicked (muted or destroyed persons ignore it) |
+| =lf_quest_machine_foe_killed(uid, foe)=    | one of a foe's enemies died (=killed N=)                               |
+| =lf_quest_machine_foe_injured(uid, foe)=   | one was hurt (=injured=)                                               |
+| =lf_quest_machine_item_used(uid, item)=    | an item was used: its =used= message, =ITEM used do TASK=               |
+| =lf_quest_machine_item_dropped(uid, item)= | an item drop; TRUE when =dropped ... at= accepts it here               |
+| =lf_quest_machine_npc_clicked(faction)=    | an individual NPC was clicked (=when ... is available=)                |
+| =lf_quest_machine_spell_cast(spell, key)=  | the player cast a spell / effect (=cast ... do=)                       |
+| =lf_quest_machine_location_entered(type)=, =_exited()= | the location rectangle (=when pc enters / exits=)          |
+| =lf_quest_machine_answer_prompt(prompt, button)= | the player answered =prompt= / =promptmulti=; the button's task starts |
+
+* Prompts
+
+=prompt= and =promptmulti= register a pending prompt (yes/no prompts use buttons 0 and 1), show it through =lf_quest_world_show_prompt()= and complete; the answer starts the chosen task (if the run is still active).  Pending prompts are saved.
+
+* Signals
+
+=quest-started= (uid, name), =quest-ended= (uid, name, success), =task-changed= (uid, task, set), =message= (uid, message id, kind), =journal-changed= (uid).  The requested hooks =quest-started=, =quest-ended=, =quest-task-set= and =quest-message= bridge them to the hook bus ([[file:../design/lane-requests/quest.org][lane request]]).
+
+* Persistence
+
+=lf_quest_machine_save_state()= returns an =a{sv}= dictionary: =version=, counters (next uid, next prompt, the random state, the tick accumulator), the 64 globals, the location state, the pending prompts, and per run its uid, quest name, flags, times, the shape of its quest (task, action and resource counts), task states, action states, resource states (clicks, flags, clocks, kills, item flags) with their bindings, journal, shown-once messages and pending click rearms.  =lf_quest_machine_restore_state()= reloads each quest by name through the loader, refuses a quest whose shape differs (another source or version: =LF_ERROR_INVALID_DATA=), stages everything and leaves the machine untouched on any error.  The hermetic test runs a quest half-way, restores into a second machine and checks both continue to identical states.
