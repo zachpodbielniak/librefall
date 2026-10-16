@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T20:00:00-04:00
-#+version: 0.4.0
+#+updated: 2026-10-15T23:59:00-04:00
+#+version: 0.5.0
 
 The windows of milestone 3 (unit U3.7, [[file:../design/m3-contract.org][m3-contract.org]]) are ordinary frame trees of the WoW-style frame model ([[file:frames.org][frames.org]]): every part has a global name, so addons (M10) can hide, move, retexture or replace any of them, and both skins ([[file:skins.org][skins.org]]) draw them without any skin-specific code.  Layouts are the classic 320x200 ones of Daggerfall Unity's windows (MIT, see [[file:../licenses.org][licenses.org]]); the art comes from the user's ARENA2 at runtime.
 
@@ -189,6 +189,17 @@ The view state (working points, the info text, the level-up connection) is the w
 
 The rules are =LfRest='s ([[file:../entity/progression.org][entity/progression.org]]).  The game holds the simulation behind any open window, so while a rest runs the window's OnUpdate steps the session itself (DFU's window ticks the rest the same way) and refreshes the counter.  The window closes when the rest ends (=LfRest::finished=; the end message goes to the HUD), and closing it while resting stops the rest (OnHide, =lf_rest_cancel()=).  A level up from the rest's skill check opens the character sheet instead.
 
+* Magic windows (M5 U5.4)
+
+The spellbook (=SpellbookWindow=), the spellmaker (=SpellmakerWindow=), the potion maker (=PotionMakerWindow=), the item maker (=ItemMakerWindow=), the use magic item picker (=UseMagicItemWindow=) and the HUD's active effect icons (=HudActiveEffects=) are installed with the others; their frames, rectangles and behaviour are in [[file:magic-windows.org][magic-windows.org]].
+
+| Action / call | Window |
+|---------------+--------|
+| =cast-spell= (Backspace), =spellbook= (B) | toggles the spellbook, closing every other window first |
+| =use-magic-item= (U, N) | toggles the use magic item picker the same way |
+| =lf_ui_windows_open()= with =spellmaker=, =potion-maker=, =item-maker= | the crafting stations; only with =debug.spellmaker-anywhere= until M6 |
+| =lf_ui_spellbook_window_set_buy_mode()= then =lf_ui_windows_open(spellbook)= | the spellbook as a guild's spell seller (M6) |
+
 * UI events
 
 =WINDOW_OPENED=, =WINDOW_CLOSED=, =LOOT_OPENED=, =INVENTORY_CHANGED=, =PLAYER_DEAD=; fields in [[file:events.org][events.org]].
@@ -196,7 +207,7 @@ The rules are =LfRest='s ([[file:../entity/progression.org][entity/progression.o
 * Limits and later milestones
 
 - The paper doll's geographic backgrounds (a DFU option) are not ported; armour values on the doll are not drawn.
-- Magic items, usable items, spellbooks, item animations (=TEXTURE.434=): M5.
+- Magic items, usable items and spellbooks: M5 ([[file:magic-windows.org][magic-windows.org]]); item animations (=TEXTURE.434=) are not drawn yet.
 - Wagon, shops, theft, house containers: M6.
 - The options window is M4's ([[*Options (=OptionsWindow=, M4)][Options]]); addon templates for the windows and a modern-skin options window: M10.
 - =LfGame= forwards only Escape to the focused frame (=route_ui_input()=); typing a save name in the game window needs the other keys forwarded too (integration).

@@ -1,0 +1,186 @@
+#+title: Magic windows
+#+description: The M5 magic windows (spellbook, spellmaker and settings editor, potion maker, item maker, use magic item) and the HUD's active effect icons: frames, rectangles, behaviour, the shared widgets, tests
+#+authors: Zach Podbielniak
+#+categories: librefall ui m5 magic
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+The magic windows of milestone 5 (unit U5.4, [[file:../design/m5-contract.org][m5-contract.org]]) are ordinary frame trees of the WoW-style frame model ([[file:frames.org][frames.org]]), built hidden by =lf_ui_windows_install()= next to the M3 and M4 windows ([[file:windows.org][windows.org]]) and drawn by both skins ([[file:skins.org][skins.org]]) without skin-specific code.  Every part has a global name, so addons (M10) can hide, move, retexture or replace it; a part an addon destroyed is skipped, never dereferenced.  Layouts and behaviour are ported from Daggerfall Unity's windows (MIT, rows in [[file:../licenses.org][licenses.org]]); the art and the effect descriptions come from the user's ARENA2 at run time.  The windows only call the magic system's public API ([[file:../magic/00_index.org][magic/]]): what a spell costs, whether it may be readied, how a potion brews or an item takes enchantments is decided there, never in the UI.
+
+* Overview
+
+| Window | Root frame | Opened by | Daggerfall Unity source | Art |
+|--------+------------+-----------+-------------------------+-----|
+| spellbook | =SpellbookWindow= | =cast-spell= (Backspace), =spellbook= (B); buy mode from M6's spell sellers | =DaggerfallSpellBookWindow= | =SPBK00I0.IMG= (=SPBK01I0.IMG= buying) |
+| spellmaker | =SpellmakerWindow= | the mages guild (M6); =debug.spellmaker-anywhere= until then | =DaggerfallSpellMakerWindow=, =DaggerfallEffectSettingsEditorWindow= | =INFO01I0.IMG=, =MASK05I0.IMG=, =MASK01I0.IMG= |
+| potion maker | =PotionMakerWindow= | as the spellmaker | =DaggerfallPotionMakerWindow= | =MASK00I0.IMG= |
+| item maker | =ItemMakerWindow= | as the spellmaker | =DaggerfallItemMakerWindow=, =EnchantmentListPicker= | =ITEM00I0.IMG=, =ITEM01I0.IMG= |
+| use magic item | =UseMagicItemWindow= | =use-magic-item= (U, N) | =DaggerfallUseMagicItemWindow= | =PICK00I0.IMG= |
+| active effects | =HudActiveEffects= (shown) | always (the HUD) | =HUDActiveSpells= | =ICON00I0.IMG= |
+
+- The routing is the contract's (=lf_ui_windows_handle_action()=, U5.0): =cast-spell= and =spellbook= toggle the spellbook and =use-magic-item= its window, closing every other window first; Escape closes the topmost window (an open popup or prompt inside it goes with it).  The game's =attack= with a spell ready casts it (=lf_game.c=, U5.0).
+- The crafting stations open only with =debug.spellmaker-anywhere= (=lf_ui_windows_open()= refuses otherwise) until M6 places them in the mages guild.  Scripts open any window with =lf.ui.open("spellbook")=, ="spellmaker"=, ="potion-maker"=, ="item-maker"=, ="use-magic-item"= and drive them with =lf.ui.click(name)=.
+- While a window is open the game holds the simulation (classic); the HUD icons keep updating.
+- Every window rereads the session when it opens (=OnShow=, DFU's =OnPush=) and after every click; nothing it shows is cached across openings.  Without a session or a player every click does nothing.
+
+* Files
+
+| File | Contents |
+|------+----------|
+| =src/ui/windows/magic/lf-ui-spellbook-window.{h,c}= | the spellbook and its buy mode (=lf_ui_spellbook_window_set_buy_mode()=, =get_buy_mode()=) |
+| =src/ui/windows/magic/lf-ui-spellmaker-window.{h,c}= | the spellmaker and the effect settings editor |
+| =src/ui/windows/magic/lf-ui-potion-maker-window.{h,c}= | the potion maker |
+| =src/ui/windows/magic/lf-ui-item-maker-window.{h,c}= | the item maker |
+| =src/ui/windows/magic/lf-ui-use-magic-item-window.{h,c}= | the use magic item picker |
+| =src/ui/windows/magic/lf-ui-active-effects.{h,c}= | the HUD icons (=lf_ui_active_effects_get_icon_count()=, =get_icon_name()=) |
+| =src/ui/windows/magic/lf-ui-magic-private.h=, =lf-ui-magic-common.c= | the shared widgets and helpers (not installed, not scanned) |
+| =tests/test-magic-windows.c= | hermetic tests |
+| =tests/fixtures/lf-test-m5.{h,c}= (U5.4 block) | =lf_tm5_add_window_art()=: synthetic IMG art |
+
+Each window keeps its view state in its own slot of =LfUiWindows= (=spellbook_state=, =spellmaker_state=, =potion_maker_state=, =item_maker_state=, =use_item_state=, =effects_state=; contract U5.0), set with =lf_ui_win_set_state()=; the state is freed with the windows' shared state.
+
+* Shared widgets (=lf-ui-magic-private.h=)
+
+The frame model has four types (=Frame=, =Texture=, =FontString=, =Button=); the windows build DFU's controls from them.  Each widget is a record in the window's view state plus frames named after a prefix; clicks run the window's single action function with ids the window chose, so the overlays are modal by construction (the action handles the topmost open overlay first and ignores everything else).
+
+| Widget | DFU | Frames | Behaviour |
+|--------+-----+--------+-----------|
+| list | =ListBox= | =<prefix><n>= rows (Buttons), =<prefix>Up=, =<prefix>Down= | labels left aligned; DFU's colours: text (243,239,44), selected (162,36,12), unaffordable entries lerped 75 % to grey; empty rows disabled; selecting scrolls the selection into view |
+| popup | =DaggerfallMessageBox= | =<prefix>Popup= (a Button covering the window), =PopupBox=, =PopupText=, =PopupYes=, =PopupNo= | a message closes on any click; a question shows two buttons (Yes / No, Edit / Delete) and a click beside them cancels; the box grows with the wrapped text |
+| prompt | =DaggerfallInputMessageBox= | =<prefix>Prompt= (a modal backdrop), =PromptBox=, =PromptLabel=, =PromptField= (keyboard enabled), =PromptText=, =PromptOk=, =PromptCancel= | opening gives the field the keyboard focus (=lf_ui_manager_set_focus()=), closing takes it back, so the game's keys (Backspace casts!) work again; typed characters append (the game hands them over as one-character key names), Backspace deletes, Enter is OK, Escape cancels; the text is stripped |
+| picker | =DaggerfallListPickerWindow= | =<prefix>= (a backdrop Button: a click beside cancels), =<prefix>Box= (=PICK00I0.IMG=, its own size: 200x128 in the real data), =<prefix>Title=, =<prefix>Row0= .. =8= (26,27, 138x8), =<prefix>RowUp= (179,10), =<prefix>RowDown= (179,108) | a click on a row picks it |
+| icon picker | =SpellIconPickerWindow= | =<prefix>Icons= (backdrop), =IconsBox=, =<prefix>Icon0= .. =68= with their art =<prefix>Icon<n>Art= | 12 icons per row, 22 units apart; icons the user's atlas lacks are hidden |
+
+** Spell icons and target / element icons
+
+=SpellIconCollection=: =ICON00I0.IMG= is an atlas of 20 icons per row whose icon size is its width / 20 (320x64 in the real data: 16x16 icons, 69 used).  Icon /n/ is =classic:ICON00I0.IMG#x,y,d,d= with x = (n mod 20) d, y = (n div 20) d; an index past the atlas wraps.  The target icons are the 24x16 cells of =MASK04I0.IMG= at x 0, one row of 16 per target (caster, touch, single target at range, area around caster, area at range), the element icons the 16x16 cells at x 24 (fire, cold, poison, shock, magic); =MASK01I0.IMG= has the same layout in gold, the spellmaker's selection marks.  Mod icon packs (DFU =SpellIconPack=) are not supported yet: =icon_pack= of a bundle is ignored and the classic index used.
+
+** Text
+
+Messages DFU takes from TEXT.RSC are read from the user's TEXT.RSC (loaded once per UI manager) with a short English fallback of our own when the file or record is missing (records 454, 1650 .. 1653, 1657, 1658, 1702, 1704, 1705, 1707, 1708).  Effect descriptions are the effect's =spellbook_text= / =spellmaker_text= records with MacroHelper's effect macros expanded from the settings shown: =%bdr= =%adr= =%cld= (duration base, plus, per level), =%bch= =%ach= =%clc= (chance), =%1bm= =%2bm= =%1am= =%2am= =%clm= (magnitude base min and max, plus min and max, per level); other macros (=%pcn=) go through the HUD's formatting.  Without a record the window shows the effect's display name and the supported components.  DFU's short labels ("Caster only", "Fire based", "Effect not found") are DFU's own text.
+
+* Spellbook (=SpellbookWindow=)
+
+=SpellbookWindowMain= holds the art (259x164, centred on the 320x200 panel over the dimmed world); all positions below are relative to it.
+
+| Frame | DFU rectangle | Content |
+|-------+---------------+---------|
+| =SpellbookWindowSpell0= .. =15= | (5,13) 110x130, 16 rows | "cost - name" of the player's spells in spellbook order; the cost is =lf_magic_total_costs()= with the player's skills (a lycanthrope's spell shows 0); spells costing more than the player's magicka desaturated |
+| =SpellbookWindowSpellUp=, =Down= | (121,11), (121,132) 9x16 | select the previous / next spell |
+| =SpellbookWindowName= (+ =NameButton=) | (123,2) | the selected spell's name; a click asks for a new one (=Enter the spell name:=); a blank name changes nothing |
+| =SpellbookWindowPoints= | (214,2) | the player's "magicka/maximum" (not in buy mode) |
+| =SpellbookWindowIcon= (+ =IconButton=) | (149,14) 16x16 | the spell's icon; a click opens the icon picker, whose choice becomes the spell's icon |
+| =SpellbookWindowTarget=, =Element= | (182,14) 25x16, (223,14) 16x16 | the target and element icons |
+| =SpellbookWindowEffect0= .. =2= with =Effect<n>Group=, =Subgroup= | (138,40 / 78 / 116) 118x28, labels at y 5 and 17, centred | the effects' group and subgroup names ("Effect not found" and the key for an unknown effect); a click shows the effect's spellbook description |
+| =SpellbookWindowDelete= | (3,152) 38x9 | asks, then removes the spell; vampire and lycanthrope spells (bundle tags ="vampire"=, ="lycanthrope"=, DFU's) refuse |
+| =SpellbookWindowMoveUp=, =Sort=, =MoveDown= | (48,152), (90,152), (132,152) 38x9 | move the selected spell; Sort asks, then sorts by name, or by cost when the book is already in name order (both stable) |
+| =SpellbookWindowExit= | (216,149) 43x15 | closes |
+| =SpellbookWindowCast= | under the art, centred | "Cast" ("Buy" in buy mode): the classic double click as a button |
+
+A click selects a spell; a click on the selected spell (DFU's double click) or Cast readies it: =lf_effect_manager_set_ready_spell()= (free for a lycanthrope's spell), and the window closes.  A refusal (not enough spell points, silenced, a cast in progress) keeps the window open with the reason in a popup; the effect manager also posts its own HUD message.  Changed spells (name, icon) are copies replacing the shared record at the same index (DFU =SetSpell=).
+
+** Buy mode
+
+=lf_ui_spellbook_window_set_buy_mode(ui, TRUE)= before opening (M6's spell sellers): the list offers every standard spell of the user's SPELLS.STD that converts (=lf_effect_registry_spell_to_bundle_settings()=; internal spells whose names start with "!" are left out; classic allows buying a spell twice), sorted by name; =SPBK01I0.IMG=; =SpellbookWindowGold= (116,154) shows the player's gold and =SpellbookWindowCost= (76,154) the price: four times the spell point cost.  =SpellbookWindowBuy= (Delete's rectangle), Cast or a second click asks "Buy /name/ for /n/ gold?" ("You do not have enough gold" first: TEXT.RSC 454); Yes takes the gold and appends the spell.  Closing the window ends buy mode.  Not yet: the trade price of the building's quality (=FormulaHelper.CalculateTradePrice=), the Witches Festival half price and the spellbook item check arrive with M6's guilds and shops.
+
+* Spellmaker (=SpellmakerWindow=)
+
+=SpellmakerWindowBackground= (=INFO01I0.IMG=) fills the panel; positions are panel coordinates.
+
+| Frame | DFU rectangle | Content |
+|-------+---------------+---------|
+| =SpellmakerWindowEffect0= .. =2= | (3,30 / 62 / 94) 230x9 | the effects' display names, centred; a click on a used slot asks "Edit or delete" (TEXT.RSC 1708): Edit opens the settings editor, Delete frees the slot |
+| =SpellmakerWindowAddEffect= | (244,114) 28x28 | the group picker (=lf_effect_registry_get_group_names()= at =LF_MAGIC_STATION_SPELLMAKER=), then the subgroup picker (=get_templates_in_group()=, sorted by subgroup), unless the group is one effect without subgroup; the effect takes the first free slot with DFU's default settings (every value 1) and the editor opens.  A full spell (three effects) refuses (1707) |
+| =SpellmakerWindowBuy=, =New=, =Exit= | (244,147), (244,163), (244,179) 24x16 | buy; a new empty spell; close |
+| =SpellmakerWindowTarget<Caster/Touch/Range/AroundCaster/AreaAtRange>= with =...Selected= | (275,114 + 16 n) 24x16 | the target; the selection marked in gold |
+| =SpellmakerWindowElement<Fire/Cold/Poison/Shock/Magic>= with =...Selected= | (299,114 + 16 n) 16x16 | the element |
+| =SpellmakerWindowNextIcon=, =PreviousIcon=, =Icon= (=IconArt=) | (275,80), (275,96) 9x16, (288,94) 16x16 | the spell's icon (default 1); the icon opens the icon picker |
+| =SpellmakerWindowName= (+ =NameButton= (59,184) 142x7) | (60,185) | the name; a click asks for it |
+| =SpellmakerWindowMaxSpellPoints=, =Gold=, =GoldCost=, =SpellPointCost= | (43,149), (39,158), (59,167), (70,176) | the player's maximum magicka and gold, the spell's gold and spell point costs |
+
+Targets (=UpdateAllowedButtons=): an empty spell allows every target and only magic; otherwise the targets every effect allows (least permissive) and the elements any effect allows plus magic (most permissive).  A click on a disallowed target or element does nothing; when an added effect disallows the current choice the first allowed one (in button order) is chosen.  Costs are =lf_magic_total_costs()= of the spell being built with the player as the caster (an empty spell costs nothing, as DFU).
+
+Buy: an empty spell ("The spell has no effects"), too little gold (1702), no name (1704) refuse in that order; otherwise the gold goes, a =spell= bundle with the target, element, name, icon and effects (slot order) joins the player's spellbook, "inscribed" (1705) shows, and closing it starts a new spell.  The spellbook item check and the mages guild gate arrive with M6.
+
+** The settings editor (=SpellmakerWindowEditor=)
+
+=MASK05I0.IMG= over the panel, mouse-opaque.  =SpellmakerWindowEditorDescription= (5,19) is the effect's spellmaker description with the editor's values in its macros, wrapped to 306 units.  Eleven spinners =SpellmakerWindowEditor<Name>= (Frames 24x16 with =<Name>Up= (0,0,24,5), =<Name>Value= (centred at 12,5), =<Name>Down= (0,11,24,5)):
+
+| Name | Position | Range |
+|------+----------+-------|
+| =DurationBase=, =DurationPlus=, =DurationPerLevel= | (64,94), (104,94), (160,94) | 1-60, 1-60, 1-20 |
+| =ChanceBase=, =ChancePlus=, =ChancePerLevel= | (64,114), (104,114), (160,114) | 1-100, 1-100, 1-20 |
+| =MagnitudeBaseMin=, =MagnitudeBaseMax=, =MagnitudePlusMin=, =MagnitudePlusMax=, =MagnitudePerLevel= | (64,134), (104,134), (144,134), (184,134), (235,134) | 1-100 (four), 1-20 |
+
+Only the components the effect supports show.  Raising a magnitude minimum above its maximum raises the maximum; lowering a maximum below its minimum lowers the minimum (DFU's spinner handlers).  =SpellmakerWindowEditorCost= (275,119) is the effect's own spell point cost (=lf_magic_effect_costs()=); =SpellmakerWindowEditorExit= (281,94) closes the editor.
+
+* Potion maker (=PotionMakerWindow=)
+
+=PotionMakerWindowBackground= (=MASK00I0.IMG=) fills the panel.
+
+| Frame | DFU rectangle | Content |
+|-------+---------------+---------|
+| =PotionMakerWindowIngredient0= .. =11= with =<n>Icon=, =<n>Label=, =<n>Count= | grid at (16,30): columns 0 / 56 / 112, rows 0 / 38 / 76 / 114, 28x28 | the player's unenchanted ingredient stacks (the FALL.EXE template's ingredient flag) with units left outside the cauldron, in inventory order: icon (scaled to 80 %), name in capitals under it, remaining count |
+| =PotionMakerWindowIngredientsUp=, =Down= | (5,30), (5,156) 9x16 | scroll a row of three |
+| =PotionMakerWindowCauldron0= .. =7= | grid at (221,30): columns 0 / 56, rows as above | the cauldron, at most eight units; a click takes a unit out |
+| =PotionMakerWindowRecipes= | (169,26) 36x16 | the recipes the player carries (recipe sheets: miscellaneous item 278 with a recipe key known to the registry), sorted by name, in a picker; picking one fills the cauldron with its ingredients when the player has them all ("You do not have the required ingredients." otherwise) |
+| =PotionMakerWindowMix= | (169,42) 36x16 | =lf_potion_brew()= with the cauldron's units; the answer shows ("The potion has been mixed." or the reason); the inventory is read again and the cauldron empties |
+| =PotionMakerWindowName= | (33,185) | the potion the mix makes (=lf_potion_find_recipe()=), else the picked recipe's name |
+| =PotionMakerWindowGold=, =Exit= | (237,185), (290,178) 24x16 | the gold; close |
+
+The cauldron holds references to the player's stacks and nothing leaves the inventory before Mix (DFU splits clones).  Recipe names are the recipe's text key in title case ("healing" becomes "Healing") until the localized names of DFU's =TextManager= get a home.
+
+* Item maker (=ItemMakerWindow=)
+
+=ItemMakerWindowBackground= (=ITEM00I0.IMG=) fills the panel.
+
+| Frame | DFU rectangle | Content |
+|-------+---------------+---------|
+| =ItemMakerWindowTab<WeaponsAndArmor/MagicItems/ClothingAndMisc/Ingredients>= with =...Selected= | (175,6 / 15 / 24 / 33) 81x9 | the item filter; the selected tab drawn from =ITEM01I0.IMG#0,9n,81,9= |
+| =ItemMakerWindowItem0= .. =3= with =<n>Icon= | (263,49 + 37 n) 50x37 | the tab's items: weapons and armor without arrows (template 131); magic items: nothing (classic); clothing and jewellery; gems that are ingredients.  Enchanted items and potions are never offered; the selected item leaves the list |
+| =ItemMakerWindowItemsUp=, =Down= | (253,49), (253,181) 9x16 | scroll |
+| =ItemMakerWindowSelected= with =SelectedIcon= | (196,68) 50x37 | the item to enchant; a click puts it back (and drops the choices) |
+| =ItemMakerWindowPowers=, =SideEffects= | (8,183), (106,183) 77x10 | the primary picker, then the variant picker (see below); "An item must be selected" (1653) and the ten-enchantment limit (1657, 1658) first |
+| =ItemMakerWindowPower0= .. =9=, =ItemMakerWindowSideEffect0= .. =9= | (10,58), (108,58) 75x12 rows | the chosen powers and side effects as "primary secondary (points)"; forced enchantments are dimmed and go only with their parent; a click on any other asks, then removes it with the enchantments it forced |
+| =ItemMakerWindowName= (+ =NameButton= (4,2) 157x7) | (52,3) | the new name (the item's name when selected); a click asks for it |
+| =ItemMakerWindowGold=, =GoldCost=, =EnchantmentCost= | (71,15), (64,27), (98,39) | the gold; =lf_enchant_get_settings_cost()= of every choice (gold and points); "points/capacity" with =lf_enchant_get_capacity()= |
+| =ItemMakerWindowEnchant=, =Exit= | (200,115) 43x15, (202,176) 39x22 | enchant; close |
+
+Pickers (=EnchantmentPrimaryPicker_OnUseSelectedItem= ...): the effects of =lf_effect_registry_get_enchantment_templates()= offering the kind (=lf_effect_get_enchantment_settings()=: cost above 0 a power, otherwise a side effect), without effects already chosen (unless =allow-multiple-primary=), weapon-only effects for other items, and effects exclusive to a chosen enchantment (=lf_effect_is_enchantment_exclusive_to()=); labelled with the group name.  An effect with a single variant of the kind is added at once, unless it is soul bound (the soul must be chosen); otherwise its variants are offered (sorted with =alpha-sort-secondary=; without already chosen ones unless =allow-multiple-secondary=; without exclusive ones).  The chosen variant brings its forced enchantments (=lf_effect_get_forced_enchantments()=; a soul gem's soul), sorted into powers and side effects and tied to it; when they do not fit in the ten "There is no room in the item for that." shows.
+
+Enchant (=EnchantButton_OnMouseClick=): an item (1653), choices ("You have not prepared enchantments for this item."), the gold (1650) and the capacity (1651) are checked; one item of a stack is split off (a copy with a new uid) and =lf_enchant_apply()= gets every choice and the name with the player as the enchanter.  Only when it succeeds does the gold go, the split item join the inventory, "enchanted" (1652) show and the window reset; a refusal shows its reason and changes nothing.
+
+* Use magic item (=UseMagicItemWindow=)
+
+No dimming (DFU's clear parent panel): only the picker =UseMagicItemWindowPicker= (see the shared widgets).  It lists the player's potions (an item with a potion recipe that is not a recipe sheet) and items with a used payload (=lf_enchant_is_usable()=) by their long names, in inventory order; the title says "You have no usable magic items." when there are none.  Picking one closes the window, then uses it: a potion through =lf_potion_drink()= (one of the stack goes), anything else through =lf_enchant_use_item()= (its spell becomes the ready spell without cost).  A refusal is posted to the HUD (=lf_effect_manager_post_message()=); a use fires =inventory-changed= (reason ="use"=).  A click beside the picker closes the window.
+
+* Active effect icons (=HudActiveEffects=)
+
+=HUDActiveSpells= with DFU's "classic" positioning.  The frame covers the HUD's 320x200 canvas (under =HudFrame= when it exists, else stratum low), takes no clicks and holds a pool of 24 icons =HudActiveEffectsIcon0= .. =23= (16x16).
+
+- A live bundle of the player shows an icon when one of its effects wants one (=show_spell_icon=) and has rounds left (=rounds remaining >= 0=, DFU's test) or the bundle comes from an equipped item; the icon is the bundle's =icon_index=.
+- Bundles the player cast on itself go in rows from (27,16) to the right, 24 units apart, 12 per row, further rows 24 down; every other bundle (spells of others, diseases, poisons, held items) from (27,177), further rows 24 up.  Pool slots follow bundle order.
+- Icons of bundles whose longest effect has fewer than two rounds left blink every 0.25 s while the game runs (not items); while a window holds the game they stay on.
+- The icons follow =LfEffectManager::bundle-assigned= and =::bundle-removed= of the current player at once, and are checked again on every UI update (magic rounds pass; =lf_effect_manager_clear()= of a new game or a load is silent; the player itself changes with new games and loads: the window reconnects).
+- =lf_ui_active_effects_get_icon_count(ui, self)= and =lf_ui_active_effects_get_icon_name(ui, n)= (the bundle's name without a leading "!", DFU's tooltip text) let addons draw tooltips; the built-in UI has no tooltip widget yet (M10).
+- Not yet: DFU's other positioning schemes (medium, small, decks, vertical, horizontal) and the large HUD's adjustment (no large HUD before M10).
+
+* Limits and later milestones
+
+- The classic skin has no alternate transparent palette index: DFU loads =INFO01I0=, =MASK05I0=, =MASK00I0= and =ITEM00I0= with index 12 transparent over a 60-75 % black panel; here the art is opaque.
+- Mod spell icon packs, tooltips on the HUD icons, the effect description pop-up's text tokens (colour and centring codes are flattened to lines).
+- Guild gating, spell seller prices, the spellbook item check: M6.  U5.5 implements the potion and enchantment calls the potion maker, item maker and use magic item window make; until then they answer as the contract's stubs (no recipe found, capacity 0, "not implemented"), which the windows show faithfully.
+
+* Tests
+
+=tests/test-magic-windows.c= (hermetic; a session on the synthetic world with the M3 classes, the M5 SPELLS.STD / MAGIC.DEF and =lf_tm5_add_window_art()=; the UI at 320x200 without a GPU; driven by =lf_ui_button_click()= and =lf_ui_manager_key()=):
+
+- =/magic-windows/icons-and-art=: icon, target and element sources; with the classic skin the atlas decides the icon count (the 60-icon synthetic atlas hides icons 60 .. 68) and the book takes its art's size;
+- =/magic-windows/spellbook/list=, =cast=, =edit=, =buy=: rows, costs and colours, selection, arrows, effect descriptions, modality; refusal with too little magicka, readying by a second click and by Cast; moving, both sorts, renaming by typing (focus taken and given back), Escape and blank names, the icon picker, deleting and the vampire refusal, an unknown effect; buy mode's offer, price, gold refusal, the purchase and the end of buy mode on close;
+- =/magic-windows/spellmaker=: defaults, the group and subgroup pickers, the editor's supported spinners and their coupling, the editor's cost, target and element restrictions, costs against =lf_magic_total_costs()=, the buy refusals and the inscribed spell, edit and delete, the three-effect limit, New and cancelling a picker;
+- =/magic-windows/active-effects=: rows, positions and wrapping, the icon's source and name, blinking and holding while a window is open, removal by signal and by a silent clear, following a new player;
+- =/magic-windows/use-magic-item=, =potion-maker=, =item-maker=: lists and filters, the cauldron, recipes, the pickers with variants and forced enchantments, removal, renaming; mixing, enchanting and using compared with what the U5.5 API answers, never leaving a half-done state (no gold taken, no stack split, without success);
+- =/magic-windows/gate-and-routing=, =create-twice=, =no-player=: the crafting gate, the keys, the prompt's focus on close, double creation, windows without a player and after the session is gone.
+
+=tests/arena2/test-arena2-data.c= (=/arena2/m5/magic-windows=, =make test-arena2=): the windows' art decodes at DFU's sizes (=SPBK00I0= 259x164, =INFO01I0=, =MASK05I0=, =MASK00I0=, =ITEM00I0= 320x200, =ITEM01I0= 81x36, =ICON00I0= 320x64 holding the 69 icons, =MASK04I0= / =MASK01I0= 40x80, =PICK00I0=); the starting spells show in the spellbook; buy mode offers every standard spell that converts, each icon decodes, and the Damage / Heal Health descriptions come from TEXT.RSC with no macro left; the spellmaker's groups and the editor's description.
