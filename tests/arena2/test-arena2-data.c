@@ -15,6 +15,7 @@
 #include "combat/lf-combat-private.h"
 #include "ui/windows/chargen/lf-chargen-private.h"
 #include "media/lf-video-player-private.h"
+#include "magic/effects/lf-effects-c-private.h"
 
 #include <libregnum.h>
 #include <yaml-glib.h>
@@ -3169,6 +3170,181 @@ test_magic_def(void)
 	g_test_message("MAGIC.DEF: %u templates, %u artifacts", lf_magic_def_get_count(magic), artifacts);
 }
 
+/* --- U5.2c (m5-effects-c): enchantments, curses, artifacts on real data --- */
+
+/* the SPELLS.STD of the install, NULL (and a skip) without one */
+static LfSpellsStd *
+effects_c_spells(void)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(GError) error = NULL;
+	LfSpellsStd *spells;
+
+	path = lf_spells_std_find(arena2);
+	if (path == NULL) {
+		g_test_skip("SPELLS.STD is absent from this install");
+		return NULL;
+	}
+	spells = lf_spells_std_new_from_file(path, &error);
+	g_assert_no_error(error);
+	return spells;
+}
+
+/*
+ * Every spell the cast-when enchantments offer (enchantment-effects.yaml)
+ * and every curse spell (diseases.yaml) exists in the user's SPELLS.STD,
+ * so the item maker offers DFU's full lists; with the spells loaded the
+ * effects' settings name them after the user's data.
+ */
+static void
+test_effects_c_spells(void)
+{
+	static const gchar *const keys[] = { "CastWhenUsed", "CastWhenHeld", "CastWhenStrikes" };
+	g_autoptr(LfSpellsStd) spells = NULL;
+	g_autoptr(GArray) common = NULL;
+	guint offered;
+	guint k;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	spells = effects_c_spells();
+	if (spells == NULL)
+		return;
+
+	offered = 0;
+	for (k = 0; k < G_N_ELEMENTS(keys); k++) {
+		g_autofree gchar *path = NULL;
+		g_autoptr(GVariant) list = NULL;
+
+		path = g_strdup_printf("%s/spells", keys[k]);
+		list = lf_tables_lookup(lf_tables_get_default(), "enchantment-effects", path);
+		g_assert_nonnull(list);
+		for (i = 0; i < g_variant_n_children(list); i++) {
+			g_autofree gchar *id_path = NULL;
+			const LfSpellRecord *record;
+			gint id;
+
+			id_path = g_strdup_printf("%s/spells/%u/0", keys[k], i);
+			id = lf_effects_c_table_int("enchantment-effects", id_path, -1);
+			record = lf_spells_std_lookup(spells, id);
+			g_assert_nonnull(record);
+			g_assert_cmpstr(record->name, !=, "");
+			g_assert_cmpint(lf_effects_c_enchantment_cost(keys[k], id), >, 0);
+			offered++;
+		}
+	}
+	g_assert_cmpuint(offered, ==, 36 + 25 + 12);
+
+	/* the curses' spells */
+	g_assert_nonnull(lf_spells_std_lookup(spells,
+	                                      lf_effects_c_table_int("diseases", "lycanthropy/spell", -1)));
+	common = lf_effects_c_table_ints("diseases", "vampirism/common-spells");
+	g_assert_cmpuint(common->len, ==, 3);
+	for (i = 0; i < common->len; i++)
+		g_assert_nonnull(lf_spells_std_lookup(spells, g_array_index(common, gint, i)));
+	for (i = 150; i <= 158; i++) {
+		g_autofree gchar *path = NULL;
+		g_autoptr(GArray) clan = NULL;
+		guint j;
+
+		path = g_strdup_printf("vampirism/clan-spells/%u", i);
+		clan = lf_effects_c_table_ints("diseases", path);
+		for (j = 0; j < clan->len; j++)
+			g_assert_nonnull(lf_spells_std_lookup(spells, g_array_index(clan, gint, j)));
+	}
+	g_test_message("enchantments offer %u standard spells", offered);
+}
+
+/*
+ * Every enchantment of every MAGIC.DEF template is one the Enchanting and
+ * Special effects implement (DFU leaves vision and walking problems
+ * unimplemented): its classic type maps to a registered effect, a spell
+ * parameter to a standard spell, an artifact power to its effect key.
+ */
+static void
+test_effects_c_magic_def(void)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(LfMagicDef) magic = NULL;
+	g_autoptr(LfSpellsStd) spells = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GHashTable) by_type = NULL;
+	g_auto(GStrv) keys = NULL;
+	LfEffectRegistry *registry;
+	guint mapped;
+	guint powers;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	spells = effects_c_spells();
+	if (spells == NULL)
+		return;
+	path = data_path("MAGIC.DEF");
+	magic = lf_magic_def_new_from_file(path, &error);
+	g_assert_no_error(error);
+
+	/* classic type -> enchantment effect key, from the effects' offers */
+	registry = lf_effect_registry_get_default();
+	by_type = g_hash_table_new(g_direct_hash, g_direct_equal);
+	keys = lf_effect_registry_get_keys(registry);
+	for (i = 0; keys[i] != NULL; i++) {
+		g_autoptr(GPtrArray) offers = NULL;
+
+		offers = lf_effect_get_enchantment_settings(lf_effect_registry_get_template(registry,
+		                                                                            keys[i]));
+		if (offers != NULL && offers->len > 0)
+			g_hash_table_insert(by_type, GINT_TO_POINTER(
+				((const LfEnchantmentSettings *)g_ptr_array_index(offers, 0))->classic_type),
+				keys[i]);
+	}
+	/* the spell enchantments offer nothing without a session's spells */
+	g_hash_table_insert(by_type, GINT_TO_POINTER(LF_ENCHANTMENT_TYPE_CAST_WHEN_USED), "CastWhenUsed");
+	g_hash_table_insert(by_type, GINT_TO_POINTER(LF_ENCHANTMENT_TYPE_CAST_WHEN_HELD), "CastWhenHeld");
+	g_hash_table_insert(by_type, GINT_TO_POINTER(LF_ENCHANTMENT_TYPE_CAST_WHEN_STRIKES),
+	                    "CastWhenStrikes");
+	g_hash_table_insert(by_type, GINT_TO_POINTER(LF_ENCHANTMENT_TYPE_SOUL_BOUND), "SoulBound");
+
+	mapped = 0;
+	powers = 0;
+	for (i = 0; i < lf_magic_def_get_count(magic); i++) {
+		const LfMagicItemTemplate *t;
+		guint e;
+
+		t = lf_magic_def_get_template(magic, i);
+		for (e = 0; e < LF_MAGIC_ITEM_ENCHANTMENT_COUNT; e++) {
+			gint type;
+			gint param;
+
+			type = t->enchantment_types[e];
+			param = t->enchantment_params[e];
+			if (type < 0 || type == LF_ENCHANTMENT_TYPE_VISION_PROBLEMS ||
+			    type == LF_ENCHANTMENT_TYPE_WALKING_PROBLEMS)
+				continue;
+			if (type == LF_ENCHANTMENT_TYPE_SPECIAL_ARTIFACT_EFFECT) {
+				const gchar *key;
+
+				g_assert_cmpint(param, >=, 0);
+				g_assert_cmpint(param, <, LF_EFFECTS_C_ARTIFACT_COUNT);
+				key = lf_effects_c_artifact_key(param);
+				if (key != NULL) {
+					g_assert_true(lf_effect_registry_has_key(registry, key));
+					powers++;
+				}
+				continue;
+			}
+			g_assert_nonnull(g_hash_table_lookup(by_type, GINT_TO_POINTER(type)));
+			if (type <= LF_ENCHANTMENT_TYPE_CAST_WHEN_STRIKES)
+				g_assert_nonnull(lf_spells_std_lookup(spells, param));
+			mapped++;
+		}
+	}
+	g_assert_cmpuint(mapped, >, 0);
+	g_assert_cmpuint(powers, >=, 9);
+	g_test_message("MAGIC.DEF: %u enchantments mapped, %u artifact powers", mapped, powers);
+}
+
 /* --- U4.8 (m4-video): cinematics through LfVideoPlayer --- */
 
 /*
@@ -4390,6 +4566,9 @@ main(
 	g_test_add_func("/arena2/tables/books", test_books);
 	g_test_add_func("/arena2/tables/spells", test_spells_std);
 	g_test_add_func("/arena2/tables/magic", test_magic_def);
+	/* M5 effects (U5.2c) */
+	g_test_add_func("/arena2/m5/effects-c/spells", test_effects_c_spells);
+	g_test_add_func("/arena2/m5/effects-c/magic-def", test_effects_c_magic_def);
 	g_test_add_func("/arena2/m4/video-intro", test_m4_video_intro);
 	g_test_add_func("/arena2/m4/video-all", test_m4_video_all);
 	g_test_add_func("/arena2/m4/music/playlists", test_m4_music_playlists);
