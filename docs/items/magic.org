@@ -1,0 +1,171 @@
+#+title: Magic items, enchantments and potions
+#+description: Enchanted items in play (payloads, held effects, strikes, rounds, rerolls, wear), the item maker, MAGIC.DEF magic items and artifacts, potion recipes, drinking and brewing, magic loot (M5, U5.5)
+#+authors: Zach Podbielniak
+#+categories: librefall items magic m5
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+U5.5 of the magic milestone gives items their magic.  Three public headers carry it, all headless (no GPU, deterministic through the session's =LfRandom=) and tested in =tests/test-magic-items.c=:
+
+| Header | What it does | Daggerfall Unity source (MIT) |
+|--------+--------------+-------------------------------|
+| =src/items/lf-enchant.h= | an item's enchantments as settings, the payload dispatcher, the session attachment (equip, unequip, strikes, magic rounds, rerolls), using items, capacity and the item maker | =EntityEffectManager= (=DoItemEnchantmentPayloads= and its helpers, =DoMagicRound=, =RerollItemEffects=), =ItemEquipTable=, =DaggerfallUnityItem= (=GetCombinedEnchantmentSettings=, =SetEnchantments=, =LowerCondition=, =ItemBreaks=), =FormulaHelper= (=GetItemEnchantmentPower=, =CalculateCastingCost=, =GetSpellEnchantPtCost=), =DaggerfallItemMakerWindow=, =WeaponManager= / =EnemyAttack= strikes |
+| =src/items/lf-potion.h= | recipes from =data/tables/potion-recipes.yaml=, potion and recipe items, drinking, the potion maker | =EntityEffectManager.DrinkPotion=, =EntityEffectBroker= recipe index, =ItemBuilder.CreatePotion= / =CreateRandomPotion= / =CreateRandomRecipe=, =DaggerfallPotionMakerWindow.MixCauldron=, the effects' =SetPotionProperties= |
+| =src/magic/lf-magic-items.h= | MAGIC.DEF templates to items, artifacts | =ItemBuilder.CreateRandomMagicItem= / =CreateRegularMagicItem=, =DaggerfallUnityItem.SetArtifact=, =ItemHelper= artifact templates and images |
+
+Private helpers shared by the three and by the U5.5 blocks of the loot generator and the inventory window live in =src/items/lf-magic-items-private.h=.  The enchantment /effects/ themselves (CastWhenUsed, ExtraSpellPts, the artifact powers ...) are U5.2c's ([[file:../magic/enchanting.org][magic/enchanting.org]]); this unit decides when their payloads run and applies what they return.
+
+Numbers no Daggerfall file holds readably are tables with a provenance header:
+
+- =data/tables/enchantments.yaml=: material multipliers of the enchantment capacity, the item maker's gold per point and enchantment cap, the worth of MAGIC.DEF powers (=ItemBuilder.enchantmentPointCostsForNonParamTypes=, =enchantmentPtsForItemPowerArrays=), the classic casting cost tables (=CalculateCastingCost=: effect indices, coefficients, settings types, range modifiers), the enemy weapon poison chances and the artifact images.
+- =data/tables/potion-recipes.yaml=: DFU's twenty potion recipes (effect key, text key, English display name, price, image, ingredient template numbers, settings, secondary effects).
+
+Names come from the user's data at run time: magic item and artifact names from MAGIC.DEF, spell names from SPELLS.STD.  The only strings in the tables are DFU's effect keys and its English recipe names (=Internal_Strings.csv=, MIT).
+
+* Enchantments of an item
+
+An =LfItem= carries classic enchantments (=lf_item_add_enchantment(type, param)=, DFU =EnchantmentTypes=) and custom ones (=lf_item_add_custom_enchantment(key, param)=).  =lf_enchant_get_item_settings(item, registry)= is DFU's =GetCombinedEnchantmentSettings=: the classic ones first (empty slots and unknown types skipped), then the custom ones, as =LfEnchantmentSettings=.
+
+The effect key of a classic enchantment is DFU's enum identifier: =EnchantmentTypes= names ("CastWhenUsed", "ExtraSpellPts", ... "BadRepWith"), and for =special-artifact-effect= the =ArtifactsSubTypes= name of the parameter ("Masque_of_Clavicus" .. "Ebony_Blade"), =lf_enchant_classic_effect_key()=.  When the registry holds that effect, its own offer for the parameter (=lf_effect_find_enchantment_settings()=) fills in the item maker names and cost; the item's type and parameters always win.
+
+* Payloads
+
+=lf_enchant_do_payloads(manager, context, item, collection, target, damage)= is =DoItemEnchantmentPayloads=.  For each enchantment whose effect is registered (a missing effect is skipped with a debug message) and per context bit:
+
+| Context | Requires the effect's flag | What happens |
+|---------+----------------------------+--------------|
+| =equipped= | yes | the payload callback; its durability loss wears the item |
+| =held= | yes | a =held-magic-item= bundle (no target, no element, named after the key) with the one effect and the enchantment parameter, tied to the item (=from-equipped-item=), assigned with saving throws bypassed; the constant effects apply at once (=lf_effect_manager_update(manager, 0)=) |
+| =unequipped= | the callback only with the flag | every live bundle tied to the item is removed, modifiers recomputed |
+| =used= | yes | the callback; =remove-item= takes the item out of the collection, otherwise its durability loss wears it |
+| =strikes= | yes | the callback with the target and the damage; its durability loss wears the weapon, its =strikes-modulate-damage= is summed |
+| =breaks= | yes | the callback |
+| =magic-round=, =reroll-effect= | yes | the callback, only while the item's condition is above 0 |
+
+The return value is the damage the strikes add, clamped so the hit never goes below 0 (DFU clamps =damageOut=).  The item is held for the whole run, so a payload that uses it up does not pull it from under the loop.
+
+** Wear and breaking
+
+=lf_enchant_lower_condition()= (private) is =LowerCondition=: above 0 the condition just drops.  At 0 the item breaks (=ItemBreaks=): "/name/ has broken." goes to the HUD (the player only), the owner takes it off with its unequipped payloads, the breaks payloads run, and the item leaves its collection (DFU's default: magic repairs are off).
+
+* The session attachment
+
+=lf_enchant_attach(session)= (the session calls it once, after the default player) follows the session's player:
+
+- *Equipment*: it listens to the player's =LfEquipTable::changed= and compares the worn items with the last look: what left runs =unequipped=, what arrived =equipped | held= (=ItemEquipTable.StartEquippedItem= / =StopEquippedItem=).  Two-handed weapons count once.  Its own unequips (breaking, the item maker) mute the listener and run the payloads themselves.
+- *Following the player*: the player is rebound on =new-game= (worn enchanted gear starts, as a new character's would), on =load= (no payloads: the restored effect bundles are the running effects, items found by uid), and on =pre-update= when a script or test set another player (worn enchanted items without a running bundle start).
+- *Strikes*: on the =damage= hook (transform) a =melee= or =ranged= hit whose attacker (the player by =LF_ENTITY_PLAYER_LOAD_ID=, otherwise found in the entity manager) holds an enchanted weapon (right hand, else left hand) runs the strikes payloads; the amount changes by what they add.  This covers the player's weapon (DFU =WeaponManager=) and enemies' weapons (=EnemyAttack=).
+- *Magic rounds* (=magic-round= hook, after the managers' rounds): every equipped item of the player holding a live bundle runs its =magic-round= payloads once; an item whose held effects are =LF_ENCHANT_REROLL_HOURS= (6) game hours old (=lf_item_get_time_effects_rerolled()=) is scheduled for a reroll; equipped items worn to 0 by the payloads break.
+- *Rerolls* (=rest-end= hook, DFU's =OnSleepEnd= / synthetic time end): each scheduled item's recastable bundles (=LF_BUNDLE_RUNTIME_ITEM_RECAST=) go; if it is still worn its =reroll-effect= payloads run and the classic minute is stored.
+
+The attachment holds weak references to the session, the player and its equip table and its own reference to the hook bus, so it never keeps the session alive and its handlers leave the bus with it.  It also tells the session's item template table which session it belongs to (=lf_magic_items_set_session()=), which is how the loot generator and the public magic item constructors find MAGIC.DEF, SPELLS.STD, the effect registry and the enemy catalog.
+
+Only the player's equipment runs equip payloads (DFU wires equip tables to every entity behaviour; librefall's enemies receive their equipment before they have a session-bound manager).  Enemies' weapon strikes run.
+
+* Using items
+
+- =lf_enchant_is_usable(item, registry)=: an enchantment of the item has an effect with the =used= payload flag (the use magic item window lists these).
+- =lf_enchant_use_item(manager, item, collection)=: =LF_ERROR_NOT_FOUND= ("/name/ has no power to use") without one, otherwise the =used= payloads.  DFU's CastWhenUsed (U5.2c) readies the spell without cost (caster-only spells land at once) and wears the item by 10 uses; MAGIC.DEF uses are the item's condition, so an item of 20 uses casts twice and then breaks and is gone.
+
+The inventory window's use mode (=src/ui/windows/lf-ui-inventory-window.c=, U5.5 block, DFU =DaggerfallInventoryWindow.UseItem=): a potion is drunk; an item with a used power closes the inventory and is used; anything else is "You cannot use this item." for now (books, maps, light sources come with later milestones).  The tab filter follows DFU's =AddLocalItem=: enchanted items and the spellbook show only on the magic items tab.
+
+* Capacity and the item maker
+
+- =lf_enchant_get_capacity(item)= (=GetItemEnchantmentPower=): the template's enchantment points plus floor(points x the material multiplier); weapons by their material (iron -25 % .. daedric +200 %), plate armor by its plate material, leather and chain armor and every other item at the base.
+- =lf_enchant_get_settings_cost(registry, settings, &points, &gold)= (=DaggerfallItemMakerWindow=): points are the sum of every chosen enchantment's cost except the ones a parent forced (=parent_enchantment= ≠ 0); side effects have negative costs and give points back.  Gold is =gold-per-point= (10) times the powers (positive costs, forced ones included).
+- =lf_enchant_apply(item, registry, settings, name, owner)= (=SetEnchantments=): everything is checked before anything changes: an empty list or an enchantment without key, or neither classic type nor custom parameter, is =LF_ERROR_INVALID_DATA=; points above the capacity are =LF_ERROR_NOT_ALLOWED= ("cannot be enchanted beyond its limit").  Then the =enchanted= payloads run (no user, no target), the owner takes the item off with the old enchantments' payloads (it must equip it again so the equip payloads run), the enchantments are replaced (custom when a custom parameter is set, classic otherwise; at most =max-enchantments=, 10), the item is identified and renamed when a name is given.  Charging the gold is the window's (U5.4) job.
+
+* Classic spell costs
+
+=lf_enchant_classic_casting_cost(record)= (private) is DFU's reversed classic =CalculateCastingCost= in its item maker form: for each used effect slot, the effect type and subtype pick a coefficient row, the effect type a settings type that decides which of duration, chance and magnitude the four coefficients weigh (=getCostFromSettings=, integer arithmetic in DFU's order), times (110 - 50) / 100; then times the range type modifier, halved, at least 5.  =lf_enchant_spell_enchant_cost(spells, id)= is ten times that (=GetSpellEnchantPtCost=), the enchantment points of a spell enchantment and the worth of MAGIC.DEF spell items.  A per-level divisor of 0 counts as 1 where DFU would divide by zero.
+
+* MAGIC.DEF magic items and artifacts
+
+MAGIC.DEF holds 59 templates in the classic data: 36 regular magic items and 23 artifacts (DFU's =ArtifactsSubTypes=, in order).  The artifact index of a template is its position among the artifact templates (=lf_magic_items_artifact_index()=, private).
+
+- =lf_magic_items_create(magic_def, index, templates, level, random)= (and =lf_magic_items_create_full()= with the base gender, spells and catalog, private):
+  - *Regular* (=CreateRegularMagicItem=): the template's group class picks the base group (class 0 one of armor, weapons, men's clothing, religious items, women's clothing, gems, jewellery; class 1 one of armor, weapons, men's clothing, women's clothing, jewellery; class 2 weapons; anything else jewellery, DFU's fall-through), the base item is random in it (weapons are rerolled while they are arrows, at most 64 times; clothing follows the gender), then the MAGIC.DEF name (custom name), all enchantments, uses as condition and maximum, and the worth: spell enchantments their spell's enchantment points, the parameterless powers (repairs objects .. strengthens armor) their fixed points, soul bound items the soul's points (enemy catalog), the other powers their parameter's points, side effects nothing.  Regular magic items are found unidentified.
+  - *Artifacts* (=SetArtifact=): the template's group and group index are the base item (armor in its plate material 0x200 + material, weapons in their material), the MAGIC.DEF worth, uses as condition, the base template's weight without material scaling, the artifact image (TEXTURE.432 male / 433 female, DFU's record per artifact), =lf_item_set_artifact(index)=, identified.
+  - A bad index is =LF_ERROR_NOT_FOUND=.  Without a session behind the templates the default registry's spells are used (none: spell items are worth 0) and the base gender is male.
+- =lf_magic_items_create_random()= (=CreateRandomMagicItem=): a random regular template.
+- =lf_magic_items_find_artifact(magic_def, name)=: the template index of an artifact by its MAGIC.DEF name (case-folded), -1 otherwise; =lf_magic_items_get_artifact_count()=.
+
+Artifact powers are the "special artifact effect" enchantments (parameter = artifact index): =lf_enchant_get_item_settings()= keys them by the artifact name and the effects U5.2c ports (Azura's Star, the Masque, Mehrunes' Razor, ...) receive their payloads like any enchantment.
+
+* Potions
+
+** Recipes
+
+=lf_potion_register_recipes(registry, tables)= (=lf_magic_new()= calls it on the session's registry) indexes every row of =potion-recipes.yaml= whose effect the registry has, through =lf_effect_registry_add_recipe()=: settings start from DFU's defaults (every value 1) and take the listed duration, chance and magnitude; the image is the row's record (default 11).  A recipe the registry already holds for the same effect (an effect that declares it itself, a second call) counts as indexed; a clash with another effect is warned about and skipped.  Recipe keys are =lf_potion_recipe_key_for_ingredients()= (sorted, de-duplicated template numbers), so the same ingredients always brew the same potion.  The display names and secondary effects (purification also applies Heal-Health and Invisibility-Normal) are kept per registry beside the recipes; =lf_potion_get_recipe_name(registry, key)= returns the display name ("Healing").
+
+Until every effect port is merged only the recipes of registered effects exist; with the full registry all twenty do.
+
+| Recipe | Effect | Price | Ingredients (FALL.EXE templates) |
+|--------+--------+-------+----------------------------------|
+| stamina | Heal-Fatigue | 25 | 59, 30, 27 |
+| orcStrength | Fortify-Strength | 50 | 61, 71, 59 |
+| healing | Heal-Health | 50 | 62, 16, 65, 42 |
+| waterWalking | WaterWalking | 50 | 59, 29, 20, 69 |
+| restorePower | Heal-SpellPoints | 75 | 63, 73, 33, 54 |
+| resistFire / resistFrost / resistShock | ElementalResistance-Fire / -Frost / -Shock | 75 | 64, 7, 10, 35, 32 / 64, 5, 14, 22 / 64, 68, 16 |
+| cureDisease | Cure-Disease | 100 | 62, 31, 56 |
+| slowFalling | Slowfall | 100 | 59, 26, 24 |
+| waterBreathing | WaterBreathing | 100 | 60, 62, 76 |
+| healTrue | Heal-Health | 100 | 62, 16, 14, 37 |
+| levitation | Levitate | 125 | 59, 63, 39 |
+| resistPoison | ElementalResistance-Poison | 125 | 64, 43, 25 |
+| freeAction | FreeAction | 125 | 64, 41, 8, 28 |
+| curePoison | Cure-Poison | 200 | 64, 47, 58, 77 |
+| chameleonForm | Chameleon-Normal | 200 | 60, 63, 9, 11, 16 |
+| shadowForm | Shadow-Normal | 200 | 60, 63, 6, 21 |
+| invisibility | Invisibility-Normal | 250 | 60, 63, 39, 3 |
+| purification | Cure-Disease (+ Heal-Health, Invisibility-Normal) | 500 | 62, 63, 60, 31, 56, 39, 3, 49 |
+
+** Potion items
+
+- =lf_potion_create_item(registry, templates, key, stack)= (=CreatePotion=): a glass bottle (useless items group index 1, template 83) with the recipe key; like DFU's =PotionRecipeKey= setter it takes the recipe's price as its value and TEXTURE.205 with the recipe's record as its image.  Unknown recipes are =LF_ERROR_NOT_FOUND=.  Potions of the same recipe stack, of different recipes never (=lf_item_is_stackable_with()=).
+- =lf_potion_create_random()= (=CreateRandomPotion=): any registered recipe.
+- =lf_potion_create_recipe_item()= (private, =CreateRandomRecipe=): a potion recipe (misc items group index 4, template 278) of a random recipe, worth its price.
+
+Value and image are set through the item's saved state (=lf_item_save_state()= edited, =lf_item_new_from_state()=), LfItem's own validated path, since the item has no setters for them.
+
+** Drinking
+
+=lf_potion_drink(manager, potion, collection)= (=DrinkPotion=): a =potion= bundle, caster only, no element, named after the recipe's display name, of the main effect and the registered secondary effects, all with the recipe's settings, assigned with saving throws and chance bypassed; one bottle leaves the collection (=lf_potion_remove_one()=, DFU =RemoveOne=); the player hears the magic cast sound.  An unknown recipe is =LF_ERROR_NOT_FOUND=.
+
+** Brewing
+
+=lf_potion_brew(session, ingredients)= (=MixCauldron=): every ingredient must be in the player's inventory, unenchanted and an ingredient (the FALL.EXE flag, or one of the ingredient groups: synthetic tables lack the flag) or the call is =LF_ERROR_NOT_ALLOWED= and nothing changes.  A match (=lf_potion_find_recipe()=) costs the recipe's price: without the gold it is =LF_ERROR_NOT_ALLOWED= and nothing is used.  Then one of each ingredient goes, the price is paid and the potion joins the inventory (returned, possibly merged into a stack).  A mixture that matches nothing still uses the ingredients up and gives nothing (=LF_ERROR_NOT_FOUND=, DFU's "potion failed"; DFU no longer makes classic's useless "Unknown Powers" potions).  DFU's potion maker charges nothing; the M5 contract charges the recipe's price, which the guild (M6) may scale.
+
+* Loot (=src/items/lf-loot-generator.c=, U5.5 block)
+
+- A magic item roll (=mi=) creates a random regular MAGIC.DEF item of the session's MAGIC.DEF at the player's level and the generator's gender; without a session behind the templates or without MAGIC.DEF it falls back to the mundane base item of M3.
+- Potion and recipe rolls (enemies with a loot key: 3 % / 2 %; dungeon treasure keys J .. O: 4 % / 2 %) add a random registered potion or recipe; the rolls happen with or without the magic system, so seeded sequences keep their order.
+- Enemy equipment (=lf_loot_generator_assign_enemy_equipment()=) ends with DFU's weapon poison: above player level 1 a class enemy or an orc (7), centaur (8) or orc sergeant (12) with a right hand weapon has a 5 % chance (an assassin, 139: 60 %) of a poison from Nux Vomica (128) to 135 (=lf_enchant_poison_enemy_weapon()=, private).  The poison's effect on hits is U5.2c's (=lf_effects_attach()=).
+
+* Saves
+
+Nothing new is saved by this unit: item enchantments, custom names, potion recipe keys, artifact indices, identification and the reroll and leech timers are part of =lf_item_save_state()= ("magic", U5.0); held bundles are saved by the effect manager with their item's uid and found again in the restored inventory (=lf_effect_manager_restore_state()=).  =tests/test-magic-items.c= (/magic-items/enchant/equip-saves) restores a worn ring's effect onto another entity of the session.
+
+* Tests
+
+=tests/test-magic-items.c= registers small test effects (a held Strength + 5, a cast-when-used stand-in under "CastWhenUsed", a +7 strike, a round and reroll counter, an enchanted marker) so it does not depend on the Enchanting port:
+
+- keys and combined settings; equipping a constant effect (held bundle, modifier, magic rounds, unequip); saves; using charges until the item breaks; breaking by hand; strikes through the damage hook; magic rounds and rerolls; following a replaced player;
+- capacity by material; item maker totals, refusals and application (with an owner); classic casting costs of the fixture spells (17 and 28) and worth tables;
+- MAGIC.DEF regular items and artifacts;
+- recipes registered from the table, potion items and stacking, drinking (with secondary effects), brewing (gold, failure, refusals);
+- the inventory's use mode (a potion, a wand);
+- magic and potion loot, the fallback without a session, enemy weapon poison.
+
+=make test-arena2= (=/arena2/m5/magic-items=) creates every MAGIC.DEF template over the real FALL.EXE templates (23 artifacts, all keyed, found by name; regular items unidentified and worth something), checks the casting cost of every SPELLS.STD spell and that every transcribed recipe names real ingredient templates.
+
+* Gaps and later milestones
+
+- The potion maker's and item maker's prices are not yet scaled by the mages guild (M6); the stations open with =debug.spellmaker-anywhere= (U5.4).
+- =lf_item_get_inventory_texture()= (U5.0) prefers the template's world image for the useless items group, so potions show the bottle until it reads the item's own image for potions (integration).
+- Equip payloads run for the player only; enemies' enchanted equipment acts through strikes.
+- Custom spell bundles as enchantment parameters (DFU's TODO) are left to the effects.

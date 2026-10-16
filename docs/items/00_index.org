@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall items m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:59:00-04:00
 #+version: 0.1.0
 
 Everything under =src/items/= is headless (GPU-free except =lf_loot_system_draw()= / =lf_loot_system_release_gpu()=) and runs in the hermetic tests (=tests/test-items.c=).  Item names, weights, prices, condition and textures come from the user's FALL.EXE (=LfItemsFile=, U3.1); the numbers no Daggerfall file holds in a readable form live in =data/tables/item-groups.yaml= and =data/tables/loot.yaml= (=LfTables=, U3.2).
@@ -14,12 +14,13 @@ Everything under =src/items/= is headless (GPU-free except =lf_loot_system_draw(
 - [[file:equipment.org][equipment.org]]: =LfEquipTable=, slots, hands, armor values, state
 - [[file:loot.org][loot.org]]: =LfLootGenerator= (chance matrices, treasure, enemy loot and equipment) and =LfLootSystem= (piles, corpses, drops, taking, spaces, state, drawing)
 - [[file:containers.org][containers.org]]: =LfContainer=, kinds, load ids, state
+- [[file:magic.org][magic.org]] (M5, U5.5): enchantments in play (=lf-enchant.h=: payloads, held effects, strikes, magic rounds, rerolls, wear, the item maker), MAGIC.DEF magic items and artifacts (=lf-magic-items.h=), potions (=lf-potion.h=: recipes, drinking, brewing), magic loot, the inventory's use mode
 
 Hooks: =item-picked-up= and =inventory-changed= ([[file:../hooks/reference.org][hooks/reference.org]]).  Script API: =lf.items.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  Ported code: [[file:../licenses.org][licenses.org]].
 
 * What waits for later milestones
 
-- Magic (M5): enchantments are recorded and saved (=lf_item_add_enchantment()=), never applied; magic item rolls give their mundane base item; potion and recipe rolls give nothing; weapon poisons are not applied.
+- Magic (M5, U5.5): enchantments, magic items, potions and their loot are in [[file:magic.org][magic.org]]; the guild prices of the crafting stations wait for M6.
 - Books: the book item has no title or text until a reader for ARENA2/BOOKS lands; it keeps its template price.
 - Shops and house containers (M6): =LF_CONTAINER_KIND_SHOP_SHELVES= and =LF_CONTAINER_KIND_HOUSE_CONTAINER= exist but nothing creates them.
 - Races: armor and clothing images use the human body (DFU body morphology 2) until the character creation of a later milestone knows the player's race.

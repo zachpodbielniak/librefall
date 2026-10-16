@@ -12,14 +12,18 @@
  * from data/tables/loot.yaml.  Every random decision draws from the
  * caller's LfRandom in DFU's order.  See docs/items/loot.org.
  *
- * Deferred to the magic system (M5): magic items are rolled as their
- * mundane base item (no MAGIC.DEF yet), potion and recipe chances are
- * rolled but give nothing, weapon poisons are not applied.  Books have
- * no title until the book reader lands.
+ * M5 (U5.5 block below): magic items come from the session's MAGIC.DEF
+ * (lf_magic_items_create_random_full(); without MAGIC.DEF the mundane
+ * base item stays the loot), potion and recipe rolls give a random
+ * registered potion or recipe, enemy weapons may be poisoned.  The
+ * session is found through the template table
+ * (lf_magic_items_get_session()).  Books have no title until the book
+ * reader lands.
  */
 
 #include "librefall.h"
 #include "items/lf-items-private.h"
+#include "items/lf-magic-items-private.h"
 
 #include <string.h>
 
@@ -502,11 +506,84 @@ put(
 	g_object_unref(item);
 }
 
+/* --- U5.5 (items) block: magic items, potions, weapon poison --- */
+
+/* the session's magic system behind the templates, NULL without one */
+static LfMagic *
+session_magic(LfLootGenerator *self)
+{
+	LfSession *session;
+
+	session = lf_magic_items_get_session(self->templates);
+	return session != NULL ? lf_session_get_magic(session) : NULL;
+}
+
+/*
+ * magic_item:
+ * DFU CreateRandomMagicItem from the session's MAGIC.DEF; NULL when there
+ * is no MAGIC.DEF (the caller falls back to the mundane base item).
+ */
+static LfItem *
+magic_item(
+	LfLootGenerator *self,
+	gint             level,
+	LfRandom        *random
+){
+	g_autoptr(GError) error = NULL;
+	LfSession *session;
+	LfMagic *magic;
+	LfItem *item;
+
+	magic = session_magic(self);
+	if (magic == NULL || lf_magic_get_magic_def(magic) == NULL)
+		return NULL;
+	session = lf_magic_items_get_session(self->templates);
+	item = lf_magic_items_create_random_full(lf_magic_get_magic_def(magic), self->templates,
+	                                         level, self->gender, lf_magic_get_spells(magic),
+	                                         lf_session_get_enemies(session), random, &error);
+	if (item == NULL)
+		g_debug("loot: magic item: %s", error->message);
+	return item;
+}
+
+/*
+ * maybe_potions:
+ * DFU RandomlyAddPotion / RandomlyAddPotionRecipe: a random registered
+ * potion, a random recipe.  Without the magic system the rolls still
+ * happen so the sequence of draws stays DFU's.
+ */
+static void
+maybe_potions(
+	LfLootGenerator  *self,
+	gint              potion_chance,
+	gint              recipe_chance,
+	LfRandom         *random,
+	LfItemCollection *destination
+){
+	LfMagic *magic;
+
+	magic = session_magic(self);
+	if (lf_random_success_roll(random, potion_chance) && magic != NULL) {
+		g_autoptr(GError) error = NULL;
+
+		put(destination, lf_potion_create_random(lf_magic_get_registry(magic), self->templates,
+		                                         random, &error));
+		if (error != NULL)
+			g_debug("loot: potion: %s", error->message);
+	}
+	if (lf_random_success_roll(random, recipe_chance) && magic != NULL)
+		put(destination, lf_potion_create_recipe_item(lf_magic_get_registry(magic),
+		                                              self->templates, random));
+}
+
+/* --- end of the U5.5 block --- */
+
 /*
  * magic_base_item:
  * A magic item roll.  DFU picks a MAGIC.DEF template and from it a base
- * group; without MAGIC.DEF (M5) the base group is drawn uniformly from
- * magic-item-groups and the mundane base item is the loot.
+ * group (magic_item(), U5.5); without MAGIC.DEF the base group is drawn
+ * uniformly from magic-item-groups and the mundane base item is the
+ * loot.
  */
 static LfItem *
 magic_base_item(
@@ -518,6 +595,9 @@ magic_base_item(
 	LfItem *item;
 	guint tries;
 
+	item = magic_item(self, level, random);
+	if (item != NULL)
+		return item;
 	if (self->magic_groups->len == 0)
 		return NULL;
 	group = (LfItemGroup)g_array_index(self->magic_groups, gint,
@@ -658,24 +738,6 @@ maybe_map(
 	if (lf_random_success_roll(random, chance))
 		put(destination, lf_item_new(self->templates, LF_ITEM_GROUP_MISC_ITEMS,
 		                             self->map_group_index, NULL));
-}
-
-/*
- * maybe_potions:
- * DFU RandomlyAddPotion / RandomlyAddPotionRecipe.  The rolls happen so
- * the sequence of draws stays DFU's; the potions themselves need the
- * recipes of the magic system (M5) and are not created yet.
- */
-static void
-maybe_potions(
-	gint      potion_chance,
-	gint      recipe_chance,
-	LfRandom *random
-){
-	if (lf_random_success_roll(random, potion_chance))
-		g_debug("loot: a potion was rolled (potions arrive with the magic system)");
-	if (lf_random_success_roll(random, recipe_chance))
-		g_debug("loot: a potion recipe was rolled (recipes arrive with the magic system)");
 }
 
 gboolean
@@ -859,6 +921,10 @@ lf_loot_generator_assign_enemy_equipment(
 	equip_variant(self, mobile_id, lf_entity_get_kind(entity) == LF_ENTITY_KIND_CLASS,
 	              MAX(player_level, 1), variant, random,
 	              lf_entity_get_items(entity), lf_entity_get_equipment(entity));
+
+	/* U5.5: DFU's chance of a poisoned weapon closes the equipment */
+	if (variant >= 0)
+		lf_enchant_poison_enemy_weapon(entity, mobile_id, player_level, random);
 }
 
 /*
@@ -902,7 +968,7 @@ lf_loot_generator_generate_for_definition(
 	}
 	maybe_map(self, definition->map_chance, random, destination);
 	if (key != NULL && key[0] != '\0')
-		maybe_potions(self->enemy_potion, self->enemy_recipe, random);
+		maybe_potions(self, self->enemy_potion, self->enemy_recipe, random, destination);
 }
 
 /*
@@ -961,7 +1027,7 @@ lf_loot_generator_generate_treasure(
 	extras = (const Extras *)g_hash_table_lookup(self->extras, key);
 	if (extras != NULL) {
 		maybe_map(self, extras->map, random, destination);
-		maybe_potions(extras->potion, extras->recipe, random);
+		maybe_potions(self, extras->potion, extras->recipe, random, destination);
 	}
 }
 

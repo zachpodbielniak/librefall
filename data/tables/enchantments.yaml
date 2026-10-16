@@ -1,0 +1,159 @@
+# enchantments.yaml - item maker capacity, magic item worth, spell costs (U5.5)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# M5 U5.5 (m5-items).  Numbers only: Daggerfall Unity reversed them from
+# FALL.EXE (or chose them, where noted) and keeps them in C# arrays; no
+# Daggerfall file holds them in a readable form.  Read by
+# src/items/lf-enchant.c, src/magic/lf-magic-items.c and the U5.5 block of
+# src/items/lf-loot-generator.c.  See docs/items/magic.org.
+#
+# - material-power-multipliers: FormulaHelper.GetWeaponEnchantmentMultiplier
+#   / GetArmorEnchantmentMultiplier by material (iron .. daedric; leather
+#   and chain armor use 0): capacity = points + floor(points x multiplier).
+# - gold-per-point: DaggerfallItemMakerWindow.GetTotalGoldCost (powers x 10).
+# - max-enchantments: DaggerfallUnityItem.SetEnchantments' cap.
+# - non-param-costs: ItemBuilder.enchantmentPointCostsForNonParamTypes by
+#   EnchantmentTypes value (used for RepairsObjects .. StrengthensArmor).
+# - param-costs: ItemBuilder's enchantmentPtsForItemPowerArrays by
+#   EnchantmentTypes value, indexed by the enchantment's parameter.
+# - casting-cost: FormulaHelper.CalculateCastingCost (the item maker form,
+#   skill 50) and getCostFromSettings: per classic effect type 12 subtype
+#   indices into the coefficient rows, 4 coefficients per row, a settings
+#   type per effect type, and the range type modifiers (x / 2).
+#   GetSpellEnchantPtCost is 10 x that cost.
+# - enemy-weapon-poison: ItemHelper.AssignEnemyStartingEquipment's chance
+#   of a poisoned right hand weapon (class enemies and the mobiles listed;
+#   the assassin's own chance; poisons drawn from the inclusive range).
+# - artifact-archives / artifact-texture-records: ItemHelper.
+#   GetArtifactTextureIndices (male and female archive, record by
+#   ArtifactsSubTypes value).
+provenance:
+  source: "Daggerfall Unity Assets/Scripts/Game/Formulas/FormulaHelper.cs (GetItemEnchantmentPower, Get*EnchantmentMultiplier, CalculateCastingCost, getCostFromSettings, GetSpellEnchantPtCost), Game/Items/ItemBuilder.cs (CreateRegularMagicItem tables), Game/UserInterfaceWindows/DaggerfallItemMakerWindow.cs, Game/Items/DaggerfallUnityItem.cs (SetEnchantments), Game/Items/ItemHelper.cs (AssignEnemyStartingEquipment, GetArtifactTextureIndices)"
+  license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
+data:
+  material-power-multipliers: [-0.25, 0.0, 0.75, 0.25, 0.5, 0.25, 0.75, 1.0, 1.5, 2.0]
+  gold-per-point: 10
+  max-enchantments: 10
+  non-param-costs: [0, 62536, 63036, 65436, 64836, 0, 0, 0, 900, 1500, 900, 100, 700]
+  param-costs:
+    "3": [500, 500, 500, 500, 200, 200, 200, 700, 800, 900, 1000]
+    "4": [800, 900, 1000, 1200]
+    "5": [4000, 3000, 3000]
+    "6": [2000, 1000]
+    "7": [400, 600]
+    "13": [500, 600, 600]
+    "14": [1000, 1000, 1000, 1000, 1000, 5000]
+  casting-cost:
+    item-skill: 50
+    minimum: 5
+    range-modifiers: [2, 2, 3, 4, 5]
+    settings-types: [1, 2, 3, 4, 5, 4, 4, 2, 1, 6, 5, 6, 1, 3, 3, 3, 1, 4, 2, 1, 1, 1, 1, 3, 3, 3, 3, 3, 3, 1, 3, 3, 1, 1, 1, 2, 2, 1, 1, 1, 1, 1, 3, 4, 1, 2, 2, 2, 2, 2, 2]
+    effect-indices:
+      - [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [5, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [7, 7, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [9, 8, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [10, 10, 10, 10, 10, 10, 10, 10, 0, 0, 0, 0]
+      - [11, 11, 11, 11, 11, 0, 0, 0, 0, 0, 0, 0]
+      - [12, 12, 12, 12, 12, 12, 12, 12, 0, 0, 0, 0]
+      - [13, 13, 13, 13, 13, 13, 13, 13, 7, 14, 0, 0]
+      - [15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 0, 0]
+      - [38, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [16, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [19, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [21, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [24, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [24, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [26, 26, 26, 26, 26, 26, 26, 0, 0, 0, 0, 0]
+      - [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [27, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [26, 28, 28, 29, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [31, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [39, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [33, 33, 34, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [36, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [37, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [41, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - [42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    coefficients:
+      - [7, 25, 7, 25]
+      - [7, 2, 10, 7]
+      - [5, 2, 10, 7]
+      - [10, 2, 10, 7]
+      - [15, 30, 0, 0]
+      - [2, 25, 0, 0]
+      - [5, 35, 0, 0]
+      - [5, 7, 0, 0]
+      - [20, 35, 0, 0]
+      - [30, 45, 0, 0]
+      - [4, 25, 2, 25]
+      - [25, 25, 2, 25]
+      - [7, 25, 10, 30]
+      - [10, 7, 0, 0]
+      - [2, 7, 0, 0]
+      - [5, 5, 15, 25]
+      - [10, 30, 0, 0]
+      - [15, 35, 0, 0]
+      - [15, 25, 0, 0]
+      - [2, 10, 0, 0]
+      - [5, 25, 7, 30]
+      - [25, 5, 2, 2]
+      - [5, 25, 5, 25]
+      - [7, 35, 7, 35]
+      - [5, 20, 0, 0]
+      - [5, 5, 0, 0]
+      - [15, 25, 15, 25]
+      - [10, 20, 20, 40]
+      - [10, 5, 20, 35]
+      - [7, 2, 15, 30]
+      - [5, 2, 10, 15]
+      - [7, 2, 20, 15]
+      - [35, 2, 10, 25]
+      - [5, 2, 20, 30]
+      - [5, 2, 15, 25]
+      - [5, 2, 10, 25]
+      - [7, 12, 5, 5]
+      - [35, 45, 0, 0]
+      - [15, 17, 10, 17]
+      - [20, 17, 25, 35]
+      - [5, 25, 0, 0]
+      - [15, 17, 10, 17]
+      - [15, 15, 5, 5]
+  enemy-weapon-poison:
+    min-player-level: 2
+    chance: 5
+    mobiles: [7, 8, 12]
+    assassin: 139
+    assassin-chance: 60
+    poisons: [128, 135]
+  # ItemHelper.GetArtifactTextureIndices: the inventory image archive (male,
+  # female) and record of each artifact (ArtifactsSubTypes order).
+  artifact-archives: [432, 433]
+  artifact-texture-records: [12, 13, 10, 8, 19, 16, 25, 18, 21, 2, 24, 26, 0, 15, 3, 9, 23, 17, 7, 1, 22, 20, 5]

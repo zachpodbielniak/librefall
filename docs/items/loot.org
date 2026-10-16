@@ -33,7 +33,7 @@ Items are added to the destination (it is not cleared).  An unknown key is =LF_E
 
 ** Deferred
 
-Magic items are rolled as their base item (a group drawn from =magic-item-groups=, DFU's =itemGroups0=) because MAGIC.DEF arrives with the magic system (M5); potion and recipe rolls give nothing yet; poisons are not applied; books have no title.  The rolls still happen, so seeded sequences keep their shape when M5 fills them in.
+Since M5 (U5.5, [[file:magic.org][magic.org]]) a magic item roll creates a random regular MAGIC.DEF item of the session's MAGIC.DEF (without one the base item of a group drawn from =magic-item-groups=, DFU's =itemGroups0=, stays the loot), potion and recipe rolls add a random registered potion or recipe, and enemy equipment ends with DFU's chance of a poisoned weapon.  The generator reaches the session's magic system through its template table (=lf_magic_items_get_session()=).  Books have no title.
 
 * LfLootSystem
 
