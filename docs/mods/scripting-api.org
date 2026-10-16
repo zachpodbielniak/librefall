@@ -252,6 +252,7 @@ The player's progression and resting on the session the API knows (=world-ready=
 | =bonus_points()= | none | level-up attribute points pending | |
 | =spend(attribute, points)= | =LfAttribute= nick, points | =true= | =lf_progression_spend_bonus_points()= on one attribute; more than pending, past 100 or a bad nick raise |
 | =skill_uses(skill)= | =LfSkill= nick | uses towards the next point | |
+| =tally(skill, uses)= | =LfSkill= nick, uses 1 .. 20000 | =true= when a level was gained | =lf_player_tally_skill()= as play counts a use (DFU =TallySkill=): a tally reaching the threshold raises the skill one point and the level follows the level-up skill sum; the bonus points follow at the next skill check (=check_skills()=); a bad nick or count raises |
 | =check_skills()= | none | =true= when a level was gained | the skill check now (ungated) |
 | =encumbrance()= | none | carried weight / capacity | above 1 slows the player |
 | =speed_scale()= | none | the motor's speed factor | 1 free, 0 cannot move |

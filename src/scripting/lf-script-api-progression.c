@@ -16,6 +16,9 @@
  *                                   attribute (nick: "strength", ...)
  *   skill_uses(skill) -> int        uses tallied towards the skill's next
  *                                   point (nick: "long-blade", ...)
+ *   tally(skill, uses) -> bool      counts uses of a skill as play does
+ *                                   (DFU TallySkill: lf_player_tally_skill());
+ *                                   true on a level up
  *   check_skills() -> bool          the skill check now; true on a level up
  *   encumbrance() -> number         carried weight / carrying capacity
  *   speed_scale() -> number         the motor's speed factor (1 free)
@@ -177,6 +180,60 @@ host_progression_skill_uses(
 	if (player == NULL)
 		return FALSE;
 	lf_script_return_int(return_value, lf_player_get_skill_uses(player, (LfSkill)skill));
+	return TRUE;
+}
+
+/* the most uses one tally() call may add (LfPlayer clamps the tally) */
+#define LF_SCRIPT_MAX_TALLY_USES (20000)
+
+/*
+ * lf.progression.tally(skill, uses) -> bool
+ * Counts @uses of @skill exactly as play does (combat, movement and
+ * dodging all go through lf_player_tally_skill()): a skill whose tally
+ * reaches its threshold gains a point and the level follows the level-up
+ * skill sum.  Returns true when the player gained a level.  Mods use it
+ * for trainers and books; play tests use it to reach a level up without
+ * hours of fighting.
+ */
+static gboolean
+host_progression_tally(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfPlayer *player;
+	const gchar *nick;
+	gdouble uses;
+	gint skill;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.progression.tally", n_args, 2, 2, error))
+		return FALSE;
+	nick = lf_script_require_string("lf.progression.tally", args, 0, error);
+	if (nick == NULL ||
+	    !lf_script_require_number("lf.progression.tally", args, 1, &uses, error))
+		return FALSE;
+	if (!lf_enum_from_nick(LF_TYPE_SKILL, nick, &skill) || skill < 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "lf.progression.tally: unknown skill \"%s\"", nick);
+		return FALSE;
+	}
+	if (uses < 1.0 || uses > (gdouble)LF_SCRIPT_MAX_TALLY_USES) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "lf.progression.tally: %g uses out of range (1 .. %d)",
+		            uses, LF_SCRIPT_MAX_TALLY_USES);
+		return FALSE;
+	}
+	player = require_player(user_data, "lf.progression.tally", &session, error);
+	if (player == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value,
+	                         lf_player_tally_skill(player, (LfSkill)skill, (gint)uses,
+	                                               lf_session_get_random(session)));
 	return TRUE;
 }
 
@@ -395,6 +452,7 @@ const LfHostFunction lf_script_api_progression_functions[] = {
 	{ "lf_progression_bonus_points", host_progression_bonus_points },
 	{ "lf_progression_spend", host_progression_spend },
 	{ "lf_progression_skill_uses", host_progression_skill_uses },
+	{ "lf_progression_tally", host_progression_tally },
 	{ "lf_progression_check_skills", host_progression_check_skills },
 	{ "lf_progression_encumbrance", host_progression_encumbrance },
 	{ "lf_progression_speed_scale", host_progression_speed_scale },

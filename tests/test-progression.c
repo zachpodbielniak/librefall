@@ -1261,6 +1261,7 @@ lua_boolean(
 	return result;
 }
 
+/* PRIMARY is set to the quick-start class's first primary skill */
 static const gchar script_progression[] =
 	"function run(ev)\n"
 	"  level_one = lf.progression.level() == 1\n"
@@ -1270,6 +1271,11 @@ static const gchar script_progression[] =
 	"  uses = lf.progression.skill_uses('running') >= 0\n"
 	"  bad_skill = not pcall(lf.progression.skill_uses, 'flying')\n"
 	"  no_level = lf.progression.check_skills() == false\n"
+	"  local before = lf.progression.skill_uses('running')\n"
+	"  tallied = lf.progression.tally('running', 1) == false and\n"
+	"            lf.progression.skill_uses('running') == before + 1\n"
+	"  bad_tally = not pcall(lf.progression.tally, 'flying', 1) and\n"
+	"              not pcall(lf.progression.tally, 'running', 0)\n"
 	"  free = lf.progression.encumbrance() < 1 and lf.progression.speed_scale() == 1\n"
 	"  fatigue = lf.progression.fatigue() > 0\n"
 	"  bad_mode = not pcall(lf.progression.rest, 'nap', 2)\n"
@@ -1278,6 +1284,13 @@ static const gchar script_progression[] =
 	"  twice = not pcall(lf.progression.rest, 'loiter', 1)\n"
 	"  cancelled = lf.progression.cancel_rest() and not lf.progression.resting()\n"
 	"  hours = lf.progression.hours_rested() == 0\n"
+	"  local leveled, guard = false, 0\n"
+	"  while not leveled and guard < 50 do\n"
+	"    leveled = lf.progression.tally(PRIMARY, 20000)\n"
+	"    guard = guard + 1\n"
+	"  end\n"
+	"  level_two = leveled and lf.progression.level() == 2 and\n"
+	"              lf.progression.check_skills() and lf.progression.bonus_points() > 0\n"
 	"end\n"
 	"lf.on('shutdown', 'run')\n";
 
@@ -1288,14 +1301,16 @@ test_script_api(
 ){
 	static const gchar *const flags[] = {
 		"level_one", "no_points", "bad_attribute", "overspend", "uses", "bad_skill",
-		"no_level", "free", "fatigue", "bad_mode", "bad_hours", "rested", "twice",
-		"cancelled", "hours"
+		"no_level", "tallied", "bad_tally", "free", "fatigue", "bad_mode", "bad_hours", "rested", "twice",
+		"cancelled", "hours", "level_two"
 	};
 	g_autoptr(LfModHost) host = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autoptr(LfHookEvent) shutdown = NULL;
 	g_autofree gchar *path = NULL;
 	g_autofree gchar *owner = NULL;
+	g_autofree gchar *script = NULL;
+	LfCareer *career;
 	guint i;
 
 	(void)data;
@@ -1304,8 +1319,14 @@ test_script_api(
 		g_test_skip("the lua scripting backend is not built into libregnum");
 		return;
 	}
+	/* tally() levels the player up through a primary skill */
+	career = lf_entity_get_career(LF_ENTITY(t->player));
+	g_assert_nonnull(career);
+	script = g_strdup_printf("PRIMARY = '%s'\n%s",
+	                         lf_enum_to_nick(LF_TYPE_SKILL, (gint)career->primary_skills[0]),
+	                         script_progression);
 	path = g_build_filename(t->world.root, "progression.lua", NULL);
-	g_assert_true(g_file_set_contents(path, script_progression, -1, &error));
+	g_assert_true(g_file_set_contents(path, script, -1, &error));
 	g_assert_no_error(error);
 	host = lf_mod_host_new(t->world.config, t->world.hooks, NULL);
 	lf_mod_host_set_session(host, t->session);

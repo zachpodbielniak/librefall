@@ -134,7 +134,7 @@ See [[file:../hooks/reference.org][hooks/reference.org]].
 
 * Script API
 
-=lf.progression= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =level()=, =bonus_points()=, =spend(attribute, points)=, =skill_uses(skill)=, =check_skills()=, =encumbrance()=, =speed_scale()=, =fatigue()=, =rest(mode[, hours])=, =resting()=, =cancel_rest()=, =hours_rested()=.  A script starts a rest and waits for =rest-end= (or frames) while the session ticks.
+=lf.progression= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =level()=, =bonus_points()=, =spend(attribute, points)=, =skill_uses(skill)=, =tally(skill, uses)= (trainers, books, play tests), =check_skills()=, =encumbrance()=, =speed_scale()=, =fatigue()=, =rest(mode[, hours])=, =resting()=, =cancel_rest()=, =hours_rested()=.  A script starts a rest and waits for =rest-end= (or frames) while the session ticks.
 
 * Tests
 
