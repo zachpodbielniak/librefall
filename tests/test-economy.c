@@ -588,7 +588,12 @@ test_bank_accounts(
 	g_assert_cmpint(lf_entity_get_gold(LF_ENTITY(t->player)), ==, 700);
 
 	/* depositing letters */
-	lf_item_collection_add(items, lf_economy_new_letter_of_credit(lf_session_get_item_templates(t->session), 300));
+	{
+		g_autoptr(LfItem) extra = NULL;
+
+		extra = lf_economy_new_letter_of_credit(lf_session_get_item_templates(t->session), 300);
+		lf_item_collection_add(items, extra);
+	}
 	g_assert_true(lf_bank_transact(bank, t->session, LF_BANK_TRANSACTION_DEPOSIT_LOC, 0, 0, &error));
 	g_assert_cmpint(lf_bank_get_balance(bank, 0), ==, 1090 + 300);
 	g_assert_cmpint(lf_economy_gold_amount(t->session), ==, 700);

@@ -387,6 +387,14 @@ lf_economy_text(
 	LfMacroContext *context
 );
 
+/* adds @key -> @value (transfer full, as the save_state functions return it) to an a{sv} builder */
+void
+lf_economy_builder_add_owned(
+	GVariantBuilder *builder,
+	const gchar     *key,
+	GVariant        *value
+);
+
 /* --- the shop's and bank's private parts --- */
 
 /* LfShop's state for the economy's save ("stock", "stocked", "repairs") */

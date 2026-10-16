@@ -1042,6 +1042,17 @@ lf_economy_stock_house_container(
 	}
 }
 
+/* the builder keeps its own reference; ours goes */
+void
+lf_economy_builder_add_owned(
+	GVariantBuilder *builder,
+	const gchar     *key,
+	GVariant        *value
+){
+	g_variant_builder_add(builder, "{sv}", key, value);
+	g_variant_unref(value);
+}
+
 /* =========================================================================
  * Text
  * ========================================================================= */

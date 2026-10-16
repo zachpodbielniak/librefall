@@ -1494,8 +1494,12 @@ lf_economy_save_state(LfEconomy *self)
 		f = (Furnished *)value;
 		if (f->shop_key != LF_BUILDING_KEY_NONE)
 			continue;   /* shelves are views of the shop's stock */
-		g_variant_builder_add(&containers, "(tiv)", *(guint64 *)key, (gint32)f->stocked,
-		                      lf_item_collection_save_state(lf_container_get_items(f->container)));
+		{
+			g_autoptr(GVariant) items = NULL;
+
+			items = lf_item_collection_save_state(lf_container_get_items(f->container));
+			g_variant_builder_add(&containers, "(tiv)", *(guint64 *)key, (gint32)f->stocked, items);
+		}
 	}
 	g_variant_builder_init(&prices, G_VARIANT_TYPE("ai"));
 	for (i = 0; i < LF_REGION_COUNT; i++)
@@ -1503,7 +1507,7 @@ lf_economy_save_state(LfEconomy *self)
 
 	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
 	g_variant_builder_add(&builder, "{sv}", "version", g_variant_new_uint32(LF_ECONOMY_STATE_VERSION));
-	g_variant_builder_add(&builder, "{sv}", "bank", lf_bank_save_state(self->bank));
+	lf_economy_builder_add_owned(&builder, "bank", lf_bank_save_state(self->bank));
 	g_variant_builder_add(&builder, "{sv}", "shops", g_variant_builder_end(&shops));
 	g_variant_builder_add(&builder, "{sv}", "buildings", g_variant_builder_end(&buildings));
 	g_variant_builder_add(&builder, "{sv}", "rooms", g_variant_builder_end(&rooms));
@@ -1512,7 +1516,7 @@ lf_economy_save_state(LfEconomy *self)
 	g_variant_builder_add(&builder, "{sv}", "training", g_variant_new_uint32(self->last_training));
 	g_variant_builder_add(&builder, "{sv}", "meal", g_variant_new_uint32(self->last_meal));
 	g_variant_builder_add(&builder, "{sv}", "day", g_variant_new_uint32(self->last_day));
-	g_variant_builder_add(&builder, "{sv}", "random", lf_random_get_state(self->random));
+	lf_economy_builder_add_owned(&builder, "random", lf_random_get_state(self->random));
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }
 

@@ -723,12 +723,12 @@ lf_shop_save_state(LfShop *self)
 
 		repair = (Repair *)g_ptr_array_index(self->repairs, i);
 		g_variant_builder_init(&entry, G_VARIANT_TYPE_VARDICT);
-		g_variant_builder_add(&entry, "{sv}", "item", lf_item_save_state(repair->item));
+		lf_economy_builder_add_owned(&entry, "item", lf_item_save_state(repair->item));
 		g_variant_builder_add(&entry, "{sv}", "due", g_variant_new_uint32(repair->due));
 		g_variant_builder_add(&repairs, "v", g_variant_builder_end(&entry));
 	}
 	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
-	g_variant_builder_add(&builder, "{sv}", "stock", lf_item_collection_save_state(self->stock));
+	lf_economy_builder_add_owned(&builder, "stock", lf_item_collection_save_state(self->stock));
 	g_variant_builder_add(&builder, "{sv}", "stocked", g_variant_new_int32(self->stocked));
 	g_variant_builder_add(&builder, "{sv}", "repairs", g_variant_builder_end(&repairs));
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
