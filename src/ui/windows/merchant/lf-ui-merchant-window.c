@@ -16,12 +16,17 @@
  *
  * The services popup lies over the classic art with invisible buttons;
  * without the art (the modern skin, no ARENA2) the buttons carry their
- * labels.  The trade window is built on the frame model's widgets: the
- * player's items on the left, the shop's goods (or what is given to the
- * shop) on the right, each a scrolling list (lf-ui-magic-private.h's
- * LfUiMagicList); a click moves an item between the lists; the action
- * button asks for confirmation with the price and runs the LfShop call.
- * Every rule is LfShop's (lf-shop.c); a refusal shows its reason.
+ * labels.  The trade window is DFU's: DaggerfallTradeWindow derives from
+ * DaggerfallInventoryWindow, so it lies over INVE00I0.IMG with the paper
+ * doll, the accessories, the tabs and the two four-row item lists of
+ * icons (ItemListScroller), the cost panel SHOP00I0.IMG over the doll's
+ * top, and the mode's action buttons (INVE08I0 buy, INVE10I0 sell,
+ * INVE12I0 repair, INVE14I0 identify: wagon, info, select, steal, the
+ * mode's action, clear) beside the lists.  Select mode moves an item
+ * between the lists, info mode shows it; the action button asks for
+ * confirmation with the price and runs the LfShop call.  Every rule is
+ * LfShop's (lf-shop.c); a refusal shows its reason.  Without the art
+ * the same frames carry labels (the item rows their item names).
  *
  * Also here, as presentation of the economy: the economy's
  * "trade-requested" signal (an open shop's shelves) opens the trade
@@ -36,6 +41,7 @@
 #include "ui/windows/magic/lf-ui-magic-private.h"
 #include "economy/lf-economy-private.h"
 
+#include <math.h>
 #include <string.h>
 
 /* --- the services popup --- */
@@ -72,16 +78,48 @@ merchant_state_free(gpointer data)
 
 /* --- the trade window --- */
 
-#define TRADE_ROWS           (14)
-#define TRADE_ROW_H          (9.0f)
-#define TRADE_LIST_W         (138.0f)
-#define TRADE_LEFT_X         (8.0f)
-#define TRADE_RIGHT_X        (166.0f)
-#define TRADE_LIST_Y         (28.0f)
+/* DaggerfallInventoryWindow / DaggerfallTradeWindow art */
+#define TRADE_BASE_ART       "INVE00I0.IMG"   /* the inventory layout */
+#define TRADE_SELECTED_ART   "INVE01I0.IMG"   /* selected tab, info mode */
+#define TRADE_BUY_ART        "INVE08I0.IMG"   /* the action buttons by mode */
+#define TRADE_SELL_ART       "INVE10I0.IMG"
+#define TRADE_SELL_GOLD_ART  "INVE11I0.IMG"   /* select mode, selected */
+#define TRADE_REPAIR_ART     "INVE12I0.IMG"
+#define TRADE_IDENTIFY_ART   "INVE14I0.IMG"
+#define TRADE_COST_ART       "SHOP00I0.IMG"   /* the cost and gold panel */
+#define TRADE_ARROWS_MORE    "INVE06I0.IMG"   /* green: more items that way */
+#define TRADE_ARROWS_NONE    "INVE07I0.IMG"   /* red: nothing more */
+#define TRADE_CONTAINER_CIF  "INVE16I0.CIF"
+
+/* InventoryContainerImages records of INVE16I0.CIF */
+#define TRADE_ICON_SHELVES   (4)
+#define TRADE_ICON_MERCHANT  (6)
+#define TRADE_ICON_ANVIL     (7)
+#define TRADE_ICON_MAGIC     (8)
+#define TRADE_ICON_BACKPACK  (9)
+
+/* MiscItems.Spellbook: listed with the magic items */
+#define TRADE_TEMPLATE_SPELLBOOK (132)
+
+/* ItemListScroller, four item mode */
+#define TRADE_LIST_W         (59.0f)
+#define TRADE_LIST_H         (152.0f)
+#define TRADE_ITEM_W         (50.0f)
+#define TRADE_ITEM_H         (38.0f)
+#define TRADE_ARROW_W        (9.0f)
+#define TRADE_ARROW_H        (16.0f)
+#define TRADE_ITEM_MARGIN    (1.0f)
+
+/* the action button panel (actionButtonsPanelRect) */
+#define TRADE_ACTIONS_X      (222.0f)
+#define TRADE_ACTIONS_Y      (10.0f)
+#define TRADE_ACTIONS_W      (39.0f)
+#define TRADE_ACTIONS_H      (190.0f)
 
 enum {
-	TR_LOCAL_ROW = 0,
-	TR_REMOTE_ROW = 100,
+	TR_LOCAL_ROW = 0,       /* .. + LF_UI_WIN_LIST_ROWS - 1 */
+	TR_REMOTE_ROW = 100,    /* .. + LF_UI_WIN_LIST_ROWS - 1 */
+	TR_TAB = 300,           /* .. + LF_UI_WIN_TAB_COUNT - 1 */
 	TR_LOCAL_UP = 200,
 	TR_LOCAL_DOWN,
 	TR_REMOTE_UP,
@@ -90,6 +128,9 @@ enum {
 	TR_STEAL,
 	TR_CLEAR,
 	TR_EXIT,
+	TR_WAGON,
+	TR_INFO,
+	TR_SELECT,
 	TR_POPUP_YES,
 	TR_POPUP_NO
 };
@@ -102,16 +143,60 @@ enum {
 };
 
 typedef struct {
+	const gchar *name;
+	gfloat       x;
+	gfloat       y;
+	gfloat       w;
+	gfloat       h;
+	const gchar *label;     /* the button's text without the art */
+} TradeRect;
+
+/* the tabs (DaggerfallInventoryWindow rects), in LfUiWinTab order */
+static const TradeRect trade_tabs[LF_UI_WIN_TAB_COUNT] = {
+	{ "TradeWindowTabWeaponsArmor", 0.0f, 0.0f, 92.0f, 10.0f, "Weapons & Armor" },
+	{ "TradeWindowTabMagicItems", 93.0f, 0.0f, 69.0f, 10.0f, "Magic Items" },
+	{ "TradeWindowTabClothingMisc", 163.0f, 0.0f, 91.0f, 10.0f, "Clothing & Misc" },
+	{ "TradeWindowTabIngredients", 255.0f, 0.0f, 65.0f, 10.0f, "Ingredients" }
+};
+
+/* DaggerfallTradeWindow's action buttons, inside the action panel */
+static const TradeRect trade_wagon = { "TradeWindowWagon", 4.0f, 4.0f, 31.0f, 14.0f, "Wagon" };
+static const TradeRect trade_info = { "TradeWindowInfo", 4.0f, 26.0f, 31.0f, 14.0f, "Info" };
+static const TradeRect trade_select = { "TradeWindowSelect", 4.0f, 48.0f, 31.0f, 14.0f, "Select" };
+static const TradeRect trade_steal = { "TradeWindowSteal", 4.0f, 102.0f, 31.0f, 14.0f, "Steal" };
+static const TradeRect trade_mode_action = { "TradeWindowAction", 4.0f, 124.0f, 31.0f, 14.0f, NULL };
+static const TradeRect trade_clear = { "TradeWindowClear", 4.0f, 146.0f, 31.0f, 14.0f, "Clear" };
+
+/* on the window */
+static const TradeRect trade_exit = { "TradeWindowExit", 222.0f, 178.0f, 39.0f, 22.0f, "Exit" };
+static const TradeRect trade_cost_panel = { "TradeWindowCostPanel", 49.0f, 13.0f, 111.0f, 9.0f, NULL };
+static const TradeRect trade_local_icon = { "TradeWindowLocalTarget", 165.0f, 12.0f, 55.0f, 34.0f, NULL };
+static const TradeRect trade_remote_icon = { "TradeWindowRemoteTarget", 263.0f, 12.0f, 55.0f, 34.0f, NULL };
+static const TradeRect trade_local_list = { "TradeWindowLocalList", 163.0f, 48.0f, TRADE_LIST_W, TRADE_LIST_H, NULL };
+static const TradeRect trade_remote_list = { "TradeWindowRemoteList", 261.0f, 48.0f, TRADE_LIST_W, TRADE_LIST_H, NULL };
+
+/* the cost panel's level above the window panel: above the paper
+ * doll's layers, under the popup (LF_UI_MAGIC_LEVEL_POPUP) */
+#define TRADE_COST_LEVEL     (10)
+
+/* the paper doll (PaperDoll's rectangle) */
+#define TRADE_DOLL_X         (49.0f)
+#define TRADE_DOLL_Y         (13.0f)
+#define TRADE_DOLL_W         (110.0f)
+#define TRADE_DOLL_H         (184.0f)
+
+typedef struct {
 	LfTradeMode     mode;
 	gint            key;
+	LfUiWinTab      tab;         /* the local list's tab */
+	gboolean        info_mode;   /* Info selected (else Select) */
+	guint           local_scroll;
+	guint           remote_scroll;
 	GPtrArray      *basket;      /* LfItem (ref): chosen items */
 	GPtrArray      *local;       /* LfItem (ref): the left list's items */
 	GPtrArray      *remote;      /* LfItem (ref): the right list's items */
-	LfUiMagicList   local_list;
-	LfUiMagicList   remote_list;
 	LfUiMagicPopup  popup;
 	LfItem         *taking;      /* the repair asked about (ref), NULL none */
-	gchar          *note;        /* the last refusal */
 } TradeState;
 
 static void
@@ -123,11 +208,8 @@ trade_state_free(gpointer data)
 	g_clear_pointer(&state->basket, g_ptr_array_unref);
 	g_clear_pointer(&state->local, g_ptr_array_unref);
 	g_clear_pointer(&state->remote, g_ptr_array_unref);
-	lf_ui_magic_list_clear(&state->local_list);
-	lf_ui_magic_list_clear(&state->remote_list);
 	lf_ui_magic_popup_clear(&state->popup);
 	g_clear_object(&state->taking);
-	g_free(state->note);
 	g_free(state);
 }
 
@@ -159,6 +241,28 @@ trade_shop(
 	return economy != NULL ? lf_economy_get_shop(economy, state->key) : NULL;
 }
 
+/* whether the classic art is there (else the buttons carry labels) */
+static gboolean
+trade_classic(LfUiWindows *w)
+{
+	guint width;
+	guint height;
+
+	return lf_ui_win_image_size(w, "classic:" TRADE_BASE_ART, &width, &height);
+}
+
+/* "classic:FILE#x,y,w,h": a cutout of an art at a rect */
+static gchar *
+trade_cutout(
+	const gchar     *file,
+	const TradeRect *rect,
+	gfloat           dx,
+	gfloat           dy
+){
+	return g_strdup_printf("classic:%s#%d,%d,%d,%d", file, (gint)(rect->x + dx), (gint)(rect->y + dy),
+	                       (gint)rect->w, (gint)rect->h);
+}
+
 static gboolean
 in_basket(
 	TradeState *state,
@@ -172,7 +276,8 @@ in_basket(
 	return FALSE;
 }
 
-/* the label of an item row: the stack, the name, a damaged item's condition */
+/* the label of an item without the art: the stack, the name, a damaged
+ * item's condition */
 static gchar *
 item_label(LfItem *item)
 {
@@ -188,6 +293,44 @@ item_label(LfItem *item)
 		return g_strdup_printf("%s%s (%d%%)", count, name != NULL ? name : "?",
 		                       100 * lf_item_get_condition(item) / lf_item_get_max_condition(item));
 	return g_strdup_printf("%s%s", count, name != NULL ? name : "?");
+}
+
+/* the info popup's text (DFU's item info: name, weight, condition, value) */
+static gchar *
+item_info(LfItem *item)
+{
+	g_autofree gchar *name = NULL;
+	GString *text;
+
+	name = lf_item_get_name(item);
+	text = g_string_new(name != NULL ? name : "?");
+	g_string_append_printf(text, "\nWeight: %.2f kg", lf_item_get_weight(item));
+	if (lf_item_get_max_condition(item) > 0)
+		g_string_append_printf(text, "\nCondition: %d / %d", lf_item_get_condition(item),
+		                       lf_item_get_max_condition(item));
+	g_string_append_printf(text, "\nValue: %d", lf_item_get_value(item));
+	return g_string_free(text, FALSE);
+}
+
+/*
+ * item_tab:
+ * DaggerfallInventoryWindow.AddLocalItem's tab of an item: enchanted
+ * items and the spellbook are magic items, then weapons and armor,
+ * ingredients, and everything else.
+ */
+static LfUiWinTab
+item_tab(LfItem *item)
+{
+	LfItemGroup group;
+
+	group = lf_item_get_group(item);
+	if (lf_item_is_enchanted(item) || lf_item_get_template_index(item) == TRADE_TEMPLATE_SPELLBOOK)
+		return LF_UI_WIN_TAB_MAGIC;
+	if (group == LF_ITEM_GROUP_WEAPONS || group == LF_ITEM_GROUP_ARMOR)
+		return LF_UI_WIN_TAB_WEAPONS_ARMOR;
+	if (lf_ui_magic_item_is_ingredient(item))
+		return LF_UI_WIN_TAB_INGREDIENTS;
+	return LF_UI_WIN_TAB_CLOTHING_MISC;
 }
 
 /* whether the player's item fits the mode's left list (FilterLocalItems) */
@@ -219,6 +362,8 @@ local_fits(
  * Buy: the shop's goods on the right, the basket on the left.  Sell,
  * repair, identify: the player's fitting items on the left, the basket
  * on the right (repairs in progress at this shop follow the basket).
+ * The left list shows the selected tab's items (AddLocalItem); the
+ * right list shows everything (FilterRemoteItems).
  */
 static void
 fill_lists(
@@ -232,8 +377,6 @@ fill_lists(
 
 	g_ptr_array_set_size(state->local, 0);
 	g_ptr_array_set_size(state->remote, 0);
-	lf_ui_magic_list_reset(&state->local_list);
-	lf_ui_magic_list_reset(&state->remote_list);
 	session = lf_ui_windows_get_session(w);
 	player = lf_economy_player(session);
 	shop = trade_shop(session, state);
@@ -251,9 +394,17 @@ fill_lists(
 			if (!in_basket(state, item))
 				g_ptr_array_add(state->remote, g_object_ref(item));
 		}
-		for (i = 0; i < state->basket->len; i++)
-			g_ptr_array_add(state->local, g_object_ref(g_ptr_array_index(state->basket, i)));
-	} else {
+		for (i = 0; i < state->basket->len; i++) {
+			LfItem *item;
+
+			item = LF_ITEM(g_ptr_array_index(state->basket, i));
+			if (item_tab(item) == state->tab)
+				g_ptr_array_add(state->local, g_object_ref(item));
+		}
+		return;
+	}
+
+	{
 		LfItemCollection *items;
 
 		items = lf_entity_get_items(player);
@@ -261,48 +412,19 @@ fill_lists(
 			LfItem *item;
 
 			item = lf_item_collection_get_item(items, i);
-			if (!in_basket(state, item) && local_fits(state, shop, player, item))
+			if (!in_basket(state, item) && item_tab(item) == state->tab &&
+			    local_fits(state, shop, player, item))
 				g_ptr_array_add(state->local, g_object_ref(item));
 		}
-		for (i = 0; i < state->basket->len; i++)
-			g_ptr_array_add(state->remote, g_object_ref(g_ptr_array_index(state->basket, i)));
-		if (state->mode == LF_TRADE_MODE_REPAIR) {
-			g_autoptr(GPtrArray) repairs = NULL;
-
-			repairs = lf_shop_get_repairs(shop);
-			for (i = 0; i < repairs->len; i++)
-				g_ptr_array_add(state->remote, g_object_ref(g_ptr_array_index(repairs, i)));
-		}
 	}
+	for (i = 0; i < state->basket->len; i++)
+		g_ptr_array_add(state->remote, g_object_ref(g_ptr_array_index(state->basket, i)));
+	if (state->mode == LF_TRADE_MODE_REPAIR) {
+		g_autoptr(GPtrArray) repairs = NULL;
 
-	/* --- the row labels --- */
-	for (i = 0; i < state->local->len; i++) {
-		g_autofree gchar *label = NULL;
-
-		label = item_label(LF_ITEM(g_ptr_array_index(state->local, i)));
-		lf_ui_magic_list_add(&state->local_list, label, FALSE);
-	}
-	for (i = 0; i < state->remote->len; i++) {
-		g_autofree gchar *label = NULL;
-		LfItem *item;
-		guint32 due;
-
-		item = LF_ITEM(g_ptr_array_index(state->remote, i));
-		due = state->mode == LF_TRADE_MODE_REPAIR ? lf_shop_get_repair_due(shop, item) : 0;
-		if (due != 0) {
-			g_autofree gchar *name = NULL;
-			guint32 now;
-
-			name = lf_item_get_name(item);
-			now = lf_economy_now(session);
-			if (due <= now)
-				label = g_strdup_printf("%s (repaired)", name);
-			else
-				label = g_strdup_printf("%s (%u h)", name, (due - now + 59) / 60);
-		} else {
-			label = item_label(item);
-		}
-		lf_ui_magic_list_add(&state->remote_list, label, due != 0);
+		repairs = lf_shop_get_repairs(shop);
+		for (i = 0; i < repairs->len; i++)
+			g_ptr_array_add(state->remote, g_object_ref(g_ptr_array_index(repairs, i)));
 	}
 }
 
@@ -324,6 +446,42 @@ mode_title(LfTradeMode mode)
 	}
 }
 
+/* LoadTextures: the action buttons' art of the mode */
+static const gchar *
+mode_art(LfTradeMode mode)
+{
+	switch (mode) {
+	case LF_TRADE_MODE_BUY:
+		return TRADE_BUY_ART;
+	case LF_TRADE_MODE_REPAIR:
+		return TRADE_REPAIR_ART;
+	case LF_TRADE_MODE_IDENTIFY:
+		return TRADE_IDENTIFY_ART;
+	case LF_TRADE_MODE_SELL:
+	case LF_TRADE_MODE_SELL_MAGIC:
+	default:
+		return TRADE_SELL_ART;
+	}
+}
+
+/* UpdateRemoteTargetIcon: shelves, the merchant, the anvil or magic */
+static gint
+mode_container_icon(LfTradeMode mode)
+{
+	switch (mode) {
+	case LF_TRADE_MODE_BUY:
+		return TRADE_ICON_SHELVES;
+	case LF_TRADE_MODE_REPAIR:
+		return TRADE_ICON_ANVIL;
+	case LF_TRADE_MODE_IDENTIFY:
+		return TRADE_ICON_MAGIC;
+	case LF_TRADE_MODE_SELL:
+	case LF_TRADE_MODE_SELL_MAGIC:
+	default:
+		return TRADE_ICON_MERCHANT;
+	}
+}
+
 /* the price of the basket (the repairs in progress cost nothing more) */
 static gint
 basket_price(
@@ -339,51 +497,324 @@ basket_price(
 	                                lf_shop_get_quality(shop), lf_shop_get_guild_faction(shop));
 }
 
+/*
+ * show_list:
+ * ItemListScroller.UpdateItemsDisplay: four rows of icons with the stack
+ * count, a repair's time over it (RepairItemLabelTextHandler), green or
+ * red arrows; without the art each row carries the item's label.
+ */
+static void
+show_list(
+	LfUiWindows *w,
+	LfSession   *session,
+	TradeState  *state,
+	gboolean     remote,
+	gboolean     classic
+){
+	const gchar *side;
+	GPtrArray *items;
+	LfShop *shop;
+	guint *scroll;
+	guint count;
+	guint i;
+	gboolean more_up;
+	gboolean more_down;
+
+	side = remote ? "Remote" : "Local";
+	items = remote ? state->remote : state->local;
+	scroll = remote ? &state->remote_scroll : &state->local_scroll;
+	shop = trade_shop(session, state);
+	count = items->len;
+	if (*scroll + LF_UI_WIN_LIST_ROWS > count)
+		*scroll = count > LF_UI_WIN_LIST_ROWS ? count - LF_UI_WIN_LIST_ROWS : 0;
+
+	for (i = 0; i < LF_UI_WIN_LIST_ROWS; i++) {
+		g_autofree gchar *row = NULL;
+		g_autofree gchar *icon_name = NULL;
+		g_autofree gchar *count_name = NULL;
+		g_autofree gchar *note_name = NULL;
+		g_autofree gchar *source = NULL;
+		g_autofree gchar *stack = NULL;
+		g_autofree gchar *note = NULL;
+		g_autofree gchar *label = NULL;
+		LfUiFrame *button;
+		LfUiFrame *icon;
+		LfItem *item;
+		guint32 due;
+		gfloat icon_w;
+		gfloat icon_h;
+
+		row = g_strdup_printf("TradeWindow%s%u", side, i);
+		icon_name = g_strdup_printf("TradeWindow%sItemIcon%u", side, i);
+		count_name = g_strdup_printf("TradeWindow%sItemCount%u", side, i);
+		note_name = g_strdup_printf("TradeWindow%sItemNote%u", side, i);
+		button = lf_ui_win_get(w, row, LF_TYPE_UI_BUTTON);
+		icon = lf_ui_win_get(w, icon_name, LF_TYPE_UI_TEXTURE);
+		item = *scroll + i < count ? LF_ITEM(g_ptr_array_index(items, *scroll + i)) : NULL;
+		if (item == NULL) {
+			if (button != NULL) {
+				lf_ui_button_set_enabled(LF_UI_BUTTON(button), FALSE);
+				lf_ui_magic_set_button_text(w, row, NULL);
+			}
+			if (icon != NULL)
+				lf_ui_frame_hide(icon);
+			lf_ui_win_set_text(w, count_name, NULL);
+			lf_ui_win_set_text(w, note_name, NULL);
+			continue;
+		}
+		if (button != NULL)
+			lf_ui_button_set_enabled(LF_UI_BUTTON(button), TRUE);
+
+		/* the repair's time: hours left or done */
+		due = remote && state->mode == LF_TRADE_MODE_REPAIR && shop != NULL ?
+		      lf_shop_get_repair_due(shop, item) : 0;
+		if (due != 0) {
+			guint32 now;
+
+			now = lf_economy_now(session);
+			note = due <= now ? g_strdup("Repaired") : g_strdup_printf("%u h", (due - now + 59) / 60);
+		}
+
+		if (classic) {
+			source = lf_ui_magic_item_icon_fit(w, item, TRADE_ITEM_W - 2.0f * TRADE_ITEM_MARGIN,
+			                                   TRADE_ITEM_H - 2.0f * TRADE_ITEM_MARGIN, &icon_w, &icon_h);
+			if (icon != NULL) {
+				lf_ui_frame_set_size(icon, icon_w, icon_h);
+				if (g_strcmp0(lf_ui_texture_get_source(LF_UI_TEXTURE(icon)), source) != 0)
+					lf_ui_texture_set_source(LF_UI_TEXTURE(icon), source);
+				lf_ui_frame_show(icon);
+			}
+			if (lf_item_get_stack_count(item) > 1)
+				stack = g_strdup_printf("%d", lf_item_get_stack_count(item));
+			lf_ui_magic_set_button_text(w, row, NULL);
+			lf_ui_win_set_text(w, note_name, note);
+		} else {
+			/* no art: the row is the item's label */
+			if (icon != NULL)
+				lf_ui_frame_hide(icon);
+			if (note != NULL) {
+				g_autofree gchar *name = NULL;
+
+				name = lf_item_get_name(item);
+				label = g_strdup_printf("%s (%s)", name != NULL ? name : "?", note);
+			} else {
+				label = item_label(item);
+			}
+			lf_ui_magic_set_button_text(w, row, label);
+			lf_ui_win_set_text(w, note_name, NULL);
+		}
+		lf_ui_win_set_text(w, count_name, stack);
+	}
+
+	/* the arrows: green while more items lie that way */
+	more_up = *scroll > 0;
+	more_down = *scroll + LF_UI_WIN_LIST_ROWS < count;
+	{
+		g_autofree gchar *up = NULL;
+		g_autofree gchar *down = NULL;
+		g_autofree gchar *up_name = NULL;
+		g_autofree gchar *down_name = NULL;
+		g_autofree gchar *up_button = NULL;
+		g_autofree gchar *down_button = NULL;
+
+		up = g_strdup_printf("classic:%s#0,0,9,16", more_up ? TRADE_ARROWS_MORE : TRADE_ARROWS_NONE);
+		down = g_strdup_printf("classic:%s#0,136,9,16", more_down ? TRADE_ARROWS_MORE : TRADE_ARROWS_NONE);
+		up_name = g_strdup_printf("TradeWindow%sUpArrow", side);
+		down_name = g_strdup_printf("TradeWindow%sDownArrow", side);
+		up_button = g_strdup_printf("TradeWindow%sUp", side);
+		down_button = g_strdup_printf("TradeWindow%sDown", side);
+		lf_ui_win_set_source(w, up_name, classic ? up : NULL);
+		lf_ui_win_set_source(w, down_name, classic ? down : NULL);
+		lf_ui_magic_set_button_text(w, up_button, classic ? NULL : "^");
+		lf_ui_magic_set_button_text(w, down_button, classic ? NULL : "v");
+	}
+}
+
+/* UpdateAccessoryItemsDisplay: the equipped jewellery and such, shown */
+static void
+show_accessories(
+	LfUiWindows *w,
+	LfEntity    *player,
+	gboolean     classic
+){
+	LfEquipTable *equip;
+	guint i;
+
+	equip = player != NULL ? lf_entity_get_equipment(player) : NULL;
+	for (i = 0; i < LF_UI_WIN_ACCESSORIES; i++) {
+		g_autofree gchar *name = NULL;
+		g_autofree gchar *source = NULL;
+		LfUiFrame *icon;
+		LfItem *item;
+		gfloat icon_w;
+		gfloat icon_h;
+
+		name = g_strdup_printf("TradeWindowAccessoryIcon%u", i);
+		icon = lf_ui_win_get(w, name, LF_TYPE_UI_TEXTURE);
+		if (icon == NULL)
+			continue;
+		item = equip != NULL ? lf_equip_table_get_item(equip, (LfEquipSlot)i) : NULL;
+		if (item == NULL || !classic) {
+			lf_ui_frame_hide(icon);
+			continue;
+		}
+		source = lf_ui_magic_item_icon_fit(w, item, 19.0f, 18.0f, &icon_w, &icon_h);
+		lf_ui_frame_set_size(icon, icon_w, icon_h);
+		lf_ui_texture_set_source(LF_UI_TEXTURE(icon), source);
+		lf_ui_frame_show(icon);
+	}
+}
+
+/* sets a button's text without the art, and its normal texture */
+static void
+art_button_show(
+	LfUiWindows     *w,
+	const TradeRect *rect,
+	gboolean         classic,
+	const gchar     *texture,
+	const gchar     *label
+){
+	LfUiFrame *button;
+
+	button = lf_ui_win_get(w, rect->name, LF_TYPE_UI_BUTTON);
+	if (button == NULL)
+		return;
+	lf_ui_button_set_normal_texture(LF_UI_BUTTON(button), classic ? texture : NULL);
+	lf_ui_magic_set_button_text(w, rect->name, classic ? NULL : label);
+}
+
 static void
 trade_refresh(LfUiWindows *w)
 {
 	g_autoptr(LfSession) session = NULL;
-	g_autofree gchar *gold = NULL;
-	g_autofree gchar *cost = NULL;
-	g_autofree gchar *title = NULL;
 	TradeState *state;
-	LfShop *shop;
+	LfEntity *player;
+	gboolean classic;
+	guint i;
 
 	state = trade_state(w);
 	if (state == NULL)
 		return;
 	session = lf_ui_windows_get_session(w);
-	shop = trade_shop(session, state);
+	player = session != NULL ? lf_economy_player(session) : NULL;
+	classic = trade_classic(w);
 	fill_lists(w, state);
-	lf_ui_magic_list_show(w, &state->local_list);
-	lf_ui_magic_list_show(w, &state->remote_list);
 
-	title = g_strdup_printf("%s%s%s", mode_title(state->mode),
-	                        shop != NULL && lf_shop_get_building(shop)->name != NULL ? " - " : "",
-	                        shop != NULL && lf_shop_get_building(shop)->name != NULL ?
-	                        lf_shop_get_building(shop)->name : "");
-	lf_ui_win_set_text(w, "TradeWindowTitle", title);
-	lf_ui_win_set_text(w, "TradeWindowLocalTitle",
-	                   state->mode == LF_TRADE_MODE_BUY ? "Your basket" : "Your items");
-	lf_ui_win_set_text(w, "TradeWindowRemoteTitle",
-	                   state->mode == LF_TRADE_MODE_BUY ? "The shop's goods" : "For the shop");
-	gold = g_strdup_printf("Gold: %d", lf_economy_gold_amount(session));
-	cost = g_strdup_printf("Cost: %d", basket_price(session, state));
-	lf_ui_win_set_text(w, "TradeWindowGold", gold);
-	lf_ui_win_set_text(w, "TradeWindowCost", cost);
-	lf_ui_magic_set_button_text(w, "TradeWindowAction", mode_title(state->mode));
-	lf_ui_win_set_shown(w, "TradeWindowSteal", state->mode == LF_TRADE_MODE_BUY);
-	lf_ui_win_set_text(w, "TradeWindowNote", state->note);
+	/* --- the art: the inventory layout, the mode's buttons, the cost
+	 * panel; a plain panel without it --- */
+	if (classic) {
+		lf_ui_win_set_source(w, "TradeWindowBackground", "classic:" TRADE_BASE_ART);
+	} else {
+		LfUiFrame *background;
+
+		/* a solid colour clears the source (lf_ui_texture_set_color) */
+		background = lf_ui_win_get(w, "TradeWindowBackground", LF_TYPE_UI_TEXTURE);
+		if (background != NULL)
+			lf_ui_texture_set_color(LF_UI_TEXTURE(background), 0.12f, 0.1f, 0.08f, 0.95f);
+	}
+	{
+		g_autofree gchar *actions = NULL;
+		g_autofree gchar *cost_art = NULL;
+
+		actions = g_strdup_printf("classic:%s", mode_art(state->mode));
+		cost_art = g_strdup("classic:" TRADE_COST_ART);
+		lf_ui_win_set_source(w, "TradeWindowActions", classic ? actions : NULL);
+		lf_ui_win_set_source(w, trade_cost_panel.name, classic ? cost_art : NULL);
+	}
+
+	/* --- tabs and the info / select mode: the selected ones lit --- */
+	for (i = 0; i < LF_UI_WIN_TAB_COUNT; i++) {
+		g_autofree gchar *lit = NULL;
+
+		if ((LfUiWinTab)i == state->tab)
+			lit = trade_cutout(TRADE_SELECTED_ART, &trade_tabs[i], 0.0f, 0.0f);
+		art_button_show(w, &trade_tabs[i], classic, lit, trade_tabs[i].label);
+	}
+	{
+		g_autofree gchar *info_lit = NULL;
+		g_autofree gchar *select_lit = NULL;
+
+		/* infoSelected is INVE01I0 at the inventory's info rect (the
+		 * action panel lies at 222,10); selectSelected is INVE11I0's */
+		if (state->info_mode)
+			info_lit = trade_cutout(TRADE_SELECTED_ART, &trade_info, TRADE_ACTIONS_X, TRADE_ACTIONS_Y);
+		else
+			select_lit = trade_cutout(TRADE_SELL_GOLD_ART, &trade_select, 0.0f, 0.0f);
+		art_button_show(w, &trade_info, classic, info_lit, trade_info.label);
+		art_button_show(w, &trade_select, classic, select_lit, trade_select.label);
+	}
+	art_button_show(w, &trade_wagon, classic, NULL, trade_wagon.label);
+	art_button_show(w, &trade_steal, classic, NULL, trade_steal.label);
+	art_button_show(w, &trade_mode_action, classic, NULL, mode_title(state->mode));
+	art_button_show(w, &trade_clear, classic, NULL, trade_clear.label);
+	art_button_show(w, &trade_exit, classic, NULL, trade_exit.label);
+	lf_ui_win_set_shown(w, trade_steal.name, state->mode == LF_TRADE_MODE_BUY);
+
+	/* --- cost and gold (SHOP00I0 has the words; numbers only over it) --- */
+	{
+		g_autofree gchar *gold = NULL;
+		g_autofree gchar *cost = NULL;
+		gint gold_amount;
+		gint price;
+
+		gold_amount = lf_economy_gold_amount(session);
+		price = basket_price(session, state);
+		gold = classic ? g_strdup_printf("%d", gold_amount) : g_strdup_printf("Gold: %d", gold_amount);
+		cost = classic ? g_strdup_printf("%d", price) : g_strdup_printf("Cost: %d", price);
+		lf_ui_win_set_text(w, "TradeWindowGold", gold);
+		lf_ui_win_set_text(w, "TradeWindowCost", cost);
+	}
+
+	/* --- the target icons: the backpack with the carried weight, the
+	 * mode's container --- */
+	{
+		g_autofree gchar *backpack = NULL;
+		g_autofree gchar *container = NULL;
+		g_autofree gchar *weight = NULL;
+		g_autofree gchar *shop_name = NULL;
+		LfShop *shop;
+
+		backpack = g_strdup_printf("cif:%s/%d/0", TRADE_CONTAINER_CIF, TRADE_ICON_BACKPACK);
+		container = g_strdup_printf("cif:%s/%d/0", TRADE_CONTAINER_CIF, mode_container_icon(state->mode));
+		lf_ui_win_set_source(w, "TradeWindowLocalTargetArt", classic ? backpack : NULL);
+		lf_ui_win_set_source(w, "TradeWindowRemoteTargetArt", classic ? container : NULL);
+		if (session != NULL && lf_session_get_player(session) != NULL && player != NULL) {
+			gdouble carried;
+			gint limit;
+			guint b;
+
+			/* GetCarriedWeight: the basket weighs too */
+			carried = lf_player_get_encumbrance(lf_session_get_player(session));
+			if (state->mode == LF_TRADE_MODE_BUY)
+				for (b = 0; b < state->basket->len; b++)
+					carried += lf_item_get_weight(LF_ITEM(g_ptr_array_index(state->basket, b))) *
+					           (gdouble)MAX(lf_item_get_stack_count(LF_ITEM(g_ptr_array_index(state->basket, b))), 1);
+			limit = (gint)floor((gdouble)lf_entity_get_attribute(player, LF_ATTRIBUTE_STRENGTH) * 1.5);
+			if (fmod(carried, 1.0) == 0.0)
+				weight = g_strdup_printf("%.0f / %d", carried, limit);
+			else
+				weight = g_strdup_printf("%.2f / %d", carried, limit);
+		}
+		lf_ui_win_set_text(w, "TradeWindowLocalTargetLabel", weight);
+		/* without the art the remote target names the trade */
+		shop = trade_shop(session, state);
+		if (!classic)
+			shop_name = g_strdup_printf("%s%s%s", mode_title(state->mode),
+			                            shop != NULL && lf_shop_get_building(shop)->name != NULL ? ": " : "",
+			                            shop != NULL && lf_shop_get_building(shop)->name != NULL ?
+			                            lf_shop_get_building(shop)->name : "");
+		lf_ui_win_set_text(w, "TradeWindowRemoteTargetLabel", shop_name);
+	}
+
+	/* --- the lists, the doll, the accessories, the popup --- */
+	show_list(w, session, state, FALSE, classic);
+	show_list(w, session, state, TRUE, classic);
+	if (session != NULL && lf_session_get_player(session) != NULL && player != NULL)
+		lf_ui_win_doll_refresh(w, "TradeWindowDoll", session, lf_session_get_player(session),
+		                       lf_entity_get_equipment(player), NULL, NULL);
+	lf_ui_win_set_shown(w, "TradeWindowPaperDoll", classic);
+	show_accessories(w, player, classic);
 	lf_ui_magic_popup_show(w, &state->popup);
-}
-
-static void
-set_note(
-	TradeState  *state,
-	const gchar *text
-){
-	g_free(state->note);
-	state->note = g_strdup(text);
 }
 
 /*
@@ -487,7 +918,6 @@ do_trade(
 		return;
 	}
 	g_ptr_array_set_size(state->basket, 0);
-	set_note(state, NULL);
 }
 
 /* DoSteal: the basket, unpaid */
@@ -518,7 +948,12 @@ do_steal(
 	lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_TRADE);
 }
 
-/* a row click: an item changes sides (a repair in progress is taken back) */
+/*
+ * row_clicked:
+ * Info mode shows the item; select mode moves it between the lists (a
+ * repair in progress is taken back).  A good put into the basket shows
+ * its tab, so the basket on the left never hides what was just chosen.
+ */
 static void
 row_clicked(
 	LfUiWindows *w,
@@ -527,20 +962,27 @@ row_clicked(
 	gint         row
 ){
 	g_autoptr(LfSession) session = NULL;
-	LfUiMagicList *list;
 	GPtrArray *items;
 	LfItem *item;
 	LfShop *shop;
-	gint index;
+	guint index;
 
-	list = remote ? &state->remote_list : &state->local_list;
 	items = remote ? state->remote : state->local;
-	index = lf_ui_magic_list_row_index(list, row);
-	if (index < 0 || (guint)index >= items->len)
+	index = (remote ? state->remote_scroll : state->local_scroll) + (guint)row;
+	if (row < 0 || index >= items->len)
 		return;
 	item = LF_ITEM(g_ptr_array_index(items, index));
 	session = lf_ui_windows_get_session(w);
 	shop = trade_shop(session, state);
+
+	/* --- info --- */
+	if (state->info_mode) {
+		g_autofree gchar *info = NULL;
+
+		info = item_info(item);
+		lf_ui_magic_popup_message(&state->popup, info, PENDING_NONE);
+		return;
+	}
 
 	/* --- a repair in progress: take it back --- */
 	if (remote && state->mode == LF_TRADE_MODE_REPAIR && shop != NULL &&
@@ -559,10 +1001,15 @@ row_clicked(
 	}
 
 	/* --- the basket --- */
-	if (in_basket(state, item))
+	if (in_basket(state, item)) {
 		g_ptr_array_remove(state->basket, item);
-	else
+	} else {
 		g_ptr_array_add(state->basket, g_object_ref(item));
+		if (state->mode == LF_TRADE_MODE_BUY && item_tab(item) != state->tab) {
+			state->tab = item_tab(item);
+			state->local_scroll = 0;
+		}
+	}
 }
 
 static void
@@ -599,23 +1046,38 @@ trade_action(
 			}
 			g_clear_object(&state->taking);
 		}
-	} else if (id >= TR_LOCAL_ROW && id < TR_LOCAL_ROW + TRADE_ROWS) {
+	} else if (id >= TR_LOCAL_ROW && id < TR_LOCAL_ROW + LF_UI_WIN_LIST_ROWS) {
 		row_clicked(w, state, FALSE, id - TR_LOCAL_ROW);
-	} else if (id >= TR_REMOTE_ROW && id < TR_REMOTE_ROW + TRADE_ROWS) {
+	} else if (id >= TR_REMOTE_ROW && id < TR_REMOTE_ROW + LF_UI_WIN_LIST_ROWS) {
 		row_clicked(w, state, TRUE, id - TR_REMOTE_ROW);
+	} else if (id >= TR_TAB && id < TR_TAB + LF_UI_WIN_TAB_COUNT) {
+		state->tab = (LfUiWinTab)(id - TR_TAB);
+		state->local_scroll = 0;
 	} else {
 		switch (id) {
 		case TR_LOCAL_UP:
-			lf_ui_magic_list_scroll(&state->local_list, -1);
+			if (state->local_scroll > 0)
+				state->local_scroll--;
 			break;
 		case TR_LOCAL_DOWN:
-			lf_ui_magic_list_scroll(&state->local_list, 1);
+			state->local_scroll++;
 			break;
 		case TR_REMOTE_UP:
-			lf_ui_magic_list_scroll(&state->remote_list, -1);
+			if (state->remote_scroll > 0)
+				state->remote_scroll--;
 			break;
 		case TR_REMOTE_DOWN:
-			lf_ui_magic_list_scroll(&state->remote_list, 1);
+			state->remote_scroll++;
+			break;
+		case TR_INFO:
+			state->info_mode = TRUE;
+			break;
+		case TR_SELECT:
+			state->info_mode = FALSE;
+			break;
+		case TR_WAGON:
+			/* the wagon (bought at a general store) is not carried yet */
+			lf_ui_magic_popup_message(&state->popup, "You have no wagon.", PENDING_NONE);
 			break;
 		case TR_ACTION:
 			ask_trade(w, state);
@@ -675,7 +1137,6 @@ trade_on_hide(
 		g_ptr_array_set_size(state->basket, 0);
 		lf_ui_magic_popup_close(&state->popup);
 		g_clear_object(&state->taking);
-		set_note(state, NULL);
 	}
 	lf_ui_windows_state_unref(w);
 }
@@ -695,33 +1156,179 @@ on_trade_requested(
 		g_debug("windows: trade: %s", error->message);
 }
 
-/* a labelled text button */
+/* an invisible button over the art at @rect of @parent */
 static LfUiFrame *
-text_button(
+rect_button(
+	LfUiWindows      *w,
+	LfUiFrame        *parent,
+	const TradeRect  *rect,
+	gint              id,
+	GError          **error
+){
+	return lf_ui_magic_button(w, parent, rect->name, rect->x, rect->y, rect->w, rect->h, trade_action,
+	                          id, error);
+}
+
+/* a frame of @type at @rect of @parent */
+static LfUiFrame *
+rect_frame(
+	LfUiWindows      *w,
+	LfUiFrame        *parent,
+	const gchar      *type,
+	const TradeRect  *rect,
+	GError          **error
+){
+	LfUiFrame *frame;
+
+	if (parent == NULL)
+		return NULL;
+	frame = lf_ui_win_make(w, type, rect->name, parent, error);
+	if (frame != NULL)
+		lf_ui_win_place(frame, rect->x, rect->y, rect->w, rect->h);
+	return frame;
+}
+
+/* ItemListScroller: arrows and four item buttons with icon, count, note */
+static void
+build_list(
+	LfUiWindows      *w,
+	LfUiFrame        *panel,
+	const TradeRect  *rect,
+	gboolean          remote,
+	GError          **error
+){
+	const gchar *side;
+	LfUiFrame *list;
+	LfUiFrame *frame;
+	LfUiFrame *child;
+	guint i;
+
+	side = remote ? "Remote" : "Local";
+	list = rect_frame(w, panel, "Frame", rect, error);
+	if (list == NULL)
+		return;
+
+	for (i = 0; i < 2; i++) {
+		g_autofree gchar *button_name = NULL;
+		g_autofree gchar *arrow_name = NULL;
+
+		button_name = g_strdup_printf("TradeWindow%s%s", side, i == 0 ? "Up" : "Down");
+		arrow_name = g_strdup_printf("TradeWindow%s%sArrow", side, i == 0 ? "Up" : "Down");
+		frame = lf_ui_magic_button(w, list, button_name, 0.0f, i == 0 ? 0.0f : rect->h - TRADE_ARROW_H,
+		                           TRADE_ARROW_W, TRADE_ARROW_H, trade_action,
+		                           remote ? (i == 0 ? TR_REMOTE_UP : TR_REMOTE_DOWN)
+		                                  : (i == 0 ? TR_LOCAL_UP : TR_LOCAL_DOWN), error);
+		if (frame == NULL)
+			return;
+		child = lf_ui_win_make(w, "Texture", arrow_name, frame, error);
+		if (child != NULL)
+			lf_ui_frame_set_all_points(child, NULL);
+	}
+
+	for (i = 0; i < LF_UI_WIN_LIST_ROWS; i++) {
+		g_autofree gchar *row = NULL;
+		g_autofree gchar *icon = NULL;
+		g_autofree gchar *count = NULL;
+		g_autofree gchar *note = NULL;
+
+		row = g_strdup_printf("TradeWindow%s%u", side, i);
+		icon = g_strdup_printf("TradeWindow%sItemIcon%u", side, i);
+		count = g_strdup_printf("TradeWindow%sItemCount%u", side, i);
+		note = g_strdup_printf("TradeWindow%sItemNote%u", side, i);
+		frame = lf_ui_magic_button(w, list, row, TRADE_ARROW_W, TRADE_ITEM_H * (gfloat)i, TRADE_ITEM_W,
+		                           TRADE_ITEM_H, trade_action,
+		                           (remote ? TR_REMOTE_ROW : TR_LOCAL_ROW) + (gint)i, error);
+		if (frame == NULL)
+			return;
+		child = lf_ui_win_make(w, "Texture", icon, frame, error);
+		if (child != NULL) {
+			lf_ui_frame_set_point(child, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 0.0f);
+			lf_ui_frame_hide(child);
+		}
+		child = lf_ui_win_make(w, "FontString", count, frame, error);
+		if (child != NULL)
+			lf_ui_frame_set_point(child, LF_UI_POINT_BOTTOM_RIGHT, NULL, LF_UI_POINT_BOTTOM_RIGHT,
+			                      -2.0f, -1.0f);
+		child = lf_ui_win_make(w, "FontString", note, frame, error);
+		if (child != NULL)
+			lf_ui_frame_set_point(child, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, 1.0f, 1.0f);
+	}
+}
+
+/* a target icon: the art scaled into the rect, a label over it */
+static void
+build_target(
+	LfUiWindows      *w,
+	LfUiFrame        *panel,
+	const TradeRect  *rect,
+	GError          **error
+){
+	g_autofree gchar *art = NULL;
+	g_autofree gchar *label = NULL;
+	LfUiFrame *frame;
+	LfUiFrame *child;
+
+	frame = rect_frame(w, panel, "Frame", rect, error);
+	if (frame == NULL)
+		return;
+	art = g_strdup_printf("%sArt", rect->name);
+	label = g_strdup_printf("%sLabel", rect->name);
+	child = lf_ui_win_make(w, "Texture", art, frame, error);
+	if (child != NULL)
+		lf_ui_frame_set_all_points(child, NULL);
+	child = lf_ui_win_make(w, "FontString", label, frame, error);
+	if (child != NULL)
+		lf_ui_frame_set_point(child, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, 1.0f, 2.0f);
+}
+
+/* the paper doll and the accessory icons (shown, not clickable here) */
+static void
+build_doll(
 	LfUiWindows  *w,
-	LfUiFrame    *parent,
-	const gchar  *name,
-	const gchar  *text,
-	gfloat        x,
-	gfloat        y,
-	gfloat        width,
-	gint          id,
+	LfUiFrame    *panel,
 	GError      **error
 ){
-	LfUiFrame *button;
+	LfUiFrame *doll;
+	guint i;
 
-	button = lf_ui_magic_button(w, parent, name, x, y, width, 10.0f, trade_action, id, error);
-	if (button != NULL)
-		lf_ui_magic_set_button_text(w, name, text);
-	return button;
+	if (panel == NULL)
+		return;
+	doll = lf_ui_win_make(w, "Frame", "TradeWindowPaperDoll", panel, error);
+	if (doll == NULL)
+		return;
+	lf_ui_win_place(doll, TRADE_DOLL_X, TRADE_DOLL_Y, TRADE_DOLL_W, TRADE_DOLL_H);
+	lf_ui_win_doll_build(w, "TradeWindowDoll", doll, error);
+
+	/* SetupAccessoryElements: two columns of 21x20 slots, rows 31 apart */
+	for (i = 0; i < LF_UI_WIN_ACCESSORIES; i++) {
+		g_autofree gchar *name = NULL;
+		g_autofree gchar *icon_name = NULL;
+		LfUiFrame *slot;
+		LfUiFrame *icon;
+
+		name = g_strdup_printf("TradeWindowAccessory%u", i);
+		icon_name = g_strdup_printf("TradeWindowAccessoryIcon%u", i);
+		slot = lf_ui_win_make(w, "Frame", name, panel, error);
+		if (slot == NULL)
+			return;
+		lf_ui_win_place(slot, (i % 2 == 0) ? 1.0f : 24.0f, 11.0f + 31.0f * (gfloat)(i / 2), 21.0f, 20.0f);
+		icon = lf_ui_win_make(w, "Texture", icon_name, slot, error);
+		if (icon != NULL) {
+			lf_ui_frame_set_point(icon, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 0.0f);
+			lf_ui_frame_hide(icon);
+		}
+	}
 }
 
 /*
  * lf_ui_trade_window_create:
- * TradeWindow (dimmed) > TradeWindowPanel (320x200) > TradeWindowBackground
- * with the title, the two lists (TradeWindowLocal<n>, TradeWindowRemote<n>
- * and their arrows), the gold and cost labels, the Action, Steal, Clear
- * and Exit buttons, the note line and the popup.
+ * TradeWindow (dimmed) > TradeWindowPanel (320x200) >
+ * TradeWindowBackground (INVE00I0.IMG) with the paper doll and the
+ * accessories, the tabs, the cost panel (SHOP00I0.IMG: TradeWindowCost,
+ * TradeWindowGold), the target icons, the two item lists
+ * (TradeWindowLocal<n>, TradeWindowRemote<n> and their arrows), the
+ * action panel (TradeWindowActions: the mode's INVE08/10/12/14I0.IMG
+ * with Wagon, Info, Select, Steal, Action, Clear), Exit and the popup.
  */
 LfUiFrame *
 lf_ui_trade_window_create(
@@ -733,9 +1340,11 @@ lf_ui_trade_window_create(
 	LfUiWindows *w;
 	LfUiFrame *root;
 	LfUiFrame *panel;
-	LfUiFrame *background;
+	LfUiFrame *actions;
+	LfUiFrame *cost_panel;
 	TradeState *state;
 	LfEconomy *economy;
+	guint i;
 
 	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), NULL);
 	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
@@ -752,44 +1361,43 @@ lf_ui_trade_window_create(
 	state->basket = g_ptr_array_new_with_free_func(g_object_unref);
 	state->local = g_ptr_array_new_with_free_func(g_object_unref);
 	state->remote = g_ptr_array_new_with_free_func(g_object_unref);
-	lf_ui_magic_list_init(&state->local_list, "TradeWindowLocal", TRADE_ROWS);
-	lf_ui_magic_list_init(&state->remote_list, "TradeWindowRemote", TRADE_ROWS);
 	lf_ui_magic_popup_init(&state->popup, "TradeWindow");
 	lf_ui_win_set_state(&w->trade_state, &w->trade_state_free, state, trade_state_free);
 
+	/* --- the background and the paper doll --- */
 	panel = NULL;
 	root = lf_ui_win_make_root(w, LF_UI_TRADE_WINDOW_NAME, 0.5f, &panel, &local);
-	background = NULL;
 	if (panel != NULL)
-		background = lf_ui_magic_texture(w, panel, "TradeWindowBackground", 0.0f, 0.0f,
-		                                 LF_UI_WIN_NATIVE_W, LF_UI_WIN_NATIVE_H, NULL, &local);
-	if (background != NULL)
-		lf_ui_texture_set_color(LF_UI_TEXTURE(background), 0.12f, 0.1f, 0.08f, 0.95f);
+		lf_ui_magic_texture(w, panel, "TradeWindowBackground", 0.0f, 0.0f, LF_UI_WIN_NATIVE_W,
+		                    LF_UI_WIN_NATIVE_H, NULL, &local);
+	build_doll(w, panel, &local);
 
-	lf_ui_magic_label(w, background, "TradeWindowTitle", 160.0f, 4.0f, LF_UI_JUSTIFY_CENTER, &local);
-	lf_ui_magic_label(w, background, "TradeWindowLocalTitle", TRADE_LEFT_X, 17.0f, LF_UI_JUSTIFY_LEFT,
-	                  &local);
-	lf_ui_magic_label(w, background, "TradeWindowRemoteTitle", TRADE_RIGHT_X, 17.0f,
-	                  LF_UI_JUSTIFY_LEFT, &local);
-	lf_ui_magic_list_build(w, background, &state->local_list, TRADE_LEFT_X, TRADE_LIST_Y,
-	                       TRADE_LIST_W, TRADE_ROW_H, trade_action, TR_LOCAL_ROW, &local);
-	lf_ui_magic_list_build(w, background, &state->remote_list, TRADE_RIGHT_X, TRADE_LIST_Y,
-	                       TRADE_LIST_W, TRADE_ROW_H, trade_action, TR_REMOTE_ROW, &local);
-	lf_ui_magic_list_build_arrows(w, background, &state->local_list, TRADE_LEFT_X + TRADE_LIST_W,
-	                              TRADE_LIST_Y, TRADE_LIST_Y + TRADE_ROW_H * (TRADE_ROWS - 1),
-	                              8.0f, TRADE_ROW_H, trade_action, TR_LOCAL_UP, TR_LOCAL_DOWN, &local);
-	lf_ui_magic_list_build_arrows(w, background, &state->remote_list, TRADE_RIGHT_X + TRADE_LIST_W,
-	                              TRADE_LIST_Y, TRADE_LIST_Y + TRADE_ROW_H * (TRADE_ROWS - 1),
-	                              8.0f, TRADE_ROW_H, trade_action, TR_REMOTE_UP, TR_REMOTE_DOWN, &local);
+	/* --- the tabs, the cost panel, the targets, the lists --- */
+	for (i = 0; i < LF_UI_WIN_TAB_COUNT; i++)
+		rect_button(w, panel, &trade_tabs[i], TR_TAB + (gint)i, &local);
+	cost_panel = rect_frame(w, panel, "Texture", &trade_cost_panel, &local);
+	/* over the doll's layers, which sit a level under their frame */
+	if (cost_panel != NULL)
+		lf_ui_frame_set_level(cost_panel, lf_ui_frame_get_level(panel) + TRADE_COST_LEVEL);
+	lf_ui_magic_label(w, cost_panel, "TradeWindowCost", 28.0f, 2.0f, LF_UI_JUSTIFY_LEFT, &local);
+	lf_ui_magic_label(w, cost_panel, "TradeWindowGold", 68.0f, 2.0f, LF_UI_JUSTIFY_LEFT, &local);
+	build_target(w, panel, &trade_local_icon, &local);
+	build_target(w, panel, &trade_remote_icon, &local);
+	build_list(w, panel, &trade_local_list, FALSE, &local);
+	build_list(w, panel, &trade_remote_list, TRUE, &local);
 
-	lf_ui_magic_label(w, background, "TradeWindowGold", TRADE_LEFT_X, 160.0f, LF_UI_JUSTIFY_LEFT, &local);
-	lf_ui_magic_label(w, background, "TradeWindowCost", TRADE_RIGHT_X, 160.0f, LF_UI_JUSTIFY_LEFT,
-	                  &local);
-	text_button(w, background, "TradeWindowAction", "Buy", 8.0f, 176.0f, 60.0f, TR_ACTION, &local);
-	text_button(w, background, "TradeWindowSteal", "Steal", 76.0f, 176.0f, 60.0f, TR_STEAL, &local);
-	text_button(w, background, "TradeWindowClear", "Clear", 166.0f, 176.0f, 60.0f, TR_CLEAR, &local);
-	text_button(w, background, "TradeWindowExit", "Exit", 252.0f, 176.0f, 60.0f, TR_EXIT, &local);
-	lf_ui_magic_label(w, background, "TradeWindowNote", 160.0f, 190.0f, LF_UI_JUSTIFY_CENTER, &local);
+	/* --- the action panel and Exit --- */
+	actions = NULL;
+	if (panel != NULL)
+		actions = lf_ui_magic_texture(w, panel, "TradeWindowActions", TRADE_ACTIONS_X, TRADE_ACTIONS_Y,
+		                              TRADE_ACTIONS_W, TRADE_ACTIONS_H, NULL, &local);
+	rect_button(w, actions, &trade_wagon, TR_WAGON, &local);
+	rect_button(w, actions, &trade_info, TR_INFO, &local);
+	rect_button(w, actions, &trade_select, TR_SELECT, &local);
+	rect_button(w, actions, &trade_steal, TR_STEAL, &local);
+	rect_button(w, actions, &trade_mode_action, TR_ACTION, &local);
+	rect_button(w, actions, &trade_clear, TR_CLEAR, &local);
+	rect_button(w, panel, &trade_exit, TR_EXIT, &local);
 	lf_ui_magic_popup_build(w, panel, &state->popup, trade_action, TR_POPUP_YES, TR_POPUP_NO,
 	                        TR_POPUP_NO, &local);
 
@@ -816,7 +1424,8 @@ lf_ui_trade_window_create(
 /*
  * lf_ui_trade_window_open:
  * The shop of @building_key in @mode; a building that does not trade
- * (or buy in the sell modes) is refused.
+ * (or buy in the sell modes) is refused.  The window starts on the
+ * weapons and armor tab (identify: magic items) in select mode.
  */
 gboolean
 lf_ui_trade_window_open(
@@ -849,12 +1458,11 @@ lf_ui_trade_window_open(
 	}
 	state->mode = mode;
 	state->key = building_key;
+	state->tab = mode == LF_TRADE_MODE_IDENTIFY ? LF_UI_WIN_TAB_MAGIC : LF_UI_WIN_TAB_WEAPONS_ARMOR;
+	state->info_mode = FALSE;
+	state->local_scroll = 0;
+	state->remote_scroll = 0;
 	g_ptr_array_set_size(state->basket, 0);
-	state->local_list.scroll = 0;
-	state->local_list.selected = -1;
-	state->remote_list.scroll = 0;
-	state->remote_list.selected = -1;
-	set_note(state, NULL);
 	if (lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_TRADE)) {
 		trade_refresh(w);
 		return TRUE;

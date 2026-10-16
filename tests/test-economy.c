@@ -27,6 +27,7 @@
 #include "fixtures/lf-test-m6.h"
 #include "fixtures/lf-test-session.h"
 #include "fixtures/lf-test-world.h"
+#include "fixtures/lf-test-writer.h"
 #include "economy/lf-economy-private.h"
 
 typedef struct {
@@ -1337,6 +1338,161 @@ test_windows(
 	g_assert_false(lf_ui_windows_any_open(ui));
 }
 
+
+/* a synthetic IMG of @w x @h (a header and a pixel ramp, no game art) */
+static void
+write_img(
+	const gchar *arena2,
+	const gchar *name,
+	gint         w,
+	gint         h
+){
+	g_autoptr(GByteArray) b = NULL;
+	g_autofree gchar *path = NULL;
+	g_autoptr(GError) error = NULL;
+	gint i;
+
+	b = g_byte_array_new();
+	lf_tw_img_header(b, 0, 0, (gint16)w, (gint16)h, 0, (guint16)(w * h));
+	for (i = 0; i < w * h; i++)
+		lf_tw_u8(b, (guint8)(1 + i % 255));
+	path = g_build_filename(arena2, name, NULL);
+	g_assert_true(g_file_set_contents(path, (const gchar *)b->data, (gssize)b->len, &error));
+	g_assert_no_error(error);
+}
+
+static const gchar *
+source_of(
+	LfUiManager *ui,
+	const gchar *name
+){
+	LfUiFrame *frame;
+
+	frame = lf_ui_manager_get_frame(ui, name);
+	g_assert_nonnull(frame);
+	return lf_ui_texture_get_source(LF_UI_TEXTURE(frame));
+}
+
+/* the position of @name in the draw order, -1 when not drawn */
+static gint
+draw_index(
+	LfUiManager *ui,
+	const gchar *name
+){
+	g_autoptr(GPtrArray) order = NULL;
+	LfUiFrame *frame;
+	guint i;
+
+	frame = lf_ui_manager_get_frame(ui, name);
+	g_assert_nonnull(frame);
+	order = lf_ui_manager_get_draw_order(ui);
+	for (i = 0; i < order->len; i++)
+		if (g_ptr_array_index(order, i) == frame)
+			return (gint)i;
+	return -1;
+}
+
+/*
+ * test_trade_window_art:
+ * With the classic art the trade window is DFU's: INVE00I0 under the
+ * paper doll, the mode's action buttons (INVE08I0 buy, INVE10I0 sell),
+ * SHOP00I0's cost panel with bare numbers, the container icons and the
+ * item lists of icons.  A message box left open (the shop quality text)
+ * draws under a window opened after it.
+ */
+static void
+test_trade_window_art(
+	Ec            *t,
+	gconstpointer  data
+){
+	g_autoptr(LfUiManager) ui = NULL;
+	g_autoptr(LfUiSkin) skin = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *quality[] = { "Sturdy shelves.", NULL };
+	gint key;
+
+	(void)data;
+	neutral_bargainer(t);
+	go_to_town(t);
+	write_img(t->world.arena2, "INVE00I0.IMG", 320, 200);
+	write_img(t->world.arena2, "INVE08I0.IMG", 39, 190);
+	write_img(t->world.arena2, "SHOP00I0.IMG", 111, 9);
+	ui = lf_ui_manager_new(t->world.config, t->world.hooks);
+	skin = lf_ui_skin_new(LF_UI_SKIN_KIND_CLASSIC, &error);
+	g_assert_no_error(error);
+	assets = lf_assets_new(t->world.vfs, t->world.hooks);
+	if (!lf_ui_skin_load(skin, assets, &error))
+		g_clear_error(&error);       /* no fonts in the fixture: the art still decodes */
+	lf_ui_manager_set_skin(ui, skin);
+	g_assert_true(lf_ui_windows_install(ui, t->session, &error));
+	g_assert_no_error(error);
+	lf_ui_manager_layout(ui, 320, 200);
+	key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_ARMORER, 7, 7, 0, 10, 0, "Invented Armory");
+
+	/* --- the shop quality box is up, the shelves open the window --- */
+	g_assert_true(lf_ui_message_box_show(ui, quality, NULL, NULL, NULL, NULL));
+	g_signal_emit_by_name(t->economy, "trade-requested", LF_TRADE_MODE_BUY, key);
+	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_TRADE));
+	lf_ui_manager_layout(ui, 320, 200);
+	g_assert_cmpint(draw_index(ui, "MessageBoxWindowBox"), >=, 0);
+	g_assert_cmpint(draw_index(ui, "MessageBoxWindowBox"), <, draw_index(ui, "TradeWindowBackground"));
+	g_assert_cmpint(draw_index(ui, "MessageBoxWindowText"), <, draw_index(ui, "TradeWindowRemote0"));
+
+	/* --- DFU's layout and art --- */
+	g_assert_cmpstr(source_of(ui, "TradeWindowBackground"), ==, "classic:INVE00I0.IMG");
+	g_assert_cmpstr(source_of(ui, "TradeWindowActions"), ==, "classic:INVE08I0.IMG");
+	g_assert_cmpstr(source_of(ui, "TradeWindowCostPanel"), ==, "classic:SHOP00I0.IMG");
+	/* the cost panel lies over the doll's top, its numbers over it */
+	g_assert_cmpint(draw_index(ui, "TradeWindowDollBackground"), <, draw_index(ui, "TradeWindowCostPanel"));
+	g_assert_cmpint(draw_index(ui, "TradeWindowCostPanel"), <, draw_index(ui, "TradeWindowCost"));
+	g_assert_cmpstr(source_of(ui, "TradeWindowLocalTargetArt"), ==, "cif:INVE16I0.CIF/9/0");
+	g_assert_cmpstr(source_of(ui, "TradeWindowRemoteTargetArt"), ==, "cif:INVE16I0.CIF/4/0");
+	g_assert_cmpstr(source_of(ui, "TradeWindowRemoteUpArrow"), ==, "classic:INVE07I0.IMG#0,0,9,16");
+	g_assert_true(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "TradeWindowSteal")));
+	g_assert_true(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "TradeWindowPaperDoll")));
+	g_assert_null(text_of(ui, "TradeWindowAction"));           /* the art has the word */
+	g_assert_cmpstr(text_of(ui, "TradeWindowCost"), ==, "0");  /* SHOP00I0 has "Cost:" */
+	{
+		LfUiRect rect;
+
+		g_assert_true(lf_ui_frame_get_rect(lf_ui_manager_get_frame(ui, "TradeWindowRemote0"), &rect));
+		g_assert_cmpfloat(rect.x, ==, 270.0f);
+		g_assert_cmpfloat(rect.y, ==, 48.0f);
+		g_assert_cmpfloat(rect.width, ==, 50.0f);
+		g_assert_cmpfloat(rect.height, ==, 38.0f);
+		g_assert_true(lf_ui_frame_get_rect(lf_ui_manager_get_frame(ui, "TradeWindowAction"), &rect));
+		g_assert_cmpfloat(rect.x, ==, 226.0f);
+		g_assert_cmpfloat(rect.y, ==, 134.0f);
+	}
+
+	/* --- the goods are icons; one goes into the basket on the left --- */
+	g_assert_true(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "TradeWindowRemoteItemIcon0")));
+	g_assert_null(text_of(ui, "TradeWindowRemote0"));
+	click(ui, "TradeWindowRemote0");
+	g_assert_true(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "TradeWindowLocalItemIcon0")));
+	g_assert_cmpstr(text_of(ui, "TradeWindowCost"), !=, "0");
+
+	/* --- info mode shows an item instead of moving it --- */
+	click(ui, "TradeWindowInfo");
+	click(ui, "TradeWindowLocal0");
+	g_assert_true(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "TradeWindowPopup")));
+	g_assert_true(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "TradeWindowLocalItemIcon0")));
+	click(ui, "TradeWindowPopup");
+	click(ui, "TradeWindowExit");
+
+	/* --- selling: the merchant and INVE10I0 --- */
+	g_assert_true(lf_ui_trade_window_open(ui, LF_TRADE_MODE_SELL, key, &error));
+	g_assert_no_error(error);
+	g_assert_cmpstr(source_of(ui, "TradeWindowActions"), ==, "classic:INVE10I0.IMG");
+	g_assert_cmpstr(source_of(ui, "TradeWindowRemoteTargetArt"), ==, "cif:INVE16I0.CIF/6/0");
+	g_assert_false(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "TradeWindowSteal")));
+	click(ui, "TradeWindowExit");
+
+	/* the quality box is still there for its click */
+	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_MESSAGE_BOX));
+}
+
 /* ------------------------------------------------------------------ */
 /* the script module, headless                                         */
 /* ------------------------------------------------------------------ */
@@ -1409,6 +1565,7 @@ main(
 	g_test_add("/economy/furniture", Ec, NULL, ec_setup, test_furniture, ec_teardown);
 	g_test_add("/economy/save-restore", Ec, NULL, ec_setup, test_save_restore, ec_teardown);
 	g_test_add("/economy/windows", Ec, NULL, ec_setup, test_windows, ec_teardown);
+	g_test_add("/economy/trade-window-art", Ec, NULL, ec_setup, test_trade_window_art, ec_teardown);
 	g_test_add_func("/economy/script", test_script);
 	return g_test_run();
 }

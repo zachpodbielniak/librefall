@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall economy m6 ui
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
 #+version: 0.1.0
 
 * Overview
@@ -20,11 +20,28 @@ Frames: =MerchantServicesWindowArt=, =MerchantServicesWindowRepair=, =...Talk=, 
 
 =lf_ui_trade_window_open(ui, mode, building_key)=; the economy's =trade-requested= signal (an open shop's shelves) opens it in buy mode.  A building without a shop is refused.
 
-- buy: the shop's goods on the right (=TradeWindowRemote<n>=), the basket on the left (=TradeWindowLocal<n>=);
-- sell, repair, identify: the player's fitting items on the left (not worn; what the shop buys, damaged items, unidentified items), the basket on the right; in repair mode the items left at this shop follow, with their hours or "(repaired)": a click takes a finished one back, an unfinished one after a question;
-- a click moves an item between the lists; =TradeWindowGold= and =TradeWindowCost= follow;
-- Action (=TradeWindowAction=: Buy, Sell, Repair, Identify) asks with the shopkeeper's offer from TEXT.RSC (records 260 .. 265 by how the price compares with the shop's cost, the price as =%a=) and runs the LfShop call on Yes; not enough gold is TEXT.RSC 454;
-- Steal (buy mode) runs =lf_shop_steal()= and closes the window; Clear empties the basket; Exit closes (the basket is given back).
+The window is Daggerfall Unity's =DaggerfallTradeWindow=, which derives from the inventory window: it lies over INVE00I0.IMG (=TradeWindowBackground=) with the inventory's rectangles.
+
+| Frames | Rectangle (native pixels) | What |
+|--------+---------------------------+------|
+| =TradeWindowPaperDoll= (=TradeWindowDoll*= layers) | 49,13 110x184 | the player's paper doll, shown (=lf_ui_win_doll_refresh()=) |
+| =TradeWindowAccessory0= .. =11= (=...AccessoryIcon<n>=) | 1 or 24, 11 + 31 row, 21x20 | the equipped accessories, shown |
+| =TradeWindowTabWeaponsArmor=, =...TabMagicItems=, =...TabClothingMisc=, =...TabIngredients= | 0,0 92x10; 93,0 69x10; 163,0 91x10; 255,0 65x10 | the left list's tab; the selected one shows INVE01I0.IMG's cutout |
+| =TradeWindowCostPanel= (=TradeWindowCost=, =TradeWindowGold= at 28,2 and 68,2) | 49,13 111x9 | SHOP00I0.IMG over the top of the doll: the basket's price and the player's gold as numbers |
+| =TradeWindowLocalTarget= (=...Art=, =...Label=) | 165,12 55x34 | the backpack (INVE16I0.CIF record 9) with the carried weight, the basket included in buy mode |
+| =TradeWindowRemoteTarget= (=...Art=) | 263,12 55x34 | the mode's container: shelves (4) to buy, the merchant (6) to sell, the anvil (7) to repair, magic (8) to identify |
+| =TradeWindowLocalList=, =TradeWindowRemoteList= | 163,48 and 261,48, 59x152 | ItemListScroller: arrows =...Up= / =...Down= (INVE06I0 green, INVE07I0 red cutouts), four rows =TradeWindowLocal<n>= / =TradeWindowRemote<n>= (50x38) with the item's icon =...ItemIcon<n>=, its stack =...ItemCount<n>= and a repair's time =...ItemNote<n>= ("Repaired", "N h") |
+| =TradeWindowActions= | 222,10 39x190 | the mode's buttons: INVE08I0.IMG buy, INVE10I0.IMG sell, INVE12I0.IMG repair, INVE14I0.IMG identify |
+| =TradeWindowWagon=, =...Info=, =...Select=, =...Steal=, =...Action=, =...Clear= | in the panel: 4,4; 4,26; 4,48; 4,102; 4,124; 4,146; each 31x14 | Info lit with INVE01I0's cutout, Select with INVE11I0's; Steal only in buy mode |
+| =TradeWindowExit= | 222,178 39x22 | closes the window (the basket is given back) |
+
+- buy: the shop's goods on the right, the basket on the left; a good put into the basket switches the left list to its tab;
+- sell, repair, identify: the player's fitting items of the tab on the left (not worn; what the shop buys, damaged items, unidentified items), the basket on the right; in repair mode the items left at this shop follow with their hours or "Repaired": a click takes a finished one back, an unfinished one after a question;
+- the window opens on the weapons and armor tab (identify: magic items) in select mode; in select mode a click moves an item between the lists, in info mode it shows the item (name, weight, condition, value) in the popup;
+- Action asks with the shopkeeper's offer from TEXT.RSC (records 260 .. 265 by how the price compares with the shop's cost, the price as =%a=) and runs the LfShop call on Yes; not enough gold is TEXT.RSC 454;
+- Steal (buy mode) runs =lf_shop_steal()= and closes the window; Clear empties the basket; Wagon says the player has none (wagons are not carried yet).
+
+Without the art (no classic skin, no INVE00I0.IMG) the same frames draw a plain panel and carry labels: the buttons their names, the item rows the item's name with its stack and condition, =TradeWindowCost= / =TradeWindowGold= "Cost: N" / "Gold: N", =TradeWindowRemoteTargetLabel= the mode and the shop's name.
 
 * Banking window (BankWindow)
 
@@ -36,4 +53,4 @@ Frames: =MerchantServicesWindowArt=, =MerchantServicesWindowRepair=, =...Talk=, 
 
 * Shop quality
 
-Entering a shop with =ui.shop-quality= "popup" emits the economy's =shop-quality= signal; the merchant window file shows =lf_economy_get_shop_quality_text()= (TEXT.RSC 266 .. 270 by quality) in the message box.  With "hud" the economy posts the lines to the HUD; the HUD shows them for its usual time (=ui.shop-quality-hud-delay= is not honoured yet: the HUD message line has no per-message duration).
+Entering a shop with =ui.shop-quality= "popup" emits the economy's =shop-quality= signal; the merchant window file shows =lf_economy_get_shop_quality_text()= (TEXT.RSC 266 .. 270 by quality) in the message box.  The box is a message box: it waits for its click like DFU's =PresentShopQuality= popup, and a window opened while it is up (the shopkeeper's services, the trade window) draws above it (the window stack, [[file:../ui/windows.org][ui/windows.org]]).  With "hud" the economy posts the lines to the HUD with =lf_session_post_message_for()=, each shown for =ui.shop-quality-hud-delay= seconds (DFU =AddHUDText(text, ShopQualityHUDDelay)=).

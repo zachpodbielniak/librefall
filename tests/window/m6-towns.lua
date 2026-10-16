@@ -10,7 +10,8 @@
 -- and keeps one PNG per step: the street inside the walls, the town map with its name plates, the Mole and Mug's
 -- people, then the windows a person's click opens through the real
 -- routing (LfNpcManager::npc-activated): talk, the tavern, the bank,
--- a shop's services, the Mages Guild's services; then the court window
+-- a shop's services and its trade window (over the shop quality box),
+-- the Mages Guild's services; then the court window
 -- an arrest opens, and the quest journal with the quick start's quests.
 -- Windows hold the simulation, so the script advances from draw-hud.
 
@@ -177,18 +178,32 @@ local steps = {
 	  ready = function()
 		return lf.world.space() == "interior" and person_with("merchant") ~= nil
 	  end },
+	-- the shop quality box (ui.shop-quality = popup) is still up: the
+	-- services popup and the trade window must draw above it
 	{ name = "09-merchant", wait = 30, act = click_for("merchant", "merchant-services"),
-	  check = close_and_exit("merchant-services") },
-	{ name = "10-mages-guild", wait = 30,
+	  check = function()
+		lf.ui.click("MerchantServicesWindowSell")
+	  end },
+	{ name = "10-trade", wait = 30,
+	  act = function()
+		lf.test.assert(lf.ui.is_open("trade"), "Sell opens the trade window")
+	  end,
+	  check = function()
+		lf.ui.close("trade")
+		dismiss_messages()
+		lf.test.assert(not lf.ui.any_open(), "trade closed")
+		lf.world.exit()
+	  end },
+	{ name = "11-mages-guild", wait = 30,
 	  act = function()
 		enter_named("The Mages Guild")
 	  end,
 	  ready = function()
 		return lf.world.space() == "interior" and person_with("guild") ~= nil
 	  end },
-	{ name = "11-guild-window", wait = 30, act = click_for("guild", "guild-services"),
+	{ name = "12-guild-window", wait = 30, act = click_for("guild", "guild-services"),
 	  check = close_and_exit("guild-services") },
-	{ name = "12-court", wait = 30,
+	{ name = "13-court", wait = 30,
 	  act = function()
 		lf.crime.commit("theft")
 		lf.test.assert(lf.crime.arrest(), "the guards take the player")
@@ -197,7 +212,7 @@ local steps = {
 		lf.test.assert(lf.ui.is_open("court"), "the arrest opens the court")
 		lf.ui.close("court")
 	  end },
-	{ name = "13-quest-journal", wait = 30,
+	{ name = "14-quest-journal", wait = 30,
 	  act = function()
 		lf.ui.open("quest-journal")
 	  end,
