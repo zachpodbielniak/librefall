@@ -31,6 +31,7 @@
 
 #include "lf-game-private.h"
 #include "game/states/lf-states-private.h"
+#include "util/lf-perf-private.h"
 
 #include <errno.h>
 #include <math.h>
@@ -903,13 +904,16 @@ lf_world_state_draw(LrgGameState *state)
 		/* the session world's space: overworld outside, scene inside */
 		world = lf_session_get_world(self->game->session);
 		/* M4: everything of the world draws lit (U4.6) */
+		lf_perf_begin(LF_PERF_LIGHTING);
 		lf_lighting_begin_draw(lf_session_get_lighting(self->game->session), eye);
+		lf_perf_end(LF_PERF_LIGHTING);
 		if (lf_world_get_space(world) == LF_SPACE_EXTERIOR)
 			lf_overworld_draw(lf_world_get_overworld(world), eye);
 		else if (self->game->shown != NULL)
 			lf_scene_draw(self->game->shown, eye);
 
 		/* M3: enemies, corpses and treasure piles */
+		lf_perf_begin(LF_PERF_ACTORS);
 		if (lf_session_get_entities(self->game->session) != NULL)
 			lf_entity_manager_draw(lf_session_get_entities(self->game->session),
 			                       lf_session_get_assets(self->game->session), eye);
@@ -924,6 +928,7 @@ lf_world_state_draw(LrgGameState *state)
 		if (lf_session_get_spell_cast(self->game->session) != NULL)
 			lf_spell_cast_draw(lf_session_get_spell_cast(self->game->session),
 			                   lf_session_get_assets(self->game->session), eye);
+		lf_perf_end(LF_PERF_ACTORS);
 		lf_lighting_end_draw(lf_session_get_lighting(self->game->session));
 	}
 	lf_scene_draw(self->game->scene, eye);
@@ -1332,7 +1337,7 @@ lf_game_route_ui_input(LfGame *game)
 }
 
 static void
-lf_game_window_pre_update(
+lf_game_window_pre_update_body(
 	LrgGameTemplate *template,
 	gdouble          delta
 ){
@@ -1480,6 +1485,19 @@ lf_game_window_pre_update(
 	emit_with_double(game->hooks, LF_HOOK_POST_UPDATE, "delta", delta);
 }
 
+/* one frame starts here: the frame timing (LIBREFALL_PERF_LOG) marks it
+ * and times the update; see docs/world/performance.org */
+static void
+lf_game_window_pre_update(
+	LrgGameTemplate *template,
+	gdouble          delta
+){
+	lf_perf_frame_mark();
+	lf_perf_begin(LF_PERF_UPDATE);
+	lf_game_window_pre_update_body(template, delta);
+	lf_perf_end(LF_PERF_UPDATE);
+}
+
 /*
  * take_screenshot:
  * Writes the frame drawn so far to the pending screenshot path.  raylib
@@ -1579,6 +1597,7 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 		return;
 	}
 
+	lf_perf_begin(LF_PERF_UI);
 	/* M8 lane: rain, snow, fog and lightning over the world, under the HUD */
 	if (self->game->weather_view != NULL)
 		lf_weather_view_draw(self->game->weather_view, width, height);
@@ -1598,6 +1617,7 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	}
 
 	emit_draw_hud(self->game, width, height, FALSE);
+	lf_perf_end(LF_PERF_UI);
 
 	/* last: the capture holds everything this frame drew */
 	if (self->game->screenshot_path != NULL)
@@ -1620,6 +1640,9 @@ lf_game_window_class_init(LfGameWindowClass *klass)
 	template_class->create_initial_state = lf_game_window_create_initial_state;
 	template_class->on_focus_lost = lf_game_window_on_focus_lost;
 	t3d_class->draw_ui = lf_game_window_draw_ui;
+	/* the world draws in the states (LfWorldState); the template's
+	 * default reference grid must not draw over it */
+	t3d_class->draw_world = NULL;
 	t3d_class->on_mouse_look = lf_game_window_on_mouse_look;
 }
 
