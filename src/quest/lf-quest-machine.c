@@ -1716,9 +1716,13 @@ lf_quest_machine_spell_cast(
 	const gchar    *effect
 ){
 	g_return_if_fail(LF_IS_QUEST_MACHINE(self));
-	self->spell_cast = spell;
-	g_free(self->effect_cast);
-	self->effect_cast = g_strdup(effect);
+
+	if (spell >= 0)
+		self->spell_cast = spell;
+	if (effect != NULL) {
+		g_free(self->effect_cast);
+		self->effect_cast = g_strdup(effect);
+	}
 }
 
 void

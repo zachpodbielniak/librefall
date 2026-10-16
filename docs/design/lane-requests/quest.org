@@ -68,7 +68,7 @@ An explicitly set =quests.dfu-path= that does not contain Quests and Tables is a
    - =location-enter= / =location-exit= hooks: =lf_quest_machine_location_entered(type)= with the location's map table type, =lf_quest_machine_location_exited()=;
    - activation of an enemy the session world spawned (=lf_quest_session_world_find_foe()=): =lf_quest_machine_click()= (=clicked foe=);
    - using an inventory item that is a quest item: =lf_quest_machine_item_used()=; dropping one: ask =lf_quest_machine_item_dropped()= and drop (consume) only when it returns TRUE, otherwise refuse the drop as Daggerfall does for quest items;
-   - M5 casting: =lf_quest_machine_spell_cast(spell, effect key)=; M6 NPCs: =lf_quest_machine_npc_clicked(faction)= and =lf_quest_machine_click()= for quest persons.
+   - M5 casting is already wired by =LfQuestSessionWorld= (=spell-cast=, =effect-started=); M6 NPCs: =lf_quest_machine_npc_clicked(faction)= and =lf_quest_machine_click()= for quest persons.
 
 * Save game (=src/save/=)
 

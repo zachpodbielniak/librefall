@@ -31,8 +31,9 @@ G_DECLARE_FINAL_TYPE(LfQuestSessionWorld, lf_quest_session_world, LF, QUEST_SESS
  * attributes and gold, quest items made from FALL.EXE templates in the
  * player's inventory, foes spawned through the #LfEntityManager next to
  * the player (their deaths and injuries come back through the hook bus
- * as kills and injuries), foes and items placed at a site spawned when
- * the player is there, and the HUD message line.
+ * as kills and injuries), the player's spell casts (the M5 spell-cast
+ * and effect-started hooks), foes placed at a site spawned when the
+ * player is there, and the HUD message line.
  *
  * What needs later milestones is not faked: places are not bound to
  * sites (towns, M6/M8), persons keep their symbol names (NPCs, M6),
@@ -105,8 +106,10 @@ lf_quest_session_world_get_session(LfQuestSessionWorld *self);
  * @self: an #LfQuestSessionWorld
  * @machine: (nullable): the machine to report kills and injuries to
  *
- * Connects to the session's hook bus (entity-died, damage) and reports
- * events of the foes this world spawned to @machine; %NULL detaches.
+ * Connects to the session's hook bus and reports to @machine the kills
+ * (entity-died) and injuries (damage) of the foes this world spawned
+ * and the player's spell casts (spell-cast: the standard spell id;
+ * effect-started: the effect key); %NULL detaches.
  * The machine is held weakly.
  */
 void

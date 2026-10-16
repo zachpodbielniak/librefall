@@ -16,10 +16,10 @@ Columns:
 - Parameters: =kind:role=; =?= optional (may be =none=), =...= repeats.  Messages are not parameters: =LfQuestAction.message= holds them.
 - Handler: what the machine does today.
   - *VM*: complete inside the machine (task logic, clocks, journal, prompts, quest starts); a note names the game event it waits for when that event is not wired yet.
-  - *session*: complete through =LfQuestSessionWorld= on today's master (time, player attributes and gold, inventory, entity spawning and its hooks).
+  - *session*: complete through =LfQuestSessionWorld= on today's master (time, player attributes and gold, inventory, entity spawning and its hooks, the M5 casting hooks).
   - *world* / *request*: the handler is complete and calls =LfQuestWorld=; =LfQuestSessionWorld= emits it as a =request= signal until the named milestone provides the subsystem.
 
-Totals: 35 VM, 21 session, 29 world/request.  Of the 69 classic opcodes, 46 reach VM or session handlers and 23 (=0x00= place item, =0x0a= / =0x0b= dialog, =0x13= / =0x1b= reveal, =0x1e= place npc, =0x26= rumour, =0x27= give item to foe, =0x31= / =0x3a= / =0x3b= cures, =0x32= video, =0x37= / =0x38= / =0x3f= / =0x40= faces, =0x3c= / =0x54= sounds, =0x44= restrain, =0x45= spell on foe, =0x48= disease, =0x51= create npc, =0x53= transfer) end in world requests for towns, NPCs, talk, the travel map, spells, the escort bar and media.
+Totals: 33 VM, 23 session, 29 world/request.  Of the 69 classic opcodes, 46 reach VM or session handlers and 23 (=0x00= place item, =0x0a= / =0x0b= dialog, =0x13= / =0x1b= reveal, =0x1e= place npc, =0x26= rumour, =0x27= give item to foe, =0x31= / =0x3a= / =0x3b= cures, =0x32= video, =0x37= / =0x38= / =0x3f= / =0x40= faces, =0x3c= / =0x54= sounds, =0x44= restrain, =0x45= spell on foe, =0x48= disease, =0x51= create npc, =0x53= transfer) end in world requests for towns, NPCs, talk, the travel map, spells, the escort bar and media.
 
 * Table
 
@@ -95,8 +95,8 @@ Totals: 35 VM, 21 session, 29 world/request.  Of the 69 classic opcodes, 46 reac
 | =rumor-mill= | 0x26 | =RumorMill= | action | - | request (talk: M6) |
 | =make-pc-diseased= | 0x48 | =MakePcDiseased= | action | int:disease string:disease-name? | request (diseases: M5/M11) |
 | =cure-pc-disease= | 0x31 0x3a 0x3b | =CurePcDisease= | action | int:kind int:disease string:disease-name? | request (diseases: M5/M11) |
-| =cast-spell-do= | 0x49 | =CastSpellDo= | action | int:spell task:task string:spell-name? | VM (cast events: M5) |
-| =cast-effect-do= | - | =CastEffectDo= | action | string:effect task:task | VM (cast events: M5) |
+| =cast-spell-do= | 0x49 | =CastSpellDo= | action | int:spell task:task string:spell-name? | session (M5 spell-cast and effect-started hooks) |
+| =cast-effect-do= | - | =CastEffectDo= | action | string:effect task:task | session (M5 spell-cast and effect-started hooks) |
 | =cast-spell-on-foe= | 0x45 | =CastSpellOnFoe= | action | foe:foe int:spell string:spell-name? int:custom | request (spells: M5) |
 | =remove-foe= | - | =RemoveFoe= | action | foe:foe | session |
 | =kill-foe= | - | =KillFoe= | action | foe:foe | session |

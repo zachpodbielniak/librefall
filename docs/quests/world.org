@@ -60,6 +60,7 @@ Implemented on today's master:
 | item names, foe names          | =bind_resource=: an item made from the FALL.EXE template for its group and subgroup; the enemy catalog's name |
 | quest items                    | real =LfItem=s in the player's inventory, keyed by run and resource; gold to the purse |
 | foes                           | =lf_entity_manager_spawn_enemy()= around the player; =entity-died= and =damage= hooks report kills and injuries back to the machine (=lf_quest_session_world_attach()=); kill and remove act on the spawned enemies |
+| spell casts                    | the M5 =spell-cast= hook (player caster: the standard spell id) and =effect-started= (player caster: the effect key) as =lf_quest_machine_spell_cast()= |
 | placed foes                    | spawned by =lf_quest_session_world_update()= when the player is at the bound site |
 | player at a site               | the space kind and map pixel match the binding                             |
 | HUD lines                      | =lf_session_post_message()=                                                |

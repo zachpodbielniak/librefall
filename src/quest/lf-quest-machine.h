@@ -678,11 +678,13 @@ lf_quest_machine_npc_clicked(
 /**
  * lf_quest_machine_spell_cast:
  * @self: an #LfQuestMachine
- * @spell: a classic spell id
- * @effect: (nullable): an effect key
+ * @spell: a classic spell id, or -1 to leave the spell event as it is
+ * @effect: (nullable): an effect key, or %NULL to leave the effect event
+ *   as it is
  *
- * The player cast a spell (cast ... spell do / effect do); the event
- * lasts until the end of the next tick.
+ * The player cast a spell (cast ... spell do) or one of its effects
+ * landed (cast ... effect do); each event lasts until the end of the
+ * next tick.
  */
 void
 lf_quest_machine_spell_cast(

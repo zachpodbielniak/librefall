@@ -2048,6 +2048,50 @@ test_session_world(void)
 	g_assert_true(lf_quest_machine_is_task_set(machine, uid, "dead"));
 	g_assert_cmpint(lf_entity_get_gold(player), ==, gold + 25);
 
+	/* the player's casts reach the machine through the M5 hooks */
+	{
+		g_autoptr(LfQuest) cast = NULL;
+		g_autoptr(LfHookEvent) event = NULL;
+		guint64 cast_uid;
+		gint t_cast;
+
+		cast = lf_quest_new("TCAST", LF_QUEST_SOURCE_BUILDER);
+		t_cast = lf_quest_add_task(cast, "startup", LF_QUEST_TASK_HEADLESS, -1, &error);
+		lf_quest_add_task(cast, "cast", LF_QUEST_TASK_VARIABLE, -1, &error);
+		lf_quest_add_task(cast, "effect", LF_QUEST_TASK_VARIABLE, -1, &error);
+		lf_quest_arg_int(&args[0], 42);
+		lf_quest_arg_task(&args[1], 1, 0);
+		lf_quest_arg_none(&args[2]);
+		lf_quest_add_action(cast, (guint)t_cast, LF_QUEST_OP_CAST_SPELL_DO, 0, args, 3, &error);
+		lf_quest_arg_string(&args[0], "Heal-Health");
+		lf_quest_arg_task(&args[1], 2, 0);
+		lf_quest_add_action(cast, (guint)t_cast, LF_QUEST_OP_CAST_EFFECT_DO, 0, args, 2, &error);
+		g_assert_no_error(error);
+		cast_uid = lf_quest_machine_start_quest(machine, cast, &error);
+		g_assert_no_error(error);
+		ticks(machine, 1);
+
+		event = lf_hook_event_new(LF_HOOK_SPELL_CAST);
+		lf_hook_event_set_int(event, "caster-load-id", 7);
+		lf_hook_event_set_int(event, "standard-spell", 42);
+		lf_hook_bus_emit(lf_session_get_hooks(session), event);
+		ticks(machine, 1);
+		g_assert_false(lf_quest_machine_is_task_set(machine, cast_uid, "cast"));
+		g_clear_object(&event);
+		event = lf_hook_event_new(LF_HOOK_SPELL_CAST);
+		lf_hook_event_set_int(event, "caster-load-id", (gint64)LF_ENTITY_PLAYER_LOAD_ID);
+		lf_hook_event_set_int(event, "standard-spell", 42);
+		lf_hook_bus_emit(lf_session_get_hooks(session), event);
+		g_clear_object(&event);
+		event = lf_hook_event_new(LF_HOOK_EFFECT_STARTED);
+		lf_hook_event_set_int(event, "caster-load-id", (gint64)LF_ENTITY_PLAYER_LOAD_ID);
+		lf_hook_event_set_string(event, "key", "Heal-Health");
+		lf_hook_bus_emit(lf_session_get_hooks(session), event);
+		ticks(machine, 1);
+		g_assert_true(lf_quest_machine_is_task_set(machine, cast_uid, "cast"));
+		g_assert_true(lf_quest_machine_is_task_set(machine, cast_uid, "effect"));
+	}
+
 	lf_quest_session_world_attach(world, NULL);
 	g_clear_object(&machine);
 	g_clear_object(&world);

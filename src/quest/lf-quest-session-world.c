@@ -10,7 +10,8 @@
  * Quest items are real LfItems in the player's inventory, keyed by
  * (run, resource) so "have item" / "toting" ask the inventory itself.
  * Spawned foes are tracked by entity load id; the hook bus reports
- * their deaths (entity-died) and hits (damage) back to the machine.
+ * their deaths (entity-died) and hits (damage) back to the machine, and
+ * the player's casts (spell-cast, effect-started) as cast events.
  */
 
 #include "librefall.h"
@@ -44,6 +45,8 @@ struct _LfQuestSessionWorld {
 	LfQuestMachine  *machine;       /* weak */
 	guint            died_handler;
 	guint            damage_handler;
+	guint            cast_handler;
+	guint            effect_handler;
 	GHashTable      *items;         /* "uid:resource" -> LfItem (ref) */
 	GHashTable      *spawned;       /* load id (guint64 *) -> SpawnedFoe */
 	GPtrArray       *placements;    /* Placement */
@@ -85,8 +88,14 @@ disconnect_hooks(LfQuestSessionWorld *self)
 		lf_hook_bus_disconnect(hooks, self->died_handler);
 	if (self->damage_handler != 0)
 		lf_hook_bus_disconnect(hooks, self->damage_handler);
+	if (self->cast_handler != 0)
+		lf_hook_bus_disconnect(hooks, self->cast_handler);
+	if (self->effect_handler != 0)
+		lf_hook_bus_disconnect(hooks, self->effect_handler);
 	self->died_handler = 0;
 	self->damage_handler = 0;
+	self->cast_handler = 0;
+	self->effect_handler = 0;
 }
 
 static void
@@ -229,6 +238,39 @@ on_damage(
 	return FALSE;
 }
 
+/* the player casting a classic spell: "cast SPELL spell do TASK" */
+static gboolean
+on_spell_cast(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfQuestSessionWorld *self;
+
+	self = LF_QUEST_SESSION_WORLD(user_data);
+	if (self->machine != NULL &&
+	    lf_hook_event_get_int(event, "caster-load-id", -1) == (gint64)LF_ENTITY_PLAYER_LOAD_ID)
+		lf_quest_machine_spell_cast(self->machine,
+		                            (gint)lf_hook_event_get_int(event, "standard-spell", -1), NULL);
+	return FALSE;
+}
+
+/* an effect the player cast landing: "cast KEY effect do TASK" */
+static gboolean
+on_effect_started(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfQuestSessionWorld *self;
+	const gchar *key;
+
+	self = LF_QUEST_SESSION_WORLD(user_data);
+	key = lf_hook_event_get_string(event, "key");
+	if (self->machine != NULL && key != NULL &&
+	    lf_hook_event_get_int(event, "caster-load-id", -1) == (gint64)LF_ENTITY_PLAYER_LOAD_ID)
+		lf_quest_machine_spell_cast(self->machine, -1, key);
+	return FALSE;
+}
+
 void
 lf_quest_session_world_attach(
 	LfQuestSessionWorld *self,
@@ -251,6 +293,10 @@ lf_quest_session_world_attach(
 	                                              on_entity_died, self, NULL, 0);
 	self->damage_handler = lf_hook_bus_connect_full(hooks, LF_HOOK_DAMAGE, HOOK_OWNER,
 	                                                on_damage, self, NULL, 0);
+	self->cast_handler = lf_hook_bus_connect_full(hooks, LF_HOOK_SPELL_CAST, HOOK_OWNER,
+	                                              on_spell_cast, self, NULL, 0);
+	self->effect_handler = lf_hook_bus_connect_full(hooks, LF_HOOK_EFFECT_STARTED, HOOK_OWNER,
+	                                                on_effect_started, self, NULL, 0);
 }
 
 gboolean
