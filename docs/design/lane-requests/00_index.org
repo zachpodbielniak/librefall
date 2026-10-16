@@ -1,0 +1,11 @@
+#+title: Lane requests
+#+description: Wiring that parallel lanes need in shared files, collected for integration
+#+authors: Zach Podbielniak
+#+categories: librefall design
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:30:00-04:00
+#+version: 0.1.0
+
+A lane runs beside a milestone and may not edit the shared, conflict-prone files (enums, configuration, =librefall.h=, the session, the game, the window routing, the Makefile).  Each lane lists here what integration has to add for its work to be reachable from the game.
+
+- [[file:automap.org][automap.org]]: the automaps (M8 U8.3): headers, session ownership and ticking, the save section, =map.*= and =debug.reveal-automap=, window kinds and the =automap= action, the =AutomapView= widget, key forwarding, the =lf.automap= module, the test-arena2 target
