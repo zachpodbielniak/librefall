@@ -225,6 +225,13 @@ lf_ui_exterior_automap_window_handle_key(
 		id = BUTTON_COMPASS;
 	else if (g_ascii_strcasecmp(key, "Escape") == 0 || g_ascii_strcasecmp(key, "m") == 0)
 		id = BUTTON_EXIT;
+	else if (g_strcmp0(key, "p") == 0) {
+		/* DFU's focus on the player (the reset centres on the town) */
+		if (!lf_ui_automap_view_focus_player(state->view))
+			return FALSE;
+		refresh(state);
+		return TRUE;
+	}
 	if (id < 0)
 		return FALSE;
 	press(state, id);

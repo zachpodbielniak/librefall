@@ -363,6 +363,31 @@ lf_automap_clip_below(
 	gfloat       *out_triangles
 );
 
+/**
+ * lf_automap_wall_footprint:
+ * @triangle: (array fixed-size=9): a wall triangle, already cut at the
+ *   slice plane (lf_automap_clip_below())
+ * @width: the band's width, metres (> 0)
+ * @out_quad: (out caller-allocates) (array fixed-size=12): four corners
+ *   of a horizontal band, in order around it
+ *
+ * The outline Daggerfall Unity's automap shows where a wall stands
+ * (its textured wall tops and wireframe edges): the band follows the
+ * triangle's longest horizontal extent, centred on it, at the height
+ * of the triangle's highest corner (the wall's top below the slice
+ * plane, so it is drawn over the floors it borders).  Seen from the
+ * top a vertical wall has no area; the band gives it @width.
+ *
+ * Returns: %FALSE when the triangle has no horizontal extent (1 cm or
+ *   less) or @width is not positive
+ */
+gboolean
+lf_automap_wall_footprint(
+	const gfloat *triangle,
+	gfloat        width,
+	gfloat       *out_quad
+);
+
 G_END_DECLS
 
 #endif /* LF_AUTOMAP_CAMERA_H */

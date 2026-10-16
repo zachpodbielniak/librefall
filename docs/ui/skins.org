@@ -91,6 +91,9 @@ Text is drawn with libregnum's default =LrgTheme= font (=lrg_theme_get_default_f
 | =FONT0000.FNT= .. =FONT0004.FNT= | the classic font's fixed height, so text fits the same layouts |
 | =small=, =normal=, =large=      | the theme's font sizes divided by 2 (they are pixels at a 640x400 reference canvas): 6, 8 and 12 by default |
 | =NULL= or unknown               | the classic default font's height (8 when no classic font is loaded) |
+| =art:FONT0003.FNT= (=LF_UI_SKIN_ART_FONT=, any id with =LF_UI_SKIN_ART_FONT_PREFIX=) | drawn and measured by the embedded classic skin with that FNT font, exactly as the classic skin draws it (M7) |
+
+Text written into classic art (the guild popup's service row over GILD00I0, the merchant popup's "SELL" over GNRC01I0) uses the =art:= ids: the art's own words are pixel letters, and a theme-font label beside them read as another font (the M6 verifier's "Make Spells" and "Sell").  Those labels are also in capitals and in the art's yellow (212, 203, 0) in both skins.  The classic skin ignores the prefix.
 
 Glyph spacing is a tenth of the size (raylib's convention); lines split at ="\n"=, stack with one virtual unit between them and are justified one by one.  Text without a colour uses the theme's text colour over a black shadow (60% of the text alpha) one screen pixel down and right; text with a colour has no shadow.
 

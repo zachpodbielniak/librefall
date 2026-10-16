@@ -418,3 +418,79 @@ lf_automap_clip_below(
 	memcpy(out_triangles + 15, poly[3], 3u * sizeof(gfloat));
 	return 2;
 }
+
+/*
+ * lf_automap_wall_footprint:
+ * The pair of corners farthest apart on the ground plane gives the
+ * wall's line; the band is that line widened by half @width either
+ * side, lifted to the highest corner.
+ */
+gboolean
+lf_automap_wall_footprint(
+	const gfloat *triangle,
+	gfloat        width,
+	gfloat       *out_quad
+){
+	gfloat best;
+	gfloat top;
+	gfloat dx;
+	gfloat dz;
+	gfloat nx;
+	gfloat nz;
+	gfloat length;
+	guint a;
+	guint b;
+	guint i;
+	guint j;
+
+	g_return_val_if_fail(triangle != NULL && out_quad != NULL, FALSE);
+
+	if (!(width > 0.0f) || !isfinite(width))
+		return FALSE;
+
+	/* the longest horizontal edge and the highest corner */
+	best = -1.0f;
+	a = 0;
+	b = 1;
+	top = triangle[1];
+	for (i = 0; i < 3; i++) {
+		top = MAX(top, triangle[i * 3u + 1u]);
+		for (j = i + 1u; j < 3; j++) {
+			gfloat ex;
+			gfloat ez;
+			gfloat d;
+
+			ex = triangle[j * 3u] - triangle[i * 3u];
+			ez = triangle[j * 3u + 2u] - triangle[i * 3u + 2u];
+			d = ex * ex + ez * ez;
+			if (d > best) {
+				best = d;
+				a = i;
+				b = j;
+			}
+		}
+	}
+	if (!(best > 1e-4f) || !isfinite(best) || !isfinite(top))
+		return FALSE;
+
+	/* the band: the line's two ends pushed half the width either way */
+	length = sqrtf(best);
+	dx = (triangle[b * 3u] - triangle[a * 3u]) / length;
+	dz = (triangle[b * 3u + 2u] - triangle[a * 3u + 2u]) / length;
+	nx = -dz * width * 0.5f;
+	nz = dx * width * 0.5f;
+
+	out_quad[0] = triangle[a * 3u] + nx;
+	out_quad[1] = top;
+	out_quad[2] = triangle[a * 3u + 2u] + nz;
+	out_quad[3] = triangle[b * 3u] + nx;
+	out_quad[4] = top;
+	out_quad[5] = triangle[b * 3u + 2u] + nz;
+	out_quad[6] = triangle[b * 3u] - nx;
+	out_quad[7] = top;
+	out_quad[8] = triangle[b * 3u + 2u] - nz;
+	out_quad[9] = triangle[a * 3u] - nx;
+	out_quad[10] = top;
+	out_quad[11] = triangle[a * 3u + 2u] - nz;
+	return TRUE;
+}

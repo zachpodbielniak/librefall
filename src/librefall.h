@@ -286,6 +286,7 @@
 /* U7.3 (m7-parity) */
 
 /* U7.4 (m7-polish) */
+#include "items/lf-book-catalog.h"
 
 /*
  * M6 units list any further public headers here, each in its own block.

@@ -567,6 +567,16 @@ lf_item_set_message(
 	self->message = message;
 }
 
+void
+lf_item_set_value(
+	LfItem *self,
+	gint    value
+){
+	g_return_if_fail(LF_IS_ITEM(self));
+
+	self->value = MAX(value, 0);
+}
+
 /* =========================================================================
  * Getters
  * ========================================================================= */

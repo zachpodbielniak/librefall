@@ -37,6 +37,9 @@
  *   quest_describe(uid)             a run's tasks, timers and bindings
  *   cinematics()                    videos played, comma separated
  *
+ * M7 polish (lf-script-api-test-input.c): press_key(name[, frames]),
+ * keys_held() - keys through the game's input, windowed runs only.
+ *
  * There are no coroutines and no waits: a script registers
  * lf.on("post-update", fn) and advances its own state machine one tick at
  * a time, which every backend (Lua, Python, Gjs, crispy C) supports.
@@ -503,5 +506,8 @@ const LfHostFunction lf_script_api_test_functions[] = {
 	{ "lf_test_quest_take", lf_script_test_quest_take },
 	{ "lf_test_quest_describe", lf_script_test_quest_describe },
 	{ "lf_test_cinematics", lf_script_test_cinematics },
+	/* M7 polish: keys through the input (lf-script-api-test-input.c) */
+	{ "lf_test_press_key", lf_script_test_press_key },
+	{ "lf_test_keys_held", lf_script_test_keys_held },
 	{ NULL, NULL }
 };

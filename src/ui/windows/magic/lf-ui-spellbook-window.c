@@ -895,6 +895,47 @@ effect_panel(
 }
 
 /*
+ * plaque:
+ * M7 polish: the buttons librefall adds beside the classic art (no
+ * classic counterpart) stood as bare text under the art and read as a
+ * stray label.  A bevelled dark plaque under them makes them buttons:
+ * a light stone border and a dark face, @width x @height, anchored with
+ * its top centre @dy below the bottom of @below.  Created before the
+ * button so it draws under it.
+ */
+static void
+plaque(
+	LfUiWindows  *w,
+	LfUiFrame    *parent,
+	const gchar  *name,
+	LfUiFrame    *below,
+	gfloat        dy,
+	gfloat        width,
+	gfloat        height,
+	GError      **error
+){
+	g_autofree gchar *face_name = NULL;
+	LfUiFrame *border;
+	LfUiFrame *face;
+
+	if (parent == NULL || (error != NULL && *error != NULL))
+		return;
+	border = lf_ui_win_make(w, "Texture", name, parent, error);
+	if (border == NULL)
+		return;
+	lf_ui_frame_set_point(border, LF_UI_POINT_TOP, below, LF_UI_POINT_BOTTOM, 0.0f, dy);
+	lf_ui_frame_set_size(border, width, height);
+	lf_ui_texture_set_color(LF_UI_TEXTURE(border), 0.55f, 0.53f, 0.50f, 1.0f);
+	face_name = g_strconcat(name, "Face", NULL);
+	face = lf_ui_win_make(w, "Texture", face_name, border, error);
+	if (face == NULL)
+		return;
+	lf_ui_frame_set_point(face, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 0.0f);
+	lf_ui_frame_set_size(face, width - 2.0f, height - 2.0f);
+	lf_ui_texture_set_color(LF_UI_TEXTURE(face), 0.20f, 0.17f, 0.14f, 1.0f);
+}
+
+/*
  * lf_ui_spellbook_window_create:
  * SpellbookWindow (dimmed) > SpellbookWindowPanel (320x200) >
  * SpellbookWindowMain (the art, centred) with the list, labels, icons,
@@ -999,11 +1040,16 @@ lf_ui_spellbook_window_create(
 
 	/* Cast (Buy) under the art: the classic double click as a button */
 	cast = NULL;
-	if (panel != NULL)
+	if (panel != NULL) {
+		/* under the art (without it, at the canvas's bottom) */
+		plaque(w, panel, "SpellbookWindowCastPlaque", main_panel, main_panel != NULL ? 2.0f : -16.0f,
+		       40.0f, 11.0f, &local);
 		cast = lf_ui_win_make(w, "Button", "SpellbookWindowCast", panel, &local);
+	}
 	if (cast != NULL) {
-		lf_ui_frame_set_point(cast, LF_UI_POINT_TOP, NULL, LF_UI_POINT_BOTTOM, 0.0f, -16.0f);
-		lf_ui_frame_set_size(cast, 40.0f, 10.0f);
+		lf_ui_frame_set_point(cast, LF_UI_POINT_TOP, main_panel, LF_UI_POINT_BOTTOM, 0.0f,
+		                      main_panel != NULL ? 2.0f : -16.0f);
+		lf_ui_frame_set_size(cast, 40.0f, 11.0f);
 		lf_ui_button_set_text(LF_UI_BUTTON(cast), "Cast");
 		lf_ui_win_on_click(cast, w, spellbook_action, SB_CAST);
 	}

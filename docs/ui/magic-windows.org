@@ -77,7 +77,7 @@ Messages DFU takes from TEXT.RSC are read from the user's TEXT.RSC (loaded once 
 | =SpellbookWindowDelete= | (3,152) 38x9 | asks, then removes the spell; vampire and lycanthrope spells (bundle tags ="vampire"=, ="lycanthrope"=, DFU's) refuse |
 | =SpellbookWindowMoveUp=, =Sort=, =MoveDown= | (48,152), (90,152), (132,152) 38x9 | move the selected spell; Sort asks, then sorts by name, or by cost when the book is already in name order (both stable) |
 | =SpellbookWindowExit= | (216,149) 43x15 | closes |
-| =SpellbookWindowCast= | under the art, centred | "Cast" ("Buy" in buy mode): the classic double click as a button |
+| =SpellbookWindowCast= | 2 under the art, centred, 40x11, on =SpellbookWindowCastPlaque= (M7: a bevelled dark plaque, so it reads as a button, not a stray word) | "Cast" ("Buy" in buy mode): the classic double click as a button |
 
 A click selects a spell; a click on the selected spell (DFU's double click) or Cast readies it: =lf_effect_manager_set_ready_spell()= (free for a lycanthrope's spell), and the window closes.  A refusal (not enough spell points, silenced, a cast in progress) keeps the window open with the reason in a popup; the effect manager also posts its own HUD message.  Changed spells (name, icon) are copies replacing the shared record at the same index (DFU =SetSpell=).
 

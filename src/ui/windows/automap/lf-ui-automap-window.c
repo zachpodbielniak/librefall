@@ -137,6 +137,36 @@ player_eye(
 	return TRUE;
 }
 
+/*
+ * scan_on_open:
+ * One discovery pass from where the player stands and looks before the
+ * map shows (DFU discovers continuously; the session's 5 Hz scan may
+ * not have run yet when a held game opens the map), so the room the
+ * player is in is on the map the moment it opens.
+ */
+static void
+scan_on_open(AutomapState *state)
+{
+	g_autoptr(LfSession) session = NULL;
+	LfPlayerMotor *motor;
+	LfWorld *world;
+	gfloat eye[3];
+	gfloat yaw;
+	gfloat pitch;
+
+	session = (LfSession *)g_weak_ref_get(&state->session);
+	if (session == NULL || lf_session_is_player_dead(session))
+		return;
+	motor = lf_session_get_player_motor(session);
+	if (motor == NULL)
+		return;
+	lf_player_motor_get_eye_position(motor, eye);
+	lf_session_get_player_look(session, &yaw, &pitch);
+	world = lf_session_get_world(session);
+	lf_automap_scan(state->automap, eye, yaw, pitch,
+	                world != NULL ? lf_world_get_collision(world) : NULL);
+}
+
 /* --- refresh --- */
 
 /*
@@ -588,6 +618,7 @@ lf_ui_automap_window_open(LfUiManager *ui)
 		return FALSE;
 
 	/* DFU UpdateAutomapStateOnWindowPush: the view starts at the player */
+	scan_on_open(state);
 	if (player_eye(state, feet, eye))
 		lf_automap_camera_reset(state->camera, eye);
 	state->prompt = FALSE;

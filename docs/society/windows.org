@@ -22,7 +22,7 @@
 | =GuildServicesWindowMain= | =GILD00I0.IMG= (visitors, with "join"), =GILD01I0.IMG= (members), =DAED00I0.IMG= (covens), 130 x 51 centred | |
 | =GuildServicesWindowJoin= | (5, 5, 120, 7) | visitors of a guild one asks to join |
 | =GuildServicesWindowTalk= | (5, 14, 120, 7); covens (5, 5) | the talk window |
-| =GuildServicesWindowService= | (5, 23, 120, 7) with =GuildServicesWindowServiceLabel= ("Training", "Make Spells", ...); covens (5, 14): summon | the person's service |
+| =GuildServicesWindowService= | (5, 23, 120, 7) with =GuildServicesWindowServiceLabel= ("TRAINING", "MAKE SPELLS", ...: M7, in the capitals, yellow and pixel font of the art's own rows, =LF_UI_SKIN_ART_FONT= in both skins); covens (5, 14): summon | the person's service |
 | =GuildServicesWindowServiceTwo= | covens (5, 23): quests | |
 | =GuildServicesWindowExit= | (44, 33, 43, 15) | |
 | =GuildServicesWindowMessage= | the classic message box: =...Line0= .. =...Line9=, =...Yes= / =...No=, or =...Dismiss= (click anywhere) | |

@@ -54,6 +54,24 @@ G_BEGIN_DECLS
 #define LF_AUTOMAP_RAY_VIEW (30.0f)
 
 /**
+ * LF_AUTOMAP_RAY_ROOM:
+ *
+ * Reach of the ring of rays around the player (M7): Daggerfall Unity
+ * reveals a whole model (a room with its walls) once any part of it is
+ * seen; librefall's segments are finer, so every scan also looks round
+ * the room the player stands in, m.
+ */
+#define LF_AUTOMAP_RAY_ROOM (20.0f)
+
+/**
+ * LF_AUTOMAP_ROOM_RAYS:
+ *
+ * Directions of the ring around the player (every 22.5 degrees), cast
+ * level and 25 degrees down.
+ */
+#define LF_AUTOMAP_ROOM_RAYS (16)
+
+/**
  * LF_AUTOMAP_ENTRANCE_REVEAL:
  *
  * Distance within which an entrance in plain sight is discovered (DFU
@@ -175,7 +193,10 @@ lf_automap_get_geometry(LfAutomap *self);
  * from the eye (%LF_AUTOMAP_RAY_DOWN); a fan of view rays (the view
  * direction and 30 and 15 degrees either side, level, 15 down and 10
  * up; %LF_AUTOMAP_RAY_VIEW) each followed by rays down every metre up
- * to its hit.  Every segment hit is revealed and visited.  An entrance
+ * to its hit; a ring of %LF_AUTOMAP_ROOM_RAYS directions all round,
+ * level and 25 degrees down (%LF_AUTOMAP_RAY_ROOM: the room the player
+ * stands in, as DFU reveals whole models).  Every segment hit is
+ * revealed and visited.  An entrance
  * within %LF_AUTOMAP_ENTRANCE_REVEAL with nothing in between is
  * discovered.
  *

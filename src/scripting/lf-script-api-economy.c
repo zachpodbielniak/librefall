@@ -24,6 +24,12 @@
  *   stock_count(key) -> int          goods on sale (stocked on first look)
  *   stock_uid(key, index) -> uid     the good at a zero-based index
  *   buy(key, uid) -> bool            buys one good of the stock
+ *   good_group(key, uid) -> string   a good's LfItemGroup nick (M7)
+ *   good_count(key, uid) -> int      copies in a good's stack (M7)
+ *   steal(key, uid) -> bool          shoplifts one good (M7): true when
+ *                                    the shopkeeper saw it (the good
+ *                                    stays, a witnessed theft), false
+ *                                    when it is the player's
  *   sell(key, uid) -> bool, repair(key, uid) -> bool, identify(key, uid) -> bool
  *   collect(key) -> int              finished repairs handed back
  *   price(key, uid[, mode]) -> int   a trade price (LfTradeMode nick, "buy")
@@ -511,6 +517,128 @@ host_economy_buy(
 	return TRUE;
 }
 
+/*
+ * lf.economy.good_group(key, uid) -> nick
+ * The LfItemGroup nick ("books", "weapons", ...) of a good on the
+ * shelves, so a script can pick the books of a book dealer.
+ */
+static gboolean
+host_economy_good_group(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfShop *shop;
+	LfItem *item;
+	guint64 uid;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.economy.good_group", n_args, 2, 2, error);
+	if (session == NULL)
+		return FALSE;
+	shop = shop_arg("lf.economy.good_group", session, args, error);
+	if (shop == NULL || !lf_script_require_load_id("lf.economy.good_group", args, 1, &uid, error))
+		return FALSE;
+	item = lf_item_collection_find(lf_shop_get_stock(shop, session), uid);
+	if (item == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "lf.economy.good_group: no good %" G_GUINT64_FORMAT, uid);
+		return FALSE;
+	}
+	lf_script_return_string(return_value, lf_enum_to_nick(LF_TYPE_ITEM_GROUP,
+	                                                      (gint)lf_item_get_group(item)));
+	return TRUE;
+}
+
+/*
+ * lf.economy.good_count(key, uid) -> int
+ * The stack count of a good on the shelves: price() is the whole
+ * stack's, so a script divides by this for one copy.
+ */
+static gboolean
+host_economy_good_count(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfShop *shop;
+	LfItem *item;
+	guint64 uid;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.economy.good_count", n_args, 2, 2, error);
+	if (session == NULL)
+		return FALSE;
+	shop = shop_arg("lf.economy.good_count", session, args, error);
+	if (shop == NULL || !lf_script_require_load_id("lf.economy.good_count", args, 1, &uid, error))
+		return FALSE;
+	item = lf_item_collection_find(lf_shop_get_stock(shop, session), uid);
+	if (item == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "lf.economy.good_count: no good %" G_GUINT64_FORMAT, uid);
+		return FALSE;
+	}
+	lf_script_return_int(return_value, (gint64)MAX(lf_item_get_stack_count(item), 1));
+	return TRUE;
+}
+
+/*
+ * lf.economy.steal(key, uid) -> caught
+ * DFU DaggerfallTradeWindow.DoSteal through lf_shop_steal(): the shop's
+ * quality, the good's weight and Pickpocket decide whether the keeper
+ * sees it.  Errors: no such shop or good, a closed shop (as the trade
+ * window, which only opens while the shop trades).
+ */
+static gboolean
+host_economy_steal(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GPtrArray) basket = NULL;
+	LfSession *session;
+	LfShop *shop;
+	LfItem *item;
+	guint64 uid;
+	gboolean caught;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.economy.steal", n_args, 2, 2, error);
+	if (session == NULL)
+		return FALSE;
+	shop = shop_arg("lf.economy.steal", session, args, error);
+	if (shop == NULL || !lf_script_require_load_id("lf.economy.steal", args, 1, &uid, error))
+		return FALSE;
+	if (!lf_shop_is_open(shop, session)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "lf.economy.steal: the shop is closed");
+		return FALSE;
+	}
+	item = lf_item_collection_find(lf_shop_get_stock(shop, session), uid);
+	if (item == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "lf.economy.steal: no good %" G_GUINT64_FORMAT,
+		            uid);
+		return FALSE;
+	}
+	basket = g_ptr_array_new();
+	g_ptr_array_add(basket, item);
+	caught = FALSE;
+	if (!lf_shop_steal(shop, session, basket, &caught, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, caught);
+	return TRUE;
+}
+
 static gboolean
 host_economy_sell(
 	LrgScripting  *scripting,
@@ -841,6 +969,9 @@ const LfHostFunction lf_script_api_economy_functions[] = {
 	{ "lf_economy_stock_count", host_economy_stock_count },
 	{ "lf_economy_stock_uid", host_economy_stock_uid },
 	{ "lf_economy_buy", host_economy_buy },
+	{ "lf_economy_steal", host_economy_steal },
+	{ "lf_economy_good_group", host_economy_good_group },
+	{ "lf_economy_good_count", host_economy_good_count },
 	{ "lf_economy_sell", host_economy_sell },
 	{ "lf_economy_repair", host_economy_repair },
 	{ "lf_economy_identify", host_economy_identify },

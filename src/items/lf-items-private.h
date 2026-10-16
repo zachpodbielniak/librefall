@@ -279,6 +279,14 @@ lf_item_set_message(
 	gint    message
 );
 
+/* sets the base value in gold (M7: a book's value is its file's price,
+ * DFU ItemBuilder.CreateRandomBook); negative values become 0 */
+void
+lf_item_set_value(
+	LfItem *self,
+	gint    value
+);
+
 /* effective weight of one item (0 without encumbrance) */
 gdouble
 lf_item_get_unit_weight(LfItem *self);

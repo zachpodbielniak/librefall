@@ -919,8 +919,13 @@ lf_economy_stock_shop(
 				g_autoptr(LfItem) book = NULL;
 
 				book = lf_item_builder_create_random_book(templates, random);
-				if (book != NULL)
-					lf_item_collection_add(stock, book);
+				if (book == NULL)
+					continue;
+				/* M7: a real title and its file's price (DFU
+				 * CreateRandomBook), not the template's price */
+				lf_book_catalog_apply_random(lf_book_catalog_for_session(session), book,
+				                             random);
+				lf_item_collection_add(stock, book);
 			}
 			continue;
 		}
@@ -1016,6 +1021,9 @@ lf_economy_stock_house_container(
 			break;
 		case LF_ITEM_GROUP_BOOKS:
 			item = lf_item_builder_create_random_book(templates, random);
+			if (item != NULL)
+				lf_book_catalog_apply_random(lf_book_catalog_for_session(session), item,
+				                             random);
 			break;
 		case LF_ITEM_GROUP_WEAPONS:
 			item = lf_item_builder_create_random_weapon(templates, level, gender, random);

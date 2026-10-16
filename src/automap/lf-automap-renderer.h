@@ -65,9 +65,15 @@ lf_automap_renderer_new(void);
  *
  * Draws into the renderer's texture (resized as needed; transparent
  * where nothing is revealed): every revealed triangle cut at the slice
- * plane, the player's arrow (red) and beacon, the discovered entrance's
+ * plane, a band along the footprint of every cut wall, door and ladder
+ * (lf_automap_wall_footprint(), about 1.5 canvas pixels wide at any
+ * zoom), the player's arrow (red) and beacon, the discovered entrance's
  * beacon and cube (green), the notes (orange) and, in the 3D view, the
  * pivot (blue).
+ *
+ * When nothing it depends on changed since the last render (view,
+ * slice, player, size, revealed and note counts, entrance) the texture
+ * is kept as it is.
  *
  * Returns: %FALSE without a size or a render target
  */
@@ -149,6 +155,16 @@ lf_automap_renderer_draw_exterior(
  */
 guint
 lf_automap_renderer_get_triangle_count(LfAutomapRenderer *self);
+
+/**
+ * lf_automap_renderer_get_band_count:
+ * @self: an #LfAutomapRenderer
+ *
+ * Returns: wall outline bands drawn by the last render
+ *   (lf_automap_wall_footprint())
+ */
+guint
+lf_automap_renderer_get_band_count(LfAutomapRenderer *self);
 
 /**
  * lf_automap_renderer_release_gpu:

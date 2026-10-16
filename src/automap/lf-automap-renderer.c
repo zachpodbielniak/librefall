@@ -14,6 +14,16 @@
  * note markers, a blue rotation pivot in 3D.  The slicing is done on
  * the CPU (lf_automap_clip_below()) and every triangle goes through
  * rlgl's immediate batch with per-vertex colours, both sides drawn.
+ *
+ * M7 polish: DFU colours its automap with the models' textures and can
+ * overlay their wireframe, so walls read as outlines from the top.  The
+ * flat palette has no texture: every wall, door and ladder below the
+ * slice also gets a band along its footprint at its top
+ * (lf_automap_wall_footprint()), about 1.5 canvas pixels wide whatever
+ * the zoom, which outlines rooms and corridors in the top view and
+ * caps the cut walls in the 3D view.  A render whose inputs did not
+ * change since the last one (the window holds the session, so only the
+ * view moves) keeps the texture it has.
  */
 
 #include "librefall.h"
@@ -25,10 +35,48 @@
 /* beacons are this tall (DFU: 50 m cylinders) */
 #define BEACON_HEIGHT (50.0f)
 
-/* arrow size, metres (the 3D map) and pixels (the town map) */
+/* arrow size, metres (the 3D map; at least this many wall bands
+ * long, so it reads at every zoom) and canvas pixels (the town map) */
 #define ARROW_LENGTH   (1.4f)
 #define ARROW_WIDTH    (0.9f)
+#define ARROW_BANDS    (7.0f)
 #define TOWN_ARROW_PX  (6.0f)
+
+/* the arrow floats this high over the feet: above the entrance cube
+ * (0.8 m) a new game's player stands on */
+#define ARROW_LIFT     (0.9f)
+
+/* the classic town view's height in canvas pixels (AutomapView 169) */
+#define TOWN_VIEW_CANVAS_HEIGHT (169.0f)
+
+/*
+ * the wall bands' width as a share of the height the view shows at
+ * the pivot: about 1.5 pixels of the classic 169 pixel high map
+ */
+#define WALL_BAND_SHARE (1.0f / 110.0f)
+
+/* bands sit this far above the wall top so floors at that height do
+ * not fight them */
+#define WALL_BAND_LIFT (0.02f)
+
+/* what a render depends on; an unchanged key keeps the texture */
+typedef struct {
+	gpointer automap;
+	gpointer geometry;
+	gfloat   position[3];
+	gfloat   target[3];
+	gfloat   up[3];
+	gfloat   fovy;
+	gfloat   slice_y;
+	gfloat   feet[3];
+	gfloat   yaw;
+	gint     width;
+	gint     height;
+	guint    revealed;
+	guint    notes;
+	gint     mode;
+	gboolean entrance;
+} RenderKey;
 
 struct _LfAutomapRenderer {
 	GObject           parent_instance;
@@ -36,6 +84,9 @@ struct _LfAutomapRenderer {
 	GrlRenderTexture *target;
 	GrlCamera3D      *camera;
 	guint             triangles;
+	guint             bands;
+	RenderKey         last;       /* inputs of the texture's render */
+	gboolean          last_valid;
 
 	/* the uploaded town layout and what it was made from */
 	GrlTexture       *layout;
@@ -84,6 +135,7 @@ lf_automap_renderer_release_gpu(LfAutomapRenderer *self)
 	g_clear_object(&self->target);
 	g_clear_object(&self->layout);
 	self->layout_source = NULL;
+	self->last_valid = FALSE;
 }
 
 guint
@@ -92,6 +144,14 @@ lf_automap_renderer_get_triangle_count(LfAutomapRenderer *self)
 	g_return_val_if_fail(LF_IS_AUTOMAP_RENDERER(self), 0);
 
 	return self->triangles;
+}
+
+guint
+lf_automap_renderer_get_band_count(LfAutomapRenderer *self)
+{
+	g_return_val_if_fail(LF_IS_AUTOMAP_RENDERER(self), 0);
+
+	return self->bands;
 }
 
 /* --- the 3D pass --- */
@@ -152,11 +212,38 @@ face_shade(
 	return 0.62f + 0.38f * fabsf((n[0] * 0.6f + n[2] * 0.8f) / length);
 }
 
-/* every revealed triangle, cut at the slice plane */
+/* one band (two triangles) in the colour of @surface at its height */
+static void
+emit_band(
+	const gfloat     *quad,
+	LfAutomapSurface  surface,
+	gfloat            slice_y,
+	gboolean          visited
+){
+	static const guint order[6] = { 0, 1, 2, 0, 2, 3 };
+	gfloat lifted[12];
+	guint k;
+
+	memcpy(lifted, quad, sizeof(lifted));
+	for (k = 0; k < 4; k++)
+		lifted[k * 3u + 1u] += WALL_BAND_LIFT;
+	for (k = 0; k < 6; k++)
+		emit_vertex(lifted + order[k] * 3u, surface, slice_y, visited, 1.0f);
+}
+
+/*
+ * draw_geometry:
+ * Every revealed triangle, cut at the slice plane; then (when
+ * @band_width is positive) the footprint band of every cut wall, door
+ * and ladder triangle.  Returns the triangles drawn; *@out_bands the
+ * bands.
+ */
 static guint
 draw_geometry(
 	LfAutomap *automap,
-	gfloat     slice_y
+	gfloat     slice_y,
+	gfloat     band_width,
+	guint     *out_bands
 ){
 	LfAutomapGeometry *geometry;
 	const gfloat *vertices;
@@ -166,8 +253,10 @@ draw_geometry(
 	guint n_segments;
 	guint n_surfaces;
 	guint drawn;
+	guint bands;
 	guint i;
 
+	*out_bands = 0;
 	geometry = lf_automap_get_geometry(automap);
 	if (geometry == NULL)
 		return 0;
@@ -176,6 +265,7 @@ draw_geometry(
 	surfaces = lf_automap_geometry_get_surfaces(geometry, &n_surfaces);
 
 	drawn = 0;
+	bands = 0;
 	grl_rlgl_begin(GRL_RLGL_TRIANGLES);
 	for (i = 0; i < n_segments && i < n_surfaces && (gsize)i * 9u + 9u <= n_floats; i++) {
 		gfloat clipped[18];
@@ -199,8 +289,22 @@ draw_geometry(
 			emit_vertex(clipped + t * 9u + 6u, surface, slice_y, visited, shade);
 		}
 		drawn += n;
+
+		/* the wall's outline: one band per cut piece */
+		if (band_width > 0.0f && surface != LF_AUTOMAP_SURFACE_FLOOR &&
+		    surface != LF_AUTOMAP_SURFACE_WATER) {
+			for (t = 0; t < n; t++) {
+				gfloat quad[12];
+
+				if (lf_automap_wall_footprint(clipped + t * 9u, band_width, quad)) {
+					emit_band(quad, surface, slice_y, visited);
+					bands++;
+				}
+			}
+		}
 	}
 	grl_rlgl_end();
+	*out_bands = bands;
 	return drawn;
 }
 
@@ -234,17 +338,23 @@ draw_beacon(
 	}
 }
 
-/* the player's arrow lying on the floor, pointing along the heading */
+/* the player's arrow flat over the floor, pointing along the heading,
+ * @scale times its base size */
 static void
 draw_player(
 	const gfloat *feet,
-	gfloat        yaw
+	gfloat        yaw,
+	gfloat        scale
 ){
 	gdouble a;
 	gfloat dir[3];
 	gfloat side[3];
+	gfloat length;
+	gfloat width;
 	gfloat y;
 
+	length = ARROW_LENGTH * scale;
+	width = ARROW_WIDTH * scale;
 	a = (gdouble)yaw * G_PI / 180.0;
 	dir[0] = (gfloat)sin(a);
 	dir[1] = 0.0f;
@@ -252,16 +362,16 @@ draw_player(
 	side[0] = dir[2];
 	side[1] = 0.0f;
 	side[2] = -dir[0];
-	y = feet[1] + 0.05f;
+	y = feet[1] + ARROW_LIFT;
 
 	grl_rlgl_begin(GRL_RLGL_TRIANGLES);
 	grl_rlgl_color4ub(255, 0, 0, 255);
-	grl_rlgl_vertex3f(feet[0] + dir[0] * ARROW_LENGTH * 0.6f, y,
-	                  feet[2] + dir[2] * ARROW_LENGTH * 0.6f);
-	grl_rlgl_vertex3f(feet[0] - dir[0] * ARROW_LENGTH * 0.4f + side[0] * ARROW_WIDTH * 0.5f, y,
-	                  feet[2] - dir[2] * ARROW_LENGTH * 0.4f + side[2] * ARROW_WIDTH * 0.5f);
-	grl_rlgl_vertex3f(feet[0] - dir[0] * ARROW_LENGTH * 0.4f - side[0] * ARROW_WIDTH * 0.5f, y,
-	                  feet[2] - dir[2] * ARROW_LENGTH * 0.4f - side[2] * ARROW_WIDTH * 0.5f);
+	grl_rlgl_vertex3f(feet[0] + dir[0] * length * 0.6f, y,
+	                  feet[2] + dir[2] * length * 0.6f);
+	grl_rlgl_vertex3f(feet[0] - dir[0] * length * 0.4f + side[0] * width * 0.5f, y,
+	                  feet[2] - dir[2] * length * 0.4f + side[2] * width * 0.5f);
+	grl_rlgl_vertex3f(feet[0] - dir[0] * length * 0.4f - side[0] * width * 0.5f, y,
+	                  feet[2] - dir[2] * length * 0.4f - side[2] * width * 0.5f);
 	grl_rlgl_end();
 	draw_beacon(feet, 255, 0, 0, 0.0f);
 }
@@ -297,6 +407,9 @@ lf_automap_renderer_render(
 	gint               height
 ){
 	g_autoptr(GrlVector3) up_vector = NULL;
+	RenderKey key;
+	gfloat band_width;
+	gfloat reach;
 	gfloat position[3];
 	gfloat target[3];
 	gfloat up[3];
@@ -312,20 +425,58 @@ lf_automap_renderer_render(
 	g_return_val_if_fail(LF_IS_AUTOMAP_CAMERA(camera), FALSE);
 	g_return_val_if_fail(player_feet != NULL, FALSE);
 
+	if (width <= 0 || height <= 0) {
+		self->triangles = 0;
+		return FALSE;
+	}
+	lf_automap_camera_compute(camera, position, target, up, &fovy);
+	slice_y = lf_automap_camera_get_slice_y(camera, player_feet[1] + eye_height);
+	discovered = FALSE;
+	if (!lf_automap_get_entrance(automap, entrance, &discovered))
+		discovered = FALSE;
+
+	/* the same inputs as the texture's render: nothing to draw again */
+	memset(&key, 0, sizeof(key));
+	key.automap = (gpointer)automap;
+	key.geometry = (gpointer)lf_automap_get_geometry(automap);
+	memcpy(key.position, position, sizeof(key.position));
+	memcpy(key.target, target, sizeof(key.target));
+	memcpy(key.up, up, sizeof(key.up));
+	key.fovy = fovy;
+	key.slice_y = slice_y;
+	memcpy(key.feet, player_feet, sizeof(key.feet));
+	key.yaw = player_yaw;
+	key.width = width;
+	key.height = height;
+	key.revealed = lf_automap_get_revealed_count(automap);
+	key.notes = lf_automap_get_note_count(automap);
+	key.mode = (gint)lf_automap_camera_get_mode(camera);
+	key.entrance = discovered;
+	if (self->last_valid && self->target != NULL &&
+	    memcmp(&key, &self->last, sizeof(key)) == 0)
+		return TRUE;
+
 	self->triangles = 0;
-	if (width <= 0 || height <= 0 || !ensure_target(self, width, height))
+	self->bands = 0;
+	self->last_valid = FALSE;
+	if (!ensure_target(self, width, height))
 		return FALSE;
 	if (self->camera == NULL)
 		self->camera = grl_camera3d_new();
 
-	lf_automap_camera_compute(camera, position, target, up, &fovy);
+	/* the band width: a share of the height the view shows at the pivot */
+	reach = sqrtf((position[0] - target[0]) * (position[0] - target[0]) +
+	              (position[1] - target[1]) * (position[1] - target[1]) +
+	              (position[2] - target[2]) * (position[2] - target[2]));
+	band_width = 2.0f * reach * tanf(fovy * 0.5f * (gfloat)G_PI / 180.0f) * WALL_BAND_SHARE;
+	if (!isfinite(band_width))
+		band_width = 0.0f;
 	grl_camera3d_set_position_xyz(self->camera, position[0], position[1], position[2]);
 	grl_camera3d_set_target_xyz(self->camera, target[0], target[1], target[2]);
 	up_vector = grl_vector3_new(up[0], up[1], up[2]);
 	grl_camera3d_set_up(self->camera, up_vector);
 	grl_camera3d_set_fovy(self->camera, fovy);
 	grl_camera3d_set_projection(self->camera, GRL_CAMERA_PERSPECTIVE);
-	slice_y = lf_automap_camera_get_slice_y(camera, player_feet[1] + eye_height);
 
 	grl_render_texture_begin(self->target);
 	clear.r = 0;
@@ -336,10 +487,10 @@ lf_automap_renderer_render(
 	grl_camera3d_begin(self->camera);
 	grl_rlgl_disable_backface_culling();
 
-	self->triangles = draw_geometry(automap, slice_y);
+	self->triangles = draw_geometry(automap, slice_y, band_width, &self->bands);
 
 	/* markers */
-	if (lf_automap_get_entrance(automap, entrance, &discovered) && discovered)
+	if (discovered)
 		draw_beacon(entrance, 0, 255, 0, 0.8f);
 	for (i = 0; i < lf_automap_get_note_count(automap); i++) {
 		gfloat where[3];
@@ -349,11 +500,14 @@ lf_automap_renderer_render(
 	}
 	if (lf_automap_camera_get_mode(camera) == LF_AUTOMAP_VIEW_3D)
 		draw_beacon(target, 0, 0, 255, 0.0f);
-	draw_player(player_feet, player_yaw);
+	draw_player(player_feet, player_yaw,
+	            MAX(1.0f, band_width * ARROW_BANDS / ARROW_LENGTH));
 
 	grl_rlgl_enable_backface_culling();
 	grl_camera3d_end(self->camera);
 	grl_render_texture_end(self->target);
+	memcpy(&self->last, &key, sizeof(key));
+	self->last_valid = TRUE;
 	return TRUE;
 }
 
@@ -503,7 +657,9 @@ lf_automap_renderer_draw_exterior(
 	px += cx;
 	py += cy;
 	a = (gdouble)(player_heading + rotation) * G_PI / 180.0;
-	size = MAX(TOWN_ARROW_PX, 3.0f * scale);
+	/* TOWN_ARROW_PX canvas pixels (the view's height tells the canvas
+	 * scale), larger when zoomed in */
+	size = MAX(TOWN_ARROW_PX * height / TOWN_VIEW_CANVAS_HEIGHT, 3.0f * scale);
 	tip.x = px + (gfloat)sin(a) * size;
 	tip.y = py - (gfloat)cos(a) * size;
 	left.x = px + (gfloat)sin(a - 2.5) * size * 0.7f;
