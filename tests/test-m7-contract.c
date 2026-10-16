@@ -350,9 +350,9 @@ test_main_quest(
 	lf_session_step(f->session, 1.0 / 60.0);
 	g_assert_cmpuint(lf_cinematics_get_pending_count(lf_session_get_cinematics(f->session)), ==, 0u);
 
-	/* the U7.1 stub */
+	/* U7.1: the synthetic ARENA2 has no MIDI.BSA */
 	g_assert_false(lf_main_quest_play_song(main_quest, "song_d1", &error));
-	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED);
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
 	g_free(log.ending);
 	g_free(log.after);
 }

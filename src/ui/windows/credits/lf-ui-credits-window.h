@@ -4,13 +4,16 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M7 contract (U7.0); U7.1 (m7-mainquest) lays it out.  With
+ * M7 contract (U7.0); U7.1 (m7-mainquest) laid it out.  With
  * `quests.after-ending` "credits", the ending cinematic is followed by
- * this window: the ending's name, the character's name, level and play
- * time, and librefall's credits (its own text, no Bethesda text), over
- * the classic dark backdrop; a click or a key closes it and the game
- * goes on.  Classic Daggerfall ends the program after its ending
- * cinematics; Daggerfall Unity goes on with no window.  See
+ * this window: the ending's name, who holds the Totem, the character's
+ * name, class, level and days in the Iliac Bay, and librefall's credits
+ * (its own text, no Bethesda text), over the classic dark backdrop; a
+ * click or Escape closes it and the game goes on.  Classic Daggerfall
+ * ends the program after its ending cinematics; Daggerfall Unity goes on
+ * with no window.  The file also carries the main quest's other
+ * presentation: `quests.after-ending` "title" (back to the front end's
+ * title menu) and the "show text" actions' message boxes.  See
  * docs/quests/main-quest.org.
  */
 
@@ -42,9 +45,13 @@ G_BEGIN_DECLS
  * @error: return location for a #GError
  *
  * Builds the window hidden as the frame tree %LF_UI_CREDITS_WINDOW_NAME
- * (strata fullscreen).  lf_ui_windows_install() calls it.  The
- * contract's root is empty; U7.1 adds "CreditsWindowTitle",
- * "CreditsWindowText" and the click to close.
+ * (strata fullscreen): "CreditsWindowPanel" with "CreditsWindowTitle",
+ * "CreditsWindowText" and "CreditsWindowAnywhere" (a click closes).
+ * lf_ui_windows_install() calls it.  With @session it also follows the
+ * session's #LfMainQuest: #LfMainQuest::completed with
+ * `quests.after-ending` "title" returns the front end (when the game
+ * came from one) to its title menu; #LfMainQuest::text-shown queues a
+ * message box (lf_ui_message_box_show()).
  *
  * Returns: (transfer none) (nullable): the root, or %NULL with
  *   %LF_ERROR_FAILED when it exists
@@ -62,7 +69,9 @@ lf_ui_credits_window_create(
  * @ending: the ending just completed
  *
  * Fills the window for @ending before it opens (the windows call it on
- * #LfMainQuest::completed).  (M7 contract stub: U7.1 implements it.)
+ * #LfMainQuest::completed): the title names the ending, the text who
+ * holds the Totem, the character (name, class, level, days since the
+ * classic start date) and the credits.
  */
 void
 lf_ui_credits_window_refresh(

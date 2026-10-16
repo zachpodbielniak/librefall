@@ -1,0 +1,47 @@
+# main-quest.yaml - the main quest's hard-coded numbers (LfMainQuest)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Owned by M7 U7.1 (m7-mainquest).  Numbers and identifiers only: what
+# Daggerfall Unity hard-codes about the story and no game file states.
+#   story-dungeons  MAPS.BSA map ids of the main story dungeons
+#                   (DaggerfallDungeon.IsMainStoryDungeon): Privateer's
+#                   Hold, Wayrest, Daggerfall, Sentinel, Orsinium,
+#                   Shedungent, Scourg Barrow, Woodborne Hall, the
+#                   Mantellan Crux (1001), Lysandus' Tomb, Castle
+#                   Necromoghan, Tristore Laboratory, Castle Llugwych,
+#                   Direnni Tower.
+#   special-areas   RDB blocks PlayerEnterExit.SpecialAreaCheck lights as
+#                   a special area (the Daggerfall treasure room).
+#   mantellan-crux  the Crux's place id (Place.cs) and the classic coding
+#                   of S0000016's place (Template's Quests-Places note:
+#                   the place names 0xc352 / 0xfa01, the teleport the
+#                   Crux).
+# See docs/quests/main-quest.org.
+provenance:
+  source: "Daggerfall Unity Internal/DaggerfallDungeon.cs (IsMainStoryDungeon), Game/PlayerEnterExit.cs (SpecialAreaCheck), Game/Questing/Place.cs (MantellanCrux 50000), StreamingAssets/Tables/Quests-Places.txt (Mantellan_Crux)"
+  license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
+  notes: "map ids, block names and place ids only"
+data:
+  story-dungeons:
+    - 187853213
+    - 630439035
+    - 1291010263
+    - 6634853
+    - 19021260
+    - 728811286
+    - 701948302
+    - 83032363
+    - 1001
+    - 207828842
+    - 9570447
+    - 2352284
+    - 336619236
+    - 43196334
+  special-areas:
+    - S0000161.RDB
+  mantellan-crux:
+    site: 50000
+    classic-p1: 0xc352
+    classic-p2: 0xfa01

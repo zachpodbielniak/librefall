@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall quests world
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T06:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 0.3.0
 
 * Overview
 
@@ -59,10 +59,10 @@ Two implementations exist:
 | in town                        | anywhere but a dungeon (give pc also waits for 07:00 .. 18:00)              |
 | places                         | bound to real sites (below)                                               |
 | persons                        | bound to people and placed as =LfNpc= (below)                              |
-| item names, foe names          | an item made from the FALL.EXE template for its group and subgroup; the enemy catalog's name |
+| item names, foe names          | an item made from the FALL.EXE template for its group and subgroup (M7 U7.1: artifacts and magic items through =lf_main_quest_make_item()=, the same item for the same run and resource, [[file:main-quest.org][main-quest.org]]); the enemy catalog's name |
 | quest items                    | real =LfItem=s keyed by run and resource (by item uid, so they survive saves); in the player's inventory, gold to the purse; an item placed at a site waits in a dropped-loot container (load id =LF_QUEST_ITEM_LOAD_ID=) at an item marker, put out again on every visit until the player has it |
 | using and dropping items       | =lf_quest_session_world_use_item()= (the inventory's use mode) runs =lf_quest_machine_item_used()= (the item's "used" message: letters); a drop (=inventory-changed= reason =drop=) is offered to "dropped ... at" (=lf_quest_machine_item_dropped()=, the item leaves the game) and otherwise goes back to the inventory unless =quests.can-drop-items= |
-| foes                           | spawned at the site's quest spawn markers (or 5 m around the player for "create foe" / "send"); =entity-died= and =damage= report kills and injuries; kill and remove act on the spawned enemies |
+| foes                           | spawned at the site's quest spawn markers (or 5 m around the player for "create foe" / "send"); =entity-died= and =damage= report kills and injuries; kill and remove act on the spawned enemies; M7 U7.1: restrain / unrestrain set their hostility, "give item to foe" puts the item into an enemy's inventory (queued until one spawns), "cast spell on foe" assigns the spell to the foe's enemies, now and later ([[file:main-quest.org][main-quest.org]]) |
 | spell casts                    | =spell-cast= (the standard spell id) and =effect-started= (the effect key) of the player |
 | player at a site, at a type    | the space, the map pixel and, inside, the building key match; =IsPlayerAtBuildingType= (p2 -1 wildcards by p3, guild halls by faction) and =IsPlayerAtDungeonType= (MAPS.BSA dungeon type) |
 | travel time                    | =lf_travel_time_calculate()= of a cautious trip from the player's pixel     |
@@ -70,8 +70,8 @@ Two implementations exist:
 | legal reputation               | =lf_crime_system_change_legal_reputation()= in the player's region          |
 | talk                           | "add dialog" / "dialog link": one quest topic per resource (=lf_talk_manager_add_quest_topic()=, answered by its anyInfo message; a place's building shows on the town map); rumours to the rumour mill (the post-quest ones outlive the quest); topics and rumours leave with the quest |
 | reveal                         | =lf_travel_discover()=; a building of the town the player is in is marked discovered; "read map" adds a note |
-| teleport                       | =lf_world_enter_building()= / =lf_world_enter_dungeon()= / =lf_world_teleport_map_pixel()=, then the quest marker when one is asked for |
-| media                          | sounds through =lf_session_play_sound()=; videos and songs are requests (the cinematics of M9, the music system) |
+| teleport                       | =lf_world_enter_building()= / =lf_world_enter_dungeon()= / =lf_world_teleport_map_pixel()=, then the quest marker when one is asked for (M7 U7.1: a marker past the site's markers is the first one; the classic transfers carry location constants there) |
+| media                          | sounds through =lf_session_play_sound()=; videos through =lf_main_quest_play_video()= (the cinematics, the endings), songs through =lf_main_quest_play_song()= (M7); a song MIDI.BSA lacks stays a request |
 | player effects                 | crimes through =lf_crime_system_commit()= (the crime named by the quest); city guards through =lf_npc_manager_spawn_guards()=; "enemies clear" removes every enemy; diseases, cures, training, hostility and world updates are requests |
 | messages                       | HUD lines to =lf_session_post_message()=; notes to the notebook, message boxes to its message history; every message is the =show-message= signal (the windows show popups, see [[file:windows.org][windows.org]]) |
 | macros                         | the quest's own ("%qdt" the day the quest started, the pronouns "%g", "%g1", "%g2", "%g2self", "%g3" of its first bound person), then the session's =LfMacros= (=lf_macros_resolve()=), then "%pcn" / "%pcf" |
@@ -88,7 +88,7 @@ Two implementations exist:
 | remote           | 0  | a building of another town of the region (=SelectRemoteTownSite=: random locations, not the current one, not dungeons, the MAPS.BSA quick check, up to 500 draws, houses falling back to any house after 250) |
 | remote           | 1  | a dungeon of the region of dungeon type p2 (-1: any of 0 .. 16) with quest markers, falling back to any type (=SelectRemoteDungeonSite=) |
 | remote           | 2  | a location of location type p2 (-1 any): an exterior site                               |
-| fixed (permanent)| id | the location whose exterior has location id p1 (a town: an exterior site; 50000 is Mantellan Crux, a dungeon), else p1 - 1 (a dungeon site, or the building whose MAPS.BSA record carries p1) |
+| fixed (permanent)| id | the location whose exterior has location id p1 (a town: an exterior site; 50000 is Mantellan Crux, a dungeon, and the classic =S0000016='s 0xc352 / 0xfa01 means the Crux, =lf_main_quest_resolve_place()=), else p1 - 1 (a dungeon site, or the building whose MAPS.BSA record carries p1) |
 
 Building candidates (=CollectQuestSitesOfBuildingType=) match the type (p2, or with p2 = -1 the set p3 picks: 0 any valid type, 1 a house, 2 a shop), guild halls the faction p3 (0 any), never the Thieves Guild's (42) or the Dark Brotherhood's (108), never one another running quest's place holds (guild halls excepted), and need a quest marker.  Dungeons another quest holds are skipped too (fixed places count).  The site is the location (region, location index, map pixel, names) and, for buildings, the building key (=lf_building_directory_make_key()=); the name is the building directory's (the town the player is in, or a directory set up for the remote town), "The <surname> Residence" for houses (a NAMEGEN surname of the region's people), else the building type.
 
@@ -129,6 +129,7 @@ The machine saves its runs ("quests"); the world saves what it keeps besides, as
 | =placements= | a(tu(iiiiii)ib)                   | items and foes placed at sites, with their marker and whether they were put out this visit |
 | =items=      | a(tut)                            | run, resource, item uid of every quest item                |
 | =foes=       | a(ttu)                            | spawned enemy load id, run, foe resource                   |
+| =foe-items=, =foe-spells= | a(tuu)               | M7 U7.1 (optional): run, foe resource, item resource / SPELLS.STD id queued for the foe's enemies |
 | =reputation=, =legal= | a(ii), i                 | the world's own reputation table                           |
 | =factions=   | a(ti)                             | offered quests' factions (reapplied to the reloaded quests) |
 | =accepted=   | as                                | one-time quests taken (=LfQuestLists=)                     |
@@ -138,4 +139,4 @@ A section that does not parse (another version) is logged and the world starts f
 
 * Requests
 
-The =request= signal (the session's =quest-request= hook) carries what no subsystem performs: =media:video=, =media:song=, =effect:disease=, =effect:cure-disease=, =effect:cure-vampirism=, =effect:cure-lycanthropy=, =effect:train-skill=, =effect:enemies-hostile=, =effect:world-update= (and =effect:crime= / =effect:city-guards= when the crime system or the people manager is missing), =face:add=, =face:drop=, =foe:<command>= for the AI orders, =give-item= for items given to foes and persons, =resource= for flag changes of resources that are not persons.
+The =request= signal (the session's =quest-request= hook) carries what no subsystem performs: =media:song= (a song MIDI.BSA lacks), =effect:disease=, =effect:cure-disease=, =effect:cure-vampirism=, =effect:cure-lycanthropy=, =effect:train-skill=, =effect:enemies-hostile=, =effect:world-update= (and =effect:crime= / =effect:city-guards= when the crime system or the people manager is missing), =face:add=, =face:drop=, =foe:<command>= for the AI orders other than kill, remove, restrain, unrestrain and classic spells, =give-item= for items given to resources that are neither foes nor persons, =resource= for flag changes of resources that are not persons.

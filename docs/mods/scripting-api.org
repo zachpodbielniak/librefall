@@ -533,7 +533,7 @@ The functions are listed in the file's header comment and in [[file:../magic/cur
 | =path(x, y, z, x2, y2, z2)= | the walk-grid waypoints "x,y,z,..." between two feet positions, or =nil= (no grid outside, no path) |
 | =samples()= | walkable samples of the current space's grid, 0 without one |
 
-*** lf.mainquest (=src/scripting/lf-script-api-mainquest.c=, M7; U7.1)
+*** lf.mainquest (=src/scripting/lf-script-api-mainquest.c=, M7; U7.1, [[file:../quests/main-quest.org][quests/main-quest.org]])
 
 | Function | Returns |
 |----------+---------|
@@ -542,7 +542,14 @@ The functions are listed in the file's header comment and in [[file:../magic/cur
 | =complete(ending)= | =true=: completes the game (=game-completed= fires) |
 | =global(ending)= | the ending's global quest variable |
 | =story(name)=, =protected(name)= | a story quest; a quest that never ends early |
-| =play_video(n)= | queues =ANIMnnnn.VID= as a quest cinematic: its id, 0 when a =quest-video= handler skipped it |
+| =play_video(n)= | queues =ANIMnnnn.VID= as a quest cinematic (an ending's when its global was just set): its id, 0 when a =quest-video= handler skipped it |
+| =pending()= | the =LfEnding= nick of the ending waiting for its cinematic, =none= |
+| =play_song(name)= | =true=: a quest's "play song" (="song_d1"=, a MIDI.BSA record); an unknown song raises |
+| =song()= | the MIDI.BSA record a quest last played, =nil= |
+| =text()= | the lines of the last "show text" action, "\n" separated, =nil= |
+| =question()= | the riddle waiting for an answer ("show text with input"), =nil= |
+| =answer(text)= | =true= for a right answer (the action chain goes on); any answer closes the riddle |
+| =story_dungeon(map_id)=, =special_area(block)= | a main story dungeon (MAPS.BSA map id); a special area block (="S0000161.RDB"=) |
 
 ** Script files: lf_mod_host_load_script_file()
 
