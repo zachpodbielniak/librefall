@@ -687,7 +687,13 @@ lf_ui_win_doll_refresh(
 	g_autofree gchar *clothed = NULL;
 	g_autofree gchar *head = NULL;
 	const gchar *background;
+	const gchar *curse_file;
+	LfEffectManager *effects;
 	LfUiFrame *layer;
+	gint curse_rect[4];
+	gint curse_record;
+	gboolean curse_head;
+	gboolean beast;
 	gboolean female;
 	gboolean upper_clothed;
 	gboolean lower_clothed;
@@ -721,11 +727,54 @@ lf_ui_win_doll_refresh(
 	                                                       : LF_UI_WIN_DOLL_BACKGROUND;
 	face = player != NULL ? CLAMP(lf_player_get_face_index(player), 0, 9) : 0;
 
+	/* --- M7 (special lane request 8): a curse's paper doll (DFU
+	 * GetCustomPaperDollBackgroundTexture, GetCustomHeadImageData,
+	 * SuppressPaperDollBodyAndItems): the vampire's background and head,
+	 * the beast's background with no body and no items --- */
+	effects = player != NULL ? lf_entity_get_effects(LF_ENTITY(player)) : NULL;
+	curse_rect[0] = 8;
+	curse_rect[1] = 7;
+	curse_rect[2] = 110;
+	curse_rect[3] = 184;
+	curse_file = NULL;
+	curse_record = 0;
+	beast = effects != NULL && lf_curses_suppresses_paper_doll(effects);
+	if (effects != NULL && lf_curses_get_paper_doll_background(effects, &curse_file, curse_rect))
+		background = curse_file;
+	curse_head = effects != NULL &&
+	             lf_curses_get_head_image(effects, lf_player_get_race(player),
+	                                      lf_entity_get_gender(LF_ENTITY(player)), &curse_file,
+	                                      &curse_record);
+
 	layer = doll_part(w, prefix, "Background");
 	if (layer != NULL) {
-		g_autofree gchar *source = g_strdup_printf("classic:%s#8,7,110,184", background);
+		g_autofree gchar *source = g_strdup_printf("classic:%s#%d,%d,%d,%d", background,
+		                                           curse_rect[0], curse_rect[1], curse_rect[2],
+		                                           curse_rect[3]);
 
 		lf_ui_texture_set_source(LF_UI_TEXTURE(layer), source);
+	}
+	if (beast) {
+		static const gchar *const parts[] = { "Body", "BodyUpper", "BodyLower", "Head" };
+
+		for (i = 0; i < G_N_ELEMENTS(parts); i++) {
+			layer = doll_part(w, prefix, parts[i]);
+			if (layer != NULL)
+				lf_ui_frame_hide(layer);
+		}
+		for (i = 0; i < LF_UI_WIN_DOLL_LAYERS; i++) {
+			g_autofree gchar *suffix = g_strdup_printf("Item%u", i);
+
+			layer = doll_part(w, prefix, suffix);
+			if (layer != NULL)
+				lf_ui_frame_hide(layer);
+		}
+		return 0;
+	}
+	if (curse_head && curse_file != NULL && g_str_has_suffix(curse_file, ".CIF")) {
+		g_free(head);
+		head = g_strdup(curse_file);
+		face = curse_record;
 	}
 
 	upper_clothed = equip != NULL &&

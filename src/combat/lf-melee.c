@@ -750,7 +750,7 @@ resolve_hand(
 }
 
 static LfWeaponType
-weapon_type_of(LfItem *weapon)
+item_weapon_type(LfItem *weapon)
 {
 	LfWeaponType type;
 
@@ -758,6 +758,31 @@ weapon_type_of(LfItem *weapon)
 		return LF_WEAPON_TYPE_MELEE;
 	type = lf_item_get_weapon_type(weapon);
 	return type == LF_WEAPON_TYPE_NONE ? LF_WEAPON_TYPE_MELEE : type;
+}
+
+/* the player's effects, NULL without a player */
+static LfEffectManager *
+player_effects(LfMelee *self)
+{
+	LfPlayer *player;
+
+	player = get_player(self);
+	return player != NULL ? lf_entity_get_effects(LF_ENTITY(player)) : NULL;
+}
+
+/* M7 (special lane request 6): a lycanthrope in beast form fights with
+ * its claws whatever the hands hold (DFU LycanthropyEffect.SetFPSWeapon) */
+static LfWeaponType
+weapon_type_of(
+	LfMelee *self,
+	LfItem  *weapon
+){
+	LfEffectManager *effects;
+
+	effects = player_effects(self);
+	if (effects != NULL)
+		return lf_curses_get_weapon_type(effects, item_weapon_type(weapon));
+	return item_weapon_type(weapon);
 }
 
 /* ------------------------------------------------------------------ */
@@ -964,7 +989,7 @@ start_swing(
 	resolve_hand(self, TRUE, &weapon, &left);
 
 	/* a bow always plays its release (DFU without bow drawback) */
-	if (weapon_type_of(weapon) == LF_WEAPON_TYPE_BOW)
+	if (weapon_type_of(self, weapon) == LF_WEAPON_TYPE_BOW)
 		direction = LF_SWING_DIRECTION_DOWN;
 	state = lf_melee_state_for_direction(direction);
 	if (state == LF_WEAPON_STATE_IDLE)
@@ -972,7 +997,7 @@ start_swing(
 
 	g_set_object(&self->swing_weapon, weapon);
 	self->swing_left = left;
-	self->swing_type = weapon_type_of(weapon);
+	self->swing_type = weapon_type_of(self, weapon);
 	self->tick = lf_melee_get_anim_time(lf_entity_get_attribute(LF_ENTITY(player), LF_ATTRIBUTE_SPEED),
 	                                    self->swing_type,
 	                                    weapon != NULL && lf_item_is_two_handed(weapon));
@@ -1185,6 +1210,18 @@ resolve_hit(LfMelee *self)
 			clip = LF_COMBAT_CLIP_HIT1;
 		lf_session_play_sound(self->session, clip, point, 1.0f);
 
+		/* M7 (special lane request 6): the vampire's or the beast's voice
+		 * with the strike (DFU OnWeaponHitEntity, the custom attack
+		 * sounds) */
+		if (random != NULL && player_effects(self) != NULL) {
+			gint voice;
+
+			voice = lf_curses_roll_attack_sound(player_effects(self),
+			                                    lf_entity_get_gender(LF_ENTITY(player)), random);
+			if (voice >= 0)
+				lf_session_play_sound(self->session, voice, NULL, 1.0f);
+		}
+
 		definition = LF_IS_ENEMY(target) ? lf_enemy_get_definition(LF_ENEMY(target)) : NULL;
 		lf_melee_spawn_blood(self, lf_session_get_world(self->session),
 		                     definition != NULL ? definition->blood_index : 0, point);
@@ -1373,7 +1410,7 @@ lf_melee_get_weapon_type(LfMelee *self)
 	if (self->state != LF_WEAPON_STATE_IDLE)
 		return self->swing_type;
 	resolve_hand(self, FALSE, &weapon, &left);
-	return weapon_type_of(weapon);
+	return weapon_type_of(self, weapon);
 }
 
 LfItem *

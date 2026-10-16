@@ -217,7 +217,7 @@ decode_night(
 	g_autoptr(LfIndexedImage) starry = NULL;
 	g_autoptr(GRand) rand = NULL;
 	g_autoptr(GBytes) starry_pixels = NULL;
-	LfIndexedImage *image;
+	g_autoptr(LfIndexedImage) image = NULL;   /* lf_img_file_get_image(): transfer full */
 	const gchar *palette_name;
 	const guint8 *src;
 	guint8 *pixels;

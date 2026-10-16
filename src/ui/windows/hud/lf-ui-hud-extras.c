@@ -146,7 +146,7 @@ mode_source(LfActivationMode mode)
 	return g_strdup_printf("classic:%s#0,%d,47,23", MODES_FILE, y);
 }
 
-/* the player's head CIF frame, as the paper doll's */
+/* the player's head CIF frame, as the paper doll's (or the curse's head) */
 static gchar *
 head_source(LfSession *session)
 {
@@ -158,6 +158,18 @@ head_source(LfSession *session)
 	player = lf_session_get_player(session);
 	if (player == NULL)
 		return NULL;
+	/* M7 (special lane request 8): a vampire's head, the beast's in beast
+	 * form (DFU GetCustomHeadImageData) */
+	if (lf_entity_get_effects(LF_ENTITY(player)) != NULL) {
+		const gchar *curse_file;
+		gint record;
+
+		if (lf_curses_get_head_image(lf_entity_get_effects(LF_ENTITY(player)), lf_player_get_race(player),
+		                             lf_entity_get_gender(LF_ENTITY(player)), &curse_file, &record))
+			return g_str_has_suffix(curse_file, ".CIF")
+			       ? g_strdup_printf("cif:%s/%d/0", curse_file, record)
+			       : g_strdup_printf("classic:%s", curse_file);
+	}
 	female = lf_entity_get_gender(LF_ENTITY(player)) == LF_MOBILE_GENDER_FEMALE;
 	if (lf_session_get_tables(session) != NULL && lf_player_get_race(player) != LF_RACE_NONE)
 		race = lf_race_template_lookup(lf_session_get_tables(session), lf_player_get_race(player),

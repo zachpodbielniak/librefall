@@ -881,17 +881,20 @@ lf_transport_reset(LfTransport *self)
 GVariant *
 lf_transport_save_state(LfTransport *self)
 {
+	g_autoptr(GVariant) wagon = NULL;
 	GVariantBuilder builder;
 
 	g_return_val_if_fail(LF_IS_TRANSPORT(self), NULL);
 
+	/* the collection's state is a full (sunk) reference: the builder
+	 * takes its own */
+	wagon = lf_item_collection_save_state(lf_container_get_items(self->wagon));
 	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
 	g_variant_builder_add(&builder, "{sv}", "version", g_variant_new_uint32(TRANSPORT_STATE_VERSION));
 	g_variant_builder_add(&builder, "{sv}", "mode",
 	                      g_variant_new_string(lf_enum_to_nick(LF_TYPE_TRANSPORT_MODE,
 	                                                           (gint)self->mode)));
-	g_variant_builder_add(&builder, "{sv}", "wagon",
-	                      lf_item_collection_save_state(lf_container_get_items(self->wagon)));
+	g_variant_builder_add(&builder, "{sv}", "wagon", wagon);
 	g_variant_builder_add(&builder, "{sv}", "aboard", g_variant_new_boolean(self->aboard));
 	g_variant_builder_add(&builder, "{sv}", "board-x", g_variant_new_int32(self->board_x));
 	g_variant_builder_add(&builder, "{sv}", "board-y", g_variant_new_int32(self->board_y));

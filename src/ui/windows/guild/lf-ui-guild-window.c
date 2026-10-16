@@ -34,6 +34,22 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* the Daedra prince whose quest is @quest (the special lane's table) */
+static const LfDaedra *
+daedra_of_quest(const gchar *quest)
+{
+	guint i;
+
+	for (i = 0; i < lf_daedra_get_count(); i++) {
+		const LfDaedra *daedra;
+
+		daedra = lf_daedra_get(i);
+		if (daedra != NULL && daedra->quest != NULL && g_ascii_strcasecmp(daedra->quest, quest) == 0)
+			return daedra;
+	}
+	return NULL;
+}
+
 #define GUILD_ART           "classic:GILD00I0.IMG"
 #define GUILD_MEMBER_ART    "classic:GILD01I0.IMG"
 #define COVEN_ART           "classic:DAED00I0.IMG"
@@ -831,6 +847,15 @@ answer(
 		} else if (result == LF_GUILD_SUMMON_BEFORE) {
 			show_text(w, text_id("summon-before"), TRUE, "The prince remembers you.", -1, NULL,
 			          PENDING_NONE);
+		} else if (quest != NULL && daedra_of_quest(quest) != NULL &&
+		           lf_session_get_daedra_summoning(session) != NULL) {
+			/* M7 (special lane request 10): the prince speaks in the Daedra
+			 * summoned window (DaggerfallDaedraSummonedWindow) and the
+			 * player accepts or refuses there; an accepted quest starts
+			 * through LfDaedraSummoning::quest-requested */
+			lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_GUILD_SERVICES);
+			g_signal_emit_by_name(lf_session_get_daedra_summoning(session), "summoned",
+			                      daedra_of_quest(quest), LF_DAEDRA_SUMMON_OFFERED);
 		} else if (quest != NULL && lf_session_get_quest_machine(session) != NULL) {
 			if (lf_quest_machine_start_quest_by_name(lf_session_get_quest_machine(session), quest,
 			                                         &error) == 0)

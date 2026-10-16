@@ -649,6 +649,12 @@ lf_crime_system_commit(
 	nick = lf_enum_to_nick(LF_TYPE_CRIME, (gint)crime);
 	if (crime == LF_CRIME_NONE || nick == NULL)
 		return;
+	/* M7 (special lane request 7): nobody records the crimes of a beast
+	 * (DFU LycanthropyEffect.SuppressCrime) */
+	if (session != NULL && lf_session_get_player(session) != NULL &&
+	    lf_entity_get_effects(LF_ENTITY(lf_session_get_player(session))) != NULL &&
+	    lf_curses_suppresses_crime(lf_entity_get_effects(LF_ENTITY(lf_session_get_player(session)))))
+		return;
 	if (session != NULL)
 		lf_crime_system_attach(self, session);
 	region = session != NULL ? valid_region(lf_crime_get_player_region(session)) : -1;

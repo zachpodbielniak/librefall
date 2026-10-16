@@ -828,6 +828,16 @@ lf_talk_manager_begin(
 		return FALSE;
 	}
 
+	/* M7 (special lane request 7): a lycanthrope in beast form gets no
+	 * answer (DFU LycanthropyEffect.GetSuppressTalk) */
+	if (self->session != NULL && lf_session_get_player(self->session) != NULL &&
+	    lf_entity_get_effects(LF_ENTITY(lf_session_get_player(self->session))) != NULL &&
+	    lf_curses_check_talk(lf_entity_get_effects(LF_ENTITY(lf_session_get_player(self->session)))) !=
+	        LF_CURSE_REFUSAL_NONE) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "You get no response.");
+		return FALSE;
+	}
+
 	/* DFU SetTargetNPC: a refusal sticks to the person (alreadyRejectedOnce) */
 	same = self->rejected_valid && self->rejected_id == lf_npc_get_load_id(npc);
 	if (!same)

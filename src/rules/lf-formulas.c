@@ -1156,6 +1156,13 @@ lf_formulas_calculate_attack_full(
 		gint min_metal;
 
 		min_metal = target_mobile != NULL ? target_mobile->min_metal_to_hit : 0;
+		/* M7 (special lane request 6): a vampire, and a lycanthrope in
+		 * beast form, are hurt by silver or better only (DFU
+		 * VampirismEffect / LycanthropyEffect set MinMetalToHit) */
+		if (LF_IS_PLAYER(target) && lf_entity_get_effects(target) != NULL &&
+		    (lf_effect_manager_has_vampirism(lf_entity_get_effects(target)) ||
+		     lf_curses_is_transformed(lf_entity_get_effects(target))))
+			min_metal = MAX(min_metal, MATERIAL_SILVER);
 		if (min_metal > MAX(weapon_material, 0)) {
 			out_result->ineffective = TRUE;
 			return;

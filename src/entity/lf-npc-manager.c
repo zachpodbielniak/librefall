@@ -1621,8 +1621,14 @@ population_pass(
 ){
 	guint i;
 
-	/* --- SpawnAvailableMobile: one at a time, by day, near the town --- */
-	if (in_range && day && self->mobiles->len < self->max_population) {
+	/* --- SpawnAvailableMobile: one at a time, by day, near the town;
+	 * M7 (special lane request 7): nobody comes out while the player is
+	 * a beast (DFU LycanthropyEffect.SuppressPopulationSpawns) --- */
+	if (in_range && day && self->mobiles->len < self->max_population &&
+	    !(self->session != NULL && lf_session_get_player(self->session) != NULL &&
+	      lf_entity_get_effects(LF_ENTITY(lf_session_get_player(self->session))) != NULL &&
+	      lf_curses_suppresses_population(lf_entity_get_effects(
+	          LF_ENTITY(lf_session_get_player(self->session)))))) {
 		gint x;
 		gint y;
 

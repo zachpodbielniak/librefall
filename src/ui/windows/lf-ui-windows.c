@@ -1878,8 +1878,23 @@ lf_ui_windows_handle_action(
 	}
 
 	if (strcmp(action, "inventory") == 0) {
+		g_autoptr(LfSession) owner = NULL;
+
 		if (kind_is_open(w, LF_UI_WINDOW_KIND_INVENTORY))
 			return lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_INVENTORY);
+		/* M7 (special lane request 7): a beast has no inventory (DFU
+		 * LycanthropyEffect.GetSuppressInventory), the HUD says so */
+		owner = lf_ui_windows_get_session(w);
+		if (owner != NULL && lf_session_get_player(owner) != NULL &&
+		    lf_entity_get_effects(LF_ENTITY(lf_session_get_player(owner))) != NULL) {
+			LfCurseRefusal refusal;
+
+			refusal = lf_curses_check_inventory(lf_entity_get_effects(LF_ENTITY(lf_session_get_player(owner))));
+			if (refusal != LF_CURSE_REFUSAL_NONE) {
+				lf_session_post_message(owner, lf_curses_refusal_message(refusal));
+				return TRUE;
+			}
+		}
 		while (w->stack->len > 0) {
 			LfUiWindowKind top;
 

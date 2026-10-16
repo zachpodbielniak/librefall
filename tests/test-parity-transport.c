@@ -471,7 +471,11 @@ test_wagon(
 
 	/* in and out */
 	items = lf_entity_get_items(LF_ENTITY(t->player));
-	item = lf_item_collection_add(items, make_item(t, LF_ITEM_GROUP_WEAPONS, 3));
+	{
+		g_autoptr(LfItem) sword = make_item(t, LF_ITEM_GROUP_WEAPONS, 3);
+
+		item = lf_item_collection_add(items, sword);
+	}
 	before = lf_item_collection_get_count(items);
 	g_assert_true(lf_transport_put_in_wagon(t->transport, item, &error));
 	g_assert_no_error(error);
@@ -585,7 +589,11 @@ test_state(
 	give_transport(t, 0);
 	g_assert_true(lf_transport_set_mode(t->transport, LF_TRANSPORT_MODE_CART, NULL));
 	wagon = lf_transport_get_wagon(t->transport);
-	lf_item_collection_add(lf_container_get_items(wagon), make_item(t, LF_ITEM_GROUP_WEAPONS, 3));
+	{
+		g_autoptr(LfItem) sword = make_item(t, LF_ITEM_GROUP_WEAPONS, 3);
+
+		lf_item_collection_add(lf_container_get_items(wagon), sword);
+	}
 	state = lf_transport_save_state(t->transport);
 	g_assert_true(g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT));
 
@@ -665,7 +673,11 @@ test_save_slot(
 	give_transport(t, 0);
 	g_assert_true(lf_transport_set_mode(t->transport, LF_TRANSPORT_MODE_CART, NULL));
 	wagon = lf_transport_get_wagon(t->transport);
-	lf_item_collection_add(lf_container_get_items(wagon), make_item(t, LF_ITEM_GROUP_WEAPONS, 3));
+	{
+		g_autoptr(LfItem) sword = make_item(t, LF_ITEM_GROUP_WEAPONS, 3);
+
+		lf_item_collection_add(lf_container_get_items(wagon), sword);
+	}
 	if (!lf_save_game_save(save, "parity", LF_SAVE_KIND_MANUAL, "transport", &error)) {
 		g_test_message("save refused: %s", error->message);
 		g_test_skip("the fixture session cannot save");

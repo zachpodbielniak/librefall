@@ -790,6 +790,25 @@ lf_classic_import_apply(
 	if (time != NULL)
 		lf_world_time_from_classic(time, self->game_time);
 
+	/* --- M7 (special lane request 12): a vampire or lycanthrope keeps
+	 * the curse, the vampire its clan (DFU CharacterRecord's
+	 * classicTransformedRace and vampire clan) --- */
+	if (self->transformed_race >= LF_CLASSIC_RACE_VAMPIRE &&
+	    lf_entity_get_effects(LF_ENTITY(player)) != NULL) {
+		LfCurse curse;
+		LfVampireClan clan;
+
+		curse = self->transformed_race == LF_CLASSIC_RACE_VAMPIRE ? LF_CURSE_VAMPIRE
+		      : self->transformed_race == LF_CLASSIC_RACE_VAMPIRE + 1 ? LF_CURSE_WEREWOLF
+		      : LF_CURSE_WEREBOAR;
+		clan = LF_VAMPIRE_CLAN_NONE;
+		if (curse == LF_CURSE_VAMPIRE)
+			clan = self->character->vampire_clan >= (gint)LF_VAMPIRE_CLAN_VRASETH &&
+			       self->character->vampire_clan <= (gint)LF_VAMPIRE_CLAN_SELENU
+			       ? (LfVampireClan)self->character->vampire_clan : LF_VAMPIRE_CLAN_LYREZI;
+		lf_curses_make_cursed(lf_entity_get_effects(LF_ENTITY(player)), curse, clan);
+	}
+
 	/* --- the place and the look --- */
 	if (!place_player(self, session, error))
 		return FALSE;

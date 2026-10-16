@@ -1228,6 +1228,9 @@ wake_in_cemetery(LfCurses *self)
 		        current_region(self));
 		return;
 	}
+	/* DFU wakes the vampire in an empty crypt (no imported enemies,
+	 * PreventEnemySpawns): M7 integration, special lane request 4 */
+	lf_session_suppress_enemy_spawns(self->session);
 	if (!lf_world_enter_dungeon(world, location, FALSE, &error))
 		g_message("curses: cannot wake in %s: %s", lf_location_get_name(location),
 		          error->message);

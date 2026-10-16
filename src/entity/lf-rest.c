@@ -302,6 +302,18 @@ lf_rest_start(
 		return FALSE;
 	}
 
+	/* --- M7 (special lane request 7): a vampire who has not fed for a
+	 * day may not rest (DFU VampirismEffect.CheckStartRest); the
+	 * presentation shows TEXT.RSC 36 --- */
+	if (lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
+	    lf_curses_check_rest(lf_entity_get_effects(LF_ENTITY(player))) != LF_CURSE_REFUSAL_NONE) {
+		if (lf_session_get_curses(session) != NULL)
+			g_signal_emit_by_name(lf_session_get_curses(session), "text-requested",
+			                      (gint)LF_CURSES_TEXT_NOT_SATED);
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "rest: you must feed before you can rest");
+		return FALSE;
+	}
+
 	/* --- U6.6 (m6-crime): vagrancy, DFU CanRest with IllegalRestWarning:
 	 * camping outside in a town's area is a crime; with the warning on,
 	 * the first try only warns and the next one camps anyway --- */

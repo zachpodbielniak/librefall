@@ -379,6 +379,21 @@ lf_travel_check_can_travel(
 	}
 	career = player_career(session);
 	clock = lf_session_get_world_time(session);
+	/* M7 (special lane request 7): a vampire may not travel by day (DFU
+	 * VampirismEffect.CheckFastTravel) */
+	if (lf_session_get_player(session) != NULL &&
+	    lf_entity_get_effects(LF_ENTITY(lf_session_get_player(session))) != NULL) {
+		LfCurseRefusal refusal;
+
+		refusal = lf_curses_check_fast_travel(lf_entity_get_effects(LF_ENTITY(lf_session_get_player(session))),
+		                                      clock);
+		if (refusal != LF_CURSE_REFUSAL_NONE) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "travel: %s",
+			            lf_curses_refusal_message(refusal) != NULL ? lf_curses_refusal_message(refusal)
+			                                                      : "the sunlight would burn you");
+			return FALSE;
+		}
+	}
 	if (career != NULL && career->damage_from_sunlight && clock != NULL &&
 	    lf_world_time_is_day(clock)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,

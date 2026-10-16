@@ -217,6 +217,12 @@ refresh(LfUiWindows *w)
 		gint max_fatigue;
 
 		race = display_nick(LF_TYPE_RACE, (gint)lf_player_get_race(player));
+		/* M7 (special lane request 8): the compound race of a curse */
+		if (lf_entity_get_effects(entity) != NULL &&
+		    lf_curses_get_race_name(lf_entity_get_effects(entity)) != NULL) {
+			g_free(race);
+			race = g_strdup(lf_curses_get_race_name(lf_entity_get_effects(entity)));
+		}
 		level = g_strdup_printf("%d", lf_entity_get_level(entity));
 		gold = g_strdup_printf("%d", lf_entity_get_gold(entity));
 		/* level-up mode shows the maximum the working attributes give */
