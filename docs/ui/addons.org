@@ -1,0 +1,274 @@
+#+title: UI addons
+#+description: WoW-style UI addons: the ui: manifest section, declarative frame files, lf.ui, saved variables, replacing built-in frames, bindings
+#+authors: Zach Podbielniak
+#+categories: librefall ui mods
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+UI addons are World of Warcraft style interface mods.  An addon builds frames with the same frame model the built-in HUD and windows use ([[file:frames.org][frames.org]]), reacts to typed UI events ([[file:events.org][events.org]]), keeps saved variables per account and per character, and may hide, replace or extend any built-in frame by name.  Milestone M10, units U10.1 (addon host), U10.2 (=lf.ui=) and U10.3 (event catalogue).
+
+* Overview
+
+An addon is a mod directory ([[file:../mods/manifest.org][mods/manifest.org]]) whose =mod.yaml= has a =ui:= mapping.  =LfUiAddonHost= (=src/ui/addons/lf-ui-addon-host.h=) discovers addons on the mod search paths, loads them in dependency order and owns every registry addons write into:
+
+#+begin_example
+ mod.yaml (ui:) ──▶ LfUiAddonHost ──▶ scripting context per addon (lf.* API, owner = addon id)
+                         │                 └─ scripts/*.lua|py|js|c run first
+                         ├─ templates  ◀── ui/*.yaml (templates:)      ┐ frame files: every file's
+                         ├─ frames     ◀── ui/*.yaml (frames:)          ┘ templates before any frame
+                         ├─ saved variables (account: YAML file, character: LfSaveGame section)
+                         ├─ replacements (built-in frames parked under LfAddonHiddenFrames)
+                         └─ bindings (input actions, "key:" names)
+#+end_example
+
+Everything an addon creates is tagged with its id.  Unloading an addon (or one of its dependencies) fires =ADDON_UNLOADED=, writes its account variables, puts replaced frames back, then destroys its frames, bindings, templates and hook handlers and drops its scripting context.
+
+The addon host is independent of =LfModHost=: a directory may be both a mod (an =entry_point= that =LfModHost= runs) and an addon (the =ui:= section the addon host runs).  The example addon is =type: data= and has no entry point.
+
+* The ui: section
+
+#+begin_src yaml
+id: example-ui-addon
+name: "Example: UI addon"
+version: "0.1.0"
+type: data
+
+ui:
+  title: "Example HUD"            # shown in addon lists; default: the manifest name
+  interface: "1"                  # refused when greater than LF_UI_ADDON_INTERFACE_VERSION
+  scripts: [scripts/main.lua]     # run in order, one scripting context
+  frames: [ui/hud.yaml]           # declarative frame files
+  dependencies: [other-addon]     # required addons, loaded first
+  optional-dependencies: [maybe]  # loaded first when present and enabled
+  load-on-demand: false           # true: only lf.ui.load_addon() / a dependent loads it
+  saved-variables: [visits]       # account variables it may set (empty: any)
+  saved-variables-per-character: [last-location]
+#+end_src
+
+| Key                             | Value                         | Meaning |
+|---------------------------------+-------------------------------+---------|
+| =title=                         | string                        | display name |
+| =interface=                     | positive integer              | addon API version it was written for; greater than this build's =LF_UI_ADDON_INTERFACE_VERSION= (1) fails the addon |
+| =scripts=                       | list or comma-separated paths | script files, relative to the addon directory; all in one language (=.lua=, =.py=, =.js=, =.c= crispy) |
+| =frames=                        | list or comma-separated paths | frame files (below) |
+| =dependencies=                  | list of addon ids             | required: missing, disabled or failed ones fail this addon |
+| =optional-dependencies=         | list of addon ids             | ordering only |
+| =load-on-demand=                | =true= / =false=              | skipped by =lf_ui_addon_host_load_all()= |
+| =saved-variables=               | list of names                 | account variables it may set |
+| =saved-variables-per-character= | list of names                 | character variables it may set |
+
+Unknown keys, absolute paths, =..= and missing files make the addon =failed= with a message naming the problem; discovery never skips a broken addon silently.  A manifest that does not parse at all is reported as an addon only when its text has a top-level =ui:= line (otherwise it is a broken mod, which =LfModHost= reports).  The manifest-level =dependencies:= are mod dependencies for =LfModHost= and do not order addons.
+
+* Lifecycle
+
+| State        | Meaning |
+|--------------+---------|
+| =discovered= | found and enabled, not loaded (load-on-demand addons stay here) |
+| =disabled=   | addons are off (=ui.addons.enabled=), or the id is in =ui.addons.disabled= / =mods.disabled=, or the player switched it off (=addons.yaml=) |
+| =loaded=     | scripts ran and frames exist |
+| =failed=     | manifest, dependency, script or frame file failed; =lf_ui_addon_host_get_addon_info()= has the reason |
+
+Loading one addon:
+
+1. Required dependencies load first (recursively, load-on-demand ones included); a cycle fails every addon on it.  Optional dependencies that exist and are enabled load first too; their failures are ignored.
+2. A scripting context is created for the scripts' language, with the addon directory on its search path and the =lf.*= API installed with the addon id as owner (hooks it connects are owned by the addon).  The scripts run in order; =lrg_mod_init= runs when a script defines it.
+3. Every frame file is parsed and its templates registered, then every frame is built (so files may use each other's templates and frames may call the functions the scripts defined).
+4. =ADDON_LOADED= fires with ="addon"=.
+
+The player's on/off choice (=lf.ui.enable_addon=, =lf_ui_addon_host_set_addon_enabled()=) is stored in =$XDG_CONFIG_HOME/librefall/addons/addons.yaml= (=disabled: [ids]=); ids switched off by configuration cannot be switched on there.
+
+* Frame files
+
+A frame file is YAML with two optional sections.  Parsing is strict: an unknown key is an error naming the key, and a file that fails leaves nothing behind (no templates, no frames).
+
+#+begin_src yaml
+templates:
+  ExampleHudPanelTemplate:          # a global name; another owner using it is an error
+    type: Frame
+    size: [96, 34]
+    strata: low
+    children:
+      - type: Texture
+        name: $parentBackground     # "$parent" = the parent's global name
+        all-points: true
+        color: [0.0, 0.0, 0.0, 0.5]
+      - type: FontString
+        name: $parentTitle
+        text: "Example HUD"
+        anchors:
+          - point: top-left
+            x: 3
+            y: 2
+
+frames:
+  - name: ExampleHudPanel
+    inherits: ExampleHudPanelTemplate   # comma-separated or a list; folded in order
+    anchors:
+      - point: top-right
+        relative-to: UIParent
+        x: -4
+        y: 4
+    events: [PLAYER_ENTERING_WORLD, SPACE_CHANGED]
+    scripts:
+      on-load: ExampleHud_OnLoad
+      on-event: ExampleHud_OnEvent
+#+end_src
+
+| Key | Value | Applies to |
+|-----+-------+------------|
+| =type= | =Frame=, =Texture=, =FontString=, =Button= (default =Frame=) | all |
+| =name= | global name; =$parent= expands to the parent's name | all |
+| =parent= | global name of the parent (top-level frames; children nest under =children=) | frames |
+| =inherits= | template names | all |
+| =size= / =width= / =height= | numbers (virtual canvas units) | all |
+| =anchors= | list of =point=, =relative-to= (name or =$parent=; default the parent), =relative-point= (default =point=), =x=, =y= (=LfUiPoint= nicks: =top-left=, =top=, =top-right=, =left=, =center=, =right=, =bottom-left=, =bottom=, =bottom-right=) | all |
+| =all-points= | =true=: fill the parent | all |
+| =shown= | =false= creates it hidden | all |
+| =alpha=, =scale= | numbers | all |
+| =strata= | =LfUiStrata= nick (=background=, =low=, =medium=, =high=, =dialog=, =fullscreen=, =fullscreen-dialog=, =tooltip=) | all |
+| =level= | integer | all |
+| =mouse=, =keyboard= | input enable | all |
+| =events= | UI event names to register | all |
+| =scripts= | =LfUiScript= nick (=on-load=, =on-update=, =on-event=, =on-show=, =on-hide=, =on-click=, =on-enter=, =on-leave=, =on-key-down=, =on-drag-start=, =on-drag-stop=, =on-value-changed=) to a global script function | all |
+| =children= | list of frame specs | all |
+| =source= | texture source (=classic:FILE.IMG#x,y,w,h=, =cif:...=, =texture:...=, =mod:<id>/path.png=) | Texture |
+| =color= | =[r, g, b]= or =[r, g, b, a]= in 0..1 | Texture (solid fill), FontString |
+| =tint= | as =color= | Texture |
+| =text=, =font=, =justify= (=left=, =center=, =right=) | | FontString, Button (=text=) |
+| =normal-texture=, =pushed-texture=, =highlight-texture=, =disabled-texture=, =enabled= | | Button |
+
+Inheritance: templates are folded in =inherits= order, then the spec's own keys win; =anchors= replace as a whole; =events= add up; template children come before the spec's own children.  Chains deeper than 16 (cycles) fail.  Once a whole frame tree exists, OnLoad runs children first (WoW order).  A frame whose scripts name functions its owner has no scripting context for fails to build.
+
+* Frame scripts
+
+A script slot bound by a frame file or =lf.ui.set_script()= calls a global function of the owner's context with two strings: the frame's name and, for =on-event=, the event name (otherwise the slot nick).  While it runs, =lf.ui.arg(field)= reads the slot's argument bag: the event's fields for =on-event=, ="delta"= for =on-update=, ="button"=, ="x"=, ="y"= for =on-click=, ="key"= for =on-key-down=.  Three failures in a row silence the slot (logged with the addon id); the frame keeps working.
+
+#+begin_src lua
+function ExampleHud_OnEvent(frame, event)
+	if event == "SPACE_CHANGED" then
+		lf.ui.set_text("ExampleHudLocation", lf.ui.arg("location-name") or "The wilderness")
+	end
+end
+#+end_src
+
+PyGObject and Gjs addons can also use the =Librefall-1= typelib directly (=LfUiAddonHost=, =LfUiFrame=, ...).  Crispy C addons bind C callbacks with =lf_ui_frame_set_script()=; string-named slots are for Lua, Python and JavaScript.
+
+* lf.ui
+
+The addon functions join the M3 window functions of the =ui= area: every name is =lf.ui.<member>= and the flat =lf_ui_<member>=.  Frames are addressed by global name.  Frame functions work in any script whose UI has an addon host (an addon, or a mod or =--script= file in a windowed game); without one they raise =LF_ERROR_UNSUPPORTED=.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =create_frame(type, [name], [parent], [templates])= | name | WoW's =CreateFrame=; =type= nil takes the templates'; an unnamed frame is named =<owner>Frame<n>= |
+| =get(name)= | widget type or nil | |
+| =destroy(name)= | true | only the caller's own frames |
+| =show(name)=, =hide(name)= | | |
+| =is_shown(name)=, =is_visible(name)= | bool | own flag; with every ancestor |
+| =set_point(name, point, [relative_to], [relative_point], [x], [y])= | | point nicks as in frame files; default =center= |
+| =clear_points(name)=, =set_all_points(name, [relative_to])= | | |
+| =set_size(name, w, h)=, =width(name)=, =height(name)= | | |
+| =set_alpha(name, a)=, =set_scale(name, s)=, =set_strata(name, nick)=, =set_level(name, n)= | | |
+| =set_parent(name, parent)= | | |
+| =set_text(name, text)=, =get_text(name)= | | FontString or Button |
+| =set_texture(name, source)= | | Texture source or Button normal texture; bad sources raise |
+| =set_color(name, r, g, b, [a])= | | Texture fill or FontString colour |
+| =set_mouse(name, on)=, =set_keyboard(name, on)= | | |
+| =set_script(name, slot, [function])= | | nil clears |
+| =register_event(name, event)=, =unregister_event(name, event)= | -, bool | |
+| =fire_event(event, [field, value]...)= | frames run | catalogued events are checked against their typed fields; whole numbers are ints unless the field is a double |
+| =arg(field)= | value or nil | only inside frame scripts and bindings |
+| =events()= | "A,B,..." | the catalogue |
+| =replace(name, [replacement])= | true | see below; nil only hides |
+| =restore(name)= | bool | |
+| =replaced(name)= | replacement name, true (hidden only) or nil | |
+| =set_binding(action or "key:K", [function])=, =binding(name)= | -, function or nil | |
+| =load_frames(file)= | true | a frame file of the addon (relative, no =..=) |
+| =addons()= | "a,b" | discovered ids |
+| =addon_state(id)= | =discovered=, =disabled=, =loaded=, =failed= or nil | |
+| =load_addon(id)= | true | load-on-demand |
+| =enable_addon(id, on)= | true | stored in =addons.yaml= |
+| =saved_get(key, [scope])=, =saved_set(key, value, [scope])=, =saved_keys([scope])= | value, -, "a,b" | scope =account= (default) or =character=; nil removes; whole numbers are stored as integers |
+| =player(field)= | value | =name=, =race=, =class=, =level=, =health=, =max-health=, =fatigue=, =max-fatigue=, =magicka=, =max-magicka=, =gold=, =dead=, =weapon-ready=, =space=, =location=, =region=, =map-x=, =map-y= |
+| =inventory()= | stacks | |
+| =inventory_item(index, field)= | value | =uid=, =name=, =group=, =group-index=, =condition=, =max-condition=, =stack=, =weight=, =value=, =equipped=, =slot= |
+| =quests()= | 0 | placeholder until the quest machine (M7) |
+| =equip(uid)=, =unequip(uid)= | slot nick / bool | fire =inventory-changed= |
+| =use_item(uid)= | ="equip"= / ="unequip"= | wearable items toggle; other items raise =LF_ERROR_NOT_IMPLEMENTED= until their system lands (magic M5, books M8) |
+| =cast(spell)= | | raises =LF_ERROR_NOT_IMPLEMENTED= until M5 |
+
+Game queries need a session (the addon host hands its session to every addon it loads); without one they raise =LF_ERROR_UNSUPPORTED=, which scripts can catch with =pcall=.
+
+* Built-in frames: hide, replace, extend
+
+Built-in windows are named frame trees (=HudFrame=, =InventoryWindow=, =PauseMenu=, ...; [[file:hud.org][hud.org]], [[file:windows.org][windows.org]]).  Addons use the same API on them:
+
+- extend: create frames with a built-in frame as parent or anchor;
+- hide: =lf.ui.hide(name)= (built-in code may show it again, e.g. when its window opens);
+- replace: =lf.ui.replace(name, replacement)= moves =name= under the hidden frame =LfAddonHiddenFrames=, so it is never visible whatever its own code does, and mirrors its shown state onto the replacement.  Opening a replaced built-in window (its key, =lf.ui.open=) shows the replacement; closing it hides the replacement.  =lf.ui.replace(name)= without a replacement only suppresses the frame.
+
+The host's invisible =LfAddonDriver= frame keeps replacements in step every UI update and on =WINDOW_OPENED= / =WINDOW_CLOSED=; a replaced name that does not exist yet is parked as soon as a frame with that name is created (=ui-frame-created=); built-in code moving the frame back is undone at the next update.  =lf.ui.restore(name)= or unloading the replacing addon moves the frame back under its parent and hides the replacement.  =UIParent= and the host's own frames cannot be replaced, and an addon cannot destroy frames it does not own.
+
+* Bindings
+
+=lf.ui.set_binding(binding, function)= binds an input action (=inventory=, =pause=, ... as =input-action= names them; [[file:../hooks/reference.org][hooks/reference.org]]) or a key (="key:F5"=).  A bound action's press calls =function(binding)= and is consumed, so the game's own action does not run; releases pass.  Keys reach bindings through =lf_ui_addon_host_handle_key()=, which the game calls before its own key handling.  Unloading the owner removes its bindings.
+
+* Saved variables
+
+| Scope | Lives in | Written |
+|-------+----------+---------|
+| account | =$XDG_CONFIG_HOME/librefall/addons/<owner>.yaml= (owner characters outside =[A-Za-z0-9._-]= become =_=) | when the owner unloads, at =shutdown=, when the host is destroyed, and by =lf_ui_addon_host_write_account_variables()=; atomically |
+| character | the =ui-addons= section of =LfSaveGame= (=lf_ui_addon_host_attach_save_game()=) | with every save; a load restores them and fires =SAVED_VARIABLES_LOADED=; =new-game= clears them |
+
+Values are strings, integers, doubles and booleans.  An addon that declares names (=saved-variables=, =saved-variables-per-character=) may only set those.  The account file is typed YAML (one single-key mapping per variable: =string=, =int=, =double= or =bool=):
+
+#+begin_src yaml
+version: 1
+variables:
+  title:
+    string: "a \"quoted\" title"
+  visits:
+    int: 3
+#+end_src
+
+A broken account file is logged and treated as empty (it is replaced the next time the owner sets a variable).  The character section validates every name and type before replacing anything; a bad section fails the load and leaves the variables as they were.
+
+* C API
+
+#+begin_src c
+LfUiAddonHost *host;
+
+host = lf_ui_addon_host_new(ui, config, hooks);   /* also reachable via lf_ui_addon_host_from_manager(ui) */
+lf_ui_addon_host_set_session(host, session);
+lf_ui_addon_host_set_game(host, game);
+lf_ui_addon_host_attach_save_game(host, lf_session_get_save_game(session));
+for (i = 0; paths[i] != NULL; i++)               /* the mod search paths */
+	lf_ui_addon_host_add_search_path(host, paths[i]);
+lf_ui_addon_host_discover(host, &error);
+if (!lf_ui_addon_host_load_all(host, &error))    /* failures never stop the others */
+	g_message("%s", error->message);
+#+end_src
+
+=LfUiEventBridge= (=src/ui/lf-ui-events.h=) turns hooks into UI events and polls the player's vitals; see [[file:events.org][events.org]].  The integration wiring (configuration keys, game and session hand-over, umbrella header) is listed in [[file:../design/lane-requests/addons-saves.org][the lane request]].
+
+* Example
+
+=data/mods/example-ui-addon= ([[file:../../data/mods/example-ui-addon/README.org][README]]): a declarative panel from a template, two font strings created from Lua in OnLoad, health from =PLAYER_VITALS_CHANGED= and =lf.ui.player()=, the location from =SPACE_CHANGED= / =LOCATION_ENTERED=, an account visit counter and a character =last-location=.
+
+* Files
+
+| File | Contents |
+|------+----------|
+| =src/ui/addons/lf-ui-addon-host.{h,c}= | =LfUiAddonHost=, =LfUiAddonState=, =LfUiAddonScope= |
+| =src/ui/addons/lf-ui-addon-host-private.h= | internals for the script API |
+| =src/ui/addons/lf-ui-layout.c=, =lf-ui-layout-private.h= | frame file parsing, template resolution, instantiation |
+| =src/ui/lf-ui-events.{h,c}= | the event catalogue and =LfUiEventBridge= |
+| =src/scripting/lf-script-api-ui-addons.c=, =-private.h= | the addon half of =lf.ui= (spliced into =lf-script-api-ui.c='s table) |
+| =tests/test-ui-addons.c= | hermetic tests: catalogue and bridge, declarative frames, discovery and dependencies, load-on-demand, replacing the HUD, the Lua API and bindings, saved variables (YAML and =LfSaveGame=), the example addon, game queries |
+
+* Limits
+
+- Lua tables cannot cross the scripting bridge, so lists come back comma-separated and frames are addressed by name.
+- Frame scripts and bindings call script functions with string arguments; crispy C and native contexts bind C callbacks instead.
+- One scripting language per addon.
+- Lists, scroll frames, sliders, edit boxes, tooltips and the modern skin's widgets arrive with M10 U10.4 and U10.5.

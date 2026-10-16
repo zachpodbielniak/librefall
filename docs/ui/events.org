@@ -1,22 +1,96 @@
 #+title: UI events
-#+description: Names and fields of the events lf_ui_manager_fire_event() delivers
+#+description: The typed UI event catalogue: names, fields, sources and the hook bridge
 #+authors: Zach Podbielniak
 #+categories: librefall ui
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.2.0
+#+version: 0.3.0
 
-UI events are strings in upper snake case (WoW style).  A frame subscribes with =lf_ui_frame_register_event()=; =lf_ui_manager_fire_event()= runs the =on-event= script of every subscribed frame (visible or not, in registration order) with an argument bag holding =event= and the fields below, then emits the =ui-event= hook ([[file:../hooks/reference.org][hooks/reference.org]]) with the same bag.  Addons may fire their own events; names starting with an addon prefix avoid clashes.
+UI events are strings in upper snake case (WoW style).  A frame subscribes with =lf_ui_frame_register_event()= (=lf.ui.register_event=, or =events:= in a frame file); =lf_ui_manager_fire_event()= runs the =on-event= script of every subscribed frame (visible or not, in registration order) with an argument bag holding =event= and the fields below, then emits the =ui-event= hook ([[file:../hooks/reference.org][hooks/reference.org]]) with the same bag.
+
+Every name librefall fires is in one typed catalogue, =src/ui/lf-ui-events.c= (M10 U10.3), queried with =lf_ui_events_list()=, =lf_ui_events_get_fields()=, =lf_ui_events_get_source()=, =lf_ui_events_get_hook()= and =lf_ui_events_for_hook()= (scripts: =lf.ui.events()=).  Addons may fire their own events; names outside the catalogue are never checked, so an addon prefix (=MYADDON_THING=) avoids clashes.  When an addon fires a catalogued event (=lf.ui.fire_event=), =lf_ui_events_validate()= checks the bag: every field must be listed for that event and hold its type (an =int= is accepted where a =double= is declared).
+
+* Sources
+
+| Source       | Who fires it |
+|--------------+--------------|
+| =builtin=    | existing code calls =lf_ui_manager_fire_event()= directly (the game, the HUD, the built-in windows); the bridge never fires these, so nothing arrives twice |
+| =hook=       | =LfUiEventBridge= turns the hook into the event, copying the hook's fields |
+| =bridge=     | =LfUiEventBridge= computes it from the session after every tick |
+| =addon-host= | =LfUiAddonHost= |
+
+* The catalogue
+
+Field types: =string=, =int=, =double=, =bool=, =object=.  Fields are present when the source sets them (hooks document when theirs are optional).
+
+** Built-in
 
 | Event                   | Fired by | Fields (besides =event=) |
 |-------------------------+----------+--------------------------|
-| =PLAYER_ENTERING_WORLD= | the =world-ready= hook (the manager listens) | the hook's fields: =title= (string), =game=, =session= (objects, when set) |
-| =SPACE_CHANGED=         | the =space-changed= hook (the manager listens) | the hook's fields: =space=, =previous=, =location-name=, =region-name=, =map-x=, =map-y=, =x=, =y=, =z=, =yaw= |
-| =PLAYER_MESSAGE=        | =lf_ui_hud_add_message()= (every =LfSession::message=) | =text= (string) |
-| =WINDOW_OPENED=         | =lf_ui_windows_open()=, =lf_ui_windows_open_loot()= (M3, U3.7) | =window= (=LfUiWindowKind= nick: =inventory=, =loot=, =pause=, =save=, =load=, =death=) |
-| =WINDOW_CLOSED=         | =lf_ui_windows_close()= (also Escape, the window's own buttons) | =window= (nick) |
-| =LOOT_OPENED=           | =lf_ui_windows_open_loot()=, after =WINDOW_OPENED= (every =LfSession::container-opened=) | =container-load-id= (decimal string), =container-name= (when set), =kind= (=LfContainerKind= nick) |
-| =INVENTORY_CHANGED=     | every =inventory-changed= hook while the windows are installed (the loot system, the windows, scripts, loads) | the hook's =reason= and =load-id= (strings, when present) |
-| =PLAYER_DEAD=           | =LfSession::player-died=, before the death screen opens | =killer-name= (string) and =killer= (object) when an entity killed the player |
+| =PLAYER_ENTERING_WORLD= | the game at =world-ready= | =title= string, =game= object, =session= object |
+| =SPACE_CHANGED=         | the game on =space-changed= | =space=, =previous=, =location-name=, =region-name= strings; =map-x=, =map-y= ints; =x=, =y=, =z=, =yaw= doubles |
+| =PLAYER_MESSAGE=        | =lf_ui_hud_add_message()= (every =LfSession::message=) | =text= string |
+| =WINDOW_OPENED=         | =lf_ui_windows_open()=, =lf_ui_windows_open_loot()= | =window= string (=LfUiWindowKind= nick) |
+| =WINDOW_CLOSED=         | =lf_ui_windows_close()= (also Escape and the window's own buttons) | =window= string |
+| =LOOT_OPENED=           | =lf_ui_windows_open_loot()=, after =WINDOW_OPENED= | =container-load-id=, =container-name=, =kind= strings |
+| =INVENTORY_CHANGED=     | every =inventory-changed= hook while the windows are installed | =reason=, =load-id= strings |
+| =PLAYER_DEAD=           | =LfSession::player-died=, before the death screen opens | =killer-name= string, =killer= object |
 
-The HUD's own frames use =PLAYER_ENTERING_WORLD= and =SPACE_CHANGED= ([[file:hud.org][hud.org]]).  The built-in windows ([[file:windows.org][windows.org]]) fire =WINDOW_OPENED=, =WINDOW_CLOSED=, =LOOT_OPENED=, =INVENTORY_CHANGED= and =PLAYER_DEAD=.  Later milestones add rows here (quests, ...) in the same change that fires them.
+** Bridged hooks
+
+| Event                 | Hook                  | Fields |
+|-----------------------+-----------------------+--------|
+| =NEW_GAME=            | =new-game=            | =map-x=, =map-y= ints; =space=, =location-name=, =region-name=, =character-name=, =character-class= strings; =quick-character=, =tutorial= bools |
+| =CHARACTER_CREATED=   | =character-created=   | =name=, =race=, =gender=, =class=, =reflexes= strings; =class-index= int; =custom-class= bool; =player= object |
+| =LOCATION_ENTERED=    | =location-enter=      | =location-name=, =region-name= strings; =map-x=, =map-y= ints |
+| =LOCATION_LEFT=       | =location-exit=       | =location-name=, =region-name= strings; =map-x=, =map-y= ints |
+| =MAP_PIXEL_CHANGED=   | =map-pixel-changed=   | =map-x=, =map-y=, =climate= ints; =climate-name= string |
+| =TIME_OF_DAY_CHANGED= | =time-of-day=         | =hour=, =day=, =month=, =year= ints |
+| =WEATHER_CHANGED=     | =weather-changed=     | =weather= string |
+| =CAMERA_MODE_CHANGED= | =camera-mode-changed= | =mode=, =previous= strings |
+| =DOOR_OPENED=         | =door-opened=         | =load-id=, =lock-level= ints; =open= bool; =x=, =y=, =z= doubles |
+| =ACTION_TRIGGERED=    | =action-triggered=    | =load-id=, =model-id=, =chain-index=, =magnitude=, =index= ints; =action= string; =x=, =y=, =z= doubles |
+| =ENTITY_SPAWNED=      | =entity-spawned=      | =load-id=, =mobile-id= ints; =kind=, =name= strings; =x=, =y=, =z= doubles; =restored= bool |
+| =ENTITY_DIED=         | =entity-died=         | =load-id=, =mobile-id=, =killer-load-id= ints; =kind=, =name= strings; =x=, =y=, =z= doubles |
+| =ITEM_PICKED_UP=      | =item-picked-up=      | =uid=, =template=, =group-index=, =count=, =container-load-id= ints; =group=, =name= strings |
+| =PLAYER_LEVEL_UP=     | =level-up=            | =level=, =previous-level=, =health-gained= ints |
+| =REST_ENDED=          | =rest-end=            | =mode=, =reason= strings; =hours= int |
+| =GAME_SAVED=          | =save-slot-written=   | =slot=, =kind=, =path=, =description= strings |
+| =GAME_LOADED=         | =load=                | =slot=, =kind= strings (plus the fields =save= handlers stored) |
+| =MUSIC_CHANGED=       | =music-changed=       | =playlist=, =song=, =environment= strings |
+| =VIDEO_STARTED=       | =video-started=       | =name= string; =width=, =height= ints; =duration= double |
+| =VIDEO_FINISHED=      | =video-finished=      | =name= string; =skipped= bool; =position= double |
+
+The bridge connects to these hooks at =LF_HOOK_PRIORITY_LATE= with owner =ui-event-bridge= and never consumes, votes or changes them.  Decision and transform hooks (=rest-start=, =damage=, =activate=, ...) are not bridged: their outcome is not known to a late observer.
+
+** Computed by the bridge
+
+| Event                   | When | Fields |
+|-------------------------+------+--------|
+| =PLAYER_VITALS_CHANGED= | after a tick in which the player's health, fatigue or magicka (or a maximum) changed | =health=, =max-health=, =fatigue=, =max-fatigue=, =magicka=, =max-magicka= ints (fatigue in x64 units) |
+| =PLAYER_GOLD_CHANGED=   | after a tick in which the player's gold changed | =gold=, =previous= ints |
+
+The first poll after =lf_ui_event_bridge_set_session()= only records the values.  The bridge polls on =post-update=; a windowed game holding the simulation (a window open) may call =lf_ui_event_bridge_poll()= itself.
+
+** The addon host
+
+| Event                    | When | Fields |
+|--------------------------+------+--------|
+| =ADDON_LOADED=           | an addon's scripts ran and its frames exist | =addon= string |
+| =ADDON_UNLOADED=         | before an addon's frames are destroyed | =addon= string |
+| =SAVED_VARIABLES_LOADED= | a save game restored the character scope | =scope= string (=character=) |
+
+* LfUiEventBridge
+
+#+begin_src c
+bridge = lf_ui_event_bridge_new(ui, hooks);     /* connects every hook row */
+lf_ui_event_bridge_set_session(bridge, session); /* vitals and gold polling */
+/* ... */
+g_clear_object(&bridge);                          /* disconnects everything */
+#+end_src
+
+The windowed game creates one next to its UI manager (lane request: [[file:../design/lane-requests/addons-saves.org][addons-saves.org]]).  Tests: =tests/test-ui-addons.c= (=/ui-addons/events/*=, =/ui-addons/example=).
+
+* Adding an event
+
+A milestone that fires a new UI event adds its row to =catalogue[]= in =src/ui/lf-ui-events.c= and to this page in the same change.  A new hook whose UI event is a plain copy only needs the row with source =hook=; the bridge connects it automatically.

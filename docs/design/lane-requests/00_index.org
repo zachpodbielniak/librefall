@@ -1,0 +1,11 @@
+#+title: Lane requests
+#+description: What parallel lanes need from the integration of shared files
+#+authors: Zach Podbielniak
+#+categories: librefall design
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+A lane that runs beside a milestone may not edit the conflict-prone shared files (enums, configuration, the umbrella header, =main.c=, the session, the game, the mod host, the script module table, the Makefile).  It lists here exactly what it needs from them; the integration applies the list and deletes the request once it is done.
+
+- [[file:addons-saves.org][addons-saves.org]]: the M10 UI addon lane (U10.1-U10.3) and the M11 classic save import (U11.1)
