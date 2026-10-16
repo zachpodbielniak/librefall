@@ -422,9 +422,9 @@ test_recorder(
 	lf_quest_recorder_clear(recorder);
 	g_assert_cmpuint(lf_quest_recorder_get_line_count(recorder), ==, 0u);
 
-	/* the U7.2 stubs */
+	/* the U7.2 actions (tests/test-certify.c): no run 1 here */
 	g_assert_false(lf_quest_certify_goto(f->session, 1, "_dungeon_", &error));
-	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED);
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
 	g_clear_error(&error);
 	g_assert_null(lf_quest_certify_describe(f->session, 1));
 }
