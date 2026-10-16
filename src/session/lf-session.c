@@ -81,6 +81,11 @@ struct _LfSession {
 	LfAmbience          *ambience;    /* owned */
 	LfLighting          *lighting;    /* owned */
 	gboolean             player_dead;
+
+	/* M5: magic (GPU-free) */
+	LfMagic             *magic;       /* owned */
+	LfSpellCast         *spell_cast;  /* owned */
+	guint                magic_hooks[2]; /* new-game, load: round clock reset */
 	GRand          *rand;        /* owned */
 	GPtrArray      *quests;      /* owned gchar *, NULL-terminated */
 	gchar          *player_name;
@@ -120,8 +125,19 @@ lf_session_dispose(GObject *object)
 	if (self->spawned_hook != 0 && self->hooks != NULL)
 		lf_hook_bus_disconnect(self->hooks, self->spawned_hook);
 	self->spawned_hook = 0;
+	{
+		guint i;
+
+		for (i = 0; i < G_N_ELEMENTS(self->magic_hooks); i++) {
+			if (self->magic_hooks[i] != 0 && self->hooks != NULL)
+				lf_hook_bus_disconnect(self->hooks, self->magic_hooks[i]);
+			self->magic_hooks[i] = 0;
+		}
+	}
 	if (self->save != NULL)
 		lf_save_game_unregister_section(self->save, LF_SESSION_PROGRESSION_SECTION);
+	g_clear_object(&self->spell_cast);
+	g_clear_object(&self->magic);
 	g_clear_object(&self->lighting);
 	g_clear_object(&self->ambience);
 	g_clear_object(&self->music);
@@ -245,6 +261,9 @@ on_space_changed(
 	(void)space;
 	(void)previous;
 	self = LF_SESSION(user_data);
+	/* M5: missiles never cross into another space */
+	if (self->spell_cast != NULL)
+		lf_spell_cast_clear(self->spell_cast);
 	if (!lf_world_get_arrival(world, &arrival))
 		return;
 	lf_session_teleport_player(self, arrival.position);
@@ -465,6 +484,8 @@ on_entity_added(
 	(void)entities;
 	g_signal_connect_object(entity, "died", G_CALLBACK(on_entity_died), user_data,
 	                        (GConnectFlags)0);
+	/* M5: the entity's magic reaches the session (registry, random, hooks) */
+	lf_effect_manager_set_session(lf_entity_get_effects(entity), LF_SESSION(user_data));
 }
 
 /* LfEntityManager::sound: enemy barks and attack sounds, positional */
@@ -489,7 +510,8 @@ on_entity_sound(
 /*
  * on_entity_spawned:
  * A newly placed enemy (not one coming back from a previous visit or a
- * save, whose inventory is part of its record) gets DFU's starting
+ * save, whose inventory and spells are part of its record) learns its
+ * spells (M5, lf_enemy_spells_assign()) and gets DFU's starting
  * equipment: orcs, centaurs and class enemies are armed and armored
  * (lf_loot_generator_assign_enemy_equipment()).  Worn armor lowers the
  * enemy's armor values where it is better than the career's.
@@ -507,11 +529,22 @@ on_entity_spawned(
 	guint i;
 
 	self = LF_SESSION(user_data);
-	if (self->loot_gen == NULL || lf_hook_event_get_boolean(event, "restored", FALSE))
+	if (lf_hook_event_get_boolean(event, "restored", FALSE))
 		return FALSE;
 	if (!LF_IS_ENEMY(lf_hook_event_get_subject(event)))
 		return FALSE;
 	enemy = LF_ENEMY(lf_hook_event_get_subject(event));
+
+	/* M5: spellcasting enemies learn their spells (U5.3) */
+	if (self->magic != NULL && !lf_entity_is_dead(LF_ENTITY(enemy))) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_enemy_spells_assign(enemy, self->magic, &error) &&
+		    !g_error_matches(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED))
+			g_warning("session: enemy spells: %s", error->message);
+	}
+	if (self->loot_gen == NULL)
+		return FALSE;
 	if (lf_entity_is_dead(LF_ENTITY(enemy)) ||
 	    lf_item_collection_get_count(lf_entity_get_items(LF_ENTITY(enemy))) > 0)
 		return FALSE;
@@ -590,6 +623,39 @@ create_m4(LfSession *self)
 		                              g_object_ref(self->progression), g_object_unref);
 }
 
+/* M5: a new game or a load restarts the magic round clock */
+static gboolean
+on_magic_clock_reset(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfSession *self;
+
+	(void)event;
+	self = LF_SESSION(user_data);
+	if (self->magic != NULL)
+		lf_magic_reset_round_clock(self->magic, self->clock);
+	return FALSE;
+}
+
+/*
+ * create_m5:
+ * M5 subsystems (wired by the M5 contract, U5.0): the magic system
+ * (registry, SPELLS.STD, MAGIC.DEF, round clock) and the spell caster
+ * (U5.3).  Created before the default player so lf_session_set_player()
+ * hands the player's effect manager the session.
+ */
+static void
+create_m5(LfSession *self)
+{
+	self->magic = lf_magic_new(self->config, self->hooks, self->vfs);
+	self->spell_cast = lf_spell_cast_new(self);
+	self->magic_hooks[0] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_NEW_GAME, "session",
+	                                                on_magic_clock_reset, self, NULL, -100);
+	self->magic_hooks[1] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_LOAD, "session",
+	                                                on_magic_clock_reset, self, NULL, -100);
+}
+
 /*
  * create_gameplay:
  * The M3 subsystems, in dependency order: random source, default
@@ -617,10 +683,15 @@ create_gameplay(LfSession *self)
 		                                              NULL, -100);
 
 	create_m4(self);
+	create_m5(self);
 
 	/* a default character until a new game or a load replaces it */
 	player = lf_player_new(NULL, NULL);
 	lf_session_set_player(self, player);
+	/* M5: enchanted items follow the player's equipment (U5.5); hits
+	 * infect, poisons and curses react to the game (U5.2c) */
+	lf_enchant_attach(self);
+	lf_effects_attach(self);
 	g_signal_connect_object(self->config, "notify::debug-god-mode",
 	                        G_CALLBACK(on_god_mode_changed), self, (GConnectFlags)0);
 }
@@ -760,6 +831,8 @@ run_tick(
 			lf_entity_manager_translate(self->entities, offset);
 		if (self->loot != NULL)
 			lf_loot_system_translate(self->loot, offset);
+		if (self->spell_cast != NULL)
+			lf_spell_cast_translate(self->spell_cast, offset);
 	}
 
 	/* --- doors, platforms and their collision --- */
@@ -775,6 +848,12 @@ run_tick(
 		lf_melee_update(self->melee, (gfloat)delta);
 	if (self->entities != NULL)
 		lf_entity_manager_update(self->entities, (gfloat)delta);
+
+	/* --- M5: casts and missiles, then magic rounds and effects --- */
+	if (self->spell_cast != NULL)
+		lf_spell_cast_update(self->spell_cast, delta);
+	if (self->magic != NULL)
+		lf_magic_update(self->magic, self, delta);
 
 	/* --- M4: resting or progression, then music, ambience, lighting --- */
 	if (lf_rest_is_resting(self->rest))
@@ -1362,6 +1441,7 @@ lf_session_set_player(
 		lf_loot_system_set_player(self->loot, player);
 	if (self->progression != NULL)
 		lf_progression_set_player(self->progression, player);
+	lf_effect_manager_set_session(lf_entity_get_effects(LF_ENTITY(player)), self);
 
 	career = lf_entity_get_career(LF_ENTITY(player));
 	if (lf_entity_get_name(LF_ENTITY(player))[0] != '\0' && career != NULL && career->name != NULL)
@@ -1483,4 +1563,22 @@ lf_session_get_lighting(LfSession *self)
 	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
 
 	return self->lighting;
+}
+
+/* --- M5 --- */
+
+LfMagic *
+lf_session_get_magic(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->magic;
+}
+
+LfSpellCast *
+lf_session_get_spell_cast(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), NULL);
+
+	return self->spell_cast;
 }

@@ -84,6 +84,17 @@ G_BEGIN_DECLS
  *   playlist, or stopped the music
  * @LF_HOOK_VIDEO_STARTED: a cinematic (VID or FLC) started playing
  * @LF_HOOK_VIDEO_FINISHED: a cinematic ended or was skipped
+ * @LF_HOOK_SPELL_CAST: an entity is about to cast a spell (decision; a
+ *   deny vote cancels the cast before any magicka is spent)
+ * @LF_HOOK_SPELL_HIT: a cast spell reached a target (touch, a missile
+ *   or an area) and its bundle is about to be assigned to it
+ * @LF_HOOK_EFFECT_STARTED: a magic effect started on an entity (it
+ *   passed resistances, chance and saving throws)
+ * @LF_HOOK_EFFECT_ENDED: a magic effect ended (expired, cured, dispelled
+ *   or its bundle was removed)
+ * @LF_HOOK_EFFECT_ROUND: a script-registered effect runs a magic round
+ *   (only effects registered through lf.magic.register_effect())
+ * @LF_HOOK_MAGIC_ROUND: a magic round passed (once per game minute)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -164,6 +175,14 @@ typedef enum {
 	LF_HOOK_MUSIC_CHANGED,
 	LF_HOOK_VIDEO_STARTED,
 	LF_HOOK_VIDEO_FINISHED,
+
+	/* M5 (magic); reductions in lf_hook_point_get_reduction() */
+	LF_HOOK_SPELL_CAST,
+	LF_HOOK_SPELL_HIT,
+	LF_HOOK_EFFECT_STARTED,
+	LF_HOOK_EFFECT_ENDED,
+	LF_HOOK_EFFECT_ROUND,
+	LF_HOOK_MAGIC_ROUND,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1461,6 +1480,12 @@ GType lf_save_kind_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_REST: the rest / loiter window (M4)
  * @LF_UI_WINDOW_KIND_OPTIONS: the options window (M4; also opened
  *   from the title menu)
+ * @LF_UI_WINDOW_KIND_SPELLBOOK: the spellbook: pick a spell to cast,
+ *   delete spells (M5)
+ * @LF_UI_WINDOW_KIND_SPELLMAKER: the mages guild spellmaker (M5)
+ * @LF_UI_WINDOW_KIND_POTION_MAKER: the potion maker (M5)
+ * @LF_UI_WINDOW_KIND_ITEM_MAKER: the item maker, enchanting items (M5)
+ * @LF_UI_WINDOW_KIND_USE_MAGIC_ITEM: the list of usable magic items (M5)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1473,7 +1498,12 @@ typedef enum {
 	LF_UI_WINDOW_KIND_DEATH,
 	LF_UI_WINDOW_KIND_CHARACTER_SHEET,
 	LF_UI_WINDOW_KIND_REST,
-	LF_UI_WINDOW_KIND_OPTIONS
+	LF_UI_WINDOW_KIND_OPTIONS,
+	LF_UI_WINDOW_KIND_SPELLBOOK,
+	LF_UI_WINDOW_KIND_SPELLMAKER,
+	LF_UI_WINDOW_KIND_POTION_MAKER,
+	LF_UI_WINDOW_KIND_ITEM_MAKER,
+	LF_UI_WINDOW_KIND_USE_MAGIC_ITEM
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;
@@ -1902,6 +1932,522 @@ typedef enum {
 GType lf_scene_light_kind_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_SCENE_LIGHT_KIND (lf_scene_light_kind_get_type())
 
+/* ------------------------------------------------------------------ */
+/* M5 (magic): effects, bundles, spells, enchantments                  */
+
+/**
+ * LfEffectTarget:
+ * @LF_EFFECT_TARGET_NONE: no target
+ * @LF_EFFECT_TARGET_CASTER: the caster only
+ * @LF_EFFECT_TARGET_TOUCH: an entity in touch range in front of the caster
+ * @LF_EFFECT_TARGET_SINGLE_AT_RANGE: a missile that hits one entity
+ * @LF_EFFECT_TARGET_AREA_AROUND_CASTER: every entity in a radius around
+ *   the caster
+ * @LF_EFFECT_TARGET_AREA_AT_RANGE: a missile that explodes over a radius
+ *
+ * How a bundle reaches its targets (Daggerfall Unity's `TargetTypes`).
+ * The values are bits: an effect's allowed targets are a mask of them
+ * (#LfEffectProperties.allowed_targets, %LF_EFFECT_TARGETS_OTHER, ...);
+ * a bundle has exactly one.  Classic spell records number them 0 .. 4
+ * (lf_effect_target_from_classic()).
+ */
+typedef enum {
+	LF_EFFECT_TARGET_NONE = 0,
+	LF_EFFECT_TARGET_CASTER = 1,
+	LF_EFFECT_TARGET_TOUCH = 2,
+	LF_EFFECT_TARGET_SINGLE_AT_RANGE = 4,
+	LF_EFFECT_TARGET_AREA_AROUND_CASTER = 8,
+	LF_EFFECT_TARGET_AREA_AT_RANGE = 16
+} LfEffectTarget;
+
+GType lf_effect_target_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_EFFECT_TARGET (lf_effect_target_get_type())
+
+/**
+ * LF_EFFECT_TARGETS_OTHER:
+ *
+ * Mask of the targets that reach other entities (DFU `TargetFlags_Other`).
+ */
+#define LF_EFFECT_TARGETS_OTHER (LF_EFFECT_TARGET_TOUCH | LF_EFFECT_TARGET_SINGLE_AT_RANGE | \
+                                 LF_EFFECT_TARGET_AREA_AROUND_CASTER | LF_EFFECT_TARGET_AREA_AT_RANGE)
+
+/**
+ * LF_EFFECT_TARGETS_ALL:
+ *
+ * Mask of every target (DFU `TargetFlags_All`).
+ */
+#define LF_EFFECT_TARGETS_ALL (LF_EFFECT_TARGET_CASTER | LF_EFFECT_TARGETS_OTHER)
+
+/**
+ * LfEffectElement:
+ * @LF_EFFECT_ELEMENT_NONE: no element
+ * @LF_EFFECT_ELEMENT_FIRE: fire
+ * @LF_EFFECT_ELEMENT_COLD: cold (frost)
+ * @LF_EFFECT_ELEMENT_POISON: poison
+ * @LF_EFFECT_ELEMENT_SHOCK: shock
+ * @LF_EFFECT_ELEMENT_MAGIC: magic (no element)
+ *
+ * How a bundle manifests: cast animation, missile, resistance (DFU
+ * `ElementTypes`).  Values are bits; an effect allows a mask of them.
+ * Classic spell records number them 0 .. 4
+ * (lf_effect_element_from_classic()).
+ */
+typedef enum {
+	LF_EFFECT_ELEMENT_NONE = 0,
+	LF_EFFECT_ELEMENT_FIRE = 1,
+	LF_EFFECT_ELEMENT_COLD = 2,
+	LF_EFFECT_ELEMENT_POISON = 4,
+	LF_EFFECT_ELEMENT_SHOCK = 8,
+	LF_EFFECT_ELEMENT_MAGIC = 16
+} LfEffectElement;
+
+GType lf_effect_element_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_EFFECT_ELEMENT (lf_effect_element_get_type())
+
+/**
+ * LF_EFFECT_ELEMENTS_ALL:
+ *
+ * Mask of every element (DFU `ElementFlags_All`).
+ */
+#define LF_EFFECT_ELEMENTS_ALL (LF_EFFECT_ELEMENT_FIRE | LF_EFFECT_ELEMENT_COLD | \
+                                LF_EFFECT_ELEMENT_POISON | LF_EFFECT_ELEMENT_SHOCK | \
+                                LF_EFFECT_ELEMENT_MAGIC)
+
+/**
+ * LfResistElement:
+ * @LF_RESIST_ELEMENT_FIRE: fire
+ * @LF_RESIST_ELEMENT_FROST: frost
+ * @LF_RESIST_ELEMENT_DISEASE_OR_POISON: disease or poison
+ * @LF_RESIST_ELEMENT_SHOCK: shock
+ * @LF_RESIST_ELEMENT_MAGIC: magic
+ *
+ * The elements an entity resists with live resistance values and the
+ * chances of Elemental Resistance effects (DFU `DFCareer.Elements`,
+ * `DaggerfallResistances`).  Values index lf_effect_get_resistance_mods()
+ * and lf_effect_manager_get_resistance_mod().
+ */
+typedef enum {
+	LF_RESIST_ELEMENT_FIRE,
+	LF_RESIST_ELEMENT_FROST,
+	LF_RESIST_ELEMENT_DISEASE_OR_POISON,
+	LF_RESIST_ELEMENT_SHOCK,
+	LF_RESIST_ELEMENT_MAGIC
+} LfResistElement;
+
+GType lf_resist_element_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_RESIST_ELEMENT (lf_resist_element_get_type())
+
+/**
+ * LfMagicStation:
+ * @LF_MAGIC_STATION_NONE: no crafting station
+ * @LF_MAGIC_STATION_SPELLMAKER: the spellmaker offers the effect
+ * @LF_MAGIC_STATION_POTION_MAKER: the potion maker brews it
+ * @LF_MAGIC_STATION_ITEM_MAKER: the item maker enchants with it
+ *
+ * Magic crafting stations (DFU `MagicCraftingStations`); bits, an effect
+ * allows a mask of them.
+ */
+typedef enum {
+	LF_MAGIC_STATION_NONE = 0,
+	LF_MAGIC_STATION_SPELLMAKER = 1,
+	LF_MAGIC_STATION_POTION_MAKER = 2,
+	LF_MAGIC_STATION_ITEM_MAKER = 4
+} LfMagicStation;
+
+GType lf_magic_station_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_MAGIC_STATION (lf_magic_station_get_type())
+
+/**
+ * LfItemMakerFlags:
+ * @LF_ITEM_MAKER_FLAGS_NONE: nothing special
+ * @LF_ITEM_MAKER_FLAGS_ALLOW_MULTIPLE_PRIMARY: several primary instances
+ * @LF_ITEM_MAKER_FLAGS_ALLOW_MULTIPLE_SECONDARY: several secondary instances
+ * @LF_ITEM_MAKER_FLAGS_ALPHA_SORT_SECONDARY: sort the secondary list
+ * @LF_ITEM_MAKER_FLAGS_WEAPON_ONLY: only weapons take it
+ *
+ * Item maker features of an enchantment effect (DFU `ItemMakerFlags`); bits.
+ */
+typedef enum {
+	LF_ITEM_MAKER_FLAGS_NONE = 0,
+	LF_ITEM_MAKER_FLAGS_ALLOW_MULTIPLE_PRIMARY = 1,
+	LF_ITEM_MAKER_FLAGS_ALLOW_MULTIPLE_SECONDARY = 2,
+	LF_ITEM_MAKER_FLAGS_ALPHA_SORT_SECONDARY = 4,
+	LF_ITEM_MAKER_FLAGS_WEAPON_ONLY = 8
+} LfItemMakerFlags;
+
+GType lf_item_maker_flags_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ITEM_MAKER_FLAGS (lf_item_maker_flags_get_type())
+
+/**
+ * LfPayloadFlags:
+ * @LF_PAYLOAD_FLAGS_NONE: never
+ * @LF_PAYLOAD_FLAGS_ENCHANTED: once, when the item maker enchants the item
+ * @LF_PAYLOAD_FLAGS_USED: the item is used (inventory or the use magic
+ *   item window)
+ * @LF_PAYLOAD_FLAGS_EQUIPPED: every time the item is equipped
+ * @LF_PAYLOAD_FLAGS_UNEQUIPPED: every time the item is unequipped
+ * @LF_PAYLOAD_FLAGS_HELD: while the item is equipped (a held bundle)
+ * @LF_PAYLOAD_FLAGS_STRIKES: a weapon hits an entity
+ * @LF_PAYLOAD_FLAGS_BREAKS: the item breaks
+ * @LF_PAYLOAD_FLAGS_MAGIC_ROUND: once per magic round while held
+ * @LF_PAYLOAD_FLAGS_REROLL_EFFECT: the held effects are recast
+ *
+ * When an enchantment delivers its payload (DFU `EnchantmentPayloadFlags`);
+ * bits.
+ */
+typedef enum {
+	LF_PAYLOAD_FLAGS_NONE = 0,
+	LF_PAYLOAD_FLAGS_ENCHANTED = 1,
+	LF_PAYLOAD_FLAGS_USED = 2,
+	LF_PAYLOAD_FLAGS_EQUIPPED = 4,
+	LF_PAYLOAD_FLAGS_UNEQUIPPED = 8,
+	LF_PAYLOAD_FLAGS_HELD = 16,
+	LF_PAYLOAD_FLAGS_STRIKES = 32,
+	LF_PAYLOAD_FLAGS_BREAKS = 64,
+	LF_PAYLOAD_FLAGS_MAGIC_ROUND = 128,
+	LF_PAYLOAD_FLAGS_REROLL_EFFECT = 256
+} LfPayloadFlags;
+
+GType lf_payload_flags_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_PAYLOAD_FLAGS (lf_payload_flags_get_type())
+
+/**
+ * LfBundleType:
+ * @LF_BUNDLE_TYPE_NONE: no particular kind (curses: vampirism, lycanthropy)
+ * @LF_BUNDLE_TYPE_SPELL: a spell (cast, from a spellbook or an item)
+ * @LF_BUNDLE_TYPE_DISEASE: a disease
+ * @LF_BUNDLE_TYPE_POISON: a poison
+ * @LF_BUNDLE_TYPE_HELD_MAGIC_ITEM: the constant effects of an equipped item
+ * @LF_BUNDLE_TYPE_POTION: a drunk potion
+ *
+ * What a bundle is, which decides its lifetime and how it is resisted
+ * (DFU `BundleTypes`).
+ */
+typedef enum {
+	LF_BUNDLE_TYPE_NONE,
+	LF_BUNDLE_TYPE_SPELL,
+	LF_BUNDLE_TYPE_DISEASE,
+	LF_BUNDLE_TYPE_POISON,
+	LF_BUNDLE_TYPE_HELD_MAGIC_ITEM,
+	LF_BUNDLE_TYPE_POTION
+} LfBundleType;
+
+GType lf_bundle_type_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_BUNDLE_TYPE (lf_bundle_type_get_type())
+
+/**
+ * LfChanceFunction:
+ * @LF_CHANCE_FUNCTION_ON_CAST: the manager rolls the chance when the
+ *   bundle arrives and rejects the effect on failure
+ * @LF_CHANCE_FUNCTION_CUSTOM: the effect always lands and uses its
+ *   lf_effect_get_chance_success() itself
+ *
+ * Where an effect's chance is rolled (DFU `ChanceFunction`).
+ */
+typedef enum {
+	LF_CHANCE_FUNCTION_ON_CAST,
+	LF_CHANCE_FUNCTION_CUSTOM
+} LfChanceFunction;
+
+GType lf_chance_function_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_CHANCE_FUNCTION (lf_chance_function_get_type())
+
+/**
+ * LfAssignFlags:
+ * @LF_ASSIGN_FLAGS_NONE: the usual checks
+ * @LF_ASSIGN_FLAGS_SHOW_NON_PLAYER_FAILURES: report resisted effects on
+ *   other entities too
+ * @LF_ASSIGN_FLAGS_BYPASS_SAVING_THROWS: no reflection, resistance or
+ *   saving throw
+ * @LF_ASSIGN_FLAGS_SPECIAL_INFECTION: vampirism / lycanthropy infections
+ *   ignore disease immunity
+ * @LF_ASSIGN_FLAGS_BYPASS_CHANCE: on-cast chance always succeeds
+ *
+ * Options of lf_effect_manager_assign_bundle() (DFU `AssignBundleFlags`);
+ * bits.
+ */
+typedef enum {
+	LF_ASSIGN_FLAGS_NONE = 0,
+	LF_ASSIGN_FLAGS_SHOW_NON_PLAYER_FAILURES = 1,
+	LF_ASSIGN_FLAGS_BYPASS_SAVING_THROWS = 2,
+	LF_ASSIGN_FLAGS_SPECIAL_INFECTION = 4,
+	LF_ASSIGN_FLAGS_BYPASS_CHANCE = 8
+} LfAssignFlags;
+
+GType lf_assign_flags_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ASSIGN_FLAGS (lf_assign_flags_get_type())
+
+/**
+ * LfEntityEffectFlags:
+ * @LF_ENTITY_EFFECT_FLAGS_NONE: nothing
+ * @LF_ENTITY_EFFECT_FLAGS_PARALYZED: cannot move or act
+ * @LF_ENTITY_EFFECT_FLAGS_IMMUNE_PARALYSIS: paralysis does not land
+ * @LF_ENTITY_EFFECT_FLAGS_IMMUNE_DISEASE: diseases do not land
+ * @LF_ENTITY_EFFECT_FLAGS_SILENCED: cannot cast spells
+ * @LF_ENTITY_EFFECT_FLAGS_WATER_WALKING: walks on water
+ * @LF_ENTITY_EFFECT_FLAGS_WATER_BREATHING: breathes under water
+ * @LF_ENTITY_EFFECT_FLAGS_ENHANCED_CLIMBING: climbs better
+ * @LF_ENTITY_EFFECT_FLAGS_ENHANCED_JUMPING: jumps higher
+ * @LF_ENTITY_EFFECT_FLAGS_SLOW_FALLING: falls slowly, no fall damage
+ * @LF_ENTITY_EFFECT_FLAGS_ABSORBING_SPELLS: absorbs incoming destruction
+ *   spells (special advantages, items)
+ * @LF_ENTITY_EFFECT_FLAGS_LEVITATING: levitates
+ * @LF_ENTITY_EFFECT_FLAGS_IMPROVED_ACUTE_HEARING: improved acute hearing
+ * @LF_ENTITY_EFFECT_FLAGS_IMPROVED_ATHLETICISM: improved athleticism
+ * @LF_ENTITY_EFFECT_FLAGS_IMPROVED_ADRENALINE_RUSH: improved adrenaline rush
+ *
+ * Constant state the live effects of an entity set every tick (DFU
+ * `DaggerfallEntity` IsParalyzed, IsSilenced, ...; cleared by
+ * `ClearConstantEffects`); bits of lf_effect_manager_get_flags().
+ */
+typedef enum {
+	LF_ENTITY_EFFECT_FLAGS_NONE = 0,
+	LF_ENTITY_EFFECT_FLAGS_PARALYZED = 1 << 0,
+	LF_ENTITY_EFFECT_FLAGS_IMMUNE_PARALYSIS = 1 << 1,
+	LF_ENTITY_EFFECT_FLAGS_IMMUNE_DISEASE = 1 << 2,
+	LF_ENTITY_EFFECT_FLAGS_SILENCED = 1 << 3,
+	LF_ENTITY_EFFECT_FLAGS_WATER_WALKING = 1 << 4,
+	LF_ENTITY_EFFECT_FLAGS_WATER_BREATHING = 1 << 5,
+	LF_ENTITY_EFFECT_FLAGS_ENHANCED_CLIMBING = 1 << 6,
+	LF_ENTITY_EFFECT_FLAGS_ENHANCED_JUMPING = 1 << 7,
+	LF_ENTITY_EFFECT_FLAGS_SLOW_FALLING = 1 << 8,
+	LF_ENTITY_EFFECT_FLAGS_ABSORBING_SPELLS = 1 << 9,
+	LF_ENTITY_EFFECT_FLAGS_LEVITATING = 1 << 10,
+	LF_ENTITY_EFFECT_FLAGS_IMPROVED_ACUTE_HEARING = 1 << 11,
+	LF_ENTITY_EFFECT_FLAGS_IMPROVED_ATHLETICISM = 1 << 12,
+	LF_ENTITY_EFFECT_FLAGS_IMPROVED_ADRENALINE_RUSH = 1 << 13
+} LfEntityEffectFlags;
+
+GType lf_entity_effect_flags_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ENTITY_EFFECT_FLAGS (lf_entity_effect_flags_get_type())
+
+/**
+ * LfConcealment:
+ * @LF_CONCEALMENT_NONE: visible
+ * @LF_CONCEALMENT_INVISIBLE_NORMAL: Invisibility (broken by attacking)
+ * @LF_CONCEALMENT_INVISIBLE_TRUE: True Invisibility
+ * @LF_CONCEALMENT_BLENDING_NORMAL: Chameleon (broken by attacking)
+ * @LF_CONCEALMENT_BLENDING_TRUE: True Chameleon
+ * @LF_CONCEALMENT_SHADE_NORMAL: Shadow form (broken by attacking)
+ * @LF_CONCEALMENT_SHADE_TRUE: True Shadow form
+ *
+ * Magical concealment (DFU `MagicalConcealmentFlags`); bits of
+ * lf_effect_manager_get_concealment().
+ */
+typedef enum {
+	LF_CONCEALMENT_NONE = 0,
+	LF_CONCEALMENT_INVISIBLE_NORMAL = 1,
+	LF_CONCEALMENT_INVISIBLE_TRUE = 2,
+	LF_CONCEALMENT_BLENDING_NORMAL = 4,
+	LF_CONCEALMENT_BLENDING_TRUE = 8,
+	LF_CONCEALMENT_SHADE_NORMAL = 16,
+	LF_CONCEALMENT_SHADE_TRUE = 32
+} LfConcealment;
+
+GType lf_concealment_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_CONCEALMENT (lf_concealment_get_type())
+
+/**
+ * LfEffectModifier:
+ * @LF_EFFECT_MODIFIER_MAX_MAGICKA: added to the maximum magicka
+ * @LF_EFFECT_MODIFIER_MAX_HEALTH_LIMITER: caps the maximum health (0 none)
+ * @LF_EFFECT_MODIFIER_WEIGHT_ALLOWANCE: percent added to the carrying
+ *   capacity
+ * @LF_EFFECT_MODIFIER_INCREASED_ARMOR: armor value bonus
+ * @LF_EFFECT_MODIFIER_DECREASED_ARMOR: armor value malus
+ * @LF_EFFECT_MODIFIER_CHANCE_TO_HIT: to-hit bonus
+ *
+ * Integer modifiers constant effects accumulate every tick (DFU
+ * `DaggerfallEntity` MaxMagickaModifier, MaxHealthLimiter,
+ * IncreasedWeightAllowanceMultiplier, Increased/DecreasedArmorValueModifier,
+ * ChanceToHitModifier).
+ */
+typedef enum {
+	LF_EFFECT_MODIFIER_MAX_MAGICKA,
+	LF_EFFECT_MODIFIER_MAX_HEALTH_LIMITER,
+	LF_EFFECT_MODIFIER_WEIGHT_ALLOWANCE,
+	LF_EFFECT_MODIFIER_INCREASED_ARMOR,
+	LF_EFFECT_MODIFIER_DECREASED_ARMOR,
+	LF_EFFECT_MODIFIER_CHANCE_TO_HIT
+} LfEffectModifier;
+
+GType lf_effect_modifier_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_EFFECT_MODIFIER (lf_effect_modifier_get_type())
+
+/**
+ * LfDisease:
+ * @LF_DISEASE_NONE: no disease
+ * @LF_DISEASE_WITCHES_POX: Witches' Pox
+ * @LF_DISEASE_PLAGUE: Plague
+ * @LF_DISEASE_YELLOW_FEVER: Yellow Fever
+ * @LF_DISEASE_STOMACH_ROT: Stomach Rot
+ * @LF_DISEASE_CONSUMPTION: Consumption
+ * @LF_DISEASE_BRAIN_FEVER: Brain Fever
+ * @LF_DISEASE_SWAMP_ROT: Swamp Rot
+ * @LF_DISEASE_CALIRONS_CURSE: Caliron's Curse
+ * @LF_DISEASE_CHOLERA: Cholera
+ * @LF_DISEASE_LEPROSY: Leprosy
+ * @LF_DISEASE_WOUND_ROT: Wound Rot
+ * @LF_DISEASE_RED_DEATH: Red Death
+ * @LF_DISEASE_BLOOD_ROT: Blood Rot
+ * @LF_DISEASE_TYPHOID_FEVER: Typhoid Fever
+ * @LF_DISEASE_DEMENTIA: Dementia
+ * @LF_DISEASE_CHRONDIASIS: Chrondiasis
+ * @LF_DISEASE_WIZARD_FEVER: Wizard Fever
+ *
+ * The classic diseases (DFU `Diseases`, the numbers enemies' disease
+ * lists use).  The effect key of each is "Disease-<DFU name>"
+ * (lf_disease_get_effect_key()).
+ */
+typedef enum {
+	LF_DISEASE_NONE = -1,
+	LF_DISEASE_WITCHES_POX = 0,
+	LF_DISEASE_PLAGUE = 1,
+	LF_DISEASE_YELLOW_FEVER = 2,
+	LF_DISEASE_STOMACH_ROT = 3,
+	LF_DISEASE_CONSUMPTION = 4,
+	LF_DISEASE_BRAIN_FEVER = 5,
+	LF_DISEASE_SWAMP_ROT = 6,
+	LF_DISEASE_CALIRONS_CURSE = 7,
+	LF_DISEASE_CHOLERA = 8,
+	LF_DISEASE_LEPROSY = 9,
+	LF_DISEASE_WOUND_ROT = 10,
+	LF_DISEASE_RED_DEATH = 11,
+	LF_DISEASE_BLOOD_ROT = 12,
+	LF_DISEASE_TYPHOID_FEVER = 13,
+	LF_DISEASE_DEMENTIA = 14,
+	LF_DISEASE_CHRONDIASIS = 15,
+	LF_DISEASE_WIZARD_FEVER = 16
+} LfDisease;
+
+GType lf_disease_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_DISEASE (lf_disease_get_type())
+
+/**
+ * LfPoison:
+ * @LF_POISON_NONE: no poison
+ * @LF_POISON_NUX_VOMICA: Nux Vomica
+ * @LF_POISON_ARSENIC: Arsenic
+ * @LF_POISON_MOONSEED: Moonseed
+ * @LF_POISON_DROTHWEED: Drothweed
+ * @LF_POISON_SOMNALIUS: Somnalius
+ * @LF_POISON_PYRRHIC_ACID: Pyrrhic Acid
+ * @LF_POISON_MAGEBANE: Magebane
+ * @LF_POISON_THYRWORT: Thyrwort
+ * @LF_POISON_INDULCET: Indulcet
+ * @LF_POISON_SURSUM: Sursum
+ * @LF_POISON_QUAESTO_VIL: Quaesto Vil
+ * @LF_POISON_AEGROTAT: Aegrotat
+ *
+ * The classic poisons (DFU `Poisons`; the numbers are the poison item
+ * template indices 128 .. 139).  The effect key of each is
+ * "Poison-<DFU name>" (lf_poison_get_effect_key()).
+ */
+typedef enum {
+	LF_POISON_NONE = -1,
+	LF_POISON_NUX_VOMICA = 128,
+	LF_POISON_ARSENIC = 129,
+	LF_POISON_MOONSEED = 130,
+	LF_POISON_DROTHWEED = 131,
+	LF_POISON_SOMNALIUS = 132,
+	LF_POISON_PYRRHIC_ACID = 133,
+	LF_POISON_MAGEBANE = 134,
+	LF_POISON_THYRWORT = 135,
+	LF_POISON_INDULCET = 136,
+	LF_POISON_SURSUM = 137,
+	LF_POISON_QUAESTO_VIL = 138,
+	LF_POISON_AEGROTAT = 139
+} LfPoison;
+
+GType lf_poison_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_POISON (lf_poison_get_type())
+
+/**
+ * LfLycanthropy:
+ * @LF_LYCANTHROPY_NONE: not a lycanthrope
+ * @LF_LYCANTHROPY_WEREWOLF: werewolf
+ * @LF_LYCANTHROPY_WEREBOAR: wereboar
+ *
+ * Lycanthropy kinds (DFU `LycanthropyTypes`).
+ */
+typedef enum {
+	LF_LYCANTHROPY_NONE,
+	LF_LYCANTHROPY_WEREWOLF,
+	LF_LYCANTHROPY_WEREBOAR
+} LfLycanthropy;
+
+GType lf_lycanthropy_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_LYCANTHROPY (lf_lycanthropy_get_type())
+
+/**
+ * LfEnchantmentType:
+ * @LF_ENCHANTMENT_TYPE_NONE: no enchantment
+ * @LF_ENCHANTMENT_TYPE_CAST_WHEN_USED: casts a spell when used
+ * @LF_ENCHANTMENT_TYPE_CAST_WHEN_HELD: casts a spell while equipped
+ * @LF_ENCHANTMENT_TYPE_CAST_WHEN_STRIKES: casts a spell on a hit
+ * @LF_ENCHANTMENT_TYPE_EXTRA_SPELL_PTS: extra spell points
+ * @LF_ENCHANTMENT_TYPE_POTENT_VS: more damage against a kind of enemy
+ * @LF_ENCHANTMENT_TYPE_REGENS_HEALTH: regenerates health
+ * @LF_ENCHANTMENT_TYPE_VAMPIRIC_EFFECT: vampiric effect
+ * @LF_ENCHANTMENT_TYPE_INCREASED_WEIGHT_ALLOWANCE: carries more
+ * @LF_ENCHANTMENT_TYPE_REPAIRS_OBJECTS: repairs items
+ * @LF_ENCHANTMENT_TYPE_ABSORBS_SPELLS: absorbs spells
+ * @LF_ENCHANTMENT_TYPE_ENHANCES_SKILL: raises a skill
+ * @LF_ENCHANTMENT_TYPE_FEATHER_WEIGHT: weighs nothing
+ * @LF_ENCHANTMENT_TYPE_STRENGTHENS_ARMOR: better armor
+ * @LF_ENCHANTMENT_TYPE_IMPROVES_TALENTS: improves talents
+ * @LF_ENCHANTMENT_TYPE_GOOD_REP_WITH: better reputation with a group
+ * @LF_ENCHANTMENT_TYPE_SOUL_BOUND: holds a trapped soul
+ * @LF_ENCHANTMENT_TYPE_ITEM_DETERIORATES: deteriorates
+ * @LF_ENCHANTMENT_TYPE_USER_TAKES_DAMAGE: hurts its user
+ * @LF_ENCHANTMENT_TYPE_VISION_PROBLEMS: vision problems
+ * @LF_ENCHANTMENT_TYPE_WALKING_PROBLEMS: walking problems
+ * @LF_ENCHANTMENT_TYPE_LOW_DAMAGE_VS: less damage against a kind of enemy
+ * @LF_ENCHANTMENT_TYPE_HEALTH_LEECH: drains health
+ * @LF_ENCHANTMENT_TYPE_BAD_REACTIONS_FROM: bad reactions from a group
+ * @LF_ENCHANTMENT_TYPE_EXTRA_WEIGHT: extra weight
+ * @LF_ENCHANTMENT_TYPE_WEAKENS_ARMOR: weaker armor
+ * @LF_ENCHANTMENT_TYPE_BAD_REP_WITH: worse reputation with a group
+ * @LF_ENCHANTMENT_TYPE_SPECIAL_ARTIFACT_EFFECT: an artifact's own power
+ *
+ * Classic enchantment types (DFU `EnchantmentTypes`): the type numbers
+ * of MAGIC.DEF templates and of the enchantments items carry
+ * (lf_item_get_enchantment()).
+ */
+typedef enum {
+	LF_ENCHANTMENT_TYPE_NONE = -1,
+	LF_ENCHANTMENT_TYPE_CAST_WHEN_USED = 0,
+	LF_ENCHANTMENT_TYPE_CAST_WHEN_HELD = 1,
+	LF_ENCHANTMENT_TYPE_CAST_WHEN_STRIKES = 2,
+	LF_ENCHANTMENT_TYPE_EXTRA_SPELL_PTS = 3,
+	LF_ENCHANTMENT_TYPE_POTENT_VS = 4,
+	LF_ENCHANTMENT_TYPE_REGENS_HEALTH = 5,
+	LF_ENCHANTMENT_TYPE_VAMPIRIC_EFFECT = 6,
+	LF_ENCHANTMENT_TYPE_INCREASED_WEIGHT_ALLOWANCE = 7,
+	LF_ENCHANTMENT_TYPE_REPAIRS_OBJECTS = 8,
+	LF_ENCHANTMENT_TYPE_ABSORBS_SPELLS = 9,
+	LF_ENCHANTMENT_TYPE_ENHANCES_SKILL = 10,
+	LF_ENCHANTMENT_TYPE_FEATHER_WEIGHT = 11,
+	LF_ENCHANTMENT_TYPE_STRENGTHENS_ARMOR = 12,
+	LF_ENCHANTMENT_TYPE_IMPROVES_TALENTS = 13,
+	LF_ENCHANTMENT_TYPE_GOOD_REP_WITH = 14,
+	LF_ENCHANTMENT_TYPE_SOUL_BOUND = 15,
+	LF_ENCHANTMENT_TYPE_ITEM_DETERIORATES = 16,
+	LF_ENCHANTMENT_TYPE_USER_TAKES_DAMAGE = 17,
+	LF_ENCHANTMENT_TYPE_VISION_PROBLEMS = 18,
+	LF_ENCHANTMENT_TYPE_WALKING_PROBLEMS = 19,
+	LF_ENCHANTMENT_TYPE_LOW_DAMAGE_VS = 20,
+	LF_ENCHANTMENT_TYPE_HEALTH_LEECH = 21,
+	LF_ENCHANTMENT_TYPE_BAD_REACTIONS_FROM = 22,
+	LF_ENCHANTMENT_TYPE_EXTRA_WEIGHT = 23,
+	LF_ENCHANTMENT_TYPE_WEAKENS_ARMOR = 24,
+	LF_ENCHANTMENT_TYPE_BAD_REP_WITH = 25,
+	LF_ENCHANTMENT_TYPE_SPECIAL_ARTIFACT_EFFECT = 26
+} LfEnchantmentType;
+
+GType lf_enchantment_type_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ENCHANTMENT_TYPE (lf_enchantment_type_get_type())
+
 /**
  * LF_BODY_PART_COUNT:
  *
@@ -1943,6 +2489,20 @@ GType lf_scene_light_kind_get_type(void) G_GNUC_CONST;
  * Number of equipment slots (%LF_EQUIP_SLOT_AMULET0 .. %LF_EQUIP_SLOT_FEET).
  */
 #define LF_EQUIP_SLOT_COUNT (27)
+
+/**
+ * LF_RESIST_ELEMENT_COUNT:
+ *
+ * Number of #LfResistElement values.
+ */
+#define LF_RESIST_ELEMENT_COUNT (5)
+
+/**
+ * LF_EFFECT_MODIFIER_COUNT:
+ *
+ * Number of #LfEffectModifier values.
+ */
+#define LF_EFFECT_MODIFIER_COUNT (6)
 
 /**
  * lf_enum_from_nick:

@@ -139,6 +139,21 @@ struct _LfUiWindows {
 	gpointer          options_state;
 	GDestroyNotify    options_state_free;
 
+	/* M5 windows (contract U5.0, all U5.4): spellbook, spellmaker,
+	 * potion maker, item maker, use magic item, active effect icons */
+	gpointer          spellbook_state;
+	GDestroyNotify    spellbook_state_free;
+	gpointer          spellmaker_state;
+	GDestroyNotify    spellmaker_state_free;
+	gpointer          potion_maker_state;
+	GDestroyNotify    potion_maker_state_free;
+	gpointer          item_maker_state;
+	GDestroyNotify    item_maker_state_free;
+	gpointer          use_item_state;
+	GDestroyNotify    use_item_state_free;
+	gpointer          effects_state;
+	GDestroyNotify    effects_state_free;
+
 	/* connections, undone when the manager goes */
 	gulong            container_id;
 	gulong            died_id;

@@ -1,0 +1,281 @@
+/*
+ * lf-spell-cast.h - casting: animation, release, missiles, areas
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M5 contract (U5.0); implemented by U5.3 (m5-casting), following
+ * Daggerfall Unity's FPSSpellCasting.cs, EntityEffectManager's release
+ * handling (PlayerSpellCasting_OnReleaseFrame, EnemyCastReadySpell) and
+ * DaggerfallMissile.cs (MIT License, Copyright (C) 2009-2023 Daggerfall
+ * Workshop).  See docs/design/m5-contract.org.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_SPELL_CAST_H
+#define LF_SPELL_CAST_H
+
+#include <glib-object.h>
+
+#include "lf-types.h"
+#include "lf-enums.h"
+#include "assets/lf-assets.h"
+#include "magic/lf-effect-bundle.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LF_SPELL_CAST_TOUCH_RANGE:
+ *
+ * Reach of touch spells in metres (DFU `DaggerfallMissile.TouchRange`).
+ */
+#define LF_SPELL_CAST_TOUCH_RANGE (3.0f)
+
+/**
+ * LF_SPELL_CAST_RELEASE_FRAME:
+ *
+ * Frame of the first-person cast animation that releases the spell (DFU
+ * `FPSSpellCasting.releaseFrame`).
+ */
+#define LF_SPELL_CAST_RELEASE_FRAME (5)
+
+/**
+ * LF_SPELL_CAST_FRAME_SECONDS:
+ *
+ * Seconds per frame of the cast animation (DFU `animSpeed`).
+ */
+#define LF_SPELL_CAST_FRAME_SECONDS (0.04)
+
+#define LF_TYPE_SPELL_CAST (lf_spell_cast_get_type())
+
+G_DECLARE_FINAL_TYPE(LfSpellCast, lf_spell_cast, LF, SPELL_CAST, GObject)
+
+/**
+ * LfSpellCast:
+ *
+ * Everything between "the cost is paid" and "the bundle lands", owned by
+ * the session (lf_session_get_spell_cast()):
+ *
+ * - the player's first-person cast animation (the element's CIF:
+ *   FIRE/COLD/POIS/SHOK/MAGIC hand art from the user's data, frame
+ *   %LF_SPELL_CAST_RELEASE_FRAME releases; caster-only spells release at
+ *   once when the bundle has no casting animation), the cast sound
+ *   (lf_magic_cast_sound()) and, with `enhancements.spell-lighting`, the
+ *   hand's light;
+ * - the release (DFU `PlayerSpellCasting_OnReleaseFrame` /
+ *   `EnemyCastReadySpell`): caster-only and touch through
+ *   lf_effect_manager_release_spell(), target at range and area at range
+ *   as an #LfMissile from the caster's eye along its aim, area around
+ *   caster to every entity within %LF_MISSILE_EXPLOSION_RADIUS but the
+ *   caster; then lf_effect_manager_spell_released();
+ * - the missiles in flight (lf_missile_step()), cleared on a space change
+ *   and moved by the floating origin;
+ * - presentation: missile billboards with particle trails through
+ *   libregnum's particle billboard renderer, the impact animation, and the
+ *   hand.
+ *
+ * The simulation part is GPU-free; *_draw* and release_gpu are
+ * presentation only.
+ */
+
+/**
+ * lf_spell_cast_new:
+ * @session: the session (weak)
+ *
+ * Returns: (transfer full): a caster with nothing in flight
+ */
+LfSpellCast *
+lf_spell_cast_new(LfSession *session);
+
+/**
+ * lf_spell_cast_begin:
+ * @self: an #LfSpellCast
+ * @caster: the casting entity (its manager's ready spell was paid)
+ * @bundle: the spell
+ * @error: return location for a #GError
+ *
+ * Starts the cast: the player plays the animation and releases at the
+ * release frame (lf_spell_cast_update()); other entities release at once.
+ * Called by lf_effect_manager_cast_ready_spell().
+ *
+ * Returns: %TRUE when the cast started; contract stub:
+ *   %LF_ERROR_NOT_IMPLEMENTED
+ */
+gboolean
+lf_spell_cast_begin(
+	LfSpellCast     *self,
+	LfEntity        *caster,
+	LfEffectBundle  *bundle,
+	GError         **error
+);
+
+/**
+ * lf_spell_cast_release:
+ * @self: an #LfSpellCast
+ * @caster: the caster
+ * @bundle: the spell
+ *
+ * Delivers @bundle by its target type (see #LfSpellCast) from the
+ * caster's position and aim, then lf_effect_manager_spell_released() of
+ * the caster.  Contract stub: lf_effect_manager_release_spell() (caster
+ * only and touch without a target).
+ */
+void
+lf_spell_cast_release(
+	LfSpellCast    *self,
+	LfEntity       *caster,
+	LfEffectBundle *bundle
+);
+
+/**
+ * lf_spell_cast_find_touch_target:
+ * @self: an #LfSpellCast
+ * @caster: the caster
+ *
+ * DFU `GetEntityTargetInTouchRange`: a sphere cast of radius 0.25 m over
+ * %LF_SPELL_CAST_TOUCH_RANGE along the caster's aim.
+ *
+ * Returns: (transfer none) (nullable): the entity in reach; contract
+ *   stub: %NULL
+ */
+LfEntity *
+lf_spell_cast_find_touch_target(
+	LfSpellCast *self,
+	LfEntity    *caster
+);
+
+/**
+ * lf_spell_cast_update:
+ * @self: an #LfSpellCast
+ * @delta: seconds of simulation
+ *
+ * Advances the cast animation (releasing at its frame) and steps every
+ * missile; finished missiles go.  Called by the session every tick after
+ * the entities.  Contract stub: steps and drops missiles only.
+ */
+void
+lf_spell_cast_update(
+	LfSpellCast *self,
+	gdouble      delta
+);
+
+/**
+ * lf_spell_cast_is_casting:
+ * @self: an #LfSpellCast
+ *
+ * Returns: %TRUE while the player's cast animation plays
+ */
+gboolean
+lf_spell_cast_is_casting(LfSpellCast *self);
+
+/**
+ * lf_spell_cast_get_frame:
+ * @self: an #LfSpellCast
+ *
+ * Returns: the current animation frame, -1 when not casting
+ */
+gint
+lf_spell_cast_get_frame(LfSpellCast *self);
+
+/**
+ * lf_spell_cast_get_missile_count:
+ * @self: an #LfSpellCast
+ *
+ * Returns: missiles in flight (or showing their impact)
+ */
+guint
+lf_spell_cast_get_missile_count(LfSpellCast *self);
+
+/**
+ * lf_spell_cast_get_missile:
+ * @self: an #LfSpellCast
+ * @index: a missile index
+ *
+ * Returns: (transfer none) (nullable): the missile
+ */
+LfMissile *
+lf_spell_cast_get_missile(
+	LfSpellCast *self,
+	guint        index
+);
+
+/**
+ * lf_spell_cast_add_missile:
+ * @self: an #LfSpellCast
+ * @missile: a missile (referenced)
+ */
+void
+lf_spell_cast_add_missile(
+	LfSpellCast *self,
+	LfMissile   *missile
+);
+
+/**
+ * lf_spell_cast_clear:
+ * @self: an #LfSpellCast
+ *
+ * Drops every missile and stops the animation (space changes, loads).
+ */
+void
+lf_spell_cast_clear(LfSpellCast *self);
+
+/**
+ * lf_spell_cast_translate:
+ * @self: an #LfSpellCast
+ * @offset: (array fixed-size=3): the floating-origin shift
+ */
+void
+lf_spell_cast_translate(
+	LfSpellCast  *self,
+	const gfloat *offset
+);
+
+/**
+ * lf_spell_cast_draw:
+ * @self: an #LfSpellCast
+ * @assets: the asset store
+ * @eye: (array fixed-size=3): the camera
+ *
+ * Presentation only: missiles, trails and impacts in the 3D pass.
+ * Contract stub: draws nothing.
+ */
+void
+lf_spell_cast_draw(
+	LfSpellCast  *self,
+	LfAssets     *assets,
+	const gfloat *eye
+);
+
+/**
+ * lf_spell_cast_draw_hand:
+ * @self: an #LfSpellCast
+ * @assets: the asset store
+ * @screen_width: the window width
+ * @screen_height: the window height
+ *
+ * Presentation only: the first-person cast animation over the world
+ * (the weapon view hides while it plays).  Contract stub: nothing.
+ */
+void
+lf_spell_cast_draw_hand(
+	LfSpellCast *self,
+	LfAssets    *assets,
+	gint         screen_width,
+	gint         screen_height
+);
+
+/**
+ * lf_spell_cast_release_gpu:
+ * @self: an #LfSpellCast
+ *
+ * Presentation only: drops textures and particle buffers.
+ */
+void
+lf_spell_cast_release_gpu(LfSpellCast *self);
+
+G_END_DECLS
+
+#endif /* LF_SPELL_CAST_H */

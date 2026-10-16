@@ -1,0 +1,278 @@
+#+title: M5 contract: magic
+#+description: Interfaces, semantics, ownership and unit plan of milestone 5 (the effect framework, the 153 effect classes, casting and missiles, the magic windows, potions, enchantments and magic items, enemy spellcasting)
+#+authors: Zach Podbielniak
+#+categories: librefall design m5
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:30:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M5 ends when the full Daggerfall magic system works: the standard spells of the user's SPELLS.STD and the classes' starting spells; casting from the spellbook with the first-person cast animations (the element CIF hands), spell point costs and skill tallies (DFU =FormulaHelper= costs, effect chances); every target type (caster, touch, target at range as a billboard missile with a particle trail, area at range, area around caster) and element (fire, cold, poison, shock, magic); all 153 classes of Daggerfall Unity's =Game/MagicAndEffects/Effects= ported (Destruction, Restoration, Alteration, Illusion, Mysticism, Thaumaturgy, the Enchanting payloads, Special including the vampirism and lycanthropy scaffolding, Diseases, Poisons) with durations, magnitudes, chances, resistances, reflection, absorption and spell absorption; active effects as HUD icons; the spellbook window; the spellmaker (usable now; the mages guild gates it in M6, until then =debug.spellmaker-anywhere=); potions (ingredients, recipes, the potion maker); magic items and artifacts from MAGIC.DEF; enchanted items in use (the use magic item window); the item maker; enemies that cast spells (DFU =EnemyAttack=); effects persisting in saves.
+
+This note is the contract unit U5.0.  Everything below is declared in public headers with full GIR documentation and compiles.  Unlike earlier contracts, U5.0 /implements/ the core framework every unit codes against (effects, incumbents, scripted effects, bundles, the effect manager, the registry, the formulas, spellbooks, the session's magic system, the reference effects =Damage-Health= and =Heal-Health=); behaviour that belongs to a later unit is a stub that fails with =LF_ERROR_NOT_IMPLEMENTED= (functions with a =GError=) or does nothing and returns the documented "empty" value.  Every stub carries the comment "M5 contract stub: U5.x implements it".  The header comments are normative; this note explains, cross-references and assigns.  The framework itself is documented in [[file:../magic/effects.org][magic/effects.org]] and [[file:../magic/formulas.org][magic/formulas.org]].
+
+* Architecture
+
+#+begin_example
+            presentation (LfGame, window)                                simulation (LfSession, headless)
+ ┌────────────────────────────────────────────────────────┐   ┌───────────────────────────────────────────────────────────┐
+ │ input: cast-spell / spellbook (B) / use-magic-item ──────┼──▶│ windows: SpellbookWindow → lf_effect_manager_set_ready_spell│
+ │        recast-spell (Q), abort-spell (X)                 │   │ LfEffectManager (per LfEntity; contract, real)             │
+ │        attack with a spell ready → cast_ready_spell      │   │   spell-cast (decision) → pay → tally → LfSpellCast (U5.3) │
+ │ world pass: lf_spell_cast_draw (missiles, trails; U5.3)  │◀──│ LfSpellCast: animation, release, LfMissile, areas (U5.3)   │
+ │ HUD pass:   lf_spell_cast_draw_hand (CIF hands; U5.3)    │   │   spell-hit → receive_spell → assign_bundle → effects      │
+ │ UI: magic windows, HudActiveEffects (U5.4)               │   │ LfMagic (session; contract, real): registry, SPELLS.STD,   │
+ │ libregnum particle billboard renderer (U5.3 upstream)    │   │   MAGIC.DEF, round clock → magic-round, starting spells    │
+ └────────────────────────────────────────────────────────┘   │ effects: src/magic/effects/ (U5.2a, U5.2b, U5.2c)          │
+                                                               │ items: enchantments, potions, magic items (U5.5)           │
+                                                               │ enemies: lf_enemy_spells_* from the AI (U5.3)              │
+                                                               │ saves: "effects" + "spellbook" in every entity's state     │
+                                                               └───────────────────────────────────────────────────────────┘
+#+end_example
+
+** Rules for every M5 type
+
+- Single-threaded, as M2 .. M4.
+- Ownership: constructors return =(transfer full)=, getters =(transfer none)=.  Every =LfEntity= owns its =LfEffectManager= and =LfSpellbook=; managers know their entity and session through weak pointers; live bundles own their effects; effects know their manager and caster through weak pointers and their bundle through a plain back pointer.  The session owns =LfMagic= and =LfSpellCast=; =LfMagic= owns the session's =LfEffectRegistry=.  Casters are never kept alive by magic.
+- Headless first: effects, rounds, casting rules, missiles' flight and impacts, potions, enchantments and enemy spell choice are GPU-free and run in the hermetic tests.  Presentation-only functions say so (=*_draw*=, =*_release_gpu=, the windows).
+- Determinism: every roll (chance, magnitude, saving throws, absorption, reflection, resistance, enemy spell choice, potion and magic item loot) draws from the session's =LfRandom= through =lf_effect_manager_get_random()=.  Nothing in the simulation reads wall-clock time.  Magic rounds follow the game clock (one per game minute).
+- Effects are reached by key (DFU's keys: ="Damage-Health"=, ="SpellAbsorption"=, ="Disease-Plague"=); effect GTypes stay private to their school file.  Keys the framework and several units share are =LF_EFFECT_KEY_*= in =lf-effects.h=.
+- Errors in =LF_ERROR=; refusals of the game state are =LF_ERROR_NOT_ALLOWED=, missing spells or targets =LF_ERROR_NOT_FOUND=.  No new error codes.
+- Optional data degrades: without SPELLS.STD one message and no standard spells (starting spells, guild spells and spell enchantments are empty), a broken file or a broken configured =magic.spells-path= a warning; without MAGIC.DEF one message and no magic items.
+- Game data is read from the user's ARENA2 at run time.  Numbers a unit needs (disease data, poison data, enemy spell lists, potion recipes, enchantment costs) go in =data/tables/*.yaml= with a provenance header (numbers and keys only, never game text); the effects' group and subgroup names are DFU's short English labels, their descriptions come from the user's TEXT.RSC.
+
+* Types and functions
+
+Headers are the reference; this section names semantics and who implements what.  "Real" marks what the contract implemented (tested in =tests/test-magic.c= and =tests/test-m5-contract.c=).
+
+** Enums (=src/lf-enums.h=, U5.0, done)
+
+| Enum                   | Values (nicks)                                                        | Notes |
+|------------------------+-----------------------------------------------------------------------+-------|
+| =LfEffectTarget=       | =none= (0), =caster= (1), =touch= (2), =target-at-range= (4), =area-around-caster= (8), =area-at-range= (16) | DFU =TargetTypes= bits; masks =LF_EFFECT_TARGETS_OTHER=, =_ALL= |
+| =LfEffectElement=      | =none=, =fire= (1), =cold= (2), =poison= (4), =shock= (8), =magic= (16) | DFU =ElementTypes=; =LF_EFFECT_ELEMENTS_ALL= |
+| =LfResistElement=      | =fire=, =frost=, =disease-or-poison=, =shock=, =magic= (0 .. 4)       | DFU =DFCareer.Elements=; =LF_RESIST_ELEMENT_COUNT= |
+| =LfMagicStation=       | =spellmaker= (1), =potion-maker= (2), =item-maker= (4)                | bits |
+| =LfItemMakerFlags=     | =allow-multiple-primary= .. =weapon-only=                             | bits |
+| =LfPayloadFlags=       | =enchanted= (1), =used=, =equipped=, =unequipped=, =held=, =strikes=, =breaks=, =magic-round=, =reroll-effect= (256) | bits |
+| =LfBundleType=         | =none=, =spell=, =disease=, =poison=, =held-magic-item=, =potion=    | |
+| =LfChanceFunction=     | =on-cast=, =custom=                                                   | |
+| =LfAssignFlags=        | =show-non-player-failures= (1), =bypass-saving-throws=, =special-infection=, =bypass-chance= (8) | bits |
+| =LfEntityEffectFlags=  | =paralyzed=, =immune-paralysis=, =immune-disease=, =silenced=, =water-walking=, =water-breathing=, =enhanced-climbing=, =enhanced-jumping=, =slow-falling=, =absorbing-spells=, =levitating=, =improved-acute-hearing=, =improved-athleticism=, =improved-adrenaline-rush= | bits of the constant state |
+| =LfConcealment=        | =invisible-normal= (1), =invisible-true=, =blending-normal=, =blending-true=, =shade-normal=, =shade-true= (32) | DFU =MagicalConcealmentFlags= |
+| =LfEffectModifier=     | =max-magicka=, =max-health-limiter=, =weight-allowance=, =increased-armor=, =decreased-armor=, =chance-to-hit= | =LF_EFFECT_MODIFIER_COUNT= |
+| =LfDisease=            | =none= (-1), =witches-pox= (0) .. =wizard-fever= (16)                 | DFU =Diseases= |
+| =LfPoison=             | =none= (-1), =nux-vomica= (128) .. =aegrotat= (139)                   | DFU =Poisons= (template indices) |
+| =LfLycanthropy=        | =none=, =werewolf=, =wereboar=                                        | |
+| =LfEnchantmentType=    | =none= (-1), =cast-when-used= (0) .. =special-artifact-effect= (26)   | DFU =EnchantmentTypes= (MAGIC.DEF, item enchantments) |
+
+Appended: =LfUiWindowKind= gains =spellbook=, =spellmaker=, =potion-maker=, =item-maker=, =use-magic-item=.  Forward declarations of every M5 type are in =src/lf-types.h=.
+
+** Readers (merged in M4, done)
+
+=LfSpellsStd= (SPELLS.STD, =lf_spells_std_find()=) and =LfMagicDef= (MAGIC.DEF) came with the M4 reader lane; M5 only calls them.  =lf-dump spells= and =lf-dump magic= list them; =lf-dump effects= (new, real) lists the registry and maps every SPELLS.STD spell to effect keys.
+
+** The effect framework (=src/magic/=, U5.0, real)
+
+- =lf-effect-types.h=: =LfEffectCosts=, =LfEffectSettings= (DFU defaults, setters, =to_variant= / =from_variant=), =LfEffectProperties= (key, classic key, names, TEXT.RSC records, supported components, chance function, allowed targets/elements/stations, school skill, costs, item maker and payload flags), =LfEnchantmentParam=, =LfEnchantmentSettings=, =LfPayloadResult=, =LfPotionRecipe= (sorted ingredients, =lf_potion_recipe_key_for_ingredients()= FNV-1a key, 0 = none).
+- =LfEffect= (=lf-effect.h=): the derivable base; virtual methods start, resume, constant_effect, magic_round, end, remove_round, roll_chance, set_variant, save_data / restore_data, and the enchantment interface (get_enchantment_settings, enchantment_payload, get_forced_enchantments, is_enchantment_exclusive_to).  Getters and protected setters for settings, enchantment parameter, variants, rounds, chance, ended, bypass saving throws, the four modifier arrays, attribute/skill damage healing, caster level, chance value, magnitude, recipes; =lf_effect_save_state()=.
+- =LfIncumbentEffect= (=lf-incumbent-effect.h=): incumbency (is_like_kind default same key, add_state default add rounds, become_incumbent).
+- =LfScriptedEffect= (=lf-scripted-effect.h=): script-registered effects firing =effect-round=.
+- =LfEffectEntry=, =LfEffectBundleSettings= (reference counted; save state), =LfEffectBundle=, =LfLiveBundle= (=lf-effect-bundle.h=).
+- =LfEffectManager= (=lf-effect-manager.h=): ready spell and cast flow, =receive_spell=, =release_spell=, =spell_released=, =assign_bundle= (DFU =AssignBundle= with absorption, reflection, resistance, chance, incumbents, saving throws, immunities, god mode), bundle queries, =find_incumbent=, removal (deferred inside rounds), =update= (constant effects, modifiers, vital maxima, death at a live attribute of 0, passive specials, automatic casts), =magic_round=, summed modifiers and direct modifiers, constant state (flags, concealment, integer modifiers, resistance chances), cures and immunities, disease and poison bundles and keys, save / restore.  Signals =bundle-assigned=, =bundle-removed=, =ready-spell-changed=, =spell-released=.
+- =LfEffectRegistry= (=lf-effect-registry.h=): templates by key with owners, variants, classic key map, recipe index (=add_recipe=), group queries, standard spells and their conversion (=spell_to_bundle_settings=, =classic_spell_settings=, the Free Action fix), =get_default()=.
+- =lf-magic-formulas.h=: classic keys and indices, caster level, component / effect / total / casting costs, target multipliers, effect flags and elements, resistance modifier, saving throws, =modify_effect_amount=, cast sounds.
+- =LfSpellbook= (=lf-spellbook.h=): every entity's spells.
+- =LfMagic= (=lf-magic.h=): the session's registry, SPELLS.STD and MAGIC.DEF loading, the round clock (=update=, =run_rounds=, =reset_round_clock=), starting spells (=data/tables/starting-spells.yaml=), =create_spell_bundle=.  =lf_magic_new()= also calls =lf_potion_register_recipes()= (U5.5).
+- =src/magic/effects/lf-effects.h=: =LF_EFFECT_KEY_*=, =lf_effects_register_builtin()= and one =lf_effects_register_<school>()= per school file, =lf_effects_attach(session)= (U5.2c), the lycanthropy and vampirism queries (U5.2c).  =lf-effects.c= (the aggregator) and =lf-effects-private.h= (=lf_effects_register_one()=, =lf_effects_set_costs()=) are the contract's; units add their own private headers.
+
+** Entities and items (contract, real)
+
+- =LfEntity=: =lf_entity_get_effects()=, =lf_entity_get_spellbook()=, =lf_entity_get_hook_bus()=; live attributes and skills include the effects' modifiers; =get_max_magicka()= adds =max-magicka=, =get_max_health()= is capped by =max-health-limiter=; the fatigue and magicka maxima follow live Strength, Endurance and Intelligence; the entity state saves ="spellbook"= and ="effects"= (optional on restore).
+- =LfItem= gains the magic properties: custom enchantments (key + parameter), custom name (=lf_item_get_name()= returns it), enchantment points, applied poison, potion recipe, artifact index (MAGIC.DEF), trapped soul, identification, the reroll and health leech timers; =lf_item_clear_enchantments()=; saved under ="magic"= (optional on restore); potions of different recipes, poisoned and named items never stack.
+
+** Session wiring (=src/session/lf-session.{h,c}=, U5.0, done)
+
+=create_m5()= (inside =create_gameplay()=, before the default player): =LfMagic= (=lf_magic_new(config, hooks, vfs)=), =LfSpellCast=, the round clock reset on =new-game= and =load=; after the default player =lf_enchant_attach()= (U5.5) and =lf_effects_attach()= (U5.2c).  Every entity the entity manager adds and every player set gets =lf_effect_manager_set_session()=.  A newly spawned enemy gets =lf_enemy_spells_assign()= (U5.3; the contract stub's =LF_ERROR_NOT_IMPLEMENTED= is ignored).  Tick order after the entities: =lf_spell_cast_update()=, =lf_magic_update()=, then the M4 subsystems.  The floating origin moves the missiles, a space change clears them.  Getters =lf_session_get_magic()=, =lf_session_get_spell_cast()=.  Units never edit =lf-session.c=.
+
+** New game (=src/game/lf-new-game.c=, U5.0, done)
+
+Step 4 assigns the starting spells (=lf_magic_assign_starting_spells()=): a created character's classic class (a custom class: -1, the Spellsword set when a magic school is a primary or major skill), the quick-start class's number.
+
+** Presentation wiring (=src/game/lf-game.c=, U5.0, done)
+
+Input: =cast-spell= and =spellbook= toggle the spellbook, =use-magic-item= its window (=lf_ui_windows_handle_action()=); =recast-spell= readies the last spell, =abort-spell= forgets the ready one; =attack= with a spell ready casts it instead of swinging (DFU's ActivateCenterObject).  Drawing: =lf_spell_cast_draw()= in the lit world pass after the loot, =lf_spell_cast_draw_hand()= after the weapon view; shutdown releases the caster's GPU data.
+
+** Casting (=src/combat/=, U5.3)
+
+- =LfSpellCast= (=lf-spell-cast.h=): =begin()= (the player's animation: element CIF hands from the user's data, =LF_SPELL_CAST_FRAME_SECONDS= per frame, release at =LF_SPELL_CAST_RELEASE_FRAME=; the cast sound; other entities release at once), =release()= (by target type: caster and touch through =lf_effect_manager_release_spell()=, at range and area at range as =LfMissile= from the caster's eye along its aim, area around caster to every entity within =LF_MISSILE_EXPLOSION_RADIUS= but the caster through =lf_effect_manager_receive_spell()=; then =lf_effect_manager_spell_released()=), =find_touch_target()= (sphere cast of 0.25 m over =LF_SPELL_CAST_TOUCH_RANGE= through the collision world and the entities), =update()=, =is_casting()=, =get_frame()=, presentation =draw()= (missile billboards per element with particle trails and impact animations through the libregnum particle billboard renderer; spell lights with =enhancements.spell-lighting= through =LfLighting=), =draw_hand()=, =release_gpu()=.  Real in U5.0: =new=, the missile list (=get_missile_count=, =get_missile=, =add_missile=, =clear=, =translate=), =update()= stepping and dropping missiles; =begin()= fails with =LF_ERROR_NOT_IMPLEMENTED= (the manager then releases itself), the rest are stubs.
+- =LfMissile= (=lf-missile.h=): payload, caster (weak), position, velocity (=LF_MISSILE_SPEED=), age, impact.  Real in U5.0: the record and getters; =lf_missile_step()= flies straight (stub): U5.3 sweeps its sphere (=LF_MISSILE_RADIUS=) against the collision world and the entities and delivers on impact or at =LF_MISSILE_LIFESPAN= (=spell-hit=, =receive_spell=), area at range to everyone within the explosion radius.
+- Enemy spellcasting (=lf-enemy-spells.h=): =lf_enemy_spells_assign()= (DFU =SetEnemySpells=: monster and class spell lists from FALL.EXE numbers in =data/tables/enemy-spells.yaml=, spell points for casters), =lf_enemy_spells_choose()= (DFU =EnemyAttack= / =EnemySenses=: touch within reach, ranged with a clear line, self buffs), =lf_enemy_spells_try_cast()= (the AI's entry point: ready without cost check, cast; the manager releases enemies' spells at once).  U5.3 adds the call to =lf_enemy_spells_try_cast()= in =src/entity/lf-enemy-ai.c= (its own block of the attack state).
+- The weapon view hides while the cast animation plays (U5.3, its own block in =src/combat/lf-weapon-view.c=).
+- The =lf.magic= script module (=src/scripting/lf-script-api-magic.c=) is real in U5.0 (below); U5.3 owns it afterwards and adds casting functions it needs (e.g. =missiles()=, =casting()=).
+
+** Effects (=src/magic/effects/=, U5.2a, U5.2b, U5.2c)
+
+Each unit ports its Daggerfall Unity directories class by class into its files, one static GType per class (abstract bases as private abstract types), registered in its =lf_effects_register_<school>()= in DFU's order; keys, classic keys, names, TEXT.RSC records, flags and costs exactly as DFU's =SetProperties()=; behaviour from DFU's =Start=, =Resume=, =ConstantEffect=, =MagicRound=, =End=, incumbency, variants and save data (=save_data= / =restore_data=).  Every port names its DFU file in the file header and adds a row to [[file:../licenses.org][licenses.org]].
+
+| Unit | Files | DFU classes |
+|------+-------+-------------|
+| U5.2a | =lf-effects-destruction.c= (Damage-Health is the contract's), =lf-effects-restoration.c= (Heal-Health is the contract's) | Destruction (28): continuous damage, damage, disintegrate, drains (=DrainEffect=), transfers (=TransferEffect=), =VampiricFortifyEffect=; Restoration (27): cures, fortifies (=FortifyEffect=), free action, heals (=HealEffect=), heal fatigue / spell points, regenerate, spell absorption |
+| U5.2b | =lf-effects-alteration.c=, =lf-effects-illusion.c=, =lf-effects-mysticism.c=, =lf-effects-thaumaturgy.c= | Alteration (7): climbing, elemental resistance, jumping, paralyze, shield, slowfall, water breathing; Illusion (10): chameleon, concealment, invisibility, light, mage light, morph self, shadow; Mysticism (10): comprehend languages, create item, dispels, lock, open, silence, soul trap, teleport; Thaumaturgy (11): charm, detects, identify, levitate, pacify, spell reflection, spell resistance, water walking |
+| U5.2c | =lf-effects-enchanting.c=, =lf-effects-special.c=, =lf-effects-diseases.c=, =lf-effects-poisons.c= | Enchanting (24): the item payloads (cast when used/held/strikes, extra spell points, potent/low damage vs, regens health, vampiric, weight, repairs, absorbs spells, enhances skill, feather weight, armor, talents, reputation, soul bound, deteriorates, user takes damage, health leech, bad reactions); Special (13): the artifact powers, lycanthropy, vampirism, passive specials, racial override; Diseases (22): =DiseaseEffect=, 17 diseases, the vampirism and lycanthropy infections; Poisons (1, 12 variants) |
+
+Cross-unit duties (each in the unit's own block of the named file):
+
+- U5.2b reads the constant flags in the player motor (=src/physics/lf-player-motor.c=: levitation, water walking, slow falling, enhanced jumping and climbing), adds spell lights to =LfLighting= (=src/world/lf-lighting.c=: Light, Mage Light), opens and locks doors through =LfActionSystem= (=src/interact/lf-action-system.c=, adding a lock/unlock function when missing), teleports through =LfWorld= (anchor kept in the effect's save data), traps souls into soul gems (=lf_item_set_trapped_soul()=), creates items through the item templates.
+- U5.2c implements =lf_effects_attach()= (monster hits infect through the =damage= hook's attacker, poisoned weapons, vampire sunlight and holy place damage; it follows the session's player across new games and loads) and the lycanthropy / vampirism queries; disease and poison numbers go in =data/tables/diseases.yaml= and =poisons.yaml=; the Enchanting effects' payloads are called by =lf_enchant_do_payloads()= (U5.5).
+- Effects that need the player's reputation, guild membership, NPC reactions or quests (charm, pacify, reputation enchantments, comprehend languages) keep their state now and act when M6 brings the systems; the unit notes each such gap in its doc.
+
+** Windows (=src/ui/windows/magic/=, U5.4)
+
+One file pair per window, created hidden by =lf_ui_windows_install()= (real in U5.0: the roots with an empty dimmed 320x200 panel, the actions and kinds open them; their view state goes in =LfUiWindows.spellbook_state=, =spellmaker_state=, =potion_maker_state=, =item_maker_state=, =use_item_state=, =effects_state=, through =lf_ui_win_set_state()=):
+
+| Window | Root | DFU | Content (header normative) |
+|--------+------+-----+----------------------------|
+| spellbook | =SpellbookWindow= | =DaggerfallSpellBookWindow= | the player's spells, costs, effect descriptions, sort, delete, ready |
+| spellmaker | =SpellmakerWindow= | =DaggerfallSpellMakerWindow=, =DaggerfallEffectSettingsEditorWindow= | groups/subgroups at the spellmaker station, settings editor, target and element, icon, name, gold and spell point costs, buying |
+| potion maker | =PotionMakerWindow= | =DaggerfallPotionMakerWindow= | ingredients, cauldron, recipe match, price, mixing |
+| item maker | =ItemMakerWindow= | =DaggerfallItemMakerWindow= | items, powers and side effects, capacity, soul gems, name, price |
+| use magic item | =UseMagicItemWindow= | =DaggerfallUseMagicItemWindow= | usable items, use |
+| active effects | =HudActiveEffects= (shown) | =HUDActiveSpells= | icons of the player's live bundles from ICON00I0.IMG, self spells top row, others below, blinking at the end |
+
+The crafting stations open only with =debug.spellmaker-anywhere= until M6 (=lf_ui_windows_open()=, real).
+
+** Items (U5.5)
+
+- =lf-enchant.h=: =lf_enchant_get_item_settings()= (classic + custom enchantments as settings), =lf_enchant_do_payloads()= (DFU =DoItemEnchantmentPayloads=: equipped/held/unequipped/used/strikes/breaks/magic round, held bundles of type =held-magic-item= tied to the item, durability, used-up items), =lf_enchant_attach(session)= (equip/unequip, weapon strikes from melee hits, magic rounds, rerolls every =LF_ENCHANT_REROLL_HOURS=; it follows the session's player), =lf_enchant_use_item()=, =lf_enchant_is_usable()=, =lf_enchant_get_capacity()=, =lf_enchant_get_settings_cost()=, =lf_enchant_apply()=.  Stubs in U5.0 (empty list, 0, =LF_ERROR_NOT_IMPLEMENTED=).
+- =lf-potion.h=: =lf_potion_register_recipes()= (DFU's recipes from =data/tables/potion-recipes.yaml=, written by U5.5 for every effect), =lf_potion_create_item()=, =lf_potion_create_random()=, =lf_potion_drink()= (a caster-only =potion= bundle, saving throws bypassed), =lf_potion_find_recipe()=, =lf_potion_brew()=.  Stubs in U5.0.
+- =lf-magic-items.h= (=src/magic/=): =lf_magic_items_create()= (regular and artifact templates), =lf_magic_items_create_random()=, =lf_magic_items_find_artifact()=, =lf_magic_items_get_artifact_count()=.  Stubs in U5.0.
+- U5.5 also adds magic items and potions to loot (its own block of =src/items/lf-loot-generator.c=) and the inventory's use mode for potions and magic items (its own block of =src/ui/windows/lf-ui-inventory-window.c=), and item maker numbers in =data/tables/enchantments.yaml=.
+
+* Hooks
+
+Appended to =LfHookPoint= after =video-finished=; reductions in =lf_hook_point_get_reduction()=; fields in [[file:../hooks/reference.org][hooks/reference.org]].
+
+| Hook             | Reduction | Emitted by (unit) |
+|------------------+-----------+-------------------|
+| =spell-cast=     | decision  | =lf_effect_manager_cast_ready_spell()= (U5.0, done) |
+| =spell-hit=      | broadcast | =lf_effect_manager_receive_spell()= (U5.0, done; missiles and areas U5.3) |
+| =effect-started= | broadcast | =lf_effect_manager_assign_bundle()= (U5.0, done) |
+| =effect-ended=   | broadcast | bundle removal (U5.0, done) |
+| =effect-round=   | broadcast | =LfScriptedEffect= (U5.0, done) |
+| =magic-round=    | broadcast | =LfMagic= (U5.0, done) |
+
+* Configuration
+
+New =LfConfig= properties (regenerated =data/default-config.yaml= and [[file:../configuration/reference.org][configuration/reference.org]]); the new section =magic=:
+
+| Key                               | Type   | Default | Meaning |
+|-----------------------------------+--------+---------+---------|
+| =magic.spells-path=               | string | null    | SPELLS.STD to read; null searches ARENA2 and the DAGGER directory |
+| =enhancements.spell-lighting=     | bool   | true    | missiles, impacts and the casting hand give light (U5.3) |
+| =debug.unlimited-magicka=         | bool   | false   | the player's spells cost nothing |
+| =debug.spellmaker-anywhere=       | bool   | false   | the crafting stations open anywhere (until M6) |
+
+New default bindings: =cast-spell= (Backspace, DFU CastSpell), =spellbook= (B), =recast-spell= (Q, DFU RecastSpell), =abort-spell= (X; DFU's E is librefall's activate), =use-magic-item= (U, DFU UseMagicItem, and N).  =attack= releases a ready spell.
+
+* Command line (=src/main.c=, U5.0)
+
+| Option                 | Effect |
+|------------------------+--------|
+| =--spells FILE=        | =magic.spells-path= |
+| =--unlimited-magicka=  | =debug.unlimited-magicka=true= |
+
+* Script API
+
+=LF_SCRIPT_API_MODULES= gains =magic= (nested, =lf.magic.*=), real in U5.0 (=src/scripting/lf-script-api-magic.c=): =active_effects()=, =effect_count()=, =has_effect(key)=, =spell_count()=, =spell_name(i)=, =learn(spell_id)=, =cast(name or index)=, =cast_standard(spell_id)=, =ready_spell()=, =abort()=, =magicka()=, =max_magicka()=, =run_rounds(n)=, =register_effect(key, group, subgroup[, options])= (owned by the script's mod; unloading the script removes its effects).  U5.3 owns the file afterwards; units that need script access to their systems (=lf.magic.drink(potion)=, =lf.magic.use_item()=, =lf.ui= openers) ask U5.3 or add a nested area of their own in a new module file through integration.  The functions are listed in [[file:../mods/scripting-api.org][mods/scripting-api.org]] (U5.3 adds its own there); integration adds =tests/play/m5-magic.lua= (headless: starting spells, a cast, a missile hit on an enemy, a potion, a save and load with effects).
+
+* lf-dump
+
+New subcommand =effects FILE= (U5.0, real): the registered effects (key, classic group/subgroup, school, D/C/M components, targets, elements, stations) and every spell of a SPELLS.STD (or an ARENA2 directory) mapped to effect keys; =--stats= only counts, =--record N= one spell.  With the real data (89 spells) and the contract's two reference effects, 13 spells have an implemented effect; integration expects all of them to.
+
+* Build
+
+Nothing changes: the build already collects sources and headers four directory levels deep (=src/magic/effects/=, =src/ui/windows/magic/=), tests by wildcard and every =data/tables/*.yaml= (=starting-spells.yaml= is new).
+
+* Fixtures (=tests/fixtures/lf-test-m5.{c,h}=)
+
+=lf_tm5_spell_record()= (one 89-byte record), =lf_tm5_spells_std()= / =lf_tm5_spells()= (=LF_TM5_SPELL_SPARK= 8: shock Damage-Health at range; =BALM= 97: Heal-Health on the caster; =GRASP= 20: fire Damage-Health by touch; =UNKNOWN= 44: only an unimplemented effect), =lf_tm5_magic_def()= (=LF_TM5_MAGIC_RING=: cast when used spell 97; =RELIC=: an artifact), =lf_tm5_add_m5_data(arena2)= (SPELLS.STD and MAGIC.DEF; call =lf_tm_add_m3_data()= for classes and items).  Each writer is checked against its reader in =test-m5-contract=.  Units extend the fixture in their own block (effects: spells using their classic keys; casting: an enemy career with spells; windows: ICON00I0.IMG, SPBK00I0.IMG art; items: potion and soul gem templates).  All names are invented.
+
+* libregnum upstream API (U5.3)
+
+A particle billboard renderer in libregnum's particles module (libregnum worktree, own branch =feat/particle-billboards=, =tests/test-particle-billboard-renderer.c=, =docs/modules/particles/billboard-renderer.org= + index row; libregnum code style, =LRG_AVAILABLE_IN_ALL=).  =LrgParticleSystem='s default draw does nothing today; the renderer draws a system's active particles as camera-facing textured quads on graylib's raylib (rlgl batches), raylib unmodified:
+
+#+begin_src c
+/* lrg-particle-system.h (addition) */
+typedef void (*LrgParticleFunc) (const LrgParticle *particle,
+                                 gpointer           user_data);
+void   lrg_particle_system_foreach_active  (LrgParticleSystem *self,
+                                            LrgParticleFunc    func,
+                                            gpointer           user_data);
+
+/* lrg-particle-billboard-renderer.h */
+#define LRG_TYPE_PARTICLE_BILLBOARD_RENDERER (lrg_particle_billboard_renderer_get_type ())
+G_DECLARE_FINAL_TYPE (LrgParticleBillboardRenderer, lrg_particle_billboard_renderer,
+                      LRG, PARTICLE_BILLBOARD_RENDERER, GObject)
+
+LrgParticleBillboardRenderer *
+        lrg_particle_billboard_renderer_new          (void);
+void    lrg_particle_billboard_renderer_set_texture  (LrgParticleBillboardRenderer *self,
+                                                      GrlTexture                   *texture);  /* nullable: a soft round dot */
+void    lrg_particle_billboard_renderer_set_frames   (LrgParticleBillboardRenderer *self,
+                                                      guint                         columns,
+                                                      guint                         rows,
+                                                      gfloat                        fps);      /* flipbook atlas; 1x1 none */
+guint   lrg_particle_billboard_renderer_build        (LrgParticleBillboardRenderer *self,
+                                                      LrgParticleSystem            *system,
+                                                      const gfloat                 *eye,       /* [3] */
+                                                      const gfloat                 *up,        /* [3] */
+                                                      gfloat                       *vertices,  /* 4 x (x, y, z, u, v, r, g, b, a) per quad */
+                                                      guint                         max_quads); /* headless: CPU quads, sorted back to
+                                                                                                   front for alpha blending; returns quads */
+void    lrg_particle_billboard_renderer_draw         (LrgParticleBillboardRenderer *self,
+                                                      LrgParticleSystem            *system,
+                                                      GrlCamera3D                  *camera);   /* the system's blend mode (alpha, additive) */
+void    lrg_particle_billboard_renderer_release_gpu  (LrgParticleBillboardRenderer *self);
+#+end_src
+
+Tests: =build()= produces camera-facing quads of each particle's size, colour and rotation, flipbook UVs by age, back-to-front order, nothing for an empty system, and respects =max_quads= (ASAN clean); =draw()= is presentation only.  Integration bumps the submodule after the branch merges; until then =LfSpellCast= builds the trails behind =#ifdef LRG_TYPE_PARTICLE_BILLBOARD_RENDERER= and draws plain missile billboards without them.
+
+* Units and file ownership
+
+Only the owning unit edits a file during the fan-out; U5.0 files not listed are frozen for M5 (ask integration).  Units add tests as =tests/test-<unit>.c= (wildcards: no Makefile edits), docs under their =docs/<area>/= (linked from the area's =00_index.org=; =docs/magic/00_index.org= rows for the effect units), public headers in their block of =src/librefall.h= (blocks prepared), rows in [[file:../licenses.org][licenses.org]] for ports, and update the Status column of their hook rows.  Private helpers (=*-private.h= in the unit's own directory, named after the unit) need no one's permission.
+
+| Unit | Worktree / branch | Scope | Owns | Depends on |
+|------+-------------------+-------+------+------------|
+| U5.0 | =m5-contract= | this contract and the framework | =src/lf-enums.*=, =src/lf-error.h=, =src/lf-types.h=, =src/hooks/lf-hook-bus.c=, =src/config/lf-config.{h,c}= + regenerated files, =src/main.c=, =src/librefall.h=, =src/scripting/lf-script-api-private.h=, =src/scripting/lf-script-api.c=, =tools/lf-dump.h=, =tools/lf-dump-effects.c=, =Makefile=, =rules.mk=, =src/session/lf-session.{h,c}=, =src/game/lf-game.c=, =src/game/lf-new-game.c=, =src/entity/lf-entity.{h,c}=, =lf-entity-private.h=, =src/items/lf-item.{h,c}=, =src/ui/windows/lf-ui-windows.{h,c}=, =lf-ui-windows-private.h=, every =src/magic/*.{h,c}= except =lf-magic-items.{h,c}=, =src/magic/effects/lf-effects.{h,c}=, =lf-effects-private.h=, =data/tables/starting-spells.yaml=, =docs/hooks/reference.org= rows, =docs/design/=, =docs/magic/00_index.org=, =effects.org=, =formulas.org=, =tests/test-magic.c=, =tests/test-m{2,3,4,5}-contract.c=, =tests/fixtures/lf-test-m5.{c,h}= skeleton | - |
+| U5.2a | =m5-effects-a= / =feat/m5-effects-a= | Destruction, Restoration | =src/magic/effects/lf-effects-destruction.c=, =lf-effects-restoration.c=, =src/magic/effects/lf-effects-a-private.h=, =tests/test-effects-a.c=, its fixture block, =docs/magic/destruction.org=, =restoration.org= | framework (done) |
+| U5.2b | =m5-effects-b= / =feat/m5-effects-b= | Alteration, Illusion, Mysticism, Thaumaturgy | =src/magic/effects/lf-effects-alteration.c=, =lf-effects-illusion.c=, =lf-effects-mysticism.c=, =lf-effects-thaumaturgy.c=, =lf-effects-b-private.h=, its blocks of =src/physics/lf-player-motor.c=, =src/world/lf-lighting.c=, =src/interact/lf-action-system.{h,c}=, =tests/test-effects-b.c=, its fixture block, =docs/magic/alteration.org=, =illusion.org=, =mysticism.org=, =thaumaturgy.org= | framework (done) |
+| U5.2c | =m5-effects-c= / =feat/m5-effects-c= | Enchanting, Special, Diseases, Poisons | =src/magic/effects/lf-effects-enchanting.c=, =lf-effects-special.c=, =lf-effects-diseases.c=, =lf-effects-poisons.c=, =lf-effects-c-private.h=, =data/tables/diseases.yaml=, =poisons.yaml=, =tests/test-effects-c.c=, its fixture block, =docs/magic/enchanting.org=, =special.org=, =diseases.org=, =poisons.org= | framework (done); U5.5 calls its payloads |
+| U5.3 | =m5-casting= / =feat/m5-casting= (+ libregnum =feat/particle-billboards=) | casting, missiles, areas, enemy spells, the upstream renderer | libregnum: =src/particles/lrg-particle-billboard-renderer.*=, the =foreach_active= addition, its tests and =docs/modules/particles/billboard-renderer.org=; librefall: =src/combat/lf-spell-cast.{h,c}=, =lf-missile.{h,c}=, =lf-enemy-spells.{h,c}=, =src/combat/lf-casting-private.h=, =data/tables/enemy-spells.yaml=, its blocks of =src/entity/lf-enemy-ai.c= and =src/combat/lf-weapon-view.c=, =src/scripting/lf-script-api-magic.c=, =tests/test-spell-cast.c=, its fixture block, =docs/combat/spells.org= | framework (done) |
+| U5.4 | =m5-windows= / =feat/m5-windows= | the magic windows and HUD icons | =src/ui/windows/magic/*= (+ =lf-ui-magic-private.h=), =tests/test-magic-windows.c=, its fixture block, =docs/ui/magic-windows.org=, M5 rows of =docs/ui/windows.org= | U5.5 (potions, item maker), against stubs |
+| U5.5 | =m5-items= / =feat/m5-items= | enchantments, potions, magic items | =src/items/lf-enchant.{h,c}=, =lf-potion.{h,c}=, =src/magic/lf-magic-items.{h,c}=, =src/items/lf-magic-items-private.h=, =data/tables/potion-recipes.yaml=, =enchantments.yaml=, its blocks of =src/items/lf-loot-generator.c= and =src/ui/windows/lf-ui-inventory-window.c=, =tests/test-magic-items.c=, its fixture block, =docs/items/magic.org= | U5.2c (payloads), against stubs |
+| integration | =m5-integration= | merge, bump libregnum, play script | =tests/play/m5-*.lua=, =tests/play/README.org=, =docs/mods/scripting-api.org= (=lf.magic=), =docs/roadmap.org=, frozen-file fixes, removal of the stub tolerances (below) | all |
+
+Merge order at integration: libregnum =feat/particle-billboards= (bump the submodule) → U5.2a → U5.2b → U5.2c → U5.5 → U5.3 → U5.4, then =make clean all=, =make tests=, =make gir=, =make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests=, =make test-arena2= (every SPELLS.STD spell maps to effects: =lf-dump effects --stats=), =make test-play=, =make test-window= (casting, a missile, the spellbook, the HUD icons).
+
+Stub tolerances integration removes: =lf_effect_manager_cast_ready_spell()= releasing spells itself on =LF_ERROR_NOT_IMPLEMENTED= from =lf_spell_cast_begin()=; the session ignoring =LF_ERROR_NOT_IMPLEMENTED= from =lf_enemy_spells_assign()=.
+
+* What is real in U5.0 and what is a stub
+
+| Real (tested in =tests/test-magic.c= and =tests/test-m5-contract.c=) | Stub (later unit) |
+|---------------------------------------------------------------------+-------------------|
+| hooks, reductions, enums, window kinds, config keys and bindings, CLI, the =magic= script module, =lf-dump effects=, build | |
+| the effect framework: records, =LfEffect=, incumbents, scripted effects, bundles, =LfEffectManager=, =LfEffectRegistry=, formulas, spellbooks, =LfMagic= (SPELLS.STD, MAGIC.DEF, round clock, starting spells) | |
+| =Damage-Health=, =Heal-Health= | the other 151 effect classes (U5.2a/b/c), =lf_effects_attach()= and the lycanthropy queries (U5.2c) |
+| entity integration (modifiers, maxima, saves), item magic properties and their saves | |
+| =LfSpellCast= object and missile list, =LfMissile= record | animation, release by target, touch targets, missile collision and impact, drawing, enemy spells (U5.3) |
+| window roots, actions, the crafting gate, =HudActiveEffects= frame | the windows' layouts and icons (U5.4) |
+| | enchantments, potions, magic items (U5.5) |
+| fixtures (each writer checked against its reader) | |
+
+With the stubs a headless or windowed game casts caster-only spells (a heal) and touch spells reach nothing; missiles do not fly; enemies do not cast.
+
+* Fedora packages
+
+Nothing new: the effect framework is plain GLib; the particle renderer uses graylib's raylib; SPELLS.STD and MAGIC.DEF come from the user's Daggerfall data.

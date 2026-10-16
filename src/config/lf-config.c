@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "audio", "ui",
-	"enhancements", "saves", "mods", "debug", NULL
+	"enhancements", "magic", "saves", "mods", "debug", NULL
 };
 
 enum {
@@ -94,6 +94,10 @@ enum {
 	PROP_ENHANCEMENTS_PLAYER_TORCH_LIGHT_SCALE,
 	PROP_ENHANCEMENTS_PLAYER_TORCH_FROM_ITEMS,
 	PROP_ENHANCEMENTS_LOITER_LIMIT_HOURS,
+	PROP_ENHANCEMENTS_SPELL_LIGHTING,
+
+	/* magic: */
+	PROP_MAGIC_SPELLS_PATH,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -110,6 +114,8 @@ enum {
 	PROP_DEBUG_FIXED_DT,
 	PROP_DEBUG_GOD_MODE,
 	PROP_DEBUG_NOCLIP,
+	PROP_DEBUG_UNLIMITED_MAGICKA,
+	PROP_DEBUG_SPELLMAKER_ANYWHERE,
 
 	N_PROPS
 };
@@ -146,6 +152,11 @@ static const DefaultBinding default_bindings[] = {
 	{ "inventory",          { "I", NULL } },
 	{ "character-sheet",    { "F7", NULL } },
 	{ "rest",               { "R", NULL } },
+	{ "cast-spell",         { "Backspace", NULL } },
+	{ "spellbook",          { "B", NULL } },
+	{ "recast-spell",       { "Q", NULL } },
+	{ "abort-spell",        { "X", NULL } },
+	{ "use-magic-item",     { "U", "N", NULL } },
 	{ "mode-steal",         { "F1", NULL } },
 	{ "mode-grab",          { "F2", NULL } },
 	{ "mode-info",          { "F3", NULL } },
@@ -1053,6 +1064,27 @@ lf_config_class_init(LfConfigClass *klass)
 		1, 999, 3, RW_FLAGS);
 
 	/**
+	 * LfConfig:enhancements-spell-lighting:
+	 *
+	 * Spells give light.
+	 */
+	properties[PROP_ENHANCEMENTS_SPELL_LIGHTING] = g_param_spec_boolean(
+		"enhancements-spell-lighting", NULL,
+		"Spell missiles, impacts and the casting hand give light (Daggerfall Unity's "
+		"EnableSpellLighting)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:magic-spells-path:
+	 *
+	 * SPELLS.STD to read the standard spells from.
+	 */
+	properties[PROP_MAGIC_SPELLS_PATH] = g_param_spec_string("magic-spells-path", NULL,
+		"SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the "
+		"DAGGER directory above it; not found: a message and no standard spells)",
+		NULL, RW_FLAGS);
+
+	/**
 	 * LfConfig:saves-dir:
 	 *
 	 * Directory of save games.
@@ -1136,6 +1168,27 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_DEBUG_NOCLIP] = g_param_spec_boolean("debug-noclip", NULL,
 		"The player flies through walls and ignores gravity", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:debug-unlimited-magicka:
+	 *
+	 * The player's spells cost nothing.
+	 */
+	properties[PROP_DEBUG_UNLIMITED_MAGICKA] = g_param_spec_boolean(
+		"debug-unlimited-magicka", NULL,
+		"The player's spells cost no spell points and are never refused for lack of them",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:debug-spellmaker-anywhere:
+	 *
+	 * The crafting stations open anywhere.
+	 */
+	properties[PROP_DEBUG_SPELLMAKER_ANYWHERE] = g_param_spec_boolean(
+		"debug-spellmaker-anywhere", NULL,
+		"The spellmaker, potion maker and item maker open anywhere (until M6 places them "
+		"in the mages guild they open only with this option)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

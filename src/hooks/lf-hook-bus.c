@@ -62,6 +62,7 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_TRAVEL_REQUEST:
 	case LF_HOOK_ENTER_BUILDING:
 	case LF_HOOK_REST_START:
+	case LF_HOOK_SPELL_CAST:
 		return LF_HOOK_REDUCTION_DECISION;
 
 	case LF_HOOK_CONFIG_LOADED:
@@ -106,6 +107,11 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_MUSIC_CHANGED:
 	case LF_HOOK_VIDEO_STARTED:
 	case LF_HOOK_VIDEO_FINISHED:
+	case LF_HOOK_SPELL_HIT:
+	case LF_HOOK_EFFECT_STARTED:
+	case LF_HOOK_EFFECT_ENDED:
+	case LF_HOOK_EFFECT_ROUND:
+	case LF_HOOK_MAGIC_ROUND:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

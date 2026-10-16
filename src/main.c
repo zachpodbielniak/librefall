@@ -67,6 +67,8 @@ static gchar     *opt_load = NULL;
 static gboolean   opt_list_saves = FALSE;
 static gchar     *opt_saves_dir = NULL;
 static gchar    **opt_set = NULL;
+static gchar     *opt_spells = NULL;
+static gboolean   opt_unlimited_magicka = FALSE;
 static gboolean   opt_verbose = FALSE;
 static gboolean   opt_version = FALSE;
 static gboolean   opt_license = FALSE;
@@ -125,6 +127,10 @@ static GOptionEntry entries[] = {
 	  "New game starts outside (start.in-dungeon=false)", NULL },
 	{ "start-cell", 0, 0, G_OPTION_ARG_STRING, &opt_start_cell,
 	  "New game start world map pixel (start.cell-x, start.cell-y)", "X,Y" },
+	{ "spells", 0, 0, G_OPTION_ARG_FILENAME, &opt_spells,
+	  "Read the standard spells from this SPELLS.STD (magic.spells-path)", "FILE" },
+	{ "unlimited-magicka", 0, 0, G_OPTION_ARG_NONE, &opt_unlimited_magicka,
+	  "The player's spells cost nothing (debug.unlimited-magicka)", NULL },
 	{ "script", 0, 0, G_OPTION_ARG_FILENAME, &opt_script,
 	  "Run this script (.lua, .py, .js, .c) after world-ready, or with the windowed "
 	  "front end; see tests/play/README.org", "FILE" },
@@ -197,6 +203,7 @@ static const gchar help_description[] =
 	"Examples:\n"
 	"  librefall\n"
 	"  librefall --new-game --quick-start\n"
+	"  librefall --new-game --spells ~/games/DAGGER/SPELLS.STD --unlimited-magicka\n"
 	"  librefall -s start.skip-intro=true -s start.skip-chargen=true\n"
 	"  librefall --new-game --no-start-in-dungeon --camera third\n"
 	"  librefall --new-game --start-cell 207,213\n"
@@ -415,6 +422,11 @@ apply_cli_overrides(LfConfig *config)
 		g_object_set(config, "start-location", opt_location, NULL);
 	if (opt_quick_start)
 		g_object_set(config, "start-quick-character", TRUE, NULL);
+	/* M5: the standard spells and free casting */
+	if (opt_spells != NULL)
+		g_object_set(config, "magic-spells-path", opt_spells, NULL);
+	if (opt_unlimited_magicka)
+		g_object_set(config, "debug-unlimited-magicka", TRUE, NULL);
 	/* --new-game goes straight to character creation (or the quick
 	 * start): no intro, no title menu */
 	if (opt_new_game)
@@ -1565,6 +1577,7 @@ main(
 	g_free(opt_building);
 	g_free(opt_start_cell);
 	g_free(opt_script);
+	g_free(opt_spells);
 	g_free(opt_load);
 	g_free(opt_saves_dir);
 	g_strfreev(opt_set);

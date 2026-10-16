@@ -1,0 +1,12 @@
+#+title: Magic
+#+description: The magic system of M5: effects, bundles, the effect manager and registry, spell costs and saving throws, spellbooks, casting, potions and enchantments
+#+authors: Zach Podbielniak
+#+categories: librefall magic
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:00:00-04:00
+#+version: 0.1.0
+
+- [[file:effects.org][effects.org]]: the effect framework (contract U5.0): =LfEffect= and its lifecycle, incumbents, scripted effects, bundles, =LfEffectManager= (assigning bundles, magic rounds, modifiers, constant state, cures, saves, the ready spell and the cast flow), =LfEffectRegistry= (templates, classic keys, recipes, SPELLS.STD conversion), =LfMagic= (the round clock, starting spells), spellbooks, the reference effects
+- [[file:formulas.org][formulas.org]]: =lf-magic-formulas.h=: classic keys and indices, caster level, effect and spell costs, saving throws, effect flags and elements
+
+The effect schools (=src/magic/effects/=), casting and missiles (=src/combat/lf-spell-cast.*=), the magic windows (=src/ui/windows/magic/=), potions, enchantments and magic items get their own pages from their units (M5 U5.2 .. U5.5); until then [[file:../design/m5-contract.org][the M5 contract]] describes them.

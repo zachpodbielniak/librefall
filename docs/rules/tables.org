@@ -83,6 +83,7 @@ The session holds a reference to the default set (=lf_session_get_tables()=); th
 | =lighting= | U4.6 | ambient colours, sun, moon, torch, light reaches and intensities, flame colours of the TEXTURE.210 records, light source items | DFU =PlayerAmbientLight=, =SunlightManager=, =EnablePlayerTorch=, =RDBLayout.AddLight=, the light prefabs; see [[file:../world/lighting.org][world/lighting.org]] |
 | =races= | U4.2 | per =LfRace= nick: the race's name, NAMEGEN bank, TEXT.RSC description, sound clip, paper doll and head files, resistance flags, backstory labels ([[file:../entity/races.org][entity/races.org]]) | DFU =RaceTemplate.cs=, =MacroHelper.GetNameBank=, =BiogFileMCP= |
 | =class-questions= | U4.2 | the class questionnaire's answer paths: FALL.EXE builds (size, offset) and the fallback table ([[file:../ui/chargen.org][ui/chargen.org]]) | DFU =CreateCharClassQuestions.answerTable=; offsets measured from user-owned files |
+| =starting-spells= | U5.0 | SPELLS.STD ids the classic classes 0 .. 6 start with, and the set a custom class with a magic school uses ([[file:../magic/effects.org][magic/effects.org]]) | DFU =Resources/StartingSpells.txt= (FALL.EXE numbers), =StartGameBehaviour.SetStartingSpells= |
 
 ** The mobiles table: exactly which fields and why
 

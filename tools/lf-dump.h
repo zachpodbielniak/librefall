@@ -66,7 +66,8 @@ typedef struct {
 	X(magic, "list MAGIC.DEF magic item templates") \
 	X(vid, "list a VID cinematic's frames; --out exports frames as PNG and the audio as WAV") \
 	X(flc, "list an FLC animation; --out exports its frames as PNG") \
-	X(midi, "list MIDI.BSA (or one .HMI) songs; --record N details one, --out writes .mid files")
+	X(midi, "list MIDI.BSA (or one .HMI) songs; --record N details one, --out writes .mid files") \
+	X(effects, "list the registered magic effects and map SPELLS.STD (FILE, or an ARENA2 directory) to them; --stats only counts")
 
 #define LF_DUMP_DECLARE_COMMAND(name, usage) \
 	gint lf_dump_cmd_##name(const LfDumpOptions *opts, const gchar *path);

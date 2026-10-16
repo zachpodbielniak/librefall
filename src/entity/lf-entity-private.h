@@ -62,6 +62,11 @@ lf_entity_dict_lookup(
 	const gchar *key
 );
 
+/* --- M5: the effect manager recomputes the vital maxima after summing
+ * attribute modifiers (live Strength, Endurance, Intelligence) --- */
+G_GNUC_INTERNAL void
+lf_entity_refresh_vital_maxima_private(LfEntity *self);
+
 /* --- hooks --- */
 
 /* emits @event on the entity's hook bus; nothing without a bus */
