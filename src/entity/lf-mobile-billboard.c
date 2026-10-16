@@ -897,6 +897,8 @@ lf_mobile_billboard_draw(
 	GrlVector3 position;
 	GrlVector3 camera;
 	GrlRectangle uv;
+	GrlColor tint;
+	gboolean glows;
 	guint archive;
 	gint record;
 	gint frame;
@@ -945,10 +947,62 @@ lf_mobile_billboard_draw(
 	uv.height = 1.0f;
 	lrg_billboard_batch_set_uv(self->batch, 0, &uv);
 
+	/*
+	 * --- light (enemy AI lane): glowing enemies keep their own colour
+	 * under any light, as emissive light flats do; spectral ones blend
+	 * translucent with DFU's ghost cut-off; everything else (corpses
+	 * too) is lit per quad like the scene's flats
+	 */
+	glows = lf_mobile_billboard_get_glow(self, NULL, NULL);
+	lrg_billboard_batch_set_emissive(self->batch, 0, glows);
+	tint.r = 255;
+	tint.g = 255;
+	tint.b = 255;
+	tint.a = 255;
+	if (lf_mobile_billboard_is_spectral(self)) {
+		tint.a = LF_MOBILE_BILLBOARD_SPECTRAL_ALPHA;
+		lrg_billboard_batch_set_alpha_cutoff(self->batch, 0.1f);
+	} else {
+		lrg_billboard_batch_set_alpha_cutoff(self->batch, LRG_BILLBOARD_BATCH_DEFAULT_CUTOFF);
+	}
+	lrg_billboard_batch_set_tint(self->batch, 0, &tint);
+
 	camera.x = eye[0];
 	camera.y = eye[1];
 	camera.z = eye[2];
 	lrg_billboard_batch_draw(self->batch, &camera);
+}
+
+/* the definition's glow colour (0xRRGGBBAA, alpha the scale) while alive */
+gboolean
+lf_mobile_billboard_get_glow(
+	LfMobileBillboard *self,
+	gfloat            *out_rgb,
+	gfloat            *out_scale
+){
+	guint32 glow;
+
+	g_return_val_if_fail(LF_IS_MOBILE_BILLBOARD(self), FALSE);
+
+	glow = self->definition->glow_color;
+	if (glow == 0 || self->corpse)
+		return FALSE;
+	if (out_rgb != NULL) {
+		out_rgb[0] = (gfloat)((glow >> 24) & 0xffu) / 255.0f;
+		out_rgb[1] = (gfloat)((glow >> 16) & 0xffu) / 255.0f;
+		out_rgb[2] = (gfloat)((glow >> 8) & 0xffu) / 255.0f;
+	}
+	if (out_scale != NULL)
+		*out_scale = (gfloat)(glow & 0xffu) / 255.0f;
+	return TRUE;
+}
+
+gboolean
+lf_mobile_billboard_is_spectral(LfMobileBillboard *self)
+{
+	g_return_val_if_fail(LF_IS_MOBILE_BILLBOARD(self), FALSE);
+
+	return self->definition->behaviour == LF_MOBILE_BEHAVIOUR_SPECTRAL && !self->corpse;
 }
 
 /* the batch keeps a texture reference; drop it with the GPU */

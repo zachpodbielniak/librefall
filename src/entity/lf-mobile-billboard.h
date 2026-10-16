@@ -305,6 +305,46 @@ lf_mobile_billboard_draw(
 );
 
 /**
+ * LF_MOBILE_BILLBOARD_SPECTRAL_ALPHA:
+ *
+ * Opacity (0 .. 255) spectral enemies (ghosts, wraiths) are drawn with:
+ * Daggerfall Unity draws them with its alpha-blended ghost shader
+ * (cut-off 0.1); librefall blends the sprite at this opacity.
+ */
+#define LF_MOBILE_BILLBOARD_SPECTRAL_ALPHA (160)
+
+/**
+ * lf_mobile_billboard_get_glow:
+ * @self: an #LfMobileBillboard
+ * @out_rgb: (out caller-allocates) (array fixed-size=3) (optional):
+ *   linear colour of the glow, each 0 .. 1
+ * @out_scale: (out) (optional): its scale 0 .. 1 (the definition's
+ *   `glow-scale`)
+ *
+ * Enemies with a glow colour (DFU `MobileEnemy.GlowColor`: fire daedra,
+ * atronachs, wraiths, ...) carry a light aura and draw unaffected by
+ * the lights around them.  A corpse does not glow.
+ *
+ * Returns: %TRUE when the living sprite glows
+ */
+gboolean
+lf_mobile_billboard_get_glow(
+	LfMobileBillboard *self,
+	gfloat            *out_rgb,
+	gfloat            *out_scale
+);
+
+/**
+ * lf_mobile_billboard_is_spectral:
+ * @self: an #LfMobileBillboard
+ *
+ * Returns: %TRUE for spectral enemies, which are drawn translucent
+ *   (%LF_MOBILE_BILLBOARD_SPECTRAL_ALPHA) while alive
+ */
+gboolean
+lf_mobile_billboard_is_spectral(LfMobileBillboard *self);
+
+/**
  * lf_mobile_billboard_release_gpu:
  * @self: an #LfMobileBillboard
  *
