@@ -1,0 +1,26 @@
+#+title: The third-person body
+#+description: LfPlayerBody: the player drawn as a townsperson from eight directions, walking or standing
+#+authors: Zach Podbielniak
+#+categories: librefall entity player m7 parity
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+In third person the player is seen from behind.  Until M7 the =third-person-body= feature drew one static flat (=TEXTURE.182= record 0); now it draws an =LfPlayerBody= ([[file:../../src/entity/lf-player-body.h][src/entity/lf-player-body.h]]): the people archive the townsfolk of the player's race and gender use (M6, [[file:npcs.org][npcs.org]]), with Daggerfall Unity's =MobilePersonBillboard= rules.
+
+- Archive: =lf_npc_mobile_archive()= of the race, gender and outfit (the face index modulo 4): Bretons 385, 386, 391, 394 (men) and 453 .. 456 (women), Redguards 381 .. 384 and 395 .. 398, Nords 387 .. 390 and 392, 393, 451, 452; other races are shown as Bretons, as the townsfolk are.  The feature option =archive= forces another archive laid out the same way (a mod's).
+- Direction: =lf_npc_view_orientation()= of the feet, the heading (the camera rig's yaw) and the camera; =lf_npc_mobile_view()= maps the eight directions onto records 0 .. 4, three mirrored.  From behind the record is 4.
+- Animation: walking (the feet moved faster than 0.2 units per second in the last update) plays the record's frames at 4 per second (=LF_PLAYER_BODY_WALK_FPS=); standing shows frame 0 of the same record (DFU's idle record faces the viewer, which a body seen from behind must not); a jump of the feet over 10 units (a teleport, a floating origin shift) is no step.
+- Drawing: one upright camera-facing quad of the record's billboard size through an =LrgBillboardBatch=, mirrored by the UV, in the =post-draw= pass, only in third person.
+
+The simulation part (=lf_player_body_update()=, =lf_player_body_get_frame()=) is GPU-free and deterministic; =lf_player_body_draw()= and =lf_player_body_release_gpu()= need the graphics context.
+
+* The feature
+
+[[file:../features/third-person-body.org][features/third-person-body.org]]: on by default; a late =post-update= handler follows the rig's player position and yaw and the session player's race, gender and face; =post-draw= draws.  The feature keeps its body as object data ="player-body"= for tests and scripts.
+
+* Tests
+
+=tests/test-parity-core.c=: the archives per race, gender and outfit, the forced archive, the eight views (front, back, mirrored sides, the heading turning), the walk's four frames, standing, teleports, short records.  =tests/test-game-shell.c=: the feature with a forced archive follows the rig, adds no scene flat and removes its hooks on deactivation.  =tests/arena2/test-arena2-parity.c= (=/arena2/parity/body-archives=): every archive of the three races, both genders and four outfits has its five walking records with frames and billboard sizes.

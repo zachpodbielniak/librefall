@@ -50,7 +50,9 @@ G_BEGIN_DECLS
  * @session: the session (weak)
  * @error: return location for a #GError
  *
- * Builds the window hidden (lf_ui_parity_install() calls it).
+ * Builds the window hidden (lf_ui_parity_install() calls it).  Opened
+ * without a book (lf_ui_windows_open(), `lf.ui.open("book-reader")`) it
+ * shows the first book of the catalog.
  *
  * Returns: (transfer none) (nullable): the root, or %NULL with
  *   %LF_ERROR_FAILED when it exists

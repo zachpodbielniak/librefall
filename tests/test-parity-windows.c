@@ -363,6 +363,10 @@ test_book_reader(
 
 	(void)data;
 	g_assert_cmpint(lf_ui_book_reader_window_get_page(t->ui, NULL), ==, -1);
+	/* opened without a book: the catalog's first */
+	g_assert_true(lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_BOOK_READER));
+	g_assert_cmpstr(lf_ui_book_reader_window_get_title(t->ui), ==, "A Test Of Pages");
+	g_assert_true(lf_ui_windows_handle_action(t->ui, "pause"));
 	g_assert_false(lf_ui_book_reader_window_open_id(t->ui, 99, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
 	g_clear_error(&error);

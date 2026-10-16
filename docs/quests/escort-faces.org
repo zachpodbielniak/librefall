@@ -1,0 +1,23 @@
+#+title: Escorted faces
+#+description: LfEscortFaces: the portraits of the people a quest has follow the player
+#+authors: Zach Podbielniak
+#+categories: librefall quests hud m7 parity
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The quest actions "add face" and "drop face" show and hide a Person's portrait on the HUD while the player escorts them (Daggerfall Unity's =EscortingNPCFacePanel=, =HUDEscortingNPCFaces.cs=).  The quest world hands them on as =quest-request= events (=face:add=, =face:drop=, value: the Person resource; [[file:world.org][world.org]]); =LfEscortFaces= ([[file:../../src/quest/lf-escort-faces.h][src/quest/lf-escort-faces.h]]) performs them.
+
+- One per session (=lf_escort_faces_attach()=, with the session's M7 subsystems).
+- The requests are consumed at priority 1000, after every other handler (recorders, scripts) saw them.
+- The portrait is remembered as a UI texture source when the face is added: an individual faction's own face (=FACES.CIF=, faces 0 .. 60), else the generic face: the Breton or Redguard head CIF of the person's gender at the person's face modulo 10 (DFU knows only those two races for these faces).  A person not placed (yet) shows the first Breton male head.
+- A face goes with "drop face", with its quest's end (=quest-ended=), with a new game; a load without the section clears them.
+- Saved as section =escort-faces=: "version" (=u=, 1), "faces" (=a(tus)=: the quest run's uid, the resource, the source).
+
+The HUD extras draw the first three ([[file:../ui/hud-extras.org][ui/hud-extras.org]]).
+
+* Tests
+
+=tests/test-parity-windows.c= (=/parity-windows/escort-faces=): the requests are consumed, the same face replaces itself, other requests pass, the HUD shows two faces, the state round-trips, "drop face", the quest's end and a new game remove them.

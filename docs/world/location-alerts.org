@@ -1,0 +1,28 @@
+#+title: Location alerts
+#+description: LfLocationAlerts: the HUD line when the player arrives at a town or a dungeon outside
+#+authors: Zach Podbielniak
+#+categories: librefall world locations m7 parity
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daggerfall Unity's =PlayerEnterExit.PlayerGPS_OnEnterLocationRect= puts a line on the HUD when the player reaches a location's area outside.  =LfLocationAlerts= ([[file:../../src/world/lf-location-alerts.h][src/world/lf-location-alerts.h]]) does the same on every exterior =location-enter= hook (fields =map-x=, =map-y=), one per session (=lf_location_alerts_attach()=, called with the session's M7 subsystems; object data of the session).
+
+| Location type | Lines |
+|---------------+-------|
+| dungeon labyrinth, keep, ruin; graveyard | two flavour lines: one subrecord of TEXT.RSC record 500 + the dungeon type and one of 520 + the dungeon type (the user's data) |
+| coven, the player's ships | none |
+| anything else (towns, homes, temples, taverns) | "You are entering NAME." (librefall's words) |
+
+The lines go to the session's message line for three seconds (=lf_session_post_message_for()=) and to the =LfLocationAlerts::alert= signal.  Inside a building or dungeon nothing is said.  =lf_location_alerts_describe()= returns the lines for a map pixel without posting them.
+
+* Differences
+
+- The flavour subrecord is chosen from the map pixel and the day of the year instead of Unity's random generator: runs repeat and the session's random stream is not consumed (other systems' rolls stay as before).
+- DFU adds a reminder of rooms rented in the town; librefall's economy keeps rooms per building, and the reminder is not shown.
+
+* Tests
+
+=tests/test-parity-windows.c= (=/parity-windows/location-alerts=): arriving at the fixture town posts "You are entering Sentinel Docks.", a pixel without a location says nothing, a location hook inside is ignored.  =tests/arena2/test-arena2-parity.c= (=/arena2/parity/location-alerts=, =text-records=): the flavour records exist, the city of Daggerfall gets its entering line and Privateer's Hold two flavour lines.

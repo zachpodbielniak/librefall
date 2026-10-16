@@ -85,9 +85,18 @@ The Alteration and Thaumaturgy effects that move the body bind the player's =LfE
 
 Climbing, hanging, rappelling, swimming, water walking, levitation along the look pitch (=LfMotorInput.pitch=), the Jumping skill and Athleticism in the jump speed, exterior water tiles, footsteps (=LfPlayerMotor::footstep=), the head bob (=LfHeadBobber=), the motor's character values (=LfMotorAbilities=), its modes (=lf_player_motor_get_mode()=) and its save state are described in [[file:movement.org][movement.org]]; where the water is, in [[file:water.org][water.org]].  The step above is the =ground= mode of that page.
 
+* Riding (M7 parity, U7.3)
+
+=lf_player_motor_set_ride_base(motor, base)= is Daggerfall Unity's =PlayerMotor.IsRiding= with =PlayerSpeedChanger='s riding base (375 on a horse, 250 with a cart; =LfTransport= sets it, [[file:../travel/transport.org][travel/transport.org]]): walking moves at =(S + base) / 39.5=, running at that times =1.35 + running / 200=, a rider neither crouches nor sneaks (=PlayerHeightChanger=, =CanRunUnlessRiding=), swimming keeps the swim speed, and the head bob's style is =horse=.  0 or less (or not finite) is on foot.
+
+| Ride | S = 50 walk | run (running 50) |
+|------+-------------+------------------|
+| horse (375) | 10.76 | 17.21 |
+| cart (250) | 7.59 | 12.15 |
+
 * Not yet
 
-Riding (horse and cart heights and speeds) belongs to the transport work.
+Riding heights (DFU's =controllerRideHeight=) are not modelled: a rider keeps the standing capsule.
 
 * Tests
 

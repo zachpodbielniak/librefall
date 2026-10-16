@@ -1,0 +1,44 @@
+#+title: Transport: horse, cart, wagon and ship
+#+description: LfTransport: riding modes, the motor's riding speed, the wagon and the owned ship
+#+authors: Zach Podbielniak
+#+categories: librefall travel transport m7 parity
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfTransport= ([[file:../../src/transport/lf-transport.h][src/transport/lf-transport.h]]) ports Daggerfall Unity's =TransportManager= with =PlayerSpeedChanger='s riding speeds, =PlayerEntity.WagonItems= and the inventory window's wagon rules.  One per session: =lf_transport_attach()= creates it while the session builds its M7 subsystems and keeps it as the session's object data (=lf_transport_get_for_session()=).  It is headless and deterministic and works only through the session's hooks.
+
+| Mode (=LfTransportMode= nick) | Needs | Effect |
+|-------------------------------+-------+--------|
+| =foot= | nothing | walking |
+| =horse= | an item of the transportation group, index 1, and the exterior | the motor's ride base 375 (=dfRideBase=) |
+| =cart= | index 0 (the small cart), the exterior | ride base 250 (=dfCartBase=) |
+| =ship= | an owned ship (=LfBank=) | a trip: board the ship or return; the player ends on foot |
+
+The window is [[file:../ui/parity-windows.org][the transport window]] (T); the large HUD's transport button opens it too.
+
+* Riding
+
+=lf_player_motor_set_ride_base()= ([[file:../physics/player-motor.org][physics/player-motor.org]]): the walking speed becomes (Speed + base) / 39.5 units per second, running multiplies it by 1.35 + Running / 200, crouching and sneaking stop, swimming keeps the swim speed; the head bob's style is =horse= ([[file:../physics/movement.org][movement]]).  Entering a building or a dungeon (=interior-enter=, =dungeon-enter=; DFU =HandleTransition=) puts the rider on foot, as does losing the horse or cart (=inventory-changed=).  =lf_transport_toggle_mount()=: a rider walks, a walker takes the horse, else the cart.
+
+The riding animation (=lf_transport_get_frame()=, 0 .. 3): the post-update hook advances it every 0.125 seconds (=animFrameTime=) while the rider moves on the ground and resets it to 0 otherwise; the HUD's riding view bobs with it ([[file:../ui/hud-extras.org][hud-extras.org]]).  Riding sounds are not played yet (the presentation's =LfSoundEvents= has no riding loop).
+
+* The wagon
+
+=lf_transport_get_wagon()= is an =LfContainer= (kind =house-container=, named "Wagon", load id =LF_TRANSPORT_WAGON_LOAD_ID=) that is not part of the world: the loot system never removes it.  =lf_transport_can_access_wagon()=: a cart in the inventory, and the exterior, or a dungeon within 5 units of an exit door (=DungeonWagonAccessProximityCheck=) or after the exit's wagon prompt allowed it (=lf_transport_allow_dungeon_wagon()=, forgotten on =dungeon-exit= and =dungeon-enter=); never inside a building.  =lf_transport_wagon_can_hold()=: no horse or cart (TransferItem's =blockTransport=) and at most 750 kilograms (=ItemHelper.WagonKgLimit=).  =lf_transport_put_in_wagon()= / =take_from_wagon()= move items with =inventory-changed= (=drop=, =take=); gold taken goes into the purse.
+
+The inventory window's wagon button shows the wagon as a loot view; putting an item there in the remove mode goes through =lf_transport_put_in_wagon()=; the button again goes back to the inventory.  Difference: DFU switches the remote list of the open loot window; librefall's loot window shows one container, so the wagon replaces a corpse or pile being looted.
+
+* The ship
+
+=DaggerfallBankManager.shipCoords=: the small ship lies at map pixel (2, 2), the large one at (5, 5) (=lf_transport_ship_coords()=).  Setting =ship= away from the ship keeps the map pixel and the feet, then teleports to the ship's pixel (a random start marker); aboard (=lf_transport_is_on_ship()=: boarded and at the ship's pixel) it returns to the kept pixel.  Difference: DFU restores the exact feet; librefall arrives at a start marker of that pixel, because the floating origin does not keep stored engine positions stable.
+
+* Saves
+
+Section =transport= (=lf_transport_save_state()=): "version" (=u=, 1), "mode" (the nick), "wagon" (=lf_item_collection_save_state()=), "aboard" (=b=), "board-x", "board-y" (=i=), "board-feet" (=(ddd)=).  Restoring validates everything first; a riding mode whose animal is gone restores on foot.  A new game and a save without the section give the new-game state: on foot, an empty wagon, not aboard.
+
+* Tests
+
+=tests/test-parity-transport.c= (hermetic): the motor's riding speeds, the horse bob, no crouch or sneak; the modes and their refusals, the =mode-changed= signal, lost animals, buildings and dungeons; the wagon's reach in a dungeon (the exit, the prompt's permission, leaving), its weight limit and its refusal of animals; buying a ship, boarding it and returning; the state and a real save slot; the transport window and the inventory's wagon button.  =tests/arena2/test-arena2-parity.c= (=/arena2/parity/transport=): a real new game refuses the horse in Privateer's Hold, rides outside and reaches the wagon.

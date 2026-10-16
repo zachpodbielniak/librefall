@@ -1,0 +1,32 @@
+#+title: Books
+#+description: LfBookCatalog: the user's ARENA2/BOOKS, a book item's book, and reading it
+#+authors: Zach Podbielniak
+#+categories: librefall items books m7 parity
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daggerfall's books are the =BOKnnnnn.TXT= files of =ARENA2/BOOKS= (91 in the Steam release), read by =LfBookFile= ([[file:../formats/00_index.org][formats]]).  librefall stores no book text; the catalog ([[file:../../src/items/lf-book-catalog.h][src/items/lf-book-catalog.h]]) lists and opens the user's files, and the book reader shows them ([[file:../ui/parity-windows.org][ui/parity-windows.org]]).
+
+| Function | Daggerfall Unity | Behaviour |
+|----------+------------------+-----------|
+| =lf_book_catalog_list(vfs)= | =ItemHelper.bookIDNameMapping= | the ids of "BOK" + five digits + ".TXT" (any case) up to 255, ascending |
+| =lf_book_catalog_find_path(vfs, id)= | =GetBookFileName= | the file of a book id, =NULL= when missing |
+| =lf_book_catalog_open(vfs, id, error)= | =BookFile.OpenBook= | the =LfBookFile= |
+| =lf_book_catalog_pick(vfs, seed)= | =GetRandomBookID= | the book at =seed= modulo the catalog: deterministic (an item's uid), no random stream used |
+| =lf_book_catalog_resolve_item(vfs, item)= | =ItemBuilder.CreateRandomBook='s message | the book of a books-group item |
+
+* A book item's book
+
+A book item carries its book in its message (the low byte is the id, as =lf_book_file_message_to_filename()=).  Loot made before M7 (=lf_item_builder_create_random_book()=) leaves the message at 0 for every book; =lf_book_catalog_resolve_item()= therefore treats message 0 as unassigned (unless book 0 is the only one) and picks a book from the item's uid, storing it in the message so the item keeps (and saves) its book.  A picked book 0 is stored as 256: the same file, but no longer unassigned.
+
+* Limits
+
+- Book items are still named and priced by their template ("Book"), not by the book's title and =LfBookFile='s price (DFU's =ItemHelper.GetItemName= and =CreateRandomBook=); the shop price note of the roadmap stands.  The reader shows the title.
+- Daggerfall Unity's book replacements and images (=Text/Books/BookImages=) are DFU mod content and not read.
+
+* Tests
+
+=tests/test-parity-windows.c= (=/parity-windows/book-catalog=, =book-reader=, =book-inventory=): a synthetic =BOOKS= directory with two invented books and a stray file.  =tests/arena2/test-arena2-parity.c= (=/arena2/parity/books=): every book of the user's data opens, every page tokenizes, the reader lays each out and pages to its end, a loot book item finds its book.

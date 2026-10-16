@@ -58,8 +58,8 @@
 #define ICON_W             (24.0f)
 #define ICON_H             (12.0f)
 /* the riding view without art: MRED00I0.IMG's size */
-#define RIDING_W           (320.0f)
-#define RIDING_H           (90.0f)
+#define RIDING_W           (100.0f)
+#define RIDING_H           (97.0f)
 /* TransportManager.ScaleFactorX */
 #define RIDING_SCALE_X     (0.8f)
 #define TOOLTIP_PAD        (2.0f)
@@ -810,12 +810,13 @@ build_large(
 	lf_ui_win_place(part, 7.0f, 8.0f, 33.0f, 30.0f);
 	if (part != NULL)
 		lf_ui_frame_set_level(part, lf_ui_frame_get_level(bar) + 2);
+	/* HUDVitals' colours: health green, fatigue red, magicka blue */
 	part = texture(w, bar, "HudLargeHealth", NULL, error);
 	if (part != NULL)
-		lf_ui_texture_set_color(LF_UI_TEXTURE(part), 0.75f, 0.0f, 0.0f, 1.0f);
+		lf_ui_texture_set_color(LF_UI_TEXTURE(part), 0.0f, 0.6f, 0.0f, 1.0f);
 	part = texture(w, bar, "HudLargeFatigue", NULL, error);
 	if (part != NULL)
-		lf_ui_texture_set_color(LF_UI_TEXTURE(part), 0.0f, 0.6f, 0.0f, 1.0f);
+		lf_ui_texture_set_color(LF_UI_TEXTURE(part), 0.75f, 0.0f, 0.0f, 1.0f);
 	part = texture(w, bar, "HudLargeMagicka", NULL, error);
 	if (part != NULL)
 		lf_ui_texture_set_color(LF_UI_TEXTURE(part), 0.1f, 0.2f, 0.85f, 1.0f);

@@ -28,7 +28,7 @@
 #define TRANSPORT_OFF_FILE  "MOVE01I0.IMG"
 #define TRANSPORT_Y         (50.0f)
 /* MOVE00I0.IMG's size, used without the art */
-#define TRANSPORT_W         (131.0f)
+#define TRANSPORT_W         (130.0f)
 #define TRANSPORT_H         (60.0f)
 
 enum {

@@ -1,23 +1,21 @@
 #+title: third-person-body
-#+description: Draws the player as a billboard flat while in third person
+#+description: Draws the player as an eight-direction, walking townsperson sprite in third person
 #+categories: librefall features
 #+authors: Zach Podbielniak
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.2.0
 
-On by default.  Adds one flat at activation, hidden; a late =post-update= handler moves it to the player's feet each frame and shows it only in =third-person= mode.  Deactivation hides it.
+On by default.  Since M7 (parity unit U7.3) the body is an =LfPlayerBody= ([[file:../entity/player-body.org][entity/player-body.org]]): the townsfolk archive of the player's race, gender and outfit, seen from eight directions (from behind in third person), walking at four frames per second while the player moves and standing otherwise, turned with the camera rig's yaw.  A late =post-update= handler follows the rig's player position and yaw and the session player's character; the =post-draw= handler draws it, only in =third-person= mode.  Deactivation removes both handlers (the feature's owned hooks) and frees the GPU data.  The body is reachable as the feature's object data ="player-body"=.
 
 | Option  | Default | Meaning                                  |
 |---------+---------+------------------------------------------|
-| archive | 182     | TEXTURE.nnn archive of the body flat     |
-| record  | 0       | record in that archive                   |
+| archive | the race's | a TEXTURE.nnn archive laid out as a townsperson's (five walking records) to use instead |
 
 #+begin_src yaml
 features:
   third-person-body:
-    archive: 182
-    record: 0
+    archive: 385
 #+end_src
 
-A non-numeric or out-of-range option (archive 0..511, record 0..127), or a missing texture, refuses activation with a warning; the rest of the game runs.  An 8-direction animated body is a roadmap item.
+A non-numeric or out-of-range archive (0..511) refuses activation with a warning; the rest of the game runs.  The old =record= option is ignored.  Before M7 the body was one static flat (=TEXTURE.182= record 0).

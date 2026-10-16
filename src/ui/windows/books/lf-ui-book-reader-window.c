@@ -95,15 +95,19 @@ font_name(gint font)
 	return g_strdup_printf("FONT%04d.FNT", font);
 }
 
-/* the height of a line in the skin's default font */
+/* the height of a line in @font (-1: the skin's default) */
 static gfloat
-line_height(LfUiWindows *w)
-{
+line_height(
+	LfUiWindows *w,
+	gint         font
+){
+	g_autofree gchar *name = NULL;
 	LfUiSkin *skin;
 	gfloat height;
 
 	skin = lf_ui_manager_get_skin(w->ui);
-	if (skin != NULL && lf_ui_skin_measure_text(skin, NULL, "Ag", NULL, &height) && height >= 4.0f)
+	name = font_name(font);
+	if (skin != NULL && lf_ui_skin_measure_text(skin, name, "Ag", NULL, &height) && height >= 4.0f)
 		return height;
 	return BOOK_LINE_H;
 }
@@ -149,8 +153,8 @@ layout(
 	GError      **error
 ){
 	g_autoptr(GString) text = NULL;
-	guint per_page;
-	guint used;
+	gfloat used;
+	guint lines;
 	guint p;
 	guint i;
 
@@ -222,19 +226,23 @@ layout(
 		return FALSE;
 	}
 
-	/* --- the shown pages --- */
-	per_page = (guint)(BOOK_PAGE_H / line_height(w));
-	per_page = CLAMP(per_page, 1u, (guint)LF_UI_BOOK_READER_LINES);
-	used = per_page;
+	/* --- the shown pages: lines in their fonts' heights --- */
+	used = BOOK_PAGE_H + 1.0f;
+	lines = 0;
 	for (i = 0; i < state->lines->len; i++) {
 		const BookLine *line;
+		gfloat height;
 
 		line = &g_array_index(state->lines, BookLine, i);
-		if (used >= per_page || (line->page_start && used > 0)) {
+		height = line_height(w, line->font);
+		if (lines == 0 || used + height > BOOK_PAGE_H || lines >= LF_UI_BOOK_READER_LINES ||
+		    line->page_start) {
 			g_array_append_val(state->pages, i);
-			used = 0;
+			used = 0.0f;
+			lines = 0;
 		}
-		used++;
+		used += height;
+		lines++;
 	}
 	return TRUE;
 }
@@ -244,7 +252,7 @@ static void
 refresh(LfUiWindows *w)
 {
 	BookState *state;
-	gfloat height;
+	gfloat y;
 	guint first;
 	guint last;
 	guint i;
@@ -252,7 +260,7 @@ refresh(LfUiWindows *w)
 	state = book_state(w->ui);
 	if (state == NULL)
 		return;
-	height = line_height(w);
+	y = BOOK_PAGE_Y;
 	first = state->page < state->pages->len ? g_array_index(state->pages, guint, state->page) : 0;
 	last = state->page + 1 < state->pages->len ? g_array_index(state->pages, guint, state->page + 1)
 	       : state->lines->len;
@@ -272,11 +280,13 @@ refresh(LfUiWindows *w)
 		{
 			const BookLine *line;
 			g_autofree gchar *font = NULL;
+			gfloat height;
 
 			line = &g_array_index(state->lines, BookLine, index);
 			font = font_name(line->font);
-			lf_ui_win_place(frame, BOOK_PAGE_X, BOOK_PAGE_Y + (gfloat)i * height, BOOK_PAGE_W,
-			                height);
+			height = line_height(w, line->font);
+			lf_ui_win_place(frame, BOOK_PAGE_X, y, BOOK_PAGE_W, height);
+			y += height;
 			lf_ui_font_string_set_font(LF_UI_FONT_STRING(frame), font);
 			lf_ui_font_string_set_justify(LF_UI_FONT_STRING(frame),
 			                              line->centred ? LF_UI_JUSTIFY_CENTER : LF_UI_JUSTIFY_LEFT);
@@ -337,6 +347,45 @@ on_key(
 	else if (g_ascii_strcasecmp(key, "Left") == 0 || g_ascii_strcasecmp(key, "PageUp") == 0 ||
 	         g_ascii_strcasecmp(key, "WheelUp") == 0)
 		lf_ui_book_reader_window_turn(w->ui, -1);
+}
+
+/*
+ * on_show:
+ * Opened without a book (lf.ui.open(), an addon): the first book of the
+ * catalog, so the window never shows an empty page.
+ */
+static void
+on_show(
+	LfUiFrame   *frame,
+	LfUiScript   slot,
+	LfHookEvent *args,
+	gpointer     user_data
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GArray) ids = NULL;
+	g_autoptr(LfBookFile) book = NULL;
+	LfUiWindows *w;
+	BookState *state;
+
+	(void)frame;
+	(void)slot;
+	(void)args;
+	w = (LfUiWindows *)user_data;
+	state = book_state(w->ui);
+	if (state == NULL || state->pages->len > 0)
+		return;
+	session = lf_ui_windows_get_session(w);
+	if (session == NULL)
+		return;
+	ids = lf_book_catalog_list(lf_session_get_vfs(session));
+	if (ids->len > 0)
+		book = lf_book_catalog_open(lf_session_get_vfs(session), g_array_index(ids, gint, 0), NULL);
+	if (book == NULL || !layout(w, state, book, NULL))
+		return;
+	g_free(state->title);
+	state->title = g_strdup(lf_book_file_get_title(book));
+	state->open = TRUE;
+	refresh(w);
 }
 
 static void
@@ -456,6 +505,8 @@ lf_ui_book_reader_window_create(
 	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_KEY_DOWN, on_key, lf_ui_windows_state_ref(w),
 	                       lf_ui_windows_state_unref);
 	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_HIDE, on_hide, lf_ui_windows_state_ref(w),
+	                       lf_ui_windows_state_unref);
+	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_SHOW, on_show, lf_ui_windows_state_ref(w),
 	                       lf_ui_windows_state_unref);
 	return root;
 }
