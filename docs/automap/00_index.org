@@ -1,0 +1,33 @@
+#+title: Automaps
+#+description: The dungeon and interior automap (discovery, notes, 3D view) and the exterior town map, with their windows
+#+authors: Zach Podbielniak
+#+categories: librefall automap m8
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:30:00-04:00
+#+version: 0.1.0
+
+The automaps of milestone 8 (unit U8.3, written as a parallel lane while M5 ran; see [[file:../design/lane-requests/automap.org][lane-requests/automap.org]] for the wiring integration adds).  Two maps, both ported from Daggerfall Unity (MIT):
+
+- [[file:automap.org][automap.org]]: the dungeon and interior automap: =LfAutomapGeometry= (the scene's collision cut into reveal segments), =LfAutomap= (discovery by ray casts, visited-this-run, the entrance, user notes, per-space records, save state), =LfAutomapCamera= (top and 3D views, rotation, zoom, pan, slice plane, palette) and =LfAutomapRenderer= (the 3D pass)
+- [[file:exterior.org][exterior.org]]: the town map: =LfExteriorAutomap= (RMB block layout, DFU building colours, name plates through =LfAutomapNameProvider=, player position and heading)
+- [[file:windows.org][windows.org]]: the two windows on the =LfUiFrame= model (=AutomapWindow=, =ExteriorAutomapWindow=), the =AutomapView= widget, buttons, keys and frame names
+
+* Files
+
+| File | Contents |
+|------+----------|
+| =src/automap/lf-automap-geometry.{h,c}= | =LfAutomapGeometry=, =LfAutomapSurface= |
+| =src/automap/lf-automap.{h,c}= | =LfAutomap= |
+| =src/automap/lf-automap-camera.{h,c}= | =LfAutomapCamera=, =LfAutomapViewMode=, =lf_automap_surface_color()=, =lf_automap_clip_below()= |
+| =src/automap/lf-automap-renderer.{h,c}= | =LfAutomapRenderer= (presentation, GPU) |
+| =src/automap/lf-exterior-automap.{h,c}= | =LfExteriorAutomap=, =LfExteriorAutomapBuilding=, =LfAutomapNameProvider= |
+| =src/automap/lf-automap-private.h= | one include of every automap header (until =librefall.h= includes them) |
+| =src/ui/windows/automap/lf-ui-automap-view.{h,c}= | =LfUiAutomapView= ("AutomapView" widget) |
+| =src/ui/windows/automap/lf-ui-automap-window.{h,c}= | =AutomapWindow=, =lf_ui_automap_toggle()= |
+| =src/ui/windows/automap/lf-ui-exterior-automap-window.{h,c}= | =ExteriorAutomapWindow= |
+| =tests/test-automap.c= | hermetic tests |
+| =tests/arena2/test-arena2-automap.c= | real-data checks (Privateer's Hold, Daggerfall, the Daggerfall region, the art) |
+
+* Data used
+
+Everything comes from the user's ARENA2 at run time: the scene geometry (BLOCKS.BSA, ARCH3D.BSA through the builders), the RMB automap bytes and building records, and the art =AMAP00I0.IMG= (window), =AMAP01I0.IMG= (3D grid button), =TOWN00I0.IMG= (town map caption).  No game text or image is copied; building type names are English labels written for librefall.

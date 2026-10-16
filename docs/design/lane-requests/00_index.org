@@ -3,9 +3,11 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.2.0
 
 Lanes run beside a milestone's workflow and may not edit its shared files (=src/lf-enums.h=, =src/config/lf-config.c= and the regenerated files, =docs/hooks/reference.org=, =src/main.c=, =src/librefall.h=, =src/scripting/lf-script-api-private.h=, =Makefile= / =rules.mk=, =src/session/lf-session.c=, =src/game/lf-game.c=, =src/ui/windows/lf-ui-windows.c=).  Each lane lists here exactly what the next contract applies for it.
 
+- [[file:quest.org][quest.org]]: the quest engine core (M7 U7.1-U7.4)
 - [[file:travel.org][travel.org]]: M8 lane travel (U8.1 travel map and fast travel, U8.2 random encounters, U8.4 weather)
+- [[file:automap.org][automap.org]]: the automaps (M8 U8.3): headers, session ownership and ticking, the save section, =map.*= and =debug.reveal-automap=, window kinds and the =automap= action, the =AutomapView= widget, key forwarding, the =lf.automap= module, the test-arena2 target

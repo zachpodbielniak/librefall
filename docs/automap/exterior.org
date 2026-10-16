@@ -1,0 +1,48 @@
+#+title: Exterior automap (town map)
+#+description: LfExteriorAutomap: the RMB block layout of a location, building colours, name plates through LfAutomapNameProvider, the player's position
+#+authors: Zach Podbielniak
+#+categories: librefall automap m8
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:30:00-04:00
+#+version: 0.1.0
+
+A port of Daggerfall Unity's =ExteriorAutomap= (=CreateExteriorLayoutTexture=, =CreateBuildingNameplates=, =UpdatePlayerMarker=), =RMBLayout.GetBuildingData= / =IsResidence= and DaggerfallUI's default automap colours (MIT License, Copyright (C) 2009-2023 Daggerfall Workshop).  GPU-free; =LfAutomapRenderer= draws it.
+
+* Layout
+
+=lf_exterior_automap_new_for_location(blocks, location, error)= reads every exterior RMB block of the location, resolving names exactly as the location builder does (=lf_location_get_block_name()= then =lf_blocks_file_check_name()=); a missing block fails with =LF_ERROR_NOT_FOUND=.  =lf_exterior_automap_new(name, w, h)= plus =lf_exterior_automap_set_block()= builds one by hand (tests, mods).
+
+Every RMB block carries a 64 x 64 automap image whose bytes are the building type plus one (0 empty, =0xfb= ground flats).  The layout is =width * 64= by =height * 64= pixels, one pixel per 1.6 m, north up:
+
+- block (x, y) covers columns =x * 64 ..= and, from the top, rows =(height - 1 - y) * 64 ..= (block row 0 is the southern row, drawn at the bottom, as DFU's texture);
+- inside a block the bytes are stored north row first, so byte (bx, by) lands at (=x * 64 + bx=, =(height - 1 - y) * 64 + by=).
+
+=lf_exterior_automap_render(show_all)= returns the RGBA pixels:
+
+| Bytes (type + 1) | Class | Colour |
+|------------------+-------+--------|
+| 12 guild hall, 15 temple | temples and guilds | (69, 125, 195) |
+| 1 alchemist, 3 armorer, 4 bank, 6 bookseller, 7 clothing, 9 gems, 10 general store, 11 library, 13 pawn shop, 14 weapon smith | shops | (190, 85, 24) |
+| 16 tavern | taverns | (85, 117, 48) |
+| 2 house for sale, 5 town4, 8 furniture, 17 palace, 18 .. 23 houses, 24 town23 | houses and the rest | (69, 60, 40) |
+| 25 ship, 117, 224, 250, 251 specials | hidden; houses with =show_all= | (69, 60, 40) |
+| 0, =0xfb= ground flats | transparent | |
+| anything else | unknown | (255, 0, byte), so odd data shows |
+
+The Daggerfall city (8 x 8 blocks) has 647 buildings and colours every class; every one of the 1331 locations of the Daggerfall region lays out.
+
+* Buildings and name plates
+
+=lf_exterior_automap_get_building()= gives =LfExteriorAutomapBuilding= records in block row, column, subrecord order: the =LfBuildingKey= (block column, row, subrecord, door 0), the building type, name seed, faction, quality and exterior model from the block's FLD building data and subrecords, and the plate anchor in layout pixels: Unity (=XPos=, =4096 - ZPos=) times the global scale, i.e. =x * 64 + XPos / 64= across and =ZPos / 64= down from the block's top edge.
+
+Names come from an =LfAutomapNameProvider= (=lf_exterior_automap_set_name_provider()=), a GInterface with one method, =get_building_name(provider, automap, building)= returning a new string or =NULL=.  The building directory of M6 implements it (discovered buildings, quest places marked by NPCs, user names: DFU =CreateBuildingNameplates=).  Without a provider =lf_exterior_automap_get_building_label()= names every building that is not a residence (DFU =IsResidence=: houses 1 to 4; houses 5 and 6, ships, town4/town23 and specials get none either) with its type (=lf_exterior_automap_type_name()=: "Alchemist", "Tavern", "Guild Hall", ...).
+
+* The player
+
+=lf_exterior_automap_engine_to_layout(origin, position, x, y)= maps an engine position to layout pixels; =origin= is the engine position of the location's origin (=lf_overworld_get_pixel_scene_origin()= of the map pixel: the corner of block (0, 0)), so it stays right across the floating origin and for custom-positioned locations.  =lf_exterior_automap_heading(yaw)= turns the session's heading into degrees clockwise from north on the map (=180 - yaw=).
+
+=lf_exterior_automap_layout_to_view(pivot_x, pivot_y, scale, rotation, x, y)= is the view transform the window draws with: the pivot at the centre, scaled, turned clockwise on a y-down screen (the same rotation raylib's textured quads use), so plates, arrow and layout always agree.
+
+* Tests
+
+=tests/test-automap.c=: the palette and type names; a synthetic 2 x 2 town (=lf_tb_rmb= with patched building types and automap bytes): pixel colours and positions (row 0 at the bottom), ground flats removed even with =show_all=, building keys and plate anchors, default labels, a test provider, the coordinate mapping, the heading and the view transform; the fixture world's town through the window.  =tests/arena2/test-arena2-automap.c=: Daggerfall lays out all 64 blocks with every class coloured and plates on the layout; every town of the Daggerfall region lays out.

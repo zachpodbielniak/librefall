@@ -1,0 +1,102 @@
+#+title: Dungeon and interior automap
+#+description: LfAutomapGeometry, LfAutomap, LfAutomapCamera and LfAutomapRenderer: what the player has seen inside, how it is remembered and saved, and how it is drawn
+#+authors: Zach Podbielniak
+#+categories: librefall automap m8
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:30:00-04:00
+#+version: 0.1.0
+
+The inside automap follows Daggerfall Unity's =Automap= (=Assets/Scripts/Game/Automap.cs=), its window (=DaggerfallAutomapWindow.cs=) and its shader (=Shaders/DaggerfallAutomap.shader=), MIT License, Copyright (C) 2009-2023 Daggerfall Workshop.  Everything except the renderer is GPU-free and runs headless.
+
+* Overview
+
+#+begin_example
+ LfWorld::space-changed ──▶ lf_automap_geometry_new_from_scene(scene)        (dungeon / interior)
+                            lf_automap_set_space(key, geometry, arrival)
+ every tick ──▶ lf_automap_update(automap, session, dt) ──▶ lf_automap_step() ──▶ lf_automap_scan()  (5 Hz)
+                                                                        rays ──▶ segments revealed + visited
+ window open ──▶ LfAutomapCamera (view) ──▶ LfAutomapRenderer (3D pass into a render texture) ──▶ AutomapView
+ save / load ──▶ lf_automap_save_state() / lf_automap_restore_state()      (section "automap")
+#+end_example
+
+* Geometry and segments (=LfAutomapGeometry=)
+
+DFU copies the dungeon's models onto an automap layer and reveals them a model at a time.  librefall's builders keep no model boundaries, so the automap takes the triangles of the scene's collision sink (=lf_scene_get_collision_geometry()=: exactly the drawn surfaces, already in engine space) and groups them into /segments/:
+
+1. every triangle falls into the cubic cell (edge =LF_AUTOMAP_CELL_SIZE=, 8 m) of its centroid;
+2. inside a cell, triangles sharing a corner (corners quantised to a centimetre) join one segment (union-find; the smaller index stays root, so the result is deterministic);
+3. segments are numbered by their first triangle.
+
+Connected pieces of surface are already close to Daggerfall's models (Privateer's Hold has 213 of them); the cells only split the few large pieces, so a hall seen through a doorway does not reveal the whole wing behind it.  Privateer's Hold gives 8909 triangles in 966 segments, built in a few milliseconds.
+
+=lf_automap_geometry_add_scene_objects()= adds the collision of action models (platforms, moving walls) and action doors at the transform they were built with, one segment per object.  =lf_automap_geometry_new_segment()= / =lf_automap_geometry_add_triangle()= let a caller that knows model boundaries add explicit segments instead (see the lane request about recording model ranges in the builders).
+
+Surfaces (=LfAutomapSurface=, nicks =floor=, =wall=, =door=, =water=, =ladder=): the collision tags pick water and ladders; doors come from door objects; anything else is a floor when its normal is within 45 degrees of vertical, either way up (classic winding mirrored into engine space is not reliable enough to tell floors from ceilings, and the slice plane removes ceilings above the player anyway), else a wall.
+
+Ray casts (=lf_automap_geometry_raycast()=) use libregnum's =LrgCollisionMesh= with the segment index as the triangle tag; the hierarchy is built on the first cast after a change.
+
+* Discovery (=LfAutomap=)
+
+=lf_automap_scan(automap, eye, yaw, pitch, occluders)= is one pass of DFU's =CheckForNewlyDiscoveredMeshes=:
+
+- one ray straight down from the eye, =LF_AUTOMAP_RAY_DOWN= (3 m);
+- a fan of view rays: the view direction and 15 and 30 degrees either side, level, 15 degrees down and 10 up, each =LF_AUTOMAP_RAY_VIEW= (30 m) long, each followed by downward rays every metre along it up to its hit (DFU steps down along its one view ray the same way);
+- every segment a ray hits is revealed and visited.
+
+DFU casts two "protection" rays 10 cm beside each ray and checks the true level geometry against the automap copy, so gaps and closed doors do not leak.  librefall's equivalent is the =occluders= collision world (the session passes the world's =LfCollisionWorld=: static triangles, doors and objects): when it hits something nearer than the automap geometry (more than 5 cm nearer), the ray stops there and reveals nothing.  The fan replaces DFU's single view ray because librefall's segments are finer than DFU's models.
+
+=lf_automap_step(automap, dt, ...)= scans =LF_AUTOMAP_SCAN_HZ= (5) times a second; the first step after a space change scans at once.  =lf_automap_update(automap, session, dt)= takes the eye (=lf_player_motor_get_eye_position()=), the look (=lf_session_get_player_look()=) and the world's collision, and does nothing while the player is dead.
+
+Visited: segments seen since the space was entered are /visited/ and drawn in colour; revealed segments from an earlier visit are drawn grey until seen again (DFU =visitedInThisRun= / =RENDER_IN_GRAYSCALE=).  Visits are not saved.
+
+Entrance: =lf_automap_set_space()= takes the entrance (the arrival point when following a session); it is discovered once it is within =LF_AUTOMAP_ENTRANCE_REVEAL= (100 m) of the eye with nothing (automap geometry, occluders) in between (DFU's three rays from the entrance cube to the player).  The renderer shows a discovered entrance as a green beacon and cube.
+
+Debug and scripts: =lf_automap_reveal_all()= (DFU's =revealautomap= console command; =debug.reveal-automap=), =lf_automap_hide_all()=, =lf_automap_reveal_segment()=.
+
+* Notes
+
+User notes are DFU's user note markers: =lf_automap_add_note(automap, position, text)= returns an id unique in its space (never reused), =lf_automap_edit_note()=, =lf_automap_remove_note()=, =lf_automap_get_note()= (creation order), =lf_automap_find_note(position, radius)= (the nearest).  An empty text is a plain marker.  The renderer draws notes as orange beacons; the window writes notes at the player's position (DFU places them where the map is double-clicked).
+
+* Records and memory
+
+Every space has a record keyed by =lf_world_get_space_key()= (="dungeon:<x>,<y>"=, ="interior:<x>,<y>:<bx>,<by>:<record>"=): the revealed bit set, the triangle and segment counts it was made for, the entrance and the notes.  =lf_automap_set_space(automap, key, geometry, entrance)= recalls (and makes most recent) or creates the record; a record whose counts differ from the geometry starts its discovery over (a changed BLOCKS.BSA must not reveal the wrong pieces) but keeps its notes and entrance.  =NULL= as the key (the exterior) leaves every record alone.
+
+The most recent =lf_automap_get_memory_limit()= records are kept (default =LF_AUTOMAP_DEFAULT_MEMORY=, 50; DFU keeps a configurable number of dungeons); the current record is never dropped.
+
+* Save state
+
+=lf_automap_save_state()= returns =a{sv}=:
+
+| Key | Type | Meaning |
+|-----+------+---------|
+| =version= | =u= | =LF_AUTOMAP_STATE_VERSION= (1) |
+| =memory-limit= | =u= | records kept |
+| =spaces= | =a(suuaybb(ddd)ua(uddds))= | oldest record first: key, triangle count, segment count, revealed bit set (bit /i/ of byte /i/ / 8 is segment /i/; =(segments + 7) / 8= bytes), has entrance, entrance discovered, entrance x y z, next note id, notes (id, x, y, z, text) |
+
+=lf_automap_restore_state()= validates everything before it touches the automap (type, version, bit set lengths, finite positions, note ids > 0) and fails with =LF_ERROR_INVALID_DATA= otherwise.  The current space keeps its geometry and recalls its record from the state.  Privateer's Hold after a full reveal is a few hundred bytes.
+
+The save section ("automap") and its registration are integration's (see the lane request).
+
+* View (=LfAutomapCamera=)
+
+| | Top (=top=, DFU View2D) | 3D (=3d=, DFU View3D) |
+|-+-------------------------+----------------------|
+| camera | 150 m above the pivot (=LF_AUTOMAP_TOP_HEIGHT=) times the zoom | behind the pivot at sqrt(8^2 + 20^2) m times the zoom, elevation 21.8 degrees (=atan(8/20)=, tilt 5 .. 85) |
+| field of view | 15 degrees | 45 degrees |
+| up | the rotated north | +Y |
+
+Rotation 0 shows north (engine -Z) up; positive rotation turns the map clockwise (at 90 degrees west is up).  =lf_automap_camera_get_axes()= gives the screen's up and right on the ground; =lf_automap_camera_pan(up, right)= moves the pivot along them.  Zoom is clamped to 0.05 .. 20.  =lf_automap_camera_reset(pivot)= is DFU's reset view (pivot at the player's eye, rotation 0, zoom 1, default elevation and slice).
+
+Slice plane: the eye height plus the slice bias (=LF_AUTOMAP_SLICE_BIAS= 0.2 m, DFU =defaultSlicingBiasY=); upstairs and downstairs move the bias.  Geometry above the plane is cut away (=lf_automap_clip_below()= clips each triangle to at most two).
+
+Palette (=lf_automap_surface_color()=): floors earth (0.50, 0.42, 0.30), walls pale stone (0.86, 0.80, 0.64), doors wood (0.72, 0.36, 0.12), water DFU's water colour (0.0, 0.3, 0.5), ladders (0.62, 0.58, 0.38); every colour fades with the distance below the slice plane as DFU's shader does (=1 - min(0.6, distance / 20)=); not visited: the luminance grey (0.3, 0.59, 0.11).  DFU colours with the models' textures; the flat palette keeps the map readable and the 3D view shades walls by their horizontal facing.
+
+* Rendering (=LfAutomapRenderer=, presentation)
+
+=lf_automap_renderer_render(renderer, automap, camera, feet, eye_height, yaw, w, h)= draws into the renderer's render texture (transparent background, so the window art shows behind): every revealed triangle clipped at the slice plane through rlgl's immediate batch with per-vertex colours and back-face culling off (both sides), then the markers: the player's red arrow on the floor and red beacon (DFU =PlayerMarkerArrow= and =BeaconPlayerPosition=), the discovered entrance (green beacon and cube), notes (orange), the 3D pivot (blue).  =lf_automap_renderer_draw(x, y, w, h)= blits the result.  =lf_automap_renderer_release_gpu()= frees the textures.  Privateer's Hold fully revealed draws about 8200 triangles.
+
+* Tests
+
+=tests/test-automap.c= (hermetic): surface classification, segmentation (shared corners, cells, tags, determinism), explicit segments and ray casts, discovery reach (ahead within 30 m, nothing 45 m ahead or behind, turning round), occluders (a door stops the rays), the entrance (behind a wall, in sight, kept by the record), the scan rate, notes, the memory limit, the save round trip (recall, other geometry starts over, restore while inside) and damaged states, the camera, clipping, the palette; with the fixture world: following a session into a dungeon and out to a town, and the windows.
+
+=tests/arena2/test-arena2-automap.c= (real data): Privateer's Hold builds (triangles = collision + door and platform collision, floors, walls and doors present, under 5 s), the start reveals the floor under the player and the entrance, a turn on the spot reveals less than half, reveal-all and the save state round trip.
