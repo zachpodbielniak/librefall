@@ -849,6 +849,7 @@ enum {
 	SIGNAL_TEXT_REQUESTED,
 	SIGNAL_QUEST_REQUESTED,
 	SIGNAL_TRANSFORMED,
+	SIGNAL_CURED,
 	N_SIGNALS
 };
 
@@ -933,6 +934,19 @@ lf_curses_class_init(LfCursesClass *klass)
 	signals[SIGNAL_TRANSFORMED] = g_signal_new("transformed", G_TYPE_FROM_CLASS(klass),
 	                                           G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                           G_TYPE_NONE, 1, LF_TYPE_CURSE);
+
+	/**
+	 * LfCurses::cured:
+	 * @curses: the keeper
+	 * @curse: the curse that ended (an #LfCurse value)
+	 *
+	 * The player's curse is gone; the quest machine ends the curse's
+	 * quests (DFU EndVampireQuests: every running "P0" quest;
+	 * EndLycanthropyQuests: $CUREWER).
+	 */
+	signals[SIGNAL_CURED] = g_signal_new("cured", G_TYPE_FROM_CLASS(klass),
+	                                     G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+	                                     G_TYPE_NONE, 1, LF_TYPE_CURSE);
 }
 
 static void
@@ -1276,9 +1290,13 @@ lf_curses_update(LfCurses *self)
 			self->curse = curse;
 			g_signal_emit(self, signals[SIGNAL_TRANSFORMED], 0, curse);
 		} else {
+			LfCurse cured;
+
 			/* cured */
+			cured = self->curse;
 			self->curse = LF_CURSE_NONE;
 			self->cure_running = FALSE;
+			g_signal_emit(self, signals[SIGNAL_CURED], 0, cured);
 		}
 	}
 

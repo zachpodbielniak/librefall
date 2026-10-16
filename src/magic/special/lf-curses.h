@@ -628,9 +628,8 @@ G_DECLARE_FINAL_TYPE(LfCurses, lf_curses, LF, CURSES, GObject)
  * notices infections (and the region they started in), their warning
  * dreams and the curse that follows, runs the vampire's transformation
  * (clan from the region of infection, cemetery, videos, record 401),
- * starts the racial and cure quests on their days and takes the Oghma
- * Infinium's level up.  Its state is the session save's "curses"
- * section.
+ * notices cures and starts the racial and cure quests on their days.
+ * Its state is the session save's "curses" section.
  *
  * Signals:
  *
@@ -642,7 +641,9 @@ G_DECLARE_FINAL_TYPE(LfCurses, lf_curses, LF, CURSES, GObject)
  *   machine starts quest @name; a %NULL name asks for a quest of the
  *   vampire guild group for faction id (DFU GetGuildQuest(Vampires));
  * - #LfCurses::transformed (#LfCurse): the player became @curse (after
- *   the transformation scene).
+ *   the transformation scene);
+ * - #LfCurses::cured (#LfCurse): the player's curse ended; the quest
+ *   machine ends its quests (DFU EndVampireQuests, EndLycanthropyQuests).
  */
 
 /**
@@ -692,8 +693,8 @@ lf_curses_get_for_session(LfSession *session);
  * new infections remember the region, dreams and the vampire's death
  * request their videos, a new vampire gets the clan of its region of
  * infection, wakes in a cemetery of the current region (when it has
- * one) and sees record 401, racial and cure quests start on their days,
- * the Oghma Infinium's level up is taken.
+ * one) and sees record 401, a cured curse emits #LfCurses::cured,
+ * racial and cure quests start on their days.
  */
 void
 lf_curses_update(LfCurses *self);

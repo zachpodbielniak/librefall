@@ -202,6 +202,7 @@ typedef struct {
 	GArray          *texts;      /* text-requested ids */
 	GPtrArray       *quests;     /* quest-requested names ("" for guild quests) */
 	guint            transformed;
+	guint            cured;
 } Fx;
 
 static void
@@ -236,6 +237,17 @@ on_quest(
 	(void)faction;
 	(void)is_cure;
 	g_ptr_array_add(((Fx *)user_data)->quests, g_strdup(name != NULL ? name : ""));
+}
+
+static void
+on_cured(
+	LfCurses *curses,
+	LfCurse   curse,
+	gpointer  user_data
+){
+	(void)curses;
+	(void)curse;
+	((Fx *)user_data)->cured++;
 }
 
 static void
@@ -308,10 +320,12 @@ fx_init(Fx *fx)
 	fx->texts = g_array_new(FALSE, FALSE, sizeof(gint));
 	fx->quests = g_ptr_array_new_with_free_func(g_free);
 	fx->transformed = 0;
+	fx->cured = 0;
 	g_signal_connect(fx->curses, "video-requested", G_CALLBACK(on_video), fx);
 	g_signal_connect(fx->curses, "text-requested", G_CALLBACK(on_text), fx);
 	g_signal_connect(fx->curses, "quest-requested", G_CALLBACK(on_quest), fx);
 	g_signal_connect(fx->curses, "transformed", G_CALLBACK(on_transformed), fx);
+	g_signal_connect(fx->curses, "cured", G_CALLBACK(on_cured), fx);
 }
 
 static void
@@ -630,6 +644,7 @@ test_vampire_infection(void)
 	g_assert_cmpint(lf_curses_get_curse(fx.manager), ==, LF_CURSE_NONE);
 	g_assert_cmpuint(tagged_spells(&fx, LF_EFFECTS_C_VAMPIRE_SPELL_TAG), ==, 0);
 	g_assert_cmpint(lf_curses_get_previous_clan(fx.curses), ==, LF_VAMPIRE_CLAN_HAARVENU);
+	g_assert_cmpuint(fx.cured, ==, 1);
 	g_assert_false(lf_curses_cure_player(fx.curses));
 	fx_clear(&fx);
 }
