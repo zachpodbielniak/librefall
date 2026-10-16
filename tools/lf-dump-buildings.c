@@ -8,7 +8,8 @@
  * (LF_DUMP_COMMANDS) by the M6 contract (U6.0); U6.2 owns it.  The path
  * is an ARENA2 directory, --location the town: one line per building
  * (key, block and record, type, quality, owner faction, opening hours,
- * name) as #LfBuildingDirectory sees it.
+ * name) as #LfBuildingDirectory sees it.  Names use the FALL.EXE name
+ * pool, NAMEGEN.DAT and TEXT.RSC of the same install.
  */
 
 #include "lf-dump.h"
@@ -57,6 +58,7 @@ lf_dump_cmd_buildings(
 	factions = lf_faction_table_new_from_vfs(vfs, NULL, NULL);
 
 	directory = lf_building_directory_new();
+	lf_building_directory_set_data(directory, vfs);
 	if (!lf_building_directory_set_location(directory, location, blocks, factions, &error)) {
 		g_printerr("lf-dump: buildings: %s\n", error->message);
 		return LF_DUMP_EXIT_ERROR;

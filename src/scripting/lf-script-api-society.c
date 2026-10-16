@@ -19,6 +19,21 @@
  *   join(id) -> bool                 joins the faction's guild
  *   building(name) -> int            a town building's key, -1 for none
  *   building_name(key) -> string | nil
+ *
+ * U6.2 additions:
+ *   set_reputation(id, value) -> bool
+ *   guild_kind(id) -> string         the LfGuildKind nick ("none")
+ *   title(id) -> string | nil        the player's rank title
+ *   leave(id) -> bool
+ *   can_join(id) -> bool, string     eligible, else false and the reason
+ *   check_service(id, service) -> bool, string
+ *                                    an LfGuildService nick allowed now
+ *   power(id) -> int                 the faction's power
+ *   legal(region) -> int             the legal reputation store
+ *   building_open(key) -> bool       opening hours now
+ *   building_locked(key) -> bool     the door rule and building-locked
+ *   discover(key)                    marks a building discovered
+ *   discovered(key) -> bool
  */
 
 #include "librefall.h"
@@ -227,8 +242,311 @@ host_society_building_name(
 	if (!lf_script_m6_require_int("lf.society.building_name", args, 0, &key, error))
 		return FALSE;
 	info = lf_building_directory_lookup(lf_session_get_buildings(session), key);
-	if (info != NULL && info->name != NULL)
-		lf_script_return_string(return_value, info->name);
+	if (info != NULL)
+		lf_script_return_string(return_value,
+			lf_building_directory_get_display_name(lf_session_get_buildings(session), key));
+	return TRUE;
+}
+
+/* --- U6.2 additions --- */
+
+static gboolean
+host_society_set_reputation(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	gint id;
+	gint value;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.society.set_reputation", n_args, 2, 2, error);
+	if (session == NULL)
+		return FALSE;
+	if (!lf_script_m6_require_int("lf.society.set_reputation", args, 0, &id, error) ||
+	    !lf_script_m6_require_int("lf.society.set_reputation", args, 1, &value, error))
+		return FALSE;
+	lf_script_return_boolean(return_value,
+		lf_faction_table_set_reputation(lf_session_get_factions(session), id, value, "script"));
+	return TRUE;
+}
+
+static gboolean
+host_society_guild_kind(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	gint id;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.society.guild_kind", n_args, 1, 1, error);
+	if (session == NULL)
+		return FALSE;
+	if (!lf_script_m6_require_int("lf.society.guild_kind", args, 0, &id, error))
+		return FALSE;
+	lf_script_return_string(return_value, lf_enum_to_nick(LF_TYPE_GUILD_KIND,
+		(gint)lf_guild_manager_get_guild_kind(lf_session_get_guilds(session), id)));
+	return TRUE;
+}
+
+static gboolean
+host_society_title(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	const gchar *title;
+	gint id;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.society.title", n_args, 1, 1, error);
+	if (session == NULL)
+		return FALSE;
+	if (!lf_script_m6_require_int("lf.society.title", args, 0, &id, error))
+		return FALSE;
+	title = lf_guild_manager_get_rank_title(lf_session_get_guilds(session), id);
+	if (title != NULL)
+		lf_script_return_string(return_value, title);
+	return TRUE;
+}
+
+static gboolean
+host_society_leave(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	gint id;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.society.leave", n_args, 1, 1, error);
+	if (session == NULL)
+		return FALSE;
+	if (!lf_script_m6_require_int("lf.society.leave", args, 0, &id, error))
+		return FALSE;
+	lf_script_return_boolean(return_value,
+		lf_guild_manager_leave(lf_session_get_guilds(session), id, FALSE));
+	return TRUE;
+}
+
+/* a refusal is not a script error: false and the reason (as a string) */
+static gboolean
+host_society_can_join(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GError) refusal = NULL;
+	LfSession *session;
+	gint id;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.society.can_join", n_args, 1, 1, error);
+	if (session == NULL)
+		return FALSE;
+	if (!lf_script_m6_require_int("lf.society.can_join", args, 0, &id, error))
+		return FALSE;
+	if (lf_guild_manager_can_join(lf_session_get_guilds(session), session, id, &refusal))
+		lf_script_return_boolean(return_value, TRUE);
+	else
+		lf_script_return_string(return_value, refusal->message);
+	return TRUE;
+}
+
+static gboolean
+host_society_check_service(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GError) refusal = NULL;
+	LfSession *session;
+	const gchar *nick;
+	gint id;
+	gint service;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.society.check_service", n_args, 2, 2, error);
+	if (session == NULL)
+		return FALSE;
+	if (!lf_script_m6_require_int("lf.society.check_service", args, 0, &id, error))
+		return FALSE;
+	nick = lf_script_require_string("lf.society.check_service", args, 1, error);
+	if (nick == NULL)
+		return FALSE;
+	if (!lf_enum_from_nick(LF_TYPE_GUILD_SERVICE, nick, &service)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "lf.society.check_service: unknown service \"%s\"", nick);
+		return FALSE;
+	}
+	if (lf_guild_manager_check_service(lf_session_get_guilds(session), session, id,
+	                                   (LfGuildService)service, &refusal))
+		lf_script_return_boolean(return_value, TRUE);
+	else
+		lf_script_return_string(return_value, refusal->message);
+	return TRUE;
+}
+
+static gboolean
+host_society_power(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	gint id;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.society.power", n_args, 1, 1, error);
+	if (session == NULL)
+		return FALSE;
+	if (!lf_script_m6_require_int("lf.society.power", args, 0, &id, error))
+		return FALSE;
+	lf_script_return_int(return_value, lf_faction_table_get_power(lf_session_get_factions(session), id));
+	return TRUE;
+}
+
+static gboolean
+host_society_legal(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	gint region;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.society.legal", n_args, 1, 1, error);
+	if (session == NULL)
+		return FALSE;
+	if (!lf_script_m6_require_int("lf.society.legal", args, 0, &region, error))
+		return FALSE;
+	lf_script_return_int(return_value,
+		lf_faction_table_get_legal_reputation(lf_session_get_factions(session), region));
+	return TRUE;
+}
+
+static gboolean
+host_society_building_open(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	gint key;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.society.building_open", n_args, 1, 1, error);
+	if (session == NULL)
+		return FALSE;
+	if (!lf_script_m6_require_int("lf.society.building_open", args, 0, &key, error))
+		return FALSE;
+	lf_script_return_boolean(return_value,
+		lf_building_directory_is_open(lf_session_get_buildings(session), key,
+		                              lf_session_get_world_time(session)));
+	return TRUE;
+}
+
+static gboolean
+host_society_building_locked(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	gint key;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.society.building_locked", n_args, 1, 1, error);
+	if (session == NULL)
+		return FALSE;
+	if (!lf_script_m6_require_int("lf.society.building_locked", args, 0, &key, error))
+		return FALSE;
+	lf_script_return_boolean(return_value,
+		lf_building_directory_is_door_locked(lf_session_get_buildings(session),
+		                                     lf_session_get_hooks(session), key,
+		                                     lf_session_get_world_time(session)));
+	return TRUE;
+}
+
+static gboolean
+host_society_discover(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	gint key;
+
+	(void)scripting;
+	(void)return_value;
+	session = lf_script_m6_session(user_data, "lf.society.discover", n_args, 1, 1, error);
+	if (session == NULL)
+		return FALSE;
+	if (!lf_script_m6_require_int("lf.society.discover", args, 0, &key, error))
+		return FALSE;
+	lf_building_directory_mark_discovered(lf_session_get_buildings(session), key);
+	return TRUE;
+}
+
+static gboolean
+host_society_discovered(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	gint key;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.society.discovered", n_args, 1, 1, error);
+	if (session == NULL)
+		return FALSE;
+	if (!lf_script_m6_require_int("lf.society.discovered", args, 0, &key, error))
+		return FALSE;
+	lf_script_return_boolean(return_value,
+		lf_building_directory_is_discovered(lf_session_get_buildings(session), key));
 	return TRUE;
 }
 
@@ -242,5 +560,17 @@ const LfHostFunction lf_script_api_society_functions[] = {
 	{ "lf_society_join", host_society_join },
 	{ "lf_society_building", host_society_building },
 	{ "lf_society_building_name", host_society_building_name },
+	{ "lf_society_set_reputation", host_society_set_reputation },
+	{ "lf_society_guild_kind", host_society_guild_kind },
+	{ "lf_society_title", host_society_title },
+	{ "lf_society_leave", host_society_leave },
+	{ "lf_society_can_join", host_society_can_join },
+	{ "lf_society_check_service", host_society_check_service },
+	{ "lf_society_power", host_society_power },
+	{ "lf_society_legal", host_society_legal },
+	{ "lf_society_building_open", host_society_building_open },
+	{ "lf_society_building_locked", host_society_building_locked },
+	{ "lf_society_discover", host_society_discover },
+	{ "lf_society_discovered", host_society_discovered },
 	{ NULL, NULL }
 };

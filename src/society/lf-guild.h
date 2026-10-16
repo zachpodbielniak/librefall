@@ -41,7 +41,18 @@ G_DECLARE_FINAL_TYPE(LfGuild, lf_guild, LF, GUILD, GObject)
  *
  * The kind selects Daggerfall Unity's subclass behaviour inside the
  * implementation; scripts and windows only use the functions below.
+ * The numbers come from data/tables/guilds.yaml (temples by their
+ * deity's faction id, a "default" row for other deities), the rank
+ * titles from the user's FALL.EXE (lf_guild_manager_load_names()).
  */
+
+/**
+ * LF_GUILD_RANK_NEVER:
+ *
+ * What lf_guild_get_service_rank() returns for a service the guild
+ * never offers.
+ */
+#define LF_GUILD_RANK_NEVER (99)
 
 /**
  * lf_guild_new:
@@ -199,6 +210,226 @@ gint
 lf_guild_reduced_identify_cost(
 	LfGuild *self,
 	gint     price
+);
+
+/**
+ * lf_guild_get_last_rank_change:
+ * @self: an #LfGuild
+ *
+ * Returns: the classic minute of the player's last rank change (the
+ *   join counts), 0 for a non-member
+ */
+guint32
+lf_guild_get_last_rank_change(LfGuild *self);
+
+/**
+ * lf_guild_get_guild_skills:
+ * @self: an #LfGuild
+ *
+ * Returns: (transfer full) (element-type LfSkill): the skills the rank
+ *   requirements count (Guild.GuildSkills)
+ */
+GArray *
+lf_guild_get_guild_skills(LfGuild *self);
+
+/**
+ * lf_guild_get_training_skills:
+ * @self: an #LfGuild
+ *
+ * Returns: (transfer full) (element-type LfSkill): the skills the
+ *   guild's trainers teach (empty for knightly orders and covens)
+ */
+GArray *
+lf_guild_get_training_skills(LfGuild *self);
+
+/**
+ * lf_guild_get_training_max:
+ * @self: an #LfGuild
+ * @skill: a skill
+ *
+ * Returns: the highest skill value the guild trains to (50)
+ */
+gint
+lf_guild_get_training_max(
+	LfGuild *self,
+	LfSkill  skill
+);
+
+/**
+ * lf_guild_get_training_price:
+ * @self: an #LfGuild
+ * @level: the player's level
+ *
+ * Guild.GetTrainingPrice: 100 gold per level for members, 400 for
+ * others.
+ *
+ * Returns: the price of one training session
+ */
+gint
+lf_guild_get_training_price(
+	LfGuild *self,
+	gint     level
+);
+
+/**
+ * lf_guild_get_service_rank:
+ * @self: an #LfGuild
+ * @service: a service
+ *
+ * Returns: the rank @service needs (-1 any visitor, 0 any member),
+ *   %LF_GUILD_RANK_NEVER when the guild never offers it
+ */
+gint
+lf_guild_get_service_rank(
+	LfGuild        *self,
+	LfGuildService  service
+);
+
+/**
+ * lf_guild_can_access_service:
+ * @self: an #LfGuild
+ * @service: a service
+ *
+ * Guild.CanAccessService for the player's current rank (a non-member
+ * has rank -1).
+ *
+ * Returns: %TRUE when the player may use @service
+ */
+gboolean
+lf_guild_can_access_service(
+	LfGuild        *self,
+	LfGuildService  service
+);
+
+/**
+ * lf_guild_can_access_library:
+ * @self: an #LfGuild
+ *
+ * Returns: %TRUE when the rank opens the guild's library
+ */
+gboolean
+lf_guild_can_access_library(LfGuild *self);
+
+/**
+ * lf_guild_reduced_cure_cost:
+ * @self: an #LfGuild
+ * @price: a cure price
+ *
+ * Temple.ReducedCureCost: Arkay's members pay (10 - rank) / 10.
+ *
+ * Returns: the price for the player
+ */
+gint
+lf_guild_reduced_cure_cost(
+	LfGuild *self,
+	gint     price
+);
+
+/**
+ * lf_guild_free_tavern_rooms:
+ * @self: an #LfGuild
+ * @region: the region the player is in
+ *
+ * KnightlyOrder.FreeTavernRooms: from rank 4, or in the order's region.
+ *
+ * Returns: %TRUE when taverns rent rooms for free
+ */
+gboolean
+lf_guild_free_tavern_rooms(
+	LfGuild *self,
+	gint     region
+);
+
+/**
+ * lf_guild_free_ship_travel:
+ * @self: an #LfGuild
+ *
+ * Returns: %TRUE when ships carry the player for free (knights from
+ *   rank 6)
+ */
+gboolean
+lf_guild_free_ship_travel(LfGuild *self);
+
+/**
+ * lf_guild_fast_travel:
+ * @self: an #LfGuild
+ * @duration: a travel time
+ *
+ * Temple.FastTravel: Akatosh's members travel (95 - rank)% of the time.
+ *
+ * Returns: the travel time for the player
+ */
+gint
+lf_guild_fast_travel(
+	LfGuild *self,
+	gint     duration
+);
+
+/**
+ * lf_guild_deep_breath:
+ * @self: an #LfGuild
+ * @duration: a breath time
+ *
+ * Temple.DeepBreath: Kynareth's members hold their breath
+ * (10 + rank) / 10 times as long.
+ *
+ * Returns: the breath time for the player
+ */
+gint
+lf_guild_deep_breath(
+	LfGuild *self,
+	gint     duration
+);
+
+/**
+ * lf_guild_get_avoid_death_chance:
+ * @self: an #LfGuild
+ *
+ * Temple.AvoidDeath: Stendarr saves a member of rank r from a deadly
+ * blow (not under water) with chance r in 50.
+ *
+ * Returns: the chance in percent
+ */
+gint
+lf_guild_get_avoid_death_chance(LfGuild *self);
+
+/**
+ * lf_guild_calculate_rank:
+ * @self: an #LfGuild
+ * @player: the player entity (permanent skill values)
+ * @reputation: the player's reputation with the guild's faction
+ *
+ * Guild.CalculateNewRank: the highest rank whose reputation the player
+ * has and for which at least one guild skill reaches the rank's high
+ * requirement and a second the low one; -1 (expulsion) for a negative
+ * reputation, except the Thieves Guild and the Dark Brotherhood which
+ * never expel (rank 0).
+ *
+ * Returns: the rank the player qualifies for
+ */
+gint
+lf_guild_calculate_rank(
+	LfGuild  *self,
+	LfEntity *player,
+	gint      reputation
+);
+
+/**
+ * lf_guild_is_eligible:
+ * @self: an #LfGuild
+ * @player: the player entity
+ * @reputation: the player's reputation with the guild's faction
+ *
+ * Guild.IsEligibleToJoin: the reputation of rank 0 and the skills of
+ * rank 0 (one high, two in all).
+ *
+ * Returns: %TRUE when the player may join
+ */
+gboolean
+lf_guild_is_eligible(
+	LfGuild  *self,
+	LfEntity *player,
+	gint      reputation
 );
 
 G_END_DECLS

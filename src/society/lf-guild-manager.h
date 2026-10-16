@@ -34,6 +34,52 @@ G_BEGIN_DECLS
  */
 #define LF_GUILD_MANAGER_STATE_VERSION (1u)
 
+/**
+ * LF_GUILD_VISIT_HEALED:
+ *
+ * lf_guild_manager_visit(): the temple healed the player for free.
+ */
+#define LF_GUILD_VISIT_HEALED (1u << 0)
+
+/**
+ * LF_GUILD_VISIT_MAGICKA:
+ *
+ * lf_guild_manager_visit(): the Mages Guild refilled a sorcerer's
+ * magicka.
+ */
+#define LF_GUILD_VISIT_MAGICKA (1u << 1)
+
+/**
+ * LF_GUILD_VISIT_DAMAGED_ATTRIBUTES:
+ *
+ * lf_guild_manager_visit(): the temple offers to restore damaged
+ * attributes (lf_guild_manager_restore_attributes()).
+ */
+#define LF_GUILD_VISIT_DAMAGED_ATTRIBUTES (1u << 2)
+
+/**
+ * LF_GUILD_SUMMON_FAILED:
+ *
+ * lf_guild_manager_summon(): the prince did not come (a coven's failure
+ * also calls daedric foes).
+ */
+#define LF_GUILD_SUMMON_FAILED (0)
+
+/**
+ * LF_GUILD_SUMMON_BEFORE:
+ *
+ * lf_guild_manager_summon(): the prince came and remembers the player;
+ * no new quest.
+ */
+#define LF_GUILD_SUMMON_BEFORE (1)
+
+/**
+ * LF_GUILD_SUMMON_QUEST:
+ *
+ * lf_guild_manager_summon(): the prince came and offers its quest.
+ */
+#define LF_GUILD_SUMMON_QUEST (2)
+
 #define LF_TYPE_GUILD_MANAGER (lf_guild_manager_get_type())
 
 G_DECLARE_FINAL_TYPE(LfGuildManager, lf_guild_manager, LF, GUILD_MANAGER, GObject)
@@ -253,7 +299,11 @@ lf_guild_manager_reset(LfGuildManager *self);
  *
  * `a{sv}` with "version" (u, %LF_GUILD_MANAGER_STATE_VERSION) and
  * "memberships" (`a(iix)`: faction id, rank, classic time of the last
- * rank change).
+ * rank change), plus "flags" (`a(ii)`: faction id, the knightly order's
+ * armor and house flags), "summon" (`(ii)`: the coven's Daedra of the
+ * day and that day, Daggerfall Unity's DaedraSummonIndex / Day),
+ * "pending" (`as`: initiation quests won but not yet applied) and
+ * "politics-random" (the faction politics' random state).
  *
  * Returns: (transfer full): the state (not floating)
  */
@@ -273,6 +323,355 @@ lf_guild_manager_restore_state(
 	LfGuildManager  *self,
 	GVariant        *state,
 	GError         **error
+);
+
+/**
+ * lf_guild_manager_load_names:
+ * @self: an #LfGuildManager
+ * @vfs: (nullable): the data directories; FALL.EXE is looked up beside
+ *   and inside ARENA2
+ *
+ * Reads the rank titles from the user's FALL.EXE name pool
+ * (data/tables/buildings.yaml name-pool, guilds.yaml rank-titles).
+ * lf_guild_manager_update() calls it once with the session's data;
+ * without FALL.EXE (or of an unknown release) ranks have no titles.
+ *
+ * Returns: %TRUE when the titles were found
+ */
+gboolean
+lf_guild_manager_load_names(
+	LfGuildManager *self,
+	LfVfs          *vfs
+);
+
+/**
+ * lf_guild_manager_get_membership:
+ * @self: an #LfGuildManager
+ * @kind: a guild kind
+ *
+ * The guild of @kind the player belongs to (one per kind: one temple,
+ * one knightly order).
+ *
+ * Returns: (transfer none) (nullable): the guild, %NULL for none
+ */
+LfGuild *
+lf_guild_manager_get_membership(
+	LfGuildManager *self,
+	LfGuildKind     kind
+);
+
+/**
+ * lf_guild_manager_get_hall_faction:
+ * @self: an #LfGuildManager
+ * @npc_faction_id: the faction of the person serving
+ * @building_faction_id: the faction owning the building (0 outside)
+ *
+ * PlayerActivate's choice of the guild a service belongs to: the
+ * building's faction when it belongs to a guild (a temple hall's deity,
+ * a knightly order's house), else the person's.
+ *
+ * Returns: the faction to pass to lf_guild_manager_check_service() and
+ *   lf_guild_manager_get_guild()
+ */
+gint
+lf_guild_manager_get_hall_faction(
+	LfGuildManager *self,
+	gint            npc_faction_id,
+	gint            building_faction_id
+);
+
+/**
+ * lf_guild_manager_visit:
+ * @self: an #LfGuildManager
+ * @session: the session
+ * @faction_id: the hall's faction
+ *
+ * What DaggerfallGuildServicePopupWindow.OnPush does when the player
+ * speaks to a guild member: the rank check that is due
+ * (lf_guild_manager_update()), free healing for temple members of the
+ * healing rank, a sorcerer's magicka in the Mages Guild.
+ *
+ * Returns: %LF_GUILD_VISIT_HEALED, %LF_GUILD_VISIT_MAGICKA and
+ *   %LF_GUILD_VISIT_DAMAGED_ATTRIBUTES bits
+ */
+guint
+lf_guild_manager_visit(
+	LfGuildManager *self,
+	LfSession      *session,
+	gint            faction_id
+);
+
+/**
+ * lf_guild_manager_restore_attributes:
+ * @self: an #LfGuildManager
+ * @session: the session
+ *
+ * The temple's free restoration of damaged attributes (the player
+ * accepted the offer of lf_guild_manager_visit()).
+ */
+void
+lf_guild_manager_restore_attributes(
+	LfGuildManager *self,
+	LfSession      *session
+);
+
+/**
+ * lf_guild_manager_get_cure_price:
+ * @self: an #LfGuildManager
+ * @session: the session
+ * @faction_id: the temple's faction
+ * @quality: the temple's quality (1 .. 20)
+ *
+ * DaggerfallGuildServiceCureDisease: 250 gold per disease, Arkay's rank
+ * discount, the temple's quality and the regional prices
+ * (lf_trade_get_price()), half on the North Winds Festival; free on
+ * South Wind's Prayer and the harvest festivals.
+ *
+ * Returns: the price, 0 when free, -1 when the player is not diseased
+ */
+gint
+lf_guild_manager_get_cure_price(
+	LfGuildManager *self,
+	LfSession      *session,
+	gint            faction_id,
+	gint            quality
+);
+
+/**
+ * lf_guild_manager_cure:
+ * @self: an #LfGuildManager
+ * @session: the session
+ * @faction_id: the temple's faction
+ * @quality: the temple's quality
+ * @error: return location for a #GError
+ *
+ * Pays lf_guild_manager_get_cure_price() and cures every disease.
+ *
+ * Returns: %TRUE when cured; %LF_ERROR_NOT_ALLOWED (not diseased, the
+ *   gold, the service)
+ */
+gboolean
+lf_guild_manager_cure(
+	LfGuildManager  *self,
+	LfSession       *session,
+	gint             faction_id,
+	gint             quality,
+	GError         **error
+);
+
+/**
+ * lf_guild_manager_donate:
+ * @self: an #LfGuildManager
+ * @session: the session
+ * @faction_id: the temple's faction (its deity receives the gift)
+ * @amount: the gold given
+ * @error: return location for a #GError
+ *
+ * DaggerfallGuildServiceDonation: the gold leaves the player; a d100
+ * roll under 2 x @amount / |reputation| + 1 raises the reputation with
+ * the deity by one (without propagation, as classic).
+ *
+ * Returns: %TRUE when given; %LF_ERROR_NOT_ALLOWED (not enough gold, an
+ *   amount below 1)
+ */
+gboolean
+lf_guild_manager_donate(
+	LfGuildManager  *self,
+	LfSession       *session,
+	gint             faction_id,
+	gint             amount,
+	GError         **error
+);
+
+/**
+ * lf_guild_manager_get_summoning:
+ * @self: an #LfGuildManager
+ * @session: the session
+ * @summoner_faction_id: the faction of the summoner (a temple's or the
+ *   Mages Guild's summoner, a coven)
+ * @daedra_faction_id: (out) (optional): the prince who would come
+ * @cost: (out) (optional): the price (200000 - 1000 x the summoner's
+ *   reputation)
+ *
+ * DaedraSummoningService: the Glenmoril witches always call Hircine,
+ * other covens one prince of the day, everyone else only the prince
+ * whose summoning day it is.
+ *
+ * Returns: %TRUE when a prince can be summoned today
+ */
+gboolean
+lf_guild_manager_get_summoning(
+	LfGuildManager *self,
+	LfSession      *session,
+	gint            summoner_faction_id,
+	gint           *daedra_faction_id,
+	gint           *cost
+);
+
+/**
+ * lf_guild_manager_summon:
+ * @self: an #LfGuildManager
+ * @session: the session
+ * @summoner_faction_id: the summoner's faction
+ * @quest: (out) (optional) (transfer full): the prince's quest name for
+ *   %LF_GUILD_SUMMON_QUEST
+ * @error: return location for a #GError
+ *
+ * ConfirmSummon: pays, lets Sheogorath take the place of the prince
+ * (5%, 15% in a storm), rolls 30 + the prince's reputation + 30 in the
+ * prince's weather; a coven's failure calls one to three daedric foes;
+ * a prince summoned before (flag 0x40) gives no new quest.
+ *
+ * Returns: %LF_GUILD_SUMMON_FAILED, %LF_GUILD_SUMMON_BEFORE or
+ *   %LF_GUILD_SUMMON_QUEST, or -1 with %LF_ERROR_NOT_ALLOWED (not today,
+ *   not enough gold)
+ */
+gint
+lf_guild_manager_summon(
+	LfGuildManager  *self,
+	LfSession       *session,
+	gint             summoner_faction_id,
+	gchar          **quest,
+	GError         **error
+);
+
+/**
+ * lf_guild_manager_teleport:
+ * @self: an #LfGuildManager
+ * @session: the session
+ * @faction_id: the hall's faction (the Mages Guild)
+ * @region_name: (nullable): the destination's region, %NULL to search
+ *   every region
+ * @location_name: the destination, a location the player discovered
+ * @error: return location for a #GError
+ *
+ * The Mages Guild's teleportation (DaggerfallTeleportPopUp): free and
+ * instant, to the exterior of a discovered location.
+ *
+ * Returns: %TRUE after the jump; %LF_ERROR_NOT_ALLOWED (rank, not
+ *   discovered), %LF_ERROR_NOT_FOUND (no such location)
+ */
+gboolean
+lf_guild_manager_teleport(
+	LfGuildManager  *self,
+	LfSession       *session,
+	gint             faction_id,
+	const gchar     *region_name,
+	const gchar     *location_name,
+	GError         **error
+);
+
+/**
+ * lf_guild_manager_offer_armor:
+ * @self: an #LfGuildManager
+ * @session: the session
+ * @faction_id: the knightly order's faction
+ * @error: return location for a #GError
+ *
+ * KnightlyOrder.ReceiveArmor: three to six pieces of the rank's
+ * material (iron at rank 0) to choose one from, once per rank.
+ *
+ * Returns: (transfer full) (element-type LfItem): the pieces, or %NULL
+ *   with %LF_ERROR_NOT_ALLOWED (not a member, already received at this
+ *   rank) or the item builder's error
+ */
+GPtrArray *
+lf_guild_manager_offer_armor(
+	LfGuildManager  *self,
+	LfSession       *session,
+	gint             faction_id,
+	GError         **error
+);
+
+/**
+ * lf_guild_manager_take_armor:
+ * @self: an #LfGuildManager
+ * @session: the session
+ * @faction_id: the knightly order's faction
+ * @item: the chosen piece (from lf_guild_manager_offer_armor())
+ * @error: return location for a #GError
+ *
+ * Puts @item in the player's inventory and remembers the rank's armor.
+ *
+ * Returns: %TRUE on success; %LF_ERROR_NOT_ALLOWED as for the offer
+ */
+gboolean
+lf_guild_manager_take_armor(
+	LfGuildManager  *self,
+	LfSession       *session,
+	gint             faction_id,
+	LfItem          *item,
+	GError         **error
+);
+
+/**
+ * lf_guild_manager_receive_house:
+ * @self: an #LfGuildManager
+ * @session: the session
+ * @faction_id: the knightly order's faction
+ * @error: return location for a #GError
+ *
+ * KnightlyOrder.ReceiveHouse: at the highest rank, once, a house of the
+ * region when the player owns none (the bank's
+ * %LF_BANK_TRANSACTION_BUY_HOUSE with amount 0: a gift).
+ *
+ * Returns: %TRUE when the house was given; %LF_ERROR_NOT_ALLOWED with
+ *   the reason, or the bank's error
+ */
+gboolean
+lf_guild_manager_receive_house(
+	LfGuildManager  *self,
+	LfSession       *session,
+	gint             faction_id,
+	GError         **error
+);
+
+/**
+ * lf_guild_manager_get_training_price:
+ * @self: an #LfGuildManager
+ * @session: the session
+ * @faction_id: the trainer's (or the hall's) faction
+ *
+ * Guild.GetTrainingPrice for the player: members 100 gold per level,
+ * visitors 400.
+ *
+ * Returns: the price of one session
+ */
+gint
+lf_guild_manager_get_training_price(
+	LfGuildManager *self,
+	LfSession      *session,
+	gint            faction_id
+);
+
+/**
+ * lf_guild_manager_get_training_skills:
+ * @self: an #LfGuildManager
+ * @faction_id: the trainer's (or the hall's) faction
+ *
+ * DaggerfallGuildServiceTraining.GetTrainingSkills: a temple trainer
+ * teaches the deity's skills to anyone, others their guild's.
+ *
+ * Returns: (transfer full) (element-type LfSkill): the skills
+ */
+GArray *
+lf_guild_manager_get_training_skills(
+	LfGuildManager *self,
+	gint            faction_id
+);
+
+/**
+ * lf_guild_manager_get_rank_title:
+ * @self: an #LfGuildManager
+ * @faction_id: a faction id
+ *
+ * Returns: (transfer none) (nullable): the player's title in the
+ *   faction's guild (MacroHelper's %lev / %pct), %NULL for none
+ */
+const gchar *
+lf_guild_manager_get_rank_title(
+	LfGuildManager *self,
+	gint            faction_id
 );
 
 G_END_DECLS
