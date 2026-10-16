@@ -4,14 +4,15 @@
 #+categories: librefall ui
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.2.0
+#+version: 0.3.0
 
 The user interface is a tree of frames modelled on World of Warcraft's: built-in windows and UI addons (M10) use the same API, and a skin decides how everything looks.  It lives only on the presentation side (=LfGame=); headless sessions have no UI.  Implemented by M2 unit U2.7 ([[file:../design/m2-contract.org][m2-contract.org]]).
 
 - [[file:frames.org][frames.org]]: =LfUiFrame=, =LfUiManager=, widgets (=Texture=, =FontString=, =Button=), anchors and layout, strata, scripts, events, input routing, texture sources
 - [[file:skins.org][skins.org]]: the =LfUiSkin= interface, the classic skin (320x200 canvas, whole UI scale, FNT fonts, IMG/CIF art) and the modern skin (fractional scale, bilinear art, =LrgTheme= text)
 - [[file:hud.org][hud.org]]: the classic HUD (=HudFrame=: compass, vitals, message queue, crosshair)
-- [[file:events.org][events.org]]: UI event names and their fields
+- [[file:events.org][events.org]]: the typed UI event catalogue (names, fields, sources) and =LfUiEventBridge=
+- [[file:addons.org][addons.org]]: UI addons (M10): the =ui:= manifest section, declarative frame files and templates, =lf.ui=, saved variables, replacing built-in frames, bindings
 - [[file:windows.org][windows.org]]: the built-in M3 windows (inventory and paper doll, loot, pause menu, save/load, death screen), their routing and frame names
 - [[file:magic-windows.org][magic-windows.org]]: the magic windows (M5): spellbook and its buy mode, spellmaker and effect settings editor, potion maker, item maker, use magic item, the HUD's active effect icons, and their shared widgets
 - [[file:chargen.org][chargen.org]]: character creation (M4): =LfChargen=, =LfCharacterDocument=, the classic creation windows, custom classes, biographies, =lf.chargen=
@@ -31,6 +32,9 @@ The user interface is a tree of frames modelled on World of Warcraft's: built-in
 | =src/ui/lf-ui-hud.{h,c}=               | the classic HUD |
 | =src/ui/lf-ui-private.h=               | internals shared by the files above (not installed, not scanned) |
 | =src/ui/windows/magic/*.{h,c}=         | the M5 magic windows and HUD icons ([[file:magic-windows.org][magic-windows.org]]; =lf-ui-magic-private.h= holds their shared widgets) |
+| =src/ui/lf-ui-events.{h,c}=            | the UI event catalogue, =LfUiEventBridge= |
+| =src/ui/addons/*.{h,c}=                | =LfUiAddonHost=, frame files ([[file:addons.org][addons.org]]) |
+| =tests/test-ui-addons.c=               | hermetic addon tests |
 | =src/ui/windows/*.{h,c}=               | the M3 windows (=lf_ui_windows_install()= and one file per window; =lf-ui-windows-private.h= holds their shared state) |
 | =tests/test-ui-windows.c=              | hermetic window tests (layouts, routing, interactions, both skins) |
 | =tests/test-ui.c=                      | hermetic tests (recording skin, synthetic ARENA2) |

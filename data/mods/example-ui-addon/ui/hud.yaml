@@ -1,0 +1,45 @@
+# example-ui-addon/ui/hud.yaml - the declarative part of the example HUD
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A template for a labelled panel, and the panel itself.  The panel's
+# scripts live in scripts/main.lua; "$parent" expands to the parent's
+# global name, so the children are ExampleHudPanelBackground and
+# ExampleHudPanelTitle.
+
+templates:
+  ExampleHudPanelTemplate:
+    type: Frame
+    size: [96, 34]
+    strata: low
+    children:
+      - type: Texture
+        name: $parentBackground
+        all-points: true
+        color: [0.0, 0.0, 0.0, 0.5]
+      - type: FontString
+        name: $parentTitle
+        text: "Example HUD"
+        color: [1.0, 0.85, 0.3]
+        anchors:
+          - point: top-left
+            x: 3
+            y: 2
+
+frames:
+  - name: ExampleHudPanel
+    inherits: ExampleHudPanelTemplate
+    anchors:
+      - point: top-right
+        relative-to: UIParent
+        x: -4
+        y: 4
+    events:
+      - PLAYER_ENTERING_WORLD
+      - SPACE_CHANGED
+      - LOCATION_ENTERED
+      - PLAYER_VITALS_CHANGED
+    scripts:
+      on-load: ExampleHud_OnLoad
+      on-event: ExampleHud_OnEvent

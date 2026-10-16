@@ -11,3 +11,4 @@ Lanes run beside a milestone's workflow and may not edit its shared files (=src/
 - [[file:quest.org][quest.org]]: the quest engine core (M7 U7.1-U7.4)
 - [[file:travel.org][travel.org]]: M8 lane travel (U8.1 travel map and fast travel, U8.2 random encounters, U8.4 weather)
 - [[file:automap.org][automap.org]]: the automaps (M8 U8.3): headers, session ownership and ticking, the save section, =map.*= and =debug.reveal-automap=, window kinds and the =automap= action, the =AutomapView= widget, key forwarding, the =lf.automap= module, the test-arena2 target
+- [[file:addons-saves.org][addons-saves.org]]: the M10 UI addon lane (U10.1-U10.3) and the M11 classic save import (U11.1)
