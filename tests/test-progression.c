@@ -308,22 +308,29 @@ test_tallies_level_up(
 	g_assert_cmpint(lf_entity_get_level(LF_ENTITY(t->player)), ==, 1);
 	g_assert_cmpint(lf_progression_get_bonus_points(progression), ==, 0);
 
-	/* --- one use short of the threshold counts; the last use raises --- */
+	/* --- one use short of the threshold counts; the skill rises only at
+	 * the skill check once the last use came --- */
 	value = lf_entity_get_skill(LF_ENTITY(t->player), skill);
 	needed = uses_needed(t->player, skill);
 	g_assert_cmpint(needed, >, 1);
-	lf_player_tally_skill(t->player, skill, needed - 1, random);
+	lf_player_tally_skill(t->player, skill, needed - 1);
 	g_assert_cmpint(lf_player_get_skill_uses(t->player, skill), ==, needed - 1);
+	g_assert_false(lf_progression_check_skills(progression, random));
 	g_assert_cmpint(lf_entity_get_skill(LF_ENTITY(t->player), skill), ==, value);
-	lf_player_tally_skill(t->player, skill, 1, random);
+	g_assert_cmpint(lf_player_get_skill_uses(t->player, skill), ==, needed - 1);
+	lf_player_tally_skill(t->player, skill, 1);
+	g_assert_cmpint(lf_entity_get_skill(LF_ENTITY(t->player), skill), ==, value);
+	g_assert_false(lf_progression_check_skills(progression, random));
 	g_assert_cmpint(lf_player_get_skill_uses(t->player, skill), ==, 0);
 	g_assert_cmpint(lf_entity_get_skill(LF_ENTITY(t->player), skill), ==, value + 1);
 
-	/* --- tallies until the level-up skill sum gives level 2 --- */
+	/* --- tallies and raises until the level-up skill sum gives level 2 --- */
 	health = lf_entity_get_max_health(LF_ENTITY(t->player));
 	guard = 0;
-	while (lf_entity_get_level(LF_ENTITY(t->player)) < 2 && guard++ < 50)
-		lf_player_tally_skill(t->player, skill, uses_needed(t->player, skill), random);
+	while (lf_entity_get_level(LF_ENTITY(t->player)) < 2 && guard++ < 50) {
+		lf_player_tally_skill(t->player, skill, uses_needed(t->player, skill));
+		lf_player_raise_skills(t->player, random);
+	}
 	g_assert_cmpint(lf_entity_get_level(LF_ENTITY(t->player)), ==, 2);
 	g_assert_cmpuint(log.hooks, ==, 1);
 	g_assert_cmpint(lf_entity_get_max_health(LF_ENTITY(t->player)), >=, health);
@@ -339,10 +346,12 @@ test_tallies_level_up(
 	g_assert_false(lf_progression_check_skills(progression, random));
 	g_assert_cmpuint(log.signals, ==, 1);
 
-	/* --- the step rewards level ups other code made (combat tallies) --- */
+	/* --- the step rewards level ups other code made --- */
 	guard = 0;
-	while (lf_entity_get_level(LF_ENTITY(t->player)) < 3 && guard++ < 50)
-		lf_player_tally_skill(t->player, skill, uses_needed(t->player, skill), random);
+	while (lf_entity_get_level(LF_ENTITY(t->player)) < 3 && guard++ < 50) {
+		lf_player_tally_skill(t->player, skill, uses_needed(t->player, skill));
+		lf_player_raise_skills(t->player, random);
+	}
 	g_assert_cmpint(lf_entity_get_level(LF_ENTITY(t->player)), ==, 3);
 	step_ticks(t, 1);
 	g_assert_cmpuint(log.signals, ==, 2);
@@ -903,6 +912,52 @@ test_loiter_limit(
 	rest_log_clear(&log);
 }
 
+/*
+ * Skills rise at the skill check, not at the tally: the step checks
+ * every LF_PROGRESSION_SKILL_CHECK_MINUTES game minutes (DFU RaiseSkills'
+ * six-hour gate), with the tallies kept in between.
+ */
+static void
+test_skill_check_gate(
+	Prog          *t,
+	gconstpointer  data
+){
+	LfWorldTime *clock;
+	LfSkill skill;
+	gint value;
+	gint needed;
+
+	(void)data;
+	clock = lf_session_get_world_time(t->session);
+	g_assert_nonnull(clock);
+	step_ticks(t, 1);
+
+	skill = LF_SKILL_JUMPING;
+	value = lf_entity_get_skill(LF_ENTITY(t->player), skill);
+	needed = uses_needed(t->player, skill);
+	lf_player_tally_skill(t->player, skill, needed);
+	step_ticks(t, 2);
+	g_assert_cmpint(lf_entity_get_skill(LF_ENTITY(t->player), skill), ==, value);
+	g_assert_cmpint(lf_player_get_skill_uses(t->player, skill), ==, needed);
+
+	/* ten minutes short of six hours: still waiting */
+	lf_world_time_raise_time(clock, (gdouble)(LF_PROGRESSION_SKILL_CHECK_MINUTES - 10) * 60.0);
+	step_ticks(t, 1);
+	g_assert_cmpint(lf_entity_get_skill(LF_ENTITY(t->player), skill), ==, value);
+
+	/* past six hours: the check raises the skill and restarts its tally */
+	lf_world_time_raise_time(clock, 20.0 * 60.0);
+	step_ticks(t, 1);
+	g_assert_cmpint(lf_entity_get_skill(LF_ENTITY(t->player), skill), ==, value + 1);
+	g_assert_cmpint(lf_player_get_skill_uses(t->player, skill), ==, 0);
+
+	/* the next check is six hours later again */
+	lf_player_tally_skill(t->player, skill, uses_needed(t->player, skill));
+	lf_world_time_raise_time(clock, 60.0 * 60.0);
+	step_ticks(t, 1);
+	g_assert_cmpint(lf_entity_get_skill(LF_ENTITY(t->player), skill), ==, value + 1);
+}
+
 /* a rest long enough for the rest skill check turns level ups into points */
 static void
 test_rest_skill_check(
@@ -913,6 +968,7 @@ test_rest_skill_check(
 	LfProgression *progression;
 	LfCareer *career;
 	LevelLog log;
+	gint jumping;
 
 	(void)data;
 	progression = lf_session_get_progression(t->session);
@@ -924,11 +980,15 @@ test_rest_skill_check(
 	/* a skill raised behind the tallies' back: the level waits for a check */
 	lf_entity_set_skill(LF_ENTITY(t->player), career->primary_skills[2],
 	                    lf_entity_get_skill(LF_ENTITY(t->player), career->primary_skills[2]) + 5);
+	/* tallied uses wait for it too (DFU raises skills after the rest) */
+	jumping = lf_entity_get_skill(LF_ENTITY(t->player), LF_SKILL_JUMPING);
+	lf_player_tally_skill(t->player, LF_SKILL_JUMPING, uses_needed(t->player, LF_SKILL_JUMPING));
 	g_assert_true(lf_rest_start(lf_session_get_rest(t->session), t->session,
 	                            LF_REST_MODE_FOR_HOURS, 8, &error));
 	g_assert_no_error(error);
 	rest_until_done(t, 10);
 	g_assert_cmpint(lf_entity_get_level(LF_ENTITY(t->player)), ==, 2);
+	g_assert_cmpint(lf_entity_get_skill(LF_ENTITY(t->player), LF_SKILL_JUMPING), ==, jumping + 1);
 	g_assert_cmpuint(log.signals, ==, 1);
 	g_assert_cmpint(lf_progression_get_bonus_points(progression), >=,
 	                LF_PROGRESSION_BONUS_POINTS_MIN);
@@ -1272,7 +1332,7 @@ static const gchar script_progression[] =
 	"  bad_skill = not pcall(lf.progression.skill_uses, 'flying')\n"
 	"  no_level = lf.progression.check_skills() == false\n"
 	"  local before = lf.progression.skill_uses('running')\n"
-	"  tallied = lf.progression.tally('running', 1) == false and\n"
+	"  tallied = lf.progression.tally('running', 1) == before + 1 and\n"
 	"            lf.progression.skill_uses('running') == before + 1\n"
 	"  bad_tally = not pcall(lf.progression.tally, 'flying', 1) and\n"
 	"              not pcall(lf.progression.tally, 'running', 0)\n"
@@ -1286,11 +1346,12 @@ static const gchar script_progression[] =
 	"  hours = lf.progression.hours_rested() == 0\n"
 	"  local leveled, guard = false, 0\n"
 	"  while not leveled and guard < 50 do\n"
-	"    leveled = lf.progression.tally(PRIMARY, 20000)\n"
+	"    lf.progression.tally(PRIMARY, 20000)\n"
+	"    leveled = lf.progression.check_skills()\n"
 	"    guard = guard + 1\n"
 	"  end\n"
 	"  level_two = leveled and lf.progression.level() == 2 and\n"
-	"              lf.progression.check_skills() and lf.progression.bonus_points() > 0\n"
+	"              lf.progression.bonus_points() > 0\n"
 	"end\n"
 	"lf.on('shutdown', 'run')\n";
 
@@ -1357,6 +1418,7 @@ main(
 	ADD("/progression/rest/refusals", test_rest_refusals);
 	ADD("/progression/rest/loiter-limit", test_loiter_limit);
 	ADD("/progression/rest/skill-check", test_rest_skill_check);
+	ADD("/progression/skill-check-gate", test_skill_check_gate);
 	ADD("/progression/windows/character-sheet", test_character_sheet);
 	ADD("/progression/windows/rest", test_rest_window);
 	ADD("/progression/windows/outlive", test_windows_outlive);

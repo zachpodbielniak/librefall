@@ -485,8 +485,8 @@ lf_formulas_skill_uses_for_advancement(
  * @uses: the tallied uses
  * @reflexes: the reflexes setting (%LF_FORMULAS_REFLEXES_AVERAGE)
  *
- * PlayerEntity.RaiseSkills: faster reflexes need more uses,
- * `uses * (0x10000 - ((reflexes - 2) << 13)) >> 16`.
+ * PlayerEntity.RaiseSkills: faster reflexes count more uses (very high
+ * 1.25x, very low 0.75x), `uses * (0x10000 - ((reflexes - 2) << 13)) >> 16`.
  *
  * Returns: the uses compared with
  *   lf_formulas_skill_uses_for_advancement()
@@ -982,7 +982,8 @@ lf_formulas_reflexes_chance(gint reflexes);
  * lf_formulas_calculate_attack().  Monsters (kind
  * %LF_ENTITY_KIND_MONSTER) without a weapon make up to three attacks
  * from @attacker_mobile's damage ranges, each attempted with
- * lf_formulas_reflexes_chance(%LF_FORMULAS_REFLEXES_AVERAGE); a weapon
+ * lf_formulas_reflexes_chance() of the player's reflexes when @target
+ * is the player (%LF_FORMULAS_REFLEXES_AVERAGE otherwise); a weapon
  * below the target's minimum metal does no damage.
  */
 void

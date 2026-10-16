@@ -11,12 +11,14 @@
  * up: health roll and the bonus pool), FormulaHelper (recovery rates,
  * MaxEncumbrance) and the rest window's TickVitals.
  *
- * Skill advancement itself stays where M3 put it: lf_player_tally_skill()
- * counts a use and raises the skill and the level at once.  This file
- * turns every level the player gained (by a tally anywhere, by the
- * periodic check, by a rest) into Daggerfall Unity's level-up reward:
- * a bonus pool of 4 .. 6 attribute points that stays pending until the
- * character sheet spends it, the "level-up" signal that opens the sheet.
+ * Skill advancement follows Daggerfall Unity: lf_player_tally_skill()
+ * only counts a use (combat, movement, rests); skills rise and levels
+ * follow in lf_player_raise_skills() (RaiseSkills, the tallies scaled by
+ * the player's reflexes), which this file runs every six game hours and
+ * after rests.  Every level the player gained becomes Daggerfall Unity's
+ * level-up reward: a bonus pool of 4 .. 6 attribute points that stays
+ * pending until the character sheet spends it, the "level-up" signal
+ * that opens the sheet.
  *
  * Encumbrance slows the motor through its Speed attribute (the only
  * speed control the motor has): a scale below 1 picks the attribute
@@ -235,7 +237,7 @@ lf_progression_enemy_near(
  * Every level the player gained since the last look becomes one level
  * up in Daggerfall Unity's sense: a bonus pool roll added to the
  * pending points and the "level-up" signal.  The health roll and
- * %LF_HOOK_LEVEL_UP already happened in lf_player_tally_skill().  A
+ * %LF_HOOK_LEVEL_UP already happened in lf_player_raise_skills().  A
  * player whose level went down (a load of an older state) is simply
  * followed.
  */
@@ -332,15 +334,14 @@ apply_speed(
 		lf_player_motor_set_speed_attribute(motor, attribute);
 }
 
-/* a skill use through the M3 tally (raises at once when due) */
+/* a skill use (DFU TallySkill: it rises at the next skill check) */
 static void
 tally(
 	LfProgression *self,
-	LfSkill        skill,
-	LfRandom      *random
+	LfSkill        skill
 ){
 	if (self->player != NULL)
-		lf_player_tally_skill(self->player, skill, 1, random);
+		lf_player_tally_skill(self->player, skill, 1);
 }
 
 /* subtracts fatigue (god mode keeps it full, PlayerEntity.SetFatigue) */
@@ -392,18 +393,15 @@ collapse(
 	self->last_minute = clock_minutes(session);
 }
 
-/* RaiseSkills: the tally raise for every skill, then the level */
+/* RaiseSkills: the skills whose tallies are due, the level, the reward */
 static gboolean
 raise_skills(
 	LfProgression *self,
 	LfRandom      *random
 ){
-	gint i;
-
 	if (self->player == NULL)
 		return FALSE;
-	for (i = 0; i < LF_SKILL_COUNT; i++)
-		lf_player_tally_skill(self->player, (LfSkill)i, 0, random);
+	lf_player_raise_skills(self->player, random);
 	return sync_levels(self, random);
 }
 
@@ -443,7 +441,7 @@ lf_progression_step(
 	if (!isfinite(dt) || dt < 0.0)
 		dt = 0.0;
 
-	/* --- level ups of combat tallies earlier in this tick --- */
+	/* --- level ups other code made since the last tick --- */
 	sync_levels(self, random);
 
 	/* --- movement tallies (FixedUpdate, Update's jump check) --- */
@@ -452,14 +450,14 @@ lf_progression_step(
 		self->run_timer += dt;
 		while (self->run_timer >= RUNNING_TALLY_SECONDS) {
 			self->run_timer -= RUNNING_TALLY_SECONDS;
-			tally(self, LF_SKILL_RUNNING, random);
+			tally(self, LF_SKILL_RUNNING);
 		}
 	}
 	if (state == LF_MOTOR_STATE_JUMP) {
 		if (!self->jump_counted) {
 			self->jump_counted = TRUE;
 			drain_fatigue(self, LF_FORMULAS_FATIGUE_LOSS_JUMPING);
-			tally(self, LF_SKILL_JUMPING, random);
+			tally(self, LF_SKILL_JUMPING);
 		}
 	} else {
 		self->jump_counted = FALSE;
@@ -479,7 +477,7 @@ lf_progression_step(
 			if (state == LF_MOTOR_STATE_SNEAK && minute != self->last_stealth &&
 			    lf_progression_enemy_near(session, LF_REST_ENEMY_RANGE)) {
 				self->last_stealth = minute;
-				tally(self, LF_SKILL_STEALTH, random);
+				tally(self, LF_SKILL_STEALTH);
 			}
 		}
 	}
@@ -683,7 +681,6 @@ lf_progression_recover(
 ){
 	LfEntity *entity;
 	LfCareer *career;
-	LfRandom *random;
 	gboolean rapid;
 	gboolean day_outside;
 	gint health_rate;
@@ -743,10 +740,8 @@ lf_progression_recover(
 
 	/* --- Medical: one use per hour of rest --- */
 	hours = minutes / 60;
-	random = self->session != NULL ? lf_session_get_random(self->session) : NULL;
-	if (random != NULL)
-		for (i = 0; i < hours; i++)
-			tally(self, LF_SKILL_MEDICAL, random);
+	for (i = 0; i < hours; i++)
+		tally(self, LF_SKILL_MEDICAL);
 }
 
 /* ------------------------------------------------------------------ */

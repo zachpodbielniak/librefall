@@ -37,13 +37,16 @@ G_DECLARE_FINAL_TYPE(LfPlayer, lf_player, LF, PLAYER, LfEntity)
  * and the look yaw into it every tick; the motor's Speed attribute
  * follows the player's Speed.
  *
- * Level-ups: lf_player_tally_skill() counts uses; a skill whose uses
- * reach lf_formulas_skill_uses_for_advancement() gains a point, and when
+ * Level-ups: lf_player_tally_skill() only counts uses (Daggerfall
+ * Unity's TallySkill).  lf_player_raise_skills() is RaiseSkills: a skill
+ * whose uses, scaled by the player's reflexes
+ * (lf_formulas_reflexes_skill_uses()), reach
+ * lf_formulas_skill_uses_for_advancement() gains a point, and when
  * lf_formulas_player_level() of the level-up skill sums exceeds the
  * level the player levels up: health grows by
  * lf_formulas_hit_points_per_level_up() and %LF_HOOK_LEVEL_UP fires
  * ("level", "previous-level", "health-gained"; subject: the player).
- * Daggerfall Unity's rest-to-level-up flow arrives with resting in M4.
+ * #LfProgression runs it every six game hours and after rests.
  */
 
 /**
@@ -129,18 +132,35 @@ lf_player_set_weapon_ready(
  * lf_player_tally_skill:
  * @self: an #LfPlayer
  * @skill: a skill that was used
- * @amount: uses to add (DFU `TallySkill`)
+ * @amount: uses to add (DFU `TallySkill`; the count stays within 0 ..
+ *   20000)
+ *
+ * Counts uses only; the skill rises at the next lf_player_raise_skills().
+ */
+void
+lf_player_tally_skill(
+	LfPlayer *self,
+	LfSkill   skill,
+	gint      amount
+);
+
+/**
+ * lf_player_raise_skills:
+ * @self: an #LfPlayer
  * @random: the random source (level-up health)
  *
- * Counts uses and advances skills and the level as described above.
+ * Daggerfall Unity's RaiseSkills and CheckForLevelUp, ungated (the
+ * caller keeps the six-hour rhythm): every skill whose tallied uses,
+ * scaled by the reflexes (lf_formulas_reflexes_skill_uses()), reach its
+ * threshold gains a point and its tally restarts (a second primary skill
+ * cannot pass 95 while one is mastered); then the level follows the
+ * level-up skill sum.
  *
  * Returns: %TRUE when the player gained a level
  */
 gboolean
-lf_player_tally_skill(
+lf_player_raise_skills(
 	LfPlayer *self,
-	LfSkill   skill,
-	gint      amount,
 	LfRandom *random
 );
 

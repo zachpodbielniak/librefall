@@ -1119,6 +1119,7 @@ lf_formulas_calculate_attack_full(
 	gint damage;
 	LfSkill skill;
 	gboolean critical;
+	gint reflexes;
 
 	g_return_if_fail(out_result != NULL);
 	memset(out_result, 0, sizeof(*out_result));
@@ -1133,6 +1134,10 @@ lf_formulas_calculate_attack_full(
 	backstab_chance = 0;
 	damage = 0;
 	critical = FALSE;
+	/* DFU reads the player's reflexes for every monster attack; a
+	 * monster fighting another creature uses the average */
+	reflexes = LF_IS_PLAYER(target) ? (gint)lf_player_get_reflexes(LF_PLAYER(target))
+	                                : LF_FORMULAS_REFLEXES_AVERAGE;
 
 	/* 1. enemies use their natural attack when it averages more */
 	if (!player && weapon_template >= 0 && attacker_mobile != NULL) {
@@ -1203,8 +1208,7 @@ lf_formulas_calculate_attack_full(
 				monster_attack_range(attacker_mobile, attack, &min_damage, &max_damage);
 				hit_damage = 0;
 				attack_critical = FALSE;
-				if (lf_random_range(random, 0, 100) <
-				        lf_formulas_reflexes_chance(LF_FORMULAS_REFLEXES_AVERAGE) &&
+				if (lf_random_range(random, 0, 100) < lf_formulas_reflexes_chance(reflexes) &&
 				    min_damage > 0 &&
 				    successful_hit(attacker, target, chance, out_result->body_part,
 				                   random, &attack_critical)) {

@@ -1172,10 +1172,10 @@ resolve_hit(LfMelee *self)
 			skill = lf_item_template_table_get_skill(lf_item_get_templates(self->swing_weapon),
 			                                         lf_item_get_template_index(self->swing_weapon));
 		if (skill != LF_SKILL_NONE)
-			lf_player_tally_skill(player, skill, 1, random);
-		lf_player_tally_skill(player, LF_SKILL_CRITICAL_STRIKE, 1, random);
+			lf_player_tally_skill(player, skill, 1);
+		lf_player_tally_skill(player, LF_SKILL_CRITICAL_STRIKE, 1);
 		if (back)
-			lf_player_tally_skill(player, LF_SKILL_BACKSTABBING, 1, random);
+			lf_player_tally_skill(player, LF_SKILL_BACKSTABBING, 1);
 	}
 }
 

@@ -3881,6 +3881,7 @@ test_m4_progression(void)
 	guint width;
 	guint height;
 	guint guard;
+	gboolean leveled;
 	guint i;
 
 	if (require_arena2() == NULL)
@@ -3912,6 +3913,7 @@ test_m4_progression(void)
 	/* --- tallies of a primary skill reach level 2 and its reward --- */
 	skill = career->primary_skills[0];
 	guard = 0;
+	leveled = FALSE;
 	while (lf_entity_get_level(LF_ENTITY(player)) < 2 && guard++ < 100) {
 		gint needed;
 
@@ -3919,10 +3921,11 @@ test_m4_progression(void)
 			lf_entity_get_skill(LF_ENTITY(player), skill),
 			lf_formulas_skill_advancement_multiplier(skill), career->advancement_multiplier,
 			lf_entity_get_level(LF_ENTITY(player)));
-		lf_player_tally_skill(player, skill, needed, lf_session_get_random(session));
+		lf_player_tally_skill(player, skill, needed);
+		leveled = lf_progression_check_skills(progression, lf_session_get_random(session));
 	}
 	g_assert_cmpint(lf_entity_get_level(LF_ENTITY(player)), ==, 2);
-	g_assert_true(lf_progression_check_skills(progression, lf_session_get_random(session)));
+	g_assert_true(leveled);
 	g_assert_cmpint(lf_progression_get_bonus_points(progression), >=,
 	                LF_PROGRESSION_BONUS_POINTS_MIN);
 

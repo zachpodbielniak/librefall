@@ -351,6 +351,39 @@ lf_entity_get_permanent_attribute(
 	return get_priv(self)->attributes[attribute];
 }
 
+
+/*
+ * update_vital_maxima:
+ * DFU computes MaxFatigue ((Strength + Endurance) x 64) and MaxMagicka
+ * (FormulaHelper.SpellPoints of Intelligence and the career) from the
+ * live attributes whenever they are read; librefall stores them, so an
+ * attribute change recomputes them.  The current values stay, clamped
+ * to the new maxima (a raised maximum is not refilled).
+ */
+static void
+update_vital_maxima(LfEntity *self)
+{
+	LfEntityPrivate *priv;
+	gdouble multiplier;
+	gint max_fatigue;
+	gint max_magicka;
+
+	priv = get_priv(self);
+	max_fatigue = (priv->attributes[LF_ATTRIBUTE_STRENGTH] +
+	               priv->attributes[LF_ATTRIBUTE_ENDURANCE]) * 64;
+	multiplier = priv->career != NULL ? priv->career->spell_point_multiplier_value : 0.0;
+	max_magicka = MAX(lf_formulas_spell_points(priv->attributes[LF_ATTRIBUTE_INTELLIGENCE],
+	                                           multiplier), 0);
+	if (max_fatigue == priv->max_fatigue && max_magicka == priv->max_magicka)
+		return;
+	priv->max_fatigue = max_fatigue;
+	priv->fatigue = MIN(priv->fatigue, max_fatigue);
+	priv->max_magicka = max_magicka;
+	priv->magicka = MIN(priv->magicka, max_magicka);
+	vitals_changed(self);
+}
+
+/* the maxima of fatigue and magicka follow the attributes they derive from */
 void
 lf_entity_set_permanent_attribute(
 	LfEntity    *self,
@@ -361,6 +394,9 @@ lf_entity_set_permanent_attribute(
 	g_return_if_fail((guint)attribute < LF_ATTRIBUTE_COUNT);
 
 	get_priv(self)->attributes[attribute] = CLAMP(value, 1, LF_FORMULAS_MAX_STAT_VALUE);
+	if (attribute == LF_ATTRIBUTE_STRENGTH || attribute == LF_ATTRIBUTE_ENDURANCE ||
+	    attribute == LF_ATTRIBUTE_INTELLIGENCE)
+		update_vital_maxima(self);
 }
 
 gint

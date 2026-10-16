@@ -927,7 +927,7 @@ test_entity_save_restore(void)
 	/* --- the player's own fields --- */
 	player = lf_player_new("Saver", NULL);
 	lf_player_set_weapon_ready(player, TRUE);
-	lf_player_tally_skill(player, LF_SKILL_RUNNING, 3, random);
+	lf_player_tally_skill(player, LF_SKILL_RUNNING, 3);
 	player_state = lf_entity_save_state(LF_ENTITY(player));
 	player2 = lf_player_new("Other", NULL);
 	g_assert_true(lf_entity_restore_state(LF_ENTITY(player2), player_state, NULL, &error));
@@ -1008,7 +1008,8 @@ test_player_quick_and_levels(void)
 	g_assert_cmpfloat(lf_player_get_encumbrance(player), >=, 100.0 / 400.0 - 1e-9);
 	g_assert_false(lf_player_is_weapon_ready(player));
 
-	/* --- tallies: uses count, the skill rises once the formula says so --- */
+	/* --- tallies only count; the skill check raises the skill (DFU
+	 * TallySkill and RaiseSkills) --- */
 	hooks = lf_hook_bus_new();
 	hook_log_init(&log, hooks);
 	lf_entity_set_hook_bus(entity, hooks);
@@ -1018,28 +1019,97 @@ test_player_quick_and_levels(void)
 	needed = lf_formulas_skill_uses_for_advancement(before, 2, career->advancement_multiplier, 1);
 	g_assert_cmpint(needed, >, 1);
 	{
-		lf_player_tally_skill(player, LF_SKILL_LONG_BLADE, 1, random);
+		lf_player_tally_skill(player, LF_SKILL_LONG_BLADE, 1);
 		g_assert_cmpint(lf_player_get_skill_uses(player, LF_SKILL_LONG_BLADE), ==, 1);
 		g_assert_cmpint(lf_entity_get_skill(entity, LF_SKILL_LONG_BLADE), ==, before);
-		lf_player_tally_skill(player, LF_SKILL_LONG_BLADE, needed - 1, random);
+		g_assert_false(lf_player_raise_skills(player, random));
+		g_assert_cmpint(lf_entity_get_skill(entity, LF_SKILL_LONG_BLADE), ==, before);
+		g_assert_cmpint(lf_player_get_skill_uses(player, LF_SKILL_LONG_BLADE), ==, 1);
+		lf_player_tally_skill(player, LF_SKILL_LONG_BLADE, needed - 1);
+		/* due, but nothing rises before the check */
+		g_assert_cmpint(lf_entity_get_skill(entity, LF_SKILL_LONG_BLADE), ==, before);
+		lf_player_raise_skills(player, random);
 		g_assert_cmpint(lf_entity_get_skill(entity, LF_SKILL_LONG_BLADE), ==, before + 1);
 		g_assert_cmpint(lf_player_get_skill_uses(player, LF_SKILL_LONG_BLADE), ==, 0);
 	}
-	/* uses are clamped (DFU 20000 cap, never negative) */
-	lf_player_tally_skill(player, LF_SKILL_RUNNING, -50, random);
-	g_assert_cmpint(lf_player_get_skill_uses(player, LF_SKILL_RUNNING), ==, 0);
 
-	/* --- level-ups follow lf_formulas_player_level() --- */
+	/* --- reflexes scale the tallies (RaiseSkills' reflexesMod): very low
+	 * reflexes count 3/4 of the uses, very high 5/4 --- */
+	{
+		gint value;
+		gint due;
+
+		value = lf_entity_get_skill(entity, LF_SKILL_LONG_BLADE);
+		due = lf_formulas_skill_uses_for_advancement(value, 2, career->advancement_multiplier,
+		                                             lf_entity_get_level(entity));
+		g_assert_cmpint(due, >=, 4);
+		lf_player_set_reflexes(player, LF_REFLEXES_VERY_LOW);
+		lf_player_tally_skill(player, LF_SKILL_LONG_BLADE, due);
+		lf_player_raise_skills(player, random);
+		g_assert_cmpint(lf_entity_get_skill(entity, LF_SKILL_LONG_BLADE), ==, value);
+		g_assert_cmpint(lf_player_get_skill_uses(player, LF_SKILL_LONG_BLADE), ==, due);
+		lf_player_set_reflexes(player, LF_REFLEXES_VERY_HIGH);
+		lf_player_raise_skills(player, random);
+		g_assert_cmpint(lf_entity_get_skill(entity, LF_SKILL_LONG_BLADE), ==, value + 1);
+		g_assert_cmpint(lf_player_get_skill_uses(player, LF_SKILL_LONG_BLADE), ==, 0);
+
+		/* very high reflexes reach the threshold with fewer uses */
+		value = lf_entity_get_skill(entity, LF_SKILL_LONG_BLADE);
+		due = lf_formulas_skill_uses_for_advancement(value, 2, career->advancement_multiplier,
+		                                             lf_entity_get_level(entity));
+		lf_player_tally_skill(player, LF_SKILL_LONG_BLADE, (due * 4 + 4) / 5);
+		lf_player_raise_skills(player, random);
+		g_assert_cmpint(lf_entity_get_skill(entity, LF_SKILL_LONG_BLADE), ==, value + 1);
+		lf_player_set_reflexes(player, LF_REFLEXES_AVERAGE);
+	}
+
+	/* uses are clamped (DFU 20000 cap, never negative) */
+	lf_player_tally_skill(player, LF_SKILL_RUNNING, -50);
+	g_assert_cmpint(lf_player_get_skill_uses(player, LF_SKILL_RUNNING), ==, 0);
+	lf_player_tally_skill(player, LF_SKILL_RUNNING, 30000);
+	g_assert_cmpint(lf_player_get_skill_uses(player, LF_SKILL_RUNNING), ==, 20000);
+	lf_player_tally_skill(player, LF_SKILL_RUNNING, -20000);
+
+	/* --- the vital maxima follow the attributes (DFU MaxFatigue) --- */
+	{
+		gint fatigue;
+
+		fatigue = lf_entity_get_fatigue(entity);
+		lf_entity_set_permanent_attribute(entity, LF_ATTRIBUTE_STRENGTH,
+		                                  lf_entity_get_permanent_attribute(entity,
+		                                                                    LF_ATTRIBUTE_STRENGTH) + 5);
+		g_assert_cmpint(lf_entity_get_max_fatigue(entity), ==,
+		                (lf_entity_get_attribute(entity, LF_ATTRIBUTE_STRENGTH) +
+		                 lf_entity_get_attribute(entity, LF_ATTRIBUTE_ENDURANCE)) * 64);
+		g_assert_cmpint(lf_entity_get_fatigue(entity), ==, fatigue);
+		lf_entity_set_permanent_attribute(entity, LF_ATTRIBUTE_ENDURANCE, 1);
+		g_assert_cmpint(lf_entity_get_max_fatigue(entity), ==,
+		                (lf_entity_get_attribute(entity, LF_ATTRIBUTE_STRENGTH) + 1) * 64);
+		g_assert_cmpint(lf_entity_get_fatigue(entity), ==, lf_entity_get_max_fatigue(entity));
+		lf_entity_set_permanent_attribute(entity, LF_ATTRIBUTE_ENDURANCE, 40);
+
+		/* magicka from Intelligence and the career's multiplier */
+		career->spell_point_multiplier_value = 1.5;
+		lf_entity_set_permanent_attribute(entity, LF_ATTRIBUTE_INTELLIGENCE, 70);
+		g_assert_cmpint(lf_entity_get_max_magicka(entity), ==, lf_formulas_spell_points(70, 1.5));
+		g_assert_cmpint(lf_entity_get_max_magicka(entity), >, 0);
+	}
+
+	/* --- level-ups follow lf_formulas_player_level() (the raises above
+	 * may have levelled already: count from here) --- */
 	g_assert_cmpint(lf_formulas_player_level(10, 40), >, 1);
 	{
 		gint start_level;
+		guint logged;
+
+		logged = count_nick(&log, "level-up");
 
 		start_level = lf_entity_get_level(entity);
 		for (i = 0; i < 3; i++)
 			lf_entity_set_skill(entity, career->primary_skills[i], 80);
-		lf_player_tally_skill(player, LF_SKILL_MEDICAL, 0, random);
+		lf_player_raise_skills(player, random);
 		g_assert_cmpint(lf_entity_get_level(entity), >, start_level);
-		g_assert_cmpuint(count_nick(&log, "level-up"), ==,
+		g_assert_cmpuint(count_nick(&log, "level-up") - logged, ==,
 		                 (guint)(lf_entity_get_level(entity) - start_level));
 		g_assert_cmpint(lf_hook_event_get_int(log.last, "level", 0), ==, lf_entity_get_level(entity));
 	}

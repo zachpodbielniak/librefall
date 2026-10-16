@@ -8,8 +8,8 @@
  * quick-start character (StartGameBehaviour with the class's skills and
  * SkillsRollout's rolls, FormulaHelper.RollMaxHealth, ItemHelper
  * .AssignStartingGear), skill tallies and advancement (TallySkill,
- * RaiseSkills, SetCurrentLevelUpSkillSum, CheckForLevelUp), god mode
- * and the readied weapon.
+ * RaiseSkills with the reflexes' scaling, SetCurrentLevelUpSkillSum,
+ * CheckForLevelUp), god mode and the readied weapon.
  *
  * Portions ported from Daggerfall Unity (MIT License,
  * Copyright (C) 2009-2023 Daggerfall Workshop); see docs/licenses.org
@@ -497,45 +497,62 @@ level_up(
 
 /*
  * lf_player_tally_skill:
- * DFU TallySkill then RaiseSkills and CheckForLevelUp in one step (no
- * six-hour wait between checks, reflexes at the default): a skill whose
- * uses reach the advancement threshold gains a point (a second primary
- * skill cannot pass 95 while one is mastered) and the level follows the
- * level-up skill sum.
+ * DFU TallySkill: the uses are counted, nothing rises yet.
  */
-gboolean
+void
 lf_player_tally_skill(
 	LfPlayer *self,
 	LfSkill   skill,
-	gint      amount,
+	gint      amount
+){
+	g_return_if_fail(LF_IS_PLAYER(self));
+	g_return_if_fail(skill >= 0 && skill < LF_SKILL_COUNT);
+
+	self->skill_uses[skill] = CLAMP(self->skill_uses[skill] + amount, 0, LF_PLAYER_MAX_SKILL_USES);
+}
+
+/*
+ * lf_player_raise_skills:
+ * DFU RaiseSkills (without its six-hour gate, which LfProgression
+ * keeps) and CheckForLevelUp: for every skill the tallied uses are
+ * scaled by the reflexes (faster reflexes count less), a skill whose
+ * scaled uses reach the advancement threshold gains a point and its
+ * tally restarts (a second primary skill cannot pass 95 while one is
+ * mastered), then the level follows the level-up skill sum.
+ */
+gboolean
+lf_player_raise_skills(
+	LfPlayer *self,
 	LfRandom *random
 ){
 	LfEntity *entity;
 	LfCareer *career;
-	gint needed;
-	gint value;
-	gint target;
 	gboolean leveled;
+	gint target;
+	gint i;
 
 	g_return_val_if_fail(LF_IS_PLAYER(self), FALSE);
-	g_return_val_if_fail(skill >= 0 && skill < LF_SKILL_COUNT, FALSE);
 	g_return_val_if_fail(LF_IS_RANDOM(random), FALSE);
 
 	entity = LF_ENTITY(self);
 	career = lf_entity_get_career(entity);
 
-	/* --- count --- */
-	self->skill_uses[skill] = CLAMP(self->skill_uses[skill] + amount, 0, LF_PLAYER_MAX_SKILL_USES);
+	/* --- the skills --- */
+	for (i = 0; i < LF_SKILL_COUNT; i++) {
+		gint value;
+		gint needed;
+		gint uses;
 
-	/* --- raise the skill --- */
-	value = lf_entity_get_skill(entity, skill);
-	needed = lf_formulas_skill_uses_for_advancement(value, skill_advancement_multiplier(skill),
-	                                                career != NULL ? career->advancement_multiplier : 1.0,
-	                                                lf_entity_get_level(entity));
-	if (needed > 0 && self->skill_uses[skill] >= needed) {
-		self->skill_uses[skill] = 0;
+		value = lf_entity_get_skill(entity, (LfSkill)i);
+		needed = lf_formulas_skill_uses_for_advancement(
+			value, skill_advancement_multiplier((LfSkill)i),
+			career != NULL ? career->advancement_multiplier : 1.0, lf_entity_get_level(entity));
+		uses = lf_formulas_reflexes_skill_uses(self->skill_uses[i], (gint)self->reflexes);
+		if (needed <= 0 || uses < needed)
+			continue;
+		self->skill_uses[i] = 0;
 		if (value < 100 && (value < 95 || !mastered_a_skill(self)))
-			lf_entity_set_skill(entity, skill, value + 1);
+			lf_entity_set_skill(entity, (LfSkill)i, value + 1);
 	}
 
 	/* --- the level --- */

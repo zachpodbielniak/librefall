@@ -33,7 +33,12 @@ Everything here is GPU-free and deterministic: rolls draw from the session's =Lf
 
 ** Where advancement happens
 
-M3 put Daggerfall Unity's =TallySkill=, =RaiseSkills= and =CheckForLevelUp= together into =lf_player_tally_skill()= ([[file:player.org][player.org]]): a use is counted, a skill whose uses reach =lf_formulas_skill_uses_for_advancement()= gains a point at once (a second primary skill stops at 95 while one is mastered), the level follows =lf_formulas_player_level()= of the level-up skill sum, the health roll is added and =level-up= fires.  M4 keeps that: combat (=lf-melee.c=, =lf-enemy-ai.c=), movement and rests all tally through it.
+Skill advancement follows Daggerfall Unity's =PlayerEntity= in two parts ([[file:player.org][player.org]]):
+
+- =lf_player_tally_skill()= is =TallySkill=: it only counts uses.  Combat (=lf-melee.c=: weapon skill, Critical Strike, Backstabbing; =lf-enemy-ai.c=: Dodging), movement (this file: Running, Jumping, Stealth) and rests (Medical) all tally through it; nothing rises at the tally.
+- =lf_player_raise_skills()= is =RaiseSkills= and =CheckForLevelUp=: each skill's uses are scaled by the player's reflexes (=lf_formulas_reflexes_skill_uses()=: very high reflexes count 1.25 times the uses, high 1.125, average 1, low 0.875, very low 0.75), a skill whose scaled uses reach =lf_formulas_skill_uses_for_advancement()= gains a point and its tally restarts (a second primary skill stops at 95 while one is mastered), the level follows =lf_formulas_player_level()= of the level-up skill sum, the health roll is added and =level-up= fires.
+
+=LfProgression= runs =lf_player_raise_skills()= at the skill check (below): every six game hours and after rests, as in Daggerfall Unity, so a skill used now rises at the next check, never at the tally.  The reflexes chosen in character creation therefore change how fast skills advance; they also change how often and how soon monsters attack ([[file:../rules/formulas.org][rules/formulas.org]], [[file:ai.org][ai.org]]).
 
 What M4 adds is Daggerfall Unity's reward for a level, which DFU gives in the character sheet: a bonus pool.  =LfProgression= remembers the last level it rewarded (=known-level=); whenever it looks (every =lf_progression_step()=, =lf_progression_check_skills()=, the end of a rest) every level gained since becomes
 
@@ -44,13 +49,13 @@ The rewards therefore arrive in the tick the level was gained, whoever tallied. 
 
 ** The skill check
 
-=lf_progression_check_skills()= is =RaiseSkills=: every skill is offered to =lf_player_tally_skill()= with 0 uses (raising those whose stored uses reached the threshold), then the levels are rewarded.  It returns =TRUE= when a level was gained.  The step runs it every =LF_PROGRESSION_SKILL_CHECK_MINUTES= (360) game minutes; a finished rest runs it when more than 360 minutes passed since the last check (DFU calls =RaiseSkills= when the rest window's message closes; it has the same gate).  Scripts and tests call it directly, ungated.
+=lf_progression_check_skills()= is =RaiseSkills=: =lf_player_raise_skills()= raises the skills whose scaled tallies reached their threshold, then the levels are rewarded.  It returns =TRUE= when a level was gained.  The step runs it every =LF_PROGRESSION_SKILL_CHECK_MINUTES= (360) game minutes; a finished rest runs it when more than 360 minutes passed since the last check (DFU calls =RaiseSkills= when the rest window's message closes; it has the same gate).  Scripts and tests call it directly, ungated.
 
 ** Spending bonus points
 
 =lf_progression_spend_bonus_points(deltas)= takes one non-negative delta per attribute.  It validates everything first: no negative delta, no attribute above =LF_FORMULAS_MAX_STAT_VALUE= (100), the sum within the pending pool; a refusal is =LF_ERROR_INVALID_DATA= and changes nothing.  The deltas go to the permanent attributes and the pool shrinks; when every attribute is at 100 afterwards the rest of the pool is dropped (DFU lets the sheet close then).
 
-Known limit: the entity's maximum fatigue and spell points are computed when the career is applied and are not recomputed when Strength, Endurance or Intelligence change (=lf-entity.c= has no setter for them).  The sheet shows the fatigue maximum the working attributes would give; the vitals follow at the next full refill.
+The maximum fatigue ((Strength + Endurance) x 64) and spell points (=lf_formulas_spell_points()= of Intelligence and the career) follow the attributes: =lf_entity_set_permanent_attribute()= recomputes them whenever Strength, Endurance or Intelligence change, as Daggerfall Unity derives =MaxFatigue= and =MaxMagicka= from the live attributes.  The current values stay (clamped to a lower maximum); a raised maximum fills at the next rest.
 
 * Fatigue and movement tallies
 
@@ -126,7 +131,7 @@ Every key is optional (the contract's empty states load as "nothing pending"); a
 
 | Hook         | Reduction | Emitted by | Fields |
 |--------------+-----------+------------+--------|
-| =level-up=   | broadcast | =lf_player_tally_skill()= (also from the progression's skill check) | =level=, =previous-level=, =health-gained= |
+| =level-up=   | broadcast | =lf_player_raise_skills()= (the progression's skill check) | =level=, =previous-level=, =health-gained= |
 | =rest-start= | decision  | =lf_rest_start()= | =mode=, =hours= |
 | =rest-end=   | broadcast | =LfRest= | =mode=, =reason=, =hours= |
 
@@ -134,9 +139,9 @@ See [[file:../hooks/reference.org][hooks/reference.org]].
 
 * Script API
 
-=lf.progression= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =level()=, =bonus_points()=, =spend(attribute, points)=, =skill_uses(skill)=, =tally(skill, uses)= (trainers, books, play tests), =check_skills()=, =encumbrance()=, =speed_scale()=, =fatigue()=, =rest(mode[, hours])=, =resting()=, =cancel_rest()=, =hours_rested()=.  A script starts a rest and waits for =rest-end= (or frames) while the session ticks.
+=lf.progression= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =level()=, =bonus_points()=, =spend(attribute, points)=, =skill_uses(skill)=, =tally(skill, uses)= (counts only, as play does: trainers, books, play tests), =check_skills()= (the skill check now), =encumbrance()=, =speed_scale()=, =fatigue()=, =rest(mode[, hours])=, =resting()=, =cancel_rest()=, =hours_rested()=.  A script starts a rest and waits for =rest-end= (or frames) while the session ticks.
 
 * Tests
 
-- =tests/test-progression.c=: tallies to the threshold and to level 2, the reward from the check and from the step, several levels at once, a new player; spending (validation leaves everything unchanged, the all-at-maximum drop); the save state (round trip, empty and malformed states); running and standing fatigue per game minute, running and jumping tallies, god mode; exhaustion alone and near an enemy; encumbrance at 1.2 and 2.5 times the capacity (the motor's walk and run speeds); resting until healed (the player does not move, the hours, the clock, Medical), for hours, cancelled, refusals (hours, a vetoing hook, already resting, enemies near and far, a passive enemy, a dead player), the interruption, the loiter limit, the rest skill check; both windows; the =lf.progression= Lua API.
+- =tests/test-progression.c=: tallies to the threshold rise only at the skill check, to level 2, the reward from the check and from the step, the six-hour gate of the step's check (=/progression/skill-check-gate=), a rest's check raising a tallied skill, several levels at once, a new player; spending (validation leaves everything unchanged, the all-at-maximum drop); the save state (round trip, empty and malformed states); running and standing fatigue per game minute, running and jumping tallies, god mode; exhaustion alone and near an enemy; encumbrance at 1.2 and 2.5 times the capacity (the motor's walk and run speeds); resting until healed (the player does not move, the hours, the clock, Medical), for hours, cancelled, refusals (hours, a vetoing hook, already resting, enemies near and far, a passive enemy, a dead player), the interruption, the loiter limit, the rest skill check; both windows; the =lf.progression= Lua API.
 - =tests/arena2/test-arena2-data.c= (=/arena2/m4/progression=): the real quick-start class levels up from tallies, rests until healed in Privateer's Hold, the INFO00I0 and REST00I0 .. REST02I0 art sizes, the windows on the real session.

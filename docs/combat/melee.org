@@ -68,7 +68,7 @@ At the hit frame (=WeaponManager.MeleeDamage= / =WeaponDamage=):
 5. Sounds: damage applied plays =Hit1 + Random.Range(0, 5)= with a weapon, =Hit1 + Random.Range(2, 4)= bare-handed, at the impact point, and a blood splash; no damage plays a parry (=Parry1 + Random.Range(0, 9)=) for an enemy whose definition has parry sounds when struck with a weapon, else the swing sound.
 6. An enemy turns hostile and targets the player (=lf_enemy_set_hostile()=, =lf_enemy_ai_set_target()=, DFU =HandleAttackFromSource=).
 7. Emits =hit= (target, damage applied) when the roll connected, =miss= (target) when it did not.
-8. Skill tallies (=lf_player_tally_skill()=): the weapon's skill (=lf_item_template_table_get_skill()=; hand-to-hand for fists and werecreatures), Critical Strike, and Backstabbing for a strike at a turned back.
+8. Skill tallies (=lf_player_tally_skill()=, counted only; the skills rise at the progression's skill check, [[file:../entity/progression.org][entity/progression.org]]): the weapon's skill (=lf_item_template_table_get_skill()=; hand-to-hand for fists and werecreatures), Critical Strike, and Backstabbing for a strike at a turned back.
 
 ** Blood
 

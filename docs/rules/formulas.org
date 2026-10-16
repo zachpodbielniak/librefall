@@ -13,7 +13,7 @@
 | Effect | Caller | Formula used |
 |--------+--------+--------------|
 | damage | =lf_entity_damage()= (the =damage= transform hook, god mode, death) from =LfMelee= (U3.5), =LfEnemyAi= (U3.3) | =lf_formulas_calculate_attack()= |
-| skill tallies | =lf_player_tally_skill()= (U3.3): the weapon skill (=lf_formulas_attack_skill()=) and Critical Strike after a swing that hit; Dodging when an enemy attacks the player; Backstabbing when the target faced away | =lf_formulas_skill_uses_for_advancement()=, =lf_formulas_reflexes_skill_uses()=, =lf_formulas_skill_advancement_multiplier()= |
+| skill tallies | =lf_player_tally_skill()= (U3.3; counts only, the skill rises at =lf_player_raise_skills()=, M4): the weapon skill (=lf_formulas_attack_skill()=) and Critical Strike after a swing that hit; Dodging when an enemy attacks the player; Backstabbing when the target faced away | =lf_formulas_skill_uses_for_advancement()=, =lf_formulas_reflexes_skill_uses()=, =lf_formulas_skill_advancement_multiplier()= |
 | fatigue | swing (=LF_FORMULAS_FATIGUE_LOSS_SWING=, U3.5), per-minute losses (U3.3) | =lf_formulas_fatigue_loss()= |
 | condition | weapon and struck armor or shield (U3.4/U3.5) | =lf_formulas_condition_damage()=, =lf_formulas_shield_protects()=, =lf_formulas_body_part_equip_slot()= |
 | fall damage | =player-landed= (U3.3) | =lf_formulas_fall_damage()= |
@@ -108,7 +108,7 @@ clamped to 3 .. 97, then SuccessRoll(chance)
 3. The player adds swing and proficiency modifiers and the backstab chance (racial modifiers: 0 until races exist; the quick-start Breton has none).
 4. *Draw*: the struck body part.
 5. Hand-to-hand (the player, class enemies): *draws* the to-hit (critical, then success), then the damage =Range(min, max + 1) + modifiers= (+ Strength modifier for the player only) + enemy type bonus, then the backstab roll.
-6. Monsters: three attacks (damage ranges 1..3 of the mobile); each *draws* the attempt (=Range(0, 100) < reflexes_chance(average)=, i.e. 50 %), then, if the range is not empty, the to-hit, then the damage; a landed attack adds the enemy type bonus.
+6. Monsters: three attacks (damage ranges 1..3 of the mobile); each *draws* the attempt (=Range(0, 100) < reflexes_chance(r)=: the player's reflexes when the player is the target, 70 % at very high .. 30 % at very low; average (50 %) against any other target), then, if the range is not empty, the to-hit, then the damage; a landed attack adds the enemy type bonus.
 7. Weapons: to-hit plus the material's to-hit, *draws* the to-hit, then the damage: =Range(min, max + 1) + modifiers=, the skeletal warrior rule (half for edged, double for silver), + Strength modifier + material modifier, below 1 becomes 0, + enemy type bonus; then the backstab roll.
 8. The damage is at least 0.  =LfAttackResult= reports =hit=, =damage=, =body_part=, =backstab=, =critical= (the critical strike roll succeeded) and =ineffective=.
 

@@ -20,15 +20,17 @@
 
 * Skills and levels
 
-=lf_player_tally_skill(player, skill, amount, random)= is DFU's =TallySkill= followed at once by =RaiseSkills= and =CheckForLevelUp= (DFU checks every six game hours; librefall at every tally, with reflexes at the default, which leaves the uses unscaled):
+=lf_player_tally_skill(player, skill, amount)= is DFU's =TallySkill=: uses += amount, clamped to 0 .. 20000.  Nothing rises at the tally.
 
-1. uses += amount, clamped to 0 .. 20000;
-2. when uses reach =lf_formulas_skill_uses_for_advancement(value, skill multiplier, career multiplier, level)= (skill multipliers are =DaggerfallSkills.GetAdvancementMultiplier=) the uses reset and the skill gains a point, unless it is 100, or at least 95 while a primary skill is already mastered;
-3. the level follows =lf_formulas_player_level(starting sum, current sum)=; each level gained adds =lf_formulas_hit_points_per_level_up()= to maximum and current health and fires =level-up= (=level=, =previous-level=, =health-gained=).
+=lf_player_raise_skills(player, random)= is DFU's =RaiseSkills= and =CheckForLevelUp=, without the six-hour gate, which the caller keeps (=LfProgression=: every six game hours and after rests, [[file:progression.org][progression.org]]):
+
+1. for every skill the uses are scaled by the player's reflexes, =lf_formulas_reflexes_skill_uses(uses, reflexes)= (=uses * (0x10000 - ((reflexes - 2) << 13)) >> 16=: faster reflexes count more uses);
+2. when the scaled uses reach =lf_formulas_skill_uses_for_advancement(value, skill multiplier, career multiplier, level)= (skill multipliers are =DaggerfallSkills.GetAdvancementMultiplier=) the uses reset and the skill gains a point, unless it is 100, or at least 95 while a primary skill is already mastered;
+3. the level follows =lf_formulas_player_level(starting sum, current sum)=; each level gained adds =lf_formulas_hit_points_per_level_up()= to maximum and current health and fires =level-up= (=level=, =previous-level=, =health-gained=).  It returns =TRUE= when a level was gained.
 
 The level-up skill sum (=lf_player_get_level_up_skill_sum()=) is DFU's =SetCurrentLevelUpSkillSum=: every primary skill, the major skills without the lowest one, the highest minor skill.  Who tallies: enemy attacks against the player tally Dodging ([[file:ai.org][ai.org]]); the player's own swings tally weapon skills (U3.5).
 
-DFU's rest-to-level-up flow (=readyToLevelUp=, the character sheet) arrives with resting in M4; until then the level rises immediately.
+The bonus points of a level up are =LfProgression='s (the character sheet spends them, [[file:progression.org][progression.org]]).
 
 * Other state
 

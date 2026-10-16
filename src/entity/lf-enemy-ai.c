@@ -796,7 +796,11 @@ attempt_move(
 /* ------------------------------------------------------------------ */
 /* Attack                                                               */
 
-/* DFU EnemyAttack.ResetMeleeTimer, in seconds */
+/*
+ * DFU EnemyAttack.ResetMeleeTimer, in seconds: the player's level
+ * shortens the wait, the player's reflexes lengthen it below average
+ * and shorten it above (450 classic ticks per step, as DFU intends).
+ */
 static void
 reset_melee_timer(
 	LfEnemyAi       *self,
@@ -805,11 +809,15 @@ reset_melee_timer(
 	LfPlayer *player;
 	gfloat timer;
 	gint level;
+	gint reflexes;
 
 	player = lf_entity_manager_get_player(manager);
 	level = player != NULL ? lf_entity_get_level(LF_ENTITY(player)) : 1;
+	reflexes = player != NULL ? (gint)lf_player_get_reflexes(player)
+	                          : LF_FORMULAS_REFLEXES_AVERAGE;
 	timer = (gfloat)lf_random_range(lf_entity_manager_get_random(manager), 1500, 3001);
 	timer -= 50.0f * (gfloat)(level - 10);
+	timer += 450.0f * (gfloat)(reflexes - LF_FORMULAS_REFLEXES_AVERAGE);
 	self->melee_timer = MAX(timer, 0.0f) / 980.0f;
 }
 
@@ -928,8 +936,7 @@ on_attack_frame(
 	lf_formulas_calculate_attack(me, target, weapon, LF_SWING_DIRECTION_NONE, FALSE, 0.0f,
 	                             lf_entity_manager_get_random(manager), &result);
 	if (LF_IS_PLAYER(target))
-		lf_player_tally_skill(LF_PLAYER(target), LF_SKILL_DODGING, 1,
-		                      lf_entity_manager_get_random(manager));
+		lf_player_tally_skill(LF_PLAYER(target), LF_SKILL_DODGING, 1);
 	damage = 0;
 	if (result.hit && result.damage > 0)
 		damage = lf_entity_damage(target, result.damage,

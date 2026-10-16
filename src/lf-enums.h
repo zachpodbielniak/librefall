@@ -1555,9 +1555,10 @@ GType lf_race_get_type(void) G_GNUC_CONST;
  * @LF_REFLEXES_VERY_LOW: very low reflexes
  *
  * The player's reflexes chosen in character creation (Daggerfall
- * Unity's `PlayerReflexes`): lower reflexes make the game easier and
- * advance levels faster.  The values are the integer the formulas take
- * (lf_formulas_*() "reflexes" arguments).
+ * Unity's `PlayerReflexes`): higher reflexes make the game harder
+ * (monsters attack more often and sooner) and advance skills faster;
+ * lower reflexes the reverse.  The values are the integer the formulas
+ * take (lf_formulas_*() "reflexes" arguments).
  */
 typedef enum {
 	LF_REFLEXES_VERY_HIGH = 0,

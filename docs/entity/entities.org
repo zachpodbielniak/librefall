@@ -32,7 +32,7 @@ Live attributes equal the permanent ones until spell effects (M5) add modifiers.
 - enemies (kind =monster= or =class=): every skill =min(level * 5 + 30, 100)= (=EnemyEntity.SetEnemyCareer=);
 - everything else (the player): every skill 3 (=DaggerfallSkills.SetDefaults= minimum), minor skills 13, major 18, primary 28 (=SkillsRollout= minimums; the quick-start character adds the 0..3 rolls).
 
-Then the vitals are refilled (=FillVitalSigns=): maximum fatigue =(Strength + Endurance) * 64=, maximum magicka =lf_formulas_spell_points(Intelligence, career multiplier)=, health to its maximum.
+Then the vitals are refilled (=FillVitalSigns=): maximum fatigue =(Strength + Endurance) * 64=, maximum magicka =lf_formulas_spell_points(Intelligence, career multiplier)=, health to its maximum.  The two maxima keep following the attributes: =lf_entity_set_permanent_attribute()= of Strength, Endurance or Intelligence recomputes them (DFU derives =MaxFatigue= and =MaxMagicka= from the live attributes), keeps the current values (clamped to a lower maximum) and emits =vitals-changed=.
 
 * Damage and death
 

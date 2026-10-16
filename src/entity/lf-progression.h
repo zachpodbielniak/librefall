@@ -96,9 +96,9 @@ lf_progression_get_player(LfProgression *self);
  * @session: the session
  * @dt: simulated seconds of this tick
  *
- * One tick after the motor moved: level ups other code made this tick
- * (lf_player_tally_skill() raises skills and levels at once) become
- * pending bonus points; movement skills are tallied (running every
+ * One tick after the motor moved: level ups other code made
+ * (lf_player_raise_skills() called directly) become pending bonus
+ * points; movement skills are tallied (lf_player_tally_skill(): running every
  * quarter second of running, jumping once per jump, stealth once per
  * game minute while sneaking with a hostile enemy within
  * %LF_REST_ENEMY_RANGE; climbing and swimming once the motor can climb
@@ -107,7 +107,8 @@ lf_progression_get_player(LfProgression *self);
  * none in god mode); at 0 fatigue the player collapses (an hour passes
  * with the vitals of an hour of rest, or death with enemies near); a
  * skill check runs every %LF_PROGRESSION_SKILL_CHECK_MINUTES game
- * minutes; the motor's Speed attribute follows the player's live Speed
+ * minutes (skills rise only there and after rests, as in Daggerfall
+ * Unity); the motor's Speed attribute follows the player's live Speed
  * scaled by lf_progression_get_speed_scale().  Does nothing for a dead
  * player or while resting (#LfRest recovers instead).
  */
@@ -124,8 +125,9 @@ lf_progression_step(
  * @random: the random source
  *
  * Daggerfall Unity's RaiseSkills and CheckForLevelUp, now (the step
- * and rests gate it by time): skills whose tallies reached their
- * threshold gain a point, the level follows the level-up skill sum (the
+ * and rests gate it by time): skills whose tallies, scaled by the
+ * player's reflexes, reached their threshold gain a point
+ * (lf_player_raise_skills()), the level follows the level-up skill sum (the
  * health roll and %LF_HOOK_LEVEL_UP come from #LfPlayer), and every level
  * gained since the last look rolls %LF_PROGRESSION_BONUS_POINTS_MIN ..
  * %LF_PROGRESSION_BONUS_POINTS_MAX attribute bonus points (pending until

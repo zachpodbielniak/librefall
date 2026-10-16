@@ -16,9 +16,10 @@
  *                                   attribute (nick: "strength", ...)
  *   skill_uses(skill) -> int        uses tallied towards the skill's next
  *                                   point (nick: "long-blade", ...)
- *   tally(skill, uses) -> bool      counts uses of a skill as play does
+ *   tally(skill, uses) -> int       counts uses of a skill as play does
  *                                   (DFU TallySkill: lf_player_tally_skill());
- *                                   true on a level up
+ *                                   the skill's tally now (it rises at
+ *                                   the next skill check)
  *   check_skills() -> bool          the skill check now; true on a level up
  *   encumbrance() -> number         carried weight / carrying capacity
  *   speed_scale() -> number         the motor's speed factor (1 free)
@@ -187,13 +188,13 @@ host_progression_skill_uses(
 #define LF_SCRIPT_MAX_TALLY_USES (20000)
 
 /*
- * lf.progression.tally(skill, uses) -> bool
+ * lf.progression.tally(skill, uses) -> int
  * Counts @uses of @skill exactly as play does (combat, movement and
- * dodging all go through lf_player_tally_skill()): a skill whose tally
- * reaches its threshold gains a point and the level follows the level-up
- * skill sum.  Returns true when the player gained a level.  Mods use it
- * for trainers and books; play tests use it to reach a level up without
- * hours of fighting.
+ * dodging all go through lf_player_tally_skill()); the skill rises at
+ * the next skill check (every six game hours, after a rest, or
+ * check_skills()), with the reflexes' scaling.  Returns the skill's
+ * tally afterwards.  Mods use it for trainers and books; play tests use
+ * it to reach a level up without hours of fighting.
  */
 static gboolean
 host_progression_tally(
@@ -231,9 +232,8 @@ host_progression_tally(
 	player = require_player(user_data, "lf.progression.tally", &session, error);
 	if (player == NULL)
 		return FALSE;
-	lf_script_return_boolean(return_value,
-	                         lf_player_tally_skill(player, (LfSkill)skill, (gint)uses,
-	                                               lf_session_get_random(session)));
+	lf_player_tally_skill(player, (LfSkill)skill, (gint)uses);
+	lf_script_return_int(return_value, lf_player_get_skill_uses(player, (LfSkill)skill));
 	return TRUE;
 }
 

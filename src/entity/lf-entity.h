@@ -197,6 +197,11 @@ lf_entity_get_permanent_attribute(
  * @self: an #LfEntity
  * @attribute: an attribute
  * @value: the value, clamped to 1 .. %LF_FORMULAS_MAX_STAT_VALUE
+ *
+ * Strength and Endurance set the maximum fatigue ((STR + END) x 64),
+ * Intelligence and the career the maximum magicka, as Daggerfall Unity
+ * derives them: changing one recomputes the maximum (current values
+ * stay, clamped to it) and emits #LfEntity::vitals-changed.
  */
 void
 lf_entity_set_permanent_attribute(
