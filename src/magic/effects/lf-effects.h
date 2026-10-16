@@ -250,7 +250,10 @@ lf_effects_register_poisons(LfEffectRegistry *registry);
  * (DFU `FormulaHelper.OnMonsterHit` / `InflictDisease` / `InflictPoison`,
  * from the %LF_HOOK_DAMAGE hook's attacker), poisoned weapons, and the
  * vampire's sunlight and holy place damage.  The session calls it once
- * after creating the magic system.  Contract stub: does nothing.
+ * after creating the magic system; the handlers (owner
+ * "builtin-effects") look the player up at every event, so they follow
+ * the session's player across new games and loads.  The sunlight and
+ * holy place damage is Passive-Specials' (the player always carries it).
  */
 void
 lf_effects_attach(LfSession *session);
