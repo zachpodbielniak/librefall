@@ -1,0 +1,93 @@
+#+title: Mysticism effects
+#+description: Comprehend Languages, Create Item, the dispels, Lock, Open, Silence, Soul Trap and Teleport: the port of Daggerfall Unity's Effects/Mysticism, and the choice effects
+#+authors: Zach Podbielniak
+#+categories: librefall magic effects mysticism
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:59:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/magic/effects/lf-effects-mysticism.c= (M5, unit U5.2b) ports the ten classes of Daggerfall Unity's =Game/MagicAndEffects/Effects/Mysticism= (MIT), registered in DFU's directory order.  It also holds the private =LfChoiceEffect= base and the public choice API of =lf-effect-queries.h=.
+
+| Key | Classic | DFU | Targets | Components | Costs | Icon |
+|-----+---------+-----+---------+------------+-------+------|
+| =ComprehendLanguages= | 44/255 | =ComprehendLanguages.cs= | caster | duration, chance (custom) | duration 60, 68; chance 40, 68 | yes |
+| =CreateItem= | 2/255 | =CreateItem.cs= | caster | duration | 60, 120 | no |
+| =Dispel-Magic= | 6/0 | =DispelMagic.cs= | caster | chance (custom) | 120, 180 | no |
+| =Dispel-Undead= | 6/1 | =DispelUndead.cs= | caster | chance (custom) | 80, 140 | yes |
+| =Dispel-Daedra= | 6/2 | =DispelDaedra.cs= | caster | chance (custom) | 120, 180 | yes |
+| =Lock= | 16/255 | =Lock.cs= | caster | chance (on cast) | 28, 120 + 120 gold | no |
+| =Open= | 17/255 | =Open.cs= | caster | chance (custom) | 20, 100 | no |
+| =Silence= | 19/255 | =Silence.cs= | all, every element | duration, chance | 20, 100 / 20, 100 | yes |
+| =SoulTrap= | 12/255 | =SoulTrap.cs= | other, every element | duration, chance | 60, 68 / 40, 68 | no |
+| =Teleport-Effect= | 43/255 | =Teleport.cs= | caster | none (the fudge cost) | | no |
+
+All are spellmaker effects, magic element unless noted.
+
+* Choices (=LfChoiceEffect=)
+
+Four DFU effects open a window and wait for the player: Create Item (a list picker of 29 items), Dispel Magic (the spells on the player), Teleport (an anchor/teleport message box) and Identify ([[file:thaumaturgy.org][Thaumaturgy]], the trade window in identify mode).  The simulation is headless, so librefall keeps the choice on the effect:
+
+| Function (=lf-effect-queries.h=) | Semantics |
+|-----------------------------------+-----------|
+| =lf_effects_find_choice(manager)= | the oldest live effect of the host whose choice is pending, or =NULL= |
+| =lf_effects_get_choice_count(effect)=, =lf_effects_get_choice_label(effect, i)= | the labels of the current choices (recomputed on every call, so they always match what =choose= sees) |
+| =lf_effects_choose(effect, index, error)= | answers; =-1= closes the prompt.  =LF_ERROR_NOT_FOUND= for no pending choice or an index out of range, =LF_ERROR_NOT_ALLOWED= when the game refuses (no anchor, not enough spell points) |
+
+Only a player host opens a prompt (DFU: "target must be player").  While a choice is pending the effect keeps at least one round, so its bundle survives magic rounds until the player answers; closing the prompt lets it expire.  Presenting the prompt (a list window, the message box with DFU's TEXT.RSC record 4000 for Teleport) is presentation work for the magic windows and the =lf.magic= script module, which call these functions.
+
+* The effects
+
+** Comprehend Languages
+
+An incumbent that stacks its rounds; its custom chance is rolled by M6's dialogue when a non-hostile enemy would talk.  Until M6 it only runs (and shows its icon).
+
+** Create Item
+
+=Start= opens the item choice: DFU's =CreateItemSelection= labels (leather, chain and steel armour pieces, a steel buckler, dagger, longsword, staff, short bow, arrows, battle axe, robes).  The choice builds the item through the session's item templates (=lf_item_builder_create_armor()= / =create_weapon()= with DFU's template and material numbers; robes are the men's or women's plain robes template 163 / 200 for the host's gender) and adds it to the host's inventory.  DFU gives the item a disappearance time of now + the remaining rounds and ends the effect; =LfItem= has no such timer, so librefall keeps the effect running for its duration (its rounds count down after the choice) and removes the item (unequipping it first) when the effect ends, expires, is dispelled or cleared.  The item's uid is saved with the effect.  An item the player put into a container or dropped is not followed.  Cancelling (DFU does not allow it) ends the effect without an item.
+
+** Dispel Undead, Dispel Daedra
+
+=Start=: every enemy of the group (=lf_formulas_monster_enemy_group()=, monsters only) within 14 m of the caster (DFU =PlayerGPS.GetNearbyObjects= range) is dispelled on a roll of the effect's chance: like classic it is removed from the world (=lf_entity_manager_remove()=), not killed, and leaves no corpse or loot.
+
+** Dispel Magic
+
+The first magic round opens the spell choice: the host's spell and held-magic-item bundles that show an icon (DFU =PopulateSpellPicker=, =ShowIcon=), labelled by bundle name.  The player's own spells are always dispelled; another caster's only on a roll of the effect's chance ("Dispel magic was a success..." / "...failed...").  As in classic the spell points stay spent when the player cancels.
+
+** Lock and Open
+
+Both are incumbents that wait for the next action door the player uses (one forced round, DFU =forcedRoundsRemaining=; a second cast while one waits adds nothing).  The U5.2b block of =LfActionSystem= asks =lf_effects_b_door_spell()= before =lf_action_system_toggle_door()= toggles a door, Lock first (DFU =PlayerActivate.HandleLockEffect= / =HandleOpenEffect=); the spell then consumes the activation:
+
+- Lock (chance on cast; "Ready to lock."): a locked door: "Door already locked."; otherwise its lock becomes the caster's level ("Door is now locked."); an open door closes;
+- Open (custom chance rolled at start unless cast by an item; "Ready to open." or "Spell effect failed."): a lock at or below the caster's level (any lock for Skeleton's Key: an artifact item with the special artifact effect 21) is cleared, else "Lock is too powerful."; an unlocked closed door swings open.
+
+The effect is then spent (its rounds end, it resigns).  Exterior building doors (DFU =TriggerExteriorOpenEffect=) belong to the activation's building locks, which librefall does not have yet.
+
+** Silence
+
+=LfFlagEffect= ([[file:alteration.org][alteration.org]]): the =silenced= flag ("You are silenced." once), =PlayerAggro=.  The manager refuses to ready or cast a spell while silenced.
+
+** Soul Trap
+
+Always lands (DFU =ChanceSuccess= is true); on becoming the incumbent a monster gets "Trap active.", humanoids (class enemies, NPCs) "Trap will not work on humanoids." and the trap ends, the player is never trapped.  The =damage= hook handler ([[file:alteration.org][alteration.org]]) gives a killing hit on a monster with a running Soul Trap its roll (DFU =EnemyEntity.AttemptSoulTrap=): success fills the player's first empty gem ("Trapped soul.", the enemy dies); success without a free gem keeps the enemy at 1 health ("You have no empty soul traps!"); failure lets it die ("Trap failed.").
+
+=lf_effects_fill_soul_trap(owner, mobile id, azuras_star_only)= is DFU's =FillEmptyTrapItem=: an empty Azura's Star (an amulet, template 133, with the special artifact effect 9) first, then the first empty soul gem (template 274); =lf_item_set_trapped_soul()= stores the soul.  U5.2c's Azura's Star power calls it with =azuras_star_only=.
+
+** Teleport
+
+=Start= opens the choice "Anchor" / "Teleport" (DFU's =AnchorTeleport= message box).
+
+- Anchor: the player's position becomes the anchor: the world's space (=lf_world_save_state()=) and space key, the feet (in exteriors also as the offset from the map pixel's origin, since the floating origin moves), the look.  DFU keeps the anchor in =PlayerEntity.AnchorPosition=; librefall keeps it in the effect that set it, which then keeps one round per magic round, is saved with the player's effects (its save data) and replaces any earlier anchor.
+- Teleport: without an anchor, "You must set an anchor first." (DFU's record 4001) and =LF_ERROR_NOT_ALLOWED=.  Inside the same building or dungeon only the position changes (DFU =IsSameInterior=); anywhere else the anchor's space is rebuilt through the world's normal transitions (=lf_world_restore_state()=, as a load) and the player placed at the anchor, looking as then.  The anchor is used up.
+
+=lf_effects_has_teleport_anchor(manager)= reports it.  The anchor goes when its effect is removed: =lf_effect_manager_clear_spell_bundles()= (death, a cure of all spells) or a dispel take it, unlike DFU.
+
+* Gaps until M6
+
+- Comprehend Languages has no dialogue to act on.
+- The prompts need their windows (U5.4 or integration) and script functions (=lf.magic=, U5.3) to be answered in a game; headless code and tests answer them directly.
+
+* Tests
+
+=tests/test-effects-b.c=: =/effects-b/comprehend-languages=, =/effects-b/dispel-magic= (choices, own and foreign spells, chance, cancel, enemy hosts), =/effects-b/soul-trap= (humanoids and the player refuse, filling a gem, no free gem, a failed roll, Azura's Star), =/effects-b/session/lock-and-open= (lock levels, failed chance, closing and locking, the spent spell), =/effects-b/session/teleport= (no anchor, anchoring, same-space and cross-map teleports, the saved anchor, replacing it), =/effects-b/session/dispel-undead-daedra=, =/effects-b/session/create-item= (weapon, armour, robes, expiry, dispel, cancel).

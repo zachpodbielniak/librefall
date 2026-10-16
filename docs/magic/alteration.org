@@ -1,0 +1,73 @@
+#+title: Alteration effects
+#+description: Climbing, Elemental Resistance, Jumping, Paralyze, Shield, Slowfall and Water Breathing: the port of Daggerfall Unity's Effects/Alteration, and the helpers the four U5.2b schools share
+#+authors: Zach Podbielniak
+#+categories: librefall magic effects alteration
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:59:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/magic/effects/lf-effects-alteration.c= (M5, unit U5.2b) ports the seven classes of Daggerfall Unity's =Game/MagicAndEffects/Effects/Alteration= (MIT, see [[file:../licenses.org][licenses.org]]) onto the effect framework of [[file:effects.org][effects.org]].  Every class is a private GType registered by =lf_effects_register_alteration()= in DFU's directory order; other code reaches the effects by key through the =LfEffectRegistry= and the =LfEffectManager=.  Names are DFU's short English labels; the descriptions are the TEXT.RSC records of the user's data (the spellbook record is always the spellmaker record minus 300).
+
+The file also holds what the U5.2b files (Alteration, [[file:illusion.org][Illusion]], [[file:mysticism.org][Mysticism]], [[file:thaumaturgy.org][Thaumaturgy]]) share, declared in =src/magic/effects/lf-effects-b-private.h=:
+
+- the HUD message helper (messages reach the session only for a player host) and =PlayerAggro= (a player's spell turns an enemy host hostile and on the player);
+- =lf_effects_b_bind_world()=: the player's effect manager is bound (weakly) to the session's =LfPlayerMotor= and =LfActionSystem=, which then read its flags and its Open/Lock spells (see "World integration" below);
+- =LfFlagEffect=, the private abstract incumbent base of every effect that only raises a constant flag;
+- the =damage= hook handler that applies Shield and Soul Trap.
+
+* Constant state
+
+DFU raises an entity's flags in =Start= / =Resume= and lowers them in =End=.  librefall's manager clears the whole constant state every tick and runs every live effect's =constant_effect= again (DFU =ClearConstantEffects= + =DoConstantEffects=), so the effects only raise their flag there; a flag drops by itself once its effect is gone (expired, dispelled, cleared, or a load).  The effects that bind the motor or the action system do so on start, on resume and every tick.
+
+** LfFlagEffect
+
+| Class field  | Meaning |
+|--------------+---------|
+| =flag=       | the =LfEntityEffectFlags= bit raised every tick |
+| =message=    | the HUD text a player host sees once per effect (DFU =awakeAlert=) |
+| =aggro=      | =PlayerAggro= on start and every tick |
+| =bind_world= | =lf_effects_b_bind_world()= on start, resume and every tick |
+
+All flag effects stack their rounds onto the incumbent (DFU =AddState=) and are of a like kind with their own class only.
+
+* The effects
+
+| Key | Classic | DFU | Targets | Components | Costs (DFU =MakeEffectCosts=) | Behaviour |
+|-----+---------+-----+---------+------------+-------------------------------+-----------|
+| =Climbing= | 28/255 | =Climbing.cs= | all | duration | duration 20, 20 | flag =enhanced-climbing= (no climbing motor yet: read by M6's climbing) |
+| =ElementalResistance-Fire= .. =-Magicka= | 8/0 .. 8/4 | =ElementalResistance.cs= | all | duration, chance | duration 100, 100; chance 8, 100 | five variants (fire, frost, poison, shock, magicka = =LfResistElement= 0 .. 4); the chance is the resistance chance, never a cast roll (DFU =ChanceSuccess= is always true): every tick =lf_effect_manager_set_resistance_chance(element, max(chance value, current))= (DFU =SetResistanceFlag= + =RaiseResistanceChance=); the saving throws of =lf_magic_saving_throw()= roll it.  Spellmaker and potion maker |
+| =Jumping= | 27/255 | =Jumping.cs= | all | duration | 20, 8 | flag =enhanced-jumping=: the motor's +60 % jump and air control |
+| =Paralyze= | 0/255 | =Paralyze.cs= | other | duration, chance | duration 28, 100; chance 28, 100 | flag =paralyzed= ("You are paralyzed." once), =PlayerAggro=; the motor stops a paralysed player; immunity and god mode are the manager's |
+| =Shield= | 35/255 | =Shield.cs= | all | duration, magnitude | duration 28, 8; magnitude 80, 60 | absorbs damage up to its magnitude (below) |
+| =Slowfall= | 25/255 | =Slowfall.cs= | caster | duration | 20, 100 | flag =slow-falling= ("Slow fall active." once): the motor's slow, harmless fall; spellmaker and potion maker |
+| =WaterBreathing= | 30/255 | =WaterBreathing.cs= | all | duration | 20, 8 | flag =water-breathing= (no drowning yet: read when swimming arrives); spellmaker and potion maker |
+
+Potion recipes are not declared by the effects: =lf_potion_register_recipes()= (U5.5) adds every effect's recipes from =data/tables/potion-recipes.yaml=.
+
+** Shield
+
+=Start= rolls the magnitude once into the starting and remaining strength.  A Shield cast while one runs adds its rounds and tops the incumbent's strength up by its own magnitude, never above the incumbent's starting strength (DFU =AddState=).
+
+Every hit on an entity goes through the =damage= hook (transform): the U5.2b handler (=LF_HOOK_PRIORITY_LATE=, owner "builtin", connected once per hook bus the first time a Shield or Soul Trap starts or resumes on it) runs the amount through =lf_effects_b_shield_absorb()= (DFU =DaggerfallEntity.DecreaseHealth= → =Shield.DamageShield=, which classic applies to physical, magical and fall damage alike): the shield takes the hit; when its strength reaches 0 it resigns its incumbency, its rounds end and the overflow passes through.  The strength is saved (=(ii)= starting, remaining).
+
+=lf_effects_get_shield_remaining(manager)= (=lf-effect-queries.h=) reports it.
+
+* World integration
+
+** The player motor (=src/physics/lf-player-motor.c=, U5.2b block)
+
+The motor keeps a weak pointer to the bound effect manager (=lf_player_motor_bind_effects()=) and reads its flags at the start of every step.  See [[file:../physics/player-motor.org][physics/player-motor.org]]:
+
+| Flag | Motor (DFU) |
+|------+-------------|
+| =paralyzed= | no input reaches the body; it still falls (=FrictionMotor=, =AcrobatMotor=) |
+| =levitating= | flight at 4 units/s along the heading plus =up=, no gravity, collision kept (=LevitateMotor=); state =fall=, not grounded |
+| =slow-falling= | a fall descends at a constant 1.75 units/s and its start follows the body (no fall damage); no jumping (=AcrobatMotor.ApplyGravity=, =HandleJumpInput=) |
+| =enhanced-jumping= | jump speed x 1.6 and air control (=jumpSpellMultiplier=, =CheckAirControl=) |
+| =water-walking=, =enhanced-climbing= | read but without effect: librefall has no swimming (water planes carry the body already) or wall climbing yet |
+
+* Tests
+
+=tests/test-effects-b.c=: =/effects-b/registry= (keys, classic keys, TEXT.RSC records, skills, costs and offsets, variants), =/effects-b/flags= (each flag effect: the flag, stacking rounds, expiry), =/effects-b/paralyze= (aggro, failed chance), =/effects-b/elemental-resistance= (five variants, chance as resistance, stacking), =/effects-b/shield= (absorption, top-up, overflow, resignation, save and restore), =/effects-b/motor= (Jumping, Levitate, Slowfall, Paralyze on a bound motor), =/effects-b/save-restore=.  =make test-arena2= (=/arena2/m5/effects-b=) resolves every SPELLS.STD effect of the four schools and every TEXT.RSC record they name.

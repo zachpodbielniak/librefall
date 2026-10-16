@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall physics player
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:59:00-04:00
 #+version: 0.1.0
 
 * Purpose
@@ -69,10 +69,22 @@ Without a collision world the body walks on a flat plane at the height of the la
 | =get_last_fall_distance= | of the last landing |
 | =get_speed(state)= | the table above for the current Speed attribute |
 
+* Magic (M5, U5.2b)
+
+The Alteration and Thaumaturgy effects that move the body bind the player's =LfEffectManager= to the motor when they start (=lf_player_motor_bind_effects()=, a weak pointer, declared in =src/magic/effects/lf-effects-b-private.h=; the effects call it through =lf_effects_b_bind_world()=).  Every step reads the manager's constant flags (=lf_effect_manager_get_flags()=), which drop by themselves when the effects end; the flags of a tick are those of the previous =lf_magic_update()= (the motor steps first):
+
+| Flag | Step (Daggerfall Unity) |
+|------+-------------------------|
+| =paralyzed= | forward, right, up and jump are zeroed; gravity still acts (=FrictionMotor=, =AcrobatMotor=) |
+| =levitating= | =step_levitate()=: the heading's forward and right input and =up= (jump minus crouch) at =LEVITATE_SPEED= (4 units/s, =LevitateMotor.standardLevitateMoveSpeed=), no gravity, a capsule move without step-up or snapping; never grounded, state =fall=, the fall start follows the body so a fall starts where levitation ends |
+| =slow-falling= | while falling the body descends at =SLOW_FALL_SPEED= (DFU's frame-rate dependent 105 x Δt per frame taken at 60 Hz: 1.75 units/s) and the fall start follows it, so landing never hurts; no jumping (=AcrobatMotor.ApplyGravity=, =HandleJumpInput=) |
+| =enhanced-jumping= | jump speed x (1 + 0.6) (=jumpSpellMultiplier=) and air control: the horizontal intent applies in the air (=CheckAirControl=) |
+| =water-walking=, =enhanced-climbing= | no effect yet: there is no swimming (water planes carry the body anyway) and no wall climbing |
+
 * Not yet
 
-Swimming, climbing, levitation, riding and head bobbing (=controls.head-bobbing=, presentation in =LfGame=) are later work; the =up= axis is reserved for levitation.
+Swimming, climbing, riding and head bobbing (=controls.head-bobbing=, presentation in =LfGame=) are later work.
 
 * Tests
 
-=tests/test-physics.c= (=/physics/motor/*=): the speed formulas (drag floor, clamping), walking directions, strafing, diagonals, run and sneak speeds and states, a wall, stairs and a ramp, jumps (0.1 s rule, apex v²/2g, jump/fall states, landing hook), a 10 unit fall with its damage, crouching under a crawl space (eye, speed, refusing to stand, standing up outside), noclip (through walls, falling back after), the flat plane (jump, floating origin, bad input), a moving lift carrying the player, and teleports (no landing on the floor, a fall from the air, a floating origin shift during a fall).
+=tests/test-physics.c= (=/physics/motor/*=): the speed formulas (drag floor, clamping), walking directions, strafing, diagonals, run and sneak speeds and states, a wall, stairs and a ramp, jumps (0.1 s rule, apex v²/2g, jump/fall states, landing hook), a 10 unit fall with its damage, crouching under a crawl space (eye, speed, refusing to stand, standing up outside), noclip (through walls, falling back after), the flat plane (jump, floating origin, bad input), a moving lift carrying the player, and teleports (no landing on the floor, a fall from the air, a floating origin shift during a fall).  =tests/test-effects-b.c= (=/effects-b/motor=) drives a bound motor through the Jumping, Levitate, Slowfall and Paralyze effects.
