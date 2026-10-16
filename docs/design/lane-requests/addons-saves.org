@@ -109,6 +109,8 @@ Nothing required.  Optional: =--list-mods= marks mods with a =ui:= section as ad
 
 Nothing: the M10 functions are spliced into the existing =ui= area table (=lf_script_api_ui_functions[]= in =src/scripting/lf-script-api-ui.c=, through =LF_SCRIPT_API_UI_ADDON_FUNCTIONS= from =src/scripting/lf-script-api-ui-addons-private.h=), so they are bound as =lf.ui.<member>= and =lf_ui_<member>= with no module table change.  Please add the function list (the =lf.ui= table of [[file:../../ui/addons.org][ui/addons.org]]) to =docs/mods/scripting-api.org= and =tests/play/README.org=.
 
+Once M5's casting lands (U5.3: =lf_effect_manager_set_ready_spell()= and the cast flow), =lf.ui.cast(spell)= in =src/scripting/lf-script-api-ui-addons.c= can ready and cast instead of raising =LF_ERROR_NOT_IMPLEMENTED=, and =lf.ui.use_item()= can use magic items and potions through the M5 windows' paths; both are lane-owned code and need no shared-file change.
+
 * 8. Hooks (=src/lf-enums.h=, =docs/hooks/reference.org=)
 
 No new hook points.  The UI events are catalogued in =src/ui/lf-ui-events.c= and [[file:../../ui/events.org][ui/events.org]]; optionally the =ui-event= row of the hook reference can link there.
