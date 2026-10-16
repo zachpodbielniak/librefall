@@ -24,8 +24,10 @@
 -- intro cinematic drawn full screen; the classic title (PICK03I0.IMG)
 -- filling the 320x200 canvas with its buttons; the options window over
 -- the title; the race map, then every creation window centred with its
--- art and text; the summary with the character's statistics; finally
--- Privateer's Hold with the created character's HUD.
+-- art and text (the questionnaire's suggested class as a Yes / No box,
+-- no message box left over a later window); the summary with the
+-- character's statistics; Privateer's Hold with the created character's
+-- HUD; the death screen, and the title menu a click on it returns to.
 
 -- drawn frames a step may wait for its screenshot or condition
 local SHOT_LIMIT = 600
@@ -103,15 +105,22 @@ local steps = {
 	  act = function()
 		lf.test.assert_eq(lf.chargen.class_method(true), "class-questions", "the questionnaire")
 	  end },
-	{ name = "08-chargen-biography-method", wait = 20,
+	{ name = "08-chargen-class-suggested", wait = 20,
 	  act = function()
 		local step, answers = "class-questions", 0
-		while step == "class-questions" do
+		while answers < 10 do
 			step = lf.chargen.answer_class(answers % 3)
 			answers = answers + 1
-			lf.test.assert(answers <= 10, "ten class questions at most")
 		end
-		lf.test.assert_eq(step, "biography-method", "the class result leads to the biography")
+		lf.test.assert_eq(step, "class-questions", "the suggestion waits for Yes / No")
+		lf.test.assert(lf.chargen.suggested_class() ~= nil, "the questionnaire suggests a class")
+	  end },
+	{ name = "08b-chargen-biography-method", wait = 20,
+	  act = function()
+		-- the player's Yes on the suggestion box
+		lf.test.assert(lf.ui.click("ChargenWindowConfirmYes"), "Yes takes the class")
+		lf.test.assert_eq(lf.chargen.step(), "biography-method",
+		                  "the class result leads to the biography")
 	  end },
 	{ name = "09-chargen-biography-question", wait = 20,
 	  act = function()
@@ -127,6 +136,16 @@ local steps = {
 			lf.test.assert(answers <= 20, "twenty biography questions at most")
 		end
 		lf.test.assert_eq(step, "name", "the biography leads to the name")
+		-- the biography's reputation note shows over the name window
+	  end },
+	{ name = "10b-chargen-name-clear", wait = 20,
+	  act = function()
+		-- the player clicks the note away (a click anywhere closes it)
+		if lf.ui.click("ChargenWindowMessage") then
+			lf.log("the reputation note was dismissed")
+		end
+		lf.test.assert(not pcall(lf.ui.click, "ChargenWindowMessage"),
+		               "no message box left over the name window")
 	  end },
 	{ name = "11-chargen-face", wait = 20,
 	  act = function()
@@ -172,6 +191,30 @@ local steps = {
 		lf.test.assert_eq(lf.player.name(), character, "the created character plays")
 		lf.test.assert_eq(lf.world.location(), "Privateer's Hold", "the start location")
 		lf.log("started as", character, "the", lf.player.class(), "in", lf.world.location())
+	  end },
+	{ name = "17-death-screen", wait = 240,
+	  act = function()
+		lf.entity.kill(lf.entity.player())
+	  end,
+	  after = function()
+		return lf.ui.is_open("death")
+	  end },
+	{ name = "18-title-after-death", wait = 30,
+	  act = function()
+		lf.test.assert_eq(lf.frontend.stage(), "game", "the dead player is still in the game")
+	  end,
+	  after = function()
+		-- the death screen takes a click once its art shows (three
+		-- seconds); the click returns to the title menu
+		if lf.frontend.stage() == "game" then
+			pcall(lf.ui.click, "DeathScreen")
+			return false
+		end
+		return on_front_end
+	  end,
+	  check = function()
+		lf.test.assert_eq(lf.frontend.stage(), "title", "a death returns to the title")
+		lf.test.assert(not lf.ui.any_open(), "the death screen closed")
 	  end },
 }
 

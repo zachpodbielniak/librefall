@@ -1246,6 +1246,10 @@ static const gchar script_ui[] =
 	"  closed_again = lf.ui.close('pause')\n"
 	"  lf.ui.close('inventory')\n"
 	"  none_open = not lf.ui.any_open()\n"
+	"  click_hidden = not pcall(lf.ui.click, 'PauseMenuContinue')\n"
+	"  click_unknown = not pcall(lf.ui.click, 'NoSuchButton') and not pcall(lf.ui.click)\n"
+	"  lf.ui.open('pause')\n"
+	"  clicked = lf.ui.click('PauseMenuContinue') and not lf.ui.is_open('pause')\n"
 	"  save_opened = lf.ui.open('save')\n"
 	"  empty_path = not pcall(lf.test.screenshot, '')\n"
 	"  queued = lf.test.screenshot('shots/frame.png')\n"
@@ -1292,7 +1296,9 @@ test_script_ui(
 	lf_hook_bus_emit(t->world.hooks, startup);
 	g_assert_true(lua_boolean(host, owner, "early"));
 
-	/* handed over afterwards: the loaded script follows (lf_mod_host_set_game) */
+	/* handed over afterwards: the loaded script follows (lf_mod_host_set_game);
+	 * the window lays the frames out every drawn frame (lf.ui.click) */
+	lf_ui_manager_layout(ui, 320, 200);
 	lf_mod_host_set_game(host, game);
 	shutdown = lf_hook_event_new(LF_HOOK_SHUTDOWN);
 	lf_hook_bus_emit(t->world.hooks, shutdown);
@@ -1305,6 +1311,9 @@ test_script_ui(
 	g_assert_true(lua_boolean(host, owner, "closed"));
 	g_assert_false(lua_boolean(host, owner, "closed_again"));
 	g_assert_true(lua_boolean(host, owner, "none_open"));
+	g_assert_true(lua_boolean(host, owner, "click_hidden"));
+	g_assert_true(lua_boolean(host, owner, "click_unknown"));
+	g_assert_true(lua_boolean(host, owner, "clicked"));
 	g_assert_true(lua_boolean(host, owner, "save_opened"));
 	g_assert_true(lua_boolean(host, owner, "empty_path"));
 	g_assert_true(lua_boolean(host, owner, "queued"));

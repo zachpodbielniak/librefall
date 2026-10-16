@@ -18,6 +18,12 @@
  *   is_open(window) -> bool       it is shown
  *   any_open() -> bool            any built-in window is shown (the game
  *                                 then holds the simulation, as classic)
+ *   click(frame) -> bool          a left click at the centre of a shown
+ *                                 frame (by its global name) through the
+ *                                 manager's pointer routing, as the
+ *                                 player's pointer: whatever lies on top
+ *                                 there takes it (a message box, a
+ *                                 button, the death screen)
  *
  * The windows belong to the game's window: they exist only when the
  * game runs windowed (without --no-window) and once its window started.
@@ -186,10 +192,75 @@ host_ui_any_open(
 	return TRUE;
 }
 
+/*
+ * lf.ui.click(frame) -> bool
+ * A left press and release at the centre of the named frame, in screen
+ * pixels of the last layout, through lf_ui_manager_pointer_move() and
+ * lf_ui_manager_pointer_button(): the frame on top at that point takes
+ * it, as for the player's pointer (an overlay keeps a button under it
+ * from being clicked).  Returns whether a frame consumed the press.
+ * Unknown and hidden frames raise, so a windowed check cannot click
+ * what the player could not see.
+ */
+static gboolean
+host_ui_click(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfUiManager *ui;
+	LfUiFrame *frame;
+	LfUiRect rect;
+	const gchar *name;
+	gfloat scale;
+	gfloat x;
+	gfloat y;
+	gboolean consumed;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.ui.click", n_args, 1, 1, error))
+		return FALSE;
+	name = lf_script_require_string("lf.ui.click", args, 0, error);
+	if (name == NULL)
+		return FALSE;
+	ui = require_ui(user_data, "lf.ui.click", error);
+	if (ui == NULL)
+		return FALSE;
+	frame = lf_ui_manager_get_frame(ui, name);
+	if (frame == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "lf.ui.click: no frame named '%s'", name);
+		return FALSE;
+	}
+	if (!lf_ui_frame_is_visible(frame)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "lf.ui.click: the frame '%s' is not shown",
+		            name);
+		return FALSE;
+	}
+	if (!lf_ui_frame_get_rect(frame, &rect)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.ui.click: the frame '%s' has no place yet (not laid out)", name);
+		return FALSE;
+	}
+	scale = lf_ui_manager_get_canvas_scale(ui);
+	if (scale <= 0.0f)
+		scale = 1.0f;
+	x = (rect.x + rect.width * 0.5f) * scale;
+	y = (rect.y + rect.height * 0.5f) * scale;
+	lf_ui_manager_pointer_move(ui, x, y);
+	consumed = lf_ui_manager_pointer_button(ui, 0, TRUE, x, y);
+	lf_ui_manager_pointer_button(ui, 0, FALSE, x, y);
+	lf_script_return_boolean(return_value, consumed);
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_ui_functions[] = {
 	{ "lf_ui_open", host_ui_open },
 	{ "lf_ui_close", host_ui_close },
 	{ "lf_ui_is_open", host_ui_is_open },
 	{ "lf_ui_any_open", host_ui_any_open },
+	{ "lf_ui_click", host_ui_click },
 	{ NULL, NULL }
 };
