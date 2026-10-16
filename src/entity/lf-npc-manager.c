@@ -204,8 +204,10 @@ lf_npc_manager_remove(
 /*
  * lf_npc_manager_click:
  * The hook first; an unconsumed click does the mode's default.  Steal
- * (pickpocketing) is the crime system's (U6.6): until it lands a steal
- * click does nothing.
+ * (pickpocketing) is the crime system's (U6.6,
+ * lf_crime_system_pickpocket()): townsfolk and guards are pickpocketed,
+ * a static person answers a steal click as any other click (DFU
+ * PlayerActivate.ActivateStaticNPC).
  */
 gboolean
 lf_npc_manager_click(
@@ -257,7 +259,11 @@ lf_npc_manager_click(
 		}
 		return TRUE;
 	case LF_ACTIVATION_MODE_STEAL:
-		return FALSE;
+		/* U6.6 (m6-crime): pickpocketing */
+		if (lf_npc_get_kind(npc) != LF_NPC_KIND_STATIC && lf_session_get_crime(session) != NULL)
+			return lf_crime_system_pickpocket(lf_session_get_crime(session), session, npc, error);
+		g_signal_emit(self, signals[SIGNAL_NPC_ACTIVATED], 0, npc, lf_npc_get_service(npc));
+		return TRUE;
 	default:
 		g_signal_emit(self, signals[SIGNAL_NPC_ACTIVATED], 0, npc, lf_npc_get_service(npc));
 		return TRUE;

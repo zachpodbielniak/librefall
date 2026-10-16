@@ -16,11 +16,18 @@
  * Differences from DFU: one target per activation (DFU runs every
  * matching check on the hit object); info mode only describes (the
  * contract's choice); the activate hook runs first and can consume the
- * whole activation; building locks, opening hours, greetings, lock
- * picking and quest resources come with later milestones.
+ * whole activation; greetings and quest resources come with later
+ * milestones.
+ *
+ * The building door block (use_static_door()'s locks and the steal mode
+ * of use_action_door()) is U6.6's (m6-crime): locked buildings, lock
+ * picking and breaking in go through lf_crime_building_door() and
+ * lf_crime_pick_action_door() (src/crime/lf-crime-system.c, DFU
+ * PlayerActivate.ActivateStaticDoor and DaggerfallActionDoor.AttemptLockpicking).
  */
 
 #include "librefall.h"
+#include "crime/lf-crime-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -533,13 +540,14 @@ static gboolean
 emit_enter_building(
 	LfActivation        *self,
 	const LfBuildingKey *key,
-	gint                 type
+	gint                 type,
+	const gchar         *name
 ){
 	g_autoptr(LfHookEvent) event = NULL;
 	LfWorldTime *clock;
 
 	event = lf_hook_event_new(LF_HOOK_ENTER_BUILDING);
-	lf_hook_event_set_string(event, "building-name", "");
+	lf_hook_event_set_string(event, "building-name", name != NULL ? name : "");
 	lf_hook_event_set_int(event, "building-type", (gint64)type);
 	clock = lf_world_get_clock(self->world);
 	lf_hook_event_set_int(event, "hour",
@@ -715,6 +723,17 @@ use_action_door(
 	LfActivationResult *result
 ){
 	g_autoptr(GError) error = NULL;
+	LfCrimeSystem *crime;
+
+	/* --- U6.6 (m6-crime): steal mode picks a locked, closed door --- */
+	crime = lf_crime_system_find_for_world(self->world);
+	if (self->mode == LF_ACTIVATION_MODE_STEAL && crime != NULL &&
+	    lf_action_system_get_door_lock(self->actions, door) > 0 &&
+	    !lf_action_system_is_open(self->actions, door)) {
+		result->outcome = lf_crime_pick_action_door(crime, self->actions, door)
+		                  ? LF_ACTIVATION_OUTCOME_DOOR_TOGGLED : LF_ACTIVATION_OUTCOME_DOOR_LOCKED;
+		return;
+	}
 
 	if (lf_action_system_toggle_door(self->actions, door, &error))
 		result->outcome = LF_ACTIVATION_OUTCOME_DOOR_TOGGLED;
@@ -735,9 +754,11 @@ use_static_door(
 	LfActivationResult  *result,
 	GError             **error
 ){
+	g_autofree gchar *name = NULL;
 	const LfBuildingKey *key;
 	LfBuildingKey copy;
 	LfLocation *location;
+	LfCrimeSystem *crime;
 	gint type;
 
 	if (inside(self)) {
@@ -762,7 +783,16 @@ use_static_door(
 	/* copy: hook handlers and the transition may destroy the door */
 	copy = *key;
 	type = building_type(self, location, &copy);
-	if (!emit_enter_building(self, &copy, type)) {
+
+	/* --- U6.6 (m6-crime): the building's name, its lock, lock picking --- */
+	crime = lf_crime_system_find_for_world(self->world);
+	if (crime != NULL &&
+	    lf_crime_building_door(crime, self->mode, &copy, type, &name) == LF_CRIME_DOOR_LOCKED) {
+		result->outcome = LF_ACTIVATION_OUTCOME_DOOR_LOCKED;
+		return TRUE;
+	}
+
+	if (!emit_enter_building(self, &copy, type, name)) {
 		result->outcome = LF_ACTIVATION_OUTCOME_BUILDING_DENIED;
 		return TRUE;
 	}

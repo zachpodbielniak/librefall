@@ -5,8 +5,9 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * The rules of Daggerfall Unity's DaggerfallRestWindow (M4, U4.3)
- * without the window: CanRest's refusals (enemies near, a dead player;
- * town camping and rented rooms arrive with the towns of M6), the timed
+ * without the window: CanRest's refusals (enemies near, a dead player,
+ * camping in a town: vagrancy through the crime system, M6 U6.6; rented
+ * rooms are the economy's), the timed
  * rest, the rest until healed (IsPlayerFullyHealed), loitering with its
  * hour limit (LoiterLimitInHours, here `enhancements.loiter-limit-hours`,
  * capping the request), TickRest's hour: the clock raised one hour, an
@@ -26,6 +27,7 @@
 
 #include "librefall.h"
 #include "entity/lf-progression-private.h"
+#include "crime/lf-crime-private.h"
 
 #include <math.h>
 
@@ -251,6 +253,13 @@ lf_rest_start(
 		            "rest: you cannot rest with enemies nearby");
 		return FALSE;
 	}
+
+	/* --- U6.6 (m6-crime): vagrancy, DFU CanRest with IllegalRestWarning:
+	 * camping outside in a town's area is a crime; with the warning on,
+	 * the first try only warns and the next one camps anyway --- */
+	if (lf_session_get_crime(session) != NULL &&
+	    !lf_crime_system_check_rest(lf_session_get_crime(session), session, mode, error))
+		return FALSE;
 
 	/* --- the hook --- */
 	event = lf_hook_event_new(LF_HOOK_REST_START);

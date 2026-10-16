@@ -1,0 +1,138 @@
+#+title: Crime
+#+description: LfCrimeSystem: crimes, witnesses, guards, arrests, legal reputation, locked buildings, lock picking, pickpocketing, theft and vagrancy (M6, U6.6)
+#+authors: Zach Podbielniak
+#+categories: librefall crime m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The law of librefall is Daggerfall Unity's (MIT, Daggerfall Workshop): the player's crimes are pursued by the city watch of the town they were committed in, each region keeps a legal reputation of the player (=LF_REPUTATION_MIN= .. =LF_REPUTATION_MAX=, -100 .. 100), guards who reach the player take them to court ([[file:court.org][court.org]]), and the court fines, imprisons or banishes.  Everything lives in =LfCrimeSystem= (=src/crime/lf-crime-system.{h,c}=), which the session owns (=lf_session_get_crime()=), steps every tick (after the guilds and the economy) and saves (section ="crime"=).  The formulas are in =src/crime/lf-crime-formulas.{h,c}=, the numbers in =data/tables/crimes.yaml= (FALL.EXE values as DFU carries them, numbers only).
+
+The crime system reaches the rest of the game through:
+
+| What | Where | DFU source |
+|------+-------+------------|
+| crimes, the pursuit, the reputation, the guards | =lf_crime_system_commit()=, =update()=, =arrest()= | =PlayerEntity= |
+| building doors: locks, lock picking, breaking in | the building door block of =src/interact/lf-activation.c= → =lf_crime_building_door()= | =PlayerActivate.ActivateStaticDoor= |
+| interior doors in steal mode | =use_action_door()= of =lf-activation.c= → =lf_crime_pick_action_door()= | =DaggerfallActionDoor.AttemptLockpicking= |
+| pickpocketing | the steal mode of =lf_npc_manager_click()= → =lf_crime_system_pickpocket()= | =PlayerActivate.Pickpocket= |
+| assault and murder of people | =lf_crime_system_person_attacked()= (whoever lets the player hurt people calls it) | =DaggerfallEntityBehaviour.HandleAttackFromSource=, =WeaponManager= |
+| assault and murder of guards | the =damage= and =entity-died= hooks | as above |
+| theft | the =item-picked-up= hook (house furniture), =lf_crime_system_attempt_theft()= (a trade window's steal) | =AttemptPrivatePropertyTheft=, =DaggerfallTradeWindow.DoSteal= |
+| vagrancy | the vagrancy block of =lf_rest_start()= → =lf_crime_system_check_rest()= | =DaggerfallRestWindow.CanRest= |
+| the court | =lf_court_sentence()=, =lf_court_apply()=, the court window | =DaggerfallCourtWindow= |
+
+The private header =src/crime/lf-crime-private.h= joins them: the activation only knows its =LfWorld=, so =lf_crime_system_attach()= leaves a weak reference to the crime system on the session's world (object data ="lf-crime-system"=), found again with =lf_crime_system_find_for_world()=.  A session is attached by its first =commit()=, =update()= or =arrest()=; integration may call =lf_crime_system_attach()= right after creating the system.
+
+* Crimes
+
+=LfCrime= values are the classic numbers (DFU =PlayerEntity.Crimes=, SAVEVARS):
+
+| Nick | Value | Legal reputation lost | Committed by |
+|------+-------+-----------------------+--------------|
+| =attempted-breaking-and-entering= | 1 | 10 | a seen failed lock pick on a building |
+| =trespassing= | 2 | 5 | being found inside a building one broke into |
+| =breaking-and-entering= | 3 | 10 | a seen successful lock pick on a building |
+| =assault= | 4 | 8 | hurting a person or a guard, killing a guard person |
+| =murder= | 5 | 20 | killing a person or a city watch enemy |
+| =tax-evasion= | 6 | 10 | quests |
+| =criminal-conspiracy= | 7 | 2 | a low reputation or a banishment seen in town |
+| =vagrancy= | 8 | 1 | camping in a town's area |
+| =smuggling= | 9 | 2 | quests |
+| =piracy= | 10 | 2 | quests |
+| =high-treason= | 11 | 75 | quests |
+| =pickpocketing= | 12 | 2 | a failed pickpocket |
+| =theft= | 13 | 8 | a thief seen taking private property |
+| =treason= | 14 | 36 | quests |
+| =loan-default= | 15 | 10 | the bank (=lf_bank_check_loans()=) |
+
+=lf_crime_get_reputation_loss()= reads the table; =lf_crime_get_name()= is the court's name of the charge (=%cri=).
+
+* Committing a crime
+
+=lf_crime_system_commit(crime, witnessed)=:
+
+1. =crime-committed= fires with =crime=, =region= (the player's: the location's region, else the map pixel's from POLITIC.PAK), =witnessed= and =legal-reputation= (what the region will think after the loss).
+2. An unwitnessed crime stops here (it was only announced: nobody saw it).
+3. The loss: the pursued crime's classic loss is taken from the region's legal reputation once per pursuit.  When a worse crime (by loss) follows during the same pursuit, only the difference is taken; a lesser crime takes nothing.  The region's people faction (type 15 of FACTION.TXT, the region's) loses half of it, with propagation (=lf_faction_table_change_reputation()=).  =reputation-changed= (kind =legal=) follows.
+4. =loan-default= stops here: the bank's record suffers, no one pursues a debtor (DFU's =LoanChecker=).
+5. The pursuit: the worse of the new and the pursued crime is pursued in this region; the map pixel and whether the player was in a town's area are remembered.
+6. In a town (not a dungeon), the city watch comes: =lf_npc_manager_spawn_guards()= with 2 .. 5 guards while no more than 5 are about (DFU =SpawnCityGuards(true)=; the people manager places them).
+
+Difference from DFU: DFU takes the reputation when the first guard hits the player (=EnemyAttack=: =LowerRepForCrime= with the surrender prompt); librefall takes it when the witnessed crime is committed, as the contract asks, once per pursuit.
+
+* The pursuit and the guards
+
+=lf_crime_system_update()= runs every tick:
+
+- Leaving the pursuit's map pixel (walking away, fast travel) ends the pursuit, and so does stepping out of the town's area outside when the crime was committed in it (DFU =PlayerGPS_OnExitLocationRect= and =OnPostFastTravel=).  The reputation stays lost.
+- A living city watch entity (team =city-watch=, enemy 146) within 2.5 metres of the player decides once per pursuit as DFU's =SurrenderToCityGuards(false)=: a legal reputation above 0 is always taken, below -20 never (the guards fight on), otherwise a coin flip from the session's random stream.  Taken means =lf_crime_system_arrest()=.  Difference from DFU: DFU first asks "do you surrender?" when a guard hits, and only rolls the forced surrender when a hit would kill the player; librefall has no surrender prompt yet, so the roll happens when a guard arrives (a voluntary surrender is =lf.crime.arrest()= or =lf_crime_system_arrest()=).
+- Once per game minute in a town, a region reputation below -10 (5%) or a banishment from the region (10%) is a criminal conspiracy when a person sees the player (DFU =PlayerEntity.Update=, =SpawnCityGuards(false)=).  The rolls happen only in those cases, so a law-abiding game never moves the random stream.  A clock jump of more than an hour (rest, travel, prison) is skipped, as DFU's =PreventEnemySpawns=.
+- A person standing in a building the player broke into who sees the player commits trespassing once.
+
+Witnesses: a living person of =LfNpcManager= within 77.5 metres with a clear line from their eyes (1.6 m) to the player's (1 m), through the collision world.  DFU also wants the player inside the person's 95 degree view; librefall's people have no facing yet.
+
+Hurting a guard (the =damage= hook with the player as attacker and a positive amount, on a =city-watch= entity) is assault unless a crime at least as bad is pursued; killing one (=entity-died= with the player as killer) is murder.
+
+* Arrest
+
+=lf_crime_system_arrest()= (DFU =CourtWindow=): without a pursued crime it returns =FALSE= without an error.  Otherwise the player leaves any interior, keeps at least 1 health, the system is "arrested" (=lf_crime_system_is_arrested()=; half the crime's loss is remembered for the court), =arrested= fires (=crime=, =region=) and then =LfCrimeSystem::court=.  The windowed game opens the court window on that signal; headless runs and scripts call =lf_court_sentence()= and =lf_court_apply()= (=lf.crime.court()=).
+
+* Locked buildings and lock picking
+
+The building door block of the activation, for a building's static door outside (DFU =ActivateStaticDoor=):
+
+1. The building is looked up in the session's =LfBuildingDirectory= (=lf_building_directory_make_key()=), marked discovered, and its name goes to the =enter-building= hook's =building-name=.
+2. =lf_building_directory_is_door_locked()= decides (the directory's rule, then the =building-locked= decision).  Open doors lead in as before.
+3. Locked, in any mode but steal: "This building is locked." and the lock's description (=LookAtInteriorLock=: the interior formula with the player's level, =lf_crime_lock_tier()=, 14 descriptions in librefall's wording); the outcome is =door-locked=.
+4. Locked, in steal mode: the building's lock value is its quality / 2 (=GetBuildingLockValue=).  A building whose pick failed at the player's current Lockpicking level is not tried again (the lock is described; DFU's discovery data, here the ="lockpicks"= of the save).  Lockpicking is tallied and =lf_crime_exterior_lockpick_chance()= (skill - 5 x lock, 5 .. 95) must beat a d100.  Success: "You pick the lock.", the player goes in, and when a person sees it, breaking and entering.  Failure: "You fail to pick the lock.", the level is remembered, and when a person sees it, attempted breaking and entering.  DFU never punishes exterior lock picks ("discrete enough"); librefall punishes those that are seen.
+
+Interior action doors in steal mode (DFU =AttemptLockpicking=): a magically held lock (=LF_ACTION_DOOR_MAGIC_LOCK= and above) never opens; one try per Lockpicking level per door; =lf_crime_interior_lockpick_chance()= (5 x (level - lock) + skill); success unlocks and opens the door (outcome =door-toggled=).  No crime.
+
+* Pickpocketing
+
+The steal mode of =lf_npc_manager_click()= on townsfolk and guards calls =lf_crime_system_pickpocket()= (static people answer a steal click like any other click, as DFU's =ActivateStaticNPC=): one try per person, within 3.2 metres (128 classic units), Pickpocket tallied, =lf_crime_pickpocket_chance()= (the skill, 5 .. 95).  Success: two times in three 1 .. 6 gold ("You pinched N gold pieces."), else "You find nothing of value."  Failure: "You are not successful." and pickpocketing (witnessed).
+
+* Theft
+
+Taking an item from house furniture (=LF_CONTAINER_KIND_HOUSE_CONTAINER=, unless the player owns a house in the region) rolls =lf_crime_shoplifting_chance()= (100 - Pickpocket + quality + weight + count, 5 .. 95) per item taken; a seen thief commits theft.  DFU rolls once for the whole basket when the inventory closes.  The shelves of a closed shop are taken without a roll, as DFU (it only counts them for the Thieves Guild).  A trade window's steal (U6.5) calls =lf_crime_system_attempt_theft()= with the shop's quality.
+
+* Vagrancy
+
+=lf_rest_start()= asks =lf_crime_system_check_rest()= after its own refusals.  Resting (not loitering) outside inside a town's area (=lf_crime_is_player_in_town(TRUE, TRUE)=) is vagrancy:
+
+- with =ui.illegal-rest-warning= on (the default), the first try is refused with the warning ("rest: Resting in town is against the law; rest again to camp anyway."); a second try within the same game hour is the window's "yes": the rest starts and vagrancy is committed;
+- with the warning off, the rest is refused and vagrancy is committed.
+
+Resting inside a town's buildings (rented rooms, guild halls, owned houses) is the economy's and the guilds' rule, not the law's.
+
+* Towns and regions
+
+=lf_crime_is_player_in_town(in_location_rect, outside)= is DFU's =IsPlayerInTown=: the location is a city, hamlet, village, farm, wealthy home, tavern or temple, the player is not in a dungeon; optionally outside, and outside inside the location's area (=lf_encounters_get_context()='s =in_location_rect=).  =lf_crime_get_player_region()= is the location's region, else the map pixel's.
+
+* Saves
+
+Section ="crime"=, =LF_CRIME_SYSTEM_STATE_VERSION= 1: ="crime"= (i), ="legal"= (=ai=, 62 values), ="banished"= (=ai=, region indices), ="region"= (i), ="pursuit"= (=(ii)=, when known), ="in-town"= (b), ="loss"= (i), ="arrested"= (b), ="lockpicks"= (=a(iii)=: map id, packed building key, the Lockpicking level that failed).  Restoring validates everything first (unknown crime, the wrong number of regions, a banishment of no region, a wrong version or type: =LF_ERROR_INVALID_DATA= and a reset law).  A new game resets the law (the session's =new-game= handler).
+
+* Script API (=lf.crime=)
+
+| Function | Returns |
+|----------+---------|
+| =commit(crime [, witnessed])= | =true=; witnessed by default |
+| =current()= | the pursued crime's nick |
+| =region()= | the pursuit's region, -1 |
+| =clear()= | =true=; the pursuit ends |
+| =legal_reputation([region])= | the reputation |
+| =change_legal_reputation(delta [, region])= | the new reputation (reason =script=) |
+| =banished([region])=, =set_banished(flag [, region])= | the banishment |
+| =in_town()= | the player is in a town |
+| =arrest()= | =false= without a crime |
+| =arrested()= | waiting for the court |
+| =court([plea])= | judges (=guilty=, =not-guilty-debate=, =not-guilty-bribe=) and serves the sentence; the punishment's nick |
+| =reputation_loss(crime)= | the classic loss |
+
+* Tests
+
+=tests/test-crime.c= (hermetic, the session fixture's town and dungeon): the formulas, committing (hook order and fields, the loss per pursuit, unseen crimes, loan defaults, limits), the pursuit, arrests, the guards (arrest or fight, assault and murder of guards), people, the court ([[file:court.org][court.org]]), pickpocketing, theft, vagrancy, building doors (skipped until the building directory locks doors), interior doors, saves and =lf.crime= headless.  =tests/arena2/test-arena2-data.c= (=make test-arena2=) checks the crime names against the user's TEXT.RSC court records and the city watch against the user's MONSTER.BSA-backed enemy catalogue.

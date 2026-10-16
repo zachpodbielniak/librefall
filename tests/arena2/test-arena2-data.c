@@ -5350,6 +5350,159 @@ test_m5_all_spells(void)
 	g_assert_cmpuint(implemented + 1, >=, lf_spells_std_get_count(spells));
 }
 
+/* ------------------------------------------------------------------ */
+/* U6.6 (m6-crime): the law against the user's data                    */
+/* ------------------------------------------------------------------ */
+
+/* removes a temporary directory tree the test made */
+static void
+crime_remove_tree(const gchar *path)
+{
+	g_autoptr(GDir) dir = NULL;
+	const gchar *entry;
+
+	dir = g_dir_open(path, 0, NULL);
+	while (dir != NULL && (entry = g_dir_read_name(dir)) != NULL) {
+		g_autofree gchar *child = NULL;
+
+		child = g_build_filename(path, entry, NULL);
+		if (g_file_test(child, G_FILE_TEST_IS_DIR) && !g_file_test(child, G_FILE_TEST_IS_SYMLINK))
+			crime_remove_tree(child);
+		else
+			g_unlink(child);
+	}
+	g_rmdir(path);
+}
+
+/*
+ * test_m6_crime_texts:
+ * The court's TEXT.RSC records the court window reads (DFU
+ * DaggerfallCourtWindow's ids) exist and decode to text.
+ */
+static void
+test_m6_crime_texts(void)
+{
+	static const guint ids[] = { 550, 551, 8050, 8055, 8060, 8062, 8063, 8064 };
+	g_autoptr(LfTextRsc) rsc = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *rsc_path = NULL;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	rsc_path = data_path("TEXT.RSC");
+	g_assert_nonnull(rsc_path);
+	rsc = lf_text_rsc_new_from_file(rsc_path, &error);
+	g_assert_no_error(error);
+	for (i = 0; i < G_N_ELEMENTS(ids); i++) {
+		g_autoptr(GPtrArray) tokens = NULL;
+		g_auto(GStrv) lines = NULL;
+
+		tokens = lf_text_rsc_get_tokens(rsc, ids[i], &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(tokens);
+		lines = lf_ui_hud_format_text_tokens(tokens, NULL);
+		g_assert_nonnull(lines);
+		g_assert_nonnull(lines[0]);
+		g_test_message("court text %u: %u lines", ids[i], g_strv_length(lines));
+	}
+}
+
+/*
+ * test_m6_crime_town:
+ * A new game, then the city of Daggerfall: the law knows the town and
+ * its region, the city watch exists in the enemy catalogue, a theft is
+ * pursued, the arrest and a guilty plea are served.
+ */
+static void
+test_m6_crime_town(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfLocation) city = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *saves = NULL;
+	LfCrimeSystem *law;
+	LfWorld *world;
+	LfArrivalPoint arrival;
+	LfEnemy *guard;
+	LfSentence sentence;
+	gfloat feet[3];
+	guint region;
+	guint location;
+	gint legal;
+
+	if (require_arena2() == NULL)
+		return;
+	saves = g_dir_make_tmp("lf-arena2-crime-XXXXXX", NULL);
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 3, "saves-dir", saves, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	law = lf_session_get_crime(session);
+	world = lf_session_get_world(session);
+
+	/* --- Privateer's Hold is no town --- */
+	g_assert_false(lf_crime_is_player_in_town(session, FALSE, FALSE));
+
+	/* --- the city of Daggerfall --- */
+	g_assert_true(lf_maps_file_find_location(lf_world_get_maps(world), "Daggerfall", "Daggerfall",
+	                                         &region, &location, &error));
+	g_assert_no_error(error);
+	city = lf_maps_file_get_location(lf_world_get_maps(world), region, location, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_world_teleport_map_pixel(world, lf_location_get_summary(city)->map_pixel_x,
+	                                          lf_location_get_summary(city)->map_pixel_y,
+	                                          LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_world_get_arrival(world, &arrival));
+	lf_session_teleport_player(session, arrival.position);
+	g_assert_true(lf_session_run_headless(session, 5, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_crime_is_player_in_town(session, FALSE, FALSE));
+	g_assert_cmpint(lf_crime_get_player_region(session), ==, (gint)region);
+
+	/* --- the city watch of the enemy catalogue --- */
+	lf_session_get_player_position(session, feet);
+	feet[0] += 30.0f;
+	guard = lf_entity_manager_spawn_enemy(lf_session_get_entities(session), LF_CRIME_CITY_WATCH_MOBILE,
+	                                      feet, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(guard);
+	g_assert_cmpint(lf_entity_get_team(LF_ENTITY(guard)), ==, LF_MOBILE_TEAM_CITY_WATCH);
+
+	/* --- a theft, the arrest, a guilty plea --- */
+	legal = lf_crime_system_get_legal_reputation(law, (gint)region);
+	lf_crime_system_commit(law, session, LF_CRIME_THEFT, TRUE);
+	g_assert_cmpint(lf_crime_system_get_crime(law), ==, LF_CRIME_THEFT);
+	g_assert_cmpint(lf_crime_system_get_legal_reputation(law, (gint)region), ==,
+	                MAX(legal - lf_crime_get_reputation_loss(LF_CRIME_THEFT), LF_REPUTATION_MIN));
+	g_assert_true(lf_crime_system_arrest(law, session, &error));
+	g_assert_no_error(error);
+	lf_entity_set_gold(LF_ENTITY(lf_session_get_player(session)), 5000);
+	g_assert_true(lf_court_sentence(session, LF_COURT_PLEA_GUILTY, &sentence, &error));
+	g_assert_no_error(error);
+	g_test_message("court: %s, %d gold, %d days",
+	               lf_enum_to_nick(LF_TYPE_PUNISHMENT, (gint)sentence.punishment),
+	               sentence.fine, sentence.days);
+	g_assert_true(lf_court_apply(session, &sentence, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_crime_system_get_crime(law), ==, LF_CRIME_NONE);
+	g_assert_true(lf_crime_is_player_in_town(session, FALSE, FALSE));
+
+	g_clear_object(&session);
+	crime_remove_tree(saves);
+}
+
+
 gint
 main(
 	gint    argc,
@@ -5440,6 +5593,9 @@ main(
 	g_test_add_func("/arena2/m5/magic-windows", test_m5_magic_windows);
 	/* M5 integration */
 	g_test_add_func("/arena2/m5/all-spells", test_m5_all_spells);
+	/* U6.6 (m6-crime) */
+	g_test_add_func("/arena2/m6/crime/texts", test_m6_crime_texts);
+	g_test_add_func("/arena2/m6/crime/town", test_m6_crime_town);
 
 	return g_test_run();
 }
