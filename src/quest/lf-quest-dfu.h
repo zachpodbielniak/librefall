@@ -197,7 +197,7 @@ lf_quest_dfu_find_quests_dir(const gchar *dfu_path);
  * @error: return location for a #GError
  *
  * A port of Daggerfall Unity's quest parser (Questing/Parser.cs,
- * Task.cs, the resource classes and the 83 action templates, MIT):
+ * Task.cs, the resource classes and the 82 action templates, MIT):
  * the "quest:" / "displayname:" header, the QRC messages (fixed
  * message names through Quests-StaticMessages), the QBN resources
  * (clock, item, person, foe, place), variables, global variable links,

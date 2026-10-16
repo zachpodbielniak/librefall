@@ -1811,7 +1811,7 @@ run_to_variant(LfQuestRun *run)
 		                      run->actions[i].a, run->actions[i].b, run->actions[i].c);
 	g_variant_builder_add(&builder, "{sv}", "actions", g_variant_builder_end(&list));
 
-	g_variant_builder_init(&list, G_VARIANT_TYPE("a(bubbbiitibbbb@a{sv})"));
+	g_variant_builder_init(&list, G_VARIANT_TYPE("a(bubbbiitibbbba{sv})"));
 	for (i = 0; i < lf_quest_get_resource_count(run->quest); i++) {
 		const LfQuestResourceState *s;
 
@@ -1928,7 +1928,7 @@ run_from_variant(
 	tasks = g_variant_dict_lookup_value(dict, "tasks", G_VARIANT_TYPE("a(bbb)"));
 	actions = g_variant_dict_lookup_value(dict, "actions", G_VARIANT_TYPE("a(bbxxx)"));
 	resources = g_variant_dict_lookup_value(dict, "resources",
-	                                        G_VARIANT_TYPE("a(bubbbiitibbbb@a{sv})"));
+	                                        G_VARIANT_TYPE("a(bubbbiitibbbba{sv})"));
 	log = g_variant_dict_lookup_value(dict, "log", G_VARIANT_TYPE("a(uut)"));
 	once = g_variant_dict_lookup_value(dict, "once", G_VARIANT_TYPE("au"));
 	rearms = g_variant_dict_lookup_value(dict, "rearms", G_VARIANT_TYPE("au"));
