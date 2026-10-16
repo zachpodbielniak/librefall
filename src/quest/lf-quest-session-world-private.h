@@ -54,6 +54,17 @@ typedef struct {
 } LfQswSpawnedFoe;
 
 /*
+ * M7 U7.1 (main quest block): a quest item given to a foe whose enemy
+ * does not exist yet ("give item to foe", DFU Foe.QueueItem); the first
+ * enemy spawned for the foe carries it
+ */
+typedef struct {
+	guint64  uid;
+	guint    foe;
+	guint    item;
+} LfQswFoeItem;
+
+/*
  * a quest's Person resource: the NPC the quest created (or the questor,
  * an NPC of the world), where the quest put it and its last flags
  */
@@ -110,6 +121,8 @@ struct _LfQuestSessionWorld {
 	GHashTable          *reputation;    /* faction -> reputation (no FACTION.TXT data) */
 	gint                 legal_reputation;
 	GHashTable          *quest_factions; /* uid (gint64 *) -> faction: offered quests */
+	GArray              *foe_items;     /* LfQswFoeItem (M7 U7.1) */
+	GArray              *foe_spells;    /* LfQswFoeItem, item = spell id (M7 U7.1) */
 
 	/* sites */
 	GHashTable          *location_ids;  /* location id -> region << 16 | index + 1 */

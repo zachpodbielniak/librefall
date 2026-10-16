@@ -1,49 +1,166 @@
 #+title: The main quest
-#+description: LfMainQuest: the story quests, what Daggerfall Unity hard-codes for them, the endings and the end of the game
+#+description: LfMainQuest: the story quests, what Daggerfall Unity hard-codes for them, the endings and the end of the game, "play song", the riddles of the story's people, the special quest items and what the story's foes carry
 #+authors: Zach Podbielniak
 #+categories: librefall quests m7
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 0.2.0
 
 * Overview
 
-The quest machine runs the main quest from the user's QBN/QRC files like any quest ([[file:vm.org][vm.org]]).  =LfMainQuest= (=src/quest/special/lf-main-quest.{h,c}=, owned by the session, save section ="mainquest"=) carries what the files do not say: Daggerfall Unity's hard-coded rules for the story and the endings.  The M7 contract implemented the object, the endings' table, the completion and its hook, "play video"; U7.1 (=m7-mainquest=) implements the rest.
+The quest machine runs the main quest from the user's QBN/QRC files like any quest ([[file:vm.org][vm.org]]).  =LfMainQuest= (=src/quest/special/lf-main-quest.{h,c}=, owned by the session, save section ="mainquest"=) carries what the files do not say: Daggerfall Unity's hard-coded rules for the story and the endings.  The M7 contract implemented the object, the endings' table, the completion and its hook and "play video"; U7.1 (=m7-mainquest=) implemented the rest:
+
+| Piece | Where |
+|-------+-------|
+| the ending detection, completion once per ending | =lf_main_quest_update()=, =lf_main_quest_play_video()= |
+| "play song" | =lf_main_quest_play_song()= |
+| the RDB "show text" actions and the riddles | =lf_main_quest_show_text()=, =lf_main_quest_answer()= |
+| story dungeons, special areas, the Mantellan Crux | =lf_main_quest_is_story_dungeon()=, =is_special_area()=, =resolve_place()=, =data/tables/main-quest.yaml= |
+| artifacts and magic items as quest items | =src/quest/special/lf-main-quest-world.c= (=lf-main-quest-private.h=), used by the quest world |
+| the quest world's main quest blocks | =src/quest/lf-quest-session-world.c=: the Crux binding, the transfer markers, special items, items and spells for foes, restraint |
+| the credits window, =quests.after-ending= "title", the text boxes | =src/ui/windows/credits/lf-ui-credits-window.c= |
+| =lf.mainquest.*= | =src/scripting/lf-script-api-mainquest.c= |
+| =lf-dump mainquest ARENA2= | =tools/lf-dump-mainquest.c= |
+
+Everything here was checked against the user's data with =make test-arena2= (=tests/arena2/test-arena2-main-quest.c=): the 31 story quests of the Steam release load and start, the final quest =S0000016= plays every ending's cinematic and completes the game with that ending, the player is sent into the Mantellan Crux, the five riddles accept their answers.
+
+* The story quests
+
+| Quest | Role (as the user's files run it) |
+|-------+-----------------------------------|
+| =S0000999= | the story's dispatcher: watches the royals' availability and reputation and the player's level, starts =S0000001= .. =S0000007=, the cure quests, logs the story; protected |
+| =S0000977= | Lysandus' vengeance: while the curse is not lifted, ghosts and wraiths walk Daggerfall at night with the "vengeance" sound; protected |
+| =S0000001= .. =S0000022= | the chapters: the letters, Lysandus, Mynisera, the Totem, the Blades, the Underking, the Mantella |
+| =S0000008= | who gets the Totem: the player gives the Totem (classic quest item 280) to one of the seven parties |
+| =S0000015= | Lysandus' revenge on Woodborne; plays ANIM0013.VID when the curse is lifted |
+| =S0000016= | the Mantellan Crux and the endings |
+| =S0000100= .. =S0000107= | the Totem's suitors' messengers, the court reports |
+| =S0000500=, =S0000988= | the Sentinel traitor, the end-game rumours |
+
+=lf-dump mainquest ARENA2= lists them with their "play video" and "play song" actions and the endings:
+
+#+begin_example
+endings: 7
+  daggerfall     global 11  set by S0000016 S.09, cinematic ANIM0014.VID
+  sentinel       global 14  set by S0000016 S.13, cinematic ANIM0009.VID
+  wayrest        global 17  set by S0000016 S.15, cinematic ANIM0007.VID
+  orsinium       global 13  set by S0000016 S.12, cinematic ANIM0008.VID
+  king-of-worms  global 12  set by S0000016 S.11, cinematic ANIM0006.VID
+  underking      global 16  set by S0000016 S.14, cinematic ANIM0015.VID
+  blades         global 18  set by S0000016 S.10, cinematic ANIM0010.VID
+#+end_example
+
+(read from the quest data at run time; the numbers in this page are what the Steam release's files say).
 
 * The story's rules
 
 | Rule | Daggerfall Unity | librefall | Status |
 |------+------------------+-----------+--------|
 | Story quests start with =S0000= | =QuestMachine.ClearState(keepStoryQuests)= | =lf_main_quest_is_story_quest()= | real |
-| =S0000999=, =S0000977=, =_BRISIEN= never end early | =QuestMachine.IsProtectedQuest= | =lf_main_quest_is_protected_quest()= | real; the machine's use: U7.1 |
-| Main story dungeons keep their textures | =DaggerfallDungeon.IsMainStoryDungeon= | =lf_main_quest_is_story_dungeon()= (=data/tables/main-quest.yaml=) | U7.1 |
-| The Mantellan Crux's place id 50000 | =Place.cs= | =LF_MAIN_QUEST_MANTELLAN_CRUX_SITE= | U7.1 (the quest world's site binding) |
-| The Daggerfall treasure room is a special area | =PlayerEnterExit= | =lf_main_quest_is_special_area()= | U7.1 |
-| Static people with show-text actions are not talked to (the castle guard, Sheogorath, the Benefactor) | =PlayerActivate.ActivateStaticNPC= | the activation and the people (U7.1) | U7.1 |
-| The Totem (280) and the Mantella (282) | =ItemEnums.QuestItems= | =LF_MAIN_QUEST_ITEM_TOTEM=, =LF_MAIN_QUEST_ITEM_MANTELLA= | U7.1 (quest items, their pictures and their uses) |
+| =S0000999=, =S0000977=, =_BRISIEN= never end early | =QuestMachine.IsProtectedQuest= (an exception in a protected quest is only logged) | =lf_main_quest_is_protected_quest()= | real; librefall's machine never ends a run on a run-time error, and its only clear (=lf_quest_machine_reset()=, a new game) is Daggerfall Unity's =ClearState=, which drops every quest too: nothing more to protect |
+| Main story dungeons keep their textures and size | =DaggerfallDungeon.IsMainStoryDungeon= (by map id) | =lf_main_quest_is_story_dungeon()= (=story-dungeons=) | real; for the dungeon texture and smaller-dungeon rules when they exist |
+| The Mantellan Crux's place id 50000 is a dungeon | =Place.cs= | the quest world's fixed places | real |
+| The classic =S0000016= names the Crux 0xc352 / 0xfa01 | Template's =Mantellan_Crux= entry; Daggerfall Unity's own script uses =MantellanCrux= | =lf_main_quest_resolve_place()= (=mantellan-crux=) | real; the classic file otherwise binds Castle Llugwych's exterior |
+| Classic transfers carry location constants as the marker | =TeleportPc= ("marker 0" in Daggerfall Unity's script) | the quest world: a marker past the site's markers is marker 0 | real |
+| The Daggerfall treasure room is a special area | =PlayerEnterExit.SpecialAreaCheck= (its ambient light) | =lf_main_quest_is_special_area()= (=special-areas=) | real; for the lighting |
+| Static people with show-text actions are not talked to (the castle guard, Sheogorath, the Benefactor) | =PlayerActivate.ActivateStaticNPC= | the people manager does not pick them (=lf-npc-manager.c=), the activation runs their action, the main quest shows its text | real |
+| "show text" / "show text with input" actions | =DaggerfallAction.ShowText=, =ShowTextWithInput=, =UserInputHandler= | =lf_main_quest_show_text()=, =lf_main_quest_answer()= | real (below) |
+| The Totem (280) and the Mantella (282) | =ItemEnums.QuestItems= | =LF_MAIN_QUEST_ITEM_TOTEM=, =LF_MAIN_QUEST_ITEM_MANTELLA=; quest items of group 26 indices 4 and 6 | real: the user's FALL.EXE names and pictures them |
+| Artifacts and magic items as quest items | =Item.CreateItem= (=ItemGroups.Artifacts=, =CreateRegularMagicItem=) | =lf_main_quest_make_item()= | real (below) |
+| Items and spells for foes, restraint | =GiveItem=, =Foe.QueueItem=, =Foe.QueueSpell=, =QuestResourceBehaviour= | the quest world (below) | real |
 | "play video N" | =PlayVideo.cs= (=EndOnAnyKey= false) | =lf_main_quest_play_video()= → [[file:../media/cinematics.org][cinematics]] | real |
-| "play song NAME" | =PlaySong.cs= | =lf_main_quest_play_song()= | U7.1 |
+| "play song NAME" | =PlaySong.cs= | =lf_main_quest_play_song()= | real (below) |
 
 * Endings
 
-The final quest gives the Mantella to one of seven receivers; each ending sets one global quest variable (Daggerfall Unity =Quests-GlobalVars.txt=) and plays its ending cinematic, which the quest file names.
+The final quest gives the endings: each ending sets one global quest variable (Daggerfall Unity =Quests-GlobalVars.txt=) and plays its ending cinematic, which the quest file names.  In =S0000016= every ending is a global-var task (=GothrydEnding _S.09_=) that fires when the Crux is finished, the Totem's holder is known and a minute has passed, and plays its video; who holds the Totem (=S0000008=, "Who gets the Totem") decides the ending.
 
-| =LfEnding= | Global variable | Receiver |
-|------------+-----------------+----------|
-| =daggerfall= | 11 | Gothryd (Daggerfall) |
+| =LfEnding= | Global variable | The Totem went to |
+|------------+-----------------+-------------------|
+| =daggerfall= | 11 | the court of Daggerfall (King Gothryd) |
 | =king-of-worms= | 12 | the King of Worms |
-| =orsinium= | 13 | Gortwog (Orsinium) |
-| =sentinel= | 14 | Akorithi (Sentinel) |
+| =orsinium= | 13 | Orsinium (Gortwog) |
+| =sentinel= | 14 | the court of Sentinel (Queen Akorithi) |
 | =underking= | 16 | the Underking |
-| =wayrest= | 17 | Eadwyre (Wayrest) |
-| =blades= | 18 | Brisienna (the Blades) |
+| =wayrest= | 17 | the court of Wayrest (King Eadwyre) |
+| =blades= | 18 | the Blades (Lady Brisienna) |
 
-When the ending's cinematic finishes, U7.1 calls =lf_main_quest_complete(ending)=: =game-completed= fires (=ending=, =global=, =after=), =LfMainQuest::completed= follows, and =quests.after-ending= decides: =continue= (Daggerfall Unity), =credits= (the credits window, =LF_UI_WINDOW_KIND_CREDITS=, then play on) or =title= (back to the title menu).
+** Detection
+
+- =lf_main_quest_play_video()= (the quest world's "play video"): the ending's task sets its global and runs "play video" in the same quest tick, so a global set and not noticed yet when a video starts names the ending that video is for.  The video is queued with =LF_CINEMATIC_REASON_ENDING= and the quest that sets the global (=quest-video= =reason= =ending=); the ending becomes pending.  Other videos are quest cinematics.
+- =lf_main_quest_update()= (the session's tick, after the quest machine and the cinematics): a global noticed here (a script set it, or the update came first) also makes its ending pending; a video the quest plays during the next =LF_MAIN_QUEST_ENDING_GRACE= seconds (0.5) is its cinematic, and without one the game completes after that time.  A pending ending with a cinematic completes once that cinematic left the queue (played by the window, finished by the headless tick, skipped by a consuming =quest-video= handler, dropped by a load) and no other cinematic waits (=S0000016= queues its "return" video, ANIM0003.VID, behind the ending's).
+- Completion: =lf_main_quest_complete()= — =game-completed= (=ending=, =global=, =after=), then =LfMainQuest::completed=.  Each ending's global is noticed once ("seen"); the game is never completed twice for the same global.  Another ending later (after continuing) completes again with that ending.
+- Loads: the globals of the loaded game count as seen (the =load= hook and the next update resync); a pending ending saved in the section completes on the next tick, since the load dropped its cinematic.
+- A new game resets everything (no ending, nothing seen or pending, no song, no riddle).
+
+** After the ending
+
+=quests.after-ending= decides what follows the completion:
+
+| Value | What happens |
+|-------+--------------|
+| =continue= (default) | nothing: play on, as Daggerfall Unity |
+| =credits= | the credits window (=LF_UI_WINDOW_KIND_CREDITS=, =CreditsWindow=): the ending ("The Blades ending"), who holds the Totem, the character's name, class and level, the days since the classic start date, librefall's credits (its own text); a click or Escape closes it and the game goes on |
+| =title= | the front end's title menu (=lf_front_end_return_to_title()=, as a death returns there); a game started without the front end (=--new-game=) has no title and goes on |
+
+The windows open the credits window (=lf-ui-windows.c=, contract); the credits window's file returns to the title and shows the "show text" message boxes (both follow =LfMainQuest='s signals).
+
+* "play song"
+
+=lf_main_quest_play_song(name)= (the quest world's "play song", =lf.mainquest.play_song()=): the name is Daggerfall Unity's =SongFiles= member ("song_d1"); =lf_main_quest_song_to_file()= turns it into its MIDI.BSA record (=DaggerfallSongPlayer.EnumToFilename=: the name without "song_", upper case, ".HMI": =D1.HMI=), which must be in the user's MIDI.BSA (else =LF_ERROR_NOT_FOUND=; the quest world then keeps a =media:song= request).  The song is announced as =LfMusic= announces its own (=music-changed= with the current playlist and environment, then =LfMusic::song-changed=), so the music player switches to it; =LfMusic= picks its next song when its context changes or the song ends (=PlaySong= likewise only replaces the playing song).  =lf_main_quest_get_song()= remembers the last one (saved).  No shipped quest plays a song; mods and Daggerfall Unity scripts may.
+
+* The "show text" actions and the riddles
+
+The story's people carry RDB actions instead of dialogue: the gate guard of Castle Daggerfall, the Benefactor and Sheogorath in the Mantellan Crux, the Blind God.  The people manager does not pick them; the activation hits their flat's action object and runs its chain; the action system's =action-triggered= hook reaches =LfMainQuest=:
+
+| Action | Text | What happens |
+|--------+------+--------------|
+| =show-text= (0x0B) | TEXT.RSC =8600 + index= (=TYPE_11_TEXT_INDEX=) | the lines (macros expanded) are shown: =LfMainQuest::text-shown=, a message box in the windows, =lf.mainquest.text()= |
+| =show-text-with-input= (0x0C) | TEXT.RSC =5400 + index= (=TYPE_12_TEXT_INDEX=); the accepted answers are record =5400 + index + 256=, a quoted, comma separated list | the question waits (=lf_main_quest_get_question()=); the chain stops there (the action system's rule); =lf_main_quest_answer(text)= compares ignoring case and surrounding blanks: a right answer triggers the next object of the chain (=lf_action_system_trigger()=, Daggerfall Unity's =ActivateNext=), any answer closes the question |
+
+The answers come from the user's TEXT.RSC (Daggerfall Unity's =actionTypeTwelveLookup= is the same list); the Steam release has five riddles (indices 4, 6, 23, 24, 64).  The typed answer is the presentation's: =lf.mainquest.answer()= in scripts, the text input box of the parity work in the window (it calls =lf_main_quest_answer()=); until then the message box notes that the answer waits to be typed.
+
+* Special quest items
+
+Quest item resources of two classic groups are made specially (=lf_main_quest_make_item()=, Daggerfall Unity =Item.CreateItem=):
+
+| Group | Item |
+|-------+------|
+| 5, Artifacts (index = =LfArtifact=) | the artifact's MAGIC.DEF template (=lf_artifacts_get_template_index()=): base item, name, enchantments, identified (the Daedra quests' rewards, =S0000008='s amulet) |
+| 4, Magic items (index -1) | a random regular magic item for the player's level (=lf_magic_items_create_random()=, =CreateRegularMagicItem=): the chapters' rewards |
+
+The roll is seeded from the session seed, the run and the resource: the item a quest names when it binds is the item it gives later (Daggerfall Unity creates it once, when the quest compiles), and the session's own random stream never moves.  On the Steam data 26 artifact and 27 magic item rewards are made this way.
+
+* What the story's foes carry and do
+
+| Quest action | Daggerfall Unity | The quest world |
+|--------------+------------------+-----------------|
+| =give item ITEM to FOE= | =GiveItem=, =Foe.QueueItem=, =QuestResourceBehaviour.AddItemQueue= | the foe's live enemy carries the item (the player's copy moves; else it is made and remembered as the quest's item); when no enemy exists yet, the first one spawned for the foe gets it (the queue, saved as =foe-items=).  The loot system moves an enemy's inventory into its corpse, so looting the corpse gives the player the quest item (=S0000018='s lich dust and letter on the mummy, =S0000008='s Totem, =S0000009='s items) |
+| =give item ITEM to PERSON= | =GiveItem= | persons carry nothing here: the item leaves the player |
+| =restrain foe FOE= / =unrestrain foe= | =RestrainFoe=, =QuestResourceBehaviour= (=EnemyMotor.IsHostile= false) | the foe's enemies are not hostile (=lf_enemy_set_hostile()=), enemies spawned later neither; =unrestrain= makes them hostile again |
+| =cast SPELL spell on FOE= | =CastSpellOnFoe=, =Foe.QueueSpell=, =CastSpellQueue= | the SPELLS.STD spell is assigned to every live enemy of the foe (caster itself, saving throws bypassed) and to every enemy spawned for it later (saved as =foe-spells=): Woodborne's healing in =S0000015= |
+
+Custom spells ("cast NAME custom spell on FOE") stay a =foe:cast-spell= request.
+
+* Save section ="mainquest"=
+
+| Key | Type | What |
+|-----+------+------|
+| =version= | i | =LF_MAIN_QUEST_STATE_VERSION= (1) |
+| =ending= | i | the =LfEnding= of the completion, 0 before |
+| =completed= | b | an ending played to its end |
+| =seen= | u | the bits =1 << ending= of the globals noticed (U7.1) |
+| =pending= | i | the ending waiting for its cinematic (U7.1) |
+| =song= | s | the last quest song's record, empty for none (U7.1) |
+
+A contract save without the U7.1 keys restores (nothing pending, nothing seen: the load resync takes the globals as seen); a bad ending or pending value is =LF_ERROR_INVALID_DATA= and nothing changes.
 
 * Scripts
 
-=lf.mainquest.ending()=, =completed()=, =complete(ending)=, =global(ending)=, =story(name)=, =protected(name)=, =play_video(n)= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  =lf-dump mainquest ARENA2= lists the story quests and the endings.
+=lf.mainquest.ending()=, =completed()=, =complete(ending)=, =global(ending)=, =story(name)=, =protected(name)=, =play_video(n)= (contract), =pending()=, =play_song(name)=, =song()=, =text()=, =question()=, =answer(text)=, =story_dungeon(map_id)=, =special_area(block)= (U7.1); see [[file:../mods/scripting-api.org][mods/scripting-api.org]].
 
 * Tests
 
-=tests/test-m7-contract.c= (=/session/main-quest=); U7.1 adds =tests/test-main-quest.c= with the fixture's story pack (=lf_tm7_write_story_pack()=) and =tests/arena2/test-arena2-main-quest.c=.
+- =tests/test-main-quest.c= (hermetic; the U7.1 block of =tests/fixtures/lf-test-m7.c=: invented quests =S0000990= .. =S0000993=, an invented TEXT.RSC, MIDI.BSA and MAGIC.DEF): the facts, the ending detection (a quest's ending, a global without a video, a story video, a held cinematic, a skipped one, a load), the save section, "play song", the "show text" chain and its riddle, the special items, the foe's item, spell and restraint, the credits window and "title", a new game.
+- =tests/arena2/test-arena2-main-quest.c= (=make test-arena2=): the story quests load and start without media or item requests, the Crux, every ending of =S0000016=, the Totem and the Mantella, every artifact and magic item reward of every quest, the five riddles, a song of MIDI.BSA.
+- =tests/test-m7-contract.c= (=/session/main-quest=): the contract's checks, with "play song" now failing =LF_ERROR_NOT_FOUND= on the synthetic data (no MIDI.BSA).

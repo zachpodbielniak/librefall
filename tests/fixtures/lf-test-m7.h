@@ -46,6 +46,60 @@ lf_tm7_write_story_pack(const gchar *dir);
 
 /* --- U7.1 (m7-mainquest) --- */
 
+/* the invented quests of lf_tm7_write_mainquest_pack() */
+#define LF_TM7_SONG_QUEST    "S0000992"
+#define LF_TM7_RELIC_QUEST   "S0000993"
+
+/* the invented song MIDI.BSA holds and its quest name */
+#define LF_TM7_SONG_NAME     "song_d1"
+#define LF_TM7_SONG_FILE     "D1.HMI"
+
+/* the artifact the relic quest gives (group 5 index 6) */
+#define LF_TM7_RELIC_ARTIFACT (6)
+
+/* the "show text" indices of lf_tm7_mainquest_text_rsc() */
+#define LF_TM7_TEXT_SHOW      (1)    /* TEXT.RSC 8601: "Invented: the gate is shut." */
+#define LF_TM7_TEXT_QUESTION  (4)    /* 5404: "Invented: who guards %pcn?" */
+#define LF_TM7_TEXT_ANSWER    "the warden"   /* 5660 lists "Warden, the Warden" */
+
+/*
+ * lf_tm7_write_mainquest_pack:
+ * lf_tm7_write_story_pack() plus the invented item names test_relic
+ * (5, 6: an artifact), test_trinket (4, -1: a magic item) and letter
+ * (9, 5), and
+ *
+ *   S0000992  its start-up plays the song "song_d1"
+ *   S0000993  gives the player _relic_ and _trinket_; the variable
+ *             _arm_ restrains the foe _rats_ (2 Rat), gives the letter
+ *             _note_ to it, casts Test_Balm (LF_TM5_SPELL_BALM, invented
+ *             Quests-Spells name) on it and creates it near the player;
+ *             the start-up
+ *             sets _carried_ once the player has _note_
+ */
+void
+lf_tm7_write_mainquest_pack(const gchar *dir);
+
+/*
+ * lf_tm7_mainquest_text_rsc:
+ * A TEXT.RSC with invented text: 8601 (a show-text record), 5404 (a
+ * riddle) and 5660 (its answers, quoted and comma separated).
+ */
+GBytes *
+lf_tm7_mainquest_text_rsc(void);
+
+/* MIDI.BSA with one record, LF_TM7_SONG_FILE (invented bytes) */
+GBytes *
+lf_tm7_midi_bsa(void);
+
+/*
+ * lf_tm7_magic_def:
+ * MAGIC.DEF: one regular template ("Invented Charm", casts
+ * LF_TM5_SPELL_BALM when used), then the 23 artifact templates
+ * "Invented Relic n" (lf_tm5_add_m5_data()'s SPELLS.STD has the spell).
+ */
+GBytes *
+lf_tm7_magic_def(void);
+
 /* --- U7.2 (m7-certify) --- */
 
 G_END_DECLS

@@ -37,6 +37,7 @@
  */
 
 #include "librefall.h"
+#include "quest/special/lf-main-quest-private.h"
 #include "quest/lf-quest-session-world.h"
 #include "quest/lf-quest-session-world-private.h"
 
@@ -209,6 +210,8 @@ lf_quest_session_world_finalize(GObject *object)
 	g_ptr_array_unref(self->persons);
 	g_hash_table_unref(self->reputation);
 	g_hash_table_unref(self->quest_factions);
+	g_array_unref(self->foe_items);
+	g_array_unref(self->foe_spells);
 	g_clear_pointer(&self->location_ids, g_hash_table_unref);
 	g_hash_table_unref(self->site_cache);
 	g_free(self->offer_name);
@@ -247,6 +250,8 @@ lf_quest_session_world_init(LfQuestSessionWorld *self)
 	self->persons = g_ptr_array_new_with_free_func((GDestroyNotify)person_free);
 	self->reputation = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->quest_factions = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->foe_items = g_array_new(FALSE, FALSE, sizeof(LfQswFoeItem));
+	self->foe_spells = g_array_new(FALSE, FALSE, sizeof(LfQswFoeItem));
 	self->site_cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 	                                         (GDestroyNotify)g_ptr_array_unref);
 	self->notes = g_ptr_array_new_with_free_func(strv_entry_free);
@@ -655,6 +660,8 @@ reset(LfQuestSessionWorld *self)
 	g_hash_table_remove_all(self->spawned);
 	g_hash_table_remove_all(self->reputation);
 	g_hash_table_remove_all(self->quest_factions);
+	g_array_set_size(self->foe_items, 0);
+	g_array_set_size(self->foe_spells, 0);
 	self->legal_reputation = 0;
 	g_ptr_array_set_size(self->notes, 0);
 	g_ptr_array_set_size(self->finished, 0);
@@ -1619,7 +1626,7 @@ location_by_id(
  * SetupFixedLocation: p1 is the exterior's location id (a town site),
  * p1 - 1 a dungeon's (a dungeon site), or the location id of a building
  * of a location (its MAPS.BSA record and the block record holding the
- * same location id).  50000 is Mantellan Crux, a dungeon.
+ * same location id).  50000 is Mantellan Crux, a dungeon (M7 U7.1).
  */
 static gboolean
 bind_fixed(
@@ -1631,10 +1638,16 @@ bind_fixed(
 	const LfLocationBuilding *list;
 	guint n;
 	guint i;
+	gint p1;
 
-	location = location_by_id(self, r->place_p1);
+	/* --- M7 U7.1 (main quest block): the Mantellan Crux, a dungeon
+	 * whatever its exterior id says, and the classic S0000016 coding
+	 * of it (0xc352 / 0xfa01, see lf_main_quest_resolve_place()) --- */
+	p1 = lf_main_quest_resolve_place(r->place_p1, r->place_p2);
+	location = location_by_id(self, p1);
 	if (location != NULL) {
-		bind_location(binding, r->place_p1 == 50000 ? LF_QUEST_SITE_DUNGEON : LF_QUEST_SITE_EXTERIOR,
+		bind_location(binding, p1 == LF_MAIN_QUEST_MANTELLAN_CRUX_SITE ? LF_QUEST_SITE_DUNGEON
+		                                                              : LF_QUEST_SITE_EXTERIOR,
 		              location);
 		return TRUE;
 	}
@@ -2078,11 +2091,18 @@ bind_person(
 	return TRUE;
 }
 
-/* a probe item for an item resource's group/subgroup; NULL without templates */
+/*
+ * a probe item for an item resource's group/subgroup; NULL without
+ * templates.  M7 U7.1 (main quest block): artifacts and magic items are
+ * the main quest's special items (lf_main_quest_make_item(), the same
+ * item for the same run and resource).
+ */
 static LfItem *
 make_item(
 	LfQuestSessionWorld   *self,
 	const LfQuestResource *r,
+	guint64                uid,
+	guint                  resource,
 	gint                   gold
 ){
 	LfItemTemplateTable *templates;
@@ -2096,6 +2116,17 @@ make_item(
 		return lf_item_new_gold(templates, MAX(gold, 1));
 	if (r->item_group < 0)
 		return NULL;
+	/* --- M7 U7.1: artifacts and magic items --- */
+	if (lf_main_quest_is_special_item(r)) {
+		g_autoptr(GError) error = NULL;
+		LfItem *special;
+
+		special = lf_main_quest_make_item(self->session, r, uid, resource, &error);
+		if (special != NULL)
+			return special;
+		g_message("quest world: item %s: %s", r->name, error->message);
+		return NULL;
+	}
 	return lf_item_new(templates, (LfItemGroup)r->item_group, MAX(r->item_subgroup, 0), NULL);
 }
 
@@ -2124,7 +2155,7 @@ world_bind_resource(
 	case LF_QUEST_RESOURCE_ITEM: {
 		g_autoptr(LfItem) item = NULL;
 
-		item = make_item(self, r, 1);
+		item = make_item(self, r, uid, resource, 1);
 		if (item == NULL)
 			return FALSE;
 		if (r->item_kind != LF_QUEST_ITEM_GOLD) {
@@ -2243,6 +2274,14 @@ world_quest_ended(
 	while (g_hash_table_iter_next(&iter, NULL, &value)) {
 		if (((LfQswSpawnedFoe *)value)->uid == uid)
 			g_hash_table_iter_remove(&iter);
+	}
+	for (i = self->foe_items->len; i > 0; i--) {
+		if (g_array_index(self->foe_items, LfQswFoeItem, i - 1).uid == uid)
+			g_array_remove_index(self->foe_items, i - 1);
+	}
+	for (i = self->foe_spells->len; i > 0; i--) {
+		if (g_array_index(self->foe_spells, LfQswFoeItem, i - 1).uid == uid)
+			g_array_remove_index(self->foe_spells, i - 1);
 	}
 	key = (gint64)uid;
 	g_hash_table_remove(self->quest_factions, &key);
@@ -2412,10 +2451,14 @@ remember_item(
 	g_hash_table_insert(self->items, item_key(uid, resource), value);
 }
 
+static gboolean give_to_target(LfQuestSessionWorld *self, LfQuest *quest, guint64 uid,
+                               guint item, guint target);
+
 /*
  * The quest item enters the player's inventory (gold the purse); a
  * reward offered on completion goes straight to the inventory too.
- * Items for a foe or person are a request until people carry items.
+ * Items for a foe go to its enemy (M7 U7.1, give_to_target()); items
+ * for a person leave the player; anything else is a request.
  */
 static void
 world_give_item(
@@ -2436,7 +2479,8 @@ world_give_item(
 	r = lf_quest_get_resource(quest, item);
 	p = player(self);
 	if (target >= 0) {
-		request(self, uid, "give-item", target, r->name);
+		if (!give_to_target(self, quest, uid, item, (guint)target))
+			request(self, uid, "give-item", target, r->name);
 		return;
 	}
 	if (p == NULL)
@@ -2450,7 +2494,7 @@ world_give_item(
 	}
 	if (find_quest_item(self, lf_entity_get_items(p), uid, item) != NULL)
 		return;
-	it = make_item(self, r, 1);
+	it = make_item(self, r, uid, item, 1);
 	if (it == NULL) {
 		request(self, uid, "give-item", -1, r->name);
 		return;
@@ -2590,6 +2634,10 @@ where_to_put(
 	grounded(self, g_array_index(markers, LfQuestMarker, index).position, feet);
 }
 
+static void foe_spawned(LfQuestSessionWorld *self, LfEnemy *enemy, guint64 uid, guint foe);
+static void restrain_foe(LfQuestSessionWorld *self, guint64 uid, guint foe, gboolean restrained);
+static void queue_foe_spell(LfQuestSessionWorld *self, guint64 uid, guint foe, gint spell);
+
 /* records an enemy spawned for a quest foe */
 static void
 track_foe(
@@ -2607,6 +2655,7 @@ track_foe(
 	key = g_new(gint64, 1);
 	*key = (gint64)lf_entity_get_load_id(LF_ENTITY(enemy));
 	g_hash_table_insert(self->spawned, key, record);
+	foe_spawned(self, enemy, uid, foe);
 }
 
 static gint
@@ -2686,6 +2735,14 @@ world_foe_command(
 
 	(void)quest;
 	self = LF_QUEST_SESSION_WORLD(world);
+	if (command == LF_QUEST_FOE_RESTRAIN || command == LF_QUEST_FOE_UNRESTRAIN) {
+		restrain_foe(self, uid, foe, command == LF_QUEST_FOE_RESTRAIN);
+		return;
+	}
+	if (command == LF_QUEST_FOE_CAST_SPELL && text == NULL && value >= 0) {
+		queue_foe_spell(self, uid, foe, value);
+		return;
+	}
 	if (command != LF_QUEST_FOE_KILL && command != LF_QUEST_FOE_REMOVE) {
 		g_autofree gchar *what = NULL;
 
@@ -2716,6 +2773,235 @@ world_foe_command(
 		else
 			lf_entity_manager_remove(entities, entity);
 	}
+}
+
+/* ------------------------------------------------------------------ */
+/* M7 U7.1 (main quest block): what the story's foes carry and do      */
+/* ------------------------------------------------------------------ */
+
+/*
+ * the live enemies this world spawned for a run's foe (borrowed), in
+ * no particular order
+ */
+static GPtrArray *
+foe_enemies(
+	LfQuestSessionWorld *self,
+	guint64              uid,
+	guint                foe
+){
+	GPtrArray *out;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer record;
+	LfEntityManager *entities;
+
+	out = g_ptr_array_new();
+	entities = self->session != NULL ? lf_session_get_entities(self->session) : NULL;
+	if (entities == NULL)
+		return out;
+	g_hash_table_iter_init(&iter, self->spawned);
+	while (g_hash_table_iter_next(&iter, &key, &record)) {
+		LfEntity *entity;
+
+		if (((LfQswSpawnedFoe *)record)->uid != uid || ((LfQswSpawnedFoe *)record)->foe != foe)
+			continue;
+		entity = lf_entity_manager_find(entities, (guint64)*(gint64 *)key);
+		if (entity != NULL && LF_IS_ENEMY(entity) && !lf_entity_is_dead(entity))
+			g_ptr_array_add(out, entity);
+	}
+	return out;
+}
+
+/*
+ * Foe.QueueItem / QuestResourceBehaviour.AddItemQueue: the quest item
+ * goes into the enemy's inventory, so its corpse holds it (the loot
+ * system moves an enemy's inventory into its corpse).  The player's copy
+ * moves when the player has it (GiveItem removes it from the player),
+ * otherwise the item is made now and remembered as the quest's item.
+ */
+static void
+arm_enemy(
+	LfQuestSessionWorld *self,
+	LfQuest             *quest,
+	guint64              uid,
+	guint                item,
+	LfEntity            *enemy
+){
+	g_autoptr(LfItem) made = NULL;
+	LfItem *held;
+	LfEntity *p;
+
+	p = player(self);
+	held = p != NULL ? find_quest_item(self, lf_entity_get_items(p), uid, item) : NULL;
+	if (held != NULL) {
+		lf_item_collection_transfer(lf_entity_get_items(p), held, lf_entity_get_items(enemy));
+		return;
+	}
+	made = make_item(self, lf_quest_get_resource(quest, item), uid, item, 1);
+	if (made == NULL)
+		return;
+	remember_item(self, uid, item, made);
+	lf_item_collection_add(lf_entity_get_items(enemy), made);
+}
+
+/*
+ * give_to_target:
+ * "give item ITEM to FOE": the foe's live enemy carries it, or the first
+ * one spawned later (the queue, saved as "foe-items").  "give item to
+ * PERSON": persons carry nothing here; the item leaves the player as
+ * Daggerfall Unity's GiveItem takes it.  FALSE for other targets (a
+ * request).
+ */
+static gboolean
+give_to_target(
+	LfQuestSessionWorld *self,
+	LfQuest             *quest,
+	guint64              uid,
+	guint                item,
+	guint                target
+){
+	const LfQuestResource *t;
+
+	if (target >= lf_quest_get_resource_count(quest))
+		return FALSE;
+	t = lf_quest_get_resource(quest, target);
+	if (t->kind == LF_QUEST_RESOURCE_FOE) {
+		g_autoptr(GPtrArray) enemies = NULL;
+		LfQswFoeItem queued;
+
+		enemies = foe_enemies(self, uid, target);
+		if (enemies->len > 0) {
+			arm_enemy(self, quest, uid, item, (LfEntity *)g_ptr_array_index(enemies, 0));
+			return TRUE;
+		}
+		queued.uid = uid;
+		queued.foe = target;
+		queued.item = item;
+		g_array_append_val(self->foe_items, queued);
+		return TRUE;
+	}
+	if (t->kind == LF_QUEST_RESOURCE_PERSON) {
+		LfItem *held;
+		LfEntity *p;
+
+		p = player(self);
+		held = p != NULL ? find_quest_item(self, lf_entity_get_items(p), uid, item) : NULL;
+		if (held != NULL)
+			lf_item_collection_remove(lf_entity_get_items(p), held);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* restrain foe / unrestrain foe: its enemies are not hostile meanwhile */
+static void
+restrain_foe(
+	LfQuestSessionWorld *self,
+	guint64              uid,
+	guint                foe,
+	gboolean             restrained
+){
+	g_autoptr(GPtrArray) enemies = NULL;
+	guint i;
+
+	enemies = foe_enemies(self, uid, foe);
+	for (i = 0; i < enemies->len; i++)
+		lf_enemy_set_hostile(LF_ENEMY(g_ptr_array_index(enemies, i)), !restrained);
+}
+
+/*
+ * QuestResourceBehaviour.CastSpellQueue: a SPELLS.STD spell the enemy
+ * casts on itself, past the saving throws
+ */
+static void
+cast_on_enemy(
+	LfQuestSessionWorld *self,
+	LfEntity            *enemy,
+	gint                 spell
+){
+	g_autoptr(LfEffectBundleSettings) settings = NULL;
+	g_autoptr(LfEffectBundle) bundle = NULL;
+	g_autoptr(GError) error = NULL;
+	LfMagic *magic;
+
+	magic = self->session != NULL ? lf_session_get_magic(self->session) : NULL;
+	if (magic == NULL || lf_entity_get_effects(enemy) == NULL)
+		return;
+	settings = lf_effect_registry_classic_spell_settings(lf_magic_get_registry(magic), spell, &error);
+	if (settings == NULL) {
+		g_message("quest world: cast spell %d on a foe: %s", spell, error->message);
+		return;
+	}
+	bundle = lf_effect_bundle_new(settings, enemy);
+	lf_effect_manager_assign_bundle(lf_entity_get_effects(enemy), bundle,
+	                                LF_ASSIGN_FLAGS_BYPASS_SAVING_THROWS);
+}
+
+/*
+ * cast spell N on FOE (Foe.QueueSpell): the foe's live enemies get it now,
+ * every enemy spawned for the foe later too (the queue, saved as
+ * "foe-spells")
+ */
+static void
+queue_foe_spell(
+	LfQuestSessionWorld *self,
+	guint64              uid,
+	guint                foe,
+	gint                 spell
+){
+	g_autoptr(GPtrArray) enemies = NULL;
+	LfQswFoeItem queued;
+	guint i;
+
+	queued.uid = uid;
+	queued.foe = foe;
+	queued.item = (guint)spell;
+	g_array_append_val(self->foe_spells, queued);
+	enemies = foe_enemies(self, uid, foe);
+	for (i = 0; i < enemies->len; i++)
+		cast_on_enemy(self, (LfEntity *)g_ptr_array_index(enemies, i), spell);
+}
+
+/*
+ * a new enemy of a quest foe: the items queued for the foe, its spells,
+ * and the foe's restraint (QuestResourceBehaviour: restrained foes spawn
+ * non-hostile)
+ */
+static void
+foe_spawned(
+	LfQuestSessionWorld *self,
+	LfEnemy             *enemy,
+	guint64              uid,
+	guint                foe
+){
+	LfQuest *quest;
+	guint i;
+
+	quest = self->machine != NULL ? lf_quest_machine_get_quest(self->machine, uid) : NULL;
+	if (quest == NULL || foe >= lf_quest_get_resource_count(quest))
+		return;
+	for (i = 0; i < self->foe_items->len;) {
+		LfQswFoeItem queued;
+
+		queued = g_array_index(self->foe_items, LfQswFoeItem, i);
+		if (queued.uid != uid || queued.foe != foe) {
+			i++;
+			continue;
+		}
+		g_array_remove_index(self->foe_items, i);
+		arm_enemy(self, quest, uid, queued.item, LF_ENTITY(enemy));
+	}
+	for (i = 0; i < self->foe_spells->len; i++) {
+		const LfQswFoeItem *spell;
+
+		spell = &g_array_index(self->foe_spells, LfQswFoeItem, i);
+		if (spell->uid == uid && spell->foe == foe)
+			cast_on_enemy(self, LF_ENTITY(enemy), (gint)spell->item);
+	}
+	if ((lf_quest_machine_get_resource_flags(self->machine, uid,
+	                                         lf_quest_get_resource(quest, foe)->name) &
+	     LF_QUEST_RESOURCE_FLAG_RESTRAINED) != 0)
+		lf_enemy_set_hostile(enemy, FALSE);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2963,8 +3249,14 @@ world_teleport(
 
 		markers = site_markers(self, site, FALSE);
 		if (markers->len > 0) {
-			grounded(self, g_array_index(markers, LfQuestMarker, (guint)marker % markers->len).position,
-			         feet);
+			guint index;
+
+			/* M7 U7.1 (main quest block): the classic S0000016 transfers
+			 * carry the destination's location constants (1001, 50966)
+			 * where a marker would be; Daggerfall Unity's text says
+			 * "marker 0": an index past the markers is the first one */
+			index = (guint)marker < markers->len ? (guint)marker : 0u;
+			grounded(self, g_array_index(markers, LfQuestMarker, index).position, feet);
 			lf_session_teleport_player(self->session, feet);
 		}
 	}
@@ -3271,7 +3563,7 @@ spawn_item(
 	if (lf_loot_system_find(loot, load_id) != NULL)
 		return;
 	r = lf_quest_get_resource(quest, placement->resource);
-	item = make_item(self, r, 1);
+	item = make_item(self, r, placement->uid, placement->resource, 1);
 	if (item == NULL)
 		return;
 	if (r->item_kind == LF_QUEST_ITEM_GOLD && self->machine != NULL) {
@@ -3615,6 +3907,24 @@ save_section(
 		                      ((LfQswSpawnedFoe *)value)->uid, ((LfQswSpawnedFoe *)value)->foe);
 	g_variant_builder_add(&builder, "{sv}", "foes", g_variant_builder_end(&list));
 
+	/* M7 U7.1: items queued for foes not spawned yet */
+	g_variant_builder_init(&list, G_VARIANT_TYPE("a(tuu)"));
+	for (i = 0; i < self->foe_items->len; i++) {
+		const LfQswFoeItem *queued;
+
+		queued = &g_array_index(self->foe_items, LfQswFoeItem, i);
+		g_variant_builder_add(&list, "(tuu)", queued->uid, queued->foe, queued->item);
+	}
+	g_variant_builder_add(&builder, "{sv}", "foe-items", g_variant_builder_end(&list));
+	g_variant_builder_init(&list, G_VARIANT_TYPE("a(tuu)"));
+	for (i = 0; i < self->foe_spells->len; i++) {
+		const LfQswFoeItem *queued;
+
+		queued = &g_array_index(self->foe_spells, LfQswFoeItem, i);
+		g_variant_builder_add(&list, "(tuu)", queued->uid, queued->foe, queued->item);
+	}
+	g_variant_builder_add(&builder, "{sv}", "foe-spells", g_variant_builder_end(&list));
+
 	g_variant_builder_init(&list, G_VARIANT_TYPE("a(ii)"));
 	g_hash_table_iter_init(&iter, self->reputation);
 	while (g_hash_table_iter_next(&iter, &key, &value))
@@ -3659,6 +3969,8 @@ load_section(
 	g_autoptr(GVariant) placements = NULL;
 	g_autoptr(GVariant) items = NULL;
 	g_autoptr(GVariant) foes = NULL;
+	g_autoptr(GVariant) foe_items = NULL;
+	g_autoptr(GVariant) foe_spells = NULL;
 	g_autoptr(GVariant) reputation = NULL;
 	g_autoptr(GVariant) factions = NULL;
 	g_autofree const gchar **accepted = NULL;
@@ -3761,6 +4073,24 @@ load_section(
 			*v = item_uid;
 			g_hash_table_insert(self->items, item_key(uid, resource), v);
 		}
+	}
+
+	/* M7 U7.1: optional (saves before it have none) */
+	foe_items = g_variant_dict_lookup_value(dict, "foe-items", G_VARIANT_TYPE("a(tuu)"));
+	if (foe_items != NULL) {
+		LfQswFoeItem queued;
+
+		g_variant_iter_init(&iter, foe_items);
+		while (g_variant_iter_next(&iter, "(tuu)", &queued.uid, &queued.foe, &queued.item))
+			g_array_append_val(self->foe_items, queued);
+	}
+	foe_spells = g_variant_dict_lookup_value(dict, "foe-spells", G_VARIANT_TYPE("a(tuu)"));
+	if (foe_spells != NULL) {
+		LfQswFoeItem queued;
+
+		g_variant_iter_init(&iter, foe_spells);
+		while (g_variant_iter_next(&iter, "(tuu)", &queued.uid, &queued.foe, &queued.item))
+			g_array_append_val(self->foe_spells, queued);
 	}
 
 	foes = g_variant_dict_lookup_value(dict, "foes", G_VARIANT_TYPE("a(ttu)"));
