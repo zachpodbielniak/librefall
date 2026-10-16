@@ -1,0 +1,104 @@
+# daedra.yaml - Daedra summoning: the sixteen Daedra Princes and the service's numbers
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# M9 lane special (U9.3).  Numbers transcribed from Daggerfall Unity (MIT):
+#
+#   daedra            DaggerfallQuestPopupWindow.daedraData, in DFU's order
+#                     (index 0 is Hircine, the Glenmoril witches' Daedra;
+#                     index 8 is Sheogorath, who may replace any summoned
+#                     Daedra): the FACTION.TXT faction id of the Daedra
+#                     (FactionFile.FactionIDs 1 .. 16), the quest it offers
+#                     (a classic QBN quest name), its summoning day (day of
+#                     the year, 1 .. 360), its FLC animation in ARENA2 and
+#                     the weather that grants the summoning bonus (none:
+#                     always, rain, thunder).
+#   foes              DaggerfallQuestPopupWindow.daedricFoes: DFU
+#                     MobileTypes of the Daedra that attack after a failed
+#                     summoning at a witches coven or a refused quest.
+#   cost              FormulaHelper.CalculateDaedraSummoningCost:
+#                     base - summoner reputation x per-reputation.
+#   chance            FormulaHelper.CalculateDaedraSummoningChance:
+#                     base + Daedra reputation + weather bonus.
+#   sheogorath        ConfirmSummon_OnButtonClick: Sheogorath's chance to
+#                     replace the Daedra (percent; storm-chance in a storm).
+#   witches           FactionFile.FactionIDs.The_Glenmoril_Witches and
+#                     FactionTypes.WitchesCoven, GuildGroups.Witches.
+#   refused-foes      DaggerfallDaedraSummonedWindow: foes spawned when the
+#                     quest is refused (count range, distances in metres).
+#   failed-foes       the same after a failed summoning at a witches coven.
+#   text              TEXT.RSC records the service shows (the text itself
+#                     comes from the user's TEXT.RSC).
+#
+# Numbers, file names and quest names only: no game text.
+provenance:
+  source: "Daggerfall Unity DaggerfallQuestPopupWindow.cs (DaedraData, daedricFoes, DaedraSummoningService, ConfirmSummon_OnButtonClick), DaggerfallDaedraSummonedWindow.cs, FormulaHelper.cs (CalculateDaedraSummoningCost, CalculateDaedraSummoningChance)"
+  license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
+  notes: "numbers, ARENA2 file names and quest names only"
+data:
+  daedra:
+    # Hircine
+    - {faction: 4, quest: "X0C00Y00", day: 155, video: "HIRCINE.FLC", bonus: none}
+    # Clavicus Vile
+    - {faction: 1, quest: "V0C00Y00", day: 1, video: "CLAVICUS.FLC", bonus: none}
+    # Mehrunes Dagon
+    - {faction: 2, quest: "Y0C00Y00", day: 320, video: "MEHRUNES.FLC", bonus: none}
+    # Molag Bal
+    - {faction: 3, quest: "20C00Y00", day: 350, video: "MOLAGBAL.FLC", bonus: none}
+    # Sanguine
+    - {faction: 5, quest: "70C00Y00", day: 46, video: "SANGUINE.FLC", bonus: rain}
+    # Peryite
+    - {faction: 6, quest: "50C00Y00", day: 99, video: "PERYITE.FLC", bonus: rain}
+    # Malacath
+    - {faction: 7, quest: "80C0XY00", day: 278, video: "MALACATH.FLC", bonus: none}
+    # Hermaeus Mora
+    - {faction: 8, quest: "W0C00Y00", day: 65, video: "HERMAEUS.FLC", bonus: none}
+    # Sheogorath
+    - {faction: 9, quest: "60C00Y00", day: 32, video: "SHEOGRTH.FLC", bonus: thunder}
+    # Boethiah
+    - {faction: 10, quest: "U0C00Y00", day: 302, video: "BOETHIAH.FLC", bonus: rain}
+    # Namira
+    - {faction: 11, quest: "30C00Y00", day: 129, video: "NAMIRA.FLC", bonus: none}
+    # Meridia
+    - {faction: 12, quest: "10C00Y00", day: 13, video: "MERIDIA.FLC", bonus: none}
+    # Vaernima
+    - {faction: 13, quest: "90C00Y00", day: 190, video: "VAERNIMA.FLC", bonus: none}
+    # Nocturnal
+    - {faction: 14, quest: "40C00Y00", day: 248, video: "NOCTURNA.FLC", bonus: rain}
+    # Mephala
+    - {faction: 15, quest: "Z0C00Y00", day: 283, video: "MEPHALA.FLC", bonus: none}
+    # Azura
+    - {faction: 16, quest: "T0C00Y00", day: 81, video: "AZURA.FLC", bonus: none}
+  # DaedraLord, DaedraSeducer, Daedroth, FireDaedra, FrostDaedra
+  foes: [31, 29, 27, 26, 25]
+  cost:
+    base: 200000
+    per-reputation: 1000
+  chance:
+    base: 30
+    weather-bonus: 30
+  sheogorath:
+    index: 8
+    chance: 5
+    storm-chance: 15
+  witches:
+    glenmoril-faction: 419
+    hircine-index: 0
+    coven-faction-type: 8
+    guild-group: 22
+  refused-foes:
+    min-count: 3
+    max-count: 5
+    min-distance: 8
+    max-distance: 64
+  failed-foes:
+    min-count: 1
+    max-count: 3
+    min-distance: 4
+    max-distance: 64
+  text:
+    not-today: 480
+    are-you-sure: 481
+    summoned-before: 482
+    failed: 484
