@@ -29,6 +29,7 @@
 
 #include "librefall.h"
 #include "world/lf-lighting-private.h"
+#include "world/lf-sky-private.h"
 
 #include <libregnum.h>
 
@@ -63,6 +64,10 @@ struct _LfOverworld {
 	LfWorldTime       *clock;
 	LrgTerrain        *terrain;
 	LrgSkyDome        *sky;
+	LfSky             *painted;           /* SKY??.DAT band on the dome */
+	gint               sky_weather;       /* LF_SKY_WEATHER_* */
+	gboolean           sky_warned;        /* painted sky failed once */
+	gfloat             sky_horizon[3];    /* last drawn horizon colour */
 
 	GHashTable        *pixels;            /* pixel id + 1 -> PixelRecord */
 	GArray            *pending;           /* LfMapPixel, nearest first */
@@ -132,6 +137,7 @@ lf_overworld_dispose(GObject *object)
 		g_hash_table_remove_all(self->pixels);
 	g_clear_pointer(&self->current_location, lf_location_unref);
 	g_clear_object(&self->sky);
+	g_clear_object(&self->painted);
 	g_clear_object(&self->terrain);
 	g_clear_object(&self->clock);
 	g_clear_object(&self->plan);
@@ -224,6 +230,8 @@ overworld_new(
 	self->plan = lf_streaming_plan_new_from_config(config);
 	self->terrain = lrg_terrain_new(LF_TERRAIN_TILEMAP_DIM, LF_TERRAIN_SIZE);
 	self->sky = lrg_sky_dome_new();
+	self->painted = lf_sky_new(lf_assets_get_vfs(assets));
+	self->sky_weather = LF_SKY_WEATHER_NORMAL;
 
 	if (clock != NULL) {
 		/* the owner polls its clock's changes; never steal them */
@@ -1208,28 +1216,95 @@ lf_overworld_upload(
 }
 
 /*
+ * update_painted_sky:
+ * Daggerfall's sky (DaggerfallSky.ApplyTimeAndSpace): the set of the
+ * player's climate by season or weather, the frame by the sky curve, the
+ * night picture at night.  Returns %FALSE when the SKY/NITE files cannot
+ * be read; the gradient dome stays then (warned once).
+ */
+static gboolean
+update_painted_sky(LfOverworld *self)
+{
+	g_autoptr(GError) error = NULL;
+	LfClimateSettings settings;
+	LfSkySelection selection;
+	gint x;
+	gint y;
+
+	if (self->sky_warned)
+		return FALSE;
+
+	lf_streaming_plan_get_current_map_pixel(self->plan, &x, &y);
+	lf_maps_file_get_world_climate_settings(lf_maps_file_get_climate_index(self->maps, x, y),
+	                                        &settings);
+	lf_sky_select(settings.sky_base, (gint)lf_world_time_get_season(self->clock),
+	              self->sky_weather, lf_world_time_is_night(self->clock),
+	              lf_world_time_get_sky_frame(self->clock), &selection);
+
+	if (!lf_sky_set_selection(self->painted, &selection, &error)) {
+		g_warning("overworld: no classic sky (%s); using the gradient sky", error->message);
+		self->sky_warned = TRUE;
+		return FALSE;
+	}
+	return lf_sky_apply(self->painted, self->sky);
+}
+
+/*
  * update_sky:
- * Colours from the dome's time-of-day keyframes at the clock's hour;
- * the sun follows LfWorldTime (SunlightManager), whose direction is the
- * way the light travels, so the dome gets its negation.
+ * The painted sky when the data has it; otherwise colours from the
+ * dome's time-of-day keyframes at the clock's hour with the sun
+ * following LfWorldTime (SunlightManager), whose direction is the way
+ * the light travels, so the dome gets its negation.  Either way the
+ * horizon colour is kept for the fog.
  */
 static void
 update_sky(LfOverworld *self)
 {
 	GrlVector3 towards_sun;
+	GrlColor horizon;
 	gfloat direction[3];
 	gfloat hours;
 
-	hours = (gfloat)lf_world_time_get_hour(self->clock) +
-	        (gfloat)lf_world_time_get_minute(self->clock) / 60.0f +
-	        (gfloat)(lf_world_time_get_second(self->clock) / 3600.0);
-	lrg_sky_dome_set_time_of_day(self->sky, hours);
+	if (!update_painted_sky(self)) {
+		hours = (gfloat)lf_world_time_get_hour(self->clock) +
+		        (gfloat)lf_world_time_get_minute(self->clock) / 60.0f +
+		        (gfloat)(lf_world_time_get_second(self->clock) / 3600.0);
+		lrg_sky_dome_set_time_of_day(self->sky, hours);
 
-	lf_world_time_get_sun_direction(self->clock, direction);
-	towards_sun.x = -direction[0];
-	towards_sun.y = -direction[1];
-	towards_sun.z = -direction[2];
-	lrg_sky_dome_set_sun_direction(self->sky, &towards_sun);
+		lf_world_time_get_sun_direction(self->clock, direction);
+		towards_sun.x = -direction[0];
+		towards_sun.y = -direction[1];
+		towards_sun.z = -direction[2];
+		lrg_sky_dome_set_sun_direction(self->sky, &towards_sun);
+	}
+
+	lrg_sky_dome_get_horizon_color(self->sky, &horizon);
+	self->sky_horizon[0] = (gfloat)horizon.r / 255.0f;
+	self->sky_horizon[1] = (gfloat)horizon.g / 255.0f;
+	self->sky_horizon[2] = (gfloat)horizon.b / 255.0f;
+}
+
+/* documented in lf-sky-private.h */
+void
+lf_overworld_get_sky_horizon_color(
+	LfOverworld *self,
+	gfloat      *rgb
+){
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+	g_return_if_fail(rgb != NULL);
+
+	memcpy(rgb, self->sky_horizon, sizeof(self->sky_horizon));
+}
+
+/* documented in lf-sky-private.h */
+void
+lf_overworld_set_sky_weather(
+	LfOverworld *self,
+	gint         weather_style
+){
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+
+	self->sky_weather = weather_style;
 }
 
 void
@@ -1304,6 +1379,8 @@ lf_overworld_release_gpu(LfOverworld *self)
 	g_return_if_fail(LF_IS_OVERWORLD(self));
 
 	lrg_terrain_unload(self->terrain);
+	lf_sky_release_gpu(self->painted);
+	lrg_sky_dome_set_band_texture(self->sky, NULL);
 
 	/* LfScene has no unload: dropping the scene frees its meshes now,
 	 * while the context is alive */
