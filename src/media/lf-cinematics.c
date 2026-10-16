@@ -24,6 +24,7 @@ typedef struct {
 	LfCinematicReason  reason;
 	gboolean           skippable;
 	gchar             *quest;      /* owned, nullable */
+	guint              round;      /* lf_cinematics_update() round it was queued in */
 } Request;
 
 struct _LfCinematics {
@@ -34,6 +35,7 @@ struct _LfCinematics {
 	GPtrArray  *history;    /* gchar *: first names of finished requests */
 	guint       next_id;
 	gboolean    presenter;
+	guint       round;      /* lf_cinematics_update() calls so far */
 };
 
 G_DEFINE_FINAL_TYPE(LfCinematics, lf_cinematics, G_TYPE_OBJECT)
@@ -219,6 +221,29 @@ lf_cinematics_request(
 	request->reason = reason;
 	request->skippable = skippable != FALSE;
 	request->quest = g_strdup(quest);
+	request->round = self->round;
+	/* an ending's cinematic plays after the other quest videos of its
+	 * round: S0000016 sets the ending (its task, video 14 for Gothryd)
+	 * before the Crux's own task plays video 3 in the same quest tick;
+	 * Daggerfall Unity pushes a window per video and shows the last
+	 * pushed first, so the player sees video 3, then the ending */
+	if (reason != LF_CINEMATIC_REASON_ENDING) {
+		GList *link;
+
+		for (link = self->queue.head; link != NULL; link = link->next) {
+			Request *queued;
+
+			queued = (Request *)link->data;
+			if (queued->reason == LF_CINEMATIC_REASON_ENDING && queued->round == self->round) {
+				g_queue_insert_before(&self->queue, link, request);
+				break;
+			}
+		}
+		if (link != NULL) {
+			g_signal_emit(self, signals[SIGNAL_REQUESTED], 0, id);
+			return id;
+		}
+	}
 	g_queue_push_tail(&self->queue, request);
 	g_signal_emit(self, signals[SIGNAL_REQUESTED], 0, id);
 	return id;
@@ -381,6 +406,7 @@ lf_cinematics_update(LfCinematics *self)
 
 	g_return_if_fail(LF_IS_CINEMATICS(self));
 
+	self->round++;
 	/* a handler queueing forever must not hang the tick */
 	guard = 0;
 	while (!self->presenter && self->queue.length > 0 && guard < 64) {

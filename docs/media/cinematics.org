@@ -25,6 +25,7 @@
 * Playing
 
 - The windowed game is the presenter (=lf_cinematics_set_presenter()= at start-up): while a request is queued it plays the current one over a black screen at the UI scale, the session holds (no ticks), a key skips it only when the request allows; then =lf_cinematics_finish()= and the next one (=src/game/lf-game-m7.c=).  =video-started= and =video-finished= fire per file as for the intro.
+- An ending's cinematic plays after the other quest videos of its round (the requests since the last =lf_cinematics_update()=): S0000016's ending task queues the ending's video before its own task plays =ANIM0003.VID= in the same quest tick, and Daggerfall Unity, which pushes one window per video and shows the last pushed first, has the player see video 3, then the ending.  Since the M7 integration a request that is not an ending's joins before such an ending's request.
 - Headless runs and runs without a window have no presenter: the session's tick (after the quest machine) finishes every queued request in order, not skipped.  The order of events (=quest-video=, =LfCinematics::finished=) is the same either way, so play scripts see what the window would show.
 - =lf_cinematics_get_history()= lists the first file of every finished request (=lf.test.cinematics()=).  A new game and a load clear the queue and the history.
 

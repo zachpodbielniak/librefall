@@ -80,7 +80,10 @@ lf_cinematics_new(LfHookBus *hooks);
  * handler skips the request: nothing is queued and 0 is returned (the
  * request counts as finished, skipped, for lf_cinematics_get_history()).
  * Otherwise the request joins the queue and #LfCinematics::requested is
- * emitted.
+ * emitted.  Since the M7 integration a request that is not an ending's
+ * joins before an ending's cinematic queued in the same round (since
+ * the last lf_cinematics_update()), so an ending plays after the quest
+ * videos of its tick, as the player sees them in Daggerfall Unity.
  *
  * Returns: the request's id (> 0), or 0 when a handler consumed it
  */

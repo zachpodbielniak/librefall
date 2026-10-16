@@ -443,7 +443,7 @@ mq.WALK = {
 	{ "S0000012", {
 		{ "started" }, { "visit", 366 }, { "task", "S.01" }, { "meet", "dispatcher" },
 		-- the messenger waits at the palace two days only: go there first
-		{ "goto", "palace" }, { "task", "2palace", 10 }, { "meet", "messenger" }, { "task", "S.05" },
+		{ "goto", "palace" }, { "task", "2palace", 30 }, { "meet", "messenger" }, { "task", "S.05" },
 		{ "visit", 366 }, { "ended", 1, true }, { "next", "S0000020" },
 	} },
 	-- level 7: the lich's soul for the King of Worms (global 33)
