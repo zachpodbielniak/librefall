@@ -158,12 +158,17 @@ test-play: bin
 # $(WINDOW_SHOTS)/<script>/, which is kept for review: the scripts
 # assert what they can, the screenshots show what was drawn.  Same
 # isolation as test-play (no user config or mods, temporary saves); a
-# run that hangs is killed after WINDOW_TIMEOUT seconds.  See
+# run that hangs is killed after WINDOW_TIMEOUT seconds.  Scripts start
+# a new game with the quick-start character (WINDOW_START, so world-ready
+# fires and the script loads in the world); a script whose header has a
+# "-- window-start: FLAGS" line starts with FLAGS instead (empty: the
+# intro and the title, the script loading with the front end).  See
 # tests/window/README.org.
 WINDOW_SCRIPTS := $(sort $(wildcard tests/window/*.lua))
 WINDOW_SHOTS ?= $(OUTDIR)/screenshots
 WINDOW_TIMEOUT ?= 180
-WINDOW_FLAGS ?= --no-yaml-config --no-c-config --no-mods --new-game --seed 1
+WINDOW_FLAGS ?= --no-yaml-config --no-c-config --no-mods --seed 1
+WINDOW_START ?= --new-game --quick-start
 
 test-window: bin
 	@pass=0; fail=0; failed=""; \
@@ -173,7 +178,11 @@ test-window: bin
 		shots="$(abspath $(WINDOW_SHOTS))/$$(basename $$t .lua)"; \
 		echo "  WINDOW  $$t -> $$shots"; \
 		rm -rf "$$shots"; $(MKDIR_P) "$$shots"; \
-		if (cd "$$shots" && timeout $(WINDOW_TIMEOUT) $(abspath $(BIN)) $(WINDOW_FLAGS) \
+		start="$(WINDOW_START)"; \
+		if grep -q '^-- window-start:' "$$t"; then \
+			start=$$(sed -n 's/^-- window-start:[[:space:]]*//p' "$$t" | head -n 1); \
+		fi; \
+		if (cd "$$shots" && timeout $(WINDOW_TIMEOUT) $(abspath $(BIN)) $(WINDOW_FLAGS) $$start \
 				--saves-dir $$saves --script "$(CURDIR)/$$t"); then \
 			pass=$$((pass + 1)); \
 		else \

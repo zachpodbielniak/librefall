@@ -7,7 +7,8 @@
 --
 -- Run by `make test-window` (see tests/window/README.org) from inside the
 -- screenshot directory as
---   librefall --no-yaml-config --no-c-config --no-mods --new-game --seed 1 \
+--   librefall --no-yaml-config --no-c-config --no-mods --seed 1 \
+--             --new-game --quick-start \
 --             --saves-dir DIR --script tests/window/m4-lighting.lua
 --
 -- Each step acts, waits, writes a PNG (lf.test.screenshot) and checks the
