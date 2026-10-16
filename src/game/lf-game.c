@@ -1430,8 +1430,10 @@ lf_game_dispose(GObject *object)
 		self->sync_hook_id = 0;
 	}
 	g_clear_object(&self->window);
-	if (self->front_end != NULL)
+	if (self->front_end != NULL) {
 		g_clear_signal_handler(&self->game_started_id, self->front_end);
+		g_clear_signal_handler(&self->stage_changed_id, self->front_end);
+	}
 	g_clear_object(&self->front_end);
 	g_clear_object(&self->music_player);
 	if (self->recoil_player != NULL)
@@ -1786,6 +1788,42 @@ lf_game_get_screenshot_error(LfGame *self)
 
 /* --- M4 (contract U4.0) --- */
 
+/*
+ * on_front_end_stage_changed:
+ * The front end left the game (the death screen returned to the title):
+ * the world state gives way to the front-end state, which shows the
+ * title menu; the pointer is freed and the world waits (the session
+ * does not step while the front end is active) until a new game or a
+ * load starts it again through game-started.
+ */
+static void
+on_front_end_stage_changed(
+	LfFrontEnd      *front_end,
+	LfFrontEndStage  stage,
+	gpointer         user_data
+){
+	LfGame *game;
+
+	game = LF_GAME(user_data);
+	if (stage == LF_FRONT_END_STAGE_GAME || game->window == NULL)
+		return;
+	if (lf_game_state_is_front_end(
+	        lrg_game_template_get_current_state(LRG_GAME_TEMPLATE(game->window))))
+		return;
+	g_debug("game: back to the front end (%s)",
+	        lf_enum_to_nick(LF_TYPE_FRONT_END_STAGE, (gint)stage));
+	if (game->ui != NULL) {
+		lf_ui_windows_close(game->ui, LF_UI_WINDOW_KIND_DEATH);
+		lf_ui_windows_close(game->ui, LF_UI_WINDOW_KIND_PAUSE);
+	}
+	game->world_ready = FALSE;
+	game->loading = FALSE;
+	game->paused = FALSE;
+	set_capture(game->window, FALSE);
+	lrg_game_template_replace_state(LRG_GAME_TEMPLATE(game->window),
+	                                lf_front_end_state_new(game, front_end));
+}
+
 void
 lf_game_set_front_end(
 	LfGame     *self,
@@ -1795,12 +1833,17 @@ lf_game_set_front_end(
 	g_return_if_fail(self->session != NULL);
 	g_return_if_fail(front_end == NULL || LF_IS_FRONT_END(front_end));
 
-	if (self->front_end != NULL)
+	if (self->front_end != NULL) {
 		g_clear_signal_handler(&self->game_started_id, self->front_end);
+		g_clear_signal_handler(&self->stage_changed_id, self->front_end);
+	}
 	g_set_object(&self->front_end, front_end);
-	if (front_end != NULL)
+	if (front_end != NULL) {
 		self->game_started_id = g_signal_connect(front_end, "game-started",
 		                                         G_CALLBACK(on_front_end_game_started), self);
+		self->stage_changed_id = g_signal_connect(front_end, "stage-changed",
+		                                          G_CALLBACK(on_front_end_stage_changed), self);
+	}
 }
 
 LfFrontEnd *

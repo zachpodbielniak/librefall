@@ -26,7 +26,7 @@ The windows form a stack: =lf_ui_windows_open()= puts a window on top (its root 
 |------------------------------------+--------------------------------------------------------+-----------------------------------------|
 | no window open                     | opens the pause menu                                   | opens the inventory                     |
 | a window open                      | closes its open dialog (info box, confirmation) or else the topmost window | toggles the inventory, closing every other window first |
-| death screen on top                | consumed; once the art shows, steps on (load or new game) | consumed                             |
+| death screen on top                | consumed; once the art shows, steps on (the title menu, or load / new game without a front end) | consumed                             |
 | windows not installed              | =FALSE= (the game quits on Escape, as in M2)           | =FALSE=                                 |
 
 A focused, keyboard-enabled frame (the save window's name field) receives Escape before the routing, through =lf_ui_manager_key()=.
@@ -128,7 +128,7 @@ The detail bar of the art has no librefall setting yet and takes no clicks.  Whi
 
 * Death screen (=DeathScreen=)
 
-=LfSession::player-died= closes every window, fires =PLAYER_DEAD= and opens the death screen.  =DeathScreenFade= (black over the canvas) fades in over =LF_UI_WIN_DEATH_FADE_SECONDS= (2, DFU =PlayerDeath.FadeDuration=); after =LF_UI_WIN_DEATH_SCREEN_SECONDS= (3, =TimeBeforeReset=) =DeathScreenImage= (=classic:DIE_00I0.IMG=, the panel) shows.  From then a click or Escape steps on: with saves to load the load window opens over the death screen (leaving it while still dead comes back to the death screen), otherwise a new game starts with the configured start (=lf_new_game_options_new_from_config()=, =lf_new_game_start()=).  DFU returns to its title menu instead; librefall's title menu (M4, [[file:../game/front-end.org][game/front-end.org]]) is not reached from the death screen yet.
+=LfSession::player-died= closes every window, fires =PLAYER_DEAD= and opens the death screen.  =DeathScreenFade= (black over the canvas) fades in over =LF_UI_WIN_DEATH_FADE_SECONDS= (2, DFU =PlayerDeath.FadeDuration=); after =LF_UI_WIN_DEATH_SCREEN_SECONDS= (3, =TimeBeforeReset=) =DeathScreenImage= (=classic:DIE_00I0.IMG=, the panel) shows.  From then a click or Escape steps on.  When a front end started the game (=lf_front_end_attach_ui()= registered it with these windows, weakly) the death screen closes and =lf_front_end_return_to_title()= sends the player back to the title menu, as Daggerfall Unity's =PlayerDeath= returns to its start window ([[file:../game/front-end.org][game/front-end.org]]); New Game and Load start again from there, and leaving the load window at the title stays at the title.  Without a front end (=--new-game=, headless runs, =--load=): with saves to load the load window opens over the death screen (leaving it while still dead comes back to the death screen), otherwise a new game starts with the configured start (=lf_new_game_options_new_from_config()=, =lf_new_game_start()=).
 
 * Options (=OptionsWindow=, M4)
 

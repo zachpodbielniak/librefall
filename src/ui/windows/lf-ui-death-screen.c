@@ -9,8 +9,11 @@
  * the timing of Daggerfall Unity's PlayerDeath (FadeDuration,
  * TimeBeforeReset; MIT License, Copyright (C) 2009-2023 Daggerfall
  * Workshop, https://github.com/Interkarma/daggerfall-unity).  A click
- * or Escape then opens the load window, or starts a new game when there
- * is no save to load.  See docs/ui/windows.org.
+ * or Escape then returns to the title menu as DFU does (StateManager
+ * back to the start state), when a front end presents the game; without
+ * one (a game started from the command line) it opens the load window,
+ * or starts a new game when there is no save to load.  See
+ * docs/ui/windows.org.
  */
 
 #include "librefall.h"
@@ -44,9 +47,11 @@ lf_ui_death_screen_reset(
 
 /*
  * lf_ui_death_screen_advance:
- * DFU returns to the title menu after a death; librefall goes straight
- * to what the player would pick there: the load window when a save
- * exists, else a new game with the configured start.
+ * DFU returns to the title menu after a death: with a front end that
+ * presents the game, the death screen closes and the front end goes
+ * back to its title (LfGame then shows the menu).  Without a front end
+ * librefall goes straight to what the player would pick there: the load
+ * window when a save exists, else a new game with the configured start.
  */
 void
 lf_ui_death_screen_advance(LfUiWindows *w)
@@ -55,6 +60,7 @@ lf_ui_death_screen_advance(LfUiWindows *w)
 	g_autoptr(GPtrArray) slots = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfFrontEnd) front_end = NULL;
 	LfSaveGame *saves;
 
 	if (!w->death_ready)
@@ -62,6 +68,15 @@ lf_ui_death_screen_advance(LfUiWindows *w)
 	session = lf_ui_windows_get_session(w);
 	if (session == NULL)
 		return;
+
+	/* --- the title menu of the front end --- */
+	front_end = (LfFrontEnd *)g_weak_ref_get(&w->front_end);
+	if (front_end != NULL && lf_front_end_get_session(front_end) == session &&
+	    lf_front_end_get_stage(front_end) == LF_FRONT_END_STAGE_GAME) {
+		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_DEATH);
+		lf_front_end_return_to_title(front_end);
+		return;
+	}
 
 	saves = lf_session_get_save_game(session);
 	if (saves != NULL)

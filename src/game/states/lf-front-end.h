@@ -206,8 +206,12 @@ lf_front_end_load_game(
  * lf_front_end_return_to_title:
  * @self: an #LfFrontEnd
  *
- * Character creation was cancelled: drops the #LfChargen and goes back
- * to %LF_FRONT_END_STAGE_TITLE.  Does nothing once the game runs.
+ * Character creation was cancelled, or the player died in the game this
+ * front end started (the death screen calls it, as Daggerfall Unity's
+ * PlayerDeath returns to the start window): drops the #LfChargen and
+ * goes back to %LF_FRONT_END_STAGE_TITLE.  From the game stage #LfGame
+ * then shows the title menu again; the session keeps its world until a
+ * new game or a load replaces it.
  */
 void
 lf_front_end_return_to_title(LfFrontEnd *self);
@@ -228,8 +232,12 @@ lf_front_end_quit(LfFrontEnd *self);
  * @error: return location for a #GError
  *
  * Builds the hidden title menu %LF_UI_TITLE_MENU_NAME (strata high,
- * below the built-in windows) in @ui and lets the stages drive @ui from
- * then on: %LF_FRONT_END_STAGE_TITLE shows the title menu;
+ * below the built-in windows; Daggerfall Unity's hotkeys L load, S new
+ * game, E exit, plus O options, while it has the keyboard focus, which
+ * it takes whenever it is shown with no window over it) in @ui and
+ * registers the front end with @ui's built-in windows, so a death in
+ * the game returns to the title (lf_front_end_return_to_title()).  The
+ * stages drive @ui from then on: %LF_FRONT_END_STAGE_TITLE shows the title menu;
  * %LF_FRONT_END_STAGE_CHARGEN installs the creation windows
  * (lf_chargen_windows_install()) for the stage's #LfChargen;
  * %LF_FRONT_END_STAGE_GAME hides the menu, closes the options and load

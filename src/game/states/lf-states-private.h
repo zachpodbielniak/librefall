@@ -49,6 +49,13 @@ lf_front_end_state_new(
 );
 
 /*
+ * lf_game_state_is_front_end:
+ * TRUE when @state is a front-end state of lf_front_end_state_new().
+ */
+G_GNUC_INTERNAL gboolean
+lf_game_state_is_front_end(LrgGameState *state);
+
+/*
  * lf_front_end_state_draw_ui:
  * The window's 2D pass while the front end owns the screen (the video
  * frame, the title art); the UI frames are drawn by LfGame after it.

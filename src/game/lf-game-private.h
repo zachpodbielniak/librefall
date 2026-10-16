@@ -73,6 +73,7 @@ struct _LfGame {
 	/* M4 presentation (wired by the M4 contract, U4.0) */
 	LfFrontEnd     *front_end;     /* nullable: intro, title, chargen */
 	gulong          game_started_id;
+	gulong          stage_changed_id;  /* back to the title after a death */
 	LfMusicPlayer  *music_player;  /* nullable: no SoundFont, no device */
 
 	/* lf_game_request_screenshot(): the next drawn frame goes to a PNG */

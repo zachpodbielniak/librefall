@@ -77,6 +77,7 @@ lf_ui_windows_state_unref(gpointer data)
 	disconnect_all(w);
 	g_weak_ref_clear(&w->session);
 	g_weak_ref_clear(&w->hooks);
+	g_weak_ref_clear(&w->front_end);
 	g_array_unref(w->stack);
 	inventory_view_clear(&w->inv[0]);
 	inventory_view_clear(&w->inv[1]);
@@ -165,6 +166,7 @@ lf_ui_windows_state_ensure(
 	w->ui = ui;
 	g_weak_ref_init(&w->session, session);
 	g_weak_ref_init(&w->hooks, NULL);
+	g_weak_ref_init(&w->front_end, NULL);
 	w->stack = g_array_new(FALSE, FALSE, sizeof(LfUiWindowKind));
 	w->next_level = WINDOWS_BASE_LEVEL;
 	w->inv[0].mode = LF_UI_WIN_MODE_EQUIP;
@@ -175,6 +177,23 @@ lf_ui_windows_state_ensure(
 	w->imgs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, free_object_or_null);
 	g_object_set_data_full(G_OBJECT(ui), WINDOWS_STATE_KEY, w, on_manager_gone);
 	return w;
+}
+
+void
+lf_ui_windows_set_front_end(
+	LfUiManager *ui,
+	LfFrontEnd  *front_end
+){
+	LfUiWindows *w;
+	g_autoptr(LfSession) session = NULL;
+
+	g_return_if_fail(LF_IS_UI_MANAGER(ui));
+	g_return_if_fail(front_end == NULL || LF_IS_FRONT_END(front_end));
+
+	if (front_end != NULL)
+		session = (LfSession *)g_object_ref(lf_front_end_get_session(front_end));
+	w = lf_ui_windows_state_ensure(ui, session);
+	g_weak_ref_set(&w->front_end, front_end);
 }
 
 LfSession *
@@ -1054,12 +1073,19 @@ lf_ui_windows_close(
 		w->next_level = WINDOWS_BASE_LEVEL;
 	lf_ui_win_fire(w, "WINDOW_CLOSED", kind_nick(kind));
 
-	/* a dead player who leaves the load window is back at the death screen */
+	/* a dead player who leaves the load window is back at the death
+	 * screen, unless the death already returned to a front end's title */
 	session = lf_ui_windows_get_session(w);
 	if (kind == LF_UI_WINDOW_KIND_LOAD && session != NULL &&
 	    lf_session_is_player_dead(session) && !kind_is_open(w, LF_UI_WINDOW_KIND_DEATH)) {
-		open_kind(w, LF_UI_WINDOW_KIND_DEATH);
-		lf_ui_death_screen_reset(w, TRUE);
+		g_autoptr(LfFrontEnd) front_end = NULL;
+
+		front_end = (LfFrontEnd *)g_weak_ref_get(&w->front_end);
+		if (front_end == NULL ||
+		    lf_front_end_get_stage(front_end) == LF_FRONT_END_STAGE_GAME) {
+			open_kind(w, LF_UI_WINDOW_KIND_DEATH);
+			lf_ui_death_screen_reset(w, TRUE);
+		}
 	}
 	return TRUE;
 }

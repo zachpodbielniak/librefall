@@ -13,8 +13,11 @@
  * https://github.com/Interkarma/daggerfall-unity): the classic start
  * window PICK03I0.IMG from the user's ARENA2 with invisible buttons over
  * its art at DFU's rectangles (Load Game 72,45 147x15; Start New Game
- * 72,99 147x15; Exit 125,145 41x15).  librefall adds an Options button
- * under the art and a message line.
+ * 72,99 147x15; Exit 125,145 41x15) and its hotkeys (DFU's
+ * DialogShortcuts.txt: L load, S start, E exit; librefall adds O for
+ * Options).  librefall adds an Options button under the art and a
+ * message line.  A death returns here (lf_front_end_return_to_title()
+ * from the game stage, called by the death screen).
  *
  * Character creation runs U4.2's LfChargen and its windows; a failure
  * to load its data leaves the front end on the title with the reason
@@ -24,6 +27,7 @@
  */
 
 #include "librefall.h"
+#include "ui/windows/lf-ui-windows-private.h"
 
 #include <string.h>
 
@@ -484,13 +488,17 @@ lf_front_end_load_game(
 	return TRUE;
 }
 
+/*
+ * lf_front_end_return_to_title:
+ * From character creation (cancelled) and from the game (the death
+ * screen, DFU's StateManager going back to the start state): the
+ * session keeps its world until a new game or a load replaces it.
+ */
 void
 lf_front_end_return_to_title(LfFrontEnd *self)
 {
 	g_return_if_fail(LF_IS_FRONT_END(self));
 
-	if (self->stage == LF_FRONT_END_STAGE_GAME)
-		return;
 	drop_chargen(self);
 	set_stage(self, LF_FRONT_END_STAGE_TITLE);
 }
@@ -512,6 +520,19 @@ typedef struct {
 	GWeakRef front_end;
 	gint     id;
 } TitleClick;
+
+static TitleClick *
+title_click_new(
+	LfFrontEnd *self,
+	gint        id
+){
+	TitleClick *click;
+
+	click = g_new0(TitleClick, 1);
+	g_weak_ref_init(&click->front_end, self);
+	click->id = id;
+	return click;
+}
 
 static void
 title_click_free(gpointer data)
@@ -538,29 +559,25 @@ open_window(
 	set_message(self, note);
 }
 
+/*
+ * title_activate:
+ * A title button (clicked or by its hotkey): only on the title stage
+ * and only while no window covers the menu.
+ */
 static void
-on_title_click(
-	LfUiFrame   *frame,
-	LfUiScript   slot,
-	LfHookEvent *args,
-	gpointer     user_data
+title_activate(
+	LfFrontEnd *self,
+	gint        id
 ){
-	g_autoptr(LfFrontEnd) self = NULL;
 	g_autoptr(GError) error = NULL;
-	TitleClick *click;
 
-	(void)frame;
-	(void)slot;
-	(void)args;
-	click = (TitleClick *)user_data;
-	self = (LfFrontEnd *)g_weak_ref_get(&click->front_end);
-	if (self == NULL || self->stage != LF_FRONT_END_STAGE_TITLE)
+	if (self->stage != LF_FRONT_END_STAGE_TITLE)
 		return;
 	/* the menu sits under the windows: they take the clicks first */
 	if (self->ui != NULL && lf_ui_windows_any_open(self->ui))
 		return;
 
-	switch (click->id) {
+	switch (id) {
 	case TITLE_LOAD:
 		open_window(self, LF_UI_WINDOW_KIND_LOAD, "load");
 		break;
@@ -579,6 +596,99 @@ on_title_click(
 	default:
 		break;
 	}
+}
+
+static void
+on_title_click(
+	LfUiFrame   *frame,
+	LfUiScript   slot,
+	LfHookEvent *args,
+	gpointer     user_data
+){
+	g_autoptr(LfFrontEnd) self = NULL;
+	TitleClick *click;
+
+	(void)frame;
+	(void)slot;
+	(void)args;
+	click = (TitleClick *)user_data;
+	self = (LfFrontEnd *)g_weak_ref_get(&click->front_end);
+	if (self != NULL)
+		title_activate(self, click->id);
+}
+
+/*
+ * title_button_for_key:
+ * DaggerfallStartWindow's hotkeys (DialogShortcuts.txt MainMenuLoad L,
+ * MainMenuStart S, MainMenuExit E) plus O for librefall's Options; -1
+ * for other keys.
+ */
+static gint
+title_button_for_key(const gchar *key)
+{
+	if (key == NULL || key[0] == '\0' || key[1] != '\0')
+		return -1;
+	switch (g_ascii_toupper(key[0])) {
+	case 'L':
+		return TITLE_LOAD;
+	case 'S':
+		return TITLE_NEW_GAME;
+	case 'E':
+		return TITLE_EXIT;
+	case 'O':
+		return TITLE_OPTIONS;
+	default:
+		return -1;
+	}
+}
+
+/* LF_UI_SCRIPT_ON_KEY_DOWN of the title menu: a hotkey activates its button */
+static void
+on_title_key(
+	LfUiFrame   *frame,
+	LfUiScript   slot,
+	LfHookEvent *args,
+	gpointer     user_data
+){
+	g_autoptr(LfFrontEnd) self = NULL;
+	gint id;
+
+	(void)frame;
+	(void)slot;
+	id = title_button_for_key(args != NULL ? lf_hook_event_get_string(args, "key") : NULL);
+	if (id < 0)
+		return;
+	self = (LfFrontEnd *)g_weak_ref_get(&((TitleClick *)user_data)->front_end);
+	if (self != NULL)
+		title_activate(self, id);
+}
+
+/*
+ * on_title_update:
+ * The title menu keeps the keyboard while it is shown and no window is
+ * open over it (a click elsewhere, or a closed window, took it away).
+ */
+static void
+on_title_update(
+	LfUiFrame   *frame,
+	LfUiScript   slot,
+	LfHookEvent *args,
+	gpointer     user_data
+){
+	g_autoptr(LfFrontEnd) self = NULL;
+	LfUiFrame *focus;
+
+	(void)slot;
+	(void)args;
+	self = (LfFrontEnd *)g_weak_ref_get(&((TitleClick *)user_data)->front_end);
+	if (self == NULL || self->ui == NULL || self->stage != LF_FRONT_END_STAGE_TITLE ||
+	    !lf_ui_frame_is_visible(frame) || lf_ui_windows_any_open(self->ui))
+		return;
+	focus = lf_ui_manager_get_focus(self->ui);
+	if (focus == frame)
+		return;
+	if (focus == NULL || !lf_ui_frame_is_visible(focus))
+		lf_ui_manager_set_focus(self->ui, frame);
 }
 
 /* creates a frame; does nothing when @error holds an error already */
@@ -628,9 +738,7 @@ make_button(
 			                      LF_UI_POINT_CENTER, 0.0f, 0.0f);
 		}
 	}
-	click = g_new0(TitleClick, 1);
-	g_weak_ref_init(&click->front_end, self);
-	click->id = id;
+	click = title_click_new(self, id);
 	lf_ui_frame_set_script(button, LF_UI_SCRIPT_ON_CLICK, on_title_click, click,
 	                       title_click_free);
 	lf_ui_frame_set_mouse_enabled(button, TRUE);
@@ -658,6 +766,12 @@ build_title(
 		lf_ui_frame_set_all_points(root, NULL);
 		lf_ui_frame_set_strata(root, LF_UI_STRATA_HIGH);
 		lf_ui_frame_set_mouse_enabled(root, TRUE);
+		/* the hotkeys: the menu holds the keyboard while it is shown */
+		lf_ui_frame_set_keyboard_enabled(root, TRUE);
+		lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_KEY_DOWN, on_title_key,
+		                       title_click_new(self, -1), title_click_free);
+		lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_UPDATE, on_title_update,
+		                       title_click_new(self, -1), title_click_free);
 		lf_ui_frame_hide(root);
 	}
 	child = make_frame(self->ui, "Texture", "TitleMenuBackground", root, &local);
@@ -723,10 +837,16 @@ sync_ui(LfFrontEnd *self)
 
 	title = lf_ui_manager_get_frame(self->ui, LF_UI_TITLE_MENU_NAME);
 	if (title != NULL) {
-		if (self->stage == LF_FRONT_END_STAGE_TITLE)
+		if (self->stage == LF_FRONT_END_STAGE_TITLE) {
 			lf_ui_frame_show(title);
-		else
+			/* the hotkeys reach the menu */
+			if (!lf_ui_windows_any_open(self->ui))
+				lf_ui_manager_set_focus(self->ui, title);
+		} else {
+			if (lf_ui_manager_get_focus(self->ui) == title)
+				lf_ui_manager_set_focus(self->ui, NULL);
 			lf_ui_frame_hide(title);
+		}
 	}
 	message = lf_ui_manager_get_frame(self->ui, "TitleMenuMessage");
 	if (message != NULL && LF_IS_UI_FONT_STRING(message))
@@ -777,6 +897,8 @@ lf_front_end_attach_ui(
 		g_clear_object(&self->ui);
 		return FALSE;
 	}
+	/* a death in the game this front end starts returns to its title */
+	lf_ui_windows_set_front_end(ui, self);
 
 	/* a front end that began in the chargen stage gets its windows now */
 	if (self->stage == LF_FRONT_END_STAGE_CHARGEN && self->chargen != NULL) {
@@ -809,7 +931,8 @@ lf_front_end_detach_ui(LfFrontEnd *self)
 	g_clear_object(&self->ui);
 }
 
-/* whether a shown text field has the keys (the save window's name) */
+/* whether a shown text field has the keys (the save window's name);
+ * the title menu's own hotkey focus does not count */
 static gboolean
 focus_takes_keys(LfFrontEnd *self)
 {
@@ -817,7 +940,8 @@ focus_takes_keys(LfFrontEnd *self)
 
 	focus = lf_ui_manager_get_focus(self->ui);
 	return focus != NULL && lf_ui_frame_is_visible(focus) &&
-	       lf_ui_frame_get_keyboard_enabled(focus);
+	       lf_ui_frame_get_keyboard_enabled(focus) &&
+	       focus != lf_ui_manager_get_frame(self->ui, LF_UI_TITLE_MENU_NAME);
 }
 
 gboolean

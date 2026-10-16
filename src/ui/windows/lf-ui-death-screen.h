@@ -1,5 +1,5 @@
 /*
- * lf-ui-death-screen.h - the death screen (DIE_00I0.IMG style art from the user's data) after the death fade; any key or click opens the load window
+ * lf-ui-death-screen.h - the death screen (DIE_00I0.IMG style art from the user's data) after the death fade; a click returns to the title menu (or opens the load window)
  *
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
@@ -36,7 +36,7 @@ G_BEGIN_DECLS
  * @session: the session it shows
  * @error: return location for a #GError
  *
- * Builds the death screen (DIE_00I0.IMG style art from the user's data) after the death fade; any key or click opens the load window, with no save a new game starts, as the hidden frame tree
+ * Builds the death screen (DIE_00I0.IMG style art from the user's data) after the death fade; once the art shows a click or Escape returns to the title menu of the front end that started the game (lf_front_end_return_to_title()), or without one opens the load window (with no save a new game starts), as the hidden frame tree
  * %LF_UI_DEATH_SCREEN_NAME (strata fullscreen, classic 320x200 layout).
  * lf_ui_windows_install() calls it.
  *

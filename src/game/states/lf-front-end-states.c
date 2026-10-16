@@ -294,6 +294,12 @@ lf_front_end_state_new(
 	return LRG_GAME_STATE(self);
 }
 
+gboolean
+lf_game_state_is_front_end(LrgGameState *state)
+{
+	return state != NULL && LF_IS_FRONT_END_STATE(state);
+}
+
 /*
  * lf_front_end_state_draw_ui:
  * Black under the menus (the title art and the creation windows are UI

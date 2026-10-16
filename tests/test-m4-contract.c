@@ -256,11 +256,18 @@ test_front_end_quick_start(void)
 	g_assert_cmpuint(stages, ==, 1);
 	g_assert_cmpstr(lf_session_get_player_name(session), ==, LF_NEW_GAME_QUICK_NAME);
 
-	/* once playing, new game and the title are refused / ignored */
+	/* once playing, new game is refused; the title comes back only
+	 * through lf_front_end_return_to_title() (the death screen) */
 	g_assert_false(lf_front_end_new_game(front_end, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
 	lf_front_end_return_to_title(front_end);
+	g_assert_cmpint(lf_front_end_get_stage(front_end), ==, LF_FRONT_END_STAGE_TITLE);
+	g_assert_cmpuint(stages, ==, 2);
+	g_assert_true(lf_front_end_start_game(front_end, NULL, &error));
+	g_assert_no_error(error);
 	g_assert_cmpint(lf_front_end_get_stage(front_end), ==, LF_FRONT_END_STAGE_GAME);
+	g_assert_cmpuint(started, ==, 2);
 
 	g_clear_object(&front_end);
 	g_clear_object(&session);

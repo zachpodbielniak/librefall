@@ -529,6 +529,129 @@ test_new_game_failure(
 	g_assert_cmpuint(t->started, ==, 0);
 }
 
+/*
+ * The title's hotkeys (DFU DialogShortcuts.txt: L load, S start, E exit;
+ * O options): the menu holds the keyboard while it is shown and keys
+ * do nothing while a window covers it.
+ */
+static void
+test_title_hotkeys(
+	Fe            *t,
+	gconstpointer  data
+){
+	LfUiFrame *title;
+	gint code;
+
+	(void)data;
+	to_title(t);
+	title = frame_of(t, LF_UI_TITLE_MENU_NAME);
+	g_assert_true(lf_ui_manager_get_focus(t->ui) == title);
+
+	/* L: the load window; keys are inert under it; Escape closes it */
+	g_assert_true(lf_ui_manager_key(t->ui, "L", TRUE));
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_LOAD));
+	lf_ui_manager_key(t->ui, "E", TRUE);
+	g_assert_false(lf_session_get_quit_requested(t->session, NULL));
+	g_assert_true(lf_front_end_handle_action(t->front_end, "pause"));
+	g_assert_false(lf_ui_windows_any_open(t->ui));
+
+	/* the menu takes the keyboard back on its next update */
+	lf_ui_manager_set_focus(t->ui, NULL);
+	lf_ui_manager_update(t->ui, 0.016);
+	g_assert_true(lf_ui_manager_get_focus(t->ui) == title);
+
+	/* O: the options window (lower case as typed) */
+	g_assert_true(lf_ui_manager_key(t->ui, "o", TRUE));
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_OPTIONS));
+	g_assert_true(lf_front_end_handle_action(t->front_end, "pause"));
+	g_assert_false(lf_ui_windows_any_open(t->ui));
+	lf_ui_manager_update(t->ui, 0.016);
+
+	/* other keys do nothing */
+	lf_ui_manager_key(t->ui, "X", TRUE);
+	lf_ui_manager_key(t->ui, "Escape", TRUE);
+	g_assert_cmpint(lf_front_end_get_stage(t->front_end), ==, LF_FRONT_END_STAGE_TITLE);
+	g_assert_false(lf_ui_windows_any_open(t->ui));
+
+	/* S: New Game (the quick start here) */
+	g_object_set(t->world.config, "start-quick-character", TRUE, NULL);
+	lf_ui_manager_key(t->ui, "S", TRUE);
+	g_assert_cmpint(lf_front_end_get_stage(t->front_end), ==, LF_FRONT_END_STAGE_GAME);
+	g_assert_cmpuint(t->started, ==, 1);
+	/* the hidden menu gives the focus up */
+	g_assert_false(lf_ui_manager_get_focus(t->ui) == title);
+
+	/* E at a fresh title: Exit */
+	lf_front_end_return_to_title(t->front_end);
+	g_assert_true(lf_ui_manager_get_focus(t->ui) == title);
+	lf_ui_manager_key(t->ui, "e", TRUE);
+	g_assert_true(lf_session_get_quit_requested(t->session, &code));
+	g_assert_cmpint(code, ==, 0);
+}
+
+/*
+ * A death in a game the front end started returns to the title menu
+ * (DFU: PlayerDeath back to the start state); New Game and Load work
+ * from there again.
+ */
+static void
+test_death_returns_to_title(
+	Fe            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	guint i;
+
+	(void)data;
+	write_save(t, "before");
+	to_title(t);
+	g_object_set(t->world.config, "start-quick-character", TRUE, NULL);
+	click(t, "TitleMenuNewGame");
+	g_assert_cmpint(lf_front_end_get_stage(t->front_end), ==, LF_FRONT_END_STAGE_GAME);
+	g_assert_cmpuint(t->started, ==, 1);
+
+	/* the player dies: the death screen, its art after three seconds */
+	g_signal_emit_by_name(t->session, "player-died", NULL);
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_DEATH));
+	for (i = 0; i < 4; i++)
+		lf_ui_manager_update(t->ui, 1.0);
+	g_assert_true(lf_ui_frame_is_shown(frame_of(t, "DeathScreenImage")));
+
+	/* a click: back to the title, not to the load window */
+	click_at(t, 10.0f, 10.0f);
+	g_assert_cmpint(lf_front_end_get_stage(t->front_end), ==, LF_FRONT_END_STAGE_TITLE);
+	g_assert_false(lf_ui_windows_any_open(t->ui));
+	g_assert_true(lf_ui_frame_is_shown(frame_of(t, LF_UI_TITLE_MENU_NAME)));
+	g_assert_false(lf_ui_frame_is_shown(frame_of(t, LF_UI_HUD_NAME)));
+	g_assert_cmpuint(t->started, ==, 1);
+
+	/* leaving the load window at the title stays at the title */
+	click(t, "TitleMenuLoad");
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_LOAD));
+	g_assert_true(lf_front_end_handle_action(t->front_end, "pause"));
+	g_assert_false(lf_ui_windows_any_open(t->ui));
+	g_assert_true(lf_ui_frame_is_shown(frame_of(t, LF_UI_TITLE_MENU_NAME)));
+
+	/* Load from the title starts the game again */
+	click(t, "TitleMenuLoad");
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_LOAD));
+	g_assert_true(lf_save_game_load(lf_session_get_save_game(t->session), "before", &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_front_end_get_stage(t->front_end), ==, LF_FRONT_END_STAGE_GAME);
+	g_assert_cmpuint(t->started, ==, 2);
+	g_assert_false(lf_entity_is_dead(LF_ENTITY(lf_session_get_player(t->session))));
+
+	/* a second death, then New Game from the title */
+	g_signal_emit_by_name(t->session, "player-died", NULL);
+	for (i = 0; i < 4; i++)
+		lf_ui_manager_update(t->ui, 1.0);
+	g_assert_true(lf_ui_windows_handle_action(t->ui, "pause"));
+	g_assert_cmpint(lf_front_end_get_stage(t->front_end), ==, LF_FRONT_END_STAGE_TITLE);
+	click(t, "TitleMenuNewGame");
+	g_assert_cmpint(lf_front_end_get_stage(t->front_end), ==, LF_FRONT_END_STAGE_GAME);
+	g_assert_cmpuint(t->started, ==, 3);
+}
+
 /* a focused keyboard frame keeps Escape: the UI routing delivers it */
 static void
 test_escape_focus(
@@ -1123,6 +1246,8 @@ main(
 	ADD("/front-end/load-from-title", test_load_from_title);
 	ADD("/front-end/load-game", test_load_game);
 	ADD("/front-end/escape-focus", test_escape_focus);
+	ADD("/front-end/title-hotkeys", test_title_hotkeys);
+	ADD("/front-end/death-returns-to-title", test_death_returns_to_title);
 	ADD("/front-end/options/layout", test_options_layout);
 	ADD("/front-end/options/steps", test_options_steps);
 	ADD("/front-end/options/save", test_options_save);

@@ -118,6 +118,11 @@ struct _LfUiWindows {
 	gdouble           death_time;
 	gboolean          death_ready;
 
+	/* M4: the front end whose title menu a death returns to (weak; set
+	 * when the front end attaches to this manager, kept while the game
+	 * runs with the front end's UI detached) */
+	GWeakRef          front_end;
+
 	/* decoded headers: "TEXTURE.nnn" -> LfTextureFile, "X.IMG" -> LfImgFile;
 	 * a NULL value remembers a file that could not be read */
 	GHashTable       *textures;
@@ -171,6 +176,19 @@ lf_ui_windows_state_ref(LfUiWindows *w);
 
 G_GNUC_INTERNAL void
 lf_ui_windows_state_unref(gpointer data);
+
+/*
+ * lf_ui_windows_set_front_end:
+ * Remembers @front_end (weakly, NULL forgets) as the one whose title
+ * menu the death screen returns to; lf_front_end_attach_ui() calls it.
+ * Without one the death screen opens the load window or starts a new
+ * game itself.
+ */
+G_GNUC_INTERNAL void
+lf_ui_windows_set_front_end(
+	LfUiManager *ui,
+	LfFrontEnd  *front_end
+);
 
 /* the session (new reference), or NULL when it is gone */
 G_GNUC_INTERNAL LfSession *
@@ -408,7 +426,8 @@ lf_ui_death_screen_reset(
 	gboolean     ready
 );
 
-/* the death screen's next step: the load window, or a new game */
+/* the death screen's next step: the front end's title menu; without a
+ * front end the load window, or a new game */
 G_GNUC_INTERNAL void
 lf_ui_death_screen_advance(LfUiWindows *w);
 

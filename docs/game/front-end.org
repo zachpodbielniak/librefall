@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall game m4
 #+created: 2026-10-15T19:00:00-04:00
-#+updated: 2026-10-15T20:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-15T22:00:00-04:00
+#+version: 0.3.0
 
 The front end is what a windowed launch shows before the game runs: the intro cinematics, the classic title menu (Load Game, Start New Game, Exit, plus Options), the character creation windows, then the loading screen and the world.  It is milestone 4's unit U4.7 ([[file:../design/m4-contract.org][m4-contract.org]]); the intro playback is U4.8 ([[file:../media/video.org][media/video.org]]) and the creation windows U4.2 ([[file:../ui/chargen.org][ui/chargen.org]]).
 
@@ -15,10 +15,12 @@ The front end is what a windowed launch shows before the game runs: the intro ci
    │ lf_front_end_resolve_first_stage(config)
    ▼
  INTRO ──(videos done / skipped / missing)──▶ TITLE ──New Game──▶ CHARGEN ──finished──▶ GAME
-   │                                          │  ▲                  │                   │
-   │ start.skip-intro                          │  └──── cancelled ───┘                   │ game-started:
-   └──▶ CHARGEN, or GAME (quick-character /    ├──Load (save window)──────────────────▶  │ LfGame loading state
-        skip-chargen)                          ├──Options (options window over the menu)  │ → world state (world-ready)
+   │                                          │  ▲  ▲               │                   │
+   │ start.skip-intro                          │  │  └─ cancelled ───┘                   │ game-started:
+   └──▶ CHARGEN, or GAME (quick-character /    │  │                                      │ LfGame loading state
+        skip-chargen)                          │  └──── the death screen (a click) ──────┤ → world state (world-ready)
+                                               ├──Load (save window)──────────────────▶  │
+                                               ├──Options (options window over the menu)
                                                └──Exit: lf_session_request_quit(0)
 #+end_example
 
@@ -32,15 +34,16 @@ The front end is what a windowed launch shows before the game runs: the intro ci
 - New Game: =start.quick-character= starts the quick-start character, =start.skip-chargen= a random one (=lf_chargen_roll_random()=), otherwise the chargen stage with a new =LfChargen=: =finished= starts the game with the document, =cancelled= (Escape at the race step) returns to the title.  When the creation data cannot be read (no CLASS*.CFG, ...) =new_game()= fails with the reason, which the title shows in its message line; there is no silent quick start.
 - Load: the built-in save window in load mode opens over the title ([[file:../ui/windows.org][ui/windows.org]]).  Any load of the session's =LfSaveGame= while the stage is not game (the window, =lf_front_end_load_game()=, a script) moves to game and emits =game-started= (=LfSaveGame::loaded=); a load while the game runs is the game's own and emits nothing.
 - Options: the options window ([[file:../ui/windows.org][ui/windows.org]], "Options") opens over the title; its changes are saved to the user YAML at once, so a changed =start.in-dungeon= applies to the following New Game.
+- Death: Daggerfall Unity's =PlayerDeath= returns to the start window (=StateManager= back to =Start=).  A click (or Escape) on the death screen's art calls =lf_front_end_return_to_title()= when a front end started the game ([[file:../ui/windows.org][ui/windows.org]], death screen): the stage goes back to title and =LfGame= replaces the world state by the front-end state (=stage-changed=: the pointer is freed, the death and pause windows close, the session stops stepping), which shows the title menu again.  The dead world stays in the session until New Game or Load replaces it; leaving the load window at the title stays at the title.  A game started without a front end (=--new-game=, headless, =--load=) keeps M3's death screen: the load window, or a new game without saves.
 - Headless runs (=--no-window=) never create a front end and always start the quick-start character, so =tests/play/*.lua= stay deterministic.  =--load SLOT= skips the front end.
 
 * LfFrontEnd (=src/game/states/lf-front-end.{h,c}=)
 
-GPU-free; scripts and tests drive it directly.  The stage machine is the contract's (=begin=, =intro_finished=, =new_game=, =start_game=, =load_game=, =return_to_title=, =quit=, signals =stage-changed= and =game-started=); U4.7 adds the UI binding:
+GPU-free; scripts and tests drive it directly.  The stage machine is the contract's (=begin=, =intro_finished=, =new_game=, =start_game=, =load_game=, =return_to_title=, =quit=, signals =stage-changed= and =game-started=); =return_to_title= works from the game stage too (the death screen's path).  U4.7 adds the UI binding:
 
 | Function | Does |
 |----------+------|
-| =lf_front_end_attach_ui(fe, ui, error)= | builds the hidden title menu =TitleMenu= in =ui=; from then the stages drive the UI (below).  Fails with =LF_ERROR_FAILED= when a UI is attached or the name is taken; in the chargen stage, with the creation windows' error |
+| =lf_front_end_attach_ui(fe, ui, error)= | builds the hidden title menu =TitleMenu= in =ui=; from then the stages drive the UI (below).  It also registers the front end (weakly) with the manager's built-in windows, so a death in the game it starts returns to its title even while its UI is detached.  Fails with =LF_ERROR_FAILED= when a UI is attached or the name is taken; in the chargen stage, with the creation windows' error |
 | =lf_front_end_detach_ui(fe)= | destroys the title menu and the creation windows, shows the HUD again |
 | =lf_front_end_get_ui(fe)= | the attached manager or =NULL= |
 | =lf_front_end_handle_action(fe, action)= | Escape (=pause=) in the menus: a focused keyboard frame keeps it (the window's UI routing delivers it), else the topmost built-in window closes (options, load), else character creation steps back (=lf_chargen_back()=; at the race step that cancels to the title).  =FALSE= in the game stage |
@@ -51,7 +54,7 @@ What each stage shows (=sync_ui()= on every stage change):
 | Stage | UI |
 |-------+----|
 | intro | nothing but the video (title hidden, HUD hidden) |
-| title | =TitleMenu= shown with =TitleMenuMessage=; HUD hidden |
+| title | =TitleMenu= shown with =TitleMenuMessage= and the keyboard focus (its hotkeys); HUD hidden |
 | chargen | title hidden; the creation windows (=lf_chargen_windows_install()=, installed by =new_game= before the stage changes, so a failure leaves the title with the reason); options and load windows closed |
 | game | title hidden, creation windows uninstalled, options and load windows closed, HUD shown again |
 
@@ -69,7 +72,7 @@ Daggerfall Unity's =DaggerfallStartWindow= (MIT, see [[file:../licenses.org][lic
 | =TitleMenuOptions= | 115,166 61x12, labelled "Options" | the options window (=LF_UI_WINDOW_KIND_OPTIONS=); librefall's addition |
 | =TitleMenuMessage= | bottom centre | =lf_front_end_get_message()= |
 
-DFU's keyboard shortcuts of the start window (L, S, E) are not bound: the menu is mouse driven.
+The start window's hotkeys are DFU's (=DialogShortcuts.txt=: =MainMenuLoad= L, =MainMenuStart= S, =MainMenuExit= E) plus O for Options, case-insensitive.  =TitleMenu= is keyboard enabled with an =OnKeyDown= script and takes the focus whenever the title is shown with no window over it (=sync_ui()=, and its =OnUpdate= takes it back when a closed window left the focus on a hidden frame); a key acts as its button's click, with the same checks (title stage, no built-in window open).  Typed characters reach it through =lf_game_route_ui_input()= like any focused frame; Escape still goes to =lf_front_end_handle_action()=, which does not count the title's own focus as a text field.
 
 * The windowed state (=src/game/states/lf-front-end-states.c=)
 
@@ -84,16 +87,16 @@ The session does not step while the front end is active: the window only polls i
 
 * Script API: lf.frontend
 
-=src/scripting/lf-script-api-frontend.c=; the functions need the running =LfGame= with a front end, so headless runs raise from every call ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  A =--script= of a windowed run whose front end opens on the intro, the title or creation loads with the front end, before the window runs (=load_script()= in =src/main.c=), and advances from =draw-hud= (=front-end= true while the front end is drawn); =lf.chargen.begin()= at the =chargen= stage drives the front end's own =LfChargen=, so the creation windows follow the script and accepting starts the game.  =tests/window/m4-front-end.lua= uses this to photograph the intro, the title, the options window and every creation window.
+=src/scripting/lf-script-api-frontend.c=; the functions need the running =LfGame= with a front end, so headless runs raise from every call ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  A =--script= of a windowed run whose front end opens on the intro, the title or creation loads with the front end, before the window runs (=load_script()= in =src/main.c=), and advances from =draw-hud= (=front-end= true while the front end is drawn); =lf.chargen.begin()= at the =chargen= stage drives the front end's own =LfChargen=, so the creation windows follow the script and accepting starts the game.  =tests/window/m4-front-end.lua= uses this to photograph the intro, the title, the options window, every creation window (the questionnaire's Yes / No box; the reputation note clicked away with =lf.ui.click()=), the started game, its death screen and the title the death returns to.
 
 | Function | Returns | Does |
 |----------+---------+------|
 | =stage()= | =intro=, =title=, =chargen= or =game= | |
 | =new_game()= | =true= | the title menu's New Game; raises once the game runs |
 | =load(slot)= | =true= | =lf_front_end_load_game()= |
-| =title()= | =true= | ends the intro or cancels creation; raises once the game runs |
+| =title()= | =true= | ends the intro or cancels creation; raises once the game runs (a game returns to the title through its death screen) |
 | =skip_video()= | =true= when the intro was playing | ends the intro (the title follows) |
 
 * Tests
 
-=tests/test-front-end.c= (hermetic): the title menu's frames and DFU rectangles, pointer clicks, Options and Load over the title, Escape routing (windows, focus, nothing), Exit, attach/detach refusals, the intro stage, New Game (the chargen stage, Escape at the focused race pane back to the title, then the quick start), a failing New Game's message, the game stage closing the front-end windows and showing the HUD, a load from the title's load window and =lf_front_end_load_game()=, the options window (below) and =lf.frontend= on an =LfGame= with a front end.  Escape never closes the window: =LfGame= clears raylib's default exit key (=grl_input_set_exit_key(GRL_KEY_NULL)=) at start-up, so the key reaches the menus.  =tests/arena2/test-arena2-data.c= (=/arena2/m4/front-end=): =PICK03I0.IMG= decodes at 320x200, the menu lays out on the real art and a real save loads from the title's load window into Privateer's Hold.  The windowed checks are in [[file:../testing/playthrough.org][testing/playthrough.org]].
+=tests/test-front-end.c= (hermetic): the title menu's frames and DFU rectangles, pointer clicks, Options and Load over the title, Escape routing (windows, focus, nothing), Exit, the hotkeys (L, O, S, E; inert under a window; the focus taken back), a death returning to the title (not to the load window), the load window left at the title, Load and New Game from the title after a death, attach/detach refusals, the intro stage, New Game (the chargen stage, Escape at the focused race pane back to the title, then the quick start), a failing New Game's message, the game stage closing the front-end windows and showing the HUD, a load from the title's load window and =lf_front_end_load_game()=, the options window (below) and =lf.frontend= on an =LfGame= with a front end.  Escape never closes the window: =LfGame= clears raylib's default exit key (=grl_input_set_exit_key(GRL_KEY_NULL)=) at start-up, so the key reaches the menus.  =tests/arena2/test-arena2-data.c= (=/arena2/m4/front-end=): =PICK03I0.IMG= decodes at 320x200, the menu lays out on the real art and a real save loads from the title's load window into Privateer's Hold.  The windowed checks are in [[file:../testing/playthrough.org][testing/playthrough.org]].
