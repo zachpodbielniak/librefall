@@ -12,6 +12,12 @@
 /* the palette index of window glass (BaseImageFile.GetWindowColors32) */
 #define WINDOW_INDEX (0xFF)
 
+/* TextureReader.SetSpectral(): eyes, the grey ramp and the shroud alpha */
+#define SPECTRAL_EYES_RESERVED (14)
+#define SPECTRAL_EYES_PATCHED  (247)
+#define SPECTRAL_GRAY_START    (96)
+#define SPECTRAL_ALPHA         (180)
+
 /* window emission masks share the texture cache under this key bit */
 #define EMISSION_KEY_BIT ((guint64)1 << 63)
 
@@ -236,6 +242,68 @@ lf_assets_get_billboard_size(
 }
 
 /*
+ * decode_spectral:
+ * Daggerfall Unity's spectral look (TextureReader.SetSpectral() and
+ * GetColor32(..., spectralEyesPatched, 180); MIT, Copyright (C)
+ * 2009-2023 Daggerfall Workshop): ghosts, wraiths and Lysandus are drawn
+ * through a grey ramp (index i becomes 96 - i, so bones are brighter
+ * than the shroud) at alpha 180 (about 70 percent), their eyes (index
+ * 14) as index 247 fully opaque; index 0 stays transparent.
+ */
+static GrlImage *
+decode_spectral(
+	LfIndexedImage *indexed,
+	LfPalette      *palette
+){
+	g_autoptr(LfIndexedImage) remapped = NULL;
+	g_autoptr(GBytes) pixels = NULL;
+	g_autoptr(GBytes) rgba = NULL;
+	const guint8 *src;
+	guint8 *dst;
+	guint8 *out;
+	gsize n;
+	gsize i;
+
+	n = (gsize)lf_indexed_image_get_width(indexed) * lf_indexed_image_get_height(indexed);
+	src = (const guint8 *)g_bytes_get_data(lf_indexed_image_get_pixels(indexed), NULL);
+	dst = (guint8 *)g_malloc(n);
+	for (i = 0; i < n; i++) {
+		if (src[i] == SPECTRAL_EYES_RESERVED)
+			dst[i] = SPECTRAL_EYES_PATCHED;
+		else if (src[i] > 0)
+			dst[i] = (guint8)(SPECTRAL_GRAY_START - src[i]);
+		else
+			dst[i] = 0;
+	}
+	pixels = g_bytes_new_take(dst, n);
+	remapped = lf_indexed_image_new(lf_indexed_image_get_width(indexed),
+	                                lf_indexed_image_get_height(indexed), pixels);
+	rgba = lf_indexed_image_to_rgba(remapped, palette, LF_TRANSPARENT_INDEX);
+
+	/* the shroud is see-through, the eyes are not */
+	out = (guint8 *)g_bytes_unref_to_data(g_steal_pointer(&rgba), &n);
+	for (i = 0; i * 4 < n; i++) {
+		guint8 index;
+
+		index = ((const guint8 *)g_bytes_get_data(pixels, NULL))[i];
+		if (index != 0 && index != SPECTRAL_EYES_PATCHED)
+			out[i * 4 + 3] = SPECTRAL_ALPHA;
+	}
+	rgba = g_bytes_new_take(out, n);
+	return grl_image_new_from_pixels((gint)lf_indexed_image_get_width(remapped),
+	                                 (gint)lf_indexed_image_get_height(remapped),
+	                                 GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+	                                 (const guint8 *)g_bytes_get_data(rgba, NULL));
+}
+
+gboolean
+lf_assets_is_spectral_archive(guint archive)
+{
+	/* TextureFile.IsSpectralArchive: ghost, wraith, Lysandus */
+	return archive == 273 || archive == 278 || archive == 473;
+}
+
+/*
  * decode_original:
  * Decodes a frame from the game data through ART_PAL.COL.  Model
  * surfaces are opaque; billboards treat index 0 as transparent.
@@ -264,6 +332,9 @@ decode_original(
 	indexed = lf_texture_file_get_frame(file, record, frame, error);
 	if (indexed == NULL)
 		return NULL;
+
+	if (cutout && lf_assets_is_spectral_archive(archive))
+		return decode_spectral(indexed, palette);
 
 	rgba = lf_indexed_image_to_rgba(indexed, palette, cutout ? LF_TRANSPARENT_INDEX : -1);
 	return grl_image_new_from_pixels((gint)lf_indexed_image_get_width(indexed),

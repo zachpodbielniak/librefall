@@ -228,6 +228,20 @@ const gchar *
 lf_assets_get_texture_filter(LfAssets *self);
 
 /**
+ * lf_assets_is_spectral_archive:
+ * @archive: TEXTURE archive number
+ *
+ * Daggerfall Unity's TextureFile.IsSpectralArchive(): the ghost (273),
+ * the wraith (278) and Lysandus (473).  Their cut-out frames
+ * (lf_assets_load_texture_image() with @cutout) decode through the
+ * spectral grey ramp at about 70 percent opacity, eyes opaque.
+ *
+ * Returns: %TRUE for a spectral archive
+ */
+gboolean
+lf_assets_is_spectral_archive(guint archive);
+
+/**
  * lf_assets_is_exterior_window:
  * @archive: TEXTURE archive number
  * @record: record index

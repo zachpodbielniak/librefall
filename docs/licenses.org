@@ -69,7 +69,7 @@ MIT notices:
 | =src/world/lf-world-nature.c=                    | =Terrain/TerrainNature.cs=, =Internal/DaggerfallBillboardBatch.cs= (start frame draw) |
 | =src/world/lf-streaming-plan.c=                  | =Terrain/StreamingWorld.cs=, =Utility/FloatingOrigin.cs=           |
 | =src/world/lf-overworld.c=                       | =Terrain/StreamingWorld.cs= (UpdateWorld, UpdateTerrains, UpdateLocations, InitWorld start placement) |
-| =src/assets/lf-assets.c= (windows)              | =Utility/ClimateSwaps.cs= (=IsExteriorWindow=), =API/BaseImageFile.cs= (=GetWindowColors32=), =MaterialReader.cs= (window colours) |
+| =src/assets/lf-assets.c= (windows, spectral)    | =Utility/ClimateSwaps.cs= (=IsExteriorWindow=), =API/BaseImageFile.cs= (=GetWindowColors32=, =GetColor32= alpha), =MaterialReader.cs= (window colours), =API/TextureFile.cs= (=IsSpectralArchive=), =Utility/TextureReader.cs= (=SetSpectral=) |
 | =src/world/lf-sky.c=                             | =Internal/DaggerfallSky.cs= (=ApplyTimeAndSpace=, =Update= frame flip, =LoadVanillaDaySky=, =LoadVanillaNightSky= stars and seam, clear colour) |
 | =src/world/lf-world-time.c=                      | =Utility/DaggerfallDateTime.cs=, =Internal/WorldTime.cs=, =Game/SunlightManager.cs=, =Internal/DaggerfallSky.cs=, curve keys of =Prefabs/World/SunlightRig.prefab= / =SkyRig.prefab= |
 | =src/game/lf-new-game.c= (M2, U2.6)               | =Game/Utility/StartGameBehaviour.cs= (=StartNewCharacter=: start time, start cell, start-in-dungeon rule, =_TUTOR__= / =_BRISIEN=) |
