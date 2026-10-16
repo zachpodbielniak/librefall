@@ -1173,6 +1173,22 @@ test_doors(
 	/* steal with no skill: fails, then no second try at the same level */
 	lf_activation_set_mode(activation, LF_ACTIVATION_MODE_STEAL);
 	lf_entity_set_skill(player(f), LF_SKILL_LOCKPICKING, 0);
+	/* DFU clamps every lockpicking chance to 5 .. 95, so a try with no
+	 * skill still opens the door one time in twenty (this used to make
+	 * the test fail about once in twenty runs); a success records
+	 * nothing, so walk back out and try again until a try fails */
+	for (i = 0; i < 100; i++) {
+		g_assert_true(lf_activation_activate_object(activation, door, &result, &error));
+		g_assert_no_error(error);
+		if (result.outcome == LF_ACTIVATION_OUTCOME_DOOR_LOCKED)
+			break;
+		g_assert_cmpint(result.outcome, ==, LF_ACTIVATION_OUTCOME_ENTERED_BUILDING);
+		g_assert_true(lf_world_exit_interior(lf_session_get_world(f->session), &error));
+		g_assert_no_error(error);
+		door = tavern_door(f);
+	}
+	g_assert_cmpint(result.outcome, ==, LF_ACTIVATION_OUTCOME_DOOR_LOCKED);
+	/* the failed level is remembered: the next try is refused unrolled */
 	g_assert_true(lf_activation_activate_object(activation, door, &result, &error));
 	g_assert_cmpint(result.outcome, ==, LF_ACTIVATION_OUTCOME_DOOR_LOCKED);
 

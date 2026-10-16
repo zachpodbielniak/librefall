@@ -102,6 +102,8 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =entity/lf-progression.h= | [[file:../entity/progression.org][entity/progression.org]] |
 | =entity/lf-race-template.h= | [[file:../entity/races.org][entity/races.org]] |
 | =entity/lf-rest.h= | [[file:../entity/progression.org][entity/progression.org]] |
+| =entity/lf-player-body.h= | [[file:../entity/player-body.org][entity/player-body.org]] |
+| =entity/lf-player-history.h= | [[file:../ui/parity-windows.org][ui/parity-windows.org]] |
 
 * =src/features/=
 
@@ -194,6 +196,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =items/lf-loot-generator.h= | [[file:../items/loot.org][items/loot.org]] |
 | =items/lf-loot-system.h= | [[file:../items/loot.org][items/loot.org]] |
 | =items/lf-potion.h= | [[file:../items/magic.org][items/magic.org]] |
+| =items/lf-book-catalog.h= | [[file:../items/books.org][items/books.org]] |
 
 * =src/magic/=
 
@@ -271,6 +274,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =quest/lf-quest-session-world.h= | [[file:../quests/world.org][quests/world.org]] |
 | =quest/lf-quest-types.h= | [[file:../quests/ir.org][quests/ir.org]] |
 | =quest/lf-quest-world.h= | [[file:../quests/vm.org][quests/vm.org]] |
+| =quest/lf-escort-faces.h= | [[file:../quests/escort-faces.org][quests/escort-faces.org]] |
 
 * =src/quest/special/=
 
@@ -332,6 +336,12 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =talk/lf-rumor-mill.h= | [[file:../talk/rumors.org][talk/rumors.org]] |
 | =talk/lf-talk-manager.h= | [[file:../talk/talk.org][talk/talk.org]] |
 
+* =src/transport/=
+
+| Header | Documented in |
+|--------+---------------|
+| =transport/lf-transport.h= | [[file:../travel/transport.org][travel/transport.org]] |
+
 * =src/travel/=
 
 | Header | Documented in |
@@ -390,6 +400,12 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 |--------+---------------|
 | =ui/windows/bank/lf-ui-bank-window.h= | [[file:../economy/windows.org][economy/windows.org]] |
 
+* =src/ui/windows/books/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/books/lf-ui-book-reader-window.h= | [[file:../ui/parity-windows.org][ui/parity-windows.org]] |
+
 * =src/ui/windows/chargen/=
 
 | Header | Documented in |
@@ -422,6 +438,24 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 |--------+---------------|
 | =ui/windows/guild/lf-ui-guild-window.h= | [[file:../society/windows.org][society/windows.org]] |
 
+* =src/ui/windows/history/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/history/lf-ui-player-history-window.h= | [[file:../ui/parity-windows.org][ui/parity-windows.org]] |
+
+* =src/ui/windows/hud/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/hud/lf-ui-hud-extras.h= | [[file:../ui/hud-extras.org][ui/hud-extras.org]] |
+
+* =src/ui/windows/input/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/input/lf-ui-input-box.h= | [[file:../ui/parity-windows.org][ui/parity-windows.org]] |
+
 * =src/ui/windows/magic/=
 
 | Header | Documented in |
@@ -439,6 +473,12 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =ui/windows/merchant/lf-ui-merchant-window.h= | [[file:../economy/windows.org][economy/windows.org]] |
+
+* =src/ui/windows/parity/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/parity/lf-ui-parity.h= | [[file:../ui/parity-windows.org][ui/parity-windows.org]] |
 
 * =src/ui/windows/quest/=
 
@@ -459,6 +499,18 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =ui/windows/tavern/lf-ui-tavern-window.h= | [[file:../economy/windows.org][economy/windows.org]] |
+
+* =src/ui/windows/teleport/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/teleport/lf-ui-teleport-window.h= | [[file:../ui/parity-windows.org][ui/parity-windows.org]] |
+
+* =src/ui/windows/transport/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/transport/lf-ui-transport-window.h= | [[file:../ui/parity-windows.org][ui/parity-windows.org]] |
 
 * =src/ui/windows/travel/=
 
@@ -504,3 +556,4 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =world/lf-world.h= | [[file:../world/spaces.org][world/spaces.org]] |
 | =world/lf-world-nature.h= | [[file:../world/terrain.org][world/terrain.org]] |
 | =world/lf-world-time.h= | [[file:../world/terrain.org][world/terrain.org]] |
+| =world/lf-location-alerts.h= | [[file:../world/location-alerts.org][world/location-alerts.org]] |

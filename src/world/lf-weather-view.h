@@ -53,12 +53,10 @@ G_DECLARE_FINAL_TYPE(LfWeatherView, lf_weather_view, LF, WEATHER_VIEW, GObject)
  * switches its particles off indoors; changes fade over
  * %LF_WEATHER_VIEW_TRANSITION), lf_weather_view_update() steps the
  * manager (intensities, lightning) and the screen particles, and
- * lf_weather_view_draw() draws them after the world and before the UI.
- * Everything but the drawing runs without a GPU.  The libregnum
- * effects keep the state (intensity, colours, counts, wind, flashes);
- * the streaks, flakes, veil and flash are drawn here with graylib
- * until libregnum's effects render themselves (their render functions
- * are stubs as of this lane).
+ * libregnum's effects draw themselves: rain and snow in the 3D pass
+ * (lf_weather_view_draw_world()), the lightning flash and the fog veil
+ * after the world and before the UI (lf_weather_view_draw()).
+ * Everything but the drawing runs without a GPU.
  */
 
 /**

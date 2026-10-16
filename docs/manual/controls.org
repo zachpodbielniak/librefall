@@ -55,6 +55,7 @@ Climbing has no key of its own: walk into a wall and keep pushing; a Climbing sk
 | =automap= | M |
 | =travel-map= | V |
 | =rest= | R |
+| =transport= | T |
 | =pause= | Escape |
 
 ** Camera, saving and the rest
@@ -135,5 +136,7 @@ A handler of the =input-action= hook can also take a key over for a mod or for =
 | =controls.weapon-swing-mode= | =vanilla= | =vanilla=, =click= or =hold= |
 | =controls.weapon-sensitivity= | 1 | how far a vanilla drag must go to swing |
 | =controls.camera-recoil= | =high= | camera shake when hit: =off= .. =very-high= |
+| =controls.enable-controller= | true | read the first gamepad; its buttons and stick directions bind like keys (=PadA=, =PadLeftUp=, ...) |
+| =controls.joystick-deadzone= | 0.25 | how far a stick must lean before its direction counts as held |
 
 All options: [[file:options.org][options.org]].  For developers: [[file:../game/input.org][game/input.org]].
