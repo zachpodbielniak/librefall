@@ -670,9 +670,11 @@ test_features_activation(
 ){
 	g_autoptr(GPtrArray) active = NULL;
 	LfFeature *body;
+	LfPlayerBody *sprite;
 	LfCameraRig *rig;
 	guint n_flats;
 	gfloat position[3];
+	gfloat yaw;
 	const gfloat start[3] = { 3.0f, 0.0f, -2.0f };
 
 	(void)data;
@@ -688,31 +690,34 @@ test_features_activation(
 	g_assert_cmpuint(lf_hook_bus_get_handler_count(f->hooks, LF_HOOK_DRAW_HUD), ==, 0);
 	g_assert_cmpuint(lf_hook_bus_get_handler_count(f->hooks, LF_HOOK_PRE_UPDATE), ==, 0);
 
-	/* the body uses the configured archive and shows only in third person */
+	/* M7 parity: the body is an LfPlayerBody of the configured archive,
+	 * drawn in the 3D pass in third person; it adds no scene flat */
 	body = find_active(active, "third-person-body");
 	g_assert_nonnull(body);
 	g_assert_true(lf_feature_is_active(body));
 	n_flats = lf_scene_get_flat_count(f->scene);
-	g_assert_cmpuint(n_flats, ==, 1);
+	g_assert_cmpuint(n_flats, ==, 0);
 	g_assert_cmpuint(lf_hook_bus_get_handler_count(f->hooks, LF_HOOK_POST_UPDATE), ==, 1);
+	g_assert_cmpuint(lf_hook_bus_get_handler_count(f->hooks, LF_HOOK_POST_DRAW), ==, 1);
+	sprite = (LfPlayerBody *)g_object_get_data(G_OBJECT(body), "player-body");
+	g_assert_true(LF_IS_PLAYER_BODY(sprite));
+	g_assert_cmpint(lf_player_body_get_archive(sprite), ==, 504);
 
 	rig = lf_game_get_rig(f->game);
 	lf_camera_rig_set_player_position(rig, start);
-	lf_camera_rig_set_mode(rig, LF_CAMERA_MODE_FIRST_PERSON);
-	lf_hook_bus_emit_simple(f->hooks, LF_HOOK_POST_UPDATE);
-	g_assert_false(lf_scene_get_flat_visible(f->scene, 0));
-
+	lf_camera_rig_set_look(rig, 90.0f, 0.0f);
 	lf_camera_rig_set_mode(rig, LF_CAMERA_MODE_THIRD_PERSON);
 	lf_hook_bus_emit_simple(f->hooks, LF_HOOK_POST_UPDATE);
-	g_assert_true(lf_scene_get_flat_visible(f->scene, 0));
-	g_assert_true(lf_scene_get_flat(f->scene, 0, NULL, NULL, position));
+	lf_player_body_get_position(sprite, position, &yaw);
 	assert_vec3(position, start[0], start[1], start[2]);
+	g_assert_cmpfloat_with_epsilon(yaw, 90.0f, 0.001f);
+	g_assert_false(lf_player_body_is_walking(sprite));
 
-	/* deactivation removes every owned hook and hides the body */
+	/* deactivation removes every owned hook */
 	lf_feature_deactivate_all(f->game, active);
 	g_assert_false(lf_feature_is_active(body));
 	g_assert_cmpuint(lf_hook_bus_get_handler_count(f->hooks, LF_HOOK_POST_UPDATE), ==, 0);
-	g_assert_false(lf_scene_get_flat_visible(f->scene, 0));
+	g_assert_cmpuint(lf_hook_bus_get_handler_count(f->hooks, LF_HOOK_POST_DRAW), ==, 0);
 }
 
 static void
@@ -755,7 +760,8 @@ test_features_fresh_registry(
 
 	active = lf_feature_activate_all(f->game, f->config);
 	g_assert_nonnull(find_active(active, "third-person-body"));
-	g_assert_cmpuint(lf_scene_get_flat_count(f->scene), ==, 1);
+	/* M7 parity: the body is drawn by the feature, not a scene flat */
+	g_assert_cmpuint(lf_scene_get_flat_count(f->scene), ==, 0);
 	lf_feature_deactivate_all(f->game, active);
 }
 

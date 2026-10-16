@@ -23,18 +23,35 @@ G_BEGIN_DECLS
  * LfInputDevice:
  * @LF_INPUT_DEVICE_KEY: a keyboard key
  * @LF_INPUT_DEVICE_MOUSE: a mouse button
+ * @LF_INPUT_DEVICE_GAMEPAD: a button or a stick direction of the first
+ *   gamepad (M7 parity, U7.3); the code is a graylib #GrlGamepadButton,
+ *   or %LF_INPUT_GAMEPAD_AXIS_BASE + axis * 2 + (1 for the positive
+ *   direction) for a stick or trigger leaning past the dead zone
  *
  * Kind of a physical input.
  */
 typedef enum {
 	LF_INPUT_DEVICE_KEY,
-	LF_INPUT_DEVICE_MOUSE
+	LF_INPUT_DEVICE_MOUSE,
+	LF_INPUT_DEVICE_GAMEPAD
 } LfInputDevice;
+
+/**
+ * LF_INPUT_GAMEPAD_AXIS_BASE:
+ *
+ * The first gamepad code of a stick direction (see
+ * %LF_INPUT_DEVICE_GAMEPAD).
+ */
+#define LF_INPUT_GAMEPAD_AXIS_BASE (100)
 
 /**
  * lf_input_parse_key:
  * @name: a key name as written in config.yaml, e.g. "W", "LeftShift",
- *   "F5", "KP8", "Space", "MouseLeft" (case-insensitive)
+ *   "F5", "KP8", "Space", "MouseLeft", or a gamepad input (M7 parity):
+ *   "PadA", "PadB", "PadX", "PadY", "PadLB", "PadRB", "PadLT", "PadRT",
+ *   "PadBack", "PadGuide", "PadStart", "PadLeftStick", "PadRightStick",
+ *   "PadUp", "PadDown", "PadLeft", "PadRight" (the d-pad) and the stick
+ *   directions "PadLeftStickUp" .. "PadRightStickRight" (case-insensitive)
  * @device: (out): which device the name refers to
  * @code: (out): the raylib/graylib key or mouse button code
  *
@@ -69,7 +86,9 @@ G_DECLARE_FINAL_TYPE(LfInput, lf_input, LF, INPUT, GObject)
  * LfInput:
  *
  * Maps the `input:` section of the configuration (action -> key names)
- * to physical keys and mouse buttons.
+ * to physical keys, mouse buttons and (M7 parity) the first gamepad's
+ * buttons and stick directions, read while `controls.enable-controller`
+ * is on with `controls.joystick-deadzone` as the stick's dead zone.
  *
  * Call lf_input_poll() once per frame: it samples the devices through
  * a pluggable reader (the real keyboard by default; tests install a

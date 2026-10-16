@@ -17,5 +17,6 @@
 - [[file:world.org][world.org]]: =LfQuestWorld=, the services the machine asks the game for, and how =LfQuestSessionWorld= binds places, persons, items and foes in towns and dungeons
 - [[file:offers.org][offers.org]]: =LfQuestLists=, guild and questor offers, quest persons and places in towns (M6, U6.7)
 - [[file:windows.org][windows.org]]: the quest journal, offers and the message box (M6, U6.7)
+- [[file:escort-faces.org][escort-faces.org]]: =LfEscortFaces=, the escorted people's portraits on the HUD (M7 parity)
 
 Related: [[file:../formats/qbn.org][formats/qbn.org]] and [[file:../formats/qrc.org][formats/qrc.org]] (the classic readers), [[file:../design/lane-requests/quest.org][design/lane-requests/quest.org]] (the lane's wiring, applied by the M6 contract: [[file:../design/m6-contract.org][design/m6-contract.org]]).

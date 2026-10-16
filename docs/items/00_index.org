@@ -14,7 +14,7 @@ Everything under =src/items/= is headless (GPU-free except =lf_loot_system_draw(
 - [[file:equipment.org][equipment.org]]: =LfEquipTable=, slots, hands, armor values, state
 - [[file:loot.org][loot.org]]: =LfLootGenerator= (chance matrices, treasure, enemy loot and equipment) and =LfLootSystem= (piles, corpses, drops, taking, spaces, state, drawing)
 - [[file:containers.org][containers.org]]: =LfContainer=, kinds, load ids, state
-- [[file:books.org][books.org]] (M7, U7.4): =LfBookCatalog=: the books of ARENA2/BOOKS, the titles and prices random books take in shops and house containers
+- [[file:books.org][books.org]] (M7, U7.3 and U7.4): =LfBookCatalog= and =lf_book_catalog_*()=: the books of ARENA2/BOOKS, the titles and prices random books take in shops and house containers, a book item's book
 - [[file:magic.org][magic.org]] (M5, U5.5): enchantments in play (=lf-enchant.h=: payloads, held effects, strikes, magic rounds, rerolls, wear, the item maker), MAGIC.DEF magic items and artifacts (=lf-magic-items.h=), potions (=lf-potion.h=: recipes, drinking, brewing), magic loot, the inventory's use mode
 
 Hooks: =item-picked-up= and =inventory-changed= ([[file:../hooks/reference.org][hooks/reference.org]]).  Script API: =lf.items.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  Ported code: [[file:../licenses.org][licenses.org]].

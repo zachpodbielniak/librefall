@@ -1031,9 +1031,10 @@ test_pause_options(
 	g_assert_true(lf_ui_windows_handle_action(t->ui, "pause"));
 	g_assert_false(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_OPTIONS));
 	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_PAUSE));
-	/* the controls button points at the keys page */
+	/* the controls button opens the keys page (M7 parity) */
 	click(t, "PauseMenuControls");
-	g_assert_nonnull(strstr(text_of(t, "PauseMenuNote"), "Keys"));
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_OPTIONS));
+	g_assert_cmpstr(text_of(t, "OptionsWindowNote"), ==, "Click an action, then press its new key.");
 }
 
 /* ------------------------------------------------------------------ */

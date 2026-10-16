@@ -767,6 +767,17 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_DAEDRA_WINDOW_NAME;
 	case LF_UI_WINDOW_KIND_CREDITS:
 		return LF_UI_CREDITS_WINDOW_NAME;
+	/* M7 parity (U7.3) */
+	case LF_UI_WINDOW_KIND_BOOK_READER:
+		return LF_UI_BOOK_READER_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_TRANSPORT:
+		return LF_UI_TRANSPORT_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_PLAYER_HISTORY:
+		return LF_UI_PLAYER_HISTORY_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_INPUT_BOX:
+		return LF_UI_INPUT_BOX_NAME;
+	case LF_UI_WINDOW_KIND_TELEPORT:
+		return LF_UI_TELEPORT_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1486,7 +1497,9 @@ lf_ui_windows_install(
 	    lf_ui_quest_offer_window_create(ui, session, &local) == NULL ||
 	    lf_ui_message_box_create(ui, session, &local) == NULL ||
 	    /* M7 */
-	    lf_ui_credits_window_create(ui, session, &local) == NULL) {
+	    lf_ui_credits_window_create(ui, session, &local) == NULL ||
+	    /* M7 parity (U7.3): its windows, HUD extras and overrides, last */
+	    !lf_ui_parity_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1742,6 +1755,10 @@ lf_ui_windows_handle_action(
 			lf_ui_death_screen_advance(w);
 		return TRUE;
 	}
+
+	/* M7 parity (U7.3): transport, notebook, status */
+	if (lf_ui_parity_handle_action(ui, action))
+		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {
 		LfUiWindowKind top;

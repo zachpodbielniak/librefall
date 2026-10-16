@@ -284,6 +284,19 @@
 /* U7.2 (m7-certify) */
 
 /* U7.3 (m7-parity) */
+#include "transport/lf-transport.h"
+#include "entity/lf-player-history.h"
+#include "entity/lf-player-body.h"
+#include "items/lf-book-catalog.h"
+#include "world/lf-location-alerts.h"
+#include "quest/lf-escort-faces.h"
+#include "ui/windows/books/lf-ui-book-reader-window.h"
+#include "ui/windows/transport/lf-ui-transport-window.h"
+#include "ui/windows/history/lf-ui-player-history-window.h"
+#include "ui/windows/input/lf-ui-input-box.h"
+#include "ui/windows/teleport/lf-ui-teleport-window.h"
+#include "ui/windows/hud/lf-ui-hud-extras.h"
+#include "ui/windows/parity/lf-ui-parity.h"
 
 /* U7.4 (m7-polish) */
 #include "items/lf-book-catalog.h"

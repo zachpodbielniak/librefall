@@ -62,6 +62,10 @@ controls:
   instant-repairs: false
   # Shops and guilds also repair magic items, which classic Daggerfall refuses (Daggerfall Unity AllowMagicRepairs; M6)
   allow-magic-repairs: false
+  # Read the first gamepad: its buttons and stick directions are keys such as "PadA" or "PadLeftUp" in input bindings (Daggerfall Unity EnableController; M7 parity)
+  enable-controller: true
+  # How far (0 .. 0.9 of the travel) a gamepad stick must lean before its direction counts as a held key (Daggerfall Unity JoystickDeadzone; M7 parity) [0 .. 0.9]
+  joystick-deadzone: 0.25
 
 world:
   # Location to start at (e.g. "Daggerfall", "Privateer's Hold")
@@ -146,6 +150,14 @@ ui:
   shop-quality-hud-delay: 4
   # Ask before resting in town streets, where it is vagrancy (Daggerfall Unity IllegalRestWarning)
   illegal-rest-warning: true
+  # Show classic Daggerfall's large HUD bar (MAIN00I0.IMG: portrait, vitals, interaction mode, buttons) instead of the small compass and vitals (Daggerfall Unity LargeHUD; M7 parity)
+  large-hud: false
+  # The activation mode icon beside the vitals: "classic" (MAIN01I0.IMG's art) or "none" (Daggerfall Unity InteractionModeIcon; M7 parity)
+  interaction-mode-icon: "classic"
+  # Show a tooltip over the large HUD's buttons and the M7 windows' buttons while the pointer rests on them (Daggerfall Unity EnableToolTips; M7 parity)
+  tooltips: true
+  # Ask a player with a cart at a dungeon's exit door whether to open the wagon before leaving (Daggerfall Unity DungeonExitWagonPrompt; M7 parity)
+  dungeon-exit-wagon-prompt: true
 
 enhancements:
   # Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting)
@@ -172,6 +184,8 @@ enhancements:
   enemy-pathfinding: true
   # Humanoid enemies shout when they attack and when they are hit (Daggerfall Unity CombatVoices)
   combat-voices: true
+  # Flicker the view red after damage below 40 % health and throb below 20 % (Daggerfall Unity NearDeathWarning; M7 parity)
+  near-death-warning: true
 
 magic:
   # SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the DAGGER directory above it; not found: a message and no standard spells)
@@ -260,6 +274,7 @@ input:
   strafe-right: ["D"]
   toggle-camera: ["F5"]
   toggle-free-camera: ["F6"]
+  transport: ["T"]
   travel-map: ["V"]
   turn-left: ["Left"]
   turn-right: ["Right"]

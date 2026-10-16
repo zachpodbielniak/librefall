@@ -334,6 +334,33 @@ gint
 lf_player_motor_get_speed_attribute(LfPlayerMotor *self);
 
 /**
+ * lf_player_motor_set_ride_base:
+ * @self: an #LfPlayerMotor
+ * @base: the riding speed base in classic speed units (Daggerfall
+ *   Unity's PlayerSpeedChanger dfRideBase 375 on a horse, dfCartBase 250
+ *   with a cart), 0 or less on foot
+ *
+ * Riding (M7 parity, U7.3; DFU PlayerMotor.IsRiding): the walking speed
+ * becomes (Speed + @base) / 39.5 units per second and running multiplies
+ * it by 1.35 + Running / 200 as on foot; a rider neither crouches nor
+ * sneaks.  Swimming keeps the swim speed.  #LfTransport sets it.
+ */
+void
+lf_player_motor_set_ride_base(
+	LfPlayerMotor *self,
+	gfloat         base
+);
+
+/**
+ * lf_player_motor_get_ride_base:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: the riding speed base, 0 on foot
+ */
+gfloat
+lf_player_motor_get_ride_base(LfPlayerMotor *self);
+
+/**
  * lf_player_motor_set_noclip:
  * @self: an #LfPlayerMotor
  * @noclip: fly through geometry (initially `debug.noclip`)

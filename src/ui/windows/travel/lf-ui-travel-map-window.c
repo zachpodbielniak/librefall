@@ -137,7 +137,30 @@ typedef struct {
 	guint               dot_frames;       /* dot frames created */
 	guint               dots_shown;
 	gboolean            open;
+
+	/* M7 parity (U7.3): a pick mode (the Mages Guild's teleport) takes
+	 * the selected location instead of the travel popup */
+	LfUiManager           *ui;            /* borrowed: the state is the manager's */
+	LfUiTravelMapPickFunc  pick_func;
+	gpointer               pick_data;
+	GDestroyNotify         pick_destroy;
 } TravelState;
+
+/* drops the pick mode (its data freed) */
+static void
+clear_pick(TravelState *state)
+{
+	GDestroyNotify destroy;
+	gpointer data;
+
+	destroy = state->pick_destroy;
+	data = state->pick_data;
+	state->pick_func = NULL;
+	state->pick_data = NULL;
+	state->pick_destroy = NULL;
+	if (destroy != NULL)
+		destroy(data);
+}
 
 static void
 travel_state_free(gpointer data)
@@ -145,6 +168,7 @@ travel_state_free(gpointer data)
 	TravelState *state;
 
 	state = (TravelState *)data;
+	clear_pick(state);
 	g_clear_object(&state->map);
 	g_free(state->selection_name);
 	g_string_free(state->typed, TRUE);
@@ -706,6 +730,11 @@ static void
 open_popup(TravelState *state)
 {
 	if (!state->selected)
+		return;
+	/* M7 parity: the pick mode answers instead of the travel popup */
+	if (state->pick_func != NULL && state->ui != NULL &&
+	    state->pick_func(state->ui, state->selection_name, state->selection.map_x,
+	                     state->selection.map_y, state->pick_data))
 		return;
 	state->popup = TRUE;
 	state->counting = FALSE;
@@ -1576,6 +1605,8 @@ lf_ui_travel_map_window_close(LfUiManager *ui)
 	state->open = FALSE;
 	state->counting = FALSE;
 	state->popup = FALSE;
+	/* M7 parity: a pick mode lasts one opening */
+	clear_pick(state);
 	lf_ui_frame_hide(root);
 	if (lf_ui_manager_get_focus(ui) != NULL)
 		lf_ui_manager_set_focus(ui, NULL);
@@ -1711,4 +1742,42 @@ lf_ui_travel_map_window_open_popup(LfUiManager *ui)
 	open_popup(state);
 	refresh(w);
 	return TRUE;
+}
+
+/* --- M7 parity (U7.3): the pick mode --- */
+
+gboolean
+lf_ui_travel_map_window_set_pick_func(
+	LfUiManager           *ui,
+	LfUiTravelMapPickFunc  func,
+	gpointer               user_data,
+	GDestroyNotify         destroy
+){
+	TravelState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	state = travel_state(ui);
+	if (state == NULL) {
+		if (destroy != NULL)
+			destroy(user_data);
+		return FALSE;
+	}
+	clear_pick(state);
+	state->ui = ui;
+	state->pick_func = func;
+	state->pick_data = user_data;
+	state->pick_destroy = destroy;
+	return TRUE;
+}
+
+gboolean
+lf_ui_travel_map_window_get_pick_mode(LfUiManager *ui)
+{
+	TravelState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	state = travel_state(ui);
+	return state != NULL && state->pick_func != NULL;
 }

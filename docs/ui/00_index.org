@@ -16,6 +16,8 @@ The user interface is a tree of frames modelled on World of Warcraft's: built-in
 - [[file:windows.org][windows.org]]: the built-in M3 windows (inventory and paper doll, loot, pause menu, save/load, death screen), their routing and frame names
 - [[file:magic-windows.org][magic-windows.org]]: the magic windows (M5): spellbook and its buy mode, spellmaker and effect settings editor, potion maker, item maker, use magic item, the HUD's active effect icons, and their shared widgets
 - [[file:chargen.org][chargen.org]]: character creation (M4): =LfChargen=, =LfCharacterDocument=, the classic creation windows, custom classes, biographies, =lf.chargen=
+- [[file:parity-windows.org][parity-windows.org]]: the M7 parity windows (book reader, transport, player history, input box, teleport popup), their keys and the overrides that reach them
+- [[file:hud-extras.org][hud-extras.org]]: the large HUD, the interaction mode icon, the near-death warning, the riding view, escorted faces and tooltips (M7 parity)
 
 * Files
 

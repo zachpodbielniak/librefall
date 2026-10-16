@@ -210,6 +210,58 @@ lf_ui_travel_map_window_get_selection(
 gboolean
 lf_ui_travel_map_window_open_popup(LfUiManager *ui);
 
+/**
+ * LfUiTravelMapPickFunc:
+ * @ui: the UI manager
+ * @name: the selected location's name
+ * @map_x: its map pixel column
+ * @map_y: its map pixel row
+ * @user_data: (closure): the data given to
+ *   lf_ui_travel_map_window_set_pick_func()
+ *
+ * A location picked on the travel map in pick mode (M7 parity, U7.3:
+ * the Mages Guild's teleport, DaggerfallTravelMapWindow's teleport
+ * mode).
+ *
+ * Returns: %TRUE when the pick was taken (no travel popup opens)
+ */
+typedef gboolean (*LfUiTravelMapPickFunc) (LfUiManager *ui,
+                                           const gchar *name,
+                                           gint         map_x,
+                                           gint         map_y,
+                                           gpointer     user_data);
+
+/**
+ * lf_ui_travel_map_window_set_pick_func:
+ * @ui: the UI manager
+ * @func: (scope notified) (closure user_data) (destroy destroy)
+ *   (nullable): the receiver, %NULL to end the pick mode
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data
+ *
+ * Puts the travel map in pick mode until it closes: a selected
+ * location (a click on its dot, the location list) goes to @func instead
+ * of opening the travel popup.  Call it before opening the map.
+ *
+ * Returns: %FALSE when the window is not installed (@destroy runs)
+ */
+gboolean
+lf_ui_travel_map_window_set_pick_func(
+	LfUiManager           *ui,
+	LfUiTravelMapPickFunc  func,
+	gpointer               user_data,
+	GDestroyNotify         destroy
+);
+
+/**
+ * lf_ui_travel_map_window_get_pick_mode:
+ * @ui: the UI manager
+ *
+ * Returns: %TRUE while a pick function waits
+ */
+gboolean
+lf_ui_travel_map_window_get_pick_mode(LfUiManager *ui);
+
 G_END_DECLS
 
 #endif /* LF_UI_TRAVEL_MAP_WINDOW_H */

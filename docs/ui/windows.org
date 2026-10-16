@@ -231,6 +231,10 @@ Installed with the others as empty roots by the M6 contract; each unit fills its
 
 Clicking a person (=lf_npc_manager_click()=) emits =npc-clicked=; when no handler consumes it, =LfNpcManager::npc-activated= carries the person's =LfNpcService= and the windows close what is open and open the service's window.
 
+* M7 parity windows
+
+The parity unit (U7.3) added five kinds after =credits=: =book-reader= (=BookReaderWindow=), =transport= (=TransportWindow=), =player-history= (=PlayerHistoryWindow=), =input-box= (=InputBox=) and =teleport= (=TeleportWindow=), built last by =lf_ui_windows_install()= through =lf_ui_parity_install()=, with the HUD extras.  =lf_ui_windows_handle_action()= hands =transport=, =notebook= and =status= to =lf_ui_parity_handle_action()= first.  Layouts, keys and the parts of other windows they take over (the character sheet's history button, the pause menu's Controls, the journal's "Add note", the wagon button, books in the use mode, the guild's teleportation, the dungeon exit's wagon prompt): [[file:parity-windows.org][parity-windows.org]]; the HUD parts: [[file:hud-extras.org][hud-extras.org]].
+
 * UI events
 
 =WINDOW_OPENED=, =WINDOW_CLOSED=, =LOOT_OPENED=, =INVENTORY_CHANGED=, =PLAYER_DEAD=; fields in [[file:events.org][events.org]].
@@ -239,7 +243,7 @@ Clicking a person (=lf_npc_manager_click()=) emits =npc-clicked=; when no handle
 
 - The paper doll's geographic backgrounds (a DFU option) are not ported; armour values on the doll are not drawn.
 - Magic items, usable items and spellbooks: M5 ([[file:magic-windows.org][magic-windows.org]]); item animations (=TEXTURE.434=) are not drawn yet.
-- Wagon, house containers: later; shops, theft and the town windows: M6 (above).
+- House containers: later; the wagon (M7 parity) is a loot view of =LfTransport='s wagon ([[file:../travel/transport.org][travel/transport.org]]); shops, theft and the town windows: M6 (above).
 - The options window is M4's ([[*Options (=OptionsWindow=, M4)][Options]]); addon templates for the windows and a modern-skin options window: M10.
 - =LfGame= forwards only Escape to the focused frame (=route_ui_input()=); typing a save name in the game window needs the other keys forwarded too (integration).
 

@@ -1,0 +1,98 @@
+#+title: The M7 parity windows
+#+description: Book reader, transport, player history, input box and teleport popup, their routing and the overrides that reach them
+#+authors: Zach Podbielniak
+#+categories: librefall ui windows m7 parity
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The Daggerfall Unity parity audit ([[file:../design/dfu-parity.org][design/dfu-parity.org]]) found five gameplay windows librefall lacked.  The M7 parity unit (U7.3) built them on the built-in windows' frame model ([[file:windows.org][windows.org]]): each is an ordinary =LfUiWindowKind= (the stack, =WINDOW_OPENED= / =WINDOW_CLOSED=, Escape closing the topmost, the game paused behind them), each root is a named frame tree an addon may hide, replace or extend, and each keeps its view state on the =LfUiManager= as object data instead of a slot of the shared windows state.
+
+| Kind (nick) | Root | Daggerfall Unity window | Opened by |
+|-------------+------+-------------------------+-----------|
+| =book-reader= | =BookReaderWindow= | =DaggerfallBookReaderWindow= | using a book in the inventory, =lf_ui_book_reader_window_open_item()= / =_open_id()= / =_open_book()= |
+| =transport= | =TransportWindow= | =DaggerfallTransportWindow= | the =transport= action (T), the large HUD's transport button, =lf_ui_transport_window_open()= |
+| =player-history= | =PlayerHistoryWindow= | =DaggerfallPlayerHistoryWindow= | the character sheet's history button, =lf_ui_player_history_window_open()= |
+| =input-box= | =InputBox= | =DaggerfallInputMessageBox= | =lf_ui_input_box_open()= (the notebook's notes, scripts, addons) |
+| =teleport= | =TeleportWindow= | =DaggerfallTeleportPopUp= | the Mages Guild's teleport service: the travel map in pick mode, then a picked location |
+
+=lf_ui_parity_install()= ([[file:../../src/ui/windows/parity/lf-ui-parity.h][lf-ui-parity.h]]) builds them hidden, with the HUD extras ([[file:hud-extras.org][hud-extras.org]]); =lf_ui_windows_install()= calls it last, so a game, a test or a front end that installs the windows has them.
+
+* Routing
+
+=lf_ui_windows_handle_action()= asks =lf_ui_parity_handle_action()= first:
+
+| Action | Default key | Effect |
+|--------+-------------+--------|
+| =transport= | T | toggles the transport window while no other window is open; inside a building or dungeon the HUD says "You cannot change your transportation indoors." (the key is taken); in the air nothing happens (DFU: only on the ground) |
+| =notebook= | none | the quest journal on its notebook page (DFU =NoteBook=; bind it in =input:=) |
+| =status= | none | the status line: where the player is and the date (DFU =dfuiStatusInfo=, the large HUD's compass) |
+
+The windows' own keys: the book reader turns pages with Left / Right (and PageUp / PageDown); the input box takes typed characters, Backspace, Enter and Escape on its field; everything else closes with Escape through the stack.
+
+* Overrides of other windows' parts
+
+The parity install connects the new windows to the existing ones by name, as an addon would ([[file:addons.org][addons.org]]):
+
+- ="CharacterSheetHistory"=: its click opens the player history window over the character sheet (it used to show an info box with the creation record);
+- ="PauseMenuControls"=: opens the options window on its Keys page (DFU's controls window; it used to print a note);
+- ="QuestJournalWindowAddNote"= (%LF_UI_PARITY_ADD_NOTE_NAME): a new "Add note" button on the journal's panel at (112, 187); it asks for a note in the input box and adds it to the notebook (=lf_quest_session_world_add_note()=), then shows the notebook page;
+- the inventory's and loot window's ="WagonButton"=: the wagon (=lf_ui_transport_window_open_wagon()=, a loot view of the transport's wagon; the button again goes back to the inventory); refusals show in the window's info box;
+- the inventory's use mode reads a book item in the book reader;
+- the guild window's teleportation service opens the travel map in pick mode (=lf_ui_teleport_window_begin()=); the typed town name stays as the fallback when the map cannot open;
+- =LF_HOOK_ACTIVATE= (priority -10, owner =parity-ui=): a dungeon exit door, a cart in the inventory and =ui.dungeon-exit-wagon-prompt= consume the activation and ask TEXT.RSC record 38 in a message box: Yes allows the wagon in this dungeon and opens it, No leaves the dungeon (DFU =PlayerActivate=).  Steal mode leaves as usual.
+
+* Book reader (=BookReaderWindow=)
+
+Ported from =DaggerfallBookReaderWindow= ([[file:../../src/ui/windows/books/lf-ui-book-reader-window.c][lf-ui-book-reader-window.c]]).
+
+| Frame | Rectangle | Notes |
+|-------+-----------+-------|
+| =BookReaderWindowArt= | the panel | =classic:BOOK00I0.IMG= |
+| =BookReaderWindowLine0= .. =Line23= | from (10, 21), 300 wide, one line high | one FontString per shown line with the line's font and justification |
+| =BookReaderWindowPrevious= | (181, 188, 14, 8) | previous page |
+| =BookReaderWindowNext= | (208, 188, 14, 8) | next page |
+| =BookReaderWindowExit= | (277, 187, 32, 10) | close |
+| =BookReaderWindowPageNumber= | (150, 188, 26, 8) | "n / m", librefall's addition |
+
+Layout: every page of the BOK file ([[file:../formats/00_index.org][formats]], =LfBookFile=) is read token by token: text joins the current line, a new line ends it, the font prefix =0xf9 n= chooses =FONT000(n-1).FNT=, =0xfd= centres and =0xfc= left-aligns the lines that follow, an empty line resets the alignment (DFU's =CreateBookLabels=), a tab (=0xfb=) is a space.  Each line is word wrapped to the 300-unit page; shown pages hold as many lines as fit 159 units in the skin's line height (19 with FONT0003), and every BOK page starts a new shown page (classic's paging, where DFU scrolls one long text).  Opening plays =open-book=, a page change =page-turn=.
+
+The book of an item: =lf_book_catalog_resolve_item()= ([[file:../items/books.org][items/books.org]]).  An artifact of the books group (the Oghma Infinium) is not read here; its use is the artifact's.
+
+* Transport (=TransportWindow=)
+
+Ported from =DaggerfallTransportWindow= ([[file:../../src/ui/windows/transport/lf-ui-transport-window.c][lf-ui-transport-window.c]]); the rules are =LfTransport='s ([[file:../travel/transport.org][travel/transport.org]]).
+
+| Frame | Rectangle (on the art) | Notes |
+|-------+------------------------+-------|
+| =TransportWindowArt= | =MOVE00I0.IMG= (130 x 60), centred 50 down | |
+| =TransportWindowFoot= | (5, 5, 120, 7) | walk |
+| =TransportWindowHorse= | (5, 14, 120, 7) | ride the horse |
+| =TransportWindowCart= | (5, 23, 120, 7) | ride the cart |
+| =TransportWindowShip= | (5, 32, 120, 7) | board or leave the ship |
+| =TransportWindowExit= | (44, 42, 43, 15) | close |
+| =TransportWindowHorseOff=, =CartOff=, =ShipOff= | over their buttons | =MOVE01I0.IMG='s strips (1, 10), (1, 19), (1, 28) of 120 x 7: shown when the player lacks the horse, cart or ship; those buttons do nothing |
+
+A choice closes the window and sets the mode; a refusal of =lf_transport_set_mode()= goes to the HUD.  Without the art the buttons are labelled.
+
+* Player history (=PlayerHistoryWindow=)
+
+Ported from =DaggerfallPlayerHistoryWindow= ([[file:../../src/ui/windows/history/lf-ui-player-history-window.c][lf-ui-player-history-window.c]]): =LGBK00I0.IMG=, 21 lines of =FONT0003.FNT= from (20, 25) one glyph height apart (=PlayerHistoryWindowLine0= .. =Line20=), whole pages back and forth (=PlayerHistoryWindowPrevious= (181, 188), =PlayerHistoryWindowNext= (208, 188)), =PlayerHistoryWindowExit= (277, 187) going back to the first page; the book sound on opening and turning.  The lines are the session's =LfPlayerHistory=, word wrapped to 280 units.  A character made without the biography's questions (a quick start, a classic import) shows one line saying so.
+
+=LfPlayerHistory= ([[file:../../src/entity/lf-player-history.h][lf-player-history.h]]): one per session (=lf_player_history_attach()=, called while the session creates its M7 subsystems), filled from the =character-created= hook's =backstory= field (the =LfCharacterDocument='s lines joined by newlines), cleared by a new game without a created character and by a load without its section; saved as section =history= (="lines"=, =as=; at most 512 lines).
+
+* Input box (=InputBox=)
+
+The shared text prompt of the M5 windows (=LfUiMagicPrompt=) in a window of its own ([[file:../../src/ui/windows/input/lf-ui-input-box.c][lf-ui-input-box.c]]): =lf_ui_input_box_open(ui, label, text, max_chars, func, data, destroy)= opens it above the other windows with the field focused; OK (or Enter) answers the typed text without surrounding spaces, Cancel, Escape or closing answers =NULL=; a second open cancels the first.  The answer runs after the box closed, so it may open another window.  Frames: =InputBoxPrompt=, =InputBoxPromptBox=, =InputBoxPromptLabel=, =InputBoxPromptField=, =InputBoxPromptText=, =InputBoxPromptOk=, =InputBoxPromptCancel=.
+
+* Teleport popup (=TeleportWindow=)
+
+Ported from =DaggerfallTeleportPopUp= ([[file:../../src/ui/windows/teleport/lf-ui-teleport-window.c][lf-ui-teleport-window.c]]): =TELE00I0.IMG= (171 x 57) centred 50 down, the destination in (5, 15, 161, 8) (=TeleportWindowDestination=), Yes (4, 38, 52, 15) and No (115, 38, 52, 15).
+
+The flow: the guild's teleportation service calls =lf_ui_teleport_window_begin(ui, faction)=, which puts the travel map in pick mode (=lf_ui_travel_map_window_set_pick_func()=: a selected location goes to the pick function instead of the travel popup, until the map closes) and opens it.  A picked location opens the popup.  Yes runs =lf_guild_manager_teleport()= with the location and its region (the rank, the discovery and the price stay the guild manager's) and closes the popup, the map and the guild window; a refusal is said on the HUD and only the popup closes.  No closes the popup.
+
+* Tests
+
+=tests/test-parity-windows.c= (hermetic): the install and its refusal, the new kinds' nicks, the pause menu's Controls; the book catalog over a synthetic =BOOKS= directory and the reader (centred title in its font, pages, buttons and keys, Escape, a missing book) and the inventory's use mode; the history from =character-created=, its save state, the character sheet's button, paging a long story, a quick start; the input box (typing, OK, Cancel, Escape, a second open); the notebook key, a note through the journal's button, the status line; the teleport popup through the travel map's pick mode (No, a refused Yes); the dungeon exit's wagon prompt (no cart, Yes opens the wagon, No leaves, the option off).  =tests/test-parity-transport.c= drives the transport window and the wagon button.  =tests/arena2/test-arena2-parity.c= (=make test-arena2=) opens and pages every book of the user's =BOOKS= in the reader and checks the windows' art sizes.

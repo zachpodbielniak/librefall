@@ -28,6 +28,22 @@ Case-insensitive.
 - arrows =Up= =Down= =Left= =Right=; modifiers =LeftShift= =RightShift= =LeftControl= =RightControl= =LeftAlt= =RightAlt=
 - punctuation =Apostrophe= =Comma= =Minus= =Period= =Slash= =Semicolon= =Equal= =LeftBracket= =Backslash= =RightBracket= =Grave=
 - mouse =MouseLeft= =MouseRight= =MouseMiddle= =MouseSide= =MouseExtra=
+- the first gamepad (M7 parity, U7.3; =LF_INPUT_DEVICE_GAMEPAD=): buttons =PadA= =PadB= =PadX= =PadY= =PadLB= =PadRB= =PadLT= =PadRT= =PadBack= =PadGuide= =PadStart= =PadLeftStick= =PadRightStick=, the d-pad =PadUp= =PadDown= =PadLeft= =PadRight=, and stick directions =PadLeftStickUp= =PadLeftStickDown= =PadLeftStickLeft= =PadLeftStickRight= and the same for =PadRightStick=; a stick direction is held while the stick leans past =controls.joystick-deadzone= (0.25 of its travel).  =controls.enable-controller= (on) switches the pad off; nothing is bound to it by default, so a pad is set up in =input:= or on the options window's Keys page:
+
+#+begin_src yaml
+input:
+  move-forward: ["W", "Up", "PadLeftStickUp"]
+  move-backward: ["S", "Down", "PadLeftStickDown"]
+  turn-left: ["Left", "PadRightStickLeft"]
+  turn-right: ["Right", "PadRightStickRight"]
+  jump: ["Space", "PadA"]
+  attack: ["MouseLeft", "PadRT"]
+  activate: ["E", "PadX"]
+  inventory: ["I", "PadY"]
+  pause: ["Escape", "PadStart"]
+#+end_src
+
+Daggerfall Unity's analog look and movement (=JoystickLookSensitivity=, =JoystickMovementThreshold=) and its joystick cursor are not ported: the sticks act as keys.
 
 * Default actions
 
@@ -55,6 +71,8 @@ Case-insensitive.
 | item-maker         | Equal           | the item maker, the same way |
 | attack             | MouseLeft       | swings the weapon; with a spell ready, casts it (M5, DFU ActivateCenterObject) |
 | activate, automap, travel-map, screenshot | E, M, V, F12 | bound for later systems |
+| transport          | T               | the transport window: foot, horse, cart, ship (M7 parity, DFU Transport) |
+| notebook, status   | (none)          | the journal's notebook page and the status line (M7 parity, DFU NoteBook and Status; bind them in =input:=) |
 
 * Polling and the hook
 

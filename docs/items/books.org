@@ -1,10 +1,19 @@
-#+title: Books: the catalog of ARENA2/BOOKS
-#+description: LfBookCatalog: the book ids, titles and classic prices a random book takes, and where shops and house containers use them (M7, U7.4)
+#+title: Books
+#+description: LfBookCatalog: the user's ARENA2/BOOKS, the ids, titles and classic prices random books take, a book item's book, and reading it (M7, U7.3 and U7.4)
 #+authors: Zach Podbielniak
-#+categories: librefall items m7
+#+categories: librefall items books m7
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 0.2.0
+
+* Overview
+
+Daggerfall's books are the =BOKnnnnn.TXT= files of =ARENA2/BOOKS= (91 in the Steam release), read by =LfBookFile= ([[file:../formats/00_index.org][formats]]).  librefall stores no book text.  [[file:../../src/items/lf-book-catalog.h][src/items/lf-book-catalog.h]] has two halves, written by two M7 units and merged at integration:
+
+- the =LfBookCatalog= object (U7.4): the priced list a session keeps, used when shops and house containers make random books;
+- the =lf_book_catalog_list()= family (U7.3): lists and opens the files straight from the VFS, used by the book reader ([[file:../ui/parity-windows.org][ui/parity-windows.org]]) and to give an old book item its book.
+
+Both store the book id in the item's message (the low byte is the id, as =lf_book_file_message_to_filename()=); book 0 is stored as 256, because message 0 means "no book assigned yet".
 
 * Why
 
@@ -35,8 +44,29 @@ Both draw from the economy's own random stream.  Books in dungeon loot (=LfLootG
 
 Copies of one title still stack (DFU does the same), so =lf.economy.price()= is a stack's price; =lf.economy.good_count()= gives the copies ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
 
+* Reading: the file functions
+
+| Function | Daggerfall Unity | Behaviour |
+|----------+------------------+-----------|
+| =lf_book_catalog_list(vfs)= | =ItemHelper.bookIDNameMapping= | the ids of "BOK" + five digits + ".TXT" (any case) up to 255, ascending |
+| =lf_book_catalog_find_path(vfs, id)= | =GetBookFileName= | the file of a book id, =NULL= when missing |
+| =lf_book_catalog_open(vfs, id, error)= | =BookFile.OpenBook= | the =LfBookFile= |
+| =lf_book_catalog_pick(vfs, seed)= | =GetRandomBookID= | the book at =seed= modulo the catalog: deterministic (an item's uid), no random stream used |
+| =lf_book_catalog_resolve_item(vfs, item)= | =ItemBuilder.CreateRandomBook='s message | the book of a books-group item |
+
+* A book item's book
+
+A book item carries its book in its message (the low byte is the id, as =lf_book_file_message_to_filename()=).  Loot made before M7 (=lf_item_builder_create_random_book()=) leaves the message at 0 for every book; =lf_book_catalog_resolve_item()= therefore treats message 0 as unassigned (unless book 0 is the only one) and picks a book from the item's uid, storing it in the message so the item keeps (and saves) its book.  A picked book 0 is stored as 256: the same file, but no longer unassigned.
+
+* Limits
+
+- Book items are still named by their template ("Book"), not by the book's title (DFU's =ItemHelper.GetItemName=).  Shop and house books carry their file's price (above); loot books keep the template price.  The reader shows the title.
+- Daggerfall Unity's book replacements and images (=Text/Books/BookImages=) are DFU mod content and not read.
+
 * Tests
 
 =tests/test-m7-polish.c=: the catalog by hand (order, replacement, the id range, lookups, apply, random picks over every book, an empty catalog drawing nothing), a directory of invented BOK files (names in any case, skipped names, a broken file's warning, a missing directory), a fixture town's bookseller with two invented books (catalog titles, values = prices, one stack per title, one copy at most 2.2 x its value x the region) and without books (template values, unchanged streams).  =tests/arena2/test-arena2-data.c= (=/arena2/m7/polish/books=): the user's BOOKS directory (at least 50 books, every price 300 .. 800, every title set) and a real bookseller's stock and prices (it prints each book, its copies and its price).
 
-The port is listed in [[file:../licenses.org][licenses.org]].
+=tests/test-parity-windows.c= (=/parity-windows/book-catalog=, =book-reader=, =book-inventory=): a synthetic =BOOKS= directory with two invented books and a stray file.  =tests/arena2/test-arena2-parity.c= (=/arena2/parity/books=): every book of the user's data opens, every page tokenizes, the reader lays each out and pages to its end, a loot book item finds its book.
+
+The ports are listed in [[file:../licenses.org][licenses.org]].

@@ -1604,6 +1604,14 @@ create_m7(LfSession *self)
 	add_section(self, "curses", save_curses, load_curses, self->curses);
 	add_section(self, "daedra", save_daedra, load_daedra, self->summoning);
 	add_section(self, LF_MAIN_QUEST_SAVE_SECTION, save_mainquest, load_mainquest, self->main_quest);
+
+	/* U7.3 (m7-parity): riding, the wagon and the ship; the backstory;
+	 * the location alerts; the escorted people's faces.  They attach as
+	 * object data, with their own save sections where they keep state. */
+	lf_transport_attach(self);
+	lf_player_history_attach(self);
+	lf_location_alerts_attach(self);
+	lf_escort_faces_attach(self);
 }
 
 /*
