@@ -916,7 +916,9 @@ services_refresh(LfUiWindows *w)
 			lf_ui_win_place(exit_button, 44.0f, state->repair ? 33.0f : 24.0f, 43.0f, 15.0f);
 	}
 	lf_ui_magic_set_button_text(w, "MerchantServicesWindowTalk", classic ? NULL : "Talk");
-	lf_ui_magic_set_button_text(w, "MerchantServicesWindowSell", classic ? NULL : "Sell");
+	/* GNRC01I0's second row is blank: DFU writes "Sell" over it (its
+	 * serviceLabel); REPR01I0 has the word in its art */
+	lf_ui_magic_set_button_text(w, "MerchantServicesWindowSell", classic && state->repair ? NULL : "Sell");
 	lf_ui_magic_set_button_text(w, "MerchantServicesWindowRepair", classic ? NULL : "Repair");
 	lf_ui_magic_set_button_text(w, "MerchantServicesWindowExit", classic ? NULL : "Exit");
 }

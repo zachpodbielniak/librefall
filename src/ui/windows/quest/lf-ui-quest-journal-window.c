@@ -34,7 +34,7 @@
 
 #include <string.h>
 
-#define JOURNAL_ART        "LGBK00I0.IMG"
+#define JOURNAL_ART        "classic:LGBK00I0.IMG"
 #define JOURNAL_TEXT_X     (30.0f)
 #define JOURNAL_TEXT_Y     (38.0f)
 #define JOURNAL_TEXT_W     (238.0f)
