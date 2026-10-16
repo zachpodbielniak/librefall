@@ -1,0 +1,104 @@
+#+title: Macros
+#+description: LfMacroContext, LfMacroTable and LfMacros: Daggerfall's %-macros and quest symbols, expanded in talk, quests, books, the HUD, shop and guild texts (M6, U6.4)
+#+authors: Zach Podbielniak
+#+categories: librefall talk m6 macros
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.2.0
+
+Every text Daggerfall shows can carry macros: =%pcn= is the player's name, =%cn= the town, =%tim= the time, =%di= a compass direction.  TEXT.RSC records, quest messages (QRC), books, biographies and FALL.EXE strings all use them.  librefall expands them in one place, =LfMacros= (=src/talk/lf-macros.{h,c}=), a port of Daggerfall Unity's =MacroHelper= (MIT, row in [[file:../licenses.org][licenses.org]]).  The session owns one (=lf_session_get_macros()=); the talk system, the HUD, the quest world (U6.7), the shops (U6.5), the guilds (U6.2), the court (U6.6) and scripts (=lf.talk.expand()=) all go through it.
+
+* Overview
+
+#+begin_example
+ text ──▶ lf_macros_expand(macros, text, context)
+            │  scan: '%' macro up to a terminator ("%di|ern": the '|' is eaten)
+            │        quest symbol at '_' or '=' ("_qgiver_", "=qgiver_", "__place_", "___place_")
+            │  each distinct macro evaluated once per text (DFU's macro cache)
+            ▼
+          lf_macros_resolve(macro, context)
+            1. the text's LfMacroContext (a quest, a person, a building, the talk manager)
+            2. functions registered with lf_macros_register() (scripts, other subsystems)
+            3. the global macros (the player, the time, the place, the law, names, TEXT.RSC)
+            ▼
+          value, or the macro as written when nobody knows it
+#+end_example
+
+Unknown macros stay as written.  Daggerfall Unity appends =[undefined]= or =[srcDataUnknown]=; librefall keeps player-facing texts clean and leaves the macro visible so a missing provider is easy to spot.  A lone =%= (followed by a terminator) is a percent sign.
+
+* The scan
+
+=lf_macros_expand()= walks the string once:
+
+- =%= starts a macro that runs to the first terminator of DFU's =MACRO_TERMINATORS= (space, =%=, =.=, =,=, ='=, =?=, =!=, =/=, brackets, quotes, =;=, =:=, =|=) or the end.  A =|= right after a macro is eaten, so ="%di|ern"= becomes =northern=.
+- =_= or === at the start of a word starts a quest symbol: one to three underscores (=_x_= the resource, =__x_= a place's town, =___x_= its region) or one or two equals signs (==x_= a person's or place's name) followed by a name of letters, digits and underscores closed by =_=.  ="a_b_c"= inside a word stays prose.  Symbols are answered by the text's context only (the quest's =LfMacroContext=, U6.7).
+- Each distinct macro is resolved once per text and reused: a random name (=%n=) stays the same within one text, as DFU's cache keeps it.
+- Nested expansion (a macro whose value is a TEXT.RSC record with macros, like =%1com= or =%jok=) is limited to four levels.
+
+=lf_macros_expand_lines()= expands a =NULL=-terminated line array.  =lf_macros_expand_record()= picks one variant of a TEXT.RSC record (its subrecords, separated by =0xff=; DFU =GetRandomTokens=, drawn from the session's =LfRandom=) and expands it with the record's lines joined by spaces (DFU =TokensToString=); =lf_macros_expand_record_lines()= keeps the first variant's lines apart (popups, letters, the HUD).  Both fail with =LF_ERROR_NOT_FOUND= without a TEXT.RSC or the record.  The TEXT.RSC is the session's ARENA2 file, read once on first use; =lf_macros_set_text()= replaces it (tests, tools).
+
+* Contexts
+
+=LfMacroContext= is the interface a text's source implements (=resolve(macro)=, a new string or =NULL=); =LfMacroTable= is a context of fixed values chained to a parent context (contract U6.0).  U6.4 adds three snapshot providers that return =LfMacroTable= objects:
+
+| Constructor | Macros | DFU source |
+|-------------+--------+------------|
+| =lf_macros_new_npc_context(macros, npc, parent)= | =%n=, =%nam= (the name), =%g=, =%g1= .. =%g4=, =%g2self= and the capitalised =%G= forms (the person's gender), =%fnpc=, =%fpa= (the faction's name), =%oth= (the race's oath, TEXT.RSC 201 + FACTION.TXT race), =%hrn= (the region) | NPC =MacroDataSource= |
+| =lf_macros_new_building_context(macros, building, parent)= | =%cpn= (the shop's name), =%cbd= (the building's name), =%god= (a temple's deity) | =BuildingDirectory= / shop texts |
+| =lf_macros_new_place_context(macros, location, region, parent)= | =%cn=, =%reg=, =%crn= for a place other than the player's | quest letters, rumours |
+
+The talk manager is itself an =LfMacroContext= (see [[file:talk.org][talk.org]]); the quest machine's context is U6.7's (its resources' symbols and the quest macros =%qdt=, =%dng=, =%a=, ...).
+
+* Global macros
+
+Answered by the session for any text (=src/talk/lf-macros.c=, table =globals[]=):
+
+| Macro | Value |
+|-------+-------|
+| =%pcn=, =%pcf=, =%pcl= | the player's full, first and last name (the player entity's name, else the session's character record) |
+| =%ra= | the player's race ("Dark Elf") |
+| =%pg=, =%pg1= .. =%pg4=, =%pg2self= | the player's pronouns |
+| =%hnr= | "Sir" or "Ma'am" (DFU =GetHonoric=) |
+| =%gii=, =%spc=, =%spt= | gold carried, current and maximum spell points |
+| =%str=, =%int=, =%wil=, =%agi=, =%end=, =%per=, =%spd=, =%luc= | the player's live attributes (DFU leaves these to contexts; a context still wins) |
+| =%lev=, =%pct= | without a guild context: the player's name (DFU) |
+| =%tim= | ="HH:MM"= (DFU =MinTimeString=) |
+| =%dat= | ="Morndas the 5th of Hearthfire"= (DFU =dateFormatString=) |
+| =%day=, =%dayn=, =%days=, =%mon=, =%monn=, =%year=, =%min=, =%hour=, =%sign=, =%sea= | DFU's date macros: day of month, weekday name, day with suffix, month number, month name, year, minute, hour, birth sign, season |
+| =%cn= | the location's name, the region's outside any location |
+| =%cn2= | the region's first other city (DFU =CityName2=, used by one joke), "Daggerfall" without one |
+| =%crn= | the current region |
+| =%reg= | the rumour's region while a rumour is told, else the current region |
+| =%ct= | "city", "village", "hamlet", "farm", "shack", "manor", "community", "temple", "shrine" by the location type |
+| =%lp= | "High Rock" or "Hammerfell" by the region's race |
+| =%nt= | a random tavern of the town (the building directory), else "tavern" |
+| =%cbd= | the building the player is in (nothing outside) |
+| =%god= | the deity of the temple the player is in, else of the region's temple |
+| =%rn=, =%nrn= | the region's ruler: the province faction's first individual child, else a name of the ruler's gender |
+| =%rt=, =%t= | the ruler's title (King, Queen, Duke, ... by FACTION.TXT =ruler=) |
+| =%fx1=, =%fx2= | the factions of the rumour being told |
+| =%fl1=, =%fl2=, =%ol1=, =%lt1=, =%olf= | the rumour factions' lords, the old lord, the title, the old lord's fate |
+| =%cri= | the crime the player is charged with |
+| =%ltn= | the legal standing in the region: "revered" .. "hated" (DFU =LegalReputation=) |
+| =%n=, =%nam=, =%fn=, =%fn2=, =%mn=, =%mn2=, =%ln= | random names of the region's name bank (NAMEGEN.DAT; =%fn= female, =%mn= male, =%ln= a surname) |
+| =%jok= | a random variant of TEXT.RSC record 200 |
+| =%oth= | the region race's oath (TEXT.RSC 201 + race; a person's context gives their own) |
+| =%= | a percent sign |
+
+Biography macros (=%q1= .. =%q12b=, =%bn=, =%hpn=) are answered by character creation's own context ([[file:../ui/chargen.org][ui/chargen.org]]); item, spell and book macros by their windows' contexts (M5, M8).
+
+* Registered macros
+
+=lf_macros_register(macros, "%myk", func, data, destroy)= adds or replaces a macro; it is asked after the context and before the globals, so it can override a global one (a mod giving =%hnr= another honorific).  =lf_macros_unregister()= removes it.
+
+* The HUD
+
+The HUD's TEXT.RSC messages (=lf_ui_hud_format_text_tokens()=, =lf_ui_hud_add_text_record()=, its U6.4 block of =src/ui/lf-ui-hud.c=) expand every line with the session's macros; without a session the lines stay as written.
+
+* Determinism
+
+Random choices (record variants, names, =%nt=, =%olf=) draw from the session's =LfRandom=; without a session from a private stream with a fixed seed.
+
+* Tests
+
+=tests/test-talk.c=: =/talk/macros/expand= (the scan, symbols, the eaten =|=, the cache, registration, contexts) without a session; =/talk/macros/session= (player, place, time, records and variants, lines, =%jok=, the person, place and building contexts, the HUD) on the synthetic world with the invented TEXT.RSC of =lf_tm6_talk_text_rsc()=.

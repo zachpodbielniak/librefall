@@ -20,6 +20,9 @@
 #include <glib-object.h>
 
 #include "lf-types.h"
+#include "formats/lf-text-rsc.h"
+#include "entity/lf-npc.h"
+#include "world/lf-building-directory.h"
 #include "talk/lf-macro-context.h"
 
 G_BEGIN_DECLS
@@ -150,6 +153,125 @@ gboolean
 lf_macros_unregister(
 	LfMacros    *self,
 	const gchar *macro
+);
+
+/* --- U6.4 additions: TEXT.RSC records and context providers --- */
+
+/**
+ * lf_macros_set_text:
+ * @self: an #LfMacros
+ * @text: (nullable): a TEXT.RSC, %NULL to load the session's again
+ *
+ * The message database lf_macros_expand_record() and the macros that
+ * read TEXT.RSC (%jok, %oth) use.  Without a call the session's ARENA2
+ * TEXT.RSC is read once, on first use.
+ */
+void
+lf_macros_set_text(
+	LfMacros  *self,
+	LfTextRsc *text
+);
+
+/**
+ * lf_macros_expand_record:
+ * @self: an #LfMacros
+ * @id: a TEXT.RSC record id
+ * @context: (nullable): the text's context
+ * @error: return location for a #GError
+ *
+ * One of the record's variants (its subrecords; Daggerfall Unity's
+ * GetRandomTokens, drawn from the session's random source) with every
+ * macro expanded; the record's lines are joined with spaces (DFU
+ * TokensToString).
+ *
+ * Returns: (transfer full) (nullable): the text; %NULL with
+ *   %LF_ERROR_NOT_FOUND without a TEXT.RSC or the record
+ */
+gchar *
+lf_macros_expand_record(
+	LfMacros        *self,
+	guint            id,
+	LfMacroContext  *context,
+	GError         **error
+);
+
+/**
+ * lf_macros_expand_record_lines:
+ * @self: an #LfMacros
+ * @id: a TEXT.RSC record id
+ * @context: (nullable): the text's context
+ * @error: return location for a #GError
+ *
+ * As lf_macros_expand_record(), but the first variant's lines one by
+ * one (popups, letters, the HUD).
+ *
+ * Returns: (transfer full) (array zero-terminated=1) (nullable): the
+ *   lines; %NULL with %LF_ERROR_NOT_FOUND
+ */
+gchar **
+lf_macros_expand_record_lines(
+	LfMacros        *self,
+	guint            id,
+	LfMacroContext  *context,
+	GError         **error
+);
+
+/**
+ * lf_macros_new_npc_context:
+ * @self: an #LfMacros
+ * @npc: a person
+ * @parent: (nullable): the context asked for the macros @npc lacks
+ *
+ * A context of a person (Daggerfall Unity's NPC MacroDataSource): the
+ * name ("%n", "%nam"), the pronouns ("%g" .. "%g4", "%g2self" and
+ * their capitalised "%G" forms), the faction ("%fnpc", "%fpa"), the
+ * race's oath ("%oth") and the home region ("%hrn").
+ *
+ * Returns: (transfer full): the context
+ */
+LfMacroTable *
+lf_macros_new_npc_context(
+	LfMacros       *self,
+	LfNpc          *npc,
+	LfMacroContext *parent
+);
+
+/**
+ * lf_macros_new_building_context:
+ * @self: an #LfMacros
+ * @building: a building of the town
+ * @parent: (nullable): the context asked for the macros @building lacks
+ *
+ * A context of a building (shop and guild texts): "%cpn" (the shop's
+ * name), "%cbd" (the building's name), "%god" (a temple's deity).
+ *
+ * Returns: (transfer full): the context
+ */
+LfMacroTable *
+lf_macros_new_building_context(
+	LfMacros             *self,
+	const LfBuildingInfo *building,
+	LfMacroContext       *parent
+);
+
+/**
+ * lf_macros_new_place_context:
+ * @self: an #LfMacros
+ * @location: (nullable): a town's name, %NULL to keep the current one
+ * @region: a region index, -1 to keep the current one
+ * @parent: (nullable): the context asked for the other macros
+ *
+ * A context naming another place than the player's ("%cn", "%reg",
+ * "%crn"): letters and rumours about a town elsewhere.
+ *
+ * Returns: (transfer full): the context
+ */
+LfMacroTable *
+lf_macros_new_place_context(
+	LfMacros       *self,
+	const gchar    *location,
+	gint            region,
+	LfMacroContext *parent
 );
 
 G_END_DECLS

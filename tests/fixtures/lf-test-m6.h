@@ -50,6 +50,33 @@ lf_tm6_add_m6_data(const gchar *arena2);
 
 /* --- U6.4 (talk) block --- */
 
+/* records of lf_tm6_talk_text_rsc() worth naming (all text invented) */
+#define LF_TM6_TEXT_JOKE        (200)   /* "Joke one." | "Joke two." */
+#define LF_TM6_TEXT_MACROS      (9100)  /* "Hi %pcn of %cn, %tim on %dat. %zzz 50%" */
+#define LF_TM6_TEXT_VARIANTS    (9101)  /* "First %pcf" | "Second %pcf" | "Third" */
+#define LF_TM6_TEXT_LINES       (9102)  /* "Line one %pcn" / "Line two" (two lines) */
+
+/*
+ * lf_tm6_talk_text_rsc:
+ * A TEXT.RSC with invented texts under every record id the talk system
+ * reads (greetings 7206 .. 7209 and 8550 .. 8571, the player's
+ * questions 7212 .. 7233, the answers 7250 .. 7304, directions 7332 /
+ * 7333, work 7211 and 8075 .. 8078, news 1400 / 1401 / 1457, regional
+ * 10 / 11, organizations 860 .. 895, joke 200, oaths 201 .. 208) plus
+ * the macro records above.  Each answer names its record ("Answer 7256:
+ * ...") so tests can tell which one was chosen.
+ */
+GBytes *
+lf_tm6_talk_text_rsc(void);
+
+/*
+ * lf_tm6_add_talk_data:
+ * Writes lf_tm6_talk_text_rsc() as TEXT.RSC into @arena2 (replacing
+ * any other) and FACTION.TXT (lf_tm6_add_m6_data()).
+ */
+void
+lf_tm6_add_talk_data(const gchar *arena2);
+
 /* --- U6.5 (economy) block --- */
 
 /* --- U6.6 (crime) block --- */

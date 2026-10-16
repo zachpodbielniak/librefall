@@ -1,0 +1,114 @@
+#+title: Talk
+#+description: LfTalkManager: conversations, reactions, greetings, topic lists, questions and answers, directions, news, work, quest topics, saves (M6, U6.4)
+#+authors: Zach Podbielniak
+#+categories: librefall talk m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.2.0
+
+=LfTalkManager= (=src/talk/lf-talk-manager.{h,c}=, rules in =src/talk/lf-talk-rules.c=) holds the conversation rules of a game, ported from Daggerfall Unity's =TalkManager= and =TalkManagerMCP= (MIT, rows in [[file:../licenses.org][licenses.org]]).  The session owns one (=lf_session_get_talk()=, save section ="talk"=); the talk window ([[file:talk-window.org][talk-window.org]]) and the script module =lf.talk= drive it.  Every sentence a person says is a TEXT.RSC record of the user's ARENA2 expanded with =LfMacros= ([[file:macros.org][macros.org]]); librefall ships record numbers and modifiers only.
+
+* Overview
+
+#+begin_example
+ lf_talk_manager_begin(npc)
+   │ faction the person speaks for ── reaction to the player ── refusal?  (LF_ERROR_NOT_ALLOWED: 7205,
+   │                                                                      or the failed faction greeting)
+   │ greeting (faction greeting 8550..8571 or mood greeting 7206..7209)
+   ▼ talk-started
+ lf_talk_manager_get_topics(category)      lf_talk_manager_get_question(topic, tone)
+   │                                          the player's words (7212/7225/7231 + tone, with %1com)
+   ▼
+ lf_talk_manager_ask(topic, tone)
+   │ reaction roll of the tone (once per tone): 0 dislikes, 1 neutral, 2 likes
+   │ knowledge roll of the topic (fixed per person and topic)
+   │ answer record (7250..7304, 1457, 10/11, 8075..8078, "where am I")
+   ▼ topic-asked (transform: a handler may replace "answer")
+ lf_talk_manager_end()  ──▶ talk-ended
+#+end_example
+
+* Beginning a conversation
+
+=lf_talk_manager_begin()= (DFU =TalkToStaticNPC= / =TalkToMobileNPC=, =TalkToNpc=) ends any current conversation first, then:
+
+1. The faction the person speaks for.  Townsfolk (mobile, guards) speak for the people of the region (the =people= faction of the current region).  A static person speaks for their FACTION.TXT faction; faction 0 means the court of the region in a palace and the people elsewhere; the generic "random ruler / noble / knight" factions (852, 242, 853) mean the court (DFU's change).  The faction then climbs to its parent unless it is a group, province, temple, people, court or individual faction (DFU's climb).
+2. The social group: the faction's =sgroup= (5 and above count as merchants); townsfolk are commoners.
+3. The reaction (=lf_talk_manager_get_reaction()=, DFU =GetReactionToPlayer=): the player's reputation with the faction, the biography's reaction modifier (=LF_BIOGRAPHY_MODIFIER_REACTION=), the player's reputation with the social group, and, a librefall addition, a negative legal reputation of the region (criminals find people colder; DFU ignores the law here).
+4. Below =LF_TALK_MIN_REACTION= (-20) the person refuses: =LF_ERROR_NOT_ALLOWED= whose message is TEXT.RSC 7205 ("you get no response"), no hook.
+5. The greeting (DFU =GetNPCGreetingRecord=).  When the person's group faction (=GetParentGroupFaction=: up to a group, province or temple) is not a province, the player's guild memberships give a greeting index (=GetGreetingIndex=: 0 same guild, 1 related, 2 allies, 3 enemies, 4 a common enemy, 5 a common ally, 6 the guild's ally is the person's enemy, 7 the guild's enemy is the person's ally, 8 a stranger), which also moves the reputation (+15, +10, -20, +5, +5, -5, -5).  A roll of 0 .. 15 minus 10 against the reputation decides: success greets with record =greetings[3i]= (reputation 30 and more) or =greetings[1 + 3i]=; failure refuses with =greetings[2 + 3i]= and the person refuses again until another person is addressed (DFU =alreadyRejectedOnce=).  Otherwise the mood greeting by the reaction: 7206 (below 0), 7207 (0 .. 9), 7208 (10 .. 29), 7209 (30 and more).
+6. =talk-started= (fields =load-id=, =name=, =faction=, =reaction=; subject the person).
+
+A dead person cannot talk (=LF_ERROR_NOT_ALLOWED=).
+
+* Topics
+
+=lf_talk_manager_get_topics(category)= returns new =LfTalkTopic= copies; =question= says what asking it does, =LF_TALK_QUESTION_NONE= marks a group header (the window opens it like DFU's item groups).
+
+| Category | Topics | DFU |
+|----------+--------+-----|
+| =local-building= (where is: location) | per building type with a group ("Alchemists", "Armorers", "Banks", "Bookstores", "Clothing stores", "Gem stores", "General stores", "Guilds", "Libraries", "Pawn shops", "Taverns", "Weapon smiths", "Local temples"): the header, then the town's named buildings of the type (=LfBuildingDirectory=); "General": quest residences of the town and the palaces; "Regional": "Any X" for each temple, knightly order (only in its own region), guild and store kind the town lacks | =AssembleTopicListLocation=, =AddRegionalItems= |
+| =regional= | the "Any X" topics alone | |
+| =person= (where is: people) | the quest persons placed in this space (an =LfNpc= of the NPC manager with the topic's quest run and name), not the person talked to | =AssembleTopicListPerson= |
+| =thing= | none (classic never had them) | =AssembleTopicListThing= |
+| =work= | one topic, captioned by TEXT.RSC 7211 | the work category |
+| =organization= (tell me about) | "Any news?", "Where am I?", the quest topics (not the person talked to), the 34 organizations of =infoFactionIDs= that FACTION.TXT names | =AssembleTopiclistTellMeAbout= |
+| =news=, =where-am-i= | the single topic | |
+| =quest-location=, =quest-person=, =quest-item= | that kind of quest topic | |
+
+* Questions
+
+=lf_talk_manager_get_question(topic, tone)= is what the player says (DFU =GetQuestionText=): news 7231 + tone, "tell me about" and work 7212 + tone, "where is" 7225 + tone, "Where am I?" literally.  These records start with =%1com=: the first question of a conversation opens with the player's greeting (7215 + tone, naming the person, or, at a reaction of 0 and below, the stranger words of 7221 + tone), later ones with a follow-up (7218 + tone).  The tones are polite (0), normal (1) and blunt (2).
+
+* Answers
+
+=lf_talk_manager_ask()= (DFU =GetAnswerText=):
+
+- The reaction level of the tone, computed once per tone and conversation (=GetReactionToPlayer_0_1_2=): personality / 5 + the question's modifier (=questionTypeReactionMods=, 5 for buildings and "tell me about" places) + the tone's modifier (polite: Etiquette with =etiquetteReactionMods= by social group; blunt: Streetwise with =streetwiseReactionMods=; plus 5 when the skill roll succeeds, -10 when it fails; the skill is tallied the first time) against a roll of 0 .. 20 fixed per person: below the roll 0, below the roll + 20 1, else 2.
+- The person's knowledge of a topic (=GetNPCKnowledgeAboutItem=): a person always knows the building they stand in and the organizations their faction belongs to; otherwise a roll of 1 .. 20 fixed per person and topic against =knowledgeModifiers= + 10 (by classic question and social group).
+- "Where is" a building or person: not known: =answersToDirections= (by social group and level, the first 15); in the same building: "You have found X. You are in it." / "X is around here in Y."; known: the "knows" records whose =%hnt= gives the hint: 35 % a mark on the town map (7332; =%loc= marks the building discovered in =LfBuildingDirectory=), else directions (7333 with =%di=: the compass direction from the player outside, or from the building the player is in, to the building; engine +X east, -Z north).  Inside the hint is always directions.
+- "Tell me about" an organization or quest topic (=GetAnswerTellMeAboutTopic=): one real answer per conversation (DFU =maxNumAnswersNpcGivesTellMeAboutOrRumors=), unless the topic is in the same building: the "knows" record of =answersToNonDirections= with =%hnt= (a quest topic's answers at random, an organization's TEXT.RSC 860 + index skipping 868), else the "does not know" record.
+- "Any news?" (=GetNewsOrRumors=): one rumour per conversation, else 1457.  General rumours past their time are forgotten first.  The rumour is picked by the mill ([[file:rumors.org][rumors.org]]) with =quests.rumor-weight=; a general rumour's macros are expanded with its factions (=%fx1=, =%fx2=) and region (the rumour's, its factions', or the current one).  When the mill has no general rumour (a new game has no RUMOR.DAT), the talk manager makes the faction news DFU's politics would spread: up to eight of the standing alliances (record 1400) and rivalries (1401) of FACTION.TXT's groups, provinces, temples and knightly orders, everywhere, for 43140 minutes; once per game (saved).
+- "Where am I?" (=GetAnswerWhereAmI=): "You are in X in Y." (the building and the town inside a building, else the location and the region).
+- "Any X" (=GetAnswerWhereIsRegionalBuilding=): a random location of the region whose MAPS.BSA key has the building (=CheckLocationKeyForRegionalBuilding=) gives record 10 with =%fcn=, none record 11.
+- Work: without work in the town 8078; at level 0 8075; else 8076 (neutral) or 8077 (likes) naming the questor (=%pqn=) and the building (=%pqp=).  The questor (=lf_talk_manager_get_work_questor()=) is a static person of a named building of the town that is not a guild hall or temple, named from NAMEGEN by the region's name bank, owned by the building's faction, and offering the quest the quest unit picks (=lf_quest_session_world_get_offer()=, =lf_talk_manager_get_work_quest()=).  The questor is kept while the building is in the directory.  Placing them in the building and binding the offer when the player clicks them is the quest unit's (U6.7) and the NPC unit's (U6.3).
+
+Then =topic-asked= (transform; fields =question=, =caption=, =tone= (nicks), =answer=, =load-id=, =quest-uid=; subject the person): a handler that changes =answer= replaces the answer.  Asking without a conversation fails with =LF_ERROR_NOT_ALLOWED=, a group header with =LF_ERROR_NOT_FOUND=.  A missing TEXT.RSC record answers DFU's "...never mind...".
+
+* The conversation's macros
+
+The manager implements =LfMacroContext= for its own texts (DFU =TalkManagerDataSource= and the talk handlers of =MacroHelper=):
+
+| Macro | Value |
+|-------+-------|
+| =%n=, =%nam= | while the player greets: the person's name or the stranger words; otherwise a random name (the global macro) |
+| =%1com= | the player's greeting or follow-up words |
+| =%2com= | the closing words of a question: empty (classic's are unknown, DFU has none); the question is tidied of the space it leaves |
+| =%di= | the compass direction to the subject's building ("this place" inside it) |
+| =%hnt=, =%hnt2= | the hint: building directions or map mark, a quest topic's answer, an organization's text |
+| =%key= | the subject: a building, person, organization or quest topic caption ("any" lower-cased in regional captions), work's caption |
+| =%loc= | the subject; while a map mark is given it marks the building discovered |
+| =%fa=, =%fea= / =%fe=, =%fae= | the allied / enemy faction of the greeting |
+| =%fnpc=, =%fpc=, =%fpa= | the person's faction, the player's guild of the greeting, the order's god for a holy order's member |
+| =%fcn= | the town of a regional answer |
+| =%pqn=, =%pqp=, =%g= .. =%g4=, =%G= .. | the work questor's name, building and pronouns (male without a questor, as DFU) |
+| =%oth= | the person's race's oath |
+
+* Quest topics and rumours
+
+=lf_talk_manager_add_quest_topic(uid, question, key, caption, answers)= is Daggerfall's "add dialog": the topic shows under "tell me about" (a second call for the same run and symbol replaces it); =answers= are what people say (the quest's anyInfo messages, macros expanded by the quest).  Quest persons also show under "where is: people" while they are placed here; quest places that are residences of the town show under "General".  =lf_talk_manager_remove_quest_topics(uid)= removes a run's topics and its rumours (the quest ended).  The quest unit (U6.7) calls both, and =lf_rumor_mill_add_quest_rumor()= for "rumor mill" messages.
+
+* Saves
+
+Section ="talk"=, =a{sv}=: ="version"= (=LF_TALK_MANAGER_STATE_VERSION=, 1), ="topics"= (=a(tissas)=: run, question, symbol, caption, answers), ="rumors"= (the mill's own =a{sv}=), ="seeded"= (=b=: the faction news were made).  Restoring stages the topics and the mill; any error resets the manager.  Conversations are not saved: a load starts without one.  =lf_talk_manager_reset()= (a new game) forgets the conversation, the topics, the rumours, the work and the refusal.
+
+* Determinism
+
+Rolls that DFU seeds with the person (the reaction roll, the knowledge rolls) use a random source seeded with the session seed, the person's load id and the topic, so the same person always answers the same way in a game; the other rolls (greeting, skills, map marks, rumours, work) draw from the session's =LfRandom=.
+
+* Script API
+
+=lf.talk.start(load_id)=, =topics(category)=, =ask(category, index [, tone])=, =stop()=, =expand(text)=, and (U6.4) =greeting()=, =question(category, index [, tone])=, =reaction(load_id)=, =rumors()=.
+
+* Tests
+
+=tests/test-talk.c=: the rules as pure code (=/talk/rules/*=), conversations through a new game in the synthetic "Castle Test" (=/talk/manager/*=: greeting, refusal and the biography modifier, hooks and the topic-asked replacement, topics, the player's words, news, "where am I", work, regional answers, quest topics and their one real answer, saves through the session), the window (=/talk/window=).  Real data: =tests/arena2/test-arena2-data.c= (=/arena2/talk/records=) checks that the user's TEXT.RSC has every record the talk system reads and that the macros expand them.
