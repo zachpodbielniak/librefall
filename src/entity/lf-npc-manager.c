@@ -1391,6 +1391,23 @@ lf_npc_manager_remove(
 	return TRUE;
 }
 
+gboolean
+lf_npc_manager_hide(
+	LfNpcManager *self,
+	LfNpc        *npc
+){
+	guint index;
+
+	g_return_val_if_fail(LF_IS_NPC_MANAGER(self), FALSE);
+	g_return_val_if_fail(LF_IS_NPC(npc), FALSE);
+
+	if (!g_ptr_array_find(self->npcs, npc, &index))
+		return FALSE;
+	hide_flat(self, npc);
+	drop_person(self, index);
+	return TRUE;
+}
+
 /*
  * lf_npc_manager_click:
  * The hook first; an unconsumed click does the mode's default.  Steal

@@ -66,6 +66,16 @@ local function full_container()
 	return nil
 end
 
+-- the quick start's quest message boxes (since M6 the quests greet the
+-- player in Privateer's Hold) are closed before the window checks
+local function dismiss_messages()
+	local guard = 0
+	while lf.ui.is_open("message-box") and guard < 16 do
+		lf.ui.close("message-box")
+		guard = guard + 1
+	end
+end
+
 -- what a step's check compares with (set by its act)
 turned_to = nil
 backed_from = nil
@@ -99,11 +109,13 @@ local steps = {
 	  end },
 	{ name = "05-inventory", wait = 3,
 	  act = function()
+		dismiss_messages()
 		lf.test.assert_eq(lf.ui.open("inventory"), true, "the inventory opens")
 		lf.test.assert(lf.ui.is_open("inventory"), "the inventory is shown")
 	  end,
 	  check = function()
 		lf.test.assert_eq(lf.ui.close("inventory"), true, "the inventory was open")
+		dismiss_messages()
 		lf.test.assert(not lf.ui.any_open(), "no window left open")
 	  end },
 	{ name = "06-loot", wait = 3,
@@ -135,6 +147,7 @@ local steps = {
 	  end,
 	  check = function()
 		lf.test.assert_eq(lf.ui.close("load"), true, "the load window was open")
+		dismiss_messages()
 		lf.test.assert(not lf.ui.any_open(), "no window left open")
 	  end },
 	{ name = "10-exterior", wait = 120,

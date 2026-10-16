@@ -233,6 +233,24 @@ lf_npc_manager_remove(
 );
 
 /**
+ * lf_npc_manager_hide:
+ * @self: an #LfNpcManager
+ * @npc: a person of the active space
+ *
+ * M7: takes @npc out of the space and hides its billboard, as Daggerfall
+ * Unity disables an individual's layout NPC while a quest has put the
+ * individual elsewhere (QuestMachine.SetupIndividualStaticNPC).  The
+ * next visit of the space places the person again.
+ *
+ * Returns: %TRUE when @npc was there
+ */
+gboolean
+lf_npc_manager_hide(
+	LfNpcManager *self,
+	LfNpc        *npc
+);
+
+/**
  * lf_npc_manager_pick:
  * @self: an #LfNpcManager
  * @origin: (array fixed-size=3): the ray's start (the player's eye)

@@ -3563,6 +3563,56 @@ place_at_home(
 	world_place_resource(LF_QUEST_WORLD(self), quest, person->uid, person->resource, home, -1);
 }
 
+/*
+ * hide_displaced_individuals:
+ * Daggerfall Unity QuestMachine.SetupIndividualStaticNPC and
+ * IsIndividualQuestNPCAtSiteLink (MIT License, Copyright (C) 2009-2023
+ * Daggerfall Workshop): an individual a running quest has put somewhere
+ * ("place npc", not at home) is not also standing at home: the layout's
+ * NPC of that individual leaves the space while the quest's stands
+ * elsewhere.
+ */
+static void
+hide_displaced_individuals(
+	LfQuestSessionWorld *self,
+	LfNpcManager        *npcs
+){
+	guint i;
+
+	for (i = 0; self->machine != NULL && i < self->persons->len; i++) {
+		LfQswPerson *person;
+		const LfQuestResource *r;
+		const LfFactionData *faction;
+		LfQuest *quest;
+		gint faction_id;
+		guint k;
+
+		person = (LfQswPerson *)g_ptr_array_index(self->persons, i);
+		if (person->questor || person->site.site_kind == LF_QUEST_SITE_NONE ||
+		    lf_quest_machine_get_status(self->machine, person->uid) != LF_QUEST_STATUS_ACTIVE)
+			continue;
+		quest = lf_quest_machine_get_quest(self->machine, person->uid);
+		if (quest == NULL || person->resource >= lf_quest_get_resource_count(quest))
+			continue;
+		r = lf_quest_get_resource(quest, person->resource);
+		faction_id = lf_npc_get_faction_id(person->npc);
+		faction = lf_qsw_faction(self, faction_id);
+		if (r->person_at_home || faction == NULL || faction->type != (gint)LF_FACTION_TYPE_INDIVIDUAL)
+			continue;
+		k = 0;
+		while (k < lf_npc_manager_get_count(npcs)) {
+			LfNpc *npc;
+
+			npc = lf_npc_manager_get_npc(npcs, k);
+			if (npc != person->npc && lf_npc_get_kind(npc) == LF_NPC_KIND_STATIC &&
+			    lf_npc_get_faction_id(npc) == faction_id && !lf_npc_get_quest_person(npc, NULL, NULL) &&
+			    lf_npc_manager_hide(npcs, npc))
+				continue;
+			k++;
+		}
+	}
+}
+
 static void
 update_person(
 	LfQuestSessionWorld *self,
@@ -3692,6 +3742,8 @@ lf_quest_session_world_update(LfQuestSessionWorld *self)
 	npcs = lf_session_get_npcs(self->session);
 	for (i = 0; npcs != NULL && i < self->persons->len; i++)
 		update_person(self, npcs, (LfQswPerson *)g_ptr_array_index(self->persons, i), &here);
+	if (npcs != NULL)
+		hide_displaced_individuals(self, npcs);
 
 	/* --- foes and items --- */
 	for (i = 0; i < self->placements->len; i++) {
