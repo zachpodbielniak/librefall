@@ -72,6 +72,7 @@ reload(
 	ChoiceState *state
 ){
 	g_auto(LfUiMagicContext) ctx = { NULL, NULL, NULL, NULL, NULL, NULL };
+	g_autofree gchar *title = NULL;
 	LfEffect *effect;
 	guint count;
 	guint i;
@@ -82,8 +83,10 @@ reload(
 	effect = NULL;
 	if (lf_ui_magic_context(w, &ctx) && ctx.effects != NULL)
 		effect = lf_effects_find_choice(ctx.effects);
-	lf_ui_magic_picker_open(&state->picker, 0,
-	                        effect != NULL ? lf_effect_get_display_name(effect) : NULL);
+	/* the display name is ours; the picker keeps a copy */
+	if (effect != NULL)
+		title = lf_effect_get_display_name(effect);
+	lf_ui_magic_picker_open(&state->picker, 0, title);
 	if (effect == NULL)
 		return;
 	g_weak_ref_set(&state->effect, effect);

@@ -5243,6 +5243,67 @@ test_m5_magic_windows(void)
 	g_rmdir(saves);
 }
 
+/* --- M5 integration: every standard spell is castable --- */
+
+/*
+ * The contract's bar (lf-dump effects --stats): every spell of the
+ * user's SPELLS.STD converts to effects the registry implements, with
+ * the one exception Daggerfall Unity shares: the Jumping spell's record
+ * names effect type 32, which no effect has (DFU's Jumping is 27/255).
+ */
+static void
+test_m5_all_spells(void)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(LfSpellsStd) spells = NULL;
+	g_autoptr(LfEffectRegistry) registry = NULL;
+	g_autoptr(GError) error = NULL;
+	guint implemented;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	path = lf_spells_std_find(arena2);
+	if (path == NULL) {
+		g_test_skip("SPELLS.STD is absent from this install");
+		return;
+	}
+	spells = lf_spells_std_new_from_file(path, &error);
+	g_assert_no_error(error);
+	registry = lf_effect_registry_new_builtin();
+	lf_effect_registry_set_standard_spells(registry, spells);
+
+	implemented = 0;
+	for (i = 0; i < lf_spells_std_get_count(spells); i++) {
+		const LfSpellRecord *record;
+		guint e;
+
+		record = lf_spells_std_get_record(spells, i);
+		if (lf_effect_registry_all_effects_implemented(registry, record)) {
+			g_autoptr(LfEffectBundleSettings) settings = NULL;
+
+			settings = lf_effect_registry_classic_spell_settings(registry, record->index,
+			                                                     &error);
+			g_assert_no_error(error);
+			g_assert_nonnull(settings);
+			implemented++;
+			continue;
+		}
+		/* only the known Jumping record may fail */
+		for (e = 0; e < LF_SPELL_EFFECT_COUNT; e++) {
+			const LfSpellEffect *slot;
+
+			slot = lf_spell_record_get_effect(record, e);
+			if (slot->type >= 0 && slot->type != 32)
+				g_error("spell %u '%s' has no implemented effect (slot %u: %d/%d)",
+				        record->index, record->name, e, slot->type, slot->subtype);
+		}
+	}
+	g_test_message("SPELLS.STD: %u of %u spells implemented", implemented,
+	               lf_spells_std_get_count(spells));
+	g_assert_cmpuint(implemented + 1, >=, lf_spells_std_get_count(spells));
+}
+
 gint
 main(
 	gint    argc,
@@ -5331,6 +5392,8 @@ main(
 	g_test_add_func("/arena2/m5/casting/enemy-spells", test_casting_enemy_spells);
 	/* M5 magic windows (U5.4) */
 	g_test_add_func("/arena2/m5/magic-windows", test_m5_magic_windows);
+	/* M5 integration */
+	g_test_add_func("/arena2/m5/all-spells", test_m5_all_spells);
 
 	return g_test_run();
 }

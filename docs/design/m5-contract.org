@@ -273,6 +273,10 @@ Stub tolerances integration removes: =lf_effect_manager_cast_ready_spell()= rele
 
 With the stubs a headless or windowed game casts caster-only spells (a heal) and touch spells reach nothing; missiles do not fly; enemies do not cast.
 
+* Integration (done)
+
+Every stub of the table above is implemented; nothing in =src/= returns =LF_ERROR_NOT_IMPLEMENTED= for M5 any more and both stub tolerances are gone (=lf_effect_manager_cast_ready_spell()= hands the paid spell to =LfSpellCast= and returns its error; the session warns when =lf_enemy_spells_assign()= fails).  Conflicts were resolved as follows: U5.3's transient light list in =lf-lighting.c= became =lf_lighting_set_cast_lights()= / =get_cast_light_count()= / =get_cast_light()= so U5.2b's =lf_lighting_get_spell_light()= (the Light and Mage Light effect) keeps its name; the shared test files (=tests/test-magic.c=, =tests/arena2/test-arena2-data.c=, the fixture) kept every unit's additions.  Frozen-file changes made at integration: =src/items/lf-item.c= (unidentified names, potion and artifact images), =src/session/lf-session.c= (spell traps), =src/ui/windows/lf-ui-windows.{c,h}= and =lf-enums.{h,c}= (the =effect-choice= window kind, the station keys), =src/config/lf-config.c= (three bindings), =src/entity/lf-enemy-ai.c= (paralysis, Levitate, illusions), =src/ui/lf-ui-hud.{c,h}= (detect markers), =src/scripting/lf-script-api-magic.c= (choices, potions, magic items).  The milestone's state and its leftovers are in [[file:../roadmap.org][roadmap.org]].
+
 * Fedora packages
 
 Nothing new: the effect framework is plain GLib; the particle renderer uses graylib's raylib; SPELLS.STD and MAGIC.DEF come from the user's Daggerfall data.

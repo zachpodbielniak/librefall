@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T13:30:00-04:00
-#+updated: 2026-10-15T20:00:00-04:00
-#+version: 0.4.0
+#+updated: 2026-10-16T01:00:00-04:00
+#+version: 0.5.0
 
 The scripted play-throughs (=make test-play=) prove the simulation and =make test-window= photographs the dungeon, the weapon, an enemy, every M3 window, the exterior and the death screen (review the PNGs it keeps); this list covers what only a person at the window can judge: what is drawn, how walking feels, and that input reaches the right place.  Run every item against the real data (=LIBREFALL_ARENA2= or the autodetected Steam/GOG install), from a release build (=make=).  Note failures as tickets with the command line, the seed (printed by =--no-window= runs, or set with =--seed=) and a screenshot.
 
@@ -164,3 +164,41 @@ Start =build/release/librefall= with no options (the intro and title are the def
 ** Errors to watch for
 
 No =CRITICAL= or =WARNING= from librefall or libregnum between the intro and the first frame of the game, or while saving options.  The one expected warning is the missing SoundFont when none is installed.  =libdecor-gtk-WARNING= comes from the system's GLFW Wayland decorations, not from librefall.
+
+* M5: magic
+
+Start a quick-start game (=librefall --new-game --quick-start=; the Spellsword knows Shock, Chameleon and Slowfalling).  =-s debug.unlimited-magicka=true= keeps every spell affordable and =-s debug.spellmaker-anywhere=true= opens the crafting stations; =make test-window= photographs the same steps (=tests/window/m5-magic.lua=).
+
+** Casting
+
+1. B (or Backspace) opens the spellbook: the spells with their costs (unaffordable ones greyed), the effect panels with TEXT.RSC descriptions; a click selects, a second click (or Cast) readies the spell and closes the book.
+2. Attack with a spell ready: the element's hands (FIRE, FRST, POIS, SHOK, MJIC CIFs) play for seven steps, the spell leaves on the fifth with the cast sound; the spell points drop; Q recasts the last spell, X forgets the ready one.
+3. Shock (target at range): a blue billboard with a particle trail flies straight, lights the walls around it, bursts at a wall or an enemy with the impact animation and sound.  Fireball (area at range) bursts and hurts everyone within 4 m, the caster included.
+4. A touch spell with nobody in reach: "no target" and no spell points spent.  An area around caster spell hits the enemies around the player.
+5. Light and Mage Light light the room around the player; Levitate lifts the player off the ground and lets them fly with the movement keys, Slowfalling lands softly from any height, Jumping jumps higher.
+
+** Effects
+
+1. Each running spell has its icon in the HUD's top row (others' spells on the player in the bottom row); an icon blinks when the effect is about to end and goes when it ends.
+2. Chameleon, Shadow Form and Invisibility: enemies lose the player (invisible: always; Chameleon and Shadow: mostly).
+3. Paralysis on an enemy (Medusa's Gaze): it freezes, sprite and all, until the effect ends.  Paralysis on the player stops movement.
+4. Detect spells: yellow markers sit on the compass toward the enemies, magic or treasure within 14 m.
+5. Recall: a picker asks "Anchor" / "Teleport"; Anchor marks the spot, a later Recall's Teleport returns there, also from another space.  Create Item: a picker of 29 items, the chosen one appears in the inventory and vanishes when the spell ends.  Escape or a click beside the picker cancels without reopening.
+6. Diseases from monster hits show their messages day by day; Cure Disease and Cure Poison end them.
+
+** Potions, magic items and crafting
+
+1. U (or N) opens the use magic item picker: potions and items with a "cast when used" power; drinking a potion applies it and removes one bottle.
+2. F8 opens the spellmaker (with =debug.spellmaker-anywhere=): pick a group and subgroup, edit duration / chance / magnitude, target and element, name and icon; costs update; buying adds the spell to the book.
+3. F10 opens the potion maker: ingredients go into the cauldron, a known recipe mixes a potion for its price; a wrong mix wastes the ingredients.
+4. Equal opens the item maker: select an item, add powers and side effects within its capacity, rename, enchant for gold.
+5. Magic items in loot are unidentified (base item name) until identified; artifacts show their MAGIC.DEF name and image.
+
+** Enemies and saves
+
+1. Imps, ghosts, wraiths, daedra and liches cast at the player (missiles from them; touch spells up close); a cast spends their spell points.
+2. Quicksave (F9) with spells running, quickload (F12): the icons, durations, the Recall anchor and the spellbook are back.
+
+** Errors to watch for
+
+No =CRITICAL= or =WARNING= from librefall or libregnum while casting, during missile flights, with the magic windows open, or across a save and load.  The one expected warning is still the missing SoundFont when none is installed.
