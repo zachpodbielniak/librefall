@@ -122,6 +122,10 @@ struct _LfQuestSessionWorld {
 	LfQswDungeonFunc     dungeon_func;
 	gpointer             sites_data;
 
+	/* the world's own random stream (sites, names, offers), so binding
+	 * never shifts the session's combat and loot rolls */
+	LfRandom            *random;
+
 	/* people and offers */
 	LfNpc               *questor;       /* the NPC a starting quest's Questor binds to */
 	LfNpc               *last_clicked;  /* QuestMachine.LastNPCClicked */
@@ -164,6 +168,10 @@ lf_qsw_building_faction(
 	LfQuestSessionWorld *self,
 	gint                 key
 );
+
+/* the world's random stream, seeded from the session seed on first use */
+G_GNUC_INTERNAL LfRandom *
+lf_qsw_random(LfQuestSessionWorld *self);
 
 /* connects / disconnects the town handlers (lf-quest-session-world-town.c) */
 G_GNUC_INTERNAL void

@@ -236,7 +236,7 @@ lf_quest_session_world_get_offer(
 	offerer(self, questor, &who);
 	name = NULL;
 	if (who.group != LF_GUILD_GROUP_NONE)
-		name = lf_quest_lists_pick_guild_quest_ranked(lists, lf_session_get_random(self->session),
+		name = lf_quest_lists_pick_guild_quest_ranked(lists, lf_qsw_random(self),
 		                                             who.group, who.member, who.rank,
 		                                             who.reputation, who.divine);
 	if (name == NULL && who.person != NULL && who.person->sgroup >= 0 &&
@@ -251,7 +251,7 @@ lf_quest_session_world_get_offer(
 		                           : 0;
 		level = lf_session_get_player(self->session) != NULL
 		        ? lf_entity_get_level(LF_ENTITY(lf_session_get_player(self->session))) : 1;
-		name = lf_quest_lists_pick_social_quest_leveled(lists, lf_session_get_random(self->session),
+		name = lf_quest_lists_pick_social_quest_leveled(lists, lf_qsw_random(self),
 		                                               who.person->sgroup, reputation, level);
 	}
 	if (name == NULL) {

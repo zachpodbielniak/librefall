@@ -46,6 +46,9 @@
 
 #define HOOK_OWNER "quest-session-world"
 
+/* mixed into the session seed for the world's own stream ("QUEST") */
+#define RANDOM_STREAM (G_GUINT64_CONSTANT(0x5155455354))
+
 /* RemoteTownSite: random draws before houses fall back, and before giving up */
 #define REMOTE_FALLBACK_ATTEMPTS (250)
 #define REMOTE_MAX_ATTEMPTS      (500)
@@ -188,6 +191,7 @@ lf_quest_session_world_dispose(GObject *object)
 	g_clear_object(&self->last_clicked);
 	g_clear_object(&self->factions);
 	g_clear_object(&self->names);
+	g_clear_object(&self->random);
 	if (self->persons != NULL)
 		g_ptr_array_set_size(self->persons, 0);
 	G_OBJECT_CLASS(lf_quest_session_world_parent_class)->dispose(object);
@@ -279,6 +283,15 @@ request(
 	const gchar         *text
 ){
 	g_signal_emit(self, signals[SIGNAL_REQUEST], 0, uid, what, value, text);
+}
+
+LfRandom *
+lf_qsw_random(LfQuestSessionWorld *self)
+{
+	if (self->random == NULL)
+		self->random = lf_random_new((self->session != NULL ? (guint64)lf_session_get_seed(self->session)
+		                                                    : 0) ^ RANDOM_STREAM);
+	return self->random;
 }
 
 static LfEntity *
@@ -648,6 +661,7 @@ reset(LfQuestSessionWorld *self)
 	g_ptr_array_set_size(self->messages, 0);
 	g_clear_object(&self->questor);
 	g_clear_object(&self->last_clicked);
+	g_clear_object(&self->random);
 	lf_qsw_clear_offer(self);
 	if (self->session != NULL && lf_session_get_quest_lists(self->session) != NULL)
 		lf_quest_lists_set_accepted(lf_session_get_quest_lists(self->session), NULL);
@@ -1082,7 +1096,7 @@ random_name(
 	if (generator == NULL)
 		return NULL;
 	return lf_name_generator_full_name(generator, region_bank(region), gender,
-	                                   lf_session_get_random(self->session));
+	                                   lf_qsw_random(self));
 }
 
 /*
@@ -1291,7 +1305,7 @@ random_index(
 	LfQuestSessionWorld *self,
 	guint                n
 ){
-	return lf_random_range(lf_session_get_random(self->session), 0, (gint)n);
+	return lf_random_range(lf_qsw_random(self), 0, (gint)n);
 }
 
 /* a random building of a candidate list into the binding */

@@ -323,7 +323,7 @@ static const struct {
 	  "Item _note_ letter used 1012\n"
 	  "Item _reward_ gold range 10 to 10\n"
 	  "\n"
-	  "Person _keeper_ group Innkeeper male anyInfo 1013\n"
+	  "Person _keeper_ group Innkeeper male local anyInfo 1013\n"
 	  "\n"
 	  "Place _inn_ local tavern\n"
 	  "Place _home_ local house\n"
