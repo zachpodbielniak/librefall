@@ -9,6 +9,7 @@
  * the LfWorld of the session the API learnt from world-ready:
  *
  *   space(), map_x(), map_y(), location(), region()     where the player is
+ *   hour(), advance_to_hour(hour)                       the world clock
  *   object_count([kind]), object_id(index[, kind])      the active space's
  *   nearest([kind]), object_x/_y/_z(id), object_kind(id) scene objects
  *   object_building(id), building_door(index), find_door(bx, by, record)
@@ -300,6 +301,106 @@ find_location(
 /* =========================================================================
  * Where the player is
  * ========================================================================= */
+
+/* the session's world clock, or an error naming @name */
+static LfWorldTime *
+require_clock(
+	gpointer      user_data,
+	const gchar  *name,
+	GError      **error
+){
+	LfSession *session;
+	LfWorldTime *clock;
+
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), name, error);
+	if (session == NULL)
+		return NULL;
+	clock = lf_session_get_world_time(session);
+	if (clock == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "%s: the session has no world clock",
+		            name);
+		return NULL;
+	}
+	return clock;
+}
+
+/* lf.world.hour() -> the time of day in hours (14.5 is 14:30) */
+static gboolean
+host_world_hour(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfWorldTime *clock;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.world.hour", n_args, 0, 0, error))
+		return FALSE;
+	clock = require_clock(user_data, "lf.world.hour", error);
+	if (clock == NULL)
+		return FALSE;
+	lf_script_return_double(return_value,
+	                        (gdouble)lf_world_time_get_hour(clock) +
+	                        (gdouble)lf_world_time_get_minute(clock) / 60.0 +
+	                        lf_world_time_get_second(clock) / 3600.0);
+	return TRUE;
+}
+
+/*
+ * lf.world.advance_to_hour(hour) -> the hours that passed
+ *
+ * Raises the clock forward (never back, as resting and loitering do) to
+ * the next HOUR:00:00, the same day when that is still ahead, else the
+ * next day; already there passes no time.  The session sees the
+ * new hour at its next tick (time-of-day, the lighting and the song
+ * manager follow it then).
+ */
+static gboolean
+host_world_advance_to_hour(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfWorldTime *clock;
+	gdouble hour;
+	gint now;
+	gint seconds;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.world.advance_to_hour", n_args, 1, 1, error) ||
+	    !lf_script_require_number("lf.world.advance_to_hour", args, 0, &hour, error))
+		return FALSE;
+	if (hour < 0.0 || hour > 23.0 || hour != (gdouble)(gint)hour) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.world.advance_to_hour: the hour must be a whole number 0 .. 23, not %g",
+		            hour);
+		return FALSE;
+	}
+	clock = require_clock(user_data, "lf.world.advance_to_hour", error);
+	if (clock == NULL)
+		return FALSE;
+
+	/*
+	 * whole seconds from now to the next HOUR:00:00 (less than a day):
+	 * counting whole seconds keeps the hour and minute exact; the
+	 * current second's fraction stays on the clock
+	 */
+	now = lf_world_time_get_hour(clock) * 3600 + lf_world_time_get_minute(clock) * 60 +
+	      (gint)lf_world_time_get_second(clock);
+	seconds = (gint)hour * 3600 - now;
+	if (seconds < 0)
+		seconds += 24 * 3600;
+	lf_world_time_raise_time(clock, (gdouble)seconds);
+	lf_script_return_double(return_value, (gdouble)seconds / 3600.0);
+	return TRUE;
+}
 
 /* lf.world.space() -> "none" | "exterior" | "dungeon" | "interior" */
 static gboolean
@@ -978,6 +1079,8 @@ host_world_teleport_to(
 
 const LfHostFunction lf_script_api_world_functions[] = {
 	{ "lf_world_space", host_world_space },
+	{ "lf_world_hour", host_world_hour },
+	{ "lf_world_advance_to_hour", host_world_advance_to_hour },
 	{ "lf_world_map_x", host_world_map_x },
 	{ "lf_world_map_y", host_world_map_y },
 	{ "lf_world_location", host_world_location },

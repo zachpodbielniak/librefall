@@ -3,27 +3,29 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T17:00:00-04:00
-#+updated: 2026-10-15T21:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T22:00:00-04:00
+#+version: 0.2.0
 
 * What this is
 
 =tests/play= proves the simulation headless; it cannot show what is drawn.  Every =tests/window/*.lua= runs a new game in the game window instead, steers it through the =lf.*= API, asserts what a script can check, and writes one PNG per step with =lf.test.screenshot()=.  The screenshots are the record of what the player sees: geometry the right way out, walls and floors textured, sprites standing on the floor, the weapon at the bottom of the view, windows laid out on the 320x200 canvas.  They are kept for a person (or an agent) to look at.
 
-It needs the real game data and a display (Wayland or X11), so it is opt-in and never part of =make tests=:
+It needs the real game data and a display that presents frames, so it is opt-in and never part of =make tests=:
 
 #+begin_src sh
 make test-window                               # every script, real data autodetected
 LIBREFALL_ARENA2=~/games/DAGGER/ARENA2 make test-window
 make test-window WINDOW_SHOTS=/tmp/shots       # where the PNGs go (default build/<type>/screenshots)
 make test-window WINDOW_TIMEOUT=60             # seconds before a hung run is killed (default 180)
+make test-window WINDOW_DISPLAY=headless       # force the display (auto, host, headless, xvfb)
 #+end_src
 
 For one script =make test-window= runs, from inside =$(WINDOW_SHOTS)/<script>/= (emptied first):
 
 #+begin_src sh
-timeout 180 build/release/librefall --no-yaml-config --no-c-config --no-mods --seed 1 \
-	--new-game --quick-start --saves-dir "$(mktemp -d)" --script tests/window/m3-windows.lua
+tests/window/run-display.sh auto timeout 180 build/release/librefall --no-yaml-config \
+	--no-c-config --no-mods --seed 1 --new-game --quick-start --saves-dir "$(mktemp -d)" \
+	--script tests/window/m3-windows.lua
 #+end_src
 
 =WINDOW_FLAGS= (the isolation and the seed) is common to every script; =WINDOW_START= (default =--new-game --quick-start=) is how a script's game starts.  The quick start matters: =--new-game= alone skips the intro and the title but still opens character creation, so =world-ready= would never fire and a script that loads in the world would wait for the timeout.  A script whose header has a =-- window-start: FLAGS= line starts with =FLAGS= instead; =m4-front-end.lua= has an empty one, so it runs without =--new-game= and sees the intro and the title.
@@ -42,13 +44,23 @@ The user's configuration and mods are skipped and saves go to a temporary direct
 | Script           | Steps and screenshots |
 |------------------+-----------------------|
 | =m3-windows.lua= | =01-dungeon-start= (Privateer's Hold from the start marker), =02-weapon-drawn= (=lf.player.ready_weapon=), =03-dungeon-turned= (=lf.player.look=; asserts the window's view took the turn), =04-enemy= (2.5 units before the nearest living enemy), =05-inventory=, =06-loot= (=lf.items.open= on a treasure pile), =07-pause=, =08-save= (after =lf.save.save= so the list has a slot), =09-load=, =10-exterior= (=lf.world.exit=), =11-exterior-entrance= (turned back and walked away with =lf.player.move=; asserts the player moved), =12-death= (=lf.entity.kill= of the player; asserts =player-died= and the death screen) |
-
 | =m4-front-end.lua= | =window-start= empty (no =--new-game=): =01-intro= (the first cinematic; asserts =video-started=, or logs an install without one), =02-title= (=lf.frontend.skip_video()=; the title menu), =03-options= (=lf.ui.open("options")= over the title), =04-chargen-race= (=lf.frontend.new_game()=), then one PNG per creation window as =lf.chargen= drives the front end's creation: =05-chargen-gender=, =06-chargen-class-method=, =07-chargen-class-question=, =08-chargen-biography-method= (after the ten class answers), =09-chargen-biography-question=, =10-chargen-name= (after the biography), =11-chargen-face=, =12-chargen-bonus-stats=, =13-chargen-bonus-skills=, =14-chargen-reflexes=, =15-chargen-summary=; =16-game-start= (=accept()=: the front end starts the game; asserts =character-created=, one =new-game=, the created character in Privateer's Hold) |
-| =m4-lighting.lua= | =01-dungeon-lit= (Privateer's Hold lit; asserts lights, the torch, dim ambient, no sun), =02-dungeon-turned=, =03-dungeon-light-pool= (60 % of the way to the nearest light, looking at it), =04-dungeon-unlit= (=lf.lighting.set_enabled(false)=, the same view as M3 drew it), =05-daggerfall-day= (=lf.world.teleport_to=; asserts the sun, no torch), =06-interior= and =07-interior-turned= (the first building door), =08-daggerfall-night= and =09-daggerfall-night-turned= (=world.time-scale= 1000 until the night ambient; the torch and the city lights) |
-
-Under a compositor that stops frame callbacks for hidden windows (a window on another workspace blocks in =eglSwapBuffers=), or while the screen is locked or blanked (the GNOME screensaver: no frame is ever drawn, so every step waits for the timeout), run under Xvfb: =env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 xvfb-run -a -s "-screen 0 1280x800x24" make test-window= (llvmpipe, slow but complete).
+| =m4-lighting.lua= | the clock stands still (=world.time-scale= 0): =01-dungeon-lit= (Privateer's Hold lit; asserts lights, the torch, dim ambient, no sun), =02-dungeon-turned=, =03-dungeon-light-pool= (60 % of the way to the nearest light, looking at it), =04-dungeon-unlit= (=lf.lighting.set_enabled(false)=, the same view as M3 drew it), =05-daggerfall-day= (=lf.world.advance_to_hour(12)=, =lf.world.teleport_to=; asserts noon, the sun, no torch), =06-interior= and =07-interior-turned= (the first building door), =08-daggerfall-night= and =09-daggerfall-night-turned= (=lf.world.advance_to_hour(0)=, then the night ambient; asserts midnight, the torch and the city lights) |
 
 =make tests= compiles every script here (=/script-play/play/scripts-compile=) so a syntax error is caught without data or display.
+
+* The display
+
+The game window advances only when the compositor presents its frames: =eglSwapBuffers= blocks until it does.  A window on a hidden workspace, or any window while the screen is locked or blanked (the GNOME screen shield), is never presented, so the run would hang in its first =EndDrawing()= until the timeout.  Every run therefore goes through =tests/window/run-display.sh MODE COMMAND...=, =MODE= being =WINDOW_DISPLAY=:
+
+| =WINDOW_DISPLAY= | Display |
+|------------------+---------|
+| =auto= (default) | =host= when =WAYLAND_DISPLAY= or =DISPLAY= is set and =org.gnome.ScreenSaver.GetActive= is false (or there is no GNOME screensaver); else =headless= when =mutter= is installed; else =xvfb=; else =host= |
+| =host=           | the session's display, as the player sees it |
+| =headless=       | a private =mutter --headless --wayland --no-x11= with a =WINDOW_SIZE= virtual monitor (default 1280x800) on a private D-Bus session bus (=dbus-run-session=): the real GPU, every frame presented whatever the session's state; its log goes to =mutter.log= in the screenshot directory |
+| =xvfb=           | =xvfb-run= with X11 forced (llvmpipe: slow but complete) |
+
+The wrapper prints the display it chose.  Its exit status is the command's (the headless compositor's own is ignored: the command leaves its status in a file before mutter quits), so a failed assert, a script that does not load or the timeout still fail the run.  =run-display.sh --help= shows the usage.
 
 * Reviewing the screenshots
 

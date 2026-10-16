@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall roadmap
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T20:00:00-04:00
-#+version: 0.3.0
+#+updated: 2026-10-15T22:00:00-04:00
+#+version: 0.3.1
 
 * Milestone 1: asset layer and world viewer
 
@@ -98,7 +98,7 @@ Left for later milestones:
 - billboards are lit per quad on the CPU (no per-pixel light on flats); the sky dome stays dusk-orange late into the night; =player-torch-from-items= lights any carried torch, lantern or candle (no "use light source" or fuel yet); the lighting debug switch is =LIBREFALL_NO_LIGHTING= / =lf.lighting.set_enabled()= only;
 - the death screen still starts a new game (or opens the load window) instead of returning to the title menu; options read at start-up (resolution, renderer, skin, SoundFont, start camera) apply on the next start; the title menu's L/S/E hotkeys are not bound;
 - the rest window steps the session itself while the game is paused under it (as DFU's rest window ticks its rest);
-- a Wayland compositor that does not present a hidden window blocks in =eglSwapBuffers=; windowed checks run under Xvfb (=tests/window/README.org=).
+- a Wayland compositor that does not present a hidden window blocks in =eglSwapBuffers= (the game window itself, not only the checks); =make test-window= runs on a private headless mutter while the screen shield is up (=WINDOW_DISPLAY=, =tests/window/README.org=).
 
 * Upstream libregnum/graylib work
 

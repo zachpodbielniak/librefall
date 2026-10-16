@@ -162,11 +162,16 @@ test-play: bin
 # a new game with the quick-start character (WINDOW_START, so world-ready
 # fires and the script loads in the world); a script whose header has a
 # "-- window-start: FLAGS" line starts with FLAGS instead (empty: the
-# intro and the title, the script loading with the front end).  See
-# tests/window/README.org.
+# intro and the title, the script loading with the front end).  Every
+# run goes through tests/window/run-display.sh with WINDOW_DISPLAY:
+# auto (default) uses the session's display unless the screen shield is
+# up (locked or blanked: nothing is presented, so no frame is ever
+# drawn), and then a private headless mutter; host, headless and xvfb
+# force one.  See tests/window/README.org.
 WINDOW_SCRIPTS := $(sort $(wildcard tests/window/*.lua))
 WINDOW_SHOTS ?= $(OUTDIR)/screenshots
 WINDOW_TIMEOUT ?= 180
+WINDOW_DISPLAY ?= auto
 WINDOW_FLAGS ?= --no-yaml-config --no-c-config --no-mods --seed 1
 WINDOW_START ?= --new-game --quick-start
 
@@ -182,7 +187,8 @@ test-window: bin
 		if grep -q '^-- window-start:' "$$t"; then \
 			start=$$(sed -n 's/^-- window-start:[[:space:]]*//p' "$$t" | head -n 1); \
 		fi; \
-		if (cd "$$shots" && timeout $(WINDOW_TIMEOUT) $(abspath $(BIN)) $(WINDOW_FLAGS) $$start \
+		if (cd "$$shots" && "$(CURDIR)/tests/window/run-display.sh" $(WINDOW_DISPLAY) \
+				timeout $(WINDOW_TIMEOUT) $(abspath $(BIN)) $(WINDOW_FLAGS) $$start \
 				--saves-dir $$saves --script "$(CURDIR)/$$t"); then \
 			pass=$$((pass + 1)); \
 		else \
@@ -213,6 +219,7 @@ help:
 	@echo "  test-arena2  run reader tests against real Daggerfall data"
 	@echo "  test-play    run tests/play/*.lua headless against real data"
 	@echo "  test-window  run tests/window/*.lua in a window, keep screenshots"
+	@echo "               (WINDOW_DISPLAY=auto|host|headless|xvfb, WINDOW_TIMEOUT=180)"
 	@echo "  gir          $(GIR_FILE) and $(TYPELIB_FILE)"
 	@echo "  regen        regenerate default-config.yaml and the option reference"
 	@echo "  compile-commands  write compile_commands.json for clangd"

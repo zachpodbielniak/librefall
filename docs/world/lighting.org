@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall world lighting
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-15T22:00:00-04:00
+#+version: 0.1.1
 
 * Overview
 
@@ -122,7 +122,7 @@ See [[file:../mods/scripting-api.org][mods/scripting-api.org]].
 
 - =tests/test-lighting.c= (hermetic): the table's lights by record and context; zones; the records of the three builders (positions, merge, castle blocks); the rules in dungeon, exterior (noon, midnight, night scale, morning) and interior (lit, unlit, day, night) sessions; the torch scales and =player-torch-from-items=; =begin_draw= without a context; =lf.lighting= from Lua; with a display a hidden window renders a model quad unlit, ambient-lit (12 %) and torch-lit (the face turned to the torch brightens: normals point out).
 - =tests/arena2/test-arena2-data.c= (=/arena2/lighting/*=, =make test-arena2=): Privateer's Hold records its LIGHT objects with sane radii, Daggerfall's blocks record city lights, a Daggerfall interior its lamps.
-- =tests/window/m4-lighting.lua= (=make test-window=): screenshots of Privateer's Hold lit, turned, at a light pool and unlit; Daggerfall by day; an interior twice; Daggerfall at night twice.
+- =tests/window/m4-lighting.lua= (=make test-window=): screenshots of Privateer's Hold lit, turned, at a light pool and unlit; Daggerfall at noon; an interior twice; Daggerfall at midnight twice (the clock moved there with =lf.world.advance_to_hour()= and stopped, so each shot shows that hour).
 
 ** What the screenshots show (2026-10-15, llvmpipe, real data)
 

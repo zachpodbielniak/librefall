@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall building
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T20:00:00-04:00
-#+version: 0.3.0
+#+updated: 2026-10-15T22:00:00-04:00
+#+version: 0.3.1
 
 * Fedora packages
 
@@ -25,7 +25,7 @@ Milestone 3 (enemies, combat, loot, saves, sound effects) needs no new packages:
 
 Milestone 4 (front end, music, lighting) needs no new build packages: the MIDI synthesizer is libregnum's =LrgMidiSynth= on vendored, unmodified single-header TinySoundFont/TinyMidiLoader, cinematics use graylib's textures and audio streams.  At run time the music wants a General MIDI SoundFont: =fluid-soundfont-gm= installs =/usr/share/soundfonts/FluidR3_GM.sf2=, which librefall finds by itself (or set =audio.soundfont=); without one the game warns once and plays no music.
 
-Windowed checks without a visible desktop (=make test-window=, scripted screenshots, input driven by a script) run best under a virtual X server: =xorg-x11-server-Xvfb= (=xvfb-run=), plus =xdotool= and =ImageMagick= (=import=) to drive and photograph the window from outside; none of them is needed to build or play.  =make DEBUG=1 ASAN=1 tests= reads =tests/lsan.supp= for leaks inside GLFW's Wayland and EGL code (third party, kept until exit).
+Windowed checks (=make test-window=) need a display that presents frames.  While the screen is locked or blanked, or without a desktop, =tests/window/run-display.sh= starts a private headless compositor: =mutter= (Fedora package =mutter=, part of every GNOME install; =dbus-run-session= from =dbus-daemon=) with the real GPU, or else a virtual X server, =xorg-x11-server-Xvfb= (=xvfb-run=, software GL, slow).  Neither is needed to build or play.  =make DEBUG=1 ASAN=1 tests= reads =tests/lsan.supp= for leaks inside GLFW's Wayland and EGL code (third party, kept until exit).
 
 On Immutablue/Hyacinth Macaw add these to the image build; for a quick experiment use =bootc usr-overlay= only after deciding to.
 

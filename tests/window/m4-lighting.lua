@@ -1,6 +1,6 @@
 -- m4-lighting.lua - milestone 4 lighting as the player sees it: Privateer's
--- Hold lit by its torches and the player's torch, Daggerfall by day and by
--- night, and a building interior
+-- Hold lit by its torches and the player's torch, Daggerfall at noon and at
+-- midnight, and a building interior
 --
 -- Copyright (C) 2026 Zach Podbielniak
 -- SPDX-License-Identifier: AGPL-3.0-or-later
@@ -15,10 +15,12 @@
 -- lighting state lf.lighting reports.  What to look for in the PNGs
 -- (docs/world/lighting.org): the dungeon dark between its torches with a
 -- warm pool of light around the player, lit flats bright, nothing black
--- or inside-out; the same view unlit for comparison; Daggerfall by day
+-- or inside-out; the same view unlit for comparison; Daggerfall at noon
 -- shaded by the sun (faces turned away darker, never black); the
--- interior lit by its candles and lamps; Daggerfall at night dark blue
--- with the city lights and the torch.
+-- interior lit by its candles and lamps; Daggerfall at midnight dark blue
+-- with the city lights and the torch.  The clock is moved forward to
+-- 12:00 and 00:00 with lf.world.advance_to_hour() and stopped
+-- (world.time-scale 0) so each shot shows that hour.
 --
 -- Advances from draw-hud (once per drawn frame), as m3-windows.lua.
 
@@ -26,12 +28,14 @@
 local SHOT_LIMIT = 600
 local WAIT_LIMIT = 6000
 
--- drawn frames the clock keeps running (x1000) once the night has come
-local NIGHT_FRAMES = 400
+-- drawn frames the midnight lighting must hold before its shot
+local NIGHT_FRAMES = 30
 night_frames = 0
 
 lf.test.assert_eq(lf.world.space(), "dungeon", "a new game starts inside the dungeon")
 lf.config_set("debug.god-mode", true)
+-- the clock stands still: every shot is at the hour the script set
+lf.config_set("world.time-scale", 0)
 
 -- LuaJIT (Lua 5.1): math.atan takes one argument; see m3-fight-loot-save.lua
 local atan2 = math.atan2 or math.atan
@@ -93,6 +97,7 @@ local steps = {
 	  end },
 	{ name = "05-daggerfall-day", wait = 240,
 	  act = function()
+		lf.world.advance_to_hour(12)
 		lf.world.teleport_to("Daggerfall", "Daggerfall")
 		lf.player.look(0, 5)
 	  end,
@@ -100,7 +105,9 @@ local steps = {
 		lf.test.assert_eq(lf.world.space(), "exterior", "outside in Daggerfall")
 		lf.test.assert(lf.lighting.sun(), "the sun shines by day")
 		lf.test.assert(not lf.lighting.torch(), "no torch by day")
-		lf.log("day ambient", lf.lighting.ambient(), "sun", lf.lighting.sun(0))
+		lf.test.assert(math.abs(lf.world.hour() - 12) < 0.01, "the shot is at noon")
+		lf.log("noon: hour", lf.world.hour(), "ambient", lf.lighting.ambient(),
+		       "sun", lf.lighting.sun(0))
 	  end },
 	{ name = "06-interior", wait = 90,
 	  before = function()
@@ -124,12 +131,12 @@ local steps = {
 	  act = function()
 		lf.player.approach(lf.world.nearest("static-door"))
 		lf.test.assert_eq(lf.player.activate(), "exited", "out of the building")
-		-- run the clock to the night (world time follows world.time-scale live)
-		lf.config_set("world.time-scale", 1000)
+		-- forward to midnight; the session sees the hour at its next tick
+		lf.world.advance_to_hour(0)
 	  end,
 	  after = function()
-		-- full night: the ambient at its floor (exterior-night x exposure),
-		-- then a few more game hours so the sky is dark too
+		-- full night: the ambient at its floor (exterior-night x exposure)
+		-- for a few frames, so the sky has followed too
 		if lf.world.space() == "exterior" and lf.lighting.torch() and lf.lighting.ambient() < 0.16 then
 			night_frames = night_frames + 1
 		end
@@ -146,7 +153,9 @@ local steps = {
 	  check = function()
 		lf.test.assert(lf.lighting.torch(), "the torch burns at night")
 		lf.test.assert(lf.lighting.lights() > 0, "the city lights are on")
-		lf.log("night lights", lf.lighting.lights(), "ambient", lf.lighting.ambient())
+		lf.test.assert(lf.world.hour() < 0.01, "the shot is at midnight")
+		lf.log("midnight: hour", lf.world.hour(), "lights", lf.lighting.lights(),
+		       "ambient", lf.lighting.ambient())
 	  end },
 	{ name = "09-daggerfall-night-turned", wait = 10,
 	  act = function()

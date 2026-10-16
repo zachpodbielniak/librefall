@@ -739,6 +739,16 @@ static const gchar synthetic_opening[] =
 	"lf.test.assert_eq(lf.test.count('dungeon-enter'), 1, 'one dungeon-enter')\n"
 	"lf.test.assert_eq(lf.test.count('dungeon-exit'), 1, 'one dungeon-exit')\n"
 	"lf.test.assert_eq(lf.test.count('space-changed'), 2, 'two transitions')\n"
+	"local start = lf.world.hour()\n"
+	"lf.test.assert(start >= 0 and start < 24, 'the time of day')\n"
+	"local passed = lf.world.advance_to_hour(12)\n"
+	"lf.test.assert(math.abs(lf.world.hour() - 12) < 1 / 3600, 'noon')\n"
+	"lf.test.assert(math.abs(passed - (12 - start) % 24) < 1 / 3600, 'the hours to noon')\n"
+	"lf.test.assert_eq(lf.world.advance_to_hour(12), 0, 'noon already')\n"
+	"lf.test.assert_eq(lf.world.advance_to_hour(0), 12, 'forward to midnight')\n"
+	"lf.test.assert(lf.world.hour() < 1 / 3600, 'midnight')\n"
+	"lf.test.assert(not pcall(lf.world.advance_to_hour, 24), 'no hour 24')\n"
+	"lf.test.assert(not pcall(lf.world.advance_to_hour, 1.5), 'whole hours only')\n"
 	"lf.test.quit(0)\n";
 
 static void

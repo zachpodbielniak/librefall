@@ -105,6 +105,8 @@ The latched input is the script's own =LfMotorInput=, handed to =lf_session_set_
 | =space()= | none | =none=, =exterior=, =dungeon=, =interior= | |
 | =map_x()=, =map_y()= | none | world map pixel, =nil= in =none= | inside: the location's pixel |
 | =location()=, =region()= | none | names, or =nil= away from locations | |
+| =hour()= | none | the time of day in hours (=14.5= is 14:30) | the session's =LfWorldTime=; works without a world |
+| =advance_to_hour(hour)= | whole hour 0 .. 23 | the hours that passed | raises the clock forward (never back, as resting does) to the next =hour=:00, the same day when still ahead, else the next; already there passes nothing; the session sees the hour at its next tick (=time-of-day=, the lighting, the song manager); keep =world.time-scale= 0 to hold it there |
 | =object_count([kind])= | =LfSceneObjectKind= nick | count | the active space's objects, see below |
 | =object_id(index [, kind])= | zero-based index | load id, =nil= past the end | |
 | =nearest([kind])= | nick | load id of the object whose centre is closest to the feet, or =nil= | |
