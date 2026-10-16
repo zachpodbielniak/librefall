@@ -706,6 +706,14 @@ enemy_from_spawn(
 	 * distance type of fixed and random enemies (M7 contract) */
 	if (lf_enemy_get_ai(enemy) != NULL)
 		lf_enemy_ai_set_spawn_distance_type(lf_enemy_get_ai(enemy), spawn->sound_index);
+	/* M7 (enemy AI lane request 4): an enemy placed in water knows the
+	 * block's water level at once (RDBLayout.AddEnemy's WaterLevel) */
+	if (water && lf_enemy_get_ai(enemy) != NULL && self->collision != NULL) {
+		gfloat surface;
+
+		if (lf_collision_world_get_water_surface(self->collision, spawn->position, &surface))
+			lf_enemy_ai_set_water_level(lf_enemy_get_ai(enemy), surface);
+	}
 	load_sprite(self, enemy);
 	feet[0] = spawn->position[0];
 	feet[1] = spawn->position[1];
@@ -924,7 +932,6 @@ on_space_changed(
 ){
 	LfEntityManager *self;
 
-	(void)space;
 	(void)previous;
 	self = LF_ENTITY_MANAGER(user_data);
 	store_active(self);
@@ -933,6 +940,17 @@ on_space_changed(
 	self->space_key = lf_world_get_space_key(world);
 	g_hash_table_remove_all(self->hurt21);
 	populate(self);
+	/* M7 (enemy AI lane request 4): the walk grid of a dungeon or an
+	 * interior is baked during the transition, not at the first pursuit */
+	if ((space == LF_SPACE_DUNGEON || space == LF_SPACE_INTERIOR) && self->config != NULL) {
+		g_autoptr(GError) error = NULL;
+		gboolean pathfinding;
+
+		pathfinding = TRUE;
+		g_object_get(self->config, "enhancements-enemy-pathfinding", &pathfinding, NULL);
+		if (pathfinding && lf_nav_grid_ensure_for_world(world, &error) == NULL && error != NULL)
+			g_debug("entity manager: no walk grid: %s", error->message);
+	}
 }
 
 /* ------------------------------------------------------------------ */

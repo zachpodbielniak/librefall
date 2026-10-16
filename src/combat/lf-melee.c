@@ -32,6 +32,8 @@
  */
 
 #include "librefall.h"
+#include "items/lf-items-private.h"
+#include "combat/lf-casting-private.h"
 #include "combat/lf-combat-private.h"
 #include "physics/lf-physics-private.h"
 
@@ -91,7 +93,29 @@ struct _LfMelee {
 	/* --- blood --- */
 	LfScene       *blood_scene;    /* weak */
 	GArray        *blood;          /* BloodSplash */
+
+	/* --- M7: the player's arrows in flight (PlayerArrow) --- */
+	GArray        *arrows;
 };
+
+/*
+ * one of the player's arrows in flight (DFU DaggerfallMissile with
+ * IsArrow, shot by WeaponManager); the bow is kept for the damage
+ * formulas when it lands
+ */
+typedef struct {
+	gfloat   position[3];
+	gfloat   direction[3];
+	gfloat   age;
+	gfloat   tick;       /* the swing's seconds per frame */
+	LfItem  *bow;        /* owned, nullable */
+} PlayerArrow;
+
+static void
+player_arrow_clear(gpointer data)
+{
+	g_clear_object(&((PlayerArrow *)data)->bow);
+}
 
 G_DEFINE_FINAL_TYPE(LfMelee, lf_melee, G_TYPE_OBJECT)
 
@@ -124,6 +148,7 @@ lf_melee_finalize(GObject *object)
 	self = LF_MELEE(object);
 	g_array_unref(self->gesture);
 	g_array_unref(self->blood);
+	g_array_unref(self->arrows);
 	G_OBJECT_CLASS(lf_melee_parent_class)->finalize(object);
 }
 
@@ -164,6 +189,8 @@ lf_melee_init(LfMelee *self)
 {
 	self->gesture = g_array_new(FALSE, FALSE, sizeof(GesturePoint));
 	self->blood = g_array_new(FALSE, FALSE, sizeof(BloodSplash));
+	self->arrows = g_array_new(FALSE, TRUE, sizeof(PlayerArrow));
+	g_array_set_clear_func(self->arrows, player_arrow_clear);
 	self->state = LF_WEAPON_STATE_IDLE;
 	self->direction = LF_SWING_DIRECTION_NONE;
 	self->swing_type = LF_WEAPON_TYPE_MELEE;
@@ -968,6 +995,26 @@ random_direction(LfMelee *self)
 /* swings                                                               */
 
 /* starts the strike animation of @direction with the current hand */
+/* the player's first ordinary arrow (WeaponManager: no quest arrows) */
+static LfItem *
+find_arrow(LfPlayer *player)
+{
+	LfItemCollection *items;
+	guint i;
+
+	items = lf_entity_get_items(LF_ENTITY(player));
+	for (i = 0; items != NULL && i < lf_item_collection_get_count(items); i++) {
+		LfItem *item;
+
+		item = lf_item_collection_get_item(items, i);
+		if (lf_item_get_group(item) == LF_ITEM_GROUP_WEAPONS &&
+		    lf_item_get_template_index(item) == LF_ITEM_TEMPLATE_ARROW &&
+		    lf_item_get_quest_uid(item) == 0)
+			return item;
+	}
+	return NULL;
+}
+
 static gboolean
 start_swing(
 	LfMelee          *self,
@@ -988,9 +1035,15 @@ start_swing(
 
 	resolve_hand(self, TRUE, &weapon, &left);
 
-	/* a bow always plays its release (DFU without bow drawback) */
-	if (weapon_type_of(self, weapon) == LF_WEAPON_TYPE_BOW)
+	/* a bow always plays its release (DFU without bow drawback); M7: it
+	 * needs an arrow (FPSWeapon: "You have no arrows.") */
+	if (weapon_type_of(self, weapon) == LF_WEAPON_TYPE_BOW) {
+		if (find_arrow(player) == NULL) {
+			lf_session_post_message(self->session, "You have no arrows.");
+			return FALSE;
+		}
 		direction = LF_SWING_DIRECTION_DOWN;
+	}
 	state = lf_melee_state_for_direction(direction);
 	if (state == LF_WEAPON_STATE_IDLE)
 		return FALSE;
@@ -1132,13 +1185,6 @@ resolve_hit(LfMelee *self)
 	             ? lf_melee_swing_sound(lf_item_get_template_index(self->swing_weapon))
 	             : LF_COMBAT_CLIP_SWING_HIGH_PITCH;
 
-	/* bows shoot arrows: missiles arrive with ranged combat (M4) */
-	if (self->swing_type == LF_WEAPON_TYPE_BOW) {
-		lf_session_play_sound(self->session, LF_COMBAT_CLIP_ARROW_SHOOT, NULL, 1.0f);
-		g_signal_emit(self, signals[SIGNAL_MISS], 0, NULL);
-		return;
-	}
-
 	/* the look ray from the eye */
 	lf_player_motor_get_eye_position(motor, eye);
 	lf_session_get_player_look(self->session, &yaw, &pitch);
@@ -1146,6 +1192,32 @@ resolve_hit(LfMelee *self)
 	forward[1] = sinf(DEG2RAD(pitch));
 	forward[2] = cosf(DEG2RAD(yaw)) * cosf(DEG2RAD(pitch));
 	collision = lf_player_motor_get_collision_world(motor);
+
+	/* M7: a bow shoots one of the player's arrows (WeaponManager: an
+	 * arrow missile flies from the eye along the look; it lands in
+	 * step_arrows()) */
+	if (self->swing_type == LF_WEAPON_TYPE_BOW) {
+		LfItem *arrow;
+
+		lf_session_play_sound(self->session, LF_COMBAT_CLIP_ARROW_SHOOT, NULL, 1.0f);
+		arrow = find_arrow(player);
+		if (arrow != NULL) {
+			PlayerArrow flight;
+
+			if (lf_item_get_stack_count(arrow) > 1)
+				lf_item_set_stack_count(arrow, lf_item_get_stack_count(arrow) - 1);
+			else
+				lf_item_collection_remove(lf_entity_get_items(LF_ENTITY(player)), arrow);
+			memset(&flight, 0, sizeof(flight));
+			memcpy(flight.position, eye, sizeof(flight.position));
+			memcpy(flight.direction, forward, sizeof(flight.direction));
+			flight.tick = self->tick;
+			flight.bow = self->swing_weapon != NULL ? (LfItem *)g_object_ref(self->swing_weapon) : NULL;
+			g_array_append_val(self->arrows, flight);
+		}
+		g_signal_emit(self, signals[SIGNAL_MISS], 0, NULL);
+		return;
+	}
 
 	if (entities != NULL) {
 		LfEntity *found;
@@ -1238,6 +1310,17 @@ resolve_hit(LfMelee *self)
 			lf_session_play_sound(self->session, swing_clip, NULL, 1.0f);
 	}
 
+	/* M7 (enemy AI lane request 6): WeaponManager knocks the enemy back
+	 * on every damaging hit and a hurt humanoid cries out one time in
+	 * 2.5 */
+	if (applied > 0 && LF_IS_ENEMY(target) && lf_enemy_get_ai(LF_ENEMY(target)) != NULL) {
+		lf_enemy_ai_apply_hit_knockback(lf_enemy_get_ai(LF_ENEMY(target)), LF_ENTITY(player),
+		                                applied, forward);
+		if (random != NULL && lf_random_range(random, 1, 101) <= 40)
+			lf_enemy_ai_play_pain_voice(lf_enemy_get_ai(LF_ENEMY(target)),
+			                            applied >= lf_entity_get_max_health(target) / 4);
+	}
+
 	/* the target turns on the player (HandleAttackFromSource) */
 	if (LF_IS_ENEMY(target)) {
 		LfEnemyAi *ai;
@@ -1267,6 +1350,166 @@ resolve_hit(LfMelee *self)
 		lf_player_tally_skill(player, LF_SKILL_CRITICAL_STRIKE, 1);
 		if (back)
 			lf_player_tally_skill(player, LF_SKILL_BACKSTABBING, 1);
+	}
+}
+
+/*
+ * arrow_hit:
+ * DFU WeaponManager.WeaponDamage for an arrow (arrowHit): the attack
+ * formulas with the bow, the hit or parry sound, blood, the knock-back
+ * and the pain voice, the arrow into the target's inventory, the target
+ * turning on the player, the archery skills.
+ */
+static void
+arrow_hit(
+	LfMelee           *self,
+	const PlayerArrow *flight,
+	LfEntity          *target,
+	const gfloat      *point
+){
+	LfPlayer *player;
+	LfRandom *random;
+	LfAttackResult result;
+	gfloat feet[3];
+	gfloat target_feet[3];
+	gboolean back;
+	gint applied;
+
+	player = get_player(self);
+	random = lf_session_get_random(self->session);
+	if (player == NULL || lf_entity_is_dead(target))
+		return;
+	lf_entity_get_position(LF_ENTITY(player), feet);
+	lf_entity_get_position(target, target_feet);
+	back = lf_melee_is_back_facing(target_feet, lf_entity_get_yaw(target), feet);
+	memset(&result, 0, sizeof(result));
+	if (random != NULL)
+		lf_formulas_calculate_attack(LF_ENTITY(player), target, flight->bow, LF_SWING_DIRECTION_DOWN,
+		                             back, flight->tick, random, &result);
+	applied = 0;
+	if (result.hit && result.damage > 0)
+		applied = lf_entity_damage(target, result.damage, LF_DAMAGE_SOURCE_MELEE, LF_ENTITY(player));
+	lf_session_play_sound(self->session, LF_COMBAT_CLIP_ARROW_HIT, point, 1.0f);
+	if (applied > 0) {
+		const LfMobileEnemy *definition;
+
+		definition = LF_IS_ENEMY(target) ? lf_enemy_get_definition(LF_ENEMY(target)) : NULL;
+		lf_melee_spawn_blood(self, lf_session_get_world(self->session),
+		                     definition != NULL ? definition->blood_index : 0, point);
+		if (LF_IS_ENEMY(target) && lf_enemy_get_ai(LF_ENEMY(target)) != NULL) {
+			lf_enemy_ai_apply_hit_knockback(lf_enemy_get_ai(LF_ENEMY(target)), LF_ENTITY(player),
+			                                applied, flight->direction);
+			if (random != NULL && lf_random_range(random, 1, 101) <= 40)
+				lf_enemy_ai_play_pain_voice(lf_enemy_get_ai(LF_ENEMY(target)),
+				                            applied >= lf_entity_get_max_health(target) / 4);
+		}
+	}
+	/* the arrow ends up in the target's inventory */
+	if (lf_entity_get_items(target) != NULL && lf_session_get_item_templates(self->session) != NULL) {
+		g_autoptr(LfItem) arrow = NULL;
+
+		arrow = lf_item_builder_create_weapon(lf_session_get_item_templates(self->session),
+		                                      LF_ITEM_TEMPLATE_ARROW, 0, lf_entity_get_gender(target),
+		                                      random, NULL);
+		if (arrow != NULL) {
+			lf_item_set_stack_count(arrow, 1);
+			lf_item_collection_add(lf_entity_get_items(target), arrow);
+		}
+	}
+	if (LF_IS_ENEMY(target)) {
+		lf_enemy_set_hostile(LF_ENEMY(target), TRUE);
+		if (lf_enemy_get_ai(LF_ENEMY(target)) != NULL && !lf_entity_is_dead(target))
+			lf_enemy_ai_set_target(lf_enemy_get_ai(LF_ENEMY(target)), LF_ENTITY(player));
+	}
+	if (result.hit)
+		g_signal_emit(self, signals[SIGNAL_HIT], 0, target, applied);
+	else
+		g_signal_emit(self, signals[SIGNAL_MISS], 0, target);
+	if (random != NULL) {
+		lf_player_tally_skill(player, LF_SKILL_ARCHERY, 1);
+		lf_player_tally_skill(player, LF_SKILL_CRITICAL_STRIKE, 1);
+		if (back)
+			lf_player_tally_skill(player, LF_SKILL_BACKSTABBING, 1);
+	}
+}
+
+/*
+ * step_arrows:
+ * Flies the player's arrows at the archers' speed: each step sweeps the
+ * arrow's sphere against the living entities and casts against the
+ * world; the nearest contact ends it.  An arrow flies on with the weapon
+ * sheathed and is lost at the end of its lifespan.
+ */
+static void
+step_arrows(
+	LfMelee *self,
+	gfloat   delta
+){
+	LfEntityManager *entities;
+	LfCollisionWorld *collision;
+	LfPlayerMotor *motor;
+	guint i;
+
+	if (self->arrows->len == 0 || self->session == NULL)
+		return;
+	entities = lf_session_get_entities(self->session);
+	motor = lf_session_get_player_motor(self->session);
+	collision = motor != NULL ? lf_player_motor_get_collision_world(motor) : NULL;
+	i = 0;
+	while (i < self->arrows->len) {
+		PlayerArrow *flight;
+		LfCollisionHit wall_hit;
+		LfEntity *victim;
+		gfloat length;
+		gfloat wall;
+		gfloat nearest;
+		guint k;
+
+		flight = &g_array_index(self->arrows, PlayerArrow, i);
+		flight->age += delta;
+		length = LF_ENEMY_AI_ARROW_SPEED * delta;
+		wall = G_MAXFLOAT;
+		if (collision != NULL &&
+		    lf_collision_world_raycast(collision, flight->position, flight->direction, length, &wall_hit))
+			wall = wall_hit.distance;
+		nearest = MIN(wall, length);
+		victim = NULL;
+		for (k = 0; entities != NULL && k < lf_entity_manager_get_count(entities); k++) {
+			LfEntity *other;
+			gfloat at;
+
+			other = lf_entity_manager_get_entity(entities, k);
+			if (LF_IS_PLAYER(other) || lf_entity_is_dead(other))
+				continue;
+			at = lf_casting_sweep_entity(other, flight->position, flight->direction, 0.15f, nearest);
+			if (at >= 0.0f && at <= nearest) {
+				nearest = at;
+				victim = other;
+			}
+		}
+		if (victim != NULL) {
+			g_autoptr(LfEntity) target = (LfEntity *)g_object_ref(victim);
+			PlayerArrow landed;
+			gfloat point[3];
+
+			for (k = 0; k < 3; k++)
+				point[k] = flight->position[k] + flight->direction[k] * nearest;
+			landed = *flight;
+			landed.bow = landed.bow != NULL ? (LfItem *)g_object_ref(landed.bow) : NULL;
+			g_array_remove_index(self->arrows, i);
+			arrow_hit(self, &landed, target, point);
+			g_clear_object(&landed.bow);
+			continue;
+		}
+		if (wall <= length || flight->age >= LF_ENEMY_AI_ARROW_LIFESPAN) {
+			if (wall <= length)
+				lf_session_play_sound(self->session, LF_COMBAT_CLIP_ARROW_HIT, wall_hit.position, 1.0f);
+			g_array_remove_index(self->arrows, i);
+			continue;
+		}
+		for (k = 0; k < 3; k++)
+			flight->position[k] += flight->direction[k] * length;
+		i++;
 	}
 }
 
@@ -1318,6 +1561,7 @@ lf_melee_update(
 		delta = 0.0f;
 	self->clock += delta;
 	update_blood(self, delta);
+	step_arrows(self, delta);
 
 	player = get_player(self);
 	if (self->session == NULL || player == NULL) {

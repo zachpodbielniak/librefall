@@ -33,7 +33,9 @@
  * - Game/UserInterface/ToolTip.cs: a dark box with the text under the
  *   hovered frame (DFU follows the pointer);
  * - Game/UserInterface/HUDEscortingNPCFaces.cs: the escorted people's
- *   faces (#LfEscortFaces) down the left edge.
+ *   faces (#LfEscortFaces) down the left edge;
+ * - Game/UserInterface/HUDBreathBar.cs (M7 integration, the movement
+ *   lane's request 10): the breath bar while short of breath.
  *
  * The extras hide while a built-in window is open.  The view state lives on the manager as object
  * data; the root's OnUpdate drives everything.
@@ -272,6 +274,56 @@ update_near_death(
 	}
 	lf_ui_texture_set_color(LF_UI_TEXTURE(veil), 0.75f, 0.0f, 0.0f, state->alpha);
 	lf_ui_frame_show(veil);
+}
+
+/*
+ * update_breath:
+ * M7 (movement lane request 10), Daggerfall Unity HUDBreathBar: a bar 6
+ * wide at x 306 whose full height is the live endurance, filled by the
+ * breath left, yellow, red below endurance / 8 + 4; shown while the
+ * player is short of breath (under water, then until it recovers).
+ */
+static void
+update_breath(
+	LfUiWindows *w,
+	LfSession   *session,
+	gboolean     hidden
+){
+	LfUiFrame *bar;
+	LfMovement *movement;
+	LfPlayer *player;
+	gint breath;
+	gint max_breath;
+	gint endurance;
+	gfloat fill;
+
+	bar = lf_ui_win_get(w, "HudBreathBar", LF_TYPE_UI_TEXTURE);
+	if (bar == NULL)
+		return;
+	movement = lf_session_get_movement(session);
+	player = lf_session_get_player(session);
+	if (hidden || movement == NULL || player == NULL) {
+		lf_ui_frame_hide(bar);
+		return;
+	}
+	breath = lf_movement_get_breath(movement);
+	max_breath = lf_movement_get_max_breath(movement);
+	if (max_breath <= 0 || breath >= max_breath) {
+		lf_ui_frame_hide(bar);
+		return;
+	}
+	endurance = lf_entity_get_attribute(LF_ENTITY(player), LF_ATTRIBUTE_ENDURANCE);
+	fill = (gfloat)endurance * CLAMP((gfloat)breath / (gfloat)max_breath, 0.0f, 1.0f);
+	if (fill <= 0.0f) {
+		lf_ui_frame_hide(bar);
+		return;
+	}
+	lf_ui_win_place(bar, 306.0f, 108.0f - fill, 6.0f, fill);
+	if (breath < (endurance >> 3) + 4)
+		lf_ui_texture_set_color(LF_UI_TEXTURE(bar), 148.0f / 255.0f, 12.0f / 255.0f, 0.0f, 1.0f);
+	else
+		lf_ui_texture_set_color(LF_UI_TEXTURE(bar), 247.0f / 255.0f, 239.0f / 255.0f, 41.0f / 255.0f, 1.0f);
+	lf_ui_frame_show(bar);
 }
 
 static void
@@ -546,6 +598,7 @@ lf_ui_hud_extras_update(
 	large = config_bool(session, "ui-large-hud");
 	update_near_death(w, state, session, windows || lf_session_is_player_dead(session), elapsed);
 	update_riding(w, session, windows, large);
+	update_breath(w, session, windows || lf_session_is_player_dead(session));
 	update_mode_icon(w, session, windows, large);
 	update_large(w, state, session, windows, large);
 	update_faces(w, session, windows);
@@ -889,6 +942,9 @@ lf_ui_hud_extras_create(
 		lf_ui_frame_set_point(part, LF_UI_POINT_BOTTOM, NULL, LF_UI_POINT_BOTTOM, 0.0f, 0.0f);
 		lf_ui_frame_hide(part);
 	}
+	part = texture(w, root, "HudBreathBar", NULL, &local);
+	if (part != NULL)
+		lf_ui_frame_hide(part);
 	part = texture(w, root, "HudModeIcon", NULL, &local);
 	if (part != NULL) {
 		lf_ui_frame_set_size(part, ICON_W, ICON_H);

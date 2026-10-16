@@ -567,6 +567,27 @@ lf_overworld_get_ground_height(
 );
 
 /**
+ * lf_overworld_get_tile_at:
+ * @self: an #LfOverworld
+ * @x: engine X
+ * @z: engine Z
+ * @out_record: (out) (optional): the ground tile record (0 is water;
+ *   the rotate and flip bits are dropped)
+ *
+ * M7 (the movement lane's exterior water): the terrain tile under an
+ * engine position, Daggerfall Unity's StreamingWorld.PlayerTileMapIndex.
+ *
+ * Returns: %TRUE when the position lies on a loaded, sampled map pixel
+ */
+gboolean
+lf_overworld_get_tile_at(
+	LfOverworld *self,
+	gfloat       x,
+	gfloat       z,
+	guint       *out_record
+);
+
+/**
  * lf_overworld_ground_func: (skip)
  * @x: engine X
  * @z: engine Z

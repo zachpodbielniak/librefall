@@ -44,6 +44,7 @@
  */
 
 #include "librefall.h"
+#include "items/lf-items-private.h"
 #include "entity/lf-entity-private.h"
 #include "entity/lf-nav-grid.h"
 #include "combat/lf-casting-private.h"
@@ -3028,6 +3029,24 @@ hit_enemy(
 	return lf_entity_damage(LF_ENTITY(target), damage, source, LF_ENTITY(self->enemy));
 }
 
+gboolean
+lf_enemy_ai_play_pain_voice(
+	LfEnemyAi *self,
+	gboolean   heavy
+){
+	LfEntityManager *manager;
+
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+
+	manager = self->manager;
+	if (manager == NULL || self->enemy == NULL ||
+	    lf_entity_get_kind(LF_ENTITY(self->enemy)) != LF_ENTITY_KIND_CLASS ||
+	    lf_entity_is_dead(LF_ENTITY(self->enemy)))
+		return FALSE;
+	combat_voice(self, manager, FALSE, heavy);
+	return TRUE;
+}
+
 /* the miss: a swing sound (DFU PlayMissSound), or the target's parry */
 static void
 miss_sound(
@@ -3139,6 +3158,35 @@ shoot_arrow(
 }
 
 /*
+ * give_arrow:
+ * M7 (enemy AI lane request 10), DFU EnemyAttack.BowDamage: the arrow
+ * that struck ends up in the target's inventory, one plain arrow.
+ */
+static void
+give_arrow(
+	LfEnemyAi *self,
+	LfEntity  *target
+){
+	g_autoptr(LfItem) arrow = NULL;
+	g_autoptr(GError) error = NULL;
+	LfSession *session;
+
+	session = get_session(self);
+	if (session == NULL || lf_session_get_item_templates(session) == NULL ||
+	    lf_entity_get_items(target) == NULL || lf_entity_is_dead(target))
+		return;
+	arrow = lf_item_builder_create_weapon(lf_session_get_item_templates(session), LF_ITEM_TEMPLATE_ARROW,
+	                                      0, lf_entity_get_gender(target), lf_session_get_random(session),
+	                                      &error);
+	if (arrow == NULL) {
+		g_debug("enemy ai: no arrow item: %s", error != NULL ? error->message : "?");
+		return;
+	}
+	lf_item_set_stack_count(arrow, 1);
+	lf_item_collection_add(lf_entity_get_items(target), arrow);
+}
+
+/*
  * step_arrows:
  * Flies every arrow: its sphere is swept along this update's segment
  * against the entities (not the shooter) and the world; the nearest
@@ -3214,6 +3262,7 @@ step_arrows(
 				continue;
 			damage = strike(self, manager, target, right_hand(LF_ENTITY(self->enemy)), direction,
 			                TRUE, &landed);
+			give_arrow(self, target);
 			g_signal_emit(self, signals[SIGNAL_ATTACKED], 0, target, damage, landed);
 			continue;
 		}

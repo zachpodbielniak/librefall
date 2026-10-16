@@ -1818,6 +1818,21 @@ run_tick(
 			lf_building_directory_translate(self->buildings, offset);
 	}
 
+	/* --- M7 (movement lane request 1.3): outside, water is a terrain
+	 * tile (record 0, PlayerMotor.GetOnExteriorWaterMethod) --- */
+	{
+		LfOverworld *overworld;
+		guint record;
+
+		overworld = lf_world_get_space(self->world) == LF_SPACE_EXTERIOR
+		            ? lf_world_get_overworld(self->world) : NULL;
+		lf_player_motor_get_position(self->motor, feet);
+		lf_player_motor_set_on_water_tile(self->motor,
+		                                  overworld != NULL &&
+		                                  lf_overworld_get_tile_at(overworld, feet[0], feet[2], &record) &&
+		                                  record == 0);
+	}
+
 	/* --- doors, platforms and their collision --- */
 	lf_action_system_update(self->actions, (gfloat)delta);
 

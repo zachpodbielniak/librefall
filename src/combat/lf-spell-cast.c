@@ -432,7 +432,7 @@ spell_lighting(LfSpellCast *self)
 	return on;
 }
 
-/* the missiles' and the hand's lights for this tick (LfLighting) */
+/* the missiles', the hand's and the glowing enemies' lights for this tick (LfLighting) */
 static void
 update_lights(LfSpellCast *self)
 {
@@ -479,6 +479,35 @@ update_lights(LfSpellCast *self)
 			lf_casting_element_color(self->element, light.color);
 			light.radius = LF_CASTING_HAND_LIGHT_RADIUS;
 			light.intensity = LF_CASTING_HAND_LIGHT_INTENSITY;
+			g_array_append_val(lights, light);
+		}
+	}
+	/* M7 (enemy AI lane request 7): glowing enemies carry a light aura
+	 * (DFU MobileEnemy.GlowColor, LightAura 0.3 m above the sprite's
+	 * middle), a torch's reach at the definition's glow scale */
+	if (lf_session_get_entities(self->session) != NULL) {
+		LfEntityManager *entities;
+
+		entities = lf_session_get_entities(self->session);
+		for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+			LfEntity *entity;
+			LfMobileBillboard *billboard;
+			gfloat scale;
+
+			entity = lf_entity_manager_get_entity(entities, i);
+			if (!LF_IS_ENEMY(entity) || lf_entity_is_dead(entity))
+				continue;
+			billboard = lf_enemy_get_billboard(LF_ENEMY(entity));
+			memset(&light, 0, sizeof(light));
+			if (billboard == NULL || !lf_mobile_billboard_get_glow(billboard, light.color, &scale) ||
+			    scale <= 0.0f)
+				continue;
+			light.texture_archive = -1;
+			light.texture_record = -1;
+			lf_entity_get_position(entity, light.position);
+			light.position[1] += 1.0f + 0.3f;
+			light.radius = LF_LIGHTING_TORCH_RADIUS;
+			light.intensity = scale;
 			g_array_append_val(lights, light);
 		}
 	}

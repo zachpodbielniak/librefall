@@ -76,6 +76,7 @@ typedef struct {
 	LfLocation  *location;        /* the pixel's location, or NULL */
 	gfloat       anchor[3];       /* scene origin relative to the pixel origin */
 	gboolean     has_chunk;       /* sampling succeeded, terrain chunk set */
+	guint8      *tiles;           /* M7: the ground tilemap (rows north), NULL unsampled */
 	gboolean     location_built;
 	gboolean     uploaded;
 } PixelRecord;
@@ -149,6 +150,7 @@ pixel_record_free(gpointer data)
 	rec = (PixelRecord *)data;
 	g_clear_object(&rec->scene);
 	g_clear_pointer(&rec->location, lf_location_unref);
+	g_free(rec->tiles);
 	g_free(rec);
 }
 
@@ -636,6 +638,16 @@ load_pixel_from(
 		rec->scene = lf_scene_new(self->assets, self->hooks);
 		g_signal_emit(self, signals[SIGNAL_PIXEL_LOADED], 0, x, y);
 		return rec;
+	}
+
+	/* M7 (movement lane request 1.3/6): the tiles under the player's feet */
+	{
+		const guint8 *tilemap;
+		gsize n_tiles;
+
+		tilemap = lf_terrain_sample_get_tilemap(sample, &n_tiles);
+		if (tilemap != NULL && n_tiles == (gsize)LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM)
+			rec->tiles = (guint8 *)g_memdup2(tilemap, n_tiles);
 	}
 
 	if (!set_chunk(self, rec, sample, &error)) {
@@ -1428,6 +1440,45 @@ lf_overworld_get_ground_height(
 		return FALSE;
 	if (out_height != NULL)
 		*out_height = (gfloat)((gdouble)height - origin[1]);
+	return TRUE;
+}
+
+gboolean
+lf_overworld_get_tile_at(
+	LfOverworld *self,
+	gfloat       x,
+	gfloat       z,
+	guint       *out_record
+){
+	gdouble origin[3];
+	gdouble abs_x;
+	gdouble abs_z;
+	PixelRecord *rec;
+	gint px;
+	gint py;
+	gint col;
+	gint south;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
+
+	/* engine -> absolute: X from the map's west edge, Z from its north
+	 * edge (map pixel Y grows south) */
+	lf_streaming_plan_get_absolute_origin(self->plan, origin);
+	abs_x = (gdouble)x + origin[0];
+	abs_z = (gdouble)z + origin[2];
+	px = (gint)floor(abs_x / (gdouble)LF_TERRAIN_SIZE);
+	py = (gint)floor(abs_z / (gdouble)LF_TERRAIN_SIZE);
+	rec = lookup_record(self, px, py);
+	if (rec == NULL || rec->tiles == NULL)
+		return FALSE;
+	col = (gint)floor((abs_x - (gdouble)px * LF_TERRAIN_SIZE) / (gdouble)LF_TERRAIN_TILE_SIZE);
+	south = (gint)floor((abs_z - (gdouble)py * LF_TERRAIN_SIZE) / (gdouble)LF_TERRAIN_TILE_SIZE);
+	col = CLAMP(col, 0, LF_TERRAIN_TILEMAP_DIM - 1);
+	south = CLAMP(south, 0, LF_TERRAIN_TILEMAP_DIM - 1);
+	/* rows grow north */
+	if (out_record != NULL)
+		*out_record = rec->tiles[(gsize)(LF_TERRAIN_TILEMAP_DIM - 1 - south) * LF_TERRAIN_TILEMAP_DIM +
+		                         (gsize)col] & 0x3fu;
 	return TRUE;
 }
 

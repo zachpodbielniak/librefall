@@ -332,6 +332,10 @@ update_footsteps(LfSoundEvents *self)
 		return;
 	if (!lf_player_motor_is_grounded(motor))
 		return;
+	/* M7 (movement lane request 9): wading or on a flooded floor the
+	 * movement's splash is the step (DFU swaps the clips) */
+	if (lf_player_motor_get_water_depth(motor) != LF_WATER_DEPTH_NONE)
+		return;
 
 	self->distance += moved;
 	if (self->distance <= LF_SOUND_EVENTS_STEP_DISTANCE)

@@ -316,6 +316,23 @@ lf_enemy_ai_apply_hit_knockback(
 );
 
 /**
+ * lf_enemy_ai_play_pain_voice:
+ * @self: the AI of a humanoid enemy that was hurt
+ * @heavy: the hit took a quarter of its health or more
+ *
+ * M7 (enemy AI lane request 6): the hurt humanoid's voice (DFU
+ * EnemySounds.PlayCombatVoice), for the player's hits; nothing when
+ * `enhancements.combat-voices` is off, for monsters and the dead.
+ *
+ * Returns: %TRUE when a voice was asked for
+ */
+gboolean
+lf_enemy_ai_play_pain_voice(
+	LfEnemyAi *self,
+	gboolean   heavy
+);
+
+/**
  * lf_enemy_ai_is_target_in_sight:
  * @self: an #LfEnemyAi
  *

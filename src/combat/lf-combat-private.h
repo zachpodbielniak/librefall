@@ -27,6 +27,8 @@ G_BEGIN_DECLS
 /* --- DAGGER.SND clip numbers (DFU SoundClips) used by combat --- */
 
 #define LF_COMBAT_CLIP_ARROW_SHOOT          (3)
+/* M7: an arrow landing (DFU SoundClips.ArrowHit) */
+#define LF_COMBAT_CLIP_ARROW_HIT            (4)
 #define LF_COMBAT_CLIP_BODY_FALL            (15)
 #define LF_COMBAT_CLIP_DRAW_WEAPON          (78)
 #define LF_COMBAT_CLIP_SWING_LOW_PITCH      (105)
