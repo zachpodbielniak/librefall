@@ -1,0 +1,76 @@
+#+title: Destruction effects
+#+description: The 28 classes of Daggerfall Unity's Effects/Destruction ported onto LfEffect: continuous damage, damage, disintegrate, drains, transfers and the vampiric fortify base
+#+authors: Zach Podbielniak
+#+categories: librefall magic effects destruction
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:59:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/magic/effects/lf-effects-destruction.c= (unit U5.2a, with the contract's reference effect =Damage-Health=) ports every file of Daggerfall Unity's =Game/MagicAndEffects/Effects/Destruction= (MIT) onto the framework of [[file:effects.org][effects.org]].  =lf_effects_register_destruction()= registers the 25 concrete classes in the order of DFU's directory; the three abstract bases are private abstract GTypes:
+
+| DFU class                 | librefall type                      | Kind |
+|---------------------------+-------------------------------------+------|
+| =DrainEffect=             | =LfDrainEffect= (abstract, static)  | =LfIncumbentEffect= |
+| =TransferEffect=          | =LfTransferEffect= (abstract, static) | =LfDrainEffect= |
+| =VampiricFortifyEffect=   | =LfVampiricFortifyEffect= (abstract, =lf-effects-a-private.h=) | =LfIncumbentEffect= |
+
+Every concrete class is one final GType made by the =LF_EFFECTS_A_LEAF= macro of =lf-effects-a-private.h=: its instance init applies a row of =LfEffectsARow= (DFU's =SetProperties()= as data: key, classic group and subgroup, the short English group names, the TEXT.RSC records of the spellmaker and spellbook descriptions, the supported components, targets, elements, stations, school and the three =MakeEffectCosts= triples), its class init installs the family's virtual methods.  Other code reaches them by key only.
+
+* Effects
+
+| Key | Classic | Components | Targets / elements | Costs (A, B, offset) | Behaviour |
+|-----+---------+------------+--------------------+----------------------+-----------|
+| =ContinuousDamage-Fatigue= | 1/1 | duration, magnitude | other / all | D 20, 8; M 40, 28 | incumbent; every round fatigue down by the magnitude x 64 |
+| =ContinuousDamage-Health= | 1/0 | duration, magnitude | other / all | D 28, 8; M 40, 28 | incumbent; every round =lf_entity_damage()= (spell) |
+| =ContinuousDamage-SpellPoints= | 1/2 | duration, magnitude | other / all | D 40, 8; M 40, 28 | incumbent; every round spell points down |
+| =Damage-Fatigue= | 4/1 | magnitude | other / all | M 20, 28 | fatigue down by the magnitude x 64, aggro |
+| =Damage-Health= | 4/0 | magnitude | other / all | M 20, 28 | the contract's reference effect |
+| =Damage-SpellPoints= | 4/2 | magnitude | other / all | M 20, 28 | spell points down, aggro |
+| =Disintegrate= | 5/- | chance | other / all | C 80, 140 | the host dies (=lf_entity_die()=); a god mode player is restored to full health |
+| =Drain-<Attribute>= (8) | 7/0 .. 7/7 | magnitude, no icon | other / all | M 8, 100, 116 | =DrainEffect= |
+| =Transfer-<Attribute>= (8) | 11/0 .. 11/7 | magnitude, no icon | other / magic | M 60, 100, 40 | =TransferEffect= |
+| =Transfer-Health= | 11/8 | magnitude, no icon | other / magic | M 60, 100, 40 | host loses health, caster gains it (needs a caster) |
+| =Transfer-Fatigue= | 11/9 | magnitude, no icon | other / magic | M 60, 100, 40 | host loses fatigue x 64, caster gains it |
+
+Every class has the spellmaker station and the Destruction school.  The attribute subgroups follow =LfAttribute= (DFU =DFCareer.Stats=): 0 Strength, 1 Intelligence, 2 Willpower, 3 Agility, 4 Endurance, 5 Personality, 6 Speed, 7 Luck.  The TEXT.RSC records are DFU's (1504 .. 1526 and 1550 .. 1559 for the spellmaker, 1204 .. 1226 and 1250 .. 1259 for the spellbook; Drain Personality and Drain Speed use DFU's 1225 and 1224); the text itself comes from the user's TEXT.RSC.
+
+* Shared helpers
+
+- =lf_effects_a_handle_attack(host, caster)=: DFU =HandleAttackFromSource= as far as librefall has the systems: an enemy hit by the player's magic turns hostile (=lf_enemy_set_hostile()=) and its AI targets the player.  Health damage goes through =lf_entity_damage()=, whose =damaged= handler of =LfEnemy= does the same.
+- =lf_effects_a_player_aggro(effect)=: DFU =PlayerAggro=, the above when the caster is the player.
+- =lf_effects_a_damage_fatigue(effect, amount, multiplier)=: DFU =DamageFatigueFromSource=: a host that is neither the player nor a hostile enemy takes no fatigue damage (DFU's guard for Sleep on passive quest people), the amount is multiplied by =LF_FORMULAS_FATIGUE_MULTIPLIER= (64) for spell effects.
+
+* Drains
+
+A drain is an incumbent per attribute: the first drain of an attribute on a host lowers it by its magnitude (=lf_effect_set_stat_mod()=) and posts "You feel drained." to the player; later drains of the attribute (and transfers, which are drains, as in DFU's =IsLikeKind=) add their magnitude to the incumbent and are dropped.  The magnitude never takes the live value below 1 relative to the permanent value (DFU =IncreaseMagnitude=), so a drain alone never kills.
+
+Drains never run out of rounds: like DFU's =forcedRoundsRemaining= the rounds stay at 1 (=remove_round= returns it).  DFU ends a drain in its =HealAttributeDamage= override; librefall's framework heals attribute damage by raising the effects' modifiers directly (=lf_effect_manager_heal_attribute()=, =Heal-<Attribute>=, =lf_effect_manager_cure_all_attributes()=), so a drain reads its magnitude back from its modifier every tick (=constant_effect=) and ends once nothing is left: its rounds drop to 0 and the manager removes the bundle at the next magic round, exactly when DFU does.
+
+Two deliberate differences, both from that design:
+- a drain whose magnitude was saved to 0 (a full saving throw) ends at the next tick; DFU keeps it invisibly forever;
+- curing all attribute damage ends drains; DFU keeps their magnitude and re-applies it at the next drain of the attribute.
+
+Save data (=save_data=): =a{sv}= with ="magnitude"= (i), ="stat"= (the =LfAttribute= nick) and ="forced-rounds"= (i); malformed data is refused with =LF_ERROR_INVALID_DATA= (the manager logs a warning and keeps the base state).
+
+* Transfers
+
+=TransferEffect= is a drain on the target that also heals the caster's damage of the same attribute by the amount it added (=lf_effect_manager_heal_attribute()= on the caster's manager, DFU =HealCaster=), both when it becomes the incumbent and when it stacks.  =Transfer-Health= and =Transfer-Fatigue= are plain effects (not =TransferEffect=s, as in DFU): every round the host loses the magnitude and the caster gains the same amount, regardless of how much damage the host actually took; without a caster nothing happens.
+
+* Vampiric fortify
+
+DFU marks =VampiricFortifyEffect= as work in progress and no DFU effect implements it, so nothing registers it.  It is ported whole for mods and declared in =lf-effects-a-private.h= so a subclass (and the test) can name its attribute with =lf_vampiric_fortify_effect_set_stat()=:
+- only a player caster links; otherwise the effect resigns at once and is dropped;
+- the host is drained by the magnitude; the caster receives the same amount as a direct modifier (=lf_effect_manager_merge_direct_stat_mods()=) at each of the host's magic rounds, which the caster's own magic round clears;
+- the link breaks when the caster is gone or farther than =LF_EFFECTS_A_VAMPIRIC_LINK_DISTANCE= (25 m);
+- save data: ="stat"= (nick), ="caster-mods"= (=ai= of 8), ="forced-rounds"=.
+
+* Gaps until later milestones
+
+- DFU's =HandleAttackFromSource= also reports crimes against town people, traps souls in an equipped Azura's Star and breaks the caster's normal-power concealment; town people and crimes arrive with M6, concealment breaking belongs to the Illusion effects (U5.2b) and the manager.
+- A player at 0 health from =Disintegrate= dies; DFU's guild "avoid death" benefit arrives with the guilds (M6).
+
+* Tests
+
+=tests/test-effects-a.c= (hermetic): registration of every key and classic key, the properties as DFU sets them, each family on synthetic players and bare enemies (damage, fatigue hostility and aggro, continuous damage stacking and expiry, disintegrate with chance and god mode, drains stacking, clamping, healing out and cures, transfers including the fold into a drain incumbent and the vital transfers, the vampiric link with a test subclass), drain save data with malformed input, and the U5.2a fixture spells (=lf_tm5a_spells_std()=).  =tests/arena2/test-arena2-data.c= (=/arena2/m5/effects-a=, =make test-arena2=) maps every Destruction and Restoration slot of the user's SPELLS.STD to a registered effect and casts every spell made only of them on synthetic players.

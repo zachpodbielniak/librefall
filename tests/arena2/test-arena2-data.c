@@ -3169,6 +3169,117 @@ test_magic_def(void)
 	g_test_message("MAGIC.DEF: %u templates, %u artifacts", lf_magic_def_get_count(magic), artifacts);
 }
 
+/* --- U5.2a (m5-effects-a): Destruction and Restoration against SPELLS.STD --- */
+
+/* the classic groups of DFU's Effects/Destruction and Effects/Restoration */
+static gboolean
+effects_a_group(gint type)
+{
+	switch (type) {
+	case 1:   /* continuous damage */
+	case 3:   /* cure */
+	case 4:   /* damage */
+	case 5:   /* disintegrate */
+	case 7:   /* drain */
+	case 9:   /* fortify attribute */
+	case 10:  /* heal */
+	case 11:  /* transfer */
+	case 18:  /* regenerate */
+	case 20:  /* spell absorption */
+	case 26:  /* free action */
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
+/*
+ * every slot of the user's standard spells in the two schools maps to a
+ * registered effect, and every spell made only of them converts and
+ * lands on a synthetic pair of players (self spells on the caster)
+ * without failing
+ */
+static void
+test_m5_effects_a(void)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(LfSpellsStd) spells = NULL;
+	g_autoptr(LfEffectRegistry) registry = NULL;
+	g_autoptr(GError) error = NULL;
+	guint slots;
+	guint whole;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	path = lf_spells_std_find(arena2);
+	if (path == NULL) {
+		g_test_skip("SPELLS.STD is absent from this install (ARENA2 and DAGGER probed)");
+		return;
+	}
+	spells = lf_spells_std_new_from_file(path, &error);
+	g_assert_no_error(error);
+	registry = lf_effect_registry_new_builtin();
+	lf_effect_registry_set_standard_spells(registry, spells);
+
+	slots = 0;
+	whole = 0;
+	for (i = 0; i < lf_spells_std_get_count(spells); i++) {
+		const LfSpellRecord *record;
+		gboolean only_ours;
+		guint e;
+
+		record = lf_spells_std_get_record(spells, i);
+		only_ours = TRUE;
+		for (e = 0; e < LF_SPELL_EFFECT_COUNT; e++) {
+			const LfSpellEffect *slot;
+			g_autoptr(LfEffectEntry) entry = NULL;
+
+			slot = lf_spell_record_get_effect(record, e);
+			if (slot->type < 0)
+				continue;
+			if (!effects_a_group(slot->type)) {
+				only_ours = FALSE;
+				continue;
+			}
+			entry = lf_effect_registry_record_to_entry(registry, slot);
+			if (entry == NULL)
+				g_error("spell %u '%s' slot %u (%d/%d) has no effect", record->index,
+				        record->name, e, slot->type, slot->subtype);
+			slots++;
+		}
+		if (!only_ours)
+			continue;
+
+		/* the whole spell converts and lands */
+		{
+			g_autoptr(LfEffectBundleSettings) settings = NULL;
+			g_autoptr(LfEffectBundle) bundle = NULL;
+			g_autoptr(LfPlayer) caster = NULL;
+			g_autoptr(LfPlayer) target = NULL;
+			LfEntity *host;
+			guint r;
+
+			settings = lf_effect_registry_classic_spell_settings(registry, record->index, &error);
+			g_assert_no_error(error);
+			caster = lf_player_new("Caster", NULL);
+			target = lf_player_new("Target", NULL);
+			host = settings->target == LF_EFFECT_TARGET_CASTER ? LF_ENTITY(caster) :
+			       LF_ENTITY(target);
+			bundle = lf_effect_bundle_new(settings, LF_ENTITY(caster));
+			lf_effect_manager_receive_spell(lf_entity_get_effects(host), bundle);
+			for (r = 0; r < 5; r++) {
+				lf_effect_manager_magic_round(lf_entity_get_effects(host));
+				lf_effect_manager_update(lf_entity_get_effects(host), 0.1);
+			}
+			whole++;
+		}
+	}
+	g_test_message("SPELLS.STD: %u Destruction/Restoration slots mapped, %u spells of only "
+	               "those cast", slots, whole);
+	g_assert_cmpuint(slots, >, 0);
+}
+
 /* --- U4.8 (m4-video): cinematics through LfVideoPlayer --- */
 
 /*
@@ -4403,6 +4514,7 @@ main(
 	g_test_add_func("/arena2/m4/chargen-art", test_chargen_art);
 	g_test_add_func("/arena2/m4/chargen-data", test_chargen_data);
 	g_test_add_func("/arena2/m4/front-end", test_m4_front_end);
+	g_test_add_func("/arena2/m5/effects-a", test_m5_effects_a);
 
 	return g_test_run();
 }

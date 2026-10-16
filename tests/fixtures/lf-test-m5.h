@@ -76,6 +76,19 @@ lf_tm5_add_m5_data(const gchar *arena2);
 
 /* --- U5.2a/b/c (effects) blocks --- */
 
+/* U5.2a: SPELLS.STD records using the Destruction and Restoration classic
+ * keys (ids of lf_tm5a_spells_std(); magnitude 4-4 + 1-1 per 1) */
+#define LF_TM5A_SPELL_SAP     (30)  /* Drain-Strength 7/0 + ContinuousDamage-SpellPoints 1/2, touch, magic */
+#define LF_TM5A_SPELL_VIGOR   (31)  /* Fortify-Agility 9/3 + Cure-Poison 3/1, caster, magic */
+#define LF_TM5A_SPELL_UNMAKE  (32)  /* Disintegrate 5/- at range, fire */
+#define LF_TM5A_SPELL_MEND    (33)  /* Regenerate 18/- + SpellAbsorption 20/-, caster, magic */
+#define LF_TM5A_SPELL_SIPHON  (34)  /* Transfer-Health 11/8 + Heal-Luck 10/7, touch, magic */
+#define LF_TM5A_SPELL_COUNT   (5)
+
+/* SPELLS.STD with the LF_TM5A_SPELL_* records */
+GBytes *
+lf_tm5a_spells_std(void);
+
 /* --- U5.3 (casting) block --- */
 
 /* --- U5.4 (windows) block --- */
