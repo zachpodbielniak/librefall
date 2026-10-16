@@ -357,7 +357,8 @@ static const gchar magic_script[] =
 	"  check(lf.magic.has_effect('Heal-Health'), 'effect')\n"
 	"  check(string.find(lf.magic.active_effects(), 'Heal-Health', 1, true) ~= nil, 'list')\n"
 	"  check(lf.test.count('spell-cast') == 1, 'spell-cast hook')\n"
-	"  check(lf.test.count('effect-started') == 1, 'effect-started hook')\n"
+	/* the player's Passive-Specials (U5.2c) starts too */
+	"  check(lf.test.count('effect-started') >= 1, 'effect-started hook')\n"
 	"  check(lf.magic.register_effect('Script-Glow', 'Glow', '', 'duration,caster'), 'register')\n"
 	"  check(lf.magic.ready_spell() == nil, 'nothing ready')\n"
 	"  lf.magic.run_rounds(2)\n"

@@ -401,8 +401,10 @@ test_registry(void)
 	group = lf_effect_registry_get_templates_in_group(registry, "Heal",
 	                                                  LF_MAGIC_STATION_POTION_MAKER);
 	g_assert_cmpuint(group->len, ==, 1);
+	/* sorted keys (U5.2c's effects sort before the reference ones) */
 	keys = lf_effect_registry_get_keys(registry);
-	g_assert_cmpstr(keys[0], ==, LF_EFFECT_KEY_DAMAGE_HEALTH);
+	g_assert_true(g_strv_contains((const gchar * const *)keys, LF_EFFECT_KEY_DAMAGE_HEALTH));
+	g_assert_cmpint(g_strcmp0(keys[0], keys[1]), <, 0);
 
 	g_assert_cmpuint(lf_effect_registry_unregister_owner(registry, "mod-x"), ==, 1);
 	g_assert_null(lf_effect_registry_instantiate(registry, "Script-Glow", NULL));
@@ -723,10 +725,11 @@ test_rounds_and_mods(void)
 	/* two more rounds run, the third ends it */
 	lf_effect_manager_magic_round(manager);
 	lf_effect_manager_magic_round(manager);
+	/* spell bundles: the player's Passive-Specials (U5.2c) joins at the update */
 	g_assert_cmpint(lf_effect_get_rounds_remaining(effect), ==, 0);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 1);
+	g_assert_cmpuint(lf_effect_manager_count_bundles(manager, LF_BUNDLE_TYPE_SPELL), ==, 1);
 	lf_effect_manager_magic_round(manager);
-	g_assert_cmpuint(lf_effect_manager_get_bundle_count(manager), ==, 0);
+	g_assert_cmpuint(lf_effect_manager_count_bundles(manager, LF_BUNDLE_TYPE_SPELL), ==, 0);
 	lf_effect_manager_update(manager, 0.1);
 	g_assert_cmpint(lf_entity_get_attribute(LF_ENTITY(player), LF_ATTRIBUTE_STRENGTH), ==,
 	                strength);
