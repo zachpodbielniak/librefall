@@ -24,6 +24,14 @@
  * Floating origin: lf_collision_world_translate() moves the static
  * instances; objects follow their own transforms (their owner calls
  * lf_collision_world_update_object() after moving them).
+ *
+ * Movement lane: triangles tagged LF_COLLISION_TAG_WATER (the dungeon
+ * builder's water planes) never enter a mesh.  Classic water is a level,
+ * not a surface anything stands on or a ray stops at (DFU's water plane
+ * has no collider), so each static chunk keeps its water as rectangles
+ * (the X/Z bounds of each water triangle at its height) that
+ * lf_collision_world_get_water_surface() and lf_collision_world_fill_
+ * water() answer from.
  */
 
 #include "librefall.h"
@@ -52,11 +60,21 @@ typedef struct {
 	guint                refs;
 } ShapeEntry;
 
+/* A water rectangle of a static chunk, chunk-local. */
+typedef struct {
+	gfloat x0;
+	gfloat z0;
+	gfloat x1;
+	gfloat z1;
+	gfloat y;
+} WaterRect;
+
 /* One streamed static chunk. */
 typedef struct {
 	LrgCollisionMesh *mesh;          /* owned */
 	guint             instance;      /* handle in the root */
 	gfloat            origin[3];
+	GArray           *water;         /* WaterRect, owned, nullable */
 } StaticChunk;
 
 /* One scene object. */
@@ -207,6 +225,7 @@ chunk_free(gpointer data)
 
 	chunk = (StaticChunk *)data;
 	g_clear_object(&chunk->mesh);
+	g_clear_pointer(&chunk->water, g_array_unref);
 	g_free(chunk);
 }
 
@@ -294,26 +313,94 @@ lf_collision_world_new(void)
 
 /* --- static geometry --- */
 
-/* A mesh with a copy of the geometry's triangles, or NULL with error. */
+/*
+ * water_rect_add:
+ * The X/Z bounds and height of one water triangle (a flat plane: the
+ * highest vertex is the surface).  Identical rectangles (the two halves
+ * of a quad) are kept once.
+ */
+static void
+water_rect_add(
+	GArray       *water,
+	const gfloat *v
+){
+	WaterRect rect;
+	guint i;
+
+	rect.x0 = MIN(v[0], MIN(v[3], v[6]));
+	rect.x1 = MAX(v[0], MAX(v[3], v[6]));
+	rect.z0 = MIN(v[2], MIN(v[5], v[8]));
+	rect.z1 = MAX(v[2], MAX(v[5], v[8]));
+	rect.y = MAX(v[1], MAX(v[4], v[7]));
+	if (rect.x1 <= rect.x0 || rect.z1 <= rect.z0)
+		return;
+	for (i = 0; i < water->len; i++) {
+		const WaterRect *other;
+
+		other = &g_array_index(water, WaterRect, i);
+		if (other->x0 == rect.x0 && other->x1 == rect.x1 && other->z0 == rect.z0 &&
+		    other->z1 == rect.z1 && other->y == rect.y)
+			return;
+	}
+	g_array_append_val(water, rect);
+}
+
+/*
+ * mesh_from_geometry:
+ * A mesh with a copy of the geometry's solid triangles, or NULL with
+ * error; the water triangles go to @out_water (NULL when there are
+ * none).
+ */
 static LrgCollisionMesh *
 mesh_from_geometry(
 	LfCollisionGeometry  *geometry,
+	GArray              **out_water,
 	GError              **error
 ){
 	g_autoptr(LrgCollisionMesh) mesh = NULL;
 	g_autoptr(GError) lrg_error = NULL;
+	g_autoptr(GArray) solid = NULL;
+	g_autoptr(GArray) solid_tags = NULL;
+	g_autoptr(GArray) water = NULL;
 	const gfloat *vertices;
 	const guint32 *tags;
 	guint n_floats;
 	guint n_tags;
+	guint t;
 
+	*out_water = NULL;
 	mesh = lrg_collision_mesh_new();
 	vertices = lf_collision_geometry_get_vertices(geometry, &n_floats);
 	tags = lf_collision_geometry_get_tags(geometry, &n_tags);
 	if (vertices == NULL)
 		return (LrgCollisionMesh *)g_steal_pointer(&mesh);
 
+	/* split off the water (only when there is some: the common case copies nothing) */
+	for (t = 0; tags != NULL && t < n_tags && water == NULL; t++) {
+		if (tags[t] == LF_COLLISION_TAG_WATER)
+			water = g_array_new(FALSE, FALSE, sizeof(WaterRect));
+	}
+	if (water != NULL) {
+		solid = g_array_sized_new(FALSE, FALSE, sizeof(gfloat), n_floats);
+		solid_tags = g_array_sized_new(FALSE, FALSE, sizeof(guint32), n_tags);
+		for (t = 0; t < n_tags && (t + 1) * 9 <= n_floats; t++) {
+			if (tags[t] == LF_COLLISION_TAG_WATER) {
+				water_rect_add(water, vertices + t * 9);
+				continue;
+			}
+			g_array_append_vals(solid, vertices + t * 9, 9);
+			g_array_append_val(solid_tags, tags[t]);
+		}
+		vertices = solid->len > 0 ? (const gfloat *)solid->data : NULL;
+		n_floats = solid->len;
+		tags = (const guint32 *)solid_tags->data;
+		*out_water = (GArray *)g_steal_pointer(&water);
+		if (vertices == NULL)
+			return (LrgCollisionMesh *)g_steal_pointer(&mesh);
+	}
+
 	if (!lrg_collision_mesh_set_triangles(mesh, vertices, n_floats, tags, &lrg_error)) {
+		g_clear_pointer(out_water, g_array_unref);
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "collision geometry rejected: %s", lrg_error->message);
 		return NULL;
@@ -352,6 +439,7 @@ lf_collision_world_set_static(
 ){
 	StaticChunk *chunk;
 	LrgCollisionMesh *mesh;
+	GArray *water;
 
 	g_return_val_if_fail(LF_IS_COLLISION_WORLD(self), FALSE);
 	g_return_val_if_fail(geometry == NULL || LF_IS_COLLISION_GEOMETRY(geometry), FALSE);
@@ -359,8 +447,9 @@ lf_collision_world_set_static(
 
 	/* build first: a failure keeps the previous mesh */
 	mesh = NULL;
+	water = NULL;
 	if (geometry != NULL) {
-		mesh = mesh_from_geometry(geometry, error);
+		mesh = mesh_from_geometry(geometry, &water, error);
 		if (mesh == NULL)
 			return FALSE;
 	}
@@ -374,6 +463,7 @@ lf_collision_world_set_static(
 
 	chunk = g_new0(StaticChunk, 1);
 	chunk->mesh = mesh;
+	chunk->water = water;
 	if (!chunk_place(self, chunk)) {
 		chunk_free(chunk);
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "could not place the static collision mesh");
@@ -392,6 +482,7 @@ lf_collision_world_add_static(
 ){
 	StaticChunk *chunk;
 	LrgCollisionMesh *mesh;
+	GArray *water;
 	guint id;
 
 	g_return_val_if_fail(LF_IS_COLLISION_WORLD(self), 0);
@@ -402,12 +493,13 @@ lf_collision_world_add_static(
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "static chunk origin is not finite");
 		return 0;
 	}
-	mesh = mesh_from_geometry(geometry, error);
+	mesh = mesh_from_geometry(geometry, &water, error);
 	if (mesh == NULL)
 		return 0;
 
 	chunk = g_new0(StaticChunk, 1);
 	chunk->mesh = mesh;
+	chunk->water = water;
 	if (origin != NULL)
 		memcpy(chunk->origin, origin, sizeof(chunk->origin));
 	if (!chunk_place(self, chunk)) {
@@ -505,6 +597,7 @@ shape_acquire(
 	LfCollisionGeometry  *geometry,
 	GError              **error
 ){
+	g_autoptr(GArray) water = NULL;
 	ShapeEntry *shape;
 	LrgCollisionMesh *mesh;
 
@@ -514,7 +607,8 @@ shape_acquire(
 		return shape;
 	}
 
-	mesh = mesh_from_geometry(geometry, error);
+	/* moving objects carry no water: their water triangles are dropped */
+	mesh = mesh_from_geometry(geometry, &water, error);
 	if (mesh == NULL)
 		return NULL;
 	shape = g_new0(ShapeEntry, 1);
@@ -1214,4 +1308,129 @@ lf_collision_world_get_object_transform(
 		}
 	}
 	return FALSE;
+}
+
+/* --- movement lane: water --- */
+
+/* the highest surface of @chunk's water over @position's X/Z */
+static gboolean
+chunk_water_surface(
+	const StaticChunk *chunk,
+	const gfloat      *position,
+	gfloat            *surface
+){
+	gboolean found;
+	gfloat x;
+	gfloat z;
+	guint i;
+
+	found = FALSE;
+	if (chunk == NULL || chunk->water == NULL)
+		return FALSE;
+	x = position[0] - chunk->origin[0];
+	z = position[2] - chunk->origin[2];
+	for (i = 0; i < chunk->water->len; i++) {
+		const WaterRect *rect;
+		gfloat y;
+
+		rect = &g_array_index(chunk->water, WaterRect, i);
+		if (x < rect->x0 || x > rect->x1 || z < rect->z0 || z > rect->z1)
+			continue;
+		y = rect->y + chunk->origin[1];
+		if (!found || y > *surface)
+			*surface = y;
+		found = TRUE;
+	}
+	return found;
+}
+
+gboolean
+lf_collision_world_get_water_surface(
+	LfCollisionWorld *self,
+	const gfloat     *position,
+	gfloat           *out_surface
+){
+	GHashTableIter iter;
+	gpointer value;
+	gboolean found;
+	gfloat best;
+	gfloat surface;
+
+	g_return_val_if_fail(LF_IS_COLLISION_WORLD(self), FALSE);
+	g_return_val_if_fail(position != NULL, FALSE);
+
+	if (!vec3_finite(position))
+		return FALSE;
+	found = chunk_water_surface(self->main_static, position, &best);
+	g_hash_table_iter_init(&iter, self->chunks);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		if (chunk_water_surface((const StaticChunk *)value, position, &surface) &&
+		    (!found || surface > best)) {
+			best = surface;
+			found = TRUE;
+		}
+	}
+	if (found && out_surface != NULL)
+		*out_surface = best;
+	return found;
+}
+
+static void
+chunk_fill_water(
+	const StaticChunk *chunk,
+	LfWater           *water
+){
+	guint i;
+
+	if (chunk == NULL || chunk->water == NULL)
+		return;
+	for (i = 0; i < chunk->water->len; i++) {
+		const WaterRect *rect;
+		gfloat y;
+
+		rect = &g_array_index(chunk->water, WaterRect, i);
+		y = rect->y + chunk->origin[1];
+		/* the classic level back from the height (lf_water_level_to_engine()) */
+		lf_water_add_region(water, rect->x0 + chunk->origin[0], rect->z0 + chunk->origin[2],
+		                    rect->x1 + chunk->origin[0], rect->z1 + chunk->origin[2], y,
+		                    (gint)lroundf(-y / LF_WORLD_SCALE));
+	}
+}
+
+void
+lf_collision_world_fill_water(
+	LfCollisionWorld *self,
+	LfWater          *water
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_if_fail(LF_IS_COLLISION_WORLD(self));
+	g_return_if_fail(LF_IS_WATER(water));
+
+	lf_water_clear(water);
+	chunk_fill_water(self->main_static, water);
+	g_hash_table_iter_init(&iter, self->chunks);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		chunk_fill_water((const StaticChunk *)value, water);
+}
+
+guint
+lf_collision_world_get_water_count(LfCollisionWorld *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+	guint n;
+
+	g_return_val_if_fail(LF_IS_COLLISION_WORLD(self), 0);
+
+	n = self->main_static != NULL && self->main_static->water != NULL ? self->main_static->water->len : 0;
+	g_hash_table_iter_init(&iter, self->chunks);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		const StaticChunk *chunk;
+
+		chunk = (const StaticChunk *)value;
+		n += chunk->water != NULL ? chunk->water->len : 0;
+	}
+	return n;
 }

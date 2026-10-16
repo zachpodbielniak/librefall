@@ -33,10 +33,21 @@
  * the constant flags of the bound effect manager (lf_player_motor_bind_
  * effects()): paralysis, levitation (DFU LevitateMotor), slow falling and
  * the Jumping spell (DFU AcrobatMotor).  See docs/physics/player-motor.org.
+ *
+ * Movement lane: PlayerMotor.FixedUpdate's other motors run between
+ * steps 3 and 4 as in DFU: RappelMotor, ClimbingMotor and HangingMotor
+ * (lf-motor-climb.c), and the water tests of PlayerEnterExit with
+ * LevitateMotor's swimming (lf-motor-swim.c).  A climbing, hanging,
+ * swimming or rappelling body skips the ground and air steps.  Jumps
+ * use the Jumping skill and Athleticism (AcrobatMotor.HandleJumpInput),
+ * levitation flies along the look pitch, and the state of every mode
+ * saves and restores (lf_player_motor_save_state()).  See
+ * docs/physics/movement.org.
  */
 
 #include "librefall.h"
 #include "physics/lf-physics-private.h"
+#include "physics/lf-player-motor-private.h"
 #include "magic/effects/lf-effects-b-private.h"
 
 #include <math.h>
@@ -47,11 +58,6 @@
 /* PlayerSpeedChanger.dfWalkBase / dfCrouchBase */
 #define WALK_BASE             (150.0f)
 #define CROUCH_BASE           (50.0f)
-/*
- * Running skill until M3 entities provide it: run speed is
- * base * (1.35 + running / 200), i.e. 1.6 x the base at 50.
- */
-#define DEFAULT_RUNNING_SKILL (50)
 /* FrictionMotor: diagonal input is scaled to keep the speed */
 #define DIAGONAL_FACTOR       (0.7071f)
 /* AcrobatMotor: a jump needs this long on the ground first */
@@ -60,12 +66,23 @@
 #define CROUCH_JUMP_FACTOR    (0.8f)
 /* AcrobatMotor: forward push of a moving jump, fraction of jump speed */
 #define JUMP_FORWARD_PUSH     (0.05f)
+/* AcrobatMotor.playerJumpSkillMultiplier: Jumping adds up to +50 % */
+#define JUMP_SKILL_MULTIPLIER (0.5f)
+/* AcrobatMotor.athleticismMultiplier / improvedAthleticismMultiplier */
+#define ATHLETICISM_JUMP      (0.1f)
+#define IMPROVED_ATHL_JUMP    (0.1f)
 /* PlayerHealth.ApplyPlayerFallDamage: HP per unit beyond the threshold */
 #define FALL_DAMAGE_PER_UNIT  (5.0f)
-/* PlayerHeightChanger.timerFast: crouch/stand transition seconds */
-#define HEIGHT_CHANGE_TIME    (0.1f)
+/* PlayerHeightChanger timerFast / timerMedium / timerSlow */
+#define HEIGHT_TIME_FAST      (0.10f)
+#define HEIGHT_TIME_MEDIUM    (0.25f)
+#define HEIGHT_TIME_SLOW      (0.40f)
 /* Longest step simulated in one go (the session clamps too) */
 #define MAX_DELTA             (0.25f)
+/* ClimbingMotor.RestoreSaveData: a restored climb holds still 1 s */
+#define RESTORE_FREEZE        (1.0f)
+/* version of lf_player_motor_save_state() */
+#define STATE_VERSION         (1)
 
 /*
  * M5 (U5.2b) magic movement, from Daggerfall Unity's LevitateMotor and
@@ -85,37 +102,7 @@
 /* AcrobatMotor.jumpSpellMultiplier: the Jumping spell adds +60 % */
 #define JUMP_SPELL_MULTIPLIER (0.6f)
 
-struct _LfPlayerMotor {
-	GObject           parent_instance;
-
-	LfConfig         *config;          /* owned */
-	LfHookBus        *hooks;           /* owned, nullable */
-	LfCollisionWorld *collision;       /* owned, nullable */
-
-	gfloat            feet[3];
-	gfloat            velocity[3];     /* actual displacement per second */
-	gfloat            move[3];         /* intended velocity (DFU moveDirection) */
-	gfloat            height;          /* current capsule height */
-	gboolean          crouched;
-	gboolean          grounded;
-	gfloat            grounded_time;
-	gboolean          jumping;
-	gboolean          falling;
-	gfloat            fall_start;
-	gfloat            last_fall;
-	gboolean          running;
-	gboolean          sneaking;
-	gboolean          moving;
-	gfloat            plane_y;         /* ground without a collision world */
-	guint64           platform_id;
-	gfloat            platform_local[3];
-	LfMotorState      state;
-	gint              speed_attribute;
-	gboolean          noclip;
-
-	/* M5 (U5.2b): the player's effects (weak), read every step */
-	LfEffectManager  *effects;
-};
+guint lf_player_motor_signals[LF_MOTOR_N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE(LfPlayerMotor, lf_player_motor, G_TYPE_OBJECT)
 
@@ -126,6 +113,8 @@ lf_player_motor_dispose(GObject *object)
 
 	self = LF_PLAYER_MOTOR(object);
 	g_clear_weak_pointer(&self->effects);
+	g_clear_object(&self->water);
+	g_clear_object(&self->random);
 	g_clear_object(&self->collision);
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->config);
@@ -136,7 +125,60 @@ lf_player_motor_dispose(GObject *object)
 static void
 lf_player_motor_class_init(LfPlayerMotorClass *klass)
 {
-	G_OBJECT_CLASS(klass)->dispose = lf_player_motor_dispose;
+	GObjectClass *object_class;
+
+	object_class = G_OBJECT_CLASS(klass);
+	object_class->dispose = lf_player_motor_dispose;
+
+	/**
+	 * LfPlayerMotor::footstep:
+	 * @motor: the motor
+	 * @depth: an #LfWaterDepth: %LF_WATER_DEPTH_NONE for a step on dry
+	 *   ground, shallow for wading, swimming or submerged for a stroke
+	 * @volume: 1, or 0.5 when moving at less than half speed (sneaking,
+	 *   crouching)
+	 *
+	 * Every %LF_PLAYER_MOTOR_STEP_INTERVAL units walked on the ground
+	 * or swum (PlayerFootsteps; never while levitating, climbing or
+	 * airborne).
+	 */
+	lf_player_motor_signals[LF_MOTOR_SIGNAL_FOOTSTEP] =
+		g_signal_new("footstep", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+		             NULL, NULL, NULL, G_TYPE_NONE, 2, LF_TYPE_WATER_DEPTH, G_TYPE_DOUBLE);
+
+	/**
+	 * LfPlayerMotor::splash:
+	 * @motor: the motor
+	 *
+	 * The player started swimming (PlayerEnterExit's PlayLargeSplash).
+	 */
+	lf_player_motor_signals[LF_MOTOR_SIGNAL_SPLASH] =
+		g_signal_new("splash", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+		             NULL, NULL, NULL, G_TYPE_NONE, 0);
+
+	/**
+	 * LfPlayerMotor::skill-used:
+	 * @motor: the motor
+	 * @skill: an #LfSkill (%LF_SKILL_CLIMBING for every climbing skill
+	 *   check, hanging grip and rappel step)
+	 *
+	 * The motor used a skill (PlayerEntity.TallySkill); #LfMovement
+	 * tallies it on the player.
+	 */
+	lf_player_motor_signals[LF_MOTOR_SIGNAL_SKILL_USED] =
+		g_signal_new("skill-used", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+		             NULL, NULL, NULL, G_TYPE_NONE, 1, LF_TYPE_SKILL);
+
+	/**
+	 * LfPlayerMotor::mode-changed:
+	 * @motor: the motor
+	 * @mode: the new #LfMotorMode
+	 *
+	 * The movement mode changed (the "climbing mode" HUD messages).
+	 */
+	lf_player_motor_signals[LF_MOTOR_SIGNAL_MODE_CHANGED] =
+		g_signal_new("mode-changed", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+		             NULL, NULL, NULL, G_TYPE_NONE, 1, LF_TYPE_MOTOR_MODE);
 }
 
 static void
@@ -145,7 +187,13 @@ lf_player_motor_init(LfPlayerMotor *self)
 	self->speed_attribute = LF_PLAYER_MOTOR_DEFAULT_SPEED_ATTRIBUTE;
 	self->height = LF_PLAYER_MOTOR_STANDING_HEIGHT;
 	self->grounded = TRUE;
+	self->touch_below = TRUE;
 	self->state = LF_MOTOR_STATE_IDLE;
+	self->mode = LF_MOTOR_MODE_GROUND;
+	self->depth = LF_WATER_DEPTH_NONE;
+	self->rappel_stage = LF_RAPPEL_INACTIVE;
+	lf_motor_abilities_init(&self->abilities);
+	self->random = lf_random_new(0);
 }
 
 LfPlayerMotor *
@@ -162,8 +210,11 @@ lf_player_motor_new(
 	self->config = (LfConfig *)g_object_ref(config);
 	self->hooks = hooks != NULL ? (LfHookBus *)g_object_ref(hooks) : NULL;
 	g_object_get(config, "debug-noclip", &self->noclip, NULL);
-	if (self->noclip)
+	if (self->noclip) {
 		self->state = LF_MOTOR_STATE_NOCLIP;
+		self->mode = LF_MOTOR_MODE_NOCLIP;
+	}
+	self->speed = lf_motor_walk_speed(self);
 	return self;
 }
 
@@ -199,14 +250,16 @@ walk_speed(gint speed)
 	return ((gfloat)speed + WALK_BASE - drag) / SPEED_UNIT_RATIO;
 }
 
-/* GetRunSpeed() on foot, standing */
+/* GetRunSpeed() on foot, standing: base * (1.35 + running / 200) */
 static gfloat
-run_speed(gint speed)
-{
+run_speed(
+	gint speed,
+	gint running
+){
 	gfloat base;
 
 	base = ((gfloat)speed + WALK_BASE) / SPEED_UNIT_RATIO;
-	return base * (1.35f + (gfloat)DEFAULT_RUNNING_SKILL / 200.0f);
+	return base * (1.35f + (gfloat)running / 200.0f);
 }
 
 /* GetBaseSpeed() while crouched */
@@ -224,6 +277,12 @@ sneak_speed(gfloat base)
 }
 
 gfloat
+lf_motor_walk_speed(LfPlayerMotor *self)
+{
+	return walk_speed(self->speed_attribute);
+}
+
+gfloat
 lf_player_motor_get_speed(
 	LfPlayerMotor *self,
 	LfMotorState   state
@@ -234,7 +293,7 @@ lf_player_motor_get_speed(
 	case LF_MOTOR_STATE_WALK:
 		return walk_speed(self->speed_attribute);
 	case LF_MOTOR_STATE_RUN:
-		return run_speed(self->speed_attribute);
+		return run_speed(self->speed_attribute, self->abilities.running);
 	case LF_MOTOR_STATE_SNEAK:
 		return sneak_speed(walk_speed(self->speed_attribute));
 	case LF_MOTOR_STATE_CROUCH:
@@ -274,9 +333,8 @@ emit_landed(
 	lf_hook_bus_emit(self->hooks, event);
 }
 
-/* forward (yaw 0 = +Z, 90 = +X) and right, as LfCameraRig */
-static void
-heading_vectors(
+void
+lf_motor_heading_vectors(
 	gfloat  yaw,
 	gfloat *forward,
 	gfloat *right
@@ -292,7 +350,98 @@ heading_vectors(
 	right[2] = sinf(rad);
 }
 
-/* PlayerHeightChanger: crouch at once, stand when there is room */
+void
+lf_motor_set_mode(
+	LfPlayerMotor *self,
+	LfMotorMode    mode
+){
+	if (self->mode == mode)
+		return;
+	self->mode = mode;
+	g_signal_emit(self, lf_player_motor_signals[LF_MOTOR_SIGNAL_MODE_CHANGED], 0, (gint)mode);
+}
+
+void
+lf_motor_init_fall(LfPlayerMotor *self)
+{
+	if (self->falling)
+		return;
+	self->falling = TRUE;
+	self->fall_start = self->feet[1];
+	if (!self->jumping)
+		self->move[1] = 0.0f;
+}
+
+void
+lf_motor_cancel_movement(LfPlayerMotor *self)
+{
+	memset(self->move, 0, sizeof(self->move));
+	self->platform_id = LF_SCENE_OBJECT_LOAD_ID_NONE;
+	/* AcrobatMotor.ClearFallingDamage */
+	self->falling = FALSE;
+	self->jumping = FALSE;
+	self->fall_start = self->feet[1];
+}
+
+gboolean
+lf_motor_raycast(
+	LfPlayerMotor  *self,
+	const gfloat   *origin,
+	const gfloat   *direction,
+	gfloat          distance,
+	LfCollisionHit *out_hit
+){
+	if (self->collision == NULL)
+		return FALSE;
+	return lf_collision_world_raycast_solid(self->collision, origin, direction, distance, out_hit);
+}
+
+/* the motion without a collision world: a flat plane at plane_y */
+static void
+move_on_plane(
+	LfPlayerMotor   *self,
+	const gfloat    *motion,
+	LfCollisionMove *out
+){
+	memset(out, 0, sizeof(*out));
+	out->position[0] = self->feet[0] + motion[0];
+	out->position[1] = self->feet[1] + motion[1];
+	out->position[2] = self->feet[2] + motion[2];
+	out->ground_normal[1] = 1.0f;
+	if (out->position[1] <= self->plane_y) {
+		out->position[1] = self->plane_y;
+		out->grounded = TRUE;
+	}
+}
+
+void
+lf_motor_move(
+	LfPlayerMotor   *self,
+	const gfloat    *motion,
+	gfloat           step_height,
+	gboolean         snap,
+	LfCollisionMove *out
+){
+	if (self->collision != NULL)
+		lf_collision_world_move_capsule_snap(self->collision, self->feet, LF_PLAYER_MOTOR_RADIUS,
+		                                     self->height, motion, step_height,
+		                                     LF_PLAYER_MOTOR_MAX_SLOPE, snap, out);
+	else
+		move_on_plane(self, motion, out);
+	memcpy(self->feet, out->position, sizeof(self->feet));
+	self->touch_sides = out->hit_wall;
+	self->touch_above = out->hit_ceiling;
+	self->touch_below = out->grounded;
+}
+
+/*
+ * update_height:
+ * PlayerHeightChanger.DecideHeightAction: on an exterior water tile the
+ * body sinks to the swim height (timerSlow); a climber stands; a
+ * dungeon swimmer off the ground is crouched (forcedSwimCrouch,
+ * timerMedium); otherwise crouch follows the input (a swimmer only
+ * while on the bottom), standing up needs head room (CanStand).
+ */
 static void
 update_height(
 	LfPlayerMotor      *self,
@@ -300,19 +449,41 @@ update_height(
 	gfloat              delta
 ){
 	gfloat target;
+	gfloat time;
 	gfloat rate;
+	gboolean want_crouch;
 
-	if (input->crouch) {
-		self->crouched = TRUE;
-	} else if (self->crouched) {
-		if (self->collision == NULL ||
-		    lf_collision_world_can_stand(self->collision, self->feet, LF_PLAYER_MOTOR_RADIUS,
-		                                 LF_PLAYER_MOTOR_STANDING_HEIGHT))
-			self->crouched = FALSE;
+	if (self->tile_swimming) {
+		self->crouched = FALSE;
+		target = LF_PLAYER_MOTOR_SWIM_HEIGHT;
+		time = HEIGHT_TIME_SLOW;
+	} else {
+		time = HEIGHT_TIME_FAST;
+		if (self->climbing || self->hanging) {
+			want_crouch = FALSE;
+			time = HEIGHT_TIME_MEDIUM;
+		} else if (self->swimming && !self->grounded) {
+			want_crouch = TRUE;
+			time = HEIGHT_TIME_MEDIUM;
+		} else {
+			want_crouch = input->crouch;
+		}
+
+		if (want_crouch) {
+			self->crouched = TRUE;
+		} else if (self->crouched) {
+			if (self->collision == NULL ||
+			    lf_collision_world_can_stand(self->collision, self->feet, LF_PLAYER_MOTOR_RADIUS,
+			                                 LF_PLAYER_MOTOR_STANDING_HEIGHT))
+				self->crouched = FALSE;
+		}
+		target = self->crouched ? LF_PLAYER_MOTOR_CROUCH_HEIGHT : LF_PLAYER_MOTOR_STANDING_HEIGHT;
 	}
 
-	target = self->crouched ? LF_PLAYER_MOTOR_CROUCH_HEIGHT : LF_PLAYER_MOTOR_STANDING_HEIGHT;
-	rate = (LF_PLAYER_MOTOR_STANDING_HEIGHT - LF_PLAYER_MOTOR_CROUCH_HEIGHT) / HEIGHT_CHANGE_TIME;
+	/* the classic transitions take a fixed time whatever the distance */
+	rate = (LF_PLAYER_MOTOR_STANDING_HEIGHT - LF_PLAYER_MOTOR_CROUCH_HEIGHT) / time;
+	if (target < LF_PLAYER_MOTOR_CROUCH_HEIGHT || self->height < LF_PLAYER_MOTOR_CROUCH_HEIGHT)
+		rate = (LF_PLAYER_MOTOR_STANDING_HEIGHT - LF_PLAYER_MOTOR_SWIM_HEIGHT) / time;
 	if (self->height < target)
 		self->height = MIN(target, self->height + rate * delta);
 	else if (self->height > target)
@@ -366,6 +537,16 @@ remember_platform(
 	self->platform_id = load_id;
 }
 
+/* leaves every other mode (noclip, levitation take over the body) */
+static void
+leave_water_and_walls(LfPlayerMotor *self)
+{
+	lf_motor_climb_reset(self);
+	self->swimming = FALSE;
+	self->tile_swimming = FALSE;
+	self->depth = LF_WATER_DEPTH_NONE;
+}
+
 static void
 step_noclip(
 	LfPlayerMotor      *self,
@@ -379,7 +560,8 @@ step_noclip(
 	gfloat speed;
 	guint k;
 
-	heading_vectors(input->yaw, forward, right);
+	leave_water_and_walls(self);
+	lf_motor_heading_vectors(input->yaw, forward, right);
 	for (k = 0; k < 3; k++)
 		dir[k] = forward[k] * input->forward + right[k] * input->right;
 	dir[1] += input->up;
@@ -389,7 +571,8 @@ step_noclip(
 			dir[k] /= len;
 	}
 
-	speed = input->run ? run_speed(self->speed_attribute) : walk_speed(self->speed_attribute);
+	speed = input->run ? run_speed(self->speed_attribute, self->abilities.running)
+	                   : walk_speed(self->speed_attribute);
 	for (k = 0; k < 3; k++) {
 		self->velocity[k] = dir[k] * speed;
 		self->feet[k] += self->velocity[k] * delta;
@@ -403,33 +586,18 @@ step_noclip(
 	self->plane_y = self->feet[1];
 	self->moving = len > 0.0f;
 	self->state = LF_MOTOR_STATE_NOCLIP;
-}
-
-/* the motion without a collision world: a flat plane at plane_y */
-static void
-move_on_plane(
-	LfPlayerMotor   *self,
-	const gfloat    *motion,
-	LfCollisionMove *out
-){
-	memset(out, 0, sizeof(*out));
-	out->position[0] = self->feet[0] + motion[0];
-	out->position[1] = self->feet[1] + motion[1];
-	out->position[2] = self->feet[2] + motion[2];
-	out->ground_normal[1] = 1.0f;
-	if (out->position[1] <= self->plane_y) {
-		out->position[1] = self->plane_y;
-		out->grounded = TRUE;
-	}
+	lf_motor_set_mode(self, LF_MOTOR_MODE_NOCLIP);
 }
 
 /*
  * step_levitate:
  * M5 (U5.2b), Daggerfall Unity's LevitateMotor: while the Levitate
- * effect runs the player flies at LEVITATE_SPEED along the heading,
+ * effect runs the player flies at LEVITATE_SPEED along the look (the
+ * camera's TransformDirection: the input pitch tilts forward flight),
  * strafes, and rises or sinks with the up intent (jump / crouch), with
  * no gravity but with collision (walls and floors still block).  The
  * fall start follows the body, so a fall begins where levitation ends.
+ * Levitating lets go of walls and ceilings and never swims.
  */
 static void
 step_levitate(
@@ -443,28 +611,39 @@ step_levitate(
 	gfloat start[3];
 	gfloat motion[3];
 	gfloat factor;
+	gfloat cp;
+	gfloat sp;
+	gfloat up;
 	guint k;
 
+	leave_water_and_walls(self);
 	memcpy(start, self->feet, sizeof(start));
-	heading_vectors(input->yaw, forward, right);
+	lf_motor_heading_vectors(input->yaw, forward, right);
+	cp = cosf(input->pitch * (gfloat)G_PI / 180.0f);
+	sp = sinf(input->pitch * (gfloat)G_PI / 180.0f);
+	forward[0] *= cp;
+	forward[2] *= cp;
+	forward[1] = sp;
 	factor = (input->forward != 0.0f && input->right != 0.0f) ? DIAGONAL_FACTOR : 1.0f;
 	for (k = 0; k < 3; k++)
 		motion[k] = (forward[k] * input->forward + right[k] * input->right) * factor *
 		            LEVITATE_SPEED * delta;
-	motion[1] += input->up * LEVITATE_SPEED * delta;
 
-	if (self->collision != NULL)
-		lf_collision_world_move_capsule_snap(self->collision, self->feet, LF_PLAYER_MOTOR_RADIUS,
-		                                     self->height, motion, 0.0f,
-		                                     LF_PLAYER_MOTOR_MAX_SLOPE, FALSE, &move);
-	else
-		move_on_plane(self, motion, &move);
-	memcpy(self->feet, move.position, sizeof(self->feet));
+	/* jump / float up rises, crouch / float down sinks */
+	up = input->up;
+	if (up == 0.0f && input->crouch)
+		up = -1.0f;
+	motion[1] += up * LEVITATE_SPEED * delta;
+
+	/* PlayerHeightChanger: a levitating player stands */
+	self->crouched = FALSE;
+	self->height = LF_PLAYER_MOTOR_STANDING_HEIGHT;
+	lf_motor_move(self, motion, 0.0f, FALSE, &move);
 
 	for (k = 0; k < 3; k++)
 		self->velocity[k] = (self->feet[k] - start[k]) / delta;
 	memset(self->move, 0, sizeof(self->move));
-	self->moving = input->forward != 0.0f || input->right != 0.0f || input->up != 0.0f;
+	self->moving = input->forward != 0.0f || input->right != 0.0f || up != 0.0f;
 	self->grounded = FALSE;
 	self->grounded_time = 0.0f;
 	self->falling = FALSE;
@@ -472,11 +651,17 @@ step_levitate(
 	self->fall_start = self->feet[1];
 	self->platform_id = LF_SCENE_OBJECT_LOAD_ID_NONE;
 	self->state = LF_MOTOR_STATE_FALL;
+	lf_motor_set_mode(self, LF_MOTOR_MODE_LEVITATE);
 }
 
 static LfMotorState
 derive_state(LfPlayerMotor *self)
 {
+	/* the wall, ceiling and water modes move without walking states */
+	if (self->climbing || self->hanging || self->swimming)
+		return self->moving ? LF_MOTOR_STATE_WALK : LF_MOTOR_STATE_IDLE;
+	if (self->rappel_stage != LF_RAPPEL_INACTIVE)
+		return LF_MOTOR_STATE_FALL;
 	if (!self->grounded)
 		return self->jumping && self->move[1] > 0.0f ? LF_MOTOR_STATE_JUMP : LF_MOTOR_STATE_FALL;
 	if (self->crouched)
@@ -490,6 +675,71 @@ derive_state(LfPlayerMotor *self)
 	return LF_MOTOR_STATE_WALK;
 }
 
+/*
+ * update_speed:
+ * PlayerMotor.UpdateSpeed: the base speed (crouching only slows a
+ * player out of water), the run / sneak adjustment, then the swim speed
+ * in water without water walking.  Run and sneak are decided while
+ * grounded or swimming (CaptureInputSpeedAdjustment).
+ */
+static void
+update_speed(
+	LfPlayerMotor      *self,
+	const LfMotorInput *input
+){
+	gboolean in_water;
+	gfloat speed;
+
+	in_water = self->swimming || self->tile_swimming;
+	if (self->grounded || in_water) {
+		self->running = input->run && !input->sneak && (!self->crouched || in_water);
+		self->sneaking = !self->running && input->sneak;
+	}
+	if (self->crouched && !in_water)
+		speed = crouch_speed(self->speed_attribute);
+	else
+		speed = walk_speed(self->speed_attribute);
+	if (self->running)
+		speed = run_speed(self->speed_attribute, self->abilities.running);
+	else if (self->sneaking)
+		speed = sneak_speed(speed);
+	if (in_water && (self->magic & LF_ENTITY_EFFECT_FLAGS_WATER_WALKING) == 0)
+		speed = lf_motor_swim_speed(self, speed);
+	self->speed = speed;
+}
+
+/* AcrobatMotor.HandleJumpInput's speed: skill, talents, the spell */
+static gfloat
+jump_speed(LfPlayerMotor *self)
+{
+	gfloat multiplier;
+
+	multiplier = 1.0f + (gfloat)self->abilities.jumping * JUMP_SKILL_MULTIPLIER / 100.0f;
+	if (self->abilities.athleticism) {
+		multiplier += ATHLETICISM_JUMP;
+		if (self->abilities.improved_athleticism)
+			multiplier += IMPROVED_ATHL_JUMP;
+	}
+	if ((self->magic & LF_ENTITY_EFFECT_FLAGS_ENHANCED_JUMPING) != 0)
+		multiplier += JUMP_SPELL_MULTIPLIER;
+	return LF_PLAYER_MOTOR_JUMP_SPEED * multiplier;
+}
+
+/* the end of every step: velocity, grounding, state, footsteps */
+static void
+finish_step(
+	LfPlayerMotor *self,
+	const gfloat  *start,
+	gfloat         delta
+){
+	guint k;
+
+	for (k = 0; k < 3; k++)
+		self->velocity[k] = (self->feet[k] - start[k]) / delta;
+	self->state = derive_state(self);
+	lf_motor_footsteps(self);
+}
+
 void
 lf_player_motor_step(
 	LfPlayerMotor      *self,
@@ -500,8 +750,8 @@ lf_player_motor_step(
 	LfCollisionMove move;
 	gfloat start[3];
 	gfloat motion[3];
-	gfloat speed;
 	gboolean was_grounded;
+	gboolean on_ground;
 	gboolean jumped;
 	guint magic;
 	guint k;
@@ -519,9 +769,24 @@ lf_player_motor_step(
 	in.right = isfinite(in.right) ? CLAMP(in.right, -1.0f, 1.0f) : 0.0f;
 	in.up = isfinite(in.up) ? CLAMP(in.up, -1.0f, 1.0f) : 0.0f;
 	in.yaw = isfinite(in.yaw) ? in.yaw : 0.0f;
+	in.pitch = isfinite(in.pitch) ? CLAMP(in.pitch, -90.0f, 90.0f) : 0.0f;
 
 	if (self->noclip) {
 		step_noclip(self, &in, delta);
+		return;
+	}
+
+	/*
+	 * PlayerMotor.FreezeMotor: a restored climb holds still, then the
+	 * motor cancels whatever movement it had (CancelMovement).
+	 */
+	if (self->freeze > 0.0f) {
+		self->freeze -= delta;
+		if (self->freeze <= 0.0f) {
+			self->freeze = 0.0f;
+			lf_motor_cancel_movement(self);
+		}
+		memset(self->velocity, 0, sizeof(self->velocity));
 		return;
 	}
 
@@ -531,11 +796,13 @@ lf_player_motor_step(
 	 * AcrobatMotor ignore it) but still falls; a levitating one flies.
 	 */
 	magic = self->effects != NULL ? lf_effect_manager_get_flags(self->effects) : 0;
+	self->magic = magic;
 	if ((magic & LF_ENTITY_EFFECT_FLAGS_PARALYZED) != 0) {
 		in.forward = 0.0f;
 		in.right = 0.0f;
 		in.up = 0.0f;
 		in.jump = FALSE;
+		in.crouch = FALSE;
 	}
 	if ((magic & LF_ENTITY_EFFECT_FLAGS_LEVITATING) != 0) {
 		step_levitate(self, &in, delta);
@@ -543,47 +810,83 @@ lf_player_motor_step(
 	}
 
 	memcpy(start, self->feet, sizeof(start));
-	was_grounded = self->grounded;
 	jumped = FALSE;
+
+	/* movement lane: PlayerEnterExit's water tests for this body */
+	lf_motor_water_update(self);
 
 	/* 1. crouching and standing */
 	update_height(self, &in, delta);
 
-	/* 2. speed; run/sneak are decided on the ground only */
-	if (self->grounded) {
-		self->running = in.run && !in.sneak && !self->crouched;
-		self->sneaking = !self->running && in.sneak;
-	}
-	speed = self->crouched ? crouch_speed(self->speed_attribute) : walk_speed(self->speed_attribute);
-	if (self->running)
-		speed = run_speed(self->speed_attribute);
-	else if (self->sneaking)
-		speed = sneak_speed(speed);
+	/* 2. speed (not while on a wall: DFU keeps the last ground speed) */
+	if (!self->climbing && !self->hanging)
+		update_speed(self, &in);
 
 	/* 3. ride whatever we stand on */
 	follow_platform(self);
 
+	/*
+	 * movement lane: RappelMotor, ClimbingMotor and HangingMotor run
+	 * before the ground motor (PlayerMotor.FixedUpdate); a body on a
+	 * wall or ceiling moved already.
+	 */
+	lf_motor_rappel_checks(self, &in, delta);
+	if (lf_motor_climbing_check(self, &in, delta) | lf_motor_hanging_checks(self, &in, delta)) {
+		self->grounded = FALSE;
+		self->grounded_time = 0.0f;
+		self->platform_id = LF_SCENE_OBJECT_LOAD_ID_NONE;
+		self->moving = in.forward != 0.0f || in.right != 0.0f;
+		lf_motor_set_mode(self, self->hanging ? LF_MOTOR_MODE_HANG : LF_MOTOR_MODE_CLIMB);
+		finish_step(self, start, delta);
+		return;
+	}
+
+	/* movement lane: LevitateMotor's swimming takes over in water */
+	if (self->swimming) {
+		lf_motor_swim_step(self, &in, delta);
+		lf_motor_set_mode(self, LF_MOTOR_MODE_SWIM);
+		finish_step(self, start, delta);
+		return;
+	}
+
+	/* movement lane: the rappel moved the body (no gravity, no input) */
+	if (self->rappel_stage != LF_RAPPEL_INACTIVE) {
+		self->grounded = FALSE;
+		self->grounded_time = 0.0f;
+		self->moving = FALSE;
+		lf_motor_set_mode(self, LF_MOTOR_MODE_RAPPEL);
+		finish_step(self, start, delta);
+		return;
+	}
+
+	was_grounded = self->grounded;
+	/* ClimbingMotor.WallEject: letting go of a wall stands on it */
+	on_ground = self->grounded || self->wall_eject;
+
 	/* 4. ground or air */
-	if (self->grounded) {
+	if (on_ground) {
 		gfloat forward[3];
 		gfloat right[3];
 		gfloat factor;
+		gboolean may_jump;
 
 		self->jumping = FALSE;
 		factor = (in.forward != 0.0f && in.right != 0.0f) ? DIAGONAL_FACTOR : 1.0f;
-		heading_vectors(in.yaw, forward, right);
-		self->move[0] = (forward[0] * in.forward + right[0] * in.right) * factor * speed;
+		lf_motor_heading_vectors(in.yaw, forward, right);
+		self->move[0] = (forward[0] * in.forward + right[0] * in.right) * factor * self->speed;
 		self->move[1] = 0.0f;
-		self->move[2] = (forward[2] * in.forward + right[2] * in.right) * factor * speed;
+		self->move[2] = (forward[2] * in.forward + right[2] * in.right) * factor * self->speed;
 		self->moving = in.forward != 0.0f || in.right != 0.0f;
 
-		/* M5 (U5.2b): no jumping while slow falling (DFU HandleJumpInput) */
-		if (in.jump && self->grounded_time >= JUMP_MIN_GROUNDED &&
-		    (magic & LF_ENTITY_EFFECT_FLAGS_SLOW_FALLING) == 0) {
-			self->move[1] = LF_PLAYER_MOTOR_JUMP_SPEED;
-			/* M5 (U5.2b): the Jumping spell's +60 % */
-			if ((magic & LF_ENTITY_EFFECT_FLAGS_ENHANCED_JUMPING) != 0)
-				self->move[1] *= 1.0f + JUMP_SPELL_MULTIPLIER;
+		/*
+		 * AcrobatMotor.HandleJumpInput: no jumping while slow falling
+		 * (M5) or swimming on an exterior water tile; 0.1 s on the
+		 * ground first unless the player just let go of a wall.
+		 */
+		may_jump = (magic & LF_ENTITY_EFFECT_FLAGS_SLOW_FALLING) == 0 && !self->tile_swimming &&
+		           (self->was_climbing || self->grounded_time >= JUMP_MIN_GROUNDED);
+		if (in.jump && may_jump) {
+			self->move[1] = jump_speed(self);
 			if (self->moving) {
 				self->move[0] += forward[0] * LF_PLAYER_MOTOR_JUMP_SPEED * JUMP_FORWARD_PUSH;
 				self->move[2] += forward[2] * LF_PLAYER_MOTOR_JUMP_SPEED * JUMP_FORWARD_PUSH;
@@ -595,22 +898,19 @@ lf_player_motor_step(
 		}
 	} else if (!self->falling) {
 		/* AcrobatMotor.CheckInitFall */
-		self->falling = TRUE;
-		self->fall_start = self->feet[1];
-		if (!self->jumping)
-			self->move[1] = 0.0f;
+		lf_motor_init_fall(self);
 	}
 
 	/* M5 (U5.2b): the Jumping spell gives air control (DFU CheckAirControl) */
-	if (!self->grounded && (magic & LF_ENTITY_EFFECT_FLAGS_ENHANCED_JUMPING) != 0) {
+	if (!on_ground && (magic & LF_ENTITY_EFFECT_FLAGS_ENHANCED_JUMPING) != 0) {
 		gfloat forward[3];
 		gfloat right[3];
 		gfloat factor;
 
 		factor = (in.forward != 0.0f && in.right != 0.0f) ? DIAGONAL_FACTOR : 1.0f;
-		heading_vectors(in.yaw, forward, right);
-		self->move[0] = (forward[0] * in.forward + right[0] * in.right) * factor * speed;
-		self->move[2] = (forward[2] * in.forward + right[2] * in.right) * factor * speed;
+		lf_motor_heading_vectors(in.yaw, forward, right);
+		self->move[0] = (forward[0] * in.forward + right[0] * in.right) * factor * self->speed;
+		self->move[2] = (forward[2] * in.forward + right[2] * in.right) * factor * self->speed;
 	}
 
 	/*
@@ -627,15 +927,14 @@ lf_player_motor_step(
 	for (k = 0; k < 3; k++)
 		motion[k] = self->move[k] * delta;
 
-	if (self->collision != NULL)
-		lf_collision_world_move_capsule_snap(self->collision, self->feet, LF_PLAYER_MOTOR_RADIUS,
-		                                     self->height, motion, LF_PLAYER_MOTOR_STEP_HEIGHT,
-		                                     LF_PLAYER_MOTOR_MAX_SLOPE,
-		                                     was_grounded && !jumped, &move);
-	else
-		move_on_plane(self, motion, &move);
+	lf_motor_move(self, motion, LF_PLAYER_MOTOR_STEP_HEIGHT,
+	              was_grounded && !jumped, &move);
 
-	memcpy(self->feet, move.position, sizeof(self->feet));
+	/* movement lane: water walking stands on the surface */
+	if (lf_motor_water_walk_clamp(self, start)) {
+		move.grounded = TRUE;
+		move.ground_load_id = LF_SCENE_OBJECT_LOAD_ID_NONE;
+	}
 
 	/* AcrobatMotor.HitHead */
 	if (move.hit_ceiling && self->move[1] > 0.0f)
@@ -647,15 +946,15 @@ lf_player_motor_step(
 		self->move[2] = (self->feet[2] - start[2]) / delta;
 	}
 
-	for (k = 0; k < 3; k++)
-		self->velocity[k] = (self->feet[k] - start[k]) / delta;
-
 	/* 6. landing */
 	self->grounded = move.grounded && !(jumped && self->move[1] > 0.0f);
 	if (self->grounded) {
 		if (self->falling) {
 			self->falling = FALSE;
 			self->last_fall = MAX(0.0f, self->fall_start - self->feet[1]);
+			/* AcrobatMotor.CheckFallingDamage: water tiles catch a fall */
+			if (self->on_water_tile)
+				self->last_fall = 0.0f;
 			emit_landed(self, self->last_fall);
 		}
 		self->jumping = FALSE;
@@ -666,8 +965,11 @@ lf_player_motor_step(
 		self->grounded_time = 0.0f;
 		self->platform_id = LF_SCENE_OBJECT_LOAD_ID_NONE;
 	}
+	self->wall_eject = FALSE;
+	self->was_climbing = FALSE;
 
-	self->state = derive_state(self);
+	lf_motor_set_mode(self, self->tile_swimming ? LF_MOTOR_MODE_SWIM : LF_MOTOR_MODE_GROUND);
+	finish_step(self, start, delta);
 }
 
 /* --- position --- */
@@ -687,7 +989,9 @@ lf_player_motor_set_position(
 	 * A teleport clears the vertical speed and any fall in progress
 	 * (AcrobatMotor.ClearFallingDamage).  The body counts as standing:
 	 * the next step snaps it to ground within a step below, or starts
-	 * a fall from here when there is none.
+	 * a fall from here when there is none.  Walls, ceilings and rappels
+	 * let go (ClimbingMotor.ClearStateOnRestore); water is tested
+	 * afresh, without a splash.
 	 */
 	memcpy(self->feet, feet, sizeof(self->feet));
 	memset(self->move, 0, sizeof(self->move));
@@ -699,7 +1003,15 @@ lf_player_motor_set_position(
 	self->last_fall = 0.0f;
 	self->plane_y = feet[1];
 	self->platform_id = LF_SCENE_OBJECT_LOAD_ID_NONE;
+	self->freeze = 0.0f;
+	lf_motor_climb_reset(self);
+	self->step_have_last = FALSE;
+	self->step_distance = 0.0f;
+	self->depth = lf_motor_water_depth(self);
+	self->swimming = self->depth >= LF_WATER_DEPTH_SWIMMING;
 	self->state = self->noclip ? LF_MOTOR_STATE_NOCLIP : LF_MOTOR_STATE_IDLE;
+	if (!self->noclip)
+		lf_motor_set_mode(self, self->swimming ? LF_MOTOR_MODE_SWIM : LF_MOTOR_MODE_GROUND);
 }
 
 void
@@ -743,6 +1055,17 @@ lf_player_motor_translate(
 	self->feet[2] += offset[2];
 	self->fall_start += offset[1];     /* AcrobatMotor.AdjustFallStart */
 	self->plane_y += offset[1];
+	self->last_horizontal[0] += offset[0];
+	self->last_horizontal[1] += offset[2];
+	self->hang_last_horizontal[0] += offset[0];
+	self->hang_last_horizontal[1] += offset[2];
+	self->grapple_start[0] += offset[0];
+	self->grapple_start[1] += offset[2];
+	self->step_last[0] += offset[0];
+	self->step_last[1] += offset[2];
+	self->swoop_base[0] += offset[0];
+	self->swoop_base[1] += offset[1];
+	self->swoop_base[2] += offset[2];
 }
 
 gfloat
@@ -810,7 +1133,9 @@ lf_player_motor_set_noclip(
 		return;
 	self->noclip = noclip;
 	if (noclip) {
+		leave_water_and_walls(self);
 		self->state = LF_MOTOR_STATE_NOCLIP;
+		lf_motor_set_mode(self, LF_MOTOR_MODE_NOCLIP);
 	} else {
 		/* leaving noclip in mid air starts a fall from here */
 		self->grounded = FALSE;
@@ -818,6 +1143,7 @@ lf_player_motor_set_noclip(
 		self->jumping = FALSE;
 		memset(self->move, 0, sizeof(self->move));
 		self->state = LF_MOTOR_STATE_FALL;
+		lf_motor_set_mode(self, LF_MOTOR_MODE_GROUND);
 	}
 }
 
@@ -863,4 +1189,362 @@ lf_player_motor_get_bound_effects(LfPlayerMotor *motor)
 	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(motor), NULL);
 
 	return motor->effects;
+}
+
+/* --- movement lane: modes, abilities, water, saves --- */
+
+LfMotorMode
+lf_player_motor_get_mode(LfPlayerMotor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), LF_MOTOR_MODE_GROUND);
+
+	return self->mode;
+}
+
+void
+lf_player_motor_set_abilities(
+	LfPlayerMotor          *self,
+	const LfMotorAbilities *abilities
+){
+	g_return_if_fail(LF_IS_PLAYER_MOTOR(self));
+	g_return_if_fail(abilities != NULL);
+
+	self->abilities = *abilities;
+	self->abilities.running = CLAMP(abilities->running, 0, 100);
+	self->abilities.jumping = CLAMP(abilities->jumping, 0, 100);
+	self->abilities.swimming = CLAMP(abilities->swimming, 0, 100);
+	self->abilities.climbing = CLAMP(abilities->climbing, 0, 100);
+	self->abilities.luck = CLAMP(abilities->luck, 0, 100);
+	self->abilities.climbing_bonus = CLAMP(abilities->climbing_bonus, 0, 100);
+	self->abilities.athleticism = abilities->athleticism != FALSE;
+	self->abilities.improved_athleticism = abilities->improved_athleticism != FALSE;
+	self->abilities.overencumbered = abilities->overencumbered != FALSE;
+}
+
+void
+lf_player_motor_get_abilities(
+	LfPlayerMotor    *self,
+	LfMotorAbilities *out
+){
+	g_return_if_fail(LF_IS_PLAYER_MOTOR(self));
+	g_return_if_fail(out != NULL);
+
+	*out = self->abilities;
+}
+
+void
+lf_player_motor_set_random(
+	LfPlayerMotor *self,
+	LfRandom      *random
+){
+	g_return_if_fail(LF_IS_PLAYER_MOTOR(self));
+	g_return_if_fail(random == NULL || LF_IS_RANDOM(random));
+
+	if (random == NULL) {
+		g_clear_object(&self->random);
+		self->random = lf_random_new(0);
+		return;
+	}
+	g_set_object(&self->random, random);
+}
+
+void
+lf_player_motor_set_advanced_climbing(
+	LfPlayerMotor *self,
+	gboolean       advanced
+){
+	g_return_if_fail(LF_IS_PLAYER_MOTOR(self));
+
+	advanced = advanced != FALSE;
+	if (advanced == self->advanced_climbing)
+		return;
+	self->advanced_climbing = advanced;
+	/* hanging and rappels exist only with the option */
+	if (!advanced && (self->hanging || self->rappel_stage != LF_RAPPEL_INACTIVE))
+		lf_motor_climb_reset(self);
+}
+
+gboolean
+lf_player_motor_get_advanced_climbing(LfPlayerMotor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), FALSE);
+
+	return self->advanced_climbing;
+}
+
+void
+lf_player_motor_set_water(
+	LfPlayerMotor *self,
+	LfWater       *water
+){
+	g_return_if_fail(LF_IS_PLAYER_MOTOR(self));
+	g_return_if_fail(water == NULL || LF_IS_WATER(water));
+
+	g_set_object(&self->water, water);
+}
+
+LfWater *
+lf_player_motor_get_water(LfPlayerMotor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), NULL);
+
+	return self->water;
+}
+
+void
+lf_player_motor_set_on_water_tile(
+	LfPlayerMotor *self,
+	gboolean       on_water
+){
+	g_return_if_fail(LF_IS_PLAYER_MOTOR(self));
+
+	self->on_water_tile = on_water != FALSE;
+}
+
+LfWaterDepth
+lf_player_motor_get_water_depth(LfPlayerMotor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), LF_WATER_DEPTH_NONE);
+
+	return self->depth;
+}
+
+gboolean
+lf_player_motor_is_slipping(LfPlayerMotor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), FALSE);
+
+	return self->climbing && self->slipping;
+}
+
+gboolean
+lf_player_motor_can_save(LfPlayerMotor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), TRUE);
+
+	return self->rappel_stage == LF_RAPPEL_INACTIVE;
+}
+
+/* --- state --- */
+
+static GVariant *
+vec3(const gfloat *v)
+{
+	return g_variant_new("(ddd)", (gdouble)v[0], (gdouble)v[1], (gdouble)v[2]);
+}
+
+/*
+ * lf_player_motor_save_state:
+ * Everything a step reads that a load must bring back.  The rappel is
+ * not saved: lf_player_motor_can_save() refuses then (as DFU).
+ */
+GVariant *
+lf_player_motor_save_state(LfPlayerMotor *self)
+{
+	GVariantBuilder builder;
+
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), NULL);
+
+	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add(&builder, "{sv}", "version", g_variant_new_int32(STATE_VERSION));
+	g_variant_builder_add(&builder, "{sv}", "mode",
+	                      g_variant_new_string(lf_enum_to_nick(LF_TYPE_MOTOR_MODE, (gint)self->mode)));
+	g_variant_builder_add(&builder, "{sv}", "feet", vec3(self->feet));
+	g_variant_builder_add(&builder, "{sv}", "move", vec3(self->move));
+	g_variant_builder_add(&builder, "{sv}", "height", g_variant_new_double((gdouble)self->height));
+	g_variant_builder_add(&builder, "{sv}", "crouched", g_variant_new_boolean(self->crouched));
+	g_variant_builder_add(&builder, "{sv}", "grounded", g_variant_new_boolean(self->grounded));
+	g_variant_builder_add(&builder, "{sv}", "jumping", g_variant_new_boolean(self->jumping));
+	g_variant_builder_add(&builder, "{sv}", "falling", g_variant_new_boolean(self->falling));
+	g_variant_builder_add(&builder, "{sv}", "fall-start", g_variant_new_double((gdouble)self->fall_start));
+	g_variant_builder_add(&builder, "{sv}", "swimming", g_variant_new_boolean(self->swimming));
+	g_variant_builder_add(&builder, "{sv}", "climbing", g_variant_new_boolean(self->climbing));
+	g_variant_builder_add(&builder, "{sv}", "slipping", g_variant_new_boolean(self->slipping));
+	g_variant_builder_add(&builder, "{sv}", "climb-start-timer",
+	                      g_variant_new_double((gdouble)self->climb_start_timer));
+	g_variant_builder_add(&builder, "{sv}", "climb-continue-timer",
+	                      g_variant_new_double((gdouble)self->climb_continue_timer));
+	g_variant_builder_add(&builder, "{sv}", "wall-direction", vec3(self->wall_dir));
+	g_variant_builder_add(&builder, "{sv}", "hanging", g_variant_new_boolean(self->hanging));
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
+}
+
+/* a finite (ddd) field */
+static gboolean
+lookup_vec3(
+	GVariant     *state,
+	const gchar  *key,
+	gfloat       *out,
+	GError      **error
+){
+	gdouble x;
+	gdouble y;
+	gdouble z;
+
+	if (!g_variant_lookup(state, key, "(ddd)", &x, &y, &z)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "motor state: '%s' missing or not (ddd)", key);
+		return FALSE;
+	}
+	if (!isfinite(x) || !isfinite(y) || !isfinite(z)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "motor state: '%s' is not finite", key);
+		return FALSE;
+	}
+	out[0] = (gfloat)x;
+	out[1] = (gfloat)y;
+	out[2] = (gfloat)z;
+	return TRUE;
+}
+
+static gboolean
+lookup_double(
+	GVariant     *state,
+	const gchar  *key,
+	gdouble       min,
+	gdouble       max,
+	gfloat       *out,
+	GError      **error
+){
+	gdouble value;
+
+	if (!g_variant_lookup(state, key, "d", &value)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "motor state: '%s' missing or not a double", key);
+		return FALSE;
+	}
+	if (!isfinite(value) || value < min || value > max) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "motor state: '%s' out of range", key);
+		return FALSE;
+	}
+	*out = (gfloat)value;
+	return TRUE;
+}
+
+static gboolean
+lookup_bool(
+	GVariant     *state,
+	const gchar  *key,
+	gboolean     *out,
+	GError      **error
+){
+	if (!g_variant_lookup(state, key, "b", out)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "motor state: '%s' missing or not a boolean", key);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * lf_player_motor_restore_state:
+ * Reads every field into a scratch copy first, so a bad state leaves
+ * the motor untouched.  ClimbingMotor.RestoreSaveData: a restored climb
+ * shows its message again, counts as touching the wall
+ * (touchingSidesRestoreForce) and freezes the motor for a second.
+ */
+gboolean
+lf_player_motor_restore_state(
+	LfPlayerMotor  *self,
+	GVariant       *state,
+	GError        **error
+){
+	gint32 version;
+	const gchar *mode_nick;
+	gint mode;
+	gfloat feet[3];
+	gfloat move[3];
+	gfloat wall[3];
+	gfloat height;
+	gfloat fall_start;
+	gfloat start_timer;
+	gfloat continue_timer;
+	gboolean crouched;
+	gboolean grounded;
+	gboolean jumping;
+	gboolean falling;
+	gboolean swimming;
+	gboolean climbing;
+	gboolean slipping;
+	gboolean hanging;
+	gfloat length;
+
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), FALSE);
+	g_return_val_if_fail(state != NULL, FALSE);
+
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "motor state: not a{sv}");
+		return FALSE;
+	}
+	if (!g_variant_lookup(state, "version", "i", &version) || version != STATE_VERSION) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "motor state: unknown version");
+		return FALSE;
+	}
+	if (!g_variant_lookup(state, "mode", "&s", &mode_nick) ||
+	    !lf_enum_from_nick(LF_TYPE_MOTOR_MODE, mode_nick, &mode)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "motor state: bad 'mode'");
+		return FALSE;
+	}
+	if (!lookup_vec3(state, "feet", feet, error) ||
+	    !lookup_vec3(state, "move", move, error) ||
+	    !lookup_vec3(state, "wall-direction", wall, error) ||
+	    !lookup_double(state, "height", LF_PLAYER_MOTOR_SWIM_HEIGHT, LF_PLAYER_MOTOR_STANDING_HEIGHT,
+	                   &height, error) ||
+	    !lookup_double(state, "fall-start", -G_MAXFLOAT, G_MAXFLOAT, &fall_start, error) ||
+	    !lookup_double(state, "climb-start-timer", 0.0, 3600.0, &start_timer, error) ||
+	    !lookup_double(state, "climb-continue-timer", 0.0, 3600.0, &continue_timer, error) ||
+	    !lookup_bool(state, "crouched", &crouched, error) ||
+	    !lookup_bool(state, "grounded", &grounded, error) ||
+	    !lookup_bool(state, "jumping", &jumping, error) ||
+	    !lookup_bool(state, "falling", &falling, error) ||
+	    !lookup_bool(state, "swimming", &swimming, error) ||
+	    !lookup_bool(state, "climbing", &climbing, error) ||
+	    !lookup_bool(state, "slipping", &slipping, error) ||
+	    !lookup_bool(state, "hanging", &hanging, error))
+		return FALSE;
+	if (mode == LF_MOTOR_MODE_RAPPEL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "motor state: a rappel cannot be restored");
+		return FALSE;
+	}
+	length = sqrtf(wall[0] * wall[0] + wall[2] * wall[2]);
+	if (length > 1.001f || wall[1] != 0.0f) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "motor state: bad 'wall-direction'");
+		return FALSE;
+	}
+
+	/* --- apply --- */
+	lf_motor_climb_reset(self);
+	memcpy(self->feet, feet, sizeof(self->feet));
+	memcpy(self->move, move, sizeof(self->move));
+	memset(self->velocity, 0, sizeof(self->velocity));
+	memcpy(self->wall_dir, wall, sizeof(self->wall_dir));
+	self->height = height;
+	self->crouched = crouched;
+	self->grounded = grounded;
+	self->grounded_time = 0.0f;
+	self->jumping = jumping;
+	self->falling = falling;
+	self->fall_start = fall_start;
+	self->plane_y = feet[1];
+	self->platform_id = LF_SCENE_OBJECT_LOAD_ID_NONE;
+	self->swimming = swimming;
+	self->step_have_last = FALSE;
+	self->step_distance = 0.0f;
+	self->depth = lf_motor_water_depth(self);
+	self->climbing = climbing;
+	self->slipping = climbing && slipping;
+	self->hanging = hanging && self->advanced_climbing;
+	self->climb_start_timer = start_timer;
+	self->climb_continue_timer = continue_timer;
+	self->last_horizontal[0] = feet[0];
+	self->last_horizontal[1] = feet[2];
+	self->hang_last_horizontal[0] = feet[0];
+	self->hang_last_horizontal[1] = feet[2];
+	if (self->climbing || self->hanging) {
+		self->touch_restore = TRUE;
+		self->touch_sides = self->climbing;
+		self->touch_above = self->hanging;
+		self->freeze = RESTORE_FREEZE;
+	}
+	if (!self->noclip)
+		lf_motor_set_mode(self, (LfMotorMode)mode == LF_MOTOR_MODE_NOCLIP ? LF_MOTOR_MODE_GROUND
+		                                                               : (LfMotorMode)mode);
+	self->state = derive_state(self);
+	return TRUE;
 }
