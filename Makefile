@@ -102,19 +102,18 @@ gir: lib $(GIROUTDIR)/$(TYPELIB_FILE)
 # Build every test binary, then run each one, counting results.  A failed
 # build or a single failed test fails the target.  The executable is built
 # first: test-world-load runs it headless against a synthetic ARENA2.
+# Test runs are parallel after the build: tests/run-parallel.sh runs at
+# most TEST_JOBS items at once, each in its own temporary XDG and saves
+# directories, and prints the results in order with the tail of every
+# failing log.  TEST_JOBS=1 runs everything serially with live output.
+# Window scripts always run one at a time (they share a display).
+TEST_JOBS ?= 4
+RUN_PARALLEL := $(CURDIR)/tests/run-parallel.sh
+
 tests: lib $(BIN) $(TEST_BINS)
-	@pass=0; fail=0; failed=""; \
-	for t in $(TEST_BINS); do \
-		if LIBREFALL_NO_AUTODETECT=1 G_DEBUG=fatal-criticals \
-			LSAN_OPTIONS="suppressions=$(CURDIR)/tests/lsan.supp" $$t; then \
-			pass=$$((pass + 1)); \
-		else \
-			fail=$$((fail + 1)); failed="$$failed $$t"; \
-		fi; \
-	done; \
-	echo ""; \
-	echo "Test binaries passed: $$pass, failed: $$fail"; \
-	if [ $$fail -ne 0 ]; then echo "Failed:$$failed"; exit 1; fi
+	@LIBREFALL_NO_AUTODETECT=1 G_DEBUG=fatal-criticals \
+	LSAN_OPTIONS="suppressions=$(CURDIR)/tests/lsan.supp" \
+	$(RUN_PARALLEL) $(TEST_JOBS) TEST "Test binaries" $(TEST_BINS) -- @ITEM@
 
 test: tests
 
@@ -141,12 +140,8 @@ ARENA2_TEST_SRCS := $(sort $(wildcard tests/arena2/test-arena2-*.c))
 ARENA2_TEST_BINS := $(patsubst tests/arena2/%.c,$(OUTDIR)/tests/arena2/%,$(ARENA2_TEST_SRCS))
 
 test-arena2: lib $(ARENA2_TEST_BINS)
-	@$(ISOLATE); status=0; \
-	for t in $(ARENA2_TEST_BINS); do \
-		echo "  ARENA2  $$t"; \
-		if ! $$t; then status=1; break; fi; \
-	done; \
-	$(UNISOLATE); exit $$status
+	@$(RUN_PARALLEL) $(TEST_JOBS) ARENA2 "Real-data test binaries" \
+		$(ARENA2_TEST_BINS) -- @ITEM@
 
 # Opt-in: scripted play-throughs against real data (LIBREFALL_ARENA2 or
 # the autodetected install).  Each tests/play/*.lua drives a headless
@@ -173,21 +168,9 @@ test-play: bin
 	[ $$play -eq 0 ] && [ $$certify -eq 0 ]
 
 test-play-scripts: bin
-	@$(ISOLATE); pass=0; fail=0; failed=""; \
-	if [ -z "$(PLAY_SCRIPTS)" ]; then echo "No tests/play/*.lua scripts."; fi; \
-	saves=$$(mktemp -d); \
-	for t in $(PLAY_SCRIPTS); do \
-		echo "  PLAY    $$t"; \
-		if $(BIN) $(PLAY_FLAGS) --saves-dir $$saves --script $$t; then \
-			pass=$$((pass + 1)); \
-		else \
-			fail=$$((fail + 1)); failed="$$failed $$t"; \
-		fi; \
-	done; \
-	rm -rf "$$saves"; $(UNISOLATE); \
-	echo ""; \
-	echo "Play scripts passed: $$pass, failed: $$fail"; \
-	if [ $$fail -ne 0 ]; then echo "Failed:$$failed"; exit 1; fi
+	@if [ -z "$(PLAY_SCRIPTS)" ]; then echo "No tests/play/*.lua scripts."; fi; \
+	$(RUN_PARALLEL) $(TEST_JOBS) PLAY "Play scripts" $(PLAY_SCRIPTS) -- \
+		$(abspath $(BIN)) $(PLAY_FLAGS) --saves-dir @SAVES@ --script @ITEM@
 
 # Opt-in: windowed checks against real data on a real display (Wayland
 # or X11).  Each tests/window/*.lua drives a new game in the game window
@@ -249,21 +232,9 @@ CERTIFY_FLAGS ?= --no-window --no-yaml-config --no-c-config --no-mods \
 	--new-game --seed 1 --fixed-dt 0.0166 --frames $(CERTIFY_FRAMES)
 
 test-certify: bin
-	@$(ISOLATE); pass=0; fail=0; failed=""; \
-	if [ -z "$(CERTIFY_SCRIPTS)" ]; then echo "No tests/certify/*.lua scripts."; fi; \
-	saves=$$(mktemp -d); \
-	for t in $(CERTIFY_SCRIPTS); do \
-		echo "  CERTIFY $$t"; \
-		if $(BIN) $(CERTIFY_FLAGS) --saves-dir $$saves --script $$t; then \
-			pass=$$((pass + 1)); \
-		else \
-			fail=$$((fail + 1)); failed="$$failed $$t"; \
-		fi; \
-	done; \
-	rm -rf "$$saves"; $(UNISOLATE); \
-	echo ""; \
-	echo "Certification scripts passed: $$pass, failed: $$fail"; \
-	if [ $$fail -ne 0 ]; then echo "Failed:$$failed"; exit 1; fi
+	@if [ -z "$(CERTIFY_SCRIPTS)" ]; then echo "No tests/certify/*.lua scripts."; fi; \
+	$(RUN_PARALLEL) $(TEST_JOBS) CERTIFY "Certification scripts" $(CERTIFY_SCRIPTS) -- \
+		$(abspath $(BIN)) $(CERTIFY_FLAGS) --saves-dir @SAVES@ --script @ITEM@
 
 # Regenerate files derived from the LfConfig schema.  test-config fails
 # when data/default-config.yaml drifts from the schema.
@@ -295,7 +266,7 @@ help:
 	@echo "  clean-all    remove every build output (not libregnum's)"
 	@echo "  show-config  print the effective configuration"
 	@echo ""
-	@echo "Options: DEBUG=1 ASAN=1 UBSAN=1 BUILD_GIR=0 PREFIX=/usr"
+	@echo "Options: DEBUG=1 ASAN=1 UBSAN=1 BUILD_GIR=0 PREFIX=/usr TEST_JOBS=4"
 
 include rules.mk
 

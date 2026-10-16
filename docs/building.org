@@ -58,6 +58,8 @@ Scripting backends are compiled into libregnum when their packages are present; 
 | =make show-config=  | prints the effective build configuration                                                |
 | =make help=         | the target list                                                                          |
 
+Test runs are parallel after the build: =tests/run-parallel.sh= runs at most =TEST_JOBS= (default 4) test binaries or scripts at once for =make tests=, =test-arena2=, =test-play= and =test-certify=, each in its own temporary XDG and saves directories, then prints the results in order with the last 40 lines of every failing log and the usual summary line.  =TEST_JOBS=1= runs everything serially with live output (useful when debugging one failure); =test-window= is always serial because its scripts share a display.  The unit suite takes about 33 s at 4 jobs against 60 s serially on the reference machine (24 cores).
+
 The real-data targets (=test-arena2=, =test-play=, =test-window=, =test-certify=) run with the XDG data, config, cache and state directories in a temporary directory and a temporary =--saves-dir=, so they never touch the user's saves, configuration or caches.  =tests/perf/run-perf.sh SCENE= (not a make target) measures the perf scenes with the frame timing log ([[file:world/performance.org][world/performance.org]]).
 
 * Options
