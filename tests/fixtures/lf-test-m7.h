@@ -48,6 +48,30 @@ lf_tm7_write_story_pack(const gchar *dir);
 
 /* --- U7.2 (m7-certify) --- */
 
+/* the invented quest lf_tm7_write_certify_pack() adds */
+#define LF_TM7_CERT_QUEST  "TQCERT"
+/* the message its last task shows */
+#define LF_TM7_CERT_DONE   (1011)
+
+/*
+ * lf_tm7_write_certify_pack:
+ * The story pack (lf_tm7_write_story_pack()) plus TQCERT, a quest the
+ * certification actions play through:
+ *
+ *   gem       a letter placed in ruin
+ *   gate      an innkeeper (local) placed at inn
+ *   stranger  an innkeeper (local) never placed
+ *   inn       a local tavern
+ *   ruin      a remote ruined castle (the session fixture's dungeon)
+ *   ghoul     one rat placed in ruin
+ *   there     set while the player is at ruin
+ *   slain     killed 1 ghoul
+ *   met       clicked npc gate
+ *   done      toting gem and gate clicked saying 1011; end quest
+ */
+void
+lf_tm7_write_certify_pack(const gchar *dir);
+
 G_END_DECLS
 
 #endif /* LF_TEST_M7_H */
