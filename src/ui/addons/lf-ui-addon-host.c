@@ -1325,6 +1325,7 @@ lf_ui_addon_host_set_saved_variable(
 	GVariant        *value,
 	GError         **error
 ){
+	g_autoptr(GVariant) held = NULL;
 	GHashTable *table;
 	Addon *addon;
 	GPtrArray *allowed;
@@ -1332,6 +1333,10 @@ lf_ui_addon_host_set_saved_variable(
 	g_return_val_if_fail(LF_IS_UI_ADDON_HOST(self), FALSE);
 	g_return_val_if_fail(id != NULL, FALSE);
 
+	/* a floating @value is consumed (also when it is refused), a full
+	 * one gains a reference for the table */
+	if (value != NULL)
+		held = g_variant_ref_sink(value);
 	if (!is_valid_key(key)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "saved variable names are 1..%d bytes of UTF-8", SAVED_KEY_MAX);
@@ -1358,12 +1363,11 @@ lf_ui_addon_host_set_saved_variable(
 		}
 	}
 
-	/* a floating @value is consumed, a full one gains a reference */
 	table = scope_table(self, id, scope, TRUE);
-	if (value == NULL)
+	if (held == NULL)
 		g_hash_table_remove(table, key);
 	else
-		g_hash_table_replace(table, g_strdup(key), g_variant_ref_sink(value));
+		g_hash_table_replace(table, g_strdup(key), g_steal_pointer(&held));
 	if (scope == LF_UI_ADDON_SCOPE_ACCOUNT)
 		g_hash_table_add(self->account_dirty, g_strdup(id));
 	return TRUE;
@@ -1647,8 +1651,12 @@ lf_ui_addon_host_attach_save_game(
 
 	ref = g_new0(GWeakRef, 1);
 	g_weak_ref_init(ref, self);
-	return lf_save_game_register_section(save_game, LF_UI_ADDON_SAVE_SECTION, section_save,
-	                                     section_load, ref, weak_ref_free);
+	if (lf_save_game_register_section(save_game, LF_UI_ADDON_SAVE_SECTION, section_save,
+	                                  section_load, ref, weak_ref_free))
+		return TRUE;
+	/* refused (the section exists): the save game did not take the ref */
+	weak_ref_free(ref);
+	return FALSE;
 }
 
 /* =========================================================================

@@ -509,6 +509,7 @@ test_guild_rules(void)
 	g_clear_pointer(&skills, g_array_unref);
 	skills = lf_guild_get_guild_skills(fighters);
 	g_assert_cmpuint(skills->len, ==, 7);
+	g_clear_pointer(&skills, g_array_unref);
 	g_assert_cmpint(lf_guild_get_training_max(fighters, LF_SKILL_AXE), ==, 50);
 
 	mages = lf_guild_new(LF_GUILD_KIND_MAGES_GUILD, 40);

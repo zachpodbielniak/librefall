@@ -480,8 +480,8 @@ lf_ui_addon_host_get_scripting(
  * @scope: account or character
  * @key: the variable name (non-empty, at most 128 bytes)
  * @value: (nullable): a string, int64, double or boolean #GVariant
- *   (`s`, `x`, `d`, `b`; a floating reference is consumed); %NULL
- *   removes the variable
+ *   (`s`, `x`, `d`, `b`; a floating reference is consumed, also when
+ *   the value is refused); %NULL removes the variable
  * @error: return location for a #GError
  *
  * An addon that lists `saved-variables` (account) or
