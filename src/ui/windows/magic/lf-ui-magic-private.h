@@ -663,6 +663,13 @@ lf_ui_magic_post(
 G_GNUC_INTERNAL gboolean
 lf_ui_magic_crafting_allowed(LfUiWindows *w);
 
+/* --- the effect choice window (M5 integration) --- */
+
+/* opens the effect choice window for a pending choice of the player's
+ * effects while no window is open (the HUD's update calls it) */
+G_GNUC_INTERNAL void
+lf_ui_effect_choice_poll(LfUiWindows *w);
+
 G_END_DECLS
 
 #endif /* LF_UI_MAGIC_PRIVATE_H */

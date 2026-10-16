@@ -1288,6 +1288,13 @@ test_lycanthropy(void)
 	g_assert_false(lf_effects_is_transformed_lycanthrope(fx.manager));
 	g_assert_false(lf_effects_c_morph_self(fx.manager, FALSE));
 	g_assert_true(lf_effects_c_morph_self(fx.manager, TRUE));
+	/* the Morph Self spell (U5.2b) changes the shape the same way: the
+	 * beast becomes human at its magic round (integration) */
+	g_assert_true(lf_effects_is_transformed_lycanthrope(fx.manager));
+	g_assert_nonnull(fx_assign(&fx, LF_BUNDLE_TYPE_SPELL, "MorphSelf"));
+	fx_advance(&fx, 1);
+	g_assert_false(lf_effects_is_transformed_lycanthrope(fx.manager));
+	g_assert_true(lf_effects_c_morph_self(fx.manager, TRUE));
 	g_assert_true(lf_effects_c_morph_self(fx.manager, FALSE));
 
 	/* a month without an innocent's death: the urge and the health limit */

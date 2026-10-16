@@ -1876,6 +1876,17 @@ test_hud_compass(
 	g_assert_cmpfloat_with_epsilon(lf_ui_hud_heading_from_yaw(-90.0f), 270.0f, 1e-4);
 	g_assert_cmpfloat_with_epsilon(lf_ui_hud_heading_from_yaw(540.0f), 0.0f, 1e-4);
 
+	/* M5 detect markers: ahead in the middle, the right hand (yaw - 90)
+	 * at the right edge, behind clamped to an edge */
+	g_assert_cmpfloat_with_epsilon(lf_ui_hud_marker_lerp(0.0f, 0.0f), 0.5f, 1e-4);
+	g_assert_cmpfloat_with_epsilon(lf_ui_hud_marker_lerp(0.0f, -90.0f), 1.0f, 1e-4);
+	g_assert_cmpfloat_with_epsilon(lf_ui_hud_marker_lerp(0.0f, 90.0f), 0.0f, 1e-4);
+	g_assert_cmpfloat_with_epsilon(lf_ui_hud_marker_lerp(0.0f, -45.0f), 0.75f, 1e-4);
+	g_assert_cmpfloat_with_epsilon(lf_ui_hud_marker_lerp(350.0f, 10.0f), 0.5f - 20.0f / 180.0f,
+	                               1e-4);
+	g_assert_cmpfloat_with_epsilon(lf_ui_hud_marker_lerp(0.0f, 170.0f), 0.0f, 1e-4);
+	g_assert_false(lf_ui_frame_is_shown(lf_ui_manager_get_frame(h->u.ui, "HudCompassMarker0")));
+
 	/* yaw 0 (south): scroll 258 * 180 / 360 */
 	g_assert_cmpstr(source_of(h->u.ui, "HudCompassStrip"), ==, "classic:COMPASS.IMG#129,0,64,14");
 

@@ -35,7 +35,7 @@ Four DFU effects open a window and wait for the player: Create Item (a list pick
 | =lf_effects_get_choice_count(effect)=, =lf_effects_get_choice_label(effect, i)= | the labels of the current choices (recomputed on every call, so they always match what =choose= sees) |
 | =lf_effects_choose(effect, index, error)= | answers; =-1= closes the prompt.  =LF_ERROR_NOT_FOUND= for no pending choice or an index out of range, =LF_ERROR_NOT_ALLOWED= when the game refuses (no anchor, not enough spell points) |
 
-Only a player host opens a prompt (DFU: "target must be player").  While a choice is pending the effect keeps at least one round, so its bundle survives magic rounds until the player answers; closing the prompt lets it expire.  Presenting the prompt (a list window, the message box with DFU's TEXT.RSC record 4000 for Teleport) is presentation work for the magic windows and the =lf.magic= script module, which call these functions.
+Only a player host opens a prompt (DFU: "target must be player").  While a choice is pending the effect keeps at least one round, so its bundle survives magic rounds until the player answers; closing the prompt lets it expire.  The prompt is presented by the effect choice window ([[file:../ui/magic-windows.org][ui/magic-windows.org]]: a list picker the HUD opens by itself; Teleport shows "Anchor" / "Teleport" rather than TEXT.RSC record 4000) and answered from scripts with =lf.magic.choice_key()=, =choice_count()=, =choice_label()= and =choose()= (integration).
 
 * The effects
 
@@ -72,7 +72,7 @@ The effect is then spent (its rounds end, it resigns).  Exterior building doors 
 
 Always lands (DFU =ChanceSuccess= is true); on becoming the incumbent a monster gets "Trap active.", humanoids (class enemies, NPCs) "Trap will not work on humanoids." and the trap ends, the player is never trapped.  The =damage= hook handler ([[file:alteration.org][alteration.org]]) gives a killing hit on a monster with a running Soul Trap its roll (DFU =EnemyEntity.AttemptSoulTrap=): success fills the player's first empty gem ("Trapped soul.", the enemy dies); success without a free gem keeps the enemy at 1 health ("You have no empty soul traps!"); failure lets it die ("Trap failed.").
 
-=lf_effects_fill_soul_trap(owner, mobile id, azuras_star_only)= is DFU's =FillEmptyTrapItem=: an empty Azura's Star (an amulet, template 133, with the special artifact effect 9) first, then the first empty soul gem (template 274); =lf_item_set_trapped_soul()= stores the soul.  U5.2c's Azura's Star power calls it with =azuras_star_only=.
+=lf_effects_fill_soul_trap(owner, mobile id, azuras_star_only)= is DFU's =FillEmptyTrapItem=: an empty Azura's Star (an amulet, template 133, with the special artifact effect 9) first, then the first empty soul gem (template 274); =lf_item_set_trapped_soul()= stores the soul.  U5.2c's Azura's Star power calls it with =azuras_star_only=.  Without a running Soul Trap, a monster that dies while the player wears an empty Azura's Star goes into the star ("Trapped soul.", DFU =DaggerfallEntityBehaviour='s =IsAzurasStarEquipped= check; integration): the star's held effect connects the same =damage= hook handler, which then calls this with =azuras_star_only=.
 
 ** Teleport
 

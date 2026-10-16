@@ -16,6 +16,7 @@
 | =HudCompass=                         | Frame      | 69x17, bottom-right corner |
 | =HudCompassStrip=                    | Texture    | inside the box: 2 units from its top-left, 65 wide, the strip's height |
 | =HudCompassBox=                      | Texture    | =classic:COMPBOX.IMG= over the strip |
+| =HudCompassMarker0= .. =15=          | Texture    | 3x3 yellow fills on the box's top edge, shown for the detect spells' finds (M5) |
 | =HudVitals=                          | Frame      | 20x32, bottom-left, 10 units from both edges |
 | =HudHealthBar=, =HudFatigueBar=, =HudMagickaBar= | Texture | 4 wide, at x 0, 8, 16 of =HudVitals=, growing from the bottom |
 | =HudMessages=                        | Frame      | across the top of the canvas |
@@ -28,6 +29,10 @@ The parts update in their =on-update= scripts, so a hidden part stops updating; 
 * Compass
 
 The heading comes from the session's look yaw: =lf_ui_hud_heading_from_yaw()= turns librefall's yaw (0 looks along +Z, south; 90 east) into degrees clockwise from north.  Like =HUDCompass.DrawCompass=, a 64-pixel window of =COMPASS.IMG= (322x14) is shown, scrolled by =(int)(258 * heading / 360)= pixels (258 = the strip's unwrapped part): =HudCompassStrip='s source becomes =classic:COMPASS.IMG#scroll,0,64,14=.  With the classic skin loaded the strip's real size replaces the built-in 322x14.
+
+** Detect markers (M5)
+
+As =HUDCompass.DrawTrackedObjects= / =DrawMarker=, every object the player's running =Detect-Enemy=, =Detect-Magic= and =Detect-Treasure= effects found ([[file:../magic/thaumaturgy.org][magic/thaumaturgy.org]]) gets a marker sitting on the compass box's top edge, at most 16.  =lf_ui_hud_marker_lerp(yaw, bearing_yaw)= places it: the middle of the box straight ahead, a quarter turn to either side at the edges, anything further clamped to that edge (=Mathf.Lerp= clamps in DFU).  DFU ships its own tracking icon; librefall draws a small fill.  The markers refresh with the compass every update.
 
 * Vitals
 

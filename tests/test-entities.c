@@ -1726,6 +1726,97 @@ test_ai_approach_and_attack(void)
 	arena_clear(&a);
 }
 
+/* assigns a default one-effect bundle of @key to @host's effects, ticks
+ * them once so the flags and concealment of this tick are set */
+static void
+magic_on(
+	LfEntity    *host,
+	const gchar *key
+){
+	g_autoptr(LfEffectBundleSettings) spell = NULL;
+	g_autoptr(LfEffectBundle) bundle = NULL;
+	LfEffectSettings settings;
+	LfEffectManager *effects;
+
+	/* ten rounds, a sure chance (no rounds pass without a session) */
+	lf_effect_settings_init_default(&settings);
+	lf_effect_settings_set_duration(&settings, 10, 0, 1);
+	lf_effect_settings_set_chance(&settings, 100, 0, 1);
+	spell = lf_effect_bundle_settings_new(LF_BUNDLE_TYPE_SPELL, LF_EFFECT_TARGET_CASTER,
+	                                      LF_EFFECT_ELEMENT_MAGIC);
+	lf_effect_bundle_settings_set_name(spell, "Test Spell");
+	lf_effect_bundle_settings_add_effect(spell, key, &settings);
+	bundle = lf_effect_bundle_new(spell, host);
+	effects = lf_entity_get_effects(host);
+	g_assert_nonnull(lf_effect_manager_assign_bundle(effects, bundle,
+	                                                 LF_ASSIGN_FLAGS_BYPASS_SAVING_THROWS));
+	lf_effect_manager_update(effects, 0.0);
+}
+
+/*
+ * M5: the AI honours magic.  A paralyzed enemy neither notices nor
+ * moves; an invisible player is never detected (DFU
+ * BlockedByIllusionEffect), so the enemy stays put until the
+ * invisibility is gone.
+ */
+static void
+test_ai_magic(void)
+{
+	Arena a;
+	LfEnemy *rat;
+	LfEnemyAi *ai;
+	gfloat feet[3] = { 0.0f, 0.0f, -6.0f };
+	gfloat start;
+	guint i;
+
+	/* --- paralysis --- */
+	arena_init(&a, FALSE);
+	rat = lf_entity_manager_spawn_enemy(a.manager, ID_RAT, feet, NULL);
+	ai = lf_enemy_get_ai(rat);
+	magic_on(LF_ENTITY(rat), LF_EFFECT_KEY_PARALYZE);
+	g_assert_true(lf_effect_manager_has_flag(lf_entity_get_effects(LF_ENTITY(rat)),
+	                                         LF_ENTITY_EFFECT_FLAGS_PARALYZED));
+	start = gap(LF_ENTITY(rat), LF_ENTITY(a.player));
+	for (i = 0; i < 4 * 60; i++)
+		lf_entity_manager_update(a.manager, 1.0f / 60.0f);
+	g_assert_null(lf_enemy_ai_get_target(ai));
+	g_assert_cmpfloat_with_epsilon(gap(LF_ENTITY(rat), LF_ENTITY(a.player)), start, 1e-3f);
+	/* free again: it comes */
+	lf_effect_manager_clear(lf_entity_get_effects(LF_ENTITY(rat)));
+	lf_effect_manager_update(lf_entity_get_effects(LF_ENTITY(rat)), 0.0);
+	for (i = 0; i < 6 * 60; i++)
+		lf_entity_manager_update(a.manager, 1.0f / 60.0f);
+	g_assert_true(lf_enemy_ai_get_target(ai) == LF_ENTITY(a.player));
+	g_assert_cmpfloat(gap(LF_ENTITY(rat), LF_ENTITY(a.player)), <, start - 1.0f);
+	arena_clear(&a);
+
+	/* --- an invisible player --- */
+	arena_init(&a, FALSE);
+	feet[0] = 0.0f;
+	feet[1] = 0.0f;
+	feet[2] = -6.0f;
+	rat = lf_entity_manager_spawn_enemy(a.manager, ID_RAT, feet, NULL);
+	ai = lf_enemy_get_ai(rat);
+	magic_on(LF_ENTITY(a.player), "Invisibility-True");
+	g_assert_cmpuint((guint)lf_effect_manager_get_concealment(
+	                     lf_entity_get_effects(LF_ENTITY(a.player))) &
+	                 (guint)LF_CONCEALMENT_INVISIBLE_TRUE, !=, 0);
+	start = gap(LF_ENTITY(rat), LF_ENTITY(a.player));
+	for (i = 0; i < 4 * 60; i++)
+		lf_entity_manager_update(a.manager, 1.0f / 60.0f);
+	g_assert_cmpint(lf_enemy_ai_get_state(ai), !=, LF_ENEMY_AI_STATE_PURSUING);
+	g_assert_cmpint(lf_enemy_ai_get_state(ai), !=, LF_ENEMY_AI_STATE_ATTACKING);
+	g_assert_cmpfloat(gap(LF_ENTITY(rat), LF_ENTITY(a.player)), >, start - 0.5f);
+	/* visible again: found */
+	lf_effect_manager_clear(lf_entity_get_effects(LF_ENTITY(a.player)));
+	lf_effect_manager_update(lf_entity_get_effects(LF_ENTITY(a.player)), 0.0);
+	for (i = 0; i < 6 * 60; i++)
+		lf_entity_manager_update(a.manager, 1.0f / 60.0f);
+	g_assert_true(lf_enemy_ai_get_target(ai) == LF_ENTITY(a.player));
+	g_assert_cmpfloat(gap(LF_ENTITY(rat), LF_ENTITY(a.player)), <, start - 1.0f);
+	arena_clear(&a);
+}
+
 /* classic AI (no enhanced combat AI) walks straight to melee range */
 static void
 test_ai_classic(void)
@@ -2385,6 +2476,7 @@ main(
 	g_test_add_func("/entities/ai/classic", test_ai_classic);
 	g_test_add_func("/entities/ai/flyer", test_ai_flyer);
 	g_test_add_func("/entities/ai/infighting", test_ai_infighting);
+	g_test_add_func("/entities/ai/magic", test_ai_magic);
 	g_test_add_func("/entities/manager/registry", test_manager_registry);
 	g_test_add_func("/entities/manager/fall-and-traps", test_manager_fall_and_traps);
 	g_test_add_func("/entities/manager/dungeon-spawns", test_manager_dungeon_spawns);

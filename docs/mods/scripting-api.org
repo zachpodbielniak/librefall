@@ -245,7 +245,7 @@ The session's =LfLighting= as of its last update: the ambient colour, the sun or
 | =enabled()= | none | boolean | the debug switch (=lf_lighting_get_enabled()=) |
 | =set_enabled(on)= | truthy value | the value set | =false= draws the world unlit (as M3); the rules keep running |
 
-** lf.magic (=src/scripting/lf-script-api-magic.c=, M5 U5.0; casting functions U5.3)
+** lf.magic (=src/scripting/lf-script-api-magic.c=, M5 U5.0; casting functions U5.3; choices and items integration)
 
 The player's magic on the session the API knows; works headless.  See [[file:../magic/effects.org][magic/effects.org]].  Without a session every call raises =LF_ERROR_UNSUPPORTED=; bad arguments raise.
 
@@ -263,6 +263,14 @@ The player's magic on the session the API knows; works headless.  See [[file:../
 | =missiles()= | none | integer | missiles in flight or showing their impact (=lf_spell_cast_get_missile_count()=, U5.3) |
 | =missile_position(i)= | zero-based index | string | ="x,y,z"= engine position, nil past the end (U5.3) |
 | =missile_impacted(i)= | zero-based index | boolean | the missile hit something or burst (=false= past the end, U5.3) |
+| =choice_key()= | none | string | the key of the player's effect waiting for a choice (=CreateItem=, =DispelMagic=, =Teleport=, =Identify=), nil for none (=lf_effects_find_choice()=, integration) |
+| =choice_count()=, =choice_label(i)= | none; zero-based index | integer; string | its choices; nil past the end |
+| =choose(i)= | choice index, =-1= cancels | boolean | =lf_effects_choose()=; =false= without a pending choice or when the game refused (logged) |
+| =recipes()= | none | string | the registered potion recipe keys, comma separated (integration) |
+| =give_potion(key[, stack])= | recipe key, 1 .. 1000 | uid string | potions into the inventory (=lf_potion_create_item()=) |
+| =give_magic_item(template)= | MAGIC.DEF template index | uid string | a regular magic item or artifact (=lf_magic_items_create()=) |
+| =give_artifact(name)= | artifact name, case-insensitive | uid string | raises for an unknown name or without MAGIC.DEF |
+| =use_item(uid)= | item uid | boolean | drinks a potion (=lf_potion_drink()=) or uses an enchanted item (=lf_enchant_use_item()=), as the use magic item window does; =false= when refused (logged) |
 | =ready_spell()= | none | string | the ready spell's name, nil for none |
 | =abort()= | none | =true= | forgets the ready spell |
 | =magicka()=, =max_magicka()= | none | integer | spell points |

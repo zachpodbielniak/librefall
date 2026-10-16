@@ -25,6 +25,7 @@
 
 #include "librefall.h"
 #include "magic/effects/lf-effects-b-private.h"
+#include "magic/effects/lf-effects-c-private.h"
 
 #include <math.h>
 
@@ -477,10 +478,10 @@ G_DEFINE_FINAL_TYPE(LfMorphSelfEffect, lf_morph_self_effect, LF_TYPE_EFFECT)
 /*
  * DFU MagicRound: the lycanthrope's racial override changes shape (its
  * cooldown and state belong to the override), then the effect ends at
- * once.  The override is U5.2c's Lycanthropy effect; this effect tells
- * it through the effect-round hook ("key" "MorphSelf", subject the
- * host), which the override answers.  Nothing happens for a host without
- * lycanthropy.
+ * once.  The override is U5.2c's Lycanthropy effect: the effect-round
+ * hook ("key" "MorphSelf", subject the host) tells scripts, then
+ * lf_effects_c_morph_self() changes the shape.  Nothing happens for a
+ * host without lycanthropy.
  */
 static void
 morph_self_magic_round(LfEffect *effect)
@@ -489,8 +490,10 @@ morph_self_magic_round(LfEffect *effect)
 
 	LF_EFFECT_CLASS(lf_morph_self_effect_parent_class)->magic_round(effect);
 	manager = lf_effect_get_manager(effect);
-	if (manager != NULL && lf_effect_manager_has_lycanthropy(manager))
+	if (manager != NULL && lf_effect_manager_has_lycanthropy(manager)) {
 		lf_effect_emit_hook_private(effect, LF_HOOK_EFFECT_ROUND, -1);
+		lf_effects_c_morph_self(manager, FALSE);
+	}
 	lf_effect_set_rounds_remaining(effect, 0);
 }
 

@@ -157,6 +157,11 @@ static const DefaultBinding default_bindings[] = {
 	{ "recast-spell",       { "Q", NULL } },
 	{ "abort-spell",        { "X", NULL } },
 	{ "use-magic-item",     { "U", "N", NULL } },
+	/* the crafting stations: only with debug.spellmaker-anywhere until
+	 * the guilds place them (M6) */
+	{ "spellmaker",         { "F8", NULL } },
+	{ "potion-maker",       { "F10", NULL } },
+	{ "item-maker",         { "Equal", NULL } },
 	{ "mode-steal",         { "F1", NULL } },
 	{ "mode-grab",          { "F2", NULL } },
 	{ "mode-info",          { "F3", NULL } },

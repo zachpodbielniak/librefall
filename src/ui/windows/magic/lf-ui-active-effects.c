@@ -332,6 +332,8 @@ on_update(
 			}
 		}
 		refresh(w);
+		/* an effect waiting for the player's choice gets its window */
+		lf_ui_effect_choice_poll(w);
 	}
 	lf_ui_windows_state_unref(w);
 }

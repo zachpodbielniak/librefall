@@ -106,6 +106,7 @@ struct _LfEnemyAi {
 	gfloat          give_up;        /* seconds left of the pursuit */
 	gfloat          distance;       /* to the target, or its last known position */
 	gboolean        barked;
+	gboolean        blocked;        /* the target's illusion hides it (M5) */
 
 	/* motor */
 	gfloat          velocity_y;
@@ -459,6 +460,40 @@ pick_target(
  * target at classic rate, then sight and hearing of the target: seen or
  * heard refreshes the last known position and the give-up timer.
  */
+/*
+ * blocked_by_illusion:
+ * DFU EnemySenses.BlockedByIllusionEffect (M5 integration), rolled every
+ * classic update: enemies that see through invisibility are never
+ * fooled; an invisible target always hides; Chameleon is seen through 8
+ * times in 100, Shadow 4.
+ */
+static gboolean
+blocked_by_illusion(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	LfEffectManager *effects;
+	guint concealment;
+	gint chance;
+
+	if (self->target == NULL || lf_enemy_get_definition(self->enemy)->sees_through_invisibility)
+		return FALSE;
+	effects = lf_entity_get_effects(self->target);
+	if (effects == NULL)
+		return FALSE;
+	concealment = (guint)lf_effect_manager_get_concealment(effects);
+	if ((concealment & (LF_CONCEALMENT_INVISIBLE_NORMAL | LF_CONCEALMENT_INVISIBLE_TRUE)) != 0)
+		return TRUE;
+	if ((concealment & (LF_CONCEALMENT_BLENDING_NORMAL | LF_CONCEALMENT_BLENDING_TRUE)) != 0)
+		chance = 8;
+	else if ((concealment & (LF_CONCEALMENT_SHADE_NORMAL | LF_CONCEALMENT_SHADE_TRUE)) != 0)
+		chance = 4;
+	else
+		return FALSE;
+	/* Dice100.FailedRoll */
+	return lf_random_range(lf_entity_manager_get_random(manager), 1, 101) > chance;
+}
+
 static void
 sense(
 	LfEnemyAi       *self,
@@ -491,8 +526,11 @@ sense(
 	}
 
 	self->in_sight = lf_enemy_ai_can_see(self, manager, self->target);
-	if (self->in_sight || (self->detected && can_hear(self, manager, self->target)) ||
-	    (!self->has_last_known && can_hear(self, manager, self->target))) {
+	if (self->classic_tick)
+		self->blocked = blocked_by_illusion(self, manager);
+	if (!self->blocked &&
+	    (self->in_sight || (self->detected && can_hear(self, manager, self->target)) ||
+	     (!self->has_last_known && can_hear(self, manager, self->target)))) {
 		self->detected = TRUE;
 		lf_entity_get_position(self->target, self->last_known);
 		self->has_last_known = TRUE;
@@ -869,7 +907,8 @@ try_spell(
 	gboolean touch;
 	gboolean ranged;
 
-	if (!self->classic_tick || self->target == NULL || !self->in_sight || !self->detected)
+	if (!self->classic_tick || self->target == NULL || !self->in_sight || !self->detected ||
+	    self->blocked)
 		return FALSE;
 	if (lf_spellbook_get_count(lf_entity_get_spellbook(LF_ENTITY(self->enemy))) == 0 ||
 	    lf_mobile_billboard_is_playing_one_shot(lf_enemy_get_billboard(self->enemy)))
@@ -916,7 +955,8 @@ try_attack(
 	gfloat feet[3];
 	gint speed;
 
-	if (!self->classic_tick || self->target == NULL || !self->in_sight || self->melee_timer > 0.0f)
+	if (!self->classic_tick || self->target == NULL || !self->in_sight || self->blocked ||
+	    self->melee_timer > 0.0f)
 		return;
 	billboard = lf_enemy_get_billboard(self->enemy);
 	if (lf_mobile_billboard_is_playing_one_shot(billboard))
@@ -1197,7 +1237,19 @@ lf_enemy_ai_update(
 	self->strafe_timer = MAX(self->strafe_timer - delta, 0.0f);
 	self->detour_timer = MAX(self->detour_timer - delta, 0.0f);
 	enhanced = config_bool(manager, "enhancements-enhanced-combat-ai");
-	flies = can_fly(definition) || definition->behaviour == LF_MOBILE_BEHAVIOUR_AQUATIC;
+	flies = can_fly(definition) || definition->behaviour == LF_MOBILE_BEHAVIOUR_AQUATIC ||
+	        lf_effect_manager_has_flag(lf_entity_get_effects(entity),
+	                                   LF_ENTITY_EFFECT_FLAGS_LEVITATING);
+
+	/*
+	 * --- paralysis (M5): DFU EnemyMotor/EnemyAttack return at once and
+	 * freeze the animation; the enemy neither senses, moves nor attacks
+	 */
+	if (lf_effect_manager_has_flag(lf_entity_get_effects(entity),
+	                               LF_ENTITY_EFFECT_FLAGS_PARALYZED)) {
+		g_clear_weak_pointer(&self->manager);
+		return;
+	}
 
 	/* --- senses --- */
 	sense(self, manager, delta);

@@ -16,7 +16,8 @@ Casting is everything between "the spell points are paid" and "the bundle lands"
 | =LfMissile= | =src/combat/lf-missile.{h,c}= | yes | =DaggerfallMissile.cs= |
 | enemy spells | =src/combat/lf-enemy-spells.{h,c}=, =data/tables/enemy-spells.yaml=, the spell block of =src/entity/lf-enemy-ai.c= | yes | =EnemyEntity.cs= (=SetEnemySpells=), =EnemyMotor.cs= (=DoRangedAttack=, =DoTouchSpell=, =CanCast*Spell=), =EnemyAttack.cs= |
 | shared helpers | =src/combat/lf-casting.c=, =lf-casting-private.h= | yes | =WeaponBasics.GetMagicAnimFilename=, =DaggerfallMissile= aiming and areas, the missile prefabs |
-| the particle trails | libregnum =LrgParticleBillboardRenderer= ([[file:../../deps/libregnum/docs/modules/particles/billboard-renderer.org][billboard-renderer.org]] once the submodule is bumped) | build yes, draw no | - |
+| spell traps | =src/combat/lf-spell-trap.c= (integration) | yes | =Internal/DaggerfallAction.cs= (=CastSpell=) |
+| the particle trails | libregnum =LrgParticleBillboardRenderer= ([[file:../../deps/libregnum/docs/modules/particles/billboard-renderer.org][billboard-renderer.org]]) | build yes, draw no | - |
 
 The session owns one =LfSpellCast= (=lf_session_get_spell_cast()=) and ticks it after the entities (=lf_spell_cast_update()=), moves its missiles with the floating origin (=lf_spell_cast_translate()=) and clears it on every space change (=lf_spell_cast_clear()=).  =LfGame= draws the missiles in the lit world pass (=lf_spell_cast_draw()=) and the hands over the world, after the weapon (=lf_spell_cast_draw_hand()=).
 
@@ -165,6 +166,16 @@ A cast this tick skips the melee attack.
 
 =lf_enemy_spells_try_cast()= then readies the spell (enemies are never refused for spell points: they pay what they have, as classic), switches the sprite to its spell animation (=LF_MOBILE_STATE_SPELL=), and casts; enemies release at once, so a missile is in flight the same tick.
 
+* Spell traps (DaggerfallAction.CastSpell)
+
+=LfActionSystem= runs no spell itself: every link of an action chain emits =action-triggered=.  =lf_spell_trap_attach()= (called once by the session) listens to it for =action= =cast-spell= (RDB action 9), whose =index= is the SPELLS.STD id:
+
+- every trigger takes 45.45 off the object's cooldown (kept per load id for the session's lifetime); at 0 or below the spell goes and the cooldown becomes 1000 again (DFU's approximation of classic; the first trigger always fires);
+- a caster-only spell becomes the player's ready spell for free (=lf_effect_manager_set_ready_spell(..., no_cost)=);
+- any other spell is fired at the player from 1 m above the object (DFU 40 classic units) towards the player's centre, as an =LfMissile= without a caster (so it can hit the player; the bundle has no caster either, as DFU's =new EntityEffectBundle(settings)=); a touch spell flies as single target at range.
+
+The spell's settings are the registry's conversion of the user's SPELLS.STD record; a missing record or an unconvertible spell is logged at debug level and does nothing.
+
 * Script functions
 
 =lf.magic= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) gains, from this unit: =cast(spell[, animate])= and =cast_standard(id[, animate])= (without =animate= the player's animation is skipped, =lf_spell_cast_finish_private()=, so scripts see the effect or the missile at once; with it the animation plays), =casting()=, =missiles()=, =missile_position(i)= ("x,y,z") and =missile_impacted(i)=.
@@ -195,7 +206,9 @@ A cast this tick skips the melee attack.
   - =/enemy-spells/lists=: the table (monsters, class sets by level, non-casters), spell points;
   - =/enemy-spells/session=: a spawned imp learns its fixture spells, spell points and school skills; choice by distance and AI mode; a cast launches a missile that hits the player; no spell points, no spell; a rat learns nothing;
   - =/enemy-spells/ai=: a whole session where an imp 12 m away casts at the player within 30 s;
-  - =/spell-cast/script=: =lf.magic.cast(name, true)=, =casting()=, =missiles()=, =missile_position()=, =missile_impacted()=, =cast_standard()= at once.
+  - =/spell-cast/script=: =lf.magic.cast(name, true)=, =casting()=, =missiles()=, =missile_position()=, =missile_impacted()=, =cast_standard()= at once;
+  - =/spell-cast/script-items= (integration): the choice functions without a pending choice, =recipes()=, =give_potion()= and drinking both bottles, =give_magic_item()= and using it, =give_artifact()=;
+  - =/spell-cast/trap= (integration): other actions are ignored, a range spell flies casterless from above the object, the cooldown, a caster-only spell is readied for free.
 - libregnum =tests/test-particle-billboard-renderer.c= (branch =feat/particle-billboards=): the renderer's geometry.
 - =tests/arena2/test-arena2-data.c= (=make test-arena2=): =/arena2/m5/casting/cifs= (the five CIFs: six records, decodable, on screen), =/arena2/m5/casting/missiles= (TEXTURE.375 .. 379: flying and impact records, every frame decodes, a billboard size), =/arena2/m5/casting/enemy-spells= (every id of =enemy-spells.yaml= is in the user's SPELLS.STD).
 
@@ -204,4 +217,4 @@ A cast this tick skips the melee attack.
 - Enemy aim does not predict the target's movement (DFU's =PredictNextTargetPos= with enhanced AI).
 - Enemies cast their spell at once; the spell animation of the sprite plays alongside (DFU too releases enemy spells as soon as they are readied).
 - The world contact of a missile is a single ray (see Missiles).
-- Action records that cast spells at the player (=LF_ACTION_KIND_CAST_SPELL=) are not wired here; they belong to the action system.
+- Spell traps play no cast sound and keep their cooldowns only for the session (DFU keeps them on the action object for the scene's life; neither saves them).

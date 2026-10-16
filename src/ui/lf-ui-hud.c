@@ -12,7 +12,9 @@
  * The compass strip scrolling (258-pixel unwrapped strip, 64-pixel
  * window, 2-pixel box outline), the vitals bar layout (4x32 bars two
  * widths apart, 10-pixel margin) and the message queue timing
- * (PopupText: rows, pop delay, rubber-band speed-up) are ported from
+ * (PopupText: rows, pop delay, rubber-band speed-up) and, since M5, the
+ * compass markers of the detect spells (DrawTrackedObjects, DrawMarker)
+ * are ported from
  * Daggerfall Unity's HUDCompass, HUDVitals and PopupText (MIT License,
  * Copyright (C) 2009-2023 Daggerfall Workshop,
  * https://github.com/Interkarma/daggerfall-unity).
@@ -34,6 +36,8 @@
 #define HUD_COMPASS_STRIP_H     (14)    /* skin reports the real ones   */
 #define HUD_COMPASS_BOX_W       (69)
 #define HUD_COMPASS_BOX_H       (17)
+#define HUD_MARKER_POOL         (16)    /* detect markers over the compass */
+#define HUD_MARKER_SIZE         (3.0f)  /* DFU ships its own tracking icon */
 
 /* HUDVitals */
 #define HUD_VITALS_BAR_W        (4)
@@ -171,6 +175,92 @@ lf_ui_hud_heading_from_yaw(gfloat yaw)
 	return heading;
 }
 
+/*
+ * lf_ui_hud_marker_lerp:
+ * HUDCompass.DrawMarker: where over the compass box (0 left .. 1 right)
+ * a target at @bearing_yaw is drawn for a player looking along @yaw
+ * (engine yaws: 0 = +Z, 90 = +X, increasing to the left).  Straight
+ * ahead is the middle; a quarter turn to either side reaches the edge,
+ * and anything further stays on that edge (Mathf.Lerp clamps).
+ */
+gfloat
+lf_ui_hud_marker_lerp(
+	gfloat yaw,
+	gfloat bearing_yaw
+){
+	gfloat right;
+
+	/* compass headings grow to the right: heading = 180 - yaw */
+	right = fmodf(yaw - bearing_yaw, 360.0f);
+	if (right > 180.0f)
+		right -= 360.0f;
+	else if (right < -180.0f)
+		right += 360.0f;
+	return CLAMP(0.5f + right / 180.0f, 0.0f, 1.0f);
+}
+
+/*
+ * markers_refresh:
+ * HUDCompass.DrawTrackedObjects: one marker over the box per object the
+ * player's running detect effects found (lf_effects_get_detected_*);
+ * the pool's other markers hide.
+ */
+static void
+markers_refresh(
+	LfUiHud   *hud,
+	LfSession *session,
+	gfloat     yaw
+){
+	static const gchar *const keys[] = { "Detect-Enemy", "Detect-Magic", "Detect-Treasure" };
+	LfEffectManager *effects;
+	LfPlayer *player;
+	gfloat feet[3];
+	guint used;
+	guint k;
+
+	used = 0;
+	player = session != NULL ? lf_session_get_player(session) : NULL;
+	effects = player != NULL ? lf_entity_get_effects(LF_ENTITY(player)) : NULL;
+	if (effects != NULL)
+		lf_session_get_player_position(session, feet);
+	for (k = 0; effects != NULL && k < G_N_ELEMENTS(keys); k++) {
+		guint count;
+		guint i;
+
+		count = lf_effects_get_detected_count(effects, keys[k]);
+		for (i = 0; i < count && used < HUD_MARKER_POOL; i++) {
+			g_autofree gchar *name = NULL;
+			LfUiFrame *marker;
+			gfloat position[3];
+			gfloat bearing;
+			gfloat lerp;
+
+			if (!lf_effects_get_detected_position(effects, keys[k], i, position))
+				continue;
+			bearing = atan2f(position[0] - feet[0], position[2] - feet[2]) * 180.0f /
+			          (gfloat)G_PI;
+			lerp = lf_ui_hud_marker_lerp(yaw, bearing);
+			name = g_strdup_printf("HudCompassMarker%u", used);
+			marker = hud_frame(hud, name, LF_TYPE_UI_TEXTURE);
+			used++;
+			if (marker == NULL)
+				continue;
+			lf_ui_frame_set_point(marker, LF_UI_POINT_BOTTOM_LEFT, NULL, LF_UI_POINT_TOP_LEFT,
+			                      lerp * ((gfloat)HUD_COMPASS_BOX_W - HUD_MARKER_SIZE), 0.0f);
+			lf_ui_frame_show(marker);
+		}
+	}
+	for (; used < HUD_MARKER_POOL; used++) {
+		g_autofree gchar *name = NULL;
+		LfUiFrame *marker;
+
+		name = g_strdup_printf("HudCompassMarker%u", used);
+		marker = hud_frame(hud, name, LF_TYPE_UI_TEXTURE);
+		if (marker != NULL && lf_ui_frame_is_shown(marker))
+			lf_ui_frame_hide(marker);
+	}
+}
+
 /* HUDCompass.DrawCompass: scroll the strip window by the heading */
 static void
 compass_refresh(LfUiHud *hud)
@@ -198,6 +288,7 @@ compass_refresh(LfUiHud *hud)
 	lf_ui_texture_set_source(LF_UI_TEXTURE(strip), source);
 	lf_ui_frame_set_size(strip, (gfloat)(HUD_COMPASS_BOX_W - 2 * HUD_COMPASS_OUTLINE),
 	                     (gfloat)hud->strip_h);
+	markers_refresh(hud, session, yaw);
 }
 
 static void
@@ -504,6 +595,20 @@ build_hud(
 		return FALSE;
 	lf_ui_frame_set_all_points(child, NULL);
 	lf_ui_texture_set_source(LF_UI_TEXTURE(child), "classic:" HUD_COMPASS_BOX_FILE);
+	/* M5: the detect spells' markers, sitting on the box's top edge */
+	for (i = 0; i < HUD_MARKER_POOL; i++) {
+		g_autofree gchar *name = NULL;
+
+		name = g_strdup_printf("HudCompassMarker%u", i);
+		child = make(ui, "Texture", name, compass, error);
+		if (child == NULL)
+			return FALSE;
+		lf_ui_texture_set_color(LF_UI_TEXTURE(child), 1.0f, 0.85f, 0.2f, 0.9f);
+		lf_ui_frame_set_size(child, HUD_MARKER_SIZE, HUD_MARKER_SIZE);
+		lf_ui_frame_set_point(child, LF_UI_POINT_BOTTOM_LEFT, NULL, LF_UI_POINT_TOP_LEFT,
+		                      0.0f, 0.0f);
+		lf_ui_frame_hide(child);
+	}
 
 	/* vitals: bottom-left, three bars two bar widths apart */
 	vitals = make(ui, "Frame", LF_UI_HUD_VITALS_NAME, root, error);

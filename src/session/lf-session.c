@@ -22,6 +22,7 @@
  */
 
 #include "librefall.h"
+#include "combat/lf-casting-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -691,6 +692,8 @@ create_gameplay(LfSession *self)
 	 * infect, poisons and curses react to the game (U5.2c) */
 	lf_enchant_attach(self);
 	lf_effects_attach(self);
+	/* M5 integration: cast-spell actions (spell traps) */
+	lf_spell_trap_attach(self);
 	g_signal_connect_object(self->config, "notify::debug-god-mode",
 	                        G_CALLBACK(on_god_mode_changed), self, (GConnectFlags)0);
 }

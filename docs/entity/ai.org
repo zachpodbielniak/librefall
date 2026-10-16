@@ -11,7 +11,7 @@
 * One update
 
 1. Dead enemies set state =dead=, drop their target and do nothing else.
-2. Timers count down (melee, change-state, move-in, strafe, detour).
+2. Timers count down (melee, change-state, move-in, strafe, detour).  A paralyzed enemy (the =paralyzed= effect flag, M5) stops here: DFU's =EnemyMotor= and =EnemyAttack= return at once and freeze the animation, so it neither senses, moves, attacks nor animates.
 3. Senses (below).  A target neither seen nor heard for 200 classic updates (12.5 s, DFU =GiveUpTimer=) is given up.
 4. Motor (=take_action=) when there is a target with a known position.  Walkers that did not move still get gravity and ground contact.
 5. The attack roll.
@@ -24,6 +24,7 @@
 - Hearing (=CanHearTarget=): below =LF_ENEMY_AI_HEARING_RANGE= (25 m) plus =hearing-modifier=, unless static geometry is between them (doors and other scene objects do not block).  Hearing finds new targets and keeps a detected target.
 - Targets (=GetTargets=): the player when the enemy is hostile and not a player ally; other enemies only with =enhancements.enemy-infighting= and of another team (player allies attack hostile enemies).  Priority: seen +10, plus =30 - distance=.  Candidates neither seen nor heard are ignored.  A hit forces its attacker as target (=lf_enemy_ai_set_target()=), even of the same team.
 - Seeing or hearing the target stores its last known position; the first notice of the player plays the definition's bark sound.
+- Illusions (M5, DFU =BlockedByIllusionEffect=, rolled every classic update): unless the definition sees through invisibility, a target with Invisibility (normal or true) is never detected, one with Chameleon is detected only on a Dice100 roll of 8 or less and one with Shadow on 4 or less (=lf_effect_manager_get_concealment()= of the target).  A blocked target is not detected (sight and hearing are ignored), is given up after the usual 12.5 s, and is neither attacked nor targeted by spells.
 
 * Motor
 
@@ -34,14 +35,16 @@ Speed is DFU's walking formula, =(Speed + 150) * 0.025= m/s (halved while an att
 - enhanced AI only: =StrafeDecision= (one time in four, for 1-2 s, around the target at a quarter of the speed), backing off at half speed when closer than 0.8 x the stop distance, and =EvaluateMoveInForAttack= (every 1-2 s: a roll of =Random.Range(levelMod, 10 + levelMod)= with the halved level difference, retreat below 5 to =2.25 + 0.5625 * (2 - roll)= times the stop distance; never against an unseen target or a player with the weapon sheathed) - the =fleeing= state;
 - otherwise turn to face the target.
 
-=AttemptMove= turns at 20 degrees per classic update and, classic or with the target unseen, only moves once facing it within 5.625 degrees.  Walkers move with =lf_collision_world_move_capsule()= (radius =LF_ENEMY_AI_RADIUS=, height the sprite's at most 1.65 m so tall sprites fit doors, step 0.4 m, slope 45 degrees) and gravity 20 m/s^2, and do not step off ledges (=FallCheck=: ground within half the height + 1.5 m one metre ahead; otherwise 45 degree turns are tried).  A move that makes almost no progress against a wall starts a 0.75 s detour 45 degrees to the side, alternating sides (a simple =FindDetour=).  Flyers (=flying=, =spectral=) and swimmers move in 3D towards the target's face height without gravity.  Without a collision world (tests) moves are plain translations.
+=AttemptMove= turns at 20 degrees per classic update and, classic or with the target unseen, only moves once facing it within 5.625 degrees.  Walkers move with =lf_collision_world_move_capsule()= (radius =LF_ENEMY_AI_RADIUS=, height the sprite's at most 1.65 m so tall sprites fit doors, step 0.4 m, slope 45 degrees) and gravity 20 m/s^2, and do not step off ledges (=FallCheck=: ground within half the height + 1.5 m one metre ahead; otherwise 45 degree turns are tried).  A move that makes almost no progress against a wall starts a 0.75 s detour 45 degrees to the side, alternating sides (a simple =FindDetour=).  Flyers (=flying=, =spectral=), swimmers and enemies under Levitate (the =levitating= flag, M5) move in 3D towards the target's face height without gravity.  Without a collision world (tests) moves are plain translations.
 
-Not yet ported: doors (opening, bashing), ranged attacks and spells, knock-back, fall damage of enemies, stealth checks, pacification by language skills, water levels for swimmers.
+Not yet ported: doors (opening, bashing), ranged weapon attacks, knock-back, fall damage of enemies, stealth checks, pacification by language skills, water levels for swimmers.
 
 * Attacks
 
 Every classic update with the melee timer run out and no one-shot playing, a target in sight within =LF_ENEMY_AI_MELEE_RANGE= and 22.5 degrees of the heading: the Speed roll of =EnemyAttack.FixedUpdate= (=Random.Range(0, speed) >= speed / 8 + 6=, speed at least 8) starts the primary attack animation with a variant chosen by the definition's chances (a Dice100 roll), plays the attack sound and resets the melee timer (=ResetMeleeTimer=: =(Random.Range(1500, 3001) - 50 * (player level - 10) + 450 * (player reflexes - 2)) / 980= seconds, at least 0; the reflexes term is the one classic meant to read and DFU reads: very high reflexes shorten the wait by 900 ticks, very low lengthen it).
 
 At the animation's hit frame (=MeleeDamage=): the target must still be seen and either within 0.25 m or within melee range and 35.156 degrees of the heading.  Then =lf_formulas_calculate_attack(enemy, target, right-hand weapon or NULL, no swing, ...)= decides hit and damage; a hit applies =lf_entity_damage()= (source =melee= for armed or humanoid attackers, =hand-to-hand= for monsters' natural attacks); an attack against the player tallies Dodging.  =attacked= (target, damage, hit) fires for every swing, including those that found nothing in reach.
+
+Spellcasting enemies (M5, U5.3) try a spell before the melee roll; see [[file:../combat/spells.org][combat/spells.org]].
 
 Sounds go out as =LfEntityManager::sound= (clip, x, y, z) for the session to forward to =lf_session_play_sound()=.

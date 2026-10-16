@@ -153,6 +153,9 @@ struct _LfUiWindows {
 	GDestroyNotify    use_item_state_free;
 	gpointer          effects_state;
 	GDestroyNotify    effects_state_free;
+	/* M5 integration: the effect choice window */
+	gpointer          choice_state;
+	GDestroyNotify    choice_state_free;
 
 	/* connections, undone when the manager goes */
 	gulong            container_id;

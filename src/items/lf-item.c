@@ -632,7 +632,9 @@ armor_material_name(gint material)
  * lf_item_get_name:
  * DFU ItemHelper.ResolveItemLongName for the parts M3 has: the template
  * name from FALL.EXE, the weapon or armor material in front, northern
- * and southern plant variants, the piece count in front of gold.
+ * and southern plant variants, the piece count in front of gold.  M5:
+ * an unidentified magic item shows only its template name (DFU
+ * ResolveItemName); identified ones and artifacts their own name.
  */
 gchar *
 lf_item_get_name(LfItem *self)
@@ -643,12 +645,15 @@ lf_item_get_name(LfItem *self)
 
 	g_return_val_if_fail(LF_IS_ITEM(self), NULL);
 
+	template = template_of(self);
+	base = template != NULL && template->name != NULL ? template->name : "";
+
+	/* M5: unidentified magic items hide their name and material */
+	if (!self->identified && self->artifact < 0)
+		return g_strdup(base);
 	/* M5: magic items and enchanted items carry their own name */
 	if (self->custom_name != NULL && self->custom_name[0] != '\0')
 		return g_strdup(self->custom_name);
-
-	template = template_of(self);
-	base = template != NULL && template->name != NULL ? template->name : "";
 
 	if (self->group == LF_ITEM_GROUP_CURRENCY)
 		return g_strdup_printf("%d %s", self->stack, base);
@@ -866,7 +871,10 @@ lf_item_get_armor_value(LfItem *self)
  * lf_item_get_inventory_texture:
  * DFU GetInventoryTextureArchive/Record: some groups show their world
  * image; items with variants count from the template's first record
- * (cloaks skip their interior image).
+ * (cloaks skip their interior image).  M5: a potion shows its recipe's
+ * image and an artifact its MAGIC.DEF image, both kept as the item's own
+ * archive and record (DFU sets the item's world texture for potions and
+ * returns the artifact's player texture before the variants).
  */
 void
 lf_item_get_inventory_texture(
@@ -883,7 +891,11 @@ lf_item_get_inventory_texture(
 	template = template_of(self);
 	archive = self->archive;
 	record = self->record;
-	if (template != NULL) {
+	if (self->potion_recipe != 0 && self->group != LF_ITEM_GROUP_MISC_ITEMS) {
+		/* a potion's own image (TEXTURE.205, the recipe's record) */
+	} else if (self->artifact >= 0) {
+		/* the artifact's image */
+	} else if (template != NULL) {
 		if (lf_item_template_table_uses_world_texture(self->templates, self->group,
 		                                              self->template_index)) {
 			archive = template->world_texture_archive;

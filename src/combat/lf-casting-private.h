@@ -314,6 +314,29 @@ lf_enemy_spells_get_list(
 gint
 lf_enemy_spells_get_max_magicka(gint level);
 
+/* --- spell traps (M5 integration, DFU DaggerfallAction.CastSpell) --- */
+
+/* the classic trap cooldown: every trigger takes this off, a cast resets
+ * it to LF_SPELL_TRAP_COOLDOWN (DFU's observed approximation) */
+#define LF_SPELL_TRAP_COOLDOWN       (1000.0f)
+#define LF_SPELL_TRAP_COOLDOWN_STEP  (45.454546f)
+
+/* the height above the action object the trap's missile leaves from
+ * (DFU 40 classic units) */
+#define LF_SPELL_TRAP_AIM_HEIGHT     (1.0f)
+
+/*
+ * lf_spell_trap_attach:
+ * Connects the session's action-triggered hook: an RDB action of kind
+ * cast-spell (its index is the SPELLS.STD id) readies a caster-only
+ * spell on the player for free, or fires the spell at the player from
+ * the object as a missile without a caster (touch spells become
+ * single target at range), at most once per cooldown.  The session
+ * calls it once.
+ */
+void
+lf_spell_trap_attach(LfSession *session);
+
 G_END_DECLS
 
 #endif /* LF_CASTING_PRIVATE_H */

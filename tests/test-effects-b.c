@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "magic/effects/lf-effects-b-private.h"
+#include "magic/effects/lf-effects-c-private.h"
 
 #include "fixtures/lf-test-data.h"
 #include "fixtures/lf-test-items.h"
@@ -675,6 +676,60 @@ test_morph_self(void)
 	                ==, 0);
 	rounds(manager, 1);
 	g_assert_cmpuint(cast_bundle_count(manager), ==, 0);
+}
+
+/*
+ * Integration: a monster slain while the player wears Azura's Star goes
+ * into the empty star without a Soul Trap spell (DFU
+ * DaggerfallEntityBehaviour); a humanoid never does, nor does a full
+ * star take a second soul.
+ */
+static void
+test_azuras_star(void)
+{
+	Game game;
+	g_autoptr(LfItemTemplateTable) templates = NULL;
+	g_autoptr(LfItem) owned = NULL;
+	g_autoptr(LfEnemy) mage = NULL;
+	g_autoptr(LfEnemy) rat = NULL;
+	g_autoptr(LfEnemy) bat = NULL;
+	LfHookBus *hooks;
+	LfItem *star;
+
+	game_setup(&game);
+	hooks = lf_entity_get_hook_bus(LF_ENTITY(game.player));
+	g_assert_nonnull(hooks);
+	templates = lf_ti_template_table();
+	owned = template_item(templates, 133);
+	lf_item_add_enchantment(owned, LF_ENCHANTMENT_TYPE_SPECIAL_ARTIFACT_EFFECT, 9);
+	star = lf_item_collection_add(lf_entity_get_items(LF_ENTITY(game.player)), owned);
+	g_assert_cmpint(lf_item_get_trapped_soul(star), <, 0);
+	g_assert_nonnull(cast_on(LF_ENTITY(game.player), LF_ENTITY(game.player),
+	                         LF_EFFECT_KEY_AZURAS_STAR, 5, 100, 0));
+	g_assert_true(lf_effects_c_azuras_star_equipped(game.manager));
+
+	/* a humanoid dies without filling it (the enemies live in the
+	 * session, as spawned ones do) */
+	mage = make_enemy(MAGE, hooks);
+	lf_effect_manager_set_session(lf_entity_get_effects(LF_ENTITY(mage)), game.session);
+	lf_entity_damage(LF_ENTITY(mage), 100, LF_DAMAGE_SOURCE_SPELL, LF_ENTITY(game.player));
+	g_assert_true(lf_entity_is_dead(LF_ENTITY(mage)));
+	g_assert_cmpint(lf_item_get_trapped_soul(star), <, 0);
+
+	/* a monster's soul goes into the star */
+	rat = make_enemy(RAT, hooks);
+	lf_effect_manager_set_session(lf_entity_get_effects(LF_ENTITY(rat)), game.session);
+	lf_entity_damage(LF_ENTITY(rat), 100, LF_DAMAGE_SOURCE_MELEE, LF_ENTITY(game.player));
+	g_assert_true(lf_entity_is_dead(LF_ENTITY(rat)));
+	g_assert_cmpint(lf_item_get_trapped_soul(star), ==, RAT);
+
+	/* full: the next monster simply dies */
+	bat = make_enemy(3, hooks);
+	lf_effect_manager_set_session(lf_entity_get_effects(LF_ENTITY(bat)), game.session);
+	lf_entity_damage(LF_ENTITY(bat), 100, LF_DAMAGE_SOURCE_MELEE, LF_ENTITY(game.player));
+	g_assert_true(lf_entity_is_dead(LF_ENTITY(bat)));
+	g_assert_cmpint(lf_item_get_trapped_soul(star), ==, RAT);
+	game_teardown(&game);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1578,6 +1633,7 @@ main(
 	g_test_add_func("/effects-b/concealment", test_concealment);
 	g_test_add_func("/effects-b/spell-light", test_spell_light);
 	g_test_add_func("/effects-b/morph-self", test_morph_self);
+	g_test_add_func("/effects-b/session/azuras-star", test_azuras_star);
 	g_test_add_func("/effects-b/spell-guards", test_spell_guards);
 	g_test_add_func("/effects-b/charm-pacify", test_charm_pacify);
 	g_test_add_func("/effects-b/soul-trap", test_soul_trap);

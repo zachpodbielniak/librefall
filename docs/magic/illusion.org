@@ -12,7 +12,7 @@
 
 * Concealment
 
-=LfConcealmentEffect= (private, abstract, incumbent) is DFU's =ConcealmentEffect=: every tick it adds its =LfConcealment= bit to the host (=lf_effect_manager_add_concealment()=); a player incumbent sees its start message once; rounds stack; each class is of a like kind with itself only, so the normal and true forms are separate incumbents.  =lf_effect_manager_get_concealment()= reports them for DFU's =EnemySenses=; the M3 enemy AI does not read them yet (an integration item: invisible and blending players are still seen).
+=LfConcealmentEffect= (private, abstract, incumbent) is DFU's =ConcealmentEffect=: every tick it adds its =LfConcealment= bit to the host (=lf_effect_manager_add_concealment()=); a player incumbent sees its start message once; rounds stack; each class is of a like kind with itself only, so the normal and true forms are separate incumbents.  =lf_effect_manager_get_concealment()= reports them for DFU's =EnemySenses=: since the integration =LfEnemyAi= rolls =BlockedByIllusionEffect= every classic update (invisibility always hides, Chameleon is seen through 8 times in 100, Shadow 4; enemies that see through invisibility are never fooled), see [[file:../entity/ai.org][entity/ai.org]].
 
 | Key | Classic | DFU | Bit | Message | Costs (duration) | Stations |
 |-----+---------+-----+-----+---------+------------------+----------|
@@ -38,7 +38,7 @@ Light wins when both run.  Both are caster only, duration 8, 40.  Mage Light is 
 
 * Morph Self
 
-=MorphSelf= (29/255, caster only, no station, no icon) asks the lycanthrope's racial override to change shape and ends at once.  The override is U5.2c's =Lycanthropy-Curse=: a host that has it gets the =effect-round= hook from Morph Self ("key" ="MorphSelf"=, subject the host), which the override answers; a host without lycanthropy is unaffected.
+=MorphSelf= (29/255, caster only, no station, no icon) asks the lycanthrope's racial override to change shape and ends at once.  The override is U5.2c's =Lycanthropy-Curse=: a host that has it gets the =effect-round= hook from Morph Self ("key" ="MorphSelf"=, subject the host) for scripts, then the shape changes through =lf_effects_c_morph_self(manager, FALSE)= (DFU =LycanthropyEffect.MorphSelf=: into the beast once a day, back to human at any time; integration); a host without lycanthropy is unaffected.
 
 * Tests
 

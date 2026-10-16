@@ -31,7 +31,7 @@ Its magic round makes a class enemy (=LF_ENTITY_KIND_CLASS=, not a monstrous hum
 
 ** Detect Enemy, Magic, Treasure
 
-=LfDetectEffect= (private, abstract, incumbent; rounds stack) refreshes its list every magic round (DFU =PlayerGPS.GetNearbyObjects= within 14 m of the host): enemies; entities with live effects ("magic", DFU's own assumption); loot containers that hold something.  Objects are kept by load id, so =lf_effects_get_detected_position()= reports their current position (it follows floating origin shifts and movement) until the next round, and =FALSE= for an object that is gone.  =lf_effects_get_detected_count(manager, key)= counts them.  DFU's HUD compass draws them; the compass markers are presentation work for the HUD.
+=LfDetectEffect= (private, abstract, incumbent; rounds stack) refreshes its list every magic round (DFU =PlayerGPS.GetNearbyObjects= within 14 m of the host): enemies; entities with live effects ("magic", DFU's own assumption); loot containers that hold something.  Objects are kept by load id, so =lf_effects_get_detected_position()= reports their current position (it follows floating origin shifts and movement) until the next round, and =FALSE= for an object that is gone.  =lf_effects_get_detected_count(manager, key)= counts them.  As DFU's =HUDCompass.DrawTrackedObjects=, the HUD draws one marker per found object over the compass box (=HudCompassMarker0= .. =15=, =lf_ui_hud_marker_lerp()=; see [[file:../ui/hud.org][ui/hud.org]]; integration).
 
 ** Identify
 
@@ -39,7 +39,7 @@ Its magic round makes a class enemy (=LF_ENTITY_KIND_CLASS=, not a monstrous hum
 
 ** Levitate
 
-=LfFlagEffect=: the =levitating= flag; the player motor flies (see [[file:alteration.org][alteration.org]] and [[file:../physics/player-motor.org][physics/player-motor.org]]).  Enemies read the flag for DFU's =EnemyMotor.IsLevitating= once their motor does (an integration item).
+=LfFlagEffect=: the =levitating= flag; the player motor flies (see [[file:alteration.org][alteration.org]] and [[file:../physics/player-motor.org][physics/player-motor.org]]).  A levitating enemy flies like a flyer, without gravity (=LfEnemyAi=, DFU =EnemyMotor= with =IsLevitating=; integration, see [[file:../entity/ai.org][entity/ai.org]]).
 
 ** Pacify
 

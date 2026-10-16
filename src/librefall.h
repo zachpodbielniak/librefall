@@ -186,6 +186,7 @@
 #include "ui/windows/magic/lf-ui-item-maker-window.h"
 #include "ui/windows/magic/lf-ui-use-magic-item-window.h"
 #include "ui/windows/magic/lf-ui-active-effects.h"
+#include "ui/windows/magic/lf-ui-effect-choice-window.h"
 
 /*
  * M5 units list any further public headers here, each in its own block.

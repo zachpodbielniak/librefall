@@ -55,6 +55,27 @@
  *                                   effect-started / effect-round /
  *                                   effect-ended handlers on its key
  *
+ * M5 integration added the choices and the magic items:
+ *
+ *   choice_key() -> string | nil    the key of the player's effect that
+ *                                   waits for a choice (Create Item,
+ *                                   Dispel Magic, Teleport, Identify)
+ *   choice_count() -> int           its choices (0 without one)
+ *   choice_label(index) -> string | nil
+ *                                   the label of a choice (0 based)
+ *   choose(index) -> bool           answers it; -1 cancels; false when
+ *                                   the game refused
+ *   recipes() -> string             the registered potion recipe keys,
+ *                                   comma separated
+ *   give_potion(recipe_key[, stack]) -> uid
+ *                                   puts potions into the inventory
+ *   give_magic_item(template) -> uid
+ *                                   a MAGIC.DEF item (template index)
+ *   give_artifact(name) -> uid      a MAGIC.DEF artifact by name
+ *   use_item(uid) -> bool           drinks a potion or uses an enchanted
+ *                                   item (the use magic item window's
+ *                                   action); false when refused
+ *
  * Bad arguments and a missing session raise script errors.
  */
 
@@ -765,6 +786,373 @@ host_magic_register_effect(
 	return TRUE;
 }
 
+/* --- M5 integration: effect choices --- */
+
+/* the player's effect waiting for a choice, NULL for none */
+static LfEffect *
+pending_choice(
+	gpointer      user_data,
+	const gchar  *name,
+	GError      **error,
+	gboolean     *ok
+){
+	LfPlayer *player;
+
+	player = require_player(user_data, name, NULL, error);
+	*ok = player != NULL;
+	if (player == NULL)
+		return NULL;
+	return lf_effects_find_choice(player_effects(player));
+}
+
+/* lf.magic.choice_key() -> string | nil */
+static gboolean
+host_magic_choice_key(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEffect *effect;
+	gboolean ok;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.magic.choice_key", n_args, 0, 0, error))
+		return FALSE;
+	effect = pending_choice(user_data, "lf.magic.choice_key", error, &ok);
+	if (!ok)
+		return FALSE;
+	if (effect != NULL)
+		lf_script_return_string(return_value, lf_effect_get_key(effect));
+	return TRUE;
+}
+
+/* lf.magic.choice_count() -> int */
+static gboolean
+host_magic_choice_count(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEffect *effect;
+	gboolean ok;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.magic.choice_count", n_args, 0, 0, error))
+		return FALSE;
+	effect = pending_choice(user_data, "lf.magic.choice_count", error, &ok);
+	if (!ok)
+		return FALSE;
+	lf_script_return_int(return_value,
+	                     effect != NULL ? (gint64)lf_effects_get_choice_count(effect) : 0);
+	return TRUE;
+}
+
+/* lf.magic.choice_label(index) -> string | nil */
+static gboolean
+host_magic_choice_label(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autofree gchar *label = NULL;
+	LfEffect *effect;
+	gboolean ok;
+	gint64 index;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.magic.choice_label", n_args, 1, 1, error))
+		return FALSE;
+	if (!lf_script_value_get_int64(&args[0], &index)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.magic.choice_label: argument 1 must be an integer");
+		return FALSE;
+	}
+	effect = pending_choice(user_data, "lf.magic.choice_label", error, &ok);
+	if (!ok)
+		return FALSE;
+	if (effect != NULL && index >= 0 && index < (gint64)lf_effects_get_choice_count(effect))
+		label = lf_effects_get_choice_label(effect, (guint)index);
+	if (label != NULL)
+		lf_script_return_string(return_value, label);
+	return TRUE;
+}
+
+/* lf.magic.choose(index) -> bool */
+static gboolean
+host_magic_choose(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GError) refused = NULL;
+	LfEffect *effect;
+	gboolean ok;
+	gint64 index;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.magic.choose", n_args, 1, 1, error))
+		return FALSE;
+	if (!lf_script_value_get_int64(&args[0], &index) || index < -1 || index > G_MAXINT) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.magic.choose: argument 1 must be an integer >= -1");
+		return FALSE;
+	}
+	effect = pending_choice(user_data, "lf.magic.choose", error, &ok);
+	if (!ok)
+		return FALSE;
+	if (effect == NULL) {
+		lf_script_return_boolean(return_value, FALSE);
+		return TRUE;
+	}
+	ok = lf_effects_choose(effect, (gint)index, &refused);
+	if (!ok)
+		g_message("lf.magic.choose: %s", refused->message);
+	lf_script_return_boolean(return_value, ok);
+	return TRUE;
+}
+
+/* --- M5 integration: potions and magic items --- */
+
+/* lf.magic.recipes() -> string */
+static gboolean
+host_magic_recipes(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GArray) keys = NULL;
+	g_autoptr(GString) text = NULL;
+	LfSession *session;
+	guint i;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.magic.recipes", n_args, 0, 0, error))
+		return FALSE;
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.magic.recipes", error);
+	if (session == NULL)
+		return FALSE;
+	keys = lf_effect_registry_get_recipe_keys(lf_magic_get_registry(lf_session_get_magic(session)));
+	text = g_string_new(NULL);
+	for (i = 0; keys != NULL && i < keys->len; i++)
+		g_string_append_printf(text, "%s%d", i > 0 ? "," : "", g_array_index(keys, gint, i));
+	lf_script_return_string(return_value, text->str);
+	return TRUE;
+}
+
+/* puts @item (transfer full) into the player's inventory; returns its uid */
+static gboolean
+give_item(
+	LfPlayer  *player,
+	LfItem    *item,
+	GValue    *return_value
+){
+	g_autoptr(LfItem) owned = item;
+	LfItem *stack;
+
+	stack = lf_item_collection_add(lf_entity_get_items(LF_ENTITY(player)), owned);
+	lf_script_return_load_id(return_value, lf_item_get_uid(stack));
+	return TRUE;
+}
+
+/* lf.magic.give_potion(recipe_key[, stack]) -> uid */
+static gboolean
+host_magic_give_potion(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfPlayer *player;
+	LfItem *item;
+	gint64 key;
+	gint64 stack;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.magic.give_potion", n_args, 1, 2, error))
+		return FALSE;
+	stack = 1;
+	if (!lf_script_value_get_int64(&args[0], &key) ||
+	    (n_args > 1 && (!lf_script_value_get_int64(&args[1], &stack) || stack < 1 ||
+	                    stack > 1000))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.magic.give_potion: a recipe key and a stack of 1 .. 1000 expected");
+		return FALSE;
+	}
+	player = require_player(user_data, "lf.magic.give_potion", &session, error);
+	if (player == NULL)
+		return FALSE;
+	item = lf_potion_create_item(lf_magic_get_registry(lf_session_get_magic(session)),
+	                             lf_session_get_item_templates(session), (gint)key, (gint)stack,
+	                             error);
+	if (item == NULL)
+		return FALSE;
+	return give_item(player, item, return_value);
+}
+
+/* the session's MAGIC.DEF, or a script error */
+static LfMagicDef *
+require_magic_def(
+	LfSession    *session,
+	const gchar  *name,
+	GError      **error
+){
+	LfMagicDef *magic_def;
+
+	magic_def = lf_magic_get_magic_def(lf_session_get_magic(session));
+	if (magic_def == NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "%s: MAGIC.DEF is not loaded", name);
+	return magic_def;
+}
+
+/* lf.magic.give_magic_item(template) -> uid */
+static gboolean
+host_magic_give_magic_item(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfPlayer *player;
+	LfMagicDef *magic_def;
+	LfItem *item;
+	gint64 index;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.magic.give_magic_item", n_args, 1, 1, error))
+		return FALSE;
+	if (!lf_script_value_get_int64(&args[0], &index) || index < 0 || index > G_MAXINT) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.magic.give_magic_item: argument 1 must be a template index");
+		return FALSE;
+	}
+	player = require_player(user_data, "lf.magic.give_magic_item", &session, error);
+	if (player == NULL)
+		return FALSE;
+	magic_def = require_magic_def(session, "lf.magic.give_magic_item", error);
+	if (magic_def == NULL)
+		return FALSE;
+	item = lf_magic_items_create(magic_def, (guint)index, lf_session_get_item_templates(session),
+	                             lf_entity_get_level(LF_ENTITY(player)),
+	                             lf_session_get_random(session), error);
+	if (item == NULL)
+		return FALSE;
+	return give_item(player, item, return_value);
+}
+
+/* lf.magic.give_artifact(name) -> uid */
+static gboolean
+host_magic_give_artifact(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfPlayer *player;
+	LfMagicDef *magic_def;
+	LfItem *item;
+	const gchar *name;
+	gint index;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.magic.give_artifact", n_args, 1, 1, error))
+		return FALSE;
+	name = lf_script_require_string("lf.magic.give_artifact", args, 0, error);
+	if (name == NULL)
+		return FALSE;
+	player = require_player(user_data, "lf.magic.give_artifact", &session, error);
+	if (player == NULL)
+		return FALSE;
+	magic_def = require_magic_def(session, "lf.magic.give_artifact", error);
+	if (magic_def == NULL)
+		return FALSE;
+	index = lf_magic_items_find_artifact(magic_def, name);
+	if (index < 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "lf.magic.give_artifact: no artifact named \"%s\"", name);
+		return FALSE;
+	}
+	item = lf_magic_items_create(magic_def, (guint)index, lf_session_get_item_templates(session),
+	                             lf_entity_get_level(LF_ENTITY(player)),
+	                             lf_session_get_random(session), error);
+	if (item == NULL)
+		return FALSE;
+	return give_item(player, item, return_value);
+}
+
+/* lf.magic.use_item(uid) -> bool */
+static gboolean
+host_magic_use_item(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GError) refused = NULL;
+	g_autoptr(LfItem) keep = NULL;
+	LfItemCollection *items;
+	LfPlayer *player;
+	LfItem *item;
+	guint64 uid;
+	gboolean used;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.magic.use_item", n_args, 1, 1, error))
+		return FALSE;
+	if (!lf_script_require_load_id("lf.magic.use_item", args, 0, &uid, error))
+		return FALSE;
+	player = require_player(user_data, "lf.magic.use_item", NULL, error);
+	if (player == NULL)
+		return FALSE;
+	items = lf_entity_get_items(LF_ENTITY(player));
+	item = lf_item_collection_find(items, uid);
+	if (item == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "lf.magic.use_item: the player carries no item %" G_GUINT64_FORMAT, uid);
+		return FALSE;
+	}
+	/* drinking may remove the last bottle: keep it alive for the call */
+	keep = (LfItem *)g_object_ref(item);
+	/* a potion carries a recipe; a recipe sheet (misc items) is read, not drunk */
+	if (lf_item_get_potion_recipe(keep) != 0 &&
+	    lf_item_get_group(keep) != LF_ITEM_GROUP_MISC_ITEMS)
+		used = lf_potion_drink(player_effects(player), keep, items, &refused);
+	else
+		used = lf_enchant_use_item(player_effects(player), keep, items, &refused);
+	if (!used)
+		g_message("lf.magic.use_item: %s", refused != NULL ? refused->message : "refused");
+	lf_script_return_boolean(return_value, used);
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_magic_functions[] = {
 	{ "lf_magic_active_effects", host_magic_active_effects },
 	{ "lf_magic_effect_count", host_magic_effect_count },
@@ -784,5 +1172,14 @@ const LfHostFunction lf_script_api_magic_functions[] = {
 	{ "lf_magic_missiles", host_magic_missiles },
 	{ "lf_magic_missile_position", host_magic_missile_position },
 	{ "lf_magic_missile_impacted", host_magic_missile_impacted },
+	{ "lf_magic_choice_key", host_magic_choice_key },
+	{ "lf_magic_choice_count", host_magic_choice_count },
+	{ "lf_magic_choice_label", host_magic_choice_label },
+	{ "lf_magic_choose", host_magic_choose },
+	{ "lf_magic_recipes", host_magic_recipes },
+	{ "lf_magic_give_potion", host_magic_give_potion },
+	{ "lf_magic_give_magic_item", host_magic_give_magic_item },
+	{ "lf_magic_give_artifact", host_magic_give_artifact },
+	{ "lf_magic_use_item", host_magic_use_item },
 	{ NULL, NULL }
 };

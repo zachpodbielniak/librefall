@@ -163,9 +163,12 @@ Nothing new is saved by this unit: item enchantments, custom names, potion recip
 
 =make test-arena2= (=/arena2/m5/magic-items=) creates every MAGIC.DEF template over the real FALL.EXE templates (23 artifacts, all keyed, found by name; regular items unidentified and worth something), checks the casting cost of every SPELLS.STD spell and that every transcribed recipe names real ingredient templates.
 
+* Item names and images (integration)
+
+=lf-item.c= follows DFU for magic items since the integration: =lf_item_get_name()= gives an unidentified item (=lf_item_is_identified()= false, not an artifact) only its template name, without the MAGIC.DEF name or the material (=ItemHelper.ResolveItemName=); identified items and artifacts show their own name.  =lf_item_get_inventory_texture()= shows a potion's own image (TEXTURE.205, the recipe's record; DFU sets the potion's world texture) and an artifact's MAGIC.DEF image before any variant arithmetic (=GetInventoryTextureRecord=).
+
 * Gaps and later milestones
 
 - The potion maker's and item maker's prices are not yet scaled by the mages guild (M6); the stations open with =debug.spellmaker-anywhere= (U5.4).
-- =lf_item_get_inventory_texture()= (U5.0) prefers the template's world image for the useless items group, so potions show the bottle until it reads the item's own image for potions (integration).
 - Equip payloads run for the player only; enemies' enchanted equipment acts through strikes.
 - Custom spell bundles as enchantment parameters (DFU's TODO) are left to the effects.

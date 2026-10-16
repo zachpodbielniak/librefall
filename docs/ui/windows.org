@@ -197,6 +197,7 @@ The spellbook (=SpellbookWindow=), the spellmaker (=SpellmakerWindow=), the poti
 |---------------+--------|
 | =cast-spell= (Backspace), =spellbook= (B) | toggles the spellbook, closing every other window first |
 | =use-magic-item= (U, N) | toggles the use magic item picker the same way |
+| =spellmaker= (F8), =potion-maker= (F10), =item-maker= (Equal) | toggle the crafting stations the same way, only with =debug.spellmaker-anywhere= until M6 (M5 integration) |
 | =lf_ui_windows_open()= with =spellmaker=, =potion-maker=, =item-maker= | the crafting stations; only with =debug.spellmaker-anywhere= until M6 |
 | =lf_ui_spellbook_window_set_buy_mode()= then =lf_ui_windows_open(spellbook)= | the spellbook as a guild's spell seller (M6) |
 

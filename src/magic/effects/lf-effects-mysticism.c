@@ -27,6 +27,7 @@
 
 #include "librefall.h"
 #include "magic/effects/lf-effects-b-private.h"
+#include "magic/effects/lf-effects-c-private.h"
 #include "items/lf-items-private.h"
 
 #include <math.h>
@@ -1430,7 +1431,9 @@ lf_effects_fill_soul_trap(
  * DFU EnemyEntity.AttemptSoulTrap: a killing hit on a monster with a
  * running Soul Trap rolls its chance; a success puts the soul into the
  * caster's first empty gem (the enemy dies), or, with no gem free,
- * keeps the enemy at 1 health; a failure lets it die.
+ * keeps the enemy at 1 health; a failure lets it die.  A monster that
+ * dies anyway goes into the player's equipped, empty Azura's Star (DFU
+ * DaggerfallEntityBehaviour's IsAzurasStarEquipped check).
  */
 gint
 lf_effects_b_soul_trap_on_death(
@@ -1445,26 +1448,33 @@ lf_effects_b_soul_trap_on_death(
 	if (!LF_IS_ENEMY(target) || lf_entity_get_kind(target) != LF_ENTITY_KIND_MONSTER)
 		return amount;
 	manager = lf_entity_get_effects(target);
-	effect = lf_effect_manager_find_incumbent(manager, LF_EFFECTS_B_KEY_SOUL_TRAP);
-	if (effect == NULL || !LF_IS_SOUL_TRAP_EFFECT(effect) || lf_effect_has_ended(effect))
-		return amount;
-
-	/* the gems are the player's (DFU: always the player's inventory) */
 	session = lf_effect_manager_get_session(manager);
+	effect = lf_effect_manager_find_incumbent(manager, LF_EFFECTS_B_KEY_SOUL_TRAP);
+	if (effect != NULL && LF_IS_SOUL_TRAP_EFFECT(effect) && !lf_effect_has_ended(effect)) {
+		/* the gems are the player's (DFU: always the player's inventory) */
+		owner = session != NULL && lf_session_get_player(session) != NULL ?
+		        LF_ENTITY(lf_session_get_player(session)) : lf_effect_get_caster(effect);
+		if (!soul_trap_roll_trap(effect)) {
+			hud(effect, LF_EFFECTS_B_MSG_TRAP_FAIL);
+		} else if (owner != NULL &&
+		           lf_effects_fill_soul_trap(owner, lf_enemy_get_mobile_id(LF_ENEMY(target)),
+		                                     FALSE)) {
+			hud(effect, LF_EFFECTS_B_MSG_TRAP_SUCCESS);
+			lf_incumbent_effect_resign(LF_INCUMBENT_EFFECT(effect));
+			return amount;
+		} else {
+			hud(effect, LF_EFFECTS_B_MSG_TRAP_NONE_EMPTY);
+			return MAX(lf_entity_get_health(target) - 1, 0);
+		}
+	}
+
+	/* the monster dies: an equipped, empty Azura's Star always takes it */
 	owner = session != NULL && lf_session_get_player(session) != NULL ?
-	        LF_ENTITY(lf_session_get_player(session)) : lf_effect_get_caster(effect);
-	if (!soul_trap_roll_trap(effect)) {
-		hud(effect, LF_EFFECTS_B_MSG_TRAP_FAIL);
-		return amount;
-	}
-	if (owner != NULL &&
-	    lf_effects_fill_soul_trap(owner, lf_enemy_get_mobile_id(LF_ENEMY(target)), FALSE)) {
-		hud(effect, LF_EFFECTS_B_MSG_TRAP_SUCCESS);
-		lf_incumbent_effect_resign(LF_INCUMBENT_EFFECT(effect));
-		return amount;
-	}
-	hud(effect, LF_EFFECTS_B_MSG_TRAP_NONE_EMPTY);
-	return MAX(lf_entity_get_health(target) - 1, 0);
+	        LF_ENTITY(lf_session_get_player(session)) : NULL;
+	if (owner != NULL && lf_effects_c_azuras_star_equipped(lf_entity_get_effects(owner)) &&
+	    lf_effects_fill_soul_trap(owner, lf_enemy_get_mobile_id(LF_ENEMY(target)), TRUE))
+		lf_session_post_message(session, LF_EFFECTS_B_MSG_TRAP_SUCCESS);
+	return amount;
 }
 
 /* ================================================================== */

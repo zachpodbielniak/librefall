@@ -1253,6 +1253,14 @@ lf_game_window_pre_update(
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "spellbook");
 		if (lf_input_was_pressed(game->input, "use-magic-item"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "use-magic-item");
+		/* M5 integration: the crafting stations, refused unless
+		 * debug.spellmaker-anywhere (the guilds come with M6) */
+		if (lf_input_was_pressed(game->input, "spellmaker"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "spellmaker");
+		if (lf_input_was_pressed(game->input, "potion-maker"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "potion-maker");
+		if (lf_input_was_pressed(game->input, "item-maker"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "item-maker");
 		if (lf_input_was_pressed(game->input, "pause") && !game->captured)
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "pause");
 		/* windows want the pointer */

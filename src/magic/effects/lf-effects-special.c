@@ -29,6 +29,7 @@
 
 #include "librefall.h"
 #include "magic/effects/lf-effects-c-private.h"
+#include "magic/effects/lf-effects-b-private.h"
 #include "entity/lf-entity-private.h"
 
 #include <string.h>
@@ -650,9 +651,37 @@ azuras_star_payload(
 	return TRUE;
 }
 
+/*
+ * held: monsters slain while the star is worn go into it, which U5.2b's
+ * damage hook does (lf_effects_b_soul_trap_on_death()); make sure the
+ * hook is connected
+ */
+static void
+azuras_star_start(
+	LfEffect        *effect,
+	LfEffectManager *manager,
+	LfEntity        *caster
+){
+	LF_EFFECT_CLASS(lf_azuras_star_effect_parent_class)->start(effect, manager, caster);
+	lf_effects_b_ensure_damage_hook(effect);
+}
+
+static void
+azuras_star_resume(
+	LfEffect        *effect,
+	GVariant        *state,
+	LfEffectManager *manager,
+	LfEntity        *caster
+){
+	LF_EFFECT_CLASS(lf_azuras_star_effect_parent_class)->resume(effect, state, manager, caster);
+	lf_effects_b_ensure_damage_hook(effect);
+}
+
 static void
 lf_azuras_star_effect_class_init(LfAzurasStarEffectClass *klass)
 {
+	LF_EFFECT_CLASS(klass)->start = azuras_star_start;
+	LF_EFFECT_CLASS(klass)->resume = azuras_star_resume;
 	LF_EFFECT_CLASS(klass)->enchantment_payload = azuras_star_payload;
 	LF_EFFECT_CLASS(klass)->get_enchantment_settings = artifact_enchantment_settings;
 }

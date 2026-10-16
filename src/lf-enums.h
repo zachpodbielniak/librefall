@@ -1486,6 +1486,8 @@ GType lf_save_kind_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_POTION_MAKER: the potion maker (M5)
  * @LF_UI_WINDOW_KIND_ITEM_MAKER: the item maker, enchanting items (M5)
  * @LF_UI_WINDOW_KIND_USE_MAGIC_ITEM: the list of usable magic items (M5)
+ * @LF_UI_WINDOW_KIND_EFFECT_CHOICE: the choice an effect waits for
+ *   (Create Item, Dispel Magic, Teleport, Identify; M5)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1503,7 +1505,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_SPELLMAKER,
 	LF_UI_WINDOW_KIND_POTION_MAKER,
 	LF_UI_WINDOW_KIND_ITEM_MAKER,
-	LF_UI_WINDOW_KIND_USE_MAGIC_ITEM
+	LF_UI_WINDOW_KIND_USE_MAGIC_ITEM,
+	LF_UI_WINDOW_KIND_EFFECT_CHOICE
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

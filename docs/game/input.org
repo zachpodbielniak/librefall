@@ -50,6 +50,9 @@ Case-insensitive.
 | recast-spell       | Q               | readies the last spell again (M5) |
 | abort-spell        | X               | forgets the ready spell (M5; DFU binds E, librefall's activate) |
 | use-magic-item     | U, N            | the use magic item window (M5) |
+| spellmaker         | F8              | the spellmaker, with =debug.spellmaker-anywhere= until M6 |
+| potion-maker       | F10             | the potion maker, the same way |
+| item-maker         | Equal           | the item maker, the same way |
 | attack             | MouseLeft       | swings the weapon; with a spell ready, casts it (M5, DFU ActivateCenterObject) |
 | activate, automap, travel-map, screenshot | E, M, V, F12 | bound for later systems |
 

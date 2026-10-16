@@ -1294,6 +1294,154 @@ test_script_casting(void)
 	lf_ts_world_teardown(&world);
 }
 
+/* emits an action-triggered event of a cast-spell action at @feet */
+static void
+trigger_trap(
+	LfHookBus    *hooks,
+	gint64        load_id,
+	gint          spell_id,
+	const gfloat *feet
+){
+	g_autoptr(LfHookEvent) event = NULL;
+
+	event = lf_hook_event_new(LF_HOOK_ACTION_TRIGGERED);
+	lf_hook_event_set_int(event, "load-id", load_id);
+	lf_hook_event_set_string(event, "action", "cast-spell");
+	lf_hook_event_set_int(event, "index", spell_id);
+	lf_hook_event_set_double(event, "x", feet[0]);
+	lf_hook_event_set_double(event, "y", feet[1]);
+	lf_hook_event_set_double(event, "z", feet[2]);
+	lf_hook_bus_emit(hooks, event);
+}
+
+/*
+ * Integration: spell traps (DFU DaggerfallAction.CastSpell).  A
+ * range spell flies at the player from the object, without a caster,
+ * then waits out its cooldown; a caster-only spell is readied on the
+ * player for free; other actions do nothing.
+ */
+static void
+test_spell_trap(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfHookEvent) other = NULL;
+	LfSpellCast *cast;
+	LfMissile *missile;
+	LfEntity *player;
+	gfloat feet[3];
+	gfloat trap[3];
+	gfloat position[3];
+	gint magicka;
+	guint i;
+
+	lf_ts_world_setup(&world);
+	lf_tm_add_m3_data(world.arena2);
+	lf_tm5_casting_add_data(world.arena2);
+	session = lf_ts_world_new_session(&world);
+	cast = lf_session_get_spell_cast(session);
+	player = LF_ENTITY(lf_session_get_player(session));
+	lf_player_motor_get_position(lf_session_get_player_motor(session), feet);
+	lf_entity_set_position(player, feet);
+	trap[0] = feet[0];
+	trap[1] = feet[1];
+	trap[2] = feet[2] + 6.0f;
+
+	/* other actions are not traps */
+	other = lf_hook_event_new(LF_HOOK_ACTION_TRIGGERED);
+	lf_hook_event_set_string(other, "action", "show-text");
+	lf_hook_event_set_int(other, "index", LF_TM5_SPELL_BOLT);
+	lf_hook_bus_emit(world.hooks, other);
+	g_assert_cmpuint(lf_spell_cast_get_missile_count(cast), ==, 0);
+
+	/* the first trigger fires: a casterless missile 1 m above the trap,
+	 * heading for the player */
+	trigger_trap(world.hooks, 77, LF_TM5_SPELL_BOLT, trap);
+	g_assert_cmpuint(lf_spell_cast_get_missile_count(cast), ==, 1);
+	missile = lf_spell_cast_get_missile(cast, 0);
+	g_assert_null(lf_missile_get_caster(missile));
+	lf_missile_get_position(missile, position);
+	g_assert_cmpfloat_with_epsilon(position[1], trap[1] + LF_SPELL_TRAP_AIM_HEIGHT, 1e-3f);
+
+	/* the cooldown: 1000 / 45.45 = 22 triggers (float steps may need one
+	 * more, as in DFU) before it fires again */
+	for (i = 0; i < 21; i++)
+		trigger_trap(world.hooks, 77, LF_TM5_SPELL_BOLT, trap);
+	g_assert_cmpuint(lf_spell_cast_get_missile_count(cast), ==, 1);
+	for (i = 0; i < 2 && lf_spell_cast_get_missile_count(cast) == 1; i++)
+		trigger_trap(world.hooks, 77, LF_TM5_SPELL_BOLT, trap);
+	g_assert_cmpuint(lf_spell_cast_get_missile_count(cast), ==, 2);
+
+	/* a caster-only spell is readied on the player for free */
+	magicka = lf_entity_get_magicka(player);
+	trigger_trap(world.hooks, 78, LF_TM5_SPELL_MEND, trap);
+	g_assert_nonnull(lf_effect_manager_get_ready_spell(lf_entity_get_effects(player)));
+	g_assert_cmpint(lf_entity_get_magicka(player), ==, magicka);
+	lf_ts_world_teardown(&world);
+}
+
+/*
+ * Integration: the lf.magic item and choice functions on a headless new
+ * game: potions from the recipes are given and drunk, a MAGIC.DEF item
+ * and the artifact are given, the ring is used; no choice is pending.
+ */
+static const gchar items_script[] =
+	"local ok = true\n"
+	"local function check(cond, what)\n"
+	"  if not cond then print('items check failed: ' .. what); ok = false end\n"
+	"end\n"
+	"local tick = 0\n"
+	"function on_tick(ev)\n"
+	"  tick = tick + 1\n"
+	"  if tick == 2 then\n"
+	"    check(lf.magic.choice_key() == nil, 'no choice')\n"
+	"    check(lf.magic.choice_count() == 0, 'no choices')\n"
+	"    check(lf.magic.choice_label(0) == nil, 'no label')\n"
+	"    check(lf.magic.choose(0) == false, 'nothing to choose')\n"
+	"    local recipes = lf.magic.recipes()\n"
+	"    check(recipes ~= nil and recipes ~= '', 'recipes')\n"
+	"    local key = tonumber(string.match(recipes, '^(-?%d+)'))\n"
+	"    local before = lf.items.count()\n"
+	"    local potion = lf.magic.give_potion(key, 2)\n"
+	"    check(potion ~= nil, 'potion given')\n"
+	"    check(lf.items.count() == before + 1, 'one stack')\n"
+	"    check(lf.magic.use_item(potion), 'drunk')\n"
+	"    check(lf.magic.use_item(potion), 'drunk again')\n"
+	"    check(lf.items.count() == before, 'both bottles gone')\n"
+	"    local ring = lf.magic.give_magic_item(0)\n"
+	"    check(ring ~= nil, 'ring given')\n"
+	"    check(lf.magic.use_item(ring), 'ring used')\n"
+	"    check(lf.magic.give_artifact('invented relic') ~= nil, 'artifact given')\n"
+	"    if ok then print('m5 items script passed'); lf.test.quit(0) else lf.test.quit(3) end\n"
+	"  end\n"
+	"end\n"
+	"lf.on('post-update', 'on_tick')\n";
+
+static void
+test_script_items(void)
+{
+	LfTsWorld world;
+	g_autofree gchar *script = NULL;
+	g_autofree gchar *out = NULL;
+	gint status;
+	const gchar *args[] = { "--no-window", "--new-game", "--quick-start", "--frames", "60",
+	                        "--script", NULL, NULL };
+
+	lf_ts_world_setup(&world);
+	lf_tm_add_m3_data(world.arena2);
+	lf_tm5_casting_add_data(world.arena2);
+	script = g_build_filename(world.root, "items.lua", NULL);
+	g_assert_true(g_file_set_contents(script, items_script, -1, NULL));
+	args[6] = script;
+	status = lf_ts_run_librefall(world.arena2, args, &out, NULL);
+	if (status != 0 || out == NULL || strstr(out, "m5 items script passed") == NULL)
+		g_printerr("%s\n", out != NULL ? out : "");
+	g_assert_cmpint(status, ==, 0);
+	g_assert_nonnull(out);
+	g_assert_nonnull(strstr(out, "m5 items script passed"));
+	lf_ts_world_teardown(&world);
+}
+
 /* ------------------------------------------------------------------ */
 /* the fixture                                                          */
 
@@ -1335,6 +1483,8 @@ main(
 	g_test_add_func("/enemy-spells/session", test_enemy_spells_session);
 	g_test_add_func("/enemy-spells/ai", test_enemy_ai_casts);
 	g_test_add_func("/spell-cast/script", test_script_casting);
+	g_test_add_func("/spell-cast/script-items", test_script_items);
+	g_test_add_func("/spell-cast/trap", test_spell_trap);
 
 	return g_test_run();
 }

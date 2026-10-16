@@ -13,14 +13,15 @@ The magic windows of milestone 5 (unit U5.4, [[file:../design/m5-contract.org][m
 | Window | Root frame | Opened by | Daggerfall Unity source | Art |
 |--------+------------+-----------+-------------------------+-----|
 | spellbook | =SpellbookWindow= | =cast-spell= (Backspace), =spellbook= (B); buy mode from M6's spell sellers | =DaggerfallSpellBookWindow= | =SPBK00I0.IMG= (=SPBK01I0.IMG= buying) |
-| spellmaker | =SpellmakerWindow= | the mages guild (M6); =debug.spellmaker-anywhere= until then | =DaggerfallSpellMakerWindow=, =DaggerfallEffectSettingsEditorWindow= | =INFO01I0.IMG=, =MASK05I0.IMG=, =MASK01I0.IMG= |
-| potion maker | =PotionMakerWindow= | as the spellmaker | =DaggerfallPotionMakerWindow= | =MASK00I0.IMG= |
-| item maker | =ItemMakerWindow= | as the spellmaker | =DaggerfallItemMakerWindow=, =EnchantmentListPicker= | =ITEM00I0.IMG=, =ITEM01I0.IMG= |
+| spellmaker | =SpellmakerWindow= | the mages guild (M6); =spellmaker= (F8) with =debug.spellmaker-anywhere= until then | =DaggerfallSpellMakerWindow=, =DaggerfallEffectSettingsEditorWindow= | =INFO01I0.IMG=, =MASK05I0.IMG=, =MASK01I0.IMG= |
+| potion maker | =PotionMakerWindow= | as the spellmaker; =potion-maker= (F10) | =DaggerfallPotionMakerWindow= | =MASK00I0.IMG= |
+| item maker | =ItemMakerWindow= | as the spellmaker; =item-maker= (Equal) | =DaggerfallItemMakerWindow=, =EnchantmentListPicker= | =ITEM00I0.IMG=, =ITEM01I0.IMG= |
 | use magic item | =UseMagicItemWindow= | =use-magic-item= (U, N) | =DaggerfallUseMagicItemWindow= | =PICK00I0.IMG= |
 | active effects | =HudActiveEffects= (shown) | always (the HUD) | =HUDActiveSpells= | =ICON00I0.IMG= |
+| effect choice | =EffectChoiceWindow= | by itself when an effect waits for the player (integration) | =CreateItem=, =DispelMagic=, =Teleport=, =Identify= pickers | =PICK00I0.IMG= |
 
 - The routing is the contract's (=lf_ui_windows_handle_action()=, U5.0): =cast-spell= and =spellbook= toggle the spellbook and =use-magic-item= its window, closing every other window first; Escape closes the topmost window (an open popup or prompt inside it goes with it).  The game's =attack= with a spell ready casts it (=lf_game.c=, U5.0).
-- The crafting stations open only with =debug.spellmaker-anywhere= (=lf_ui_windows_open()= refuses otherwise) until M6 places them in the mages guild.  Scripts open any window with =lf.ui.open("spellbook")=, ="spellmaker"=, ="potion-maker"=, ="item-maker"=, ="use-magic-item"= and drive them with =lf.ui.click(name)=.
+- The crafting stations open only with =debug.spellmaker-anywhere= (=lf_ui_windows_open()= refuses otherwise) until M6 places them in the mages guild.  Their keys (=spellmaker= F8, =potion-maker= F10, =item-maker= Equal; integration) toggle them like the spellbook; without the option the key does nothing and the open window stays.  Scripts open any window with =lf.ui.open("spellbook")=, ="spellmaker"=, ="potion-maker"=, ="item-maker"=, ="use-magic-item"= and drive them with =lf.ui.click(name)=.
 - While a window is open the game holds the simulation (classic); the HUD icons keep updating.
 - Every window rereads the session when it opens (=OnShow=, DFU's =OnPush=) and after every click; nothing it shows is cached across openings.  Without a session or a player every click does nothing.
 
@@ -172,6 +173,17 @@ No dimming (DFU's clear parent panel): only the picker =UseMagicItemWindowPicker
 - Mod spell icon packs, tooltips on the HUD icons, the effect description pop-up's text tokens (colour and centring codes are flattened to lines).
 - Guild gating, spell seller prices, the spellbook item check: M6.  The potion and enchantment calls the potion maker, item maker and use magic item window make are U5.5's ([[file:../items/magic.org][items/magic.org]]); the windows show exactly what they answer.
 
+* The effect choice window (integration)
+
+=src/ui/windows/magic/lf-ui-effect-choice-window.{h,c}= presents the choices four effects wait for (Create Item, Dispel Magic, Teleport, Identify; see [[file:../magic/mysticism.org][magic/mysticism.org]]).  Daggerfall Unity opens a different window for each (a list picker, the spell picker, the anchor message box, the trade window in identify mode); librefall uses one list picker (=PICK00I0.IMG=, not dimmed) titled with the effect's name and one row per =lf_effects_get_choice_label()=.
+
+- The HUD's update (=HudActiveEffects=' OnUpdate) calls =lf_ui_effect_choice_poll()=: when no window is open and the player's =lf_effects_find_choice()= is not =NULL=, the window opens (=LF_UI_WINDOW_KIND_EFFECT_CHOICE=, nick =effect-choice=).  Another open window simply delays it.
+- A row answers =lf_effects_choose(effect, row)= after the window closed (the effect may teleport or build an item); a refusal (no anchor, too few spell points) goes to the HUD.
+- A click beside the picker, Escape or any other close without an answer cancels (=lf_effects_choose(effect, -1)=), so a pending effect never reopens the window in a loop.
+- =lf_ui_effect_choice_window_get_effect_key()= names the effect asked about while the window is open (tests, addons).  Scripts answer the same choices with =lf.magic.choice_key()=, =choice_count()=, =choice_label(i)= and =choose(i)= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+Differences: the Teleport box shows the labels "Anchor" / "Teleport" instead of TEXT.RSC record 4000; Identify lists the unidentified items instead of the trade window.
+
 * Tests
 
 =tests/test-magic-windows.c= (hermetic; a session on the synthetic world with the M3 classes, the M5 SPELLS.STD / MAGIC.DEF and =lf_tm5_add_window_art()=; the UI at 320x200 without a GPU; driven by =lf_ui_button_click()= and =lf_ui_manager_key()=):
@@ -181,6 +193,7 @@ No dimming (DFU's clear parent panel): only the picker =UseMagicItemWindowPicker
 - =/magic-windows/spellmaker=: defaults, the group and subgroup pickers, the editor's supported spinners and their coupling, the editor's cost, target and element restrictions, costs against =lf_magic_total_costs()=, the buy refusals and the inscribed spell, edit and delete, the three-effect limit, New and cancelling a picker;
 - =/magic-windows/active-effects=: rows, positions and wrapping, the icon's source and name, blinking and holding while a window is open, removal by signal and by a silent clear, following a new player;
 - =/magic-windows/use-magic-item=, =potion-maker=, =item-maker=: lists and filters, the cauldron, recipes, the pickers with variants and forced enchantments, removal, renaming; mixing, enchanting and using compared with what the U5.5 API answers, never leaving a half-done state (no gold taken, no stack split, without success);
+- =/magic-windows/effect-choice= (integration): the HUD opens the window for a pending Create Item, a row conjures the item, another window delays it, closing or the click beside cancels without reopening;
 - =/magic-windows/gate-and-routing=, =create-twice=, =no-player=: the crafting gate, the keys, the prompt's focus on close, double creation, windows without a player and after the session is gone.
 
 =tests/arena2/test-arena2-data.c= (=/arena2/m5/magic-windows=, =make test-arena2=): the windows' art decodes at DFU's sizes (=SPBK00I0= 259x164, =INFO01I0=, =MASK05I0=, =MASK00I0=, =ITEM00I0= 320x200, =ITEM01I0= 81x36, =ICON00I0= 320x64 holding the 69 icons, =MASK04I0= / =MASK01I0= 40x80, =PICK00I0=); the starting spells show in the spellbook; buy mode offers every standard spell that converts, each icon decodes, and the Damage / Heal Health descriptions come from TEXT.RSC with no macro left; the spellmaker's groups and the editor's description.

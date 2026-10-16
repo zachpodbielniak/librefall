@@ -1507,7 +1507,23 @@ test_gate_and_routing(
 	g_assert_false(lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_SPELLMAKER));
 	g_assert_false(lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_POTION_MAKER));
 	g_assert_false(lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_ITEM_MAKER));
+	/* the station keys (integration): refused without the option, and
+	 * the open window stays */
+	g_assert_true(lf_ui_windows_handle_action(t->ui, "spellbook"));
+	g_assert_false(lf_ui_windows_handle_action(t->ui, "spellmaker"));
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_SPELLBOOK));
+	g_assert_true(lf_ui_windows_handle_action(t->ui, "spellbook"));
 	g_object_set(t->world.config, "debug-spellmaker-anywhere", TRUE, NULL);
+	g_assert_true(lf_ui_windows_handle_action(t->ui, "spellmaker"));
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_SPELLMAKER));
+	g_assert_true(lf_ui_windows_handle_action(t->ui, "potion-maker"));
+	g_assert_false(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_SPELLMAKER));
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_POTION_MAKER));
+	g_assert_true(lf_ui_windows_handle_action(t->ui, "potion-maker"));
+	g_assert_false(lf_ui_windows_any_open(t->ui));
+	g_assert_true(lf_ui_windows_handle_action(t->ui, "item-maker"));
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_ITEM_MAKER));
+	lf_ui_windows_close(t->ui, LF_UI_WINDOW_KIND_ITEM_MAKER);
 	g_assert_true(lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_ITEM_MAKER));
 
 	/* the spellbook key replaces another window; Escape closes */
@@ -1596,6 +1612,85 @@ test_create_twice(
 	g_assert_error(error, LF_ERROR, LF_ERROR_FAILED);
 }
 
+/* ------------------------------------------------------------------ */
+/* the effect choice window (M5 integration)                           */
+/* ------------------------------------------------------------------ */
+
+/* casts Create Item on the player, which waits for the item choice */
+static void
+create_item_on_player(Mw *t)
+{
+	g_autoptr(LfEffectBundle) bundle = NULL;
+	LfEffectManager *manager;
+
+	manager = lf_entity_get_effects(LF_ENTITY(t->player));
+	bundle = lf_effect_manager_create_bundle_for_key(manager, LF_BUNDLE_TYPE_SPELL, "CreateItem");
+	g_assert_nonnull(lf_effect_manager_assign_bundle(manager, bundle,
+	                                                 LF_ASSIGN_FLAGS_BYPASS_SAVING_THROWS));
+	g_assert_nonnull(lf_effects_find_choice(manager));
+}
+
+/*
+ * The HUD's update opens the window for a pending choice; a row answers
+ * it (the conjured item arrives), closing the window any other way
+ * cancels, and nothing reopens afterwards.
+ */
+static void
+test_effect_choice(
+	Mw            *t,
+	gconstpointer  data
+){
+	LfEffectManager *manager;
+	LfItemCollection *items;
+	guint before;
+
+	(void)data;
+	manager = lf_entity_get_effects(LF_ENTITY(t->player));
+	items = lf_entity_get_items(LF_ENTITY(t->player));
+	before = lf_item_collection_get_count(items);
+
+	/* nothing pending: the update opens nothing */
+	lf_ui_manager_update(t->ui, 0.1);
+	g_assert_false(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_EFFECT_CHOICE));
+	g_assert_null(lf_ui_effect_choice_window_get_effect_key(t->ui));
+
+	/* answered with a row */
+	create_item_on_player(t);
+	lf_ui_manager_update(t->ui, 0.1);
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_EFFECT_CHOICE));
+	g_assert_cmpstr(lf_ui_effect_choice_window_get_effect_key(t->ui), ==, "CreateItem");
+	g_assert_cmpstr(text_of(t, "EffectChoiceWindowPickerTitle"), !=, "");
+	g_assert_true(picker_find(t, "EffectChoiceWindowPicker", "Steel Dagger", TRUE));
+	g_assert_false(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_EFFECT_CHOICE));
+	g_assert_null(lf_effects_find_choice(manager));
+	g_assert_cmpuint(lf_item_collection_get_count(items), ==, before + 1);
+	lf_ui_manager_update(t->ui, 0.1);
+	g_assert_false(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_EFFECT_CHOICE));
+
+	/* another window open: the choice waits for it to close */
+	create_item_on_player(t);
+	g_assert_true(lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_SPELLBOOK));
+	lf_ui_manager_update(t->ui, 0.1);
+	g_assert_false(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_EFFECT_CHOICE));
+	lf_ui_windows_close(t->ui, LF_UI_WINDOW_KIND_SPELLBOOK);
+	lf_ui_manager_update(t->ui, 0.1);
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_EFFECT_CHOICE));
+
+	/* closed without an answer: cancelled, no item, no reopening */
+	lf_ui_windows_close(t->ui, LF_UI_WINDOW_KIND_EFFECT_CHOICE);
+	g_assert_null(lf_effects_find_choice(manager));
+	lf_ui_manager_update(t->ui, 0.1);
+	g_assert_false(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_EFFECT_CHOICE));
+	g_assert_cmpuint(lf_item_collection_get_count(items), ==, before + 1);
+
+	/* the cancel click beside the picker */
+	create_item_on_player(t);
+	lf_ui_manager_update(t->ui, 0.1);
+	click(t, "EffectChoiceWindowPicker");
+	g_assert_false(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_EFFECT_CHOICE));
+	g_assert_null(lf_effects_find_choice(manager));
+}
+
 int
 main(
 	int    argc,
@@ -1616,6 +1711,7 @@ main(
 	ADD("/magic-windows/item-maker", test_item_maker);
 	ADD("/magic-windows/gate-and-routing", test_gate_and_routing);
 	ADD("/magic-windows/create-twice", test_create_twice);
+	ADD("/magic-windows/effect-choice", test_effect_choice);
 #undef ADD
 	g_test_add_func("/magic-windows/no-player", test_no_player);
 

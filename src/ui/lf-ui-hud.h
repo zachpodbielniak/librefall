@@ -200,6 +200,25 @@ lf_ui_hud_set_vitals(
 gfloat
 lf_ui_hud_heading_from_yaw(gfloat yaw);
 
+/**
+ * lf_ui_hud_marker_lerp:
+ * @yaw: the player's look yaw in degrees (#LfCameraRig convention)
+ * @bearing_yaw: the yaw that would look at the target from the player
+ *
+ * Where a detect spell's marker sits over the compass box (Daggerfall
+ * Unity HUDCompass.DrawMarker, M5): the middle straight ahead, a quarter
+ * turn to either side at the edges, further targets stay on the edge.
+ * The HUD draws the markers (HudCompassMarker0 .. 15) for what the
+ * player's Detect-Enemy, Detect-Magic and Detect-Treasure effects found.
+ *
+ * Returns: 0 (left edge) .. 1 (right edge)
+ */
+gfloat
+lf_ui_hud_marker_lerp(
+	gfloat yaw,
+	gfloat bearing_yaw
+);
+
 G_END_DECLS
 
 #endif /* LF_UI_HUD_H */

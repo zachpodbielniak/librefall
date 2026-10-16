@@ -975,8 +975,9 @@ test_magic_def_items(void)
 	                                  LF_MOBILE_GENDER_MALE, spells, NULL, random, &error);
 	g_assert_no_error(error);
 	g_assert_nonnull(ring);
+	/* unidentified: the base item's name only (DFU ResolveItemName) */
 	name = lf_item_get_name(ring);
-	g_assert_cmpstr(name, ==, "Invented Ring");
+	g_assert_cmpstr(name, !=, "Invented Ring");
 	g_assert_cmpint(lf_item_get_group(ring), ==, LF_ITEM_GROUP_JEWELLERY);
 	g_assert_cmpuint(lf_item_get_enchantment_count(ring), ==, 1);
 	g_assert_true(lf_item_get_enchantment(ring, 0, &type, &param));
@@ -987,6 +988,10 @@ test_magic_def_items(void)
 	g_assert_cmpint(lf_item_get_value(ring), ==, 170);
 	g_assert_false(lf_item_is_identified(ring));
 	g_assert_false(lf_item_is_artifact(ring));
+	lf_item_set_identified(ring, TRUE);
+	g_free(name);
+	name = lf_item_get_name(ring);
+	g_assert_cmpstr(name, ==, "Invented Ring");
 
 	/* --- the artifact: base weapon, MAGIC.DEF worth, image, identified --- */
 	relic = lf_magic_items_create_full(magic_def, LF_TM5_MAGIC_RELIC, templates, 3,
@@ -1153,9 +1158,18 @@ test_potion_items(void)
 	{
 		g_autoptr(GVariant) state = NULL;
 
+		gint record;
+		gint shown_archive;
+		gint shown_record;
+
 		state = lf_item_save_state(potion);
 		g_assert_true(g_variant_lookup(state, "archive", "i", &archive));
 		g_assert_cmpint(archive, ==, 205);
+		g_assert_true(g_variant_lookup(state, "record", "i", &record));
+		/* the inventory shows the recipe's image, not the bottle's */
+		lf_item_get_inventory_texture(potion, &shown_archive, &shown_record);
+		g_assert_cmpint(shown_archive, ==, 205);
+		g_assert_cmpint(shown_record, ==, record);
 	}
 
 	/* the same recipe stacks; the bag keeps one stack of four */
