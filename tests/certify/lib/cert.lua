@@ -387,8 +387,10 @@ end
 -- again.  With nothing left to try the player waits six hours (quest
 -- timers place people and items later) and tries again, at most @waits
 -- times (default 40, ten days), then the run fails with the run's
--- description.  Each action and its outcome is logged.
-function cert.solve(uid, gap, waits)
+-- description (with @soft the step returns the string "stalled"
+-- instead, and the caller decides).  Each action and its outcome is
+-- logged.
+function cert.solve(uid, gap, waits, soft)
 	gap = gap or 30
 	waits = waits or 40
 	local tries = {}
@@ -424,6 +426,9 @@ function cert.solve(uid, gap, waits)
 					end
 				end
 				cert.describe_all()
+				if soft then
+					return "stalled"
+				end
 				lf.test.fail("quest run " .. uid .. " stalled: nothing left for the player to do")
 			end
 			lf.log("solve", uid, "waits six hours (" .. waited .. ")")
@@ -714,6 +719,10 @@ end
 -- there is one
 cert.blockers = {}
 
+-- whether blockers fail the run (cert-save.lua certifies the saves of
+-- the walk, not the walk, and turns this off)
+cert.blockers_fatal = true
+
 function cert.blocker(text)
 	cert.blockers[#cert.blockers + 1] = text
 	lf.log("BLOCKER: " .. text)
@@ -748,7 +757,7 @@ function cert.run(steps)
 			index = index + 1
 			since = lf.test.ticks()
 			if steps[index] == nil then
-				if #cert.blockers > 0 then
+				if #cert.blockers > 0 and cert.blockers_fatal then
 					lf.log("cert: all " .. #steps .. " steps ran, with " .. #cert.blockers ..
 					       " blocker(s):")
 					for _, b in ipairs(cert.blockers) do
