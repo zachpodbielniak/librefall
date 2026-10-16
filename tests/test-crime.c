@@ -1176,10 +1176,11 @@ test_doors(
 	g_assert_true(lf_activation_activate_object(activation, door, &result, &error));
 	g_assert_cmpint(result.outcome, ==, LF_ACTIVATION_OUTCOME_DOOR_LOCKED);
 
-	/* a master: picked (95%) and in */
-	lf_entity_set_skill(player(f), LF_SKILL_LOCKPICKING, 100);
-	for (i = 0; i < 5 && result.outcome != LF_ACTIVATION_OUTCOME_ENTERED_BUILDING; i++) {
-		lf_entity_set_skill(player(f), LF_SKILL_LOCKPICKING, 96 + (gint)i);
+	/* a rising skill: one try per level (the chance is the skill minus
+	 * five times the tavern's lock, quality / 2), picked and in; from 60
+	 * up the 41 tries all fail one time in millions */
+	for (i = 0; i <= 40 && result.outcome != LF_ACTIVATION_OUTCOME_ENTERED_BUILDING; i++) {
+		lf_entity_set_skill(player(f), LF_SKILL_LOCKPICKING, 60 + (gint)i);
 		g_assert_true(lf_activation_activate_object(activation, door, &result, &error));
 		g_assert_no_error(error);
 	}

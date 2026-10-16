@@ -19,6 +19,16 @@ local LOAD_LIMIT = 1200
 
 lf.config_set("world.time-scale", 0)
 
+-- closes the quest message boxes (the tutorial's question, letters) that
+-- the quick start's quests open over the world, one queued box at a time
+local function dismiss_messages()
+	local guard = 0
+	while lf.ui.is_open("message-box") and guard < 16 do
+		lf.ui.close("message-box")
+		guard = guard + 1
+	end
+end
+
 -- block x, block y and record of a packed building key
 local function split(key)
 	return math.floor(key / 65536), math.floor(key / 256) % 256, key % 256
@@ -93,6 +103,7 @@ local steps = {
 	  end,
 	  check = function()
 		lf.log("townsfolk", lf.npc.mobile_count())
+		dismiss_messages()
 	  end },
 	{ name = "02-town-map", wait = 60,
 	  act = function()

@@ -20,6 +20,16 @@
 
 local SHOT_LIMIT = 600
 
+-- closes the quest message boxes (the tutorial's question, letters) that
+-- the quick start's quests open over the world, one queued box at a time
+local function dismiss_messages()
+	local guard = 0
+	while lf.ui.is_open("message-box") and guard < 16 do
+		lf.ui.close("message-box")
+		guard = guard + 1
+	end
+end
+
 local steps = {
 	{ name = "01-automap", wait = 60,
 	  act = function()
@@ -37,6 +47,7 @@ local steps = {
 	  end },
 	{ name = "03-travel-map", wait = 60,
 	  act = function()
+		dismiss_messages()
 		lf.ui.open("travel-map")
 	  end,
 	  check = function()
@@ -46,6 +57,7 @@ local steps = {
 	  end },
 	{ name = "04-town-map", wait = 60,
 	  act = function()
+		dismiss_messages()
 		lf.automap.open()
 	  end,
 	  check = function()
@@ -54,6 +66,7 @@ local steps = {
 	  end },
 	{ name = "05-quest-journal", wait = 30,
 	  act = function()
+		dismiss_messages()
 		lf.ui.open("quest-journal")
 	  end,
 	  check = function()
