@@ -16,6 +16,7 @@
  */
 
 #include "game/states/lf-states-private.h"
+#include "media/lf-video-player-private.h"
 
 /*
  * the longest step one update plays: a hitch (the window opening, a
@@ -211,7 +212,19 @@ lf_video_state_draw_ui(
 	self = LF_VIDEO_STATE(state);
 	player = lf_video_sequence_get_current(self->sequence);
 	if (player != NULL) {
-		lf_video_player_draw(player, width, height);
+		gfloat scale;
+
+		/* the UI's scale (whole in the classic skin), so the intro and
+		 * the title art that follows it are the same size */
+		scale = 0.0f;
+		if (self->game->ui != NULL && lf_ui_manager_get_skin(self->game->ui) != NULL) {
+			gfloat canvas_width;
+			gfloat canvas_height;
+
+			lf_ui_skin_get_canvas(lf_ui_manager_get_skin(self->game->ui), width, height,
+			                      &canvas_width, &canvas_height, &scale);
+		}
+		lf_video_player_draw_scaled(player, width, height, scale);
 		return;
 	}
 

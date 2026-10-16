@@ -500,11 +500,12 @@ lf_video_player_compute_rect(
 	guint   frame_height,
 	gint    screen_width,
 	gint    screen_height,
+	gfloat  scale,
 	gfloat *rect
 ){
 	gfloat scale_x;
 	gfloat scale_y;
-	gfloat scale;
+	gfloat fit;
 	gfloat width;
 	gfloat height;
 
@@ -514,10 +515,12 @@ lf_video_player_compute_rect(
 	if (frame_width == 0 || frame_height == 0 || screen_width <= 0 || screen_height <= 0)
 		return FALSE;
 
-	/* the smaller scale fits both axes; the other axis gets bars */
+	/* the smaller scale fits both axes; the other axis gets bars; a
+	 * given scale (the UI's) is used unless it would not fit */
 	scale_x = (gfloat)screen_width / (gfloat)frame_width;
 	scale_y = (gfloat)screen_height / (gfloat)frame_height;
-	scale = MIN(scale_x, scale_y);
+	fit = MIN(scale_x, scale_y);
+	scale = scale > 0.0f ? MIN(scale, fit) : fit;
 	width = (gfloat)frame_width * scale;
 	height = (gfloat)frame_height * scale;
 	rect[0] = ((gfloat)screen_width - width) * 0.5f;
@@ -660,6 +663,16 @@ lf_video_player_draw(
 	gint           screen_width,
 	gint           screen_height
 ){
+	lf_video_player_draw_scaled(self, screen_width, screen_height, 0.0f);
+}
+
+void
+lf_video_player_draw_scaled(
+	LfVideoPlayer *self,
+	gint           screen_width,
+	gint           screen_height,
+	gfloat         scale
+){
 	GrlColor black;
 	GrlColor white;
 	GrlRectangle src;
@@ -676,7 +689,7 @@ lf_video_player_draw(
 
 	/* 2. the frame, aspect kept, centred */
 	if (!lf_video_player_compute_rect(self->width, self->height,
-	                                  screen_width, screen_height, rect))
+	                                  screen_width, screen_height, scale, rect))
 		return;
 	if (!upload_frame(self))
 		return;

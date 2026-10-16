@@ -38,10 +38,13 @@ G_BEGIN_DECLS
 
 /*
  * lf_video_player_compute_rect:
- * The largest rectangle of the frame's aspect ratio that fits the
- * screen, centred (the letterbox or pillarbox).  @rect receives x, y,
- * width, height in screen pixels.  Returns FALSE (and a zero rect) for
- * an empty frame or screen.
+ * The frame's rectangle on the screen, centred (the letterbox or
+ * pillarbox).  @scale 0 (or less): the largest rectangle of the frame's
+ * aspect ratio that fits; @scale > 0: the frame at that scale (screen
+ * pixels per frame pixel), the UI's scale, so the cinematics match the
+ * title and character creation art, shrunk to fit when larger than the
+ * screen.  @rect receives x, y, width, height in screen pixels.
+ * Returns FALSE (and a zero rect) for an empty frame or screen.
  */
 gboolean
 lf_video_player_compute_rect(
@@ -49,7 +52,20 @@ lf_video_player_compute_rect(
 	guint   frame_height,
 	gint    screen_width,
 	gint    screen_height,
+	gfloat  scale,
 	gfloat *rect
+);
+
+/*
+ * lf_video_player_draw_scaled:
+ * lf_video_player_draw() at @scale (see lf_video_player_compute_rect()).
+ */
+void
+lf_video_player_draw_scaled(
+	LfVideoPlayer *self,
+	gint           screen_width,
+	gint           screen_height,
+	gfloat         scale
 );
 
 /*

@@ -61,7 +61,7 @@ raylib streams accept exactly one sub-buffer per update, so the player sets gray
 
 ** Drawing
 
-=lf_video_player_draw(player, screen_w, screen_h)= (presentation, in the 2D pass) fills the screen black, uploads the current frame when it changed (a graylib texture created on the first draw and updated in place afterwards, point filtering for the pixel art) and draws it at the largest size of the frame's aspect ratio that fits, centred: a 320x200 VID on 1920x1080 is 1728x1080 with 96-pixel bars left and right; on 640x480 it is 640x400 with 40-pixel bars above and below.  =release_gpu()= drops the texture and the stream while the window's context exists; a later draw uploads again.
+=lf_video_player_draw(player, screen_w, screen_h)= (presentation, in the 2D pass) fills the screen black, uploads the current frame when it changed (a graylib texture created on the first draw and updated in place afterwards, point filtering for the pixel art) and draws it at the largest size of the frame's aspect ratio that fits, centred: a 320x200 VID on 1920x1080 is 1728x1080 with 96-pixel bars left and right; on 640x480 it is 640x400 with 40-pixel bars above and below.  =lf_video_player_draw_scaled(player, w, h, scale)= (private) draws at a given scale instead, shrunk to fit when larger than the screen.  =release_gpu()= drops the texture and the stream while the window's context exists; a later draw uploads again.
 
 * LfVideoSequence
 
@@ -98,7 +98,7 @@ Both are broadcasts (see [[file:../hooks/reference.org][hooks/reference.org]]). 
 3. the current player's sound is fed (=audio.sfx-volume= x =audio.master-volume=);
 4. when the sequence finished, =done(game, skipped, user_data)= is called once; it usually replaces the state (state changes made during an update are deferred by =LrgGameTemplate=, and the state holds a reference across the call).
 
-=exit= releases the texture and the stream.  =lf_video_state_draw_ui(state, w, h)= draws the current frame letterboxed, or a black screen between files.
+=exit= releases the texture and the stream.  =lf_video_state_draw_ui(state, w, h)= draws the current frame at the UI skin's scale (=lf_ui_skin_get_canvas()=: the whole-number scale of the classic skin, the fractional one of the modern skin), so the intro cinematics and the title and character creation art that follow are the same size (320x200 x 3 = 960x600 in a 1280x776 window, instead of a 3.88 fit for the video); without a UI it fits the screen.  Between files it draws a black screen.
 
 * Configuration
 
@@ -118,5 +118,5 @@ Headless runs (=--no-window=, tests, =make test-play=) never show the front end,
 
 * Tests
 
-- =tests/test-video.c= (hermetic, synthetic VID and FLC from the U4.8 block of =tests/fixtures/lf-test-m4.{c,h}=): the VID frame clock (start times, frames at fixed steps, past-the-end, deltas against the reader's own decode), bad steps, skipping, the sound timeline (levels per frame, silence, the tail, interpolation, reads past the end), the resynchronisation rule, the FLC clock and silence, errors (extension, garbage, no frames, every truncation), the letterbox rectangle, the VFS (any case, missing, a mod's =video/= override and its removal), and the sequence (order, missing and broken files, hooks and signals, skip, skip-all, empty lists, no VFS, the front end's intro list).  The GPU- and device-free helpers come from =src/media/lf-video-player-private.h=.
+- =tests/test-video.c= (hermetic, synthetic VID and FLC from the U4.8 block of =tests/fixtures/lf-test-m4.{c,h}=): the VID frame clock (start times, frames at fixed steps, past-the-end, deltas against the reader's own decode), bad steps, skipping, the sound timeline (levels per frame, silence, the tail, interpolation, reads past the end), the resynchronisation rule, the FLC clock and silence, errors (extension, garbage, no frames, every truncation), the letterbox rectangle (fit, and at the UI's scale, shrunk when too large), the VFS (any case, missing, a mod's =video/= override and its removal), and the sequence (order, missing and broken files, hooks and signals, skip, skip-all, empty lists, no VFS, the front end's intro list).  The GPU- and device-free helpers come from =src/media/lf-video-player-private.h=.
 - =make test-arena2= (=/arena2/m4/video-intro=, =/arena2/m4/video-all=): each intro cinematic opens through the VFS, has sound, and its first three seconds play headless at 30 Hz with changing frames; the sequence plays all three (skipping each after five frames); every VID and FLC in ARENA2 plays to its last frame (33 files, 459 s, in under a second).
