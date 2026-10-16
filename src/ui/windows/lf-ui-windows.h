@@ -40,7 +40,9 @@ G_BEGIN_DECLS
  * `HudActiveEffects`; see each window's header) and connects them to the session: #LfSession::container-opened
  * opens the loot window, #LfSession::player-died the death screen.  The
  * windows are ordinary named frames: addons may hide, replace or extend
- * them (M10).
+ * them (M10).  Last, lf_ui_parity_install() adds the M7 parity windows
+ * (book reader, transport, player history, input box, teleport popup)
+ * and the HUD extras.
  *
  * Returns: %TRUE on success; %LF_ERROR_FAILED when installed already
  */
@@ -139,6 +141,8 @@ lf_ui_windows_any_open(LfUiManager *ui);
  * - `pause`: closes the topmost window, or with none open and the
  *   pointer free opens the pause menu (the game frees a captured
  *   pointer first);
+ * - `transport`, `notebook`, `status` (M7 parity): first asked of
+ *   lf_ui_parity_handle_action();
  * - any action while the death screen shows is consumed.
  *
  * Returns: %TRUE when a window consumed the action

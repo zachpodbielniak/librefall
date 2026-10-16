@@ -768,9 +768,11 @@ test_pause_layout_and_buttons(
 	click(t, "PauseMenuFullScreen");
 	g_assert_true(lf_ui_frame_is_shown(frame_of(t, LF_UI_HUD_NAME)));
 
-	/* controls: a note until M10's window */
+	/* controls (M7 parity): the options window's Keys page over the menu */
 	click(t, "PauseMenuControls");
-	g_assert_nonnull(text_of(t, "PauseMenuNote"));
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_OPTIONS));
+	g_assert_true(lf_ui_windows_handle_action(t->ui, "pause"));
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_PAUSE));
 
 	/* exit asks first; No keeps playing, Escape closes the question */
 	click(t, "PauseMenuExit");
