@@ -1,0 +1,70 @@
+#+title: Court
+#+description: LfSentence, lf_court_sentence() and lf_court_apply(), the court window, prison and banishment (M6, U6.6)
+#+authors: Zach Podbielniak
+#+categories: librefall crime court m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+An arrested player ([[file:crime.org][crime.org]]) stands in court: Daggerfall Unity's =DaggerfallCourtWindow= (MIT, Daggerfall Workshop, original author Allofich).  The rules are in =src/crime/lf-court.c= and the public API in =src/crime/lf-court.h=; the window =src/ui/windows/court/lf-ui-court-window.c= only shows them.  Every roll draws from the session's random source, so a seeded run judges the same way every time.
+
+| Function | What |
+|----------+------|
+| =lf_court_sentence(session, plea, out)= | judges the pursued crime: the rescue, the charge and the plea in one call; =LF_ERROR_NOT_ALLOWED= without a crime, =LF_ERROR_INVALID_DATA= for an unknown plea |
+| =lf_court_apply(session, sentence)= | serves it; =LF_ERROR_INVALID_DATA= for a sentence of no crime, an unknown punishment or negative numbers |
+
+The steps are also available privately (=src/crime/lf-crime-private.h=) for the window: =lf_court_try_rescue()=, =lf_court_charge()=, =lf_court_plead()=, =lf_court_get_bribe()=.
+
+* LfSentence
+
+| Field | Meaning |
+|-------+---------|
+| =crime= | the crime judged |
+| =region= | the court's region: the pursued crime's region, else the player's |
+| =punishment= | =none= (acquitted, rescued), =fine=, =prison= (the fine may come with it), =banishment=, =execution= |
+| =fine= | gold to pay; for an acquittal bought with a bribe, the bribe |
+| =days= | days in prison |
+| =rescued_by= | =thieves-guild= or =dark-brotherhood= when a guild got the player out, =none= otherwise |
+
+* Judging
+
+1. *The rescue* (=HandleCourtLogic=, before the plea): a Dark Brotherhood member charged with assault or murder, or a Thieves Guild member charged with attempted breaking and entering, trespassing, breaking and entering or pickpocketing, is freed when their rank in that guild (=LfGuildManager=) is at least a roll of 0 .. 19.  The verdict is =none= with =rescued_by= set.
+2. *The charge*: with the region's legal reputation =rep=, =threshold1 = min(-rep, 75)= and =threshold2 = min(-rep / 2, 75)= below 0 (else 0); the charge is severe (banishment) unless both d100 rolls fail (=FailedRoll(threshold2) && FailedRoll(threshold1)=).  The penalty is =lf_crime_get_penalty()=: =base + per-point x rep= (=base - per-point x rep= below 0; a good reputation also raises it, as in classic), clamped to the crime's minimum and maximum, divided by 40.  Each unit is 40 gold of fine or 3 days of prison on a coin flip.  A fine the player cannot pay becomes one more day per 40 gold missing, the fine shrinking to the player's gold.
+3. *The plea*:
+   - =guilty=: a severe charge is banishment; otherwise the fine and the days are halved (=>>= 1=).
+   - =not-guilty-debate=: Etiquette is tallied; the chance to go free is =lf_crime_court_chance()= = =rep + (Etiquette + Personality) / 2=, 5 .. 95.
+   - =not-guilty-bribe= (librefall's name for DFU's "lie"): Mercantile instead of Streetwise, and the bribe (=lf_court_get_bribe()=: half the penalty's gold, at least 40) must be affordable or the chance is the 5% minimum.  Freed, the player pays the bribe (=fine= of the =none= verdict).
+   - Not freed: a severe charge is banishment; otherwise =rep + d100= below 25 doubles the fine, above 75 halves it, and the full days stay.
+   Execution is never sentenced (as in classic and DFU); =lf_court_apply()= still serves one a script makes.
+
+Banishment and execution verdicts carry no fine and no days.
+
+* Serving
+
+=lf_court_apply()= (DFU states 2 .. 6, =UpdatePrisonScreen=, =ReleaseFromPrison=):
+
+- *Execution*: the region's banishment flag, the pursuit ends, the player dies (=lf_entity_die()=; the game's death handling follows).
+- Otherwise: the fine or the bribe is paid (one more prison day per 40 gold missing); the prison days and then four more hours pass on the clock; a banishment sets the region's flag (the guards of that region come for the player on sight, 10% per minute), every other outcome gives back the legal reputation of serving a sentence (=PlayerEntity.RaiseReputationForDoingSentence=: half the crime's loss less one, and half of that to the region's people faction); the player's health, fatigue and magicka are refilled; the pursuit, the arrest and the city watch end (the guards are removed, DFU's =ClearEnemies=); a player not rescued is put at a random start marker of the town (the map pixel entered again, =PositionPlayerAtLocationEntrance=); spawns after the jump are prevented (=lf_encounters_prevent_spawns()=).
+- =sentenced= fires with =crime=, =punishment=, =fine= and =days= actually served (the extra days included) and =region=.
+
+Differences from DFU: a failed not-guilty plea also pays its fine (DFU only takes the gold of a guilty plea); banishment keeps the player at the town's entrance as DFU does (the contract's "moved out of the region" is left to the guards who come on sight).
+
+* The court window
+
+=CourtWindow= (=LF_UI_WINDOW_KIND_COURT=), opened by the windows on =LfCrimeSystem::court= (=lf_ui_court_window_open()=):
+
+| Frame | What |
+|-------+------|
+| =CourtWindowImage= | =CORT01I0.IMG= (the court), =PRIS00I0.IMG= in prison, from the user's ARENA2 |
+| =CourtWindowDays= | the prison counter at (156, 165): "Days until freedom: N" |
+| =CourtWindowMessage= | the court's message box at the bottom; a click continues after a verdict |
+| =CourtWindowMessageText= | the message (wrapped at 52 characters) |
+| =CourtWindowLeft=, =CourtWindowRight= | Guilty / Not Guilty, then Debate / Bribe |
+
+The steps: the rescue (TEXT.RSC 550 Thieves Guild, 551 Dark Brotherhood) or the charge (8050), how to convince the court (8064), the verdict (8055 guilty, 8062 free to go, 8063 banished, 8060 executed), the prison (a day every 0.3 seconds; a click lets the remaining days pass at once, which classic does not offer), then =lf_court_apply()= and the window closes.  The texts are the user's TEXT.RSC records with the court macros =%cri= (the charge), =%pen= (the penalty: banishment, execution, or "a fine of N gold pieces and N days in prison"), =%gtp= (the fine), =%dip= (the days), =%ltn= (=lf_crime_get_legal_term()=) and then the session's =LfMacros=; without TEXT.RSC librefall's own wording stands in.  Closing the window before the plea pleads guilty (the court never leaves a charge open).  Opened without a crime the window says so and closes on a click (DFU closes at once).
+
+* Tests
+
+=tests/test-crime.c=: =/crime/court/sentence= (no crime, a guilty plea's halved units, banishment for a hated name, a debate and a bribe that work, a broke bribe that fails, an unknown plea), =/crime/court/apply= (a fine with the clock and the reputation, prison with the missing gold, banishment, execution, a broken sentence), =/crime/court/window= (the window without a crime, an arrest opening it, a guilty plea through the prison, closing before the plea, the debate).  The guilds' rescue needs guild memberships (U6.2) and is checked at integration.

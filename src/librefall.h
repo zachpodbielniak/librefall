@@ -270,6 +270,7 @@
 /* U6.5 (m6-economy) */
 
 /* U6.6 (m6-crime) */
+#include "crime/lf-crime-formulas.h"
 
 /* U6.7 (m6-quests) */
 

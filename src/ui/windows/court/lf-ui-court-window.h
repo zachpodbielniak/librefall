@@ -43,8 +43,15 @@ G_BEGIN_DECLS
  *
  * Builds the court window hidden as the frame tree
  * %LF_UI_COURT_WINDOW_NAME (strata fullscreen, the classic 320x200 panel
- * "CourtWindowPanel").  lf_ui_windows_install() calls it; the M6
- * contract builds the empty root, U6.6 (m6-crime) its layout.
+ * "CourtWindowPanel" with "CourtWindowImage", the court CORT01I0.IMG or
+ * the prison PRIS00I0.IMG; "CourtWindowDays", the prison's days until
+ * freedom; "CourtWindowMessage", the court's message box with
+ * "CourtWindowMessageText" and the buttons "CourtWindowLeft" /
+ * "CourtWindowRight": Guilty / Not Guilty, then Debate / Bribe; a click
+ * on the box continues after a verdict).  Shown, it runs the court on the
+ * crime the session's #LfCrimeSystem pursues: the guilds' rescue, the
+ * charge, the plea, the verdict and the prison days, then
+ * lf_court_apply().  lf_ui_windows_install() calls it.
  *
  * Returns: (transfer none) (nullable): the root, or %NULL with
  *   %LF_ERROR_FAILED when it exists
@@ -62,7 +69,11 @@ lf_ui_court_window_create(
  * @crime: the charge
  * @error: return location for a #GError
  *
- * Returns: %TRUE when the window opened
+ * Opens the court (the windows open it on #LfCrimeSystem::court).  The
+ * court judges the crime the session's crime system pursues; closing
+ * the window before a plea pleads guilty.
+ *
+ * Returns: %TRUE when the window opened (or was open)
  */
 gboolean
 lf_ui_court_window_open(

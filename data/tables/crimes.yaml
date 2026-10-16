@@ -1,0 +1,60 @@
+# crimes.yaml - the law's numbers (LfCrimeSystem, lf-court, U6.6)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Per crime (keys are LfCrime nicks): the legal reputation a region
+# takes off when the crime is witnessed (FALL.EXE values as Daggerfall
+# Unity's PlayerEntity.reputationLossPerCrime carries them), and the
+# court's penalty: points per legal reputation point, base, minimum and
+# maximum (FALL.EXE offset 0x1B34E0 as DaggerfallCourtWindow carries
+# them, with DFU's filled-in values for the unused crimes).  The guard
+# and witness numbers are PlayerEntity.SpawnCityGuards' and
+# PlayerActivate's distances in metres (Unity units).  See
+# docs/crime/crime.org and docs/crime/court.org.
+provenance:
+  source: "Daggerfall Unity Game/Entities/PlayerEntity.cs, Game/UserInterfaceWindows/DaggerfallCourtWindow.cs, Game/PlayerActivate.cs (FALL.EXE numbers)"
+  license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
+  notes: "numbers only; keys are LfCrime nicks"
+data:
+  reputation-loss:
+    none: 0
+    attempted-breaking-and-entering: 10
+    trespassing: 5
+    breaking-and-entering: 10
+    assault: 8
+    murder: 20
+    tax-evasion: 10
+    criminal-conspiracy: 2
+    vagrancy: 1
+    smuggling: 2
+    piracy: 2
+    high-treason: 75
+    pickpocketing: 2
+    theft: 8
+    treason: 36
+    loan-default: 10
+  penalties:
+    attempted-breaking-and-entering: {per-point: 5, base: 300, minimum: 50, maximum: 1000}
+    trespassing: {per-point: 5, base: 200, minimum: 10, maximum: 800}
+    breaking-and-entering: {per-point: 6, base: 600, minimum: 80, maximum: 1200}
+    assault: {per-point: 6, base: 1000, minimum: 10, maximum: 1500}
+    murder: {per-point: 10, base: 10000, minimum: 9000, maximum: 12000}
+    tax-evasion: {per-point: 5, base: 200, minimum: 10, maximum: 12000}
+    criminal-conspiracy: {per-point: 5, base: 500, minimum: 10, maximum: 1500}
+    vagrancy: {per-point: 3, base: 100, minimum: 2, maximum: 700}
+    smuggling: {per-point: 8, base: 500, minimum: 10, maximum: 1500}
+    piracy: {per-point: 8, base: 500, minimum: 10, maximum: 1500}
+    high-treason: {per-point: 9, base: 1200, minimum: 160, maximum: 2000}
+    pickpocketing: {per-point: 6, base: 200, minimum: 5, maximum: 1000}
+    theft: {per-point: 0, base: 200, minimum: 5, maximum: 1000}
+    treason: {per-point: 8, base: 1000, minimum: 10, maximum: 1500}
+    loan-default: {per-point: 0, base: 100, minimum: 4, maximum: 700}
+  guards:
+    max-active: 5
+    spawn-min: 2
+    spawn-max: 5
+    arrest-distance: 2.5
+    witness-distance: 77.5
+    pickpocket-distance: 3.2
+    city-watch-mobile: 146
