@@ -30,6 +30,29 @@ lf_scene_get_model_collision(
 	GError  **error
 );
 
+/*
+ * lf_scene_get_draw_bounds:
+ * The box everything the scene draws stays inside, in scene space:
+ * lf_scene_get_bounds() widened by the flats' quads (half the width
+ * around the base on X and Z, whatever way they turn, and the height
+ * above it).  Returns %FALSE for a scene that draws nothing (the box is
+ * then zero).  The overworld culls pixel scenes with it.
+ */
+gboolean
+lf_scene_get_draw_bounds(
+	LfScene *self,
+	gfloat  *min,
+	gfloat  *max
+);
+
+/*
+ * lf_scene_get_content_serial:
+ * Changes whenever flats or objects are added, moved or shown, so a
+ * caller can cache lf_scene_get_draw_bounds().
+ */
+guint
+lf_scene_get_content_serial(LfScene *self);
+
 G_END_DECLS
 
 #endif /* LF_SCENE_PRIVATE_H */
