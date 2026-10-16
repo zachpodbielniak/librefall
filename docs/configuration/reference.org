@@ -59,6 +59,8 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =enhancements.player-torch-light-scale= | number | =1= | 0 .. 1 | Scale of the light the player carries in dungeons and at night (0: none) |
 | =enhancements.player-torch-from-items= | boolean | =false= |  | The player's light needs an equipped light source item (torch, lantern, candle) instead of always being on |
 | =enhancements.loiter-limit-hours= | integer | =3= | 1 .. 999 | Longest loiter of the rest window, in hours |
+| =enhancements.spell-lighting= | boolean | =true= |  | Spell missiles, impacts and the casting hand give light (Daggerfall Unity's EnableSpellLighting) |
+| =magic.spells-path= | string | =null= |  | SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the DAGGER directory above it; not found: a message and no standard spells) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |
@@ -69,3 +71,5 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =debug.fixed-dt= | number | =0= | 0 .. 1 | Fixed simulation tick in seconds, for reproducible runs (0: follow the frame time) |
 | =debug.god-mode= | boolean | =false= |  | The player takes no damage |
 | =debug.noclip= | boolean | =false= |  | The player flies through walls and ignores gravity |
+| =debug.unlimited-magicka= | boolean | =false= |  | The player's spells cost no spell points and are never refused for lack of them |
+| =debug.spellmaker-anywhere= | boolean | =false= |  | The spellmaker, potion maker and item maker open anywhere (until M6 places them in the mages guild they open only with this option) |

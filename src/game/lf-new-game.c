@@ -348,6 +348,11 @@ lf_new_game_start(
 			return FALSE;
 		}
 		lf_session_set_player(session, created);
+		/* M5: the class's starting spells (a custom class: -1) */
+		if (lf_session_get_magic(session) != NULL)
+			lf_magic_assign_starting_spells(lf_session_get_magic(session), LF_ENTITY(created),
+			                                options->character->is_custom
+			                                ? -1 : options->character->class_index);
 		career = lf_entity_get_career(LF_ENTITY(created));
 		name = lf_entity_get_name(LF_ENTITY(created));
 		class_name = career != NULL && career->name != NULL ? career->name : "";
@@ -378,6 +383,10 @@ lf_new_game_start(
 			player = lf_player_new_quick(name, career, lf_session_get_item_templates(session),
 			                             lf_session_get_random(session));
 			lf_session_set_player(session, player);
+			/* M5: the quick-start class's starting spells */
+			if (lf_session_get_magic(session) != NULL && class_index >= 0)
+				lf_magic_assign_starting_spells(lf_session_get_magic(session),
+				                                LF_ENTITY(player), class_index);
 		}
 	}
 

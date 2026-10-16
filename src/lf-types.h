@@ -130,6 +130,28 @@ typedef struct _LfSceneLight LfSceneLight;
 typedef struct _LfFrontEnd LfFrontEnd;
 typedef struct _LfVideoPlayer LfVideoPlayer;
 
+/*
+ * M5 types (magic), declared early: entities own an effect manager and
+ * a spellbook, items carry enchantments, the session owns the magic
+ * system and the spell caster.
+ */
+
+/* magic/ */
+typedef struct _LfEffect LfEffect;
+typedef struct _LfIncumbentEffect LfIncumbentEffect;
+typedef struct _LfScriptedEffect LfScriptedEffect;
+typedef struct _LfEffectBundleSettings LfEffectBundleSettings;
+typedef struct _LfEffectBundle LfEffectBundle;
+typedef struct _LfLiveBundle LfLiveBundle;
+typedef struct _LfEffectManager LfEffectManager;
+typedef struct _LfEffectRegistry LfEffectRegistry;
+typedef struct _LfSpellbook LfSpellbook;
+typedef struct _LfMagic LfMagic;
+
+/* combat/ */
+typedef struct _LfSpellCast LfSpellCast;
+typedef struct _LfMissile LfMissile;
+
 G_END_DECLS
 
 #endif /* LF_TYPES_H */

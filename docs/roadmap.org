@@ -102,6 +102,20 @@ Left for later milestones:
 - the rest window steps the session itself while the game is paused under it (as DFU's rest window ticks its rest);
 - a Wayland compositor that does not present a hidden window blocks in =eglSwapBuffers= (the game window itself, not only the checks); =make test-window= runs on a private headless mutter while the screen shield is up (=WINDOW_DISPLAY=, =tests/window/README.org=).
 
+* Milestone 5: magic
+
+In progress.  The full Daggerfall magic system: SPELLS.STD spells and class starting spells, casting from the spellbook with the first-person cast animations, costs and skill tallies, every target type (missiles as billboards with particle trails) and element, all 153 effect classes of Daggerfall Unity, active effect icons, the spellbook, spellmaker, potion maker, item maker and use magic item windows, potions, magic items and artifacts from MAGIC.DEF, enemies that cast, effects in saves.  Contract: [[file:design/m5-contract.org][design/m5-contract.org]]; the framework: [[file:magic/00_index.org][magic/]].
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U5.0 | Contract: six hooks (=spell-cast= decision, =spell-hit=, =effect-started=, =effect-ended=, =effect-round=, =magic-round=), the M5 enums, config keys (=magic.spells-path=, =enhancements.spell-lighting=, =debug.unlimited-magicka=, =debug.spellmaker-anywhere=) and bindings, CLI =--spells= / =--unlimited-magicka=, =lf.magic=, =lf-dump effects=; the effect framework implemented (=LfEffect=, incumbents, scripted effects, bundles, =LfEffectManager=, =LfEffectRegistry=, the cost and saving throw formulas, spellbooks, =LfMagic= with the round clock and starting spells, =Damage-Health= and =Heal-Health=), entity and item integration with saves; headers and stubs for the effect schools, casting, windows and items | done |
+| U5.2a | Destruction and Restoration effects | planned |
+| U5.2b | Alteration, Illusion, Mysticism and Thaumaturgy effects | planned |
+| U5.2c | Enchanting, Special (vampirism, lycanthropy), Diseases and Poisons effects | planned |
+| U5.3 | Casting, missiles, areas, enemy spellcasting; libregnum particle billboard renderer | planned |
+| U5.4 | Spellbook, spellmaker, potion maker, item maker, use magic item windows; active effect icons | planned |
+| U5.5 | Enchantments and their payloads, potions and recipes, magic items and artifacts | planned |
+
 * Upstream libregnum/graylib work
 
 1. Dropped: graylib indexed images and textured custom meshes turned out unnecessary (palette expansion happens in =LfIndexedImage=; =LrgStaticBatch= already takes texcoords).

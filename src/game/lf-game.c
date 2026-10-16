@@ -208,6 +208,45 @@ track_player(LfGame *game)
 }
 
 /*
+ * game_spell_actions:
+ * M5 (wiring by the M5 contract, U5.0): `recast-spell` readies the last
+ * spell, `abort-spell` forgets the ready one, and `attack` with a spell
+ * ready casts it instead of swinging.  Refusals go to the message line
+ * (the effect manager posts the player's messages).  Returns TRUE when
+ * the attack went to the spell (the weapon must not swing this frame).
+ */
+static gboolean
+game_spell_actions(LfGame *game)
+{
+	LfEffectManager *effects;
+	LfPlayer *player;
+
+	player = lf_session_get_player(game->session);
+	if (player == NULL || !game->captured || game->paused)
+		return FALSE;
+	effects = lf_entity_get_effects(LF_ENTITY(player));
+	if (lf_input_was_pressed(game->input, "recast-spell")) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_effect_manager_recast_last_spell(effects, &error))
+			g_debug("game: recast: %s", error->message);
+	}
+	if (lf_input_was_pressed(game->input, "abort-spell"))
+		lf_effect_manager_abort_ready_spell(effects);
+	if (lf_effect_manager_get_ready_spell(effects) == NULL)
+		return FALSE;
+	if (lf_input_was_pressed(game->input, "attack")) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_effect_manager_cast_ready_spell(effects, &error))
+			g_debug("game: cast: %s", error->message);
+	}
+	if (lf_session_get_melee(game->session) != NULL)
+		lf_melee_set_attack_held(lf_session_get_melee(game->session), FALSE);
+	return TRUE;
+}
+
+/*
  * game_actions:
  * The M3 input actions of a presented session, after the windows had
  * their turn: attack (held; vanilla gestures come from the mouse look),
@@ -219,7 +258,11 @@ game_actions(LfGame *game)
 	LfMelee *melee;
 	LfSaveGame *save;
 
+	/* M5: with a spell ready, attack releases it (DFU ActivateCenterObject);
+	 * recast and abort act on the player's ready spell */
 	melee = lf_session_get_melee(game->session);
+	if (game_spell_actions(game))
+		melee = NULL;
 	if (melee != NULL) {
 		lf_melee_set_attack_held(melee, game->captured && !game->paused &&
 		                         lf_input_is_down(game->input, "attack"));
@@ -384,6 +427,9 @@ shutdown_m4(LfGame *game)
 		lf_music_player_stop(game->music_player);
 	}
 	lf_lighting_release_gpu(lf_session_get_lighting(game->session));
+	/* M5: missile and hand textures */
+	if (lf_session_get_spell_cast(game->session) != NULL)
+		lf_spell_cast_release_gpu(lf_session_get_spell_cast(game->session));
 }
 
 /* LfFrontEnd::game-started: upload the world, then play */
@@ -773,6 +819,10 @@ lf_world_state_draw(LrgGameState *state)
 		if (lf_session_get_loot(self->game->session) != NULL)
 			lf_loot_system_draw(lf_session_get_loot(self->game->session),
 			                    lf_session_get_assets(self->game->session), eye);
+		/* M5: missiles, trails, impacts (U5.3) */
+		if (lf_session_get_spell_cast(self->game->session) != NULL)
+			lf_spell_cast_draw(lf_session_get_spell_cast(self->game->session),
+			                   lf_session_get_assets(self->game->session), eye);
 		lf_lighting_end_draw(lf_session_get_lighting(self->game->session));
 	}
 	lf_scene_draw(self->game->scene, eye);
@@ -1196,6 +1246,13 @@ lf_game_window_pre_update(
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "character-sheet");
 		if (lf_input_was_pressed(game->input, "rest"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "rest");
+		/* M5: the spellbook and the use magic item window */
+		if (lf_input_was_pressed(game->input, "cast-spell"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "cast-spell");
+		if (lf_input_was_pressed(game->input, "spellbook"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "spellbook");
+		if (lf_input_was_pressed(game->input, "use-magic-item"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "use-magic-item");
 		if (lf_input_was_pressed(game->input, "pause") && !game->captured)
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "pause");
 		/* windows want the pointer */
@@ -1371,6 +1428,10 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	/* M3: the first-person weapon under the HUD */
 	if (self->game->weapon_view != NULL)
 		lf_weapon_view_draw(self->game->weapon_view, width, height);
+	/* M5: the casting hand (U5.3) */
+	if (self->game->session != NULL && lf_session_get_spell_cast(self->game->session) != NULL)
+		lf_spell_cast_draw_hand(lf_session_get_spell_cast(self->game->session),
+		                        lf_session_get_assets(self->game->session), width, height);
 
 	/* the frames (HUD, windows) first, the draw-hud hook on top */
 	if (self->game->ui != NULL) {
