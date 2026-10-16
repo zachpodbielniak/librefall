@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods scripting
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T22:00:00-04:00
-#+version: 0.3.1
+#+updated: 2026-10-16T01:30:00-04:00
+#+version: 0.3.2
 
 =LfScriptApi= (=src/scripting/lf-script-api.h=) publishes librefall to one =LrgScripting= context.  The mod host installs one per script mod, owned by the mod id, before the entry point runs.  Host code can do the same for its own contexts:
 
@@ -256,6 +256,7 @@ The player's magic on the session the API knows; works headless.  See [[file:../
 | =has_effect(key)= | effect key | boolean | |
 | =spell_count()= | none | integer | spells in the spellbook |
 | =spell_name(i)= | zero-based index | string | nil past the end |
+| =spell_effect(spell, i)= | spellbook name or index; zero-based effect index | string | ="key,target,duration base,duration plus,duration per level,chance base,chance plus,chance per level,magnitude base min,magnitude base max,magnitude plus min,magnitude plus max,magnitude per level"= with the bundle's =LfEffectTarget= nick; nil past the last effect.  The settings a script needs to check a cost against DFU =FormulaHelper= on its own (=tests/play/m5-magic.lua= does) |
 | =learn(spell_id)= | SPELLS.STD id | the new spell's index | raises when the user's SPELLS.STD lacks it or no registered effect implements it |
 | =cast(spell[, animate])= | spellbook name (case-insensitive) or index; optional truthy =animate= | boolean | readies and casts (=lf_effect_manager_set_ready_spell()=, =cast_ready_spell()=); =false= when the game refused (spell points, silence, a =spell-cast= veto, no touch target).  Without =animate= the player's cast animation is skipped and the spell released at once (its effects or its missile exist when the call returns); with it the animation plays and the spell leaves on the release frame (U5.3) |
 | =cast_standard(spell_id[, animate])= | SPELLS.STD id | boolean | the same with a standard spell |

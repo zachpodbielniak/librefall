@@ -16,6 +16,13 @@
  *   spell_count() -> int            spells in the spellbook
  *   spell_name(index) -> string     the name of spell index (0 based),
  *                                   nil past the end
+ *   spell_effect(spell, index) -> string | nil
+ *                                   effect index (0 based) of a spellbook
+ *                                   spell (name or index) as "key,target,
+ *                                   duration base,plus,per level,chance
+ *                                   base,plus,per level,magnitude base
+ *                                   min,max,plus min,max,per level"; nil
+ *                                   past the last effect
  *   learn(spell_id) -> int          adds a SPELLS.STD spell to the
  *                                   spellbook; its index
  *   cast(spell[, animate]) -> bool  readies a spellbook spell (name, or
@@ -326,6 +333,42 @@ animate_argument(
 	return n_args > 1 && lf_script_value_is_truthy(&args[1]);
 }
 
+/*
+ * The spellbook spell a script names: a name (case-insensitive) or a
+ * zero-based index.  Raises LF_ERROR_INVALID_DATA for another argument
+ * and LF_ERROR_NOT_FOUND for a spell the book lacks; the spell is owned
+ * by the book.
+ */
+static LfEffectBundleSettings *
+require_book_spell(
+	LfSpellbook   *book,
+	const GValue  *arg,
+	const gchar   *name,
+	GError       **error
+){
+	LfEffectBundleSettings *spell;
+	const gchar *spell_name;
+	gint64 index;
+
+	spell_name = lf_script_value_get_string(arg);
+	if (spell_name != NULL) {
+		gint found;
+
+		found = lf_spellbook_find(book, spell_name);
+		spell = found >= 0 ? lf_spellbook_get_spell(book, (guint)found) : NULL;
+	} else if (lf_script_value_get_int64(arg, &index) && index >= 0) {
+		spell = lf_spellbook_get_spell(book, (guint)index);
+	} else {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "%s: expected a spell name or index", name);
+		return NULL;
+	}
+	if (spell == NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "%s: the spellbook has no such spell", name);
+	return spell;
+}
+
 /* lf.magic.cast(spell) -> bool */
 static gboolean
 host_magic_cast(
@@ -337,11 +380,8 @@ host_magic_cast(
 	GError       **error
 ){
 	LfEffectBundleSettings *spell;
-	LfSpellbook *book;
 	LfSession *session;
 	LfPlayer *player;
-	const gchar *name;
-	gint64 index;
 
 	(void)scripting;
 	if (!lf_script_check_arity("lf.magic.cast", n_args, 1, 2, error))
@@ -350,27 +390,71 @@ host_magic_cast(
 	player = require_player(user_data, "lf.magic.cast", &session, error);
 	if (player == NULL)
 		return FALSE;
-	book = lf_entity_get_spellbook(LF_ENTITY(player));
-	name = lf_script_value_get_string(&args[0]);
-	if (name != NULL) {
-		gint found;
-
-		found = lf_spellbook_find(book, name);
-		spell = found >= 0 ? lf_spellbook_get_spell(book, (guint)found) : NULL;
-	} else if (lf_script_value_get_int64(&args[0], &index) && index >= 0) {
-		spell = lf_spellbook_get_spell(book, (guint)index);
-	} else {
-		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
-		            "lf.magic.cast: expected a spell name or index");
+	spell = require_book_spell(lf_entity_get_spellbook(LF_ENTITY(player)), &args[0],
+	                           "lf.magic.cast", error);
+	if (spell == NULL)
 		return FALSE;
-	}
-	if (spell == NULL) {
-		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
-		            "lf.magic.cast: the spellbook has no such spell");
-		return FALSE;
-	}
 	lf_script_return_boolean(return_value,
 	                         cast_settings(session, player, spell, animate_argument(n_args, args)));
+	return TRUE;
+}
+
+/*
+ * lf.magic.spell_effect(spell, i) -> string | nil
+ *
+ * Effect i (zero based) of a spellbook spell as
+ * "key,target,duration base,duration plus,duration per level,chance base,
+ * chance plus,chance per level,magnitude base min,magnitude base max,
+ * magnitude plus min,magnitude plus max,magnitude per level" with the
+ * bundle's target nick; nil past the last effect.  Lets a script check
+ * the spell point cost against DFU's formula without the engine's own
+ * cost code.
+ */
+static gboolean
+host_magic_spell_effect(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autofree gchar *text = NULL;
+	LfEffectBundleSettings *spell;
+	const LfEffectEntry *entry;
+	const LfEffectSettings *s;
+	const gchar *target;
+	LfPlayer *player;
+	gdouble index;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.magic.spell_effect", n_args, 2, 2, error) ||
+	    !lf_script_require_number("lf.magic.spell_effect", args, 1, &index, error))
+		return FALSE;
+	player = require_player(user_data, "lf.magic.spell_effect", NULL, error);
+	if (player == NULL)
+		return FALSE;
+	spell = require_book_spell(lf_entity_get_spellbook(LF_ENTITY(player)), &args[0],
+	                           "lf.magic.spell_effect", error);
+	if (spell == NULL)
+		return FALSE;
+	if (index < 0.0 || index >= (gdouble)spell->effects->len) {
+		lf_script_return_string(return_value, NULL);
+		return TRUE;
+	}
+
+	entry = (const LfEffectEntry *)g_ptr_array_index(spell->effects, (guint)index);
+	s = &entry->settings;
+	target = lf_enum_to_nick(LF_TYPE_EFFECT_TARGET, (gint)spell->target);
+	text = g_strdup_printf("%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+	                       entry->key != NULL ? entry->key : "",
+	                       target != NULL ? target : "",
+	                       s->duration_base, s->duration_plus, s->duration_per_level,
+	                       s->chance_base, s->chance_plus, s->chance_per_level,
+	                       s->magnitude_base_min, s->magnitude_base_max,
+	                       s->magnitude_plus_min, s->magnitude_plus_max,
+	                       s->magnitude_per_level);
+	lf_script_return_string(return_value, text);
 	return TRUE;
 }
 
@@ -1159,6 +1243,7 @@ const LfHostFunction lf_script_api_magic_functions[] = {
 	{ "lf_magic_has_effect", host_magic_has_effect },
 	{ "lf_magic_spell_count", host_magic_spell_count },
 	{ "lf_magic_spell_name", host_magic_spell_name },
+	{ "lf_magic_spell_effect", host_magic_spell_effect },
 	{ "lf_magic_learn", host_magic_learn },
 	{ "lf_magic_cast", host_magic_cast },
 	{ "lf_magic_cast_standard", host_magic_cast_standard },

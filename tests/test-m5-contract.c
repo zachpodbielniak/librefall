@@ -353,6 +353,12 @@ static const gchar magic_script[] =
 	"  check(lf.magic.spell_count() == 1, 'starting spell')\n"
 	"  check(lf.magic.spell_name(0) == 'Invented Spark', 'spell name')\n"
 	"  check(lf.magic.learn(97) == 1, 'learn')\n"
+	/* the fixture Balm: Heal-Health 3-3 + 2-2 per 1 on the caster */
+	"  check(string.match(lf.magic.spell_effect('Invented Balm', 0), '^Heal%-Health,caster,') ~= nil,\n"
+	"        'spell effect key and target')\n"
+	"  check(string.match(lf.magic.spell_effect(1, 0), ',3,3,2,2,1$') ~= nil, 'spell effect magnitude')\n"
+	"  check(lf.magic.spell_effect(1, 1) == nil, 'one effect')\n"
+	"  check(not pcall(lf.magic.spell_effect, 'No Such Spell', 0), 'unknown spell raises')\n"
 	"  check(lf.magic.cast('Invented Balm'), 'cast')\n"
 	"  check(lf.magic.has_effect('Heal-Health'), 'effect')\n"
 	"  check(string.find(lf.magic.active_effects(), 'Heal-Health', 1, true) ~= nil, 'list')\n"
