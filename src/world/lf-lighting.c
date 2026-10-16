@@ -928,7 +928,18 @@ lf_lighting_update(
 		self->window[k] = space != LF_SPACE_EXTERIOR ? 0.0f :
 		                  city_lights ? p->window_night[k] : p->window_day[k];
 
-	/* --- 7. distance fog (WeatherManager.SetFog, SetSkyFogColor) --- */
+	/* --- 7. distance fog (WeatherManager.SetFog, SetSkyFogColor) and
+	 * the sky set of the weather (DaggerfallSky.WeatherStyle), from the
+	 * session's weather when it has one --- */
+	if (lf_session_get_weather(session) != NULL) {
+		LfWeather *weather;
+
+		weather = lf_session_get_weather(session);
+		self->fog_weather = lf_lighting_fog_weather_for(lf_weather_get_weather(weather));
+		if (world != NULL && lf_world_get_overworld(world) != NULL)
+			lf_overworld_set_sky_weather(lf_world_get_overworld(world),
+			                             (gint)lf_weather_get_sky_style(weather));
+	}
 	lf_lighting_get_fog_settings(space, self->fog_weather, &self->fog);
 	if (self->fog.enabled && space == LF_SPACE_EXTERIOR && world != NULL &&
 	    lf_world_get_overworld(world) != NULL) {
@@ -1030,6 +1041,26 @@ lf_lighting_get_window_emission(
 	g_return_if_fail(rgb != NULL);
 
 	memcpy(rgb, self->window, sizeof(self->window));
+}
+
+LfFogWeather
+lf_lighting_fog_weather_for(LfWeatherType weather)
+{
+	switch (weather) {
+	case LF_WEATHER_TYPE_CLOUDY:
+	case LF_WEATHER_TYPE_OVERCAST:
+		return LF_FOG_WEATHER_OVERCAST;
+	case LF_WEATHER_TYPE_FOG:
+		return LF_FOG_WEATHER_HEAVY_FOG;
+	case LF_WEATHER_TYPE_RAIN:
+	case LF_WEATHER_TYPE_THUNDER:
+		return LF_FOG_WEATHER_RAIN;
+	case LF_WEATHER_TYPE_SNOW:
+		return LF_FOG_WEATHER_SNOW;
+	case LF_WEATHER_TYPE_SUNNY:
+	default:
+		return LF_FOG_WEATHER_SUNNY;
+	}
 }
 
 void

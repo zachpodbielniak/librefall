@@ -197,8 +197,17 @@ lf_lighting_get_fog_settings(
 );
 
 /*
+ * lf_lighting_fog_weather_for:
+ * The fog of a #LfWeatherType (WeatherManager: sunny and cloudy share
+ * the sunny fog, overcast its own linear one, thunder rains).
+ */
+LfFogWeather
+lf_lighting_fog_weather_for(LfWeatherType weather);
+
+/*
  * lf_lighting_set_fog_weather / lf_lighting_get_fog_weather:
- * The outdoor weather of the fog (and nothing else).
+ * The outdoor weather of the fog (and nothing else).  A session with an
+ * #LfWeather overrides it on every lf_lighting_update().
  */
 void
 lf_lighting_set_fog_weather(

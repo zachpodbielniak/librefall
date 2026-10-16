@@ -162,5 +162,5 @@ Sentinel Docks, Alik'r Desert (overworld)
 - Locations and nature are synchronous on the main thread (Daggerfall Unity uses jobs).
 - Location areas are whole map pixels for the enter/exit hooks.
 - No collision with buildings yet; the body follows the terrain only (locations sit on their flattened ground, so streets are walkable).
-- No weather yet: the sky's weather style stays normal until the weather system calls =lf_overworld_set_sky_weather()=.
+- The sky's weather style comes from the session's weather each frame (=LfLighting= calls =lf_overworld_set_sky_weather()=); an overworld outside a session keeps the normal sky.
 - Dungeon and building entry from the overworld is not wired yet (the =--dungeon= / =--building= viewers stay separate).

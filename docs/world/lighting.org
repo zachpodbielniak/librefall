@@ -114,7 +114,7 @@ Every lit surface (models, terrain, lit billboards) fades towards a fog colour w
 | interior                 | exponential | density 0.001            | black                          |
 | dungeon                  | exponential | density 0.005            | black                          |
 
-=lf_lighting_update()= resolves the settings into =lf_lighting_get_fog()=: outdoors the colour is =lf_overworld_get_sky_horizon_color()= (the painted sky's clear colour, [[file:sky.org][sky.org]]) and the linear end is capped at the overworld's draw distance, so the streamed terrain fades out instead of ending in a hard edge.  The weather is =LF_FOG_WEATHER_SUNNY= until the weather system calls =lf_lighting_set_fog_weather()=.  The sky itself is never fogged (DFU's =excludeSkybox=).
+=lf_lighting_update()= resolves the settings into =lf_lighting_get_fog()=: outdoors the colour is =lf_overworld_get_sky_horizon_color()= (the painted sky's clear colour, [[file:sky.org][sky.org]]) and the linear end is capped at the overworld's draw distance, so the streamed terrain fades out instead of ending in a hard edge.  With a session weather (=lf_session_get_weather()=, docs/world/weather.org) every update takes the fog from its =LfWeatherType= (=lf_lighting_fog_weather_for()=: sunny, cloudy and overcast linear; rain and thunder 0.003; snow 0.005 grey; fog 0.05 grey) and hands its sky style to the overworld (=lf_overworld_set_sky_weather()=, the rain and snow SKY sets); without one it stays =LF_FOG_WEATHER_SUNNY= (or what =lf_lighting_set_fog_weather()= set).  The sky itself is never fogged (DFU's =excludeSkybox=).
 
 * Drawing
 

@@ -18,7 +18,7 @@ libregnum's =LrgSkyDome= draws it: the two halves become the dome's horizon band
 |----------------+-----------------------------------------------------------+-----------------------------------------------------------------------------------|
 | sky base       | climate of the player's map pixel (=LfClimateSettings=)   | 0, 8, 16 or 24                                                                    |
 | season         | =lf_world_time_get_season()= (fall, spring, summer, winter) | clear weather: file = base + season                                             |
-| weather style  | =lf_overworld_set_sky_weather()= (=LF_SKY_WEATHER_*=)     | rain 4/5, snow 6/7: file = base + style; no starry night in bad weather           |
+| weather style  | =lf_overworld_set_sky_weather()= (=LF_SKY_WEATHER_*=, the session weather's =LfWeatherSkyStyle= through =LfLighting=) | rain 4/5, snow 6/7: file = base + style; no starry night in bad weather           |
 | night          | =lf_world_time_is_night()=                                | clear nights show =NITE??I0.IMG=; bad-weather nights show day frame 0             |
 | frame          | =lf_world_time_get_sky_frame()= (sky curve x 64)          | frames 0-31 as is; 32 and up replay as =63 - frame= with the halves swapped; 64 clamps to 0 |
 

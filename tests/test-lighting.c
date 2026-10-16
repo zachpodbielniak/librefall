@@ -712,15 +712,17 @@ test_exterior(
 		g_assert_cmpfloat_with_epsilon(fog.rgb[0], sky[0], EPS);
 		g_assert_cmpfloat_with_epsilon(fog.rgb[2], sky[2], EPS);
 
-		/* snow: exponential 0.005, grey */
-		lf_lighting_set_fog_weather(lighting, LF_FOG_WEATHER_SNOW);
+		/* snow (the session's weather): exponential 0.005, grey */
+		g_assert_nonnull(lf_session_get_weather(f->session));
+		lf_weather_set_weather(lf_session_get_weather(f->session), LF_WEATHER_TYPE_SNOW, NULL);
 		settle(f->session);
+		g_assert_cmpint(lf_lighting_get_fog_weather(lighting), ==, LF_FOG_WEATHER_SNOW);
 		g_assert_true(lf_lighting_get_fog(lighting, &fog));
 		g_assert_cmpint(fog.type, ==, LRG_FOG_TYPE_EXPONENTIAL);
 		assert_gray(fog.rgb, 0.5f);
-		lf_lighting_set_fog_weather(lighting, LF_FOG_WEATHER_SUNNY);
-		g_assert_cmpint(lf_lighting_get_fog_weather(lighting), ==, LF_FOG_WEATHER_SUNNY);
+		lf_weather_set_weather(lf_session_get_weather(f->session), LF_WEATHER_TYPE_SUNNY, NULL);
 		settle(f->session);
+		g_assert_cmpint(lf_lighting_get_fog_weather(lighting), ==, LF_FOG_WEATHER_SUNNY);
 	}
 
 	/* by day the glass shows DFU's day window colour x 0.5 */
@@ -1176,6 +1178,13 @@ test_fog_settings(void)
 	g_assert_false(fog.sky_color);
 	lf_lighting_get_fog_settings(LF_SPACE_DUNGEON, LF_FOG_WEATHER_RAIN, &fog);
 	g_assert_cmpfloat_with_epsilon(fog.density, 0.005f, 1e-6f);
+
+	/* the session weather's fog */
+	g_assert_cmpint(lf_lighting_fog_weather_for(LF_WEATHER_TYPE_SUNNY), ==, LF_FOG_WEATHER_SUNNY);
+	g_assert_cmpint(lf_lighting_fog_weather_for(LF_WEATHER_TYPE_CLOUDY), ==, LF_FOG_WEATHER_OVERCAST);
+	g_assert_cmpint(lf_lighting_fog_weather_for(LF_WEATHER_TYPE_FOG), ==, LF_FOG_WEATHER_HEAVY_FOG);
+	g_assert_cmpint(lf_lighting_fog_weather_for(LF_WEATHER_TYPE_THUNDER), ==, LF_FOG_WEATHER_RAIN);
+	g_assert_cmpint(lf_lighting_fog_weather_for(LF_WEATHER_TYPE_SNOW), ==, LF_FOG_WEATHER_SNOW);
 }
 
 int
