@@ -44,6 +44,8 @@ A run is one started quest, identified by a 64-bit =uid= (never 0).  =lf_quest_m
 
 A run's update (=Quest.Update=): count down =ticks-to-end= (=end quest= completes the run two ticks later so actions started just before it still run); tick the clocks; update the tasks in order, stopping when an action broke the quest (=end quest=) or it completed; release clicks a task consumed before the next task sees them; finally clear every click (clicks last one tick).
 
+M7 integration: in quests of the classic front end (=LF_QUEST_SOURCE_QBN=) a task does not consume a click: every task of the tick sees it, as classic's record-ordered pass does (Queen Barenziah's "clicked" in S0000011 comes before the "toting the book and clicked" that ends the quest, and took every click first).  Daggerfall Unity's first-come clicks (=Quest.ScheduleClickRearm=, its fix for N0B00Y16) stay for quests of its own scripts.  And the first =end quest= of a run decides its reputation: Daggerfall Unity runs =Quest.EndQuest= again for a second ending task in the two ticks before the run completes (a deadline's failure and the reward's success in consecutive ticks), applying both reputations; here the second one changes nothing.
+
 * Tasks and actions
 
 =Task.Update= exactly:
@@ -57,7 +59,7 @@ A run's update (=Quest.Update=): count down =ticks-to-end= (=end quest= complete
 
 * Clocks
 
-Durations follow =Clock.SetResource=: no time given, a random minute to a week; one time, that time; two times, random between them when ordered, else the first; flag 16 (or flag 1 on a targeted clock of length 0), the cautious round trip to every place (each at least a day, times 2.5).  A clock named =_2place_= with no length measures the one-way trip to =place= when started.  A running clock counts down game time (=lf_quest_world_get_time()=); at zero it sets the task of the same name and finishes.  =lf_quest_machine_get_clock()= reports running and remaining seconds.
+Durations follow =Clock.SetResource=: no time given, a random minute to a week; one time, that time; two times, random between them when ordered, else the first; flag 16 (or flag 1 on a targeted clock of length 0), the cautious round trip to every place (each at least a day, times 2.5); a quest without places measures its persons' homes instead (M7 integration: Daggerfall Unity gives 0, and C0C00Y10's deadline expired the tick it started; classic measures such a timer between its linked NPCs, whose links are not kept).  A clock named =_2place_= with no length measures the one-way trip to =place= when started.  A running clock counts down game time (=lf_quest_world_get_time()=); at zero it sets the task of the same name and finishes.  =lf_quest_machine_get_clock()= reports running and remaining seconds.
 
 * Text
 

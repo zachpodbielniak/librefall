@@ -3,14 +3,14 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing m7
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T16:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-16T22:00:00-04:00
+#+version: 0.3.0
 
 * Goal
 
 M7 is certified when scripts play, headless on the user's own data, the opening (character creation, Privateer's Hold to the exterior, the trip to Daggerfall, Lady Brisienna's letter), the first quest of each guild (the Fighters Guild, the Mages Guild, the Thieves Guild, the Dark Brotherhood, a temple, a knightly order), the whole main quest (=S0000001= .. =S0000022=, in story order), every one of the seven endings, and save and load at every stage boundary.  The scripts live in =tests/certify/= and run with =make test-certify= ([[file:../../tests/certify/README.org][tests/certify/README.org]]).  The M7 contract added the target, the harness API and its recorder; U7.2 (=m7-certify=) implemented the actions and wrote the scripts.
 
-A certification never sets a quest task by hand to pass: every task is satisfied by what the player does (travel, doors, talking, fighting, taking).  Travel may be teleport-assisted and time may be skipped.  What the engine cannot do yet is reported as a *blocker*: the script logs it, steps around it with an explicit shortcut (a task or global set by hand, a quest started by name, each commented in the script) so that the rest is still exercised, and fails at the end with status 2.
+A certification never sets a quest task by hand to pass: every task is satisfied by what the player does (travel, doors, talking, fighting, taking).  Travel may be teleport-assisted and time may be skipped.  What the engine cannot do yet is reported as a *blocker*: the script logs it, steps around it with an explicit shortcut (a task or global set by hand, a quest started by name, each commented in the script) so that the rest is still exercised, and fails at the end with status 2.  Since the M7 integration no script needs a shortcut: all ten pass on the user's data.
 
 * Running
 
@@ -115,14 +115,46 @@ Persons are "placed at" (the quest put them there), "questor at" (an NPC of the 
 | =cert.skip_hours(h)= | a step function passing h game hours, twelve per tick |
 | =cert.find_building(pattern)=, =cert.enter_building(pattern)= | the nearest door of a building by name, opened with the real ray cast |
 | =cert.act(action, uid, symbol)= | one harness action; a person who does not stand where they live is met again at noon |
-| =cert.resources(uid)= | the run's resources from its description |
-| =cert.solve(uid)= | plays a run to its end: foes placed somewhere, items lying somewhere, persons placed somewhere, the questor, last the people at home; each tried a few times while the run stays as it is (any change of the run lets everything be tried again); with nothing to try the player waits six hours (timers place people and items later), at most forty times; a stall fails the run, reporting the people the quest world never placed as blockers |
-| =cert.playbook(uid, book)= | a list of actions written for one quest from its QBN logic (meet, take, defeat, goto, wait for a task, wait for the end), for quests the generic solver cannot play |
-| =cert.guild_steps(g)= | a guild joined through its service: the trip, the hall's door at noon, join (=lf.society.can_join=, =join=), a member's offer asked once (=lf.quest.offer=) and accepted (=lf.quest.accept=), played (playbook or solver), then the pay: success, =quest-ended=, the guild's reputation risen, still a member |
-| =cert.initiation_steps(g)= | a guild joined by its initiation quest: the crimes, four days outside for the letter, the letter read, the initiation played, membership |
+| =cert.resources(uid)= | the run's resources from its description (kind, symbol, display name, state) |
+| =cert.solve(uid)= | plays a run to its end: foes placed somewhere, items lying somewhere, persons placed somewhere, the questor, last the people at home; each tried a few times while the run stays as it is; with nothing to try the player waits six hours, at most forty times |
+| =cert.playbook(uid, book)= | a list of actions written for one quest from its QBN logic (meet, take, defeat, goto, drop, wait for a task, wait for the end) |
+| =cert.guild_steps(g)= | a guild joined through its service: the trip, the hall's door at noon, join, a member's offer asked once and accepted, played (playbook or solver), then the pay |
+| =cert.initiation_steps(g)= | a guild joined by its initiation quest: the crimes committed the player's way (=cert.crime_step()=), the letter three days later, the initiation played, membership |
+| =cert.crime_step(g)= | (M7 integration) picks the pockets of passers-by (a steal-mode =lf.npc.click()= next to each, one try per person) or kills them with a weapon swing until the guild's tally (=lf.society.crime_tally()=) asks for the letter; the town's courts are cleared after each crime |
 | =cert.blocker(text)= | records a blocker |
 
-=lib/mainquest.lua= (=require("lib.mainquest")=): =mq.steps(opts)= is the main quest walk (below), =mq.visit(faction)= goes to a ruler's court (the dungeon of their capital) and speaks to them, =mq.travel_to(name, region)= travels by the travel map or, when it refuses, is carried there, =mq.save_and_load(slot)= saves, loads and compares the quests, the 64 globals, the journal, the gold, the inventory size and the place.
+=lib/mainquest.lua= (=require("lib.mainquest")=): =mq.steps(opts)= is the main quest walk below; =mq.visit(faction)= goes to where an individual lives (=mq.COURTS=: the palaces of Sentinel, Wayrest, Daggerfall and Orsinium, Shedungent for Nulfaga, the Direnni Tower for Medora, Scourg Barrow for the King of Worms) and speaks to them; =mq.travel_to(pixel)= travels by the travel map or, when it refuses or an ambush cuts the trip short, is carried there; =mq.practice(level)= raises the player's level by practice (every skill tallied, the skill check of a rest); =mq.book(quest, book)= plays one chapter's playbook; =mq.save_and_load(slot)= saves, loads and compares the quests, the 64 globals, the journal, the gold, the inventory size and the place.
+
+** The main quest walk (=mq.WALK=)
+
+Each chapter is a playbook written from the quest's classic QBN logic (=lf-dump quest ARENA2/S00000nn.QBN=).  The order is one the quests' own rules allow:
+
+| Chapter | Starts by | Played |
+|---------+-----------+--------|
+| =S0000005= Concern for Nulfaga | level 3; Queen Aubk-i (S0000999) | Shedungent, Nulfaga, back to the queen; starts S0000013 and S0000107 |
+| =S0000013= Mynisera's letters | S0000005 | the queen's letter (10 .. 20 days), the queen, the letters taken from the dungeon, back; gold |
+| =S0000004= Morgiah's wedding | level 3; Princess Morgiah | the letter to the King of Worms in Scourg Barrow, his answer back to her (global 23); starts S0000021 after 7 .. 14 days |
+| =S0000002= Helseth's blackmail | level 4; Prince Helseth | Lord Castellian placed, the letter, his answer to Helseth; waits for level 9 |
+| =S0000001= The missing prince | level 5; Prince Lhotun | the death certificate from its crypt to the prince; waits for level 7 and Queen Akorithi's regard |
+| =S0000007= The werebeast | level 5; Cyndassa | the werebeast slain, Cyndassa; starts S0000012 |
+| =S0000012= The Emperor's courier | S0000007 | Mynisera, the dispatcher at his home, the palace (the messenger arrives after the trip's time), the ring for the jewel, Mynisera; starts S0000020 |
+| =S0000021= The lich's soul | level 7 | the zombies sent into town, the King of Worms, the lich in Sentinel's castle, the scarab back (global 33) |
+| =S0000001=, =S0000017= | S0000001 at level 7 | Akorithi's painting from Wayrest castle; starts S0000010 |
+| =S0000010= The Blades' stronghold | S0000017; level 8 | the agent, Castle Llugwych's reward, the agent |
+| =S0000003= Freeing Medora | level 8; Medora (the Direnni Tower) | the horn from Shedungent back to her (global 9); starts S0000018 |
+| =S0000006= Elysana's robe | level 9; Princess Elysana | Lord Castellian with the robe, Elysana (global 25): her +10 reaches Queen Barenziah (+5) |
+| =S0000002= | Barenziah's regard 15, level 9 | starts S0000011 (before the robe's news ends it, S.15) |
+| =S0000011= Barenziah's book | S0000002 | her letter, the queen, the book from Orsinium's castle back (global 28) |
+| =S0000020= The Orcish treaty | S0000012 | Mynisera, Gortwog in Orsinium, the treaty back (global 29); starts S0000988 |
+| =S0000988= | S0000020 | the King of Worms' regard starts S0000009 |
+| =S0000009= Elysana's betrayal | S0000988 | her letter, Elysana, the barbarians and knights sent into town slain, the contact at his home |
+| =S0000018= Dust of restful death | S0000003; level 10 | 30 days, Gortwog, the crypt's guardian slain, the dust to Medora; starts S0000022 |
+| =S0000022= Lysandus' revelation | S0000018 | 20 days, Medora's lich dust, Lysandus' tomb (its dungeon's action sets global 43); starts S0000015 |
+| =S0000015= Lysandus' revenge | S0000022 | Woodborne Hall, Lord Woodborne slain (global 0); with globals 29 and 33 starts S0000008 |
+| =S0000008= Who gets the Totem | S0000015 | Brisienna's letter and offer, the Mantella from Castle Daggerfall, out of the castle, King Gothryd given it, Nulfaga; starts S0000016 |
+| =S0000016= Journey to Aetherius | S0000008 | the Mantellan Crux (the action of its last object sets global 36), back to Shedungent, ANIM0003.VID, then King Gothryd's ending (ANIM0014.VID); the game completes with the =daggerfall= ending |
+
+Entries: ={"level", n}=, ={"visit", faction}=, ={"click", faction}=, ={"started"}=, ={"task", T, days}= (waits six hours at a time), ={"slay", foe, task, days}= (kills the foe's enemies as a "send" brings them, out in the town's streets), the harness's ={"goto"|"meet"|"take"|"defeat", symbol}=, ={"drop", item}=, ={"leave"}=, ={"activate-global", n}= (the object of the space, or of the place's dungeon, whose RDB action sets global n, activated with =lf.world.activate()=, chain heads first), ={"ended", days [, rewarded]}=, ={"next", quest}=, ={"global", n}=, ={"running"}=.  A run "succeeds" only when it gives a reward (Daggerfall Unity's =QuestSuccess=); the chapters that do not reward are judged by what they start and set.
 
 * Scripts
 
@@ -131,29 +163,44 @@ Persons are "placed at" (the quest put them there), "questor at" (an NPC of the 
 | =cert-opening.lua= | creation (Breton, questionnaire class), the new game in Privateer's Hold, =_BRISIEN= seeing the Hold (S.05) and starting S0000977 and S0000999, the exit door, fast travel to Daggerfall, the letter's timer and courier, reading it, Brisienna met in her tavern (S.03, global 31, the journal) | passes |
 | =cert-guild-fighters.lua= | the Fighters Guild of Daggerfall: join, M0B00Y00 (a monster in a dungeon), 194 gold and +5 reputation | passes |
 | =cert-guild-mages.lua= | the Mages Guild of Daggerfall (a Mage from the class list): join, N0B00Y04 (an ingredient from a dungeon), 164 gold and +5 | passes |
-| =cert-guild-temple.lua= | the Temple of Kynareth (an Archer): join, C0B00Y04 (a foe in a dungeon), +5 | passes (C0C00Y10 passed over, see the known issues) |
+| =cert-guild-temple.lua= | the Temple of Kynareth (an Archer): join, C0B00Y04 (a foe in a dungeon), +5 | passes |
 | =cert-guild-order.lua= | the Knights of the Dragon: join, B0B00Y00 (a vampire, a lady), +5 | passes |
-| =cert-guild-thieves.lua= | the Thieves Guild: ten thefts, the letter, O0A0AL00, membership | blocked: no invitation; the guild member at home is never placed |
-| =cert-guild-brotherhood.lua= | the Dark Brotherhood: fifteen murders, the letter, L0A01L00, membership | blocked: no invitation; the apothecary and the member at home are never placed |
-| =cert-mainquest.lua= | the opening, level 3 by practice, then every story quest in story order (=mq.STAGES=): S0000001, 0017, 0010, 0002, 0011, 0003, 0018, 0004, 0021, 0005, 0013, 0006, 0007, 0012, 0020, 0009, 0022, 0015, 0008, 0016; root stages start by speaking to their royal at court, the others when an earlier stage starts them; each must succeed and start what follows | blocked at every stage (the rulers and the people at home, below); the walk runs to the end in about a minute |
-| =cert-save.lua= | the same walk with a save and a load at every boundary (after the opening and each stage, 21 slots): quests, globals, journal, gold, inventory, place must survive | passes |
-| =cert-endings.lua= | S0000008 played to the final choice (saved), then for each of the seven recipients: the save loaded, the Mantella given, the recipient's global, S0000016, the cinematics (video 3 and the ending's), the ending's global, =lf.mainquest.ending()=, =completed()=, =completed:= in the recorder | blocked: Blades and Underking choices work; the rulers cannot be given the Mantella; S0000016 needs global 36 and Nulfaga; the ending detection is U7.1's |
+| =cert-guild-thieves.lua= | the Thieves Guild: ten pockets picked in Daggerfall's streets, the letter three days later starts O0A0AL00, the thief member at his home, the clothing, membership | passes |
+| =cert-guild-brotherhood.lua= | the Dark Brotherhood: three townspeople killed, the letter starts L0A01L00 (its playbook: the apothecary, the decanter taken and dropped in the mansion, the member), membership | passes |
+| =cert-mainquest.lua= | the opening, then every chapter of =mq.WALK= to King Gothryd's ending | passes |
+| =cert-save.lua= | the same walk with a save and a load after the opening and after every chapter: quests, globals, journal, gold, inventory, place must survive | passes |
+| =cert-endings.lua= | the walk to S0000015, S0000008 played to the final choice (saved), then for each of the seven recipients: the save loaded, the Mantella given, the recipient's global, Nulfaga, S0000016, the Crux finished, ANIM0003.VID then the ending's video, the ending's global, =lf.mainquest.ending()=, =completed()=, =completed:= in the recorder | passes: blades, underking, daggerfall, sentinel, wayrest, orsinium, king-of-worms |
 
-* Known issues (the blockers, with where they are)
+* What the certification found (fixed at the M7 integration)
 
-1. *Classic Person records with group -8 are decoded as a social group* (=src/quest/lf-quest-qbn.c=, the person loop: =r.person_group = person->group= only).  In classic QBN, group -8 with a faction id is an individual at home (Daggerfall Unity's decompiled =Person _lhotun_ named Prince_Lhotun atHome=): the rulers of every story quest.  =bind_person()= then treats the faction id as a career and binds a random person of another faction (S0000001's P.00, Prince Lhotun, becomes a stranger of faction 524 with a home building).  Fix: map group -8 to =LF_QUEST_PERSON_GROUP_FACTION= with =person_at_home= set (and the individual's name).
-2. *Individuals at court are not the quest's person* (Daggerfall Unity =QuestMachine.SetupIndividualStaticNPC=): a ruler standing at court (a static NPC of the individual's faction) is never linked to the running quests' Person of that faction, so clicking them feeds "when NPC is available" (the story's root stages do start that way) but never the quest's "clicked" or "toting ... clicked" conditions.  Owner: the quest world / NPC manager.
-3. *People the quest never placed are never at home* (Daggerfall Unity =Person.Tick= and =PlaceAtHome=, "hot placement" when the player enters the person's home, and =create npc=): =update_person()= of =lf-quest-session-world.c= shows a non-questor person only at the site of a =place npc=.  Every guild initiation and most story quests ask the player to find such people.
-4. *The Thieves Guild and Dark Brotherhood invitations are missing* (Daggerfall Unity =PlayerEntity.TallyCrimeGuildRequirements= and =HandleStartingCrimeGuildQuests=: ten thefts or fifteen murders, then three days outside, start O0A0AL00 / L0A01L00).  The guild manager joins on winning those quests, but nothing starts them.
-5. *Taking a quest item from its container is not a click on it*: S0000008's S.04 ("clicked item I.01", the Mantella) is never set by taking it (Daggerfall Unity counts picking a quest item up as clicking it).
-6. *A run can end twice* (=lf_quest_machine_end_run()= in =lf-quest-machine.c=): =end quest= marks the run to end two ticks later and applies the reputation (+5 / -2) at once; a later task of the same run that also ends it (a deadline's task and the reward's in consecutive ticks) applies it again, so a guild quest won on its last day gives -2 then +5, and the guild's 28-day rank check between them can expel the player.
-7. *C0C00Y10's deadline is zero*: its =questtime= clock (type 5, flags 0x301, no durations, no Place resource for the travel time) is 0 seconds, so the run ends the moment it starts; =cert-guild-temple.lua= passes it over.
-8. *The ending detection is a stub* (U7.1): S0000016 sets the ending's global and plays its cinematics (=ANIM0003.VID= and the ending's video are both played, the ending's queued first because its task comes earlier in S0000016's list), but =game-completed= never fires and =lf.mainquest.ending()= stays =none=.
-9. *The courts of Nulfaga (303) and the King of Worms (305) are not in =mq.COURTS=*: no MAPS.BSA location by the names the script tried; S0000008's S.40 (Nulfaga available) and the King of Worms' ending are shortcuts until their homes are known.
-10. *Medora (363)*: S0000003's royal is not at a court the walk knows; the stage is started by name.
+The first runs failed in four scripts on these engine gaps; each is fixed in the engine, not stepped around:
+
+1. *Classic Person records with group -8* are individuals at home (Daggerfall Unity decompiles them as =named Prince_Lhotun atHome=), read as a social group before: every ruler bound a random stranger (=lf-quest-qbn.c=).
+2. *Individuals at court were not the quests' persons*: a click on an individual of the world now clicks every running quest's Person of that individual (=QuestResourceBehaviour.ClickAllIndividualNPCs=); an individual a quest put elsewhere leaves its home (=SetupIndividualStaticNPC=) (=lf-quest-session-world-town.c=, =lf_npc_manager_hide()=).
+3. *People the quest never placed were never at home*: a person no =place npc= put anywhere is placed at home when the player is there (=Person.Tick= / =PlaceAtHome=).
+4. *The crime guilds' invitations*: thefts and murders are tallied (=TallyCrimeGuildRequirements=: a picked lock or pocket 1, a killed townsperson 5) and the letter starts O0A0AL00 / L0A01L00 three days later (=HandleStartingCrimeGuildQuests=) (=LfGuildManager=, =lf.society.crime_tally=, =lf.npc.click(id, "steal")=).
+5. *Taking a quest item clicks it* (=QuestResourceBehaviour.DoClick=), so S0000008's "clicked item" sees the Mantella taken.
+6. *A run ended twice*: the first =end quest= of a run now decides its reputation.
+7. *C0C00Y10's zero deadline*: a targeted clock in a quest without places measures the persons' homes.
+8. *The ending detection* (U7.1) plays the ending after the Crux's video (=LfCinematics= orders an ending's request after its round's quest videos).
+9. *S0000999 opened every chapter at level 3*: classic reuses a state as a scratch value (state 16 holds "level N completed" for each royal family in turn); a condition redefining a state another record read since is a task of its own, as Template decompiles it.
+10. *Records owned by "not state"* are persist-until tasks (actions: the King of Worms muted until the zombies come) or clearing tasks (conditions), as Template decompiles them.
+11. *Clicks were taken by the first task*: classic quests let every task of the tick see a click (Barenziah's book could never be handed over); Daggerfall Unity's first-come rule stays for its own scripts.
+12. *Errata*: S0000015's start of S0000008 no longer sets global 1 ("Gothryd got the Totem", which played Gothryd's ending with every other); S0000008's Nulfaga click is no longer cleared before S0000016 can start (Daggerfall Unity's hand-checked scripts make the same two changes).
+13. *RDB "set global variable" actions* set quest globals (Lysandus' tomb: 43; the Mantellan Crux: 36).
+14. *Quest items stacked* with ordinary ones (S0000022's lich dust merged into S0000018's): quest items never stack (=lf_item_get_quest_uid()=).
+15. *Classic item subgroups past a group's templates* (S0000017's painting, 13/3) take the group's first template.
+
+* Known limits
+
+- The Mantellan Crux is finished by activating the object whose action sets global 36 (and the heads of chains leading to it), not by walking its puzzles; its riddles are certified by =tests/arena2/test-arena2-main-quest.c= (U7.1) and answered through the input box in the game.
+- S0000013, S0000021, S0000009 send foes into town with "send": the walk waits in the streets.
+- The walk raises levels by practice, not by fighting; the story only asks for the level.
+- The 2palace clock of S0000012 is the trip's time to the palace; the walk goes to the palace first, as a player would, and waits there.
 
 * Tests
 
 - =tests/test-certify.c= (=make tests=): the actions on the synthetic town and dungeon (=TQCERT= of =tests/fixtures/lf-test-m7.c=): meeting a person in the town's tavern (no travel, no time), going to the remote dungeon (fast travel, the door, time passed, standing at the item's container), killing the foe through the damage path, taking the item, meeting the person again with it (travel back, the quest ends with its message); the recorder's log in order; every error; a foe and an item placed nowhere; a dead player; the description; the lf.test helpers from a Lua script.
 - =tests/arena2/test-arena2-data.c= (=make test-arena2=, =/arena2/m7/certify/harness=): on the user's data, _BRISIEN described, its tavern reached from inside Privateer's Hold (door, fast travel, door), Brisienna not met before her letter's timer, then met and her "clicked" task set by its own condition.
 - =tests/certify/*.lua= (=make test-certify=): the scripts above.
+- =tests/test-m7-integration.c= (=make tests=): the QBN front end's classic encodings on an invented quest (scratch states, "not state" owners, Person group -8, the S0000015 erratum), quest items and names in stacks, the crime guilds' tally, letter, invitation and save, the cinematics' order of an ending.

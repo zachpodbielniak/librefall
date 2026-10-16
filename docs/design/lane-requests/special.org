@@ -3,12 +3,12 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design m9 m11 special
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 0.2.0
 
 * Status: applied
 
-Applied by the M7 contract (=feat/m7-contract=, [[file:../m7-contract.org][design/m7-contract.org]], section "Lanes applied"): requests 1, 2 (the window kind), 3, 4 (the session owns =LfCurses= and =LfDaedraSummoning=, ticks them, saves ="curses"= and ="daedra"=; =lf_session_suppress_enemy_spawns()= added), 5 (curse videos through =LfCinematics=, unskippable; TEXT.RSC records as message boxes; the Daedra summoned window opened on =LfDaedraSummoning::summoned= with the quest's offer, accept and refuse messages from a held run), 8 (=lf_progression_add_bonus_points()=; the Oghma Infinium uses it), 9 (the quest function, the quests ended on a cure, the cure effects, the accepted Daedra quest, quest videos), 11, 13, 14.  The interim =lf-special.{h,c}= and =lf-special-private.h= are gone; =lf_curses_get_for_session()= and =lf_daedra_summoning_get_for_session()= are the session's getters.  Left open, owned by U7.4 (=m7-polish=): 4 (=LfCurses= calling =lf_session_suppress_enemy_spawns()= before the cemetery wake), 6 (combat), 7 (rest, travel, inventory, talk, crime, population), 8 (character sheet and HUD heads), 10 (the guilds' Daedra summoning service), 12 (classic import); owned by U7.1 (=m7-mainquest=): 9 (artifact item resources).  The text below is kept as the record of what was asked.
+Applied by the M7 contract (=feat/m7-contract=, [[file:../m7-contract.org][design/m7-contract.org]], section "Lanes applied"): requests 1, 2 (the window kind), 3, 4 (the session owns =LfCurses= and =LfDaedraSummoning=, ticks them, saves ="curses"= and ="daedra"=; =lf_session_suppress_enemy_spawns()= added), 5 (curse videos through =LfCinematics=, unskippable; TEXT.RSC records as message boxes; the Daedra summoned window opened on =LfDaedraSummoning::summoned= with the quest's offer, accept and refuse messages from a held run), 8 (=lf_progression_add_bonus_points()=; the Oghma Infinium uses it), 9 (the quest function, the quests ended on a cure, the cure effects, the accepted Daedra quest, quest videos), 11, 13, 14.  The interim =lf-special.{h,c}= and =lf-special-private.h= are gone; =lf_curses_get_for_session()= and =lf_daedra_summoning_get_for_session()= are the session's getters.  Left open, owned by U7.4 (=m7-polish=): 4 (=LfCurses= calling =lf_session_suppress_enemy_spawns()= before the cemetery wake), 6 (combat), 7 (rest, travel, inventory, talk, crime, population), 8 (character sheet and HUD heads), 10 (the guilds' Daedra summoning service), 12 (classic import); owned by U7.1 (=m7-mainquest=): 9 (artifact item resources).  The M7 integration applied 4, 6, 7, 8, 10 and 12 ([[file:../../magic/curses.org][magic/curses.org]], "The other systems"; the guild window's summoning goes through the Daedra window); 9 was applied by U7.1.  Nothing is left open.  The text below is kept as the record of what was asked.
 
 * What the lane built
 

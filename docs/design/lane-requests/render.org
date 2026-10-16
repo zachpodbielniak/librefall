@@ -3,12 +3,12 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design rendering
 #+created: 2026-10-16T06:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 0.2.0
 
 * Status: applied
 
-Applied by the M7 contract (=feat/m7-contract=, [[file:../m7-contract.org][design/m7-contract.org]], section "Lanes applied"): 1 (the librefall side builds against libregnum =feat/perf=, which contains both branches; the merge into libregnum =master= is listed in the contract), 2 (=LfGameWindow= already overrides =draw_world= with a no-op since the M6 acceptance fixes; the lane's =draw_world = NULL= line was dropped so =test-game-shell= keeps checking the override), 3 (=video.texture-filter=, applied to the session's assets at creation and on change for later uploads).  The weather view draws rain and snow with libregnum's world-space renderers and the flash and veil with its overlay pass; the distance fog stays =LfLighting='s.  Left open, owned by U7.4 (=m7-polish=): 5 (WALLAA02's doors without a building, the modern skin's explicit scale cap).  The text below is kept as the record of what was asked.
+Applied by the M7 contract (=feat/m7-contract=, [[file:../m7-contract.org][design/m7-contract.org]], section "Lanes applied"): 1 (the librefall side builds against libregnum =feat/perf=, which contains both branches; the merge into libregnum =master= is listed in the contract), 2 (=LfGameWindow= already overrides =draw_world= with a no-op since the M6 acceptance fixes; the lane's =draw_world = NULL= line was dropped so =test-game-shell= keeps checking the override), 3 (=video.texture-filter=, applied to the session's assets at creation and on change for later uploads).  The weather view draws rain and snow with libregnum's world-space renderers and the flash and veil with its overlay pass; the distance fog stays =LfLighting='s.  Left open, owned by U7.4 (=m7-polish=): 5 (WALLAA02's doors without a building, the modern skin's explicit scale cap).  The M7 integration applied 5 (=lf-location-builder.c= gives no building key to doors past the building subrecords; =lf-ui-skin-modern.c= takes an explicit scale as an upper bound).  Nothing is left open.  The text below is kept as the record of what was asked.
 
 Branch =feat/lane-render= (librefall) on top of master (M6 merged in), and =feat/render-fixes= in libregnum, branched from =feat/weather-render= (whose distance fog it uses).  The lane fixed the defects of the rendering audit D2, D3, D5-D12; D4 (dungeon water) belongs to the movement lane and D1 to this request.
 

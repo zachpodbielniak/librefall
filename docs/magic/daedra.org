@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall magic daedra quests ui
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 0.2.0
 
 * Overview
 
@@ -59,6 +59,8 @@ The guild service drives it with an =LfDaedraSummoner= (the NPC's faction id, fa
 3. The answer, =lf_daedra_summoning_answer()= (DFU =DaggerfallDaedraSummonedWindow.Update=): yes emits =LfDaedraSummoning::quest-requested= (quest, summoner faction; the quest machine starts it as =QuestListsManager.GetQuest(quest, factionId)=); no brings 3 .. 5 foes of one daedric kind (8 .. 64 m).
 
 =lf_daedra_summoning_spawn_foes()= stands in for DFU's =FoeSpawner=: hostile enemies on a ring around the player, headings spread evenly from a random start, distances random between the minimum and min(maximum, 2 x minimum + 4 m) so they arrive soon; there is no line of sight or navigation search yet.  Every roll draws from the session's =LfRandom=.
+
+The guild window's summoning service (M7 integration) goes through the same path: the guild window asks the service, and an =offered= result emits =summoned= so the summoned window shows the offer; the quest starts only on Yes (before, the guild window started the quest at once).
 
 * The summoned window
 

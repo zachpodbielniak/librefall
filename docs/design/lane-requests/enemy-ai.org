@@ -3,12 +3,12 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design enemy-ai
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 0.2.0
 
 * Status: applied
 
-Applied by the M7 contract (=feat/m7-contract=, [[file:../m7-contract.org][design/m7-contract.org]], section "Lanes applied"): 1, 2, 3 (=enemy-sound=, =enemy-pacified= with the HUD line, =enemy-path=), 4 (the spawn distance type passed at spawn; =adopt_marker()= removed), 8 (=lf.entity.ai_*=, =knockback=, =language=, the =lf.nav= module), 9.  The water probe of the AI follows the movement lane's water rectangles (=lf_collision_world_get_water_surface()=).  The performance lane's request 4 is applied here too (staggered classic updates, sight rays best candidate first).  Left open, owned by U7.4 (=m7-polish=): 4 (baking the walk grid during a transition, the aquatic enemies' water level at spawn), 5 (the dungeon water levels per block for the AI), 6 (knockback and pain voices from the player's melee), 7 (glowing enemies' lights), 10 (arrows into the target's inventory).  The text below is kept as the record of what was asked.
+Applied by the M7 contract (=feat/m7-contract=, [[file:../m7-contract.org][design/m7-contract.org]], section "Lanes applied"): 1, 2, 3 (=enemy-sound=, =enemy-pacified= with the HUD line, =enemy-path=), 4 (the spawn distance type passed at spawn; =adopt_marker()= removed), 8 (=lf.entity.ai_*=, =knockback=, =language=, the =lf.nav= module), 9.  The water probe of the AI follows the movement lane's water rectangles (=lf_collision_world_get_water_surface()=).  The performance lane's request 4 is applied here too (staggered classic updates, sight rays best candidate first).  Left open, owned by U7.4 (=m7-polish=): 4 (baking the walk grid during a transition, the aquatic enemies' water level at spawn), 5 (the dungeon water levels per block for the AI), 6 (knockback and pain voices from the player's melee), 7 (glowing enemies' lights), 10 (arrows into the target's inventory).  The M7 integration applied 4 (the walk grid is baked when the space changes; aquatic enemies spawn at the water level), 6 (=lf_enemy_ai_play_pain_voice()= and knock-back from the player's hits), 7 (glowing enemies' lights in =lf-spell-cast.c=), 10 (an archer's arrows that hit go into the target's inventory).  Left open: 5 (per-block dungeon water levels for the AI beyond the water rectangles).  The text below is kept as the record of what was asked.
 
 * What the lane built
 

@@ -388,3 +388,112 @@ lf_tq_qrc(void)
 	lf_tw_patch_u32(b, 2 + 6 * G_N_ELEMENTS(ids) + 2, b->len);
 	return g_byte_array_free_to_bytes(b);
 }
+
+/*
+ * lf_tq_qbn_semantics:
+ * M7 integration: the classic encodings the QBN front end reads as
+ * Template does (see lf-test-qbn.h).
+ */
+GBytes *
+lf_tq_qbn_semantics(void)
+{
+	GByteArray *b;
+	guint16 counts[10];
+	guint16 offsets[11];
+	guint i;
+
+	b = g_byte_array_new();
+	memset(counts, 0, sizeof(counts));
+	memset(offsets, 0, sizeof(offsets));
+	lf_tw_zeros(b, 60);
+
+	/* persons: 0 "ruler", remote, face 0, group -8 (at home), faction 382 */
+	offsets[3] = (guint16)b->len;
+	counts[3] = 1;
+	lf_tw_u16(b, 0);
+	lf_tw_u8(b, 1);
+	lf_tw_u8(b, 0);
+	lf_tw_i16(b, -8);
+	lf_tw_u16(b, 382);
+	lf_tw_u32(b, fixture_hash("ruler"));
+	lf_tw_u32(b, 0);
+	lf_tw_u16(b, 0);
+	lf_tw_u16(b, 0);
+
+	/* states: 0 lvl, 1 a, 2 b, 3 watched, 4 target, 5 global 1 */
+	offsets[9] = (guint16)b->len;
+	counts[9] = 6;
+	for (i = 0; i < 6; i++) {
+		static const gchar *const names[] = { "lvl", "a", "b", "watched", "target", "won" };
+
+		lf_tw_u16(b, (guint16)i);
+		lf_tw_u8(b, i == 5 ? 1 : 0);
+		lf_tw_u8(b, i == 5 ? 1 : 0);
+		lf_tw_u32(b, fixture_hash(names[i]));
+	}
+
+	/* actions */
+	offsets[8] = (guint16)b->len;
+	counts[8] = 8;
+	/* 0 level-completed: state 0, 3 */
+	action_head(b, 0x4d, 2);
+	arg_ref(b, FALSE, 9, 0);
+	arg_const(b, 3);
+	arg_residue(b, 3);
+	action_tail(b, 0xffff);
+	/* 1 when-and: state 1, state 0 */
+	action_head(b, 0x34, 5);
+	arg_ref(b, FALSE, 9, 1);
+	arg_ref(b, FALSE, 9, 0);
+	arg_ref(b, FALSE, 9, 0xfe);
+	arg_ref(b, FALSE, 9, 0xfe);
+	arg_ref(b, FALSE, 9, 0xfe);
+	action_tail(b, 0xffff);
+	/* 2 level-completed: state 0 again, 5 */
+	action_head(b, 0x4d, 2);
+	arg_ref(b, FALSE, 9, 0);
+	arg_const(b, 5);
+	arg_residue(b, 3);
+	action_tail(b, 0xffff);
+	/* 3 when-and: state 2, state 0 */
+	action_head(b, 0x34, 5);
+	arg_ref(b, FALSE, 9, 2);
+	arg_ref(b, FALSE, 9, 0);
+	arg_ref(b, FALSE, 9, 0xfe);
+	arg_ref(b, FALSE, 9, 0xfe);
+	arg_ref(b, FALSE, 9, 0xfe);
+	action_tail(b, 0xffff);
+	/* 4 mute-npc: not state 3, person 0 */
+	action_head(b, 0x52, 2);
+	arg_ref(b, TRUE, 9, 3);
+	arg_ref(b, FALSE, 3, 0);
+	arg_residue(b, 3);
+	action_tail(b, 0xffff);
+	/* 5 clicked-npc: not state 4, person 0 */
+	action_head(b, 0x1c, 2);
+	arg_ref(b, TRUE, 9, 4);
+	arg_ref(b, FALSE, 3, 0);
+	arg_residue(b, 3);
+	action_tail(b, 0xffff);
+	/* 6 when-and: state 5 (global 1), state 1 */
+	action_head(b, 0x34, 5);
+	arg_ref(b, FALSE, 9, 5);
+	arg_ref(b, FALSE, 9, 1);
+	arg_ref(b, FALSE, 9, 0xfe);
+	arg_ref(b, FALSE, 9, 0xfe);
+	arg_ref(b, FALSE, 9, 0xfe);
+	action_tail(b, 0xffff);
+	/* 7 end-quest: state 5 */
+	action_head(b, 0x06, 1);
+	arg_ref(b, FALSE, 9, 5);
+	arg_residue(b, 4);
+	action_tail(b, 0xffff);
+
+	/* header (no symbol table) */
+	b->data[15] = 0;
+	for (i = 0; i < 10; i++)
+		lf_tw_patch_u16(b, 16 + 2 * i, counts[i]);
+	for (i = 0; i < 11; i++)
+		lf_tw_patch_u16(b, 36 + 2 * i, offsets[i]);
+	return g_byte_array_free_to_bytes(b);
+}

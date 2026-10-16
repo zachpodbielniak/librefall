@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall interact actions doors
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T23:59:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 0.2.0
 
 * Overview
 
@@ -77,6 +77,8 @@ DFU's =Play= calls =ActivateNext()= before the object's own delegate, so every l
 | =close-door= | when open: close and relock to =start_lock_level= |
 | =activate= | nothing (only passes the chain on) |
 | =cast-spell=, =show-text=, =show-text-with-input=, =hurt21= .. =hurt25=, =poison=, =drain-magicka=, =dialogue=, =set-global-var=, =door-text=, unknown kinds | hook only: spells (M5), entities and damage (M3), texts and dialogue (M6), quests (M7) implement them; mods can already handle =action-triggered= |
+
+=set-global-var= (M7 integration, DFU =DaggerfallAction.SetGlobalVar=): the builder stores the record's raw axis byte as the action's magnitude (the global variable's number), and the main quest sets that global of the quest machine when the hook fires (=action-triggered= carries it in =magnitude=).  The Mantellan Crux's last object sets global 36 this way.
 
 Door kinds act on the object itself, which must carry a door record (in DFU the =DaggerfallActionDoor= sits on the same GameObject as the action); on anything else they log at debug level.  DFU's =door-text= (show a text on the first click and keep the door shut) is not reproduced in M2: the door opens and the hook fires with the text index in =index=.
 

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design m7 parity
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 1.0.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 1.1.0
 
 * Purpose
 
@@ -24,14 +24,14 @@ Verdicts:
 | Table | parity | partial | missing | n/a | rows |
 |-------+--------+---------+---------+-----+------|
 | Windows | 50 | 10 | 0 | 11 | 71 |
-| HUD and UI components | 16 | 9 | 1 | 8 | 34 |
+| HUD and UI components | 17 | 9 | 0 | 8 | 34 |
 | Gameplay features | 26 | 7 | 0 | 2 | 35 |
 | Settings | 46 | 9 | 12 | 23 | 90 |
 | Input actions | 19 | 3 | 5 | 2 | 29 |
 
 Counts are table rows; a row may group related DFU settings or actions (the 35 =[Effects]= settings are one row, the shadow settings another).
 
-Every window and gameplay feature now has an equivalent (the HUD's breath bar is U7.4's); the =partial= rows name their differences.  The =missing= rows are settings and input actions of secondary importance (look up/down keys, auto-run, shadows, retro rendering), each assigned below ([[*Open items and requests][Open items and requests]]).
+Every window, HUD part and gameplay feature now has an equivalent (the breath bar since the M7 integration); the =partial= rows name their differences.  The =missing= rows are settings and input actions of secondary importance (look up/down keys, auto-run, shadows, retro rendering), each assigned below ([[*Open items and requests][Open items and requests]]).
 
 What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui/parity-windows.org]], [[file:../ui/hud-extras.org][ui/hud-extras.org]]):
 
@@ -130,7 +130,7 @@ What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui
 | =HUDLarge= | =HudLarge= (U7.3) | partial | =tests/test-parity-windows.c=, =/arena2/parity/art=; the compass is letters (no CMPA00I0.BSS reader); always docked |
 | =HUDFlickerController=, =HUDFlickerBase=, =HUDFlickerFast=, =HUDFlickerSlow= | =HudNearDeath= (U7.3) | partial | =tests/test-parity-windows.c= =/parity-windows/near-death=; fixed waves instead of random reversals |
 | =HUDActiveSpells= | =src/ui/windows/magic/lf-ui-active-effects.c= | parity | =tests/test-magic-windows.c= |
-| =HUDBreathBar= | none yet | missing | movement lane request 10, assigned to U7.4 (=src/ui/lf-ui-hud.c=) |
+| =HUDBreathBar= | the breath bar of =src/ui/windows/hud/lf-ui-hud-extras.c= (M7 integration) | parity | [[file:../ui/hud-extras.org][ui/hud-extras.org]], "Breath bar" |
 | =HUDEscortingNPCFaces= | =HudEscortFace0= .. =2=, =LfEscortFaces= (U7.3) | parity | =tests/test-parity-windows.c= =/parity-windows/escort-faces= |
 | =HUDPlaceMarker= | the quest world's markers, the compass's detect markers | partial | quest places are marked on the automap and travel map; no floating world marker |
 | =HUDQuestDebugger= | =lf.quest= script functions, =lf-dump quest= | n/a | a debugging aid |
@@ -339,6 +339,7 @@ To other units (the parity unit does not own their files):
 
 - U7.4: the breath bar (movement lane request 10, =src/ui/lf-ui-hud.c=); the character sheet's curse heads and paper dolls and its logbook button opening the journal (=lf-ui-character-sheet.c=); the bow drawback and left-hand bow (=lf-melee.c=); glowing enemies' lights; the Daedra summoning service.
 - U7.1: the main quest's special areas and dungeons, "play song".
+- M7 integration status: applied the breath bar, the curse heads and paper dolls, glowing enemies' lights, the guild window's Daedra summoning through the Daedra window, the player's bow and its arrows (no drawback or left-hand bow yet), loot books named by their titles; still open: the bow drawback, the logbook button, and the integration and backlog items below.
 - Integration (frozen files): key look (=LookUp=, =LookDown=, =CenterView=), =AutoRun=, =Slide=, analog stick movement and look and mouse smoothing in =lf-game.c=; the enhanced item lists in the inventory window; DFU's surrender prompt and spell crimes (=src/crime/=); the talk window's "copy to logbook".
 - Backlog (libregnum or later milestones): shadows, retro rendering, a BSS reader (the large HUD's compass frames), a CFA reader (the riding animation), random dungeon textures, smaller dungeons, the alternative enemy selection, the undocked large HUD, book items named and priced by their book.
 

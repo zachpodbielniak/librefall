@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall magic curses vampirism lycanthropy
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 0.2.0
 
 * Overview
 
@@ -86,6 +86,10 @@ The keeper's state is the save section "curses": the followed infection's key, i
 * Session wiring
 
 Since the M7 contract the session owns the keeper (=lf_session_get_curses()=; =lf_curses_get_for_session()= is its getter): it is updated every tick after the law, adopts the player on a new game and after a load without its section (=lf_curses_session_reset()=), saves as ="curses"=; its videos are unskippable cinematics ([[file:../media/cinematics.org][media/cinematics.org]]), its TEXT.RSC records message boxes, its quests start through the quest machine (=$CUREVAM=, =$CUREWER=, =P0A01L00= by name, a vampire guild quest of the clan for a =NULL= name), a cure ends the curse's quests, and transformations and cures fire =curse-changed=.  What other systems still have to ask (melee and the claws, rest and travel, the inventory and talk, crime and population, the character sheet, the classic import) is listed in [[file:../design/lane-requests/special.org][the lane request]]'s status (U7.4).
+
+* The other systems (M7 integration)
+
+The checks the lane request listed are wired: resting refuses while a vampire is not sated or a werewolf not fed (TEXT.RSC 36, =lf-rest.c=); fast travel refuses as =CheckFastTravel= does (=lf-travel.c=); talk answers "You get no response." while transformed (=lf-talk-manager.c=); a transformed player commits no crimes (=lf_curses_suppresses_crime()= in =lf-crime-system.c=) and empties the streets (=lf_npc_manager_hide()=); the inventory refuses while in beast form and the paper doll draws the curse's background and head; the HUD draws the curse's head; silver is the minimum metal against a vampire or a transformed werewolf (=lf-formulas.c=); melee uses the claws' weapon type (=lf_curses_get_weapon_type()=); enemy spawns are suppressed before the cemetery wake; a classic import of a transformed character starts cursed (=lf-classic-import.c=).
 
 * Script API
 

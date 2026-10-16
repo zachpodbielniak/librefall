@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall items m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 0.2.0
 
 * LfItem
 
@@ -51,6 +51,10 @@ Weapon materials are DFU =WeaponMaterialTypes= (iron 0 .. daedric 9); armor mate
 ** State
 
 =lf_item_save_state()= is an =a{sv}=: ="uid"= (=t=), ="template"=, ="group"=, ="group-index"=, ="material"=, ="condition"=, ="max-condition"=, ="stack"=, ="dye"=, ="variant"=, ="message"=, ="value"=, ="archive"=, ="record"= (=i=), ="weight"= (=d=, kilograms of one item) and ="enchantments"= (=a(ii)=).  Value and weight are stored (as DFU stores them) so items keep what they were made with.  =lf_item_new_from_state()= checks every field first: the template must be that group index of these templates, the stack at least 1, the condition within 0 .. maximum, the weight finite; otherwise =LF_ERROR_INVALID_DATA=.
+
+** Quest items (M7 integration)
+
+=lf_item_set_quest_uid()= marks an item as a quest run's (=DaggerfallUnityItem.QuestUID=); it is saved as ="quest-uid"= with the item.  Quest items never stack, and two stacks only merge when their names are equal, so a named quest item (the lich dust) does not vanish into an ordinary stack.
 
 * The item builder (=lf-item-builder.h=)
 

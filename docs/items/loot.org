@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall items m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 0.2.0
 
 * LfLootGenerator
 
@@ -30,6 +30,10 @@ Items are added to the destination (it is not cleared).  An unknown key is =LF_E
 =generate_for_enemy(enemy, level, random, destination)= follows the enemy definition (=LfMobileEnemy=, U3.3): the loot key's matrix, then the humanoid equipment (only when the enemy carries nothing: DFU hands it out at spawn, see below), then a map at the definition's =map_chance=, then a potion (3 %) and recipe (2 %) roll for enemies with a loot key.  An enemy without a definition gives nothing.
 
 =get_equipment_variant(mobile_id, kind, random)= is DFU's choice in =SetEnemyCareer=: orcs and orc shamans variant 0, centaurs and orc sergeants 1, orc warlords 2, class enemies 0 or 1, everyone else none (-1).  =assign_enemy_equipment(entity, mobile_id, level, variant, random)= is =AssignEnemyStartingEquipment=: variant 0 a one-handed weapon (broadsword .. longsword), a shield draw (buckler or round shield) given at 50 %, else at 50 % an off-hand weapon (dagger .. shortsword); variants 1 and 2 a two-handed weapon (claymore .. battle axe); then helm, pauldrons, cuirass, greaves and boots each at 50/75/90 % by variant.  The city watch keeps to level 1 materials.  Items are added and equipped.  U3.3 is expected to call it when it spawns humanoids, so their armor values and weapons apply in combat; =generate_for_enemy()= covers enemies spawned without.
+
+** Books (M7 integration)
+
+With a book catalog attached (=lf_loot_generator_set_book_catalog()=; the session attaches the install's), generated books are real books: a random id from the catalog, named by its title, readable in the book reader ([[file:books.org][books.org]]).
 
 ** Deferred
 

@@ -115,7 +115,9 @@ cert.run({
 	{ "the-letter-arrived", function()
 		lf.test.assert(lf.test.quest_message_seen("_BRISIEN", 1026), "the letter's message")
 		for uid, item_name in pairs(cert.items()) do
-			if before_letter[uid] == nil then
+			-- an archer's arrows that hit the player land in the inventory
+			-- too (DFU's BowDamage port): only a non-arrow stack is the letter
+			if before_letter[uid] == nil and string.find(item_name, "Arrow", 1, true) == nil then
 				letter = uid
 				lf.log("the letter:", item_name, uid)
 			end

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T13:30:00-04:00
-#+updated: 2026-10-16T18:00:00-04:00
-#+version: 0.6.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 0.7.0
 
 The scripted play-throughs (=make test-play=) prove the simulation and =make test-window= photographs the dungeon, the weapon, an enemy, every M3 window, the exterior and the death screen (review the PNGs it keeps); this list covers what only a person at the window can judge: what is drawn, how walking feels, and that input reaches the right place.  Run every item against the real data (=LIBREFALL_ARENA2= or the autodetected Steam/GOG install), from a release build (=make=).  Note failures as tickets with the command line, the seed (printed by =--no-window= runs, or set with =--seed=) and a screenshot.
 
@@ -280,6 +280,17 @@ Use a scratch save directory (=--saves-dir /tmp/lf-saves=) and a release build. 
 1. A new game starts the tutorial and =_BRISIEN=; the story reaches the player as in the classic game and the journal follows each story quest.
 2. Every story cinematic plays over the game from the user's ARENA2, cannot be skipped, and the game resumes where it was.
 3. From a save before the final choice, each of the seven endings plays its ending cinematic; afterwards: =quests.after-ending=continue= plays on, =credits= shows the credits window, =title= returns to the title menu.  =lf.mainquest.ending()= names the ending; a save after it keeps it.
+
+** Integration checks (M7 integration)
+
+1. With a bow and arrows equipped, attack: an arrow flies, hits an enemy (knock-back, a pain shout) and is used up; without arrows "You have no arrows."  An archer's arrows that hit the player end in the inventory.
+2. A glowing enemy (a fire atronach, a will-o'-the-wisp) lights the walls around it in a dark dungeon.
+3. Outside, hold the head under water in a lake: the breath bar runs down on the HUD; steps in shallow water splash, not crunch.
+4. As a vampire or a werewolf: resting while not sated is refused, fast travel and talk are refused as the classic game does, the inventory's paper doll shows the curse's head; silver weapons hurt the transformed player more.
+5. Steal and pick locks until the Thieves Guild's letter arrives (a few thefts, some days later); murder townspeople until the Dark Brotherhood's arrives; each letter starts the guild's initiation quest.
+6. Visit a ruler at court during a story quest that wants them: clicking them advances the quest.  Take a quest item from its chest: the quest notices at once.
+7. A Mages Guild summoning shows the Daedra window and the Daedra's offer; accepting starts its quest.
+8. A riddle (the Mantellan Crux, a Daedra) opens the text input box; a right answer advances it.
 
 ** The parity windows
 

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall society m6
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 0.3.0
 
 * Overview
 
@@ -87,6 +87,12 @@ The Thieves Guild and the Dark Brotherhood are joined by winning their initiatio
 ** Daedra summoning
 
 =lf_guild_manager_get_summoning(summoner)=: the Glenmoril witches (419) always call the prince of hunts, other covens one prince a day (remembered for the day and saved), everyone else only the prince whose summoning day it is (=daedra= table).  The price is 200000 - 1000 x the summoner's reputation.  =lf_guild_manager_summon()= pays; Sheogorath takes the prince's place on a 5% roll (15% in a thunderstorm); the roll succeeds at or under 30 + the prince's reputation + 30 in the prince's weather.  A failure at a coven calls one to three daedric foes beside the player (=lf_entity_manager_spawn_enemy()=).  A prince already summoned (flag 0x40) gives =LF_GUILD_SUMMON_BEFORE=; otherwise the flag is set and the prince's quest name is returned (=LF_GUILD_SUMMON_QUEST=; the window starts it).
+
+From the guild window (M7 integration) a summoning opens the Daedra window ([[file:../magic/daedra.org][magic/daedra.org]]): =LfDaedraSummoning= emits ="summoned"= with the offer, and the window's Yes starts the prince's quest.
+
+** The crime guilds' invitations (M7 integration)
+
+=lf_guild_manager_tally_crime(self, session, thieving, amount)= counts the player's crimes as =TallyCrimeGuildRequirements= does: the crime system adds 1 for pinched gold and an exterior lock picked, 5 for a murdered townsperson (thieving false).  At =LF_GUILD_MANAGER_INVITE_SENT= (100) the guild's letter is due 3 to 7 days later; once that time passed and the player is outside, the update loads the guild's initiation quest (=O0A0AL00= for the Thieves Guild, =L0A01L00= for the Dark Brotherhood), sets its faction and starts it (=HandleStartingCrimeGuildQuests=).  =lf_guild_manager_get_crime_tally()= reads a tally and its letter time; =lf.society.crime_tally(thieving)= returns ="tally,letter"=.  Saved as ="crime-guilds"=, cleared by a reset.
 
 ** Teleportation
 

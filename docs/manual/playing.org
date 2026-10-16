@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T18:00:00-04:00
-#+version: 1.0.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 1.1.0
 
 librefall plays Daggerfall's rules as Daggerfall Unity restored them: the same formulas, the same quests from your data, the same windows over the original art.  This page is a tour for someone who knows roughly what Daggerfall is; it says where each system lives and what librefall does differently.  The keys are in [[file:controls.org][controls.org]].
 
@@ -41,7 +41,7 @@ Shops, banks, taverns, guild services, the court, quest offers, the spellmaker, 
 
 - Walking, running (Shift) and sneaking (Control) train Running and Stealth; encumbrance slows you down and the =Jumping= skill decides how high you jump.
 - *Climbing*: walk into a wall and keep pushing; after a moment a Climbing check decides whether you take hold.  While climbing you rise as long as you push forward; reaching the top carries you over the edge; a failed check later makes you slip.  Khajiit climb better, the Climbing spell doubles the skill.  With =enhancements.advanced-climbing= (Daggerfall Unity's AdvancedClimbing) you also keep hold without pushing, climb down and sideways, let go with jump or crouch, hang from ceilings, and rappel down by walking backwards off a ledge (saving is refused while rappelling).
-- *Swimming*: dungeon water and the sea.  Forward moves, jump rises, crouch dives; the Swimming skill sets the speed.  With the head under water your breath runs out (=lf.player.breath()= for scripts; a HUD breath bar is part of the M7 polish unit), and then you drown slowly.  Heavy loads drag you under.  Water Breathing and Water Walking spells work as in the classic game.  Falling into deep water never hurts.
+- *Swimming*: dungeon water and the sea.  Forward moves, jump rises, crouch dives; the Swimming skill sets the speed.  With the head under water your breath runs out (the HUD breath bar beside the vitals; =lf.player.breath()= for scripts), and then you drown slowly.  Heavy loads drag you under.  Water Breathing and Water Walking spells work as in the classic game.  Falling into deep water never hurts.
 - *Levitation* flies along the look direction.
 - *Ladders* and *moving platforms* carry you; levers and switches move bridges and platforms.
 - The first-person view bobs while walking (=controls.head-bobbing=, also in the pause menu).
@@ -52,6 +52,7 @@ Details for developers: [[file:../physics/movement.org][physics/movement.org]].
 
 - Z draws the weapon; the left mouse button swings it.  In the default =vanilla= swing mode, hold the button and drag: up for a thrust, sideways for a slash, down for a chop; =controls.weapon-swing-mode= offers =click= and =hold=.  Hand-to-hand fights without a weapon.
 - Hits, damage, armour and skills follow Daggerfall Unity's formulas.  Enemies have their classic senses: they hear you, lose sight of you and search; with =enhancements.enemy-pathfinding= they find their way around a dungeon to where they last saw you.  Fliers fly, water creatures swim, archers and spellcasters keep their distance; with =enhancements.enhanced-combat-ai= enemies strafe, back off and flee when hurt; with =enhancements.enemy-infighting= monsters of different kinds fight each other.
+- A bow shoots one arrow per attack from the arrows you carry ("You have no arrows." without); hits knock enemies back.  An archer's arrows that hit you end up in your pack.
 - Ghosts, wraiths and Lysandus are translucent; some enemies can only be hurt by silver or better.
 - Dead enemies leave a body or a pile to loot (activate it).  Death shows the death screen; from the title or the load window you continue from a save.
 
@@ -73,7 +74,7 @@ Details for developers: [[file:../physics/movement.org][physics/movement.org]].
 
 * Guilds, temples and orders
 
-Join the Fighters Guild, the Mages Guild, the temples of the Nine, the knightly orders, and, when they find you, the Thieves Guild and the Dark Brotherhood.  Ranks rise with reputation and skills; each rank opens services: training, spell and potion and item making (Mages Guild), identification, curing diseases, buying spells, guild quests, and Daedra summoning (Mages Guild, temples, witches covens).  =enhancements.guild-quest-list-box= lets a quest giver list every quest you qualify for instead of offering one at random.
+Join the Fighters Guild, the Mages Guild, the temples of the Nine, the knightly orders, and, when they find you, the Thieves Guild and the Dark Brotherhood (enough theft and lock picking brings the Thieves Guild's letter some days later, enough murder the Brotherhood's).  Ranks rise with reputation and skills; each rank opens services: training, spell and potion and item making (Mages Guild), identification, curing diseases, buying spells, guild quests, and Daedra summoning (Mages Guild, temples, witches covens).  =enhancements.guild-quest-list-box= lets a quest giver list every quest you qualify for instead of offering one at random.
 
 * Quests
 

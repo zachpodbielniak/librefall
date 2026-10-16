@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall combat m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T16:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 0.2.0
 
 =LfMelee= (=src/combat/lf-melee.{h,c}=) is the simulation half of the player's weapon.  It is GPU- and audio-free: sounds are requests through =lf_session_play_sound()=, the weapon is drawn by =LfWeaponView= ([[file:weapon-view.org][weapon-view.org]]).  The session owns one (=lf_session_get_melee()=) and calls =lf_melee_update()= every tick after the action system, except while the player is dead.
 
@@ -103,4 +103,10 @@ A shield never swings (DFU =UpdateHands=).  Items count as weapons when =lf_item
 
 A swing with no entity in reach can strike a walking townsperson (=lf_npc_manager_pick()= within =LF_MELEE_REACH=, nearer than any wall), as =WeaponManager= does for a =MobilePersonNPC=: an ordinary one dies at once (=lf_npc_kill()=, a hit sound) and the swing is a witnessed murder; a guard is not hurt but the swing is an assault, and the city watch the crime calls takes the guards among the townsfolk first, so the guard turns on the player (=lf_crime_system_person_attacked()=, [[file:../crime/crime.org][crime/crime.org]]).  Static people cannot be struck, as in Daggerfall Unity.  =LfMelee::miss= is emitted for these swings (no entity was hit).
 
-Equip delays (=EquipDelayTimes=), combat voices, knock-back, enchantment payloads, bows' arrows and bow drawback, door bashing: later milestones.
+* Bows, knock-back and voices (M7 integration)
+
+- A bow shoots an arrow from the player's aim when the swing releases (=ShootBow=): the arrows are an inventory stack of the arrow template, one is used per shot; with none the HUD says "You have no arrows." and nothing flies.  Arrows step every tick (=step_arrows=), hit the first entity their segment reaches (=LF_COMBAT_CLIP_ARROW_HIT=) and resolve as a bow hit; walls stop them.  Townspeople are not hit by arrows yet.
+- A hit knocks the target back (=AttackKnockback=: the damage against the target's weight) and plays its pain voice 40% of the time (=lf_enemy_ai_play_pain_voice()=); the attack sound is rolled per swing.
+- An archer's arrow that hits the player lands in the player's inventory (=BowDamage=).
+
+Equip delays (=EquipDelayTimes=), enchantment payloads, bow drawback, door bashing: later milestones.

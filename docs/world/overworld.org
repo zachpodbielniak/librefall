@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall world
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 0.2.0
 
 =LfOverworld= (=src/world/lf-overworld.{h,c}=) turns the headless pieces of [[file:terrain.org][terrain.org]] (=LfTerrainSampler=, =LfStreamingPlan=, =LfWorldTime=, nature layout) and the location builder ([[file:locations.org][locations.org]]) into a world you can walk through: the scene half of Daggerfall Unity's =StreamingWorld= (=UpdateWorld=, =UpdateTerrains=, =UpdateLocations=).  =LfGame= runs it with =lf_game_new_overworld()= and =librefall --overworld= starts it.  Covered headless by =tests/test-overworld-game.c=.
 
@@ -98,6 +98,10 @@ Consequences:
 - The features' scene of =LfGame= is in engine space: =LfGame= shifts its flats on every rebase (models in that scene would not move; nothing adds any today).
 
 =lf_overworld_get_ground_height(x, z)= converts an engine position to absolute, asks =lrg_terrain_height_at()= (bilinear, headless) and converts the height back (minus the absolute origin's Y, i.e. plus the plan's origin height).  =lf_overworld_ground_func()= is the same with the =LfGroundFunc= signature for =lf_camera_rig_set_ground_func()=.
+
+** Tile queries (M7 integration)
+
+=lf_overworld_get_tile_at(self, x, z, &record)= answers the ground tile under a world position from the loaded pixels; the session asks it every tick and tells the motor whether the player stands on a water tile (sinking, slower, splashing steps; Water Walking stands on it).
 
 * Hooks emitted
 

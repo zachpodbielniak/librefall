@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall quests formats
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T22:00:00-04:00
+#+version: 0.2.0
 
 * Classic front end (=lf-quest-qbn.c=)
 
@@ -32,6 +32,17 @@ Each action record maps to one IR opcode with its arguments reordered into the I
 - =log=, =prompt= and =rumor-mill= take their message from a constant, not the record's message word;
 - a message word on an opcode without a "saying" form (24 records: =reveal= 11, =give-item-to-foe= 4, =when-and= 3, =change-repute= 2, =clear=, =place-foe=, =make-permanent=, =make-pc-ill= 1 each) becomes a =say= after the action, which is how Template decompiles them (=reveal _newdung_ readmap= / =say 1080=);
 - a required reference stored as "none" cannot be represented; the record is dropped with a quest warning (2 records: =place npc= without a person in =A0C00Y06= and =A0C01Y06=).
+
+** Classic encodings read as Template reads them (M7 integration)
+
+The main quest's certification found classic encodings the plain one-task-per-state reading got wrong; each is now read as Template (whose decompiled scripts Daggerfall Unity runs) reads it, and =tests/test-m7-integration.c= checks them on an invented quest:
+
+- *Persons of group -8* carry an individual's FACTION.TXT id (always 100 or more): the individual at home (=named Prince_Lhotun atHome=).  They become =LF_QUEST_PERSON_GROUP_FACTION= with =person_at_home=; read as a social group they bound a random stranger.
+- *Scratch states.*  Classic runs a quest's records in order, so a state can hold a value for the next record only: S0000999 sets state 16 from "level 3 completed", reads it in the next "when" (Queen Aubk-i's quest), sets it again from "level 5 completed" for Cyndassa's, and so on for all seven royal families.  A condition record of a state that another record read since the state's last definition starts a new task named after the state with =v2=, =v3=, ... (=S.16v2=); later records refer to the newest one.  Conditions of one state in a row (S0000001's three "toting ... clicked" of S.05, any of which ends it) stay one task.  Only S0000999 has such states in the shipped data.
+- *"Not state" owners.*  A record whose owner reference carries the "not" flag runs while that state is not set: an action goes into a persist-until task =until.STATE= (Template's =until _S.06_ performed:=, the =_BRISIEN= start-up that starts the main quest while the player is still in Privateer's Hold, S0000021's King of Worms muted until the zombies come); a condition goes into a task =STATE.clear= that clears the state when it holds (Daggerfall Unity's =A0C00Y00= =_S.15_=).  31 quests use them.
+- *Errata* (the two changes Daggerfall Unity's hand-checked scripts make that matter to the story): S0000015's "when the curse is lifted and Mynisera and the King of Worms are satisfied: start S0000008, end" hangs on global 1 ("Gothryd got the Totem") and moves to a task =S.13=, so finishing Lysandus' revenge no longer gives Gothryd the Totem; S0000008's record 104 (clearing "delivered" and "Nulfaga available" every tick, after record 101 read them in classic's record order) is replaced by =S.41c=, "when Nulfaga clicked and not delivered: clear", Daggerfall Unity's =_clearnulfaga_=.
+
+The machine side of classic semantics: a click is seen by every task of the tick in a QBN quest (=lf_quest_machine_schedule_rearm()=; Daggerfall Unity's first-come click is its fix for its own scripts), and the first =end quest= of a run decides its reputation ([[file:vm.org][vm.org]]).
 
 QRC messages become markup lines: text runs are joined, new-line and justify codes end a line, centre adds =<ce>=, =0xff= becomes a =<--->= variant separator, font and position codes are dropped (=lf_quest_qrc_message_lines()=).
 

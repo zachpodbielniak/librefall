@@ -89,6 +89,27 @@ lf_tq_qbn(
 GBytes *
 lf_tq_qrc(void);
 
+/*
+ * lf_tq_qbn_semantics:
+ * M7 integration: a second invented quest for the classic encodings the
+ * QBN front end reads as Template does:
+ *
+ *   persons  0 "ruler"   remote, group -8 (an individual at home), 382
+ *   states   0 "lvl"  1 "a"  2 "b"  3 "watched"  4 "target"  5 global 1
+ *   actions  0 level-completed  state 0, 3
+ *            1 when-and         state 1, state 0         (reads lvl)
+ *            2 level-completed  state 0, 5               (lvl again)
+ *            3 when-and         state 2, state 0         (the second lvl)
+ *            4 mute-npc         not state 3, person 0    (until watched)
+ *            5 clicked-npc      not state 4, person 0    (clears target)
+ *            6 when-and         state 5, state 1         (global 1)
+ *            7 end-quest        state 5
+ *
+ * Named "S0000015" the global's records move to "S.13" (the errata).
+ */
+GBytes *
+lf_tq_qbn_semantics(void);
+
 G_END_DECLS
 
 #endif /* LF_TEST_QBN_H */

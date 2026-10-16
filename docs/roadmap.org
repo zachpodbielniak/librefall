@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall roadmap
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.4.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 0.5.0
 
 * Milestone 1: asset layer and world viewer
 
@@ -179,16 +179,34 @@ Lanes merged by the contract (their plan milestones):
 
 * Milestone 7: main quest, endings, lane integration, parity and certification
 
-In progress.  The whole base game playable end to end: the special, movement, enemy AI, render and performance lanes merged and reachable, the main quest =S0000001= .. =S0000999= with its special systems and every ending's cinematics, Daggerfall Unity parity, and certification scripts on the user's data.  Contract: [[file:design/m7-contract.org][design/m7-contract.org]].
+Done.  The whole base game plays end to end on the user's data: the special, movement, enemy AI, render and performance lanes are merged and reachable, the main quest =S0000001= .. =S0000999= runs with its special systems from Brisienna's letter to every one of the seven endings and their cinematics, the Daggerfall Unity parity windows and features are in, and certification scripts walk the opening, the guilds' first quests, the main quest, the save boundaries and the endings.  Contract: [[file:design/m7-contract.org][design/m7-contract.org]].
 
 | Unit | Scope | Status |
 |------+-------+--------|
-| U7.0 | Contract: the five lanes merged and wired (session ownership, ticks, saves, hooks, configuration, =--perf-log=, =video.vsync= / =target-fps=, the water renderer and tint, the head bob, the Daedra window, unskippable videos, the weather on libregnum's renderers, script modules =special=, =nav=, =lf.player= movement fields), =LfCinematics=, =LfMainQuest= (state, endings, completion), the certification recorder and =make test-certify=, threaded overworld streaming, staggered enemy AI, isolated real-data runs, =lf-dump mainquest=, the parity audit and manual skeletons; libregnum =fix/m7-test-term= (on =feat/perf=) | done (libregnum master merge pending) |
-| U7.1 | The main quest: story rules, Totem and Mantella, Lysandus, Daedra quests and artifacts, "play song", ending detection, credits and title after the end ([[file:quests/main-quest.org][quests/main-quest.org]]) | open |
-| U7.2 | Certification harness and scripts: opening, guilds' first quests, main quest, endings ([[file:testing/certification.org][testing/certification.org]]) | open |
-| U7.3 | Parity audit and the missing windows ([[file:design/dfu-parity.org][design/dfu-parity.org]]) | open |
-| U7.4 | The lane requests' open items, rendering and 60 FPS acceptance | open |
-| U7.5 | The user manual ([[file:manual/00_index.org][manual/]]) and the docs | open |
+| U7.0 | Contract: the five lanes merged and wired (session ownership, ticks, saves, hooks, configuration, =--perf-log=, =video.vsync= / =target-fps=, the water renderer and tint, the head bob, the Daedra window, unskippable videos, the weather on libregnum's renderers, script modules =special=, =nav=, =lf.player= movement fields), =LfCinematics=, =LfMainQuest= (state, endings, completion), the certification recorder and =make test-certify=, threaded overworld streaming, staggered enemy AI, isolated real-data runs, =lf-dump mainquest=, the parity audit and manual skeletons; libregnum =fix/m7-test-term= (on =feat/perf=) | done (libregnum master merge pending, see below) |
+| U7.1 | The main quest: story rules, Totem and Mantella, Lysandus, Daedra quests and artifacts, "play song", ending detection, credits and title after the end ([[file:quests/main-quest.org][quests/main-quest.org]]) | done |
+| U7.2 | Certification harness and scripts: opening, guilds' first quests, main quest, endings ([[file:testing/certification.org][testing/certification.org]]) | done |
+| U7.3 | Parity audit and the missing windows: transport, books, history, input box, teleport, HUD extras, the third-person body ([[file:design/dfu-parity.org][design/dfu-parity.org]]) | done |
+| U7.4 | The lane requests' open items, polish (automap walls, art-font labels, book prices, shoplifting, key injection), rendering and 60 FPS acceptance | done |
+| U7.5 | The user manual ([[file:manual/00_index.org][manual/]]) and the docs | done |
+
+Integration merged polish, parity, main quest, certification and docs in that order (only the book catalog, the input, the M7 fixtures and the real-data test conflicted; the two book catalogs were merged into one API) and wired the units together:
+- the classic QBN front end reads the encodings as classic's =Template= does: person group -8 (an individual at home), versioned scratch states, negated owner records that persist until a task or a clear, the =S0000015= and =S0000008= errata; clicks are seen by every task of a QBN quest and the first =end quest= decides the reputation ([[file:quests/front-ends.org][quests/front-ends.org]], [[file:quests/vm.org][quests/vm.org]]);
+- the quest world clicks every quest Person of a clicked individual (=ClickAllIndividualNPCs=), places unplaced persons at home (=PlaceAtHome=), clicks quest items when taken, hides individuals a quest put elsewhere, gives quest items their run's uid (they never stack), and clocks without places measure the persons' homes ([[file:quests/world.org][quests/world.org]]);
+- the Thieves Guild and the Dark Brotherhood invite on the crime tally (=TallyCrimeGuildRequirements=), the set-global-var dungeon action sets the main quest's globals, the guilds' Daedra summoning speaks in the Daedra window, riddles ask in the input box;
+- the curses reach rest, travel, talk, crime, the population, the inventory, combat (silver, beast weapons), the paper doll, the HUD and classic imports;
+- the player's bow shoots arrows, hits knock back and play pain voices, arrows that hit land in the target's inventory, glowing enemies light their surroundings, the walk grid is baked at the transition, exterior water tiles feed the motor, the breath bar and wet steps;
+- loot books are real books named by their titles, WALLAA02 doors are not building doors, the modern skin caps an explicit scale;
+- tests: =tests/test-m7-integration.c=, the main quest walk (=tests/certify/lib/mainquest.lua=, =cert-mainquest.lua=), =cert-endings.lua= (all seven endings from one saved final choice), every =tests/play= and =tests/certify= script.
+
+Left for later milestones:
+- libregnum: the unit branch =fix/m7-test-term= (=bd8cd0f=) is not yet merged into libregnum master (the integration's fast-forward was refused by the permission policy); the submodule pointer records that commit;
+- the Mantellan Crux is finished in the endings' certification by activating the object that sets global 36; its riddles are certified on their own;
+- townspeople are not hit by the player's arrows (only enemies);
+- the third-person camera's spring arm pulls close in tight dungeon corridors (as expected of a spring arm);
+- movement: fatigue is not folded into skill progression and Kynareth's Deep Breath is not applied (the movement lane's optional items 11 and 13);
+- parity backlog: the enhanced 16-row item lists, key look and auto-run toggles and the other rows still open in [[file:design/dfu-parity.org][design/dfu-parity.org]];
+- books found by =lf_book_catalog_resolve_item()= without a title in the catalog keep the generic name.
 
 * Upstream libregnum/graylib work
 

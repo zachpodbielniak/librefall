@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui hud m7 parity
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T23:00:00-04:00
+#+version: 0.2.0
 
 * Overview
 
@@ -60,6 +60,10 @@ While the player rides (=LfTransport=), =HudRidingView= shows =MRED00I0.IMG= (th
 * Tooltips
 
 =lf_ui_hud_extras_set_tooltip(ui, frame, text)= gives any frame a tooltip: its =OnEnter= / =OnLeave= scripts show =HudTooltip= (=E6E6C8= text) over =HudTooltipBack= (=404040= at 82 %, DFU's colours) just under the frame, kept on the canvas.  A frame with hover scripts of its own keeps them and gets no tooltip.  The large HUD's buttons and the parity windows' buttons have theirs.  Difference: DFU places the tooltip at the pointer; the UI manager does not expose the pointer, so it sits under the frame.
+
+* Breath bar (M7 integration)
+
+=HUDBreathBar=: while the player's breath (=lf.player.breath()=, the motor's air) is below its maximum, a bar beside the vitals shows what is left, blue, turning red when short; it hides once the breath is full again.
 
 * Tests
 
