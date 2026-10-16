@@ -12,6 +12,7 @@
 #include <libregnum.h>
 #include "fixtures/lf-test-data.h"
 #include "fixtures/lf-test-blocks.h"
+#include "world/lf-scene-private.h"
 
 #define EPS (1e-3f)
 
@@ -441,6 +442,47 @@ test_scene_animation_and_bounds(
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
 }
 
+/* the culling box: the flat's quad (half its width around the base on
+ * X and Z, its height above), cached until the content changes */
+static void
+test_scene_draw_bounds(
+	Fixture       *f,
+	gconstpointer  data
+){
+	const gfloat origin[3] = { 1.0f, 2.0f, 3.0f };
+	const gfloat moved[3] = { 11.0f, 2.0f, 3.0f };
+	g_autoptr(GError) error = NULL;
+	gfloat min[3];
+	gfloat max[3];
+	gfloat width;
+	gfloat height;
+	guint serial;
+
+	(void)data;
+
+	g_assert_false(lf_scene_get_draw_bounds(f->scene, min, max));
+	g_assert_true(lf_scene_add_flat(f->scene, 504, 2, origin, &error));
+	g_assert_true(lf_assets_get_billboard_size(f->assets, 504, 2, &width, &height, &error));
+
+	g_assert_true(lf_scene_get_draw_bounds(f->scene, min, max));
+	g_assert_cmpfloat_with_epsilon(min[0], 1.0f - width / 2.0f, 1e-5);
+	g_assert_cmpfloat_with_epsilon(max[0], 1.0f + width / 2.0f, 1e-5);
+	g_assert_cmpfloat_with_epsilon(min[1], 2.0f, 1e-5);
+	g_assert_cmpfloat_with_epsilon(max[1], 2.0f + height, 1e-5);
+	g_assert_cmpfloat_with_epsilon(min[2], 3.0f - width / 2.0f, 1e-5);
+
+	/* moving the flat moves the box (the cache follows the serial) */
+	serial = lf_scene_get_content_serial(f->scene);
+	lf_scene_set_flat_position(f->scene, 0, moved);
+	g_assert_cmpuint(lf_scene_get_content_serial(f->scene), !=, serial);
+	g_assert_true(lf_scene_get_draw_bounds(f->scene, min, max));
+	g_assert_cmpfloat_with_epsilon(min[0], 11.0f - width / 2.0f, 1e-5);
+
+	/* a hidden flat draws nothing */
+	lf_scene_set_flat_visible(f->scene, 0, FALSE);
+	g_assert_false(lf_scene_get_draw_bounds(f->scene, min, max));
+}
+
 gint
 main(
 	gint    argc,
@@ -460,6 +502,7 @@ main(
 	ADD("/builders/rmb/ground", test_rmb_ground);
 	ADD("/builders/rdb/dungeon", test_rdb_dungeon);
 	ADD("/builders/scene/animation-and-bounds", test_scene_animation_and_bounds);
+	ADD("/builders/scene/draw-bounds", test_scene_draw_bounds);
 
 #undef ADD
 

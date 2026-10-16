@@ -30,7 +30,7 @@ Frames draw only through the active skin, so a skin switch changes every window 
 
 ** Canvas and scale
 
-The UI scale is a whole number: =ui.scale= when positive (1..16), else the largest factor that fits 320x200 into the window (at least 1; =lf_ui_skin_classic_compute_scale()=).  The canvas is the window divided by that scale, so it keeps the window's aspect: 1920x1080 at scale 5 is a 384x216 canvas, 960x600 at scale 3 is 320x200.  Frames anchored to the root's edges therefore reach the window's edges (the HUD), and classic 320x200 windows anchor to the centre.  Everything is point filtered and drawn at the whole scale.
+The UI scale is a whole number: the largest factor that fits 320x200 into the window (at least 1; =lf_ui_skin_classic_compute_scale()=), capped by =ui.scale= when that is positive (1..16).  An explicit scale is therefore an upper bound: =ui.scale= 4 in a 1280x776 window draws at 3, since 4 x 200 rows would not fit and the windows would be cut off.  The canvas is the window divided by that scale, so it keeps the window's aspect: 1920x1080 at scale 5 is a 384x216 canvas, 960x600 at scale 3 is 320x200.  Frames anchored to the root's edges therefore reach the window's edges (the HUD), and classic 320x200 windows anchor to the centre.  Everything is point filtered and drawn at the whole scale.
 
 ** Fonts
 

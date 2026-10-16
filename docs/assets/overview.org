@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall assets
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-16T05:00:00-04:00
 #+version: 0.1.0
 
 * Pieces
@@ -35,7 +35,13 @@ For =(archive, record, frame)=:
 2. Original: the frame decoded and expanded through =ART_PAL.COL=.  Model surfaces are opaque; billboards (=cutout=) make palette index 0 transparent.
 3. Hook: =asset-texture= (transform) with the =GrlImage= as subject and fields =archive=, =record=, =frame=, =cutout=, =override=.  A handler may replace the subject.
 
-GPU textures (=lf_assets_get_texture()=) are cached per key, point-filtered and repeating.  =lf_assets_clear_gpu()= drops them before the context goes away.
+GPU textures (=lf_assets_get_texture()=) are cached per key and repeating.  =lf_assets_clear_gpu()= drops them before the context goes away.
+
+Filtering: cut-out textures (billboards) are always point sampled.  Opaque surface textures (models, terrain tiles) use =lf_assets_set_texture_filter()=: =point-mipmapped= (the default, Daggerfall Unity's =MainFilterMode= Point with =MipMaps= on: crisp texels up close, distant ground and walls average out instead of shimmering), =point= (the raw look, no mipmaps), =bilinear= or =trilinear= (libregnum's =lrg_texture_set_sampling()=).  The filter applies to textures uploaded afterwards.
+
+Spectral enemies: the cut-out frames of the ghost (TEXTURE.273), the wraith (278) and Lysandus (473) (=lf_assets_is_spectral_archive()=, DFU's =TextureFile.IsSpectralArchive()=) decode through DFU's =TextureReader.SetSpectral()=: index i becomes the grey ramp index 96 - i (bones brighter than the shroud) at alpha 180 (about 70 percent), the eyes (index 14) become index 247 (red) fully opaque, index 0 stays transparent.  Billboards draw after the opaque world with alpha blending, so the room shows through.  Not ported: DFU's emission map that keeps the eyes glowing in the dark (billboards are lit per quad).
+
+Window emission: =lf_assets_is_exterior_window()= ports DFU's =ClimateSwaps.IsExteriorWindow()= table; =lf_assets_load_window_mask()= turns a frame's palette index 0xFF texels white and everything else black (=BaseImageFile.GetWindowColors32=) and =lf_assets_get_window_emission()= uploads and caches that mask for window records (=NULL= for every other record).  =LfModelBatch= binds it as the material's emission map; the colour comes from the lighting ([[file:../world/lighting.org][lighting.org]]).
 
 ** Texture sizes
 

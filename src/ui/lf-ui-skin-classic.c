@@ -488,9 +488,15 @@ lf_ui_skin_classic_compute_scale(
 ){
 	gint fit;
 
-	if (scale > 0)
-		return MIN(scale, LF_UI_SKIN_CLASSIC_MAX_SCALE);
 	fit = MIN(screen_width / LF_UI_SKIN_CLASSIC_WIDTH, screen_height / LF_UI_SKIN_CLASSIC_HEIGHT);
+	/* an explicit scale is an upper bound: 320x200 must still fit the
+	 * window, or the windows and HUD are cut off (an unknown window size,
+	 * 0, keeps it) */
+	if (scale > 0) {
+		if (screen_width > 0 && screen_height > 0)
+			scale = MIN(scale, MAX(fit, 1));
+		return MIN(scale, LF_UI_SKIN_CLASSIC_MAX_SCALE);
+	}
 	return CLAMP(fit, 1, LF_UI_SKIN_CLASSIC_MAX_SCALE);
 }
 

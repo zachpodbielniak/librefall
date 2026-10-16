@@ -29,8 +29,13 @@
 
 #include "librefall.h"
 #include "world/lf-lighting-private.h"
+#include "util/lf-perf-private.h"
+#include "world/lf-frustum-private.h"
+#include "world/lf-scene-private.h"
+#include "world/lf-sky-private.h"
 
 #include <libregnum.h>
+#include <rlgl.h>
 
 /* material id = ground archive * MATERIAL_STRIDE + tile record */
 #define MATERIAL_STRIDE (64u)
@@ -63,6 +68,10 @@ struct _LfOverworld {
 	LfWorldTime       *clock;
 	LrgTerrain        *terrain;
 	LrgSkyDome        *sky;
+	LfSky             *painted;           /* SKY??.DAT band on the dome */
+	gint               sky_weather;       /* LF_SKY_WEATHER_* */
+	gboolean           sky_warned;        /* painted sky failed once */
+	gfloat             sky_horizon[3];    /* last drawn horizon colour */
 
 	GHashTable        *pixels;            /* pixel id + 1 -> PixelRecord */
 	GArray            *pending;           /* LfMapPixel, nearest first */
@@ -132,6 +141,7 @@ lf_overworld_dispose(GObject *object)
 		g_hash_table_remove_all(self->pixels);
 	g_clear_pointer(&self->current_location, lf_location_unref);
 	g_clear_object(&self->sky);
+	g_clear_object(&self->painted);
 	g_clear_object(&self->terrain);
 	g_clear_object(&self->clock);
 	g_clear_object(&self->plan);
@@ -224,6 +234,8 @@ overworld_new(
 	self->plan = lf_streaming_plan_new_from_config(config);
 	self->terrain = lrg_terrain_new(LF_TERRAIN_TILEMAP_DIM, LF_TERRAIN_SIZE);
 	self->sky = lrg_sky_dome_new();
+	self->painted = lf_sky_new(lf_assets_get_vfs(assets));
+	self->sky_weather = LF_SKY_WEATHER_NORMAL;
 
 	if (clock != NULL) {
 		/* the owner polls its clock's changes; never steal them */
@@ -915,8 +927,10 @@ lf_overworld_update(
 		map_pixel_changed(self);
 
 	/* 3. and 4. stream */
+	lf_perf_begin(LF_PERF_STREAM);
 	apply_plan(self);
 	load_queued(self, self->budget);
+	lf_perf_end(LF_PERF_STREAM);
 
 	/* 5. animate */
 	g_hash_table_iter_init(&iter, self->pixels);
@@ -1208,28 +1222,178 @@ lf_overworld_upload(
 }
 
 /*
+ * update_painted_sky:
+ * Daggerfall's sky (DaggerfallSky.ApplyTimeAndSpace): the set of the
+ * player's climate by season or weather, the frame by the sky curve, the
+ * night picture at night.  Returns %FALSE when the SKY/NITE files cannot
+ * be read; the gradient dome stays then (warned once).
+ */
+static gboolean
+update_painted_sky(LfOverworld *self)
+{
+	g_autoptr(GError) error = NULL;
+	LfClimateSettings settings;
+	LfSkySelection selection;
+	gint x;
+	gint y;
+
+	if (self->sky_warned)
+		return FALSE;
+
+	lf_streaming_plan_get_current_map_pixel(self->plan, &x, &y);
+	lf_maps_file_get_world_climate_settings(lf_maps_file_get_climate_index(self->maps, x, y),
+	                                        &settings);
+	lf_sky_select(settings.sky_base, (gint)lf_world_time_get_season(self->clock),
+	              self->sky_weather, lf_world_time_is_night(self->clock),
+	              lf_world_time_get_sky_frame(self->clock), &selection);
+
+	if (!lf_sky_set_selection(self->painted, &selection, &error)) {
+		g_warning("overworld: no classic sky (%s); using the gradient sky", error->message);
+		self->sky_warned = TRUE;
+		return FALSE;
+	}
+	return lf_sky_apply(self->painted, self->sky);
+}
+
+/*
  * update_sky:
- * Colours from the dome's time-of-day keyframes at the clock's hour;
- * the sun follows LfWorldTime (SunlightManager), whose direction is the
- * way the light travels, so the dome gets its negation.
+ * The painted sky when the data has it; otherwise colours from the
+ * dome's time-of-day keyframes at the clock's hour with the sun
+ * following LfWorldTime (SunlightManager), whose direction is the way
+ * the light travels, so the dome gets its negation.  Either way the
+ * horizon colour is kept for the fog.
  */
 static void
 update_sky(LfOverworld *self)
 {
 	GrlVector3 towards_sun;
+	GrlColor horizon;
 	gfloat direction[3];
 	gfloat hours;
 
-	hours = (gfloat)lf_world_time_get_hour(self->clock) +
-	        (gfloat)lf_world_time_get_minute(self->clock) / 60.0f +
-	        (gfloat)(lf_world_time_get_second(self->clock) / 3600.0);
-	lrg_sky_dome_set_time_of_day(self->sky, hours);
+	if (!update_painted_sky(self)) {
+		hours = (gfloat)lf_world_time_get_hour(self->clock) +
+		        (gfloat)lf_world_time_get_minute(self->clock) / 60.0f +
+		        (gfloat)(lf_world_time_get_second(self->clock) / 3600.0);
+		lrg_sky_dome_set_time_of_day(self->sky, hours);
 
-	lf_world_time_get_sun_direction(self->clock, direction);
-	towards_sun.x = -direction[0];
-	towards_sun.y = -direction[1];
-	towards_sun.z = -direction[2];
-	lrg_sky_dome_set_sun_direction(self->sky, &towards_sun);
+		lf_world_time_get_sun_direction(self->clock, direction);
+		towards_sun.x = -direction[0];
+		towards_sun.y = -direction[1];
+		towards_sun.z = -direction[2];
+		lrg_sky_dome_set_sun_direction(self->sky, &towards_sun);
+	}
+
+	lrg_sky_dome_get_horizon_color(self->sky, &horizon);
+	self->sky_horizon[0] = (gfloat)horizon.r / 255.0f;
+	self->sky_horizon[1] = (gfloat)horizon.g / 255.0f;
+	self->sky_horizon[2] = (gfloat)horizon.b / 255.0f;
+}
+
+/* documented in lf-sky-private.h */
+void
+lf_overworld_get_sky_horizon_color(
+	LfOverworld *self,
+	gfloat      *rgb
+){
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+	g_return_if_fail(rgb != NULL);
+
+	memcpy(rgb, self->sky_horizon, sizeof(self->sky_horizon));
+}
+
+/* documented in lf-sky-private.h */
+void
+lf_overworld_set_sky_weather(
+	LfOverworld *self,
+	gint         weather_style
+){
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+
+	self->sky_weather = weather_style;
+}
+
+/* the environment variable that turns map pixel culling off (debug) */
+#define NO_CULL_ENV "LIBREFALL_NO_CULL"
+
+/*
+ * current_frustum:
+ * The frustum of the camera rlgl draws with now (the template's 3D
+ * mode: the modelview is the camera's view).  Returns %FALSE when
+ * culling is switched off.
+ */
+static gboolean
+current_frustum(LfFrustum *frustum)
+{
+	static gint culling = -1;
+	Matrix view;
+	Matrix projection;
+	gfloat v[16];
+	gfloat p[16];
+
+	if (culling < 0)
+		culling = g_getenv(NO_CULL_ENV) == NULL ? 1 : 0;
+	if (!culling)
+		return FALSE;
+
+	view = rlGetMatrixModelview();
+	projection = rlGetMatrixProjection();
+	v[0] = view.m0;   v[1] = view.m1;   v[2] = view.m2;   v[3] = view.m3;
+	v[4] = view.m4;   v[5] = view.m5;   v[6] = view.m6;   v[7] = view.m7;
+	v[8] = view.m8;   v[9] = view.m9;   v[10] = view.m10; v[11] = view.m11;
+	v[12] = view.m12; v[13] = view.m13; v[14] = view.m14; v[15] = view.m15;
+	p[0] = projection.m0;   p[1] = projection.m1;   p[2] = projection.m2;   p[3] = projection.m3;
+	p[4] = projection.m4;   p[5] = projection.m5;   p[6] = projection.m6;   p[7] = projection.m7;
+	p[8] = projection.m8;   p[9] = projection.m9;   p[10] = projection.m10; p[11] = projection.m11;
+	p[12] = projection.m12; p[13] = projection.m13; p[14] = projection.m14; p[15] = projection.m15;
+	lf_frustum_init(frustum, v, p);
+	return TRUE;
+}
+
+/*
+ * draw_terrain_chunks:
+ * The loaded chunks whose box (in draw space: absolute minus the
+ * terrain's origin) the camera can see.
+ */
+static void
+draw_terrain_chunks(
+	LfOverworld     *self,
+	const LfFrustum *frustum
+){
+	GHashTableIter iter;
+	gpointer value;
+	gdouble origin[3];
+
+	if (frustum == NULL) {
+		lrg_terrain_draw(self->terrain);
+		lf_perf_count(LF_PERF_COUNT_CHUNKS, lrg_terrain_get_chunk_count(self->terrain));
+		return;
+	}
+
+	lrg_terrain_get_origin(self->terrain, &origin[0], &origin[1], &origin[2]);
+	g_hash_table_iter_init(&iter, self->pixels);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		PixelRecord *rec;
+		gdouble lo[3];
+		gdouble hi[3];
+		gfloat min[3];
+		gfloat max[3];
+		guint axis;
+
+		rec = (PixelRecord *)value;
+		if (!rec->has_chunk ||
+		    !lrg_terrain_get_chunk_bounds(self->terrain, rec->x, rec->y, &lo[0], &lo[1], &lo[2],
+		                                  &hi[0], &hi[1], &hi[2]))
+			continue;
+		for (axis = 0; axis < 3; axis++) {
+			min[axis] = (gfloat)(lo[axis] - origin[axis]);
+			max[axis] = (gfloat)(hi[axis] - origin[axis]);
+		}
+		if (!lf_frustum_test_box(frustum, min, max))
+			continue;
+		lrg_terrain_draw_chunk(self->terrain, rec->x, rec->y);
+		lf_perf_count(LF_PERF_COUNT_CHUNKS, 1);
+	}
 }
 
 void
@@ -1237,6 +1401,8 @@ lf_overworld_draw(
 	LfOverworld  *self,
 	const gfloat *camera_position
 ){
+	LfFrustum frustum;
+	gboolean culling;
 	g_autoptr(GError) error = NULL;
 	GHashTableIter iter;
 	gpointer value;
@@ -1247,10 +1413,12 @@ lf_overworld_draw(
 	g_return_if_fail(camera_position != NULL);
 
 	/* lazy upload of what the last updates loaded */
+	lf_perf_begin(LF_PERF_UPLOAD);
 	if (self->needs_upload && !lf_overworld_upload(self, &error) && !self->upload_warned) {
 		g_warning("overworld: upload failed: %s", error->message);
 		self->upload_warned = TRUE;
 	}
+	lf_perf_end(LF_PERF_UPLOAD);
 
 	/* 1. sky, centred on the eye with depth off */
 	eye.x = camera_position[0];
@@ -1260,20 +1428,25 @@ lf_overworld_draw(
 		self->sky_radius = lf_overworld_get_draw_distance(self) * SKY_RADIUS_RATIO;
 		lrg_sky_dome_set_radius(self->sky, self->sky_radius);
 	}
+	lf_perf_begin(LF_PERF_SKY);
 	update_sky(self);
 	lrg_sky_dome_draw(self->sky, &eye);
+	lf_perf_end(LF_PERF_SKY);
 
 	/* 2. terrain (its own floating origin), lit while a lighting draws
 	 * (the shader reference is dropped again right away, as for the
 	 * model batches) */
+	lf_perf_begin(LF_PERF_TERRAIN);
+	culling = current_frustum(&frustum);
 	shader = lf_lighting_get_draw_shader();
 	if (shader != NULL)
 		lrg_terrain_set_shader(self->terrain, shader);
-	lrg_terrain_draw(self->terrain);
+	draw_terrain_chunks(self, culling ? &frustum : NULL);
 	if (shader != NULL)
 		lrg_terrain_set_shader(self->terrain, NULL);
+	lf_perf_end(LF_PERF_TERRAIN);
 
-	/* 3. pixel scenes, each translated to its anchor */
+	/* 3. pixel scenes the camera can see, each translated to its anchor */
 	g_hash_table_iter_init(&iter, self->pixels);
 	while (g_hash_table_iter_next(&iter, NULL, &value)) {
 		PixelRecord *rec;
@@ -1284,10 +1457,27 @@ lf_overworld_draw(
 		if (rec->scene == NULL || !rec->uploaded)
 			continue;
 		lf_overworld_get_pixel_scene_origin(self, rec->x, rec->y, origin);
+		if (culling) {
+			gfloat min[3];
+			gfloat max[3];
+			guint axis;
+
+			if (!lf_scene_get_draw_bounds(rec->scene, min, max))
+				continue;
+			for (axis = 0; axis < 3; axis++) {
+				min[axis] += origin[axis];
+				max[axis] += origin[axis];
+			}
+			if (!lf_frustum_test_box(&frustum, min, max)) {
+				lf_perf_count(LF_PERF_COUNT_SCENES_CULLED, 1);
+				continue;
+			}
+		}
 		local_eye[0] = camera_position[0] - origin[0];
 		local_eye[1] = camera_position[1] - origin[1];
 		local_eye[2] = camera_position[2] - origin[2];
 
+		lf_perf_count(LF_PERF_COUNT_SCENES, 1);
 		grl_rlgl_push_matrix();
 		grl_rlgl_translatef(origin[0], origin[1], origin[2]);
 		lf_scene_draw(rec->scene, local_eye);
@@ -1304,6 +1494,8 @@ lf_overworld_release_gpu(LfOverworld *self)
 	g_return_if_fail(LF_IS_OVERWORLD(self));
 
 	lrg_terrain_unload(self->terrain);
+	lf_sky_release_gpu(self->painted);
+	lrg_sky_dome_set_band_texture(self->sky, NULL);
 
 	/* LfScene has no unload: dropping the scene frees its meshes now,
 	 * while the context is alive */

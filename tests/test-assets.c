@@ -299,6 +299,150 @@ test_model_batch(
 	g_assert_cmpuint(lf_model_batch_get_triangle_count(batch), ==, 4);
 }
 
+/* one pixel of @image (r, a) */
+static void
+pixel_ra(
+	GrlImage *image,
+	gint      x,
+	gint      y,
+	guint8   *r,
+	guint8   *a
+){
+	g_autoptr(GrlColor) c = NULL;
+
+	c = grl_image_get_pixel(image, x, y);
+	g_assert_nonnull(c);
+	*r = c->r;
+	*a = c->a;
+}
+
+/* ClimateSwaps.IsExteriorWindow and the window glass mask */
+static void
+test_window_mask(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GBytes) texture = NULL;
+	g_autoptr(GrlImage) mask = NULL;
+	g_autoptr(GrlImage) plain = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = NULL;
+	guint8 r;
+	guint8 a;
+
+	(void)data;
+
+	/* the window records of the DFU table */
+	g_assert_true(lf_assets_is_exterior_window(9, 3));
+	g_assert_true(lf_assets_is_exterior_window(309, 3));   /* climate variant */
+	g_assert_false(lf_assets_is_exterior_window(9, 2));
+	g_assert_true(lf_assets_is_exterior_window(75, 5));    /* gables */
+	g_assert_true(lf_assets_is_exterior_window(179, 0));
+	g_assert_true(lf_assets_is_exterior_window(180, 2));
+	g_assert_false(lf_assets_is_exterior_window(180, 1));
+	g_assert_true(lf_assets_is_exterior_window(183, 0));
+	g_assert_true(lf_assets_is_exterior_window(36, 2));    /* special case */
+	g_assert_true(lf_assets_is_exterior_window(151, 3));
+	g_assert_false(lf_assets_is_exterior_window(210, 3));  /* lights */
+	g_assert_false(lf_assets_is_exterior_window(377, 3));  /* spells */
+	g_assert_false(lf_assets_is_exterior_window(280, 0));
+	g_assert_false(lf_assets_is_exterior_window(1, 3));
+
+	/* TEXTURE.009: one 256 x 1 record per index, texel x holds (r + x):
+	 * record 3's texel 252 is 0xFF, glass */
+	texture = lf_td_texture_archive(4, 256, 1);
+	path = g_build_filename(f->arena2, "TEXTURE.009", NULL);
+	g_assert_true(g_file_set_contents(path, g_bytes_get_data(texture, NULL),
+	                                  (gssize)g_bytes_get_size(texture), &error));
+	mask = lf_assets_load_window_mask(f->assets, 9, 3, 0, &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(grl_image_get_width(mask), ==, 256);
+	g_assert_cmpint(grl_image_get_height(mask), ==, 1);
+	pixel_ra(mask, 252, 0, &r, &a);
+	g_assert_cmpuint(r, ==, 255);
+	g_assert_cmpuint(a, ==, 255);
+	pixel_ra(mask, 251, 0, &r, &a);
+	g_assert_cmpuint(r, ==, 0);
+	g_assert_cmpuint(a, ==, 255);
+
+	/* a record without glass is all black; a missing one an error */
+	plain = lf_assets_load_window_mask(f->assets, 210, 0, 0, &error);
+	g_assert_no_error(error);
+	pixel_ra(plain, 0, 0, &r, &a);
+	g_assert_cmpuint(r, ==, 0);
+	g_assert_null(lf_assets_load_window_mask(f->assets, 210, 9, 0, &error));
+	g_assert_nonnull(error);
+
+	/* no window, no texture and no error (headless: nothing uploads) */
+	g_clear_error(&error);
+	g_assert_null(lf_assets_get_window_emission(f->assets, 210, 0, 0, &error));
+	g_assert_no_error(error);
+}
+
+/* ghosts, wraiths and Lysandus: grey ramp, 70 % opaque, opaque eyes */
+static void
+test_spectral(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GBytes) texture = NULL;
+	g_autoptr(GrlImage) image = NULL;
+	g_autoptr(GrlImage) opaque = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = NULL;
+	guint8 r;
+	guint8 a;
+
+	(void)data;
+	g_assert_true(lf_assets_is_spectral_archive(273));
+	g_assert_true(lf_assets_is_spectral_archive(278));
+	g_assert_true(lf_assets_is_spectral_archive(473));
+	g_assert_false(lf_assets_is_spectral_archive(274));
+
+	/* TEXTURE.273 record 0: texel x holds index x; ART_PAL maps i to
+	 * red i */
+	texture = lf_td_texture_archive(1, 256, 1);
+	path = g_build_filename(f->arena2, "TEXTURE.273", NULL);
+	g_assert_true(g_file_set_contents(path, g_bytes_get_data(texture, NULL),
+	                                  (gssize)g_bytes_get_size(texture), &error));
+	image = lf_assets_load_texture_image(f->assets, 273, 0, 0, TRUE, &error);
+	g_assert_no_error(error);
+
+	pixel_ra(image, 0, 0, &r, &a);      /* index 0: transparent */
+	g_assert_cmpuint(a, ==, 0);
+	pixel_ra(image, 10, 0, &r, &a);     /* 96 - 10 = 86, the shroud */
+	g_assert_cmpuint(r, ==, 86);
+	g_assert_cmpuint(a, ==, 180);
+	pixel_ra(image, 14, 0, &r, &a);     /* eyes: 247, opaque */
+	g_assert_cmpuint(r, ==, 247);
+	g_assert_cmpuint(a, ==, 255);
+
+	/* model surfaces (no cutout) of the archive are left alone */
+	opaque = lf_assets_load_texture_image(f->assets, 273, 0, 0, FALSE, &error);
+	g_assert_no_error(error);
+	pixel_ra(opaque, 10, 0, &r, &a);
+	g_assert_cmpuint(r, ==, 10);
+	g_assert_cmpuint(a, ==, 255);
+}
+
+/* the texture filter names; mipmapped point by default (DFU) */
+static void
+test_texture_filter(
+	Fixture       *f,
+	gconstpointer  data
+){
+	(void)data;
+
+	g_assert_cmpstr(lf_assets_get_texture_filter(f->assets), ==, "point-mipmapped");
+	g_assert_true(lf_assets_set_texture_filter(f->assets, "point"));
+	g_assert_cmpstr(lf_assets_get_texture_filter(f->assets), ==, "point");
+	g_assert_true(lf_assets_set_texture_filter(f->assets, "Trilinear"));
+	g_assert_cmpstr(lf_assets_get_texture_filter(f->assets), ==, "trilinear");
+	g_assert_true(lf_assets_set_texture_filter(f->assets, "bilinear"));
+	g_assert_false(lf_assets_set_texture_filter(f->assets, "anisotropic"));
+	g_assert_cmpstr(lf_assets_get_texture_filter(f->assets), ==, "bilinear");
+}
+
 static void
 test_coords(void)
 {
@@ -331,6 +475,9 @@ main(
 	ADD("/assets/texture-hook", test_texture_hook);
 	ADD("/assets/mesh-cache", test_mesh_cache);
 	ADD("/assets/model-batch", test_model_batch);
+	ADD("/assets/window-mask", test_window_mask);
+	ADD("/assets/texture-filter", test_texture_filter);
+	ADD("/assets/spectral", test_spectral);
 
 #undef ADD
 

@@ -1,0 +1,73 @@
+#+title: Lane requests: render
+#+description: What the rendering lane needs from integration: the libregnum branch, the debug grid one-liner in lf-game.c, the texture filter option, and the side findings of the rendering audit that belong to other files
+#+authors: Zach Podbielniak
+#+categories: librefall design rendering
+#+created: 2026-10-16T06:00:00-04:00
+#+updated: 2026-10-16T06:00:00-04:00
+#+version: 0.1.0
+
+* Status: open
+
+Branch =feat/lane-render= (librefall) on top of master (M6 merged in), and =feat/render-fixes= in libregnum, branched from =feat/weather-render= (whose distance fog it uses).  The lane fixed the defects of the rendering audit D2, D3, D5-D12; D4 (dungeon water) belongs to the movement lane and D1 to this request.
+
+* 1. libregnum: merge =feat/render-fixes= and bump the submodule
+
+The librefall branch does not build against libregnum =master=: it needs both libregnum branches.
+
+| Commit (libregnum)                                     | Adds                                                                                           |
+|--------------------------------------------------------+------------------------------------------------------------------------------------------------|
+| =feat/weather-render= (two commits, already a branch)  | =LrgLightSet= distance fog, lit billboard fog, the weather renderers                         |
+| =feat(graphics): add lrg_texture_set_sampling()=       | =LrgTextureSampling= (=point=, =point-mipmapped=, =bilinear=, =trilinear=), =graphics/lrg-texture-sampling.h= |
+| =feat(graphics): ... light grid, soft light limit, emission maps= | =lrg_light_set_set_grid()=, =get_grid_light(_count)()=, =set_light_limit()=, =limit_light()=, =set_emission()=; =lrg_static_batch_set_material_emission()= |
+
+Merge =feat/render-fixes= (it contains =feat/weather-render=) into libregnum =master=, then point =deps/libregnum= at the merge.  Docs: =docs/modules/graphics/{light-set,static-batch,texture-sampling,index}.org=; tests: =tests/test-light-set.c= (=/light-set/grid=, =/limit=, =/texture-sampling=, =/shader-grid-emission= with a display).
+
+* 2. D1: the libregnum debug grid in every 3D frame (=src/game/lf-game.c=)
+
+=LfGameWindow= does not override =LrgGame3DTemplateClass.draw_world=, so libregnum's default draws =grl_draw_grid(20, 1.0f)= before the world every frame (visible on interior floors near the origin).  One line in =lf_game_window_class_init()=:
+
+#+begin_src c
+	t3d_class->draw_world = NULL;   /* the game states draw the world; no debug grid */
+#+end_src
+
+(or a no-op =lf_game_window_draw_world()=).  A window-script check: an interior shot (the tavern of =tests/window/m3-windows.lua= or similar) with no pure white pixels on the floor.
+
+* 3. Configuration: =video.texture-filter=
+
+A new string option, schema property =video-texture-filter= in =src/config/lf-config.c= (then =make regen=):
+
+| Key                    | Type   | Default            | Values                                                        |
+|------------------------+--------+--------------------+---------------------------------------------------------------|
+| =video.texture-filter= | string | ="point-mipmapped"= | =point=, =point-mipmapped=, =bilinear=, =trilinear=           |
+
+Wiring: where the session or game creates its =LfAssets=, call =lf_assets_set_texture_filter(assets, value)= (returns =FALSE= for an unknown name: warn and keep the default); on a live change, set it again and call =lf_assets_clear_gpu()= so the next uploads use it (the scenes re-upload their textures through the assets cache).  Documentation row for =docs/configuration/reference.org= (generated) and a line in =docs/assets/overview.org= (already describes the filters).  The default already is =point-mipmapped= without the option (Daggerfall Unity's =MainFilterMode= Point with =MipMaps=).
+
+The light grid, the light limit and the window colours are numbers in =data/tables/lighting.yaml= (=shading/=, =windows/=), not options; no other configuration keys are needed.
+
+* 4. Nothing else in shared files
+
+- No new hook points, enums, script functions or =librefall.h= entries: the new public functions are in headers =librefall.h= already includes (=assets/lf-assets.h=); the sky (=src/world/lf-sky.c=) is private (=src/world/lf-sky-private.h=).
+- The session's weather reaches the fog and the sky through =LfLighting= (=lf_lighting_update()= reads =lf_session_get_weather()=), so =lf-session.c= needs no change.
+
+* 5. Side findings for other files (investigated, not changed)
+
+** WALLAA02.RMB "building 1 does not exist" (=src/world/lf-location-builder.c=, =lf-interior-builder.c=, door activation)
+
+Wall and gate blocks have doors in sub-records past the block's building list (WALLAA02: two door-bearing records, one building).  =lf.world.object_building()= and the interior builder then name record 1 and fail with =LF_ERROR=.  Daggerfall Unity creates those static doors too but =PlayerActivate= returns silently when =BuildingDirectory.GetBuildingSummary()= finds no building for the key (=Game/PlayerActivate.cs= around lines 355 and 1072).  Fix in the activation path (not this lane's files): a static door whose record is not below the block's building count is not a building door: activation does nothing, no warning; =object_building()= returns nil for it.  Optionally the location builder can skip recording such doors as building doors.
+
+** =lf.magic.cast("Shock", true)= launches no missile: not a bug
+
+Shock's effect bundle is =Damage-Health,touch,...= (=lf.magic.spell_effect("Shock", 0)=): a touch spell, which never launches a missile in Daggerfall or DFU.  The audit script expected one; use a target-at-range spell (Fireball) for missile checks.
+
+** Castle Daggerfall starts facing walls: matches DFU
+
+=lf.world.enter_dungeon("Daggerfall")= puts the player on the enter marker facing north, which is what DFU's =PlayerEnterExit.StartDungeonInterior()= does (=MovePlayerToMarker(marker)= then =SetFacing(Vector3.forward)=).  Entering through the castle door instead faces away from the exit door (librefall does that too).  No change.
+
+** The modern skin's explicit =ui.scale=
+
+D11 caps the classic skin's explicit scale at the largest scale that fits; =lf_ui_skin_modern_compute_scale()= (=src/ui/lf-ui-skin-modern.c=, outside this lane) still returns an explicit scale unchecked and would clip the same way.  Same rule: =MIN(scale, fit)= when the window size is known.
+
+** Not ported
+
+- DFU's spectral emission map (the ghosts' eyes glow in the dark): billboards are lit per quad, so the eyes are lit with the body.  Needs per-texel emission in =LrgBillboardBatch= (libregnum).
+- Moons: Daggerfall Unity's =DaggerfallSky= draws none (the night picture and the stars only), so neither does librefall.

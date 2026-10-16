@@ -16,7 +16,7 @@
 | =LfStreamingPlan=    | =LfOverworld=  | which pixels are loaded, map pixel changes, floating origin (=world.view-distance=) |
 | =LfWorldTime=        | =LfOverworld=  | the Daggerfall clock (=world.time-scale=)                                       |
 | =LrgTerrain=         | =LfOverworld=  | one chunk per loaded pixel: resolution 128, size =LF_TERRAIN_SIZE= (819.2)     |
-| =LrgSkyDome=         | =LfOverworld=  | gradient sky and sun, driven by the clock                                      |
+| =LrgSkyDome=         | =LfOverworld=  | the painted SKY??.DAT sky on its band (=LfSky=, [[file:sky.org][sky.org]]); gradient and sun without the files |
 | pixel records        | =LfOverworld=  | per loaded pixel: an =LfScene= (location + nature), its location, its anchor   |
 | pending queue        | =LfOverworld=  | pixels waiting to load, nearest first                                          |
 | features' =LfScene=  | =LfGame=       | flats added by features and scripts (third-person body, =lf.spawn_flat=)      |
@@ -111,9 +111,9 @@ Consequences:
 =lf_overworld_draw(eye)= must run inside the 3D pass, before the rest of the world:
 
 1. Lazy upload (=lf_overworld_upload()=): textures for queued materials (=lf_assets_get_texture(ground archive, record)=, point-filtered; a missing texture is logged and the material draws white), =lrg_terrain_upload()= for new chunks, =lf_scene_upload()= for new pixel scenes.  A failure is logged once and retried next frame.
-2. Sky: =lrg_sky_dome_set_time_of_day()= with the clock's fractional hour (libregnum's default midnight/dawn/noon/dusk keyframes give the colours), then the sun direction from =lf_world_time_get_sun_direction()= (negated: the world time gives the direction light travels) replaces the dome's own arc.  Radius 0.9 x the draw distance, centred on the eye, depth off.
-3. Terrain: =lrg_terrain_draw()=.
-4. Pixel scenes, each translated to its scene origin.
+2. Sky: the classic painted sky of the player's climate, season and hour (=LfSky=, see [[file:sky.org][sky.org]]); its horizon colour is kept for the exterior fog.  Without SKY files: =lrg_sky_dome_set_time_of_day()= with the clock's fractional hour (libregnum's default midnight/dawn/noon/dusk keyframes give the colours), then the sun direction from =lf_world_time_get_sun_direction()= (negated: the world time gives the direction light travels) replaces the dome's own arc.  Radius 0.9 x the draw distance, centred on the eye, depth off.
+3. Terrain: the chunks inside the camera's view frustum (=lrg_terrain_draw_chunk()= for each chunk whose bounds pass =lf_frustum_test_box()=).
+4. Pixel scenes inside the frustum (by =lf_scene_get_draw_bounds()=, models, flat quads and objects), each translated to its scene origin.  Their billboard batches keep the nature flats in GPU buffers (libregnum's GPU path).  =LIBREFALL_NO_CULL=1= draws every chunk and scene.  See [[file:performance.org][performance.org]].
 
 Everything is unlit (no =LrgLightSet=); night only darkens the sky.  =lf_overworld_get_draw_distance()= is =(view distance + 0.5) x 819.2=; =LfGame= raises the camera's far plane to it (at least 2000) when the window is configured.
 
@@ -158,9 +158,9 @@ Sentinel Docks, Alik'r Desert (overworld)
 * Limits and deviations
 
 - One pixel per update by default; at Daggerfall Unity's walking speeds a pixel takes minutes to cross, so the queue keeps up, but a teleport shows the new pixels over a few frames (=lf.teleport= relies on this).
-- No terrain LOD or culling: every loaded chunk and every billboard is drawn each frame.  Nature density follows Daggerfall Unity (up to one flat per ground tile), so a view distance of 2 can hold over 100000 billboards.
-- Locations and nature are synchronous on the main thread (Daggerfall Unity uses jobs).
+- No terrain LOD; chunks and pixel scenes outside the view are culled, the rest drawn whole.  Nature density follows Daggerfall Unity (up to one flat per ground tile), so a view distance of 2 holds over 100000 billboards; they live in GPU buffers and turn in a vertex shader (about 1 ms of GPU on a Radeon 890M for the visible part).
+- Locations and nature are synchronous on the main thread (Daggerfall Unity uses jobs): about 14 ms per map pixel, one a frame, so crossing a pixel boundary costs a few long frames ([[file:performance.org][performance.org]]).
 - Location areas are whole map pixels for the enter/exit hooks.
 - No collision with buildings yet; the body follows the terrain only (locations sit on their flattened ground, so streets are walkable).
-- Unlit; no fog, clouds, stars or weather.  The sky dome uses libregnum's default keyframes rather than Daggerfall's SKY palettes.
+- The sky's weather style comes from the session's weather each frame (=LfLighting= calls =lf_overworld_set_sky_weather()=); an overworld outside a session keeps the normal sky.
 - Dungeon and building entry from the overworld is not wired yet (the =--dungeon= / =--building= viewers stay separate).

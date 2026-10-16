@@ -7,6 +7,20 @@
 
 #include "librefall.h"
 
+#include <libregnum.h>
+
+/* the palette index of window glass (BaseImageFile.GetWindowColors32) */
+#define WINDOW_INDEX (0xFF)
+
+/* TextureReader.SetSpectral(): eyes, the grey ramp and the shroud alpha */
+#define SPECTRAL_EYES_RESERVED (14)
+#define SPECTRAL_EYES_PATCHED  (247)
+#define SPECTRAL_GRAY_START    (96)
+#define SPECTRAL_ALPHA         (180)
+
+/* window emission masks share the texture cache under this key bit */
+#define EMISSION_KEY_BIT ((guint64)1 << 63)
+
 #define TEXTURE_KEY(archive, record, frame, cutout) \
 	((guint64)(archive) << 40 | (guint64)(record) << 24 | \
 	 (guint64)(frame) << 1 | (guint64)((cutout) ? 1 : 0))
@@ -21,6 +35,18 @@ struct _LfAssets {
 	GHashTable   *texture_files;  /* GUINT_TO_POINTER(archive) -> LfTextureFile* */
 	GHashTable   *meshes;         /* GUINT_TO_POINTER(model id) -> LfMesh* */
 	GHashTable   *textures;       /* guint64* key -> GrlTexture* */
+	gint          sampling;       /* LrgTextureSampling of opaque textures */
+};
+
+/* the texture filter names (LrgTextureSampling nicks) */
+static const struct {
+	const gchar *name;
+	gint         sampling;
+} filter_names[] = {
+	{ "point", LRG_TEXTURE_SAMPLING_POINT },
+	{ "point-mipmapped", LRG_TEXTURE_SAMPLING_POINT_MIPMAPPED },
+	{ "bilinear", LRG_TEXTURE_SAMPLING_BILINEAR },
+	{ "trilinear", LRG_TEXTURE_SAMPLING_TRILINEAR }
 };
 
 G_DEFINE_FINAL_TYPE(LfAssets, lf_assets, G_TYPE_OBJECT)
@@ -77,6 +103,8 @@ lf_assets_init(LfAssets *self)
 	                                     NULL, (GDestroyNotify)lf_mesh_unref);
 	self->textures = g_hash_table_new_full(g_int64_hash, g_int64_equal,
 	                                       g_free, g_object_unref);
+	/* DFU MaterialReader: MainFilterMode Point, MipMaps true */
+	self->sampling = LRG_TEXTURE_SAMPLING_POINT_MIPMAPPED;
 }
 
 LfAssets *
@@ -214,6 +242,68 @@ lf_assets_get_billboard_size(
 }
 
 /*
+ * decode_spectral:
+ * Daggerfall Unity's spectral look (TextureReader.SetSpectral() and
+ * GetColor32(..., spectralEyesPatched, 180); MIT, Copyright (C)
+ * 2009-2023 Daggerfall Workshop): ghosts, wraiths and Lysandus are drawn
+ * through a grey ramp (index i becomes 96 - i, so bones are brighter
+ * than the shroud) at alpha 180 (about 70 percent), their eyes (index
+ * 14) as index 247 fully opaque; index 0 stays transparent.
+ */
+static GrlImage *
+decode_spectral(
+	LfIndexedImage *indexed,
+	LfPalette      *palette
+){
+	g_autoptr(LfIndexedImage) remapped = NULL;
+	g_autoptr(GBytes) pixels = NULL;
+	g_autoptr(GBytes) rgba = NULL;
+	const guint8 *src;
+	guint8 *dst;
+	guint8 *out;
+	gsize n;
+	gsize i;
+
+	n = (gsize)lf_indexed_image_get_width(indexed) * lf_indexed_image_get_height(indexed);
+	src = (const guint8 *)g_bytes_get_data(lf_indexed_image_get_pixels(indexed), NULL);
+	dst = (guint8 *)g_malloc(n);
+	for (i = 0; i < n; i++) {
+		if (src[i] == SPECTRAL_EYES_RESERVED)
+			dst[i] = SPECTRAL_EYES_PATCHED;
+		else if (src[i] > 0)
+			dst[i] = (guint8)(SPECTRAL_GRAY_START - src[i]);
+		else
+			dst[i] = 0;
+	}
+	pixels = g_bytes_new_take(dst, n);
+	remapped = lf_indexed_image_new(lf_indexed_image_get_width(indexed),
+	                                lf_indexed_image_get_height(indexed), pixels);
+	rgba = lf_indexed_image_to_rgba(remapped, palette, LF_TRANSPARENT_INDEX);
+
+	/* the shroud is see-through, the eyes are not */
+	out = (guint8 *)g_bytes_unref_to_data(g_steal_pointer(&rgba), &n);
+	for (i = 0; i * 4 < n; i++) {
+		guint8 index;
+
+		index = ((const guint8 *)g_bytes_get_data(pixels, NULL))[i];
+		if (index != 0 && index != SPECTRAL_EYES_PATCHED)
+			out[i * 4 + 3] = SPECTRAL_ALPHA;
+	}
+	rgba = g_bytes_new_take(out, n);
+	return grl_image_new_from_pixels((gint)lf_indexed_image_get_width(remapped),
+	                                 (gint)lf_indexed_image_get_height(remapped),
+	                                 GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+	                                 (const guint8 *)g_bytes_get_data(rgba, NULL));
+}
+
+gboolean
+lf_assets_is_spectral_archive(guint archive)
+{
+	/* TextureFile.IsSpectralArchive: ghost, wraith, Lysandus */
+	return archive == 273 || archive == 278 || archive == 473;
+}
+
+/*
  * decode_original:
  * Decodes a frame from the game data through ART_PAL.COL.  Model
  * surfaces are opaque; billboards treat index 0 as transparent.
@@ -242,6 +332,9 @@ decode_original(
 	indexed = lf_texture_file_get_frame(file, record, frame, error);
 	if (indexed == NULL)
 		return NULL;
+
+	if (cutout && lf_assets_is_spectral_archive(archive))
+		return decode_spectral(indexed, palette);
 
 	rgba = lf_indexed_image_to_rgba(indexed, palette, cutout ? LF_TRANSPARENT_INDEX : -1);
 	return grl_image_new_from_pixels((gint)lf_indexed_image_get_width(indexed),
@@ -344,9 +437,179 @@ lf_assets_get_texture(
 		return NULL;
 	}
 
-	/* Daggerfall art is low resolution: keep texels crisp */
+	/* Daggerfall art is low resolution: keep texels crisp; opaque
+	 * surfaces get the configured sampling (mipmapped point by default,
+	 * which stops distant ground and walls from shimmering), cut-out
+	 * billboards plain point (mipmaps would erode their edges) */
 	grl_texture_set_filter(texture, GRL_TEXTURE_FILTER_POINT);
 	grl_texture_set_wrap(texture, GRL_TEXTURE_WRAP_REPEAT);
+	if (!cutout)
+		lrg_texture_set_sampling(texture, (LrgTextureSampling)self->sampling);
+
+	stored_key = g_new(guint64, 1);
+	*stored_key = key;
+	g_hash_table_insert(self->textures, stored_key, texture);
+	return texture;
+}
+
+gboolean
+lf_assets_set_texture_filter(
+	LfAssets    *self,
+	const gchar *filter
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), FALSE);
+	g_return_val_if_fail(filter != NULL, FALSE);
+
+	for (i = 0; i < G_N_ELEMENTS(filter_names); i++) {
+		if (g_ascii_strcasecmp(filter, filter_names[i].name) == 0) {
+			self->sampling = filter_names[i].sampling;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+const gchar *
+lf_assets_get_texture_filter(LfAssets *self)
+{
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+
+	for (i = 0; i < G_N_ELEMENTS(filter_names); i++) {
+		if (filter_names[i].sampling == self->sampling)
+			return filter_names[i].name;
+	}
+	return filter_names[0].name;
+}
+
+/*
+ * lf_assets_is_exterior_window:
+ * Port of ClimateSwaps.IsExteriorWindow() (Daggerfall Unity, MIT,
+ * Copyright (C) 2009-2023 Daggerfall Workshop).
+ */
+gboolean
+lf_assets_is_exterior_window(
+	guint archive,
+	guint record
+){
+	guint set;
+
+	/* spells and lights use normal emission */
+	if ((archive >= 375 && archive <= 379) || archive == 210 || archive == 280)
+		return FALSE;
+
+	/* special cases before the climate set is normalised away */
+	if ((archive == 36 && record == 2) || (archive == 151 && record == 3) ||
+	    (archive == 154 && record == 3) || (archive == 351 && record == 3) ||
+	    (archive == 171 && record == 2) || (archive == 172 && record == 3) ||
+	    (archive == 173 && record == 3))
+		return TRUE;
+
+	set = archive % 100;
+	switch (set) {
+	/* general texture sets: the window is record 3 */
+	case 9: case 10: case 12: case 13: case 14: case 15: case 26: case 27:
+	case 35: case 36: case 38: case 39: case 42: case 43: case 58: case 59:
+	case 61: case 62: case 64: case 65:
+		return record == 3;
+	/* gable sets are all windows */
+	case 75: case 76: case 77:
+		return TRUE;
+	/* CitySpecA: records 0 and 2 */
+	case 79: case 80:
+		return record == 0 || record == 2;
+	/* CitySpecB: record 0 */
+	case 82: case 83:
+		return record == 0;
+	default:
+		return FALSE;
+	}
+}
+
+GrlImage *
+lf_assets_load_window_mask(
+	LfAssets  *self,
+	guint      archive,
+	guint      record,
+	guint      frame,
+	GError   **error
+){
+	g_autoptr(LfIndexedImage) indexed = NULL;
+	LfTextureFile *file;
+	const guint8 *src;
+	guint8 *rgba;
+	GrlImage *image;
+	gsize n;
+	gsize i;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+
+	file = lf_assets_get_texture_file(self, archive, error);
+	if (file == NULL)
+		return NULL;
+	indexed = lf_texture_file_get_frame(file, record, frame, error);
+	if (indexed == NULL)
+		return NULL;
+
+	/* white glass, black everything else, rows as the texture */
+	n = (gsize)lf_indexed_image_get_width(indexed) * lf_indexed_image_get_height(indexed);
+	src = (const guint8 *)g_bytes_get_data(lf_indexed_image_get_pixels(indexed), NULL);
+	rgba = (guint8 *)g_malloc(n * 4);
+	for (i = 0; i < n; i++) {
+		guint8 v;
+
+		v = src[i] == WINDOW_INDEX ? 255 : 0;
+		rgba[i * 4 + 0] = v;
+		rgba[i * 4 + 1] = v;
+		rgba[i * 4 + 2] = v;
+		rgba[i * 4 + 3] = 255;
+	}
+	image = grl_image_new_from_pixels((gint)lf_indexed_image_get_width(indexed),
+	                                  (gint)lf_indexed_image_get_height(indexed),
+	                                  GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, rgba);
+	g_free(rgba);
+	return image;
+}
+
+GrlTexture *
+lf_assets_get_window_emission(
+	LfAssets  *self,
+	guint      archive,
+	guint      record,
+	guint      frame,
+	GError   **error
+){
+	g_autoptr(GrlImage) image = NULL;
+	GrlTexture *texture;
+	guint64 key;
+	guint64 *stored_key;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+
+	if (!lf_assets_is_exterior_window(archive, record))
+		return NULL;
+
+	key = EMISSION_KEY_BIT | TEXTURE_KEY(archive, record, frame, FALSE);
+	texture = (GrlTexture *)g_hash_table_lookup(self->textures, &key);
+	if (texture != NULL)
+		return texture;
+
+	image = lf_assets_load_window_mask(self, archive, record, frame, error);
+	if (image == NULL)
+		return NULL;
+	texture = grl_texture_new_from_image(image);
+	if (texture == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "cannot upload the window mask of TEXTURE.%03u %u-%u (no graphics context?)",
+		            archive, record, frame);
+		return NULL;
+	}
+	grl_texture_set_filter(texture, GRL_TEXTURE_FILTER_POINT);
+	grl_texture_set_wrap(texture, GRL_TEXTURE_WRAP_REPEAT);
+	lrg_texture_set_sampling(texture, (LrgTextureSampling)self->sampling);
 
 	stored_key = g_new(guint64, 1);
 	*stored_key = key;

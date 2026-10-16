@@ -1,0 +1,65 @@
+#+title: Lane requests: performance
+#+description: What the performance lane needs from integration: the libregnum feat/perf branch, a --perf-log option, applying video.vsync and video.target-fps, and the enemy AI and streaming work left to other lanes
+#+authors: Zach Podbielniak
+#+categories: librefall design performance
+#+created: 2026-10-16T06:00:00-04:00
+#+updated: 2026-10-16T06:00:00-04:00
+#+version: 0.1.0
+
+* Status: open
+
+Branch =feat/lane-perf= (librefall) on top of =feat/lane-render=, and =feat/perf= in libregnum on top of =feat/render-fixes= (which contains =feat/weather-render=).  Measurements, causes and fixes: [[file:../../world/performance.org][world/performance.org]].  The lane edited only render and draw code, its own new files, =src/physics/lf-collision-world.c= (a ray box test) and two places in =src/game/lf-game.c=: the frame marks of the timing log around =pre_update= and render audit D1 (=t3d_class->draw_world = NULL=, also requested in [[file:render.org][render.org]]; apply it once).
+
+* 1. libregnum: merge =feat/perf= and bump the submodule
+
+| Commit (libregnum =feat/perf=)                                             | Changes                                                                                     |
+|---------------------------------------------------------------------------+---------------------------------------------------------------------------------------------|
+| =fix(gamemodule): apply the template's target-fps to raylib ...=          | =lrg-standalone-host.c=: =grl_window_set_target_fps()= after =lrg_window_set_target_fps()=  |
+| =perf(graphics): build terrain chunks in one pass and refresh only normals ...= | =lrg-terrain.c=; =docs/modules/graphics/terrain.org=                                   |
+| =perf(graphics): keep settled billboards in GPU buffers ...=              | =lrg-billboard-batch.{c,h}=, private =LRG_LIGHT_SAMPLE_GLSL= / =lrg_light_set_sample_locations()= / =lrg_light_set_upload_sample()= in =lrg-light-set-private.h=; =tests/test-billboard-batch.c= =/gpu-path=; docs |
+| =perf(physics): cull collision mesh instances by cached boxes and an instance tree= | =lrg-collision-mesh.c=; =tests/test-collision-mesh.c= (=/instances/bounds-cache=, =/instances/tree-matches-linear=); =docs/modules/physics/collision-mesh.org= |
+| =perf(graphics): upload a billboard batch of 1024 or more additions at its first draw= | =lrg-billboard-batch.{c,h}=; docs                                                   |
+
+No public API was added or changed.  Merge =feat/perf= into libregnum =master= (it carries =feat/render-fixes=), then point =deps/libregnum= at the merge.  =tests/test-term= aborts in this environment on both =feat/render-fixes= and =feat/perf= (a GTK initialisation warning, unrelated).
+
+* 2. A =--perf-log FILE= option (=src/main.c=, =src/config/lf-config.c=)
+
+The timing log is switched on by =LIBREFALL_PERF_LOG= (in-lane).  Requested: =--perf-log FILE= (=-= or =stderr= for standard error) that sets the variable before the game starts, or better a =debug.perf-log= string option read by =lf_perf_enabled()= through the config (it would then need the config at its first call: pass it from =lf_game_run()=).  Keep the environment variables (=LIBREFALL_PERF_INTERVAL=, =_SPIKE_MS=, =_GPU=, =_UNCAPPED=) for scripts.  Document in =docs/configuration/reference.org= after =make regen=.
+
+* 3. Apply =video.vsync= and =video.target-fps= (=src/game/lf-game.c=, =lf_game_run()=)
+
+Both options exist in the schema and the options window, but nothing reads them: the window always runs with libregnum's defaults (vsync on, 60 FPS).  With the libregnum host fix above they take effect if =lf_game_run()= passes them before =lrg_game_template_run()=:
+
+#+begin_src c
+	gboolean vsync;
+	gint target_fps;
+
+	g_object_get(self->config,
+	             "video-width", &width,
+	             "video-height", &height,
+	             "video-vsync", &vsync,
+	             "video-target-fps", &target_fps,
+	             NULL);
+	...
+	/* the host reads them when it opens the window; the template's
+	 * target-fps runs 1 .. 240, so "uncapped" (0) is its highest rate */
+	if (target_fps <= 0 || target_fps > 240)
+		target_fps = 240;
+	g_object_set(self->window, "vsync", vsync, "target-fps", target_fps, NULL);
+#+end_src
+
+(For a true "uncapped", libregnum's =LrgGameTemplate:target-fps= range would have to start at 0; raylib's =SetTargetFPS(0)= means no cap.)  The lane measured with this patch before moving it here; =LIBREFALL_PERF_UNCAPPED=1= does the same for measurements.
+
+* 4. Enemy AI: the line-of-sight burst (=src/entity/lf-enemy-ai.c=, enemy AI lane)
+
+Every enemy's classic update (every 62.5 ms) runs at the same moment for all enemies, and an enemy without a target checks every entity with a ray (=pick_target()= with infighting).  In Castle Daggerfall that one frame in four costs 25-35 ms (46-53 FPS at 60 Hz) and, below 16 FPS, every frame is a classic update so the load feeds itself (runs stuck at 7-8 FPS).  Suggested, invisible to play:
+
+- give each enemy a random initial =classic_timer= in =[0, CLASSIC_INTERVAL)= at creation (the enemy's own random stream), so classic updates spread over the interval;
+- in =pick_target()=, check the cheap conditions (=may_target()=, distance against the sight range, the hearing range) for all candidates before any ray, and cast rays nearest first, stopping once a seen candidate cannot be beaten on priority;
+- optionally cap the classic updates run per frame and carry the rest to the next frame.
+
+The collision side is already as cheap as it gets per ray (instance tree, cached boxes); the count of rays is the problem.
+
+* 5. Streaming on the main thread (=src/world/lf-overworld.c=, =lf-terrain-sampler.c=)
+
+One map pixel costs about 14 ms on the main thread (sampling 8.5 ms, nature 4.5 ms), one a frame, so each crossing of a pixel boundary drops 2-3 frames at 60 Hz.  A worker thread sampling the pending pixels ahead (=GThreadPool=; =LfWoodsFile=, =LfMapsFile= and =LfTerrainSampler= would need their lazy caches made thread-safe or pre-filled) and the main thread only building the scene from a finished sample would remove it.  Not done in this lane: it touches the sampler's data contract.

@@ -1404,8 +1404,14 @@ test_classic_canvas(void)
 	g_assert_cmpint(lf_ui_skin_classic_compute_scale(0, 640, 400), ==, 2);
 	g_assert_cmpint(lf_ui_skin_classic_compute_scale(0, 639, 400), ==, 1);
 	g_assert_cmpint(lf_ui_skin_classic_compute_scale(0, 100, 100), ==, 1);
-	g_assert_cmpint(lf_ui_skin_classic_compute_scale(3, 100, 100), ==, 3);
-	g_assert_cmpint(lf_ui_skin_classic_compute_scale(99, 100, 100), ==, LF_UI_SKIN_CLASSIC_MAX_SCALE);
+	/* an explicit scale is an upper bound that still fits the window */
+	g_assert_cmpint(lf_ui_skin_classic_compute_scale(3, 100, 100), ==, 1);
+	g_assert_cmpint(lf_ui_skin_classic_compute_scale(99, 100, 100), ==, 1);
+	g_assert_cmpint(lf_ui_skin_classic_compute_scale(4, 1280, 776), ==, 3);
+	g_assert_cmpint(lf_ui_skin_classic_compute_scale(2, 1280, 776), ==, 2);
+	g_assert_cmpint(lf_ui_skin_classic_compute_scale(99, 8000, 8000), ==, LF_UI_SKIN_CLASSIC_MAX_SCALE);
+	/* unknown window size: as configured */
+	g_assert_cmpint(lf_ui_skin_classic_compute_scale(3, 0, 0), ==, 3);
 
 	skin = lf_ui_skin_classic_new();
 	g_assert_true(LF_IS_UI_SKIN(skin));

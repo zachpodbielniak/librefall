@@ -30,6 +30,7 @@
 #include "librefall.h"
 #include "magic/effects/lf-effects-b-private.h"
 #include "world/lf-lighting-private.h"
+#include "world/lf-sky-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -91,6 +92,11 @@ typedef struct {
 	gfloat interior_intensity;
 	gfloat city_radius;
 	gfloat city_intensity;
+	gfloat light_limit;
+	gfloat grid_cell;
+	guint  grid_cells;
+	gfloat window_day[3];
+	gfloat window_night[3];
 } Params;
 
 struct _LfLighting {
@@ -138,6 +144,13 @@ struct _LfLighting {
 	 * hand), replaced every tick by lf_lighting_set_cast_lights() */
 	GArray      *cast_lights;    /* LfSceneLight, engine space */
 	GArray      *cast_ids;       /* guint light set ids of the last upload */
+
+	/* window emission of the space (MaterialReader window styles) */
+	gfloat        window[3];
+
+	/* distance fog (DFU WeatherManager) */
+	LfFogWeather  fog_weather;
+	LfFogSettings fog;            /* resolved by the last update */
 };
 
 G_DEFINE_FINAL_TYPE(LfLighting, lf_lighting, G_TYPE_OBJECT)
@@ -224,6 +237,25 @@ get_params(void)
 		p->interior_intensity = table_number("interior-light/intensity", 1.0f);
 		p->city_radius = table_number("city-light/radius", 18.0f);
 		p->city_intensity = table_number("city-light/intensity", 1.0f);
+		p->light_limit = MAX(table_number("shading/light-limit", 0.0f), 0.0f);
+		p->grid_cell = table_number("shading/grid-cell", 8.0f);
+		p->grid_cells = (guint)CLAMP(table_number("shading/grid-cells", 128.0f), 0.0f,
+		                             (gfloat)LRG_LIGHT_SET_GRID_MAX_CELLS);
+		if (p->grid_cell <= 0.0f || p->grid_cells < 2)
+			p->grid_cells = 0;
+		{
+			gfloat intensity;
+			guint k;
+
+			table_rgb("windows/day-color", p->window_day, 0.0f);
+			intensity = table_number("windows/day-intensity", 0.0f);
+			for (k = 0; k < 3; k++)
+				p->window_day[k] *= intensity;
+			table_rgb("windows/night-color", p->window_night, 0.0f);
+			intensity = table_number("windows/night-intensity", 0.0f);
+			for (k = 0; k < 3; k++)
+				p->window_night[k] *= intensity;
+		}
 
 		g_once_init_leave(&params_once, 1);
 	}
@@ -468,6 +500,7 @@ lf_lighting_init(LfLighting *self)
 	self->have_source = FALSE;
 	self->gpu_dirty = TRUE;
 	self->torch_id = LRG_LIGHT_SET_INVALID_LIGHT;
+	self->fog_weather = LF_FOG_WEATHER_SUNNY;
 	self->spell_on = FALSE;
 	self->spell_id = LRG_LIGHT_SET_INVALID_LIGHT;
 
@@ -869,6 +902,10 @@ lf_lighting_update(
 		self->torch_radius = LF_LIGHTING_TORCH_RADIUS * (gfloat)torch_scale;
 		self->torch_intensity = p->torch_intensity;
 	}
+	/* outside, the torch gets the exposure the sun and ambient get, so a
+	 * wall next to it is never brighter than at noon */
+	if (space == LF_SPACE_EXTERIOR)
+		self->torch_intensity *= p->exposure;
 	if (self->torch_radius <= 0.0f)
 		self->torch_on = FALSE;
 	for (k = 0; k < 3; k++)
@@ -884,6 +921,174 @@ lf_lighting_update(
 			lf_entity_get_effects(LF_ENTITY(lf_session_get_player(session))), session,
 			self->spell_position, self->spell_color, &self->spell_radius,
 			&self->spell_intensity);
+
+	/* --- 6. windows: day glass, lit at night while the city lights
+	 * burn; none inside (DaggerfallInterior: WindowStyle.Disabled) --- */
+	for (k = 0; k < 3; k++)
+		self->window[k] = space != LF_SPACE_EXTERIOR ? 0.0f :
+		                  city_lights ? p->window_night[k] : p->window_day[k];
+
+	/* --- 7. distance fog (WeatherManager.SetFog, SetSkyFogColor) and
+	 * the sky set of the weather (DaggerfallSky.WeatherStyle), from the
+	 * session's weather when it has one --- */
+	if (lf_session_get_weather(session) != NULL) {
+		LfWeather *weather;
+
+		weather = lf_session_get_weather(session);
+		self->fog_weather = lf_lighting_fog_weather_for(lf_weather_get_weather(weather));
+		if (world != NULL && lf_world_get_overworld(world) != NULL)
+			lf_overworld_set_sky_weather(lf_world_get_overworld(world),
+			                             (gint)lf_weather_get_sky_style(weather));
+	}
+	lf_lighting_get_fog_settings(space, self->fog_weather, &self->fog);
+	if (self->fog.enabled && space == LF_SPACE_EXTERIOR && world != NULL &&
+	    lf_world_get_overworld(world) != NULL) {
+		LfOverworld *overworld;
+		gfloat reach;
+
+		overworld = lf_world_get_overworld(world);
+		if (self->fog.sky_color)
+			lf_overworld_get_sky_horizon_color(overworld, self->fog.rgb);
+		/* the terrain ends at the draw distance: be fully fogged there */
+		reach = lf_overworld_get_draw_distance(overworld);
+		if (self->fog.type == LRG_FOG_TYPE_LINEAR && reach > 0.0f)
+			self->fog.end = MIN(self->fog.end, reach);
+	}
+}
+
+/* =========================================================================
+ * Fog
+ * ========================================================================= */
+
+/* DFU WeatherManager.*FogSettings */
+#define FOG_LINEAR_END       (2400.0f)
+#define FOG_RAIN_DENSITY     (0.003f)
+#define FOG_SNOW_DENSITY     (0.005f)
+#define FOG_HEAVY_DENSITY    (0.05f)
+#define FOG_INTERIOR_DENSITY (0.001f)
+#define FOG_DUNGEON_DENSITY  (0.005f)
+
+void
+lf_lighting_get_fog_settings(
+	LfSpace        space,
+	LfFogWeather   weather,
+	LfFogSettings *out
+){
+	g_return_if_fail(out != NULL);
+
+	memset(out, 0, sizeof(*out));
+	switch (space) {
+	case LF_SPACE_EXTERIOR:
+		out->enabled = TRUE;
+		out->sky_color = TRUE;
+		switch (weather) {
+		case LF_FOG_WEATHER_RAIN:
+			out->type = LRG_FOG_TYPE_EXPONENTIAL;
+			out->density = FOG_RAIN_DENSITY;
+			break;
+		case LF_FOG_WEATHER_SNOW:
+			/* denser than rain: SetSkyFogColor turns it grey */
+			out->type = LRG_FOG_TYPE_EXPONENTIAL;
+			out->density = FOG_SNOW_DENSITY;
+			out->sky_color = FALSE;
+			break;
+		case LF_FOG_WEATHER_HEAVY_FOG:
+			out->type = LRG_FOG_TYPE_EXPONENTIAL;
+			out->density = FOG_HEAVY_DENSITY;
+			out->sky_color = FALSE;
+			break;
+		case LF_FOG_WEATHER_SUNNY:
+		case LF_FOG_WEATHER_OVERCAST:
+		default:
+			out->type = LRG_FOG_TYPE_LINEAR;
+			out->start = 0.0f;
+			out->end = FOG_LINEAR_END;
+			break;
+		}
+		if (!out->sky_color)
+			out->rgb[0] = out->rgb[1] = out->rgb[2] = 0.5f;   /* Color.gray */
+		break;
+	case LF_SPACE_INTERIOR:
+		/* SetFog(isInteriorOrDungeonFog): black */
+		out->enabled = TRUE;
+		out->type = LRG_FOG_TYPE_EXPONENTIAL;
+		out->density = FOG_INTERIOR_DENSITY;
+		break;
+	case LF_SPACE_DUNGEON:
+		out->enabled = TRUE;
+		out->type = LRG_FOG_TYPE_EXPONENTIAL;
+		out->density = FOG_DUNGEON_DENSITY;
+		break;
+	case LF_SPACE_NONE:
+	default:
+		break;
+	}
+}
+
+gfloat
+lf_lighting_get_torch_intensity(LfLighting *self)
+{
+	g_return_val_if_fail(LF_IS_LIGHTING(self), 0.0f);
+	return self->torch_on ? self->torch_intensity : 0.0f;
+}
+
+void
+lf_lighting_get_window_emission(
+	LfLighting *self,
+	gfloat     *rgb
+){
+	g_return_if_fail(LF_IS_LIGHTING(self));
+	g_return_if_fail(rgb != NULL);
+
+	memcpy(rgb, self->window, sizeof(self->window));
+}
+
+LfFogWeather
+lf_lighting_fog_weather_for(LfWeatherType weather)
+{
+	switch (weather) {
+	case LF_WEATHER_TYPE_CLOUDY:
+	case LF_WEATHER_TYPE_OVERCAST:
+		return LF_FOG_WEATHER_OVERCAST;
+	case LF_WEATHER_TYPE_FOG:
+		return LF_FOG_WEATHER_HEAVY_FOG;
+	case LF_WEATHER_TYPE_RAIN:
+	case LF_WEATHER_TYPE_THUNDER:
+		return LF_FOG_WEATHER_RAIN;
+	case LF_WEATHER_TYPE_SNOW:
+		return LF_FOG_WEATHER_SNOW;
+	case LF_WEATHER_TYPE_SUNNY:
+	default:
+		return LF_FOG_WEATHER_SUNNY;
+	}
+}
+
+void
+lf_lighting_set_fog_weather(
+	LfLighting   *self,
+	LfFogWeather  weather
+){
+	g_return_if_fail(LF_IS_LIGHTING(self));
+	self->fog_weather = weather;
+}
+
+LfFogWeather
+lf_lighting_get_fog_weather(LfLighting *self)
+{
+	g_return_val_if_fail(LF_IS_LIGHTING(self), LF_FOG_WEATHER_SUNNY);
+	return self->fog_weather;
+}
+
+gboolean
+lf_lighting_get_fog(
+	LfLighting    *self,
+	LfFogSettings *out
+){
+	g_return_val_if_fail(LF_IS_LIGHTING(self), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	*out = self->fog;
+	return out->enabled;
 }
 
 /* =========================================================================
@@ -1159,8 +1364,16 @@ lf_lighting_begin_draw(
 
 	/* without a context or GLSL 330 there is no shader: stay unlit */
 	if (self->light_set == NULL) {
+		const Params *p;
+
+		p = get_params();
 		self->light_set = lrg_light_set_new();
 		self->gpu_dirty = TRUE;
+		/* every light lights its own surroundings (a dungeon has 90, a
+		 * city 155): the light grid instead of the 16 nearest the eye */
+		if (p->grid_cells > 0)
+			lrg_light_set_set_grid(self->light_set, p->grid_cell, p->grid_cells);
+		lrg_light_set_set_light_limit(self->light_set, p->light_limit);
 	}
 	shader = lrg_light_set_get_shader(self->light_set);
 	if (shader == NULL)
@@ -1188,7 +1401,27 @@ lf_lighting_begin_draw(
 		lrg_light_set_set_directional(self->light_set, NULL, NULL);
 	}
 
-	/* selects the 16 lights nearest the eye and uploads the uniforms */
+	/* the fog of the space (uploaded with the other uniforms) */
+	if (self->fog.enabled) {
+		GrlColor fog_color;
+
+		fog_color = to_color(self->fog.rgb);
+		lrg_light_set_set_fog(self->light_set, self->fog.type, &fog_color,
+		                      self->fog.density, self->fog.start, self->fog.end);
+	} else {
+		lrg_light_set_clear_fog(self->light_set);
+	}
+
+	/* window emission (lit windows at night) */
+	{
+		GrlColor window;
+
+		window = to_color(self->window);
+		lrg_light_set_set_emission(self->light_set, &window, 1.0f);
+	}
+
+	/* sorts the lights into the grid around the eye and uploads the
+	 * uniforms */
 	lrg_light_set_apply(self->light_set, eye[0], eye[1], eye[2]);
 
 	draw_shader = shader;

@@ -180,6 +180,13 @@ lf_feature_activate_all(
 	g_return_val_if_fail(LF_IS_GAME(game), NULL);
 	g_return_val_if_fail(LF_IS_CONFIG(config), NULL);
 
+	/*
+	 * The built-in features register lazily; without this a game would
+	 * activate only externally registered types and never the built-ins
+	 * (third-person body, hud).  Registration is idempotent.
+	 */
+	lf_feature_registry_ensure_builtin();
+
 	hooks = lf_game_get_hooks(game);
 	types = lf_feature_registry_list();
 	active = g_ptr_array_new_with_free_func(g_object_unref);

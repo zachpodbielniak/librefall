@@ -1,0 +1,50 @@
+#+title: Sky
+#+description: The classic painted sky: SKY??.DAT frames by climate, season, weather and time, the night picture with stars, and how it maps onto LrgSkyDome's horizon band
+#+authors: Zach Podbielniak
+#+categories: librefall world sky rendering
+#+created: 2026-10-16T04:00:00-04:00
+#+updated: 2026-10-16T04:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Exteriors draw Daggerfall's own sky: two 512x220 painted halves from a =SKY??.DAT= file, chosen by the player's climate, the season (or the weather) and the time of day, and at night the =NITE??I0.IMG= picture of the set with stars sprinkled over it.  The code is a port of Daggerfall Unity's =Internal/DaggerfallSky.cs= (MIT, Copyright (C) 2009-2023 Daggerfall Workshop) in =src/world/lf-sky.c= (private header =src/world/lf-sky-private.h=), driven by =LfOverworld= every frame.
+
+libregnum's =LrgSkyDome= draws it: the two halves become the dome's horizon band and the gradient around the band takes the picture's colours.  Without the files (a stripped install) the overworld warns once and keeps the dome's generic time-of-day gradient with its sun disc, as before.
+
+* Selection (=lf_sky_select()=)
+
+| Input          | Source                                                    | Rule (DaggerfallSky.ApplyTimeAndSpace / Update)                                   |
+|----------------+-----------------------------------------------------------+-----------------------------------------------------------------------------------|
+| sky base       | climate of the player's map pixel (=LfClimateSettings=)   | 0, 8, 16 or 24                                                                    |
+| season         | =lf_world_time_get_season()= (fall, spring, summer, winter) | clear weather: file = base + season                                             |
+| weather style  | =lf_overworld_set_sky_weather()= (=LF_SKY_WEATHER_*=, the session weather's =LfWeatherSkyStyle= through =LfLighting=) | rain 4/5, snow 6/7: file = base + style; no starry night in bad weather           |
+| night          | =lf_world_time_is_night()=                                | clear nights show =NITE??I0.IMG=; bad-weather nights show day frame 0             |
+| frame          | =lf_world_time_get_sky_frame()= (sky curve x 64)          | frames 0-31 as is; 32 and up replay as =63 - frame= with the halves swapped; 64 clamps to 0 |
+
+The night picture of a set: files 0-7 use =NITE03I0.IMG=, 8-15 =NITE01I0.IMG=, 16-23 =NITE02I0.IMG=, the rest =NITE00I0.IMG=, all drawn with =NIGHTSKY.COL=.
+
+* Decode (=lf_sky_set_selection()=)
+
+- Day: record 0 (DFU's "east") and record 1 ("west") of the frame, both through that frame's own palette (each frame has one).
+- Night: the 512x219 picture; every clear sky index (17-31) becomes a star with probability 0.004, coloured with one of the indices 16, 32, 74, 105, 112, 120.  The generator is seeded with 0 on every load, so the stars stay put, like DFU's =System.Random(0)=.  The last column repeats the one before it (DFU's seam fix).
+- The clear colour is the bottom-left pixel of record 1 before any swap (DFU's =Color32= rows run bottom-up, so it reads =west[0]=).  It is the colour below the picture and the exterior fog colour (=SetSkyFogColor=, see [[file:lighting.org][lighting.org]]).
+- The zenith colour (above the picture) is the mean of the top rows of both halves.
+- A selection equal to the loaded one decodes nothing; a failed decode keeps the previous pictures.
+
+* Drawing (=lf_sky_apply()=)
+
+DaggerfallSky draws each half as a screen rectangle 1.3 screens wide and 1.3 screens tall, scrolled by the camera yaw so that a half spans 180 degrees, with the picture's bottom row at the screen centre when the camera is level.  librefall wraps the halves around =LrgSkyDome='s cylindrical band instead, which keeps the same order without the screen-space swim:
+
+- half 0 covers azimuth 0-180 degrees (north through east to south; north is engine -Z), half 1 covers 180-360; texture u grows clockwise, so the pictures read left to right as the player turns right, as in DFU (facing north the seam between the halves is straight ahead),
+- the band runs from the horizon (elevation 0) to 58.9 degrees, which is where DFU's top row sits at its (and librefall's) 65 degree vertical field of view: =atan(2.6 x tan(32.5 degrees))=,
+- below the band the dome shows the clear colour, above it the zenith colour,
+- the dome's own sun disc is hidden: the painted frames carry the sun, and DaggerfallSky draws no disc (nor moons).
+
+Textures use point filtering and clamp addressing; =lf_overworld_release_gpu()= drops them with the rest of the overworld.
+
+* Tests
+
+=tests/test-sky.c= (hermetic): selection by season, weather, afternoon swap, frame clamp and night picture mapping; decode of a synthetic =SKY07.DAT= (palette per frame, halves, swap, clear and zenith colours); the night picture (stars only on clear indices, the seam, the clear colour); a missing file leaves the sky unloaded with =LF_ERROR_NOT_FOUND=.
+
+=tests/arena2/test-arena2-render.c= (opt-in, =make test-arena2=): every SKY set of the four sky bases (seasons and weathers, morning and the swapped afternoon) and the four night pictures decode from the real data with non-black clear colours; the same binary checks window glass masks and the spectral enemies.

@@ -138,9 +138,10 @@ lf_ui_skin_classic_get_scale(LfUiSkinClassic *self);
  * @screen_width: window width in pixels
  * @screen_height: window height in pixels
  *
- * Returns: the scale used for that window: @scale when positive, else
- *   the largest whole factor fitting 320x200 into the window (at
- *   least 1)
+ * Returns: the scale used for that window: the largest whole factor
+ *   fitting 320x200 into the window (at least 1), capped by @scale when
+ *   positive (an explicit scale never makes the UI larger than the
+ *   window; with an unknown window size, 0, @scale is used as is)
  */
 gint
 lf_ui_skin_classic_compute_scale(

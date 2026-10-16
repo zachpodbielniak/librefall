@@ -26,8 +26,10 @@
 #include "world/lf-scene-private.h"
 #include "world/lf-scene-geometry-private.h"
 #include "world/lf-lighting-private.h"
+#include "util/lf-perf-private.h"
 
 #include <libregnum.h>
+#include <string.h>
 
 G_DEFINE_ENUM_TYPE(LfSceneMarker, lf_scene_marker,
 	G_DEFINE_ENUM_VALUE(LF_SCENE_MARKER_START, "start"),
@@ -49,6 +51,8 @@ typedef struct {
 	guint  billboard;       /* index in the billboard batch */
 	guint  first_material;  /* material of frame 0; frames are consecutive */
 	gboolean visible;
+	gfloat width;           /* billboard size (lf_scene_get_draw_bounds) */
+	gfloat height;
 } Flat;
 
 typedef struct {
@@ -85,6 +89,11 @@ struct _LfScene {
 	GHashTable        *object_models;     /* model id -> LfModelBatch (owned) */
 	GHashTable        *model_collision;   /* model id -> LfCollisionGeometry (owned) */
 	guint              emissive_checked;  /* flats already given their emissive flag */
+	guint              content_serial;    /* lf_scene_get_content_serial() */
+	guint              bounds_serial;     /* content_serial + 1 of the cached box */
+	gboolean           static_any;        /* the cached box holds something */
+	gfloat             static_min[3];     /* models and flats (draw bounds) */
+	gfloat             static_max[3];
 };
 
 /* LfSceneSpawn holds no pointers: copies are plain memory copies */
@@ -325,7 +334,10 @@ add_flat(
 	flat.frames = MAX(lf_texture_file_get_frame_count(file, record), 1u);
 	flat.frame = 0;
 	flat.visible = TRUE;
+	flat.width = width;
+	flat.height = height;
 	flat.first_material = materials_for(self, archive, record, flat.frames);
+	self->content_serial++;
 
 	pos.x = flat.position[0];
 	pos.y = flat.position[1];
@@ -413,6 +425,7 @@ lf_scene_set_flat_position(
 	flat->position[0] = position[0];
 	flat->position[1] = position[1];
 	flat->position[2] = position[2];
+	self->content_serial++;
 	pos.x = position[0];
 	pos.y = position[1];
 	pos.z = position[2];
@@ -429,6 +442,7 @@ lf_scene_set_flat_visible(
 	g_return_if_fail(index < self->flats->len);
 
 	g_array_index(self->flats, Flat, index).visible = visible ? TRUE : FALSE;
+	self->content_serial++;
 	lrg_billboard_batch_set_visible(self->billboards,
 	                                g_array_index(self->flats, Flat, index).billboard,
 	                                visible);
@@ -694,6 +708,106 @@ lf_scene_get_bounds(
 	}
 }
 
+/* grows the box [min, max] (empty while !*any) by [bmin, bmax] */
+static void
+grow_box(
+	gboolean     *any,
+	gfloat       *min,
+	gfloat       *max,
+	const gfloat *bmin,
+	const gfloat *bmax
+){
+	guint axis;
+
+	for (axis = 0; axis < 3; axis++) {
+		if (!*any || bmin[axis] < min[axis])
+			min[axis] = bmin[axis];
+		if (!*any || bmax[axis] > max[axis])
+			max[axis] = bmax[axis];
+	}
+	*any = TRUE;
+}
+
+/*
+ * lf_scene_get_draw_bounds:
+ * The static part (model chunks, flat quads) is cached until the
+ * content serial moves; objects can turn or slide (doors, platforms),
+ * so their current boxes are added on every call.
+ */
+gboolean
+lf_scene_get_draw_bounds(
+	LfScene *self,
+	gfloat  *min,
+	gfloat  *max
+){
+	gboolean any;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+	g_return_val_if_fail(min != NULL && max != NULL, FALSE);
+
+	if (self->bounds_serial != self->content_serial + 1) {
+		LrgStaticBatch *batch;
+		gboolean sany;
+
+		sany = FALSE;
+		batch = (LrgStaticBatch *)lf_model_batch_get_static_batch(self->models);
+		for (i = 0; i < lrg_static_batch_get_chunk_count(batch); i++) {
+			gfloat cmin[3];
+			gfloat cmax[3];
+
+			lrg_static_batch_get_chunk_bounds(batch, i, &cmin[0], &cmin[1], &cmin[2],
+			                                  &cmax[0], &cmax[1], &cmax[2]);
+			grow_box(&sany, self->static_min, self->static_max, cmin, cmax);
+		}
+		for (i = 0; i < self->flats->len; i++) {
+			const Flat *flat;
+			gfloat fmin[3];
+			gfloat fmax[3];
+			gfloat half;
+
+			flat = &g_array_index(self->flats, Flat, i);
+			if (!flat->visible)
+				continue;
+			half = flat->width * 0.5f;
+			fmin[0] = flat->position[0] - half;
+			fmin[1] = flat->position[1];
+			fmin[2] = flat->position[2] - half;
+			fmax[0] = flat->position[0] + half;
+			fmax[1] = flat->position[1] + flat->height;
+			fmax[2] = flat->position[2] + half;
+			grow_box(&sany, self->static_min, self->static_max, fmin, fmax);
+		}
+		self->static_any = sany;
+		self->bounds_serial = self->content_serial + 1;
+	}
+
+	any = FALSE;
+	if (self->static_any)
+		grow_box(&any, min, max, self->static_min, self->static_max);
+	for (i = 0; i < self->objects->len; i++) {
+		gfloat omin[3];
+		gfloat omax[3];
+
+		lf_scene_object_get_world_bounds((LfSceneObject *)g_ptr_array_index(self->objects, i),
+		                                 omin, omax);
+		grow_box(&any, min, max, omin, omax);
+	}
+	if (!any) {
+		memset(min, 0, 3 * sizeof(gfloat));
+		memset(max, 0, 3 * sizeof(gfloat));
+	}
+	return any;
+}
+
+/* documented in lf-scene-private.h */
+guint
+lf_scene_get_content_serial(LfScene *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE(self), 0);
+	return self->content_serial;
+}
+
 void
 lf_scene_update(
 	LfScene *self,
@@ -874,9 +988,15 @@ lf_scene_draw(
 	eye.z = camera_position[2];
 
 	mark_emissive_flats(self);
+	lf_perf_begin(LF_PERF_MODELS);
 	lf_model_batch_draw(self->models, LRG_STATIC_BATCH_ALL_LAYERS);
 	draw_objects(self);
+	lf_perf_end(LF_PERF_MODELS);
+	lf_perf_begin(LF_PERF_FLATS);
+	lf_perf_count(LF_PERF_COUNT_FLATS, lrg_billboard_batch_get_count(self->billboards));
+	lf_perf_count(LF_PERF_COUNT_FLAT_BATCHES, 1);
 	lrg_billboard_batch_draw(self->billboards, &eye);
+	lf_perf_end(LF_PERF_FLATS);
 }
 
 /* --- M2: collision sink and scene objects (contract U2.0) --- */
@@ -944,6 +1064,7 @@ lf_scene_add_object(
 
 	key = g_new(guint64, 1);
 	*key = load_id;
+	self->content_serial++;
 	g_ptr_array_add(self->objects, g_object_ref(object));
 	g_hash_table_insert(self->objects_by_id, key, object);
 

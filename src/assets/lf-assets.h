@@ -198,6 +198,116 @@ lf_assets_get_texture(
 );
 
 /**
+ * lf_assets_set_texture_filter:
+ * @self: an #LfAssets
+ * @filter: "point", "point-mipmapped" (the default), "bilinear" or
+ *   "trilinear"
+ *
+ * How opaque surface textures (models, terrain tiles and their window
+ * emission maps) are sampled from the next upload on; cut-out textures
+ * (billboards) always stay point sampled.  Daggerfall Unity's default
+ * is point sampling with mipmaps: crisp up close, no shimmer at a
+ * distance.  Already uploaded textures keep their filter until
+ * lf_assets_clear_gpu().
+ *
+ * Returns: %FALSE (and no change) for an unknown @filter
+ */
+gboolean
+lf_assets_set_texture_filter(
+	LfAssets    *self,
+	const gchar *filter
+);
+
+/**
+ * lf_assets_get_texture_filter:
+ * @self: an #LfAssets
+ *
+ * Returns: (transfer none): the current filter name
+ */
+const gchar *
+lf_assets_get_texture_filter(LfAssets *self);
+
+/**
+ * lf_assets_is_spectral_archive:
+ * @archive: TEXTURE archive number
+ *
+ * Daggerfall Unity's TextureFile.IsSpectralArchive(): the ghost (273),
+ * the wraith (278) and Lysandus (473).  Their cut-out frames
+ * (lf_assets_load_texture_image() with @cutout) decode through the
+ * spectral grey ramp at about 70 percent opacity, eyes opaque.
+ *
+ * Returns: %TRUE for a spectral archive
+ */
+gboolean
+lf_assets_is_spectral_archive(guint archive);
+
+/**
+ * lf_assets_is_exterior_window:
+ * @archive: TEXTURE archive number
+ * @record: record index
+ *
+ * Daggerfall Unity's ClimateSwaps.IsExteriorWindow(): the wall, gable
+ * and city texture records whose palette index 0xFF texels are window
+ * glass (lit at night).  Spells and lights never are.
+ *
+ * Returns: %TRUE for a window texture
+ */
+gboolean
+lf_assets_is_exterior_window(
+	guint archive,
+	guint record
+);
+
+/**
+ * lf_assets_load_window_mask:
+ * @self: an #LfAssets
+ * @archive: TEXTURE archive number
+ * @record: record index
+ * @frame: frame index
+ * @error: return location for a #GError
+ *
+ * The emission mask of a window texture (BaseImageFile.GetWindowColors32):
+ * opaque white where the original frame has palette index 0xFF, opaque
+ * black elsewhere, the same size and orientation as the texture.  Works
+ * for any record (lf_assets_is_exterior_window() decides which get
+ * one).
+ *
+ * Returns: (transfer full) (nullable): the mask, or %NULL with @error
+ */
+GrlImage *
+lf_assets_load_window_mask(
+	LfAssets  *self,
+	guint      archive,
+	guint      record,
+	guint      frame,
+	GError   **error
+);
+
+/**
+ * lf_assets_get_window_emission:
+ * @self: an #LfAssets
+ * @archive: TEXTURE archive number
+ * @record: record index
+ * @frame: frame index
+ * @error: return location for a #GError
+ *
+ * Uploads (once) the window mask of lf_assets_load_window_mask() for
+ * an exterior window texture, sampled like the surface textures.
+ * Requires a graphics context.
+ *
+ * Returns: (transfer none) (nullable): the cached mask texture, or
+ *   %NULL (without @error) when the record is not a window
+ */
+GrlTexture *
+lf_assets_get_window_emission(
+	LfAssets  *self,
+	guint      archive,
+	guint      record,
+	guint      frame,
+	GError   **error
+);
+
+/**
  * lf_assets_get_arch3d:
  * @self: an #LfAssets
  * @error: return location for a #GError

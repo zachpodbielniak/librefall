@@ -434,28 +434,41 @@ test_compute_rect(void)
 	gfloat rect[4];
 
 	/* 320x200 on 1920x1080: pillarbox */
-	g_assert_true(lf_video_player_compute_rect(320, 200, 1920, 1080, rect));
+	g_assert_true(lf_video_player_compute_rect(320, 200, 1920, 1080, 0.0f, rect));
 	g_assert_cmpfloat_with_epsilon(rect[2], 1728.0f, 1e-3);
 	g_assert_cmpfloat_with_epsilon(rect[3], 1080.0f, 1e-3);
 	g_assert_cmpfloat_with_epsilon(rect[0], 96.0f, 1e-3);
 	g_assert_cmpfloat_with_epsilon(rect[1], 0.0f, 1e-3);
 
 	/* 320x200 on 640x480: letterbox */
-	g_assert_true(lf_video_player_compute_rect(320, 200, 640, 480, rect));
+	g_assert_true(lf_video_player_compute_rect(320, 200, 640, 480, 0.0f, rect));
 	g_assert_cmpfloat_with_epsilon(rect[0], 0.0f, 1e-3);
 	g_assert_cmpfloat_with_epsilon(rect[1], 40.0f, 1e-3);
 	g_assert_cmpfloat_with_epsilon(rect[2], 640.0f, 1e-3);
 	g_assert_cmpfloat_with_epsilon(rect[3], 400.0f, 1e-3);
 
 	/* exact fit */
-	g_assert_true(lf_video_player_compute_rect(320, 200, 1280, 800, rect));
+	g_assert_true(lf_video_player_compute_rect(320, 200, 1280, 800, 0.0f, rect));
 	g_assert_cmpfloat_with_epsilon(rect[0], 0.0f, 1e-3);
 	g_assert_cmpfloat_with_epsilon(rect[1], 0.0f, 1e-3);
 
 	/* nothing to fit */
-	g_assert_false(lf_video_player_compute_rect(0, 200, 640, 480, rect));
-	g_assert_false(lf_video_player_compute_rect(320, 200, 0, 480, rect));
+	g_assert_false(lf_video_player_compute_rect(0, 200, 640, 480, 0.0f, rect));
+	g_assert_false(lf_video_player_compute_rect(320, 200, 0, 480, 0.0f, rect));
 	g_assert_cmpfloat(rect[2], ==, 0.0f);
+
+	/* the UI's whole scale: 320x200 x 3 centred in 1280x776, like the
+	 * title (the fit alone would be 3.88) */
+	g_assert_true(lf_video_player_compute_rect(320, 200, 1280, 776, 3.0f, rect));
+	g_assert_cmpfloat_with_epsilon(rect[2], 960.0f, 1e-3);
+	g_assert_cmpfloat_with_epsilon(rect[3], 600.0f, 1e-3);
+	g_assert_cmpfloat_with_epsilon(rect[0], 160.0f, 1e-3);
+	g_assert_cmpfloat_with_epsilon(rect[1], 88.0f, 1e-3);
+
+	/* a scale larger than the screen shrinks to fit */
+	g_assert_true(lf_video_player_compute_rect(320, 200, 640, 400, 4.0f, rect));
+	g_assert_cmpfloat_with_epsilon(rect[2], 640.0f, 1e-3);
+	g_assert_cmpfloat_with_epsilon(rect[3], 400.0f, 1e-3);
 }
 
 /* --- the player through the VFS --- */
