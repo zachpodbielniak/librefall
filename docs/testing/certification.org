@@ -1,42 +1,159 @@
 #+title: Certification
-#+description: make test-certify: the scripts that play the opening, each guild's first quest, the main quest and every ending headless on the user's data
+#+description: make test-certify: the harness and the scripts that play the opening, each guild's first quest, the main quest, every ending and the saves between them headless on the user's data, and what they found
 #+authors: Zach Podbielniak
 #+categories: librefall testing m7
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T16:00:00-04:00
+#+version: 0.2.0
 
 * Goal
 
-M7 is certified when scripts play, headless on the user's own data, the opening (Privateer's Hold to the exterior), the first quest of each guild (the Fighters Guild, the Mages Guild, the Thieves Guild, the Dark Brotherhood, a temple, a knightly order), the whole main quest (=S0000001= to the end) and every one of the seven endings.  The scripts live in =tests/certify/= and run with =make test-certify= ([[file:../../tests/certify/README.org][tests/certify/README.org]]).  The M7 contract added the target, the harness API and its recorder; U7.2 (=m7-certify=) implements the actions and writes the scripts.
+M7 is certified when scripts play, headless on the user's own data, the opening (character creation, Privateer's Hold to the exterior, the trip to Daggerfall, Lady Brisienna's letter), the first quest of each guild (the Fighters Guild, the Mages Guild, the Thieves Guild, the Dark Brotherhood, a temple, a knightly order), the whole main quest (=S0000001= .. =S0000022=, in story order), every one of the seven endings, and save and load at every stage boundary.  The scripts live in =tests/certify/= and run with =make test-certify= ([[file:../../tests/certify/README.org][tests/certify/README.org]]).  The M7 contract added the target, the harness API and its recorder; U7.2 (=m7-certify=) implemented the actions and wrote the scripts.
+
+A certification never sets a quest task by hand to pass: every task is satisfied by what the player does (travel, doors, talking, fighting, taking).  Travel may be teleport-assisted and time may be skipped.  What the engine cannot do yet is reported as a *blocker*: the script logs it, steps around it with an explicit shortcut (a task or global set by hand, a quest started by name, each commented in the script) so that the rest is still exercised, and fails at the end with status 2.
+
+* Running
+
+#+begin_src sh
+make test-certify                                         # every tests/certify/*.lua
+make test-certify CERTIFY_SCRIPTS=tests/certify/cert-opening.lua
+make test-certify CERTIFY_FRAMES=4000000                  # a larger tick budget
+#+end_src
+
+Each script runs as
+
+#+begin_example
+librefall --no-window --no-yaml-config --no-c-config --no-mods \
+          --new-game --seed 1 --fixed-dt 0.0166 --frames $(CERTIFY_FRAMES) \
+          --saves-dir DIR --script tests/certify/<script>.lua
+#+end_example
+
+and passes when it calls =lf.test.quit(0)=.  Exit statuses: 0 certified, 1 a failed assertion (=lf.test.assert=, a step past its wait limit, a stalled quest), 2 every step ran but with blockers, 6 out of frames.  Each script prints its steps (=cert: step N/M name=), every harness action and its outcome (=solve=, =playbook=), the description of a failing run and, at the end, the list of blockers.
 
 * Isolation
 
-Like =test-play=: no user configuration or mods, a temporary =saves.dir=, and the XDG data, config, cache and state directories in a temporary directory removed after the run (the =ISOLATE= recipe of the Makefile).  =CERTIFY_FRAMES= (default 2 000 000 ticks at 1/60 s) bounds a run; =CERTIFY_SCRIPTS= selects some.
+Like =test-play=: no user configuration or mods, a temporary =saves.dir= (=--saves-dir=, removed after the run), and the XDG data, config, cache and state directories in a temporary directory removed after the run (the =ISOLATE= / =UNISOLATE= recipe fragments of the Makefile).  The scripts never write anywhere else.  The fixed seed (=--seed 1=) makes the offers, the names and the rolls the same on every run of the same data.
 
-* The harness
+* The harness (=src/quest/lf-quest-certify.{h,c}=)
 
-A full play-through by walking is out of reach for a script; the harness acts as the player would at each step, through the game's own paths (=src/quest/lf-quest-certify.h=):
+A full play-through by walking is out of reach for a script.  The harness does what the player would do at a quest's step, through the game's own paths, and never sets a task:
 
-| lf.test | C | What the player would do |
-|---------+---+--------------------------|
-| =quest_goto(uid, place)= | =lf_quest_certify_goto()= | travel to the place's town, enter its building or dungeon at the quest marker |
-| =quest_meet(uid, person)= | =lf_quest_certify_meet()= | walk up to the person and click them in talk mode |
-| =quest_defeat(uid, foe)= | =lf_quest_certify_defeat()= | kill every spawned instance through the damage path |
-| =quest_take(uid, item)= | =lf_quest_certify_take()= | take the item from where it lies |
-| =quest_describe(uid)= | =lf_quest_certify_describe()= | (the log of a failing run: tasks, timers, bindings) |
+| lf.test | C | What the player does |
+|---------+---+----------------------|
+| =quest_goto(uid, place)= | =lf_quest_certify_goto()= | out of the current building or dungeon by its door, fast travel to the place's town, in through the door of its building or dungeon, stands at what the quest put there |
+| =quest_meet(uid, person)= | =lf_quest_certify_meet()= | goes where the person is, walks up to them and clicks them in talk mode |
+| =quest_defeat(uid, foe)= | =lf_quest_certify_defeat()= | goes to the foe and strikes every enemy spawned for it until it dies |
+| =quest_take(uid, item)= | =lf_quest_certify_take()= | goes to where the item lies and takes it as the loot window does |
+| =quest_describe(uid)= | =lf_quest_certify_describe()= | (the run's state: tasks, resources, where they are, clocks) |
 
-and watches what the quests answer with an =LfQuestRecorder= (=quest_watch()=, =quest_log()=, =quest_message_seen(quest, id)=, =quest_task_seen(quest, task)=, =quest_ended(quest)=) and the cinematics (=cinematics()=).  =lf.quest.set_task()= / =set_global()= stay the explicit shortcuts: a script that uses them says why in a comment.  =lf.mainquest.ending()= and =completed()= check the endings.
+** Going to a place
 
-* Scripts (U7.2)
+=lf_quest_certify_goto()= reads the place's binding (=lf_quest_machine_get_binding()=).  When the player is at the site already (=lf_quest_world_is_player_at()=) nothing moves.  Otherwise:
 
-| Script | Certifies |
-|--------+-----------|
-| =tests/certify/opening.lua= | the new game in Privateer's Hold, its exit, the first town |
-| =tests/certify/guild-*.lua= | joining each guild and its first quest |
-| =tests/certify/main-quest.lua= | =S0000001= .. the final quest, with saves and loads between chapters |
-| =tests/certify/ending-*.lua= | each ending from a save before the choice: the ending cinematic, =game-completed=, =quests.after-ending= |
+1. inside a building or a dungeon, the player leaves by its door (=lf_world_exit_interior()=);
+2. when the site is at another map pixel, the trip is a fast travel: =lf_travel_plan()= and =lf_travel_execute()= with the travel map's choices on foot, reckless and camping (free, and as fast as walking goes: quests have deadlines), with the trip's random encounters off for its duration (a certification is not about ambushes).  The travel map's rules still apply; when they refuse (=LF_ERROR_NOT_ALLOWED=: an enemy nearby, the gold, the sun for a vampire) the player is carried there (=lf_world_teleport_map_pixel()=) and the trip's minutes pass on the clock all the same, with a log line naming the refusal;
+3. in through the door: =lf_world_enter_building()= for a building (door unknown, the world's door transition), =lf_world_enter_dungeon()= for a dungeon; the player stands at the arrival point and heading;
+4. the quest world places what waits there at once (=lf_quest_session_world_update()=: persons, items in containers at item markers, foes at spawn markers), and the quest world must now see the player at the site (=LF_ERROR_FAILED= otherwise);
+5. the player stands next to what the run put at the place, the quest marker the place uses: its item's container, else a person it placed, else an enemy of one of its foes; with nothing there the player stays at the arrival point (the dungeon's start marker).
 
-* Status
+"Standing next to" is the harness's =stand_near()=: 1.2 engine units from the target on the side the player is on, feet on the floor the collision world finds below, looking at the target's centre.
 
-The contract's harness: the recorder, =cinematics()=, the target; the four actions fail with =LF_ERROR_NOT_IMPLEMENTED= until U7.2.
+** Meeting a person
+
+=lf_quest_certify_meet()= goes to where the person is: the site the quest put them at (=place npc=, =LfQswPerson.site=), else their binding (the questor's hall, a home).  The person's NPC is the one the quest world added for them (its load id), else, for a person whose faction is an individual, the individual of that faction the place shows (a ruler at court).  The player walks up and clicks in talk mode through =lf_npc_manager_click()= (=npc-clicked=, then the quest's click).  A hidden or destroyed person (=hide npc=, =destroy npc=) is refused with =LF_ERROR_NOT_ALLOWED=; nobody standing there is =LF_ERROR_NOT_FOUND= with the person, their name and the site in the message.  People of halls and shops stand there only while the building is open; the script library meets them again at noon.
+
+** Defeating a foe
+
+=lf_quest_certify_defeat()= goes to the place the quest put the foe (=place foe=) when the player is not there, collects the living enemies the quest world spawned for it (=lf_quest_session_world_find_foe()=), and for each walks up and strikes it through =lf_entity_damage()= from the player (=LF_DAMAGE_SOURCE_MELEE=, its remaining health a blow, at most 64 blows): =damage= and =entity-died= reach the quest's "killed" and "injured" conditions as in a fight.  A foe whose enemies all died succeeds at once; a foe with no enemy spawned (placed nowhere, or a "create foe" still waiting) is =LF_ERROR_NOT_FOUND=.
+
+** Taking an item
+
+=lf_quest_certify_take()= succeeds at once when the player carries the item.  Otherwise it goes to the place the quest put the item (=place item=), finds the container holding it (its own container at an item marker, =LF_QUEST_ITEM_LOAD_ID=, or any container of the space holding the remembered item: a corpse, a pile), walks up and takes it with =lf_loot_system_take()= (=item-picked-up=, =inventory-changed=); the quest must then see it carried (gold: the purse must have grown).  An item a person hands over is the person's (meet them).
+
+** Errors
+
+| Error | When |
+|-------+------|
+| =LF_ERROR_NOT_FOUND= | the session runs no quests; the run is unknown or not active; the symbol is unknown or of another kind ("is a person, not a place"); a place not bound yet; nobody standing where a person is; no enemy of a foe spawned; an item lying nowhere |
+| =LF_ERROR_NOT_ALLOWED= | the player is dead; the person is hidden or destroyed |
+| =LF_ERROR_FAILED= | the quest world does not see the player at the site after the door; an enemy survives 64 blows; the take was refused or the quest does not see the item |
+| the world's or travel's error | a door or a trip that fails for another reason |
+
+** The description
+
+=lf_quest_certify_describe()= is the run's state for a failing certification's log and for scripts deciding what to do next.  Its format is stable (the script library parses it):
+
+#+begin_example
+S0000001 (uid 5) active
+tasks set: startup S.11
+tasks clear: S.00 S.01 ...
+resources:
+  item I.00 "Parchment": placed at dungeon Some Crypt at 123,45
+  person P.05 "A Name": placed at building The Inn at 207,213, faction 354
+  person P.00 "A Ruler": home building ... at 359,377, faction 382 [flags 0x8]
+  place ukcrypt "Some Crypt": dungeon Some Crypt at 123,45 (region 17, location 9, building -1), the player is here
+  foe F.00 "Ghost": 0 killed, placed at dungeon Some Crypt at 123,45
+  clock S.13 "S.13": running, 259200 s left
+#+end_example
+
+Persons are "placed at" (the quest put them there), "questor at" (an NPC of the world), "home SITE" or "home nowhere"; items "carried", "placed at" or "not given"; a resource with presentation flags (=LfQuestResourceFlags=: 0x1 hidden, 0x2 muted, 0x4 destroyed, 0x8 questor) ends with =[flags 0xF]=.
+
+** The recorder
+
+=LfQuestRecorder= (the contract's) keeps one line per quest event from the hooks (=started:Q:UID=, =ended:Q:1|0=, =task:Q:T:1|0=, =message:Q:ID=, =video:Q:FILE=, =completed:ENDING=); =lf.test.quest_watch()= starts the script's, =quest_log()=, =quest_message_seen()=, =quest_task_seen()=, =quest_ended()= read it, =lf.test.cinematics()= lists the cinematics played.
+
+* The script library (=tests/certify/lib/=)
+
+=lib/cert.lua= (=require("lib.cert")=):
+
+| Helper | What it does |
+|--------+--------------|
+| =cert.run(steps)= | the state machine: ={name, fn [, limit]}= steps, one call per =post-update= tick until =fn()= returns =true=; a step past its tick limit fails; a step that raises fails the run with the description of every active run; at the end, quit 0, or 2 with the blockers listed |
+| =cert.chargen(opts)= | the whole classic character creation (race, gender, the questionnaire or a class from the list, the biography by hand, a name, a face, every bonus point, reflexes, the summary), then =lf.chargen.start()= |
+| =cert.uid(name)=, =cert.status(name)= | the newest run of a quest |
+| =cert.answers(map)= | answers quest prompts (0 yes, 1 no) per quest; unlisted quests say yes |
+| =cert.skip_hours(h)= | a step function passing h game hours, twelve per tick |
+| =cert.find_building(pattern)=, =cert.enter_building(pattern)= | the nearest door of a building by name, opened with the real ray cast |
+| =cert.act(action, uid, symbol)= | one harness action; a person who does not stand where they live is met again at noon |
+| =cert.resources(uid)= | the run's resources from its description |
+| =cert.solve(uid)= | plays a run to its end: foes placed somewhere, items lying somewhere, persons placed somewhere, the questor, last the people at home; each tried a few times while the run stays as it is (any change of the run lets everything be tried again); with nothing to try the player waits six hours (timers place people and items later), at most forty times; a stall fails the run, reporting the people the quest world never placed as blockers |
+| =cert.playbook(uid, book)= | a list of actions written for one quest from its QBN logic (meet, take, defeat, goto, wait for a task, wait for the end), for quests the generic solver cannot play |
+| =cert.guild_steps(g)= | a guild joined through its service: the trip, the hall's door at noon, join (=lf.society.can_join=, =join=), a member's offer asked once (=lf.quest.offer=) and accepted (=lf.quest.accept=), played (playbook or solver), then the pay: success, =quest-ended=, the guild's reputation risen, still a member |
+| =cert.initiation_steps(g)= | a guild joined by its initiation quest: the crimes, four days outside for the letter, the letter read, the initiation played, membership |
+| =cert.blocker(text)= | records a blocker |
+
+=lib/mainquest.lua= (=require("lib.mainquest")=): =mq.steps(opts)= is the main quest walk (below), =mq.visit(faction)= goes to a ruler's court (the dungeon of their capital) and speaks to them, =mq.travel_to(name, region)= travels by the travel map or, when it refuses, is carried there, =mq.save_and_load(slot)= saves, loads and compares the quests, the 64 globals, the journal, the gold, the inventory size and the place.
+
+* Scripts
+
+| Script | Certifies | Result on the user's data (2026-10-16, =--seed 1=) |
+|--------+-----------+----------------------------------------------|
+| =cert-opening.lua= | creation (Breton, questionnaire class), the new game in Privateer's Hold, =_BRISIEN= seeing the Hold (S.05) and starting S0000977 and S0000999, the exit door, fast travel to Daggerfall, the letter's timer and courier, reading it, Brisienna met in her tavern (S.03, global 31, the journal) | passes |
+| =cert-guild-fighters.lua= | the Fighters Guild of Daggerfall: join, M0B00Y00 (a monster in a dungeon), 194 gold and +5 reputation | passes |
+| =cert-guild-mages.lua= | the Mages Guild of Daggerfall (a Mage from the class list): join, N0B00Y04 (an ingredient from a dungeon), 164 gold and +5 | passes |
+| =cert-guild-temple.lua= | the Temple of Kynareth (an Archer): join, C0B00Y04 (a foe in a dungeon), +5 | passes (C0C00Y10 passed over, see the known issues) |
+| =cert-guild-order.lua= | the Knights of the Dragon: join, B0B00Y00 (a vampire, a lady), +5 | passes |
+| =cert-guild-thieves.lua= | the Thieves Guild: ten thefts, the letter, O0A0AL00, membership | blocked: no invitation; the guild member at home is never placed |
+| =cert-guild-brotherhood.lua= | the Dark Brotherhood: fifteen murders, the letter, L0A01L00, membership | blocked: no invitation; the apothecary and the member at home are never placed |
+| =cert-mainquest.lua= | the opening, level 3 by practice, then every story quest in story order (=mq.STAGES=): S0000001, 0017, 0010, 0002, 0011, 0003, 0018, 0004, 0021, 0005, 0013, 0006, 0007, 0012, 0020, 0009, 0022, 0015, 0008, 0016; root stages start by speaking to their royal at court, the others when an earlier stage starts them; each must succeed and start what follows | blocked at every stage (the rulers and the people at home, below); the walk runs to the end in about a minute |
+| =cert-save.lua= | the same walk with a save and a load at every boundary (after the opening and each stage, 21 slots): quests, globals, journal, gold, inventory, place must survive | passes |
+| =cert-endings.lua= | S0000008 played to the final choice (saved), then for each of the seven recipients: the save loaded, the Mantella given, the recipient's global, S0000016, the cinematics (video 3 and the ending's), the ending's global, =lf.mainquest.ending()=, =completed()=, =completed:= in the recorder | blocked: Blades and Underking choices work; the rulers cannot be given the Mantella; S0000016 needs global 36 and Nulfaga; the ending detection is U7.1's |
+
+* Known issues (the blockers, with where they are)
+
+1. *Classic Person records with group -8 are decoded as a social group* (=src/quest/lf-quest-qbn.c=, the person loop: =r.person_group = person->group= only).  In classic QBN, group -8 with a faction id is an individual at home (Daggerfall Unity's decompiled =Person _lhotun_ named Prince_Lhotun atHome=): the rulers of every story quest.  =bind_person()= then treats the faction id as a career and binds a random person of another faction (S0000001's P.00, Prince Lhotun, becomes a stranger of faction 524 with a home building).  Fix: map group -8 to =LF_QUEST_PERSON_GROUP_FACTION= with =person_at_home= set (and the individual's name).
+2. *Individuals at court are not the quest's person* (Daggerfall Unity =QuestMachine.SetupIndividualStaticNPC=): a ruler standing at court (a static NPC of the individual's faction) is never linked to the running quests' Person of that faction, so clicking them feeds "when NPC is available" (the story's root stages do start that way) but never the quest's "clicked" or "toting ... clicked" conditions.  Owner: the quest world / NPC manager.
+3. *People the quest never placed are never at home* (Daggerfall Unity =Person.Tick= and =PlaceAtHome=, "hot placement" when the player enters the person's home, and =create npc=): =update_person()= of =lf-quest-session-world.c= shows a non-questor person only at the site of a =place npc=.  Every guild initiation and most story quests ask the player to find such people.
+4. *The Thieves Guild and Dark Brotherhood invitations are missing* (Daggerfall Unity =PlayerEntity.TallyCrimeGuildRequirements= and =HandleStartingCrimeGuildQuests=: ten thefts or fifteen murders, then three days outside, start O0A0AL00 / L0A01L00).  The guild manager joins on winning those quests, but nothing starts them.
+5. *Taking a quest item from its container is not a click on it*: S0000008's S.04 ("clicked item I.01", the Mantella) is never set by taking it (Daggerfall Unity counts picking a quest item up as clicking it).
+6. *A run can end twice* (=lf_quest_machine_end_run()= in =lf-quest-machine.c=): =end quest= marks the run to end two ticks later and applies the reputation (+5 / -2) at once; a later task of the same run that also ends it (a deadline's task and the reward's in consecutive ticks) applies it again, so a guild quest won on its last day gives -2 then +5, and the guild's 28-day rank check between them can expel the player.
+7. *C0C00Y10's deadline is zero*: its =questtime= clock (type 5, flags 0x301, no durations, no Place resource for the travel time) is 0 seconds, so the run ends the moment it starts; =cert-guild-temple.lua= passes it over.
+8. *The ending detection is a stub* (U7.1): S0000016 sets the ending's global and plays its cinematics (=ANIM0003.VID= and the ending's video are both played, the ending's queued first because its task comes earlier in S0000016's list), but =game-completed= never fires and =lf.mainquest.ending()= stays =none=.
+9. *The courts of Nulfaga (303) and the King of Worms (305) are not in =mq.COURTS=*: no MAPS.BSA location by the names the script tried; S0000008's S.40 (Nulfaga available) and the King of Worms' ending are shortcuts until their homes are known.
+10. *Medora (363)*: S0000003's royal is not at a court the walk knows; the stage is started by name.
+
+* Tests
+
+- =tests/test-certify.c= (=make tests=): the actions on the synthetic town and dungeon (=TQCERT= of =tests/fixtures/lf-test-m7.c=): meeting a person in the town's tavern (no travel, no time), going to the remote dungeon (fast travel, the door, time passed, standing at the item's container), killing the foe through the damage path, taking the item, meeting the person again with it (travel back, the quest ends with its message); the recorder's log in order; every error; a foe and an item placed nowhere; a dead player; the description; the lf.test helpers from a Lua script.
+- =tests/arena2/test-arena2-data.c= (=make test-arena2=, =/arena2/m7/certify/harness=): on the user's data, _BRISIEN described, its tavern reached from inside Privateer's Hold (door, fast travel, door), Brisienna not met before her letter's timer, then met and her "clicked" task set by its own condition.
+- =tests/certify/*.lua= (=make test-certify=): the scripts above.

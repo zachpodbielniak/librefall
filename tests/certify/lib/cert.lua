@@ -7,22 +7,29 @@
 -- is the Lua search path).  Not a certification itself: `make
 -- test-certify` only runs tests/certify/*.lua.
 --
--- What it gives the scripts:
+-- What it gives the scripts (docs/testing/certification.org, "The
+-- script library"):
 --   cert.run(steps)        the state machine: a list of {name, fn [, limit]};
 --                          fn() runs once per post-update tick and returns
 --                          true when its step is done (anything else: wait);
 --                          a step waiting past its limit (ticks, default
---                          WAIT) fails; after the last step the run quits 0
---   cert.uid(name)         the uid and status of a quest's newest run
---   cert.status(name)      the status of a quest's newest run, nil when none
---   cert.answers(map)      answers quest prompts: map[quest] is the button
---                          (0 yes, 1 no); unlisted quests get yes
---   cert.skip_hours(h)     a step function passing h game hours, 12 per tick
+--                          WAIT) or raising fails; after the last step the
+--                          run quits 0, or 2 when there were blockers
 --   cert.chargen(opts)     the whole classic character creation, scripted
---   cert.find_item(name)   the uid of the first inventory stack named name
---   cert.items()           the set of inventory uids (for "what is new")
---   cert.save(slot), cert.load(slot)   a named save and its load, checked
---   cert.describe(name)    logs lf.test.quest_describe() of a quest
+--   cert.uid(name), cert.status(name)   a quest's newest run
+--   cert.describe(name), cert.describe_all()   logs run descriptions
+--   cert.answers(map)      answers quest prompts per quest (0 yes, 1 no)
+--   cert.skip_hours(h)     a step function passing h game hours
+--   cert.items(), cert.find_item(name)  the inventory
+--   cert.save(slot), cert.load(slot)    a named save and its load
+--   cert.find_building(p), cert.enter_building(p)   a building's door
+--   cert.find_npc(accept)  a person of the active space
+--   cert.act(a, uid, sym)  one harness action, people met by day
+--   cert.resources(uid)    the run's resources from its description
+--   cert.solve(uid)        plays a run to its end through the harness
+--   cert.playbook(uid, b)  plays a run by a list written for it
+--   cert.guild_steps(g), cert.initiation_steps(g)   a guild's first quest
+--   cert.blocker(text)     records an engine gap (the run then quits 2)
 --
 -- Every action of the harness (lf.test.quest_goto, quest_meet,
 -- quest_defeat, quest_take) does what the player would do through the
