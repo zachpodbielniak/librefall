@@ -30,6 +30,7 @@
 #include "librefall.h"
 #include "magic/effects/lf-effects-c-private.h"
 #include "magic/effects/lf-effects-b-private.h"
+#include "magic/effects/lf-effects-special-private.h"
 #include "entity/lf-entity-private.h"
 
 #include <string.h>
@@ -2429,4 +2430,70 @@ lf_effects_end_lycanthropy(LfEffectManager *manager)
 	override_cure(LF_EFFECT(self));
 	delete_tagged_spells(host, LF_EFFECTS_C_LYCANTHROPY_SPELL_TAG);
 	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* M9 lane special: curse accessors (lf-effects-special-private.h)      */
+
+gboolean
+lf_effects_c_set_vampire_clan(
+	LfEffectManager *manager,
+	gint             clan
+){
+	LfEffect *effect;
+
+	g_return_val_if_fail(LF_IS_EFFECT_MANAGER(manager), FALSE);
+
+	effect = lf_effect_manager_find_incumbent(manager, LF_EFFECT_KEY_VAMPIRISM_CURSE);
+	if (effect == NULL)
+		return FALSE;
+	LF_VAMPIRISM_EFFECT(effect)->clan = clan;
+	return TRUE;
+}
+
+gboolean
+lf_effects_c_vampire_started_quest(LfEffectManager *manager)
+{
+	LfEffect *effect;
+
+	g_return_val_if_fail(LF_IS_EFFECT_MANAGER(manager), FALSE);
+
+	effect = lf_effect_manager_find_incumbent(manager, LF_EFFECT_KEY_VAMPIRISM_CURSE);
+	return effect != NULL && LF_VAMPIRISM_EFFECT(effect)->started_quest;
+}
+
+void
+lf_effects_c_vampire_set_started_quest(
+	LfEffectManager *manager,
+	gboolean         started
+){
+	LfEffect *effect;
+
+	g_return_if_fail(LF_IS_EFFECT_MANAGER(manager));
+
+	effect = lf_effect_manager_find_incumbent(manager, LF_EFFECT_KEY_VAMPIRISM_CURSE);
+	if (effect != NULL)
+		LF_VAMPIRISM_EFFECT(effect)->started_quest = started;
+}
+
+guint32
+lf_effects_c_vampire_last_fed(LfEffectManager *manager)
+{
+	LfEffect *effect;
+
+	g_return_val_if_fail(LF_IS_EFFECT_MANAGER(manager), 0);
+
+	effect = lf_effect_manager_find_incumbent(manager, LF_EFFECT_KEY_VAMPIRISM_CURSE);
+	return effect != NULL ? LF_VAMPIRISM_EFFECT(effect)->last_fed : 0;
+}
+
+guint32
+lf_effects_c_lycanthrope_last_kill(LfEffectManager *manager)
+{
+	LfLycanthropyEffect *self;
+
+	g_return_val_if_fail(LF_IS_EFFECT_MANAGER(manager), 0);
+
+	self = find_lycanthropy(manager);
+	return self != NULL ? self->last_killed_innocent : 0;
 }
