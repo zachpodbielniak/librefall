@@ -1,0 +1,611 @@
+/*
+ * lf-script-api-magic.c - lf.magic.*: spells, casting, live effects, scripted effects
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * One area module of the lf.* script API (M5 contract, U5.0; U5.3 owns it
+ * afterwards and may add functions), bound as the nested table lf.magic
+ * and as the flat names lf_magic_*.  Every function acts on the player
+ * of the session the API learnt from world-ready (or the mod host):
+ *
+ *   active_effects() -> string      keys of the live effects, comma
+ *                                   separated, in assignment order
+ *   effect_count() -> int           live effects
+ *   has_effect(key) -> bool         a live effect has the key
+ *   spell_count() -> int            spells in the spellbook
+ *   spell_name(index) -> string     the name of spell index (0 based),
+ *                                   nil past the end
+ *   learn(spell_id) -> int          adds a SPELLS.STD spell to the
+ *                                   spellbook; its index
+ *   cast(spell) -> bool             readies a spellbook spell (name, or
+ *                                   index) and casts it; false when the
+ *                                   game refused (spell points, silence,
+ *                                   a spell-cast veto, no touch target)
+ *   cast_standard(spell_id) -> bool the same with a SPELLS.STD spell
+ *   ready_spell() -> string         the ready spell's name, nil for none
+ *   abort() -> true                 forgets the ready spell
+ *   magicka() -> int                current spell points
+ *   max_magicka() -> int            maximum spell points
+ *   run_rounds(n) -> true           n magic rounds at once
+ *   register_effect(key, group, subgroup[, options]) -> true
+ *                                   registers a scripted effect (owned by
+ *                                   the script's mod); options is a comma
+ *                                   separated list of "duration", "chance",
+ *                                   "magnitude", "no-icon", target nicks
+ *                                   ("caster", "touch", ...), element
+ *                                   nicks ("fire", ...), a school skill
+ *                                   nick ("destruction" .. "mysticism")
+ *                                   and stations ("spellmaker",
+ *                                   "potion-maker", "item-maker"); the
+ *                                   script implements it in
+ *                                   effect-started / effect-round /
+ *                                   effect-ended handlers on its key
+ *
+ * Bad arguments and a missing session raise script errors.
+ */
+
+#include "librefall.h"
+#include "scripting/lf-script-api-private.h"
+
+#include <string.h>
+
+/* the session's player, or LF_ERROR_UNSUPPORTED without one */
+static LfPlayer *
+require_player(
+	gpointer      user_data,
+	const gchar  *name,
+	LfSession   **out_session,
+	GError      **error
+){
+	LfSession *session;
+	LfPlayer *player;
+
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), name, error);
+	if (session == NULL)
+		return NULL;
+	player = lf_session_get_player(session);
+	if (player == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "%s: the session has no player", name);
+		return NULL;
+	}
+	if (out_session != NULL)
+		*out_session = session;
+	return player;
+}
+
+static LfEffectManager *
+player_effects(LfPlayer *player)
+{
+	return lf_entity_get_effects(LF_ENTITY(player));
+}
+
+/* lf.magic.active_effects() -> string */
+static gboolean
+host_magic_active_effects(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GString) keys = NULL;
+	LfEffectManager *manager;
+	LfPlayer *player;
+	guint b;
+	guint e;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.magic.active_effects", n_args, 0, 0, error))
+		return FALSE;
+	player = require_player(user_data, "lf.magic.active_effects", NULL, error);
+	if (player == NULL)
+		return FALSE;
+	manager = player_effects(player);
+	keys = g_string_new(NULL);
+	for (b = 0; b < lf_effect_manager_get_bundle_count(manager); b++) {
+		LfLiveBundle *bundle;
+
+		bundle = lf_effect_manager_get_bundle(manager, b);
+		for (e = 0; e < lf_live_bundle_get_effect_count(bundle); e++) {
+			if (keys->len > 0)
+				g_string_append_c(keys, ',');
+			g_string_append(keys, lf_effect_get_key(lf_live_bundle_get_effect(bundle, e)));
+		}
+	}
+	lf_script_return_string(return_value, keys->str);
+	return TRUE;
+}
+
+/* lf.magic.effect_count() -> int */
+static gboolean
+host_magic_effect_count(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfPlayer *player;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.magic.effect_count", n_args, 0, 0, error))
+		return FALSE;
+	player = require_player(user_data, "lf.magic.effect_count", NULL, error);
+	if (player == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, lf_effect_manager_get_effect_count(player_effects(player)));
+	return TRUE;
+}
+
+/* lf.magic.has_effect(key) -> bool */
+static gboolean
+host_magic_has_effect(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	const gchar *key;
+	LfPlayer *player;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.magic.has_effect", n_args, 1, 1, error))
+		return FALSE;
+	key = lf_script_require_string("lf.magic.has_effect", args, 0, error);
+	if (key == NULL)
+		return FALSE;
+	player = require_player(user_data, "lf.magic.has_effect", NULL, error);
+	if (player == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value,
+	                         lf_effect_manager_has_effect(player_effects(player), key));
+	return TRUE;
+}
+
+/* lf.magic.spell_count() -> int */
+static gboolean
+host_magic_spell_count(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfPlayer *player;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.magic.spell_count", n_args, 0, 0, error))
+		return FALSE;
+	player = require_player(user_data, "lf.magic.spell_count", NULL, error);
+	if (player == NULL)
+		return FALSE;
+	lf_script_return_int(return_value,
+	                     lf_spellbook_get_count(lf_entity_get_spellbook(LF_ENTITY(player))));
+	return TRUE;
+}
+
+/* lf.magic.spell_name(index) -> string|nil */
+static gboolean
+host_magic_spell_name(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEffectBundleSettings *spell;
+	LfPlayer *player;
+	gdouble index;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.magic.spell_name", n_args, 1, 1, error) ||
+	    !lf_script_require_number("lf.magic.spell_name", args, 0, &index, error))
+		return FALSE;
+	player = require_player(user_data, "lf.magic.spell_name", NULL, error);
+	if (player == NULL)
+		return FALSE;
+	spell = index >= 0.0 ? lf_spellbook_get_spell(lf_entity_get_spellbook(LF_ENTITY(player)),
+	                                              (guint)index) : NULL;
+	lf_script_return_string(return_value, spell != NULL ? (spell->name != NULL ? spell->name : "")
+	                                                    : NULL);
+	return TRUE;
+}
+
+/* lf.magic.learn(spell_id) -> int */
+static gboolean
+host_magic_learn(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(LfEffectBundleSettings) spell = NULL;
+	LfSpellbook *book;
+	LfSession *session;
+	LfPlayer *player;
+	gdouble id;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.magic.learn", n_args, 1, 1, error) ||
+	    !lf_script_require_number("lf.magic.learn", args, 0, &id, error))
+		return FALSE;
+	player = require_player(user_data, "lf.magic.learn", &session, error);
+	if (player == NULL)
+		return FALSE;
+	spell = lf_effect_registry_classic_spell_settings(
+		lf_magic_get_registry(lf_session_get_magic(session)), (gint)id, error);
+	if (spell == NULL)
+		return FALSE;
+	book = lf_entity_get_spellbook(LF_ENTITY(player));
+	lf_spellbook_add_spell(book, spell);
+	lf_script_return_int(return_value, (gint64)lf_spellbook_get_count(book) - 1);
+	return TRUE;
+}
+
+/* readies @spell and casts it; a refusal is FALSE without error */
+static gboolean
+cast_settings(
+	LfPlayer               *player,
+	LfEffectBundleSettings *spell
+){
+	g_autoptr(GError) refused = NULL;
+	LfEffectManager *manager;
+
+	manager = player_effects(player);
+	if (!lf_effect_manager_set_ready_spell(manager, spell, FALSE, &refused) ||
+	    !lf_effect_manager_cast_ready_spell(manager, &refused)) {
+		g_debug("lf.magic.cast: %s", refused->message);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* lf.magic.cast(spell) -> bool */
+static gboolean
+host_magic_cast(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEffectBundleSettings *spell;
+	LfSpellbook *book;
+	LfPlayer *player;
+	const gchar *name;
+	gint64 index;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.magic.cast", n_args, 1, 1, error))
+		return FALSE;
+	player = require_player(user_data, "lf.magic.cast", NULL, error);
+	if (player == NULL)
+		return FALSE;
+	book = lf_entity_get_spellbook(LF_ENTITY(player));
+	name = lf_script_value_get_string(&args[0]);
+	if (name != NULL) {
+		gint found;
+
+		found = lf_spellbook_find(book, name);
+		spell = found >= 0 ? lf_spellbook_get_spell(book, (guint)found) : NULL;
+	} else if (lf_script_value_get_int64(&args[0], &index) && index >= 0) {
+		spell = lf_spellbook_get_spell(book, (guint)index);
+	} else {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "lf.magic.cast: expected a spell name or index");
+		return FALSE;
+	}
+	if (spell == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "lf.magic.cast: the spellbook has no such spell");
+		return FALSE;
+	}
+	lf_script_return_boolean(return_value, cast_settings(player, spell));
+	return TRUE;
+}
+
+/* lf.magic.cast_standard(spell_id) -> bool */
+static gboolean
+host_magic_cast_standard(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(LfEffectBundleSettings) spell = NULL;
+	LfSession *session;
+	LfPlayer *player;
+	gdouble id;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.magic.cast_standard", n_args, 1, 1, error) ||
+	    !lf_script_require_number("lf.magic.cast_standard", args, 0, &id, error))
+		return FALSE;
+	player = require_player(user_data, "lf.magic.cast_standard", &session, error);
+	if (player == NULL)
+		return FALSE;
+	spell = lf_effect_registry_classic_spell_settings(
+		lf_magic_get_registry(lf_session_get_magic(session)), (gint)id, error);
+	if (spell == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value, cast_settings(player, spell));
+	return TRUE;
+}
+
+/* lf.magic.ready_spell() -> string|nil */
+static gboolean
+host_magic_ready_spell(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEffectBundle *ready;
+	LfPlayer *player;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.magic.ready_spell", n_args, 0, 0, error))
+		return FALSE;
+	player = require_player(user_data, "lf.magic.ready_spell", NULL, error);
+	if (player == NULL)
+		return FALSE;
+	ready = lf_effect_manager_get_ready_spell(player_effects(player));
+	if (ready == NULL) {
+		lf_script_return_string(return_value, NULL);
+		return TRUE;
+	}
+	lf_script_return_string(return_value, lf_effect_bundle_get_settings(ready)->name != NULL
+	                                      ? lf_effect_bundle_get_settings(ready)->name : "");
+	return TRUE;
+}
+
+/* lf.magic.abort() -> true */
+static gboolean
+host_magic_abort(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfPlayer *player;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.magic.abort", n_args, 0, 0, error))
+		return FALSE;
+	player = require_player(user_data, "lf.magic.abort", NULL, error);
+	if (player == NULL)
+		return FALSE;
+	lf_effect_manager_abort_ready_spell(player_effects(player));
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
+/* lf.magic.magicka() -> int */
+static gboolean
+host_magic_magicka(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfPlayer *player;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.magic.magicka", n_args, 0, 0, error))
+		return FALSE;
+	player = require_player(user_data, "lf.magic.magicka", NULL, error);
+	if (player == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, lf_entity_get_magicka(LF_ENTITY(player)));
+	return TRUE;
+}
+
+/* lf.magic.max_magicka() -> int */
+static gboolean
+host_magic_max_magicka(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfPlayer *player;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.magic.max_magicka", n_args, 0, 0, error))
+		return FALSE;
+	player = require_player(user_data, "lf.magic.max_magicka", NULL, error);
+	if (player == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, lf_entity_get_max_magicka(LF_ENTITY(player)));
+	return TRUE;
+}
+
+/* lf.magic.run_rounds(n) -> true */
+static gboolean
+host_magic_run_rounds(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	gdouble rounds;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.magic.run_rounds", n_args, 1, 1, error) ||
+	    !lf_script_require_number("lf.magic.run_rounds", args, 0, &rounds, error))
+		return FALSE;
+	if (rounds < 0.0 || rounds > (gdouble)LF_MAGIC_MAX_CATCHUP_ROUNDS) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "lf.magic.run_rounds: 0 .. %d rounds", LF_MAGIC_MAX_CATCHUP_ROUNDS);
+		return FALSE;
+	}
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.magic.run_rounds",
+	                                        error);
+	if (session == NULL)
+		return FALSE;
+	lf_magic_run_rounds(lf_session_get_magic(session), session, (guint)rounds);
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
+/* applies one register_effect option token; FALSE for an unknown one */
+static gboolean
+apply_option(
+	LfEffectProperties *props,
+	const gchar        *token,
+	gboolean           *targets_set,
+	gboolean           *elements_set
+){
+	gint value;
+
+	if (strcmp(token, "duration") == 0) {
+		props->support_duration = TRUE;
+		return TRUE;
+	}
+	if (strcmp(token, "chance") == 0) {
+		props->support_chance = TRUE;
+		return TRUE;
+	}
+	if (strcmp(token, "magnitude") == 0) {
+		props->support_magnitude = TRUE;
+		return TRUE;
+	}
+	if (strcmp(token, "no-icon") == 0) {
+		props->show_spell_icon = FALSE;
+		return TRUE;
+	}
+	if (lf_enum_from_nick(LF_TYPE_EFFECT_TARGET, token, &value) && value != 0) {
+		props->allowed_targets = (*targets_set ? props->allowed_targets : 0) | (guint)value;
+		*targets_set = TRUE;
+		return TRUE;
+	}
+	if (lf_enum_from_nick(LF_TYPE_EFFECT_ELEMENT, token, &value) && value != 0) {
+		props->allowed_elements = (*elements_set ? props->allowed_elements : 0) | (guint)value;
+		*elements_set = TRUE;
+		return TRUE;
+	}
+	if (lf_enum_from_nick(LF_TYPE_MAGIC_STATION, token, &value) && value != 0) {
+		props->allowed_stations |= (guint)value;
+		return TRUE;
+	}
+	if (lf_enum_from_nick(LF_TYPE_SKILL, token, &value) && value >= LF_SKILL_DESTRUCTION &&
+	    value <= LF_SKILL_MYSTICISM) {
+		props->magic_skill = (LfSkill)value;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* lf.magic.register_effect(key, group, subgroup[, options]) -> true */
+static gboolean
+host_magic_register_effect(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(LfEffectProperties) props = NULL;
+	g_auto(GStrv) tokens = NULL;
+	LfScriptApi *api;
+	LfSession *session;
+	const gchar *key;
+	const gchar *group;
+	const gchar *subgroup;
+	const gchar *options;
+	gboolean targets_set;
+	gboolean elements_set;
+	guint i;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.magic.register_effect", n_args, 3, 4, error))
+		return FALSE;
+	key = lf_script_require_string("lf.magic.register_effect", args, 0, error);
+	if (key == NULL)
+		return FALSE;
+	group = lf_script_require_string("lf.magic.register_effect", args, 1, error);
+	if (group == NULL)
+		return FALSE;
+	subgroup = lf_script_require_string("lf.magic.register_effect", args, 2, error);
+	if (subgroup == NULL)
+		return FALSE;
+	options = n_args > 3 ? lf_script_value_get_string(&args[3]) : NULL;
+
+	props = lf_effect_properties_new(key);
+	lf_effect_properties_set_names(props, group[0] != '\0' ? group : NULL,
+	                               subgroup[0] != '\0' ? subgroup : NULL);
+	targets_set = FALSE;
+	elements_set = FALSE;
+	tokens = g_strsplit(options != NULL ? options : "", ",", -1);
+	for (i = 0; tokens[i] != NULL; i++) {
+		gchar *token;
+
+		token = g_strstrip(tokens[i]);
+		if (token[0] == '\0')
+			continue;
+		if (!apply_option(props, token, &targets_set, &elements_set)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "lf.magic.register_effect: unknown option \"%s\"", token);
+			return FALSE;
+		}
+	}
+
+	api = LF_SCRIPT_API(user_data);
+	session = lf_script_api_require_session(api, "lf.magic.register_effect", error);
+	if (session == NULL)
+		return FALSE;
+	if (!lf_effect_registry_register_scripted(lf_magic_get_registry(lf_session_get_magic(session)),
+	                                          props, api->owner, FALSE, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
+const LfHostFunction lf_script_api_magic_functions[] = {
+	{ "lf_magic_active_effects", host_magic_active_effects },
+	{ "lf_magic_effect_count", host_magic_effect_count },
+	{ "lf_magic_has_effect", host_magic_has_effect },
+	{ "lf_magic_spell_count", host_magic_spell_count },
+	{ "lf_magic_spell_name", host_magic_spell_name },
+	{ "lf_magic_learn", host_magic_learn },
+	{ "lf_magic_cast", host_magic_cast },
+	{ "lf_magic_cast_standard", host_magic_cast_standard },
+	{ "lf_magic_ready_spell", host_magic_ready_spell },
+	{ "lf_magic_abort", host_magic_abort },
+	{ "lf_magic_magicka", host_magic_magicka },
+	{ "lf_magic_max_magicka", host_magic_max_magicka },
+	{ "lf_magic_run_rounds", host_magic_run_rounds },
+	{ "lf_magic_register_effect", host_magic_register_effect },
+	{ NULL, NULL }
+};

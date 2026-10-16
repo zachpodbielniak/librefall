@@ -46,6 +46,11 @@ Case-insensitive.
 | toggle-free-camera | F6              | free fly on/off                 |
 | pause              | Escape          | frees the mouse; again: the pause menu (a viewer without windows quits); in the menus: closes a window or steps character creation back.  raylib's own Escape exit key is cleared at start-up |
 | character-sheet, rest | F7, R        | the character sheet and the rest window (M4) |
+| cast-spell, spellbook | Backspace, B | the spellbook: pick a spell to ready (M5) |
+| recast-spell       | Q               | readies the last spell again (M5) |
+| abort-spell        | X               | forgets the ready spell (M5; DFU binds E, librefall's activate) |
+| use-magic-item     | U, N            | the use magic item window (M5) |
+| attack             | MouseLeft       | swings the weapon; with a spell ready, casts it (M5, DFU ActivateCenterObject) |
 | activate, automap, travel-map, screenshot | E, M, V, F12 | bound for later systems |
 
 * Polling and the hook

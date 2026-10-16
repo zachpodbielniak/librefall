@@ -793,6 +793,35 @@ lf_session_get_ambience(LfSession *self);
 LfLighting *
 lf_session_get_lighting(LfSession *self);
 
+/**
+ * lf_session_get_magic:
+ * @self: an #LfSession
+ *
+ * The magic system (M5): effect registry, standard spells, MAGIC.DEF and
+ * the magic round clock, stepped every tick after the entities (each
+ * game minute a magic round of the player and every entity, then the
+ * effects' per-tick update) and reset on %LF_HOOK_NEW_GAME and
+ * %LF_HOOK_LOAD.
+ *
+ * Returns: (transfer none) (nullable): the magic system, %NULL before
+ *   the gameplay objects exist
+ */
+LfMagic *
+lf_session_get_magic(LfSession *self);
+
+/**
+ * lf_session_get_spell_cast:
+ * @self: an #LfSession
+ *
+ * The spell caster (M5): cast animations, releases, missiles; stepped
+ * every tick after the entities, cleared on space changes, moved with
+ * the floating origin.
+ *
+ * Returns: (transfer none) (nullable): the caster
+ */
+LfSpellCast *
+lf_session_get_spell_cast(LfSession *self);
+
 G_END_DECLS
 
 #endif /* LF_SESSION_H */

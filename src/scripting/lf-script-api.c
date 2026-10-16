@@ -1405,6 +1405,10 @@ lf_script_api_dispose(GObject *object)
 		self->game = NULL;
 	}
 	if (self->session != NULL) {
+		/* M5: the effects this script registered go with it */
+		if (self->owner != NULL && lf_session_get_magic(self->session) != NULL)
+			lf_effect_registry_unregister_owner(
+				lf_magic_get_registry(lf_session_get_magic(self->session)), self->owner);
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 		self->session = NULL;
 	}

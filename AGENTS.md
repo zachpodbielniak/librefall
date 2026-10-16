@@ -48,6 +48,7 @@ src/
   session/ physics/ interact/ ui/   M2 spine (see docs/design/m2-contract.org)
   rules/ entity/ items/ combat/ save/ audio/ ui/windows/   M3 (docs/design/m3-contract.org)
   media/ game/states/ ui/windows/chargen/   M4 (docs/design/m4-contract.org)
+  magic/ magic/effects/ ui/windows/magic/   M5 (docs/design/m5-contract.org)
 tools/                   standalone CLIs linked against liblibrefall; tools/lf-dump-*.c are
                          lf-dump subcommands (table in tools/lf-dump.h), not separate tools
 tests/                   test-*.c, one GTest binary each; tests/arena2/ is opt-in;

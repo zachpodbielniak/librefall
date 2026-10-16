@@ -22,11 +22,17 @@
 #include <math.h>
 #include <string.h>
 
-/* one recorded enchantment (M5 applies them) */
+/* one recorded classic enchantment (DFU DaggerfallEnchantment) */
 typedef struct {
 	gint type;
 	gint param;
 } Enchantment;
+
+/* one custom enchantment (DFU CustomEnchantment) */
+typedef struct {
+	gchar *key;
+	gchar *param;   /* nullable */
+} CustomEnchantment;
 
 struct _LfItem {
 	GObject              parent_instance;
@@ -48,6 +54,21 @@ struct _LfItem {
 	gint                 archive;        /* player (inventory) texture */
 	gint                 record;
 	GArray              *enchantments;   /* Enchantment */
+
+	/* M5: magic (DFU DaggerfallUnityItem's customMagic, shortName,
+	 * enchantmentPoints, poisonType, potionRecipeKey, artifact flag and
+	 * index, trappedSoulType, identification, timeEffectsLastRerolled,
+	 * timeHealthLeechLastUsed) */
+	GArray              *custom;         /* CustomEnchantment */
+	gchar               *custom_name;    /* nullable */
+	gint                 enchantment_points;
+	gint                 poison;         /* LfPoison */
+	gint                 potion_recipe;  /* 0 none */
+	gint                 artifact;       /* MAGIC.DEF index, -1 none */
+	gint                 trapped_soul;   /* mobile id, -1 none */
+	gboolean             identified;
+	guint32              time_rerolled;
+	guint32              time_leech;
 };
 
 G_DEFINE_FINAL_TYPE(LfItem, lf_item, G_TYPE_OBJECT)
@@ -97,9 +118,21 @@ lf_item_dispose(GObject *object)
 }
 
 static void
+custom_enchantment_clear(gpointer data)
+{
+	CustomEnchantment *e;
+
+	e = (CustomEnchantment *)data;
+	g_free(e->key);
+	g_free(e->param);
+}
+
+static void
 lf_item_finalize(GObject *object)
 {
 	g_array_unref(LF_ITEM(object)->enchantments);
+	g_array_unref(LF_ITEM(object)->custom);
+	g_free(LF_ITEM(object)->custom_name);
 	G_OBJECT_CLASS(lf_item_parent_class)->finalize(object);
 }
 
@@ -120,6 +153,12 @@ lf_item_init(LfItem *self)
 	self->stack = 1;
 	self->dye = LF_ITEM_DYE_UNCHANGED;
 	self->enchantments = g_array_new(FALSE, FALSE, sizeof(Enchantment));
+	self->custom = g_array_new(FALSE, FALSE, sizeof(CustomEnchantment));
+	g_array_set_clear_func(self->custom, custom_enchantment_clear);
+	self->poison = LF_POISON_NONE;
+	self->artifact = -1;
+	self->trapped_soul = -1;
+	self->identified = TRUE;
 }
 
 guint64
@@ -604,6 +643,10 @@ lf_item_get_name(LfItem *self)
 
 	g_return_val_if_fail(LF_IS_ITEM(self), NULL);
 
+	/* M5: magic items and enchanted items carry their own name */
+	if (self->custom_name != NULL && self->custom_name[0] != '\0')
+		return g_strdup(self->custom_name);
+
 	template = template_of(self);
 	base = template != NULL && template->name != NULL ? template->name : "";
 
@@ -867,6 +910,10 @@ lf_item_is_stackable_with(
 		return FALSE;
 	if (lf_item_is_enchanted(self) || lf_item_is_enchanted(other))
 		return FALSE;
+	/* M5: potions of different recipes, poisoned or named items never stack */
+	if (self->potion_recipe != other->potion_recipe || self->poison != other->poison ||
+	    self->custom_name != NULL || other->custom_name != NULL)
+		return FALSE;
 	return lf_formulas_is_item_stackable(self) && lf_formulas_is_item_stackable(other);
 }
 
@@ -879,7 +926,7 @@ lf_item_is_enchanted(LfItem *self)
 {
 	g_return_val_if_fail(LF_IS_ITEM(self), FALSE);
 
-	return self->enchantments->len > 0;
+	return self->enchantments->len > 0 || self->custom->len > 0;
 }
 
 guint
@@ -931,6 +978,67 @@ lf_item_add_enchantment(
  * State
  * ========================================================================= */
 
+/* M5: the magic fields as an a{sv} (absent in older saves) */
+static GVariant *
+magic_save_state(LfItem *self)
+{
+	GVariantBuilder builder;
+	GVariantBuilder custom;
+	guint i;
+
+	g_variant_builder_init(&custom, G_VARIANT_TYPE("a(ss)"));
+	for (i = 0; i < self->custom->len; i++) {
+		const CustomEnchantment *e;
+
+		e = &g_array_index(self->custom, CustomEnchantment, i);
+		g_variant_builder_add(&custom, "(ss)", e->key, e->param != NULL ? e->param : "");
+	}
+	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add(&builder, "{sv}", "custom", g_variant_builder_end(&custom));
+	g_variant_builder_add(&builder, "{sv}", "name",
+	                      g_variant_new_string(self->custom_name != NULL ? self->custom_name : ""));
+	g_variant_builder_add(&builder, "{sv}", "enchantment-points",
+	                      g_variant_new_int32(self->enchantment_points));
+	g_variant_builder_add(&builder, "{sv}", "poison", g_variant_new_int32(self->poison));
+	g_variant_builder_add(&builder, "{sv}", "potion-recipe", g_variant_new_int32(self->potion_recipe));
+	g_variant_builder_add(&builder, "{sv}", "artifact", g_variant_new_int32(self->artifact));
+	g_variant_builder_add(&builder, "{sv}", "trapped-soul", g_variant_new_int32(self->trapped_soul));
+	g_variant_builder_add(&builder, "{sv}", "identified", g_variant_new_boolean(self->identified));
+	g_variant_builder_add(&builder, "{sv}", "time-rerolled", g_variant_new_uint32(self->time_rerolled));
+	g_variant_builder_add(&builder, "{sv}", "time-leech", g_variant_new_uint32(self->time_leech));
+	return g_variant_builder_end(&builder);
+}
+
+/* M5: reads the magic fields back; missing fields keep their defaults */
+static void
+magic_restore_state(
+	LfItem   *self,
+	GVariant *magic
+){
+	g_autoptr(GVariant) custom = NULL;
+	const gchar *name;
+	GVariantIter iter;
+	const gchar *key;
+	const gchar *param;
+
+	custom = g_variant_lookup_value(magic, "custom", G_VARIANT_TYPE("a(ss)"));
+	if (custom != NULL) {
+		g_variant_iter_init(&iter, custom);
+		while (g_variant_iter_next(&iter, "(&s&s)", &key, &param))
+			lf_item_add_custom_enchantment(self, key, param[0] != '\0' ? param : NULL);
+	}
+	if (g_variant_lookup(magic, "name", "&s", &name) && name[0] != '\0')
+		lf_item_set_custom_name(self, name);
+	(void)g_variant_lookup(magic, "enchantment-points", "i", &self->enchantment_points);
+	(void)g_variant_lookup(magic, "poison", "i", &self->poison);
+	(void)g_variant_lookup(magic, "potion-recipe", "i", &self->potion_recipe);
+	(void)g_variant_lookup(magic, "artifact", "i", &self->artifact);
+	(void)g_variant_lookup(magic, "trapped-soul", "i", &self->trapped_soul);
+	(void)g_variant_lookup(magic, "identified", "b", &self->identified);
+	(void)g_variant_lookup(magic, "time-rerolled", "u", &self->time_rerolled);
+	(void)g_variant_lookup(magic, "time-leech", "u", &self->time_leech);
+}
+
 GVariant *
 lf_item_save_state(LfItem *self)
 {
@@ -965,6 +1073,7 @@ lf_item_save_state(LfItem *self)
 	g_variant_builder_add(&builder, "{sv}", "archive", g_variant_new_int32(self->archive));
 	g_variant_builder_add(&builder, "{sv}", "record", g_variant_new_int32(self->record));
 	g_variant_builder_add(&builder, "{sv}", "enchantments", g_variant_builder_end(&enchantments));
+	g_variant_builder_add(&builder, "{sv}", "magic", magic_save_state(self));
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }
 
@@ -1094,5 +1203,241 @@ lf_item_new_from_state(
 		e.param = e_param;
 		g_array_append_val(self->enchantments, e);
 	}
+	{
+		g_autoptr(GVariant) magic = NULL;
+
+		magic = g_variant_lookup_value(state, "magic", G_VARIANT_TYPE_VARDICT);
+		if (magic != NULL)
+			magic_restore_state(self, magic);
+	}
 	return self;
+}
+
+/* =========================================================================
+ * M5: magic properties
+ * ========================================================================= */
+
+void
+lf_item_add_custom_enchantment(
+	LfItem      *self,
+	const gchar *effect_key,
+	const gchar *param
+){
+	CustomEnchantment e;
+
+	g_return_if_fail(LF_IS_ITEM(self));
+	g_return_if_fail(effect_key != NULL && effect_key[0] != '\0');
+
+	e.key = g_strdup(effect_key);
+	e.param = g_strdup(param);
+	g_array_append_val(self->custom, e);
+}
+
+guint
+lf_item_get_custom_enchantment_count(LfItem *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM(self), 0);
+
+	return self->custom->len;
+}
+
+gboolean
+lf_item_get_custom_enchantment(
+	LfItem       *self,
+	guint         index,
+	const gchar **out_key,
+	const gchar **out_param
+){
+	const CustomEnchantment *e;
+
+	g_return_val_if_fail(LF_IS_ITEM(self), FALSE);
+
+	if (index >= self->custom->len)
+		return FALSE;
+	e = &g_array_index(self->custom, CustomEnchantment, index);
+	if (out_key != NULL)
+		*out_key = e->key;
+	if (out_param != NULL)
+		*out_param = e->param;
+	return TRUE;
+}
+
+void
+lf_item_clear_enchantments(LfItem *self)
+{
+	g_return_if_fail(LF_IS_ITEM(self));
+
+	g_array_set_size(self->enchantments, 0);
+	g_array_set_size(self->custom, 0);
+}
+
+const gchar *
+lf_item_get_custom_name(LfItem *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM(self), NULL);
+
+	return self->custom_name;
+}
+
+void
+lf_item_set_custom_name(
+	LfItem      *self,
+	const gchar *name
+){
+	g_return_if_fail(LF_IS_ITEM(self));
+
+	g_free(self->custom_name);
+	self->custom_name = name != NULL && name[0] != '\0' ? g_strdup(name) : NULL;
+}
+
+gint
+lf_item_get_enchantment_points(LfItem *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM(self), 0);
+
+	return self->enchantment_points;
+}
+
+void
+lf_item_set_enchantment_points(
+	LfItem *self,
+	gint    points
+){
+	g_return_if_fail(LF_IS_ITEM(self));
+
+	self->enchantment_points = MAX(points, 0);
+}
+
+LfPoison
+lf_item_get_poison(LfItem *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM(self), LF_POISON_NONE);
+
+	return (LfPoison)self->poison;
+}
+
+void
+lf_item_set_poison(
+	LfItem   *self,
+	LfPoison  poison
+){
+	g_return_if_fail(LF_IS_ITEM(self));
+
+	self->poison = (gint)poison;
+}
+
+gint
+lf_item_get_potion_recipe(LfItem *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM(self), 0);
+
+	return self->potion_recipe;
+}
+
+void
+lf_item_set_potion_recipe(
+	LfItem *self,
+	gint    recipe_key
+){
+	g_return_if_fail(LF_IS_ITEM(self));
+
+	self->potion_recipe = recipe_key;
+}
+
+gint
+lf_item_get_artifact(LfItem *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM(self), -1);
+
+	return self->artifact;
+}
+
+void
+lf_item_set_artifact(
+	LfItem *self,
+	gint    magic_def_index
+){
+	g_return_if_fail(LF_IS_ITEM(self));
+
+	self->artifact = magic_def_index < 0 ? -1 : magic_def_index;
+}
+
+gboolean
+lf_item_is_artifact(LfItem *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM(self), FALSE);
+
+	return self->artifact >= 0;
+}
+
+gint
+lf_item_get_trapped_soul(LfItem *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM(self), -1);
+
+	return self->trapped_soul;
+}
+
+void
+lf_item_set_trapped_soul(
+	LfItem *self,
+	gint    mobile_id
+){
+	g_return_if_fail(LF_IS_ITEM(self));
+
+	self->trapped_soul = mobile_id < 0 ? -1 : mobile_id;
+}
+
+gboolean
+lf_item_is_identified(LfItem *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM(self), TRUE);
+
+	return self->identified;
+}
+
+void
+lf_item_set_identified(
+	LfItem   *self,
+	gboolean  identified
+){
+	g_return_if_fail(LF_IS_ITEM(self));
+
+	self->identified = identified;
+}
+
+guint32
+lf_item_get_time_effects_rerolled(LfItem *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM(self), 0);
+
+	return self->time_rerolled;
+}
+
+void
+lf_item_set_time_effects_rerolled(
+	LfItem  *self,
+	guint32  classic_minute
+){
+	g_return_if_fail(LF_IS_ITEM(self));
+
+	self->time_rerolled = classic_minute;
+}
+
+guint32
+lf_item_get_time_health_leech(LfItem *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM(self), 0);
+
+	return self->time_leech;
+}
+
+void
+lf_item_set_time_health_leech(
+	LfItem  *self,
+	guint32  classic_minute
+){
+	g_return_if_fail(LF_IS_ITEM(self));
+
+	self->time_leech = classic_minute;
 }

@@ -126,6 +126,12 @@ enhancements:
   player-torch-from-items: false
   # Longest loiter of the rest window, in hours [1 .. 999]
   loiter-limit-hours: 3
+  # Spell missiles, impacts and the casting hand give light (Daggerfall Unity's EnableSpellLighting)
+  spell-lighting: true
+
+magic:
+  # SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the DAGGER directory above it; not found: a message and no standard spells)
+  spells-path: null
 
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
@@ -152,12 +158,18 @@ debug:
   god-mode: false
   # The player flies through walls and ignores gravity
   noclip: false
+  # The player's spells cost no spell points and are never refused for lack of them
+  unlimited-magicka: false
+  # The spellmaker, potion maker and item maker open anywhere (until M6 places them in the mages guild they open only with this option)
+  spellmaker-anywhere: false
 
 # Input bindings: action: key or [keys]
 input:
+  abort-spell: ["X"]
   activate: ["E"]
   attack: ["MouseLeft"]
   automap: ["M"]
+  cast-spell: ["Backspace"]
   character-sheet: ["F7"]
   crouch: ["C"]
   inventory: ["I"]
@@ -172,10 +184,12 @@ input:
   quickload: ["F12"]
   quicksave: ["F9"]
   ready-weapon: ["Z"]
+  recast-spell: ["Q"]
   rest: ["R"]
   run: ["LeftShift"]
   screenshot: ["F11"]
   sneak: ["LeftControl"]
+  spellbook: ["B"]
   strafe-left: ["A"]
   strafe-right: ["D"]
   toggle-camera: ["F5"]
@@ -183,6 +197,7 @@ input:
   travel-map: ["V"]
   turn-left: ["Left"]
   turn-right: ["Right"]
+  use-magic-item: ["U", "N"]
 
 # Optional features: id: true|false or a mapping with enabled: and
 # feature-specific options.  See docs/features/.
