@@ -1853,6 +1853,14 @@ test_windows_classes(
 /* ------------------------------------------------------------------ */
 
 static const gchar script_chargen[] =
+	"ATTRIBUTES = { 'strength', 'intelligence', 'willpower', 'agility', 'endurance',\n"
+	"  'personality', 'speed', 'luck' }\n"
+	"SKILLS = { 'medical', 'etiquette', 'streetwise', 'jumping', 'orcish', 'harpy',\n"
+	"  'giantish', 'dragonish', 'nymph', 'daedric', 'spriggan', 'centaurian', 'impish',\n"
+	"  'lockpicking', 'mercantile', 'pickpocket', 'stealth', 'swimming', 'climbing',\n"
+	"  'backstabbing', 'dodging', 'running', 'destruction', 'restoration', 'illusion',\n"
+	"  'alteration', 'thaumaturgy', 'mysticism', 'short-blade', 'long-blade',\n"
+	"  'hand-to-hand', 'axe', 'blunt-weapon', 'archery', 'critical-strike' }\n"
 	"steps = lf.chargen.begin()\n"
 	"lf.chargen.race('nord')\n"
 	"lf.chargen.gender('female')\n"
@@ -1870,9 +1878,30 @@ static const gchar script_chargen[] =
 	"lf.chargen.add_skill('giantish', 6)\n"
 	"lf.chargen.next()\n"
 	"lf.chargen.reflexes('high')\n"
+	"read_medical = lf.chargen.skill('medical') == lf.chargen.add_skill('medical', 0)\n"
+	"read_luck = lf.chargen.attribute('luck') > 0\n"
+	"bad_skill = not pcall(lf.chargen.skill, 'basket-weaving')\n"
+	"local doc_a, doc_s, bio = {}, {}, {}\n"
+	"bio_total = 0\n"
+	"for _, a in ipairs(ATTRIBUTES) do doc_a[a] = lf.chargen.attribute(a) end\n"
+	"for _, k in ipairs(SKILLS) do\n"
+	"  doc_s[k] = lf.chargen.skill(k)\n"
+	"  bio[k] = lf.chargen.biography_skill(k)\n"
+	"  bio_total = bio_total + bio[k]\n"
+	"end\n"
 	"done = lf.chargen.accept()\n"
 	"refused = not pcall(lf.chargen.race, 'breton')\n"
 	"started = lf.chargen.start()\n"
+	"mismatches = 0\n"
+	"for _, a in ipairs(ATTRIBUTES) do\n"
+	"  if lf.entity.attribute(a) ~= doc_a[a] then mismatches = mismatches + 1 end\n"
+	"end\n"
+	"for _, k in ipairs(SKILLS) do\n"
+	"  local want = math.max(0, math.min(100, doc_s[k] + bio[k]))\n"
+	"  if lf.entity.skill(k) ~= want then mismatches = mismatches + 1 end\n"
+	"end\n"
+	"bio_given = bio_total > 0\n"
+	"matched = mismatches == 0\n"
 	"lf.chargen.begin()\n"
 	"lf.chargen.race('breton')\n"
 	"lf.chargen.gender('male')\n"
@@ -1932,6 +1961,28 @@ test_script(
 	g_value_unset(&value);
 	g_assert_true(lrg_scripting_get_global(scripting, "random_name", &value, NULL));
 	g_assert_true(G_VALUE_HOLDS_STRING(&value));
+	g_value_unset(&value);
+
+	/*
+	 * the document readers: skill() agrees with add_skill(), unknown
+	 * nicks raise, the random biography gave skill effects (every
+	 * question past the first carries one), and the started player has
+	 * the document's attributes and its skills plus those effects
+	 */
+	g_assert_true(lrg_scripting_get_global(scripting, "read_medical", &value, NULL));
+	g_assert_true(g_value_get_boolean(&value));
+	g_value_unset(&value);
+	g_assert_true(lrg_scripting_get_global(scripting, "bad_skill", &value, NULL));
+	g_assert_true(g_value_get_boolean(&value));
+	g_value_unset(&value);
+	g_assert_true(lrg_scripting_get_global(scripting, "read_luck", &value, NULL));
+	g_assert_true(g_value_get_boolean(&value));
+	g_value_unset(&value);
+	g_assert_true(lrg_scripting_get_global(scripting, "bio_given", &value, NULL));
+	g_assert_true(g_value_get_boolean(&value));
+	g_value_unset(&value);
+	g_assert_true(lrg_scripting_get_global(scripting, "matched", &value, NULL));
+	g_assert_true(g_value_get_boolean(&value));
 	g_value_unset(&value);
 
 	/* the game started with the scripted character */

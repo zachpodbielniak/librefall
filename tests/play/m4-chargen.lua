@@ -10,14 +10,16 @@
 --
 -- Headless runs start with the quick-start character; the script then
 -- creates a character on the real data through lf.chargen with the rules
--- of the classic windows: race, gender, the class questionnaire from
+-- of the classic windows: race and gender (a male Breton), the class questionnaire from
 -- CLASSES.DAT (ten answers), the biography questionnaire from BIOG*.TXT
 -- answered by hand (its effects applied), a NAMEGEN name, a face, every
 -- bonus attribute and skill point, the reflexes, the summary.
 -- lf.chargen.start() begins a new game with that character
 -- (character-created, new-game) at the configured start
 -- (start.in-dungeon: Privateer's Hold).  The script checks every
--- character-created field against the player, the start location by
+-- character-created field against the player, the player's attributes
+-- and skills against the creation document (skills plus the biography's
+-- skill effects, applied as the game starts), the start location by
 -- name, then the lighting and music of the start: the torch burns, the
 -- dungeon is dark apart from its point lights, the song manager picks a
 -- dungeon playlist and a song from MIDI.BSA, the ambience is the dungeon
@@ -26,6 +28,12 @@
 
 -- ticks the song manager and the lighting get before they are checked
 local SETTLE_TICKS = 300
+
+-- the LfAttribute nicks
+local ATTRIBUTES = {
+	"strength", "intelligence", "willpower", "agility", "endurance",
+	"personality", "speed", "luck"
+}
 
 -- the LfSkill nicks; the bonus skill pools accept only the class's own
 local SKILLS = {
@@ -46,7 +54,7 @@ lf.test.watch("music-changed")
 
 lf.test.assert_eq(lf.chargen.begin(), "race", "a creation starts at the race map")
 lf.test.assert_eq(lf.chargen.race("breton"), "gender", "race -> gender")
-lf.test.assert_eq(lf.chargen.gender("female"), "class-method", "gender -> class method")
+lf.test.assert_eq(lf.chargen.gender("male"), "class-method", "gender -> class method")
 lf.test.assert_eq(lf.chargen.class_method(true), "class-questions", "the questionnaire")
 local step = "class-questions"
 local answers = 0
@@ -91,6 +99,23 @@ end
 lf.test.assert(skill_points > 0, "bonus skill points placed in the class's pools")
 lf.test.assert_eq(lf.chargen.next(), "reflexes", "skills -> reflexes")
 lf.test.assert_eq(lf.chargen.reflexes("high"), "summary", "reflexes -> summary")
+
+-- the finished document: attributes, skills and the biography's skill
+-- effects, which the new game adds to the player's skills (DFU applies
+-- BiogFile.ApplyEffects in StartGameBehaviour, after the bonus skills)
+local doc_attributes, doc_skills, bio_skills = {}, {}, {}
+local bio_skill_effects = 0
+for _, attribute in ipairs(ATTRIBUTES) do
+	doc_attributes[attribute] = lf.chargen.attribute(attribute)
+	lf.test.assert(doc_attributes[attribute] > 0, "document attribute " .. attribute)
+end
+for _, skill in ipairs(SKILLS) do
+	doc_skills[skill] = lf.chargen.skill(skill)
+	bio_skills[skill] = lf.chargen.biography_skill(skill)
+	if bio_skills[skill] ~= 0 then
+		bio_skill_effects = bio_skill_effects + 1
+	end
+end
 lf.test.assert_eq(lf.chargen.accept(), "done", "the summary accepts")
 -- character-created carries the document the new game was built from
 created = nil
@@ -115,7 +140,7 @@ lf.test.assert_eq(lf.test.count("new-game"), 1, "new-game fired")
 lf.test.assert(created ~= nil, "the character-created handler ran")
 lf.test.assert_eq(created.name, name, "character-created: the name")
 lf.test.assert_eq(created.race, "breton", "character-created: the race")
-lf.test.assert_eq(created.gender, "female", "character-created: the gender")
+lf.test.assert_eq(created.gender, "male", "character-created: the gender")
 lf.test.assert_eq(created.reflexes, "high", "character-created: the reflexes")
 lf.test.assert_eq(created.class, lf.player.class(), "character-created: the class is the player's")
 lf.test.assert(created.class_index >= 0 and created.class_index <= 17,
@@ -124,6 +149,21 @@ lf.test.assert(created.class_index >= 0 and created.class_index <= 17,
 lf.test.assert_eq(created.custom, false, "character-created: not a custom class")
 lf.test.assert(created.has_player, "character-created: carries the player")
 lf.test.assert_eq(lf.player.name(), name, "the player is the created character")
+
+-- the player is the document: every attribute as rolled and placed,
+-- every skill as rolled and placed plus its biography effect (0 .. 100)
+for _, attribute in ipairs(ATTRIBUTES) do
+	lf.test.assert_eq(lf.entity.attribute(attribute), doc_attributes[attribute],
+	                  "the player's " .. attribute .. " is the document's")
+end
+for _, skill in ipairs(SKILLS) do
+	local want = math.max(0, math.min(100, doc_skills[skill] + bio_skills[skill]))
+	lf.test.assert_eq(lf.entity.skill(skill), want,
+	                  "the player's " .. skill .. " is the document's " .. doc_skills[skill] ..
+	                  " with the biography's " .. bio_skills[skill])
+end
+lf.log("the player matches the document: 8 attributes,", #SKILLS, "skills,",
+       bio_skill_effects, "with biography effects")
 lf.test.assert_eq(lf.world.space(), "dungeon", "start.in-dungeon puts the character in a dungeon")
 lf.test.assert_eq(lf.world.location(), "Privateer's Hold", "the start location")
 lf.test.assert(lf.player.health() > 0, "the character is alive")

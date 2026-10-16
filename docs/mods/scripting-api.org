@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods scripting
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.3.0
+#+updated: 2026-10-15T22:00:00-04:00
+#+version: 0.3.1
 
 =LfScriptApi= (=src/scripting/lf-script-api.h=) publishes librefall to one =LrgScripting= context.  The mod host installs one per script mod, owned by the mod id, before the entry point runs.  Host code can do the same for its own contexts:
 
@@ -285,6 +285,9 @@ Character creation without windows, under the same rules (=LfChargen=, see [[fil
 | =reroll()= | none | bonus points | |
 | =add_attribute(nick, points)= | =LfAttribute= nick, points (negative takes back) | the attribute | |
 | =add_skill(nick, points)= | =LfSkill= nick, points | the skill | the skill's group pool |
+| =attribute(nick)= | =LfAttribute= nick | the document's working attribute | read only: rolled plus the bonus points placed; any step after =begin()= |
+| =skill(nick)= | =LfSkill= nick | the document's working skill | read only, any skill (not only the class's pools); without the biography's skill effects |
+| =biography_skill(nick)= | =LfSkill= nick | the summed skill effects of the biography answers given so far | DFU =BiogFile.GetSkillEffects=: the bonus skill and summary windows show them on top of =skill()=; the new game adds them to the player (clamped to 0 .. 100), so the player's skill is =skill() + biography_skill()= |
 | =bonus_points()= | none | attribute points left | |
 | =reflexes(nick)= | =very-high= .. =very-low= | step | |
 | =next()=, =accept()=, =back()= | none | step | =accept()= emits =finished= |

@@ -34,6 +34,8 @@
  *   reroll()                            the attribute roll
  *   add_attribute(nick, points)         bonus attribute points
  *   add_skill(nick, points)             bonus skill points
+ *   attribute(nick) / skill(nick)       the document's working values
+ *   biography_skill(nick)               the biography answers' skill effect
  *   bonus_points() -> n                 attribute bonus points left
  *   reflexes(nick)                      "very-high" .. "very-low"
  *   next() / accept() / back()          the step buttons
@@ -677,6 +679,90 @@ host_chargen_add_skill(
 	return TRUE;
 }
 
+/* lf.chargen.attribute(nick) -> the document's working attribute */
+static gboolean
+host_chargen_attribute(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfChargen *chargen;
+	gint attribute;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.chargen.attribute", n_args, 1, 1, error) ||
+	    !require_nick("lf.chargen.attribute", LF_TYPE_ATTRIBUTE, args, 0, &attribute, error))
+		return FALSE;
+	chargen = require_chargen(user_data, "lf.chargen.attribute", error);
+	if (chargen == NULL)
+		return FALSE;
+	lf_script_return_int(return_value,
+	                     lf_chargen_get_document(chargen)->working_attributes[attribute]);
+	return TRUE;
+}
+
+/*
+ * lf.chargen.skill(nick) -> the document's working skill (any skill,
+ * read only: the rolled value plus the bonus points spent, without the
+ * biography's skill effects, which the new game applies to the player)
+ */
+static gboolean
+host_chargen_skill(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfChargen *chargen;
+	gint skill;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.chargen.skill", n_args, 1, 1, error) ||
+	    !require_nick("lf.chargen.skill", LF_TYPE_SKILL, args, 0, &skill, error))
+		return FALSE;
+	chargen = require_chargen(user_data, "lf.chargen.skill", error);
+	if (chargen == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, lf_chargen_get_document(chargen)->working_skills[skill]);
+	return TRUE;
+}
+
+/*
+ * lf.chargen.biography_skill(nick) -> the summed skill effects of the
+ * biography answers given so far for one skill (DFU
+ * BiogFile.GetSkillEffects; the bonus skill and summary windows show
+ * them on top of the document's value, the new game adds them)
+ */
+static gboolean
+host_chargen_biography_skill(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfChargen *chargen;
+	gint skill;
+	gint effects[LF_SKILL_COUNT];
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.chargen.biography_skill", n_args, 1, 1, error) ||
+	    !require_nick("lf.chargen.biography_skill", LF_TYPE_SKILL, args, 0, &skill, error))
+		return FALSE;
+	chargen = require_chargen(user_data, "lf.chargen.biography_skill", error);
+	if (chargen == NULL)
+		return FALSE;
+	lf_character_document_skill_effects(lf_chargen_get_document(chargen), effects);
+	lf_script_return_int(return_value, effects[skill]);
+	return TRUE;
+}
+
 /* lf.chargen.bonus_points() -> attribute bonus points left */
 static gboolean
 host_chargen_bonus_points(
@@ -910,6 +996,9 @@ const LfHostFunction lf_script_api_chargen_functions[] = {
 	{ "lf_chargen_reroll", host_chargen_reroll },
 	{ "lf_chargen_add_attribute", host_chargen_add_attribute },
 	{ "lf_chargen_add_skill", host_chargen_add_skill },
+	{ "lf_chargen_attribute", host_chargen_attribute },
+	{ "lf_chargen_skill", host_chargen_skill },
+	{ "lf_chargen_biography_skill", host_chargen_biography_skill },
 	{ "lf_chargen_bonus_points", host_chargen_bonus_points },
 	{ "lf_chargen_reflexes", host_chargen_reflexes },
 	{ "lf_chargen_next", host_chargen_next },
