@@ -27,6 +27,9 @@
 
 #include <string.h>
 
+/* the classic Person group of an individual at home (see the persons loop) */
+#define QBN_PERSON_GROUP_INDIVIDUAL_AT_HOME (-8)
+
 /* conversion state shared by the passes */
 typedef struct {
 	LfQuest     *quest;
@@ -266,6 +269,15 @@ declare_resources(
 		lf_quest_resource_init(&r, LF_QUEST_RESOURCE_PERSON, NULL);
 		r.person_group = person->group;
 		r.person_faction = (gint)person->faction;
+		/* group -8 carries an individual's FACTION.TXT id (always >= 100
+		 * in the classic files): the individual at home, which Daggerfall
+		 * Unity's decompiled quests write "named Prince_Lhotun atHome".
+		 * Read as a social group it bound a random stranger, and every
+		 * ruler of the main quest went missing. */
+		if (person->group == QBN_PERSON_GROUP_INDIVIDUAL_AT_HOME) {
+			r.person_group = LF_QUEST_PERSON_GROUP_FACTION;
+			r.person_at_home = TRUE;
+		}
 		r.person_face = person->face != 0 ? (gint)person->face : -1;
 		switch (person->locality) {
 		case 0:  r.person_locality = LF_QUEST_LOCALITY_LOCAL; break;

@@ -317,7 +317,8 @@ function cert.resources(uid)
 	for line in string.gmatch(text, "[^\n]+") do
 		local kind, symbol, rest = string.match(line, "^  (%a+) ([^ ]+)(.*)$")
 		if kind ~= nil then
-			out[#out + 1] = { kind = kind, symbol = symbol, state = string.match(rest, ": (.*)$") or "" }
+			out[#out + 1] = { kind = kind, symbol = symbol, state = string.match(rest, ": (.*)$") or "",
+			                  name = string.match(rest, '^ "([^"]*)"') }
 		end
 	end
 	return out
@@ -488,6 +489,23 @@ function cert.playbook(uid, book)
 			return false
 		elseif what == "ended" then
 			return lf.quest.status(uid) ~= "active"
+		elseif what == "drop" then
+			-- the player drops the quest item where they stand (the real
+			-- inventory path: inventory-changed, reason "drop", which a
+			-- "dropped ... at" condition takes)
+			local name = nil
+			for _, r in ipairs(cert.resources(uid)) do
+				if r.kind == "item" and r.symbol == entry[2] then
+					name = r.name
+				end
+			end
+			local item = name ~= nil and cert.find_item(name) or nil
+			lf.test.assert(item ~= nil, "playbook: drop " .. entry[2] .. ": carried")
+			lf.items.drop(item)
+			lf.log("playbook", uid, "drop", entry[2], "ok")
+			index = index + 1
+			pause = 12
+			return false
 		end
 		local ok, err = cert.act(what, uid, entry[2])
 		lf.test.assert(ok, "playbook: " .. what .. " " .. entry[2] .. ": " .. tostring(err))
@@ -647,28 +665,18 @@ function cert.initiation_steps(g)
 			before = cert.items()
 			return true
 		end },
-		{ "commit-" .. g.crime, function()
-			-- lf.crime.commit records the crime as the act would (the
-			-- script API has no steal-mode click or murder of a passer-by)
-			for i = 1, g.count do
-				lf.crime.commit(g.crime, false)
-			end
-			lf.crime.clear()
-			return true
-		end },
+		{ "commit-" .. g.crime, cert.crime_step(g), 20000 },
 		{ "wait-for-the-letter", (function()
 			local skip = cert.skip_hours(24 * 4)
 			return function()
 				if cert.status(g.initiation) ~= nil then
-					lf.log(g.initiation, "started by itself")
+					lf.log(g.initiation, "started by the guild's letter")
 					return true
 				end
 				if skip() then
-					cert.blocker("no " .. g.faction .. " letter: " .. g.count .. " " .. g.crime ..
-					             " and four days outside never start " .. g.initiation ..
-					             " (DFU PlayerEntity.TallyCrimeGuildRequirements and " ..
-					             "HandleStartingCrimeGuildQuests are not ported)")
-					-- explicit shortcut: the invitation the engine lacks
+					cert.blocker("no " .. g.faction .. " letter: the crimes and four days " ..
+					             "outside never start " .. g.initiation)
+					-- explicit shortcut: the invitation did not come
 					lf.quest.start(g.initiation)
 					return true
 				end
@@ -699,6 +707,77 @@ function cert.initiation_steps(g)
 			return lf.society.is_member(faction)
 		end, 600 },
 	}
+end
+
+-- the guild's crime tally and the classic minute of its letter
+function cert.crime_tally(thieving)
+	local tally, letter = string.match(lf.society.crime_tally(thieving), "^(-?%d+),(%d+)$")
+	return tonumber(tally), tonumber(letter)
+end
+
+-- a step function: commits g.crime the player's way until the guild
+-- means to write (DFU PlayerEntity.TallyCrimeGuildRequirements):
+-- "pickpocketing" picks the pocket of each passer-by once (a steal-mode
+-- click next to them; a pinched coin counts 1 of the 10), "murder" kills
+-- passers-by with a weapon swing (any hit kills a townsperson and counts
+-- 5 of the 15).  The courts are kept out of it: every crime the town
+-- notices is cleared before the next one.
+function cert.crime_step(g)
+	local thieving = g.crime ~= "murder"
+	local tried = {}
+	local wait = 0
+	local idle = 0
+	return function()
+		local tally, letter = cert.crime_tally(thieving)
+		if letter > 0 or tally >= 100 then
+			lf.log("crime tally", tally, "the letter comes at minute", letter)
+			lf.crime.clear()
+			return true
+		end
+		if wait > 0 then
+			-- a swing lands at its hit frame, a few ticks later
+			wait = wait - 1
+			if wait == 0 then
+				lf.crime.clear()
+			end
+			return false
+		end
+		-- the nearest passer-by not tried yet
+		local best, best_d = nil, 0
+		for i = 0, lf.npc.count() - 1 do
+			local id = lf.npc.id(i)
+			if id ~= nil and lf.npc.kind(id) == "mobile" and not tried[id] then
+				local d = lf.npc.distance(id)
+				if best == nil or d < best_d then
+					best, best_d = id, d
+				end
+			end
+		end
+		if best == nil then
+			-- everyone around was tried: wait for new people to walk in
+			-- (the population grows a person every few ticks), and let an
+			-- hour pass now and then
+			idle = idle + 1
+			lf.test.assert(idle < 12000, "passers-by to " .. g.crime)
+			if idle % 600 == 0 then
+				lf.world.advance_to_hour((math.floor(lf.world.hour()) + 1) % 24)
+			end
+			return false
+		end
+		idle = 0
+		tried[best] = true
+		local x, y, z = string.match(lf.npc.position(best), "([^,]+),([^,]+),([^,]+)")
+		lf.player.teleport(tonumber(x) + 0.8, tonumber(y), tonumber(z))
+		lf.npc.face(best)
+		if thieving then
+			lf.npc.click(best, "steal")
+			lf.crime.clear()
+		else
+			lf.player.attack("down")
+			wait = 30
+		end
+		return false
+	end
 end
 
 -- a step function: the playbook g.playbooks[g.quest] when the script

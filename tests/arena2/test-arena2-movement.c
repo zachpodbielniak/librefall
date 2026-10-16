@@ -151,7 +151,7 @@ test_dungeon_water(void)
 	g_autoptr(LfHookBus) hooks = NULL;
 	g_autoptr(LfVfs) vfs = NULL;
 	g_autoptr(LfSession) session = NULL;
-	g_autoptr(LfMovement) movement = NULL;
+	LfMovement *movement;
 	g_autoptr(LfNewGameOptions) options = NULL;
 	g_autoptr(GHashTable) cache = NULL;
 	g_autoptr(GError) error = NULL;
@@ -187,7 +187,8 @@ test_dungeon_water(void)
 	options = lf_new_game_options_new_from_config(config);
 	g_assert_true(lf_new_game_start(session, options, &error));
 	g_assert_no_error(error);
-	movement = lf_movement_new(session);
+	/* the session owns the movement since the M7 contract */
+	movement = lf_session_get_movement(session);
 	world = lf_session_get_world(session);
 	maps = lf_world_get_maps(world);
 	blocks = lf_world_get_blocks(world);
@@ -309,7 +310,6 @@ test_dungeon_water(void)
 	g_test_message("%u aquatic enemies in %u dungeons with water", aquatic, checked);
 	g_assert_cmpuint(aquatic, >, 0);
 
-	g_clear_object(&movement);
 	g_clear_object(&session);
 	remove_dir(saves);
 }

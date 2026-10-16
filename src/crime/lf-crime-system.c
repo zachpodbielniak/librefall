@@ -242,6 +242,17 @@ session_player(LfSession *session)
 	return player != NULL ? LF_ENTITY(player) : NULL;
 }
 
+/* M7: PlayerEntity.TallyCrimeGuildRequirements (the guilds' invitations) */
+static void
+tally_crime_guild(
+	LfSession *session,
+	gboolean   thieving,
+	guint      amount
+){
+	if (lf_session_get_guilds(session) != NULL)
+		lf_guild_manager_tally_crime(lf_session_get_guilds(session), session, thieving, amount);
+}
+
 /* tallies a skill use of the player (DFU TallySkill) */
 static void
 tally(
@@ -1083,6 +1094,7 @@ lf_crime_system_pickpocket(
 			text = gold == 1 ? g_strdup("You pinched a gold piece.")
 			                 : g_strdup_printf("You pinched %d gold pieces.", gold);
 			post(session, text);
+			tally_crime_guild(session, TRUE, 1);
 		} else {
 			post(session, TEXT_NOTHING_VALUABLE);
 		}
@@ -1106,10 +1118,13 @@ lf_crime_system_person_attacked(
 	g_return_if_fail(LF_IS_SESSION(session));
 	g_return_if_fail(LF_IS_NPC(npc));
 
-	if (killed && lf_npc_get_kind(npc) != LF_NPC_KIND_GUARD)
+	if (killed && lf_npc_get_kind(npc) != LF_NPC_KIND_GUARD) {
 		crime = LF_CRIME_MURDER;
-	else
+		/* WeaponManager: a townsperson killed counts 5 to the Brotherhood */
+		tally_crime_guild(session, FALSE, 5);
+	} else {
 		crime = LF_CRIME_ASSAULT;
+	}
 	lf_crime_system_commit(self, session, crime, TRUE);
 }
 
@@ -1511,6 +1526,7 @@ lf_crime_building_door(
 	chance = lf_crime_exterior_lockpick_chance(lock_value, skill);
 	if (chance > lf_random_dice100(random)) {
 		post(session, TEXT_PICK_SUCCESS);
+		tally_crime_guild(session, TRUE, 1);
 		self->broken_in = TRUE;
 		self->broken_key = packed;
 		self->broken_map_id = map_id;

@@ -84,6 +84,63 @@ lf_qsw_clear_offer(LfQuestSessionWorld *self)
 	g_clear_pointer(&self->offer_name, g_free);
 }
 
+/* TRUE when @faction_id is an individual of FACTION.TXT (a ruler, Nulfaga) */
+static gboolean
+is_individual(
+	LfQuestSessionWorld *self,
+	gint                 faction_id
+){
+	const LfFactionData *faction;
+
+	if (faction_id <= 0)
+		return FALSE;
+	faction = lf_qsw_faction(self, faction_id);
+	return faction != NULL && faction->type == (gint)LF_FACTION_TYPE_INDIVIDUAL;
+}
+
+/*
+ * click_individuals:
+ * Daggerfall Unity QuestResourceBehaviour.ClickAllIndividualNPCs (MIT
+ * License, Copyright (C) 2009-2023 Daggerfall Workshop): a person of
+ * the world whose faction is an individual (a ruler at court, built
+ * from the layout's flats, which no quest created) is every running
+ * quest's Person of that individual, so the click reaches each of
+ * them.  This is how the story quests' "clicked" and "toting ... and
+ * P clicked" conditions see the rulers at home.  The NPC's own quest
+ * person (when it has one) was clicked by the caller already.
+ */
+static gboolean
+click_individuals(
+	LfQuestSessionWorld *self,
+	LfNpc               *npc
+){
+	guint64 own_uid;
+	guint own_resource;
+	gboolean has_own;
+	gboolean matched;
+	gint faction_id;
+	guint i;
+
+	faction_id = lf_npc_get_faction_id(npc);
+	if (!is_individual(self, faction_id))
+		return FALSE;
+	has_own = lf_npc_get_quest_person(npc, &own_uid, &own_resource);
+	matched = FALSE;
+	for (i = 0; i < self->persons->len; i++) {
+		LfQswPerson *person;
+
+		person = (LfQswPerson *)g_ptr_array_index(self->persons, i);
+		if (lf_npc_get_faction_id(person->npc) != faction_id ||
+		    lf_quest_machine_get_status(self->machine, person->uid) != LF_QUEST_STATUS_ACTIVE)
+			continue;
+		if (has_own && own_uid == person->uid && own_resource == person->resource)
+			continue;
+		if (lf_quest_machine_click(self->machine, person->uid, person->resource))
+			matched = TRUE;
+	}
+	return matched;
+}
+
 /*
  * lf_quest_session_world_npc_clicked:
  * QuestResourceBehaviour.DoClick: the person's run records the click;
@@ -113,6 +170,8 @@ lf_quest_session_world_npc_clicked(
 	if (lf_npc_get_quest_person(npc, &uid, &resource) &&
 	    lf_quest_machine_get_status(self->machine, uid) == LF_QUEST_STATUS_ACTIVE)
 		taken = lf_quest_machine_click(self->machine, uid, resource);
+	if (click_individuals(self, npc))
+		taken = TRUE;
 	if (lf_npc_get_faction_id(npc) > 0)
 		lf_quest_machine_npc_clicked(self->machine, lf_npc_get_faction_id(npc));
 	return taken;

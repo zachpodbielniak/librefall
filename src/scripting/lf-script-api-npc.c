@@ -174,19 +174,24 @@ host_npc_click(
 	LfSession *session;
 	LfNpc *npc;
 	guint64 load_id;
+	gint mode;
 
 	(void)scripting;
-	session = lf_script_m6_session(user_data, "lf.npc.click", n_args, 1, 1, error);
+	session = lf_script_m6_session(user_data, "lf.npc.click", n_args, 1, 2, error);
 	if (session == NULL)
 		return FALSE;
 	if (!lf_script_require_load_id("lf.npc.click", args, 0, &load_id, error))
+		return FALSE;
+	/* M7: the activation mode (a "steal" click pickpockets) */
+	if (!lf_script_optional_nick("lf.npc.click", LF_TYPE_ACTIVATION_MODE, args, n_args, 1,
+	                             (gint)LF_ACTIVATION_MODE_TALK, &mode, error))
 		return FALSE;
 	npc = lf_npc_manager_find(lf_session_get_npcs(session), load_id);
 	if (npc == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "lf.npc.click: no such person");
 		return FALSE;
 	}
-	lf_script_return_boolean(return_value, lf_npc_manager_click(lf_session_get_npcs(session), session, npc, LF_ACTIVATION_MODE_TALK, error));
+	lf_script_return_boolean(return_value, lf_npc_manager_click(lf_session_get_npcs(session), session, npc, (LfActivationMode)mode, error));
 	return error == NULL || *error == NULL;
 }
 

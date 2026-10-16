@@ -209,7 +209,8 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfQuestAction, lf_quest_action_free)
  *   when the front end knows it
  * @person_group: persons: occupation (>= 0), or
  *   %LF_QUEST_PERSON_GROUP_FACTION, %LF_QUEST_PERSON_GROUP_FACTION_TYPE,
- *   -3 .. -8 for a social group
+ *   -3 .. -7 for a social group (the classic -8, an individual at home,
+ *   is read as %LF_QUEST_PERSON_GROUP_FACTION with @person_at_home)
  * @person_faction: persons: faction id, faction type or subgroup per
  *   @person_group
  * @person_gender: persons: requested gender

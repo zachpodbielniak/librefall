@@ -589,6 +589,8 @@ container_of_item(
 
 /*
  * on_inventory_changed:
+ * A quest item the player took (reason "take") is clicked, as Daggerfall
+ * Unity clicks an item when the player picks it up.
  * A quest item the player dropped (reason "drop"): a "dropped ... at"
  * condition may take it (the machine accepts the drop; the item leaves
  * the game); otherwise, unless quests.can-drop-items allows it, it goes
@@ -611,13 +613,23 @@ on_inventory_changed(
 
 	self = LF_QUEST_SESSION_WORLD(user_data);
 	reason = lf_hook_event_get_string(event, "reason");
-	if (self->session == NULL || self->machine == NULL || g_strcmp0(reason, "drop") != 0)
+	if (self->session == NULL || self->machine == NULL ||
+	    (g_strcmp0(reason, "drop") != 0 && g_strcmp0(reason, "take") != 0))
 		return FALSE;
 	item_uid = (guint64)lf_hook_event_get_int(event, "uid", 0);
 	if (item_uid == 0 && lf_hook_event_get_string(event, "uid") != NULL)
 		item_uid = g_ascii_strtoull(lf_hook_event_get_string(event, "uid"), NULL, 10);
 	if (item_uid == 0 || !item_resource_of(self, item_uid, &uid, &resource))
 		return FALSE;
+
+	/* --- taken: Daggerfall Unity's QuestResourceBehaviour.DoClick clicks
+	 * a quest item as it moves it to the player, so "clicked item" (the
+	 * Mantella's S.04 in S0000008) sees the pick-up --- */
+	if (g_strcmp0(reason, "take") == 0) {
+		if (lf_quest_machine_get_status(self->machine, uid) == LF_QUEST_STATUS_ACTIVE)
+			(void)lf_quest_machine_click(self->machine, uid, resource);
+		return FALSE;
+	}
 	item = NULL;
 	container = container_of_item(self, item_uid, &item);
 	if (lf_quest_machine_item_dropped(self->machine, uid, resource)) {
@@ -3496,6 +3508,47 @@ world_expand_macro(
 /* ------------------------------------------------------------------ */
 
 /* a quest person stands in the space while the player is at its site */
+/*
+ * place_at_home:
+ * Daggerfall Unity Person.Tick and PlaceAtHome (MIT License, Copyright
+ * (C) 2009-2023 Daggerfall Workshop): a person no "place npc" has put
+ * anywhere is hot-placed at their home the moment the player is there,
+ * as if the quest had said "place npc P at home"; the assignment is
+ * permanent for the run.  Questors (the caller returns before) and
+ * individuals (at home they are the layout's own NPC, elsewhere only
+ * "place npc" moves them) are left alone.  The guild initiations' and
+ * most story quests' people are only ever found this way.
+ */
+static void
+place_at_home(
+	LfQuestSessionWorld *self,
+	LfQswPerson         *person,
+	const Here          *here
+){
+	const LfQuestBinding *home;
+	const LfQuestResource *r;
+	const LfFactionData *faction;
+	LfQuest *quest;
+
+	if (self->machine == NULL ||
+	    (person->flags & (LF_QUEST_RESOURCE_FLAG_HIDDEN | LF_QUEST_RESOURCE_FLAG_DESTROYED)) != 0 ||
+	    lf_quest_machine_get_status(self->machine, person->uid) != LF_QUEST_STATUS_ACTIVE)
+		return;
+	quest = lf_quest_machine_get_quest(self->machine, person->uid);
+	if (quest == NULL || person->resource >= lf_quest_get_resource_count(quest))
+		return;
+	r = lf_quest_get_resource(quest, person->resource);
+	if (r->kind != LF_QUEST_RESOURCE_PERSON || r->person_individual != NULL || r->person_at_home)
+		return;
+	faction = lf_qsw_faction(self, lf_npc_get_faction_id(person->npc));
+	if (faction != NULL && faction->type == (gint)LF_FACTION_TYPE_INDIVIDUAL)
+		return;
+	home = lf_quest_machine_get_binding(self->machine, person->uid, r->name);
+	if (home == NULL || home->site_kind == LF_QUEST_SITE_NONE || !site_is_here(home, here))
+		return;
+	world_place_resource(LF_QUEST_WORLD(self), quest, person->uid, person->resource, home, -1);
+}
+
 static void
 update_person(
 	LfQuestSessionWorld *self,
@@ -3520,6 +3573,8 @@ update_person(
 		}
 		return;
 	}
+	if (person->site.site_kind == LF_QUEST_SITE_NONE)
+		place_at_home(self, person, here);
 	wanted = person->site.site_kind != LF_QUEST_SITE_NONE && site_is_here(&person->site, here) &&
 	         (person->flags & (LF_QUEST_RESOURCE_FLAG_HIDDEN | LF_QUEST_RESOURCE_FLAG_DESTROYED)) == 0 &&
 	         !lf_npc_is_dead(person->npc);

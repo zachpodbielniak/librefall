@@ -488,18 +488,35 @@ place_travel_seconds(
 	return minutes * 60;
 }
 
-/* Clock.GetTravelTimeInSeconds(): every place, times 2.5 for the return */
+/*
+ * Clock.GetTravelTimeInSeconds(): every place, times 2.5 for the return.
+ * A quest with no Place resource gets 0 in Daggerfall Unity, so a
+ * targeted clock of zero length (C0C00Y10's "questtime", classic type 5
+ * between two NPCs, flags 0x301) expired the tick it started and the
+ * quest ended at once.  Classic measures such a timer between its linked
+ * NPCs; the links are not kept, so the persons' homes stand in for the
+ * places here (still at least a day each).
+ */
 static gint
 quest_travel_seconds(
 	LfQuestMachine *self,
 	LfQuestRun     *run
 ){
 	gint64 total;
+	gboolean any_place;
 	guint i;
 
 	total = 0;
+	any_place = FALSE;
 	for (i = 0; i < lf_quest_get_resource_count(run->quest); i++) {
-		if (lf_quest_get_resource(run->quest, i)->kind == LF_QUEST_RESOURCE_PLACE)
+		if (lf_quest_get_resource(run->quest, i)->kind == LF_QUEST_RESOURCE_PLACE) {
+			total += place_travel_seconds(self, run, i);
+			any_place = TRUE;
+		}
+	}
+	for (i = 0; !any_place && i < lf_quest_get_resource_count(run->quest); i++) {
+		if (lf_quest_get_resource(run->quest, i)->kind == LF_QUEST_RESOURCE_PERSON &&
+		    run->resources[i].binding.site_kind != LF_QUEST_SITE_NONE)
 			total += place_travel_seconds(self, run, i);
 	}
 	return (gint)(total * 5 / 2);
@@ -1096,6 +1113,14 @@ lf_quest_machine_end_run(
 ){
 	gint faction;
 
+	/* the first "end quest" decides: Daggerfall Unity's Quest.EndQuest
+	 * runs again for a second ending task in the two ticks before the
+	 * run completes (a deadline's failure and the reward's success in
+	 * consecutive ticks), applying both reputations and restarting the
+	 * countdown; a guild's rank check between them could expel the
+	 * player for a quest won (found by the M7 certification) */
+	if (run->ticks_to_end > 0)
+		return;
 	run->ticks_to_end = 2;
 	/* guild quests: +5 for success, -2 for failure (Quest.QuestSuccessRep) */
 	faction = lf_quest_get_faction_id(run->quest);

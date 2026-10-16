@@ -34,6 +34,13 @@
  *   building_locked(key) -> bool     the door rule and building-locked
  *   discover(key)                    marks a building discovered
  *   discovered(key) -> bool
+ *
+ * M7 (integration):
+ *   crime_tally(thieving) -> "tally,letter"
+ *                                    the Thieves Guild's (true) or the Dark
+ *                                    Brotherhood's (false) crime tally (100:
+ *                                    invitation sent) and the classic minute
+ *                                    its letter comes (0 none)
  */
 
 #include "librefall.h"
@@ -150,6 +157,32 @@ host_society_is_member(
 	if (!lf_script_m6_require_int("lf.society.is_member", args, 0, &id, error))
 		return FALSE;
 	lf_script_return_boolean(return_value, lf_guild_manager_is_member(lf_session_get_guilds(session), id));
+	return TRUE;
+}
+
+static gboolean
+host_society_crime_tally(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autofree gchar *text = NULL;
+	LfSession *session;
+	guint32 letter;
+	gint tally;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.society.crime_tally", n_args, 1, 1, error);
+	if (session == NULL)
+		return FALSE;
+	tally = lf_guild_manager_get_crime_tally(lf_session_get_guilds(session),
+	                                         lf_script_value_is_truthy(&args[0]), &letter);
+	/* one string "tally,letter": the host API returns one value */
+	text = g_strdup_printf("%d,%u", tally, letter);
+	lf_script_return_string(return_value, text);
 	return TRUE;
 }
 
@@ -572,5 +605,6 @@ const LfHostFunction lf_script_api_society_functions[] = {
 	{ "lf_society_building_locked", host_society_building_locked },
 	{ "lf_society_discover", host_society_discover },
 	{ "lf_society_discovered", host_society_discovered },
+	{ "lf_society_crime_tally", host_society_crime_tally },
 	{ NULL, NULL }
 };

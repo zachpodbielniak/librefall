@@ -57,6 +57,11 @@ struct _LfGuildManager {
 
 	LfRandom       *politics;   /* owned, lazily seeded */
 	GPtrArray      *pending;    /* gchar*: initiation quests won */
+
+	/* M7: PlayerEntity's crime guild requirements, [0] the Thieves
+	 * Guild (thefts), [1] the Dark Brotherhood (murders) */
+	gint            crime_tally[2];
+	guint32         letter_time[2];  /* classic minute of the letter, 0 none */
 	gint            summon_index;
 	gint            summon_day;
 };
@@ -1015,6 +1020,103 @@ politics_random(
 	return self->politics;
 }
 
+/* --- the crime guilds' invitations (M7) --- */
+
+/* the crime guild of tally @index: its table key */
+static const gchar *
+crime_guild_key(guint index)
+{
+	return index == 0 ? "thieves-guild" : "dark-brotherhood";
+}
+
+void
+lf_guild_manager_tally_crime(
+	LfGuildManager *self,
+	LfSession      *session,
+	gboolean        thieving,
+	guint           amount
+){
+	guint index;
+	gint needed;
+
+	g_return_if_fail(LF_IS_GUILD_MANAGER(self));
+	g_return_if_fail(LF_IS_SESSION(session));
+
+	/* TallyCrimeGuildRequirements: 10 thefts, or 15 (three murders) */
+	index = thieving ? 0 : 1;
+	needed = thieving ? 10 : 15;
+	if (self->letter_time[index] != 0 || self->crime_tally[index] == LF_GUILD_MANAGER_INVITE_SENT)
+		return;
+	self->crime_tally[index] = MIN(self->crime_tally[index] + (gint)amount,
+	                               LF_GUILD_MANAGER_INVITE_SENT - 1);
+	if (self->crime_tally[index] >= needed)
+		self->letter_time[index] = lf_society_classic_now(session) + 4320u;  /* 3 days */
+}
+
+gint
+lf_guild_manager_get_crime_tally(
+	LfGuildManager *self,
+	gboolean        thieving,
+	guint32        *out_letter_time
+){
+	g_return_val_if_fail(LF_IS_GUILD_MANAGER(self), 0);
+
+	if (out_letter_time != NULL)
+		*out_letter_time = self->letter_time[thieving ? 0 : 1];
+	return self->crime_tally[thieving ? 0 : 1];
+}
+
+/*
+ * start_crime_guild_quests:
+ * HandleStartingCrimeGuildQuests: a letter that is due reaches a player
+ * outside; the invitation is sent once and the guild's initiation quest
+ * starts for the guild's faction.
+ */
+static void
+start_crime_guild_quests(
+	LfGuildManager *self,
+	LfSession      *session,
+	guint32         now
+){
+	LfQuestMachine *machine;
+	LfQuestLibrary *library;
+	guint i;
+
+	machine = lf_session_get_quest_machine(session);
+	library = lf_session_get_quest_library(session);
+	for (i = 0; i < 2; i++) {
+		g_autoptr(GVariant) name = NULL;
+		g_autoptr(LfQuest) quest = NULL;
+		g_autoptr(GError) error = NULL;
+		g_autofree gchar *path = NULL;
+		gint faction;
+
+		if (self->crime_tally[i] == LF_GUILD_MANAGER_INVITE_SENT || self->letter_time[i] == 0 ||
+		    self->letter_time[i] >= now ||
+		    lf_world_get_space(lf_session_get_world(session)) != LF_SPACE_EXTERIOR)
+			continue;
+		self->crime_tally[i] = LF_GUILD_MANAGER_INVITE_SENT;
+		self->letter_time[i] = 0;
+		path = g_strdup_printf("initiation-quests/%s", crime_guild_key(i));
+		name = lf_society_table_node(NULL, "guilds", path);
+		if (machine == NULL || library == NULL || name == NULL ||
+		    !g_variant_is_of_type(name, G_VARIANT_TYPE_STRING))
+			continue;
+		quest = lf_quest_library_load(library, g_variant_get_string(name, NULL), &error);
+		if (quest == NULL) {
+			g_message("guilds: the %s's invitation: %s", crime_guild_key(i), error->message);
+			continue;
+		}
+		g_free(path);
+		path = g_strdup_printf("faction-ids/%s", crime_guild_key(i));
+		faction = (gint)lf_society_table_int(NULL, "guilds", path, 0);
+		lf_quest_set_faction_id(quest, faction);
+		if (lf_quest_machine_start_quest(machine, quest, &error) == 0)
+			g_message("guilds: the %s's initiation did not start: %s", crime_guild_key(i),
+			          error->message);
+	}
+}
+
 guint
 lf_guild_manager_update(
 	LfGuildManager *self,
@@ -1038,6 +1140,8 @@ lf_guild_manager_update(
 	if (self->pending->len > 0)
 		apply_pending(self, session);
 	lf_faction_table_advance(self->factions, now, politics_random(self, session));
+	if (self->letter_time[0] != 0 || self->letter_time[1] != 0)
+		start_crime_guild_quests(self, session, now);
 
 	changes = 0;
 	for (i = 1; i < KIND_COUNT; i++) {
@@ -1861,6 +1965,8 @@ lf_guild_manager_reset(LfGuildManager *self)
 	g_ptr_array_set_size(self->pending, 0);
 	self->summon_index = 0;
 	self->summon_day = 0;
+	memset(self->crime_tally, 0, sizeof(self->crime_tally));
+	memset(self->letter_time, 0, sizeof(self->letter_time));
 	g_clear_object(&self->politics);
 }
 
@@ -1902,6 +2008,9 @@ lf_guild_manager_save_state(LfGuildManager *self)
 	g_variant_builder_add(&builder, "{sv}", "summon",
 	                      g_variant_new("(ii)", self->summon_index, self->summon_day));
 	g_variant_builder_add(&builder, "{sv}", "pending", g_variant_builder_end(&pending));
+	g_variant_builder_add(&builder, "{sv}", "crime-guilds",
+	                      g_variant_new("(iuiu)", self->crime_tally[0], self->letter_time[0],
+	                                    self->crime_tally[1], self->letter_time[1]));
 	if (self->politics != NULL) {
 		g_autoptr(GVariant) state = NULL;
 
@@ -1927,6 +2036,7 @@ lf_guild_manager_restore_state(
 	g_autoptr(GVariant) summon = NULL;
 	g_autoptr(GVariant) pending = NULL;
 	g_autoptr(GVariant) random_state = NULL;
+	g_autoptr(GVariant) crime = NULL;
 	GVariantIter iter;
 	guint32 version;
 	gint faction;
@@ -1958,7 +2068,9 @@ lf_guild_manager_restore_state(
 	summon = g_variant_lookup_value(state, "summon", NULL);
 	pending = g_variant_lookup_value(state, "pending", NULL);
 	random_state = g_variant_lookup_value(state, "politics-random", NULL);
+	crime = g_variant_lookup_value(state, "crime-guilds", NULL);
 	if ((memberships != NULL && !g_variant_is_of_type(memberships, G_VARIANT_TYPE("a(iix)"))) ||
+	    (crime != NULL && !g_variant_is_of_type(crime, G_VARIANT_TYPE("(iuiu)"))) ||
 	    (flags != NULL && !g_variant_is_of_type(flags, G_VARIANT_TYPE("a(ii)"))) ||
 	    (summon != NULL && !g_variant_is_of_type(summon, G_VARIANT_TYPE("(ii)"))) ||
 	    (pending != NULL && !g_variant_is_of_type(pending, G_VARIANT_TYPE("as")))) {
@@ -1994,6 +2106,12 @@ lf_guild_manager_restore_state(
 		g_variant_iter_init(&iter, pending);
 		while (g_variant_iter_next(&iter, "&s", &quest))
 			g_ptr_array_add(self->pending, g_strdup(quest));
+	}
+	if (crime != NULL) {
+		g_variant_get(crime, "(iuiu)", &self->crime_tally[0], &self->letter_time[0],
+		              &self->crime_tally[1], &self->letter_time[1]);
+		self->crime_tally[0] = CLAMP(self->crime_tally[0], 0, LF_GUILD_MANAGER_INVITE_SENT);
+		self->crime_tally[1] = CLAMP(self->crime_tally[1], 0, LF_GUILD_MANAGER_INVITE_SENT);
 	}
 	if (random_state != NULL) {
 		self->politics = lf_random_new(0);

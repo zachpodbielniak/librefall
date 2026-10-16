@@ -235,6 +235,10 @@ lf_guild_manager_leave(
  * Runs the rank checks that are due (Daggerfall Unity checks every 28
  * days since the last rank change): promotions emit
  * %LF_HOOK_GUILD_PROMOTED; demotions and expulsions post a message.
+ * Also starts the Thieves Guild's or the Dark Brotherhood's initiation
+ * quest when its letter is due and the player is outside (Daggerfall
+ * Unity PlayerEntity.HandleStartingCrimeGuildQuests; see
+ * lf_guild_manager_tally_crime()).
  * Called once per tick; cheap when nothing is due.
  *
  * Returns: the number of rank changes
@@ -243,6 +247,54 @@ guint
 lf_guild_manager_update(
 	LfGuildManager *self,
 	LfSession      *session
+);
+
+/**
+ * LF_GUILD_MANAGER_INVITE_SENT:
+ *
+ * The crime tally of a guild whose invitation was sent (Daggerfall Unity
+ * PlayerEntity.InviteSent): no more tallying, no second letter.
+ */
+#define LF_GUILD_MANAGER_INVITE_SENT (100)
+
+/**
+ * lf_guild_manager_tally_crime:
+ * @self: an #LfGuildManager
+ * @session: the session (its clock)
+ * @thieving: %TRUE for a theft (a picked lock, a picked pocket), %FALSE
+ *   for a murder
+ * @amount: how much the crime counts (1 a theft, 5 a murdered townsperson)
+ *
+ * Daggerfall Unity PlayerEntity.TallyCrimeGuildRequirements: the
+ * Thieves Guild notices a thief at 10, the Dark Brotherhood a murderer
+ * at 15; the guild's letter then comes three days later
+ * (lf_guild_manager_update() starts the initiation quest the first time
+ * the player is outside after that).  Nothing is counted once the
+ * letter is due or was sent.
+ */
+void
+lf_guild_manager_tally_crime(
+	LfGuildManager *self,
+	LfSession      *session,
+	gboolean        thieving,
+	guint           amount
+);
+
+/**
+ * lf_guild_manager_get_crime_tally:
+ * @self: an #LfGuildManager
+ * @thieving: %TRUE for the Thieves Guild's tally, %FALSE for the Dark
+ *   Brotherhood's
+ * @out_letter_time: (out) (optional): the classic minute the guild's
+ *   letter comes, 0 when none is due
+ *
+ * Returns: the tally (%LF_GUILD_MANAGER_INVITE_SENT once the letter came)
+ */
+gint
+lf_guild_manager_get_crime_tally(
+	LfGuildManager *self,
+	gboolean        thieving,
+	guint32        *out_letter_time
 );
 
 /**
@@ -302,8 +354,11 @@ lf_guild_manager_reset(LfGuildManager *self);
  * rank change), plus "flags" (`a(ii)`: faction id, the knightly order's
  * armor and house flags), "summon" (`(ii)`: the coven's Daedra of the
  * day and that day, Daggerfall Unity's DaedraSummonIndex / Day),
- * "pending" (`as`: initiation quests won but not yet applied) and
- * "politics-random" (the faction politics' random state).
+ * "pending" (`as`: initiation quests won but not yet applied),
+ * "politics-random" (the faction politics' random state) and, since M7,
+ * "crime-guilds" (`(iuiu)`: the thieving tally, the classic minute of
+ * the Thieves Guild's letter, the murder tally, the minute of the Dark
+ * Brotherhood's letter; optional, older saves load with none).
  *
  * Returns: (transfer full): the state (not floating)
  */

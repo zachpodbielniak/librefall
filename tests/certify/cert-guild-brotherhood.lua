@@ -25,4 +25,18 @@ cert.run(cert.initiation_steps({
 	faction = "The Dark Brotherhood",
 	crime = "murder", count = 15,
 	initiation = "L0A01L00",
+	playbooks = {
+		-- L0A01L00's logic: the apothecary gives the poison (S.02) and
+		-- puts the decanter in the mansion; taking it (S.04) gives the
+		-- poison away (S.03); the decanter dropped in the mansion (S.11)
+		-- and the member met afterwards (S.05, S.06) pay.  Meeting the
+		-- member before the drop sends assassins (S.09), which the
+		-- generic solver would do.
+		L0A01L00 = {
+			{ "meet", "apothecary" }, { "task", "S.02" },
+			{ "goto", "mansion" }, { "take", "I.01" }, { "task", "S.04" },
+			{ "drop", "I.01" }, { "task", "S.11" },
+			{ "meet", "darkbmember" }, { "ended" },
+		},
+	},
 }))
