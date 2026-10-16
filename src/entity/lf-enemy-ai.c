@@ -2060,17 +2060,38 @@ follow_path(
 	gfloat feet[3];
 	gfloat *waypoint;
 	gfloat distance;
+	gboolean stuck;
 	guint count;
 
 	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
 	count = self->path->len / 3;
-	if (count == 0 || self->path_index >= count ||
-	    lf_entity_distance(goal, self->path_goal) > PATH_GOAL_MOVED ||
-	    self->replan_timer <= 0.0f || self->path_progress_timer <= 0.0f) {
-		if (self->replan_timer > 0.0f && count > 0 && self->path_index >= count &&
+
+	/*
+	 * --- stuck: no half metre of progress in PATH_STUCK_TIME while
+	 * following.  The capsule cannot take the next leg (a sill the
+	 * samples missed, a too narrow gap): the grid forgets the link the
+	 * enemy faces, for every enemy, and the path is planned anew ---
+	 */
+	stuck = FALSE;
+	if (self->following_path && count > 0 && self->path_index < count &&
+	    self->path_progress_timer <= 0.0f) {
+		LfNavGrid *grid;
+
+		grid = nav_grid(self, manager);
+		if (grid != NULL)
+			lf_nav_grid_block(grid, feet, &g_array_index(self->path, gfloat, self->path_index * 3));
+		stuck = TRUE;
+		self->path_progress_timer = PATH_STUCK_TIME;
+	}
+
+	/* --- a plan: none yet, used up, the goal moved (at most once per
+	 * PATH_REPLAN) or stuck --- */
+	if (count == 0 || self->path_index >= count || stuck ||
+	    (self->replan_timer <= 0.0f && lf_entity_distance(goal, self->path_goal) > PATH_GOAL_MOVED)) {
+		if (!stuck && count > 0 && self->path_index >= count &&
 		    lf_entity_distance(goal, self->path_goal) <= PATH_GOAL_MOVED) {
 			self->following_path = FALSE;
-			return FALSE;   /* arrived; replan later */
+			return FALSE;   /* arrived; DFU's search takes over */
 		}
 		if (!plan_path(self, manager, goal)) {
 			self->following_path = FALSE;
@@ -2094,10 +2115,10 @@ follow_path(
 		return FALSE;
 	}
 
-	/* --- progress towards the waypoint --- */
+	/* --- progress: half a metre towards the waypoint restarts the clock --- */
 	waypoint = &g_array_index(self->path, gfloat, self->path_index * 3);
 	distance = lf_entity_distance_xz(feet, waypoint);
-	if (distance < self->path_best - 0.05f) {
+	if (distance < self->path_best - 0.5f || self->path_best == G_MAXFLOAT) {
 		self->path_best = distance;
 		self->path_progress_timer = PATH_STUCK_TIME;
 	}
@@ -2374,6 +2395,16 @@ attempt_move(
 		normalise(direction2d);
 	obstacle_check(self, manager, direction2d);
 	fall_check(self, manager, direction2d);
+	/*
+	 * librefall: a walk-grid leg is known to be clear and over ground,
+	 * so a wall grazed at a corner starts no detour (the doors the
+	 * check found still open); a leg that makes no progress is
+	 * replanned instead
+	 */
+	if (self->following_path && !strafe && !back_away && self->avoid_timer <= 0.0f) {
+		self->obstacle = FALSE;
+		self->fall_detected = FALSE;
+	}
 	if (self->fall_detected || self->obstacle) {
 		if (!strafe && !back_away)
 			find_detour(self, manager, direction2d);
@@ -2410,13 +2441,21 @@ get_destination(
 	gfloat feet[3];
 	gfloat previous;
 	gfloat waypoint[3];
+	gboolean grid_first;
 
 	definition = lf_enemy_get_definition(self->enemy);
 	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
 	previous = self->has_destination ? lf_entity_distance(self->destination, feet) : 30.0f;
+	/*
+	 * librefall: with a walk grid an unseen target is followed along
+	 * the grid; DFU's clear-path test (a ray towards it) also passes
+	 * over drops and through openings a walker cannot take
+	 */
+	grid_first = !self->in_sight && !swims(self) && nav_grid(self, manager) != NULL &&
+	             lf_entity_distance(feet, self->predicted) > LF_ENEMY_AI_MELEE_RANGE;
 	if (self->avoid_timer > 0.0f) {
 		memcpy(self->destination, self->detour_destination, sizeof(gfloat) * 3);
-	} else if (clear_path_to(self, manager, self->predicted, previous) ||
+	} else if ((!grid_first && clear_path_to(self, manager, self->predicted, previous)) ||
 	           (self->in_sight && (definition->has_ranged_combat ||
 	                               lf_entity_get_magicka(LF_ENTITY(self->enemy)) > 0))) {
 		memcpy(self->destination, self->predicted, sizeof(gfloat) * 3);

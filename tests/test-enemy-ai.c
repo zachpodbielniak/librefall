@@ -187,7 +187,7 @@ rig_finish(
 	lf_entity_manager_set_collision_world(r->manager, r->collision);
 	if (bake) {
 		r->grid = lf_nav_grid_new();
-		g_assert_true(lf_nav_grid_bake(r->grid, r->geometry, r->collision, &error));
+		g_assert_true(lf_nav_grid_bake(r->grid, r->geometry, r->collision, r->scene, &error));
 		g_assert_no_error(error);
 		lf_nav_grid_attach(r->grid, r->collision, NULL);
 	}
@@ -403,10 +403,11 @@ test_grid_regions(void)
 	g_assert_null(path);
 	g_clear_error(&error);
 
-	/* only walls: no floor to stand on, the old grid stays */
+	/* only a wall (two upright triangles): no floor, the old grid stays */
 	walls = lf_collision_geometry_new();
-	box(walls, 0.0f, 0.0f, 0.0f, 0.1f, 3.0f, 10.0f);
-	g_assert_false(lf_nav_grid_bake(r.grid, walls, r.collision, &error));
+	tri(walls, LF_COLLISION_TAG_STATIC, 0.0f, 0.0f, 0.0f, 0.0f, 3.0f, 0.0f, 0.0f, 3.0f, 10.0f);
+	tri(walls, LF_COLLISION_TAG_STATIC, 0.0f, 0.0f, 0.0f, 0.0f, 3.0f, 10.0f, 0.0f, 0.0f, 10.0f);
+	g_assert_false(lf_nav_grid_bake(r.grid, walls, r.collision, NULL, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
 	g_clear_error(&error);
 	g_assert_true(lf_nav_grid_project(r.grid, a, NULL));

@@ -34,6 +34,7 @@
 
 #include "librefall.h"
 #include "entity/lf-nav-grid.h"
+#include "physics/lf-physics-private.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -45,8 +46,9 @@
 /* the clearance ray starts this far above the floor */
 #define FLOOR_LIFT (0.05f)
 
-/* extra cost of a sample beside a wall, in cells */
-#define WALL_COST (0.35f)
+/* extra cost of a sample beside a wall, in cells: paths keep a cell
+ * away from walls where they can, so a capsule rounds corners */
+#define WALL_COST (2.0f)
 
 /* extra cost of crossing an object (door) link, in metres */
 #define OBJECT_COST (1.5f)
@@ -63,6 +65,7 @@
 /* object data keys */
 #define ATTACH_KEY "lf-nav-grid"
 #define FAILED_KEY "lf-nav-grid-failed"
+
 
 /* the eight directions, counter-clockwise from +X; opposite is d + 4 */
 static const gint dir_x[8] = { 1, 1, 0, -1, -1, -1, 0, 1 };
@@ -90,12 +93,47 @@ typedef struct {
 	gint32  index;
 } HeapEntry;
 
+/*
+ * Hazard:
+ * What may stand in a cell besides floors: the height ranges of the
+ * steep triangles (walls) and scene objects whose footprints overlap it,
+ * at most HAZARD_SLOTS ranges (more are merged).  A link between two
+ * cells needs a ray only when a range of either covers its knee height.
+ */
+#define HAZARD_SLOTS (6)
+
+typedef struct {
+	gfloat lo[HAZARD_SLOTS];
+	gfloat hi[HAZARD_SLOTS];
+	guint  n;
+} Hazard;
+
+/*
+ * CellMap:
+ * A dense index over the cells of a rectangle: one gint32 per cell, -1
+ * for none (a column's first sample, or a Hazard of a pool).
+ */
+typedef struct {
+	gint32  min_cx;
+	gint32  min_cz;
+	guint   width;
+	guint   height;
+	gint32 *index;
+} CellMap;
+
+/* hazards of a bake: the dense map and its pool of Hazard records */
+typedef struct {
+	CellMap  map;
+	GArray  *pool;
+} HazardMap;
+
 struct _LfNavGrid {
 	GObject     parent_instance;
 
 	GArray     *samples;        /* Sample, sorted by cx, cz, y */
-	GHashTable *columns;        /* packed (cx, cz) -> first sample + 1 */
+	CellMap     columns;        /* cell -> first sample of its column */
 	GHashTable *object_links;   /* sample * 8 + d -> guint64 load id */
+	HazardMap  *hazards;        /* during a bake: walls and objects */
 	guint       n_links;
 	guint       n_object_links;
 	gdouble     bake_seconds;
@@ -148,7 +186,7 @@ lf_nav_grid_finalize(GObject *object)
 	self = LF_NAV_GRID(object);
 	g_clear_weak_pointer(&self->collision);
 	g_array_unref(self->samples);
-	g_hash_table_unref(self->columns);
+	g_free(self->columns.index);
 	g_hash_table_unref(self->object_links);
 	g_array_unref(self->heap);
 	free_scratch(self);
@@ -180,7 +218,6 @@ static void
 lf_nav_grid_init(LfNavGrid *self)
 {
 	self->samples = g_array_new(FALSE, FALSE, sizeof(Sample));
-	self->columns = g_hash_table_new_full(key_hash, key_equal, g_free, NULL);
 	self->object_links = g_hash_table_new_full(key_hash, key_equal, g_free, g_free);
 	self->heap = g_array_new(FALSE, FALSE, sizeof(HeapEntry));
 }
@@ -193,14 +230,6 @@ lf_nav_grid_new(void)
 
 /* ------------------------------------------------------------------ */
 /* Cells and columns                                                    */
-
-static gint64
-pack_cell(
-	gint32 cx,
-	gint32 cz
-){
-	return (gint64)(((guint64)(guint32)cx << 32) | (guint64)(guint32)cz);
-}
 
 /* the cell containing a world coordinate */
 static gint32
@@ -216,6 +245,47 @@ centre_of(gint32 cell)
 	return ((gfloat)cell + 0.5f) * LF_NAV_GRID_CELL_SIZE;
 }
 
+/* allocates @map over the cell rectangle, every entry -1 */
+static void
+cell_map_init(
+	CellMap *map,
+	gint32   min_cx,
+	gint32   min_cz,
+	gint32   max_cx,
+	gint32   max_cz
+){
+	gsize n;
+	gsize k;
+
+	map->min_cx = min_cx;
+	map->min_cz = min_cz;
+	map->width = (guint)(max_cx - min_cx + 1);
+	map->height = (guint)(max_cz - min_cz + 1);
+	n = (gsize)map->width * (gsize)map->height;
+	map->index = g_new(gint32, n);
+	for (k = 0; k < n; k++)
+		map->index[k] = -1;
+}
+
+/* the entry of a cell, NULL outside the rectangle */
+static gint32 *
+cell_map_at(
+	const CellMap *map,
+	gint32         cx,
+	gint32         cz
+){
+	gint64 x;
+	gint64 z;
+
+	if (map->index == NULL)
+		return NULL;
+	x = (gint64)cx - map->min_cx;
+	z = (gint64)cz - map->min_cz;
+	if (x < 0 || z < 0 || x >= (gint64)map->width || z >= (gint64)map->height)
+		return NULL;
+	return &map->index[(gsize)z * map->width + (gsize)x];
+}
+
 /* first sample of a column and the count, FALSE for an empty column */
 static gboolean
 column_range(
@@ -225,16 +295,14 @@ column_range(
 	guint     *out_first,
 	guint     *out_count
 ){
-	gpointer value;
-	gint64 key;
+	const gint32 *entry;
 	guint first;
 	guint i;
 
-	key = pack_cell(cx, cz);
-	value = g_hash_table_lookup(self->columns, &key);
-	if (value == NULL)
+	entry = cell_map_at(&self->columns, cx, cz);
+	if (entry == NULL || *entry < 0)
 		return FALSE;
-	first = GPOINTER_TO_UINT(value) - 1;
+	first = (guint)*entry;
 	for (i = first; i < self->samples->len; i++) {
 		const Sample *s;
 
@@ -310,12 +378,223 @@ compare_raw(
 	return 0;
 }
 
+/* adds the height range [lo, hi] to one cell's hazards */
+static void
+hazard_add_cell(
+	HazardMap *hazards,
+	gint32     cx,
+	gint32     cz,
+	gfloat     lo,
+	gfloat     hi
+){
+	Hazard *hazard;
+	gint32 *entry;
+	guint best;
+	guint k;
+	gfloat gap;
+
+	entry = cell_map_at(&hazards->map, cx, cz);
+	if (entry == NULL)
+		return;   /* no sample can be here */
+	if (*entry < 0) {
+		Hazard fresh;
+
+		memset(&fresh, 0, sizeof(fresh));
+		*entry = (gint32)hazards->pool->len;
+		g_array_append_val(hazards->pool, fresh);
+	}
+	hazard = &g_array_index(hazards->pool, Hazard, *entry);
+	/* overlapping a range: widen it */
+	for (k = 0; k < hazard->n; k++) {
+		if (lo <= hazard->hi[k] + 0.01f && hi >= hazard->lo[k] - 0.01f) {
+			hazard->lo[k] = MIN(hazard->lo[k], lo);
+			hazard->hi[k] = MAX(hazard->hi[k], hi);
+			return;
+		}
+	}
+	if (hazard->n < HAZARD_SLOTS) {
+		hazard->lo[hazard->n] = lo;
+		hazard->hi[hazard->n] = hi;
+		hazard->n++;
+		return;
+	}
+	/* full: merge into the nearest range (conservative) */
+	best = 0;
+	gap = G_MAXFLOAT;
+	for (k = 0; k < hazard->n; k++) {
+		gfloat d;
+
+		d = MAX(lo - hazard->hi[k], hazard->lo[k] - hi);
+		if (d < gap) {
+			gap = d;
+			best = k;
+		}
+	}
+	hazard->lo[best] = MIN(hazard->lo[best], lo);
+	hazard->hi[best] = MAX(hazard->hi[best], hi);
+}
+
+/* marks every cell an XZ box touches with the height range [lo, hi] */
+static void
+hazard_add_box(
+	HazardMap *hazards,
+	gfloat     min_x,
+	gfloat     min_z,
+	gfloat     max_x,
+	gfloat     max_z,
+	gfloat     lo,
+	gfloat     hi
+){
+	gint32 cx;
+	gint32 cz;
+	gint32 cx0;
+	gint32 cz0;
+	gint32 cx1;
+	gint32 cz1;
+
+	/* a footprint on a cell border touches both cells; only the
+	 * rectangle of the samples matters */
+	cx0 = MAX(cell_of(min_x - 1e-3f), hazards->map.min_cx);
+	cz0 = MAX(cell_of(min_z - 1e-3f), hazards->map.min_cz);
+	cx1 = MIN(cell_of(max_x + 1e-3f), hazards->map.min_cx + (gint32)hazards->map.width - 1);
+	cz1 = MIN(cell_of(max_z + 1e-3f), hazards->map.min_cz + (gint32)hazards->map.height - 1);
+	for (cx = cx0; cx <= cx1; cx++) {
+		for (cz = cz0; cz <= cz1; cz++)
+			hazard_add_cell(hazards, cx, cz, lo, hi);
+	}
+}
+
+/* adds a triangle's footprint and height range */
+static void
+hazard_add_triangle(
+	HazardMap    *hazards,
+	const gfloat *a,
+	const gfloat *b,
+	const gfloat *c
+){
+	hazard_add_box(hazards, MIN(a[0], MIN(b[0], c[0])), MIN(a[2], MIN(b[2], c[2])),
+	               MAX(a[0], MAX(b[0], c[0])), MAX(a[2], MAX(b[2], c[2])),
+	               MIN(a[1], MIN(b[1], c[1])), MAX(a[1], MAX(b[1], c[1])));
+}
+
+/* whether a cell has a hazard range overlapping [lo, hi] */
+static gboolean
+hazard_overlaps(
+	const HazardMap *hazards,
+	gint32           cx,
+	gint32           cz,
+	gfloat           lo,
+	gfloat           hi
+){
+	const Hazard *hazard;
+	const gint32 *entry;
+	guint k;
+
+	entry = cell_map_at(&hazards->map, cx, cz);
+	if (entry == NULL || *entry < 0)
+		return FALSE;
+	hazard = &g_array_index(hazards->pool, Hazard, *entry);
+	for (k = 0; k < hazard->n; k++) {
+		if (lo <= hazard->hi[k] + 0.05f && hi >= hazard->lo[k] - 0.05f)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static void
+hazard_map_init(
+	HazardMap     *hazards,
+	const CellMap *bounds
+){
+	cell_map_init(&hazards->map, bounds->min_cx, bounds->min_cz,
+	              bounds->min_cx + (gint32)bounds->width - 1,
+	              bounds->min_cz + (gint32)bounds->height - 1);
+	hazards->pool = g_array_new(FALSE, FALSE, sizeof(Hazard));
+}
+
+static void
+hazard_map_clear(HazardMap *hazards)
+{
+	g_clear_pointer(&hazards->map.index, g_free);
+	g_clear_pointer(&hazards->pool, g_array_unref);
+}
+
+/* the point of segment p-q nearest (x, z), in the XZ plane */
+static void
+nearest_on_segment(
+	const gfloat *p,
+	const gfloat *q,
+	gfloat        x,
+	gfloat        z,
+	gfloat       *out_x,
+	gfloat       *out_z
+){
+	gfloat dx;
+	gfloat dz;
+	gfloat length;
+	gfloat t;
+
+	dx = q[0] - p[0];
+	dz = q[2] - p[2];
+	length = dx * dx + dz * dz;
+	t = length > 1e-12f ? ((x - p[0]) * dx + (z - p[2]) * dz) / length : 0.0f;
+	t = CLAMP(t, 0.0f, 1.0f);
+	*out_x = p[0] + dx * t;
+	*out_z = p[2] + dz * t;
+}
+
+/*
+ * nearest_in_cell:
+ * For a cell centre (x, z) outside triangle (a, b, c): the triangle's
+ * point nearest it (on an edge), when that point lies inside the cell.
+ */
+static gboolean
+nearest_in_cell(
+	const gfloat *a,
+	const gfloat *b,
+	const gfloat *c,
+	gfloat        x,
+	gfloat        z,
+	gfloat       *out_x,
+	gfloat       *out_z
+){
+	const gfloat *edges[3][2];
+	gfloat best;
+	guint e;
+
+	edges[0][0] = a;
+	edges[0][1] = b;
+	edges[1][0] = b;
+	edges[1][1] = c;
+	edges[2][0] = c;
+	edges[2][1] = a;
+	best = G_MAXFLOAT;
+	*out_x = x;
+	*out_z = z;
+	for (e = 0; e < 3; e++) {
+		gfloat px;
+		gfloat pz;
+		gfloat d;
+
+		nearest_on_segment(edges[e][0], edges[e][1], x, z, &px, &pz);
+		d = (px - x) * (px - x) + (pz - z) * (pz - z);
+		if (d < best) {
+			best = d;
+			*out_x = px;
+			*out_z = pz;
+		}
+	}
+	return fabsf(*out_x - x) <= LF_NAV_GRID_CELL_SIZE * 0.5f &&
+	       fabsf(*out_z - z) <= LF_NAV_GRID_CELL_SIZE * 0.5f;
+}
+
 /*
  * rasterise:
  * Appends a raw sample for every cell centre inside the walkable
  * triangle (a, b, c) in the XZ plane, at the triangle's height there.
+ * Returns FALSE (and samples nothing) for a triangle too steep to walk.
  */
-static void
+static gboolean
 rasterise(
 	GArray       *raw,
 	const gfloat *a,
@@ -351,20 +630,20 @@ rasterise(
 	n[2] = u[0] * v[1] - u[1] * v[0];
 	length = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
 	if (length < 1e-8f || fabsf(n[1]) / length < min_up)
-		return;
+		return FALSE;
 
 	/* --- the cells its bounds cover --- */
 	area = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]);
 	if (fabsf(area) < 1e-8f)
-		return;
+		return TRUE;
 	min_x = MIN(a[0], MIN(b[0], c[0]));
 	max_x = MAX(a[0], MAX(b[0], c[0]));
 	min_z = MIN(a[2], MIN(b[2], c[2]));
 	max_z = MAX(a[2], MAX(b[2], c[2]));
-	cx0 = (gint32)ceilf(min_x / LF_NAV_GRID_CELL_SIZE - 0.5f);
-	cx1 = (gint32)floorf(max_x / LF_NAV_GRID_CELL_SIZE - 0.5f);
-	cz0 = (gint32)ceilf(min_z / LF_NAV_GRID_CELL_SIZE - 0.5f);
-	cz1 = (gint32)floorf(max_z / LF_NAV_GRID_CELL_SIZE - 0.5f);
+	cx0 = cell_of(min_x);
+	cx1 = cell_of(max_x);
+	cz0 = cell_of(min_z);
+	cz1 = cell_of(max_z);
 
 	for (cx = cx0; cx <= cx1; cx++) {
 		for (cz = cz0; cz <= cz1; cz++) {
@@ -381,14 +660,29 @@ rasterise(
 			w0 = ((b[0] - x) * (c[2] - z) - (c[0] - x) * (b[2] - z)) / area;
 			w1 = ((c[0] - x) * (a[2] - z) - (a[0] - x) * (c[2] - z)) / area;
 			w2 = 1.0f - w0 - w1;
-			if (w0 < -1e-5f || w1 < -1e-5f || w2 < -1e-5f)
-				continue;
+			if (w0 < -1e-5f || w1 < -1e-5f || w2 < -1e-5f) {
+				gfloat px;
+				gfloat pz;
+
+				/*
+				 * the centre is outside: a triangle that still covers
+				 * part of the cell (a doorway's narrow floor strip,
+				 * the seam between two models) samples its point
+				 * nearest the centre, so thin floors join
+				 */
+				if (!nearest_in_cell(a, b, c, x, z, &px, &pz))
+					continue;
+				w0 = ((b[0] - px) * (c[2] - pz) - (c[0] - px) * (b[2] - pz)) / area;
+				w1 = ((c[0] - px) * (a[2] - pz) - (a[0] - px) * (c[2] - pz)) / area;
+				w2 = 1.0f - w0 - w1;
+			}
 			sample.cx = cx;
 			sample.cz = cz;
 			sample.y = w0 * a[1] + w1 * b[1] + w2 * c[1];
 			g_array_append_val(raw, sample);
 		}
 	}
+	return TRUE;
 }
 
 /*
@@ -428,7 +722,7 @@ link_ray(
 	for (i = 0; i < MAX_OBJECT_HITS; i++) {
 		LfCollisionHit hit;
 
-		if (!lf_collision_world_raycast(collision, origin, direction, length, &hit))
+		if (!lf_collision_world_raycast_solid(collision, origin, direction, length, &hit))
 			return TRUE;
 		if (hit.object_load_id == LF_SCENE_OBJECT_LOAD_ID_NONE)
 			return FALSE;
@@ -442,6 +736,36 @@ link_ray(
 			return TRUE;
 	}
 	return FALSE;
+}
+
+/*
+ * stair_between:
+ * Two samples further apart in height than LF_NAV_GRID_CLIMB are
+ * linked when the ground half way between them lies between their
+ * heights within a climb of each (the tread between two risers).
+ */
+static gboolean
+stair_between(
+	LfCollisionWorld *collision,
+	const gfloat     *a,
+	const gfloat     *b
+){
+	LfCollisionHit hit;
+	gfloat origin[3];
+	gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+	gfloat low;
+	gfloat high;
+
+	low = MIN(a[1], b[1]);
+	high = MAX(a[1], b[1]);
+	origin[0] = (a[0] + b[0]) * 0.5f;
+	origin[1] = high + LF_NAV_GRID_CLIMB;
+	origin[2] = (a[2] + b[2]) * 0.5f;
+	if (!lf_collision_world_raycast_solid(collision, origin, down,
+	                                      high - low + LF_NAV_GRID_CLIMB + 0.1f, &hit))
+		return FALSE;
+	return hit.position[1] >= low - 0.05f && hit.position[1] <= high + 0.05f &&
+	       hit.position[1] - low <= LF_NAV_GRID_CLIMB && high - hit.position[1] <= LF_NAV_GRID_CLIMB;
 }
 
 static void
@@ -475,61 +799,230 @@ get_object_link(
 	return value != NULL ? *value : LF_SCENE_OBJECT_LOAD_ID_NONE;
 }
 
+/* one ray test of the bake, run on a worker thread */
+typedef struct {
+	gint32  i;          /* the sample */
+	gint32  j;          /* its neighbour (links), -1 for clearance */
+	guint8  d;          /* direction 0 .. 3 (links) */
+	guint8  stair;      /* the neighbour is farther than a climb */
+	guint8  ok;         /* result */
+	guint8  done;       /* decided without a ray */
+	guint64 object;     /* the scene object met (links) */
+} Job;
+
+typedef struct {
+	LfNavGrid        *self;
+	LfCollisionWorld *collision;
+	Job              *jobs;
+	guint             begin;
+	guint             end;
+} Work;
+
 /*
- * link_samples:
- * Tries the link from sample @i in direction @d (0 .. 3; the reverse
- * link is set on the neighbour too).  Diagonals need both orthogonal
- * links of @i.
+ * run_job:
+ * Clearance (j < 0): nothing solid within LF_NAV_GRID_CLEARANCE above
+ * the sample (scene objects such as doors do not count).  Links: the
+ * stair check when needed, then link_ray().  Only reads the grid and
+ * the collision world, so jobs run in parallel.
  */
 static void
-link_samples(
+run_job(
 	LfNavGrid        *self,
 	LfCollisionWorld *collision,
-	gint32            i,
-	guint             d
+	Job              *job
+){
+	const Sample *s;
+	gfloat a[3];
+	gfloat b[3];
+
+	s = &g_array_index(self->samples, Sample, job->i);
+	sample_position(s, a);
+	if (job->j < 0) {
+		LfCollisionHit hit;
+		gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+
+		a[1] += FLOOR_LIFT;
+		job->ok = !(lf_collision_world_raycast_solid(collision, a, up, LF_NAV_GRID_CLEARANCE, &hit) &&
+		            hit.distance < LF_NAV_GRID_CLEARANCE - FLOOR_LIFT &&
+		            hit.object_load_id == LF_SCENE_OBJECT_LOAD_ID_NONE);
+		return;
+	}
+	sample_position(&g_array_index(self->samples, Sample, job->j), b);
+	if (job->stair && !stair_between(collision, a, b)) {
+		job->ok = FALSE;
+		return;
+	}
+	job->ok = link_ray(collision, a, b, &job->object);
+}
+
+static gpointer
+work_thread(gpointer data)
+{
+	Work *work;
+	guint k;
+
+	work = (Work *)data;
+	for (k = work->begin; k < work->end; k++) {
+		if (!work->jobs[k].done)
+			run_job(work->self, work->collision, &work->jobs[k]);
+	}
+	return NULL;
+}
+
+/*
+ * run_jobs:
+ * Runs @jobs on up to eight worker threads (the bake blocks until all
+ * are done; nothing changes the collision world meanwhile), or inline
+ * for small batches.  Results do not depend on the thread count.
+ */
+static void
+run_jobs(
+	LfNavGrid        *self,
+	LfCollisionWorld *collision,
+	GArray           *jobs
+){
+	Work works[8];
+	GThread *threads[8];
+	guint n_threads;
+	guint chunk;
+	guint t;
+
+	n_threads = (guint)CLAMP(g_get_num_processors(), 1, 8);
+	if (jobs->len < 4096)
+		n_threads = 1;
+	chunk = (jobs->len + n_threads - 1) / n_threads;
+	for (t = 0; t < n_threads; t++) {
+		works[t].self = self;
+		works[t].collision = collision;
+		works[t].jobs = (Job *)(gpointer)jobs->data;
+		works[t].begin = MIN(t * chunk, jobs->len);
+		works[t].end = MIN((t + 1) * chunk, jobs->len);
+		threads[t] = NULL;
+		if (t > 0)
+			threads[t] = g_thread_new("lf-nav-bake", work_thread, &works[t]);
+	}
+	work_thread(&works[0]);
+	for (t = 1; t < n_threads; t++)
+		g_thread_join(threads[t]);
+}
+
+/*
+ * link_job:
+ * Queues the link test from sample @i in direction @d (0 .. 3) when a
+ * neighbour lies within a climb (or a stair's height) of it.
+ * Diagonals need both orthogonal links of @i.
+ */
+static void
+link_job(
+	LfNavGrid *self,
+	GArray    *jobs,
+	gint32     i,
+	guint      d
+){
+	const Sample *s;
+	Job job;
+
+	s = &g_array_index(self->samples, Sample, i);
+	if ((d & 1u) != 0 &&
+	    ((s->links & (1u << ((d + 7u) % 8u))) == 0 || (s->links & (1u << ((d + 1u) % 8u))) == 0))
+		return;
+	memset(&job, 0, sizeof(job));
+	job.i = i;
+	job.d = (guint8)d;
+	job.j = column_find(self, s->cx + dir_x[d], s->cz + dir_z[d], s->y, LF_NAV_GRID_CLIMB);
+	if (job.j < 0) {
+		/* a staircase whose treads are narrower than a cell */
+		job.j = column_find(self, s->cx + dir_x[d], s->cz + dir_z[d], s->y, LF_NAV_GRID_STAIR);
+		if (job.j < 0)
+			return;
+		job.stair = TRUE;
+	}
+	if ((d & 1u) != 0) {
+		const Sample *right;
+		const Sample *up;
+
+		/*
+		 * a diagonal across a square whose four sides are linked (both
+		 * ways round reach the same sample) needs no ray: nothing can
+		 * stand inside the square without cutting a side
+		 */
+		right = &g_array_index(self->samples, Sample, s->next[(d + 7u) % 8u]);
+		up = &g_array_index(self->samples, Sample, s->next[(d + 1u) % 8u]);
+		if (job.stair || (right->links & (1u << ((d + 1u) % 8u))) == 0 ||
+		    (up->links & (1u << ((d + 7u) % 8u))) == 0 ||
+		    right->next[(d + 1u) % 8u] != job.j || up->next[(d + 7u) % 8u] != job.j ||
+		    (right->objects & (1u << ((d + 1u) % 8u))) != 0 ||
+		    (up->objects & (1u << ((d + 7u) % 8u))) != 0 ||
+		    (s->objects & ((1u << ((d + 7u) % 8u)) | (1u << ((d + 1u) % 8u)))) != 0)
+			return;
+		job.ok = TRUE;
+		job.object = LF_SCENE_OBJECT_LOAD_ID_NONE;
+		job.done = TRUE;
+	} else if (!job.stair && self->hazards != NULL) {
+		gfloat knee;
+		const Sample *n;
+
+		/* nothing in either cell at knee height: no ray needed */
+		n = &g_array_index(self->samples, Sample, job.j);
+		knee = MAX(s->y, n->y) + LF_NAV_GRID_KNEE;
+		if (!hazard_overlaps(self->hazards, s->cx, s->cz, knee, knee) &&
+		    !hazard_overlaps(self->hazards, n->cx, n->cz, knee, knee)) {
+			job.ok = TRUE;
+			job.object = LF_SCENE_OBJECT_LOAD_ID_NONE;
+			job.done = TRUE;
+		}
+	}
+	g_array_append_val(jobs, job);
+}
+
+/* stores a passed link both ways */
+static void
+apply_link(
+	LfNavGrid *self,
+	const Job *job
 ){
 	Sample *s;
 	Sample *n;
-	gfloat a[3];
-	gfloat b[3];
-	guint64 object;
-	gint32 j;
 	guint back;
 
-	s = &g_array_index(self->samples, Sample, i);
-	if ((d & 1u) != 0) {
-		guint left;
-		guint right;
-
-		left = (d + 7u) % 8u;
-		right = (d + 1u) % 8u;
-		if ((s->links & (1u << left)) == 0 || (s->links & (1u << right)) == 0)
-			return;
-	}
-	j = column_find(self, s->cx + dir_x[d], s->cz + dir_z[d], s->y, LF_NAV_GRID_CLIMB);
-	if (j < 0)
+	if (!job->ok)
 		return;
-	sample_position(s, a);
-	sample_position(&g_array_index(self->samples, Sample, j), b);
-	if (!link_ray(collision, a, b, &object))
-		return;
-
-	/* --- both ways --- */
-	back = (d + 4u) % 8u;
-	s = &g_array_index(self->samples, Sample, i);
-	n = &g_array_index(self->samples, Sample, j);
-	s->links |= (guint8)(1u << d);
+	back = ((guint)job->d + 4u) % 8u;
+	s = &g_array_index(self->samples, Sample, job->i);
+	n = &g_array_index(self->samples, Sample, job->j);
+	s->links |= (guint8)(1u << job->d);
 	n->links |= (guint8)(1u << back);
-	s->next[d] = j;
-	n->next[back] = i;
+	s->next[job->d] = job->j;
+	n->next[back] = job->i;
 	self->n_links++;
-	if (object != LF_SCENE_OBJECT_LOAD_ID_NONE) {
-		s->objects |= (guint8)(1u << d);
+	if (job->object != LF_SCENE_OBJECT_LOAD_ID_NONE) {
+		s->objects |= (guint8)(1u << job->d);
 		n->objects |= (guint8)(1u << back);
-		set_object_link(self, i, d, object);
-		set_object_link(self, j, back, object);
+		set_object_link(self, job->i, job->d, job->object);
+		set_object_link(self, job->j, back, job->object);
 		self->n_object_links++;
 	}
+}
+
+/* queues the links of every sample in @directions, runs and applies them */
+static void
+link_pass(
+	LfNavGrid        *self,
+	LfCollisionWorld *collision,
+	guint             first,
+	guint             second
+){
+	g_autoptr(GArray) jobs = NULL;
+	guint i;
+
+	jobs = g_array_new(FALSE, FALSE, sizeof(Job));
+	for (i = 0; i < self->samples->len; i++) {
+		link_job(self, jobs, (gint32)i, first);
+		link_job(self, jobs, (gint32)i, second);
+	}
+	run_jobs(self, collision, jobs);
+	for (i = 0; i < jobs->len; i++)
+		apply_link(self, &g_array_index(jobs, Job, i));
 }
 
 /* labels connected regions (object links connect) with a flood fill */
@@ -581,8 +1074,8 @@ label_regions(LfNavGrid *self)
 
 /*
  * lf_nav_grid_bake:
- * The five steps of the file comment.  Everything is built into fresh
- * containers and swapped in at the end, so a failure keeps the old
+ * The five steps of the file comment.  The ray tests of steps 3 and 4
+ * run as job batches on worker threads.  A failure restores the old
  * grid.
  */
 gboolean
@@ -590,12 +1083,22 @@ lf_nav_grid_bake(
 	LfNavGrid            *self,
 	LfCollisionGeometry  *geometry,
 	LfCollisionWorld     *collision,
+	LfScene              *scene,
 	GError              **error
 ){
 	g_autoptr(GArray) raw = NULL;
-	g_autoptr(GArray) samples = NULL;
-	g_autoptr(GHashTable) columns = NULL;
-	g_autoptr(GHashTable) object_links = NULL;
+	g_autoptr(GArray) jobs = NULL;
+	g_autoptr(GArray) steep = NULL;
+	HazardMap walls;
+	HazardMap overhead;
+	CellMap bounds;
+	gint32 max_cx;
+	gint32 max_cz;
+	GArray *candidates;
+	GArray *kept;
+	GArray *old_samples;
+	CellMap old_columns;
+	GHashTable *old_objects;
 	const gfloat *vertices;
 	const guint32 *tags;
 	gint64 started;
@@ -608,6 +1111,7 @@ lf_nav_grid_bake(
 	g_return_val_if_fail(LF_IS_NAV_GRID(self), FALSE);
 	g_return_val_if_fail(LF_IS_COLLISION_GEOMETRY(geometry), FALSE);
 	g_return_val_if_fail(LF_IS_COLLISION_WORLD(collision), FALSE);
+	g_return_val_if_fail(scene == NULL || LF_IS_SCENE(scene), FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
 	started = g_get_monotonic_time();
@@ -621,6 +1125,7 @@ lf_nav_grid_bake(
 
 	/* --- 1. raw samples of every walkable triangle --- */
 	raw = g_array_new(FALSE, FALSE, sizeof(RawSample));
+	steep = g_array_new(FALSE, FALSE, sizeof(guint));
 	min_up = cosf(LF_NAV_GRID_MAX_SLOPE * (gfloat)G_PI / 180.0f);
 	for (i = 0; i + 9 <= n_floats; i += 9) {
 		guint triangle;
@@ -628,23 +1133,67 @@ lf_nav_grid_bake(
 		triangle = i / 9;
 		if (tags != NULL && triangle < n_tags && tags[triangle] == LF_COLLISION_TAG_WATER)
 			continue;
-		rasterise(raw, vertices + i, vertices + i + 3, vertices + i + 6, min_up);
+		if (!rasterise(raw, vertices + i, vertices + i + 3, vertices + i + 6, min_up))
+			g_array_append_val(steep, i);
+	}
+	if (raw->len == 0) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		                    "navigation: no walkable floor");
+		return FALSE;
 	}
 	g_array_sort(raw, compare_raw);
 
-	/* --- 2. merge, 3. clearance and roof --- */
-	samples = g_array_new(FALSE, FALSE, sizeof(Sample));
+	/* --- the rectangle of the samples, and its hazard maps --- */
+	bounds.min_cx = G_MAXINT32;
+	bounds.min_cz = G_MAXINT32;
+	max_cx = G_MININT32;
+	max_cz = G_MININT32;
 	for (i = 0; i < raw->len; i++) {
 		const RawSample *r;
-		LfCollisionHit hit;
-		gfloat origin[3];
-		gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+
+		r = &g_array_index(raw, RawSample, i);
+		bounds.min_cx = MIN(bounds.min_cx, r->cx - 1);
+		bounds.min_cz = MIN(bounds.min_cz, r->cz - 1);
+		max_cx = MAX(max_cx, r->cx + 1);
+		max_cz = MAX(max_cz, r->cz + 1);
+	}
+	bounds.width = (guint)(max_cx - bounds.min_cx + 1);
+	bounds.height = (guint)(max_cz - bounds.min_cz + 1);
+	bounds.index = NULL;
+
+	/*
+	 * walls: steep triangles and (with the scene) its objects; overhead:
+	 * every triangle, for the head room test
+	 */
+	hazard_map_init(&walls, &bounds);
+	hazard_map_init(&overhead, &bounds);
+	for (i = 0; i < steep->len; i++) {
+		const gfloat *t;
+
+		t = vertices + g_array_index(steep, guint, i);
+		hazard_add_triangle(&walls, t, t + 3, t + 6);
+	}
+	for (i = 0; i + 9 <= n_floats; i += 9)
+		hazard_add_triangle(&overhead, vertices + i, vertices + i + 3, vertices + i + 6);
+	if (scene != NULL) {
+		for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+			gfloat lo[3];
+			gfloat hi[3];
+
+			lf_scene_object_get_world_bounds(lf_scene_get_object(scene, i), lo, hi);
+			hazard_add_box(&walls, lo[0], lo[2], hi[0], hi[2], lo[1], hi[1]);
+		}
+	}
+
+	/* --- 2. merge: the highest raw sample of a cluster stands for it --- */
+	candidates = g_array_new(FALSE, FALSE, sizeof(Sample));
+	for (i = 0; i < raw->len; i++) {
+		const RawSample *r;
 		gfloat top;
-		Sample s;
+		Sample sample;
 		guint k;
 
 		r = &g_array_index(raw, RawSample, i);
-		/* the highest raw sample of a cluster stands for it */
 		top = r->y;
 		while (i + 1 < raw->len) {
 			const RawSample *next;
@@ -655,87 +1204,101 @@ lf_nav_grid_bake(
 			top = next->y;
 			i++;
 		}
-		origin[0] = centre_of(r->cx);
-		origin[1] = top + FLOOR_LIFT;
-		origin[2] = centre_of(r->cz);
-		if (!lf_collision_world_raycast(collision, origin, up, LF_NAV_GRID_ROOF, &hit))
-			continue;
-		if (hit.distance < LF_NAV_GRID_CLEARANCE - FLOOR_LIFT &&
-		    hit.object_load_id == LF_SCENE_OBJECT_LOAD_ID_NONE)
-			continue;
-		memset(&s, 0, sizeof(s));
-		s.cx = r->cx;
-		s.cz = r->cz;
-		s.y = top;
+		memset(&sample, 0, sizeof(sample));
+		sample.cx = r->cx;
+		sample.cz = r->cz;
+		sample.y = top;
 		for (k = 0; k < 8; k++)
-			s.next[k] = -1;
-		g_array_append_val(samples, s);
+			sample.next[k] = -1;
+		g_array_append_val(candidates, sample);
 	}
-	if (samples->len == 0) {
+
+	/* the grid's containers are replaced from here on; keep the old ones */
+	old_samples = self->samples;
+	old_columns = self->columns;
+	old_objects = self->object_links;
+	self->samples = candidates;
+
+	/*
+	 * --- 3. head room: a ray (on the workers) only where some triangle
+	 * reaches into the head room band of the cell ---
+	 */
+	jobs = g_array_new(FALSE, FALSE, sizeof(Job));
+	g_array_set_size(jobs, candidates->len);
+	for (i = 0; i < candidates->len; i++) {
+		const Sample *sample;
+		Job *job;
+
+		sample = &g_array_index(candidates, Sample, i);
+		job = &g_array_index(jobs, Job, i);
+		memset(job, 0, sizeof(*job));
+		job->i = (gint32)i;
+		job->j = -1;
+		if (!hazard_overlaps(&overhead, sample->cx, sample->cz, sample->y + FLOOR_LIFT,
+		                     sample->y + LF_NAV_GRID_CLEARANCE - FLOOR_LIFT)) {
+			job->ok = TRUE;
+			job->done = TRUE;
+		}
+	}
+	run_jobs(self, collision, jobs);
+	kept = g_array_new(FALSE, FALSE, sizeof(Sample));
+	for (i = 0; i < candidates->len; i++) {
+		if (g_array_index(jobs, Job, i).ok)
+			g_array_append_val(kept, g_array_index(candidates, Sample, i));
+	}
+	g_array_unref(candidates);
+	self->samples = kept;
+	hazard_map_clear(&overhead);
+	if (kept->len == 0) {
+		g_array_unref(kept);
+		self->samples = old_samples;
+		hazard_map_clear(&walls);
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND,
 		                    "navigation: no walkable floor with head room");
 		return FALSE;
 	}
 
 	/* --- the column index (samples stay sorted by cx, cz, y) --- */
-	columns = g_hash_table_new_full(key_hash, key_equal, g_free, NULL);
-	for (i = 0; i < samples->len; i++) {
-		const Sample *s;
-		gint64 *key;
+	cell_map_init(&self->columns, bounds.min_cx, bounds.min_cz, max_cx, max_cz);
+	for (i = 0; i < kept->len; i++) {
+		const Sample *sample;
+		gint32 *entry;
 
-		s = &g_array_index(samples, Sample, i);
-		if (i > 0 && g_array_index(samples, Sample, i - 1).cx == s->cx &&
-		    g_array_index(samples, Sample, i - 1).cz == s->cz)
-			continue;
-		key = g_new(gint64, 1);
-		*key = pack_cell(s->cx, s->cz);
-		g_hash_table_insert(columns, key, GUINT_TO_POINTER(i + 1));
+		sample = &g_array_index(kept, Sample, i);
+		entry = cell_map_at(&self->columns, sample->cx, sample->cz);
+		if (*entry < 0)
+			*entry = (gint32)i;
 	}
-	object_links = g_hash_table_new_full(key_hash, key_equal, g_free, g_free);
+	self->object_links = g_hash_table_new_full(key_hash, key_equal, g_free, g_free);
+	self->n_links = 0;
+	self->n_object_links = 0;
 
-	/* the links below work on the grid's own containers; nothing can
-	 * fail from here on */
-	{
-		GArray *old_samples;
-		GHashTable *old_columns;
-		GHashTable *old_objects;
+	/*
+	 * --- 4. links: orthogonal first, then diagonals (which need them);
+	 * without the scene its objects are unknown and every link is
+	 * tested ---
+	 */
+	self->hazards = scene != NULL ? &walls : NULL;
+	link_pass(self, collision, 0, 2);
+	link_pass(self, collision, 1, 3);
+	self->hazards = NULL;
+	hazard_map_clear(&walls);
 
-		old_samples = self->samples;
-		old_columns = self->columns;
-		old_objects = self->object_links;
-		self->samples = g_steal_pointer(&samples);
-		self->columns = g_steal_pointer(&columns);
-		self->object_links = g_steal_pointer(&object_links);
-		self->n_links = 0;
-		self->n_object_links = 0;
+	/* --- 5. wall samples and regions --- */
+	for (i = 0; i < self->samples->len; i++) {
+		Sample *sample;
 
-		/* --- 4. links: orthogonal first, then diagonals --- */
-		for (i = 0; i < self->samples->len; i++) {
-			link_samples(self, collision, (gint32)i, 0);
-			link_samples(self, collision, (gint32)i, 2);
+		sample = &g_array_index(self->samples, Sample, i);
+		sample->wall = 0;
+		for (d = 0; d < 8; d += 2) {
+			if ((sample->links & (1u << d)) == 0)
+				sample->wall = 1;
 		}
-		for (i = 0; i < self->samples->len; i++) {
-			link_samples(self, collision, (gint32)i, 1);
-			link_samples(self, collision, (gint32)i, 3);
-		}
-
-		/* --- 5. wall samples and regions --- */
-		for (i = 0; i < self->samples->len; i++) {
-			Sample *s;
-
-			s = &g_array_index(self->samples, Sample, i);
-			s->wall = 0;
-			for (d = 0; d < 8; d += 2) {
-				if ((s->links & (1u << d)) == 0)
-					s->wall = 1;
-			}
-		}
-		label_regions(self);
-
-		g_array_unref(old_samples);
-		g_hash_table_unref(old_columns);
-		g_hash_table_unref(old_objects);
 	}
+	label_regions(self);
+	g_array_unref(old_samples);
+	g_free(old_columns.index);
+	g_hash_table_unref(old_objects);
 	free_scratch(self);
 	g_set_weak_pointer(&self->collision, collision);
 	self->bake_seconds = (gdouble)(g_get_monotonic_time() - started) / (gdouble)G_USEC_PER_SEC;
@@ -1050,11 +1613,27 @@ segment_walkable(
 		if (column_find(self, cell_of(x), cell_of(z), y, LF_NAV_GRID_CLIMB * 0.5f) < 0)
 			return FALSE;
 	}
-	if (collision != NULL) {
-		guint64 object;
+	if (collision != NULL && length > 1e-4f) {
+		gfloat side[2];
+		gint k2;
 
-		if (!link_ray(collision, a, b, &object) || object != LF_SCENE_OBJECT_LOAD_ID_NONE)
-			return FALSE;
+		/* the centre line and both flanks of an enemy's capsule */
+		side[0] = -(b[2] - a[2]) / length * LF_NAV_GRID_AGENT_RADIUS;
+		side[1] = (b[0] - a[0]) / length * LF_NAV_GRID_AGENT_RADIUS;
+		for (k2 = -1; k2 <= 1; k2++) {
+			gfloat from[3];
+			gfloat to[3];
+			guint64 object;
+
+			from[0] = a[0] + side[0] * (gfloat)k2;
+			from[1] = a[1];
+			from[2] = a[2] + side[1] * (gfloat)k2;
+			to[0] = b[0] + side[0] * (gfloat)k2;
+			to[1] = b[1];
+			to[2] = b[2] + side[1] * (gfloat)k2;
+			if (!link_ray(collision, from, to, &object) || object != LF_SCENE_OBJECT_LOAD_ID_NONE)
+				return FALSE;
+		}
 	}
 	return TRUE;
 }
@@ -1249,6 +1828,53 @@ lf_nav_grid_find_path(
 	return (gfloat *)g_array_free(g_steal_pointer(&result), FALSE);
 }
 
+/*
+ * lf_nav_grid_block:
+ * The direction of the eight nearest the way to @toward; the link and
+ * its reverse go (an object link's record stays, unused).
+ */
+gboolean
+lf_nav_grid_block(
+	LfNavGrid    *self,
+	const gfloat *from,
+	const gfloat *toward
+){
+	Sample *s;
+	Sample *n;
+	gfloat angle;
+	gint32 index;
+	guint d;
+	guint back;
+
+	g_return_val_if_fail(LF_IS_NAV_GRID(self), FALSE);
+	g_return_val_if_fail(from != NULL && toward != NULL, FALSE);
+
+	index = project_index(self, from);
+	if (index < 0 || (fabsf(toward[0] - from[0]) < 1e-4f && fabsf(toward[2] - from[2]) < 1e-4f))
+		return FALSE;
+	/* directions are counter-clockwise from +X in steps of 45 degrees */
+	angle = atan2f(toward[2] - from[2], toward[0] - from[0]);
+	if (angle < 0.0f)
+		angle += 2.0f * (gfloat)G_PI;
+	d = (guint)floorf(angle / ((gfloat)G_PI / 4.0f) + 0.5f) % 8u;
+	s = &g_array_index(self->samples, Sample, index);
+	if ((s->links & (1u << d)) == 0)
+		return FALSE;
+	back = (d + 4u) % 8u;
+	n = &g_array_index(self->samples, Sample, s->next[d]);
+	n->links &= (guint8)~(1u << back);
+	n->objects &= (guint8)~(1u << back);
+	n->next[back] = -1;
+	n->wall = 1;
+	s->links &= (guint8)~(1u << d);
+	s->objects &= (guint8)~(1u << d);
+	s->next[d] = -1;
+	s->wall = 1;
+	if (self->n_links > 0)
+		self->n_links--;
+	return TRUE;
+}
+
 /* ------------------------------------------------------------------ */
 /* Attaching to a collision world                                       */
 
@@ -1324,7 +1950,7 @@ lf_nav_grid_ensure_for_world(
 
 	geometry = lf_scene_get_collision_geometry(scene);
 	grid = lf_nav_grid_new();
-	if (geometry == NULL || !lf_nav_grid_bake(grid, geometry, collision, error)) {
+	if (geometry == NULL || !lf_nav_grid_bake(grid, geometry, collision, scene, error)) {
 		g_object_set_data(G_OBJECT(scene), FAILED_KEY, GINT_TO_POINTER(1));
 		return NULL;
 	}

@@ -39,10 +39,22 @@ G_BEGIN_DECLS
  * LF_NAV_GRID_CLIMB:
  *
  * Largest height difference in metres between two neighbouring
- * samples that are still linked (stairs and ramps; the capsule of
- * an enemy climbs 0.4 m steps).
+ * samples that are linked directly: the 0.4 m step an enemy's capsule
+ * climbs, with a little tolerance.  Larger differences (ramps, stairs
+ * whose treads are narrower than a cell) need %LF_NAV_GRID_STAIR's
+ * tread test.
  */
-#define LF_NAV_GRID_CLIMB (0.6f)
+#define LF_NAV_GRID_CLIMB (0.42f)
+
+/**
+ * LF_NAV_GRID_STAIR:
+ *
+ * Largest height difference in metres between neighbouring samples on
+ * a ramp or a staircase: linked only when the ground half way between
+ * them lies within %LF_NAV_GRID_CLIMB of both (a slope, or the tread
+ * between two risers), never across a single taller step.
+ */
+#define LF_NAV_GRID_STAIR (1.2f)
 
 /**
  * LF_NAV_GRID_CLEARANCE:
@@ -71,11 +83,20 @@ G_BEGIN_DECLS
 #define LF_NAV_GRID_KNEE (0.7f)
 
 /**
+ * LF_NAV_GRID_AGENT_RADIUS:
+ *
+ * Radius in metres of the capsule paths are straightened for (an
+ * enemy's, %LF_ENEMY_AI_RADIUS): a shortcut must leave this much room
+ * on both sides.
+ */
+#define LF_NAV_GRID_AGENT_RADIUS (0.35f)
+
+/**
  * LF_NAV_GRID_MAX_SLOPE:
  *
  * Steepest walkable triangle in degrees (as the enemies' capsule).
  */
-#define LF_NAV_GRID_MAX_SLOPE (45.0f)
+#define LF_NAV_GRID_MAX_SLOPE (50.0f)
 
 /**
  * LF_NAV_GRID_DEFAULT_SEARCH:
@@ -137,10 +158,15 @@ lf_nav_grid_new(void);
  * @geometry: the space's static triangles
  * @collision: the collision world built from @geometry (rays for
  *   clearance and walls; its objects become door links)
+ * @scene: (nullable): the scene whose objects @collision holds: links
+ *   away from walls, steep slopes and the scene's objects skip their
+ *   ray test; %NULL tests every link (slower, same result)
  * @error: return location for a #GError
  *
  * Replaces the grid.  An empty or non-walkable @geometry gives an empty
  * grid and %LF_ERROR_NOT_FOUND; the previous grid is kept on failure.
+ * The ray tests run on up to eight worker threads; nothing may change
+ * @collision during the call.
  *
  * Returns: %TRUE on success
  */
@@ -149,6 +175,7 @@ lf_nav_grid_bake(
 	LfNavGrid            *self,
 	LfCollisionGeometry  *geometry,
 	LfCollisionWorld     *collision,
+	LfScene              *scene,
 	GError              **error
 );
 
@@ -260,6 +287,27 @@ lf_nav_grid_find_path(
 	guint            *out_expanded,
 	guint            *n_floats,
 	GError          **error
+);
+
+/**
+ * lf_nav_grid_block:
+ * @self: an #LfNavGrid
+ * @from: (array fixed-size=3): a feet position (the sample under it)
+ * @toward: (array fixed-size=3): the point the blocked way leads to
+ *
+ * Path repair: removes the link of the sample under @from that points
+ * most nearly towards @toward (both ways), when it has one.  Enemies
+ * call it when their capsule cannot walk a leg the grid offered (a sill
+ * between two samples, a gap narrower than the capsule); later queries
+ * of every enemy avoid it.
+ *
+ * Returns: %TRUE when a link was removed
+ */
+gboolean
+lf_nav_grid_block(
+	LfNavGrid    *self,
+	const gfloat *from,
+	const gfloat *toward
 );
 
 /**
