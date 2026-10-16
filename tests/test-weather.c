@@ -69,6 +69,7 @@ static void
 test_table_custom(void)
 {
 	g_autoptr(LfTables) tables = NULL;
+	g_autoptr(LfTables) empty = NULL;
 	g_autoptr(LfWeather) weather = NULL;
 	g_autoptr(LfWeather) sunny = NULL;
 	g_autoptr(LfRandom) random = NULL;
@@ -90,7 +91,8 @@ test_table_custom(void)
 	                  LF_WORLD_SEASON_FALL, LF_WEATHER_TYPE_SUNNY), ==, 100.0);
 
 	g_test_expect_message("Librefall", G_LOG_LEVEL_WARNING, "*always sunny*");
-	sunny = lf_weather_new(lf_tables_new(), NULL);
+	empty = lf_tables_new();
+	sunny = lf_weather_new(empty, NULL);
 	g_test_assert_expected_messages();
 	random = lf_random_new(5);
 	for (i = 0; i < 50; i++)
