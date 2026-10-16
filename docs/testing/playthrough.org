@@ -94,7 +94,7 @@ Use a scratch save directory so the checks never touch real saves: =build/releas
 ** Death
 
 1. With =debug.god-mode= off, let the enemies kill the player: the death cry plays, the screen fades for about two seconds and the death screen (DIE_00I0.IMG) shows.
-2. A click or Escape opens the load window when saves exist (closing it returns to the death screen); without saves it starts a new game.
+2. Started from the title menu: a click or Escape on the death art returns to the title menu (Load and New Game work from there; leaving the load window stays at the title).  Started with =--new-game=: a click or Escape opens the load window when saves exist (closing it returns to the death screen); without saves it starts a new game.
 
 ** Errors to watch for
 
@@ -115,7 +115,8 @@ Start =build/release/librefall= with no options (the intro and title are the def
 1. Start New Game: character creation opens over a dark screen (or, with =--quick-start= / =-s start.quick-character=true=, the quick-start game loads at once; with =-s start.skip-chargen=true= a random character).
 2. Escape in creation steps back; at the race step it returns to the title.
 3. Finishing creation shows "Loading ..." and then the opening: Privateer's Hold, or outside it when Options > Gameplay > Start in dungeon was turned off before.
-4. The HUD appears with the game; the title never comes back during play.
+4. The HUD appears with the game; the title comes back during play only after a death (the death screen's click).
+5. The title's hotkeys: L opens the load window, S starts a new game, E exits, O opens the options window; none acts while a window covers the title.
 
 ** Load from the title
 
@@ -133,8 +134,8 @@ Start =build/release/librefall= with no options (the intro and title are the def
 ** Character creation
 
 1. The race map ("Select your home province") fills the screen; clicking a province shows the race's description with Yes / No; Yes (or Enter) goes to the gender box.
-2. Gender, then Generate (the ten CLASSES.DAT questions, A/B/C keys or clicks) or Select (the class list, with Custom at the end).  A custom class: name, skills, hit points, the advantages and disadvantages lists, the difficulty dagger following the choices, the reputation box.
-3. Biography: answered by hand or at random; the reputation note and the backstory follow.
+2. Gender, then Generate (the ten CLASSES.DAT questions, A/B/C keys or clicks; the suggested class's description then asks Yes / No: Yes goes on to the biography, No to the class list) or Select (the class list, with Custom at the end).  A custom class: name, skills, hit points, the advantages and disadvantages lists, the difficulty dagger following the choices, the reputation box.
+3. Biography: answered by hand or at random; the reputation note shows over the name window and a click closes it; no message box stays over a later window.
 4. Name: typing works at once (the field has the focus); the random-name button fills a NAMEGEN name for the race (Nords end in "sen", Redguards have no surname).
 5. Face: left/right through the race's ten heads.  Bonus stats: the dice reroll, points move between attributes, OK only when none are left.  Bonus skills: each group's pool, then reflexes and the summary; the summary lets name and points be edited.
 6. Escape steps back through every step; at the race map it returns to the title.
@@ -143,7 +144,7 @@ Start =build/release/librefall= with no options (the intro and title are the def
 ** Progression, rest and the character sheet
 
 1. F7 opens the character sheet: the labels, the eight attributes, the skill pages, the info boxes, the race background and paper doll with the worn clothes and armor.
-2. Jumping, running and fighting raise the skills over time; a level up opens the sheet in level-up mode with bonus points to place.
+2. Jumping, running and fighting tally the skills; they rise at the next skill check (six game hours later, or after a rest), faster with higher reflexes; a level up opens the sheet in level-up mode with bonus points to place, and Strength, Endurance or Intelligence placed there raise the fatigue or magicka maximum.
 3. R opens the rest window (the world turns black, as in DFU): For a While asks for hours, Until Fully Healed rests to full health, Loiter passes time; with enemies near it refuses ("you cannot rest with enemies nearby"); an enemy walking up interrupts; Stop ends a rest; a loiter longer than =enhancements.loiter-limit-hours= stops at the limit.
 4. Carrying too much slows the player; running long drains fatigue; at zero fatigue the player collapses.
 
