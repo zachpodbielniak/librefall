@@ -70,6 +70,9 @@ typedef struct {
 	gboolean       invertible;
 	gfloat         bounds_min[3];
 	gfloat         bounds_max[3];
+	gboolean       has_world_box;    /* world_min/max hold the bounds in world space */
+	gfloat         world_min[3];
+	gfloat         world_max[3];
 } ObjectEntry;
 
 struct _LfCollisionWorld {
@@ -486,6 +489,87 @@ find_object(
 	return NULL;
 }
 
+/*
+ * object_world_box:
+ * The local bounds through the transform (the box of the eight
+ * corners, padded a hair), so a ray can skip the object without being
+ * transformed into its space.  Empty bounds give no box.
+ */
+static void
+object_world_box(ObjectEntry *entry)
+{
+	guint corner;
+	guint k;
+
+	entry->has_world_box = entry->bounds_min[0] <= entry->bounds_max[0] &&
+	                       entry->bounds_min[1] <= entry->bounds_max[1] &&
+	                       entry->bounds_min[2] <= entry->bounds_max[2];
+	if (!entry->has_world_box)
+		return;
+	for (corner = 0; corner < 8; corner++) {
+		gfloat p[3];
+		gfloat w[3];
+
+		p[0] = (corner & 1u) ? entry->bounds_max[0] : entry->bounds_min[0];
+		p[1] = (corner & 2u) ? entry->bounds_max[1] : entry->bounds_min[1];
+		p[2] = (corner & 4u) ? entry->bounds_max[2] : entry->bounds_min[2];
+		lf_transform_apply(&entry->transform, p, w);
+		for (k = 0; k < 3; k++) {
+			if (corner == 0 || w[k] < entry->world_min[k])
+				entry->world_min[k] = w[k];
+			if (corner == 0 || w[k] > entry->world_max[k])
+				entry->world_max[k] = w[k];
+		}
+	}
+	for (k = 0; k < 3; k++) {
+		gfloat pad;
+
+		pad = 1e-4f * (1.0f + fabsf(entry->world_min[k]) + fabsf(entry->world_max[k]));
+		entry->world_min[k] -= pad;
+		entry->world_max[k] += pad;
+	}
+}
+
+/* ray_misses_world_box: the slab test against an object's world box */
+static gboolean
+ray_misses_world_box(
+	const ObjectEntry *entry,
+	const gfloat      *origin,
+	const gfloat      *dir,
+	gfloat             max_t
+){
+	gfloat t0;
+	gfloat t1;
+	guint k;
+
+	t0 = 0.0f;
+	t1 = max_t;
+	for (k = 0; k < 3; k++) {
+		gfloat a;
+		gfloat b;
+
+		if (fabsf(dir[k]) < 1e-12f) {
+			if (origin[k] < entry->world_min[k] || origin[k] > entry->world_max[k])
+				return TRUE;
+			continue;
+		}
+		a = (entry->world_min[k] - origin[k]) / dir[k];
+		b = (entry->world_max[k] - origin[k]) / dir[k];
+		if (a > b) {
+			gfloat tmp;
+
+			tmp = a;
+			a = b;
+			b = tmp;
+		}
+		t0 = MAX(t0, a);
+		t1 = MIN(t1, b);
+		if (t0 > t1)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* Re-reads transform and bounds and moves the instance. */
 static void
 object_refresh(
@@ -495,6 +579,7 @@ object_refresh(
 	lf_scene_object_get_transform(entry->object, &entry->transform);
 	entry->invertible = lf_physics_transform_inverse(&entry->transform, &entry->inverse);
 	lf_scene_object_get_local_bounds(entry->object, entry->bounds_min, entry->bounds_max);
+	object_world_box(entry);
 	if (entry->shape != NULL && entry->instance != LRG_COLLISION_MESH_INVALID_INSTANCE)
 		lrg_collision_mesh_set_instance_transform(self->root, entry->instance, entry->transform.m);
 }
@@ -564,6 +649,7 @@ lf_collision_world_add_object(
 	lf_scene_object_get_transform(object, &entry->transform);
 	entry->invertible = lf_physics_transform_inverse(&entry->transform, &entry->inverse);
 	lf_scene_object_get_local_bounds(object, entry->bounds_min, entry->bounds_max);
+	object_world_box(entry);
 
 	geometry = lf_scene_object_get_collision(object);
 	if (geometry != NULL && lf_collision_geometry_get_triangle_count(geometry) > 0) {
@@ -960,7 +1046,8 @@ raycast_internal(
 			gfloat n[3];
 
 			entry = (ObjectEntry *)g_ptr_array_index(self->objects, i);
-			if (entry->shape != NULL)
+			if (entry->shape != NULL || !entry->has_world_box ||
+			    ray_misses_world_box(entry, origin, dir, best.distance))
 				continue;
 			if (ray_object_bounds(entry, origin, dir, best.distance, &t, n) &&
 			    (!hit || t < best.distance)) {
