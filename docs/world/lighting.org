@@ -8,7 +8,7 @@
 
 * Overview
 
-Until M4 every surface drew at its texture's full brightness.  Since M4 (unit U4.6) the world is lit like Daggerfall Unity: dungeons are dark between their torches and around the player's own torch, building interiors are lit by their candles and lamps, exteriors follow the day (a sun by day, a faint moon and the city lights by night).  Everything goes through libregnum's =LrgLightSet=: one forward shader (an ambient colour, one directional light and every point light through a world-space light grid, a soft light limit and window emission) for the static geometry, and the same lights evaluated on the CPU for billboards.
+Until M4 every surface drew at its texture's full brightness.  Since M4 (unit U4.6) the world is lit like Daggerfall Unity: dungeons are dark between their torches and around the player's own torch, building interiors are lit by their candles and lamps, exteriors follow the day (a sun by day, a faint moon and the city lights by night).  Everything goes through libregnum's =LrgLightSet=: one forward shader (an ambient colour, one directional light and every point light through a world-space light grid, a soft light limit and window emission) for the static geometry, and the same lights evaluated per billboard at its centre (on the GPU for settled batches, on the CPU for changing ones).
 
 The work splits into three layers:
 
@@ -132,7 +132,7 @@ Users of the shader:
 |----------+---------------|
 | scene static batch, scene objects (doors, platforms), every other =LfModelBatch= drawn in between | =lf_model_batch_draw()= sets the shader on its =LrgStaticBatch= for that one draw and drops it again (no GPU object outlives the window through a batch) |
 | terrain | =lf_overworld_draw()= the same with =lrg_terrain_set_shader()= |
-| flats, enemies, treasure (every =LrgBillboardBatch=) | the bound light set lights each quad on the CPU at its centre (libregnum, see =docs/modules/graphics/billboard-batch.org=); burning light flats are emissive (=lf_scene_draw()= marks them once) and keep their own colour |
+| flats, enemies, treasure (every =LrgBillboardBatch=) | the bound light set lights each quad at its centre (libregnum, see =docs/modules/graphics/billboard-batch.org=): settled batches (scene flats) in their GPU path's vertex shader, changing ones (enemies, animated flats) on the CPU, with the same numbers; burning light flats are emissive (=lf_scene_draw()= marks them once) and keep their own colour |
 
 Model matrices: =DrawMesh()= feeds the shader =matModel= including the rlgl matrix stack, so objects pushed with their transform and pixel scenes translated to their anchor are lit in engine space; the terrain draws origin-relative, which is engine space; the light set's origin stays 0.
 

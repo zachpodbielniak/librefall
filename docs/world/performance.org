@@ -1,0 +1,134 @@
+#+title: Performance
+#+description: Frame timing (LIBREFALL_PERF_LOG), the perf scenes, what made the overworld run at 4-14 FPS on a Radeon 890M and what fixed it: GPU billboards, map pixel culling, terrain streaming, collision culling; measurements before and after, remaining bottlenecks
+#+authors: Zach Podbielniak
+#+categories: librefall world rendering performance
+#+created: 2026-10-16T06:00:00-04:00
+#+updated: 2026-10-16T06:00:00-04:00
+#+version: 0.1.0
+
+* Summary
+
+On an AMD Radeon 890M (radeonsi, Mesa 26.2) the windowed game ran outdoors at 4-14 FPS (Daggerfall, wilderness, view distance 2: 25 map pixels, about 126 000 nature flats) and 41-60 FPS in dungeons.  The cause was not the GPU: every frame rebuilt and CPU-lit all 126 000 flats through rlgl's immediate batch (80-100 ms of CPU a frame).  After the performance lane the same scenes hold a locked 60 FPS at the default settings (vsync, 60 FPS cap) at 1280x800 and run at 400-530 FPS uncapped; the start dungeon runs at 205-225 FPS uncapped.  The output is pixel-identical (screenshots compared before and after).
+
+| Scene (1280x800, headless mutter on the 890M)   | Before (vsync, 60 cap)        | After, default settings | After, uncapped                    |
+|-------------------------------------------------+-------------------------------+-------------------------+------------------------------------|
+| Privateer's Hold, start                          | 56-60 FPS (capped)            | 60.0 FPS                | 205-225 FPS (4.5-4.9 ms)           |
+| Daggerfall street, noon                          | 10-13 FPS (78-92 ms)          | 60.0 FPS                | 400-470 FPS (2.1-2.5 ms)           |
+| Daggerfall gate / night (light grid)             | 10-14 FPS                     | 60.0 FPS                | 400-450 FPS                        |
+| Wilderness noon and night                        | 9-13 FPS (78-106 ms)          | 60.0 FPS                | 400-530 FPS (1.8-2.5 ms)           |
+| Castle Daggerfall (large dungeon, many enemies)  | 8-21 FPS (update 45-100 ms)   | 46-53 FPS               | 94-163 FPS (bimodal, see below)    |
+| Walking across map pixels (streaming)            | 52-90 ms frames per crossing  | 59-60 FPS average, 4-5 frames of 25-37 ms per crossing | |
+
+"Before" is =feat/lane-render= with libregnum =feat/render-fixes=; "after" is =feat/lane-perf= with libregnum =feat/perf=.  The default window of the configuration is 1280x720; 1280x800 (=--set video.width=1280 --set video.height=800=) costs nothing measurable more.  Frames that take screenshots (the scene scripts capture one per step, 200-500 ms for the PNG) and teleports are excluded.
+
+* Measuring
+
+** LIBREFALL_PERF_LOG
+
+=src/util/lf-perf.c= (private, =util/lf-perf-private.h=) splits every frame into stages and logs averages.  It is off unless the environment asks for it; off, every call is one branch.
+
+| Variable                   | Meaning                                                                                              |
+|----------------------------+------------------------------------------------------------------------------------------------------|
+| =LIBREFALL_PERF_LOG=       | a file to append to, or =1= / =stderr=                                                               |
+| =LIBREFALL_PERF_INTERVAL=  | frames per line (default 120)                                                                        |
+| =LIBREFALL_PERF_SPIKE_MS=  | a frame longer than this (default 50) gets its own =perf: spike= line with its stage times           |
+| =LIBREFALL_PERF_GPU=0=     | no GPU timestamps (they flush rlgl and GL at every stage boundary, which costs a little)            |
+| =LIBREFALL_PERF_UNCAPPED=1= | raylib's frame cap off (=SetTargetFPS(0)=) and swap interval 0: the headroom                        |
+
+Stages (CPU milliseconds per frame, and GPU milliseconds from =glQueryCounter= timestamps read back four frames later, looked up with =dlsym= so the library does not link GL):
+
+| Stage     | Where                                                                                     |
+|-----------+-------------------------------------------------------------------------------------------|
+| =update=  | the window's =pre_update= (input, session step, AI, physics, rig); includes =stream=    |
+| =stream=  | =lf_overworld_update()=: streaming plan and pixel loads (sampling, location, nature)     |
+| =light=   | =lf_lighting_begin_draw()=: light selection, light grid build and upload                 |
+| =sky=     | sky dome or painted sky                                                                   |
+| =terrain= | terrain chunks                                                                            |
+| =models=  | location models and scene objects (=LfModelBatch=)                                       |
+| =flats=   | billboard batches of the scenes (=LrgBillboardBatch=)                                    |
+| =actors=  | enemies, loot, NPCs, missiles                                                             |
+| =ui=      | weather overlay, weapon, hands, UI frames, HUD                                           |
+| =upload=  | GPU uploads of newly streamed map pixels (terrain chunks, scenes)                        |
+
+Counters: flats submitted, billboard batch draws, pixel scenes drawn and culled, terrain chunks drawn.  A line:
+
+#+begin_example
+perf: frame 1000 fps 220.5 frame-ms 4.54 min 2.72 max 11.63 | cpu update 0.60 stream 0.00 light 0.34 sky 0.27 terrain 0.16 models 0.22 flats 0.16 actors 0.02 ui 0.74 upload 0.00 | gpu update 0.38 ... terrain 1.08 models 0.95 flats 0.83 ... | flats 39801 flat-batches 9 scenes 8 scenes-culled 17 chunks 8
+#+end_example
+
+GPU times are elapsed time between timestamps: a stage the GPU waits on (=update=) shows the CPU's time.  A =--perf-log= option is requested from the next contract ([[file:../design/lane-requests/perf.org][lane-requests/perf.org]]).
+
+** The perf scenes (=tests/perf=)
+
+=tests/perf/run-perf.sh SCENE= runs =tests/perf/SCENE.steps.lua= (plus =driver.lua=) in a new game in the game window, headless by default (=tests/window/run-display.sh headless=: a private mutter on the real GPU, so the screen saver or a hidden workspace cannot stop it), with the perf log on.  Output: =build/release/perf/SCENE.perf=, =SCENE.log= and one screenshot per measured step.  Not part of any make target.
+
+| Scene    | Steps                                                                                                                         |
+|----------+-------------------------------------------------------------------------------------------------------------------------------|
+| =scenes= | Privateer's Hold at the start, Daggerfall at noon (street, then the gate view), Daggerfall at midnight, wilderness (map pixel 200,210) at noon and midnight |
+| =castle= | Castle Daggerfall (=lf.world.enter_dungeon("Daggerfall")=), two views                                                        |
+| =walk=   | the eye moves east 3 units a frame through the wilderness, crossing a map pixel about every 270 frames                        |
+
+#+begin_src sh
+tests/perf/run-perf.sh scenes                                                     # default settings
+LIBREFALL_PERF_UNCAPPED=1 LIBREFALL_PERF_GPU=0 tests/perf/run-perf.sh scenes        # headroom
+LIBREFALL_PERF_SPIKE_MS=25 tests/perf/run-perf.sh walk                             # streaming hitches
+PERF_HOLD=300 tests/perf/run-perf.sh -o /tmp/perf castle --set video.width=1280 --set video.height=800
+#+end_src
+
+=perf record= works on the game (=perf_event_paranoid= 2 allows it for one's own processes); the build has no frame pointers, so use =--call-graph dwarf= for call chains.
+
+* What was slow, and the fixes
+
+Measured first, in this order of cost.
+
+** 1. Billboards rebuilt and lit on the CPU every frame (libregnum)
+
+=LrgBillboardBatch= rebuilt every quad every frame from the camera, sampled the light set for each on the CPU (=lrg_light_set_sample()=) and pushed it through rlgl's immediate batch (8192-quad buffers, a flush per texture change).  Outdoors that was 126 000 quads in 25 batches: 75-98 ms of CPU a frame, the whole frame budget eight times over.
+
+Fix (libregnum =graphics/lrg-billboard-batch.c=, see its =docs/modules/graphics/billboard-batch.org=): a batch that has settled is uploaded once into static vertex buffers sorted by material (pages of 16 384 quads with 16-bit indices); a GLSL 330 vertex shader turns each corner towards the eye exactly as =get_corners()= does and lights the quad's centre with =LRG_LIGHT_SAMPLE_GLSL=, the GPU form of =lrg_light_set_sample()= (same ambient, sun, light grid cell and soft limit), so a draw is one call per material.  Billboards that change after the upload are zeroed in the buffer and drawn the old way; animated flats are never uploaded.  A batch of 1024 or more new billboards (a streamed landscape tile) uploads at its first draw.  CPU =flats= went from 75-98 ms to 0.1-0.3 ms; GPU =flats= is about 0.8-1.1 ms.
+
+** 2. Every map pixel drawn, wherever the camera looked (librefall)
+
+All 25 pixel scenes (models, objects, flats) and all terrain chunks were drawn every frame.
+
+Fix (=src/world/lf-overworld.c=, =lf-frustum.c=): the view frustum is taken from rlgl's modelview and projection (Gribb-Hartmann planes) and every pixel scene is tested by its draw box (=lf_scene_get_draw_bounds()=: the model chunks, the flats' quads with their size, the objects' current boxes; cached by a content serial) and every terrain chunk by its bounds (=lrg_terrain_draw_chunk()=).  The test is conservative (boxes straddling a plane are kept).  Looking along a Daggerfall street 7-9 of 25 scenes and 8 of 25 chunks draw; GPU =terrain= went from about 2.8 to 1.0 ms and =models= from 2.5 to 0.9 ms.  =LIBREFALL_NO_CULL=1= draws everything (debug).
+
+** 3. Terrain streaming: rebuilding five chunks for one (libregnum)
+
+Loading one map pixel took about 45 ms of terrain upload: =lrg_terrain_set_chunk()= invalidated the four neighbours, whose meshes were then rebuilt and re-uploaded in full, and the mesh build sorted cells with a comparison sort and grew arrays vertex by vertex.
+
+Fix (libregnum =graphics/lrg-terrain.c=): a neighbour's arrival only marks its normals stale; the next upload recomputes the grid normals and re-sends that one buffer (=UpdateMeshBuffer()=).  The build counts cells per material and fills pre-sized arrays.  Upload per pixel: 45 ms to 4 ms.
+
+** 4. Collision queries scanning every instance (libregnum, librefall)
+
+In Castle Daggerfall enemies cast line-of-sight rays and sweep capsules against a collision world of a few hundred instanced models; every ray transformed itself into every instance (=query_box_mesh=, =raycast_mesh=, =ray_box=, =m4_point= were 70 % of the frame): 45-100 ms of =update=.
+
+Fix: libregnum =physics/lrg-collision-mesh.c= caches each instance's world box and keeps an instance tree (median split over those boxes, rebuilt lazily) for meshes of 16 or more instances, visiting candidates in ascending handle order so results do not change; librefall =src/physics/lf-collision-world.c= tests bounds-only objects by a cached world box before transforming the ray.  =update= in the castle: 45-100 ms to 2.5-10 ms.
+
+** 5. Smaller things found on the way
+
+- The libregnum 3D template's default =draw_world= drew a debug grid every frame under the world (render audit D1): =LfGameWindow= now sets =draw_world= to =NULL= (=src/game/lf-game.c=).
+- =target-fps= never reached raylib: the standalone host stored it in =LrgWindow= but raylib kept the 60 FPS target it was created with (libregnum =gamemodule/lrg-standalone-host.c=, fixed).  =video.vsync= and =video.target-fps= are not applied by librefall at all; see the lane request.
+
+** Checked and not a problem
+
+- Light grid build and upload every frame: 0.3-0.5 ms CPU (=light=) in the city at night; not worth incremental updates yet.
+- Sky: 0.2-0.3 ms CPU, 0.3 ms GPU.  UI and HUD: 0.6-0.8 ms CPU.
+- Mipmap generation happens once per texture (assets cache), not per frame.
+- Overdraw of the cutout flats: about 1 ms of GPU after culling.
+
+* Remaining bottlenecks
+
+- *Enemy AI line of sight* (=src/entity/lf-enemy-ai.c=, the enemy AI lane): every 62.5 ms "classic update" each enemy without a target checks every other entity (infighting) with a ray; all enemies share the same phase, so in Castle Daggerfall one frame in four costs 25-35 ms and misses vsync (46-53 FPS at 60 Hz).  When a frame is slower than 62.5 ms every frame is a classic update and the cost feeds itself: runs either recover at 95-160 FPS uncapped or stay at 7-8 FPS for a while.  Staggering the classic timer per enemy and bounding the candidates (range before sight, a spatial query) belongs to that lane; see the lane request.
+- *Map pixel sampling on the main thread*: =lf_terrain_sampler_sample()= (heights, tiles, location blend) about 8.5 ms and the nature layout and flats about 4.5 ms per pixel, one pixel a frame.  Crossing a pixel boundary costs 4-5 frames of 25-37 ms.  Sampling on a worker thread (the sampler's readers would need to be made thread-safe) or splitting a pixel's work over frames would remove it.
+- The GPU billboard upload of a streamed tile (3-5 ms in that frame) and its terrain upload (4-9 ms).
+
+* Visual checks
+
+The perf scenes and =make test-window= were captured before and after and compared pixel by pixel: all static content is identical (mean difference 0.00 on the noon city, gate and wilderness views); the only differences are NPCs, random encounters, rain and the weapon swing, which depend on timing.  One window-test view (=m3-windows/11-exterior-entrance=) now shows the dungeon entrance it was meant to show: at 4-18 FPS the script's walk had not arrived when it took the picture.
+
+* Tests
+
+- =tests/test-frustum.c=: the frustum planes against boxes ahead, behind, beside, past the far plane and around the eye, for a moved and a turned camera.
+- =tests/test-builders.c= =/builders/scene/draw-bounds=: the culling box of a flat (its quad's size), following a move, empty when hidden.
+- libregnum =tests/test-billboard-batch.c= =/billboard-batch/gpu-path= (with a display): the GPU path lit like the CPU path, a moved billboard leaving its place, a hidden one gone, an unlit tint; =tests/test-terrain.c= (normals across chunk edges, unchanged); =tests/test-collision-mesh.c= =/instances/bounds-cache= and =/instances/tree-matches-linear= (400 random rays and sphere sweeps over 300 instances against one-instance worlds).
