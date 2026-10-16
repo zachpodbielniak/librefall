@@ -4328,6 +4328,223 @@ test_m4_front_end(void)
 	g_rmdir(saves);
 }
 
+/* ------------------------------------------------------------------ */
+/* M5 magic windows (U5.4)                                             */
+/* ------------------------------------------------------------------ */
+
+/* the source of a texture frame of the windows */
+static const gchar *
+m5w_source(
+	LfUiManager *ui,
+	const gchar *name
+){
+	return lf_ui_texture_get_source(LF_UI_TEXTURE(lf_ui_manager_get_frame(ui, name)));
+}
+
+static void
+m5w_click(
+	LfUiManager *ui,
+	const gchar *name
+){
+	g_assert_true(lf_ui_button_click(LF_UI_BUTTON(lf_ui_manager_get_frame(ui, name)), 0));
+}
+
+/*
+ * test_m5_magic_windows:
+ * The windows' art decodes at DFU's sizes (the spell icon atlas holds the
+ * 69 classic icons), every standard spell of the user's SPELLS.STD shows
+ * in the spellbook's buy mode with decodable icons, the starting spells
+ * in the spellbook, the effects' TEXT.RSC descriptions with their macros
+ * expanded, and the spellmaker's groups and settings editor.
+ */
+static void
+test_m5_magic_windows(void)
+{
+	static const struct {
+		const gchar *source;
+		guint        width;
+		guint        height;
+	} art[] = {
+		{ "classic:SPBK00I0.IMG", 259, 164 },
+		{ "classic:SPBK01I0.IMG", 259, 164 },
+		{ "classic:INFO01I0.IMG", 320, 200 },
+		{ "classic:MASK05I0.IMG", 320, 200 },
+		{ "classic:MASK00I0.IMG", 320, 200 },
+		{ "classic:ITEM00I0.IMG", 320, 200 },
+		{ "classic:ITEM01I0.IMG", 81, 36 }
+	};
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfUiManager) ui = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *saves = NULL;
+	LfUiSkinClassic *classic;
+	LfSpellsStd *spells;
+	LfSpellbook *book;
+	guint width;
+	guint height;
+	guint offered;
+	guint expected;
+	guint described;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	saves = g_dir_make_tmp("lf-arena2-saves-XXXXXX", NULL);
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 1, "saves-dir", saves, "debug-spellmaker-anywhere", TRUE,
+	             NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	ui = lf_ui_manager_new(config, hooks);
+	g_assert_true(lf_ui_manager_load_skin(ui, lf_session_get_assets(session), &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_ui_windows_install(ui, session, &error));
+	g_assert_no_error(error);
+	lf_ui_manager_layout(ui, 320, 200);
+
+	/* the art */
+	classic = LF_UI_SKIN_CLASSIC(lf_ui_manager_get_skin(ui));
+	for (i = 0; i < G_N_ELEMENTS(art); i++) {
+		if (!lf_ui_skin_classic_get_image_size(classic, art[i].source, &width, &height, &error))
+			g_error("%s: %s", art[i].source, error->message);
+		g_test_message("%s: %ux%u", art[i].source, width, height);
+		g_assert_cmpuint(width, ==, art[i].width);
+		g_assert_cmpuint(height, ==, art[i].height);
+	}
+	g_assert_true(lf_ui_skin_classic_get_image_size(classic, "classic:ICON00I0.IMG", &width,
+	                                                &height, &error));
+	g_test_message("ICON00I0.IMG: %ux%u", width, height);
+	g_assert_cmpuint(width, ==, 320);
+	g_assert_cmpuint((height / (width / 20)) * 20, >=, 69);
+	for (i = 0; i < 2; i++) {
+		g_assert_true(lf_ui_skin_classic_get_image_size(classic, i == 0 ? "classic:MASK04I0.IMG"
+		                                                : "classic:MASK01I0.IMG",
+		                                                &width, &height, &error));
+		g_test_message("MASK0%uI0.IMG: %ux%u", i == 0 ? 4 : 1, width, height);
+		g_assert_cmpuint(width, >=, 40);
+		g_assert_cmpuint(height, >=, 80);
+	}
+	g_assert_true(lf_ui_skin_classic_get_image_size(classic, "classic:PICK00I0.IMG", &width,
+	                                                &height, &error));
+	g_test_message("PICK00I0.IMG: %ux%u", width, height);
+	g_assert_cmpuint(width, >=, 188);
+
+	/* the starting spells are in the book */
+	book = lf_entity_get_spellbook(LF_ENTITY(lf_session_get_player(session)));
+	g_assert_true(lf_ui_windows_handle_action(ui, "spellbook"));
+	if (lf_spellbook_get_count(book) > 0) {
+		const gchar *row;
+
+		row = lf_ui_button_get_text(LF_UI_BUTTON(lf_ui_manager_get_frame(ui,
+		                                                                 "SpellbookWindowSpell0")));
+		g_assert_nonnull(row);
+		g_assert_true(g_str_has_suffix(row, lf_spellbook_get_spell(book, 0)->name));
+	}
+	lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_SPELLBOOK);
+
+	/* buy mode offers every standard spell; each icon decodes, and the
+	 * Damage / Heal Health descriptions come from TEXT.RSC */
+	spells = lf_magic_get_spells(lf_session_get_magic(session));
+	g_assert_nonnull(spells);
+	expected = 0;
+	for (i = 0; i < lf_spells_std_get_count(spells); i++) {
+		g_autoptr(LfEffectBundleSettings) spell = NULL;
+		const LfSpellRecord *record;
+
+		record = lf_spells_std_get_record(spells, i);
+		if (record == NULL || record->name == NULL || record->name[0] == '!')
+			continue;
+		spell = lf_effect_registry_spell_to_bundle_settings(
+			lf_magic_get_registry(lf_session_get_magic(session)), record, LF_BUNDLE_TYPE_SPELL,
+			NULL);
+		if (spell != NULL)
+			expected++;
+	}
+	g_assert_true(lf_ui_spellbook_window_set_buy_mode(ui, TRUE));
+	g_assert_true(lf_ui_windows_open(ui, LF_UI_WINDOW_KIND_SPELLBOOK));
+	offered = 0;
+	described = 0;
+	for (i = 0; i < expected; i++) {
+		g_autofree gchar *row_name = NULL;
+		LfUiFrame *row;
+		const gchar *group;
+
+		/* the selection stays in view: past the 16th row it is the last */
+		row_name = g_strdup_printf("SpellbookWindowSpell%u", MIN(i, 15));
+		row = lf_ui_manager_get_frame(ui, row_name);
+		if (lf_ui_button_get_text(LF_UI_BUTTON(row)) == NULL)
+			break;
+		offered++;
+		if (!lf_ui_skin_classic_get_image_size(classic, m5w_source(ui, "SpellbookWindowIcon"),
+		                                       &width, &height, &error))
+			g_error("spell icon %s: %s", m5w_source(ui, "SpellbookWindowIcon"),
+			        error->message);
+		group = lf_ui_font_string_get_text(LF_UI_FONT_STRING(lf_ui_manager_get_frame(ui,
+		                                   "SpellbookWindowEffect0Group")));
+		if (g_strcmp0(group, "Damage") == 0 || g_strcmp0(group, "Heal") == 0) {
+			const gchar *text;
+
+			m5w_click(ui, "SpellbookWindowEffect0");
+			text = lf_ui_font_string_get_text(LF_UI_FONT_STRING(lf_ui_manager_get_frame(ui,
+			                                  "SpellbookWindowPopupText")));
+			g_assert_nonnull(text);
+			g_assert_null(strstr(text, "%1bm"));
+			g_assert_null(strstr(text, "%bdr"));
+			if (described == 0)
+				g_test_message("%s", text);
+			described++;
+			m5w_click(ui, "SpellbookWindowPopup");
+		}
+		/* the arrow steps on to the next offered spell */
+		if (offered >= expected)
+			break;
+		m5w_click(ui, "SpellbookWindowSpellDown");
+	}
+	g_test_message("buy mode: %u spells offered, %u described", offered, described);
+	g_assert_cmpuint(offered, ==, expected);
+	g_assert_cmpuint(offered, >, 0);
+	g_assert_cmpuint(described, >, 0);
+	lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_SPELLBOOK);
+
+	/* the spellmaker: groups, the settings editor's TEXT.RSC text */
+	g_assert_true(lf_ui_windows_open(ui, LF_UI_WINDOW_KIND_SPELLMAKER));
+	m5w_click(ui, "SpellmakerWindowAddEffect");
+	for (i = 0; i < 9; i++) {
+		LfUiFrame *row;
+		g_autofree gchar *name = g_strdup_printf("SpellmakerWindowPickerRow%u", i);
+
+		row = lf_ui_manager_get_frame(ui, name);
+		if (g_strcmp0(lf_ui_button_get_text(LF_UI_BUTTON(row)), "Damage") == 0) {
+			const gchar *text;
+
+			m5w_click(ui, name);
+			m5w_click(ui, "SpellmakerWindowPickerRow0");
+			g_assert_true(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui,
+			                                   "SpellmakerWindowEditor")));
+			text = lf_ui_font_string_get_text(LF_UI_FONT_STRING(lf_ui_manager_get_frame(ui,
+			                                  "SpellmakerWindowEditorDescription")));
+			g_assert_nonnull(text);
+			g_test_message("%s", text);
+			break;
+		}
+	}
+	g_assert_cmpuint(i, <, 9);
+	lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_SPELLMAKER);
+
+	g_clear_object(&ui);
+	g_clear_object(&session);
+	g_rmdir(saves);
+}
+
 gint
 main(
 	gint    argc,
@@ -4403,6 +4620,8 @@ main(
 	g_test_add_func("/arena2/m4/chargen-art", test_chargen_art);
 	g_test_add_func("/arena2/m4/chargen-data", test_chargen_data);
 	g_test_add_func("/arena2/m4/front-end", test_m4_front_end);
+	/* M5 magic windows (U5.4) */
+	g_test_add_func("/arena2/m5/magic-windows", test_m5_magic_windows);
 
 	return g_test_run();
 }
