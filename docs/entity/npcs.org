@@ -1,0 +1,177 @@
+#+title: People
+#+description: Static NPCs, townsfolk, the city navigation grid, the city watch and clicking people (M6, U6.3)
+#+authors: Zach Podbielniak
+#+categories: librefall entity npcs m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+=src/entity/lf-npc.{h,c}=, =lf-mobile-npc.{h,c}=, =lf-city-navigation.{h,c}=, =lf-npc-manager.{h,c}= and the private rules of =lf-npc-private.h=; the script module =src/scripting/lf-script-api-npc.c=.  The interfaces were declared by the M6 contract ([[file:../design/m6-contract.org][design/m6-contract.org]]); unit U6.3 implemented them.  Ports from Daggerfall Unity (MIT): =Game/StaticNPC.cs=, =Game/MobilePersonNPC.cs=, =Game/MobilePersonMotor.cs=, =Internal/MobilePersonBillboard.cs=, =Game/Utility/CityNavigation.cs=, =Game/Utility/PopulationManager.cs=, the people parts of =Utility/RMBLayout.cs=, =Utility/RDBLayout.cs= and =Internal/DaggerfallInterior.cs=, =Game/PlayerActivate.cs= (=ActivateStaticNPC=, =StaticNPCClick=) and =Game/Entities/PlayerEntity.cs= (=SpawnCityGuards=); see [[file:../licenses.org][licenses.org]].
+
+* Overview
+
+#+begin_example
+ LfWorld::space-changed (after the session) ──▶ lf_npc_manager_place()
+     interior: the building's RMB people records (DaggerfallInterior.AddPeople)
+     dungeon:  people flats of the RDB blocks (RDBLayout.AddFlat)
+     outside:  exterior flats with a faction (RMBLayout), the town's LfCityNavigation,
+               the population size (PopulationManager)
+     + quest persons kept for this space
+ session tick ──▶ lf_npc_manager_update()
+     the dead leave (static ids remembered) ─ a new town pixel re-places
+     walkers: lf_mobile_npc_update() (MobilePersonMotor) every tick
+     population pass 10 x per second: one spawn (by day, near the town), recycling
+ lf_session_activate() ──▶ lf_npc_manager_pick() ──▶ lf_npc_manager_click()
+     npc-clicked (consumable) ──▶ info: "You see NAME." │ grab, talk: ::npc-activated (service)
+ LfGame lit pass ──▶ lf_npc_manager_draw() (townsfolk; static people are their scene's flats)
+#+end_example
+
+Everything except =lf_npc_manager_draw()= and =lf_npc_manager_release_gpu()= is headless and deterministic.
+
+* LfNpc
+
+The record every unit codes against (=lf-npc.h=): kind (=static=, =mobile=, =guard=), the stable load id, name, faction, race, gender, billboard (TEXTURE archive and record), talk portrait, engine position (feet), building key (=lf_building_directory_make_key()=, =LF_BUILDING_KEY_NONE= outside), default service, dead flag and the quest person's uid and resource.  A dead person offers =LfNpcService= =none=.
+
+* Static people
+
+** Where they come from
+
+| Space | Source | Daggerfall Unity |
+|-------+--------+------------------|
+| interior | the people records of the building's RMB subrecord (interior part) | =DaggerfallInterior.AddPeople=, =StaticNPC.SetLayoutData(RmbBlockPeopleRecord, buildingKey)= |
+| dungeon | RDB flats whose archive is a people archive (334, 346, 357, 175 .. 184) | =RDBLayout.AddFlat=, =IsNPCFlat=, =SetLayoutData(RdbObject)= |
+| town | block flats and building exterior flats with a non-zero faction | =RMBLayout.AddMiscBlockFlats=, =AddExteriorBlockFlats=, =SetLayoutData(RmbBlockFlatObjectRecord, ...)= |
+
+Each person is matched to the billboard the builder already put in the scene (same TEXTURE archive and record, within 0.5 m; dungeon flats by their horizontal position since they are placed by their centre).  The scene draws and animates that billboard like every flat (=LF_SCENE_FLAT_FPS=); the manager takes the billboard's base as the person's position and hides it when the person dies or the building is closed.  Positions use the builders' conversions: RMB and RDB records are Daggerfall units with Y down, engine Z mirrored; town flats get the block flat offset (-6 units) and the town's pixel scene origin.
+
+** Identity (StaticNPC.SetLayoutData)
+
+- Faction: the record's faction id (RDB: =faction_or_mobile_id=, the magnitude and sound bytes).
+- Gender: bit 5 (32) of the flags.  Exterior flats carry no valid gender: FLATS.CFG's gender field decides ("2" anywhere means female).
+- Race: the faction's (=FactionFile.FactionRaces= mapped by =GetRaceFromFactionRace=), else the region's (=MapsFile.RegionRaces= + 1: Breton or Redguard).  A faction without a =race:= line reads as race 0, Nord, exactly as Daggerfall Unity.
+- Name seed: =(int)position ^ (buildingKey + locationIndex)=, the building key 0 outside (C# precedence: the sum binds tighter than the xor).
+- Name (=GetDisplayName=): an individual faction (type 4) is its faction's name; anyone else a NAMEGEN full name of the region's bank, drawn with the classic generator seeded with the name seed (=DFRandom.srand=), so a person keeps the same name on every visit.  Without NAMEGEN.DAT people stay nameless (logged once at debug level).
+- Portrait: the FLATS.CFG face index of the billboard, -1 without a definition.
+- Load id: =lf_scene_object_make_load_id()= of a scope naming the person's block and place: interiors and towns ="npc:<region>:<location>:<block>:<x>,<y>"= with the building record (towns: the subrecord, 0xffff for block flats) and the record's file offset; dungeons the dungeon builder's own scope (the RDB block name, the block's grid position) and the flat's offset.  Ids never change for the same data, so saves and quests can name people.
+
+** The service of a click (PlayerActivate.StaticNPCClick)
+
+=lf_npc_default_service()=, decided at placement from the faction table and the guild manager:
+
+| Person | Building | Service |
+|--------+----------+---------|
+| a faction with guild services (=lf_guild_manager_get_npc_services()= not empty) | any, except: a holy order member in a building without a guild group that is not a divine temple, or the Thieves Guild's spymaster (806) outside a faction building | =guild= (else =talk=) |
+| merchants (social group 1) | a shop (=RMBLayout.IsShop=) / the bank / a tavern / anything else | =merchant= / =bank= / =tavern= / =talk= |
+| a witches coven (faction type 8) | any | =guild= (the coven's services popup) |
+| anyone else, or an unknown faction | | =talk= |
+
+Townsfolk talk (=TalkManager.TalkToMobileNPC=), guards among them too.
+
+** Closed buildings (DaggerfallInterior.AddPeople)
+
+Entering a building: the people of a closed shop, or of a closed non-shop building up to House4, stay away (their billboards are hidden) unless the building is a guild hall whose guild opens its halls at any hour (=lf_guild_hall_access_anytime()=), or a House2 with a faction the player is a member of (Thieves Guild and Dark Brotherhood houses).  "Open" is =lf_building_directory_is_open()= when the directory knows the building, else the type's hours (=lf_building_directory_get_hours()=), open when there are none.  The type and owner come from the directory, else from the block's building data.  Daggerfall Unity's "the player owns this house" rule is not applied: the bank keeps houses per region, not per building.
+
+** People whose flat runs an action
+
+Dungeon people whose RDB flat carries a ShowText or ShowTextWithInput action (Castle Daggerfall's gate guard) are listed but never picked: the activation runs their action instead (=ActivateStaticNPC='s exception).
+
+* The navigation grid (LfCityNavigation)
+
+One cell per automap pixel, 64 x 64 per RMB block (=LF_CITY_NAVIGATION_TILES_PER_BLOCK=), each =LF_CITY_NAVIGATION_TILE_SIDE= (64 Daggerfall units, 1.6 m) wide; towns are clamped to 8 x 8 blocks (=FormatNavigation=).  A cell is walkable where the block's automap is 0 (=SetRMBData= uses the inverse of the automap: buildings, models and flats block); its weight comes from the ground tile under it:
+
+| Ground record | Weight |
+|---------------+--------|
+| 0, 5, 6, 20, 21, 30, 31 (water and its edges) | 0 |
+| 3 stone | 4 |
+| 1 dirt | 6 |
+| 2 grass | 12 |
+| 46, 47, 55 roads | 15 |
+| anything else | 7 |
+
+Columns run east from the town's south-west corner (block 0, 0, the pixel scene's origin), rows south from the town's northern edge (row 0 north, as Daggerfall Unity).  =lf_city_navigation_cell_to_world()= gives a cell's centre on the ground (the overworld's terrain height through the private ground function, =WorldToScenePosition='s =refineY=); the origin follows the floating origin.  The occupied flag (=TileFlags.Occupied=) is private: walkers hold the tile they walk to.  =lf_city_navigation_find_spawn_cell()= (=GetRandomSpawnPosition=) tries 24 random points of an annulus around a position for a walkable, free cell.
+
+* Townsfolk
+
+** The population (PopulationManager)
+
+Outside, once the town of the player's map pixel is placed:
+
+- the most townsfolk: =clamp(blocks / 16, 1, 4) * 24= (the location's whole block grid);
+- ten times a second: one spawn on a free walkable cell within 96 cells (153.6 m) of the player, only by day (=lf_world_time_is_day()=: 06:00 to 18:00), only within the town's rectangle plus 2500 Daggerfall units (62.5 m), and only where popping in is allowed (=AllowMobileActivationChange=: beyond 120 m, or behind the player);
+- walkers farther than 150 m, stuck (more than 4 failed seeks in a row) or out at night are recycled, again only beyond 120 m or behind the player;
+- a walker is neither drawn nor clickable before it finished its first tile.
+
+Daggerfall Unity suppresses spawns for a transformed lycanthrope; librefall does not yet.
+
+** A townsperson (MobilePersonNPC.RandomiseNPC)
+
+One in 32 is a guard (kind =guard=, male, outfit 0, TEXTURE.399); the others get a random gender and one of four outfits.  The race is the climate's people (=LfClimateSettings.people=: Redguard and Nord climates, Breton otherwise; only those three have billboards), the name a NAMEGEN name of the region's bank, the portrait the outfit's first face plus a random one of 24.  Archives:
+
+| | Breton | Redguard | Nord |
+|-+--------+----------+------|
+| men | 385, 386, 391, 394 | 381 .. 384 | 387 .. 390 |
+| women | 453 .. 456 | 395 .. 398 | 392, 393, 451, 452 |
+
+Their faction is the region's people (faction type 15, commoners, general populace, the region), 0 when the faction table has none.  Townsfolk roll from a random stream of their own (the session seed xor a constant, reseeded on a new game), as the weather and the encounters do, so they never shift combat, loot or AI rolls; their load ids carry the top bit and are never saved.
+
+** The walk (MobilePersonMotor)
+
+| State | What happens |
+|-------+--------------|
+| seeking | the neighbour weights (occupied tiles weigh 0); keep the heading unless the tile ahead is blocked (any random clear direction then, or retry next tick) or worse than the current one (then, four times in five, the best neighbour in a random order); one seek in 40 turns at random |
+| moving | 1.3 m/s straight at the target tile's centre; arriving (within 0.1 m) starts a new seek and counts a move |
+| idle | the player stands still within 2.5 m with the weapon sheathed and no hostile enemy within 25.6 m: the person stops and faces the viewer |
+
+=IsDirectionClear= casts a ray from the walker's waist (1 m) to just above the next tile (0.1 m) against the space's collision; terrain hits are ignored.  Two deliberate differences: the "best neighbour" search considers all four directions (Daggerfall Unity's =Enumerable.Range(0, 3)= never looks west), and townsfolk flee: a =crime-committed= hook makes every walker within 77.5 m of the player prefer the tile farthest from the crime, at twice the speed, for 10 seconds.
+
+** The billboard (MobilePersonBillboard)
+
+Walking: records 0 .. 4 by viewing direction, 1 .. 3 mirrored for the other side, 4 frames per second.  Idle: record 5 (guards 15), facing the viewer, 1 frame per second.  =lf_npc_manager_draw()= draws them as upright camera-facing quads (one libregnum billboard batch, pivot at the feet, sizes from the TEXTURE records), in the lit world pass.
+
+* Clicking people
+
+=lf_session_activate()= asks =lf_npc_manager_pick()= after containers and before the activation's objects: the nearest living, visible person within =LF_NPC_REACH= (2.3 m) whose billboard the look ray meets (an upright cylinder of the billboard's width and height, at least 0.25 m in radius) and that no wall hides.  =lf_npc_manager_click()= emits the consumable =npc-clicked= hook (fields in [[file:../hooks/reference.org][hooks/reference.org]]); unconsumed, info mode posts "You see NAME.", grab and talk emit =LfNpcManager::npc-activated= with the person's service (the windows open the talk, merchant, guild, bank or tavern window), steal mode is the crime system's (U6.6).
+
+* The city watch (lf_npc_manager_spawn_guards)
+
+=PlayerEntity.SpawnCityGuards= with a count (0: Daggerfall Unity's random 2 .. 5), city watch enemies (mobile id 146) through the session's =LfEntityManager=, hostile at once.  Nothing spawns while more than five are about (returns 0).
+
+- Inside an open shop, a tavern or a house: at the way in (the interior's arrival point).  Other buildings: =LF_ERROR_NOT_ALLOWED=.
+- Outside in a town: guards among the townsfolk within 77.5 m turn into the watch first (the walker leaves); the rest appear on walkable cells 12.8 .. 51.2 m from the player, out of sight where possible, facing the player.
+- Dungeons, the wilderness, or no enemy data: 0 with =LF_ERROR_NOT_ALLOWED=.
+
+Witnesses and the guards' pursuit are the crime system's (U6.6), which calls this.
+
+* Quest persons and saves
+
+A person added with =lf_npc_manager_add()= that is a quest's Person (=lf_npc_set_quest_person()=) is kept with the space it was placed in and comes back on every visit of that space until it is removed (=lf_npc_manager_remove()=) or dies.  Adding a person whose load id is already present replaces that person (a quest re-placing its person after a load).
+
+Save section ="npcs"= (=LF_NPC_MANAGER_STATE_VERSION= 1):
+
+| Key | Type | Meaning |
+|-----+------+---------|
+| =version= | u | 1 |
+| =dead= | at | load ids of killed static people, sorted |
+| =quest-persons= | aa{sv} | the kept quest persons |
+
+A quest person's dictionary: =load-id= (t), =space= (s, =lf_world_get_space_key()=), =kind= (s, nick), =name= (s, optional), =faction=, =race=, =gender=, =archive=, =record=, =face=, =building-key= (i), =x=, =y=, =z= (d, feet), =service= (s, nick), =quest-uid= (t, not 0), =quest-resource= (u).  Restoring checks everything before changing anything (=LF_ERROR_INVALID_DATA= for a wrong type, a missing or newer version, a quest person without its load id, space or quest); then the dead leave the active space and the restored quest persons of the space come in.
+
+* Script API (lf.npc)
+
+| Function | Returns |
+|----------+---------|
+| =count()= | people in the active space |
+| =id(index)= | a person's load id (0 based), nil past the end |
+| =name(id)=, =service(id)=, =kind(id)=, =race(id)= | name, =LfNpcService=, =LfNpcKind=, =LfRace= nicks |
+| =faction(id)=, =building(id)= | faction id, packed building key (-1 outside) |
+| =distance(id)= | metres from the player's feet |
+| =click(id)= | clicks the person in talk mode |
+| =kill(id)= | marks the person dead (true when it was alive) |
+| =mobile_count()=, =max_population()= | townsfolk walking now, the town's most |
+| =spawn_guards([count])= | the city watch spawned (an error outside towns) |
+| =refresh()= | places the people of the space again |
+
+* Tests
+
+- =tests/test-npcs.c= (hermetic): the rules (archives, child textures, hashes, name seeds, genders, races, services, closed buildings, the townsfolk tables and views), the grid on the synthetic people blocks of =tests/fixtures/lf-test-m6.c= (weights, conversions, occupancy, spawn cells, the floating origin, a missing block), the walker (only walkable tiles, idling, fleeing, releasing), a session entering the store (two people with names, portraits, flats, picking, the activation, the click dispatch, death, saves), quest persons across visits and saves, the town (six exterior people, the population by day and night, the watch, crimes, the wilderness), the dungeon (one person per block), and the =lf.npc= module through the binary.
+- =make test-arena2= (=tests/arena2/test-arena2-data.c=, =/arena2/m6/npcs/*=): Daggerfall city's townsfolk walk (96 at most) and a building's people are placed and named; Castle Daggerfall (the city's dungeon) has its court; every 40th town of the map builds a grid with walkable cells.

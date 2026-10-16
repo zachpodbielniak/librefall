@@ -18,6 +18,7 @@
 #include "media/lf-video-player-private.h"
 #include "magic/effects/lf-effects-c-private.h"
 #include "items/lf-magic-items-private.h"
+#include "entity/lf-npc-private.h"
 
 #include <libregnum.h>
 #include <yaml-glib.h>
@@ -5503,6 +5504,215 @@ test_m6_society_buildings(void)
 	if (require_arena2() == NULL)
 		return;
 	vfs = lf_vfs_new(arena2);
+/* ------------------------------------------------------------------ */
+/* M6 people (U6.3): static NPCs, townsfolk, the city watch            */
+/* ------------------------------------------------------------------ */
+
+/* a session on the real data at noon */
+static LfSession *
+m6_npcs_session(
+	LfConfig  **out_config,
+	LfHookBus **out_hooks,
+	LfVfs     **out_vfs
+){
+	g_autoptr(GError) error = NULL;
+	LfWorldTime *clock;
+	LfSession *session;
+
+	*out_config = lf_config_new();
+	g_object_set(*out_config, "debug-seed", 7, "world-view-distance", 1, NULL);
+	*out_hooks = lf_hook_bus_new();
+	*out_vfs = lf_vfs_new(arena2);
+	session = lf_session_new(*out_config, *out_hooks, *out_vfs, &error);
+	g_assert_no_error(error);
+	clock = lf_session_get_world_time(session);
+	lf_world_time_set(clock, 405, 5, 10, 12, 0, 0.0);
+	return session;
+}
+
+/* the location named @name in @region_name, NULL when absent */
+static LfLocation *
+m6_npcs_location(
+	LfSession   *session,
+	const gchar *region_name,
+	const gchar *name
+){
+	g_autoptr(GError) error = NULL;
+	LfMapsFile *maps;
+	guint r;
+	guint l;
+
+	maps = lf_world_get_maps(lf_session_get_world(session));
+	if (!lf_maps_file_find_location(maps, region_name, name, &r, &l, &error))
+		return NULL;
+	return lf_maps_file_get_location(maps, r, l, &error);
+}
+
+/*
+ * Daggerfall city: its exterior people stand on their billboards, every
+ * one named; by day townsfolk walk the city's grid; the buildings hold
+ * their people (a shop or a guild hall among the first blocks).
+ */
+static void
+test_m6_npcs_daggerfall(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfLocation) city = NULL;
+	g_autoptr(GError) error = NULL;
+	const LfLocationSummary *summary;
+	LfNpcManager *npcs;
+	LfWorld *world;
+	guint statics;
+	guint walking;
+	guint inside;
+	guint i;
+	guint bx;
+	guint by;
+	guint record;
+
+	if (require_arena2() == NULL)
+		return;
+	session = m6_npcs_session(&config, &hooks, &vfs);
+	world = lf_session_get_world(session);
+	npcs = lf_session_get_npcs(session);
+	city = m6_npcs_location(session, "Daggerfall", "Daggerfall");
+	g_assert_nonnull(city);
+	summary = lf_location_get_summary(city);
+	g_assert_true(lf_world_teleport_map_pixel(world, summary->map_pixel_x, summary->map_pixel_y,
+	                                          LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	lf_npc_manager_update(npcs, session, 0.0);
+
+	/* --- the static people of the streets (Daggerfall's blocks have
+	 * none with a faction; they are checked wherever there are) --- */
+	statics = lf_npc_manager_get_count(npcs);
+	for (i = 0; i < statics; i++) {
+		LfNpc *npc;
+		guint index;
+
+		npc = lf_npc_manager_get_npc(npcs, i);
+		g_assert_cmpint(lf_npc_get_kind(npc), ==, LF_NPC_KIND_STATIC);
+		g_assert_cmpint(lf_npc_get_faction_id(npc), !=, 0);
+		g_assert_nonnull(lf_npc_get_name(npc));
+		g_assert_true(lf_npc_manager_get_flat_index(npcs, npc, &index));
+	}
+	g_test_message("Daggerfall: %u static people outside", statics);
+
+	/* --- the grid and the townsfolk --- */
+	g_assert_nonnull(lf_npc_manager_get_navigation(npcs));
+	g_assert_cmpuint(lf_npc_manager_get_max_population(npcs), ==, 4 * LF_NPC_POPULATION_PER_16_BLOCKS);
+	for (i = 0; i < 60 * 30; i++)
+		lf_npc_manager_update(npcs, session, 1.0 / 60.0);
+	g_assert_cmpuint(lf_npc_manager_get_mobile_count(npcs), >, 0);
+	walking = 0;
+	for (i = 0; i < lf_npc_manager_get_count(npcs); i++) {
+		LfMobileNpc *walker;
+
+		walker = lf_npc_manager_get_walker(npcs, lf_npc_manager_get_npc(npcs, i));
+		if (walker != NULL) {
+			g_assert_nonnull(lf_npc_get_name(lf_mobile_npc_get_npc(walker)));
+			if (lf_mobile_npc_get_move_count(walker) > 0)
+				walking++;
+		}
+	}
+	g_assert_cmpuint(walking, >, 0);
+	g_test_message("Daggerfall: %u townsfolk, %u walked a tile", lf_npc_manager_get_mobile_count(npcs),
+	               walking);
+
+	/* --- people inside: the first building with people records --- */
+	inside = 0;
+	for (by = 0; by < lf_location_get_height(city) && inside == 0; by++) {
+		for (bx = 0; bx < lf_location_get_width(city) && inside == 0; bx++) {
+			g_autoptr(LfRmbBlock) block = NULL;
+			guint n_subs;
+
+			block = lf_npc_load_rmb(lf_world_get_blocks(world), city, bx, by, &error);
+			g_assert_no_error(error);
+			lf_rmb_block_get_subrecords(block, &n_subs);
+			for (record = 0; record < n_subs && inside == 0; record++) {
+				guint n_people;
+
+				(void)lf_rmb_block_get_people(block, record, LF_RMB_BLOCK_PART_INTERIOR, &n_people);
+				if (n_people == 0 ||
+				    !lf_world_enter_building(world, city, bx, by, record, -1, &error)) {
+					g_clear_error(&error);
+					continue;
+				}
+				inside = lf_npc_manager_get_count(npcs);
+				g_assert_cmpuint(inside, <=, n_people);
+				for (i = 0; i < inside; i++) {
+					LfNpc *npc;
+					guint index;
+
+					npc = lf_npc_manager_get_npc(npcs, i);
+					g_assert_cmpint(lf_npc_get_building_key(npc), ==,
+					                lf_building_directory_make_key(bx, by, record));
+					g_assert_nonnull(lf_npc_get_name(npc));
+					g_assert_true(lf_npc_manager_get_flat_index(npcs, npc, &index));
+				}
+				g_test_message("Daggerfall: %u people in building (%u, %u) %u", inside, bx, by, record);
+				g_assert_true(lf_world_exit_interior(world, &error));
+				g_assert_no_error(error);
+			}
+		}
+	}
+	g_assert_cmpuint(inside, >, 0);
+}
+
+/* Castle Daggerfall (the city's dungeon): the court's people, named */
+static void
+test_m6_npcs_castle(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfLocation) castle = NULL;
+	g_autoptr(GError) error = NULL;
+	LfNpcManager *npcs;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	session = m6_npcs_session(&config, &hooks, &vfs);
+	npcs = lf_session_get_npcs(session);
+	castle = m6_npcs_location(session, "Daggerfall", "Daggerfall");
+	g_assert_nonnull(castle);
+	g_assert_true(lf_location_has_dungeon(castle));
+	g_assert_true(lf_world_enter_dungeon(lf_session_get_world(session), castle, FALSE, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_npc_manager_get_count(npcs), >, 0);
+	for (i = 0; i < lf_npc_manager_get_count(npcs); i++) {
+		LfNpc *npc;
+
+		npc = lf_npc_manager_get_npc(npcs, i);
+		g_assert_nonnull(lf_npc_get_name(npc));
+		g_assert_cmpint(lf_npc_get_building_key(npc), ==, LF_BUILDING_KEY_NONE);
+	}
+	g_test_message("Castle Daggerfall: %u people", lf_npc_manager_get_count(npcs));
+	g_assert_null(lf_npc_manager_get_navigation(npcs));
+}
+
+/* every town of a sample (each 40th location with a city) builds its grid */
+static void
+test_m6_npcs_grids(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(LfBlocksFile) blocks = NULL;
+	g_autofree gchar *maps_path = NULL;
+	g_autofree gchar *blocks_path = NULL;
+	const gfloat origin[3] = { 0.0f, 0.0f, 0.0f };
+	guint towns;
+	guint walkable_towns;
+	guint seen;
+	guint r;
+
+	if (require_arena2() == NULL)
+		return;
 	maps_path = data_path("MAPS.BSA");
 	blocks_path = data_path("BLOCKS.BSA");
 	maps = lf_maps_file_new_from_file(maps_path, &error);
@@ -5567,6 +5777,50 @@ test_m6_society_buildings(void)
 			g_assert_cmpint(info->quality, <=, 20);
 		}
 	}
+
+	towns = 0;
+	walkable_towns = 0;
+	seen = 0;
+	for (r = 0; r < lf_maps_file_get_region_count(maps); r++) {
+		g_autoptr(LfRegion) region = NULL;
+		guint l;
+
+		region = lf_maps_file_get_region(maps, r, NULL);
+		if (region == NULL)
+			continue;
+		for (l = 0; l < lf_region_get_location_count(region); l++) {
+			g_autoptr(LfLocation) location = NULL;
+			g_autoptr(LfCityNavigation) nav = NULL;
+			guint width;
+			guint height;
+			guint x;
+			guint y;
+			gboolean walkable;
+
+			location = lf_maps_file_get_location(maps, r, l, NULL);
+			if (location == NULL || lf_location_get_width(location) == 0)
+				continue;
+			if (seen++ % 40 != 0)
+				continue;
+			nav = lf_city_navigation_new(location, blocks, origin, &error);
+			g_assert_no_error(error);
+			g_assert_nonnull(nav);
+			lf_city_navigation_get_size(nav, &width, &height);
+			g_assert_cmpuint(width, ==, MIN(lf_location_get_width(location), 8u) * 64u);
+			g_assert_cmpuint(height, ==, MIN(lf_location_get_height(location), 8u) * 64u);
+			walkable = FALSE;
+			for (y = 0; y < height && !walkable; y++) {
+				for (x = 0; x < width && !walkable; x++)
+					walkable = lf_city_navigation_get_weight(nav, (gint)x, (gint)y) > 0;
+			}
+			towns++;
+			if (walkable)
+				walkable_towns++;
+		}
+	}
+	g_assert_cmpuint(towns, >, 10);
+	g_assert_cmpuint(walkable_towns, ==, towns);
+	g_test_message("%u sampled towns have walkable grids", towns);
 }
 
 gint
@@ -5663,6 +5917,10 @@ main(
 	g_test_add_func("/arena2/m6/society/factions", test_m6_society_factions);
 	g_test_add_func("/arena2/m6/society/guilds", test_m6_society_guilds);
 	g_test_add_func("/arena2/m6/society/buildings", test_m6_society_buildings);
+	/* M6 people (U6.3) */
+	g_test_add_func("/arena2/m6/npcs/daggerfall", test_m6_npcs_daggerfall);
+	g_test_add_func("/arena2/m6/npcs/castle-daggerfall", test_m6_npcs_castle);
+	g_test_add_func("/arena2/m6/npcs/grids", test_m6_npcs_grids);
 
 	return g_test_run();
 }
