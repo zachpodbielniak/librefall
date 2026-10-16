@@ -1,0 +1,30 @@
+#+title: example-ui-addon
+#+description: A WoW-style UI addon: a HUD panel with health and location
+#+authors: Zach Podbielniak
+#+categories: librefall mods examples ui
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T00:00:00-04:00
+#+version: 0.1.0
+
+A UI addon (a mod with a =ui:= section in =mod.yaml=).  The addon host builds a small panel at the top right of the HUD with the player's health and the current location.
+
+* Files
+
+| File                 | What it shows |
+|----------------------+---------------|
+| =mod.yaml=           | the =ui:= section: title, interface, scripts, frame files, declared saved variables |
+| =ui/hud.yaml=        | a template (=ExampleHudPanelTemplate=) with a background texture and a title, and the panel inheriting it; events and scripts declared on the frame |
+| =scripts/main.lua=   | =ExampleHud_OnLoad= adds two font strings with =lf.ui.create_frame()=; =ExampleHud_OnEvent= reacts to =PLAYER_ENTERING_WORLD=, =SPACE_CHANGED=, =LOCATION_ENTERED= and =PLAYER_VITALS_CHANGED= |
+
+* Saved variables
+
+- =visits= (account): how many times the panel was built, in =$XDG_CONFIG_HOME/librefall/addons/example-ui-addon.yaml=.
+- =last-location= (character): stored in the save game, shown until the first location event of a session.
+
+* Install
+
+#+begin_src sh
+cp -r /usr/local/share/librefall/mods/example-ui-addon ~/.local/share/librefall/mods/
+#+end_src
+
+See [[file:../../../docs/ui/addons.org][docs/ui/addons.org]] for the addon format and the =lf.ui= API.
