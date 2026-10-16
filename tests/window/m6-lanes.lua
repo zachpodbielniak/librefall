@@ -12,8 +12,8 @@
 --
 -- Added by the M6 contract, which made the lanes' windows window kinds:
 -- the automap opens inside Privateer's Hold (M), the travel map outside
--- Daggerfall (V), the town map outside (M), the quest journal (L) shows
--- its empty root until U6.7 lays it out.  The windows hold the
+-- Daggerfall (V), the town map outside (M), the quest journal (L) on its
+-- LGBK00I0 page (laid out by U6.7).  The windows hold the
 -- simulation, so the script advances from draw-hud.  The PNGs are the
 -- record of what was drawn: the maps centred on the 320x200 canvas, the
 -- rain or snow of the weather view outside when it rains.

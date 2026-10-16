@@ -52,7 +52,7 @@ The line (10,10) -> (20,13) passes (11,10), (12,10), (13,10), (14,11), ...: afte
 * Cost (=lf_travel_time_calculate_cost()=)
 
 - Hours: =(minutes + 59) / 60=.
-- Inns (unless the rooms are free, DFU's knightly orders): =5 * ((hours - ocean pixels) / 24)=, clamped at 0 (DFU's fix; classic could go negative over long sea voyages), plus 5 for the first night.  Camping costs nothing.
+- Inns (unless the rooms are free: a knightly order's member of rank 4 or more, or of the order of the region the player is in, KnightlyOrder.FreeTavernRooms; =lf_travel_fill_player_options()= sets =free_tavern_rooms=): =5 * ((hours - ocean pixels) / 24)=, clamped at 0 (DFU's fix; classic could go negative over long sea voyages), plus 5 for the first night.  Camping costs nothing.
 - Passage: by ship without owning one, =25 * (ocean pixels / 24 + 1)=.
 - The gold check (=lf_travel_can_afford()=) wants the total and the inn pieces; until letters of credit exist all gold is pieces.
 
@@ -65,6 +65,8 @@ The line (10,10) -> (20,13) passes (11,10), (12,10), (13,10), (14,11), ...: afte
 | 3000    | 0     | camping                | 0    | 0     |
 
 The popup's days: whole days plus one for a remainder (=lf_travel_time_days()=; classic always adds one).
+
+Guild benefits (M6 integration, =DaggerfallTravelPopUp=): a membership with free ship travel (a knightly order from rank 6) counts as owning a ship, and =lf_travel_plan()= shortens the trip by every membership's fast travel (=GuildManager.FastTravel=, the temples that grant it: (95 - rank) % of the time) before the cost is computed, as DFU computes the cost from the shortened time.
 
 * The trip (=lf_travel_execute()=)
 
@@ -106,7 +108,7 @@ The location's scene origin is its south-west corner and its blocks run east (+X
 
 * Ships
 
-=lf_travel_set_owns_ship()= marks a ship as owned (free passage) until the bank sells ships.  =lf_travel_set_ship_passage(FALSE)= makes "by ship" an owners-only choice (=lf_travel_plan()= refuses it with =LF_ERROR_NOT_ALLOWED=); the default is Daggerfall Unity's: anyone may sail and pays passage.
+=lf_travel_set_owns_ship()= marks a ship as owned (free passage); the bank (M6) keeps it in step with the ship the player buys or sells.  =lf_travel_set_ship_passage(FALSE)= makes "by ship" an owners-only choice (=lf_travel_plan()= refuses it with =LF_ERROR_NOT_ALLOWED=); the default is Daggerfall Unity's: anyone may sail and pays passage.
 
 * Discovered locations
 
@@ -115,11 +117,6 @@ The location's scene origin is its south-west corner and its blocks run east (+X
 * Saves
 
 =lf_travel_save_state()= / =lf_travel_restore_state()=: =a{sv}= with ="discovered"= (=au=, sorted map pixel ids), ="owns-ship"=, ="speed-cautious"=, ="sleep-inn"=, ="travel-ship"=.  Restoring validates everything first.  The session saves it as section ="travel"=.
-
-* Until the contract wires it
-
-- =lf_travel_get_for_session()= keeps the session's =LfTravel= as object data; integration replaces it with =lf_session_get_travel()=.
-- Travel encounters follow the configuration key =travel.random-encounters= when the configuration has it (requested; default off: neither classic nor Daggerfall Unity interrupt fast travel).
 
 * API
 

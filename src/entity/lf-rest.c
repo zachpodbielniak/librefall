@@ -19,6 +19,10 @@
  * One game hour passes every LF_REST_HOUR_SECONDS of simulated time, so
  * headless and fixed-step runs rest deterministically.
  *
+ * M6 integration: inside a town's building the player rests only with a
+ * rented room, an owned house or a guild hall that allows it
+ * (DaggerfallRestWindow.CanRest).
+ *
  * Portions ported from Daggerfall Unity (MIT License,
  * Copyright (C) 2009-2023 Daggerfall Workshop,
  * https://github.com/Interkarma/daggerfall-unity); see docs/licenses.org

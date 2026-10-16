@@ -27,6 +27,8 @@ Milestone 4 (front end, music, lighting) needs no new build packages: the MIDI s
 
 Milestone 5 (magic) needs no new packages: the effects, casting, potions and enchantments are plain GLib; the missiles' particle trails use libregnum's =LrgParticleBillboardRenderer= on graylib's raylib (rlgl), built from the submodule; SPELLS.STD and MAGIC.DEF come from the user's Daggerfall data.  The new numeric tables (=data/tables/diseases.yaml=, =poisons.yaml=, =enchantment-effects.yaml=, =enchantments.yaml=, =potion-recipes.yaml=, =enemy-spells.yaml=) are embedded like the others.
 
+Milestone 6 (towns, people, talk, guilds, commerce, crime, live quests) needs no new packages: everything is plain GLib on the existing libregnum; FACTION.TXT, TEXT.RSC, NAMEGEN.DAT, FLATS.CFG, the block data and the quests come from the user's Daggerfall data, and the new numeric tables (=data/tables/guilds.yaml=, =buildings.yaml=, =shops.yaml=, =training.yaml=, =crimes.yaml=) are embedded like the others.  The music still wants =fluid-soundfont-gm= at run time.
+
 Windowed checks (=make test-window=) need a display that presents frames.  While the screen is locked or blanked, or without a desktop, =tests/window/run-display.sh= starts a private headless compositor: =mutter= (Fedora package =mutter=, part of every GNOME install; =dbus-run-session= from =dbus-daemon=) with the real GPU, or else a virtual X server, =xorg-x11-server-Xvfb= (=xvfb-run=, software GL, slow).  Neither is needed to build or play.  =make DEBUG=1 ASAN=1 tests= reads =tests/lsan.supp= for leaks inside GLFW's Wayland and EGL code (third party, kept until exit).
 
 On Immutablue/Hyacinth Macaw add these to the image build; for a quick experiment use =bootc usr-overlay= only after deciding to.

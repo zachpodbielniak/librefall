@@ -10,7 +10,7 @@
  *
  *   - Game/UserInterfaceWindows/DaggerfallTavernWindow.cs: renting a
  *     room (CalculateRoomCost, Heart's Day, 350 days at most, the trade
- *     price), food and drink (prices, holidays, health, hunger);
+ *     price, free for knights: KnightlyOrder.FreeTavernRooms), food and drink (prices, holidays, health, hunger);
  *   - Game/UserInterfaceWindows/DaggerfallGuildServiceTraining.cs and
  *     Game/Guilds/Guild.cs: training (price, cooldown, cap, three hours,
  *     fatigue, the tally);

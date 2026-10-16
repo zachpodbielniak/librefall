@@ -14,6 +14,11 @@
  *   (GetReactionToPlayer), the refusal below -20 or after a failed
  *   faction greeting (TalkToNpc), the greeting (GetNPCGreetingRecord,
  *   GetGreetingIndex with the player's guild memberships);
+ * - M6 integration: the faction politics as news and sign messages
+ *   (PlayerEntity.RegionPowerAndConditionsUpdate's AddNonQuestRumor
+ *   calls, GetFlagsForNewRumor), the work questors' social groups
+ *   (GetBuildingList) and the talker who stands in for the questor
+ *   (IsNpcOfferingQuest, RemoveNpcQuestor);
  * - the topic lists (AssembleTopicListLocation with the building groups,
  *   "General" and "Regional"; AssembleTopicListPerson;
  *   AssembleTopiclistTellMeAbout with news, "where am I", the quest

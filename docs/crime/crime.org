@@ -18,7 +18,7 @@ The crime system reaches the rest of the game through:
 | building doors: locks, lock picking, breaking in | the building door block of =src/interact/lf-activation.c= → =lf_crime_building_door()= | =PlayerActivate.ActivateStaticDoor= |
 | interior doors in steal mode | =use_action_door()= of =lf-activation.c= → =lf_crime_pick_action_door()= | =DaggerfallActionDoor.AttemptLockpicking= |
 | pickpocketing | the steal mode of =lf_npc_manager_click()= → =lf_crime_system_pickpocket()= | =PlayerActivate.Pickpocket= |
-| assault and murder of people | =lf_crime_system_person_attacked()= (whoever lets the player hurt people calls it) | =DaggerfallEntityBehaviour.HandleAttackFromSource=, =WeaponManager= |
+| assault and murder of people | =lf_crime_system_person_attacked()= (the melee's swings at townsfolk call it, [[file:../combat/melee.org][combat/melee.org]]) | =DaggerfallEntityBehaviour.HandleAttackFromSource=, =WeaponManager= |
 | assault and murder of guards | the =damage= and =entity-died= hooks | as above |
 | theft | the =item-picked-up= hook (house furniture), =lf_crime_system_attempt_theft()= (a trade window's steal) | =AttemptPrivatePropertyTheft=, =DaggerfallTradeWindow.DoSteal= |
 | vagrancy | the vagrancy block of =lf_rest_start()= → =lf_crime_system_check_rest()= | =DaggerfallRestWindow.CanRest= |

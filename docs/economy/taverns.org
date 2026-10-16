@@ -15,7 +15,7 @@
 - the room lasts =days * 1440= minutes from now (=lf_economy_get_room_expiry()=); =lf_economy_has_room()= tells whether the player rents one there now, which makes resting in the tavern legal (the crime unit's vagrancy rule asks it);
 - expired rooms are given up by the daily update.
 
-Daggerfall Unity also gives knights free rooms (=FreeTavernRooms=); =LfGuild= has no such query yet, so knights pay (noted for the society unit).
+Knights rent for nothing (DFU =FreeTavernRooms=, M6 integration): a member of a knightly order of rank 4 or more, or of the order of the region the player is in, gets a price of 0 from =lf_economy_get_room_price()= and the message "The room is free for a knight such as you."  Free rooms also make inns free on fast travel ([[file:../travel/fast-travel.org][travel/fast-travel.org]]).
 
 * Food and drink
 

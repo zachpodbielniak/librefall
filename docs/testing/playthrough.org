@@ -202,3 +202,45 @@ Start a quick-start game (=librefall --new-game --quick-start=; the Spellsword k
 ** Errors to watch for
 
 No =CRITICAL= or =WARNING= from librefall or libregnum while casting, during missile flights, with the magic windows open, or across a save and load.  The one expected warning is still the missing SoundFont when none is installed.
+
+* M6: towns, people, talk, guilds, commerce, crime and live quests
+
+Start a quick-start game (=librefall --new-game --quick-start=).  =make test-play= plays the same town headless (=tests/play/m6-towns.lua=, =m6-quests.lua=) and =make test-window= photographs it (=tests/window/m6-towns.lua=).  For a town by day without the Hold: open the travel map (V) and travel to Daggerfall, or start with =-s start.in-dungeon=false=.
+
+** The quick start's quests
+
+1. In Privateer's Hold the tutorial asks whether to use it (Yes / No message box); L opens the quest journal on its LGBK00I0 page with "Current Quests" (the mission from the emperor).
+2. Leave the Hold and let a week or two pass (rest outside, or travel): Brisienna's courier brings a letter (a message box); the letter is in the inventory and "use" reads it.  The journal names the tavern of another town.
+3. Travel there; Brisienna stands inside the named tavern; talking to her moves the quest on; F9 / F12 keep the quest, its step and the letter.
+
+** The town
+
+1. In Daggerfall by day townsfolk come out of sight and walk the streets (by night they go home); guards walk among them.
+2. M opens the town map: shops, guilds and taverns coloured; undiscovered buildings show their kind ("General Store"), entered ones their names ("The Mole and Mug").
+3. Shops and guild halls open and close by the hour (DFU's opening hours); a closed or private door is locked: grab tells the lock, steal mode picks it (a crime when seen).
+
+** People and talk
+
+1. Inside a building its people stand on their billboards; a click in talk mode opens the service: talk for most, the merchant popup (Talk / Sell, or Repair for armorers and weapon smiths), the guild popup (GILD00I0 / GILD01I0), the bank (BANK00I0), the tavern (Room / Talk / Food & Drinks).
+2. The talk window (TALK01I0): the person's portrait and greeting; tones; "Where is" lists the town's buildings by kind, "Tell me about" the organizations, the news and quest topics; answers give directions and mark the town map; a disliked player gets refusals.
+3. "Any work?" names a person and a building; in that building the first talker opens the quest offer (Yes / No) instead of the talk window.
+
+** Guilds and services
+
+1. The Fighters or Mages Guild: Join (a welcome with the rank title), then their services: training, buying spells (the Mages Guild opens the spellmaker, potion maker and item maker for its ranks), quests from the guild's list; promotion messages after a month of good standing.
+2. Temples heal, cure diseases and take donations; knightly orders give armor and, high enough, a house, free tavern rooms and free passage by ship on the travel map.
+
+** Commerce
+
+1. Buy and sell in the trade window (the basket, the shopkeeper's offer, the gold); repairs take hours of game time; identification names magic items; stealing from the counter is a crime when seen.
+2. The bank keeps gold per region, writes letters of credit, lends up to level x 50 000 gold at 10 %, sells houses and, in port towns, ships.
+3. A tavern room lets the player rest inside; without one "You have not rented a room here."; camping in the streets is vagrancy (a warning first).
+
+** Crime and the court
+
+1. Theft, pickpocketing (steal mode on townsfolk), breaking in, assault and murder (a melee swing at a townsperson) cost legal reputation and call the city watch.
+2. Caught: the court window (CORT01I0) reads the charge; Guilty or Not Guilty (debate or bribe); the sentence is a fine, prison days (PRIS00I0 counts them down) or banishment; the player stands at the town's entrance afterwards.
+
+** Errors to watch for
+
+No =CRITICAL= or =WARNING= from librefall or libregnum while walking a town, talking, trading, in the guild, bank, tavern and court windows, or across a save and load.  The one expected warning is still the missing SoundFont when none is installed.

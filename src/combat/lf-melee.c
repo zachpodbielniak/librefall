@@ -22,7 +22,10 @@
  *   sounds, a blood splash, the target turns hostile and on the player,
  *   fatigue and skill tallies;
  * - handedness (controls.handedness): which hand's weapon swings and
- *   whether the view mirrors it.
+ *   whether the view mirrors it;
+ * - M6 integration: a swing that reaches a walking townsperson
+ *   (WeaponManager's MobilePersonNPC hit) kills them or angers a guard,
+ *   and the crime system takes it as murder or assault.
  *
  * Time is the sum of the deltas lf_melee_update() received, never the
  * wall clock, so headless runs with --fixed-dt are reproducible.

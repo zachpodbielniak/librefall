@@ -97,7 +97,9 @@ Before M4 nothing set the motor's Speed attribute (it stayed at 50); now the pla
 2. the game: a rest already running, a dead player, or a living hostile enemy within =LF_REST_ENEMY_RANGE= (25 m, =GameManager.AreEnemiesNearby=) refuse with =LF_ERROR_NOT_ALLOWED=;
 3. the =rest-start= decision hook (=mode=, =hours=): a deny vote refuses with =LF_ERROR_NOT_ALLOWED=.
 
-Nothing changes on a refusal.  Town camping, rented rooms and guild beds (=CanRest=) arrive with the towns of M6.
+4. the towns (M6, DFU =CanRest=), except loitering: camping in a town's streets is vagrancy (the crime system's rule, =ui.illegal-rest-warning= warns first; [[file:../crime/crime.org][crime/crime.org]]); inside a town's building the player rests only in a room the economy rents to them (=lf_economy_has_room()=), in the house the bank says they own in the region, or in a guild hall (not a tavern, whose data marks them all as fighters' halls) of a guild that lets its members rest (=lf_guild_can_rest()=), else "You have not rented a room here." with =LF_ERROR_NOT_ALLOWED=.
+
+Nothing changes on a refusal.
 
 ** Hours
 

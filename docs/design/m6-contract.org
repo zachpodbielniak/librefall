@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design m6
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T06:30:00-04:00
 #+version: 0.1.0
 
 * Goal
@@ -239,6 +239,10 @@ The contract merged =feat/lane-quest=, =feat/lane-travel=, =feat/lane-automap= a
 - Play scripts =tests/play/m7-quests.lua=, =m8-travel.lua=, =m8-automap.lua= (headless, real data) and the window check =tests/window/m6-lanes.lua=.
 
 Deferred from the requests (owners named in [[file:../roadmap.org][roadmap.org]]): the overworld sky and fog from the weather, the model-accurate automap reveal (optional), =lf.ui.cast()= / =use_item()= through the M5 paths (the addon lane's own code), the quest UI beyond the message box routing (U6.7).
+
+* Integration
+
+The units merged in the order above (U6.2 .. U6.7); every stub of the table above is gone.  What integration added to make the milestone play (the units' requests, the cross-unit wiring, the tests that now assert real behaviour, what is left) is in [[file:../roadmap.org][roadmap.org]]'s M6 section.  New public API: =lf_talk_manager_take_work()=; changed behaviour documented with its subsystem: politics news ([[file:../talk/rumors.org][talk/rumors.org]]), work offers ([[file:../talk/talk.org][talk/talk.org]]), resting in towns ([[file:../entity/progression.org][entity/progression.org]]), guild travel benefits ([[file:../travel/fast-travel.org][travel/fast-travel.org]]), knights' rooms ([[file:../economy/taverns.org][economy/taverns.org]]), striking townsfolk ([[file:../combat/melee.org][combat/melee.org]]).
 
 * Fedora packages
 

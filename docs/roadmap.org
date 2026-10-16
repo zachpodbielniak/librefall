@@ -129,17 +129,36 @@ Left for later milestones:
 
 * Milestone 6: towns, NPCs, talk, factions, guilds, commerce, crime and live quests
 
-In progress.  The contract (U6.0, [[file:design/m6-contract.org][design/m6-contract.org]]) merged the four lanes and wired them into the game, and declared every M6 interface; the units fill them in.
+Done.  Towns are alive and quests run on the user's data: every building of a town is named as Daggerfall Unity names it (the FALL.EXE name pool, NAMEGEN, TEXT.RSC) with opening hours, locks and discovery, and the town map labels them; the people of the RMB and RDB records stand in their buildings with names, faces and services, townsfolk walk the city's navigation grid by day and the city watch answers crimes; the classic talk window asks "where is", "tell me about", news and work with tones, directions, reactions and macros everywhere (the HUD and quests included); FACTION.TXT drives persistent reputation, faction politics (power, alliances, rivalries, rulers, told as news) and the guilds, temples, knightly orders and covens with joining, ranks, promotion and their services; shops buy, sell, repair and identify by quality and hours, banks keep accounts, letters of credit, loans, houses and ships, taverns rent rooms and serve food; crime (trespassing, breaking in, theft, pickpocketing, assault, murder, vagrancy) costs legal reputation, calls the watch and ends in the court window with fines, prison or banishment; a new game runs =_TUTOR__= and =_BRISIEN= to Brisienna's letter and her tavern, quest places, persons, items and foes bind to real sites, the journal, letters, popups and guild and questor offers work and quests save and load.  Contract: [[file:design/m6-contract.org][design/m6-contract.org]]; subsystems: [[file:society/00_index.org][society/]], [[file:world/buildings.org][world/buildings.org]], [[file:entity/npcs.org][entity/npcs.org]], [[file:talk/00_index.org][talk/]], [[file:economy/00_index.org][economy/]], [[file:crime/00_index.org][crime/]], [[file:quests/00_index.org][quests/]].
 
 | Unit | Scope | Status |
 |------+-------+--------|
 | U6.0 | Contract: the quest, travel, automap and addon lanes merged and reachable in the game (session ownership, ticks, saves, hooks, configuration, CLI =--quest-source=, =--dfu-path=, =--start-quest=, =--import-classic=, =--list-classic-saves=, window kinds and actions, weather view, addon host, =lf.quest=, =lf.travel=, =lf.weather=, =lf.automap=, =lf-dump quest=, every test-arena2 binary); 13 M6 hooks and 6 quest hooks, the M6 enums, configuration keys and the =quest-journal= binding; headers and stubs for society, people, talk, economy, crime, quest lists and the town windows; =LfNpc=, the NPC list and click dispatch, macro contexts, building keys real | done |
-| U6.2 | Factions and reputation, guilds, temples and orders, their services, the building directory | planned |
-| U6.3 | Static NPCs, townsfolk on the city navigation grid, guards | planned |
-| U6.4 | The talk manager and window, macros everywhere, rumours | planned |
-| U6.5 | Shops, repairs, identification, banks, taverns, training | planned |
-| U6.6 | Crime, guards' response, the court, prison, banishment, locked buildings | planned |
-| U6.7 | Live quests in towns: places, persons, offers, the journal, letters and popups | planned |
+| U6.2 | Factions and reputation, faction politics, guilds, temples, orders and covens with their services and the guild window, the building directory, =lf-dump buildings= | done |
+| U6.3 | Static NPCs, townsfolk on the city navigation grid, the city watch, =lf.npc= | done |
+| U6.4 | The talk manager and window, =LfMacros= (HUD texts too), the rumour mill | done |
+| U6.5 | Shops, trade, repairs, identification, banks, taverns, training, interior furniture, the merchant, trade, bank and tavern windows | done |
+| U6.6 | Crime and the law, guards' response, the court and its window, prison, banishment, locked buildings and lock picking, pickpocketing, vagrancy | done |
+| U6.7 | Live quests in towns: places, persons, items and foes on real sites, quest lists and offers, the journal, the offer window and message boxes | done |
+
+Integration merged the units in the contract's order (only the shared docs, fixtures and the real-data test file conflicted; the real-data test's M6 blocks were rebuilt from the units), no libregnum change was needed (the submodule stays at =5dfb6ef=), and it wired the units together:
+- the faction table's politics become the rumour mill's news and sign messages (DFU =AddNonQuestRumor=);
+- "any work?" picks a questor among the merchants, commoners and nobles of a named building (DFU's =GetStaticNPCFactionData= social groups), and a talker of that building opens the quest offer window (=lf_talk_manager_take_work()=);
+- the session attaches the building directory and the law at once and hands every player to the faction table;
+- guild memberships give the travel plan free ship passage, a knightly order's free inns and the guilds' fast travel; knights rent tavern rooms for free;
+- resting inside a town's building needs a rented room, the player's own house or a guild hall whose members may rest (DFU =CanRest=; loitering always works);
+- melee swings strike walking townsfolk: an ordinary one dies (murder), a guard turns on the player (assault);
+- the quest journal's art and the merchant popup's "Sell" label are drawn; =docs/mods/scripting-api.org= lists every M6 script function;
+- tests: =tests/test-m6-integration.c=, =tests/play/m6-towns.lua= (Daggerfall city end to end), =tests/window/m6-towns.lua= (the town map and every service window); unit tests that accepted contract stubs assert the real behaviour; every arena2 test isolates the user's directories (a travel test had written the user's autosave).
+
+Left for later milestones:
+- regional wars, famine, plague and crime waves (DFU =RegionData= conditions) are not simulated; DFU's separate vampire clan memberships, the temple blessing, the Mages Guild library, the item recharge service (magic repairs, =controls.allow-magic-repairs=) and a travel-map teleport mode (the guild window takes a typed town name); the spellmaker's "needs a spellbook" and the potion maker's ingredient checks;
+- guild reward scaling for quest rewards (=lf_guild_alter_reward()= is not applied by the quest world); =ui.shop-quality-hud-delay= is not honoured (the HUD line has no per-message duration); the owned ship's own scenes (only the ownership and travel flags);
+- people: a house the player owns does not hide its people, lycanthropes do not empty the streets, the population switches at 06:00 and 18:00 (no hourly curve), quest persons placed in a town's streets stand still, the talk window has no "copy to logbook" (no notebook yet), and a work questor is any talker of its building rather than one of DFU's 25 % pool;
+- crime: no surrender prompt (a guard's arrival rolls DFU's forced surrender; =lf.crime.arrest()= surrenders), no crimes from spells cast at townspeople, static people cannot be struck (as in DFU);
+- quests: videos, songs, diseases, faces and foe AI orders stay =quest-request= events; classic save import does not bring guild memberships;
+- weather: the overworld sky index, the night sky and fog from the weather (the render lane's branch, not merged here); the weather's and encounters' own random streams are not saved;
+- shop prices of books on the real data look high (a book at over 10 000 gold in Daggerfall's book dealer): to be checked against DFU's =ItemHelper= book prices.
 
 Lanes merged by the contract (their plan milestones):
 - M7 quest engine core (U7.1 .. U7.4): the IR, the QBN/QRC and Daggerfall Unity front ends, the machine, the session world, the library ([[file:quests/00_index.org][quests/]]); a new game starts =_TUTOR__= and =_BRISIEN=; =tests/play/m7-quests.lua=.

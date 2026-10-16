@@ -10,7 +10,9 @@
  * DeductFastTravelGold, performFastTravel), DaggerfallUI's travel map
  * opening rules, GameManager.AreEnemiesNearby's distance, PlayerGPS's
  * discovered locations and StreamingWorld.PositionPlayerToLocation
- * (DirectionFromStartMarker).  The arrival side is drawn from the
+ * (DirectionFromStartMarker), and the guild benefits of OnPush and
+ * UpdateLabels (GuildManager.FreeShipTravel, FastTravel,
+ * KnightlyOrder.FreeTavernRooms; M6 integration).  The arrival side is drawn from the
  * session's random source instead of DFU's clock-seeded one.  See
  * docs/travel/fast-travel.org and docs/licenses.org.
  */
