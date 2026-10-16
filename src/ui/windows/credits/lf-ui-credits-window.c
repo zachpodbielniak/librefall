@@ -188,7 +188,36 @@ on_completed(
 	lf_front_end_return_to_title(front_end);
 }
 
-/* LfMainQuest::text-shown: a "show text" action's record in a box */
+/* the riddle's answer from the input box (a cancelled box answers nothing) */
+static void
+on_riddle_answered(
+	LfUiManager *ui,
+	const gchar *text,
+	gpointer     user_data
+){
+	g_autoptr(LfMainQuest) main_quest = NULL;
+
+	(void)ui;
+	main_quest = (LfMainQuest *)g_weak_ref_get((GWeakRef *)user_data);
+	if (main_quest == NULL)
+		return;
+	/* DaggerfallInputMessageBox: the typed answer goes to the action
+	 * (a wrong one closes the riddle too) */
+	lf_main_quest_answer(main_quest, text != NULL ? text : "");
+}
+
+static void
+riddle_ref_free(gpointer data)
+{
+	g_weak_ref_clear((GWeakRef *)data);
+	g_free(data);
+}
+
+/*
+ * LfMainQuest::text-shown: a "show text" action's record in a box; a
+ * riddle ("show text with input", the Mantellan Crux) asks for its
+ * answer in the input box (M7 integration: U7.3's box, U7.1's answer)
+ */
 static void
 on_text_shown(
 	LfMainQuest  *main_quest,
@@ -199,9 +228,19 @@ on_text_shown(
 	g_autoptr(GPtrArray) box = NULL;
 	guint i;
 
-	(void)main_quest;
 	if (lines == NULL)
 		return;
+	if (question) {
+		g_autofree gchar *label = NULL;
+		GWeakRef *ref;
+
+		label = g_strjoinv(" ", lines);
+		ref = g_new0(GWeakRef, 1);
+		g_weak_ref_init(ref, main_quest);
+		if (lf_ui_input_box_open(LF_UI_MANAGER(user_data), label, NULL, 0, on_riddle_answered,
+		                         ref, riddle_ref_free))
+			return;
+	}
 	box = g_ptr_array_new_with_free_func(g_free);
 	for (i = 0; lines[i] != NULL; i++)
 		g_ptr_array_add(box, g_strconcat("<ce>", lines[i], NULL));

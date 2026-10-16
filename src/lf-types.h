@@ -83,6 +83,7 @@ typedef struct _LfItemTemplateTable LfItemTemplateTable;
 typedef struct _LfEquipTable LfEquipTable;
 typedef struct _LfContainer LfContainer;
 typedef struct _LfLootGenerator LfLootGenerator;
+typedef struct _LfBookCatalog LfBookCatalog;
 typedef struct _LfLootSystem LfLootSystem;
 
 /* formats/ (M3 readers) */

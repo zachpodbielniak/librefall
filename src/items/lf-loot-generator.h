@@ -217,6 +217,23 @@ lf_loot_generator_get_dungeon_key(
 	gint             dungeon_type
 );
 
+/**
+ * lf_loot_generator_set_book_catalog:
+ * @self: an #LfLootGenerator
+ * @catalog: (nullable): the books a random book can be
+ *
+ * M7: random books of loot take a real book id and its classic price
+ * from @catalog (lf_book_catalog_apply_random(), DFU
+ * ItemBuilder.CreateRandomBook), as shop and house books do.  Without a
+ * catalog (or with an empty one) they keep the template's, and no roll
+ * is drawn.  The session sets lf_book_catalog_for_session().
+ */
+void
+lf_loot_generator_set_book_catalog(
+	LfLootGenerator *self,
+	LfBookCatalog   *catalog
+);
+
 G_END_DECLS
 
 #endif /* LF_LOOT_GENERATOR_H */

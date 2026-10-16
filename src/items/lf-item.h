@@ -341,7 +341,8 @@ lf_item_get_inventory_texture(
  * @other: another item
  *
  * Returns: %TRUE when lf_formulas_is_item_stackable() holds for both and
- *   they are the same kind (template, material)
+ *   they are the same kind (template, material, message, potion,
+ *   poison, name), neither is enchanted and neither is a quest item
  */
 gboolean
 lf_item_is_stackable_with(

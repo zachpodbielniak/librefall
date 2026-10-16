@@ -948,9 +948,12 @@ lf_item_is_stackable_with(
 	/* M7: quest items never stack (DFU IsStackable: IsQuestItem) */
 	if (self->quest_uid != 0 || other->quest_uid != 0)
 		return FALSE;
-	/* M5: potions of different recipes, poisoned or named items never stack */
-	if (self->potion_recipe != other->potion_recipe || self->poison != other->poison ||
-	    self->custom_name != NULL || other->custom_name != NULL)
+	/* M5: potions of different recipes or poisoned items never stack */
+	if (self->potion_recipe != other->potion_recipe || self->poison != other->poison)
+		return FALSE;
+	/* M7: a name only parts items of different names (copies of one book
+	 * title stack, as in DFU) */
+	if (g_strcmp0(self->custom_name, other->custom_name) != 0)
 		return FALSE;
 	return lf_formulas_is_item_stackable(self) && lf_formulas_is_item_stackable(other);
 }

@@ -123,9 +123,10 @@ lf_ui_skin_modern_get_scale(LfUiSkinModern *self);
  * @screen_width: window width in pixels
  * @screen_height: window height in pixels
  *
- * Returns: the scale used for that window: @scale when positive, else
- *   the largest factor fitting 320x200 into the window (at least
- *   %LF_UI_SKIN_MODERN_MIN_SCALE; 1 for an empty window)
+ * Returns: the scale used for that window: the largest factor fitting
+ *   320x200 into the window (at least %LF_UI_SKIN_MODERN_MIN_SCALE; 1
+ *   for an empty window); a positive @scale is an upper bound (as the
+ *   classic skin's; @scale itself for an empty window)
  */
 gfloat
 lf_ui_skin_modern_compute_scale(

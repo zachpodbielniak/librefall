@@ -1790,8 +1790,13 @@ test_modern_canvas(void)
 	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(0, 640, 400), ==, 2.0f);
 	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(0, 32, 20), ==, LF_UI_SKIN_MODERN_MIN_SCALE);
 	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(0, 0, 0), ==, 1.0f);
-	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(3, 100, 100), ==, 3.0f);
-	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(99, 100, 100), ==,
+	/* M7: an explicit scale is an upper bound, 320x200 still fits */
+	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(3, 1280, 720), ==, 3.0f);
+	g_assert_cmpfloat_with_epsilon(lf_ui_skin_modern_compute_scale(99, 1920, 1080), 5.4f, 1e-4);
+	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(3, 100, 100), ==,
+	                  MAX(100.0f / 320.0f, LF_UI_SKIN_MODERN_MIN_SCALE));
+	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(3, 0, 0), ==, 3.0f);
+	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(99, 0, 0), ==,
 	                  (gfloat)LF_UI_SKIN_CLASSIC_MAX_SCALE);
 
 	skin = lf_ui_skin_modern_new();

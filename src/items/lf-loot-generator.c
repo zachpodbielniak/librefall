@@ -77,6 +77,7 @@ struct _LfLootGenerator {
 	GArray              *armor_chances;    /* gint by variant */
 	GArray              *armor_pieces;     /* gint template */
 	LfMobileGender       gender;
+	LfBookCatalog       *books;            /* M7: owned, nullable */
 };
 
 G_DEFINE_FINAL_TYPE(LfLootGenerator, lf_loot_generator, G_TYPE_OBJECT)
@@ -85,6 +86,7 @@ static void
 lf_loot_generator_dispose(GObject *object)
 {
 	g_clear_object(&LF_LOOT_GENERATOR(object)->templates);
+	g_clear_object(&LF_LOOT_GENERATOR(object)->books);
 	G_OBJECT_CLASS(lf_loot_generator_parent_class)->dispose(object);
 }
 
@@ -665,8 +667,15 @@ category_item(
 		return magic_base_item(self, level, random);
 	case CATEGORY_CLOTHING:
 		return lf_item_builder_create_random_clothing(self->templates, self->gender, random);
-	case CATEGORY_BOOK:
-		return lf_item_builder_create_random_book(self->templates, random);
+	case CATEGORY_BOOK: {
+		LfItem *book;
+
+		book = lf_item_builder_create_random_book(self->templates, random);
+		/* M7: a real book and its price (the shops' rule, U7.4) */
+		if (book != NULL && self->books != NULL)
+			(void)lf_book_catalog_apply_random(self->books, book, random);
+		return book;
+	}
 	case CATEGORY_RELIGIOUS:
 	default:
 		return lf_item_builder_create_random_from_group(self->templates,
@@ -1049,4 +1058,15 @@ lf_loot_generator_pick_treasure_icon(
 		*out_archive = self->treasure_archive;
 	if (out_record != NULL)
 		*out_record = record;
+}
+
+void
+lf_loot_generator_set_book_catalog(
+	LfLootGenerator *self,
+	LfBookCatalog   *catalog
+){
+	g_return_if_fail(LF_IS_LOOT_GENERATOR(self));
+	g_return_if_fail(catalog == NULL || LF_IS_BOOK_CATALOG(catalog));
+
+	g_set_object(&self->books, catalog);
 }

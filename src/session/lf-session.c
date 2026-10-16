@@ -538,6 +538,9 @@ load_game_data(LfSession *self)
 
 		self->loot_gen = lf_loot_generator_new(self->templates, self->tables, &error);
 		report_data("loot tables", error);
+		/* M7: loot books are real books at their price (U7.4's catalog) */
+		if (self->loot_gen != NULL)
+			lf_loot_generator_set_book_catalog(self->loot_gen, lf_book_catalog_for_session(self));
 	}
 	if (self->monsters != NULL || self->classes != NULL) {
 		g_autoptr(GError) error = NULL;

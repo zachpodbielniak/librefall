@@ -99,6 +99,7 @@ typedef struct {
 	gint         layout_x;
 	gint         layout_y;
 	guint        door_counters[MAX_RECORDS];
+	guint        building_count;   /* the block's building records (M7) */
 } BlockContext;
 
 /* layout position and record packed into a load id record index */
@@ -142,9 +143,14 @@ add_model(
 	key.block_y = (guint)ctx->layout_y;
 	key.record = record;
 	key.door_index = 0;
+	/* M7 (the render lane's finding): wall and gate blocks (WALLAA02)
+	 * have door faces in records past the block's building records; DFU's
+	 * PlayerActivate finds no building for them and does nothing, so
+	 * they are no building doors here */
 	lf_scene_geometry_add_static_doors(scene, mesh, &engine, ctx->scope,
 	                                   load_record(ctx, load_record_index),
-	                                   (guint32)model_index << 8, &key,
+	                                   (guint32)model_index << 8,
+	                                   record < ctx->building_count ? &key : NULL,
 	                                   &ctx->door_counters[record % MAX_RECORDS]);
 	return TRUE;
 }
@@ -573,6 +579,7 @@ add_rmb(
 	ctx.scope = scope;
 	ctx.layout_x = layout_x;
 	ctx.layout_y = layout_y;
+	(void)lf_rmb_block_get_subrecords(block, &ctx.building_count);
 
 	if (!add_models(scene, block, &ctx, &origin, error))
 		return FALSE;

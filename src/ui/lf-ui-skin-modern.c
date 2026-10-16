@@ -120,12 +120,15 @@ lf_ui_skin_modern_compute_scale(
 ){
 	gfloat fit;
 
-	if (scale > 0)
-		return (gfloat)MIN(scale, LF_UI_SKIN_CLASSIC_MAX_SCALE);
 	if (screen_width <= 0 || screen_height <= 0)
-		return 1.0f;
+		return scale > 0 ? (gfloat)MIN(scale, LF_UI_SKIN_CLASSIC_MAX_SCALE) : 1.0f;
 	fit = MIN((gfloat)screen_width / (gfloat)LF_UI_SKIN_CLASSIC_WIDTH,
 	          (gfloat)screen_height / (gfloat)LF_UI_SKIN_CLASSIC_HEIGHT);
+	/* an explicit scale is an upper bound, as the classic skin's (M7, the
+	 * render lane's finding): 320x200 must still fit the window */
+	if (scale > 0)
+		return MIN((gfloat)MIN(scale, LF_UI_SKIN_CLASSIC_MAX_SCALE),
+		           MAX(fit, LF_UI_SKIN_MODERN_MIN_SCALE));
 	return CLAMP(fit, LF_UI_SKIN_MODERN_MIN_SCALE, (gfloat)LF_UI_SKIN_CLASSIC_MAX_SCALE);
 }
 

@@ -298,8 +298,8 @@
 #include "ui/windows/hud/lf-ui-hud-extras.h"
 #include "ui/windows/parity/lf-ui-parity.h"
 
-/* U7.4 (m7-polish) */
-#include "items/lf-book-catalog.h"
+/* U7.4 (m7-polish): items/lf-book-catalog.h, listed with U7.3's above
+ * (both units wrote the catalog; merged at integration) */
 
 /*
  * M6 units list any further public headers here, each in its own block.

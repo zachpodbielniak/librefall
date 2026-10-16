@@ -265,18 +265,23 @@ lf_book_catalog_apply(
 	LfItem        *book,
 	gint           id
 ){
+	const gchar *title;
 	guint price;
 
 	g_return_val_if_fail(LF_IS_BOOK_CATALOG(self), FALSE);
 	g_return_val_if_fail(LF_IS_ITEM(book), FALSE);
 
 	if (lf_item_get_group(book) != LF_ITEM_GROUP_BOOKS ||
-	    !lf_book_catalog_lookup(self, id, &price, NULL))
+	    !lf_book_catalog_lookup(self, id, &price, &title))
 		return FALSE;
 	/* id 0 is stored as 256 (same file): message 0 means "no book yet"
 	 * to lf_book_catalog_resolve_item() */
 	lf_item_set_message(book, id == 0 ? 0x100 : id);
 	lf_item_set_value(book, (gint)MIN(price, (guint)G_MAXINT));
+	/* M7 integration: the book is called by its title (DFU
+	 * ItemHelper.GetItemName for books) */
+	if (title != NULL && title[0] != '\0')
+		lf_item_set_custom_name(book, title);
 	return TRUE;
 }
 
