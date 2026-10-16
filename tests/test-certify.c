@@ -440,6 +440,13 @@ test_errors(
 	run(f, 12);
 	g_assert_false(task(f, uid, "slain"));
 	g_assert_false(task(f, uid, "done"));
+
+	/* a dead player does nothing */
+	lf_entity_die(LF_ENTITY(lf_session_get_player(f->session)), NULL);
+	g_assert_true(lf_session_is_player_dead(f->session));
+	g_assert_false(lf_quest_certify_goto(f->session, uid, "ruin", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
 }
 
 /* a foe the quest has not spawned anywhere yet, and one already dead */

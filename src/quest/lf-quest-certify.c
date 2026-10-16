@@ -336,7 +336,7 @@ kind_nick(LfQuestResourceKind kind)
  * The running quest @uid and its resource @symbol of @kind (symbol
  * NULL: the run only).  LF_ERROR_NOT_FOUND for a session without
  * quests, a run that is not active, an unknown symbol or one of another
- * kind.
+ * kind; LF_ERROR_NOT_ALLOWED while the player is dead.
  */
 static gboolean
 find_run(
@@ -363,6 +363,11 @@ find_run(
 	    lf_quest_machine_get_status(run->machine, uid) != LF_QUEST_STATUS_ACTIVE) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
 		            "certify: no running quest with uid %" G_GUINT64_FORMAT, uid);
+		return FALSE;
+	}
+	if (lf_session_is_player_dead(session)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+		            "certify: the player is dead and cannot act");
 		return FALSE;
 	}
 	if (symbol == NULL)
