@@ -81,6 +81,10 @@ struct _LfPlayerMotor {
 	gfloat            speed;           /* DFU PlayerMotor.Speed */
 	gfloat            freeze;          /* PlayerMotor.FreezeMotor seconds */
 
+	/* M7 parity (U7.3): riding a horse or cart (PlayerMotor.IsRiding);
+	 * the PlayerSpeedChanger ride base, 0 on foot */
+	gfloat            ride_base;
+
 	/* collision flags of the last move (DFU CollisionFlags) */
 	gboolean          touch_sides;
 	gboolean          touch_above;

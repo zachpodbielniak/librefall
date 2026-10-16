@@ -140,6 +140,13 @@ emit_character_created(
 	lf_hook_event_set_string(event, "reflexes",
 	                         lf_enum_to_nick(LF_TYPE_REFLEXES, (gint)character->reflexes));
 	lf_hook_event_set_object(event, "player", G_OBJECT(player));
+	/* U7.3 (m7-parity): the biography's backstory for the history window */
+	if (character->backstory != NULL && character->backstory[0] != NULL) {
+		g_autofree gchar *backstory = NULL;
+
+		backstory = g_strjoinv("\n", character->backstory);
+		lf_hook_event_set_string(event, "backstory", backstory);
+	}
 	lf_hook_bus_emit(hooks, event);
 }
 

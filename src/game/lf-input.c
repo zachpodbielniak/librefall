@@ -56,6 +56,39 @@ static const KeyName key_names[] = {
 	{ "KPSubtract", GRL_KEY_KP_SUBTRACT }
 };
 
+/* M7 parity (U7.3): the first gamepad (Daggerfall Unity's joystick
+ * bindings, read through graylib); stick directions are AXIS_BASE +
+ * axis * 2 + (1 positive) */
+#define PAD_AXIS(axis, positive) (LF_INPUT_GAMEPAD_AXIS_BASE + (gint)(axis) * 2 + ((positive) ? 1 : 0))
+
+static const KeyName pad_names[] = {
+	{ "PadUp", GRL_GAMEPAD_BUTTON_LEFT_FACE_UP },
+	{ "PadRight", GRL_GAMEPAD_BUTTON_LEFT_FACE_RIGHT },
+	{ "PadDown", GRL_GAMEPAD_BUTTON_LEFT_FACE_DOWN },
+	{ "PadLeft", GRL_GAMEPAD_BUTTON_LEFT_FACE_LEFT },
+	{ "PadY", GRL_GAMEPAD_BUTTON_RIGHT_FACE_UP },
+	{ "PadB", GRL_GAMEPAD_BUTTON_RIGHT_FACE_RIGHT },
+	{ "PadA", GRL_GAMEPAD_BUTTON_RIGHT_FACE_DOWN },
+	{ "PadX", GRL_GAMEPAD_BUTTON_RIGHT_FACE_LEFT },
+	{ "PadLB", GRL_GAMEPAD_BUTTON_LEFT_TRIGGER_1 },
+	{ "PadLT", GRL_GAMEPAD_BUTTON_LEFT_TRIGGER_2 },
+	{ "PadRB", GRL_GAMEPAD_BUTTON_RIGHT_TRIGGER_1 },
+	{ "PadRT", GRL_GAMEPAD_BUTTON_RIGHT_TRIGGER_2 },
+	{ "PadBack", GRL_GAMEPAD_BUTTON_MIDDLE_LEFT },
+	{ "PadGuide", GRL_GAMEPAD_BUTTON_MIDDLE },
+	{ "PadStart", GRL_GAMEPAD_BUTTON_MIDDLE_RIGHT },
+	{ "PadLeftStick", GRL_GAMEPAD_BUTTON_LEFT_THUMB },
+	{ "PadRightStick", GRL_GAMEPAD_BUTTON_RIGHT_THUMB },
+	{ "PadLeftStickLeft", PAD_AXIS(GRL_GAMEPAD_AXIS_LEFT_X, FALSE) },
+	{ "PadLeftStickRight", PAD_AXIS(GRL_GAMEPAD_AXIS_LEFT_X, TRUE) },
+	{ "PadLeftStickUp", PAD_AXIS(GRL_GAMEPAD_AXIS_LEFT_Y, FALSE) },
+	{ "PadLeftStickDown", PAD_AXIS(GRL_GAMEPAD_AXIS_LEFT_Y, TRUE) },
+	{ "PadRightStickLeft", PAD_AXIS(GRL_GAMEPAD_AXIS_RIGHT_X, FALSE) },
+	{ "PadRightStickRight", PAD_AXIS(GRL_GAMEPAD_AXIS_RIGHT_X, TRUE) },
+	{ "PadRightStickUp", PAD_AXIS(GRL_GAMEPAD_AXIS_RIGHT_Y, FALSE) },
+	{ "PadRightStickDown", PAD_AXIS(GRL_GAMEPAD_AXIS_RIGHT_Y, TRUE) }
+};
+
 static const KeyName mouse_names[] = {
 	{ "MouseLeft", GRL_MOUSE_BUTTON_LEFT },
 	{ "MouseRight", GRL_MOUSE_BUTTON_RIGHT },
@@ -120,6 +153,14 @@ lf_input_parse_key(
 			return TRUE;
 		}
 	}
+
+	for (i = 0; i < G_N_ELEMENTS(pad_names); i++) {
+		if (g_ascii_strcasecmp(name, pad_names[i].name) == 0) {
+			*device = LF_INPUT_DEVICE_GAMEPAD;
+			*code = pad_names[i].code;
+			return TRUE;
+		}
+	}
 	return FALSE;
 }
 
@@ -162,6 +203,10 @@ struct _LfInput {
 	LfInputReader   reader;
 	gpointer        reader_data;
 	GDestroyNotify  reader_destroy;
+
+	/* M7 parity: controls.enable-controller, controls.joystick-deadzone */
+	gboolean        gamepad_enabled;
+	gfloat          deadzone;
 };
 
 G_DEFINE_FINAL_TYPE(LfInput, lf_input, G_TYPE_OBJECT)
@@ -177,16 +222,36 @@ action_free(gpointer data)
 	g_free(a);
 }
 
+/*
+ * real_reader:
+ * The keyboard, the mouse and (M7 parity) the first gamepad; its
+ * user data is the LfInput, for the stick's dead zone.
+ */
 static gboolean
 real_reader(
 	LfInputDevice device,
 	gint          code,
 	gpointer      user_data
 ){
-	(void)user_data;
+	LfInput *self;
 
+	self = (LfInput *)user_data;
 	if (device == LF_INPUT_DEVICE_MOUSE)
 		return grl_input_is_mouse_button_down((GrlMouseButton)code);
+	if (device == LF_INPUT_DEVICE_GAMEPAD) {
+		gfloat value;
+		gint axis;
+
+		if (!grl_input_is_gamepad_available(0))
+			return FALSE;
+		if (code < LF_INPUT_GAMEPAD_AXIS_BASE)
+			return grl_input_is_gamepad_button_down(0, (GrlGamepadButton)code);
+		axis = (code - LF_INPUT_GAMEPAD_AXIS_BASE) / 2;
+		value = grl_input_get_gamepad_axis_movement(0, (GrlGamepadAxis)axis);
+		if ((code - LF_INPUT_GAMEPAD_AXIS_BASE) % 2 == 1)
+			return value > (self != NULL ? self->deadzone : 0.25f);
+		return value < -(self != NULL ? self->deadzone : 0.25f);
+	}
 	return grl_input_is_key_down((GrlKey)code);
 }
 
@@ -224,6 +289,9 @@ lf_input_init(LfInput *self)
 {
 	self->actions = g_ptr_array_new_with_free_func(action_free);
 	self->reader = real_reader;
+	self->reader_data = self;
+	self->gamepad_enabled = TRUE;
+	self->deadzone = 0.25f;
 }
 
 /*
@@ -288,6 +356,17 @@ lf_input_reload_bindings(
 	g_return_if_fail(LF_IS_INPUT(self));
 	g_return_if_fail(LF_IS_CONFIG(config));
 
+	/* M7 parity: the gamepad's switch and dead zone */
+	{
+		gboolean enabled;
+		gdouble deadzone;
+
+		g_object_get(config, "controls-enable-controller", &enabled,
+		             "controls-joystick-deadzone", &deadzone, NULL);
+		self->gamepad_enabled = enabled;
+		self->deadzone = (gfloat)CLAMP(deadzone, 0.0, 0.9);
+	}
+
 	/* actions the configuration dropped lose their keys */
 	for (i = 0; i < self->actions->len; i++) {
 		Action *known;
@@ -335,8 +414,11 @@ lf_input_set_reader(
 		self->reader_destroy(self->reader_data);
 
 	self->reader = reader != NULL ? reader : real_reader;
-	self->reader_data = user_data;
-	self->reader_destroy = destroy;
+	self->reader_data = reader != NULL ? user_data : self;
+	self->reader_destroy = reader != NULL ? destroy : NULL;
+	/* the real reader keeps no caller data */
+	if (reader == NULL && destroy != NULL)
+		destroy(user_data);
 }
 
 static Action *
@@ -374,6 +456,9 @@ lf_input_poll(LfInput *self)
 			Binding *binding;
 
 			binding = &g_array_index(a->bindings, Binding, b);
+			/* M7 parity: a switched-off gamepad holds nothing */
+			if (binding->device == LF_INPUT_DEVICE_GAMEPAD && !self->gamepad_enabled)
+				continue;
 			down = self->reader(binding->device, binding->code, self->reader_data);
 		}
 

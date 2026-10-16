@@ -1593,6 +1593,15 @@ GType lf_save_kind_get_type(void) G_GNUC_CONST;
  *   FLC animation (M7 contract, special lane)
  * @LF_UI_WINDOW_KIND_CREDITS: the end of the game after an ending
  *   cinematic (`quests.after-ending` "credits"; M7, U7.1)
+ * @LF_UI_WINDOW_KIND_BOOK_READER: a book from ARENA2/BOOKS over
+ *   BOOK00I0.IMG (M7, U7.3)
+ * @LF_UI_WINDOW_KIND_TRANSPORT: foot, horse, cart or ship (M7, U7.3)
+ * @LF_UI_WINDOW_KIND_PLAYER_HISTORY: the character's backstory over
+ *   LGBK00I0.IMG (M7, U7.3)
+ * @LF_UI_WINDOW_KIND_INPUT_BOX: the stand-alone text input box
+ *   (DaggerfallInputMessageBox; M7, U7.3)
+ * @LF_UI_WINDOW_KIND_TELEPORT: the Mages Guild's teleport question over
+ *   the travel map (M7, U7.3)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1626,7 +1635,12 @@ typedef enum {
 	LF_UI_WINDOW_KIND_QUEST_OFFER,
 	LF_UI_WINDOW_KIND_MESSAGE_BOX,
 	LF_UI_WINDOW_KIND_DAEDRA_SUMMONED,
-	LF_UI_WINDOW_KIND_CREDITS
+	LF_UI_WINDOW_KIND_CREDITS,
+	LF_UI_WINDOW_KIND_BOOK_READER,
+	LF_UI_WINDOW_KIND_TRANSPORT,
+	LF_UI_WINDOW_KIND_PLAYER_HISTORY,
+	LF_UI_WINDOW_KIND_INPUT_BOX,
+	LF_UI_WINDOW_KIND_TELEPORT
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

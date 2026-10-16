@@ -100,6 +100,9 @@ static const OptRow video_rows[] = {
 	{ "ui.scale", "Interface scale", 1.0, 0 },
 	{ "ui.crosshair", "Crosshair", 0.0, 0 },
 	{ "ui.skin", "Interface skin", 0.0, OPT_RESTART },
+	/* M7 parity (U7.3) */
+	{ "ui.large-hud", "Large HUD", 0.0, 0 },
+	{ "ui.tooltips", "Tooltips", 0.0, 0 },
 	{ NULL, NULL, 0.0, 0 }
 };
 
@@ -124,6 +127,9 @@ static const OptRow controls_rows[] = {
 	{ "controls.weapon-sensitivity", "Swing sensitivity", 0.1, 0 },
 	{ "controls.camera-recoil", "Camera recoil", 0.0, 0 },
 	{ "camera.mode", "Start camera", 0.0, OPT_RESTART },
+	/* M7 parity (U7.3) */
+	{ "controls.enable-controller", "Gamepad", 0.0, 0 },
+	{ "controls.joystick-deadzone", "Stick dead zone", 0.05, OPT_PERCENT },
 	{ NULL, NULL, 0.0, 0 }
 };
 
@@ -135,6 +141,9 @@ static const OptRow gameplay_rows[] = {
 	{ "start.cell-x", "Start cell X", 1.0, 0 },
 	{ "start.cell-y", "Start cell Y", 1.0, 0 },
 	{ "start.tutorial", "Tutorial", 0.0, 0 },
+	/* M7 parity (U7.3) */
+	{ "ui.illegal-rest-warning", "Illegal rest warning", 0.0, 0 },
+	{ "ui.dungeon-exit-wagon-prompt", "Wagon at dungeon exits", 0.0, 0 },
 	{ NULL, NULL, 0.0, 0 }
 };
 
@@ -146,6 +155,8 @@ static const OptRow enhancement_rows[] = {
 	{ "enhancements.loiter-limit-hours", "Loiter limit (hours)", 1.0, 0 },
 	{ "enhancements.enemy-infighting", "Enemy infighting", 0.0, 0 },
 	{ "enhancements.enhanced-combat-ai", "Enhanced combat AI", 0.0, 0 },
+	/* M7 parity (U7.3) */
+	{ "enhancements.near-death-warning", "Near-death warning", 0.0, 0 },
 	{ NULL, NULL, 0.0, 0 }
 };
 

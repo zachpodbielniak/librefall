@@ -32,6 +32,8 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =controls.camera-recoil= | enum | =high= | off, low, medium, high, very-high | Camera shake when the player is hit: off, low, medium, high or very-high |
 | =controls.instant-repairs= | boolean | =false= |  | Shops and guilds repair items at once instead of keeping them for days (Daggerfall Unity InstantRepairs; M6) |
 | =controls.allow-magic-repairs= | boolean | =false= |  | Shops and guilds also repair magic items, which classic Daggerfall refuses (Daggerfall Unity AllowMagicRepairs; M6) |
+| =controls.enable-controller= | boolean | =true= |  | Read the first gamepad: its buttons and stick directions are keys such as "PadA" or "PadLeftUp" in input bindings (Daggerfall Unity EnableController; M7 parity) |
+| =controls.joystick-deadzone= | number | =0.25= | 0 .. 0.9 | How far (0 .. 0.9 of the travel) a gamepad stick must lean before its direction counts as a held key (Daggerfall Unity JoystickDeadzone; M7 parity) |
 | =world.start-location= | string | ="Daggerfall"= |  | Location to start at (e.g. "Daggerfall", "Privateer's Hold") |
 | =world.start-region= | string | =null= |  | Region used to disambiguate the start location (null: any) |
 | =world.view-distance= | integer | =2= | 1 .. 10 | Streamed terrain radius around the player in world map pixels |
@@ -68,6 +70,10 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ui.shop-quality= | enum | =popup= | popup, hud, none | How entering a shop tells its quality: popup (classic), hud or none (Daggerfall Unity ShopQualityPresentation) |
 | =ui.shop-quality-hud-delay= | integer | =4= | 1 .. 10 | Seconds the shop quality line shows with ui.shop-quality=hud (Daggerfall Unity ShopQualityHUDDelay) |
 | =ui.illegal-rest-warning= | boolean | =true= |  | Ask before resting in town streets, where it is vagrancy (Daggerfall Unity IllegalRestWarning) |
+| =ui.large-hud= | boolean | =false= |  | Show classic Daggerfall's large HUD bar (MAIN00I0.IMG: portrait, vitals, interaction mode, buttons) instead of the small compass and vitals (Daggerfall Unity LargeHUD; M7 parity) |
+| =ui.interaction-mode-icon= | string | ="classic"= |  | The activation mode icon beside the vitals: "classic" (MAIN01I0.IMG's art) or "none" (Daggerfall Unity InteractionModeIcon; M7 parity) |
+| =ui.tooltips= | boolean | =true= |  | Show a tooltip over the large HUD's buttons and the M7 windows' buttons while the pointer rests on them (Daggerfall Unity EnableToolTips; M7 parity) |
+| =ui.dungeon-exit-wagon-prompt= | boolean | =true= |  | Ask a player with a cart at a dungeon's exit door whether to open the wagon before leaving (Daggerfall Unity DungeonExitWagonPrompt; M7 parity) |
 | =enhancements.enemy-infighting= | boolean | =true= |  | Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting) |
 | =enhancements.enhanced-combat-ai= | boolean | =true= |  | Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI) |
 | =enhancements.dungeon-ambient-light-scale= | number | =1= | 0 .. 1 | Scale of the ambient light inside dungeons (0: only torches and light sources) |
@@ -80,6 +86,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =enhancements.advanced-climbing= | boolean | =false= |  | Climb down and sideways, let go with jump or crouch, hang from ceilings and rappel (Daggerfall Unity AdvancedClimbing) |
 | =enhancements.enemy-pathfinding= | boolean | =true= |  | Enemies that cannot see their target follow paths on the dungeon's walk grid (librefall's; off: Daggerfall Unity's steering and search only) |
 | =enhancements.combat-voices= | boolean | =true= |  | Humanoid enemies shout when they attack and when they are hit (Daggerfall Unity CombatVoices) |
+| =enhancements.near-death-warning= | boolean | =true= |  | Flicker the view red after damage below 40 % health and throb below 20 % (Daggerfall Unity NearDeathWarning; M7 parity) |
 | =magic.spells-path= | string | =null= |  | SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the DAGGER directory above it; not found: a message and no standard spells) |
 | =quests.source= | string | ="qbn"= |  | Where quests come from: qbn (the QBN/QRC files of ARENA2), dfu (Daggerfall Unity quest text from quests.dfu-path) or qbn+dfu-override (QBN, but a quest that also exists as text uses the text) |
 | =quests.dfu-path= | string | =null= |  | A Daggerfall Unity install, its StreamingAssets or its Quests directory (Tables beside it); an explicitly set path without them is an error |

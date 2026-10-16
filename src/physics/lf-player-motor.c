@@ -466,7 +466,8 @@ update_height(
 			want_crouch = TRUE;
 			time = HEIGHT_TIME_MEDIUM;
 		} else {
-			want_crouch = input->crouch;
+			/* M7 parity: a rider cannot crouch (PlayerHeightChanger) */
+			want_crouch = input->crouch && self->ride_base <= 0.0f;
 		}
 
 		if (want_crouch) {
@@ -693,16 +694,23 @@ update_speed(
 	in_water = self->swimming || self->tile_swimming;
 	if (self->grounded || in_water) {
 		self->running = input->run && !input->sneak && (!self->crouched || in_water);
-		self->sneaking = !self->running && input->sneak;
+		/* M7 parity: a rider does not sneak (CanRunUnlessRiding) */
+		self->sneaking = !self->running && input->sneak && self->ride_base <= 0.0f;
 	}
 	if (self->crouched && !in_water)
 		speed = crouch_speed(self->speed_attribute);
 	else
 		speed = walk_speed(self->speed_attribute);
-	if (self->running)
+	/* M7 parity: GetBaseSpeed() and GetRunSpeed() while riding */
+	if (self->ride_base > 0.0f && !in_water) {
+		speed = ((gfloat)self->speed_attribute + self->ride_base) / SPEED_UNIT_RATIO;
+		if (self->running)
+			speed *= 1.35f + (gfloat)self->abilities.running / 200.0f;
+	} else if (self->running) {
 		speed = run_speed(self->speed_attribute, self->abilities.running);
-	else if (self->sneaking)
+	} else if (self->sneaking) {
 		speed = sneak_speed(speed);
+	}
 	if (in_water && (self->magic & LF_ENTITY_EFFECT_FLAGS_WATER_WALKING) == 0)
 		speed = lf_motor_swim_speed(self, speed);
 	self->speed = speed;
@@ -1119,6 +1127,27 @@ lf_player_motor_get_speed_attribute(LfPlayerMotor *self)
 	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), LF_PLAYER_MOTOR_DEFAULT_SPEED_ATTRIBUTE);
 
 	return self->speed_attribute;
+}
+
+/* M7 parity (U7.3): PlayerMotor.IsRiding with the speed changer's base */
+void
+lf_player_motor_set_ride_base(
+	LfPlayerMotor *self,
+	gfloat         base
+){
+	g_return_if_fail(LF_IS_PLAYER_MOTOR(self));
+
+	self->ride_base = isfinite(base) && base > 0.0f ? base : 0.0f;
+	if (self->ride_base > 0.0f)
+		self->sneaking = FALSE;
+}
+
+gfloat
+lf_player_motor_get_ride_base(LfPlayerMotor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), 0.0f);
+
+	return self->ride_base;
 }
 
 void

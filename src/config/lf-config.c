@@ -57,6 +57,8 @@ enum {
 	PROP_CONTROLS_CAMERA_RECOIL,
 	PROP_CONTROLS_INSTANT_REPAIRS,
 	PROP_CONTROLS_ALLOW_MAGIC_REPAIRS,
+	PROP_CONTROLS_ENABLE_CONTROLLER,
+	PROP_CONTROLS_JOYSTICK_DEADZONE,
 
 	/* world: */
 	PROP_WORLD_START_LOCATION,
@@ -103,6 +105,10 @@ enum {
 	PROP_UI_SHOP_QUALITY,
 	PROP_UI_SHOP_QUALITY_HUD_DELAY,
 	PROP_UI_ILLEGAL_REST_WARNING,
+	PROP_UI_LARGE_HUD,
+	PROP_UI_INTERACTION_MODE_ICON,
+	PROP_UI_TOOLTIPS,
+	PROP_UI_DUNGEON_EXIT_WAGON_PROMPT,
 
 	/* enhancements: */
 	PROP_ENHANCEMENTS_ENEMY_INFIGHTING,
@@ -117,6 +123,7 @@ enum {
 	PROP_ENHANCEMENTS_ADVANCED_CLIMBING,
 	PROP_ENHANCEMENTS_ENEMY_PATHFINDING,
 	PROP_ENHANCEMENTS_COMBAT_VOICES,
+	PROP_ENHANCEMENTS_NEAR_DEATH_WARNING,
 
 	/* magic: */
 	PROP_MAGIC_SPELLS_PATH,
@@ -201,6 +208,7 @@ static const DefaultBinding default_bindings[] = {
 	{ "toggle-camera",      { "F5", NULL } },
 	{ "toggle-free-camera", { "F6", NULL } },
 	{ "travel-map",         { "V", NULL } },
+	{ "transport",          { "T", NULL } },
 	/* M6: the quest journal (Daggerfall Unity LogBook) */
 	{ "quest-journal",      { "L", NULL } },
 	{ "automap",            { "M", NULL } },
@@ -856,6 +864,26 @@ lf_config_class_init(LfConfigClass *klass)
 		FALSE, RW_FLAGS);
 
 	/**
+	 * LfConfig:controls-enable-controller:
+	 *
+	 * Read the first gamepad.
+	 */
+	properties[PROP_CONTROLS_ENABLE_CONTROLLER] = g_param_spec_boolean("controls-enable-controller", NULL,
+		"Read the first gamepad: its buttons and stick directions are keys such as \"PadA\" or "
+		"\"PadLeftUp\" in input bindings (Daggerfall Unity EnableController; M7 parity)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:controls-joystick-deadzone:
+	 *
+	 * Stick travel ignored around the centre.
+	 */
+	properties[PROP_CONTROLS_JOYSTICK_DEADZONE] = g_param_spec_double("controls-joystick-deadzone", NULL,
+		"How far (0 .. 0.9 of the travel) a gamepad stick must lean before its direction counts "
+		"as a held key (Daggerfall Unity JoystickDeadzone; M7 parity)",
+		0.0, 0.9, 0.25, RW_FLAGS);
+
+	/**
 	 * LfConfig:world-start-location:
 	 *
 	 * Location to start at.
@@ -1192,6 +1220,47 @@ lf_config_class_init(LfConfigClass *klass)
 		TRUE, RW_FLAGS);
 
 	/**
+	 * LfConfig:ui-large-hud:
+	 *
+	 * The classic bottom bar instead of the small HUD.
+	 */
+	properties[PROP_UI_LARGE_HUD] = g_param_spec_boolean("ui-large-hud", NULL,
+		"Show classic Daggerfall's large HUD bar (MAIN00I0.IMG: portrait, vitals, interaction "
+		"mode, buttons) instead of the small compass and vitals (Daggerfall Unity LargeHUD; M7 "
+		"parity)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-interaction-mode-icon:
+	 *
+	 * The steal / grab / info / talk icon beside the vitals.
+	 */
+	properties[PROP_UI_INTERACTION_MODE_ICON] = g_param_spec_string("ui-interaction-mode-icon", NULL,
+		"The activation mode icon beside the vitals: \"classic\" (MAIN01I0.IMG's art) or "
+		"\"none\" (Daggerfall Unity InteractionModeIcon; M7 parity)",
+		"classic", RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-tooltips:
+	 *
+	 * Name buttons when the pointer rests on them.
+	 */
+	properties[PROP_UI_TOOLTIPS] = g_param_spec_boolean("ui-tooltips", NULL,
+		"Show a tooltip over the large HUD's buttons and the M7 windows' buttons while the "
+		"pointer rests on them (Daggerfall Unity EnableToolTips; M7 parity)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-dungeon-exit-wagon-prompt:
+	 *
+	 * A cart owner at a dungeon exit is asked about the wagon.
+	 */
+	properties[PROP_UI_DUNGEON_EXIT_WAGON_PROMPT] = g_param_spec_boolean("ui-dungeon-exit-wagon-prompt", NULL,
+		"Ask a player with a cart at a dungeon's exit door whether to open the wagon before "
+		"leaving (Daggerfall Unity DungeonExitWagonPrompt; M7 parity)",
+		TRUE, RW_FLAGS);
+
+	/**
 	 * LfConfig:enhancements-enemy-infighting:
 	 *
 	 * Enemies of different teams fight each other.
@@ -1313,6 +1382,16 @@ lf_config_class_init(LfConfigClass *klass)
 		"enhancements-combat-voices", NULL,
 		"Humanoid enemies shout when they attack and when they are hit (Daggerfall Unity "
 		"CombatVoices)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-near-death-warning:
+	 *
+	 * The view flickers red at low health.
+	 */
+	properties[PROP_ENHANCEMENTS_NEAR_DEATH_WARNING] = g_param_spec_boolean("enhancements-near-death-warning", NULL,
+		"Flicker the view red after damage below 40 % health and throb below 20 % (Daggerfall "
+		"Unity NearDeathWarning; M7 parity)",
 		TRUE, RW_FLAGS);
 
 	/**

@@ -252,6 +252,9 @@ lf_head_bobber_update(
 		self->style = LF_BOB_STYLE_RUNNING;
 	else if (state == LF_MOTOR_STATE_CROUCH)
 		self->style = LF_BOB_STYLE_CROUCHING;
+	/* M7 parity (U7.3): a rider bobs as a horse (DFU IsRiding) */
+	else if (lf_player_motor_get_ride_base(motor) > 0.0f)
+		self->style = LF_BOB_STYLE_HORSE;
 	else
 		self->style = LF_BOB_STYLE_WALKING;
 	set_params(self);

@@ -1049,6 +1049,13 @@ use_item(
 		return;
 	}
 
+	/* --- M7 parity (U7.3): a book opens in the book reader --- */
+	if (lf_item_get_group(item) == LF_ITEM_GROUP_BOOKS && !lf_item_is_artifact(item)) {
+		if (!lf_ui_book_reader_window_open_item(w->ui, item, &error))
+			show_info(w, loot, g_strdup(error->message));
+		return;
+	}
+
 	/* --- M6 (U6.7): a quest item (a letter) shows its "used" message --- */
 	{
 		g_autoptr(LfSession) session = NULL;
@@ -1089,7 +1096,16 @@ local_item_action(
 		lf_ui_win_inventory_changed(w, "equip", item);
 		break;
 	case LF_UI_WIN_MODE_REMOVE:
-		if (loot && ctx->remote != NULL) {
+		if (loot && ctx->remote != NULL && ctx->session != NULL &&
+		    lf_transport_is_wagon(ctx->remote) &&
+		    lf_transport_get_for_session(ctx->session) != NULL) {
+			g_autoptr(GError) error = NULL;
+
+			/* M7 parity (U7.3): the wagon's weight limit, no horse or cart */
+			if (!lf_transport_put_in_wagon(lf_transport_get_for_session(ctx->session), item,
+			                               &error))
+				show_info(w, loot, g_strdup(error->message));
+		} else if (loot && ctx->remote != NULL) {
 			/* into the container (DFU TransferItem to the loot target) */
 			if (lf_item_collection_transfer(ctx->items, item, lf_container_get_items(ctx->remote)))
 				lf_ui_win_inventory_changed(w, "drop", item);
@@ -1255,8 +1271,22 @@ inventory_action(
 			                                   lf_entity_get_gold(LF_ENTITY(ctx.player))));
 		break;
 	case ACT_WAGON:
-		show_info(w, loot, g_strdup("You have no wagon."));
-		break;
+		/* M7 parity (U7.3): DFU ShowWagon; the wagon is a loot view of
+		 * LfTransport's container, the button again goes back */
+		if (loot && ctx.remote != NULL && lf_transport_is_wagon(ctx.remote)) {
+			context_clear(&ctx);
+			lf_ui_windows_open(w->ui, LF_UI_WINDOW_KIND_INVENTORY);
+			return;
+		} else {
+			g_autoptr(GError) error = NULL;
+
+			if (!lf_ui_transport_window_open_wagon(w->ui, &error)) {
+				show_info(w, loot, g_strdup(error->message));
+				break;
+			}
+			context_clear(&ctx);
+			return;
+		}
 	case ACT_EXIT:
 		context_clear(&ctx);
 		lf_ui_windows_close(w->ui, loot ? LF_UI_WINDOW_KIND_LOOT : LF_UI_WINDOW_KIND_INVENTORY);

@@ -670,6 +670,11 @@ do_service(
 		station(w, LF_UI_WINDOW_KIND_ITEM_MAKER);
 		break;
 	case LF_GUILD_SERVICE_TELEPORT:
+		/* M7 parity (U7.3): the travel map in teleport mode with
+		 * DaggerfallTeleportPopUp; the typed name stays as the fallback
+		 * when the map cannot open */
+		if (lf_ui_teleport_window_begin(w->ui, state->hall_faction, NULL))
+			break;
 		state->prompt = PROMPT_TELEPORT;
 		g_string_truncate(state->typed, 0);
 		break;

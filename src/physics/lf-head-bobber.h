@@ -26,7 +26,7 @@ G_BEGIN_DECLS
  * @LF_BOB_STYLE_CROUCHING: crouched (strong bob, slow)
  * @LF_BOB_STYLE_WALKING: walking
  * @LF_BOB_STYLE_RUNNING: running
- * @LF_BOB_STYLE_HORSE: riding (kept for the transport lane)
+ * @LF_BOB_STYLE_HORSE: riding a horse or cart (#LfTransport, M7 U7.3)
  * @LF_BOB_STYLE_SWIMMING: swimming (no bob, a soft bounce on entry)
  *
  * HeadBobber's BobbingStyle.
