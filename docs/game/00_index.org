@@ -68,6 +68,14 @@ Drawing: =pre-draw=, the overworld outside or the uploaded inside scene, the fea
 
 =lf_game_request_screenshot(game, path)= captures the next frame the window draws into a PNG at =path= (missing directories are created).  The capture runs last in the HUD pass, after =draw-hud=, so it holds the 3D view, the weapon, the HUD and every open window; a frame that only shows the loading text does not count.  raylib queues draws in a render batch that is flushed when the buffers swap, and reading the framebuffer does not flush it, so the game flushes it first through graylib's public =grl_draw_end_scissor_mode()= (=EndScissorMode()= draws the active batch; no scissor is active at that point), then reads the framebuffer with =lrg_screenshot_capture()= and writes it with =lrg_screenshot_save_png()=.  =lf_game_get_screenshot_pending()= is =TRUE= until then; a failure (directory, read, write) is logged and kept for =lf_game_get_screenshot_error()= until the next request.  Without a window (=--no-window=) nothing is drawn and a request stays pending.  Scripts use it through =lf.test.screenshot()= and =lf.test.screenshot_done()=; =make test-window= keeps one PNG per step ([[file:../../tests/window/README.org][tests/window/README.org]]).
 
+* Retro rendering (=video.retro-mode=, M7 acceptance)
+
+DFU =RetroRenderingMode=: with =320x200= or =640x400= the window's =pre_draw= (=lf_game_window_pre_draw()=) binds a render texture 200 or 400 pixels high with the window's aspect (square pixels; created again when the window's size or the mode changes) before the 3D pass, so the sky, the world and the effects draw at that resolution.  The UI pass ends it first and draws it over the whole window, flipped (render textures are stored bottom up) and point sampled; the weapon, the HUD, the windows and the screenshot capture then draw at the window's resolution.  =off= (the default) draws straight into the window.  The front end, the loading text and windows smaller than the mode are not affected.  DFU's post-processing and aspect correction of retro mode are Unity effects (=n/a= in [[file:../design/dfu-parity.org][the parity audit]]).
+
+* The gamepad's window pointer (M7 acceptance)
+
+While the pointer is free (a window is open), =lf_game_route_ui_input()= asks =LfControls= for the pointer ([[file:input.org][input.org]]): when the left stick leans it moves an arrow from where the mouse is, and the pad's =ui-click=, =ui-right-click= and =ui-middle-click= buttons press and release the UI buttons there, =ui-back= sends Escape; the HUD pass draws the arrow last (=draw_pad_pointer()=).  Moving the mouse gives the pointer back.
+
 * Per frame (world state)
 
 1. =pre-update= (=delta=)

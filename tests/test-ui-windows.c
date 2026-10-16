@@ -1066,6 +1066,87 @@ test_paper_doll_body(
 	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_INVENTORY));
 }
 
+/*
+ * M7 acceptance: ui.enhanced-item-lists.  Sixteen 25 x 19 buttons in
+ * eight rows of two over their INVE00I0 cutouts; the arrows move a row
+ * of two; the last page stays full.  Off, the classic four rows.
+ */
+static void
+test_inventory_enhanced_lists(
+	Win           *t,
+	gconstpointer  data
+){
+	LfItemCollection *items;
+	guint i;
+	guint enabled;
+
+	(void)data;
+	new_game(t);
+	items = lf_entity_get_items(LF_ENTITY(player_of(t)));
+	lf_item_collection_clear(items);
+	for (i = 0; i < 20; i++) {
+		g_autoptr(LfItem) dagger = NULL;
+
+		dagger = make_item(t, 0);
+		g_assert_nonnull(dagger);
+		lf_item_collection_add(items, dagger);
+	}
+	g_object_set(t->world.config, "ui-enhanced-item-lists", TRUE, NULL);
+	lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_INVENTORY);
+
+	/* the layout: two columns of 25 x 19 right of the arrows */
+	assert_rect(t, "InventoryWindowLocalItem0", 172, 48, 25, 19);
+	assert_rect(t, "InventoryWindowLocalItem1", 197, 48, 25, 19);
+	assert_rect(t, "InventoryWindowLocalItem15", 197, 48 + 133, 25, 19);
+	assert_rect(t, "InventoryWindowLocalItemBack15", 197, 48 + 133, 25, 19);
+	g_assert_cmpstr(source_of(t, "InventoryWindowLocalItemBack0"), ==,
+	                "classic:INVE00I0.IMG#23,72,23,22");
+	g_assert_cmpstr(source_of(t, "InventoryWindowLocalItemBack3"), ==,
+	                "classic:INVE00I0.IMG#23,41,23,22");
+	g_assert_true(lf_ui_frame_is_visible(frame_of(t, "InventoryWindowLocalItemBack0")));
+
+	/* sixteen of the twenty daggers shown, more below */
+	enabled = 0;
+	for (i = 0; i < 16; i++) {
+		g_autofree gchar *name = g_strdup_printf("InventoryWindowLocalItem%u", i);
+
+		if (lf_ui_button_get_enabled(LF_UI_BUTTON(frame_of(t, name))))
+			enabled++;
+	}
+	g_assert_cmpuint(enabled, ==, 16);
+	g_assert_cmpstr(source_of(t, "InventoryWindowLocalScrollDownArrow"), ==,
+	                "classic:INVE06I0.IMG#0,136,9,16");
+
+	/* a click moves a row of two: twenty items need two clicks to the
+	 * last full page (items 4 .. 19), where the down arrow turns red and
+	 * more clicks stay; one row at a time would need four */
+	click(t, "InventoryWindowLocalScrollDown");
+	g_assert_cmpstr(source_of(t, "InventoryWindowLocalScrollUpArrow"), ==,
+	                "classic:INVE06I0.IMG#0,0,9,16");
+	g_assert_cmpstr(source_of(t, "InventoryWindowLocalScrollDownArrow"), ==,
+	                "classic:INVE06I0.IMG#0,136,9,16");
+	click(t, "InventoryWindowLocalScrollDown");
+	g_assert_cmpstr(source_of(t, "InventoryWindowLocalScrollDownArrow"), ==,
+	                "classic:INVE07I0.IMG#0,136,9,16");
+	click(t, "InventoryWindowLocalScrollDown");
+	g_assert_cmpstr(source_of(t, "InventoryWindowLocalScrollDownArrow"), ==,
+	                "classic:INVE07I0.IMG#0,136,9,16");
+	click(t, "InventoryWindowLocalScrollUp");
+	g_assert_cmpstr(source_of(t, "InventoryWindowLocalScrollUpArrow"), ==,
+	                "classic:INVE06I0.IMG#0,0,9,16");
+	click(t, "InventoryWindowLocalScrollUp");
+	g_assert_cmpstr(source_of(t, "InventoryWindowLocalScrollUpArrow"), ==,
+	                "classic:INVE07I0.IMG#0,0,9,16");
+
+	/* off: four rows of 50 x 38, the rest hidden */
+	lf_ui_windows_close(t->ui, LF_UI_WINDOW_KIND_INVENTORY);
+	g_object_set(t->world.config, "ui-enhanced-item-lists", FALSE, NULL);
+	lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_INVENTORY);
+	assert_rect(t, "InventoryWindowLocalItem1", 172, 48 + 38, 50, 38);
+	g_assert_false(lf_ui_frame_is_visible(frame_of(t, "InventoryWindowLocalItem4")));
+	g_assert_false(lf_ui_frame_is_visible(frame_of(t, "InventoryWindowLocalItemBack0")));
+}
+
 static void
 test_inventory_items(
 	Win           *t,
@@ -1467,6 +1548,7 @@ main(
 	ADD("/ui-windows/inventory/empty", test_inventory_empty);
 	ADD("/ui-windows/inventory/paper-doll-body", test_paper_doll_body);
 	ADD("/ui-windows/inventory/items", test_inventory_items);
+	ADD("/ui-windows/inventory/enhanced-lists", test_inventory_enhanced_lists);
 	ADD("/ui-windows/inventory/hook", test_inventory_hook);
 	ADD("/ui-windows/loot", test_loot_window);
 	ADD("/ui-windows/pause", test_pause_layout_and_buttons);

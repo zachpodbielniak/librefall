@@ -13,7 +13,8 @@
  *   and action mode show INVE01I0.IMG's art;
  * - action modes: info, equip, remove (drop to the ground, or into the
  *   container in loot mode), use; the wagon arrives with M6;
- * - two item lists of four rows (ItemListScroller) with INVE06I0 /
+ * - two item lists of four rows, or sixteen buttons in eight rows of two
+ *   with ui.enhanced-item-lists (M7, lf-ui-item-list.c), (ItemListScroller) with INVE06I0 /
  *   INVE07I0 arrows: the player's items and the remote items (the loot
  *   container, or what was dropped to the ground); clicking a remote
  *   item takes it, clicking the remote icon takes everything;
@@ -431,31 +432,62 @@ list_show(
 	g_autofree gchar *down = NULL;
 	g_autofree gchar *up_name = NULL;
 	g_autofree gchar *down_name = NULL;
+	gboolean enhanced;
+	guint visible;
 
 	side = remote ? "Remote" : "Local";
 	count = items != NULL ? items->len : 0;
-	if (*scroll + LF_UI_WIN_LIST_ROWS > count)
-		*scroll = count > LF_UI_WIN_LIST_ROWS ? count - LF_UI_WIN_LIST_ROWS : 0;
+	/* M7: four rows, or sixteen buttons (ui.enhanced-item-lists) */
+	enhanced = lf_ui_win_list_enhanced(w);
+	visible = lf_ui_win_list_visible(enhanced);
+	lf_ui_win_list_clamp(enhanced, count, scroll);
 
-	for (i = 0; i < LF_UI_WIN_LIST_ROWS; i++) {
+	for (i = 0; i < LF_UI_WIN_LIST_SLOTS; i++) {
 		g_autofree gchar *row = NULL;
 		g_autofree gchar *icon_name = NULL;
 		g_autofree gchar *count_name = NULL;
+		g_autofree gchar *back_name = NULL;
 		g_autofree gchar *source = NULL;
 		g_autofree gchar *stack = NULL;
 		LfUiFrame *button;
 		LfUiFrame *icon;
+		LfUiFrame *back;
 		LfItem *item;
 		gint archive;
 		gint record;
 		gfloat icon_w;
 		gfloat icon_h;
+		gfloat sx;
+		gfloat sy;
+		gfloat sw;
+		gfloat sh;
 
 		row = g_strdup_printf("%sItem%u", side, i);
 		icon_name = g_strdup_printf("%sItemIcon%u", side, i);
 		count_name = g_strdup_printf("%sItemCount%u", side, i);
+		back_name = g_strdup_printf("%sItemBack%u", side, i);
 		button = get_part(w, loot, row, LF_TYPE_UI_BUTTON);
 		icon = get_part(w, loot, icon_name, LF_TYPE_UI_TEXTURE);
+		back = get_part(w, loot, back_name, LF_TYPE_UI_TEXTURE);
+
+		/* the slot's place in this layout; slots past it are hidden */
+		lf_ui_win_list_slot_rect(enhanced, i, LIST_ARROW_W, &sx, &sy, &sw, &sh);
+		if (button != NULL) {
+			lf_ui_win_place(button, sx, sy, sw, sh);
+			if (i < visible)
+				lf_ui_frame_show(button);
+			else
+				lf_ui_frame_hide(button);
+		}
+		if (back != NULL) {
+			lf_ui_win_place(back, sx, sy, sw, sh);
+			if (enhanced)
+				lf_ui_frame_show(back);
+			else
+				lf_ui_frame_hide(back);
+		}
+		if (i >= visible)
+			continue;
 		item = *scroll + i < count ? (LfItem *)g_ptr_array_index(items, *scroll + i) : NULL;
 		if (item == NULL) {
 			if (button != NULL)
@@ -470,8 +502,8 @@ list_show(
 		item_icon(item, FALSE, &archive, &record);
 		source = g_strdup_printf("texture:%d/%d/0", archive, record);
 		if (icon != NULL) {
-			icon_size(w, source, archive, record, LIST_ITEM_W - 2.0f * LIST_ITEM_MARGIN,
-			          LIST_ITEM_H - 2.0f * LIST_ITEM_MARGIN, &icon_w, &icon_h);
+			icon_size(w, source, archive, record, sw - 2.0f * LIST_ITEM_MARGIN,
+			          sh - 2.0f * LIST_ITEM_MARGIN, &icon_w, &icon_h);
 			lf_ui_frame_set_size(icon, icon_w, icon_h);
 			if (g_strcmp0(lf_ui_texture_get_source(LF_UI_TEXTURE(icon)), source) != 0)
 				lf_ui_texture_set_source(LF_UI_TEXTURE(icon), source);
@@ -484,7 +516,7 @@ list_show(
 
 	/* the arrows: green while more items lie that way */
 	more_up = *scroll > 0;
-	more_down = *scroll + LF_UI_WIN_LIST_ROWS < count;
+	more_down = *scroll + visible < count;
 	up = g_strdup_printf("classic:%s#0,0,9,16", more_up ? INV_ARROWS_MORE : INV_ARROWS_NONE);
 	down = g_strdup_printf("classic:%s#0,136,9,16", more_down ? INV_ARROWS_MORE : INV_ARROWS_NONE);
 	up_name = g_strdup_printf("%sScrollUpArrow", side);
@@ -1289,14 +1321,13 @@ inventory_action(
 			remote_item_action(w, loot, &ctx, item);
 		break;
 	case ACT_SCROLL:
-		if (index == SCROLL_LOCAL_UP && view->local_scroll > 0)
-			view->local_scroll--;
-		else if (index == SCROLL_LOCAL_DOWN)
-			view->local_scroll++;
-		else if (index == SCROLL_REMOTE_UP && view->remote_scroll > 0)
-			view->remote_scroll--;
-		else if (index == SCROLL_REMOTE_DOWN)
-			view->remote_scroll++;
+		/* a row: one item, or two in the enhanced lists */
+		if (index == SCROLL_LOCAL_UP || index == SCROLL_LOCAL_DOWN)
+			lf_ui_win_list_scroll(lf_ui_win_list_enhanced(w), index == SCROLL_LOCAL_DOWN,
+			                      &view->local_scroll);
+		else if (index == SCROLL_REMOTE_UP || index == SCROLL_REMOTE_DOWN)
+			lf_ui_win_list_scroll(lf_ui_win_list_enhanced(w), index == SCROLL_REMOTE_DOWN,
+			                      &view->remote_scroll);
 		break;
 	case ACT_DOLL:
 		doll_action(w, loot, &ctx, args);
@@ -1387,7 +1418,8 @@ make_part(
 	return lf_ui_win_make(w, type, name, parent, error);
 }
 
-/* ItemListScroller: arrows, four item buttons with icon and count */
+/* ItemListScroller: arrows, four (or, enhanced, sixteen) item buttons
+ * with icon and count */
 static void
 build_list(
 	LfUiWindows    *w,
@@ -1430,18 +1462,31 @@ build_list(
 			lf_ui_frame_set_all_points(child, NULL);
 	}
 
-	for (i = 0; i < LF_UI_WIN_LIST_ROWS; i++) {
+	/* M7: sixteen slots, each with its enhanced-mode background behind
+	 * it; list_show() places and shows them for the layout in use */
+	for (i = 0; i < LF_UI_WIN_LIST_SLOTS; i++) {
 		g_autofree gchar *row = NULL;
 		g_autofree gchar *icon = NULL;
 		g_autofree gchar *count = NULL;
+		g_autofree gchar *back = NULL;
+		g_autofree gchar *back_source = NULL;
 
 		row = g_strdup_printf("%sItem%u", side, i);
 		icon = g_strdup_printf("%sItemIcon%u", side, i);
 		count = g_strdup_printf("%sItemCount%u", side, i);
+		back = g_strdup_printf("%sItemBack%u", side, i);
+		child = make_part(w, loot, "Texture", back, list, error);
+		if (child == NULL)
+			return;
+		back_source = lf_ui_win_list_slot_back(i);
+		lf_ui_texture_set_source(LF_UI_TEXTURE(child), back_source);
+		lf_ui_frame_hide(child);
 		frame = make_part(w, loot, "Button", row, list, error);
 		if (frame == NULL)
 			return;
 		lf_ui_win_place(frame, LIST_ARROW_W, LIST_ITEM_H * (gfloat)i, LIST_ITEM_W, LIST_ITEM_H);
+		if (i >= LF_UI_WIN_LIST_ROWS)
+			lf_ui_frame_hide(frame);
 		lf_ui_win_on_click(frame, w, inventory_action,
 		                   base + ACT(remote ? ACT_REMOTE_ROW : ACT_LOCAL_ROW, (gint)i));
 		child = make_part(w, loot, "Texture", icon, frame, error);

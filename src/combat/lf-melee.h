@@ -228,6 +228,58 @@ lf_melee_get_weapon(LfMelee *self);
 gboolean
 lf_melee_is_left_hand(LfMelee *self);
 
+/**
+ * lf_melee_switch_hand:
+ * @self: an #LfMelee
+ *
+ * The "switch-hand" action (Daggerfall Unity ToggleHand, M7): the
+ * other hand becomes the attacking one, with "Using left hand." or
+ * "Using right hand." on the HUD.  It counts while
+ * `enhancements.bow-left-hand-with-switching` is on (a bow in the left
+ * hand, a weapon in the right) or `controls.handedness` is "by-hand";
+ * the left hand cannot be chosen while it holds a shield or nothing a
+ * swing could use, nor in the middle of a swing.
+ *
+ * Returns: %TRUE when the hand changed
+ */
+gboolean
+lf_melee_switch_hand(LfMelee *self);
+
+/**
+ * lf_melee_get_using_left_hand:
+ * @self: an #LfMelee
+ *
+ * Returns: whether lf_melee_switch_hand() chose the left hand
+ */
+gboolean
+lf_melee_get_using_left_hand(LfMelee *self);
+
+/**
+ * lf_melee_is_bow_drawn:
+ * @self: an #LfMelee
+ *
+ * With `controls.bow-drawback` (Daggerfall Unity BowDrawback, M7) a
+ * bow draws while attack is held, stays drawn on frame 3 and shoots
+ * when attack is released; held drawn for ten seconds, or lowered with
+ * lf_melee_lower_bow(), it goes back to idle without a shot.
+ *
+ * Returns: %TRUE while a bow is held drawn
+ */
+gboolean
+lf_melee_is_bow_drawn(LfMelee *self);
+
+/**
+ * lf_melee_lower_bow:
+ * @self: an #LfMelee
+ *
+ * Lowers a drawn bow without shooting (Daggerfall Unity: activating
+ * while the bow is drawn).  Does nothing otherwise.
+ *
+ * Returns: %TRUE when a drawn bow was lowered
+ */
+gboolean
+lf_melee_lower_bow(LfMelee *self);
+
 G_END_DECLS
 
 #endif /* LF_MELEE_H */

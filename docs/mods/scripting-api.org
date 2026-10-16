@@ -117,6 +117,7 @@ The latched input is the script's own =LfMotorInput=, handed to =lf_session_set_
 | =object_x(id)=, =object_y(id)=, =object_z(id)= | load id | the object's position (transform translation, engine space) | |
 | =object_kind(id)= | load id | kind nick | |
 | =object_action(id)= | load id | ="kind,magnitude,next"=: the RDB action's =LfActionKind= nick, its magnitude (the variable of =set-global-var=) and the next object's load id (0 none); =nil= without an action | M7 |
+| =object_trigger(id)= | load id | the action's classic trigger flags (2 activate, 1 walk on, 3 walk into, 6 activate a door, 8 any, 9 activate or walk into, 10 its action door opened); =nil= without an action | M7 acceptance (the Crux walk) |
 | =object_building(id)= | load id | ="block_x,block_y,record,door_index"= for a building door, else =nil= | |
 | =building_door([index])= | zero-based, default 0 | load id of the index-th static door with a building key, or =nil= | "building 0's door" |
 | =find_door(block_x, block_y, record)= | integers | load id of that building's first door, or =nil= | |
@@ -144,6 +145,7 @@ The active space's objects are, inside, the objects of the dungeon or interior s
 | =log()= | none | watched hooks in firing order, comma separated | |
 | =screenshot(path)= | file path (=.png=; relative to the working directory; missing directories created) | =true= | windowed only: =lf_game_request_screenshot()= captures the next frame the window draws (3D, weapon, HUD, open windows, after =draw-hud=); a second call before the capture replaces the first; headless raises =LF_ERROR_UNSUPPORTED= |
 | =screenshot_done()= | none | =false= while the capture waits for its frame, =true= once the PNG is written | a failed capture raises its message (=lf_game_get_screenshot_error()=) |
+| =camera_clearance([max])= | =max= (default 2) | the distance from the camera's eye to the nearest solid geometry, at most =max=; =-1= without a collision world | windowed runs; =lf_camera_rig_get_clearance()=: the third-person spring arm keeps =LF_CAMERA_RIG_CLEARANCE= (0.3) of room, the windowed checks assert it |
 | =quest_watch()= (M7) | none | =true= | starts the script's =LfQuestRecorder= (every quest helper starts it; call this first to record from the start) |
 | =quest_log()= (M7) | none | the recorder's lines, "\n" separated | lines =started:Q:UID=, =ended:Q:1/0=, =task:Q:TASK:1/0=, =message:Q:ID=, =video:Q:FILE=, =completed:ENDING= |
 | =quest_message_seen(quest, id)= (M7) | quest name or =nil= for any, message id | boolean | |
@@ -532,8 +534,11 @@ The functions are listed in the file's header comment and in [[file:../magic/cur
 
 | Function | Returns |
 |----------+---------|
-| =path(x, y, z, x2, y2, z2)= | the walk-grid waypoints "x,y,z,..." between two feet positions, or =nil= (no grid outside, no path) |
+| =path(x, y, z, x2, y2, z2[, max_search[, doors]])= | the walk-grid waypoints "x,y,z,..." between two feet positions, or =nil= (no grid outside, no path); =max_search= (M7 acceptance) the samples the search may expand (default 40000, at most 10000000), =doors= true to cross action doors (the walker opens them) |
 | =samples()= | walkable samples of the current space's grid, 0 without one |
+| =project(x, y, z)= | "x,y,z" of the floor sample under a feet position (a metre sideways, 0.42 above, 3 below), =nil= without one (M7 acceptance) |
+| =region(x, y, z)= | the connected walkable region of that sample (=lf_nav_grid_get_region()=), 0 without one (M7 acceptance) |
+| =rebake()= | drops the space's grid and bakes it again with the action models where they stand now (=lf_nav_grid_forget_for_world()=); its sample count (M7 acceptance: the Crux walk after a lever) |
 
 *** lf.mainquest (=src/scripting/lf-script-api-mainquest.c=, M7; U7.1, [[file:../quests/main-quest.org][quests/main-quest.org]])
 
@@ -550,6 +555,7 @@ The functions are listed in the file's header comment and in [[file:../magic/cur
 | =song()= | the MIDI.BSA record a quest last played, =nil= |
 | =text()= | the lines of the last "show text" action, "\n" separated, =nil= |
 | =question()= | the riddle waiting for an answer ("show text with input"), =nil= |
+| =answers()= | the waiting riddle's accepted answers (the user's TEXT.RSC), one per line, =nil= without a riddle; the certification's walk through the Mantellan Crux answers with them (M7 acceptance) |
 | =answer(text)= | =true= for a right answer (the action chain goes on); any answer closes the riddle |
 | =story_dungeon(map_id)=, =special_area(block)= | a main story dungeon (MAPS.BSA map id); a special area block (="S0000161.RDB"=) |
 

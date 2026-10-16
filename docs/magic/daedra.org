@@ -67,7 +67,7 @@ The guild window's summoning service (M7 integration) goes through the same path
 =LfUiDaedraWindow= follows DFU's window:
 
 - the Daedra's FLC (=lf_video_player_new_from_vfs()=, the user's ARENA2) plays full screen and loops (a finished player is opened again; DFU's =FLCPlayer= loops); a missing file leaves a black screen with the words;
-- the words show four lines at a time (=LF_UI_DAEDRA_WINDOW_LINES=, DFU =TextLinesPerChunk=), centred above a 13 pixel bottom margin; a click (or Enter, Space, Escape) shows the next chunk;
+- the words show four lines at a time (the quest messages' "<ce>" centring tags are dropped when the window takes the lines: every line is centred, and the tag never reaches the screen; =tests/test-special.c= =/special/window/offer= gives tagged lines) (=LF_UI_DAEDRA_WINDOW_LINES=, DFU =TextLinesPerChunk=), centred above a 13 pixel bottom margin; a click (or Enter, Space, Escape) shows the next chunk;
 - an offer (=lf_ui_daedra_window_new_offer()= with the quest's =QuestorOffer=, =AcceptQuest= and =RefuseQuest= lines) waits on its last chunk for Y or N with the blinking cursor at (310, 190); clicks do nothing then.  The answer runs =lf_daedra_summoning_answer()=, emits =LfUiDaedraWindow::answered= and shows the answer's lines; a click after their last chunk closes the window;
 - a text (=lf_ui_daedra_window_new_text()=, e.g. record 482 through =lf_ui_daedra_window_record_lines()=, which expands the macros the HUD knows) closes after its last chunk.
 

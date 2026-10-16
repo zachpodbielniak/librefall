@@ -135,11 +135,31 @@ lf_ui_daedra_window_init(LfUiDaedraWindow *self)
 	self->phase = PHASE_ANSWER;
 }
 
-/* a copy of @lines, an empty vector for NULL */
+/*
+ * a copy of @lines, an empty vector for NULL.  Quest messages mark
+ * centred lines with a "<ce>" prefix (lf_quest_qrc_message_lines());
+ * the window centres every line, so the tags are dropped here and
+ * never reach the screen (as the guild window and the society popups
+ * drop them).
+ */
 static GStrv
 copy_lines(const gchar * const *lines)
 {
-	return lines != NULL ? g_strdupv((gchar **)lines) : g_new0(gchar *, 1);
+	GStrv copy;
+	guint n;
+	guint i;
+
+	n = lines != NULL ? g_strv_length((gchar **)lines) : 0;
+	copy = g_new0(gchar *, n + 1);
+	for (i = 0; i < n; i++) {
+		const gchar *start;
+
+		start = lines[i];
+		while (g_str_has_prefix(start, "<ce>"))
+			start += strlen("<ce>");
+		copy[i] = g_strdup(start);
+	}
+	return copy;
 }
 
 static LfUiDaedraWindow *

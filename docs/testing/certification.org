@@ -152,9 +152,9 @@ Each chapter is a playbook written from the quest's classic QBN logic (=lf-dump 
 | =S0000022= Lysandus' revelation | S0000018 | 20 days, Medora's lich dust, Lysandus' tomb (its dungeon's action sets global 43); starts S0000015 |
 | =S0000015= Lysandus' revenge | S0000022 | Woodborne Hall, Lord Woodborne slain (global 0); with globals 29 and 33 starts S0000008 |
 | =S0000008= Who gets the Totem | S0000015 | Brisienna's letter and offer, the Mantella from Castle Daggerfall, out of the castle, King Gothryd given it, Nulfaga; starts S0000016 |
-| =S0000016= Journey to Aetherius | S0000008 | the Mantellan Crux (the action of its last object sets global 36), back to Shedungent, ANIM0003.VID, then King Gothryd's ending (ANIM0014.VID); the game completes with the =daggerfall= ending |
+| =S0000016= Journey to Aetherius | S0000008 | the Mantellan Crux walked to its last object (whose action sets global 36; =lib/crux.lua=, below), back to Shedungent, ANIM0003.VID, then King Gothryd's ending (ANIM0014.VID); the game completes with the =daggerfall= ending |
 
-Entries: ={"level", n}=, ={"visit", faction}=, ={"click", faction}=, ={"started"}=, ={"task", T, days}= (waits six hours at a time), ={"slay", foe, task, days}= (kills the foe's enemies as a "send" brings them, out in the town's streets), the harness's ={"goto"|"meet"|"take"|"defeat", symbol}=, ={"drop", item}=, ={"leave"}=, ={"activate-global", n}= (the object of the space, or of the place's dungeon, whose RDB action sets global n, activated with =lf.world.activate()=, chain heads first), ={"ended", days [, rewarded]}=, ={"next", quest}=, ={"global", n}=, ={"running"}=.  A run "succeeds" only when it gives a reward (Daggerfall Unity's =QuestSuccess=); the chapters that do not reward are judged by what they start and set.
+Entries: ={"level", n}=, ={"visit", faction}=, ={"click", faction}=, ={"started"}=, ={"task", T, days}= (waits six hours at a time), ={"slay", foe, task, days}= (kills the foe's enemies as a "send" brings them, out in the town's streets), the harness's ={"goto"|"meet"|"take"|"defeat", symbol}=, ={"drop", item}=, ={"leave"}=, ={"activate-global", n}= (the object of the space, or of the place's dungeon, whose RDB action sets global n, activated with =lf.world.activate()=, chain heads first: Lysandus' tomb), ={"cross-crux", n}= (the Mantellan Crux walked to its last object, which sets global n: below), ={"ended", days [, rewarded]}=, ={"next", quest}=, ={"global", n}=, ={"running"}=.  A run "succeeds" only when it gives a reward (Daggerfall Unity's =QuestSuccess=); the chapters that do not reward are judged by what they start and set.
 
 * Scripts
 
@@ -169,7 +169,18 @@ Entries: ={"level", n}=, ={"visit", faction}=, ={"click", faction}=, ={"started"
 | =cert-guild-brotherhood.lua= | the Dark Brotherhood: three townspeople killed, the letter starts L0A01L00 (its playbook: the apothecary, the decanter taken and dropped in the mansion, the member), membership | passes |
 | =cert-mainquest.lua= | the opening, then every chapter of =mq.WALK= to King Gothryd's ending | passes |
 | =cert-save.lua= | the same walk with a save and a load after the opening and after every chapter: quests, globals, journal, gold, inventory, place must survive | passes |
-| =cert-endings.lua= | the walk to S0000015, S0000008 played to the final choice (saved), then for each of the seven recipients: the save loaded, the Mantella given, the recipient's global, Nulfaga, S0000016, the Crux finished, ANIM0003.VID then the ending's video, the ending's global, =lf.mainquest.ending()=, =completed()=, =completed:= in the recorder | passes: blades, underking, daggerfall, sentinel, wayrest, orsinium, king-of-worms |
+| =cert-endings.lua= | the walk to S0000015, S0000008 played to the final choice (saved), then for each of the seven recipients: the save loaded, the Mantella given, the recipient's global, Nulfaga, S0000016, the Crux walked (=lib/crux.lua=), ANIM0003.VID then the ending's video, the ending's global, =lf.mainquest.ending()=, =completed()=, =completed:= in the recorder | passes: blades, underking, daggerfall, sentinel, wayrest, orsinium, king-of-worms |
+
+* The walk through the Mantellan Crux (M7 acceptance)
+
+S0000016 sends the player into the Mantellan Crux and goes on when its last object (an RDB action setting global 36) is used.  The certification walks there with =tests/certify/lib/crux.lua= (=crux.walk(36)=, the book entry ={"cross-crux", 36}=), using the player's own movement and activation:
+
+1. *The map*: the walk grid (=lf.nav=, which since the acceptance fixes takes the Crux's action models as floors where they stand) sampled over the Crux every 1.5 m with its connected regions (=lf.nav.project=, =lf.nav.region=); drops (a floor of another region 0.4 .. 12 m below a ledge, open above); the uses: teleporters set off by walking onto them (walk-on, sent from the motor's contacts) or activating them, their arrival the next object; riddles whose answer runs on to a teleporter; the last object; and the levers: objects (and riddles) whose chain moves platforms, bridges or doors.
+2. *The route*: Dijkstra over the regions from where the player stands to the last object: drops, teleporters and riddles cost their walk; a gap the map cannot join is crossed by carrying the player to the next use's standing point, at a base cost of 50 and 5 per metre, so the route carries rarely and briefly.  A teleporter taken before costs more each time (no loops); a drop that landed elsewhere, or a use the walk could not reach, is not offered again.
+3. *Decisions*: before each move the route is planned again from the player's position; when it would carry, the levers (and riddles) the player reaches on foot are pulled first, once each, and the grid is baked again with the moved models (=lf.nav.rebake=).
+4. *The walk*: inside a region the player walks the walk grid's path (=lf.nav.path= with door links, =lf.player.walk_to= waypoint by waypoint), opening action doors that stop it; a drop is a walk off the ledge; a walk-on teleporter is walked onto, an activated one faced and activated (=lf.player.activate=: the activation ray and the trigger flags); a riddle asked on the way is answered with an answer the user's TEXT.RSC accepts (=lf.mainquest.question=, =lf.mainquest.answers=, =lf.mainquest.answer=); the last object is activated by the player and the step asserts global 36.
+
+Each run logs its map, its uses and every move ("crux: ..."), and a summary.  On the user's data (=--seed 1=) the walk takes about 500 m: about 265 m walked, three drops, three doors opened, two levers pulled, three teleporters (two walk-on pads, one activated), and four carries of about 245 m in all: the gaps the walk grid cannot join (chasms, lifts and moving bridges the planner does not fly over or ride), the longest the last, into the chamber of the last object.
 
 * What the certification found (fixed at the M7 integration)
 
@@ -193,7 +204,7 @@ The first runs failed in four scripts on these engine gaps; each is fixed in the
 
 * Known limits
 
-- The Mantellan Crux is finished by activating the object whose action sets global 36 (and the heads of chains leading to it), not by walking its puzzles; its riddles are certified by =tests/arena2/test-arena2-main-quest.c= (U7.1) and answered through the input box in the game.
+- The Mantellan Crux is walked, but its walk still carries the player across the gaps its walk grid cannot join (about 245 m of a route of about 500 m, above); its riddles are certified by =tests/arena2/test-arena2-main-quest.c= (U7.1), answered through the input box in the game, and answered by the walk when one is asked on its route.
 - S0000013, S0000021, S0000009 send foes into town with "send": the walk waits in the streets.
 - The walk raises levels by practice, not by fighting; the story only asks for the level.
 - The 2palace clock of S0000012 is the trip's time to the palace; the walk goes to the palace first, as a player would, and waits there.

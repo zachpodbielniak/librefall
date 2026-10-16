@@ -90,7 +90,8 @@ body_draw(
 	(void)event;
 	self = (LfFeatureThirdPersonBody *)user_data;
 	rig = lf_game_get_rig(self->game);
-	if (!self->active || lf_camera_rig_get_mode(rig) != LF_CAMERA_MODE_THIRD_PERSON)
+	/* a squeezed spring arm puts the eye in the head: no body then */
+	if (!self->active || !lf_camera_rig_get_body_visible(rig))
 		return FALSE;
 	session = lf_game_get_session(self->game);
 	assets = session != NULL ? lf_session_get_assets(session)

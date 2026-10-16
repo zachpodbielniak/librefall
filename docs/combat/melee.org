@@ -83,7 +83,9 @@ At the hit frame (=WeaponManager.MeleeDamage= / =WeaponDamage=):
 | =by-hand= | right-hand weapon, else the left-hand one | in the hand that holds it |
 | =dual-wield= | alternates right and left each swing when both hands hold weapons; otherwise as =by-hand= | in the swinging hand |
 
-A shield never swings (DFU =UpdateHands=).  Items count as weapons when =lf_item_is_weapon()= and their =LfWeaponType= is not =none=.  During a swing the getters (=get_weapon_type=, =get_weapon=, =is_left_hand=) report the swing's hand; idle they report the next swing's.
+A shield never swings (DFU =UpdateHands=).
+
+=switch-hand= (H, M7 acceptance; DFU =ToggleHand=) runs =lf_melee_switch_hand()=: the other hand becomes the attacking one ("Using left hand." / "Using right hand.") while =enhancements.bow-left-hand-with-switching= is on or the handedness is =by-hand=; the left hand cannot be chosen while it holds a shield or nothing that swings, nor during a swing.  With the option the session's item template table equips bows left-only (=lf_item_template_table_set_bow_left_hand()=, DFU =ItemEquipTable.GetItemHands=), so a one-handed weapon stays in the right hand and the switch picks between them; a bow is drawn as it is, not mirrored.  The equip delay of the switch (=BowSwitchDivisor=) is not applied.  Items count as weapons when =lf_item_is_weapon()= and their =LfWeaponType= is not =none=.  During a swing the getters (=get_weapon_type=, =get_weapon=, =is_left_hand=) report the swing's hand; idle they report the next swing's.
 
 * Signals
 
@@ -109,4 +111,8 @@ A swing with no entity in reach can strike a walking townsperson (=lf_npc_manage
 - A hit knocks the target back (=AttackKnockback=: the damage against the target's weight) and plays its pain voice 40% of the time (=lf_enemy_ai_play_pain_voice()=); the attack sound is rolled per swing.
 - An archer's arrow that hits the player lands in the player's inventory (=BowDamage=).
 
-Equip delays (=EquipDelayTimes=), enchantment payloads, bow drawback, door bashing: later milestones.
+* Bow drawback (=controls.bow-drawback=, M7 acceptance)
+
+DFU =BowDrawback= (=WeaponManager=, =FPSWeapon=): with the option a press of attack draws the bow in any swing mode; the bow holds its drawn frame 3 while attack is held (=lf_melee_is_bow_drawn()=) and shoots when it is released (the arrow is used at the release's hit frame).  Held drawn for =MaxBowHeldDrawnSeconds= (10 s), or lowered with =lf_melee_lower_bow()= (the game calls it when activate is pressed), the bow goes back to idle without a shot.  Without the option a press shoots at once.  =tests/test-controls.c= =/controls/bow-drawback=.
+
+Equip delays (=EquipDelayTimes=), enchantment payloads, door bashing: later milestones.

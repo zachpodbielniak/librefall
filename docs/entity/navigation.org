@@ -14,7 +14,7 @@ libregnum's =LrgNavMesh= links triangles that share complete edges exactly and r
 
 * Samples
 
-Every walkable triangle (slope at most =LF_NAV_GRID_MAX_SLOPE=, 50 degrees: Daggerfall's stair ramps are 45 .. 48 degrees; water excluded) is rasterised on cells of =LF_NAV_GRID_CELL_SIZE= (0.5 m): every cell centre inside the triangle in the XZ plane becomes a sample at the triangle's height there, and a cell the triangle only partly covers samples the triangle's point nearest its centre, so thin floor strips (doorway sills, model seams) are not lost.  Samples of a column closer than 0.15 m merge (the higher wins).  A sample needs =LF_NAV_GRID_CLEARANCE= (1 m) of head room: nothing solid in it except scene objects (doors).  The outer sides of ceilings are as flat as floors; they stay (a roof test dropped real floors in stairwells) and form islands nothing walks to.
+Every walkable triangle of the space's static geometry and (M7 acceptance) of its action models (kind =action=: platforms, lifts, bridges, the Mantellan Crux's walkways, transformed where the collision world holds them now; doors and containers are no floors) (slope at most =LF_NAV_GRID_MAX_SLOPE=, 50 degrees: Daggerfall's stair ramps are 45 .. 48 degrees; water excluded) is rasterised on cells of =LF_NAV_GRID_CELL_SIZE= (0.5 m): every cell centre inside the triangle in the XZ plane becomes a sample at the triangle's height there, and a cell the triangle only partly covers samples the triangle's point nearest its centre, so thin floor strips (doorway sills, model seams) are not lost.  Samples of a column closer than 0.15 m merge (the higher wins).  A sample needs =LF_NAV_GRID_CLEARANCE= (1 m) of head room: nothing solid in it except scene objects (doors).  The outer sides of ceilings are as flat as floors; they stay (a roof test dropped real floors in stairwells) and form islands nothing walks to.
 
 * Links
 
@@ -41,7 +41,9 @@ Samples missing an orthogonal link are wall samples; connected regions (object l
 - A* with an octile heuristic over generation-stamped scratch arrays (no per-query clearing), costs: the step, the height change, 2 cells for a wall sample (paths keep a cell off walls where they can, so a capsule rounds corners), 1.5 m for an object link; object links only when =object_func= allows them (the AI: an open door, or a closed unlocked one when the enemy opens doors);
 - the result is straightened: from each kept point the farthest of the next 16 whose straight line stays over samples at the interpolated height and whose centre line and both flanks (=LF_NAV_GRID_AGENT_RADIUS=, 0.35 m) meet no wall; a door is always a corner.
 
-=lf_nav_grid_project()=, =lf_nav_grid_is_connected()= and the counters serve the AI and tests.
+=lf_nav_grid_project()=, =lf_nav_grid_is_connected()=, =lf_nav_grid_get_region()= (the connected region under a position, 0 without one; M7 acceptance) and the counters serve the AI, scripts and tests.
+
+=lf_nav_grid_forget_for_world(world)= (M7 acceptance) drops the space's attached grid (and a remembered failure), so the next =lf_nav_grid_ensure_for_world()= bakes it again with the action models where they stand now: after a lever moved a bridge.  Scripts reach the grid through =lf.nav= (=path= with a search limit and door links, =project=, =region=, =rebake=; [[file:../mods/scripting-api.org][mods/scripting-api.org]]); the certification's walk through the Mantellan Crux plans with them ([[file:../testing/certification.org][testing/certification.org]]).
 
 * Following and repair (LfEnemyAi)
 

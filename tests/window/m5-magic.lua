@@ -19,6 +19,9 @@
 -- spells with their costs; the Recall choice ("Anchor" / "Teleport"); the
 -- spellmaker, the potion maker and the item maker over the world.
 --
+-- The quick start's message boxes (the tutorial's question) are closed
+-- as they open: they cover the view and hold the game.
+--
 -- Advances from draw-hud (once per drawn frame), as m3-windows.lua.
 
 -- drawn frames a step may wait for its screenshot or condition
@@ -113,6 +116,17 @@ local steps = {
 	  end },
 }
 
+-- closes the quest message boxes the quick start's quests open (the
+-- tutorial's question, letters): none may cover a shot, and while one is
+-- open the game (its clock, its lighting) holds
+local function dismiss_messages()
+	local guard = 0
+	while lf.ui.is_open("message-box") and guard < 16 do
+		lf.ui.close("message-box")
+		guard = guard + 1
+	end
+end
+
 local index = 1
 local phase = "act"
 local frames = 0
@@ -123,6 +137,12 @@ function frame(event)
 		return
 	end
 	frames = frames + 1
+	if lf.ui.is_open("message-box") then
+		dismiss_messages()
+		if phase == "wait" then
+			frames = 0
+		end
+	end
 	if phase == "act" then
 		lf.log("step", step.name)
 		if step.act then

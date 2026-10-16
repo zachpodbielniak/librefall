@@ -73,6 +73,23 @@ Daggerfall Unity's analog look and movement (=JoystickLookSensitivity=, =Joystic
 | activate, automap, travel-map, screenshot | E, M, V, F12 | bound for later systems |
 | transport          | T               | the transport window: foot, horse, cart, ship (M7 parity, DFU Transport) |
 | notebook, status   | (none)          | the journal's notebook page and the status line (M7 parity, DFU NoteBook and Status; bind them in =input:=) |
+| auto-run           | MouseMiddle     | toggles running forwards; moving backwards cancels it (M7, DFU AutoRun) |
+| slide              | LeftAlt         | held: the turn keys strafe (M7, DFU Slide) |
+| look-up, look-down | Insert, Delete  | key look, 90 degrees per second (M7, DFU LookUp / LookDown) |
+| center-view        | Home            | levels the view (M7, DFU CenterView) |
+| switch-hand        | H               | =lf_melee_switch_hand()= (M7, DFU SwitchHand) |
+| ui-click, ui-right-click, ui-middle-click, ui-back | PadA, PadY, PadX, PadB | the pad's window pointer: its buttons and Escape (M7, DFU JoystickUIActions) |
+
+* Controls: auto-run, slide, key look, sticks, smoothing (M7)
+
+=LfGame= turns the actions into the frame's movement and look through =LfControls= (=src/game/lf-controls-private.h=, =lf-controls.c=, ported from Daggerfall Unity's =InputManager=, =PlayerMouseLook= and =PlayerSpeedChanger=), once per presented frame after =lf_input_poll()=, and not at all while a window is open (Home, Insert and Delete pan the maps):
+
+- =lf_controls_frame()=: forward / strafe / up from the keys; with =slide= held the turn keys add to the strafe instead of turning; =turn-left= / =turn-right= and =look-up= / =look-down= turn at 90 degrees per second; =center-view= levels the pitch.  =auto-run= toggles (not while =move-backward= is held); a =move-backward= press or a stick pulled back cancels it; while on, forward is 1 and =run= is set.
+- Sticks: =lf_input_get_stick(input, axis)= reports graylib's four stick axes (left X, left Y, right X, right Y; Y grows downwards) as of the last poll, 0 with =controls.enable-controller= off, without a pad or with a test reader; =lf_input_inject_stick()= holds a lean for tests.  The dead zone applies to a stick's whole lean (=controls.joystick-deadzone=).  The left stick walks in its direction at =min(lean / controls.joystick-movement-threshold, 1)=; the right stick turns and pitches at 120 degrees per second times =controls.joystick-look-sensitivity= (=camera.invert-y= applies).  Stick directions bound as keys (=PadLeftStickUp= ...) still act as keys and add up, clamped to 1.
+- Mouse look goes through =lf_controls_add_mouse_look()= and =lf_controls_take_mouse_look()=: with =controls.mouse-smoothing= 0 all of it applies in the frame (classic); otherwise =PlayerMouseLook.ApplySmoothing=: the share applied per frame is =1 - c / (60 * delta + c)= with =c = s / (1 - s)=, so the look converges at the same speed at any frame rate.
+- The pad's window pointer, =lf_controls_pointer()= (=lf_game_route_ui_input()=): while the pointer is free, a left stick past the dead zone takes the pointer over from where the mouse is and moves it at 600 pixels per second times =controls.joystick-cursor-sensitivity=, kept in the window; =ui-click=, =ui-right-click= and =ui-middle-click= press and release buttons 0, 1 and 2 at it and =ui-back= sends Escape to the focused window.  The game draws a small arrow there; moving the mouse takes the pointer back.
+
+=tests/test-controls.c= covers all of it with a reader that holds named keys and injected sticks.
 
 * Polling and the hook
 

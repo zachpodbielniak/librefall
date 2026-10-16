@@ -63,6 +63,8 @@ One layout serves both (DFU =DaggerfallInventoryWindow= with and without a loot 
 
 The local list holds the player's unequipped items of the selected tab (DFU =FilterLocalItems=): weapons and armor; magic items (enchanted items and the spellbook, which no other tab shows, DFU =AddLocalItem=, M5 U5.5); clothing and miscellaneous (everything that is neither weapon, armor, ingredient nor magic); ingredients (the FALL.EXE template's ingredient flag).  The remote list holds every item of the remote target unfiltered.  Icons are =texture:archive/record/0= from =lf_item_get_inventory_texture()=, or the template's world texture when the item has none (=ItemHelper.GetItemImage=).
 
+*Enhanced lists* (=ui.enhanced-item-lists=, M7 acceptance, DFU =EnableEnhancedItemLists=, =src/ui/windows/lf-ui-item-list.c=): every list builds sixteen slots =…Item0..15= with a background texture each (=…ItemBack0..15=); classic mode places and shows the first four (50x38 rows), enhanced mode all sixteen as 25x19 buttons in eight rows of two over their cutouts of =INVE00I0.IMG= (=ItemListScroller.itemCutoutRects16=), the icons fitted into 23x17.  The arrows move a row (one item, or two), and the first item shown stays on a row start with the last page full (=GetSafeScrollIndex=).  The trade window (=TradeWindow…Item0..15=, =…ItemBack0..15=) does the same with the classic art; its modern labels keep four rows.  =tests/test-ui-windows.c= =/ui-windows/inventory/enhanced-lists=.
+
 ** Actions
 
 | Click on                | Info mode   | Equip mode                                    | Remove mode                                          | Use mode |

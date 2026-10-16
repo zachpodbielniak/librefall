@@ -15,6 +15,7 @@
  *   object_building(id), building_door(index), find_door(bx, by, record)
  *   object_action(id)                                   "kind,magnitude,next" of the
  *                                                       object's RDB action (M7)
+ *   object_trigger(id)                                  its classic trigger flags (M7)
  *   activate(id)                                        activate as if in reach
  *   enter_dungeon(name[, region]), enter_building(bx, by, record), exit(),
  *   teleport(map_x, map_y[, arrival]), teleport_to(name[, region[, arrival]])
@@ -780,6 +781,39 @@ host_world_object_action(
 	return TRUE;
 }
 
+/*
+ * lf.world.object_trigger(id) -> int or nil
+ * M7 acceptance: the classic trigger flags of an object's action
+ * (LF_ACTION_TRIGGER_FLAG_*: 2 activate, 1 walk on, 3 walk into, 10 its
+ * door, ...), nil without an action: how a player sets it off.  The
+ * certification's walk through the Mantellan Crux reads them.
+ */
+static gboolean
+host_world_object_trigger(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	const LfSceneObjectAction *action;
+	LfScriptObjectRef ref;
+	LfWorld *world;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.world.object_trigger", n_args, 1, 1, error))
+		return FALSE;
+	world = require_world(user_data, "lf.world.object_trigger", error);
+	if (world == NULL || !require_object(world, "lf.world.object_trigger", args, 0, &ref, error))
+		return FALSE;
+	action = lf_scene_object_get_action(ref.object);
+	if (action == NULL || action->kind == LF_ACTION_KIND_NONE)
+		return TRUE;
+	lf_script_return_int(return_value, (gint64)action->trigger_flags);
+	return TRUE;
+}
+
 /* lf.world.object_building(id) -> "block_x,block_y,record,door_index" or nil */
 static gboolean
 host_world_object_building(
@@ -1169,6 +1203,7 @@ const LfHostFunction lf_script_api_world_functions[] = {
 	{ "lf_world_object_z", host_world_object_z },
 	{ "lf_world_object_kind", host_world_object_kind },
 	{ "lf_world_object_action", host_world_object_action },
+	{ "lf_world_object_trigger", host_world_object_trigger },
 	{ "lf_world_object_building", host_world_object_building },
 	{ "lf_world_building_door", host_world_building_door },
 	{ "lf_world_find_door", host_world_find_door },

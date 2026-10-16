@@ -428,6 +428,35 @@ lf_motor_move(
 		                                     LF_PLAYER_MOTOR_MAX_SLOPE, snap, out);
 	else
 		move_on_plane(self, motion, out);
+	/*
+	 * M7 acceptance: what the body touched (DaggerfallActionCollision):
+	 * the object stood on, and the object a blocked horizontal move ran
+	 * into, found by a ray from the waist along the move; the session
+	 * turns them into walk-on and walk-into triggers.
+	 */
+	if (out->grounded && out->ground_load_id != LF_SCENE_OBJECT_LOAD_ID_NONE)
+		self->contact_ground = out->ground_load_id;
+	if (out->hit_wall && self->collision != NULL) {
+		gfloat flat;
+
+		flat = sqrtf(motion[0] * motion[0] + motion[2] * motion[2]);
+		if (flat > 1e-5f) {
+			LfCollisionHit hit;
+			gfloat origin[3];
+			gfloat dir[3];
+
+			origin[0] = self->feet[0];
+			origin[1] = self->feet[1] + self->height * 0.5f;
+			origin[2] = self->feet[2];
+			dir[0] = motion[0] / flat;
+			dir[1] = 0.0f;
+			dir[2] = motion[2] / flat;
+			if (lf_collision_world_raycast_solid(self->collision, origin, dir,
+			                                     LF_PLAYER_MOTOR_RADIUS + 0.15f + flat, &hit) &&
+			    hit.object_load_id != LF_SCENE_OBJECT_LOAD_ID_NONE)
+				self->contact_wall = hit.object_load_id;
+		}
+	}
 	memcpy(self->feet, out->position, sizeof(self->feet));
 	self->touch_sides = out->hit_wall;
 	self->touch_above = out->hit_ceiling;
@@ -770,6 +799,9 @@ lf_player_motor_step(
 	if (!isfinite(delta) || delta <= 0.0f)
 		return;
 	delta = MIN(delta, MAX_DELTA);
+	/* M7 acceptance: this step's contacts, filled by lf_motor_move() */
+	self->contact_ground = LF_SCENE_OBJECT_LOAD_ID_NONE;
+	self->contact_wall = LF_SCENE_OBJECT_LOAD_ID_NONE;
 
 	/* sanitise the intent */
 	in = *input;
@@ -1010,6 +1042,8 @@ lf_player_motor_set_position(
 	self->grounded_time = 0.0f;
 	self->last_fall = 0.0f;
 	self->plane_y = feet[1];
+	self->contact_ground = LF_SCENE_OBJECT_LOAD_ID_NONE;
+	self->contact_wall = LF_SCENE_OBJECT_LOAD_ID_NONE;
 	self->platform_id = LF_SCENE_OBJECT_LOAD_ID_NONE;
 	self->freeze = 0.0f;
 	lf_motor_climb_reset(self);
@@ -1576,4 +1610,22 @@ lf_player_motor_restore_state(
 		                                                               : (LfMotorMode)mode);
 	self->state = derive_state(self);
 	return TRUE;
+}
+
+/*
+ * lf_player_motor_get_contacts:
+ * The contacts of the last lf_player_motor_step().
+ */
+void
+lf_player_motor_get_contacts(
+	LfPlayerMotor *self,
+	guint64       *ground,
+	guint64       *wall
+){
+	g_return_if_fail(LF_IS_PLAYER_MOTOR(self));
+
+	if (ground != NULL)
+		*ground = self->contact_ground;
+	if (wall != NULL)
+		*wall = self->contact_wall;
 }

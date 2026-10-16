@@ -122,8 +122,8 @@ merchant_state_free(gpointer data)
 #define TRADE_ACTIONS_H      (190.0f)
 
 enum {
-	TR_LOCAL_ROW = 0,       /* .. + LF_UI_WIN_LIST_ROWS - 1 */
-	TR_REMOTE_ROW = 100,    /* .. + LF_UI_WIN_LIST_ROWS - 1 */
+	TR_LOCAL_ROW = 0,       /* .. + LF_UI_WIN_LIST_SLOTS - 1 */
+	TR_REMOTE_ROW = 100,    /* .. + LF_UI_WIN_LIST_SLOTS - 1 */
 	TR_TAB = 300,           /* .. + LF_UI_WIN_TAB_COUNT - 1 */
 	TR_LOCAL_UP = 200,
 	TR_LOCAL_DOWN,
@@ -524,37 +524,69 @@ show_list(
 	guint i;
 	gboolean more_up;
 	gboolean more_down;
+	gboolean enhanced;
+	guint visible;
 
 	side = remote ? "Remote" : "Local";
 	items = remote ? state->remote : state->local;
 	scroll = remote ? &state->remote_scroll : &state->local_scroll;
 	shop = trade_shop(session, state);
 	count = items->len;
-	if (*scroll + LF_UI_WIN_LIST_ROWS > count)
-		*scroll = count > LF_UI_WIN_LIST_ROWS ? count - LF_UI_WIN_LIST_ROWS : 0;
+	/* M7: sixteen buttons with ui.enhanced-item-lists, with the art of
+	 * the classic skin only (the modern rows are the items' labels) */
+	enhanced = classic && lf_ui_win_list_enhanced(w);
+	visible = lf_ui_win_list_visible(enhanced);
+	lf_ui_win_list_clamp(enhanced, count, scroll);
 
-	for (i = 0; i < LF_UI_WIN_LIST_ROWS; i++) {
+	for (i = 0; i < LF_UI_WIN_LIST_SLOTS; i++) {
 		g_autofree gchar *row = NULL;
 		g_autofree gchar *icon_name = NULL;
 		g_autofree gchar *count_name = NULL;
 		g_autofree gchar *note_name = NULL;
+		g_autofree gchar *back_name = NULL;
 		g_autofree gchar *source = NULL;
 		g_autofree gchar *stack = NULL;
 		g_autofree gchar *note = NULL;
 		g_autofree gchar *label = NULL;
 		LfUiFrame *button;
 		LfUiFrame *icon;
+		LfUiFrame *back;
 		LfItem *item;
 		guint32 due;
 		gfloat icon_w;
 		gfloat icon_h;
+		gfloat sx;
+		gfloat sy;
+		gfloat sw;
+		gfloat sh;
 
 		row = g_strdup_printf("TradeWindow%s%u", side, i);
 		icon_name = g_strdup_printf("TradeWindow%sItemIcon%u", side, i);
 		count_name = g_strdup_printf("TradeWindow%sItemCount%u", side, i);
 		note_name = g_strdup_printf("TradeWindow%sItemNote%u", side, i);
+		back_name = g_strdup_printf("TradeWindow%sItemBack%u", side, i);
 		button = lf_ui_win_get(w, row, LF_TYPE_UI_BUTTON);
 		icon = lf_ui_win_get(w, icon_name, LF_TYPE_UI_TEXTURE);
+		back = lf_ui_win_get(w, back_name, LF_TYPE_UI_TEXTURE);
+
+		/* the slot's place in this layout; slots past it are hidden */
+		lf_ui_win_list_slot_rect(enhanced, i, TRADE_ARROW_W, &sx, &sy, &sw, &sh);
+		if (button != NULL) {
+			lf_ui_win_place(button, sx, sy, sw, sh);
+			if (i < visible)
+				lf_ui_frame_show(button);
+			else
+				lf_ui_frame_hide(button);
+		}
+		if (back != NULL) {
+			lf_ui_win_place(back, sx, sy, sw, sh);
+			if (enhanced)
+				lf_ui_frame_show(back);
+			else
+				lf_ui_frame_hide(back);
+		}
+		if (i >= visible)
+			continue;
 		item = *scroll + i < count ? LF_ITEM(g_ptr_array_index(items, *scroll + i)) : NULL;
 		if (item == NULL) {
 			if (button != NULL) {
@@ -581,8 +613,8 @@ show_list(
 		}
 
 		if (classic) {
-			source = lf_ui_magic_item_icon_fit(w, item, TRADE_ITEM_W - 2.0f * TRADE_ITEM_MARGIN,
-			                                   TRADE_ITEM_H - 2.0f * TRADE_ITEM_MARGIN, &icon_w, &icon_h);
+			source = lf_ui_magic_item_icon_fit(w, item, sw - 2.0f * TRADE_ITEM_MARGIN,
+			                                   sh - 2.0f * TRADE_ITEM_MARGIN, &icon_w, &icon_h);
 			if (icon != NULL) {
 				lf_ui_frame_set_size(icon, icon_w, icon_h);
 				if (g_strcmp0(lf_ui_texture_get_source(LF_UI_TEXTURE(icon)), source) != 0)
@@ -613,7 +645,7 @@ show_list(
 
 	/* the arrows: green while more items lie that way */
 	more_up = *scroll > 0;
-	more_down = *scroll + LF_UI_WIN_LIST_ROWS < count;
+	more_down = *scroll + visible < count;
 	{
 		g_autofree gchar *up = NULL;
 		g_autofree gchar *down = NULL;
@@ -1051,9 +1083,9 @@ trade_action(
 			}
 			g_clear_object(&state->taking);
 		}
-	} else if (id >= TR_LOCAL_ROW && id < TR_LOCAL_ROW + LF_UI_WIN_LIST_ROWS) {
+	} else if (id >= TR_LOCAL_ROW && id < TR_LOCAL_ROW + LF_UI_WIN_LIST_SLOTS) {
 		row_clicked(w, state, FALSE, id - TR_LOCAL_ROW);
-	} else if (id >= TR_REMOTE_ROW && id < TR_REMOTE_ROW + LF_UI_WIN_LIST_ROWS) {
+	} else if (id >= TR_REMOTE_ROW && id < TR_REMOTE_ROW + LF_UI_WIN_LIST_SLOTS) {
 		row_clicked(w, state, TRUE, id - TR_REMOTE_ROW);
 	} else if (id >= TR_TAB && id < TR_TAB + LF_UI_WIN_TAB_COUNT) {
 		state->tab = (LfUiWinTab)(id - TR_TAB);
@@ -1061,18 +1093,15 @@ trade_action(
 	} else {
 		switch (id) {
 		case TR_LOCAL_UP:
-			if (state->local_scroll > 0)
-				state->local_scroll--;
-			break;
 		case TR_LOCAL_DOWN:
-			state->local_scroll++;
+			/* a row: one item, or two in the enhanced lists (M7) */
+			lf_ui_win_list_scroll(trade_classic(w) && lf_ui_win_list_enhanced(w),
+			                      id == TR_LOCAL_DOWN, &state->local_scroll);
 			break;
 		case TR_REMOTE_UP:
-			if (state->remote_scroll > 0)
-				state->remote_scroll--;
-			break;
 		case TR_REMOTE_DOWN:
-			state->remote_scroll++;
+			lf_ui_win_list_scroll(trade_classic(w) && lf_ui_win_list_enhanced(w),
+			                      id == TR_REMOTE_DOWN, &state->remote_scroll);
 			break;
 		case TR_INFO:
 			state->info_mode = TRUE;
@@ -1230,16 +1259,27 @@ build_list(
 			lf_ui_frame_set_all_points(child, NULL);
 	}
 
-	for (i = 0; i < LF_UI_WIN_LIST_ROWS; i++) {
+	/* M7: sixteen slots with their enhanced-mode backgrounds; the list
+	 * shows and places them for the layout in use */
+	for (i = 0; i < LF_UI_WIN_LIST_SLOTS; i++) {
 		g_autofree gchar *row = NULL;
 		g_autofree gchar *icon = NULL;
 		g_autofree gchar *count = NULL;
 		g_autofree gchar *note = NULL;
+		g_autofree gchar *back = NULL;
+		g_autofree gchar *back_source = NULL;
 
 		row = g_strdup_printf("TradeWindow%s%u", side, i);
 		icon = g_strdup_printf("TradeWindow%sItemIcon%u", side, i);
 		count = g_strdup_printf("TradeWindow%sItemCount%u", side, i);
 		note = g_strdup_printf("TradeWindow%sItemNote%u", side, i);
+		back = g_strdup_printf("TradeWindow%sItemBack%u", side, i);
+		child = lf_ui_win_make(w, "Texture", back, list, error);
+		if (child == NULL)
+			return;
+		back_source = lf_ui_win_list_slot_back(i);
+		lf_ui_texture_set_source(LF_UI_TEXTURE(child), back_source);
+		lf_ui_frame_hide(child);
 		frame = lf_ui_magic_button(w, list, row, TRADE_ARROW_W, TRADE_ITEM_H * (gfloat)i, TRADE_ITEM_W,
 		                           TRADE_ITEM_H, trade_action,
 		                           (remote ? TR_REMOTE_ROW : TR_LOCAL_ROW) + (gint)i, error);

@@ -61,6 +61,7 @@ struct _LfItemTemplateTable {
 	gint                 weapon_female_offset;
 	gint                 body_morphology;
 	GVariant            *starting_gear;  /* owned, nullable */
+	gboolean             bow_left_hand;  /* M7: bows left-only */
 };
 
 G_DEFINE_FINAL_TYPE(LfItemTemplateTable, lf_item_template_table, G_TYPE_OBJECT)
@@ -961,7 +962,40 @@ lf_item_template_table_get_equip_rule(
 		*out_pair = rule->pair;
 	if (out_hands != NULL)
 		*out_hands = rule->hands;
+	/* M7: BowLeftHandWithSwitching (ItemEquipTable.GetItemHands) */
+	if (out_hands != NULL && self->bow_left_hand && group == LF_ITEM_GROUP_WEAPONS &&
+	    group_index < (gint)self->groups[group]->len) {
+		gint template_index;
+
+		template_index = g_array_index(self->groups[group], gint, group_index);
+		if (template_index == LF_ITEM_TEMPLATE_SHORT_BOW ||
+		    template_index == LF_ITEM_TEMPLATE_LONG_BOW)
+			*out_hands = LF_ITEM_HANDS_LEFT_ONLY;
+	}
 	return TRUE;
+}
+
+/*
+ * lf_item_template_table_set_bow_left_hand:
+ * Changes only what get_equip_rule() reports; bows already equipped
+ * keep their slots until they are equipped again.
+ */
+void
+lf_item_template_table_set_bow_left_hand(
+	LfItemTemplateTable *self,
+	gboolean             left_hand
+){
+	g_return_if_fail(LF_IS_ITEM_TEMPLATE_TABLE(self));
+
+	self->bow_left_hand = left_hand != FALSE;
+}
+
+gboolean
+lf_item_template_table_get_bow_left_hand(LfItemTemplateTable *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM_TEMPLATE_TABLE(self), FALSE);
+
+	return self->bow_left_hand;
 }
 
 LfEquipSlot

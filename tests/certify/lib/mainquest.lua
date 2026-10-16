@@ -17,7 +17,8 @@
 --                    (lf-dump quest ARENA2/S00000nn.QBN), through the
 --                    harness's actions and the game's own paths
 --   the end          S0000008 (the Totem given to King Gothryd), then
---                    S0000016: the Mantellan Crux, the return and the
+--                    S0000016: the Mantellan Crux (crossed by lib/crux.lua),
+--                    the return and the
 --                    ending's cinematics; the game completes
 --
 -- The order follows the quests' own rules: S0000999 opens the royal
@@ -36,6 +37,7 @@
 -- every chapter (cert-save.lua).
 
 local cert = require("lib.cert")
+local crux = require("lib.crux")
 
 local mq = {}
 
@@ -223,6 +225,7 @@ function mq.book(quest, book)
 	local index = 1
 	local waited = 0
 	local pause = 0
+	local crossing = nil
 	return function()
 		if pause > 0 then
 			pause = pause - 1
@@ -275,6 +278,16 @@ function mq.book(quest, book)
 		elseif what == "click" then
 			mq.click(entry[2])
 			return done()
+		elseif what == "cross-crux" then
+			-- the Mantellan Crux, walked by the player (lib/crux.lua)
+			crossing = crossing or crux.walk(entry[2])
+			if crossing() then
+				crossing = nil
+				return done(string.format("walked %.0f m, %d teleporters, %d riddles, %d carries",
+				                          crux.stats.walked, crux.stats.teleports, crux.stats.riddles,
+				                          crux.stats.carries))
+			end
+			return false
 		elseif what == "leave" then
 			if lf.world.space() ~= "exterior" then
 				lf.world.exit()
@@ -402,6 +415,8 @@ end
 --   {"drop", item}      drop a carried quest item here
 --   {"leave"}           out to the exterior
 --   {"activate-global", n}  the object whose action sets global n
+--   {"cross-crux", n}   the Mantellan Crux crossed on foot to its last
+--                       object, which sets global n (lib/crux.lua)
 --   {"ended", days [, rewarded]}  the run ends (with its reward)
 --   {"next", quest}     the chapter started that quest
 --   {"global", n}       the chapter set global n
@@ -567,8 +582,8 @@ local function ending_steps()
 			return uid ~= nil
 		end, 600 },
 		{ "the-mantellan-crux", mq.book("S0000016", {
-			{ "activate-global", 36 }, { "task", "S.17" },
-		}), 3000 },
+			{ "cross-crux", 36 }, { "task", "S.17" },
+		}), 60000 },
 		{ "the-ending", function()
 			if lf.mainquest.ending() == "none" then
 				return false

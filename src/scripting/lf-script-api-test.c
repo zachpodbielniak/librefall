@@ -21,6 +21,8 @@
  *   log()                   watched hooks in firing order, comma separated
  *   screenshot(path)        windowed runs: the next drawn frame as a PNG
  *   screenshot_done()       the capture was written (raises when it failed)
+ *   camera_clearance([max]) room around the camera's eye (M7 acceptance:
+ *                           lf_camera_rig_get_clearance(), windowed runs)
  *
  * M7 contract: the certification helpers (lf-script-api-test-quest.c,
  * U7.2; docs/testing/certification.org):
@@ -480,7 +482,46 @@ host_test_screenshot_done(
 	return TRUE;
 }
 
+/*
+ * lf.test.camera_clearance([max]) -> number
+ * The distance from the camera's eye to the nearest solid geometry, at
+ * most @max (default 2 units); -1 without a collision world, an error
+ * without a game window.  Windowed checks assert the third-person camera is not inside
+ * or against a wall.
+ */
+static gboolean
+host_test_camera_clearance(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfScriptApi *self;
+	LfGame *game;
+	gdouble max_distance;
+
+	(void)scripting;
+	self = LF_SCRIPT_API(user_data);
+	if (!lf_script_check_arity("lf.test.camera_clearance", n_args, 0, 1, error))
+		return FALSE;
+	max_distance = 2.0;
+	if (n_args > 0 && !lf_script_require_number("lf.test.camera_clearance", args, 0,
+	                                            &max_distance, error))
+		return FALSE;
+	game = lf_script_api_require_game(self, "lf.test.camera_clearance", error);
+	if (game == NULL)
+		return FALSE;
+	g_value_init(return_value, G_TYPE_DOUBLE);
+	g_value_set_double(return_value,
+	                   (gdouble)lf_camera_rig_get_clearance(lf_game_get_rig(game),
+	                                                        (gfloat)max_distance));
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_test_functions[] = {
+	{ "lf_test_camera_clearance", host_test_camera_clearance },
 	{ "lf_test_quit", host_test_quit },
 	{ "lf_test_assert", host_test_assert },
 	{ "lf_test_assert_eq", host_test_assert_eq },

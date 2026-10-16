@@ -265,6 +265,9 @@ game_actions(LfGame *game)
 		                         lf_input_is_down(game->input, "attack"));
 		if (lf_input_was_pressed(game->input, "ready-weapon"))
 			lf_melee_toggle_ready(melee);
+		/* M7: activating lowers a drawn bow without a shot (BowDrawback) */
+		if (lf_input_was_pressed(game->input, "activate"))
+			lf_melee_lower_bow(melee);
 	}
 
 	save = lf_session_get_save_game(game->session);
@@ -736,13 +739,11 @@ session_input(LfGame *game)
 		game->sneaking = !game->sneaking;
 
 	if (lf_camera_rig_get_mode(game->rig) != LF_CAMERA_MODE_FREE) {
-		input.forward = (lf_input_is_down(game->input, "move-forward") ? 1.0f : 0.0f) -
-		                (lf_input_is_down(game->input, "move-backward") ? 1.0f : 0.0f);
-		input.right = (lf_input_is_down(game->input, "strafe-right") ? 1.0f : 0.0f) -
-		              (lf_input_is_down(game->input, "strafe-left") ? 1.0f : 0.0f);
-		input.up = (lf_input_is_down(game->input, "jump") ? 1.0f : 0.0f) -
-		           (lf_input_is_down(game->input, "crouch") ? 1.0f : 0.0f);
-		input.run = lf_input_is_down(game->input, "run");
+		/* M7: auto-run, slide and the left stick are in the frame */
+		input.forward = game->frame_controls.forward;
+		input.right = game->frame_controls.right;
+		input.up = game->frame_controls.up;
+		input.run = game->frame_controls.run;
 		input.sneak = toggle ? game->sneaking : lf_input_is_down(game->input, "sneak");
 		input.crouch = lf_input_is_down(game->input, "crouch");
 		input.jump = lf_input_was_pressed(game->input, "jump");
@@ -828,13 +829,10 @@ update_session(
 	/* the rig moves only the free camera; the body is the motor's */
 	memset(&still, 0, sizeof(still));
 	if (lf_camera_rig_get_mode(game->rig) == LF_CAMERA_MODE_FREE) {
-		still.forward = (lf_input_is_down(game->input, "move-forward") ? 1.0f : 0.0f) -
-		                (lf_input_is_down(game->input, "move-backward") ? 1.0f : 0.0f);
-		still.right = (lf_input_is_down(game->input, "strafe-right") ? 1.0f : 0.0f) -
-		              (lf_input_is_down(game->input, "strafe-left") ? 1.0f : 0.0f);
-		still.up = (lf_input_is_down(game->input, "jump") ? 1.0f : 0.0f) -
-		           (lf_input_is_down(game->input, "crouch") ? 1.0f : 0.0f);
-		still.run = lf_input_is_down(game->input, "run");
+		still.forward = game->frame_controls.forward;
+		still.right = game->frame_controls.right;
+		still.up = game->frame_controls.up;
+		still.run = game->frame_controls.run;
 	}
 	lf_camera_rig_update(game->rig, &still, (gfloat)delta);
 	sync_rig(game, 0.0);
@@ -1155,6 +1153,7 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 		g_clear_pointer(&self->game->features, g_ptr_array_unref);
 	}
 	/* GPU data goes while the window (and its context) still exists */
+	g_clear_object(&self->game->retro_target);
 	if (self->game->overworld != NULL)
 		lf_overworld_release_gpu(self->game->overworld);
 	if (self->game->session != NULL) {
@@ -1190,8 +1189,6 @@ lf_game_window_on_mouse_look(
 	LfGame *game;
 	gdouble sensitivity;
 	gboolean invert;
-	gfloat yaw;
-	gfloat pitch;
 
 	game = LF_GAME_WINDOW(template)->game;
 	if (!game->world_ready || !game->captured || game->mouse_settle > 0)
@@ -1222,10 +1219,10 @@ lf_game_window_on_mouse_look(
 	             "camera-invert-y", &invert,
 	             NULL);
 
-	lf_camera_rig_get_look(game->rig, &yaw, &pitch);
-	yaw -= delta_x * (gfloat)sensitivity;
-	pitch += (invert ? delta_y : -delta_y) * (gfloat)sensitivity;
-	lf_camera_rig_set_look(game->rig, yaw, pitch);
+	/* M7: through the smoother (controls.mouse-smoothing); pre_update
+	 * applies it to the rig after the input poll */
+	lf_controls_add_mouse_look(&game->controls, -delta_x * (gfloat)sensitivity,
+	                           (invert ? delta_y : -delta_y) * (gfloat)sensitivity);
 }
 
 /* a window that loses focus gives the pointer back */
@@ -1235,6 +1232,48 @@ lf_game_window_on_focus_lost(LrgGameTemplate *template)
 	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->on_focus_lost(template);
 	if (LF_GAME_WINDOW(template)->game->captured)
 		set_capture(LF_GAME_WINDOW(template), FALSE);
+}
+
+/*
+ * apply_controls:
+ * M7 acceptance: computes this frame's LfControlsFrame (none while a
+ * window is open), turns the rig by the key and stick look and the
+ * smoothed mouse look, levels it on center-view, and hands the
+ * switch-hand key to the melee.
+ */
+static void
+apply_controls(
+	LfGame *game,
+	gfloat  delta
+){
+	gdouble smoothing;
+	gfloat mouse_yaw;
+	gfloat mouse_pitch;
+	gfloat yaw;
+	gfloat pitch;
+
+	if (game->ui != NULL && lf_ui_windows_any_open(game->ui)) {
+		memset(&game->frame_controls, 0, sizeof(game->frame_controls));
+		lf_controls_clear_mouse_look(&game->controls);
+		return;
+	}
+	lf_controls_frame(&game->controls, game->input, game->config, delta, &game->frame_controls);
+
+	g_object_get(game->config, "controls-mouse-smoothing", &smoothing, NULL);
+	lf_controls_take_mouse_look(&game->controls, smoothing, delta, &mouse_yaw, &mouse_pitch);
+	if (game->frame_controls.turn != 0.0f || game->frame_controls.pitch != 0.0f ||
+	    mouse_yaw != 0.0f || mouse_pitch != 0.0f || game->frame_controls.center) {
+		lf_camera_rig_get_look(game->rig, &yaw, &pitch);
+		yaw += game->frame_controls.turn + mouse_yaw;
+		pitch += game->frame_controls.pitch + mouse_pitch;
+		if (game->frame_controls.center)
+			pitch = 0.0f;
+		lf_camera_rig_set_look(game->rig, yaw, pitch);
+	}
+
+	if (game->session != NULL && lf_session_get_melee(game->session) != NULL &&
+	    lf_input_was_pressed(game->input, "switch-hand"))
+		lf_melee_switch_hand(lf_session_get_melee(game->session));
 }
 
 /*
@@ -1257,12 +1296,54 @@ lf_game_route_ui_input(LfGame *game)
 	x = (gfloat)grl_input_get_mouse_x();
 	y = (gfloat)grl_input_get_mouse_y();
 	consumed = FALSE;
+
+	/*
+	 * M7: the gamepad's UI pointer (DFU's controller cursor): the left
+	 * stick moves it from where the mouse is, ui-click / ui-right-click
+	 * / ui-middle-click press its buttons and ui-back is Escape; the
+	 * mouse takes over again when it moves.
+	 */
+	{
+		gint width;
+		gint height;
+
+		width = height = 0;
+		if (game->window != NULL)
+			lrg_game_template_get_window_size(LRG_GAME_TEMPLATE(game->window), &width, &height);
+		game->pad_pointer = lf_controls_pointer(&game->controls, game->input, game->config,
+		                                        game->frame_delta, x, y, width, height, &x, &y);
+		game->pad_pointer_at[0] = x;
+		game->pad_pointer_at[1] = y;
+	}
+
 	lf_ui_manager_pointer_move(game->ui, x, y);
 	if (grl_input_is_mouse_button_pressed(GRL_MOUSE_BUTTON_LEFT))
 		consumed |= lf_ui_manager_pointer_button(game->ui, 0, TRUE, x, y);
 	if (grl_input_is_mouse_button_released(GRL_MOUSE_BUTTON_LEFT))
 		consumed |= lf_ui_manager_pointer_button(game->ui, 0, FALSE, x, y);
-	if (lf_input_was_pressed(game->input, "pause") && lf_ui_manager_get_focus(game->ui) != NULL)
+	{
+		static const gchar *const pad_clicks[] = { "ui-click", "ui-right-click", "ui-middle-click" };
+		guint b;
+
+		/* presses and releases of the pad's buttons, as the mouse's */
+		for (b = 0; b < G_N_ELEMENTS(pad_clicks); b++) {
+			gboolean down;
+			guint bit;
+
+			down = lf_input_is_down(game->input, pad_clicks[b]);
+			bit = 1u << b;
+			if (down && (game->pad_clicks_down & bit) == 0)
+				consumed |= lf_ui_manager_pointer_button(game->ui, (gint)b, TRUE, x, y);
+			else if (!down && (game->pad_clicks_down & bit) != 0)
+				consumed |= lf_ui_manager_pointer_button(game->ui, (gint)b, FALSE, x, y);
+			if (down)
+				game->pad_clicks_down |= bit;
+			else
+				game->pad_clicks_down &= ~bit;
+		}
+	}
+	if ((lf_input_was_pressed(game->input, "pause") || lf_input_was_pressed(game->input, "ui-back")) &&
+	    lf_ui_manager_get_focus(game->ui) != NULL)
 		consumed |= lf_ui_manager_key(game->ui, "Escape", TRUE);
 
 	/*
@@ -1345,6 +1426,7 @@ lf_game_window_pre_update_body(
 
 	self = LF_GAME_WINDOW(template);
 	game = self->game;
+	game->frame_delta = (gfloat)delta;
 
 	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->pre_update(template, delta);
 
@@ -1430,29 +1512,18 @@ lf_game_window_pre_update_body(
 		lf_camera_rig_toggle_free(game->rig);
 
 
-	move.forward = (lf_input_is_down(game->input, "move-forward") ? 1.0f : 0.0f) -
-	               (lf_input_is_down(game->input, "move-backward") ? 1.0f : 0.0f);
-	move.right = (lf_input_is_down(game->input, "strafe-right") ? 1.0f : 0.0f) -
-	             (lf_input_is_down(game->input, "strafe-left") ? 1.0f : 0.0f);
-	move.up = (lf_input_is_down(game->input, "jump") ? 1.0f : 0.0f) -
-	          (lf_input_is_down(game->input, "crouch") ? 1.0f : 0.0f);
-	move.run = lf_input_is_down(game->input, "run");
+	/*
+	 * M7: this frame's controls (auto-run, slide, key look, the sticks)
+	 * and the smoothed mouse look.  While a window is open the keys and
+	 * sticks belong to it (Home, Insert and Delete pan the maps), so
+	 * nothing moves or turns.
+	 */
+	apply_controls(game, (gfloat)delta);
+	move.forward = game->frame_controls.forward;
+	move.right = game->frame_controls.right;
+	move.up = game->frame_controls.up;
+	move.run = game->frame_controls.run;
 	move.jump = lf_input_was_pressed(game->input, "jump");
-
-	/* keyboard turning for players without a mouse */
-	if (lf_input_is_down(game->input, "turn-left") || lf_input_is_down(game->input, "turn-right")) {
-		gfloat yaw;
-		gfloat pitch;
-		gfloat turn;
-
-		turn = 90.0f * (gfloat)delta;
-		lf_camera_rig_get_look(game->rig, &yaw, &pitch);
-		if (lf_input_is_down(game->input, "turn-left"))
-			yaw += turn;
-		if (lf_input_is_down(game->input, "turn-right"))
-			yaw -= turn;
-		lf_camera_rig_set_look(game->rig, yaw, pitch);
-	}
 
 	if (game->session != NULL) {
 		update_session(game, delta);
@@ -1537,6 +1608,161 @@ take_screenshot(LfGame *game)
  * "front-end": TRUE while the intro, title or character creation is
  * shown instead of the world).  Skipped without handlers.
  */
+/*
+ * retro_size:
+ * M7 acceptance (video.retro-mode, DFU RetroRenderingMode): the 3D
+ * target's size for a @width x @height window, 200 or 400 pixels high
+ * with the window's aspect (square pixels), or FALSE when retro mode is
+ * off.
+ */
+static gboolean
+retro_size(
+	LfGame *game,
+	gint    width,
+	gint    height,
+	gint   *out_width,
+	gint   *out_height
+){
+	gint mode;
+	gint rows;
+
+	g_object_get(game->config, "video-retro-mode", &mode, NULL);
+	switch ((LfRetroMode)mode) {
+	case LF_RETRO_MODE_320X200:
+		rows = 200;
+		break;
+	case LF_RETRO_MODE_640X400:
+		rows = 400;
+		break;
+	case LF_RETRO_MODE_OFF:
+	default:
+		return FALSE;
+	}
+	if (width <= 0 || height <= 0 || height <= rows)
+		return FALSE;
+	*out_height = rows;
+	*out_width = MAX((gint)((gdouble)rows * (gdouble)width / (gdouble)height + 0.5), 1);
+	return TRUE;
+}
+
+/*
+ * lf_game_window_pre_draw:
+ * With video.retro-mode the 3D pass (sky, world, effects) draws into a
+ * low-resolution render texture; draw_ui scales it up with point
+ * sampling before the HUD, which stays at the window's resolution.
+ */
+static void
+lf_game_window_pre_draw(LrgGameTemplate *template)
+{
+	LfGame *game;
+	gint width;
+	gint height;
+	gint rw;
+	gint rh;
+
+	game = LF_GAME_WINDOW(template)->game;
+	game->retro_active = FALSE;
+	lrg_game_template_get_window_size(template, &width, &height);
+	if (game->world_ready && !game->loading && !lf_game_front_end_active(game) &&
+	    retro_size(game, width, height, &rw, &rh)) {
+		if (game->retro_target != NULL && (grl_render_texture_get_width(game->retro_target) != rw ||
+		                                   grl_render_texture_get_height(game->retro_target) != rh))
+			g_clear_object(&game->retro_target);
+		if (game->retro_target == NULL) {
+			game->retro_target = grl_render_texture_new(rw, rh);
+			if (game->retro_target != NULL && grl_render_texture_is_valid(game->retro_target))
+				grl_texture_set_filter(grl_render_texture_get_texture(game->retro_target),
+				                       GRL_TEXTURE_FILTER_POINT);
+		}
+		if (game->retro_target != NULL && grl_render_texture_is_valid(game->retro_target)) {
+			GrlColor *clear;
+			g_autoptr(GrlColor) black = NULL;
+
+			grl_render_texture_begin(game->retro_target);
+			clear = lrg_game_template_get_background_color(template);
+			if (clear == NULL) {
+				black = grl_color_new(0, 0, 0, 255);
+				clear = black;
+			}
+			grl_draw_clear_background(clear);
+			game->retro_active = TRUE;
+		}
+	} else if (game->retro_target != NULL && !game->world_ready) {
+		g_clear_object(&game->retro_target);
+	}
+	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->pre_draw(template);
+}
+
+/*
+ * end_retro:
+ * Called first in the UI pass (the 3D camera has ended): the
+ * low-resolution 3D view is drawn over the whole window, flipped (render
+ * textures are stored bottom up) and point sampled.
+ */
+static void
+end_retro(
+	LfGame *game,
+	gint    width,
+	gint    height
+){
+	GrlTexture *texture;
+	GrlRectangle src;
+	GrlRectangle dst;
+	GrlVector2 origin;
+	GrlColor white;
+
+	if (!game->retro_active)
+		return;
+	game->retro_active = FALSE;
+	grl_render_texture_end(game->retro_target);
+	texture = grl_render_texture_get_texture(game->retro_target);
+	src.x = 0.0f;
+	src.y = 0.0f;
+	src.width = (gfloat)grl_render_texture_get_width(game->retro_target);
+	src.height = -(gfloat)grl_render_texture_get_height(game->retro_target);
+	dst.x = 0.0f;
+	dst.y = 0.0f;
+	dst.width = (gfloat)width;
+	dst.height = (gfloat)height;
+	origin.x = 0.0f;
+	origin.y = 0.0f;
+	white.r = 255;
+	white.g = 255;
+	white.b = 255;
+	white.a = 255;
+	grl_draw_texture_pro(texture, &src, &dst, &origin, 0.0f, &white);
+}
+
+/* M7: the gamepad's UI pointer, a small arrow, when the pad has it */
+static void
+draw_pad_pointer(LfGame *game)
+{
+	GrlColor fill;
+	GrlColor edge;
+	gint x;
+	gint y;
+	gint i;
+
+	if (!game->pad_pointer || game->captured)
+		return;
+	x = (gint)game->pad_pointer_at[0];
+	y = (gint)game->pad_pointer_at[1];
+	fill.r = 255;
+	fill.g = 255;
+	fill.b = 255;
+	fill.a = 255;
+	edge.r = 0;
+	edge.g = 0;
+	edge.b = 0;
+	edge.a = 255;
+	/* an arrow head: rows of growing width, outlined */
+	for (i = 0; i < 12; i++)
+		grl_draw_line(x, y + i, x + i / 2, y + i, &fill);
+	grl_draw_line(x, y, x, y + 12, &edge);
+	grl_draw_line(x, y, x + 6, y + 12, &edge);
+	grl_draw_line(x, y + 12, x + 6, y + 12, &edge);
+}
+
 static void
 emit_draw_hud(
 	LfGame   *game,
@@ -1564,6 +1790,8 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 
 	self = LF_GAME_WINDOW(template);
 	lrg_game_template_get_window_size(LRG_GAME_TEMPLATE(template), &width, &height);
+	/* M7: the retro mode's low-resolution 3D view, under everything */
+	end_retro(self->game, width, height);
 
 	/* M4: the front end draws its own screen (videos, title art) under
 	 * the UI frames (menus, creation windows); draw-hud still fires
@@ -1621,6 +1849,7 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	}
 
 	emit_draw_hud(self->game, width, height, FALSE);
+	draw_pad_pointer(self->game);
 	lf_perf_end(LF_PERF_UI);
 
 	/* last: the capture holds everything this frame drew */
@@ -1654,6 +1883,7 @@ lf_game_window_class_init(LfGameWindowClass *klass)
 	template_class->post_startup = lf_game_window_post_startup;
 	template_class->shutdown = lf_game_window_shutdown;
 	template_class->pre_update = lf_game_window_pre_update;
+	template_class->pre_draw = lf_game_window_pre_draw;
 	template_class->create_initial_state = lf_game_window_create_initial_state;
 	template_class->on_focus_lost = lf_game_window_on_focus_lost;
 	t3d_class->draw_world = lf_game_window_draw_world;
@@ -1747,6 +1977,7 @@ lf_game_class_init(LfGameClass *klass)
 static void
 lf_game_init(LfGame *self)
 {
+	lf_controls_init(&self->controls);
 	self->bobber = lf_head_bobber_new();
 	self->window = NULL;
 	self->features = NULL;

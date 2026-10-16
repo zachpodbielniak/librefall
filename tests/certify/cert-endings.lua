@@ -102,8 +102,8 @@ for _, e in ipairs(ENDINGS) do
 	end })
 	add({ name .. "-the-choice", mq.book("S0000008", book), 20000 })
 	add({ name .. "-the-crux", mq.book("S0000016", {
-		{ "started" }, { "activate-global", 36 }, { "task", "S.17" },
-	}), 3000 })
+		{ "started" }, { "cross-crux", 36 }, { "task", "S.17" },
+	}), 60000 })
 	add({ name .. "-the-ending", function()
 		if not lf.mainquest.completed() then
 			return false

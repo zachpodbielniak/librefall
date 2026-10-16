@@ -94,6 +94,10 @@ Climbing, hanging, rappelling, swimming, water walking, levitation along the loo
 | horse (375) | 10.76 | 17.21 |
 | cart (250) | 7.59 | 12.15 |
 
+* Contacts (M7 acceptance)
+
+Every move records what the body touched (DFU =DaggerfallActionCollision=): the scene object stood on (the move's ground load id) and the scene object a blocked horizontal move ran into (a ray from the waist along the move, the capsule's radius plus the move ahead).  =lf_player_motor_get_contacts(motor, &ground, &wall)= returns them for the last step (=LF_SCENE_OBJECT_LOAD_ID_NONE= for none); a teleport (=lf_player_motor_set_position()=) clears them.  The session sends walk-on and walk-into triggers from them while the player moves ([[file:../interact/actions.org][interact/actions.org]]).  =tests/test-physics.c= =/physics/motor/contacts=.
+
 * Not yet
 
 Riding heights (DFU's =controllerRideHeight=) are not modelled: a rider keeps the standing capsule.

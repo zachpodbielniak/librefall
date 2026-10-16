@@ -103,6 +103,9 @@ static const OptRow video_rows[] = {
 	/* M7 parity (U7.3) */
 	{ "ui.large-hud", "Large HUD", 0.0, 0 },
 	{ "ui.tooltips", "Tooltips", 0.0, 0 },
+	/* M7 acceptance */
+	{ "video.retro-mode", "Retro mode", 0.0, 0 },
+	{ "ui.enhanced-item-lists", "16-item lists", 0.0, 0 },
 	{ NULL, NULL, 0.0, 0 }
 };
 
@@ -130,6 +133,12 @@ static const OptRow controls_rows[] = {
 	/* M7 parity (U7.3) */
 	{ "controls.enable-controller", "Gamepad", 0.0, 0 },
 	{ "controls.joystick-deadzone", "Stick dead zone", 0.05, OPT_PERCENT },
+	/* M7 acceptance */
+	{ "controls.mouse-smoothing", "Mouse smoothing", 0.1, OPT_PERCENT },
+	{ "controls.bow-drawback", "Bow drawback", 0.0, 0 },
+	{ "controls.joystick-look-sensitivity", "Stick look speed", 0.1, 0 },
+	{ "controls.joystick-cursor-sensitivity", "Stick pointer speed", 0.1, 0 },
+	{ "controls.joystick-movement-threshold", "Stick full speed at", 0.05, OPT_PERCENT },
 	{ NULL, NULL, 0.0, 0 }
 };
 
@@ -157,6 +166,8 @@ static const OptRow enhancement_rows[] = {
 	{ "enhancements.enhanced-combat-ai", "Enhanced combat AI", 0.0, 0 },
 	/* M7 parity (U7.3) */
 	{ "enhancements.near-death-warning", "Near-death warning", 0.0, 0 },
+	/* M7 acceptance */
+	{ "enhancements.bow-left-hand-with-switching", "Bow in left hand", 0.0, 0 },
 	{ NULL, NULL, 0.0, 0 }
 };
 

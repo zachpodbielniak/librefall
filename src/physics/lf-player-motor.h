@@ -594,6 +594,27 @@ lf_player_motor_restore_state(
 	GError        **error
 );
 
+/**
+ * lf_player_motor_get_contacts:
+ * @self: an #LfPlayerMotor
+ * @ground: (out) (optional): the scene object the body stood on after
+ *   the last step, %LF_SCENE_OBJECT_LOAD_ID_NONE for none (static
+ *   geometry, terrain, air)
+ * @wall: (out) (optional): the scene object a blocked horizontal move
+ *   ran into during the last step, %LF_SCENE_OBJECT_LOAD_ID_NONE for none
+ *
+ * What the body touched in the last lf_player_motor_step() (Daggerfall
+ * Unity's DaggerfallActionCollision, M7 acceptance): the session sends
+ * them walk-on and walk-into triggers while the player moves, so
+ * teleport pads, pressure plates and traps fire.
+ */
+void
+lf_player_motor_get_contacts(
+	LfPlayerMotor *self,
+	guint64       *ground,
+	guint64       *wall
+);
+
 G_END_DECLS
 
 #endif /* LF_PLAYER_MOTOR_H */

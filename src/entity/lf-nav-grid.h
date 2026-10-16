@@ -236,6 +236,24 @@ lf_nav_grid_project(
 );
 
 /**
+ * lf_nav_grid_get_region:
+ * @self: an #LfNavGrid
+ * @position: (array fixed-size=3): feet position, engine space
+ *
+ * The connected region of the sample under @position
+ * (lf_nav_grid_project()): two positions of one region are joined by
+ * walkable floor (door links count).  The certification's walk through
+ * the Mantellan Crux plans with it (M7 acceptance).
+ *
+ * Returns: the region, 1 or more, or 0 without a sample
+ */
+guint
+lf_nav_grid_get_region(
+	LfNavGrid    *self,
+	const gfloat *position
+);
+
+/**
  * lf_nav_grid_is_connected:
  * @self: an #LfNavGrid
  * @a: (array fixed-size=3): a feet position
@@ -360,6 +378,19 @@ lf_nav_grid_ensure_for_world(
 	LfWorld  *world,
 	GError  **error
 );
+
+/**
+ * lf_nav_grid_forget_for_world:
+ * @world: an #LfWorld
+ *
+ * Drops the grid lf_nav_grid_ensure_for_world() baked for the current
+ * space, so the next call bakes it again with the action models where
+ * they stand now (a lever moved a bridge; M7 acceptance: the
+ * certification's walk through the Mantellan Crux).  Enemies holding a
+ * path keep it until they ask again.
+ */
+void
+lf_nav_grid_forget_for_world(LfWorld *world);
 
 G_END_DECLS
 

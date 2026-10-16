@@ -59,6 +59,8 @@ typedef struct {
 /* template indices the item code names (DFU ItemEnums) */
 #define LF_ITEM_TEMPLATE_GOLD      (276)
 #define LF_ITEM_TEMPLATE_ARROW     (131)
+#define LF_ITEM_TEMPLATE_SHORT_BOW (129)
+#define LF_ITEM_TEMPLATE_LONG_BOW  (130)
 #define LF_ITEM_TEMPLATE_CUIRASS   (102)
 #define LF_ITEM_TEMPLATE_GAUNTLETS (103)
 #define LF_ITEM_TEMPLATE_GREAVES   (104)
@@ -108,6 +110,24 @@ lf_item_template_table_get_equip_rule(
 	LfEquipSlot         *out_pair,
 	LfItemHands         *out_hands
 );
+
+/*
+ * M7 (enhancements.bow-left-hand-with-switching, Daggerfall Unity
+ * BowLeftHandWithSwitching): bows (templates 129 and 130) take the left
+ * hand only (LF_ITEM_HANDS_LEFT_ONLY) instead of both, so a one-handed
+ * weapon stays in the right hand.  The session keeps it in step with its
+ * configuration; it applies to everyone using the table, as DFU's
+ * static ItemEquipTable rule does.
+ */
+void
+lf_item_template_table_set_bow_left_hand(
+	LfItemTemplateTable *self,
+	gboolean             left_hand
+);
+
+/* whether bows take the left hand only (see above) */
+gboolean
+lf_item_template_table_get_bow_left_hand(LfItemTemplateTable *self);
 
 /* the shield bonus and the LfBodyPart bit mask it covers; FALSE for non-shields */
 gboolean

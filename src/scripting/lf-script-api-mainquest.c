@@ -25,6 +25,8 @@
  *   song() -> string|nil         the MIDI.BSA record a quest last played
  *   text() -> string|nil         the last "show text" lines ("\n")
  *   question() -> string|nil     the riddle waiting for an answer
+ *   answers() -> string|nil      its accepted answers, one per line (M7
+ *                                acceptance: the certification's Crux walk)
  *   answer(text) -> bool         answers it (true: right, the way opens)
  *   story_dungeon(map_id) -> bool  a main story dungeon (MAPS map id)
  *   special_area(block) -> bool  a special area block ("S0000161.RDB")
@@ -353,6 +355,27 @@ host_mainquest_question(
 	return TRUE;
 }
 
+/* lf.mainquest.answers() -> "a\nb\n..." or nil: the waiting riddle's answers */
+static gboolean
+host_mainquest_answers(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfMainQuest *main_quest;
+
+	(void)scripting;
+	(void)args;
+	main_quest = require_main_quest(user_data, "lf.mainquest.answers", n_args, 0, 0, error);
+	if (main_quest == NULL)
+		return FALSE;
+	return_lines(return_value, lf_main_quest_get_answers(main_quest));
+	return TRUE;
+}
+
 static gboolean
 host_mainquest_answer(
 	LrgScripting  *scripting,
@@ -435,6 +458,7 @@ const LfHostFunction lf_script_api_mainquest_functions[] = {
 	{ "lf_mainquest_song", host_mainquest_song },
 	{ "lf_mainquest_text", host_mainquest_text },
 	{ "lf_mainquest_question", host_mainquest_question },
+	{ "lf_mainquest_answers", host_mainquest_answers },
 	{ "lf_mainquest_answer", host_mainquest_answer },
 	{ "lf_mainquest_story_dungeon", host_mainquest_story_dungeon },
 	{ "lf_mainquest_special_area", host_mainquest_special_area },

@@ -53,7 +53,8 @@ A door already flagged open (=lf_scene_object_get_open()=) by its builder starts
 - =LfActivation=: =direct= for action objects and for action doors that carry an action;
 - the player's door toggle (=lf_action_system_toggle_door()=, =lf_action_system_bash_door()=): =door= to the door's own action (DFU =ExecuteActionOnToggle=);
 - action chains: =action-object=;
-- walk-on, walk-into and attack come from the motor's contacts and combat (not wired yet; M3).
+- walk-on and walk-into (M7 acceptance, DFU =DaggerfallActionCollision=): the session, after every motor step in which the player moves (forward, back or sideways input; floating, climbing and jumping in place do not count), sends =walk-on= to the object the body stands on and =walk-into= to the object a blocked move ran into (=lf_player_motor_get_contacts()=: the ground's load id, and a waist-high ray along the blocked move), each object at most every 0.12 s.  A walk-on object (=WALK_ON=, 0x01) walked into from the side only counts when stood on, which the ground contact covers.  Teleport pads, pressure plates and walk-into traps fire this way; the Mantellan Crux's pads carry the certification's walk ([[file:../testing/certification.org][testing/certification.org]]).  =tests/test-physics.c= =/physics/motor/contacts= covers the contacts, and the certification's Crux walk the triggers on real pads;
+- attack comes from combat (not wired yet).
 
 =lf_action_system_trigger(object)= is the unconditional form (action-object trigger): scripts and tests use it.  On an action door without an action record it toggles the door without the lock check; on anything else without a record it fails with =LF_ERROR_UNSUPPORTED=.
 

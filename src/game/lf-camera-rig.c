@@ -14,6 +14,10 @@
  * a ray from the head towards the wanted camera position shortens the
  * arm to the first solid hit at once, and the arm eases back out at
  * SPRING_ARM_RETURN_SPEED when the view clears.
+ *
+ * M7 acceptance: the arm also keeps LF_CAMERA_RIG_CLEARANCE of room
+ * around the eye (fourteen short rays), so a wall beside the camera or
+ * the ground below it is never cut by the near plane.
  */
 
 #include "librefall.h"
@@ -22,12 +26,25 @@
 #include <math.h>
 
 #define PITCH_LIMIT (89.0f)
-/* gap kept between the third-person camera and what it hit */
-#define SPRING_ARM_MARGIN (0.2f)
+/* gap kept between the third-person camera and what it hit: a little
+ * more than the clearance, so a wall straight behind passes the
+ * clearance test (arm_with_clearance()) at once */
+#define SPRING_ARM_MARGIN (LF_CAMERA_RIG_CLEARANCE + 0.01f)
 /* shortest arm: the camera never enters the head */
 #define SPRING_ARM_MIN (0.1f)
 /* units per second the arm grows back after an obstruction */
 #define SPRING_ARM_RETURN_SPEED (4.0f)
+/* units the arm shortens per clearance test (arm_with_clearance()) */
+#define SPRING_ARM_STEP (0.15f)
+/*
+ * M7 acceptance: an arm shorter than SPRING_ARM_COLLAPSE (a camera
+ * squeezed against the body in a doorway or a trench) shows nothing but
+ * a wall and half a body, so the eye moves into the head and the body
+ * is hidden (lf_camera_rig_get_body_visible()) until the arm is longer
+ * than SPRING_ARM_EXPAND again (the gap keeps it from flickering).
+ */
+#define SPRING_ARM_COLLAPSE (1.0f)
+#define SPRING_ARM_EXPAND (1.3f)
 #define DEG2RAD(d) ((gfloat)((d) * G_PI / 180.0))
 
 struct _LfCameraRig {
@@ -53,6 +70,8 @@ struct _LfCameraRig {
 	gfloat            eye_height;
 	LfCollisionWorld *collision;   /* owned, nullable */
 	gfloat            arm;         /* current arm length, < 0 = full */
+	gboolean          collapsed;   /* the arm is too short: the eye moved
+	                                * into the head (M7 acceptance) */
 
 	/* M3 (U3.5): the hit recoil, Daggerfall Unity's CameraRecoiler */
 	gfloat            recoil_timer;       /* radians left, <= 0: none */
@@ -473,6 +492,99 @@ arm_geometry(
 	*length = len;
 }
 
+/*
+ * The fourteen probe directions of a clearance test: the six axes and
+ * the eight cube diagonals (normalised when used).
+ */
+static const gfloat probe_dirs[14][3] = {
+	{ 1.0f, 0.0f, 0.0f }, { -1.0f, 0.0f, 0.0f },
+	{ 0.0f, 1.0f, 0.0f }, { 0.0f, -1.0f, 0.0f },
+	{ 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, -1.0f },
+	{ 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, -1.0f },
+	{ 1.0f, -1.0f, 1.0f }, { 1.0f, -1.0f, -1.0f },
+	{ -1.0f, 1.0f, 1.0f }, { -1.0f, 1.0f, -1.0f },
+	{ -1.0f, -1.0f, 1.0f }, { -1.0f, -1.0f, -1.0f }
+};
+
+/*
+ * Distance from @point to the nearest solid geometry along the probe
+ * directions, at most @max_distance.  Rays are double-sided, so a point
+ * just inside a wall reports the wall too.
+ */
+static gfloat
+clearance_at(
+	LfCameraRig  *self,
+	const gfloat *point,
+	gfloat        max_distance
+){
+	gfloat nearest;
+	guint i;
+
+	nearest = max_distance;
+	for (i = 0; i < G_N_ELEMENTS(probe_dirs); i++) {
+		LfCollisionHit hit;
+		gfloat dir[3];
+		gfloat len;
+
+		len = sqrtf(probe_dirs[i][0] * probe_dirs[i][0] + probe_dirs[i][1] * probe_dirs[i][1] +
+		            probe_dirs[i][2] * probe_dirs[i][2]);
+		dir[0] = probe_dirs[i][0] / len;
+		dir[1] = probe_dirs[i][1] / len;
+		dir[2] = probe_dirs[i][2] / len;
+		if (lf_collision_world_raycast_solid(self->collision, point, dir, nearest, &hit) &&
+		    hit.distance < nearest)
+			nearest = MAX(hit.distance, 0.0f);
+	}
+	return nearest;
+}
+
+/*
+ * Shortens @arm (along @dir from @head) until the eye has
+ * LF_CAMERA_RIG_CLEARANCE of room around it, in SPRING_ARM_STEP steps,
+ * never below SPRING_ARM_MIN.  The centre ray alone keeps the camera
+ * out of what lies behind it; a wall nearly parallel to the arm (the
+ * side of a dungeon entrance or a house beside the player) is hit far
+ * along the ray or not at all, and would sit inside the near plane.
+ */
+static gfloat
+arm_with_clearance(
+	LfCameraRig  *self,
+	const gfloat *head,
+	const gfloat *dir,
+	gfloat        arm
+){
+	while (arm > SPRING_ARM_MIN) {
+		gfloat eye[3];
+
+		eye[0] = head[0] + dir[0] * arm;
+		eye[1] = head[1] + dir[1] * arm;
+		eye[2] = head[2] + dir[2] * arm;
+		if (clearance_at(self, eye, LF_CAMERA_RIG_CLEARANCE) >= LF_CAMERA_RIG_CLEARANCE)
+			break;
+		arm = MAX(arm - SPRING_ARM_STEP, SPRING_ARM_MIN);
+	}
+	return arm;
+}
+
+/*
+ * lf_camera_rig_get_clearance:
+ * The clearance of the eye the renderer uses this frame.
+ */
+gfloat
+lf_camera_rig_get_clearance(
+	LfCameraRig *self,
+	gfloat       max_distance
+){
+	gfloat eye[3];
+
+	g_return_val_if_fail(LF_IS_CAMERA_RIG(self), -1.0f);
+
+	if (self->collision == NULL)
+		return -1.0f;
+	lf_camera_rig_get_eye(self, eye);
+	return clearance_at(self, eye, MAX(max_distance, 0.0f));
+}
+
 /* Longest arm the geometry allows right now (the full length when clear). */
 static gfloat
 arm_allowed(
@@ -503,17 +615,67 @@ update_spring_arm(
 
 	if (self->mode != LF_CAMERA_MODE_THIRD_PERSON || self->collision == NULL) {
 		self->arm = -1.0f;
+		self->collapsed = FALSE;
 		return;
 	}
 
 	arm_geometry(self, head, dir, &length);
 	allowed = arm_allowed(self, head, dir, length);
+	/* room around the eye: walls beside the camera, the ground below */
+	allowed = arm_with_clearance(self, head, dir, allowed);
 	if (self->arm < 0.0f || self->arm > length)
 		self->arm = length;
 	if (allowed < self->arm)
 		self->arm = allowed;
 	else
 		self->arm = MIN(allowed, self->arm + SPRING_ARM_RETURN_SPEED * MAX(delta, 0.0f));
+
+	/* a squeezed arm moves the eye into the head (hysteresis) */
+	if (self->arm < MIN(SPRING_ARM_COLLAPSE, length))
+		self->collapsed = TRUE;
+	else if (self->arm >= MIN(SPRING_ARM_EXPAND, length))
+		self->collapsed = FALSE;
+}
+
+/*
+ * Whether the third-person eye sits in the head this frame: the arm was
+ * squeezed (update_spring_arm()) or the geometry allows less than
+ * SPRING_ARM_COLLAPSE right now.  @arm receives the arm otherwise.
+ */
+static gboolean
+third_person_collapsed(
+	LfCameraRig *self,
+	gfloat      *head,
+	gfloat      *dir,
+	gfloat      *arm
+){
+	gfloat length;
+
+	arm_geometry(self, head, dir, &length);
+	*arm = arm_allowed(self, head, dir, length);
+	if (self->arm >= 0.0f)
+		*arm = MIN(*arm, self->arm);
+	return self->collapsed || *arm < MIN(SPRING_ARM_COLLAPSE, length);
+}
+
+/*
+ * lf_camera_rig_get_body_visible:
+ * Third person with an arm long enough to show the body.
+ */
+gboolean
+lf_camera_rig_get_body_visible(LfCameraRig *self)
+{
+	gfloat head[3];
+	gfloat dir[3];
+	gfloat arm;
+
+	g_return_val_if_fail(LF_IS_CAMERA_RIG(self), FALSE);
+
+	if (self->mode != LF_CAMERA_MODE_THIRD_PERSON)
+		return FALSE;
+	if (self->collision == NULL)
+		return TRUE;
+	return !third_person_collapsed(self, head, dir, &arm);
 }
 
 void
@@ -537,14 +699,16 @@ lf_camera_rig_get_eye(
 		if (self->collision != NULL) {
 			gfloat head[3];
 			gfloat dir[3];
-			gfloat length;
 			gfloat arm;
 
-			/* never further than the geometry allows this frame */
-			arm_geometry(self, head, dir, &length);
-			arm = arm_allowed(self, head, dir, length);
-			if (self->arm >= 0.0f)
-				arm = MIN(arm, self->arm);
+			/* never further than the geometry allows this frame; a
+			 * squeezed arm puts the eye in the head */
+			if (third_person_collapsed(self, head, dir, &arm)) {
+				eye[0] = head[0];
+				eye[1] = head[1];
+				eye[2] = head[2];
+				return;
+			}
 			eye[0] = head[0] + dir[0] * arm;
 			eye[1] = head[1] + dir[1] * arm;
 			eye[2] = head[2] + dir[2] * arm;
@@ -582,7 +746,7 @@ lf_camera_rig_get_target(
 	g_return_if_fail(LF_IS_CAMERA_RIG(self));
 	g_return_if_fail(target != NULL);
 
-	if (self->mode == LF_CAMERA_MODE_THIRD_PERSON) {
+	if (self->mode == LF_CAMERA_MODE_THIRD_PERSON && lf_camera_rig_get_body_visible(self)) {
 		/* look at the pivot so the player stays framed */
 		pivot(self, target);
 		return;
@@ -684,6 +848,7 @@ lf_camera_rig_set_collision_world(
 
 	g_set_object(&self->collision, world);
 	self->arm = -1.0f;
+	self->collapsed = FALSE;
 }
 
 /* --- M3: hit recoil (U3.5) --- */

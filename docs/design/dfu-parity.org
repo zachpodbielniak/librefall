@@ -26,12 +26,12 @@ Verdicts:
 | Windows | 50 | 10 | 0 | 11 | 71 |
 | HUD and UI components | 17 | 9 | 0 | 8 | 34 |
 | Gameplay features | 26 | 7 | 0 | 2 | 35 |
-| Settings | 46 | 9 | 12 | 23 | 90 |
-| Input actions | 19 | 3 | 5 | 2 | 29 |
+| Settings | 51 | 10 | 6 | 23 | 90 |
+| Input actions | 24 | 3 | 0 | 2 | 29 |
 
 Counts are table rows; a row may group related DFU settings or actions (the 35 =[Effects]= settings are one row, the shadow settings another).
 
-Every window, HUD part and gameplay feature now has an equivalent (the breath bar since the M7 integration); the =partial= rows name their differences.  The =missing= rows are settings and input actions of secondary importance (look up/down keys, auto-run, shadows, retro rendering), each assigned below ([[*Open items and requests][Open items and requests]]).
+Every window, HUD part and gameplay feature now has an equivalent (the breath bar since the M7 integration); the =partial= rows name their differences.  Since the M7 acceptance fixes every input action and every control setting has an equivalent (auto-run, slide, key look, analog sticks, the pad's window pointer, mouse smoothing, the bow drawback and the left-hand bow, the enhanced item lists, retro rendering; =tests/test-controls.c=).  The six =missing= rows left are not part of the base game: shadows (classic Daggerfall casts none; the shadow and spell shadow rows), and four optional Daggerfall Unity deviations from classic (random dungeon textures, smaller dungeons, the alternative enemy selection, the undocked large HUD), each justified in its row and below ([[*Open items and requests][Open items and requests]]).
 
 What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui/parity-windows.org]], [[file:../ui/hud-extras.org][ui/hud-extras.org]]):
 
@@ -206,7 +206,7 @@ What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui
 | =MyDaggerfallUnitySavePath= | =saves.dir= | parity | =tests/test-save.c= |
 | =MyDaggerfallUnityScreenshotsPath= | none (=screenshot= action writes beside the saves) | partial | no screenshot directory option |
 | =[Video] ResolutionWidth=, =ResolutionHeight= | =video.width=, =video.height= | parity | options window presets |
-| =RetroRenderingMode= | none | missing | low-resolution retro rendering: a renderer feature for libregnum (backlog) |
+| =RetroRenderingMode= | =video.retro-mode= (M7 acceptance) | parity | =off=, =320x200=, =640x400=: the 3D pass draws into a 200 or 400 pixel high render texture scaled up with point sampling, the HUD stays sharp (=lf-game.c= =lf_game_window_pre_draw()=; =tests/test-controls.c= =/controls/config-keys=; seen in a windowed run) |
 | =PostProcessingInRetroMode=, =RetroModeAspectCorrection=, =PalettizationLUTShift= | none | n/a | Unity post-processing |
 | =UseMipMapsInRetroMode= | =video.texture-filter= (=point-mipmapped=) | parity | render lane |
 | =VSync= | =video.vsync= | parity | |
@@ -214,12 +214,12 @@ What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui
 | =Fullscreen= | =video.fullscreen= | parity | |
 | =ExclusiveFullscreen= | none | n/a | Unity platform option |
 | =FieldOfView= | =video.fov= | parity | |
-| =ShadowResolutionMode=, =DungeonLightShadows=, =InteriorLightShadows=, =ExteriorLightShadows=, =MobileNPCShadows=, =GeneralBillboardShadows=, =NatureBillboardShadows=, =DungeonShadowDistance=, =InteriorShadowDistance=, =ExteriorShadowDistance= (10) | none | missing | librefall's renderer casts no shadows: libregnum lighting backlog |
+| =ShadowResolutionMode=, =DungeonLightShadows=, =InteriorLightShadows=, =ExteriorLightShadows=, =MobileNPCShadows=, =GeneralBillboardShadows=, =NatureBillboardShadows=, =DungeonShadowDistance=, =InteriorShadowDistance=, =ExteriorShadowDistance= (10) | none | missing | not in the base game (classic Daggerfall casts no shadows); a shadow-map renderer would belong in libregnum |
 | =MainFilterMode= | =video.texture-filter= | parity | |
 | =QualityLevel= | none | n/a | Unity quality presets |
 | =AmbientLitInteriors= | =enhancements.*-ambient-light-scale= | partial | ambient scales instead of the switch |
 | =EnableTextureArrays= | none | n/a | Unity renderer detail |
-| =RandomDungeonTextures= | none | missing | DFU's dungeon texture tables (a dungeon builder option; backlog) |
+| =RandomDungeonTextures= | none | missing | not in the base game: an optional DFU deviation that swaps classic dungeon textures; librefall draws the classic textures (deferred deliberately, see [[*Open items and requests][Open items]]) |
 | =CursorWidth=, =CursorHeight= | none | n/a | the system cursor |
 | =[Effects]= (35 settings: antialiasing, ambient occlusion, bloom, motion blur, vignette, depth of field, dither, colour boost) | none | n/a | Unity post-processing (35 rows) |
 | =[Audio] SoundFont= | =audio.soundfont= | parity | |
@@ -235,7 +235,7 @@ What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui
 | =ShopQualityPresentation=, =ShopQualityHUDDelay= | =ui.shop-quality=, =ui.shop-quality-hud-delay= | parity | |
 | =ShowQuestJournalClocksAsCountdown= | =ui.quest-clocks-as-countdown= | parity | |
 | =EnableInventoryInfoPanel= | the inventory's info box | parity | always on |
-| =EnableEnhancedItemLists= | none | missing | the inventory's 16-row lists: inventory window owner (integration) |
+| =EnableEnhancedItemLists= | =ui.enhanced-item-lists= (M7 acceptance) | parity | sixteen 25 x 19 buttons in eight rows of two over their =INVE00I0= cutouts, the arrows moving a row (=lf-ui-item-list.c=, inventory, loot and trade windows); off by default (DFU: on) to keep the classic look; =tests/test-ui-windows.c= =/ui-windows/inventory/enhanced-lists= |
 | =EnableModernConversationStyleInTalkWindow= | =ui.modern-talk-style= | parity | |
 | =IconsPositioningScheme= | none | n/a | cosmetic (the active effect icons' places) |
 | =HelmAndShieldMaterialDisplay= | none | n/a | cosmetic |
@@ -244,7 +244,7 @@ What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui
 | =DungeonExitWagonPrompt= | =ui.dungeon-exit-wagon-prompt= (U7.3) | parity | =tests/test-parity-windows.c= =/parity-windows/wagon-prompt= |
 | =IllegalRestWarning= | =ui.illegal-rest-warning= | parity | =tests/test-crime.c=; on the options window (U7.3) |
 | =LargeHUD= | =ui.large-hud= (U7.3) | parity | =tests/test-parity-windows.c= |
-| =LargeHUDDocked=, =LargeHUDUndockedScale=, =LargeHUDUndockedAlignment=, =LargeHUDUndockedOffsetWeapon= | none | missing | the undocked large HUD (backlog; the bar is always docked) |
+| =LargeHUDDocked=, =LargeHUDUndockedScale=, =LargeHUDUndockedAlignment=, =LargeHUDUndockedOffsetWeapon= | none | missing | an optional DFU layout of the large HUD (classic docks it, as librefall does) |
 | =LargeHUDOffsetHorse= | always on | parity | the riding view rises over the bar |
 | =CanDropQuestItems= | =quests.can-drop-items= | parity | |
 | =RunInBackground= | none | n/a | Unity platform option |
@@ -256,9 +256,9 @@ What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui
 | =EnableSpellShadows= | none | missing | no shadows (above) |
 | =[MeleeAttacks] MeleeAttackDetection=, =MeleeAttackFriendlyProtection= | the melee's hit test | partial | one detection rule; townsfolk are protected by the crime rules |
 | =[Controls] InvertMouseVertical= | =camera.invert-y= | parity | |
-| =MouseLookSmoothingFactor= | none | missing | mouse smoothing (=lf-game.c=, integration) |
+| =MouseLookSmoothingFactor= | =controls.mouse-smoothing= (M7 acceptance) | parity | =PlayerMouseLook.ApplySmoothing=, scaled for the frame rate (=lf-controls.c=); 0 by default (classic, DFU: 0.5); =tests/test-controls.c= =/controls/mouse-smoothing= |
 | =MouseLookSensitivity= | =camera.mouse-sensitivity= | parity | |
-| =JoystickLookSensitivity=, =JoystickCursorSensitivity=, =JoystickMovementThreshold= | none | missing | analog look and cursor (=lf-game.c=, integration; the sticks act as keys) |
+| =JoystickLookSensitivity=, =JoystickCursorSensitivity=, =JoystickMovementThreshold= | =controls.joystick-look-sensitivity=, =controls.joystick-cursor-sensitivity=, =controls.joystick-movement-threshold= (M7 acceptance) | parity | analog look, the pad's window pointer, analog walking speed (=lf-controls.c=); =tests/test-controls.c= =/controls/sticks=, =/controls/pad-pointer= |
 | =JoystickDeadzone= | =controls.joystick-deadzone= (U7.3) | parity | =tests/test-parity-core.c= |
 | =EnableController= | =controls.enable-controller= (U7.3) | parity | =tests/test-parity-core.c= |
 | =HeadBobbing= | =controls.head-bobbing= | parity | |
@@ -271,7 +271,7 @@ What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui
 | =MusicVolume=, =SoundVolume= | =audio.music-volume=, =audio.sfx-volume= | parity | |
 | =InstantRepairs= | =controls.instant-repairs= | parity | |
 | =AllowMagicRepairs= | =controls.allow-magic-repairs= | parity | |
-| =BowDrawback= | none | missing | the bow's hold-to-draw (combat, U7.4's =lf-melee.c=) |
+| =BowDrawback= | =controls.bow-drawback= (M7 acceptance) | parity | held drawn on frame 3, shot on release, lowered after =MaxBowHeldDrawnSeconds= (10) or by activate (=lf-melee.c=); =tests/test-controls.c= =/controls/bow-drawback= |
 | =[Map] AutomapNumberOfDungeons= | =map.dungeon-memory= | parity | |
 | =AutomapDisableMicroMap=, =DungeonMicMapQoL= and its colours | none | n/a | DFU's micro map |
 | =AutomapRememberSliceLevel=, =AutomapAlwaysMaxOutSliceLevel= | the automap camera's slice | partial | the slice resets per opening |
@@ -280,17 +280,17 @@ What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui
 | =[Startup] StartCellX=, =StartCellY=, =StartInDungeon= | =start.cell-x=, =start.cell-y=, =start.in-dungeon= | parity | =tests/test-session.c= |
 | =[Experimental] TerrainDistance= | =world.view-distance= | parity | |
 | =TerrainHeightmapPixelError= | none | n/a | Unity terrain detail |
-| =SmallerDungeons= | none | missing | DFU's trimmed dungeon layouts (dungeon builder, backlog) |
+| =SmallerDungeons= | none | missing | not in the base game: an optional DFU deviation that trims classic dungeon layouts; librefall builds the classic layouts |
 | =CustomBooksImport=, =AssetCacheThreshold= | none | n/a | DFU mod content, Unity cache |
 | =[Enhancements] LypyL_GameConsole= | =lf.*= scripts, the C configuration | n/a | replaced by scripting |
 | =LypyL_ModSystem=, =AssetInjection=, =CompressModdedTextures= | =mods.*=, the VFS overlays | n/a | librefall's mod system |
 | =NearDeathWarning= | =enhancements.near-death-warning= (U7.3) | parity | =tests/test-parity-windows.c= |
-| =AlternateRandomEnemySelection= | none | missing | DFU's alternative encounter table (encounters, backlog) |
+| =AlternateRandomEnemySelection= | none | missing | not in the base game: an optional DFU replacement of classic's encounter table; librefall uses the classic table |
 | =AdvancedClimbing= | =enhancements.advanced-climbing= | parity | movement lane |
 | =DungeonAmbientLightScale=, =NightAmbientLightScale=, =PlayerTorchLightScale=, =PlayerTorchFromItems= | =enhancements.*= | parity | |
 | =CombatVoices=, =EnemyInfighting=, =EnhancedCombatAI= | =enhancements.*= | parity | |
 | =GuildQuestListBox= | =enhancements.guild-quest-list-box= | parity | |
-| =BowLeftHandWithSwitching= | none | missing | with the bow drawback (U7.4) |
+| =BowLeftHandWithSwitching= | =enhancements.bow-left-hand-with-switching= (M7 acceptance) | partial | bows equip left-only beside the right hand's weapon and =switch-hand= picks the attacking hand (=lf-item-template-table.c=, =lf-melee.c=); no extra equip delay on the switch (=BowSwitchDivisor=); =tests/test-controls.c= =/controls/bow-left-hand= |
 | =LoiterLimitInHours= | =enhancements.loiter-limit-hours= | parity | |
 
 Every property of =SettingsManager.cs= appears in a row; related ones share a row.
@@ -307,29 +307,29 @@ Every property of =SettingsManager.cs= appears in a row; related ones share a ro
 | =TurnLeft=, =TurnRight= | =turn-left=, =turn-right= | parity | |
 | =FloatUp=, =FloatDown= | =jump=, =crouch= while flying or swimming | partial | no separate keys |
 | =Jump=, =Crouch=, =Run= | =jump=, =crouch=, =run= | parity | |
-| =Slide= | none | missing | DFU's side step modifier (=lf-game.c=, integration) |
+| =Slide= | =slide= (Left Alt, M7 acceptance) | parity | held, the turn keys strafe (classic's side step; DFU binds the action without using it) (=lf-controls.c=); =tests/test-controls.c= =/controls/slide-key-look= |
 | =Rest= | =rest= | parity | |
 | =Transport= | =transport= (U7.3) | parity | =tests/test-parity-transport.c= |
 | =StealMode=, =GrabMode=, =InfoMode=, =TalkMode= | =mode-steal=, =mode-grab=, =mode-info=, =mode-talk= | parity | |
 | =CastSpell=, =RecastSpell=, =AbortSpell= | =cast-spell=, =recast-spell=, =abort-spell= | parity | |
 | =UseMagicItem= | =use-magic-item= | parity | |
 | =ReadyWeapon=, =SwingWeapon= | =ready-weapon=, =attack= | parity | |
-| =SwitchHand= | =controls.handedness= | partial | an option, not a key |
+| =SwitchHand= | =switch-hand= (H, M7 acceptance) and =controls.handedness= | parity | =lf_melee_switch_hand()=: with the left-hand bow or the =by-hand= rule (=ToggleHand=); =tests/test-controls.c= =/controls/bow-left-hand= |
 | =Status= | =status= (U7.3, unbound by default) | parity | =tests/test-parity-windows.c= |
 | =CharacterSheet=, =Inventory= | =character-sheet=, =inventory= | parity | |
 | =ActivateCenterObject= | =activate= | parity | |
 | =ActivateCursor= | clicking with a free pointer | partial | |
-| =LookUp=, =LookDown=, =CenterView= | none | missing | key look (=lf-game.c=, integration; the mouse looks) |
+| =LookUp=, =LookDown=, =CenterView= | =look-up=, =look-down=, =center-view= (Insert, Delete, Home; M7 acceptance) | parity | 90 degrees per second, the view levelled (=lf-controls.c=); =tests/test-controls.c= =/controls/slide-key-look= |
 | =Sneak= | =sneak= | parity | |
 | =LogBook= | =quest-journal= | parity | |
 | =NoteBook= | =notebook= (U7.3, unbound by default) | parity | =tests/test-parity-windows.c= |
 | =AutoMap=, =TravelMap= | =automap=, =travel-map= | parity | |
 | =QuickSave=, =QuickLoad= | =quicksave=, =quickload= | parity | |
 | =PrintScreen= | =screenshot= | parity | |
-| =AutoRun= | none | missing | (=lf-game.c=, integration) |
+| =AutoRun= | =auto-run= (middle mouse button, M7 acceptance) | parity | a toggle that runs forwards; moving backwards cancels it (=InputManager.ToggleAutorun=, =PlayerSpeedChanger=; =lf-controls.c=); =tests/test-controls.c= =/controls/auto-run= |
 | =Unknown= | none | n/a | |
-| Joystick axes (=MovementHorizontal= ..) | the pad's stick directions as keys (U7.3) | missing | analog movement and look (=lf-game.c=, integration) |
-| Joystick UI actions (=LeftClick= ..) | none | missing | the pad does not drive the UI pointer |
+| Joystick axes (=MovementHorizontal= ..) | the left stick walks, the right stick looks (M7 acceptance); stick directions also bind as keys (U7.3) | partial | analog speed over the dead zone and movement threshold (=FindInputAxisActions=), look at the look sensitivity (=lf-input.c= =lf_input_get_stick()=, =lf-controls.c=); the axes are fixed, not rebindable; =tests/test-controls.c= =/controls/sticks= |
+| Joystick UI actions (=LeftClick= ..) | =ui-click=, =ui-right-click=, =ui-middle-click=, =ui-back= (PadA, PadY, PadX, PadB) and the left stick's pointer (M7 acceptance) | parity | the controller cursor (=lf_controls_pointer()=, drawn as an arrow; =lf_game_route_ui_input()=); =tests/test-controls.c= =/controls/pad-pointer=, =/controls/default-bindings= |
 
 Every value of =InputManager.Actions= appears in a row; the joystick axis and UI action groups are one row each.
 
@@ -339,9 +339,9 @@ To other units (the parity unit does not own their files):
 
 - U7.4: the breath bar (movement lane request 10, =src/ui/lf-ui-hud.c=); the character sheet's curse heads and paper dolls and its logbook button opening the journal (=lf-ui-character-sheet.c=); the bow drawback and left-hand bow (=lf-melee.c=); glowing enemies' lights; the Daedra summoning service.
 - U7.1: the main quest's special areas and dungeons, "play song".
-- M7 integration status: applied the breath bar, the curse heads and paper dolls, glowing enemies' lights, the guild window's Daedra summoning through the Daedra window, the player's bow and its arrows (no drawback or left-hand bow yet), loot books named by their titles; still open: the bow drawback, the logbook button, and the integration and backlog items below.
-- Integration (frozen files): key look (=LookUp=, =LookDown=, =CenterView=), =AutoRun=, =Slide=, analog stick movement and look and mouse smoothing in =lf-game.c=; the enhanced item lists in the inventory window; DFU's surrender prompt and spell crimes (=src/crime/=); the talk window's "copy to logbook".
-- Backlog (libregnum or later milestones): shadows, retro rendering, a BSS reader (the large HUD's compass frames), a CFA reader (the riding animation), random dungeon textures, smaller dungeons, the alternative enemy selection, the undocked large HUD, book items named and priced by their book.
+- M7 integration status: applied the breath bar, the curse heads and paper dolls, glowing enemies' lights, the guild window's Daedra summoning through the Daedra window, the player's bow and its arrows (no drawback or left-hand bow yet), loot books named by their titles; the bow drawback and the left-hand bow followed with the M7 acceptance fixes; still open: the logbook button and the items below.
+- Integration (frozen files) and the M7 acceptance fixes: key look (=LookUp=, =LookDown=, =CenterView=), =AutoRun=, =Slide=, analog stick movement and look, the pad's window pointer, mouse smoothing (=src/game/lf-controls.c=, =lf-game.c=), the enhanced item lists (=lf-ui-item-list.c=), the bow drawback and the left-hand bow with =switch-hand= (=lf-melee.c=, =lf-item-template-table.c=) and retro rendering (=lf-game.c=) are done; still open there: DFU's surrender prompt and spell crimes (=src/crime/=), the talk window's "copy to logbook".
+- Deliberately not done (not part of the base game, which librefall reproduces): shadows (classic Daggerfall casts none; a libregnum shadow-map renderer would be needed), random dungeon textures, smaller dungeons, the alternative enemy selection and the undocked large HUD (DFU options that change the classic game's look or content).  Still backlog: a BSS reader (the large HUD's compass frames), a CFA reader (the riding animation).
 
 Shared files U7.3 touched (additive; see the unit's report): =src/lf-enums.{h,c}= (five window kinds), =src/config/lf-config.c= (seven options and the =transport= binding; =make regen=), =src/session/lf-session.c= (four attach calls), =src/game/lf-new-game.c= (the =backstory= field), =src/game/lf-input.{h,c}= (gamepad keys), =src/physics/lf-player-motor{.h,.c,-private.h}=, =src/physics/lf-head-bobber.{h,c}= (riding), =src/features/lf-feature-builtin.c= (the body), =src/ui/windows/lf-ui-windows.c= (the kinds' roots, the install, the actions), =lf-ui-inventory-window.c= (books, the wagon), =lf-ui-options-window.c= (rows), =travel/lf-ui-travel-map-window.{h,c}= (pick mode), =guild/lf-ui-guild-window.c= (teleport), =tests/test-game-shell.c= (the body's expectations), =docs/hooks/reference.org=.
 

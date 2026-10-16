@@ -242,6 +242,75 @@ lf_input_was_pressed(
 );
 
 /**
+ * LF_INPUT_STICK_AXES:
+ *
+ * Analog axes lf_input_get_stick() reports: graylib's left X, left Y,
+ * right X and right Y (#GrlGamepadAxis 0 .. 3).
+ */
+#define LF_INPUT_STICK_AXES (4)
+
+/**
+ * lf_input_get_stick:
+ * @self: an #LfInput
+ * @axis: a #GrlGamepadAxis from 0 (left X) to 3 (right Y)
+ *
+ * The first gamepad's stick on @axis as of the last lf_input_poll(),
+ * -1 .. 1 (Y grows downwards, as graylib reports it), for analog
+ * movement, look and the pad's UI pointer (M7 acceptance, Daggerfall
+ * Unity's joystick axes; see #LfControls).  Reads 0 while
+ * `controls.enable-controller` is off, without a gamepad, or with a
+ * test reader installed (lf_input_set_reader()) unless
+ * lf_input_inject_stick() holds a value.  The dead zone is the
+ * caller's: it applies to the stick's whole lean, not to one axis.
+ *
+ * Returns: the axis value
+ */
+gfloat
+lf_input_get_stick(
+	LfInput *self,
+	gint     axis
+);
+
+/**
+ * lf_input_inject_stick:
+ * @self: an #LfInput
+ * @axis: a #GrlGamepadAxis from 0 (left X) to 3 (right Y)
+ * @value: the lean, clamped to -1 .. 1
+ * @polls: how many lf_input_poll() calls see it (at least 1)
+ *
+ * Holds a stick at @value for the next @polls polls instead of what the
+ * gamepad reports (tests and scripts; ignored while the controller is
+ * switched off).
+ */
+void
+lf_input_inject_stick(
+	LfInput *self,
+	gint     axis,
+	gfloat   value,
+	guint    polls
+);
+
+/**
+ * lf_input_get_gamepad_enabled:
+ * @self: an #LfInput
+ *
+ * Returns: whether `controls.enable-controller` was on at the last
+ *   lf_input_reload_bindings()
+ */
+gboolean
+lf_input_get_gamepad_enabled(LfInput *self);
+
+/**
+ * lf_input_get_deadzone:
+ * @self: an #LfInput
+ *
+ * Returns: `controls.joystick-deadzone` as of the last
+ *   lf_input_reload_bindings()
+ */
+gfloat
+lf_input_get_deadzone(LfInput *self);
+
+/**
  * lf_input_get_binding_count:
  * @self: an #LfInput
  * @action: an action name

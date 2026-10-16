@@ -32,6 +32,8 @@ video:
   intro: true
   # How world textures are sampled: point, point-mipmapped (Daggerfall Unity's Point filter with mipmaps), bilinear or trilinear; an unknown name keeps point-mipmapped
   texture-filter: "point-mipmapped"
+  # Draw the 3D view at a low resolution and scale it up with point sampling: off, 320x200 (200 pixels high, classic Daggerfall) or 640x400; the HUD and windows stay sharp (Daggerfall Unity RetroRenderingMode; M7) [off, 320x200, 640x400]
+  retro-mode: off
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]
@@ -66,6 +68,16 @@ controls:
   enable-controller: true
   # How far (0 .. 0.9 of the travel) a gamepad stick must lean before its direction counts as a held key (Daggerfall Unity JoystickDeadzone; M7 parity) [0 .. 0.9]
   joystick-deadzone: 0.25
+  # Mouse look smoothing, 0 (off, classic) .. 0.9: the share of the remaining turn kept for later frames at 60 FPS (Daggerfall Unity MouseLookSmoothingFactor, whose default is 0.5; M7) [0 .. 0.9]
+  mouse-smoothing: 0
+  # Bows draw while attack is held and shoot when it is released; off, a click shoots at once (Daggerfall Unity BowDrawback; M7)
+  bow-drawback: false
+  # Scale of the gamepad's right stick look, 120 degrees per second at full lean times this (Daggerfall Unity JoystickLookSensitivity; M7) [0.1 .. 4]
+  joystick-look-sensitivity: 1
+  # Scale of the pointer the gamepad's left stick moves while a window is open, 600 pixels per second at full lean times this; PadA clicks (Daggerfall Unity JoystickCursorSensitivity; M7) [0.1 .. 5]
+  joystick-cursor-sensitivity: 1
+  # How far (0.1 .. 1 of the travel) the gamepad's left stick leans for full walking speed; less lean walks slower (Daggerfall Unity JoystickMovementThreshold; M7) [0.1 .. 1]
+  joystick-movement-threshold: 0.90000000000000002
 
 world:
   # Location to start at (e.g. "Daggerfall", "Privateer's Hold")
@@ -158,6 +170,8 @@ ui:
   tooltips: true
   # Ask a player with a cart at a dungeon's exit door whether to open the wagon before leaving (Daggerfall Unity DungeonExitWagonPrompt; M7 parity)
   dungeon-exit-wagon-prompt: true
+  # The inventory, loot and trade windows' item lists show sixteen smaller buttons, eight rows of two, instead of four rows; the arrows move a row (Daggerfall Unity EnableEnhancedItemLists, whose default is on; M7)
+  enhanced-item-lists: false
 
 enhancements:
   # Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting)
@@ -186,6 +200,8 @@ enhancements:
   combat-voices: true
   # Flicker the view red after damage below 40 % health and throb below 20 % (Daggerfall Unity NearDeathWarning; M7 parity)
   near-death-warning: true
+  # A bow is equipped in the left hand only, leaving the right hand's weapon, and the switch-hand key swaps between them (Daggerfall Unity BowLeftHandWithSwitching; M7)
+  bow-left-hand-with-switching: false
 
 magic:
   # SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the DAGGER directory above it; not found: a message and no standard spells)
@@ -244,13 +260,17 @@ input:
   abort-spell: ["X"]
   activate: ["E"]
   attack: ["MouseLeft"]
+  auto-run: ["MouseMiddle"]
   automap: ["M"]
   cast-spell: ["Backspace"]
+  center-view: ["Home"]
   character-sheet: ["F7"]
   crouch: ["C"]
   inventory: ["I"]
   item-maker: ["Equal"]
   jump: ["Space"]
+  look-down: ["Delete"]
+  look-up: ["Insert"]
   mode-grab: ["F2"]
   mode-info: ["F3"]
   mode-steal: ["F1"]
@@ -267,17 +287,23 @@ input:
   rest: ["R"]
   run: ["LeftShift"]
   screenshot: ["F11"]
+  slide: ["LeftAlt"]
   sneak: ["LeftControl"]
   spellbook: ["B"]
   spellmaker: ["F8"]
   strafe-left: ["A"]
   strafe-right: ["D"]
+  switch-hand: ["H"]
   toggle-camera: ["F5"]
   toggle-free-camera: ["F6"]
   transport: ["T"]
   travel-map: ["V"]
   turn-left: ["Left"]
   turn-right: ["Right"]
+  ui-back: ["PadB"]
+  ui-click: ["PadA"]
+  ui-middle-click: ["PadX"]
+  ui-right-click: ["PadY"]
   use-magic-item: ["U", "N"]
 
 # Optional features: id: true|false or a mapping with enabled: and

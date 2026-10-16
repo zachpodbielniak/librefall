@@ -6,7 +6,7 @@
 #+updated: 2026-10-16T12:00:00-04:00
 #+version: 0.2.0
 
-On by default.  Since M7 (parity unit U7.3) the body is an =LfPlayerBody= ([[file:../entity/player-body.org][entity/player-body.org]]): the townsfolk archive of the player's race, gender and outfit, seen from eight directions (from behind in third person), walking at four frames per second while the player moves and standing otherwise, turned with the camera rig's yaw.  A late =post-update= handler follows the rig's player position and yaw and the session player's character; the =post-draw= handler draws it, only in =third-person= mode.  Deactivation removes both handlers (the feature's owned hooks) and frees the GPU data.  The body is reachable as the feature's object data ="player-body"=.
+On by default.  Since M7 (parity unit U7.3) the body is an =LfPlayerBody= ([[file:../entity/player-body.org][entity/player-body.org]]): the townsfolk archive of the player's race, gender and outfit, seen from eight directions (from behind in third person), walking at four frames per second while the player moves and standing otherwise, turned with the camera rig's yaw.  A late =post-update= handler follows the rig's player position and yaw and the session player's character; the =post-draw= handler draws it, only while =lf_camera_rig_get_body_visible()= (third person with a spring arm long enough to frame the body; a squeezed arm puts the eye in the head, see [[file:../game/camera.org][game/camera.org]]).  Deactivation removes both handlers (the feature's owned hooks) and frees the GPU data.  The body is reachable as the feature's object data ="player-body"=.
 
 | Option  | Default | Meaning                                  |
 |---------+---------+------------------------------------------|

@@ -22,6 +22,9 @@
 -- 12:00 and 00:00 with lf.world.advance_to_hour() and stopped
 -- (world.time-scale 0) so each shot shows that hour.
 --
+-- The quick start's message boxes (the tutorial's question) are closed
+-- as they open: they cover the view and hold the game.
+--
 -- Advances from draw-hud (once per drawn frame), as m3-windows.lua.
 
 -- drawn frames a step may wait for its screenshot or condition
@@ -114,9 +117,15 @@ local steps = {
 		return lf.world.building_door(0) ~= nil
 	  end,
 	  act = function()
-		local door = lf.world.building_door(0)
-		lf.player.approach(door)
-		lf.test.assert_eq(lf.player.activate(), "entered-building", "a building opens")
+		-- the first building whose door opens at noon (homes are locked)
+		local outcome = nil
+		local i = 0
+		while lf.world.building_door(i) ~= nil and outcome ~= "entered-building" and i < 200 do
+			lf.player.approach(lf.world.building_door(i))
+			outcome = lf.player.activate()
+			i = i + 1
+		end
+		lf.test.assert_eq(outcome, "entered-building", "a building opens")
 	  end,
 	  check = function()
 		lf.test.assert_eq(lf.world.space(), "interior", "inside the building")
@@ -163,6 +172,17 @@ local steps = {
 	  end },
 }
 
+-- closes the quest message boxes the quick start's quests open (the
+-- tutorial's question, letters): none may cover a shot, and while one is
+-- open the game (its clock, its lighting) holds
+local function dismiss_messages()
+	local guard = 0
+	while lf.ui.is_open("message-box") and guard < 16 do
+		lf.ui.close("message-box")
+		guard = guard + 1
+	end
+end
+
 local index = 1
 local phase = "act"
 local frames = 0
@@ -173,6 +193,12 @@ function frame(event)
 		return
 	end
 	frames = frames + 1
+	if lf.ui.is_open("message-box") then
+		dismiss_messages()
+		if phase == "wait" then
+			frames = 0
+		end
+	end
 	if phase == "act" then
 		-- a step may wait for a condition before acting (streaming) ...
 		if step.before and not step.before() then
@@ -198,6 +224,7 @@ function frame(event)
 		frames = 0
 	elseif phase == "wait" then
 		if frames >= step.wait then
+			lf.test.assert(not lf.ui.any_open(), step.name .. ": no window covers the view")
 			lf.test.screenshot(step.name .. ".png")
 			phase = "shot"
 			frames = 0

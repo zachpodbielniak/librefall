@@ -19,6 +19,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =video.fov= | number | =65= | 30 .. 120 | Vertical field of view in degrees |
 | =video.intro= | boolean | =true= |  | Play the intro cinematics (ANIM0000.VID, ANIM0011.VID, DAG2.VID) before the title screen; any key skips one |
 | =video.texture-filter= | string | ="point-mipmapped"= |  | How world textures are sampled: point, point-mipmapped (Daggerfall Unity's Point filter with mipmaps), bilinear or trilinear; an unknown name keeps point-mipmapped |
+| =video.retro-mode= | enum | =off= | off, 320x200, 640x400 | Draw the 3D view at a low resolution and scale it up with point sampling: off, 320x200 (200 pixels high, classic Daggerfall) or 640x400; the HUD and windows stay sharp (Daggerfall Unity RetroRenderingMode; M7) |
 | =camera.mode= | enum | =first-person= | free, first-person, third-person | Camera at startup: free, first-person or third-person |
 | =camera.distance= | number | =4= | 1 .. 30 | Third-person camera distance in meters |
 | =camera.shoulder-offset= | number | =0.59999999999999998= | -3 .. 3 | Third-person sideways offset in meters (negative: left shoulder) |
@@ -34,6 +35,11 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =controls.allow-magic-repairs= | boolean | =false= |  | Shops and guilds also repair magic items, which classic Daggerfall refuses (Daggerfall Unity AllowMagicRepairs; M6) |
 | =controls.enable-controller= | boolean | =true= |  | Read the first gamepad: its buttons and stick directions are keys such as "PadA" or "PadLeftUp" in input bindings (Daggerfall Unity EnableController; M7 parity) |
 | =controls.joystick-deadzone= | number | =0.25= | 0 .. 0.9 | How far (0 .. 0.9 of the travel) a gamepad stick must lean before its direction counts as a held key (Daggerfall Unity JoystickDeadzone; M7 parity) |
+| =controls.mouse-smoothing= | number | =0= | 0 .. 0.9 | Mouse look smoothing, 0 (off, classic) .. 0.9: the share of the remaining turn kept for later frames at 60 FPS (Daggerfall Unity MouseLookSmoothingFactor, whose default is 0.5; M7) |
+| =controls.bow-drawback= | boolean | =false= |  | Bows draw while attack is held and shoot when it is released; off, a click shoots at once (Daggerfall Unity BowDrawback; M7) |
+| =controls.joystick-look-sensitivity= | number | =1= | 0.1 .. 4 | Scale of the gamepad's right stick look, 120 degrees per second at full lean times this (Daggerfall Unity JoystickLookSensitivity; M7) |
+| =controls.joystick-cursor-sensitivity= | number | =1= | 0.1 .. 5 | Scale of the pointer the gamepad's left stick moves while a window is open, 600 pixels per second at full lean times this; PadA clicks (Daggerfall Unity JoystickCursorSensitivity; M7) |
+| =controls.joystick-movement-threshold= | number | =0.90000000000000002= | 0.1 .. 1 | How far (0.1 .. 1 of the travel) the gamepad's left stick leans for full walking speed; less lean walks slower (Daggerfall Unity JoystickMovementThreshold; M7) |
 | =world.start-location= | string | ="Daggerfall"= |  | Location to start at (e.g. "Daggerfall", "Privateer's Hold") |
 | =world.start-region= | string | =null= |  | Region used to disambiguate the start location (null: any) |
 | =world.view-distance= | integer | =2= | 1 .. 10 | Streamed terrain radius around the player in world map pixels |
@@ -74,6 +80,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ui.interaction-mode-icon= | string | ="classic"= |  | The activation mode icon beside the vitals: "classic" (MAIN01I0.IMG's art) or "none" (Daggerfall Unity InteractionModeIcon; M7 parity) |
 | =ui.tooltips= | boolean | =true= |  | Show a tooltip over the large HUD's buttons and the M7 windows' buttons while the pointer rests on them (Daggerfall Unity EnableToolTips; M7 parity) |
 | =ui.dungeon-exit-wagon-prompt= | boolean | =true= |  | Ask a player with a cart at a dungeon's exit door whether to open the wagon before leaving (Daggerfall Unity DungeonExitWagonPrompt; M7 parity) |
+| =ui.enhanced-item-lists= | boolean | =false= |  | The inventory, loot and trade windows' item lists show sixteen smaller buttons, eight rows of two, instead of four rows; the arrows move a row (Daggerfall Unity EnableEnhancedItemLists, whose default is on; M7) |
 | =enhancements.enemy-infighting= | boolean | =true= |  | Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting) |
 | =enhancements.enhanced-combat-ai= | boolean | =true= |  | Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI) |
 | =enhancements.dungeon-ambient-light-scale= | number | =1= | 0 .. 1 | Scale of the ambient light inside dungeons (0: only torches and light sources) |
@@ -87,6 +94,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =enhancements.enemy-pathfinding= | boolean | =true= |  | Enemies that cannot see their target follow paths on the dungeon's walk grid (librefall's; off: Daggerfall Unity's steering and search only) |
 | =enhancements.combat-voices= | boolean | =true= |  | Humanoid enemies shout when they attack and when they are hit (Daggerfall Unity CombatVoices) |
 | =enhancements.near-death-warning= | boolean | =true= |  | Flicker the view red after damage below 40 % health and throb below 20 % (Daggerfall Unity NearDeathWarning; M7 parity) |
+| =enhancements.bow-left-hand-with-switching= | boolean | =false= |  | A bow is equipped in the left hand only, leaving the right hand's weapon, and the switch-hand key swaps between them (Daggerfall Unity BowLeftHandWithSwitching; M7) |
 | =magic.spells-path= | string | =null= |  | SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the DAGGER directory above it; not found: a message and no standard spells) |
 | =quests.source= | string | ="qbn"= |  | Where quests come from: qbn (the QBN/QRC files of ARENA2), dfu (Daggerfall Unity quest text from quests.dfu-path) or qbn+dfu-override (QBN, but a quest that also exists as text uses the text) |
 | =quests.dfu-path= | string | =null= |  | A Daggerfall Unity install, its StreamingAssets or its Quests directory (Tables beside it); an explicitly set path without them is an error |

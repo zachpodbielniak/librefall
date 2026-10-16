@@ -16,7 +16,9 @@
 -- history (LGBK00I0.IMG), the book reader (BOOK00I0.IMG with the first
 -- book of the user's BOOKS), and
 -- outside the third-person body: the race's townsperson seen from
--- behind, standing and walking.  The windows hold the simulation, so the
+-- behind, standing and walking (in the entrance's trench the squeezed
+-- spring arm puts the eye in the head; every third-person shot asserts
+-- the camera has room around it).  The windows hold the simulation, so the
 -- script advances from draw-hud.
 
 local SHOT_LIMIT = 600
@@ -77,17 +79,33 @@ local steps = {
 	  act = function()
 		lf.world.exit()
 	  end },
-	{ name = "07-body-standing", wait = 30,
+	{ name = "07-body-in-entrance", wait = 30,
 	  act = function()
 		dismiss_messages()
 		lf.set_camera_mode("third-person")
+	  end,
+	  check = function()
+		-- M7 acceptance: the player stands in the entrance's trench, too
+		-- narrow for the spring arm: the eye moves into the head (no
+		-- half body, no wall across the view) and keeps room around it
+		-- (0.3, LF_CAMERA_RIG_CLEARANCE)
+		local room = lf.test.camera_clearance()
+		lf.test.assert(room >= 0.29, "07: the camera has room around it (" .. room .. ")")
 	  end },
-	{ name = "08-body-walking", wait = 40,
+	{ name = "08-body-walking", wait = 90,
 	  act = function()
+		-- out of the trench: the arm has room, the body walks ahead
 		lf.player.move(1, 0)
 	  end,
 	  check = function()
+		local room = lf.test.camera_clearance()
+		lf.test.assert(room >= 0.29, "08: the camera has room around it (" .. room .. ")")
 		lf.player.stop()
+	  end },
+	{ name = "09-body-standing", wait = 30,
+	  check = function()
+		local room = lf.test.camera_clearance()
+		lf.test.assert(room >= 0.29, "09: the camera has room around it (" .. room .. ")")
 		lf.set_camera_mode("first-person")
 	  end },
 }

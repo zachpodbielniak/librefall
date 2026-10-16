@@ -1441,6 +1441,26 @@ GType lf_weapon_swing_mode_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_WEAPON_SWING_MODE (lf_weapon_swing_mode_get_type())
 
 /**
+ * LfRetroMode:
+ * @LF_RETRO_MODE_OFF: the 3D view at the window's resolution
+ * @LF_RETRO_MODE_320X200: the 3D view drawn 200 pixels high (classic
+ *   Daggerfall's 320 x 200 at 16:10) and scaled up with point sampling
+ * @LF_RETRO_MODE_640X400: the 3D view drawn 400 pixels high and scaled up
+ *
+ * Retro rendering of the 3D view (`video.retro-mode`, Daggerfall
+ * Unity's `RetroRenderingMode`, M7 acceptance); the HUD and windows stay
+ * at the window's resolution.  Nicks: "off", "320x200", "640x400".
+ */
+typedef enum {
+	LF_RETRO_MODE_OFF,
+	LF_RETRO_MODE_320X200,
+	LF_RETRO_MODE_640X400
+} LfRetroMode;
+
+GType lf_retro_mode_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_RETRO_MODE (lf_retro_mode_get_type())
+
+/**
  * LfHandedness:
  * @LF_HANDEDNESS_RIGHT: right hand (classic)
  * @LF_HANDEDNESS_LEFT: left hand, mirrored

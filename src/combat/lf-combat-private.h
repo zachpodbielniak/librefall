@@ -72,6 +72,12 @@ G_BEGIN_DECLS
 /* hit frame of the bow (FPSWeapon.GetHitFrame) */
 #define LF_MELEE_BOW_HIT_FRAME (5)
 
+/* M7 (controls.bow-drawback): the frame a drawn bow holds while attack
+ * is held, and how long it may stay drawn (WeaponManager
+ * MaxBowHeldDrawnSeconds) before it is lowered without a shot */
+#define LF_MELEE_BOW_DRAWN_FRAME (3)
+#define LF_MELEE_BOW_MAX_DRAWN_SECONDS (10.0f)
+
 /* Daggerfall Unity's classicFrameUpdate (frames per second the classic
  * timing formulas divide by) */
 #define LF_MELEE_CLASSIC_FRAME_UPDATE (980.0f)

@@ -7,6 +7,7 @@
 
 #include "librefall.h"
 
+#include <math.h>
 #include <string.h>
 
 typedef struct {
@@ -216,6 +217,12 @@ struct _LfInput {
 	/* M7 parity: controls.enable-controller, controls.joystick-deadzone */
 	gboolean        gamepad_enabled;
 	gfloat          deadzone;
+
+	/* M7 acceptance: the sticks as of the last poll, and injected leans
+	 * (lf_input_inject_stick(); polls 0 = none) */
+	gfloat          sticks[LF_INPUT_STICK_AXES];
+	gfloat          stick_injected[LF_INPUT_STICK_AXES];
+	guint           stick_polls[LF_INPUT_STICK_AXES];
 };
 
 G_DEFINE_FINAL_TYPE(LfInput, lf_input, G_TYPE_OBJECT)
@@ -567,6 +574,25 @@ lf_input_poll(LfInput *self)
 		}
 	}
 
+	/*
+	 * M7 acceptance: the analog sticks.  An injected lean wins; the
+	 * real gamepad is read only through the real reader (a test reader
+	 * stands for every device); a switched-off controller reads 0.
+	 */
+	for (i = 0; i < LF_INPUT_STICK_AXES; i++) {
+		gfloat value;
+
+		value = 0.0f;
+		if (self->stick_polls[i] > 0) {
+			value = self->stick_injected[i];
+			self->stick_polls[i]--;
+		} else if (self->reader == real_reader && grl_input_is_gamepad_available(0)) {
+			value = grl_input_get_gamepad_axis_movement(0, (GrlGamepadAxis)i);
+		}
+		self->sticks[i] = self->gamepad_enabled && isfinite(value) ? CLAMP(value, -1.0f, 1.0f)
+		                                                          : 0.0f;
+	}
+
 	/* injected inputs age one poll; spent ones are let go */
 	for (i = self->injected->len; i > 0; i--) {
 		Injected *held;
@@ -614,4 +640,55 @@ lf_input_get_binding_count(
 
 	a = find_action(self, action);
 	return a != NULL ? a->bindings->len : 0;
+}
+
+/*
+ * lf_input_get_stick:
+ * The value lf_input_poll() sampled; axes outside 0 .. 3 read 0.
+ */
+gfloat
+lf_input_get_stick(
+	LfInput *self,
+	gint     axis
+){
+	g_return_val_if_fail(LF_IS_INPUT(self), 0.0f);
+
+	if (axis < 0 || axis >= LF_INPUT_STICK_AXES)
+		return 0.0f;
+	return self->sticks[axis];
+}
+
+/*
+ * lf_input_inject_stick:
+ * Non-finite values hold the stick centred.
+ */
+void
+lf_input_inject_stick(
+	LfInput *self,
+	gint     axis,
+	gfloat   value,
+	guint    polls
+){
+	g_return_if_fail(LF_IS_INPUT(self));
+
+	if (axis < 0 || axis >= LF_INPUT_STICK_AXES)
+		return;
+	self->stick_injected[axis] = isfinite(value) ? CLAMP(value, -1.0f, 1.0f) : 0.0f;
+	self->stick_polls[axis] = MAX(polls, 1u);
+}
+
+gboolean
+lf_input_get_gamepad_enabled(LfInput *self)
+{
+	g_return_val_if_fail(LF_IS_INPUT(self), FALSE);
+
+	return self->gamepad_enabled;
+}
+
+gfloat
+lf_input_get_deadzone(LfInput *self)
+{
+	g_return_val_if_fail(LF_IS_INPUT(self), 0.0f);
+
+	return self->deadzone;
 }

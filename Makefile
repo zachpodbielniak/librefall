@@ -8,7 +8,8 @@
 #   make              build libregnum (submodule), liblibrefall, librefall, tools
 #   make tests        build and run the hermetic GTest suite
 #   make test-arena2  run the opt-in suite against real Daggerfall data
-#   make test-play    run the scripted play-throughs (tests/play/*.lua, real data)
+#   make test-play    run the scripted play-throughs and the certification
+#                     (tests/play/*.lua, tests/certify/*.lua, real data)
 #   make test-window  windowed checks with screenshots (tests/window/*.lua, display)
 #   make gir          build Librefall-1.gir/.typelib
 #   make DEBUG=1      debug build into build/debug
@@ -68,7 +69,7 @@ GEN_TABLES_H := $(OUTDIR)/gen/lf-tables-data.h
 # Top-level targets
 # =============================================================================
 
-.PHONY: all deps lib bin tools tests test test-arena2 test-play test-certify test-window gir check-deps help regen
+.PHONY: all deps lib bin tools tests test test-arena2 test-play test-play-scripts test-certify test-window gir check-deps help regen
 
 all: check-deps deps
 	@$(MAKE) --no-print-directory lib bin tools
@@ -160,7 +161,18 @@ PLAY_FRAMES ?= 216000
 PLAY_FLAGS ?= --no-window --no-yaml-config --no-c-config --no-mods \
 	--new-game --seed 1 --fixed-dt 0.0166 --frames $(PLAY_FRAMES)
 
+# test-play runs the play scripts, then the certification scripts
+# (test-certify below: the opening, the guilds, the main quest and its
+# endings); test-play-scripts runs the play scripts alone.
 test-play: bin
+	@$(MAKE) --no-print-directory test-play-scripts; play=$$?; \
+	$(MAKE) --no-print-directory test-certify; certify=$$?; \
+	echo ""; \
+	echo "test-play: play scripts $$([ $$play -eq 0 ] && echo passed || echo FAILED)," \
+	     "certification scripts $$([ $$certify -eq 0 ] && echo passed || echo FAILED)"; \
+	[ $$play -eq 0 ] && [ $$certify -eq 0 ]
+
+test-play-scripts: bin
 	@$(ISOLATE); pass=0; fail=0; failed=""; \
 	if [ -z "$(PLAY_SCRIPTS)" ]; then echo "No tests/play/*.lua scripts."; fi; \
 	saves=$$(mktemp -d); \
@@ -270,7 +282,8 @@ help:
 	@echo "  tools        lf-dump and other tools"
 	@echo "  tests        build and run the hermetic GTest suite"
 	@echo "  test-arena2  run reader tests against real Daggerfall data"
-	@echo "  test-play    run tests/play/*.lua headless against real data"
+	@echo "  test-play    run tests/play/*.lua, then tests/certify/*.lua, headless against real data"
+	@echo "  test-play-scripts  only tests/play/*.lua"
 	@echo "  test-certify run tests/certify/*.lua: opening, guilds, main quest, endings"
 	@echo "  test-window  run tests/window/*.lua in a window, keep screenshots"
 	@echo "               (WINDOW_DISPLAY=auto|host|headless|xvfb, WINDOW_TIMEOUT=180)"

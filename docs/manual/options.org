@@ -31,12 +31,12 @@ Pause (Escape twice) or the title menu, *Options*.  Six pages:
 
 | Page | Options |
 |------+---------|
-| Video | resolution *, fullscreen *, vsync *, frame cap *, field of view *, intro videos, UI scale, crosshair, skin * |
+| Video | resolution *, fullscreen *, vsync *, frame cap *, field of view *, intro videos, UI scale, crosshair, skin *, large HUD, tooltips, retro mode, 16-item lists |
 | Audio | master, music and effects volume, music on/off, alternate music, positional sound, the SoundFont * |
-| Controls | mouse sensitivity, invert look, head bobbing, toggle sneak, weapon hand, swing mode, swing sensitivity, camera recoil, start camera * |
+| Controls | mouse sensitivity, invert look, head bobbing, toggle sneak, weapon hand, swing mode, swing sensitivity, camera recoil, start camera *, gamepad, stick dead zone, mouse smoothing, bow drawback, stick look speed, stick pointer speed, stick full speed |
 | Keys | every action and its keys ([[file:controls.org][controls.org]]) |
 | Gameplay | start in the dungeon, skip the intro, skip character creation, quick character, start pixel, tutorial |
-| Enhance | dungeon and night darkness, the player's light, torches from items, the loiter limit, enemy infighting, enhanced combat AI |
+| Enhance | dungeon and night darkness, the player's light, torches from items, the loiter limit, enemy infighting, enhanced combat AI, near-death warning, bow in the left hand |
 
 Click a row (or its arrows) to step its value.  Every change applies at once and is saved to =~/.config/librefall/config.yaml=; options marked * are read at start-up and take effect at the next start.  Only what you changed in the window is written: the other keys of your file and this run's command line overrides are left as they were.  A =config.yaml= that does not parse is never overwritten (the window says "Not saved").
 
@@ -82,6 +82,7 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.fov= | =65= | 30 .. 120 | Vertical field of view in degrees |
 | =video.intro= | =true= | boolean | Play the intro cinematics (ANIM0000.VID, ANIM0011.VID, DAG2.VID) before the title screen; any key skips one |
 | =video.texture-filter= | ="point-mipmapped"= | string | How world textures are sampled: point, point-mipmapped (Daggerfall Unity's Point filter with mipmaps), bilinear or trilinear; an unknown name keeps point-mipmapped |
+| =video.retro-mode= | =off= | off, 320x200, 640x400 | Draw the 3D view at a low resolution and scale it up with point sampling: off, 320x200 (200 pixels high, classic Daggerfall) or 640x400; the HUD and windows stay sharp (Daggerfall Unity RetroRenderingMode; M7) |
 
 ** =camera=
 
@@ -111,6 +112,11 @@ How input feels, the gamepad (M7), and two Daggerfall Unity conveniences for rep
 | =controls.allow-magic-repairs= | =false= | boolean | Shops and guilds also repair magic items, which classic Daggerfall refuses (Daggerfall Unity AllowMagicRepairs; M6) |
 | =controls.enable-controller= | =true= | boolean | Read the first gamepad: its buttons and stick directions are keys such as "PadA" or "PadLeftUp" in input bindings (Daggerfall Unity EnableController; M7 parity) |
 | =controls.joystick-deadzone= | =0.25= | 0 .. 0.9 | How far (0 .. 0.9 of the travel) a gamepad stick must lean before its direction counts as a held key (Daggerfall Unity JoystickDeadzone; M7 parity) |
+| =controls.mouse-smoothing= | =0= | 0 .. 0.9 | Mouse look smoothing, 0 (off, classic) .. 0.9: the share of the remaining turn kept for later frames at 60 FPS (Daggerfall Unity MouseLookSmoothingFactor, whose default is 0.5; M7) |
+| =controls.bow-drawback= | =false= | boolean | Bows draw while attack is held and shoot when it is released; off, a click shoots at once (Daggerfall Unity BowDrawback; M7) |
+| =controls.joystick-look-sensitivity= | =1= | 0.1 .. 4 | Scale of the gamepad's right stick look, 120 degrees per second at full lean times this (Daggerfall Unity JoystickLookSensitivity; M7) |
+| =controls.joystick-cursor-sensitivity= | =1= | 0.1 .. 5 | Scale of the pointer the gamepad's left stick moves while a window is open, 600 pixels per second at full lean times this; PadA clicks (Daggerfall Unity JoystickCursorSensitivity; M7) |
+| =controls.joystick-movement-threshold= | =0.9= | 0.1 .. 1 | How far (0.1 .. 1 of the travel) the gamepad's left stick leans for full walking speed; less lean walks slower (Daggerfall Unity JoystickMovementThreshold; M7) |
 
 ** =world=
 
@@ -193,6 +199,7 @@ The interface.  =skin= =classic= draws Daggerfall's own art on a 320x200 canvas;
 | =ui.interaction-mode-icon= | =classic= | classic, none | The activation mode icon beside the vitals: "classic" (MAIN01I0.IMG's art) or "none" (Daggerfall Unity InteractionModeIcon; M7 parity) |
 | =ui.tooltips= | =true= | boolean | Show a tooltip over the large HUD's buttons and the M7 windows' buttons while the pointer rests on them (Daggerfall Unity EnableToolTips; M7 parity) |
 | =ui.dungeon-exit-wagon-prompt= | =true= | boolean | Ask a player with a cart at a dungeon's exit door whether to open the wagon before leaving (Daggerfall Unity DungeonExitWagonPrompt; M7 parity) |
+| =ui.enhanced-item-lists= | =false= | boolean | The inventory, loot and trade windows' item lists show sixteen smaller buttons, eight rows of two, instead of four rows; the arrows move a row (Daggerfall Unity EnableEnhancedItemLists, whose default is on; M7) |
 
 ** =enhancements=
 
@@ -213,6 +220,7 @@ Daggerfall Unity's optional gameplay enhancements and librefall's own, each name
 | =enhancements.enemy-pathfinding= | =true= | boolean | Enemies that cannot see their target follow paths on the dungeon's walk grid (librefall's; off: Daggerfall Unity's steering and search only) |
 | =enhancements.combat-voices= | =true= | boolean | Humanoid enemies shout when they attack and when they are hit (Daggerfall Unity CombatVoices) |
 | =enhancements.near-death-warning= | =true= | boolean | Flicker the view red after damage below 40 % health and throb below 20 % (Daggerfall Unity NearDeathWarning; M7 parity) |
+| =enhancements.bow-left-hand-with-switching= | =false= | boolean | A bow is equipped in the left hand only, leaving the right hand's weapon, and the switch-hand key swaps between them (Daggerfall Unity BowLeftHandWithSwitching; M7) |
 
 ** =magic=
 

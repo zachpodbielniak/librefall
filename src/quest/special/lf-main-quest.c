@@ -769,6 +769,15 @@ lf_main_quest_get_text(LfMainQuest *self)
 	return (const gchar * const *)self->text;
 }
 
+/* the waiting riddle's accepted answers (NULL without one) */
+const gchar * const *
+lf_main_quest_get_answers(LfMainQuest *self)
+{
+	g_return_val_if_fail(LF_IS_MAIN_QUEST(self), NULL);
+
+	return self->question != NULL ? (const gchar * const *)self->answers : NULL;
+}
+
 /*
  * lf_main_quest_answer:
  * ActivateNext: the next object of the riddle's chain receives an

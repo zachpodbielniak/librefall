@@ -49,6 +49,15 @@ G_BEGIN_DECLS
 #define LF_CAMERA_RIG_GRAVITY (19.6f)
 
 /**
+ * LF_CAMERA_RIG_CLEARANCE:
+ *
+ * Room, engine units, the third-person camera keeps around itself: a
+ * wall closer than this would be cut by the near plane and fill the
+ * view (see lf_camera_rig_get_clearance()).
+ */
+#define LF_CAMERA_RIG_CLEARANCE (0.3f)
+
+/**
  * LF_CAMERA_RIG_JUMP_HEIGHT:
  *
  * Apex height of a jump, engine units.
@@ -263,6 +272,43 @@ lf_camera_rig_get_eye(
 	LfCameraRig *self,
 	gfloat      *eye
 );
+
+/**
+ * lf_camera_rig_get_clearance:
+ * @self: an #LfCameraRig
+ * @max_distance: how far to look, engine units
+ *
+ * How far the camera's eye (lf_camera_rig_get_eye()) is from the
+ * nearest solid geometry of the rig's collision world: the shortest of
+ * fourteen rays (the six axes and the eight diagonals) cast from the
+ * eye.  The third-person spring arm keeps this at least
+ * %LF_CAMERA_RIG_CLEARANCE so the near plane never cuts a wall beside
+ * the camera (M7 acceptance); windowed checks assert it through
+ * lf.test.camera_clearance().
+ *
+ * Returns: the distance, @max_distance when nothing is that close, or
+ *   -1 without a collision world
+ */
+gfloat
+lf_camera_rig_get_clearance(
+	LfCameraRig *self,
+	gfloat       max_distance
+);
+
+/**
+ * lf_camera_rig_get_body_visible:
+ * @self: an #LfCameraRig
+ *
+ * Whether the third-person body should be drawn: the rig is in third
+ * person and its spring arm is long enough to frame the body.  When
+ * walls squeeze the arm below a metre (a doorway, the trench of a
+ * dungeon entrance) the eye moves into the head, looking ahead as in
+ * first person, until the arm has room again (M7 acceptance).
+ *
+ * Returns: %TRUE when the body is in view
+ */
+gboolean
+lf_camera_rig_get_body_visible(LfCameraRig *self);
 
 /**
  * lf_camera_rig_get_target:

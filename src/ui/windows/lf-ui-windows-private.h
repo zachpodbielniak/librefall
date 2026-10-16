@@ -33,6 +33,10 @@ G_BEGIN_DECLS
 /* rows of an item list (DFU ItemListScroller, 4 item mode) */
 #define LF_UI_WIN_LIST_ROWS (4)
 
+/* M7: item buttons an item list builds, the enhanced lists' 16 (8 rows
+ * of 2, ui.enhanced-item-lists); the classic mode shows the first 4 */
+#define LF_UI_WIN_LIST_SLOTS (16)
+
 /* rows of the save window's slot list (129 pixels of 8-pixel rows) */
 #define LF_UI_WIN_SLOT_ROWS (16)
 
@@ -256,6 +260,59 @@ lf_ui_windows_set_front_end(
 	LfUiManager *ui,
 	LfFrontEnd  *front_end
 );
+
+/* --- item lists (lf-ui-item-list.c, M7: ui.enhanced-item-lists) --- */
+
+/* whether the item lists show 16 items (ui.enhanced-item-lists) */
+G_GNUC_INTERNAL gboolean
+lf_ui_win_list_enhanced(LfUiWindows *w);
+
+/* items shown at once: 16 enhanced, else LF_UI_WIN_LIST_ROWS */
+G_GNUC_INTERNAL guint
+lf_ui_win_list_visible(gboolean enhanced);
+
+/*
+ * keeps @scroll (the first item shown) on a row start and no further
+ * than the last full page of @count items
+ */
+G_GNUC_INTERNAL void
+lf_ui_win_list_clamp(
+	gboolean  enhanced,
+	guint     count,
+	guint    *scroll
+);
+
+/* one arrow click: a row up or down (2 items enhanced, else 1) */
+G_GNUC_INTERNAL void
+lf_ui_win_list_scroll(
+	gboolean  enhanced,
+	gboolean  down,
+	guint    *scroll
+);
+
+/*
+ * the rect of item button @slot inside the list, right of the arrows at
+ * @left: 50 x 38 rows, or enhanced 25 x 19 in two columns
+ * (ItemListScroller itemButtonRects4 / itemButtonRects16)
+ */
+G_GNUC_INTERNAL void
+lf_ui_win_list_slot_rect(
+	gboolean  enhanced,
+	guint     slot,
+	gfloat    left,
+	gfloat   *x,
+	gfloat   *y,
+	gfloat   *width,
+	gfloat   *height
+);
+
+/*
+ * the background of enhanced item button @slot: its cutout of the
+ * inventory art (ItemListScroller itemCutoutRects16 of INVE00I0.IMG),
+ * as a texture source
+ */
+G_GNUC_INTERNAL gchar *
+lf_ui_win_list_slot_back(guint slot);
 
 /* the session (new reference), or NULL when it is gone */
 G_GNUC_INTERNAL LfSession *

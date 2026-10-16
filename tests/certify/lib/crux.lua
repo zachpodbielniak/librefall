@@ -1,0 +1,767 @@
+-- crux.lua - the certification's walk through the Mantellan Crux
+--
+-- Copyright (C) 2026 Zach Podbielniak
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+--
+-- Loaded with `local crux = require("lib.crux")` by lib/mainquest.lua.
+-- Not a certification itself.
+--
+-- S0000016 sends the player into the Mantellan Crux; the quest goes on
+-- when the Crux's last object (its RDB action sets global 36) is
+-- activated.  crux.walk() crosses the Crux as a player does, from where
+-- the quest put them:
+--
+--   1. The map.  The dungeon's walk grid (lf.nav) is sampled over the
+--      Crux's extent: every floor sample with its connected region.
+--      Regions join by drops (a floor within 1.5 m sideways and 0.4 ..
+--      12 m below a sample of another region: the player walks off the
+--      edge and falls), by the Crux's teleporters (an RDB "teleport"
+--      action set off by walking onto it or activating it, the arrival
+--      its next object) and by its riddles (a "show text with input"
+--      action whose right answer runs the chain on to a teleporter).
+--   2. The route.  Dijkstra from the player's region to the last
+--      object's: drops, teleporters and riddles cost their walk, and a
+--      region the map cannot join (a lift, a moving bridge, a door the
+--      walk grid does not see through) is crossed by carrying the player
+--      to the next object's standing point (lf.player.teleport), at a
+--      cost far above any walk, so the route carries only where the map
+--      has no way.
+--   3. The walk.  Inside a region the player walks the walk grid's path
+--      (lf.nav.path, lf.player.walk_to waypoint by waypoint); a drop is
+--      a walk off the edge; a teleporter is walked onto (walk-on
+--      triggers) or activated (lf.player.activate: the player's own
+--      activation ray and trigger flags); a riddle is activated, its
+--      question read (lf.mainquest.question) and answered
+--      (lf.mainquest.answers: the answers TEXT.RSC accepts) through the
+--      main quest's riddle path; the last object is activated by the
+--      player.  A walk that stalls is carried to its goal.
+--
+-- What the walk did is logged ("crux: ...") and counted: crux.stats
+-- (metres walked, drops, teleporters, riddles, carries).  The walk
+-- asserts that the global was set by the player's activation of the
+-- last object.
+
+local crux = {}
+
+-- the map's sampling (metres): a column every SAMPLE_XZ, a projection
+-- every SAMPLE_Y down the column (lf.nav.project looks 3 m down)
+local SAMPLE_XZ = 1.5
+local SAMPLE_Y = 3.0
+-- a drop: sideways within DROP_REACH, down 0.42 .. DROP_MAX
+local DROP_REACH = 1.6
+local DROP_MAX = 12.0
+-- the cost of carrying the player across a gap the map cannot join: a
+-- base far above a walk, and more per metre than any route of the
+-- Crux's own teleporters, so carries stay few and short
+local CARRY_BASE = 50.0
+local CARRY_PER_M = 5.0
+-- the walk grid's search limit for long paths
+local PATH_SEARCH = 2000000
+-- ticks a waypoint may take, a teleporter may take to fire
+local WAYPOINT_TICKS = 600
+local FIRE_TICKS = 120
+
+-- the classic trigger flags (LF_ACTION_TRIGGER_FLAG_*)
+local WALK_TRIGGERS = { [1] = true, [3] = true, [8] = true, [9] = true }
+local DIRECT_TRIGGERS = { [2] = true, [6] = true, [8] = true, [9] = true }
+
+crux.stats = nil
+
+local function log(...)
+	lf.log("crux:", ...)
+end
+
+local function parse3(text)
+	local x, y, z = string.match(text, "^([^,]+),([^,]+),([^,]+)")
+	return tonumber(x), tonumber(y), tonumber(z)
+end
+
+local function dist(a, b)
+	local dx, dy, dz = a.x - b.x, a.y - b.y, a.z - b.z
+	return math.sqrt(dx * dx + dy * dy + dz * dz)
+end
+
+-- the player's feet
+local function feet()
+	return { x = lf.player.x(), y = lf.player.y(), z = lf.player.z() }
+end
+
+-- the floor a player stands on to use the object at @p: the walk grid's
+-- sample under the object, or beside it, up to @depth metres down
+-- (default 4; a teleporter's arrival may hang in the air: 16)
+local function standing_point(p, depth)
+	local offsets = { { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 },
+	                  { 1.5, 1.5 }, { -1.5, 1.5 }, { 1.5, -1.5 }, { -1.5, -1.5 } }
+	for k = 0, math.floor((depth or 4) * 2) do
+		for _, o in ipairs(offsets) do
+			local x, y, z = p.x + o[1], p.y - k * 0.5, p.z + o[2]
+			local region = lf.nav.region(x, y, z)
+			if region ~= 0 then
+				local sx, sy, sz = parse3(lf.nav.project(x, y, z))
+				return { x = sx, y = sy, z = sz, region = region }
+			end
+		end
+	end
+	return nil
+end
+
+local function object_pos(id)
+	return { x = lf.world.object_x(id), y = lf.world.object_y(id), z = lf.world.object_z(id) }
+end
+
+-- the action of @id as kind, magnitude, next id (nil without one)
+local function action_of(id)
+	local text = lf.world.object_action(id)
+	if text == nil then
+		return nil
+	end
+	local kind, magnitude, nextid = string.match(text, "^([^,]+),(-?%d+),(%d+)$")
+	return kind, tonumber(magnitude), nextid
+end
+
+-- --- 1. the map ---
+
+-- the objects of the space with an action: id -> {kind, mag, next, trigger, pos}
+local function read_objects()
+	local objects = {}
+	for i = 0, lf.world.object_count() - 1 do
+		local id = lf.world.object_id(i)
+		local kind, magnitude, nextid = action_of(id)
+		if kind ~= nil then
+			objects[id] = { id = id, kind = kind, mag = magnitude, next = nextid,
+			                trigger = lf.world.object_trigger(id), pos = object_pos(id) }
+		end
+	end
+	return objects
+end
+
+-- where a chain started at @id ends: a teleporter's arrival, the last
+-- object (global 36) or nothing; a riddle stops the chain unless it is
+-- the first object (its answer runs it on)
+local function chain_end(objects, id, global)
+	local seen = {}
+	local cur = id
+	while cur ~= nil and cur ~= "0" and objects[cur] ~= nil and not seen[cur] do
+		seen[cur] = true
+		local o = objects[cur]
+		if o.kind == "teleport" then
+			if o.next == "0" then
+				return nil
+			end
+			return "teleport", o.next
+		end
+		if o.kind == "set-global-var" and o.mag == global then
+			return "global", cur
+		end
+		if o.kind == "show-text-with-input" and cur ~= id then
+			return nil
+		end
+		cur = o.next
+	end
+	return nil
+end
+
+-- samples the walk grid over the objects' extent: region -> samples
+local function sample_map(objects)
+	local minx, maxx, miny, maxy, minz, maxz = 1e9, -1e9, 1e9, -1e9, 1e9, -1e9
+	for _, o in pairs(objects) do
+		minx, maxx = math.min(minx, o.pos.x), math.max(maxx, o.pos.x)
+		miny, maxy = math.min(miny, o.pos.y), math.max(maxy, o.pos.y)
+		minz, maxz = math.min(minz, o.pos.z), math.max(maxz, o.pos.z)
+	end
+	local regions = {}
+	local cells = {}
+	local count = 0
+	for x = minx - 15, maxx + 15, SAMPLE_XZ do
+		for z = minz - 15, maxz + 15, SAMPLE_XZ do
+			local last = nil
+			for y = maxy + 15, miny - 15, -SAMPLE_Y do
+				local p = lf.nav.project(x, y, z)
+				if p ~= nil and p ~= last then
+					last = p
+					local sx, sy, sz = parse3(p)
+					local region = lf.nav.region(sx, sy, sz)
+					if region ~= 0 then
+						local s = { x = sx, y = sy, z = sz, region = region }
+						regions[region] = regions[region] or {}
+						table.insert(regions[region], s)
+						local k = math.floor(sx / DROP_REACH) .. ":" .. math.floor(sz / DROP_REACH)
+						cells[k] = cells[k] or {}
+						table.insert(cells[k], s)
+						count = count + 1
+					end
+				end
+			end
+		end
+	end
+	return regions, cells, count
+end
+
+-- whether the column of sample @t is open up to height @y: no floor of
+-- the upper level lies right above it (else it is a room below, not the
+-- foot of a ledge)
+local function open_above(t, y)
+	local p = lf.nav.project(t.x, y + 0.3, t.z)
+	if p == nil then
+		return true
+	end
+	local px, py, pz = parse3(p)
+	return not (math.abs(px - t.x) < 0.3 and math.abs(pz - t.z) < 0.3 and math.abs(py - y) < 0.6)
+end
+
+-- drop edges: region -> list of {to, from sample, to sample}
+local function find_drops(regions, cells)
+	local drops = {}
+	for region, list in pairs(regions) do
+		local best = {}
+		for _, s in ipairs(list) do
+			local cx, cz = math.floor(s.x / DROP_REACH), math.floor(s.z / DROP_REACH)
+			for dx = -1, 1 do
+				for dz = -1, 1 do
+					for _, t in ipairs(cells[(cx + dx) .. ":" .. (cz + dz)] or {}) do
+						local fall = s.y - t.y
+						if t.region ~= region and fall > 0.42 and fall <= DROP_MAX and
+						   math.abs(s.x - t.x) <= DROP_REACH and math.abs(s.z - t.z) <= DROP_REACH and
+						   (best[t.region] == nil or fall < best[t.region].fall) and
+						   open_above(t, s.y) then
+							-- the shortest fall into each lower region
+							best[t.region] = { to = t.region, from = s, land = t, fall = fall }
+						end
+					end
+				end
+			end
+		end
+		drops[region] = {}
+		for _, d in pairs(best) do
+			table.insert(drops[region], d)
+		end
+	end
+	return drops
+end
+
+-- the uses of objects: list of {region, stand, kind ("teleport", "riddle",
+-- "final"), id, arrival}
+local function find_uses(objects, global)
+	local uses = {}
+	for id, o in pairs(objects) do
+		local how = nil
+		local what, target
+		if o.kind == "show-text-with-input" and DIRECT_TRIGGERS[o.trigger] then
+			what, target = chain_end(objects, o.next, global)
+			how = "riddle"
+		elseif WALK_TRIGGERS[o.trigger] or DIRECT_TRIGGERS[o.trigger] then
+			what, target = chain_end(objects, id, global)
+			-- activated when it can be (2, 6, 8, 9), else walked onto (1)
+			-- or into (3)
+			how = DIRECT_TRIGGERS[o.trigger] and "activate" or "walk-on"
+		end
+		if how ~= nil and what ~= nil then
+			local stand = standing_point(o.pos)
+			if stand ~= nil then
+				local use = { id = id, how = how, what = what, stand = stand, region = stand.region }
+				if what == "teleport" then
+					use.arrival = standing_point(object_pos(target), 16)
+				end
+				if what ~= "teleport" or use.arrival ~= nil then
+					table.insert(uses, use)
+				end
+			end
+		end
+	end
+	return uses
+end
+
+-- the levers: objects the player activates whose chain moves something
+-- (platforms, bridges, lifts, doors) and teleports nobody, riddles whose
+-- answer does: list of {id, stand, region}
+local MOVERS = {
+	["translation"] = true, ["rotation"] = true, ["positive-x"] = true, ["negative-x"] = true,
+	["positive-y"] = true, ["negative-y"] = true, ["positive-z"] = true, ["negative-z"] = true,
+	["open-door"] = true, ["close-door"] = true, ["unlock-door"] = true
+}
+
+local function find_levers(objects)
+	local levers = {}
+	for id, o in pairs(objects) do
+		if DIRECT_TRIGGERS[o.trigger] then
+			-- a riddle's chain goes on from its next object once answered
+			local riddle = o.kind == "show-text-with-input"
+			local seen = riddle and { [id] = true } or {}
+			local cur = riddle and o.next or id
+			local moves = false
+			local teleports = false
+			while cur ~= nil and cur ~= "0" and objects[cur] ~= nil and not seen[cur] do
+				seen[cur] = true
+				if MOVERS[objects[cur].kind] then
+					moves = true
+				end
+				if objects[cur].kind == "teleport" or objects[cur].kind == "set-global-var" then
+					teleports = true
+				end
+				cur = objects[cur].next
+			end
+			if moves and not teleports then
+				local stand = standing_point(o.pos)
+				if stand ~= nil then
+					table.insert(levers, { id = id, stand = stand, region = stand.region })
+				end
+			end
+		end
+	end
+	return levers
+end
+
+-- the whole picture of the Crux as it stands now
+local function build_map(global)
+	local objects = read_objects()
+	local regions, cells, count = sample_map(objects)
+	local map = { objects = objects, regions = regions, count = count }
+	map.drops = find_drops(regions, cells)
+	map.uses = find_uses(objects, global)
+	map.levers = find_levers(objects)
+	map.centre = {}
+	for region, list in pairs(regions) do
+		local c = { x = 0, y = 0, z = 0 }
+		for _, sample in ipairs(list) do
+			c.x, c.y, c.z = c.x + sample.x, c.y + sample.y, c.z + sample.z
+		end
+		map.centre[region] = { x = c.x / #list, y = c.y / #list, z = c.z / #list }
+	end
+	return map
+end
+
+-- --- 2. the route ---
+
+-- Dijkstra over regions from @start; @goal_region is a region, or "goal"
+-- for the last object; @carry allows carries.  Returns the moves
+-- {kind = "drop"|"use"|"carry", ...} or nil.
+local function plan(map, start, goal_region, carry)
+	local edges = {}
+	local function add(from, edge)
+		edges[from] = edges[from] or {}
+		table.insert(edges[from], edge)
+	end
+	for region, list in pairs(map.drops) do
+		for _, d in ipairs(list) do
+			-- a drop that landed elsewhere before is not taken again
+			if not map.bad[region .. ">" .. d.to] then
+				add(region, { to = d.to, cost = d.fall + 2.0, move = { kind = "drop", drop = d } })
+			end
+		end
+	end
+	-- uses: from their region to the arrival's (the last object: to
+	-- "goal"); with @carry every region may carry to a use's standing point
+	for _, u in ipairs(map.uses) do
+		local to = u.what == "teleport" and u.arrival.region or "goal"
+		-- a teleporter taken before costs more each time: no loops; one
+		-- the walk could not reach from here is not offered again
+		if not map.bad["use:" .. u.region .. ">" .. u.id] then
+			add(u.region, { to = to, cost = 1.0 + 300.0 * (map.used[u.id] or 0),
+			                move = { kind = "use", use = u } })
+		end
+		if carry then
+			for region, _ in pairs(map.regions) do
+				if region ~= u.region then
+					add(region, { to = u.region, move = { kind = "carry", use = u },
+					              cost = CARRY_BASE + CARRY_PER_M * dist(map.centre[region], u.stand) })
+				end
+			end
+		end
+	end
+	local cost = { [start] = 0 }
+	local prev = {}
+	local done = {}
+	while true do
+		local best, best_cost = nil, nil
+		for node, c in pairs(cost) do
+			if not done[node] and (best_cost == nil or c < best_cost) then
+				best, best_cost = node, c
+			end
+		end
+		if best == nil or best == goal_region then
+			break
+		end
+		done[best] = true
+		for _, e in ipairs(edges[best] or {}) do
+			local c = best_cost + e.cost
+			if cost[e.to] == nil or c < cost[e.to] then
+				cost[e.to] = c
+				prev[e.to] = { from = best, move = e.move }
+			end
+		end
+	end
+	if cost[goal_region] == nil then
+		return nil
+	end
+	local moves = {}
+	local node = goal_region
+	while prev[node] ~= nil do
+		table.insert(moves, 1, prev[node].move)
+		node = prev[node].from
+	end
+	return moves
+end
+
+-- --- 3. the walk ---
+
+-- the nearest action door within @range of @p, nil without one
+local function nearest_door(p, range)
+	local best, best_d = nil, range
+	for i = 0, lf.world.object_count() - 1 do
+		local id = lf.world.object_id(i)
+		if lf.world.object_kind(id) == "door" then
+			local d = dist(p, object_pos(id))
+			if d < best_d then
+				best, best_d = id, d
+			end
+		end
+	end
+	return best
+end
+
+-- a step function walking the player along the walk grid to @goal
+-- (through action doors, opened on the way); returns "done", "stalled"
+-- or nil while walking
+local function walker(goal, tolerance)
+	local opened = {}
+	local waypoints = nil
+	local index = 1
+	local ticks = 0
+	local last = nil
+	local still = 0
+	return function()
+		if waypoints == nil then
+			local f = feet()
+			local path = lf.nav.path(f.x, f.y, f.z, goal.x, goal.y, goal.z, PATH_SEARCH, true)
+			waypoints = {}
+			if path ~= nil then
+				local values = {}
+				for v in string.gmatch(path, "[^,]+") do
+					values[#values + 1] = tonumber(v)
+				end
+				for i = 1, #values - 2, 3 do
+					waypoints[#waypoints + 1] = { x = values[i], y = values[i + 1], z = values[i + 2] }
+				end
+			end
+			if path == nil then
+				log(string.format("no walk-grid path from %.1f,%.1f,%.1f to %.1f,%.1f,%.1f",
+				                  f.x, f.y, f.z, goal.x, goal.y, goal.z))
+			end
+			waypoints[#waypoints + 1] = goal
+			index = 1
+			last = f
+		end
+		local w = waypoints[index]
+		if w == nil then
+			lf.player.stop()
+			return "done"
+		end
+		local f = feet()
+		local flat = math.sqrt((f.x - w.x) ^ 2 + (f.z - w.z) ^ 2)
+		if flat <= (index == #waypoints and tolerance or 0.6) and math.abs(f.y - w.y) < 2.0 then
+			crux.stats.walked = crux.stats.walked + dist(last, f)
+			last = f
+			index = index + 1
+			ticks = 0
+			still = 0
+			return nil
+		end
+		if not lf.player.walking() then
+			lf.player.walk_to(w.x, w.z, 0.3)
+		end
+		ticks = ticks + 1
+		if dist(last, f) < 0.02 * ticks then
+			still = still + 1
+		else
+			still = 0
+		end
+		-- held up: a closed door in the way is opened, as a player would
+		if still == 90 and not opened[index] then
+			opened[index] = true
+			local door = nearest_door(f, 3.0)
+			if door ~= nil then
+				lf.player.stop()
+				lf.player.face(door)
+				log("opened the door", door, ":", tostring(lf.player.activate()))
+				crux.stats.doors = crux.stats.doors + 1
+				still = 0
+				ticks = 0
+				return nil
+			end
+		end
+		if ticks > WAYPOINT_TICKS or still > 240 then
+			lf.player.stop()
+			crux.stats.walked = crux.stats.walked + dist(last, f)
+			return "stalled"
+		end
+		return nil
+	end
+end
+
+-- carries the player to @p (a gap the map cannot cross on foot)
+local function carry(p, why)
+	local f = feet()
+	crux.stats.carries = crux.stats.carries + 1
+	crux.stats.carried = crux.stats.carried + dist(f, p)
+	log(string.format("carried %.1f m to %.1f,%.1f,%.1f (%s)", dist(f, p), p.x, p.y, p.z, why))
+	lf.player.stop()
+	lf.player.teleport(p.x, p.y + 0.05, p.z)
+end
+
+-- a step function performing one move; returns "done" when it is over
+local function performer(move, global)
+	local sub = nil
+	local phase = "go"
+	local ticks = 0
+	local tries = 0
+	return function()
+		ticks = ticks + 1
+		if move.kind == "carry" then
+			carry(move.use.stand, "no walk joins these parts of the Crux")
+			return "done"
+		end
+		if move.kind == "drop" then
+			if phase == "go" then
+				sub = sub or walker(move.drop.from, 0.4)
+				local r = sub()
+				if r == "stalled" then
+					log("the walk to a ledge stalled")
+					return "failed"
+				end
+				if r == "done" then
+					phase = "fall"
+					ticks = 0
+					lf.player.walk_to(move.drop.land.x, move.drop.land.z, 0.4)
+				end
+				return nil
+			end
+			-- off the edge and down: wherever it lands, the next decision
+			-- plans from there
+			local f = feet()
+			if lf.player.grounded() and f.y < move.drop.from.y - 0.4 then
+				crux.stats.drops = crux.stats.drops + 1
+				log(string.format("dropped %.1f m", move.drop.from.y - f.y))
+				lf.player.stop()
+				return "done"
+			elseif ticks > FIRE_TICKS * 3 then
+				log("the walk off the ledge did not fall")
+				lf.player.stop()
+				return "failed"
+			end
+			return nil
+		end
+		-- a use or a lever: walk to its standing point, then use it
+		local thing = move.use or move.lever
+		local how = move.use and move.use.how or "activate"
+		if phase == "go" then
+			sub = sub or walker(thing.stand, how == "walk-on" and 0.3 or 1.2)
+			local r = sub()
+			if r == "stalled" then
+				log("the walk to", thing.id, "stalled")
+				return "failed"
+			end
+			if r == "done" then
+				phase = "use"
+			end
+			return nil
+		end
+		if phase == "use" then
+			if how == "walk-on" then
+				-- walking onto it fires it (only while the player moves)
+				lf.player.face(thing.id)
+				lf.player.move(1, 0)
+			else
+				lf.player.stop()
+				lf.player.face(thing.id)
+				local outcome = lf.player.activate()
+				log("activated", thing.id, "(" .. (move.lever and "lever" or how .. ", " ..
+				    move.use.what) .. "):", tostring(outcome))
+			end
+			phase = "wait"
+			ticks = 0
+			return nil
+		end
+		-- waiting for the effect
+		if move.lever then
+			-- whatever it moves comes to rest
+			if ticks > 300 then
+				crux.stats.levers = crux.stats.levers + 1
+				return "done"
+			end
+			return nil
+		end
+		if move.use.what == "global" then
+			if lf.quest.global(global) then
+				log("the last object set global " .. global)
+				return "done"
+			end
+		elseif dist(feet(), move.use.arrival) < 4.0 then
+			local f = feet()
+			crux.stats.teleports = crux.stats.teleports + 1
+			log(string.format("teleported by %s (%s) to %.1f,%.1f,%.1f", move.use.id, how,
+			                  f.x, f.y, f.z))
+			lf.player.stop()
+			return "done"
+		end
+		if ticks > FIRE_TICKS then
+			-- not fired from here: stand in reach (a pad: on it), facing
+			-- it, and use it again
+			tries = tries + 1
+			lf.test.assert(tries < 6, "the Crux's object " .. thing.id .. " fires")
+			lf.player.stop()
+			lf.player.approach(thing.id, how == "walk-on" and 0.3 or 1.2)
+			log("stood at", thing.id, "to use it again")
+			crux.stats.retries = crux.stats.retries + 1
+			phase = "use"
+		end
+		return nil
+	end
+end
+
+-- a step function crossing the Crux to the object setting @global: at
+-- each decision the map is read again (after a lever, baked again), the
+-- route planned from where the player stands, and its first move made;
+-- when the route needs a carry, the levers the player can reach on foot
+-- are pulled first, once each
+function crux.walk(global)
+	local map = nil
+	local dirty = true
+	local pulled = {}
+	local bad = {}
+	local used = {}
+	local current = nil
+	local decisions = 0
+	local waiting = 0
+	local listed = false
+	local finished = false
+	return function()
+		if finished then
+			return true
+		end
+		if crux.stats == nil or decisions == 0 then
+			crux.stats = { walked = 0, drops = 0, teleports = 0, riddles = 0, carries = 0,
+			               carried = 0, retries = 0, levers = 0, doors = 0 }
+		end
+		-- a riddle asked on the way is answered as the player knows it
+		if lf.mainquest.question() ~= nil then
+			local answers = lf.mainquest.answers()
+			local answer = answers and string.match(answers, "^[^\n]+")
+			log("the riddle: " .. string.gsub(lf.mainquest.question(), "\n", " "))
+			lf.test.assert(answer ~= nil, "the riddle has an answer")
+			lf.test.assert(lf.mainquest.answer(answer), "the riddle accepts " .. tostring(answer))
+			log("answered \"" .. answer .. "\"")
+			crux.stats.riddles = crux.stats.riddles + 1
+			return false
+		end
+		if current ~= nil then
+			local r = current.step()
+			if r ~= "done" and r ~= "failed" then
+				return false
+			end
+			if r == "failed" then
+				-- the map promised a way the walk did not find: not again
+				if current.move.kind == "drop" then
+					bad[current.from .. ">" .. current.move.drop.to] = true
+				elseif current.move.use ~= nil then
+					bad["use:" .. current.from .. ">" .. current.move.use.id] = true
+				elseif current.move.lever ~= nil then
+					pulled[current.move.lever.id] = true
+				end
+				current = nil
+				return false
+			end
+			if current.move.lever then
+				dirty = true
+			end
+			local f = feet()
+			local now = lf.nav.region(f.x, f.y, f.z)
+			if current.move.kind == "drop" and now ~= current.move.drop.to then
+				-- landed elsewhere: the map's drop is not one
+				bad[current.from .. ">" .. current.move.drop.to] = true
+			end
+			if current.move.kind == "use" then
+				used[current.move.use.id] = (used[current.move.use.id] or 0) + 1
+			end
+			if current.move.kind == "use" and current.move.use.what == "global" then
+				local s = crux.stats
+				log(string.format("crossed: walked %.0f m, %d drops, %d doors, %d teleporters, " ..
+				                  "%d riddles, %d levers, %d carries (%.0f m)", s.walked, s.drops,
+				                  s.doors, s.teleports, s.riddles, s.levers, s.carries, s.carried))
+				lf.test.assert(lf.quest.global(global), "the Crux's last object set global " .. global)
+				finished = true
+				return true
+			end
+			current = nil
+			return false
+		end
+
+		-- --- decide ---
+		-- the quest's teleport into the Crux may still be under way
+		if decisions == 0 and lf.world.location() ~= "Mantellan Crux" then
+			waiting = waiting + 1
+			lf.test.assert(waiting < 1200, "S0000016 took the player into the Mantellan Crux")
+			return false
+		end
+		decisions = decisions + 1
+		lf.test.assert(decisions < 200, "the Crux is crossed within 200 decisions")
+		lf.test.assert(lf.world.space() == "dungeon", "the player is in the Crux")
+		if dirty then
+			lf.nav.rebake()
+			map = build_map(global)
+			map.bad = bad
+			map.used = used
+			dirty = false
+			log(string.format("map: %d floor samples, %d uses, %d levers", map.count, #map.uses,
+			                  #map.levers))
+			if not listed then
+				-- the first map's uses, once: what the route can take
+				listed = true
+				for _, u in ipairs(map.uses) do
+					log(string.format("  use %s: %s, %s, region %d -> %s", u.id, u.how, u.what, u.region,
+					                  u.arrival and tostring(u.arrival.region) or "the global"))
+				end
+			end
+		end
+		local f = feet()
+		local start = lf.nav.region(f.x, f.y, f.z)
+		if start == 0 then
+			-- off the grid (a lift's roof, a ledge): the nearest standing point
+			local near, best = nil, nil
+			for _, u in ipairs(map.uses) do
+				if best == nil or dist(f, u.stand) < best then
+					near, best = u, dist(f, u.stand)
+				end
+			end
+			carry(near.stand, "the player stands off the walk grid")
+			return false
+		end
+		local moves = plan(map, start, "goal", true)
+		lf.test.assert(moves ~= nil and #moves > 0, "a route through the Crux")
+		local move = moves[1]
+		if move.kind == "carry" then
+			-- first pull the levers in reach on foot
+			local lever, lever_moves = nil, nil
+			for _, l in ipairs(map.levers) do
+				if not pulled[l.id] then
+					local m = l.region == start and {} or plan(map, start, l.region, false)
+					if m ~= nil and (lever_moves == nil or #m < #lever_moves or
+					   (#m == #lever_moves and dist(f, l.stand) < dist(f, lever.stand))) then
+						lever, lever_moves = l, m
+					end
+				end
+			end
+			if lever ~= nil then
+				if #lever_moves == 0 then
+					pulled[lever.id] = true
+					move = { kind = "lever", lever = lever }
+				else
+					move = lever_moves[1]
+				end
+			end
+		end
+		current = { move = move, from = start, step = performer(move, global) }
+		return false
+	end
+end
+
+return crux

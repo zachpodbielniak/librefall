@@ -2053,6 +2053,21 @@ clear_path_to(
 /* ------------------------------------------------------------------ */
 /* Motor: walk-grid paths (librefall)                                   */
 
+/*
+ * frees a path budget with its manager: the leader's weak pointer goes
+ * first, else the leading AI, disposed after the manager (a session
+ * dropped while its enemies live on), would clear freed memory
+ */
+static void
+path_budget_free(gpointer data)
+{
+	PathBudget *budget;
+
+	budget = (PathBudget *)data;
+	g_clear_weak_pointer(&budget->leader);
+	g_free(budget);
+}
+
 /* the path budget of @manager; the first AI to ask leads the refills */
 static PathBudget *
 path_budget(
@@ -2065,7 +2080,7 @@ path_budget(
 	if (budget == NULL) {
 		budget = g_new0(PathBudget, 1);
 		budget->tokens = PATH_BUDGET_MAX;
-		g_object_set_data_full(G_OBJECT(manager), PATH_BUDGET_KEY, budget, g_free);
+		g_object_set_data_full(G_OBJECT(manager), PATH_BUDGET_KEY, budget, path_budget_free);
 	}
 	if (budget->leader == NULL)
 		g_set_weak_pointer(&budget->leader, self);

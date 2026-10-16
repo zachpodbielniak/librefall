@@ -40,6 +40,7 @@ enum {
 	PROP_VIDEO_FOV,
 	PROP_VIDEO_INTRO,
 	PROP_VIDEO_TEXTURE_FILTER,
+	PROP_VIDEO_RETRO_MODE,
 
 	/* camera: */
 	PROP_CAMERA_MODE,
@@ -59,6 +60,11 @@ enum {
 	PROP_CONTROLS_ALLOW_MAGIC_REPAIRS,
 	PROP_CONTROLS_ENABLE_CONTROLLER,
 	PROP_CONTROLS_JOYSTICK_DEADZONE,
+	PROP_CONTROLS_MOUSE_SMOOTHING,
+	PROP_CONTROLS_BOW_DRAWBACK,
+	PROP_CONTROLS_JOYSTICK_LOOK_SENSITIVITY,
+	PROP_CONTROLS_JOYSTICK_CURSOR_SENSITIVITY,
+	PROP_CONTROLS_JOYSTICK_MOVEMENT_THRESHOLD,
 
 	/* world: */
 	PROP_WORLD_START_LOCATION,
@@ -109,6 +115,7 @@ enum {
 	PROP_UI_INTERACTION_MODE_ICON,
 	PROP_UI_TOOLTIPS,
 	PROP_UI_DUNGEON_EXIT_WAGON_PROMPT,
+	PROP_UI_ENHANCED_ITEM_LISTS,
 
 	/* enhancements: */
 	PROP_ENHANCEMENTS_ENEMY_INFIGHTING,
@@ -124,6 +131,7 @@ enum {
 	PROP_ENHANCEMENTS_ENEMY_PATHFINDING,
 	PROP_ENHANCEMENTS_COMBAT_VOICES,
 	PROP_ENHANCEMENTS_NEAR_DEATH_WARNING,
+	PROP_ENHANCEMENTS_BOW_LEFT_HAND_WITH_SWITCHING,
 
 	/* magic: */
 	PROP_MAGIC_SPELLS_PATH,
@@ -215,7 +223,19 @@ static const DefaultBinding default_bindings[] = {
 	{ "quicksave",          { "F9", NULL } },
 	{ "quickload",          { "F12", NULL } },
 	{ "screenshot",         { "F11", NULL } },
-	{ "pause",              { "Escape", NULL } }
+	{ "pause",              { "Escape", NULL } },
+	/* M7 acceptance (Daggerfall Unity's AutoRun, Slide, LookUp,
+	 * LookDown, CenterView, SwitchHand and joystick UI actions) */
+	{ "auto-run",           { "MouseMiddle", NULL } },
+	{ "slide",              { "LeftAlt", NULL } },
+	{ "look-up",            { "Insert", NULL } },
+	{ "look-down",          { "Delete", NULL } },
+	{ "center-view",        { "Home", NULL } },
+	{ "switch-hand",        { "H", NULL } },
+	{ "ui-click",           { "PadA", NULL } },
+	{ "ui-right-click",     { "PadY", NULL } },
+	{ "ui-middle-click",    { "PadX", NULL } },
+	{ "ui-back",            { "PadB", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -749,6 +769,17 @@ lf_config_class_init(LfConfigClass *klass)
 		"point-mipmapped", RW_FLAGS);
 
 	/**
+	 * LfConfig:video-retro-mode:
+	 *
+	 * Retro rendering of the 3D view.
+	 */
+	properties[PROP_VIDEO_RETRO_MODE] = g_param_spec_enum("video-retro-mode", NULL,
+		"Draw the 3D view at a low resolution and scale it up with point sampling: off, 320x200 "
+		"(200 pixels high, classic Daggerfall) or 640x400; the HUD and windows stay sharp "
+		"(Daggerfall Unity RetroRenderingMode; M7)",
+		LF_TYPE_RETRO_MODE, LF_RETRO_MODE_OFF, RW_FLAGS);
+
+	/**
 	 * LfConfig:camera-mode:
 	 *
 	 * Camera mode at startup.
@@ -882,6 +913,61 @@ lf_config_class_init(LfConfigClass *klass)
 		"How far (0 .. 0.9 of the travel) a gamepad stick must lean before its direction counts "
 		"as a held key (Daggerfall Unity JoystickDeadzone; M7 parity)",
 		0.0, 0.9, 0.25, RW_FLAGS);
+
+	/**
+	 * LfConfig:controls-mouse-smoothing:
+	 *
+	 * Mouse look smoothing.
+	 */
+	properties[PROP_CONTROLS_MOUSE_SMOOTHING] = g_param_spec_double("controls-mouse-smoothing", NULL,
+		"Mouse look smoothing, 0 (off, classic) .. 0.9: the share of the remaining turn kept for "
+		"later frames at 60 FPS (Daggerfall Unity MouseLookSmoothingFactor, whose default is "
+		"0.5; M7)",
+		0.0, 0.9, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:controls-bow-drawback:
+	 *
+	 * Hold attack to draw a bow.
+	 */
+	properties[PROP_CONTROLS_BOW_DRAWBACK] = g_param_spec_boolean("controls-bow-drawback", NULL,
+		"Bows draw while attack is held and shoot when it is released; off, a click shoots at "
+		"once (Daggerfall Unity BowDrawback; M7)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:controls-joystick-look-sensitivity:
+	 *
+	 * Right stick look speed.
+	 */
+	properties[PROP_CONTROLS_JOYSTICK_LOOK_SENSITIVITY] = g_param_spec_double(
+		"controls-joystick-look-sensitivity", NULL,
+		"Scale of the gamepad's right stick look, 120 degrees per second at full lean times "
+		"this (Daggerfall Unity JoystickLookSensitivity; M7)",
+		0.1, 4.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:controls-joystick-cursor-sensitivity:
+	 *
+	 * Left stick pointer speed in windows.
+	 */
+	properties[PROP_CONTROLS_JOYSTICK_CURSOR_SENSITIVITY] = g_param_spec_double(
+		"controls-joystick-cursor-sensitivity", NULL,
+		"Scale of the pointer the gamepad's left stick moves while a window is open, 600 "
+		"pixels per second at full lean times this; PadA clicks (Daggerfall Unity "
+		"JoystickCursorSensitivity; M7)",
+		0.1, 5.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:controls-joystick-movement-threshold:
+	 *
+	 * Left stick lean for full speed.
+	 */
+	properties[PROP_CONTROLS_JOYSTICK_MOVEMENT_THRESHOLD] = g_param_spec_double(
+		"controls-joystick-movement-threshold", NULL,
+		"How far (0.1 .. 1 of the travel) the gamepad's left stick leans for full walking "
+		"speed; less lean walks slower (Daggerfall Unity JoystickMovementThreshold; M7)",
+		0.1, 1.0, 0.9, RW_FLAGS);
 
 	/**
 	 * LfConfig:world-start-location:
@@ -1261,6 +1347,17 @@ lf_config_class_init(LfConfigClass *klass)
 		TRUE, RW_FLAGS);
 
 	/**
+	 * LfConfig:ui-enhanced-item-lists:
+	 *
+	 * Sixteen-row item lists.
+	 */
+	properties[PROP_UI_ENHANCED_ITEM_LISTS] = g_param_spec_boolean("ui-enhanced-item-lists", NULL,
+		"The inventory, loot and trade windows' item lists show sixteen smaller buttons, eight "
+		"rows of two, instead of four rows; the arrows move a row (Daggerfall Unity "
+		"EnableEnhancedItemLists, whose default is on; M7)",
+		FALSE, RW_FLAGS);
+
+	/**
 	 * LfConfig:enhancements-enemy-infighting:
 	 *
 	 * Enemies of different teams fight each other.
@@ -1393,6 +1490,17 @@ lf_config_class_init(LfConfigClass *klass)
 		"Flicker the view red after damage below 40 % health and throb below 20 % (Daggerfall "
 		"Unity NearDeathWarning; M7 parity)",
 		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-bow-left-hand-with-switching:
+	 *
+	 * Bows go in the left hand.
+	 */
+	properties[PROP_ENHANCEMENTS_BOW_LEFT_HAND_WITH_SWITCHING] = g_param_spec_boolean(
+		"enhancements-bow-left-hand-with-switching", NULL,
+		"A bow is equipped in the left hand only, leaving the right hand's weapon, and the "
+		"switch-hand key swaps between them (Daggerfall Unity BowLeftHandWithSwitching; M7)",
+		FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:magic-spells-path:

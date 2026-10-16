@@ -1248,8 +1248,10 @@ on_closed(
 static void
 test_window_offer(void)
 {
-	static const gchar * const offer[] = { "o1", "o2", "o3", "o4", "o5", "o6", NULL };
-	static const gchar * const accept[] = { "yes1", NULL };
+	/* quest messages mark centred lines with "<ce>": never shown */
+	static const gchar * const offer[] = { "o1", "<ce>o2", "o3", "<ce>o4", "o5", "<ce>o6",
+	                                       NULL };
+	static const gchar * const accept[] = { "<ce>yes1", NULL };
 	static const gchar * const refuse[] = { "no1", "no2", NULL };
 	g_autoptr(LfUiDaedraWindow) window = NULL;
 	g_autofree gchar *quest = NULL;

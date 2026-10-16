@@ -23,9 +23,13 @@
 
 #include "librefall.h"
 #include "combat/lf-casting-private.h"
+#include "items/lf-items-private.h"
 
 #include <math.h>
 #include <string.h>
+
+static void
+apply_bow_left_hand(LfSession *self);
 
 /* a step's accumulator may undershoot one fixed dt by rounding noise;
  * this much slack still counts as a full tick */
@@ -66,6 +70,11 @@ struct _LfSession {
 	LfPlayerMotor  *motor;       /* owned */
 	LfActionSystem *actions;     /* owned */
 	LfActivation   *activation;  /* owned */
+
+	/* M7 acceptance: walk-on and walk-into triggers (contact_triggers()):
+	 * session seconds, and when each object last received one */
+	gdouble         contact_clock;
+	GHashTable     *contact_times;   /* guint64* load id -> gdouble* */
 
 	/* M3: game data (each nullable: missing data degrades) */
 	LfTables            *tables;      /* owned (the shared default) */
@@ -279,6 +288,7 @@ lf_session_finalize(GObject *object)
 	g_free(self->player_class);
 	g_clear_pointer(&self->quests, g_ptr_array_unref);
 	g_clear_pointer(&self->rand, g_rand_free);
+	g_clear_pointer(&self->contact_times, g_hash_table_unref);
 
 	G_OBJECT_CLASS(lf_session_parent_class)->finalize(object);
 }
@@ -316,6 +326,7 @@ lf_session_init(LfSession *self)
 	/* the quest queue is kept NULL-terminated for the getter */
 	self->quests = g_ptr_array_new_with_free_func(g_free);
 	g_ptr_array_add(self->quests, NULL);
+	self->contact_times = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
 }
 
 /* ------------------------------------------------------------------ */
@@ -532,6 +543,7 @@ load_game_data(LfSession *self)
 
 		self->templates = lf_item_template_table_new(self->items_file, self->tables, &error);
 		report_data("item template table", error);
+		apply_bow_left_hand(self);
 	}
 	if (self->templates != NULL) {
 		g_autoptr(GError) error = NULL;
@@ -1534,6 +1546,32 @@ apply_texture_filter(LfSession *self)
 		          lf_assets_get_texture_filter(self->assets));
 }
 
+/*
+ * M7: enhancements.bow-left-hand-with-switching decides whether bows
+ * take the left hand only (the item template table's equip rule)
+ */
+static void
+apply_bow_left_hand(LfSession *self)
+{
+	gboolean left_hand;
+
+	if (self->templates == NULL)
+		return;
+	g_object_get(self->config, "enhancements-bow-left-hand-with-switching", &left_hand, NULL);
+	lf_item_template_table_set_bow_left_hand(self->templates, left_hand);
+}
+
+static void
+on_bow_left_hand_changed(
+	GObject    *config,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	(void)config;
+	(void)pspec;
+	apply_bow_left_hand(LF_SESSION(user_data));
+}
+
 static void
 on_texture_filter_changed(
 	GObject    *config,
@@ -1700,6 +1738,9 @@ lf_session_new(
 	apply_texture_filter(self);
 	g_signal_connect_object(config, "notify::video-texture-filter",
 	                        G_CALLBACK(on_texture_filter_changed), self, (GConnectFlags)0);
+	/* M7: bows in the left hand (applied again once the tables load) */
+	g_signal_connect_object(config, "notify::enhancements-bow-left-hand-with-switching",
+	                        G_CALLBACK(on_bow_left_hand_changed), self, (GConnectFlags)0);
 
 	/* --- simulation: clock, world, player, interaction --- */
 	self->clock = lf_world_time_new_from_config(config);
@@ -1776,6 +1817,80 @@ emit_time_of_day(LfSession *self)
 	lf_hook_bus_emit(self->hooks, event);
 }
 
+/* seconds between two collision triggers of one object
+ * (DaggerfallActionCollision.Timeout) */
+#define LF_SESSION_CONTACT_TIMEOUT (0.12)
+
+/* sends @trigger to object @load_id unless it had one in the timeout */
+static void
+contact_trigger(
+	LfSession       *self,
+	guint64          load_id,
+	LfActionTrigger  trigger
+){
+	LfSceneObject *object;
+	gdouble *last;
+
+	if (load_id == LF_SCENE_OBJECT_LOAD_ID_NONE)
+		return;
+	object = lf_action_system_find_object(self->actions, load_id);
+	if (object == NULL)
+		return;
+	last = (gdouble *)g_hash_table_lookup(self->contact_times, &load_id);
+	if (last != NULL && self->contact_clock - *last < LF_SESSION_CONTACT_TIMEOUT)
+		return;
+	if (last == NULL) {
+		guint64 *key;
+
+		/* objects of earlier spaces go once the table grows */
+		if (g_hash_table_size(self->contact_times) > 256)
+			g_hash_table_remove_all(self->contact_times);
+		key = g_new(guint64, 1);
+		*key = load_id;
+		last = g_new(gdouble, 1);
+		g_hash_table_insert(self->contact_times, key, last);
+	}
+	*last = self->contact_clock;
+	lf_action_system_receive(self->actions, object, trigger, NULL);
+}
+
+/*
+ * contact_triggers:
+ * M7 acceptance, Daggerfall Unity DaggerfallActionCollision: while the
+ * player actively moves (forward, back or sideways; floating, climbing
+ * and jumping in place do not count), the object stood on receives a
+ * walk-on trigger and the object walked into a walk-into trigger (a
+ * walk-on object walked into from the side counts only when stood on,
+ * which the ground contact covers), each at most every 0.12 seconds.
+ * The action system checks them against the objects' trigger flags:
+ * teleport pads, pressure plates, traps.
+ */
+static void
+contact_triggers(
+	LfSession          *self,
+	const LfMotorInput *input,
+	gdouble             delta
+){
+	guint64 ground;
+	guint64 wall;
+
+	self->contact_clock += delta;
+	if (self->actions == NULL || (input->forward == 0.0f && input->right == 0.0f))
+		return;
+	lf_player_motor_get_contacts(self->motor, &ground, &wall);
+	contact_trigger(self, ground, LF_ACTION_TRIGGER_WALK_ON);
+	if (wall != ground) {
+		LfSceneObject *object;
+		const LfSceneObjectAction *action;
+
+		object = wall != LF_SCENE_OBJECT_LOAD_ID_NONE
+		         ? lf_action_system_find_object(self->actions, wall) : NULL;
+		action = object != NULL ? lf_scene_object_get_action(object) : NULL;
+		if (action != NULL && action->trigger_flags != LF_ACTION_TRIGGER_FLAG_WALK_ON)
+			contact_trigger(self, wall, LF_ACTION_TRIGGER_WALK_INTO);
+	}
+}
+
 /*
  * run_tick:
  * One simulation tick of @delta seconds, in the documented order:
@@ -1800,8 +1915,11 @@ run_tick(
 	/* movement lane: levitation flies along the look */
 	input.pitch = self->pitch;
 	/* M4: a resting player does not move (the rest passes the hours) */
-	if (!self->player_dead && !(self->rest != NULL && lf_rest_is_resting(self->rest)))
+	if (!self->player_dead && !(self->rest != NULL && lf_rest_is_resting(self->rest))) {
 		lf_player_motor_step(self->motor, &input, (gfloat)delta);
+		/* M7 acceptance: walk-on and walk-into triggers */
+		contact_triggers(self, &input, delta);
+	}
 	self->input.jump = FALSE;
 
 	/* --- world: streaming, scene animation, floating origin --- */

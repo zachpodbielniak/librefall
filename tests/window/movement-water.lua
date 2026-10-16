@@ -19,9 +19,22 @@
 -- from just under the surface, the plane seen from below.  The movement
 -- feature draws both (until LfGame does, lane request).
 --
+-- The quick start's message boxes (the tutorial's question) are closed
+-- before every shot, which asserts no window covers the view.
+--
 -- Advances from draw-hud (once per drawn frame), as m3-windows.lua.
 
 local SHOT_LIMIT = 600
+
+-- closes the quest message boxes the quick start's quests open (the
+-- tutorial's question, letters): none may cover a shot
+local function dismiss_messages()
+	local guard = 0
+	while lf.ui.is_open("message-box") and guard < 16 do
+		lf.ui.close("message-box")
+		guard = guard + 1
+	end
+end
 
 local X, Z = 2.5, -29.7
 local FLOOR, SURFACE = 1.62, 6.2
@@ -66,6 +79,7 @@ function frame(event)
 	end
 	frames = frames + 1
 	if phase == "act" then
+		dismiss_messages()
 		lf.log("step", step.name)
 		if step.act then
 			step.act()
@@ -73,7 +87,11 @@ function frame(event)
 		phase = "wait"
 		frames = 0
 	elseif phase == "wait" then
+		if lf.ui.is_open("message-box") then
+			dismiss_messages()
+		end
 		if frames >= step.wait then
+			lf.test.assert(not lf.ui.any_open(), step.name .. ": no window covers the water")
 			lf.test.screenshot(step.name .. ".png")
 			phase = "shot"
 			frames = 0

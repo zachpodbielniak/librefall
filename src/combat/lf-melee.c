@@ -89,6 +89,8 @@ struct _LfMelee {
 	LfWeaponType      swing_type;
 	LfItem           *swing_weapon;  /* owned during a swing, nullable */
 	gboolean          next_left;     /* dual wield alternation */
+	gboolean          use_left;      /* M7: switch-hand chose the left */
+	gfloat            drawn_time;    /* M7: seconds a bow is held drawn */
 
 	/* --- blood --- */
 	LfScene       *blood_scene;    /* weak */
@@ -713,6 +715,35 @@ get_handedness(LfMelee *self)
 	return (LfHandedness)handedness;
 }
 
+/* M7: whether switch-hand picks the attacking hand (see the header) */
+static gboolean
+switching_applies(
+	LfMelee      *self,
+	LfHandedness  handedness
+){
+	gboolean bow_left;
+
+	if (handedness == LF_HANDEDNESS_BY_HAND)
+		return TRUE;
+	if (self->session == NULL)
+		return FALSE;
+	g_object_get(lf_session_get_config(self->session), "enhancements-bow-left-hand-with-switching",
+	             &bow_left, NULL);
+	return bow_left;
+}
+
+/* M7: controls.bow-drawback */
+static gboolean
+bow_drawback(LfMelee *self)
+{
+	gboolean drawback;
+
+	if (self->session == NULL)
+		return FALSE;
+	g_object_get(lf_session_get_config(self->session), "controls-bow-drawback", &drawback, NULL);
+	return drawback;
+}
+
 /*
  * resolve_hand:
  * The weapon the next swing uses and whether the left hand swings
@@ -747,6 +778,29 @@ resolve_hand(
 	if (equipment != NULL) {
 		right = usable_weapon(lf_equip_table_get_item(equipment, LF_EQUIP_SLOT_RIGHT_HAND));
 		left = usable_weapon(lf_equip_table_get_item(equipment, LF_EQUIP_SLOT_LEFT_HAND));
+	}
+
+	/*
+	 * M7: the hand switch-hand chose (DFU usingRightHand), with bows in
+	 * the left hand or the by-hand rule.  A bow is drawn as it is, not
+	 * mirrored; an empty chosen hand fights with the other's weapon.
+	 */
+	if (switching_applies(self, handedness)) {
+		LfItem *chosen;
+		LfItem *other;
+
+		chosen = self->use_left ? left : right;
+		other = self->use_left ? right : left;
+		if (chosen == NULL && handedness == LF_HANDEDNESS_BY_HAND) {
+			*out_weapon = other;
+			*out_left = other != NULL && other == left;
+		} else {
+			*out_weapon = chosen;
+			*out_left = self->use_left;
+		}
+		if (*out_weapon != NULL && lf_item_get_weapon_type(*out_weapon) == LF_WEAPON_TYPE_BOW)
+			*out_left = FALSE;
+		return;
 	}
 
 	switch (handedness) {
@@ -1099,6 +1153,7 @@ end_swing(LfMelee *self)
 	self->frame = 0;
 	self->step = 0;
 	self->accum = 0.0f;
+	self->drawn_time = 0.0f;
 	g_clear_object(&self->swing_weapon);
 }
 
@@ -1537,6 +1592,21 @@ advance_frame(LfMelee *self)
 		return TRUE;
 	}
 
+	/*
+	 * M7: BowDrawback (WeaponManager, FPSWeapon): a bow stays drawn on
+	 * frame 3 while attack is held and shoots on release; drawn for
+	 * MaxBowHeldDrawnSeconds it is lowered without a shot.
+	 */
+	if (self->swing_type == LF_WEAPON_TYPE_BOW && self->frame == LF_MELEE_BOW_DRAWN_FRAME &&
+	    self->held && bow_drawback(self)) {
+		self->drawn_time += self->tick;
+		if (self->drawn_time > LF_MELEE_BOW_MAX_DRAWN_SECONDS) {
+			end_swing(self);
+			return FALSE;
+		}
+		return TRUE;
+	}
+
 	self->step++;
 	self->frame++;
 	if (self->frame >= strike_frames(self)) {
@@ -1579,7 +1649,12 @@ lf_melee_update(
 	}
 
 	/* --- input to a new swing --- */
-	if (self->state == LF_WEAPON_STATE_IDLE && !self->press_drew) {
+	if (self->state == LF_WEAPON_STATE_IDLE && !self->press_drew && self->pressed &&
+	    lf_melee_get_weapon_type(self) == LF_WEAPON_TYPE_BOW && bow_drawback(self)) {
+		/* M7: a bow with drawback draws on the press, whatever the swing
+		 * mode (WeaponManager forces the bow's attack, no gesture) */
+		start_swing(self, LF_SWING_DIRECTION_DOWN);
+	} else if (self->state == LF_WEAPON_STATE_IDLE && !self->press_drew) {
 		g_object_get(lf_session_get_config(self->session), "controls-weapon-swing-mode", &mode, NULL);
 		switch ((LfWeaponSwingMode)mode) {
 		case LF_WEAPON_SWING_MODE_CLICK:
@@ -1683,4 +1758,60 @@ lf_melee_is_left_hand(LfMelee *self)
 		return self->swing_left;
 	resolve_hand(self, FALSE, &weapon, &left);
 	return left;
+}
+
+/*
+ * lf_melee_switch_hand:
+ * DFU WeaponManager.ToggleHand without its equip delay.
+ */
+gboolean
+lf_melee_switch_hand(LfMelee *self)
+{
+	LfPlayer *player;
+	LfEquipTable *equipment;
+	LfItem *left;
+
+	g_return_val_if_fail(LF_IS_MELEE(self), FALSE);
+
+	if (self->state != LF_WEAPON_STATE_IDLE || !switching_applies(self, get_handedness(self)))
+		return FALSE;
+	player = get_player(self);
+	equipment = player != NULL ? lf_entity_get_equipment(LF_ENTITY(player)) : NULL;
+	if (equipment == NULL)
+		return FALSE;
+	/* the left hand needs a weapon (a shield never swings) */
+	left = usable_weapon(lf_equip_table_get_item(equipment, LF_EQUIP_SLOT_LEFT_HAND));
+	if (!self->use_left && left == NULL)
+		return FALSE;
+	self->use_left = !self->use_left;
+	lf_session_post_message(self->session, self->use_left ? "Using left hand." : "Using right hand.");
+	return TRUE;
+}
+
+gboolean
+lf_melee_get_using_left_hand(LfMelee *self)
+{
+	g_return_val_if_fail(LF_IS_MELEE(self), FALSE);
+
+	return self->use_left;
+}
+
+gboolean
+lf_melee_is_bow_drawn(LfMelee *self)
+{
+	g_return_val_if_fail(LF_IS_MELEE(self), FALSE);
+
+	return self->state != LF_WEAPON_STATE_IDLE && self->swing_type == LF_WEAPON_TYPE_BOW &&
+	       self->frame == LF_MELEE_BOW_DRAWN_FRAME && self->held && bow_drawback(self);
+}
+
+gboolean
+lf_melee_lower_bow(LfMelee *self)
+{
+	g_return_val_if_fail(LF_IS_MELEE(self), FALSE);
+
+	if (!lf_melee_is_bow_drawn(self))
+		return FALSE;
+	end_swing(self);
+	return TRUE;
 }

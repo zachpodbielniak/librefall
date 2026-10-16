@@ -359,6 +359,21 @@ const gchar * const *
 lf_main_quest_get_question(LfMainQuest *self);
 
 /**
+ * lf_main_quest_get_answers:
+ * @self: an #LfMainQuest
+ *
+ * The answers the waiting riddle accepts, as the user's TEXT.RSC lists
+ * them (record 5400 + index + 256).  The certification's walk through
+ * the Mantellan Crux answers as a player who knows the riddles
+ * (lf.mainquest.answers(), M7 acceptance).
+ *
+ * Returns: (transfer none) (array zero-terminated=1) (nullable): the
+ *   accepted answers, %NULL when no riddle waits
+ */
+const gchar * const *
+lf_main_quest_get_answers(LfMainQuest *self);
+
+/**
  * lf_main_quest_get_text:
  * @self: an #LfMainQuest
  *

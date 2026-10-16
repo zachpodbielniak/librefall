@@ -21,7 +21,13 @@ The game reads named actions, never raw keys.  Every action can have several key
 | =sneak= | Left Control | held, or a toggle with =controls.toggle-sneak= |
 | =jump= | Space | also swims up, and lets go of a wall with advanced climbing |
 | =crouch= | C | also dives while swimming, and lets go of a wall with advanced climbing |
-| mouse | look | =camera.mouse-sensitivity=, =camera.invert-y= |
+| =auto-run= | middle mouse button | a toggle: runs forwards until pressed again or moving backwards (Daggerfall Unity AutoRun) |
+| =slide= | Left Alt | held: the turn keys step sideways instead of turning (classic Daggerfall's side step) |
+| =look-up= / =look-down= | Insert / Delete | look up and down at 90 degrees per second |
+| =center-view= | Home | level the view |
+| mouse | look | =camera.mouse-sensitivity=, =camera.invert-y=, =controls.mouse-smoothing= |
+| gamepad left stick | walk | analog: a half lean walks at half speed (=controls.joystick-movement-threshold= is the lean for full speed) |
+| gamepad right stick | look | =controls.joystick-look-sensitivity= |
 
 Climbing has no key of its own: walk into a wall and keep pushing; a Climbing skill check decides whether you take hold (see [[file:playing.org][playing.org]]).
 
@@ -32,6 +38,7 @@ Climbing has no key of its own: walk into a wall and keep pushing; a Climbing sk
 | =activate= | E | open doors, pull levers, talk to people, pick up items, loot bodies, enter buildings |
 | =attack= | left mouse button | swing the weapon; with a spell ready, cast it.  =controls.weapon-swing-mode= decides how: =vanilla= (hold the button and drag the mouse: the direction picks the swing), =click= or =hold= |
 | =ready-weapon= | Z | draw or sheathe the weapon (an attack with the weapon sheathed draws it) |
+| =switch-hand= | H | the other hand attacks: a bow in the left hand (=enhancements.bow-left-hand-with-switching=) or the =by-hand= rule; "Using left hand." |
 | =mode-steal= / =mode-grab= / =mode-info= / =mode-talk= | F1 / F2 / F3 / F4 | the activation mode, below |
 
 ** Magic
@@ -86,6 +93,8 @@ The mode stays until another mode key is pressed; there is no on-screen mode ind
 
 - The game locks the mouse pointer to the window at the first frame (mouse look).  Escape releases it; a click in the window locks it again; losing the window's focus releases it.
 - A second Escape, with the pointer released, opens the pause menu (Save, Load, Exit, volumes, Head Bobbing, Options, Continue).  In windows, Escape closes the top window (in character creation it steps back).
+- With a bow and =controls.bow-drawback=, holding attack draws the bow and keeps it drawn; letting go shoots.  Activate lowers it without a shot, as do ten seconds drawn.
+- A gamepad drives the windows too: while a window has the pointer, the left stick moves a pointer (an arrow; =controls.joystick-cursor-sensitivity=), =PadA= clicks (=ui-click=), =PadY= right-clicks (=ui-right-click=), =PadX= middle-clicks (=ui-middle-click=) and =PadB= closes the top window (=ui-back=).  Moving the mouse takes the pointer back.
 - Windows take the pointer as long as they are open.  In Wayland sessions the lock is a real one when librefall was built with the Wayland backend ([[file:installing.org][installing.org]]; otherwise see [[file:troubleshooting.org][troubleshooting.org]]).
 
 * Rebinding
@@ -138,5 +147,10 @@ A handler of the =input-action= hook can also take a key over for a mod or for =
 | =controls.camera-recoil= | =high= | camera shake when hit: =off= .. =very-high= |
 | =controls.enable-controller= | true | read the first gamepad; its buttons and stick directions bind like keys (=PadA=, =PadLeftUp=, ...) |
 | =controls.joystick-deadzone= | 0.25 | how far a stick must lean before its direction counts as held |
+| =controls.mouse-smoothing= | 0 | 0 (off) .. 0.9: smooths the mouse look (Daggerfall Unity's default is 0.5) |
+| =controls.bow-drawback= | false | hold attack to draw a bow, release to shoot |
+| =controls.joystick-look-sensitivity= | 1 | right stick look speed |
+| =controls.joystick-cursor-sensitivity= | 1 | the pad's window pointer speed |
+| =controls.joystick-movement-threshold= | 0.9 | the left stick's lean for full speed |
 
 All options: [[file:options.org][options.org]].  For developers: [[file:../game/input.org][game/input.org]].

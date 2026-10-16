@@ -1041,6 +1041,64 @@ test_motor_platform(void)
 	g_assert_true(lf_player_motor_is_grounded(motor));
 }
 
+/*
+ * M7 acceptance: the motor's contacts (lf_player_motor_get_contacts()):
+ * the action object stood on, the one a blocked move runs into; the
+ * session turns them into walk-on and walk-into triggers.
+ */
+static void
+test_motor_contacts(void)
+{
+	g_autoptr(LfConfig) config = make_config(FALSE);
+	g_autoptr(LfCollisionWorld) world = make_world();
+	g_autoptr(LfCollisionGeometry) shape = make_box_shape();
+	g_autoptr(LfSceneObject) pad = NULL;
+	g_autoptr(LfSceneObject) block = NULL;
+	g_autoptr(LfPlayerMotor) motor = lf_player_motor_new(config, NULL);
+	g_autoptr(GError) error = NULL;
+	gfloat on_pad[3] = { -10, 1.5f, -10 };
+	gfloat before_block[3] = { -10, 0.0f, 3.0f };
+	guint64 ground;
+	guint64 wall;
+	LfTransform t;
+	LfMotorInput in;
+
+	translation(&t, -10, 0, -10);
+	pad = make_box_object(4243, &t, shape);
+	g_assert_true(lf_collision_world_add_object(world, pad, &error));
+	translation(&t, -10, 0, 5);
+	block = make_box_object(4244, &t, shape);
+	g_assert_true(lf_collision_world_add_object(world, block, &error));
+	lf_player_motor_set_collision_world(motor, world);
+
+	/* standing on the pad: it is the ground contact, nothing walked into */
+	lf_player_motor_set_position(motor, on_pad);
+	settle(motor);
+	memset(&in, 0, sizeof(in));
+	in.forward = 0.2f;
+	lf_player_motor_step(motor, &in, DT);
+	lf_player_motor_get_contacts(motor, &ground, &wall);
+	g_assert_cmpuint(ground, ==, 4243);
+	g_assert_cmpuint(wall, ==, LF_SCENE_OBJECT_LOAD_ID_NONE);
+
+	/* on the floor, walking into the 1 m block (too high to step on) */
+	lf_player_motor_set_position(motor, before_block);
+	settle(motor);
+	lf_player_motor_get_contacts(motor, &ground, &wall);
+	g_assert_cmpuint(ground, ==, LF_SCENE_OBJECT_LOAD_ID_NONE);
+	in.forward = 1.0f;
+	in.yaw = 0.0f;   /* towards +Z */
+	run_motor(motor, &in, 60);
+	lf_player_motor_get_contacts(motor, &ground, &wall);
+	g_assert_cmpuint(wall, ==, 4244);
+	g_assert_cmpuint(ground, ==, LF_SCENE_OBJECT_LOAD_ID_NONE);
+
+	/* a teleport forgets the contacts */
+	lf_player_motor_set_position(motor, before_block);
+	lf_player_motor_get_contacts(motor, &ground, &wall);
+	g_assert_cmpuint(wall, ==, LF_SCENE_OBJECT_LOAD_ID_NONE);
+}
+
 static void
 test_motor_teleport_and_translate(void)
 {
@@ -1180,17 +1238,18 @@ test_rig_spring_arm(void)
 	tri(walls, -5, -1, -2, 5, 5, -2, -5, 5, -2, LF_COLLISION_TAG_STATIC);
 	g_assert_true(lf_collision_world_set_static(world, walls, &error));
 	lf_camera_rig_get_eye(rig, eye);
-	g_assert_cmpfloat_with_epsilon(eye[2], -1.8f, 0.01f);
+	g_assert_cmpfloat_with_epsilon(eye[2], -2.0f + LF_CAMERA_RIG_CLEARANCE, 0.02f);
 	g_assert_cmpfloat_with_epsilon(eye[1], LF_CAMERA_RIG_EYE_HEIGHT, EPS);
 	lf_camera_rig_update(rig, &idle, DT);
 	lf_camera_rig_get_eye(rig, eye);
-	g_assert_cmpfloat_with_epsilon(eye[2], -1.8f, 0.01f);
+	g_assert_cmpfloat_with_epsilon(eye[2], -2.0f + LF_CAMERA_RIG_CLEARANCE, 0.02f);
+	g_assert_cmpfloat(lf_camera_rig_get_clearance(rig, 2.0f), >=, LF_CAMERA_RIG_CLEARANCE);
 
 	/* the wall goes away: the arm eases back out, not in one frame */
 	g_assert_true(lf_collision_world_set_static(world, NULL, &error));
 	lf_camera_rig_update(rig, &idle, DT);
 	lf_camera_rig_get_eye(rig, eye);
-	g_assert_cmpfloat(eye[2], <, -1.8f);
+	g_assert_cmpfloat(eye[2], <, -2.0f + LF_CAMERA_RIG_CLEARANCE + 0.02f);
 	g_assert_cmpfloat(eye[2], >, -2.0f);
 	for (i = 0; i < 60; i++)
 		lf_camera_rig_update(rig, &idle, DT);
@@ -1210,6 +1269,78 @@ test_rig_spring_arm(void)
 	lf_camera_rig_set_mode(rig, LF_CAMERA_MODE_FIRST_PERSON);
 	lf_camera_rig_get_eye(rig, eye);
 	g_assert_cmpfloat_with_epsilon(eye[2], 0.0f, EPS);
+	lf_camera_rig_set_collision_world(rig, NULL);
+}
+
+/*
+ * M7 acceptance: walls beside the arm.  The centre ray misses a wall
+ * parallel to the arm, yet the near plane would cut it; the arm keeps
+ * LF_CAMERA_RIG_CLEARANCE of room around the eye, and an arm squeezed
+ * below a metre moves the eye into the head and hides the body.
+ */
+static void
+test_rig_spring_arm_clearance(void)
+{
+	g_autoptr(LfCameraRig) rig = make_rig(LF_CAMERA_MODE_THIRD_PERSON);
+	g_autoptr(LfCollisionWorld) world = lf_collision_world_new();
+	g_autoptr(LfCollisionGeometry) side = lf_collision_geometry_new();
+	g_autoptr(LfCollisionGeometry) trench = lf_collision_geometry_new();
+	g_autoptr(GError) error = NULL;
+	gfloat feet[3] = { 0, 0, 0 };
+	gfloat eye[3];
+	gfloat target[3];
+	LfRigInput idle = { 0.0f, 0.0f, 0.0f, FALSE, FALSE };
+	guint i;
+
+	lf_camera_rig_set_body_driven(rig, TRUE);
+	lf_camera_rig_set_player_position(rig, feet);
+	lf_camera_rig_set_look(rig, 0.0f, 0.0f);   /* the camera sits at -Z */
+	lf_camera_rig_set_collision_world(rig, world);
+	g_assert_true(lf_camera_rig_get_body_visible(rig));
+
+	/* a wall at x = 0.25 beside the far end of the arm only: the arm
+	 * stops before it, with room around the eye, the body in view */
+	tri(side, 0.25f, -1, -4.5f, 0.25f, -1, -2.5f, 0.25f, 5, -2.5f, LF_COLLISION_TAG_STATIC);
+	tri(side, 0.25f, -1, -4.5f, 0.25f, 5, -2.5f, 0.25f, 5, -4.5f, LF_COLLISION_TAG_STATIC);
+	g_assert_true(lf_collision_world_set_static(world, side, &error));
+	g_assert_no_error(error);
+	for (i = 0; i < 4; i++)
+		lf_camera_rig_update(rig, &idle, DT);
+	lf_camera_rig_get_eye(rig, eye);
+	g_assert_cmpfloat(eye[2], >, -2.5f);
+	g_assert_cmpfloat(eye[2], <, -1.3f);
+	g_assert_cmpfloat(lf_camera_rig_get_clearance(rig, 2.0f), >=, LF_CAMERA_RIG_CLEARANCE);
+	g_assert_true(lf_camera_rig_get_body_visible(rig));
+
+	/* a trench as narrow as the body (walls at x = +-0.2 along the
+	 * whole arm): no arm has room, the eye goes into the head and looks
+	 * ahead, the body is hidden */
+	tri(trench, 0.2f, -1, -10, 0.2f, -1, 10, 0.2f, 5, 10, LF_COLLISION_TAG_STATIC);
+	tri(trench, 0.2f, -1, -10, 0.2f, 5, 10, 0.2f, 5, -10, LF_COLLISION_TAG_STATIC);
+	tri(trench, -0.2f, -1, -10, -0.2f, -1, 10, -0.2f, 5, 10, LF_COLLISION_TAG_STATIC);
+	tri(trench, -0.2f, -1, -10, -0.2f, 5, 10, -0.2f, 5, -10, LF_COLLISION_TAG_STATIC);
+	g_assert_true(lf_collision_world_set_static(world, trench, &error));
+	g_assert_no_error(error);
+	lf_camera_rig_update(rig, &idle, DT);
+	g_assert_false(lf_camera_rig_get_body_visible(rig));
+	lf_camera_rig_get_eye(rig, eye);
+	g_assert_cmpfloat_with_epsilon(eye[0], 0.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(eye[1], LF_CAMERA_RIG_EYE_HEIGHT, EPS);
+	g_assert_cmpfloat_with_epsilon(eye[2], 0.0f, EPS);
+	lf_camera_rig_get_target(rig, target);
+	g_assert_cmpfloat(target[2], >, 0.5f);
+
+	/* out of the trench: the arm grows back and the body returns */
+	g_assert_true(lf_collision_world_set_static(world, NULL, &error));
+	for (i = 0; i < 120; i++)
+		lf_camera_rig_update(rig, &idle, DT);
+	g_assert_true(lf_camera_rig_get_body_visible(rig));
+	lf_camera_rig_get_eye(rig, eye);
+	g_assert_cmpfloat_with_epsilon(eye[2], -4.0f, EPS);
+
+	/* first person never shows the body */
+	lf_camera_rig_set_mode(rig, LF_CAMERA_MODE_FIRST_PERSON);
+	g_assert_false(lf_camera_rig_get_body_visible(rig));
 	lf_camera_rig_set_collision_world(rig, NULL);
 }
 
@@ -1276,9 +1407,11 @@ main(
 	g_test_add_func("/physics/motor/noclip", test_motor_noclip);
 	g_test_add_func("/physics/motor/flat-plane", test_motor_flat_plane);
 	g_test_add_func("/physics/motor/platform", test_motor_platform);
+	g_test_add_func("/physics/motor/contacts", test_motor_contacts);
 	g_test_add_func("/physics/motor/teleport-translate", test_motor_teleport_and_translate);
 	g_test_add_func("/physics/rig/body-driven", test_rig_body_driven);
 	g_test_add_func("/physics/rig/spring-arm", test_rig_spring_arm);
+	g_test_add_func("/physics/rig/spring-arm-clearance", test_rig_spring_arm_clearance);
 	g_test_add_func("/physics/rig/follows-motor", test_rig_follows_motor);
 
 	return g_test_run();

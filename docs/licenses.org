@@ -82,6 +82,9 @@ MIT notices:
 | =src/combat/lf-death.c= (M3, U3.5)               | =Game/EnemyDeath.cs= (=CompleteDeath=: corpse texture, corpse marker, body-fall sound), =Game/PlayerDeath.cs= (death cry) |
 | =src/combat/lf-combat-private.h= (M3, U3.5)      | =SoundClips.cs= (clip numbers) |
 | =src/game/lf-camera-rig.c= (recoil, M3, U3.5)    | =Game/Player/CameraRecoiler.cs= |
+| =src/ui/windows/lf-ui-item-list.c= (M7 acceptance) | =Game/UserInterface/ItemListScroller.cs= (=itemButtonRects16=, =itemCutoutRects16=, =GetSafeScrollIndex=) |
+| =src/game/lf-controls.c= (M7 acceptance)          | =Game/InputManager.cs= (auto-run toggle, analog movement over the dead zone and movement threshold, controller cursor), =Game/PlayerMouseLook.cs= (=ApplySmoothing=, frame-rate scaled), =Game/Player/PlayerSpeedChanger.cs= (auto-run runs, moving backwards cancels it) |
+| =src/combat/lf-melee.c= bow drawback and hand switch (M7 acceptance) | =Game/WeaponManager.cs= (=BowDrawback=: drawn on frame 3, release, =MaxBowHeldDrawnSeconds=; =ToggleHand=), =Game/Items/ItemEquipTable.cs= (=BowLeftHandWithSwitching=: bows left-only) |
 | =src/world/lf-world.c= (M2, U2.4)                 | =Game/PlayerEnterExit.cs= (=StartDungeonInterior=, =TransitionDungeonInterior=, =TransitionInterior=, =BuildingTransitionExteriorLogic=, =DungeonTransitionExteriorLogic=, =MovePlayerToMarker=), =Terrain/StreamingWorld.cs= (=TeleportToCoordinates=, =PositionPlayerToDungeonExit=, =PositionPlayerToLocation=, reposition methods) |
 | =src/game/lf-transition-state.c= (M2, U2.4)      | =Game/PlayerEnterExit.cs= (=FadedTransition*= flow: black, transition, fade in) |
 | =src/physics/lf-player-motor.c= (M2, U2.3)        | =Game/PlayerMotor.cs=, =Game/Player/AcrobatMotor.cs=, =Game/Player/PlayerSpeedChanger.cs=, =Game/Player/PlayerHeightChanger.cs=, =Game/Player/FrictionMotor.cs=, =Game/Player/PlayerGroundMotor.cs=, =Game/PlayerHealth.cs= (fall damage formula) |

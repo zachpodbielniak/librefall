@@ -85,6 +85,11 @@ struct _LfPlayerMotor {
 	 * the PlayerSpeedChanger ride base, 0 on foot */
 	gfloat            ride_base;
 
+	/* M7 acceptance: the scene objects the body touched this step
+	 * (DFU DaggerfallActionCollision): stood on, walked into; NONE */
+	guint64           contact_ground;
+	guint64           contact_wall;
+
 	/* collision flags of the last move (DFU CollisionFlags) */
 	gboolean          touch_sides;
 	gboolean          touch_above;

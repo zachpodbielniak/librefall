@@ -16,6 +16,7 @@
 #include "librefall.h"
 
 #include <libregnum.h>
+#include "game/lf-controls-private.h"
 
 G_BEGIN_DECLS
 
@@ -89,6 +90,19 @@ struct _LfGame {
 	LfVideoSequence *cinematic;     /* the playing request, or NULL */
 	guint            cinematic_id;  /* its LfCinematics id */
 	gboolean         cinematic_skippable;
+
+	/* M7 acceptance: auto-run, slide, key look, the sticks, mouse
+	 * smoothing and the pad's UI pointer (lf-controls.c) */
+	LfControls       controls;
+	LfControlsFrame  frame_controls;   /* this frame's, from pre_update */
+	gboolean         pad_pointer;      /* the pad has the UI pointer */
+	gfloat           pad_pointer_at[2];
+	guint            pad_clicks_down;  /* ui-click .. ui-middle-click bits */
+	gfloat           frame_delta;      /* this presented frame's seconds */
+
+	/* M7 acceptance: video.retro-mode's low-resolution 3D target */
+	GrlRenderTexture *retro_target;    /* nullable */
+	gboolean          retro_active;    /* the 3D pass drew into it */
 
 	/* lf_game_request_screenshot(): the next drawn frame goes to a PNG */
 	gchar          *screenshot_path;   /* pending capture, or NULL */

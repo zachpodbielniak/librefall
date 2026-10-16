@@ -11,7 +11,8 @@
 Every =tests/play/*.lua= is one play-through: a headless new game that the script steers through the =lf.*= API and checks with =lf.test.*=.  It needs the real game data, so it is opt-in and never part of =make tests=:
 
 #+begin_src sh
-make test-play                               # every script, real data autodetected
+make test-play                               # every script, then tests/certify, real data autodetected
+make test-play-scripts                       # only the scripts of this directory
 LIBREFALL_ARENA2=~/games/DAGGER/ARENA2 make test-play
 make test-play PLAY_FRAMES=36000             # shorter time limit
 #+end_src

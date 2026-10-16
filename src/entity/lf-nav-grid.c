@@ -1073,6 +1073,52 @@ label_regions(LfNavGrid *self)
 }
 
 /*
+ * rasterise_objects:
+ * The walkable triangles of every action model of @scene with collision
+ * geometry, transformed as @collision currently places it.
+ */
+static void
+rasterise_objects(
+	GArray           *raw,
+	LfScene          *scene,
+	LfCollisionWorld *collision,
+	gfloat            min_up
+){
+	guint n;
+	guint o;
+
+	n = lf_scene_get_object_count(scene);
+	for (o = 0; o < n; o++) {
+		LfSceneObject *object;
+		LfCollisionGeometry *geometry;
+		LfTransform transform;
+		const gfloat *vertices;
+		guint n_floats;
+		guint i;
+
+		object = lf_scene_get_object(scene, o);
+		if (object == NULL || lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_ACTION)
+			continue;
+		geometry = lf_scene_object_get_collision(object);
+		if (geometry == NULL ||
+		    !lf_collision_world_get_object_transform(collision, lf_scene_object_get_load_id(object),
+		                                              &transform))
+			continue;
+		vertices = lf_collision_geometry_get_vertices(geometry, &n_floats);
+		for (i = 0; vertices != NULL && i + 9 <= n_floats; i += 9) {
+			gfloat a[3];
+			gfloat b[3];
+			gfloat c[3];
+
+			lf_transform_apply(&transform, vertices + i, a);
+			lf_transform_apply(&transform, vertices + i + 3, b);
+			lf_transform_apply(&transform, vertices + i + 6, c);
+			rasterise(raw, a, b, c, min_up);
+		}
+	}
+}
+
+/*
  * lf_nav_grid_bake:
  * The five steps of the file comment.  The ray tests of steps 3 and 4
  * run as job batches on worker threads.  A failure restores the old
@@ -1136,6 +1182,15 @@ lf_nav_grid_bake(
 		if (!rasterise(raw, vertices + i, vertices + i + 3, vertices + i + 6, min_up))
 			g_array_append_val(steep, i);
 	}
+	/*
+	 * M7 acceptance: the walkable faces of the scene's action models
+	 * (platforms, lifts, bridges, the Mantellan Crux's walkways) where
+	 * they stand now, as the collision world holds them.  Doors and
+	 * containers are no floors.  A space whose models move is baked
+	 * again with lf_nav_grid_forget_for_world().
+	 */
+	if (scene != NULL)
+		rasterise_objects(raw, scene, collision, min_up);
 	if (raw->len == 0) {
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND,
 		                    "navigation: no walkable floor");
@@ -1447,6 +1502,22 @@ lf_nav_grid_project(
 	if (out != NULL)
 		sample_position(&g_array_index(self->samples, Sample, index), out);
 	return TRUE;
+}
+
+guint
+lf_nav_grid_get_region(
+	LfNavGrid    *self,
+	const gfloat *position
+){
+	gint32 index;
+
+	g_return_val_if_fail(LF_IS_NAV_GRID(self), 0);
+	g_return_val_if_fail(position != NULL, 0);
+
+	index = project_index(self, position);
+	if (index < 0)
+		return 0;
+	return (guint)g_array_index(self->samples, Sample, index).region;
 }
 
 gboolean
@@ -1959,4 +2030,24 @@ lf_nav_grid_ensure_for_world(
 	        lf_nav_grid_get_door_link_count(grid), lf_nav_grid_get_bake_seconds(grid));
 	lf_nav_grid_attach(grid, collision, scene);
 	return grid;
+}
+
+/*
+ * lf_nav_grid_forget_for_world:
+ * Removes the collision world's attachment and a remembered failure.
+ */
+void
+lf_nav_grid_forget_for_world(LfWorld *world)
+{
+	LfCollisionWorld *collision;
+	LfScene *scene;
+
+	g_return_if_fail(LF_IS_WORLD(world));
+
+	collision = lf_world_get_collision(world);
+	scene = lf_world_get_scene(world);
+	if (collision != NULL)
+		g_object_set_data(G_OBJECT(collision), ATTACH_KEY, NULL);
+	if (scene != NULL)
+		g_object_set_data(G_OBJECT(scene), FAILED_KEY, NULL);
 }
