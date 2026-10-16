@@ -10,7 +10,8 @@
 - [[file:player.org][player.org]]: =LfPlayer=, the quick-start character, skill tallies and level-ups, god mode
 - [[file:enemies.org][enemies.org]]: =LfEnemyCatalog= (=data/tables/enemies.yaml=, =encounters.yaml=), =LfEnemy= setup, random encounters
 - [[file:billboards.org][billboards.org]]: =LfMobileBillboard=, the directional, animated enemy sprite
-- [[file:ai.org][ai.org]]: =LfEnemyAi=, senses, motor and attacks
+- [[file:ai.org][ai.org]]: =LfEnemyAi=, senses (stealth, prediction, search), motor (paths, doors, flyers, swimmers, knock-back), melee, bows and spells, sounds, the update budget
+- [[file:navigation.org][navigation.org]]: =LfNavGrid=, the walk grid enemies follow through dungeons and buildings
 - [[file:manager.org][manager.org]]: =LfEntityManager=, spawning from RDB markers, per-space records, hit tests, fall and trap damage, save state
 - [[file:progression.org][progression.org]]: =LfProgression= and =LfRest= (M4, U4.3): level-up bonus points, fatigue and exhaustion, encumbrance and speed, resting and loitering
 - [[file:races.org][races.org]]: =LfRaceTemplate= and =data/tables/races.yaml= (M4)
@@ -31,6 +32,6 @@
  LfPlayer (follows the motor; god mode; tallies)        LfGame draws lf_entity_manager_draw()
 #+end_example
 
-Everything except the draw functions is GPU-free and deterministic for a given =LfRandom=: the hermetic suite (=tests/test-entities.c=) runs enemies in hand-built collision rooms and synthetic dungeons, =make test-arena2= spawns Privateer's Hold from the user's data.
+Everything except the draw functions is GPU-free and deterministic for a given =LfRandom=: the hermetic suites (=tests/test-entities.c=, =tests/test-enemy-ai.c=) run enemies in hand-built collision rooms, mazes and synthetic dungeons, =make test-arena2= spawns Privateer's Hold from the user's data and =tests/arena2/test-arena2-enemy-ai= bakes the walk grids of large dungeons and runs a headless pursuit.
 
 Ported from Daggerfall Unity (MIT); every file names its sources in the header, the list is in [[file:../licenses.org][licenses.org]].  The contract this unit implements is [[file:../design/m3-contract.org][design/m3-contract.org]].

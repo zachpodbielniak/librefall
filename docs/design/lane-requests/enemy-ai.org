@@ -1,0 +1,102 @@
+#+title: Lane request: enemy AI (Daggerfall Unity parity, walk-grid navigation)
+#+description: Umbrella include, options, hooks, entity manager, world, melee, lighting, script API and build wiring the enemy AI lane needs from the next contract
+#+authors: Zach Podbielniak
+#+categories: librefall design enemy-ai
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* What the lane built
+
+Branch =feat/lane-enemy-ai=.  New files plus additive changes to the enemy-side files (=lf-enemy-ai.*=, =lf-enemy.c=, =lf-mobile-billboard.*=):
+
+| Area | Files | Docs |
+|------+-------+------|
+| walk grid | =src/entity/lf-nav-grid.{h,c}= (=LfNavGrid=) | [[file:../../entity/navigation.org][entity/navigation.org]] |
+| AI parity | =src/entity/lf-enemy-ai.{h,c}= (senses, motor, doors, bows and arrows, sounds, budget), =src/entity/lf-enemy.c= (=lf_enemy_ai_react_to_attacker()=) | [[file:../../entity/ai.org][entity/ai.org]], [[file:../../entity/enemies.org][entity/enemies.org]] |
+| sprites | =src/entity/lf-mobile-billboard.{h,c}= (glow, spectral) | [[file:../../entity/billboards.org][entity/billboards.org]] |
+| tests | =tests/test-enemy-ai.c= (hermetic), =tests/arena2/test-arena2-enemy-ai.c= (real data), adjusted =tests/test-entities.c= | |
+
+Interim paths that need no shared file, each replaced by a request below:
+
+- the walk grid bakes lazily on the first path query of a dungeon or interior (=lf_nav_grid_ensure_for_world()=) and is attached to the collision world;
+- an enemy reads its classic spawn distance type from its RDB marker in the world's scene by load id (=adopt_marker()= in =lf-enemy-ai.c=);
+- options the lane needs are read only when =LfConfig= has them (=config_bool_default()=), else their defaults;
+- doors resolve through the session's action system, or one stored on the entity manager under =LF_ENEMY_AI_ACTIONS_KEY=;
+- every enemy sound goes through =LfEnemyAi::sound= and then the session (or =LfEntityManager::sound=);
+- pacification emits =LfEnemyAi::pacified=; doors opened emit =LfEnemyAi::door-opened=.
+
+* 1. Umbrella header (=src/librefall.h=)
+
+After =entity/lf-enemy-ai.h=:
+
+#+begin_src c
+#include "entity/lf-nav-grid.h"
+#+end_src
+
+The two test files then drop their =#define LIBREFALL_INSIDE= blocks.
+
+* 2. Configuration (=src/config/lf-config.c=, =make regen=)
+
+| Key | Type | Default | Meaning | Read by |
+|-----+------+---------+---------+---------|
+| =enhancements.enemy-pathfinding= | bool | true | enemies that cannot see their target follow walk-grid paths (librefall's; off: DFU's steering and search only) | =nav_grid()= in =lf-enemy-ai.c= (=enhancements-enemy-pathfinding=) |
+| =enhancements.combat-voices= | bool | true | humanoid enemies shout when attacking and when hit (DFU =CombatVoices=) | =combat_voice()= (=enhancements-combat-voices=) |
+
+=enhancements.enemy-infighting= and =enhancements.enhanced-combat-ai= exist already and are honoured throughout.
+
+* 3. Hooks (=src/lf-enums.h= + =lf_hook_point_get_reduction()= + =docs/hooks/reference.org=)
+
+| Hook | Reduction | Fields | Emitted from |
+|------+-----------+--------+--------------|
+| =enemy-sound= | consumable | =load-id= (string), =mobile-id=, =clip= (ints), =kind= (=bark=, =move=, =attack=, =hit=, =parry=, =miss=, =voice=, =arrow-shoot=, =arrow-hit=, =fall-damage=), =volume= (double), =x=, =y=, =z= | =emit_sound()= in =lf-enemy-ai.c=, before the signal; a consumer mutes or replaces the sound (mods with their own monster sounds) |
+| =enemy-pacified= | broadcast | =load-id=, =mobile-id=, =skill= (=LfSkill= nick), =chance= (int) | =try_pacify()= on success |
+| =enemy-path= | broadcast | =load-id=, =waypoints= (int), =expanded= (int), =found= (bool) | =plan_path()= (debugging overlays, mods) |
+
+Plus a HUD line on pacification through =lf_session_post_message()= (DFU's =languagePacified= text: "<enemy> pacified by <skill>"); the text belongs to the UI strings, so the contract owns it.
+
+* 4. Entity manager (=src/entity/lf-entity-manager.c=)
+
+- At spawn from an RDB marker: =lf_enemy_ai_set_spawn_distance_type(lf_enemy_get_ai(enemy), spawn->sound_index)= (DFU =RDBLayout= passes =FlatResource.SoundIndex= for fixed and random enemies).  =adopt_marker()= then becomes dead code and goes.
+- At every =space-changed= into a dungeon or interior, after spawning: =lf_nav_grid_ensure_for_world(world, &error)= (debug line on failure), so the bake (0.1 s for Privateer's Hold, up to 1.5 s for the largest dungeons on a loaded machine) happens during the transition, not on the first pursuit.  Better still: a worker thread started at the transition (the bake only reads the collision world and the scene; =lf_nav_grid_attach()= on the main thread when done).
+- Aquatic enemies: =lf_enemy_ai_set_water_level()= with the dungeon block's water level (section 5) when they are placed.
+- =lf_entity_manager_translate()=: nothing (the grid is only used in dungeons and interiors, which do not shift).
+
+* 5. World: dungeon water (=src/world/lf-dungeon-builder.c=, =lf-world.c=)
+
+Dungeon water does not exist yet.  DFU takes a block's water level from its start marker (editor flat 199.10): =WaterLevel = -8 * SoundIndex= DF units (Y down; 10000 for none), applies it to the whole RDB block (=RDBLayout.AddWater=), and aquatic enemies stay below it (=EnemyMotor.WaterMove=), the player swims below it.  Requested: the builder records each block's water level (=LfSceneMarker= start markers with their sound index, or =lf_scene_get_water_level(scene, position)=), adds a water plane per block tagged =LF_COLLISION_TAG_WATER= (the AI already finds those above a swimmer), and the entity manager passes the level at spawn (section 4).
+
+* 6. Melee (=src/combat/lf-melee.c=)
+
+DFU =WeaponManager= knocks enemies back on every damaging player hit: call =lf_enemy_ai_apply_hit_knockback(lf_enemy_get_ai(enemy), player, damage, swing_direction)= after =lf_entity_damage()= (the formula, the weight rules and the "still being pushed" rule are inside), and play the humanoid target's pain voice one time in 2.5 (=enhancements.combat-voices=); an AI-side helper can be exported for that.  Enemy-on-enemy hits already do both.
+
+* 7. Lighting (=src/world/lf-lighting.c=)
+
+DFU gives glowing enemies (=MobileEnemy.GlowColor=) a point light (=LightAura=, 0.3 m up and 0.2 m forward of the sprite).  Requested: =LfLighting= gathers, for the living enemies of the active space, =lf_mobile_billboard_get_glow(billboard, rgb, &scale)= as point lights (intensity from the scale, radius as a torch's).  The sprites already draw emissive.
+
+* 8. Script API (=src/scripting/lf-script-api-entity.c=, =lf-script-api-private.h=)
+
+| Function | Returns | Wraps |
+|----------+---------+-------|
+| =lf.entity.ai_target(id)= | target id or nil | =lf_enemy_ai_get_target()= |
+| =lf.entity.ai_set_target(id, target_id)= | - | =lf_enemy_ai_set_target()= |
+| =lf.entity.ai_path_length(id)= | int | =lf_enemy_ai_get_path_length()= |
+| =lf.entity.ai_dormant(id)= | bool | =lf_enemy_ai_is_dormant()= |
+| =lf.entity.knockback(id, speed, dx, dy, dz)= | - | =lf_enemy_ai_knockback()= |
+| =lf.entity.language(mobile_id)= | skill nick | =lf_enemy_ai_get_language_skill()= |
+| =lf.nav.path(x, y, z, x2, y2, z2)= | flat waypoint list or nil | =lf_nav_grid_find_path()= on the world's grid |
+| =lf.nav.samples()= | int | =lf_nav_grid_get_sample_count()= |
+
+=lf.nav= is a new module (=LF_SCRIPT_API_MODULES=).
+
+* 9. Build (=Makefile=)
+
+=test-arena2= runs =$(OUTDIR)/tests/arena2/test-arena2-enemy-ai= after =test-arena2-data= (the pattern rule already builds it).  It bakes Privateer's Hold and eight large dungeons (each within 3 s, four times that in debug or sanitizer builds), checks every path against the walls, runs a headless pursuit and checks the animation states of all 61 enemy definitions (79 sprite sets).
+
+* 10. Items (later)
+
+DFU =EnemyAttack.BowDamage= puts the arrow into the target's inventory (=ItemBuilder.CreateWeapon(Weapons.Arrow)=).  Needs the item template of the arrow from the loot generator; the AI calls a helper at the arrow's impact.
+
+* Not in this lane
+
+Classic despawning of far enemies (DFU leaves it out too), quest foes' =IsAttackableByAI=, the city watch's surrender dialogue, enchantment payloads of enemy weapons, the Comprehend Languages bonus to pacification.

@@ -1551,6 +1551,7 @@ typedef struct {
 	LfEntity *last_target;
 	guint     sounds;
 	gint      last_clip;
+	guint     attack_clips;   /* the rat's attack sound (117) */
 } AttackLog;
 
 static void
@@ -1590,6 +1591,8 @@ on_sound(
 	log = (AttackLog *)user_data;
 	log->sounds++;
 	log->last_clip = clip;
+	if (clip == 117)
+		log->attack_clips++;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1605,11 +1608,16 @@ test_ai_senses(void)
 	gfloat near[3] = { 0.0f, 0.0f, 2.0f };
 	guint i;
 
-	/* --- a wall between them: neither seen nor (static) heard --- */
+	/*
+	 * --- a wall between them: neither seen nor (static) heard, and
+	 * the player is outside the classic spawn box of a type 1 marker
+	 * (9.6 m), so no stealth check senses it either (DFU) ---
+	 */
 	arena_init(&a, TRUE);
 	rat = lf_entity_manager_spawn_enemy(a.manager, ID_RAT, feet, NULL);
 	g_assert_nonnull(rat);
 	ai = lf_enemy_get_ai(rat);
+	lf_enemy_ai_set_spawn_distance_type(ai, 1);
 	g_assert_false(lf_enemy_ai_can_see(ai, a.manager, LF_ENTITY(a.player)));
 	for (i = 0; i < 120; i++)
 		lf_entity_manager_update(a.manager, 1.0f / 60.0f);
@@ -1632,7 +1640,7 @@ test_ai_senses(void)
 	g_assert_true(lf_enemy_ai_can_see(ai, a.manager, LF_ENTITY(a.player)));
 	lf_entity_set_yaw(LF_ENTITY(rat), 180.0f);
 	g_assert_false(lf_enemy_ai_can_see(ai, a.manager, LF_ENTITY(a.player)));
-	/* behind but within hearing range it still notices the player */
+	/* behind, the player is still sensed by the stealth check (DFU) */
 	lf_entity_set_position(LF_ENTITY(a.player), near);
 	for (i = 0; i < 10; i++)
 		lf_entity_manager_update(a.manager, 1.0f / 60.0f);
@@ -1700,7 +1708,10 @@ test_ai_approach_and_attack(void)
 	for (i = 0; i < 10 * 60 && log.attacks == 0; i++)
 		lf_entity_manager_update(a.manager, 1.0f / 60.0f);
 	g_assert_cmpuint(log.attacks, >=, 1);
-	g_assert_cmpint(log.last_clip, ==, 117);
+	/* DFU EnemySounds.PlayAttackSound: one attack in two is heard */
+	for (i = 0; i < 30 * 60 && log.attack_clips == 0; i++)
+		lf_entity_manager_update(a.manager, 1.0f / 60.0f);
+	g_assert_cmpuint(log.attack_clips, >=, 1);
 
 	/* a swing at melee range reaches its hit frame and the formulas */
 	log.attacks = 0;
@@ -1838,7 +1849,7 @@ test_ai_classic(void)
 	arena_clear(&a);
 }
 
-/* a flyer goes for the player's face, without gravity */
+/* a flyer goes for the player's head, without gravity */
 static void
 test_ai_flyer(void)
 {
@@ -1855,10 +1866,11 @@ test_ai_flyer(void)
 	for (i = 0; i < 6 * 60; i++)
 		lf_entity_manager_update(a.manager, 1.0f / 60.0f);
 	g_assert_cmpfloat(gap(LF_ENTITY(imp), LF_ENTITY(a.player)), <=, LF_ENEMY_AI_MELEE_RANGE + 0.1f);
-	/* it levels its middle with the player's face (DFU GetDestination):
-	 * feet at 0.9 m (half the player) - 0.8 m (half the sprite) */
+	/* it aims its middle at the top of the player (DFU GetDestination:
+	 * the target's centre plus half its height) and keeps its feet a
+	 * metre off the floor (AttemptMove): feet at 1.8 m - 0.8 m */
 	lf_entity_get_position(LF_ENTITY(imp), after);
-	g_assert_cmpfloat_with_epsilon(after[1], LF_PLAYER_MOTOR_STANDING_HEIGHT * 0.5f -
+	g_assert_cmpfloat_with_epsilon(after[1], LF_PLAYER_MOTOR_STANDING_HEIGHT -
 	                               LF_MOBILE_BILLBOARD_DEFAULT_HEIGHT * 0.5f, 0.2f);
 	arena_clear(&a);
 }

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall entity
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.2.0
 
 =src/entity/lf-mobile-billboard.{h,c}=; ports Daggerfall Unity's =DaggerfallMobileUnit= and =MobileUnit= with the animation tables of =EnemyBasics=.
 
@@ -47,3 +47,5 @@ Record facts come from =lf_mobile_billboard_set_records()= (frame counts, sizes)
 * Drawing
 
 =lf_mobile_billboard_draw(assets, position, yaw, eye)= (presentation only) draws one upright, camera-facing quad through libregnum's =LrgBillboardBatch= (the path scene flats use), pivoted at the feet so every state stands on the floor as DFU's per-state offsets intend, textured with =lf_assets_get_texture(archive, record, frame, cutout)= and mirrored through a negative UV width.  A missing texture is logged once at debug level and skipped.  =lf_mobile_billboard_release_gpu()= drops the batch (and its texture reference); =lf_entity_manager_draw()= / =release_gpu()= do it for every enemy.
+
+Light (enemy AI lane): enemies are lit per quad by the bound light set like the scene's flats, corpses too.  Enemies with a glow colour (DFU =MobileEnemy.GlowColor=: fire daedra, atronachs, wraiths, ...; =lf_mobile_billboard_get_glow()= gives the colour and scale while alive) are emissive: they keep their own colour under any light, as burning light flats do (DFU gives them a light aura; adding it to =LfLighting= is a lane request).  Spectral enemies (ghosts, wraiths; =lf_mobile_billboard_is_spectral()=) blend translucent at =LF_MOBILE_BILLBOARD_SPECTRAL_ALPHA= (160 of 255) with DFU's ghost cut-off 0.1, instead of DFU's alpha-blended ghost shader.  Daggerfall Unity's =NoShadow= has nothing to switch off: librefall casts no shadows.
