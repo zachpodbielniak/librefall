@@ -23,8 +23,12 @@ A UI addon (a mod with a =ui:= section in =mod.yaml=).  The addon host builds a 
 
 * Install
 
+Nothing to do: the game loads the addons it ships with (=$(datadir)/librefall/mods=, or =data/mods= of the source tree for a development build) after the user's own.  To change it, copy it into the user's mod directory, where it takes precedence over the shipped one:
+
 #+begin_src sh
 cp -r /usr/local/share/librefall/mods/example-ui-addon ~/.local/share/librefall/mods/
 #+end_src
+
+To turn it off: =ui.addons-disabled: [example-ui-addon]= in the configuration.
 
 See [[file:../../../docs/ui/addons.org][docs/ui/addons.org]] for the addon format and the =lf.ui= API.

@@ -2656,6 +2656,34 @@ lf_ui_addon_host_add_search_path(
 		g_ptr_array_add(self->search_paths, g_strdup(path));
 }
 
+/*
+ * lf_ui_addon_host_add_bundled_search_paths:
+ * The shipped addons (data/mods/example-ui-addon) load in a default
+ * run: install-data copies data/mods to $(datadir)/librefall/mods, and
+ * a development build also finds them in its source tree, as
+ * lf_config_find_yaml() finds data/config.yaml.
+ */
+void
+lf_ui_addon_host_add_bundled_search_paths(LfUiAddonHost *self)
+{
+	g_autofree gchar *installed = NULL;
+
+	g_return_if_fail(LF_IS_UI_ADDON_HOST(self));
+
+	installed = g_build_filename(LF_DATADIR, "librefall", "mods", NULL);
+	if (g_file_test(installed, G_FILE_TEST_IS_DIR))
+		lf_ui_addon_host_add_search_path(self, installed);
+#ifdef LF_DEV_PROJECT_DIR
+	{
+		g_autofree gchar *tree = NULL;
+
+		tree = g_build_filename(LF_DEV_PROJECT_DIR, "data", "mods", NULL);
+		if (g_file_test(tree, G_FILE_TEST_IS_DIR))
+			lf_ui_addon_host_add_search_path(self, tree);
+	}
+#endif
+}
+
 gchar **
 lf_ui_addon_host_get_search_paths(LfUiAddonHost *self)
 {

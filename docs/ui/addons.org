@@ -194,8 +194,8 @@ The addon functions join the M3 window functions of the =ui= area: every name is
 | =inventory_item(index, field)= | value | =uid=, =name=, =group=, =group-index=, =condition=, =max-condition=, =stack=, =weight=, =value=, =equipped=, =slot= |
 | =quests()= | 0 | placeholder until the quest machine (M7) |
 | =equip(uid)=, =unequip(uid)= | slot nick / bool | fire =inventory-changed= |
-| =use_item(uid)= | ="equip"= / ="unequip"= | wearable items toggle; other items raise =LF_ERROR_NOT_IMPLEMENTED= until their system lands (magic M5, books M8) |
-| =cast(spell)= | | raises =LF_ERROR_NOT_IMPLEMENTED= until M5 |
+| =use_item(uid)= | ="drink"=, ="use"=, ="read"=, ="equip"= / ="unequip"= | the inventory window's use: a potion is drunk (=lf_potion_drink()=, one bottle less), an item with a "used" power runs it (=lf_enchant_use_item()=), a wearable item toggles, a quest item shows its "used" message (a letter); anything else (books: the game has no book reader yet) raises =LF_ERROR_NOT_ALLOWED= "... items cannot be used", as the window says "You cannot use this item."; a refused drink or power raises =LF_ERROR_NOT_ALLOWED= with the game's reason |
+| =cast(spell)= | boolean | the spellbook's pick and the attack that casts it: a spellbook spell (name, case-insensitive, or zero-based index) is readied (=lf_effect_manager_set_ready_spell()=; a lycanthrope's shape spell costs nothing) and cast at once (=lf_effect_manager_cast_ready_spell()=: the hand animation plays, the spell leaves on its release frame); =false= when the game refused (spell points, silence, a =spell-cast= veto, the hand still casting), the reason logged and nothing left readied; an unknown spell raises =LF_ERROR_NOT_FOUND= |
 
 Game queries need a session (the addon host hands its session to every addon it loads); without one they raise =LF_ERROR_UNSUPPORTED=, which scripts can catch with =pcall=.
 
@@ -244,12 +244,13 @@ lf_ui_addon_host_set_game(host, game);
 lf_ui_addon_host_attach_save_game(host, lf_session_get_save_game(session));
 for (i = 0; paths[i] != NULL; i++)               /* the mod search paths */
 	lf_ui_addon_host_add_search_path(host, paths[i]);
+lf_ui_addon_host_add_bundled_search_paths(host);  /* the shipped addons, last */
 lf_ui_addon_host_discover(host, &error);
 if (!lf_ui_addon_host_load_all(host, &error))    /* failures never stop the others */
 	g_message("%s", error->message);
 #+end_src
 
-=LfUiEventBridge= (=src/ui/lf-ui-events.h=) turns hooks into UI events and polls the player's vitals; see [[file:events.org][events.org]].  The game creates the bridge and the addon host at window start-up (=ui.addons-enabled=, =ui.addons-disabled=; no addons under =--no-mods=), hands them the session and the save game and frees them before the UI; applied by the M6 contract from [[file:../design/lane-requests/addons-saves.org][the lane request]].
+=LfUiEventBridge= (=src/ui/lf-ui-events.h=) turns hooks into UI events and polls the player's vitals; see [[file:events.org][events.org]].  The game creates the bridge and the addon host at window start-up (=ui.addons-enabled=, =ui.addons-disabled=; no addons under =--no-mods=), hands them the session and the save game and frees them before the UI; applied by the M6 contract from [[file:../design/lane-requests/addons-saves.org][the lane request]].  The host searches the mod search paths (the user's =~/.local/share/librefall/mods=, then =mods.search-paths=), then the bundled addons (=lf_ui_addon_host_add_bundled_search_paths()=): the installed =$(datadir)/librefall/mods= (=make install-data= copies =data/mods= there) and, for a build run from its source tree, the tree's =data/mods=.  So the example addon loads in a default run; a user copy of the same id wins, and =ui.addons-disabled= (or the addon list) turns it off.  Only mods with a =ui:= section are addons: the script example mods beside it (=example-lua=, =example-python=, =example-crispy=) are not loaded by the addon host.
 
 * Example
 
@@ -264,7 +265,7 @@ if (!lf_ui_addon_host_load_all(host, &error))    /* failures never stop the othe
 | =src/ui/addons/lf-ui-layout.c=, =lf-ui-layout-private.h= | frame file parsing, template resolution, instantiation |
 | =src/ui/lf-ui-events.{h,c}= | the event catalogue and =LfUiEventBridge= |
 | =src/scripting/lf-script-api-ui-addons.c=, =-private.h= | the addon half of =lf.ui= (spliced into =lf-script-api-ui.c='s table) |
-| =tests/test-ui-addons.c= | hermetic tests: catalogue and bridge, declarative frames, discovery and dependencies, load-on-demand, replacing the HUD, the Lua API and bindings, saved variables (YAML and =LfSaveGame=), the example addon, game queries |
+| =tests/test-ui-addons.c= | hermetic tests: catalogue and bridge, declarative frames, discovery and dependencies, load-on-demand, replacing the HUD, the Lua API and bindings, saved variables (YAML and =LfSaveGame=), the example addon, the bundled search paths (the tree's =data/mods= after the user's directory, discovering only the example addon), game queries (=use_item=: drink, toggle, refusal; =cast=: by name, refused while the hand casts, by index) |
 
 * Limits
 

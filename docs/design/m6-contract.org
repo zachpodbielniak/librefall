@@ -238,7 +238,7 @@ The contract merged =feat/lane-quest=, =feat/lane-travel=, =feat/lane-automap= a
 - =make test-arena2= runs every =tests/arena2/test-arena2-*.c=.
 - Play scripts =tests/play/m7-quests.lua=, =m8-travel.lua=, =m8-automap.lua= (headless, real data) and the window check =tests/window/m6-lanes.lua=.
 
-Deferred from the requests (owners named in [[file:../roadmap.org][roadmap.org]]): the overworld sky and fog from the weather, the model-accurate automap reveal (optional), =lf.ui.cast()= / =use_item()= through the M5 paths (the addon lane's own code), the quest UI beyond the message box routing (U6.7).
+Deferred from the requests (owners named in [[file:../roadmap.org][roadmap.org]]): the overworld sky and fog from the weather, the model-accurate automap reveal (optional), =lf.ui.cast()= / =use_item()= through the M5 paths (the addon lane's own code; done in the acceptance fixes, see [[file:../roadmap.org][roadmap.org]]), the quest UI beyond the message box routing (U6.7).
 
 * Integration
 

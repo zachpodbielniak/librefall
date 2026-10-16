@@ -51,6 +51,7 @@
 #include "ui/lf-ui-events.h"
 #include "ui/lf-ui-private.h"
 #include "hooks/lf-hook-event-private.h"
+#include "ui/windows/magic/lf-ui-magic-private.h"
 
 #include <string.h>
 
@@ -1926,10 +1927,15 @@ lf_script_ui_unequip(
 }
 
 /*
- * lf.ui.use_item(uid) -> "equip" | "unequip"
- * Wearable items toggle (classic's use on armour and weapons); potions,
- * books and magic items arrive with their systems (M5, M8) and raise
- * LF_ERROR_NOT_IMPLEMENTED until then.
+ * lf.ui.use_item(uid) -> "drink" | "use" | "read" | "equip" | "unequip"
+ * The inventory window's use (DFU DaggerfallInventoryWindow.UseItem):
+ * a potion is drunk (lf_potion_drink(), one bottle less), an item with a
+ * "used" power runs it (lf_enchant_use_item()), a wearable item toggles
+ * (classic's use on armour and weapons), a quest item shows its "used"
+ * message (a letter is read).  Anything else cannot be used, as the
+ * window says ("You cannot use this item."): LF_ERROR_NOT_ALLOWED.  A
+ * refusal of the drink or the power (no charges, silence) raises
+ * LF_ERROR_NOT_ALLOWED with the game's reason.
  */
 gboolean
 lf_script_ui_use_item(
@@ -1940,9 +1946,14 @@ lf_script_ui_use_item(
 	gpointer       user_data,
 	GError       **error
 ){
+	g_autoptr(LfItem) keep = NULL;
+	g_autoptr(GError) refused = NULL;
+	LfSession *session;
 	LfEntity *player;
 	LfItem *item;
 	LfEquipTable *equipment;
+	LfEffectManager *effects;
+	LfItemCollection *items;
 
 	(void)scripting;
 	if (!lf_script_check_arity("lf.ui.use_item", n_args, 1, 1, error))
@@ -1953,29 +1964,81 @@ lf_script_ui_use_item(
 	item = require_item(player, "lf.ui.use_item", args, 0, error);
 	if (item == NULL)
 		return FALSE;
-	if (lf_item_get_equip_slot(item) == LF_EQUIP_SLOT_NONE) {
-		g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-		            "lf.ui.use_item: using %s items arrives with their system (magic M5, "
-		            "books M8)", lf_enum_to_nick(LF_TYPE_ITEM_GROUP, (gint)lf_item_get_group(item)));
-		return FALSE;
-	}
-	equipment = lf_entity_get_equipment(player);
-	if (lf_equip_table_get_slot(equipment, item) != LF_EQUIP_SLOT_NONE) {
-		lf_equip_table_unequip(equipment, item);
-		emit_changed(user_data, player, "unequip", item);
-		lf_script_return_string(return_value, "unequip");
+	/* drinking may remove the last bottle: keep it alive for the call */
+	keep = (LfItem *)g_object_ref(item);
+	effects = lf_entity_get_effects(player);
+	items = lf_entity_get_items(player);
+
+	/* --- potions (a recipe sheet is a misc item, read, not drunk) --- */
+	if (lf_item_get_potion_recipe(keep) != 0 &&
+	    lf_item_get_group(keep) == LF_ITEM_GROUP_USELESS_ITEMS1) {
+		if (!lf_potion_drink(effects, keep, items, &refused)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "lf.ui.use_item: %s",
+			            refused->message);
+			return FALSE;
+		}
+		emit_changed(user_data, player, "use", keep);
+		lf_script_return_string(return_value, "drink");
 		return TRUE;
 	}
-	if (lf_equip_table_equip(equipment, item, NULL) == LF_EQUIP_SLOT_NONE) {
-		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "lf.ui.use_item: the item cannot be worn");
-		return FALSE;
+
+	/* --- magic items with a "used" power --- */
+	if (effects != NULL && lf_enchant_is_usable(keep, lf_effect_manager_get_registry(effects))) {
+		if (!lf_enchant_use_item(effects, keep, items, &refused)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "lf.ui.use_item: %s",
+			            refused->message);
+			return FALSE;
+		}
+		emit_changed(user_data, player, "use", keep);
+		lf_script_return_string(return_value, "use");
+		return TRUE;
 	}
-	emit_changed(user_data, player, "equip", item);
-	lf_script_return_string(return_value, "equip");
-	return TRUE;
+
+	/* --- wearables toggle --- */
+	if (lf_item_get_equip_slot(keep) != LF_EQUIP_SLOT_NONE) {
+		equipment = lf_entity_get_equipment(player);
+		if (lf_equip_table_get_slot(equipment, keep) != LF_EQUIP_SLOT_NONE) {
+			lf_equip_table_unequip(equipment, keep);
+			emit_changed(user_data, player, "unequip", keep);
+			lf_script_return_string(return_value, "unequip");
+			return TRUE;
+		}
+		if (lf_equip_table_equip(equipment, keep, NULL) == LF_EQUIP_SLOT_NONE) {
+			g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+			            "lf.ui.use_item: the item cannot be worn");
+			return FALSE;
+		}
+		emit_changed(user_data, player, "equip", keep);
+		lf_script_return_string(return_value, "equip");
+		return TRUE;
+	}
+
+	/* --- quest items: a letter shows its "used" message (U6.7) --- */
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.ui.use_item", NULL);
+	if (session != NULL && lf_session_get_quest_world(session) != NULL &&
+	    lf_quest_session_world_use_item(lf_session_get_quest_world(session), keep)) {
+		emit_changed(user_data, player, "use", keep);
+		lf_script_return_string(return_value, "read");
+		return TRUE;
+	}
+
+	g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "lf.ui.use_item: %s items cannot be used",
+	            lf_enum_to_nick(LF_TYPE_ITEM_GROUP, (gint)lf_item_get_group(keep)));
+	return FALSE;
 }
 
-/* lf.ui.cast(spell): spells arrive in M5 */
+/*
+ * lf.ui.cast(spell) -> bool
+ * The spellbook window's pick and the attack that follows it: the
+ * player's spellbook spell (a name, case-insensitive, or a zero-based
+ * index) becomes the ready spell (lf_effect_manager_set_ready_spell(); a
+ * lycanthrope's shape spell costs nothing, as in the spellbook) and is
+ * cast at once (lf_effect_manager_cast_ready_spell(): the hand
+ * animation plays and the spell leaves on its release frame).  Returns
+ * false when the game refused (spell points, silence, a spell-cast
+ * veto, the hand still casting the last spell), the reason logged; an
+ * unknown spell raises LF_ERROR_NOT_FOUND.
+ */
 gboolean
 lf_script_ui_cast(
 	LrgScripting  *scripting,
@@ -1985,14 +2048,69 @@ lf_script_ui_cast(
 	gpointer       user_data,
 	GError       **error
 ){
+	g_autoptr(GError) refused = NULL;
+	LfEffectBundleSettings *spell;
+	LfEffectManager *effects;
+	LfSpellbook *book;
+	LfSession *session;
+	LfEntity *player;
+	const gchar *name;
+	gint64 index;
+	gint found;
+
 	(void)scripting;
-	(void)return_value;
 	if (!lf_script_check_arity("lf.ui.cast", n_args, 1, 1, error))
 		return FALSE;
-	if (require_player(user_data, "lf.ui.cast", error) == NULL ||
-	    lf_script_require_string("lf.ui.cast", args, 0, error) == NULL)
+	player = require_player(user_data, "lf.ui.cast", error);
+	if (player == NULL)
 		return FALSE;
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_IMPLEMENTED,
-	            "lf.ui.cast: spellcasting arrives with the magic milestone (M5)");
-	return FALSE;
+	book = lf_entity_get_spellbook(player);
+	effects = lf_entity_get_effects(player);
+
+	/* --- the spell: a name or an index of the spellbook --- */
+	spell = NULL;
+	name = lf_script_value_get_string(&args[0]);
+	if (name != NULL) {
+		found = book != NULL ? lf_spellbook_find(book, name) : -1;
+		spell = found >= 0 ? lf_spellbook_get_spell(book, (guint)found) : NULL;
+	} else if (lf_script_value_get_int64(&args[0], &index) && index >= 0) {
+		spell = book != NULL ? lf_spellbook_get_spell(book, (guint)index) : NULL;
+	} else {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "lf.ui.cast: expected a spell name or index");
+		return FALSE;
+	}
+	if (spell == NULL || effects == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "lf.ui.cast: the spellbook has no such spell");
+		return FALSE;
+	}
+
+	/* --- one cast at a time: the hand's animation must end first --- */
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.ui.cast", error);
+	if (session == NULL)
+		return FALSE;
+	if (lf_session_get_spell_cast(session) != NULL &&
+	    lf_spell_cast_is_casting(lf_session_get_spell_cast(session))) {
+		g_message("lf.ui.cast: a cast is in progress");
+		lf_script_return_boolean(return_value, FALSE);
+		return TRUE;
+	}
+
+	/* --- ready it, then cast it as the attack would --- */
+	if (!lf_effect_manager_set_ready_spell(effects, spell,
+	                                       g_strcmp0(spell->tag, LF_UI_MAGIC_TAG_LYCANTHROPE) == 0,
+	                                       &refused)) {
+		g_message("lf.ui.cast: %s", refused->message);
+		lf_script_return_boolean(return_value, FALSE);
+		return TRUE;
+	}
+	if (!lf_effect_manager_cast_ready_spell(effects, &refused)) {
+		/* a refused cast leaves nothing readied behind the addon's back */
+		lf_effect_manager_abort_ready_spell(effects);
+		g_message("lf.ui.cast: %s", refused->message);
+		lf_script_return_boolean(return_value, FALSE);
+		return TRUE;
+	}
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
 }

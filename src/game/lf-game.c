@@ -439,8 +439,9 @@ shutdown_m4(LfGame *game)
  * setup_lanes:
  * Window start-up: the weather on screen (M8 travel lane), the UI event
  * bridge and the UI addons (M10 lane: mods with a ui: section, from the
- * mod host's directories; none under --no-mods).  Addon failures are
- * logged, never fatal.
+ * mod host's directories, then the bundled ones of
+ * lf_ui_addon_host_add_bundled_search_paths(); none under --no-mods).
+ * Addon failures are logged, never fatal.
  */
 static void
 setup_lanes(LfGame *game)
@@ -466,6 +467,8 @@ setup_lanes(LfGame *game)
 	paths = lf_mod_host_get_search_paths(game->mods);
 	for (i = 0; paths != NULL && paths[i] != NULL; i++)
 		lf_ui_addon_host_add_search_path(game->addons, paths[i]);
+	/* the addons that ship with the game (the example HUD), last */
+	lf_ui_addon_host_add_bundled_search_paths(game->addons);
 	{
 		g_autoptr(GError) error = NULL;
 

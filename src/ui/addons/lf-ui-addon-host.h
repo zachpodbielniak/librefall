@@ -208,6 +208,20 @@ lf_ui_addon_host_add_search_path(
 );
 
 /**
+ * lf_ui_addon_host_add_bundled_search_paths:
+ * @self: an #LfUiAddonHost
+ *
+ * Adds the directories of the addons that ship with librefall, after
+ * the paths added before (so the user's addons of the same id win): the
+ * installed `$(datadir)/librefall/mods`, then, in a build run from its
+ * source tree, the tree's `data/mods`.  Only mods with a `ui:` section
+ * are addons, so the example script mods beside the example addon are
+ * not loaded by the addon host.  Missing directories are skipped.
+ */
+void
+lf_ui_addon_host_add_bundled_search_paths(LfUiAddonHost *self);
+
+/**
  * lf_ui_addon_host_get_search_paths:
  * @self: an #LfUiAddonHost
  *

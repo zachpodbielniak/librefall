@@ -1012,6 +1012,50 @@ test_example_addon(void)
 }
 
 /*
+ * The bundled search paths reach the source tree's data/mods (the game
+ * adds them after the mod directories), where discovery finds the
+ * example addon and only it: the script example mods are no addons.
+ */
+static void
+test_bundled_paths(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfUiManager) ui = NULL;
+	g_autoptr(LfUiAddonHost) host = NULL;
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) paths = NULL;
+	g_auto(GStrv) ids = NULL;
+	g_autofree gchar *tree = NULL;
+	g_autofree gchar *user = NULL;
+	guint i;
+	gboolean found;
+
+	config = lf_config_new();
+	hooks = lf_hook_bus_new();
+	ui = lf_ui_manager_new(config, hooks);
+	host = lf_ui_addon_host_new(ui, config, hooks);
+	user = g_build_filename(g_get_user_data_dir(), "librefall", "mods", NULL);
+	lf_ui_addon_host_add_search_path(host, user);
+	lf_ui_addon_host_add_bundled_search_paths(host);
+	paths = lf_ui_addon_host_get_search_paths(host);
+	tree = g_build_filename(LF_DEV_PROJECT_DIR, "data", "mods", NULL);
+	/* the user's directory stays first */
+	g_assert_cmpstr(paths[0], ==, user);
+	found = FALSE;
+	for (i = 0; paths[i] != NULL; i++)
+		if (g_strcmp0(paths[i], tree) == 0)
+			found = TRUE;
+	g_assert_true(found);
+
+	g_assert_cmpuint(lf_ui_addon_host_discover(host, &error), ==, 1);
+	g_assert_no_error(error);
+	ids = lf_ui_addon_host_list_addons(host);
+	g_assert_cmpstr(ids[0], ==, "example-ui-addon");
+	g_assert_null(ids[1]);
+}
+
+/*
  * test_game_queries:
  * lf.ui.player/inventory/equip/use_item/cast against a started game.
  */
@@ -1076,6 +1120,25 @@ test_game_queries(void)
 			"  assert(not pcall(lf.ui.equip, '999999999'))\n"
 			"  assert(not pcall(lf.ui.cast, 'Fireball'))\n"
 			"  return true\n"
+			"end\n"
+			"function Cast()\n"
+			"  assert(lf.ui.cast('balm') == true, 'a spellbook spell by name')\n"
+			"  assert(lf.ui.cast(0) == false, 'refused while the hand still casts')\n"
+			"  assert(not pcall(lf.ui.cast, 5))\n"
+			"  return true\n"
+			"end\n"
+			"function CastAgain()\n"
+			"  assert(lf.ui.cast(0) == true, 'by index once the cast is over')\n"
+			"  return true\n"
+			"end\n"
+			"function Drink(uid)\n"
+			"  assert(lf.ui.use_item(uid) == 'drink')\n"
+			"  return true\n"
+			"end\n"
+			"function Unusable(uid)\n"
+			"  local ok, err = pcall(lf.ui.use_item, uid)\n"
+			"  assert(not ok and string.find(tostring(err), 'cannot be used'), tostring(err))\n"
+			"  return true\n"
 			"end\n", -1, NULL);
 	}
 	lf_ui_addon_host_add_search_path(host, addons);
@@ -1085,6 +1148,91 @@ test_game_queries(void)
 	scripting = LRG_SCRIPTING(lf_ui_addon_host_get_scripting(host, "query-addon"));
 	g_assert_true(lrg_scripting_call_function(scripting, "Query", NULL, 0, NULL, &error));
 	g_assert_no_error(error);
+
+	/* --- lf.ui.cast: the spellbook's pick and the attack that casts it --- */
+	{
+		g_autoptr(LfEffectBundleSettings) balm = NULL;
+		LfEffectManager *effects;
+		LfEntity *player;
+		guint i;
+
+		player = LF_ENTITY(lf_session_get_player(session));
+		effects = lf_entity_get_effects(player);
+		balm = lf_effect_bundle_settings_new(LF_BUNDLE_TYPE_SPELL, LF_EFFECT_TARGET_CASTER,
+		                                     LF_EFFECT_ELEMENT_MAGIC);
+		lf_effect_bundle_settings_set_name(balm, "Balm");
+		lf_effect_bundle_settings_add_effect(balm, "Heal-Health", NULL);
+		lf_spellbook_clear(lf_entity_get_spellbook(player));
+		lf_spellbook_add_spell(lf_entity_get_spellbook(player), balm);
+		g_object_set(world.config, "debug-unlimited-magicka", TRUE, NULL);
+		g_assert_true(lrg_scripting_call_function(scripting, "Cast", NULL, 0, NULL, &error));
+		g_assert_no_error(error);
+		/* the cast plays out and leaves nothing readied */
+		g_assert_true(lf_spell_cast_is_casting(lf_session_get_spell_cast(session)));
+		for (i = 0; i < 240 && lf_spell_cast_is_casting(lf_session_get_spell_cast(session)); i++)
+			lf_session_step(session, 1.0 / 60.0);
+		g_assert_false(lf_spell_cast_is_casting(lf_session_get_spell_cast(session)));
+		g_assert_null(lf_effect_manager_get_ready_spell(effects));
+		g_assert_true(lrg_scripting_call_function(scripting, "CastAgain", NULL, 0, NULL, &error));
+		g_assert_no_error(error);
+	}
+
+	/* --- lf.ui.use_item: a potion is drunk, one bottle less --- */
+	{
+		g_autoptr(LfItem) potion = NULL;
+		g_autoptr(LfRandom) random = NULL;
+		g_autofree gchar *uid = NULL;
+		GValue arg = G_VALUE_INIT;
+		LfEffectManager *effects;
+		LfEntity *player;
+		guint before;
+
+		player = LF_ENTITY(lf_session_get_player(session));
+		effects = lf_entity_get_effects(player);
+		random = lf_random_new(3);
+		potion = lf_potion_create_random(lf_effect_manager_get_registry(effects),
+		                                 lf_session_get_item_templates(session), random, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(potion);
+		lf_item_set_stack_count(potion, 2);
+		lf_item_collection_add(lf_entity_get_items(player), potion);
+		before = lf_item_get_stack_count(potion);
+		uid = g_strdup_printf("%" G_GUINT64_FORMAT, lf_item_get_uid(potion));
+		g_value_init(&arg, G_TYPE_STRING);
+		g_value_set_string(&arg, uid);
+		g_assert_true(lrg_scripting_call_function(scripting, "Drink", NULL, 1, &arg, &error));
+		g_assert_no_error(error);
+		g_assert_cmpuint(lf_item_get_stack_count(potion), ==, before - 1);
+		g_value_unset(&arg);
+	}
+
+	/* --- an item of no use (neither potion, power, wearable nor quest) --- */
+	{
+		LfItemCollection *items;
+		LfItem *useless;
+		g_autofree gchar *uid = NULL;
+		GValue arg = G_VALUE_INIT;
+		guint i;
+
+		items = lf_entity_get_items(LF_ENTITY(lf_session_get_player(session)));
+		useless = NULL;
+		for (i = 0; useless == NULL && i < lf_item_collection_get_count(items); i++) {
+			LfItem *candidate;
+
+			candidate = lf_item_collection_get_item(items, i);
+			if (lf_item_get_equip_slot(candidate) == LF_EQUIP_SLOT_NONE &&
+			    lf_item_get_potion_recipe(candidate) == 0)
+				useless = candidate;
+		}
+		/* the quick character carries one (asserted, so the case runs) */
+		g_assert_nonnull(useless);
+		uid = g_strdup_printf("%" G_GUINT64_FORMAT, lf_item_get_uid(useless));
+		g_value_init(&arg, G_TYPE_STRING);
+		g_value_set_string(&arg, uid);
+		g_assert_true(lrg_scripting_call_function(scripting, "Unusable", NULL, 1, &arg, &error));
+		g_assert_no_error(error);
+		g_value_unset(&arg);
+	}
 
 	g_clear_object(&host);
 	g_clear_object(&ui);
@@ -1114,6 +1262,7 @@ main(
 	           fixture_teardown);
 	g_test_add_func("/ui-addons/saved/save-game", test_save_game_round_trip);
 	g_test_add_func("/ui-addons/example", test_example_addon);
+	g_test_add_func("/ui-addons/bundled-paths", test_bundled_paths);
 	g_test_add_func("/ui-addons/game-queries", test_game_queries);
 	return g_test_run();
 }
