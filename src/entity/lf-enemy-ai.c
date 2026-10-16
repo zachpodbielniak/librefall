@@ -4,29 +4,39 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Ports the core of Daggerfall Unity's EnemySenses, EnemyMotor and
- * EnemyAttack (MIT):
+ * Ports Daggerfall Unity's EnemySenses, EnemyMotor, EnemyAttack and
+ * EnemySounds (MIT):
  *
- *   senses   GetTargets' priority (seen +10, distance 30 - d), the
- *            infighting team rules, CanSeeTarget (range, field of view,
- *            eye-to-eye ray through the collision world), CanHearTarget
- *            (hearing range, blocked by static geometry), the give-up
- *            timer and the last known position;
- *   motor    TakeAction's approach / stop / strafe / back-off / retreat
- *            decisions (EvaluateMoveInForAttack and StrafeDecision with
- *            enhanced combat AI), turning at 20 degrees per classic
- *            update, capsule move-and-slide with gravity for walkers,
- *            free 3D movement for flyers and swimmers, FallCheck and a
- *            simple FindDetour around walls;
- *   attack   FixedUpdate's attack roll at classic update rate with the
- *            melee timer (ResetMeleeTimer), the facing and range checks
- *            of MeleeAnimation and MeleeDamage, and damage through
- *            lf_formulas_calculate_attack() and lf_entity_damage() at the
- *            billboard's hit frame.
+ *   senses   WouldBeSpawnedInClassic (the classic spawn boxes), the
+ *            GetTargets priorities (seen +10, an enemy without a target
+ *            +5, distance 30 - d) every five system-timer ticks with the
+ *            infighting and ally rules, CanSeeTarget (range, field of
+ *            view, eye-to-eye ray; a door in the way is remembered),
+ *            CanHearTarget (blocked by static geometry only), the
+ *            illusion block, StealthCheck (once per game minute, the
+ *            player's Stealth against the distance), the last known
+ *            and predicted positions (PredictNextTargetPos with enhanced
+ *            combat AI), language pacification on the first encounter;
+ *   motor    knock-back, gravity and falling, the give-up timer,
+ *            bashing locked doors, TakeAction (ranged attacks, touch
+ *            spells, approach / strafe / back off / retreat),
+ *            GetDestination (the target when the way is clear, else a
+ *            walk-grid path (librefall), else DFU's search along the
+ *            target's last direction), AttemptMove with the enhanced
+ *            pitch rules, ObstacleCheck, FallCheck and FindDetour,
+ *            WaterMove, flyers keeping off the floor, fall damage and
+ *            opening doors;
+ *   attack   FixedUpdate's Speed roll with the melee timer, MeleeAnimation
+ *            and MeleeDamage (blood, knock-back, hit, parry and miss
+ *            sounds, combat voices against other enemies), bows
+ *            (ShootBow: an arrow the AI flies itself, BowDamage on
+ *            impact);
+ *   sounds   attract sounds (bark or move every 3 .. 9 s within 16 m,
+ *            muffled behind walls), attack sounds, combat voices.
  *
  * Everything advances from lf_enemy_ai_update()'s delta and draws its
- * randomness from the entity manager's LfRandom: deterministic.  Doors,
- * spells, bows, stealth and pacification arrive in later milestones.
+ * randomness from the entity manager's LfRandom: deterministic for a
+ * given seed and sequence of updates.
  *
  * Portions ported from Daggerfall Unity (MIT License,
  * Copyright (C) 2009-2023 Daggerfall Workshop); see docs/licenses.org
@@ -35,16 +45,26 @@
 
 #include "librefall.h"
 #include "entity/lf-entity-private.h"
+#include "entity/lf-nav-grid.h"
 #include "combat/lf-casting-private.h"
+#include "combat/lf-combat-private.h"
 
 #include <math.h>
+#include <string.h>
 
 /* DFU GameManager.classicUpdateInterval: classic decisions run at 16 Hz */
 #define CLASSIC_INTERVAL (0.0625f)
 
+/* DFU EnemySenses systemTimerUpdatesDivisor: GetTargets every 5 ticks */
+#define SYSTEM_TIMER_TICK    (0.0549254f)
+#define TARGET_UPDATE_TICKS  (5.0f)
+
 /* DFU EnemyMotor: stop distance (enhanced AI), attack speed divisor */
 #define STOP_DISTANCE         (1.7f)
 #define ATTACK_SPEED_DIVISOR  (2.0f)
+
+/* DFU EnemyAttack.ClassicMeleeDistanceVsAI */
+#define CLASSIC_MELEE_VS_AI (1.5f)
 
 /* DFU TurnToTarget: degrees per classic update */
 #define TURN_STEP (20.0f)
@@ -61,15 +81,23 @@
 #define FOV_CLASSIC  (180.0f)
 #define FOV_ENHANCED (190.0f)
 
-/* DFU GiveUpTimer: 200 classic updates */
-#define GIVE_UP_SECONDS (200.0f * CLASSIC_INTERVAL)
+/* DFU GiveUpTimer and lastHadLOSTimer: 200 classic updates */
+#define GIVE_UP_TICKS (200)
 
-/* DFU PlayerSpeedChanger.dfWalkBase and MeshReader.GlobalScale */
-#define WALK_BASE    (150.0f)
-#define GLOBAL_SCALE (0.025f)
+/* DFU EnemySenses predictionInterval */
+#define PREDICTION_INTERVAL (0.0625f)
+
+/* DFU PlayerSpeedChanger.dfWalkBase, MeshReader.GlobalScale and the
+ * classic-to-Unity speed ratio of the knock-back formulas */
+#define WALK_BASE      (150.0f)
+#define GLOBAL_SCALE   (0.025f)
+#define SPEED_RATIO    (3.95f)
 
 /* gravity of walking enemies (as the player motor's) */
 #define GRAVITY (20.0f)
+
+/* DFU slow falling: a steady 1 m/s */
+#define SLOW_FALL_SPEED (1.0f)
 
 /* tall sprites crouch through doors (DFU doorCrouchingHeight) */
 #define DOOR_CROUCH_HEIGHT (1.65f)
@@ -78,57 +106,196 @@
 #define STEP_HEIGHT (0.4f)
 #define MAX_SLOPE   (45.0f)
 
-/* DFU FindDetour: seconds a detour is followed */
-#define DETOUR_TIME (0.75f)
+/* DFU FindDetour: seconds a detour is followed, a reset after 2 s free,
+ * and 5 s per clockwise / counter-clockwise preference */
+#define DETOUR_TIME       (0.75f)
+#define DETOUR_RESET      (2.0f)
+#define DETOUR_PREFERENCE (5.0f)
 
 /* lowest Speed used for the attack roll (DFU speedFloor) */
 #define SPEED_FLOOR (8)
 
-/* a target's eye: DFU uses the controller centre plus a third of its height */
-#define EYE_FRACTION (0.5f + 1.0f / 3.0f)
+/* DFU ApplyFallDamage: 5 m are free, then 5 health per metre */
+#define FALL_THRESHOLD (5.0f)
+#define FALL_HP_PER_M  (5.0f)
+
+/* DFU EnemySounds: attract radius and delays, the muffled volume */
+#define ATTRACT_RADIUS    (16.0f)
+#define ATTRACT_MIN_DELAY (3)
+#define ATTRACT_MAX_DELAY (9)
+#define MUFFLED_VOLUME    (0.25f)
+
+/* DFU EnemyAttack / DaggerfallMissile arrow sphere radius */
+#define ARROW_RADIUS (0.15f)
+
+/* walk-grid paths: replanning, arrival, stuck detection */
+#define PATH_REPLAN      (1.0f)
+#define PATH_ARRIVE      (0.45f)
+#define PATH_GOAL_MOVED  (2.0f)
+#define PATH_STUCK_TIME  (2.0f)
+#define PATH_FLYER_LIFT  (1.0f)
+
+/* the per-manager path budget: samples expanded per second, its cap */
+#define PATH_BUDGET_RATE (400000.0f)
+#define PATH_BUDGET_MAX  (120000.0f)
+#define PATH_BUDGET_KEY  "lf-enemy-ai-path-budget"
+
+/* water an aquatic enemy looks for above itself */
+#define WATER_PROBE_RISE (60.0f)
+
+/* the player's last stealth check minute (DFU PlayerEntity.TimeOfLastStealthCheck) */
+#define STEALTH_MINUTE_KEY "lf-enemy-ai-stealth-minute"
+
+/* DFU SoundClips used here */
+#define CLIP_ARROW_SHOOT  (3)
+#define CLIP_ARROW_HIT    (4)
+#define CLIP_FALL_DAMAGE  (91)
+#define CLIP_SWING_HIGH   (106)
+#define CLIP_HIT1         (108)
+#define CLIP_PARRY1       (428)
+
+/* DFU MobileTypes.Knight_CityWatch and MonsterCareers.Slaughterfish */
+#define ID_CITY_WATCH  (146)
+#define ID_SLAUGHTERFISH (11)
+
+/* DFU EnemySenses: classic spawn and despawn boxes per spawn distance
+ * type, in DF units */
+static const gshort spawn_xz[7]       = { 1024, 384, 640, 768, 768, 768, 768 };
+static const gshort spawn_y_upper[7]  = { 128, 128, 128, 384, 768, 128, 256 };
+static const gshort spawn_y_lower[7]  = { 0, 0, 0, 0, -128, -768, 0 };
+static const gshort despawn_xz[7]     = { 1024, 1024, 1024, 1024, 768, 768, 768 };
+static const gshort despawn_y[7]      = { 384, 384, 384, 384, 768, 768, 768 };
+
+/* one arrow in flight (DFU DaggerfallMissile with IsArrow) */
+typedef struct {
+	gfloat position[3];
+	gfloat velocity[3];
+	gfloat age;
+} Arrow;
+
+/* the walk-grid budget shared by the enemies of one manager */
+typedef struct {
+	LfEnemyAi *leader;      /* weak: the AI whose updates refill it */
+	gfloat     tokens;
+} PathBudget;
 
 struct _LfEnemyAi {
-	GObject         parent_instance;
+	GObject          parent_instance;
 
-	LfEnemy        *enemy;          /* weak: the enemy owns the AI */
-	LfEntity       *target;         /* weak */
-	LfEnemyAiState  state;
+	LfEnemy         *enemy;         /* weak: the enemy owns the AI */
+	LfEntity        *target;        /* weak: DFU senses.Target */
+	LfEntity        *secondary;     /* weak: DFU SecondaryTarget */
+	LfEnemyAiState   state;
 
-	gboolean        moving;         /* the last update moved the enemy */
-	gfloat          classic_timer;  /* accumulator of classic updates */
-	gboolean        classic_tick;   /* this update is a classic update */
+	gboolean         moving;        /* the last update moved the enemy */
+	gboolean         rotating;      /* the heading changed at the last classic update */
+	gfloat           last_yaw;
+	gfloat           classic_timer; /* accumulator of classic updates */
+	gboolean         classic_tick;  /* this update is a classic update */
+	gdouble          clock;         /* seconds of updates (DFU Time.time) */
 
-	/* senses */
-	gboolean        in_sight;
-	gboolean        detected;
-	gboolean        has_last_known;
-	gfloat          last_known[3];
-	gfloat          give_up;        /* seconds left of the pursuit */
-	gfloat          distance;       /* to the target, or its last known position */
-	gboolean        barked;
-	gboolean        blocked;        /* the target's illusion hides it (M5) */
+	/* --- senses --- */
+	guint            spawn_type;
+	gboolean         would_be_spawned;
+	gboolean         player_in_sight;
+	gfloat           target_update_ticks;
+	gboolean         in_sight;
+	gboolean         in_earshot;
+	gboolean         detected;
+	gboolean         blocked;       /* the target's illusion hides it (M5) */
+	gboolean         has_last_known;
+	gfloat           last_known[3];
+	gfloat           old_last_known[3];
+	gfloat           predicted[3];
+	gboolean         has_predicted;
+	gfloat           predicted_no_lead[3];
+	gboolean         has_predicted_no_lead;
+	gfloat           last_position_diff[3];
+	gboolean         aware_for_prediction;
+	gfloat           predict_timer;
+	gboolean         predict_now;
+	gint             last_had_los;
+	gint             give_up;
+	gfloat           distance;      /* to the target, or its last known position */
+	gfloat           last_distance;
+	gfloat           rate_of_approach;
+	LfEntity        *target_last_update; /* weak */
+	gboolean         saw_secondary;
+	gfloat           secondary_position[3];
+	gboolean         barked;
+	gboolean         encountered_player;
+	guint32          stealth_minute;
+	gboolean         stealth_checked;
+	gfloat           player_last[3];
+	gboolean         has_player_last;
+	gfloat           player_speed;
+	guint64          door;          /* DFU LastKnownDoor, NONE */
+	gfloat           door_distance;
 
-	/* motor */
-	gfloat          velocity_y;
-	gboolean        grounded;
-	gfloat          change_state_timer;
-	gfloat          move_in_timer;
-	gboolean        move_in_for_attack;
-	gfloat          retreat_multiplier;
-	gboolean        pursuing;
-	gboolean        retreating;
-	gfloat          strafe_timer;
-	gboolean        do_strafe;
-	gboolean        strafe_left;
-	gfloat          strafe_angle;   /* radians around the destination */
-	gfloat          detour_timer;
-	gfloat          detour_yaw;
-	gboolean        detour_clockwise;
+	/* --- motor --- */
+	gfloat           velocity_y;
+	gboolean         grounded;
+	gboolean         falls;
+	gboolean         flyer_falls;
+	gfloat           last_grounded_y;
+	gboolean         has_grounded_y;
+	gfloat           knockback_speed;
+	gfloat           knockback_direction[3];
+	gboolean         bashing;
+	gfloat           change_state_timer;
+	gfloat           move_in_timer;
+	gboolean         move_in_for_attack;
+	gfloat           retreat_multiplier;
+	gboolean         pursuing;
+	gboolean         retreating;
+	gboolean         backing_up;
+	gboolean         pause_pursuit;
+	gfloat           strafe_timer;
+	gboolean         do_strafe;
+	gboolean         strafe_left;
+	gfloat           strafe_angle;  /* radians around the destination */
+	gfloat           destination[3];
+	gboolean         has_destination;
+	gint             search_mult;
+	gfloat           avoid_timer;   /* DFU avoidObstaclesTimer */
+	gfloat           detour_destination[3];
+	gboolean         checking_clockwise;
+	gfloat           clockwise_timer;
+	gboolean         did_clockwise_check;
+	gdouble          last_stuck;
+	gboolean         obstacle;      /* last ObstacleCheck */
+	gboolean         upward_slope;
+	gboolean         found_door;
+	gboolean         fall_detected;
+	gfloat           water_level;
+	gboolean         water_probed;
 
-	/* attack */
-	gfloat          melee_timer;
-	gulong          attack_handler;
+	/* --- walk-grid path --- */
+	GArray          *path;          /* gfloat triples */
+	guint            path_index;
+	gfloat           path_goal[3];
+	gfloat           replan_timer;
+	gfloat           path_progress_timer;
+	gfloat           path_best;
+	guint            paths_found;
+	gboolean         following_path;
+
+	/* --- attack --- */
+	gfloat           melee_timer;
+	gulong           attack_handler;
 	LfEntityManager *manager;       /* weak, during an update (hit frame handler) */
+	GArray          *arrows;        /* Arrow */
+
+	/* --- sounds --- */
+	gfloat           attract_wait;
+	gfloat           attract_counter;
+	gint             voice_race;    /* DFU RaceForSounds, 1 .. 5 */
+
+	/* --- budget --- */
+	gboolean         dormant;
+	gfloat           dormant_delta;
+	gboolean         initialised;
+	gboolean         senses_started;
 };
 
 G_DEFINE_FINAL_TYPE(LfEnemyAi, lf_enemy_ai, G_TYPE_OBJECT)
@@ -136,6 +303,9 @@ G_DEFINE_FINAL_TYPE(LfEnemyAi, lf_enemy_ai, G_TYPE_OBJECT)
 enum {
 	SIGNAL_STATE_CHANGED,
 	SIGNAL_ATTACKED,
+	SIGNAL_SOUND,
+	SIGNAL_PACIFIED,
+	SIGNAL_DOOR_OPENED,
 	N_SIGNALS
 };
 
@@ -149,14 +319,28 @@ lf_enemy_ai_dispose(GObject *object)
 	self = LF_ENEMY_AI(object);
 	g_clear_weak_pointer(&self->enemy);
 	g_clear_weak_pointer(&self->target);
+	g_clear_weak_pointer(&self->secondary);
+	g_clear_weak_pointer(&self->target_last_update);
 	g_clear_weak_pointer(&self->manager);
 	G_OBJECT_CLASS(lf_enemy_ai_parent_class)->dispose(object);
+}
+
+static void
+lf_enemy_ai_finalize(GObject *object)
+{
+	LfEnemyAi *self;
+
+	self = LF_ENEMY_AI(object);
+	g_array_unref(self->path);
+	g_array_unref(self->arrows);
+	G_OBJECT_CLASS(lf_enemy_ai_parent_class)->finalize(object);
 }
 
 static void
 lf_enemy_ai_class_init(LfEnemyAiClass *klass)
 {
 	G_OBJECT_CLASS(klass)->dispose = lf_enemy_ai_dispose;
+	G_OBJECT_CLASS(klass)->finalize = lf_enemy_ai_finalize;
 
 	/**
 	 * LfEnemyAi::state-changed:
@@ -178,6 +362,34 @@ lf_enemy_ai_class_init(LfEnemyAiClass *klass)
 	signals[SIGNAL_ATTACKED] = g_signal_new("attacked", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3,
 		LF_TYPE_ENTITY, G_TYPE_INT, G_TYPE_BOOLEAN);
+
+	/**
+	 * LfEnemyAi::sound:
+	 * @ai: the AI
+	 * @kind: "bark", "move", "attack", "hit", "parry", "miss", "voice",
+	 *   "arrow-shoot", "arrow-hit" or "fall-damage"
+	 * @clip: the DAGGER.SND clip
+	 * @volume: 0 .. 1
+	 */
+	signals[SIGNAL_SOUND] = g_signal_new("sound", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3,
+		G_TYPE_STRING, G_TYPE_INT, G_TYPE_FLOAT);
+
+	/**
+	 * LfEnemyAi::pacified:
+	 * @ai: the AI
+	 * @skill: the #LfSkill (language) that calmed the enemy
+	 */
+	signals[SIGNAL_PACIFIED] = g_signal_new("pacified", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_INT);
+
+	/**
+	 * LfEnemyAi::door-opened:
+	 * @ai: the AI
+	 * @load_id: the load id of the door it opened
+	 */
+	signals[SIGNAL_DOOR_OPENED] = g_signal_new("door-opened", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_UINT64);
 }
 
 static void
@@ -187,6 +399,12 @@ lf_enemy_ai_init(LfEnemyAi *self)
 	self->move_in_for_attack = TRUE;
 	self->retreat_multiplier = 2.25f;
 	self->grounded = TRUE;
+	self->door = LF_SCENE_OBJECT_LOAD_ID_NONE;
+	self->water_level = LF_ENEMY_AI_NO_WATER;
+	/* the first classic update looks for targets at once */
+	self->target_update_ticks = TARGET_UPDATE_TICKS + 1.0f;
+	self->path = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	self->arrows = g_array_new(FALSE, FALSE, sizeof(Arrow));
 }
 
 /* ------------------------------------------------------------------ */
@@ -220,14 +438,24 @@ entity_height(LfEntity *entity)
 	return LF_PLAYER_MOTOR_STANDING_HEIGHT;
 }
 
-/* an entity's eye (DFU: controller centre plus a third of its height) */
+/* an entity's eye: DFU uses the controller centre plus a third of the height */
 static void
 entity_eye(
 	LfEntity *entity,
 	gfloat   *out
 ){
 	lf_entity_get_position(entity, out);
-	out[1] += entity_height(entity) * EYE_FRACTION;
+	out[1] += entity_height(entity) * (0.5f + 1.0f / 3.0f);
+}
+
+/* the controller centre DFU measures from (feet plus half the height) */
+static void
+entity_centre(
+	LfEntity *entity,
+	gfloat   *out
+){
+	lf_entity_get_position(entity, out);
+	out[1] += entity_height(entity) * 0.5f;
 }
 
 static gboolean
@@ -240,6 +468,26 @@ config_bool(
 	value = FALSE;
 	g_object_get(lf_entity_manager_get_config(manager), name, &value, NULL);
 	return value;
+}
+
+/*
+ * config_bool_default:
+ * Options the enemy AI lane asked for (docs/design/lane-requests/
+ * enemy-ai.org) are read only once the configuration has them; until
+ * then their default applies.
+ */
+static gboolean
+config_bool_default(
+	LfEntityManager *manager,
+	const gchar     *name,
+	gboolean         fallback
+){
+	LfConfig *config;
+
+	config = lf_entity_manager_get_config(manager);
+	if (config == NULL || g_object_class_find_property(G_OBJECT_GET_CLASS(config), name) == NULL)
+		return fallback;
+	return config_bool(manager, name);
 }
 
 /* whether @point lies within @tolerance degrees of the enemy's heading */
@@ -266,14 +514,193 @@ can_fly(const LfMobileEnemy *definition)
 	       definition->behaviour == LF_MOBILE_BEHAVIOUR_SPECTRAL;
 }
 
+static gboolean
+swims(LfEnemyAi *self)
+{
+	return lf_enemy_get_definition(self->enemy)->behaviour == LF_MOBILE_BEHAVIOUR_AQUATIC;
+}
+
+static gboolean
+has_flag(
+	LfEntity            *entity,
+	LfEntityEffectFlags  flag
+){
+	LfEffectManager *effects;
+
+	effects = lf_entity_get_effects(entity);
+	return effects != NULL && lf_effect_manager_has_flag(effects, flag);
+}
+
+static gboolean
+levitating(LfEnemyAi *self)
+{
+	return has_flag(LF_ENTITY(self->enemy), LF_ENTITY_EFFECT_FLAGS_LEVITATING);
+}
+
+/* DFU flies: flyers and spectral enemies */
+static gboolean
+flies(LfEnemyAi *self)
+{
+	return can_fly(lf_enemy_get_definition(self->enemy));
+}
+
+static LfSession *
+get_session(LfEnemyAi *self)
+{
+	LfEffectManager *effects;
+
+	effects = lf_entity_get_effects(LF_ENTITY(self->enemy));
+	return effects != NULL ? lf_effect_manager_get_session(effects) : NULL;
+}
+
+/* the action system doors go through: the session's, else the manager's */
+static LfActionSystem *
+get_actions(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	LfSession *session;
+	gpointer data;
+
+	session = get_session(self);
+	if (session != NULL && lf_session_get_action_system(session) != NULL)
+		return lf_session_get_action_system(session);
+	if (manager == NULL)
+		return NULL;
+	data = g_object_get_data(G_OBJECT(manager), LF_ENEMY_AI_ACTIONS_KEY);
+	return data != NULL && LF_IS_ACTION_SYSTEM(data) ? LF_ACTION_SYSTEM(data) : NULL;
+}
+
+/* the action door behind a load id, NULL for anything else */
+static LfSceneObject *
+find_door(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	guint64          load_id
+){
+	LfActionSystem *actions;
+	LfSceneObject *object;
+
+	if (load_id == LF_SCENE_OBJECT_LOAD_ID_NONE)
+		return NULL;
+	actions = get_actions(self, manager);
+	if (actions == NULL)
+		return NULL;
+	object = lf_action_system_find_object(actions, load_id);
+	if (object == NULL || lf_scene_object_get_door(object) == NULL)
+		return NULL;
+	return object;
+}
+
+/* DFU DaggerfallEntity.IsClassEnemyId without the city watch: whose
+ * attract and attack sounds EnemySounds mutes */
+static gboolean
+mute_human_sounds(LfEnemyAi *self)
+{
+	gint id;
+
+	id = lf_enemy_get_mobile_id(self->enemy);
+	return id >= LF_MOBILE_ENEMY_FIRST_CLASS_ID && id != ID_CITY_WATCH;
+}
+
+/*
+ * emit_sound:
+ * Every enemy sound goes out here: #LfEnemyAi::sound for listeners
+ * (the enemy-sound hook of the lane request), then the session's
+ * positional sound at @volume, or LfEntityManager::sound without a
+ * session (volume 1).
+ */
+static void
+emit_sound(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	const gchar     *kind,
+	gint             clip,
+	const gfloat    *position,
+	gfloat           volume
+){
+	LfSession *session;
+	gfloat where[3];
+
+	if (clip < 0)
+		return;
+	if (position == NULL) {
+		lf_entity_get_position(LF_ENTITY(self->enemy), where);
+		position = where;
+	}
+	g_signal_emit(self, signals[SIGNAL_SOUND], 0, kind, clip, volume);
+	session = get_session(self);
+	if (session != NULL && volume < 1.0f)
+		lf_session_play_sound(session, clip, position, volume);
+	else if (manager != NULL)
+		lf_entity_manager_emit_sound_private(manager, clip, position);
+}
+
+/* the arrow shooter's or attacker's weapon for the attack formulas */
+static LfItem *
+right_hand(LfEntity *entity)
+{
+	LfEquipTable *equipment;
+
+	equipment = lf_entity_get_equipment(entity);
+	return equipment != NULL ? lf_equip_table_get_item(equipment, LF_EQUIP_SLOT_RIGHT_HAND) : NULL;
+}
+
+static void
+normalise(gfloat *v)
+{
+	gfloat length;
+
+	length = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+	if (length < 1e-6f)
+		return;
+	v[0] /= length;
+	v[1] /= length;
+	v[2] /= length;
+}
+
+/* engine Y of the world's water, or none: a water triangle straight above */
+static gfloat
+probe_water(
+	LfEntityManager *manager,
+	const gfloat    *position
+){
+	LfCollisionWorld *collision;
+	LfCollisionHit hit;
+	gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+
+	collision = lf_entity_manager_get_collision_world(manager);
+	if (collision == NULL ||
+	    !lf_collision_world_raycast(collision, position, up, WATER_PROBE_RISE, &hit) ||
+	    hit.tag != LF_COLLISION_TAG_WATER)
+		return LF_ENEMY_AI_NO_WATER;
+	return hit.position[1];
+}
+
+/* whether the player stands in a dungeon or building (DFU IsPlayerInside);
+ * without a world (tests, tools) the AI assumes inside */
+static gboolean
+player_inside(LfEntityManager *manager)
+{
+	LfWorld *world;
+	LfSpace space;
+
+	world = lf_entity_manager_get_world(manager);
+	if (world == NULL)
+		return TRUE;
+	space = lf_world_get_space(world);
+	return space == LF_SPACE_DUNGEON || space == LF_SPACE_INTERIOR;
+}
+
 /* ------------------------------------------------------------------ */
 /* Senses                                                               */
 
 /*
  * lf_enemy_ai_can_see:
  * DFU CanSeeTarget: within sight range, inside the field of view and
- * nothing of the world between the two eyes.  Without a collision world
- * only range and field of view count.
+ * nothing of the world between the two eyes.  A door met by the ray is
+ * remembered as the last known door.  Without a collision world only
+ * range and field of view count.
  */
 gboolean
 lf_enemy_ai_can_see(
@@ -330,13 +757,21 @@ lf_enemy_ai_can_see(
 	direction[0] /= distance;
 	direction[1] /= distance;
 	direction[2] /= distance;
-	return !lf_collision_world_raycast(collision, eye, direction, distance, &hit);
+	if (!lf_collision_world_raycast(collision, eye, direction, distance, &hit))
+		return TRUE;
+	/* the door between them is the one to open (DFU actionDoor) */
+	if (hit.object_load_id != LF_SCENE_OBJECT_LOAD_ID_NONE &&
+	    find_door(self, manager, hit.object_load_id) != NULL) {
+		self->door = hit.object_load_id;
+		self->door_distance = hit.distance;
+	}
+	return FALSE;
 }
 
 /*
  * can_hear:
  * DFU CanHearTarget: within hearing range and no static geometry (doors
- * and other objects do not block) between them.
+ * and other objects do not block) on the ray between the centres.
  */
 static gboolean
 can_hear(
@@ -345,11 +780,12 @@ can_hear(
 	LfEntity        *other
 ){
 	LfCollisionWorld *collision;
-	LfCollisionHit hit;
 	gfloat feet[3];
 	gfloat other_feet[3];
+	gfloat origin[3];
 	gfloat direction[3];
 	gfloat distance;
+	guint i;
 
 	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
 	lf_entity_get_position(other, other_feet);
@@ -360,11 +796,11 @@ can_hear(
 	collision = lf_entity_manager_get_collision_world(manager);
 	if (collision == NULL || distance < 1e-4f)
 		return TRUE;
-	entity_eye(LF_ENTITY(self->enemy), feet);
-	entity_eye(other, other_feet);
-	direction[0] = other_feet[0] - feet[0];
-	direction[1] = other_feet[1] - feet[1];
-	direction[2] = other_feet[2] - feet[2];
+	entity_centre(LF_ENTITY(self->enemy), origin);
+	entity_centre(other, other_feet);
+	direction[0] = other_feet[0] - origin[0];
+	direction[1] = other_feet[1] - origin[1];
+	direction[2] = other_feet[2] - origin[2];
 	distance = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] +
 	                 direction[2] * direction[2]);
 	if (distance < 1e-4f)
@@ -372,53 +808,78 @@ can_hear(
 	direction[0] /= distance;
 	direction[1] /= distance;
 	direction[2] /= distance;
-	if (!lf_collision_world_raycast(collision, feet, direction, distance, &hit))
-		return TRUE;
-	return hit.object_load_id != LF_SCENE_OBJECT_LOAD_ID_NONE;
+	/* objects do not block: look past them for static geometry */
+	for (i = 0; i < 4; i++) {
+		LfCollisionHit hit;
+
+		if (!lf_collision_world_raycast(collision, origin, direction, distance, &hit))
+			return TRUE;
+		if (hit.object_load_id == LF_SCENE_OBJECT_LOAD_ID_NONE)
+			return FALSE;
+		origin[0] += direction[0] * (hit.distance + 0.01f);
+		origin[1] += direction[1] * (hit.distance + 0.01f);
+		origin[2] += direction[2] * (hit.distance + 0.01f);
+		distance -= hit.distance + 0.01f;
+		if (distance <= 0.0f)
+			return TRUE;
+	}
+	return TRUE;
 }
 
 /*
  * may_target:
- * DFU GetTargets' rules: the player when hostile; other enemies only
- * with enemy infighting and of another team (allies of the player fight
- * every hostile enemy).  Dead entities never.
+ * DFU GetTargets' rules: never the player while not hostile or a player
+ * ally; a non-hostile enemy never attacks player allies; allies only
+ * attack hostile enemies; with infighting enemies of other teams,
+ * without it no enemy unless allied with the player.  Dead entities,
+ * NPCs and other non-enemies never.
  */
 static gboolean
 may_target(
-	LfEnemyAi       *self,
-	LfEntityManager *manager,
-	LfEntity        *other,
-	gboolean         infighting
+	LfEnemyAi *self,
+	LfEntity  *other,
+	gboolean   infighting
 ){
 	LfEntity *me;
+	LfMobileTeam team;
 
 	me = LF_ENTITY(self->enemy);
 	if (other == me || lf_entity_is_dead(other))
 		return FALSE;
+	team = lf_entity_get_team(me);
 	if (LF_IS_PLAYER(other))
-		return lf_enemy_is_hostile(self->enemy) &&
-		       lf_entity_get_team(me) != LF_MOBILE_TEAM_PLAYER_ALLY;
+		return lf_enemy_is_hostile(self->enemy) && team != LF_MOBILE_TEAM_PLAYER_ALLY;
 	if (!LF_IS_ENEMY(other))
 		return FALSE;
-	if (lf_entity_get_team(me) == LF_MOBILE_TEAM_PLAYER_ALLY)
+	if (!lf_enemy_is_hostile(self->enemy) && lf_entity_get_team(other) == LF_MOBILE_TEAM_PLAYER_ALLY)
+		return FALSE;
+	if (team == LF_MOBILE_TEAM_PLAYER_ALLY)
 		return lf_enemy_is_hostile(LF_ENEMY(other));
-	(void)manager;
-	return infighting && lf_entity_get_team(other) != lf_entity_get_team(me);
+	return infighting && lf_entity_get_team(other) != team;
 }
 
 /*
- * pick_target:
- * The highest priority candidate: seen +10, closer is better (30 - d).
- * Candidates neither seen nor heard are not considered.
+ * get_targets:
+ * DFU GetTargets: every candidate (the active space's enemies, then the
+ * player) by priority: +5 for an enemy without a target of its own, +10
+ * when seen, plus 30 - distance.  An enemy that would not be spawned in
+ * classic counts only when seen.  The best becomes the target (none
+ * when there are no candidates), the second best the secondary target
+ * with enhanced combat AI.
  */
-static LfEntity *
-pick_target(
+static void
+get_targets(
 	LfEnemyAi       *self,
-	LfEntityManager *manager
+	LfEntityManager *manager,
+	gboolean         enhanced
 ){
 	LfEntity *best;
+	LfEntity *second;
 	LfPlayer *player;
 	gfloat best_priority;
+	gfloat second_priority;
+	gboolean saw_best;
+	gboolean saw_second;
 	gfloat feet[3];
 	gboolean infighting;
 	guint count;
@@ -427,7 +888,11 @@ pick_target(
 	infighting = config_bool(manager, "enhancements-enemy-infighting");
 	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
 	best = NULL;
+	second = NULL;
 	best_priority = -1.0f;
+	second_priority = -1.0f;
+	saw_best = FALSE;
+	saw_second = FALSE;
 
 	player = lf_entity_manager_get_player(manager);
 	count = lf_entity_manager_get_count(manager);
@@ -439,27 +904,52 @@ pick_target(
 
 		candidate = i < count ? lf_entity_manager_get_entity(manager, i) :
 		            (player != NULL ? LF_ENTITY(player) : NULL);
-		if (candidate == NULL || !may_target(self, manager, candidate, infighting))
+		if (candidate == NULL || !may_target(self, candidate, infighting))
 			continue;
 		see = lf_enemy_ai_can_see(self, manager, candidate);
-		if (!see && !can_hear(self, manager, candidate))
-			continue;
+		priority = 0.0f;
+		if (LF_IS_ENEMY(candidate)) {
+			LfEnemyAi *other_ai;
+
+			other_ai = lf_enemy_get_ai(LF_ENEMY(candidate));
+			if (other_ai != NULL && !other_ai->would_be_spawned && !see)
+				continue;
+			if (other_ai != NULL && other_ai->target == NULL)
+				priority += 5.0f;
+		}
 		lf_entity_get_position(candidate, other);
-		priority = (see ? 10.0f : 0.0f) + MAX(30.0f - lf_entity_distance(feet, other), 0.0f);
+		if (see)
+			priority += 10.0f;
+		priority += MAX(30.0f - lf_entity_distance(feet, other), 0.0f);
 		if (priority > best_priority) {
+			second_priority = best_priority;
+			second = best;
+			saw_second = saw_best;
 			best_priority = priority;
 			best = candidate;
+			saw_best = see;
+		} else if (priority > second_priority) {
+			second_priority = priority;
+			second = candidate;
+			saw_second = see;
 		}
 	}
-	return best;
+
+	if (best != self->target) {
+		g_set_weak_pointer(&self->target, best);
+		self->has_last_known = FALSE;
+		self->has_predicted = FALSE;
+		self->detected = FALSE;
+	}
+	self->in_sight = saw_best;
+	if (enhanced && second != NULL) {
+		g_set_weak_pointer(&self->secondary, second);
+		self->saw_secondary = saw_second;
+		if (saw_second)
+			lf_entity_get_position(second, self->secondary_position);
+	}
 }
 
-/*
- * sense:
- * Target upkeep (a dead or no longer valid target is dropped), a new
- * target at classic rate, then sight and hearing of the target: seen or
- * heard refreshes the last known position and the give-up timer.
- */
 /*
  * blocked_by_illusion:
  * DFU EnemySenses.BlockedByIllusionEffect (M5 integration), rolled every
@@ -494,70 +984,529 @@ blocked_by_illusion(
 	return lf_random_range(lf_entity_manager_get_random(manager), 1, 101) > chance;
 }
 
+/*
+ * update_would_be_spawned:
+ * DFU WouldBeSpawnedInClassic at classic rate: within 1094 DF units of
+ * the player, outside always within 4096 units, inside within the
+ * spawn box of the enemy's spawn distance type (the larger despawn box
+ * once it was in).
+ */
 static void
-sense(
+update_would_be_spawned(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	LfPlayer *player;
+	gfloat feet[3];
+	gfloat player_feet[3];
+	gfloat upper_xz;
+	gfloat upper_y;
+	gfloat lower_y;
+	gfloat y_diff;
+	gboolean inside;
+	guint index;
+
+	player = lf_entity_manager_get_player(manager);
+	if (player == NULL) {
+		self->would_be_spawned = FALSE;
+		return;
+	}
+	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
+	lf_entity_get_position(LF_ENTITY(player), player_feet);
+	if (lf_entity_distance(feet, player_feet) >= 1094.0f * GLOBAL_SCALE) {
+		self->would_be_spawned = FALSE;
+		return;
+	}
+	inside = player_inside(manager);
+	index = MIN(self->spawn_type, 6u);
+	upper_y = 0.0f;
+	lower_y = 0.0f;
+	if (!inside) {
+		upper_xz = 4096.0f * GLOBAL_SCALE;
+	} else if (!self->would_be_spawned) {
+		upper_xz = (gfloat)spawn_xz[index] * GLOBAL_SCALE;
+		upper_y = (gfloat)spawn_y_upper[index] * GLOBAL_SCALE;
+		lower_y = (gfloat)spawn_y_lower[index] * GLOBAL_SCALE;
+	} else {
+		upper_xz = (gfloat)despawn_xz[index] * GLOBAL_SCALE;
+		upper_y = (gfloat)despawn_y[index] * GLOBAL_SCALE;
+	}
+	y_diff = feet[1] - player_feet[1];
+	self->would_be_spawned = lf_entity_distance_xz(feet, player_feet) <= upper_xz;
+	if (inside) {
+		if (lower_y == 0.0f) {
+			if (fabsf(y_diff) > upper_y)
+				self->would_be_spawned = FALSE;
+		} else if (y_diff < lower_y || y_diff > upper_y) {
+			self->would_be_spawned = FALSE;
+		}
+	}
+}
+
+/* the current classic game minute: the world's clock, else the AI's own
+ * at the classic time scale of 12 */
+static guint32
+game_minute(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	LfWorld *world;
+
+	world = lf_entity_manager_get_world(manager);
+	if (world != NULL && lf_world_get_clock(world) != NULL)
+		return lf_world_time_to_classic(lf_world_get_clock(world));
+	return (guint32)(self->clock * 12.0 / 60.0);
+}
+
+/* tracks the player's speed between updates (DFU PlayerMotor's speed) */
+static void
+track_player(
 	LfEnemyAi       *self,
 	LfEntityManager *manager,
 	gfloat           delta
 ){
+	LfPlayer *player;
+	gfloat feet[3];
+
+	player = lf_entity_manager_get_player(manager);
+	if (player == NULL)
+		return;
+	lf_entity_get_position(LF_ENTITY(player), feet);
+	if (self->has_player_last && delta > 0.0f)
+		self->player_speed = lf_entity_distance_xz(feet, self->player_last) / delta;
+	memcpy(self->player_last, feet, sizeof(feet));
+	self->has_player_last = TRUE;
+}
+
+/*
+ * stealth_check:
+ * DFU EnemySenses.StealthCheck: only while the enemy would be spawned
+ * in classic and the target is within 1024 DF units, once per game
+ * minute.  A player moving at less than half speed is only checked on
+ * even minutes; one moving faster is always found once met.  The
+ * player tallies Stealth once per minute.  Detected unless the roll
+ * beats 2 * (distance in DF units * Stealth >> 10).
+ */
+static gboolean
+stealth_check(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	guint32 minute;
+	gint stealth;
+	gint chance;
+
+	if (!self->would_be_spawned || self->distance > 1024.0f * GLOBAL_SCALE || self->target == NULL)
+		return FALSE;
+	minute = game_minute(self, manager);
+	if (self->stealth_checked && minute == self->stealth_minute)
+		return self->detected;
+
+	if (LF_IS_PLAYER(self->target)) {
+		LfPlayer *player;
+		gfloat walk;
+
+		player = LF_PLAYER(self->target);
+		walk = ((gfloat)lf_entity_get_attribute(self->target, LF_ATTRIBUTE_SPEED) + WALK_BASE) /
+		       (SPEED_RATIO * 10.0f);
+		if (self->player_speed <= walk * 0.5f) {
+			if ((minute & 1u) == 1u)
+				return self->detected;
+		} else if (self->encountered_player) {
+			return TRUE;
+		}
+		if (GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(player), STEALTH_MINUTE_KEY)) != minute) {
+			lf_player_tally_skill(player, LF_SKILL_STEALTH, 1);
+			g_object_set_data(G_OBJECT(player), STEALTH_MINUTE_KEY, GUINT_TO_POINTER(minute));
+		}
+	}
+	self->stealth_minute = minute;
+	self->stealth_checked = TRUE;
+	stealth = lf_entity_get_skill(self->target, LF_SKILL_STEALTH);
+	chance = 2 * (((gint)(self->distance / GLOBAL_SCALE) * stealth) >> 10);
+	return lf_random_range(lf_entity_manager_get_random(manager), 1, 101) > chance;
+}
+
+/*
+ * predict_next:
+ * DFU PredictNextTargetPos: where to aim to meet the target moving at
+ * its last observed velocity with a body or missile of @speed; the
+ * assumed current position is the last known one unless the target is
+ * out of sight and the remembered lead is clear.  A prediction behind a
+ * wall falls back to the assumed position.
+ */
+static void
+predict_next(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	gfloat           speed,
+	gfloat          *out
+){
+	LfCollisionWorld *collision;
+	gfloat assumed[3];
+	gfloat feet[3];
+	gfloat d[3];
+	gfloat v[3];
+	gfloat a;
+	gfloat b;
+	gfloat c;
+	gfloat t;
+	gfloat divisor;
+	guint i;
+
+	collision = lf_entity_manager_get_collision_world(manager);
+	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
+	if (!self->has_predicted_no_lead) {
+		memcpy(self->predicted_no_lead, self->last_known, sizeof(gfloat) * 3);
+		self->has_predicted_no_lead = TRUE;
+	}
+	memcpy(assumed, self->last_known, sizeof(assumed));
+	if (!self->in_sight && !self->in_earshot && collision != NULL) {
+		LfCollisionHit hit;
+		gfloat direction[3];
+		gfloat range;
+
+		range = LF_ENEMY_AI_SIGHT_RANGE + (gfloat)lf_enemy_get_definition(self->enemy)->sight_modifier;
+		for (i = 0; i < 3; i++)
+			direction[i] = self->predicted_no_lead[i] - feet[i];
+		normalise(direction);
+		if (lf_entity_distance(self->predicted, feet) <= range &&
+		    lf_collision_world_raycast(collision, feet, direction, range, &hit))
+			memcpy(assumed, self->predicted_no_lead, sizeof(assumed));
+	}
+
+	divisor = PREDICTION_INTERVAL;
+	if (self->predict_timer != 0.0f) {
+		divisor = self->predict_timer;
+		for (i = 0; i < 3; i++)
+			self->last_position_diff[i] = self->last_known[i] - self->old_last_known[i];
+	}
+	for (i = 0; i < 3; i++) {
+		d[i] = assumed[i] - feet[i];
+		v[i] = self->last_position_diff[i] / divisor;
+	}
+	a = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - speed * speed;
+	b = 2.0f * (d[0] * v[0] + d[1] * v[1] + d[2] * v[2]);
+	c = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+	t = -1.0f;
+	if (fabsf(a) >= 1e-5f) {
+		gfloat disc;
+
+		disc = b * b - 4.0f * a * c;
+		if (disc >= 0.0f) {
+			gfloat root;
+
+			root = sqrtf(disc) * (a < 0.0f ? -1.0f : 1.0f);
+			t = (-b - root) / (2.0f * a);
+			if (t < 0.0f)
+				t = (-b + root) / (2.0f * a);
+		}
+	} else if (fabsf(b) >= 1e-5f) {
+		t = -c / b;
+	}
+
+	memcpy(out, assumed, sizeof(gfloat) * 3);
+	if (t >= 0.0f) {
+		for (i = 0; i < 3; i++)
+			out[i] = assumed[i] + v[i] * t;
+		if (collision != NULL) {
+			LfCollisionHit hit;
+			gfloat direction[3];
+			gfloat length;
+
+			for (i = 0; i < 3; i++)
+				direction[i] = out[i] - assumed[i];
+			length = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] +
+			               direction[2] * direction[2]);
+			if (length > 1e-4f) {
+				normalise(direction);
+				if (lf_collision_world_raycast(collision, assumed, direction, length, &hit))
+					memcpy(out, assumed, sizeof(gfloat) * 3);
+			}
+		}
+	}
+	for (i = 0; i < 3; i++)
+		self->predicted_no_lead[i] = assumed[i] + self->last_position_diff[i];
+}
+
+/*
+ * lf_enemy_ai_get_language_skill:
+ * DFU FormulaHelper.GetEnemyEntityLanguageSkill (the BCHG variant:
+ * thieves' classes Streetwise, other humanoids Etiquette).
+ */
+LfSkill
+lf_enemy_ai_get_language_skill(gint mobile_id)
+{
+	if (mobile_id >= LF_MOBILE_ENEMY_FIRST_CLASS_ID) {
+		switch (mobile_id - LF_MOBILE_ENEMY_FIRST_CLASS_ID) {
+		case 5:    /* Nightblade */
+		case 7:    /* Burglar */
+		case 8:    /* Rogue */
+		case 9:    /* Acrobat */
+		case 10:   /* Thief */
+		case 11:   /* Assassin */
+			return LF_SKILL_STREETWISE;
+		default:
+			return LF_SKILL_ETIQUETTE;
+		}
+	}
+	switch (mobile_id) {
+	case 7: case 12: case 21: case 24:          /* orcs */
+		return LF_SKILL_ORCISH;
+	case 13:                                    /* harpy */
+		return LF_SKILL_HARPY;
+	case 16: case 22:                           /* giant, gargoyle */
+		return LF_SKILL_GIANTISH;
+	case 34: case 40:                           /* dragonlings */
+		return LF_SKILL_DRAGONISH;
+	case 10: case 42:                           /* nymph, lamia */
+		return LF_SKILL_NYMPH;
+	case 25: case 26: case 27: case 29: case 31: /* daedra */
+		return LF_SKILL_DAEDRIC;
+	case 2:                                     /* spriggan */
+		return LF_SKILL_SPRIGGAN;
+	case 8:                                     /* centaur */
+		return LF_SKILL_CENTAURIAN;
+	case 1: case 41:                            /* imp, dreugh */
+		return LF_SKILL_IMPISH;
+	case 28: case 30: case 32: case 33:         /* vampires, liches */
+		return LF_SKILL_ETIQUETTE;
+	default:
+		return LF_SKILL_NONE;
+	}
+}
+
+/*
+ * try_pacify:
+ * DFU EnemySenses on the first detection of the player and
+ * FormulaHelper.CalculateEnemyPacification: the enemy's language (none
+ * for most monsters) against Random.Range(0, 200).  Success makes the
+ * enemy non-hostile and tallies the skill 3 times (BCHG); failure
+ * tallies it once except for Etiquette and Streetwise.  The Comprehend
+ * Languages bonus is not ported (that effect is not registered).
+ */
+static void
+try_pacify(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	LfPlayer *player;
+	LfEntity *entity;
+	LfSkill skill;
+	gint chance;
+
+	entity = LF_ENTITY(self->enemy);
+	if (lf_entity_get_kind(entity) != LF_ENTITY_KIND_MONSTER &&
+	    lf_entity_get_kind(entity) != LF_ENTITY_KIND_CLASS)
+		return;
+	skill = lf_enemy_ai_get_language_skill(lf_enemy_get_mobile_id(self->enemy));
+	if (skill == LF_SKILL_NONE || !LF_IS_PLAYER(self->target))
+		return;
+	player = LF_PLAYER(self->target);
+	if (skill == LF_SKILL_ETIQUETTE || skill == LF_SKILL_STREETWISE) {
+		chance = lf_entity_get_skill(self->target, skill) / 10;
+		chance += lf_entity_get_attribute(self->target, LF_ATTRIBUTE_PERSONALITY) / 5;
+	} else {
+		chance = lf_entity_get_skill(self->target, skill);
+		chance += lf_entity_get_attribute(self->target, LF_ATTRIBUTE_PERSONALITY) / 10;
+	}
+	chance += lf_player_is_weapon_ready(player) ? -25 : 10;
+	if (lf_random_range(lf_entity_manager_get_random(manager), 0, 200) < chance) {
+		lf_enemy_set_hostile(self->enemy, FALSE);
+		lf_player_tally_skill(player, skill, 3);
+		g_signal_emit(self, signals[SIGNAL_PACIFIED], 0, (gint)skill);
+	} else if (skill != LF_SKILL_ETIQUETTE && skill != LF_SKILL_STREETWISE) {
+		lf_player_tally_skill(player, skill, 1);
+	}
+}
+
+/*
+ * sense:
+ * DFU EnemySenses.FixedUpdate: the classic spawn box, target upkeep
+ * (dead or no longer allowed targets are dropped, the secondary target
+ * takes over), GetTargets every five system ticks while the player is
+ * near or seen, then sight, hearing (only of a detected target), the
+ * illusion block and the stealth check decide detection; a detected
+ * target refreshes the last known position (the stealth check only
+ * after 200 classic updates without sight), the predicted position and
+ * the give-up timer.
+ */
+static void
+sense(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	gfloat           delta,
+	gboolean         enhanced
+){
+	LfPlayer *player;
 	gboolean infighting;
 	gfloat feet[3];
 	gfloat other[3];
+	guint i;
 
-	/* a dead target, or the player once the enemy is no longer hostile,
-	 * is dropped; a forced enemy target (revenge) stays */
 	infighting = config_bool(manager, "enhancements-enemy-infighting");
-	if (self->target != NULL &&
-	    (lf_entity_is_dead(self->target) ||
-	     (LF_IS_PLAYER(self->target) && !may_target(self, manager, self->target, infighting))))
-		g_clear_weak_pointer(&self->target);
+	player = lf_entity_manager_get_player(manager);
+	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
 
-	if (self->target == NULL && self->classic_tick) {
-		LfEntity *found;
+	/* --- prediction clock --- */
+	self->predict_timer += delta;
+	self->predict_now = self->predict_timer >= PREDICTION_INTERVAL;
+	if (self->predict_now)
+		self->predict_timer = 0.0f;
 
-		found = pick_target(self, manager);
-		if (found != NULL)
-			g_set_weak_pointer(&self->target, found);
+	/* the spawn box is known from the first update on */
+	if (!self->senses_started) {
+		self->senses_started = TRUE;
+		update_would_be_spawned(self, manager);
+	}
+	if (self->classic_tick) {
+		update_would_be_spawned(self, manager);
+		self->target_update_ticks += delta / SYSTEM_TIMER_TICK;
+
+		/* a dead target, or one no longer allowed, is dropped */
+		if (self->target != NULL &&
+		    (lf_entity_is_dead(self->target) || !may_target(self, self->target, infighting)))
+			g_clear_weak_pointer(&self->target);
+		if (self->secondary != NULL &&
+		    (lf_entity_is_dead(self->secondary) || !may_target(self, self->secondary, infighting)))
+			g_clear_weak_pointer(&self->secondary);
+		if (self->target == NULL) {
+			self->has_last_known = FALSE;
+			self->has_predicted = FALSE;
+			self->last_distance = 0.0f;
+			self->rate_of_approach = 0.0f;
+			self->distance = 0.0f;
+			if (self->secondary != NULL) {
+				g_set_weak_pointer(&self->target, self->secondary);
+				if (self->saw_secondary) {
+					memcpy(self->last_known, self->secondary_position, sizeof(gfloat) * 3);
+					self->has_last_known = TRUE;
+				}
+				self->aware_for_prediction = FALSE;
+			}
+		}
+		/* the target's rate of approach (enhanced AI) */
+		if (self->target != NULL && self->target == self->target_last_update) {
+			if (enhanced)
+				self->rate_of_approach = self->last_distance - self->distance;
+		} else {
+			self->last_distance = 0.0f;
+			self->rate_of_approach = 0.0f;
+		}
+		if (self->target != NULL) {
+			self->last_distance = self->distance;
+			g_set_weak_pointer(&self->target_last_update, self->target);
+		}
+	}
+
+	/* --- the player in sight while far (DFU playerInSight) --- */
+	if (player != NULL && !self->would_be_spawned)
+		self->player_in_sight = lf_enemy_ai_can_see(self, manager, LF_ENTITY(player));
+
+	/* --- GetTargets every five system ticks --- */
+	if (self->target_update_ticks > TARGET_UPDATE_TICKS) {
+		self->target_update_ticks = 0.0f;
+		if (self->would_be_spawned || self->player_in_sight) {
+			LfEntity *previous;
+
+			previous = self->target;
+			get_targets(self, manager, enhanced);
+			/* a new target's illusion counts at once */
+			if (self->target != NULL && self->target != previous)
+				self->blocked = blocked_by_illusion(self, manager);
+			/* an enemy target without a target turns on this enemy */
+			if (self->target != NULL && LF_IS_ENEMY(self->target)) {
+				LfEnemyAi *other_ai;
+
+				other_ai = lf_enemy_get_ai(LF_ENEMY(self->target));
+				if (other_ai != NULL && other_ai->target == NULL)
+					g_set_weak_pointer(&other_ai->target, LF_ENTITY(self->enemy));
+			}
+		}
 	}
 	if (self->target == NULL) {
 		self->in_sight = FALSE;
 		self->detected = FALSE;
+		self->in_earshot = FALSE;
 		return;
 	}
 
+	/* --- sight and hearing --- */
+	lf_entity_get_position(self->target, other);
+	self->distance = lf_entity_distance(feet, other);
 	self->in_sight = lf_enemy_ai_can_see(self, manager, self->target);
-	if (self->classic_tick)
+	self->in_earshot = self->detected && !self->in_sight && can_hear(self, manager, self->target);
+	if (self->classic_tick) {
 		self->blocked = blocked_by_illusion(self, manager);
-	if (!self->blocked &&
-	    (self->in_sight || (self->detected && can_hear(self, manager, self->target)) ||
-	     (!self->has_last_known && can_hear(self, manager, self->target)))) {
+		if (self->last_had_los > 0)
+			self->last_had_los--;
+	}
+
+	/* --- detection --- */
+	if (!self->blocked && (self->in_sight || self->in_earshot)) {
 		self->detected = TRUE;
-		lf_entity_get_position(self->target, self->last_known);
+		memcpy(self->last_known, other, sizeof(other));
 		self->has_last_known = TRUE;
-		self->give_up = GIVE_UP_SECONDS;
+		self->last_had_los = GIVE_UP_TICKS;
+	} else if (!self->blocked && stealth_check(self, manager)) {
+		self->detected = TRUE;
+		if (self->last_had_los <= 0 || !self->has_last_known) {
+			memcpy(self->last_known, other, sizeof(other));
+			self->has_last_known = TRUE;
+		}
 	} else {
 		self->detected = FALSE;
-		self->give_up -= delta;
+	}
+	if (!self->has_last_known) {
+		self->has_predicted = FALSE;
+		return;
 	}
 
-	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
-	if (self->in_sight) {
-		lf_entity_get_position(self->target, other);
-		self->distance = lf_entity_distance(feet, other);
-	} else if (self->has_last_known) {
+	/* --- prediction --- */
+	if (!self->has_predicted || !enhanced) {
+		memcpy(self->predicted, self->last_known, sizeof(gfloat) * 3);
+		self->has_predicted = TRUE;
+	}
+	if (self->predict_now) {
+		if (!self->blocked && self->in_sight) {
+			if (self->aware_for_prediction) {
+				for (i = 0; i < 3; i++)
+					self->last_position_diff[i] = self->last_known[i] - self->old_last_known[i];
+			}
+			memcpy(self->old_last_known, self->last_known, sizeof(gfloat) * 3);
+			self->aware_for_prediction = TRUE;
+		} else {
+			self->aware_for_prediction = FALSE;
+		}
+		if (enhanced) {
+			gfloat speed;
+
+			speed = ((gfloat)lf_entity_get_attribute(LF_ENTITY(self->enemy), LF_ATTRIBUTE_SPEED) +
+			         WALK_BASE) * GLOBAL_SCALE;
+			predict_next(self, manager, speed, self->predicted);
+		}
+	}
+	if (!self->in_sight)
 		self->distance = lf_entity_distance(feet, self->last_known);
-	}
 
-	/* the bark when the player is first noticed (DFU EnemySounds) */
-	if (self->detected && !self->barked && LF_IS_PLAYER(self->target)) {
-		self->barked = TRUE;
-		lf_entity_manager_emit_sound_private(manager, lf_enemy_get_definition(self->enemy)->bark_sound,
-		                                     feet);
+	/* --- the first encounter with the player --- */
+	if (self->detected && LF_IS_PLAYER(self->target)) {
+		if (!self->encountered_player) {
+			self->encountered_player = TRUE;
+			try_pacify(self, manager);
+		}
+		/* librefall: a bark when the player is first noticed, so an
+		 * ambush is heard (DFU only barks on its attract timer) */
+		if (!self->barked && !mute_human_sounds(self)) {
+			self->barked = TRUE;
+			emit_sound(self, manager, "bark", lf_enemy_get_definition(self->enemy)->bark_sound,
+			           feet, 1.0f);
+		}
 	}
 }
 
 /* ------------------------------------------------------------------ */
-/* Motor                                                                */
+/* Motor: checks                                                        */
 
 /* DFU SetChangeStateTimer (enhanced AI only) */
 static void
@@ -575,7 +1524,7 @@ set_change_state_timer(
 /*
  * evaluate_move_in:
  * DFU EvaluateMoveInForAttack: classic always attacks; enhanced AI
- * compares levels and may retreat for a while (fleeing).
+ * compares levels and may retreat for a while.
  */
 static void
 evaluate_move_in(
@@ -609,9 +1558,8 @@ evaluate_move_in(
 /* DFU StrafeDecision: one time in four, for one to two seconds */
 static void
 strafe_decision(
-	LfEnemyAi    *self,
-	LfRandom     *random,
-	const gfloat *destination
+	LfEnemyAi *self,
+	LfRandom  *random
 ){
 	gfloat feet[3];
 
@@ -621,7 +1569,7 @@ strafe_decision(
 		return;
 	self->strafe_left = lf_random_range(random, 0, 2) == 0;
 	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
-	self->strafe_angle = atan2f(feet[0] - destination[0], feet[2] - destination[2]);
+	self->strafe_angle = atan2f(feet[0] - self->destination[0], feet[2] - self->destination[2]);
 }
 
 /* DFU TurnToTarget: towards @yaw by at most TURN_STEP per classic update */
@@ -641,43 +1589,541 @@ turn_towards(
 	lf_entity_set_yaw(entity, fmodf(lf_entity_get_yaw(entity) + delta + 360.0f, 360.0f));
 }
 
+/* the sprite height (the controller's, DFU originalHeight) */
+static gfloat
+my_height(LfEnemyAi *self)
+{
+	return entity_height(LF_ENTITY(self->enemy));
+}
+
 /*
- * ground_ahead:
- * DFU FallCheck: ground within half the height plus 1.5 m one metre
- * ahead, for walkers.
+ * obstacle_check:
+ * DFU ObstacleCheck: a thin capsule from 0.1388 of the height below the
+ * centre up by half the (door-crouched) height, cast r / sqrt(2) along
+ * @direction; here three rays from the axis at its bottom, middle and
+ * top, as far as the cast capsule's far side reaches.  A door is no
+ * obstacle (it is remembered when in front); other scene objects are.
+ * A walker that hits something checks for a climbable upward slope.
+ */
+static void
+obstacle_check(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	const gfloat    *direction
+){
+	LfCollisionWorld *collision;
+	gfloat feet[3];
+	gfloat dir[3];
+	gfloat centre_y;
+	gfloat bottom;
+	gfloat top;
+	gfloat reach;
+	gfloat height;
+	guint k;
+
+	self->obstacle = FALSE;
+	self->upward_slope = FALSE;
+	self->found_door = FALSE;
+	collision = lf_entity_manager_get_collision_world(manager);
+	if (collision == NULL)
+		return;
+	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
+	height = my_height(self);
+	centre_y = feet[1] + height * 0.5f;
+	bottom = centre_y - height * 0.1388f;
+	top = bottom + MIN(height, DOOR_CROUCH_HEIGHT) * 0.5f;
+	reach = LF_ENEMY_AI_RADIUS / G_SQRT2 + LF_ENEMY_AI_RADIUS * 0.5f;
+	memcpy(dir, direction, sizeof(dir));
+	normalise(dir);
+
+	for (k = 0; k < 3; k++) {
+		LfCollisionHit hit;
+		gfloat origin[3];
+
+		origin[0] = feet[0];
+		origin[1] = bottom + (top - bottom) * (gfloat)k * 0.5f;
+		origin[2] = feet[2];
+		if (!lf_collision_world_raycast(collision, origin, dir, reach, &hit))
+			continue;
+		if (hit.object_load_id != LF_SCENE_OBJECT_LOAD_ID_NONE &&
+		    find_door(self, manager, hit.object_load_id) != NULL) {
+			gfloat door_point[3];
+
+			self->found_door = TRUE;
+			memcpy(door_point, hit.position, sizeof(door_point));
+			if (within_yaw(LF_ENTITY(self->enemy), door_point, ATTACK_YAW_TOLERANCE)) {
+				self->door = hit.object_load_id;
+				self->door_distance = hit.distance;
+			}
+			continue;
+		}
+		self->obstacle = TRUE;
+		break;
+	}
+	if (!self->obstacle || flies(self) || swims(self) || levitating(self))
+		return;
+
+	/* --- a climbable upward slope? --- */
+	{
+		gfloat up_dir[3];
+
+		up_dir[0] = dir[0];
+		up_dir[1] = dir[1] + 1.0f;
+		up_dir[2] = dir[2];
+		normalise(up_dir);
+		bottom = centre_y - height * 0.25f;
+		top = bottom + height * 0.75f;
+		for (k = 0; k < 3; k++) {
+			gfloat origin[3];
+
+			origin[0] = feet[0];
+			origin[1] = bottom + (top - bottom) * (gfloat)k * 0.5f;
+			origin[2] = feet[2];
+			if (lf_collision_world_raycast(collision, origin, up_dir, reach, NULL))
+				return;
+		}
+		self->obstacle = FALSE;
+		self->upward_slope = TRUE;
+	}
+}
+
+/*
+ * fall_check:
+ * DFU FallCheck: walkers look for ground within half their height plus
+ * 1.5 m one metre ahead.
+ */
+static void
+fall_check(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	const gfloat    *direction
+){
+	LfCollisionWorld *collision;
+	gfloat origin[3];
+	gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+	gfloat dir[3];
+	gfloat height;
+
+	self->fall_detected = FALSE;
+	if (flies(self) || levitating(self) || swims(self) || self->obstacle || self->upward_slope ||
+	    self->found_door)
+		return;
+	collision = lf_entity_manager_get_collision_world(manager);
+	if (collision == NULL)
+		return;
+	memcpy(dir, direction, sizeof(dir));
+	dir[1] = 0.0f;
+	normalise(dir);
+	height = my_height(self);
+	lf_entity_get_position(LF_ENTITY(self->enemy), origin);
+	origin[0] += dir[0];
+	origin[1] += height * 0.5f;
+	origin[2] += dir[2];
+	self->fall_detected = !lf_collision_world_raycast(collision, origin, down, height + 1.5f, NULL);
+}
+
+/* rotates a horizontal direction by @degrees about the up axis
+ * (Quaternion.AngleAxis, Unity's left-handed convention mirrored into
+ * engine axes: positive is clockwise seen from above) */
+static void
+rotate_y(
+	const gfloat *in,
+	gfloat        degrees,
+	gfloat       *out
+){
+	gfloat radians;
+	gfloat c;
+	gfloat s;
+	gfloat x;
+	gfloat z;
+
+	radians = degrees * (gfloat)G_PI / 180.0f;
+	c = cosf(radians);
+	s = sinf(radians);
+	x = in[0] * c + in[2] * s;
+	z = -in[0] * s + in[2] * c;
+	out[0] = x;
+	out[1] = in[1];
+	out[2] = z;
+}
+
+/*
+ * find_detour:
+ * DFU FindDetour: flyers and swimmers first try a bit up or down; then
+ * 45 degree steps, in the direction found free at the first check (or
+ * towards the destination), kept for 5 s and flipped after; the detour
+ * point is two metres along the first free direction and followed for
+ * 0.75 s.
+ */
+static void
+find_detour(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	const gfloat    *direction2d
+){
+	LfRandom *random;
+	gfloat test[3];
+	gfloat feet[3];
+	gfloat angle;
+	gboolean found_up_down;
+	guint count;
+
+	random = lf_entity_manager_get_random(manager);
+	found_up_down = FALSE;
+	memcpy(test, direction2d, sizeof(test));
+
+	/* --- up or down first for those that can --- */
+	if (flies(self) || swims(self) || levitating(self)) {
+		gfloat multiplier;
+
+		multiplier = lf_random_range(random, 0, 2) == 0 ? -0.3f : 0.3f;
+		test[0] = direction2d[0];
+		test[1] = direction2d[1] + multiplier;
+		test[2] = direction2d[2];
+		normalise(test);
+		obstacle_check(self, manager, test);
+		if (self->obstacle) {
+			test[0] = direction2d[0];
+			test[1] = direction2d[1] - multiplier;
+			test[2] = direction2d[2];
+			normalise(test);
+			obstacle_check(self, manager, test);
+		}
+		if (!self->obstacle)
+			found_up_down = TRUE;
+	}
+
+	/* --- which way round --- */
+	if (!found_up_down && self->clock - self->last_stuck > DETOUR_RESET) {
+		self->clockwise_timer = 0.0f;
+		self->did_clockwise_check = FALSE;
+	}
+	if (!found_up_down && self->clockwise_timer <= 0.0f) {
+		if (!self->did_clockwise_check) {
+			angle = lf_random_range(random, 0, 2) == 0 ? 45.0f : -45.0f;
+			rotate_y(direction2d, angle, test);
+			obstacle_check(self, manager, test);
+			fall_check(self, manager, test);
+			if (!self->obstacle && !self->fall_detected) {
+				self->checking_clockwise = angle > 0.0f;
+			} else {
+				angle = -angle;
+				rotate_y(direction2d, angle, test);
+				obstacle_check(self, manager, test);
+				fall_check(self, manager, test);
+				if (!self->obstacle && !self->fall_detected) {
+					self->checking_clockwise = angle > 0.0f;
+				} else {
+					gfloat to_target[3];
+					gfloat yaw_dir;
+					gfloat yaw_target;
+
+					/* both failed: the side the destination lies on */
+					lf_entity_get_position(LF_ENTITY(self->enemy), feet);
+					to_target[0] = self->destination[0];
+					to_target[1] = feet[1];
+					to_target[2] = self->destination[2];
+					yaw_target = lf_entity_yaw_towards(feet, to_target);
+					to_target[0] = feet[0] + direction2d[0];
+					to_target[2] = feet[2] + direction2d[2];
+					yaw_dir = lf_entity_yaw_towards(feet, to_target);
+					self->checking_clockwise = lf_entity_angle_delta(yaw_target, yaw_dir) > 0.0f;
+				}
+			}
+			self->clockwise_timer = DETOUR_PREFERENCE;
+			self->did_clockwise_check = TRUE;
+		} else {
+			self->did_clockwise_check = FALSE;
+			self->checking_clockwise = !self->checking_clockwise;
+			self->clockwise_timer = DETOUR_PREFERENCE;
+		}
+	}
+
+	/* --- the first free 45 degree step --- */
+	if (!found_up_down) {
+		angle = 0.0f;
+		count = 0;
+		do {
+			angle += self->checking_clockwise ? 45.0f : -45.0f;
+			rotate_y(direction2d, angle, test);
+			obstacle_check(self, manager, test);
+			fall_check(self, manager, test);
+			count++;
+		} while ((self->obstacle || self->fall_detected) && count <= 7);
+	}
+
+	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
+	self->detour_destination[0] = feet[0] + test[0] * 2.0f;
+	self->detour_destination[1] = feet[1] + test[1] * 2.0f;
+	self->detour_destination[2] = feet[2] + test[2] * 2.0f;
+	if (self->avoid_timer <= 0.0f)
+		self->avoid_timer = DETOUR_TIME;
+	self->last_stuck = self->clock;
+}
+
+/*
+ * clear_path_to:
+ * DFU ClearPathToPosition: no obstacle or drop straight ahead and a
+ * thin sphere cast from the centre towards @location meets nothing of
+ * the world within @distance (the target itself is no obstacle).
  */
 static gboolean
-ground_ahead(
-	LfEnemyAi        *self,
-	LfCollisionWorld *collision,
-	gfloat            dir_x,
-	gfloat            dir_z,
-	gfloat            height
+clear_path_to(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	const gfloat    *location,
+	gfloat           distance
 ){
-	gfloat probe[3];
+	LfCollisionWorld *collision;
+	gfloat centre[3];
+	gfloat aim[3];
+	gfloat direction[3];
+	gfloat direction2d[3];
+	gfloat length;
+	guint i;
 
+	entity_centre(LF_ENTITY(self->enemy), centre);
+	memcpy(aim, location, sizeof(aim));
+	if (self->target != NULL)
+		aim[1] += entity_height(self->target) * 0.5f;
+	for (i = 0; i < 3; i++)
+		direction[i] = aim[i] - centre[i];
+	length = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] +
+	               direction[2] * direction[2]);
+	if (length < 1e-4f)
+		return TRUE;
+	normalise(direction);
+	direction2d[0] = direction[0];
+	direction2d[1] = 0.0f;
+	direction2d[2] = direction[2];
+	normalise(direction2d);
+	obstacle_check(self, manager, direction2d);
+	fall_check(self, manager, direction2d);
+	if (self->obstacle || self->fall_detected)
+		return FALSE;
+	collision = lf_entity_manager_get_collision_world(manager);
 	if (collision == NULL)
 		return TRUE;
-	lf_entity_get_position(LF_ENTITY(self->enemy), probe);
-	probe[0] += dir_x;
-	probe[2] += dir_z;
-	probe[1] += STEP_HEIGHT;
-	return lf_collision_world_probe_ground(collision, probe, height * 0.5f + 1.5f + STEP_HEIGHT, NULL);
+	return !lf_collision_world_raycast(collision, centre, direction, MIN(distance, length), NULL);
 }
+
+/* ------------------------------------------------------------------ */
+/* Motor: walk-grid paths (librefall)                                   */
+
+/* the path budget of @manager; the first AI to ask leads the refills */
+static PathBudget *
+path_budget(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	PathBudget *budget;
+
+	budget = (PathBudget *)g_object_get_data(G_OBJECT(manager), PATH_BUDGET_KEY);
+	if (budget == NULL) {
+		budget = g_new0(PathBudget, 1);
+		budget->tokens = PATH_BUDGET_MAX;
+		g_object_set_data_full(G_OBJECT(manager), PATH_BUDGET_KEY, budget, g_free);
+	}
+	if (budget->leader == NULL)
+		g_set_weak_pointer(&budget->leader, self);
+	return budget;
+}
+
+/* the walk grid of the space, NULL when pathing does not apply */
+static LfNavGrid *
+nav_grid(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	g_autoptr(GError) error = NULL;
+	LfCollisionWorld *collision;
+	LfWorld *world;
+	LfNavGrid *grid;
+
+	if (swims(self) || !config_bool_default(manager, "enhancements-enemy-pathfinding", TRUE))
+		return NULL;
+	collision = lf_entity_manager_get_collision_world(manager);
+	if (collision == NULL)
+		return NULL;
+	world = lf_entity_manager_get_world(manager);
+	if (world == NULL)
+		return lf_nav_grid_lookup(collision, NULL);
+	if (lf_world_get_collision(world) != collision)
+		return lf_nav_grid_lookup(collision, NULL);
+	grid = lf_nav_grid_ensure_for_world(world, &error);
+	if (error != NULL)
+		g_debug("enemy ai: navigation: %s", error->message);
+	return grid;
+}
+
+/* doors on paths: open ones, or closed unlocked ones the enemy can open */
+typedef struct {
+	LfEnemyAi       *self;
+	LfEntityManager *manager;
+} DoorQuery;
+
+static gboolean
+door_passable(
+	guint64  load_id,
+	gpointer user_data
+){
+	DoorQuery *query;
+	LfActionSystem *actions;
+	LfSceneObject *door;
+
+	query = (DoorQuery *)user_data;
+	door = find_door(query->self, query->manager, load_id);
+	if (door == NULL)
+		return FALSE;
+	actions = get_actions(query->self, query->manager);
+	if (lf_action_system_is_open(actions, door))
+		return TRUE;
+	return lf_enemy_get_definition(query->self->enemy)->can_open_doors &&
+	       lf_action_system_get_door_lock(actions, door) == 0;
+}
+
+static void
+clear_path(LfEnemyAi *self)
+{
+	g_array_set_size(self->path, 0);
+	self->path_index = 0;
+	self->following_path = FALSE;
+}
+
+/*
+ * plan_path:
+ * A walk-grid path from the enemy to @goal, within the manager's
+ * budget.  FALSE when there is no grid, no budget or no path.
+ */
+static gboolean
+plan_path(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	const gfloat    *goal
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gfloat *points = NULL;
+	PathBudget *budget;
+	LfNavGrid *grid;
+	DoorQuery query;
+	gfloat feet[3];
+	guint expanded;
+	guint n_floats;
+
+	grid = nav_grid(self, manager);
+	if (grid == NULL)
+		return FALSE;
+	budget = path_budget(self, manager);
+	if (budget->tokens <= 0.0f)
+		return FALSE;
+	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
+	if ((flies(self) || levitating(self)) && !lf_nav_grid_project(grid, feet, NULL)) {
+		gfloat ground;
+		LfCollisionWorld *collision;
+
+		/* a flyer plans from the floor below it */
+		collision = lf_entity_manager_get_collision_world(manager);
+		if (collision != NULL && lf_collision_world_probe_ground(collision, feet, 16.0f, &ground))
+			feet[1] = ground;
+	}
+	query.self = self;
+	query.manager = manager;
+	points = lf_nav_grid_find_path(grid, feet, goal, 0, door_passable, &query, &expanded,
+	                               &n_floats, &error);
+	budget->tokens -= (gfloat)MAX(expanded, 1u);
+	memcpy(self->path_goal, goal, sizeof(gfloat) * 3);
+	self->replan_timer = PATH_REPLAN;
+	g_array_set_size(self->path, 0);
+	self->path_index = 0;
+	if (points == NULL)
+		return FALSE;
+	g_array_append_vals(self->path, points, n_floats);
+	self->paths_found++;
+	self->path_progress_timer = PATH_STUCK_TIME;
+	self->path_best = G_MAXFLOAT;
+	return TRUE;
+}
+
+/*
+ * follow_path:
+ * The next waypoint towards @goal (planned or replanned when the goal
+ * moved, the replan timer ran out or the enemy made no progress); FALSE
+ * when there is none and DFU's search applies.
+ */
+static gboolean
+follow_path(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	const gfloat    *goal,
+	gfloat          *out
+){
+	gfloat feet[3];
+	gfloat *waypoint;
+	gfloat distance;
+	guint count;
+
+	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
+	count = self->path->len / 3;
+	if (count == 0 || self->path_index >= count ||
+	    lf_entity_distance(goal, self->path_goal) > PATH_GOAL_MOVED ||
+	    self->replan_timer <= 0.0f || self->path_progress_timer <= 0.0f) {
+		if (self->replan_timer > 0.0f && count > 0 && self->path_index >= count &&
+		    lf_entity_distance(goal, self->path_goal) <= PATH_GOAL_MOVED) {
+			self->following_path = FALSE;
+			return FALSE;   /* arrived; replan later */
+		}
+		if (!plan_path(self, manager, goal)) {
+			self->following_path = FALSE;
+			return FALSE;
+		}
+		count = self->path->len / 3;
+	}
+
+	/* --- skip reached waypoints --- */
+	while (self->path_index < count) {
+		waypoint = &g_array_index(self->path, gfloat, self->path_index * 3);
+		if (lf_entity_distance_xz(feet, waypoint) > PATH_ARRIVE ||
+		    (!flies(self) && fabsf(feet[1] - waypoint[1]) > 1.5f))
+			break;
+		self->path_index++;
+		self->path_best = G_MAXFLOAT;
+		self->path_progress_timer = PATH_STUCK_TIME;
+	}
+	if (self->path_index >= count) {
+		self->following_path = FALSE;
+		return FALSE;
+	}
+
+	/* --- progress towards the waypoint --- */
+	waypoint = &g_array_index(self->path, gfloat, self->path_index * 3);
+	distance = lf_entity_distance_xz(feet, waypoint);
+	if (distance < self->path_best - 0.05f) {
+		self->path_best = distance;
+		self->path_progress_timer = PATH_STUCK_TIME;
+	}
+	memcpy(out, waypoint, sizeof(gfloat) * 3);
+	if (flies(self) || levitating(self))
+		out[1] += PATH_FLYER_LIFT;
+	self->following_path = TRUE;
+	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* Motor: moving                                                        */
 
 /*
  * move:
  * Moves the enemy by @motion (metres this update): capsule
  * move-and-slide through the collision world, or a plain translation
- * without one.  Walkers get gravity.  Returns the horizontal distance
- * actually travelled.
+ * without one.  Walkers (and falling flyers) get gravity, slow falling
+ * a steady 1 m/s.  Returns the horizontal distance travelled.
  */
 static gfloat
 move(
 	LfEnemyAi       *self,
 	LfEntityManager *manager,
 	const gfloat    *motion,
-	gboolean         flies,
+	gboolean         airborne,
 	gfloat           delta
 ){
 	LfCollisionWorld *collision;
@@ -692,14 +2138,18 @@ move(
 	step[0] = motion[0];
 	step[1] = motion[1];
 	step[2] = motion[2];
-	if (!flies) {
-		self->velocity_y -= GRAVITY * delta;
+	if (!airborne) {
+		if (has_flag(entity, LF_ENTITY_EFFECT_FLAGS_SLOW_FALLING) && !self->grounded) {
+			self->velocity_y = -SLOW_FALL_SPEED;
+		} else {
+			self->velocity_y -= GRAVITY * delta;
+		}
 		step[1] = self->velocity_y * delta;
 	}
 
 	collision = lf_entity_manager_get_collision_world(manager);
 	if (collision == NULL) {
-		if (!flies)
+		if (!airborne)
 			step[1] = 0.0f;
 		feet[0] += step[0];
 		feet[1] += step[1];
@@ -713,7 +2163,7 @@ move(
 	height = MIN(entity_height(entity), DOOR_CROUCH_HEIGHT);
 	height = MAX(height, 2.0f * LF_ENEMY_AI_RADIUS + 0.05f);
 	lf_collision_world_move_capsule(collision, feet, LF_ENEMY_AI_RADIUS, height, step,
-	                                flies ? 0.0f : STEP_HEIGHT, MAX_SLOPE, &result);
+	                                airborne ? 0.0f : STEP_HEIGHT, MAX_SLOPE, &result);
 	self->grounded = result.grounded;
 	if (result.grounded || result.hit_ceiling)
 		self->velocity_y = 0.0f;
@@ -722,16 +2172,102 @@ move(
 }
 
 /*
+ * water_move:
+ * DFU WaterMove: an aquatic enemy only moves below the water surface
+ * and never rises within 100 DF units (2.5 m, centre) of it; without
+ * known water it does not move.
+ */
+static gfloat
+water_move(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	gfloat          *motion,
+	gfloat           delta
+){
+	gfloat centre[3];
+
+	entity_centre(LF_ENTITY(self->enemy), centre);
+	if (self->water_level == LF_ENEMY_AI_NO_WATER && !self->water_probed) {
+		self->water_level = probe_water(manager, centre);
+		self->water_probed = TRUE;
+	}
+	if (self->water_level == LF_ENEMY_AI_NO_WATER || centre[1] >= self->water_level)
+		return 0.0f;
+	if (motion[1] > 0.0f && centre[1] + 100.0f * GLOBAL_SCALE >= self->water_level)
+		motion[1] = 0.0f;
+	return move(self, manager, motion, TRUE, delta);
+}
+
+/* the predicted target's centre height (DFU positions are centres) */
+static gfloat
+target_centre_y(LfEnemyAi *self)
+{
+	return self->predicted[1] + (self->target != NULL ? entity_height(self->target) * 0.5f : 0.0f);
+}
+
+/* DFU TargetIsWithinPitchAngle: the predicted target within @angle
+ * degrees above or below the enemy's level heading */
+static gboolean
+target_within_pitch(
+	LfEnemyAi *self,
+	gfloat     angle
+){
+	gfloat centre[3];
+	gfloat horizontal;
+	gfloat vertical;
+
+	entity_centre(LF_ENTITY(self->enemy), centre);
+	horizontal = lf_entity_distance_xz(centre, self->predicted);
+	vertical = target_centre_y(self) - centre[1];
+	return atan2f(fabsf(vertical), horizontal) * 180.0f / (gfloat)G_PI < angle;
+}
+
+/* DFU TargetIsAbove: the predicted target above the enemy's centre */
+static gboolean
+target_above(LfEnemyAi *self)
+{
+	gfloat centre[3];
+
+	entity_centre(LF_ENTITY(self->enemy), centre);
+	return target_centre_y(self) > centre[1];
+}
+
+/* a free fall below: ground within @distance under the centre */
+static gboolean
+ground_within(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	gfloat           distance
+){
+	LfCollisionWorld *collision;
+	gfloat centre[3];
+	gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+
+	collision = lf_entity_manager_get_collision_world(manager);
+	if (collision == NULL) {
+		gfloat feet[3];
+
+		/* without a world the floor is y = 0 */
+		lf_entity_get_position(LF_ENTITY(self->enemy), feet);
+		return feet[1] + my_height(self) * 0.5f <= distance;
+	}
+	entity_centre(LF_ENTITY(self->enemy), centre);
+	return lf_collision_world_raycast(collision, centre, down, distance, NULL);
+}
+
+/*
  * attempt_move:
  * DFU AttemptMove: turn first (classic AI, or a target out of sight,
- * turns in place), then move along @yaw (backing away or strafing),
- * detouring at 45 degree steps around walls and drops.
+ * turns in place); flyers do not dive near the floor; with enhanced AI
+ * enemies do not move right under or over their target (flyers and
+ * swimmers change height instead, walkers pause or back off); then an
+ * obstacle or drop ahead starts a detour, otherwise the move.
  */
 static void
 attempt_move(
 	LfEnemyAi       *self,
 	LfEntityManager *manager,
-	const gfloat    *destination,
+	const gfloat    *direction_in,
 	gfloat           speed,
 	gboolean         back_away,
 	gboolean         strafe,
@@ -739,97 +2275,178 @@ attempt_move(
 	gboolean         enhanced,
 	gfloat           delta
 ){
-	const LfMobileEnemy *definition;
-	LfCollisionWorld *collision;
 	LfEntity *entity;
 	gfloat feet[3];
-	gfloat aim[3];
+	gfloat direction[3];
+	gfloat direction2d[3];
 	gfloat motion[3];
-	gfloat yaw;
-	gfloat move_yaw;
-	gfloat dir_x;
-	gfloat dir_z;
 	gfloat moved;
-	gfloat height;
-	gboolean flies;
-	guint attempt;
+	gboolean airborne;
+	guint i;
 
 	entity = LF_ENTITY(self->enemy);
-	definition = lf_enemy_get_definition(self->enemy);
-	flies = can_fly(definition) || definition->behaviour == LF_MOBILE_BEHAVIOUR_AQUATIC;
-	collision = lf_entity_manager_get_collision_world(manager);
 	lf_entity_get_position(entity, feet);
-	self->pursuing = !back_away && !strafe;
-	self->retreating = back_away || strafe;
-
-	/* --- where to --- */
-	aim[0] = destination[0];
-	aim[1] = destination[1];
-	aim[2] = destination[2];
-	if (strafe) {
-		aim[0] = destination[0] + sinf(self->strafe_angle) * strafe_distance;
-		aim[2] = destination[2] + cosf(self->strafe_angle) * strafe_distance;
-		if (lf_entity_distance_xz(aim, feet) <= 0.2f)
-			self->strafe_angle += self->strafe_left ? 0.0174533f : -0.0174533f;
+	airborne = flies(self) || swims(self) || levitating(self);
+	memcpy(direction, direction_in, sizeof(direction));
+	if (!back_away && !strafe) {
+		self->pursuing = TRUE;
+		self->retreating = FALSE;
+	} else {
+		self->retreating = TRUE;
+		self->pursuing = FALSE;
 	}
-	yaw = lf_entity_yaw_towards(feet, destination);
-	if (self->detour_timer > 0.0f)
-		yaw = self->detour_yaw;
 
 	/* --- turn --- */
-	if (fabsf(lf_entity_angle_delta(lf_entity_get_yaw(entity), yaw)) >= MOVE_YAW_TOLERANCE) {
-		turn_towards(self, yaw);
+	if (!within_yaw(entity, self->destination, MOVE_YAW_TOLERANCE)) {
+		turn_towards(self, lf_entity_yaw_towards(feet, self->destination));
 		if (!enhanced || !self->in_sight)
 			return;
 	}
 
-	/* --- the motion --- */
-	move_yaw = strafe ? lf_entity_yaw_towards(feet, aim) : yaw;
-	if (back_away)
-		move_yaw += 180.0f;
-	lf_entity_yaw_forward(move_yaw, &dir_x, &dir_z);
-	height = entity_height(entity);
+	if (back_away) {
+		for (i = 0; i < 3; i++)
+			direction[i] = -direction[i];
+	}
+	if (strafe) {
+		gfloat aim[3];
+
+		aim[0] = self->destination[0] + sinf(self->strafe_angle) * strafe_distance;
+		aim[1] = feet[1];
+		aim[2] = self->destination[2] + cosf(self->strafe_angle) * strafe_distance;
+		for (i = 0; i < 3; i++)
+			direction[i] = aim[i] - feet[i];
+		if (lf_entity_distance_xz(aim, feet) <= 0.2f)
+			self->strafe_angle += self->strafe_left ? 1.0f : -1.0f;
+		normalise(direction);
+	}
+
+	/* --- flyers stay off the floor in combat --- */
+	if (flies(self) && self->avoid_timer <= 0.0f && direction[1] < 0.0f &&
+	    ground_within(self, manager, my_height(self) * 0.5f + 1.0f))
+		direction[1] = 0.1f;
+
+	for (i = 0; i < 3; i++)
+		motion[i] = direction[i] * speed;
+
+	/* --- enhanced AI: not right under or over the target --- */
+	if (!back_away && enhanced && self->avoid_timer <= 0.0f && self->has_predicted) {
+		gboolean within;
+
+		within = target_within_pitch(self, 45.0f);
+		if (!self->pause_pursuit && !within) {
+			if (airborne) {
+				motion[0] = 0.0f;
+				motion[2] = 0.0f;
+				motion[1] = target_above(self) ? speed : -speed * 0.5f;
+			} else if (target_above(self) && self->change_state_timer <= 0.0f) {
+				set_change_state_timer(self, lf_entity_manager_get_random(manager), enhanced);
+				self->pause_pursuit = TRUE;
+			}
+		} else if (within) {
+			self->pause_pursuit = FALSE;
+			self->backing_up = FALSE;
+		}
+		if (self->pause_pursuit) {
+			if (target_above(self) && !target_within_pitch(self, 55.0f) &&
+			    (self->change_state_timer <= 0.0f || self->backing_up)) {
+				gfloat forward_x;
+				gfloat forward_z;
+
+				lf_entity_yaw_forward(lf_entity_get_yaw(entity), &forward_x, &forward_z);
+				motion[0] = -forward_x * speed * 0.75f;
+				motion[1] = 0.0f;
+				motion[2] = -forward_z * speed * 0.75f;
+				self->backing_up = TRUE;
+			} else {
+				self->backing_up = FALSE;
+				return;
+			}
+		}
+	}
 
 	set_change_state_timer(self, lf_entity_manager_get_random(manager), enhanced);
-	for (attempt = 0; attempt < 8; attempt++) {
-		/* a walker does not step off a ledge (FallCheck) */
-		if (flies || ground_ahead(self, collision, dir_x, dir_z, height))
-			break;
-		if (back_away || strafe)
-			return;
-		move_yaw += self->detour_clockwise ? 45.0f : -45.0f;
-		lf_entity_yaw_forward(move_yaw, &dir_x, &dir_z);
-		self->detour_yaw = move_yaw;
-		self->detour_timer = DETOUR_TIME;
-	}
-	if (attempt == 8)
+
+	/* --- something in the way? --- */
+	direction2d[0] = direction[0];
+	direction2d[1] = airborne ? direction[1] : 0.0f;
+	direction2d[2] = direction[2];
+	if (!airborne)
+		normalise(direction2d);
+	obstacle_check(self, manager, direction2d);
+	fall_check(self, manager, direction2d);
+	if (self->fall_detected || self->obstacle) {
+		if (!strafe && !back_away)
+			find_detour(self, manager, direction2d);
 		return;
-
-	motion[0] = dir_x * speed * delta;
-	motion[2] = dir_z * speed * delta;
-	motion[1] = 0.0f;
-	if (flies) {
-		gfloat vertical;
-		gfloat horizontal;
-
-		/* flyers and swimmers aim at the target's face (DFU GetDestination) */
-		vertical = aim[1] + (self->target != NULL ? entity_height(self->target) * 0.5f : 0.0f) -
-		           (feet[1] + height * 0.5f);
-		horizontal = MAX(lf_entity_distance_xz(feet, aim), 0.01f);
-		motion[1] = CLAMP(vertical / horizontal, -1.0f, 1.0f) * speed * delta;
-		if (back_away)
-			motion[1] = 0.0f;
 	}
 
-	moved = move(self, manager, motion, flies, delta);
+	/* --- clear to move --- */
+	for (i = 0; i < 3; i++)
+		motion[i] *= delta;
+	if (!airborne)
+		motion[1] = 0.0f;
+	if (swims(self))
+		moved = water_move(self, manager, motion, delta);
+	else
+		moved = move(self, manager, motion, airborne, delta);
+	self->moving = moved > 1e-4f || (airborne && fabsf(motion[1]) > 1e-5f);
+}
 
-	/* stuck against a wall: detour 45 degrees for a while (FindDetour) */
-	if (!back_away && !strafe && moved < 0.25f * speed * delta && self->detour_timer <= 0.0f) {
-		self->detour_clockwise = !self->detour_clockwise;
-		self->detour_yaw = yaw + (self->detour_clockwise ? 45.0f : -45.0f);
-		self->detour_timer = DETOUR_TIME;
+/*
+ * get_destination:
+ * DFU GetDestination: the detour point while detouring; the predicted
+ * target when the way is clear (or it is seen by an archer or caster;
+ * flyers and slaughterfish aim at the top of the target); otherwise a
+ * walk-grid path to the predicted position (librefall), and failing
+ * that DFU's search: the last known position pushed further along the
+ * target's last movement each time the enemy gets there.
+ */
+static void
+get_destination(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	const LfMobileEnemy *definition;
+	gfloat feet[3];
+	gfloat previous;
+	gfloat waypoint[3];
+
+	definition = lf_enemy_get_definition(self->enemy);
+	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
+	previous = self->has_destination ? lf_entity_distance(self->destination, feet) : 30.0f;
+	if (self->avoid_timer > 0.0f) {
+		memcpy(self->destination, self->detour_destination, sizeof(gfloat) * 3);
+	} else if (clear_path_to(self, manager, self->predicted, previous) ||
+	           (self->in_sight && (definition->has_ranged_combat ||
+	                               lf_entity_get_magicka(LF_ENTITY(self->enemy)) > 0))) {
+		memcpy(self->destination, self->predicted, sizeof(gfloat) * 3);
+		if (flies(self) || levitating(self) ||
+		    (swims(self) && lf_enemy_get_mobile_id(self->enemy) == ID_SLAUGHTERFISH)) {
+			if (self->target != NULL)
+				self->destination[1] += entity_height(self->target) -
+				                        my_height(self) * 0.5f;
+		}
+		self->search_mult = 0;
+		self->following_path = FALSE;
+	} else if (follow_path(self, manager, self->predicted, waypoint)) {
+		memcpy(self->destination, waypoint, sizeof(gfloat) * 3);
+		self->search_mult = 0;
+	} else {
+		gfloat diff[3];
+		gfloat search[3];
+		guint i;
+
+		memcpy(diff, self->last_position_diff, sizeof(diff));
+		normalise(diff);
+		for (i = 0; i < 3; i++)
+			search[i] = self->last_known[i] + diff[i] * (gfloat)self->search_mult;
+		if (self->search_mult <= 10 &&
+		    lf_entity_distance(search, feet) <= (config_bool(manager, "enhancements-enhanced-combat-ai") ?
+		                                         STOP_DISTANCE : LF_ENEMY_AI_MELEE_RANGE))
+			self->search_mult++;
+		memcpy(self->destination, search, sizeof(gfloat) * 3);
 	}
-	self->moving = moved > 1e-4f;
+	self->has_destination = TRUE;
 }
 
 /* ------------------------------------------------------------------ */
@@ -882,50 +2499,26 @@ pick_attack_variant(
 	return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* M5 (U5.3): spells                                                    */
-
 /*
- * try_spell:
- * DFU EnemyMotor.DoTouchSpell and DoRangedAttack's spell branch, at
- * classic rate with the target seen and detected, in front (22.5
- * degrees) and no other one-shot playing: within melee reach once the
- * melee timer ran out, or between the ranged distances one time in
- * LF_CASTING_ENEMY_RANGED_ODDS.  lf_enemy_spells_try_cast() picks the
- * spell (none may fit) and casts it.  TRUE when a spell was cast (the
- * melee attack waits).
+ * cast_spell:
+ * DFU DoTouchSpell (@touch) and DoRangedAttack's spell branch:
+ * lf_enemy_spells_try_cast() picks a fitting spell (none may fit) and
+ * casts it; the sprite plays its spell animation.  Needs the session.
  */
 static gboolean
-try_spell(
+cast_spell(
 	LfEnemyAi       *self,
-	LfEntityManager *manager
+	LfEntityManager *manager,
+	gboolean         touch
 ){
 	g_autoptr(GError) error = NULL;
 	LfSession *session;
-	LfRandom *random;
-	gfloat target_feet[3];
-	gboolean touch;
-	gboolean ranged;
 
-	if (!self->classic_tick || self->target == NULL || !self->in_sight || !self->detected ||
-	    self->blocked)
+	if (self->target == NULL || self->blocked ||
+	    lf_spellbook_get_count(lf_entity_get_spellbook(LF_ENTITY(self->enemy))) == 0)
 		return FALSE;
-	if (lf_spellbook_get_count(lf_entity_get_spellbook(LF_ENTITY(self->enemy))) == 0 ||
-	    lf_mobile_billboard_is_playing_one_shot(lf_enemy_get_billboard(self->enemy)))
-		return FALSE;
-	session = lf_effect_manager_get_session(lf_entity_get_effects(LF_ENTITY(self->enemy)));
+	session = get_session(self);
 	if (session == NULL)
-		return FALSE;
-	lf_entity_get_position(self->target, target_feet);
-	if (!within_yaw(LF_ENTITY(self->enemy), target_feet, ATTACK_YAW_TOLERANCE))
-		return FALSE;
-
-	random = lf_entity_manager_get_random(manager);
-	touch = self->melee_timer <= 0.0f && self->distance <= LF_ENEMY_AI_MELEE_RANGE;
-	ranged = self->distance > LF_CASTING_ENEMY_MIN_RANGED &&
-	         self->distance < LF_CASTING_ENEMY_MAX_RANGED &&
-	         lf_random_range(random, 0, LF_CASTING_ENEMY_RANGED_ODDS) == 0;
-	if (!touch && !ranged)
 		return FALSE;
 	if (!lf_enemy_spells_try_cast(self->enemy, session, self->target, &error)) {
 		if (error != NULL)
@@ -937,55 +2530,523 @@ try_spell(
 	return TRUE;
 }
 
-/*
- * try_attack:
- * DFU EnemyAttack.FixedUpdate + MeleeAnimation: at classic rate, with
- * the melee timer run out, a Speed roll, the target in sight, in front
- * and within melee range starts the primary attack animation.
- */
-static void
-try_attack(
+/* a touch spell would fit now (DFU CanCastTouchSpell, without casting) */
+static gboolean
+can_cast(
 	LfEnemyAi       *self,
 	LfEntityManager *manager
+){
+	if (self->target == NULL ||
+	    lf_spellbook_get_count(lf_entity_get_spellbook(LF_ENTITY(self->enemy))) == 0 ||
+	    get_session(self) == NULL)
+		return FALSE;
+	return lf_enemy_spells_choose(self->enemy, self->target, self->distance,
+	                              lf_entity_manager_get_random(manager)) != NULL;
+}
+
+/* every entity an arrow can hit: the manager's living entities and the player */
+static GPtrArray *
+arrow_candidates(LfEntityManager *manager)
+{
+	GPtrArray *candidates;
+	LfPlayer *player;
+	guint count;
+	guint i;
+
+	candidates = g_ptr_array_new();
+	count = lf_entity_manager_get_count(manager);
+	for (i = 0; i < count; i++) {
+		LfEntity *entity;
+
+		entity = lf_entity_manager_get_entity(manager, i);
+		if (entity != NULL && !lf_entity_is_dead(entity))
+			g_ptr_array_add(candidates, entity);
+	}
+	player = lf_entity_manager_get_player(manager);
+	if (player != NULL && !lf_entity_is_dead(LF_ENTITY(player)))
+		g_ptr_array_add(candidates, player);
+	return candidates;
+}
+
+/*
+ * can_shoot_bow:
+ * DFU CanShootBow / HasClearPathToShootProjectile: a bow and an
+ * arrow's sphere from the centre to the predicted target meets the
+ * target first (or nothing): no wall, no other entity in between.
+ */
+static gboolean
+can_shoot_bow(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	g_autoptr(GPtrArray) candidates = NULL;
+	LfCollisionWorld *collision;
+	gfloat origin[3];
+	gfloat aim[3];
+	gfloat direction[3];
+	gfloat length;
+	gfloat target_hit;
+	guint i;
+
+	if (!lf_enemy_get_definition(self->enemy)->has_ranged_combat || self->target == NULL)
+		return FALSE;
+	entity_centre(LF_ENTITY(self->enemy), origin);
+	entity_centre(self->target, aim);
+	for (i = 0; i < 3; i++)
+		direction[i] = aim[i] - origin[i];
+	length = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] +
+	               direction[2] * direction[2]);
+	if (length < 1e-4f)
+		return TRUE;
+	normalise(direction);
+	collision = lf_entity_manager_get_collision_world(manager);
+	target_hit = lf_casting_sweep_entity(self->target, origin, direction, ARROW_RADIUS, length + 1.0f);
+	if (target_hit < 0.0f)
+		target_hit = length;
+	if (collision != NULL &&
+	    lf_collision_world_raycast(collision, origin, direction, target_hit, NULL))
+		return FALSE;
+	candidates = arrow_candidates(manager);
+	for (i = 0; i < candidates->len; i++) {
+		LfEntity *other;
+		gfloat at;
+
+		other = (LfEntity *)g_ptr_array_index(candidates, i);
+		if (other == self->target || other == LF_ENTITY(self->enemy))
+			continue;
+		at = lf_casting_sweep_entity(other, origin, direction, ARROW_RADIUS, target_hit);
+		if (at >= 0.0f && at < target_hit)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * do_ranged_attack:
+ * DFU DoRangedAttack: between the ranged distances, with the target
+ * seen, detected and a clear shot (or a ranged spell): enhanced AI
+ * strafes; facing the target at classic rate an archer draws its bow
+ * one time in 32 (RangedAttack1, or 2 when it has one) and a caster
+ * casts one time in 40; otherwise it turns.  TRUE when the ranged
+ * branch took the turn.
+ */
+static gboolean
+do_ranged_attack(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	const gfloat    *direction,
+	gfloat           speed,
+	gfloat           distance,
+	gboolean         one_shot,
+	gboolean         enhanced,
+	gfloat           delta
 ){
 	const LfMobileEnemy *definition;
 	LfMobileBillboard *billboard;
 	LfRandom *random;
-	gfloat target_feet[3];
 	gfloat feet[3];
-	gint speed;
+	gboolean bow;
+	gboolean in_range;
 
-	if (!self->classic_tick || self->target == NULL || !self->in_sight || self->blocked ||
-	    self->melee_timer > 0.0f)
-		return;
-	billboard = lf_enemy_get_billboard(self->enemy);
-	if (lf_mobile_billboard_is_playing_one_shot(billboard))
-		return;
-	random = lf_entity_manager_get_random(manager);
-	speed = MAX(lf_entity_get_attribute(LF_ENTITY(self->enemy), LF_ATTRIBUTE_SPEED), SPEED_FLOOR);
-	if (lf_random_range(random, 0, speed) < (speed >> 3) + 6)
-		return;
-	lf_entity_get_position(self->target, target_feet);
-	if (!within_yaw(LF_ENTITY(self->enemy), target_feet, ATTACK_YAW_TOLERANCE) ||
-	    self->distance > LF_ENEMY_AI_MELEE_RANGE)
-		return;
-
+	if (self->distance <= LF_ENEMY_AI_MIN_RANGED_DISTANCE ||
+	    self->distance >= LF_ENEMY_AI_MAX_RANGED_DISTANCE || !self->in_sight || !self->detected ||
+	    self->blocked)
+		return FALSE;
 	definition = lf_enemy_get_definition(self->enemy);
-	if (!lf_mobile_billboard_set_state(billboard, LF_MOBILE_STATE_PRIMARY_ATTACK,
-	                                   pick_attack_variant(definition, random)))
-		return;
-	set_state(self, LF_ENEMY_AI_STATE_ATTACKING);
-	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
-	lf_entity_manager_emit_sound_private(manager, definition->attack_sound, feet);
-	reset_melee_timer(self, manager);
+	bow = can_shoot_bow(self, manager);
+	in_range = bow || can_cast(self, manager);
+	if (!in_range)
+		return FALSE;
+
+	random = lf_entity_manager_get_random(manager);
+	if (enhanced && within_yaw(LF_ENTITY(self->enemy), self->destination, ATTACK_YAW_TOLERANCE) &&
+	    self->strafe_timer <= 0.0f)
+		strafe_decision(self, random);
+	if (self->do_strafe && self->strafe_timer > 0.0f)
+		attempt_move(self, manager, direction, speed / 4.0f, FALSE, TRUE, distance, enhanced, delta);
+
+	if (self->classic_tick &&
+	    within_yaw(LF_ENTITY(self->enemy), self->destination, ATTACK_YAW_TOLERANCE)) {
+		if (!one_shot) {
+			billboard = lf_enemy_get_billboard(self->enemy);
+			if (definition->has_ranged_combat) {
+				/* Random.value < 1/32 */
+				if (lf_random_range(random, 0, 32) == 0) {
+					LfMobileState state;
+
+					state = definition->has_ranged_attack2 ? LF_MOBILE_STATE_RANGED_ATTACK2 :
+					        LF_MOBILE_STATE_RANGED_ATTACK1;
+					lf_mobile_billboard_set_state(billboard, state, 0);
+				}
+			} else if (lf_random_range(random, 0, LF_CASTING_ENEMY_RANGED_ODDS) == 0) {
+				cast_spell(self, manager, FALSE);
+			}
+		}
+	} else {
+		lf_entity_get_position(LF_ENTITY(self->enemy), feet);
+		turn_towards(self, lf_entity_yaw_towards(feet, self->destination));
+	}
+	return TRUE;
 }
 
 /*
+ * do_touch_spell:
+ * DFU DoTouchSpell: the target seen and detected within melee reach
+ * (plus its rate of approach) once the melee timer ran out.
+ */
+static gboolean
+do_touch_spell(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	if (!self->in_sight || !self->detected || self->melee_timer > 0.0f ||
+	    self->distance > LF_ENEMY_AI_MELEE_RANGE + self->rate_of_approach)
+		return FALSE;
+	if (!self->classic_tick ||
+	    lf_mobile_billboard_is_playing_one_shot(lf_enemy_get_billboard(self->enemy)))
+		return FALSE;
+	return cast_spell(self, manager, TRUE);
+}
+
+/* ------------------------------------------------------------------ */
+/* Damage, blood, sounds of hits                                        */
+
+/* DFU GetEnemyEntityWeightInClassicUnits */
+static gfloat
+classic_weight(LfEnemy *enemy)
+{
+	const LfMobileEnemy *definition;
+	LfItemCollection *items;
+	gfloat weight;
+
+	definition = lf_enemy_get_definition(enemy);
+	items = lf_entity_get_items(LF_ENTITY(enemy));
+	weight = items != NULL ? (gfloat)lf_item_collection_get_weight(items) * 4.0f : 0.0f;
+	if (lf_entity_get_kind(LF_ENTITY(enemy)) == LF_ENTITY_KIND_MONSTER)
+		weight += (gfloat)definition->weight;
+	else if (lf_entity_get_gender(LF_ENTITY(enemy)) == LF_MOBILE_GENDER_FEMALE)
+		weight += 240.0f;
+	else
+		weight += 350.0f;
+	return weight;
+}
+
+/* a blood splash of @enemy's blood at @position (DFU EnemyBlood); needs
+ * the session's melee, which keeps the splashes */
+static void
+show_blood(
+	LfEnemyAi    *self,
+	LfEnemy      *enemy,
+	const gfloat *position
+){
+	LfSession *session;
+	LfMelee *melee;
+
+	session = get_session(self);
+	if (session == NULL || lf_session_get_world(session) == NULL)
+		return;
+	melee = lf_session_get_melee(session);
+	if (melee == NULL)
+		return;
+	lf_melee_spawn_blood(melee, lf_session_get_world(session),
+	                     lf_enemy_get_definition(enemy)->blood_index, position);
+}
+
+/*
+ * combat_voice:
+ * DFU EnemySounds.PlayCombatVoice with DaggerfallEntity's race and
+ * gender tables, for a race 1 .. 5 (Breton .. High Elf; a male High Elf
+ * sounds like a Wood Elf).
+ */
+static void
+combat_voice(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	gboolean         attack,
+	gboolean         heavy
+){
+	static const gint male_attack[] = { 390, 393, 396, 399, 405 };
+	static const gint male_pain[] = { 391, 394, 397, 400, 406 };
+	LfRandom *random;
+	gboolean female;
+	gint race;
+	gint clip;
+
+	if (!config_bool_default(manager, "enhancements-combat-voices", TRUE))
+		return;
+	random = lf_entity_manager_get_random(manager);
+	if (self->voice_race == 0)
+		self->voice_race = lf_random_range(random, 1, 6);
+	race = CLAMP(self->voice_race, 1, 5);
+	female = lf_entity_get_gender(LF_ENTITY(self->enemy)) == LF_MOBILE_GENDER_FEMALE &&
+	         lf_enemy_get_mobile_id(self->enemy) != ID_CITY_WATCH;
+	if (!female)
+		clip = attack ? male_attack[race - 1] : male_pain[race - 1];
+	else if (attack && race <= 3)
+		clip = lf_random_range(random, 0, 3) == 0 ? 43 : (lf_random_range(random, 0, 2) == 0 ? 44 : 53);
+	else if (attack)
+		clip = lf_random_range(random, 0, 2) == 0 ? 55 : 56;
+	else if (heavy)
+		clip = 50;
+	else
+		clip = lf_random_range(random, 0, 2) == 0 ? 46 : 52;
+	emit_sound(self, manager, "voice", clip, NULL, 1.0f);
+}
+
+/*
+ * hit_enemy:
+ * DFU ApplyDamageToNonPlayer for a damaging hit of @damage on another
+ * enemy: its hit sound, a blood splash at its centre plus an eighth of
+ * its height, knock-back, its combat voice (40 times in 100 for
+ * humanoids), then the damage (which makes it hostile to the attacker
+ * through #LfEnemy).
+ */
+static gint
+hit_enemy(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	LfEnemy         *target,
+	LfItem          *weapon,
+	gint             damage,
+	const gfloat    *direction,
+	LfDamageSource   source
+){
+	LfEnemyAi *target_ai;
+	LfRandom *random;
+	gfloat blood[3];
+	gint clip;
+
+	random = lf_entity_manager_get_random(manager);
+	target_ai = lf_enemy_get_ai(target);
+	clip = CLIP_HIT1 + (weapon != NULL ? lf_random_range(random, 0, 5) : lf_random_range(random, 2, 4));
+	if (target_ai != NULL)
+		emit_sound(target_ai, manager, "hit", clip, NULL, 1.0f);
+	entity_centre(LF_ENTITY(target), blood);
+	blood[1] += entity_height(LF_ENTITY(target)) / 8.0f;
+	show_blood(self, target, blood);
+	if (target_ai != NULL &&
+	    (lf_entity_get_kind(LF_ENTITY(self->enemy)) == LF_ENTITY_KIND_CLASS ||
+	     lf_enemy_get_definition(target)->weight > 0))
+		lf_enemy_ai_apply_hit_knockback(target_ai, LF_ENTITY(self->enemy), damage, direction);
+	if (target_ai != NULL && lf_entity_get_kind(LF_ENTITY(target)) == LF_ENTITY_KIND_CLASS &&
+	    lf_random_range(random, 1, 101) <= 40)
+		combat_voice(target_ai, manager, FALSE,
+		             damage >= lf_entity_get_max_health(LF_ENTITY(target)) / 4);
+	return lf_entity_damage(LF_ENTITY(target), damage, source, LF_ENTITY(self->enemy));
+}
+
+/* the miss: a swing sound (DFU PlayMissSound), or the target's parry */
+static void
+miss_sound(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	LfEntity        *target,
+	LfItem          *weapon,
+	gboolean         bow
+){
+	LfRandom *random;
+	gboolean parries;
+
+	random = lf_entity_manager_get_random(manager);
+	parries = LF_IS_ENEMY(target) && lf_enemy_get_definition(LF_ENEMY(target))->parry_sounds;
+	if (parries && (weapon != NULL || bow) && lf_enemy_get_ai(LF_ENEMY(target)) != NULL) {
+		emit_sound(lf_enemy_get_ai(LF_ENEMY(target)), manager, "parry",
+		           CLIP_PARRY1 + lf_random_range(random, 0, 9), NULL, 1.0f);
+		return;
+	}
+	emit_sound(self, manager, "miss",
+	           weapon != NULL ? lf_melee_swing_sound(lf_item_get_template_index(weapon)) : CLIP_SWING_HIGH,
+	           NULL, 1.0f);
+}
+
+/*
+ * strike:
+ * The formulas for one melee hit or arrow of the enemy against
+ * @target: hit and damage from lf_formulas_calculate_attack(); the
+ * player tallies Dodging and takes the damage; another enemy gets
+ * hit_enemy()'s treatment; a miss sounds.  Returns the damage done.
+ */
+static gint
+strike(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	LfEntity        *target,
+	LfItem          *weapon,
+	const gfloat    *direction,
+	gboolean         bow,
+	gboolean        *out_hit
+){
+	LfAttackResult result;
+	LfEntity *me;
+	LfDamageSource source;
+	gint damage;
+
+	me = LF_ENTITY(self->enemy);
+	lf_formulas_calculate_attack(me, target, weapon, LF_SWING_DIRECTION_NONE, FALSE, 0.0f,
+	                             lf_entity_manager_get_random(manager), &result);
+	if (LF_IS_PLAYER(target))
+		lf_player_tally_skill(LF_PLAYER(target), LF_SKILL_DODGING, 1);
+	if (bow)
+		source = LF_DAMAGE_SOURCE_RANGED;
+	else if (weapon != NULL || lf_entity_get_kind(me) == LF_ENTITY_KIND_CLASS)
+		source = LF_DAMAGE_SOURCE_MELEE;
+	else
+		source = LF_DAMAGE_SOURCE_HAND_TO_HAND;
+	damage = 0;
+	*out_hit = result.hit;
+	if (result.hit && result.damage > 0) {
+		if (LF_IS_ENEMY(target))
+			damage = hit_enemy(self, manager, LF_ENEMY(target), weapon, result.damage, direction,
+			                   source);
+		else
+			damage = lf_entity_damage(target, result.damage, source, me);
+	} else {
+		miss_sound(self, manager, target, weapon, bow);
+	}
+	return damage;
+}
+
+/* ------------------------------------------------------------------ */
+/* Arrows                                                               */
+
+/*
+ * shoot_arrow:
+ * DFU EnemyAttack.ShootBow at the ranged animation's hit frame: an
+ * arrow from the centre towards where the target will be (the enhanced
+ * prediction for the arrow's speed, else its centre) and the bow's
+ * sound.
+ */
+static void
+shoot_arrow(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	Arrow arrow;
+	gfloat aim[3];
+	gfloat direction[3];
+	guint i;
+
+	if (self->target == NULL)
+		return;
+	entity_centre(LF_ENTITY(self->enemy), arrow.position);
+	if (config_bool(manager, "enhancements-enhanced-combat-ai") && self->has_last_known) {
+		predict_next(self, manager, LF_ENEMY_AI_ARROW_SPEED, aim);
+		aim[1] += entity_height(self->target) * 0.5f;
+	} else {
+		entity_centre(self->target, aim);
+	}
+	for (i = 0; i < 3; i++)
+		direction[i] = aim[i] - arrow.position[i];
+	normalise(direction);
+	for (i = 0; i < 3; i++)
+		arrow.velocity[i] = direction[i] * LF_ENEMY_AI_ARROW_SPEED;
+	arrow.age = 0.0f;
+	g_array_append_val(self->arrows, arrow);
+	emit_sound(self, manager, "arrow-shoot", CLIP_ARROW_SHOOT, arrow.position, 1.0f);
+}
+
+/*
+ * step_arrows:
+ * Flies every arrow: its sphere is swept along this update's segment
+ * against the entities (not the shooter) and the world; the nearest
+ * contact ends it (an entity takes DFU BowDamage), as does the end of
+ * its lifespan.
+ */
+static void
+step_arrows(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	gfloat           delta
+){
+	g_autoptr(GPtrArray) candidates = NULL;
+	g_autoptr(LfEnemyAi) hold = NULL;
+	LfCollisionWorld *collision;
+	guint i;
+
+	if (self->arrows->len == 0)
+		return;
+	hold = (LfEnemyAi *)g_object_ref(self);
+	collision = lf_entity_manager_get_collision_world(manager);
+	candidates = arrow_candidates(manager);
+	i = 0;
+	while (i < self->arrows->len) {
+		Arrow *arrow;
+		LfCollisionHit hit;
+		LfEntity *victim;
+		gfloat direction[3];
+		gfloat length;
+		gfloat wall;
+		gfloat nearest;
+		guint k;
+
+		arrow = &g_array_index(self->arrows, Arrow, i);
+		arrow->age += delta;
+		length = LF_ENEMY_AI_ARROW_SPEED * delta;
+		for (k = 0; k < 3; k++)
+			direction[k] = arrow->velocity[k] / LF_ENEMY_AI_ARROW_SPEED;
+
+		/* --- the world and the entities along this step --- */
+		wall = G_MAXFLOAT;
+		if (collision != NULL &&
+		    lf_collision_world_raycast(collision, arrow->position, direction, length, &hit))
+			wall = hit.distance;
+		victim = NULL;
+		nearest = MIN(wall, length);
+		for (k = 0; k < candidates->len; k++) {
+			LfEntity *other;
+			gfloat at;
+
+			other = (LfEntity *)g_ptr_array_index(candidates, k);
+			if (other == LF_ENTITY(self->enemy) || lf_entity_is_dead(other))
+				continue;
+			at = lf_casting_sweep_entity(other, arrow->position, direction, ARROW_RADIUS, nearest);
+			if (at >= 0.0f && at <= nearest) {
+				nearest = at;
+				victim = other;
+			}
+		}
+
+		if (victim != NULL) {
+			g_autoptr(LfEntity) target = NULL;
+			gfloat at[3];
+			gboolean landed;
+			gint damage;
+
+			for (k = 0; k < 3; k++)
+				at[k] = arrow->position[k] + direction[k] * nearest;
+			g_array_remove_index(self->arrows, i);
+			target = (LfEntity *)g_object_ref(victim);
+			emit_sound(self, manager, "arrow-hit", CLIP_ARROW_HIT, at, 1.0f);
+			if (lf_entity_is_dead(LF_ENTITY(self->enemy)))
+				continue;
+			damage = strike(self, manager, target, right_hand(LF_ENTITY(self->enemy)), direction,
+			                TRUE, &landed);
+			g_signal_emit(self, signals[SIGNAL_ATTACKED], 0, target, damage, landed);
+			continue;
+		}
+		if (wall <= length || arrow->age >= LF_ENEMY_AI_ARROW_LIFESPAN) {
+			if (wall <= length)
+				emit_sound(self, manager, "arrow-hit", CLIP_ARROW_HIT, hit.position, 1.0f);
+			g_array_remove_index(self->arrows, i);
+			continue;
+		}
+		for (k = 0; k < 3; k++)
+			arrow->position[k] += direction[k] * length;
+		i++;
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* Hit frames                                                           */
+
+/*
  * on_attack_frame:
- * DFU MeleeDamage at the hit frame: the target must still be in sight
- * and either point blank or within melee range and in front; the
- * formulas decide hit and damage, lf_entity_damage() applies it.  The
- * player tallies Dodging for every attack against them.
+ * The billboard reached a hit frame.  Ranged animations shoot an arrow
+ * (DFU ShootArrow).  The primary attack is DFU MeleeDamage: the target
+ * must still be in sight and either point blank or within melee range
+ * and in front; then strike().  Without a target in reach a bashing
+ * enemy bashes its door; otherwise it misses.  Humanoids shout one time
+ * in five (combat voices).
  */
 static void
 on_attack_frame(
@@ -996,48 +3057,70 @@ on_attack_frame(
 	g_autoptr(LfEntity) target = NULL;
 	LfEnemyAi *self;
 	LfEntityManager *manager;
-	LfAttackResult result;
 	LfItem *weapon;
 	LfEntity *me;
 	gfloat feet[3];
 	gfloat target_feet[3];
+	gfloat direction[3];
 	gfloat distance;
+	gboolean landed;
+	gboolean in_reach;
 	gint damage;
 
 	(void)billboard;
 	self = LF_ENEMY_AI(user_data);
 	manager = self->manager;
-	if (state != LF_MOBILE_STATE_PRIMARY_ATTACK || self->enemy == NULL || manager == NULL ||
-	    self->target == NULL)
+	if (self->enemy == NULL || manager == NULL)
 		return;
 	me = LF_ENTITY(self->enemy);
-	if (lf_entity_is_dead(me) || lf_entity_is_dead(self->target))
+	if (lf_entity_is_dead(me))
 		return;
-	target = (LfEntity *)g_object_ref(self->target);
-
-	/* --- in reach? --- */
-	lf_entity_get_position(me, feet);
-	lf_entity_get_position(target, target_feet);
-	distance = lf_entity_distance(feet, target_feet);
-	if (!lf_enemy_ai_can_see(self, manager, target) ||
-	    !(distance <= POINT_BLANK ||
-	      (distance <= LF_ENEMY_AI_MELEE_RANGE && within_yaw(me, target_feet, HIT_YAW_TOLERANCE)))) {
-		g_signal_emit(self, signals[SIGNAL_ATTACKED], 0, target, 0, FALSE);
+	if (state == LF_MOBILE_STATE_RANGED_ATTACK1 || state == LF_MOBILE_STATE_RANGED_ATTACK2) {
+		if (lf_enemy_get_definition(self->enemy)->has_ranged_combat)
+			shoot_arrow(self, manager);
 		return;
 	}
+	if (state != LF_MOBILE_STATE_PRIMARY_ATTACK)
+		return;
+	weapon = right_hand(me);
 
-	/* --- the formulas --- */
-	weapon = lf_equip_table_get_item(lf_entity_get_equipment(me), LF_EQUIP_SLOT_RIGHT_HAND);
-	lf_formulas_calculate_attack(me, target, weapon, LF_SWING_DIRECTION_NONE, FALSE, 0.0f,
-	                             lf_entity_manager_get_random(manager), &result);
-	if (LF_IS_PLAYER(target))
-		lf_player_tally_skill(LF_PLAYER(target), LF_SKILL_DODGING, 1);
-	damage = 0;
-	if (result.hit && result.damage > 0)
-		damage = lf_entity_damage(target, result.damage,
-		                          (weapon != NULL || lf_entity_get_kind(me) == LF_ENTITY_KIND_CLASS) ?
-		                          LF_DAMAGE_SOURCE_MELEE : LF_DAMAGE_SOURCE_HAND_TO_HAND, me);
-	g_signal_emit(self, signals[SIGNAL_ATTACKED], 0, target, damage, result.hit);
+	/* --- in reach? --- */
+	in_reach = FALSE;
+	if (self->target != NULL && self->has_last_known && !lf_entity_is_dead(self->target)) {
+		target = (LfEntity *)g_object_ref(self->target);
+		lf_entity_get_position(me, feet);
+		lf_entity_get_position(target, target_feet);
+		distance = lf_entity_distance(feet, target_feet);
+		in_reach = lf_enemy_ai_can_see(self, manager, target) &&
+		           (distance <= POINT_BLANK ||
+		            (distance <= LF_ENEMY_AI_MELEE_RANGE &&
+		             within_yaw(me, target_feet, HIT_YAW_TOLERANCE)));
+	}
+	if (in_reach) {
+		lf_entity_yaw_forward(lf_entity_get_yaw(me), &direction[0], &direction[2]);
+		direction[1] = 0.0f;
+		damage = strike(self, manager, target, weapon, direction, FALSE, &landed);
+		g_signal_emit(self, signals[SIGNAL_ATTACKED], 0, target, damage, landed);
+	} else if (self->bashing && self->door != LF_SCENE_OBJECT_LOAD_ID_NONE &&
+	           self->door_distance <= LF_ENEMY_AI_MELEE_RANGE) {
+		LfSceneObject *door;
+		LfActionSystem *actions;
+
+		/* DFU AttemptBash: the door's lock against a d100 roll */
+		door = find_door(self, manager, self->door);
+		actions = get_actions(self, manager);
+		if (door != NULL && actions != NULL && !lf_action_system_is_open(actions, door))
+			lf_action_system_bash_door(actions, door,
+			                           lf_random_dice100(lf_entity_manager_get_random(manager)), NULL);
+	} else if (target != NULL) {
+		miss_sound(self, manager, target, weapon, FALSE);
+		g_signal_emit(self, signals[SIGNAL_ATTACKED], 0, target, 0, FALSE);
+	}
+
+	/* --- combat voices of humanoids --- */
+	if (lf_entity_get_kind(me) == LF_ENTITY_KIND_CLASS &&
+	    lf_random_range(lf_entity_manager_get_random(manager), 1, 101) <= 20)
+		combat_voice(self, manager, TRUE, FALSE);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1064,15 +3147,16 @@ lf_enemy_ai_get_state(LfEnemyAi *self)
 	return self->state;
 }
 
+/* the target the enemy knows about: picked and located at least once */
 LfEntity *
 lf_enemy_ai_get_target(LfEnemyAi *self)
 {
 	g_return_val_if_fail(LF_IS_ENEMY_AI(self), NULL);
 
-	return self->target;
+	return self->has_last_known ? self->target : NULL;
 }
 
-/* a forced target is known at once (DFU MakeEnemyHostileToAttacker) */
+/* a forced target is known at once (scripts; DFU MakeEnemyHostileToAttacker) */
 void
 lf_enemy_ai_set_target(
 	LfEnemyAi *self,
@@ -1082,11 +3166,105 @@ lf_enemy_ai_set_target(
 	g_return_if_fail(target == NULL || LF_IS_ENTITY(target));
 
 	g_set_weak_pointer(&self->target, target);
+	g_set_weak_pointer(&self->secondary, target);
+	clear_path(self);
 	if (target != NULL) {
 		lf_entity_get_position(target, self->last_known);
+		memcpy(self->old_last_known, self->last_known, sizeof(gfloat) * 3);
+		memcpy(self->predicted, self->last_known, sizeof(gfloat) * 3);
 		self->has_last_known = TRUE;
-		self->give_up = GIVE_UP_SECONDS;
+		self->has_predicted = TRUE;
+		self->give_up = GIVE_UP_TICKS;
+	} else {
+		self->has_last_known = FALSE;
+		self->has_predicted = FALSE;
+		self->detected = FALSE;
+		self->in_sight = FALSE;
 	}
+}
+
+/*
+ * lf_enemy_ai_react_to_attacker:
+ * DFU MakeEnemyHostileToAttacker.
+ */
+void
+lf_enemy_ai_react_to_attacker(
+	LfEnemyAi *self,
+	LfEntity  *attacker
+){
+	g_return_if_fail(LF_IS_ENEMY_AI(self));
+	g_return_if_fail(LF_IS_ENTITY(attacker));
+
+	if (self->enemy == NULL || attacker == LF_ENTITY(self->enemy))
+		return;
+	if (self->target == NULL || !self->has_last_known || !self->in_sight || self->distance > 2.0f)
+		lf_enemy_ai_set_target(self, attacker);
+	if (LF_IS_PLAYER(attacker)) {
+		lf_enemy_set_hostile(self->enemy, TRUE);
+		/* a former ally goes back to its own team */
+		if (lf_entity_get_team(LF_ENTITY(self->enemy)) == LF_MOBILE_TEAM_PLAYER_ALLY)
+			lf_entity_set_team(LF_ENTITY(self->enemy), lf_enemy_get_definition(self->enemy)->team);
+	}
+}
+
+void
+lf_enemy_ai_knockback(
+	LfEnemyAi    *self,
+	gfloat        speed,
+	const gfloat *direction
+){
+	g_return_if_fail(LF_IS_ENEMY_AI(self));
+	g_return_if_fail(direction != NULL);
+
+	self->knockback_speed = MAX(speed, 0.0f);
+	memcpy(self->knockback_direction, direction, sizeof(gfloat) * 3);
+	normalise(self->knockback_direction);
+}
+
+gfloat
+lf_enemy_ai_get_knockback(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), 0.0f);
+
+	return self->knockback_speed;
+}
+
+/*
+ * lf_enemy_ai_apply_hit_knockback:
+ * DFU's knock-back formula in classic units per second, divided by the
+ * speed ratio into metres per second.
+ */
+gfloat
+lf_enemy_ai_apply_hit_knockback(
+	LfEnemyAi    *self,
+	LfEntity     *attacker,
+	gint          damage,
+	const gfloat *direction
+){
+	gfloat weight;
+	gfloat ten;
+	gfloat two;
+	gfloat amount;
+	gfloat speed;
+
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), 0.0f);
+	g_return_val_if_fail(direction != NULL, 0.0f);
+
+	if (self->enemy == NULL || damage <= 0 || self->knockback_speed > 5.0f / SPEED_RATIO)
+		return 0.0f;
+	if (lf_enemy_get_definition(self->enemy)->weight <= 0 &&
+	    (attacker == NULL || lf_entity_get_kind(attacker) != LF_ENTITY_KIND_CLASS) &&
+	    lf_entity_get_kind(LF_ENTITY(self->enemy)) != LF_ENTITY_KIND_CLASS)
+		return 0.0f;
+	weight = MAX(classic_weight(self->enemy), 1.0f);
+	ten = (gfloat)damage * 10.0f;
+	two = (gfloat)damage * 2.0f;
+	amount = ((ten - weight) * 256.0f) / (weight + ten) * two;
+	speed = (ten / weight) * (two - (amount / 256.0f));
+	speed /= SPEED_RATIO;
+	speed = MAX(speed, 15.0f / SPEED_RATIO);
+	lf_enemy_ai_knockback(self, speed, direction);
+	return speed;
 }
 
 gboolean
@@ -1097,12 +3275,157 @@ lf_enemy_ai_is_moving(LfEnemyAi *self)
 	return self->moving;
 }
 
+gboolean
+lf_enemy_ai_is_target_in_sight(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+
+	return self->target != NULL && self->in_sight;
+}
+
+gboolean
+lf_enemy_ai_is_target_detected(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+
+	return self->target != NULL && self->detected;
+}
+
+gboolean
+lf_enemy_ai_get_last_known_position(
+	LfEnemyAi *self,
+	gfloat    *out
+){
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	if (!self->has_last_known)
+		return FALSE;
+	memcpy(out, self->last_known, sizeof(gfloat) * 3);
+	return TRUE;
+}
+
+void
+lf_enemy_ai_set_spawn_distance_type(
+	LfEnemyAi *self,
+	guint      type
+){
+	g_return_if_fail(LF_IS_ENEMY_AI(self));
+
+	self->spawn_type = type <= 6 ? type : 0;
+}
+
+guint
+lf_enemy_ai_get_spawn_distance_type(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), 0);
+
+	return self->spawn_type;
+}
+
+void
+lf_enemy_ai_set_water_level(
+	LfEnemyAi *self,
+	gfloat     level
+){
+	g_return_if_fail(LF_IS_ENEMY_AI(self));
+
+	self->water_level = isfinite(level) ? level : LF_ENEMY_AI_NO_WATER;
+	self->water_probed = TRUE;
+}
+
+gfloat
+lf_enemy_ai_get_water_level(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), LF_ENEMY_AI_NO_WATER);
+
+	return self->water_level;
+}
+
+guint
+lf_enemy_ai_get_path_length(LfEnemyAi *self)
+{
+	guint count;
+
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), 0);
+
+	count = self->path->len / 3;
+	return self->following_path && self->path_index < count ? count - self->path_index : 0;
+}
+
+gboolean
+lf_enemy_ai_get_waypoint(
+	LfEnemyAi *self,
+	guint      index,
+	gfloat    *out
+){
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	if (index >= lf_enemy_ai_get_path_length(self))
+		return FALSE;
+	memcpy(out, &g_array_index(self->path, gfloat, (self->path_index + index) * 3),
+	       sizeof(gfloat) * 3);
+	return TRUE;
+}
+
+guint
+lf_enemy_ai_get_paths_found(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), 0);
+
+	return self->paths_found;
+}
+
+gboolean
+lf_enemy_ai_is_dormant(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+
+	return self->dormant;
+}
+
+guint
+lf_enemy_ai_get_arrow_count(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), 0);
+
+	return self->arrows->len;
+}
+
+gboolean
+lf_enemy_ai_get_arrow_position(
+	LfEnemyAi *self,
+	guint      index,
+	gfloat    *out
+){
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	if (index >= self->arrows->len)
+		return FALSE;
+	memcpy(out, g_array_index(self->arrows, Arrow, index).position, sizeof(gfloat) * 3);
+	return TRUE;
+}
+
+gboolean
+lf_enemy_ai_is_bashing(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+
+	return self->bashing;
+}
+
+/* ------------------------------------------------------------------ */
+/* The update                                                           */
+
 /*
  * take_action:
- * DFU EnemyMotor.TakeAction for melee enemies: approach until within
- * the stop distance (classic: melee range), then on guard (enhanced:
- * strafe, back off when too close, retreat when the odds are bad), or
- * just face the target.
+ * DFU EnemyMotor.TakeAction: ranged attacks first, then touch spells;
+ * approach until within the stop distance (classic: melee range, 1.5 m
+ * against other enemies), then on guard (enhanced: strafe, back off
+ * when too close, retreat when the odds are bad), or just face the
+ * target.
  */
 static void
 take_action(
@@ -1113,12 +3436,14 @@ take_action(
 ){
 	LfRandom *random;
 	LfEntity *entity;
-	gfloat destination[3];
+	LfMobileState animation;
+	gfloat direction[3];
 	gfloat feet[3];
 	gfloat speed;
 	gfloat stop;
 	gfloat distance;
 	gboolean one_shot;
+	guint i;
 
 	entity = LF_ENTITY(self->enemy);
 	random = lf_entity_manager_get_random(manager);
@@ -1128,51 +3453,55 @@ take_action(
 	one_shot = lf_mobile_billboard_is_playing_one_shot(lf_enemy_get_billboard(self->enemy));
 	if (one_shot && enhanced)
 		speed /= ATTACK_SPEED_DIVISOR;
-	stop = enhanced ? STOP_DISTANCE : LF_ENEMY_AI_MELEE_RANGE;
+	if (enhanced)
+		stop = STOP_DISTANCE;
+	else
+		stop = LF_IS_PLAYER(self->target) ? LF_ENEMY_AI_MELEE_RANGE : CLASSIC_MELEE_VS_AI;
 
-	/* the seen target, or where it was last seen or heard */
-	if (self->in_sight)
-		lf_entity_get_position(self->target, destination);
-	else {
-		destination[0] = self->last_known[0];
-		destination[1] = self->last_known[1];
-		destination[2] = self->last_known[2];
-	}
-	distance = self->in_sight ? self->distance : lf_entity_distance(feet, destination);
+	get_destination(self, manager);
+	for (i = 0; i < 3; i++)
+		direction[i] = self->destination[i] - feet[i];
+	normalise(direction);
+	if (self->avoid_timer <= 0.0f && self->in_sight)
+		distance = self->distance;
+	else
+		distance = lf_entity_distance(self->destination, feet);
 
 	/* the seducer does not act while transforming (OneShotPauseActionsWhilePlaying) */
-	{
-		LfMobileState animation;
+	animation = lf_mobile_billboard_get_state(lf_enemy_get_billboard(self->enemy));
+	if (animation == LF_MOBILE_STATE_SEDUCER_TRANSFORM1 ||
+	    animation == LF_MOBILE_STATE_SEDUCER_TRANSFORM2)
+		return;
 
-		animation = lf_mobile_billboard_get_state(lf_enemy_get_billboard(self->enemy));
-		if (animation == LF_MOBILE_STATE_SEDUCER_TRANSFORM1 ||
-		    animation == LF_MOBILE_STATE_SEDUCER_TRANSFORM2)
-			return;
-	}
+	if (do_ranged_attack(self, manager, direction, speed, distance, one_shot, enhanced, delta))
+		return;
+	if (do_touch_spell(self, manager))
+		return;
 
-	if (self->move_in_timer <= 0.0f && self->detour_timer <= 0.0f)
+	if (self->move_in_timer <= 0.0f && self->avoid_timer <= 0.0f)
 		evaluate_move_in(self, random, enhanced);
 
-	if (self->detour_timer > 0.0f) {
-		attempt_move(self, manager, destination, speed, FALSE, FALSE, 0.0f, enhanced, delta);
-	} else if ((!self->retreating && distance >= stop * 2.75f) ||
+	if (self->avoid_timer > 0.0f) {
+		attempt_move(self, manager, direction, speed, FALSE, FALSE, 0.0f, enhanced, delta);
+	} else if (self->following_path ||
+	           (!self->retreating && distance >= stop * 2.75f) ||
 	           (distance > stop && self->move_in_for_attack)) {
-		if (self->change_state_timer <= 0.0f || self->pursuing)
-			attempt_move(self, manager, destination, speed, FALSE, FALSE, 0.0f, enhanced, delta);
-		else if (!within_yaw(entity, destination, ATTACK_YAW_TOLERANCE))
-			turn_towards(self, lf_entity_yaw_towards(feet, destination));
+		if (self->change_state_timer <= 0.0f || self->pursuing || self->following_path)
+			attempt_move(self, manager, direction, speed, FALSE, FALSE, 0.0f, enhanced, delta);
+		else if (!within_yaw(entity, self->destination, ATTACK_YAW_TOLERANCE))
+			turn_towards(self, lf_entity_yaw_towards(feet, self->destination));
 	} else if (enhanced && self->strafe_timer <= 0.0f) {
-		strafe_decision(self, random, destination);
+		strafe_decision(self, random);
 	} else if (self->do_strafe && self->strafe_timer > 0.0f && distance >= stop * 0.8f) {
-		attempt_move(self, manager, destination, speed / 4.0f, FALSE, TRUE, distance, enhanced, delta);
+		attempt_move(self, manager, direction, speed / 4.0f, FALSE, TRUE, distance, enhanced, delta);
 	} else if (enhanced && self->in_sight &&
 	           (distance < stop * 0.8f ||
 	            (!self->move_in_for_attack && distance < stop * self->retreat_multiplier &&
 	             (self->change_state_timer <= 0.0f || self->retreating)))) {
 		if (self->change_state_timer <= 0.0f || self->retreating)
-			attempt_move(self, manager, destination, speed / 2.0f, TRUE, FALSE, 0.0f, enhanced, delta);
-	} else if (!within_yaw(entity, destination, ATTACK_YAW_TOLERANCE)) {
-		turn_towards(self, lf_entity_yaw_towards(feet, destination));
+			attempt_move(self, manager, direction, speed / 2.0f, TRUE, FALSE, 0.0f, enhanced, delta);
+	} else if (!within_yaw(entity, self->destination, ATTACK_YAW_TOLERANCE)) {
+		turn_towards(self, lf_entity_yaw_towards(feet, self->destination));
 	} else {
 		set_change_state_timer(self, random, enhanced);
 		self->pursuing = FALSE;
@@ -1181,10 +3510,365 @@ take_action(
 }
 
 /*
+ * knockback_movement:
+ * DFU KnockbackMovement: pushed at most 25 classic units per second
+ * (the speed itself is capped at 40), hurt while faster than 5, losing
+ * 5 every classic update; a hard push makes the enemy reconsider its
+ * tactic.  TRUE while it acts instead of the enemy (and flyers fall).
+ */
+static gboolean
+knockback_movement(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	gboolean         enhanced,
+	gfloat           delta
+){
+	LfMobileBillboard *billboard;
+	LfMobileState state;
+	gfloat motion[3];
+	gfloat speed;
+	guint i;
+
+	if (self->knockback_speed <= 0.0f)
+		return FALSE;
+	billboard = lf_enemy_get_billboard(self->enemy);
+	state = lf_mobile_billboard_get_state(billboard);
+	if (state == LF_MOBILE_STATE_SEDUCER_TRANSFORM1 || state == LF_MOBILE_STATE_SEDUCER_TRANSFORM2)
+		return FALSE;
+	self->knockback_speed = MIN(self->knockback_speed, 40.0f / SPEED_RATIO);
+	if (self->knockback_speed > 5.0f / SPEED_RATIO && state != LF_MOBILE_STATE_PRIMARY_ATTACK &&
+	    state != LF_MOBILE_STATE_HURT)
+		lf_mobile_billboard_set_state(billboard, LF_MOBILE_STATE_HURT, 0);
+	speed = MIN(self->knockback_speed, 25.0f / SPEED_RATIO);
+	for (i = 0; i < 3; i++)
+		motion[i] = self->knockback_direction[i] * speed * delta;
+	if (swims(self))
+		water_move(self, manager, motion, delta);
+	else if (flies(self) || levitating(self))
+		move(self, manager, motion, TRUE, delta);
+	else {
+		motion[1] = 0.0f;
+		move(self, manager, motion, FALSE, delta);
+	}
+	self->moving = TRUE;
+	if (self->classic_tick) {
+		self->knockback_speed -= 5.0f / SPEED_RATIO;
+		if (self->knockback_speed <= 5.0f / SPEED_RATIO)
+			self->knockback_speed = 0.0f;
+	}
+	if (self->knockback_speed > 10.0f / SPEED_RATIO)
+		evaluate_move_in(self, lf_entity_manager_get_random(manager), enhanced);
+	self->flyer_falls = TRUE;
+	return TRUE;
+}
+
+/*
+ * apply_fall_damage:
+ * DFU ApplyFallDamage: landing more than 5 m below the last ground (or
+ * a flyer's last controlled height) costs 5 health per metre beyond,
+ * bleeds at the centre and sounds.
+ */
+static void
+apply_fall_damage(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	LfEntity *entity;
+	gfloat feet[3];
+
+	entity = LF_ENTITY(self->enemy);
+	lf_entity_get_position(entity, feet);
+	if (!self->has_grounded_y) {
+		self->last_grounded_y = feet[1];
+		self->has_grounded_y = TRUE;
+	}
+	/* in the air without flying: falling (DFU Falls) */
+	if (!self->grounded &&
+	    ((!flies(self) && !swims(self) && !levitating(self)) || self->flyer_falls))
+		self->falls = TRUE;
+	if (self->grounded) {
+		if (self->falls) {
+			gfloat fall;
+
+			fall = self->last_grounded_y - feet[1];
+			if (fall > FALL_THRESHOLD) {
+				gfloat centre[3];
+
+				lf_entity_damage(entity, (gint)(FALL_HP_PER_M * (fall - FALL_THRESHOLD)),
+				                 LF_DAMAGE_SOURCE_FALL, NULL);
+				entity_centre(entity, centre);
+				show_blood(self, self->enemy, centre);
+				emit_sound(self, manager, "fall-damage", CLIP_FALL_DAMAGE, feet, 1.0f);
+			}
+		}
+		self->last_grounded_y = feet[1];
+		self->falls = FALSE;
+	} else if ((flies(self) && !self->flyer_falls) || levitating(self) ||
+	           has_flag(entity, LF_ENTITY_EFFECT_FLAGS_SLOW_FALLING)) {
+		self->last_grounded_y = feet[1];
+	}
+}
+
+/*
+ * open_doors:
+ * DFU OpenDoors: an enemy that can open doors opens the last known
+ * door within 2 m when it is closed and unlocked; with enhanced AI it
+ * bashes a locked one in melee reach while it cannot see its target
+ * and wants to attack.
+ */
+static void
+open_doors(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	gboolean         enhanced
+){
+	LfActionSystem *actions;
+	LfSceneObject *door;
+	gboolean locked;
+
+	self->bashing = FALSE;
+	if (!lf_enemy_get_definition(self->enemy)->can_open_doors ||
+	    self->door == LF_SCENE_OBJECT_LOAD_ID_NONE)
+		return;
+	door = find_door(self, manager, self->door);
+	actions = get_actions(self, manager);
+	if (door == NULL || actions == NULL)
+		return;
+	locked = lf_action_system_get_door_lock(actions, door) > 0;
+	if (self->door_distance < LF_ENEMY_AI_OPEN_DOOR_DISTANCE &&
+	    !lf_action_system_is_open(actions, door) && !locked) {
+		if (lf_action_system_toggle_door(actions, door, NULL))
+			g_signal_emit(self, signals[SIGNAL_DOOR_OPENED], 0, self->door);
+		self->door = LF_SCENE_OBJECT_LOAD_ID_NONE;
+		return;
+	}
+	self->bashing = enhanced && !self->in_sight && self->move_in_for_attack &&
+	                self->door_distance <= LF_ENEMY_AI_MELEE_RANGE && locked;
+}
+
+/*
+ * melee_animation:
+ * DFU EnemyAttack.FixedUpdate + MeleeAnimation: at classic rate, with
+ * the melee timer run out, the Speed roll, the target in sight, in
+ * front and within melee range (1.5 m against enemies with classic AI)
+ * plus its rate of approach starts the primary attack animation and
+ * (one time in two, never for humanoids but the watch) its sound.
+ */
+static void
+melee_animation(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	gboolean         enhanced
+){
+	const LfMobileEnemy *definition;
+	LfMobileBillboard *billboard;
+	LfRandom *random;
+	gfloat feet[3];
+	gfloat reach;
+	gint speed;
+
+	if (!self->classic_tick || self->target == NULL || !self->has_last_known ||
+	    self->melee_timer > 0.0f || self->bashing)
+		return;
+	billboard = lf_enemy_get_billboard(self->enemy);
+	if (lf_mobile_billboard_is_playing_one_shot(billboard))
+		return;
+	random = lf_entity_manager_get_random(manager);
+	speed = MAX(lf_entity_get_attribute(LF_ENTITY(self->enemy), LF_ATTRIBUTE_SPEED), SPEED_FLOOR);
+	if (lf_random_range(random, 0, speed) < (speed >> 3) + 6)
+		return;
+	if (!self->in_sight || self->blocked ||
+	    !within_yaw(LF_ENTITY(self->enemy), self->last_known, ATTACK_YAW_TOLERANCE))
+		return;
+	reach = (!enhanced && !LF_IS_PLAYER(self->target)) ? CLASSIC_MELEE_VS_AI : LF_ENEMY_AI_MELEE_RANGE;
+	if (self->distance > reach + self->rate_of_approach)
+		return;
+
+	definition = lf_enemy_get_definition(self->enemy);
+	if (!lf_mobile_billboard_set_state(billboard, LF_MOBILE_STATE_PRIMARY_ATTACK,
+	                                   pick_attack_variant(definition, random)))
+		return;
+	set_state(self, LF_ENEMY_AI_STATE_ATTACKING);
+	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
+	if (!mute_human_sounds(self) && lf_random_double(random) > 0.5)
+		emit_sound(self, manager, "attack", definition->attack_sound, feet, 1.0f);
+	reset_melee_timer(self, manager);
+}
+
+/*
+ * bash_animation:
+ * DFU HandleBashing: a bashing enemy swings at the door on its Speed
+ * roll once the melee timer ran out (the hit frame bashes).
+ */
+static void
+bash_animation(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	LfRandom *random;
+	gint speed;
+
+	if (!self->classic_tick || self->melee_timer > 0.0f)
+		return;
+	random = lf_entity_manager_get_random(manager);
+	speed = MAX(lf_entity_get_attribute(LF_ENTITY(self->enemy), LF_ATTRIBUTE_SPEED), SPEED_FLOOR);
+	if (lf_random_range(random, 0, speed) < (speed >> 3) + 6)
+		return;
+	if (lf_mobile_billboard_set_state(lf_enemy_get_billboard(self->enemy),
+	                                  LF_MOBILE_STATE_PRIMARY_ATTACK, 0))
+		reset_melee_timer(self, manager);
+}
+
+/*
+ * attract_sounds:
+ * DFU EnemySounds: with the player within 16 m, every 3 .. 9 s a move
+ * sound (one time in five) or a bark, at a quarter volume when static
+ * geometry or a door is between them.  Humanoids but the watch are
+ * silent.
+ */
+static void
+attract_sounds(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	gfloat           delta
+){
+	const LfMobileEnemy *definition;
+	LfCollisionWorld *collision;
+	LfRandom *random;
+	LfPlayer *player;
+	gfloat feet[3];
+	gfloat player_feet[3];
+	gfloat volume;
+
+	player = lf_entity_manager_get_player(manager);
+	random = lf_entity_manager_get_random(manager);
+	if (self->attract_wait <= 0.0f)
+		self->attract_wait = (gfloat)lf_random_range(random, ATTRACT_MIN_DELAY, ATTRACT_MAX_DELAY + 1);
+	self->attract_counter += delta;
+	if (player == NULL || self->attract_counter <= self->attract_wait)
+		return;
+	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
+	lf_entity_get_position(LF_ENTITY(player), player_feet);
+	if (lf_entity_distance(feet, player_feet) >= ATTRACT_RADIUS)
+		return;
+	self->attract_wait = (gfloat)lf_random_range(random, ATTRACT_MIN_DELAY, ATTRACT_MAX_DELAY + 1);
+	self->attract_counter = 0.0f;
+	if (mute_human_sounds(self))
+		return;
+
+	/* --- muffled behind walls and doors --- */
+	volume = 1.0f;
+	collision = lf_entity_manager_get_collision_world(manager);
+	if (collision != NULL) {
+		gfloat direction[3];
+		gfloat length;
+		guint i;
+
+		for (i = 0; i < 3; i++)
+			direction[i] = player_feet[i] - feet[i];
+		length = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] +
+		               direction[2] * direction[2]);
+		if (length > 1e-4f) {
+			normalise(direction);
+			if (lf_collision_world_raycast(collision, feet, direction, length, NULL))
+				volume = MUFFLED_VOLUME;
+		}
+	}
+	definition = lf_enemy_get_definition(self->enemy);
+	if (lf_random_double(random) > 0.8)
+		emit_sound(self, manager, "move", definition->move_sound, feet, volume);
+	else
+		emit_sound(self, manager, "bark", definition->bark_sound, feet, volume);
+}
+
+/*
+ * adopt_marker:
+ * Interim until the entity manager passes it (lane request): the
+ * classic spawn distance type of an enemy placed by an RDB marker is
+ * the marker's sound index byte (DFU ClassicSpawnDistanceType); the
+ * marker is found in the world's scene by the enemy's load id.
+ * Script spawns and enemies without a world keep type 0.
+ */
+static void
+adopt_marker(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	LfWorld *world;
+	LfScene *scene;
+	guint64 load_id;
+	guint count;
+	guint i;
+
+	world = lf_entity_manager_get_world(manager);
+	if (world == NULL || self->spawn_type != 0)
+		return;
+	scene = lf_world_get_scene(world);
+	load_id = lf_entity_get_load_id(LF_ENTITY(self->enemy));
+	if (scene == NULL || load_id == 0)
+		return;
+	count = lf_scene_get_spawn_count(scene);
+	for (i = 0; i < count; i++) {
+		const LfSceneSpawn *spawn;
+
+		spawn = lf_scene_get_spawn(scene, i);
+		if (spawn != NULL && spawn->load_id == load_id &&
+		    (spawn->kind == LF_SPAWN_KIND_FIXED_ENEMY || spawn->kind == LF_SPAWN_KIND_RANDOM_ENEMY)) {
+			lf_enemy_ai_set_spawn_distance_type(self, spawn->sound_index);
+			return;
+		}
+	}
+}
+
+/*
+ * dormant_check:
+ * librefall's update budget: an enemy without a target or arrows,
+ * standing on the ground, unpushed and farther than
+ * LF_ENEMY_AI_DORMANT_DISTANCE from the player (or with no player) only
+ * runs every LF_ENEMY_AI_DORMANT_INTERVAL with the gathered time.
+ * Returns the delta to run with now, or 0 to skip this update.
+ */
+static gfloat
+dormant_check(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	gfloat           delta
+){
+	LfPlayer *player;
+	gfloat feet[3];
+	gfloat player_feet[3];
+	gboolean far_away;
+
+	player = lf_entity_manager_get_player(manager);
+	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
+	far_away = TRUE;
+	if (player != NULL) {
+		lf_entity_get_position(LF_ENTITY(player), player_feet);
+		far_away = lf_entity_distance(feet, player_feet) > LF_ENEMY_AI_DORMANT_DISTANCE;
+	}
+	self->dormant = far_away && self->target == NULL && !self->has_last_known &&
+	                self->arrows->len == 0 && self->knockback_speed <= 0.0f &&
+	                (self->grounded || flies(self) || swims(self)) && self->velocity_y == 0.0f;
+	if (!self->dormant) {
+		delta += self->dormant_delta;
+		self->dormant_delta = 0.0f;
+		return delta;
+	}
+	self->dormant_delta += delta;
+	if (self->dormant_delta < LF_ENEMY_AI_DORMANT_INTERVAL)
+		return 0.0f;
+	delta = MIN(self->dormant_delta, 1.0f);
+	self->dormant_delta = 0.0f;
+	return delta;
+}
+
+/*
  * lf_enemy_ai_update:
- * One step: timers, senses, the motor (gravity always applies to
- * walkers), the attack roll, the AI state, and the billboard's move/idle
- * choice and frames (whose hit frame lands the attack).
+ * One step in DFU's FixedUpdate order: senses; then (unless paralyzed)
+ * knock-back, gravity, the give-up timer, bashing, the action, fall
+ * damage and doors; the melee roll; arrows; attract sounds; the AI
+ * state; and the billboard's move/idle choice and frames (whose hit
+ * frames land attacks and loose arrows).
  */
 void
 lf_enemy_ai_update(
@@ -1193,13 +3877,15 @@ lf_enemy_ai_update(
 	gfloat           delta
 ){
 	g_autoptr(LfEnemyAi) hold = NULL;
-	const LfMobileEnemy *definition;
 	LfMobileBillboard *billboard;
 	LfEntity *entity;
+	PathBudget *budget;
 	gfloat before[3];
 	gfloat after[3];
 	gboolean enhanced;
-	gboolean flies;
+	gboolean can_act;
+	gboolean airborne;
+	gboolean gravity_done;
 
 	g_return_if_fail(LF_IS_ENEMY_AI(self));
 	g_return_if_fail(LF_IS_ENTITY_MANAGER(manager));
@@ -1209,24 +3895,49 @@ lf_enemy_ai_update(
 	hold = (LfEnemyAi *)g_object_ref(self);
 	entity = LF_ENTITY(self->enemy);
 	billboard = lf_enemy_get_billboard(self->enemy);
-	definition = lf_enemy_get_definition(self->enemy);
 	self->moving = FALSE;
 
-	/* --- the dead only lie there --- */
+	/* --- the dead only lie there (their arrows still fly) --- */
 	if (lf_entity_is_dead(entity)) {
 		set_state(self, LF_ENEMY_AI_STATE_DEAD);
 		g_clear_weak_pointer(&self->target);
+		self->has_last_known = FALSE;
+		clear_path(self);
+		if (self->arrows->len > 0) {
+			g_set_weak_pointer(&self->manager, manager);
+			step_arrows(self, manager, delta);
+			g_clear_weak_pointer(&self->manager);
+		}
 		return;
 	}
 
+	/* --- the path budget refills with its leader's time --- */
+	budget = path_budget(self, manager);
+	if (budget->leader == self)
+		budget->tokens = MIN(budget->tokens + delta * PATH_BUDGET_RATE, PATH_BUDGET_MAX);
+
+	/* --- far and idle: think less often --- */
+	if (!self->initialised) {
+		/* stagger the dormant phases by load id */
+		self->initialised = TRUE;
+		self->dormant_delta = (gfloat)(lf_entity_get_load_id(entity) % 16u) *
+		                      (LF_ENEMY_AI_DORMANT_INTERVAL / 16.0f);
+		self->last_yaw = lf_entity_get_yaw(entity);
+		adopt_marker(self, manager);
+	}
+	delta = dormant_check(self, manager, delta);
+	if (delta <= 0.0f)
+		return;
+
 	/* hit frames reach the manager through the update in progress */
 	g_set_weak_pointer(&self->manager, manager);
-	if (self->attack_handler == 0)
+	if (self->attack_handler == 0 && billboard != NULL)
 		self->attack_handler = g_signal_connect_object(billboard, "attack-frame",
 		                                               G_CALLBACK(on_attack_frame), self,
 		                                               (GConnectFlags)0);
 
 	/* --- timers --- */
+	self->clock += (gdouble)delta;
 	self->classic_timer += delta;
 	self->classic_tick = self->classic_timer >= CLASSIC_INTERVAL;
 	if (self->classic_tick)
@@ -1235,54 +3946,118 @@ lf_enemy_ai_update(
 	self->change_state_timer = MAX(self->change_state_timer - delta, 0.0f);
 	self->move_in_timer = MAX(self->move_in_timer - delta, 0.0f);
 	self->strafe_timer = MAX(self->strafe_timer - delta, 0.0f);
-	self->detour_timer = MAX(self->detour_timer - delta, 0.0f);
+	self->avoid_timer = MAX(self->avoid_timer - delta, 0.0f);
+	self->clockwise_timer = MAX(self->clockwise_timer - delta, 0.0f);
+	self->replan_timer = MAX(self->replan_timer - delta, 0.0f);
+	self->path_progress_timer = MAX(self->path_progress_timer - delta, 0.0f);
 	enhanced = config_bool(manager, "enhancements-enhanced-combat-ai");
-	flies = can_fly(definition) || definition->behaviour == LF_MOBILE_BEHAVIOUR_AQUATIC ||
-	        lf_effect_manager_has_flag(lf_entity_get_effects(entity),
-	                                   LF_ENTITY_EFFECT_FLAGS_LEVITATING);
+	airborne = flies(self) || swims(self) || levitating(self);
+	self->flyer_falls = FALSE;
+	track_player(self, manager, delta);
+
+	/* a detour ends early once its point is reached */
+	if (self->avoid_timer > 0.0f) {
+		gfloat feet[3];
+
+		lf_entity_get_position(entity, feet);
+		if (lf_entity_distance_xz(feet, self->detour_destination) <= 0.3f)
+			self->avoid_timer = 0.0f;
+	}
+
+	/* --- senses --- */
+	if (!has_flag(entity, LF_ENTITY_EFFECT_FLAGS_PARALYZED)) {
+		sense(self, manager, delta, enhanced);
+		if (self->detected)
+			self->give_up = GIVE_UP_TICKS;
+		else if (self->classic_tick && self->give_up > 0)
+			self->give_up--;
+		if (self->target != NULL && self->give_up <= 0 && !self->detected) {
+			/* given up: the target is forgotten until found again */
+			self->has_last_known = FALSE;
+			self->has_predicted = FALSE;
+			g_clear_weak_pointer(&self->target);
+			clear_path(self);
+		}
+	}
+
+	lf_entity_get_position(entity, before);
 
 	/*
 	 * --- paralysis (M5): DFU EnemyMotor/EnemyAttack return at once and
-	 * freeze the animation; the enemy neither senses, moves nor attacks
+	 * freeze the animation; paralyzed flyers fall, swimmers float
 	 */
-	if (lf_effect_manager_has_flag(lf_entity_get_effects(entity),
-	                               LF_ENTITY_EFFECT_FLAGS_PARALYZED)) {
+	if (has_flag(entity, LF_ENTITY_EFFECT_FLAGS_PARALYZED)) {
+		gfloat still[3] = { 0.0f, 0.0f, 0.0f };
+
+		if (!swims(self) && !levitating(self))
+			move(self, manager, still, FALSE, delta);
+		if (!self->grounded)
+			self->falls = TRUE;
+		apply_fall_damage(self, manager);
 		g_clear_weak_pointer(&self->manager);
 		return;
 	}
 
-	/* --- senses --- */
-	sense(self, manager, delta);
-	if (self->target != NULL && !self->detected && self->give_up <= 0.0f) {
-		g_clear_weak_pointer(&self->target);
-		self->has_last_known = FALSE;
+	/* --- the motor --- */
+	can_act = !knockback_movement(self, manager, enhanced, delta);
+	gravity_done = !can_act;
+	if (self->knockback_speed <= 0.0f && !airborne) {
+		gfloat still[3] = { 0.0f, 0.0f, 0.0f };
+
+		/* gravity: walkers fall until grounded and do not act while falling */
+		if (!self->grounded || self->velocity_y != 0.0f) {
+			move(self, manager, still, FALSE, delta);
+			gravity_done = TRUE;
+			if (!self->grounded) {
+				self->falls = TRUE;
+				can_act = FALSE;
+			}
+		}
 	}
-
-	/* --- motor --- */
-	lf_entity_get_position(entity, before);
-	if (self->target != NULL && self->has_last_known)
+	if (self->target == NULL || !self->has_last_known || self->give_up <= 0) {
+		set_change_state_timer(self, lf_entity_manager_get_random(manager), enhanced);
+		self->search_mult = 0;
+		can_act = FALSE;
+	}
+	if (self->bashing) {
+		bash_animation(self, manager);
+		can_act = FALSE;
+	}
+	if (can_act)
 		take_action(self, manager, delta, enhanced);
-	if (!self->moving && !flies) {
-		gfloat still[3];
+	if (!self->moving && !airborne && !gravity_done) {
+		gfloat still[3] = { 0.0f, 0.0f, 0.0f };
 
-		/* gravity and ground contact when standing */
-		still[0] = 0.0f;
-		still[1] = 0.0f;
-		still[2] = 0.0f;
+		/* ground contact while standing */
 		move(self, manager, still, FALSE, delta);
 	}
+	apply_fall_damage(self, manager);
+	open_doors(self, manager, enhanced);
 	lf_entity_get_position(entity, after);
 
-	/* --- attack (M5, U5.3: a spell first when one fits) --- */
-	if (!try_spell(self, manager))
-		try_attack(self, manager);
+	/* --- the melee roll (DFU EnemyAttack.FixedUpdate) --- */
+	{
+		LfMobileState animation;
+
+		animation = lf_mobile_billboard_get_state(billboard);
+		if (animation != LF_MOBILE_STATE_SEDUCER_TRANSFORM1 &&
+		    animation != LF_MOBILE_STATE_SEDUCER_TRANSFORM2)
+			melee_animation(self, manager, enhanced);
+	}
+
+	/* --- arrows and attract sounds --- */
+	step_arrows(self, manager, delta);
+	if (!lf_entity_is_dead(entity))
+		attract_sounds(self, manager, delta);
 
 	/* --- what it is doing --- */
 	if (lf_entity_is_dead(entity))
 		set_state(self, LF_ENEMY_AI_STATE_DEAD);
-	else if (self->target == NULL)
+	else if (self->target == NULL || !self->has_last_known)
 		set_state(self, LF_ENEMY_AI_STATE_IDLE);
-	else if (lf_mobile_billboard_get_state(billboard) == LF_MOBILE_STATE_PRIMARY_ATTACK)
+	else if (lf_mobile_billboard_get_state(billboard) == LF_MOBILE_STATE_PRIMARY_ATTACK ||
+	         lf_mobile_billboard_get_state(billboard) == LF_MOBILE_STATE_RANGED_ATTACK1 ||
+	         lf_mobile_billboard_get_state(billboard) == LF_MOBILE_STATE_RANGED_ATTACK2)
 		set_state(self, LF_ENEMY_AI_STATE_ATTACKING);
 	else if (self->retreating && !self->move_in_for_attack)
 		set_state(self, LF_ENEMY_AI_STATE_FLEEING);
@@ -1291,8 +4066,17 @@ lf_enemy_ai_update(
 	else
 		set_state(self, LF_ENEMY_AI_STATE_PURSUING);
 
-	/* --- the sprite: move or idle, then frames (the hit lands here) --- */
-	lf_mobile_billboard_update(billboard, delta,
-	                           self->moving || lf_entity_distance_xz(before, after) > 1e-4f);
+	/*
+	 * --- the sprite (DFU UpdateToIdleOrMoveAnim): moving or turning
+	 * plays the move loop, then frames (the hit lands here)
+	 */
+	if (self->classic_tick) {
+		self->rotating = fabsf(lf_entity_angle_delta(self->last_yaw, lf_entity_get_yaw(entity))) > 1e-3f;
+		self->last_yaw = lf_entity_get_yaw(entity);
+	}
+	if (billboard != NULL)
+		lf_mobile_billboard_update(billboard, delta,
+		                           self->moving || self->rotating ||
+		                           lf_entity_distance_xz(before, after) > 1e-4f);
 	g_clear_weak_pointer(&self->manager);
 }

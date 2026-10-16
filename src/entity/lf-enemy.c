@@ -227,8 +227,9 @@ on_damaged(
 	if (attacker != NULL && attacker != entity) {
 		if (LF_IS_PLAYER(attacker))
 			self->hostile = TRUE;
+		/* DFU MakeEnemyHostileToAttacker (enemy AI lane) */
 		if (self->ai != NULL)
-			lf_enemy_ai_set_target(self->ai, attacker);
+			lf_enemy_ai_react_to_attacker(self->ai, attacker);
 	}
 	/* a bare enemy (g_object_new, tests) has neither AI nor sprite */
 	if (self->billboard == NULL)

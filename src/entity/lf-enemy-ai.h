@@ -4,12 +4,16 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M3 contract (U3.0); implemented by U3.3 (entities).  Ports Daggerfall
- * Unity's EnemySenses, EnemyMotor and EnemyAttack (MIT): sight and
- * hearing with line of sight through the collision world, pursuit with
- * capsule move-and-slide, flying and swimming, melee attacks timed by
- * the billboard's hit frame, the enhanced combat AI option (strafing,
- * backing off, fleeing) and enemy infighting.  See docs/entity/ai.org.
+ * M3 contract (U3.0); implemented by U3.3 (entities), brought to
+ * Daggerfall Unity parity by the enemy AI lane.  Ports Daggerfall
+ * Unity's EnemySenses, EnemyMotor, EnemyAttack and EnemySounds (MIT):
+ * sight, hearing and the stealth check, target prediction and search,
+ * pursuit with capsule move-and-slide along walk-grid paths
+ * (#LfNavGrid), obstacle checks and detours, doors, flying and
+ * swimming, knock-back and fall damage, melee and bow attacks timed by
+ * the billboard's hit frame, spells, the enhanced combat AI option
+ * (strafing, backing off, retreating), enemy infighting, language
+ * pacification and attract sounds.  See docs/entity/ai.org.
  */
 
 #if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
@@ -56,6 +60,77 @@ G_BEGIN_DECLS
  */
 #define LF_ENEMY_AI_RADIUS (0.35f)
 
+/**
+ * LF_ENEMY_AI_MIN_RANGED_DISTANCE:
+ *
+ * Bows and ranged spells are used beyond this distance in metres (DFU
+ * EnemyAttack `minRangedDistance`, 240 DF units).
+ */
+#define LF_ENEMY_AI_MIN_RANGED_DISTANCE (6.0f)
+
+/**
+ * LF_ENEMY_AI_MAX_RANGED_DISTANCE:
+ *
+ * ... and below this one (DFU `maxRangedDistance`, 2048 DF units).
+ */
+#define LF_ENEMY_AI_MAX_RANGED_DISTANCE (51.2f)
+
+/**
+ * LF_ENEMY_AI_ARROW_SPEED:
+ *
+ * Metres per second of an enemy's arrow (DFU: all arrows fly at 35).
+ */
+#define LF_ENEMY_AI_ARROW_SPEED (35.0f)
+
+/**
+ * LF_ENEMY_AI_ARROW_LIFESPAN:
+ *
+ * Seconds an arrow flies before it is gone (DFU DaggerfallMissile
+ * `LifespanInSeconds`).
+ */
+#define LF_ENEMY_AI_ARROW_LIFESPAN (8.0f)
+
+/**
+ * LF_ENEMY_AI_OPEN_DOOR_DISTANCE:
+ *
+ * An enemy that can open doors opens an unlocked door in its way within
+ * this many metres (DFU EnemyMotor `OpenDoorDistance`).
+ */
+#define LF_ENEMY_AI_OPEN_DOOR_DISTANCE (2.0f)
+
+/**
+ * LF_ENEMY_AI_DORMANT_DISTANCE:
+ *
+ * An enemy farther than this from the player that has no target and
+ * stands still is dormant: it thinks only every
+ * %LF_ENEMY_AI_DORMANT_INTERVAL seconds (librefall's update budget).
+ */
+#define LF_ENEMY_AI_DORMANT_DISTANCE (48.0f)
+
+/**
+ * LF_ENEMY_AI_DORMANT_INTERVAL:
+ *
+ * Seconds between two updates of a dormant enemy.
+ */
+#define LF_ENEMY_AI_DORMANT_INTERVAL (0.25f)
+
+/**
+ * LF_ENEMY_AI_NO_WATER:
+ *
+ * lf_enemy_ai_set_water_level() value for "no water known".
+ */
+#define LF_ENEMY_AI_NO_WATER (G_MAXFLOAT)
+
+/**
+ * LF_ENEMY_AI_ACTIONS_KEY:
+ *
+ * Object data key on the #LfEntityManager under which an
+ * #LfActionSystem may be stored for enemies that have no session (tests,
+ * tools): doors are opened and bashed through it.  Inside a session the
+ * session's action system is used.
+ */
+#define LF_ENEMY_AI_ACTIONS_KEY "lf-enemy-ai-actions"
+
 #define LF_TYPE_ENEMY_AI (lf_enemy_ai_get_type())
 
 G_DECLARE_FINAL_TYPE(LfEnemyAi, lf_enemy_ai, LF, ENEMY_AI, GObject)
@@ -79,8 +154,18 @@ G_DECLARE_FINAL_TYPE(LfEnemyAi, lf_enemy_ai, LF, ENEMY_AI, GObject)
  *
  * GPU-free and deterministic for a given #LfRandom.
  *
+ * Arrows of archers fly as simple projectiles the AI owns (invisible,
+ * as in classic) until they hit the world, an entity or their
+ * lifespan ends.
+ *
+ * Far, idle enemies are dormant (see %LF_ENEMY_AI_DORMANT_DISTANCE) and
+ * path queries share a per-manager budget, so many enemies stay cheap.
+ *
  * Signals: #LfEnemyAi::state-changed (new #LfEnemyAiState, previous);
- * #LfEnemyAi::attacked (target #LfEntity, damage int, hit gboolean).
+ * #LfEnemyAi::attacked (target #LfEntity, damage int, hit gboolean);
+ * #LfEnemyAi::sound (kind string, clip int, volume float);
+ * #LfEnemyAi::pacified (#LfSkill used); #LfEnemyAi::door-opened (load
+ * id of the door).
  */
 
 /**
@@ -164,6 +249,244 @@ lf_enemy_ai_update(
  */
 gboolean
 lf_enemy_ai_is_moving(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_react_to_attacker:
+ * @self: an #LfEnemyAi
+ * @attacker: who hit the enemy
+ *
+ * DFU EnemyMotor.MakeEnemyHostileToAttacker: the attacker becomes the
+ * target (with its position known) unless the current target is seen
+ * within 2 m; an attack by the player makes the enemy hostile and turns
+ * a player ally back to its own team.  #LfEnemy calls it for every hit.
+ */
+void
+lf_enemy_ai_react_to_attacker(
+	LfEnemyAi *self,
+	LfEntity  *attacker
+);
+
+/**
+ * lf_enemy_ai_knockback:
+ * @self: an #LfEnemyAi
+ * @speed: metres per second
+ * @direction: (array fixed-size=3): direction of the push
+ *
+ * Starts a knock-back (DFU `KnockbackSpeed` / `KnockbackDirection`):
+ * the enemy slides along @direction, losing speed every classic update,
+ * playing its hurt animation while fast, and does nothing else.
+ */
+void
+lf_enemy_ai_knockback(
+	LfEnemyAi    *self,
+	gfloat        speed,
+	const gfloat *direction
+);
+
+/**
+ * lf_enemy_ai_get_knockback:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: the remaining knock-back speed in metres per second
+ */
+gfloat
+lf_enemy_ai_get_knockback(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_apply_hit_knockback:
+ * @self: the AI of the enemy that was hit
+ * @attacker: (nullable): who hit it
+ * @damage: damage of the hit
+ * @direction: (array fixed-size=3): direction of the blow
+ *
+ * DFU WeaponManager / EnemyAttack knock-back formula: a hit of @damage
+ * against the enemy's classic weight (MONSTER weight, or 240 / 350 for
+ * female / male humanoids, plus four times its items' weight) pushes
+ * it at least 15 classic units per second, unless it is still being
+ * pushed.  Monsters of weight 0 are only pushed by humanoid attackers.
+ *
+ * Returns: the knock-back speed given, 0 for none
+ */
+gfloat
+lf_enemy_ai_apply_hit_knockback(
+	LfEnemyAi    *self,
+	LfEntity     *attacker,
+	gint          damage,
+	const gfloat *direction
+);
+
+/**
+ * lf_enemy_ai_is_target_in_sight:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: %TRUE when the last update saw the target
+ */
+gboolean
+lf_enemy_ai_is_target_in_sight(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_is_target_detected:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: %TRUE when the last update saw, heard or (stealth check)
+ *   sensed the target
+ */
+gboolean
+lf_enemy_ai_is_target_detected(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_get_last_known_position:
+ * @self: an #LfEnemyAi
+ * @out: (out caller-allocates) (array fixed-size=3): feet position
+ *
+ * Returns: %TRUE when the enemy knows where its target was
+ */
+gboolean
+lf_enemy_ai_get_last_known_position(
+	LfEnemyAi *self,
+	gfloat    *out
+);
+
+/**
+ * lf_enemy_ai_set_spawn_distance_type:
+ * @self: an #LfEnemyAi
+ * @type: the classic spawn distance type 0 .. 6 (the RDB marker's sound
+ *   index byte; DFU `ClassicSpawnDistanceType`)
+ *
+ * Inside dungeons and buildings an enemy only looks for targets and
+ * makes stealth checks while the player is within the classic spawn
+ * box of its type (DFU `WouldBeSpawnedInClassic`); out-of-range types
+ * become 0.
+ */
+void
+lf_enemy_ai_set_spawn_distance_type(
+	LfEnemyAi *self,
+	guint      type
+);
+
+/**
+ * lf_enemy_ai_get_spawn_distance_type:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: the classic spawn distance type
+ */
+guint
+lf_enemy_ai_get_spawn_distance_type(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_set_water_level:
+ * @self: an #LfEnemyAi
+ * @level: engine Y of the water surface, %LF_ENEMY_AI_NO_WATER for none
+ *
+ * The water an aquatic enemy swims in (DFU `blockWaterLevel`).  Without
+ * one the AI looks for a water triangle (%LF_COLLISION_TAG_WATER)
+ * straight above the enemy.  Aquatic enemies never move above the
+ * surface and do not rise within 2.5 m of it (DFU WaterMove); without
+ * any water they do not move at all.
+ */
+void
+lf_enemy_ai_set_water_level(
+	LfEnemyAi *self,
+	gfloat     level
+);
+
+/**
+ * lf_enemy_ai_get_water_level:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: the water surface in use, %LF_ENEMY_AI_NO_WATER for none
+ */
+gfloat
+lf_enemy_ai_get_water_level(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_get_path_length:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: the number of walk-grid waypoints still ahead (0 when the
+ *   enemy is not following a path)
+ */
+guint
+lf_enemy_ai_get_path_length(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_get_waypoint:
+ * @self: an #LfEnemyAi
+ * @index: below lf_enemy_ai_get_path_length(); 0 is the next one
+ * @out: (out caller-allocates) (array fixed-size=3): the waypoint
+ *
+ * Returns: %TRUE when @index exists
+ */
+gboolean
+lf_enemy_ai_get_waypoint(
+	LfEnemyAi *self,
+	guint      index,
+	gfloat    *out
+);
+
+/**
+ * lf_enemy_ai_get_paths_found:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: how many walk-grid paths the enemy has found so far
+ */
+guint
+lf_enemy_ai_get_paths_found(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_is_dormant:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: %TRUE when the enemy thinks at the reduced dormant rate
+ */
+gboolean
+lf_enemy_ai_is_dormant(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_get_arrow_count:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: the enemy's arrows in flight
+ */
+guint
+lf_enemy_ai_get_arrow_count(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_get_arrow_position:
+ * @self: an #LfEnemyAi
+ * @index: below lf_enemy_ai_get_arrow_count()
+ * @out: (out caller-allocates) (array fixed-size=3): its position
+ *
+ * Returns: %TRUE when @index exists
+ */
+gboolean
+lf_enemy_ai_get_arrow_position(
+	LfEnemyAi *self,
+	guint      index,
+	gfloat    *out
+);
+
+/**
+ * lf_enemy_ai_is_bashing:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: %TRUE while the enemy bashes a locked door (enhanced AI)
+ */
+gboolean
+lf_enemy_ai_is_bashing(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_get_language_skill:
+ * @mobile_id: an enemy's mobile id
+ *
+ * DFU FormulaHelper.GetEnemyEntityLanguageSkill: the language that may
+ * pacify the enemy (Orcish for orcs, Etiquette or Streetwise for
+ * humanoids by class, ...), %LF_SKILL_NONE for none.
+ *
+ * Returns: an #LfSkill
+ */
+LfSkill
+lf_enemy_ai_get_language_skill(gint mobile_id);
 
 G_END_DECLS
 
