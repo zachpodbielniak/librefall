@@ -800,12 +800,12 @@ default_gold(LfQuestMachine *self)
 }
 
 /*
- * Quest construction and Quest.Start: bind every resource, size gold
- * and clocks, set the start-up and persist-until tasks, prepare
- * actions.  On a world error nothing is kept.
+ * run_bind:
+ * Quest construction: bind every resource, size gold and clocks.  On a
+ * world error nothing is kept.
  */
 static gboolean
-run_start(
+run_bind(
 	LfQuestMachine  *self,
 	LfQuestRun      *run,
 	GError         **error
@@ -846,6 +846,22 @@ run_start(
 		if (lf_quest_get_resource(run->quest, i)->kind == LF_QUEST_RESOURCE_CLOCK)
 			clock_init(self, run, i);
 	}
+	run->bound = TRUE;
+	return TRUE;
+}
+
+/*
+ * run_begin:
+ * Quest.Start once bound: set the start-up and persist-until tasks,
+ * prepare actions, announce the quest.
+ */
+static void
+run_begin(
+	LfQuestMachine *self,
+	LfQuestRun     *run
+){
+	guint n;
+	guint i;
 
 	n = lf_quest_get_task_count(run->quest);
 	for (i = 0; i < n; i++) {
@@ -858,8 +874,25 @@ run_start(
 	for (i = 0; i < lf_quest_get_action_count(run->quest); i++)
 		lf_quest_op_prepare(self, run, lf_quest_get_action(run->quest, i));
 
+	run->held = FALSE;
 	run->started = TRUE;
 	g_signal_emit(self, signals[SIGNAL_QUEST_STARTED], 0, run->uid, lf_quest_get_name(run->quest));
+}
+
+/*
+ * Quest construction and Quest.Start: bind every resource, size gold
+ * and clocks, set the start-up and persist-until tasks, prepare
+ * actions.  On a world error nothing is kept.
+ */
+static gboolean
+run_start(
+	LfQuestMachine  *self,
+	LfQuestRun      *run,
+	GError         **error
+){
+	if (!run->bound && !run_bind(self, run, error))
+		return FALSE;
+	run_begin(self, run);
 	return TRUE;
 }
 
@@ -897,6 +930,88 @@ lf_quest_machine_start_quest(
 		return 0;
 	}
 	return uid;
+}
+
+guint64
+lf_quest_machine_prepare_quest(
+	LfQuestMachine  *self,
+	LfQuest         *quest,
+	GError         **error
+){
+	LfQuestRun *run;
+	guint64 uid;
+
+	g_return_val_if_fail(LF_IS_QUEST_MACHINE(self), 0);
+	g_return_val_if_fail(LF_IS_QUEST(quest), 0);
+
+	uid = lf_quest_machine_schedule_quest(self, quest);
+	run = lf_quest_machine_find_run(self, uid);
+	run->held = TRUE;
+	if (!run_bind(self, run, error)) {
+		g_ptr_array_remove(self->runs, run);
+		return 0;
+	}
+	return uid;
+}
+
+gboolean
+lf_quest_machine_release_quest(
+	LfQuestMachine *self,
+	guint64         uid
+){
+	LfQuestRun *run;
+
+	g_return_val_if_fail(LF_IS_QUEST_MACHINE(self), FALSE);
+
+	run = lf_quest_machine_find_run(self, uid);
+	if (run == NULL || !run->held)
+		return FALSE;
+	run_begin(self, run);
+	return TRUE;
+}
+
+gboolean
+lf_quest_machine_discard_quest(
+	LfQuestMachine *self,
+	guint64         uid
+){
+	LfQuestRun *run;
+
+	g_return_val_if_fail(LF_IS_QUEST_MACHINE(self), FALSE);
+
+	run = lf_quest_machine_find_run(self, uid);
+	if (run == NULL || !run->held)
+		return FALSE;
+	/* the world forgets what binding placed; nothing was announced */
+	lf_quest_world_quest_ended(self->world, run->quest, run->uid);
+	g_ptr_array_remove(self->runs, run);
+	return TRUE;
+}
+
+gboolean
+lf_quest_machine_is_held(
+	LfQuestMachine *self,
+	guint64         uid
+){
+	LfQuestRun *run;
+
+	g_return_val_if_fail(LF_IS_QUEST_MACHINE(self), FALSE);
+
+	run = lf_quest_machine_find_run(self, uid);
+	return run != NULL && run->held;
+}
+
+guint64
+lf_quest_machine_get_start_time(
+	LfQuestMachine *self,
+	guint64         uid
+){
+	LfQuestRun *run;
+
+	g_return_val_if_fail(LF_IS_QUEST_MACHINE(self), 0);
+
+	run = lf_quest_machine_find_run(self, uid);
+	return run != NULL ? run->start_time : 0;
 }
 
 static LfQuest *
@@ -1064,7 +1179,7 @@ lf_quest_machine_tick(LfQuestMachine *self)
 		g_autoptr(GError) error = NULL;
 
 		run = (LfQuestRun *)g_ptr_array_index(self->runs, i);
-		if (run->started)
+		if (run->started || run->held)
 			continue;
 		if (!run_start(self, run, &error)) {
 			g_warning("quest machine: %s will not start: %s",
@@ -1178,11 +1293,12 @@ static void
 append_log(
 	LfQuestMachine *self,
 	LfQuestRun     *run,
+	gboolean        finished,
 	GPtrArray      *out
 ){
 	guint i;
 
-	if (run->complete || !run->started)
+	if ((run->complete && !finished) || !run->started)
 		return;
 	for (i = 0; i < run->log->len; i++) {
 		const LfQuestLogStep *step;
@@ -1218,8 +1334,25 @@ lf_quest_machine_get_log(
 
 		run = (LfQuestRun *)g_ptr_array_index(self->runs, i);
 		if (uid == 0 || run->uid == uid)
-			append_log(self, run, out);
+			append_log(self, run, FALSE, out);
 	}
+	return out;
+}
+
+GPtrArray *
+lf_quest_machine_get_run_log(
+	LfQuestMachine *self,
+	guint64         uid
+){
+	GPtrArray *out;
+	LfQuestRun *run;
+
+	g_return_val_if_fail(LF_IS_QUEST_MACHINE(self), NULL);
+
+	out = g_ptr_array_new_with_free_func((GDestroyNotify)lf_quest_log_entry_free);
+	run = lf_quest_machine_find_run(self, uid);
+	if (run != NULL)
+		append_log(self, run, TRUE, out);
 	return out;
 }
 
@@ -1877,8 +2010,14 @@ lf_quest_machine_save_state(LfQuestMachine *self)
 	                      g_variant_new("(ii)", self->location_current, self->location_previous));
 
 	g_variant_builder_init(&list, G_VARIANT_TYPE("aa{sv}"));
-	for (i = 0; i < self->runs->len; i++)
-		g_variant_builder_add_value(&list, run_to_variant((LfQuestRun *)g_ptr_array_index(self->runs, i)));
+	for (i = 0; i < self->runs->len; i++) {
+		LfQuestRun *run;
+
+		/* an offer the player has not answered is not part of the game yet */
+		run = (LfQuestRun *)g_ptr_array_index(self->runs, i);
+		if (!run->held)
+			g_variant_builder_add_value(&list, run_to_variant(run));
+	}
 	g_variant_builder_add(&builder, "{sv}", "quests", g_variant_builder_end(&list));
 
 	g_variant_builder_init(&list, G_VARIANT_TYPE("a(utu(iiii)(iiii))"));

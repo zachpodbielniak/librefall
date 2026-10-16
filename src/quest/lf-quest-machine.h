@@ -781,6 +781,106 @@ lf_quest_machine_restore_state(
 	GError         **error
 );
 
+/* --- U6.7 (m6-quests) additions: offers held for an answer --- */
+
+/**
+ * lf_quest_machine_prepare_quest:
+ * @self: an #LfQuestMachine
+ * @quest: the quest
+ * @error: return location for a #GError
+ *
+ * Binds a quest's resources through the world without starting it: the
+ * run is held (it does not tick, is not announced, is not saved) until
+ * lf_quest_machine_release_quest() starts it or
+ * lf_quest_machine_discard_quest() drops it.  The offer window uses it
+ * to show a questor's offer (expanded with the bound names) before the
+ * player accepts, as Daggerfall Unity parses the quest before asking.
+ *
+ * Returns: the held run's uid, or 0 with the world's error
+ */
+guint64
+lf_quest_machine_prepare_quest(
+	LfQuestMachine  *self,
+	LfQuest         *quest,
+	GError         **error
+);
+
+/**
+ * lf_quest_machine_release_quest:
+ * @self: an #LfQuestMachine
+ * @uid: a held run
+ *
+ * Starts a prepared quest (its start-up task runs on the next tick;
+ * #LfQuestMachine::quest-started is emitted now).
+ *
+ * Returns: %TRUE when @uid was held
+ */
+gboolean
+lf_quest_machine_release_quest(
+	LfQuestMachine *self,
+	guint64         uid
+);
+
+/**
+ * lf_quest_machine_discard_quest:
+ * @self: an #LfQuestMachine
+ * @uid: a held run
+ *
+ * Drops a prepared quest the player refused: the world forgets what it
+ * bound (lf_quest_world_quest_ended()), no signal, no reputation.
+ *
+ * Returns: %TRUE when @uid was held
+ */
+gboolean
+lf_quest_machine_discard_quest(
+	LfQuestMachine *self,
+	guint64         uid
+);
+
+/**
+ * lf_quest_machine_is_held:
+ * @self: an #LfQuestMachine
+ * @uid: a quest run
+ *
+ * Returns: %TRUE while @uid is a prepared, unanswered offer
+ */
+gboolean
+lf_quest_machine_is_held(
+	LfQuestMachine *self,
+	guint64         uid
+);
+
+/**
+ * lf_quest_machine_get_run_log:
+ * @self: an #LfQuestMachine
+ * @uid: a quest run
+ *
+ * The journal of one run, finished or not (lf_quest_machine_get_log()
+ * lists active runs only): the notebook keeps finished quests' journals.
+ *
+ * Returns: (transfer container) (element-type LfQuestLogEntry): the
+ *   steps
+ */
+GPtrArray *
+lf_quest_machine_get_run_log(
+	LfQuestMachine *self,
+	guint64         uid
+);
+
+/**
+ * lf_quest_machine_get_start_time:
+ * @self: an #LfQuestMachine
+ * @uid: a quest run
+ *
+ * Returns: game seconds when the run was bound (the "%qdt" macro), 0
+ *   for an unknown run
+ */
+guint64
+lf_quest_machine_get_start_time(
+	LfQuestMachine *self,
+	guint64         uid
+);
+
 G_END_DECLS
 
 #endif /* LF_QUEST_MACHINE_H */

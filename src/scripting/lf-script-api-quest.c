@@ -5,8 +5,9 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * One area module of the lf.* script API (M7 quest lane, written by the
- * M6 contract; U6.7 owns it afterwards and adds the M6 functions:
- * offers, persons).  The session's #LfQuestMachine:
+ * M6 contract; U6.7 added the town functions: bindings, persons,
+ * offers, quest items, the notebook).  The session's #LfQuestMachine
+ * and #LfQuestSessionWorld:
  *
  *   start(name) -> int               starts a quest by name; its run's uid
  *   list() -> string                 every run as "uid:name:status",
@@ -27,6 +28,18 @@
  *                                    entry per step, comma separated
  *   stop(uid) -> true                ends a run now ("end" is a Lua
  *                                    keyword)
+ *   site(uid, symbol) -> string|nil  how a resource was bound:
+ *                                    "kind:map_x,map_y:building:name"
+ *                                    (kind an LfQuestSiteKind nick)
+ *   person(uid, symbol) -> id|nil    the load id of a Person's NPC
+ *   offer(npc) -> string|nil         the quest a person (load id) offers
+ *   accept(name, npc) -> int         starts an offer with the person as
+ *                                    its questor; the run's uid
+ *   has_item(uid, symbol) -> bool    the player carries the quest item
+ *   use_item(item) -> bool           uses an inventory item (uid) as the
+ *                                    inventory's use mode does
+ *   notebook(page) -> string         "notes", "finished" or "messages":
+ *                                    the entries, separated by blank lines
  */
 
 #include "librefall.h"
@@ -465,6 +478,272 @@ host_quest_stop(
 	return TRUE;
 }
 
+/* the session's quest world (after the machine checks), or an error */
+static LfQuestSessionWorld *
+require_world(
+	gpointer      user_data,
+	const gchar  *name,
+	GError      **error
+){
+	LfSession *session;
+	LfQuestSessionWorld *world;
+
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), name, error);
+	if (session == NULL)
+		return NULL;
+	world = lf_session_get_quest_world(session);
+	if (world == NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "%s: the session has no quest world", name);
+	return world;
+}
+
+/* a person of the active space by load id, or an error */
+static LfNpc *
+require_npc(
+	gpointer       user_data,
+	const gchar   *name,
+	const GValue  *args,
+	guint          index,
+	GError       **error
+){
+	LfSession *session;
+	LfNpc *npc;
+	guint64 load_id;
+
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), name, error);
+	if (session == NULL || !lf_script_require_load_id(name, args, index, &load_id, error))
+		return NULL;
+	npc = lf_session_get_npcs(session) != NULL ? lf_npc_manager_find(lf_session_get_npcs(session),
+	                                                                 load_id)
+	                                           : NULL;
+	if (npc == NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "%s: no such person", name);
+	return npc;
+}
+
+static gboolean
+host_quest_site(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autofree gchar *text = NULL;
+	const LfQuestBinding *binding;
+	LfQuestMachine *machine;
+	const gchar *symbol;
+	guint64 uid;
+
+	(void)scripting;
+	machine = require_machine(user_data, "lf.quest.site", n_args, 2, 2, error);
+	if (machine == NULL || !require_uid("lf.quest.site", args, 0, &uid, error))
+		return FALSE;
+	symbol = lf_script_require_string("lf.quest.site", args, 1, error);
+	if (symbol == NULL)
+		return FALSE;
+	binding = lf_quest_machine_get_binding(machine, uid, symbol);
+	if (binding == NULL)
+		return TRUE;
+	text = g_strdup_printf("%s:%d,%d:%d:%s",
+	                       lf_enum_to_nick(LF_TYPE_QUEST_SITE_KIND, (gint)binding->site_kind),
+	                       binding->map_x, binding->map_y, binding->building,
+	                       binding->name != NULL ? binding->name : "");
+	lf_script_return_string(return_value, text);
+	return TRUE;
+}
+
+static gboolean
+host_quest_person(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfQuestMachine *machine;
+	LfQuestSessionWorld *world;
+	LfNpc *npc;
+	const gchar *symbol;
+	guint64 uid;
+	guint resource;
+
+	(void)scripting;
+	machine = require_machine(user_data, "lf.quest.person", n_args, 2, 2, error);
+	if (machine == NULL || !require_uid("lf.quest.person", args, 0, &uid, error))
+		return FALSE;
+	symbol = lf_script_require_string("lf.quest.person", args, 1, error);
+	world = require_world(user_data, "lf.quest.person", error);
+	if (symbol == NULL || world == NULL)
+		return FALSE;
+	if (!require_resource(machine, "lf.quest.person", uid, symbol, &resource, error))
+		return error == NULL || *error == NULL;
+	npc = lf_quest_session_world_get_person(world, uid, resource);
+	if (npc != NULL)
+		lf_script_return_load_id(return_value, lf_npc_get_load_id(npc));
+	return TRUE;
+}
+
+static gboolean
+host_quest_offer(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autofree gchar *name = NULL;
+	LfQuestSessionWorld *world;
+	LfNpc *npc;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.quest.offer", n_args, 1, 1, error))
+		return FALSE;
+	world = require_world(user_data, "lf.quest.offer", error);
+	npc = world != NULL ? require_npc(user_data, "lf.quest.offer", args, 0, error) : NULL;
+	if (npc == NULL)
+		return FALSE;
+	name = lf_quest_session_world_get_offer(world, npc, NULL);
+	if (name != NULL)
+		lf_script_return_string(return_value, name);
+	return TRUE;
+}
+
+static gboolean
+host_quest_accept(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfQuestSessionWorld *world;
+	const gchar *name;
+	LfNpc *npc;
+	guint64 uid;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.quest.accept", n_args, 2, 2, error))
+		return FALSE;
+	name = lf_script_require_string("lf.quest.accept", args, 0, error);
+	if (name == NULL)
+		return FALSE;
+	world = require_world(user_data, "lf.quest.accept", error);
+	npc = world != NULL ? require_npc(user_data, "lf.quest.accept", args, 1, error) : NULL;
+	if (npc == NULL)
+		return FALSE;
+	uid = lf_quest_session_world_accept_offer(world, name, npc, error);
+	if (uid == 0)
+		return FALSE;
+	lf_script_return_int(return_value, (gint64)uid);
+	return TRUE;
+}
+
+static gboolean
+host_quest_has_item(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfQuestMachine *machine;
+	const gchar *symbol;
+	guint64 uid;
+	guint resource;
+
+	(void)scripting;
+	machine = require_machine(user_data, "lf.quest.has_item", n_args, 2, 2, error);
+	if (machine == NULL || !require_uid("lf.quest.has_item", args, 0, &uid, error))
+		return FALSE;
+	symbol = lf_script_require_string("lf.quest.has_item", args, 1, error);
+	if (symbol == NULL)
+		return FALSE;
+	if (!require_resource(machine, "lf.quest.has_item", uid, symbol, &resource, error)) {
+		lf_script_return_boolean(return_value, FALSE);
+		return error == NULL || *error == NULL;
+	}
+	lf_script_return_boolean(return_value,
+		lf_quest_world_player_has_item(lf_quest_machine_get_world(machine),
+		                               lf_quest_machine_get_quest(machine, uid), uid, resource));
+	return TRUE;
+}
+
+static gboolean
+host_quest_use_item(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfQuestSessionWorld *world;
+	LfSession *session;
+	LfPlayer *player;
+	LfItem *item;
+	guint64 item_uid;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.quest.use_item", n_args, 1, 1, error) ||
+	    !lf_script_require_load_id("lf.quest.use_item", args, 0, &item_uid, error))
+		return FALSE;
+	world = require_world(user_data, "lf.quest.use_item", error);
+	if (world == NULL)
+		return FALSE;
+	session = lf_quest_session_world_get_session(world);
+	player = session != NULL ? lf_session_get_player(session) : NULL;
+	item = player != NULL ? lf_item_collection_find(lf_entity_get_items(LF_ENTITY(player)), item_uid)
+	                      : NULL;
+	lf_script_return_boolean(return_value,
+	                         item != NULL && lf_quest_session_world_use_item(world, item));
+	return TRUE;
+}
+
+static gboolean
+host_quest_notebook(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_auto(GStrv) entries = NULL;
+	g_autofree gchar *text = NULL;
+	LfQuestSessionWorld *world;
+	const gchar *page;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.quest.notebook", n_args, 1, 1, error))
+		return FALSE;
+	page = lf_script_require_string("lf.quest.notebook", args, 0, error);
+	if (page == NULL)
+		return FALSE;
+	world = require_world(user_data, "lf.quest.notebook", error);
+	if (world == NULL)
+		return FALSE;
+	if (g_strcmp0(page, "notes") == 0) {
+		entries = lf_quest_session_world_get_notes(world);
+	} else if (g_strcmp0(page, "finished") == 0) {
+		entries = lf_quest_session_world_get_finished_quests(world);
+	} else if (g_strcmp0(page, "messages") == 0) {
+		entries = lf_quest_session_world_get_messages(world);
+	} else {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "lf.quest.notebook: page is notes, finished or messages, not %s", page);
+		return FALSE;
+	}
+	text = g_strjoinv("\n\n", entries);
+	lf_script_return_string(return_value, text);
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_quest_functions[] = {
 	{ "lf_quest_start", host_quest_start },
 	{ "lf_quest_list", host_quest_list },
@@ -479,5 +758,12 @@ const LfHostFunction lf_script_api_quest_functions[] = {
 	{ "lf_quest_answer", host_quest_answer },
 	{ "lf_quest_log", host_quest_log },
 	{ "lf_quest_stop", host_quest_stop },
+	{ "lf_quest_site", host_quest_site },
+	{ "lf_quest_person", host_quest_person },
+	{ "lf_quest_offer", host_quest_offer },
+	{ "lf_quest_accept", host_quest_accept },
+	{ "lf_quest_has_item", host_quest_has_item },
+	{ "lf_quest_use_item", host_quest_use_item },
+	{ "lf_quest_notebook", host_quest_notebook },
 	{ NULL, NULL }
 };

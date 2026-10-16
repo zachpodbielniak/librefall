@@ -27,22 +27,30 @@ G_DECLARE_FINAL_TYPE(LfQuestSessionWorld, lf_quest_session_world, LF, QUEST_SESS
 /**
  * LfQuestSessionWorld:
  *
- * #LfQuestWorld implemented with what an #LfSession has today: world
- * time and season (#LfWorldTime), the player's level, skills,
- * attributes and gold, quest items made from FALL.EXE templates in the
- * player's inventory, foes spawned through the #LfEntityManager next to
- * the player (their deaths and injuries come back through the hook bus
- * as kills and injuries), the player's spell casts (the M5 spell-cast
- * and effect-started hooks), foes placed at a site spawned when the
- * player is there, and the HUD message line.
+ * #LfQuestWorld implemented on an #LfSession (Daggerfall Unity's quest
+ * resources in the world): world time and season (#LfWorldTime), the
+ * player's level, skills, attributes and gold; places bound to real
+ * sites (local and remote buildings by type through the town's blocks
+ * and the #LfBuildingDirectory's names, remote dungeons by type with
+ * quest markers, exteriors, fixed places by location id); persons bound
+ * to people (the questor clicked, FACTION.TXT individuals, careers,
+ * faction types and social groups, NAMEGEN names, a home building) who
+ * stand as #LfNpc in the building the quest put them in while the
+ * player is there; quest items made from FALL.EXE templates in the
+ * player's inventory or waiting at a site's item marker; foes spawned
+ * through the #LfEntityManager at a site's spawn markers or next to the
+ * player (their deaths and injuries come back through the hook bus);
+ * the player's spell casts; reputation through #LfFactionTable, legal
+ * reputation through #LfCrimeSystem; quest topics and rumours through
+ * #LfTalkManager; map reveals through #LfTravel; teleports through
+ * #LfWorld; text macros through #LfMacros; the HUD message line and
+ * the notebook (notes, finished quests, messages).
  *
- * What needs later milestones is not faked: places are not bound to
- * sites (towns, M6/M8), persons keep their symbol names (NPCs, M6),
- * reputation lives in a small per-world table until factions exist
- * (M6).  Message boxes, prompts and the requests no subsystem handles
- * yet (talk, faces, map reveals, media, player effects) are emitted as
- * signals for the presentation and scripts; see
- * docs/quests/world.org for the list.
+ * Message boxes and prompts are signals for the presentation; what no
+ * subsystem performs yet (escort faces, videos and songs, diseases,
+ * foe AI orders) is the "request" signal; see docs/quests/world.org.
+ * The run-time state the machine does not keep is the save section
+ * "quest-world".
  *
  * The world holds the session weakly (the session owns the machine,
  * which owns the world).
@@ -229,6 +237,149 @@ lf_quest_session_world_accept_offer(
 	const gchar          *name,
 	LfNpc                *questor,
 	GError              **error
+);
+
+/**
+ * lf_quest_session_world_list_offers:
+ * @self: an #LfQuestSessionWorld
+ * @questor: a guild member asked for work
+ *
+ * The quests the person's guild offers the player now (the guild quest
+ * list box of `enhancements.guild-quest-list-box`).
+ *
+ * Returns: (transfer full) (array zero-terminated=1): quest names, empty
+ *   for people who serve no guild
+ */
+gchar **
+lf_quest_session_world_list_offers(
+	LfQuestSessionWorld *self,
+	LfNpc               *questor
+);
+
+/**
+ * lf_quest_session_world_prepare_offer:
+ * @self: an #LfQuestSessionWorld
+ * @name: a quest name from lf_quest_session_world_get_offer()
+ * @questor: the person offering it (the quest's Questor resource)
+ * @error: return location for a #GError
+ *
+ * Binds the quest without starting it (lf_quest_machine_prepare_quest())
+ * so the offer can be shown with its names
+ * (lf_quest_machine_expand_message() of %LF_QUEST_MSG_ID_QUESTOR_OFFER);
+ * lf_quest_session_world_accept_offer() starts it,
+ * lf_quest_session_world_refuse_offer() drops it.  A previous
+ * unanswered offer is dropped.
+ *
+ * Returns: the held run's uid, 0 with the machine's error
+ */
+guint64
+lf_quest_session_world_prepare_offer(
+	LfQuestSessionWorld  *self,
+	const gchar          *name,
+	LfNpc                *questor,
+	GError              **error
+);
+
+/**
+ * lf_quest_session_world_refuse_offer:
+ * @self: an #LfQuestSessionWorld
+ *
+ * Drops the prepared offer (the player said no).
+ *
+ * Returns: %TRUE when an offer was waiting
+ */
+gboolean
+lf_quest_session_world_refuse_offer(LfQuestSessionWorld *self);
+
+/**
+ * lf_quest_session_world_use_item:
+ * @self: an #LfQuestSessionWorld
+ * @item: an item of the player's inventory
+ *
+ * The player used @item (read a letter): when it is a quest item, its
+ * quest hears it (lf_quest_machine_item_used(), which shows the item's
+ * "used" message).
+ *
+ * Returns: %TRUE when @item is a quest item
+ */
+gboolean
+lf_quest_session_world_use_item(
+	LfQuestSessionWorld *self,
+	LfItem              *item
+);
+
+/**
+ * lf_quest_session_world_is_quest_item:
+ * @self: an #LfQuestSessionWorld
+ * @item: an item
+ *
+ * Returns: %TRUE when @item is a running quest's item (shops refuse
+ *   them, drops go back unless `quests.can-drop-items`)
+ */
+gboolean
+lf_quest_session_world_is_quest_item(
+	LfQuestSessionWorld *self,
+	LfItem              *item
+);
+
+/**
+ * lf_quest_session_world_get_notes:
+ * @self: an #LfQuestSessionWorld
+ *
+ * The notebook's notes (quest notes, "read map" notes, the player's),
+ * oldest first, each entry's lines joined with newlines.
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the entries
+ */
+gchar **
+lf_quest_session_world_get_notes(LfQuestSessionWorld *self);
+
+/**
+ * lf_quest_session_world_get_finished_quests:
+ * @self: an #LfQuestSessionWorld
+ *
+ * The journals of finished quests, oldest first.
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the entries
+ */
+gchar **
+lf_quest_session_world_get_finished_quests(LfQuestSessionWorld *self);
+
+/**
+ * lf_quest_session_world_get_messages:
+ * @self: an #LfQuestSessionWorld
+ *
+ * The quest message boxes shown so far (the notebook's messages).
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the entries
+ */
+gchar **
+lf_quest_session_world_get_messages(LfQuestSessionWorld *self);
+
+/**
+ * lf_quest_session_world_add_note:
+ * @self: an #LfQuestSessionWorld
+ * @text: the note ("\n" separates lines)
+ *
+ * Adds a note of the player's to the notebook.
+ */
+void
+lf_quest_session_world_add_note(
+	LfQuestSessionWorld *self,
+	const gchar         *text
+);
+
+/**
+ * lf_quest_session_world_remove_note:
+ * @self: an #LfQuestSessionWorld
+ * @index: a note's index
+ *
+ * Returns: %TRUE when the note existed
+ */
+gboolean
+lf_quest_session_world_remove_note(
+	LfQuestSessionWorld *self,
+	guint                index
 );
 
 G_END_DECLS
