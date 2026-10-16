@@ -864,9 +864,11 @@ test_session_interior(void)
 		g_assert_cmpuint(f.clicked, ==, 3);
 		g_assert_cmpuint(f.activated, ==, 1);
 		f.consume = FALSE;
-		/* steal is the crime system's: nothing by default */
-		g_assert_false(lf_npc_manager_click(npcs, f.session, merchant, LF_ACTIVATION_MODE_STEAL, &error));
+		/* steal: townsfolk are pickpocketed (the crime system); a static
+		 * person, as in DFU's StaticNPCClick, offers its service */
+		g_assert_true(lf_npc_manager_click(npcs, f.session, merchant, LF_ACTIVATION_MODE_STEAL, &error));
 		g_assert_no_error(error);
+		g_assert_cmpuint(f.activated, ==, 2);
 	}
 
 	/* --- a killed person leaves, its billboard hidden, remembered --- */

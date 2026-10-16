@@ -723,7 +723,8 @@ test_world_town_quest(
 	g_assert_cmpint(inn->map_y, ==, LF_TS_TOWN_Y);
 	g_assert_cmpstr(inn->location_name, ==, LF_TS_TOWN_NAME);
 	g_assert_nonnull(inn->region_name);
-	g_assert_cmpstr(inn->name, ==, "the Tavern");
+	/* named by the building directory: without FALL.EXE "<town> <type>" */
+	g_assert_cmpstr(inn->name, ==, LF_TS_TOWN_NAME " Tavern");
 	g_assert_cmpint(home->site_kind, ==, LF_QUEST_SITE_BUILDING);
 	g_assert_cmpstr(home->place_name, ==, home->name);
 	{

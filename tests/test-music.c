@@ -119,6 +119,13 @@ fixture_setup(
 ){
 	(void)data;
 	lf_ts_world_setup(&f->world);
+	/*
+	 * The weather rolls from its own stream; left on, a rainy day picks
+	 * the rain playlist and ambience.  These cases check the place and
+	 * the time of day, so the sky stays clear (the weather playlists are
+	 * checked in the pure rules above).
+	 */
+	g_object_set(f->world.config, "world-weather", FALSE, NULL);
 	f->session = lf_ts_world_new_session(&f->world);
 	f->hook_songs = g_ptr_array_new_with_free_func(g_free);
 	f->sounds = g_array_new(FALSE, FALSE, sizeof(Sound));

@@ -1118,6 +1118,9 @@ tavern_door(Fixture *f)
 	overworld = lf_world_get_overworld(lf_session_get_world(f->session));
 	scene = lf_overworld_get_pixel_scene(overworld, LF_TS_TOWN_X, LF_TS_TOWN_Y);
 	g_assert_nonnull(scene);
+	/* the pixel scene outlives a visit inside: reuse the door added before */
+	if (lf_scene_find_object(scene, 99001) != NULL)
+		return lf_scene_find_object(scene, 99001);
 	lf_transform_identity(&transform);
 	door = lf_scene_object_new(LF_SCENE_OBJECT_KIND_STATIC_DOOR, 0, 99001, &transform);
 	lf_scene_object_set_local_bounds(door, min, max);

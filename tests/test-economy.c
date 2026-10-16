@@ -14,7 +14,8 @@
  * activation hook), the save section with its failure path, the
  * windows (services, trade, bank, tavern) driven by clicks, and the
  * lf.economy script module in a headless run.  Buildings come from
- * lf_tm6_add_building(); the directory (U6.2) is not needed.
+ * lf_tm6_add_building() in block (7, 7), which the fixture town's
+ * building directory does not know (the directory's records win).
  */
 
 #include <librefall.h>
@@ -301,7 +302,7 @@ test_shop_trade(
 	(void)data;
 	neutral_bargainer(t);
 	go_to_town(t);
-	key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_ARMORER, 0, 0, 0, 10, 0, "Invented Armory");
+	key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_ARMORER, 7, 7, 0, 10, 0, "Invented Armory");
 	shop = lf_economy_get_shop(t->economy, key);
 	g_assert_nonnull(shop);
 	g_assert_true(lf_economy_get_shop(t->economy, key) == shop);
@@ -405,7 +406,7 @@ test_shop_repair_identify(
 
 	(void)data;
 	neutral_bargainer(t);
-	key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_WEAPON_SMITH, 0, 0, 0, 12, 0, NULL);
+	key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_WEAPON_SMITH, 7, 7, 0, 12, 0, NULL);
 	shop = lf_economy_get_shop(t->economy, key);
 	items = lf_entity_get_items(LF_ENTITY(t->player));
 
@@ -490,7 +491,7 @@ test_shop_steal(
 	gint key;
 
 	(void)data;
-	key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_GENERAL_STORE, 0, 0, 0, 20, 0, NULL);
+	key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_GENERAL_STORE, 7, 7, 0, 20, 0, NULL);
 	shop = lf_economy_get_shop(t->economy, key);
 	stock = lf_shop_get_stock(shop, t->session);
 	g_assert_cmpuint(lf_item_collection_get_count(stock), >, 0);
@@ -688,6 +689,11 @@ test_bank_house_ship(
 	(void)data;
 	bank = lf_economy_get_bank(t->economy);
 	go_to_town(t);
+	/* the house is priced from the town's real record 0, which the
+	 * building directory knows as a residence: forget the directory's
+	 * town so the economy's own record of it counts */
+	g_assert_true(lf_building_directory_set_location(lf_session_get_buildings(t->session), NULL, NULL, NULL,
+	                                                 &error));
 
 	/* no houses for sale yet */
 	g_assert_false(lf_bank_transact(bank, t->session, LF_BANK_TRANSACTION_BUY_HOUSE, 0, 0, &error));
@@ -783,7 +789,7 @@ test_tavern(
 
 	(void)data;
 	neutral_bargainer(t);
-	key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_TAVERN, 0, 0, 1, 10, 0, "Invented Inn");
+	key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_TAVERN, 7, 7, 1, 10, 0, "Invented Inn");
 
 	/* not a tavern / unknown */
 	g_assert_false(lf_economy_rent_room(t->economy, 999, 1, &error));
@@ -1008,8 +1014,10 @@ test_furniture(
 		g_assert_true(lf_world_exit_interior(world, &error));
 	}
 
-	/* --- a shop with a shelf and a cupboard --- */
-	key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_ALCHEMIST, 0, 0, 0, 15, 0, NULL);
+	/* --- a shop with a shelf and a cupboard (a block the town's
+	 * building directory does not know, so the shop keeps its own
+	 * type and hours) --- */
+	key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_ALCHEMIST, 7, 7, 0, 15, 0, NULL);
 	shop = lf_economy_get_shop(t->economy, key);
 	pieces = g_array_new(FALSE, FALSE, sizeof(LfEconomyFurniture));
 	f = piece(lf_economy_furniture_load_id(key, 1, 0, 0), LF_CONTAINER_KIND_SHOP_SHELVES, 41005, 0.0f);
@@ -1090,8 +1098,9 @@ test_save_restore(
 	lf_entity_set_gold(LF_ENTITY(t->player), 5000);
 	g_assert_true(lf_bank_transact(bank, t->session, LF_BANK_TRANSACTION_DEPOSIT_GOLD, 3, 1234, &error));
 	g_assert_true(lf_bank_transact(bank, t->session, LF_BANK_TRANSACTION_LOAN, 3, 2000, &error));
-	shop_key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_ARMORER, 0, 0, 0, 9, 0, NULL);
-	inn_key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_TAVERN, 0, 0, 1, 9, 0, NULL);
+	/* a block the town's building directory does not know (its records win) */
+	shop_key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_ARMORER, 7, 7, 0, 9, 0, NULL);
+	inn_key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_TAVERN, 7, 7, 1, 9, 0, NULL);
 	shop = lf_economy_get_shop(t->economy, shop_key);
 	stock = lf_item_collection_get_count(lf_shop_get_stock(shop, t->session));
 	armor = make_item(t, LF_ITEM_GROUP_ARMOR, 0);
@@ -1228,7 +1237,7 @@ test_windows(
 	g_assert_no_error(error);
 	lf_ui_manager_layout(ui, 320, 200);
 
-	key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_ARMORER, 0, 0, 0, 10, 0, "Invented Armory");
+	key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_ARMORER, 7, 7, 0, 10, 0, "Invented Armory");
 	shop = lf_economy_get_shop(t->economy, key);
 
 	/* --- the shopkeeper: repair, talk, sell, exit --- */
@@ -1309,7 +1318,7 @@ test_windows(
 	g_assert_false(lf_ui_windows_any_open(ui));
 
 	/* --- the tavern through the person's service --- */
-	inn = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_TAVERN, 0, 0, 1, 10, 0, NULL);
+	inn = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_TAVERN, 7, 7, 1, 10, 0, NULL);
 	innkeeper = lf_npc_new(LF_NPC_KIND_STATIC, 502);
 	lf_npc_set_service(innkeeper, LF_NPC_SERVICE_TAVERN);
 	lf_npc_set_building_key(innkeeper, inn);
