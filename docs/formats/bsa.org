@@ -1,0 +1,34 @@
+#+title: BSA archives
+#+description: The BSA container of ARCH3D.BSA, BLOCKS.BSA, MAPS.BSA, MONSTER.BSA, MIDI.BSA and DAGGER.SND: layout, name and number directories, and LfBsaFile
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Most of Daggerfall's big data files share one container: the BSA archive.  =LfBsaFile= (=src/formats/lf-bsa-file.h=) is a read-only view of one; the format readers ([[file:arch3d.org][arch3d.org]], [[file:blocks.org][blocks.org]], [[file:maps.org][maps.org]], [[file:monster.org][monster.org]], [[file:snd.org][snd.org]], [[file:hmi.org][hmi.org]]) sit on top of it.  Ported from Daggerfall Unity's =API/BsaFile.cs= (MIT; [[file:../licenses.org][licenses.org]]).
+
+* Layout
+
+| Part | Contents |
+|------+----------|
+| header | 4 bytes: =i16= record count, =u16= directory type |
+| data | the records back to back |
+| directory | at the end of the file, one entry per record: a 14-byte name and a 32-bit size (=LF_BSA_DIRECTORY_NAME=, e.g. =BLOCKS.BSA='s ="GEMSAA01.RMB"=), or a 32-bit id and a 32-bit size (=LF_BSA_DIRECTORY_NUMBER=, e.g. =ARCH3D.BSA='s model ids) |
+
+A record's offset is the sum of the sizes before it.  A directory that does not fit the file, or sizes that run past the data, fail with =LF_ERROR_INVALID_DATA=.
+
+* API
+
+| Function | Does |
+|----------+------|
+| =lf_bsa_file_new_from_file(path, error)= | maps the file read-only |
+| =lf_bsa_file_new_from_bytes(bytes, name, error)= | the same from memory (=name= for messages) |
+| =get_name()=, =get_directory_type()=, =get_count()= | the archive |
+| =get_record_name(index)=, =get_record_id(index)=, =get_record_size(index)= | a directory entry (a number directory's name is the decimal id) |
+| =get_record(index)= | the record's data as a =GBytes= slice of the archive, without copying |
+| =find_by_name(name, &index)=, =find_by_id(id, &index)= | a record by name (ignoring ASCII case) or by id |
+
+=lf-dump bsa FILE= lists any archive ([[file:../manual/lf-dump.org][manual/lf-dump.org]]).

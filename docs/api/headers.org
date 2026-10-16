@@ -1,0 +1,506 @@
+#+title: Public headers
+#+description: Every public header of liblibrefall and the documentation page that describes it
+#+authors: Zach Podbielniak
+#+categories: librefall api
+#+created: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 0.1.0
+
+Every header under =src/= that is not =*-private.h= is public: installed under =include/librefall/=, included by =src/librefall.h=, scanned into =Librefall-1.gir=.  Its gtk-doc comments are the API reference; the page beside it explains the design, the rules it ports and its tests.  =tests/test-m7-docs.c= fails when a public header is neither listed here nor named by any page under =docs/=, and when a link here points nowhere, so a new header comes with its documentation.
+
+Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in= by the build.
+
+* =src/=
+
+| Header | Documented in |
+|--------+---------------|
+| =lf-enums.h= | [[file:core.org][api/core.org]] |
+| =lf-error.h= | [[file:core.org][api/core.org]] |
+| =lf-types.h= | [[file:core.org][api/core.org]] |
+| =lf-version.h.in= | [[file:core.org][api/core.org]] |
+| =librefall.h= | [[file:core.org][api/core.org]] |
+
+* =src/assets/=
+
+| Header | Documented in |
+|--------+---------------|
+| =assets/lf-assets.h= | [[file:../assets/overview.org][assets/overview.org]] |
+| =assets/lf-model-batch.h= | [[file:../assets/overview.org][assets/overview.org]] |
+
+* =src/audio/=
+
+| Header | Documented in |
+|--------+---------------|
+| =audio/lf-ambience.h= | [[file:../audio/ambience.org][audio/ambience.org]] |
+| =audio/lf-music.h= | [[file:../audio/music.org][audio/music.org]] |
+| =audio/lf-music-player.h= | [[file:../audio/music.org][audio/music.org]] |
+| =audio/lf-sfx.h= | [[file:../audio/sound-effects.org][audio/sound-effects.org]] |
+| =audio/lf-sound-events.h= | [[file:../audio/sound-events.org][audio/sound-events.org]] |
+| =audio/lf-sound-library.h= | [[file:../audio/sound-library.org][audio/sound-library.org]] |
+
+* =src/automap/=
+
+| Header | Documented in |
+|--------+---------------|
+| =automap/lf-automap-camera.h= | [[file:../automap/automap.org][automap/automap.org]] |
+| =automap/lf-automap-geometry.h= | [[file:../automap/automap.org][automap/automap.org]] |
+| =automap/lf-automap.h= | [[file:../automap/automap.org][automap/automap.org]] |
+| =automap/lf-automap-renderer.h= | [[file:../automap/automap.org][automap/automap.org]] |
+| =automap/lf-exterior-automap.h= | [[file:../automap/exterior.org][automap/exterior.org]] |
+
+* =src/combat/=
+
+| Header | Documented in |
+|--------+---------------|
+| =combat/lf-death.h= | [[file:../combat/death.org][combat/death.org]] |
+| =combat/lf-enemy-spells.h= | [[file:../combat/spells.org][combat/spells.org]] |
+| =combat/lf-melee.h= | [[file:../combat/melee.org][combat/melee.org]] |
+| =combat/lf-missile.h= | [[file:../combat/spells.org][combat/spells.org]] |
+| =combat/lf-spell-cast.h= | [[file:../combat/spells.org][combat/spells.org]] |
+| =combat/lf-weapon-view.h= | [[file:../combat/weapon-view.org][combat/weapon-view.org]] |
+
+* =src/config/=
+
+| Header | Documented in |
+|--------+---------------|
+| =config/lf-config-compiler.h= | [[file:../configuration/c-config.org][configuration/c-config.org]] |
+| =config/lf-config.h= | [[file:../configuration/yaml.org][configuration/yaml.org]] |
+
+* =src/crime/=
+
+| Header | Documented in |
+|--------+---------------|
+| =crime/lf-court.h= | [[file:../crime/court.org][crime/court.org]] |
+| =crime/lf-crime-formulas.h= | [[file:../crime/00_index.org][crime/00_index.org]] |
+| =crime/lf-crime-system.h= | [[file:../crime/crime.org][crime/crime.org]] |
+
+* =src/economy/=
+
+| Header | Documented in |
+|--------+---------------|
+| =economy/lf-bank.h= | [[file:../economy/banks.org][economy/banks.org]] |
+| =economy/lf-economy.h= | [[file:../economy/00_index.org][economy/00_index.org]] |
+| =economy/lf-shop.h= | [[file:../economy/shops.org][economy/shops.org]] |
+| =economy/lf-trade.h= | [[file:../economy/trade.org][economy/trade.org]] |
+
+* =src/entity/=
+
+| Header | Documented in |
+|--------+---------------|
+| =entity/lf-city-navigation.h= | [[file:../entity/npcs.org][entity/npcs.org]] |
+| =entity/lf-enemy-ai.h= | [[file:../entity/ai.org][entity/ai.org]] |
+| =entity/lf-enemy-catalog.h= | [[file:../entity/enemies.org][entity/enemies.org]] |
+| =entity/lf-enemy.h= | [[file:../entity/ai.org][entity/ai.org]] |
+| =entity/lf-entity.h= | [[file:../entity/entities.org][entity/entities.org]] |
+| =entity/lf-entity-manager.h= | [[file:../entity/manager.org][entity/manager.org]] |
+| =entity/lf-mobile-billboard.h= | [[file:../entity/billboards.org][entity/billboards.org]] |
+| =entity/lf-mobile-npc.h= | [[file:../entity/npcs.org][entity/npcs.org]] |
+| =entity/lf-nav-grid.h= | [[file:../entity/navigation.org][entity/navigation.org]] |
+| =entity/lf-npc.h= | [[file:../entity/npcs.org][entity/npcs.org]] |
+| =entity/lf-npc-manager.h= | [[file:../entity/npcs.org][entity/npcs.org]] |
+| =entity/lf-player.h= | [[file:../physics/movement.org][physics/movement.org]] |
+| =entity/lf-progression.h= | [[file:../entity/progression.org][entity/progression.org]] |
+| =entity/lf-race-template.h= | [[file:../entity/races.org][entity/races.org]] |
+| =entity/lf-rest.h= | [[file:../entity/progression.org][entity/progression.org]] |
+
+* =src/features/=
+
+| Header | Documented in |
+|--------+---------------|
+| =features/lf-feature.h= | [[file:../features/00_index.org][features/00_index.org]] |
+
+* =src/formats/=
+
+| Header | Documented in |
+|--------+---------------|
+| =formats/lf-arch3d-file.h= | [[file:../formats/arch3d.org][formats/arch3d.org]] |
+| =formats/lf-biog-file.h= | [[file:../formats/biog.org][formats/biog.org]] |
+| =formats/lf-block.h= | [[file:../formats/blocks.org][formats/blocks.org]] |
+| =formats/lf-blocks-file.h= | [[file:../formats/blocks.org][formats/blocks.org]] |
+| =formats/lf-book-file.h= | [[file:../formats/books.org][formats/books.org]] |
+| =formats/lf-bsa-file.h= | [[file:../formats/bsa.org][formats/bsa.org]] |
+| =formats/lf-cif-rci-file.h= | [[file:../formats/cif-rci.org][formats/cif-rci.org]] |
+| =formats/lf-classes-dat.h= | [[file:../formats/classes-dat.org][formats/classes-dat.org]] |
+| =formats/lf-class-file.h= | [[file:../formats/class.org][formats/class.org]] |
+| =formats/lf-faction-file.h= | [[file:../formats/faction.org][formats/faction.org]] |
+| =formats/lf-flats-file.h= | [[file:../formats/flats.org][formats/flats.org]] |
+| =formats/lf-flc-file.h= | [[file:../formats/flc.org][formats/flc.org]] |
+| =formats/lf-fnt-file.h= | [[file:../formats/fnt.org][formats/fnt.org]] |
+| =formats/lf-hmi-file.h= | [[file:../formats/hmi.org][formats/hmi.org]] |
+| =formats/lf-img-file.h= | [[file:../formats/img.org][formats/img.org]] |
+| =formats/lf-indexed-image.h= | [[file:../formats/img.org][formats/img.org]] |
+| =formats/lf-items-file.h= | [[file:../formats/items.org][formats/items.org]] |
+| =formats/lf-magic-def.h= | [[file:../formats/magic-def.org][formats/magic-def.org]] |
+| =formats/lf-map-coords.h= | [[file:../formats/maps.org][formats/maps.org]] |
+| =formats/lf-maps-file.h= | [[file:../formats/maps.org][formats/maps.org]] |
+| =formats/lf-mesh.h= | [[file:../formats/arch3d.org][formats/arch3d.org]] |
+| =formats/lf-midi-bsa.h= | [[file:../formats/hmi.org][formats/hmi.org]] |
+| =formats/lf-monster-file.h= | [[file:../formats/monster.org][formats/monster.org]] |
+| =formats/lf-namegen-file.h= | [[file:../formats/namegen.org][formats/namegen.org]] |
+| =formats/lf-pak-file.h= | [[file:../formats/maps.org][formats/maps.org]] |
+| =formats/lf-palette.h= | [[file:../formats/sky.org][formats/sky.org]] |
+| =formats/lf-qbn-file.h= | [[file:../formats/qbn.org][formats/qbn.org]] |
+| =formats/lf-qrc-file.h= | [[file:../formats/qrc.org][formats/qrc.org]] |
+| =formats/lf-rumor-file.h= | [[file:../formats/rumor.org][formats/rumor.org]] |
+| =formats/lf-sky-file.h= | [[file:../formats/sky.org][formats/sky.org]] |
+| =formats/lf-smf-info.h= | [[file:../formats/hmi.org][formats/hmi.org]] |
+| =formats/lf-snd-file.h= | [[file:../formats/snd.org][formats/snd.org]] |
+| =formats/lf-spells-std.h= | [[file:../formats/spells-std.org][formats/spells-std.org]] |
+| =formats/lf-text-rsc.h= | [[file:../formats/text-rsc.org][formats/text-rsc.org]] |
+| =formats/lf-texture-file.h= | [[file:../formats/texture.org][formats/texture.org]] |
+| =formats/lf-vid-file.h= | [[file:../formats/vid.org][formats/vid.org]] |
+| =formats/lf-woods-file.h= | [[file:../formats/woods.org][formats/woods.org]] |
+
+* =src/game/=
+
+| Header | Documented in |
+|--------+---------------|
+| =game/lf-camera-rig.h= | [[file:../game/camera.org][game/camera.org]] |
+| =game/lf-game.h= | [[file:../game/00_index.org][game/00_index.org]] |
+| =game/lf-input.h= | [[file:../game/input.org][game/input.org]] |
+| =game/lf-new-game.h= | [[file:../session/new-game.org][session/new-game.org]] |
+
+* =src/game/states/=
+
+| Header | Documented in |
+|--------+---------------|
+| =game/states/lf-front-end.h= | [[file:../game/front-end.org][game/front-end.org]] |
+
+* =src/hooks/=
+
+| Header | Documented in |
+|--------+---------------|
+| =hooks/lf-hook-bus.h= | [[file:../hooks/overview.org][hooks/overview.org]] |
+| =hooks/lf-hook-event.h= | [[file:../hooks/overview.org][hooks/overview.org]] |
+
+* =src/interact/=
+
+| Header | Documented in |
+|--------+---------------|
+| =interact/lf-action-system.h= | [[file:../interact/actions.org][interact/actions.org]] |
+| =interact/lf-activation.h= | [[file:../interact/activation.org][interact/activation.org]] |
+
+* =src/items/=
+
+| Header | Documented in |
+|--------+---------------|
+| =items/lf-container.h= | [[file:../items/containers.org][items/containers.org]] |
+| =items/lf-enchant.h= | [[file:../items/magic.org][items/magic.org]] |
+| =items/lf-equip-table.h= | [[file:../items/equipment.org][items/equipment.org]] |
+| =items/lf-item-builder.h= | [[file:../items/items.org][items/items.org]] |
+| =items/lf-item-collection.h= | [[file:../items/collections.org][items/collections.org]] |
+| =items/lf-item.h= | [[file:../items/items.org][items/items.org]] |
+| =items/lf-item-template-table.h= | [[file:../items/templates.org][items/templates.org]] |
+| =items/lf-loot-generator.h= | [[file:../items/loot.org][items/loot.org]] |
+| =items/lf-loot-system.h= | [[file:../items/loot.org][items/loot.org]] |
+| =items/lf-potion.h= | [[file:../items/magic.org][items/magic.org]] |
+
+* =src/magic/=
+
+| Header | Documented in |
+|--------+---------------|
+| =magic/lf-effect-bundle.h= | [[file:../magic/effects.org][magic/effects.org]] |
+| =magic/lf-effect.h= | [[file:../magic/effects.org][magic/effects.org]] |
+| =magic/lf-effect-manager.h= | [[file:../magic/effects.org][magic/effects.org]] |
+| =magic/lf-effect-registry.h= | [[file:../magic/effects.org][magic/effects.org]] |
+| =magic/lf-effect-types.h= | [[file:../magic/enchanting.org][magic/enchanting.org]] |
+| =magic/lf-incumbent-effect.h= | [[file:../magic/effects.org][magic/effects.org]] |
+| =magic/lf-magic-formulas.h= | [[file:../magic/formulas.org][magic/formulas.org]] |
+| =magic/lf-magic.h= | [[file:../magic/effects.org][magic/effects.org]] |
+| =magic/lf-magic-items.h= | [[file:../items/magic.org][items/magic.org]] |
+| =magic/lf-scripted-effect.h= | [[file:../magic/effects.org][magic/effects.org]] |
+| =magic/lf-spellbook.h= | [[file:../magic/effects.org][magic/effects.org]] |
+
+* =src/magic/artifacts/=
+
+| Header | Documented in |
+|--------+---------------|
+| =magic/artifacts/lf-artifacts.h= | [[file:../magic/artifacts.org][magic/artifacts.org]] |
+
+* =src/magic/effects/=
+
+| Header | Documented in |
+|--------+---------------|
+| =magic/effects/lf-effect-queries.h= | [[file:../magic/mysticism.org][magic/mysticism.org]] |
+| =magic/effects/lf-effects.h= | [[file:../magic/special.org][magic/special.org]] |
+
+* =src/magic/special/=
+
+| Header | Documented in |
+|--------+---------------|
+| =magic/special/lf-curses.h= | [[file:../magic/curses.org][magic/curses.org]] |
+| =magic/special/lf-daedra.h= | [[file:../magic/daedra.org][magic/daedra.org]] |
+
+* =src/media/=
+
+| Header | Documented in |
+|--------+---------------|
+| =media/lf-cinematics.h= | [[file:../media/cinematics.org][media/cinematics.org]] |
+| =media/lf-video-player.h= | [[file:../media/video.org][media/video.org]] |
+| =media/lf-video-sequence.h= | [[file:../media/video.org][media/video.org]] |
+
+* =src/mod/=
+
+| Header | Documented in |
+|--------+---------------|
+| =mod/lf-mod-host.h= | [[file:../mods/overview.org][mods/overview.org]] |
+
+* =src/physics/=
+
+| Header | Documented in |
+|--------+---------------|
+| =physics/lf-collision-world.h= | [[file:../physics/collision-world.org][physics/collision-world.org]] |
+| =physics/lf-head-bobber.h= | [[file:../physics/movement.org][physics/movement.org]] |
+| =physics/lf-motor-types.h= | [[file:../physics/movement.org][physics/movement.org]] |
+| =physics/lf-movement.h= | [[file:../physics/movement.org][physics/movement.org]] |
+| =physics/lf-player-motor.h= | [[file:../physics/movement.org][physics/movement.org]] |
+| =physics/lf-water.h= | [[file:../physics/water.org][physics/water.org]] |
+| =physics/lf-water-renderer.h= | [[file:../physics/water.org][physics/water.org]] |
+
+* =src/quest/=
+
+| Header | Documented in |
+|--------+---------------|
+| =quest/lf-quest-certify.h= | [[file:../testing/certification.org][testing/certification.org]] |
+| =quest/lf-quest-dfu.h= | [[file:../quests/front-ends.org][quests/front-ends.org]] |
+| =quest/lf-quest.h= | [[file:../quests/vm.org][quests/vm.org]] |
+| =quest/lf-quest-library.h= | [[file:../quests/front-ends.org][quests/front-ends.org]] |
+| =quest/lf-quest-lists.h= | [[file:../quests/offers.org][quests/offers.org]] |
+| =quest/lf-quest-machine.h= | [[file:../quests/vm.org][quests/vm.org]] |
+| =quest/lf-quest-qbn.h= | [[file:../quests/front-ends.org][quests/front-ends.org]] |
+| =quest/lf-quest-session-world.h= | [[file:../quests/world.org][quests/world.org]] |
+| =quest/lf-quest-types.h= | [[file:../quests/ir.org][quests/ir.org]] |
+| =quest/lf-quest-world.h= | [[file:../quests/vm.org][quests/vm.org]] |
+
+* =src/quest/special/=
+
+| Header | Documented in |
+|--------+---------------|
+| =quest/special/lf-main-quest.h= | [[file:../quests/main-quest.org][quests/main-quest.org]] |
+
+* =src/rules/=
+
+| Header | Documented in |
+|--------+---------------|
+| =rules/lf-formulas.h= | [[file:../rules/formulas.org][rules/formulas.org]] |
+| =rules/lf-name-generator.h= | [[file:../rules/names.org][rules/names.org]] |
+| =rules/lf-random.h= | [[file:../rules/random.org][rules/random.org]] |
+| =rules/lf-tables.h= | [[file:../rules/tables.org][rules/tables.org]] |
+
+* =src/save/=
+
+| Header | Documented in |
+|--------+---------------|
+| =save/lf-save-game.h= | [[file:../save/save-games.org][save/save-games.org]] |
+
+* =src/save/classic/=
+
+| Header | Documented in |
+|--------+---------------|
+| =save/classic/lf-classic-import.h= | [[file:../save/classic.org][save/classic.org]] |
+| =save/classic/lf-classic-records.h= | [[file:../save/classic.org][save/classic.org]] |
+| =save/classic/lf-classic-saves.h= | [[file:../save/classic.org][save/classic.org]] |
+| =save/classic/lf-classic-save-tree.h= | [[file:../save/classic.org][save/classic.org]] |
+| =save/classic/lf-classic-save-vars.h= | [[file:../save/classic.org][save/classic.org]] |
+
+* =src/scripting/=
+
+| Header | Documented in |
+|--------+---------------|
+| =scripting/lf-script-api.h= | [[file:../mods/scripting-api.org][mods/scripting-api.org]] |
+
+* =src/session/=
+
+| Header | Documented in |
+|--------+---------------|
+| =session/lf-session.h= | [[file:../session/session.org][session/session.org]] |
+
+* =src/society/=
+
+| Header | Documented in |
+|--------+---------------|
+| =society/lf-faction-table.h= | [[file:../society/factions.org][society/factions.org]] |
+| =society/lf-guild.h= | [[file:../society/guilds.org][society/guilds.org]] |
+| =society/lf-guild-manager.h= | [[file:../society/guilds.org][society/guilds.org]] |
+
+* =src/talk/=
+
+| Header | Documented in |
+|--------+---------------|
+| =talk/lf-macro-context.h= | [[file:../talk/macros.org][talk/macros.org]] |
+| =talk/lf-macros.h= | [[file:../talk/macros.org][talk/macros.org]] |
+| =talk/lf-rumor-mill.h= | [[file:../talk/rumors.org][talk/rumors.org]] |
+| =talk/lf-talk-manager.h= | [[file:../talk/talk.org][talk/talk.org]] |
+
+* =src/travel/=
+
+| Header | Documented in |
+|--------+---------------|
+| =travel/lf-encounters.h= | [[file:../travel/encounters.org][travel/encounters.org]] |
+| =travel/lf-travel.h= | [[file:../travel/fast-travel.org][travel/fast-travel.org]] |
+| =travel/lf-travel-map.h= | [[file:../travel/travel-map.org][travel/travel-map.org]] |
+| =travel/lf-travel-time.h= | [[file:../travel/fast-travel.org][travel/fast-travel.org]] |
+
+* =src/ui/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/lf-ui-button.h= | [[file:../ui/frames.org][ui/frames.org]] |
+| =ui/lf-ui-events.h= | [[file:../ui/events.org][ui/events.org]] |
+| =ui/lf-ui-font-string.h= | [[file:../ui/frames.org][ui/frames.org]] |
+| =ui/lf-ui-frame.h= | [[file:../ui/frames.org][ui/frames.org]] |
+| =ui/lf-ui-hud.h= | [[file:../ui/hud.org][ui/hud.org]] |
+| =ui/lf-ui-manager.h= | [[file:../ui/frames.org][ui/frames.org]] |
+| =ui/lf-ui-skin-classic.h= | [[file:../ui/skins.org][ui/skins.org]] |
+| =ui/lf-ui-skin.h= | [[file:../ui/skins.org][ui/skins.org]] |
+| =ui/lf-ui-skin-modern.h= | [[file:../ui/skins.org][ui/skins.org]] |
+| =ui/lf-ui-texture.h= | [[file:../ui/frames.org][ui/frames.org]] |
+
+* =src/ui/addons/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/addons/lf-ui-addon-host.h= | [[file:../ui/addons.org][ui/addons.org]] |
+
+* =src/ui/windows/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/lf-ui-character-sheet.h= | [[file:../ui/windows.org][ui/windows.org]] |
+| =ui/windows/lf-ui-death-screen.h= | [[file:../ui/windows.org][ui/windows.org]] |
+| =ui/windows/lf-ui-inventory-window.h= | [[file:../ui/windows.org][ui/windows.org]] |
+| =ui/windows/lf-ui-loot-window.h= | [[file:../ui/windows.org][ui/windows.org]] |
+| =ui/windows/lf-ui-options-window.h= | [[file:../ui/windows.org][ui/windows.org]] |
+| =ui/windows/lf-ui-pause-menu.h= | [[file:../ui/windows.org][ui/windows.org]] |
+| =ui/windows/lf-ui-rest-window.h= | [[file:../ui/windows.org][ui/windows.org]] |
+| =ui/windows/lf-ui-save-window.h= | [[file:../ui/windows.org][ui/windows.org]] |
+| =ui/windows/lf-ui-windows.h= | [[file:../ui/windows.org][ui/windows.org]] |
+
+* =src/ui/windows/automap/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/automap/lf-ui-automap-view.h= | [[file:../automap/windows.org][automap/windows.org]] |
+| =ui/windows/automap/lf-ui-automap-window.h= | [[file:../automap/windows.org][automap/windows.org]] |
+| =ui/windows/automap/lf-ui-exterior-automap-window.h= | [[file:../automap/windows.org][automap/windows.org]] |
+
+* =src/ui/windows/bank/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/bank/lf-ui-bank-window.h= | [[file:../economy/windows.org][economy/windows.org]] |
+
+* =src/ui/windows/chargen/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/chargen/lf-character-document.h= | [[file:../ui/chargen.org][ui/chargen.org]] |
+| =ui/windows/chargen/lf-chargen.h= | [[file:../ui/chargen.org][ui/chargen.org]] |
+| =ui/windows/chargen/lf-chargen-windows.h= | [[file:../ui/chargen.org][ui/chargen.org]] |
+
+* =src/ui/windows/court/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/court/lf-ui-court-window.h= | [[file:../crime/court.org][crime/court.org]] |
+
+* =src/ui/windows/credits/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/credits/lf-ui-credits-window.h= | [[file:../quests/main-quest.org][quests/main-quest.org]] |
+
+* =src/ui/windows/daedra/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/daedra/lf-ui-daedra-window.h= | [[file:../magic/daedra.org][magic/daedra.org]] |
+
+* =src/ui/windows/guild/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/guild/lf-ui-guild-window.h= | [[file:../society/windows.org][society/windows.org]] |
+
+* =src/ui/windows/magic/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/magic/lf-ui-active-effects.h= | [[file:../ui/magic-windows.org][ui/magic-windows.org]] |
+| =ui/windows/magic/lf-ui-effect-choice-window.h= | [[file:../ui/magic-windows.org][ui/magic-windows.org]] |
+| =ui/windows/magic/lf-ui-item-maker-window.h= | [[file:../ui/magic-windows.org][ui/magic-windows.org]] |
+| =ui/windows/magic/lf-ui-potion-maker-window.h= | [[file:../ui/magic-windows.org][ui/magic-windows.org]] |
+| =ui/windows/magic/lf-ui-spellbook-window.h= | [[file:../ui/magic-windows.org][ui/magic-windows.org]] |
+| =ui/windows/magic/lf-ui-spellmaker-window.h= | [[file:../ui/magic-windows.org][ui/magic-windows.org]] |
+| =ui/windows/magic/lf-ui-use-magic-item-window.h= | [[file:../ui/magic-windows.org][ui/magic-windows.org]] |
+
+* =src/ui/windows/merchant/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/merchant/lf-ui-merchant-window.h= | [[file:../economy/windows.org][economy/windows.org]] |
+
+* =src/ui/windows/quest/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/quest/lf-ui-message-box.h= | [[file:../ui/windows.org][ui/windows.org]] |
+| =ui/windows/quest/lf-ui-quest-journal-window.h= | [[file:../quests/windows.org][quests/windows.org]] |
+| =ui/windows/quest/lf-ui-quest-offer-window.h= | [[file:../quests/windows.org][quests/windows.org]] |
+
+* =src/ui/windows/talk/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/talk/lf-ui-talk-window.h= | [[file:../ui/windows.org][ui/windows.org]] |
+
+* =src/ui/windows/tavern/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/tavern/lf-ui-tavern-window.h= | [[file:../economy/windows.org][economy/windows.org]] |
+
+* =src/ui/windows/travel/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/travel/lf-ui-travel-map-window.h= | [[file:../travel/travel-map.org][travel/travel-map.org]] |
+
+* =src/util/=
+
+| Header | Documented in |
+|--------+---------------|
+| =util/lf-fs.h= | [[file:core.org][api/core.org]] |
+
+* =src/vfs/=
+
+| Header | Documented in |
+|--------+---------------|
+| =vfs/lf-install.h= | [[file:core.org][api/core.org]] |
+| =vfs/lf-install-locator.h= | [[file:../architecture.org][architecture.org]] |
+| =vfs/lf-vfs.h= | [[file:../assets/overview.org][assets/overview.org]] |
+
+* =src/world/=
+
+| Header | Documented in |
+|--------+---------------|
+| =world/lf-building-directory.h= | [[file:../world/buildings.org][world/buildings.org]] |
+| =world/lf-climate.h= | [[file:../world/locations.org][world/locations.org]] |
+| =world/lf-collision-geometry.h= | [[file:../physics/collision-world.org][physics/collision-world.org]] |
+| =world/lf-coords.h= | [[file:../world/scene.org][world/scene.org]] |
+| =world/lf-dungeon-builder.h= | [[file:../world/spaces.org][world/spaces.org]] |
+| =world/lf-interior-builder.h= | [[file:../world/interiors.org][world/interiors.org]] |
+| =world/lf-lighting.h= | [[file:../world/lighting.org][world/lighting.org]] |
+| =world/lf-location-builder.h= | [[file:../world/terrain.org][world/terrain.org]] |
+| =world/lf-overworld.h= | [[file:../world/overworld.org][world/overworld.org]] |
+| =world/lf-scene.h= | [[file:../world/scene.org][world/scene.org]] |
+| =world/lf-scene-object.h= | [[file:../world/scene.org][world/scene.org]] |
+| =world/lf-streaming-plan.h= | [[file:../world/terrain.org][world/terrain.org]] |
+| =world/lf-terrain-sampler.h= | [[file:../world/overworld.org][world/overworld.org]] |
+| =world/lf-terrain-tiles.h= | [[file:../world/terrain.org][world/terrain.org]] |
+| =world/lf-transform.h= | [[file:../world/locations.org][world/locations.org]] |
+| =world/lf-weather.h= | [[file:../world/weather.org][world/weather.org]] |
+| =world/lf-weather-view.h= | [[file:../world/weather.org][world/weather.org]] |
+| =world/lf-world.h= | [[file:../world/spaces.org][world/spaces.org]] |
+| =world/lf-world-nature.h= | [[file:../world/terrain.org][world/terrain.org]] |
+| =world/lf-world-time.h= | [[file:../world/terrain.org][world/terrain.org]] |

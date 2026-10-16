@@ -1,0 +1,12 @@
+#+title: Library API
+#+description: The public C API of liblibrefall: the core headers and a map of every public header to the page that documents it
+#+authors: Zach Podbielniak
+#+categories: librefall api index
+#+created: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 0.1.0
+
+=liblibrefall= is one GObject library (=Lf= / =lf_= / =LF_=, GIR namespace =Librefall-1=); the game, =lf-dump=, =config.c=, C mods and introspected languages all use it.  Its reference documentation is the gtk-doc comments in the public headers (=src/**/*.h= without =-private=), which =make gir= turns into =build/<type>/gir/Librefall-1.gir=; the org pages describe each subsystem's design around them.
+
+- [[file:core.org][core.org]]: the umbrella header, forward declarations, enums and their nicks, the =LF_ERROR= domain, the version, the case-insensitive file helpers and =LfInstall=
+- [[file:headers.org][headers.org]]: every public header and the page that documents it (=make tests= checks that none is missing: =tests/test-m7-docs.c=)

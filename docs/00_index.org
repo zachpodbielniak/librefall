@@ -3,12 +3,13 @@
 #+authors: Zach Podbielniak
 #+categories: librefall index
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.4.0
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 0.5.0
 
 * Overview
 
-- [[file:manual/00_index.org][manual/]]: the user manual: installing, playing, the main quest, options, mods, troubleshooting
+- [[file:manual/00_index.org][manual/]]: the user manual: installing and building, the game data, running, controls, playing, saves, every option, =config.c= and hooks, mods and UI addons, the third-person and other added features, the main quest, known differences, troubleshooting
+- [[file:api/00_index.org][api/]]: the library's core headers and a map of every public header to its page
 - [[file:architecture.org][architecture.org]]: layers, data flow and startup order
 - [[file:building.org][building.org]]: Fedora packages, make targets, build options
 - [[file:roadmap.org][roadmap.org]]: milestone and phase plan, DFO-inspired feature backlog
@@ -44,5 +45,5 @@
 - [[file:save/00_index.org][save/]]: save games, quick and auto saves, persistence of every subsystem
 - [[file:audio/00_index.org][audio/]]: the DAGGER.SND sound library, sound events, positional sound effects, music and ambience
 - [[file:media/00_index.org][media/]]: VID and FLC cinematics, the intro sequence, the in-game cinematics queue (M7)
-- [[file:testing/00_index.org][testing/]]: test layers, the certification scripts (M7) and the manual play-through checklist
+- [[file:testing/00_index.org][testing/]]: test layers (=make tests=, =test-arena2=, =test-play=, =test-window=, =test-certify=, the perf scenes), the certification scripts (M7) and the manual play-through checklist (M2 to M7)
 - [[file:features/00_index.org][features/]]: optional gameplay features

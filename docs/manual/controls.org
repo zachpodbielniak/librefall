@@ -1,0 +1,139 @@
+#+title: Controls and key bindings
+#+description: The default keys and mouse, the activation modes, the mouse lock, and how to rebind keys in the options window, config.yaml or config.c
+#+authors: Zach Podbielniak
+#+categories: librefall manual
+#+created: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 1.0.0
+
+The game reads named actions, never raw keys.  Every action can have several keys, and every key can be changed.  The defaults follow Daggerfall Unity's, with the few differences noted below.
+
+* Default keys
+
+** Moving
+
+| Action | Keys | Notes |
+|--------+------+-------|
+| =move-forward= / =move-backward= | W, Up / S, Down | |
+| =strafe-left= / =strafe-right= | A / D | |
+| =turn-left= / =turn-right= | Left / Right | 90 degrees per second |
+| =run= | Left Shift | held |
+| =sneak= | Left Control | held, or a toggle with =controls.toggle-sneak= |
+| =jump= | Space | also swims up, and lets go of a wall with advanced climbing |
+| =crouch= | C | also dives while swimming, and lets go of a wall with advanced climbing |
+| mouse | look | =camera.mouse-sensitivity=, =camera.invert-y= |
+
+Climbing has no key of its own: walk into a wall and keep pushing; a Climbing skill check decides whether you take hold (see [[file:playing.org][playing.org]]).
+
+** Acting
+
+| Action | Keys | Notes |
+|--------+------+-------|
+| =activate= | E | open doors, pull levers, talk to people, pick up items, loot bodies, enter buildings |
+| =attack= | left mouse button | swing the weapon; with a spell ready, cast it.  =controls.weapon-swing-mode= decides how: =vanilla= (hold the button and drag the mouse: the direction picks the swing), =click= or =hold= |
+| =ready-weapon= | Z | draw or sheathe the weapon (an attack with the weapon sheathed draws it) |
+| =mode-steal= / =mode-grab= / =mode-info= / =mode-talk= | F1 / F2 / F3 / F4 | the activation mode, below |
+
+** Magic
+
+| Action | Keys | Notes |
+|--------+------+-------|
+| =cast-spell= | Backspace | the spellbook: pick a spell to ready |
+| =spellbook= | B | the spellbook |
+| =recast-spell= | Q | ready the last spell again |
+| =abort-spell= | X | forget the ready spell (Daggerfall Unity binds E, which is librefall's activate) |
+| =use-magic-item= | U, N | the use magic item window |
+| =spellmaker= / =potion-maker= / =item-maker= | F8 / F10 / Equal | developer shortcuts: in a normal game these work through the Mages Guild's services; with =debug.spellmaker-anywhere= they open anywhere |
+
+** Windows
+
+| Action | Keys |
+|--------+------|
+| =inventory= | I |
+| =character-sheet= | F7 |
+| =quest-journal= | L |
+| =automap= | M |
+| =travel-map= | V |
+| =rest= | R |
+| =pause= | Escape |
+
+** Camera, saving and the rest
+
+| Action | Keys | Notes |
+|--------+------+-------|
+| =toggle-camera= | F5 | first person and third person |
+| =toggle-free-camera= | F6 | a free-flying camera; the body stays where it stood |
+| =quicksave= / =quickload= | F9 / F12 | the =quicksave= slot |
+| =screenshot= | F11 | |
+
+The authoritative list is the =input:= section of =librefall --generate-yaml-config= (the generated [[file:../../data/default-config.yaml][data/default-config.yaml]]).
+
+* The activation modes
+
+Daggerfall's four modes change what =activate= does to people and things:
+
+| Mode | Key | People | Things |
+|------+-----+--------+--------|
+| grab (default) | F2 | talk, or use their service | open, take, use |
+| talk | F4 | talk | as grab |
+| info | F3 | "You see ..." | describe what it is, never act on it (Daggerfall Unity still opens doors here) |
+| steal | F1 | pickpocket (a crime if seen) | pick a locked door's lock, take what is not yours |
+
+The mode stays until another mode key is pressed; there is no on-screen mode indicator yet ([[file:differences.org][differences.org]]).
+
+* The mouse
+
+- The game locks the mouse pointer to the window at the first frame (mouse look).  Escape releases it; a click in the window locks it again; losing the window's focus releases it.
+- A second Escape, with the pointer released, opens the pause menu (Save, Load, Exit, volumes, Head Bobbing, Options, Continue).  In windows, Escape closes the top window (in character creation it steps back).
+- Windows take the pointer as long as they are open.  In Wayland sessions the lock is a real one when librefall was built with the Wayland backend ([[file:installing.org][installing.org]]; otherwise see [[file:troubleshooting.org][troubleshooting.org]]).
+
+* Rebinding
+
+** In the game
+
+Pause (Escape twice), *Options*, the *Keys* page.  Click an action, then press the key: it replaces the action's first key (other keys stay).  Escape cancels, Backspace unbinds the action.  The status line names any other action already bound to the same key.  The new binding works at once and is saved to =~/.config/librefall/config.yaml=.
+
+** In config.yaml
+
+#+begin_src yaml
+input:
+  activate: ["E", "MouseRight"]
+  quicksave: ["F5"]
+  toggle-camera: ["Tab"]
+  screenshot: []            # unbound
+#+end_src
+
+Only the actions you list change; the others keep their defaults.  Key names are case-insensitive:
+
+- letters =A= .. =Z=, digits =0= .. =9=, =F1= .. =F12=, keypad =KP0= .. =KP9=, =KPEnter=, =KPAdd=, =KPSubtract=;
+- =Space=, =Escape=, =Enter= (=Return=), =Tab=, =Backspace=, =Insert=, =Delete=, =Home=, =End=, =PageUp=, =PageDown=, =CapsLock=, =Pause=;
+- =Up=, =Down=, =Left=, =Right=; =LeftShift=, =RightShift=, =LeftControl=, =RightControl=, =LeftAlt=, =RightAlt=;
+- =Apostrophe=, =Comma=, =Minus=, =Period=, =Slash=, =Semicolon=, =Equal=, =LeftBracket=, =Backslash=, =RightBracket=, =Grave=;
+- =MouseLeft=, =MouseRight=, =MouseMiddle=, =MouseSide=, =MouseExtra=.
+
+An unknown name is warned about and skipped; the action keeps its other keys.
+
+** In config.c
+
+#+begin_src c
+static const gchar * const quicksave_keys[] = { "F5", NULL };
+
+lf_config_set_binding(config, "quicksave", quicksave_keys);
+#+end_src
+
+A handler of the =input-action= hook can also take a key over for a mod or for =config.c= ([[file:c-config.org][c-config.org]]).
+
+* Controls options
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =camera.mouse-sensitivity= | 0.15 | degrees per pixel of mouse movement |
+| =camera.invert-y= | false | invert vertical look |
+| =controls.toggle-sneak= | false | the sneak key toggles |
+| =controls.head-bobbing= | true | the first-person head bob (also in the pause menu) |
+| =controls.handedness= | =right= | the weapon's hand: =right=, =left=, =by-hand= or =dual-wield= |
+| =controls.weapon-swing-mode= | =vanilla= | =vanilla=, =click= or =hold= |
+| =controls.weapon-sensitivity= | 1 | how far a vanilla drag must go to swing |
+| =controls.camera-recoil= | =high= | camera shake when hit: =off= .. =very-high= |
+
+All options: [[file:options.org][options.org]].  For developers: [[file:../game/input.org][game/input.org]].

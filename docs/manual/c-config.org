@@ -1,0 +1,157 @@
+#+title: The C configuration
+#+description: config.c for players: what it can do, where it lives, a complete example with options, key bindings, features and hooks, and how hooks work
+#+authors: Zach Podbielniak
+#+categories: librefall manual
+#+created: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 1.0.0
+
+=config.yaml= sets values; =config.c= is a small C program that runs inside the game at start-up, the way suckless tools and window managers are configured.  It can set every option, rebind keys, switch features, and attach handlers to the game's *hooks*: named moments (entering a location, a travel request, a cinematic about to play, the main quest's ending) where your code can watch, change, veto or replace what happens.
+
+It is trusted code.  Never load a =config.c= you did not write or read.
+
+* Where it lives
+
+1. =--c-config FILE= (a missing or failing file stops the game, exit status 3);
+2. =~/.config/librefall/config.c=;
+3. the system's =/etc/librefall/config.c= and =PREFIX/share/librefall/config.c=;
+4. =data/config.c= of the source tree, for development builds.
+
+=--no-c-config= skips it.  Start from the template, or from the example below:
+
+#+begin_src sh
+librefall --generate-c-config > ~/.config/librefall/config.c
+#+end_src
+
+* How it runs
+
+- librefall compiles it with =gcc= (through crispy; the machine that plays needs =gcc=, =pkgconf-pkg-config= and =glib2-devel=) the first time it changes, and caches the result in =~/.cache/librefall/config/= under a hash of the source, its flags and the compiler.  Later starts load the cached object at once; =librefall --recompile= forces a build and exits.
+- It runs after =config.yaml= and before the command line: what it sets overrides the YAML and is overridden by =-s= and the other flags.
+- Its entry point is =lf_config_init(LfConfig *config, LfHookBus *hooks)=.  Returning =FALSE= rejects it: every option, binding and feature it changed is restored and every hook it connected is removed.  A =config.c= that fails to compile is reported and skipped; the YAML stays in effect.
+- Extra compiler flags: =#define CRISPY_PARAMS "$(pkg-config --cflags --libs json-glib-1.0)"= (shell-expanded).
+
+* A complete example
+
+This configuration sets two options by property and one by its YAML text, binds quick save to F5, turns the =hud= overlay off, and uses all four kinds of hooks.  It is checked: it compiles and runs with =librefall --c-config config.c --list-features=.
+
+#+begin_src c
+/*
+ * config.c - my librefall configuration
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#include <librefall/librefall.h>
+
+/* broadcast: tell me where I am */
+static gboolean
+on_location_enter(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)user_data;
+
+	g_message("entered %s (%s)",
+	          lf_hook_event_get_string(event, "location-name"),
+	          lf_hook_event_get_string(event, "region-name"));
+	return FALSE;
+}
+
+/* decision: no fast travel between 22:00 and 06:00 */
+static gboolean
+on_travel_request(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	gint64 hour;
+
+	(void)user_data;
+
+	hour = lf_hook_event_get_int(event, "hour", 12);
+	if (hour < 6 || hour >= 22)
+		lf_hook_event_vote(event, LF_HOOK_DECISION_DENY);
+	return FALSE;
+}
+
+/* consumable: skip the curse dreams, keep every other cinematic */
+static gboolean
+on_quest_video(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)user_data;
+
+	return g_strcmp0(lf_hook_event_get_string(event, "reason"), "curse") == 0;
+}
+
+/* broadcast: note which ending the main quest reached */
+static gboolean
+on_game_completed(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)user_data;
+
+	g_message("the main quest ended: %s",
+	          lf_hook_event_get_string(event, "ending"));
+	return FALSE;
+}
+
+G_MODULE_EXPORT gboolean
+lf_config_init(
+	LfConfig  *config,
+	LfHookBus *hooks
+){
+	static const gchar * const quicksave_keys[] = { "F5", NULL };
+	g_autoptr(GError) error = NULL;
+
+	/* options: GObject properties named like the YAML keys ... */
+	g_object_set(config,
+	             "camera-distance", 5.0,
+	             "enhancements-advanced-climbing", TRUE,
+	             NULL);
+	/* ... or the YAML text of any key */
+	if (!lf_config_set_from_string(config, "quests.after-ending", "credits", &error)) {
+		g_warning("config.c: %s", error->message);
+		return FALSE;
+	}
+
+	/* keys and features */
+	lf_config_set_binding(config, "quicksave", quicksave_keys);
+	lf_config_set_feature_enabled(config, "hud", FALSE);
+
+	/* hooks; lower priority runs first */
+	lf_hook_bus_connect(hooks, LF_HOOK_LOCATION_ENTER, on_location_enter,
+	                    NULL, NULL, LF_HOOK_PRIORITY_DEFAULT);
+	lf_hook_bus_connect(hooks, LF_HOOK_TRAVEL_REQUEST, on_travel_request,
+	                    NULL, NULL, LF_HOOK_PRIORITY_DEFAULT);
+	lf_hook_bus_connect(hooks, LF_HOOK_QUEST_VIDEO, on_quest_video,
+	                    NULL, NULL, LF_HOOK_PRIORITY_EARLY);
+	lf_hook_bus_connect(hooks, LF_HOOK_GAME_COMPLETED, on_game_completed,
+	                    NULL, NULL, LF_HOOK_PRIORITY_DEFAULT);
+	return TRUE;
+}
+#+end_src
+
+* Options
+
+Every =config.yaml= key is a GObject property of =LfConfig= named =section-key=: =camera.distance= is ="camera-distance"=, =enhancements.advanced-climbing= is ="enhancements-advanced-climbing"=.  Set them with =g_object_set()=, with the typed setters of =src/config/lf-config.h= (=lf_config_set_camera_mode()=, =lf_config_set_arena2_path()=, =lf_config_set_start_location()=, ...), or with =lf_config_set_from_string(config, "section.key", "value", &error)=, which takes the same text as YAML and =-s=.  The keys are listed in [[file:options.org][options.org]].
+
+* Hooks
+
+A handler is a function =gboolean handler(LfHookEvent *event, gpointer user_data)= connected to a hook point with =lf_hook_bus_connect(hooks, POINT, handler, user_data, destroy, priority)=.  Lower priorities run first (=LF_HOOK_PRIORITY_EARLY= is -100, =LF_HOOK_PRIORITY_DEFAULT= 0).  The event carries named fields (=lf_hook_event_get_string()=, =get_int()=, =get_double()=, =get_boolean()=, =get_object()=); what each hook carries is listed in [[file:../hooks/reference.org][hooks/reference.org]].
+
+Each hook point has one of four *reductions*:
+
+| Reduction | Every handler runs? | The return value | Example points |
+|-----------+---------------------+------------------+----------------|
+| broadcast | yes | ignored | =location-enter=, =dungeon-enter=, =new-game=, =level-up=, =quest-started=, =curse-changed=, =game-completed= |
+| consumable | until one returns =TRUE= | =TRUE= consumes the event: later handlers and the game's default action do not run | =input-action=, =activate=, =npc-clicked=, =quest-video=, =enemy-sound= |
+| decision | yes | ignored; handlers vote with =lf_hook_event_vote(event, LF_HOOK_DECISION_DENY)= (or =ALLOW=); a deny wins | =travel-request=, =enter-building= |
+| transform | yes | ignored; handlers may replace the subject with =lf_hook_event_set_subject()= | =asset-texture=, =asset-model=, =spawn-flat= |
+
+Handlers connected by =config.c= belong to the owner ="c-config"=, so a rejected configuration removes them all.  The full model is in [[file:../hooks/overview.org][hooks/overview.org]] and [[file:../configuration/c-config.org][configuration/c-config.org]]; =data/example-config.c= in the source tree shows the reductions too.
+
+* Scripts instead of C
+
+The same hooks are open to Lua, Python and JavaScript mods (=lf.on("location-enter", "handler")=), which need no compiler: [[file:mods.org][mods.org]].

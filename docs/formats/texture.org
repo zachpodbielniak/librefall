@@ -1,0 +1,48 @@
+#+title: TEXTURE.nnn
+#+description: The texture and billboard archives: file layout, compression, the solid-colour archives, spectral archives, LfTextureFile and Daggerfall Unity provenance
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The =TEXTURE.000= .. =TEXTURE.511= files of ARENA2 (472 of them in a complete install) hold every world texture and every billboard: wall and floor textures, nature flats, people, monsters (each animation an archive record with several frames), light sources.  =LfTextureFile= (=src/formats/lf-texture-file.h=) reads one archive and decodes frames on request into =LfIndexedImage= ([[file:img.org][img.org]]), palette indices that the asset layer expands with =ART_PAL.COL= ([[file:../assets/overview.org][assets/overview.org]]).
+
+Ported from Daggerfall Unity's =API/TextureFile.cs= and =API/BaseImageFile.cs= (MIT); see [[file:../licenses.org][licenses.org]].
+
+* Layout
+
+| Offset | Type | Field |
+|--------+------+-------|
+| 0 | =i16= | record count, then a NUL-terminated description |
+| 26 | 20 bytes per record | =i16= type, =i32= record offset, =i16= type, =i32= unknown, 8 zero bytes |
+| record | 28 bytes | =i16= offset x, y; =i16= width, height; =i16= compression; =u32= size; =u32= data offset; =i16= normal; =u16= frames; =i16= unknown; =i16= scale x, y |
+
+Compression: =0x0000= uncompressed (rows of a 256-byte stride), =0x0108= image RLE and =0x1108= record RLE.  Width and height are limited to 4096; anything past the data fails with =LF_ERROR_INVALID_DATA=.
+
+The offsets place a billboard relative to its anchor; the signed scale (1/256ths) enlarges or shrinks a flat in the world (=lf_texture_file_get_scale()=).
+
+* Special archives
+
+- =TEXTURE.000= and =TEXTURE.001= hold no pixels: each record is a solid colour, palette index =record= (000) or =128 + record= (001), decoded to =LF_TEXTURE_SOLID_SIZE= (32) square images.  The file name passed to =lf_texture_file_new_from_bytes()= selects this mode.
+- Spectral archives (=lf_texture_file_is_spectral_archive()=): the ghost (273), the wraith (278) and Lysandus (473) are drawn translucent.
+
+* API
+
+| Function | Does |
+|----------+------|
+| =lf_texture_file_new_from_file(path, error)=, =new_from_bytes(bytes, filename, error)= | opens an archive |
+| =lf_texture_file_archive_from_name("TEXTURE.210")= | 210, or -1 for another name (any case) |
+| =get_description()=, =get_record_count()=, =get_frame_count(record)= | the archive's contents |
+| =get_size(record, &w, &h)=, =get_offset(record, &x, &y)=, =get_scale(record, &x, &y)= | a record's header |
+| =get_frame(record, frame, error)= | decodes one frame into a new =LfIndexedImage= |
+
+* Users
+
+=LfAssets= (world textures with mipmaps and the climate swaps), billboards of nature, people and enemies (=LfMobileBillboard=), the water renderer, spell effects and the UI.  A mod replaces a frame with an overlay file =textures/TEXTURE.nnn/<record>-<frame>.png= ([[file:../assets/overview.org][assets/overview.org]]).  =lf-dump texture ARENA2/TEXTURE.210 --out DIR= exports frames as PNG.
+
+* Tests
+
+=tests/test-formats-images.c= (=/formats/texture/*=): records, the solid-colour archives, truncated files and corrupt RLE; =make test-arena2= decodes every frame of every archive (472 archives, 11 211 frames on the Steam release).

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T13:30:00-04:00
-#+updated: 2026-10-16T01:00:00-04:00
-#+version: 0.5.0
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 0.6.0
 
 The scripted play-throughs (=make test-play=) prove the simulation and =make test-window= photographs the dungeon, the weapon, an enemy, every M3 window, the exterior and the death screen (review the PNGs it keeps); this list covers what only a person at the window can judge: what is drawn, how walking feels, and that input reaches the right place.  Run every item against the real data (=LIBREFALL_ARENA2= or the autodetected Steam/GOG install), from a release build (=make=).  Note failures as tickets with the command line, the seed (printed by =--no-window= runs, or set with =--seed=) and a screenshot.
 
@@ -244,3 +244,47 @@ Start a quick-start game (=librefall --new-game --quick-start=).  =make test-pla
 ** Errors to watch for
 
 No =CRITICAL= or =WARNING= from librefall or libregnum while walking a town, talking, trading, in the guild, bank, tavern and court windows, or across a save and load.  The one expected warning is still the missing SoundFont when none is installed.
+
+* M7: the whole game, the lanes, the main quest and the endings
+
+Use a scratch save directory (=--saves-dir /tmp/lf-saves=) and a release build.  =make test-certify= plays the opening, each guild's first quest, the main quest and every ending headless ([[file:certification.org][certification.org]]); =make test-play= and =make test-window= cover the lanes' scripts (=tests/play/m7-*.lua=, =tests/window/m7-*.lua=, =tests/window/movement-water.lua=).  This list is what a person judges at the window.  The player's view of the same features is the manual ([[file:../manual/00_index.org][manual/]]); tick each item against it, so the manual and the game agree.
+
+** Movement
+
+1. Push into a dungeon wall: after a moment the player takes hold (or not: the Climbing skill), rises while forward is held, and steps over the top.  With =-s enhancements.advanced-climbing=true=: back climbs down, strafe moves along the wall, jump lets go; pushing into a ceiling while climbing hangs; walking backwards off a ledge rappels down and catches the face; the pause menu's Save refuses while rappelling.
+2. Dungeon water: the surface is drawn, the view is tinted under water, swimming is slower, jump rises, C dives; with the head under water =lf.player.breath()= runs down and the player then drowns slowly; a fall into deep water does no damage (no landing).
+3. Outside, a water tile sinks the body, slows it and splashes the footsteps; Water Walking stands on it.
+4. The first-person head bob follows the walking cadence and stops with =controls.head-bobbing= off (pause menu box); third person does not bob.
+
+** Enemies
+
+1. An enemy that loses sight of the player around corners follows the corridors to where it last saw them (=enhancements.enemy-pathfinding=); with it off, it searches as in DFU.
+2. Bats and other fliers fly over the player's head; slaughterfish and dreugh swim in dungeon water and stay there; archers and spellcasters keep their distance and shoot.
+3. Humanoid enemies shout when they attack and when they are hit (=enhancements.combat-voices=); sneaking past a sleeping enemy does not wake it, a run does.
+
+** Rendering and performance
+
+1. The exterior shows the classic painted sky by day and night, distance fog that thickens with the weather, rain and snow falling in 3D, lightning flashes in storms; towns at night light their windows; dungeons are lit by many torches without lights popping in and out.
+2. Ghosts and wraiths are translucent; distant floor and wall textures do not shimmer (=video.texture-filter=, the default =point-mipmapped=); =point= shows the raw look.
+3. Resize the window and go fullscreen: the HUD and the windows scale in whole steps (=ui.scale= 0), cinematics fill the window without distortion.
+4. =librefall --new-game --quick-start --perf-log -=: outdoors in Daggerfall by day, in the wilderness and in Privateer's Hold the log shows 60 FPS at the defaults; walking across map pixels shows no hitch longer than a few frames ([[file:../world/performance.org][world/performance.org]]).
+
+** Curses, Daedra and artifacts
+
+1. =lf.special.infect("vampire")= from a script (or a vampire's bite): a day later the dream cinematic plays, three days later the curse, the "death" cinematic, the wake in a cemetery of the region, the clan's message; =curse-changed= fires.  The same for =werewolf= with its dream and the shapechange.
+2. On a Daedra's summoning day (=lf.world= time) a summoner of the Mages Guild offers the service; paying shows the summoned window with the Daedra's FLC animation and its words; Yes starts its quest, whose reward is the artifact.
+3. The artifact appears with its MAGIC.DEF name and works (the Oghma Infinium offers its bonus points on the character sheet; Azura's Star traps souls).
+
+** The main quest and the endings
+
+1. A new game starts the tutorial and =_BRISIEN=; the story reaches the player as in the classic game and the journal follows each story quest.
+2. Every story cinematic plays over the game from the user's ARENA2, cannot be skipped, and the game resumes where it was.
+3. From a save before the final choice, each of the seven endings plays its ending cinematic; afterwards: =quests.after-ending=continue= plays on, =credits= shows the credits window, =title= returns to the title menu.  =lf.mainquest.ending()= names the ending; a save after it keeps it.
+
+** The parity windows
+
+Open every window of [[file:../design/dfu-parity.org][design/dfu-parity.org]] marked =parity= or =partial= once (the new M7 windows included: books, transport, player history, the text input box, the travel-map teleport) and compare with the row's notes.
+
+** Errors to watch for
+
+No =CRITICAL= or =WARNING= from librefall or libregnum through any of the above.  Expected: the missing SoundFont warning when none is installed, GLFW's Wayland and libdecor messages.

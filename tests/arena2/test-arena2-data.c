@@ -6541,6 +6541,143 @@ test_m7_certify_harness(void)
 	cert_remove_tree(saves);
 }
 
+/* --- M7 docs (U7.5): the user manual's claims on real data --- */
+
+/*
+ * m7_docs_run:
+ * Runs build/<type>/@tool with @args (NULL-terminated) and
+ * LIBREFALL_ARENA2 set to the install; returns its standard output and
+ * fails the test with its standard error when it exits non-zero.
+ */
+static gchar *
+m7_docs_run(
+	const gchar         *tool,
+	const gchar * const *args
+){
+	g_autofree gchar *self = NULL;
+	g_autofree gchar *tests_dir = NULL;
+	g_autofree gchar *out_dir = NULL;
+	g_autofree gchar *binary = NULL;
+	g_autoptr(GPtrArray) argv = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *err = NULL;
+	g_auto(GStrv) env = NULL;
+	gchar *out = NULL;
+	gint status;
+	guint a;
+
+	self = g_file_read_link("/proc/self/exe", NULL);
+	g_assert_nonnull(self);
+	tests_dir = g_path_get_dirname(self);   /* .../tests/arena2 */
+	out_dir = g_path_get_dirname(tests_dir);
+	binary = g_build_filename(out_dir, "..", tool, NULL);
+
+	argv = g_ptr_array_new();
+	g_ptr_array_add(argv, binary);
+	for (a = 0; args[a] != NULL; a++)
+		g_ptr_array_add(argv, (gpointer)args[a]);
+	g_ptr_array_add(argv, NULL);
+
+	/* the isolated XDG directories of this test are inherited */
+	env = g_get_environ();
+	env = g_environ_setenv(env, LF_INSTALL_ENV, arena2, TRUE);
+	g_assert_true(g_spawn_sync(NULL, (gchar **)argv->pdata, env, G_SPAWN_DEFAULT,
+	                           NULL, NULL, &out, &err, &status, &error));
+	g_assert_no_error(error);
+	if (!g_spawn_check_wait_status(status, NULL))
+		g_error("%s %s failed:\n%s", tool, args[0], err);
+	return out;
+}
+
+/*
+ * The manual (docs/manual/game-data.org, getting-started.org,
+ * lf-dump.org) promises: a valid install holds ARCH3D.BSA, BLOCKS.BSA,
+ * MAPS.BSA, DAGGER.SND, WOODS.WLD and at least 472 TEXTURE.nnn files;
+ * --list-installs reports it valid; "--new-game --quick-start" plays
+ * headless; "lf-dump texture ARENA2/TEXTURE.210" lists an archive.
+ * Saves go to a temporary directory removed afterwards.
+ */
+static void
+test_m7_docs_manual(void)
+{
+	static const gchar *required[] = {
+		"ARCH3D.BSA", "BLOCKS.BSA", "MAPS.BSA", "DAGGER.SND", "WOODS.WLD"
+	};
+	g_autoptr(GPtrArray) textures = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *saves = NULL;
+	g_autofree gchar *listing = NULL;
+	g_autofree gchar *played = NULL;
+	g_autofree gchar *texture = NULL;
+	g_autofree gchar *dumped = NULL;
+	const gchar *list_args[] = { "--no-c-config", "--no-yaml-config", "--list-installs", NULL };
+	const gchar *play_args[14];
+	const gchar *dump_args[3];
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+
+	/* the validity table of game-data.org */
+	for (i = 0; i < G_N_ELEMENTS(required); i++) {
+		g_autofree gchar *path = NULL;
+
+		path = data_path(required[i]);
+		g_assert_nonnull(path);
+	}
+	textures = list_files("TEXTURE.???");
+	g_assert_cmpuint(textures->len, >=, 472);
+
+	/* librefall --list-installs: the environment's install, valid */
+	listing = m7_docs_run("librefall", list_args);
+	g_assert_nonnull(strstr(listing, "valid"));
+	g_test_message("%s", listing);
+
+	/* librefall --new-game --quick-start, headless, with scratch saves */
+	saves = g_dir_make_tmp("lf-arena2-m7-docs-XXXXXX", &error);
+	g_assert_no_error(error);
+	play_args[0] = "--no-window";
+	play_args[1] = "--no-yaml-config";
+	play_args[2] = "--no-c-config";
+	play_args[3] = "--no-mods";
+	play_args[4] = "--new-game";
+	play_args[5] = "--quick-start";
+	play_args[6] = "--seed";
+	play_args[7] = "1";
+	play_args[8] = "--fixed-dt";
+	play_args[9] = "0.0166";
+	play_args[10] = "--frames=120";
+	play_args[11] = "--saves-dir";
+	play_args[12] = saves;
+	play_args[13] = NULL;
+	played = m7_docs_run("librefall", play_args);
+	g_test_message("%s", played);
+
+	/* lf-dump texture ARENA2/TEXTURE.210 */
+	texture = data_path("TEXTURE.210");
+	g_assert_nonnull(texture);
+	dump_args[0] = "texture";
+	dump_args[1] = texture;
+	dump_args[2] = NULL;
+	dumped = m7_docs_run("lf-dump", dump_args);
+	g_assert_cmpuint(strlen(dumped), >, 0);
+
+	/* the scratch save directory: whatever an autosave wrote, then itself */
+	{
+		g_autoptr(GDir) dir = NULL;
+		const gchar *name;
+
+		dir = g_dir_open(saves, 0, NULL);
+		while (dir != NULL && (name = g_dir_read_name(dir)) != NULL) {
+			g_autofree gchar *path = NULL;
+
+			path = g_build_filename(saves, name, NULL);
+			g_unlink(path);
+		}
+		g_rmdir(saves);
+	}
+}
+
 gint
 main(
 	gint    argc,
@@ -6654,6 +6791,8 @@ main(
 	g_test_add_func("/arena2/m7/polish/books", test_m7_polish_books);
 	/* M7 certification harness (U7.2) */
 	g_test_add_func("/arena2/m7/certify/harness", test_m7_certify_harness);
+	/* M7 docs (U7.5) */
+	g_test_add_func("/arena2/m7/docs/manual", test_m7_docs_manual);
 
 	return g_test_run();
 }

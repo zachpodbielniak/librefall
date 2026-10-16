@@ -1,0 +1,83 @@
+#+title: Installing and building
+#+description: The Fedora packages librefall needs, building it from source, the SoundFont for music and the Wayland backend
+#+authors: Zach Podbielniak
+#+categories: librefall manual
+#+created: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 1.0.0
+
+librefall is built from source with GNU make and gcc.  It brings its engine, libregnum, as a git submodule (which in turn brings graylib, raylib, yaml-glib and crispy), so the system only has to provide ordinary development packages.  Nothing is downloaded at build time.
+
+* Fedora packages
+
+| Purpose | Packages | Needed for |
+|---------+----------+------------|
+| Toolchain | =gcc make pkgconf-pkg-config git= | always |
+| GLib stack | =glib2-devel json-glib-devel libyaml-devel libsoup3-devel libdex-devel= | always (=glib-2.0=, =gobject-2.0=, =gio-2.0=, =gmodule-2.0=, =json-glib-1.0= and =yaml-0.1= are checked by =make check-deps=) |
+| libregnum's extras | =openssl-devel sqlite-devel libpq-devel zlib-ng-compat-devel readline-devel= | always (libregnum links them) |
+| Graphics (raylib through graylib) | =mesa-libGL-devel libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel= | always |
+| Wayland backend | =wayland-devel libxkbcommon-devel= | strongly recommended in a Wayland session: a real mouse lock (see below) |
+| Introspection | =gobject-introspection-devel= | the =Librefall-1= typelib (PyGObject and Gjs mods); =BUILD_GIR=0= skips it |
+| Scripting backends | =luajit-devel python3-devel python3-gobject gjs-devel= | Lua, Python and JavaScript mods and UI addons (each optional; a missing backend fails only the mods that need it) |
+| Music | =fluid-soundfont-gm= | at run time: a General MIDI SoundFont for the MIDI music |
+| crispy C mods and =config.c= | =gcc pkgconf-pkg-config glib2-devel= | at run time, on the machine that plays |
+| Sanitizer builds | =libasan libubsan= | developers only (=make DEBUG=1 ASAN=1=) |
+| Windowed checks | =mutter dbus-daemon=, or =xorg-x11-server-Xvfb= | developers only (=make test-window= without a desktop) |
+
+On a mutable Fedora install these come from =dnf=; on an image-based system (Silverblue, Kinoite, Immutablue and its derivatives) add them to the image build, or use =bootc usr-overlay= for a temporary experiment.  The build itself needs no root and installs nothing.
+
+** The SoundFont
+
+Daggerfall's music is MIDI.  librefall converts each song to Standard MIDI and plays it through a software synthesizer, which needs a General MIDI SoundFont (=.sf2=).  =fluid-soundfont-gm= installs =/usr/share/soundfonts/FluidR3_GM.sf2=, which librefall finds by itself.  It looks at, in order: =audio.soundfont= when set, =/usr/share/soundfonts/default.sf2=, =/usr/share/soundfonts/FluidR3_GM.sf2=, =/usr/share/sounds/sf2/FluidR3_GM.sf2=.  Without any of them the game prints one warning and plays without music; sound effects are unaffected.  Any other General MIDI SoundFont works too:
+
+#+begin_src sh
+librefall -s audio.soundfont=$HOME/soundfonts/Arachno.sf2
+#+end_src
+
+The options window's Audio page lists the SoundFonts it finds and saves the choice ([[file:options.org][options.org]]).
+
+** Wayland
+
+raylib's window comes from GLFW.  When the Wayland development files (=wayland-devel=, =libxkbcommon-devel=; =wayland-scanner= comes with =wayland-devel=) are installed at build time, graylib builds GLFW with both its X11 and Wayland backends (=WAYLAND=auto=, the default), and GLFW picks Wayland inside a Wayland session.  That matters for mouse look: on Wayland the pointer is really locked (the pointer-constraints and relative-pointer protocols), while the X11 path under XWayland only warps the pointer back and stutters at the window's edge.  If the packages were missing when libregnum was first built, install them and rebuild (=make deps=, then =make=): libregnum notices the new platform and rebuilds raylib.  Building libregnum itself with =WAYLAND=1= (=make -C deps/libregnum WAYLAND=1=) fails instead of silently falling back; =WAYLAND=0= builds X11 only.
+
+* Building
+
+#+begin_src sh
+git clone --recurse-submodules <repository> librefall
+cd librefall
+make            # libregnum, liblibrefall, the librefall binary, lf-dump, the GIR typelib
+make tests      # optional: the hermetic test suite (no game data needed)
+#+end_src
+
+A clone without =--recurse-submodules= needs =git submodule update --init --recursive= first; =make check-deps= names any missing package.  =make -j$(nproc)= builds in parallel; never combine =clean= and a build in one parallel invocation (=make clean= then =make=).
+
+| Output | Where |
+|--------+-------|
+| the game | =build/release/librefall= |
+| the data inspector | =build/release/lf-dump= |
+| the library | =build/release/liblibrefall.{a,so}= |
+| introspection | =build/release/gir/Librefall-1.{gir,typelib}= |
+
+The binary runs from the build tree: it finds libregnum through its rpath, the bundled example mods and UI addon in =data/mods=, and the headers for =config.c= in =build/include=.  =make DEBUG=1= builds a debug binary into =build/debug=.  The full list of targets and build variables is in [[file:../building.org][building.org]].
+
+* Installing (optional)
+
+#+begin_src sh
+make PREFIX=$HOME/.local install
+#+end_src
+
+installs the library, its headers and =librefall-1.pc=, =librefall= and =lf-dump=, the configuration templates, the example mods (as examples under =PREFIX/share/librefall/mods=, which the UI addon host also searches) and the typelib.  libregnum itself is not installed: the binaries keep finding it through the rpath into the source tree's =deps/libregnum/build=, so keep the source tree.  Nothing requires installing: playing from =build/release/= is the normal way.  =make uninstall= with the same =PREFIX= removes it again.
+
+* Updating
+
+#+begin_src sh
+git pull --recurse-submodules
+git submodule update --init --recursive
+make
+#+end_src
+
+Saves, =config.yaml= and =config.c= live in your home directory and survive updates.  A key that the running version does not know is reported with a warning and ignored, so an older binary still starts with a newer file; =librefall --generate-yaml-config= prints the current template to compare against.  A changed =config.c= or a new compiler is noticed by its hash and recompiled at the next start.
+
+* Next
+
+Get the game data: [[file:game-data.org][game-data.org]].

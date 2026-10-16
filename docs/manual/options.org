@@ -1,19 +1,294 @@
 #+title: Options
-#+description: The options window, config.yaml, config.c and the command line
+#+description: The options window, config.yaml section by section with every key explained, the precedence of the configuration sources and the command line overrides
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 1.0.0
+
+* Where options come from
+
+Four sources, each overriding the one before:
+
+1. the built-in defaults;
+2. =config.yaml= (=~/.config/librefall/config.yaml=, or =--config FILE=);
+3. =config.c=, the compiled C configuration ([[file:c-config.org][c-config.org]]);
+4. the command line (=-s key=value= for any key, plus the shortcuts of [[file:command-line.org][command-line.org]]).
+
+The game data is the one exception: =LIBREFALL_ARENA2= > =--arena2= > =config.c= > =arena2.path= > autodetection ([[file:game-data.org][game-data.org]]).
+
+#+begin_src sh
+librefall --generate-yaml-config > ~/.config/librefall/config.yaml   # the full commented template
+librefall -s video.fov=80 -s world.time-scale=24                    # one run only
+librefall --no-yaml-config --no-c-config                             # pure defaults
+#+end_src
+
+A broken =config.yaml= (a syntax error, a value out of range, a wrong type) stops the game with an error message (exit status 3), and nothing of the file is applied.  Unknown keys are warned about and ignored, so an older librefall starts with a newer file.  Values are never clamped silently.
 
 * The options window
 
-U7.5.
+Pause (Escape twice) or the title menu, *Options*.  Six pages:
 
-* config.yaml and config.c
+| Page | Options |
+|------+---------|
+| Video | resolution *, fullscreen *, vsync *, frame cap *, field of view *, intro videos, UI scale, crosshair, skin * |
+| Audio | master, music and effects volume, music on/off, alternate music, positional sound, the SoundFont * |
+| Controls | mouse sensitivity, invert look, head bobbing, toggle sneak, weapon hand, swing mode, swing sensitivity, camera recoil, start camera * |
+| Keys | every action and its keys ([[file:controls.org][controls.org]]) |
+| Gameplay | start in the dungeon, skip the intro, skip character creation, quick character, start pixel, tutorial |
+| Enhance | dungeon and night darkness, the player's light, torches from items, the loiter limit, enemy infighting, enhanced combat AI |
 
-U7.5: precedence (defaults < YAML < C config < command line), =--generate-yaml-config=, every key in [[file:../configuration/reference.org][configuration/reference.org]].
+Click a row (or its arrows) to step its value.  Every change applies at once and is saved to =~/.config/librefall/config.yaml=; options marked * are read at start-up and take effect at the next start.  Only what you changed in the window is written: the other keys of your file and this run's command line overrides are left as they were.  A =config.yaml= that does not parse is never overwritten (the window says "Not saved").
 
-* The command line
+The window covers the options a player changes often; everything below can be set in =config.yaml= or with =-s=.
 
-U7.5: =librefall --help= and its examples.
+* config.yaml, section by section
+
+A key =section.key= is written in YAML as:
+
+#+begin_src yaml
+video:
+  fov: 75
+  texture-filter: point
+enhancements:
+  advanced-climbing: true
+quests:
+  after-ending: credits
+#+end_src
+
+Each section below says what it is for, then lists every key with its default, its allowed values and its meaning.  The same list, generated from the program, is [[file:../configuration/reference.org][configuration/reference.org]]; the YAML rules are in [[file:../configuration/yaml.org][configuration/yaml.org]].
+
+** =arena2=
+
+Where the game data is.  Normally empty: librefall finds Steam, GOG, Heroic, Wine and Daggerfall Unity installs by itself ([[file:game-data.org][game-data.org]]).  An explicitly set =path= that is wrong is an error, never a silent fallback; =search-paths= only add places to the automatic search.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =arena2.path= | =null= | string | Daggerfall install root, DAGGER or ARENA2 directory (null: autodetect) |
+| =arena2.autodetect= | =true= | boolean | Search Steam, GOG/Heroic, Wine and standard directories for Daggerfall |
+| =arena2.search-paths= | =[]= | list of strings | Extra directories searched for a Daggerfall install, after launchers |
+
+** =video=
+
+The window and the renderer.  The window size, fullscreen, vsync, the frame cap and the field of view are read when the window opens: a change in the options window applies at the next start.  =texture-filter= picks how the world's textures are sampled: =point-mipmapped= is Daggerfall Unity's crisp "Point" look without the shimmer of distant textures, =point= is the raw classic look, =bilinear= and =trilinear= smooth the pixels.  =target-fps: 0= removes the cap (the engine's highest rate, 240 frames per second; turn =vsync= off too to go past the display's refresh); performance numbers are in [[file:troubleshooting.org][troubleshooting.org]].
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =video.width= | =1280= | 320 .. 16384 | Window width in pixels |
+| =video.height= | =720= | 200 .. 16384 | Window height in pixels |
+| =video.fullscreen= | =false= | boolean | Start in fullscreen |
+| =video.vsync= | =true= | boolean | Synchronize frames with the display refresh |
+| =video.target-fps= | =60= | 0 .. 1000 | Frame rate cap (0: uncapped) |
+| =video.fov= | =65= | 30 .. 120 | Vertical field of view in degrees |
+| =video.intro= | =true= | boolean | Play the intro cinematics (ANIM0000.VID, ANIM0011.VID, DAG2.VID) before the title screen; any key skips one |
+| =video.texture-filter= | ="point-mipmapped"= | string | How world textures are sampled: point, point-mipmapped (Daggerfall Unity's Point filter with mipmaps), bilinear or trilinear; an unknown name keeps point-mipmapped |
+
+** =camera=
+
+The view.  =mode= is the camera at the start (F5 and F6 switch at any time); =distance= and =shoulder-offset= place the third-person camera behind and beside the player (a negative offset looks over the left shoulder), and the camera pulls in instead of entering walls.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =camera.mode= | =first-person= | free, first-person, third-person | Camera at startup: free, first-person or third-person |
+| =camera.distance= | =4= | 1 .. 30 | Third-person camera distance in meters |
+| =camera.shoulder-offset= | =0.6= | -3 .. 3 | Third-person sideways offset in meters (negative: left shoulder) |
+| =camera.mouse-sensitivity= | =0.15= | 0.01 .. 5 | Mouse look sensitivity in degrees per pixel |
+| =camera.invert-y= | =false= | boolean | Invert vertical mouse look |
+
+** =controls=
+
+How input feels, and two Daggerfall Unity conveniences for repairs.  The keys themselves are in the =input:= section below ([[file:controls.org][controls.org]]).
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =controls.head-bobbing= | =true= | boolean | Bob the first-person view while walking |
+| =controls.toggle-sneak= | =false= | boolean | The sneak key toggles sneaking instead of being held |
+| =controls.handedness= | =right= | right, left, by-hand, dual-wield | First-person weapon hand: right (classic), left, by-hand or dual-wield |
+| =controls.weapon-swing-mode= | =vanilla= | vanilla, click, hold | Attack input: vanilla (hold attack and drag the mouse), click (each click swings) or hold (holding attack keeps swinging) |
+| =controls.weapon-sensitivity= | =1= | 0.1 .. 10 | Mouse gesture sensitivity of vanilla swings (higher: shorter drags swing) |
+| =controls.camera-recoil= | =high= | off, low, medium, high, very-high | Camera shake when the player is hit: off, low, medium, high or very-high |
+| =controls.instant-repairs= | =false= | boolean | Shops and guilds repair items at once instead of keeping them for days (Daggerfall Unity InstantRepairs; M6) |
+| =controls.allow-magic-repairs= | =false= | boolean | Shops and guilds also repair magic items, which classic Daggerfall refuses (Daggerfall Unity AllowMagicRepairs; M6) |
+
+** =world=
+
+The streamed world.  =view-distance= is the radius of world map pixels kept around the player (each about 800 m wide); higher values show farther but cost memory and time when crossing pixels.  =time-scale= is game seconds per real second (12: a game day lasts two real hours).  =start-location= and =start-region= are used by the viewers (=--location=, =--overworld=); new games use the =start= section.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =world.start-location= | ="Daggerfall"= | string | Location to start at (e.g. "Daggerfall", "Privateer's Hold") |
+| =world.start-region= | =null= | string | Region used to disambiguate the start location (null: any) |
+| =world.view-distance= | =2= | 1 .. 10 | Streamed terrain radius around the player in world map pixels |
+| =world.time-scale= | =12= | 0 .. 1000 | Game seconds that pass per real second |
+| =world.random-encounters= | =true= | boolean | Wandering monsters appear outside at night and in dungeons over time (Daggerfall's intermittent spawns; LfEncounters) |
+| =world.weather= | =true= | boolean | The regional weather changes with the climate and the day (false keeps it sunny, for reproducible screenshots) |
+
+** =start=
+
+How a new game starts ([[file:getting-started.org][getting-started.org]]).  The default reproduces the classic opening: Privateer's Hold at world map pixel 109,158, inside, with the tutorial.  =skip-intro=, =skip-chargen= and =quick-character= shorten the way in.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =start.cell-x= | =109= | 0 .. 999 | New game start world map pixel X (109,158 is Privateer's Hold) |
+| =start.cell-y= | =158= | 0 .. 499 | New game start world map pixel Y |
+| =start.in-dungeon= | =true= | boolean | Start a new game inside the start location's dungeon when it has one |
+| =start.location= | =null= | string | New game start location by name, overriding start.cell-x/y (region from world.start-region; null: use the cell) |
+| =start.quick-character= | =false= | boolean | Start new games with a quick-start character of start.quick-class instead of character creation (--quick-start forces it; headless runs always use it) |
+| =start.quick-class= | ="Spellsword"= | string | Class of the quick-start character: a class name from CLASS*.CFG (Mage, Spellsword, Battlemage, Sorcerer, Healer, Nightblade, Bard, Burglar, Rogue, Acrobat, Thief, Assassin, Monk, Archer, Ranger, Barbarian, Warrior, Knight) |
+| =start.skip-intro= | =false= | boolean | Skip the intro cinematics and the title menu: launching starts a new game at once |
+| =start.skip-chargen= | =false= | boolean | Skip the character creation windows with a random character (race, class, biography, name and face rolled) |
+| =start.tutorial= | =true= | boolean | Start the tutorial quest (_TUTOR__) with a new game |
+
+** =travel=
+
+Fast travel ([[file:playing.org][playing.org]]).  Classic Daggerfall and Daggerfall Unity never interrupt a trip; =random-encounters= is librefall's optional rule.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =travel.random-encounters= | =false= | boolean | Fast travel may be interrupted by an ambush on the way (librefall's rule; classic and Daggerfall Unity never interrupt a trip) |
+| =travel.ship-passage= | =true= | boolean | A player without a ship may pay for passage between port towns |
+
+** =map=
+
+The automap and the town map.  =dungeon-memory= is how many dungeons and interiors keep what you discovered; the oldest is forgotten first.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =map.dungeon-memory= | =50= | 1 .. 1000 | Dungeons and interiors whose automap discovery is remembered (Daggerfall Unity AutomapNumberOfDungeons) |
+| =map.show-all-buildings= | =false= | boolean | The town map colours ships and special buildings before they are discovered |
+
+** =audio=
+
+Volumes are fractions from 0 to 1.  The music needs a General MIDI SoundFont ([[file:installing.org][installing.org]]); =soundfont: null= picks the first installed one of the usual Fedora paths.  =alternate-music= uses Daggerfall Unity's alternative song lists.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =audio.master-volume= | =1= | 0 .. 1 | Master volume |
+| =audio.music-volume= | =0.7= | 0 .. 1 | Music volume |
+| =audio.sfx-volume= | =1= | 0 .. 1 | Sound effect volume |
+| =audio.positional-sfx= | =true= | boolean | Attenuate and pan sound effects by where they come from (off: every sound is flat) |
+| =audio.soundfont= | =null= | string | SoundFont (.sf2) for the music (null: the first of /usr/share/soundfonts/default.sf2, /usr/share/soundfonts/FluidR3_GM.sf2, /usr/share/sounds/sf2/FluidR3_GM.sf2; Fedora package fluid-soundfont-gm; none found: no music) |
+| =audio.music-enabled= | =true= | boolean | Play MIDI.BSA music chosen by the song manager |
+| =audio.alternate-music= | =false= | boolean | Use Daggerfall Unity's alternate song lists (AlternateMusic) for exteriors and dungeons |
+
+** =ui=
+
+The interface.  =skin= =classic= draws Daggerfall's own art on a 320x200 canvas; =modern= uses libregnum's theme.  =scale= 0 picks the largest whole factor that fits.  The addon keys switch the UI addon system ([[file:mods.org][mods.org]]); the rest are Daggerfall Unity's interface choices.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =ui.skin= | =classic= | classic, modern | UI skin: classic (Daggerfall's art, 320x200) or modern (libregnum theme) |
+| =ui.scale= | =0= | 0 .. 16 | UI scale factor (0: the largest whole factor that fits the window) |
+| =ui.crosshair= | =true= | boolean | Draw a crosshair in the middle of the view |
+| =ui.quest-clocks-as-countdown= | =false= | boolean | Quest texts show the days left on a quest clock instead of the days it was set to (Daggerfall Unity ShowQuestJournalClocksAsCountdown) |
+| =ui.addons-enabled= | =true= | boolean | Load UI addons (mods with a ui: section; never with --no-mods) |
+| =ui.addons-disabled= | =[]= | list of strings | UI addon ids that are never loaded (the player's own switches live in $XDG_CONFIG_HOME/librefall/addons/addons.yaml) |
+| =ui.modern-talk-style= | =false= | boolean | The talk window keeps the whole conversation and shows the player's questions in it (Daggerfall Unity EnableModernConversationStyleInTalkWindow) |
+| =ui.shop-quality= | =popup= | popup, hud, none | How entering a shop tells its quality: popup (classic), hud or none (Daggerfall Unity ShopQualityPresentation) |
+| =ui.shop-quality-hud-delay= | =4= | 1 .. 10 | Seconds the shop quality line shows with ui.shop-quality=hud (Daggerfall Unity ShopQualityHUDDelay) |
+| =ui.illegal-rest-warning= | =true= | boolean | Ask before resting in town streets, where it is vagrancy (Daggerfall Unity IllegalRestWarning) |
+
+** =enhancements=
+
+Daggerfall Unity's optional gameplay enhancements and librefall's own, each named after the Daggerfall Unity setting it follows.  The light scales darken dungeons and nights for a moodier game (0 leaves only real light sources).
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =enhancements.enemy-infighting= | =true= | boolean | Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting) |
+| =enhancements.enhanced-combat-ai= | =true= | boolean | Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI) |
+| =enhancements.dungeon-ambient-light-scale= | =1= | 0 .. 1 | Scale of the ambient light inside dungeons (0: only torches and light sources) |
+| =enhancements.night-ambient-light-scale= | =1= | 0 .. 1 | Scale of the exterior ambient light at night |
+| =enhancements.player-torch-light-scale= | =1= | 0 .. 1 | Scale of the light the player carries in dungeons and at night (0: none) |
+| =enhancements.player-torch-from-items= | =false= | boolean | The player's light needs an equipped light source item (torch, lantern, candle) instead of always being on |
+| =enhancements.loiter-limit-hours= | =3= | 1 .. 999 | Longest loiter of the rest window, in hours |
+| =enhancements.spell-lighting= | =true= | boolean | Spell missiles, impacts and the casting hand give light (Daggerfall Unity's EnableSpellLighting) |
+| =enhancements.guild-quest-list-box= | =false= | boolean | Guild quest givers list the quests the player qualifies for instead of offering one at random (Daggerfall Unity GuildQuestListBox) |
+| =enhancements.advanced-climbing= | =false= | boolean | Climb down and sideways, let go with jump or crouch, hang from ceilings and rappel (Daggerfall Unity AdvancedClimbing) |
+| =enhancements.enemy-pathfinding= | =true= | boolean | Enemies that cannot see their target follow paths on the dungeon's walk grid (librefall's; off: Daggerfall Unity's steering and search only) |
+| =enhancements.combat-voices= | =true= | boolean | Humanoid enemies shout when they attack and when they are hit (Daggerfall Unity CombatVoices) |
+
+** =magic=
+
+Where the standard spells come from.  =SPELLS.STD= is not in every release's ARENA2; librefall also looks in the =DAGGER= directory above it.  Without it the game still runs, with no standard spells for sale.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =magic.spells-path= | =null= | string | SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the DAGGER directory above it; not found: a message and no standard spells) |
+
+** =quests=
+
+The quest engine ([[file:playing.org][playing.org]], [[file:main-quest.org][main-quest.org]]).  =source= chooses between the classic QBN/QRC files of your data and Daggerfall Unity's quest text; =after-ending= decides what follows the main quest's ending cinematic.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =quests.source= | ="qbn"= | string | Where quests come from: qbn (the QBN/QRC files of ARENA2), dfu (Daggerfall Unity quest text from quests.dfu-path) or qbn+dfu-override (QBN, but a quest that also exists as text uses the text) |
+| =quests.dfu-path= | =null= | string | A Daggerfall Unity install, its StreamingAssets or its Quests directory (Tables beside it); an explicitly set path without them is an error |
+| =quests.disabled= | =[]= | list of strings | Quest names that are never started (e.g. _BRISIEN) |
+| =quests.can-drop-items= | =false= | boolean | Quest items may be dropped like other items (Daggerfall Unity CanDropQuestItems) |
+| =quests.rumor-weight= | =50= | 1 .. 100 | Chance in percent that "any news?" answers with a rumour of a running quest rather than a general one (Daggerfall Unity QuestRumorWeight) |
+| =quests.after-ending= | =continue= | continue, credits, title | What follows the main quest's ending cinematic: continue (play on, as Daggerfall Unity), credits (the credits, then play on) or title (back to the title menu) |
+
+** =saves=
+
+Where saves go and when the game saves by itself ([[file:saves.org][saves.org]]).
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =saves.dir= | =null= | string | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
+| =saves.autosave= | =true= | boolean | Keep an automatic save slot ("autosave") |
+| =saves.autosave-on-transition= | =true= | boolean | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |
+
+** =mods=
+
+Mods and UI addons ([[file:mods.org][mods.org]]).  =--no-mods= turns everything off for one run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =mods.enabled= | =true= | boolean | Load mods at startup |
+| =mods.search-paths= | =[]= | list of strings | Extra mod directories (searched after $XDG_DATA_HOME/librefall/mods) |
+| =mods.disabled= | =[]= | list of strings | Mod ids that are never loaded |
+
+** =debug=
+
+For testing and for fun.  =seed= and =fixed-dt= make headless runs reproducible; =god-mode=, =noclip=, =unlimited-magicka=, =spellmaker-anywhere= and =reveal-automap= are cheats; =perf-log= writes the frame timing breakdown ([[file:troubleshooting.org][troubleshooting.org]]).
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =debug.seed= | =0= | 0 .. 2147483647 | Seed of the simulation's random source (0: seed from the clock) |
+| =debug.fixed-dt= | =0= | 0 .. 1 | Fixed simulation tick in seconds, for reproducible runs (0: follow the frame time) |
+| =debug.god-mode= | =false= | boolean | The player takes no damage |
+| =debug.noclip= | =false= | boolean | The player flies through walls and ignores gravity |
+| =debug.unlimited-magicka= | =false= | boolean | The player's spells cost no spell points and are never refused for lack of them |
+| =debug.spellmaker-anywhere= | =false= | boolean | The spellmaker, potion maker and item maker open anywhere, not only through the Mages Guild's services (M6) |
+| =debug.reveal-automap= | =false= | boolean | The automap reveals every dungeon and interior whole on arrival |
+| =debug.perf-log= | =null= | string | Write the frame timing breakdown (docs/world/performance.org) to this file, or to standard error for "-" or "stderr" (null: off unless LIBREFALL_PERF_LOG is set) |
+
+** =input=
+
+The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].
+
+#+begin_src yaml
+input:
+  activate: ["E", "MouseRight"]
+  toggle-camera: ["Tab"]
+#+end_src
+
+** =features=
+
+Optional gameplay features, by id: =true= / =false=, or a mapping with =enabled:= and the feature's own options.  =librefall --list-features= lists them with their state.
+
+| Feature | Default | What |
+|---------+---------+------|
+| =third-person-body= | on | draws the player as a billboard in third person (=archive=, =record=: the TEXTURE archive and record of the body) |
+| =hud= | on | the development overlay: location, camera mode, flat count and FPS |
+
+#+begin_src yaml
+features:
+  hud: false
+  third-person-body:
+    enabled: true
+    archive: 182
+    record: 0
+#+end_src
+
+Mods can register more features; see [[file:../features/00_index.org][features/]].

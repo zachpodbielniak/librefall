@@ -1,35 +1,117 @@
 #+title: Playing
-#+description: Controls, the HUD, windows, travel, towns, quests, magic, resting and saving
+#+description: The HUD and the windows, moving, climbing and swimming, fighting, travel, towns and people, guilds, quests, magic, curses, Daedra and artifacts, resting
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 1.0.0
 
-* Controls
+librefall plays Daggerfall's rules as Daggerfall Unity restored them: the same formulas, the same quests from your data, the same windows over the original art.  This page is a tour for someone who knows roughly what Daggerfall is; it says where each system lives and what librefall does differently.  The keys are in [[file:controls.org][controls.org]].
 
-U7.5: the default bindings (=docs/configuration/reference.org=, the =bindings= section) and rebinding.
+* The screen
 
-* The HUD and the windows
+The classic HUD, drawn from your data's art on a 320x200 canvas scaled to the window (=ui.scale=, 0 picks the largest whole factor):
 
-U7.5: compass, vitals, messages, active effects; the inventory, character sheet, spellbook, journal, maps, rest, pause menu.
+- the *compass* at the bottom right, turning with the view;
+- the three *vitals* bars at the bottom left: health (red), fatigue (green), spell points (blue);
+- the *message lines* at the top: what a door, a person, a quest or the game tells you (up to eight lines, scrolling away after a few seconds);
+- the *active effects* icons of spells and potions working on you;
+- the *crosshair* (=ui.crosshair=);
+- the readied weapon or the casting hand.
+
+=ui.skin: modern= replaces the classic art with libregnum's theme for windows that support it.  The pause menu's "full screen" box hides the HUD.
+
+* Windows
+
+| Window | Key | What |
+|--------+-----+------|
+| inventory | I | the paper doll, equipment, the carried items, item actions (use, equip, drop, info) |
+| character sheet | F7 | attributes, skills, level, reputation; level-up points go here |
+| spellbook | B, Backspace | your spells; pick one to ready it, then attack to cast |
+| use magic item | U | items with "cast when used" enchantments |
+| quest journal | L | active quests' notes, finished quests, the message log |
+| automap | M | the 3D map of the dungeon or interior you are in (what you have seen), or the town map outside |
+| travel map | V | the world map: regions, discovered locations, fast travel |
+| rest | R | rest for hours, rest until healed, loiter |
+| pause | Escape (twice) | save, load, options, quit |
+
+Shops, banks, taverns, guild services, the court, quest offers, the spellmaker, potion maker and item maker open when you talk to the right person.  Escape closes the top window.  Windows' layouts and behaviour: [[file:../ui/windows.org][ui/windows.org]].
+
+* Moving
+
+- Walking, running (Shift) and sneaking (Control) train Running and Stealth; encumbrance slows you down and the =Jumping= skill decides how high you jump.
+- *Climbing*: walk into a wall and keep pushing; after a moment a Climbing check decides whether you take hold.  While climbing you rise as long as you push forward; reaching the top carries you over the edge; a failed check later makes you slip.  Khajiit climb better, the Climbing spell doubles the skill.  With =enhancements.advanced-climbing= (Daggerfall Unity's AdvancedClimbing) you also keep hold without pushing, climb down and sideways, let go with jump or crouch, hang from ceilings, and rappel down by walking backwards off a ledge (saving is refused while rappelling).
+- *Swimming*: dungeon water and the sea.  Forward moves, jump rises, crouch dives; the Swimming skill sets the speed.  With the head under water your breath runs out (=lf.player.breath()= for scripts; a HUD breath bar is part of the M7 polish unit), and then you drown slowly.  Heavy loads drag you under.  Water Breathing and Water Walking spells work as in the classic game.  Falling into deep water never hurts.
+- *Levitation* flies along the look direction.
+- *Ladders* and *moving platforms* carry you; levers and switches move bridges and platforms.
+- The first-person view bobs while walking (=controls.head-bobbing=, also in the pause menu).
+
+Details for developers: [[file:../physics/movement.org][physics/movement.org]].
+
+* Fighting
+
+- Z draws the weapon; the left mouse button swings it.  In the default =vanilla= swing mode, hold the button and drag: up for a thrust, sideways for a slash, down for a chop; =controls.weapon-swing-mode= offers =click= and =hold=.  Hand-to-hand fights without a weapon.
+- Hits, damage, armour and skills follow Daggerfall Unity's formulas.  Enemies have their classic senses: they hear you, lose sight of you and search; with =enhancements.enemy-pathfinding= they find their way around a dungeon to where they last saw you.  Fliers fly, water creatures swim, archers and spellcasters keep their distance; with =enhancements.enhanced-combat-ai= enemies strafe, back off and flee when hurt; with =enhancements.enemy-infighting= monsters of different kinds fight each other.
+- Ghosts, wraiths and Lysandus are translucent; some enemies can only be hurt by silver or better.
+- Dead enemies leave a body or a pile to loot (activate it).  Death shows the death screen; from the title or the load window you continue from a save.
 
 * Travel
 
-U7.5: walking the streamed world, the travel map, fast travel and its costs, ships, random encounters.
+- *On foot*: the whole Iliac Bay is one streamed world; walk anywhere.  =world.view-distance= sets how far the land is drawn (in world map pixels, 2 by default).  Day and night, the seasons and the regional weather (rain, snow, fog, storms) change as you go (=world.weather=).
+- *Fast travel*: the travel map (V).  Pick a region, then a discovered location (or find one by name), then the options: cautious or reckless (speed against rest), inns or camping out (money against time), by ship when you own one or pay for passage between port towns (=travel.ship-passage=).  A horse or a small cart, bought in general stores, shortens land trips.  The time, the cost and the arrival day are shown before you go.  Trips are never interrupted, as in the classic game, unless =travel.random-encounters= is on.
+- *Discovering*: locations become known by visiting them and from quests and people; the travel map only offers known places.
+- *Wandering monsters* appear outside at night and over time in dungeons (=world.random-encounters=).
 
 * Towns and people
 
-U7.5: buildings and their hours, talking, shops, banks, taverns, guilds and temples, the law.
+- Buildings have opening hours; shops close at night, and a locked door can be picked (steal mode) at the risk of a crime.
+- *Talking* (activate a person): ask about places, people, work and news (=quests.rumor-weight=); the topics and answers come from your data.  =ui.modern-talk-style= keeps the whole conversation on screen.
+- *Shops*: buy, sell, repair (=controls.instant-repairs=, =controls.allow-magic-repairs=), identify; the quality of a shop shows on entering (=ui.shop-quality=).  General stores sell a horse and a cart.
+- *Banks*: deposit and withdraw gold, letters of credit, loans (with due dates; default and the bank remembers), and houses and ships for sale.
+- *Taverns*: rooms for rent, food and drink.
+- *The law*: theft, trespassing, assault, murder, pickpocketing and vagrancy (resting in the street; =ui.illegal-rest-warning= asks first) are crimes when seen.  Guards come; surrender and the court judges you (a fine, prison time or banishment, by the classic rules), or fight on.  Each region remembers your legal reputation.
+
+* Guilds, temples and orders
+
+Join the Fighters Guild, the Mages Guild, the temples of the Nine, the knightly orders, and, when they find you, the Thieves Guild and the Dark Brotherhood.  Ranks rise with reputation and skills; each rank opens services: training, spell and potion and item making (Mages Guild), identification, curing diseases, buying spells, guild quests, and Daedra summoning (Mages Guild, temples, witches covens).  =enhancements.guild-quest-list-box= lets a quest giver list every quest you qualify for instead of offering one at random.
 
 * Quests
 
-U7.5: quest offers, the journal, letters, quest timers.
+- Quest givers (guilds, nobles, merchants, people in the street) offer work; accept or refuse.  The journal (L) keeps the notes and the time left (=ui.quest-clocks-as-countdown= shows days left).
+- Quests come from your data's QBN/QRC files (=quests.source: qbn=, the default).  With a Daggerfall Unity install you can use its quest text instead (=dfu=), or let Daggerfall Unity's text replace the classic quests that exist in both (=qbn+dfu-override=; =quests.dfu-path=).  =quests.disabled= keeps named quests from ever starting.
+- Quest items are locked in your inventory unless =quests.can-drop-items= is on.
+- The main quest: [[file:main-quest.org][main-quest.org]].
 
 * Magic
 
-U7.5: casting, the spellmaker, potions, enchanting, curses (vampirism, lycanthropy), Daedra summoning, artifacts.
+- *Casting*: ready a spell (B, or Q for the last one) and attack to cast.  Spell points come back with rest.  Spells, effects, saving throws and costs follow Daggerfall Unity's.
+- *Making*: the spellmaker, the potion maker and the item maker of the Mages Guild (=debug.spellmaker-anywhere= opens them anywhere).
+- *Potions* from ingredients, *enchanted items* with their charges and "cast when held / used / strikes" powers, *soul gems*.
+- *Diseases* and *poisons* work on you until cured at a temple or by a potion or spell.
 
-* Resting and saving
+** Curses: vampirism and lycanthropy
 
-U7.5: rest and loiter, quick save and load, the autosave, the save window.
+A vampire's bite or a werewolf's or wereboar's claw can infect you.  A dream follows, then the curse:
+
+- *Vampirism*: you wake in a cemetery as a vampire of the clan of the region where you were infected; you gain the clan's powers, fear the sun and holy places, and must feed.  The vampire clans' quests and a cure exist, as in the classic game.
+- *Lycanthropy*: you can change shape at will and must when the moons are full; Hircine's quests can cure you.
+
+The curse's cinematics (the dream, the transformation) play from your data.  =curse-changed= tells mods about it.  Details: [[file:../magic/curses.org][magic/curses.org]].
+
+** Daedra and artifacts
+
+On a Daedra Prince's summoning day, a summoner (Mages Guild, temples, witches covens) can call it for a price; some weather helps.  The Prince speaks, may offer a quest, and rewards it with its artifact.  The sixteen Princes, their days and the formula are in [[file:../magic/daedra.org][magic/daedra.org]].  The 23 artifacts (Azura's Star, the Wabbajack, the Oghma Infinium, Chrysamere, the Ebony Blade, ...) come from your data's =MAGIC.DEF= with their classic powers ([[file:../magic/artifacts.org][magic/artifacts.org]]).
+
+* Resting and growing
+
+- *Rest* (R): for a number of hours, until healed, or loiter (=enhancements.loiter-limit-hours=).  Enemies nearby refuse rest; an approaching enemy interrupts it.  Resting in town streets is vagrancy.
+- *Skills* improve with use; enough skill increases raise the level, with bonus points for attributes on the character sheet.
+
+* Light, sound and music
+
+- Dungeons are lit by their torches and light sources, towns by their lamps at night (windows light up), the sky by the sun, the moons and the painted classic sky.  The player carries a light (=enhancements.player-torch-light-scale=, =enhancements.player-torch-from-items=); =enhancements.dungeon-ambient-light-scale= and =night-ambient-light-scale= make it darker.
+- Positional sound effects (=audio.positional-sfx=), the classic music chosen by place, time and weather (=audio.music-enabled=, =audio.alternate-music=), ambient sounds.  Music needs a SoundFont ([[file:installing.org][installing.org]]).
+
+* Saving
+
+F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

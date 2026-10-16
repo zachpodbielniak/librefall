@@ -1,0 +1,61 @@
+#+title: ARCH3D.BSA and models
+#+description: The 3D model archive: record layout, the model fix table, LfArch3dFile and the decoded LfMesh, and Daggerfall Unity provenance
+#+authors: Zach Podbielniak
+#+categories: librefall formats
+#+created: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=ARCH3D.BSA= holds every 3D model of the game: buildings, walls, furniture, dungeon pieces, ships.  It is a number-directory BSA (=LfBsaFile=) whose records are keyed by an object id; RMB and RDB blocks ([[file:blocks.org][blocks.org]]) place models by that id.  The Steam release holds 10 251 models.
+
+| Header | Type | Role |
+|--------+------+------|
+| =src/formats/lf-arch3d-file.h= | =LfArch3dFile= (GObject) | the archive: record count, id lookup, decoding on request |
+| =src/formats/lf-mesh.h= | =LfMesh= (boxed, reference-counted, immutable), =LfMeshPoint= | one decoded model, grouped into one submesh per texture |
+
+Ported from Daggerfall Unity (MIT): =API/Arch3dFile.cs= and =API/FaceUVTool.cs= (=src/formats/lf-arch3d-file.c=), =API/Arch3dPatch.cs= (=src/formats/lf-arch3d-patch.c=, generated); see [[file:../licenses.org][licenses.org]].
+
+* Record layout
+
+All offsets are relative to the record.
+
+| Offset | Type | Field |
+|--------+------+-------|
+| 0 | =char[4]= | version: ="v2.5"=, ="v2.6"= or ="v2.7"= |
+| 4 | =i32=, =i32=, =u32= | point count, plane count, radius; then 8 zero bytes |
+| 24 | =i32= x 3, =u32= | plane data offset, object data offset, object count, unknown; then 8 zero bytes |
+| 48 | =i32= x 2, =u32=, =i32= | point list offset, normal list offset, unknown, plane list offset |
+
+- *Planes* (faces): per plane =u8= point count, =u8= unknown, =u16= texture (=archive << 7 | record=), =u32= unknown, then per point an =i32= point offset and =i16= u, =i16= v.  Each face is a convex polygon.
+- *Normals*: three =i32= per plane (divided by 256).
+- *Points*: three =i32= each (divided by 256: Daggerfall units, Y down).  Version 2.5 stores point offsets as indices scaled by 3.
+- *Texture coordinates*: in texels (raw / 16).  Models with an id below 905 pack their UVs; =FaceUVTool='s unpacking reconstructs the per-corner coordinates.
+
+* The model fix table
+
+The shipped archive has broken UVs and geometry in a few dozen models (house walls, doors, shop fronts).  =lf_arch3d_file_new_from_file()= copies the archive once and applies Daggerfall Unity's byte patches (=lf_arch3d_patches[]=, generated from =Arch3dPatch.cs= with the original comments naming each model) before any model is parsed.  =lf_arch3d_file_new_from_bytes(bytes, apply_patches, error)= makes it optional (only patches that fit the image are applied), so tests can use synthetic archives.
+
+* API
+
+| Function | Does |
+|----------+------|
+| =lf_arch3d_file_new_from_file(path, error)= | reads and patches the archive |
+| =lf_arch3d_file_new_from_bytes(bytes, apply_patches, error)= | the same from memory |
+| =lf_arch3d_file_get_count()=, =get_object_id(index)= | records and their ids |
+| =lf_arch3d_file_find(object_id, &index)= | the record of a model id |
+| =lf_arch3d_file_get_mesh(index, error)=, =get_mesh_by_id(id, error)= | decodes one model into a new =LfMesh= |
+| =lf_arch3d_decode_mesh(bytes, object_id, error)= | decodes one record without an archive (tests, tools) |
+
+=LfMesh=: =get_object_id()=, =get_radius()=, =get_bounds(min, max)= (Daggerfall units), =get_submesh_count()=, =get_submesh_texture(submesh, &archive, &record)=, =get_submesh_points()= (=LfMeshPoint=: position, face normal, UV in texels), =get_submesh_faces()= (the point count of each face), =triangulate_submesh()= (a fan from each face's first point, counter-clockwise for OpenGL once the points go through =lf_coords_df_to_engine()=, the reverse of Daggerfall Unity's order, which relies on Unity's mirrored axis), =get_triangle_count()=.
+
+Malformed records (offsets outside the record, counts past the data, an unknown version) fail with =LF_ERROR_INVALID_DATA=, never crash.
+
+* Users
+
+The asset layer (=LfAssets=, =LfModelBatch=; [[file:../assets/overview.org][assets/overview.org]]) converts meshes to engine space (Y flipped, scaled by 1/40, UVs divided by the texture size) and batches them per texture; the collision world ([[file:../physics/collision-world.org][physics/collision-world.org]]) and the automap geometry use the same meshes.  =lf-dump model ARENA2/ARCH3D.BSA= lists the models; =--record ID --out DIR= exports one as Wavefront OBJ.
+
+* Tests
+
+=tests/test-formats-arch3d.c= (=/formats/arch3d/*=): a synthetic v2.7 record, v2.5 point offsets, the UV unpacking, malformed records, an archive with the patch table applied.  =make test-arena2= decodes every model of the user's archive.

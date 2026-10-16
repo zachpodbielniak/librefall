@@ -1,23 +1,79 @@
 #+title: Getting started
-#+description: Installing the Daggerfall data, building librefall and starting the first game
+#+description: The first start: the intro, the title menu, creating a character or the quick start, Privateer's Hold and starting somewhere else
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 1.0.0
 
-* What you need
-
-U7.5: the free Daggerfall download (Steam, GOG or the Bethesda archive) and where librefall looks for it ([[file:../installation/discovery.org][installation/discovery.org]]); the Fedora packages ([[file:../building.org][building.org]]); a General MIDI SoundFont for music.
-
-* Building
-
-U7.5: =make=, where the binary is, running from the build tree.
+This page assumes librefall is built ([[file:installing.org][installing.org]]) and finds your game data ([[file:game-data.org][game-data.org]]).
 
 * The first start
 
-U7.5: the intro cinematics, the title menu, a new character (the questionnaire or the class list), the quick start (=--new-game --quick-start=).
+#+begin_src sh
+build/release/librefall
+#+end_src
+
+1. A window opens (1280x720 by default, =video.width= / =video.height=, =video.fullscreen=).
+2. The intro cinematics play from your data: the Bethesda logo, the opening and the title video.  Any key skips the current one.  =video.intro: false= turns them off, =start.skip-intro: true= skips the intro and the title menu altogether.
+3. The classic title menu: *Load Saved Game* (L), *Start New Game* (S), *Exit* (E), and librefall's *Options* button (O) under the art ([[file:options.org][options.org]]).
+
+On the first run there is no =config.yaml=; everything uses the built-in defaults.  Changing a setting in the options window writes =~/.config/librefall/config.yaml= with just that setting; =librefall --generate-yaml-config > ~/.config/librefall/config.yaml= writes the full, commented template to edit by hand.
+
+* Creating a character
+
+*Start New Game* runs Daggerfall's full character creation on your data:
+
+1. the race, picked on the map of the Iliac Bay;
+2. the gender;
+3. the class: pick one of the eighteen from the list, answer the class questionnaire (the answers choose the class), or make a custom class with its own skills, special advantages and disadvantages, and reputation;
+4. the biography questionnaire (answered, or rolled at random), whose answers shift skills, reputations and gifts;
+5. the name (typed, or generated) and the face;
+6. the bonus attribute points, the bonus skill points, and the reflexes;
+7. the summary, then the game starts.
+
+Escape steps back; Escape at the race picker returns to the title.  Character creation is described for developers in [[file:../ui/chargen.org][ui/chargen.org]].
+
+To skip it:
+
+| Option | Effect |
+|--------+--------|
+| =start.skip-chargen: true= | a random character (race, class, biography, name and face rolled) |
+| =start.quick-character: true= or =--quick-start= | the quick-start character: a fresh character of =start.quick-class= (Spellsword by default; any class name of the game's =CLASS*.CFG=) |
+| =--new-game --quick-start= | straight into the game with the quick-start character: no intro, no title, no creation (the fastest way to test something) |
 
 * Privateer's Hold
 
-U7.5: the opening dungeon and how to leave it; =start.in-dungeon= and =--start-cell=.
+A new game starts where the classic game does: inside Privateer's Hold, the dungeon at world map pixel 109,158 in the Daggerfall region, at its start marker.  Two quests of your data start with it, as Daggerfall Unity's new character does: the tutorial (=_TUTOR__=, =start.tutorial=) and the quest that opens the main story (=_BRISIEN=), which brings the story to you after a while ([[file:main-quest.org][main-quest.org]]).
+
+To get out, find the dungeon's exit door and activate it (E); you appear outside the Hold on the streamed exterior, with the town of Daggerfall to reach on foot or with the travel map (V).  The first steps (walking, doors, levers, fighting, looting) are in [[file:controls.org][controls.org]] and [[file:playing.org][playing.org]].
+
+* Starting somewhere else
+
+| What | Command line | config.yaml |
+|------+--------------+-------------|
+| start outside the start location's dungeon | =--no-start-in-dungeon= | =start.in-dungeon: false= |
+| start inside it (the default) | =--start-in-dungeon= | =start.in-dungeon: true= |
+| start at another world map pixel | =--start-cell X,Y= (=--start-cell 207,213=) | =start.cell-x=, =start.cell-y= |
+| start at a location by name | | =start.location: "Wayrest"= (with =world.start-region= when the name is ambiguous) |
+| skip the tutorial quest | | =start.tutorial: false= |
+| start with a particular quest running | =--start-quest NAME= (repeatable) | |
+| start in third person | =--camera third= | =camera.mode: third-person= |
+
+The world map pixel grid is 1000 x 500 pixels over the whole Iliac Bay; =librefall --list-locations --region Daggerfall= prints the locations of a region with their pixels.  With =start.in-dungeon= on, a pixel whose location has a dungeon starts inside it at its start marker; otherwise the player stands outside.
+
+* Loading a game instead
+
+- the title menu's *Load Saved Game*;
+- =librefall --load quicksave= (or =autosave=, or the slot name of a manual save) skips the intro and the title;
+- =librefall --list-saves= prints the slots.
+
+Saving, the slots and importing a classic save: [[file:saves.org][saves.org]].
+
+* Viewer modes
+
+Some options start a world viewer instead of a game, for looking at places without playing: =--location NAME= (a town's exterior), =--dungeon NAME=, =--building [X,Y:]N=, =--overworld= (the streamed world at =--location=).  They use the free, first- or third-person camera (=--camera=), no character, no quests.  With =--no-window= they build the scene, print statistics and exit.  See [[file:command-line.org][command-line.org]].
+
+* Next
+
+The keys: [[file:controls.org][controls.org]].  What to do: [[file:playing.org][playing.org]].

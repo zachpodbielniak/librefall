@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall building
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T22:00:00-04:00
-#+version: 0.3.1
+#+updated: 2026-10-16T18:00:00-04:00
+#+version: 0.4.0
 
 * Fedora packages
 
@@ -29,6 +29,8 @@ Milestone 5 (magic) needs no new packages: the effects, casting, potions and enc
 
 Milestone 6 (towns, people, talk, guilds, commerce, crime, live quests) needs no new packages: everything is plain GLib on the existing libregnum; FACTION.TXT, TEXT.RSC, NAMEGEN.DAT, FLATS.CFG, the block data and the quests come from the user's Daggerfall data, and the new numeric tables (=data/tables/guilds.yaml=, =buildings.yaml=, =shops.yaml=, =training.yaml=, =crimes.yaml=) are embedded like the others.  The music still wants =fluid-soundfont-gm= at run time.
 
+Milestone 7 (the special magic, movement, enemy AI, rendering and performance lanes, the main quest and the endings, certification) needs no new packages: threaded world streaming uses GLib's =GThreadPool=, the weather renderers, the light grid, mipmapped sampling and the GPU billboard path are libregnum's on the existing graylib, the cinematics and the Daedra animations come from the user's ARENA2.  =wayland-devel= and =libxkbcommon-devel= remain strongly recommended in Wayland sessions: without them GLFW runs through XWayland and mouse look only warps the pointer.  libregnum detects them when it is built (its =WAYLAND=auto=); =make deps= does not forward command line variables, so forcing the backend is =make -C deps/libregnum WAYLAND=1= (with libregnum's other flags as =LRG_MAKE_FLAGS= in =config.mk= lists them).  The player's view of the package list is [[file:manual/installing.org][manual/installing.org]].
+
 Windowed checks (=make test-window=) need a display that presents frames.  While the screen is locked or blanked, or without a desktop, =tests/window/run-display.sh= starts a private headless compositor: =mutter= (Fedora package =mutter=, part of every GNOME install; =dbus-run-session= from =dbus-daemon=) with the real GPU, or else a virtual X server, =xorg-x11-server-Xvfb= (=xvfb-run=, software GL, slow).  Neither is needed to build or play.  =make DEBUG=1 ASAN=1 tests= reads =tests/lsan.supp= for leaks inside GLFW's Wayland and EGL code (third party, kept until exit).
 
 On Immutablue/Hyacinth Macaw add these to the image build; for a quick experiment use =bootc usr-overlay= only after deciding to.
@@ -40,30 +42,39 @@ Scripting backends are compiled into libregnum when their packages are present; 
 | Target              | Effect                                                                                  |
 |---------------------+-----------------------------------------------------------------------------------------|
 | =make=              | builds libregnum, =liblibrefall.{a,so}=, =librefall=, tools and (by default) GIR        |
-| =make tests=        | builds and runs every =tests/test-*.c=; fails when any binary fails                     |
+| =make deps=         | builds the libregnum submodule (always delegated: libregnum decides what is stale)      |
+| =make lib bin tools= | the library, the executable, =lf-dump=, without touching libregnum                    |
+| =make tests=        | builds and runs every =tests/test-*.c=; fails when any binary fails ("Test binaries passed: N, failed: 0") |
 | =make test-arena2=  | opt-in suite against real data (=LIBREFALL_ARENA2= or autodetected install)             |
 | =make test-play=    | opt-in scripted play-throughs: every =tests/play/*.lua= headless against real data      |
+| =make test-window=  | opt-in windowed checks: every =tests/window/*.lua= in the game window, one PNG per step  |
+| =make test-certify= | opt-in certification: =tests/certify/*.lua= play the opening, the guilds' first quests, the main quest and every ending headless (M7) |
 | =make gir=          | =Librefall-1.gir= / =.typelib=; scanner warnings are fatal                              |
 | =make regen=        | regenerates =data/default-config.yaml= and =docs/configuration/reference.org=          |
+| =make check-deps=   | names any missing =pkg-config= package and an uninitialized submodule                  |
 | =make install=      | installs library, headers, binaries, data and GIR under =PREFIX=                       |
 | =make clean=        | removes the current build type's outputs                                                |
 | =make show-config=  | prints the effective build configuration                                                |
+| =make help=         | the target list                                                                          |
+
+The real-data targets (=test-arena2=, =test-play=, =test-window=, =test-certify=) run with the XDG data, config, cache and state directories in a temporary directory and a temporary =--saves-dir=, so they never touch the user's saves, configuration or caches.  =tests/perf/run-perf.sh SCENE= (not a make target) measures the perf scenes with the frame timing log ([[file:world/performance.org][world/performance.org]]).
 
 * Options
 
-| Variable    | Default      | Meaning                                         |
-|-------------+--------------+-------------------------------------------------|
-| =DEBUG=     | 0            | 1 builds =-g3 -O0= into =build/debug=           |
-| =ASAN=      | 0            | AddressSanitizer (with =DEBUG=1=)               |
-| =UBSAN=     | 0            | UndefinedBehaviorSanitizer (with =DEBUG=1=)     |
+| Variable        | Default      | Meaning                                         |
+|-----------------+--------------+-------------------------------------------------|
+| =DEBUG=         | 0            | 1 builds =-g3 -O0= into =build/debug=           |
+| =ASAN=          | 0            | AddressSanitizer (with =DEBUG=1=)               |
+| =UBSAN=         | 0            | UndefinedBehaviorSanitizer (with =DEBUG=1=)     |
+| =BUILD_GIR=     | 1            | build introspection data                        |
+| =PREFIX=        | =/usr/local= | installation prefix                             |
+| =LIBREGNUM_DIR= | =deps/libregnum= | the libregnum tree to build against (a worktree of it, for engine work) |
 
 A sanitized build (=DEBUG=1= with =ASAN=1= or =UBSAN=1=) goes to =build/sanitize= and links libregnum's own =SANITIZE=1= build (=deps/libregnum/build/sanitize=).  Neither make rebuilds objects when only flags change, so sanitized and plain debug objects are kept apart.  The =deps= target also clears =MAKEOVERRIDES= so =ASAN=1= on our command line cannot reach libregnum's vendored sub-makes (crispy would otherwise write an instrumented archive into the =build/debug= that plain debug builds link).
 
 #+begin_src bash
 make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests
 #+end_src
-| =BUILD_GIR= | 1            | build introspection data                        |
-| =PREFIX=    | =/usr/local= | installation prefix                             |
 
 * Layout of outputs
 
@@ -90,3 +101,11 @@ libregnum is linked as a shared library (=-Wl,-rpath= to its build directory) so
 * Real-data suite
 
 =make test-arena2= builds =tests/arena2/test-arena2-data= and runs it against =$LIBREFALL_ARENA2= or the autodetected install (every case skips when none is found).  It decodes every record of every BSA, every ARCH3D model, every RMB/RDB/RDI block, every MAPS location, every TEXTURE frame, every IMG/CIF/RCI image, WOODS.WLD, DAGGER.SND, TEXT.RSC, FLATS.CFG, the SKY files and fonts; builds Daggerfall, Privateer's Hold and every 25th location (exterior and dungeon); and runs the =librefall --no-window= views (location, dungeon, building, overworld).  Counts are printed as TAP comments, e.g. for the Steam release: 10251 models, 1295 blocks, 15251 locations, 472 texture archives with 11211 frames.  Nothing is written; no game data leaves the install.
+
+* Windowed checks
+
+=make test-window= (M3) runs every =tests/window/*.lua= in the game window with =--no-yaml-config --no-c-config --no-mods --seed 1= and the quick-start character (a script's =-- window-start: FLAGS= header line replaces that), killed after =WINDOW_TIMEOUT= seconds (180), and keeps one PNG per step under =build/<type>/screenshots/<script>/= for review.  =WINDOW_DISPLAY= picks the display: =auto= (the session's, unless the screen is locked or blanked, then a private headless mutter), =host=, =headless= or =xvfb=.  The harness is in [[file:../tests/window/README.org][tests/window/README.org]].
+
+* Certification
+
+=make test-certify= (M7) runs every =tests/certify/*.lua= like =test-play= with a longer budget (=CERTIFY_FRAMES=, default 2 000 000 ticks); =CERTIFY_SCRIPTS= selects a subset.  What the scripts prove and the =lf.test= quest helpers they use: [[file:testing/certification.org][testing/certification.org]].
