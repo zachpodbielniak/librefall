@@ -202,7 +202,15 @@ static const gchar society_text[] =
 	"\tname: Shopkeepers\r\n"
 	"\ttype: 2\r\n"
 	"\tsgroup: 1\r\n"
-	"\tggroup: 11\r\n";
+	"\tggroup: 11\r\n"
+	/* M6 integration: the people of region 0 (FACTION.TXT counts from 1;
+	 * merchants, who hand out work) */
+	"#600\r\n"
+	"\tname: People of the Docks\r\n"
+	"\ttype: 15\r\n"
+	"\tregion: 1\r\n"
+	"\tsgroup: 1\r\n"
+	"\tggroup: -1\r\n";
 
 GBytes *
 lf_tm6_society_faction_txt(void)
@@ -274,6 +282,14 @@ lf_tm6_society_text_rsc(void)
 	society_record(records, 4022, "Invented: too skilled.");
 	society_record(records, 4023, "Invented: too soon.");
 	society_record(records, 5221, "Invented: you trained.");
+	/* M6 integration: the faction politics' news (spoken and signs) */
+	society_record(records, 1400, "Invented: %fx1 and %fx2 are allies.");
+	society_record(records, 1401, "Invented: %fx1 and %fx2 quarrel.");
+	society_record(records, 1402, "Invented: %fx1 and %fx2 part ways.");
+	society_record(records, 1403, "Invented: %fx1 and %fx2 made peace.");
+	society_record(records, 1480, "Invented: %fx1 has a new ruler.");
+	society_record(records, 1481, "Invented sign: %fx1 allies with %fx2.");
+	society_record(records, 1482, "Invented sign: %fx1 opposes %fx2.");
 	g_array_sort(records, society_record_compare);
 
 	b = g_byte_array_new();

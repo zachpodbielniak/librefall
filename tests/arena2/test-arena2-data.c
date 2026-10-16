@@ -5625,6 +5625,72 @@ test_m6_society_buildings(void)
 	if (require_arena2() == NULL)
 		return;
 	vfs = lf_vfs_new(arena2);
+	maps_path = data_path("MAPS.BSA");
+	blocks_path = data_path("BLOCKS.BSA");
+	maps = lf_maps_file_new_from_file(maps_path, &error);
+	g_assert_no_error(error);
+	blocks = lf_blocks_file_new_from_file(blocks_path, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_maps_file_find_location(maps, NULL, "Daggerfall", &region, &index, &error));
+	location = lf_maps_file_get_location(maps, region, index, &error);
+	g_assert_no_error(error);
+	factions = m6_society_factions();
+	directory = lf_building_directory_new();
+	lf_building_directory_set_data(directory, vfs);
+	g_assert_true(lf_building_directory_set_location(directory, location, blocks, factions, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_building_directory_get_count(directory), >, 400);
+
+	/* the guild halls are the guilds' and named after them */
+	halls = lf_building_directory_find_by_type(directory, LF_BUILDING_TYPE_GUILD_HALL);
+	g_assert_cmpuint(halls->len, >=, 2);
+	mages_hall = FALSE;
+	for (i = 0; i < halls->len; i++) {
+		const LfBuildingInfo *info;
+
+		info = (const LfBuildingInfo *)g_ptr_array_index(halls, i);
+		if (info->faction_id == 40) {
+			mages_hall = TRUE;
+			g_assert_cmpstr(info->name, ==, lf_faction_table_get_name(factions, 40));
+		}
+	}
+	g_assert_true(mages_hall);
+
+	/* the temples after their orders, the taverns two-part names, mostly different */
+	temples = lf_building_directory_find_by_type(directory, LF_BUILDING_TYPE_TEMPLE);
+	g_assert_cmpuint(temples->len, >=, 1);
+	for (i = 0; i < temples->len; i++)
+		g_assert_nonnull(((const LfBuildingInfo *)g_ptr_array_index(temples, i))->name);
+	taverns = lf_building_directory_find_by_type(directory, LF_BUILDING_TYPE_TAVERN);
+	g_assert_cmpuint(taverns->len, >=, 10);
+	names = g_hash_table_new(g_str_hash, g_str_equal);
+	for (i = 0; i < taverns->len; i++) {
+		const LfBuildingInfo *info;
+
+		info = (const LfBuildingInfo *)g_ptr_array_index(taverns, i);
+		g_assert_nonnull(info->name);
+		g_assert_nonnull(strchr(info->name, ' '));
+		g_assert_null(strchr(info->name, '%'));
+		g_assert_true(g_str_has_prefix(info->name, "The ") || info->name[0] != '\0');
+		g_hash_table_add(names, info->name);
+		g_assert_cmpint(lf_building_directory_find_by_name(directory, info->name), !=,
+		                LF_BUILDING_KEY_NONE);
+	}
+	g_assert_cmpuint(g_hash_table_size(names), >, taverns->len / 2);
+
+	/* the qualities lie in 1 .. 20 for every named building */
+	for (i = 0; i < lf_building_directory_get_count(directory); i++) {
+		const LfBuildingInfo *info;
+
+		info = lf_building_directory_get_building(directory, i);
+		if (info->building_type == LF_BUILDING_TYPE_TAVERN ||
+		    info->building_type == LF_BUILDING_TYPE_GENERAL_STORE) {
+			g_assert_cmpint(info->quality, >=, 1);
+			g_assert_cmpint(info->quality, <=, 20);
+		}
+	}
+}
+
 /* ------------------------------------------------------------------ */
 /* M6 people (U6.3): static NPCs, townsfolk, the city watch            */
 /* ------------------------------------------------------------------ */
@@ -5840,64 +5906,6 @@ test_m6_npcs_grids(void)
 	g_assert_no_error(error);
 	blocks = lf_blocks_file_new_from_file(blocks_path, &error);
 	g_assert_no_error(error);
-	g_assert_true(lf_maps_file_find_location(maps, NULL, "Daggerfall", &region, &index, &error));
-	location = lf_maps_file_get_location(maps, region, index, &error);
-	g_assert_no_error(error);
-	factions = m6_society_factions();
-	directory = lf_building_directory_new();
-	lf_building_directory_set_data(directory, vfs);
-	g_assert_true(lf_building_directory_set_location(directory, location, blocks, factions, &error));
-	g_assert_no_error(error);
-	g_assert_cmpuint(lf_building_directory_get_count(directory), >, 400);
-
-	/* the guild halls are the guilds' and named after them */
-	halls = lf_building_directory_find_by_type(directory, LF_BUILDING_TYPE_GUILD_HALL);
-	g_assert_cmpuint(halls->len, >=, 2);
-	mages_hall = FALSE;
-	for (i = 0; i < halls->len; i++) {
-		const LfBuildingInfo *info;
-
-		info = (const LfBuildingInfo *)g_ptr_array_index(halls, i);
-		if (info->faction_id == 40) {
-			mages_hall = TRUE;
-			g_assert_cmpstr(info->name, ==, lf_faction_table_get_name(factions, 40));
-		}
-	}
-	g_assert_true(mages_hall);
-
-	/* the temples after their orders, the taverns two-part names, mostly different */
-	temples = lf_building_directory_find_by_type(directory, LF_BUILDING_TYPE_TEMPLE);
-	g_assert_cmpuint(temples->len, >=, 1);
-	for (i = 0; i < temples->len; i++)
-		g_assert_nonnull(((const LfBuildingInfo *)g_ptr_array_index(temples, i))->name);
-	taverns = lf_building_directory_find_by_type(directory, LF_BUILDING_TYPE_TAVERN);
-	g_assert_cmpuint(taverns->len, >=, 10);
-	names = g_hash_table_new(g_str_hash, g_str_equal);
-	for (i = 0; i < taverns->len; i++) {
-		const LfBuildingInfo *info;
-
-		info = (const LfBuildingInfo *)g_ptr_array_index(taverns, i);
-		g_assert_nonnull(info->name);
-		g_assert_nonnull(strchr(info->name, ' '));
-		g_assert_null(strchr(info->name, '%'));
-		g_assert_true(g_str_has_prefix(info->name, "The ") || info->name[0] != '\0');
-		g_hash_table_add(names, info->name);
-		g_assert_cmpint(lf_building_directory_find_by_name(directory, info->name), !=,
-		                LF_BUILDING_KEY_NONE);
-	}
-	g_assert_cmpuint(g_hash_table_size(names), >, taverns->len / 2);
-
-	/* the qualities lie in 1 .. 20 for every named building */
-	for (i = 0; i < lf_building_directory_get_count(directory); i++) {
-		const LfBuildingInfo *info;
-
-		info = lf_building_directory_get_building(directory, i);
-		if (info->building_type == LF_BUILDING_TYPE_TAVERN ||
-		    info->building_type == LF_BUILDING_TYPE_GENERAL_STORE) {
-			g_assert_cmpint(info->quality, >=, 1);
-			g_assert_cmpint(info->quality, <=, 20);
-		}
-	}
 
 	towns = 0;
 	walkable_towns = 0;
@@ -6335,7 +6343,8 @@ main(
 	g_autoptr(LfInstallLocator) locator = NULL;
 	g_autoptr(LfInstall) install = NULL;
 
-	g_test_init(&argc, &argv, NULL);
+	/* the user's data directories stay untouched (saves, autosaves) */
+	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	/* resolved before the tests: env var first, then autodetection */
 	locator = lf_install_locator_new();

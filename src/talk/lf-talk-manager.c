@@ -1871,6 +1871,35 @@ answer_regional(
  * who offers a quest of the quest unit's lists
  * (lf_quest_session_world_get_offer()).  Kept until the town changes.
  */
+/*
+ * work_faction:
+ * GetBuildingList's questor pool: the faction a person of @info speaks
+ * for (GetStaticNPCFactionData: no faction is the region's people, a
+ * palace's its court), kept only for merchants, commoners and the
+ * nobility, the social groups that hand out work; 0 for none.
+ */
+static gint
+work_faction(
+	LfTalkManager        *self,
+	const LfBuildingInfo *info,
+	gint                  region
+){
+	const LfFactionData *data;
+	gint id;
+
+	id = info->faction_id;
+	if (id == 0)
+		id = info->building_type == LF_BUILDING_TYPE_PALACE ? find_faction(self, LF_FACTION_TYPE_COURTS, region)
+		                                                    : find_faction(self, LF_FACTION_TYPE_PEOPLE, region);
+	data = faction_data(self, id);
+	if (data == NULL)
+		return 0;
+	if (data->sgroup != LF_SOCIAL_GROUP_MERCHANTS && data->sgroup != LF_SOCIAL_GROUP_COMMONERS &&
+	    data->sgroup != LF_SOCIAL_GROUP_NOBILITY)
+		return 0;
+	return data->id;
+}
+
 static gboolean
 find_work(LfTalkManager *self)
 {
@@ -1896,12 +1925,13 @@ find_work(LfTalkManager *self)
 	clear_work(self);
 	if (buildings == NULL || world == NULL || random == NULL || talk_macros(self) == NULL)
 		return FALSE;
+	region = current_region(self);
 	candidates = g_ptr_array_new();
 	count = lf_building_directory_get_count(buildings);
 	for (i = 0; i < count; i++) {
 		info = lf_building_directory_get_building(buildings, i);
 		if (info != NULL && info->name != NULL && info->building_type != LF_BUILDING_TYPE_GUILD_HALL &&
-		    info->building_type != LF_BUILDING_TYPE_TEMPLE)
+		    info->building_type != LF_BUILDING_TYPE_TEMPLE && work_faction(self, info, region) > 0)
 			g_ptr_array_add(candidates, (gpointer)info);
 	}
 	if (candidates->len == 0)
@@ -1912,9 +1942,8 @@ find_work(LfTalkManager *self)
 	name = lf_macros_random_name(talk_macros(self), gender);
 	questor = lf_npc_new(LF_NPC_KIND_STATIC, WORK_QUESTOR_ID | (guint64)(guint32)info->key);
 	lf_npc_set_name(questor, name != NULL ? name : "a local");
-	lf_npc_set_faction_id(questor, info->faction_id);
+	lf_npc_set_faction_id(questor, work_faction(self, info, region));
 	lf_npc_set_building_key(questor, info->key);
-	region = current_region(self);
 	lf_npc_set_appearance(questor, region >= 0 && lf_maps_file_get_region_race((guint)region) == 1
 	                               ? LF_RACE_REDGUARD : LF_RACE_BRETON, gender, -1, -1, -1);
 	quest = lf_quest_session_world_get_offer(world, questor, NULL);

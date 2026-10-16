@@ -83,14 +83,18 @@ lf_rest_new(
  *
  * Asks %LF_HOOK_REST_START (a deny vote refuses), refuses with enemies
  * within %LF_REST_ENEMY_RANGE, a dead player or a rest already running,
- * then starts resting.  The session's simulation keeps ticking while
+ * camping in a town's streets (the crime system's vagrancy rule) and,
+ * except loitering, resting inside a town's building without a rented
+ * room, the player's own house or a guild hall whose members may rest
+ * (Daggerfall Unity's CanRest), then starts resting.  The session's simulation keeps ticking while
  * resting: lf_rest_step() advances the clock instead of the player
  * moving.  Loitering longer than `enhancements.loiter-limit-hours` is
  * shortened to the limit and then ends with
  * %LF_REST_END_REASON_LOITER_LIMIT.
  *
  * Returns: %TRUE when the rest started; %FALSE with
- *   %LF_ERROR_NOT_ALLOWED (enemies, a denied hook, already resting),
+ *   %LF_ERROR_NOT_ALLOWED (enemies, a denied hook, already resting, the
+ *   town's rules),
  *   %LF_ERROR_INVALID_DATA (hours out of range)
  */
 gboolean

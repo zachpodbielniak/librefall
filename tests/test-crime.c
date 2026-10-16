@@ -511,10 +511,7 @@ test_guards(
 	(void)data;
 	go_to_town(f);
 	guard = spawn_guard(f, 10.0f);
-	if (guard == NULL) {
-		g_test_skip("the session has no city watch enemy");
-		return;
-	}
+	g_assert_nonnull(guard);
 
 	/* a guard far away does nothing; no crime, nothing either */
 	lf_crime_system_update(law(f), f->session, 0.1);
@@ -977,10 +974,7 @@ test_theft(
 	(void)data;
 	go_to_town(f);
 	templates = lf_session_get_item_templates(f->session);
-	if (templates == NULL) {
-		g_test_skip("no item templates");
-		return;
-	}
+	g_assert_nonnull(templates);
 	loot = lf_session_get_loot(f->session);
 	lf_session_get_player_position(f->session, feet);
 
@@ -1163,14 +1157,10 @@ test_doors(
 	g_assert_true(lf_world_exit_interior(lf_session_get_world(f->session), &error));
 	g_assert_no_error(error);
 
-	/* --- locked: needs the directory's lock (U6.2) --- */
+	/* --- locked: the directory's building-locked decision denies --- */
 	deny_id = lf_hook_bus_connect(f->world.hooks, LF_HOOK_BUILDING_LOCKED, deny_lock, NULL, NULL, 0);
-	if (!lf_building_directory_is_door_locked(lf_session_get_buildings(f->session), f->world.hooks,
-	                                          key, lf_session_get_world_time(f->session))) {
-		lf_hook_bus_disconnect(f->world.hooks, deny_id);
-		g_test_skip("the building directory does not lock doors (U6.2 not merged)");
-		return;
-	}
+	g_assert_true(lf_building_directory_is_door_locked(lf_session_get_buildings(f->session), f->world.hooks,
+	                                                   key, lf_session_get_world_time(f->session)));
 	door = tavern_door(f);
 
 	/* grab: the lock is described, the door stays shut */
@@ -1227,10 +1217,7 @@ test_action_door(
 	g_assert_nonnull(door);
 	actions = lf_session_get_action_system(f->session);
 	activation = lf_session_get_activation(f->session);
-	if (lf_action_system_is_open(actions, door)) {
-		g_test_skip("the fixture's door starts open");
-		return;
-	}
+	g_assert_false(lf_action_system_is_open(actions, door));
 
 	/* magically held: never */
 	lf_action_system_set_door_lock(actions, door, LF_ACTION_DOOR_MAGIC_LOCK);

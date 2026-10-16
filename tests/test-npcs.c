@@ -9,9 +9,8 @@
  * blocks on the session fixture, an invented FACTION.TXT, NAMEGEN.DAT
  * and FLATS.CFG).  The rules ported from Daggerfall Unity are checked
  * directly (lf-npc-private.h); the manager is checked through a real
- * LfSession entering an interior, a town and a dungeon.  Queries that
- * belong to the society unit (faction data, guild services) may still
- * be contract stubs: those checks accept both answers and say so.
+ * LfSession entering an interior, a town and a dungeon, with the
+ * society unit's faction table answering (faction names and services).
  */
 
 #include <librefall.h>
@@ -711,7 +710,7 @@ find_faction(
 	return NULL;
 }
 
-/* the society unit's faction table answers, or is still a stub */
+/* the society unit's faction table knows the fixture's lord */
 static gboolean
 factions_known(LfSession *session)
 {
@@ -800,9 +799,9 @@ test_session_interior(void)
 	g_assert_cmpstr(lf_npc_get_name(merchant), !=, lf_npc_get_name(woman));
 	merchant_id = lf_npc_get_load_id(merchant);
 	g_assert_cmpuint(merchant_id, !=, lf_npc_get_load_id(woman));
-	/* a merchant trades in a store once the society unit knows the faction */
-	g_assert_cmpint(lf_npc_get_service(merchant), ==,
-	                factions_known(f.session) ? LF_NPC_SERVICE_MERCHANT : LF_NPC_SERVICE_TALK);
+	/* a merchant trades in a store (the faction table knows the merchants) */
+	g_assert_true(factions_known(f.session));
+	g_assert_cmpint(lf_npc_get_service(merchant), ==, LF_NPC_SERVICE_MERCHANT);
 	g_assert_cmpint(lf_npc_get_service(woman), ==, LF_NPC_SERVICE_TALK);
 
 	/* --- each stands on its own scene billboard --- */
@@ -1113,8 +1112,8 @@ test_session_town(void)
 	/* FLATS.CFG: 182.1 is a woman with portrait 7 */
 	g_assert_cmpint(lf_npc_get_gender(lord), ==, LF_MOBILE_GENDER_FEMALE);
 	g_assert_cmpint(lf_npc_get_face(lord), ==, 7);
-	if (factions_known(f.session))
-		g_assert_cmpstr(lf_npc_get_name(lord), ==, "Lord Fixture");
+	g_assert_true(factions_known(f.session));
+	g_assert_cmpstr(lf_npc_get_name(lord), ==, "Lord Fixture");
 
 	/* --- the town's grid and population --- */
 	g_assert_nonnull(lf_npc_manager_get_navigation(npcs));

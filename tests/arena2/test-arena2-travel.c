@@ -301,7 +301,8 @@ main(
 	g_autoptr(LfInstallLocator) locator = NULL;
 	g_autoptr(LfInstall) install = NULL;
 
-	g_test_init(&argc, &argv, NULL);
+	/* the user's data directories stay untouched (saves, autosaves) */
+	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	locator = lf_install_locator_new();
 	install = lf_install_locator_resolve(locator, NULL);

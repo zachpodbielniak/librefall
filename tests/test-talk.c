@@ -14,9 +14,9 @@
  * work, saves); the HUD's macro expansion; the talk window driven by
  * clicks on its named frames.
  *
- * The faction and building directory rules are U6.2's: these tests
- * hold whatever the faction table answers (contract stubs answer
- * nothing), checking the talk rules on their own inputs instead.
+ * The faction and building directory rules are U6.2's (tested in
+ * test-society); these tests check the talk rules on their own inputs
+ * against the faction table of the invented FACTION.TXT.
  */
 
 #include <librefall.h>

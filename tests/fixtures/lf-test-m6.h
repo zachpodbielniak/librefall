@@ -69,7 +69,7 @@ lf_tm6_add_m6_data(const gchar *arena2);
 #define LF_TM6S_SHOPS          (510)  /* merchants marked as fighters */
 #define LF_TM6S_HIRCINE        (4)    /* a daedra prince */
 #define LF_TM6S_SHEOGORATH     (9)    /* another */
-#define LF_TM6S_FACTION_COUNT  (22)
+#define LF_TM6S_FACTION_COUNT  (23)
 
 /*
  * lf_tm6_society_faction_txt:
