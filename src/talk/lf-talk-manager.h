@@ -35,6 +35,15 @@ G_BEGIN_DECLS
  */
 #define LF_TALK_MANAGER_STATE_VERSION (1u)
 
+/**
+ * LF_TALK_MIN_REACTION:
+ *
+ * The lowest reaction (lf_talk_manager_get_reaction()) a person still
+ * talks at (Daggerfall Unity's TalkToNpc: below it "you get no
+ * response").
+ */
+#define LF_TALK_MIN_REACTION (-20)
+
 #define LF_TYPE_TALK_TOPIC (lf_talk_topic_get_type())
 
 /**
@@ -111,6 +120,14 @@ G_DECLARE_FINAL_TYPE(LfTalkManager, lf_talk_manager, LF, TALK_MANAGER, GObject)
  * #LfMacros.  Quests add and remove topics (Daggerfall's "add dialog")
  * and rumours.  The session owns one (lf_session_get_talk()); saved as
  * section "talk".
+ *
+ * The manager is the #LfMacroContext of its own texts: the person's
+ * name in greetings ("%n"), directions ("%di"), hints ("%hnt",
+ * "%hnt2"), the subject ("%key"), map marks ("%loc"), the player's
+ * opening words ("%1com"), the faction greetings ("%fa", "%fe",
+ * "%fae", "%fea", "%fpc", "%fnpc", "%fpa"), the questor of work
+ * ("%pqn", "%pqp", "%g" .. "%g4"), the regional town ("%fcn") and the
+ * person's oath ("%oth").
  */
 
 /**
@@ -227,10 +244,16 @@ lf_talk_manager_ask(
  * @npc: a person
  * @tone: the tone
  *
- * Daggerfall Unity's GetReactionToPlayer: the person's faction and
- * social reputation, the tone and the player's Etiquette or Streetwise.
+ * Daggerfall Unity's GetReactionToPlayer: the player's reputation with
+ * the person's faction (static persons: the faction or its nearest
+ * meaningful parent; townsfolk: the people of the region), the
+ * biography's reaction modifier and the reputation with the person's
+ * social group; librefall adds a negative legal reputation of the
+ * region.  @tone does not change the reaction (it changes each
+ * answer's roll, lf_talk_manager_ask()).
  *
- * Returns: the reaction (below 0 the person refuses)
+ * Returns: the reaction (below %LF_TALK_MIN_REACTION the person
+ *   refuses)
  */
 gint
 lf_talk_manager_get_reaction(
@@ -276,6 +299,51 @@ lf_talk_manager_remove_quest_topics(
 );
 
 /**
+ * lf_talk_manager_get_question:
+ * @self: an #LfTalkManager
+ * @topic: a topic
+ * @tone: the tone
+ *
+ * What the player says when asking @topic in @tone (Daggerfall Unity's
+ * GetQuestionText: the tone's TEXT.RSC records for news, "where is" and
+ * "tell me about", macros expanded), shown in the talk window.
+ *
+ * Returns: (transfer full) (nullable): the question, %NULL when not
+ *   talking or for a group entry
+ */
+gchar *
+lf_talk_manager_get_question(
+	LfTalkManager     *self,
+	const LfTalkTopic *topic,
+	LfTalkTone         tone
+);
+
+/**
+ * lf_talk_manager_get_work_questor:
+ * @self: an #LfTalkManager
+ *
+ * The person the last "work" answer sent the player to (Daggerfall
+ * Unity's npcsWithWork questor), a static person of a named building
+ * with the quest lf_talk_manager_get_work_quest() names; the quest
+ * system places and binds them (U6.7).
+ *
+ * Returns: (transfer none) (nullable): the questor, %NULL when no work
+ *   was given in this town
+ */
+LfNpc *
+lf_talk_manager_get_work_questor(LfTalkManager *self);
+
+/**
+ * lf_talk_manager_get_work_quest:
+ * @self: an #LfTalkManager
+ *
+ * Returns: (transfer none) (nullable): the quest the work questor
+ *   offers (lf_quest_session_world_get_offer())
+ */
+const gchar *
+lf_talk_manager_get_work_quest(LfTalkManager *self);
+
+/**
  * lf_talk_manager_reset:
  * @self: an #LfTalkManager
  *
@@ -289,7 +357,9 @@ lf_talk_manager_reset(LfTalkManager *self);
  * @self: an #LfTalkManager
  *
  * `a{sv}` with "version" (u, %LF_TALK_MANAGER_STATE_VERSION), the quest
- * topics and the rumour mill (layout in docs/talk/talk.org).
+ * topics ("topics", `a(tissas)`: run, question, key, caption,
+ * answers) and the rumour mill ("rumors", the mill's
+ * own state; layout in docs/talk/talk.org).
  *
  * Returns: (transfer full): the state (not floating)
  */

@@ -1,0 +1,50 @@
+#+title: Rumours
+#+description: LfRumorMill: general and quest rumours, RUMOR.DAT import, weighted picks, expiry and saves (M6, U6.4)
+#+authors: Zach Podbielniak
+#+categories: librefall talk m6 rumours
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.2.0
+
+=LfRumorMill= (=src/talk/lf-rumor-mill.{h,c}=) is the rumour mill of Daggerfall Unity's =TalkManager= (MIT, row in [[file:../licenses.org][licenses.org]]): what townsfolk say when asked "Any news?".  The talk manager owns one (=lf_talk_manager_get_rumor_mill()=) and saves it in its section.
+
+* Entries
+
+Each entry is a DFU =RumorMillEntry= (=LfTalkRumor= in =src/talk/lf-talk-private.h=):
+
+| Field | Meaning |
+|-------+---------|
+| kind | general (0) or quest (1) |
+| quest run | the quest of a quest rumour |
+| faction1, faction2 | the factions of the news (=%fx1=, =%fx2=, =%fl1=, ...), 0 none |
+| region | where it is told, -1 everywhere |
+| type | the classic rumour type (100: general news) |
+| flags | 1: a sign's message (never told in conversation); 8: spoken |
+| time limit | classic minutes (=lf_world_time_to_classic()=) when it is forgotten, 0 never |
+| text id | the TEXT.RSC record it came from, 0 none |
+| variants | the texts; general rumours keep their macros, quest rumours come expanded by the quest |
+
+* Adding and removing
+
+- =lf_rumor_mill_add_rumor()= (DFU =AddNonQuestRumor=): a general rumour; FACTION.TXT politics (U6.2) and other events add theirs here.  The talk manager seeds a new game's mill from FACTION.TXT's standing alliances and rivalries ([[file:talk.org][talk.org]]).
+- =lf_rumor_mill_add_records()= (DFU =ImportClassicRumor=): an imported classic save's RUMOR.DAT; quest rumours (flag 4), signs (flag 1) and post-quest greetings (an NPC id) are skipped, a region byte of 255 is everywhere.  The Steam install has no RUMOR.DAT for a new game.
+- =lf_rumor_mill_add_quest_rumor(uid, lines)= (DFU =AddQuestRumorToRumorMill=): a quest's "rumor mill" message, its lines joined with spaces; a second call for the same run adds a variant.
+- =lf_rumor_mill_remove_quest(uid)= (DFU =RemoveQuestRumorsFromRumorMill=), =lf_rumor_mill_expire(now)= (DFU =RefreshRumorMill=: general rumours past their limit), =lf_rumor_mill_clear()= (a new game).
+
+* Picking
+
+=lf_rumor_mill_pick(random, region, quest_weight)= and the talk manager's =lf_rumor_mill_pick_rumor()= follow DFU =GetValidRumors= and =WeightedRandomRumor=:
+
+1. Valid: quest rumours always; general rumours of the region asked in (or everywhere), not signs; a rumour of a faction flagged 1 in FACTION.TXT is skipped three times in four.
+2. Weighted: a reservoir walk where each quest rumour weighs =quest_weight= (=quests.rumor-weight=, 1 .. 100, default 50) and each general one 1.
+3. A general rumour gives its first variant, a quest rumour a variant at random.
+
+=lf_rumor_mill_pick()= returns the text as written; the talk manager expands a general rumour with its factions and region.
+
+* Saves
+
+=a{sv}=: ="version"= (=LF_RUMOR_MILL_STATE_VERSION=, 1) and ="rumors"= (=a(itiiiiiuias)=: kind, run, faction1, faction2, region, type, flags, time limit, text id, variants).  Restoring is staged: a bad state leaves the mill as it was.
+
+* Tests
+
+=tests/test-talk.c= =/talk/rumors/mill=: the region filter, signs, the weights (quest weight 100 against 1, 1 against 1), saves and a bad state, expiry, quests ending, a synthetic RUMOR.DAT.

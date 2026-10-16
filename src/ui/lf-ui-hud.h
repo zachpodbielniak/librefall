@@ -135,9 +135,10 @@ lf_ui_hud_get_message_count(LfUiManager *ui);
  *
  * The HUD lines of a record, as Daggerfall Unity's
  * `TextFile.GetTokenLines`: every text token of the first subrecord is
- * one line.  Macros are stubs until the quest system (M7): `%pcn`
- * becomes the player's name, `%pcf` its first word; other `%xxx`
- * macros stay as they are.
+ * one line.  Macros are expanded by the session's #LfMacros (`%pcn`
+ * the player's name, `%cn` the town, `%tim` the time, ...; see
+ * lf_macros_expand()); unknown macros stay as they are, and without a
+ * session nothing is expanded.
  *
  * Returns: (transfer full) (array zero-terminated=1): the lines
  */

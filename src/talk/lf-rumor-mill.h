@@ -61,6 +61,9 @@ lf_rumor_mill_new(void);
  * @self: an #LfRumorMill
  * @rumors: a RUMOR.DAT (an imported save's)
  *
+ * Daggerfall Unity's ImportClassicRumor: the spoken general rumours;
+ * quest rumours, signs' messages and post-quest greetings are skipped.
+ *
  * Returns: the number of records taken
  */
 guint
@@ -109,10 +112,16 @@ lf_rumor_mill_get_count(LfRumorMill *self);
  * @self: an #LfRumorMill
  * @random: the random source
  * @region: the region asked in, -1 for any
- * @quest_weight: percent chance of a quest rumour when there is one
+ * @quest_weight: the weight of each quest rumour (1 .. 100) against 1
+ *   for each general one
  *
- * Returns: (transfer full) (nullable): a rumour's text (lines joined
- *   with "\n"), %NULL when the mill has nothing for @region
+ * Signs' messages and rumours of other regions are never told.  A
+ * general rumour comes as written (the talk manager expands its faction
+ * macros), a quest rumour as the quest expanded it (one of its variants
+ * at random).
+ *
+ * Returns: (transfer full) (nullable): a rumour's text, %NULL when the
+ *   mill has nothing for @region
  */
 gchar *
 lf_rumor_mill_pick(
@@ -121,6 +130,62 @@ lf_rumor_mill_pick(
 	gint         region,
 	gint         quest_weight
 );
+
+/* --- U6.4 additions --- */
+
+/**
+ * lf_rumor_mill_add_rumor:
+ * @self: an #LfRumorMill
+ * @faction1: the first faction of the news (%fx1), 0 none
+ * @faction2: the second faction (%fx2), 0 none
+ * @region: the region it is told in, -1 everywhere
+ * @type: the classic rumour type (100: general news)
+ * @flags: 1 for a sign's message (not told), 8 for a spoken rumour
+ * @time_limit: when it is forgotten, classic minutes
+ *   (lf_world_time_to_classic()), 0 never
+ * @text_id: the TEXT.RSC record it came from, 0 none
+ * @text: the text as written (macros expanded when told)
+ *
+ * Daggerfall Unity's AddNonQuestRumor: a general rumour, the faction
+ * news FACTION.TXT's politics and the game's events make.
+ */
+void
+lf_rumor_mill_add_rumor(
+	LfRumorMill *self,
+	gint         faction1,
+	gint         faction2,
+	gint         region,
+	gint         type,
+	gint         flags,
+	guint32      time_limit,
+	gint         text_id,
+	const gchar *text
+);
+
+/**
+ * lf_rumor_mill_expire:
+ * @self: an #LfRumorMill
+ * @now: the game time, classic minutes
+ *
+ * Daggerfall Unity's RefreshRumorMill: general rumours past their time
+ * limit are forgotten.
+ *
+ * Returns: the number forgotten
+ */
+guint
+lf_rumor_mill_expire(
+	LfRumorMill *self,
+	guint32      now
+);
+
+/**
+ * lf_rumor_mill_clear:
+ * @self: an #LfRumorMill
+ *
+ * No rumours (a new game).
+ */
+void
+lf_rumor_mill_clear(LfRumorMill *self);
 
 /**
  * lf_rumor_mill_save_state:

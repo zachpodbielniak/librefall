@@ -3,10 +3,10 @@
 #+authors: Zach Podbielniak
 #+categories: librefall talk m6
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.2.0
 
-The M6 contract created this index; the interfaces are in [[file:../design/m6-contract.org][design/m6-contract.org]] and the public headers.  The units write the pages below as they implement them (a link to a page that does not exist yet marks work in flight).
+The M6 contract created this index; the interfaces are in [[file:../design/m6-contract.org][design/m6-contract.org]] and the public headers.  U6.4 (m6-talk) implemented the subsystem and wrote the pages below.
 
 - [[file:talk.org][talk.org]]: =LfTalkManager=: topics, reactions, directions, quest topics (U6.4)
 - [[file:macros.org][macros.org]]: =LfMacroContext=, =LfMacroTable=, =LfMacros=: macro expansion for talk, quests, books and the HUD (U6.4)

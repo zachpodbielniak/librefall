@@ -19,6 +19,7 @@
 #include "magic/effects/lf-effects-c-private.h"
 #include "items/lf-magic-items-private.h"
 #include "entity/lf-npc-private.h"
+#include "talk/lf-talk-private.h"
 
 #include <libregnum.h>
 #include <yaml-glib.h>
@@ -1400,6 +1401,125 @@ test_session_new_game(void)
 	g_assert_true(lf_session_run_headless(session, 60, &error));
 	g_assert_cmpuint(lf_session_get_tick_count(session), ==, 60);
 	g_assert_cmpint(lf_world_get_space(lf_session_get_world(session)), ==, LF_SPACE_DUNGEON);
+}
+
+/* --- M6 talk (U6.4): TEXT.RSC records, macros, a conversation --- */
+
+/*
+ * The records the talk system reads exist in the user's TEXT.RSC and
+ * expand without leaving a macro of the global table behind; a
+ * conversation with a person in Privateer's Hold greets, lists topics
+ * and answers "where am I" and "any news" (contents are not checked:
+ * no Bethesda text in the repository).
+ */
+static void
+test_talk_records(void)
+{
+	static const guint required[] = {
+		10, 11, 200, 1400, 1401, 1457, 7205, 7206, 7207, 7208, 7209, 7211,
+		7212, 7213, 7214, 7215, 7216, 7217, 7218, 7219, 7220, 7221, 7222, 7223,
+		7225, 7226, 7227, 7231, 7232, 7233, 7332, 7333, 8075, 8076, 8077, 8078
+	};
+	static const gchar *const globals[] = {
+		"%pcn", "%pcf", "%cn", "%crn", "%reg", "%tim", "%dat", "%ra", "%hnr", "%jok", NULL
+	};
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfNpc) npc = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) about = NULL;
+	g_autofree gchar *greeting = NULL;
+	LfTalkManager *talk;
+	LfMacros *macros;
+	LfTextRsc *text;
+	guint checked;
+	guint i;
+	guint r;
+
+	if (require_arena2() == NULL)
+		return;
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 7, "debug-fixed-dt", 0.0166, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	macros = lf_session_get_macros(session);
+	text = lf_macros_get_text(macros);
+	g_assert_nonnull(text);
+
+	/* every record: present, and its expansion keeps no global macro */
+	checked = 0;
+	for (r = 0; r < G_N_ELEMENTS(required); r++) {
+		g_autofree gchar *expanded = NULL;
+
+		expanded = lf_macros_expand_record(macros, required[r], NULL, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(expanded);
+		for (i = 0; globals[i] != NULL; i++) {
+			const gchar *at;
+
+			at = strstr(expanded, globals[i]);
+			/* "%cn" is a prefix of nothing else in the table; "%reg" may
+			 * be followed by letters only in another macro */
+			if (at != NULL && !g_ascii_isalnum(at[strlen(globals[i])]))
+				g_error("record %u keeps %s: macro not expanded", required[r], globals[i]);
+		}
+		checked++;
+	}
+	/* every answer of DFU's answer tables (directions or not, knows or
+	 * not, five social groups, three reaction levels) */
+	for (r = 0; r < 2 * 2 * 5 * 3; r++) {
+		g_autoptr(GPtrArray) tokens = NULL;
+		guint id;
+
+		id = lf_talk_answer_record((r & 1) != 0, (r & 2) != 0, (gint)((r / 4) % 5), (gint)(r / 20));
+		tokens = lf_text_rsc_get_tokens(text, id, &error);
+		g_assert_no_error(error);
+		g_assert_cmpuint(tokens->len, >, 0);
+		checked++;
+	}
+	for (r = 0; r < 27; r++) {
+		g_autoptr(GPtrArray) tokens = NULL;
+
+		tokens = lf_text_rsc_get_tokens(text, lf_talk_greeting_record(r), &error);
+		g_assert_no_error(error);
+		checked++;
+	}
+	g_test_message("talk: %u TEXT.RSC records checked", checked);
+
+	/* a conversation in the dungeon */
+	talk = lf_session_get_talk(session);
+	npc = lf_npc_new(LF_NPC_KIND_STATIC, 0x7a1c);
+	lf_npc_set_name(npc, "Arena2 Tester");
+	lf_npc_set_appearance(npc, LF_RACE_BRETON, LF_MOBILE_GENDER_MALE, -1, -1, 0);
+	g_assert_true(lf_talk_manager_begin(talk, npc, &error));
+	g_assert_no_error(error);
+	greeting = lf_talk_manager_get_greeting(talk);
+	g_assert_nonnull(greeting);
+	g_assert_cmpuint(strlen(greeting), >, 0);
+	about = lf_talk_manager_get_topics(talk, LF_TALK_QUESTION_ORGANIZATION);
+	g_assert_cmpuint(about->len, >=, 2);
+	for (i = 0; i < 2; i++) {
+		g_autofree gchar *question = NULL;
+		g_autofree gchar *answer = NULL;
+
+		question = lf_talk_manager_get_question(talk, g_ptr_array_index(about, i), LF_TALK_TONE_POLITE);
+		answer = lf_talk_manager_ask(talk, g_ptr_array_index(about, i), LF_TALK_TONE_POLITE, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(question);
+		g_assert_nonnull(answer);
+		g_assert_null(strstr(answer, "%pcn"));
+		g_test_message("talk: \"%s\" -> %zu characters", lf_enum_to_nick(LF_TYPE_TALK_QUESTION,
+		               (gint)((const LfTalkTopic *)g_ptr_array_index(about, i))->question), strlen(answer));
+	}
+	lf_talk_manager_end(talk);
 }
 
 /* --- M3 rules (U3.2): formulas over the real careers --- */
@@ -5921,6 +6041,8 @@ main(
 	g_test_add_func("/arena2/m6/npcs/daggerfall", test_m6_npcs_daggerfall);
 	g_test_add_func("/arena2/m6/npcs/castle-daggerfall", test_m6_npcs_castle);
 	g_test_add_func("/arena2/m6/npcs/grids", test_m6_npcs_grids);
+	/* M6 talk (U6.4) */
+	g_test_add_func("/arena2/talk/records", test_talk_records);
 
 	return g_test_run();
 }

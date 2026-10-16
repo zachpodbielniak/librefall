@@ -43,8 +43,10 @@ G_BEGIN_DECLS
  *
  * Builds the talk window hidden as the frame tree
  * %LF_UI_TALK_WINDOW_NAME (strata fullscreen, the classic 320x200 panel
- * "TalkWindowPanel").  lf_ui_windows_install() calls it; the M6 contract
- * builds the empty root, U6.4 (m6-talk) its layout.
+ * "TalkWindowPanel" on TALK01I0.IMG with Daggerfall Unity's layout:
+ * options, categories, topics, conversation, tones, portrait;
+ * docs/talk/talk-window.org names every part).  lf_ui_windows_install()
+ * calls it.
  *
  * Returns: (transfer none) (nullable): the root, or %NULL with
  *   %LF_ERROR_FAILED when it exists
@@ -63,7 +65,9 @@ lf_ui_talk_window_create(
  * @error: return location for a #GError
  *
  * Begins the conversation (lf_talk_manager_begin()) and opens the
- * window; a person who refuses posts the refusal to the HUD instead.
+ * window.  A person who refuses leaves it closed: the refusal (what the
+ * person says) is the %LF_ERROR_NOT_ALLOWED error, which the windows'
+ * NPC routing posts to the HUD.
  *
  * Returns: %TRUE when the window opened; the talk manager's errors
  */

@@ -763,46 +763,28 @@ lf_ui_hud_get_message_count(LfUiManager *ui)
 
 /*
  * expand_macros:
- * The M2 stubs: %pcn (full name) and %pcf (first word of the name);
- * a macro is '%' followed by letters and digits.
+ * U6.4 (m6-talk): every macro of a HUD line through the session's
+ * LfMacros (lf_session_get_macros(): the player, the time, the place,
+ * the law, ...); unknown macros stay as written.  A bare session object
+ * without subsystems gets a transient expander for its player record;
+ * without a session the text is kept unchanged.
  */
 static gchar *
 expand_macros(
 	const gchar *text,
 	LfSession   *session
 ){
-	GString *out;
-	const gchar *name;
-	const gchar *p;
+	g_autoptr(LfMacros) transient = NULL;
+	LfMacros *macros;
 
-	name = session != NULL ? lf_session_get_player_name(session) : NULL;
-	out = g_string_new(NULL);
-	p = text;
-	while (*p != '\0') {
-		const gchar *end;
-		g_autofree gchar *macro = NULL;
-
-		if (*p != '%') {
-			g_string_append_c(out, *p++);
-			continue;
-		}
-		end = p + 1;
-		while (g_ascii_isalnum(*end))
-			end++;
-		macro = g_strndup(p, (gsize)(end - p));
-		if (name != NULL && strcmp(macro, "%pcn") == 0) {
-			g_string_append(out, name);
-		} else if (name != NULL && strcmp(macro, "%pcf") == 0) {
-			const gchar *space;
-
-			space = strchr(name, ' ');
-			g_string_append_len(out, name, space != NULL ? (gssize)(space - name) : -1);
-		} else {
-			g_string_append(out, macro);
-		}
-		p = end;
+	if (session == NULL)
+		return g_strdup(text);
+	macros = lf_session_get_macros(session);
+	if (macros == NULL) {
+		transient = lf_macros_new(session);
+		macros = transient;
 	}
-	return g_string_free(out, FALSE);
+	return lf_macros_expand(macros, text, NULL);
 }
 
 gchar **
