@@ -90,6 +90,32 @@ lf_tm6_add_m6_data(const gchar *arena2)
 
 /* --- U6.5 (economy) block --- */
 
+gint
+lf_tm6_add_building(
+	LfSession      *session,
+	LfBuildingType  type,
+	guint           block_x,
+	guint           block_y,
+	guint           record,
+	gint            quality,
+	gint            faction,
+	const gchar    *name
+){
+	LfBuildingInfo info;
+
+	memset(&info, 0, sizeof(info));
+	info.key = lf_building_directory_make_key(block_x, block_y, record);
+	info.block_x = block_x;
+	info.block_y = block_y;
+	info.record = record;
+	info.building_type = type;
+	info.faction_id = faction;
+	info.quality = quality;
+	info.name = (gchar *)name;
+	g_assert_nonnull(lf_economy_add_building(lf_session_get_economy(session), &info));
+	return info.key;
+}
+
 /* --- U6.6 (crime) block --- */
 
 /* --- U6.7 (quests) block --- */

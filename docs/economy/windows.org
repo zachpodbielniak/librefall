@@ -1,0 +1,39 @@
+#+title: Economy windows
+#+description: The merchant services popup, the trade window, the banking window and the tavern popup
+#+authors: Zach Podbielniak
+#+categories: librefall economy m6 ui
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The four windows are frame trees of the UI frame model installed by =lf_ui_windows_install()=; the M6 routing opens them from a person's service (=npc-activated=: merchant, bank, tavern).  They lie over the classic art with invisible buttons at Daggerfall Unity's rectangles; without the art (the modern skin, a fixture) the buttons carry their labels.  Prompts, questions, messages and pickers are the shared widgets of =src/ui/windows/magic/lf-ui-magic-private.h=.  Every rule is the economy's; a refusal shows its reason.
+
+* Merchant services (MerchantServicesWindow)
+
+=lf_ui_merchant_services_open(ui, npc)=: GNRC01I0.IMG (130x42, 50 down: Talk, Sell, Exit) or, for armorers and weapon smiths (=repair-types=), REPR01I0.IMG (130x51: Repair, Talk, Sell, Exit).  Talk opens the talk window, Sell and Repair the trade window on the person's building (=lf_npc_get_building_key()=, else the building the player is in).
+
+Frames: =MerchantServicesWindowArt=, =MerchantServicesWindowRepair=, =...Talk=, =...Sell=, =...Exit=.
+
+* Trade window (TradeWindow)
+
+=lf_ui_trade_window_open(ui, mode, building_key)=; the economy's =trade-requested= signal (an open shop's shelves) opens it in buy mode.  A building without a shop is refused.
+
+- buy: the shop's goods on the right (=TradeWindowRemote<n>=), the basket on the left (=TradeWindowLocal<n>=);
+- sell, repair, identify: the player's fitting items on the left (not worn; what the shop buys, damaged items, unidentified items), the basket on the right; in repair mode the items left at this shop follow, with their hours or "(repaired)": a click takes a finished one back, an unfinished one after a question;
+- a click moves an item between the lists; =TradeWindowGold= and =TradeWindowCost= follow;
+- Action (=TradeWindowAction=: Buy, Sell, Repair, Identify) asks with the shopkeeper's offer from TEXT.RSC (records 260 .. 265 by how the price compares with the shop's cost, the price as =%a=) and runs the LfShop call on Yes; not enough gold is TEXT.RSC 454;
+- Steal (buy mode) runs =lf_shop_steal()= and closes the window; Clear empties the basket; Exit closes (the basket is given back).
+
+* Banking window (BankWindow)
+
+=lf_ui_bank_window_open(ui, region)= (-1: the player's region).  BANK00I0.IMG (225x181, centred) with the account, purse, loan and due date labels (=BankWindowAccount=, =...Purse=, =...Loan=, =...Due=) and the buttons at DFU's rectangles: deposit and withdraw gold, deposit and withdraw letters of credit, repay and borrow, buy and sell a house, buy and sell a ship, exit.  Amounts are typed into the prompt (=BankWindowPrompt=); the houses for sale (with their prices) and the two ships are picked from =BankWindowPicker=; selling and depositing letters ask first.  Ships are offered only in port towns.
+
+* Tavern (TavernWindow)
+
+=lf_ui_tavern_window_open(ui, npc)=: TVRN00I0.IMG (130x44, 50 down: Room, Talk, Food and drink, Exit).  Room asks the days (=TavernWindowPrompt=, "1" typed), then the price, then rents; food opens the menu (=TavernWindowMenu=) of the eleven dishes with their prices.
+
+* Shop quality
+
+Entering a shop with =ui.shop-quality= "popup" emits the economy's =shop-quality= signal; the merchant window file shows =lf_economy_get_shop_quality_text()= (TEXT.RSC 266 .. 270 by quality) in the message box.  With "hud" the economy posts the lines to the HUD; the HUD shows them for its usual time (=ui.shop-quality-hud-delay= is not honoured yet: the HUD message line has no per-message duration).

@@ -1,0 +1,45 @@
+#+title: Banks
+#+description: LfBank: accounts per region, letters of credit, loans with due dates and defaults, houses and ships
+#+authors: Zach Podbielniak
+#+categories: librefall economy m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfBank= (=src/economy/lf-bank.{h,c}=, =lf_economy_get_bank()=) ports Daggerfall Unity's =DaggerfallBankManager= and =LoanChecker= with the banking window's rules.  Every region (0 .. 61) has an account: gold, a loan with its due date (classic minutes) and whether a loan there defaulted, and the player's house there.  The player owns at most one ship.  Numbers are under =bank:= in =shops.yaml=.
+
+* Transactions (lf_bank_transact)
+
+| Transaction | Rule |
+|-------------+------|
+| deposit gold | from the purse (not more than carried) |
+| withdraw gold | from the account (not more than it holds, not more than the player can carry: 400 pieces a kilogram) |
+| deposit letters | every letter of credit the player carries, added at its value |
+| withdraw letter | a letter of credit of =amount= (at least 100) for =amount= plus 1 % commission |
+| loan | 100 .. =lf_bank_get_max_loan()= (the player's level times 50 000); none while one is open or after a default; the account gets the gold, the loan is =amount + amount * 10 %=, due in one year (518 400 minutes) |
+| repay loan | from the purse (gold pieces, then letters), then the account; overpaying pays the loan; a paid loan has no due date |
+| buy house | =amount= names the house (its building key; 0 or less: the first) among =lf_bank_get_houses_for_sale()= (the directory's =house-for-sale= buildings of the current town, then the economy's own records); one per region; priced by =lf_bank_get_house_price()= |
+| sell house | 85 % of the price paid, to the account |
+| buy ship | only in port towns (=lf_location_is_port_town()=); =amount= 1 is the large ship (200 000), anything else the small one (100 000); one ship |
+| sell ship | 85 % of its price, to the account |
+
+Purchases draw on the purse first and the account for the rest (DFU's =DeductGoldAmount= then the account).  Refusals are =LF_ERROR_NOT_ALLOWED= with the reason; a region out of range is "There is no bank here."
+
+* Houses
+
+=lf_bank_get_house_price()= is Daggerfall Unity's =GetHousePrice=: the radius of the building's first exterior model (its MAPS/BLOCKS record in the current town, the mesh of ARCH3D) times 1280.  Buying marks the building discovered (=lf_building_directory_mark_discovered()=) and remembers the town; =lf_bank_get_house_key()= and =lf_bank_get_house_town()= tell where.  In an owned house every shelf and container is the player's storage ([[file:furniture.org][furniture.org]]).
+
+* Ships
+
+=lf_bank_owns_ship()=, =lf_bank_get_ship()=.  Buying or selling a ship, loading a game and a new game set the travel lane's flag (=lf_travel_set_owns_ship()=, =lf_bank_sync_travel()=), so fast travel by ship is free for an owner.  The ship's own exterior and interior scenes (DFU's permanent ship scenes at map pixels (2, 2) and (5, 5)) are not built yet.
+
+* Loans over time (lf_bank_check_loans)
+
+Called by =lf_economy_update()= once per game day (DFU's =LoanChecker= runs daily too):
+
+- a loan past its due date is first paid from the region's account; what stays unpaid defaults once: the flag is set, the region's legal reputation falls by 10 (=lf_crime_system_change_legal_reputation(..., "loan-default")=, DFU's =LowerRepForCrime(LoanDefault)=), a HUD message tells the player; the bank lends nothing more in that region;
+- a loan not yet due reminds the player on the HUD 6, 3 and 1 months before its date.
+
+Letters of credit are items (template 275, =lf_economy_new_letter_of_credit()=) whose value is the amount; the purse counts them (=lf_economy_gold_amount()=, DFU's =GetGoldAmount=) and pays with them when the gold pieces do not suffice.

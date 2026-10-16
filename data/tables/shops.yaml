@@ -1,0 +1,142 @@
+# shops.yaml - the numbers of commerce: shops, furniture, banks, taverns (LfEconomy)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U6.5 (m6-economy).  Building types are LfBuildingType values (the RMB
+# building type byte, DFU DFLocation.BuildingTypes); item groups are
+# LfItemGroup values (DFU ItemGroups).  Every list keyed by a building
+# type has one row per type 0 .. 24.  Holidays are DFU
+# DFLocation.Holidays ids (1-based; 0 is no holiday).  Classic times are
+# minutes since the classic epoch.  Numbers only: the shop names, quality
+# texts and every message come from the user's TEXT.RSC.  See
+# docs/economy/00_index.org.
+provenance:
+  source: "Daggerfall Unity Game/PlayerActivate.cs (openHours, closeHours), Internal/DaggerfallLootDataTables.cs (itemGroups*, privatePropertyItemsModels*), Internal/DaggerfallLoot.cs (StockShopShelf, StockHouseContainer), Internal/DaggerfallInterior.cs (furniture model groups), Game/UserInterfaceWindows/DaggerfallTradeWindow.cs (storeBuysItemType, holidays), Game/Formulas/FormulaHelper.cs (GetHolidayId, CalculateRoomCost, commerce constants), Game/DaggerfallBankManager.cs, Game/LoanChecker.cs, Game/UserInterfaceWindows/DaggerfallTavernWindow.cs, Game/Entity/PlayerEntity.cs (reputationLossPerCrime)"
+  license: "MIT, Copyright (c) 2009-2023 Daggerfall Workshop"
+  notes: "item group, building type, holiday and model numbers, prices and times only"
+data:
+  # PlayerActivate.openHours / closeHours by building type: open while
+  # open <= hour < close (25: never closes, 0/0: never opens)
+  open-hours: [7, 8, 9, 8, 0, 9, 10, 10, 9, 6, 9, 11, 9, 9, 0, 0, 10, 0, 6, 6, 6, 6, 6, 6, 0]
+  close-hours: [22, 16, 19, 15, 25, 21, 19, 20, 18, 23, 23, 23, 20, 20, 25, 25, 16, 0, 18, 18, 18, 18, 18, 18, 25]
+
+  # the building types that are shops (RMBLayout.IsShop) and the ones
+  # that also trade through a shop record (guild halls)
+  shop-types: [0, 2, 5, 6, 7, 8, 9, 12, 13]
+  trading-types: [0, 2, 5, 6, 7, 8, 9, 11, 12, 13]
+  # the types whose shopkeepers repair (DaggerfallMerchantRepairPopupWindow)
+  repair-types: [2, 13]
+
+  # StockShopShelf: (group, chance) pairs per building type; a template of
+  # rarity <= quality is stocked on a d100 below chance * 5 * (21 - rarity) / 100
+  stock:
+    0: [14, 30, 15, 50, 16, 50, 17, 30, 18, 20, 19, 20, 20, 60, 21, 40, 22, 30]
+    2: [2, 80, 3, 20]
+    5: [7, 40, 11, 5]
+    6: [6, 50, 12, 50]
+    7: [13, 20]
+    8: [14, 40, 25, 50]
+    9: [3, 20, 6, 10, 7, 10, 9, 50, 23, 0, 12, 10, 4, 0]
+    11: [4, 30, 7, 30, 15, 50, 16, 50, 17, 30, 18, 20, 19, 20, 20, 60, 21, 40, 22, 30]
+    12: [2, 10, 3, 10, 4, 10, 7, 10, 9, 20, 13, 5, 14, 10, 25, 10, 10, 10]
+    13: [2, 30, 3, 70]
+  # the general store's fixed goods: transportation templates (horse, small cart)
+  general-store-goods: [0, 1]
+  # an alchemist adds a potion recipe on a d100 below this
+  alchemist-recipe-chance: 25
+  # bottles of oil (useless items 2, index 0) come in stacks of 5 .. 20
+  oil-stack: [5, 20]
+
+  # DaggerfallTradeWindow.storeBuysItemType: the groups each shop buys
+  buys:
+    0: [15, 16, 17, 18, 19, 20, 21, 22, 14]
+    2: [2, 3]
+    5: [7]
+    6: [6, 12]
+    7: [8]
+    8: [14, 25]
+    9: [7, 6, 12, 23, 25, 3, 9]
+    12: [2, 7, 6, 12, 14, 25, 10, 3, 9, 13]
+    13: [2, 3]
+
+  # DaggerfallInterior furniture: model ids 41000 + index; shelves in
+  # shops, private containers in houses (and every shelf of an owned house)
+  furniture-model-base: 41000
+  shelf-indices: [5, 6, 11, 12, 13, 14, 15, 16, 17, 18, 19, 26, 28, 29, 31, 35, 36, 37, 40, 41, 42, 44, 46, 47, 48, 49, 808]
+  house-container-group: 418
+  house-container-indices: [3, 4, 7, 8, 27, 32, 33, 34, 35, 37, 38, 50, 51]
+
+  # StockHouseContainer: the groups a piece of furniture may hold, by its
+  # model's record (model id % 100: 0-1, 2-3, 4-10, 11-14, 15 and up),
+  # then by building type 0 .. 23
+  private-property:
+    models-0-1: [[6, 12], [6, 12], [2, 6, 12], [6, 12], [2, 6, 12], [6, 12], [6, 12], [6, 12], [6, 12], [6, 12], [6, 12], [2, 6, 12], [2, 6, 12], [2, 6, 12], [6, 12], [6, 12], [2, 6, 12], [2, 6, 12], [6, 12], [6, 12], [6, 12], [6, 12], [6, 12], [6, 12]]
+    models-2-3: [[6, 9, 12], [6, 9, 12], [3, 6, 9, 12], [7, 9, 11], [9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 25], [7, 9, 11], [6, 9, 12], [6, 9, 12], [9, 11, 14, 25], [9, 10], [9, 11], [3, 9, 10, 11], [3, 9, 11], [3, 9], [7, 9, 10, 11, 14], [3, 9, 10], [3, 9, 10, 11, 25], [3, 9, 10, 11], [6, 9, 12], [6, 9, 12], [6, 9, 12], [6, 9, 12], [6, 9, 12], [6, 9, 12]]
+    models-4-10: [[7, 14, 15, 16, 17, 18, 19, 21], [9, 21], [9, 21], [7, 25], [9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20], [7, 9, 10, 11], [6, 9, 10, 12, 15, 16], [9], [7, 9, 10, 21], [9], [9, 13], [9, 10, 13], [9, 10], [9, 10, 21], [4, 9, 10, 20], [9, 15, 16], [7, 9, 13, 20], [7, 9, 13, 20], [9, 10], [9, 10], [9, 10], [9, 10], [9, 10], [9, 10]]
+    models-11-14: [[7, 9, 20], [7, 9, 20], [3, 6, 9, 12], [9, 13, 14], [2, 3, 9], [7, 9], [6, 9, 12], [9], [3, 9, 21, 14], [9, 10], [9], [9, 3, 14], [9, 13, 25], [3, 9, 10, 21], [7, 9, 10], [6, 9, 12], [4, 7, 9, 13, 25], [7, 9, 13, 25], [3, 9], [3, 9], [3, 9], [3, 9], [3, 9], [3, 9]]
+    models-15-up: [[15, 16, 17, 18, 19, 21], [2, 21], [2, 21], [13, 25], [2, 3, 4, 13, 14, 15, 16, 17, 18, 19, 21], [7, 13], [6, 9, 12, 15, 16], [9, 13], [9, 21], [9], [9, 13], [2, 9, 13], [2, 3, 9], [3, 9, 21], [9, 10, 13], [9, 15, 16], [9, 13, 25], [9, 13, 25], [6, 9, 12], [6, 9, 12], [6, 9, 12], [6, 9, 12], [6, 9, 12], [6, 9, 12]]
+
+  # the bounds of a monthly update loop (days passed at once)
+  regional-price-max-days: 360
+
+  # FormulaHelper.GetHolidayId: the region (1-based, 255 all) and day of
+  # the year (1 .. 360) of holiday ids 1 .. 53
+  holiday-regions: [255, 25, 1, 255, 29, 5, 25, 6, 60, 255, 41, 26, 255, 2, 25, 1, 14, 18, 20, 255, 255, 28, 33, 31, 44, 255, 18, 35, 255, 56, 255, 1, 48, 41, 11, 22, 255, 255, 17, 23, 20, 1, 255, 19, 255, 51, 60, 46, 255, 255, 1, 45, 24]
+  holiday-days: [1, 2, 12, 15, 16, 18, 32, 35, 38, 46, 57, 58, 67, 69, 85, 86, 91, 103, 110, 118, 127, 129, 140, 150, 151, 166, 173, 174, 190, 192, 200, 209, 212, 221, 224, 231, 237, 243, 246, 252, 259, 275, 283, 293, 300, 303, 308, 318, 320, 345, 348, 354, 355]
+  holidays:
+    new-life: 1
+    hearts-day: 10
+    merchants-festival: 29
+    harvest-end: 37
+    tales-and-tallow: 38
+    witches-festival: 43
+    warriors-festival: 49
+  # the mages guild's faction (Tales and Tallow: half price at its halls)
+  mages-guild-faction: 40
+
+  # regional prices (FormulaHelper.RandomizeInitialRegionalPrices and
+  # UpdateRegionalPrices): per mille, 750 .. 1250 at a new game, then a
+  # monthly drift against the merchants' power; the merchants faction id
+  regional-price-range: [750, 1250]
+  regional-price-clamp: [250, 4000]
+  merchants-faction: 510
+  # the faction type of a region's ruling faction (province)
+  region-faction-type: 7
+
+  # CalculateShopliftingChance clamps
+  shoplifting-chance: [5, 95]
+
+  # gold pieces per kilogram (DaggerfallBankManager.goldPieceWeightInKg)
+  gold-pieces-per-kg: 400
+  # MiscItems.Letter_of_credit, House_Deed, Ship_Deed (template indices)
+  letter-of-credit-template: 275
+
+  bank:
+    loan-max-per-level: 50000
+    loan-minimum: 100
+    # CalculateBankLoanRepayment: amount + amount * interest / 100
+    loan-interest-percent: 10
+    # loanRepayMinutes: one year of 360 days
+    loan-term-minutes: 518400
+    # LoanChecker reminders (months before the due date, 30-day months)
+    loan-reminder-months: [6, 3, 1]
+    loan-default-reputation-loss: 10
+    # Withdraw_LOC: 1 % commission, at least 100 gold
+    letter-commission-percent: 1
+    letter-minimum: 100
+    # GetHousePrice: the model radius (Daggerfall units) times this
+    house-price-per-radius: 1280
+    # deedSellMult: 85 %
+    deed-sell-percent: 85
+    ship-prices: [100000, 200000]
+
+  tavern:
+    # CalculateRoomCost: 7 gold per day, Heart's Day free
+    room-cost-per-day: 7
+    room-max-days: 350
+    # tavernFoodAndDrinkPrices (ale, beer, mead, wine, bread, broth,
+    # cheese, fowl, gruel, pie, stew); healing is twice the price
+    food-prices: [1, 1, 2, 3, 1, 1, 2, 3, 2, 2, 3]
+    # minutes before the player is hungry again
+    meal-interval-minutes: 240

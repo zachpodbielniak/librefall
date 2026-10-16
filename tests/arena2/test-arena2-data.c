@@ -18,6 +18,7 @@
 #include "media/lf-video-player-private.h"
 #include "magic/effects/lf-effects-c-private.h"
 #include "items/lf-magic-items-private.h"
+#include "economy/lf-economy-private.h"
 
 #include <libregnum.h>
 #include <yaml-glib.h>
@@ -5350,6 +5351,236 @@ test_m5_all_spells(void)
 	g_assert_cmpuint(implemented + 1, >=, lf_spells_std_get_count(spells));
 }
 
+/* --- M6 economy (U6.5) --- */
+
+/*
+ * The furniture of Daggerfall's interiors: its shops hold shelves, its
+ * houses private containers, and every piece's bounds lie inside the
+ * interior the builder lays out (the economy places props exactly as
+ * the interior builder does).
+ */
+static void
+test_m6_economy_furniture(void)
+{
+	World w = { NULL, NULL, NULL, NULL, NULL };
+	g_autoptr(LfLocation) city = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar * const *names;
+	guint n_names;
+	guint shelves;
+	guint containers;
+	guint checked;
+	guint b;
+	guint r;
+	guint l;
+
+	if (!world_open(&w))
+		return;
+	g_assert_true(lf_maps_file_find_location(w.maps, "Daggerfall", "Daggerfall", &r, &l, &error));
+	city = lf_maps_file_get_location(w.maps, r, l, &error);
+	g_assert_no_error(error);
+	names = lf_location_get_block_names(city, &n_names);
+	shelves = 0;
+	containers = 0;
+	checked = 0;
+	for (b = 0; b < n_names; b++) {
+		g_autoptr(LfRmbBlock) block = NULL;
+		const LfRmbBuildingData *data;
+		guint index;
+		guint n_subs;
+		guint n_data;
+		guint record;
+
+		if (names[b] == NULL || !lf_blocks_file_find_block(w.blocks, names[b], &index))
+			continue;
+		block = lf_blocks_file_get_rmb(w.blocks, index, &error);
+		g_assert_no_error(error);
+		lf_rmb_block_get_subrecords(block, &n_subs);
+		data = lf_rmb_block_get_building_data(block, &n_data);
+		for (record = 0; record < n_subs && record < n_data; record++) {
+			g_autoptr(GArray) pieces = NULL;
+			gint type;
+			guint i;
+
+			type = (gint)data[record].building_type;
+			pieces = lf_economy_collect_furniture(block, record, 1, type, FALSE, w.assets);
+			for (i = 0; i < pieces->len; i++) {
+				LfEconomyFurniture *f;
+
+				f = &g_array_index(pieces, LfEconomyFurniture, i);
+				g_assert_cmpfloat(f->lo[0], <, f->hi[0]);
+				g_assert_cmpfloat(f->lo[1], <=, f->hi[1]);
+				g_assert_cmpfloat(f->lo[2], <, f->hi[2]);
+				if (f->kind == LF_CONTAINER_KIND_SHOP_SHELVES) {
+					g_assert_true(lf_economy_is_shop_type(type));
+					shelves++;
+				} else {
+					containers++;
+				}
+			}
+
+			/* a few interiors: the pieces stand inside the laid out rooms */
+			if (pieces->len > 0 && checked < 6) {
+				g_autoptr(LfScene) scene = NULL;
+				gfloat lo[3];
+				gfloat hi[3];
+
+				scene = lf_scene_new(w.assets, w.hooks);
+				if (!lf_interior_builder_build(scene, block, record, NULL, &error)) {
+					g_clear_error(&error);
+					continue;
+				}
+				lf_scene_get_bounds(scene, lo, hi);
+				for (i = 0; i < pieces->len; i++) {
+					LfEconomyFurniture *f;
+					gint axis;
+
+					f = &g_array_index(pieces, LfEconomyFurniture, i);
+					for (axis = 0; axis < 3; axis++) {
+						g_assert_cmpfloat(f->lo[axis], >=, lo[axis] - 0.5f);
+						g_assert_cmpfloat(f->hi[axis], <=, hi[axis] + 0.5f);
+					}
+				}
+				checked++;
+			}
+		}
+	}
+	g_test_message("Daggerfall: %u shelves, %u private containers, %u interiors checked",
+	               shelves, containers, checked);
+	g_assert_cmpuint(shelves, >, 0);
+	g_assert_cmpuint(containers, >, 0);
+	g_assert_cmpuint(checked, >, 0);
+	world_close(&w);
+}
+
+/*
+ * Commerce on the user's data: the shop quality texts of TEXT.RSC,
+ * shops stocked from the real item templates (an armorer's goods are
+ * armor and weapons, a general store sells a horse and a cart), real
+ * prices, and a letter of credit made from the real template.
+ */
+static void
+test_m6_economy_session(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfItemCollection) stock = NULL;
+	g_autoptr(LfItem) letter = NULL;
+	g_autoptr(GError) error = NULL;
+	LfEconomy *economy;
+	gboolean transport;
+	gint quality;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 7, "debug-fixed-dt", 0.0166, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	economy = lf_session_get_economy(session);
+
+	/* PresentShopQuality's records */
+	for (quality = 1; quality <= 20; quality += 4) {
+		g_auto(GStrv) lines = NULL;
+
+		lines = lf_economy_get_shop_quality_text(economy, quality);
+		g_assert_nonnull(lines);
+		g_assert_nonnull(lines[0]);
+	}
+
+	/* an armorer of quality 20 sells armor and weapons at real prices */
+	stock = lf_item_collection_new();
+	lf_economy_stock_shop(session, lf_economy_get_random(economy), stock, LF_BUILDING_TYPE_ARMORER, 20);
+	g_assert_cmpuint(lf_item_collection_get_count(stock), >, 5);
+	for (i = 0; i < lf_item_collection_get_count(stock); i++) {
+		LfItem *item;
+
+		item = lf_item_collection_get_item(stock, i);
+		g_assert_true(lf_item_get_group(item) == LF_ITEM_GROUP_ARMOR ||
+		              lf_item_get_group(item) == LF_ITEM_GROUP_WEAPONS);
+		g_assert_cmpint(lf_trade_get_price(session, item, LF_TRADE_MODE_BUY, 20, 0), >, 0);
+		g_assert_cmpint(lf_trade_get_price(session, item, LF_TRADE_MODE_SELL, 20, 0), <,
+		                lf_trade_get_price(session, item, LF_TRADE_MODE_BUY, 20, 0));
+	}
+
+	/* a general store always has its horse and cart */
+	lf_economy_stock_shop(session, lf_economy_get_random(economy), stock, LF_BUILDING_TYPE_GENERAL_STORE, 1);
+	transport = FALSE;
+	for (i = 0; i < lf_item_collection_get_count(stock); i++)
+		if (lf_item_get_group(lf_item_collection_get_item(stock, i)) == LF_ITEM_GROUP_TRANSPORTATION)
+			transport = TRUE;
+	g_assert_true(transport);
+
+	/* the letter of credit template */
+	letter = lf_economy_new_letter_of_credit(lf_session_get_item_templates(session), 1234);
+	g_assert_nonnull(letter);
+	g_assert_true(lf_economy_is_letter_of_credit(letter));
+	g_assert_cmpint(lf_item_get_value(letter), ==, 1234);
+
+	/* entering a shop of Daggerfall collects its shelves (the interior-enter hook) */
+	{
+		g_autoptr(LfLocation) city = NULL;
+		LfWorld *world;
+		const gchar * const *names;
+		guint n_names;
+		guint width;
+		guint b;
+		guint r;
+		guint l;
+		gboolean entered;
+
+		world = lf_session_get_world(session);
+		g_assert_true(lf_maps_file_find_location(lf_world_get_maps(world), "Daggerfall", "Daggerfall", &r, &l,
+		                                         &error));
+		city = lf_maps_file_get_location(lf_world_get_maps(world), r, l, &error);
+		g_assert_no_error(error);
+		names = lf_location_get_block_names(city, &n_names);
+		width = MAX(lf_location_get_width(city), 1u);
+		entered = FALSE;
+		for (b = 0; b < n_names && !entered; b++) {
+			g_autoptr(LfRmbBlock) block = NULL;
+			const LfRmbBuildingData *data;
+			guint index;
+			guint n_subs;
+			guint n_data;
+			guint record;
+
+			if (names[b] == NULL || !lf_blocks_file_find_block(lf_world_get_blocks(world), names[b], &index))
+				continue;
+			block = lf_blocks_file_get_rmb(lf_world_get_blocks(world), index, &error);
+			g_assert_no_error(error);
+			lf_rmb_block_get_subrecords(block, &n_subs);
+			data = lf_rmb_block_get_building_data(block, &n_data);
+			for (record = 0; record < n_subs && record < n_data && !entered; record++) {
+				g_autoptr(GArray) pieces = NULL;
+
+				if (!lf_economy_is_shop_type((gint)data[record].building_type))
+					continue;
+				pieces = lf_economy_collect_furniture(block, record, 1, (gint)data[record].building_type, FALSE,
+				                                      NULL);
+				if (pieces->len == 0)
+					continue;
+				if (!lf_world_enter_building(world, city, b % width, b / width, record, -1, &error)) {
+					g_clear_error(&error);
+					continue;
+				}
+				g_assert_cmpuint(lf_economy_get_furniture(economy)->len, ==, pieces->len);
+				entered = TRUE;
+			}
+		}
+		g_assert_true(entered);
+	}
+}
+
 gint
 main(
 	gint    argc,
@@ -5440,6 +5671,9 @@ main(
 	g_test_add_func("/arena2/m5/magic-windows", test_m5_magic_windows);
 	/* M5 integration */
 	g_test_add_func("/arena2/m5/all-spells", test_m5_all_spells);
+	/* M6 economy (U6.5) */
+	g_test_add_func("/arena2/m6/economy/furniture", test_m6_economy_furniture);
+	g_test_add_func("/arena2/m6/economy/session", test_m6_economy_session);
 
 	return g_test_run();
 }

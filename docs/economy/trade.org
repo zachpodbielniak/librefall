@@ -1,0 +1,60 @@
+#+title: Trade formulas
+#+description: Daggerfall Unity's FormulaHelper commerce formulas as LfTrade: shop costs, bargaining, repairs, identification, holidays, regional prices
+#+authors: Zach Podbielniak
+#+categories: librefall economy m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/economy/lf-trade.{h,c}= and the price helpers of =lf-economy-util.c= port Daggerfall Unity's =FormulaHelper= commerce region and the cost rules of =DaggerfallTradeWindow=.  The arithmetic is DFU's integer arithmetic (shifts, truncating divisions), so prices match Daggerfall Unity's to the coin.
+
+* The shop cost (CalculateCost)
+
+=lf_economy_calculate_cost(session, value, quality)=:
+
+1. the item's value (=lf_item_get_value()=, already with its material and enchantments), at least 1;
+2. the regional adjustment, when the player is at a location: =cost * adjustment / 1000=, at least 1;
+3. =2 * (cost * (quality - 10) / 100 + cost)=.
+
+Daggerfall Unity passes the item's condition but does not use it; neither does librefall.
+
+* Bargaining (CalculateTradePrice)
+
+The shopkeeper's Mercantile and Personality follow the shop's quality: =5 * (quality - 10) + 50=.  The player's live Mercantile skill and live Personality bargain against them:
+
+- buying (and repairing): =delta_m = ((m_merc << 8) / 200 + 128) * (((100 - p_merc) << 8) / 200 + 128) >> 8=, =delta_p= the same with Personality, shifted left by 6; the price is =((192 * delta_m >> 8) + (delta_p >> 8)) * cost >> 8=;
+- selling: =delta_m = (((100 - m_merc) << 8) / 200 + 128) * ((p_merc << 8) / 200 + 128) >> 8=, likewise =delta_p=; the price is =((179 * delta_m >> 8) + (51 * delta_p >> 8)) * cost >> 8=;
+- identifying costs its cost.
+
+A neutral bargainer (50 and 50) at a quality 10 shop buys an item of shop cost 200 for 112 gold and sells it for 100 (tested).
+
+* A basket (UpdateCostAndGold, GetTradePrice)
+
+=lf_trade_get_total_price(session, items, mode, quality, guild)= sums the items' costs and bargains once, as the trade window does:
+
+| Mode | Cost of one item |
+|------+------------------|
+| buy | =CalculateCost * stack=; halved on the Merchants Festival at shops, on Tales and Tallow at the mages guild's halls, for weapons at shops on the Warriors Festival |
+| sell | =CalculateCost * stack= |
+| sell magic | =CalculateCost= (one) |
+| repair | =lf_trade_get_repair_cost()= |
+| identify | =lf_trade_get_identify_cost()= |
+
+=lf_trade_get_price()= is the same rule for one item (the whole stack).  The hooks' =price= fields are these per item prices; the player pays the basket's price (bargained once, so it may differ by a coin from the sum).
+
+* Repairs and identification
+
+- =lf_trade_get_repair_cost()= (CalculateItemRepairCost): nothing for an intact item; 10 % of the value (at least 1) at the shop's cost; the repairing guild may reduce it (=lf_guild_reduced_repair_cost()=); the stack multiplies.
+- =lf_trade_get_repair_days()= (CalculateItemRepairTime): =damage * 86400 / 1000= seconds, at least a day, in whole days.  The shop keeps the exact time (=lf_economy_repair_seconds()=).
+- =lf_trade_get_identify_cost()= (CalculateItemIdentifyCost): free on the Witches Festival in the player's region, else =25 * value >> 8=; the guild may reduce it.  The shop's quality does not enter.
+- Shoplifting (CalculateShopliftingChance): =100 - Pickpocket + quality + basket weight + basket count=, clamped to 5 .. 95: the chance of being seen.
+
+* Holidays (GetHolidayId)
+
+=lf_economy_holiday(minutes, region)= walks the 53 holidays of =shops.yaml= (=holiday-regions=, =holiday-days=): one counts when every region keeps it (255) or its 1-based region matches, on its day of the year (=minutes % 518400 / 1440 + 1=; nothing after day 355).  The economy names the ones it uses (=holidays= keys): New Life, Heart's Day, the Merchants Festival, Harvest's End, Tales and Tallow, the Witches Festival, the Warriors Festival.
+
+* Regional prices
+
+Every region has a price adjustment (per mille, =lf_economy_get_price_adjustment()=): 750 .. 1250 at a new game (RandomizeInitialRegionalPrices), then once per day passed (UpdateRegionalPrices) for regions with a ruling faction (type 7): the chance of a rise is =(merchants' power - ruler's power) / 5 + 50 - (adjustment - 1000) / 25=; a rise multiplies by 51/50, a fall by 49/50; clamped to 250 .. 4000.  The powers come from =LfFactionTable= (the merchants are faction 510); without the faction data the prices stay.

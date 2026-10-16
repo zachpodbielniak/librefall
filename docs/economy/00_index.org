@@ -1,14 +1,67 @@
 #+title: Economy
-#+description: Shops, repairs and identification, banks, letters of credit, loans, houses and ships, taverns, training (M6)
+#+description: Shops, repairs and identification, banks, letters of credit, loans, houses and ships, taverns, training, interior furniture (M6, U6.5)
 #+authors: Zach Podbielniak
 #+categories: librefall economy m6
 #+created: 2026-10-16T00:00:00-04:00
 #+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.1.0
+#+version: 0.2.0
 
-The M6 contract created this index; the interfaces are in [[file:../design/m6-contract.org][design/m6-contract.org]] and the public headers.  The units write the pages below as they implement them (a link to a page that does not exist yet marks work in flight).
+* Overview
 
-- [[file:trade.org][trade.org]]: the trade formulas (U6.5)
-- [[file:shops.org][shops.org]]: =LfShop=: stock, buying, selling, repairs (U6.5)
-- [[file:banks.org][banks.org]]: =LfBank=: accounts, loans, houses, ships (U6.5)
-- [[file:windows.org][windows.org]]: the merchant, trade, bank and tavern windows (U6.5)
+Everything in Daggerfall that costs or pays gold lives in =src/economy/= (unit U6.5 of [[file:../design/m6-contract.org][the M6 contract]]).  The session owns one =LfEconomy= (=lf_session_get_economy()=); it holds the bank (=LfBank=), the shops of the towns (=LfShop=, one per trading building), the rooms rented in taverns, the training clock, the regional prices and the furniture of the interior the player stands in.  It is pure simulation: everything runs headless, the windows (=src/ui/windows/{merchant,bank,tavern}/=) only present it.
+
+Everything is ported from Daggerfall Unity (MIT; rows in [[file:../licenses.org][licenses.org]]): the formulas of =FormulaHelper= with their integer arithmetic, the trade window's rules, =DaggerfallBankManager=, =LoanChecker=, the tavern and training services, =DaggerfallLoot='s shop and house stocking and =DaggerfallInterior='s furniture.  Numbers that are in no data file live in [[file:../../data/tables/shops.yaml][data/tables/shops.yaml]] and [[file:../../data/tables/training.yaml][training.yaml]]; every text the player reads from the game (shop quality, the shopkeeper's offers, private property) comes from the user's TEXT.RSC through =LfMacros=; refusals are librefall's own sentences.
+
+* Pages
+
+- [[file:trade.org][trade.org]]: the trade formulas (prices, bargaining, repairs, identification, holidays, regional prices)
+- [[file:shops.org][shops.org]]: =LfShop=: opening hours, stock, buying, selling, repairs, identification, shoplifting
+- [[file:banks.org][banks.org]]: =LfBank=: accounts, letters of credit, loans and defaults, houses, ships
+- [[file:taverns.org][taverns.org]]: rooms and food and drink
+- [[file:training.org][training.org]]: training at guilds and temples
+- [[file:furniture.org][furniture.org]]: shop shelves and private containers of interiors
+- [[file:windows.org][windows.org]]: the merchant services, trade, bank and tavern windows
+
+* How the economy follows the game
+
+| When | What the economy does |
+|------+-----------------------|
+| =interior-enter= hook | collects the building's shelves and private containers ([[file:furniture.org][furniture.org]]); a shop tells its quality (=ui.shop-quality=: the =shop-quality= signal for the popup, HUD lines, or nothing) |
+| =interior-exit= hook | forgets the furniture |
+| =activate= hook (priority 50) | a hit on static geometry inside a piece of furniture within reach (=LF_LOOT_SYSTEM_REACH=) consumes the activation: an open shop's shelves emit =trade-requested=, a closed shop's shelves and private containers open as containers |
+| =item-picked-up= hook | an item taken from a closed shop's shelves leaves the shop's stock |
+| every tick (=lf_economy_update()=) | once per game day: regional prices drift, expired rooms are given up, overdue loans are checked |
+| =new-game= (session) | =lf_economy_reset()=: empty accounts, no shops, rooms or furniture, new regional prices |
+| save / load | the section ="economy"= ([[*Save section][below]]) |
+
+Building keys are the packed keys of =LfBuildingDirectory= (=lf_building_directory_make_key()=); they repeat between towns, so the economy keys its shops, rooms and own building records by the current town's map pixel too.  The economy asks the building directory for a building first and falls back to the buildings scripts, mods and tests made known with =lf_economy_add_building()= (=lf_economy_add_shop()= also creates the shop).
+
+* Determinism
+
+Every roll of commerce (stock, house containers, shoplifting, training tallies, regional prices, random TEXT.RSC variants) draws from the economy's own =LfRandom=, seeded from the session seed xor a constant and saved with the section.  The session's gameplay stream is never touched, so trading never shifts combat, loot or AI, and the M2 .. M5 play scripts keep their runs.  Daggerfall Unity also rolls these with Unity's global random, apart from its game rolls.
+
+* Save section
+
+The session saves =lf_economy_save_state()= as section ="economy"= (=a{sv}=):
+
+| Key | Type | Content |
+|-----+------+---------|
+| =version= | u | =LF_ECONOMY_STATE_VERSION= (1); a newer version is refused |
+| =bank= | a{sv} | =accounts= (=a(iiiubiiiis)=: region, gold, loan, due minute, defaulted, house key or -1, house price, house map x, y, town), =ship= (i: -1, 0, 1), =last-check= (u) |
+| =shops= | a{sv} | per ="x,y:key"=: =building= (the shop's building record) and =shop= (=stock= av of items, =stocked= i, =repairs= av of =item= / =due=) |
+| =buildings= | a{sv} | the records of =lf_economy_add_building()= |
+| =rooms= | a(iiiu) | map x, map y, building key, expiry minute |
+| =containers= | a(tiv) | load id, stocked date (-1: the player's own), items (shelves are views of the shop's stock and are not saved) |
+| =prices= | ai | the 62 regional price adjustments (per mille) |
+| =training=, =meal=, =day= | u | the last training, meal and daily update (classic minutes, days) |
+| =random= | (ttu) | the economy's random stream |
+
+The restore reads and checks everything into fresh objects first; only a complete state replaces the economy's.  A broken state is an =LF_ERROR_INVALID_DATA= and resets the economy (the header's promise); an absent field keeps its empty default; restoring sets the travel's ship flag from the bank.
+
+* Script API
+
+=lf.economy.*= ([[file:../../src/scripting/lf-script-api-economy.c][lf-script-api-economy.c]]): =balance=, =deposit=, =withdraw=, =letter=, =deposit_letters=, =loan=, =repay=, =loan_amount=, =max_loan=, =buy_house=, =sell_house=, =owns_house=, =buy_ship=, =sell_ship=, =owns_ship=, =building=, =stock_count=, =stock_uid=, =buy=, =sell=, =repair=, =identify=, =collect=, =price=, =open=, =rent_room=, =has_room=, =buy_food=, =training_price=, =train=, =price_adjustment=.  Refusals are script errors carrying the reason (use =pcall=).
+
+* Tests
+
+=tests/test-economy.c= (hermetic, synthetic world; buildings from =lf_tm6_add_building()= of =tests/fixtures/lf-test-m6.c=) covers the formulas against hand-computed DFU values, the calendar, every trade and refusal with its hooks, shoplifting, the bank (accounts, letters, loans, defaults, a house of the fixture town, a ship in its port), taverns, training, furniture with the activation hook, the save section and its failure paths, the four windows driven by clicks, and =lf.economy= headless.  =tests/arena2/test-arena2-data.c= checks the user's data: real shops' interiors hold shelves, real stock rolls, the quality texts of TEXT.RSC.

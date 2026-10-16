@@ -1,0 +1,44 @@
+#+title: Shops
+#+description: LfShop: opening hours, the daily stock, buying, selling, repairs, identification and shoplifting
+#+authors: Zach Podbielniak
+#+categories: librefall economy m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+An =LfShop= (=src/economy/lf-shop.{h,c}=) is one trading building of a town: its building record, its quality (1 .. 20, the building's), its stock and the player's items left there for repair.  =lf_economy_get_shop(economy, key)= makes it on first use for the trading types of =shops.yaml= (=trading-types=: alchemists, armorers, booksellers, clothing, furniture and gem stores, general stores, pawn shops, weapon smiths, and guild halls); other buildings have none.  A guild hall's shop gives its guild's discounts (=lf_shop_get_guild_faction()=).
+
+Every trade refuses with =LF_ERROR_NOT_ALLOWED= and a sentence for the player: a closed shop, not enough gold, too heavy to carry, an item the shop does not take, an intact item to repair.  Every successful trade tallies Mercantile once (DFU) and emits =inventory-changed= for the player with the economy's reasons (=buy=, =sell=, =repair=, =steal=).
+
+* Opening hours
+
+=lf_shop_is_open()=: the building directory's rule when it knows the building (=lf_building_directory_is_open()=, guild access included), otherwise Daggerfall Unity's =IsBuildingOpen=: =open-hours[type] <= hour < close-hours[type]= (=shops.yaml=; e.g. armorers 9 .. 19, general stores 6 .. 23, taverns and temples always).
+
+* Stock (StockShopShelf)
+
+The stock is every shelf of the shop in one collection, rolled on the first look of a day (=lf_shop_get_stock()= compares DFU's stocked date, =year * 1000 + day of the year=); what the player sold there is gone the next day, as in Daggerfall Unity.  For each (group, chance) pair of the building type (=stock= in =shops.yaml=, DFU's =itemGroups*= tables):
+
+- every template of the group whose rarity is at most the quality is stocked on a d100 below =chance * 5 * (21 - rarity) / 100=;
+- weapons and armor get a random material by the player's level (=lf_formulas_random_weapon_material()=, =random_armor_material()=), magic items are random MAGIC.DEF items (=lf_magic_items_create_random()=), oil comes in stacks of 5 .. 20;
+- men's and women's clothing follow the player's gender; furniture and the first useless group are never stocked;
+- books come as a count by quality (=(quality + 3) / 5=, one less from 4, plus one, and one more);
+- alchemists add a potion recipe on a d100 below 25; general stores always offer a horse and a small cart.
+
+* Buying, selling
+
+- =lf_shop_buy(shop, session, items)=: the items must be in the stock and the shop open; the basket's price (=lf_trade_get_total_price()=) is paid from the purse and letters of credit (=lf_economy_deduct_gold()=, DFU's =DeductGoldAmount=); the player must be able to carry the goods.  =item-bought= per item.
+- =lf_shop_sell(shop, session, items)=: the items must be carried and not worn, and the shop must take them (=lf_shop_accepts()=: DFU's =storeBuysItemType= by building type, enchanted items at guild halls, never quest items, gold or letters of credit).  The goods go on the shelves; the price comes as gold pieces, or as a letter of credit when the gold would be too heavy to carry (DFU).  =item-sold= per item.
+
+* Repairs
+
+=lf_shop_repair(shop, session, item)=: a damaged item the player carries and does not wear; magic items only with =controls.allow-magic-repairs=; the repair is paid at once.  With =controls.instant-repairs= the item is repaired on the spot; otherwise the shop keeps it until =now + CalculateItemRepairTime= (=lf_shop_get_repairs()=, =lf_shop_get_repair_due()=).  =lf_shop_collect_repairs()= hands the finished ones back repaired; =lf_shop_take_back()= hands an unfinished one back as it is (DFU's interrupted repair: the payment is lost).  Repairs are saved with the shop.
+
+* Identification
+
+=lf_shop_identify(shop, session, item)=: an unidentified item the player carries, for =lf_trade_get_identify_cost()=.
+
+* Shoplifting
+
+=lf_shop_steal(shop, session, items, &caught)= (DFU =DoSteal=): Pickpocket is tallied; the chance of being seen is =lf_economy_shoplifting_chance()=.  Unseen, the goods are the player's; seen, they stay on the shelves and the crime system records a witnessed theft (=lf_crime_system_commit(..., LF_CRIME_THEFT, TRUE)=); the guards are the crime system's business.  Robbing the shelves of a closed shop goes through the shelves' container ([[file:furniture.org][furniture.org]]).

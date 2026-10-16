@@ -45,8 +45,40 @@ G_DECLARE_FINAL_TYPE(LfEconomy, lf_economy, LF, ECONOMY, GObject)
  * Everything that costs gold: the shops of the town (by building key,
  * with their stock and repairs), the bank accounts, the rooms rented in
  * taverns, drinks and skill training.  The session owns one
- * (lf_session_get_economy()), steps it every tick (repairs, rooms and
- * loans follow the clock) and saves it (section "economy").
+ * (lf_session_get_economy()), steps it every tick (regional prices,
+ * rooms and loans follow the clock, once per game day) and saves it
+ * (section "economy").
+ *
+ * It follows the session's hooks: entering an interior collects the
+ * building's shelves and private containers (Daggerfall Unity's
+ * furniture models) and tells a shop's quality (`ui.shop-quality`);
+ * activating a shelf of an open shop asks for the trade window
+ * (#LfEconomy::trade-requested), a closed shop's shelves and a house's
+ * containers open as containers (lf_session_open_container(), kinds
+ * %LF_CONTAINER_KIND_SHOP_SHELVES and %LF_CONTAINER_KIND_HOUSE_CONTAINER;
+ * the crime system decides what taking from them means).  Commerce rolls
+ * draw from a random stream of its own, seeded from the session's seed.
+ */
+
+/**
+ * LfEconomy::trade-requested:
+ * @economy: the #LfEconomy
+ * @mode: the trade window's mode (%LF_TRADE_MODE_BUY for shelves)
+ * @building_key: the shop
+ *
+ * The player activated the shelves of an open shop; the windows open the
+ * trade window (lf_ui_trade_window_open()).
+ */
+
+/**
+ * LfEconomy::shop-quality:
+ * @economy: the #LfEconomy
+ * @building_key: the shop entered
+ * @quality: its quality (1 .. 20)
+ *
+ * The player entered a shop with `ui.shop-quality` set to "popup"; the
+ * windows show lf_economy_get_shop_quality_text() in a message box.
+ * With "hud" the economy posts the lines to the HUD itself.
  */
 
 /**
@@ -166,11 +198,204 @@ lf_economy_train(
 );
 
 /**
+ * lf_economy_add_building:
+ * @self: an #LfEconomy
+ * @building: a building of the current town (copied)
+ *
+ * Makes a building the building directory does not know (a script's or
+ * a mod's, or a test's) known to the economy: shops, taverns and houses
+ * for sale of the current town.  The directory's records win for a key
+ * both know.
+ *
+ * Returns: (transfer none): the economy's record
+ */
+const LfBuildingInfo *
+lf_economy_add_building(
+	LfEconomy            *self,
+	const LfBuildingInfo *building
+);
+
+/**
+ * lf_economy_add_shop:
+ * @self: an #LfEconomy
+ * @building: a trading building of the current town (copied)
+ *
+ * lf_economy_add_building() and a fresh shop for it (an older shop of
+ * the key, its stock and repairs, is replaced).
+ *
+ * Returns: (transfer none) (nullable): the shop, %NULL when the building
+ *   type does not trade
+ */
+LfShop *
+lf_economy_add_shop(
+	LfEconomy            *self,
+	const LfBuildingInfo *building
+);
+
+/**
+ * lf_economy_lookup_building:
+ * @self: an #LfEconomy
+ * @key: a packed building key of the current town
+ *
+ * Returns: (transfer none) (nullable): the building directory's record,
+ *   else the economy's own (lf_economy_add_building())
+ */
+const LfBuildingInfo *
+lf_economy_lookup_building(
+	LfEconomy *self,
+	gint       key
+);
+
+/**
+ * lf_economy_get_buildings:
+ * @self: an #LfEconomy
+ *
+ * Returns: (transfer container) (element-type LfBuildingInfo): the
+ *   buildings of the current town added with lf_economy_add_building()
+ */
+GPtrArray *
+lf_economy_get_buildings(LfEconomy *self);
+
+/**
+ * lf_economy_get_price_adjustment:
+ * @self: an #LfEconomy
+ * @region: a region index
+ *
+ * Daggerfall Unity's regional price adjustment: per mille, 750 .. 1250
+ * at a new game, drifting daily against the merchants' power (250 ..
+ * 4000).  Every shop cost is multiplied by it.
+ *
+ * Returns: the adjustment, 1000 for an unknown region
+ */
+gint
+lf_economy_get_price_adjustment(
+	LfEconomy *self,
+	gint       region
+);
+
+/**
+ * lf_economy_set_price_adjustment:
+ * @self: an #LfEconomy
+ * @region: a region index (0 .. %LF_REGION_COUNT - 1)
+ * @per_mille: the adjustment
+ */
+void
+lf_economy_set_price_adjustment(
+	LfEconomy *self,
+	gint       region,
+	gint       per_mille
+);
+
+/**
+ * lf_economy_get_shop_quality_text:
+ * @self: an #LfEconomy
+ * @quality: a shop quality (1 .. 20)
+ *
+ * The lines of the TEXT.RSC record Daggerfall describes a shop of this
+ * quality with (records 266 .. 270), from the user's data.
+ *
+ * Returns: (transfer full) (array zero-terminated=1) (nullable): the
+ *   lines, %NULL without TEXT.RSC
+ */
+GStrv
+lf_economy_get_shop_quality_text(
+	LfEconomy *self,
+	gint       quality
+);
+
+/**
+ * lf_economy_get_room_price:
+ * @self: an #LfEconomy
+ * @key: a tavern's packed building key
+ * @days: nights to stay
+ *
+ * CalculateRoomCost (7 gold a night, Heart's Day free) bargained at the
+ * tavern's quality.
+ *
+ * Returns: the price, 0 for an unknown tavern
+ */
+gint
+lf_economy_get_room_price(
+	LfEconomy *self,
+	gint       key,
+	gint       days
+);
+
+/**
+ * lf_economy_get_room_expiry:
+ * @self: an #LfEconomy
+ * @key: a tavern's packed building key
+ *
+ * Returns: the classic game minute the room there expires, 0 without
+ *   one
+ */
+guint32
+lf_economy_get_room_expiry(
+	LfEconomy *self,
+	gint       key
+);
+
+/**
+ * lf_economy_buy_food:
+ * @self: an #LfEconomy
+ * @key: the tavern's packed building key
+ * @item: the dish: 0 ale, 1 beer, 2 mead, 3 wine, 4 bread, 5 broth,
+ *   6 cheese, 7 fowl, 8 gruel, 9 pie, 10 stew
+ * @error: return location for a #GError
+ *
+ * Daggerfall Unity's tavern food and drink: 1 .. 3 gold (New Life is
+ * free, Harvest's End half price), heals twice the price, once in four
+ * hours.
+ *
+ * Returns: %TRUE when served; %LF_ERROR_NOT_ALLOWED (gold, not hungry)
+ */
+gboolean
+lf_economy_buy_food(
+	LfEconomy  *self,
+	gint        key,
+	guint       item,
+	GError    **error
+);
+
+/**
+ * lf_economy_get_training_skills:
+ * @self: an #LfEconomy
+ * @trainer_faction: the trainer's guild or temple, 0 none
+ *
+ * Returns: (transfer full) (element-type gint): the #LfSkill values the
+ *   trainer teaches (every skill for an unknown trainer)
+ */
+GArray *
+lf_economy_get_training_skills(
+	LfEconomy *self,
+	gint       trainer_faction
+);
+
+/**
+ * lf_economy_get_trainer_price:
+ * @self: an #LfEconomy
+ * @trainer_faction: the trainer's guild or temple, 0 none
+ *
+ * Guild.GetTrainingPrice: 100 gold per level for members, 400 for
+ * others.
+ *
+ * Returns: the price of one session with this trainer
+ */
+gint
+lf_economy_get_trainer_price(
+	LfEconomy *self,
+	gint       trainer_faction
+);
+
+/**
  * lf_economy_update:
  * @self: an #LfEconomy
  * @session: the session
  *
- * Expires rooms, finishes repairs, checks loans (once per game hour).
+ * Once per game day (Daggerfall Unity's PlayerEntity bookkeeping):
+ * regional prices drift, expired rooms are given up, overdue loans are
+ * checked (lf_bank_check_loans()).  Repairs finish by the clock and are
+ * collected at the shop (lf_shop_collect_repairs()).
  */
 void
 lf_economy_update(
@@ -191,8 +416,10 @@ lf_economy_reset(LfEconomy *self);
  * lf_economy_save_state:
  * @self: an #LfEconomy
  *
- * `a{sv}` with "version" (u, %LF_ECONOMY_STATE_VERSION), the bank
- * accounts, rooms and repairs (layout in docs/economy/00_index.org).
+ * `a{sv}` with "version" (u, %LF_ECONOMY_STATE_VERSION), "bank", "shops"
+ * (stock and repairs), "buildings", "rooms", "containers", "prices",
+ * "training", "meal", "day" and "random" (layout in
+ * docs/economy/00_index.org).
  *
  * Returns: (transfer full): the state (not floating)
  */

@@ -52,6 +52,25 @@ lf_tm6_add_m6_data(const gchar *arena2);
 
 /* --- U6.5 (economy) block --- */
 
+/*
+ * lf_tm6_add_building:
+ * Makes a building of the current town known to the session's economy
+ * (lf_economy_add_building()): @type at block (@block_x, @block_y),
+ * record @record, quality @quality, owned by @faction, named @name.
+ * Returns its packed key.
+ */
+gint
+lf_tm6_add_building(
+	LfSession      *session,
+	LfBuildingType  type,
+	guint           block_x,
+	guint           block_y,
+	guint           record,
+	gint            quality,
+	gint            faction,
+	const gchar    *name
+);
+
 /* --- U6.6 (crime) block --- */
 
 /* --- U6.7 (quests) block --- */

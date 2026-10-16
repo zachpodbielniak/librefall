@@ -54,8 +54,8 @@ G_BEGIN_DECLS
  * Builds the service popup (talk, sell, buy, repair, identify, exit)
  * hidden as the frame tree %LF_UI_MERCHANT_SERVICES_NAME (strata
  * fullscreen, the classic 320x200 panel "MerchantServicesWindowPanel").
- * lf_ui_windows_install() calls it; the M6 contract builds the empty
- * root, U6.5 (m6-economy) its layout.
+ * lf_ui_windows_install() calls it; the layout and its frame names are
+ * in docs/economy/windows.org.
  *
  * Returns: (transfer none) (nullable): the root, or %NULL with
  *   %LF_ERROR_FAILED when it exists
@@ -75,8 +75,8 @@ lf_ui_merchant_services_create(
  *
  * Builds the trade window hidden as the frame tree
  * %LF_UI_TRADE_WINDOW_NAME (strata fullscreen, the classic 320x200 panel
- * "TradeWindowPanel").  lf_ui_windows_install() calls it; the M6
- * contract builds the empty root, U6.5 (m6-economy) its layout.
+ * "TradeWindowPanel").  lf_ui_windows_install() calls it; the layout
+ * and its frame names are in docs/economy/windows.org.
  *
  * Returns: (transfer none) (nullable): the root, or %NULL with
  *   %LF_ERROR_FAILED when it exists

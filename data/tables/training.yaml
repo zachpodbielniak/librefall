@@ -1,0 +1,47 @@
+# training.yaml - who teaches which skills, for how much (LfEconomy)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U6.5 (m6-economy).  lf_economy_train() and
+# lf_economy_get_training_price() port Daggerfall Unity's training
+# service: a session costs the cost per level times the player's level
+# (members pay less), passes three hours, tires the player and tallies
+# the skill by a d11 + 9 times its advancement multiplier; a skill above
+# the trainer's maximum cannot be taught and a trainee waits twelve
+# hours between sessions.  Skills are LfSkill nicks; guilds are
+# LfGuildKind nicks; temples teach by their deity, keyed by the deity's
+# faction id (a temple whose faction is not a deity uses its parent's).
+# See docs/economy/training.org.
+provenance:
+  source: "Daggerfall Unity Game/Guilds/Guild.cs (defaultTrainingMax, memberTrainingCost, nonMemberTrainingCost), Game/Guilds/FightersGuild.cs, MagesGuild.cs, ThievesGuild.cs, DarkBrotherhood.cs, Temple.cs (trainingSkills, Divines), Game/UserInterfaceWindows/DaggerfallGuildServiceTraining.cs (TrainingService, TrainSkill)"
+  license: "MIT, Copyright (c) 2009-2023 Daggerfall Workshop"
+  notes: "skill and guild nicks, faction ids and numbers only"
+data:
+  max-skill: 50
+  member-cost-per-level: 100
+  non-member-cost-per-level: 400
+  # minutes between sessions (720: twelve hours)
+  cooldown-minutes: 720
+  # the session itself
+  hours: 3
+  # DecreaseFatigue(DefaultFatigueLoss * 180)
+  fatigue-loss: 1980
+  tally-range: [10, 20]
+
+  guilds:
+    fighters-guild: [archery, axe, blunt-weapon, critical-strike, giantish, jumping, long-blade, orcish, running, short-blade, swimming]
+    mages-guild: [alteration, daedric, destruction, dragonish, harpy, illusion, impish, mysticism, orcish, restoration, spriggan, thaumaturgy]
+    thieves-guild: [backstabbing, blunt-weapon, climbing, dodging, jumping, lockpicking, pickpocket, short-blade, stealth, streetwise, swimming]
+    dark-brotherhood: [archery, backstabbing, climbing, critical-strike, daedric, destruction, dodging, running, short-blade, stealth, streetwise, swimming]
+
+  # Temple.trainingSkills by deity faction id
+  deities:
+    26: [alteration, archery, daedric, destruction, dragonish, long-blade, running, stealth, swimming]
+    21: [axe, backstabbing, climbing, critical-strike, daedric, destruction, medical, restoration, short-blade]
+    29: [daedric, etiquette, harpy, illusion, lockpicking, long-blade, nymph, orcish, restoration, streetwise]
+    27: [alteration, critical-strike, daedric, impish, lockpicking, mercantile, mysticism, short-blade, thaumaturgy]
+    35: [archery, climbing, daedric, destruction, dodging, dragonish, harpy, illusion, jumping, running, stealth]
+    24: [archery, critical-strike, daedric, etiquette, harpy, illusion, medical, nymph, restoration, streetwise]
+    33: [axe, blunt-weapon, critical-strike, daedric, dodging, medical, orcish, restoration, spriggan]
+    22: [blunt-weapon, centaurian, daedric, etiquette, giantish, harpy, mercantile, orcish, pickpocket, spriggan, streetwise, thaumaturgy]
