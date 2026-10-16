@@ -49,6 +49,30 @@ lf_trade_get_price(
 );
 
 /**
+ * lf_trade_get_total_price:
+ * @session: (nullable): the session
+ * @items: (element-type LfItem): the items of one trade
+ * @mode: what the trade does
+ * @quality: the shop's quality (1 .. 20)
+ * @guild_faction: the guild whose hall trades, 0 none
+ *
+ * The trade window's price of a whole basket (DFU UpdateCostAndGold and
+ * GetTradePrice): the shop costs of the items are summed (stacks count,
+ * the half price holidays apply when buying) and bargained over once;
+ * repairs and identification add their own costs.
+ *
+ * Returns: the price in gold
+ */
+gint
+lf_trade_get_total_price(
+	LfSession   *session,
+	GPtrArray   *items,
+	LfTradeMode  mode,
+	gint         quality,
+	gint         guild_faction
+);
+
+/**
  * lf_trade_get_repair_cost:
  * @session: the session
  * @item: a damaged item

@@ -94,9 +94,23 @@ lf_bank_get_max_loan(
  * @session: the session (the player's gold, letters of credit, clock)
  * @transaction: what to do
  * @region: the region of the bank
- * @amount: gold (deposits, withdrawals, loans, repayments); ignored for
- *   houses and ships
+ * @amount: gold (deposits, withdrawals, letters of credit, loans,
+ *   repayments); for %LF_BANK_TRANSACTION_BUY_HOUSE the building key of
+ *   the house for sale (0 or less: the first one), for
+ *   %LF_BANK_TRANSACTION_BUY_SHIP the ship (1 the large ship, anything
+ *   else the small one); ignored for the other transactions
  * @error: return location for a #GError
+ *
+ * Daggerfall Unity's MakeTransaction with the banking window's rules:
+ * deposits and withdrawals of gold (the purse's weight limits a
+ * withdrawal), all letters of credit deposited at once, a letter of
+ * credit of 100 gold or more written with a 1 % commission, one loan per
+ * region (100 gold up to lf_bank_get_max_loan(), repaid with 10 %
+ * interest within a year; none after a default), repayments from the
+ * purse then the account, one house per region among the town's houses
+ * for sale (lf_bank_get_houses_for_sale()), one ship bought in a port
+ * town; deeds sell back for 85 %.  Purchases draw on the purse, then the
+ * account.  Owning a ship sets the travel's ship flag.
  *
  * Returns: %TRUE on success; %LF_ERROR_NOT_ALLOWED with the reason
  *   (not enough gold, a loan already open, no house for sale)
@@ -132,6 +146,113 @@ lf_bank_owns_house(
  */
 gboolean
 lf_bank_owns_ship(LfBank *self);
+
+/**
+ * lf_bank_has_defaulted:
+ * @self: an #LfBank
+ * @region: a region index
+ *
+ * Returns: %TRUE when a loan of the region defaulted (the bank lends
+ *   nothing more there)
+ */
+gboolean
+lf_bank_has_defaulted(
+	LfBank *self,
+	gint    region
+);
+
+/**
+ * lf_bank_get_house_key:
+ * @self: an #LfBank
+ * @region: a region index
+ *
+ * Returns: the packed building key of the player's house in the region,
+ *   %LF_BUILDING_KEY_NONE without one
+ */
+gint
+lf_bank_get_house_key(
+	LfBank *self,
+	gint    region
+);
+
+/**
+ * lf_bank_get_house_town:
+ * @self: an #LfBank
+ * @region: a region index
+ *
+ * Returns: (nullable): the name of the town of the player's house in the
+ *   region
+ */
+const gchar *
+lf_bank_get_house_town(
+	LfBank *self,
+	gint    region
+);
+
+/**
+ * lf_bank_get_house_price:
+ * @self: an #LfBank
+ * @session: the session (the current town, its blocks and models)
+ * @key: a packed building key of the current town
+ *
+ * Daggerfall Unity's GetHousePrice: the radius of the building's
+ * exterior model times 1280.
+ *
+ * Returns: the price, 0 when the building or its model is unknown
+ */
+gint
+lf_bank_get_house_price(
+	LfBank    *self,
+	LfSession *session,
+	gint       key
+);
+
+/**
+ * lf_bank_get_houses_for_sale:
+ * @self: an #LfBank
+ * @session: (nullable): the session
+ *
+ * Returns: (transfer container) (element-type LfBuildingInfo): the
+ *   current town's houses for sale (borrowed records of the building
+ *   directory and of lf_economy_add_building())
+ */
+GPtrArray *
+lf_bank_get_houses_for_sale(
+	LfBank    *self,
+	LfSession *session
+);
+
+/**
+ * lf_bank_get_ship:
+ * @self: an #LfBank
+ *
+ * Returns: the ship owned: 0 the small ship, 1 the large one, -1 none
+ */
+gint
+lf_bank_get_ship(LfBank *self);
+
+/**
+ * lf_bank_get_ship_price:
+ * @ship: 0 the small ship, 1 the large one
+ *
+ * Returns: the price of the ship, 0 for none
+ */
+gint
+lf_bank_get_ship_price(gint ship);
+
+/**
+ * lf_bank_sync_travel:
+ * @self: an #LfBank
+ * @session: (nullable): the session
+ *
+ * Sets the travel's ship flag (lf_travel_set_owns_ship()) from the
+ * bank; the economy calls it after loading a game.
+ */
+void
+lf_bank_sync_travel(
+	LfBank    *self,
+	LfSession *session
+);
 
 /**
  * lf_bank_check_loans:

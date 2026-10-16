@@ -43,8 +43,8 @@ G_BEGIN_DECLS
  *
  * Builds the banking window hidden as the frame tree
  * %LF_UI_BANK_WINDOW_NAME (strata fullscreen, the classic 320x200 panel
- * "BankWindowPanel").  lf_ui_windows_install() calls it; the M6 contract
- * builds the empty root, U6.5 (m6-economy) its layout.
+ * "BankWindowPanel").  lf_ui_windows_install() calls it; the layout
+ * and its frame names are in docs/economy/windows.org.
  *
  * Returns: (transfer none) (nullable): the root, or %NULL with
  *   %LF_ERROR_FAILED when it exists

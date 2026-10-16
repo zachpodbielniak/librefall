@@ -1,0 +1,30 @@
+#+title: Interior furniture
+#+description: Shop shelves and private containers of building interiors (DaggerfallInterior.AddFurnitureAction)
+#+authors: Zach Podbielniak
+#+categories: librefall economy m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Which models
+
+M2's interior builder leaves furniture actions to gameplay ([[file:../world/interiors.org][world/interiors.org]]).  When the player enters a building, the economy reads the building's interior records from its RMB block (the =interior-enter= hook names the block and record) and keeps, for every prop model (object type 3), Daggerfall Unity's decision (=lf_economy_furniture_kind()=, =src/economy/lf-economy-furniture.c=):
+
+| Model | Building | Furniture |
+|-------+----------+-----------|
+| 41000 + a shelf index (5, 6, 11 .. 19, 26, 28, 29, 31, 35 .. 37, 40 .. 42, 44, 46 .. 49, 808) | a shop | shop shelves (=LF_CONTAINER_KIND_SHOP_SHELVES=) |
+| the same | a library, guild hall or temple | bookshelves (the book reader's, not the economy's) |
+| the same | the player's house | a private container (storage) |
+| model id / 100 = 418, or 41000 + a house container index (3, 4, 7, 8, 27, 32 .. 35, 37, 38, 50, 51) | any | a private container (=LF_CONTAINER_KIND_HOUSE_CONTAINER=) |
+
+Each piece's load id is DFU's (=building key << 30= with ten bits of each doubled coordinate) and its bounds are the model's mesh bounds placed exactly as the interior builder places props, in engine space.
+
+* Using a piece
+
+The activation ray hits static geometry; the economy's =activate= handler (priority 50) looks for a piece whose bounds (10 cm of slack) hold the hit point within reach and consumes the activation (=lf_economy_use_furniture()=, DFU =ActivateLootContainer=):
+
+- shop shelves of an open shop: the =trade-requested= signal (=LF_TRADE_MODE_BUY=, the shop's key): the windows open the trade window on the shop's stock;
+- shop shelves of a closed shop: a container showing the shop's stock opens (=lf_session_open_container()=, the loot window); what the player takes leaves the stock (the =item-picked-up= hook).  The crime unit decides what taking from a closed shop means;
+- a private container: stocked once a day (=StockHouseContainer=: one group of the building type's list for the model's record, items while a halving chance holds), a "private property" line from TEXT.RSC on the HUD, then the container opens; an empty one does nothing.  In the player's own house it is storage that keeps what is put in, never restocked.
+
+Private containers are saved with the economy; shelf containers are views of the shop's stock and are rebuilt.  The containers are not part of =LfLootSystem='s list (no pick box, no billboard): the activation handler finds them.

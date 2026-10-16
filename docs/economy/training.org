@@ -1,0 +1,19 @@
+#+title: Training
+#+description: Skill training at guilds and temples (TrainingService, TrainSkill)
+#+authors: Zach Podbielniak
+#+categories: librefall economy m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Rules
+
+=lf_economy_train(economy, skill, trainer_faction)= ports =DaggerfallGuildServiceTraining=:
+
+1. the trainer must teach the skill (=lf_economy_get_training_skills()=): a temple by its deity (the faction id when it is a deity's, else its parent's: Akatosh 26, Arkay 21, Dibella 29, Julianos 27, Kynareth 35, Mara 24, Stendarr 33, Zenithar 22), a guild by its kind (fighters, mages, thieves, Dark Brotherhood); an unknown trainer or faction 0 teaches every skill;
+2. twelve hours must have passed since the last session;
+3. the price: 100 gold per level for members of the trainer's guild, 400 for others (=lf_economy_get_trainer_price()=; =lf_economy_get_training_price(skill)= is the member price when one of the player's guilds teaches the skill);
+4. the permanent skill may not be above 50;
+5. then: pay, three hours pass on the clock, fatigue falls by 1980 (DFU's =DefaultFatigueLoss * 180=) and the skill is tallied by a d11 + 9 times its advancement multiplier (=lf_formulas_skill_advancement_multiplier()=); the skill rises at the player's next skill check.
+
+The skill lists and numbers are in =data/tables/training.yaml=.  The guild services window of the society unit (U6.2) offers training through these calls.

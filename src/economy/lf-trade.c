@@ -4,15 +4,92 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M6 contract (U6.0) skeleton: every formula is a stub ("M6 contract
- * stub: U6.5 implements it") returning 0.  U6.5 ports Daggerfall
- * Unity's FormulaHelper trade formulas here (MIT License, Copyright (C)
- * 2009-2023 Daggerfall Workshop).
+ * U6.5 (m6-economy).  Ported from Daggerfall Unity (MIT License,
+ * Copyright (C) 2009-2023 Daggerfall Workshop,
+ * https://github.com/Interkarma/daggerfall-unity):
+ * Game/Formulas/FormulaHelper.cs (CalculateCost, CalculateTradePrice,
+ * CalculateItemRepairCost, CalculateItemRepairTime,
+ * CalculateItemIdentifyCost) and the cost rules of
+ * Game/UserInterfaceWindows/DaggerfallTradeWindow.cs (UpdateCostAndGold,
+ * GetTradePrice: the half price holidays, the sell price of a stack).
+ *
+ * A trade window sums the shop costs of its items and bargains once
+ * over the sum (lf_trade_get_total_price()); lf_trade_get_price() is the
+ * same rule for one item (the whole stack).  The arithmetic is DFU's
+ * integer arithmetic, so prices match Daggerfall Unity's to the coin.
+ * See docs/economy/trade.org.
  */
 
 #include "librefall.h"
+#include "economy/lf-economy-private.h"
 
-/* M6 contract stub: U6.5 implements it */
+/*
+ * item_cost:
+ * UpdateCostAndGold for one item: the shop cost (CalculateCost) times
+ * the stack, halved on the half-price holidays when buying (the
+ * Merchants Festival at shops, Tales and Tallow at the mages guild's
+ * halls, weapons at shops on the Warriors Festival); SellMagic sells
+ * one piece at the shop cost.  Repair and identify have their own
+ * costs.
+ */
+static gint
+item_cost(
+	LfSession   *session,
+	LfItem      *item,
+	LfTradeMode  mode,
+	gint         quality,
+	gint         guild_faction,
+	gint         holiday
+){
+	gint cost;
+	gint stack;
+
+	stack = MAX(lf_item_get_stack_count(item), 1);
+	switch (mode) {
+	case LF_TRADE_MODE_BUY:
+		cost = lf_economy_calculate_cost(session, lf_item_get_value(item), quality) * stack;
+		if ((holiday == lf_economy_holiday_id("merchants-festival") && guild_faction == 0) ||
+		    (holiday == lf_economy_holiday_id("tales-and-tallow") && guild_faction != 0 &&
+		     guild_faction == lf_economy_table_int(LF_ECONOMY_SHOPS_TABLE, "mages-guild-faction", 40)) ||
+		    (holiday == lf_economy_holiday_id("warriors-festival") && guild_faction == 0 &&
+		     lf_item_get_group(item) == LF_ITEM_GROUP_WEAPONS))
+			cost /= 2;
+		return cost;
+	case LF_TRADE_MODE_SELL:
+		return lf_economy_calculate_cost(session, lf_item_get_value(item), quality) * stack;
+	case LF_TRADE_MODE_SELL_MAGIC:
+		return lf_economy_calculate_cost(session, lf_item_get_value(item), quality);
+	case LF_TRADE_MODE_REPAIR:
+		return lf_trade_get_repair_cost(session, item, quality, guild_faction);
+	case LF_TRADE_MODE_IDENTIFY:
+		return lf_trade_get_identify_cost(session, item, quality, guild_faction);
+	default:
+		return 0;
+	}
+}
+
+/* GetTradePrice: buying and repairing bargain as a buyer, selling as a
+ * seller, identifying costs what it costs */
+static gint
+bargain(
+	LfSession   *session,
+	gint         cost,
+	LfTradeMode  mode,
+	gint         quality
+){
+	switch (mode) {
+	case LF_TRADE_MODE_BUY:
+	case LF_TRADE_MODE_REPAIR:
+		return lf_economy_trade_price(session, cost, quality, FALSE);
+	case LF_TRADE_MODE_SELL:
+	case LF_TRADE_MODE_SELL_MAGIC:
+		return lf_economy_trade_price(session, cost, quality, TRUE);
+	case LF_TRADE_MODE_IDENTIFY:
+	default:
+		return cost;
+	}
+}
+
 gint
 lf_trade_get_price(
 	LfSession   *session,
@@ -21,15 +98,45 @@ lf_trade_get_price(
 	gint         quality,
 	gint         guild_faction
 ){
-	(void)session;
-	(void)item;
-	(void)mode;
-	(void)quality;
-	(void)guild_faction;
-	return 0;
+	gint holiday;
+
+	g_return_val_if_fail(session == NULL || LF_IS_SESSION(session), 0);
+	g_return_val_if_fail(LF_IS_ITEM(item), 0);
+
+	holiday = lf_economy_holiday(lf_economy_now(session), lf_economy_player_region(session));
+	return bargain(session, item_cost(session, item, mode, quality, guild_faction, holiday), mode,
+	               quality);
 }
 
-/* M6 contract stub: U6.5 implements it */
+gint
+lf_trade_get_total_price(
+	LfSession   *session,
+	GPtrArray   *items,
+	LfTradeMode  mode,
+	gint         quality,
+	gint         guild_faction
+){
+	gint holiday;
+	gint cost;
+	guint i;
+
+	g_return_val_if_fail(session == NULL || LF_IS_SESSION(session), 0);
+	g_return_val_if_fail(items != NULL, 0);
+
+	holiday = lf_economy_holiday(lf_economy_now(session), lf_economy_player_region(session));
+	cost = 0;
+	for (i = 0; i < items->len; i++)
+		cost += item_cost(session, LF_ITEM(g_ptr_array_index(items, i)), mode, quality,
+		                  guild_faction, holiday);
+	return bargain(session, cost, mode, quality);
+}
+
+/*
+ * lf_trade_get_repair_cost:
+ * CalculateItemRepairCost: nothing for an intact item; 10 % of the value
+ * (at least 1) at the shop's cost; a guild may reduce it.  The stack
+ * multiplies, as the trade window counts it.
+ */
 gint
 lf_trade_get_repair_cost(
 	LfSession *session,
@@ -37,25 +144,45 @@ lf_trade_get_repair_cost(
 	gint       quality,
 	gint       guild_faction
 ){
-	(void)session;
-	(void)item;
-	(void)quality;
-	(void)guild_faction;
-	return 0;
+	LfGuild *guild;
+	gint cost;
+
+	g_return_val_if_fail(session == NULL || LF_IS_SESSION(session), 0);
+	g_return_val_if_fail(LF_IS_ITEM(item), 0);
+
+	if (lf_item_get_condition(item) >= lf_item_get_max_condition(item))
+		return 0;
+	cost = MAX(10 * lf_item_get_value(item) / 100, 1);
+	cost = lf_economy_calculate_cost(session, cost, quality);
+	guild = lf_economy_guild(session, guild_faction);
+	if (guild != NULL)
+		cost = lf_guild_reduced_repair_cost(guild, cost);
+	return cost * MAX(lf_item_get_stack_count(item), 1);
 }
 
-/* M6 contract stub: U6.5 implements it */
+/* CalculateItemRepairTime in whole days (a day at least) */
 gint
 lf_trade_get_repair_days(
 	LfItem *item,
 	gint    quality
 ){
-	(void)item;
+	gint seconds;
+
+	g_return_val_if_fail(LF_IS_ITEM(item), 0);
+
 	(void)quality;
-	return 0;
+	if (lf_item_get_condition(item) >= lf_item_get_max_condition(item))
+		return 0;
+	seconds = lf_economy_repair_seconds(lf_item_get_condition(item), lf_item_get_max_condition(item));
+	return (seconds + 86399) / 86400;
 }
 
-/* M6 contract stub: U6.5 implements it */
+/*
+ * lf_trade_get_identify_cost:
+ * CalculateItemIdentifyCost: free on the Witches Festival in the
+ * player's region, else 25 / 256 of the value; a guild may reduce it.
+ * The shop's quality does not enter (DFU).
+ */
 gint
 lf_trade_get_identify_cost(
 	LfSession *session,
@@ -63,9 +190,21 @@ lf_trade_get_identify_cost(
 	gint       quality,
 	gint       guild_faction
 ){
-	(void)session;
-	(void)item;
+	LfGuild *guild;
+	gint region;
+	gint cost;
+
+	g_return_val_if_fail(session == NULL || LF_IS_SESSION(session), 0);
+	g_return_val_if_fail(LF_IS_ITEM(item), 0);
+
 	(void)quality;
-	(void)guild_faction;
-	return 0;
+	region = lf_economy_player_region(session);
+	if (region >= 0 &&
+	    lf_economy_holiday(lf_economy_now(session), region) == lf_economy_holiday_id("witches-festival"))
+		return 0;
+	cost = (25 * lf_item_get_value(item)) >> 8;
+	guild = lf_economy_guild(session, guild_faction);
+	if (guild != NULL)
+		cost = lf_guild_reduced_identify_cost(guild, cost);
+	return cost;
 }

@@ -1,0 +1,22 @@
+#+title: Taverns
+#+description: Renting rooms and buying food and drink (DaggerfallTavernWindow)
+#+authors: Zach Podbielniak
+#+categories: librefall economy m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Rooms
+
+=lf_economy_rent_room(economy, key, days)= rents a room in the tavern =key= of the current town (a building of type =tavern=; unknown keys are =LF_ERROR_NOT_FOUND=):
+
+- =CalculateRoomCost=: 7 gold a night; a stay over Heart's Day (day 46) does not pay that night; the cost is bargained at the tavern's quality (=lf_economy_get_room_price()=);
+- a room already rented gets more nights; nights already rented and asked for may not pass 350;
+- the room lasts =days * 1440= minutes from now (=lf_economy_get_room_expiry()=); =lf_economy_has_room()= tells whether the player rents one there now, which makes resting in the tavern legal (the crime unit's vagrancy rule asks it);
+- expired rooms are given up by the daily update.
+
+Daggerfall Unity also gives knights free rooms (=FreeTavernRooms=); =LfGuild= has no such query yet, so knights pay (noted for the society unit).
+
+* Food and drink
+
+=lf_economy_buy_food(economy, key, dish)=: the eleven dishes of the tavern menu (0 ale, 1 beer, 2 mead, 3 wine, 4 bread, 5 broth, 6 cheese, 7 fowl, 8 gruel, 9 pie, 10 stew) cost 1 .. 3 gold (=tavern/food-prices=); New Life is free and Harvest's End half price (at least 1), by the holidays of region 0 as DFU asks them; a meal heals twice its price; the player is hungry again after four hours.  =lf_economy_buy_drink()= is ale.

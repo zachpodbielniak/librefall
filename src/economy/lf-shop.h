@@ -63,6 +63,49 @@ const LfBuildingInfo *
 lf_shop_get_building(LfShop *self);
 
 /**
+ * lf_shop_get_quality:
+ * @self: an #LfShop
+ *
+ * Returns: the shop's quality, 1 .. 20 (the building's)
+ */
+gint
+lf_shop_get_quality(LfShop *self);
+
+/**
+ * lf_shop_is_open:
+ * @self: an #LfShop
+ * @session: (nullable): the session (clock, building directory)
+ *
+ * The building directory's opening rule when it knows the building,
+ * otherwise Daggerfall Unity's opening hours of the building type
+ * (data/tables/shops.yaml).  Without a session the shop is open.
+ *
+ * Returns: %TRUE while the shop trades
+ */
+gboolean
+lf_shop_is_open(
+	LfShop    *self,
+	LfSession *session
+);
+
+/**
+ * lf_shop_accepts:
+ * @self: an #LfShop
+ * @item: an item
+ *
+ * Whether the shop buys @item (DFU storeBuysItemType by building type;
+ * guild halls buy enchanted items; never quest items, gold or letters of
+ * credit).
+ *
+ * Returns: %TRUE when lf_shop_sell() would take it
+ */
+gboolean
+lf_shop_accepts(
+	LfShop *self,
+	LfItem *item
+);
+
+/**
  * lf_shop_get_stock:
  * @self: an #LfShop
  * @session: the session (templates, loot generator, random source, the
@@ -131,9 +174,11 @@ lf_shop_sell(
  *
  * Pays the repair; the item stays with the shop for
  * lf_trade_get_repair_days() (at once with `controls.instant-repairs`;
- * magic items only with `controls.allow-magic-repairs`).
+ * magic items only with `controls.allow-magic-repairs`).  Worn items
+ * and intact items are refused.  lf_shop_collect_repairs() hands
+ * finished repairs back.
  *
- * Returns: %TRUE on success
+ * Returns: %TRUE on success; %LF_ERROR_NOT_ALLOWED with the reason
  */
 gboolean
 lf_shop_repair(
@@ -159,6 +204,51 @@ lf_shop_collect_repairs(
 );
 
 /**
+ * lf_shop_get_repairs:
+ * @self: an #LfShop
+ *
+ * Returns: (transfer container) (element-type LfItem): the player's
+ *   items left here for repair
+ */
+GPtrArray *
+lf_shop_get_repairs(LfShop *self);
+
+/**
+ * lf_shop_get_repair_due:
+ * @self: an #LfShop
+ * @item: an item left for repair
+ *
+ * Returns: the classic game minute the repair is done, 0 when @item is
+ *   not being repaired here
+ */
+guint32
+lf_shop_get_repair_due(
+	LfShop *self,
+	LfItem *item
+);
+
+/**
+ * lf_shop_take_back:
+ * @self: an #LfShop
+ * @session: the session
+ * @item: an item left for repair
+ * @error: return location for a #GError
+ *
+ * Hands an item back before its repair is done (DFU TakeItemFromRepair:
+ * the repair was paid and is lost); a finished one comes back repaired.
+ *
+ * Returns: %TRUE when handed back; %LF_ERROR_NOT_FOUND when @item is
+ *   not being repaired here
+ */
+gboolean
+lf_shop_take_back(
+	LfShop     *self,
+	LfSession  *session,
+	LfItem     *item,
+	GError    **error
+);
+
+/**
  * lf_shop_identify:
  * @self: an #LfShop
  * @session: the session
@@ -172,6 +262,31 @@ lf_shop_identify(
 	LfShop     *self,
 	LfSession  *session,
 	LfItem     *item,
+	GError    **error
+);
+
+/**
+ * lf_shop_steal:
+ * @self: an #LfShop
+ * @session: the session
+ * @items: (element-type LfItem): items of the stock
+ * @caught: (out) (optional): whether the shopkeeper noticed
+ * @error: return location for a #GError
+ *
+ * Shoplifting (DFU DaggerfallTradeWindow.DoSteal): the chance of being
+ * seen grows with the shop's quality, the basket's weight and count and
+ * falls with Pickpocket (tallied).  Unseen, the items are the player's;
+ * seen, they stay and the crime system records a witnessed theft.
+ *
+ * Returns: %TRUE when the attempt was made; %LF_ERROR_NOT_ALLOWED when
+ *   an item is not on the shelves
+ */
+gboolean
+lf_shop_steal(
+	LfShop     *self,
+	LfSession  *session,
+	GPtrArray  *items,
+	gboolean   *caught,
 	GError    **error
 );
 
