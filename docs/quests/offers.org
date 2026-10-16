@@ -1,0 +1,57 @@
+#+title: Quest offers
+#+description: LfQuestLists and the offer flow: which quests guilds and questors offer, held offers, acceptance, one-time quests
+#+authors: Zach Podbielniak
+#+categories: librefall quests offers m6
+#+created: 2026-10-16T06:00:00-04:00
+#+updated: 2026-10-16T06:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+A guild member asked for work in a guild hall, a temple or an order, or any person asked for "work" in the talk window, offers a quest.  M6 unit U6.7 ports Daggerfall Unity's =QuestListsManager= rules (MIT, see [[file:../licenses.org][licenses.org]]) over the quest names of the user's data, and the offer flow of its guild service and questor popups.
+
+* The quest lists (=LfQuestLists=)
+
+Daggerfall Unity reads its quest list from the =QuestList-Classic= table.  That table is not copied: every classic quest name already encodes what the table spells out, so =lf_quest_lists_new()= derives the entries from the names the =LfQuestLibrary= can load (=lf_quest_list_entry_parse_name()=):
+
+| Character | Meaning                                                                                       |
+|-----------+-----------------------------------------------------------------------------------------------|
+| 0         | who offers it: =B= knightly orders, =C= any temple, =D= .. =J= and =0= the temple of one divine (Akatosh, Arkay, Dibella, Kynareth, Mara, Stendarr, Zenithar, Julianos), =L= the Dark Brotherhood, =M= the Fighters Guild, =N= the Mages Guild, =O= the Thieves Guild (general populace), =P= vampires, =Q= witches; =A= commoners, =K= merchants, =R= nobility (social quests).  Digits and =T= .. =Z= are Daedra quests, offered by summoning, not from lists |
+| 1         | =0=                                                                                           |
+| 2         | =B= members' quests, =C= non-members' (joining) quests; =A= prospects' invitations are not listed |
+| 3         | "minReq": a guild rank (guild quests) or the player's level (social quests), 0 .. 9             |
+| 4         | =0=, =1= (offered once per game), =X= (adult content; offered, the flag is informational)       |
+
+Daggerfall Unity's per-gender rows of social quests are not in the names: social quests are offered to anyone.  The entry's =deity= is the divine's faction id (=Temple.Divines=: Arkay 21, Zenithar 22, Mara 24, Akatosh 26, Julianos 27, Dibella 29, Stendarr 33, Kynareth 35).
+
+** Pools
+
+| Function                                    | Rule (=GetGuildQuestPool= / =GetSocialQuest=)                                  |
+|---------------------------------------------+---------------------------------------------------------------------------------|
+| =lf_quest_lists_get_guild_quests_ranked()=  | entries of the guild group whose membership matches; non-members only quests without a requirement; members' requirements below 10 compare with the rank, from 10 on with the reputation; a divine's quests only in that divine's temple; one-time quests already taken left out |
+| =lf_quest_lists_get_guild_quests()=         | the same with the rank taken as the reputation / 10 (guild ranks are ten points apart) and no divine's quests |
+| =lf_quest_lists_pick_guild_quest_ranked()= / =_pick_guild_quest()= | one of the pool at random (=SelectQuest=)         |
+| =lf_quest_lists_pick_social_quest_leveled()= | entries of the social group whose requirement is met (below 10 the level, else the reputation with the social group), one-time quests taken left out; one at random |
+| =lf_quest_lists_pick_social_quest()=        | the same at level 1                                                             |
+
+=lf_quest_lists_mark_accepted()= records a one-time quest (=QuestMachine_OnQuestStarted=); the record is saved in the quest world's section ([[file:world.org][world.org]]) and cleared by a new game.
+
+* Who offers what (=lf_quest_session_world_get_offer()=)
+
+1. The guild: the faction of the building the person stands in when it is a guild (a hall, a temple: Daggerfall Unity uses the building's faction), else the person's own faction's guild group; regions are not guilds.  Membership and rank come from the =LfGuildManager=, the reputation from the faction table.  For temples the divine is the hall's faction or, for a templar order, its parent (=Temple.GetDivine=).
+2. A person who serves no guild (or the Thieves Guild's general populace) offers a quest of their faction's social group for the player's level and their standing with the group (=lf_faction_table_get_social_reputation()=).
+3. Nothing found: =LF_ERROR_NOT_FOUND= ("<name> has no work for you").
+
+=lf_quest_session_world_list_offers()= returns the whole guild pool for the guild quest list box (=enhancements.guild-quest-list-box=).
+
+* The flow
+
+1. =lf_quest_session_world_prepare_offer(name, questor)= loads the quest from the library, gives it the guild's faction (its reputation on success +5, on failure -2), binds it with the person as its Questor (=lf_quest_machine_prepare_quest()=): the run is held, it neither ticks nor saves nor announces itself.  A previous unanswered offer is dropped.
+2. The offer window shows the QuestorOffer message (1000) expanded with the bound names, with Yes and No ([[file:windows.org][windows.org]]).
+3. Yes: =lf_quest_session_world_accept_offer()= releases the run (=lf_quest_machine_release_quest()=, =quest-started=), keeps its faction for reloads and records a one-time quest; the AcceptQuest message (1002) shows.  No (or a dismissed box): the RefuseQuest message (1001) is expanded, then =lf_quest_session_world_refuse_offer()= drops the run (=lf_quest_machine_discard_quest()=: the world forgets what binding placed, no reputation, no signal).
+
+Scripts: =lf.quest.offer(npc)= and =lf.quest.accept(name, npc)= (the npc a person's load id).
+
+* Tests
+
+=tests/test-m6-quests.c= (=/m6-quests/lists/*=, =/m6-quests/machine/held=, =/m6-quests/world/offers=, =/m6-quests/windows/offer=) on the invented quest pack of =tests/fixtures/lf-test-m6.c=; =tests/arena2/test-arena2-m6-quests.c= (=/arena2/m6-quests/lists=) on the user's quests.

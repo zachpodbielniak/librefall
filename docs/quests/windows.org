@@ -1,0 +1,56 @@
+#+title: Quest windows
+#+description: The message box, the quest journal and the quest offer window, and how quest messages reach them
+#+authors: Zach Podbielniak
+#+categories: librefall quests ui m6
+#+created: 2026-10-16T06:00:00-04:00
+#+updated: 2026-10-16T06:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Three windows of the M6 window set (=src/ui/windows/quest/=, unit U6.7) present the quest machine: the message box (=LF_UI_WINDOW_KIND_MESSAGE_BOX=), the quest journal (=LF_UI_WINDOW_KIND_QUEST_JOURNAL=, the =quest-journal= action, L) and the offer window (=LF_UI_WINDOW_KIND_QUEST_OFFER=).  They are frame trees like every built-in window (=docs/ui/=), installed by =lf_ui_windows_install()=, so addons can hide, replace or extend them.  They port Daggerfall Unity's =DaggerfallMessageBox=, =DaggerfallQuestJournalWindow= and the offer part of its guild service and questor popups (MIT, see [[file:../licenses.org][licenses.org]]).
+
+The routing in =lf-ui-windows.c= (M6 contract) sends the quest world's =show-message= of kinds popup and quest complete to the message box, and its =show-prompt= as a Yes / No box whose answer goes to =lf_quest_machine_answer_prompt()=.  Notes, rumours and HUD lines are the notebook's, the talk system's and the HUD's ([[file:world.org][world.org]]).
+
+* The message box
+
+#+begin_example
+MessageBoxWindow > MessageBoxWindowPanel (320 x 200)
+  > MessageBoxWindowAnywhere   a panel-sized button: closes a box without buttons
+  > MessageBoxWindowBox        black at 85 %, centred, sized to the text
+    > MessageBoxWindowText     the lines, centred, wrapped to the box (at most 18)
+    > MessageBoxWindowButton0 .. 3
+#+end_example
+
+=lf_ui_message_box_show(ui, lines, buttons, func, user_data, destroy)= queues a box; boxes show one at a time, oldest first, as Daggerfall Unity pushes one window per box.  Quest lines lose their =<ce>= tag (every line is centred).  A box without buttons closes on any click (=func= hears -1); a button answers its index; closing the window any other way (Escape, a new game) dismisses the box showing with -1 and shows the next one.  Without the window (a UI without the M6 roots) =func= hears -1 at once.  =lf_ui_message_box_get_count()=, =_get_lines()= and =_answer()= serve scripts and tests.
+
+* The quest journal
+
+#+begin_example
+QuestJournalWindow > QuestJournalWindowPanel (320 x 200)
+  > QuestJournalWindowBackground   LGBK00I0.IMG
+  > QuestJournalWindowTitle        the page's title
+  > QuestJournalWindowText         (30, 38) 238 x 138
+  > QuestJournalWindowDialog (32, 187, 68 x 10), ...Up (181, 188, 13 x 7),
+    ...Down (209, 188, 13 x 7), ...Exit (278, 187, 30 x 9)
+#+end_example
+
+The dialog button cycles the pages (=LfUiQuestJournalPage=): current quests (every running quest's journal steps from =lf_quest_machine_get_log()=, macros and clocks expanded, counting down with =ui.quest-clocks-as-countdown=; at most 20 lines), finished quests, the notebook and the messages (at most 28 lines; [[file:world.org][world.org]]).  Up and down scroll by one entry, entries are separated by a blank line, exit or L closes the journal.  =lf_ui_quest_journal_window_open()= starts on the current quests; =_set_page()= and =_get_entry_count()= serve scripts and tests.
+
+* The offer window
+
+#+begin_example
+QuestOfferWindow > QuestOfferWindowPanel (320 x 200)
+  > QuestOfferWindowList (200 wide)  > QuestOfferWindowTitle,
+    QuestOfferWindowEntry0 .. 7, ...Up, ...Down, ...Cancel
+#+end_example
+
+=lf_ui_quest_offer_window_open(ui, questor)= is what the guild service window and the talk window's "work" call ([[file:offers.org][offers.org]]): the person's offer is prepared and its QuestorOffer message asks Yes / No in the message box; Yes starts the quest and shows AcceptQuest, No drops it and shows RefuseQuest.  With =enhancements.guild-quest-list-box= a guild member first lists the guild's quests in this window (eight rows, scrolled); a row offers that quest, Cancel closes.  A person without work fails with =LF_ERROR_NOT_FOUND= (the caller posts it to the HUD).
+
+* Quest items in the inventory
+
+The inventory's use mode reads a quest item (a letter): =lf_quest_session_world_use_item()= shows its "used" message in the message box.  This is a small block in =lf-ui-inventory-window.c= (its U5.5 use path), added by U6.7.
+
+* Tests
+
+=tests/test-m6-quests.c=: =/m6-quests/windows/message-box= (queue, buttons, click anywhere, Escape), =/quest-messages= (a quest popup through the routing), =/journal= (pages, entries, exit) and =/offer= (refuse, accept, the list box, no work).

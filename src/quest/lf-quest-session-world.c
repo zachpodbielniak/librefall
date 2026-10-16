@@ -2092,7 +2092,7 @@ world_bind_resource(
 			return FALSE;
 		if (r->item_kind != LF_QUEST_ITEM_GOLD) {
 			g_free(binding->name);
-			binding->name = g_strdup(lf_item_get_name(item));
+			binding->name = lf_item_get_name(item);
 		}
 		return TRUE;
 	}

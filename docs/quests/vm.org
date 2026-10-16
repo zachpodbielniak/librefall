@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall quests vm
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-16T06:00:00-04:00
+#+version: 0.2.0
 
 * Overview
 
@@ -28,6 +28,10 @@ lf_quest_machine_update(machine, dt);                /* every frame */
 A run is one started quest, identified by a 64-bit =uid= (never 0).  =lf_quest_machine_start_quest()= starts at once; =lf_quest_machine_schedule_quest()= (and the =start quest= / =run quest= actions) start at the beginning of the next tick.  Starting binds every resource through the world (=LfQuestBinding=: the site of a place, the NPC of a person, names for macros), picks gold amounts (the range, or Daggerfall Unity's default 150-200 x (level / 2 + 1, at most 10)), sizes the clocks, and sets the headless and persist-until tasks.  A world error while binding stops the quest (a scheduled one is dropped with a warning).
 
 =lf_quest_machine_get_status()=: =scheduled=, =active=, =complete= (ended this tick), =tombstoned= (finished; queryable for a game week, then forgotten), =none=.
+
+** Held runs (offers, M6 U6.7)
+
+=lf_quest_machine_prepare_quest()= binds a quest without starting it: the run is held (it does not tick, is not announced with =quest-started=, is not saved), so a questor's offer can be shown with the bound names before the player answers.  =lf_quest_machine_release_quest()= starts it (the start-up task runs on the next tick), =lf_quest_machine_discard_quest()= drops it (the world's =quest_ended= forgets what binding placed; no reputation, no signal), =lf_quest_machine_is_held()= tells them apart.  =lf_quest_machine_get_start_time()= answers the "%qdt" macro; =lf_quest_machine_get_run_log()= returns one run's journal even once it ended (the notebook's finished quests).  See [[file:offers.org][offers.org]].
 
 * Ticks
 
