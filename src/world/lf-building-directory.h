@@ -31,6 +31,7 @@
 #include "hooks/lf-hook-bus.h"
 #include "society/lf-faction-table.h"
 #include "automap/lf-exterior-automap.h"
+#include "vfs/lf-vfs.h"
 
 G_BEGIN_DECLS
 
@@ -125,7 +126,18 @@ G_DECLARE_FINAL_TYPE(LfBuildingDirectory, lf_building_directory, LF, BUILDING_DI
  * exterior automap's name plates read it.
  *
  * It implements #LfAutomapNameProvider: discovered buildings (and quest
- * places) get their names on the town map, residences none.
+ * places, lf_building_directory_set_custom_name()) get their names on
+ * the town map, other public buildings their type, residences none.
+ *
+ * Names follow Daggerfall Unity's GenerateBuildingName: taverns and
+ * shops from the name words of the user's FALL.EXE (two parts drawn
+ * with classic's random stream seeded by the building's name seed, a
+ * NAMEGEN first name for "%ef", the town for "%cn"), guild halls and
+ * temples from FACTION.TXT, the three great palaces from TEXT.RSC,
+ * banks after the region.  Without FALL.EXE (or of an unknown release)
+ * shops and taverns are named after the town and their type.  The
+ * building data of the RMB blocks is merged with the location's
+ * building list of MAPS.BSA as RMBLayout.GetLocationBuildingData does.
  */
 
 /**
@@ -169,10 +181,12 @@ lf_building_directory_split_key(
  * @open_hour: (out) (optional): the hour the doors open (0 .. 23)
  * @close_hour: (out) (optional): the hour they close (0 .. 24)
  *
- * PlayerActivate's opening hours of a type: shops 06 .. 18, taverns and
- * temples always, guild halls 11 .. 23, banks 08 .. 15, houses never
- * (residences are locked; the house types with daytime doors open
- * 06 .. 18), palaces always.
+ * PlayerActivate's openHours / closeHours of a type
+ * (data/tables/buildings.yaml): the doors are open from @open_hour up
+ * to, not including, @close_hour (25: all day).  General stores open
+ * 06 .. 23, most shops 09 or 10 .. 18 to 21, banks 08 .. 15, guild
+ * halls 11 .. 23, taverns and temples always, palaces 10 .. 16, the
+ * first residence type never, the other house types 06 .. 18.
  *
  * Returns: %TRUE when the type opens at all
  */
@@ -295,7 +309,7 @@ lf_building_directory_find_by_name(
  * @clock: the game clock
  *
  * The building's opening hours at @clock (lf_building_directory_get_hours()
- * of its type; holidays close shops as Daggerfall Unity does).
+ * of its type); shops close on Sun's Rest in every region.
  *
  * Returns: %TRUE while the building is open
  */
@@ -313,8 +327,11 @@ lf_building_directory_is_open(
  * @key: a packed key
  * @clock: the game clock
  *
- * Whether the building's doors are locked now: the rule (closed hours,
- * locked residences, the player's own house), then the
+ * Whether the building's doors are locked now: PlayerActivate's
+ * BuildingIsUnlocked (guild halls open at any hour to members whose
+ * rank allows it, the thieves' and assassins' houses only to their
+ * members, shops closed on Sun's Rest, the player's ship; the guild and
+ * bank rules need lf_building_directory_attach()), then the
  * %LF_HOOK_BUILDING_LOCKED decision (allow opens, deny locks; fields
  * "building-key", "building-type", "building-name", "hour", "locked").
  *
@@ -366,6 +383,125 @@ void
 lf_building_directory_translate(
 	LfBuildingDirectory *self,
 	const gfloat        *offset
+);
+
+/**
+ * lf_building_directory_attach:
+ * @self: an #LfBuildingDirectory
+ * @session: the session (held weakly)
+ *
+ * Lets the directory follow the session: its data (FALL.EXE names,
+ * NAMEGEN.DAT, TEXT.RSC; lf_building_directory_set_data()), the
+ * overworld origin of the town (positions in engine space), the
+ * buildings the player enters (%LF_HOOK_INTERIOR_ENTER marks them
+ * discovered), the halls of the Thieves Guild and the Dark Brotherhood
+ * shown to their members on arrival, and the guild and bank rules of
+ * the doors.  Attaching the same session again does nothing.
+ * #LfGuildManager attaches the session's directory on its first update.
+ */
+void
+lf_building_directory_attach(
+	LfBuildingDirectory *self,
+	LfSession           *session
+);
+
+/**
+ * lf_building_directory_set_data:
+ * @self: an #LfBuildingDirectory
+ * @vfs: (nullable): the data directories, %NULL to forget the data
+ *
+ * Reads what names are made of: the FALL.EXE name pool, NAMEGEN.DAT
+ * and TEXT.RSC.  Names of a town collected before keep their names
+ * until the town is set again.
+ */
+void
+lf_building_directory_set_data(
+	LfBuildingDirectory *self,
+	LfVfs               *vfs
+);
+
+/**
+ * lf_building_directory_set_origin:
+ * @self: an #LfBuildingDirectory
+ * @origin: (array fixed-size=3): the engine position of the town's
+ *   origin (lf_overworld_get_pixel_scene_origin())
+ *
+ * Places the buildings in engine space; without an origin positions are
+ * relative to the town's origin.  An attached directory sets it itself.
+ */
+void
+lf_building_directory_set_origin(
+	LfBuildingDirectory *self,
+	const gfloat        *origin
+);
+
+/**
+ * lf_building_directory_find_by_faction:
+ * @self: an #LfBuildingDirectory
+ * @faction_id: a faction id
+ *
+ * Daggerfall Unity's GetBuildingsOfFaction.
+ *
+ * Returns: (transfer container) (element-type LfBuildingInfo): the
+ *   town's buildings owned by @faction_id (borrowed records)
+ */
+GPtrArray *
+lf_building_directory_find_by_faction(
+	LfBuildingDirectory *self,
+	gint                 faction_id
+);
+
+/**
+ * lf_building_directory_get_houses_for_sale:
+ * @self: an #LfBuildingDirectory
+ * @month: the game month (the offer changes monthly)
+ *
+ * Daggerfall Unity's GetHousesForSale: every house for sale plus random
+ * ordinary houses, at most a tenth of the town's buildings and at most
+ * 20, the same for a town all month.
+ *
+ * Returns: (transfer container) (element-type LfBuildingInfo): the
+ *   houses (borrowed records)
+ */
+GPtrArray *
+lf_building_directory_get_houses_for_sale(
+	LfBuildingDirectory *self,
+	gint                 month
+);
+
+/**
+ * lf_building_directory_set_custom_name:
+ * @self: an #LfBuildingDirectory
+ * @key: a packed key of the current town
+ * @name: (nullable): the name the town map and talk use (a quest
+ *   place's), %NULL to drop it
+ *
+ * A named building is discovered.  Custom names belong to the current
+ * town and are not saved (quests set them again).
+ *
+ * Returns: %TRUE when the town has the building
+ */
+gboolean
+lf_building_directory_set_custom_name(
+	LfBuildingDirectory *self,
+	gint                 key,
+	const gchar         *name
+);
+
+/**
+ * lf_building_directory_get_display_name:
+ * @self: an #LfBuildingDirectory
+ * @key: a packed key
+ *
+ * The name the player sees: the custom name, the generated name, or the
+ * type ("Residence").
+ *
+ * Returns: (transfer none) (nullable): the name, %NULL for an unknown key
+ */
+const gchar *
+lf_building_directory_get_display_name(
+	LfBuildingDirectory *self,
+	gint                 key
 );
 
 /**

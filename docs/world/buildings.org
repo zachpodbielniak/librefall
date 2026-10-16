@@ -1,0 +1,83 @@
+#+title: The building directory
+#+description: LfBuildingDirectory: the buildings of a town, the MAPS merge, names from FALL.EXE, owners and quality, opening hours, locked doors, discovery, the town map's name plates, saves (U6.2)
+#+authors: Zach Podbielniak
+#+categories: librefall world society m6
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.2.0
+
+* Overview
+
+=LfBuildingDirectory= (=src/world/lf-building-directory.{h,c}=) holds the buildings of the town the player is in or at.  It ports Daggerfall Unity's =BuildingDirectory=, =RMBLayout.GetLocationBuildingData= / =GetBuildingData=, =FormulaHelper.GenerateBuildingName=, the opening hours and =BuildingIsUnlocked= of =PlayerActivate=, =PlayerGPS='s discovered buildings and the name plates of =ExteriorAutomap= (MIT, see [[file:../licenses.org][licenses.org]]).  The numbers are in =data/tables/buildings.yaml=; names are made from the user's FALL.EXE, FACTION.TXT, NAMEGEN.DAT and TEXT.RSC.
+
+The session owns one (=lf_session_get_buildings()=) and sets its town on =location-enter= (=lf_building_directory_set_location()=).  The talk window's "where is" lists, the merchants, the quest places, the door rules (U6.6) and the town map read it.
+
+* Collecting a town
+
+=lf_building_directory_set_location(location, blocks, factions)= walks the town's RMB blocks row by row; every building subrecord becomes an =LfBuildingInfo=: the packed key (=(block_x << 16) + (block_y << 8) + record=, =make_key()= / =split_key()=), the block and record, the building type, owner faction, quality and name seed, the generated name, the position and the town map anchor.  The same town again keeps everything (its discovered buildings too); =NULL= empties the directory; a block missing from BLOCKS.BSA fails with =LF_ERROR_NOT_FOUND= and leaves it empty.
+
+** The MAPS merge
+
+The RMB blocks are templates shared by many towns.  Like =GetLocationBuildingData=, the named buildings (shops, banks, libraries, guild halls, temples, taverns, palaces) take the name seed, faction and quality of the location's building list in MAPS.BSA: the next unused entry of the same type, in order; when the list runs out the building keeps zeros.  Residences keep their block data.  Classic's special case is a row of =buildings.yaml= =special-buildings=: the buildings of an RMB other name (=KRAVE01.HS2=) become guild halls of the Order of the Raven (414).
+
+** Names
+
+| Type | Name |
+|------+------|
+| tavern | "A B": B then A drawn from the tavern word lists with classic's random stream seeded by the name seed (=DFRandom.srand(seed)=, =random_range=) |
+| shops, library | "A B": B from the type's list, A from the store prefixes; "%ef" burns a draw and takes a male first name of the region's name bank (NAMEGEN, =MapsFile.RegionRaces=), "%cn" is the town |
+| bank | "The Bank of <region>" |
+| guild hall | the owning faction's name |
+| temple | the name of the owning faction's first child (the god's temple), else the faction's |
+| palace | the first line of TEXT.RSC 475 / 476 / 477 for Daggerfall, Wayrest and Sentinel (=palaces=), else "Palace" |
+| house for sale, city wall | "House for Sale", "City Wall" |
+| residences and the rest | none |
+
+The word lists are not stored in the repository.  FALL.EXE keeps the building name words, the guilds' rank titles and the deity descriptions as one run of NUL-terminated strings.  =buildings.yaml= =name-pool= describes how to find it: the lengths of the 16 strings before the run's first entry (=fingerprint=); entries are counted from that first one (ordinal 0) in both directions.  The known releases (1.07.213 and the 1.0 CD) differ after ordinal 400, so each variant names a few =[ordinal, length]= =checks= that tell it apart and lists its own ordinals for every word list (=taverns-a=, =taverns-b=, =stores-a= and one per shop type nick).  The first variant whose checks hold is used.  Without FALL.EXE, or with a release no variant matches, taverns and shops are named "<town> <type>" ("Daggerfall Tavern").  =lf_building_directory_set_data(vfs)= reads the name data; an attached directory reads the session's.
+
+** Positions
+
+The anchors follow the exterior automap's layout (64 pixels per block, north up); the position is the matching point in engine space: the town's origin (=lf_overworld_get_pixel_scene_origin()= of the town's map pixel when attached, or =lf_building_directory_set_origin()=) plus the building's offset.  =lf_building_directory_translate()= follows the floating origin.
+
+* Queries
+
+=get_count()=, =get_building(index)=, =lookup(key)=, =find_by_type()=, =find_by_faction()= (=GetBuildingsOfFaction=), =find_by_name()= (case-insensitive, custom names included), =get_display_name()= (custom name, generated name, or the type: "Residence"), =get_houses_for_sale(month)= (=GetHousesForSale=: every house for sale plus random ordinary houses, at most a tenth of the town and 20, the same for a town all month).
+
+* Opening hours and doors
+
+=lf_building_directory_get_hours(type)= is =openHours= / =closeHours=: open from the first hour up to, not including, the second (25: all day; residences of the first type never).  =lf_building_directory_is_open(key, clock)= applies them; shops close on Sun's Rest in every region (=FormulaHelper.GetHolidayId=, =buildings.yaml= =holidays=).
+
+=lf_building_directory_is_door_locked(hooks, key, clock)= is =BuildingIsUnlocked=, then the =building-locked= decision:
+
+- guild halls: open hours, or any hour for a member whose rank has =HallAccessAnytime= (attached: the session's guilds);
+- the second residence type with an owner faction (the thieves' and assassins' houses): members of that guild only;
+- residences, public buildings: open hours; shops closed on Sun's Rest;
+- the player's ship: when the bank says the player owns one (attached).
+
+The decision's fields are =building-key=, =building-type= (nick), =building-name=, =hour= and =locked= (the rule's verdict); =allow= opens the doors, =deny= locks them.  The door activation itself (lock picking, trespassing, the =enter-building= hook's =building-name=) is U6.6's.  DFU also opens the player's own house and the buildings of active quests: quests answer through the decision hook (U6.7), the bank keys houses by region only (U6.5).
+
+* Discovery and the town map
+
+=lf_building_directory_mark_discovered(key)= / =is_discovered()= keep the discovered buildings of every town (by its map id).  An attached directory discovers the building the player enters (=interior-enter=: =block-x=, =block-y=, =building-index=), and on every town it collects marks the halls of the Thieves Guild and the Dark Brotherhood for their members (=RevealGuildHallOnMap=).  =lf_building_directory_set_custom_name(key, name)= names a building (a quest place) and discovers it; custom names belong to the current town and are not saved.
+
+The directory is the town map's =LfAutomapNameProvider=: a building of the current town shows its custom name, its name once discovered, its type while undiscovered, nothing for residences; a building the directory does not know shows the type of a public building, as the map does without a directory.
+
+* Attachment
+
+=lf_building_directory_attach(session)= (weak) gives the directory the session's data, its origin, the =interior-enter= and =location-enter= hooks and the guild and bank rules.  =LfGuildManager= attaches the session's directory on its first update, so the session needs no change.
+
+* Saves
+
+Section ="buildings"=, =a{sv}=: =version= (u, 1) and =discovered= (=a(iai)=: town map id, keys).  A wrong version fails with =LF_ERROR_INCOMPATIBLE=, a wrong type with =LF_ERROR_INVALID_DATA=; both leave nothing discovered.
+
+* lf-dump
+
+=lf-dump buildings ARENA2 --location NAME= prints every building of a town: key, block and record, type, quality, owner, opening hours, name (with the install's name data).
+
+* Script API
+
+=lf.society.building(name)=, =building_name(key)=, =building_open(key)=, =building_locked(key)=, =discover(key)=, =discovered(key)=.
+
+* Tests
+
+=tests/test-society.c= (=/society/buildings/*=): the fixture town "Fixton" (three blocks, twelve buildings, seven named buildings in MAPS.BSA) with the invented name pool: the merge, every name rule, the special block, positions, searches, hours, Sun's Rest, the door rules and the decision, discovery, plates, custom names, houses for sale, saves, the attached hooks.  =make test-arena2= (=/arena2/m6/society/buildings=): Daggerfall's guild halls, temples and taverns named from the user's data.

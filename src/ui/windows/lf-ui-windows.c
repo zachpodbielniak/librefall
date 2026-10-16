@@ -17,6 +17,7 @@
 
 #include "librefall.h"
 #include "ui/windows/lf-ui-windows-private.h"
+#include "ui/windows/guild/lf-ui-guild-window-private.h"
 
 #include <stdarg.h>
 #include <string.h>
@@ -1314,10 +1315,17 @@ lf_ui_windows_install(
 	return TRUE;
 }
 
-/* debug.spellmaker-anywhere of the session's configuration (M5) */
+/*
+ * crafting_allowed:
+ * The gate of the crafting stations: debug.spellmaker-anywhere (M5), or
+ * the guild window opening the station for a member whose rank allows
+ * it (U6.2, lf_ui_guild_window_grants_station()).
+ */
 static gboolean
-crafting_allowed(LfUiWindows *w)
-{
+crafting_allowed(
+	LfUiWindows    *w,
+	LfUiWindowKind  kind
+){
 	g_autoptr(LfSession) session = NULL;
 	gboolean allowed;
 
@@ -1325,7 +1333,7 @@ crafting_allowed(LfUiWindows *w)
 	if (session == NULL)
 		return FALSE;
 	g_object_get(lf_session_get_config(session), "debug-spellmaker-anywhere", &allowed, NULL);
-	return allowed;
+	return allowed || lf_ui_guild_window_grants_station(w, kind);
 }
 
 gboolean
@@ -1342,10 +1350,10 @@ lf_ui_windows_open(
 		return FALSE;
 	if (lf_ui_win_root_name(kind) == NULL)
 		return FALSE;
-	/* M5: the crafting stations open only with debug.spellmaker-anywhere
-	 * until M6 places them in the mages guild */
+	/* the crafting stations: debug.spellmaker-anywhere, or a guild
+	 * hall's service (M6, U6.2) */
 	if ((kind == LF_UI_WINDOW_KIND_SPELLMAKER || kind == LF_UI_WINDOW_KIND_POTION_MAKER ||
-	     kind == LF_UI_WINDOW_KIND_ITEM_MAKER) && !crafting_allowed(w))
+	     kind == LF_UI_WINDOW_KIND_ITEM_MAKER) && !crafting_allowed(w, kind))
 		return FALSE;
 	/* opening the inventory replaces the loot view of the same art */
 	if (kind == LF_UI_WINDOW_KIND_INVENTORY && kind_is_open(w, LF_UI_WINDOW_KIND_LOOT))
@@ -1561,7 +1569,7 @@ lf_ui_windows_handle_action(
 			return lf_ui_windows_close(ui, kind);
 		/* a refused station leaves the open windows alone */
 		if ((kind == LF_UI_WINDOW_KIND_SPELLMAKER || kind == LF_UI_WINDOW_KIND_POTION_MAKER ||
-		     kind == LF_UI_WINDOW_KIND_ITEM_MAKER) && !crafting_allowed(w))
+		     kind == LF_UI_WINDOW_KIND_ITEM_MAKER) && !crafting_allowed(w, kind))
 			return FALSE;
 		while (w->stack->len > 0) {
 			LfUiWindowKind top;

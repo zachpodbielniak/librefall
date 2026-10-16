@@ -5350,6 +5350,225 @@ test_m5_all_spells(void)
 	g_assert_cmpuint(implemented + 1, >=, lf_spells_std_get_count(spells));
 }
 
+/* --- M6 society (U6.2): factions, guilds and buildings on the real data --- */
+
+/* the faction table of the user's FACTION.TXT */
+static LfFactionTable *
+m6_society_factions(void)
+{
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(GError) error = NULL;
+	LfFactionTable *table;
+
+	vfs = lf_vfs_new(arena2);
+	table = lf_faction_table_new_from_vfs(vfs, NULL, &error);
+	g_assert_no_error(error);
+	return table;
+}
+
+static void
+test_m6_society_factions(void)
+{
+	g_autoptr(LfFactionTable) table = NULL;
+	g_autoptr(LfFactionTable) twin = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	guint region;
+	guint provinces;
+
+	if (require_arena2() == NULL)
+		return;
+	table = m6_society_factions();
+	g_assert_cmpuint(lf_faction_table_get_count(table), >, 300);
+
+	/* the guilds DFU names by id are where it expects them */
+	g_assert_cmpint(lf_faction_table_get_guild_group(table, 40), ==, LF_GUILD_GROUP_MAGES_GUILD);
+	g_assert_cmpint(lf_faction_table_get_guild_group(table, 41), ==, LF_GUILD_GROUP_FIGHTERS_GUILD);
+	g_assert_cmpint(lf_faction_table_get_guild_group(table, 42), ==,
+	                LF_GUILD_GROUP_GENERAL_POPULACE);
+	g_assert_cmpint(lf_faction_table_get_faction_type(table, 21), ==, LF_FACTION_TYPE_GOD);
+
+	/* most regions have one province faction */
+	provinces = 0;
+	for (region = 0; region < LF_REGION_COUNT; region++) {
+		if (lf_faction_table_get_region_faction(table, (gint)region) > 0)
+			provinces++;
+	}
+	g_assert_cmpuint(provinces, >=, 40);
+
+	/* a guild quest's propagation reaches the whole mages tree */
+	lf_faction_table_change_reputation(table, 63, 10, TRUE, "quest");
+	g_assert_cmpint(lf_faction_table_get_reputation(table, 40), ==, 10);
+	g_assert_cmpint(lf_faction_table_get_reputation(table, 63), ==, 10);
+	g_assert_cmpint(lf_faction_table_get_reputation(table, 60), ==, 5);
+
+	/* a year of politics stays in range and saves */
+	random = lf_random_new(1);
+	lf_faction_table_advance(table, 1, random);
+	lf_faction_table_advance(table, 1 + 518400, random);
+	state = lf_faction_table_save_state(table);
+	twin = m6_society_factions();
+	g_assert_true(lf_faction_table_restore_state(twin, state, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_faction_table_get_power(twin, 41), ==, lf_faction_table_get_power(table, 41));
+	g_assert_cmpint(lf_faction_table_get_power(twin, 41), >=, 1);
+	g_assert_cmpint(lf_faction_table_get_power(twin, 41), <=, 100);
+}
+
+static void
+test_m6_society_guilds(void)
+{
+	g_autoptr(LfFactionTable) table = NULL;
+	g_autoptr(LfGuildManager) guilds = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(GArray) services = NULL;
+	LfGuild *fighters;
+	LfGuild *mages;
+	LfGuild *temple;
+	gint rank;
+
+	if (require_arena2() == NULL)
+		return;
+	table = m6_society_factions();
+	guilds = lf_guild_manager_new(table, NULL);
+	vfs = lf_vfs_new(arena2);
+
+	/* the halls and their people */
+	fighters = lf_guild_manager_get_guild(guilds, 41);
+	mages = lf_guild_manager_get_guild(guilds, 40);
+	g_assert_nonnull(fighters);
+	g_assert_nonnull(mages);
+	g_assert_true(lf_guild_manager_get_guild(guilds, 849) == fighters);
+	g_assert_true(lf_guild_manager_get_guild(guilds, 63) == mages);
+	g_assert_cmpint(lf_guild_manager_get_guild_kind(guilds, 42), ==, LF_GUILD_KIND_THIEVES_GUILD);
+	g_assert_cmpint(lf_guild_manager_get_guild_kind(guilds, 108), ==, LF_GUILD_KIND_DARK_BROTHERHOOD);
+	g_assert_null(lf_guild_manager_get_guild(guilds, 510));
+	/* the eight temples' halls belong to their gods */
+	temple = lf_guild_manager_get_guild(guilds, 82);
+	g_assert_nonnull(temple);
+	g_assert_cmpint(lf_guild_get_faction_id(temple), ==, 21);
+	g_assert_true(lf_guild_manager_get_guild(guilds, 21) == temple);
+	g_assert_cmpint(lf_guild_get_faction_id(lf_guild_manager_get_guild(guilds, 106)), ==, 33);
+	g_assert_cmpint(lf_guild_manager_get_guild_kind(guilds, 368), ==, LF_GUILD_KIND_KNIGHTLY_ORDER);
+	g_assert_cmpint(lf_guild_manager_get_guild_kind(guilds, 419), ==, LF_GUILD_KIND_WITCHES_COVEN);
+	g_assert_null(lf_guild_manager_get_guild(guilds, 844));
+
+	/* every GuildNpcServices faction exists and offers one service */
+	services = lf_guild_manager_get_npc_services(guilds, 62);
+	g_assert_cmpuint(services->len, ==, 1);
+	g_assert_cmpint(g_array_index(services, LfGuildService, 0), ==, LF_GUILD_SERVICE_TELEPORT);
+	g_assert_nonnull(lf_faction_table_get_faction(table, 62));
+	g_assert_nonnull(lf_faction_table_get_faction(table, 849));
+	g_assert_nonnull(lf_faction_table_get_faction(table, 813));
+
+	/* the rank titles of the user's FALL.EXE: ten different words per guild */
+	g_assert_true(lf_guild_manager_load_names(guilds, vfs));
+	for (rank = 0; rank < LF_GUILD_RANK_COUNT; rank++) {
+		gint other;
+
+		g_assert_nonnull(lf_guild_get_rank_title(fighters, rank));
+		g_assert_cmpuint(strlen(lf_guild_get_rank_title(fighters, rank)), >, 2);
+		for (other = 0; other < rank; other++)
+			g_assert_cmpstr(lf_guild_get_rank_title(fighters, rank), !=,
+			                lf_guild_get_rank_title(fighters, other));
+	}
+	/* the first two ranks are shared by the fighters and the mages */
+	g_assert_cmpstr(lf_guild_get_rank_title(fighters, 0), ==, lf_guild_get_rank_title(mages, 0));
+	g_assert_cmpstr(lf_guild_get_rank_title(fighters, 2), !=, lf_guild_get_rank_title(mages, 2));
+	g_assert_nonnull(lf_guild_get_rank_title(temple, 9));
+}
+
+static void
+test_m6_society_buildings(void)
+{
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(LfBlocksFile) blocks = NULL;
+	g_autoptr(LfLocation) location = NULL;
+	g_autoptr(LfFactionTable) factions = NULL;
+	g_autoptr(LfBuildingDirectory) directory = NULL;
+	g_autoptr(GPtrArray) halls = NULL;
+	g_autoptr(GPtrArray) taverns = NULL;
+	g_autoptr(GPtrArray) temples = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *maps_path = NULL;
+	g_autofree gchar *blocks_path = NULL;
+	g_autoptr(GHashTable) names = NULL;
+	guint region;
+	guint index;
+	guint i;
+	gboolean mages_hall;
+
+	if (require_arena2() == NULL)
+		return;
+	vfs = lf_vfs_new(arena2);
+	maps_path = data_path("MAPS.BSA");
+	blocks_path = data_path("BLOCKS.BSA");
+	maps = lf_maps_file_new_from_file(maps_path, &error);
+	g_assert_no_error(error);
+	blocks = lf_blocks_file_new_from_file(blocks_path, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_maps_file_find_location(maps, NULL, "Daggerfall", &region, &index, &error));
+	location = lf_maps_file_get_location(maps, region, index, &error);
+	g_assert_no_error(error);
+	factions = m6_society_factions();
+	directory = lf_building_directory_new();
+	lf_building_directory_set_data(directory, vfs);
+	g_assert_true(lf_building_directory_set_location(directory, location, blocks, factions, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_building_directory_get_count(directory), >, 400);
+
+	/* the guild halls are the guilds' and named after them */
+	halls = lf_building_directory_find_by_type(directory, LF_BUILDING_TYPE_GUILD_HALL);
+	g_assert_cmpuint(halls->len, >=, 2);
+	mages_hall = FALSE;
+	for (i = 0; i < halls->len; i++) {
+		const LfBuildingInfo *info;
+
+		info = (const LfBuildingInfo *)g_ptr_array_index(halls, i);
+		if (info->faction_id == 40) {
+			mages_hall = TRUE;
+			g_assert_cmpstr(info->name, ==, lf_faction_table_get_name(factions, 40));
+		}
+	}
+	g_assert_true(mages_hall);
+
+	/* the temples after their orders, the taverns two-part names, mostly different */
+	temples = lf_building_directory_find_by_type(directory, LF_BUILDING_TYPE_TEMPLE);
+	g_assert_cmpuint(temples->len, >=, 1);
+	for (i = 0; i < temples->len; i++)
+		g_assert_nonnull(((const LfBuildingInfo *)g_ptr_array_index(temples, i))->name);
+	taverns = lf_building_directory_find_by_type(directory, LF_BUILDING_TYPE_TAVERN);
+	g_assert_cmpuint(taverns->len, >=, 10);
+	names = g_hash_table_new(g_str_hash, g_str_equal);
+	for (i = 0; i < taverns->len; i++) {
+		const LfBuildingInfo *info;
+
+		info = (const LfBuildingInfo *)g_ptr_array_index(taverns, i);
+		g_assert_nonnull(info->name);
+		g_assert_nonnull(strchr(info->name, ' '));
+		g_assert_null(strchr(info->name, '%'));
+		g_assert_true(g_str_has_prefix(info->name, "The ") || info->name[0] != '\0');
+		g_hash_table_add(names, info->name);
+		g_assert_cmpint(lf_building_directory_find_by_name(directory, info->name), !=,
+		                LF_BUILDING_KEY_NONE);
+	}
+	g_assert_cmpuint(g_hash_table_size(names), >, taverns->len / 2);
+
+	/* the qualities lie in 1 .. 20 for every named building */
+	for (i = 0; i < lf_building_directory_get_count(directory); i++) {
+		const LfBuildingInfo *info;
+
+		info = lf_building_directory_get_building(directory, i);
+		if (info->building_type == LF_BUILDING_TYPE_TAVERN ||
+		    info->building_type == LF_BUILDING_TYPE_GENERAL_STORE) {
+			g_assert_cmpint(info->quality, >=, 1);
+			g_assert_cmpint(info->quality, <=, 20);
+		}
+	}
+}
+
 gint
 main(
 	gint    argc,
@@ -5440,6 +5659,10 @@ main(
 	g_test_add_func("/arena2/m5/magic-windows", test_m5_magic_windows);
 	/* M5 integration */
 	g_test_add_func("/arena2/m5/all-spells", test_m5_all_spells);
+	/* M6 society (U6.2) */
+	g_test_add_func("/arena2/m6/society/factions", test_m6_society_factions);
+	g_test_add_func("/arena2/m6/society/guilds", test_m6_society_guilds);
+	g_test_add_func("/arena2/m6/society/buildings", test_m6_society_buildings);
 
 	return g_test_run();
 }

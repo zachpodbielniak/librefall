@@ -1,0 +1,62 @@
+#+title: The guild service popup
+#+description: GuildServicesWindow: join, talk, the member's service, the message box, list and prompt parts, covens, the crafting gate (U6.2)
+#+authors: Zach Podbielniak
+#+categories: librefall society m6 ui
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.2.0
+
+* Overview
+
+=src/ui/windows/guild/lf-ui-guild-window.c= ports Daggerfall Unity's =DaggerfallGuildServicePopupWindow= with its service windows (training, donation, curing), the summoning of =DaggerfallQuestPopupWindow= and =DaggerfallWitchesCovenPopupWindow= (MIT).  The window kind is =guild-services=; =lf-ui-windows.c= routes =npc-activated= with the =guild= service here (=lf_ui_guild_window_open(ui, npc)=).  Every rule is =LfGuildManager='s (training: =LfEconomy='s); the window asks and shows.
+
+* Opening
+
+=lf_ui_guild_window_open()= takes the person's service (=lf_guild_manager_get_npc_services()=; a person without one talks instead), the building (=lf_npc_get_building_key()= in the building directory: its owner and quality) and the hall's guild (=lf_guild_manager_get_hall_faction()=).  On show it runs =lf_guild_manager_visit()= (the due rank check, free healing; damaged attributes ask Yes / No to be restored).
+
+* Layout
+
+| Frame | Classic | Notes |
+|-------+---------+-------|
+| =GuildServicesWindow= | the root, no dim (DFU clears the background) | |
+| =GuildServicesWindowMain= | =GILD00I0.IMG= (visitors, with "join"), =GILD01I0.IMG= (members), =DAED00I0.IMG= (covens), 130 x 51 centred | |
+| =GuildServicesWindowJoin= | (5, 5, 120, 7) | visitors of a guild one asks to join |
+| =GuildServicesWindowTalk= | (5, 14, 120, 7); covens (5, 5) | the talk window |
+| =GuildServicesWindowService= | (5, 23, 120, 7) with =GuildServicesWindowServiceLabel= ("Training", "Make Spells", ...); covens (5, 14): summon | the person's service |
+| =GuildServicesWindowServiceTwo= | covens (5, 23): quests | |
+| =GuildServicesWindowExit= | (44, 33, 43, 15) | |
+| =GuildServicesWindowMessage= | the classic message box: =...Line0= .. =...Line9=, =...Yes= / =...No=, or =...Dismiss= (click anywhere) | |
+| =GuildServicesWindowList= | the list picker: =...Title=, =...Row0= .. =...Row9=, =...Up=, =...Down=, =...Cancel= | training skills, the knights' armor |
+| =GuildServicesWindowPrompt= | the input box: =...Label=, =...Field= (typed text), =...Ok=, =...Cancel= | gold to donate, a town to teleport to |
+
+The message box, list and prompt are modal: the popup's buttons do nothing while one shows.  They stand in for the classic message box and list picker inside the window, so every service runs to its end in one frame tree.
+
+* Messages
+
+Texts are TEXT.RSC records (=guilds.yaml= =texts= and =guild-texts=), one random alternative where classic uses =GetRandomTokens=, with the window's macros (=%a= price, =%lev= / =%pct= title, =%fon= guild, =%god= deity, =%dae= prince, =%cpn= the hall) replaced first and the rest through =LfMacros=.  Without TEXT.RSC (or a record) a short English line of librefall's own stands in, and refusals show the manager's reason.
+
+* Services
+
+| Service | The window does |
+|---------+-----------------|
+| join | eligible: record 681 / 606 / 740 / 752 with Yes / No, then the welcome; else the ineligible record |
+| training | the offer (8, =%a=), the gold check (454), the skill list, the maximum (4022), =lf_economy_train()= (5221; 4023 too soon) |
+| quests | closes, opens the quest offer window |
+| repair, identify, sell magic, buy potions / magic items / soul gems | closes, opens the trade window (=repair=, =identify=, =sell-magic=, =buy=) for the hall |
+| donate | the prompt (1000 by default), =lf_guild_manager_donate()= (703, 702) |
+| cure disease | 30 when healthy; free on a holiday; else the offer (260 .. 262, =%a=) and =lf_guild_manager_cure()= |
+| buy spells | closes, the spellbook in buy mode |
+| make spells / potions / items | closes, opens the station with the guild's grant |
+| teleport | the prompt (a town's name), =lf_guild_manager_teleport()= |
+| daedra summoning | not today (480) or the offer (481) and =lf_guild_manager_summon()= (484 failed, 482 before; a quest starts) |
+| spymaster | record 402, then the talk window |
+| receive armor | the list of pieces, =lf_guild_manager_take_armor()= (463; 461 already) |
+| receive house | =lf_guild_manager_receive_house()= (462; 460 below the rank) |
+
+* The crafting gate
+
+M5 opened the spellmaker, potion maker and item maker only with =debug.spellmaker-anywhere=.  =crafting_allowed()= in =lf-ui-windows.c= now also accepts the guild window's grant (=lf_ui_guild_window_grants_station()=, =src/ui/windows/guild/lf-ui-guild-window-private.h=): the window grants the station for the session tick in which it opens it after =lf_guild_manager_check_service()= allowed the service, so the station keys still refuse it later.
+
+* Tests
+
+=tests/test-society.c= (=/society/window/*=): join refused and accepted through the message box, the modal box, training to the skill list and the maximum's refusal, talk and exit; the spellmaker through a mages' hall and refused by its key a tick later; a coven's summoning offer and the gold refusal; a healer's "healthy" message.

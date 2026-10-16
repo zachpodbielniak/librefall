@@ -1,0 +1,99 @@
+# buildings.yaml - town buildings: opening hours, holidays, names (LfBuildingDirectory)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U6.2 (m6-society).  Opening and closing hours per building type
+# (index = LfBuildingType value 0 .. 24; a close hour of 25 means open
+# all day, open 0 / close 0 never), the holidays each region celebrates
+# (FormulaHelper.GetHolidayId), the palaces whose name is a TEXT.RSC
+# record, the RMB blocks whose buildings classic rewrites, and how to
+# find the building name words in the user's FALL.EXE.
+#
+# The name pool: FALL.EXE keeps the building name words, rank titles
+# and deity descriptions as one run of NUL-terminated strings.  The run
+# is found by the lengths of the 16 strings before its first entry
+# (`fingerprint`); entries are then counted from that first one (0) in
+# both directions (negative ordinals lie before it).  The releases
+# differ after ordinal 400, so each variant lists the length of a few
+# entries (`checks`, [ordinal, length]) that tell it apart and its own
+# ordinals of every name list.  Only numbers are stored here; the words
+# come from the user's file at run time, and a FALL.EXE that matches no
+# variant names its buildings by type.  See docs/world/buildings.org.
+provenance:
+  source: "Daggerfall Unity Game/PlayerActivate.cs (openHours, closeHours, BuildingIsUnlocked), Formulas/FormulaHelper.cs (GetHolidayId, GenerateBuildingName), Utility/RMBLayout.cs (GetLocationBuildingData); FALL.EXE pool ordinals measured by U6.2 from user-owned 1.07.213 and 1.0-cd FALL.EXE files"
+  license: "MIT, Copyright (c) 2009-2023 Daggerfall Workshop (numbers); AGPL-3.0-or-later (measurements)"
+  notes: "numbers, ids and keys only; names are read from the user's FALL.EXE, FACTION.TXT, TEXT.RSC and NAMEGEN.DAT"
+data:
+  # PlayerActivate.openHours / closeHours by LfBuildingType value
+  open-hours: [7, 8, 9, 8, 0, 9, 10, 10, 9, 6, 9, 11, 9, 9, 0, 0, 10, 0, 6, 6, 6, 6, 6, 6, 0]
+  close-hours: [22, 16, 19, 15, 25, 21, 19, 20, 18, 23, 23, 23, 20, 20, 25, 25, 16, 0, 18, 18, 18, 18, 18, 18, 25]
+
+  # FormulaHelper.GetHolidayId: holiday n + 1 is celebrated on day
+  # days[n] of the year by region regions[n] - 1 (255: everywhere)
+  holidays:
+    regions: [255, 25, 1, 255, 29, 5, 25, 6, 60, 255, 41, 26, 255, 2, 25, 1, 14, 18, 20, 255, 255, 28, 33, 31, 44, 255, 18, 35, 255, 56, 255, 1, 48, 41, 11, 22, 255, 255, 17, 23, 20, 1, 255, 19, 255, 51, 60, 46, 255, 255, 1, 45, 24]
+    days: [1, 2, 12, 15, 16, 18, 32, 35, 38, 46, 57, 58, 67, 69, 85, 86, 91, 103, 110, 118, 127, 129, 140, 150, 151, 166, 173, 174, 190, 192, 200, 209, 212, 221, 224, 231, 237, 243, 246, 252, 259, 275, 283, 293, 300, 303, 308, 318, 320, 345, 348, 354, 355]
+    # DFLocation.Holidays values the rules name
+    south-winds-prayer: 4
+    first-harvest: 13
+    second-harvest: 21
+    suns-rest: 31
+    witches-festival: 43
+    north-winds-festival: 50
+
+  # GenerateBuildingName: palaces named by a TEXT.RSC record (location
+  # name -> record id); other palaces are just palaces
+  palaces:
+    Daggerfall: 475
+    Wayrest: 476
+    Sentinel: 477
+
+  # GetLocationBuildingData: classic gives the buildings of these RMB
+  # other names a fixed type and owner (the Order of the Raven halls)
+  special-buildings:
+    - {other-name: "KRAVE01.HS2", type: 11, faction: 414}
+
+  # DirectoryGetHousesForSale: at most count / 10, at most 20 houses
+  houses-for-sale:
+    divisor: 10
+    max: 20
+
+  name-pool:
+    fingerprint: [9, 11, 10, 12, 3, 12, 7, 15, 3, 3, 3, 3, 3, 3, 3, 3]
+    # entries every release keeps at the same ordinals
+    common:
+      deity-descriptions: {"26": 53, "21": 48, "29": 56, "27": 54, "35": 61, "24": 51, "33": 60, "22": 49}
+    variants:
+      - name: "1.07.213"
+        checks: [[445, 4], [461, 5], [582, 10], [583, 13], [584, 10], [585, 16]]
+        lists:
+          taverns-a: [716, 717, 718, 719, 720, 721, 722, 723, 724, 725, 726, 727, 728, 729, 730, 731, 732, 733, 734, 735, 736, 737, 738, 739, 740, 741, 742, 743, 744, 745, 746, 747, 748, 749, 750, 751]
+          taverns-b: [752, 753, 754, 755, 756, 757, 758, 759, 760, 461, 761, 445, 762, 763, 764, 765, 766, 767, 768, 769, 770, 771, 772, 773, 774, 775, 776, 777, 778, 779, 780, 781, 782, 15, 783, 784]
+          stores-a: [581, 582, 583, 584, 585, 586, 587, 588, 589, 590, 591, 592, 593, 594, 595, 596, 597, 598, 599]
+          general-store: [680, 681, 682, 683, 684, 685, 686, 687, 688, 689, 690, 691, 692, 693, 694]
+          weapon-smith: [709, 710, 711, 712, 713, 714, 29, 639, 640, 715]
+          armorer: [632, 633, 634, 635, 636, 637, 638, 639, 640, -146, 641, 642]
+          bookseller: [643, -143, 644, 645, 646, 647, 648, 649]
+          clothing-store: [650, 651, 652, 653, 654, 655, 656, 657, 658, 659, 660]
+          alchemist: [600, 601, 602, 603, 604, 605, 606, 607, 608, 609, 610, 611, 612, 613, 614, 615, 616, 617, 618, 620, 621, 622]
+          gem-store: [670, 671, 672, 673, 674, 675, 676, 677, 678, 679]
+          pawn-shop: [701, 702, 703, 704, 705, 706, 707, 708]
+          furniture-store: [661, 662, 663, 664, 665, 666, 667, 668, 669]
+          library: [-148, 695, 696, 697, 698, 695, 699, 700]
+      - name: "1.0-cd"
+        checks: [[447, 4], [585, 5], [586, 10], [587, 13], [588, 10], [589, 16]]
+        lists:
+          taverns-a: [720, 721, 722, 723, 724, 725, 726, 727, 728, 729, 730, 731, 732, 733, 734, 735, 736, 737, 738, 739, 740, 741, 742, 743, 744, 745, 746, 747, 748, 749, 750, 751, 752, 753, 754, 755]
+          taverns-b: [756, 757, 758, 759, 760, 761, 762, 763, 764, 463, 765, 447, 766, 767, 768, 769, 770, 771, 772, 773, 774, 775, 776, 777, 778, 779, 780, 781, 782, 783, 784, 785, 786, 15, 787, 788]
+          stores-a: [585, 586, 587, 588, 589, 590, 591, 592, 593, 594, 595, 596, 597, 598, 599, 600, 601, 602, 603]
+          general-store: [684, 685, 686, 687, 688, 689, 690, 691, 692, 693, 694, 695, 696, 697, 698]
+          weapon-smith: [713, 714, 715, 716, 717, 718, 29, 643, 644, 719]
+          armorer: [636, 637, 638, 639, 640, 641, 642, 643, 644, -146, 645, 646]
+          bookseller: [647, -143, 648, 649, 650, 651, 652, 653]
+          clothing-store: [654, 655, 656, 657, 658, 659, 660, 661, 662, 663, 664]
+          alchemist: [604, 605, 606, 607, 608, 609, 610, 611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 622, 624, 625, 626]
+          gem-store: [674, 675, 676, 677, 678, 679, 680, 681, 682, 683]
+          pawn-shop: [705, 706, 707, 708, 709, 710, 711, 712]
+          furniture-store: [665, 666, 667, 668, 669, 670, 671, 672, 673]
+          library: [-148, 699, 700, 701, 702, 699, 703, 704]

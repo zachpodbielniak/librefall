@@ -1,0 +1,330 @@
+# guilds.yaml - guild, temple and knightly order rules (LfGuild, LfGuildManager)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U6.2 (m6-society).  The numbers of Daggerfall Unity's Game/Guilds
+# classes: rank requirements, training limits and prices, the guild and
+# training skills of every guild (LfSkill nicks), the temples' per-deity
+# rank data (keyed by the deity's FACTION.TXT id), the GuildNpcServices
+# faction ids, the TEXT.RSC record ids of the guild messages, the Daedra
+# summoning table (faction ids, quest names, days of the year) and the
+# FALL.EXE string pool ordinals of the rank titles (see
+# data/tables/buildings.yaml name-pool for how the pool is found; the
+# titles themselves are read from the user's FALL.EXE).  Rank threshold
+# -1 means "any rank, members and visitors alike", exactly as DFU's
+# `templeData[deity].x <= rank` comparison treats it.  See
+# docs/society/guilds.org.
+provenance:
+  source: "Daggerfall Unity Game/Guilds/{Guild,FightersGuild,MagesGuild,ThievesGuild,DarkBrotherhood,Temple,KnightlyOrder,GuildManager,Services}.cs, UserInterfaceWindows/DaggerfallQuestPopupWindow.cs, DaggerfallGuildService*.cs, Formulas/FormulaHelper.cs; FALL.EXE pool ordinals measured by U6.2"
+  license: "MIT, Copyright (c) 2009-2023 Daggerfall Workshop (numbers); AGPL-3.0-or-later (measurements)"
+  notes: "numbers, ids and keys only; every text comes from the user's TEXT.RSC, FACTION.TXT and FALL.EXE"
+data:
+  # Guild.rankReqReputation / rankReqSkillHigh / rankReqSkillLow
+  rank-reputation: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90]
+  rank-skill-high: [22, 23, 31, 39, 47, 55, 63, 71, 79, 87]
+  rank-skill-low: [4, 5, 9, 13, 17, 21, 25, 29, 33, 37]
+  # Guild.UpdateRank: a check every 28 days after the last rank change
+  rank-check-days: 28
+
+  # Guild training (GetTrainingMax, GetTrainingPrice) and
+  # DaggerfallGuildServiceTraining (720 minutes between sessions, three
+  # hours per session, a tally of 10 .. 20 times the advancement
+  # multiplier, DefaultFatigueLoss x 180 fatigue)
+  training:
+    default-max: 50
+    member-cost: 100
+    non-member-cost: 400
+    cooldown-minutes: 720
+    hours: 3
+    tally-min: 10
+    tally-max: 20
+    fatigue-loss: 1980
+
+  # FactionFile.FactionIDs the guild rules name
+  faction-ids:
+    fighters-guild: 41
+    mages-guild: 40
+    thieves-guild: 42
+    dark-brotherhood: 108
+    generic-temple: 450
+    generic-knightly-order: 844
+    glenmoril-witches: 419
+  # GuildManager.GetGuildGroup: shops are marked as fighters guild halls
+  not-guilds: [510]
+  # GuildManager.QuestMachine_OnQuestEnded: initiation quests
+  initiation-quests:
+    thieves-guild: "O0A0AL00"
+    dark-brotherhood: "L0A01L00"
+  # KnightlyOrder.Orders
+  knightly-orders: [411, 368, 410, 417, 413, 409, 415, 408, 414, 416]
+
+  # GuildSkills (rank checks) and TrainingSkills per guild kind
+  guild-skills:
+    fighters-guild: [archery, axe, blunt-weapon, giantish, long-blade, orcish, short-blade]
+    mages-guild: [alteration, destruction, illusion, mysticism, restoration, thaumaturgy]
+    thieves-guild: [backstabbing, climbing, lockpicking, pickpocket, short-blade, stealth, streetwise]
+    dark-brotherhood: [archery, backstabbing, climbing, critical-strike, daedric, destruction, short-blade, stealth, streetwise]
+    knightly-order: [archery, critical-strike, dragonish, etiquette, giantish, long-blade, medical]
+  training-skills:
+    fighters-guild: [archery, axe, blunt-weapon, critical-strike, giantish, jumping, long-blade, orcish, running, short-blade, swimming]
+    mages-guild: [alteration, daedric, destruction, dragonish, harpy, illusion, impish, mysticism, orcish, restoration, spriggan, thaumaturgy]
+    thieves-guild: [backstabbing, blunt-weapon, climbing, dodging, jumping, lockpicking, pickpocket, short-blade, stealth, streetwise, swimming]
+    dark-brotherhood: [archery, backstabbing, climbing, critical-strike, daedric, destruction, dodging, running, short-blade, stealth, streetwise, swimming]
+
+  # Service access by rank (CanAccessService); -1 any rank, 99 never
+  # (temples use their per-deity rows below)
+  service-ranks:
+    fighters-guild: {training: 0, quests: -1, repair: 0, identify: -1, donate: -1, cure-disease: -1, buy-spells-mages: -1}
+    mages-guild: {training: 0, quests: -1, identify: -1, buy-spells-mages: -1, make-spells: 0, buy-magic-items: 3, make-magic-items: 5, teleport: 8, daedra-summoning: 6, buy-soulgems: 4}
+    thieves-guild: {training: 0, quests: -1, sell-magic-items: 2, spymaster: 4}
+    dark-brotherhood: {training: 0, quests: -1, buy-potions: 1, make-potions: 3, buy-soulgems: 5, spymaster: 7}
+    knightly-order: {quests: -1, receive-armor: 0, receive-house: -1}
+    witches-coven: {quests: -1, daedra-summoning: -1}
+    none: {training: -1, quests: -1, identify: -1, buy-spells-mages: -1, donate: -1, cure-disease: -1}
+
+  # Benefits: HallAccessAnytime from this rank (-1 any member), resting
+  # in the hall, the reward and repair price scale of the fighters guild
+  benefits:
+    fighters-guild: {hall-anytime: 6, can-rest: true, reward-scale: true, repair-scale: true}
+    mages-guild: {hall-anytime: 6, library: 2}
+    thieves-guild: {hall-anytime: 0, never-expel: true}
+    dark-brotherhood: {hall-anytime: 0, never-expel: true}
+    knightly-order: {free-rooms: 4, free-ships: 6, house: 9}
+
+  # Temple.templeData: rank thresholds per deity (FACTION.TXT id), the
+  # TEXT.RSC welcome / promotion / blessing records, the FALL.EXE pool
+  # ordinal of the deity's description; "default" serves a temple whose
+  # deity is not one of the eight (custom or synthetic data)
+  temples:
+    "26": {library: 2, healing: 1, buy-potions: 4, make-potions: 5, buy-magic-items: -1, make-magic-items: -1, buy-spells: -1, make-spells: -1, buy-soulgems: -1, daedra-summoning: 7, welcome: 5290, promotion: 5245, blessing: 709, description: 53, blessing-stat: speed, fast-travel: true}
+    "21": {library: 3, healing: 0, buy-potions: 1, make-potions: 4, buy-magic-items: -1, make-magic-items: -1, buy-spells: -1, make-spells: -1, buy-soulgems: 4, daedra-summoning: 7, welcome: 5287, promotion: 5242, blessing: 0, description: 48, cure-scale: true}
+    "29": {library: 4, healing: 2, buy-potions: 1, make-potions: 5, buy-magic-items: -1, make-magic-items: -1, buy-spells: -1, make-spells: -1, buy-soulgems: -1, daedra-summoning: 7, welcome: 5290, promotion: 5247, blessing: 712, description: 56, blessing-stat: luck}
+    "27": {library: 0, healing: 2, buy-potions: -1, make-potions: -1, buy-magic-items: 3, make-magic-items: 5, buy-spells: -1, make-spells: -1, buy-soulgems: -1, daedra-summoning: 6, welcome: 6610, promotion: 5246, blessing: 710, description: 54, blessing-stat: intelligence}
+    "35": {library: 4, healing: 1, buy-potions: -1, make-potions: -1, buy-magic-items: -1, make-magic-items: -1, buy-spells: 3, make-spells: 6, buy-soulgems: -1, daedra-summoning: 7, welcome: 5290, promotion: 5249, blessing: 717, description: 61, blessing-stat: endurance, deep-breath: true}
+    "24": {library: 4, healing: 1, buy-potions: 2, make-potions: 5, buy-magic-items: -1, make-magic-items: -1, buy-spells: -1, make-spells: -1, buy-soulgems: -1, daedra-summoning: 7, welcome: 5289, promotion: 5244, blessing: 707, description: 51, blessing-stat: personality}
+    "33": {library: 4, healing: 0, buy-potions: 2, make-potions: 5, buy-magic-items: -1, make-magic-items: -1, buy-spells: -1, make-spells: -1, buy-soulgems: -1, daedra-summoning: 7, welcome: 5289, promotion: 5248, blessing: 716, description: 60, avoid-death: true}
+    "22": {library: 4, healing: 1, buy-potions: 1, make-potions: 6, buy-magic-items: -1, make-magic-items: -1, buy-spells: -1, make-spells: -1, buy-soulgems: -1, daedra-summoning: 8, welcome: 5288, promotion: 5243, blessing: 705, description: 49}
+    default: {library: 4, healing: 1, buy-potions: 2, make-potions: 5, buy-magic-items: -1, make-magic-items: -1, buy-spells: -1, make-spells: -1, buy-soulgems: -1, daedra-summoning: 7, welcome: 5289, promotion: 5244, blessing: 707, description: -1}
+  temple-guild-skills:
+    "26": [alteration, daedric, destruction, dragonish, long-blade, running, stealth]
+    "21": [axe, backstabbing, daedric, destruction, medical, restoration, short-blade]
+    "29": [daedric, etiquette, illusion, lockpicking, long-blade, nymph, orcish, restoration]
+    "27": [alteration, daedric, impish, lockpicking, mysticism, short-blade, thaumaturgy]
+    "35": [archery, climbing, daedric, destruction, dodging, dragonish, harpy, illusion, jumping, running, stealth]
+    "24": [archery, critical-strike, daedric, etiquette, harpy, illusion, medical, nymph, restoration, streetwise]
+    "33": [axe, blunt-weapon, critical-strike, daedric, dodging, medical, restoration]
+    "22": [blunt-weapon, centaurian, daedric, etiquette, giantish, harpy, mercantile, orcish, pickpocket, spriggan, streetwise, thaumaturgy]
+    default: [archery, critical-strike, daedric, etiquette, harpy, illusion, medical, nymph, restoration, streetwise]
+  temple-training-skills:
+    "26": [alteration, archery, daedric, destruction, dragonish, long-blade, running, stealth, swimming]
+    "21": [axe, backstabbing, climbing, critical-strike, daedric, destruction, medical, restoration, short-blade]
+    "29": [daedric, etiquette, harpy, illusion, lockpicking, long-blade, nymph, orcish, restoration, streetwise]
+    "27": [alteration, critical-strike, daedric, impish, lockpicking, mercantile, mysticism, short-blade, thaumaturgy]
+    "35": [archery, climbing, daedric, destruction, dodging, dragonish, harpy, illusion, jumping, running, stealth]
+    "24": [archery, critical-strike, daedric, etiquette, harpy, illusion, medical, nymph, restoration, streetwise]
+    "33": [axe, blunt-weapon, critical-strike, daedric, dodging, medical, orcish, restoration, spriggan]
+    "22": [blunt-weapon, centaurian, daedric, etiquette, giantish, harpy, mercantile, orcish, pickpocket, spriggan, streetwise, thaumaturgy]
+    default: [archery, critical-strike, daedric, etiquette, harpy, illusion, medical, nymph, restoration, streetwise]
+
+  # Services.GuildNpcServices: the NPC factions that offer a service;
+  # kind the guild it belongs to, deity the temple (0 the building's)
+  npc-services:
+    "60": {service: buy-spells-mages, kind: mages-guild}
+    "61": {service: training, kind: mages-guild}
+    "62": {service: teleport, kind: mages-guild}
+    "63": {service: quests, kind: mages-guild}
+    "64": {service: make-spells, kind: mages-guild}
+    "65": {service: buy-magic-items, kind: mages-guild}
+    "66": {service: daedra-summoning, kind: mages-guild}
+    "801": {service: identify, kind: mages-guild}
+    "802": {service: make-magic-items, kind: mages-guild}
+    "849": {service: training, kind: fighters-guild}
+    "850": {service: repair, kind: fighters-guild}
+    "851": {service: quests, kind: fighters-guild}
+    "803": {service: training, kind: thieves-guild}
+    "804": {service: quests, kind: thieves-guild}
+    "805": {service: sell-magic-items, kind: thieves-guild}
+    "806": {service: spymaster, kind: thieves-guild}
+    "807": {service: quests, kind: dark-brotherhood}
+    "839": {service: training, kind: dark-brotherhood}
+    "840": {service: make-potions, kind: dark-brotherhood}
+    "841": {service: buy-potions, kind: dark-brotherhood}
+    "842": {service: spymaster, kind: dark-brotherhood}
+    "843": {service: buy-soulgems, kind: dark-brotherhood}
+    "240": {service: quests, kind: temple, deity: 0}
+    "810": {service: donate, kind: temple, deity: 0}
+    "813": {service: cure-disease, kind: temple, deity: 0}
+    "247": {service: training, kind: temple, deity: 26}
+    "473": {service: buy-potions, kind: temple, deity: 26}
+    "474": {service: make-potions, kind: temple, deity: 26}
+    "475": {service: daedra-summoning, kind: temple, deity: 26}
+    "241": {service: training, kind: temple, deity: 21}
+    "453": {service: buy-potions, kind: temple, deity: 21}
+    "454": {service: make-potions, kind: temple, deity: 21}
+    "456": {service: daedra-summoning, kind: temple, deity: 21}
+    "455": {service: buy-soulgems, kind: temple, deity: 21}
+    "250": {service: training, kind: temple, deity: 29}
+    "485": {service: buy-potions, kind: temple, deity: 29}
+    "487": {service: make-potions, kind: temple, deity: 29}
+    "488": {service: daedra-summoning, kind: temple, deity: 29}
+    "249": {service: training, kind: temple, deity: 27}
+    "480": {service: buy-magic-items, kind: temple, deity: 27}
+    "481": {service: make-magic-items, kind: temple, deity: 27}
+    "482": {service: daedra-summoning, kind: temple, deity: 27}
+    "254": {service: training, kind: temple, deity: 35}
+    "496": {service: buy-spells, kind: temple, deity: 35}
+    "497": {service: make-spells, kind: temple, deity: 35}
+    "498": {service: daedra-summoning, kind: temple, deity: 35}
+    "245": {service: training, kind: temple, deity: 24}
+    "468": {service: buy-potions, kind: temple, deity: 24}
+    "469": {service: make-potions, kind: temple, deity: 24}
+    "470": {service: daedra-summoning, kind: temple, deity: 24}
+    "252": {service: training, kind: temple, deity: 33}
+    "490": {service: buy-potions, kind: temple, deity: 33}
+    "491": {service: make-potions, kind: temple, deity: 33}
+    "492": {service: daedra-summoning, kind: temple, deity: 33}
+    "243": {service: training, kind: temple, deity: 22}
+    "462": {service: buy-potions, kind: temple, deity: 22}
+    "463": {service: make-potions, kind: temple, deity: 22}
+    "464": {service: daedra-summoning, kind: temple, deity: 22}
+    "846": {service: quests, kind: knightly-order}
+    "845": {service: receive-armor, kind: knightly-order}
+    "848": {service: receive-house, kind: knightly-order}
+
+  # TEXT.RSC record ids of the guild messages (Guild constants)
+  texts:
+    demotion: 667
+    expulsion: 668
+    insufficient-rank: 3100
+    free-healing: 350
+    sorcerer-recharge: 465
+    reset-stats: 403
+    no-ingredients: 34
+    spymaster: 402
+    no-disease: 30
+    cure-offer: 260
+    not-enough-gold: 454
+    donation-too-generous: 702
+    donation-thanks: 703
+    training-offer: 8
+    training-too-skilled: 4022
+    training-too-soon: 4023
+    training-done: 5221
+    summon-not-today: 480
+    summon-are-you-sure: 481
+    summon-before: 482
+    summon-failed: 484
+    knight-armor: 463
+    knight-house: 462
+    knight-no-armor: 461
+    knight-no-house: 460
+    no-quest: 600
+  guild-texts:
+    fighters-guild: {ineligible-reputation: 679, ineligible-skill: 680, eligible: 681, welcome: 684, promotion: 686}
+    mages-guild: {ineligible-reputation: 612, ineligible-skill: 611, eligible: 606, welcome: 5293, promotion: 5236}
+    thieves-guild: {welcome: 5225, promotion: 5235}
+    dark-brotherhood: {welcome: 5292, promotion: 666}
+    temple: {ineligible-reputation: 745, ineligible-skill: 744, eligible: 740, highest: 5241}
+    knightly-order: {ineligible-reputation: 751, ineligible-skill: 750, eligible: 752, welcome: 5291, promotion: 5237}
+  # promotion records that replace the guild's usual one at a rank
+  promotion-ranks:
+    mages-guild: {"2": 5230, "3": 5231, "6": 5233, "8": 5234}
+    thieves-guild: {"2": 5226, "4": 5227, "6": 5228, "8": 5229}
+    dark-brotherhood: {"1": 6611, "3": 6612, "5": 6613, "7": 6614}
+    knightly-order: {"4": 5238, "6": 5239, "9": 5240}
+  # Temple.RankData.GetPromotionMsgId: the record of the service a rank opens
+  temple-promotions:
+    library: 6601
+    healing: 6605
+    buy-potions: 6600
+    make-potions: 6602
+    buy-magic-items: 6608
+    make-magic-items: 6609
+    buy-spells: 6606
+    make-spells: 6607
+    buy-soulgems: 6603
+    daedra-summoning: 6604
+  # ranks whose promotion reveals a dungeon (ThievesGuild.RevealLocation,
+  # DarkBrotherhood.GetPromotionMsgId: every promotion)
+  reveal-dungeon-ranks:
+    thieves-guild: [6, 8]
+    dark-brotherhood: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+  # The services' prices
+  cure:
+    per-disease: 250
+  donation:
+    default: 1000
+  # KnightlyOrder.ReceiveArmor: 3 .. 6 pieces of armor template 102 .. 108,
+  # material iron + rank
+  knight-armor:
+    min-pieces: 3
+    max-pieces: 6
+    first-template: 102
+    last-template: 108
+
+  # DaggerfallQuestPopupWindow.daedraData: faction, quest, summoning day
+  # (day of the year), weather bonus (none, rain, thunder)
+  daedra:
+    - {faction: 4, quest: "X0C00Y00", day: 155, bonus: none}
+    - {faction: 1, quest: "V0C00Y00", day: 1, bonus: none}
+    - {faction: 2, quest: "Y0C00Y00", day: 320, bonus: none}
+    - {faction: 3, quest: "20C00Y00", day: 350, bonus: none}
+    - {faction: 5, quest: "70C00Y00", day: 46, bonus: rain}
+    - {faction: 6, quest: "50C00Y00", day: 99, bonus: rain}
+    - {faction: 7, quest: "80C0XY00", day: 278, bonus: none}
+    - {faction: 8, quest: "W0C00Y00", day: 65, bonus: none}
+    - {faction: 9, quest: "60C00Y00", day: 32, bonus: thunder}
+    - {faction: 10, quest: "U0C00Y00", day: 302, bonus: rain}
+    - {faction: 11, quest: "30C00Y00", day: 129, bonus: none}
+    - {faction: 12, quest: "10C00Y00", day: 13, bonus: none}
+    - {faction: 13, quest: "90C00Y00", day: 190, bonus: none}
+    - {faction: 14, quest: "40C00Y00", day: 248, bonus: rain}
+    - {faction: 15, quest: "Z0C00Y00", day: 283, bonus: none}
+    - {faction: 16, quest: "T0C00Y00", day: 81, bonus: none}
+  # FormulaHelper.CalculateDaedraSummoningCost / Chance and the
+  # Sheogorath substitution (index 8 of the table above)
+  summoning:
+    base-cost: 200000
+    cost-per-reputation: 1000
+    base-chance: 30
+    weather-bonus: 30
+    sheogorath-index: 8
+    sheogorath-chance: 5
+    sheogorath-storm-chance: 15
+  # FactionFile.Flags
+  faction-flags:
+    summoned: 64
+
+  # Rank titles: FALL.EXE string pool ordinals (buildings.yaml name-pool)
+  # per guild kind, ranks 0 .. 9; the same in every known release
+  rank-titles:
+    fighters-guild: [62, 63, 86, 87, 88, 89, 90, 91, 16, 92]
+    mages-guild: [62, 63, 71, 72, 73, 74, 75, 76, 77, 78]
+    thieves-guild: [62, 63, 64, 65, 66, 67, 10, 68, 69, 70]
+    dark-brotherhood: [62, 63, 79, 80, 81, 82, 83, 11, 84, 85]
+    temple: [93, 94, 95, 96, 97, 98, 99, 100, 92, 101]
+    knightly-order: [102, 103, 104, 105, 106, 107, 108, 109, 110, 111]
+
+  # Faction politics (PlayerEntity.RegionPowerAndConditionsUpdate,
+  # PersistentFactionData): powers rise and fall every 7 days, alliances,
+  # rivalries and rulers change every 38 days; the factions taking part
+  # are provinces, groups and subgroups except the ids below
+  # (isFactionValidForRumorMill).  Power is kept in 1 .. 100; a ruler's
+  # power bonus is 20 + 0 .. 50 (FactionFile: classic's random stream).
+  politics:
+    power-minutes: 10080
+    relations-minutes: 54720
+    power-min: 1
+    power-max: 100
+    ruler-bonus-base: 20
+    ruler-bonus-range: 50
+    ruler-immune-flag: 16
+    excluded: [17, 514, 844, 845, 846, 847, 848, 240, 810, 813, 811, 852, 350]
+
+  # Failed summonings at a witches coven call 1 .. 3 of these
+  # (DaggerfallQuestPopupWindow.daedricFoes: MobileTypes values)
+  daedric-foes: [31, 29, 27, 26, 25]
+  daedric-foes-min: 1
+  daedric-foes-max: 3
