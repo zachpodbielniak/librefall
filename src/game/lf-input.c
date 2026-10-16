@@ -154,8 +154,17 @@ typedef struct {
 	gboolean  pressed;    /* went down this frame and not consumed */
 } Action;
 
+/* an input held by lf_input_inject() for a number of polls */
+typedef struct {
+	LfInputDevice device;
+	gint          code;
+	guint         polls;
+} Injected;
+
 struct _LfInput {
 	GObject         parent_instance;
+
+	GArray         *injected;  /* Injected (M7) */
 
 	LfHookBus      *hooks;
 	GPtrArray      *actions;   /* Action* */
@@ -205,6 +214,7 @@ lf_input_dispose(GObject *object)
 static void
 lf_input_finalize(GObject *object)
 {
+	g_array_unref(LF_INPUT(object)->injected);
 	g_ptr_array_unref(LF_INPUT(object)->actions);
 	G_OBJECT_CLASS(lf_input_parent_class)->finalize(object);
 }
@@ -223,6 +233,7 @@ static void
 lf_input_init(LfInput *self)
 {
 	self->actions = g_ptr_array_new_with_free_func(action_free);
+	self->injected = g_array_new(FALSE, TRUE, sizeof(Injected));
 	self->reader = real_reader;
 }
 
@@ -357,6 +368,79 @@ find_action(
 }
 
 void
+lf_input_inject(
+	LfInput       *self,
+	LfInputDevice  device,
+	gint           code,
+	guint          polls
+){
+	Injected entry;
+	guint i;
+
+	g_return_if_fail(LF_IS_INPUT(self));
+
+	polls = MAX(polls, 1u);
+	for (i = 0; i < self->injected->len; i++) {
+		Injected *held;
+
+		held = &g_array_index(self->injected, Injected, i);
+		if (held->device == device && held->code == code) {
+			held->polls = MAX(held->polls, polls);
+			return;
+		}
+	}
+	entry.device = device;
+	entry.code = code;
+	entry.polls = polls;
+	g_array_append_val(self->injected, entry);
+}
+
+gboolean
+lf_input_inject_key(
+	LfInput     *self,
+	const gchar *name,
+	guint        polls
+){
+	LfInputDevice device;
+	gint code;
+
+	g_return_val_if_fail(LF_IS_INPUT(self), FALSE);
+	g_return_val_if_fail(name != NULL, FALSE);
+
+	if (!lf_input_parse_key(name, &device, &code))
+		return FALSE;
+	lf_input_inject(self, device, code, polls);
+	return TRUE;
+}
+
+guint
+lf_input_get_injected_count(LfInput *self)
+{
+	g_return_val_if_fail(LF_IS_INPUT(self), 0);
+
+	return self->injected->len;
+}
+
+/* whether an injected input holds @binding down this poll */
+static gboolean
+injected_down(
+	LfInput       *self,
+	LfInputDevice  device,
+	gint           code
+){
+	guint i;
+
+	for (i = 0; i < self->injected->len; i++) {
+		Injected *held;
+
+		held = &g_array_index(self->injected, Injected, i);
+		if (held->device == device && held->code == code)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+void
 lf_input_poll(LfInput *self)
 {
 	guint i;
@@ -374,7 +458,8 @@ lf_input_poll(LfInput *self)
 			Binding *binding;
 
 			binding = &g_array_index(a->bindings, Binding, b);
-			down = self->reader(binding->device, binding->code, self->reader_data);
+			down = self->reader(binding->device, binding->code, self->reader_data) ||
+			       injected_down(self, binding->device, binding->code);
 		}
 
 		a->pressed = FALSE;
@@ -395,6 +480,15 @@ lf_input_poll(LfInput *self)
 			if (lf_hook_bus_emit(self->hooks, event))
 				a->pressed = FALSE;
 		}
+	}
+
+	/* injected inputs age one poll; spent ones are let go */
+	for (i = self->injected->len; i > 0; i--) {
+		Injected *held;
+
+		held = &g_array_index(self->injected, Injected, i - 1u);
+		if (--held->polls == 0)
+			g_array_remove_index(self->injected, i - 1u);
 	}
 }
 

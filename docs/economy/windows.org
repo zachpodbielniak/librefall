@@ -14,7 +14,7 @@ The four windows are frame trees of the UI frame model installed by =lf_ui_windo
 
 =lf_ui_merchant_services_open(ui, npc)=: GNRC01I0.IMG (130x42, 50 down: Talk, Sell, Exit) or, for armorers and weapon smiths (=repair-types=), REPR01I0.IMG (130x51: Repair, Talk, Sell, Exit).  Talk opens the talk window, Sell and Repair the trade window on the person's building (=lf_npc_get_building_key()=, else the building the player is in).
 
-Frames: =MerchantServicesWindowArt=, =MerchantServicesWindowRepair=, =...Talk=, =...Sell=, =...Exit=.
+Frames: =MerchantServicesWindowArt=, =MerchantServicesWindowRepair=, =...Talk=, =...Sell=, =...Exit=.  GNRC01I0's second row is blank: "SELL" is written there in the art's capitals, yellow and pixel font (=LF_UI_SKIN_ART_FONT=, both skins; M7), so it reads as the painted "TALK" above it; without the art the buttons carry plain labels ("Sell").
 
 * Trade window (TradeWindow)
 

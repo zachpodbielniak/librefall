@@ -21,6 +21,7 @@
 #include "entity/lf-npc-private.h"
 #include "talk/lf-talk-private.h"
 #include "economy/lf-economy-private.h"
+#include "items/lf-items-private.h"
 
 #include <libregnum.h>
 #include <yaml-glib.h>
@@ -6335,6 +6336,86 @@ test_m6_crime_town(void)
 }
 
 
+/* --- M7 polish (U7.4): book prices --- */
+
+/*
+ * The user's BOOKS directory: every BOK file is in the catalog with a
+ * title and a classic price (300 .. 800); a bookseller of the session
+ * sells catalog books at those values, and buying one costs what DFU
+ * charges (CalculateTradePrice on 300 .. 800 gold), far below the
+ * 10 000 gold the M6 verifier saw.
+ */
+static void
+test_m7_polish_books(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfItemCollection) stock = NULL;
+	g_autoptr(GError) error = NULL;
+	LfBookCatalog *catalog;
+	LfEconomy *economy;
+	guint books;
+	guint i;
+	gint unit;
+
+	if (require_arena2() == NULL)
+		return;
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 7, "debug-fixed-dt", 0.0166, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+
+	catalog = lf_book_catalog_for_session(session);
+	g_assert_true(lf_book_catalog_for_session(session) == catalog);
+	g_assert_cmpuint(lf_book_catalog_get_count(catalog), >=, 50);
+	for (i = 0; i < lf_book_catalog_get_count(catalog); i++) {
+		const gchar *title;
+		guint price;
+
+		g_assert_true(lf_book_catalog_lookup(catalog, lf_book_catalog_get_id(catalog, i),
+		                                     &price, &title));
+		g_assert_cmpuint(price, >=, 300);
+		g_assert_cmpuint(price, <=, 800);
+		g_assert_nonnull(title);
+		g_assert_cmpuint(strlen(title), >, 0);
+	}
+
+	economy = lf_session_get_economy(session);
+	stock = lf_item_collection_new();
+	lf_economy_stock_shop(session, lf_economy_get_random(economy), stock,
+	                      LF_BUILDING_TYPE_BOOKSELLER, 20);
+	books = 0;
+	for (i = 0; i < lf_item_collection_get_count(stock); i++) {
+		LfItem *item;
+		guint price;
+
+		item = lf_item_collection_get_item(stock, i);
+		if (lf_item_get_group(item) != LF_ITEM_GROUP_BOOKS)
+			continue;
+		books++;
+		g_assert_true(lf_book_catalog_lookup(catalog, lf_item_get_message(item), &price, NULL));
+		g_assert_cmpint(lf_item_get_value(item), ==, (gint)price);
+		/* one copy (books stack per title, as DFU's IsItemStackable) */
+		unit = lf_trade_get_price(session, item, LF_TRADE_MODE_BUY, 20, 0) /
+		       MAX(lf_item_get_stack_count(item), 1);
+		g_assert_cmpint(unit, >, 0);
+		g_assert_cmpint(unit, <, 2500);
+		g_printerr("# %s (BOK%05d): value %d, %d copies, %d gold each\n",
+		           lf_item_get_name(item), lf_item_get_message(item), lf_item_get_value(item),
+		           lf_item_get_stack_count(item), unit);
+	}
+	g_assert_cmpuint(books, >, 0);
+}
+
+
 gint
 main(
 	gint    argc,
@@ -6444,6 +6525,8 @@ main(
 	/* U6.6 (m6-crime) */
 	g_test_add_func("/arena2/m6/crime/texts", test_m6_crime_texts);
 	g_test_add_func("/arena2/m6/crime/town", test_m6_crime_town);
+	/* M7 polish (U7.4) */
+	g_test_add_func("/arena2/m7/polish/books", test_m7_polish_books);
 
 	return g_test_run();
 }

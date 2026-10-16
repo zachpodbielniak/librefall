@@ -372,11 +372,21 @@ lf_ui_automap_view_get_player_layout(
 	return TRUE;
 }
 
+/*
+ * lf_ui_automap_view_reset_exterior:
+ * The town's centre at the view's centre, north up, at the zoom that
+ * fits the whole layout inside the view (no lower than the zoom range
+ * allows, no higher than 4: a hamlet is not blown up beyond reading);
+ * a view without a size yet keeps scale 1.
+ */
 void
 lf_ui_automap_view_reset_exterior(LfUiAutomapView *self)
 {
 	guint width;
 	guint height;
+	gfloat view_w;
+	gfloat view_h;
+	gfloat fit;
 
 	g_return_if_fail(LF_IS_UI_AUTOMAP_VIEW(self));
 
@@ -387,11 +397,32 @@ lf_ui_automap_view_reset_exterior(LfUiAutomapView *self)
 		self->pivot[1] = 0.0f;
 		return;
 	}
-	if (!lf_ui_automap_view_get_player_layout(self, &self->pivot[0], &self->pivot[1], NULL)) {
-		lf_exterior_automap_get_image_size(self->exterior, &width, &height);
-		self->pivot[0] = (gfloat)width * 0.5f;
-		self->pivot[1] = (gfloat)height * 0.5f;
-	}
+	lf_exterior_automap_get_image_size(self->exterior, &width, &height);
+	self->pivot[0] = (gfloat)width * 0.5f;
+	self->pivot[1] = (gfloat)height * 0.5f;
+
+	view_w = 0.0f;
+	view_h = 0.0f;
+	lf_ui_frame_get_size(LF_UI_FRAME(self), &view_w, &view_h);
+	if (width == 0 || height == 0 || !(view_w > 0.0f) || !(view_h > 0.0f))
+		return;
+	fit = MIN(view_w / (gfloat)width, view_h / (gfloat)height);
+	self->zoom = CLAMP(fit, LF_UI_AUTOMAP_VIEW_EXTERIOR_ZOOM_MIN,
+	                   LF_UI_AUTOMAP_VIEW_EXTERIOR_FIT_MAX);
+}
+
+/*
+ * lf_ui_automap_view_focus_player:
+ * The pivot moves to the player; zoom and rotation stay.
+ */
+gboolean
+lf_ui_automap_view_focus_player(LfUiAutomapView *self)
+{
+	g_return_val_if_fail(LF_IS_UI_AUTOMAP_VIEW(self), FALSE);
+
+	if (self->exterior == NULL)
+		return FALSE;
+	return lf_ui_automap_view_get_player_layout(self, &self->pivot[0], &self->pivot[1], NULL);
 }
 
 /*

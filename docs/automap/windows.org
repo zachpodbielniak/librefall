@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall automap ui m8
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T23:30:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
 #+version: 0.1.0
 
 Ports of Daggerfall Unity's =DaggerfallAutomapWindow= and =DaggerfallExteriorAutomapWindow= (MIT) onto the frame model of [[file:../ui/frames.org][ui/frames.org]], built with the helpers of the built-in windows ([[file:../ui/windows.org][ui/windows.org]]).  Both work with the classic and the modern skin (the modern skin draws the classic art through its embedded classic skin).
@@ -15,13 +15,13 @@ A final =LfUiFrame= subclass whose draw is the automap, in the place of DFU's =p
 - =lf_ui_automap_view_show_dungeon(view, automap, camera)=: renders =LfAutomapRenderer= into a texture the size of the frame's rectangle in screen pixels (the manager's canvas scale; the canvas has no offset) and draws it there;
 - =lf_ui_automap_view_show_exterior(view, town, origin)=: draws the town layout scaled and rotated around its pivot, the player's arrow, then the name plates through the skin, centred on their anchors and only when they fit inside the view.
 
-The town view keeps its own state (pivot in layout pixels, scale in virtual units per layout pixel 0.25 .. 8, rotation clockwise, =show_all=): =lf_ui_automap_view_reset_exterior()= (centred on the player, north up, scale 1), =pan_exterior(up, right)= (virtual units along the screen), =rotate_exterior()=, =zoom_exterior()=.  The player comes from the session (=lf_ui_automap_view_set_session()=, weak).
+The town view keeps its own state (pivot in layout pixels, scale in virtual units per layout pixel 0.25 .. 8, rotation clockwise, =show_all=): =lf_ui_automap_view_reset_exterior()= (M7: centred on the town, the layout's centre, north up, at the scale that fits the whole layout in the view, 0.25 .. =LF_UI_AUTOMAP_VIEW_EXTERIOR_FIT_MAX= (4); scale 1 while the view has no size; the M6 verifier saw Daggerfall pushed to the side of a map centred on the player outside its gate), =lf_ui_automap_view_focus_player()= (centred on the player, zoom and rotation kept), =pan_exterior(up, right)= (virtual units along the screen), =rotate_exterior()=, =zoom_exterior()=.  The player comes from the session (=lf_ui_automap_view_set_session()=, weak).
 
 The widget type name is ="AutomapView"= (=LF_UI_AUTOMAP_VIEW_TYPE_NAME=).  Until integration registers it in =LfUiManager='s widget table, both windows create a plain =Frame= in its place (nothing is drawn there; every other part works), and the town window keeps its view state in a detached =LfUiAutomapView= so it behaves the same headless.
 
 * =AutomapWindow= (dungeons and interiors)
 
-=lf_ui_automap_window_create(ui, session, automap, error)= builds the hidden frame tree; =lf_ui_automap_window_open()= resets the view on the player (DFU =UpdateAutomapStateOnWindowPush=), shows it at a high level of stratum =fullscreen=, gives the root the keyboard focus and fires =WINDOW_OPENED= (="window": "automap"=); it refuses outside (the automap has no space).  =lf_ui_automap_window_close()= fires =WINDOW_CLOSED=.
+=lf_ui_automap_window_create(ui, session, automap, error)= builds the hidden frame tree; =lf_ui_automap_window_open()= runs one discovery scan from the player's eye (M7, [[file:automap.org][automap.org]]), resets the view on the player (DFU =UpdateAutomapStateOnWindowPush=), shows it at a high level of stratum =fullscreen=, gives the root the keyboard focus and fires =WINDOW_OPENED= (="window": "automap"=); it refuses outside (the automap has no space).  =lf_ui_automap_window_close()= fires =WINDOW_CLOSED=.
 
 | Frame | Type | Place (classic) | Contents |
 |-------+------+-----------------+----------|
@@ -43,13 +43,13 @@ DFU moves the view while a button is held; here one click is one step.  DFU's mo
 
 * =ExteriorAutomapWindow= (towns)
 
-=lf_ui_exterior_automap_window_create(ui, session, error)=; =lf_ui_exterior_automap_window_open()= works outside in a map pixel with a town: it reads the town's layout (once per location; kept until another town is shown), applies the name provider (=lf_ui_exterior_automap_window_set_name_provider()=), centres the view on the player and fires =WINDOW_OPENED= (="window": "exterior-automap"=).
+=lf_ui_exterior_automap_window_create(ui, session, error)=; =lf_ui_exterior_automap_window_open()= works outside in a map pixel with a town: it reads the town's layout (once per location; kept until another town is shown), applies the name provider (=lf_ui_exterior_automap_window_set_name_provider()=), centres the view on the town at the fitting scale and fires =WINDOW_OPENED= (="window": "exterior-automap"=).
 
 | Frame | Type | Place (classic) | Contents |
 |-------+------+-----------------+----------|
 | =ExteriorAutomapWindowArt= | Texture | 0, 0, 320, 200 | =classic:AMAP00I0.IMG= |
 | =ExteriorAutomapWindowView= | AutomapView | 1, 1, 318, 169 | the town |
-| =ExteriorAutomapWindowGrid= .. =...Compass= | Button | as the dungeon window | grid: colour every building (=show_all=); upstairs / downstairs: zoom in / out (x 1.25); pan 16 units; rotate 15 degrees; compass: reset |
+| =ExteriorAutomapWindowGrid= .. =...Compass= | Button | as the dungeon window | grid: colour every building (=show_all=); upstairs / downstairs: zoom in / out (x 1.25); pan 16 units; rotate 15 degrees; compass: reset (the town's centre) |
 | =ExteriorAutomapWindowCaption= | Texture | 0, 190, 320, 10 | =classic:TOWN00I0.IMG= |
 | =ExteriorAutomapWindowTempleColor=, =...ShopColor=, =...TavernColor= | Texture | 97 / 141 / 183, 2, 5, 5 in the caption | the legend swatches (DFU =panel*Color=) |
 | =ExteriorAutomapWindowLocation= | FontString | 4, 4 | the location's name |
@@ -65,7 +65,8 @@ The root holds the focus while open, so =lf_ui_manager_key()= delivers keys to i
 | =r= =f=, =PageUp= =PageDown= | slice up / down | zoom in / out |
 | =+= (=\==) =-= | zoom in / out | zoom in / out |
 | =g=, space, =Tab= | top / 3D | colour every building |
-| =h=, =Home= | reset the view | reset the view |
+| =h=, =Home= | reset the view | reset the view (the town's centre) |
+| =p= | | centre on the player (DFU's focus on the player) |
 | =n= | write a note at the player (editing one within 2 m) | |
 | =x= | remove the note nearest the player (within 3 m) | |
 | =m= (the automap key), =Escape= | close | close |

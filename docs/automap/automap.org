@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall automap m8
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T23:30:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
 #+version: 0.1.0
 
 The inside automap follows Daggerfall Unity's =Automap= (=Assets/Scripts/Game/Automap.cs=), its window (=DaggerfallAutomapWindow.cs=) and its shader (=Shaders/DaggerfallAutomap.shader=), MIT License, Copyright (C) 2009-2023 Daggerfall Workshop.  Everything except the renderer is GPU-free and runs headless.
@@ -41,9 +41,12 @@ Ray casts (=lf_automap_geometry_raycast()=) use libregnum's =LrgCollisionMesh= w
 
 - one ray straight down from the eye, =LF_AUTOMAP_RAY_DOWN= (3 m);
 - a fan of view rays: the view direction and 15 and 30 degrees either side, level, 15 degrees down and 10 up, each =LF_AUTOMAP_RAY_VIEW= (30 m) long, each followed by downward rays every metre along it up to its hit (DFU steps down along its one view ray the same way);
+- a ring round the player (M7): =LF_AUTOMAP_ROOM_RAYS= (16) directions every 22.5 degrees, level and 25 degrees down, each =LF_AUTOMAP_RAY_ROOM= (20 m) long, without the downward steps.  DFU reveals a whole model, a room with its walls, once any part of it is seen; librefall's segments are finer (a room's walls are separate pieces in 8 m cells), so without the ring the walls beside and behind the player stayed hidden and the M6 verifier saw the start of Privateer's Hold as one flat rhombus (the floor alone);
 - every segment a ray hits is revealed and visited.
 
 DFU casts two "protection" rays 10 cm beside each ray and checks the true level geometry against the automap copy, so gaps and closed doors do not leak.  librefall's equivalent is the =occluders= collision world (the session passes the world's =LfCollisionWorld=: static triangles, doors and objects): when it hits something nearer than the automap geometry (more than 5 cm nearer), the ray stops there and reveals nothing.  The fan replaces DFU's single view ray because librefall's segments are finer than DFU's models.
+
+The dungeon window scans once more when it opens (=lf_ui_automap_window_open()=, from the player's eye and look), so the room the player stands in is on the map even when a held game (a message box) has not ticked since the arrival.
 
 =lf_automap_step(automap, dt, ...)= scans =LF_AUTOMAP_SCAN_HZ= (5) times a second; the first step after a space change scans at once.  =lf_automap_update(automap, session, dt)= takes the eye (=lf_player_motor_get_eye_position()=), the look (=lf_session_get_player_look()=) and the world's collision, and does nothing while the player is dead.
 
@@ -93,9 +96,13 @@ Palette (=lf_automap_surface_color()=): floors earth (0.50, 0.42, 0.30), walls p
 
 * Rendering (=LfAutomapRenderer=, presentation)
 
-=lf_automap_renderer_render(renderer, automap, camera, feet, eye_height, yaw, w, h)= draws into the renderer's render texture (transparent background, so the window art shows behind): every revealed triangle clipped at the slice plane through rlgl's immediate batch with per-vertex colours and back-face culling off (both sides), then the markers: the player's red arrow on the floor and red beacon (DFU =PlayerMarkerArrow= and =BeaconPlayerPosition=), the discovered entrance (green beacon and cube), notes (orange), the 3D pivot (blue).  =lf_automap_renderer_draw(x, y, w, h)= blits the result.  =lf_automap_renderer_release_gpu()= frees the textures.  Privateer's Hold fully revealed draws about 8200 triangles.
+=lf_automap_renderer_render(renderer, automap, camera, feet, eye_height, yaw, w, h)= draws into the renderer's render texture (transparent background, so the window art shows behind): every revealed triangle clipped at the slice plane through rlgl's immediate batch with per-vertex colours and back-face culling off (both sides), then the markers: the player's red arrow on the floor and red beacon (DFU =PlayerMarkerArrow= and =BeaconPlayerPosition=), the discovered entrance (green beacon and cube), notes (orange), the 3D pivot (blue).  =lf_automap_renderer_draw(x, y, w, h)= blits the result.
+
+Walls (M7 polish): DFU's automap draws the models' textures and can overlay their wireframe, so from the top a wall reads as an outline.  The flat palette has no texture and a vertical wall has no area seen from straight above, so the renderer also draws a band along the footprint of every cut wall, door and ladder triangle (=lf_automap_wall_footprint()=: the triangle's longest horizontal extent, widened either side, at its highest corner below the slice plane, 2 cm up so floors do not fight it), in the surface's colour and fade.  The band is =1/110= of the height the view shows at the pivot (about 1.5 pixels of the classic 169 pixel map at every zoom); rooms and corridors read as outlined shapes in the top view, and the cut walls get caps in the 3D view.  =lf_automap_renderer_get_band_count()= counts them.  The player's arrow is at least seven band widths long and floats 0.9 m over the feet, above the entrance cube a new game starts on.  A render whose inputs did not change (the camera, the slice, the player, the size, the revealed and note counts, the entrance) keeps the texture it has: the window holds the session, so only the view moves while it is open.  =lf_automap_renderer_release_gpu()= frees the textures.  Privateer's Hold fully revealed draws about 8200 triangles.
 
 * Tests
+
+=tests/test-m7-polish.c= (hermetic, M7): the wall footprint (a wall's band, a sliver and a zero width have none) and the room ring (a box room's four walls revealed by one scan looking north, the next room's wall 25 m away not).
 
 =tests/test-automap.c= (hermetic): surface classification, segmentation (shared corners, cells, tags, determinism), explicit segments and ray casts, discovery reach (ahead within 30 m, nothing 45 m ahead or behind, turning round), occluders (a door stops the rays), the entrance (behind a wall, in sight, kept by the record), the scan rate, notes, the memory limit, the save round trip (recall, other geometry starts over, restore while inside) and damaged states, the camera, clipping, the palette; with the fixture world: following a session into a dungeon and out to a town, and the windows.
 

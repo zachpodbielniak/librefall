@@ -139,6 +139,54 @@ lf_input_set_reader(
 );
 
 /**
+ * lf_input_inject:
+ * @self: an #LfInput
+ * @device: device of the input
+ * @code: key or button code (graylib / raylib)
+ * @polls: how many lf_input_poll() calls see the input held (at least 1)
+ *
+ * Holds a physical input down for the next @polls polls on top of what
+ * the reader reports, then lets it go: scripted and windowed tests press
+ * keys through the same bindings, hook and routing as the keyboard
+ * (M7, lf.test.press_key()).  Injecting an input already held extends
+ * it to the longer of the two.
+ */
+void
+lf_input_inject(
+	LfInput       *self,
+	LfInputDevice  device,
+	gint           code,
+	guint          polls
+);
+
+/**
+ * lf_input_inject_key:
+ * @self: an #LfInput
+ * @name: a key name as lf_input_parse_key() reads it ("V", "F5",
+ *   "Escape", "MouseLeft")
+ * @polls: how many polls see it held (at least 1)
+ *
+ * lf_input_inject() by name.
+ *
+ * Returns: %FALSE when @name is not a key name
+ */
+gboolean
+lf_input_inject_key(
+	LfInput     *self,
+	const gchar *name,
+	guint        polls
+);
+
+/**
+ * lf_input_get_injected_count:
+ * @self: an #LfInput
+ *
+ * Returns: injected inputs still held
+ */
+guint
+lf_input_get_injected_count(LfInput *self);
+
+/**
  * lf_input_poll:
  * @self: an #LfInput
  *

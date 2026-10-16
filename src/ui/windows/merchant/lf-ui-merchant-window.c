@@ -48,6 +48,11 @@
 
 #define SERVICES_ART         "classic:GNRC01I0.IMG"
 #define SERVICES_REPAIR_ART  "classic:REPR01I0.IMG"
+
+/* the yellow of the words painted into GNRC01I0 ("TALK") */
+#define ART_LABEL_R (212.0f / 255.0f)
+#define ART_LABEL_G (203.0f / 255.0f)
+#define ART_LABEL_B (0.0f)
 #define SERVICES_Y           (50.0f)
 #define SERVICES_W           (130.0f)
 #define SERVICES_H           (42.0f)
@@ -1526,7 +1531,24 @@ services_refresh(LfUiWindows *w)
 	lf_ui_magic_set_button_text(w, "MerchantServicesWindowTalk", classic ? NULL : "Talk");
 	/* GNRC01I0's second row is blank: DFU writes "Sell" over it (its
 	 * serviceLabel); REPR01I0 has the word in its art */
-	lf_ui_magic_set_button_text(w, "MerchantServicesWindowSell", classic && state->repair ? NULL : "Sell");
+	lf_ui_magic_set_button_text(w, "MerchantServicesWindowSell",
+	                            classic ? (state->repair ? NULL : "SELL") : "Sell");
+	{
+		LfUiFrame *sell;
+		LfUiFontString *label;
+
+		/* over the art: its capitals, its yellow and its pixel font (in
+		 * every skin), so "SELL" reads as the painted "TALK" above it (M7
+		 * polish); without the art the plain button label */
+		sell = lf_ui_win_get(w, "MerchantServicesWindowSell", LF_TYPE_UI_BUTTON);
+		label = sell != NULL ? lf_ui_button_get_font_string(LF_UI_BUTTON(sell)) : NULL;
+		if (label != NULL && classic && !state->repair) {
+			lf_ui_font_string_set_color(label, ART_LABEL_R, ART_LABEL_G, ART_LABEL_B, 1.0f);
+			lf_ui_font_string_set_font(label, LF_UI_SKIN_ART_FONT);
+		} else if (label != NULL) {
+			lf_ui_font_string_set_font(label, NULL);
+		}
+	}
 	lf_ui_magic_set_button_text(w, "MerchantServicesWindowRepair", classic ? NULL : "Repair");
 	lf_ui_magic_set_button_text(w, "MerchantServicesWindowExit", classic ? NULL : "Exit");
 }

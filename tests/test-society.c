@@ -1679,7 +1679,7 @@ test_window_join_and_train(
 	g_assert_no_error(error);
 	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_GUILD_SERVICES));
 	g_assert_true(shown(ui, "GuildServicesWindowJoin"));
-	g_assert_cmpstr(text_of(ui, "GuildServicesWindowServiceLabel"), ==, "Training");
+	g_assert_cmpstr(text_of(ui, "GuildServicesWindowServiceLabel"), ==, "TRAINING");
 	g_assert_false(shown(ui, "GuildServicesWindowMessage"));
 
 	/* training is for members: a refusal in the message box */
@@ -1781,7 +1781,7 @@ test_window_stations_and_coven(
 	maker = lf_npc_new(LF_NPC_KIND_STATIC, 601);
 	lf_npc_set_faction_id(maker, 64);
 	g_assert_true(lf_ui_guild_window_open(ui, maker, &error));
-	g_assert_cmpstr(text_of(ui, "GuildServicesWindowServiceLabel"), ==, "Make Spells");
+	g_assert_cmpstr(text_of(ui, "GuildServicesWindowServiceLabel"), ==, "MAKE SPELLS");
 	g_assert_false(shown(ui, "GuildServicesWindowJoin"));
 	click(ui, "GuildServicesWindowService");
 	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_GUILD_SERVICES));

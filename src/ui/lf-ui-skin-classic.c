@@ -77,13 +77,16 @@ classic_font_free(gpointer data)
 	g_free(font);
 }
 
-/* "font0003" / "FONT0003.FNT" -> "FONT0003.FNT" */
+/* "font0003" / "FONT0003.FNT" / "art:FONT0003.FNT" -> "FONT0003.FNT" */
 static gchar *
 normalize_font_id(const gchar *font_id)
 {
 	gchar *upper;
 	gchar *id;
 
+	/* the art prefix only matters to the modern skin */
+	if (g_str_has_prefix(font_id, LF_UI_SKIN_ART_FONT_PREFIX))
+		font_id += strlen(LF_UI_SKIN_ART_FONT_PREFIX);
 	upper = g_ascii_strup(font_id, -1);
 	if (strchr(upper, '.') != NULL)
 		return upper;

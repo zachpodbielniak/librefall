@@ -6,4 +6,4 @@
 #+updated: 2026-10-15T00:00:00-04:00
 #+version: 0.1.0
 
-On by default.  Connects to =draw-hud= and draws, top-left: the scene title, the camera mode nick, the number of flats and the frame rate.  No options.  Disable with =features: { hud: false }=.  The classic Daggerfall HUD (compass, vitals, message line, crosshair) is part of the UI frame model, not a feature: see [[file:../ui/hud.org][ui/hud.org]].  Both draw in the same pass, this overlay through =draw-hud=.
+On by default.  Connects to =draw-hud= and draws, top-left: the scene title, the camera mode nick, the number of flats and the frame rate.  No options.  Disable with =features: { hud: false }=.  The classic Daggerfall HUD (compass, vitals, message line, crosshair) is part of the UI frame model, not a feature: see [[file:../ui/hud.org][ui/hud.org]].  Both draw in the same pass, this overlay through =draw-hud=.  While a built-in window is open (=lf_ui_windows_any_open()=) the overlay is not drawn (M7): it covers the view, and the modern skin's windows reach the top of the screen, where the overlay sat on their art.

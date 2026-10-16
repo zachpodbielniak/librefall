@@ -57,6 +57,25 @@ G_BEGIN_DECLS
 #define LF_UI_SKIN_CLASSIC_DEFAULT_FONT "FONT0003.FNT"
 
 /**
+ * LF_UI_SKIN_ART_FONT_PREFIX:
+ *
+ * A font id starting with this ("art:FONT0003.FNT") names a classic
+ * FNT font that every skin draws as the classic skin does: text written
+ * into classic art (a guild's service row, the merchant's "SELL") keeps
+ * the art's pixel font in the modern skin too (M7 polish).  The classic
+ * skin ignores the prefix.
+ */
+#define LF_UI_SKIN_ART_FONT_PREFIX "art:"
+
+/**
+ * LF_UI_SKIN_ART_FONT:
+ *
+ * The classic default font with %LF_UI_SKIN_ART_FONT_PREFIX: the font
+ * of labels drawn over classic art.
+ */
+#define LF_UI_SKIN_ART_FONT LF_UI_SKIN_ART_FONT_PREFIX LF_UI_SKIN_CLASSIC_DEFAULT_FONT
+
+/**
  * LF_UI_SKIN_CLASSIC_GLYPH_SPACING:
  *
  * Pixels added after every glyph (classic fonts).

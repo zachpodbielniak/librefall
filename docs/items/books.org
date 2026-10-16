@@ -1,0 +1,42 @@
+#+title: Books: the catalog of ARENA2/BOOKS
+#+description: LfBookCatalog: the book ids, titles and classic prices a random book takes, and where shops and house containers use them (M7, U7.4)
+#+authors: Zach Podbielniak
+#+categories: librefall items m7
+#+created: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-16T12:00:00-04:00
+#+version: 0.1.0
+
+* Why
+
+Before M7 a random book (=lf_item_builder_create_random_book()=, DFU =ItemBuilder.CreateRandomBook= without its title) kept the price of the book template, and every random book carried the same message (book id 0).  Identical items stack (DFU's =IsItemStackable= stacks books), so a book dealer's shelves held one stack of every book it rolled at the template price, and the trade window showed a stack's price above 10 000 gold (the M6 verifier's report).  Daggerfall Unity gives every random book a real book id and the price of its file.
+
+* =LfBookCatalog= (=src/items/lf-book-catalog.h=)
+
+The books a random book can be, ordered by id: the id (the number of =BOK<id>.TXT=, an item's message; classic names books by the message's low byte, so ids are 0 .. 255), the title and the price.  The price is =lf_book_file_get_price()=: the classic price drawn from the file's first four bytes, 300 .. 800 gold (DFU =BookFile.Price=); the header's own price field is ignored as classic ignores it ([[file:../formats/books.org][formats/books.org]]).
+
+| Function | Does |
+|----------+------|
+| =lf_book_catalog_new()=, =add(id, price, title)= | a catalog by hand; a second add replaces; ids outside 0 .. 255 are refused |
+| =load_directory(dir, error)= | every =BOKnnnnn.TXT= of a directory, any case; other names are skipped, a broken file is skipped with a warning; an unreadable directory is an error |
+| =get_count()=, =get_id(i)=, =lookup(id, &price, &title)= | queries |
+| =random_id(random)= | DFU =ItemHelper.GetRandomBookID= without mod books: one uniform roll; -1 for an empty catalog (no roll) |
+| =apply(book, id)= | the item becomes that book: message = id, value = price (DFU =ItemBuilder.CreateBook=) |
+| =apply_random(book, random)= | =random_id()= then =apply()=; an empty catalog leaves the book alone and draws nothing |
+| =lf_book_catalog_for_session(session)= | the session's catalog, loaded once from the =BOOKS= directory beside its ARENA2 files (case-insensitive) and kept on the session as object data; empty without one |
+
+The empty catalog drawing nothing matters: the hermetic tests' synthetic installs have no books, and their random streams (shop stock, house containers) stay exactly as before.
+
+* Where books get their titles and prices
+
+- Shop stock (=lf_economy_stock_shop()=, DFU =StockShopShelf=): every book of a book dealer, general store or any shop type whose stock table lists books.
+- House containers (=lf_economy_stock_house_container()=, DFU =StockHouseContainer=).
+
+Both draw from the economy's own random stream.  Books in dungeon loot (=LfLootGenerator=) and the character document's random items still keep the template price: the loot generator has no session to reach the catalog (integration: a one-line =lf_loot_generator= setter wired in =lf-session.c=).
+
+Copies of one title still stack (DFU does the same), so =lf.economy.price()= is a stack's price; =lf.economy.good_count()= gives the copies ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+* Tests
+
+=tests/test-m7-polish.c=: the catalog by hand (order, replacement, the id range, lookups, apply, random picks over every book, an empty catalog drawing nothing), a directory of invented BOK files (names in any case, skipped names, a broken file's warning, a missing directory), a fixture town's bookseller with two invented books (catalog titles, values = prices, one stack per title, one copy at most 2.2 x its value x the region) and without books (template values, unchanged streams).  =tests/arena2/test-arena2-data.c= (=/arena2/m7/polish/books=): the user's BOOKS directory (at least 50 books, every price 300 .. 800, every title set) and a real bookseller's stock and prices (it prints each book, its copies and its price).
+
+The port is listed in [[file:../licenses.org][licenses.org]].

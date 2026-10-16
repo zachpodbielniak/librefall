@@ -151,6 +151,8 @@ The active space's objects are, inside, the objects of the dungeon or interior s
 | =quest_goto(uid, place)=, =quest_meet(uid, person)=, =quest_defeat(uid, foe)=, =quest_take(uid, item)= (M7, U7.2) | quest uid, resource symbol | =true= | the certification actions (=lf_quest_certify_*()=, [[file:../testing/certification.org][testing/certification.org]]); they raise the action's error |
 | =quest_describe(uid)= (M7, U7.2) | quest uid | string or =nil= | a run's tasks, timers and bindings |
 | =cinematics()= (M7) | none | the first file of every finished cinematic, comma separated | =LfCinematics= history |
+| =press_key(name [, frames])= (M7, U7.4) | a key name as =config.yaml= writes it (="V"=, ="F5"=, ="Escape"=, ="MouseLeft"=); polls to hold it, 1 .. 600, default 1 | =true= | windowed only (=src/scripting/lf-script-api-test-input.c=): =lf_input_inject_key()= holds the key in the game's =LfInput=, so the next frames see a real press: the bindings, =input-action=, the game's window routing; unknown names raise |
+| =keys_held()= (M7, U7.4) | none | injected keys still held | windowed only |
 
 Lua is LuaJIT (Lua 5.1): =math.atan= takes one argument and silently ignores a second, so a two-argument arctangent is =math.atan2= (=local atan2 = math.atan2 or math.atan= works on both).
 
@@ -434,6 +436,9 @@ Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/
 | =spawn_guards([count])= | city watch near the player (0 or no count: 2 .. 5); raises outside towns |
 | =refresh()= | places the people of the space again |
 | =face(load_id)= | =true=; the player looks at the person, level |
+| =position(load_id)= (M7, U7.4) | ="x,y,z"=: the person's feet, engine space |
+| =in_sight(load_id)= (M7, U7.4) | boolean: no world collision between the player's eye and the person's head (1.5 m up) |
+| =bearing(load_id)= (M7, U7.4) | degrees from the player's view to the person, -180 .. 180 (0: straight ahead) |
 
 *** lf.talk (U6.4)
 
@@ -490,6 +495,9 @@ Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/
 | =buy_food(key [, dish])= | boolean (0 ale .. 10 stew) |
 | =training_price(skill)=, =train(skill [, faction])= | the price (=LfSkill= nick); boolean |
 | =price_adjustment([region])= | the regional price adjustment, per mille |
+| =good_group(key, uid)= (M7, U7.4) | a good's =LfItemGroup= nick (="books"=, ="weapons"=, ...) |
+| =good_count(key, uid)= (M7, U7.4) | the copies in a good's stack (=price()= is the stack's) |
+| =steal(key, uid)= (M7, U7.4) | boolean: shoplifting one good through =lf_shop_steal()= (DFU =DoSteal=): =true= when the keeper saw it (the good stays, a witnessed theft), =false= when it is the player's; raises for a closed shop, an unknown shop or good |
 
 *** lf.crime (U6.6)
 

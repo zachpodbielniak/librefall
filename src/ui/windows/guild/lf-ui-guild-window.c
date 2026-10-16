@@ -37,6 +37,17 @@
 #define GUILD_ART           "classic:GILD00I0.IMG"
 #define GUILD_MEMBER_ART    "classic:GILD01I0.IMG"
 #define COVEN_ART           "classic:DAED00I0.IMG"
+
+/*
+ * The yellow of the words painted into GILD00I0 / GILD01I0 ("JOIN
+ * GUILD", "TALK"): the service label written over the blank third row
+ * takes it, in capitals and the art font (LF_UI_SKIN_ART_FONT, also
+ * in the modern skin), so the three rows read as one font (M7
+ * polish; the M6 verifier saw a brighter mixed-case "Make Spells").
+ */
+#define ART_LABEL_R (212.0f / 255.0f)
+#define ART_LABEL_G (203.0f / 255.0f)
+#define ART_LABEL_B (0.0f)
 #define GUILD_MAIN_X        (95.0f)
 #define GUILD_MAIN_Y        (75.0f)
 #define GUILD_MAIN_W        (130.0f)
@@ -250,10 +261,15 @@ refresh(LfUiWindows *w)
 	                     state->coven ? COVEN_ART : join ? GUILD_ART : GUILD_MEMBER_ART);
 	lf_ui_win_set_shown(w, "GuildServicesWindowJoin", join);
 	lf_ui_win_set_shown(w, "GuildServicesWindowServiceTwo", state->coven);
-	lf_ui_win_set_text(w, "GuildServicesWindowServiceLabel",
-	                   state->coven ? NULL
-	                   : state->services != NULL && state->services->len > 0
-	                     ? service_label(g_array_index(state->services, LfGuildService, 0)) : NULL);
+	{
+		g_autofree gchar *label = NULL;
+
+		/* in the art's capitals (see ART_LABEL_R) */
+		if (!state->coven && state->services != NULL && state->services->len > 0)
+			label = g_ascii_strup(service_label(g_array_index(state->services,
+			                                                  LfGuildService, 0)), -1);
+		lf_ui_win_set_text(w, "GuildServicesWindowServiceLabel", label);
+	}
 
 	/* the message box */
 	lf_ui_win_set_shown(w, "GuildServicesWindowMessage", state->lines != NULL);
@@ -1341,6 +1357,10 @@ lf_ui_guild_window_create(
 	if (label != NULL) {
 		lf_ui_frame_set_point(label, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 1.0f);
 		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(label), LF_UI_JUSTIFY_CENTER);
+		lf_ui_font_string_set_color(LF_UI_FONT_STRING(label), ART_LABEL_R, ART_LABEL_G,
+		                            ART_LABEL_B, 1.0f);
+		/* the art's pixel font in every skin */
+		lf_ui_font_string_set_font(LF_UI_FONT_STRING(label), LF_UI_SKIN_ART_FONT);
 	}
 	guild_button(w, main_panel, "GuildServicesWindowServiceTwo", NULL, 5.0f, 23.0f, 120.0f, 7.0f,
 	             ACT_SERVICE2, &local);

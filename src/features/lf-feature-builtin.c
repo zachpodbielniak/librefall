@@ -138,6 +138,10 @@ hud_draw(
 	/* the intro, title and creation screens carry no world to describe */
 	if (lf_hook_event_get_boolean(event, "front-end", FALSE))
 		return FALSE;
+	/* M7 polish: an open window covers the view; the overlay would sit
+	 * on its art (the modern skin fills the screen's height) */
+	if (lf_game_get_ui(game) != NULL && lf_ui_windows_any_open(lf_game_get_ui(game)))
+		return FALSE;
 
 	text = grl_color_new(230, 220, 180, 255);
 	line = g_strdup_printf("%s  |  %s  |  %u flats",

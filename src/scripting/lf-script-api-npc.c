@@ -27,6 +27,16 @@
  *   refresh()                        places the people of the space again
  *   face(load_id) -> true            turns the player to look at a person
  *                                    (level: yaw only, pitch 0)
+ *
+ * M7 polish (window checks that photograph people):
+ *
+ *   position(load_id) -> string      "x,y,z", engine space (the feet)
+ *   in_sight(load_id) -> bool        nothing of the world's collision
+ *                                    lies between the player's eye and
+ *                                    the person's head
+ *   bearing(load_id) -> number       degrees from the player's view
+ *                                    direction to the person, -180 ..
+ *                                    180, in the sense of the engine yaw
  */
 
 #include "librefall.h"
@@ -339,6 +349,138 @@ host_npc_face(
 	return TRUE;
 }
 
+/* the person's head above the feet, metres (sight checks aim there:
+ * the face shows over a tavern's counter) */
+#define NPC_CHEST (1.5f)
+
+/* a hit this much short of the person still counts as in sight */
+#define SIGHT_SLACK (0.3f)
+
+static gboolean
+host_npc_position(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autofree gchar *text = NULL;
+	LfSession *session;
+	LfNpc *npc;
+	gfloat at[3];
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.npc.position", n_args, 1, 1, error);
+	if (session == NULL)
+		return FALSE;
+	npc = require_npc(session, "lf.npc.position", args, error);
+	if (npc == NULL)
+		return FALSE;
+	lf_npc_get_position(npc, at);
+	text = g_strdup_printf("%.3f,%.3f,%.3f", (gdouble)at[0], (gdouble)at[1], (gdouble)at[2]);
+	lf_script_return_string(return_value, text);
+	return TRUE;
+}
+
+/*
+ * lf.npc.in_sight(load_id) -> bool
+ * One ray of the world's collision (walls, doors, objects) from the
+ * player's eye to the person's head (1.5 m): a window check asserts the person
+ * it photographs is not behind a house.
+ */
+static gboolean
+host_npc_in_sight(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfCollisionHit hit;
+	LfPlayerMotor *motor;
+	LfSession *session;
+	LfWorld *world;
+	LfNpc *npc;
+	gfloat eye[3];
+	gfloat at[3];
+	gfloat dir[3];
+	gfloat distance;
+	gboolean clear;
+	guint i;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.npc.in_sight", n_args, 1, 1, error);
+	if (session == NULL)
+		return FALSE;
+	npc = require_npc(session, "lf.npc.in_sight", args, error);
+	if (npc == NULL)
+		return FALSE;
+	lf_session_get_player_position(session, eye);
+	eye[1] += 1.6f;
+	motor = lf_session_get_player_motor(session);
+	if (motor != NULL)
+		lf_player_motor_get_eye_position(motor, eye);
+	lf_npc_get_position(npc, at);
+	at[1] += NPC_CHEST;
+	for (i = 0; i < 3; i++)
+		dir[i] = at[i] - eye[i];
+	distance = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+	clear = TRUE;
+	world = lf_session_get_world(session);
+	if (distance > SIGHT_SLACK && world != NULL && lf_world_get_collision(world) != NULL) {
+		for (i = 0; i < 3; i++)
+			dir[i] /= distance;
+		clear = !lf_collision_world_raycast(lf_world_get_collision(world), eye, dir,
+		                                    distance - SIGHT_SLACK, &hit);
+	}
+	lf_script_return_boolean(return_value, clear);
+	return TRUE;
+}
+
+/*
+ * lf.npc.bearing(load_id) -> degrees
+ * The horizontal angle from where the player looks to the person
+ * (engine yaw: 0 along +Z, 90 along +X), wrapped to -180 .. 180.
+ */
+static gboolean
+host_npc_bearing(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfNpc *npc;
+	gfloat feet[3];
+	gfloat at[3];
+	gfloat yaw;
+	gdouble towards;
+	gdouble bearing;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.npc.bearing", n_args, 1, 1, error);
+	if (session == NULL)
+		return FALSE;
+	npc = require_npc(session, "lf.npc.bearing", args, error);
+	if (npc == NULL)
+		return FALSE;
+	lf_session_get_player_position(session, feet);
+	lf_session_get_player_look(session, &yaw, NULL);
+	lf_npc_get_position(npc, at);
+	towards = atan2((gdouble)(at[0] - feet[0]), (gdouble)(at[2] - feet[2])) * 180.0 / G_PI;
+	bearing = fmod(towards - (gdouble)yaw, 360.0);
+	if (bearing > 180.0)
+		bearing -= 360.0;
+	else if (bearing < -180.0)
+		bearing += 360.0;
+	lf_script_return_double(return_value, bearing);
+	return TRUE;
+}
+
 static gboolean
 host_npc_kill(
 	LrgScripting  *scripting,
@@ -473,5 +615,8 @@ const LfHostFunction lf_script_api_npc_functions[] = {
 	{ "lf_npc_spawn_guards", host_npc_spawn_guards },
 	{ "lf_npc_refresh", host_npc_refresh },
 	{ "lf_npc_face", host_npc_face },
+	{ "lf_npc_position", host_npc_position },
+	{ "lf_npc_in_sight", host_npc_in_sight },
+	{ "lf_npc_bearing", host_npc_bearing },
 	{ NULL, NULL }
 };

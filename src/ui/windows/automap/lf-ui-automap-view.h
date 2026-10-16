@@ -52,6 +52,14 @@ G_BEGIN_DECLS
  */
 #define LF_UI_AUTOMAP_VIEW_EXTERIOR_ZOOM_MAX (8.0f)
 
+/**
+ * LF_UI_AUTOMAP_VIEW_EXTERIOR_FIT_MAX:
+ *
+ * The highest scale lf_ui_automap_view_reset_exterior() picks to fit a
+ * small town in the view.
+ */
+#define LF_UI_AUTOMAP_VIEW_EXTERIOR_FIT_MAX (4.0f)
+
 #define LF_TYPE_UI_AUTOMAP_VIEW (lf_ui_automap_view_get_type())
 
 G_DECLARE_FINAL_TYPE(LfUiAutomapView, lf_ui_automap_view, LF, UI_AUTOMAP_VIEW, LfUiFrame)
@@ -148,11 +156,27 @@ lf_ui_automap_view_get_player_layout(
  * lf_ui_automap_view_reset_exterior:
  * @self: an #LfUiAutomapView
  *
- * Centres the town map on the player (the layout's centre without a
- * session), rotation 0 (north up), scale 1.
+ * Centres the town map on the town (the layout's centre; classic and
+ * the M6 verifier: the town, not the player), rotation 0 (north up),
+ * at the scale that fits the whole layout in the view's size, between
+ * %LF_UI_AUTOMAP_VIEW_EXTERIOR_ZOOM_MIN and
+ * %LF_UI_AUTOMAP_VIEW_EXTERIOR_FIT_MAX (scale 1 while the view has no
+ * size).  lf_ui_automap_view_focus_player() centres on the player.
  */
 void
 lf_ui_automap_view_reset_exterior(LfUiAutomapView *self);
+
+/**
+ * lf_ui_automap_view_focus_player:
+ * @self: an #LfUiAutomapView
+ *
+ * Centres the town map on the player (DFU's "focus player position"),
+ * keeping the zoom and the rotation.
+ *
+ * Returns: %FALSE without a town or a session
+ */
+gboolean
+lf_ui_automap_view_focus_player(LfUiAutomapView *self);
 
 /**
  * lf_ui_automap_view_pan_exterior:

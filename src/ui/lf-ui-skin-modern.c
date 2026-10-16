@@ -10,6 +10,8 @@
  * LrgTheme font at screen resolution.  The font needs a graphics
  * context, so it is picked up on the first begin(); until then text is
  * measured with the classic glyph metrics scaled to the wanted size.
+ * Font ids with LF_UI_SKIN_ART_FONT_PREFIX (text written into classic
+ * art) go to the embedded classic skin's FNT fonts (M7 polish).
  */
 
 #include "librefall.h"
@@ -339,6 +341,10 @@ modern_measure_text(
 	guint i;
 
 	self = LF_UI_SKIN_MODERN(skin);
+	/* text of the art: measured as the classic skin draws it */
+	if (font_id != NULL && g_str_has_prefix(font_id, LF_UI_SKIN_ART_FONT_PREFIX))
+		return lf_ui_skin_measure_text(LF_UI_SKIN(self->classic), font_id, text, out_width,
+		                               out_height);
 	size = lf_ui_skin_modern_get_font_size(self, font_id);
 	if (size <= 0.0f)
 		return FALSE;
@@ -402,6 +408,12 @@ modern_draw_text(
 	self = LF_UI_SKIN_MODERN(skin);
 	if (!self->gpu_ready)
 		return;  /* outside a drawing pass there is no context */
+	/* M7 polish: text written into classic art keeps the art's FNT font
+	 * (the embedded classic skin draws it at this pass's scale) */
+	if (font_id != NULL && g_str_has_prefix(font_id, LF_UI_SKIN_ART_FONT_PREFIX)) {
+		lf_ui_skin_draw_text(LF_UI_SKIN(self->classic), font_id, text, rect, justify, color);
+		return;
+	}
 	size = lf_ui_skin_modern_get_font_size(self, font_id);
 	if (size <= 0.0f)
 		return;

@@ -102,7 +102,7 @@ Clicks test the item layers' rectangles from the top (DFU tests their pixels).
 | =PauseMenuControls=                    | 5,60 70x17           | a note in =PauseMenuNote= until the controls window of M10 |
 | =PauseMenuContinue=                    | 76,60 70x17          | closes the menu |
 
-| =PauseMenuOptionsButton= (M4)          | under the art, 14 down, 60x12, labelled "Options" | opens the options window over the pause menu (Escape or Close comes back) |
+| =PauseMenuOptionsButton= (M4)          | under the art, 14 down, 60x12, labelled "Options", on =PauseMenuOptionsPlaque= (M7: a bevelled dark plaque) | opens the options window over the pause menu (Escape or Close comes back) |
 
 The detail bar of the art has no librefall setting yet and takes no clicks.  While the confirmation shows, every other button is ignored and Escape closes the confirmation.
 

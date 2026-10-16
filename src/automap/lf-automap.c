@@ -31,6 +31,9 @@ static const gfloat fan_pitch[] = { 0.0f, -15.0f, 10.0f };
 /* an occluder this much nearer than the automap hit blocks the ray */
 #define OCCLUDER_SLACK (0.05f)
 
+/* the room ring's pitches (degrees): level, and down to the floor */
+static const gfloat ring_pitch[] = { 0.0f, -25.0f };
+
 /* step of the downward rays along a view ray (DFU: one metre) */
 #define DOWN_STEP (1.0f)
 
@@ -511,6 +514,17 @@ lf_automap_scan(
 				start[2] = eye[2] + dir[2] * step;
 				cast(self, start, down, LF_AUTOMAP_RAY_DOWN, occluders, &fresh);
 			}
+		}
+	}
+
+	/* the room around the player, all round (DFU reveals whole models) */
+	for (p = 0; p < G_N_ELEMENTS(ring_pitch); p++) {
+		for (y = 0; y < LF_AUTOMAP_ROOM_RAYS; y++) {
+			gfloat dir[3];
+
+			look_direction((gfloat)y * (360.0f / (gfloat)LF_AUTOMAP_ROOM_RAYS),
+			               ring_pitch[p], dir);
+			cast(self, eye, dir, LF_AUTOMAP_RAY_ROOM, occluders, &fresh);
 		}
 	}
 

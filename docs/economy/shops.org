@@ -42,3 +42,9 @@ The stock is every shelf of the shop in one collection, rolled on the first look
 * Shoplifting
 
 =lf_shop_steal(shop, session, items, &caught)= (DFU =DoSteal=): Pickpocket is tallied; the chance of being seen is =lf_economy_shoplifting_chance()=.  Unseen, the goods are the player's; seen, they stay on the shelves and the crime system records a witnessed theft (=lf_crime_system_commit(..., LF_CRIME_THEFT, TRUE)=); the guards are the crime system's business.  Robbing the shelves of a closed shop goes through the shelves' container ([[file:furniture.org][furniture.org]]).
+
+Scripts shoplift with =lf.economy.steal(key, uid)= (M7): =true= when the keeper saw it; it refuses a closed shop as the trade window does.  =lf.economy.good_group()= and =good_count()= tell a script which goods are books and how many copies a stack holds ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+* Books
+
+Books on the shelves (and in house containers) take a real book id and the price of its BOK file since M7: one copy of a book costs a few hundred gold, where a stack of identical template-priced books had shown more than 10 000.  See [[file:../items/books.org][items/books.org]].

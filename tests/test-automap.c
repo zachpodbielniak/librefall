@@ -1496,7 +1496,10 @@ test_exterior_window(
 	gfloat ppx;
 	gfloat ppy;
 	gfloat scale;
+	gfloat fit;
 	gfloat rotation;
+	guint image_w;
+	guint image_h;
 	guint width;
 	guint height;
 
@@ -1537,28 +1540,37 @@ test_exterior_window(
 	}
 	g_assert_cmpuint(lf_ui_automap_view_get_label_count(view), ==, width * height);
 
-	/* the player stands on the layout; the view is centred on them */
+	/* the player stands on the layout; the view is centred on the town
+	 * (M7 polish), scaled to fit the view; p focuses on the player */
 	g_assert_true(lf_ui_automap_view_get_player_layout(view, &ppx, &ppy, NULL));
 	g_assert_cmpfloat(ppx, >=, 0.0f);
 	g_assert_cmpfloat(ppx, <=, (gfloat)(width * LF_EXTERIOR_AUTOMAP_BLOCK_PIXELS));
 	g_assert_cmpfloat(ppy, >=, -1.0f);
 	g_assert_cmpfloat(ppy, <=, (gfloat)(height * LF_EXTERIOR_AUTOMAP_BLOCK_PIXELS) + 8.0f);
-	lf_ui_automap_view_get_exterior_view(view, &px, &py, &scale, &rotation);
+	lf_exterior_automap_get_image_size(town, &image_w, &image_h);
+	lf_ui_automap_view_get_exterior_view(view, &px, &py, &fit, &rotation);
+	g_assert_cmpfloat_with_epsilon(px, (gfloat)image_w * 0.5f, EPS);
+	g_assert_cmpfloat_with_epsilon(py, (gfloat)image_h * 0.5f, EPS);
+	g_assert_cmpfloat(fit * (gfloat)image_h, <=, 169.0f + EPS);
+	g_assert_true(lf_ui_exterior_automap_window_handle_key(t->ui, "p"));
+	lf_ui_automap_view_get_exterior_view(view, &px, &py, &scale, NULL);
 	g_assert_cmpfloat_with_epsilon(px, ppx, EPS);
 	g_assert_cmpfloat_with_epsilon(py, ppy, EPS);
+	g_assert_cmpfloat_with_epsilon(scale, fit, EPS);
 
 	/* buttons */
 	g_assert_true(lf_ui_exterior_automap_window_click(t->ui, "Upstairs"));
 	lf_ui_automap_view_get_exterior_view(view, NULL, NULL, &scale, NULL);
-	g_assert_cmpfloat(scale, >, 1.0f);
+	g_assert_cmpfloat(scale, >, fit);
 	g_assert_true(lf_ui_exterior_automap_window_click(t->ui, "RotateLeft"));
 	lf_ui_automap_view_get_exterior_view(view, NULL, NULL, NULL, &rotation);
 	g_assert_cmpfloat_with_epsilon(rotation, 345.0f, EPS);
 	g_assert_true(lf_ui_exterior_automap_window_click(t->ui, "Grid"));
 	g_assert_true(lf_ui_automap_view_get_show_all(view));
 	g_assert_true(lf_ui_exterior_automap_window_handle_key(t->ui, "h"));
-	lf_ui_automap_view_get_exterior_view(view, NULL, NULL, &scale, &rotation);
-	g_assert_cmpfloat_with_epsilon(scale, 1.0f, EPS);
+	lf_ui_automap_view_get_exterior_view(view, &px, NULL, &scale, &rotation);
+	g_assert_cmpfloat_with_epsilon(scale, fit, EPS);
+	g_assert_cmpfloat_with_epsilon(px, (gfloat)image_w * 0.5f, EPS);
 	g_assert_cmpfloat_with_epsilon(rotation, 0.0f, EPS);
 	g_assert_false(lf_ui_exterior_automap_window_click(t->ui, "Nope"));
 

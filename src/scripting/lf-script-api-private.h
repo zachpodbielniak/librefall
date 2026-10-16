@@ -166,6 +166,10 @@ LF_SCRIPT_API_DECLARE_HOST(lf_script_test_quest_take)
 LF_SCRIPT_API_DECLARE_HOST(lf_script_test_quest_describe)
 LF_SCRIPT_API_DECLARE_HOST(lf_script_test_cinematics)
 
+/* M7 polish: keys through the game's input (lf-script-api-test-input.c) */
+LF_SCRIPT_API_DECLARE_HOST(lf_script_test_press_key)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_test_keys_held)
+
 /* the API's quest recorder, created on first use (lf-script-api-test-quest.c) */
 G_GNUC_INTERNAL LfQuestRecorder *
 lf_script_api_quest_recorder(LfScriptApi *self);
