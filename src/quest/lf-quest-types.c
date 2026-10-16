@@ -28,7 +28,7 @@ G_DEFINE_ENUM_TYPE(LfQuestSourceKind, lf_quest_source_kind,
 G_DEFINE_ENUM_TYPE(LfQuestSourceMode, lf_quest_source_mode,
 	G_DEFINE_ENUM_VALUE(LF_QUEST_SOURCE_MODE_QBN, "qbn"),
 	G_DEFINE_ENUM_VALUE(LF_QUEST_SOURCE_MODE_DFU, "dfu"),
-	G_DEFINE_ENUM_VALUE(LF_QUEST_SOURCE_MODE_QBN_DFU_OVERRIDE, "qbn+dfu-override"))
+	G_DEFINE_ENUM_VALUE(LF_QUEST_SOURCE_MODE_QBN_DFU_OVERRIDE, "qbn-dfu-override"))
 
 G_DEFINE_ENUM_TYPE(LfQuestResourceKind, lf_quest_resource_kind,
 	G_DEFINE_ENUM_VALUE(LF_QUEST_RESOURCE_PLACE, "place"),
@@ -643,6 +643,33 @@ lf_quest_op_from_name(
 		}
 	}
 	return FALSE;
+}
+
+/* --- source modes --- */
+
+/*
+ * The option is spelled "qbn+dfu-override"; the enum nick cannot hold
+ * '+' (typelib names), so both spellings are accepted.
+ */
+gboolean
+lf_quest_source_mode_parse(
+	const gchar       *text,
+	LfQuestSourceMode *mode
+){
+	gint value;
+
+	g_return_val_if_fail(mode != NULL, FALSE);
+
+	if (text == NULL)
+		return FALSE;
+	if (g_ascii_strcasecmp(text, "qbn+dfu-override") == 0) {
+		*mode = LF_QUEST_SOURCE_MODE_QBN_DFU_OVERRIDE;
+		return TRUE;
+	}
+	if (!lf_enum_from_nick(LF_TYPE_QUEST_SOURCE_MODE, text, &value))
+		return FALSE;
+	*mode = (LfQuestSourceMode)value;
+	return TRUE;
 }
 
 /* --- symbols --- */

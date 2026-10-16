@@ -436,81 +436,81 @@ lf_quest_message_get_variant(
 );
 
 /**
- * LF_QUEST_MESSAGE_QUESTOR_OFFER:
+ * LF_QUEST_MSG_ID_QUESTOR_OFFER:
  *
  * The fixed message the questor offers the quest with.
  */
-#define LF_QUEST_MESSAGE_QUESTOR_OFFER (1000)
+#define LF_QUEST_MSG_ID_QUESTOR_OFFER (1000)
 
 /**
- * LF_QUEST_MESSAGE_REFUSE_QUEST:
+ * LF_QUEST_MSG_ID_REFUSE_QUEST:
  *
  * The fixed message shown when the player refuses the quest.
  */
-#define LF_QUEST_MESSAGE_REFUSE_QUEST (1001)
+#define LF_QUEST_MSG_ID_REFUSE_QUEST (1001)
 
 /**
- * LF_QUEST_MESSAGE_ACCEPT_QUEST:
+ * LF_QUEST_MSG_ID_ACCEPT_QUEST:
  *
  * The fixed message shown when the player accepts the quest.
  */
-#define LF_QUEST_MESSAGE_ACCEPT_QUEST (1002)
+#define LF_QUEST_MSG_ID_ACCEPT_QUEST (1002)
 
 /**
- * LF_QUEST_MESSAGE_QUEST_FAIL:
+ * LF_QUEST_MSG_ID_QUEST_FAIL:
  *
  * The fixed message of a failed quest.
  */
-#define LF_QUEST_MESSAGE_QUEST_FAIL (1003)
+#define LF_QUEST_MSG_ID_QUEST_FAIL (1003)
 
 /**
- * LF_QUEST_MESSAGE_QUEST_COMPLETE:
+ * LF_QUEST_MSG_ID_QUEST_COMPLETE:
  *
  * The fixed "quest complete" message give-pc shows.
  */
-#define LF_QUEST_MESSAGE_QUEST_COMPLETE (1004)
+#define LF_QUEST_MSG_ID_QUEST_COMPLETE (1004)
 
 /**
- * LF_QUEST_MESSAGE_RUMORS_DURING:
+ * LF_QUEST_MSG_ID_RUMORS_DURING:
  *
  * Rumours while the quest runs.
  */
-#define LF_QUEST_MESSAGE_RUMORS_DURING (1005)
+#define LF_QUEST_MSG_ID_RUMORS_DURING (1005)
 
 /**
- * LF_QUEST_MESSAGE_RUMORS_POST_FAILURE:
+ * LF_QUEST_MSG_ID_RUMORS_POST_FAILURE:
  *
  * Rumours after the quest failed.
  */
-#define LF_QUEST_MESSAGE_RUMORS_POST_FAILURE (1006)
+#define LF_QUEST_MSG_ID_RUMORS_POST_FAILURE (1006)
 
 /**
- * LF_QUEST_MESSAGE_RUMORS_POST_SUCCESS:
+ * LF_QUEST_MSG_ID_RUMORS_POST_SUCCESS:
  *
  * Rumours after the quest succeeded.
  */
-#define LF_QUEST_MESSAGE_RUMORS_POST_SUCCESS (1007)
+#define LF_QUEST_MSG_ID_RUMORS_POST_SUCCESS (1007)
 
 /**
- * LF_QUEST_MESSAGE_QUESTOR_POST_SUCCESS:
+ * LF_QUEST_MSG_ID_QUESTOR_POST_SUCCESS:
  *
  * What the questor says after the quest succeeded.
  */
-#define LF_QUEST_MESSAGE_QUESTOR_POST_SUCCESS (1008)
+#define LF_QUEST_MSG_ID_QUESTOR_POST_SUCCESS (1008)
 
 /**
- * LF_QUEST_MESSAGE_QUESTOR_POST_FAILURE:
+ * LF_QUEST_MSG_ID_QUESTOR_POST_FAILURE:
  *
  * What the questor says after the quest failed.
  */
-#define LF_QUEST_MESSAGE_QUESTOR_POST_FAILURE (1009)
+#define LF_QUEST_MSG_ID_QUESTOR_POST_FAILURE (1009)
 
 /**
- * LF_QUEST_MESSAGE_QUEST_LOG_ENTRY:
+ * LF_QUEST_MSG_ID_QUEST_LOG_ENTRY:
  *
  * The journal entry (Daggerfall Unity's "QuestLogEntry").
  */
-#define LF_QUEST_MESSAGE_QUEST_LOG_ENTRY (1010)
+#define LF_QUEST_MSG_ID_QUEST_LOG_ENTRY (1010)
 
 #define LF_TYPE_QUEST (lf_quest_get_type())
 

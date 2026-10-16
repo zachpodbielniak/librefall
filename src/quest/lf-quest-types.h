@@ -63,8 +63,10 @@ GType lf_quest_source_kind_get_type(void) G_GNUC_CONST;
  * @LF_QUEST_SOURCE_MODE_QBN_DFU_OVERRIDE: QBN/QRC, but a quest that
  *   also exists as Daggerfall Unity text uses the text
  *
- * Quest source selection (the requested `quests.source` option; the
- * nicks are its values).
+ * Quest source selection (the requested `quests.source` option, whose
+ * values are "qbn", "dfu" and "qbn+dfu-override"; parse them with
+ * lf_quest_source_mode_parse(), the third nick being
+ * "qbn-dfu-override").
  */
 typedef enum {
 	LF_QUEST_SOURCE_MODE_QBN,
@@ -74,6 +76,20 @@ typedef enum {
 
 GType lf_quest_source_mode_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_QUEST_SOURCE_MODE (lf_quest_source_mode_get_type())
+
+/**
+ * lf_quest_source_mode_parse:
+ * @text: (nullable): "qbn", "dfu", "qbn+dfu-override" (or the nick
+ *   "qbn-dfu-override")
+ * @mode: (out): the mode
+ *
+ * Returns: %TRUE when @text names a mode
+ */
+gboolean
+lf_quest_source_mode_parse(
+	const gchar       *text,
+	LfQuestSourceMode *mode
+);
 
 /**
  * LfQuestResourceKind:
