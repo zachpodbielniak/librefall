@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall world lighting
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T22:00:00-04:00
+#+updated: 2026-10-15T23:59:00-04:00
 #+version: 0.1.1
 
 * Overview
@@ -77,6 +77,10 @@ The copy is redone only when its source changes: another scene, a scene's light 
 - On in dungeons, outside while the city lights are on, and in interiors without a light source.
 - =enhancements.player-torch-from-items=: on in any space only while the player carries a light source with condition left (templates 247 torch, 248 lantern, 253 candle; reach from the table x the scale, intensity x 1.25).  DFU lights only the item the player /used/; librefall has no use action for light sources yet, so carrying one lights it.
 
+** Spell lights (M5, U5.2b)
+
+Every update also asks the player's effects for a spell light (=lf_effects_get_spell_light()=, see [[file:../magic/illusion.org][magic/illusion.org]]): the Light effect's magic candle (white, 15 m, 1.4 m in front of the player) or a Mage Light (its colour, 18 m, intensity 1.1, on the player).  It is drawn as a second dynamic point light next to the torch (=upload_spell_light()=) and goes out with the effect; =lf_lighting_get_spell_light()= (=lf-effects-b-private.h=) reports it for tests.
+
 * Drawing
 
 =lf-game.c= brackets the world draw (overworld or scene, enemies, loot) with =lf_lighting_begin_draw(eye)= / =lf_lighting_end_draw()=; the sky, the weapon view and the UI stay outside and draw unlit.
@@ -121,6 +125,7 @@ See [[file:../mods/scripting-api.org][mods/scripting-api.org]].
 * Tests
 
 - =tests/test-lighting.c= (hermetic): the table's lights by record and context; zones; the records of the three builders (positions, merge, castle blocks); the rules in dungeon, exterior (noon, midnight, night scale, morning) and interior (lit, unlit, day, night) sessions; the torch scales and =player-torch-from-items=; =begin_draw= without a context; =lf.lighting= from Lua; with a display a hidden window renders a model quad unlit, ambient-lit (12 %) and torch-lit (the face turned to the torch brightens: normals point out).
+- =tests/test-effects-b.c= (=/effects-b/session/binding-and-light=): the Light spell lights the session and goes out with it.
 - =tests/arena2/test-arena2-data.c= (=/arena2/lighting/*=, =make test-arena2=): Privateer's Hold records its LIGHT objects with sane radii, Daggerfall's blocks record city lights, a Daggerfall interior its lamps.
 - =tests/window/m4-lighting.lua= (=make test-window=): screenshots of Privateer's Hold lit, turned, at a light pool and unlit; Daggerfall at noon; an interior twice; Daggerfall at midnight twice (the clock moved there with =lf.world.advance_to_hour()= and stopped, so each shot shows that hour).
 

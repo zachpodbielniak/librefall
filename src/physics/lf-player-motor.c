@@ -28,10 +28,16 @@
  *     upward speed (HitHead);
  *  6. landing: fall distance and the classic damage (PlayerHealth:
  *     5 HP per unit beyond 5) go to the player-landed hook.
+ *
+ * M5 (U5.2b block): the player's magic effects change the step through
+ * the constant flags of the bound effect manager (lf_player_motor_bind_
+ * effects()): paralysis, levitation (DFU LevitateMotor), slow falling and
+ * the Jumping spell (DFU AcrobatMotor).  See docs/physics/player-motor.org.
  */
 
 #include "librefall.h"
 #include "physics/lf-physics-private.h"
+#include "magic/effects/lf-effects-b-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -61,6 +67,24 @@
 /* Longest step simulated in one go (the session clamps too) */
 #define MAX_DELTA             (0.25f)
 
+/*
+ * M5 (U5.2b) magic movement, from Daggerfall Unity's LevitateMotor and
+ * AcrobatMotor:
+ *
+ * LevitateMotor.standardLevitateMoveSpeed: units per second while
+ * levitating (any direction, no gravity).
+ */
+#define LEVITATE_SPEED        (4.0f)
+/*
+ * AcrobatMotor.slowFallSpeed is 105 x Time.deltaTime per frame added to
+ * a move that is itself scaled by Time.deltaTime, i.e. frame-rate
+ * dependent; at DFU's 60 Hz reference that is 105 / 60 = 1.75 units per
+ * second of constant descent, which librefall uses at any tick rate.
+ */
+#define SLOW_FALL_SPEED       (105.0f / 60.0f)
+/* AcrobatMotor.jumpSpellMultiplier: the Jumping spell adds +60 % */
+#define JUMP_SPELL_MULTIPLIER (0.6f)
+
 struct _LfPlayerMotor {
 	GObject           parent_instance;
 
@@ -88,6 +112,9 @@ struct _LfPlayerMotor {
 	LfMotorState      state;
 	gint              speed_attribute;
 	gboolean          noclip;
+
+	/* M5 (U5.2b): the player's effects (weak), read every step */
+	LfEffectManager  *effects;
 };
 
 G_DEFINE_FINAL_TYPE(LfPlayerMotor, lf_player_motor, G_TYPE_OBJECT)
@@ -98,6 +125,7 @@ lf_player_motor_dispose(GObject *object)
 	LfPlayerMotor *self;
 
 	self = LF_PLAYER_MOTOR(object);
+	g_clear_weak_pointer(&self->effects);
 	g_clear_object(&self->collision);
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->config);
@@ -395,6 +423,57 @@ move_on_plane(
 	}
 }
 
+/*
+ * step_levitate:
+ * M5 (U5.2b), Daggerfall Unity's LevitateMotor: while the Levitate
+ * effect runs the player flies at LEVITATE_SPEED along the heading,
+ * strafes, and rises or sinks with the up intent (jump / crouch), with
+ * no gravity but with collision (walls and floors still block).  The
+ * fall start follows the body, so a fall begins where levitation ends.
+ */
+static void
+step_levitate(
+	LfPlayerMotor      *self,
+	const LfMotorInput *input,
+	gfloat              delta
+){
+	LfCollisionMove move;
+	gfloat forward[3];
+	gfloat right[3];
+	gfloat start[3];
+	gfloat motion[3];
+	gfloat factor;
+	guint k;
+
+	memcpy(start, self->feet, sizeof(start));
+	heading_vectors(input->yaw, forward, right);
+	factor = (input->forward != 0.0f && input->right != 0.0f) ? DIAGONAL_FACTOR : 1.0f;
+	for (k = 0; k < 3; k++)
+		motion[k] = (forward[k] * input->forward + right[k] * input->right) * factor *
+		            LEVITATE_SPEED * delta;
+	motion[1] += input->up * LEVITATE_SPEED * delta;
+
+	if (self->collision != NULL)
+		lf_collision_world_move_capsule_snap(self->collision, self->feet, LF_PLAYER_MOTOR_RADIUS,
+		                                     self->height, motion, 0.0f,
+		                                     LF_PLAYER_MOTOR_MAX_SLOPE, FALSE, &move);
+	else
+		move_on_plane(self, motion, &move);
+	memcpy(self->feet, move.position, sizeof(self->feet));
+
+	for (k = 0; k < 3; k++)
+		self->velocity[k] = (self->feet[k] - start[k]) / delta;
+	memset(self->move, 0, sizeof(self->move));
+	self->moving = input->forward != 0.0f || input->right != 0.0f || input->up != 0.0f;
+	self->grounded = FALSE;
+	self->grounded_time = 0.0f;
+	self->falling = FALSE;
+	self->jumping = FALSE;
+	self->fall_start = self->feet[1];
+	self->platform_id = LF_SCENE_OBJECT_LOAD_ID_NONE;
+	self->state = LF_MOTOR_STATE_FALL;
+}
+
 static LfMotorState
 derive_state(LfPlayerMotor *self)
 {
@@ -424,6 +503,7 @@ lf_player_motor_step(
 	gfloat speed;
 	gboolean was_grounded;
 	gboolean jumped;
+	guint magic;
 	guint k;
 
 	g_return_if_fail(LF_IS_PLAYER_MOTOR(self));
@@ -442,6 +522,23 @@ lf_player_motor_step(
 
 	if (self->noclip) {
 		step_noclip(self, &in, delta);
+		return;
+	}
+
+	/*
+	 * M5 (U5.2b): the constant flags of the player's effects.  A
+	 * paralysed player gets no input (DFU FrictionMotor and
+	 * AcrobatMotor ignore it) but still falls; a levitating one flies.
+	 */
+	magic = self->effects != NULL ? lf_effect_manager_get_flags(self->effects) : 0;
+	if ((magic & LF_ENTITY_EFFECT_FLAGS_PARALYZED) != 0) {
+		in.forward = 0.0f;
+		in.right = 0.0f;
+		in.up = 0.0f;
+		in.jump = FALSE;
+	}
+	if ((magic & LF_ENTITY_EFFECT_FLAGS_LEVITATING) != 0) {
+		step_levitate(self, &in, delta);
 		return;
 	}
 
@@ -480,8 +577,13 @@ lf_player_motor_step(
 		self->move[2] = (forward[2] * in.forward + right[2] * in.right) * factor * speed;
 		self->moving = in.forward != 0.0f || in.right != 0.0f;
 
-		if (in.jump && self->grounded_time >= JUMP_MIN_GROUNDED) {
+		/* M5 (U5.2b): no jumping while slow falling (DFU HandleJumpInput) */
+		if (in.jump && self->grounded_time >= JUMP_MIN_GROUNDED &&
+		    (magic & LF_ENTITY_EFFECT_FLAGS_SLOW_FALLING) == 0) {
 			self->move[1] = LF_PLAYER_MOTOR_JUMP_SPEED;
+			/* M5 (U5.2b): the Jumping spell's +60 % */
+			if ((magic & LF_ENTITY_EFFECT_FLAGS_ENHANCED_JUMPING) != 0)
+				self->move[1] *= 1.0f + JUMP_SPELL_MULTIPLIER;
 			if (self->moving) {
 				self->move[0] += forward[0] * LF_PLAYER_MOTOR_JUMP_SPEED * JUMP_FORWARD_PUSH;
 				self->move[2] += forward[2] * LF_PLAYER_MOTOR_JUMP_SPEED * JUMP_FORWARD_PUSH;
@@ -499,8 +601,29 @@ lf_player_motor_step(
 			self->move[1] = 0.0f;
 	}
 
-	/* 5. gravity and the move */
-	self->move[1] -= LF_PLAYER_MOTOR_GRAVITY * delta;
+	/* M5 (U5.2b): the Jumping spell gives air control (DFU CheckAirControl) */
+	if (!self->grounded && (magic & LF_ENTITY_EFFECT_FLAGS_ENHANCED_JUMPING) != 0) {
+		gfloat forward[3];
+		gfloat right[3];
+		gfloat factor;
+
+		factor = (in.forward != 0.0f && in.right != 0.0f) ? DIAGONAL_FACTOR : 1.0f;
+		heading_vectors(in.yaw, forward, right);
+		self->move[0] = (forward[0] * in.forward + right[0] * in.right) * factor * speed;
+		self->move[2] = (forward[2] * in.forward + right[2] * in.right) * factor * speed;
+	}
+
+	/*
+	 * 5. gravity and the move; M5 (U5.2b): slow falling descends at a
+	 * constant speed and restarts the fall every step, so a fall only
+	 * counts from where the effect ran out (DFU ApplyGravity)
+	 */
+	if (self->falling && (magic & LF_ENTITY_EFFECT_FLAGS_SLOW_FALLING) != 0) {
+		self->fall_start = self->feet[1];
+		self->move[1] = -SLOW_FALL_SPEED;
+	} else {
+		self->move[1] -= LF_PLAYER_MOTOR_GRAVITY * delta;
+	}
 	for (k = 0; k < 3; k++)
 		motion[k] = self->move[k] * delta;
 
@@ -712,4 +835,32 @@ lf_player_motor_get_last_fall_distance(LfPlayerMotor *self)
 	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), 0.0f);
 
 	return self->last_fall;
+}
+
+/* --- M5 (U5.2b): the player's effects --- */
+
+/*
+ * lf_player_motor_bind_effects:
+ * The effects that change movement (Levitate, Slowfall, Jumping, Water
+ * Walking, Paralyze, Climbing) bind their player's manager here when
+ * they start; the motor keeps a weak pointer and reads the manager's
+ * constant flags every step (they drop when the effects end).
+ */
+void
+lf_player_motor_bind_effects(
+	LfPlayerMotor   *motor,
+	LfEffectManager *manager
+){
+	g_return_if_fail(LF_IS_PLAYER_MOTOR(motor));
+	g_return_if_fail(manager == NULL || LF_IS_EFFECT_MANAGER(manager));
+
+	g_set_weak_pointer(&motor->effects, manager);
+}
+
+LfEffectManager *
+lf_player_motor_get_bound_effects(LfPlayerMotor *motor)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(motor), NULL);
+
+	return motor->effects;
 }

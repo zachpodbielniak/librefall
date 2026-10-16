@@ -21,9 +21,14 @@
  * lf_lighting_get_draw_shader()), and binding the set lights every
  * LrgBillboardBatch on the CPU.  Numbers come from
  * data/tables/lighting.yaml.  See docs/world/lighting.org.
+ *
+ * M5 (U5.2b block): the player's Light or Mage Light spell
+ * (lf_effects_get_spell_light()) is a second dynamic point light like
+ * the torch.
  */
 
 #include "librefall.h"
+#include "magic/effects/lf-effects-b-private.h"
 #include "world/lf-lighting-private.h"
 
 #include <libregnum.h>
@@ -121,6 +126,14 @@ struct _LfLighting {
 	gboolean     gpu_used;        /* the shader exists (needs release_gpu) */
 	guint        torch_id;
 	gboolean     drawing;
+
+	/* M5 (U5.2b): the player's Light / Mage Light spell */
+	gboolean     spell_on;
+	gfloat       spell_position[3];
+	gfloat       spell_color[3];
+	gfloat       spell_radius;
+	gfloat       spell_intensity;
+	guint        spell_id;
 };
 
 G_DEFINE_FINAL_TYPE(LfLighting, lf_lighting, G_TYPE_OBJECT)
@@ -447,6 +460,8 @@ lf_lighting_init(LfLighting *self)
 	self->have_source = FALSE;
 	self->gpu_dirty = TRUE;
 	self->torch_id = LRG_LIGHT_SET_INVALID_LIGHT;
+	self->spell_on = FALSE;
+	self->spell_id = LRG_LIGHT_SET_INVALID_LIGHT;
 
 	/* debug switch: LIBREFALL_NO_LIGHTING=1 draws everything unlit */
 	env = g_getenv(DISABLE_ENV);
@@ -844,6 +859,14 @@ lf_lighting_update(
 	self->torch_position[0] = feet[0];
 	self->torch_position[1] = feet[1] + LF_CAMERA_RIG_EYE_HEIGHT;
 	self->torch_position[2] = feet[2];
+
+	/* --- 5. M5 (U5.2b): the player's Light or Mage Light spell --- */
+	self->spell_on = FALSE;
+	if (lf_session_get_player(session) != NULL && space != LF_SPACE_NONE)
+		self->spell_on = lf_effects_get_spell_light(
+			lf_entity_get_effects(LF_ENTITY(lf_session_get_player(session))), session,
+			self->spell_position, self->spell_color, &self->spell_radius,
+			&self->spell_intensity);
 }
 
 /* =========================================================================
@@ -957,6 +980,7 @@ upload_lights(LfLighting *self)
 
 	lrg_light_set_clear_point_lights(self->light_set);
 	self->torch_id = LRG_LIGHT_SET_INVALID_LIGHT;
+	self->spell_id = LRG_LIGHT_SET_INVALID_LIGHT;
 	for (i = 0; i < self->lights->len; i++) {
 		const LfSceneLight *light;
 		GrlColor color;
@@ -1003,6 +1027,34 @@ upload_torch(LfLighting *self)
 	lrg_light_set_set_point_light_enabled(self->light_set, self->torch_id, TRUE);
 }
 
+/* M5 (U5.2b): the spell light, a second point light like the torch */
+static void
+upload_spell_light(LfLighting *self)
+{
+	GrlColor color;
+
+	if (!self->spell_on) {
+		if (self->spell_id != LRG_LIGHT_SET_INVALID_LIGHT)
+			lrg_light_set_set_point_light_enabled(self->light_set, self->spell_id, FALSE);
+		return;
+	}
+	color = to_color(self->spell_color);
+	if (self->spell_id == LRG_LIGHT_SET_INVALID_LIGHT)
+		self->spell_id = lrg_light_set_add_point_light(self->light_set,
+		                                               self->spell_position[0],
+		                                               self->spell_position[1],
+		                                               self->spell_position[2],
+		                                               &color, self->spell_radius);
+	lrg_light_set_set_point_light_position(self->light_set, self->spell_id,
+	                                       self->spell_position[0], self->spell_position[1],
+	                                       self->spell_position[2]);
+	lrg_light_set_set_point_light_color(self->light_set, self->spell_id, &color);
+	lrg_light_set_set_point_light_radius(self->light_set, self->spell_id, self->spell_radius);
+	lrg_light_set_set_point_light_intensity(self->light_set, self->spell_id,
+	                                        self->spell_intensity);
+	lrg_light_set_set_point_light_enabled(self->light_set, self->spell_id, TRUE);
+}
+
 void
 lf_lighting_begin_draw(
 	LfLighting   *self,
@@ -1030,6 +1082,7 @@ lf_lighting_begin_draw(
 	if (self->gpu_dirty)
 		upload_lights(self);
 	upload_torch(self);
+	upload_spell_light(self);
 
 	ambient = to_color(self->ambient);
 	lrg_light_set_set_ambient(self->light_set, &ambient);
@@ -1076,4 +1129,25 @@ lf_lighting_release_gpu(LfLighting *self)
 	self->gpu_used = FALSE;
 	self->gpu_dirty = TRUE;
 	self->torch_id = LRG_LIGHT_SET_INVALID_LIGHT;
+	self->spell_id = LRG_LIGHT_SET_INVALID_LIGHT;
+}
+
+/* --- M5 (U5.2b): the spell light --- */
+
+gboolean
+lf_lighting_get_spell_light(
+	LfLighting *self,
+	gfloat     *position,
+	gfloat     *rgb,
+	gfloat     *radius
+){
+	g_return_val_if_fail(LF_IS_LIGHTING(self), FALSE);
+
+	if (position != NULL)
+		memcpy(position, self->spell_position, sizeof(self->spell_position));
+	if (rgb != NULL)
+		memcpy(rgb, self->spell_color, sizeof(self->spell_color));
+	if (radius != NULL)
+		*radius = self->spell_on ? self->spell_radius : 0.0f;
+	return self->spell_on;
 }

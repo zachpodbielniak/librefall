@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall interact actions doors
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:59:00-04:00
 #+version: 0.1.0
 
 * Overview
@@ -113,6 +113,10 @@ The builders fill =LfSceneObjectAction= so that these hold (the header comment o
 While a door is open it leaves the collision world (DFU makes its collider a trigger when it opens): =lf_collision_world_remove_object()= when it starts opening, =lf_collision_world_add_object()= once it is fully closed again.  Only doors the collision world actually held are re-added.  The activation ray still finds open doors through their bounds.
 
 =lf_action_system_bash_door(door, roll)= is =AttemptBash= without sound and crime: an open door closes; a magically held door never opens; otherwise the door bursts open (unlocked) when the d100 =roll= (the session's seeded random source) is at most =20 - lock level=.
+
+** Lock and Open spells (M5, U5.2b)
+
+The player's Lock and Open effects bind the player's =LfEffectManager= to the action system (=lf_action_system_bind_effects()=, weak, declared in =src/magic/effects/lf-effects-b-private.h=).  =lf_action_system_toggle_door()= on a door that is not moving first gives a waiting Lock (then Open) incumbent the door (DFU =PlayerActivate.HandleLockEffect= / =HandleOpenEffect=): the spell locks it to the caster's level (closing it), or unlocks it up to the caster's level and opens it, and the call returns =TRUE= with the activation consumed.  The spell toggles the door through this same function, guarded so it takes the normal path.  See [[file:../magic/mysticism.org][magic/mysticism.org]].
 
 =lf_action_system_set_door_lock()= / =get_door_lock()= read and write the lock level in the object's door record (saves keep it there in M3); =is_open()= reports a fully open door.
 

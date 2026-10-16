@@ -1,0 +1,45 @@
+#+title: Illusion effects
+#+description: Chameleon, Invisibility, Shadow, Light, Mage Light and Morph Self: the port of Daggerfall Unity's Effects/Illusion
+#+authors: Zach Podbielniak
+#+categories: librefall magic effects illusion
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:59:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/magic/effects/lf-effects-illusion.c= (M5, unit U5.2b) ports the ten classes of Daggerfall Unity's =Game/MagicAndEffects/Effects/Illusion= (MIT): the abstract =ConcealmentEffect= and its six concealments, =LightNormal=, =MageLight=, =MorphSelf=.  Registration order is DFU's directory order (the abstract base is not registered).  Shared helpers are described in [[file:alteration.org][alteration.org]].
+
+* Concealment
+
+=LfConcealmentEffect= (private, abstract, incumbent) is DFU's =ConcealmentEffect=: every tick it adds its =LfConcealment= bit to the host (=lf_effect_manager_add_concealment()=); a player incumbent sees its start message once; rounds stack; each class is of a like kind with itself only, so the normal and true forms are separate incumbents.  =lf_effect_manager_get_concealment()= reports them for DFU's =EnemySenses=; the M3 enemy AI does not read them yet (an integration item: invisible and blending players are still seen).
+
+| Key | Classic | DFU | Bit | Message | Costs (duration) | Stations |
+|-----+---------+-----+-----+---------+------------------+----------|
+| =Chameleon-Normal= | 23/0 | =ChameleonNormal.cs= | =blending-normal= | "You are blending." | 20, 80 | spellmaker, potion maker |
+| =Chameleon-True= | 23/1 | =ChameleonTrue.cs= | =blending-true= | same | 40, 120 | spellmaker |
+| =Invisibility-Normal= | 13/0 | =InvisibilityNormal.cs= | =invisible-normal= | "You are invisible." | 40, 120 | spellmaker, potion maker |
+| =Invisibility-True= | 13/1 | =InvisibilityTrue.cs= | =invisible-true= | same | 60, 140 | spellmaker |
+| =Shadow-Normal= | 24/0 | =ShadowNormal.cs= | =shade-normal= | "You are a shade." | 20, 80 | spellmaker, potion maker |
+| =Shadow-True= | 24/1 | =ShadowTrue.cs= | =shade-true= | same | 40, 120 | spellmaker |
+
+All allow every target, magic only, duration only; their display name is DFU's "<group> (<subgroup>)", e.g. "Chameleon (True)".
+
+* Light and Mage Light
+
+DFU's =LightNormal= instantiates the =MagicCandle= prefab in front of the player; =MageLight= creates a Unity point light on the player.  librefall's effects are lights, not objects: =lf_effects_get_spell_light(manager, session, ...)= (=lf-effect-queries.h=) describes the light of the host's running incumbent, and =LfLighting= adds it as a second dynamic point light next to the torch every tick (see [[file:../world/lighting.org][world/lighting.org]]):
+
+| Effect | Key | Classic | Light (DFU) |
+|--------+-----+---------+-------------|
+| Light | =Light= | 15/255 | white, range 15, intensity 1 (the prefab), 1.4 m ahead of the player along the look and 0.25 x the controller height above its centre (1.35 m above the feet) |
+| Mage Light | =MageLight-Inferno=, =-Rime=, =-Venom=, =-Storm=, =-Arcane= | none | the variant's colour (154,24,8; 158,202,202; 101,160,60; 68,124,192; 101,137,120), range 18, intensity 1.1, at the player object's centre |
+
+Light wins when both run.  Both are caster only, duration 8, 40.  Mage Light is DFU's example of a mod effect (=DisableReflectiveEnumeration=: the spellmaker does not list it); librefall registers its five variants without a crafting station, so scripts and mods use them by key.  Its descriptions are DFU's own CSV text, not TEXT.RSC records (=LF_EFFECT_TEXT_NONE=).  The candle sprite DFU draws (TEXTURE.210 record 3) is not drawn: only its light.
+
+* Morph Self
+
+=MorphSelf= (29/255, caster only, no station, no icon) asks the lycanthrope's racial override to change shape and ends at once.  The override is U5.2c's =Lycanthropy-Curse=: a host that has it gets the =effect-round= hook from Morph Self ("key" ="MorphSelf"=, subject the host), which the override answers; a host without lycanthropy is unaffected.
+
+* Tests
+
+=tests/test-effects-b.c=: =/effects-b/concealment= (the six bits, separate incumbents, stacking, expiry), =/effects-b/spell-light= (Mage Light colour and place, stacking any variant, the candle's place along the yaw, expiry), =/effects-b/morph-self=, =/effects-b/session/binding-and-light= (the session's =LfLighting= picks up the Light spell and drops it).

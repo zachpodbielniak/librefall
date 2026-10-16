@@ -19,9 +19,14 @@
  * object's transform is always recomputed from its start transform and
  * both phases, so repeated moves never accumulate float error.  iTween
  * in DFU is linear; so are the phases here.
+ *
+ * M5 (U5.2b block): the player's Lock and Open spells act on the doors
+ * the player toggles (DFU PlayerActivate.HandleLockEffect /
+ * HandleOpenEffect) through the bound effect manager.
  */
 
 #include "librefall.h"
+#include "magic/effects/lf-effects-b-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -66,6 +71,10 @@ struct _LfActionSystem {
 	/* M3 (U3.6): per-space records, see "persistence" below */
 	GHashTable       *spaces;         /* space key -> GVariant a{sv} (load id -> record) */
 	gchar            *space_key;      /* the active space's key, with a world */
+
+	/* M5 (U5.2b): the player's Open and Lock spells */
+	LfEffectManager  *effects;        /* weak, nullable */
+	gboolean          in_door_spell;  /* a spell is toggling the door itself */
 };
 
 G_DEFINE_FINAL_TYPE(LfActionSystem, lf_action_system, G_TYPE_OBJECT)
@@ -861,6 +870,7 @@ lf_action_system_dispose(GObject *object)
 	LfActionSystem *self;
 
 	self = LF_ACTION_SYSTEM(object);
+	g_clear_weak_pointer(&self->effects);
 	if (self->world != NULL && self->space_handler != 0)
 		g_signal_handler_disconnect(self->world, self->space_handler);
 	self->space_handler = 0;
@@ -1142,6 +1152,22 @@ lf_action_system_toggle_door(
 		            "object %" G_GUINT64_FORMAT " is not an action door",
 		            lf_scene_object_get_load_id(door));
 		return FALSE;
+	}
+
+	/*
+	 * M5 (U5.2b): a waiting Lock or Open spell of the player acts on the
+	 * door instead (DFU PlayerActivate.HandleLockEffect /
+	 * HandleOpenEffect); the spell toggles the door itself through this
+	 * function, which then takes the normal path.
+	 */
+	if (self->effects != NULL && !self->in_door_spell && !entry_is_moving(entry_get(self, door))) {
+		gboolean handled;
+
+		self->in_door_spell = TRUE;
+		handled = lf_effects_b_door_spell(self->effects, self, door);
+		self->in_door_spell = FALSE;
+		if (handled)
+			return TRUE;
 	}
 	return door_toggle(self, door, TRUE, TRUE, error);
 }
@@ -1799,4 +1825,22 @@ lf_action_system_restore_state(
 	if (active != NULL)
 		apply_records(self, active);
 	return TRUE;
+}
+
+/* --- M5 (U5.2b): the player's Open and Lock spells --- */
+
+/*
+ * lf_action_system_bind_effects:
+ * The Open and Lock effects bind their player's manager (weak) when they
+ * start; lf_action_system_toggle_door() then asks them first.
+ */
+void
+lf_action_system_bind_effects(
+	LfActionSystem  *actions,
+	LfEffectManager *manager
+){
+	g_return_if_fail(LF_IS_ACTION_SYSTEM(actions));
+	g_return_if_fail(manager == NULL || LF_IS_EFFECT_MANAGER(manager));
+
+	g_set_weak_pointer(&actions->effects, manager);
 }

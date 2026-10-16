@@ -194,6 +194,7 @@
 /* U5.2a (m5-effects-a) */
 
 /* U5.2b (m5-effects-b) */
+#include "magic/effects/lf-effect-queries.h"
 
 /* U5.2c (m5-effects-c) */
 

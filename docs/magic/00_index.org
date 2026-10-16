@@ -10,5 +10,9 @@
 - [[file:formulas.org][formulas.org]]: =lf-magic-formulas.h=: classic keys and indices, caster level, effect and spell costs, saving throws, effect flags and elements
 - [[file:destruction.org][destruction.org]]: the Destruction effects (U5.2a): continuous damage, damage, disintegrate, drains, transfers, the vampiric fortify base
 - [[file:restoration.org][restoration.org]]: the Restoration effects (U5.2a): cures, fortify attribute, free action, heals, regenerate, spell absorption
+- [[file:alteration.org][alteration.org]] (U5.2b): Climbing, Elemental Resistance, Jumping, Paralyze, Shield, Slowfall, Water Breathing; the flag effects, the damage hook (Shield, Soul Trap) and how the player motor reads the effects
+- [[file:illusion.org][illusion.org]] (U5.2b): Chameleon, Invisibility and Shadow (concealment), Light and Mage Light (spell lights), Morph Self
+- [[file:mysticism.org][mysticism.org]] (U5.2b): Comprehend Languages, Create Item, the dispels, Lock and Open on action doors, Silence, Soul Trap and soul gems, Teleport and its anchor; the choice effects (=lf_effects_find_choice()=, =lf_effects_choose()=)
+- [[file:thaumaturgy.org][thaumaturgy.org]] (U5.2b): Charm, the detects, Identify, Levitate, Pacify, Spell Reflection, Spell Resistance, Water Walking
 
 The effect schools (=src/magic/effects/=), casting and missiles (=src/combat/lf-spell-cast.*=), the magic windows (=src/ui/windows/magic/=), potions, enchantments and magic items get their own pages from their units (M5 U5.2 .. U5.5); until then [[file:../design/m5-contract.org][the M5 contract]] describes them.

@@ -4439,6 +4439,105 @@ test_m4_front_end(void)
 	g_rmdir(saves);
 }
 
+/* --- U5.2b (m5-effects-b): Alteration, Illusion, Mysticism, Thaumaturgy --- */
+
+/* the classic effect groups of the four schools (DFU's ClassicKeys) */
+static gboolean
+effects_b_group(gint group)
+{
+	static const gint groups[] = {
+		0, 2, 6, 8, 12, 13, 14, 15, 16, 17, 19, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31,
+		33, 34, 35, 39, 40, 43, 44
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(groups); i++) {
+		if (groups[i] == group)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/*
+ * Every SPELLS.STD effect of the U5.2b schools resolves to an effect, the
+ * standard spells using only those convert to bundles, and the TEXT.RSC
+ * descriptions the effects name exist in the user's data.
+ */
+static void
+test_m5_effects_b(void)
+{
+	g_autofree gchar *spells_path = NULL;
+	g_autofree gchar *text_path = NULL;
+	g_autoptr(LfSpellsStd) spells = NULL;
+	g_autoptr(LfTextRsc) text = NULL;
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) keys = NULL;
+	LfEffectRegistry *registry;
+	guint mapped;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	registry = lf_effect_registry_get_default();
+
+	spells_path = lf_spells_std_find(arena2);
+	if (spells_path == NULL) {
+		g_test_skip("SPELLS.STD is absent from this install");
+		return;
+	}
+	spells = lf_spells_std_new_from_file(spells_path, &error);
+	g_assert_no_error(error);
+	mapped = 0;
+	for (i = 0; i < lf_spells_std_get_count(spells); i++) {
+		const LfSpellRecord *record;
+		guint slot;
+
+		record = lf_spells_std_get_record(spells, i);
+		for (slot = 0; slot < G_N_ELEMENTS(record->effects); slot++) {
+			const LfSpellEffect *effect;
+
+			effect = &record->effects[slot];
+			if (effect->type < 0 || !effects_b_group(effect->type))
+				continue;
+			if (lf_effect_registry_get_template_for_record(registry, effect) == NULL)
+				g_error("%s: effect %d/%d has no U5.2b template", record->name, effect->type,
+				        effect->subtype);
+			mapped++;
+		}
+	}
+	g_assert_cmpuint(mapped, >, 0);
+
+	/* the effects' TEXT.RSC records */
+	text_path = data_path("TEXT.RSC");
+	g_assert_nonnull(text_path);
+	text = lf_text_rsc_new_from_file(text_path, &error);
+	g_assert_no_error(error);
+	keys = lf_effect_registry_get_keys(registry);
+	for (i = 0; keys[i] != NULL; i++) {
+		const LfEffectProperties *props;
+		guint group;
+
+		props = lf_effect_get_properties(lf_effect_registry_get_template(registry, keys[i]));
+		lf_magic_reverse_classic_key(props->classic_key, &group, NULL, NULL);
+		if (props->classic_key == 0 || !effects_b_group((gint)group) ||
+		    props->spellmaker_text == LF_EFFECT_TEXT_NONE)
+			continue;
+		{
+			g_autoptr(GBytes) maker = NULL;
+			g_autoptr(GBytes) book = NULL;
+
+			maker = lf_text_rsc_get_record_bytes_by_id(text, (guint)props->spellmaker_text,
+			                                           &error);
+			g_assert_no_error(error);
+			g_assert_nonnull(maker);
+			book = lf_text_rsc_get_record_bytes_by_id(text, (guint)props->spellbook_text, &error);
+			g_assert_no_error(error);
+			g_assert_nonnull(book);
+		}
+	}
+	g_test_message("U5.2b: %u spell effects of SPELLS.STD resolve", mapped);
+}
+
 gint
 main(
 	gint    argc,
@@ -4515,6 +4614,8 @@ main(
 	g_test_add_func("/arena2/m4/chargen-data", test_chargen_data);
 	g_test_add_func("/arena2/m4/front-end", test_m4_front_end);
 	g_test_add_func("/arena2/m5/effects-a", test_m5_effects_a);
+	/* M5 effects (U5.2b) */
+	g_test_add_func("/arena2/m5/effects-b", test_m5_effects_b);
 
 	return g_test_run();
 }

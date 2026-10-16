@@ -1,0 +1,58 @@
+#+title: Thaumaturgy effects
+#+description: Charm, the detects, Identify, Levitate, Pacify, Spell Reflection, Spell Resistance and Water Walking: the port of Daggerfall Unity's Effects/Thaumaturgy
+#+authors: Zach Podbielniak
+#+categories: librefall magic effects thaumaturgy
+#+created: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-15T23:59:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/magic/effects/lf-effects-thaumaturgy.c= (M5, unit U5.2b) ports the eleven classes of Daggerfall Unity's =Game/MagicAndEffects/Effects/Thaumaturgy= (MIT): =CharmEffect=, the abstract =DetectEffect= and its three detects, =Identify=, =Levitate=, =PacifyEffect= (four variants), =SpellReflection=, =SpellResistance=, =WaterWalking=.  Registration order is DFU's directory order.
+
+| Key | Classic | DFU | Targets | Components | Costs |
+|-----+---------+-----+---------+------------+-------|
+| =Charm= | 34/255 | =CharmEffect.cs= | other, every element | chance | 40, 60 |
+| =Detect-Magic= | 39/0 | =DetectMagic.cs= | caster | duration | 20, 8 + 200 gold |
+| =Detect-Enemy= | 39/1 | =DetectEnemy.cs= | caster | duration | 20, 8 + 200 gold |
+| =Detect-Treasure= | 39/2 | =DetectTreasure.cs= | caster | duration | 20, 8 + 160 gold |
+| =Identify= | 40/255 | =Identify.cs= | caster | chance (custom) | 40, 100 + 28 gold |
+| =Levitate= | 14/255 | =Levitate.cs= | caster | duration | 60, 100 (spellmaker, potion maker) |
+| =Pacify-Animal=, =-Undead=, =-Humanoid=, =-Daedra= | 33/0 .. 33/3 | =PacifyEffect.cs= | other | chance | 60, 100 + 160; 80, 140 + 60; 80, 140 + 60; 60, 120 + 36 |
+| =SpellReflection= | 21/255 | =SpellReflection.cs= | all | duration, chance (custom) | 28, 140 / 28, 140 |
+| =SpellResistance= | 22/255 | =SpellResistance.cs= | all | duration, chance (custom) | 20, 100 / 20, 100 |
+| =WaterWalking= | 31/255 | =WaterWalking.cs= | all | duration | 20, 8 (spellmaker, potion maker) |
+
+* The effects
+
+** Charm
+
+Its magic round makes a class enemy (=LF_ENTITY_KIND_CLASS=, not a monstrous humanoid) non-hostile.  Charming people for reactions arrives with M6's NPCs.
+
+** Detect Enemy, Magic, Treasure
+
+=LfDetectEffect= (private, abstract, incumbent; rounds stack) refreshes its list every magic round (DFU =PlayerGPS.GetNearbyObjects= within 14 m of the host): enemies; entities with live effects ("magic", DFU's own assumption); loot containers that hold something.  Objects are kept by load id, so =lf_effects_get_detected_position()= reports their current position (it follows floating origin shifts and movement) until the next round, and =FALSE= for an object that is gone.  =lf_effects_get_detected_count(manager, key)= counts them.  DFU's HUD compass draws them; the compass markers are presentation work for the HUD.
+
+** Identify
+
+=Start= returns the effect's own spell points to the caster (they are paid per item instead, at least 5) and opens the choice ([[file:mysticism.org][mysticism.org]]) for a player host: the host's unidentified items.  Each choice costs those spell points ("You do not have the spell points." and =LF_ERROR_NOT_ALLOWED= without them) and identifies the item on a roll of the effect's chance ("Item identified." / "Identify failed.").  The prompt stays open, like DFU's trade window, until it is closed.
+
+** Levitate
+
+=LfFlagEffect=: the =levitating= flag; the player motor flies (see [[file:alteration.org][alteration.org]] and [[file:../physics/player-motor.org][physics/player-motor.org]]).  Enemies read the flag for DFU's =EnemyMotor.IsLevitating= once their motor does (an integration item).
+
+** Pacify
+
+Four variants (animal, undead, humanoid, daedra; DFU's text records 1585 .. 1588) of one type with their own chance costs.  The magic round makes a monster of the variant's group (=lf_formulas_monster_enemy_group()=) non-hostile; Pacify Humanoid does not work on class enemies.
+
+** Spell Reflection, Spell Resistance
+
+Incumbents with a custom chance that stack their rounds; =lf_effect_manager_assign_bundle()= rolls their chance (DFU =TryReflection=, once per bundle onto its caster; =TryResistance=, never against caster-only spells).  The keys are the contract's =LF_EFFECT_KEY_SPELL_REFLECTION= / =_RESISTANCE=.
+
+** Water Walking
+
+=LfFlagEffect=: the =water-walking= flag.  librefall's motor has no swimming yet (water planes carry the body), so the flag has no effect until swimming arrives.
+
+* Tests
+
+=tests/test-effects-b.c=: =/effects-b/charm-pacify= (every variant on every group, class enemies, a failed chance), =/effects-b/spell-guards= (reflection back onto the caster, resistance, chance 0), =/effects-b/flags= (Levitate, Water Walking), =/effects-b/motor=, =/effects-b/session/detect= (enemies in and out of range, magic, treasure, moving and vanishing objects, expiry), =/effects-b/session/identify= (refund, cost per item, refusal, cancel).

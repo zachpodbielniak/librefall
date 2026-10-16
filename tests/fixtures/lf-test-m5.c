@@ -75,7 +75,12 @@ lf_tm5_spells_std(void)
 	lf_tm5_spell_record(b, "Invented Spark", LF_TM5_SPELL_SPARK, 3, 2, 4, 0, -1, -1, 5, 1);
 	lf_tm5_spell_record(b, "Invented Balm", LF_TM5_SPELL_BALM, 4, 0, 10, 8, -1, -1, 3, 2);
 	lf_tm5_spell_record(b, "Invented Grasp", LF_TM5_SPELL_GRASP, 0, 1, 4, 0, -1, -1, 2, 0);
-	lf_tm5_spell_record(b, "Invented Mystery", LF_TM5_SPELL_UNKNOWN, 4, 0, 8, 1, -1, -1, 1, 1);
+	/*
+	 * group 45 is no classic effect (DFU's groups end at 44), so no effect
+	 * unit ever implements it (8/1, the contract's first choice, is U5.2b's
+	 * ElementalResistance-Frost)
+	 */
+	lf_tm5_spell_record(b, "Invented Mystery", LF_TM5_SPELL_UNKNOWN, 4, 0, 45, 1, -1, -1, 1, 1);
 	g_assert_cmpuint(b->len, ==, LF_TM5_SPELL_COUNT * LF_SPELLS_STD_RECORD_SIZE);
 	return g_byte_array_free_to_bytes(b);
 }
