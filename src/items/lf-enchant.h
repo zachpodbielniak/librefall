@@ -4,7 +4,7 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M5 contract (U5.0); implemented by U5.5 (m5-items), following Daggerfall
+ * M5 contract (U5.0); implemented by U5.5 (m5-items), ported from Daggerfall
  * Unity's EntityEffectManager magic item handling (DoItemEnchantmentPayloads,
  * StartEquippedItem, StartHeldItem, UnequipHeldItem, UseItem,
  * RerollItemEffects), DaggerfallUnityItem's enchantment helpers
@@ -42,11 +42,16 @@ G_BEGIN_DECLS
  * @registry: the effect registry
  *
  * DFU `GetCombinedEnchantmentSettings`: the item's classic enchantments
- * (lf_item_get_enchantment(), mapped through the registry's enchantment
- * templates by classic type and parameter) followed by its custom ones.
+ * (lf_item_get_enchantment(); empty slots and unknown types skipped),
+ * keyed by DFU's `EnchantmentTypes` name ("CastWhenUsed") or, for
+ * %LF_ENCHANTMENT_TYPE_SPECIAL_ARTIFACT_EFFECT, the `ArtifactsSubTypes`
+ * name of the parameter ("Azuras_Star"), followed by its custom ones.
+ * When @registry holds the effect, its offer for the parameter
+ * (lf_effect_find_enchantment_settings()) supplies the display names
+ * and the cost; the item's type and parameters always win.
  *
  * Returns: (transfer full) (element-type LfEnchantmentSettings): the
- *   settings (empty for an unenchanted item); contract stub: empty
+ *   settings (empty for an unenchanted item)
  */
 GPtrArray *
 lf_enchant_get_item_settings(
@@ -67,10 +72,14 @@ lf_enchant_get_item_settings(
  * wants @context: equipped and held items start their bundles (held
  * bundles are %LF_BUNDLE_TYPE_HELD_MAGIC_ITEM bundles tied to the item),
  * unequipping removes them, used items cast their spell, strikes add
- * damage, breaks and magic rounds call their payloads; durability loss
- * and used-up items are applied.
+ * damage, breaks and magic rounds call their payloads (magic rounds and
+ * rerolls only while the item's condition is above 0); durability loss
+ * is applied (an item worn to 0 breaks: unequipped, breaks payloads,
+ * removed from its collection) and used-up items leave @collection.
+ * Enchantments whose effect is not registered are skipped.
  *
- * Returns: the damage strikes add (0 otherwise); contract stub: 0
+ * Returns: the damage strikes add (0 otherwise), never more negative
+ *   than -@source_damage
  */
 gint
 lf_enchant_do_payloads(
@@ -87,10 +96,15 @@ lf_enchant_do_payloads(
  * @session: the session (wires equip and unequip of the player)
  *
  * Connects the player's inventory and equipment so equipping, unequipping
- * and breaking items, weapon strikes and magic rounds run
- * lf_enchant_do_payloads(), and held items reroll their effects every
- * %LF_ENCHANT_REROLL_HOURS.  The session calls it after creating the
- * magic system.  Contract stub: does nothing.
+ * and breaking items, weapon strikes (melee and ranged hits of any
+ * entity, through %LF_HOOK_DAMAGE) and magic rounds run
+ * lf_enchant_do_payloads(), and held items whose effects are
+ * %LF_ENCHANT_REROLL_HOURS old reroll them when a rest ends (DFU
+ * `RerollItemEffects`).  It follows the session's player across new
+ * games (worn gear starts), loads (the restored bundles are kept) and
+ * lf_session_set_player(), and lets the loot generator find the
+ * session's MAGIC.DEF.  The session calls it once, after creating the
+ * magic system; a second call does nothing.
  */
 void
 lf_enchant_attach(LfSession *session);
@@ -107,8 +121,7 @@ lf_enchant_attach(LfSession *session);
  * without cost, the item loses condition).
  *
  * Returns: %TRUE when something was used; %LF_ERROR_NOT_FOUND for an
- *   item without usable enchantments; contract stub:
- *   %LF_ERROR_NOT_IMPLEMENTED
+ *   item without usable enchantments
  */
 gboolean
 lf_enchant_use_item(
@@ -124,7 +137,7 @@ lf_enchant_use_item(
  * @registry: the effect registry
  *
  * Returns: %TRUE when an enchantment of @item has a "used" payload (the
- *   use magic item window lists it); contract stub: %FALSE
+ *   use magic item window lists it)
  */
 gboolean
 lf_enchant_is_usable(
@@ -137,10 +150,11 @@ lf_enchant_is_usable(
  * @item: an item
  *
  * The item maker's enchantment point capacity of @item (DFU
- * `EnchantmentPoints` / FormulaHelper's item enchantment capacity by
- * template and material).
+ * `GetItemEnchantmentPower`): the template's enchantment points plus
+ * floor(points x the material multiplier) for weapons and plate armor
+ * (data/tables/enchantments.yaml).
  *
- * Returns: the capacity; contract stub: 0
+ * Returns: the capacity
  */
 gint
 lf_enchant_get_capacity(LfItem *item);
@@ -152,8 +166,10 @@ lf_enchant_get_capacity(LfItem *item);
  * @out_points: (out) (optional): enchantment points used
  * @out_gold: (out) (optional): the gold price at the item maker
  *
- * The item maker's running totals (DFU DaggerfallItemMakerWindow).
- * Contract stub: 0 and 0.
+ * The item maker's running totals (DFU DaggerfallItemMakerWindow): the
+ * points are the costs of every enchantment a parent did not force
+ * (side effects are negative), the gold is ten times the positive
+ * costs, forced ones included.
  */
 void
 lf_enchant_get_settings_cost(
@@ -172,12 +188,15 @@ lf_enchant_get_settings_cost(
  * @owner: (nullable): the enchanting entity (enchanted payloads)
  * @error: return location for a #GError
  *
- * DFU `SetEnchantments`: replaces the item's enchantments (classic types
- * stay classic, custom ones custom), sets the name, runs the
- * %LF_PAYLOAD_FLAGS_ENCHANTED payloads.
+ * DFU `SetEnchantments`: everything is validated first; then the
+ * %LF_PAYLOAD_FLAGS_ENCHANTED payloads run, @owner takes the item off
+ * (with the old enchantments' unequip payloads), the enchantments are
+ * replaced (with a custom parameter custom, otherwise classic; at most
+ * ten), the item is identified and named.  The gold is the caller's.
  *
- * Returns: %TRUE on success; %LF_ERROR_NOT_ALLOWED over capacity;
- *   contract stub: %LF_ERROR_NOT_IMPLEMENTED
+ * Returns: %TRUE on success; %LF_ERROR_NOT_ALLOWED over capacity,
+ *   %LF_ERROR_INVALID_DATA for no enchantments or one without key or
+ *   without classic type and custom parameter
  */
 gboolean
 lf_enchant_apply(

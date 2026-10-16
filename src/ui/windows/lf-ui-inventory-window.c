@@ -63,6 +63,9 @@
 #define DOLL_ORIGIN_Y       (8)
 #define DOLL_WAIST          (40)
 
+/* MiscItems.Spellbook: listed with the magic items (U5.5) */
+#define INV_TEMPLATE_SPELLBOOK (132)
+
 /* ItemListScroller, 4 item mode */
 #define LIST_W              (59.0f)
 #define LIST_H              (152.0f)
@@ -253,8 +256,8 @@ item_is_ingredient(LfItem *item)
 
 /*
  * item_in_tab:
- * DaggerfallInventoryWindow.AddLocalItem.  Enchantments arrive with M5,
- * so nothing is enchanted yet and the magic items tab stays empty.
+ * DaggerfallInventoryWindow.AddLocalItem: enchanted items (and the
+ * spellbook) show only on the magic items tab (U5.5).
  */
 static gboolean
 item_in_tab(
@@ -263,18 +266,20 @@ item_in_tab(
 ){
 	LfItemGroup group;
 	gboolean weapon_or_armor;
+	gboolean magic;
 
 	group = lf_item_get_group(item);
 	weapon_or_armor = group == LF_ITEM_GROUP_WEAPONS || group == LF_ITEM_GROUP_ARMOR;
+	magic = lf_item_is_enchanted(item) || lf_item_get_template_index(item) == INV_TEMPLATE_SPELLBOOK;
 	switch (tab) {
 	case LF_UI_WIN_TAB_WEAPONS_ARMOR:
-		return weapon_or_armor;
+		return weapon_or_armor && !magic;
 	case LF_UI_WIN_TAB_MAGIC:
-		return FALSE;
+		return magic;
 	case LF_UI_WIN_TAB_INGREDIENTS:
-		return item_is_ingredient(item);
+		return item_is_ingredient(item) && !magic;
 	case LF_UI_WIN_TAB_CLOTHING_MISC:
-		return !weapon_or_armor && !item_is_ingredient(item);
+		return !weapon_or_armor && !item_is_ingredient(item) && !magic;
 	default:
 		return FALSE;
 	}
@@ -997,6 +1002,57 @@ show_info(
 	view->info = text;
 }
 
+/* --- U5.5 (items) block: the use mode for potions and magic items --- */
+
+/*
+ * use_item:
+ * DFU DaggerfallInventoryWindow.UseItem's magic part: a potion is drunk
+ * (lf_potion_drink(), one bottle less); an item with a "used" power
+ * closes the window and runs it (lf_enchant_use_item(): a cast when used
+ * spell becomes the ready spell); anything else cannot be used yet.
+ */
+static void
+use_item(
+	LfUiWindows *w,
+	gboolean     loot,
+	InvContext  *ctx,
+	LfItem      *item
+){
+	g_autoptr(LfItem) hold = NULL;
+	g_autoptr(GError) error = NULL;
+	LfEffectManager *manager;
+
+	if (ctx->player == NULL) {
+		show_info(w, loot, g_strdup("You cannot use this item."));
+		return;
+	}
+	hold = (LfItem *)g_object_ref(item);
+	manager = lf_entity_get_effects(LF_ENTITY(ctx->player));
+
+	/* --- potions --- */
+	if (lf_item_get_potion_recipe(item) != 0 &&
+	    lf_item_get_group(item) == LF_ITEM_GROUP_USELESS_ITEMS1) {
+		if (!lf_potion_drink(manager, item, ctx->items, &error)) {
+			show_info(w, loot, g_strdup(error->message));
+			return;
+		}
+		lf_ui_win_inventory_changed(w, "use", item);
+		return;
+	}
+
+	/* --- magic items --- */
+	if (lf_enchant_is_usable(item, lf_effect_manager_get_registry(manager))) {
+		lf_ui_windows_close(w->ui, loot ? LF_UI_WINDOW_KIND_LOOT : LF_UI_WINDOW_KIND_INVENTORY);
+		if (!lf_enchant_use_item(manager, item, ctx->items, &error))
+			g_debug("inventory: use: %s", error->message);
+		lf_ui_win_inventory_changed(w, "use", item);
+		return;
+	}
+	show_info(w, loot, g_strdup("You cannot use this item."));
+}
+
+/* --- end of the U5.5 block --- */
+
 /* a click on one of the player's items */
 static void
 local_item_action(
@@ -1036,8 +1092,8 @@ local_item_action(
 		}
 		break;
 	case LF_UI_WIN_MODE_USE:
-		/* usable items (potions, books, ...) arrive with M5 */
-		show_info(w, loot, g_strdup("You cannot use this item."));
+		/* potions and magic items (U5.5); books and maps come later */
+		use_item(w, loot, ctx, item);
 		break;
 	default:
 		break;

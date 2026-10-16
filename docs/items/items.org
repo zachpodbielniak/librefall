@@ -46,7 +46,7 @@ Weapon materials are DFU =WeaponMaterialTypes= (iron 0 .. daedric 9); armor mate
 
 ** Enchantments (placeholder)
 
-=lf_item_add_enchantment(type, param)= records a classic enchantment (DFU =EnchantmentTypes=), =is_enchanted=, =get_enchantment_count=, =get_enchantment= read them.  M3 never applies them; enchanted items do not stack and use the magic weapon animation.  M5 (magic) gives them effects.
+=lf_item_add_enchantment(type, param)= records a classic enchantment (DFU =EnchantmentTypes=), =is_enchanted=, =get_enchantment_count=, =get_enchantment= read them.  M3 never applies them; enchanted items do not stack and use the magic weapon animation.  M5 gives them effects: [[file:magic.org][magic.org]] (U5.5: payloads, held effects, the item maker, MAGIC.DEF items, potions).
 
 ** State
 

@@ -82,6 +82,30 @@ lf_tm5_add_m5_data(const gchar *arena2);
 
 /* --- U5.5 (items) block --- */
 
+/* item template indices the U5.5 tests use (FALL.EXE numbering) */
+#define LF_TM5_TEMPLATE_RING      (135)  /* jewellery group index 2, ring slots */
+#define LF_TM5_TEMPLATE_BOTTLE    (83)   /* useless items 1 group index 1: potions */
+/* the "healing" recipe's ingredients (data/tables/potion-recipes.yaml) */
+#define LF_TM5_INGREDIENT_ELIXIR  (62)
+#define LF_TM5_INGREDIENT_BERRIES (16)
+#define LF_TM5_INGREDIENT_MERCURY (65)
+#define LF_TM5_INGREDIENT_TROLL   (42)
+
+/*
+ * lf_tm5_item_templates:
+ * A template table over lf_ti_templates() and item-groups.yaml whose
+ * templates all carry @enchantment_points (the item maker's capacity).
+ */
+LfItemTemplateTable *
+lf_tm5_item_templates(gint enchantment_points);
+
+/* a new item of FALL.EXE template @template_index (asserts) */
+LfItem *
+lf_tm5_item(
+	LfItemTemplateTable *templates,
+	gint                 template_index
+);
+
 G_END_DECLS
 
 #endif /* LF_TEST_M5_H */

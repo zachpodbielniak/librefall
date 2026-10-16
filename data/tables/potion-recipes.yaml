@@ -1,0 +1,166 @@
+# potion-recipes.yaml - Daggerfall Unity's potion recipes (U5.5)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# M5 U5.5 (m5-items).  Daggerfall Unity declares the twenty classic potion
+# recipes in its effect classes (SetPotionProperties / AssignPotionRecipes:
+# HealFatigue, FortifyStrength, HealHealth, WaterWalking, HealSpellPoints,
+# ElementalResistance, CureDisease, Slowfall, WaterBreathing, Levitate,
+# FreeAction, CurePoison, ChameleonNormal, ShadowNormal,
+# InvisibilityNormal).  They are transcribed here, in classic order (DFU
+# PotionRecipe.classicRecipeKeys), so the recipes exist whichever unit
+# ports the effect itself; lf_potion_register_recipes() indexes them
+# through lf_effect_registry_add_recipe() and skips recipes whose effect
+# is not registered.
+#
+# Fields: effect (the DFU effect key that brews it), name (DFU's text
+# key), display-name (DFU's English string of that key, Internal_Strings),
+# price (gold), texture (record in TEXTURE.205; DFU's default is 11),
+# ingredients (FALL.EXE item template indices, any order), optional
+# duration [base, plus, per-level], chance [base, plus, per-level],
+# magnitude [base-min, base-max, plus-min, plus-max, per-level] (missing
+# components keep DFU's DefaultEffectSettings: every value 1), optional
+# secondary (more effect keys the potion applies with the same settings).
+# Numbers and keys only: no Daggerfall text.  See docs/items/magic.org.
+provenance:
+  source: "Daggerfall Unity Assets/Scripts/Game/MagicAndEffects/Effects/*/*.cs (SetPotionProperties), Game/MagicAndEffects/PotionRecipe.cs, StreamingAssets/Text/Master Localization CSV Files/Internal_Strings.csv (recipe display names)"
+  license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
+data:
+  default-texture: 11
+  recipes:
+    - effect: Heal-Fatigue
+      name: stamina
+      display-name: Stamina
+      price: 25
+      texture: 11
+      ingredients: [59, 30, 27]
+      magnitude: [5, 5, 4, 4, 1]
+    - effect: Fortify-Strength
+      name: orcStrength
+      display-name: Orc Strength
+      price: 50
+      texture: 13
+      ingredients: [61, 71, 59]
+      magnitude: [1, 1, 14, 14, 1]
+    - effect: Heal-Health
+      name: healing
+      display-name: Healing
+      price: 50
+      texture: 15
+      ingredients: [62, 16, 65, 42]
+      magnitude: [5, 5, 9, 9, 1]
+    - effect: WaterWalking
+      name: waterWalking
+      display-name: Water Walking
+      price: 50
+      texture: 32
+      ingredients: [59, 29, 20, 69]
+    - effect: Heal-SpellPoints
+      name: restorePower
+      display-name: Restore Power
+      price: 75
+      texture: 12
+      ingredients: [63, 73, 33, 54]
+      magnitude: [5, 5, 4, 4, 1]
+    - effect: ElementalResistance-Fire
+      name: resistFire
+      display-name: Resist Fire
+      price: 75
+      texture: 34
+      ingredients: [64, 7, 10, 35, 32]
+      chance: [100, 1, 1]
+    - effect: ElementalResistance-Frost
+      name: resistFrost
+      display-name: Resist Frost
+      price: 75
+      texture: 34
+      ingredients: [64, 5, 14, 22]
+      chance: [100, 1, 1]
+    - effect: ElementalResistance-Shock
+      name: resistShock
+      display-name: Resist Shock
+      price: 75
+      texture: 34
+      ingredients: [64, 68, 16]
+      chance: [100, 1, 1]
+    - effect: Cure-Disease
+      name: cureDisease
+      display-name: Cure Disease
+      price: 100
+      texture: 35
+      ingredients: [62, 31, 56]
+      chance: [1, 10, 1]
+    - effect: Slowfall
+      name: slowFalling
+      display-name: Slow Falling
+      price: 100
+      texture: 11
+      ingredients: [59, 26, 24]
+    - effect: WaterBreathing
+      name: waterBreathing
+      display-name: Water Breathing
+      price: 100
+      texture: 32
+      ingredients: [60, 62, 76]
+    - effect: Heal-Health
+      name: healTrue
+      display-name: Heal True
+      price: 100
+      texture: 16
+      ingredients: [62, 16, 14, 37]
+      magnitude: [5, 5, 19, 19, 1]
+    - effect: Levitate
+      name: levitation
+      display-name: Levitation
+      price: 125
+      texture: 11
+      ingredients: [59, 63, 39]
+    - effect: ElementalResistance-Poison
+      name: resistPoison
+      display-name: Resist Poison
+      price: 125
+      texture: 14
+      ingredients: [64, 43, 25]
+      chance: [5, 19, 1]
+    - effect: FreeAction
+      name: freeAction
+      display-name: Free Action
+      price: 125
+      texture: 14
+      ingredients: [64, 41, 8, 28]
+      chance: [5, 19, 1]
+    - effect: Cure-Poison
+      name: curePoison
+      display-name: Cure Poison
+      price: 200
+      texture: 35
+      ingredients: [64, 47, 58, 77]
+      chance: [5, 19, 1]
+    - effect: Chameleon-Normal
+      name: chameleonForm
+      display-name: Chameleon Form
+      price: 200
+      texture: 33
+      ingredients: [60, 63, 9, 11, 16]
+    - effect: Shadow-Normal
+      name: shadowForm
+      display-name: Shadow Form
+      price: 200
+      texture: 33
+      ingredients: [60, 63, 6, 21]
+    - effect: Invisibility-Normal
+      name: invisibility
+      display-name: Invisibility
+      price: 250
+      texture: 33
+      ingredients: [60, 63, 39, 3]
+    - effect: Cure-Disease
+      name: purification
+      display-name: Purification
+      price: 500
+      texture: 35
+      ingredients: [62, 63, 60, 31, 56, 39, 3, 49]
+      chance: [1, 10, 1]
+      magnitude: [5, 5, 19, 19, 1]
+      secondary: [Heal-Health, Invisibility-Normal]

@@ -15,6 +15,7 @@
 #include "combat/lf-combat-private.h"
 #include "ui/windows/chargen/lf-chargen-private.h"
 #include "media/lf-video-player-private.h"
+#include "items/lf-magic-items-private.h"
 
 #include <libregnum.h>
 #include <yaml-glib.h>
@@ -4328,6 +4329,154 @@ test_m4_front_end(void)
 	g_rmdir(saves);
 }
 
+/* --- U5.5 (m5-items): magic items, enchantments, potions --- */
+
+/*
+ * every MAGIC.DEF template becomes an item over the real FALL.EXE
+ * templates: artifacts (all 23 of DFU's ArtifactsSubTypes) identified,
+ * found by their own name, with keyed enchantments; regular items
+ * unidentified, enchanted and worth something; every SPELLS.STD spell
+ * has a classic casting cost; every potion recipe's ingredients are
+ * real ingredient templates
+ */
+static void
+test_m5_magic_items(void)
+{
+	g_autoptr(LfItemTemplateTable) table = NULL;
+	g_autoptr(LfMagicDef) magic = NULL;
+	g_autoptr(LfSpellsStd) spells = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	g_autoptr(LfEffectRegistry) registry = NULL;
+	g_autoptr(GArray) keys = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *magic_path = NULL;
+	g_autofree gchar *spells_path = NULL;
+	guint artifacts;
+	guint regular;
+	guint recipes;
+	guint i;
+
+	if (require_arena2() == NULL)
+		return;
+	table = real_item_templates();
+	if (table == NULL)
+		return;
+	magic_path = data_path("MAGIC.DEF");
+	magic = lf_magic_def_new_from_file(magic_path, &error);
+	g_assert_no_error(error);
+	spells_path = lf_spells_std_find(arena2);
+	if (spells_path != NULL) {
+		spells = lf_spells_std_new_from_file(spells_path, &error);
+		g_assert_no_error(error);
+	}
+	random = lf_random_new(5);
+
+	/* --- the templates --- */
+	g_assert_cmpuint(lf_magic_items_get_artifact_count(magic), ==, 23);
+	artifacts = 0;
+	regular = 0;
+	for (i = 0; i < lf_magic_def_get_count(magic); i++) {
+		const LfMagicItemTemplate *t;
+		g_autoptr(LfItem) item = NULL;
+		guint e;
+
+		t = lf_magic_def_get_template(magic, i);
+		item = lf_magic_items_create_full(magic, i, table, 10, LF_MOBILE_GENDER_MALE, spells,
+		                                  NULL, random, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(item);
+		g_assert_true(lf_item_is_enchanted(item));
+		g_assert_cmpint(lf_item_get_max_condition(item), ==, t->uses);
+		for (e = 0; e < lf_item_get_enchantment_count(item); e++) {
+			gint type;
+			gint param;
+
+			g_assert_true(lf_item_get_enchantment(item, e, &type, &param));
+			g_assert_nonnull(lf_enchant_classic_effect_key(type, param));
+		}
+		if (t->type != LF_MAGIC_ITEM_TYPE_REGULAR) {
+			artifacts++;
+			g_assert_true(lf_item_is_artifact(item));
+			g_assert_true(lf_item_is_identified(item));
+			g_assert_cmpint(lf_item_get_value(item), ==, t->value);
+			g_assert_cmpint(lf_magic_items_find_artifact(magic, t->name), ==, (gint)i);
+		} else {
+			regular++;
+			g_assert_false(lf_item_is_identified(item));
+			if (spells != NULL)
+				g_assert_cmpint(lf_item_get_value(item), >, 0);
+		}
+	}
+	g_test_message("MAGIC.DEF: %u regular items and %u artifacts created", regular, artifacts);
+
+	/* --- the classic casting cost of every spell --- */
+	for (i = 0; spells != NULL && i < lf_spells_std_get_count(spells); i++) {
+		const LfSpellRecord *s;
+
+		s = lf_spells_std_get_record(spells, i);
+		g_assert_cmpint(lf_enchant_classic_casting_cost(s), >=, 5);
+		g_assert_cmpint(lf_enchant_spell_enchant_cost(spells, (gint)s->index), >=, 50);
+	}
+
+	/* --- recipes: real ingredient templates --- */
+	registry = lf_effect_registry_new_builtin();
+	recipes = lf_potion_register_recipes(registry, lf_tables_get_default());
+	keys = lf_effect_registry_get_recipe_keys(registry);
+	g_assert_cmpuint(keys->len, ==, recipes);
+	for (i = 0; i < keys->len; i++) {
+		const LfPotionRecipe *recipe;
+		guint k;
+
+		recipe = lf_effect_registry_get_recipe(registry, g_array_index(keys, gint, i));
+		for (k = 0; k < recipe->ingredient_count; k++) {
+			const LfItemTemplate *template;
+			LfItemGroup group;
+
+			template = lf_item_template_table_get_template(table, recipe->ingredients[k]);
+			g_assert_nonnull(template);
+			group = lf_item_template_table_get_group(table, recipe->ingredients[k], NULL);
+			g_assert_true(template->is_ingredient || group == LF_ITEM_GROUP_GEMS);
+		}
+	}
+	g_test_message("potion recipes indexed: %u", recipes);
+
+	/* every transcribed recipe, registered or not, names real ingredients */
+	{
+		g_autoptr(GVariant) rows = NULL;
+		gsize r;
+
+		rows = lf_tables_lookup(lf_tables_get_default(), "potion-recipes", "recipes");
+		g_assert_nonnull(rows);
+		g_assert_cmpuint(g_variant_n_children(rows), ==, 20);
+		for (r = 0; r < g_variant_n_children(rows); r++) {
+			g_autoptr(GVariant) boxed = NULL;
+			g_autoptr(GVariant) row = NULL;
+			g_autoptr(GVariant) list = NULL;
+			gsize k;
+
+			boxed = g_variant_get_child_value(rows, r);
+			row = g_variant_get_variant(boxed);
+			list = g_variant_lookup_value(row, "ingredients", G_VARIANT_TYPE("av"));
+			g_assert_nonnull(list);
+			for (k = 0; k < g_variant_n_children(list); k++) {
+				g_autoptr(GVariant) cell = NULL;
+				g_autoptr(GVariant) value = NULL;
+				const LfItemTemplate *template;
+				LfItemGroup group;
+				gint index;
+
+				cell = g_variant_get_child_value(list, k);
+				value = g_variant_get_variant(cell);
+				index = (gint)g_variant_get_int64(value);
+				template = lf_item_template_table_get_template(table, index);
+				g_assert_nonnull(template);
+				group = lf_item_template_table_get_group(table, index, NULL);
+				g_assert_true(template->is_ingredient || group == LF_ITEM_GROUP_GEMS);
+			}
+		}
+	}
+}
+
 gint
 main(
 	gint    argc,
@@ -4403,6 +4552,7 @@ main(
 	g_test_add_func("/arena2/m4/chargen-art", test_chargen_art);
 	g_test_add_func("/arena2/m4/chargen-data", test_chargen_data);
 	g_test_add_func("/arena2/m4/front-end", test_m4_front_end);
+	g_test_add_func("/arena2/m5/magic-items", test_m5_magic_items);
 
 	return g_test_run();
 }

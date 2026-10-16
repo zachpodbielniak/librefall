@@ -4,7 +4,7 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M5 contract (U5.0); implemented by U5.5 (m5-items), following Daggerfall
+ * M5 contract (U5.0); implemented by U5.5 (m5-items), ported from Daggerfall
  * Unity's ItemBuilder.CreateRandomMagicItem / CreateRegularMagicItem /
  * CreateItem for artifacts and DaggerfallUnityItem's legacy magic (MIT
  * License, Copyright (C) 2009-2023 Daggerfall Workshop).  Templates and
@@ -37,11 +37,16 @@ G_BEGIN_DECLS
  *
  * DFU `CreateRegularMagicItem` (regular templates) and the artifact
  * creation (artifact templates, flagged with lf_item_set_artifact()):
- * the base item of the template's group and group index, its material,
- * the MAGIC.DEF name, value, uses (condition) and classic enchantments.
+ * regular items get a random base item of the template's group class,
+ * artifacts the base item of their group and group index in their
+ * material; then the MAGIC.DEF name, worth (regular items: the
+ * enchantments' points; artifacts: MAGIC.DEF's value), uses (condition)
+ * and classic enchantments.  Regular items are unidentified, artifacts
+ * identified.  The session behind @templates (if any) supplies the
+ * spells the worth needs and the player's gender.
  *
  * Returns: (transfer full) (nullable): the item; %LF_ERROR_NOT_FOUND for
- *   a bad index; contract stub: %LF_ERROR_NOT_IMPLEMENTED
+ *   a bad index
  */
 LfItem *
 lf_magic_items_create(
@@ -63,8 +68,8 @@ lf_magic_items_create(
  *
  * DFU `CreateRandomMagicItem` (loot, shops): a random regular template.
  *
- * Returns: (transfer full) (nullable): the item; contract stub:
- *   %LF_ERROR_NOT_IMPLEMENTED
+ * Returns: (transfer full) (nullable): the item; %LF_ERROR_NOT_FOUND
+ *   when MAGIC.DEF has no regular template
  */
 LfItem *
 lf_magic_items_create_random(
@@ -80,8 +85,7 @@ lf_magic_items_create_random(
  * @magic_def: MAGIC.DEF
  * @name: an artifact name as MAGIC.DEF spells it (case-insensitive)
  *
- * Returns: the template index of the artifact, -1 when absent; contract
- *   stub: -1
+ * Returns: the template index of the artifact, -1 when absent
  */
 gint
 lf_magic_items_find_artifact(
@@ -93,7 +97,7 @@ lf_magic_items_find_artifact(
  * lf_magic_items_get_artifact_count:
  * @magic_def: MAGIC.DEF
  *
- * Returns: the number of artifact templates; contract stub: 0
+ * Returns: the number of artifact templates
  */
 guint
 lf_magic_items_get_artifact_count(LfMagicDef *magic_def);

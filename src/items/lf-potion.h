@@ -4,7 +4,7 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M5 contract (U5.0); implemented by U5.5 (m5-items), following Daggerfall
+ * M5 contract (U5.0); implemented by U5.5 (m5-items), ported from Daggerfall
  * Unity's EntityEffectManager.DrinkPotion, ItemBuilder.CreatePotion /
  * CreateRandomPotion and DaggerfallPotionMakerWindow's brewing rules (MIT
  * License, Copyright (C) 2009-2023 Daggerfall Workshop).  The recipe
@@ -35,9 +35,10 @@ G_BEGIN_DECLS
  * key, price, settings, ingredient template indices, icon record; U5.5
  * transcribes them into data/tables/potion-recipes.yaml with their
  * provenance) through lf_effect_registry_add_recipe(); recipes of
- * effects that are not registered are skipped.  lf_magic_new() calls it.
+ * effects that are not registered are skipped, a recipe already indexed
+ * for the same effect counts as indexed.  lf_magic_new() calls it.
  *
- * Returns: the number of recipes indexed; contract stub: 0
+ * Returns: the number of recipes indexed
  */
 guint
 lf_potion_register_recipes(
@@ -53,11 +54,12 @@ lf_potion_register_recipes(
  * @stack: how many
  * @error: return location for a #GError
  *
- * DFU `CreatePotion`: a potion item (the recipe's icon) with
- * lf_item_set_potion_recipe().
+ * DFU `CreatePotion`: a glass bottle (useless items group index 1) with
+ * lf_item_set_potion_recipe(), the recipe's price as its value and the
+ * recipe's TEXTURE.205 record as its image.
  *
  * Returns: (transfer full) (nullable): the item; %LF_ERROR_NOT_FOUND for
- *   an unknown recipe; contract stub: %LF_ERROR_NOT_IMPLEMENTED
+ *   an unknown recipe
  */
 LfItem *
 lf_potion_create_item(
@@ -75,10 +77,10 @@ lf_potion_create_item(
  * @random: the random source
  * @error: return location for a #GError
  *
- * DFU `CreateRandomPotion` (loot).
+ * DFU `CreateRandomPotion` (loot): a potion of any registered recipe.
  *
- * Returns: (transfer full) (nullable): the item; contract stub:
- *   %LF_ERROR_NOT_IMPLEMENTED
+ * Returns: (transfer full) (nullable): the item; %LF_ERROR_NOT_FOUND
+ *   without recipes
  */
 LfItem *
 lf_potion_create_random(
@@ -96,10 +98,11 @@ lf_potion_create_random(
  * @error: return location for a #GError
  *
  * DFU `DrinkPotion`: a %LF_BUNDLE_TYPE_POTION caster-only bundle of the
- * recipe's effect and settings, assigned with saving throws bypassed.
+ * recipe's effect (and its secondary effects) with the recipe's
+ * settings, assigned with saving throws and chance bypassed; one bottle
+ * leaves @collection.
  *
- * Returns: %TRUE when drunk; %LF_ERROR_NOT_FOUND for an unknown recipe;
- *   contract stub: %LF_ERROR_NOT_IMPLEMENTED
+ * Returns: %TRUE when drunk; %LF_ERROR_NOT_FOUND for an unknown recipe
  */
 gboolean
 lf_potion_drink(
@@ -117,7 +120,7 @@ lf_potion_drink(
  * The potion maker's match: the recipe whose ingredient set equals the
  * template indices of @ingredients (lf_potion_recipe_key_for_ingredients()).
  *
- * Returns: the recipe key, 0 for none; contract stub: 0
+ * Returns: the recipe key, 0 for none
  */
 gint
 lf_potion_find_recipe(
@@ -131,19 +134,39 @@ lf_potion_find_recipe(
  * @ingredients: (element-type LfItem): ingredient items of the player
  * @error: return location for a #GError
  *
- * The potion maker (DFU DaggerfallPotionMakerWindow): consumes the
- * ingredients and the price, adds the potion (a failed mix wastes the
- * ingredients).
+ * The potion maker (DFU DaggerfallPotionMakerWindow): consumes one of
+ * each ingredient and the recipe's price, adds the potion; a mix that
+ * matches no recipe wastes the ingredients.
  *
  * Returns: (transfer none) (nullable): the potion added to the
- *   inventory; %LF_ERROR_NOT_ALLOWED without gold; contract stub:
- *   %LF_ERROR_NOT_IMPLEMENTED
+ *   inventory (or the stack it joined); %LF_ERROR_NOT_ALLOWED without
+ *   the gold, for an empty cauldron or for an item that is not an
+ *   unenchanted ingredient the player carries (nothing is used);
+ *   %LF_ERROR_NOT_FOUND for a failed mix
  */
 LfItem *
 lf_potion_brew(
 	LfSession  *session,
 	GPtrArray  *ingredients,
 	GError    **error
+);
+
+/**
+ * lf_potion_get_recipe_name:
+ * @registry: the effect registry
+ * @recipe_key: a recipe key
+ *
+ * The recipe's display name (DFU's English string of its text key, from
+ * data/tables/potion-recipes.yaml: "Healing"), else its text key; the
+ * potion windows and item names show it (U5.5 addition).
+ *
+ * Returns: (transfer none) (nullable): the name, %NULL for an unknown
+ *   recipe
+ */
+const gchar *
+lf_potion_get_recipe_name(
+	LfEffectRegistry *registry,
+	gint              recipe_key
 );
 
 G_END_DECLS

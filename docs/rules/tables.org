@@ -84,6 +84,8 @@ The session holds a reference to the default set (=lf_session_get_tables()=); th
 | =races= | U4.2 | per =LfRace= nick: the race's name, NAMEGEN bank, TEXT.RSC description, sound clip, paper doll and head files, resistance flags, backstory labels ([[file:../entity/races.org][entity/races.org]]) | DFU =RaceTemplate.cs=, =MacroHelper.GetNameBank=, =BiogFileMCP= |
 | =class-questions= | U4.2 | the class questionnaire's answer paths: FALL.EXE builds (size, offset) and the fallback table ([[file:../ui/chargen.org][ui/chargen.org]]) | DFU =CreateCharClassQuestions.answerTable=; offsets measured from user-owned files |
 | =starting-spells= | U5.0 | SPELLS.STD ids the classic classes 0 .. 6 start with, and the set a custom class with a magic school uses ([[file:../magic/effects.org][magic/effects.org]]) | DFU =Resources/StartingSpells.txt= (FALL.EXE numbers), =StartGameBehaviour.SetStartingSpells= |
+| =enchantments= | U5.5 | item maker capacity multipliers, gold per point and enchantment cap, the worth of MAGIC.DEF powers, the classic casting cost tables, enemy weapon poison chances, artifact images ([[file:../items/magic.org][items/magic.org]]) | DFU =FormulaHelper= (=GetItemEnchantmentPower=, =CalculateCastingCost=), =ItemBuilder= (=CreateRegularMagicItem=), =ItemHelper=, =DaggerfallItemMakerWindow= |
+| =potion-recipes= | U5.5 | DFU's twenty potion recipes: effect, text key, English name, price, image, ingredient templates, settings, secondary effects ([[file:../items/magic.org][items/magic.org]]) | DFU effects' =SetPotionProperties=, =PotionRecipe.cs=, =Internal_Strings.csv= |
 
 ** The mobiles table: exactly which fields and why
 

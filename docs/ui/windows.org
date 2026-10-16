@@ -61,13 +61,13 @@ One layout serves both (DFU =DaggerfallInventoryWindow= with and without a loot 
 
 ** Lists
 
-The local list holds the player's unequipped items of the selected tab (DFU =FilterLocalItems=): weapons and armor; magic items (enchanted items, none before M5); clothing and miscellaneous (everything that is neither weapon, armor nor ingredient); ingredients (the FALL.EXE template's ingredient flag).  The remote list holds every item of the remote target unfiltered.  Icons are =texture:archive/record/0= from =lf_item_get_inventory_texture()=, or the template's world texture when the item has none (=ItemHelper.GetItemImage=).
+The local list holds the player's unequipped items of the selected tab (DFU =FilterLocalItems=): weapons and armor; magic items (enchanted items and the spellbook, which no other tab shows, DFU =AddLocalItem=, M5 U5.5); clothing and miscellaneous (everything that is neither weapon, armor, ingredient nor magic); ingredients (the FALL.EXE template's ingredient flag).  The remote list holds every item of the remote target unfiltered.  Icons are =texture:archive/record/0= from =lf_item_get_inventory_texture()=, or the template's world texture when the item has none (=ItemHelper.GetItemImage=).
 
 ** Actions
 
 | Click on                | Info mode   | Equip mode                                    | Remove mode                                          | Use mode |
 |-------------------------+-------------+-----------------------------------------------+------------------------------------------------------+----------|
-| a local item            | info box    | =lf_equip_table_equip()=; "You cannot equip this." otherwise | inventory: =lf_loot_system_drop()= at the player's feet (the pile becomes the remote target); loot window: moved into the container | "You cannot use this item." (usable items arrive with M5) |
+| a local item            | info box    | =lf_equip_table_equip()=; "You cannot equip this." otherwise | inventory: =lf_loot_system_drop()= at the player's feet (the pile becomes the remote target); loot window: moved into the container | a potion is drunk (=lf_potion_drink()=); an item with a used power closes the window and is used (=lf_enchant_use_item()=); otherwise "You cannot use this item." (M5 U5.5, [[file:../items/magic.org][items/magic.org]]) |
 | a remote item           | info box    | =lf_loot_system_take()=                       | =lf_loot_system_take()=                              | =lf_loot_system_take()= |
 | the remote icon         | =lf_loot_system_take_all()= in every mode | | | |
 | the paper doll, an accessory slot | info box | =lf_equip_table_unequip()= | =lf_equip_table_unequip()= | =lf_equip_table_unequip()= |

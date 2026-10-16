@@ -12,6 +12,8 @@
 #include <librefall.h>
 #include "fixtures/lf-test-m5.h"
 #include "fixtures/lf-test-writer.h"
+#include "fixtures/lf-test-items.h"
+#include "items/lf-items-private.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
@@ -167,3 +169,42 @@ lf_tm5_add_m5_data(const gchar *arena2)
 /* --- U5.4 (windows) block --- */
 
 /* --- U5.5 (items) block --- */
+
+LfItemTemplateTable *
+lf_tm5_item_templates(gint enchantment_points)
+{
+	g_autoptr(GVariant) data = NULL;
+	g_autoptr(GError) error = NULL;
+	LfItemTemplate *templates;
+	LfItemTemplateTable *table;
+	guint i;
+
+	templates = lf_ti_templates();
+	for (i = 0; i < LF_TI_TEMPLATE_COUNT; i++)
+		templates[i].enchantment_points = enchantment_points;
+	data = lf_ti_table_data("item-groups");
+	table = lf_item_template_table_new_from_data(NULL, templates, LF_TI_TEMPLATE_COUNT, data,
+	                                             &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(table);
+	lf_ti_templates_free(templates);
+	return table;
+}
+
+LfItem *
+lf_tm5_item(
+	LfItemTemplateTable *templates,
+	gint                 template_index
+){
+	g_autoptr(GError) error = NULL;
+	LfItemGroup group;
+	LfItem *item;
+	gint group_index;
+
+	group = lf_item_template_table_get_group(templates, template_index, &group_index);
+	g_assert_cmpint(group, !=, LF_ITEM_GROUP_NONE);
+	item = lf_item_new(templates, group, group_index, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(item);
+	return item;
+}
