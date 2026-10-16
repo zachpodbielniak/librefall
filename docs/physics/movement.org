@@ -1,0 +1,161 @@
+#+title: Player movement
+#+description: Climbing, hanging, rappelling, swimming, water walking, levitation, jumping, crouching, falls, head bob and footsteps of the player, ported from Daggerfall Unity
+#+authors: Zach Podbielniak
+#+categories: librefall physics player movement
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The movement lane completes =LfPlayerMotor= ([[file:player-motor.org][player-motor.org]]) with the remaining motors of Daggerfall Unity's player (MIT, see [[file:../licenses.org][licenses.org]]): =ClimbingMotor=, =HangingMotor=, =RappelMotor=, the swimming half of =LevitateMotor=, =PlayerEnterExit='s water tests, =PlayerFootsteps='s cadence and =HeadBobber=.  It adds four pieces around the motor:
+
+| Piece | Files | Role |
+|-------+-------+------|
+| motor modes | =src/physics/lf-player-motor.c=, =lf-motor-climb.c=, =lf-motor-swim.c=, =lf-player-motor-private.h=, =lf-motor-types.{h,c}= | the step of every mode, the =LfMotorMode= / =LfWaterDepth= enums, =LfMotorAbilities=, signals, save state |
+| water | =src/physics/lf-water.{h,c}=, the water planes of =LfCollisionWorld= | where the player swims; see [[file:water.org][water.org]] |
+| session rules | =src/physics/lf-movement.{h,c}= | breath and drowning, the player's skills into the motor, tallies, fatigue, HUD messages, water sounds, the save section |
+| presentation | =src/physics/lf-head-bobber.{h,c}=, =src/physics/lf-water-renderer.{h,c}=, =src/physics/lf-movement-feature.c= | the head bob, the water surfaces, the underwater tint; the =movement= feature wires the last two in the windowed game for now |
+
+The session and game wiring that still has to land in shared files is listed in [[file:../design/lane-requests/movement.org][design/lane-requests/movement.org]].  Until then: swimming works everywhere with no wiring (the motor reads the collision world's water), the windowed game gets breath, water rendering and the tint from the =movement= feature, and headless sessions get breath through =lf_movement_get_for_session()= (tests, scripts).
+
+* Modes
+
+=lf_player_motor_get_mode()= says which motor moved the body in the last step; =LfPlayerMotor::mode-changed= fires on every change.
+
+| Mode (nick) | Daggerfall Unity | Entered | Left |
+|-------------+------------------+---------+------|
+| =ground= | =PlayerMotor=, =FrictionMotor=, =AcrobatMotor= | default | |
+| =swim= | =LevitateMotor.IsSwimming= | capsule centre + 0.30 below a water surface, or standing on an exterior water tile without water walking | the centre rises above that, water walking stands on the surface |
+| =climb= | =ClimbingMotor= | a skill check after pushing against a wall | the input lets go, the wall ends (the top is reached), a slip reaches the ground, levitation |
+| =hang= | =HangingMotor= (DFU ships it disabled) | advanced climbing: climbing into a ceiling and pushing on, or a rappel meeting a ceiling | jump or crouch, no ceiling in reach |
+| =rappel= | =RappelMotor= | advanced climbing: walking backwards off a ledge | the climb catches the face, the ground |
+| =levitate= | =LevitateMotor.IsLevitating= | the Levitate effect | the effect ends |
+| =noclip= | | =debug.noclip= | |
+
+=lf_player_motor_get_state()= keeps its =LfMotorState= meaning for the ground modes; climbing, hanging and swimming report =walk= while moving and =idle= otherwise (so the running tally and footsteps of other systems stay quiet), a rappel reports =fall=, levitation =fall= as before.
+
+* One step
+
+The order of =PlayerMotor.FixedUpdate=:
+
+1. noclip and =FreezeMotor= (a restored climb holds still for a second, then cancels its movement);
+2. effect flags (paralysis zeroes the input; levitation takes over and lets go of walls and water);
+3. *water* (=PlayerEnterExit=): the depth of the body (see below); the first swimming step emits =LfPlayerMotor::splash= and cancels the movement, so a fall into water never lands;
+4. *height* (=PlayerHeightChanger.DecideHeightAction=): an exterior water tile sinks the body to 0.3 over 0.4 s (=controllerSwimHeight=, =timerSlow=); a climber stands; a dungeon swimmer off the bottom is crouched (=forcedSwimCrouch=, =timerMedium=); otherwise crouch follows the input; standing up needs head room;
+5. *speed* (=UpdateSpeed=): base walk (or crouch, out of water) speed, run or sneak, then the swim speed in water without water walking; a climber keeps the speed it had;
+6. moving platform;
+7. *rappel*, *climbing*, *hanging* checks (each may move the body);
+8. a climbing or hanging body is done; a swimming body takes the swim step; a rappelling body (moved by the rappel) is done;
+9. the ground and air step of [[file:player-motor.org][player-motor.org]], with the Jumping skill, water walking and the exterior tile's rules;
+10. the footstep cadence.
+
+* Climbing (ClimbingMotor)
+
+| Constant | Value | DFU |
+|----------+-------+-----|
+| start check | base 70 after 14 classic ticks (0.77 s) pushing into the wall without sliding more than 0.12 | =startClimbMinChance=, =startClimbSkillCheckFrequency=, =startClimbHorizontalTolerance= |
+| catching a wall while falling | base 40 after 5 ticks, tolerance 0.9 (advanced) | =graspWallMinChance= |
+| continue check | base 50 every 15 ticks | =continueClimbMinChance= |
+| regain hold | base 20 every 5 ticks while slipping | =regainHoldMinChance= |
+| climbing speed | speed / 3, doubled by the Climbing effect | =PlayerSpeedChanger.GetClimbingSpeed= |
+| classic tick | 0.0549254 s | =systemTimerUpdatesDivisor= |
+
+The chance (=FormulaHelper.CalculateClimbingChance=): skill = Climbing + 30 for a Khajiit (=LfMotorAbilities.climbing_bonus=), doubled by the Climbing effect, clamped to 5..95; chance = =lerp(base, 100, skill / 100) + lerp(0, 10, luck / 100)=; a failed d100 still succeeds while the feet are under water (nobody drowns at a wall).  Every check emits =LfPlayerMotor::skill-used= with =LF_SKILL_CLIMBING= (=TallySkill=).  The dice are the session's =LfRandom= (=lf_player_motor_set_random()=), the motor's own seed-0 source otherwise.
+
+While holding on, the climber pushes into the wall at the full speed and rises at the climbing speed; the wall direction comes from rays at the feet, the middle and the head of the capsule.  The wall counts as touched while the capsule's side is within its radius + 0.1 of it (DFU reads =CollisionFlags.Sides=; libregnum's mover resolves a push into an already touching wall by depenetration as often as by a blocked sweep, so the rays decide).  When the wall ends below the feet the climb stops and the push carries the body over the edge onto the top.  A failed continue check makes the climber slip: gravity takes over, the fall counts from the slip, and landing ends the climb with ordinary fall damage.  A climber who held on never takes fall damage (=CheckFallingDamage=).
+
+Without =enhancements.advanced-climbing= (DFU's =AdvancedClimbing=, off by default; =lf_player_motor_set_advanced_climbing()=) the climber lets go when forward is released.  With it:
+
+- the climber keeps hold without input; back climbs down, strafe moves along the wall at the climbing speed; ground within 0.12 below ends a climb down;
+- jump or crouch let go; letting go counts as standing on the wall for that step (=WallEject=), so jump jumps off it at once;
+- a climb without anything in front any more goes up without further checks (=overrideSkillCheck=: the top is reached);
+- *hanging* (=HangingMotor=): a climber whose head touches a ceiling and keeps pushing forward for 10 ticks hangs; the hanger moves along the ceiling at the climbing speed (pressed into it, at least 0.2 units/s up), grip checks at chance 100 (they always hold, but train Climbing); jump, crouch or the end of the ceiling drop the body;
+- *rappelling* (=RappelMotor=): walking backwards off a ledge (falling, not jumping, not just climbing) with at least 2 units of drop below finds the ledge's face 0.25 below its top in front of the player, swings the body down 1.6 over 0.7 s (out from the face by 0.17 at the middle, =CurlDown=), then grapples towards the face at 1.15 x the walking speed for at most 1 unit; the climb catches the face at once (rappel leniency: tolerance 2, no wait) and a held back climbs down.  A save is refused while rappelling (=lf_player_motor_can_save()=).
+
+Simplifications against DFU: no corner wrapping while strafing (=PlayerMoveScanner='s adjacent surface search), only the "down behind" rappel, no air control while rappelling, the swoop moves through the collision world instead of setting the transform, and moving action objects and enemies are not refused as walls.
+
+* Swimming
+
+=LfWaterDepth= (=lf_player_motor_get_water_depth()=, =lf_water_classify_depth()=) compares the capsule centre with the surface the way =PlayerEnterExit= and =PlayerFootsteps= do (DFU's positions are capsule centres; its 0.95 correction is folded into the offsets):
+
+| Depth | Test | Meaning |
+|-------+------+---------|
+| =submerged= | centre + 0.95 below the surface | the head is under: breath runs |
+| =swimming= | centre + 0.30 below | swimming |
+| =shallow= | centre - 0.57 below | wading (splash footsteps) |
+| =none= | otherwise | dry |
+
+A swimmer (=LevitateMotor= swimming) has no gravity and no buoyancy: the heading's forward and strafe input moves it horizontally at the swim speed =base * swimming / 200 + base / 4= (=GetSwimSpeed= of the walking base speed), =up= > 0 rises and =up= < 0 or crouch sinks at the same speed, rising stops once centre + 0.32 reaches the surface (the eyes just above it), and an overencumbered player (carried weight x 4 > 250 kg, not in god mode) sinks whatever is pressed.  On the bottom the swimmer walks (steps work).  Climbing out works through the climbing rules (the checks never fail with the feet under water).  Jumping is impossible while swimming.
+
+*Water walking* (the Water Walking effect): in water the player swims at the walking speed and never sinks, and, as classic does, a body at or above a surface stands on it as on a floor (it lands there, walks, jumps; footsteps splash shallow).
+
+*Exterior water tiles*: outside, water is terrain tile record 0.  =lf_player_motor_set_on_water_tile()= tells the motor (the overworld query is a lane request); without water walking the body sinks to 0.3, moves at the swim speed, cannot jump, and a fall landing there does no damage (=CheckFallingDamage=: tile 0).
+
+Where the water is: [[file:water.org][water.org]].
+
+* Levitation
+
+The Levitate effect (M5) flies at 4 units/s (=standardLevitateMoveSpeed=) along the look: =LfMotorInput.pitch= (positive up) tilts forward flight as DFU's camera =TransformDirection= does; =up= / jump rises, =up= < 0 / crouch sinks; no gravity; a levitating player stands (=DoStanding=), lets go of walls and ceilings and never swims.
+
+* Jumping, falling, slopes, crouching
+
+- Jump speed (=AcrobatMotor.HandleJumpInput=): 4.5 x (1 + Jumping x 0.5 / 100 + 0.1 with Athleticism + 0.1 more with Improved Athleticism + 0.6 with the Jumping effect), x 0.8 crouched; after 0.1 s on the ground or right after letting go of a wall.  No jumps while slow falling or on an exterior water tile.
+- Fall damage (=PlayerHealth.ApplyPlayerFallDamage=): =(int)(5 * (fall - 5))= beyond 5 units, measured from where the fall started; slips count from the slip; a fall into water is cancelled by the splash; landing on a water tile does none; a climber who held on, a hanger, a levitator, a slow faller and a rappel start no fall.
+- Slopes and friction: walkable up to 45 degrees (=LF_PLAYER_MOTOR_MAX_SLOPE=); DFU's =FrictionMotor= slides only with =slideWhenOverSlopeLimit=, which is off, so steeper faces simply block (libregnum's controller treats them as walls).
+- Crouch and sneak: 0.9 capsule, crouch speed =(S + 50) / 39.5= out of water; sneak =walk / 2 - 1 / 39.5=, half volume footsteps.
+
+* Footsteps
+
+=LfPlayerMotor::footstep= (depth, volume) fires every 2.5 units of horizontal travel (=WalkStepInterval=, also used running) on the ground or in water, volume 0.5 below half speed (sneaking, crouching out of water), never while climbing, hanging, rappelling, levitating or airborne; losing the ground restarts the count; a jump of more than 5 units is a teleport.  The depth says which clip: =none= a dry step (=LfSoundEvents= plays those today), =shallow= =SplashSmallLow=, =swimming= / =submerged= =SplashSmall= (classic's "submerged footstep", played all the time in water).  =LfMovement= plays the water clips and the large splash.
+
+* Head bob (HeadBobber)
+
+=LfHeadBobber= computes the first-person eye offset (sideways, up) and nod (pitch, yaw degrees) from the motor every frame: styles crouching (0.08 / 0.07, nod 0.5 / 0.2), walking (0.045 / 0.062, 0.25 / 0.1), running (0.09 / 0.11, 0.6 / 0.15), horse, swimming (none); the timer advances with the horizontal speed x 1.25; starting eases in over half a cycle, stopping eases back to rest over 0.5 s; landing or entering water dips the eye by 0.17 and back over 0.1 + 0.1 s (slower in water).  Nothing bobs while climbing, hanging, levitating or airborne; =controls.head-bobbing= off resets it.  DFU's landing bounce never fires out of water because its Update returns while airborne before the bounce could notice; here leaving the ground primes it.  =LfGame= still applies its own simple bob until the lane request replaces it with this.
+
+* Ladders
+
+Interior ladders are the activation's (=DaggerfallLadder=: the nearest ladder markers teleport the player up or down; [[file:../interact/activation.org][interact/activation.org]]).  Dungeon ladders and rough walls are climbed with the climbing rules above, as in DFU.
+
+* The motor's character values (LfMotorAbilities)
+
+| Field | Default | From the player (=lf_movement_sync()=) |
+|-------+---------+--------------------------------|
+| =running= | 50 | live Running |
+| =jumping= | 0 | live Jumping |
+| =swimming= | 50 | live Swimming |
+| =climbing= | 50 | live Climbing |
+| =luck= | 50 | live Luck |
+| =climbing_bonus= | 0 | 30 for a Khajiit |
+| =athleticism= | no | the career's talent |
+| =improved_athleticism= | no | the Improved Athleticism effect |
+| =overencumbered= | no | encumbrance x 4 > 250, not in god mode |
+
+Jumping 0 keeps the plain 4.5 jump speed of a motor without a player (scripts, tests).
+
+* LfMovement (session rules)
+
+=lf_movement_new(session)= (or =lf_movement_get_for_session()=) attaches itself:
+
+| When | What | DFU |
+|------+------+-----|
+| =pre-update= | abilities, the session's dice and =enhancements.advanced-climbing= (when the configuration has the key) into the motor; binds the player's effect manager to the motor | |
+| =LfWorld::space-changed=, =origin-shifted= | the water of the new space (=lf_collision_world_fill_water()=) as the motor's =LfWater=; breath back to air | =PlayerEnterExit= |
+| =post-update=, per classic tick | breath: submerged without Water Breathing and not levitating, a deep breath of =Endurance / 2= when the head goes under, one point every 19 ticks (Argonians keep it half of the time), at 0 the player dies (=lf_entity_die()=, not in god mode); air clears it | =PlayerEntity.FixedUpdate= |
+| =post-update=, per game minute (not resting) | climbing: the climbing fatigue loss (22) instead of the default (11); swimming: a failed Swimming roll (never an Argonian) loses the swimming amount (44), every minute tallies Swimming | =PlayerEntity.Update= |
+| =post-update= | "You are carrying too much to stay afloat." once while sinking | =PlayerEnterExit= |
+| =LfPlayerMotor::skill-used= | =lf_player_tally_skill()= | =TallySkill= |
+| =LfPlayerMotor::mode-changed= | "Climbing mode.", "Hanging mode.", "Rappel mode." | HUD texts |
+| =LfPlayerMotor::splash=, =footstep= | =SplashLarge=, =SplashSmall=, =SplashSmallLow= through =lf_session_play_sound()= | =PlayerFootsteps= |
+
+The guilds' =DeepBreath= bonus (Kynareth temple ranks) belongs to the guild lane.  =LfMovement:breath= notifies for a breath bar; =lf_movement_get_max_breath()= gives its scale.
+
+* Saving
+
+=lf_player_motor_save_state()= is an =a{sv}= (=version= 1, =mode=, =feet=, =move=, =height=, =crouched=, =grounded=, =jumping=, =falling=, =fall-start=, =swimming=, =climbing=, =slipping=, =climb-start-timer=, =climb-continue-timer=, =wall-direction=, =hanging=); =lf_player_motor_restore_state()= validates everything first (types, finite values, ranges, a horizontal unit wall direction, no rappel) and changes nothing on error.  A restored climb or hang counts as touching its wall (=touchingSidesRestoreForce=) and freezes the motor for a second (=FreezeMotor=), as =ClimbingMotor.RestoreSaveData=.  =LfMovement= saves it with the breath in the =movement= section (=lf_save_game_register_section()=); the section refuses to save during a rappel.
+
+* Tests
+
+=tests/test-movement.c=: water regions, depths, fog and RDB levels; the collision world's water split (rays and capsules pass, the motor swims in it with or without an =LfWater=, floating origin); the dungeon builder's water planes; climbing onto a block (top reached), letting go (fall distance, no damage), slipping (seeded poor climber), advanced climbing (holding, strafing, down, wall eject jump), hanging under a ceiling (moving along it, dropping), rappelling off a 10 high ledge (rappel then climb down without damage, refusing saves, a plain damaging fall without the option); swimming (splash without landing, no gravity, swim crouch, swim speed, surfacing cap, submerging, sinking when overencumbered, leaving the water); climbing out of water with a poor climber; water walking (landing on the surface, shallow steps) and levitation along the look pitch; an exterior water tile; the jump skill; footsteps (cadence, sneaking volume, wading, standing still); the head bobber; motor save state (round trips, the freeze, bad states); =LfMotorAbilities=; the renderer's mesh; and with a session: abilities from the player, the save section, breath and drowning, Swimming tallies, Water Breathing, climbing tallies and messages, a quicksave and quickload in the middle of a climb.
+
+=make build/release/tests/arena2/test-arena2-movement= (until the Makefile runs it with =test-arena2=): scans every dungeon's blocks for water levels (4232 dungeons, 2436 with water, 32 of 187 RDB blocks hold water), enters wet dungeons headless, checks the movement's water against =lf_water_new_for_dungeon()=, finds a submerged floor (Maorn's Guard in the Alik'r Desert: a floor at 1.62 under water at 6.20), puts the player there and checks that it swims, holds its breath and surfaces with the head at the water, and that water creatures spawned below the water.

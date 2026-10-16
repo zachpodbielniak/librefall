@@ -24,6 +24,8 @@
 #include "config/lf-config.h"
 #include "hooks/lf-hook-bus.h"
 #include "physics/lf-collision-world.h"
+#include "physics/lf-motor-types.h"
+#include "physics/lf-water.h"
 
 G_BEGIN_DECLS
 
@@ -112,9 +114,16 @@ G_BEGIN_DECLS
  * @sneak: sneak; the caller resolves `controls.toggle-sneak`
  * @crouch: crouch
  * @jump: start a jump this step (on the ground only)
+ * @pitch: look pitch in degrees, positive up (the #LfCameraRig
+ *   convention); levitation flies along the look as Daggerfall Unity's
+ *   LevitateMotor does (movement lane; 0 keeps flight level)
  *
  * Movement intent for one motor step, decoupled from devices like
  * #LfRigInput so scripts (`lf.player.move`) and tests drive it.
+ *
+ * Swimming and levitation rise with @up > 0 and sink with @up < 0 or
+ * @crouch; with `enhancements.advanced-climbing`, @jump or @crouch let
+ * go of a wall or ceiling.
  */
 typedef struct {
 	gfloat   forward;
@@ -125,6 +134,7 @@ typedef struct {
 	gboolean sneak;
 	gboolean crouch;
 	gboolean jump;
+	gfloat   pitch;
 } LfMotorInput;
 
 #define LF_TYPE_PLAYER_MOTOR (lf_player_motor_get_type())
@@ -352,6 +362,215 @@ lf_player_motor_get_noclip(LfPlayerMotor *self);
 gfloat
 lf_player_motor_get_last_fall_distance(LfPlayerMotor *self);
 
+/* ------------------------------------------------------------------ */
+/* Movement lane: climbing, hanging, rappelling, swimming, levitation   */
+
+/**
+ * LF_PLAYER_MOTOR_SWIM_HEIGHT:
+ *
+ * Capsule height on an exterior water tile (PlayerHeightChanger
+ * `controllerSwimHeight`): the body sinks so the eyes are at the water.
+ */
+#define LF_PLAYER_MOTOR_SWIM_HEIGHT (0.30f)
+
+/**
+ * LF_PLAYER_MOTOR_STEP_INTERVAL:
+ *
+ * Horizontal distance between two #LfPlayerMotor::footstep signals,
+ * walking or running (PlayerFootsteps.WalkStepInterval, matched to
+ * classic).
+ */
+#define LF_PLAYER_MOTOR_STEP_INTERVAL (2.5f)
+
+/**
+ * LF_PLAYER_MOTOR_CLASSIC_TICK:
+ *
+ * Seconds per tick of classic's system timer (PlayerMotor
+ * `systemTimerUpdatesDivisor`); climbing, hanging and breath count in
+ * these ticks.
+ */
+#define LF_PLAYER_MOTOR_CLASSIC_TICK (0.0549254f)
+
+/**
+ * lf_player_motor_get_mode:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: which movement mode ran the last step
+ */
+LfMotorMode
+lf_player_motor_get_mode(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_set_abilities:
+ * @self: an #LfPlayerMotor
+ * @abilities: the skills and talents to use from the next step
+ *
+ * Out-of-range skills are clamped to 0..100 (bonus to 0..100).
+ */
+void
+lf_player_motor_set_abilities(
+	LfPlayerMotor          *self,
+	const LfMotorAbilities *abilities
+);
+
+/**
+ * lf_player_motor_get_abilities:
+ * @self: an #LfPlayerMotor
+ * @out: (out caller-allocates): the abilities in use
+ */
+void
+lf_player_motor_get_abilities(
+	LfPlayerMotor    *self,
+	LfMotorAbilities *out
+);
+
+/**
+ * lf_player_motor_set_random:
+ * @self: an #LfPlayerMotor
+ * @random: (nullable): the dice for climbing skill checks (the
+ *   session's), %NULL for the motor's own (seed 0)
+ */
+void
+lf_player_motor_set_random(
+	LfPlayerMotor *self,
+	LfRandom      *random
+);
+
+/**
+ * lf_player_motor_set_advanced_climbing:
+ * @self: an #LfPlayerMotor
+ * @advanced: Daggerfall Unity's AdvancedClimbing option
+ *   (`enhancements.advanced-climbing`): climb down and sideways, let go
+ *   with jump or crouch (and jump off the wall), hang from ceilings,
+ *   rappel down a ledge walked off backwards
+ */
+void
+lf_player_motor_set_advanced_climbing(
+	LfPlayerMotor *self,
+	gboolean       advanced
+);
+
+/**
+ * lf_player_motor_get_advanced_climbing:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: whether advanced climbing is on (initially off, as DFU)
+ */
+gboolean
+lf_player_motor_get_advanced_climbing(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_set_water:
+ * @self: an #LfPlayerMotor
+ * @water: (nullable): the water of the active space, %NULL for the
+ *   collision world's water
+ *
+ * The motor swims where the water says the capsule is deep enough.
+ * Without an #LfWater it reads the collision world's water planes
+ * (lf_collision_world_get_water_surface(): the dungeon builder puts one
+ * over every block with a water level), so a session swims with no
+ * further wiring; #LfMovement hands over the same water as an #LfWater.
+ */
+void
+lf_player_motor_set_water(
+	LfPlayerMotor *self,
+	LfWater       *water
+);
+
+/**
+ * lf_player_motor_get_water:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: (transfer none) (nullable): the water set with
+ *   lf_player_motor_set_water(), %NULL when the collision world's water
+ *   is used
+ */
+LfWater *
+lf_player_motor_get_water(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_set_on_water_tile:
+ * @self: an #LfPlayerMotor
+ * @on_water: the player stands on an exterior water tile (terrain tile
+ *   record 0, PlayerMotor.GetOnExteriorWaterMethod)
+ *
+ * Outside, water is a terrain tile: without water walking the player
+ * swims (capsule sunk to %LF_PLAYER_MOTOR_SWIM_HEIGHT, swim speed, no
+ * jumping, no fall damage on landing in it).
+ */
+void
+lf_player_motor_set_on_water_tile(
+	LfPlayerMotor *self,
+	gboolean       on_water
+);
+
+/**
+ * lf_player_motor_get_water_depth:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: how deep the player was in water after the last step
+ */
+LfWaterDepth
+lf_player_motor_get_water_depth(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_is_slipping:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: %TRUE while a failed climbing check makes the player slide
+ *   down the wall (ClimbingMotor.IsSlipping)
+ */
+gboolean
+lf_player_motor_is_slipping(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_can_save:
+ * @self: an #LfPlayerMotor
+ *
+ * Daggerfall Unity refuses to save in the middle of a rappel
+ * (RappelMotor's prevent-save condition).
+ *
+ * Returns: %FALSE while rappelling
+ */
+gboolean
+lf_player_motor_can_save(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_save_state:
+ * @self: an #LfPlayerMotor
+ *
+ * The motor's state as an `a{sv}` dictionary: feet, velocity, height,
+ * posture, the fall in progress, the mode and the climbing and hanging
+ * state (ClimbingMotor's AdvancedClimbingData_v1 and more).
+ *
+ * Returns: (transfer full): the state
+ */
+GVariant *
+lf_player_motor_save_state(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_restore_state:
+ * @self: an #LfPlayerMotor
+ * @state: a state from lf_player_motor_save_state()
+ * @error: return location for a #GError
+ *
+ * Validates the whole state first; on error nothing changes.  A
+ * restored climb or hang holds still for one second
+ * (PlayerMotor.FreezeMotor) before input moves the body again.
+ *
+ * Returns: %TRUE on success
+ */
+gboolean
+lf_player_motor_restore_state(
+	LfPlayerMotor  *self,
+	GVariant       *state,
+	GError        **error
+);
+
 G_END_DECLS
+
+#include "physics/lf-head-bobber.h"
+#include "physics/lf-movement.h"
+#include "physics/lf-water-renderer.h"
 
 #endif /* LF_PLAYER_MOTOR_H */

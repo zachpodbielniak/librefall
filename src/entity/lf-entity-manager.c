@@ -38,9 +38,6 @@
 /* how far below a marker walkers look for the floor */
 #define GROUND_PROBE_DROP (8.0f)
 
-/* how far above a marker a water surface is looked for */
-#define WATER_PROBE_RISE (60.0f)
-
 /* the owner tag of the manager's hook handlers */
 #define HOOK_OWNER "entity-manager"
 
@@ -592,24 +589,22 @@ place_on_ground(
 
 /*
  * in_water:
- * Whether @position is below a dungeon water surface: the first thing
- * straight above it is a water triangle.
+ * Whether @position is below a dungeon water surface (RDBLayout.AddEnemy
+ * compares the marker with the block's water level).  The water planes
+ * are the dungeon builder's water-tagged triangles, which the collision
+ * world keeps as water rectangles (movement lane).
  */
 static gboolean
 in_water(
 	LfEntityManager *self,
 	const gfloat    *position
 ){
-	LfCollisionHit hit;
-	gfloat up[3];
+	gfloat surface;
 
 	if (self->collision == NULL)
 		return FALSE;
-	up[0] = 0.0f;
-	up[1] = 1.0f;
-	up[2] = 0.0f;
-	return lf_collision_world_raycast(self->collision, position, up, WATER_PROBE_RISE, &hit) &&
-	       hit.tag == LF_COLLISION_TAG_WATER;
+	return lf_collision_world_get_water_surface(self->collision, position, &surface) &&
+	       surface > position[1];
 }
 
 /* the dungeon type of the world's location (DFU DungeonTypes), -1 none */

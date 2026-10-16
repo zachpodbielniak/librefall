@@ -35,6 +35,10 @@ Privateer's Hold (real data, =make test-arena2=): about 8 200 collision triangle
 
 Dungeon models reference archives 119, 120, 122, 123, 124 and 168; a six-entry table replaces them (=lf_model_batch_set_dungeon_textures()=).  The default table keeps them unchanged.  Door archive 74 gets the location's climate offset added.  Seeded classic and DFU-alternate random tables are planned with the dungeon gameplay phase.
 
+* Water (movement lane)
+
+A block whose start marker carries a water level (its sound index, =lf_water_rdb_block_level()=) gets two =LF_COLLISION_TAG_WATER= triangles over its whole square at the surface height (=add_block_water()=, =RDBLayout.AddWater=).  The collision world keeps them as water, not as surfaces: see [[file:../physics/water.org][physics/water.org]].
+
 * Not yet built
 
-Enemies (random and fixed), treasure, water levels (no water collision tag is emitted yet) and the 3D automap.  Running the actions is =LfActionSystem='s job (M2 unit U2.5).
+The 3D automap.  Enemies and treasure came with M3; water levels with the movement lane (below).  Running the actions is =LfActionSystem='s job (M2 unit U2.5).

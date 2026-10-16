@@ -38,6 +38,18 @@ One root =LrgCollisionMesh= without triangles of its own holds everything as ins
 
 Terrain ray casts march the height field in steps of =max(0.25, max_distance / 4096)= units and bisect the crossing 24 times; normals come from finite differences 0.25 units apart.
 
+* Water (movement lane)
+
+Static triangles tagged =LF_COLLISION_TAG_WATER= (the dungeon builder's water planes) never enter a mesh: nothing stands on classic water and no ray stops at it (Daggerfall Unity's plane has no collider).  Each static mesh and chunk keeps them as water rectangles (a triangle's X/Z bounds at its height, duplicates merged), moved by =translate()=; water in an object's shape is dropped.
+
+| Function | Semantics |
+|----------+-----------|
+| =lf_collision_world_get_water_surface(position, &surface)= | the highest water surface over the position's X/Z (it is under water when the surface is above it) |
+| =lf_collision_world_fill_water(water)= | clears an =LfWater= and adds every rectangle, in engine space, with its classic level |
+| =lf_collision_world_get_water_count()= | rectangles of the static geometry |
+
+The player motor and the entity manager read the water this way; see [[file:water.org][water.org]].
+
 * In-library helpers
 
 =src/physics/lf-physics-private.h= (not installed, not introspected):

@@ -1,0 +1,293 @@
+/*
+ * lf-player-motor-private.h - the player motor's state, shared by its
+ * movement modes
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Not installed and not introspected.  LfPlayerMotor is one object
+ * whose step is split over files as Daggerfall Unity splits it over
+ * components: lf-player-motor.c (PlayerMotor, AcrobatMotor,
+ * FrictionMotor, PlayerSpeedChanger, PlayerHeightChanger,
+ * PlayerGroundMotor, LevitateMotor's levitation), lf-motor-climb.c
+ * (ClimbingMotor, HangingMotor, RappelMotor, the PlayerMoveScanner rays
+ * they use) and lf-motor-swim.c (PlayerEnterExit's water tests,
+ * LevitateMotor's swimming, the footstep cadence of PlayerFootsteps).
+ * See docs/physics/movement.org.
+ */
+
+#ifndef LF_PLAYER_MOTOR_PRIVATE_H
+#define LF_PLAYER_MOTOR_PRIVATE_H
+
+#include "librefall.h"
+
+G_BEGIN_DECLS
+
+/* RappelMotor.RappelStage (Activated is folded into the first swoop) */
+typedef enum {
+	LF_RAPPEL_INACTIVE,
+	LF_RAPPEL_SWOOPING,
+	LF_RAPPEL_GRAPPLING
+} LfRappelStage;
+
+/* the motor's signals */
+enum {
+	LF_MOTOR_SIGNAL_FOOTSTEP,
+	LF_MOTOR_SIGNAL_SPLASH,
+	LF_MOTOR_SIGNAL_SKILL_USED,
+	LF_MOTOR_SIGNAL_MODE_CHANGED,
+	LF_MOTOR_N_SIGNALS
+};
+
+extern G_GNUC_INTERNAL guint lf_player_motor_signals[LF_MOTOR_N_SIGNALS];
+
+struct _LfPlayerMotor {
+	GObject           parent_instance;
+
+	LfConfig         *config;          /* owned */
+	LfHookBus        *hooks;           /* owned, nullable */
+	LfCollisionWorld *collision;       /* owned, nullable */
+
+	gfloat            feet[3];
+	gfloat            velocity[3];     /* actual displacement per second */
+	gfloat            move[3];         /* intended velocity (DFU moveDirection) */
+	gfloat            height;          /* current capsule height */
+	gboolean          crouched;
+	gboolean          grounded;
+	gfloat            grounded_time;
+	gboolean          jumping;
+	gboolean          falling;
+	gfloat            fall_start;
+	gfloat            last_fall;
+	gboolean          running;
+	gboolean          sneaking;
+	gboolean          moving;
+	gfloat            plane_y;         /* ground without a collision world */
+	guint64           platform_id;
+	gfloat            platform_local[3];
+	LfMotorState      state;
+	gint              speed_attribute;
+	gboolean          noclip;
+
+	/* M5 (U5.2b): the player's effects (weak), read every step */
+	LfEffectManager  *effects;
+
+	/* --- movement lane --- */
+	LfMotorMode       mode;
+	LfMotorAbilities  abilities;
+	LfRandom         *random;          /* owned: the session's or our own */
+	gboolean          advanced_climbing;
+	guint             magic;           /* effect flags of this step */
+	gfloat            speed;           /* DFU PlayerMotor.Speed */
+	gfloat            freeze;          /* PlayerMotor.FreezeMotor seconds */
+
+	/* collision flags of the last move (DFU CollisionFlags) */
+	gboolean          touch_sides;
+	gboolean          touch_above;
+	gboolean          touch_below;
+
+	/* water (lf-motor-swim.c) */
+	LfWater          *water;           /* owned, nullable: else the collision's water */
+	LfWaterDepth      depth;
+	gboolean          swimming;        /* PlayerEnterExit.IsPlayerSwimming */
+	gboolean          on_water_tile;   /* exterior water tile */
+	gboolean          tile_swimming;   /* sunk on an exterior water tile */
+	gfloat            step_distance;   /* PlayerFootsteps' distance */
+	gfloat            step_last[2];
+	gboolean          step_have_last;
+
+	/* climbing (lf-motor-climb.c, ClimbingMotor) */
+	gboolean          climbing;
+	gboolean          was_climbing;
+	gboolean          slipping;
+	gboolean          released_from_ceiling;
+	gboolean          override_skill;
+	gboolean          wall_eject;
+	gboolean          touch_restore;   /* touchingSidesRestoreForce */
+	gfloat            climb_start_timer;
+	gfloat            climb_continue_timer;
+	gfloat            last_horizontal[2];
+	gfloat            wall_dir[3];     /* horizontal, into the wall, or 0 */
+
+	/* hanging (HangingMotor) */
+	gboolean          hanging;
+	gboolean          losing_grip;
+	gfloat            hang_start_timer;
+	gfloat            hang_continue_timer;
+	gfloat            hang_last_horizontal[2];
+
+	/* rappelling (RappelMotor) */
+	LfRappelStage     rappel_stage;
+	gfloat            rappel_timer;
+	gfloat            swoop_base[3];
+	gfloat            grapple_dir[3];
+	gboolean          grapple_measured;
+	gfloat            grapple_start[2];
+};
+
+/* --- lf-player-motor.c helpers --- */
+
+/* forward (yaw 0 = +Z, 90 = +X) and right, as LfCameraRig */
+G_GNUC_INTERNAL void
+lf_motor_heading_vectors(
+	gfloat  yaw,
+	gfloat *forward,
+	gfloat *right
+);
+
+/*
+ * lf_motor_move:
+ * The capsule move of every mode: through the collision world, or on
+ * the flat plane without one; records the collision flags (touch_*).
+ */
+G_GNUC_INTERNAL void
+lf_motor_move(
+	LfPlayerMotor   *self,
+	const gfloat    *motion,
+	gfloat           step_height,
+	gboolean         snap,
+	LfCollisionMove *out
+);
+
+/* PlayerSpeedChanger.GetWalkSpeed for the motor's Speed attribute */
+G_GNUC_INTERNAL gfloat
+lf_motor_walk_speed(LfPlayerMotor *self);
+
+/* sets the mode, emitting LfPlayerMotor::mode-changed when it changes */
+G_GNUC_INTERNAL void
+lf_motor_set_mode(
+	LfPlayerMotor *self,
+	LfMotorMode    mode
+);
+
+/* AcrobatMotor.CheckInitFall */
+G_GNUC_INTERNAL void
+lf_motor_init_fall(LfPlayerMotor *self);
+
+/* PlayerMotor.CancelMovement: no move, no fall in progress */
+G_GNUC_INTERNAL void
+lf_motor_cancel_movement(LfPlayerMotor *self);
+
+/* raycast through the collision world (FALSE without one) */
+G_GNUC_INTERNAL gboolean
+lf_motor_raycast(
+	LfPlayerMotor  *self,
+	const gfloat   *origin,
+	const gfloat   *direction,
+	gfloat          distance,
+	LfCollisionHit *out_hit
+);
+
+/* --- lf-motor-climb.c --- */
+
+/*
+ * lf_motor_rappel_checks:
+ * RappelMotor.RappelChecks: may start or continue a rappel and move the
+ * body; TRUE while rappelling.
+ */
+G_GNUC_INTERNAL gboolean
+lf_motor_rappel_checks(
+	LfPlayerMotor      *self,
+	const LfMotorInput *input,
+	gfloat              delta
+);
+
+/*
+ * lf_motor_climbing_check:
+ * ClimbingMotor.ClimbingCheck: may start, continue or end a climb and
+ * moves the body while climbing; TRUE while climbing.
+ */
+G_GNUC_INTERNAL gboolean
+lf_motor_climbing_check(
+	LfPlayerMotor      *self,
+	const LfMotorInput *input,
+	gfloat              delta
+);
+
+/*
+ * lf_motor_hanging_checks:
+ * HangingMotor.HangingChecks (advanced climbing): TRUE while hanging.
+ */
+G_GNUC_INTERNAL gboolean
+lf_motor_hanging_checks(
+	LfPlayerMotor      *self,
+	const LfMotorInput *input,
+	gfloat              delta
+);
+
+/* every climbing, hanging and rappel flag back to rest */
+G_GNUC_INTERNAL void
+lf_motor_climb_reset(LfPlayerMotor *self);
+
+/* ClimbingMotor.ClimbingSkillCheck (tallies Climbing) */
+G_GNUC_INTERNAL gboolean
+lf_motor_climbing_skill_check(
+	LfPlayerMotor *self,
+	gint           base_chance
+);
+
+/* PlayerSpeedChanger.GetClimbingSpeed */
+G_GNUC_INTERNAL gfloat
+lf_motor_climbing_speed(LfPlayerMotor *self);
+
+/* --- lf-motor-swim.c --- */
+
+/*
+ * lf_motor_water_update:
+ * PlayerEnterExit's water tests for the current body: depth, swimming
+ * (a large splash and a cancelled fall when it starts), the exterior
+ * water tile.  Levitation never swims.
+ */
+G_GNUC_INTERNAL void
+lf_motor_water_update(LfPlayerMotor *self);
+
+/* LevitateMotor's swimming: one step of moving in water */
+G_GNUC_INTERNAL void
+lf_motor_swim_step(
+	LfPlayerMotor      *self,
+	const LfMotorInput *input,
+	gfloat              delta
+);
+
+/*
+ * lf_motor_water_surface:
+ * The water over @position: the motor's LfWater when one is set, else
+ * the collision world's water planes (lf_collision_world_get_water_
+ * surface(): what the dungeon builder emitted).
+ */
+G_GNUC_INTERNAL gboolean
+lf_motor_water_surface(
+	LfPlayerMotor *self,
+	const gfloat  *position,
+	gfloat        *surface
+);
+
+/* the body's depth in that water now */
+G_GNUC_INTERNAL LfWaterDepth
+lf_motor_water_depth(LfPlayerMotor *self);
+
+/* PlayerSpeedChanger.GetSwimSpeed */
+G_GNUC_INTERNAL gfloat
+lf_motor_swim_speed(
+	LfPlayerMotor *self,
+	gfloat         base
+);
+
+/*
+ * lf_motor_water_walk_clamp:
+ * Water walking: the surface carries a body that came down onto it;
+ * TRUE (feet on the surface) when it did.
+ */
+G_GNUC_INTERNAL gboolean
+lf_motor_water_walk_clamp(
+	LfPlayerMotor *self,
+	const gfloat  *start
+);
+
+/* PlayerFootsteps: distance travelled -> LfPlayerMotor::footstep */
+G_GNUC_INTERNAL void
+lf_motor_footsteps(LfPlayerMotor *self);
+
+G_END_DECLS
+
+#endif /* LF_PLAYER_MOTOR_PRIVATE_H */

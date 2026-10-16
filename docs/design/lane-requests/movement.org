@@ -1,0 +1,147 @@
+#+title: Lane request: movement
+#+description: Session and game wiring, configuration, hooks, script functions, audio, UI and build changes the movement lane needs from the next contract
+#+authors: Zach Podbielniak
+#+categories: librefall design movement physics
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* What the lane built
+
+Branch =feat/lane-movement=.  New files plus additive edits of physics files and three small edits outside physics (listed below):
+
+| Area | Files | Docs |
+|------+-------+------|
+| motor modes (climb, hang, rappel, swim, levitate along the look, jump skill, exterior water tiles, footsteps, save state) | =src/physics/lf-player-motor.{h,c}= (extended), =lf-player-motor-private.h=, =lf-motor-climb.c=, =lf-motor-swim.c=, =lf-motor-types.{h,c}= | [[file:../../physics/movement.org][physics/movement.org]], [[file:../../physics/player-motor.org][physics/player-motor.org]] |
+| water | =src/physics/lf-water.{h,c}=, water rectangles in =src/physics/lf-collision-world.{h,c}= | [[file:../../physics/water.org][physics/water.org]], [[file:../../physics/collision-world.org][physics/collision-world.org]] |
+| session rules (breath, drowning, abilities, tallies, fatigue, messages, sounds, save section) | =src/physics/lf-movement.{h,c}= | [[file:../../physics/movement.org][physics/movement.org]] |
+| presentation | =src/physics/lf-head-bobber.{h,c}=, =src/physics/lf-water-renderer.{h,c}=, =src/physics/lf-movement-feature{.c,-private.h}= | [[file:../../physics/water.org][physics/water.org]], [[file:../../features/movement.org][features/movement.org]] |
+| tests | =tests/test-movement.c=, =tests/arena2/test-arena2-movement.c=, =tests/window/movement-water.lua= | |
+
+Edits outside =src/physics/= (all small, none in the M6 list):
+
+| File | Change |
+|------+--------|
+| =src/world/lf-dungeon-builder.c= | =add_block_water()=: a block's start marker water level becomes two =LF_COLLISION_TAG_WATER= triangles over the block square (DFU =RDBLayout.AddWater=); file header comment |
+| =src/entity/lf-entity-manager.c= | =in_water()= asks =lf_collision_world_get_water_surface()= (water triangles are no longer ray targets), =WATER_PROBE_RISE= removed |
+| =src/features/lf-feature.c= | registers the =movement= built-in feature in =lf_feature_registry_ensure_builtin()= |
+| =docs/licenses.org= | rows for the ported DFU files |
+
+New public headers are reached through =physics/lf-player-motor.h= (which =librefall.h= already includes): =lf-motor-types.h= and =lf-water.h= at its top, =lf-head-bobber.h=, =lf-movement.h= and =lf-water-renderer.h= at its bottom.
+
+What works with no further wiring: swimming, splashes, climbing, hanging, rappels, water walking, levitation, the motor's save state, water creatures spawning in water, and the water rectangles of every dungeon (the motor reads the collision world's water).  What needs the requests below: breath and drowning, the player's skills in the motor (it uses defaults: Climbing 50, Swimming 50, Jumping 0), tallies, messages and water sounds in normal runs, drawing the water and the tint, the head bob, exterior water tiles, levitation along the look.
+
+* 1. Session (=src/session/lf-session.c=, =lf-session.h=)
+
+1. Own the movement, created after the motor, the world and the save game exist (it registers the =movement= save section itself):
+   #+begin_src c
+   /* movement lane: breath, drowning, abilities, tallies (LfMovement) */
+   self->movement = lf_movement_new(self);
+   #+end_src
+   dispose: =lf_movement_detach(self->movement); g_clear_object(&self->movement);= before the save game and the motor go.  Getter:
+   #+begin_src c
+   /**
+    * lf_session_get_movement:
+    * @self: an #LfSession
+    *
+    * Returns: (transfer none): the movement rules (breath, drowning)
+    */
+   LfMovement *
+   lf_session_get_movement(LfSession *self);
+   #+end_src
+   =lf_movement_get_for_session()= then becomes a thin getter of it (keep the name: tests and the feature use it).
+2. =run_tick()=: pass the look pitch with the yaw, so levitation flies along the look (=LevitateMotor=):
+   #+begin_src c
+   input = self->input;
+   input.yaw = self->yaw;
+   input.pitch = self->pitch;
+   #+end_src
+3. Exterior water tiles (after the world update, exterior only): =lf_player_motor_set_on_water_tile(self->motor, tile == 0)= with the terrain tile record under the feet; needs the overworld query of section 6.  Interiors and dungeons: =FALSE=.
+
+* 2. Game (=src/game/lf-game.c=)
+
+1. The water renderer, one per game: =game->water = lf_water_renderer_new();=; =lf_water_renderer_release_gpu()= where =lf_assets_clear_gpu()= runs; unref on dispose.
+2. =lf_world_state_draw()=: after =lf_lighting_end_draw()= (translucent, after everything opaque of the session):
+   #+begin_src c
+   /* movement lane: the space's water surfaces (translucent, last) */
+   lf_water_renderer_draw_session(self->game->water, self->game->session);
+   #+end_src
+3. =lf_game_window_draw_ui()=: the underwater tint under the weapon and the HUD frames, before =lf_weapon_view_draw()=:
+   #+begin_src c
+   if (self->game->session != NULL) {
+   	gfloat eye[3];
+
+   	lf_camera_rig_get_eye(self->game->rig, eye);
+   	lf_water_renderer_draw_underwater(self->game->water,
+   		lf_movement_get_water(lf_session_get_movement(self->game->session)), eye, width, height);
+   }
+   #+end_src
+4. Head bob: replace the simple bob in =sync_rig()= (=LF_GAME_BOB_*=, =bob_phase=) with an =LfHeadBobber=: =lf_head_bobber_update(game->bobber, motor, head_bobbing && first person && alive, delta)=, then the eye height plus =offset[1]=; the sideways =offset[0]= along the view's right and the =nod= added to the look need a camera rig call (=lf_camera_rig_set_view_offset(rig, right, up, pitch, yaw)= or similar, rig owner's choice); =lf_head_bobber_reset()= on teleports and space changes.
+5. When 1-3 land, drop the =movement= feature (=src/physics/lf-movement-feature.c=, its registration in =lf-feature.c=, =docs/features/movement.org=).
+
+* 3. main.c
+
+Today =lf_feature_registry_ensure_builtin()= runs only for =--list-features=, so no built-in feature (=hud=, =third-person-body=, =movement=) is active in a normal run.  Either call it before the game starts (and check the window tests' screenshots: the =hud= overlay appears), or, once section 2 lands, nothing is needed for this lane.
+
+* 4. Configuration (=src/config/lf-config.c=, =make regen=)
+
+| Key | Type | Default | Meaning | Read by |
+|-----+------+---------+---------+---------|
+| =enhancements.advanced-climbing= | bool | false | DFU's AdvancedClimbing: climb down and sideways, let go with jump or crouch, hang from ceilings, rappel | =lf_movement_sync()= already reads =enhancements-advanced-climbing= when the property exists (=lf_player_motor_set_advanced_climbing()=) |
+
+=controls.head-bobbing= exists; section 2.4 makes it drive =LfHeadBobber=.
+
+* 5. Enums (=src/lf-enums.{h,c}=, optional)
+
+The lane registers =LfMotorMode= (=lf-motor-types.c=: =ground=, =swim=, =climb=, =hang=, =rappel=, =levitate=, =noclip=), =LfWaterDepth= (=none=, =shallow=, =swimming=, =submerged=) and =LfBobStyle= (=lf-head-bobber.c=) in its own files; the contract may move them unchanged.  =LfMotorState= needs no new values (wall and water modes report =walk= / =idle=).
+
+* 6. World
+
+=LfOverworld= (=src/world/lf-overworld.{h,c}=): a query of the terrain tile record under an engine X/Z (=lf_overworld_get_tile_at(overworld, x, z, &record)=, record 0 is water; DFU =StreamingWorld.PlayerTileMapIndex=), for section 1.3.  DFU also treats records 5, 6, 8, 20, 21, 23, 30, 31, 33..36 and 49 as shallow water (water walking footsteps, no swimming); the motor takes a plain boolean today.
+
+* 7. Hooks (=docs/hooks/reference.org=; no new hook points)
+
+| Hook | Change |
+|------+--------|
+| =player-landed= | notes: a fall into dungeon water is cancelled by the splash (no landing); landing on an exterior water tile reports =fall-distance= 0; a slip down a wall counts from the slip; a climber, hanger, levitator or rappel starts no fall |
+| =save= / =save-slot-written= | the =movement= section (=LF_MOVEMENT_SAVE_SECTION=) refuses to save while rappelling (=LF_ERROR_NOT_ALLOWED=, DFU's prevent-save condition); the save window may check =lf_player_motor_can_save()= first to show "cannot save now" |
+
+Motor events are GObject signals, not hooks: =LfPlayerMotor::footstep=, =::splash=, =::skill-used=, =::mode-changed=; =LfMovement:breath= notifies.  If scripts should see them, a later contract could add hook points (=player-mode-changed=, =player-breath=).
+
+* 8. Script API (=src/scripting/lf-script-api-player.c= + the registration table in =lf-script-api-private.h=)
+
+| Function | Returns |
+|----------+---------|
+| =lf.player.mode()= | =LfMotorMode= nick |
+| =lf.player.water_depth()= | =LfWaterDepth= nick |
+| =lf.player.breath()=, =lf.player.max_breath()= | ints (=lf_movement_get_breath()=, =get_max_breath()=) |
+| =lf.player.slipping()= | bool (=lf_player_motor_is_slipping()=) |
+| =lf.world.water_surface(x, z)= | the surface Y or nil (=lf_collision_world_get_water_surface()=) |
+
+=lf.player.move()= could take a pitch for levitation; =lf.player.look()= already sets it once section 1.2 lands.
+
+* 9. Audio (=src/audio/lf-sound-events.c=)
+
+=update_footsteps()= plays a dry step while the motor wades or walks a flooded floor, on top of the splash =LfMovement= plays for =LfPlayerMotor::footstep= with a wet depth.  Skip the dry step when =lf_player_motor_get_water_depth(motor) != LF_WATER_DEPTH_NONE= (DFU swaps the clips), or drive all footsteps from the motor's =footstep= signal (it already carries the cadence, volume and depth).
+
+* 10. UI
+
+A breath bar while submerged (DFU's HUD vitals show breath under water): =LfMovement:breath= over =lf_movement_get_max_breath()=.
+
+* 11. Progression (=src/entity/lf-progression.c=, optional)
+
+=LfMovement= adds the climbing and swimming fatigue on top of progression's default loss (the difference, per game minute) and tallies Swimming.  Folding this into progression's per-minute block (=ClimbingFatigueLoss=, =SwimmingFatigueLoss=) would keep all fatigue in one place.  The guilds' =DeepBreath= bonus (Kynareth temple) should multiply =lf_movement_get_max_breath()= when the guild lane lands.
+
+* 12. Build (=Makefile=)
+
+=test-arena2= should also run =$(OUTDIR)/tests/arena2/test-arena2-movement= (the pattern rule in =rules.mk= builds it):
+#+begin_src makefile
+test-arena2: lib $(OUTDIR)/tests/arena2/test-arena2-data $(OUTDIR)/tests/arena2/test-arena2-movement
+	@$(OUTDIR)/tests/arena2/test-arena2-data
+	@$(OUTDIR)/tests/arena2/test-arena2-movement
+#+end_src
+=tests/window/movement-water.lua= is picked up by =make test-window=; its pictures show water once section 2 (or 3) lands.
+
+* 13. libregnum
+
+No change was needed.  The character controller reports a push into a wall it already touches as a depenetration rather than a blocked sweep about half of the time, so the climber detects the wall with rays (=wall_against()= in =lf-motor-climb.c=).  An =LrgCharacterMove.touching_sides= flag (a wall within the skin after the move) upstream would let the motor read it directly, as DFU reads =CollisionFlags.Sides=.

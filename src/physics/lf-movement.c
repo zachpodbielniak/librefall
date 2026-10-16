@@ -1,0 +1,783 @@
+/*
+ * lf-movement.c - the session side of player movement: water, breath,
+ * climbing and swimming rules
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Movement lane.  Ports the parts of Daggerfall Unity's PlayerEnterExit
+ * (block water, the large splash, the "cannot float" warning),
+ * PlayerEntity.FixedUpdate / Update (breath and drowning, per minute
+ * climbing and swimming fatigue, the Swimming tally), ClimbingMotor's
+ * and RappelMotor's HUD messages and PlayerFootsteps' water sounds
+ * (Daggerfall Unity, Copyright (c) Daggerfall Workshop, MIT License; see
+ * docs/licenses.org).
+ *
+ * The movement attaches itself: hook handlers on the session's bus
+ * (pre-update, post-update), signal handlers on its world (space
+ * changes, origin shifts) and on its player motor (skills, modes,
+ * splashes, footsteps).  The session only creates it; see
+ * docs/design/lane-requests/movement.org.
+ */
+
+#include "librefall.h"
+#include "magic/effects/lf-effects-b-private.h"
+
+#include <math.h>
+#include <string.h>
+
+/* PlayerEntity: CarriedWeight * 4 > 250 is too heavy to float */
+#define FLOAT_WEIGHT_FACTOR   (4.0)
+#define FLOAT_WEIGHT_LIMIT    (250.0)
+/* FormulaHelper.CalculateClimbingChance: the Khajiit's +30 */
+#define KHAJIIT_CLIMB_BONUS   (30)
+/* save section format */
+#define SECTION_VERSION       (1)
+/* the session's movement as object data (lf_movement_get_for_session()) */
+#define SESSION_DATA_KEY      "lf-movement"
+/* the configuration key of DFU's AdvancedClimbing option */
+#define ADVANCED_CLIMBING_KEY "enhancements-advanced-climbing"
+
+struct _LfMovement {
+	GObject        parent_instance;
+
+	LfSession     *session;        /* weak (the session owns us) */
+	LfHookBus     *hooks;          /* owned */
+	LfPlayerMotor *motor;          /* owned */
+	LfWorld       *world;          /* owned */
+	LfSaveGame    *save;           /* weak: registered section's owner */
+	LfWater       *water;          /* owned, shared with the motor */
+
+	guint          pre_hook;
+	guint          post_hook;
+	gulong         space_handler;
+	gulong         shift_handler;
+	gulong         skill_handler;
+	gulong         mode_handler;
+	gulong         splash_handler;
+	gulong         step_handler;
+
+	gdouble        tick_time;      /* seconds towards the next classic tick */
+	gint           breath;         /* PlayerEntity.currentBreath */
+	gint           breath_tally;   /* PlayerEntity.breathUpdateTally */
+	gint64         last_minute;    /* classic minute of the last fatigue loss */
+	gboolean       afloat_warned;  /* displayAfloatMessage */
+};
+
+G_DEFINE_FINAL_TYPE(LfMovement, lf_movement, G_TYPE_OBJECT)
+
+enum {
+	PROP_0,
+	PROP_BREATH,
+	N_PROPS
+};
+
+static GParamSpec *properties[N_PROPS];
+
+static void
+lf_movement_dispose(GObject *object)
+{
+	LfMovement *self;
+
+	self = LF_MOVEMENT(object);
+	lf_movement_detach(self);
+	g_clear_object(&self->water);
+
+	G_OBJECT_CLASS(lf_movement_parent_class)->dispose(object);
+}
+
+static void
+lf_movement_get_property(
+	GObject    *object,
+	guint       prop_id,
+	GValue     *value,
+	GParamSpec *pspec
+){
+	LfMovement *self;
+
+	self = LF_MOVEMENT(object);
+	switch (prop_id) {
+	case PROP_BREATH:
+		g_value_set_int(value, self->breath);
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID(object, prop_id, pspec);
+		break;
+	}
+}
+
+static void
+lf_movement_class_init(LfMovementClass *klass)
+{
+	GObjectClass *object_class;
+
+	object_class = G_OBJECT_CLASS(klass);
+	object_class->dispose = lf_movement_dispose;
+	object_class->get_property = lf_movement_get_property;
+
+	/**
+	 * LfMovement:breath:
+	 *
+	 * Breath left under water (0 while breathing air); notifies when it
+	 * changes, for a breath bar.
+	 */
+	properties[PROP_BREATH] = g_param_spec_int("breath", NULL, NULL, 0, G_MAXINT, 0,
+	                                           G_PARAM_READABLE | G_PARAM_EXPLICIT_NOTIFY |
+	                                           G_PARAM_STATIC_STRINGS);
+	g_object_class_install_properties(object_class, N_PROPS, properties);
+}
+
+static void
+lf_movement_init(LfMovement *self)
+{
+	self->water = lf_water_new();
+	self->last_minute = -1;
+}
+
+/* --- helpers --- */
+
+static LfPlayer *
+current_player(LfMovement *self)
+{
+	if (self->session == NULL)
+		return NULL;
+	return lf_session_get_player(self->session);
+}
+
+/* the player's effect flags, 0 without effects */
+static guint
+player_flags(LfPlayer *player)
+{
+	LfEffectManager *effects;
+
+	if (player == NULL)
+		return 0;
+	effects = lf_entity_get_effects(LF_ENTITY(player));
+	return effects != NULL ? lf_effect_manager_get_flags(effects) : 0;
+}
+
+static void
+set_breath(
+	LfMovement *self,
+	gint        breath
+){
+	breath = MAX(breath, 0);
+	if (breath == self->breath)
+		return;
+	self->breath = breath;
+	g_object_notify_by_pspec(G_OBJECT(self), properties[PROP_BREATH]);
+}
+
+static void
+post(
+	LfMovement  *self,
+	const gchar *text
+){
+	if (self->session != NULL)
+		lf_session_post_message(self->session, text);
+}
+
+static void
+play(
+	LfMovement *self,
+	gint        clip
+){
+	gfloat feet[3];
+
+	if (self->session == NULL || self->motor == NULL)
+		return;
+	lf_player_motor_get_position(self->motor, feet);
+	lf_session_play_sound(self->session, clip, feet, 1.0f);
+}
+
+/* --- abilities (before every tick) --- */
+
+/*
+ * lf_movement_sync:
+ * The values the motors read from DFU's PlayerEntity: live skills and
+ * Luck, the Khajiit climbing bonus, Athleticism and its improved form,
+ * and the weight test of LevitateMotor (never in god mode).  The
+ * player's effects are bound so Water Walking and the Climbing effect
+ * reach the motor even when no movement effect bound them.
+ */
+void
+lf_movement_sync(LfMovement *self)
+{
+	LfMotorAbilities abilities;
+	LfPlayer *player;
+	LfEntity *entity;
+	LfCareer *career;
+	guint flags;
+
+	g_return_if_fail(LF_IS_MOVEMENT(self));
+
+	if (self->motor == NULL)
+		return;
+
+	/* the session's dice and the advanced climbing option, when configured */
+	if (self->session != NULL) {
+		LfConfig *config;
+
+		lf_player_motor_set_random(self->motor, lf_session_get_random(self->session));
+		config = lf_session_get_config(self->session);
+		if (config != NULL &&
+		    g_object_class_find_property(G_OBJECT_GET_CLASS(config), ADVANCED_CLIMBING_KEY) != NULL) {
+			gboolean advanced;
+
+			g_object_get(config, ADVANCED_CLIMBING_KEY, &advanced, NULL);
+			lf_player_motor_set_advanced_climbing(self->motor, advanced);
+		}
+	}
+
+	player = current_player(self);
+	if (player == NULL)
+		return;
+	entity = LF_ENTITY(player);
+	flags = player_flags(player);
+	if (lf_entity_get_effects(entity) != NULL &&
+	    lf_player_motor_get_bound_effects(self->motor) == NULL)
+		lf_player_motor_bind_effects(self->motor, lf_entity_get_effects(entity));
+
+	lf_motor_abilities_init(&abilities);
+	abilities.running = lf_entity_get_skill(entity, LF_SKILL_RUNNING);
+	abilities.jumping = lf_entity_get_skill(entity, LF_SKILL_JUMPING);
+	abilities.swimming = lf_entity_get_skill(entity, LF_SKILL_SWIMMING);
+	abilities.climbing = lf_entity_get_skill(entity, LF_SKILL_CLIMBING);
+	abilities.luck = lf_entity_get_attribute(entity, LF_ATTRIBUTE_LUCK);
+	abilities.climbing_bonus = lf_player_get_race(player) == LF_RACE_KHAJIIT ? KHAJIIT_CLIMB_BONUS : 0;
+	career = lf_entity_get_career(entity);
+	abilities.athleticism = career != NULL && career->athleticism;
+	abilities.improved_athleticism = (flags & LF_ENTITY_EFFECT_FLAGS_IMPROVED_ATHLETICISM) != 0;
+	abilities.overencumbered = !lf_player_get_god_mode(player) &&
+	                           lf_player_get_encumbrance(player) * FLOAT_WEIGHT_FACTOR > FLOAT_WEIGHT_LIMIT;
+	lf_player_motor_set_abilities(self->motor, &abilities);
+}
+
+static gboolean
+on_pre_update(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)event;
+	lf_movement_sync(LF_MOVEMENT(user_data));
+	return FALSE;
+}
+
+/* --- breath, drowning, fatigue (after every tick) --- */
+
+gint
+lf_movement_get_max_breath(LfMovement *self)
+{
+	LfPlayer *player;
+
+	g_return_val_if_fail(LF_IS_MOVEMENT(self), 0);
+
+	player = current_player(self);
+	if (player == NULL)
+		return 0;
+	/* DaggerfallEntity.MaxBreath */
+	return lf_entity_get_attribute(LF_ENTITY(player), LF_ATTRIBUTE_ENDURANCE) / 2;
+}
+
+/*
+ * classic_tick:
+ * PlayerEntity.FixedUpdate's breath on a classic tick: a deep breath
+ * when the head goes under (the guilds' DeepBreath bonus is the guild
+ * lane's), one point lost every 19 ticks (an Argonian keeps it half of
+ * the time), drowning at 0.  Air or Water Breathing clears it.
+ */
+static void
+classic_tick(
+	LfMovement *self,
+	LfPlayer   *player
+){
+	gboolean submerged;
+
+	submerged = lf_player_motor_get_water_depth(self->motor) == LF_WATER_DEPTH_SUBMERGED &&
+	            lf_player_motor_get_mode(self->motor) != LF_MOTOR_MODE_LEVITATE;
+	if (!submerged || (player_flags(player) & LF_ENTITY_EFFECT_FLAGS_WATER_BREATHING) != 0) {
+		set_breath(self, 0);
+		self->breath_tally = 0;
+		return;
+	}
+
+	if (self->breath == 0)
+		set_breath(self, MAX(lf_movement_get_max_breath(self), 1));
+	if (self->breath_tally >= LF_MOVEMENT_BREATH_TICKS - 1) {
+		gint breath;
+
+		breath = self->breath - 1;
+		if (lf_player_get_race(player) == LF_RACE_ARGONIAN && self->session != NULL &&
+		    lf_session_random_int_range(self->session, 0, 2) == 1)
+			breath++;
+		set_breath(self, breath);
+		self->breath_tally = 0;
+	} else {
+		self->breath_tally++;
+	}
+
+	if (self->breath <= 0 && !lf_player_get_god_mode(player) &&
+	    !lf_entity_is_dead(LF_ENTITY(player))) {
+		g_debug("movement: the player drowned");
+		lf_entity_set_health(LF_ENTITY(player), 0);
+		lf_entity_die(LF_ENTITY(player), NULL);
+	}
+}
+
+/*
+ * per_minute:
+ * PlayerEntity.Update's per minute fatigue: climbing and swimming
+ * replace the default loss (LfProgression drains the default for every
+ * walking state, so only the difference is taken here); a swimmer who
+ * fails a Swimming roll (never an Argonian) loses the swimming amount,
+ * and every swimming minute tallies Swimming.
+ */
+static void
+per_minute(
+	LfMovement *self,
+	LfPlayer   *player
+){
+	LfEntity *entity;
+	LfCareer *career;
+	LfMotorMode mode;
+	gboolean athletic;
+	gboolean improved;
+	gint extra;
+
+	entity = LF_ENTITY(player);
+	mode = lf_player_motor_get_mode(self->motor);
+	career = lf_entity_get_career(entity);
+	athletic = career != NULL && career->athleticism;
+	improved = (player_flags(player) & LF_ENTITY_EFFECT_FLAGS_IMPROVED_ATHLETICISM) != 0;
+	extra = 0;
+
+	if (mode == LF_MOTOR_MODE_CLIMB) {
+		extra = lf_formulas_fatigue_loss(LF_FORMULAS_FATIGUE_LOSS_CLIMBING, athletic, improved) -
+		        lf_formulas_fatigue_loss(LF_FORMULAS_FATIGUE_LOSS_DEFAULT, athletic, improved);
+	} else if (mode == LF_MOTOR_MODE_SWIM) {
+		if (lf_player_get_race(player) != LF_RACE_ARGONIAN && self->session != NULL &&
+		    !lf_random_success_roll(lf_session_get_random(self->session),
+		                            lf_entity_get_skill(entity, LF_SKILL_SWIMMING)))
+			extra = lf_formulas_fatigue_loss(LF_FORMULAS_FATIGUE_LOSS_SWIMMING, athletic, improved) -
+			        lf_formulas_fatigue_loss(LF_FORMULAS_FATIGUE_LOSS_DEFAULT, athletic, improved);
+		lf_player_tally_skill(player, LF_SKILL_SWIMMING, 1);
+	}
+	if (extra > 0 && !lf_player_get_god_mode(player))
+		lf_entity_set_fatigue(entity, lf_entity_get_fatigue(entity) - extra);
+}
+
+/* PlayerEnterExit: "cannot float" once while swimming overencumbered */
+static void
+afloat_warning(
+	LfMovement *self,
+	LfPlayer   *player
+){
+	LfMotorAbilities abilities;
+	gboolean sinking;
+
+	lf_player_motor_get_abilities(self->motor, &abilities);
+	sinking = abilities.overencumbered && lf_player_motor_get_mode(self->motor) == LF_MOTOR_MODE_SWIM &&
+	          (player_flags(player) & LF_ENTITY_EFFECT_FLAGS_WATER_WALKING) == 0;
+	if (sinking && !self->afloat_warned) {
+		post(self, "You are carrying too much to stay afloat.");
+		self->afloat_warned = TRUE;
+	} else if (!sinking) {
+		self->afloat_warned = FALSE;
+	}
+}
+
+void
+lf_movement_update(
+	LfMovement *self,
+	gdouble     delta
+){
+	LfPlayer *player;
+	LfRest *rest;
+	LfWorldTime *clock;
+
+	g_return_if_fail(LF_IS_MOVEMENT(self));
+
+	player = current_player(self);
+	if (player == NULL || self->motor == NULL || lf_entity_is_dead(LF_ENTITY(player)))
+		return;
+	if (!isfinite(delta) || delta < 0.0)
+		delta = 0.0;
+
+	/* classic ticks (GameManager.ClassicUpdate) */
+	self->tick_time += delta;
+	while (self->tick_time >= (gdouble)LF_PLAYER_MOTOR_CLASSIC_TICK) {
+		self->tick_time -= (gdouble)LF_PLAYER_MOTOR_CLASSIC_TICK;
+		classic_tick(self, player);
+		if (lf_entity_is_dead(LF_ENTITY(player)))
+			return;
+	}
+
+	/* per game minute, not while resting */
+	rest = self->session != NULL ? lf_session_get_rest(self->session) : NULL;
+	clock = self->session != NULL ? lf_session_get_world_time(self->session) : NULL;
+	if (clock != NULL) {
+		gint64 minute;
+
+		minute = (gint64)lf_world_time_to_classic(clock);
+		if (self->last_minute < 0 || minute < self->last_minute) {
+			self->last_minute = minute;
+		} else if (minute != self->last_minute) {
+			self->last_minute = minute;
+			if (rest == NULL || !lf_rest_is_resting(rest))
+				per_minute(self, player);
+		}
+	}
+
+	afloat_warning(self, player);
+}
+
+static gboolean
+on_post_update(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	lf_movement_update(LF_MOVEMENT(user_data), lf_hook_event_get_double(event, "delta", 0.0));
+	return FALSE;
+}
+
+/* --- motor signals --- */
+
+static void
+on_skill_used(
+	LfPlayerMotor *motor,
+	gint           skill,
+	gpointer       user_data
+){
+	LfMovement *self;
+	LfPlayer *player;
+
+	(void)motor;
+	self = LF_MOVEMENT(user_data);
+	player = current_player(self);
+	if (player != NULL)
+		lf_player_tally_skill(player, (LfSkill)skill, 1);
+}
+
+/* ClimbingMotor / HangingMotor / RappelMotor HUD texts */
+static void
+on_mode_changed(
+	LfPlayerMotor *motor,
+	gint           mode,
+	gpointer       user_data
+){
+	LfMovement *self;
+
+	(void)motor;
+	self = LF_MOVEMENT(user_data);
+	switch ((LfMotorMode)mode) {
+	case LF_MOTOR_MODE_CLIMB:
+		post(self, "Climbing mode.");
+		break;
+	case LF_MOTOR_MODE_HANG:
+		post(self, "Hanging mode.");
+		break;
+	case LF_MOTOR_MODE_RAPPEL:
+		post(self, "Rappel mode.");
+		break;
+	case LF_MOTOR_MODE_GROUND:
+	case LF_MOTOR_MODE_SWIM:
+	case LF_MOTOR_MODE_LEVITATE:
+	case LF_MOTOR_MODE_NOCLIP:
+	default:
+		break;
+	}
+}
+
+static void
+on_splash(
+	LfPlayerMotor *motor,
+	gpointer       user_data
+){
+	(void)motor;
+	play(LF_MOVEMENT(user_data), LF_SOUND_CLIP_SPLASH_LARGE);
+}
+
+/*
+ * on_footstep:
+ * PlayerFootsteps' water clips: SplashSmall swimming (classic's
+ * submerged "footstep", played all the time in water), SplashSmallLow
+ * wading.  Dry steps stay with LfSoundEvents.
+ */
+static void
+on_footstep(
+	LfPlayerMotor *motor,
+	gint           depth,
+	gdouble        volume,
+	gpointer       user_data
+){
+	LfMovement *self;
+	gfloat feet[3];
+
+	self = LF_MOVEMENT(user_data);
+	if (self->session == NULL || depth == LF_WATER_DEPTH_NONE)
+		return;
+	lf_player_motor_get_position(motor, feet);
+	lf_session_play_sound(self->session,
+	                      depth == LF_WATER_DEPTH_SHALLOW ? LF_SOUND_CLIP_SPLASH_SMALL_LOW
+	                                                      : LF_SOUND_CLIP_SPLASH_SMALL,
+	                      feet, (gfloat)volume);
+}
+
+/* --- water --- */
+
+/*
+ * lf_movement_refresh_water:
+ * DaggerfallDungeon: the dungeon builder put each block's water level
+ * into the collision sink as water-tagged planes, which the world's
+ * collision keeps as water rectangles; exteriors and interiors have
+ * none (exterior water is the terrain tile,
+ * lf_player_motor_set_on_water_tile()).
+ */
+void
+lf_movement_refresh_water(LfMovement *self)
+{
+	LfCollisionWorld *collision;
+
+	g_return_if_fail(LF_IS_MOVEMENT(self));
+
+	collision = self->world != NULL ? lf_world_get_collision(self->world) : NULL;
+	if (collision != NULL)
+		lf_collision_world_fill_water(collision, self->water);
+	else
+		lf_water_clear(self->water);
+	if (self->motor != NULL)
+		lf_player_motor_set_water(self->motor, self->water);
+}
+
+static void
+on_space_changed(
+	LfWorld  *world,
+	gint      space,
+	gint      previous,
+	gpointer  user_data
+){
+	LfMovement *self;
+
+	(void)world;
+	(void)space;
+	(void)previous;
+	self = LF_MOVEMENT(user_data);
+	lf_movement_refresh_water(self);
+	/* a new space starts breathing air (PlayerEnterExit clears its flags) */
+	set_breath(self, 0);
+	self->breath_tally = 0;
+}
+
+/* the collision world moved its static chunks, their water with them */
+static void
+on_origin_shifted(
+	LfWorld  *world,
+	gfloat    x,
+	gfloat    y,
+	gfloat    z,
+	gpointer  user_data
+){
+	(void)world;
+	(void)x;
+	(void)y;
+	(void)z;
+	lf_movement_refresh_water(LF_MOVEMENT(user_data));
+}
+
+LfWater *
+lf_movement_get_water(LfMovement *self)
+{
+	g_return_val_if_fail(LF_IS_MOVEMENT(self), NULL);
+
+	return self->water;
+}
+
+gint
+lf_movement_get_breath(LfMovement *self)
+{
+	g_return_val_if_fail(LF_IS_MOVEMENT(self), 0);
+
+	return self->breath;
+}
+
+void
+lf_movement_set_breath(
+	LfMovement *self,
+	gint        breath
+){
+	g_return_if_fail(LF_IS_MOVEMENT(self));
+
+	set_breath(self, CLAMP(breath, 0, MAX(lf_movement_get_max_breath(self), 0)));
+}
+
+/* --- save section --- */
+
+static GVariant *
+section_save(
+	gpointer   user_data,
+	GError   **error
+){
+	LfMovement *self;
+	GVariantBuilder builder;
+	g_autoptr(GVariant) motor = NULL;
+
+	self = LF_MOVEMENT(user_data);
+	if (self->motor == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "movement: no player motor");
+		return NULL;
+	}
+	/* RappelMotor's prevent-save condition */
+	if (!lf_player_motor_can_save(self->motor)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "cannot save while rappelling");
+		return NULL;
+	}
+	motor = lf_player_motor_save_state(self->motor);
+	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add(&builder, "{sv}", "version", g_variant_new_int32(SECTION_VERSION));
+	g_variant_builder_add(&builder, "{sv}", "motor", motor);
+	g_variant_builder_add(&builder, "{sv}", "breath", g_variant_new_int32(self->breath));
+	g_variant_builder_add(&builder, "{sv}", "breath-tally", g_variant_new_int32(self->breath_tally));
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
+}
+
+static gboolean
+section_load(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	LfMovement *self;
+	g_autoptr(GVariant) motor = NULL;
+	gint32 version;
+	gint32 breath;
+	gint32 tally;
+
+	self = LF_MOVEMENT(user_data);
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT) ||
+	    !g_variant_lookup(state, "version", "i", &version) || version != SECTION_VERSION ||
+	    !g_variant_lookup(state, "breath", "i", &breath) ||
+	    !g_variant_lookup(state, "breath-tally", "i", &tally) ||
+	    breath < 0 || tally < 0 || tally >= LF_MOVEMENT_BREATH_TICKS) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "movement section: bad fields");
+		return FALSE;
+	}
+	motor = g_variant_lookup_value(state, "motor", G_VARIANT_TYPE_VARDICT);
+	if (motor == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "movement section: no motor state");
+		return FALSE;
+	}
+	if (self->motor != NULL && !lf_player_motor_restore_state(self->motor, motor, error))
+		return FALSE;
+	self->breath_tally = tally;
+	set_breath(self, breath);
+	return TRUE;
+}
+
+gboolean
+lf_movement_register_save_section(
+	LfMovement *self,
+	LfSaveGame *save
+){
+	g_return_val_if_fail(LF_IS_MOVEMENT(self), FALSE);
+	g_return_val_if_fail(LF_IS_SAVE_GAME(save), FALSE);
+
+	if (!lf_save_game_register_section(save, LF_MOVEMENT_SAVE_SECTION, section_save, section_load,
+	                                   self, NULL))
+		return FALSE;
+	g_set_weak_pointer(&self->save, save);
+	return TRUE;
+}
+
+/* --- life cycle --- */
+
+LfMovement *
+lf_movement_new(LfSession *session)
+{
+	LfMovement *self;
+	LfSaveGame *save;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+
+	self = (LfMovement *)g_object_new(LF_TYPE_MOVEMENT, NULL);
+	g_set_weak_pointer(&self->session, session);
+	self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
+	self->pre_hook = lf_hook_bus_connect_full(self->hooks, LF_HOOK_PRE_UPDATE, LF_MOVEMENT_HOOK_OWNER,
+	                                          on_pre_update, self, NULL, 0);
+	self->post_hook = lf_hook_bus_connect_full(self->hooks, LF_HOOK_POST_UPDATE, LF_MOVEMENT_HOOK_OWNER,
+	                                           on_post_update, self, NULL, 0);
+
+	if (lf_session_get_world(session) != NULL) {
+		self->world = (LfWorld *)g_object_ref(lf_session_get_world(session));
+		self->space_handler = g_signal_connect(self->world, "space-changed",
+		                                       G_CALLBACK(on_space_changed), self);
+		self->shift_handler = g_signal_connect(self->world, "origin-shifted",
+		                                       G_CALLBACK(on_origin_shifted), self);
+	}
+	if (lf_session_get_player_motor(session) != NULL) {
+		self->motor = (LfPlayerMotor *)g_object_ref(lf_session_get_player_motor(session));
+		self->skill_handler = g_signal_connect(self->motor, "skill-used",
+		                                       G_CALLBACK(on_skill_used), self);
+		self->mode_handler = g_signal_connect(self->motor, "mode-changed",
+		                                      G_CALLBACK(on_mode_changed), self);
+		self->splash_handler = g_signal_connect(self->motor, "splash", G_CALLBACK(on_splash), self);
+		self->step_handler = g_signal_connect(self->motor, "footstep", G_CALLBACK(on_footstep), self);
+	}
+
+	save = lf_session_get_save_game(session);
+	if (save != NULL && !lf_movement_register_save_section(self, save))
+		g_warning("movement: the save section '%s' is taken", LF_MOVEMENT_SAVE_SECTION);
+
+	lf_movement_refresh_water(self);
+	lf_movement_sync(self);
+	return self;
+}
+
+LfMovement *
+lf_movement_get_for_session(LfSession *session)
+{
+	LfMovement *self;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+
+	self = (LfMovement *)g_object_get_data(G_OBJECT(session), SESSION_DATA_KEY);
+	if (self != NULL)
+		return self;
+	self = lf_movement_new(session);
+	g_object_set_data_full(G_OBJECT(session), SESSION_DATA_KEY, self, g_object_unref);
+	return self;
+}
+
+void
+lf_movement_detach(LfMovement *self)
+{
+	g_return_if_fail(LF_IS_MOVEMENT(self));
+
+	if (self->hooks != NULL) {
+		if (self->pre_hook != 0)
+			lf_hook_bus_disconnect(self->hooks, self->pre_hook);
+		if (self->post_hook != 0)
+			lf_hook_bus_disconnect(self->hooks, self->post_hook);
+		self->pre_hook = 0;
+		self->post_hook = 0;
+		g_clear_object(&self->hooks);
+	}
+	if (self->world != NULL) {
+		g_clear_signal_handler(&self->space_handler, self->world);
+		g_clear_signal_handler(&self->shift_handler, self->world);
+		g_clear_object(&self->world);
+	}
+	if (self->motor != NULL) {
+		g_clear_signal_handler(&self->skill_handler, self->motor);
+		g_clear_signal_handler(&self->mode_handler, self->motor);
+		g_clear_signal_handler(&self->splash_handler, self->motor);
+		g_clear_signal_handler(&self->step_handler, self->motor);
+		if (lf_player_motor_get_water(self->motor) == self->water)
+			lf_player_motor_set_water(self->motor, NULL);
+		g_clear_object(&self->motor);
+	}
+	if (self->save != NULL) {
+		lf_save_game_unregister_section(self->save, LF_MOVEMENT_SAVE_SECTION);
+		g_clear_weak_pointer(&self->save);
+	}
+	g_clear_weak_pointer(&self->session);
+}

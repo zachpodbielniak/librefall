@@ -20,6 +20,7 @@
 #include "world/lf-collision-geometry.h"
 #include "world/lf-scene-object.h"
 #include "game/lf-camera-rig.h"
+#include "physics/lf-water.h"
 
 G_BEGIN_DECLS
 
@@ -331,6 +332,54 @@ lf_collision_world_get_triangle_count(LfCollisionWorld *self);
  */
 guint
 lf_collision_world_get_object_count(LfCollisionWorld *self);
+
+/* ------------------------------------------------------------------ */
+/* Movement lane: water                                                 */
+
+/**
+ * lf_collision_world_get_water_surface:
+ * @self: an #LfCollisionWorld
+ * @position: (array fixed-size=3): an engine position (X and Z are read)
+ * @out_surface: (out) (optional): engine Y of the highest water surface
+ *   over @position
+ *
+ * Static triangles tagged %LF_COLLISION_TAG_WATER are water, not
+ * surfaces: ray casts and capsule moves pass through them (Daggerfall
+ * Unity's water plane has no collider) and each becomes a water
+ * rectangle (its X/Z bounds at its height).  A position is under water
+ * when this returns %TRUE and @out_surface is above it.
+ *
+ * Returns: %TRUE when water lies over @position's X/Z
+ */
+gboolean
+lf_collision_world_get_water_surface(
+	LfCollisionWorld *self,
+	const gfloat     *position,
+	gfloat           *out_surface
+);
+
+/**
+ * lf_collision_world_fill_water:
+ * @self: an #LfCollisionWorld
+ * @water: the water to replace with this world's water rectangles
+ *
+ * Clears @water and adds every water rectangle of the static geometry
+ * in engine space (their classic levels recomputed from the heights).
+ */
+void
+lf_collision_world_fill_water(
+	LfCollisionWorld *self,
+	LfWater          *water
+);
+
+/**
+ * lf_collision_world_get_water_count:
+ * @self: an #LfCollisionWorld
+ *
+ * Returns: the number of water rectangles of the static geometry
+ */
+guint
+lf_collision_world_get_water_count(LfCollisionWorld *self);
 
 G_END_DECLS
 

@@ -23,6 +23,12 @@
  * LIGHT object of their block become flat lights; castle blocks (start
  * marker magnitude != 0) and Daggerfall's treasure room block become
  * lighting zones.  See docs/world/lighting.org.
+ *
+ * Water (movement lane; DaggerfallBillboard's start marker summary,
+ * DaggerfallDungeon.LayoutDungeon and RDBLayout.AddWater): a block whose
+ * start marker carries a water level (its sound index) gets a water
+ * plane over its whole square in the collision sink, tagged
+ * LF_COLLISION_TAG_WATER.  See docs/physics/water.org.
  */
 
 #include "librefall.h"
@@ -955,6 +961,44 @@ add_block_lights(
 		                           x0 + LF_RDB_SIDE, z0 + LF_RDB_SIDE);
 }
 
+/*
+ * add_block_water:
+ * RDBLayout.AddWater: the block's water level (lf_water_rdb_block_level())
+ * as two water-tagged triangles covering the block square at the surface
+ * height.  LfCollisionWorld keeps them as water, not as something to
+ * stand on; the player motor swims below them, the entity manager spawns
+ * water creatures below them.
+ */
+static void
+add_block_water(
+	LfScene    *scene,
+	BlockBuild *bb
+){
+	LfCollisionGeometry *sink;
+	gint level;
+	gfloat y;
+	gfloat x0;
+	gfloat z0;
+	gfloat a[3];
+	gfloat b[3];
+	gfloat c[3];
+	gfloat d[3];
+
+	level = lf_water_rdb_block_level(bb->block);
+	if (level == LF_WATER_LEVEL_NONE)
+		return;
+	y = lf_water_level_to_engine(level);
+	x0 = (gfloat)bb->block_x * LF_RDB_SIDE;
+	z0 = -(gfloat)(bb->block_z + 1) * LF_RDB_SIDE;
+	a[0] = x0;               a[1] = y; a[2] = z0;
+	b[0] = x0 + LF_RDB_SIDE; b[1] = y; b[2] = z0;
+	c[0] = x0 + LF_RDB_SIDE; c[1] = y; c[2] = z0 + LF_RDB_SIDE;
+	d[0] = x0;               d[1] = y; d[2] = z0 + LF_RDB_SIDE;
+	sink = lf_scene_get_collision_geometry(scene);
+	lf_collision_geometry_append_triangle(sink, a, b, c, LF_COLLISION_TAG_WATER);
+	lf_collision_geometry_append_triangle(sink, a, c, d, LF_COLLISION_TAG_WATER);
+}
+
 /* --- public --- */
 
 gboolean
@@ -1049,6 +1093,7 @@ lf_dungeon_builder_add_rdb(
 	if (ok) {
 		resolve_links(&bb);
 		add_block_lights(scene, &bb);
+		add_block_water(scene, &bb);
 	}
 	block_build_clear(&bb);
 	return ok;
