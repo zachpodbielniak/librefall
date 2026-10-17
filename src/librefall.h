@@ -434,6 +434,16 @@
 #include "achievement/lf-achievements.h"
 #include "ui/windows/character/lf-ui-character-windows.h"
 
+/* M8 (U8.8): colour presets, map pins, the way out, the sense pulse and
+ * the lever echo */
+#include "look/lf-colour-grade.h"
+#include "explore/lf-map-pins.h"
+#include "explore/lf-way-out.h"
+#include "explore/lf-dungeon-sense.h"
+#include "ui/windows/explore/lf-ui-explore.h"
+#include "interact/lf-bulletin-board.h"
+#include "audio/lf-animal-sounds.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

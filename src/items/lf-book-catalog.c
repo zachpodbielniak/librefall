@@ -482,18 +482,102 @@ lf_book_catalog_resolve_item(
 	id = lf_item_get_message(item) & 0xff;
 	path = lf_book_catalog_find_path(vfs, id);
 	/* message 0 is what books made before M7 carry: pick one for them */
-	if (path != NULL && lf_item_get_message(item) != 0)
-		return id;
-	if (path != NULL) {
-		g_autoptr(GArray) ids = NULL;
+	if (path == NULL || lf_item_get_message(item) == 0) {
+		gboolean keep;
 
-		/* BOK00000 exists: keep it only when it is the only book */
-		ids = lf_book_catalog_list(vfs);
-		if (ids->len <= 1)
-			return id;
+		keep = FALSE;
+		if (path != NULL) {
+			g_autoptr(GArray) ids = NULL;
+
+			/* BOK00000 exists: keep it only when it is the only book */
+			ids = lf_book_catalog_list(vfs);
+			keep = ids->len <= 1;
+		}
+		if (!keep) {
+			id = lf_book_catalog_pick(vfs, lf_item_get_uid(item));
+			if (id >= 0)
+				lf_item_set_message(item, id == 0 ? 0x100 : id);
+		}
 	}
-	id = lf_book_catalog_pick(vfs, lf_item_get_uid(item));
-	if (id >= 0)
-		lf_item_set_message(item, id == 0 ? 0x100 : id);
+	/* M8 (U8.8): a book made without the catalog (old loot, quest
+	 * items, scripts) is named by its file's title, as the catalog's
+	 * books are (DFU ItemHelper.GetItemName); a file without a title
+	 * keeps the template's name */
+	if (id >= 0 && lf_item_get_custom_name(item) == NULL)
+		lf_book_catalog_name_item(vfs, item, id);
 	return id;
+}
+
+gboolean
+lf_book_catalog_name_item(
+	LfVfs  *vfs,
+	LfItem *item,
+	gint    id
+){
+	g_autoptr(LfBookFile) book = NULL;
+	const gchar *title;
+
+	g_return_val_if_fail(LF_IS_VFS(vfs), FALSE);
+	g_return_val_if_fail(LF_IS_ITEM(item), FALSE);
+
+	if (lf_item_get_group(item) != LF_ITEM_GROUP_BOOKS)
+		return FALSE;
+	book = lf_book_catalog_open(vfs, id, NULL);
+	title = book != NULL ? lf_book_file_get_title(book) : NULL;
+	if (title == NULL || title[0] == '\0')
+		return FALSE;
+	lf_item_set_custom_name(item, title);
+	return TRUE;
+}
+
+/* M8 (U8.8): the player's books without a name are named by their titles */
+static void
+name_player_books(LfSession *session)
+{
+	LfItemCollection *items;
+	LfPlayer *player;
+	LfVfs *vfs;
+	guint i;
+
+	player = lf_session_get_player(session);
+	vfs = lf_session_get_vfs(session);
+	if (player == NULL || vfs == NULL)
+		return;
+	items = lf_entity_get_items(LF_ENTITY(player));
+	for (i = 0; items != NULL && i < lf_item_collection_get_count(items); i++) {
+		LfItem *item;
+
+		item = lf_item_collection_get_item(items, i);
+		if (lf_item_get_group(item) == LF_ITEM_GROUP_BOOKS && lf_item_get_custom_name(item) == NULL &&
+		    !lf_item_is_artifact(item))
+			lf_book_catalog_resolve_item(vfs, item);
+	}
+}
+
+static gboolean
+on_books_changed(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)event;
+	name_player_books(LF_SESSION(user_data));
+	return FALSE;
+}
+
+void
+lf_book_catalog_attach_naming(LfSession *session)
+{
+	LfHookBus *hooks;
+
+	g_return_if_fail(LF_IS_SESSION(session));
+
+	hooks = lf_session_get_hooks(session);
+	if (hooks == NULL || g_object_get_data(G_OBJECT(session), "lf-book-naming") != NULL)
+		return;
+	g_object_set_data(G_OBJECT(session), "lf-book-naming", GINT_TO_POINTER(1));
+	/* late: after the pickup and the load put the items in place */
+	lf_hook_bus_connect_full(hooks, LF_HOOK_ITEM_PICKED_UP, "book-naming", on_books_changed, session, NULL,
+	                         LF_HOOK_PRIORITY_LATE);
+	lf_hook_bus_connect_full(hooks, LF_HOOK_LOAD, "book-naming", on_books_changed, session, NULL,
+	                         LF_HOOK_PRIORITY_LATE);
 }

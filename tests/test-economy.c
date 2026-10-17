@@ -950,6 +950,7 @@ piece(
 	f.load_id = load_id;
 	f.kind = kind;
 	f.model_id = model_id;
+	f.bookshelf = FALSE;
 	f.lo[0] = x;
 	f.lo[1] = 0.0f;
 	f.lo[2] = 0.0f;

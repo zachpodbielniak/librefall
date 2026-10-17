@@ -923,6 +923,8 @@ lf_world_state_draw(LrgGameState *state)
 		lf_game_draw_world_m7(self->game, eye);
 		/* M8 (U8.2): the quest waypoint's beacon of light */
 		lf_game_draw_world_m8(self->game, eye);
+		/* M8 (U8.8): the chosen map pin's beacon */
+		lf_game_draw_world_look(self->game, eye);
 	}
 	lf_scene_draw(self->game->scene, eye);
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
@@ -1158,6 +1160,7 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 	}
 	/* GPU data goes while the window (and its context) still exists */
 	g_clear_object(&self->game->retro_target);
+	g_clear_object(&self->game->colour_grade);
 	if (self->game->overworld != NULL)
 		lf_overworld_release_gpu(self->game->overworld);
 	if (self->game->session != NULL) {
@@ -1543,6 +1546,8 @@ lf_game_window_pre_update_body(
 
 	/* M8 (U8.3): the action bars' keys and the rest of their input */
 	lf_game_input_m8(game, ui_consumed);
+	/* M8 (U8.8): the map pin and sense pulse keys */
+	lf_game_input_look(game, ui_consumed);
 
 	/*
 	 * M7: this frame's controls (auto-run, slide, key look, the sticks)
@@ -1696,7 +1701,9 @@ lf_game_window_pre_draw(LrgGameTemplate *template)
 	game->retro_active = FALSE;
 	lrg_game_template_get_window_size(template, &width, &height);
 	if (game->world_ready && !game->loading && !lf_game_front_end_active(game) &&
-	    retro_size(game, width, height, &rw, &rh)) {
+	    (retro_size(game, width, height, &rw, &rh) ||
+	     /* U8.8: a colour grade draws the 3D pass into a full-size target */
+	     lf_game_look_target_size(game, width, height, &rw, &rh))) {
 		if (game->retro_target != NULL && (grl_render_texture_get_width(game->retro_target) != rw ||
 		                                   grl_render_texture_get_height(game->retro_target) != rh))
 			g_clear_object(&game->retro_target);
@@ -1762,7 +1769,9 @@ end_retro(
 	white.g = 255;
 	white.b = 255;
 	white.a = 255;
-	grl_draw_texture_pro(texture, &src, &dst, &origin, 0.0f, &white);
+	/* U8.8: through the colour grade (plain when it is the identity) */
+	if (!lf_game_look_draw_view(game, texture, &src, &dst))
+		grl_draw_texture_pro(texture, &src, &dst, &origin, 0.0f, &white);
 }
 
 /* M7: the gamepad's UI pointer, a small arrow, when the pad has it */
@@ -1880,6 +1889,9 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 		lf_spell_cast_draw_hand(lf_session_get_spell_cast(self->game->session),
 		                        lf_session_get_assets(self->game->session), width, height);
 	}
+
+	/* M8 (U8.8): what the sense pulse and the lever echo show, under the frames */
+	lf_game_draw_ui_look(self->game, width, height);
 
 	/* the frames (HUD, windows) first, the draw-hud hook on top */
 	if (self->game->ui != NULL) {

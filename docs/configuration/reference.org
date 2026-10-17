@@ -140,6 +140,21 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =macros.instruction-budget= | integer | =200000= | 1000 .. 100000000 | Lua instructions every frame that macros and script tasks may run, counted in slices of 1000 (M8) |
 | =macros.watchdog-ms= | number | =250= | 1 .. 10000 | Milliseconds past the frame budget after which a script task that cannot be paused (Python, Gjs and C step functions; Lua inside a C call) is stopped with an error (M8) |
 | =achievements.enabled= | boolean | =true= |  | Count achievements (quests, guilds, exploration, combat, the story, the endings) for the character and the account; the achievements window lists them either way (M8) |
+| =colour.preset= | enum | =classic= | classic, bright, soft, vivid | The look of the 3D view: classic (the base game's colours and darkness), bright (brighter, with light in dungeons and at night: no torch needed), soft (calmer and warmer) or vivid (stronger colours); the other colour options adjust it (M8) |
+| =colour.exposure= | number | =0= | -2 .. 2 | Brightness of the 3D view in stops, added to the preset's (one stop doubles; 0 keeps the preset's) (M8) |
+| =colour.saturation= | number | =1= | 0 .. 2 | Colour strength of the 3D view, times the preset's (0 grey, 1 keeps the preset's) (M8) |
+| =colour.warmth= | number | =0= | -1 .. 1 | Warmth of the 3D view, added to the preset's (-1 cool .. 1 warm; 0 keeps the preset's) (M8) |
+| =colour.gamma= | number | =1= | 0.5 .. 2.5 | Gamma of the 3D view, times the preset's (above 1 brightens the midtones and keeps black and white; 1 keeps the preset's) (M8) |
+| =colour.contrast= | number | =1= | 0.5 .. 1.5 | Contrast of the 3D view, times the preset's (1 keeps the preset's) (M8) |
+| =colour.dungeon-ambient-floor= | number | =0= | 0 .. 1 | The least ambient light in dungeons, 0 .. 1 of white (0: classic darkness; about 0.35 needs no torch); the higher of this and the preset's applies (M8) |
+| =colour.night-ambient-floor= | number | =0= | 0 .. 1 | The least ambient light outside at night, 0 .. 1 of white (0: classic nights); the higher of this and the preset's applies (M8) |
+| =explore.way-out-compass= | boolean | =false= |  | In dungeons, a green mark on the compass towards the nearest exit along the walk grid's path (M8) |
+| =explore.sense-pulse= | boolean | =false= |  | The sense-pulse action briefly shows the doors, mechanisms and items near the player through walls, in dungeons and interiors (M8) |
+| =explore.sense-radius= | number | =25= | 2 .. 100 | Metres the sense pulse reaches (M8) |
+| =explore.sense-seconds= | number | =6= | 0.5 .. 60 | Seconds the sense pulse shows what it found (M8) |
+| =explore.sense-cooldown= | number | =30= | 0 .. 3600 | Seconds of game time before the sense pulse can be used again (M8) |
+| =explore.lever-echo= | boolean | =false= |  | When a lever or switch is used, mark what it moved (through walls) and say where (M8) |
+| =explore.lever-echo-seconds= | number | =5= | 0.5 .. 60 | Seconds the lever echo marks what moved (M8) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |

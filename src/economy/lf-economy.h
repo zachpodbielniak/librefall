@@ -442,6 +442,52 @@ lf_economy_restore_state(
 	GError    **error
 );
 
+/**
+ * LF_ECONOMY_BOOKSHELF_CAPACITY:
+ *
+ * The most books a bookshelf holds (DaggerfallBookshelf's ten draws).
+ */
+#define LF_ECONOMY_BOOKSHELF_CAPACITY (10)
+
+/**
+ * lf_economy_bookshelf_allowed:
+ * @self: an #LfEconomy
+ * @session: the session
+ * @error: return location for a #GError
+ *
+ * M8 (U8.8): whether the player may read the bookshelves of the active
+ * interior: a library's always, a guild hall's or temple's when the
+ * guild's rank opens its library (lf_guild_can_access_library()); else
+ * %LF_ERROR_NOT_ALLOWED with the refusal.
+ *
+ * Returns: %TRUE when allowed
+ */
+gboolean
+lf_economy_bookshelf_allowed(
+	LfEconomy  *self,
+	LfSession  *session,
+	GError    **error
+);
+
+/**
+ * lf_economy_get_bookshelf_books:
+ * @self: an #LfEconomy
+ * @session: the session (its book catalog)
+ * @load_id: the shelf's load id (#LfEconomy::bookshelf-opened)
+ *
+ * The books of a shelf, drawn once per shelf and kept (up to
+ * %LF_ECONOMY_BOOKSHELF_CAPACITY; draws without a title are dropped, so
+ * a shelf may hold fewer, none without book files).
+ *
+ * Returns: (transfer full) (element-type gint): the book ids
+ */
+GArray *
+lf_economy_get_bookshelf_books(
+	LfEconomy *self,
+	LfSession *session,
+	guint64    load_id
+);
+
 G_END_DECLS
 
 #endif /* LF_ECONOMY_H */

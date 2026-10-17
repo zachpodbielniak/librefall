@@ -1677,6 +1677,16 @@ create_m7(LfSession *self)
 	 * account's file) */
 	lf_skill_tracker_attach(self);
 	lf_achievements_attach(self);
+
+	/* U8.8: the map pins (save section "map-pins"), the dungeon sense
+	 * pulse and the lever echo (nothing saved) */
+	lf_map_pins_attach(self);
+	lf_dungeon_sense_attach(self);
+	/* U8.8, base-game leftovers: the towns' bulletin boards and the
+	 * animals' calls near the player */
+	lf_bulletin_boards_attach(self);
+	lf_animal_sounds_attach(self);
+	lf_book_catalog_attach_naming(self);
 }
 
 /*

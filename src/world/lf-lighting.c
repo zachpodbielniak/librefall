@@ -838,6 +838,15 @@ lf_lighting_update(
 		break;
 	}
 
+	/* M8 (U8.8): the colour preset's and colour.*-ambient-floor's least
+	 * light in dungeons and at night (0, classic, changes nothing) */
+	{
+		g_autoptr(LfColourGrade) look = NULL;
+
+		look = lf_colour_grade_new_from_config(self->config);
+		lf_colour_grade_apply_floor(look, space, night, target);
+	}
+
 	/* ChangeAmbientLight: snap outside dungeons and on entering one,
 	 * fade over FadeDuration when the target moves inside one */
 	if (snap || space != LF_SPACE_DUNGEON || p->fade_seconds <= 0.0f) {

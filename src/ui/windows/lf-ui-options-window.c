@@ -50,8 +50,8 @@
 #define OPT_ARROW_W       (12.0f)
 #define OPT_TAB_X         (10.0f)
 #define OPT_TAB_Y         (15.0f)
-#define OPT_TAB_W         (48.0f)
-#define OPT_TAB_STEP      (50.0f)
+#define OPT_TAB_W         (41.0f)
+#define OPT_TAB_STEP      (43.0f)
 #define OPT_TAB_H         (10.0f)
 
 /* click ids: kind * 100 + index */
@@ -70,6 +70,7 @@ typedef enum {
 	OPT_PAGE_KEYS,
 	OPT_PAGE_GAMEPLAY,
 	OPT_PAGE_ENHANCEMENTS,
+	OPT_PAGE_LOOK,
 	OPT_PAGE_COUNT
 } OptPage;
 
@@ -87,7 +88,7 @@ typedef struct {
 } OptRow;
 
 static const gchar *const page_names[OPT_PAGE_COUNT] = {
-	"Video", "Audio", "Controls", "Keys", "Gameplay", "Enhance"
+	"Video", "Audio", "Controls", "Keys", "Gameplay", "Enhance", "Look"
 };
 
 static const OptRow video_rows[] = {
@@ -180,6 +181,23 @@ static const OptRow enhancement_rows[] = {
 	{ NULL, NULL, 0.0, 0 }
 };
 
+/* M8 (U8.8): colour and brightness, and the exploration aids */
+static const OptRow look_rows[] = {
+	{ "colour.preset", "Colour preset", 0.0, 0 },
+	{ "colour.exposure", "Brightness", 0.1, 0 },
+	{ "colour.gamma", "Gamma", 0.05, 0 },
+	{ "colour.contrast", "Contrast", 0.05, OPT_PERCENT },
+	{ "colour.saturation", "Colour strength", 0.05, OPT_PERCENT },
+	{ "colour.warmth", "Warmth", 0.05, 0 },
+	{ "colour.dungeon-ambient-floor", "Dungeon light floor", 0.05, OPT_PERCENT },
+	{ "colour.night-ambient-floor", "Night light floor", 0.05, OPT_PERCENT },
+	{ "explore.way-out-compass", "Way-out compass", 0.0, 0 },
+	{ "explore.sense-pulse", "Dungeon sense", 0.0, 0 },
+	{ "explore.sense-cooldown", "Sense cooldown (s)", 5.0, 0 },
+	{ "explore.lever-echo", "Lever echo", 0.0, 0 },
+	{ NULL, NULL, 0.0, 0 }
+};
+
 /* the rows of a page; NULL for the keys page */
 static const OptRow *
 page_rows(gint page)
@@ -195,6 +213,8 @@ page_rows(gint page)
 		return gameplay_rows;
 	case OPT_PAGE_ENHANCEMENTS:
 		return enhancement_rows;
+	case OPT_PAGE_LOOK:
+		return look_rows;
 	default:
 		return NULL;
 	}

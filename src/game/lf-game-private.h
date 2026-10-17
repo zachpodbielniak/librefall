@@ -103,6 +103,7 @@ struct _LfGame {
 	/* M7 acceptance: video.retro-mode's low-resolution 3D target */
 	GrlRenderTexture *retro_target;    /* nullable */
 	gboolean          retro_active;    /* the 3D pass drew into it */
+	LrgColorGrade    *colour_grade;    /* U8.8: the 3D view's grade, nullable */
 
 	/* M8 (U8.4): the interaction mode wheel's pointer while it is open
 	 * (the mouse look moves it instead of the view), canvas units from
@@ -330,6 +331,53 @@ lf_game_fail(
  */
 G_GNUC_INTERNAL LrgGameState *
 lf_transition_state_new(LfGame *game);
+
+/*
+ * M8 (U8.8, lf-game-look.c): the colour grade of the 3D view, the chosen
+ * map pin's beacon, the sense pulse's and the lever echo's marks, and
+ * the map-pin and sense-pulse keys.
+ *
+ * lf_game_look_target_size: TRUE (and the window's size) when the 3D
+ * pass must draw into a render texture because a grade is on (retro
+ * mode has its own target, which the grade then draws too).
+ * lf_game_look_draw_view: draws that target graded; FALSE when the
+ * caller must draw it plainly (no grade, or no shader).
+ */
+G_GNUC_INTERNAL gboolean
+lf_game_look_target_size(
+	LfGame *game,
+	gint    width,
+	gint    height,
+	gint   *out_width,
+	gint   *out_height
+);
+
+G_GNUC_INTERNAL gboolean
+lf_game_look_draw_view(
+	LfGame             *game,
+	GrlTexture         *texture,
+	const GrlRectangle *source,
+	const GrlRectangle *dest
+);
+
+G_GNUC_INTERNAL void
+lf_game_draw_world_look(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+G_GNUC_INTERNAL void
+lf_game_input_look(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
+G_GNUC_INTERNAL void
+lf_game_draw_ui_look(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
 
 G_END_DECLS
 
