@@ -206,7 +206,7 @@ ui:
   action-bar-shown: "1,2"
   # Pages of the first action bar (1 to 6), turned with the action-bar-page-next and action-bar-page-previous keys or Shift and the mouse wheel over a bar (M8) [1 .. 6]
   action-bar-pages: 2
-  # The modern HUD preset: shows every HUD piece of M8 (quest tracker, beacon and herald, action bars, world tooltips, quick loot, target frame, pickup feed, hit numbers, damage flash, mode wheel) whatever their own options say (M8)
+  # The modern HUD preset: shows every HUD piece of M8 (quest tracker, beacon and herald, action bars, world tooltips, quick loot, target frame, pickup feed, hit numbers, damage flash, mode wheel, achievement toasts) whatever their own options say (M8)
   modern-hud: false
   # Show the name of what the crosshair rests on (people, foes, doors, buildings, loot) and what activating it does, below the crosshair (re-derived from the World Tooltips mod; M8)
   world-tooltips: false
@@ -224,6 +224,10 @@ ui:
   mode-wheel: false
   # Size of the text of the HUD's pieces (messages, quest tracker, tooltips, plaques, feed, hit numbers), apart from ui.scale (M8) [0.5 .. 3]
   hud-text-scale: 1
+  # Show a toast at the top of the screen with the name and points of every achievement earned (M8)
+  achievement-toasts: false
+  # Seconds an achievement toast stays on the screen, its fades included (M8) [1 .. 60]
+  achievement-toast-seconds: 5
 
 enhancements:
   # Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting)
@@ -293,6 +297,10 @@ macros:
   # Milliseconds past the frame budget after which a script task that cannot be paused (Python, Gjs and C step functions; Lua inside a C call) is stopped with an error (M8) [1 .. 10000]
   watchdog-ms: 250
 
+achievements:
+  # Count achievements (quests, guilds, exploration, combat, the story, the endings) for the character and the account; the achievements window lists them either way (M8)
+  enabled: true
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null
@@ -330,6 +338,7 @@ debug:
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]
+  achievements: ["Semicolon"]
   action-bar-1-1: ["1"]
   action-bar-1-10: ["0"]
   action-bar-1-11: ["Minus"]
@@ -379,9 +388,11 @@ input:
   quicksave: ["F9"]
   ready-weapon: ["Z"]
   recast-spell: ["Q"]
+  reputation: ["Period"]
   rest: ["R"]
   run: ["LeftShift"]
   screenshot: ["F11"]
+  skills: ["Comma"]
   slide: ["LeftAlt"]
   sneak: ["LeftControl"]
   spellbook: ["B"]

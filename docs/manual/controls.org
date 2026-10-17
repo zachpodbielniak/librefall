@@ -66,6 +66,9 @@ Climbing has no key of its own: walk into a wall and keep pushing; a Climbing sk
 | =macros= | O |
 | =keybindings= | K |
 | =hud-layout= | End (the HUD layout editor, M8) |
+| =skills= | Comma (the skills tracker, M8) |
+| =reputation= | Period (the reputation window, M8) |
+| =achievements= | Semicolon (the achievements window, M8) |
 | =automap= | M |
 | =travel-map= | V |
 | =rest= | R |

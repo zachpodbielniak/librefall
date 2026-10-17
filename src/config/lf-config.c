@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "saves", "mods", "debug", NULL
+	"enhancements", "magic", "quests", "macros", "achievements", "saves", "mods", "debug", NULL
 };
 
 enum {
@@ -142,6 +142,8 @@ enum {
 	PROP_UI_DAMAGE_FLASH,
 	PROP_UI_MODE_WHEEL,
 	PROP_UI_HUD_TEXT_SCALE,
+	PROP_UI_ACHIEVEMENT_TOASTS,
+	PROP_UI_ACHIEVEMENT_TOAST_SECONDS,
 
 	/* enhancements: */
 	PROP_ENHANCEMENTS_ENEMY_INFIGHTING,
@@ -180,6 +182,9 @@ enum {
 	PROP_MACROS_FRAME_BUDGET_MS,
 	PROP_MACROS_INSTRUCTION_BUDGET,
 	PROP_MACROS_WATCHDOG_MS,
+
+	/* achievements: (M8, U8.5) */
+	PROP_ACHIEVEMENTS_ENABLED,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -303,7 +308,12 @@ static const DefaultBinding default_bindings[] = {
 	{ "quick-loot-next",          { "PageDown", NULL } },
 	{ "quick-loot-previous",      { "PageUp", NULL } },
 	{ "interaction-wheel",        { "Tab", NULL } },
-	{ "hud-layout",               { "End", NULL } }
+	{ "hud-layout",               { "End", NULL } },
+	/* M8 (U8.5): the character windows (letters are taken but F and G,
+	 * which stay free for mods) */
+	{ "skills",                   { "Comma", NULL } },
+	{ "reputation",               { "Period", NULL } },
+	{ "achievements",             { "Semicolon", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -1611,7 +1621,7 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_UI_MODERN_HUD] = g_param_spec_boolean("ui-modern-hud", NULL,
 		"The modern HUD preset: shows every HUD piece of M8 (quest tracker, beacon and herald, "
 		"action bars, world tooltips, quick loot, target frame, pickup feed, hit numbers, "
-		"damage flash, mode wheel) whatever their own options say (M8)",
+		"damage flash, mode wheel, achievement toasts) whatever their own options say (M8)",
 		FALSE, RW_FLAGS);
 
 	/**
@@ -1694,6 +1704,25 @@ lf_config_class_init(LfConfigClass *klass)
 		"Size of the text of the HUD's pieces (messages, quest tracker, tooltips, plaques, feed, "
 		"hit numbers), apart from ui.scale (M8)",
 		0.5, 3.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-achievement-toasts:
+	 *
+	 * A toast on the HUD for every achievement earned.
+	 */
+	properties[PROP_UI_ACHIEVEMENT_TOASTS] = g_param_spec_boolean("ui-achievement-toasts", NULL,
+		"Show a toast at the top of the screen with the name and points of every achievement "
+		"earned (M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-achievement-toast-seconds:
+	 *
+	 * How long an achievement toast shows.
+	 */
+	properties[PROP_UI_ACHIEVEMENT_TOAST_SECONDS] = g_param_spec_double("ui-achievement-toast-seconds", NULL,
+		"Seconds an achievement toast stays on the screen, its fades included (M8)",
+		1.0, 60.0, 5.0, RW_FLAGS);
 
 	/**
 	 * LfConfig:enhancements-enemy-infighting:
@@ -2001,6 +2030,16 @@ lf_config_class_init(LfConfigClass *klass)
 		"Milliseconds past the frame budget after which a script task that cannot be paused "
 		"(Python, Gjs and C step functions; Lua inside a C call) is stopped with an error (M8)",
 		1.0, 10000.0, 250.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:achievements-enabled:
+	 *
+	 * Whether achievements count.
+	 */
+	properties[PROP_ACHIEVEMENTS_ENABLED] = g_param_spec_boolean("achievements-enabled", NULL,
+		"Count achievements (quests, guilds, exploration, combat, the story, the endings) for the "
+		"character and the account; the achievements window lists them either way (M8)",
+		TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:
@@ -2964,7 +3003,7 @@ lf_config_get_camera_mode(LfConfig *self)
 static const gchar * const modern_hud_pieces[] = {
 	"ui-quest-tracker", "ui-quest-beacon", "ui-quest-herald", "ui-action-bars",
 	"ui-world-tooltips", "ui-quick-loot", "ui-target-frame", "ui-pickup-feed",
-	"ui-hit-numbers", "ui-damage-flash", "ui-mode-wheel", NULL
+	"ui-hit-numbers", "ui-damage-flash", "ui-mode-wheel", "ui-achievement-toasts", NULL
 };
 
 /*

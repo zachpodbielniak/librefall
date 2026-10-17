@@ -551,8 +551,18 @@ lf_player_raise_skills(
 		if (needed <= 0 || uses < needed)
 			continue;
 		self->skill_uses[i] = 0;
-		if (value < 100 && (value < 95 || !mastered_a_skill(self)))
+		if (value < 100 && (value < 95 || !mastered_a_skill(self))) {
+			g_autoptr(LfHookEvent) event = NULL;
+
 			lf_entity_set_skill(entity, (LfSkill)i, value + 1);
+			/* U8.5: the skills tracker's recent gains and achievements */
+			event = lf_hook_event_new(LF_HOOK_SKILL_RAISED);
+			lf_hook_event_set_string(event, "skill", lf_enum_to_nick(LF_TYPE_SKILL, i));
+			lf_hook_event_set_int(event, "value", value + 1);
+			lf_hook_event_set_int(event, "previous", value);
+			lf_hook_event_set_subject(event, entity);
+			lf_entity_emit_hook_private(entity, event);
+		}
 	}
 
 	/* --- the level --- */
@@ -564,6 +574,55 @@ lf_player_raise_skills(
 		leveled = TRUE;
 	}
 	return leveled;
+}
+
+/*
+ * lf_player_get_skill_uses_needed:
+ * The same threshold lf_player_raise_skills() compares with.
+ */
+gint
+lf_player_get_skill_uses_needed(
+	LfPlayer *self,
+	LfSkill   skill
+){
+	LfEntity *entity;
+	LfCareer *career;
+
+	g_return_val_if_fail(LF_IS_PLAYER(self), 0);
+	g_return_val_if_fail(skill >= 0 && skill < LF_SKILL_COUNT, 0);
+
+	entity = LF_ENTITY(self);
+	career = lf_entity_get_career(entity);
+	return lf_formulas_skill_uses_for_advancement(lf_entity_get_skill(entity, skill),
+		skill_advancement_multiplier(skill), career != NULL ? career->advancement_multiplier : 1.0,
+		lf_entity_get_level(entity));
+}
+
+/* the tally as lf_player_raise_skills() counts it (the reflexes' scale) */
+gint
+lf_player_get_scaled_skill_uses(
+	LfPlayer *self,
+	LfSkill   skill
+){
+	g_return_val_if_fail(LF_IS_PLAYER(self), 0);
+	g_return_val_if_fail(skill >= 0 && skill < LF_SKILL_COUNT, 0);
+
+	return lf_formulas_reflexes_skill_uses(self->skill_uses[skill], (gint)self->reflexes);
+}
+
+/* whether the next skill check may still raise @skill (100, the 95 cap) */
+gboolean
+lf_player_can_raise_skill(
+	LfPlayer *self,
+	LfSkill   skill
+){
+	gint value;
+
+	g_return_val_if_fail(LF_IS_PLAYER(self), FALSE);
+	g_return_val_if_fail(skill >= 0 && skill < LF_SKILL_COUNT, FALSE);
+
+	value = lf_entity_get_skill(LF_ENTITY(self), skill);
+	return value < 100 && (value < 95 || !mastered_a_skill(self));
 }
 
 gint

@@ -578,6 +578,45 @@ The session's HUD models (headless too); =rect=, =edit= and =drag= need the game
 | =hits()=, =hit_text(i)=, =flash()= | numbers alive, a number's text, the flash's strength |
 | =wheel_open()=, =wheel_point(dx, dy)=, =wheel_step(n)=, =wheel_selected()=, =wheel_close([apply])= | the interaction mode wheel: the selection or the mode chosen as an =LfActivationMode= nick |
 
+** lf.character (=src/scripting/lf-script-api-character.c=, M8 U8.5; [[file:../ui/character-windows.org][ui/character-windows.org]])
+
+The skills tracker's and the reputation window's models (headless too) and the three character windows (the game window; headless runs raise =LF_ERROR_UNSUPPORTED=).  =WINDOW= is ="skills"=, ="reputation"= or ="achievements"=.
+
+| Function | Returns |
+|----------+---------|
+| =skill(nick)= | ="value,uses,needed,group,levels,maxed"=: the skill, its uses towards the next point (scaled by the reflexes) and the uses it needs, its =LfSkillGroup= nick, whether it counts towards the level, whether the skill checks raise it no further |
+| =level()= | ="level,sum,next_sum,percent"=: the level-up skill sum and the sum the next level needs |
+| =gains()= | the recent gains, newest first: ="nick:value,..."= |
+| =reputation(faction)= | ="reputation,standing,rank,next_rank"= (rank -1 outside, next rank -1 none) |
+| =next_rank(faction)= | what the next rank (or joining) needs and brings |
+| =factions([filter])= | the faction ids of the reputation rows, filter ="known"= (default), ="guilds"=, ="all"= |
+| =window(WINDOW[, open])= | opens (default; as its key, closing the other character windows) or closes the window: boolean |
+| =rows(WINDOW)=, =row(WINDOW, i)= | the list's rows (headers included) and a row's ="text\tvalue"= (from 0) |
+| =select(WINDOW, key)=, =selected(WINDOW)= | selects a row by key (a skill nick, a faction id, an achievement id); the selected key |
+| =details(WINDOW)=, =title(WINDOW)= | the details pane's text, the title line |
+| =click(WINDOW, button)= | clicks ="Up"=, ="Down"=, ="Close"= or ="Filter"=: boolean |
+| =filter(WINDOW, n)= | the reputation's =LfReputationFilter= or the achievements' category (0 all, then the categories in order): boolean |
+
+** lf.achievements (=src/scripting/lf-script-api-achievements.c=, M8 U8.5; [[file:../achievements/achievements.org][achievements/achievements.org]])
+
+The session's achievements (headless too).  Achievements and categories a script adds belong to its owner (the mod id): they leave when the mod unloads and their progress waits for them.  Lists are comma separated.
+
+| Function | Returns |
+|----------+---------|
+| =list([category])=, =categories()=, =category_name(id)= | achievement ids in catalogue order, category ids, a category's name |
+| =name(id)=, =description(id)=, =category(id)=, =scope(id)=, =owner(id)= | strings (=scope=: ="character"= or ="account"=) |
+| =points(id)=, =hidden(id)=, =unlocked(id)=, =fraction(id)= | its points, hidden until earned, earned, progress 0 .. 1 |
+| =describe(id)= | its criteria with their progress, one line each, and the date it was earned |
+| =criteria(id)=, =current(id, criterion)=, =target(id, criterion)= | criterion ids, a criterion's progress and target |
+| =progress(id, criterion[, n])= | adds =n= (1) to a criterion (an unlock follows when it completes the achievement): boolean |
+| =unlock(id)= | unlocks it (the hook and the toast follow): =false= when it was earned already |
+| =register(id, name, description, category, points[, scope[, count]])= | adds an achievement (scope ="character"= by default); with =count=, one criterion ="progress"= of that target: boolean |
+| =register_yaml(text)= | adds the categories and achievements of a catalogue text (the format of =data/achievements.yaml=, hook criteria included): how many; a malformed text raises the error and adds nothing |
+| =add_category(id, name)= | a category: =false= when it exists |
+| =earned([category])=, =total([category])=, =score([category])= | unlocked ones, all, ="earned,total"= points |
+| =toast()= | the name of the toast showing, =""= none |
+| =enabled()= | =achievements.enabled= |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

@@ -105,7 +105,15 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =damage-applied=      | broadcast  | an entity lost health to damage (=lf_entity_damage()=, after =damage=, god mode and the clamp to the health left; nothing applied, no event), before a fatal hit's =entity-died=; subject: the target | =amount= (int, applied), =source= (=LfDamageSource= nick), =target-load-id=, =target-kind=, =attacker-load-id= (when there is one), =health=, =max-health= (ints, after the hit), =fatal= (bool), =x=, =y=, =z= (doubles, the target's feet) | emitted (=lf_entity_damage()=, U8.4: hit numbers, the target frame, the damage flash; [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]) |
 | =world-tooltip=       | transform  | the world tooltip under the crosshair changed (another target or other texts; =LfHud=, every tick while a piece follows the crosshair) | =kind= (=LfWorldTooltipKind= nick), =title=, =action=, =detail= (strings, read back; an empty string drops the line), =load-id= (int), =distance= (double), =in-reach= (bool), =mode= (=LfActivationMode= nick), =hide= (bool, set it to show nothing) | emitted (=LfHud=, U8.4; [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]) |
 
+| =skill-raised=        | broadcast  | a skill of the player rose a point at a skill check (=lf_player_raise_skills()=, every six game hours and after rests); subject: the player | =skill= (=LfSkill= nick), =value=, =previous= (ints) | emitted (=LfPlayer=, U8.5: the skills tracker's recent gains, achievements; [[file:../ui/character-windows.org][ui/character-windows.org]]) |
+| =achievement-unlocked= | broadcast | the player earned an achievement (not when a load restores one) | =id=, =name=, =category=, =scope= (=character= / =account=), =owner= (strings), =points= (int) | emitted (=LfAchievements=, U8.5; [[file:../achievements/achievements.org][achievements/achievements.org]]) |
+
 When a point starts firing, the phase that wires it updates its row here in the same change.
+
+* M8 ordering (U8.5)
+
+- A skill check: =skill-raised= per point gained → =level-up= when the level-up skill sum reached the next level.  The skills tracker and the achievements listen late.
+- An achievement: the hook event its criterion counts (late) → the criterion moves → =achievement-unlocked= when it completed the achievement → the toast.
 
 * M8 ordering (U8.4)
 
@@ -134,7 +142,7 @@ When a point starts firing, the phase that wires it updates its row here in the 
 
 * Numbering
 
-=LfHookPoint= values are append-only: compiled C configurations and native mods carry the numbers, so the M2 points (=space-changed= .. =ui-frame-created=) follow =enter-building=, the M3 points (=entity-spawned= .. =save-slot-written=) follow =ui-frame-created=, the M4 points (=character-created= .. =video-finished=) follow =save-slot-written=, the M5 points (=spell-cast= .. =magic-round=) follow =video-finished=, the quest lane's points (=quest-started= .. =quest-request=, applied by the M6 contract) follow =magic-round=, and the M6 points (=npc-clicked= .. =building-locked=) follow =quest-request=, whatever their reduction.  Scripts always use the nicks.  The M7 contract's points (=curse-changed= .. =game-completed=) follow =building-locked=, and the M8 points (=quest-tracked= .. =quest-herald=, U8.2) follow =game-completed=, then =action-used= and =macro-finished= (U8.3) follow =quest-herald=.
+=LfHookPoint= values are append-only: compiled C configurations and native mods carry the numbers, so the M2 points (=space-changed= .. =ui-frame-created=) follow =enter-building=, the M3 points (=entity-spawned= .. =save-slot-written=) follow =ui-frame-created=, the M4 points (=character-created= .. =video-finished=) follow =save-slot-written=, the M5 points (=spell-cast= .. =magic-round=) follow =video-finished=, the quest lane's points (=quest-started= .. =quest-request=, applied by the M6 contract) follow =magic-round=, and the M6 points (=npc-clicked= .. =building-locked=) follow =quest-request=, whatever their reduction.  Scripts always use the nicks.  The M7 contract's points (=curse-changed= .. =game-completed=) follow =building-locked=, and the M8 points (=quest-tracked= .. =quest-herald=, U8.2) follow =game-completed=, then =action-used= and =macro-finished= (U8.3) follow =quest-herald=, =damage-applied= and =world-tooltip= (U8.4) follow =macro-finished=, and =skill-raised= and =achievement-unlocked= (U8.5) follow =world-tooltip=.
 
 * M4 ordering
 

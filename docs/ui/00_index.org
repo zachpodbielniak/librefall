@@ -23,6 +23,7 @@ The user interface is a tree of frames modelled on World of Warcraft's: built-in
 - [[file:key-bindings.org][key-bindings.org]]: the grouped key binding catalogue (M8): conflicts, mod actions, the key binding window, quick-bind mode, labels and glyphs
 - [[file:hud-pieces.org][hud-pieces.org]]: the modern HUD pieces (M8): world tooltips, the quick-loot plaque, the foe target frame, the pickup feed, hit numbers, the damage flash, the interaction mode wheel, the HUD text size, the modern HUD preset
 - [[file:hud-layout.org][hud-layout.org]]: the HUD layout (M8): moving, locking, hiding and resetting every HUD piece, the layout editor, the account's =hud-layout.yaml=
+- [[file:character-windows.org][character-windows.org]]: the character windows (M8): the skills tracker, the reputation window, the achievements window, the achievement toast
 
 * Files
 
@@ -41,6 +42,8 @@ The user interface is a tree of frames modelled on World of Warcraft's: built-in
 | =src/ui/windows/actionbar/*.{h,c}=     | the action bars on the HUD, the macro window, the key binding window (M8; [[file:action-bars.org][action-bars.org]]) |
 | =src/ui/windows/hud/lf-ui-hud-pieces.{h,c}= | the modern HUD pieces and the HUD layout on the screen (M8; [[file:hud-pieces.org][hud-pieces.org]]) |
 | =src/ui/windows/hud/lf-ui-hud-layout-window.{h,c}= | the HUD layout editor (M8; [[file:hud-layout.org][hud-layout.org]]) |
+| =src/ui/windows/character/lf-ui-character-windows.{h,c}= | the skills, reputation and achievements windows, the achievement toast (M8; [[file:character-windows.org][character-windows.org]]) |
+| =src/character/*.{h,c}= | the skills tracker's and the reputation window's models (M8; [[file:character-windows.org][character-windows.org]]) |
 | =src/hud/*.{h,c}=                      | the HUD's models: =LfHud=, tooltips, quick loot, target frame, pickup feed, hit numbers, mode wheel, layout (M8; [[file:hud-pieces.org][hud-pieces.org]]) |
 | =src/ui/windows/magic/*.{h,c}=         | the M5 magic windows and HUD icons ([[file:magic-windows.org][magic-windows.org]]; =lf-ui-magic-private.h= holds their shared widgets) |
 | =src/ui/lf-ui-events.{h,c}=            | the UI event catalogue, =LfUiEventBridge= |

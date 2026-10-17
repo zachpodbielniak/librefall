@@ -1,0 +1,64 @@
+#+title: Character windows
+#+description: The skills tracker, the reputation window, the achievements window and the achievement toast: their models (LfSkillTracker, LfSkillProgress, LfReputationRow), the windows' layout and keys, the character sheet's links and the script functions
+#+authors: Zach Podbielniak
+#+categories: librefall ui character m8
+#+created: 2026-10-17T20:00:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
+#+version: 0.1.0
+
+M8 unit U8.5 ([[file:../design/m8-contract.org][m8-contract.org]]).  Three windows in the shape of World of Warcraft's character panes (our own layout) show what Daggerfall keeps hidden: how close each skill is to its next point and which skills make the level, where the player stands with every faction and guild and what the next rank needs, and the achievements ([[file:../achievements/achievements.org][achievements/achievements.org]]).  A toast on the HUD announces an achievement earned.
+
+* Opening them
+
+| Action | Key | Window |
+|--------+-----+--------|
+| =skills= | Comma | the skills tracker (=LF_UI_WINDOW_KIND_SKILLS=, nick =skills=) |
+| =reputation= | Period | the reputation window (=LF_UI_WINDOW_KIND_REPUTATION=, =reputation=) |
+| =achievements= | Semicolon | the achievements window (=LF_UI_WINDOW_KIND_ACHIEVEMENTS=, =achievements=) |
+
+Every letter but F and G was taken by the binding catalogue (F and G stay free for mods, [[file:key-bindings.org][key-bindings.org]]), so the three sit on the punctuation keys beside L; the binding window rebinds them (group "interface").  The key of an open character window closes it; the key of another switches to that window.  The character sheet has three links on the strip under the portrait ("Skills", "Reputation", "Achievements", =CharacterSheetSkillsLink= ..): the sheet closes (pending bonus points are kept, as for its inventory button) and the window opens.  Escape closes them like every window.
+
+* The layout
+
+All three use one layout on the classic 320 x 200 panel, which both skins draw (the modern one at the window's resolution), after the quest log ([[file:../quests/quest-log.org][quests/quest-log.org]]): a dark panel with a gold rim, the title at the top, a list of 14 rows of 10 units on the left (6,16, 150 wide) with headers in gold and, for every row, its text, its value on the right and a bar behind it; Up and Down under the list; the selected row's details on the right (162,16, 152 x 150); a filter button and Close at the bottom.  Frame names: =NAME=, =NAMEPanel=, =NAMETitle=, =NAMERow0= .. (buttons with =...Text=, =...Value=, =...Back= the selection band, =...Bar=), =NAMEDetails=, =NAMEUp=, =NAMEDown=, =NAMEFilter=, =NAMEClose=, for =NAME= =SkillsWindow=, =ReputationWindow=, =AchievementsWindow= (=src/ui/windows/character/lf-ui-character-windows.{h,c}=).
+
+Windows that are open follow their models: the skills tracker =LfSkillTracker::changed=, the achievements =LfAchievements::changed=; the reputation reads the factions whenever it shows.
+
+* The skills tracker
+
+=LfSkillProgress= (=src/character/lf-skill-tracker.h=) is one row, read as the skill checks read the player (=LfPlayer=, [[file:../entity/progression.org][entity/progression.org]]):
+
+- =uses=: the tallied uses scaled by the reflexes (=lf_player_get_scaled_skill_uses()=, Daggerfall Unity's =RaiseSkills=);
+- =needed=: the uses the next point needs at the skill's value and the player's level (=lf_player_get_skill_uses_needed()=: =floor(value * skill multiplier * career multiplier * 1.04^level * 2 / 5) + 1=);
+- =fraction=: their ratio, the bar; =maxed= when the skill checks raise it no further (100, or 95 while a primary skill is mastered, =lf_player_can_raise_skill()=);
+- =group=: =LfSkillGroup= (=primary=, =major=, =minor=, =miscellaneous=) from the career;
+- =levels=: it counts in the level-up skill sum now (every primary skill, the major skills but the lowest, the highest minor skill), marked =*= in the list;
+- =recent=: points among the recent gains, shown before the value ("+2 45").
+
+=lf_skill_progress_collect()= gives every skill, primary first, then major, minor and miscellaneous, each by name; the window puts a header before each group.  =lf_level_progress_get()= gives the level's progress (=LfLevelProgress=): level L is reached at a sum of start + 15 L - 28 (=lf_formulas_player_level()=), so the next level is 15 points of the sum further; the title shows how far ("Skills - level 3, 40% to 4").  The details show the selected skill (its group, whether it levels, the uses, when skill checks come), the level-up sum and the five newest gains.
+
+The recent gains are kept by =LfSkillTracker=, object data of the session (=lf_skill_tracker_attach()=, =_get_for_session()=): every =skill-raised= of the player (a new hook point, broadcast, emitted by =lf_player_raise_skills()= with =skill=, =value=, =previous=) is recorded with the game time, the newest =LF_SKILL_TRACKER_RECENT_GAINS= (12) are kept, a new game forgets them, and they are saved in the section =skill-gains= (version 1, =a(sit)=: skill nick, value, game seconds; unknown skills are dropped on load, a broken section is skipped with a message and costs only the list).
+
+* The reputation window
+
+=LfReputationRow= (=src/character/lf-reputation.h=) is one faction of =FACTION.TXT= ([[file:../society/factions.org][society/factions.org]]): its name, the reputation (-100 .. 100) as a word (=lf_reputation_standing()=: Hated below -50, Hostile to -21, Disliked below 0, Neutral to 9, Liked to 29, Honored to 59, Revered above) and as a bar.  A guild's, temple's, order's or coven's own faction is a guild row ([[file:../society/guilds.org][society/guilds.org]]; the subfactions of its trainers and questers are factions of their own): membership, the rank and its title, and the next rank (joining, rank 0, for an outsider): its title, the reputation it needs (Guild.RankReqRep), one guild skill at the high and another at the low requirement (=lf_guild_get_skill_requirements()=, as =lf_guild_calculate_rank()= compares them), the services that open at it (=lf_guild_get_service_rank()=), and whether the player qualifies now (joining still asks a guild hall, promotion still waits for the monthly check).  The top rank says so.
+
+=lf_reputation_collect()= lists the rows of an =LfReputationFilter=: =known= (the guilds the player belongs to and every faction whose reputation is not 0; the default), =guilds= (every guild, joined or not) or =all= (every faction); guilds come first, members before the rest, then the factions, each part by name.  The Filter button cycles them; members are marked =+=.
+
+* The achievements window
+
+The session's =LfAchievements= ([[file:../achievements/achievements.org][achievements/achievements.org]]): the title counts the earned ones and their points ("Achievements - 4 of 37, 35 / 840 points"); the list shows a header per category and every achievement with its points and a bar of its progress (=lrg_achievement_get_fraction()=), earned ones in gold; hidden ones not earned read "Hidden achievement" with no bar and no details.  The details show the name, the points, whether it belongs to this character or the account, the description, every criterion with its progress and the date it was earned.  The Filter button cycles the categories ("All" first).
+
+* The toast
+
+=HudAchievementToast=, a HUD frame over the screen with the toast box =HudAchievementToastBox= at the top centre (=...Rim=, =...Back=, =...Title= "Achievement earned", =...Name=, =...Points=), shows the first toast of the session's =LrgAchievementToasts= (one at a time, =ui.achievement-toast-seconds= each, 5 by default) while =ui.achievement-toasts= is on (off by default: classic; =ui.modern-hud= turns it on too, =lf_config_get_hud_piece()=): it slides down into place and fades in and out.  The toasts age with the session's ticks, a load or a new game clears them, and loaded achievements are not announced.  =lf_ui_achievement_toast_get_text()= returns what it shows.
+
+* Scripts and tests
+
+=lf.character.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) reads the models and drives the windows; =lf.achievements.*= the achievements.  =tests/test-character-windows.c= covers the skill rows against the skill checks' numbers, the level, the recent gains from a real skill check and their save, the reputation rows and filters, the windows' actions, rows, selection, details and filters, the character sheet's links and the toast; =tests/window/m8-character.lua= and =m8-character-modern.lua= shoot the three windows and the toast in both skins.
+
+* Left
+
+- The windows are not pieces of the HUD layout; the toast's place is fixed (the layout editor does not move it).
+- Recent gains come from the skill checks only: skills raised by training or by scripts (=lf_entity_set_skill()=) are not gains.
+- The reputation window shows ranks and requirements; the reputation's own history (what changed it) is not kept.

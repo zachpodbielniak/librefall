@@ -1,0 +1,13 @@
+#+title: Achievements
+#+description: Achievements in librefall: the catalogue, criteria from hooks, character and account progress
+#+authors: Zach Podbielniak
+#+categories: librefall achievements m8
+#+created: 2026-10-17T20:00:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
+#+version: 0.1.0
+
+Achievements arrived in M8 (unit U8.5, [[file:../design/m8-contract.org][m8-contract.org]]) on libregnum's achievement module.
+
+- [[file:achievements.org][achievements.org]]: =LfAchievements=, the catalogue format (=data/achievements.yaml=), criteria from hooks, character and account progress, the account's file, toasts, mods' achievements, the built-in catalogue
+
+The window that lists them is in [[file:../ui/character-windows.org][ui/character-windows.org]].

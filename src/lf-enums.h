@@ -155,6 +155,11 @@ G_BEGIN_DECLS
  * @LF_HOOK_WORLD_TOOLTIP: the world tooltip of what is under the
  *   crosshair is about to change; handlers may rewrite its title, action
  *   and detail or hide it (transform; U8.4)
+ * @LF_HOOK_SKILL_RAISED: a skill of the player rose a point at a skill
+ *   check (broadcast; the skills tracker's recent gains, achievements;
+ *   U8.5)
+ * @LF_HOOK_ACHIEVEMENT_UNLOCKED: the player earned an achievement
+ *   (broadcast; toasts, mods; U8.5)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -289,6 +294,10 @@ typedef enum {
 	/* M8 (U8.4): camera and HUD */
 	LF_HOOK_DAMAGE_APPLIED,
 	LF_HOOK_WORLD_TOOLTIP,
+
+	/* M8 (U8.5): character windows and achievements */
+	LF_HOOK_SKILL_RAISED,
+	LF_HOOK_ACHIEVEMENT_UNLOCKED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1727,6 +1736,12 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   abandon and reclaim, filter, sort and search (M8, U8.2)
  * @LF_UI_WINDOW_KIND_HUD_LAYOUT: the HUD layout editor: move, lock and
  *   reset the HUD's pieces, the HUD text size (M8, U8.4)
+ * @LF_UI_WINDOW_KIND_SKILLS: the skills tracker: every skill's progress to
+ *   its next point, recent gains, what levels the character (M8, U8.5)
+ * @LF_UI_WINDOW_KIND_REPUTATION: the reputation window: factions and
+ *   guilds with standing, rank and the next rank (M8, U8.5)
+ * @LF_UI_WINDOW_KIND_ACHIEVEMENTS: the achievements window: categories,
+ *   progress bars, points and dates (M8, U8.5)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1769,7 +1784,10 @@ typedef enum {
 	LF_UI_WINDOW_KIND_QUEST_LOG,
 	LF_UI_WINDOW_KIND_MACROS,
 	LF_UI_WINDOW_KIND_KEYBINDINGS,
-	LF_UI_WINDOW_KIND_HUD_LAYOUT
+	LF_UI_WINDOW_KIND_HUD_LAYOUT,
+	LF_UI_WINDOW_KIND_SKILLS,
+	LF_UI_WINDOW_KIND_REPUTATION,
+	LF_UI_WINDOW_KIND_ACHIEVEMENTS
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;
@@ -3455,6 +3473,46 @@ typedef enum {
 
 GType lf_world_tooltip_kind_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_WORLD_TOOLTIP_KIND (lf_world_tooltip_kind_get_type())
+
+/**
+ * LfSkillGroup:
+ * @LF_SKILL_GROUP_PRIMARY: one of the career's three primary skills
+ * @LF_SKILL_GROUP_MAJOR: one of its three major skills
+ * @LF_SKILL_GROUP_MINOR: one of its six minor skills
+ * @LF_SKILL_GROUP_MISCELLANEOUS: any other skill
+ *
+ * How a skill stands in the character's career (the skills tracker,
+ * M8 U8.5): the primary skills, the major skills but the lowest and the
+ * highest minor skill make the level-up skill sum.
+ */
+typedef enum {
+	LF_SKILL_GROUP_PRIMARY,
+	LF_SKILL_GROUP_MAJOR,
+	LF_SKILL_GROUP_MINOR,
+	LF_SKILL_GROUP_MISCELLANEOUS
+} LfSkillGroup;
+
+GType lf_skill_group_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SKILL_GROUP (lf_skill_group_get_type())
+
+/**
+ * LfReputationFilter:
+ * @LF_REPUTATION_FILTER_KNOWN: the guilds the player belongs to, then
+ *   every faction whose reputation is not 0
+ * @LF_REPUTATION_FILTER_GUILDS: every guild, temple and order of the
+ *   world, joined or not
+ * @LF_REPUTATION_FILTER_ALL: every faction of FACTION.TXT
+ *
+ * Which rows the reputation window lists (M8 U8.5).
+ */
+typedef enum {
+	LF_REPUTATION_FILTER_KNOWN,
+	LF_REPUTATION_FILTER_GUILDS,
+	LF_REPUTATION_FILTER_ALL
+} LfReputationFilter;
+
+GType lf_reputation_filter_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_REPUTATION_FILTER (lf_reputation_filter_get_type())
 
 /**
  * lf_enum_from_nick:

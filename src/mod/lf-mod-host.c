@@ -60,6 +60,9 @@ release_mod(
 			lf_macro_runner_unregister_owner(lf_macro_runner_get_for_session(self->session), mod_id);
 		if (lf_key_bindings_get_for_session(self->session) != NULL)
 			lf_key_bindings_remove_owner(lf_key_bindings_get_for_session(self->session), mod_id);
+		/* M8 (U8.5): its achievements (their progress waits for it) */
+		if (lf_achievements_get_for_session(self->session) != NULL)
+			lf_achievements_remove_owner(lf_achievements_get_for_session(self->session), mod_id);
 	}
 	g_debug("mod %s released: %u hook handler(s), %u overlay(s)", mod_id, handlers, overlays);
 }

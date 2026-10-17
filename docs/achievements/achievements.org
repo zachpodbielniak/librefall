@@ -1,0 +1,93 @@
+#+title: Achievements
+#+description: LfAchievements on libregnum's achievement module: the YAML catalogue and its validation, criteria counted from hook events, the character's progress in the save and the account's in a file, unlock hooks and toasts, mods' achievements, the built-in catalogue
+#+authors: Zach Podbielniak
+#+categories: librefall achievements m8
+#+created: 2026-10-17T20:00:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
+#+version: 0.1.0
+
+M8 unit U8.5 ([[file:../design/m8-contract.org][m8-contract.org]]).  =LfAchievements= (=src/achievement/lf-achievements.{h,c}=) keeps a game's achievements in a libregnum =LrgAchievementManager= of its own (the generic parts are upstream: categories, criteria with progress, character and account scope, hidden achievements, points, the per-scope state and the toasts model, =deps/libregnum/docs/modules/achievement/index.org=).  The session attaches one (=lf_achievements_attach()=, =lf_achievements_get_for_session()=); the window is in [[file:../ui/character-windows.org][ui/character-windows.org]].
+
+* The catalogue
+
+Achievements are YAML.  The built-in catalogue, =data/achievements.yaml=, is embedded into the library at build time (=rules.mk= makes it the string =lf_achievements_catalogue=, as =data/tables/= are embedded) and loaded by =lf_achievements_new()=; mods and later milestones add their own (=lf_achievements_load_catalogue()=, =lf.achievements.register_yaml()=).  The names and texts are our own.
+
+#+begin_src yaml
+version: 1
+categories:
+  - { id: quests, name: Quests }
+achievements:
+  - id: dependable              # unique among every catalogue loaded
+    name: Dependable
+    description: Finish ten quests successfully.
+    category: quests            # a category of this file or one loaded before
+    points: 10                  # 0 .. 100000
+    scope: character            # character (default) or account
+    hidden: false               # shown as "Hidden achievement" until earned
+    icon: null                  # optional
+    criteria:
+      - id: quests              # unique within the achievement
+        description: Quests finished
+        hook: quest-ended       # an LfHookPoint nick
+        where: { success: "true" }
+        player: false           # true: the event's subject must be the player
+        count: 10               # the target (1 or more, default 1)
+        # value: FIELD          # the progress is the highest value of FIELD seen
+        # distinct: FIELD       # the progress counts FIELD's different values
+#+end_src
+
+An achievement with criteria unlocks when every criterion reached its target.  A criterion without =hook= moves only through =lf_achievements_progress()= (=lf.achievements.progress()=); an achievement without criteria only by =lf_achievements_unlock()=.
+
+Loading stages and checks everything before anything is registered: malformed YAML, a root that is no mapping, a list that is not a list, a missing id or name, an id that exists (in the manager or twice in the file), an unknown category, scope or hook, points or a count out of range, =hidden= / =player= that are not booleans, =value= and =distinct= together, =where= / =value= / =distinct= without a hook, a criterion id twice, a category that exists fail with =LF_ERROR_INVALID_DATA=, another =version= with =LF_ERROR_UNKNOWN_VERSION=, and add nothing.
+
+* Criteria from hooks
+
+Each criterion with a =hook= is a rule; =LfAchievements= connects one handler (late, owner ="achievements"=) per hook point its rules use.  For every event of the point (=lf_achievements_handle_event()=), each rule of a locked achievement:
+
+1. wants the player as subject when =player: true= (=level-up=, =skill-raised=: other entities level too);
+2. matches every =where= pattern: the field's text (strings as they are, integers in decimal, booleans =true= / =false=) against a glob pattern (=g_pattern_match_simple()=, both lowered: ="S0000*"= matches every story quest);
+3. moves: =count= adds one; =value: FIELD= sets the progress to the field's integer when it is higher (a lower level later moves nothing); =distinct: FIELD= counts the field's value once (=lrg_achievement_add_criterion_key()=: the same town twice counts once; the keys are saved).
+
+With =achievements.enabled= off nothing counts (the window still lists them).  The rules use existing hook points: =quest-ended=, =game-completed=, =faction-joined=, =guild-promoted=, =location-enter=, =dungeon-enter=, =entity-died= (the player's kills: =killer-load-id= 1), =player-died=, =level-up=, =character-created= and the new =skill-raised= ([[file:../hooks/reference.org][hooks/reference.org]]).
+
+* Unlocks
+
+An unlock (a criterion completing it, =lf_achievements_unlock()=) emits =achievement-unlocked= (broadcast: =id=, =name=, =category=, =points=, =scope=, =owner=), queues a toast in =lf_achievements_get_toasts()= (an =LrgAchievementToasts=, one shown at a time for =ui.achievement-toast-seconds=, aged by the session's =post-update=; the HUD shows it with =ui.achievement-toasts=) and records the real date and time it happened, shown in the window.  Restored progress (a load, the account's file) announces nothing.
+
+* Character and account
+
+Every achievement has a scope:
+
+- *character* (the default): its progress is the character's, saved with the game in the section =achievements= (version 1, =LRG_ACHIEVEMENT_STATE_TYPE= =a{s(bxxa{s(xas)})}=: id -> unlocked, unlock time in Unix seconds, progress, criterion -> (progress, keys)), reset by a new game (=new-game=) and by loading a save without the section;
+- *account*: earned once whatever character earns it (=every-ending=, =many-lives=), kept in =$XDG_DATA_HOME/librefall/achievements.yaml= (=lf_achievements_set_account_file()=; profiles choose their own file in U8.6), read when the session attaches and written after every change of it:
+
+#+begin_src yaml
+version: 1
+achievements:
+  - id: every-ending
+    unlocked: false
+    time: 0
+    progress: 0
+    criteria:
+      - { id: endings, count: 2, keys: [blades, underking] }
+#+end_src
+
+A missing file is an empty account.  A file that cannot be read (bad YAML, an entry without an id, another version) fails =lf_achievements_load_account()= with =LF_ERROR_INVALID_DATA= / =LF_ERROR_UNKNOWN_VERSION= and changes nothing; the session then keeps it as =achievements.yaml.broken= so the next write does not destroy it.  Saved state of achievements not registered (yet) is kept and applies when they register, so a save made without a mod loses nothing of the mod's achievements.
+
+* Mods
+
+A script's achievements and categories belong to its owner (the mod id): =lf.achievements.register()= (one optional criterion ="progress"=), =lf.achievements.register_yaml()= (a whole catalogue, hook criteria included) and =lf.achievements.add_category()=; C code uses =lf_achievements_add()= and =lf_achievements_load_catalogue()=.  When the mod unloads, =LfModHost= removes them (=lf_achievements_remove_owner()=); their progress waits in the manager and returns when the mod registers them again.  The functions are listed in [[file:../mods/scripting-api.org][mods/scripting-api.org]].
+
+* The built-in catalogue
+
+Seven categories: quests (finish 1, 10, 50; fail one), the story (a chapter of the main quest, ten chapters, the Totem given, the end of the story), the endings (one hidden achievement per ending; all seven endings with any character, account), guilds (join one, belong to three, the fifth rank, the top rank), exploration (10, 50, 200 places; 5, 25 dungeons), combat (1, 100, 1000 foes; falling in battle, hidden) and the character (levels 5, 10, 20; a skill at 50 and at 100; three characters, account).
+
+* Tests
+
+=tests/test-achievements.c=: the built-in catalogue, every malformed case, criteria from hook events (where patterns, case, distinct keys, the player subject, the highest value, =achievements.enabled=), unlock hooks and toasts, the account's file written, read back and refused, the character's state reset and restored, a mod's achievements leaving and returning with their progress, a real save round trip in a session, and the new hook points.  libregnum's =tests/test-achievement.c= covers criteria, scopes, state and toasts.
+
+* Left
+
+- The account's file is one per user until profiles (U8.6) give each profile its own.
+- Criteria count what hooks report; there is no "visited every town of a region" or "discovered on the map" achievement because no hook reports map discovery yet.
+- Achievement icons are kept but not drawn (the classic art has none).

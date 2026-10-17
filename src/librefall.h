@@ -428,6 +428,12 @@
 #include "ui/windows/hud/lf-ui-hud-pieces.h"
 #include "ui/windows/hud/lf-ui-hud-layout-window.h"
 
+/* M8 (U8.5): the character windows and achievements */
+#include "character/lf-skill-tracker.h"
+#include "character/lf-reputation.h"
+#include "achievement/lf-achievements.h"
+#include "ui/windows/character/lf-ui-character-windows.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

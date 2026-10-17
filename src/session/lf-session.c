@@ -1671,6 +1671,12 @@ create_m7(LfSession *self)
 	 * pickup feed, hit numbers, mode wheel) and the account's HUD layout;
 	 * nothing saved with the character */
 	lf_hud_attach(self);
+
+	/* U8.5: the skills tracker's recent gains (save section
+	 * "skill-gains") and the achievements (section "achievements", the
+	 * account's file) */
+	lf_skill_tracker_attach(self);
+	lf_achievements_attach(self);
 }
 
 /*

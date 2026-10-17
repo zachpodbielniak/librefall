@@ -98,7 +98,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ui.action-bar-count= | integer | =2= | 1 .. 6 | How many action bars are in use (1 to 6); the keys of a bar in use work even while it is not shown (M8) |
 | =ui.action-bar-shown= | string | ="1,2"= |  | The action bars shown on the HUD, a comma-separated list of bar numbers such as "1,2" (bars beyond ui.action-bar-count never show; M8) |
 | =ui.action-bar-pages= | integer | =2= | 1 .. 6 | Pages of the first action bar (1 to 6), turned with the action-bar-page-next and action-bar-page-previous keys or Shift and the mouse wheel over a bar (M8) |
-| =ui.modern-hud= | boolean | =false= |  | The modern HUD preset: shows every HUD piece of M8 (quest tracker, beacon and herald, action bars, world tooltips, quick loot, target frame, pickup feed, hit numbers, damage flash, mode wheel) whatever their own options say (M8) |
+| =ui.modern-hud= | boolean | =false= |  | The modern HUD preset: shows every HUD piece of M8 (quest tracker, beacon and herald, action bars, world tooltips, quick loot, target frame, pickup feed, hit numbers, damage flash, mode wheel, achievement toasts) whatever their own options say (M8) |
 | =ui.world-tooltips= | boolean | =false= |  | Show the name of what the crosshair rests on (people, foes, doors, buildings, loot) and what activating it does, below the crosshair (re-derived from the World Tooltips mod; M8) |
 | =ui.quick-loot= | boolean | =false= |  | Looking at a treasure pile or a body within reach shows a plaque listing its items: quick-loot-take (Y) takes the selected one, quick-loot-take-all (P) everything, the mouse wheel and quick-loot-next / -previous cycle (M8) |
 | =ui.target-frame= | boolean | =false= |  | A frame at the top of the screen with the name and health of the foe the player looks at or hit last (M8) |
@@ -107,6 +107,8 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ui.damage-flash= | boolean | =false= |  | The edges of the screen flash red when the player is hurt, stronger for heavier hits (M8) |
 | =ui.mode-wheel= | boolean | =false= |  | Holding the interaction-wheel key shows a wheel of the steal, grab, info and talk modes; point at one and let go to choose it (M8) |
 | =ui.hud-text-scale= | number | =1= | 0.5 .. 3 | Size of the text of the HUD's pieces (messages, quest tracker, tooltips, plaques, feed, hit numbers), apart from ui.scale (M8) |
+| =ui.achievement-toasts= | boolean | =false= |  | Show a toast at the top of the screen with the name and points of every achievement earned (M8) |
+| =ui.achievement-toast-seconds= | number | =5= | 1 .. 60 | Seconds an achievement toast stays on the screen, its fades included (M8) |
 | =enhancements.enemy-infighting= | boolean | =true= |  | Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting) |
 | =enhancements.enhanced-combat-ai= | boolean | =true= |  | Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI) |
 | =enhancements.dungeon-ambient-light-scale= | number | =1= | 0 .. 1 | Scale of the ambient light inside dungeons (0: only torches and light sources) |
@@ -137,6 +139,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =macros.frame-budget-ms= | number | =2= | 0.1 .. 50 | Milliseconds of every frame that macros and script tasks (lf.spawn) may use; a loop that needs more continues on the next frame (M8) |
 | =macros.instruction-budget= | integer | =200000= | 1000 .. 100000000 | Lua instructions every frame that macros and script tasks may run, counted in slices of 1000 (M8) |
 | =macros.watchdog-ms= | number | =250= | 1 .. 10000 | Milliseconds past the frame budget after which a script task that cannot be paused (Python, Gjs and C step functions; Lua inside a C call) is stopped with an error (M8) |
+| =achievements.enabled= | boolean | =true= |  | Count achievements (quests, guilds, exploration, combat, the story, the endings) for the character and the account; the achievements window lists them either way (M8) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |

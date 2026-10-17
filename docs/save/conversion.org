@@ -38,6 +38,8 @@ librefall has no users to stay compatible with, so save layouts may change freel
 | =action-bars= | 1 | new in U8.3 (every bar's slots and page; [[file:../ui/action-bars.org][ui/action-bars.org]]); a save without it starts with empty bars |
 | =equipment-sets= | 1 | new in U8.3 (named equipment sets); a save without it starts with none |
 | =macros= | 1 | new in U8.3 (the character's macros; [[file:../ui/macros.org][ui/macros.org]]); a save without it starts with none (the account's macros live in =$XDG_CONFIG_HOME/librefall/macros.yaml=, outside saves) |
+| =achievements= | 1 | new in U8.5 (the character's achievements, =LRG_ACHIEVEMENT_STATE_TYPE=; [[file:../achievements/achievements.org][achievements/achievements.org]]); a save without it starts with none (the account's live in =$XDG_DATA_HOME/librefall/achievements.yaml=) |
+| =skill-gains= | 1 | new in U8.5 (the skills tracker's recent gains, =a(sit)=; [[file:../ui/character-windows.org][ui/character-windows.org]]); a save without it starts with none |
 
 * The conversion
 

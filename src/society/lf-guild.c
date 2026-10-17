@@ -577,6 +577,24 @@ count_skills(
 	}
 }
 
+gboolean
+lf_guild_get_skill_requirements(
+	LfGuild *self,
+	gint     rank,
+	gint    *high,
+	gint    *low
+){
+	g_return_val_if_fail(LF_IS_GUILD(self), FALSE);
+
+	if (rank < 0 || (guint)rank >= self->rank_skill_high->len || (guint)rank >= self->rank_skill_low->len)
+		return FALSE;
+	if (high != NULL)
+		*high = g_array_index(self->rank_skill_high, gint, rank);
+	if (low != NULL)
+		*low = g_array_index(self->rank_skill_low, gint, rank);
+	return TRUE;
+}
+
 gint
 lf_guild_calculate_rank(
 	LfGuild  *self,

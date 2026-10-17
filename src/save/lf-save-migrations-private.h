@@ -71,6 +71,8 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_ACTION_BARS    (1)   /* actionbar/lf-action-bars.c (U8.3) */
 #define LF_SAVE_VERSION_EQUIPMENT_SETS (1)   /* actionbar/lf-action-bars.c (U8.3) */
 #define LF_SAVE_VERSION_MACROS         (1)   /* macro/lf-macro-runner.c (U8.3) */
+#define LF_SAVE_VERSION_ACHIEVEMENTS   (1)   /* achievement/lf-achievements.c (U8.5) */
+#define LF_SAVE_VERSION_SKILL_GAINS    (1)   /* character/lf-skill-tracker.c (U8.5) */
 
 /*
  * lf_save_migrations_builtin_version:

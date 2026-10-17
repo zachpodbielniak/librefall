@@ -145,6 +145,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_QUEST_TRACKED:
 	case LF_HOOK_MACRO_FINISHED:
 	case LF_HOOK_DAMAGE_APPLIED:
+	case LF_HOOK_SKILL_RAISED:
+	case LF_HOOK_ACHIEVEMENT_UNLOCKED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

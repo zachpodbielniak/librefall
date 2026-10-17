@@ -394,6 +394,26 @@ gint
 lf_guild_get_avoid_death_chance(LfGuild *self);
 
 /**
+ * lf_guild_get_skill_requirements:
+ * @self: an #LfGuild
+ * @rank: a rank (0 .. %LF_GUILD_RANK_COUNT - 1)
+ * @high: (out) (optional): the value one guild skill needs
+ * @low: (out) (optional): the value a second guild skill needs
+ *
+ * Guild.RankReqSkillHigh / RankReqSkillLow: @rank needs one of
+ * lf_guild_get_guild_skills() at @high and another at @low.
+ *
+ * Returns: %FALSE when the guild has no such rank
+ */
+gboolean
+lf_guild_get_skill_requirements(
+	LfGuild *self,
+	gint     rank,
+	gint    *high,
+	gint    *low
+);
+
+/**
  * lf_guild_calculate_rank:
  * @self: an #LfGuild
  * @player: the player entity (permanent skill values)

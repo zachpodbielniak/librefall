@@ -1511,6 +1511,13 @@ lf_game_window_pre_update_body(
 		/* M8 (U8.4): the HUD layout editor (End) */
 		if (lf_input_was_pressed(game->input, "hud-layout"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "hud-layout");
+		/* M8 (U8.5): the skills tracker, reputation and achievements */
+		if (lf_input_was_pressed(game->input, "skills"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "skills");
+		if (lf_input_was_pressed(game->input, "reputation"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "reputation");
+		if (lf_input_was_pressed(game->input, "achievements"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "achievements");
 		if (lf_input_was_pressed(game->input, "pause") && !game->captured)
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "pause");
 		/* windows want the pointer */

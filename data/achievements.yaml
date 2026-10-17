@@ -1,0 +1,336 @@
+# librefall's achievement catalogue (M8 unit U8.5).
+#
+# Our own names and text; no game data.  Embedded into the library at
+# build time (rules.mk) and loaded by LfAchievements; the format is in
+# docs/achievements/achievements.org.  Later milestones and mods add
+# their own achievements (lf.achievements.register_yaml()).
+#
+# A criterion counts the events of its hook whose fields match `where`
+# (glob patterns against the field's text): `count` is the target; with
+# `value: FIELD` the progress is the highest value of FIELD seen, with
+# `distinct: FIELD` the number of different values of FIELD.  `player:
+# true` wants the player as the event's subject.  The player's load id
+# is 1 (killer-load-id).
+version: 1
+
+categories:
+  - id: quests
+    name: Quests
+  - id: main-quest
+    name: The Story
+  - id: endings
+    name: Endings
+  - id: guilds
+    name: Guilds
+  - id: exploration
+    name: Exploration
+  - id: combat
+    name: Combat
+  - id: character
+    name: Character
+
+achievements:
+  # --- quests ---
+  - id: first-errand
+    name: First Errand
+    description: Finish a quest successfully.
+    category: quests
+    points: 5
+    criteria:
+      - id: quests
+        description: Quests finished
+        hook: quest-ended
+        where: { success: "true" }
+        count: 1
+  - id: dependable
+    name: Dependable
+    description: Finish ten quests successfully.
+    category: quests
+    points: 10
+    criteria:
+      - id: quests
+        description: Quests finished
+        hook: quest-ended
+        where: { success: "true" }
+        count: 10
+  - id: in-demand
+    name: In Demand
+    description: Finish fifty quests successfully.
+    category: quests
+    points: 25
+    criteria:
+      - id: quests
+        description: Quests finished
+        hook: quest-ended
+        where: { success: "true" }
+        count: 50
+  - id: shrugged-off
+    name: Not My Problem
+    description: Let a quest fail or run out of time.
+    category: quests
+    points: 5
+    criteria:
+      - id: failed
+        description: Quests failed
+        hook: quest-ended
+        where: { success: "false" }
+        count: 1
+
+  # --- the main quest ---
+  - id: summoned-west
+    name: Summoned West
+    description: Finish the first chapter the Emperor's letter starts.
+    category: main-quest
+    points: 10
+    criteria:
+      - id: chapter
+        description: Story chapters finished
+        hook: quest-ended
+        where: { quest: "S0000*", success: "true" }
+        count: 1
+  - id: deep-in-it
+    name: Deep In It
+    description: Finish ten chapters of the story.
+    category: main-quest
+    points: 25
+    criteria:
+      - id: chapters
+        description: Story chapters finished
+        hook: quest-ended
+        where: { quest: "S0000*", success: "true" }
+        distinct: quest
+        count: 10
+  - id: totem-decided
+    name: The Totem Changes Hands
+    description: Decide who receives the Totem.
+    category: main-quest
+    points: 25
+    criteria:
+      - id: totem
+        description: The Totem given
+        hook: quest-ended
+        where: { quest: "S0000008" }
+        count: 1
+  - id: crux-walker
+    name: Into the Crux
+    description: See the story through to its end.
+    category: main-quest
+    points: 50
+    criteria:
+      - id: ending
+        description: The story ended
+        hook: game-completed
+        count: 1
+
+  # --- the endings: one per ending, hidden until earned ---
+  - id: ending-daggerfall
+    name: The Crown of Daggerfall
+    description: End the story with the Totem in Daggerfall's hands.
+    category: endings
+    points: 25
+    hidden: true
+    criteria:
+      - { id: ending, hook: game-completed, where: { ending: daggerfall }, count: 1 }
+  - id: ending-sentinel
+    name: Sentinel Ascendant
+    description: End the story with the Totem in Sentinel's hands.
+    category: endings
+    points: 25
+    hidden: true
+    criteria:
+      - { id: ending, hook: game-completed, where: { ending: sentinel }, count: 1 }
+  - id: ending-wayrest
+    name: Wayrest Triumphant
+    description: End the story with the Totem in Wayrest's hands.
+    category: endings
+    points: 25
+    hidden: true
+    criteria:
+      - { id: ending, hook: game-completed, where: { ending: wayrest }, count: 1 }
+  - id: ending-orsinium
+    name: A Home for the Orcs
+    description: End the story with the Totem in Orsinium's hands.
+    category: endings
+    points: 25
+    hidden: true
+    criteria:
+      - { id: ending, hook: game-completed, where: { ending: orsinium }, count: 1 }
+  - id: ending-king-of-worms
+    name: The Necromancer's Pact
+    description: End the story with the Totem in the King of Worms' hands.
+    category: endings
+    points: 25
+    hidden: true
+    criteria:
+      - { id: ending, hook: game-completed, where: { ending: king-of-worms }, count: 1 }
+  - id: ending-underking
+    name: Rest at Last
+    description: End the story with the Totem returned to the Underking.
+    category: endings
+    points: 25
+    hidden: true
+    criteria:
+      - { id: ending, hook: game-completed, where: { ending: underking }, count: 1 }
+  - id: ending-blades
+    name: For the Emperor
+    description: End the story with the Totem in the Blades' hands.
+    category: endings
+    points: 25
+    hidden: true
+    criteria:
+      - { id: ending, hook: game-completed, where: { ending: blades }, count: 1 }
+  - id: every-ending
+    name: All Roads
+    description: See every ending of the story, with any of your characters.
+    category: endings
+    points: 100
+    scope: account
+    criteria:
+      - id: endings
+        description: Endings seen
+        hook: game-completed
+        distinct: ending
+        count: 7
+
+  # --- guilds ---
+  - id: joined
+    name: Card-Carrying
+    description: Join a guild, temple or order.
+    category: guilds
+    points: 5
+    criteria:
+      - { id: joined, description: Guilds joined, hook: faction-joined, count: 1 }
+  - id: many-banners
+    name: Many Banners
+    description: Belong to three different guilds, temples or orders.
+    category: guilds
+    points: 15
+    criteria:
+      - { id: joined, description: Guilds joined, hook: faction-joined, distinct: faction, count: 3 }
+  - id: rising
+    name: Rising Through the Ranks
+    description: Reach the fifth rank of a guild.
+    category: guilds
+    points: 15
+    criteria:
+      - { id: rank, description: Highest rank, hook: guild-promoted, value: rank, count: 4 }
+  - id: guild-master
+    name: Head of the Table
+    description: Reach the highest rank of a guild.
+    category: guilds
+    points: 50
+    criteria:
+      - { id: rank, description: Highest rank, hook: guild-promoted, value: rank, count: 9 }
+
+  # --- exploration ---
+  - id: wanderer
+    name: Wanderer
+    description: Visit ten different places.
+    category: exploration
+    points: 5
+    criteria:
+      - { id: places, description: Places visited, hook: location-enter, distinct: location-name, count: 10 }
+  - id: well-travelled
+    name: Well Travelled
+    description: Visit fifty different places.
+    category: exploration
+    points: 15
+    criteria:
+      - { id: places, description: Places visited, hook: location-enter, distinct: location-name, count: 50 }
+  - id: cartographer
+    name: Cartographer of the Bay
+    description: Visit two hundred different places.
+    category: exploration
+    points: 50
+    criteria:
+      - { id: places, description: Places visited, hook: location-enter, distinct: location-name, count: 200 }
+  - id: delver
+    name: Delver
+    description: Enter five different dungeons.
+    category: exploration
+    points: 10
+    criteria:
+      - { id: dungeons, description: Dungeons entered, hook: dungeon-enter, distinct: location-name, count: 5 }
+  - id: into-the-deep
+    name: Into the Deep
+    description: Enter twenty-five different dungeons.
+    category: exploration
+    points: 25
+    criteria:
+      - { id: dungeons, description: Dungeons entered, hook: dungeon-enter, distinct: location-name, count: 25 }
+
+  # --- combat ---
+  - id: first-blood
+    name: First Blood
+    description: Defeat a foe.
+    category: combat
+    points: 5
+    criteria:
+      - { id: foes, description: Foes defeated, hook: entity-died, where: { killer-load-id: "1" }, count: 1 }
+  - id: seasoned
+    name: Seasoned
+    description: Defeat a hundred foes.
+    category: combat
+    points: 15
+    criteria:
+      - { id: foes, description: Foes defeated, hook: entity-died, where: { killer-load-id: "1" }, count: 100 }
+  - id: scourge
+    name: Scourge of the Bay
+    description: Defeat a thousand foes.
+    category: combat
+    points: 50
+    criteria:
+      - { id: foes, description: Foes defeated, hook: entity-died, where: { killer-load-id: "1" }, count: 1000 }
+  - id: back-again
+    name: Back Again
+    description: Fall in battle.
+    category: combat
+    points: 5
+    hidden: true
+    criteria:
+      - { id: deaths, description: Times fallen, hook: player-died, count: 1 }
+
+  # --- the character ---
+  - id: level-5
+    name: Finding Your Feet
+    description: Reach level 5.
+    category: character
+    points: 5
+    criteria:
+      - { id: level, description: Level, hook: level-up, player: true, value: level, count: 5 }
+  - id: level-10
+    name: Making a Name
+    description: Reach level 10.
+    category: character
+    points: 10
+    criteria:
+      - { id: level, description: Level, hook: level-up, player: true, value: level, count: 10 }
+  - id: level-20
+    name: A Name to Reckon With
+    description: Reach level 20.
+    category: character
+    points: 25
+    criteria:
+      - { id: level, description: Level, hook: level-up, player: true, value: level, count: 20 }
+  - id: skill-50
+    name: Journeyman
+    description: Raise a skill to 50.
+    category: character
+    points: 10
+    criteria:
+      - { id: skill, description: Highest skill, hook: skill-raised, player: true, value: value, count: 50 }
+  - id: skill-100
+    name: Mastery
+    description: Raise a skill to 100.
+    category: character
+    points: 50
+    criteria:
+      - { id: skill, description: Highest skill, hook: skill-raised, player: true, value: value, count: 100 }
+  - id: many-lives
+    name: Many Lives
+    description: Create three characters.
+    category: character
+    points: 10
+    scope: account
+    criteria:
+      - { id: characters, description: Characters created, hook: character-created, count: 3 }

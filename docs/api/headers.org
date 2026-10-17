@@ -492,6 +492,10 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =ui/windows/hud/lf-ui-hud-extras.h= | [[file:../ui/hud-extras.org][ui/hud-extras.org]] |
 | =ui/windows/hud/lf-ui-hud-pieces.h= | [[file:../ui/hud-pieces.org][ui/hud-pieces.org]] |
 | =ui/windows/hud/lf-ui-hud-layout-window.h= | [[file:../ui/hud-layout.org][ui/hud-layout.org]] |
+| =ui/windows/character/lf-ui-character-windows.h= | [[file:../ui/character-windows.org][ui/character-windows.org]] |
+| =character/lf-skill-tracker.h= | [[file:../ui/character-windows.org][ui/character-windows.org]] |
+| =character/lf-reputation.h= | [[file:../ui/character-windows.org][ui/character-windows.org]] |
+| =achievement/lf-achievements.h= | [[file:../achievements/achievements.org][achievements/achievements.org]] |
 
 * =src/ui/windows/input/=
 

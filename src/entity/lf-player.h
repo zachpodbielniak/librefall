@@ -178,6 +178,50 @@ lf_player_get_skill_uses(
 );
 
 /**
+ * lf_player_get_skill_uses_needed:
+ * @self: an #LfPlayer
+ * @skill: a skill
+ *
+ * Returns: the uses (scaled by the reflexes) the skill's next point
+ *   needs at its value and the player's level
+ *   (lf_formulas_skill_uses_for_advancement() with the skill's and the
+ *   career's multipliers)
+ */
+gint
+lf_player_get_skill_uses_needed(
+	LfPlayer *self,
+	LfSkill   skill
+);
+
+/**
+ * lf_player_get_scaled_skill_uses:
+ * @self: an #LfPlayer
+ * @skill: a skill
+ *
+ * Returns: the uses counted towards the next point as the skill check
+ *   sees them (lf_formulas_reflexes_skill_uses())
+ */
+gint
+lf_player_get_scaled_skill_uses(
+	LfPlayer *self,
+	LfSkill   skill
+);
+
+/**
+ * lf_player_can_raise_skill:
+ * @self: an #LfPlayer
+ * @skill: a skill
+ *
+ * Returns: %FALSE when the skill is at 100, or at 95 while a primary
+ *   skill is mastered (the skill checks then raise it no further)
+ */
+gboolean
+lf_player_can_raise_skill(
+	LfPlayer *self,
+	LfSkill   skill
+);
+
+/**
  * lf_player_get_level_up_skill_sum:
  * @self: an #LfPlayer
  *

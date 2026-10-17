@@ -65,6 +65,10 @@ GEN_DEFAULT_CONFIG_H := $(OUTDIR)/gen/lf-default-config.h
 TABLE_SRCS := $(sort $(wildcard data/tables/*.yaml))
 GEN_TABLES_H := $(OUTDIR)/gen/lf-tables-data.h
 
+# The achievement catalogue (data/achievements.yaml, U8.5) is embedded the
+# same way; only src/achievement/lf-achievements.c includes it.
+GEN_ACHIEVEMENTS_H := $(OUTDIR)/gen/lf-achievements-data.h
+
 # =============================================================================
 # Top-level targets
 # =============================================================================

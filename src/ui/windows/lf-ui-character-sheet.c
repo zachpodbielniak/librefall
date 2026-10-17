@@ -52,6 +52,9 @@ enum {
 	SHEET_MINOR,
 	SHEET_MISC,
 	SHEET_INFO_CLOSE,
+	SHEET_SKILLS,          /* M8 (U8.5): the character windows */
+	SHEET_REPUTATION,
+	SHEET_ACHIEVEMENTS,
 	SHEET_ATTRIBUTE = 100
 };
 
@@ -576,6 +579,15 @@ sheet_action(
 	case SHEET_INFO_CLOSE:
 		g_clear_pointer(&state->info, g_free);
 		break;
+	case SHEET_SKILLS:
+	case SHEET_REPUTATION:
+	case SHEET_ACHIEVEMENTS:
+		/* the sheet closes first (pending points kept, as above) */
+		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_CHARACTER_SHEET);
+		lf_ui_windows_open(w->ui, id == SHEET_SKILLS ? LF_UI_WINDOW_KIND_SKILLS :
+		                          id == SHEET_REPUTATION ? LF_UI_WINDOW_KIND_REPUTATION :
+		                          LF_UI_WINDOW_KIND_ACHIEVEMENTS);
+		return;
 	default:
 		if (player == NULL)
 			break;
@@ -840,6 +852,28 @@ lf_ui_character_sheet_create(
 	for (i = 0; i < G_N_ELEMENTS(buttons); i++)
 		button(w, panel, buttons[i].name, buttons[i].x, buttons[i].y, buttons[i].width,
 		       buttons[i].height, buttons[i].id, &local);
+	/* --- M8 (U8.5): links to the skills, reputation and achievements
+	 *     windows on the strip under the portrait --- */
+	{
+		static const struct {
+			const gchar *name;
+			const gchar *text;
+			gfloat       x;
+			gfloat       width;
+			gint         id;
+		} links[] = {
+			{ "CharacterSheetSkillsLink", "Skills", 172.0f, 30.0f, SHEET_SKILLS },
+			{ "CharacterSheetReputationLink", "Reputation", 204.0f, 50.0f, SHEET_REPUTATION },
+			{ "CharacterSheetAchievementsLink", "Achievements", 256.0f, 60.0f, SHEET_ACHIEVEMENTS }
+		};
+
+		for (i = 0; i < G_N_ELEMENTS(links); i++) {
+			child = button(w, panel, links[i].name, links[i].x, 191.0f, links[i].width, 9.0f, links[i].id,
+			               &local);
+			if (child != NULL)
+				lf_ui_button_set_text(LF_UI_BUTTON(child), links[i].text);
+		}
+	}
 	if (panel != NULL)
 		build_info(w, panel, &local);
 

@@ -790,6 +790,13 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M8 (U8.4) */
 	case LF_UI_WINDOW_KIND_HUD_LAYOUT:
 		return LF_UI_HUD_LAYOUT_WINDOW_NAME;
+	/* M8 (U8.5) */
+	case LF_UI_WINDOW_KIND_SKILLS:
+		return LF_UI_SKILLS_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_REPUTATION:
+		return LF_UI_REPUTATION_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_ACHIEVEMENTS:
+		return LF_UI_ACHIEVEMENTS_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1526,7 +1533,10 @@ lf_ui_windows_install(
 		LF_UI_QUEST_LOG_WINDOW_NAME, LF_UI_GUIDANCE_HUD_NAME,
 		LF_UI_ACTION_BARS_HUD_NAME, LF_UI_MACRO_WINDOW_NAME, LF_UI_KEYBIND_WINDOW_NAME,
 		/* M8 (U8.4) */
-		LF_UI_HUD_PIECES_NAME, LF_UI_HUD_LAYOUT_WINDOW_NAME
+		LF_UI_HUD_PIECES_NAME, LF_UI_HUD_LAYOUT_WINDOW_NAME,
+		/* M8 (U8.5) */
+		LF_UI_SKILLS_WINDOW_NAME, LF_UI_REPUTATION_WINDOW_NAME, LF_UI_ACHIEVEMENTS_WINDOW_NAME,
+		LF_UI_ACHIEVEMENT_TOAST_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -1592,7 +1602,9 @@ lf_ui_windows_install(
 	    /* M8 (U8.3): the action bars, the macro and key binding windows */
 	    !lf_ui_action_bars_install(ui, session, &local) ||
 	    /* M8 (U8.4): the modern HUD pieces and the HUD layout editor */
-	    !lf_ui_hud_pieces_install(ui, session, &local)) {
+	    !lf_ui_hud_pieces_install(ui, session, &local) ||
+	    /* M8 (U8.5): the skills, reputation and achievements windows, the toast */
+	    !lf_ui_character_windows_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1884,6 +1896,11 @@ lf_ui_windows_handle_action(
 
 	/* M8 (U8.4): the HUD layout editor (End) */
 	if (lf_ui_hud_layout_window_handle_action(ui, action))
+		return TRUE;
+
+	/* M8 (U8.5): the skills tracker (Comma), reputation (Period),
+	 * achievements (Semicolon) */
+	if (lf_ui_character_windows_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {
