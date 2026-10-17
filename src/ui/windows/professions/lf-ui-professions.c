@@ -115,6 +115,9 @@ typedef struct {
 	GWeakRef   session;
 	LfHookBus *hooks;                   /* owned, nullable */
 	guint      update_id;
+	guint      draw_id;
+	guint64    last_tick;               /* the session's tick at the last drawn frame */
+	gint64     last_time;               /* monotonic microseconds of the last drawn frame */
 	gint       selected[N_WINDOWS];     /* the selected row, -1 none */
 	gchar     *profession;              /* the recipes window's */
 	guint      bag_offset;              /* the bag's first stack shown */
@@ -135,6 +138,8 @@ prof_ui_state_free(gpointer data)
 	state = (ProfUiState *)data;
 	if (state->hooks != NULL && state->update_id != 0)
 		lf_hook_bus_disconnect(state->hooks, state->update_id);
+	if (state->hooks != NULL && state->draw_id != 0)
+		lf_hook_bus_disconnect(state->hooks, state->draw_id);
 	g_clear_object(&state->hooks);
 	g_weak_ref_clear(&state->session);
 	for (i = 0; i < N_WINDOWS; i++) {
@@ -846,7 +851,7 @@ build_window(
 	panel = NULL;
 	root = lf_ui_win_make_root(w, root_name, 0.5f, &panel, &local);
 	if (root != NULL && panel != NULL) {
-		g_autofree gchar *back = g_strdup_printf("%sBack", root_name);
+		g_autofree gchar *back = g_strdup_printf("%sBackdrop", root_name);
 		g_autofree gchar *title_name = g_strdup_printf("%sTitle", root_name);
 		g_autofree gchar *result_name = g_strdup_printf("%sResult", root_name);
 
@@ -1003,9 +1008,38 @@ on_pre_update(
 ){
 	LfUiManager *ui;
 	LfUiWindows *w;
+
+	(void)event;
+	ui = LF_UI_MANAGER(user_data);
+	w = lf_ui_windows_state_peek(ui);
+	if (w != NULL && prof_ui_state(ui) != NULL)
+		refresh_hud(w);
+	return FALSE;
+}
+
+/*
+ * on_draw_hud:
+ * Every drawn frame.  An open window holds the simulation, so the
+ * session's pre-update (which advances a craft's timing act) does not
+ * run while the recipes window shows the act: the act then advances
+ * here, by the real time since the last drawn frame, but only when the
+ * session did not tick in between (never twice).  The marker is redrawn
+ * and a finished craft refreshes the list.
+ */
+static gboolean
+on_draw_hud(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	g_autoptr(LfSession) session = NULL;
+	LfUiManager *ui;
+	LfUiWindows *w;
 	ProfUiState *state;
 	LfProfessions *p;
 	gboolean crafting;
+	guint64 tick;
+	gint64 now;
+	gdouble delta;
 
 	(void)event;
 	ui = LF_UI_MANAGER(user_data);
@@ -1013,10 +1047,20 @@ on_pre_update(
 	state = prof_ui_state(ui);
 	if (w == NULL || state == NULL)
 		return FALSE;
-	refresh_hud(w);
-	if (!lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_RECIPES))
+	session = lf_ui_windows_get_session(w);
+	now = g_get_monotonic_time();
+	tick = session != NULL ? lf_session_get_tick_count(session) : 0;
+	delta = state->last_time > 0 ? CLAMP((gdouble)(now - state->last_time) / 1000000.0, 0.0, 0.1) : 0.0;
+	if (!lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_RECIPES)) {
+		state->last_tick = tick;
+		state->last_time = now;
 		return FALSE;
+	}
 	p = professions_of(w);
+	if (p != NULL && lf_professions_get_craft_act(p) != NULL && tick == state->last_tick && delta > 0.0)
+		lf_professions_update(p, delta);
+	state->last_tick = tick;
+	state->last_time = now;
 	crafting = p != NULL && lf_professions_get_craft_act(p) != NULL;
 	/* the marker moves every frame; a finished craft refreshes the list */
 	if (crafting)
@@ -1221,6 +1265,8 @@ lf_ui_professions_install(
 		state->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
 		state->update_id = lf_hook_bus_connect_full(state->hooks, LF_HOOK_PRE_UPDATE, "ui-professions",
 		                                            on_pre_update, ui, NULL, 0);
+		state->draw_id = lf_hook_bus_connect_full(state->hooks, LF_HOOK_DRAW_HUD, "ui-professions", on_draw_hud,
+		                                          ui, NULL, 0);
 	}
 	return TRUE;
 }

@@ -142,6 +142,16 @@ With =loot.tiers= (or the built-in mod *Gear tiers*) the weapons, armour, jewell
 - *The loot codex* (Apostrophe): the tiers you have found, the legendaries found and still unknown, your materials and essence.
 - Different foes carry different things: undead, orcs, daedra and people each have their own drops and a signature legendary; beasts carry no gear.
 
+* Professions and fishing (M13)
+
+With =professions.enabled= the professions window (G) lists fifteen professions; any character may learn them all ([[file:../professions/professions.org][professions/professions.org]]).
+
+- *Gathering*: ore veins and cave moss grow in dungeons, herbs, fallen trunks, boulders and berry bushes outside by climate; activate one to gather it (it grows back in some hours).  Opening a slain beast's body skins it once you know skinning.
+- *Crafting*: in a smithy, an alchemist's, a gem store, a tavern and the other buildings with the recipe's station, choose a recipe and press Craft; strike while the marker is in the green zone (gold for perfect).  A masterwork comes out a tier better; what you make carries the tiers of M11.
+- *The materials bag* (CapsLock): everything gathered and the scrap salvage gives, kept apart from the inventory and weightless unless =professions.bag-weight= says otherwise; eat food and choose bait there.
+- *Ranks and specialisations*: train the next rank for gold when the skill nears the cap; at Expert choose a specialisation.
+- *Fishing* (=fishing.enabled=, [[file:../professions/fishing.org][professions/fishing.org]]): stand by a river, the coast or a flooded hall and press F; reel when the fish bites, or let your skill decide.  Pressed once, the key keeps casting until you press it again or walk away.
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

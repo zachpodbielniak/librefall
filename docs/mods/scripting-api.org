@@ -829,6 +829,46 @@ In =lf.gear=:
 | =banner()=, =show_banner(uid)= | the pickup banner's text (=nil= hidden), shows it for an item |
 | =codex_open()=, =codex_line(row)= | opens the loot codex window (=loot.tiers=), a row's text of the open codex |
 
+** lf.professions (=src/scripting/lf-script-api-professions.c=, M13 U13.1; [[file:../professions/professions.org][professions/professions.org]])
+
+The session's professions.  Refusals raise their sentence (=LF_ERROR_NOT_ALLOWED=, unknown ids =LF_ERROR_NOT_FOUND=); lists come back comma separated; tiers and grades are nicks.  =open=, =select= and =line= need the windowed game.
+
+| Function | Returns |
+|----------+---------|
+| =enabled()= | =professions.enabled= |
+| =all()=, =list()= | every profession of the table, the professions learned |
+| =learn(id)=, =unlearn(id)=, =knows(id)= | =true= (raises when refused), whether it was known, whether it is |
+| =skill(id)=, =max_skill(id)=, =set_skill(id, n)= | the skill and the rank's cap (0 not learned); sets the skill (clamped to the cap; new starter recipes come) |
+| =rank(id)=, =train_cost(id)=, =train(id[, free])= | the rank's name (=nil= not learned), the next rank's gold (=nil= not yet), trains it (the player pays unless =free=) |
+| =specialise(id, spec)=, =specialisation(id)= | chooses the specialisation (at its rank, once), the chosen one or =nil= |
+| =recipes([profession])=, =learn_recipe(id[, free])=, =knows_recipe(id)= | the known recipes by skill, learns one (the trainer's gold unless =free=), whether known |
+| =can_craft(id)= | =true=, or the reason it cannot be crafted here and now |
+| =craft(id[, grade])= | crafts at once with that grade (default =good=): the product's tier |
+| =masterwork()=, =masterwork_chance(id[, grade])= | whether the last craft was a masterwork; the odds per mille |
+| =begin(id)=, =strike()=, =act()=, =crafting()=, =result()= | starts the station's timing act; strikes it (the grade, ="none"= without one); ="position,start,width,perfect"= of the act (=nil= without); the running recipe; the last craft's sentence |
+| =gather(node)=, =last_gather()= | gathers once from a kind of node: the units; ="material tier count"= lines of the last gather |
+| =nodes()=, =node(i)=, =gather_node(i)=, =add_node(id, x, y, z)=, =aimed_node()= | the nodes placed in the space; ="id x y z ready respawn"= (=nil= past the end); gathers a placed node; places one (its index); the ready node under the player's aim (=nil= none) |
+| =skin(mobile)= | skins a body of that foe: the units |
+| =add_station(id, x, y, z)=, =station(id)= | places a station in the space; whether a station can be used here |
+| =bag(material[, tier])=, =bag_add(material, n[, tier])=, =bag_list()=, =bag_weight()= | units held (every tier without one); adds (or takes) units: the stack's count; ="material:tier:count"= stacks; the kilograms counted against encumbrance |
+| =eat(material)=, =bait([material])= | eats one unit of food; the bait (set when given, =""= for none) |
+| =open(window[, profession])=, =select(window, row)=, =line(window, row)= | opens =professions=, =recipes= or =materials-bag=; clicks a row; a row's text (details from 100) |
+
+** lf.fish (=src/scripting/lf-script-api-fish.c=, M13 U13.1; [[file:../professions/fishing.org][professions/fishing.org]])
+
+The session's fishing, for scripts and macro loops (=while not lf.cancelled() do lf.fish.cast() lf.wait(1) end=).
+
+| Function | Returns |
+|----------+---------|
+| =enabled()= | =fishing.enabled= |
+| =cast()= | =true= when the line went out, =false= while one is out; raises when fishing cannot start (off, not learned, no water) |
+| =state()= | =idle=, =casting=, =waiting=, =bite=, =caught= or =escaped= |
+| =reel()= | the bite's grade (=miss=, =good=, =perfect=); ="none"= without a bite (the line comes in empty) |
+| =cancel()=, =repeat([on])=, =press()= | pulls the line in and stops the repeat; whether casts repeat (switching it); a press of the fish key: the state after it |
+| =water()=, =set_water([nick])= | =none=, =river=, =coast= or =dungeon= in reach; overrides the detection (=nil=: detect again) |
+| =catches()=, =last()= | catches landed this session; ="material tier grade"= of the last (=nil= before one) |
+| =status()=, =time_left()=, =act()= | the HUD's line; seconds until the state moves on; ="position,start,width,perfect"= of the bite's act (=nil= without) |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

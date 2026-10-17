@@ -360,7 +360,7 @@ dungeon_water(
 			at[0] = feet[0] + ring[i][0] * radius;
 			at[1] = feet[1];
 			at[2] = feet[2] + ring[i][1] * radius;
-			if (lf_water_get_surface(water, at, &surface) && surface <= feet[1] + 0.5f &&
+			if (lf_water_get_surface(water, at, &surface) && surface <= feet[1] + 2.0f &&
 			    surface >= feet[1] - LF_FISHING_REACH)
 				return TRUE;
 		}

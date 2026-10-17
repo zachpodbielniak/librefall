@@ -158,7 +158,7 @@ Worn pieces count (=lf_gear_count_set_pieces()=); the bonuses fold with the affi
 | salvage | anywhere | - | breaks a tiered piece the player carries and does not wear into its group's material: scrap metal (weapons, armour), gem dust (jewellery), cloth scraps (clothing); 1, 1, 2, 3, 5, 8 by tier |
 | disenchant ("Unmake") | anywhere | - | destroys a common or better piece for magicka essence: 1, 3, 6, 12, 25 by tier x (10 + item level) / 10 |
 
-The materials and the essence are kept in the gear state until M13's materials bag takes them over.  The C functions and =lf.gear.*= do not ask the place (=lf_gear_service_available()= is the windows' check); every refusal is =LF_ERROR_NOT_ALLOWED= with a sentence for the player.
+The essence is kept in the gear state; the materials are kept in M13's materials bag ([[file:../professions/professions.org][professions/professions.org]]): the session's professions hand the bag over (=lf_gear_set_materials_bag()=), salvage adds its scrap at the salvaged piece's tier, reforging takes from it, and the crafting professions use it (blacksmiths reclaim scrap, enchanters grind gem dust, tailors respin cloth scraps).  The C functions and =lf.gear.*= do not ask the place (=lf_gear_service_available()= is the windows' check); every refusal is =LF_ERROR_NOT_ALLOWED= with a sentence for the player.
 
 * The loot codex
 
@@ -177,7 +177,7 @@ With =loot.tiers= off none of these show: the windows are Daggerfall's.
 
 - *Items.*  =lf_item_save_state()= writes ="version"= (=LF_ITEM_STATE_VERSION=, 2) and, for an item with a gear part, ="gear"= (=a{sv}=): =tier= (s), =item-level= (i), =affixes= (=a(ssiis)=: kind, id, param, value, source), =sockets= (as, "" empty), =legendary=, =set= (s, "" none), =hone= (i), =locked=, =junk=, =cursed= (b), =base= (=(idi)=: value, weight, maximum condition before affixes).  An item state without =version= is layout 1 (v0.1.0 .. M10) and reads as an untiered item; a later layout is refused (=LF_ERROR_INCOMPATIBLE=); a bad gear part fails the item (=LF_ERROR_INVALID_DATA=).
 - *Sections.*  The sections that hold items (=player=, =entities=, =loot=, =economy=, =transport=) are at version 2; their step 1 -> 2 stamps every item state it finds version 2 ([[file:../save/conversion.org][save/conversion.org]]).  The fixture =tests/fixtures/saves/v1/hoard.yaml= holds items in the inventory, a dropped pile and the wagon.
-- *The gear state.*  Section =gear= (version 1): =drought= (u), =codex-tiers= (au by tier), =codex-legendaries= (as), =materials= (=a{si}=), =essence= (i).  A save without it starts with an empty codex; a broken one costs the codex, never the character.
+- *The gear state.*  Section =gear= (version 1): =drought= (u), =codex-tiers= (au by tier), =codex-legendaries= (as), =materials= (=a{si}=; empty once the materials bag holds them: an older save's materials load into the bag), =essence= (i).  A save without it starts with an empty codex; a broken one costs the codex, never the character.
 
 * Hooks
 
@@ -207,5 +207,5 @@ Action =loot-codex= (Apostrophe, interface group).  No CLI flags.
 - Shops' stock and quest rewards never roll (a shelf is the economy's, a reward the quest's); the player's starting gear stays untiered.
 - Cursed pieces can be worn and taken off; the curse is their negative affix and the merchants' refusal.
 - Resistances are no affix kind yet (the effect manager has no direct resistance modifier); powers that resist come as legendaries' enchantments.
-- The materials bag is M13's; until then salvaged materials only feed reforging.
+- Salvaged materials go to M13's materials bag (U13.1) and feed reforging and the crafting professions.
 - The plain-foe loot cap, elites and champions are U11.2's; the rule mods (Unleveled Loot, ...) U11.3's.

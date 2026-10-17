@@ -488,7 +488,7 @@ test_key_bindings(void)
 	g_auto(GStrv) conflicts = NULL;
 	g_auto(GStrv) taken = NULL;
 	g_autoptr(GError) error = NULL;
-	static const gchar *const fish_keys[] = { "1", "F", NULL };
+	static const gchar *const fish_keys[] = { "1", "Pause", NULL };
 	const gchar * const *keys;
 
 	bindings = lf_key_bindings_new(config);
@@ -546,9 +546,9 @@ test_key_bindings(void)
 	g_assert_true(lf_key_bindings_register_action(bindings, "fishing.cast", "Cast a line", "fishing", fish_keys,
 	                                              &error));
 	g_assert_no_error(error);
-	g_assert_cmpstr(lf_key_bindings_get_keys(bindings, "fishing.cast")[0], ==, "F");
+	g_assert_cmpstr(lf_key_bindings_get_keys(bindings, "fishing.cast")[0], ==, "Pause");
 	g_assert_null(lf_key_bindings_get_keys(bindings, "fishing.cast")[1]);
-	g_assert_cmpstr(lf_config_get_binding(config, "fishing.cast")[0], ==, "F");
+	g_assert_cmpstr(lf_config_get_binding(config, "fishing.cast")[0], ==, "Pause");
 	g_assert_false(lf_key_bindings_register_action(bindings, "fishing.cast", NULL, "fishing", NULL, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
 	g_clear_error(&error);

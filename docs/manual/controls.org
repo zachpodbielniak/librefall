@@ -72,6 +72,9 @@ Climbing has no key of its own: walk into a wall and keep pushing; a Climbing sk
 | =map-pin= | Slash (a map pin where the player stands, or the pin there removed; M8) |
 | =sense-pulse= | Backslash (the dungeon sense, with =explore.sense-pulse=; M8) |
 | =loot-codex= | Apostrophe (the loot codex, with =loot.tiers=; M11) |
+| =professions= | G (the professions window, with =professions.enabled=; M13) |
+| =materials-bag= | CapsLock (the materials bag, with =professions.enabled=; M13) |
+| =fish= | F (cast near water, reel at a bite, toggle the repeat; strikes a craft's timing act in the recipes window; with =fishing.enabled=; M13) |
 | =automap= | M |
 | =travel-map= | V |
 | =rest= | R |

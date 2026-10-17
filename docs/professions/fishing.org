@@ -1,0 +1,71 @@
+#+title: Fishing
+#+description: M13 U13.1: fishing: the fish key and its repeat, water detection, the bite's timing act, catch tables by water, climate, hour and bait, lf.fish for scripts and macro loops, the fishing HUD
+#+authors: Zach Podbielniak
+#+categories: librefall professions fishing m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+With =fishing.enabled= on (off by default) and the fishing profession learned ([[file:professions.org][professions.org]]), the =fish= key (F) casts a line into water within reach.  =LfFishing= (=src/professions/lf-fishing.h=) runs each cast:
+
+| State | What happens | How long |
+|-------+--------------+----------|
+| =casting= | the line flies out | =fishing.cast= (1 s) |
+| =waiting= | waiting for a bite | a draw in =fishing.bite= (2 .. 7 s); with bait =fishing.bait-bite= per cent of it |
+| =bite= | a fish bites: the timing act runs | =fishing.window= (1.6 s) |
+| =caught= / =escaped= | the result shows | =LF_FISHING_RESULT_SECONDS= (0.75 s) |
+
+then =idle=, or the next cast when the cast repeats.
+
+* The bite
+
+At the bite the HUD shows a timing act (=LfTimingAct=, the same as a craft's).  Reeling (the fish key again, =lf.fish.reel()=) inside the zone lands the fish; inside its centre band (*perfect*) lands it a tier better; outside it the fish gets away.  Left alone, the bite resolves on the skill when the window closes: the fish is landed with =catch-base= plus =catch-per-skill= per skill point per mille, at most =catch-cap= (45 % at skill 1, 85 % from skill 100 with the shipped numbers).  So fishing needs no reflexes, and a macro that only casts and waits fishes; reeling well is better.  With =fishing.timing-act= off there is no act and every bite resolves on the skill.
+
+A landed catch is drawn from the catch table, gets a tier like a gathered yield (uncommon and rare odds growing with the skill past the catch's), goes to the materials bag, fires =fish-caught= and =LfFishing::caught=, and may raise the fishing skill.
+
+* Water
+
+Water counts within =LF_FISHING_REACH= (6 m) of the player:
+
+- in a dungeon, a water plane of the player motor's =LfWater= (the RDB blocks' water levels) at most 6 m below the feet or around them: *dungeon* water;
+- outside, the water terrain tiles (record 0) on rings around the player (=lf_overworld_get_tile_at()=, as the motor's swimming uses); then a ring 30 m out decides: seven or more water tiles of sixteen is the *coast*, fewer a *river* (lakes count as rivers);
+- inside buildings, none.
+
+=lf.fish.set_water()= overrides the detection (a script that knows where it stands, tests).
+
+* Catches
+
+=fishing.catches= in =data/tables/professions.yaml= lists each catch: its material, the waters it lives in, the climates (empty: any), the hours =[from, to)= (to below from wraps past midnight), the bait it wants (only then does it bite), the skill needed and its weight.  =lf_fishing_pick_catch()= draws by weight among the catches that fit the water, the climate of the map pixel, the hour of the world clock, the bait on the hook and the skill.  The shipped table has river trout, silver perch (mornings, woods and mountains), mudfish (warm wet climates), sea bream and reef snapper on the coast, blind cavefish in dungeons, the rare glowfin (deep nights, or a lure) and the occasional waterlogged boot.
+
+Bait is chosen in the materials bag window (or =lf.professions.bait()=): each cast takes one unit while the bag holds it; it shortens the wait and brings the fish that want it.
+
+* The fish key and the repeat
+
+=fishing.repeat= decides what the key does besides casting and reeling:
+
+| Mode | The key |
+|------+---------|
+| =off= | one cast per press; a press while waiting reels in empty |
+| =hold= | casts again after every result while the key is held; let go, and the current cast is the last |
+| =toggle= (default) | a press casts again and again; the next press while no fish bites stops it |
+
+Walking more than a metre from where the line went in, opening a window, changing space, a new game or a load pulls the line in and stops the repeat; so does a cast that cannot happen any more (the water gone, the profession forgotten).
+
+* Scripts and macros
+
+=lf.fish.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =cast()= returns =false= while a line is out and raises when fishing cannot start, so a macro may fish until it is stopped (any key, =/stop=, its action-bar button):
+
+#+begin_src lua
+/run while not lf.cancelled() do
+  lf.fish.cast()
+  lf.wait(1)
+end
+#+end_src
+
+=state()=, =reel()=, =cancel()=, =repeat()=, =press()=, =water()=, =catches()=, =last()=, =status()=, =time_left()= and =act()= let a script watch the bite and reel at the right moment.  =tests/play/m13-fishing.lua= runs such a loop headless against the real data.
+
+* On screen
+
+The fishing HUD (=HudFishing=, bottom centre) shows while a line is out: the cast's line ("Waiting for a bite...", "A bite! Reel in!", "You caught a River Trout (uncommon)!") and, during the bite, the act's bar: the green zone, its gold centre and the white marker.
