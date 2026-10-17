@@ -2087,8 +2087,8 @@ path_budget(
 	return budget;
 }
 
-/* the walk grid of the space, NULL when pathing does not apply */
-static LfNavGrid *
+/* the navigator of the space (grid or mesh), NULL when pathing does not apply */
+static LfNavigator *
 nav_grid(
 	LfEnemyAi       *self,
 	LfEntityManager *manager
@@ -2096,7 +2096,7 @@ nav_grid(
 	g_autoptr(GError) error = NULL;
 	LfCollisionWorld *collision;
 	LfWorld *world;
-	LfNavGrid *grid;
+	LfNavigator *grid;
 
 	if (swims(self) || !config_bool_default(manager, "enhancements-enemy-pathfinding", TRUE))
 		return NULL;
@@ -2105,10 +2105,10 @@ nav_grid(
 		return NULL;
 	world = lf_entity_manager_get_world(manager);
 	if (world == NULL)
-		return lf_nav_grid_lookup(collision, NULL);
+		return lf_navigator_lookup(collision, NULL);
 	if (lf_world_get_collision(world) != collision)
-		return lf_nav_grid_lookup(collision, NULL);
-	grid = lf_nav_grid_ensure_for_world(world, &error);
+		return lf_navigator_lookup(collision, NULL);
+	grid = lf_navigator_ensure_for_world(world, &error);
 	if (error != NULL)
 		g_debug("enemy ai: navigation: %s", error->message);
 	return grid;
@@ -2162,7 +2162,7 @@ plan_path(
 	g_autoptr(GError) error = NULL;
 	g_autofree gfloat *points = NULL;
 	PathBudget *budget;
-	LfNavGrid *grid;
+	LfNavigator *grid;
 	DoorQuery query;
 	gfloat feet[3];
 	guint expanded;
@@ -2175,7 +2175,7 @@ plan_path(
 	if (budget->tokens <= 0.0f)
 		return FALSE;
 	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
-	if ((flies(self) || levitating(self)) && !lf_nav_grid_project(grid, feet, NULL)) {
+	if ((flies(self) || levitating(self)) && !lf_navigator_project(grid, feet, NULL)) {
 		gfloat ground;
 		LfCollisionWorld *collision;
 
@@ -2186,8 +2186,8 @@ plan_path(
 	}
 	query.self = self;
 	query.manager = manager;
-	points = lf_nav_grid_find_path(grid, feet, goal, 0, door_passable, &query, &expanded,
-	                               &n_floats, &error);
+	points = lf_navigator_find_path(grid, feet, goal, 0, door_passable, &query, &expanded,
+	                                &n_floats, &error);
 	budget->tokens -= (gfloat)MAX(expanded, 1u);
 	/* M7 contract: enemy-path for debugging overlays and mods */
 	{
@@ -2245,11 +2245,11 @@ follow_path(
 	stuck = FALSE;
 	if (self->following_path && count > 0 && self->path_index < count &&
 	    self->path_progress_timer <= 0.0f) {
-		LfNavGrid *grid;
+		LfNavigator *grid;
 
 		grid = nav_grid(self, manager);
 		if (grid != NULL)
-			lf_nav_grid_block(grid, feet, &g_array_index(self->path, gfloat, self->path_index * 3));
+			lf_navigator_block(grid, feet, &g_array_index(self->path, gfloat, self->path_index * 3));
 		stuck = TRUE;
 		self->path_progress_timer = PATH_STUCK_TIME;
 	}

@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "saves", "mods", "debug", NULL
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "saves", "mods", "debug", "ai", NULL
 };
 
 enum {
@@ -231,6 +231,9 @@ enum {
 	PROP_DEBUG_PERF_LOG,
 	PROP_DEBUG_CONSOLE,
 	PROP_DEBUG_CONSOLE_RUNTIME,
+
+	/* ai: (M12) */
+	PROP_AI_NAVIGATION,
 
 	N_PROPS
 };
@@ -2412,6 +2415,18 @@ lf_config_class_init(LfConfigClass *klass)
 		"The runtime the developer console runs its lines in: lua, python, pygobject, js or c "
 		"(the macro runtimes; one this build lacks is reported when a line runs) (M8)",
 		"lua", RW_FLAGS);
+
+	/**
+	 * LfConfig:ai-navigation:
+	 *
+	 * The navigator of dungeons and interiors (M12).
+	 */
+	properties[PROP_AI_NAVIGATION] = g_param_spec_enum("ai-navigation", NULL,
+		"How enemies, the agent and the quest guidance find their way in dungeons and "
+		"interiors: grid (the walk grid of floor samples, librefall's since M7) or navmesh "
+		"(the space voxel-baked into a navigation mesh for the enemies' capsule, with doors, "
+		"drops and ladders); baked when a space is entered (M12)",
+		LF_TYPE_NAVIGATOR_KIND, LF_NAVIGATOR_KIND_GRID, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

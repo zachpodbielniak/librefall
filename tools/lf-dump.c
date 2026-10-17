@@ -96,6 +96,7 @@ static const gchar examples[] =
 	"  lf-dump quest _TUTOR__ --source dfu --dfu-path ~/games/DaggerfallUnity\n"
 	"  lf-dump buildings ARENA2 --location Daggerfall\n"
 	"  lf-dump mainquest ARENA2\n"
+	"  lf-dump navmesh ARENA2 --location \"Privateer's Hold\" --stats --out /tmp/nav\n"
 	"  lf-dump save ~/.local/share/librefall/saves/quicksave.yaml\n";
 
 static const gchar license_text[] =

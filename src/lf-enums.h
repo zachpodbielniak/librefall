@@ -3649,6 +3649,25 @@ GType lf_graphics_preset_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_GRAPHICS_PRESET (lf_graphics_preset_get_type())
 
 /**
+ * LfNavigatorKind:
+ * @LF_NAVIGATOR_KIND_GRID: the walk grid (#LfNavGrid): floor samples
+ *   every half metre, linked by rays (librefall's since M7)
+ * @LF_NAVIGATOR_KIND_NAVMESH: the navigation mesh (#LfNavMesh): the
+ *   level voxel-baked into polygons for the enemies' capsule (M12)
+ *
+ * Which navigator dungeons and interiors use (`ai.navigation`): the
+ * enemies, the agent and the quest guidance all ask it through
+ * #LfNavigator.
+ */
+typedef enum {
+	LF_NAVIGATOR_KIND_GRID,
+	LF_NAVIGATOR_KIND_NAVMESH
+} LfNavigatorKind;
+
+GType lf_navigator_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_NAVIGATOR_KIND (lf_navigator_kind_get_type())
+
+/**
  * lf_enum_from_nick:
  * @enum_type: a #GType derived from %G_TYPE_ENUM
  * @nick: a value nick, e.g. "third-person"

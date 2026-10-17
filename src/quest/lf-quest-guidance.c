@@ -2287,7 +2287,7 @@ path_corner(
 ){
 	g_autofree gchar *space = NULL;
 	LfWorld *world;
-	LfNavGrid *grid;
+	LfNavigator *grid;
 	gfloat feet[3];
 	guint i;
 
@@ -2312,20 +2312,20 @@ path_corner(
 		self->path.space = g_strdup(space);
 		memcpy(self->path.start, feet, sizeof(feet));
 		memcpy(self->path.goal, goal, sizeof(gfloat) * 3);
-		grid = lf_nav_grid_ensure_for_world(world, &error);
+		grid = lf_navigator_ensure_for_world(world, &error);
 		if (grid != NULL)
-			self->path.points = lf_nav_grid_find_path(grid, feet, goal, 0, door_links,
-			                                          &doors, NULL,
-			                                          &self->path.n_floats, NULL);
+			self->path.points = lf_navigator_find_path(grid, feet, goal, 0, door_links,
+			                                           &doors, NULL,
+			                                           &self->path.n_floats, NULL);
 		/* a goal off the grid (a door set in a wall): the path leads to
 		 * the floor beside it, the goal itself is the last corner */
 		if (grid != NULL && self->path.points == NULL) {
 			gfloat near[3];
 
-			if (lf_nav_grid_project_near(grid, goal, feet, PATH_NEAR_RADIUS, near))
-				self->path.points = lf_nav_grid_find_path(grid, feet, near, 0, door_links,
-				                                          &doors, NULL,
-				                                          &self->path.n_floats, NULL);
+			if (lf_navigator_project_near(grid, goal, feet, PATH_NEAR_RADIUS, near))
+				self->path.points = lf_navigator_find_path(grid, feet, near, 0, door_links,
+				                                           &doors, NULL,
+				                                           &self->path.n_floats, NULL);
 			if (self->path.points != NULL) {
 				self->path.points = g_renew(gfloat, self->path.points, self->path.n_floats + 3);
 				memcpy(&self->path.points[self->path.n_floats], goal, sizeof(gfloat) * 3);

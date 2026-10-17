@@ -27,6 +27,7 @@ lf-dump --help        # every command with examples
 | =qbn=, =qrc=, =quest= | a quest's =.QBN= / =.QRC=, or a quest name | a quest's logic, its messages, librefall's compiled form with warnings; =qbn --stats ARENA2= checks every quest |
 | =buildings= | ARENA2 with =--location NAME= | a town's buildings: names, kinds, quality, owners, hours |
 | =mainquest= | ARENA2 | the story quests, their cinematics, the endings' global variables ([[file:main-quest.org][main-quest.org]]) |
+| =navmesh= | ARENA2, =--location NAME= (default Privateer's Hold) | a dungeon's navigation mesh: polygons, portals, cells, links and drops, doors, ladders, regions and the bake time; =--stats= adds the walk grid's, =--out DIR= writes =DIR/<location>.obj= ([[file:../entity/navigation.org][entity/navigation.org]]) |
 | =save= | a librefall save slot (=<slot>.yaml=, or a kept =<slot>.vN.yaml=) | its format, every section's stored and current version and the conversion steps a load would apply; exit 2 when it cannot be converted ([[file:../save/conversion.org][save/conversion.org]]) |
 
 Examples:
@@ -36,6 +37,7 @@ lf-dump texture ~/DAGGER/ARENA2/TEXTURE.210 -r 3 -f 0 --out /tmp/tex
 lf-dump model ~/DAGGER/ARENA2/ARCH3D.BSA --record 456 --out /tmp/models
 lf-dump buildings ~/DAGGER/ARENA2 --location Daggerfall
 lf-dump mainquest ~/DAGGER/ARENA2
+lf-dump navmesh ~/DAGGER/ARENA2 --location "Scourg Barrow" --stats --out /tmp/nav
 lf-dump save ~/.local/share/librefall/saves/quicksave.yaml
 #+end_src
 

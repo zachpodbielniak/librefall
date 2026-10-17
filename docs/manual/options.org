@@ -367,6 +367,14 @@ For testing and for fun.  =seed= and =fixed-dt= make headless runs reproducible;
 | =debug.console-runtime= | ="lua"= | string | The runtime the developer console runs its lines in: lua, python, pygobject, js or c (M8) |
 | =debug.perf-log= | =null= | string | Write the frame timing breakdown (docs/world/performance.org) to this file, or to standard error for "-" or "stderr" (null: off unless LIBREFALL_PERF_LOG is set) |
 
+** =ai=
+
+How the enemies think (M12).  =navigation= picks the navigator every walker in dungeons and interiors asks for its way: the enemies following a target they lost sight of (with =enhancements.enemy-pathfinding=), the player playing itself (=lf.agent=), the quest guidance's next step and the way-out compass.  =grid= is the walk grid of floor samples librefall has used since M7; =navmesh= bakes the space into a navigation mesh for the enemies' capsule when it is entered: it keeps paths off walls and corners, climbs stairs and ramps the grid misses, drops off ledges up to 2.5 m (one way) and treats doors as ways the walker may open ([[file:../entity/navigation.org][entity/navigation.org]]).  The bake takes about as long as the grid's (a tenth to half a second for most dungeons).  A change applies to the next space entered.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =ai.navigation= | =grid= | =grid=, =navmesh= | How enemies, the agent and the quest guidance find their way in dungeons and interiors: the walk grid or the navigation mesh (M12) |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].

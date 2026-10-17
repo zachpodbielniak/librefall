@@ -222,6 +222,8 @@ typedef struct _LfDaedraSummoning LfDaedraSummoning;
 
 /* entity/ (enemy AI lane) */
 typedef struct _LfNavGrid LfNavGrid;
+typedef struct _LfNavigator LfNavigator;   /* M12: GInterface */
+typedef struct _LfNavMesh LfNavMesh;
 
 /* media/, quest/ (M7) */
 typedef struct _LfCinematics LfCinematics;

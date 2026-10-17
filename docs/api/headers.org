@@ -124,6 +124,8 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =entity/lf-mobile-billboard.h= | [[file:../entity/billboards.org][entity/billboards.org]] |
 | =entity/lf-mobile-npc.h= | [[file:../entity/npcs.org][entity/npcs.org]] |
 | =entity/lf-nav-grid.h= | [[file:../entity/navigation.org][entity/navigation.org]] |
+| =entity/lf-navigator.h= | [[file:../entity/navigation.org][entity/navigation.org]] |
+| =entity/lf-nav-mesh.h= | [[file:../entity/navigation.org][entity/navigation.org]] |
 | =entity/lf-npc.h= | [[file:../entity/npcs.org][entity/npcs.org]] |
 | =entity/lf-npc-manager.h= | [[file:../entity/npcs.org][entity/npcs.org]] |
 | =entity/lf-player.h= | [[file:../physics/movement.org][physics/movement.org]] |

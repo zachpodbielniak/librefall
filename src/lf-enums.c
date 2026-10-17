@@ -1243,6 +1243,10 @@ G_DEFINE_ENUM_TYPE(LfGraphicsPreset, lf_graphics_preset,
 	G_DEFINE_ENUM_VALUE(LF_GRAPHICS_PRESET_HIGH, "high"),
 	G_DEFINE_ENUM_VALUE(LF_GRAPHICS_PRESET_ULTRA, "ultra"))
 
+G_DEFINE_ENUM_TYPE(LfNavigatorKind, lf_navigator_kind,
+	G_DEFINE_ENUM_VALUE(LF_NAVIGATOR_KIND_GRID, "grid"),
+	G_DEFINE_ENUM_VALUE(LF_NAVIGATOR_KIND_NAVMESH, "navmesh"))
+
 /*
  * lf_enum_from_nick:
  * @enum_type: a #GType derived from %G_TYPE_ENUM

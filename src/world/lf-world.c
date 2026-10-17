@@ -1877,6 +1877,14 @@ lf_world_get_clock(LfWorld *self)
 	return self->clock;
 }
 
+LfConfig *
+lf_world_get_config(LfWorld *self)
+{
+	g_return_val_if_fail(LF_IS_WORLD(self), NULL);
+
+	return self->config;
+}
+
 LfMapsFile *
 lf_world_get_maps(LfWorld *self)
 {

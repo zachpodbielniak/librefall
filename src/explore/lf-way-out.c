@@ -64,7 +64,7 @@ bearing_to(
 
 gboolean
 lf_way_out_find(
-	LfNavGrid       *grid,
+	LfNavigator     *grid,
 	const gfloat    *feet,
 	const gfloat    *exits,
 	guint            n_floats,
@@ -77,7 +77,7 @@ lf_way_out_find(
 	gint straight_index;
 	guint i;
 
-	g_return_val_if_fail(LF_IS_NAV_GRID(grid), FALSE);
+	g_return_val_if_fail(LF_IS_NAVIGATOR(grid), FALSE);
 	g_return_val_if_fail(feet != NULL, FALSE);
 	g_return_val_if_fail(out != NULL, FALSE);
 
@@ -99,7 +99,7 @@ lf_way_out_find(
 			best_straight = distance3(feet, exit);
 			straight_index = (gint)(i / 3);
 		}
-		path = lf_nav_grid_find_path(grid, feet, exit, 0, object_func, user_data, NULL, &n_path, NULL);
+		path = lf_navigator_find_path(grid, feet, exit, 0, object_func, user_data, NULL, &n_path, NULL);
 		if (path == NULL || n_path < 3)
 			continue;
 		/* its length, from the feet through every waypoint */
@@ -222,7 +222,7 @@ lf_way_out_for_session(
 	g_autofree gchar *space = NULL;
 	g_autofree gfloat *exits = NULL;
 	LfWorld *world;
-	LfNavGrid *grid;
+	LfNavigator *grid;
 	Cache *cache;
 	gfloat feet[3];
 	guint n_floats;
@@ -256,7 +256,7 @@ lf_way_out_for_session(
 	memset(&cache->answer, 0, sizeof(cache->answer));
 
 	exits = lf_way_out_collect_exits(session, &n_floats);
-	grid = exits != NULL ? lf_nav_grid_ensure_for_world(world, NULL) : NULL;
+	grid = exits != NULL ? lf_navigator_ensure_for_world(world, NULL) : NULL;
 	if (grid != NULL)
 		lf_way_out_find(grid, feet, exits, n_floats, door_links, lf_world_get_scene(world),
 		                &cache->answer);

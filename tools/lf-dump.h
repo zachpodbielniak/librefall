@@ -43,7 +43,7 @@ typedef struct {
 	gboolean     text;     /* --text: also print message text (qbn) */
 	const gchar *source;   /* --source: quest source mode (quest), NULL qbn */
 	const gchar *dfu_path; /* --dfu-path: Daggerfall Unity install (quest) */
-	const gchar *location; /* --location: a town's name (buildings) */
+	const gchar *location; /* --location: a town's name (buildings), a dungeon (navmesh) */
 } LfDumpOptions;
 
 /*
@@ -75,7 +75,8 @@ typedef struct {
 	X(effects, "list the registered magic effects and map SPELLS.STD (FILE, or an ARENA2 directory) to them; --stats only counts") \
 	X(quest, "print a quest's IR and warnings: FILE is a .QBN (ARENA2 beside it) or a quest NAME (ARENA2 from $LIBREFALL_ARENA2); --source qbn|dfu|qbn+dfu-override, --dfu-path PATH") \
 	X(buildings, "list a town's buildings (names, types, quality, owners, hours): FILE is an ARENA2 directory, --location NAME the town (M6)") \
-	X(mainquest, "list the main quest's story quests of an ARENA2 directory with their videos and the endings' global variables (M7)")
+	X(mainquest, "list the main quest's story quests of an ARENA2 directory with their videos and the endings' global variables (M7)") \
+	X(navmesh, "bake a dungeon's navigation mesh (FILE an ARENA2 directory, --location NAME, default Privateer's Hold) and print its statistics; --stats adds the walk grid's, --out DIR writes it as OBJ (M12)")
 
 #define LF_DUMP_DECLARE_COMMAND(name, usage) \
 	gint lf_dump_cmd_##name(const LfDumpOptions *opts, const gchar *path);
