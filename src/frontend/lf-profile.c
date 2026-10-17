@@ -231,9 +231,32 @@ lf_profile_ensure(
 	return make_dir(self->config_dir, error) && make_dir(self->data_dir, error);
 }
 
+/* whether @self's paths were made from the XDG directories of now */
+static gboolean
+paths_current(LfProfile *self)
+{
+	g_autofree gchar *config_root = NULL;
+
+	config_root = g_build_filename(g_get_user_config_dir(), "librefall", NULL);
+	return g_str_has_prefix(self->config_dir, config_root);
+}
+
+/*
+ * lf_profile_get_active:
+ * The XDG directories can change under a running process (GTest's
+ * isolated directories, a test that sets them); the active profile then
+ * is made again with the same name, so its paths follow.
+ */
 LfProfile *
 lf_profile_get_active(void)
 {
+	if (active_profile != NULL && !paths_current(active_profile)) {
+		LfProfile *again;
+
+		again = lf_profile_new(active_profile->name, NULL);
+		g_object_unref(active_profile);
+		active_profile = again;
+	}
 	if (active_profile == NULL)
 		active_profile = lf_profile_new(LF_PROFILE_DEFAULT, NULL);
 	return active_profile;

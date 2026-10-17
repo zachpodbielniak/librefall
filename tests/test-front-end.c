@@ -68,7 +68,10 @@ fe_setup(
 	lf_ts_world_setup(&t->world);
 	lf_tm_add_m3_data(t->world.arena2);
 	t->saves = g_build_filename(t->world.root, "saves", NULL);
-	g_object_set(t->world.config, "saves-dir", t->saves, "video-intro", FALSE, NULL);
+	/* these cases are the classic title's; the full menu (M8) is
+	 * test-main-menu.c's */
+	g_object_set(t->world.config, "saves-dir", t->saves, "video-intro", FALSE,
+	             "ui-main-menu", LF_MAIN_MENU_STYLE_CLASSIC, NULL);
 	t->session = lf_ts_world_new_session(&t->world);
 	t->ui = lf_ui_manager_new(t->world.config, t->world.hooks);
 	g_assert_true(lf_ui_hud_create(t->ui, t->session, &error));
