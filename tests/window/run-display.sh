@@ -20,9 +20,17 @@
 #             monitor of $WINDOW_SIZE) on a private D-Bus session bus;
 #             it presents every frame whatever the session's state
 #   xvfb      xvfb-run (X11, software GL through llvmpipe: slow)
-#   auto      host when a display is set and the screen shield is down,
-#             else headless when mutter is installed, else xvfb when
-#             xvfb-run is, else host
+#   auto      headless when mutter is installed; else host when a
+#             display is set and the screen shield is down; else xvfb
+#             when xvfb-run is installed; else host
+#
+# auto prefers the private compositor because the host display starves
+# a window it does not show: with the window on another workspace,
+# behind other windows or on a hidden output, the session presents no
+# frames, eglSwapBuffers blocks and the check freezes until its timeout
+# (seen with GNOME and with gowl: full runs on the host lost 1 .. 4 of
+# 11 scripts at random steps, the same runs headless lost none).  Use
+# host to watch a check in your own session.
 #
 # The exit status is COMMAND's (the headless compositor's own status is
 # not used: the command writes its status to a file before mutter quits).
@@ -77,10 +85,17 @@ screen_shield_active () {
 
 # the mode auto stands for, on stdout, with the reason on stderr
 pick_mode () {
+	if command -v mutter > /dev/null 2>&1 && command -v dbus-run-session > /dev/null 2>&1
+	then
+		echo 'headless'
+		return 0
+	fi
+	echo 'run-display: mutter or dbus-run-session is not installed; no private compositor' >&2
 	if [[ -n "${WAYLAND_DISPLAY:-}" || -n "${DISPLAY:-}" ]]
 	then
 		if ! screen_shield_active
 		then
+			echo 'run-display: using the session display; keep the window visible or it freezes' >&2
 			echo 'host'
 			return 0
 		fi
@@ -88,14 +103,11 @@ pick_mode () {
 	else
 		echo 'run-display: no display in the environment' >&2
 	fi
-	if command -v mutter > /dev/null 2>&1 && command -v dbus-run-session > /dev/null 2>&1
-	then
-		echo 'headless'
-	elif command -v xvfb-run > /dev/null 2>&1
+	if command -v xvfb-run > /dev/null 2>&1
 	then
 		echo 'xvfb'
 	else
-		echo 'run-display: neither mutter nor xvfb-run is installed; trying the session display' >&2
+		echo 'run-display: xvfb-run is not installed either; trying the session display' >&2
 		echo 'host'
 	fi
 }

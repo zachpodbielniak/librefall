@@ -62,10 +62,12 @@ The game window advances only when the compositor presents its frames: =eglSwapB
 
 | =WINDOW_DISPLAY= | Display |
 |------------------+---------|
-| =auto= (default) | =host= when =WAYLAND_DISPLAY= or =DISPLAY= is set and =org.gnome.ScreenSaver.GetActive= is false (or there is no GNOME screensaver); else =headless= when =mutter= is installed; else =xvfb=; else =host= |
-| =host=           | the session's display, as the player sees it |
+| =auto= (default) | =headless= when =mutter= and =dbus-run-session= are installed; else =host= when =WAYLAND_DISPLAY= or =DISPLAY= is set and =org.gnome.ScreenSaver.GetActive= is false (or there is no GNOME screensaver); else =xvfb=; else =host= |
+| =host=           | the session's display, as the player sees it: to watch a run; keep the window visible on the current workspace |
 | =headless=       | a private =mutter --headless --wayland --no-x11= with a =WINDOW_SIZE= virtual monitor (default 1280x800) on a private D-Bus session bus (=dbus-run-session=): the real GPU, every frame presented whatever the session's state; its log goes to =mutter.log= in the screenshot directory |
 | =xvfb=           | =xvfb-run= with X11 forced (llvmpipe: slow but complete) |
+
+=auto= prefers the private compositor because the session starves a window it does not show: on another workspace, behind other windows or on a hidden output the window gets no frames and the run freezes at a random step until the timeout (GNOME and gowl alike; on 2026-10-16 two full runs on the host lost 4 and 1 of 11 scripts, the same run headless passed 11 of 11).
 
 The wrapper prints the display it chose.  Its exit status is the command's (the headless compositor's own is ignored: the command leaves its status in a file before mutter quits), so a failed assert, a script that does not load or the timeout still fail the run.  =run-display.sh --help= shows the usage.
 

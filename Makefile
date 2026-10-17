@@ -184,10 +184,11 @@ test-play-scripts: bin
 # "-- window-start: FLAGS" line starts with FLAGS instead (empty: the
 # intro and the title, the script loading with the front end).  Every
 # run goes through tests/window/run-display.sh with WINDOW_DISPLAY:
-# auto (default) uses the session's display unless the screen shield is
-# up (locked or blanked: nothing is presented, so no frame is ever
-# drawn), and then a private headless mutter; host, headless and xvfb
-# force one.  See tests/window/README.org.
+# auto (default) uses a private headless mutter when it is installed (a
+# window the session does not show gets no frames and freezes the
+# check), else the session's display unless its screen shield is up,
+# else xvfb; host, headless and xvfb force one (host to watch a run).
+# See tests/window/README.org.
 WINDOW_SCRIPTS := $(sort $(wildcard tests/window/*.lua))
 WINDOW_SHOTS ?= $(OUTDIR)/screenshots
 WINDOW_TIMEOUT ?= 180

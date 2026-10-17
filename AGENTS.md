@@ -198,7 +198,7 @@ which file in `docs/design/<milestone>-contract.org`. Hook point values are appe
   |--------|------|-----------|
   | `make test-arena2` | `tests/arena2/*.c` against the autodetected install | finds the install, then `g_test_init(G_TEST_OPTION_ISOLATE_DIRS)` |
   | `make test-play` | `tests/play/*.lua`, headless, `--seed 1 --fixed-dt 0.0166` | XDG dirs and `--saves-dir` in temporary directories |
-  | `make test-window` | `tests/window/*.lua` in the game window, one PNG per step | the same; `WINDOW_DISPLAY=auto` uses a private headless mutter when the screen is locked |
+  | `make test-window` | `tests/window/*.lua` in the game window, one PNG per step | the same; `WINDOW_DISPLAY=auto` uses a private headless mutter when installed (`host` to watch) |
   | `make test-certify` | `tests/certify/*.lua`: opening, guilds' first quests, main quest, endings | the same as test-play |
   | `tests/perf/run-perf.sh SCENE` | perf scenes with the frame timing log | the same |
 
