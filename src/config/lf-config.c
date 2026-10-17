@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "saves", "mods", "debug",
-	"replacements", "dfmod", NULL
+	"replacements", "dfmod", "morrowind", NULL
 };
 
 enum {
@@ -244,6 +244,10 @@ enum {
 	PROP_DFMOD_DFU_PATH,
 	PROP_DFMOD_AUTODETECT,
 	PROP_DFMOD_DISABLED,
+
+	/* morrowind: (M9 U9.4, opt-in Morrowind assets) */
+	PROP_MORROWIND_PATH,
+	PROP_MORROWIND_AUTODETECT,
 
 	N_PROPS
 };
@@ -2505,6 +2509,26 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_DFMOD_DISABLED] = g_param_spec_boxed("dfmod-disabled", NULL,
 		".dfmod bundles (file names without .dfmod, any case) that are never loaded",
 		G_TYPE_STRV, RW_FLAGS);
+
+	/**
+	 * LfConfig:morrowind-path:
+	 *
+	 * The player's own Morrowind install (opt-in, never required).
+	 */
+	properties[PROP_MORROWIND_PATH] = g_param_spec_string("morrowind-path", NULL,
+		"Your own Morrowind install root or its Data Files directory, for the opt-in "
+		"Morrowind assets (null: autodetect when morrowind.autodetect is on)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:morrowind-autodetect:
+	 *
+	 * Search Steam, GOG/Heroic, Wine and standard directories for
+	 * Morrowind when morrowind.path is unset.
+	 */
+	properties[PROP_MORROWIND_AUTODETECT] = g_param_spec_boolean("morrowind-autodetect", NULL,
+		"Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when "
+		"morrowind.path is unset", TRUE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

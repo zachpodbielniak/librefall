@@ -1,9 +1,10 @@
 #+title: Installation data
-#+description: Locating the user's Daggerfall data
+#+description: Locating the user's Daggerfall data and the opt-in Morrowind data
 #+authors: Zach Podbielniak
 #+categories: librefall installation
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
 #+version: 0.1.0
 
 - [[file:discovery.org][discovery.org]]: precedence, launcher autodetection, validation, troubleshooting
+- [[file:morrowind.org][morrowind.org]]: the opt-in Morrowind data: precedence, autodetection, validation and load order (M9 U9.4)

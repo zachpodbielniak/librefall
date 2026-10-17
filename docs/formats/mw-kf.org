@@ -1,0 +1,55 @@
+#+title: Morrowind KF animations
+#+description: Keyframe animation of the opt-in Morrowind data: the KF layout (NiSequenceStreamHelper, text keys, bone tracks), NIF controllers, interpolation and LfMwAnimation
+#+authors: Zach Podbielniak
+#+categories: librefall formats morrowind
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Morrowind's skeletal animations live in KF files (=meshes/xbase_anim.kf=, =meshes/r/x<creature>.kf=), NIF files of version 4.0.0.2 ([[file:mw-nif.org][mw-nif.org]]) whose root is a =NiSequenceStreamHelper=.  Animated objects (doors, banners) keep =NiKeyframeController= blocks on their nodes instead.  =LfMwAnimation= (=src/mw/lf-mw-animation.h=) reads both.  Written from the public NifTools description; the files are the player's own.
+
+* The KF layout
+
+- The root's extra data chain starts with a =NiTextKeyExtraData=: the markers, each a time and one or more lines "Group: Event" (=Idle: Start=, =Idle: Stop=, =WalkForward: Loop Start=, =SoundGen: Left=, =Hit=).
+- Then one =NiStringExtraData= per animated bone, holding the bone's name.
+- The root's controller chain holds one =NiKeyframeController= per bone, in the same order, each with a =NiKeyframeData=.
+
+A KF whose names and controllers do not pair up, or a controller without keyframe data, is =LF_ERROR_INVALID_DATA=.  In an ordinary NIF every node's keyframe controllers become tracks named after the node.
+
+* Interpolation
+
+=lf_mw_animation_sample(track, time, translation, rotation, scale)= returns the channels it wrote (=LfMwChannels=):
+
+| Keys | Interpolated as |
+|------+-----------------|
+| linear | linear |
+| constant | the last key at or before the time |
+| quadratic | cubic Hermite with the stored forward and backward tangents |
+| TBC | cubic Hermite with Kochanek-Bartels tangents from the neighbours (one-sided at the ends) |
+| quaternion rotations of any type | spherical linear interpolation along the shorter arc |
+| XYZ rotations | each Euler track as above, composed as Rz * Ry * Rx |
+
+Times before the first key hold the first value, after the last key the last value.
+
+* API
+
+| Function | Does |
+|----------+------|
+| =lf_mw_animation_new_from_nif()= | collect tracks and text keys |
+| =is_sequence()=, =get_start_time()=, =get_stop_time()= | the file |
+| =get_text_key_count()=, =get_text_key(i, &time)= | the markers |
+| =get_group_names()=, =find_group(group, &start, &stop)= | the groups with a Start marker, and a group's Start and Stop times |
+| =get_track_count()=, =get_track_name(i)=, =find_track(name)=, =get_track_keys()=, =get_track_rotation_type()= | the tracks |
+| =sample()= | evaluate a track |
+
+Tracks are named after skeleton nodes, so an =LfMwMesh= skeleton ([[file:mw-nif.org][mw-nif.org]]) is posed by finding each track's node with =lf_mw_mesh_find_node()=; that is M14's job (third-person bodies, first-person arms, climbing).
+
+* lf-dump
+
+=lf-dump mw-kf FILE= (or =ARCHIVE --name PATH=) lists the groups with their times, the text key count and every track's key counts ([[file:../manual/lf-dump.org][manual/lf-dump.org]]).
+
+* Tests
+
+=tests/test-mw-nif.c=: a synthetic KF (text keys spanning two groups on one key, a linear track with quaternion rotations, a quadratic track with a constant scale), sampling inside, before and after the keys, a NIF door with an XYZ rotation, a mesh without controllers, a KF with more controllers than bone names, truncations and random corruptions.  =tests/arena2/test-arena2-morrowind.c=: every KF of the player's archives (2 371 tracks in =Morrowind.bsa= on the reference install).

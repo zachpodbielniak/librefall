@@ -28,6 +28,30 @@ typedef struct {
 
 #define LF_DUMP_COMMAND_ENTRY(name, usage) { #name, usage, lf_dump_cmd_##name },
 
+/*
+ * command_matches:
+ * Table names are C identifiers; the command line spells their
+ * underscores as dashes ("mw-nif" runs mw_nif).
+ */
+static gboolean
+command_matches(
+	const gchar *typed,
+	const gchar *name
+){
+	for (; *typed != '\0' && *name != '\0'; typed++, name++) {
+		if (*typed != *name && !(*typed == '-' && *name == '_'))
+			return FALSE;
+	}
+	return *typed == '\0' && *name == '\0';
+}
+
+/* the name as typed on the command line (transfer full) */
+static gchar *
+command_display(const gchar *name)
+{
+	return g_strdelimit(g_strdup(name), "_", '-');
+}
+
 static const LfDumpCommand commands[] = {
 	LF_DUMP_COMMANDS(LF_DUMP_COMMAND_ENTRY)
 	{ NULL, NULL, NULL }
@@ -42,6 +66,8 @@ static gboolean  opt_text = FALSE;
 static gchar    *opt_source = NULL;
 static gchar    *opt_dfu_path = NULL;
 static gchar    *opt_location = NULL;
+static gchar    *opt_name = NULL;
+static gchar    *opt_type = NULL;
 static gboolean  opt_version = FALSE;
 static gboolean  opt_license = FALSE;
 
@@ -64,6 +90,10 @@ static GOptionEntry entries[] = {
 	  "quest: a Daggerfall Unity install for quest text", "PATH" },
 	{ "location", 'l', 0, G_OPTION_ARG_STRING, &opt_location,
 	  "buildings: the town to list", "NAME" },
+	{ "name", 'n', 0, G_OPTION_ARG_STRING, &opt_name,
+	  "mw-*: a file inside a .bsa, or a record id (mw-esm)", "NAME" },
+	{ "type", 0, 0, G_OPTION_ARG_STRING, &opt_type,
+	  "mw-esm: a record type such as NPC_, ARMO or BODY", "TYPE" },
 	{ "version", 'V', 0, G_OPTION_ARG_NONE, &opt_version,
 	  "Print version and exit", NULL },
 	{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license,
@@ -96,7 +126,13 @@ static const gchar examples[] =
 	"  lf-dump quest _TUTOR__ --source dfu --dfu-path ~/games/DaggerfallUnity\n"
 	"  lf-dump buildings ARENA2 --location Daggerfall\n"
 	"  lf-dump mainquest ARENA2\n"
-	"  lf-dump save ~/.local/share/librefall/saves/quicksave.yaml\n";
+	"  lf-dump save ~/.local/share/librefall/saves/quicksave.yaml\n"
+	"  lf-dump mw-bsa 'Data Files/Morrowind.bsa' --stats\n"
+	"  lf-dump mw-esm 'Data Files/Morrowind.esm' --type RACE\n"
+	"  lf-dump mw-nif 'Data Files/Morrowind.bsa' --name meshes/r/xguar.nif --out /tmp/guar\n"
+	"  lf-dump mw-nif 'Data Files/Morrowind.bsa' --stats\n"
+	"  lf-dump mw-kf 'Data Files/Morrowind.bsa' --name meshes/xbase_anim.kf\n"
+	"  lf-dump mw-dds 'Data Files/Morrowind.bsa' --name textures/tx_wood.dds --out /tmp/tex\n";
 
 static const gchar license_text[] =
 	"lf-dump - part of librefall\n"
@@ -116,7 +152,9 @@ build_description(void)
 	for (i = 0; commands[i].name != NULL; i++) {
 		g_autofree gchar *label = NULL;
 
-		label = g_strdup_printf("%s FILE", commands[i].name);
+		g_autofree gchar *display = command_display(commands[i].name);
+
+		label = g_strdup_printf("%s FILE", display);
 		g_string_append_printf(text, "  %-15s %s\n", label, commands[i].usage);
 	}
 	g_string_append(text, examples);
@@ -131,8 +169,11 @@ command_names(void)
 	guint i;
 
 	text = g_string_new(NULL);
-	for (i = 0; commands[i].name != NULL; i++)
-		g_string_append_printf(text, "%s%s", i > 0 ? ", " : "", commands[i].name);
+	for (i = 0; commands[i].name != NULL; i++) {
+		g_autofree gchar *display = command_display(commands[i].name);
+
+		g_string_append_printf(text, "%s%s", i > 0 ? ", " : "", display);
+	}
 	return g_string_free(text, FALSE);
 }
 
@@ -187,11 +228,13 @@ main(
 	opts.source = opt_source;
 	opts.dfu_path = opt_dfu_path;
 	opts.location = opt_location;
+	opts.name = opt_name;
+	opts.type = opt_type;
 
 	command = argv[1];
 	status = LF_DUMP_EXIT_USAGE;
 	for (i = 0; commands[i].name != NULL; i++) {
-		if (g_strcmp0(command, commands[i].name) == 0)
+		if (command_matches(command, commands[i].name))
 			break;
 	}
 	if (commands[i].name != NULL) {
@@ -208,5 +251,7 @@ main(
 	g_free(opt_source);
 	g_free(opt_dfu_path);
 	g_free(opt_location);
+	g_free(opt_name);
+	g_free(opt_type);
 	return status;
 }

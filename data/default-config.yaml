@@ -403,6 +403,12 @@ dfmod:
   # .dfmod bundles (file names without .dfmod, any case) that are never loaded
   disabled: []
 
+morrowind:
+  # Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on)
+  path: null
+  # Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset
+  autodetect: true
+
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]

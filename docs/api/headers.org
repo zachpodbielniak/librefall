@@ -290,6 +290,19 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =mod/lf-dfmod.h= | [[file:../mods/dfmod.org][mods/dfmod.org]] |
 | =mod/lf-dfmod-library.h= | [[file:../mods/dfmod.org][mods/dfmod.org]] |
 
+* =src/mw/=
+
+| Header | Documented in |
+|--------+---------------|
+| =mw/lf-mw-animation.h= | [[file:../formats/mw-kf.org][formats/mw-kf.org]] |
+| =mw/lf-mw-bsa.h= | [[file:../formats/mw-bsa.org][formats/mw-bsa.org]] |
+| =mw/lf-mw-esm.h= | [[file:../formats/mw-esm.org][formats/mw-esm.org]] |
+| =mw/lf-mw-install.h= | [[file:../installation/morrowind.org][installation/morrowind.org]] |
+| =mw/lf-mw-mesh.h= | [[file:../formats/mw-nif.org][formats/mw-nif.org]] |
+| =mw/lf-mw-nif.h= | [[file:../formats/mw-nif.org][formats/mw-nif.org]] |
+| =mw/lf-mw-records.h= | [[file:../formats/mw-esm.org][formats/mw-esm.org]] |
+| =mw/lf-mw-vfs.h= | [[file:../formats/mw-bsa.org][formats/mw-bsa.org]] |
+
 * =src/physics/=
 
 | Header | Documented in |

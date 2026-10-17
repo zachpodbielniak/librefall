@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall formats
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
 #+version: 0.2.0
 
 - [[file:bsa.org][bsa.org]]: the BSA container shared by the archives below (=LfBsaFile=)
@@ -36,5 +36,13 @@
 - [[file:flc.org][flc.org]]: the Daedra *.FLC animations (Autodesk FLI/FLC)
 - [[file:hmi.org][hmi.org]]: MIDI.BSA HMI songs, the HMI to Standard MIDI File converter and the SMF validator
 - [[file:dfmod.org][dfmod.org]]: Daggerfall Unity =.dfmod= bundles: the UnityFS container, serialized files and type trees, Texture2D / TextAsset / AudioClip and FSB5 (M9)
+
+Morrowind, opt-in (the player's own install, M9 U9.4):
+
+- [[file:mw-bsa.org][mw-bsa.org]]: TES3 BSA archives, the name hash and the Morrowind VFS (=LfMwBsa=, =LfMwVfs=)
+- [[file:mw-esm.org][mw-esm.org]]: ESM / ESP plugins, records and the typed races, body parts, armour, clothing, weapons, creatures and NPCs (=LfMwEsm=)
+- [[file:mw-nif.org][mw-nif.org]]: NIF 4.0.0.2 meshes and their conversion to skinned, renderable submeshes (=LfMwNif=, =LfMwMesh=)
+- [[file:mw-kf.org][mw-kf.org]]: KF animations, text keys and interpolation (=LfMwAnimation=)
+- [[file:mw-dds.org][mw-dds.org]]: DDS textures (libregnum's =LrgDdsImage=) and texture lookup
 
 Every public header's page is listed in [[file:../api/headers.org][api/headers.org]].

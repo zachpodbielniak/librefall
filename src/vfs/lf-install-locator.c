@@ -11,6 +11,7 @@
  */
 
 #include "librefall.h"
+#include "vfs/lf-steam-private.h"
 
 #include <json-glib/json-glib.h>
 #include <stdlib.h>
@@ -148,100 +149,7 @@ add_if_exists(
 		add_candidate(list, source, path, detail);
 }
 
-/* --- Steam (libraryfolders.vdf / appmanifest parsing) --- */
-
-/*
- * vdf_tokenize:
- * Splits Valve KeyValues text into its quoted strings, dropping braces
- * and whitespace.  Backslash escapes inside strings are honoured.
- */
-static GPtrArray *
-vdf_tokenize(const gchar *text)
-{
-	GPtrArray *tokens;
-	const gchar *p;
-
-	tokens = g_ptr_array_new_with_free_func(g_free);
-	p = text;
-	while (*p != '\0') {
-		GString *token;
-
-		if (*p != '"') {
-			p++;
-			continue;
-		}
-
-		token = g_string_new(NULL);
-		p++;
-		while (*p != '\0' && *p != '"') {
-			if (*p == '\\' && p[1] != '\0') {
-				p++;
-			}
-			g_string_append_c(token, *p);
-			p++;
-		}
-		if (*p == '"')
-			p++;
-		g_ptr_array_add(tokens, g_string_free(token, FALSE));
-	}
-	return tokens;
-}
-
-/* every value that follows a token equal to @key (case-insensitive) */
-static GPtrArray *
-vdf_values_for_key(
-	const gchar *text,
-	const gchar *key
-){
-	g_autoptr(GPtrArray) tokens = NULL;
-	GPtrArray *values;
-	guint i;
-
-	tokens = vdf_tokenize(text);
-	values = g_ptr_array_new_with_free_func(g_free);
-	for (i = 0; i + 1 < tokens->len; i++) {
-		if (g_ascii_strcasecmp((const gchar *)g_ptr_array_index(tokens, i), key) == 0) {
-			g_ptr_array_add(values, g_strdup((const gchar *)g_ptr_array_index(tokens, i + 1)));
-			i++;
-		}
-	}
-	return values;
-}
-
-/*
- * steam_manifest_installdir:
- * The "installdir" of an app manifest, or NULL.  With @require_name set,
- * only manifests whose "name" mentions Daggerfall count (used when
- * scanning manifests of unknown app ids).
- */
-static gchar *
-steam_manifest_installdir(
-	const gchar *manifest,
-	gboolean     require_name
-){
-	g_autofree gchar *contents = NULL;
-	g_autoptr(GPtrArray) dirs = NULL;
-
-	if (!g_file_get_contents(manifest, &contents, NULL, NULL))
-		return NULL;
-
-	if (require_name) {
-		g_autoptr(GPtrArray) names = NULL;
-		g_autofree gchar *lower = NULL;
-
-		names = vdf_values_for_key(contents, "name");
-		if (names->len == 0)
-			return NULL;
-		lower = g_ascii_strdown((const gchar *)g_ptr_array_index(names, 0), -1);
-		if (strstr(lower, "daggerfall") == NULL)
-			return NULL;
-	}
-
-	dirs = vdf_values_for_key(contents, "installdir");
-	if (dirs->len == 0)
-		return NULL;
-	return g_strdup((const gchar *)g_ptr_array_index(dirs, 0));
-}
+/* --- Steam (libraryfolders.vdf / appmanifest parsing: lf-steam.c) --- */
 
 /* adds steamapps/common/@installdir when it exists; TRUE when added */
 static gboolean
@@ -295,7 +203,7 @@ gather_steam_library(
 		manifest = lf_fs_find_child_ci(steamapps, name);
 		if (manifest == NULL)
 			continue;
-		installdir = steam_manifest_installdir(manifest, FALSE);
+		installdir = lf_steam_manifest_installdir(manifest, NULL);
 		if (installdir != NULL &&
 		    add_steam_installdir(list, source, steamapps, installdir, detail))
 			return;
@@ -310,7 +218,7 @@ gather_steam_library(
 		if (!g_str_has_prefix(entry, "appmanifest_") || !g_str_has_suffix(entry, ".acf"))
 			continue;
 		manifest = g_build_filename(steamapps, entry, NULL);
-		installdir = steam_manifest_installdir(manifest, TRUE);
+		installdir = lf_steam_manifest_installdir(manifest, "daggerfall");
 		if (installdir != NULL &&
 		    add_steam_installdir(list, source, steamapps, installdir, detail))
 			return;
@@ -323,90 +231,20 @@ gather_steam_library(
 }
 
 static void
-gather_steam_root(
-	GPtrArray       *list,
-	GHashTable      *seen_libraries,
-	LfInstallSource  source,
-	const gchar     *root
-){
-	static const gchar * const vdf_locations[] = {
-		"steamapps/libraryfolders.vdf",
-		"config/libraryfolders.vdf",
-		NULL
-	};
-	g_autoptr(GPtrArray) libraries = NULL;
-	guint i;
-
-	if (!g_file_test(root, G_FILE_TEST_IS_DIR))
-		return;
-
-	libraries = g_ptr_array_new_with_free_func(g_free);
-	g_ptr_array_add(libraries, g_strdup(root));
-
-	/* additional libraries (other drives) from libraryfolders.vdf */
-	for (i = 0; vdf_locations[i] != NULL; i++) {
-		g_autofree gchar *vdf = NULL;
-		g_autofree gchar *contents = NULL;
-		g_autoptr(GPtrArray) paths = NULL;
-		guint j;
-
-		vdf = lf_fs_resolve_ci(root, vdf_locations[i]);
-		if (vdf == NULL || !g_file_get_contents(vdf, &contents, NULL, NULL))
-			continue;
-
-		paths = vdf_values_for_key(contents, "path");
-		for (j = 0; j < paths->len; j++)
-			g_ptr_array_add(libraries, g_strdup((const gchar *)g_ptr_array_index(paths, j)));
-	}
-
-	for (i = 0; i < libraries->len; i++) {
-		const gchar *library;
-		g_autofree gchar *canonical = NULL;
-
-		library = (const gchar *)g_ptr_array_index(libraries, i);
-
-		/* ~/.steam/steam is usually a symlink to ~/.local/share/Steam;
-		 * visit each real library once */
-		canonical = realpath(library, NULL);
-		if (canonical == NULL)
-			continue;
-		if (g_hash_table_contains(seen_libraries, canonical))
-			continue;
-		g_hash_table_add(seen_libraries, g_strdup(canonical));
-
-		gather_steam_library(list, source, library);
-	}
-}
-
-static void
 gather_steam(
 	LfInstallLocator *self,
 	GPtrArray        *list
 ){
-	static const gchar * const native_roots[] = {
-		".local/share/Steam", ".steam/steam", ".steam/root", NULL
-	};
-	static const gchar * const flatpak_roots[] = {
-		".var/app/com.valvesoftware.Steam/.local/share/Steam",
-		".var/app/com.valvesoftware.Steam/.steam/steam",
-		NULL
-	};
-	g_autoptr(GHashTable) seen = NULL;
+	g_autoptr(GPtrArray) libraries = NULL;
 	guint i;
 
-	seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	/* native roots first, each real library once (lf-steam.c) */
+	libraries = lf_steam_list_libraries(self->home_dir);
+	for (i = 0; i < libraries->len; i++) {
+		LfSteamLibrary *library;
 
-	for (i = 0; native_roots[i] != NULL; i++) {
-		g_autofree gchar *root = NULL;
-
-		root = g_build_filename(self->home_dir, native_roots[i], NULL);
-		gather_steam_root(list, seen, LF_INSTALL_SOURCE_STEAM, root);
-	}
-	for (i = 0; flatpak_roots[i] != NULL; i++) {
-		g_autofree gchar *root = NULL;
-
-		root = g_build_filename(self->home_dir, flatpak_roots[i], NULL);
-		gather_steam_root(list, seen, LF_INSTALL_SOURCE_STEAM_FLATPAK, root);
+		library = (LfSteamLibrary *)g_ptr_array_index(libraries, i);
+		gather_steam_library(list, library->source, library->path);
 	}
 }
 

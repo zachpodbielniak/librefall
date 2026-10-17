@@ -1,0 +1,58 @@
+#+title: Morrowind ESM and ESP plugins
+#+description: TES3 plugin files of the opt-in Morrowind data: records and subrecords, the header, the typed views of races, body parts, armour, clothing, weapons, creatures and NPCs
+#+authors: Zach Podbielniak
+#+categories: librefall formats morrowind
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Morrowind's game data (=Morrowind.esm=, =Tribunal.esm=, =Bloodmoon.esm=, and any =.esp= plugin) is a list of records.  =LfMwEsm= (=src/mw/lf-mw-esm.h=) indexes them all and gives generic access to every record type; =src/mw/lf-mw-records.h= decodes the records the engine needs to dress and arm bodies (M14): =RACE=, =BODY=, =ARMO=, =CLOT=, =WEAP=, =CREA= and =NPC_=.  Written from the public record descriptions (UESP, "Morrowind Mod:Mod File Format").  The data is the player's own and opt-in ([[file:../installation/morrowind.org][installation/morrowind.org]]).
+
+* Layout
+
+| Part | Contents |
+|------+----------|
+| record | 16-byte header: 4-character type, =u32= size of the subrecords, =u32= unused, =u32= flags (=0x20= deleted, =0x400= persistent); then the subrecords |
+| subrecord | 4-character type, =u32= size, the data |
+| =TES3= | the first record: =HEDR= (300 bytes: =f32= version, =u32= file type 0 plugin / 1 master / 32 save, 32-byte author, 256-byte description, =u32= record count), then a =MAST= (name) and =DATA= (=u64= size) pair per master |
+
+Loading walks every record and subrecord once and checks each size against what is left, so a truncated or corrupted plugin is =LF_ERROR_INVALID_DATA= instead of a misread later.  Text is Windows-1252 and converted to UTF-8 (ASCII ids are copied as they are).  An id defined twice resolves to the later record, as in the game.
+
+* Generic access
+
+| Function | Does |
+|----------+------|
+| =lf_mw_esm_new_from_file()=, =lf_mw_esm_new_from_bytes()= | open and index |
+| =get_version()=, =get_file_type()=, =get_author()=, =get_description()=, =get_masters()= | the header |
+| =get_record_count()=, =get_record(i)=, =get_type_names()=, =count_type(t)=, =get_records_of_type(t)= | records in file order |
+| =lf_mw_esm_find(type, id)= | a record by editor id, any case |
+| =LfMwRecord=: =get_type_name()=, =get_flags()=, =get_offset()=, =get_id()=, =is_deleted()= | one record (reference-counted) |
+| =get_subrecord_count()=, =get_subrecord_type(i)=, =get_subrecord_data(i)=, =find_subrecord(t)=, =get_data(t)=, =dup_string(t)= | its subrecords |
+
+The id is the =NAME= subrecord, =INAM= for dialogue responses (=INFO=) and the =INDX= number for skills and magic effects.
+
+* Typed records
+
+Each is a reference-counted boxed struct with public fields, built by =lf_mw_<kind>_new_from_record(record, error)=; the wrong record type, a missing or short data subrecord and out-of-range enum values are =LF_ERROR_INVALID_DATA=.
+
+| Type | Struct | Data subrecord | Fields |
+|------+--------+----------------+--------|
+| =RACE= | =LfMwRace= | =RADT= (140 bytes) | seven skill bonuses, eight attributes for men and women, heights and weights, flags (=LF_MW_RACE_PLAYABLE=, =LF_MW_RACE_BEAST=), =NPCS= spells, name, description |
+| =BODY= | =LfMwBodyPart= | =BYDT= (4 bytes) | part (=LfMwBodyPartIndex=: head .. tail), vampire, flags (=LF_MW_BODY_PART_FEMALE=, =LF_MW_BODY_PART_NOT_PLAYABLE=), kind (=LfMwBodyPartKind=: skin, clothing, armour), race, mesh |
+| =ARMO= | =LfMwArmor= | =AODT= (24 bytes) | type, weight, value, health, enchantment points, armour rating; the =INDX=/=BNAM=/=CNAM= body part list (=LfMwPartRef=: slot, male and female part ids) |
+| =CLOT= | =LfMwClothing= | =CTDT= (12 bytes) | type, weight, value, enchantment points; the body part list |
+| =WEAP= | =LfMwWeapon= | =WPDT= (32 bytes) | type, weight, value, health, speed, reach, enchantment points, chop / slash / thrust damage, flags |
+| =CREA= | =LfMwCreature= | =NPDT= (96 bytes) | type, level, attributes, health, magicka, fatigue, soul, combat / magic / stealth, three attacks, gold, =FLAG=, =XSCL= scale, =NPCO= inventory, sound generator |
+| =NPC_= | =LfMwNpc= | =NPDT= (52 bytes, or 12 when autocalculated) | race, class, faction, head and hair parts, level, attributes, 27 skills, health, magicka, fatigue, disposition, reputation, rank, gold, =FLAG= (=LF_MW_NPC_FEMALE=, =LF_MW_NPC_ESSENTIAL=, =LF_MW_NPC_AUTOCALC=), =NPCO= inventory |
+
+Armour and clothing name the =BODY= parts to wear per skeleton slot (=LfMwPartSlot=, the 27 slots from head to tail); a body part's mesh is a skinned NIF ([[file:mw-nif.org][mw-nif.org]]).  That is everything M14 needs to put a Daggerfall character's race, armour and clothing on a Morrowind body.
+
+* lf-dump
+
+=lf-dump mw-esm FILE= prints the header and the record count per type; =--type T= lists the ids of a type; =--type T --name ID= dumps one record's subrecords and its decoded fields ([[file:../manual/lf-dump.org][manual/lf-dump.org]]).
+
+* Tests
+
+=tests/test-mw-formats.c=: a synthetic master with one record of each typed kind (=lf_test_mw_esm_sample()=): the header, masters, counts, lookup and the later-definition rule, generic access, deletion, every typed field, the wrong type, truncation every few bytes, a short =HEDR=, a subrecord larger than its record, short and out-of-range data subrecords.  =tests/arena2/test-arena2-morrowind.c=: every master of the player's install loads and every record of the seven typed kinds decodes.

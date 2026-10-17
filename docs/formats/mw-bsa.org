@@ -1,0 +1,57 @@
+#+title: Morrowind BSA archives
+#+description: The TES3 BSA archive of the opt-in Morrowind data: layout, the name hash, case-insensitive lookup, LfMwBsa and the Morrowind VFS layer
+#+authors: Zach Podbielniak
+#+categories: librefall formats morrowind
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Morrowind keeps its meshes, textures, animations and icons in TES3 BSA archives (=Morrowind.bsa=, =Tribunal.bsa=, =Bloodmoon.bsa=).  They are not Daggerfall's BSA container ([[file:bsa.org][bsa.org]]).  =LfMwBsa= (=src/mw/lf-mw-bsa.h=) reads one; =LfMwVfs= (=src/mw/lf-mw-vfs.h=) layers the archives and the loose =Data Files= the way the game does.  Morrowind data is opt-in and read only from the player's own install ([[file:../installation/morrowind.org][installation/morrowind.org]]); librefall ships none of it.  Written from the public description of the format (UESP, "Morrowind Mod:BSA File Format").
+
+* Layout
+
+| Part | Contents |
+|------+----------|
+| header | 12 bytes: =u32= version =0x100=, =u32= offset of the hash table counted from the end of the header, =u32= file count |
+| file records | per file: =u32= size, =u32= offset from the start of the data section |
+| name offsets | per file: =u32= offset into the name block |
+| name block | NUL-terminated names, lower case with backslashes (=meshes\r\xguar.nif=) |
+| hash table | per file: two =u32= words, the hash of the name; files are sorted by it |
+| data | the files back to back; the data section starts after the hash table |
+
+The reader validates every entry while loading: a file count or hash table offset that cannot fit the file, a name outside the name block or without its NUL, and data running past the end are =LF_ERROR_INVALID_DATA=.  Lookups and extraction afterwards cannot leave the mapped file.
+
+* The name hash
+
+=lf_mw_bsa_hash_name()= computes the hash of a normalised name (lower case, backslashes) of length /n/:
+
+- the first word XORs the bytes of the first ⌊n/2⌋ characters, byte /i/ shifted left by /8i/ (mod 32);
+- the second word XORs the bytes of the rest the same way, and after each byte rotates the sum right by the low five bits of that shifted byte.
+
+=make test-arena2= checks the stored hash of every file of the player's archives against it.  librefall looks files up by name (a hash table of the normalised names), so the hash is used for verification and for writing test archives.
+
+* API
+
+| Function | Does |
+|----------+------|
+| =lf_mw_bsa_new_from_file(path, error)=, =lf_mw_bsa_new_from_bytes(bytes, name, error)= | open and validate |
+| =get_count()=, =get_name(i)=, =get_size(i)=, =get_hash(i, &lo, &hi)= | the directory; names come back with forward slashes |
+| =find(name)= | the index of a path in any case with either separator, or -1 |
+| =get_data(i)=, =extract(name, error)= | the file's bytes as a slice of the archive (=LF_ERROR_NOT_FOUND= for a missing name) |
+| =lf_mw_bsa_normalize_name()=, =lf_mw_bsa_hash_name()= | the lookup form and the hash |
+
+* The Morrowind VFS
+
+=LfMwVfs= resolves data paths ("meshes/r/xguar.nif", "textures/tx_wood.dds") through loose directories (newest first, all above every archive) and archives (newest first): =lf_mw_vfs_new_for_install()= adds the install's archives in load order and its Data Files.  =lf_mw_vfs_load_nif()= prepends "meshes/"; =lf_mw_texture_resolve()= prepends "textures/" and prefers a =.dds= of the same name over the stored =.tga= / =.bmp= (the shipped data replaced them); =lf_mw_texture_load_image()= decodes DDS through libregnum's =LrgDdsImage= ([[file:mw-dds.org][mw-dds.org]]) and other images through graylib (TGA support depends on graylib's build; a texture that does not decode is =LF_ERROR_INVALID_DATA=).  =lf_mw_vfs_list()= lists archive entries by prefix and suffix.
+
+The VFS is the optional overlay layer for Morrowind data: =lf_mw_vfs_attach(mw, vfs)= hangs it on the game's =LfVfs= so code holding the ARENA2 VFS finds it with =lf_mw_vfs_get_attached()=; nothing requires it.
+
+* lf-dump
+
+=lf-dump mw-bsa ARCHIVE= lists the files; =--stats= counts them by extension; =--name PATH --out DIR= extracts one file, =--out DIR= alone extracts all (names containing ".." are skipped) ([[file:../manual/lf-dump.org][manual/lf-dump.org]]).
+
+* Tests
+
+=tests/test-mw-formats.c= (hermetic, archives from =tests/fixtures/lf-test-mw.c=): lookups in any case and separator, extraction, stored and computed hashes, a known hash vector, every truncation of an archive, a wrong version, a size past the end, a name outside its block, the VFS (load order, loose over archives, texture resolution and decoding, listing, attaching to =LfVfs=).  =tests/arena2/test-arena2-morrowind.c=: every stored hash of the player's archives.

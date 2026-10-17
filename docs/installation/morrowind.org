@@ -1,0 +1,33 @@
+#+title: Morrowind data (opt-in)
+#+description: Finding the player's own Morrowind install: precedence, launcher autodetection, validation, load order, the configuration keys and the errors
+#+authors: Zach Podbielniak
+#+categories: librefall installation morrowind
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Why and when
+
+From M14 librefall can draw Morrowind's bodies, arms, armour and animations, read from the player's own copy of The Elder Scrolls III: Morrowind.  The data is opt-in exactly like ARENA2 ([[file:discovery.org][discovery.org]]): librefall never ships, commits or requires any of it, and a missing Morrowind install is never an error for the game.  The readers are written from public format descriptions ([[file:../formats/00_index.org][formats/]], [[file:../licenses.org][licenses.org]]).
+
+* Precedence
+
+=LfMwLocator= (=src/mw/lf-mw-install.h=) considers, in order:
+
+1. =LIBREFALL_MORROWIND= (a colon-separated list is allowed);
+2. the C configuration, then the YAML =morrowind.path=;
+3. autodetection when =morrowind.autodetect= is on: native and Flatpak Steam libraries (=~/.local/share/Steam=, =~/.steam=, =~/.var/app/com.valvesoftware.Steam/...= and every library their =libraryfolders.vdf= lists; the app manifest of 22320, any manifest naming Morrowind, or =steamapps/common/Morrowind=), native and Flatpak Heroic GOG installs, Wine, Bottles and Lutris prefixes (=GOG Games/Morrowind=, =GOG Galaxy/Games/Morrowind=, =Bethesda Softworks/Morrowind=, Steam inside Wine), then =$XDG_DATA_HOME/librefall/morrowind= and =~/Games/Morrowind=.
+
+The highest explicit source decides on its own: a set but broken path is an error naming it (=LF_ERROR_INSTALL_NOT_FOUND=, or =LF_ERROR_INSTALL_INCOMPLETE= when files are missing), never a silent fallback.  =LIBREFALL_NO_AUTODETECT= turns autodetection off (the hermetic tests use it).  Steam library discovery is shared with the Daggerfall locator (=src/vfs/lf-steam.c=).
+
+* Validation and load order
+
+A path may be the install root or its =Data Files=.  =LfMwInstall= is valid when =Data Files= holds =Morrowind.esm= and =Morrowind.bsa= (any case).  Which masters and archives load comes from =Morrowind.ini= beside =Data Files= ([Game Files] =GameFileN=, [Archives] =Archive N=; =Morrowind.bsa= always loads first), or the official three when there is no ini.  Masters load as the game loads them: =.esm= before =.esp=, Morrowind, Tribunal, Bloodmoon in release order, then by modification time and name (the launcher writes =GameFileN= in any order; the Steam ini lists Bloodmoon first).  Archives keep the ini's order; a later archive wins, and loose files under =Data Files= win over every archive (=LfMwVfs=, [[file:../formats/mw-bsa.org][formats/mw-bsa.org]]).
+
+* Seeing what was found
+
+=librefall --list-installs= prints the Morrowind candidates after the Daggerfall ones (lines starting with =morrowind=), or "No Morrowind installation found (optional)."  The =lf-dump mw-*= commands open files directly; =mw-nif --out= also finds textures in the located install ([[file:../manual/lf-dump.org][manual/lf-dump.org]]).
+
+* Tests
+
+=tests/test-mw-formats.c= builds fake homes: native Steam with an app manifest naming an unusual directory, Flatpak Steam without one, a Wine GOG install, a standard directory, an explicit broken path, the environment override, the configuration keys, the hermetic switch, an incomplete install and the ini's order.  =tests/arena2/test-arena2-morrowind.c= resolves the real install (or skips).
