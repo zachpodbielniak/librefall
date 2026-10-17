@@ -256,6 +256,20 @@ Nothing here bumps the major version; =v1.0.0= is the user's call.
 
 ** Milestone 8: guided play (v0.2.0)
 
+Done (=v0.2.0=, with the integration's follow-ups in =v0.2.1= and =v0.2.2=).  Every item below is reachable in the game, documented and tested; the exit checks pass: =tests/play/m8-waypoint.lua= follows the 3D waypoint from Brisienna's letter to Castle Daggerfall with no map, =tests/play/m8-macros.lua= runs a macro loop and a busy loop held to the frame budget, and =tests/window/m8-*.lua= photograph every new window and HUD piece in both skins.  Contract and what was verified: [[file:design/m8-contract.org][design/m8-contract.org]].
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U8.1 | Save conversion (=LrgSaveMigrator=, section versions, =--upgrade-saves=, script steps) ([[file:save/conversion.org][save/conversion.org]]) | done |
+| U8.2 | Quest log and guidance: log window, tracker, tiers, map and compass marks, the 3D waypoint, the herald ([[file:quests/guidance.org][quests/guidance.org]]) | done |
+| U8.3 | Action bars, key binding catalogue, macros on the script scheduler ([[file:ui/action-bars.org][ui/action-bars.org]], [[file:ui/macros.org][ui/macros.org]]) | done |
+| U8.4 | Camera zoom and the HUD pieces, the HUD layout editor ([[file:ui/hud-pieces.org][ui/hud-pieces.org]]) | done |
+| U8.5 | Skills and reputation windows, achievements ([[file:ui/character-windows.org][ui/character-windows.org]], [[file:achievements/achievements.org][achievements/]]) | done |
+| U8.6 | Front end: main menu, profiles, dev console, tutorials, screenshots, presets, render scale, features ([[file:frontend/00_index.org][frontend/]]) | done |
+| U8.7 | Player scripting, the agent, formula hooks, mod settings, built-in mods ([[file:mods/agent.org][mods/agent.org]]) | done |
+| U8.8 | Colour presets, map pins, way out, dungeon sense, lever echo, base-game leftovers, the Crux lever solver ([[file:look/00_index.org][look/]], [[file:explore/00_index.org][explore/]]) | done |
+| U8.9 | Integration: the merges, the exit scripts, every target, =v0.2.0= | done |
+
 The features players touch every minute, the scripting the later milestones automate with, and the base-game leftovers.
 - Quest log and guidance in the style of retail World of Warcraft's: a quest log window (zones as headers, objectives with progress, tracked quests, abandon / reclaim, share later online), a tracker on the HUD with the tracked quests' objectives, quest markers and objective areas on the travel map and automaps, marks on the compass, and a waypoint drawn in 3D space (a beacon over the target, the next step through doors and dungeon levels, the distance) so the map is seldom needed; guidance tiers (journal only / town / exact) for classic purists.  Also the herald (journal updated, quest done, last day), journal entries that open the travel map on their place (DFU =HandleQuestClicks=), filter, sort and search, "repair active quests", refused prompts that ask again, quest buildings always marked when asked.
 - Action bars like World of Warcraft's: several bars of slots holding spells, items, equipment sets and macros, drag from the spellbook and inventory, cooldowns and counts, paging, and a quick-keybind mode (hover a slot, press a key) with conflict handling; the binding catalogue grouped, with mod-registered actions; gamepad glyphs and cursor assist.

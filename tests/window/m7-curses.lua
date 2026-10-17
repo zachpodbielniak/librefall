@@ -94,6 +94,25 @@ local steps = {
 	  end,
 	  check = function()
 		lf.test.assert(not lf.ui.is_open("daedra-summoned"), "06: closed")
+		-- name what is still open when something is (a diagnosis for a
+		-- flaky run)
+		if lf.ui.any_open() then
+			for _, n in ipairs({ "inventory", "loot", "pause", "save", "load", "death", "character-sheet", "rest",
+			                     "options", "spellbook", "spellmaker", "potion-maker",
+			                     "item-maker", "use-magic-item", "effect-choice", "travel-map",
+			                     "automap", "exterior-automap", "talk", "merchant-services",
+			                     "trade", "guild-services", "bank", "tavern", "court",
+			                     "quest-journal", "quest-offer", "message-box", "daedra-summoned",
+			                     "credits", "book-reader", "transport", "player-history",
+			                     "input-box", "teleport", "quest-log", "macros", "keybindings",
+			                     "hud-layout", "skills", "reputation", "achievements",
+			                     "mod-settings", "profiles", "mods", "tutorials", "gallery",
+			                     "features", "tutorial" }) do
+				if lf.ui.is_open(n) then
+					lf.log("still open: " .. n)
+				end
+			end
+		end
 		lf.test.assert(not lf.ui.any_open(), "06: no window open")
 	  end },
 }

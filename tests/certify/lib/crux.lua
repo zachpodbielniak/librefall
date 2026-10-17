@@ -794,12 +794,17 @@ end
 -- winner played for real.  Within SOLVE_BUDGET pulls; when no order
 -- improves on standing still, nothing is pulled and the old greedy pull
 -- then the carry follow.  The searching walks count in crux.stats
--- (explored, solves, solved levers), not in walked.
+-- (explored, solves, solved levers), not in walked.  A search that finds
+-- nothing better (by more than SOLVE_GAIN) ends the searching for the
+-- rest of the crossing (U8.9: on real data every later search of a
+-- crossing found nothing either, and each costs minutes of replays).
 local SOLVE_DEPTH = 4
 local SOLVE_BUDGET = 40
 local SOLVE_SLOT = "crux-lever-solver"
 -- ticks a load is given to settle
 local SOLVE_SETTLE = 10
+-- an order must cut the carrying by more than this to count
+local SOLVE_GAIN = 1.0
 
 -- what a route from where the player stands still carries (metres, the
 -- route's carry cost), with the map it was planned on
@@ -922,7 +927,7 @@ function crux.solver(global)
 						local score = carry_score(global)
 						log(string.format("solver: %s leaves %.0f of carrying (%.0f standing still)",
 						                  table.concat(next, " > "), score, base))
-						if score < best.score then
+						if score < best.score - SOLVE_GAIN then
 							best = { score = score, seq = next }
 						end
 						queue[#queue + 1] = next
@@ -948,6 +953,7 @@ function crux.solver(global)
 			end
 		else
 			log(string.format("solver: no lever order (%d tried) improves on %.0f of carrying", tried, base))
+			crux.stats.dry = true
 		end
 		lf.save.delete(SOLVE_SLOT)
 		return "done"
@@ -1102,7 +1108,7 @@ function crux.walk(global)
 		local moves = plan(map, start, "goal", true)
 		lf.test.assert(moves ~= nil and #moves > 0, "a route through the Crux")
 		local move = moves[1]
-		if move.kind == "carry" and not solved[start] and #map.levers > 0 then
+		if move.kind == "carry" and not solved[start] and not crux.stats.dry and #map.levers > 0 then
 			-- M8 (U8.8): first work out the levers' order, once per region
 			solved[start] = true
 			current = { move = { kind = "solve" }, from = start, step = crux.solver(global) }

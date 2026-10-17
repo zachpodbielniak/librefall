@@ -14,6 +14,7 @@ Only DFO's additions are listed; base-game features librefall already has (fast 
 
 ** Summary
 
+- Milestone 8 (=v0.2.0=, guided play) delivered the rows marked =done (U8.n ...)=: DFO's quest guide arc, the HUD pieces, the hotbar as World of Warcraft action bars, tutorials, screenshots, the features pane, presets, render scale, the exploration aids, the base-game leftovers, formula hooks, per-mod settings and script save sections ([[file:m8-contract.org][m8-contract.org]]).  The bullet below describes the state before it.
 - librefall has almost none of DFO's extensions: its feature layer holds =third-person-body= and =hud= only (=src/features/lf-feature-builtin.c=).  It is ahead of DFO on hermetic, certified play (=tests/certify/=), the gamepad, scripting in five languages and UI addons.
 - Many DFO systems are already prepared for in libregnum but unused by librefall: =src/profession/= (professions, recipes, gather nodes), =src/tutorial/=, =src/i18n/lrg-localization.h=, =LrgFontManager=, =LrgPostProcessor= and the colour-blind filter, =LrgMusicTrack=, glTF info, and the whole =src/mmo/= stack (TLS and DTLS services, realm, replicator, prediction, shard directory, auth, social, market, store).
 - Four pieces of infrastructure unblock most rows: formula-override hooks (combat and realism mods), a world-data replacement layer (=WorldDataReplacement=, not ported: [[file:../formats/maps.org][formats/maps.org]]), a road graph of our own, and libregnum 3D shadow maps (the last two =missing= parity rows).
@@ -49,35 +50,35 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 
 | Feature | DFO | librefall | Licence | Needs | Size | M |
 |---------+-----+-----------+---------+-------+------+---|
-| Quest herald (journal updated, quest done, last day) | =Quest-Guide-Arc= GUIDE1/3 | missing | MIT | - | S | 8 |
-| Quest tracker HUD card | GUIDE4 | missing | MIT | - | S | 8 |
-| Quest marks on compass, guidance tiers (journal / town / exact) | GUIDE5/8, =quest/questGuidance.js= | partial: automap and travel-map marks | MIT | - | M | 8 |
-| Journal entry opens the travel map (DFU =HandleQuestClicks=) | GUIDE2 | missing (base-game gap) | MIT | - | S | 8 |
-| Accessible journal (filter, sort, search, dates, text size) | GUIDE6/7 | missing | MIT | - | M | 8 |
-| Abandon and reclaim a quest | QUEST-SHELF | missing | MIT | - | M | 8 |
-| Repair active quests (re-place missing people, items, foes) | QREPAIR, =quest/questRepair.js= | missing | MIT | - | S | 8 |
-| "No" asks again (no soft-locked prompts) | =quest/noAsksAgain.js= | missing | MIT | - | S | 8 |
-| Quest building always marked when asked | =answerPipeline.js= RES-MARK | missing: =lf-talk-manager.c= rolls 35 % | MIT | - | S | 8 |
-| World tooltips / crosshair hover names | =worldTooltips.js=, =worldHover.js= | missing: HUD tooltips are buttons only | MIT | - | S | 8 |
-| Quick-loot plaque, loot stack cycling | =quickLoot.js=, =player/lootStack.js= | missing (named in =lf-feature.h=) | MIT | - | M | 8 |
-| Quickslots / hotbar (M8: World of Warcraft action bars) | =quickslots.js=, =Slots-Hotbar-Status= | missing | MIT | - | M | 8 |
-| Foe target frame | =ui/hud/hudFoeTarget.js= | missing | MIT | - | S | 8 |
-| Pickup feed | =ui/pickupFeed.js= | missing | MIT | - | S | 8 |
-| Hit numbers, damage flash | =ui/hitNumbers.js=, =damageFlash.js= | missing | MIT | - | S | 8 |
-| Interaction mode wheel | =ui/modeWheel.js= | missing | MIT | - | S | 8 |
+| Quest herald (journal updated, quest done, last day) | =Quest-Guide-Arc= GUIDE1/3 | done (U8.2, [[file:../quests/guidance.org][quests/guidance.org]]) | MIT | - | S | 8 |
+| Quest tracker HUD card | GUIDE4 | done (U8.2, [[file:../quests/guidance.org][quests/guidance.org]]) | MIT | - | S | 8 |
+| Quest marks on compass, guidance tiers (journal / town / exact) | GUIDE5/8, =quest/questGuidance.js= | done (U8.2, [[file:../quests/guidance.org][quests/guidance.org]]) | MIT | - | M | 8 |
+| Journal entry opens the travel map (DFU =HandleQuestClicks=) | GUIDE2 | done (U8.2, [[file:../quests/quest-log.org][quests/quest-log.org]]) | MIT | - | S | 8 |
+| Accessible journal (filter, sort, search, dates, text size) | GUIDE6/7 | done (U8.2, [[file:../quests/quest-log.org][quests/quest-log.org]]) | MIT | - | M | 8 |
+| Abandon and reclaim a quest | QUEST-SHELF | done (U8.2, [[file:../quests/quest-log.org][quests/quest-log.org]]) | MIT | - | M | 8 |
+| Repair active quests (re-place missing people, items, foes) | QREPAIR, =quest/questRepair.js= | done (U8.2, [[file:../quests/guidance.org][quests/guidance.org]]) | MIT | - | S | 8 |
+| "No" asks again (no soft-locked prompts) | =quest/noAsksAgain.js= | done (U8.2, [[file:../quests/guidance.org][quests/guidance.org]]) | MIT | - | S | 8 |
+| Quest building always marked when asked | =answerPipeline.js= RES-MARK | done (U8.2, [[file:../quests/guidance.org][quests/guidance.org]]) | MIT | - | S | 8 |
+| World tooltips / crosshair hover names | =worldTooltips.js=, =worldHover.js= | done (U8.4, [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]) | MIT | - | S | 8 |
+| Quick-loot plaque, loot stack cycling | =quickLoot.js=, =player/lootStack.js= | done (U8.4, [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]) | MIT | - | M | 8 |
+| Quickslots / hotbar (M8: World of Warcraft action bars) | =quickslots.js=, =Slots-Hotbar-Status= | done (U8.3, [[file:../ui/action-bars.org][ui/action-bars.org]]) | MIT | - | M | 8 |
+| Foe target frame | =ui/hud/hudFoeTarget.js= | done (U8.4, [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]) | MIT | - | S | 8 |
+| Pickup feed | =ui/pickupFeed.js= | done (U8.4, [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]) | MIT | - | S | 8 |
+| Hit numbers, damage flash | =ui/hitNumbers.js=, =damageFlash.js= | done (U8.4, [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]) | MIT | - | S | 8 |
+| Interaction mode wheel | =ui/modeWheel.js= | done (U8.4, [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]) | MIT | - | S | 8 |
 | Map waypoints (personal) | =map/mapWaypoints.js= | done (U8.8, [[file:../explore/map-pins.org][explore/map-pins.org]]) | MIT | - (party / guild: server) | S | 8 |
 | Way-out compass in dungeons | =wayOut.js=, =Delve-Arc= | done (U8.8, [[file:../explore/way-out.org][explore/way-out.org]]) | MIT | - | S | 8 |
 | Dungeon sense pulse and lever echo | =dungeon/dungeonSense.js=, =dungeonEcho.js= | done (U8.8, [[file:../explore/dungeon-sense.org][explore/dungeon-sense.org]]) | MIT | - | S | 8 |
-| Tutorials (first-use popups, revisitable menu) | =Tutorials=, =tutorials.js= | missing: =_TUTOR__= only; =lrg= =src/tutorial/= unused | MIT (rewrite text) | - | M | 8 |
-| Loading screens with own screenshots, gallery | =Loading-Screens=, =shotGallery.js= | partial: plain text, F11 shots | MIT | - | S | 8 |
-| Save thumbnails | =save/saveSlots.js= | partial: no screenshot written | MIT | - | S | 8 |
-| Features pane (every enhancement in one list) | =Features-Arc= | partial: Options "Enhance" tab, =--list-features= | MIT | - | S | 8 |
-| HUD layout editor (move, lock, reset pieces) | =hud/hudLayout.js= | partial: addons, undocked large HUD | MIT | - | M | 8 |
-| UI calm / separate text size | =UI-Calm= | partial: =ui.scale= | MIT | - | S | 8 |
-| Graphics presets | =graphicsPresets.js= | missing | MIT | - | S | 8 |
-| Render scale | =renderScale.js= | missing (retro target is the base) | MIT | - | S | 8 |
-| Keybinding groups, mod-registered actions | =inputActions.js= | partial: live rebind with conflicts | MIT | - | S | 8 |
-| Gamepad glyphs and cursor assist | =padGlyphs.js=, =padCursor.js= | partial: bindings, sticks, pointer | MIT | - | M | 8 |
+| Tutorials (first-use popups, revisitable menu) | =Tutorials=, =tutorials.js= | done (U8.6, [[file:../frontend/tutorials.org][frontend/tutorials.org]]) | MIT (rewrite text) | - | M | 8 |
+| Loading screens with own screenshots, gallery | =Loading-Screens=, =shotGallery.js= | done (U8.6, [[file:../frontend/screenshots.org][frontend/screenshots.org]]) | MIT | - | S | 8 |
+| Save thumbnails | =save/saveSlots.js= | done (U8.6, [[file:../frontend/screenshots.org][frontend/screenshots.org]]) | MIT | - | S | 8 |
+| Features pane (every enhancement in one list) | =Features-Arc= | done (U8.6, [[file:../frontend/features.org][frontend/features.org]]) | MIT | - | S | 8 |
+| HUD layout editor (move, lock, reset pieces) | =hud/hudLayout.js= | done (U8.4, [[file:../ui/hud-layout.org][ui/hud-layout.org]]) | MIT | - | M | 8 |
+| UI calm / separate text size | =UI-Calm= | done (U8.4: =ui.hud-text-scale=, [[file:../ui/hud-layout.org][ui/hud-layout.org]]) | MIT | - | S | 8 |
+| Graphics presets | =graphicsPresets.js= | done (U8.6, [[file:../frontend/graphics.org][frontend/graphics.org]]) | MIT | - | S | 8 |
+| Render scale | =renderScale.js= | done (U8.6, [[file:../frontend/graphics.org][frontend/graphics.org]]) | MIT | - | S | 8 |
+| Keybinding groups, mod-registered actions | =inputActions.js= | done (U8.3, [[file:../ui/key-bindings.org][ui/key-bindings.org]]) | MIT | - | S | 8 |
+| Gamepad glyphs and cursor assist | =padGlyphs.js=, =padCursor.js= | done (U8.3, [[file:../ui/key-bindings.org][ui/key-bindings.org]]) | MIT | - | M | 8 |
 | Bulletin board activation (base game) | =bulletinBoard.js= | done (U8.8, [[file:../interact/bulletin-boards.org][interact/bulletin-boards.org]]) | MIT | - | S | 8 |
 | Mages Guild library bookshelf (base game) | =bookshelf.js= | done (U8.8, [[file:../economy/furniture.org][economy/furniture.org]]) | MIT | - | S | 8 |
 | Potion maker ingredient checks (base game) | - | done (U8.8: units per stack) | MIT | - | S | 8 |
@@ -92,9 +93,9 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 
 | Feature | DFO | librefall | Licence | Needs | Size | M |
 |---------+-----+-----------+---------+-------+------+---|
-| Formula-override hooks (=FormulaHelper= as hook points) | used by R&R, PCAAO, Balance | missing: only the =damage= transform hook | - | - | M | 8 |
-| Per-mod settings (schema, defaults, Mods page) | =modSettings.js= | partial: =features:=, =mods.enabled= | MIT | - | M | 8 |
-| Script save sections (=IHasModSaveData=) | =modSaveData.js= | partial: C-only =lf_save_game_register_section()= | MIT | - | S | 8 |
+| Formula-override hooks (=FormulaHelper= as hook points) | used by R&R, PCAAO, Balance | done (U8.7, [[file:../rules/formula-hooks.org][rules/formula-hooks.org]]) | - | - | M | 8 |
+| Per-mod settings (schema, defaults, Mods page) | =modSettings.js= | done (U8.7, [[file:../mods/settings.org][mods/settings.org]]) | MIT | - | M | 8 |
+| Script save sections (=IHasModSaveData=) | =modSaveData.js= | done (U8.1: =lf.save.register_section=, [[file:../save/conversion.org][save/conversion.org]]) | MIT | - | S | 8 |
 | DFU loose-file names (=TEXTURE.210_3-0.png=, =Img/=, =CifRci/=) | =textureReplacement.js= | partial: own layout, no IMG / CIF | MIT (DFU) | - | S | 9 |
 | =.dfmod= bundle reader (UnityFS) | =dfmodTextures.js= | missing | MIT | - | L | 9 |
 | Music replacement (=.ogg= per song) | =musicReplacement.js= | missing: =LrgMusicTrack= unused | MIT (DFU) | - | S | 9 |
@@ -295,7 +296,7 @@ DFO: WebSocket JSON frames to a Cloudflare Worker relay; one Durable Object per 
 |---------+-----+-----------+------+------|
 | Desktop launcher and auto-updater (Electron) | =app/= | missing | M | not planned: Flatpak and distro packaging instead |
 | Packaging (Flatpak, RPM spec) | - | missing | M | lane |
-| Console commands | =consoleCommands.js= | by design: scripting replaces it ([[file:dfu-parity.org][dfu-parity.org]]) | S | M8: a Quake-style dev console in any scripting runtime |
+| Console commands | =consoleCommands.js= | by design: scripting replaces it ([[file:dfu-parity.org][dfu-parity.org]]) | S | M8: done, a Quake-style dev console in any scripting runtime (U8.6, [[file:../frontend/console.org][frontend/console.org]]) |
 | POI / world editor | =POI-Editor-Arc= | missing | L | lane: =lf-dump= YAML round trip, then an editor on =lrg= =editor/= |
 | Contact sheet and paperdoll viewers | root =*.html= | partial: =--location= viewers, =lf-dump= | S | lane |
 | Differential parity harness against DFU's C# readers | =tools/parity/= | missing | M | lane |
@@ -309,18 +310,18 @@ Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraf
 
 | Request | Where | Milestone |
 |---------+-------+-----------|
-| Quest log and guidance like retail WoW's: log, tracker, map markers and areas, a 3D waypoint to travel to | quest log window, HUD tracker, map and compass marks, world-space beacon | 8 |
-| Ctrl + scroll wheel zooms from third person into first person | camera rig | 8 |
-| Action bars with spells and items, a quick-keybind mode | HUD, input | 8 |
-| Better skill tracker and reputation windows, like WoW's | character windows | 8 |
-| Achievements | libregnum =src/achievement/= | 8, every later milestone adds |
-| Main menu by default (plain =librefall= already shows the title menu; it grows into a full menu) | front end | 8 |
-| Dev console on =~=, any scripting runtime | debug UI | 8 |
-| Script the player completely, "play itself" | =lf.player=, =lf.agent= | 8 |
-| Macros that run any =LrgScripting= code, loops that never take the main thread | macros, coroutine scheduler | 8 |
-| Built-in mods for common things | =data/mods/= | 8, later milestones add |
-| Brighter, more colourful, calmer looks | colour and brightness presets | 8: presets and the grade done (U8.8, [[file:../look/colour.org][look/colour.org]]) |
-| Profiles to run several characters | =--profile= | 8 (local), 16 (multiboxing) |
+| Quest log and guidance like retail WoW's: log, tracker, map markers and areas, a 3D waypoint to travel to | quest log window, HUD tracker, map and compass marks, world-space beacon | 8: done (U8.2, [[file:../quests/guidance.org][quests/guidance.org]]) |
+| Ctrl + scroll wheel zooms from third person into first person | camera rig | 8: done (U8.4, [[file:../game/camera.org][game/camera.org]]) |
+| Action bars with spells and items, a quick-keybind mode | HUD, input | 8: done (U8.3, [[file:../ui/action-bars.org][ui/action-bars.org]]) |
+| Better skill tracker and reputation windows, like WoW's | character windows | 8: done (U8.5, [[file:../ui/character-windows.org][ui/character-windows.org]]) |
+| Achievements | libregnum =src/achievement/= | 8: done (U8.5, [[file:../achievements/achievements.org][achievements/achievements.org]]), every later milestone adds |
+| Main menu by default (plain =librefall= already shows the title menu; it grows into a full menu) | front end | 8: done (U8.6, [[file:../frontend/main-menu.org][frontend/main-menu.org]]) |
+| Dev console on =~=, any scripting runtime | debug UI | 8: done (U8.6, [[file:../frontend/console.org][frontend/console.org]]) |
+| Script the player completely, "play itself" | =lf.player=, =lf.agent= | 8: done (U8.7, [[file:../mods/agent.org][mods/agent.org]]) |
+| Macros that run any =LrgScripting= code, loops that never take the main thread | macros, coroutine scheduler | 8: done (U8.3, [[file:../ui/macros.org][ui/macros.org]]) |
+| Built-in mods for common things | =data/mods/= | 8: done (U8.7, [[file:../mods/builtin-mods.org][mods/builtin-mods.org]]), later milestones add |
+| Brighter, more colourful, calmer looks | colour and brightness presets | 8: done (U8.8, [[file:../look/colour.org][look/colour.org]]) |
+| Profiles to run several characters | =--profile= | 8 (local): done (U8.6, [[file:../frontend/profiles.org][frontend/profiles.org]]), 16 (multiboxing) |
 | Morrowind assets | readers, then bodies, arms, weapons, gear | 9, 14 |
 | DFO's map and travel system | map tabs, held map, travel view, roads, autopilot | 10 |
 | Parkour, jumping and better climbing (DFO =Parkour-Arc=) | motor, first-person poses; third-person animations | 10, 14 |
