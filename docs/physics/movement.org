@@ -17,6 +17,8 @@ The movement lane completes =LfPlayerMotor= ([[file:player-motor.org][player-mot
 | session rules | =src/physics/lf-movement.{h,c}= | breath and drowning, the player's skills into the motor, tallies, fatigue, HUD messages, water sounds, the save section |
 | presentation | =src/physics/lf-head-bobber.{h,c}=, =src/physics/lf-water-renderer.{h,c}= | the head bob, the water surfaces, the underwater tint; =LfGame= draws them (M7 contract) |
 
+M10 (U10.4) adds parkour on a feature switch (=enhancements.parkour=, off by default): mantle, clamber and vault, hanging and shimmying, the free climb in place of the classic climb, climbing down, leaps, the first-person hands; mode =parkour= (=LF_MOTOR_MODE_PARKOUR=), the motor's saved state version 2 and the movement section version 2.  See [[file:parkour.org][parkour.org]].
+
 The M7 contract applied the session and game wiring of [[file:../design/lane-requests/movement.org][design/lane-requests/movement.org]]: the session owns the movement (=lf_session_get_movement()=; =lf_movement_get_for_session()= is its getter), passes the look pitch to the motor, and =LfGame= draws the water, the tint and the head bob (=LfHeadBobber= through =lf_camera_rig_set_view_offset()=); the interim =movement= feature is gone.
 
 * Modes

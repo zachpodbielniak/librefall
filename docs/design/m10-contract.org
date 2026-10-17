@@ -1,0 +1,50 @@
+#+title: M10 contract: maps, travel and movement
+#+description: Units, ordering, shared rules and save conversion of milestone 10 (v0.4.0): the map window system, roads and real-time travel, steeds, wagons and holdings, parkour and climbing
+#+authors: Zach Podbielniak
+#+categories: librefall design m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M10 ends at =v0.4.0= ([[file:../roadmap.org][roadmap.org]], "Milestone 10: maps, travel and movement") when every item of the roadmap's M10 list is reachable in the game, documented and covered by tests, and the exit checks pass: a play script rides from Daggerfall to Wayrest on the autopilot at 100x and arrives with the right clock; another climbs a Daggerfall city wall and crosses three roofs.
+
+* How M10 runs
+
+As M8 ([[file:m8-contract.org][m8-contract.org]], "How M8 runs"), with the units of this milestone run in parallel worktrees (=trees/m10-*=, one branch each) where they do not share files: each unit edits the shared files it needs itself, appending at the ends of lists (=src/lf-enums.h= hook points, =docs/hooks/reference.org=, =src/config/lf-config.c= + =make regen=, =src/main.c=, =src/librefall.h=, the script API module table and its nested areas, the =lf-dump= command table, the docs indexes) so the integration can merge them; no unit bumps =config.mk=; U10.5 merges in the order below, bumps =VERSION_MINOR= to 4 (=0.4.0=), tags =v0.4.0= and pushes it with the tag ([[file:../../AGENTS.md][AGENTS.md]], Versioning).
+
+- libregnum work goes into a libregnum worktree on its own branch with its own tests and =docs/modules/*/index.org=; the integration moves the submodule pointer.  Anything generic to games goes upstream.
+- A unit verifies with =make=, its own new tests, the existing tests it touches and =make gir= when it changed public headers, zero warnings; U10.5 runs every target (=make clean all=, =make tests=, =make gir=, the ASAN build, =test-arena2=, =test-play=, =test-certify=, =test-window=).
+
+* Save conversion
+
+As M8 ([[file:m8-contract.org][m8-contract.org]], "Save conversion"): a save written by any earlier version still loads, converted step by step.  A unit that changes a saved layout raises that section's =LF_SAVE_VERSION_*= in =src/save/lf-save-migrations-private.h= and adds its step to =src/save/lf-save-migrations.c= with a test that loads the old layout (=tests/fixtures/saves/=, =tests/test-save-migration.c=); new sections start at version 1.  Two units that raise the same section in parallel are serialised by the integration (the second step goes from the first one's version).
+
+* Units, in order
+
+| Unit | Scope |
+|------+-------|
+| U10.1 | The map window system: one map window with world, region, town and dungeon tabs; the hand-drawn held map (a zoomable map on a held sprite); the 2D floor automap and the inked 3D dungeon map; map waypoints and quest markers from M8 on every tab; discovered places filtered by type |
+| U10.2 | Roads and real-time travel: the road and path graph generated from our own data and drawn into the terrain; accelerated real-time travel walking or riding at up to 100x, stopped by meaningful encounters, low health or nearby places, with inns and camps, threat slow-down, camp and pack encounters, dungeons discovered on approach; the follow-road autopilot on =LfFlightPath='s planner; the travel view (a lifted camera, click-to-route, far places on libregnum LOD); the Portal Stone (solo); gate carriages selling fares |
+| U10.3 | Steeds and wagons: the horse and cart following in the world, horse care (stamina, hunger, bond), horse coats, three wagons with an enterable caravan, wagon upkeep, merchant yards (stable, wagon yard), the holdings tab |
+| U10.4 | Parkour and climbing (DFO =Parkour-Arc=, MIT, on a feature switch): the ledge sensor, mantle, clamber and vault, hang and shimmy along a lip and round corners, grip on Fatigue, free-climbing sheer walls, climbing down from roofs, leaps from a hang and running leaps scaled by Jumping, first-person hand poses, =lf.parkour= |
+| U10.5 | Integration: merge U10.1 .. U10.4, the exit play scripts, window shots of every new window, every target, the roadmap and dfo-gap status, =v0.4.0= |
+
+Each unit appends its section below when it lands: the types it added, the hooks, options, actions and flags, the saved sections and their versions, the script functions, and what is left.
+
+* Landed
+
+** U10.4 parkour and climbing
+
+Branch =feat/m10-parkour= (worktree =trees/m10-parkour=); no libregnum change.  Design page: [[file:../physics/parkour.org][physics/parkour.org]].
+
+- Types (=src/physics/lf-parkour.h=, public): enums =LfParkourState= (=none=, =mantle=, =clamber=, =vault=, =hang=, =climb=, =lower=, =leap=, =flight=), flags =LfParkourFlags= (=mantle=, =vault=, =hang=, =free-climb=, =climb-down=, =leaps=, =hands=, =all=), =LfParkourLeap= (=up=, =left=, =right=, =back=), =LfLedgeResult= (=lip=, =no-wall=, =no-lip=, =stair=, =no-top=); boxed =LfLedge=; the laws =lf_parkour_reach()=, =_catch_hold()=, =_grip_seconds()=, =_shimmy_speed()=, =_mantle_duration()=, =_vault_duration()=, =_leap_side_reach()=, =_leap_up_reach()=, =_leap_speed()=, =_eject_launch()=, =_run_leap_distance()=, =_run_leap_launch()=; the sensors =lf_parkour_capsule_fits()=, =_path_clear()=, =_sense_ledge()=, =_hang_feet()=, =_sense_grip()=, =_sense_edge()=, =_sense_drop()=.  =src/ui/lf-parkour-hands.h=: boxed =LfParkourHandPose=, =lf_parkour_hands_pose()=, =_pose_for_motor()=, =_draw()=.
+- Motor (=src/physics/lf-motor-parkour.c=, private part of =LfPlayerMotor=; the state machine runs before the classic climb, hang and rappel): =LF_MOTOR_MODE_PARKOUR= (nick =parkour=, appended to =LfMotorMode=); =LfMotorInput.jump_held= (appended; =LfGame= sets it from the jump key, =lf.parkour.grab()= in scripts); =lf_player_motor_set_parkour()=, =_get_parkour()=, =_get_parkour_state()=, =_get_grip()=, =_set_grip()=, =_set_fatigue()=, =_get_fatigue()=, =_get_parkour_hold()=, =_get_parkour_progress()=, =_parkour_sense()=, =_parkour_mantle_now()=, =_parkour_release()=, =_parkour_leap()=, =_parkour_climb_down()=; signals =parkour-changed= (old, new) and =parkour-fatigue= (points).  With =LF_PARKOUR_FREE_CLIMB= the classic climb does not start (the free climb starts on its skill check instead).  Mantles, clambers, catches, lowers and the free climb's start tally Climbing; vaults and leaps tally Jumping.
+- Session: =lf_movement_parkour_flags()= (=src/physics/lf-movement.h=); =LfMovement= hands the flags and the player's Fatigue to the motor every tick, takes the bills off the player (not in god mode), says "Your grip is failing." once a hold; the head bob rests in parkour.  =LfGame= draws the hands in place of the weapon in first person.
+- Options (=enhancements=): =parkour= (=false=), =parkour-mantle=, =parkour-vault=, =parkour-hang=, =parkour-free-climb=, =parkour-climb-down=, =parkour-leaps=, =parkour-hands= (=true=, inert while =parkour= is off); all in the features pane.  No new hooks, actions or CLI flags (Jump is the grab).
+- Saved: the motor state is version 2 with a =parkour= entry (=state= =none= / =hang= / =climb=, =grip=, =face=, =normal=, =lip-y=, =depth=); a hang or a free climb saves and restores held (frozen a second), a move in flight saves as where it ends.  =LF_SAVE_VERSION_MOVEMENT= is 2; the first built-in section step, =movement_1_to_2=, converts the v0.1.0 and format 2 layouts (the existing =tests/fixtures/saves/v1/wren.yaml= and =v2/wren.yaml= hold the version 1 movement layout; =tests/test-save-migration.c= checks the converted section field by field and the step counts).
+- Script functions: =lf.parkour.state=, =enabled=, =set_enabled=, =grip=, =set_grip=, =progress=, =sense=, =ledge_height=, =ledge_depth=, =ledge_stand=, =holding=, =lip_y=, =grab=, =mantle_now=, =release=, =leap=, =climb_down= (module =parkour=, appended to =LF_SCRIPT_API_MODULES= and the nested areas).
+- Tests: =tests/test-parkour.c= (20 cases on synthetic box walls, ledges, railings, corners and roofs, plus the session and Lua); =tests/test-save-migration.c=, =tests/test-movement.c= updated for movement version 2; =tests/play/m10-parkour.lua= (real data, headless) climbs a Daggerfall city wall and crosses three roofs.
+- Docs: [[file:../physics/parkour.org][physics/parkour.org]], [[file:../physics/movement.org][physics/movement.org]], the manual's options, controls and playing pages, the scripting API, [[file:../save/conversion.org][save/conversion.org]], [[file:../licenses.org][licenses.org]] (Parkour-Arc, MIT), [[file:../api/headers.org][api/headers.org]], [[file:dfo-gap.org][dfo-gap.org]].
+- Left: the simplifications listed in [[file:../physics/parkour.org][physics/parkour.org]] (no crack or eave searches, no over-a-parapet-into-a-hang, no wall run, only the eject from a free climb, no climbing gate, no camera feel or climbing sounds, the free climb starts on the ground only); the hands are procedural placeholders until the Morrowind arms (M14), which also bring the third-person climbing animations.  =movement= is raised to 2 here; a parallel unit raising it too is ordered by U10.5.

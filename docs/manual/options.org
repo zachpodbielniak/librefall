@@ -255,6 +255,14 @@ Daggerfall Unity's optional gameplay enhancements and librefall's own, each name
 | =enhancements.bow-left-hand-with-switching= | =false= | boolean | A bow is equipped in the left hand only, leaving the right hand's weapon, and the switch-hand key swaps between them (Daggerfall Unity BowLeftHandWithSwitching; M7) |
 | =enhancements.smaller-dungeons= | =false= | boolean | Dungeons other than the main quest's are cut down to one interior block and its four border blocks; a quest's dungeon keeps the layout the quest started with, and a save made in a dungeon whose layout changed since puts you back at its entrance (Daggerfall Unity SmallerDungeons) |
 | =enhancements.alternate-random-enemy-selection= | =false= | boolean | Each random enemy in a dungeon is picked on its own around your level, instead of classic's table that gives a dungeon its own cast of enemies (Daggerfall Unity AlternateRandomEnemySelection) |
+| =enhancements.parkour= | =false= | boolean | Parkour and climbing (Daggerfall Online's Parkour-Arc): mantle, clamber and vault, hang and shimmy, free-climb sheer walls on the grip, climb down off roofs and leap, scaled by Climbing and Jumping; the parts below need it on ([[file:playing.org][playing.org]], Moving) |
+| =enhancements.parkour-mantle= | =true= | boolean | Parkour: Jump at a lip in reach climbs onto it, or over a top too thin to stand on |
+| =enhancements.parkour-vault= | =true= | boolean | Parkour: Jump while moving forward at a low obstacle vaults over it |
+| =enhancements.parkour-hang= | =true= | boolean | Parkour: Jump held in the air catches a lip and hangs from it; strafe shimmies along it and round corners, Forward climbs up, Crouch lets go |
+| =enhancements.parkour-free-climb= | =true= | boolean | Parkour: Forward held against a sheer wall free-climbs it on the grip in place of the classic climb |
+| =enhancements.parkour-climb-down= | =true= | boolean | Parkour: crouched off an edge (backwards off a roof) lowers into a hang under it |
+| =enhancements.parkour-leaps= | =true= | boolean | Parkour: Jump from a hang leaps up, sideways or back off the wall; a running Jump at an edge is a long leap, scaled by Jumping |
+| =enhancements.parkour-hands= | =true= | boolean | Parkour: first-person hands on the ledge while climbing, in place of the weapon |
 
 ** =magic=
 

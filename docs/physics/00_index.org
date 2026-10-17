@@ -3,12 +3,13 @@
 #+authors: Zach Podbielniak
 #+categories: librefall physics
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
 #+version: 0.1.0
 
 - [[file:collision-world.org][collision-world.org]]: =LfCollisionWorld=, static meshes, streamed chunks, scene objects, terrain, ray casts, capsule moves, ground probes
 - [[file:player-motor.org][player-motor.org]]: =LfPlayerMotor=, the port of Daggerfall Unity's player motors: speeds, crouch, jump, gravity, falls, moving platforms, noclip
 - [[file:movement.org][movement.org]]: the movement lane: climbing, hanging, rappelling, swimming, water walking, levitation along the look, jump skill, footsteps, head bob, =LfMovement= (breath, drowning, tallies), motor save state
+- [[file:parkour.org][parkour.org]]: parkour and climbing (M10 U10.4, Daggerfall Online's Parkour-Arc): the ledge sensor, mantle, clamber, vault, hang and shimmy round corners, grip on Fatigue, the free climb, climbing down, leaps and running leaps, the first-person hands, =lf.parkour=, the saved parkour state
 - [[file:flight-path.org][flight-path.org]]: routes through free space for a levitating capsule (=lf_flight_path_find()=, =lf_flight_path_reach()=), =lf.nav.fly_path=, =lf.nav.fly_reach=, =lf.player.fly_to=
 - [[file:water.org][water.org]]: dungeon water: RDB water levels, the dungeon builder's water planes, the collision world's water, =LfWater=, =LfWaterRenderer= and the underwater tint
 

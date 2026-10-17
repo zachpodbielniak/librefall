@@ -1,0 +1,151 @@
+#+title: Parkour and climbing
+#+description: The ledge sensor, mantle, clamber and vault, hanging and shimmying, grip on Fatigue, the free climb, climbing down, leaps and running leaps, the first-person hands, lf.parkour and the motor's saved parkour state (M10, U10.4)
+#+authors: Zach Podbielniak
+#+categories: librefall physics player movement parkour
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Parkour extends the player motor ([[file:player-motor.org][player-motor.org]], [[file:movement.org][movement.org]]) with Daggerfall Online's Parkour-Arc ("Enhanced Climbing", CLIMB1 to CLIMB4; =src/player/parkour.js=, =src/player/motor.js=, =src/combat/climbHands.js=; Copyright (c) 2026 Lattymoy, MIT, see [[file:../licenses.org][licenses.org]]).  It is a feature switch, off by default: with =enhancements.parkour= off the classic motors run exactly as before.
+
+Four calls shape it, Daggerfall Online's own:
+
+- *Jump is the grab.*  Jump near a lip mantles, clambers or vaults; Jump held in the air catches a lip; Forward climbs up from a hang; Crouch lets go.  No new key.
+- *The skill scales it.*  No move is gated: the Climbing skill sets the reach, the pace, the grip and the falls a catch holds; the Jumping skill the vault and the leaps.
+- *Free-climb on grip.*  Any sheer wall can be climbed; the grip and Fatigue drain in place of the classic climb's repeated rolls; the climb tops out in a hang or a mantle.
+- *Leaps of their own.*  A leap from a hang or a running leap off an edge has its own longer, flatter arc scaled by Jumping; the plain jump is unchanged.
+
+| Piece | Files | Role |
+|-------+-------+------|
+| the laws and sensors | =src/physics/lf-parkour.{h,c}= | =LfParkourState=, =LfParkourFlags=, =LfParkourLeap=, =LfLedgeResult=, the boxed =LfLedge=; the reach, grip, pace and leap laws; =lf_parkour_sense_ledge()=, =lf_parkour_sense_grip()=, =lf_parkour_sense_edge()=, =lf_parkour_sense_drop()=, =lf_parkour_capsule_fits()=, =lf_parkour_path_clear()=, =lf_parkour_hang_feet()=; pure (the collision world is handed in) |
+| the motor's moves | =src/physics/lf-motor-parkour.c= (private to =LfPlayerMotor=) | the state machine below, the scripted moves, the hang, the shimmy and its corners, the free climb, the leaps, the saved parkour state |
+| the motor's API | =src/physics/lf-player-motor.h= | =lf_player_motor_set_parkour()=, =_get_parkour_state()=, =_get_grip()=, =_set_fatigue()=, =_get_parkour_hold()=, =_parkour_mantle_now()=, =_parkour_release()=, =_parkour_leap()=, =_parkour_climb_down()=, =_parkour_sense()=; signals =parkour-changed=, =parkour-fatigue=; =LF_MOTOR_MODE_PARKOUR=; =LfMotorInput.jump_held= |
+| the session rules | =src/physics/lf-movement.c= | =lf_movement_parkour_flags()= from the options, the player's Fatigue into the motor, the bills off it, "Your grip is failing." |
+| the hands | =src/ui/lf-parkour-hands.{h,c}= | =LfParkourHandPose= and the procedural first-person hands drawn instead of the weapon |
+| scripts | =src/scripting/lf-script-api-parkour.c= | =lf.parkour.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) |
+
+* The switch and its parts
+
+| Option | Flag | Default | What it turns on |
+|--------+------+---------+------------------|
+| =enhancements.parkour= | (all) | =false= | parkour at all; the parts below need it |
+| =enhancements.parkour-mantle= | =LF_PARKOUR_MANTLE= | =true= | mantle and clamber |
+| =enhancements.parkour-vault= | =LF_PARKOUR_VAULT= | =true= | vault |
+| =enhancements.parkour-hang= | =LF_PARKOUR_HANG= | =true= | the catch, the hang, the shimmy and its corners |
+| =enhancements.parkour-free-climb= | =LF_PARKOUR_FREE_CLIMB= | =true= | the free climb in place of the classic climb |
+| =enhancements.parkour-climb-down= | =LF_PARKOUR_CLIMB_DOWN= | =true= | crouched off an edge into a hang |
+| =enhancements.parkour-leaps= | =LF_PARKOUR_LEAPS= | =true= | leaps from holds and running leaps |
+| =enhancements.parkour-hands= | =LF_PARKOUR_HANDS= | =true= | the first-person hands |
+
+=LfMovement= hands the flags to the motor every tick (=lf_movement_sync()=), so the features pane and =lf.parkour.set_enabled()= take effect at once.  Turning parkour off lets go of any hold (the body falls).  With =LF_PARKOUR_FREE_CLIMB= the classic climb (=ClimbingMotor=) never starts: the free climb is its replacement, and it starts on the classic climb's own skill check.
+
+* States
+
+=lf_player_motor_get_parkour_state()= names the sub-state; every state but =none= and =flight= runs in =LF_MOTOR_MODE_PARKOUR= (nick =parkour=), where gravity does not apply and the parkour code places the body.  =LfPlayerMotor::parkour-changed= (old, new) fires on every change.
+
+| State (nick) | Entered by | Left |
+|--------------+------------+------|
+| =none= | the default | |
+| =mantle= | Jump on the ground at a lip with a landing in reach; a catch in the air with Forward held; Forward from a hang; the free climb's top | standing (or crouched where only a crouch fits) on the top |
+| =clamber= | Jump at a top too thin to stand on with a floor behind it at most 1.5 under the lip | stepping off it onto the floor behind at 0.8 per second |
+| =vault= | Jump while moving forward at a lip at most 1.2 high whose top ends within 0.9 and whose floor behind is at most 5 under it | carrying on past it at the motor's speed (at least 3.5) with a 1 per second rise |
+| =hang= | Jump held in the air at a lip at least 1.2 over the feet with room to hang under it (the catch, 0.15 s); a ground Jump at such a lip with nothing to stand on; the free climb's top; a lower; a leap | Forward (a mantle), Crouch or a spent grip (a fall), Back with the free climb (down the face into a climb), Jump (a leap) |
+| =climb= | Forward held against a sheer wall for 0.6 s (Climbing 0) to 0.3 s (100) and the classic start check passed; Back from a hang | the top (a hang or a mantle), the ground below (standing), Crouch or a spent grip (a fall), Jump (an eject), no wall left |
+| =lower= | Crouch held moving off an edge with a face under it that holds a hang | the hang under the edge, facing back at it |
+| =leap= | Jump with Left or Right from a hang (a hold along the wall), Jump with nothing to climb onto (a lip above) | the hang at the new hold |
+| =flight= | Jump with Back from a hold (the eject); a running Jump at an edge (the running leap) | the ground; a lip in reach is caught (the catch's reach + 0.25) |
+
+A move is scripted, not physics: before it starts, the sensor proves the whole path clear for the body at the height it will have (every 0.08, under a quarter of the radius, so a bar a centimetre thick cannot slip between two points); the body is then placed on the path every step: up the face to the radius + 0.04 off it and 0.04 over the lip, then over to the landing with a small arc.  The rise takes 45 to 75 % of a mantle's time, more the higher the lip.
+
+* The ledge sensor
+
+=lf_parkour_sense_ledge()= looks from the feet along a level direction, inside a band of lip heights (the step height to the reach on the ground, 0.25 to the reach + 0.15 in the air):
+
+1. *the wall*: level rays from the axis every 0.1 up the band; the lowest to meet a face within the radius + 0.5 whose normal is within 30 degrees of level and which the look meets within 50 degrees of square;
+2. *the open*: the scan climbs on to the first rung that meets nothing within 0.08 past the face; none one rung past the band is a wall that runs on (=no-lip=: the free climb's);
+3. *the lip*: a ray straight down 0.03 past the face from that open rung (never from a fixed height, which in a low room starts inside the ceiling) finds the top, within 50 degrees of level, inside the band; a level ray 0.02 under it must still meet the face; the floor just in front of the face must be the body's own (within 0.15 of the feet), else the face is a stair's riser (=stair=);
+4. *the top*: down rays walk the top away from the face every 0.1 to 1; it ends where a ray finds nothing within 0.1 under the lip (or meets a wall over it), bisected to a centimetre (=depth=);
+5. *the landing*: the radius + 0.12 past the face, or the middle of a top 0.28 to 0.52 deep; the surface there must be the lip's own; the feet stand over a slope by =r / cos - r=; the body fits standing, else crouched; failing both, the same slid 0.15 and 0.3 along the face either way (an inner corner); and the whole way to it proven (=can_stand=, =crouch=, =landing=);
+6. *the hang*: whether a body hanging under the lip (=lf_parkour_hang_feet()=: 1.8 under it, the radius + 0.04 off the face) fits (=hang_fits=).
+
+A lip with no landing is still a lip: a thin top is the clamber's or the vault's.  =lf_parkour_capsule_fits()= is the collision world's overlap test (=lf_collision_world_can_stand()=) lifted 0.03 off the floor the body rests on.
+
+=lf_parkour_sense_grip()= asks the same sensor from a body hanging under a given lip (the shimmy, the leaps, the climb down); =lf_parkour_sense_edge()= finds the climb down's edge (the floor ends within the body's front + 0.1 over a drop of more than 1; bisected; a level ray back under it from 0.6 out finds the face; the hang under it holds; the way out over the edge and down is proven); =lf_parkour_sense_drop()= finds the running leap's edge (the floor breaks within 1.2 of the front, each sample asked from the last floor found, so a staircase is not an edge).
+
+* The laws
+
+| Law | Climbing 0 | Climbing 100 | Function |
+|-----+------------+--------------+----------|
+| reach (lip over the feet, standing) | 1.5 | 2.1 | =lf_parkour_reach()= (-0.3 overencumbered) |
+| reach in the air / on a wall | + 0.15 | + 0.15 | =LF_PARKOUR_AIR_REACH= |
+| a catch holds a fall of | 5 | 15 | =lf_parkour_catch_hold()= |
+| a fresh grip lasts (s) | 6 | 30 | =lf_parkour_grip_seconds()=, times 0.35 (Fatigue 0) .. 1 (full) |
+| shimmy (per s) | 0.6 | 1.4 | =lf_parkour_shimmy_speed()= |
+| free climb (per s) | 0.7 x | 1.3 x | the classic climbing speed (a third of the walk, doubled by the Climbing effect) |
+| mantle (s) | (0.25 + 0.22 rise) x 1.3 | x 0.8 | =lf_parkour_mantle_duration()=: a 1.5 lip 0.75 s / 0.46 s |
+| climb down (s) | 1.0 | 0.6 | |
+
+| Law | Jumping 0 | Jumping 100 | Function |
+|-----+-----------+-------------+----------|
+| vault (s) | (0.22 + 0.12 rise) x 1.2 | x 0.9 | =lf_parkour_vault_duration()= |
+| side leap reach | 1.5 | 2.5 | =lf_parkour_leap_side_reach()= |
+| up leap reach | 1.0 | 1.8 | =lf_parkour_leap_up_reach()= |
+| leap pace (per s) | 4 | 6 | =lf_parkour_leap_speed()= |
+| eject (out, up per s) | 3.5, 3 | 5.5, 4.5 | =lf_parkour_eject_launch()= |
+| running leap (level distance, apex) | 4, 0.45 | 7, 0.8 | =lf_parkour_run_leap_distance()=, =lf_parkour_run_leap_launch()= |
+
+The Climbing skill the moves read is the live skill plus the race bonus (Khajiit +30), doubled under the Climbing effect, held to 0 .. 100; Jumping is held to 0 .. 100.  A plain running jump goes about 3.4 to 4.6; the running leap is longer at every skill (the parkour tests measure 6.6 at Jumping 0 and 9.9 at 100 off a 2 high roof, against 6.0 for the plain jump).
+
+* The hang, the shimmy and its corners
+
+A hanging body stays under its lip without gravity, the grip running out.  Strafing shimmies along the lip: each step asks a hold a step along it and one a hand span (0.25) further (the lead hand); both found, the body follows the lip's height and a wall that turns by up to 30 degrees.  When the lead hand finds nothing:
+
+- *the outside corner*: a level ray back along the lip from beside the wall past the face's end finds the side face; a hold on it a body's width from the corner takes the body round the corner's diagonal (0.45 s) facing the side face;
+- *the inside corner*: a wall across the way (a ray along the shimmy from the body meets a face square to it) takes the body round onto that wall's lip;
+- otherwise the shimmy stops there.
+
+* Grip on Fatigue
+
+The grip (=lf_player_motor_get_grip()=, 0 .. 1) spends =delta / lf_parkour_grip_seconds()= every step while hanging, shimmying or climbing (half while a free climber rests still), and comes back on the ground in 2.5 s from nothing.  Under 0.25 the grip is failing (=LfMovement= says "Your grip is failing." once a hold; the hands strain and pale).  A grip under 0.05 takes no new hold; a spent grip lets go.
+
+Fatigue: every move costs a jump's loss (11); holding on by the hands costs a climbing minute's loss (22) every second (half while resting on a wall).  The motor bills it through =LfPlayerMotor::parkour-fatigue= and =LfMovement= takes it off the player (not in god mode); the motor counts with its own copy (=lf_player_motor_set_fatigue()=, synced every tick) and lets go of a hold when it reaches 0.  The grip clock of a rested body runs out long before its Fatigue; a spent one lets go at once.
+
+* Free climb and climbing down
+
+The free climb holds a sheer wall: Forward climbs up, Back down, strafing sideways, at the classic climbing speed times 0.7 .. 1.3.  The body keeps 0.04 off the face (a capsule pressed into a wall's triangle edges inside the mover's skin cannot slide past them); the head's ray follows a face that turns.  When the head's ray loses the wall with a lip in reach, the climber hangs from it, or mantles straight over a low one with Forward held; with no lip the climber stays.  Coming down to within 0.12 of the ground stands; no wall left at any of the three contact heights (0.8, 0.4 and 0.2 of the body) lets go.
+
+Climbing down: Crouch held while moving off an edge (on a roof, walking backwards off it) lowers the body out over the edge and down the face into a hang under it, facing back at the wall (1.0 s at Climbing 0, 0.6 at 100).  The crouch that started it does not let go of the hang until it is released.  =lf_player_motor_parkour_climb_down()= does the same backwards off the edge behind the body.
+
+* Leaps
+
+From a hang, Jump with Left or Right leaps to a hold along the wall: the search runs from two hand spans to the side reach every 0.1, at the held lip's height and 0.3, 0.6 and 0.9 above and below it, skipping the lip the shimmy could follow; the way there arcs 0.25 over the midpoint.  Jump with nothing to climb onto leaps up to a lip within the up reach.  Jump with Back ejects off the wall (a flight that does not catch the wall it left for 0.35 s).  From a free climb Jump ejects.  A running Jump within 1.2 of an edge (or up to 0.15 s after running off it) is the running leap; a flight catches a lip coming into reach with 0.25 more reach.  Leaps tally Jumping and spend 0.1 of the grip.
+
+* Skills
+
+Mantles, clambers, catches, lowers and the free climb's start check tally Climbing; vaults, leaps and the running leap tally Jumping (=LfPlayerMotor::skill-used=, which =LfMovement= tallies on the player).
+
+* The hands
+
+With =LF_PARKOUR_HANDS= the first-person view draws two hands in place of the weapon while a parkour state holds the body (=lf_parkour_hands_pose_for_motor()=, =lf_parkour_hands_draw()=): both on the lip by the eye while hanging, taking turns up the wall in a free climb, pressing down on the top as a mantle or a clamber lifts the body (gone once over), one hand on the obstacle in a vault, sliding up onto the lip as a climb down lowers the body, reaching out in a leap.  They are our own procedural shapes (rounded palms, four fingers with a knuckle line, a thumb), in a skin tone that pales as the grip fails, and shake under strain.  Third-person climbing animations come with the bodies in M14.
+
+* Saving
+
+The motor's saved state (version 2) carries a =parkour= entry: =state= (=none=, =hang= or =climb=), =grip=, the hold's =face=, =normal=, =lip-y= and =depth=.  A hang or a free climb saves exactly and restores held, frozen for a second like a restored classic climb.  A move in flight saves as where it ends: a mantle standing on its top, a leap or a lower in the hang it ends in, a vault or a clamber over the far side of its obstacle (falling from there).  A flight saves as a fall from where the body is.
+
+The movement section went from version 1 to 2 with it (=LF_SAVE_VERSION_MOVEMENT=); the step =movement_1_to_2= in =src/save/lf-save-migrations.c= gives an older save's motor =parkour= ={state: none, grip: 1}= and raises both version fields ([[file:../save/conversion.org][save/conversion.org]]).  The motor itself still restores a version 1 state (nothing held).
+
+* Scripts
+
+=lf.parkour.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) reads the state, the grip and what the sensor sees, holds the jump key (=grab=) and starts moves (=mantle_now=, =release=, =leap=, =climb_down=); movement itself is =lf.player.*=.  =tests/play/m10-parkour.lua= climbs a Daggerfall city wall and crosses three roofs with them.
+
+* Simplifications against Daggerfall Online
+
+- No crack scans along a face's seams, no eave searches under overhanging roofs, no "over a parapet into a hang" (the clamber steps down instead when the floor behind is within 1.5, and refuses otherwise), no wall run, no side or up leaps from a free climb (only the eject), no Roleplay & Realism climbing gate, no camera feel (dips, sway, looks), no climbing sounds.
+- The free climb starts on the ground only (not by grasping a wall in a fall).
+- The hands are procedural shapes, not the Morrowind arms.
+
+* Tests
+
+=tests/test-parkour.c= (20 cases, hermetic, synthetic box walls, ledges, railings, corners and roofs): the laws; the sensor's heights (0.6 to 1.9 found at their height, a 1.9 lip past a 1.5 reach is a face running on, a block under the step height is no wall) and refusals (nothing ahead, a look 70 degrees off, no room under a slab, a stair's riser); the mantle (never through the block, standing on the top, Climbing tallied, a jump's Fatigue billed), its failure by height and room and with parkour off, its pace by skill; the vault and the clamber; the catch, the hang without gravity, the climb up, Crouch and release; the shimmy along a lip and round an outside corner onto the side face, and round an inside corner; the grip lost on Fatigue and on a spent grip, its return on the ground, its rate on a tired body; the free climb up a 6 high sheer wall to the top, down to the ground, the classic climb without the flag; the climb down off a roof edge into the hang and the script call; side, up and back leaps; the running leap's distance by Jumping against the plain jump; saving mid-hang (restored held, still hanging after the freeze, climbing up from there), a mantle saved standing on its top, bad and old states; turning parkour off and teleports letting go; the hands' poses; the session's options, Fatigue and =lf.parkour.*= in Lua.  =tests/test-save-migration.c= checks the movement step on the v1 and v2 fixtures.

@@ -294,6 +294,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =physics/lf-head-bobber.h= | [[file:../physics/movement.org][physics/movement.org]] |
 | =physics/lf-motor-types.h= | [[file:../physics/movement.org][physics/movement.org]] |
 | =physics/lf-movement.h= | [[file:../physics/movement.org][physics/movement.org]] |
+| =physics/lf-parkour.h= | [[file:../physics/parkour.org][physics/parkour.org]] |
 | =physics/lf-player-motor.h= | [[file:../physics/movement.org][physics/movement.org]] |
 | =physics/lf-water.h= | [[file:../physics/water.org][physics/water.org]] |
 | =physics/lf-water-renderer.h= | [[file:../physics/water.org][physics/water.org]] |
@@ -396,6 +397,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 
 | Header | Documented in |
 |--------+---------------|
+| =ui/lf-parkour-hands.h= | [[file:../physics/parkour.org][physics/parkour.org]] |
 | =ui/lf-ui-button.h= | [[file:../ui/frames.org][ui/frames.org]] |
 | =ui/lf-ui-events.h= | [[file:../ui/events.org][ui/events.org]] |
 | =ui/lf-ui-font-string.h= | [[file:../ui/frames.org][ui/frames.org]] |
