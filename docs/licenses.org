@@ -61,6 +61,7 @@ MIT notices:
 | =src/media/lf-video-player.c= (M4, U4.8)         | =Game/UserInterface/DaggerfallVideo.cs= (frame clock, audio block scheduled with the frame after it) |
 | =src/media/lf-video-sequence.c=, =src/game/states/lf-video-state.c= (M4, U4.8) | =Game/UserInterfaceWindows/DaggerfallStartNewGameWizard.cs= (intro order), =Game/UserInterfaceWindows/DaggerfallVidPlayerWindow.cs= (end on any key) |
 | =src/formats/lf-midi-bsa.c=                      | =SongFiles.cs= (song names)                                        |
+| =src/replace/lf-dfu-loose.c= (M9, U9.1)          | naming rules only: =Utility/AssetInjection/TextureReplacement.cs= (=GetName=, =GetNameCifRci=, texture/Img/CifRci directories, =SetBillboardScale=), =SoundReplacement.cs= (=Sound/= names), =XMLManager.cs= (sidecar keys), =Internal/DaggerfallSongPlayer.cs= (=song_= names, =.ogg= before =.mid=), =SoundClips.cs= and =DaggerfallUnityEnums.cs= (=MetalTypes=) member names |
 | =src/vfs/lf-install.c=                           | =API/DFValidator.cs= (validation rules)                            |
 | =src/world/lf-climate.c=                         | =Utility/ClimateSwaps.cs=                                          |
 | =src/assets/lf-model-batch.c=                    | =MeshReader.cs= (UV normalization)                                 |

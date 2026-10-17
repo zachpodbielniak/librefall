@@ -440,6 +440,12 @@
 #include "agent/lf-agent.h"
 #include "ui/windows/mods/lf-ui-mod-settings-window.h"
 
+/* M9 (U9.1): Daggerfall Unity loose files, replacement packs, the Overhauls window */
+#include "audio/lf-ogg.h"
+#include "replace/lf-dfu-loose.h"
+#include "replace/lf-overhauls.h"
+#include "ui/windows/overhauls/lf-ui-overhauls-window.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

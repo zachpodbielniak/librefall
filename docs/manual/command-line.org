@@ -70,6 +70,7 @@ These start a viewer of a place instead of a game (no character, no quests):
 |--------+--------|
 | =--list-mods= | load the mods, print id, version, type and state (built-in mods marked =[built-in]=, =[built-in, off]= until switched on), and exit |
 | =--no-mods= | start without any mod or UI addon |
+| =--list-packs= | find the replacement packs (=replacements.dir=), print their order, state and what they replace, and exit; needs no game data ([[file:overhauls.org][overhauls.org]]) |
 | =--list-features= | list the optional features with their state and exit |
 
 * Headless and scripted runs
@@ -136,5 +137,7 @@ librefall --overworld --location Wayrest --camera third -s world.view-distance=3
 librefall --dungeon "Privateer's Hold" --camera free
 librefall --no-window --new-game --seed 1 --fixed-dt 0.0166 --frames 600
 librefall -s mods.disabled=example-lua,example-python
+librefall --list-packs
+librefall -s replacements.disabled=ui-pack
 librefall --generate-yaml-config > ~/.config/librefall/config.yaml
 #+end_src

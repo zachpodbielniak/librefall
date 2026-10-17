@@ -1,0 +1,74 @@
+#+title: Overhauls: texture, UI, sound and music packs
+#+description: Using Daggerfall Unity loose-file packs you own (textures, UI art, sounds, music, fonts) with librefall: where they go, the Overhauls picker, --list-packs and the replacements options
+#+authors: Zach Podbielniak
+#+categories: librefall manual mods
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+librefall can dress the game in the art and sound of Daggerfall Unity packs: higher-resolution textures, repainted interface art, new sound effects, recorded music.  librefall ships none of these; you use packs you downloaded or made yourself, from your own disk, exactly as you would with Daggerfall Unity.
+
+* Installing a pack
+
+Unpack each pack into its own directory under =~/.local/share/librefall/replacements/=.  A pack made for Daggerfall Unity's =StreamingAssets= folder keeps its =Textures/=, =Sound/= and =Fonts/= directories:
+
+#+begin_example
+~/.local/share/librefall/replacements/
+  hd-textures/
+    Textures/210_3-0.png             a world texture (TEXTURE.210, record 3, frame 0)
+    Textures/504_1-0.xml             a tree's size
+  ui-pack/
+    Textures/Img/INVE00I0.IMG.png    the inventory screen
+    Textures/CifRci/WEAPON04.CIF_0-0.png
+    Fonts/FONT0003.FNT
+  music/
+    Sound/song_16.ogg                a recorded song
+    Sound/ArrowShoot.wav             a sound effect
+#+end_example
+
+Files put straight into =replacements/= (its own =Textures/=, =Sound/= or =Fonts/=) count as one more pack called =loose=.  Names match without regard to case.  Every name librefall reads is listed in [[file:../mods/loose-files.org][mods/loose-files.org]].
+
+Packs can also come inside mods: a mod's =data/= directory may hold the same files ([[file:mods.org][mods.org]]).  Packs win over mods, as loose files win over mods in Daggerfall Unity.
+
+Check what was found:
+
+#+begin_src sh
+librefall --list-packs
+#+end_src
+
+#+begin_example
+Replacement packs in /home/me/.local/share/librefall/replacements:
+  1. hd-textures [on] textures (1840 files)
+  2. music [on] sounds, music (31 files)
+  3. ui-pack [on] UI (412 files)
+#+end_example
+
+* The Overhauls picker
+
+Options (pause, *Options*, or the title menu), then the *Overhauls* button at the bottom.  Every pack is a row: its place, its name, whether it is on and what it replaces (textures, UI, sounds, music).
+
+- *On* / *Off* switches a pack.
+- *^* and *v* move it.  The pack at the top wins when two packs replace the same file.
+- Changes are saved to =~/.config/librefall/config.yaml= at once (=replacements.order= and =replacements.disabled=) and used from the next start.
+
+The *Enhance* page has *Replacement packs*, which turns all of them off or on (=replacements.enabled=, from the next start).
+
+* What changes and what does not
+
+- Replacement art can be any size: the game keeps the original layout, so a texture four times larger maps the same way and a repainted window keeps its buttons where they were.
+- Billboards (trees, people, furniture) can be resized by the pack's =.xml= files.
+- Night windows use a pack's =_Emission= maps.
+- Songs in =.ogg= play instead of the MIDI music; a =.mid= song plays through the SoundFont.  The music still needs a SoundFont ([[file:installing.org][installing.org]]).
+- A broken file in a pack is skipped with a warning in the terminal and the original is used.
+- Not yet read: =.dfmod= files, replacement models, translation packs and =.ttf= fonts, and the normal and height maps some texture packs include (see [[file:../mods/loose-files.org][mods/loose-files.org]], "Not covered").
+
+* Options
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =replacements.enabled= | =true= | use the packs at all |
+| =replacements.dir= | =null= | where the packs are (=~/.local/share/librefall/replacements=); a directory you set must exist |
+| =replacements.order= | =[]= | pack names, the one that wins first; packs not listed follow by name |
+| =replacements.disabled= | =[]= | packs that are off |
+
+For one run: =librefall -s replacements.disabled=ui-pack= or =-s replacements.enabled=false=.

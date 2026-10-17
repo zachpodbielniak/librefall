@@ -35,6 +35,11 @@ G_DECLARE_FINAL_TYPE(LfVfs, lf_vfs, LF, VFS, GObject)
  *   inside overlays; the asset layer looks for them before decoding the
  *   original data.
  *
+ * Override paths are searched in two layers: first the replacement
+ * packs (lf_vfs_add_pack(), the Overhauls picker's loose-file packs,
+ * most recently added first), then the mod overlays.  Daggerfall Unity
+ * gives loose files the same precedence over its mods.
+ *
  * Every component is matched case-insensitively.
  */
 
@@ -142,6 +147,71 @@ lf_vfs_map_arena2(
 	LfVfs        *self,
 	const gchar  *name,
 	GError      **error
+);
+
+/**
+ * lf_vfs_add_pack:
+ * @self: an #LfVfs
+ * @directory: the root of a loose-file replacement pack (it holds
+ *   `Textures/`, `Sound/`, `Fonts/` ... in Daggerfall Unity's layout)
+ * @pack_id: the pack's id
+ *
+ * Pushes @directory on top of the pack layer, which is searched before
+ * every mod overlay: it wins over every pack added before it.  The
+ * owner lf_vfs_find_override() reports for a pack is "pack:" + @pack_id.
+ * The pack's files are indexed once here (packs hold thousands of
+ * files), so files added to it later are seen only after it is mounted
+ * again.
+ */
+void
+lf_vfs_add_pack(
+	LfVfs       *self,
+	const gchar *directory,
+	const gchar *pack_id
+);
+
+/**
+ * lf_vfs_remove_packs:
+ * @self: an #LfVfs
+ *
+ * Removes every replacement pack (mod overlays stay).
+ *
+ * Returns: the number of packs removed
+ */
+guint
+lf_vfs_remove_packs(LfVfs *self);
+
+/**
+ * lf_vfs_get_pack_count:
+ * @self: an #LfVfs
+ *
+ * Returns: the number of replacement packs mounted
+ */
+guint
+lf_vfs_get_pack_count(LfVfs *self);
+
+/**
+ * lf_vfs_find_override_first:
+ * @self: an #LfVfs
+ * @candidates: (array zero-terminated=1): '/'-separated paths, the
+ *   preferred name first
+ * @out_owner: (out) (optional) (transfer none): owner of the overlay or
+ *   pack that matched
+ * @out_index: (out) (optional): the index in @candidates that matched,
+ *   -1 when none did
+ *
+ * As lf_vfs_find_override() for several names of one asset: the layers
+ * are searched from the top, and inside each the candidates in order,
+ * so a higher pack or mod wins whichever of the names it uses.
+ *
+ * Returns: (transfer full) (nullable): the full path, or %NULL
+ */
+gchar *
+lf_vfs_find_override_first(
+	LfVfs               *self,
+	const gchar * const *candidates,
+	const gchar        **out_owner,
+	gint                *out_index
 );
 
 G_END_DECLS

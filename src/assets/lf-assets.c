@@ -35,6 +35,8 @@ struct _LfAssets {
 	GHashTable   *texture_files;  /* GUINT_TO_POINTER(archive) -> LfTextureFile* */
 	GHashTable   *meshes;         /* GUINT_TO_POINTER(model id) -> LfMesh* */
 	GHashTable   *textures;       /* guint64* key -> GrlTexture* */
+	GHashTable   *billboard_scales; /* archive << 16 | record -> gfloat[2] */
+	GHashTable   *broken;         /* replacement paths reported unreadable */
 	gint          sampling;       /* LrgTextureSampling of opaque textures */
 };
 
@@ -80,6 +82,8 @@ lf_assets_finalize(GObject *object)
 	g_hash_table_unref(self->texture_files);
 	g_hash_table_unref(self->meshes);
 	g_hash_table_unref(self->textures);
+	g_hash_table_unref(self->billboard_scales);
+	g_hash_table_unref(self->broken);
 
 	G_OBJECT_CLASS(lf_assets_parent_class)->finalize(object);
 }
@@ -103,6 +107,8 @@ lf_assets_init(LfAssets *self)
 	                                     NULL, (GDestroyNotify)lf_mesh_unref);
 	self->textures = g_hash_table_new_full(g_int64_hash, g_int64_equal,
 	                                       g_free, g_object_unref);
+	self->billboard_scales = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+	self->broken = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	/* DFU MaterialReader: MainFilterMode Point, MipMaps true */
 	self->sampling = LRG_TEXTURE_SAMPLING_POINT_MIPMAPPED;
 }
@@ -238,6 +244,22 @@ lf_assets_get_billboard_size(
 
 	*width = (gfloat)MAX(grown_w, 1) * LF_WORLD_SCALE;
 	*height = (gfloat)MAX(grown_h, 1) * LF_WORLD_SCALE;
+
+	/* a pack's sidecar (TextureReplacement.SetBillboardScale), read once */
+	{
+		gpointer key;
+		gfloat *scale;
+
+		key = GUINT_TO_POINTER((archive & 0xffffu) << 16 | (record & 0xffffu));
+		scale = (gfloat *)g_hash_table_lookup(self->billboard_scales, key);
+		if (scale == NULL) {
+			scale = g_new(gfloat, 2);
+			lf_dfu_get_billboard_scale(self->vfs, archive, record, &scale[0], &scale[1]);
+			g_hash_table_insert(self->billboard_scales, key, scale);
+		}
+		*width *= scale[0];
+		*height *= scale[1];
+	}
 	return TRUE;
 }
 
@@ -344,6 +366,90 @@ decode_original(
 }
 
 GrlImage *
+lf_assets_load_replacement_png(
+	const gchar  *path,
+	const gchar  *owner,
+	GError      **error
+){
+	GrlImage *image;
+
+	g_return_val_if_fail(path != NULL, NULL);
+	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
+
+	image = grl_image_new_from_file(path);
+	if (image == NULL || !grl_image_is_valid(image) || grl_image_get_width(image) <= 0 ||
+	    grl_image_get_height(image) <= 0) {
+		g_clear_object(&image);
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "%s (from %s) is not a readable image", path, owner != NULL ? owner : "?");
+		return NULL;
+	}
+	/* draws and uploads expect RGBA8, whatever the PNG stored */
+	if (grl_image_get_format(image) != GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+		grl_image_set_format(image, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+	return image;
+}
+
+/*
+ * load_replacement_once:
+ * A replacement image; a broken one warns once (the caller falls back
+ * to the original every time it asks).
+ */
+static GrlImage *
+load_replacement_once(
+	LfAssets    *self,
+	const gchar *path,
+	const gchar *owner
+){
+	g_autoptr(GError) error = NULL;
+	GrlImage *image;
+
+	if (g_hash_table_contains(self->broken, path))
+		return NULL;
+	image = lf_assets_load_replacement_png(path, owner, &error);
+	if (image == NULL) {
+		g_warning("replacements: %s; using the original", error->message);
+		g_hash_table_add(self->broken, g_strdup(path));
+	}
+	return image;
+}
+
+GrlImage *
+lf_assets_load_img_replacement(
+	LfAssets    *self,
+	const gchar *file
+){
+	g_autofree gchar *path = NULL;
+	const gchar *owner;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+	g_return_val_if_fail(file != NULL, NULL);
+
+	owner = NULL;
+	path = lf_dfu_find_image(self->vfs, file, &owner);
+	return path != NULL ? load_replacement_once(self, path, owner) : NULL;
+}
+
+GrlImage *
+lf_assets_load_cif_replacement(
+	LfAssets    *self,
+	const gchar *file,
+	guint        record,
+	guint        frame,
+	gint         material
+){
+	g_autofree gchar *path = NULL;
+	const gchar *owner;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+	g_return_val_if_fail(file != NULL, NULL);
+
+	owner = NULL;
+	path = lf_dfu_find_cif(self->vfs, file, record, frame, lf_dfu_metal_name(material), &owner);
+	return path != NULL ? load_replacement_once(self, path, owner) : NULL;
+}
+
+GrlImage *
 lf_assets_load_texture_image(
 	LfAssets  *self,
 	guint      archive,
@@ -353,23 +459,22 @@ lf_assets_load_texture_image(
 	GError   **error
 ){
 	g_autoptr(GrlImage) image = NULL;
-	g_autofree gchar *relative = NULL;
 	g_autofree gchar *override = NULL;
 	const gchar *owner;
 
 	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
 
-	/* 1. mod override from the VFS overlays */
-	relative = g_strdup_printf("textures/TEXTURE.%03u/%u-%u.png", archive, record, frame);
-	override = lf_vfs_find_override(self->vfs, relative, &owner);
+	/* 1. a pack's or mod's replacement (DFU names first) */
+	owner = NULL;
+	override = lf_dfu_find_texture(self->vfs, archive, record, frame, LF_DFU_TEXTURE_MAP_ALBEDO,
+	                               &owner);
 	if (override != NULL) {
-		image = grl_image_new_from_file(override);
-		if (image == NULL)
-			g_warning("assets: override %s (from %s) is not a readable image; "
-			          "using the original", override, owner != NULL ? owner : "?");
+		image = load_replacement_once(self, override, owner);
+		if (image != NULL)
+			g_debug("assets: TEXTURE.%03u %u-%u replaced by %s", archive, record, frame,
+			        override);
 		else
-			g_debug("assets: TEXTURE.%03u %u-%u overridden by %s", archive, record,
-			        frame, override);
+			g_clear_pointer(&override, g_free);
 	}
 
 	/* 2. the original data */
@@ -546,6 +651,21 @@ lf_assets_load_window_mask(
 	gsize i;
 
 	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+
+	/* a pack's _Emission map takes the mask's place */
+	{
+		g_autofree gchar *path = NULL;
+		const gchar *owner;
+
+		owner = NULL;
+		path = lf_dfu_find_texture(self->vfs, archive, record, frame,
+		                           LF_DFU_TEXTURE_MAP_EMISSION, &owner);
+		if (path != NULL) {
+			image = load_replacement_once(self, path, owner);
+			if (image != NULL)
+				return image;
+		}
+	}
 
 	file = lf_assets_get_texture_file(self, archive, error);
 	if (file == NULL)

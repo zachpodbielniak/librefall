@@ -21,7 +21,7 @@ Format readers (=src/formats/=) never touch the engine; this layer is where Dagg
 Two namespaces keep replacement rules simple:
 
 - *ARENA2 names* (="ARCH3D.BSA"=, ="TEXTURE.210"=) resolve only in ARENA2.  Archives are never replaced wholesale.
-- *Override paths* (="textures/TEXTURE.210/3-0.png"=) resolve only in overlays, searched from the most recently added.
+- *Override paths* (="Textures/210_3-0.png"=) resolve only in overlays: first the replacement packs (=lf_vfs_add_pack()=, indexed at mount), then the mods' overlays, each layer from the most recently added (=lf_vfs_find_override_first()= tries several names of one asset layer by layer).
 
 All path components match case-insensitively.  Overlays carry an owner tag (the mod id) so =lf_vfs_remove_overlays()= unmounts a mod in one call.
 
@@ -31,7 +31,7 @@ All path components match case-insensitively.  Overlays carry an owner tag (the 
 
 For =(archive, record, frame)=:
 
-1. Override: =textures/TEXTURE.nnn/<record>-<frame>.png= from the overlays (any resolution).
+1. Replacement: a PNG from the VFS layers (replacement packs, then mods), Daggerfall Unity's =Textures/nnn_<record>-<frame>.png=, =Textures/TEXTURE.nnn_<record>-<frame>.png= or the older =textures/TEXTURE.nnn/<record>-<frame>.png= (any resolution; =lf_dfu_find_texture()=, [[file:../mods/loose-files.org][mods/loose-files.org]]).  An unreadable file is a warning (once) and the original is used.  A =_Emission= map replaces the window mask; a =Textures/nnn_<record>-0.xml= sidecar scales the billboard size.
 2. Original: the frame decoded and expanded through =ART_PAL.COL=.  Model surfaces are opaque; billboards (=cutout=) make palette index 0 transparent.
 3. Hook: =asset-texture= (transform) with the =GrlImage= as subject and fields =archive=, =record=, =frame=, =cutout=, =override=.  A handler may replace the subject.
 

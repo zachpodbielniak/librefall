@@ -36,8 +36,11 @@ G_DECLARE_FINAL_TYPE(LfAssets, lf_assets, LF, ASSETS, GObject)
  *
  * Texture loading order for (archive, record, frame):
  *
- * 1. a mod override `textures/TEXTURE.nnn/<record>-<frame>.png` found
- *    through the #LfVfs overlays;
+ * 1. a replacement PNG found through the #LfVfs layers (replacement
+ *    packs, then mods): Daggerfall Unity's `Textures/nnn_<record>-<frame>.png`,
+ *    `Textures/TEXTURE.nnn_<record>-<frame>.png` or the older
+ *    `textures/TEXTURE.nnn/<record>-<frame>.png` (lf_dfu_find_texture());
+ *    an unreadable file is a warning and the original is used;
  * 2. otherwise the original frame decoded with ART_PAL.COL;
  * 3. then the %LF_HOOK_ASSET_TEXTURE transform hook runs with the
  *    #GrlImage as subject and fields "archive", "record", "frame",
@@ -134,7 +137,10 @@ lf_assets_get_texture_size(
  * The world size of a billboard ("flat"): the record size grown by its
  * stored scale, size + (gint)(size * scale / 256) texels, at
  * %LF_WORLD_SCALE units per texel (Daggerfall Unity
- * MeshReader.GetScaledBillboardSize).
+ * MeshReader.GetScaledBillboardSize), then multiplied by the
+ * `scaleX` / `scaleY` of a Daggerfall Unity sidecar
+ * `Textures/nnn_<record>-0.xml` when a pack or mod has one
+ * (lf_dfu_get_billboard_scale(); read once per record).
  *
  * Returns: %TRUE on success
  */
@@ -270,7 +276,9 @@ lf_assets_is_exterior_window(
  * opaque white where the original frame has palette index 0xFF, opaque
  * black elsewhere, the same size and orientation as the texture.  Works
  * for any record (lf_assets_is_exterior_window() decides which get
- * one).
+ * one).  A replacement `_Emission` map (lf_dfu_find_texture() with
+ * %LF_DFU_TEXTURE_MAP_EMISSION) is used instead when a pack or mod has
+ * one, at its own size.
  *
  * Returns: (transfer full) (nullable): the mask, or %NULL with @error
  */
@@ -333,6 +341,68 @@ lf_assets_get_mesh(
 	LfAssets  *self,
 	guint32    model_id,
 	GError   **error
+);
+
+/**
+ * lf_assets_load_replacement_png:
+ * @path: a replacement file found through the #LfVfs
+ * @owner: (nullable): the pack or mod it came from, for the message
+ * @error: return location for a #GError
+ *
+ * Reads a replacement image.  Every consumer of replacement art uses
+ * it, so a broken file reads the same everywhere.
+ *
+ * Returns: (transfer full) (nullable): the image; %NULL with
+ *   %LF_ERROR_INVALID_DATA when the file is not a readable image
+ */
+GrlImage *
+lf_assets_load_replacement_png(
+	const gchar  *path,
+	const gchar  *owner,
+	GError      **error
+);
+
+/**
+ * lf_assets_load_img_replacement:
+ * @self: an #LfAssets
+ * @file: an ARENA2 image such as "INVE00I0.IMG"
+ *
+ * The UI image replacement `Textures/Img/<file>.png` from a pack or mod
+ * (lf_dfu_find_image()).  A file that does not read is a warning (once
+ * per file) and counts as none, so the caller falls back to the
+ * original.
+ *
+ * Returns: (transfer full) (nullable): the image, %NULL when there is
+ *   none
+ */
+GrlImage *
+lf_assets_load_img_replacement(
+	LfAssets    *self,
+	const gchar *file
+);
+
+/**
+ * lf_assets_load_cif_replacement:
+ * @self: an #LfAssets
+ * @file: a CIF or RCI file such as "WEAPON04.CIF"
+ * @record: record index
+ * @frame: frame index
+ * @material: a weapon material 0 (iron) .. 9 (daedric) for the metal
+ *   variant `..._Iron.png` (lf_dfu_metal_name()), or -1
+ *
+ * The replacement `Textures/CifRci/<file>_<record>-<frame>.png` of a CIF
+ * or RCI record, as lf_assets_load_img_replacement().
+ *
+ * Returns: (transfer full) (nullable): the image, %NULL when there is
+ *   none
+ */
+GrlImage *
+lf_assets_load_cif_replacement(
+	LfAssets    *self,
+	const gchar *file,
+	guint        record,
+	guint        frame,
+	gint         material
 );
 
 /**

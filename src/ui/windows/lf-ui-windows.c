@@ -800,6 +800,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M8 (U8.7) */
 	case LF_UI_WINDOW_KIND_MOD_SETTINGS:
 		return LF_UI_MOD_SETTINGS_WINDOW_NAME;
+	/* M9 (U9.1) */
+	case LF_UI_WINDOW_KIND_OVERHAULS:
+		return LF_UI_OVERHAULS_WINDOW_NAME;
 	default:
 		return NULL;
 	}

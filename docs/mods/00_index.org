@@ -11,5 +11,6 @@
 - [[file:scripting-api.org][scripting-api.org]]: the =lf.*= functions and how hook events reach each scripting backend
 - [[file:settings.org][settings.org]]: per-mod settings (the schema in =mod.yaml=, the values file, =lf.mod=, the settings window; M8)
 - [[file:builtin-mods.org][builtin-mods.org]]: the built-in mods of =data/mods= and =mods.builtin-enabled= (M8)
+- [[file:loose-files.org][loose-files.org]]: Daggerfall Unity's loose-file layout (textures, UI images, CIF records, billboard sidecars, sounds, songs, fonts), the VFS pack layer, replacement packs and the Overhauls picker (M9)
 - [[file:agent.org][agent.org]]: =LfAgent=, =lf.agent=, every =lf.player= action and "play itself" (M8)
 - Example mods: =data/mods/example-lua=, =data/mods/example-python=, =data/mods/example-crispy= (each with a =README.org=)

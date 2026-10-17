@@ -1785,6 +1785,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   progress bars, points and dates (M8, U8.5)
  * @LF_UI_WINDOW_KIND_MOD_SETTINGS: one mod's settings, opened by the Mods
  *   page (lf_ui_mod_settings_window_open(); M8, U8.7)
+ * @LF_UI_WINDOW_KIND_OVERHAULS: the Overhauls picker: the replacement
+ *   packs found, their order and on/off state (M9, U9.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1831,7 +1833,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_SKILLS,
 	LF_UI_WINDOW_KIND_REPUTATION,
 	LF_UI_WINDOW_KIND_ACHIEVEMENTS,
-	LF_UI_WINDOW_KIND_MOD_SETTINGS
+	LF_UI_WINDOW_KIND_MOD_SETTINGS,
+	LF_UI_WINDOW_KIND_OVERHAULS
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

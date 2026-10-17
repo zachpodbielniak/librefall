@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
 #+version: 1.0.0
 
 The player's guide to librefall: what it needs, how to build and start it, how to play the classic game and what librefall adds on top.  It is written for people who want to play; the design notes for contributors are elsewhere ([[file:../00_index.org][docs/]]), and every page here links to them where a detail matters.
@@ -25,6 +25,7 @@ librefall plays /The Elder Scrolls II: Daggerfall/ (1996) from the data of your 
 - [[file:options.org][options.org]]: the options window and every key of =config.yaml=, section by section
 - [[file:c-config.org][c-config.org]]: =config.c=, the compiled C configuration, and hooks with examples
 - [[file:mods.org][mods.org]]: installing, enabling and writing mods and UI addons, with examples
+- [[file:overhauls.org][overhauls.org]]: texture, UI, sound and music packs you own, the Overhauls picker and =--list-packs= (M9)
 - [[file:beyond-classic.org][beyond-classic.org]]: the third-person camera and the other Daggerfall Online and Daggerfall Unity style features
 - [[file:main-quest.org][main-quest.org]]: how the main quest is run, the seven endings and what follows them, without the story's text
 - [[file:differences.org][differences.org]]: known differences from classic Daggerfall and Daggerfall Unity

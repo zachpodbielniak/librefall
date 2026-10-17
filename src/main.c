@@ -54,6 +54,9 @@ static gboolean   opt_list_locations = FALSE;
 static gboolean   opt_list_features = FALSE;
 static gboolean   opt_no_window = FALSE;
 static gboolean   opt_list_mods = FALSE;
+static gboolean   opt_list_packs = FALSE;
+/* M9 (U9.1): the replacement packs, handed to the game's Overhauls window */
+static LfOverhauls *replacement_packs = NULL;
 static gboolean   opt_no_mods = FALSE;
 static gboolean   opt_new_game = FALSE;
 static gboolean   opt_quick_start = FALSE;
@@ -123,6 +126,9 @@ static GOptionEntry entries[] = {
 	  "Build the scene (or load the overworld), print statistics and exit (no graphics)", NULL },
 	{ "list-mods", 0, 0, G_OPTION_ARG_NONE, &opt_list_mods,
 	  "Load the mods, print id, version, type and state, and exit", NULL },
+	{ "list-packs", 0, 0, G_OPTION_ARG_NONE, &opt_list_packs,
+	  "Find the replacement packs (replacements.dir), print their order, state and contents, "
+	  "and exit", NULL },
 	{ "no-mods", 0, 0, G_OPTION_ARG_NONE, &opt_no_mods,
 	  "Start without loading any mod", NULL },
 	{ "new-game", 'n', 0, G_OPTION_ARG_NONE, &opt_new_game,
@@ -255,6 +261,7 @@ static const gchar help_description[] =
 	"  librefall --overworld --location Wayrest --camera third -s world.view-distance=3\n"
 	"  librefall --overworld --location \"Privateer's Hold\" --region \"Daggerfall\" --no-window\n"
 	"  librefall --list-mods\n"
+	"  librefall --list-packs\n"
 	"  librefall --no-mods --location Wayrest\n"
 	"  librefall -s mods.disabled=example-lua,example-python\n"
 	"  librefall --generate-yaml-config > ~/.config/librefall/config.yaml\n"
@@ -1605,6 +1612,8 @@ run_new_game(
 		game = lf_game_new_for_session(config, hooks, session, title);
 		/* M10 lane: UI addons come from the mods' directories */
 		lf_game_set_mod_host(game, *mods);
+		/* M9 (U9.1): the options window's Overhauls picker */
+		lf_ui_overhauls_window_set_store(lf_game_get_ui(game), replacement_packs, NULL);
 		if (front_end != NULL)
 			lf_game_set_front_end(game, front_end);
 		/* a script for a run that opens on the front end loads now */
@@ -1772,6 +1781,21 @@ main(
 		return LF_EXIT_OK;
 	}
 
+	/* nor does listing the replacement packs */
+	if (opt_list_packs) {
+		g_autoptr(LfOverhauls) packs = NULL;
+		g_autofree gchar *text = NULL;
+
+		packs = lf_overhauls_new(config);
+		if (!lf_overhauls_scan(packs, &error)) {
+			g_printerr("librefall: %s\n", error->message);
+			return LF_EXIT_CONFIG;
+		}
+		text = lf_overhauls_describe(packs);
+		g_print("%s", text);
+		return LF_EXIT_OK;
+	}
+
 	/* --- 5. Daggerfall data --- */
 	locator = lf_install_locator_new();
 	{
@@ -1820,6 +1844,15 @@ main(
 
 	/* --- 6. mods, layered over ARENA2 before anything is built --- */
 	vfs = lf_vfs_new(lf_install_get_arena2_path(install));
+
+	/* M9 (U9.1): the replacement packs, a layer above the mods */
+	replacement_packs = lf_overhauls_new(config);
+	if (!lf_overhauls_scan(replacement_packs, &error)) {
+		g_printerr("librefall: %s; no replacement pack is used\n", error->message);
+		g_clear_error(&error);
+	}
+	g_debug("%u replacement pack(s) mounted", lf_overhauls_apply(replacement_packs, vfs));
+
 	if (opt_no_mods) {
 		g_autoptr(LfHookEvent) none = NULL;
 
@@ -1842,6 +1875,7 @@ main(
 
 	/* mods unload after shutdown so their handlers saw it */
 	g_clear_object(&mods);
+	g_clear_object(&replacement_packs);
 
 	g_free(opt_config);
 	g_free(opt_c_config);

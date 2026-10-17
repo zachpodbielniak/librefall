@@ -23,6 +23,7 @@
 #include "librefall.h"
 
 #include <libregnum.h>
+#include <math.h>
 
 /* how much is rendered per call while headless (no stream) */
 #define HEADLESS_CHUNK_FRAMES (1024)
@@ -89,6 +90,13 @@ struct _LfMusicPlayer {
 	gfloat       *scratch;          /* headless rendering, discarded */
 	gdouble       headless_backlog; /* frames owed to the headless clock */
 	gboolean      reported;         /* the song's end was reported */
+	LfVfs        *vfs;              /* replacement songs (lf_dfu_find_song()) */
+	gchar        *replacement;      /* the file the song plays from, or NULL */
+	gboolean      streamed;         /* an .ogg replacement plays (not the synth) */
+	LrgMusicTrack *track;           /* the .ogg on the device, NULL headless */
+	gboolean      track_loop;
+	gdouble       track_position;   /* headless clock of the .ogg */
+	gdouble       track_duration;
 #endif
 
 	LfMusic      *music;            /* owned while attached */
@@ -121,8 +129,12 @@ lf_music_player_dispose(GObject *object)
 #ifdef LRG_AUDIO_HAS_MIDI_SYNTH
 	if (self->synth != NULL)
 		lrg_midi_synth_stop_stream(self->synth);
+	if (self->track != NULL)
+		lrg_music_track_stop(self->track);
+	g_clear_object(&self->track);
 	g_clear_object(&self->synth);
 	g_clear_object(&self->bsa);
+	g_clear_object(&self->vfs);
 #endif
 	g_clear_object(&self->config);
 
@@ -138,6 +150,7 @@ lf_music_player_finalize(GObject *object)
 	g_free(self->song);
 #ifdef LRG_AUDIO_HAS_MIDI_SYNTH
 	g_free(self->scratch);
+	g_free(self->replacement);
 #endif
 
 	G_OBJECT_CLASS(lf_music_player_parent_class)->finalize(object);
@@ -211,6 +224,7 @@ lf_music_player_new_full(
 
 	self = (LfMusicPlayer *)g_object_new(LF_TYPE_MUSIC_PLAYER, NULL);
 	self->config = (LfConfig *)g_object_ref(config);
+	self->vfs = (LfVfs *)g_object_ref(vfs);
 	self->volume = configured_volume(config);
 
 	/* 2. MIDI.BSA */
@@ -309,6 +323,108 @@ lf_music_player_attach(
 		on_song_changed(music, lf_music_get_song(music), lf_music_get_playlist(music), self);
 }
 
+#ifdef LRG_AUDIO_HAS_MIDI_SYNTH
+/* stops an .ogg replacement (the synthesizer is stopped separately) */
+static void
+stop_track(LfMusicPlayer *self)
+{
+	if (self->track != NULL)
+		lrg_music_track_stop(self->track);
+	g_clear_object(&self->track);
+	self->streamed = FALSE;
+	self->track_position = 0.0;
+	self->track_duration = 0.0;
+}
+
+/* whether MIDI.BSA's own @song loops (TRUE when it has no such song) */
+static gboolean
+original_loops(
+	LfMusicPlayer *self,
+	const gchar   *song
+){
+	g_autoptr(GBytes) smf = NULL;
+	g_autoptr(LfSmfInfo) info = NULL;
+	gint index;
+
+	index = lf_midi_bsa_find_song(self->bsa, song);
+	if (index < 0)
+		return TRUE;
+	smf = lf_midi_bsa_get_smf(self->bsa, (guint)index, NULL);
+	info = smf != NULL ? lf_smf_info_new_from_bytes(smf, NULL) : NULL;
+	return info != NULL && lf_smf_info_get_marker_count(info, LF_HMI_LOOP_START_MARKER) > 0;
+}
+
+/*
+ * play_ogg:
+ * Streams an .ogg replacement: validated by its Ogg pages first, then an
+ * LrgMusicTrack on the device, or (headless) a clock over its length.
+ * FALSE with @error when it does not read.
+ */
+static gboolean
+play_ogg(
+	LfMusicPlayer  *self,
+	const gchar    *song,
+	const gchar    *path,
+	GError        **error
+){
+	g_autoptr(GMappedFile) mapped = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(LrgMusicTrack) track = NULL;
+	gdouble duration;
+
+	mapped = g_mapped_file_new(path, FALSE, error);
+	if (mapped == NULL)
+		return FALSE;
+	bytes = g_mapped_file_get_bytes(mapped);
+	if (!lf_ogg_vorbis_probe(bytes, NULL, NULL, &duration, error))
+		return FALSE;
+	if (lrg_midi_synth_has_stream(self->synth)) {
+		track = lrg_music_track_new_from_file(path, error);
+		if (track == NULL)
+			return FALSE;
+	}
+
+	/* the synthesizer's song fades out, the replacement takes over */
+	if (lrg_midi_synth_is_playing(self->synth))
+		lrg_midi_synth_stop(self->synth, LF_MUSIC_PLAYER_CROSSFADE);
+	stop_track(self);
+	self->streamed = TRUE;
+	self->track_loop = original_loops(self, song);
+	self->track_duration = duration;
+	self->track_position = 0.0;
+	if (track != NULL) {
+		lrg_music_track_set_looping(track, self->track_loop);
+		lrg_music_track_set_volume(track, (gfloat)self->volume);
+		lrg_music_track_set_fade_in(track, (gfloat)LF_MUSIC_PLAYER_CROSSFADE);
+		lrg_music_track_play(track);
+		self->track = g_steal_pointer(&track);
+	}
+	return TRUE;
+}
+
+/* the SMF of a .mid replacement; FALSE with @error when it is no MIDI file */
+static GBytes *
+read_midi(
+	const gchar  *path,
+	GError      **error
+){
+	g_autoptr(LfSmfInfo) info = NULL;
+	gchar *contents;
+	gsize length;
+	GBytes *bytes;
+
+	if (!g_file_get_contents(path, &contents, &length, error))
+		return NULL;
+	bytes = g_bytes_new_take(contents, length);
+	info = lf_smf_info_new_from_bytes(bytes, error);
+	if (info == NULL) {
+		g_bytes_unref(bytes);
+		return NULL;
+	}
+	return bytes;
+}
+#endif
+
 gboolean
 lf_music_player_play(
 	LfMusicPlayer  *self,
@@ -319,6 +435,9 @@ lf_music_player_play(
 	g_autoptr(GBytes) smf = NULL;
 	g_autoptr(LfSmfInfo) info = NULL;
 	g_autoptr(GError) local = NULL;
+	g_autofree gchar *path = NULL;
+	const gchar *owner;
+	gboolean is_midi;
 	gboolean loop;
 	gint index;
 
@@ -326,26 +445,57 @@ lf_music_player_play(
 	g_return_val_if_fail(song != NULL, FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	if (g_strcmp0(self->song, song) == 0 && lrg_midi_synth_is_playing(self->synth))
+	if (g_strcmp0(self->song, song) == 0 && lf_music_player_is_playing(self))
 		return TRUE;
 
-	/* the HMI record, converted */
-	index = lf_midi_bsa_find_song(self->bsa, song);
-	if (index < 0) {
-		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "MIDI.BSA has no song %s", song);
-		return FALSE;
+	/* --- a pack's or mod's replacement (DaggerfallSongPlayer.Play) --- */
+	owner = NULL;
+	is_midi = FALSE;
+	path = lf_dfu_find_song(self->vfs, song, &is_midi, &owner);
+	if (path != NULL && !is_midi) {
+		if (play_ogg(self, song, path, &local)) {
+			g_free(self->song);
+			self->song = g_strdup(song);
+			g_free(self->replacement);
+			self->replacement = g_strdup(path);
+			self->reported = FALSE;
+			g_debug("music: playing %s from %s (%s)", song, path, owner != NULL ? owner : "?");
+			return TRUE;
+		}
+		g_warning("music: replacement %s (from %s): %s; playing the original", path,
+		          owner != NULL ? owner : "?", local->message);
+		g_clear_error(&local);
+		g_clear_pointer(&path, g_free);
+	} else if (path != NULL) {
+		smf = read_midi(path, &local);
+		if (smf == NULL) {
+			g_warning("music: replacement %s (from %s): %s; playing the original", path,
+			          owner != NULL ? owner : "?", local->message);
+			g_clear_error(&local);
+			g_clear_pointer(&path, g_free);
+		}
 	}
-	smf = lf_midi_bsa_get_smf(self->bsa, (guint)index, &local);
+
+	/* --- the HMI record, converted --- */
 	if (smf == NULL) {
-		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "song %s: %s", song,
-		            local != NULL ? local->message : "no data");
-		return FALSE;
+		index = lf_midi_bsa_find_song(self->bsa, song);
+		if (index < 0) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "MIDI.BSA has no song %s", song);
+			return FALSE;
+		}
+		smf = lf_midi_bsa_get_smf(self->bsa, (guint)index, &local);
+		if (smf == NULL) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "song %s: %s", song,
+			            local != NULL ? local->message : "no data");
+			return FALSE;
+		}
 	}
 
 	/* songs with loop markers loop there; others play once */
 	info = lf_smf_info_new_from_bytes(smf, NULL);
 	loop = info != NULL && lf_smf_info_get_marker_count(info, LF_HMI_LOOP_START_MARKER) > 0;
 
+	stop_track(self);
 	if (!lrg_midi_synth_play(self->synth, smf, loop,
 	                         lrg_midi_synth_is_playing(self->synth) ? LF_MUSIC_PLAYER_CROSSFADE : 0.0,
 	                         &local)) {
@@ -355,8 +505,12 @@ lf_music_player_play(
 
 	g_free(self->song);
 	self->song = g_strdup(song);
+	g_free(self->replacement);
+	self->replacement = g_steal_pointer(&path);
 	self->reported = FALSE;
-	g_debug("music: playing %s%s", song, loop ? " (looped)" : "");
+	g_debug("music: playing %s%s%s%s", song, loop ? " (looped)" : "",
+	        self->replacement != NULL ? " from " : "",
+	        self->replacement != NULL ? self->replacement : "");
 	return TRUE;
 #else
 	g_return_val_if_fail(LF_IS_MUSIC_PLAYER(self), FALSE);
@@ -376,6 +530,8 @@ lf_music_player_stop(LfMusicPlayer *self)
 #ifdef LRG_AUDIO_HAS_MIDI_SYNTH
 	if (self->synth != NULL)
 		lrg_midi_synth_stop(self->synth, LF_MUSIC_PLAYER_CROSSFADE);
+	stop_track(self);
+	g_clear_pointer(&self->replacement, g_free);
 #endif
 	g_clear_pointer(&self->song, g_free);
 }
@@ -414,8 +570,21 @@ lf_music_player_update(
 		}
 	}
 
+	/* 2b. an .ogg replacement: the track, or its headless clock */
+	if (self->streamed) {
+		if (self->track != NULL) {
+			lrg_music_track_set_volume(self->track, (gfloat)self->volume);
+			lrg_music_track_update(self->track);
+		} else if (delta > 0.0) {
+			self->track_position += delta;
+			if (self->track_loop && self->track_duration > 0.0)
+				self->track_position = fmod(self->track_position, self->track_duration);
+		}
+	}
+
 	/* 3. the end of a song that does not loop */
-	if (self->song != NULL && !self->reported && lrg_midi_synth_is_finished(self->synth)) {
+	if (self->song != NULL && !self->reported &&
+	    (self->streamed ? !lf_music_player_is_playing(self) : lrg_midi_synth_is_finished(self->synth))) {
 		self->reported = TRUE;
 		if (self->music != NULL && self->session != NULL)
 			lf_music_song_finished(self->music, self->session);
@@ -434,6 +603,11 @@ lf_music_player_is_playing(LfMusicPlayer *self)
 	g_return_val_if_fail(LF_IS_MUSIC_PLAYER(self), FALSE);
 
 #ifdef LRG_AUDIO_HAS_MIDI_SYNTH
+	if (self->song != NULL && self->streamed) {
+		if (self->track != NULL)
+			return lrg_music_track_is_playing(self->track);
+		return self->track_loop || self->track_position < self->track_duration;
+	}
 	return self->song != NULL && lrg_midi_synth_is_playing(self->synth);
 #else
 	return FALSE;
@@ -474,8 +648,23 @@ lf_music_player_get_position(LfMusicPlayer *self)
 	g_return_val_if_fail(LF_IS_MUSIC_PLAYER(self), 0.0);
 
 #ifdef LRG_AUDIO_HAS_MIDI_SYNTH
+	if (self->song != NULL && self->streamed)
+		return self->track != NULL ? (gdouble)lrg_music_track_get_position(self->track)
+		                           : self->track_position;
 	return self->song != NULL ? lrg_midi_synth_get_position(self->synth) : 0.0;
 #else
 	return 0.0;
+#endif
+}
+
+const gchar *
+lf_music_player_get_replacement(LfMusicPlayer *self)
+{
+	g_return_val_if_fail(LF_IS_MUSIC_PLAYER(self), NULL);
+
+#ifdef LRG_AUDIO_HAS_MIDI_SYNTH
+	return self->song != NULL ? self->replacement : NULL;
+#else
+	return NULL;
 #endif
 }

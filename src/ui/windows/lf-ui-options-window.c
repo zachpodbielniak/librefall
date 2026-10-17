@@ -62,6 +62,7 @@
 #define OPT_ID_SCROLL_UP   (500)
 #define OPT_ID_SCROLL_DOWN (600)
 #define OPT_ID_CLOSE       (700)
+#define OPT_ID_OVERHAULS   (800)
 
 typedef enum {
 	OPT_PAGE_VIDEO,
@@ -177,6 +178,8 @@ static const OptRow enhancement_rows[] = {
 	{ "video.dungeon-textures", "Dungeon textures", 0.0, 0 },
 	{ "enhancements.smaller-dungeons", "Smaller dungeons", 0.0, 0 },
 	{ "enhancements.alternate-random-enemy-selection", "Varied random enemies", 0.0, 0 },
+	/* M9 (U9.1): the loose-file packs (the Overhauls button orders them) */
+	{ "replacements.enabled", "Replacement packs", 0.0, OPT_RESTART },
 	{ NULL, NULL, 0.0, 0 }
 };
 
@@ -1016,6 +1019,20 @@ options_action(
 	case OPT_ID_CLOSE:
 		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_OPTIONS);
 		return;
+	case OPT_ID_OVERHAULS:
+		/* M9 (U9.1): the replacement pack picker takes this window's
+		 * place; its Close brings this window back */
+		if (lf_ui_overhauls_window_get_store(w->ui) == NULL) {
+			set_status(st, "The Overhauls picker is not available here.");
+			break;
+		}
+		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_OPTIONS);
+		if (!lf_ui_overhauls_window_open_from(w->ui, LF_UI_WINDOW_KIND_OPTIONS)) {
+			lf_ui_windows_open(w->ui, LF_UI_WINDOW_KIND_OPTIONS);
+			set_status(st, "The Overhauls picker is not available here.");
+			break;
+		}
+		return;
 	default:
 		break;
 	}
@@ -1253,6 +1270,8 @@ lf_ui_options_window_create(
 		                      OPT_ROW_X, 186.0f);
 	make_button(w, panel, "OptionsWindowClose", 258.0f, 184.0f, 50.0f, 11.0f, "Close",
 	            LF_UI_POINT_CENTER, OPT_ID_CLOSE, &local);
+	make_button(w, panel, "OptionsWindowOverhauls", 200.0f, 184.0f, 54.0f, 11.0f, "Overhauls",
+	            LF_UI_POINT_CENTER, OPT_ID_OVERHAULS, &local);
 
 	if (root != NULL) {
 		lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_SHOW, on_root_visibility,

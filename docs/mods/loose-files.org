@@ -1,0 +1,134 @@
+#+title: Loose files and replacement packs
+#+description: Daggerfall Unity's loose-file layout (textures, UI images, CIF/RCI records, billboard sidecars, sounds, songs, fonts), the VFS pack layer, LfOverhauls and the Overhauls picker (M9, U9.1)
+#+authors: Zach Podbielniak
+#+categories: librefall mods assets audio m9
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Players use art and sound they already own: Daggerfall Unity (DFU) texture packs, UI packs, sound and music packs, unpacked onto their own disk.  librefall ships none of it and never redistributes it.  It reads the files where DFU's asset injection (=TextureReplacement=, =SoundReplacement=, =DaggerfallSongPlayer=, =DaggerfallFont=) would look for them, under the same names, so a pack made for DFU's =StreamingAssets= works by copying its directories.
+
+Two places hold such files, and both use the same layout:
+
+- *replacement packs*: one directory per pack under =replacements.dir= (default =~/.local/share/librefall/replacements=), ordered and switched on or off by the player in the Overhauls picker ([[file:../manual/overhauls.org][manual/overhauls.org]]);
+- *mods*: a mod's =data/= overlay ([[file:overview.org][overview.org]]) may carry the same files, layered by the mod load order.
+
+Every asset consumer looks through the #LfVfs layers before decoding ARENA2: world and billboard textures (=LfAssets=), UI art (the classic UI skin), the first-person weapon and spell hands, the sound library and the music player.  A replacement that does not read is a warning (once per file) and the original is used: a broken pack never breaks the game.
+
+* Layout
+
+Paths are relative to a pack's directory or a mod's =data/=; every component matches case-insensitively (=Textures/= or =textures/=, =210_3-0.png= or =210_3-0.PNG=).  =nnn= is a TEXTURE archive with three digits, =r= a record, =f= a frame.
+
+| What | File | DFU source | Used for |
+|------+------+------------+----------|
+| texture frame | =Textures/nnn_r-f.png= | =TextureReplacement.GetName()= | world models, terrain tiles, billboards ("flats"), the classic UI's =texture:= sources |
+| texture frame (also accepted) | =Textures/TEXTURE.nnn_r-f.png=, =textures/TEXTURE.nnn/r-f.png= | (the latter is librefall's own layout before M9) | as above |
+| emission map | =Textures/nnn_r-f_Emission.png= | =TextureMap.Emission= | the night glow of exterior window textures, in place of the palette 0xFF window mask |
+| other maps | =_Normal=, =_Height=, =_MetallicGloss=, =_Mask= | =TextureMap= | not drawn yet: the renderer has no normal, height or PBR slots and paperdoll dyes are not replaced (=LfDfuTextureMap= names them) |
+| billboard sidecar | =Textures/nnn_r-0.xml= | =TextureReplacement.SetBillboardScale()= / =XMLManager= | =<scaleX>= and =<scaleY>= multiply the billboard's world size |
+| UI image | =Textures/Img/NAME.IMG.png= | =TryImportImage()= | every classic window, the HUD, the paper doll background |
+| CIF / RCI record | =Textures/CifRci/FILE.CIF_r-f.png= | =GetNameCifRci()= | UI pieces drawn from CIF/RCI sources, the first-person weapons and the spell-casting hands |
+| weapon metal | =Textures/CifRci/WEAPONnn.CIF_r-f_Iron.png= | =GetNameCifRci(..., MetalTypes)= | the weapon's frame for one metal (=Iron= .. =Daedric=); as in DFU a weapon with a metal looks only for its own file |
+| sound clip | =Sound/ClipName.wav=, =Sound/ClipName.ogg=, =sound/n.wav= | =SoundReplacement.TryImportSound()= | every DAGGER.SND clip; =ClipName= is DFU's =SoundClips= member (=SpookyHigh=, =ArrowShoot=, =ArenaFootstep1=), =n= the clip index |
+| song | =Sound/song_name.ogg= | =TryImportSong()= | streamed instead of the MIDI.BSA song (=name= is the song's file name in lower case without =.HMI=: =16.HMI= is =song_16=, =FDAY___D.HMI= is =song_fday___d=) |
+| song as MIDI | =Sound/song_name.mid= | =TryImportMidiSong()= | a Standard MIDI File played by the synthesizer with the SoundFont |
+| font | =Fonts/FONTnnnn.FNT= | (DFU's =Fonts/= directory) | a classic bitmap font replacing ARENA2's |
+
+Inside one layer the names are tried in the order of the table (DFU's name first).  A song looks for the =.ogg= before the =.mid=, as =DaggerfallSongPlayer.Play()= imports a streamed song before loading MIDI.
+
+** Sizes stay the original's
+
+Replacements may have any resolution.  The game always lays things out with the original's size:
+
+- textures: UVs use the original record size (=lf_assets_get_texture_size()=), so a 4x texture maps exactly like the original;
+- billboards: the world size comes from the original record and its stored scale, then the sidecar's factors;
+- UI images and CIF records: =lf_ui_skin_classic_get_image_size()= reports the original IMG or CIF record's size, and the =#x,y,w,h= rectangles of texture sources stay in original pixels; the skin scales them into the replacement's pixels when it draws.  A UI pack never moves a button.  An IMG ARENA2 does not have (a UI pack's own art for a mod) uses the replacement's size;
+- first-person weapons and hands: placed with the CIF record's size, drawn from the whole replacement.
+
+** Sidecars
+
+A billboard sidecar is any root element with child elements; =scaleX= and =scaleY= (case-sensitive, invariant-culture numbers, positive and finite) are read, the rest (=renderMode=, =emission=, =uvX= ...) is ignored.  A missing key is 1.  A sidecar that does not parse, or a scale that is not a positive number, is a warning and counts as none.  The XML declaration and a UTF-8 byte order mark are accepted.
+
+#+begin_src xml
+<?xml version="1.0" encoding="utf-8"?>
+<info>
+  <scaleX>1.2</scaleX>
+  <scaleY>1.2</scaleY>
+</info>
+#+end_src
+
+** Audio formats
+
+- Sound clips: PCM WAV (any rate, 8 or 16 bit, mono or stereo) or Ogg Vorbis.  An =.ogg= clip is checked by its Ogg pages (=lf_ogg_vorbis_probe()=) and decoded once to a 16-bit PCM WAV image (=lf_ogg_vorbis_to_wav()=, libregnum's =LrgWaveData= over raylib's stb_vorbis); the sound library caches it like any clip.
+- Songs: an =.ogg= is validated the same way and streamed through libregnum's =LrgMusicTrack= with a crossfade from the song before it; without an audio device the player times it from the file's length (the last granule position over the sample rate) so song ends are still reported.  A replacement loops when the original MIDI.BSA song has loop markers, plays once when it does not, and loops when MIDI.BSA has no such song.  A =.mid= replacement must be a Standard MIDI File; it plays through the synthesizer like a converted HMI song.
+- The music player needs a SoundFont even when every song is an =.ogg= (it is created with the synthesizer).
+
+* Precedence
+
+The VFS (=src/vfs/lf-vfs.h=) has two layers of override directories:
+
+1. the *pack layer*: the enabled replacement packs, the first pack of the Overhauls order on top (=lf_vfs_add_pack()=, owner ="pack:<id>"=);
+2. the *mod layer*: the mods' =data/= overlays, the last loaded on top (=lf_vfs_add_overlay()=, owner = the mod id).
+
+The pack layer is searched first: loose files beat mods, as in Daggerfall Unity, where loose files in =StreamingAssets= win over every =.dfmod=.  Within a layer the higher directory wins whichever of an asset's accepted names it uses (=lf_vfs_find_override_first()=).  Then ARENA2.  For textures the =asset-texture= hook runs last on whatever image won.
+
+A pack's files are indexed once when it is mounted (packs hold thousands of files and most lookups miss, so scanning a directory per lookup would be too slow); files added to a pack while the game runs are seen at the next start.  Mod overlays are looked up on disk each time.
+
+* Replacement packs
+
+** The directory
+
+=replacements.dir= (null: =$XDG_DATA_HOME/librefall/replacements=).  Each subdirectory holding at least one file librefall reads is a pack, its id the directory's name.  Loose category directories straight in =replacements.dir= (=Textures/=, =Sound/=, =Fonts/=) form one more pack, =loose=.  A set =replacements.dir= that does not exist is an error (reported, no pack is used); the default directory may be missing.
+
+#+begin_example
+~/.local/share/librefall/replacements/
+  Textures/            the "loose" pack
+  vanilla-enhanced/    a pack: Textures/, Textures/Img/, Textures/CifRci/
+    Textures/
+      Img/
+      CifRci/
+  music-pack/
+    Sound/song_16.ogg
+#+end_example
+
+The scan (=lf_overhauls_scan()=) counts what each pack holds (=LfPackContents=: textures, images, CIF records, sounds, music, fonts; images, CIF records and fonts together read as "UI"), so the picker and =--list-packs= can say what a pack replaces.
+
+** Order and state
+
+=replacements.order= lists pack ids, the one that wins first; packs it does not name follow by id.  =replacements.disabled= lists the packs that are off.  =replacements.enabled= =false= mounts none (mods still bring their files).  The picker writes the two lists into the user configuration (=lf_overhauls_save()=: the file as it is on disk with only these keys replaced, as the options window saves); they are used from the next start.
+
+** API
+
+| Function | Does |
+|----------+------|
+| =lf_overhauls_new(config)= | a set for the configuration |
+| =lf_overhauls_scan()= | finds the packs and sorts them |
+| =lf_overhauls_get_packs()=, =lf_overhauls_find()= | the packs (=LfOverhaulPack=: id, path, contents, file count) |
+| =lf_overhauls_is_enabled()=, =lf_overhauls_set_enabled()= | on / off (=replacements.disabled=) |
+| =lf_overhauls_move(id, delta)= | reorders (=replacements.order=) |
+| =lf_overhauls_apply(vfs)= | mounts the enabled packs as the VFS pack layer |
+| =lf_overhauls_save(path)= | writes the two lists |
+| =lf_overhauls_describe()= | the =--list-packs= text |
+
+=LfOverhauls::changed= fires after every scan and change.  =main.c= scans and applies the packs right after the VFS is created (before mods load) and hands the set to the game's UI (=lf_ui_overhauls_window_set_store()=).
+
+** The picker
+
+=LF_UI_WINDOW_KIND_OVERHAULS= (nick ="overhauls"=), opened by the options window's *Overhauls* button (which closes the options window; the picker's *Close* opens it again: =lf_ui_overhauls_window_open_from()=) or =lf_ui_overhauls_window_open()=.  =lf.ui.open("overhauls")= does not build it; scripts click =OptionsWindowOverhauls=.  Ten rows a page: place, id, state and contents, an *On* / *Off* button and *^* / *v*.  Parts: =OverhaulsWindowRow<N>Label=, =...Toggle=, =...Up=, =...Down=, =OverhaulsWindowStatus=, =OverhaulsWindowPrevious=, =OverhaulsWindowNext=, =OverhaulsWindowClose=.  =lf_ui_overhauls_window_click()=, =lf_ui_overhauls_window_get_row()= and =lf_ui_overhauls_window_get_status()= drive and read it from C (the tests).
+
+* Lookup functions
+
+=src/replace/lf-dfu-loose.h=: =lf_dfu_texture_name()=, =lf_dfu_find_texture()=, =lf_dfu_find_image()=, =lf_dfu_find_cif()= with =lf_dfu_metal_name()=, =lf_dfu_sound_name()=, =lf_dfu_find_sound()=, =lf_dfu_song_name()=, =lf_dfu_find_song()=, =lf_dfu_find_font()=, =lf_dfu_parse_billboard_xml()=, =lf_dfu_get_billboard_scale()=.  =LfAssets= adds =lf_assets_load_replacement_png()=, =lf_assets_load_img_replacement()= and =lf_assets_load_cif_replacement()=, which every consumer of UI and CIF art uses.
+
+* Not covered (yet)
+
+- =.dfmod= bundles (U9.2), replacement and added models (=Models/=, glTF; U9.3), world-data replacement (U9.5), translation packs and outline (=.ttf=) fonts (U9.6).
+- DFU's texture arrays (=nnn-TexArray.png=), dye-coloured paperdoll items (=..._Red.png=, =_Mask=), terrain tile atlases, sky replacements (=Textures/Sky=), the UI window factory's custom windows, button customisation sidecars and =Img/*.xml= size sidecars.
+- Normal, height and metallic maps are found but not drawn.
+- Changes in the picker apply at the next start; nothing is reloaded while the game runs.
+
+* Tests
+
+=tests/test-dfu-loose.c= (names, layers and precedence, sidecars, textures and emission maps, IMG, CIF, metal and font replacements, broken files, Ogg probing and decoding, sound clips as WAV and Ogg, songs as Ogg and MIDI, looping, broken songs) and =tests/test-overhauls.c= (scan and contents, order, on/off, mounting, =replacements.enabled=, saving, the picker and the options window's button).  The Ogg fixture is =tests/fixtures/audio/tone.ogg=, half a second of a sine tone made for the tests.
