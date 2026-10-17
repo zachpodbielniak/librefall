@@ -447,6 +447,9 @@
 #include "frontend/lf-tutorials.h"
 #include "frontend/lf-dev-console.h"
 #include "ui/windows/frontend/lf-ui-frontend-windows.h"
+/* M10 (U10.4): parkour and climbing (lf-parkour.h also comes with lf-player-motor.h) */
+#include "physics/lf-parkour.h"
+#include "ui/lf-parkour-hands.h"
 
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"

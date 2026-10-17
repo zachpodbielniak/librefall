@@ -1589,7 +1589,7 @@ test_session_drowning(void)
 
 	/* the save section is ours */
 	g_assert_false(lf_save_game_register_section(lf_session_get_save_game(t.session),
-	                                             LF_MOVEMENT_SAVE_SECTION, 1, dummy_save, dummy_load, NULL, NULL));
+	                                             LF_MOVEMENT_SAVE_SECTION, 2, dummy_save, dummy_load, NULL, NULL));
 
 	/* deep water over the player */
 	lf_player_motor_get_position(motor, feet);
@@ -1700,7 +1700,7 @@ test_session_climb_and_save(void)
 	/* detached: no more hooks or section */
 	lf_movement_detach(t.movement);
 	g_assert_true(lf_save_game_register_section(lf_session_get_save_game(t.session),
-	                                            LF_MOVEMENT_SAVE_SECTION, 1, dummy_save, dummy_load, NULL, NULL));
+	                                            LF_MOVEMENT_SAVE_SECTION, 2, dummy_save, dummy_load, NULL, NULL));
 	sess_close(&t);
 }
 

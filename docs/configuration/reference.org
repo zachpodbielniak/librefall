@@ -129,6 +129,14 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =enhancements.bow-left-hand-with-switching= | boolean | =false= |  | A bow is equipped in the left hand only, leaving the right hand's weapon, and the switch-hand key swaps between them (Daggerfall Unity BowLeftHandWithSwitching; M7) |
 | =enhancements.smaller-dungeons= | boolean | =false= |  | Dungeons other than the main story's are cut down to one interior block and four border blocks of their own layout; a quest keeps the layout it started with (Daggerfall Unity SmallerDungeons) |
 | =enhancements.alternate-random-enemy-selection= | boolean | =false= |  | Each random enemy marker picks its own enemy from the dungeon type's list around the player's level, instead of classic's per-dungeon table that gives every marker of a slot the same enemy (Daggerfall Unity AlternateRandomEnemySelection) |
+| =enhancements.parkour= | boolean | =false= |  | Parkour and climbing: mantle, clamber and vault, hang and shimmy, free-climb sheer walls on the grip, climb down off roofs and leap, all scaled by the Climbing and Jumping skills (Daggerfall Online Parkour-Arc); the parts below need this on |
+| =enhancements.parkour-mantle= | boolean | =true= |  | Parkour: Jump at a lip in reach climbs onto it, or over a top too thin to stand on |
+| =enhancements.parkour-vault= | boolean | =true= |  | Parkour: Jump while moving forward at a low obstacle vaults over it |
+| =enhancements.parkour-hang= | boolean | =true= |  | Parkour: Jump held in the air catches a lip and hangs from it; strafe shimmies along it and round corners, Forward climbs up, Crouch lets go |
+| =enhancements.parkour-free-climb= | boolean | =true= |  | Parkour: Forward held against a sheer wall free-climbs it on the grip (the grip and Fatigue drain) in place of the classic climb |
+| =enhancements.parkour-climb-down= | boolean | =true= |  | Parkour: crouched off an edge (backwards off a roof) lowers into a hang under it |
+| =enhancements.parkour-leaps= | boolean | =true= |  | Parkour: Jump from a hang leaps up, sideways or back off the wall, and a running Jump at an edge is a long leap, scaled by the Jumping skill |
+| =enhancements.parkour-hands= | boolean | =true= |  | Parkour: first-person hands on the ledge while climbing, in place of the weapon |
 | =magic.spells-path= | string | =null= |  | SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the DAGGER directory above it; not found: a message and no standard spells) |
 | =quests.source= | string | ="qbn"= |  | Where quests come from: qbn (the QBN/QRC files of ARENA2), dfu (Daggerfall Unity quest text from quests.dfu-path) or qbn+dfu-override (QBN, but a quest that also exists as text uses the text) |
 | =quests.dfu-path= | string | =null= |  | A Daggerfall Unity install, its StreamingAssets or its Quests directory (Tables beside it); an explicitly set path without them is an error |

@@ -484,6 +484,10 @@ assert_wren(Fixture *f)
 	lf_session_get_player_position(f->session, feet);
 	g_assert_cmpfloat_with_epsilon(feet[0], 6.4, 0.01);
 	g_assert_cmpfloat_with_epsilon(feet[2], -12.8, 0.01);
+	/* movement 1 -> 2 (M10): the motor came through, holding nothing */
+	g_assert_cmpint(lf_player_motor_get_parkour_state(lf_session_get_player_motor(f->session)), ==,
+	                LF_PARKOUR_STATE_NONE);
+	g_assert_cmpint(lf_player_motor_get_mode(lf_session_get_player_motor(f->session)), ==, LF_MOTOR_MODE_GROUND);
 
 	/* registered built-in sections came through the conversion too */
 	g_assert_cmpuint(lf_travel_get_discovered_count(lf_session_get_travel(f->session)), ==, 1);
@@ -616,6 +620,31 @@ test_v1_jump(
 	notes = g_variant_lookup_value(sections, "wren-notes", G_VARIANT_TYPE_STRING);
 	g_assert_nonnull(notes);
 	g_assert_cmpstr(g_variant_get_string(notes, NULL), ==, "meet Brisienna in Daggerfall");
+
+	/* the movement section was converted 1 -> 2 (M10) and written at 2 */
+	g_assert_cmpuint(file_section_version(path, "movement"), ==, 2);
+	{
+		g_autoptr(GVariant) movement = NULL;
+		g_autoptr(GVariant) motor = NULL;
+		g_autoptr(GVariant) parkour = NULL;
+		const gchar *state;
+		gint32 version;
+		gint32 breath;
+
+		movement = g_variant_lookup_value(sections, "movement", G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(movement);
+		g_assert_true(g_variant_lookup(movement, "version", "i", &version));
+		g_assert_cmpint(version, ==, 2);
+		g_assert_true(g_variant_lookup(movement, "breath", "i", &breath));
+		motor = g_variant_lookup_value(movement, "motor", G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(motor);
+		g_assert_true(g_variant_lookup(motor, "version", "i", &version));
+		g_assert_cmpint(version, ==, 2);
+		parkour = g_variant_lookup_value(motor, "parkour", G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(parkour);
+		g_assert_true(g_variant_lookup(parkour, "state", "&s", &state));
+		g_assert_cmpstr(state, ==, "none");
+	}
 
 	/* listings show the slot, not the backup */
 	slots = lf_save_game_list_slots(f->save, &error);
@@ -1016,6 +1045,8 @@ test_builtin_table(
 		                 lf_save_game_get_builtin_version(names[i]));
 	}
 	g_assert_cmpuint(lf_save_game_get_builtin_version("header"), ==, 1);
+	/* M10 (U10.4): the motor's parkour state */
+	g_assert_cmpuint(lf_save_game_get_builtin_version(LF_MOVEMENT_SAVE_SECTION), ==, 2);
 	g_assert_cmpuint(lf_save_game_get_builtin_version("ledger"), ==, 0);
 }
 
@@ -1099,7 +1130,8 @@ test_upgrade_directory(
 	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CONVERTED);
 	g_assert_cmpuint(result->from_format, ==, 1);
 	g_assert_cmpuint(result->to_format, ==, LF_SAVE_FORMAT_VERSION);
-	g_assert_cmpuint(result->steps, ==, 1);
+	/* the format step and movement 1 -> 2 (M10) */
+	g_assert_cmpuint(result->steps, ==, 2);
 	g_assert_cmpstr(result->backup, ==, backup_path);
 	result = find_result(results, "current");
 	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CURRENT);
@@ -1213,8 +1245,10 @@ test_describe(
 	g_assert_nonnull(strstr(text, "format:      1 (this librefall writes 2)"));
 	g_assert_nonnull(strstr(text, "ledger"));
 	g_assert_nonnull(strstr(text, "mod: kept"));
-	g_assert_nonnull(strstr(text, "conversion:  1 step"));
+	/* the format step, then movement 1 -> 2 (M10 parkour) */
+	g_assert_nonnull(strstr(text, "conversion:  2 steps"));
 	g_assert_nonnull(strstr(text, "format 1 -> 2"));
+	g_assert_nonnull(strstr(text, "section \"movement\" 1 -> 2"));
 
 	/* a current save needs nothing */
 	start_game(f);

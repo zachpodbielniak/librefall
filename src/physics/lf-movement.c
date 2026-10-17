@@ -33,10 +33,25 @@
 #define FLOAT_WEIGHT_LIMIT    (250.0)
 /* FormulaHelper.CalculateClimbingChance: the Khajiit's +30 */
 #define KHAJIIT_CLIMB_BONUS   (30)
-/* save section format */
-#define SECTION_VERSION       (1)
+/* save section format (the section's own field; LF_SAVE_VERSION_MOVEMENT) */
+#define SECTION_VERSION       (2)
 /* the configuration key of DFU's AdvancedClimbing option */
 #define ADVANCED_CLIMBING_KEY "enhancements-advanced-climbing"
+/* M10 (U10.4): the parkour switch and its parts */
+#define PARKOUR_KEY           "enhancements-parkour"
+
+static const struct {
+	const gchar    *key;
+	LfParkourFlags  flag;
+} parkour_keys[] = {
+	{ "enhancements-parkour-mantle", LF_PARKOUR_MANTLE },
+	{ "enhancements-parkour-vault", LF_PARKOUR_VAULT },
+	{ "enhancements-parkour-hang", LF_PARKOUR_HANG },
+	{ "enhancements-parkour-free-climb", LF_PARKOUR_FREE_CLIMB },
+	{ "enhancements-parkour-climb-down", LF_PARKOUR_CLIMB_DOWN },
+	{ "enhancements-parkour-leaps", LF_PARKOUR_LEAPS },
+	{ "enhancements-parkour-hands", LF_PARKOUR_HANDS }
+};
 
 struct _LfMovement {
 	GObject        parent_instance;
@@ -56,6 +71,8 @@ struct _LfMovement {
 	gulong         mode_handler;
 	gulong         splash_handler;
 	gulong         step_handler;
+	gulong         parkour_handler;   /* M10: parkour-fatigue */
+	gboolean       grip_warned;       /* "Your grip is failing." once a hold */
 
 	gdouble        tick_time;      /* seconds towards the next classic tick */
 	gint           breath;         /* PlayerEntity.currentBreath */
@@ -227,6 +244,8 @@ lf_movement_sync(LfMovement *self)
 			g_object_get(config, ADVANCED_CLIMBING_KEY, &advanced, NULL);
 			lf_player_motor_set_advanced_climbing(self->motor, advanced);
 		}
+		if (config != NULL)
+			lf_player_motor_set_parkour(self->motor, lf_movement_parkour_flags(config));
 	}
 
 	player = current_player(self);
@@ -251,6 +270,37 @@ lf_movement_sync(LfMovement *self)
 	abilities.overencumbered = !lf_player_get_god_mode(player) &&
 	                           lf_player_get_encumbrance(player) * FLOAT_WEIGHT_FACTOR > FLOAT_WEIGHT_LIMIT;
 	lf_player_motor_set_abilities(self->motor, &abilities);
+	/* M10: the grip reads the body's Fatigue (god mode never tires) */
+	if (lf_player_get_god_mode(player))
+		lf_player_motor_set_fatigue(self->motor, 0, 0);
+	else
+		lf_player_motor_set_fatigue(self->motor, lf_entity_get_fatigue(entity), lf_entity_get_max_fatigue(entity));
+}
+
+LfParkourFlags
+lf_movement_parkour_flags(LfConfig *config)
+{
+	LfParkourFlags flags;
+	gboolean on;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_CONFIG(config), LF_PARKOUR_NONE);
+
+	if (g_object_class_find_property(G_OBJECT_GET_CLASS(config), PARKOUR_KEY) == NULL)
+		return LF_PARKOUR_NONE;
+	g_object_get(config, PARKOUR_KEY, &on, NULL);
+	if (!on)
+		return LF_PARKOUR_NONE;
+	flags = LF_PARKOUR_NONE;
+	for (i = 0; i < G_N_ELEMENTS(parkour_keys); i++) {
+		gboolean part;
+
+		g_object_get(config, parkour_keys[i].key, &part, NULL);
+		if (part)
+			flags |= parkour_keys[i].flag;
+	}
+	/* parkour on with every part off still counts as on (the hands only) */
+	return flags == LF_PARKOUR_NONE ? LF_PARKOUR_HANDS : flags;
 }
 
 static gboolean
@@ -458,6 +508,21 @@ lf_movement_update(
 	}
 
 	afloat_warning(self, player);
+
+	/* M10: the grip is failing (once a hold) */
+	{
+		LfParkourState pk;
+
+		pk = lf_player_motor_get_parkour_state(self->motor);
+		if (pk == LF_PARKOUR_STATE_HANG || pk == LF_PARKOUR_STATE_CLIMB) {
+			if (!self->grip_warned && lf_player_motor_get_grip(self->motor) < LF_PARKOUR_GRIP_LOW) {
+				post(self, "Your grip is failing.");
+				self->grip_warned = TRUE;
+			}
+		} else if (pk == LF_PARKOUR_STATE_NONE) {
+			self->grip_warned = FALSE;
+		}
+	}
 }
 
 static gboolean
@@ -512,6 +577,7 @@ on_mode_changed(
 	case LF_MOTOR_MODE_SWIM:
 	case LF_MOTOR_MODE_LEVITATE:
 	case LF_MOTOR_MODE_NOCLIP:
+	case LF_MOTOR_MODE_PARKOUR:
 	default:
 		break;
 	}
@@ -639,6 +705,26 @@ lf_movement_set_breath(
 	set_breath(self, CLAMP(breath, 0, MAX(lf_movement_get_max_breath(self), 0)));
 }
 
+/* M10: parkour spends the player's Fatigue */
+static void
+on_parkour_fatigue(
+	LfPlayerMotor *motor,
+	gint           amount,
+	gpointer       user_data
+){
+	LfMovement *self;
+	LfPlayer *player;
+	LfEntity *entity;
+
+	(void)motor;
+	self = LF_MOVEMENT(user_data);
+	player = current_player(self);
+	if (player == NULL || amount <= 0 || lf_player_get_god_mode(player))
+		return;
+	entity = LF_ENTITY(player);
+	lf_entity_set_fatigue(entity, MAX(0, lf_entity_get_fatigue(entity) - amount));
+}
+
 /* --- save section --- */
 
 static GVariant *
@@ -750,6 +836,8 @@ lf_movement_new(LfSession *session)
 		                                      G_CALLBACK(on_mode_changed), self);
 		self->splash_handler = g_signal_connect(self->motor, "splash", G_CALLBACK(on_splash), self);
 		self->step_handler = g_signal_connect(self->motor, "footstep", G_CALLBACK(on_footstep), self);
+		self->parkour_handler = g_signal_connect(self->motor, "parkour-fatigue",
+		                                         G_CALLBACK(on_parkour_fatigue), self);
 	}
 
 	save = lf_session_get_save_game(session);
@@ -794,6 +882,7 @@ lf_movement_detach(LfMovement *self)
 		g_clear_signal_handler(&self->mode_handler, self->motor);
 		g_clear_signal_handler(&self->splash_handler, self->motor);
 		g_clear_signal_handler(&self->step_handler, self->motor);
+		g_clear_signal_handler(&self->parkour_handler, self->motor);
 		if (lf_player_motor_get_water(self->motor) == self->water)
 			lf_player_motor_set_water(self->motor, NULL);
 		g_clear_object(&self->motor);

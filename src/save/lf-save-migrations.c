@@ -132,14 +132,74 @@ typedef struct {
 } SectionStep;
 
 /*
- * No built-in section has changed its layout since v0.1.0 yet.  The
- * first one that does adds its step here, e.g.
- *
- *   { "player", 1, "the stamina pool", player_1_to_2, "a{sv}" },
- *
- * and raises LF_SAVE_VERSION_PLAYER to 2.
+ * movement_1_to_2:
+ * M10 (U10.4): the motor state gains a "parkour" entry (the hang or
+ * free climb held, the grip) and both the section's and the motor's own
+ * "version" fields become 2.  A save from before parkour holds nothing:
+ * state "none", a full grip.  Everything else is kept as it was.
+ */
+static GVariant *
+movement_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	GVariantBuilder section;
+	GVariantBuilder motor;
+	GVariantBuilder parkour;
+	g_autoptr(GVariant) old_motor = NULL;
+	GVariantIter iter;
+	const gchar *key;
+	GVariant *value;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "movement 1: not a{sv}");
+		return NULL;
+	}
+	old_motor = g_variant_lookup_value(state, "motor", G_VARIANT_TYPE_VARDICT);
+	if (old_motor == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "movement 1: no motor state");
+		return NULL;
+	}
+
+	g_variant_builder_init(&parkour, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add(&parkour, "{sv}", "state", g_variant_new_string("none"));
+	g_variant_builder_add(&parkour, "{sv}", "grip", g_variant_new_double(1.0));
+	g_variant_builder_add(&parkour, "{sv}", "face", g_variant_new("(ddd)", 0.0, 0.0, 0.0));
+	g_variant_builder_add(&parkour, "{sv}", "normal", g_variant_new("(ddd)", 0.0, 0.0, 0.0));
+	g_variant_builder_add(&parkour, "{sv}", "lip-y", g_variant_new_double(0.0));
+	g_variant_builder_add(&parkour, "{sv}", "depth", g_variant_new_double(0.0));
+
+	g_variant_builder_init(&motor, G_VARIANT_TYPE_VARDICT);
+	g_variant_iter_init(&iter, old_motor);
+	while (g_variant_iter_next(&iter, "{&sv}", &key, &value)) {
+		if (g_strcmp0(key, "version") != 0 && g_strcmp0(key, "parkour") != 0)
+			g_variant_builder_add(&motor, "{sv}", key, value);
+		g_variant_unref(value);
+	}
+	g_variant_builder_add(&motor, "{sv}", "version", g_variant_new_int32(2));
+	g_variant_builder_add(&motor, "{sv}", "parkour", g_variant_builder_end(&parkour));
+
+	g_variant_builder_init(&section, G_VARIANT_TYPE_VARDICT);
+	g_variant_iter_init(&iter, state);
+	while (g_variant_iter_next(&iter, "{&sv}", &key, &value)) {
+		if (g_strcmp0(key, "version") != 0 && g_strcmp0(key, "motor") != 0)
+			g_variant_builder_add(&section, "{sv}", key, value);
+		g_variant_unref(value);
+	}
+	g_variant_builder_add(&section, "{sv}", "version", g_variant_new_int32(2));
+	g_variant_builder_add(&section, "{sv}", "motor", g_variant_builder_end(&motor));
+	return g_variant_ref_sink(g_variant_builder_end(&section));
+}
+
+/*
+ * Every section step a release needs, oldest first.  A section that
+ * changes its layout adds its step here and raises its
+ * LF_SAVE_VERSION_* in lf-save-migrations-private.h.
  */
 static const SectionStep section_steps[] = {
+	{ LF_MOVEMENT_SAVE_SECTION, 1, "the motor's parkour state (M10)", movement_1_to_2, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

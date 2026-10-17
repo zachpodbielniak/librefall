@@ -270,6 +270,22 @@ enhancements:
   smaller-dungeons: false
   # Each random enemy marker picks its own enemy from the dungeon type's list around the player's level, instead of classic's per-dungeon table that gives every marker of a slot the same enemy (Daggerfall Unity AlternateRandomEnemySelection)
   alternate-random-enemy-selection: false
+  # Parkour and climbing: mantle, clamber and vault, hang and shimmy, free-climb sheer walls on the grip, climb down off roofs and leap, all scaled by the Climbing and Jumping skills (Daggerfall Online Parkour-Arc); the parts below need this on
+  parkour: false
+  # Parkour: Jump at a lip in reach climbs onto it, or over a top too thin to stand on
+  parkour-mantle: true
+  # Parkour: Jump while moving forward at a low obstacle vaults over it
+  parkour-vault: true
+  # Parkour: Jump held in the air catches a lip and hangs from it; strafe shimmies along it and round corners, Forward climbs up, Crouch lets go
+  parkour-hang: true
+  # Parkour: Forward held against a sheer wall free-climbs it on the grip (the grip and Fatigue drain) in place of the classic climb
+  parkour-free-climb: true
+  # Parkour: crouched off an edge (backwards off a roof) lowers into a hang under it
+  parkour-climb-down: true
+  # Parkour: Jump from a hang leaps up, sideways or back off the wall, and a running Jump at an edge is a long leap, scaled by the Jumping skill
+  parkour-leaps: true
+  # Parkour: first-person hands on the ledge while climbing, in place of the weapon
+  parkour-hands: true
 
 magic:
   # SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the DAGGER directory above it; not found: a message and no standard spells)

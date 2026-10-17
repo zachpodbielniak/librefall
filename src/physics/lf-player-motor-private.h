@@ -36,6 +36,8 @@ enum {
 	LF_MOTOR_SIGNAL_SPLASH,
 	LF_MOTOR_SIGNAL_SKILL_USED,
 	LF_MOTOR_SIGNAL_MODE_CHANGED,
+	LF_MOTOR_SIGNAL_PARKOUR_CHANGED,
+	LF_MOTOR_SIGNAL_PARKOUR_FATIGUE,
 	LF_MOTOR_N_SIGNALS
 };
 
@@ -132,6 +134,37 @@ struct _LfPlayerMotor {
 	gfloat            grapple_dir[3];
 	gboolean          grapple_measured;
 	gfloat            grapple_start[2];
+
+	/* parkour (lf-motor-parkour.c, M10 U10.4) */
+	LfParkourFlags    parkour_flags;   /* NONE: off */
+	LfParkourState    parkour;
+	LfLedge           pk_hold;         /* the lip held (hang) or the face (climb) */
+	gfloat            pk_grip;         /* 0..1 of a full hold */
+	gint              fatigue;         /* the body's Fatigue, < 0 unknown */
+	gint              max_fatigue;
+	gfloat            pk_fatigue_owed; /* fractional fatigue not billed yet */
+	gfloat            pk_wall_timer;   /* forward held against a wall */
+	gfloat            pk_quiet;        /* seconds the air catch rests (a refusal, an eject) */
+	gfloat            pk_off_ground;   /* seconds since the feet left the ground */
+	gboolean          pk_was_running;  /* running when the feet left the ground */
+	gboolean          pk_jump_spent;   /* the jump that started a move is still held */
+	gboolean          pk_crouch_spent; /* the crouch that started a lower is still held */
+	gboolean          pk_request;      /* a move asked for outside a jump */
+	gfloat            pk_yaw;          /* the heading of the last step */
+	/* a scripted move: from, over up, to (parkour.js movePoint) */
+	gboolean          pk_moving;
+	LfParkourState    pk_then;         /* NONE (stand or fall), HANG or CLIMB */
+	gfloat            pk_from[3];
+	gfloat            pk_up[3];
+	gfloat            pk_to[3];
+	gfloat            pk_split;
+	gfloat            pk_arc;
+	gfloat            pk_time;
+	gfloat            pk_duration;
+	gboolean          pk_crouch;       /* the move (or the landing) is crouched */
+	gboolean          pk_has_exit;
+	gfloat            pk_exit[3];      /* velocity when the move lets go */
+	LfLedge           pk_next;         /* the hold a move ends in */
 };
 
 /* --- lf-player-motor.c helpers --- */
@@ -296,6 +329,51 @@ lf_motor_water_walk_clamp(
 /* PlayerFootsteps: distance travelled -> LfPlayerMotor::footstep */
 G_GNUC_INTERNAL void
 lf_motor_footsteps(LfPlayerMotor *self);
+
+/* --- lf-motor-parkour.c (M10 U10.4) --- */
+
+/*
+ * lf_motor_parkour_step:
+ * The parkour moves: may start, continue or end a move, a hang, a free
+ * climb or a leap, and moves the body; TRUE while parkour owns the step
+ * (every state but NONE and FLIGHT).  A running leap only launches the
+ * body (FALSE: the ground motor flies it).
+ */
+G_GNUC_INTERNAL gboolean
+lf_motor_parkour_step(
+	LfPlayerMotor      *self,
+	const LfMotorInput *input,
+	gfloat              delta
+);
+
+/* TRUE while parkour holds the body (a move, a hang, a climb) */
+G_GNUC_INTERNAL gboolean
+lf_motor_parkour_holds(LfPlayerMotor *self);
+
+/* every parkour flag back to rest (a teleport, a restore, parkour off) */
+G_GNUC_INTERNAL void
+lf_motor_parkour_reset(LfPlayerMotor *self);
+
+/* the parkour part of lf_player_motor_save_state(): a{sv} */
+G_GNUC_INTERNAL GVariant *
+lf_motor_parkour_save(
+	LfPlayerMotor *self,
+	gfloat        *feet
+);
+
+/* validates @state (a{sv}); FALSE with @error and nothing changed */
+G_GNUC_INTERNAL gboolean
+lf_motor_parkour_check(
+	GVariant  *state,
+	GError   **error
+);
+
+/* applies a state lf_motor_parkour_check() accepted */
+G_GNUC_INTERNAL void
+lf_motor_parkour_apply(
+	LfPlayerMotor *self,
+	GVariant      *state
+);
 
 G_END_DECLS
 
