@@ -27,6 +27,7 @@ struct _LfDfmodLibrary {
 	GPtrArray *mods;         /* LfDfmod* */
 	GPtrArray *failures;     /* GError* */
 	GPtrArray *skipped;      /* gchar*, NULL-terminated */
+	gboolean   world_data;   /* mods.world-data: bundles' WorldData assets */
 };
 
 G_DEFINE_FINAL_TYPE(LfDfmodLibrary, lf_dfmod_library, G_TYPE_OBJECT)
@@ -77,6 +78,7 @@ lf_dfmod_library_init(LfDfmodLibrary *self)
 	self->mods = g_ptr_array_new_with_free_func(g_object_unref);
 	self->failures = g_ptr_array_new_with_free_func((GDestroyNotify)g_error_free);
 	self->skipped = new_skipped();
+	self->world_data = TRUE;
 }
 
 LfDfmodLibrary *
@@ -235,6 +237,7 @@ lf_dfmod_library_configure(
 	             "dfmod-dfu-path", &dfu_path,
 	             "dfmod-autodetect", &autodetect,
 	             "dfmod-disabled", &disabled,
+	             "mods-world-data", &self->world_data,
 	             NULL);
 	lf_dfmod_library_set_disabled(self, (const gchar * const *)disabled);
 
@@ -401,16 +404,95 @@ lf_dfmod_library_get_skipped(LfDfmodLibrary *self)
 	return (const gchar * const *)self->skipped->pdata;
 }
 
+/* WorldData/ text assets before others, by path: a stable load order */
+static gint
+compare_assets(
+	gconstpointer a,
+	gconstpointer b
+){
+	return g_strcmp0(lf_dfmod_asset_get_vfs_path(*(LfDfmodAsset * const *)a),
+	                 lf_dfmod_asset_get_vfs_path(*(LfDfmodAsset * const *)b));
+}
+
+/*
+ * mount_world_data:
+ * M9 integration: a bundle's WorldData text assets (block, location and
+ * building overrides, Daggerfall Unity's WorldDataReplacement) join the
+ * VFS's world-data layer under the bundle's owner, below every librefall
+ * mod (LF_WORLD_DATA_PRIORITY_DFMOD + the bundle's place in the load
+ * order, so a later bundle wins, as its files do).  A file that does not
+ * parse is reported and skipped; the classic data stays.
+ */
+static guint
+mount_world_data(
+	LfDfmod     *mod,
+	LfWorldData *world_data,
+	const gchar *owner,
+	gint         priority
+){
+	g_autoptr(GPtrArray) texts = NULL;
+	GPtrArray *assets;
+	guint loaded;
+	guint i;
+
+	assets = lf_dfmod_get_assets(mod);
+	texts = g_ptr_array_new();
+	for (i = 0; i < assets->len; i++) {
+		LfDfmodAsset *asset;
+		const gchar *path;
+
+		asset = (LfDfmodAsset *)g_ptr_array_index(assets, i);
+		path = lf_dfmod_asset_get_vfs_path(asset);
+		if (lf_dfmod_asset_get_kind(asset) != LF_DFMOD_ASSET_TEXT || path == NULL)
+			continue;
+		if (g_ascii_strncasecmp(path, LF_WORLD_DATA_DIRECTORY "/",
+		                        strlen(LF_WORLD_DATA_DIRECTORY "/")) != 0)
+			continue;
+		if (!lf_world_data_file_kind(path + strlen(LF_WORLD_DATA_DIRECTORY "/"), NULL, NULL))
+			continue;
+		g_ptr_array_add(texts, asset);
+	}
+	g_ptr_array_sort(texts, compare_assets);
+
+	lf_world_data_set_owner_priority(world_data, owner, priority);
+	loaded = 0;
+	for (i = 0; i < texts->len; i++) {
+		g_autoptr(GBytes) bytes = NULL;
+		g_autoptr(GError) error = NULL;
+		LfDfmodAsset *asset;
+		const gchar *path;
+		gconstpointer data;
+		gsize length;
+
+		asset = (LfDfmodAsset *)g_ptr_array_index(texts, i);
+		path = lf_dfmod_asset_get_vfs_path(asset);
+		bytes = lf_dfmod_load_bytes(mod, asset, &error);
+		if (bytes != NULL) {
+			data = g_bytes_get_data(bytes, &length);
+			if (lf_world_data_add_text(world_data, path, data != NULL ? (const gchar *)data : "",
+			                           (gssize)length, owner, priority, &error)) {
+				loaded++;
+				continue;
+			}
+		}
+		g_message("dfmod %s: world data %s: %s (ignored)", lf_dfmod_get_name(mod), path,
+		          error != NULL ? error->message : "unreadable");
+	}
+	return loaded;
+}
+
 guint
 lf_dfmod_library_mount(
 	LfDfmodLibrary *self,
 	LfVfs          *vfs
 ){
+	LfWorldData *world_data;
 	guint i;
 
 	g_return_val_if_fail(LF_IS_DFMOD_LIBRARY(self), 0);
 	g_return_val_if_fail(LF_IS_VFS(vfs), 0);
 
+	world_data = self->world_data ? lf_world_data_get_for_vfs(vfs) : NULL;
 	for (i = 0; i < self->mods->len; i++) {
 		LfDfmod *mod;
 		g_autofree gchar *owner = NULL;
@@ -418,6 +500,13 @@ lf_dfmod_library_mount(
 		mod = (LfDfmod *)g_ptr_array_index(self->mods, i);
 		owner = g_strconcat(LF_DFMOD_OWNER_PREFIX, lf_dfmod_get_name(mod), NULL);
 		lf_vfs_add_source(vfs, LF_VFS_SOURCE(mod), owner);
+		if (world_data != NULL) {
+			guint n;
+
+			n = mount_world_data(mod, world_data, owner, LF_WORLD_DATA_PRIORITY_DFMOD + (gint)i);
+			if (n > 0)
+				g_debug("dfmod %s: %u world-data override(s)", lf_dfmod_get_name(mod), n);
+		}
 		g_debug("dfmod %s mounted: %u of %u assets exposed", lf_dfmod_get_name(mod),
 		        lf_dfmod_get_exposed_count(mod), lf_dfmod_get_assets(mod)->len);
 	}
@@ -442,6 +531,7 @@ lf_dfmod_library_unmount(
 		owner = g_strconcat(LF_DFMOD_OWNER_PREFIX,
 		                    lf_dfmod_get_name((LfDfmod *)g_ptr_array_index(self->mods, i)), NULL);
 		removed += lf_vfs_remove_overlays(vfs, owner);
+		lf_world_data_remove_owner(lf_world_data_get_for_vfs(vfs), owner);
 	}
 	return removed;
 }

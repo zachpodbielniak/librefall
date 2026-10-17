@@ -20,13 +20,18 @@
  *   - malformed files: GError, nothing registered, the classic data
  *     still served; a directory with a bad file still loads the rest;
  *   - precedence: priorities, ties, owners, removal falling back, the
- *     loose directory over mods, the mod host's load order.
+ *     loose directory over mods, the mod host's load order;
+ *   - the M9 seams: a block override inside a synthetic .dfmod bundle
+ *     (below librefall mods), naming a model id ARCH3D lacks that a
+ *     mod's models/<id>.glb provides (U9.3).
  */
 
 #include <librefall.h>
 #include <libregnum.h>
 #include "fixtures/lf-test-blocks.h"
 #include "fixtures/lf-test-data.h"
+#include "fixtures/lf-test-dfmod.h"
+#include "fixtures/lf-test-gltf.h"
 #include "fixtures/lf-test-maps.h"
 #include "fixtures/lf-test-world.h"
 
@@ -1435,6 +1440,144 @@ test_script_api(
 	g_assert_cmpuint(lf_world_data_get_count(world_data, LF_WORLD_DATA_KIND_NEW_LOCATION), ==, 0);
 }
 
+/* ================================================================== */
+/* M9 integration: .dfmod bundles and added models                     */
+/* ================================================================== */
+
+/* a model id beyond ARCH3D: only a mod's models/<id>.glb provides it */
+#define CUSTOM_MODEL_ID (900001)
+
+/*
+ * test_dfmod_and_models:
+ * The middle block's override travels in a Daggerfall Unity bundle
+ * (WorldData/NAME.RMB.json as a TextAsset): mounting the bundle puts it
+ * in the VFS's world-data layer under "dfmod:wdmod", so the block moves
+ * its building and names CUSTOM_MODEL_ID, which a mod overlay's
+ * models/900001.glb supplies (DFU's custom model ids).  A librefall
+ * mod's override of the same block wins over the bundle; unmounting
+ * removes the bundle's entry.
+ */
+static void
+test_dfmod_and_models(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(LfLocation) location = NULL;
+	g_autoptr(LfRmbBlock) classic = NULL;
+	g_autoptr(LfRmbBlock) served = NULL;
+	g_autoptr(LfRmbBlock) mod_served = NULL;
+	g_autoptr(JsonNode) root = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfDfmodLibrary) library = NULL;
+	g_autoptr(GBytes) bundle = NULL;
+	g_autoptr(GBytes) cube = NULL;
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *classic_text = NULL;
+	g_autofree gchar *edited = NULL;
+	g_autofree gchar *file = NULL;
+	g_autofree gchar *stem = NULL;
+	g_autofree gchar *container = NULL;
+	g_autofree gchar *bundles = NULL;
+	g_autofree gchar *bundle_path = NULL;
+	g_autofree gchar *mod_dir = NULL;
+	g_autofree gchar *models_dir = NULL;
+	g_autofree gchar *before = NULL;
+	g_autofree gchar *after = NULL;
+	LfTestDfmodOptions options;
+	LfTestDfmodAsset asset;
+	LfWorldData *registry;
+	const LfRmbModelRecord *models;
+	const gchar * const *grid;
+	LfMesh *mesh;
+	guint n;
+
+	(void)data;
+
+	location = find_location(f->maps, EXTERIOR_NAME, NULL, NULL);
+	grid = lf_location_get_block_names(location, &n);
+	classic = classic_rmb(f, grid[1]);
+
+	/* the override: the building 512 units east, its model a custom id */
+	text = lf_world_data_dump_rmb(classic, -1, LF_WORLD_DATA_FORMAT_JSON, &error);
+	g_assert_no_error(error);
+	classic_text = g_strdup(text);
+	root = parse_json(text);
+	json_object_set_int_member(at(root, "RmbBlock.SubRecords.0"), "XPos", LF_TL_BUILDING_X + 512);
+	json_object_set_int_member(at(root, "RmbBlock.SubRecords.0.Exterior.Block3dObjectRecords.0"),
+	                           "ModelIdNum", CUSTOM_MODEL_ID);
+	json_object_remove_member(at(root, "RmbBlock.SubRecords.0.Exterior.Block3dObjectRecords.0"),
+	                          "ModelId");
+	edited = print_json(root);
+
+	/* the bundle: one TextAsset under worlddata/, as DFU's mod builder
+	 * stores it (m_Name without the last extension) */
+	file = lf_world_data_block_file_name(grid[1], LF_WORLD_DATA_FORMAT_JSON);
+	stem = g_strndup(file, strlen(file) - strlen(".json"));
+	container = g_strconcat("assets/game/mods/wdmod/worlddata/", file, NULL);
+	memset(&options, 0, sizeof(options));
+	memset(&asset, 0, sizeof(asset));
+	asset.kind = LF_TEST_DFMOD_TEXT;
+	asset.name = stem;
+	asset.container = container;
+	asset.data = g_bytes_new(edited, strlen(edited));
+	bundle = lf_test_dfmod_build(&options, &asset, 1);
+	g_bytes_unref(asset.data);
+	bundles = g_build_filename(f->root, "dfmods", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(bundles, 0755), ==, 0);
+	bundle_path = g_build_filename(bundles, "wdmod.dfmod", NULL);
+	g_assert_true(g_file_set_contents(bundle_path, g_bytes_get_data(bundle, NULL),
+	                                  (gssize)g_bytes_get_size(bundle), NULL));
+
+	/* a librefall mod's overlay with the custom model */
+	mod_dir = g_build_filename(f->root, "mod-m", NULL);
+	models_dir = g_build_filename(mod_dir, "models", NULL);
+	cube = lf_tg_cube_glb(4.0f, NULL, NULL, FALSE);
+	lf_tg_write(models_dir, "900001.glb", cube);
+	lf_vfs_add_overlay(f->vfs, mod_dir, "mod-m");
+
+	/* the startup path: discover, mount (world data joins the VFS's) */
+	library = lf_dfmod_library_new();
+	lf_dfmod_library_add_directory(library, bundles, TRUE);
+	g_assert_true(lf_dfmod_library_discover(library, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_dfmod_library_mount(library, f->vfs), ==, 1);
+	registry = lf_world_data_get_for_vfs(f->vfs);
+	g_assert_cmpstr(lf_world_data_get_owner(registry, LF_WORLD_DATA_KIND_BLOCK, grid[1]), ==,
+	                "dfmod:wdmod");
+
+	before = build_exterior(f, EXTERIOR_NAME);
+	lf_maps_file_set_world_data(f->maps, registry);
+	lf_blocks_file_set_world_data(f->blocks, registry);
+	served = classic_rmb(f, grid[1]);
+	g_assert_cmpint(lf_rmb_block_get_subrecords(served, &n)[0].x_pos, ==, LF_TL_BUILDING_X + 512);
+	models = lf_rmb_block_get_models(served, 0, LF_RMB_BLOCK_PART_EXTERIOR, &n);
+	g_assert_cmpuint(n, ==, 1);
+	g_assert_cmpuint(models[0].model_id_num, ==, CUSTOM_MODEL_ID);
+
+	/* the town builds with the mod's model in the custom id's place */
+	after = build_exterior(f, EXTERIOR_NAME);
+	g_assert_cmpstr(before, !=, after);
+	mesh = lf_assets_get_mesh(f->assets, CUSTOM_MODEL_ID, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(mesh);
+	g_assert_true(lf_mesh_is_replacement(mesh));
+
+	/* a librefall mod's override of the same block wins over the bundle */
+	g_assert_true(lf_world_data_add_text(registry, file, classic_text, -1, "mod-b",
+	                                     LF_WORLD_DATA_PRIORITY_MODS, &error));
+	g_assert_no_error(error);
+	g_assert_cmpstr(lf_world_data_get_owner(registry, LF_WORLD_DATA_KIND_BLOCK, grid[1]), ==, "mod-b");
+	mod_served = classic_rmb(f, grid[1]);
+	g_assert_cmpint(lf_rmb_block_get_subrecords(mod_served, &n)[0].x_pos, ==, LF_TL_BUILDING_X);
+	lf_world_data_remove_owner(registry, "mod-b");
+
+	/* unmounted, the bundle's entry is gone with its overlay */
+	g_assert_cmpuint(lf_dfmod_library_unmount(library, f->vfs), ==, 1);
+	g_assert_null(lf_world_data_get_owner(registry, LF_WORLD_DATA_KIND_BLOCK, grid[1]));
+	lf_maps_file_set_world_data(f->maps, NULL);
+	lf_blocks_file_set_world_data(f->blocks, NULL);
+}
+
 gint
 main(
 	gint    argc,
@@ -1457,6 +1600,7 @@ main(
 	ADD("/world-data/readers-follow-changes", NULL, test_readers_follow_changes);
 	ADD("/world-data/mod-host", NULL, test_mod_host);
 	ADD("/world-data/script-api", NULL, test_script_api);
+	ADD("/world-data/dfmod-and-models", NULL, test_dfmod_and_models);
 
 #undef ADD
 

@@ -124,7 +124,7 @@ The scan (=lf_overhauls_scan()=) counts what each pack holds (=LfPackContents=: 
 
 * Not covered (yet)
 
-- =.dfmod= bundles (U9.2), replacement and added models (=Models/=, glTF; U9.3), world-data replacement (U9.5), translation packs and outline (=.ttf=) fonts (U9.6).
+- Models (=Models/=, Unity prefabs) and world data (=WorldData/=) inside a pack are not read: models come from mods' glTF files ([[file:models.org][models.org]]), world data from =mods.world-data-path= and mods ([[file:world-data.org][world-data.org]]); =.dfmod= bundles answer the same names as packs, one layer below the mods ([[file:dfmod.org][dfmod.org]]); translation packs are =ui.translation-pack= ([[file:../l10n/00_index.org][l10n/]]).
 - DFU's texture arrays (=nnn-TexArray.png=), dye-coloured paperdoll items (=..._Red.png=, =_Mask=), terrain tile atlases, sky replacements (=Textures/Sky=), the UI window factory's custom windows, button customisation sidecars and =Img/*.xml= size sidecars.
 - Normal, height and metallic maps are found but not drawn.
 - Changes in the picker apply at the next start; nothing is reloaded while the game runs.

@@ -100,38 +100,30 @@ rgb565(
 	out[3] = 255;
 }
 
-/* the four colours of a BC1 colour block; @opaque forces 4-colour mode */
+/* little-endian 32-bit store into a DDS header */
 static void
-bc1_palette(
-	const guint8 *block,
-	gboolean      opaque,
-	guint8        palette[4][4]
+dds_put_u32(
+	guint8  *p,
+	gsize    offset,
+	guint32  v
 ){
-	guint16 c0;
-	guint16 c1;
-	guint k;
-
-	c0 = (guint16)(block[0] | (block[1] << 8));
-	c1 = (guint16)(block[2] | (block[3] << 8));
-	rgb565(c0, palette[0]);
-	rgb565(c1, palette[1]);
-	if (c0 > c1 || opaque) {
-		for (k = 0; k < 3; k++) {
-			palette[2][k] = (guint8)((2 * palette[0][k] + palette[1][k]) / 3);
-			palette[3][k] = (guint8)((palette[0][k] + 2 * palette[1][k]) / 3);
-		}
-		palette[2][3] = 255;
-		palette[3][3] = 255;
-	} else {
-		for (k = 0; k < 3; k++) {
-			palette[2][k] = (guint8)((palette[0][k] + palette[1][k]) / 2);
-			palette[3][k] = 0;
-		}
-		palette[2][3] = 255;
-		palette[3][3] = 0;
-	}
+	p[offset] = (guint8)(v & 0xff);
+	p[offset + 1] = (guint8)((v >> 8) & 0xff);
+	p[offset + 2] = (guint8)((v >> 16) & 0xff);
+	p[offset + 3] = (guint8)((v >> 24) & 0xff);
 }
 
+/* "DDS " magic + DDS_HEADER (124 bytes): the layout LrgDdsImage reads */
+#define DXT_DDS_HEADER_BYTES (4 + 124)
+
+/*
+ * lf_dxt_decode:
+ * Wraps the blocks in a minimal DDS header (one level, FourCC DXT1 or
+ * DXT5) and decodes them with libregnum's LrgDdsImage, so librefall
+ * keeps a single S3TC decoder (M9 integration).  The blocks are copied
+ * once into the header's buffer; textures are decoded once per bundle
+ * build and cached, so the copy does not matter.
+ */
 gboolean
 lf_dxt_decode(
 	gboolean      dxt5,
@@ -141,73 +133,41 @@ lf_dxt_decode(
 	guint         height,
 	guint8       *rgba
 ){
-	guint bw;
-	guint bh;
-	guint bx;
-	guint by;
-	gsize block_size;
+	g_autoptr(GBytes) wrapped = NULL;
+	g_autoptr(LrgDdsImage) image = NULL;
+	g_autoptr(GBytes) pixels = NULL;
+	guint8 *buffer;
+	gsize need;
+	gsize got;
+	const guint8 *decoded;
 
-	bw = (width + 3) / 4;
-	bh = (height + 3) / 4;
-	block_size = dxt5 ? 16 : 8;
-	if (length < (gsize)bw * bh * block_size)
+	need = (gsize)((width + 3) / 4) * ((height + 3) / 4) * (dxt5 ? 16 : 8);
+	if (width == 0 || height == 0 || length < need)
 		return FALSE;
 
-	for (by = 0; by < bh; by++) {
-		for (bx = 0; bx < bw; bx++) {
-			const guint8 *block;
-			const guint8 *colour;
-			guint8 palette[4][4];
-			guint8 alpha[8];
-			guint64 alpha_bits;
-			guint32 indices;
-			guint px;
-			guint py;
-			guint k;
+	buffer = (guint8 *)g_malloc0(DXT_DDS_HEADER_BYTES + need);
+	dds_put_u32(buffer, 0, 0x20534444u);            /* "DDS " */
+	dds_put_u32(buffer, 4, 124);                    /* dwSize */
+	dds_put_u32(buffer, 8, 0x1u | 0x2u | 0x4u | 0x1000u); /* CAPS HEIGHT WIDTH PIXELFORMAT */
+	dds_put_u32(buffer, 12, height);
+	dds_put_u32(buffer, 16, width);
+	dds_put_u32(buffer, 76, 32);                    /* DDS_PIXELFORMAT.dwSize */
+	dds_put_u32(buffer, 80, 0x4u);                  /* DDPF_FOURCC */
+	memcpy(buffer + 84, dxt5 ? "DXT5" : "DXT1", 4);
+	dds_put_u32(buffer, 108, 0x1000u);              /* DDSCAPS_TEXTURE */
+	memcpy(buffer + DXT_DDS_HEADER_BYTES, blocks, need);
+	wrapped = g_bytes_new_take(buffer, DXT_DDS_HEADER_BYTES + need);
 
-			block = blocks + ((gsize)by * bw + bx) * block_size;
-			colour = dxt5 ? block + 8 : block;
-			bc1_palette(colour, dxt5, palette);
-			indices = (guint32)colour[4] | ((guint32)colour[5] << 8) |
-			          ((guint32)colour[6] << 16) | ((guint32)colour[7] << 24);
-
-			alpha_bits = 0;
-			if (dxt5) {
-				alpha[0] = block[0];
-				alpha[1] = block[1];
-				if (alpha[0] > alpha[1]) {
-					for (k = 2; k < 8; k++)
-						alpha[k] = (guint8)(((8 - k) * alpha[0] + (k - 1) * alpha[1]) / 7);
-				} else {
-					for (k = 2; k < 6; k++)
-						alpha[k] = (guint8)(((6 - k) * alpha[0] + (k - 1) * alpha[1]) / 5);
-					alpha[6] = 0;
-					alpha[7] = 255;
-				}
-				for (k = 0; k < 6; k++)
-					alpha_bits |= (guint64)block[2 + k] << (8 * k);
-			}
-
-			for (py = 0; py < 4; py++) {
-				for (px = 0; px < 4; px++) {
-					guint x;
-					guint y;
-					guint idx;
-					guint8 *out;
-
-					x = bx * 4 + px;
-					y = by * 4 + py;
-					if (x >= width || y >= height)
-						continue;
-					idx = (indices >> (2 * (py * 4 + px))) & 3;
-					out = rgba + ((gsize)y * width + x) * 4;
-					memcpy(out, palette[idx], 4);
-					if (dxt5)
-						out[3] = alpha[(alpha_bits >> (3 * (py * 4 + px))) & 7];
-				}
-			}
-		}
-	}
+	image = lrg_dds_image_new_from_bytes(wrapped, NULL);
+	if (image == NULL)
+		return FALSE;
+	pixels = lrg_dds_image_decode(image, 0, NULL);
+	if (pixels == NULL)
+		return FALSE;
+	decoded = (const guint8 *)g_bytes_get_data(pixels, &got);
+	if (got != (gsize)width * height * 4)
+		return FALSE;
+	memcpy(rgba, decoded, got);
 	return TRUE;
 }
 

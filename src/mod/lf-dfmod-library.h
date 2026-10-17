@@ -191,7 +191,13 @@ lf_dfmod_library_get_skipped(LfDfmodLibrary *self);
  *
  * Adds every opened bundle to @vfs as an overlay source (owner
  * "dfmod:NAME"), in load order, so the last bundle wins.  Mount before
- * the librefall mods' overlays so those still win over bundles.
+ * the librefall mods' overlays so those still win over bundles; the
+ * replacement packs (lf_vfs_add_pack()) win over both, as loose files do
+ * in Daggerfall Unity.  Unless `mods.world-data` is off
+ * (lf_dfmod_library_configure()), each bundle's `WorldData/` text assets
+ * are added to the VFS's world-data layer (lf_world_data_get_for_vfs())
+ * at %LF_WORLD_DATA_PRIORITY_DFMOD plus its place in the load order,
+ * under the same owner; lf_dfmod_library_unmount() removes them again.
  *
  * Returns: the number of bundles mounted
  */

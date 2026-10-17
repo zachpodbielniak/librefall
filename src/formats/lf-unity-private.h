@@ -319,9 +319,8 @@ lf_unity_texture_decode(
  * lf_dxt_decode:
  * DXT1 (BC1, with the three-colour transparent mode) and DXT5 (BC3)
  * block decoding into @rgba (@width x @height RGBA8, rows in block
- * order: top row first as stored).  The same decoder as libregnum's
- * LrgDdsImage (feat/m9-morrowind); once that is on master this can wrap
- * the blocks in a DDS header and call lrg_dds_image_decode() instead.
+ * order: top row first as stored).  The blocks are wrapped in a DDS
+ * header and decoded by libregnum's LrgDdsImage (lrg_dds_image_decode()).
  */
 gboolean
 lf_dxt_decode(

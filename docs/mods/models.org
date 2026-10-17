@@ -12,7 +12,8 @@ A mod can bring 3D models in glTF 2.0 (=.glb= or =.gltf=) and librefall uses the
 
 - *Replacement by model id*: =models/<id>.glb= replaces ARCH3D model =<id>= in every exterior block, dungeon block and interior.  It is drawn, and by default collided with, instead of the original; the original's layout data stays in charge (doors, prop placement, house prices).
 - *Billboard replacement*: =models/<archive>_<record>.glb= turns the flat TEXTURE.=<archive>= record =<record>= (a tree, a barrel, a lamp post) into a 3D model standing on the flat's base.
-- *Added models*: =models/<name>.glb= is the model =<name>=, which world-data overrides ([[file:../design/m9-contract.org][U9.5]]) and scripts (=lf.models.place=) place where they like.
+- *Added models*: =models/<name>.glb= is the model =<name>=, which scripts (=lf.models.place=) and C code (=lf_scene_add_named_model()=) place where they like.
+- *Models world data adds*: a world-data override ([[file:world-data.org][world-data.org]]) places models by id, as Daggerfall Unity's does: a block record may name an id ARCH3D lacks (a mod's custom model id), and =models/<id>.glb= then provides it exactly like a replacement (=lf_assets_get_mesh()= asks the registry with no original).  Without a model file for such an id the record draws nothing.
 
 Models come from the mod's data overlay (the =data/= directory next to =mod.yaml=, see [[file:overview.org][overview.org]]), like replacement textures; the last mod loaded wins.  File and directory names ignore case.  A plain run has no model files and draws the base game unchanged.
 

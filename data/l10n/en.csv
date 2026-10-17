@@ -187,6 +187,7 @@ Controls,Controls
 Keys,Keys
 Gameplay,Gameplay
 Enhance,Enhance
+Look,Look
 Resolution,Resolution
 Full screen,Full screen
 Vertical sync,Vertical sync
@@ -200,6 +201,9 @@ Large HUD,Large HUD
 Tooltips,Tooltips
 Retro mode,Retro mode
 16-item lists,16-item lists
+Graphics preset,Graphics preset
+Render scale,Render scale
+Main menu,Main menu
 Master volume,Master volume
 Music volume,Music volume
 Sound volume,Sound volume
@@ -247,6 +251,19 @@ Bow in left hand,Bow in left hand
 Dungeon textures,Dungeon textures
 Smaller dungeons,Smaller dungeons
 Varied random enemies,Varied random enemies
+Replacement packs,Replacement packs
+Colour preset,Colour preset
+Brightness,Brightness
+Gamma,Gamma
+Contrast,Contrast
+Colour strength,Colour strength
+Warmth,Warmth
+Dungeon light floor,Dungeon light floor
+Night light floor,Night light floor
+Way-out compass,Way-out compass
+Dungeon sense,Dungeon sense
+Sense cooldown (s),Sense cooldown (s)
+Lever echo,Lever echo
 On,On
 Off,Off
 Auto,Auto
@@ -278,6 +295,7 @@ Cancelled.,Cancelled.
 %s: %s; saved.,%s: %s; saved.
 * takes effect on the next start,* takes effect on the next start
 "Click an action, then press its new key.","Click an action, then press its new key."
+Overhauls,Overhauls
 You cannot save now.,You cannot save now.
 "Key bindings: Options, Keys page.","Key bindings: Options, Keys page."
 Quit the game?,Quit the game?

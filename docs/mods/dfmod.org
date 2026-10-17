@@ -73,7 +73,24 @@ Each bundle caches into =$XDG_CACHE_HOME/librefall/dfmod/<name>-<size>-<mtime>/=
 
 * Joining the loose-file layer (U9.1)
 
-U9.1 adds the loose-file replacement rules (=TEXTURE.nnn_r-f.png=, =Img/*.IMG.png=, =CifRci/*=, sound by DFU clip name, music, UI packs).  Its lookups go through =lf_vfs_find_override()= with Daggerfall Unity's paths, which is exactly what bundles answer, so mounting the bundles is the whole integration.  If U9.1 mounts a DFU install's =StreamingAssets= as a directory overlay, mount it before =lf_dfmod_library_mount()= when bundles should win over loose files (Daggerfall Unity's own rule: mods over loose files), or after for the opposite.  A DFU install path option U9.1 adds can feed =dfmod.dfu-path= (or replace it; =lf_dfmod_library_find_dfu_mods_dir()= takes any install directory).
+U9.1's loose-file lookups (=TEXTURE.nnn_r-f.png=, =Img/*.IMG.png=, =CifRci/*=, sound by DFU clip name, songs, UI packs) go through =lf_vfs_find_override_first()= with Daggerfall Unity's paths, and a mounted bundle is searched in the same layer walk as the mods' directories (=search_layer()= in =src/vfs/lf-vfs.c= asks a source's =find_file()= where a directory would be resolved), so bundle assets are found under exactly the names a loose-file pack uses.  The order, decided at the M9 integration:
+
+| Layer | Wins over |
+|-------+-----------|
+| replacement packs (=replacements.dir=, U9.1) | everything below: loose files beat mods, as in Daggerfall Unity, whose =TextureReplacement= and =SoundReplacement= try loose files before =ModManager= |
+| librefall mods' =data/= overlays, latest loaded first | bundles |
+| =.dfmod= bundles, latest loaded first | ARENA2 |
+| ARENA2 | |
+
+Neither U9.1 nor U9.6 added a Daggerfall Unity install option, so =dfmod.dfu-path= stays the only one (=quests.dfu-path= is the quest-text reader's own and is not folded in).  Sounds a bundle exposes as =.mp3= (MPEG FSB5 banks) are found but not played: the sound library reads WAV and Ogg Vorbis only.
+
+* World data
+
+Unless =mods.world-data= is off, =lf_dfmod_library_mount()= also hands every =WorldData/= text asset with a world-data file name (=NAME.RMB.json=, =location-R-I.json=, ...) to the VFS's world-data layer (=lf_world_data_get_for_vfs()=, [[file:world-data.org][world-data.org]]) with the bundle's owner =dfmod:<name>= and priority =LF_WORLD_DATA_PRIORITY_DFMOD= (500) plus the bundle's place in the load order: a later bundle wins, every librefall mod (1000 ..) and the loose directory win over bundles.  A file that does not parse is a message naming the bundle; the classic data stays.  =lf_dfmod_library_unmount()= removes the bundle's entries.  Covered by =/world-data/dfmod-and-models= in =tests/test-world-data.c=.
+
+* Translation packs
+
+Translation packs are not read from bundles or mod overlays: =LfL10n= is process-wide and loads one pack directory (=ui.translation-pack=) before the mods mount.  A pack shipped as a bundle is used by extracting it (=lf-dump dfmod FILE --out DIR=) and pointing =ui.translation-pack= at =DIR=.
 
 * Limits
 

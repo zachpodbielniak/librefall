@@ -43,6 +43,16 @@ G_BEGIN_DECLS
 #define LF_WORLD_DATA_PRIORITY_MODS (1000)
 
 /**
+ * LF_WORLD_DATA_PRIORITY_DFMOD:
+ *
+ * The priority of the first Daggerfall Unity .dfmod bundle's WorldData
+ * assets (lf_dfmod_library_mount()); every later bundle gets one more.
+ * Below %LF_WORLD_DATA_PRIORITY_MODS, so librefall mods win over
+ * bundles, as their files do in the VFS.
+ */
+#define LF_WORLD_DATA_PRIORITY_DFMOD (500)
+
+/**
  * LF_WORLD_DATA_PRIORITY_LOOSE:
  *
  * The priority of the loose-file directory (mods.world-data-path): as in
