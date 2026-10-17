@@ -77,7 +77,8 @@ typedef struct {
 	X(quest, "print a quest's IR and warnings: FILE is a .QBN (ARENA2 beside it) or a quest NAME (ARENA2 from $LIBREFALL_ARENA2); --source qbn|dfu|qbn+dfu-override, --dfu-path PATH") \
 	X(buildings, "list a town's buildings (names, types, quality, owners, hours): FILE is an ARENA2 directory, --location NAME the town (M6)") \
 	X(mainquest, "list the main quest's story quests of an ARENA2 directory with their videos and the endings' global variables (M7)") \
-	X(worlddata, "dump a location (--location NAME or R:I) or a block (--location NAME.RMB, --record N for one building) of an ARENA2 directory as a world-data override (--format json|yaml, --out DIR writes the DFU file name); --stats DIR checks every world-data file in DIR (M9)")
+	X(worlddata, "dump a location (--location NAME or R:I) or a block (--location NAME.RMB, --record N for one building) of an ARENA2 directory as a world-data override (--format json|yaml, --out DIR writes the DFU file name); --stats DIR checks every world-data file in DIR (M9)") \
+	X(roads, "summarise the road and track network an ARENA2 directory generates (cached); --location \"FROM>TO\" plans a route, --out DIR writes roads.png (M10)")
 
 #define LF_DUMP_DECLARE_COMMAND(name, usage) \
 	gint lf_dump_cmd_##name(const LfDumpOptions *opts, const gchar *path);

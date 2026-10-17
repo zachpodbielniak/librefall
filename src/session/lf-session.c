@@ -1731,6 +1731,10 @@ create_m7(LfSession *self)
 	lf_bulletin_boards_attach(self);
 	lf_animal_sounds_attach(self);
 	lf_book_catalog_attach_naming(self);
+	/* M10 (U10.2): roads and real-time travel (save section "journey",
+	 * which also holds the Portal Stone's places) */
+	lf_portal_stone_attach(self);
+	lf_journey_attach(self);
 }
 
 /*

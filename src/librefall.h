@@ -460,6 +460,11 @@
 /* M9 (U9.5): the world-data replacement layer */
 #include "worlddata/lf-world-data.h"
 
+/* M10 (U10.2): roads, real-time travel, the Portal Stone, carriages */
+#include "travel/lf-roads.h"
+#include "travel/lf-journey.h"
+#include "travel/lf-portal-stone.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

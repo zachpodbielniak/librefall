@@ -301,6 +301,42 @@ LfScene *
 lf_world_get_scene(LfWorld *self);
 
 /**
+ * lf_world_set_roads:
+ * @self: an #LfWorld
+ * @roads: (nullable): the road network the exterior paints, %NULL for
+ *   none
+ *
+ * M10 (U10.2): the overworld's sampler paints @roads into the map
+ * pixels it loads from now on (lf_terrain_sampler_set_roads()); pixels
+ * already loaded keep their tiles until they stream again.
+ */
+void
+lf_world_set_roads(
+	LfWorld       *self,
+	LfRoadNetwork *roads
+);
+
+/**
+ * lf_world_get_woods:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none) (nullable): WOODS.WLD, %NULL when the world
+ *   was created without it
+ */
+LfWoodsFile *
+lf_world_get_woods(LfWorld *self);
+
+/**
+ * lf_world_get_roads:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none) (nullable): the road network set with
+ *   lf_world_set_roads()
+ */
+LfRoadNetwork *
+lf_world_get_roads(LfWorld *self);
+
+/**
  * lf_world_get_overworld:
  * @self: an #LfWorld
  *
