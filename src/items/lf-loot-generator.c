@@ -713,9 +713,22 @@ generate_matrix(
 	LfRandom         *random,
 	LfItemCollection *destination
 ){
+	LfHookEvent *event;
 	gint gold;
 
+	/* U8.7: the level loot is rolled for, then the gold, as mods see them */
+	event = lf_formula_hooks_begin(LF_HOOK_FORMULA_LOOT_LEVEL);
+	if (event != NULL) {
+		level = lf_formula_hooks_finish_int(event, level);
+		level = MAX(1, level);
+	}
 	gold = lf_random_range(random, m->min_gold, m->max_gold + 1) * level;
+	event = lf_formula_hooks_begin(LF_HOOK_FORMULA_GOLD);
+	if (event != NULL) {
+		lf_hook_event_set_int(event, "level", level);
+		gold = lf_formula_hooks_finish_int(event, gold);
+		gold = MAX(0, gold);
+	}
 	if (gold > 0)
 		put(destination, lf_item_new_gold(self->templates, gold));
 

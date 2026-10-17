@@ -1,0 +1,23 @@
+# more-gold/mod.yaml - a built-in mod: more gold in loot
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Built in (data/mods): off until switched on.  See docs/mods/builtin-mods.org.
+
+id: more-gold
+name: "More gold"
+version: "0.1.0"
+author: "Zach Podbielniak"
+description: "Treasure piles and the foes' bodies carry more gold."
+type: script
+entry_point: main.lua
+
+settings:
+  - name: multiplier
+    type: float
+    default: 2
+    min: 1
+    max: 10
+    label: "Gold found"
+    description: "How many times the classic gold a loot roll gives."

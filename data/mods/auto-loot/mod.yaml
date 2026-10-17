@@ -1,0 +1,23 @@
+# auto-loot/mod.yaml - a built-in mod: take loot by walking over it
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Built in (data/mods): off until switched on.  See docs/mods/builtin-mods.org.
+
+id: auto-loot
+name: "Auto-loot"
+version: "0.1.0"
+author: "Zach Podbielniak"
+description: "Takes everything from bodies and treasure piles the player walks up to."
+type: script
+entry_point: main.lua
+
+settings:
+  - name: interval
+    type: float
+    default: 0.5
+    min: 0.1
+    max: 5
+    label: "Check every"
+    description: "Seconds between looks for loot within reach."

@@ -111,9 +111,9 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ui.achievement-toast-seconds= | number | =5= | 1 .. 60 | Seconds an achievement toast stays on the screen, its fades included (M8) |
 | =enhancements.enemy-infighting= | boolean | =true= |  | Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting) |
 | =enhancements.enhanced-combat-ai= | boolean | =true= |  | Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI) |
-| =enhancements.dungeon-ambient-light-scale= | number | =1= | 0 .. 1 | Scale of the ambient light inside dungeons (0: only torches and light sources) |
+| =enhancements.dungeon-ambient-light-scale= | number | =1= | 0 .. 4 | Scale of the ambient light inside dungeons (0: only torches and light sources, 1: classic, above: brighter) |
 | =enhancements.night-ambient-light-scale= | number | =1= | 0 .. 1 | Scale of the exterior ambient light at night |
-| =enhancements.player-torch-light-scale= | number | =1= | 0 .. 1 | Scale of the light the player carries in dungeons and at night (0: none) |
+| =enhancements.player-torch-light-scale= | number | =1= | 0 .. 4 | Scale of the light the player carries in dungeons and at night (0: none, 1: classic, above: farther) |
 | =enhancements.player-torch-from-items= | boolean | =false= |  | The player's light needs an equipped light source item (torch, lantern, candle) instead of always being on |
 | =enhancements.loiter-limit-hours= | integer | =3= | 1 .. 999 | Longest loiter of the rest window, in hours |
 | =enhancements.spell-lighting= | boolean | =true= |  | Spell missiles, impacts and the casting hand give light (Daggerfall Unity's EnableSpellLighting) |
@@ -146,6 +146,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =mods.enabled= | boolean | =true= |  | Load mods at startup |
 | =mods.search-paths= | list of strings | =[]= |  | Extra mod directories (searched after $XDG_DATA_HOME/librefall/mods) |
 | =mods.disabled= | list of strings | =[]= |  | Mod ids that are never loaded |
+| =mods.builtin-enabled= | list of strings | =[]= |  | Built-in mods (shipped in data/mods) that are switched on; the others stay off |
 | =debug.seed= | integer | =0= | 0 .. 2147483647 | Seed of the simulation's random source (0: seed from the clock) |
 | =debug.fixed-dt= | number | =0= | 0 .. 1 | Fixed simulation tick in seconds, for reproducible runs (0: follow the frame time) |
 | =debug.god-mode= | boolean | =false= |  | The player takes no damage |

@@ -925,6 +925,8 @@ load_mods(
 	guint i;
 
 	host = lf_mod_host_new(config, hooks, vfs);
+	/* U8.7: the built-in mods (data/mods), off unless mods.builtin-enabled */
+	lf_mod_host_add_bundled_search_paths(host);
 	lf_mod_host_discover(host, &error);
 	if (error != NULL) {
 		g_printerr("librefall: mod discovery: %s\n", error->message);

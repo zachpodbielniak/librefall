@@ -37,6 +37,12 @@ struct _LfModHost {
 	GPtrArray      *script_owners; /* owner tags in load order */
 	LfSession      *session;       /* weak pointer, from set_session() */
 	LfGame         *game;          /* weak pointer, from set_game() */
+
+	/* U8.7: mod settings and the built-in mods */
+	LfModSettings  *settings;      /* owned */
+	GPtrArray      *bundled_paths; /* gchar*, from add_bundled_search_paths() */
+	GHashTable     *builtin;       /* mod id set: discovered under a bundled path */
+	gboolean        loaded_all;    /* load_all() ran: enabling a built-in loads it */
 };
 
 G_DEFINE_FINAL_TYPE(LfModHost, lf_mod_host, G_TYPE_OBJECT)
@@ -163,6 +169,7 @@ on_prepare_scripting(
 
 	prepare_crispy(scripting, "mods");
 	api = lf_script_api_new(self->hooks, self->config, mod_id);
+	lf_script_api_set_mod_settings(api, self->settings);
 	if (self->session != NULL)
 		lf_script_api_set_session(api, self->session);
 	if (self->game != NULL)
@@ -276,6 +283,7 @@ lf_mod_host_dispose(GObject *object)
 	g_clear_object(&self->vfs);
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->config);
+	g_clear_object(&self->settings);
 
 	G_OBJECT_CLASS(lf_mod_host_parent_class)->dispose(object);
 }
@@ -291,6 +299,8 @@ lf_mod_host_finalize(GObject *object)
 	g_hash_table_unref(self->api_errors);
 	g_hash_table_unref(self->scripts);
 	g_ptr_array_unref(self->script_owners);
+	g_ptr_array_unref(self->bundled_paths);
+	g_hash_table_unref(self->builtin);
 
 	G_OBJECT_CLASS(lf_mod_host_parent_class)->finalize(object);
 }
@@ -314,6 +324,109 @@ lf_mod_host_init(LfModHost *self)
 	/* the owner tag string is shared by the table key and script_owners */
 	self->scripts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
 	self->script_owners = g_ptr_array_new();
+	self->bundled_paths = g_ptr_array_new_with_free_func(g_free);
+	self->builtin = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+}
+
+/* --- U8.7: built-in mods and settings --- */
+
+/* TRUE when @path lies inside @dir */
+static gboolean
+path_is_inside(
+	const gchar *path,
+	const gchar *dir
+){
+	g_autofree gchar *prefix = NULL;
+
+	if (path == NULL || dir == NULL)
+		return FALSE;
+	prefix = g_str_has_suffix(dir, G_DIR_SEPARATOR_S) ? g_strdup(dir)
+	                                                 : g_strconcat(dir, G_DIR_SEPARATOR_S, NULL);
+	return g_str_has_prefix(path, prefix);
+}
+
+/*
+ * classify_builtin:
+ * A mod found under a bundled path is built in: it stays disabled
+ * unless its id is listed in mods.builtin-enabled (and mods.disabled
+ * still wins).  A user's mod of the same id shadows it (discovered
+ * first), so it is then not built in.
+ */
+static void
+classify_builtin(LfModHost *self)
+{
+	g_autoptr(GPtrArray) order = NULL;
+	g_auto(GStrv) enabled = NULL;
+	g_auto(GStrv) disabled = NULL;
+	guint i;
+	guint j;
+
+	g_hash_table_remove_all(self->builtin);
+	g_object_get(self->config, "mods-builtin-enabled", &enabled, "mods-disabled", &disabled, NULL);
+	order = lrg_mod_manager_get_load_order(self->manager);
+	for (i = 0; i < order->len; i++) {
+		const gchar *mod_id;
+		LrgMod *mod;
+		gboolean bundled;
+
+		mod_id = (const gchar *)g_ptr_array_index(order, i);
+		mod = lrg_mod_manager_get_mod(self->manager, mod_id);
+		if (mod == NULL)
+			continue;
+		bundled = FALSE;
+		for (j = 0; j < self->bundled_paths->len && !bundled; j++)
+			bundled = path_is_inside(lrg_mod_get_base_path(mod),
+			                         (const gchar *)g_ptr_array_index(self->bundled_paths, j));
+		if (!bundled)
+			continue;
+		g_hash_table_add(self->builtin, g_strdup(mod_id));
+		if (enabled == NULL || !g_strv_contains((const gchar * const *)enabled, mod_id) ||
+		    (disabled != NULL && g_strv_contains((const gchar * const *)disabled, mod_id)))
+			lrg_mod_manager_disable_mod(self->manager, mod_id);
+		else
+			lrg_mod_manager_enable_mod(self->manager, mod_id);
+	}
+}
+
+/*
+ * register_settings:
+ * Every discovered mod's settings schema (enabled or not: the Mods page
+ * shows the settings of a mod before it is switched on).  A bad schema
+ * fails the mod (lrg_mod_mark_failed()); load_all() then reports it.
+ */
+static void
+register_settings(LfModHost *self)
+{
+	g_autoptr(GPtrArray) order = NULL;
+	g_auto(GStrv) previous = NULL;
+	guint i;
+
+	/* mods gone since the last discovery lose their schema (values stay) */
+	previous = lf_mod_settings_list_mods(self->settings);
+	for (i = 0; previous[i] != NULL; i++) {
+		if (lrg_mod_manager_get_mod(self->manager, previous[i]) == NULL)
+			lf_mod_settings_unregister_mod(self->settings, previous[i]);
+	}
+
+	order = lrg_mod_manager_get_load_order(self->manager);
+	for (i = 0; i < order->len; i++) {
+		g_autoptr(GError) error = NULL;
+		const gchar *mod_id;
+		LrgMod *mod;
+		LrgModManifest *manifest;
+
+		mod_id = (const gchar *)g_ptr_array_index(order, i);
+		mod = lrg_mod_manager_get_mod(self->manager, mod_id);
+		manifest = mod != NULL ? lrg_mod_get_manifest(mod) : NULL;
+		if (manifest == NULL)
+			continue;
+		if (!lf_mod_settings_register_from_manifest(self->settings, mod_id,
+		                                            lrg_mod_manifest_get_extra(manifest), &error)) {
+			g_message("%s", error->message);
+			lf_mod_settings_unregister_mod(self->settings, mod_id);
+			lrg_mod_mark_failed(mod, error->message);
+		}
+	}
 }
 
 /* --- public API --- */
@@ -340,6 +453,19 @@ lf_mod_host_new(
 	g_signal_connect(self->manager, "mod-unloaded", G_CALLBACK(on_mod_unloaded), self);
 	g_signal_connect(self->manager, "mod-prepare-scripting",
 	                 G_CALLBACK(on_prepare_scripting), self);
+
+	/* U8.7: the player's mod settings (the account's file, later the profile's) */
+	self->settings = lf_mod_settings_new();
+	lf_mod_settings_set_hooks(self->settings, self->hooks);
+	{
+		g_autofree gchar *path = NULL;
+		g_autoptr(GError) error = NULL;
+
+		path = lf_mod_settings_get_default_path();
+		lf_mod_settings_set_path(self->settings, path);
+		if (!lf_mod_settings_load(self->settings, &error))
+			g_warning("mod settings: %s (the defaults are used)", error->message);
+	}
 	return self;
 }
 
@@ -374,6 +500,9 @@ lf_mod_host_get_search_paths(LfModHost *self)
 	}
 	for (i = 0; i < self->extra_paths->len; i++)
 		g_ptr_array_add(paths, g_strdup((const gchar *)g_ptr_array_index(self->extra_paths, i)));
+	/* U8.7: the built-in mods last, so a user's copy of one wins */
+	for (i = 0; i < self->bundled_paths->len; i++)
+		g_ptr_array_add(paths, g_strdup((const gchar *)g_ptr_array_index(self->bundled_paths, i)));
 
 	g_ptr_array_add(paths, NULL);
 	return (gchar **)g_ptr_array_free(paths, FALSE);
@@ -408,6 +537,10 @@ lf_mod_host_discover(
 	for (i = 0; disabled != NULL && disabled[i] != NULL; i++)
 		lrg_mod_manager_disable_mod(self->manager, disabled[i]);
 
+	/* U8.7: built-in mods are off unless mods.builtin-enabled names them;
+	 * every manifest's settings schema is checked now */
+	classify_builtin(self);
+	register_settings(self);
 	return count;
 }
 
@@ -425,6 +558,7 @@ lf_mod_host_load_all(
 
 	g_ptr_array_set_size(self->failures, 0);
 	g_object_get(self->config, "mods-enabled", &enabled, NULL);
+	self->loaded_all = TRUE;
 
 	/* --- each mod in dependency order; failures never stop the walk --- */
 	order = enabled ? lrg_mod_manager_get_load_order(self->manager)
@@ -741,6 +875,7 @@ lf_mod_host_load_script_file(
 	prepare_crispy(scripting, "scripts");
 
 	api = lf_script_api_new(self->hooks, self->config, owner);
+	lf_script_api_set_mod_settings(api, self->settings);
 	if (self->session != NULL)
 		lf_script_api_set_session(api, self->session);
 	if (self->game != NULL)
@@ -775,4 +910,161 @@ lf_mod_host_load_script_file(
 	}
 	g_debug("script %s loaded as %s", path, owner);
 	return g_steal_pointer(&owner);
+}
+
+/* =========================================================================
+ * U8.7: built-in mods and mod settings
+ * ========================================================================= */
+
+void
+lf_mod_host_add_bundled_search_paths(LfModHost *self)
+{
+	g_autofree gchar *installed = NULL;
+
+	g_return_if_fail(LF_IS_MOD_HOST(self));
+
+	/* install-data copies data/mods to $(datadir)/librefall/mods */
+	installed = g_build_filename(LF_DATADIR, "librefall", "mods", NULL);
+	if (g_file_test(installed, G_FILE_TEST_IS_DIR))
+		lf_mod_host_add_bundled_search_path(self, installed);
+#ifdef LF_DEV_PROJECT_DIR
+	{
+		g_autofree gchar *tree = NULL;
+
+		/* a development build also finds them in its source tree */
+		tree = g_build_filename(LF_DEV_PROJECT_DIR, "data", "mods", NULL);
+		if (g_file_test(tree, G_FILE_TEST_IS_DIR))
+			lf_mod_host_add_bundled_search_path(self, tree);
+	}
+#endif
+}
+
+void
+lf_mod_host_add_bundled_search_path(
+	LfModHost   *self,
+	const gchar *path
+){
+	guint i;
+
+	g_return_if_fail(LF_IS_MOD_HOST(self));
+	g_return_if_fail(path != NULL);
+
+	for (i = 0; i < self->bundled_paths->len; i++) {
+		if (g_strcmp0((const gchar *)g_ptr_array_index(self->bundled_paths, i), path) == 0)
+			return;
+	}
+	g_ptr_array_add(self->bundled_paths, g_strdup(path));
+}
+
+LfModSettings *
+lf_mod_host_get_settings(LfModHost *self)
+{
+	g_return_val_if_fail(LF_IS_MOD_HOST(self), NULL);
+	return self->settings;
+}
+
+gboolean
+lf_mod_host_is_builtin(
+	LfModHost   *self,
+	const gchar *mod_id
+){
+	g_return_val_if_fail(LF_IS_MOD_HOST(self), FALSE);
+	return mod_id != NULL && g_hash_table_contains(self->builtin, mod_id);
+}
+
+gchar **
+lf_mod_host_list_builtin(LfModHost *self)
+{
+	g_autoptr(GPtrArray) order = NULL;
+	GPtrArray *ids;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_MOD_HOST(self), NULL);
+
+	/* in load order, as lf_mod_host_list_mods() */
+	ids = g_ptr_array_new();
+	order = lrg_mod_manager_get_load_order(self->manager);
+	for (i = 0; i < order->len; i++) {
+		const gchar *mod_id;
+
+		mod_id = (const gchar *)g_ptr_array_index(order, i);
+		if (g_hash_table_contains(self->builtin, mod_id))
+			g_ptr_array_add(ids, g_strdup(mod_id));
+	}
+	g_ptr_array_add(ids, NULL);
+	return (gchar **)g_ptr_array_free(ids, FALSE);
+}
+
+gboolean
+lf_mod_host_is_enabled(
+	LfModHost   *self,
+	const gchar *mod_id
+){
+	LrgMod *mod;
+
+	g_return_val_if_fail(LF_IS_MOD_HOST(self), FALSE);
+
+	mod = mod_id != NULL ? lrg_mod_manager_get_mod(self->manager, mod_id) : NULL;
+	return mod != NULL && lrg_mod_is_enabled(mod);
+}
+
+/*
+ * lf_mod_host_set_builtin_enabled:
+ * The Mods page's switch.  The list option is rewritten (the player's
+ * choice is a config value like any other) and the mod loads or unloads
+ * at once when the host already loaded the others.
+ */
+gboolean
+lf_mod_host_set_builtin_enabled(
+	LfModHost    *self,
+	const gchar  *mod_id,
+	gboolean      enabled,
+	GError      **error
+){
+	g_auto(GStrv) current = NULL;
+	g_autoptr(GPtrArray) list = NULL;
+	LrgMod *mod;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_MOD_HOST(self), FALSE);
+	g_return_val_if_fail(mod_id != NULL, FALSE);
+
+	if (!g_hash_table_contains(self->builtin, mod_id)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "%s is not a built-in mod", mod_id);
+		return FALSE;
+	}
+	mod = lrg_mod_manager_get_mod(self->manager, mod_id);
+
+	/* --- the option: the id added or removed, the order kept --- */
+	g_object_get(self->config, "mods-builtin-enabled", &current, NULL);
+	list = g_ptr_array_new();
+	for (i = 0; current != NULL && current[i] != NULL; i++) {
+		if (g_strcmp0(current[i], mod_id) != 0)
+			g_ptr_array_add(list, current[i]);
+	}
+	if (enabled)
+		g_ptr_array_add(list, (gpointer)mod_id);
+	g_ptr_array_add(list, NULL);
+	g_object_set(self->config, "mods-builtin-enabled", (gchar **)list->pdata, NULL);
+
+	/* --- the mod itself --- */
+	if (!enabled) {
+		if (lrg_mod_is_loaded(mod))
+			lf_mod_host_unload_mod(self, mod_id);
+		lrg_mod_manager_disable_mod(self->manager, mod_id);
+		return TRUE;
+	}
+	lrg_mod_manager_enable_mod(self->manager, mod_id);
+	if (!self->loaded_all || lrg_mod_is_loaded(mod))
+		return TRUE;
+	if (lrg_mod_get_state(mod) == LRG_MOD_STATE_FAILED) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s: %s", mod_id,
+		            lrg_mod_get_error(mod) != NULL ? lrg_mod_get_error(mod) : "invalid mod");
+		return FALSE;
+	}
+	if (!load_one(self, mod)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s did not load", mod_id);
+		return FALSE;
+	}
+	return TRUE;
 }

@@ -1,0 +1,23 @@
+# no-fall-damage/mod.yaml - a built-in mod: falls do not hurt
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Built in (data/mods): off until switched on.  See docs/mods/builtin-mods.org.
+
+id: no-fall-damage
+name: "No fall damage"
+version: "0.1.0"
+author: "Zach Podbielniak"
+description: "Landing from a fall does no damage (or only a part of it)."
+type: script
+entry_point: main.lua
+
+settings:
+  - name: fraction
+    type: float
+    default: 0
+    min: 0
+    max: 1
+    label: "Damage kept"
+    description: "The part of the classic fall damage that is still taken (0: none)."

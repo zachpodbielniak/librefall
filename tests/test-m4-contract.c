@@ -145,8 +145,9 @@ test_config_defaults(void)
 	g_assert_false(lf_config_set_from_string(config, "enhancements.loiter-limit-hours", "0",
 	                                         &error));
 	g_clear_error(&error);
+	/* U8.7: the light scales reach 4 (brighter than classic) */
 	g_assert_false(lf_config_set_from_string(config,
-	                                         "enhancements.dungeon-ambient-light-scale", "2",
+	                                         "enhancements.dungeon-ambient-light-scale", "5",
 	                                         &error));
 	g_clear_error(&error);
 

@@ -315,12 +315,21 @@ emit_landed(
 	gfloat         fall_distance
 ){
 	g_autoptr(LfHookEvent) event = NULL;
+	LfHookEvent *formula;
 	gint damage;
 
 	/* PlayerHealth.ApplyPlayerFallDamage; applied by entities in M3 */
 	damage = 0;
 	if (fall_distance > LF_PLAYER_MOTOR_FALL_DAMAGE_THRESHOLD)
 		damage = (gint)(FALL_DAMAGE_PER_UNIT * (fall_distance - LF_PLAYER_MOTOR_FALL_DAMAGE_THRESHOLD));
+
+	/* U8.7: the fall's damage as mods see it (also for short falls) */
+	formula = lf_formula_hooks_begin(LF_HOOK_FORMULA_FALL_DAMAGE);
+	if (formula != NULL) {
+		lf_hook_event_set_double(formula, "fall-distance", (gdouble)fall_distance);
+		damage = lf_formula_hooks_finish_int(formula, damage);
+		damage = MAX(0, damage);
+	}
 
 	if (self->hooks == NULL)
 		return;
@@ -717,6 +726,7 @@ update_speed(
 	LfPlayerMotor      *self,
 	const LfMotorInput *input
 ){
+	LfHookEvent *event;
 	gboolean in_water;
 	gfloat speed;
 
@@ -742,6 +752,17 @@ update_speed(
 	}
 	if (in_water && (self->magic & LF_ENTITY_EFFECT_FLAGS_WATER_WALKING) == 0)
 		speed = lf_motor_swim_speed(self, speed);
+
+	/* U8.7: a faster (or slower) walk is a mod's business */
+	event = lf_formula_hooks_begin(LF_HOOK_FORMULA_MOVE_SPEED);
+	if (event != NULL) {
+		lf_hook_event_set_boolean(event, "running", self->running);
+		lf_hook_event_set_boolean(event, "sneaking", self->sneaking);
+		lf_hook_event_set_boolean(event, "crouched", self->crouched);
+		lf_hook_event_set_boolean(event, "swimming", in_water);
+		speed = (gfloat)lf_formula_hooks_finish_double(event, (gdouble)speed);
+		speed = MAX(0.0f, speed);
+	}
 	self->speed = speed;
 }
 

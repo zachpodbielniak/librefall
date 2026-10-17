@@ -591,6 +591,8 @@ lf_economy_trade_price(
 	gint personality;
 	gint delta_mercantile;
 	gint delta_personality;
+	gint price;
+	LfHookEvent *event;
 
 	player = lf_economy_player(session);
 	mercantile = player != NULL ? lf_entity_get_skill(player, LF_SKILL_MERCANTILE) : 0;
@@ -603,15 +605,28 @@ lf_economy_trade_price(
 		                    ((mercantile << 8) / 200 + 128)) >> 8;
 		delta_personality = ((((100 - merchant_personality) << 8) / 200 + 128) *
 		                     ((personality << 8) / 200 + 128)) >> 8;
-		return (gint)((((gint64)((179 * delta_mercantile) >> 8) +
-		                ((51 * delta_personality) >> 8)) * cost) >> 8);
+		price = (gint)((((gint64)((179 * delta_mercantile) >> 8) +
+		                 ((51 * delta_personality) >> 8)) * cost) >> 8);
+	} else {
+		delta_mercantile = (((merchant_mercantile << 8) / 200 + 128) *
+		                    (((100 - mercantile) << 8) / 200 + 128)) >> 8;
+		delta_personality = ((((merchant_personality << 8) / 200 + 128) *
+		                      (((100 - personality) << 8) / 200 + 128)) >> 8) << 6;
+		price = (gint)((((gint64)((192 * delta_mercantile) >> 8) + (delta_personality >> 8)) * cost) >> 8);
 	}
-	delta_mercantile = (((merchant_mercantile << 8) / 200 + 128) *
-	                    (((100 - mercantile) << 8) / 200 + 128)) >> 8;
-	delta_personality = ((((merchant_personality << 8) / 200 + 128) *
-	                      (((100 - personality) << 8) / 200 + 128)) >> 8) << 6;
-	return (gint)((((gint64)((192 * delta_mercantile) >> 8) + (delta_personality >> 8)) * cost) >> 8);
+
+	/* U8.7: a mod's prices */
+	event = lf_formula_hooks_begin(LF_HOOK_FORMULA_PRICE);
+	if (event != NULL) {
+		lf_hook_event_set_int(event, "cost", cost);
+		lf_hook_event_set_int(event, "quality", quality);
+		lf_hook_event_set_boolean(event, "selling", selling);
+		price = lf_formula_hooks_finish_int(event, price);
+		price = MAX(0, price);
+	}
+	return price;
 }
+
 
 /* CalculateItemRepairTime: damage * a day / 1000, at least a day */
 gint

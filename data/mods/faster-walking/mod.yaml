@@ -1,0 +1,29 @@
+# faster-walking/mod.yaml - a built-in mod: walk and run faster
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Built in (data/mods): off until switched on in the Mods page or
+# listed in mods.builtin-enabled.  See docs/mods/builtin-mods.org.
+
+id: faster-walking
+name: "Faster walking"
+version: "0.1.0"
+author: "Zach Podbielniak"
+description: "Multiplies the player's walking and running speed."
+type: script
+entry_point: main.lua
+
+settings:
+  - name: multiplier
+    type: float
+    default: 1.5
+    min: 1
+    max: 4
+    label: "Speed"
+    description: "How much faster the player moves (1 is the classic speed)."
+  - name: swimming
+    type: bool
+    default: false
+    label: "Swim faster too"
+    description: "Also speed up swimming."

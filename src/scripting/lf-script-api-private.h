@@ -82,7 +82,9 @@ G_BEGIN_DECLS
 	X(camera) \
 	X(hud) \
 	X(character) \
-	X(achievements)
+	X(achievements) \
+	X(agent) \
+	X(mod)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -95,7 +97,7 @@ G_BEGIN_DECLS
                                      "magic", "travel", "weather", "automap", "quest", "npc", \
                                      "talk", "society", "economy", "crime", "special", "nav", \
                                      "mainquest", "guidance", "actionbar", "macro", "slash", "camera", \
-                                     "hud", "character", "achievements", NULL }
+                                     "hud", "character", "achievements", "agent", "mod", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {
@@ -150,6 +152,11 @@ struct _LfScriptApi {
 
 	/* lf.save.register_section() names (U8.1; owned, nullable) */
 	GPtrArray       *save_sections;
+
+	/* lf.mod.*: the mod host's settings (U8.7; owned, nullable) */
+	LfModSettings   *mod_settings;
+	gulong           autoplay_handler; /* LfAgent::control-released, lf.player.play_itself() */
+	LfAgent         *autoplay_agent;   /* weak pointer while connected */
 };
 
 /* one host function: flat name ("lf_" + namespace member) and callback */
@@ -189,6 +196,49 @@ LF_SCRIPT_API_DECLARE_HOST(lf_script_test_give_gold)
 /* M7 polish: keys through the game's input (lf-script-api-test-input.c) */
 LF_SCRIPT_API_DECLARE_HOST(lf_script_test_press_key)
 LF_SCRIPT_API_DECLARE_HOST(lf_script_test_keys_held)
+
+/*
+ * lets lf.mod.* read and change mod settings (U8.7): the mod host hands
+ * its store to every script it loads
+ */
+G_GNUC_INTERNAL void
+lf_script_api_set_mod_settings(
+	LfScriptApi   *self,
+	LfModSettings *settings
+);
+
+/* lf.player.play_itself() bookkeeping: drops the agent connection (U8.7) */
+G_GNUC_INTERNAL void
+lf_script_api_forget_autoplay(LfScriptApi *self);
+
+/* U8.7: the rest of lf.player (lf-script-api-player-actions.c) */
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_run)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_walk)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_turn)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_rise)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_face_entity)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_attack_at)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_cast)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_use_item)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_equip)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_unequip)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_loot)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_talk)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_topics)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_ask)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_buy)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_sell)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_rest)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_travel)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_answer)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_message)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_play_itself_task)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_autoplay)
+LF_SCRIPT_API_DECLARE_HOST(lf_script_player_stop_playing)
+
+/* hands the latched lf.player input over now and before every tick (U8.7) */
+G_GNUC_INTERNAL void
+lf_script_api_player_latch(LfScriptApi *self);
 
 /* drops the script's save sections (lf-script-api-save.c, U8.1) */
 G_GNUC_INTERNAL void

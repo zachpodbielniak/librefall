@@ -173,6 +173,10 @@ lf_session_dispose(GObject *object)
 
 	self = LF_SESSION(object);
 
+	/* U8.7: the formulas stop reporting to a bus that goes with us */
+	if (self->hooks != NULL)
+		lf_formula_hooks_uninstall(self->hooks);
+
 	/* M3 dependants first: they hold the world and the player */
 	if (self->spawned_hook != 0 && self->hooks != NULL)
 		lf_hook_bus_disconnect(self->hooks, self->spawned_hook);
@@ -1754,6 +1758,9 @@ lf_session_new(
 	self->config = (LfConfig *)g_object_ref(config);
 	self->hooks = (LfHookBus *)g_object_ref(hooks);
 	self->vfs = (LfVfs *)g_object_ref(vfs);
+
+	/* U8.7: the central formulas report to this session's bus */
+	lf_formula_hooks_install(self->hooks);
 
 	/* --- data: a failure here drops the half-built session --- */
 	if (!open_archives(self, error))

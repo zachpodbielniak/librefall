@@ -160,6 +160,32 @@ G_BEGIN_DECLS
  *   U8.5)
  * @LF_HOOK_ACHIEVEMENT_UNLOCKED: the player earned an achievement
  *   (broadcast; toasts, mods; U8.5)
+ * @LF_HOOK_FORMULA_TO_HIT: the chance in percent that an attack connects
+ *   (transform of the field "value"; U8.7, docs/rules/formula-hooks.org)
+ * @LF_HOOK_FORMULA_ARMOR: the armour value of the struck body part that
+ *   is added to the chance to hit (transform; U8.7)
+ * @LF_HOOK_FORMULA_ATTACK_DAMAGE: the damage an attack rolled, before
+ *   %LF_HOOK_DAMAGE (transform; U8.7)
+ * @LF_HOOK_FORMULA_SKILL_GAIN: the uses a skill tallies for one success
+ *   (transform; U8.7)
+ * @LF_HOOK_FORMULA_PRICE: a shop's price for buying or selling an item
+ *   (transform; U8.7)
+ * @LF_HOOK_FORMULA_LOOT_LEVEL: the level loot is rolled for
+ *   (transform; U8.7)
+ * @LF_HOOK_FORMULA_GOLD: the gold a loot roll puts into a pile or a
+ *   body (transform; U8.7)
+ * @LF_HOOK_FORMULA_ENCUMBRANCE: the weight the player can carry
+ *   (transform; U8.7)
+ * @LF_HOOK_FORMULA_LOCKPICK: the chance in percent to pick a lock
+ *   (transform; U8.7)
+ * @LF_HOOK_FORMULA_MOVE_SPEED: the player's speed this step, engine
+ *   units per second (transform; U8.7)
+ * @LF_HOOK_FORMULA_FALL_DAMAGE: the damage a fall does on landing
+ *   (transform; U8.7)
+ * @LF_HOOK_MOD_SETTING_CHANGED: a mod's setting changed (broadcast;
+ *   U8.7, docs/mods/settings.org)
+ * @LF_HOOK_AUTOPLAY_CHANGED: "play itself" started or handed control
+ *   back to the player (broadcast; U8.7, docs/mods/agent.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -298,6 +324,21 @@ typedef enum {
 	/* M8 (U8.5): character windows and achievements */
 	LF_HOOK_SKILL_RAISED,
 	LF_HOOK_ACHIEVEMENT_UNLOCKED,
+
+	/* M8 (U8.7): formula hooks, mod settings, play itself */
+	LF_HOOK_FORMULA_TO_HIT,
+	LF_HOOK_FORMULA_ARMOR,
+	LF_HOOK_FORMULA_ATTACK_DAMAGE,
+	LF_HOOK_FORMULA_SKILL_GAIN,
+	LF_HOOK_FORMULA_PRICE,
+	LF_HOOK_FORMULA_LOOT_LEVEL,
+	LF_HOOK_FORMULA_GOLD,
+	LF_HOOK_FORMULA_ENCUMBRANCE,
+	LF_HOOK_FORMULA_LOCKPICK,
+	LF_HOOK_FORMULA_MOVE_SPEED,
+	LF_HOOK_FORMULA_FALL_DAMAGE,
+	LF_HOOK_MOD_SETTING_CHANGED,
+	LF_HOOK_AUTOPLAY_CHANGED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1742,6 +1783,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   guilds with standing, rank and the next rank (M8, U8.5)
  * @LF_UI_WINDOW_KIND_ACHIEVEMENTS: the achievements window: categories,
  *   progress bars, points and dates (M8, U8.5)
+ * @LF_UI_WINDOW_KIND_MOD_SETTINGS: one mod's settings, opened by the Mods
+ *   page (lf_ui_mod_settings_window_open(); M8, U8.7)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1787,7 +1830,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_HUD_LAYOUT,
 	LF_UI_WINDOW_KIND_SKILLS,
 	LF_UI_WINDOW_KIND_REPUTATION,
-	LF_UI_WINDOW_KIND_ACHIEVEMENTS
+	LF_UI_WINDOW_KIND_ACHIEVEMENTS,
+	LF_UI_WINDOW_KIND_MOD_SETTINGS
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

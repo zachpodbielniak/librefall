@@ -123,6 +123,18 @@ ensure_input_handler(LfScriptApi *self)
 	                                              LF_HOOK_PRIORITY_LATE);
 }
 
+/*
+ * lf_script_api_player_latch:
+ * U8.7 (lf-script-api-player-actions.c): hands the latched input over
+ * now and keeps doing so before every tick, as lf.player.move() does.
+ */
+void
+lf_script_api_player_latch(LfScriptApi *self)
+{
+	ensure_input_handler(self);
+	push_input(self);
+}
+
 /* the player's eye: the motor's, or the feet plus a standing eye height */
 static void
 player_eye(
@@ -1426,5 +1438,29 @@ const LfHostFunction lf_script_api_player_functions[] = {
 	{ "lf_player_breath", host_player_breath },
 	{ "lf_player_max_breath", host_player_max_breath },
 	{ "lf_player_slipping", host_player_slipping },
+	/* U8.7: every action a player has (lf-script-api-player-actions.c) */
+	{ "lf_player_run", lf_script_player_run },
+	{ "lf_player_walk", lf_script_player_walk },
+	{ "lf_player_turn", lf_script_player_turn },
+	{ "lf_player_rise", lf_script_player_rise },
+	{ "lf_player_face_entity", lf_script_player_face_entity },
+	{ "lf_player_attack_at", lf_script_player_attack_at },
+	{ "lf_player_cast", lf_script_player_cast },
+	{ "lf_player_use_item", lf_script_player_use_item },
+	{ "lf_player_equip", lf_script_player_equip },
+	{ "lf_player_unequip", lf_script_player_unequip },
+	{ "lf_player_loot", lf_script_player_loot },
+	{ "lf_player_talk", lf_script_player_talk },
+	{ "lf_player_topics", lf_script_player_topics },
+	{ "lf_player_ask", lf_script_player_ask },
+	{ "lf_player_buy", lf_script_player_buy },
+	{ "lf_player_sell", lf_script_player_sell },
+	{ "lf_player_rest", lf_script_player_rest },
+	{ "lf_player_travel", lf_script_player_travel },
+	{ "lf_player_answer", lf_script_player_answer },
+	{ "lf_player_message", lf_script_player_message },
+	{ "lf_player_play_itself_task", lf_script_player_play_itself_task },
+	{ "lf_player_autoplay", lf_script_player_autoplay },
+	{ "lf_player_stop_playing", lf_script_player_stop_playing },
 	{ NULL, NULL }
 };

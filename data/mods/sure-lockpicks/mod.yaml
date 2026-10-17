@@ -1,0 +1,23 @@
+# sure-lockpicks/mod.yaml - a built-in mod: lock picking never fails
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Built in (data/mods): off until switched on.  See docs/mods/builtin-mods.org.
+
+id: sure-lockpicks
+name: "Sure lock picks"
+version: "0.1.0"
+author: "Zach Podbielniak"
+description: "Picking a lock succeeds (or at least as often as the setting says)."
+type: script
+entry_point: main.lua
+
+settings:
+  - name: chance
+    type: int
+    default: 100
+    min: 0
+    max: 100
+    label: "Lowest chance"
+    description: "The lowest chance in percent of picking any lock (100 never fails)."

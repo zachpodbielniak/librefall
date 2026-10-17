@@ -2412,6 +2412,9 @@ lf_game_set_mod_host(
 	g_return_if_fail(mods == NULL || LF_IS_MOD_HOST(mods));
 
 	g_set_weak_pointer(&self->mods, mods);
+	/* U8.7: the mod settings window shows and changes the host's settings */
+	if (self->ui != NULL)
+		lf_ui_mod_settings_window_set_store(self->ui, mods != NULL ? lf_mod_host_get_settings(mods) : NULL);
 }
 
 LfUiAddonHost *
