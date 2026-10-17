@@ -805,6 +805,35 @@ Elite and champion foes.  Foes are named by load id (as =lf.entity=); an id that
 | =loot_cap()= | none | =foes.plain-loot-cap= as a tier nick (="none"=: no cap) | |
 | =make_name(rank, affixes, humanoid, seed)= | rank, powers, truthy for a person, a number | the naming rule's "Given the Epithet" (="" for =plain=) | =lf_foe_make_name()=; the same arguments, the same name |
 
+** lf.combat (=src/scripting/lf-script-api-combat.c=, M11 U11.5; [[file:../combat/feel.org][combat/feel.org]])
+
+Combat feel: the respawn, arrows, hits and hands, the wallet, the healing supply and repair kits.  Refusals that are part of play (the cooldown, nothing to use, an option off) return =nil=, =false= or 0; bad arguments raise.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =death_mode()= | none | =death.mode= (="classic"=, ="respawn"=) | |
+| =respawn()= | none | =true= when the dead player came back | =lf_combat_feel_respawn()= (=player-respawn= runs); =false= alive, classic, cancelled or unreachable |
+| =respawn_kind()= | none | the point's kind (="none"=, ="town"=, ="temple"=, ="dungeon"=) | |
+| =respawn_map()= | none | ="x,y"= of the point's map pixel, =nil= without one | |
+| =debuff()= | none | seconds left on the respawn penalty | |
+| =gold_loss(gold, percent)= | two numbers | what a respawn takes | =lf_combat_feel_gold_loss()= |
+| =fletch()= | none | arrows made, 0 when refused | =arrows.fletching= |
+| =stuck_arrows()= | none | the arrows stuck in the active space | |
+| =stick_arrow(x, y, z)= | a position | =true= when an arrow now sticks there | =lf_combat_feel_stick_arrow()= |
+| =hit(id, amount)= | load id, damage | nothing | a hit's flash and spray on that entity (with the options); raises for an unknown id |
+| =spray(kind, x, y, z)= | ="blood"=, ="dust"=, ="sparks"=, a position | nothing | raises for another kind |
+| =sprays()= | none | the live spray particles | |
+| =off_hand()= | none | the off-hand weapon's name when dual wielding, =nil= | =lf_melee_get_off_hand()= |
+| =readied()= | none | =true= while a ready spell's hands are held up | |
+| =wallet_capacity()= | none | the purse's gold, -1 without the wallet | |
+| =wallet_room()= | none | the gold the purse still takes, -1 without | |
+| =quick_heal()= | none | ="drink"= or ="bandage"=, =nil= when refused | =supply.quick-heal= |
+| =cooldown()= | none | seconds before the next bandage or potion | |
+| =repair()= | none | condition a carried repair kit restored, 0 when refused | =supply.repair-kits= |
+| =give_supply(kind, count)= | ="bandage"= or ="repair-kit"=, a number | =true= when the stack reached the inventory | raises for another kind |
+| =ready_spell(spell)= | a spellbook name or ="#N"= | =true= when it is the ready spell (not cast; the attack key casts it) | raises for an unknown spell; =false= without the spell points |
+| =give_weapon(template)= | a FALL.EXE weapon template (113 dagger .. 131 arrow) | the new weapon's uid | into the inventory; raises for another template |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

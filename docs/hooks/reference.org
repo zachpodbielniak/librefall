@@ -123,6 +123,8 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =loot-generated=      | transform  | a treasure pile or a foe's body was just filled from the loot tables, before a body's carried kit joins it (=LfLootSystem=); subject: the =LfContainer=; handlers may change its items (gear tiers roll here at priority -1000) | =kind= (container kind nick), =load-id=, =level= (the player's), =dungeon-type= (piles; -1 else), =mobile-id=, =enemy-level= (bodies; -1 else); M11 U11.2: =rank= (the foe's =LfFoeRank= nick, bodies; "" piles; an elite's or a champion's body rolls tiers as a boss's), =source= (written by gear tiers: the =LfGearSource= nick it rolled with) | emitted (M11 U11.1; [[file:../items/tiers.org][items/tiers.org]]) |
 | =loot-tier=           | transform  | a piece's gear tier and item level were rolled (=lf_gear_roll_item()=); subject: the =LfItem= | =tier= (nick, poor .. legendary; changeable), =item-level= (int, changeable), =source= (=LfGearSource= nick), =level=, =theme= (string, "" none), =drought= (int), =uid= | emitted (M11 U11.1) |
 | =enemy-promoted=      | transform  | a fresh spawn is about to become an elite or a champion (=lf_foes_promote()=, on =entity-spawned= with =foes.elites= / =foes.champions=, or a script's =lf.foes.promote=); subject: the =LfEnemy= | =rank= (=elite=, =champion=; set =plain= to cancel), =name= ("Given the Epithet"), =affixes= (comma separated power nicks) are read back; =load-id=, =mobile-id=, =level= (ints), =kind-name= | emitted (M11 U11.2; [[file:../entity/foes.org][entity/foes.org]]) |
+| =player-respawn=      | transform  | the dead player is about to come back (=lf_combat_feel_respawn()=, the death screen's click with =death.mode respawn=, or =lf.combat.respawn=); subject: the =LfPlayer= | =kind= (the point's =LfRespawnKind= nick), =map-x=, =map-y= (ints); =gold-loss=, =durability-loss= (percents), =debuff-seconds=, =debuff-attributes=, =health= (percent of the maximum) are read back (clamped); =cancel= (bool) true keeps the player dead | emitted (M11 U11.5; [[file:../combat/feel.org][combat/feel.org]]) |
+| =arrow-landed=        | transform  | one of the player's arrows hit a foe or the world (=LfMelee= through =lf_combat_feel_land_arrow()=); subject: the target of a hit | =hit= (bool), =x=, =y=, =z= (doubles), =target-load-id= (hits); =recover= (bool) is read back: a recovered hit goes into the body, a recovered miss sticks as a pile of stuck arrows (classic: hits true, misses false; =arrows.recovery= draws them) | emitted (M11 U11.5) |
 
 When a point starts firing, the phase that wires it updates its row here in the same change.
 
@@ -136,6 +138,12 @@ When a point starts firing, the phase that wires it updates its row here in the 
 - A spawn: =entity-spawned= (=LfFoes= first, priority -1000: Meaner Monsters, the roll) → =enemy-promoted= (transform) → the name, health, damage scale and glow → =LfFoes::promoted= → the other =entity-spawned= handlers see the special foe.
 - A body: =loot-generated= (=LfFoes= at -2000: a summon's body emptied, a special body's extra drop, a plain body's cap noted) → gear tiers (-1000; =loot-tier= per piece, the cap lowering a plain body's at 1000) → mods → =LfFoes= at 1000 (pieces above the cap leave a plain body).
 - A hit: =damage= (=LfFoes= at -100: the attacker's damage scale, a raised shield's quarter) → mods → =damage-applied=.
+
+* M11 ordering (U11.5)
+
+- A hit: =damage= ... every transform → =LfCombatFeel= at 100000 (=combat.hit-flash=, =combat.impact-sprays=: the flash and the spray of the final amount, enemies only).
+- An arrow: the hit's =damage= (as a swing) → =arrow-landed= (=recover= read back) → into the body, or a stuck pile for a miss.
+- A respawn: =player-respawn= (transform) → the point entered (a transition's hooks: =space-changed=, which moves the point to the space entered) → the penalties → =inventory-changed= (reason =respawn=) → =LfCombatFeel::respawned=.
 
 * M8 ordering (U8.5)
 

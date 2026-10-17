@@ -47,7 +47,7 @@
 #define GROUP_INDEX_OIL     (3)
 
 /* the sprays: particles per hit, their life and capacity */
-#define SPRAY_COUNT         (18)
+#define SPRAY_COUNT         (28)
 #define SPRAY_CAPACITY      (512)
 #define SPRAY_LIFE          (0.7f)
 #define SPRAY_MAX_STEP      (0.1f)
@@ -901,7 +901,7 @@ get_spray(
 		lrg_particle_emitter_set_spread_angle(emitter, (gfloat)G_PI * 0.6f);
 		lrg_particle_emitter_set_initial_speed(emitter, 2.0f, 4.5f);
 		lrg_particle_emitter_set_initial_lifetime(emitter, SPRAY_LIFE * 0.4f, SPRAY_LIFE * 0.7f);
-		lrg_particle_emitter_set_initial_size(emitter, 0.03f, 0.06f);
+		lrg_particle_emitter_set_initial_size(emitter, 0.05f, 0.09f);
 		lrg_particle_emitter_set_start_color(emitter, 1.0f, 0.9f, 0.5f, 1.0f);
 		lrg_particle_emitter_set_end_color(emitter, 1.0f, 0.4f, 0.1f, 0.0f);
 		gravity = lrg_particle_force_gravity_new(0.0f, -9.0f, 0.0f);
@@ -910,7 +910,7 @@ get_spray(
 		lrg_particle_emitter_set_spread_angle(emitter, (gfloat)G_PI * 0.5f);
 		lrg_particle_emitter_set_initial_speed(emitter, 0.3f, 1.0f);
 		lrg_particle_emitter_set_initial_lifetime(emitter, SPRAY_LIFE * 0.8f, SPRAY_LIFE * 1.2f);
-		lrg_particle_emitter_set_initial_size(emitter, 0.06f, 0.12f);
+		lrg_particle_emitter_set_initial_size(emitter, 0.09f, 0.18f);
 		lrg_particle_emitter_set_start_color(emitter, 0.85f, 0.82f, 0.72f, 0.8f);
 		lrg_particle_emitter_set_end_color(emitter, 0.7f, 0.68f, 0.6f, 0.0f);
 		gravity = lrg_particle_force_gravity_new(0.0f, -1.0f, 0.0f);
@@ -920,7 +920,7 @@ get_spray(
 		lrg_particle_emitter_set_spread_angle(emitter, (gfloat)G_PI * 0.45f);
 		lrg_particle_emitter_set_initial_speed(emitter, 1.2f, 3.0f);
 		lrg_particle_emitter_set_initial_lifetime(emitter, SPRAY_LIFE * 0.6f, SPRAY_LIFE);
-		lrg_particle_emitter_set_initial_size(emitter, 0.04f, 0.09f);
+		lrg_particle_emitter_set_initial_size(emitter, 0.07f, 0.15f);
 		lrg_particle_emitter_set_start_color(emitter, 0.75f, 0.05f, 0.04f, 1.0f);
 		lrg_particle_emitter_set_end_color(emitter, 0.35f, 0.0f, 0.0f, 0.0f);
 		gravity = lrg_particle_force_gravity_new(0.0f, -9.8f, 0.0f);

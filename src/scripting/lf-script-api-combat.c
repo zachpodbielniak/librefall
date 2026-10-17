@@ -496,6 +496,79 @@ host_combat_give_supply(
 	return TRUE;
 }
 
+/* lf.combat.ready_spell(spell) -> true: a spellbook spell (name or "#N")
+ * becomes the ready spell without being cast (what the readied hands
+ * show; the cast follows the attack key) */
+static gboolean
+host_combat_ready_spell(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GError) refused = NULL;
+	LfEffectBundleSettings *spell;
+	const gchar *name;
+	LfSession *session;
+	LfPlayer *player;
+
+	FEEL_BEGIN("lf.combat.ready_spell", 1, 1);
+	name = lf_script_require_string("lf.combat.ready_spell", args, 0, error);
+	if (name == NULL)
+		return FALSE;
+	session = lf_combat_feel_get_session(feel);
+	player = lf_session_get_player(session);
+	spell = lf_player_actions_find_spell(session, name);
+	if (spell == NULL || player == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "lf.combat.ready_spell: no spell \"%s\"", name);
+		return FALSE;
+	}
+	lf_script_return_boolean(return_value,
+	                         lf_effect_manager_set_ready_spell(lf_entity_get_effects(LF_ENTITY(player)), spell,
+	                                                           FALSE, &refused));
+	return TRUE;
+}
+
+/* lf.combat.give_weapon(template) -> uid: a weapon of a FALL.EXE weapon
+ * template (113 dagger .. 131 arrow) into the inventory (scripts, tests) */
+static gboolean
+host_combat_give_weapon(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(LfItem) weapon = NULL;
+	g_autofree gchar *uid = NULL;
+	LfSession *session;
+	LfPlayer *player;
+	gdouble template_index;
+
+	FEEL_BEGIN("lf.combat.give_weapon", 1, 1);
+	if (!lf_script_require_number("lf.combat.give_weapon", args, 0, &template_index, error))
+		return FALSE;
+	session = lf_combat_feel_get_session(feel);
+	player = lf_session_get_player(session);
+	if (player == NULL || lf_session_get_item_templates(session) == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "lf.combat.give_weapon: no player or templates");
+		return FALSE;
+	}
+	weapon = lf_item_builder_create_weapon(lf_session_get_item_templates(session), (gint)template_index, 0,
+	                                       lf_entity_get_gender(LF_ENTITY(player)),
+	                                       lf_session_get_random(session), error);
+	if (weapon == NULL)
+		return FALSE;
+	uid = g_strdup_printf("%" G_GUINT64_FORMAT, lf_item_get_uid(weapon));
+	lf_item_collection_add(lf_entity_get_items(LF_ENTITY(player)), weapon);
+	lf_player_actions_notify_inventory(session, "script", weapon);
+	lf_script_return_string(return_value, uid);
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_combat_functions[] = {
 	{ "lf_combat_death_mode", host_combat_death_mode },
 	{ "lf_combat_respawn", host_combat_respawn },
@@ -517,5 +590,7 @@ const LfHostFunction lf_script_api_combat_functions[] = {
 	{ "lf_combat_cooldown", host_combat_cooldown },
 	{ "lf_combat_repair", host_combat_repair },
 	{ "lf_combat_give_supply", host_combat_give_supply },
+	{ "lf_combat_ready_spell", host_combat_ready_spell },
+	{ "lf_combat_give_weapon", host_combat_give_weapon },
 	{ NULL, NULL }
 };
