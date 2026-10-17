@@ -1486,6 +1486,7 @@ test_dfmod_and_models(
 	LfTestDfmodOptions options;
 	LfTestDfmodAsset asset;
 	LfWorldData *registry;
+	gchar *owner;
 	const LfRmbModelRecord *models;
 	const gchar * const *grid;
 	LfMesh *mesh;
@@ -1542,8 +1543,9 @@ test_dfmod_and_models(
 	g_assert_no_error(error);
 	g_assert_cmpuint(lf_dfmod_library_mount(library, f->vfs), ==, 1);
 	registry = lf_world_data_get_for_vfs(f->vfs);
-	g_assert_cmpstr(lf_world_data_get_owner(registry, LF_WORLD_DATA_KIND_BLOCK, grid[1]), ==,
-	                "dfmod:wdmod");
+	owner = lf_world_data_get_owner(registry, LF_WORLD_DATA_KIND_BLOCK, grid[1]);
+	g_assert_cmpstr(owner, ==, "dfmod:wdmod");
+	g_free(owner);
 
 	before = build_exterior(f, EXTERIOR_NAME);
 	lf_maps_file_set_world_data(f->maps, registry);
@@ -1566,14 +1568,17 @@ test_dfmod_and_models(
 	g_assert_true(lf_world_data_add_text(registry, file, classic_text, -1, "mod-b",
 	                                     LF_WORLD_DATA_PRIORITY_MODS, &error));
 	g_assert_no_error(error);
-	g_assert_cmpstr(lf_world_data_get_owner(registry, LF_WORLD_DATA_KIND_BLOCK, grid[1]), ==, "mod-b");
+	owner = lf_world_data_get_owner(registry, LF_WORLD_DATA_KIND_BLOCK, grid[1]);
+	g_assert_cmpstr(owner, ==, "mod-b");
+	g_free(owner);
 	mod_served = classic_rmb(f, grid[1]);
 	g_assert_cmpint(lf_rmb_block_get_subrecords(mod_served, &n)[0].x_pos, ==, LF_TL_BUILDING_X);
 	lf_world_data_remove_owner(registry, "mod-b");
 
 	/* unmounted, the bundle's entry is gone with its overlay */
 	g_assert_cmpuint(lf_dfmod_library_unmount(library, f->vfs), ==, 1);
-	g_assert_null(lf_world_data_get_owner(registry, LF_WORLD_DATA_KIND_BLOCK, grid[1]));
+	owner = lf_world_data_get_owner(registry, LF_WORLD_DATA_KIND_BLOCK, grid[1]);
+	g_assert_null(owner);
 	lf_maps_file_set_world_data(f->maps, NULL);
 	lf_blocks_file_set_world_data(f->blocks, NULL);
 }

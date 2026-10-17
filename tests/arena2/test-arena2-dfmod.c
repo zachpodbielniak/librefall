@@ -134,6 +134,7 @@ test_dfmod_world_data(void)
 	LfTestDfmodOptions options;
 	LfTestDfmodAsset asset;
 	LfWorldData *registry;
+	gchar *owner;
 	JsonObject *record;
 	JsonArray *subrecords;
 	gint32 classic_x;
@@ -200,8 +201,9 @@ test_dfmod_world_data(void)
 
 	/* the real archive is served through the bundle's override */
 	registry = lf_world_data_get_for_vfs(vfs);
-	g_assert_cmpstr(lf_world_data_get_owner(registry, LF_WORLD_DATA_KIND_BLOCK, WD_BLOCK), ==,
-	                "dfmod:wdmod");
+	owner = lf_world_data_get_owner(registry, LF_WORLD_DATA_KIND_BLOCK, WD_BLOCK);
+	g_assert_cmpstr(owner, ==, "dfmod:wdmod");
+	g_free(owner);
 	lf_blocks_file_set_world_data(blocks, registry);
 	served = lf_blocks_file_get_rmb(blocks, index, &error);
 	g_assert_no_error(error);
@@ -210,7 +212,8 @@ test_dfmod_world_data(void)
 	               classic_x + 256);
 
 	g_assert_cmpuint(lf_dfmod_library_unmount(library, vfs), ==, 1);
-	g_assert_null(lf_world_data_get_owner(registry, LF_WORLD_DATA_KIND_BLOCK, WD_BLOCK));
+	owner = lf_world_data_get_owner(registry, LF_WORLD_DATA_KIND_BLOCK, WD_BLOCK);
+	g_assert_null(owner);
 	lf_blocks_file_set_world_data(blocks, NULL);
 }
 

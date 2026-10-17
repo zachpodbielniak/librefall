@@ -368,6 +368,7 @@ test_pack_errors(void)
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	g_clear_error(&error);
 	remove_tree(broken);
+	g_free(broken);
 	broken = g_dir_make_tmp("lf-l10n-broken-XXXXXX", NULL);
 	write_file(broken, "Text/NameGen.txt", "{ \"Breton\": [ 1, 2 ] }");
 	g_assert_false(lf_l10n_load(l10n, "de", broken, &error));
