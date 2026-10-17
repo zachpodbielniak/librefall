@@ -199,6 +199,12 @@ G_BEGIN_DECLS
  *   signature spells lower it)
  * @LF_HOOK_FORMULA_SPELL_MAGNITUDE: the magnitude a spell's effect rolled,
  *   before the target's saving throw (transform; M11 U11.4)
+ * @LF_HOOK_PLAYER_RESPAWN: the dead player is about to come back
+ *   (death.mode respawn); handlers may change the penalties or cancel
+ *   (transform; M11 U11.5, docs/combat/feel.org)
+ * @LF_HOOK_ARROW_LANDED: one of the player's arrows hit a foe or the
+ *   world; handlers may change whether it is recovered (transform; M11
+ *   U11.5)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -363,6 +369,9 @@ typedef enum {
 	/* M11 (U11.4): progression */
 	LF_HOOK_FORMULA_SPELL_COST,
 	LF_HOOK_FORMULA_SPELL_MAGNITUDE,
+	/* M11 (U11.5): combat feel */
+	LF_HOOK_PLAYER_RESPAWN,
+	LF_HOOK_ARROW_LANDED,
 
 	LF_HOOK_LAST
 } LfHookPoint;

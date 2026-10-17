@@ -72,6 +72,8 @@ Climbing has no key of its own: walk into a wall and keep pushing; a Climbing sk
 | =map-pin= | Slash (a map pin where the player stands, or the pin there removed; M8) |
 | =sense-pulse= | Backslash (the dungeon sense, with =explore.sense-pulse=; M8) |
 | =loot-codex= | Apostrophe (the loot codex, with =loot.tiers=; M11) |
+| =quick-heal= | CapsLock (a healing potion, else a bandage, under the cooldown; with =supply.quick-heal=; M11) |
+| =fletch-arrows= | RightControl (arrows of a staff or a torch carried; with =arrows.fletching=; M11) |
 | =automap= | M |
 | =travel-map= | V |
 | =rest= | R |

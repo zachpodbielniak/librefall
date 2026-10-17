@@ -51,6 +51,7 @@ struct _LfLootSystem {
 	GHashTable          *removed;     /* key -> GArray of guint64 */
 	guint64              next_drop;   /* counter below DROP_LOAD_ID_BASE */
 	gulong               space_handler;
+	gint                 gold_limit;  /* M11 (U11.5): -1 none */
 
 	/* presentation */
 	LrgBillboardBatch   *batch;       /* owned, nullable */
@@ -132,6 +133,7 @@ static void
 lf_loot_system_init(LfLootSystem *self)
 {
 	self->containers = g_ptr_array_new_with_free_func(g_object_unref);
+	self->gold_limit = -1;
 	self->spaces = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 	                                     (GDestroyNotify)g_ptr_array_unref);
 	self->removed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
@@ -826,8 +828,20 @@ lf_loot_system_take(
 	/* --- move it --- */
 	if (lf_item_get_group(item) == LF_ITEM_GROUP_CURRENCY &&
 	    lf_item_get_template_index(item) == LF_ITEM_TEMPLATE_GOLD) {
-		lf_item_collection_remove(source, item);
-		lf_entity_set_gold(player, lf_entity_get_gold(player) + count);
+		/* M11 (U11.5): the wallet takes what fits, the rest stays */
+		if (self->gold_limit >= 0 && lf_entity_get_gold(player) + count > self->gold_limit) {
+			gint room;
+
+			room = MAX(self->gold_limit - lf_entity_get_gold(player), 0);
+			if (room == 0)
+				return FALSE;
+			lf_item_set_stack_count(item, count - room);
+			lf_entity_set_gold(player, lf_entity_get_gold(player) + room);
+			count = room;
+		} else {
+			lf_item_collection_remove(source, item);
+			lf_entity_set_gold(player, lf_entity_get_gold(player) + count);
+		}
 	} else if (!lf_item_collection_transfer(source, item, lf_entity_get_items(player))) {
 		return FALSE;
 	}
@@ -1230,4 +1244,58 @@ lf_loot_system_release_gpu(LfLootSystem *self)
 	g_clear_object(&self->batch);
 	g_hash_table_remove_all(self->materials);
 	self->dirty = TRUE;
+}
+
+/* =========================================================================
+ * M11 (U11.5): stuck arrows and the wallet
+ * ========================================================================= */
+
+LfContainer *
+lf_loot_system_add_pile(
+	LfLootSystem *self,
+	LfItem       *item,
+	const gfloat *position,
+	const gchar  *name
+){
+	g_autoptr(LfContainer) pile = NULL;
+	gint archive;
+	gint record;
+
+	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), NULL);
+	g_return_val_if_fail(LF_IS_ITEM(item), NULL);
+	g_return_val_if_fail(position != NULL, NULL);
+
+	/* the drops' load ids, so the pile saves and restores as a drop */
+	self->next_drop++;
+	pile = lf_container_new(LF_CONTAINER_KIND_DROPPED_LOOT,
+	                        LF_LOOT_SYSTEM_DROP_LOAD_ID_BASE + self->next_drop, position);
+	archive = 216;
+	record = 0;
+	if (self->generator != NULL)
+		lf_loot_generator_pick_treasure_icon(self->generator, self->random, &archive, &record);
+	lf_container_set_texture(pile, archive, record);
+	lf_container_set_generated(pile, TRUE);
+	if (name != NULL)
+		lf_container_set_name(pile, name);
+	lf_item_collection_add(lf_container_get_items(pile), item);
+	lf_loot_system_add(self, pile);
+	return pile;
+}
+
+void
+lf_loot_system_set_gold_limit(
+	LfLootSystem *self,
+	gint          limit
+){
+	g_return_if_fail(LF_IS_LOOT_SYSTEM(self));
+
+	self->gold_limit = limit < 0 ? -1 : limit;
+}
+
+gint
+lf_loot_system_get_gold_limit(LfLootSystem *self)
+{
+	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), -1);
+
+	return self->gold_limit;
 }

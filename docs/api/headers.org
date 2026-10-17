@@ -671,6 +671,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =foes/lf-foes.h= | [[file:../entity/foes.org][entity/foes.org]] |
 | =mastery/lf-mastery-rules.h= | [[file:../entity/mastery.org][entity/mastery.org]] |
 | =mastery/lf-mastery.h= | [[file:../entity/mastery.org][entity/mastery.org]] |
+| =feel/lf-combat-feel.h= | [[file:../combat/feel.org][combat/feel.org]] |
 
 * =src/l10n/=
 

@@ -693,6 +693,23 @@ lf_entity_get_spellbook(LfEntity *self);
 LfHookBus *
 lf_entity_get_hook_bus(LfEntity *self);
 
+/* --- M11 (U11.5): the respawn --- */
+
+/**
+ * lf_entity_revive:
+ * @self: an #LfEntity
+ * @health: the health it comes back with (clamped to 1 .. maximum)
+ *
+ * Brings a dead entity back (death.mode respawn, docs/combat/feel.org):
+ * the dead flag clears and the health is set; nothing else changes.  A
+ * living entity only has its health set.
+ */
+void
+lf_entity_revive(
+	LfEntity *self,
+	gint      health
+);
+
 G_END_DECLS
 
 #endif /* LF_ENTITY_H */

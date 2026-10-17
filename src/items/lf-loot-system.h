@@ -305,6 +305,52 @@ lf_loot_system_draw(
 void
 lf_loot_system_release_gpu(LfLootSystem *self);
 
+/* --- M11 (U11.5): stuck arrows and the wallet --- */
+
+/**
+ * lf_loot_system_add_pile:
+ * @self: an #LfLootSystem
+ * @item: what the pile holds (moved in, referenced)
+ * @position: (array fixed-size=3): where it lies
+ * @name: (nullable): its name in the loot window
+ *
+ * A new dropped-loot pile of the active space holding @item, with a load
+ * id of the drops' range (a pile of stuck arrows, a dropped purse).
+ *
+ * Returns: (transfer none): the pile
+ */
+LfContainer *
+lf_loot_system_add_pile(
+	LfLootSystem *self,
+	LfItem       *item,
+	const gfloat *position,
+	const gchar  *name
+);
+
+/**
+ * lf_loot_system_set_gold_limit:
+ * @self: an #LfLootSystem
+ * @limit: the most gold the player may carry after a take, -1 for none
+ *
+ * The wallet (wallet.enabled): lf_loot_system_take() of gold takes only
+ * what fits under @limit and leaves the rest in the container; with no
+ * room left it refuses.
+ */
+void
+lf_loot_system_set_gold_limit(
+	LfLootSystem *self,
+	gint          limit
+);
+
+/**
+ * lf_loot_system_get_gold_limit:
+ * @self: an #LfLootSystem
+ *
+ * Returns: the gold limit, -1 for none
+ */
+gint
+lf_loot_system_get_gold_limit(LfLootSystem *self);
+
 G_END_DECLS
 
 #endif /* LF_LOOT_SYSTEM_H */

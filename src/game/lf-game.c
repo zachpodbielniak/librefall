@@ -930,7 +930,7 @@ lf_world_state_draw(LrgGameState *state)
 		lf_game_draw_world_m8(self->game, eye);
 		/* M8 (U8.8): the chosen map pin's beacon */
 		lf_game_draw_world_look(self->game, eye);
-		/* M11 (U11.1): the loot beams */
+		/* M11 (U11.1): the loot beams; (U11.5) the impact sprays */
 		lf_game_draw_world_m11(self->game, eye);
 	}
 	lf_scene_draw(self->game->scene, eye);
@@ -1911,6 +1911,8 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	weapon_offset = self->game->ui != NULL ? lf_ui_hud_extras_get_weapon_offset(self->game->ui) : 0.0f;
 	if (self->game->weapon_view != NULL) {
 		lf_weapon_view_set_bottom_offset(self->game->weapon_view, weapon_offset);
+		/* M11 (U11.5): the weapon lowers while the casting hands are readied */
+		lf_weapon_view_set_readied(self->game->weapon_view, lf_game_hands_readied_m11(self->game));
 		lf_weapon_view_draw(self->game->weapon_view, width, height);
 	}
 	/* M5: the casting hand (U5.3) */
@@ -1918,6 +1920,10 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 		lf_spell_cast_set_hand_offset(lf_session_get_spell_cast(self->game->session), weapon_offset);
 		lf_spell_cast_draw_hand(lf_session_get_spell_cast(self->game->session),
 		                        lf_session_get_assets(self->game->session), width, height);
+		/* M11 (U11.5): the readied hands while a spell waits to be cast */
+		if (lf_game_hands_readied_m11(self->game))
+			lf_spell_cast_draw_readied_hands(lf_session_get_spell_cast(self->game->session),
+			                                 lf_session_get_assets(self->game->session), width, height);
 	}
 
 	/* M8 (U8.8): what the sense pulse and the lever echo show, under the frames */

@@ -130,6 +130,8 @@ G_DEFINE_ENUM_TYPE(LfHookPoint, lf_hook_point,
 	G_DEFINE_ENUM_VALUE(LF_HOOK_ENEMY_PROMOTED, "enemy-promoted"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_FORMULA_SPELL_COST, "formula-spell-cost"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_FORMULA_SPELL_MAGNITUDE, "formula-spell-magnitude"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_PLAYER_RESPAWN, "player-respawn"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_ARROW_LANDED, "arrow-landed"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_LAST, "last"))
 
 G_DEFINE_ENUM_TYPE(LfHookReduction, lf_hook_reduction,

@@ -501,6 +501,31 @@ lf_player_set_starting_level_up_skill_sum(
 	gint      sum
 );
 
+/* --- M11 (U11.5): the weight of gold --- */
+
+/**
+ * lf_player_set_gold_per_kilogram:
+ * @self: an #LfPlayer
+ * @pieces: gold pieces per kilogram of lf_player_get_encumbrance()
+ *   (classic 400; at least 1)
+ *
+ * `wallet.gold-per-kilogram` (docs/combat/feel.org).
+ */
+void
+lf_player_set_gold_per_kilogram(
+	LfPlayer *self,
+	gint      pieces
+);
+
+/**
+ * lf_player_get_gold_per_kilogram:
+ * @self: an #LfPlayer
+ *
+ * Returns: gold pieces per kilogram (400 unless set)
+ */
+gint
+lf_player_get_gold_per_kilogram(LfPlayer *self);
+
 G_END_DECLS
 
 #endif /* LF_PLAYER_H */

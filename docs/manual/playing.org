@@ -161,6 +161,17 @@ These are options ([[file:options.org][options.org]], =progression=; [[file:../e
 - *Leveling* (=progression.leveling=, chosen on the path page with =progression.leveling-choice=): *classic* is Daggerfall's; *remastered* gives a level every 10 skill points in any skill, adds a bonus to the attributes of the skills you used, then lets you spend 12 points, at most 5 on one attribute.
 - *Specialisation* (=progression.specialisations=, on the path page): one school's spells cost 10% less and work 10% stronger, and a perk tree (economy, potency, studious, archmage) opens as the school's skill grows.
 - *Signature spell* (=progression.signature-spells=, chosen by =lf.progression.set_signature()=): the spell grows a level every few casts up to 5, costing less and working stronger, and from level 4 it also drains (or restores) fatigue.
+* Combat feel (M11)
+
+Each of these is off in a plain run; turn them on in the options ([[file:options.org][options.org]]: =death=, =arrows=, =combat=, =wallet=, =supply=; [[file:../combat/feel.org][combat/feel.org]]):
+
+- *Respawn* (=death.mode respawn=): a death no longer ends the game.  Click the death screen and you come to at the last temple, town or dungeon entrance you reached, a tenth of your gold poorer, your worn gear a tenth more worn, at half health and ten points weaker in every attribute for five minutes.
+- *Arrows* (=arrows.recovery=): half the arrows that hit stay whole in the body (loot it to get them back), three in four that miss stick where they struck as a small pile you can pick up.  With =arrows.fletching= the fletch-arrows key (RightControl) makes 12 arrows of a staff or 3 of a torch you carry, 3 more with a feather.
+- *Readied hands* (=combat.readied-hands=): while a spell waits to be cast your hands are held up, glowing in its element, and the weapon is lowered.
+- *Both hands* (=combat.both-hands=): dual wielding (=controls.handedness dual-wield=) shows the weapon of the other hand too.
+- *Hits* (=combat.hit-flash=, =combat.impact-sprays=): a struck foe flashes red and throws a spray of blood, bone dust (skeletons) or sparks.
+- *The wallet* (=wallet.enabled=): you carry at most 5 000 gold; more is sent to the bank of the region you are in (or left on the ground), and gold in a pile beyond what fits stays there.  =wallet.gold-per-kilogram= sets how heavy gold is.
+- *Healing supply* (=supply.quick-heal=): bandages heal (more with a better Medical skill) and healing potions are drunk from the inventory, an action bar or the quick-heal key (CapsLock: a potion first, else a bandage), then you wait 20 seconds for the next.  *Repair kits* (=supply.repair-kits=): a flask of oil mends a quarter of your most worn piece.
 
 * Saving
 

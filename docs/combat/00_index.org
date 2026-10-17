@@ -14,6 +14,7 @@ The combat layer (=src/combat/=) turns the player's attack input into swings, re
 | [[file:weapon-view.org][weapon-view.org]] | =LfWeaponView=: WEAPONxx.CIF records, classic 320x200 layout, mirroring, metals, bob |
 | [[file:death.org][death.org]] | =lf_death_handle()=: corpses, the =player-died= hook, the death flow |
 | [[file:spells.org][spells.org]] | =LfSpellCast=, =LfMissile=, enemy spells (M5, U5.3): the cast animation, release by target type, missiles, areas, touch, spell lights, particle trails |
+| [[file:feel.org][feel.org]] | =LfCombatFeel= (M11, U11.5): the death-penalty respawn, recoverable arrows and fletching, readied hands, both hands drawn, the hit flash and impact sprays, the wallet, the healing supply and repair kits |
 
 Camera recoil (=lf_camera_rig_add_recoil()=) is documented with the rig in [[file:../game/camera.org][game/camera.org]].
 
@@ -28,6 +29,7 @@ Camera recoil (=lf_camera_rig_add_recoil()=) is documented with the rig in [[fil
 | =src/combat/lf-spell-cast.{h,c}= | =LfSpellCast= (owned by the session, ticked after the entities; M5) | simulation yes, drawing no |
 | =src/combat/lf-missile.{h,c}= | =LfMissile= (M5) | yes |
 | =src/combat/lf-enemy-spells.{h,c}= | enemy spell lists, choice and casting (M5) | yes |
+| =src/feel/lf-combat-feel.{h,c}= | =LfCombatFeel= (object data of the session; M11 U11.5) | simulation yes, sprays' drawing no |
 | =src/combat/lf-casting.c=, =lf-casting-private.h= | casting helpers the tests use: CIF names, hand layout, missile archives, sounds, colours, entity sweeps, aim, areas (M5) | yes |
 
 * Ports

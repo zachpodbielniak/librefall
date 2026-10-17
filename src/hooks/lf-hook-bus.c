@@ -84,6 +84,9 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	/* M11 (U11.4): a spell's cost and an effect's magnitude */
 	case LF_HOOK_FORMULA_SPELL_COST:
 	case LF_HOOK_FORMULA_SPELL_MAGNITUDE:
+	/* M11 (U11.5): a respawn's penalties, an arrow's recovery */
+	case LF_HOOK_PLAYER_RESPAWN:
+	case LF_HOOK_ARROW_LANDED:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:

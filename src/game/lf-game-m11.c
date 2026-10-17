@@ -8,6 +8,9 @@
  * tier's colour over every pile and body of the space that holds an
  * uncommon or better piece (loot.tiers and loot.beams), drawn with
  * libregnum's LrgBeacon in a tall thin style; the loot-codex key.
+ *
+ * U11.5 (combat feel, docs/combat/feel.org): the impact sprays in the 3D
+ * pass, the readied hands' gate, the quick-heal and fletch-arrows keys.
  */
 
 #include "lf-game-private.h"
@@ -64,6 +67,9 @@ lf_game_draw_world_m11(
 
 	if (game->session == NULL || game->config == NULL)
 		return;
+	/* U11.5: the sprays of blood, dust and sparks */
+	if (lf_combat_feel_get_for_session(game->session) != NULL)
+		lf_combat_feel_draw(lf_combat_feel_get_for_session(game->session), eye);
 	tiers = FALSE;
 	beams = FALSE;
 	g_object_get(game->config, "loot-tiers", &tiers, "loot-beams", &beams, NULL);
@@ -100,10 +106,53 @@ lf_game_input_m11(
 	LfGame   *game,
 	gboolean  ui_consumed
 ){
+	LfCombatFeel *feel;
+
 	if (game->ui == NULL || game->session == NULL || ui_consumed)
 		return;
 	/* the codex key also closes the codex */
 	if (lf_input_was_pressed(game->input, "loot-codex") &&
 	    (!lf_ui_windows_any_open(game->ui) || lf_ui_windows_is_open(game->ui, LF_UI_WINDOW_KIND_LOOT_CODEX)))
 		lf_ui_windows_handle_action(game->ui, "loot-codex");
+
+	/* U11.5: the healing supply and fletching keys, in play only; the
+	 * refusals (cooldown, nothing to use, option off) go to the message
+	 * line */
+	feel = lf_combat_feel_get_for_session(game->session);
+	if (feel == NULL || lf_ui_windows_any_open(game->ui) || game->paused)
+		return;
+	if (lf_input_was_pressed(game->input, "quick-heal")) {
+		g_autoptr(GError) error = NULL;
+		gboolean on;
+
+		on = FALSE;
+		g_object_get(game->config, "supply-quick-heal", &on, NULL);
+		if (on && lf_combat_feel_quick_heal(feel, &error) == NULL)
+			lf_session_post_message(game->session, error->message);
+	}
+	if (lf_input_was_pressed(game->input, "fletch-arrows")) {
+		g_autoptr(GError) error = NULL;
+		gboolean on;
+
+		on = FALSE;
+		g_object_get(game->config, "arrows-fletching", &on, NULL);
+		if (on && lf_combat_feel_fletch(feel, &error) == 0)
+			lf_session_post_message(game->session, error->message);
+	}
+}
+
+gboolean
+lf_game_hands_readied_m11(LfGame *game)
+{
+	LfSpellCast *cast;
+	gboolean on;
+
+	if (game->session == NULL || game->config == NULL)
+		return FALSE;
+	on = FALSE;
+	g_object_get(game->config, "combat-readied-hands", &on, NULL);
+	cast = lf_session_get_spell_cast(game->session);
+	if (!on || cast == NULL || (game->ui != NULL && lf_ui_windows_any_open(game->ui)))
+		return FALSE;
+	return lf_spell_cast_get_readied_element(cast, NULL);
 }
