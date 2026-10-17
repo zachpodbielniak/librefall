@@ -65,6 +65,7 @@ Every texture source kind ([[file:frames.org][frames.org]], "Texture sources") d
 - =cif:= CIF/RCI frames with =ART_PAL.COL=;
 - =texture:= =lf_assets_load_texture_image()= with cut-out transparency (mod texture overrides and the =asset-texture= hook apply);
 - =mod:= a PNG (or any image graylib reads) found with =lf_vfs_find_override()= in the overlay owned by the named mod; another mod's file of the same path is not used.
+- =file:= (M8) a PNG read from its absolute path (screenshots, save thumbnails); a missing or broken file draws nothing and is reported once.
 
 Palette index 0 is transparent in IMG and CIF art, as in Daggerfall Unity's UI textures.  =lf_ui_skin_classic_load_image()= and =lf_ui_skin_classic_get_image_size()= give scripts and the HUD the decoded image and its size (of the sub-rectangle when one is given; a rectangle outside the image is =LF_ERROR_INVALID_DATA=).  A source that cannot be drawn is reported once with =g_message= and then skipped.  IMG replacements by mods (Daggerfall Unity's =TextureReplacement= for UI art) come with M10.
 

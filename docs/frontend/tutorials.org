@@ -1,0 +1,43 @@
+#+title: Tutorials
+#+description: LfTutorials on libregnum's tutorial module: the built-in first-use tutorials (librefall's own text), their triggers from the session's hooks, pages, the popup, the profile's seen state, ui.tutorials and the Tutorials page
+#+authors: Zach Podbielniak
+#+categories: librefall frontend m8
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+M8 unit U8.6 (=src/frontend/lf-tutorials.{h,c}=).  The tutorials are =LrgTutorial= objects of text steps (one a page) in an =LrgTutorialManager= (=deps/libregnum/src/tutorial/=); the manager's completion set is the profile's seen state.  The text is librefall's own, not Daggerfall's.
+
+* The catalogue
+
+| Id | Title | Shown when |
+|----+-------+-----------|
+| =inventory= | Your belongings | the inventory opens |
+| =character= | Your character | the character sheet opens |
+| =spellbook= | The spellbook | the spellbook opens |
+| =first-spell= | Casting | the player casts a spell (=spell-cast= with =caster-kind= =player=) |
+| =first-dungeon= | Dungeons | a dungeon is entered (=dungeon-enter=) |
+| =first-town= | Towns | a location is entered (=location-enter=) |
+| =travel-map= | Travelling | the travel map opens |
+| =rest= | Resting | the rest window opens |
+| =quest-log= | Quests | the quest log opens |
+| =talk= | Conversation | a conversation opens |
+| =level-up= | A new level | the player reaches a level (=level-up=) |
+
+Window openings arrive as the UI's =WINDOW_OPENED= event (=ui-event= with =window=, the window kind's nick).  The tutorials' handlers never consume, deny or change an event.
+
+* Pending, pages, seen
+
+=lf_tutorials_trigger()= (what the hooks call) makes a tutorial pending when tutorials are enabled (=ui.tutorials=, or the =ui.modern-hud= preset: off by default, so a plain run stays the base game), it was not seen and no other one is pending.  =LfTutorials::pending= follows; the windowed game opens the popup (=LF_UI_WINDOW_KIND_TUTORIAL=, =TutorialPopup=: title, page text, "1 / 2", *No more tips*, *Close*, *Next* / *Done*).  =lf_tutorials_next_page()= turns the page and closes after the last; =lf_tutorials_close()= (Close, Done, Escape, any close of the popup) marks it seen and writes =tutorials.yaml= in the profile's data directory.  *No more tips* sets =ui.tutorials: false= in the profile's =config.yaml= and closes.  =lf_tutorials_show()= makes any tutorial pending, seen or not, enabled or not (the Tutorials page); =lf_tutorials_reset()= forgets every one.  A seen file that cannot be read is reported and never written over (until a reset).
+
+* The Tutorials page
+
+[[file:pages.org][pages.org]]: every tutorial with "seen" or "new", its trigger and first page; *Show*, *Reset all*, *Turn on* / *Turn off*.
+
+* Scripts
+
+=lf.frontend.tutorials()=, =tutorial_seen(id)=, =tutorial_trigger(id)=, =tutorial_show(id)=, =tutorial_pending()=, =tutorial_page()=, =tutorial_next()=, =tutorial_close()=, =tutorial_reset()=, =tutorials_enabled()=.
+
+* Tests
+
+=tests/test-tutorials.c=: the catalogue, enabled by the option or the preset, hook triggers (a window, a dungeon while one is pending, the player's spell and not a monster's, the decision hook not denied), pages and seen, the profile's file and another profile's, reset, an unreadable file kept; =tests/test-main-menu.c= (=/main-menu/tutorials-page=): the page, the popup's pages and buttons, Escape.

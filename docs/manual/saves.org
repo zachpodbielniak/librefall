@@ -12,7 +12,8 @@
 |-----+------|
 | F9 / F12 | quick save / quick load: the =quicksave= slot |
 | the pause menu's *Save* | a named save: type a name, *Save*; saving over an existing name asks first |
-| the pause menu's *Load*, the title's *Load Saved Game* | pick a slot (newest first, with the character, level, place and game time), *Load*; a slot can be deleted from here |
+| the pause menu's *Load*, the main menu's *Load* (the classic title's *Load Saved Game*) | pick a slot (newest first, with the character, level, place, game time and a thumbnail of where you saved, M8), *Load*; a slot can be deleted from here |
+| the main menu's *Continue* | load the newest save, whatever its kind (M8) |
 | automatically | the =autosave= slot, refreshed whenever you enter or leave a dungeon or a building (=saves.autosave=, =saves.autosave-on-transition=) |
 | =librefall --load SLOT= | start by loading =quicksave=, =autosave= or a named slot |
 | =librefall --list-saves= | print the slots (no game data needed) |
@@ -22,7 +23,7 @@ You cannot save while dead, or while hanging on a rope (rappelling).  A load tha
 
 * Where saves live
 
-=~/.local/share/librefall/saves/= by default; =saves.dir= in =config.yaml= or =--saves-dir DIR= move them.  Each slot is one file, =<slot>.yaml=, written atomically (a crash during a save never leaves half a file).  A slot name is up to 64 letters, digits, =-= and =_=; the save window makes one from the name you type ("My Save" becomes =my-save=).  Copying a file copies the save; renaming it renames the slot.
+=~/.local/share/librefall/saves/= by default (=.../librefall/profiles/NAME/saves/= with =--profile NAME=, [[file:../frontend/profiles.org][frontend/profiles.org]]); =saves.dir= in =config.yaml= or =--saves-dir DIR= move them.  Each slot is one file, =<slot>.yaml=, written atomically (a crash during a save never leaves half a file); a save from the windowed game also writes =<slot>.png=, a 160 x 100 thumbnail of the world without the HUD, which the load window shows and a delete removes with the slot.  A slot name is up to 64 letters, digits, =-= and =_=; the save window makes one from the name you type ("My Save" becomes =my-save=).  Copying a file copies the save; renaming it renames the slot.
 
 A save holds the character, the inventory and the equipment, where you are, the time, every dungeon's and building's state (opened doors, dead enemies, looted bodies), discovered places and automaps, quests, guilds, reputations, the bank, the law, curses, summoned Daedra and the main quest's progress.  Mods can add their own sections ([[file:../save/save-games.org][save/save-games.org]]).
 

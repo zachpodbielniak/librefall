@@ -104,6 +104,7 @@ The game routes input to the UI only while the pointer is free (not captured for
 | =cif:WEAPON04.CIF/record/frame=     | a CIF or RCI record's frame (frame defaults to 0) |
 | =texture:210/3/0=                   | a TEXTURE.nnn frame through =LfAssets= (texture overrides apply) |
 | =mod:my-mod/icons/compass.png=      | an image in the =data/= overlay of mod =my-mod= (no empty, =.= or =..= components, no backslashes) |
+| =file:/home/me/shot.png=            | a PNG on disk: an absolute path ending in =.png= without =..= components; its cache key holds the file's modification time (M8 U8.6: screenshots and save thumbnails, [[file:../frontend/screenshots.org][frontend/screenshots.org]]) |
 
 The palette-indexed kinds (=classic:= and =cif:=) also take =?alpha=N= before the rectangle (=classic:INFO01I0.IMG?alpha=12#0,0,64,14=): palette index N (0 .. 255) is decoded fully transparent instead of index 0, which is then opaque.  It is Daggerfall Unity's =alternateAlphaIndex= (=ImageReader.GetTexture(name, 0, 0, true, 12)=, =BaseImageFile.GetColor32()=), used by the spellmaker, its settings editor, the potion maker and the item maker (see [[file:magic-windows.org][magic-windows.org]]).  =texture:= and =mod:= sources refuse it.
 

@@ -36,6 +36,7 @@
 - [[file:physics/00_index.org][physics/]]: collision of the active space and the player motor
 - [[file:session/00_index.org][session/]]: the simulation root (=LfSession=), the new game and the headless loop
 - [[file:interact/00_index.org][interact/]]: activation ray, RDB action chains, action and static doors
+- [[file:frontend/00_index.org][frontend/]]: the front end (M8): the full main menu, profiles (=--profile=), the developer console, tutorials, screenshots, loading screens and save thumbnails, graphics presets and the render scale, the features pane
 - [[file:achievements/00_index.org][achievements/]]: achievements (M8): the catalogue, criteria from hooks, character and account progress, mods' achievements
 - [[file:ui/00_index.org][ui/]]: the UI frame model, the classic skin, the classic HUD, the windows (inventory, loot, pause, save/load, death, character sheet, rest, options, magic, the M6 town windows), character creation, UI addons and the UI event catalogue
 - [[file:rules/00_index.org][rules/]]: seeded random streams, provenance-tagged numeric tables, the =FormulaHelper= port

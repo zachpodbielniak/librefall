@@ -47,6 +47,7 @@
 | =--list-saves= | list the slots of the save directory and exit (needs no game data) |
 | =--upgrade-saves= | convert every slot of the save directory written by an older librefall to the current format, keeping each original once as =<slot>.vN.yaml=; prints one line per slot and exits (8 when a slot cannot be converted: it is left untouched; needs no game data) |
 | =--saves-dir DIR= | use this save directory (=saves.dir=) |
+| =--profile NAME= | use the profile NAME: its own configuration and key bindings, saves, macros, HUD layout, achievements, console history, tutorials and screenshots under =.../librefall/profiles/NAME/= (created when missing); without it the default profile's usual paths (M8; [[file:../frontend/profiles.org][frontend/profiles.org]]) |
 | =--import-classic N= | start a new game, then import the classic save =SAVEN= (0 .. 5) beside ARENA2 |
 | =--list-classic-saves= | list the classic saves beside ARENA2 and exit |
 | =--unlimited-magicka= | the player's spells cost nothing (=debug.unlimited-magicka=) |
@@ -129,6 +130,7 @@ librefall --new-game --import-classic 0
 librefall --new-game --quest-source qbn+dfu-override --dfu-path ~/games/DaggerfallUnity
 librefall --list-saves --saves-dir ~/games/librefall-saves
 librefall --upgrade-saves --saves-dir ~/games/librefall-saves
+librefall --profile alt
 librefall --new-game --perf-log - -s video.target-fps=0
 LIBREFALL_ARENA2=~/games/DAGGER/ARENA2 librefall
 librefall --arena2 ~/GOG\ Games/Daggerfall --camera third

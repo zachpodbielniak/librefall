@@ -1,0 +1,35 @@
+#+title: Front-end pages
+#+description: The pages of the main menu on one 320x200 layout (profiles, mods, tutorials, gallery, features), their actions and status line, the per-mod settings hook for U8.7, the tutorial popup, the credits from the menu
+#+authors: Zach Podbielniak
+#+categories: librefall frontend m8
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+M8 unit U8.6 (=src/ui/windows/frontend/lf-ui-frontend-windows.{h,c}=, installed by =lf_ui_windows_install()=).  The five pages share one engine and one layout on the classic 320 x 200 panel both skins draw (our own, after U8.5's character windows): =NAME= > =NAMEPanel= with the list on the left (=NAMERow0= .. =13=, a gold header for groups, the value right, the selection on a lighter band, *Up* / *Down*), the selected row's details on the right (=NAMEDetails=), up to three action buttons (=NAMEAction0= .. =2=), the status line (=NAMEStatus=) and *Close*.  A page reads its model whenever it shows and after every action.
+
+| Page | Kind | Rows | Actions |
+|------+------+------+---------|
+| Profiles | =profiles= | every profile, "in use" and "next" (a requested switch) | *Use* (restart into it), *New* (the name box asks), *Delete* (press twice; moved aside) |
+| Mods | =mods= | the mods the game's =LfModHost= discovered, their state ("off next" / "on next" when the next start differs) | *Disable* / *Enable* (=mods.disabled=, saved; the next start), *Settings* |
+| Tutorials | =tutorials= | every tutorial, "seen" or "new" | *Show*, *Reset all*, *Turn on* / *Turn off* (=ui.tutorials=, saved) |
+| Gallery | =gallery= | the profile's screenshots, newest first; the picture above the details (=GalleryWindowImage=, a =file:= source) | *Refresh* |
+| Features | =features= | [[file:features.org][features.org]]'s rows in their groups, "on" / "off" | *Turn on* / *Turn off* (saved) |
+
+They open from the main menu and with =lf_ui_windows_open()= (=LfUiWindowKind= =profiles=, =mods=, =tutorials=, =gallery=, =features=) in the game too; Escape closes them.
+
+* Per-mod settings (U8.7)
+
+The mods page's *Settings* calls the function installed with =lf_ui_frontend_windows_set_mod_settings_func()= (=LfUiModSettingsFunc=: the UI manager and the selected mod's id; it returns whether a page opened).  Without one, or when it returns =FALSE=, the status says the mod has no settings page.  The game hands the page its mod host with =lf_ui_frontend_windows_set_mod_host()=.
+
+* The tutorial popup
+
+=TutorialPopup= (=LF_UI_WINDOW_KIND_TUTORIAL=) shows the pending tutorial of [[file:tutorials.org][tutorials.org]].
+
+* The model for tests and scripts
+
+=lf_ui_frontend_window_refresh()=, =_get_row_count()=, =_get_row_text()= ("text\tvalue"), =_select()=, =_get_selected()=, =_get_details()=, =_get_status()=, =_get_action_label()=, =_press()=; scripts: =lf.frontend.page_rows(kind)=, =page_row=, =page_select=, =page_selected=, =page_details=, =page_status=, =page_action=, =page_press=.
+
+* Tests
+
+=tests/test-main-menu.c=: the profiles page (in use, a bad and a good new name through the name box, delete pressed twice, use another one), the mods page without a host and with a discovered data mod (disable, the profile's file, enable), the settings hook, the features page (groups, a toggle saved alone), the tutorials page and the popup, the gallery; =tests/window/m8-front-end.lua= photographs every page.

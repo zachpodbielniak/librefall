@@ -107,7 +107,8 @@ Clicking a button uses it; drag spells from the spellbook, items from the invent
 | Ctrl + mouse wheel | | zoom: from the farthest third-person distance in to the nearest, one notch further enters first person; out of first person into third (=controls.camera-zoom-modifier= picks the key, M8) |
 | =camera-zoom-in= / =camera-zoom-out= | none | one notch of the zoom by key (M8) |
 | =quicksave= / =quickload= | F9 / F12 | the =quicksave= slot |
-| =screenshot= | F11 | |
+| =screenshot= | F11 | a PNG of the screen in the profile's =screenshots= directory: the gallery lists them, loading screens show them (M8) |
+| =console= | Grave (~) | the developer console, with =debug.console= or in debug builds: type code (Lua by default), Enter runs it, Up and Down walk the history, Tab completes =lf.*=, Escape or ~ closes (M8) |
 
 The key binding window (K) lists every action in its group with two keys: click a key and press the new one; a key another action holds asks whether to replace, swap or keep both.  *Quick bind* binds the action bar buttons: point at one and press a key, Delete clears it, Escape ends ([[file:../ui/key-bindings.org][ui/key-bindings.org]]).  While a gamepad is in use the buttons show its glyphs.
 

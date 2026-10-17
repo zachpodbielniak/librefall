@@ -1,0 +1,36 @@
+#+title: Developer console
+#+description: LfDevConsole and the Quake-style drop-down: enabling (debug.console, debug builds), runtimes (debug.console-runtime), Lua lines as scheduler tasks, slash commands, the profile's history, completion over the lf.* names, the log in the scrollback, the keys
+#+authors: Zach Podbielniak
+#+categories: librefall frontend m8
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+M8 unit U8.6.  The model is =LfDevConsole= (=src/frontend/lf-dev-console.{h,c}=) over libregnum's =LrgDebugConsole=, which gained what a drop-down console needs upstream: an evaluator for lines that are no command, history browsing and files, completion and the log (=deps/libregnum/docs/modules/debug/debug-console.org=, "Drop-down console model").  The drop-down is =LF_UI_CONSOLE_NAME= of =lf-ui-frontend-windows.h=.
+
+* Enabling
+
+=lf_dev_console_is_enabled()=: =debug.console=, and always in debug builds (=LF_DEBUG=).  The session attaches one when enabled (=lf_dev_console_attach()=, =lf_dev_console_get_for_session()=); release builds without the option have none, the =console= action does nothing and =lf.console.*= (but =enabled()=) raises a script error.
+
+* Lines
+
+A line that starts with a slash is a command: =/help=, =/clear=, =/echo=, =/history= (libregnum's), =/runtime [NAME]=, =/runtimes=, =/log [on|off]=.  Every other line is code for the console's runtime (=debug.console-runtime=: =lua= by default, =python=, =pygobject=, =js=, =c=: the macro runtimes of the session's =LfMacroRunner=, with the whole =lf.*= API, [[file:../ui/macros.org][ui/macros.org]]).  A runtime this build lacks is refused (=LF_ERROR_UNSUPPORTED=) and the console stays on Lua; an unknown name is =LF_ERROR_INVALID_DATA=.
+
+- Lua: the line runs as a coroutine task of the session's =LrgScriptScheduler= (owner =console=), so =lf.wait(2)= or =lf.wait_until(...)= inside it waits without holding the frame.  It is tried as an expression first (=1 + 2= prints =3=; several values print tab separated, =nil= as =nil=), else as statements.  The line is embedded in a long bracket of a level it never contains (=lua_wrapper()=), and its values are printed through =lf.console.print=.  Globals persist from line to line, =local=s do not.  A task's error (or a line that does not parse) is printed as an error line when the task ends.
+- Other runtimes run the line at once, to its end (=lrg_scripting_load_string()=); they print with =lf.console.print()= or =lf.log()=.
+
+* History, completion, the log
+
+The history is the profile's (=console-history= in its data directory), one escaped entry a line, written after every line; a file that cannot be read is reported in the scrollback and never written over.  Up and Down walk it.  Tab completes the line's last word (letters, digits, =_=, =.=, =:= and =/=) to the longest prefix of the candidates: the names of =lf_script_api_list_function_names()= (read from the script API's module tables: the flat =lf.config_get= and the nested =lf.player.yaw=) and the slash commands; with several candidates the hint line lists up to eight.  Messages, warnings and criticals of the log (=g_message()= and worse, any thread) are copied into the scrollback as =[domain] text=; =/log off= stops it.
+
+* The drop-down
+
+=console= (Grave, the ~ key) drops it down over the top of the screen in the game and over the menus: =DevConsoleBack=, ten scrollback lines (=DevConsoleLine0= .. =9=, the newest at the bottom: commands in gold with =>=, errors in red with =!=), the hint line and the input line (=lua> 1 + 1_=).  While it shows it has the keyboard: typed characters, Backspace, Enter (runs), Up, Down, Tab; Escape or ~ close it.  =lf_ui_console_set_open()=, =_is_open()=, =_key()=, =_get_input()=.
+
+* Scripts
+
+=lf.console.*= (=src/scripting/lf-script-api-console.c=): =enabled=, =print=, =run=, =lines=, =history=, =complete=, =complete_line=, =runtime=, =set_runtime=, =runtimes=, =running=, =open=, =is_open=, =key=, =input= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+* Tests
+
+=tests/test-dev-console.c=: enabling, runtimes and their commands (Python when the build has it), Lua expressions and statements as tasks, a wait that lets frames pass, errors and unparsable lines, a line with the bracket's own closing, the history file and an unreadable one, completion over the API tables and commands, the log, =lf.console.*= and =lf.frontend.*= run from the console; =tests/test-main-menu.c= (=/main-menu/console-ui=): the drop-down's keys, Enter, the scrollback lines, Up, Down, Tab, closing; libregnum =tests/test-debug.c=.

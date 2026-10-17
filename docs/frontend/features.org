@@ -1,0 +1,32 @@
+#+title: Features pane
+#+description: The features pane's model: every LfFeature and the boolean options of the M8 groups and the enhancements on or off, toggled and saved to the profile's config.yaml
+#+authors: Zach Podbielniak
+#+categories: librefall frontend m8
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+M8 unit U8.6 (=src/frontend/lf-feature-list.{h,c}=).  The pane lists everything librefall adds to the base game that is switched on or off, so a player sees it all in one place.
+
+* Rows
+
+=lf_feature_list_collect()= returns =LfFeatureRow= records (key, group, name, description, on) by group:
+
+| Group | Rows |
+|-------+------|
+| Features | every =LfFeature= of the registry (key =feature:<id>=, the =features:= section) |
+| Modern HUD | =ui.modern-hud= and its pieces: quest tracker, beacon, herald, action bars, world tooltips, quick loot, target frame, pickup feed, hit numbers, damage flash, mode wheel, achievement toasts |
+| Quests | =quests.auto-track=, =quests.prompts-ask-again= |
+| Achievements | =achievements.enabled= |
+| Front end | =ui.tutorials=, =ui.loading-screenshots=, =debug.console= |
+| Enhancements | every boolean =enhancements.*= option |
+
+The description is the option's own (its blurb, also in [[file:../configuration/reference.org][configuration/reference.org]]).
+
+* Toggling and saving
+
+=lf_feature_list_set()= changes the running configuration; =lf_feature_list_save()= writes only the named settings into the profile's =config.yaml= (the file as it is, else what =lf_config_find_yaml()= finds, else the defaults), as the options window does, so this run's command line overrides are never saved and a file that does not parse is never written over.  The mods page and the tutorials page save their options the same way.  Some rows take effect at the next start or new game (the pane's status says so).
+
+* Tests
+
+=tests/test-front-end-media.c=: every row known and consistent, features and enhancements present, a feature toggled, saving only the named key, an unknown key refused before anything is written, an unparsable file kept; =tests/test-main-menu.c= (=/main-menu/features-page=).

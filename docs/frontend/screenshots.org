@@ -1,0 +1,29 @@
+#+title: Screenshots, loading screens and save thumbnails
+#+description: The screenshot action and the profile's screenshots directory, the gallery's listing, loading screens with the player's screenshots, save thumbnails written by the windowed game and shown in the load window, the file: texture source
+#+authors: Zach Podbielniak
+#+categories: librefall frontend m8
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+M8 unit U8.6.  The GPU-free part is =src/frontend/lf-screenshots.{h,c}=; the captures are the game window's (=src/game/lf-game-frontend.c=).
+
+* Screenshots
+
+The =screenshot= action (F11; in the game and on the menus) writes the next drawn frame, HUD and windows included, through =lf_game_request_screenshot()= to =lf_screenshots_new_path()= in the profile's =screenshots/= directory: =librefall-YYYYmmdd-HHMMSS.png=, with =-2=, =-3= ... when that exists.  "Screenshot saved." shows on the HUD.  =lf_screenshots_list()= lists the =.png= files newest first (by modification time, then name), which the gallery shows; =lf.frontend.screenshot()= takes one from a script.
+
+* Loading screens
+
+With =ui.loading-screenshots= (on) the loading screen (a new game, a load, a change of space) draws one of the profile's screenshots (=lf_screenshots_pick()=), covering the window with its shape kept and dimmed, behind the loading line.  Without screenshots it is the plain line, as before.
+
+* Save thumbnails
+
+Every save of the windowed game (=LfSaveGame::saved=: the save window, the quicksave, the autosave) asks for a thumbnail: on the next drawn frame, after the 3D view and before the HUD and the windows, the frame is read back and =lf_save_thumbnail_write()= writes its middle at 16:10, scaled to 160 x 100 (=LF_SAVE_THUMBNAIL_WIDTH=, =_HEIGHT=), as =<slot>.png= beside the slot (=lf_save_thumbnail_path()=), through a temporary file renamed over the old one.  =lf_save_game_delete_slot()= removes it with the slot.  Headless runs write none.  The load window shows the selected slot's thumbnail (=SaveLoadWindowThumbnail= in the details, [[file:../ui/windows.org][ui/windows.org]]).
+
+* The file: texture source
+
+The gallery and the load window show PNGs from disk through a new texture source kind, =file:/absolute/path.png= (=LF_UI_TEXTURE_SOURCE_FILE=): an absolute path to a =.png= without =..= components.  Its cache key holds the file's modification time, so a rewritten thumbnail is decoded again.
+
+* Tests
+
+=tests/test-front-end-media.c=: names and listing order, picking; thumbnails of a wide and a tall frame read back at 160 x 100, the frame unchanged, no temporary file left, an impossible directory; =file:= sources and their key; the load window's thumbnail and its delete with the slot.  =tests/test-main-menu.c= (=/main-menu/gallery-page=): the gallery's rows and picture.
