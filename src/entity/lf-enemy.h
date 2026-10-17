@@ -22,6 +22,7 @@
 #include "lf-types.h"
 #include "entity/lf-entity.h"
 #include "entity/lf-enemy-catalog.h"
+#include "foes/lf-foe-rank.h"
 
 G_BEGIN_DECLS
 
@@ -137,6 +138,128 @@ void
 lf_enemy_set_corpse(
 	LfEnemy     *self,
 	LfContainer *corpse
+);
+
+/* --- M11 (U11.2): elite and champion foes, Meaner Monsters --- */
+
+/**
+ * lf_enemy_get_rank:
+ * @self: an #LfEnemy
+ *
+ * Returns: what it stands as (%LF_FOE_RANK_PLAIN for Daggerfall's foes)
+ */
+LfFoeRank
+lf_enemy_get_rank(LfEnemy *self);
+
+/**
+ * lf_enemy_get_affixes:
+ * @self: an #LfEnemy
+ *
+ * Returns: a champion's powers (`1 << #LfFoeAffix` each; 0 otherwise)
+ */
+guint
+lf_enemy_get_affixes(LfEnemy *self);
+
+/**
+ * lf_enemy_has_affix:
+ * @self: an #LfEnemy
+ * @affix: a power
+ *
+ * Returns: %TRUE when it is a champion with @affix
+ */
+gboolean
+lf_enemy_has_affix(
+	LfEnemy    *self,
+	LfFoeAffix  affix
+);
+
+/**
+ * lf_enemy_get_damage_scale:
+ * @self: an #LfEnemy
+ *
+ * Returns: the factor on the damage it deals (1 for a plain foe);
+ *   #LfFoes applies it on the %LF_HOOK_DAMAGE hook
+ */
+gdouble
+lf_enemy_get_damage_scale(LfEnemy *self);
+
+/**
+ * lf_enemy_get_kind_name:
+ * @self: an #LfEnemy
+ *
+ * Returns: (transfer none): the name of its kind from the user's data
+ *   ("Orc Warlord"), which a special foe's own name ("Grawl the Cruel")
+ *   replaces as its entity name
+ */
+const gchar *
+lf_enemy_get_kind_name(LfEnemy *self);
+
+/**
+ * lf_enemy_set_rank:
+ * @self: an #LfEnemy
+ * @rank: the rank
+ * @affixes: a champion's powers (ignored for other ranks)
+ * @damage_scale: the factor on its damage (clamped to 0.01 .. 100)
+ *
+ * Stores the rank fields only (saved in the entity record's "foe"
+ * dictionary); lf_foes_promote() also scales health, names and draws
+ * the foe.
+ */
+void
+lf_enemy_set_rank(
+	LfEnemy   *self,
+	LfFoeRank  rank,
+	guint      affixes,
+	gdouble    damage_scale
+);
+
+/**
+ * lf_enemy_is_meaner:
+ * @self: an #LfEnemy
+ *
+ * Returns: %TRUE when Meaner Monsters' row was applied to it
+ */
+gboolean
+lf_enemy_is_meaner(LfEnemy *self);
+
+/**
+ * lf_enemy_apply_meaner_monsters:
+ * @self: an #LfEnemy
+ * @random: the stream for the new health roll
+ *
+ * lf_foe_meaner_monsters_apply() on the enemy's own definition, then
+ * its level, a health roll in the new range (full health) and its armour
+ * from the edited definition, and the mod's sprite scale.  Once per
+ * enemy; humanoids and unlisted monsters are left alone.
+ *
+ * Returns: %TRUE when the row was applied
+ */
+gboolean
+lf_enemy_apply_meaner_monsters(
+	LfEnemy  *self,
+	LfRandom *random
+);
+
+/**
+ * lf_enemy_get_summoner:
+ * @self: an #LfEnemy
+ *
+ * Returns: the load id of the champion that called it, 0 for none
+ */
+guint64
+lf_enemy_get_summoner(LfEnemy *self);
+
+/**
+ * lf_enemy_set_summoner:
+ * @self: an #LfEnemy
+ * @load_id: the summoning champion's load id (0: none)
+ *
+ * A summoned minion is never promoted and leaves no loot.
+ */
+void
+lf_enemy_set_summoner(
+	LfEnemy *self,
+	guint64  load_id
 );
 
 G_END_DECLS

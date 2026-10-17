@@ -38,9 +38,9 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_SESSION        (1)
 #define LF_SAVE_VERSION_TIME           (1)
 #define LF_SAVE_VERSION_WORLD          (1)
-#define LF_SAVE_VERSION_PLAYER         (1)
-#define LF_SAVE_VERSION_ENTITIES       (1)
-#define LF_SAVE_VERSION_LOOT           (1)
+#define LF_SAVE_VERSION_PLAYER         (2)   /* M11: item states at layout 2 */
+#define LF_SAVE_VERSION_ENTITIES       (3)   /* M11: item states at layout 2; 3: each foe's "foe" (U11.2) */
+#define LF_SAVE_VERSION_LOOT           (2)   /* M11: item states at layout 2 */
 #define LF_SAVE_VERSION_ACTIONS        (1)
 #define LF_SAVE_VERSION_HOOKS          (1)
 
@@ -55,7 +55,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_BUILDINGS      (1)
 #define LF_SAVE_VERSION_NPCS           (1)
 #define LF_SAVE_VERSION_TALK           (1)
-#define LF_SAVE_VERSION_ECONOMY        (1)
+#define LF_SAVE_VERSION_ECONOMY        (2)   /* M11: item states at layout 2 */
 #define LF_SAVE_VERSION_CRIME          (1)
 #define LF_SAVE_VERSION_CURSES         (1)
 #define LF_SAVE_VERSION_DAEDRA         (1)
@@ -66,7 +66,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_UI_ADDONS      (1)   /* ui/addons/lf-ui-addon-host.c */
 #define LF_SAVE_VERSION_ESCORT_FACES   (1)   /* quest/lf-escort-faces.c */
 #define LF_SAVE_VERSION_QUEST_WORLD    (1)   /* quest/lf-quest-session-world.c */
-#define LF_SAVE_VERSION_TRANSPORT      (1)   /* transport/lf-transport.c */
+#define LF_SAVE_VERSION_TRANSPORT      (2)   /* transport/lf-transport.c; M11: item states at layout 2 */
 #define LF_SAVE_VERSION_GUIDANCE       (1)   /* quest/lf-quest-guidance.c (U8.2) */
 #define LF_SAVE_VERSION_ACTION_BARS    (1)   /* actionbar/lf-action-bars.c (U8.3) */
 #define LF_SAVE_VERSION_EQUIPMENT_SETS (1)   /* actionbar/lf-action-bars.c (U8.3) */
@@ -74,6 +74,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_ACHIEVEMENTS   (1)   /* achievement/lf-achievements.c (U8.5) */
 #define LF_SAVE_VERSION_SKILL_GAINS    (1)   /* character/lf-skill-tracker.c (U8.5) */
 #define LF_SAVE_VERSION_MAP_PINS       (1)   /* explore/lf-map-pins.c (U8.8) */
+#define LF_SAVE_VERSION_GEAR           (1)   /* gear/lf-gear.c (U11.1) */
 
 /*
  * lf_save_migrations_builtin_version:

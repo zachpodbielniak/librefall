@@ -329,6 +329,40 @@ The exploration aids ([[file:../explore/00_index.org][explore/]]); off in a plai
 | =explore.lever-echo= | =false= | boolean | When a lever or switch is used, mark what it moved (through walls) and say where (M8) |
 | =explore.lever-echo-seconds= | =5= | 0.5 .. 60 | Seconds the lever echo's marks show (M8) |
 
+** =loot=
+
+Gear tiers ([[file:../items/tiers.org][items/tiers.org]]); off in a plain run (the built-in mod =gear-tiers= turns them on).
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =loot.tiers= | =false= | boolean | Loot rolls gear tiers in World of Warcraft's colours (poor .. legendary; artifacts gold): item levels, affixes, legendaries, sockets, gear sets, the loot codex and the item services (M11) |
+| =loot.drought-protection= | =true= | boolean | After a run of poor and common drops the odds of better tiers rise until one drops (M11) |
+| =loot.unidentified= | =true= | boolean | Rare, epic and legendary pieces drop unidentified until scried at a guild hall (M11) |
+| =loot.curses= | =true= | boolean | Some uncommon, rare and epic finds are cursed until a temple lifts it (M11) |
+| =loot.creature-themes= | =true= | boolean | Foes drop from their kind's own table (undead, orcs, daedra, people; beasts carry no gear) and their signature legendaries (M11) |
+| =loot.beams= | =true= | boolean | A beam of light in the best tier's colour over piles and bodies with uncommon or better gear (M11) |
+| =loot.banners= | =true= | boolean | A banner in the tier's colour when a rare or better piece is picked up (M11) |
+
+** =foes=
+
+Elite and champion foes, the plain-foe loot cap and Meaner Monsters ([[file:../entity/foes.org][entity/foes.org]]); off in a plain run (the built-in mod =meaner-monsters= turns Meaner Monsters on).
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =foes.elites= | =false= | boolean | Now and then a freshly spawned foe is an elite: stronger, named "Name the Epithet", glowing, with better loot (M11) |
+| =foes.champions= | =false= | boolean | Rarely a spawned foe is a champion with powers (swift, shielding, fire aura, summoner, teleporter), named, glowing, with the best loot (M11) |
+| =foes.elite-chance= | =50= | 0 .. 1000 | Per mille of eligible foes that spawn as elites (M11) |
+| =foes.champion-chance= | =15= | 0 .. 1000 | Per mille of eligible foes that spawn as champions, drawn before the elite chance (M11) |
+| =foes.min-level= | =3= | 1 .. 100 | Foes below this level are never elites or champions (M11) |
+| =foes.elite-health= | =3= | 1 .. 20 | An elite's health is its rolled health times this (M11) |
+| =foes.elite-damage= | =1.5= | 1 .. 10 | An elite's blows do this many times their damage (M11) |
+| =foes.champion-health= | =4= | 1 .. 20 | A champion's health is its rolled health times this (M11) |
+| =foes.champion-damage= | =1.75= | 1 .. 10 | A champion's blows do this many times their damage (M11) |
+| =foes.glow= | =true= | boolean | Elites glow gold and champions in their first power's colour, drawn a little larger (M11) |
+| =foes.plain-loot-cap= | =none= | =none=, =poor= .. =legendary= | With gear tiers, the best tier an ordinary foe's body holds (none: no cap); elites, champions and bosses are not capped (M11) |
+| =foes.meaner-monsters= | =false= | boolean | Meaner Monsters (Ralzar, MIT): many monsters spawn harder, rats, bats and zombies weaker (M11) |
+| =foes.meaner-sizes= | =true= | boolean | With Meaner Monsters, the werewolf and the wereboar stand a fifth larger and the dragonling two and a half times (M11) |
+
 ** =saves=
 
 Where saves go and when the game saves by itself ([[file:saves.org][saves.org]]).

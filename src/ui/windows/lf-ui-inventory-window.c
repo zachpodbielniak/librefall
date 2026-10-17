@@ -39,6 +39,7 @@
 
 #include "librefall.h"
 #include "ui/windows/lf-ui-windows-private.h"
+#include "ui/windows/gear/lf-ui-gear-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -89,6 +90,7 @@ enum {
 	ACT_GOLD,
 	ACT_EXIT,
 	ACT_INFO_CLOSE,
+	ACT_GEAR,          /* M11: an item service of the info box */
 	ACT_WAGON
 };
 #define ACT(kind, index) ((kind) * 100 + (index))
@@ -489,6 +491,11 @@ list_show(
 		if (i >= visible)
 			continue;
 		item = *scroll + i < count ? (LfItem *)g_ptr_array_index(items, *scroll + i) : NULL;
+		{
+			g_autofree gchar *full = part(loot, row);
+
+			lf_ui_gear_border_show(w, full, item);
+		}
 		if (item == NULL) {
 			if (button != NULL)
 				lf_ui_button_set_enabled(LF_UI_BUTTON(button), FALSE);
@@ -1043,9 +1050,15 @@ lf_ui_inventory_window_refresh(
 		set_part_text(w, loot, "RemoteLabel", remote_name);
 	}
 
-	/* the info box */
+	/* the info box (M11: a gear item's name in its tier's colour, its
+	 * tier lines and the item services) */
 	set_part_shown(w, loot, "InfoBox", view->info != NULL);
-	set_part_text(w, loot, "InfoText", view->info);
+	{
+		g_autofree gchar *prefix = part(loot, "");
+
+		if (!lf_ui_gear_info_refresh(w, prefix, view->info_item, view->info))
+			set_part_text(w, loot, "InfoText", view->info);
+	}
 	context_clear(&ctx);
 }
 
@@ -1063,6 +1076,7 @@ lf_ui_inventory_window_reset(
 	view->remote_scroll = 0;
 	view->doll_count = 0;
 	g_clear_pointer(&view->info, g_free);
+	g_clear_object(&view->info_item);
 	/* DFU starts every inventory with a fresh "dropped items" target */
 	if (!loot)
 		w->dropped_id = 0;
@@ -1081,6 +1095,21 @@ show_info(
 	view = &w->inv[loot ? 1 : 0];
 	g_free(view->info);
 	view->info = text;
+	g_clear_object(&view->info_item);
+}
+
+/* M11: the info box of @item (its gear part names it in its tier's colour) */
+static void
+show_item_info(
+	LfUiWindows *w,
+	gboolean     loot,
+	LfItem      *item
+){
+	LfUiWinInventory *view;
+
+	show_info(w, loot, item_info(item));
+	view = &w->inv[loot ? 1 : 0];
+	view->info_item = (LfItem *)g_object_ref(item);
 }
 
 /* --- U5.5 (items) block: the use mode for potions and magic items --- */
@@ -1166,7 +1195,7 @@ local_item_action(
 	view = &w->inv[loot ? 1 : 0];
 	switch (view->mode) {
 	case LF_UI_WIN_MODE_INFO:
-		show_info(w, loot, item_info(item));
+		show_item_info(w, loot, item);
 		break;
 	case LF_UI_WIN_MODE_EQUIP:
 		if (ctx->equip == NULL || lf_item_get_equip_slot(item) == LF_EQUIP_SLOT_NONE ||
@@ -1218,7 +1247,7 @@ remote_item_action(
 	LfItem      *item
 ){
 	if (w->inv[loot ? 1 : 0].mode == LF_UI_WIN_MODE_INFO) {
-		show_info(w, loot, item_info(item));
+		show_item_info(w, loot, item);
 		return;
 	}
 	if (ctx->loot_system != NULL && ctx->remote != NULL)
@@ -1262,7 +1291,7 @@ doll_action(
 		if (item == NULL)
 			return;
 		if (view->mode == LF_UI_WIN_MODE_INFO) {
-			show_info(w, loot, item_info(item));
+			show_item_info(w, loot, item);
 		} else if (lf_equip_table_unequip(ctx->equip, item)) {
 			lf_ui_win_inventory_changed(w, "unequip", item);
 		}
@@ -1292,9 +1321,35 @@ inventory_action(
 	view = &w->inv[loot ? 1 : 0];
 	context_get(w, loot, &ctx);
 
+	/* M11: an item service of the box: run it, show the result */
+	if (kind == ACT_GEAR) {
+		g_autofree gchar *prefix = part(loot, "");
+		g_autofree gchar *message = NULL;
+		g_autoptr(LfItem) item_held = NULL;
+
+		item_held = view->info_item != NULL ? (LfItem *)g_object_ref(view->info_item) : NULL;
+		message = lf_ui_gear_info_run(w, prefix, item_held, (guint)index);
+		if (message != NULL) {
+			if (item_held != NULL && ctx.items != NULL && lf_item_collection_contains(ctx.items, item_held)) {
+				g_autofree gchar *again = item_info(item_held);
+
+				show_info(w, loot, g_strconcat(again, "\n", message, NULL));
+				view->info_item = g_steal_pointer(&item_held);
+			} else {
+				show_info(w, loot, g_steal_pointer(&message));
+			}
+			lf_ui_win_inventory_changed(w, "gear", item_held);
+		}
+		context_clear(&ctx);
+		if (lf_ui_windows_is_open(w->ui, loot ? LF_UI_WINDOW_KIND_LOOT : LF_UI_WINDOW_KIND_INVENTORY))
+			lf_ui_inventory_window_refresh(w, loot);
+		return;
+	}
+
 	/* the info box is modal: a click anywhere closes it */
 	if (view->info != NULL && kind != ACT_EXIT) {
 		g_clear_pointer(&view->info, g_free);
+		g_clear_object(&view->info_item);
 		lf_ui_inventory_window_refresh(w, loot);
 		context_clear(&ctx);
 		return;
@@ -1336,7 +1391,7 @@ inventory_action(
 		item = ctx.equip != NULL ? lf_equip_table_get_item(ctx.equip, (LfEquipSlot)index) : NULL;
 		if (item != NULL) {
 			if (view->mode == LF_UI_WIN_MODE_INFO)
-				show_info(w, loot, item_info(item));
+				show_item_info(w, loot, item);
 			else if (lf_equip_table_unequip(ctx.equip, item))
 				lf_ui_win_inventory_changed(w, "unequip", item);
 		}
@@ -1489,6 +1544,12 @@ build_list(
 			lf_ui_frame_hide(frame);
 		lf_ui_win_on_click(frame, w, inventory_action,
 		                   base + ACT(remote ? ACT_REMOTE_ROW : ACT_LOCAL_ROW, (gint)i));
+		/* M11: the slot's border in its item's tier colour */
+		{
+			g_autofree gchar *full = part(loot, row);
+
+			lf_ui_gear_border_build(w, full, frame, lf_ui_frame_get_level(frame) + 3, error);
+		}
 		child = make_part(w, loot, "Texture", icon, frame, error);
 		if (child != NULL) {
 			lf_ui_frame_set_point(child, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 0.0f);
@@ -1618,6 +1679,13 @@ build_info_box(
 	if (text != NULL) {
 		lf_ui_frame_set_point(text, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 0.0f);
 		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(text), LF_UI_JUSTIFY_CENTER);
+	}
+	/* M11: the gear item's name line and the services' buttons */
+	{
+		g_autofree gchar *prefix = part(loot, "");
+
+		lf_ui_gear_info_build(w, prefix, box, inventory_action, (loot ? 10000 : 0) + ACT(ACT_GEAR, 0),
+		                      error);
 	}
 }
 

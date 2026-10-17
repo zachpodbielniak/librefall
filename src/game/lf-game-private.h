@@ -216,6 +216,24 @@ lf_game_draw_world_m8(
 );
 
 /*
+ * lf_game_draw_world_m11:
+ * Inside the world state's 3D pass, after M8's: the loot beams over
+ * piles and bodies with uncommon or better gear (U11.1).  (lf-game-m11.c)
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_m11(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+/* the loot-codex key (U11.1; lf-game-m11.c) */
+G_GNUC_INTERNAL void
+lf_game_input_m11(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
+/*
  * lf_game_capture_keys_m8:
  * U8.3: while the key binding window waits for a key, every raw key
  * press, gamepad button and side mouse button goes to it first; TRUE

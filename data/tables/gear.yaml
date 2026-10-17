@@ -1,0 +1,214 @@
+# gear.yaml - gear tiers, affixes, legendaries, gems, sets, themes, services (LfGearTable)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# M11 U11.1 (docs/items/tiers.org).  librefall's own numbers and names.
+# The shape of the ladder is re-derived from the behaviour Daggerfall
+# Online's loot rarity system describes (thresholds per mille that grow
+# with the source's level up to a cap, a source multiplier for piles and
+# bosses, the player's luck as a multiplier, numeric affixes banded by
+# tier, fixed legendary records); no DFO code or table is copied.
+#
+# Tier roll (lf_gear_roll_tier()): one draw in [0, 1000) against the
+# nested thresholds legendary < epic < rare < uncommon, each
+#   min(cap, base + per-level x source level) x source multiplier x luck
+# (luck: 1 + (Luck - 50) / 100, clamped 0.5 .. 1.5), plus the drought
+# bonus; a draw past them all is poor with "poor-chance" per mille
+# (shrinking with the level, never under "poor-floor"), else common.
+#
+# Affix values are rolled in the tier's band, then scaled by the item
+# level: value x (1000 + level-scale x item level) / 1000, rounded.
+provenance:
+  source: "librefall (own tuning); the ladder's shape re-derived from Daggerfall Online's loot rarity behaviour (bible/06-Systems/Loot-Rarity.md, MIT, Copyright (c) 2026 Lattymoy)"
+  license: "AGPL-3.0-or-later"
+  notes: "numbers and our own names only; no Bethesda text"
+data:
+  # --- the ladder ---
+  tiers:
+    uncommon:  {base: 110, per-level: 14, cap: 600, affixes: [1, 2], worth: 30, sockets: [0, 0], socket-chance: 0, hones: 2, level-offset: 0}
+    rare:      {base: 18, per-level: 6, cap: 260, affixes: [3, 3], worth: 80, sockets: [0, 1], socket-chance: 350, hones: 3, level-offset: 1}
+    epic:      {base: 4, per-level: 2.5, cap: 90, affixes: [4, 4], worth: 160, sockets: [1, 2], socket-chance: 700, hones: 4, level-offset: 2}
+    legendary: {base: 1, per-level: 1, cap: 40, affixes: [0, 0], worth: 300, sockets: [1, 3], socket-chance: 1000, hones: 5, level-offset: 3}
+    poor:      {worth: -60, durability: -40, hones: 1, level-offset: -2}
+    common:    {worth: 0, hones: 1, level-offset: 0}
+  poor-chance: 260
+  poor-per-level: 8
+  poor-floor: 60
+  level-scale: 12
+  # source multipliers (per cent) and what counts as a boss
+  sources:
+    corpse: 100
+    treasure: 130
+    boss: 250
+    script: 100
+  boss-level: 18
+  # the source level of a treasure pile, by DFRegion dungeon type 0 .. 18
+  # (our own grading by how deadly the dungeon's foes run)
+  dungeon-levels: [8, 10, 6, 4, 12, 8, 14, 9, 9, 11, 10, 7, 13, 18, 18, 16, 3, 10, 12]
+  # bad-luck protection: after "after" rolls in a row below uncommon, each
+  # further one adds "step" per mille to the uncommon threshold (half to
+  # rare, a quarter to epic), at most "max"; an uncommon or better resets it
+  drought:
+    after: 6
+    step: 40
+    max: 400
+  # chance per mille that an uncommon, rare or epic piece is cursed
+  curse-chance: 40
+  # the eligible groups and the affix pool each draws from
+  eligible: [weapons, armor, jewellery, mens-clothing, womens-clothing]
+  poor-words: [Battered, Rusty, Shoddy, Cracked, Frayed]
+
+  # --- affixes: kind, param (attribute / skill nick), groups, the word
+  # in the name (prefix or suffix) by band (uncommon, rare, epic and
+  # legendary), the value ranges by band ---
+  affixes:
+    keen:      {kind: damage, groups: [weapons], slot: prefix, words: [Keen, Honed, Wicked], ranges: [[5, 12], [10, 25], [20, 35]]}
+    warded:    {kind: armor, groups: [armor], slot: prefix, words: [Sturdy, Warded, Bastion], ranges: [[1, 2], [2, 4], [4, 6]]}
+    feather:   {kind: lightness, groups: [weapons, armor], slot: prefix, words: [Light, Airy, Weightless], ranges: [[10, 20], [20, 35], [35, 50]]}
+    enduring:  {kind: durability, groups: [weapons, armor], slot: prefix, words: [Stout, Enduring, Unbreaking], ranges: [[15, 30], [30, 60], [60, 100]]}
+    gilded:    {kind: worth, groups: [weapons, armor, jewellery, mens-clothing, womens-clothing], slot: prefix, words: [Gilded, Jeweled, Regal], ranges: [[10, 25], [25, 50], [50, 100]]}
+    ox:        {kind: attribute, param: strength, groups: [weapons, armor, jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of the Ox", "of the Bull", "of the Giant"], ranges: [[2, 4], [4, 7], [7, 10]]}
+    owl:       {kind: attribute, param: intelligence, groups: [weapons, armor, jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of the Owl", "of the Sage", "of the Magus"], ranges: [[2, 4], [4, 7], [7, 10]]}
+    resolve:   {kind: attribute, param: willpower, groups: [armor, jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of Resolve", "of the Monk", "of Iron Will"], ranges: [[2, 4], [4, 7], [7, 10]]}
+    cat:       {kind: attribute, param: agility, groups: [weapons, armor, jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of the Cat", "of the Lynx", "of the Wind"], ranges: [[2, 4], [4, 7], [7, 10]]}
+    boar:      {kind: attribute, param: endurance, groups: [armor, jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of the Boar", "of the Bear", "of the Mountain"], ranges: [[2, 4], [4, 7], [7, 10]]}
+    herald:    {kind: attribute, param: personality, groups: [jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of the Bard", "of the Herald", "of the Prince"], ranges: [[2, 4], [4, 7], [7, 10]]}
+    hare:      {kind: attribute, param: speed, groups: [armor, jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of the Hare", "of the Stag", "of the Gale"], ranges: [[2, 4], [4, 7], [7, 10]]}
+    fortune:   {kind: attribute, param: luck, groups: [weapons, jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of Fortune", "of the Gambler", "of Destiny"], ranges: [[2, 4], [4, 7], [7, 10]]}
+    duelist:   {kind: skill, param: critical-strike, groups: [weapons], slot: suffix, words: ["of the Duelist", "of the Blademaster", "of the Executioner"], ranges: [[3, 6], [6, 12], [12, 18]]}
+    dodger:    {kind: skill, param: dodging, groups: [armor, mens-clothing, womens-clothing], slot: suffix, words: ["of Evasion", "of the Dancer", "of the Phantom"], ranges: [[3, 6], [6, 12], [12, 18]]}
+    shadow:    {kind: skill, param: stealth, groups: [armor, jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of Shadows", "of the Thief", "of the Night"], ranges: [[3, 6], [6, 12], [12, 18]]}
+    trader:    {kind: skill, param: mercantile, groups: [jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of Haggling", "of the Merchant", "of the Guildmaster"], ranges: [[3, 6], [6, 12], [12, 18]]}
+    flame:     {kind: skill, param: destruction, groups: [weapons, jewellery], slot: suffix, words: ["of Sparks", "of the Pyre", "of the Inferno"], ranges: [[3, 6], [6, 12], [12, 18]]}
+    mender:    {kind: skill, param: restoration, groups: [jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of Mending", "of the Healer", "of the Saint"], ranges: [[3, 6], [6, 12], [12, 18]]}
+
+  # --- curses: one is added to a cursed find (negative values) ---
+  curses:
+    frail:   {kind: attribute, param: endurance, range: [-6, -3], word: Frail}
+    clumsy:  {kind: attribute, param: agility, range: [-6, -3], word: Clumsy}
+    dulled:  {kind: damage, range: [-20, -10], word: Dulled, groups: [weapons]}
+    brittle: {kind: durability, range: [-50, -30], word: Brittle}
+    dim:     {kind: attribute, param: intelligence, range: [-6, -3], word: Dim}
+
+  # --- legendaries (names only: tables hold no prose): the groups it may land on, its fixed
+  # affixes and powers (classic enchantments: type, param), and a base
+  # for its signature drop (group, group index, material) ---
+  legendaries:
+    emberfang:
+      name: "Emberfang"
+      groups: [weapons]
+      base: {group: weapons, index: 7, material: 7}
+      affixes: [{affix: keen, value: 40}, {affix: flame, value: 15}, {affix: ox, value: 8}]
+      powers: [{type: 4, param: 0}]
+    hollowsong:
+      name: "Hollowsong"
+      groups: [weapons]
+      base: {group: weapons, index: 17, material: 3}
+      affixes: [{affix: keen, value: 30}, {affix: cat, value: 10}, {affix: shadow, value: 12}]
+      powers: [{type: 4, param: 3}]
+    gravewarden:
+      name: "Gravewarden"
+      groups: [armor]
+      base: {group: armor, index: 0, material: 521}
+      affixes: [{affix: warded, value: 8}, {affix: boar, value: 10}, {affix: resolve, value: 8}]
+      powers: [{type: 5, param: 0}]
+    stormstride:
+      name: "Stormstride"
+      groups: [armor]
+      base: {group: armor, index: 6, material: 0}
+      affixes: [{affix: feather, value: 60}, {affix: hare, value: 12}, {affix: dodger, value: 15}]
+      powers: [{type: 7, param: 0}]
+    sagesloop:
+      name: "The Sage's Loop"
+      groups: [jewellery]
+      base: {group: jewellery, index: 2, material: -1}
+      affixes: [{affix: owl, value: 12}, {affix: resolve, value: 8}, {affix: mender, value: 15}]
+      powers: [{type: 3, param: 4}]
+    kingsmantle:
+      name: "Kingsmantle"
+      groups: [mens-clothing, womens-clothing]
+      base: {group: mens-clothing, index: 2, material: -1}
+      affixes: [{affix: herald, value: 12}, {affix: trader, value: 18}, {affix: gilded, value: 120}]
+      powers: [{type: 14, param: 0}]
+
+  # --- gems: Daggerfall's gem group (14) by group index; what a socketed
+  # gem gives a weapon and anything else ---
+  gems:
+    ruby:      {index: 0, weapon: {kind: damage, value: 8}, other: {kind: attribute, param: strength, value: 3}}
+    emerald:   {index: 1, weapon: {kind: skill, param: critical-strike, value: 5}, other: {kind: attribute, param: endurance, value: 3}}
+    sapphire:  {index: 2, weapon: {kind: skill, param: destruction, value: 5}, other: {kind: attribute, param: intelligence, value: 3}}
+    diamond:   {index: 3, weapon: {kind: damage, value: 12}, other: {kind: armor, value: 2}}
+    jade:      {index: 4, weapon: {kind: attribute, param: willpower, value: 2}, other: {kind: attribute, param: willpower, value: 3}}
+    turquoise: {index: 5, weapon: {kind: attribute, param: agility, value: 2}, other: {kind: attribute, param: agility, value: 3}}
+    malachite: {index: 6, weapon: {kind: attribute, param: luck, value: 2}, other: {kind: attribute, param: luck, value: 3}}
+    amber:     {index: 7, weapon: {kind: attribute, param: speed, value: 2}, other: {kind: attribute, param: speed, value: 3}}
+
+  # --- gear sets: an epic piece may belong to one (set-chance per mille);
+  # wearing several pieces of a set gives its bonuses ---
+  set-chance: 300
+  sets:
+    wayfarer:
+      name: "Wayfarer's Garb"
+      groups: [armor, mens-clothing, womens-clothing]
+      bonuses: [{pieces: 2, kind: attribute, param: speed, value: 5}, {pieces: 3, kind: skill, param: dodging, value: 10}, {pieces: 4, kind: attribute, param: endurance, value: 8}]
+    battlemage:
+      name: "Battlemage's Regalia"
+      groups: [weapons, armor, jewellery]
+      bonuses: [{pieces: 2, kind: attribute, param: intelligence, value: 5}, {pieces: 3, kind: skill, param: destruction, value: 10}, {pieces: 4, kind: attribute, param: willpower, value: 8}]
+    nightblade:
+      name: "Nightblade's Kit"
+      groups: [weapons, armor, jewellery, mens-clothing, womens-clothing]
+      bonuses: [{pieces: 2, kind: skill, param: stealth, value: 10}, {pieces: 3, kind: skill, param: critical-strike, value: 10}, {pieces: 4, kind: attribute, param: agility, value: 8}]
+
+  # --- creature themes: foes (mobile ids; classes are 128 and up) whose
+  # loot leans their way: a tier multiplier (per cent), extra drops
+  # (group, group index, material, chance per mille) and a signature
+  # legendary.  A theme with "tiers: false" never rolls tiers (beasts
+  # carry no gear) ---
+  themes:
+    beast:
+      mobiles: [0, 3, 4, 5, 6, 11, 20]
+      tiers: false
+    undead:
+      mobiles: [15, 17, 18, 19, 23, 28, 30, 32, 33]
+      multiplier: 120
+      drops: [{group: jewellery, index: 0, material: -1, chance: 60}, {group: gems, index: 4, material: -1, chance: 50}]
+      signature: {legendary: gravewarden, chance: 4}
+    orc:
+      mobiles: [7, 12, 21, 24]
+      multiplier: 110
+      drops: [{group: weapons, index: 15, material: 8, chance: 80}, {group: armor, index: 5, material: 520, chance: 40}]
+      signature: {legendary: emberfang, chance: 3}
+    daedra:
+      mobiles: [1, 25, 26, 27, 29, 31, 35, 36, 37, 38]
+      multiplier: 150
+      boss: true
+      drops: [{group: gems, index: 0, material: -1, chance: 120}, {group: gems, index: 3, material: -1, chance: 60}]
+      signature: {legendary: sagesloop, chance: 6}
+    people:
+      mobiles: [128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146]
+      multiplier: 100
+      drops: [{group: jewellery, index: 2, material: -1, chance: 40}]
+      signature: {legendary: hollowsong, chance: 2}
+
+  # --- services (gold, materials, essence) ---
+  services:
+    hone-gold: 40
+    scry-gold: 30
+    lift-curse-gold: 150
+    lift-curse-per-level: 15
+    reforge-gold: 60
+    reforge-scrap: 2
+    socket-gold: 25
+    # by tier poor .. legendary: what salvage gives (material, count) and
+    # what disenchanting gives in magicka essence (x (10 + item level) / 10)
+    salvage: [1, 1, 2, 3, 5, 8]
+    essence: [0, 1, 3, 6, 12, 25]
+    # the material each group salvages into
+    materials:
+      weapons: scrap-metal
+      armor: scrap-metal
+      jewellery: gem-dust
+      mens-clothing: cloth-scraps
+      womens-clothing: cloth-scraps
