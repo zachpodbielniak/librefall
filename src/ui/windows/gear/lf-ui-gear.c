@@ -25,10 +25,11 @@
 #define GEAR_UI_STATE_KEY  "lf-ui-gear"
 #define EDGE               (1.0f)
 #define INFO_LINE_H        (8.0f)
-#define INFO_BUTTON_W      (29.0f)
+#define INFO_BUTTON_W      (38.0f)
 #define INFO_BUTTON_H      (10.0f)
-#define INFO_BUTTONS_ROW   (6u)
-#define INFO_BOX_W         (180.0f)
+#define INFO_BUTTONS_ROW   (5u)
+#define INFO_BOX_W         (200.0f)
+#define CLASSIC_BOX_W      (180.0f)   /* the inventory window's own size */
 #define BANNER_W           (200.0f)
 #define BANNER_H           (14.0f)
 #define CODEX_ROW_H        (9.0f)
@@ -413,7 +414,7 @@ lf_ui_gear_info_refresh(
 		if (text_frame != NULL)
 			lf_ui_font_string_set_color(LF_UI_FONT_STRING(text_frame), 1.0f, 1.0f, 1.0f, 1.0f);
 		if (box != NULL)
-			lf_ui_frame_set_size(box, INFO_BOX_W, 60.0f);
+			lf_ui_frame_set_size(box, CLASSIC_BOX_W, 60.0f);
 		return FALSE;
 	}
 
@@ -432,7 +433,7 @@ lf_ui_gear_info_refresh(
 	lf_ui_font_string_set_text(LF_UI_FONT_STRING(text_frame), body);
 	lf_ui_font_string_set_color(LF_UI_FONT_STRING(text_frame), 0.92f, 0.9f, 0.84f, 1.0f);
 
-	/* --- the services' buttons, rows of six along the bottom --- */
+	/* --- the services' buttons, rows of five along the bottom --- */
 	n_services = services_for(gear, player_of(w), item, services);
 	rows = (n_services + INFO_BUTTONS_ROW - 1u) / INFO_BUTTONS_ROW;
 	n_lines = 2;
