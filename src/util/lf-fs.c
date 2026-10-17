@@ -161,3 +161,14 @@ lf_fs_expand_home(
 
 	return g_strdup(path);
 }
+
+/*
+ * lf_fs_get_account_config_dir:
+ * One place for the account's config directory (U8.7), so profiles can
+ * redirect every file that uses it.
+ */
+gchar *
+lf_fs_get_account_config_dir(void)
+{
+	return g_build_filename(g_get_user_config_dir(), "librefall", NULL);
+}

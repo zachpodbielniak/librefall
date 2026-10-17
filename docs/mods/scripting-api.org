@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods scripting
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T01:30:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
 #+version: 0.3.2
 
 =LfScriptApi= (=src/scripting/lf-script-api.h=) publishes librefall to one =LrgScripting= context.  The mod host installs one per script mod, owned by the mod id, before the entry point runs.  Host code can do the same for its own contexts:
@@ -103,6 +103,37 @@ Conventions: positions are engine units (Daggerfall units / 40, Y up, north is -
 The latched input is the script's own =LfMotorInput=, handed to =lf_session_set_player_input()= on every change; a new session starts it from zero.  The first latch (=move()=, =jump()=, =crouch()=, =sneak()=, =walk_to()=) connects one =pre-update= handler (late priority, owned by the script) that hands the latched input over again before every tick while any of it is active: a windowed game writes the keyboard's input into the session at the start of every frame, which would otherwise undo a script's =move()= after one tick.  After =stop()= (and with crouch and sneak off) the keyboard has the player again.  A pending =jump()= is handed over once more at the next tick for the same reason.
 
 =look()=, =face()=, =approach()= and =walk_to()= set the session's look.  In a windowed game the camera rig adopts a look the session got from elsewhere since the last tick (keeping only that frame's mouse movement), so a script turns the player's view in the window as it does headless.
+
+*** Every player action (U8.7, =src/scripting/lf-script-api-player-actions.c=)
+
+The rest of what a player does ([[file:agent.org][agent.org]] has the overview):
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =run(on)= | boolean | =true= | latched run |
+| =walk(yaw [, run])= | degrees, boolean | =true= | faces the heading (pitch kept) and walks forward, latched; cancels =walk_to()=, =fly_to()= |
+| =turn(degrees)= | relative degrees | the new yaw | |
+| =rise(amount)= | -1 .. 1 | =true= | latched vertical intent: swim or levitate up (> 0) and down (< 0) |
+| =face_entity(id)= | an entity's load id | =true= | looks at its chest |
+| =attack_at(id [, direction])= | load id, =LfSwingDirection= nick (default =down=) | boolean: a swing started | faces it, readies the weapon, swings |
+| =cast(spell [, target_id])= | a spell name or ="#N"= (zero-based spellbook index), an entity | =true= | =lf_player_actions_cast_spell()=, aimed at the target (spells leave along the look); refusals raise with the game's reason |
+| =use_item(what)= | uid (="123"=, ="#123"=) or name | =true= | =lf_player_actions_use_item()= |
+| =equip(what)=, =unequip(what)= | uid or name | boolean | the equipment table; =inventory-changed= follows |
+| =loot([container_id])= | load id | stacks taken | without an id the nearest body or treasure pile within 2.5 m (never dropped items or shop and house containers); nothing there raises |
+| =talk(npc_id)= | an NPC's load id | =true= | faces them and opens the conversation (=lf_talk_manager_begin()=) |
+| =topics([question])= | an =LfTalkQuestion= nick | captions, =\|=-separated | the open conversation's topics |
+| =ask(caption [, tone])= | a topic caption, =LfTalkTone= nick | the answer | |
+| =buy(what [, count])= | uid or name, 1 .. 100 | goods bought | in the shop the player stands in (=lf_shop_buy()=) |
+| =sell(what)= | a carried item | =true= | =lf_shop_sell()= |
+| =rest(hours [, mode])= | 0 .. 999, =LfRestMode= nick (default =for-hours=) | =true= | =lf_rest_start()=; =lf.progression.resting()= follows it |
+| =travel(place [, region [, options]])= | names, ="fast,camp,foot"= style options | boolean: interrupted | =lf_travel_to_location()= with the popup's choices changed by the options (=fast= / =cautious=, =camp= / =inn=, =foot= / =ship=) |
+| =answer(button)= | index, -1 dismisses | boolean | the message box showing (windowed); none showing raises |
+| =message()= | none | its lines, or =nil= | |
+| =play_itself_task(id)= | a task id (=lf.spawn=), 0 for none | =true= | "play itself" ([[file:agent.org][agent.org]]); Lua has =play_itself(fn [, name])= -> the task id |
+| =autoplay()= | none | boolean | "play itself" is on |
+| =stop_playing()= | none | =true= | ends it ("stopped") |
+
+Daggerfall has no blocking, so there is no =block()=; levitating is the spell's (=cast("Levitate")=, then =fly_to()=).
 
 ** lf.world (=src/scripting/lf-script-api-world.c=)
 
@@ -616,6 +647,39 @@ The session's achievements (headless too).  Achievements and categories a script
 | =earned([category])=, =total([category])=, =score([category])= | unlocked ones, all, ="earned,total"= points |
 | =toast()= | the name of the toast showing, =""= none |
 | =enabled()= | =achievements.enabled= |
+
+** lf.agent (=src/scripting/lf-script-api-agent.c=, M8 U8.7; [[file:agent.org][agent.org]])
+
+The session's =LfAgent=.  The goal calls start a goal and return =true= (or raise =LF_ERROR_UNSUPPORTED= before the session has a world and a player); in Lua inside a task they wait until it ended and return whether it was done.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =go_to(x, y, z [, tolerance])= | boolean | walk there (tolerance default 0.75 m): the walk grid inside, straight with obstacle avoidance outside |
+| =goto_waypoint([uid])= | boolean | follow the quest guidance's waypoint (=nil= / 0: the focus); a waypoint across the map ends it with =message()= "travel: <place>" |
+| =fight([radius])= | boolean | the hostile foes within the radius (default 14 m), nearest first |
+| =loot([radius])= | boolean | everything from the bodies and treasure piles within the radius (default 12 m) |
+| =exit()=, =return_to_town()= | boolean | leave the dungeon or building through its exit door; then (town) the location's middle |
+| =stop()= | =true= | cancels the goal |
+| =busy()= | boolean | a goal runs |
+| =goal()=, =status()= | =LfAgentGoal= / =LfAgentStatus= nick | =point=, =waypoint=, =fight=, =loot=, =exit=, =town=; =idle=, =running=, =done=, =failed=, =cancelled= |
+| =message()= | string or =nil= | why the last goal failed or how it ended |
+| =set_running(on)=, =set_timeout(seconds)= | =true= | run or walk; game seconds a goal may take (0: 180) |
+| =looted()=, =kills()= | integers | stacks taken, foes seen dying |
+
+** lf.mod (=src/scripting/lf-script-api-mod.c=, M8 U8.7; [[file:settings.org][settings.org]])
+
+A mod's own settings (declared in its =mod.yaml=); =mod= defaults to the calling mod.  Scripts not loaded by the mod host have no settings store and raise =LF_ERROR_UNSUPPORTED=.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =setting(name [, mod])= | boolean, number, string or =nil= | =nil= for an unknown setting |
+| =set_setting(name, value [, mod])= | =true= | wrong type, out of range, not a choice or unknown: raises, nothing changes; saved at once |
+| =reset_setting([name [, mod]])= | =true= | the default (no name: all) |
+| =settings([mod])= | names, comma separated | in manifest order |
+| =setting_type(name [, mod])= | =bool=, =int=, =float=, =string=, =enum= | |
+| =setting_default(name [, mod])= | the default | |
+| =on_setting(function [, priority])= | a handler id | =function(name)= on every change of the calling mod's settings (=mod-setting-changed=); =lf.off(id)= removes it |
+| =open_settings([mod])= | boolean | opens the settings window (windowed game) |
 
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 

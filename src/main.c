@@ -925,6 +925,8 @@ load_mods(
 	guint i;
 
 	host = lf_mod_host_new(config, hooks, vfs);
+	/* U8.7: the built-in mods (data/mods), off unless mods.builtin-enabled */
+	lf_mod_host_add_bundled_search_paths(host);
 	lf_mod_host_discover(host, &error);
 	if (error != NULL) {
 		g_printerr("librefall: mod discovery: %s\n", error->message);
@@ -964,6 +966,9 @@ print_mods(LfModHost *host)
 
 		lf_mod_host_get_mod_info(host, ids[i], &version, &type, &state, &reason);
 		g_print("%-24s %-10s %-7s %s", ids[i], version != NULL ? version : "-", type, state);
+		/* U8.7: built-in mods (data/mods), off unless mods.builtin-enabled */
+		if (lf_mod_host_is_builtin(host, ids[i]))
+			g_print(" [built-in%s]", lf_mod_host_is_enabled(host, ids[i]) ? "" : ", off");
 		if (reason != NULL)
 			g_print(" (%s)", reason);
 		g_print("\n");

@@ -1,0 +1,33 @@
+# bright-dungeons/mod.yaml - a built-in mod: brighter dungeons
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Built in (data/mods): off until switched on.  It only sets the existing
+# light options (enhancements.dungeon-ambient-light-scale and
+# enhancements.player-torch-light-scale); colour presets are the look
+# options' business.  See docs/mods/builtin-mods.org.
+
+id: bright-dungeons
+name: "Bright dungeons"
+version: "0.1.0"
+author: "Zach Podbielniak"
+description: "Raises the dungeons' ambient light and the player's torch."
+type: script
+entry_point: main.lua
+
+settings:
+  - name: ambient
+    type: float
+    default: 2.5
+    min: 1
+    max: 4
+    label: "Dungeon light"
+    description: "Scale of the dungeons' ambient light (1 is classic)."
+  - name: torch
+    type: float
+    default: 1.5
+    min: 1
+    max: 4
+    label: "Torch"
+    description: "Scale of the light the player carries (1 is classic)."

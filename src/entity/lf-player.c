@@ -505,9 +505,18 @@ lf_player_tally_skill(
 	LfSkill   skill,
 	gint      amount
 ){
+	LfHookEvent *event;
+
 	g_return_if_fail(LF_IS_PLAYER(self));
 	g_return_if_fail(skill >= 0 && skill < LF_SKILL_COUNT);
 
+	/* U8.7: faster or slower skill gains are a mod's business */
+	event = lf_formula_hooks_begin(LF_HOOK_FORMULA_SKILL_GAIN);
+	if (event != NULL) {
+		lf_hook_event_set_string(event, "skill", lf_enum_to_nick(LF_TYPE_SKILL, (gint)skill));
+		lf_hook_event_set_int(event, "uses", self->skill_uses[skill]);
+		amount = lf_formula_hooks_finish_int(event, amount);
+	}
 	self->skill_uses[skill] = CLAMP(self->skill_uses[skill] + amount, 0, LF_PLAYER_MAX_SKILL_USES);
 }
 

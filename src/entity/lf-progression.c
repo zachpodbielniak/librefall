@@ -651,8 +651,10 @@ lf_progression_get_encumbrance_ratio(LfProgression *self)
 
 	if (self->player == NULL)
 		return 0.0;
-	capacity = MAX(lf_formulas_max_encumbrance(
-	                   lf_entity_get_attribute(LF_ENTITY(self->player), LF_ATTRIBUTE_STRENGTH)), 1);
+	/* computed once: the formula runs mods' hooks (U8.7) */
+	capacity = lf_formulas_max_encumbrance(lf_entity_get_attribute(LF_ENTITY(self->player),
+	                                                               LF_ATTRIBUTE_STRENGTH));
+	capacity = MAX(capacity, 1);
 	return lf_player_get_encumbrance(self->player) / (gdouble)capacity;
 }
 

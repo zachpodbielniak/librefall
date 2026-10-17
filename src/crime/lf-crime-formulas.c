@@ -27,6 +27,31 @@ clamp_chance(gint chance)
 }
 
 /*
+ * lockpick_hook:
+ * U8.7: the chance to pick a lock through LF_HOOK_FORMULA_LOCKPICK
+ * (0 .. 100: a mod may make every pick succeed or fail).
+ */
+static gint
+lockpick_hook(
+	gint     chance,
+	gboolean interior,
+	gint     lock_value,
+	gint     skill
+){
+	LfHookEvent *event;
+
+	event = lf_formula_hooks_begin(LF_HOOK_FORMULA_LOCKPICK);
+	if (event == NULL)
+		return chance;
+	lf_hook_event_set_boolean(event, "interior", interior);
+	lf_hook_event_set_int(event, "lock-value", lock_value);
+	lf_hook_event_set_int(event, "skill", skill);
+	/* CLAMP() evaluates twice: the hook runs once, here */
+	chance = lf_formula_hooks_finish_int(event, chance);
+	return CLAMP(chance, 0, 100);
+}
+
+/*
  * table_int:
  * One integer of crimes.yaml below "data"; @fallback when the table or
  * the entry is missing (a broken built-in table is reported by
@@ -142,7 +167,7 @@ lf_crime_interior_lockpick_chance(
 	gint lock_value,
 	gint skill
 ){
-	return clamp_chance(5 * (level - lock_value) + skill);
+	return lockpick_hook(clamp_chance(5 * (level - lock_value) + skill), TRUE, lock_value, skill);
 }
 
 gint
@@ -150,7 +175,7 @@ lf_crime_exterior_lockpick_chance(
 	gint lock_value,
 	gint skill
 ){
-	return clamp_chance(skill - 5 * lock_value);
+	return lockpick_hook(clamp_chance(skill - 5 * lock_value), FALSE, lock_value, skill);
 }
 
 gint

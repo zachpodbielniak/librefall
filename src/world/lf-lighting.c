@@ -745,7 +745,8 @@ dungeon_ambient(
 		       3 * sizeof(gfloat));
 		return;
 	}
-	scale = CLAMP(config_double(self, "enhancements-dungeon-ambient-light-scale"), 0.0, 1.0);
+	/* U8.7: above 1 brightens (the bright-dungeons built-in mod) */
+	scale = CLAMP(config_double(self, "enhancements-dungeon-ambient-light-scale"), 0.0, 4.0);
 	for (k = 0; k < 3; k++)
 		out[k] = p->dungeon[k] * (gfloat)scale;
 }
@@ -882,7 +883,7 @@ lf_lighting_update(
 	}
 
 	/* --- 4. the torch (EnablePlayerTorch) at the eye --- */
-	torch_scale = CLAMP(config_double(self, "enhancements-player-torch-light-scale"), 0.0, 1.0);
+	torch_scale = CLAMP(config_double(self, "enhancements-player-torch-light-scale"), 0.0, 4.0);
 	from_items = FALSE;
 	g_object_get(self->config, "enhancements-player-torch-from-items", &from_items, NULL);
 	self->torch_on = FALSE;

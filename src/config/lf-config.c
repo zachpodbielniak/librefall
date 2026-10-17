@@ -195,6 +195,7 @@ enum {
 	PROP_MODS_ENABLED,
 	PROP_MODS_SEARCH_PATHS,
 	PROP_MODS_DISABLED,
+	PROP_MODS_BUILTIN_ENABLED,
 
 	/* debug: */
 	PROP_DEBUG_SEED,
@@ -1749,8 +1750,8 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_ENHANCEMENTS_DUNGEON_AMBIENT_LIGHT_SCALE] = g_param_spec_double(
 		"enhancements-dungeon-ambient-light-scale", NULL,
-		"Scale of the ambient light inside dungeons (0: only torches and light sources)",
-		0.0, 1.0, 1.0, RW_FLAGS);
+		"Scale of the ambient light inside dungeons (0: only torches and light sources, 1: classic, above: brighter)",
+		0.0, 4.0, 1.0, RW_FLAGS);
 
 	/**
 	 * LfConfig:enhancements-night-ambient-light-scale:
@@ -1769,8 +1770,8 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_ENHANCEMENTS_PLAYER_TORCH_LIGHT_SCALE] = g_param_spec_double(
 		"enhancements-player-torch-light-scale", NULL,
-		"Scale of the light the player carries in dungeons and at night (0: none)",
-		0.0, 1.0, 1.0, RW_FLAGS);
+		"Scale of the light the player carries in dungeons and at night (0: none, 1: classic, above: farther)",
+		0.0, 4.0, 1.0, RW_FLAGS);
 
 	/**
 	 * LfConfig:enhancements-player-torch-from-items:
@@ -2091,6 +2092,16 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_MODS_DISABLED] = g_param_spec_boxed("mods-disabled", NULL,
 		"Mod ids that are never loaded", G_TYPE_STRV, RW_FLAGS);
+
+	/**
+	 * LfConfig:mods-builtin-enabled:
+	 *
+	 * Built-in mods (data/mods, U8.7) that are switched on; every other
+	 * built-in mod is off.
+	 */
+	properties[PROP_MODS_BUILTIN_ENABLED] = g_param_spec_boxed("mods-builtin-enabled", NULL,
+		"Built-in mods (shipped in data/mods) that are switched on; the others stay off",
+		G_TYPE_STRV, RW_FLAGS);
 
 	/**
 	 * LfConfig:debug-seed:

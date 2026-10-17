@@ -41,6 +41,43 @@ G_DEFINE_FINAL_TYPE(LfScriptApi, lf_script_api, G_TYPE_OBJECT)
 /* the event whose script handler is running (innermost when nested) */
 static LfHookEvent *current_event = NULL;
 
+#ifdef LRG_HAS_LUAJIT
+/*
+ * LF_SCRIPT_AGENT_LUA:
+ * U8.7.  Inside a Lua task (lf.running() is an id), lf.agent's goal
+ * calls start the goal and then wait, a frame at a time, until it ended;
+ * they return whether it was done.  Outside a task they return at once.
+ * lf.player.play_itself(fn[, name]) spawns fn as a task and hands it the
+ * game until the player presses a key (lf-agent.h).
+ */
+#define LF_SCRIPT_AGENT_LUA \
+	"do\n" \
+	"  local agent = lf.agent\n" \
+	"  local function waiting(start)\n" \
+	"    return function(...)\n" \
+	"      local started = start(...)\n" \
+	"      if started and lf.running() ~= nil then\n" \
+	"        while agent.busy() do lf.wait_frames(1) end\n" \
+	"        return agent.status() == \"done\"\n" \
+	"      end\n" \
+	"      return started\n" \
+	"    end\n" \
+	"  end\n" \
+	"  if agent ~= nil then\n" \
+	"    for _, name in ipairs({ \"go_to\", \"goto_waypoint\", \"fight\", \"loot\", \"exit\", \"return_to_town\" }) do\n" \
+	"      if agent[name] ~= nil then agent[name] = waiting(agent[name]) end\n" \
+	"    end\n" \
+	"  end\n" \
+	"  if lf.player ~= nil and lf.player.play_itself_task ~= nil then\n" \
+	"    lf.player.play_itself = function(fn, name)\n" \
+	"      local id = lf.spawn(fn, name or \"play-itself\")\n" \
+	"      lf.player.play_itself_task(id)\n" \
+	"      return id\n" \
+	"    end\n" \
+	"  end\n" \
+	"end\n"
+#endif
+
 /* =========================================================================
  * LfScriptEvent: the scriptable event wrapper for Lua and Python
  * ========================================================================= */
@@ -1400,6 +1437,8 @@ lf_script_api_dispose(GObject *object)
 		self->scripting = NULL;
 	}
 	g_clear_object(&self->last_location);
+	/* U8.7: "play itself" of this script ends with it */
+	lf_script_api_forget_autoplay(self);
 	/* M7: the quest recorder disconnects from the bus */
 	g_clear_object(&self->quest_recorder);
 	if (self->game != NULL) {
@@ -1434,6 +1473,7 @@ lf_script_api_finalize(GObject *object)
 	g_hash_table_unref(self->watch_counts);
 	g_string_free(self->watch_log, TRUE);
 	g_clear_pointer(&self->save_sections, g_ptr_array_unref);
+	g_clear_object(&self->mod_settings);
 
 	G_OBJECT_CLASS(lf_script_api_parent_class)->finalize(object);
 }
@@ -1564,6 +1604,9 @@ lf_script_api_install(
 		if (!lrg_script_task_lua_install_library(LRG_SCRIPTING_LUA(context), "lf", self->owner,
 		                                         resolve_scheduler, ref, free_weak_ref, error))
 			return FALSE;
+		/* U8.7: lf.agent's goals wait inside tasks; lf.player.play_itself(fn) */
+		if (!lrg_scripting_load_string(context, "<librefall-agent>", LF_SCRIPT_AGENT_LUA, error))
+			return FALSE;
 	}
 #endif
 
@@ -1583,6 +1626,17 @@ lf_script_api_install(
 	                         track_game, g_object_ref(self), g_object_unref,
 	                         LF_HOOK_PRIORITY_EARLY);
 	return TRUE;
+}
+
+void
+lf_script_api_set_mod_settings(
+	LfScriptApi   *self,
+	LfModSettings *settings
+){
+	g_return_if_fail(LF_IS_SCRIPT_API(self));
+	g_return_if_fail(settings == NULL || LF_IS_MOD_SETTINGS(settings));
+
+	g_set_object(&self->mod_settings, settings);
 }
 
 const gchar *

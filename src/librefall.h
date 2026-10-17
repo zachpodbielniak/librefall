@@ -434,6 +434,12 @@
 #include "achievement/lf-achievements.h"
 #include "ui/windows/character/lf-ui-character-windows.h"
 
+/* M8 (U8.7): formula hooks, mod settings, the agent, the mod settings window */
+#include "rules/lf-formula-hooks.h"
+#include "mod/lf-mod-settings.h"
+#include "agent/lf-agent.h"
+#include "ui/windows/mods/lf-ui-mod-settings-window.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

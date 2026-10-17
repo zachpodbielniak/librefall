@@ -234,11 +234,11 @@ enhancements:
   enemy-infighting: true
   # Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI)
   enhanced-combat-ai: true
-  # Scale of the ambient light inside dungeons (0: only torches and light sources) [0 .. 1]
+  # Scale of the ambient light inside dungeons (0: only torches and light sources, 1: classic, above: brighter) [0 .. 4]
   dungeon-ambient-light-scale: 1
   # Scale of the exterior ambient light at night [0 .. 1]
   night-ambient-light-scale: 1
-  # Scale of the light the player carries in dungeons and at night (0: none) [0 .. 1]
+  # Scale of the light the player carries in dungeons and at night (0: none, 1: classic, above: farther) [0 .. 4]
   player-torch-light-scale: 1
   # The player's light needs an equipped light source item (torch, lantern, candle) instead of always being on
   player-torch-from-items: false
@@ -316,6 +316,8 @@ mods:
   search-paths: []
   # Mod ids that are never loaded
   disabled: []
+  # Built-in mods (shipped in data/mods) that are switched on; the others stay off
+  builtin-enabled: []
 
 debug:
   # Seed of the simulation's random source (0: seed from the clock) [0 .. 2147483647]

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
 #+version: 0.2.0
 
 Status: implemented (milestone 1 phase 6).  =LfModHost= (=src/mod/lf-mod-host.c=) runs mods; =LfScriptApi= (=src/scripting/lf-script-api.c=) is the =lf.*= API scripts see.  The manifest format is in [[file:manifest.org][manifest.org]], the script API in [[file:scripting-api.org][scripting-api.org]].
@@ -26,7 +26,7 @@ Status: implemented (milestone 1 phase 6).  =LfModHost= (=src/mod/lf-mod-host.c=
       textures/TEXTURE.210/3-0.png
 #+end_example
 
-Example mods ship in =data/mods/= (installed to =$(DATADIR)/librefall/mods/=): =example-lua=, =example-python=, =example-crispy=.  The installed copies are examples, not a search path: copy one into =~/.local/share/librefall/mods/= to use it.
+Mods ship in =data/mods/= (installed to =$(DATADIR)/librefall/mods/=): the examples =example-lua=, =example-python=, =example-crispy= and, since M8 (U8.7), the built-in mods ([[file:builtin-mods.org][builtin-mods.org]]).  The executable searches that directory last (=lf_mod_host_add_bundled_search_paths()=, a development build also its source tree's =data/mods=); every mod found there is built in and stays off unless =mods.builtin-enabled= lists it.  Copy one into =~/.local/share/librefall/mods/= to change it: the copy shadows the built-in one.  A mod's settings are in [[file:settings.org][settings.org]].
 
 * Search paths and selection
 
@@ -94,7 +94,7 @@ The game unloads mods after =shutdown= has been emitted.
 
 | Option        | Effect                                                                                       |
 |---------------+----------------------------------------------------------------------------------------------|
-| =--list-mods= | loads the mods without data overlays (no ARENA2 needed) and prints =id version type state=, with the failure reason when a mod failed |
+| =--list-mods= | loads the mods without data overlays (no ARENA2 needed) and prints =id version type state=, =[built-in]= / =[built-in, off]= for the built-in mods ([[file:builtin-mods.org][builtin-mods.org]]), with the failure reason when a mod failed |
 | =--no-mods=   | starts without loading mods                                                                  |
 | =-s mods.disabled=a,b= | disables mods for one run                                                           |
 

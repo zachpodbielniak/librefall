@@ -1,0 +1,78 @@
+#+title: The agent and "play itself"
+#+description: LfAgent: the player on autopilot (walking along the walk grid or around obstacles, the guidance waypoint, fights, loot, exits), lf.agent.* as coroutine-friendly script calls, every lf.player action, and "play itself" handing the game to a script until any key (M8, U8.7)
+#+authors: Zach Podbielniak
+#+categories: librefall mods scripting agent
+#+created: 2026-10-17T20:00:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+Scripts can play the game the way a player does: =lf.player= has every action a player has, =lf.agent= the longer behaviours (go somewhere, follow the quest waypoint, fight, loot, leave), and "play itself" gives a script the game until the player touches a key.  Nothing here teleports: the player walks, opens doors and swings.  The headless session runs it all with its fixed step (=--fixed-dt=), so play scripts test it.
+
+* LfAgent
+
+=src/agent/lf-agent.h=: one per session (=lf_agent_ensure_for_session()=, object data), advanced every tick from =pre-update= (late, after the keyboard's and the scripts' latched input, so its own movement wins while a goal runs).  One goal at a time; a new goal cancels the running one; =lf_agent_stop()= cancels it.  Each goal ends =done=, =failed= (with a message) or =cancelled= (=LfAgentStatus=), signal =finished=; a goal fails after =lf_agent_set_timeout()= game seconds (180 by default).
+
+| Goal (=LfAgentGoal=) | Call | Done when |
+|------+------+-----------|
+| =point= | =lf_agent_goto(point, tolerance)= | within the tolerance (flat) |
+| =waypoint= | =lf_agent_goto_waypoint(uid)= (0: the guidance's focus) | the waypoint says =here=, or the =target= step's person, item or foe is within 1.6 m; a =travel= or =area= step ends it with the message "travel: <place>" (fast travel is the script's choice) |
+| =fight= | =lf_agent_fight(radius)= (14 m by default) | no living hostile foe within the radius (on about the player's level) |
+| =loot= | =lf_agent_loot(radius)= (12 m) | no body or treasure pile with something in it within the radius |
+| =exit= | =lf_agent_exit(FALSE)= | outside |
+| =town= | =lf_agent_exit(TRUE)= | outside and at the location's middle (its start marker); in the wilderness at once |
+
+** The walker
+
+Inside (a dungeon, an interior) the agent asks the walk grid (=lf_nav_grid_find_path()=) for a path to the goal across door links, as the quest guidance does, and walks corner by corner; it plans again every three seconds or when the goal moved.  Outside there is no grid: it walks straight and casts rays ahead at knee height (straight, then 35, 70 and 105 degrees to either side), turning to the first free direction.  No quarter metre of progress in a second counts as stuck; the agent then tries, in turn, to open what it faces (=lf_session_activate()=: a closed door), to jump (a sill), to step aside and to plan again; ten stuck seconds in a row fail the goal ("stuck").  It runs by default (=lf_agent_set_running()=).
+
+** The goals
+
+- The waypoint: each tick =lf_quest_guidance_get_waypoint()= gives the next step.  =exit=: towards the next corner, and within 2 m of the space's exit door (the dungeon's exit, else the nearest static door) the agent faces it and activates it; =enter=: the same at the building's or dungeon's door; =target=: towards the corner, done next to the target.  Passing through a door changes the space; the agent plans afresh there and asks the guidance again.
+- The fight: the nearest living hostile =LfEnemy= within the radius, re-picked twice a second; the agent runs to it, stops within 80 % of the melee reach, faces its chest, readies the weapon and swings, the six directions in turn, whenever the last swing is over.  A foe whose health has not dropped for 20 seconds (a bat fluttering out of reach) is given up on for the rest of the fight, which then ends as done with the message "gave up on N foe(s) out of reach".  =lf_agent_get_kills()= counts the foes it saw die.
+- The loot: the nearest body or treasure pile with items, never shop shelves or house furniture (a crime) nor dropped items (the player's); within 1.5 m it takes everything (=lf_loot_system_take_all()=); =lf_agent_get_looted()= counts the stacks.
+
+* lf.agent
+
+See [[file:scripting-api.org][scripting-api.org]] ("lf.agent").  =go_to(x, y, z[, tolerance])=, =goto_waypoint([uid])=, =fight([radius])=, =loot([radius])=, =exit()=, =return_to_town()= start a goal and return =true= (or raise).  In Lua, called inside a task (=lf.spawn=, =play_itself=), they wait a frame at a time until the goal ended and return whether it was done (a small Lua wrapper installed after the coroutine library); outside a task they return at once.  Other backends poll =busy()= from a step function.  =stop()=, =busy()=, =goal()=, =status()=, =message()=, =set_running(on)=, =set_timeout(s)=, =looted()=, =kills()=.
+
+#+begin_src lua
+lf.player.play_itself(function()
+	lf.agent.fight()
+	lf.agent.loot()
+	if not lf.agent.goto_waypoint() then
+		lf.log("stopped: " .. tostring(lf.agent.message()))
+	end
+end)
+#+end_src
+
+* Every player action
+
+=lf.player= (M2's movement and M3's melee, plus U8.7's =src/scripting/lf-script-api-player-actions.c=):
+
+| Action | Calls |
+|--------+-------|
+| walk, run, sneak | =move(forward, right[, run])=, =walk(yaw[, run])=, =run(on)=, =sneak(on)=, =crouch(on)=, =walk_to(x, z)=, =stop()= |
+| turn and look | =turn(degrees)=, =look(yaw, pitch)=, =face(id)=, =face_entity(id)= |
+| jump, swim, levitate | =jump()=, =rise(amount)= (swim or levitate up and down), =fly_to(x, y, z)= while levitating (cast Levitate first) |
+| attack | =attack([direction])= (the =LfSwingDirection= nicks), =attack_at(id[, direction])=, =ready_weapon([on])= |
+| cast | =cast(spell[, target_id])=: a spell by name or ="#N"=, aimed at the target |
+| items | =use_item(what)=, =equip(what)=, =unequip(what)=: by uid or name |
+| loot | =loot([container_id])=: everything from a container, or the nearest body or pile within 2.5 m |
+| talk | =talk(npc_id)=, =topics([question])=, =ask(caption[, tone])= |
+| trade | =buy(what[, count])=, =sell(what)=: in the shop the player is in |
+| rest | =rest(hours[, mode])=: =for-hours=, =loiter=, =until-healed= |
+| travel | =travel(place[, region[, options]])=: fast travel; options =fast=/=cautious=, =camp=/=inn=, =foot=/=ship= |
+| windows | =answer(button)= and =message()= for the message box showing; =lf.ui.open=/=click= for the rest |
+| activate | =activate()= along the look |
+
+Daggerfall has no blocking (Daggerfall Unity neither), so there is no =block()=.
+
+* Play itself
+
+=lf.player.play_itself(fn[, name])= (Lua) spawns =fn= as a task and hands it the game: =lf_agent_begin_autoplay()= with the task's id; other backends spawn a step task and call =lf.player.play_itself_task(id)=.  From then on the first pressed input action (=input-action= with =pressed=, any action: a key, a mouse button, a gamepad button) gives the game back: the agent stops, the task is cancelled, and once its last (grace) step has run the agent emits =control-released= and every script that played drops what it latched (=lf.player.move=, =walk=, =walk_to=, =fly_to=), so the player's own input moves the player again.  The task ending by itself ends "play itself" the same way ("finished"); =lf.player.stop_playing()= ends it from a script ("stopped").  =autoplay-changed= (broadcast: =active=, =reason= =started= / =input= / =stopped= / =finished=, =owner=, =task=) and the agent's =autoplay-changed= signal report both edges; =lf.player.autoplay()= tells.  A script that is unloaded while it plays ends it.
+
+* Tests
+
+=tests/test-agent.c= (a new game in the synthetic world, stepped headless): refusals without a world and for bad points; outside on the terrain a rat fought to death and a treasure pile walked to and emptied; leaving (inside: the exit goal starts; outside: done at once), the town goal walking, a point reached, a goal replaced, stopped and timed out; play itself in C (a released key keeps it, a pressed one ends it with the hook's reason) and from Lua (a task walking the player, cancelled by a key: the player stands still, the task is gone; =lf.agent.go_to= waiting inside a task).  The synthetic dungeon has no floor, so walking a real dungeon is =tests/play/m8-player-script.lua='s: in the real Privateer's Hold one "play itself" task fights a thief let loose there and the vermin that join in, loots the bodies (the thief's belongings), and leaves on foot through the exit door: along a tracked quest's =exit= waypoint when one leads out, else with =lf.agent.exit()= (in the opening no quest leads out before the letter comes, so the run takes that path).

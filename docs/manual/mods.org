@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
 #+version: 1.0.0
 
 librefall has two kinds of add-on content, both found in the same mod directories:
@@ -45,6 +45,35 @@ mods:
 #+end_src
 
 A mod whose language is not built into this librefall (for example Python without =python3-devel= at build time) is listed as =failed= with the reason; nothing is skipped silently.
+
+* Built-in mods
+
+librefall ships a few common changes as mods, all switched off, so a plain run is the base game.  Switch them on in the Mods page, or list them in =mods.builtin-enabled=:
+
+#+begin_src yaml
+mods:
+  builtin-enabled: [more-gold, faster-walking, auto-loot]
+#+end_src
+
+| Mod | What it changes | Its settings |
+|-----+-----------------+--------------|
+| =faster-walking= | walking and running speed | speed (1.5 x), swimming too (off) |
+| =sure-lockpicks= | lock picking never fails | the lowest chance (100 %) |
+| =more-gold= | gold in treasure piles and bodies | how much more (2 x) |
+| =no-fall-damage= | falls do not hurt | the part still taken (none) |
+| =bright-dungeons= | brighter dungeons and torch light | dungeon light (2.5 x), torch (1.5 x) |
+| =loose-encumbrance= | the weight you carry before slowing down | how much more (2 x) |
+| =auto-loot= | takes everything from bodies and treasure piles you walk up to | how often it looks (0.5 s) |
+
+=librefall --list-mods= marks them =[built-in]= (=[built-in, off]= while off).  Your own copy of one in =~/.local/share/librefall/mods/= replaces it.
+
+* Mod settings
+
+A mod can offer settings (declared in its =mod.yaml=); the Mods page opens a window with them: click a yes/no or a choice to change it, use "-" and "+" for numbers.  Your values are kept in =~/.config/librefall/mod-settings.yaml= and survive reinstalling the mod.  Scripts read them with =lf.mod.setting("name")= ([[file:../mods/settings.org][mods/settings.org]]).
+
+* Scripts that play
+
+A script can play the game for you: =lf.player= does everything a player does (walk, run, turn, jump, swim, fight, cast, use, equip, loot, talk, trade, rest, travel, answer message boxes), =lf.agent= walks to a place or the quest waypoint, fights what is near, loots and leaves dungeons.  =lf.player.play_itself(fn)= hands the game to such a script; press any key and it is yours again at once ([[file:../mods/agent.org][mods/agent.org]]).
 
 * UI addons
 

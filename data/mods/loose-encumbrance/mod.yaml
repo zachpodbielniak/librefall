@@ -1,0 +1,23 @@
+# loose-encumbrance/mod.yaml - a built-in mod: carry more
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Built in (data/mods): off until switched on.  See docs/mods/builtin-mods.org.
+
+id: loose-encumbrance
+name: "Looser encumbrance"
+version: "0.1.0"
+author: "Zach Podbielniak"
+description: "The player can carry more before being slowed down."
+type: script
+entry_point: main.lua
+
+settings:
+  - name: multiplier
+    type: float
+    default: 2
+    min: 1
+    max: 10
+    label: "Carry weight"
+    description: "How many times the classic weight (1.5 x Strength) the player carries."

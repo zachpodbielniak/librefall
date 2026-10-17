@@ -190,7 +190,19 @@ lf_formulas_damage_modifier(gint strength)
 gint
 lf_formulas_max_encumbrance(gint strength)
 {
-	return (gint)floorf((gfloat)strength * 1.5f);
+	LfHookEvent *event;
+	gint value;
+
+	value = (gint)floorf((gfloat)strength * 1.5f);
+
+	/* U8.7: what a looser (or stricter) encumbrance mod makes of it */
+	event = lf_formula_hooks_begin(LF_HOOK_FORMULA_ENCUMBRANCE);
+	if (event != NULL) {
+		lf_hook_event_set_int(event, "strength", strength);
+		value = lf_formula_hooks_finish_int(event, value);
+		value = MAX(0, value);
+	}
+	return value;
 }
 
 /* (float)intelligence * multiplier in single precision, as DFU */
@@ -850,11 +862,24 @@ lf_formulas_armor_to_hit(
 	LfEntity   *target,
 	LfBodyPart  body_part
 ){
+	LfHookEvent *event;
+	gint value;
+
 	g_return_val_if_fail(LF_IS_ENTITY(target), 0);
 
 	if ((guint)body_part >= LF_BODY_PART_COUNT)
 		return 0;
-	return lf_entity_get_armor_value(target, body_part);
+	value = lf_entity_get_armor_value(target, body_part);
+
+	/* U8.7: the armour value as mods see it */
+	event = lf_formula_hooks_begin(LF_HOOK_FORMULA_ARMOR);
+	if (event != NULL) {
+		lf_hook_event_set_object(event, "target", G_OBJECT(target));
+		lf_hook_event_set_string(event, "body-part", lf_enum_to_nick(LF_TYPE_BODY_PART, (gint)body_part));
+		lf_hook_event_set_boolean(event, "player", LF_IS_PLAYER(target));
+		value = lf_formula_hooks_finish_int(event, value);
+	}
+	return value;
 }
 
 /* below an eighth of the maximum health; improved rush arrives in M5 */
@@ -955,6 +980,7 @@ successful_hit(
 	LfRandom   *random,
 	gboolean   *out_critical
 ){
+	LfHookEvent *event;
 	gint chance;
 
 	chance = chance_to_hit_mod;
@@ -964,6 +990,17 @@ successful_hit(
 	chance += lf_formulas_skills_to_hit(attacker, target, random, out_critical);
 	chance += lf_formulas_adjustments_to_hit(attacker, target);
 	chance = CLAMP(chance, 3, 97);
+
+	/* U8.7: mods may change the chance (0 never hits, 100 always) */
+	event = lf_formula_hooks_begin(LF_HOOK_FORMULA_TO_HIT);
+	if (event != NULL) {
+		lf_hook_event_set_object(event, "attacker", G_OBJECT(attacker));
+		lf_hook_event_set_object(event, "target", G_OBJECT(target));
+		lf_hook_event_set_string(event, "body-part", lf_enum_to_nick(LF_TYPE_BODY_PART, (gint)body_part));
+		lf_hook_event_set_boolean(event, "player", LF_IS_PLAYER(attacker));
+		chance = lf_formula_hooks_finish_int(event, chance);
+		chance = CLAMP(chance, 0, 100);
+	}
 	return lf_random_success_roll(random, chance);
 }
 
@@ -1120,6 +1157,7 @@ lf_formulas_calculate_attack_full(
 	LfSkill skill;
 	gboolean critical;
 	gint reflexes;
+	LfHookEvent *event;
 
 	g_return_if_fail(out_result != NULL);
 	memset(out_result, 0, sizeof(*out_result));
@@ -1238,6 +1276,20 @@ lf_formulas_calculate_attack_full(
 			                              weapon_template, weapon_material, random);
 			damage = roll_backstab(damage, backstab_chance, random, out_result);
 		}
+	}
+
+	/* U8.7: the rolled damage as mods see it, before the damage hook */
+	event = lf_formula_hooks_begin(LF_HOOK_FORMULA_ATTACK_DAMAGE);
+	if (event != NULL) {
+		lf_hook_event_set_object(event, "attacker", G_OBJECT(attacker));
+		lf_hook_event_set_object(event, "target", G_OBJECT(target));
+		lf_hook_event_set_boolean(event, "hit", out_result->hit);
+		lf_hook_event_set_boolean(event, "critical", critical);
+		lf_hook_event_set_boolean(event, "player", player);
+		lf_hook_event_set_int(event, "weapon-template", weapon_template);
+		lf_hook_event_set_string(event, "body-part",
+		                         lf_enum_to_nick(LF_TYPE_BODY_PART, (gint)out_result->body_part));
+		damage = lf_formula_hooks_finish_int(event, damage);
 	}
 
 	out_result->damage = MAX(0, damage);

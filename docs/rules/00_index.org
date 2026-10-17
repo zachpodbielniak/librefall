@@ -3,13 +3,14 @@
 #+authors: Zach Podbielniak
 #+categories: librefall rules
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
 #+version: 0.1.0
 
 - [[file:random.org][random.org]]: =LfRandom=, the gameplay stream (xoroshiro128**), the classic stream (DFRandom), Unity range semantics, save state
 - [[file:tables.org][tables.org]]: =LfTables=, the =data/tables/*.yaml= format, provenance rules, YAML to =GVariant=, lookups, the built-in tables
 - [[file:formulas.org][formulas.org]]: =lf-formulas.h=, the port of =FormulaHelper= (attributes, vitals, levels, skills, combat, resistances, items) and every deviation from DFU
 - [[file:names.org][names.org]]: =LfNameGenerator=, NAMEGEN.DAT names and the race to bank mapping (M4)
+- [[file:formula-hooks.org][formula-hooks.org]]: the central formulas as transform hook points mods change (M8, U8.7)
 
 * Layers
 
@@ -26,6 +27,6 @@
 
 * Rules of the layer
 
-- Formulas never touch the session, hooks or the world.  Every random decision draws from the =LfRandom= handed in; the order of draws is DFU's and is pinned by =tests/test-rules.c= (seeded play and saves depend on it).
+- Formulas never touch the session or the world.  Since U8.7 the central ones report their result to the formula hook bus the session installed ([[file:formula-hooks.org][formula-hooks.org]]): without a handler nothing is allocated and the result is unchanged, so tests and seeded play stay pure.  Every random decision draws from the =LfRandom= handed in; the order of draws is DFU's and is pinned by =tests/test-rules.c= (seeded play and saves depend on it).
 - Numbers DFU hard-codes as tables (weapon damage, materials, shields, skill multipliers, monster groups) live in =data/tables/=; numbers that are part of a formula's shape (the -50 to-hit adjustment, the 20-entry body part table) stay in the code with a comment naming their DFU source.
 - Game data (careers, names, item templates) is read from the user's files by the readers (U3.1); the tables never hold it.

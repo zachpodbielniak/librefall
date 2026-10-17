@@ -3,10 +3,10 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
 #+version: 0.1.0
 
-Every mod directory holds a =mod.yaml= parsed by libregnum's =LrgModManifest= (=deps/libregnum/src/mod/lrg-mod-manifest.c=).  librefall adds no keys of its own; keys it does not know are kept and readable with =lrg_mod_manifest_get_extra()=.
+Every mod directory holds a =mod.yaml= parsed by libregnum's =LrgModManifest= (=deps/libregnum/src/mod/lrg-mod-manifest.c=).  librefall adds one key of its own, =settings= (M8, U8.7: the mod's settings schema, [[file:settings.org][settings.org]]); keys it does not know are kept and readable with =lrg_mod_manifest_get_extra()=.
 
 * Example
 
@@ -38,6 +38,7 @@ load_before: [late-mod]
 | =description=  | no       | string                                                    | |
 | =type=         | no       | =data= (default), =script=, =native=, =game=              | how the mod loads, see below |
 | =entry_point=  | script, native | path relative to the mod directory                  | the file to run |
+| =settings=     | no       | a list of settings                                        | the player's knobs (=bool=, =int=, =float=, =string=, =enum=), checked at discovery: [[file:settings.org][settings.org]] |
 | =data_path=    | no       | path relative to the mod directory                        | overlay directory; librefall falls back to =data/= when absent |
 | =priority=     | no       | =lowest=, =low=, =normal=, =high=, =highest=             | breaks ties between mods that are free to load |
 | =dependencies= | no       | list of ids, or maps =id=, =min_version=, =optional=      | required dependencies load first; a missing, disabled or failed one fails this mod; optional ones only order |

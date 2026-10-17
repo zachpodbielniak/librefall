@@ -1,0 +1,39 @@
+#+title: Built-in mods
+#+description: The mods shipped in data/mods: how they are found, switched on (mods.builtin-enabled, the Mods page), what each one does through the formula hooks and its settings (M8, U8.7)
+#+authors: Zach Podbielniak
+#+categories: librefall mods
+#+created: 2026-10-17T20:00:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+Common changes players ask for are shipped as small Lua mods in =data/mods/=, written only against the public API (formula hooks, mod settings, =lf.*=), so they double as examples.  They are all off: a plain run is the base game.
+
+* Finding and switching them on
+
+The executable adds the bundled directories after every other mod path (=lf_mod_host_add_bundled_search_paths()=): =$(datadir)/librefall/mods= (=make install= copies =data/mods= there) and, in a development build, the source tree's =data/mods=.  Every mod discovered there is built in (=lf_mod_host_is_builtin()=, =lf_mod_host_list_builtin()=; =--list-mods= marks them): it stays disabled unless its id is in =mods.builtin-enabled= (a list; =mods.disabled= still wins).  A user's mod with the same id (in =$XDG_DATA_HOME/librefall/mods=, searched first) shadows the built-in one and is a normal mod.  The Mods page's switch is =lf_mod_host_set_builtin_enabled()=: it rewrites =mods.builtin-enabled= and loads or unloads the mod at once.  The example mods (=example-lua=, =example-python=, =example-crispy=) are built in too, and off.
+
+#+begin_src yaml
+# config.yaml
+mods:
+  builtin-enabled: [more-gold, faster-walking]
+#+end_src
+
+* The mods
+
+| Id | Does | Settings (default) | Through |
+|----+------+--------------------+---------|
+| =faster-walking= | multiplies the player's speed | =multiplier= float 1 .. 4 (1.5); =swimming= bool (false) | =formula-move-speed= |
+| =sure-lockpicks= | lock picking succeeds | =chance= int 0 .. 100 (100): the lowest chance | =formula-lockpick= |
+| =more-gold= | more gold in piles and bodies | =multiplier= float 1 .. 10 (2) | =formula-gold= |
+| =no-fall-damage= | landings do not hurt | =fraction= float 0 .. 1 (0): the part still taken | =formula-fall-damage= |
+| =bright-dungeons= | brighter dungeons and torch | =ambient= float 1 .. 4 (2.5), =torch= float 1 .. 4 (1.5) | sets =enhancements.dungeon-ambient-light-scale= and =enhancements.player-torch-light-scale= (whose range reaches 4 since U8.7), again on every setting change (=lf.mod.on_setting=) |
+| =loose-encumbrance= | carry more | =multiplier= float 1 .. 10 (2) | =formula-encumbrance= |
+| =auto-loot= | takes everything from bodies and treasure piles within reach | =interval= float 0.1 .. 5 (0.5) seconds | =post-update= and =lf.player.loot()= (never dropped items, shop shelves or house furniture) |
+
+Colour and brightness presets of the whole picture are the look options' business (U8.8), not a mod's.  =bright-dungeons= switched off leaves the light options until the next start reads the player's config again.
+
+* Tests
+
+=tests/test-builtin-mods.c=: discovery (all seven and the examples built in, off, with valid settings; a plain run loads none; the bundled path is searched last), a user's copy shadowing one, the formula mods enabled through =mods.builtin-enabled= changing their formulas (gold doubled then tripled by the setting, a real loot roll's gold, encumbrance, lock picks, fall damage and its fraction, speed but not swimming), the Mods page switch unloading and reloading =more-gold= with its setting kept, =bright-dungeons= setting the options and following a setting change.  =auto-loot= is exercised by =tests/play/m8-player-script.lua=.

@@ -1,0 +1,55 @@
+#+title: Formula hooks
+#+description: The central formulas as transform hook points: which formulas, their event fields, how the result is read back, the fast path and the process-wide bus (M8, U8.7)
+#+authors: Zach Podbielniak
+#+categories: librefall rules mods hooks
+#+created: 2026-10-17T20:00:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+Daggerfall Unity lets a mod replace a =FormulaHelper= formula by registering an override delegate.  librefall keeps the formulas ([[file:formulas.org][formulas.org]]) and runs the *result* of each central one through a transform hook point instead, so any number of mods (and the C config) can adjust it, in priority order, without replacing the classic rule: a handler reads the field =value= and stores a new one.  The built-in mods ([[file:../mods/builtin-mods.org][mods/builtin-mods.org]]) are written this way.
+
+* The hook points
+
+All transform ([[file:../hooks/reference.org][hooks/reference.org]]); every event carries =value= plus the formula's inputs.
+
+| Hook | Formula (where) | =value= | Other fields |
+|------+-----------------+---------+--------------|
+| =formula-to-hit= | the chance of =successful_hit()= (=lf_formulas_calculate_successful_hit()=, every attack of the player, enemies and class foes) after DFU's clamp to 3 .. 97 | chance in percent; read back clamped to 0 .. 100 (0 never hits, 100 always) | =attacker=, =target= (objects), =body-part= (nick), =player= (the attacker is the player) |
+| =formula-armor= | =lf_formulas_armor_to_hit()=: the struck part's armour value added to the chance | armour value | =target=, =body-part=, =player= (the target is the player) |
+| =formula-attack-damage= | the end of =lf_formulas_calculate_attack_full()=: the rolled damage, before =damage= | damage, clamped to 0 .. | =attacker=, =target=, =hit=, =critical=, =player=, =weapon-template=, =body-part= |
+| =formula-skill-gain= | =lf_player_tally_skill()= | the uses added for one success | =skill= (nick), =uses= (before) |
+| =formula-price= | =lf_economy_trade_price()=: the shops' buying and selling prices | gold, clamped to 0 .. | =cost=, =quality=, =selling= |
+| =formula-loot-level= | the level a loot roll uses (=LootTables.GenerateRandomLoot=: treasure piles and foes' bodies) | level, at least 1 | none |
+| =formula-gold= | the gold one loot roll puts into a pile or a body | gold, clamped to 0 .. | =level= |
+| =formula-encumbrance= | =lf_formulas_max_encumbrance()=: the weight carried without being slowed | weight units | =strength= |
+| =formula-lockpick= | =lf_crime_interior_lockpick_chance()= and =lf_crime_exterior_lockpick_chance()= | chance in percent, read back clamped to 0 .. 100 | =interior=, =lock-value=, =skill= |
+| =formula-move-speed= | the end of the motor's speed selection every step (walk, run, sneak, crouch, swim, ride) | engine units a second (a double), clamped to 0 .. | =running=, =sneaking=, =crouched=, =swimming= |
+| =formula-fall-damage= | the landing's damage, before =player-landed= reports it (and the player takes it) | damage, clamped to 0 .. | =fall-distance= |
+
+The existing =damage= transform (every hit before it is applied) stays where it was; =formula-attack-damage= is the attack's own roll, =damage= what any source does.
+
+* Reading the result
+
+=lf_formula_hooks_finish_int()= stores the formula's integer as =value=, emits the event and reads =value= back as a double (Lua numbers are doubles; =ev:set()= keeps the field's type), rounds it to the nearest integer and clamps it to the =gint= range; the formula then applies its own clamp (see the table).  =lf_formula_hooks_finish_double()= does the same without rounding.  A non-finite result is ignored.
+
+* The bus and the fast path
+
+The formulas are process-wide functions, as DFU's =FormulaHelper= is static, so they report to one bus: =lf_formula_hooks_install()= keeps a weak pointer to it, and =LfSession= installs its own bus when =lf_session_new()= creates it (the session created last wins; its dispose uninstalls it, another installed bus stays).  =lf_formula_hooks_begin()= returns =NULL= when no bus is installed or the bus has no handler on the point: the motor's speed runs every step, so nothing is allocated while no mod listens.  Without a bus the formulas are as pure as before (=tests/test-rules.c= is unchanged).
+
+* Writing a handler
+
+#+begin_src lua
+-- twice the gold in every pile and body
+function on_gold(ev)
+	ev:set("value", ev:get("value") * 2)
+end
+lf.on("formula-gold", "on_gold")
+#+end_src
+
+In C (a C config or a native mod) the handler receives the =LfHookEvent= and uses =lf_hook_event_get_double()= / =lf_hook_event_set_double()= on ="value"=.
+
+* Tests
+
+=tests/test-formula-hooks.c=: the plumbing (fast path, rounding, non-finite results, uninstalling, the bus going away), then one case per formula with a handler changing the result (to-hit 0 and 100, armour, damage and its clamp, skill gain, encumbrance, both prices, both lock picks, the loot level and gold of a real loot roll, the motor's speed and a fall's damage in a session over the synthetic overworld).

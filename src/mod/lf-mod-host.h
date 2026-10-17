@@ -18,6 +18,7 @@
 #include "config/lf-config.h"
 #include "vfs/lf-vfs.h"
 #include "game/lf-game.h"
+#include "mod/lf-mod-settings.h"
 
 G_BEGIN_DECLS
 
@@ -306,6 +307,105 @@ gchar *
 lf_mod_host_load_script_file(
 	LfModHost    *self,
 	const gchar  *path,
+	GError      **error
+);
+
+/**
+ * lf_mod_host_add_bundled_search_paths:
+ * @self: an #LfModHost
+ *
+ * Adds the directories of the mods shipped with librefall (U8.7, the
+ * built-in mods of data/mods: `$(datadir)/librefall/mods`, and a
+ * development build's source tree), searched after every other path.
+ * Their mods are built in: discovered but disabled unless
+ * `mods.builtin-enabled` lists them.  The executable calls it; tests add
+ * their own with lf_mod_host_add_bundled_search_path().
+ */
+void
+lf_mod_host_add_bundled_search_paths(LfModHost *self);
+
+/**
+ * lf_mod_host_add_bundled_search_path:
+ * @self: an #LfModHost
+ * @path: a directory of built-in mods
+ *
+ * Adds one directory of built-in mods (see
+ * lf_mod_host_add_bundled_search_paths()); duplicates are ignored.
+ */
+void
+lf_mod_host_add_bundled_search_path(
+	LfModHost   *self,
+	const gchar *path
+);
+
+/**
+ * lf_mod_host_get_settings:
+ * @self: an #LfModHost
+ *
+ * The settings of every discovered mod (their schemas from mod.yaml,
+ * checked by lf_mod_host_discover()) and the player's values, kept in
+ * lf_mod_settings_get_default_path().
+ *
+ * Returns: (transfer none): the store
+ */
+LfModSettings *
+lf_mod_host_get_settings(LfModHost *self);
+
+/**
+ * lf_mod_host_is_builtin:
+ * @self: an #LfModHost
+ * @mod_id: a mod id
+ *
+ * Returns: %TRUE when the last discovery found @mod_id under a bundled path
+ */
+gboolean
+lf_mod_host_is_builtin(
+	LfModHost   *self,
+	const gchar *mod_id
+);
+
+/**
+ * lf_mod_host_list_builtin:
+ * @self: an #LfModHost
+ *
+ * Returns: (transfer full): the built-in mods, in load order
+ */
+gchar **
+lf_mod_host_list_builtin(LfModHost *self);
+
+/**
+ * lf_mod_host_is_enabled:
+ * @self: an #LfModHost
+ * @mod_id: a mod id
+ *
+ * Returns: %TRUE when @mod_id was discovered and is enabled (it loads,
+ *   or loaded, with lf_mod_host_load_all())
+ */
+gboolean
+lf_mod_host_is_enabled(
+	LfModHost   *self,
+	const gchar *mod_id
+);
+
+/**
+ * lf_mod_host_set_builtin_enabled:
+ * @self: an #LfModHost
+ * @mod_id: a built-in mod
+ * @enabled: switch it on or off
+ * @error: return location for a #GError
+ *
+ * The Mods page's switch for a built-in mod: updates
+ * `mods.builtin-enabled` and enables (loading it now when
+ * lf_mod_host_load_all() already ran) or disables (unloading) the mod.
+ *
+ * Returns: %FALSE with %LF_ERROR_NOT_FOUND for a mod that is not built
+ *   in, or %LF_ERROR_FAILED when it did not load
+ */
+gboolean
+lf_mod_host_set_builtin_enabled(
+	LfModHost    *self,
+	const gchar  *mod_id,
+	gboolean      enabled,
 	GError      **error
 );
 

@@ -86,6 +86,19 @@ lf_fs_expand_home(
 	const gchar *home_dir
 );
 
+/**
+ * lf_fs_get_account_config_dir:
+ *
+ * The directory the player's own settings files live in (mod settings,
+ * U8.7): `$XDG_CONFIG_HOME/librefall` today.  Profiles (U8.6) redirect
+ * it to the profile's directory, so callers never build the path
+ * themselves.
+ *
+ * Returns: (transfer full): the directory (it may not exist yet)
+ */
+gchar *
+lf_fs_get_account_config_dir(void);
+
 G_END_DECLS
 
 #endif /* LF_FS_H */
