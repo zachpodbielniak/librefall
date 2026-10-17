@@ -681,6 +681,23 @@ A mod's own settings (declared in its =mod.yaml=); =mod= defaults to the calling
 | =on_setting(function [, priority])= | a handler id | =function(name)= on every change of the calling mod's settings (=mod-setting-changed=); =lf.off(id)= removes it |
 | =open_settings([mod])= | boolean | opens the settings window (windowed game) |
 
+** lf.worlddata (=src/scripting/lf-script-api-worlddata.c=, M9 U9.5; [[file:world-data.org][world-data.org]])
+
+World-data overrides from scripts, registered under the calling mod and ranked with its =data/WorldData= files.  The registry is the one the mod host and the session share, so a mod may register from its top level before any world exists; a script not loaded by the mod host reaches the running session's registry instead, and without either (or with =mods.world-data= off) every function raises =LF_ERROR_UNSUPPORTED=.  =kind= is =block=, =location=, =new-location= or =building=; keys are =NAME.RMB= (or =.RDB=), =R:I=, =R:NAME= and =NAME.RMB:RECORD=; =format= is =json= (default) or =yaml=.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =add(file_name, text)= | =true= | the text of a Daggerfall Unity world-data file under its file name ([[file:../formats/world-data.org][formats/world-data.org]]); a bad name or bad text raises and registers nothing |
+| =add_file(path)= | =true= | the same for a file on disk |
+| =remove(kind, key)= | how many | drops the calling mod's override of =key= (the next one, or the classic data, takes over) |
+| =list(kind)= | keys, comma separated | the keys with an active override, sorted |
+| =count(kind)= | integer | |
+| =owner(kind, key)= | mod id or =nil= | whose override wins |
+| =dump_block(name [, format])= | text | the block as the running game serves it (overrides applied), as a block file; needs a world |
+| =dump_location(region, index [, format])= | text | a location as a =location-R-I= file; needs a world |
+| =dump_building(block, record [, format])= | text | one building as a =NAME.RMB-I-buildingN= file; needs a world |
+| =location_index(region, name)= | index or -1 | Daggerfall Unity's =GetNewDFLocationIndex=: where a (new) location landed; needs a world |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

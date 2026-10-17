@@ -255,3 +255,7 @@ Deviations:
 - the unknown object list exposes only the stored entries, not DFU's zero-filled trailing slots
 - =RdbFlatResource.IsCustomData= and the world data replacement hooks (=WorldDataReplacement=) are DFU modding features and are not part of this reader
 - a building size that steps past the end of the record is rejected even when no further reads would follow
+
+* World-data overrides (M9)
+
+With mods or loose files present, =LfBlocksFile= serves the archive through the world-data registry (=lf_blocks_file_set_world_data()=): a block a mod replaces is the mod's, a block only a mod has gets an index past =lf_blocks_file_get_count()=, and building overrides are laid on the blocks they name.  The JSON and YAML forms of RMB and RDB blocks, and how they map onto the structs above, are in [[file:world-data.org][world-data.org]]; the layer itself is [[file:../mods/world-data.org][mods/world-data.org]].
