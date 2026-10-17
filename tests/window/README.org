@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T17:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T18:00:00-04:00
 #+version: 0.3.0
 
 * What this is
@@ -56,6 +56,8 @@ The user's configuration and mods are skipped and saves go to a temporary direct
 | =m8-guidance-modern.lua= | =window-start: --new-game --quick-start -s ui.skin=modern=: runs =m8-guidance.lua= in the modern skin |
 | =m8-actionbars.lua= | U8.3, =ui.action-bars= on with two bars: =01-bars= (a spell, potions, an equipment set, a macro and an input action on the first bar, a macro on the second; keys 1 .. =), =02-glyphs= (the gamepad in use: the buttons' glyphs), =03-cooldown= (a cast from button 1: the recovery shade), =04-macro-window= (O: a macro typed and saved), =05-macro-placed= (dropped on a button above the window), =06-keybind-window= (K: the action bar group), =07-conflict= (W, which moving forward holds: the question), =08-quick-bind= (the bars raised with the hint; G bound to bar 2, button 2), =09-quick-conflict= (Q, the recast key: the question above the bars), =10-macro-running= (a running macro's button glows) |
 | =m8-actionbars-modern.lua= | =window-start: --new-game --quick-start -s ui.skin=modern=: runs =m8-actionbars.lua= in the modern skin |
+| =m8-hud.lua= | U8.4, every HUD piece on by its own option, god mode: =01-tooltip-plaque= (backed away from a treasure pile and facing it: the world tooltip "Treasure / E  Search / 2 items" and the quick-loot plaque), =02-plaque-cycled= (the selection one down), =03-pickup-feed= (everything taken: the feed), =04-target-numbers= (before the nearest foe: swings until a hit lands; the target frame and a hit number), =05-damage-flash= (the player hurt: the red edges), =06-mode-wheel= (the wheel, talk pointed at; letting go chooses talk), =07-zoom-third= (twelve notches out of first person: third person at the far end), =08-zoom-near= (in to the arm's near end), =09-zoom-first= (one notch more: first person), =10-text-scale= (=ui.hud-text-scale= 1.5 on the messages, tooltip and plaque), =11-layout-editor= (a box over every piece), =12-layout-moved= (the compass dragged, the target frame placed bottom left, the editor closed; then reset) |
+| =m8-hud-modern.lua= | =window-start: --new-game --quick-start -s ui.skin=modern=: runs =m8-hud.lua= in the modern skin |
 | =m7-polish-modern.lua= | =window-start: --new-game --quick-start -s ui.skin=modern=: runs =m7-polish.lua= (=dofile= beside itself), so every window and the HUD are photographed in the modern skin too |
 
 =make tests= compiles every script here (=/script-play/play/scripts-compile=) so a syntax error is caught without data or display.
