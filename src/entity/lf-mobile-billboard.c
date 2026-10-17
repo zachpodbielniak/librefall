@@ -88,6 +88,9 @@ struct _LfMobileBillboard {
 	/* presentation */
 	LrgBillboardBatch *batch;        /* one quad, created on first draw */
 	gboolean           warned;       /* missing texture logged once */
+
+	/* M12 (U12.2): a telegraphed blow's tell, 0 .. 1 */
+	gfloat             tell;
 };
 
 G_DEFINE_FINAL_TYPE(LfMobileBillboard, lf_mobile_billboard, G_TYPE_OBJECT)
@@ -965,6 +968,13 @@ lf_mobile_billboard_draw(
 	} else {
 		lrg_billboard_batch_set_alpha_cutoff(self->batch, LRG_BILLBOARD_BATCH_DEFAULT_CUTOFF);
 	}
+	/* M12 (U12.2): a wind-up glows towards a hot orange, unlit */
+	if (self->tell > 0.0f && !self->corpse) {
+		tint.r = (guint8)((gfloat)tint.r + (255.0f - (gfloat)tint.r) * self->tell);
+		tint.g = (guint8)((gfloat)tint.g + (140.0f - (gfloat)tint.g) * self->tell);
+		tint.b = (guint8)((gfloat)tint.b + (40.0f - (gfloat)tint.b) * self->tell);
+		lrg_billboard_batch_set_emissive(self->batch, 0, TRUE);
+	}
 	lrg_billboard_batch_set_tint(self->batch, 0, &tint);
 
 	camera.x = eye[0];
@@ -1012,4 +1022,25 @@ lf_mobile_billboard_release_gpu(LfMobileBillboard *self)
 	g_return_if_fail(LF_IS_MOBILE_BILLBOARD(self));
 
 	g_clear_object(&self->batch);
+}
+
+/* M12 (U12.2): the wind-up's tell, clamped */
+void
+lf_mobile_billboard_set_tell(
+	LfMobileBillboard *self,
+	gfloat             strength
+){
+	g_return_if_fail(LF_IS_MOBILE_BILLBOARD(self));
+
+	if (!isfinite(strength))
+		strength = 0.0f;
+	self->tell = CLAMP(strength, 0.0f, 1.0f);
+}
+
+gfloat
+lf_mobile_billboard_get_tell(LfMobileBillboard *self)
+{
+	g_return_val_if_fail(LF_IS_MOBILE_BILLBOARD(self), 0.0f);
+
+	return self->tell;
 }

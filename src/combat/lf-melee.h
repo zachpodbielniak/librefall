@@ -280,6 +280,51 @@ lf_melee_is_bow_drawn(LfMelee *self);
 gboolean
 lf_melee_lower_bow(LfMelee *self);
 
+/* --- M12 (U12.2): weapon techniques --- */
+
+/**
+ * lf_melee_get_technique:
+ * @self: an #LfMelee
+ *
+ * Returns: the #LfWeaponTechnique of the swing in progress
+ *   (%LF_WEAPON_TECHNIQUE_NONE for a plain swing or none)
+ */
+LfWeaponTechnique
+lf_melee_get_technique(LfMelee *self);
+
+/**
+ * lf_melee_get_charge:
+ * @self: an #LfMelee
+ *
+ * With `combat.techniques` a swing that starts after the attack was held
+ * %LF_WEAPON_TECHNIQUE_CHARGE_SECONDS is charged: in the vanilla swing
+ * mode hold attack still, then make the gesture; in the click mode hold
+ * the press and release it (a click swings on its release while the
+ * option is on); the hold mode keeps swinging and has no charge.
+ *
+ * Returns: seconds the attack has been held while no swing played
+ */
+gfloat
+lf_melee_get_charge(LfMelee *self);
+
+/**
+ * lf_melee_attack_technique:
+ * @self: an #LfMelee
+ * @direction: the swing (%LF_SWING_DIRECTION_NONE: the weapon's own
+ *   technique's)
+ *
+ * Starts a charged swing now (scripts, tests): a technique when
+ * `combat.techniques` is on and the player can pay its fatigue
+ * ("You are too tired." otherwise, and the swing is plain).
+ *
+ * Returns: %TRUE when a swing started
+ */
+gboolean
+lf_melee_attack_technique(
+	LfMelee          *self,
+	LfSwingDirection  direction
+);
+
 G_END_DECLS
 
 #endif /* LF_MELEE_H */

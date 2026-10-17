@@ -343,6 +343,20 @@ explore:
   # Seconds the lever echo marks what moved (M8) [0.5 .. 60]
   lever-echo-seconds: 5
 
+ai:
+  # Enemies fight as a group: strike tokens, back off after a blow, wait their turn on a ring, flank, call allies, shooters use cover (M12; implies the enhanced combat AI's motor)
+  tactics: false
+  # Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile (M12)
+  prop-cover: false
+
+combat:
+  # Enemies wind up every melee blow with a glow and a sound before it lands, so it can be dodged by backing away or stepping aside (M12)
+  telegraphs: false
+  # Hits wear down poise, heavy weapons more; at zero an enemy (or the player) staggers briefly and takes more damage (M12)
+  poise: false
+  # Holding attack charges a weapon technique: a power attack, a blade's lunge (thrust), an axe's sweep (side swing), a blunt weapon's stun bash (chop); each costs fatigue (M12)
+  techniques: false
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null

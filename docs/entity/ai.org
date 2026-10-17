@@ -10,6 +10,8 @@
 
 Walk-grid paths are librefall's addition: [[file:navigation.org][navigation.org]].
 
+M12 (U12.2) puts a tactics layer over the motor (=ai.tactics=: strike tokens, the ring, recovering, backing off, allies, cover), lets large props block sight and missiles (=ai.prop-cover=), winds up melee blows with a tell (=combat.telegraphs=) and staggers enemies whose poise breaks (=combat.poise=): [[file:../combat/tactics.org][combat/tactics.org]] and [[file:../combat/poise.org][combat/poise.org]].  With all of them off the AI below is unchanged.  In the update they add: the options are read once per update (=ai.tactics= turns the enhanced motor on); the enemy's poise runs and a stagger stops its action and melee roll; a wind-up counts down after the senses (and swings when it runs out); a foe that found its target calls its allies; =take_action= roots a foe that winds up or swings with telegraphs, then asks the tactics layer for its order before the ranged attack, touch spells and the classic approach; the melee roll starts a wind-up instead of the swing with telegraphs and only lets a foe whose turn it is strike with tactics; the tell is set on the sprite before its frames.
+
 * One update
 
 DFU's =FixedUpdate= order:

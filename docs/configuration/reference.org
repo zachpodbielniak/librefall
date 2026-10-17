@@ -159,6 +159,11 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =explore.sense-cooldown= | number | =30= | 0 .. 3600 | Seconds of game time before the sense pulse can be used again (M8) |
 | =explore.lever-echo= | boolean | =false= |  | When a lever or switch is used, mark what it moved (through walls) and say where (M8) |
 | =explore.lever-echo-seconds= | number | =5= | 0.5 .. 60 | Seconds the lever echo marks what moved (M8) |
+| =ai.tactics= | boolean | =false= |  | Enemies fight as a group: strike tokens, back off after a blow, wait their turn on a ring, flank, call allies, shooters use cover (M12; implies the enhanced combat AI's motor) |
+| =ai.prop-cover= | boolean | =false= |  | Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile (M12) |
+| =combat.telegraphs= | boolean | =false= |  | Enemies wind up every melee blow with a glow and a sound before it lands, so it can be dodged by backing away or stepping aside (M12) |
+| =combat.poise= | boolean | =false= |  | Hits wear down poise, heavy weapons more; at zero an enemy (or the player) staggers briefly and takes more damage (M12) |
+| =combat.techniques= | boolean | =false= |  | Holding attack charges a weapon technique: a power attack, a blade's lunge (thrust), an axe's sweep (side swing), a blunt weapon's stun bash (chop); each costs fatigue (M12) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |

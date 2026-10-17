@@ -456,6 +456,10 @@
 #include "ui/windows/explore/lf-ui-explore.h"
 #include "interact/lf-bulletin-board.h"
 #include "audio/lf-animal-sounds.h"
+/* M12 (U12.2): tactics, poise, weapon techniques */
+#include "combat/lf-poise.h"
+#include "combat/lf-weapon-technique.h"
+#include "physics/lf-prop-cover.h"
 
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"

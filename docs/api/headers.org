@@ -84,7 +84,9 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =combat/lf-enemy-spells.h= | [[file:../combat/spells.org][combat/spells.org]] |
 | =combat/lf-melee.h= | [[file:../combat/melee.org][combat/melee.org]] |
 | =combat/lf-missile.h= | [[file:../combat/spells.org][combat/spells.org]] |
+| =combat/lf-poise.h= | [[file:../combat/poise.org][combat/poise.org]] |
 | =combat/lf-spell-cast.h= | [[file:../combat/spells.org][combat/spells.org]] |
+| =combat/lf-weapon-technique.h= | [[file:../combat/techniques.org][combat/techniques.org]] |
 | =combat/lf-weapon-view.h= | [[file:../combat/weapon-view.org][combat/weapon-view.org]] |
 
 * =src/config/=
@@ -295,6 +297,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =physics/lf-motor-types.h= | [[file:../physics/movement.org][physics/movement.org]] |
 | =physics/lf-movement.h= | [[file:../physics/movement.org][physics/movement.org]] |
 | =physics/lf-player-motor.h= | [[file:../physics/movement.org][physics/movement.org]] |
+| =physics/lf-prop-cover.h= | [[file:../combat/tactics.org][combat/tactics.org]] |
 | =physics/lf-water.h= | [[file:../physics/water.org][physics/water.org]] |
 | =physics/lf-water-renderer.h= | [[file:../physics/water.org][physics/water.org]] |
 

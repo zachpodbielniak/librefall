@@ -104,6 +104,15 @@ lf_enemy_ai_respond_private(
 	LfEntity  *target
 );
 
+/*
+ * lf_enemy_ai_classic_weight_private:
+ * DFU GetEnemyEntityWeightInClassicUnits: the MONSTER weight (or 240 /
+ * 350 for female / male humanoids) plus four times the items' weight
+ * (knock-back, M12 poise weight classes).
+ */
+G_GNUC_INTERNAL gfloat
+lf_enemy_ai_classic_weight_private(LfEnemy *enemy);
+
 /* --- horizontal maths --- */
 
 /* forward vector (x, z) of a yaw in degrees */

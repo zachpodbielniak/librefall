@@ -1,0 +1,91 @@
+#+title: Enemy tactics, cover and telegraphed blows
+#+description: The M12 tactics layer over the enhanced combat AI: strike tokens, the ring, recovering, backing off, fleeing, allies, cover, props as cover, telegraphed wind-ups (U12.2)
+#+authors: Zach Podbielniak
+#+categories: librefall combat ai m12
+#+created: 2026-10-17T00:00:00-04:00
+#+updated: 2026-10-17T00:00:00-04:00
+#+version: 0.1.0
+
+Milestone 12 makes foes fight as a group instead of a crowd of individual Daggerfall Unity motors.  Three options, all off in a plain run, add it: =ai.tactics= (the decision layer), =ai.prop-cover= (large billboard props block sight and missiles) and =combat.telegraphs= (wind-ups with a tell).  Poise and the stagger are on [[file:poise.org][poise.org]], the player's weapon techniques on [[file:techniques.org][techniques.org]].  The classic AI underneath is [[file:../entity/ai.org][entity/ai.org]].
+
+The design is re-derived from Daggerfall Online's tactics brain, cover index and tells (=src/ai/tactics.js=, =src/ai/cover.js=, =src/ai/tells.js=, MIT); no code is copied, the numbers of its tables are kept where they fit (see [[file:../licenses.org][licenses.org]]).
+
+* The tactics layer (=ai.tactics=)
+
+=src/entity/lf-enemy-tactics.c= (private header =lf-enemy-tactics-private.h=) is a thin decision layer.  Each update of a foe that sees its target, =lf_enemy_ai_update()= fills an =LfTacticsContext= (where both stand, the target's facing, the reach, sight, whether the foe shoots, whether a blow or a shot just went out, its health) and the layer answers with an order: an =LfEnemyTactic=, an optional point to step to, a share of the walking speed, whether a melee blow and a shot may start, and whether to face the target while stepping.  The enemy AI does the walking (=tactic_move()=: turn, obstacle and drop checks, the capsule move); an obstacle on the way makes the foe pick another slot instead of detouring.
+
+=ai.tactics= implies the enhanced combat AI's motor (=enhancements.enhanced-combat-ai=), whatever that option says, since the layer relies on strafing, the wider field of view and the stop distance.  Out of sight, or farther than the engage range (14 m; a shooter's is the bow band's 51.2 m), the classic motor pursues and searches as before: the layer only fights.
+
+| Tactic (=LfEnemyTactic= nick) | What the foe does |
+|-------------------------------+-------------------|
+| =none= | the classic motor (option off, no target in sight, out of range) |
+| =engage= | holds a strike token: steps in and strikes on Daggerfall Unity's own melee roll |
+| =ring= | waits its turn on the ring (reach + 1.5 m) on its own slot, circling slowly (0.15 rad/s) |
+| =recover= | its blow went out: once the swing has played, hops back out of reach for 0.5 .. 0.9 s and hands its token on |
+| =back-off= | lost a quarter of its health within 3 s: backs off past the ring for 2 s (at most once in 10 s) |
+| =flee= | a coward (an animal; a Mage, Sorcerer, Healer, Bard, Burglar, Acrobat or Thief) under a fifth of its health runs for 8 s |
+| =cover= | a shooter between shots, behind its cover |
+| =peek= | a shooter stepping out of cover to shoot |
+| =kite= | a shooter backing away from a target that closed within the bow band (6 m), one 2 s burst, then 8 s cooldown; caught, it fights hand to hand |
+| =staggered= | staggered (=combat.poise= or a stun bash): does nothing |
+
+** Strike tokens and the ring
+
+At most two foes hold a melee strike token on one target, two a ranged one.  A holder fights as the enhanced motor does.  Everyone else waits on the ring, never swinging, so they no longer stack up and stand in each other's line.  The next token goes to the longest waiter (a waiter past its 6 s patience first, ties by load id); a holder that has not struck within 5 s hands its token back (a holder that cannot reach its target never blocks the others).  A target that walks up to a waiting foe, or turns its back on one within reach, gets struck anyway.
+
+Ring slots are picked from twelve around the target: as far (in angle) from every other waiting foe's slot as possible, leaning to the target's flanks and back (flanking), and near where the foe already stands.  Slots drift around the ring so the waiting foes circle; a blocked slot is given up for another.
+
+Tokens are not a separate registry: each foe's state (=LfEnemyTactics=) lives in its =LfEnemyAi=, and a foe deciding visits the other enemies of its manager in order and counts the tokens on the same target.  No pointers are kept between foes, so death, despawning and space changes need no bookkeeping, and the result is deterministic for a seed.
+
+** Allies
+
+- A foe that finds its target calls every hostile ally of its team within 15 m whose way to it is not walled off (static geometry; doors and other objects do not block the call) and that has no target yet: they learn the target and its position at once (=lf_enemy_ai_set_target()=).  A foe calls once per target.
+- A melee holder with an ally between it and its target steps round the ally instead of pushing into its back.
+- A shooter with an ally in its line of fire holds the shot and sidesteps.  (Daggerfall Unity's own clear-shot test already refuses to shoot through an entity; the layer adds the sidestep.)
+
+** Cover for shooters and casters
+
+A shooter is an enemy with a bow (Daggerfall Unity's ranged combat flag) or a caster that prefers ranged attacks and has magicka.  Every 2 s it looks for cover (=lf_enemy_ai_find_cover()=): points on rings of 1.5, 3 and 4.5 m around it (16 directions) that it can walk to and stand at, where the collision world (pillars, door frames, walls) or, with =ai.prop-cover=, a large prop hides its eye (1.2 m) from the target's eye, and with a peek point a metre to either side that sees the target.  The nearest ring wins; points closer to the target than the bow band come last.  After each shot (an arrow loosed or a ranged spell cast) the shooter hides for 1.5 .. 2.5 s, then steps to the peek point and shoots again.  Without cover it shoots from where it stands, as before.
+
+* Props as cover (=ai.prop-cover=)
+
+=LfPropCover= (=src/physics/lf-prop-cover.{h,c}=) keeps an upright cylinder for every flat that reads as solid, beside the collision world and never in it: walking, the walk grid and ground probes are unchanged.  =LfWorld= fills it when a space is attached (group 0) and per exterior map pixel (group = the pixel's key) as pixels stream in and out; =lf_collision_world_clear()= clears it and =lf_collision_world_translate()= moves it with the floating origin.
+
+- A flat is cover when it is at least 1.2 m tall and 0.5 m wide and not an editor marker (199), a town animal (201), a light (210) or treasure (216).  Its cylinder is 35 percent of its drawn width in radius and 90 percent of its height.
+- Queries walk a 4 m grid with a 2D DDA, so thousands of trees stay cheap (=tests/test-tactics.c= =/tactics/props/grid=).
+- Sight rays (=lf_prop_cover_raycast()=, =lf_prop_cover_blocks()=) follow the two-way rule: a ray that starts or ends inside a cylinder is not blocked by it (a foe in a thicket still sees out, and is seen).
+- Missile steps (=lf_prop_cover_sweep_missile()=, =lf_prop_cover_blocks_missile()=) are stopped by a cylinder they enter; one loosed from inside flies on.
+- With the option on: enemies' sight (=lf_enemy_ai_can_see()=), the archers' clear-shot test, enemy arrows, the player's arrows and every spell missile (=lf_casting_sweep()=) ask the index after the world.
+
+Walking townspeople's flats are indexed where the scene was built; they move later, so their cylinders stay where they first stood (the size threshold keeps most of them out; a known limit).
+
+* Telegraphed blows (=combat.telegraphs=)
+
+Instead of swinging the moment its melee roll comes up, a foe winds up for 0.6 .. 0.9 s (=LF_ENEMY_AI_WINDUP_MIN=, =LF_ENEMY_AI_WINDUP_MAX=, drawn from the session's random):
+
+- the tell: =lf_mobile_billboard_set_tell()= tints the sprite towards a hot orange and draws it unlit: a flare as the wind-up begins, a steady rim, full strength in the last 0.2 s (=LF_ENEMY_AI_TELL_NOW=);
+- the cue: an AI sound of kind "windup" (the foe's attack sound; a swing for the humanoids that are silent in Daggerfall Unity) and the =LfEnemyAi::telegraph= signal with the wind-up's length;
+- the commitment: the foe is rooted through the wind-up and its swing, turning after its target only through the first half; then its aim is locked.
+
+When the wind-up runs out the swing plays and its hit frame judges the blow as Daggerfall Unity does (in sight, within 2.25 m, within 35 degrees of the foe's heading).  So the player dodges by backing out of reach or by stepping aside after the aim locked (=/tactics/telegraph/dodge=).  A foe winding up holds through a blow: no knock-back (its poise takes the blow instead, [[file:poise.org][poise.org]]); a stagger, death or a lost target cancels the wind-up.
+
+* Saves
+
+Nothing of this is saved: tokens, slots, cover, wind-ups and the prop index are rebuilt from the world within a second of a load.  No saved section changes.
+
+* API
+
+| Function | |
+|----------+-|
+| =lf_enemy_ai_get_tactic()= | the foe's =LfEnemyTactic= |
+| =lf_enemy_ai_has_strike_token()= | holds a melee or ranged token |
+| =lf_enemy_ai_is_winding_up()=, =lf_enemy_ai_get_windup_remaining()= | the wind-up |
+| =lf_enemy_ai_is_staggered()= | staggered at the last update |
+| =lf_enemy_ai_get_cover()=, =lf_enemy_ai_find_cover()= | the cover found, the search |
+| =lf_mobile_billboard_set_tell()=, =lf_mobile_billboard_get_tell()= | the tell's strength |
+| =lf_prop_cover_*()= | the prop index (see the header) |
+| =LfEnemyAi::telegraph= | a wind-up started (seconds) |
+
+* Tests
+
+=tests/test-tactics.c= (hermetic, synthetic rooms and the built-in enemy table): the options' defaults (everything classic), strike timing (a holder strikes, hops out of reach, comes back with a token), five orcs on one player (never more than two tokens, the waiters outside reach and never swinging, spread at least 20 degrees apart, every orc gets its turn), allies called through a pillar and not without tactics, cover selection behind a pillar and behind a prop (only with =ai.prop-cover=), an archer hiding between shots, the prop index (degenerate input, the two-way rule, missile steps, groups, origin shifts, clearing), the grid over 2000 trunks, a prop hiding the player and stopping an arrow in flight, telegraph timing (signal, sound, tell, the blow judged a wind-up later), dodging by backing off and by stepping aside, knock-back held through a wind-up, and the per-tick cost of 40 foes with every M12 option on (budget 4 ms; about 0.7 ms on the development machine against 0.6 ms classic).  =tests/play/m12-tactics.lua= plays Privateer's Hold with tactics, telegraphs and poise on.

@@ -49,6 +49,7 @@
 #include "entity/lf-nav-grid.h"
 #include "combat/lf-casting-private.h"
 #include "combat/lf-combat-private.h"
+#include "entity/lf-enemy-tactics-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -292,6 +293,20 @@ struct _LfEnemyAi {
 	gfloat           attract_counter;
 	gint             voice_race;    /* DFU RaceForSounds, 1 .. 5 */
 
+	/* --- M12 (U12.2): tactics, telegraphs, poise, prop cover --- */
+	LfEnemyTactics   tactics;
+	LfTacticsOrder   order;
+	gboolean         opt_tactics;    /* ai.tactics, read each update */
+	gboolean         opt_telegraphs; /* combat.telegraphs */
+	gboolean         opt_poise;      /* combat.poise */
+	gboolean         opt_prop_cover; /* ai.prop-cover */
+	gfloat           windup;         /* seconds left of a telegraphed wind-up */
+	gfloat           windup_length;
+	guint            windup_variant;
+	gboolean         struck_pending; /* a melee blow started (for the tactics) */
+	gboolean         shot_pending;   /* a shot or a ranged spell went out */
+	gboolean         staggered;      /* the last update found the enemy staggered */
+
 	/* --- budget --- */
 	gboolean         dormant;
 	gfloat           dormant_delta;
@@ -307,6 +322,7 @@ enum {
 	SIGNAL_SOUND,
 	SIGNAL_PACIFIED,
 	SIGNAL_DOOR_OPENED,
+	SIGNAL_TELEGRAPH,
 	N_SIGNALS
 };
 
@@ -391,6 +407,16 @@ lf_enemy_ai_class_init(LfEnemyAiClass *klass)
 	 */
 	signals[SIGNAL_DOOR_OPENED] = g_signal_new("door-opened", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_UINT64);
+
+	/**
+	 * LfEnemyAi::telegraph:
+	 * @ai: the AI
+	 * @seconds: how long the wind-up lasts before the blow is swung
+	 *
+	 * M12 (`combat.telegraphs`): a melee blow is being wound up.
+	 */
+	signals[SIGNAL_TELEGRAPH] = g_signal_new("telegraph", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_FLOAT);
 }
 
 static void
@@ -406,6 +432,10 @@ lf_enemy_ai_init(LfEnemyAi *self)
 	self->target_update_ticks = TARGET_UPDATE_TICKS + 1.0f;
 	self->path = g_array_new(FALSE, FALSE, sizeof(gfloat));
 	self->arrows = g_array_new(FALSE, FALSE, sizeof(Arrow));
+	lf_enemy_tactics_reset(&self->tactics);
+	self->order.tactic = LF_ENEMY_TACTIC_NONE;
+	self->order.may_strike = TRUE;
+	self->order.may_shoot = TRUE;
 }
 
 /* ------------------------------------------------------------------ */
@@ -797,7 +827,9 @@ lf_enemy_ai_can_see(
 	direction[1] /= distance;
 	direction[2] /= distance;
 	if (!lf_collision_world_raycast(collision, eye, direction, distance, &hit))
-		return TRUE;
+		/* M12 (ai.prop-cover): a large prop between the eyes hides */
+		return !lf_prop_cover_blocks(lf_entity_manager_get_config(manager), collision, eye, direction,
+		                             distance, NULL);
 	/* the door between them is the one to open (DFU actionDoor) */
 	if (hit.object_load_id != LF_SCENE_OBJECT_LOAD_ID_NONE &&
 	    find_door(self, manager, hit.object_load_id) != NULL) {
@@ -2736,6 +2768,8 @@ cast_spell(
 	}
 	if (touch)
 		reset_melee_timer(self, manager);
+	else
+		self->shot_pending = TRUE;
 	return TRUE;
 }
 
@@ -2814,6 +2848,10 @@ can_shoot_bow(
 		target_hit = length;
 	if (collision != NULL &&
 	    lf_collision_world_raycast(collision, origin, direction, target_hit, NULL))
+		return FALSE;
+	/* M12 (ai.prop-cover): no clear shot through a large prop */
+	if (lf_prop_cover_blocks(lf_entity_manager_get_config(manager), collision, origin, direction,
+	                         target_hit, NULL))
 		return FALSE;
 	candidates = arrow_candidates(manager);
 	for (i = 0; i < candidates->len; i++) {
@@ -2921,8 +2959,8 @@ do_touch_spell(
 /* Damage, blood, sounds of hits                                        */
 
 /* DFU GetEnemyEntityWeightInClassicUnits */
-static gfloat
-classic_weight(LfEnemy *enemy)
+gfloat
+lf_enemy_ai_classic_weight_private(LfEnemy *enemy)
 {
 	const LfMobileEnemy *definition;
 	LfItemCollection *items;
@@ -3121,6 +3159,9 @@ strike(
 		source = LF_DAMAGE_SOURCE_HAND_TO_HAND;
 	damage = 0;
 	*out_hit = result.hit;
+	/* M12 (combat.poise): a staggered target takes more */
+	if (self->opt_poise && result.hit && result.damage > 0)
+		result.damage = (gint)((gfloat)result.damage * lf_poise_damage_scale(target) + 0.5f);
 	if (result.hit && result.damage > 0) {
 		if (LF_IS_ENEMY(target))
 			damage = hit_enemy(self, manager, LF_ENEMY(target), weapon, result.damage, direction,
@@ -3130,6 +3171,9 @@ strike(
 	} else {
 		miss_sound(self, manager, target, weapon, bow);
 	}
+	/* M12 (combat.poise): the blow wears the target's poise */
+	if (self->opt_poise && damage > 0 && !lf_entity_is_dead(target))
+		lf_poise_apply_blow(target, me, weapon, damage, bow, 1.0f);
 	return damage;
 }
 
@@ -3169,6 +3213,7 @@ shoot_arrow(
 		arrow.velocity[i] = direction[i] * LF_ENEMY_AI_ARROW_SPEED;
 	arrow.age = 0.0f;
 	g_array_append_val(self->arrows, arrow);
+	self->shot_pending = TRUE;
 	emit_sound(self, manager, "arrow-shoot", CLIP_ARROW_SHOOT, arrow.position, 1.0f);
 }
 
@@ -3246,6 +3291,17 @@ step_arrows(
 		if (collision != NULL &&
 		    lf_collision_world_raycast(collision, arrow->position, direction, length, &hit))
 			wall = hit.distance;
+		/* M12 (ai.prop-cover): a large prop stops the arrow too */
+		{
+			gfloat prop;
+
+			if (lf_prop_cover_blocks_missile(lf_entity_manager_get_config(manager), collision, arrow->position,
+			                         direction, MIN(wall, length), &prop) && prop < wall) {
+				wall = prop;
+				for (k = 0; k < 3; k++)
+					hit.position[k] = arrow->position[k] + direction[k] * prop;
+			}
+		}
 		victim = NULL;
 		nearest = MIN(wall, length);
 		for (k = 0; k < candidates->len; k++) {
@@ -3528,11 +3584,15 @@ lf_enemy_ai_apply_hit_knockback(
 
 	if (self->enemy == NULL || damage <= 0 || self->knockback_speed > 5.0f / SPEED_RATIO)
 		return 0.0f;
+	/* M12 (combat.telegraphs): a foe winding up holds through a blow
+	 * (Daggerfall Online's TELL1); its poise takes it instead */
+	if (self->windup > 0.0f)
+		return 0.0f;
 	if (lf_enemy_get_definition(self->enemy)->weight <= 0 &&
 	    (attacker == NULL || lf_entity_get_kind(attacker) != LF_ENTITY_KIND_CLASS) &&
 	    lf_entity_get_kind(LF_ENTITY(self->enemy)) != LF_ENTITY_KIND_CLASS)
 		return 0.0f;
-	weight = MAX(classic_weight(self->enemy), 1.0f);
+	weight = MAX(lf_enemy_ai_classic_weight_private(self->enemy), 1.0f);
 	ten = (gfloat)damage * 10.0f;
 	two = (gfloat)damage * 2.0f;
 	amount = ((ten - weight) * 256.0f) / (weight + ten) * two;
@@ -3693,6 +3753,282 @@ lf_enemy_ai_is_bashing(LfEnemyAi *self)
 }
 
 /* ------------------------------------------------------------------ */
+/* M12 (U12.2): tactics and telegraphs                                  */
+
+LfEnemyTactics *
+lf_enemy_ai_get_tactics_private(LfEnemyAi *self)
+{
+	return &self->tactics;
+}
+
+/* the order of "no tactics": the classic motor, strikes and shots allowed */
+static void
+clear_order(LfEnemyAi *self)
+{
+	memset(&self->order, 0, sizeof(self->order));
+	self->order.tactic = LF_ENEMY_TACTIC_NONE;
+	self->order.may_strike = TRUE;
+	self->order.may_shoot = TRUE;
+	self->order.speed_share = 1.0f;
+}
+
+/* drops a wind-up (stagger, death, a lost target): no blow follows */
+static void
+cancel_windup(LfEnemyAi *self)
+{
+	self->windup = 0.0f;
+	if (self->enemy != NULL && lf_enemy_get_billboard(self->enemy) != NULL)
+		lf_mobile_billboard_set_tell(lf_enemy_get_billboard(self->enemy), 0.0f);
+}
+
+/*
+ * tell_strength:
+ * The tell over a wind-up (after Daggerfall Online's glint): a flare as
+ * it begins falling to a steady rim, rising to full in the last
+ * LF_ENEMY_AI_TELL_NOW seconds before the swing.
+ */
+static gfloat
+tell_strength(LfEnemyAi *self)
+{
+	gfloat progress;
+
+	if (self->windup <= 0.0f || self->windup_length <= 0.0f)
+		return 0.0f;
+	if (self->windup <= LF_ENEMY_AI_TELL_NOW)
+		return 1.0f;
+	progress = 1.0f - self->windup / self->windup_length;
+	if (progress < 0.15f)
+		return 0.9f - (progress / 0.15f) * 0.6f;
+	return 0.3f + 0.2f * progress;
+}
+
+/*
+ * start_windup:
+ * combat.telegraphs: instead of swinging at once, the foe winds up for
+ * LF_ENEMY_AI_WINDUP_MIN .. MAX seconds with its tell and a sound (its
+ * attack sound, a swing for the silent humanoids), rooted and turning
+ * after its target only through the first half; the swing starts when
+ * the wind-up runs out (release_windup()).
+ */
+static void
+start_windup(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	guint            variant
+){
+	const LfMobileEnemy *definition;
+	gfloat feet[3];
+
+	definition = lf_enemy_get_definition(self->enemy);
+	self->windup_length = lf_random_float_range(lf_entity_manager_get_random(manager),
+	                                            LF_ENEMY_AI_WINDUP_MIN, LF_ENEMY_AI_WINDUP_MAX);
+	self->windup = self->windup_length;
+	self->windup_variant = variant;
+	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
+	emit_sound(self, manager, "windup", mute_human_sounds(self) ? CLIP_SWING_HIGH : definition->attack_sound,
+	           feet, 1.0f);
+	g_signal_emit(self, signals[SIGNAL_TELEGRAPH], 0, self->windup_length);
+}
+
+/* the wind-up ran out: the swing (its hit frame judges the reach) */
+static void
+release_windup(
+	LfEnemyAi       *self,
+	LfEntityManager *manager
+){
+	LfMobileBillboard *billboard;
+
+	(void)manager;
+	billboard = lf_enemy_get_billboard(self->enemy);
+	self->windup = 0.0f;
+	if (billboard == NULL)
+		return;
+	lf_mobile_billboard_set_tell(billboard, 0.0f);
+	if (lf_mobile_billboard_set_state(billboard, LF_MOBILE_STATE_PRIMARY_ATTACK, self->windup_variant)) {
+		set_state(self, LF_ENEMY_AI_STATE_ATTACKING);
+		self->struck_pending = TRUE;
+	}
+}
+
+/* the AI's view of the fight for the tactics layer */
+static void
+tactics_context(
+	LfEnemyAi        *self,
+	LfEntityManager  *manager,
+	LfTacticsContext *context
+){
+	const LfMobileEnemy *definition;
+	LfEntity *me;
+
+	(void)manager;
+	memset(context, 0, sizeof(*context));
+	me = LF_ENTITY(self->enemy);
+	definition = lf_enemy_get_definition(self->enemy);
+	context->me = me;
+	context->target = self->target;
+	lf_entity_get_position(me, context->feet);
+	if (self->target != NULL) {
+		lf_entity_get_position(self->target, context->target_feet);
+		context->target_yaw = lf_entity_get_yaw(self->target);
+		context->distance = lf_entity_distance_xz(context->feet, context->target_feet);
+	}
+	context->reach = LF_ENEMY_AI_MELEE_RANGE;
+	context->in_sight = self->in_sight && self->detected && !self->blocked;
+	context->shooter = definition->has_ranged_combat ||
+	                   (definition->prefers_ranged && definition->casts_spells &&
+	                    lf_entity_get_magicka(me) > 0);
+	context->struck = self->struck_pending;
+	context->attacking = lf_mobile_billboard_is_playing_one_shot(lf_enemy_get_billboard(self->enemy)) &&
+	                     lf_mobile_billboard_get_state(lf_enemy_get_billboard(self->enemy)) ==
+	                     LF_MOBILE_STATE_PRIMARY_ATTACK;
+	context->shot = self->shot_pending;
+	context->health = lf_entity_get_health(me);
+	context->max_health = lf_entity_get_max_health(me);
+	self->struck_pending = FALSE;
+	self->shot_pending = FALSE;
+}
+
+/*
+ * tactic_move:
+ * Walks towards an order's goal facing the target (or, walking away, the
+ * way it goes: it turns first), at a share of its speed; an obstacle or
+ * a drop ahead makes it pick another slot instead of detouring.
+ */
+static void
+tactic_move(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	gfloat           speed,
+	gfloat           delta
+){
+	LfEntity *entity;
+	gfloat feet[3];
+	gfloat direction[3];
+	gfloat motion[3];
+	gfloat distance;
+	gfloat moved;
+	gboolean airborne;
+	guint i;
+
+	entity = LF_ENTITY(self->enemy);
+	lf_entity_get_position(entity, feet);
+	airborne = flies(self) || levitating(self) || swims(self);
+	direction[0] = self->order.goal[0] - feet[0];
+	direction[1] = 0.0f;
+	direction[2] = self->order.goal[2] - feet[2];
+	distance = sqrtf(direction[0] * direction[0] + direction[2] * direction[2]);
+
+	/* --- facing --- */
+	if (self->order.face_target && self->has_last_known)
+		turn_towards(self, lf_entity_yaw_towards(feet, self->last_known));
+	else if (distance > 1e-3f)
+		turn_towards(self, lf_entity_yaw_towards(feet, self->order.goal));
+	if (distance < 0.25f)
+		return;
+	if (!self->order.face_target && !within_yaw(entity, self->order.goal, 45.0f))
+		return;
+
+	/* --- something in the way: another slot next time --- */
+	direction[0] /= distance;
+	direction[2] /= distance;
+	obstacle_check(self, manager, direction);
+	fall_check(self, manager, direction);
+	if (self->obstacle || self->fall_detected) {
+		self->tactics.has_slot = FALSE;
+		self->tactics.slot_drift = -self->tactics.slot_drift;
+		return;
+	}
+	for (i = 0; i < 3; i++)
+		motion[i] = direction[i] * MIN(speed * self->order.speed_share * delta, distance);
+	if (swims(self))
+		moved = water_move(self, manager, motion, delta);
+	else
+		moved = move(self, manager, motion, airborne, delta);
+	self->moving = moved > 1e-4f;
+}
+
+LfEnemyTactic
+lf_enemy_ai_get_tactic(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), LF_ENEMY_TACTIC_NONE);
+
+	if (self->staggered)
+		return LF_ENEMY_TACTIC_STAGGERED;
+	return self->tactics.tactic;
+}
+
+gboolean
+lf_enemy_ai_has_strike_token(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+
+	return self->tactics.token || self->tactics.ranged_token;
+}
+
+gboolean
+lf_enemy_ai_is_winding_up(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+
+	return self->windup > 0.0f;
+}
+
+gfloat
+lf_enemy_ai_get_windup_remaining(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), 0.0f);
+
+	return MAX(self->windup, 0.0f);
+}
+
+gboolean
+lf_enemy_ai_is_staggered(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+
+	return self->staggered;
+}
+
+gboolean
+lf_enemy_ai_get_cover(
+	LfEnemyAi *self,
+	gfloat    *out_cover,
+	gfloat    *out_peek
+){
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+
+	if (!self->tactics.has_cover)
+		return FALSE;
+	if (out_cover != NULL)
+		memcpy(out_cover, self->tactics.cover, sizeof(gfloat) * 3);
+	if (out_peek != NULL)
+		memcpy(out_peek, self->tactics.peek, sizeof(gfloat) * 3);
+	return TRUE;
+}
+
+gboolean
+lf_enemy_ai_find_cover(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	const gfloat    *threat_eye,
+	gfloat          *out_cover,
+	gfloat          *out_peek
+){
+	gfloat feet[3];
+
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+	g_return_val_if_fail(LF_IS_ENTITY_MANAGER(manager), FALSE);
+	g_return_val_if_fail(threat_eye != NULL && out_cover != NULL && out_peek != NULL, FALSE);
+
+	if (self->enemy == NULL)
+		return FALSE;
+	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
+	return lf_enemy_tactics_find_cover(lf_entity_manager_get_collision_world(manager),
+	                                   lf_entity_manager_get_config(manager), feet, threat_eye, 1.2f,
+	                                   out_cover, out_peek);
+}
+
+/* ------------------------------------------------------------------ */
 /* The update                                                           */
 
 /*
@@ -3749,10 +4085,45 @@ take_action(
 	    animation == LF_MOBILE_STATE_SEDUCER_TRANSFORM2)
 		return;
 
-	if (do_ranged_attack(self, manager, direction, speed, distance, one_shot, enhanced, delta))
+	/*
+	 * M12 (combat.telegraphs): a foe winding up or swinging is rooted;
+	 * it turns after its target only through the first half of the
+	 * wind-up, so a step aside dodges
+	 */
+	if (self->opt_telegraphs && (self->windup > 0.0f ||
+	                             (one_shot && animation == LF_MOBILE_STATE_PRIMARY_ATTACK))) {
+		if (self->windup > self->windup_length * 0.5f && self->has_last_known)
+			turn_towards(self, lf_entity_yaw_towards(feet, self->last_known));
 		return;
-	if (do_touch_spell(self, manager))
+	}
+
+	/* --- M12 (ai.tactics): the order of the tactics layer --- */
+	if (self->opt_tactics && self->target != NULL) {
+		LfTacticsContext context;
+
+		tactics_context(self, manager, &context);
+		lf_enemy_tactics_decide(&self->tactics, self, manager, &context, delta, &self->order);
+	} else {
+		clear_order(self);
+	}
+	if (self->order.may_shoot &&
+	    do_ranged_attack(self, manager, direction, speed, distance, one_shot, enhanced, delta)) {
+		if (self->order.has_goal && self->order.tactic == LF_ENEMY_TACTIC_PEEK)
+			tactic_move(self, manager, speed, delta);
 		return;
+	}
+	if (self->order.tactic != LF_ENEMY_TACTIC_NONE && self->order.has_goal) {
+		tactic_move(self, manager, speed, delta);
+		return;
+	}
+	if (self->order.may_strike && do_touch_spell(self, manager))
+		return;
+	/* a shooter whose turn has not come stands its ground */
+	if (self->order.tactic != LF_ENEMY_TACTIC_NONE && !self->order.may_shoot && !self->order.may_strike) {
+		if (!within_yaw(entity, self->destination, ATTACK_YAW_TOLERANCE))
+			turn_towards(self, lf_entity_yaw_towards(feet, self->destination));
+		return;
+	}
 
 	if (self->move_in_timer <= 0.0f && self->avoid_timer <= 0.0f)
 		evaluate_move_in(self, random, enhanced);
@@ -3944,7 +4315,10 @@ melee_animation(
 	gint speed;
 
 	if (!self->classic_tick || self->target == NULL || !self->has_last_known ||
-	    self->melee_timer > 0.0f || self->bashing)
+	    self->melee_timer > 0.0f || self->bashing || self->windup > 0.0f)
+		return;
+	/* M12 (ai.tactics): only a foe whose turn it is strikes */
+	if (self->opt_tactics && !self->order.may_strike)
 		return;
 	billboard = lf_enemy_get_billboard(self->enemy);
 	if (lf_mobile_billboard_is_playing_one_shot(billboard))
@@ -3961,9 +4335,16 @@ melee_animation(
 		return;
 
 	definition = lf_enemy_get_definition(self->enemy);
+	/* M12 (combat.telegraphs): the blow is wound up first */
+	if (self->opt_telegraphs) {
+		start_windup(self, manager, pick_attack_variant(definition, random));
+		reset_melee_timer(self, manager);
+		return;
+	}
 	if (!lf_mobile_billboard_set_state(billboard, LF_MOBILE_STATE_PRIMARY_ATTACK,
 	                                   pick_attack_variant(definition, random)))
 		return;
+	self->struck_pending = TRUE;
 	set_state(self, LF_ENEMY_AI_STATE_ATTACKING);
 	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
 	if (!mute_human_sounds(self) && lf_random_double(random) > 0.5)
@@ -4136,6 +4517,12 @@ lf_enemy_ai_update(
 
 	/* --- the dead only lie there (their arrows still fly) --- */
 	if (lf_entity_is_dead(entity)) {
+		if (self->windup > 0.0f)
+			cancel_windup(self);
+		if (self->tactics.tactic != LF_ENEMY_TACTIC_NONE || self->tactics.token) {
+			lf_enemy_tactics_reset(&self->tactics);
+			clear_order(self);
+		}
 		set_state(self, LF_ENEMY_AI_STATE_DEAD);
 		g_clear_weak_pointer(&self->target);
 		self->has_last_known = FALSE;
@@ -4193,6 +4580,42 @@ lf_enemy_ai_update(
 	self->replan_timer = MAX(self->replan_timer - delta, 0.0f);
 	self->path_progress_timer = MAX(self->path_progress_timer - delta, 0.0f);
 	enhanced = config_bool(manager, "enhancements-enhanced-combat-ai");
+	/* M12 (U12.2): the options of this update; tactics ride the enhanced motor */
+	self->opt_tactics = config_bool_default(manager, "ai-tactics", FALSE);
+	self->opt_telegraphs = config_bool_default(manager, "combat-telegraphs", FALSE);
+	self->opt_poise = config_bool_default(manager, "combat-poise", FALSE);
+	self->opt_prop_cover = config_bool_default(manager, "ai-prop-cover", FALSE);
+	enhanced = enhanced || self->opt_tactics;
+	if (!self->opt_tactics && self->order.tactic != LF_ENEMY_TACTIC_NONE) {
+		lf_enemy_tactics_reset(&self->tactics);
+		clear_order(self);
+	}
+	if (!self->opt_telegraphs && self->windup > 0.0f)
+		cancel_windup(self);
+	{
+		LfPoise *poise;
+		gboolean was;
+
+		/* M12: the poise meter runs; a stagger (a broken meter or a stun
+		 * bash) roots the foe in its hurt pose */
+		poise = lf_poise_peek(entity);
+		if (poise != NULL)
+			lf_poise_update(poise, delta);
+		was = self->staggered;
+		self->staggered = poise != NULL && lf_poise_is_staggered(poise);
+		if (self->staggered) {
+			if (self->windup > 0.0f)
+				cancel_windup(self);
+			self->tactics.token = FALSE;
+			self->tactics.tactic = LF_ENEMY_TACTIC_STAGGERED;
+			self->order.tactic = LF_ENEMY_TACTIC_STAGGERED;
+			if (!was && billboard != NULL)
+				lf_mobile_billboard_set_state(billboard, LF_MOBILE_STATE_HURT, 0);
+		} else if (was) {
+			self->tactics.tactic = LF_ENEMY_TACTIC_NONE;
+			clear_order(self);
+		}
+	}
 	airborne = flies(self) || swims(self) || levitating(self);
 	self->flyer_falls = FALSE;
 	track_player(self, manager, delta);
@@ -4220,6 +4643,24 @@ lf_enemy_ai_update(
 			g_clear_weak_pointer(&self->target);
 			clear_path(self);
 		}
+	}
+
+	/* --- M12: a wind-up runs out into its swing, or dies with its target --- */
+	if (self->windup > 0.0f) {
+		if (self->target == NULL || !self->has_last_known || lf_entity_is_dead(self->target)) {
+			cancel_windup(self);
+		} else {
+			self->windup -= delta;
+			if (self->windup <= 0.0f)
+				release_windup(self, manager);
+		}
+	}
+
+	/* --- M12 (ai.tactics): a foe that finds its target calls its allies --- */
+	if (self->opt_tactics && self->target != NULL && self->detected &&
+	    self->tactics.alerted_key != (gconstpointer)self->target) {
+		self->tactics.alerted_key = self->target;
+		lf_enemy_tactics_alert_allies(self, manager, self->target);
 	}
 
 	lf_entity_get_position(entity, before);
@@ -4265,6 +4706,8 @@ lf_enemy_ai_update(
 		bash_animation(self, manager);
 		can_act = FALSE;
 	}
+	if (self->staggered)
+		can_act = FALSE;
 	if (can_act)
 		take_action(self, manager, delta, enhanced);
 	if (!self->moving && !airborne && !gravity_done) {
@@ -4283,7 +4726,7 @@ lf_enemy_ai_update(
 
 		animation = lf_mobile_billboard_get_state(billboard);
 		if (animation != LF_MOBILE_STATE_SEDUCER_TRANSFORM1 &&
-		    animation != LF_MOBILE_STATE_SEDUCER_TRANSFORM2)
+		    animation != LF_MOBILE_STATE_SEDUCER_TRANSFORM2 && !self->staggered)
 			melee_animation(self, manager, enhanced);
 	}
 
@@ -4316,6 +4759,8 @@ lf_enemy_ai_update(
 		self->rotating = fabsf(lf_entity_angle_delta(self->last_yaw, lf_entity_get_yaw(entity))) > 1e-3f;
 		self->last_yaw = lf_entity_get_yaw(entity);
 	}
+	if (billboard != NULL)
+		lf_mobile_billboard_set_tell(billboard, tell_strength(self));
 	if (billboard != NULL)
 		lf_mobile_billboard_update(billboard, delta,
 		                           self->moving || self->rotating ||

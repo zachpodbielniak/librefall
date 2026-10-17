@@ -566,6 +566,11 @@ chunk_add(
 		}
 		g_ptr_array_add(chunk->proxies, proxy);
 	}
+
+	/* M12 (U12.2): the pixel's large flats as cover (asked only with
+	 * ai.prop-cover), grouped by the pixel so it leaves with it */
+	lf_prop_cover_add_scene(lf_prop_cover_get_for(self->collision), scene, self->assets, origin,
+	                        GPOINTER_TO_UINT(pixel_key(x, y)));
 }
 
 static void
@@ -585,6 +590,8 @@ chunk_remove(
 	for (i = 0; i < chunk->proxies->len; i++)
 		lf_collision_world_remove_object(self->collision,
 		                                 LF_SCENE_OBJECT(g_ptr_array_index(chunk->proxies, i)));
+	if (lf_prop_cover_peek(self->collision) != NULL)
+		lf_prop_cover_remove_group(lf_prop_cover_peek(self->collision), GPOINTER_TO_UINT(pixel_key(x, y)));
 	g_hash_table_remove(self->chunks, pixel_key(x, y));
 }
 
@@ -988,6 +995,9 @@ attach_scene(LfWorld *self)
 			g_clear_error(&error);
 		}
 	}
+
+	/* M12 (U12.2): the space's large flats as cover (ai.prop-cover) */
+	lf_prop_cover_add_scene(lf_prop_cover_get_for(self->collision), self->scene, self->assets, NULL, 0);
 }
 
 /*

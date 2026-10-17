@@ -329,6 +329,25 @@ The exploration aids ([[file:../explore/00_index.org][explore/]]); off in a plai
 | =explore.lever-echo= | =false= | boolean | When a lever or switch is used, mark what it moved (through walls) and say where (M8) |
 | =explore.lever-echo-seconds= | =5= | 0.5 .. 60 | Seconds the lever echo's marks show (M8) |
 
+** =ai=
+
+Smarter foes (M12, [[file:../combat/tactics.org][combat/tactics.org]]); off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =ai.tactics= | =false= | boolean | Enemies fight as a group: at most two strike at once while the rest wait their turn on a ring around you, they back off after a blow, flank, call their allies, and archers and casters shoot from cover (implies the enhanced combat AI's motor) |
+| =ai.prop-cover= | =false= | boolean | Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile, yours too |
+
+** =combat=
+
+Combat depth (M12, [[file:../combat/tactics.org][combat/tactics.org]], [[file:../combat/poise.org][combat/poise.org]], [[file:../combat/techniques.org][combat/techniques.org]]); off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =combat.telegraphs= | =false= | boolean | Enemies wind up every melee blow for 0.6 .. 0.9 s, glowing orange with a sound, rooted and locking their aim halfway: back out of reach or step aside to dodge |
+| =combat.poise= | =false= | boolean | Hits wear down poise (blunt weapons and axes most, arrows least); at zero an enemy, or you, staggers for a moment and takes a quarter more damage |
+| =combat.techniques= | =false= | boolean | Hold attack 0.6 s before the swing for a technique: a power attack, a blade's lunge (thrust), an axe's sweep (side swing) or a blunt weapon's stun bash (chop); each costs fatigue ([[file:controls.org][controls.org]]) |
+
 ** =saves=
 
 Where saves go and when the game saves by itself ([[file:saves.org][saves.org]]).
