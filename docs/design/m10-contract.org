@@ -1,0 +1,51 @@
+#+title: M10 contract: maps, travel and movement
+#+description: Units, ordering, shared rules and save conversion of milestone 10 (v0.4.0): the map window system, roads and real-time travel, steeds, wagons and holdings, parkour and climbing
+#+authors: Zach Podbielniak
+#+categories: librefall design m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M10 ends at =v0.4.0= ([[file:../roadmap.org][roadmap.org]], "Milestone 10: maps, travel and movement") when every item of the roadmap's M10 list is reachable in the game, documented and covered by tests, and the exit checks pass: a play script rides from Daggerfall to Wayrest on the autopilot at 100x and arrives with the right clock; another climbs a Daggerfall city wall and crosses three roofs.
+
+* How M10 runs
+
+As M8 ([[file:m8-contract.org][m8-contract.org]], "How M8 runs"), with the units of this milestone run in parallel worktrees (=trees/m10-*=, one branch each) where they do not share files: each unit edits the shared files it needs itself, appending at the ends of lists (=src/lf-enums.h= hook points, =docs/hooks/reference.org=, =src/config/lf-config.c= + =make regen=, =src/main.c=, =src/librefall.h=, the script API module table and its nested areas, the =lf-dump= command table, the docs indexes) so the integration can merge them; no unit bumps =config.mk=; U10.5 merges in the order below, bumps =VERSION_MINOR= to 4 (=0.4.0=), tags =v0.4.0= and pushes it with the tag ([[file:../../AGENTS.md][AGENTS.md]], Versioning).
+
+- libregnum work goes into a libregnum worktree on its own branch with its own tests and =docs/modules/*/index.org=; the integration moves the submodule pointer.  Anything generic to games goes upstream.
+- A unit verifies with =make=, its own new tests, the existing tests it touches and =make gir= when it changed public headers, zero warnings; U10.5 runs every target (=make clean all=, =make tests=, =make gir=, the ASAN build, =test-arena2=, =test-play=, =test-certify=, =test-window=).
+
+* Save conversion
+
+As M8 ([[file:m8-contract.org][m8-contract.org]], "Save conversion"): a save written by any earlier version still loads, converted step by step.  A unit that changes a saved layout raises that section's =LF_SAVE_VERSION_*= in =src/save/lf-save-migrations-private.h= and adds its step to =src/save/lf-save-migrations.c= with a test that loads the old layout (=tests/fixtures/saves/=, =tests/test-save-migration.c=); new sections start at version 1.  Two units that raise the same section in parallel are serialised by the integration (the second step goes from the first one's version).
+
+* Units, in order
+
+| Unit | Scope |
+|------+-------|
+| U10.1 | The map window system: one map window with world, region, town and dungeon tabs; the hand-drawn held map (a zoomable map on a held sprite); the 2D floor automap and the inked 3D dungeon map; map waypoints and quest markers from M8 on every tab; discovered places filtered by type |
+| U10.2 | Roads and real-time travel: the road and path graph generated from our own data and drawn into the terrain; accelerated real-time travel walking or riding at up to 100x, stopped by meaningful encounters, low health or nearby places, with inns and camps, threat slow-down, camp and pack encounters, dungeons discovered on approach; the follow-road autopilot on =LfFlightPath='s planner; the travel view (a lifted camera, click-to-route, far places on libregnum LOD); the Portal Stone (solo); gate carriages selling fares |
+| U10.3 | Steeds and wagons: the horse and cart following in the world, horse care (stamina, hunger, bond), horse coats, three wagons with an enterable caravan, wagon upkeep, merchant yards (stable, wagon yard), the holdings tab |
+| U10.4 | Parkour and climbing (DFO =Parkour-Arc=, MIT, on a feature switch): the ledge sensor, mantle, clamber and vault, hang and shimmy along a lip and round corners, grip on Fatigue, free-climbing sheer walls, climbing down from roofs, leaps from a hang and running leaps scaled by Jumping, first-person hand poses, =lf.parkour= |
+| U10.5 | Integration: merge U10.1 .. U10.4, the exit play scripts, window shots of every new window, every target, the roadmap and dfo-gap status, =v0.4.0= |
+
+Each unit appends its section below when it lands: the types it added, the hooks, options, actions and flags, the saved sections and their versions, the script functions, and what is left.
+
+* Landed
+
+** U10.1 the map window system
+
+Branch =feat/m10-maps= (worktree =trees/m10-maps=, master v0.2.0 merged in for the M8 map pins); no libregnum change.  Design pages: [[file:../map/00_index.org][map/]].  This file was written on the branch from U10.4's copy (units, rules) with only this section; U10.5 reconciles the two.
+
+- Types (=src/map/=, public): =LfMapTransform= (boxed affine plane-to-sheet map, =lf_map_engine_to_map_pixel()=); =LfMapModel= (final: the tab law, places and filters, the political grid, the player, the town layout, the dungeon geometry and floor plan, markers and marker sources, per-tab views, =lf_map_model_attach()= / =_get_for_session()=, =_refresh()=, signal =changed=); enums =LfMapTab= (=world=, =region=, =town=, =dungeon=), =LfMapContext= (=wilderness=, =town=, =building=, =dungeon=), =LfMapWindowStyle= (=classic=, =unified=), =LfDungeonMapStyle= (=classic=, =floor=, =inked=), =LfMapMarkerKind= (=player=, =quest=, =pin=, =note=, =entrance=, =custom=), =LfMapFloorCell=, =LfMapGlyph=, =LfMapInk=; flags =LfMapPlaceFilter= (=towns=, =taverns=, =temples=, =homes=, =dungeons=, =graveyards=, =covens=, =all=); boxed =LfMapMarker=; plain =LfMapPlace=, =LfMapFloor=, =LfMapInkCamera=; =LfMapFloorPlan= (final: storeys from level faces, cells, outline); =LfMapCanvas= (final: CPU RGBA sheet, procedural parchment); the painters =lf_map_ink_paint_world()=, =_paint_town()=, =_paint_floor()=, =_paint_dungeon()= (the inked 3D map), =_paint_marker()=, =_paint_sheet()=, =_get_camera()=, =_place_glyph()=, =_place_band()=, =_band_for_scale()=; =LfHeldMap= (final: raise, zoom window, paper quad, exact picking).  UI (=src/ui/windows/map/=): widgets =LfUiMapView= ("MapView") and =LfUiHeldMapView= ("HeldMapView", registered in =lf-ui-manager.c=); =lf_ui_map_window_install()= / =_open()= / =_close()= / =_is_open()= / =_handle_action()= / =_handle_key()= / =_click()= / =_click_sheet()= / =_get_model()= / =_get_canvas()= / =_get_status()= / =_get_held_map()= / =_get_held_canvas()= / =_set_held()=.
+- Window kind =LF_UI_WINDOW_KIND_MAP= (nick =map=, appended after =tutorial=); =lf_ui_windows_install()= installs the window and the held map last, =lf_ui_windows_handle_action()= offers the map its actions after the M8 handlers.  UI events =MAP_HELD= / =MAP_LOWERED=.  No hooks.
+- Options (=ui=, appended): =ui.map-window= (=classic=, =unified=; =classic=), =ui.held-map= (=false=), =ui.dungeon-map= (=classic=, =floor=, =inked=; =classic=); =make regen= run.  With the defaults M and V open the classic windows exactly as before.
+- Actions (catalogue group interface, unbound): =map=, =held-map=; =LfGame= dispatches both after =automap=.  With =ui.map-window= unified, =automap= (M) and =travel-map= (V) open the map window (V on the world tab); Escape lowers a held map first.  No CLI flags.
+- Saved: nothing (no section added or changed): filters, styles, views and the held state last the session; the floor plans derive from the automap's saved reveal; the pins and quest marks are their owners' sections.
+- Script functions =lf.map.*= (module =map=, appended to =LF_SCRIPT_API_MODULES= and the nested areas): =refresh=, =context=, =tabs=, =tab=, =set_tab=, =filter=, =set_filter=, =toggle_filter=, =places=, =select=, =selected=, =markers=, =add_marker=, =clear_markers=, =floors=, =floor=, =set_floor=, =style=, =set_style=, =zoom=, =pan=, =convert= (headless); =open=, =close=, =is_open=, =click=, =click_sheet=, =status=, =held=, =hold=, =held_zoom= (windowed).
+- Markers on every tab: the player, the M8 quest guidance (map marks on the world and region, space targets on the dungeon tab, quest buildings on the town tab), the M8 map pins (=LfMapPins=: on the world at their location, where =lf_map_pins_resolve()= puts them in the player's space), automap notes and the entrance, script markers.
+- Tests: =tests/test-map.c= (17 cases: the tab law, filters, regions, transforms, views, markers and conversions, floor plans of synthetic rooms with a ramp, a door and a storey over another, the reveal filter, the canvas, every painter, the held map); =tests/test-ui-map.c= (6 cases on the synthetic town and dungeon: tabs, the sheet, selection, filters, keys, Travel into the classic travel map, classic and unified, the held map, the floor and inked styles, the pins, =lf.map.*= in Lua); =tests/window/m10-maps.lua= (9 shots: the dungeon tab classic, floor and inked, the held map in the Hold, Daggerfall's town, region and world tabs, the temples filter, the held map in the city; passes on the private mutter display).  =make gir= clean; =test-m7-docs= passes.
+- Docs: [[file:../map/00_index.org][map/]] (model, floor-plan, ink, held-map, map-window), the manual's options, controls and playing pages, [[file:../mods/scripting-api.org][mods/scripting-api.org]], [[file:../api/headers.org][api/headers.org]], [[file:../licenses.org][licenses.org]] (re-derived from DFO's map arcs, MIT; no code or art taken).
+- Left: the region and world tabs ink the political map at map-pixel resolution (no WOODS.WLD relief hatching, no hand-lettered region names on the sheet, no roads: those come with U10.2's road graph); place names show only for the selection (the skin's font, not on the sheet); the held map is an overlay in both persons with procedural thumbs (the arms that hold it are M14's Morrowind layer); the window's dimming of the classic travel map's extras (ports filter, identify flashing) is not mirrored, Travel hands over to the classic window instead; the quick start in Privateer's Hold leaves its dungeons undiscovered, so the dungeons filter far out can be empty in a new game; party and guild waypoints wait for the online milestones.

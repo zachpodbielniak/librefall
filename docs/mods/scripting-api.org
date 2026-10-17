@@ -791,6 +791,36 @@ The language and the translation pack of the default =LfL10n=, as the UI draws t
 | =tr_plural(one, other, n)= | string | the pack's =one#one= / =#few= / =#many= / =#other= row for =n= by the language's plural rule, else English |
 | =lookup(collection, key)= | string or =nil= | any of the pack's tables (="Internal_Strings"=, ="Internal_RSC"=, ...), the collection name in any case |
 
+** lf.map (=src/scripting/lf-script-api-map.c=, M10 U10.1; [[file:../map/00_index.org][map/]])
+
+The session's one map (=LfMapModel=); the functions above the line work headless, the ones below need the windowed game (=LF_ERROR_NOT_FOUND= otherwise).  Tabs are =world=, =region=, =town=, =dungeon=; place kinds =towns=, =taverns=, =temples=, =homes=, =dungeons=, =graveyards=, =covens= (=all=, =none=); marker kinds =player=, =quest=, =pin=, =note=, =entrance=, =custom=; dungeon styles =classic=, =floor=, =inked=.  An unknown name raises.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =refresh()= | boolean | reads where the player is and every marker source; =false= before the world is ready |
+| =context()= | =wilderness=, =town=, =building= or =dungeon= | |
+| =tabs()= | tab names, comma separated | the tabs the place offers |
+| =tab()=, =set_tab(name)= | the tab; boolean | =false= for a tab the place does not offer |
+| =filter()=, =set_filter(kinds)= | kinds, comma separated; =true= | |
+| =toggle_filter(kind)= | boolean | whether the kind shows afterwards |
+| =places([tab])= | integer | the places the world or region tab shows (the current tab) |
+| =select(name)=, =selected()= | boolean; name or =nil= | |
+| =markers([kind [, tab]])= | integer | markers of a kind that a tab can place |
+| =add_marker(label, map_x, map_y)= | integer | a script marker on the world map (kept across refreshes); the script markers' count; off the map raises |
+| =clear_markers()= | integer | removes the script markers; how many |
+| =floors()=, =floor()=, =set_floor(n)= | integer; integer; boolean | the dungeon's storeys, 0 the lowest; -1 follows the player |
+| =style()=, =set_style(name)= | style; =true= | the dungeon tab's style |
+| =zoom([factor])= | number | the current tab's zoom after =factor= |
+| =pan(dx, dy)= | =true= | shares of the visible sheet |
+| =convert(from, x, y, to)= | ="x,y"= or =nil= | a point of one tab's plane on another ([[file:../map/model.org][map/model.org]]) |
+|----------+---------+-------|
+| =open([tab])=, =close()=, =is_open()= | boolean | the map window |
+| =click(button)= | boolean | ="World"=, ="Travel"=, ="Style"=, ="Towns"= ... |
+| =click_sheet(u, v)= | boolean | a click at shares of the sheet |
+| =status()= | string | the status line |
+| =held()=, =hold(flag)= | boolean | the held map |
+| =held_zoom(factor)= | number | the held map's zoom after =factor= |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

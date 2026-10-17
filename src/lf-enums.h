@@ -1796,6 +1796,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_TUTORIAL: one tutorial's popup (M8, U8.6)
  * @LF_UI_WINDOW_KIND_OVERHAULS: the Overhauls picker: the replacement
  *   packs found, their order and on/off state (M9, U9.1)
+ * @LF_UI_WINDOW_KIND_MAP: the one map window with its world, region, town
+ *   and dungeon tabs (M10, U10.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1849,7 +1851,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_GALLERY,
 	LF_UI_WINDOW_KIND_FEATURES,
 	LF_UI_WINDOW_KIND_TUTORIAL,
-	LF_UI_WINDOW_KIND_OVERHAULS
+	LF_UI_WINDOW_KIND_OVERHAULS,
+	LF_UI_WINDOW_KIND_MAP
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

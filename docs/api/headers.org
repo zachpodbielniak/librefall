@@ -273,6 +273,17 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =magic/special/lf-curses.h= | [[file:../magic/curses.org][magic/curses.org]] |
 | =magic/special/lf-daedra.h= | [[file:../magic/daedra.org][magic/daedra.org]] |
 
+* =src/map/=
+
+| Header | Documented in |
+|--------+---------------|
+| =map/lf-held-map.h= | [[file:../map/held-map.org][map/held-map.org]] |
+| =map/lf-map-canvas.h= | [[file:../map/ink.org][map/ink.org]] |
+| =map/lf-map-floors.h= | [[file:../map/floor-plan.org][map/floor-plan.org]] |
+| =map/lf-map-ink.h= | [[file:../map/ink.org][map/ink.org]] |
+| =map/lf-map-model.h= | [[file:../map/model.org][map/model.org]] |
+| =map/lf-map-transform.h= | [[file:../map/model.org][map/model.org]] |
+
 * =src/media/=
 
 | Header | Documented in |
@@ -561,6 +572,13 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =ui/windows/magic/lf-ui-spellbook-window.h= | [[file:../ui/magic-windows.org][ui/magic-windows.org]] |
 | =ui/windows/magic/lf-ui-spellmaker-window.h= | [[file:../ui/magic-windows.org][ui/magic-windows.org]] |
 | =ui/windows/magic/lf-ui-use-magic-item-window.h= | [[file:../ui/magic-windows.org][ui/magic-windows.org]] |
+
+* =src/ui/windows/map/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/map/lf-ui-map-view.h= | [[file:../map/map-window.org][map/map-window.org]] |
+| =ui/windows/map/lf-ui-map-window.h= | [[file:../map/map-window.org][map/map-window.org]] |
 
 * =src/ui/windows/merchant/=
 

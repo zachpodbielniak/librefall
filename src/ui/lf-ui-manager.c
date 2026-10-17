@@ -68,7 +68,10 @@ static const LfUiWidgetType widget_types[] = {
 	{ "FontString", lf_ui_font_string_get_type },
 	{ "Button", lf_ui_button_get_type },
 	/* M8 automap lane (applied by the M6 contract): the map views */
-	{ "AutomapView", lf_ui_automap_view_get_type }
+	{ "AutomapView", lf_ui_automap_view_get_type },
+	/* M10 (U10.1): the map sheets */
+	{ "MapView", lf_ui_map_view_get_type },
+	{ "HeldMapView", lf_ui_held_map_view_get_type }
 };
 
 /* --- argument bags --- */

@@ -1,0 +1,31 @@
+#+title: The held map
+#+description: LfHeldMap and the HeldMapView: a hand-drawn map raised into the view, zoomed and panned under the hands, with exact picking
+#+authors: Zach Podbielniak
+#+categories: librefall map m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+The held map is the hand-drawn map held up in front of the eyes (Daggerfall Online's held map, re-derived; its painted sprite is not used).  The game does not pause while it is held: the player keeps walking with the map up.
+
+* Geometry (=LfHeldMap=)
+
+=src/map/lf-held-map.h=, headless:
+
+- *raise*: =lf_held_map_set_held()= / =_toggle()=; =lf_held_map_update()= moves the raise from 0 to 1 over =LF_HELD_MAP_RAISE_SECONDS= (0.3 s) and back; a smoothstep brings the paper up from below the view;
+- *paper*: 66% of the view's height (4:3, fitted to narrow views), its near edge at the bottom of the view, the far edge =LF_HELD_MAP_TILT= (0.86) of the near one: the sheet is held tilted away; a slow sway of under 1% while raised (=lf_held_map_get_quad()=: far left, far right, near right, near left);
+- *zoom and pan*: a window over the sheet, zoom 1 .. =LF_HELD_MAP_ZOOM_MAX= (8), its centre kept so the window never leaves the sheet (=lf_held_map_zoom()=, =_pan()=, =_centre_on()=, =_get_window()=);
+- *picking*: the paper is drawn in straight rows, each spanning the trapezoid at its height, so =lf_held_map_screen_to_sheet()= is exact (the row from the height, the place in the row from the row's span, then the zoom window); =lf_held_map_sheet_to_screen()= is its inverse.
+
+* Drawing (=LfUiHeldMapView=, "HeldMapView")
+
+A full-screen frame under the windows (strata low, never clicked).  It paints the sheet of the closest tab of where the player stands (the dungeon plan inside, the town in a town, the region outside) on a 512 x 384 canvas with =lf_map_ink_paint_sheet()=, uploads it, and draws the zoom window of it on the paper in 64 strips (=DrawTexturePro= per strip), then a pair of gloved thumbs (two shapes in a leather colour) over the near edge.  Nothing is drawn while lowered.
+
+* Use
+
+- the =held-map= action raises and lowers it (unbound by default);
+- with =ui.held-map= on, the =map= action (and M with =ui.map-window= unified) raises it instead of opening the window;
+- raising refreshes the model, closes the map window and centres the sheet on the player, the world and region sheets three times zoomed;
+- while held the model is refreshed twice a second, so the player's arrow follows;
+- Escape (the =pause= action) lowers it before anything else;
+- =lf.map.hold(flag)=, =lf.map.held()=, =lf.map.held_zoom(factor)=.
