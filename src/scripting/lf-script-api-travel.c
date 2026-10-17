@@ -35,6 +35,7 @@
 #include "travel/lf-travel-time.h"
 #include "travel/lf-travel.h"
 #include "travel/lf-encounters.h"
+#include "scripting/lf-script-api-roads-private.h"
 
 /* the session, or an error */
 static LfSession *
@@ -513,5 +514,7 @@ const LfHostFunction lf_script_api_travel_functions[] = {
 	{ "lf_travel_encounters", host_travel_encounters },
 	{ "lf_travel_spawn_encounter", host_travel_spawn_encounter },
 	{ "lf_travel_encounter_count", host_travel_encounter_count },
+	/* M10 (U10.2): real-time travel, the Portal Stone, the carriages */
+	LF_SCRIPT_API_ROADS_TRAVEL_ENTRIES
 	{ NULL, NULL }
 };

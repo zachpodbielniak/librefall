@@ -687,3 +687,9 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =l10n/lf-l10n.h= | [[file:../l10n/localization.org][l10n/localization.org]] |
+| =travel/lf-roads.h= | [[file:../travel/roads.org][travel/roads.org]] |
+| =travel/lf-journey.h= | [[file:../travel/realtime.org][travel/realtime.org]] |
+| =travel/lf-portal-stone.h= | [[file:../travel/portal-stone.org][travel/portal-stone.org]] |
+| =travel/lf-carriages.h= | [[file:../travel/carriages.org][travel/carriages.org]] |
+| =travel/lf-travel-view.h= | [[file:../travel/travel-view.org][travel/travel-view.org]] |
+| =ui/windows/travel/lf-ui-journey.h= | [[file:../travel/carriages.org][travel/carriages.org]] |

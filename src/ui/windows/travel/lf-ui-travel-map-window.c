@@ -1081,6 +1081,28 @@ popup_begin(
 	refresh_popup(w, state, session);
 	if (!state->plan_ok)
 		return;
+	/* M10 (U10.2): with travel.realtime a trip over land is walked or
+	 * ridden through the world (Travel Options' player-controlled travel;
+	 * a ship still sails at once) */
+	{
+		gboolean realtime;
+
+		g_object_get(lf_session_get_config(session), "travel-realtime", &realtime, NULL);
+		if (realtime && !state->plan.options.travel_ship && lf_journey_get_for_session(session) != NULL) {
+			g_autoptr(GError) error = NULL;
+
+			if (!lf_journey_travel_to(lf_journey_get_for_session(session), state->plan.to_x,
+			                          state->plan.to_y,
+			                          state->plan.options.has_horse ? LF_JOURNEY_MODE_RIDE
+			                                                        : LF_JOURNEY_MODE_WALK, &error)) {
+				g_free(state->note);
+				state->note = g_strdup(error->message);
+				return;
+			}
+			lf_ui_travel_map_window_close(w->ui);
+			return;
+		}
+	}
 	if (!lf_travel_can_afford(session, &state->plan)) {
 		g_free(state->note);
 		state->note = g_strdup("You do not have enough gold.");

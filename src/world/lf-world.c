@@ -100,6 +100,7 @@ struct _LfWorld {
 	LfMapsFile       *maps;         /* owned */
 	LfBlocksFile     *blocks;       /* owned */
 	LfWoodsFile      *woods;        /* owned, nullable */
+	LfRoadNetwork    *roads;        /* owned, nullable (M10, U10.2) */
 	LfWorldTime      *clock;        /* owned */
 	LfCollisionWorld *collision;    /* owned */
 	GRand            *rand;         /* random start markers */
@@ -712,6 +713,8 @@ ensure_overworld(
 	self->overworld = lf_overworld_new_with_clock(self->config, self->hooks, self->assets,
 	                                              self->woods, self->maps, self->blocks,
 	                                              self->clock);
+	if (self->roads != NULL)
+		lf_terrain_sampler_set_roads(lf_overworld_get_sampler(self->overworld), self->roads);
 	self->loaded_id = g_signal_connect(self->overworld, "pixel-loaded",
 	                                   G_CALLBACK(on_pixel_loaded), self);
 	self->unloaded_id = g_signal_connect(self->overworld, "pixel-unloaded",
@@ -1137,6 +1140,7 @@ lf_world_dispose(GObject *object)
 		g_hash_table_remove_all(self->chunks);
 	leave_inside(self);
 	g_clear_object(&self->overworld);
+	g_clear_object(&self->roads);
 	g_clear_object(&self->collision);
 	g_clear_object(&self->clock);
 	g_clear_object(&self->woods);
@@ -1762,6 +1766,36 @@ lf_world_get_scene(LfWorld *self)
 	g_return_val_if_fail(LF_IS_WORLD(self), NULL);
 
 	return self->scene;
+}
+
+void
+lf_world_set_roads(
+	LfWorld       *self,
+	LfRoadNetwork *roads
+){
+	g_return_if_fail(LF_IS_WORLD(self));
+	g_return_if_fail(roads == NULL || LF_IS_ROAD_NETWORK(roads));
+
+	if (roads != NULL)
+		g_object_ref(roads);
+	g_clear_object(&self->roads);
+	self->roads = roads;
+	if (self->overworld != NULL)
+		lf_terrain_sampler_set_roads(lf_overworld_get_sampler(self->overworld), roads);
+}
+
+LfWoodsFile *
+lf_world_get_woods(LfWorld *self)
+{
+	g_return_val_if_fail(LF_IS_WORLD(self), NULL);
+	return self->woods;
+}
+
+LfRoadNetwork *
+lf_world_get_roads(LfWorld *self)
+{
+	g_return_val_if_fail(LF_IS_WORLD(self), NULL);
+	return self->roads;
 }
 
 LfOverworld *

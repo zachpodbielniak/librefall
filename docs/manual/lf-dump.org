@@ -34,6 +34,7 @@ lf-dump --help        # every command with examples
 | =mw-nif= | a =.nif=, or a =.bsa= with =--name PATH= | the block tree and the mesh; =--out DIR= writes OBJ, MTL and PNG textures; =ARCHIVE --stats= reads every NIF and KF of an archive ([[file:../formats/mw-nif.org][formats/mw-nif.org]]) |
 | =mw-kf= | a =.kf=, or a =.bsa= with =--name PATH= | animation groups and their times, text keys, bone tracks ([[file:../formats/mw-kf.org][formats/mw-kf.org]]) |
 | =mw-dds= | a =.dds=, or a =.bsa= with =--name PATH= | size, format, mip levels; =--out DIR= writes PNG (=--frame N= picks the level) ([[file:../formats/mw-dds.org][formats/mw-dds.org]]) |
+| =roads= | ARENA2 (=--location "FROM>TO"= a route, =--out DIR= a picture) | the road and track network the game generates from the data, built or read from the cache; a route between two locations; =roads.png= ([[file:../travel/roads.org][travel/roads.org]]) |
 | =worlddata= | ARENA2 with =--location NAME=, =R:I= or =BLOCK.RMB= (=--record N= one building); or =--stats DIR= | a location, block or building as a world-data override file (=--format json= or =yaml=; =--out DIR= writes it under the name the game looks for); =--stats= checks every world-data file of a directory ([[file:../mods/world-data.org][mods/world-data.org]]) |
 
 Examples:
@@ -50,6 +51,7 @@ lf-dump mw-nif ~/Morrowind/"Data Files"/Morrowind.bsa --name meshes/r/xguar.nif 
 lf-dump mw-esm ~/Morrowind/"Data Files"/Morrowind.esm --type ARMO
 lf-dump worlddata ~/DAGGER/ARENA2 --location Daggerfall --out ~/.local/share/librefall/WorldData
 lf-dump worlddata --stats ~/.local/share/librefall/WorldData
+lf-dump roads ~/DAGGER/ARENA2 --location "Daggerfall>Wayrest" --out maps
 #+end_src
 
 The =mw-*= commands read the opt-in Morrowind data of your own install ([[file:../installation/morrowind.org][installation/morrowind.org]]); =--name NAME= (=-n=) picks a file inside an archive or a record id, =--type TYPE= a record type.

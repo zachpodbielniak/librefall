@@ -240,6 +240,30 @@ LfUiManager *
 lf_game_get_ui(LfGame *self);
 
 /**
+ * lf_game_set_travel_view:
+ * @self: an #LfGame
+ * @open: %TRUE lifts the camera into the travel view
+ *
+ * M10 (U10.2): opens or closes the travel view as its key does (the key
+ * also needs `travel.view`; scripts and tests do not).  It closes by
+ * itself indoors.  See docs/travel/travel-view.org.
+ */
+void
+lf_game_set_travel_view(
+	LfGame   *self,
+	gboolean  open
+);
+
+/**
+ * lf_game_get_travel_view:
+ * @self: an #LfGame
+ *
+ * Returns: %TRUE while the travel view is open
+ */
+gboolean
+lf_game_get_travel_view(LfGame *self);
+
+/**
  * lf_game_request_screenshot:
  * @self: an #LfGame
  * @path: (type filename): the PNG file to write; missing directories are

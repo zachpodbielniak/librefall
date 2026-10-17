@@ -433,6 +433,35 @@ lf_game_draw_ui_look(
 	gint    height
 );
 
+/*
+ * M10 (U10.2), lf-game-travel.c: the road autopilot's and the travel
+ * view's keys (lf_game_input_travel() returns TRUE when the view just
+ * opened, so the window lets the mouse go, and *out_click_taken when a
+ * click belongs to the view), the view's lifted camera
+ * (lf_game_travel_camera() replaces eye and target while it is open),
+ * and the journey's strip and the far places over the 3D view.
+ */
+G_GNUC_INTERNAL gboolean
+lf_game_input_travel(
+	LfGame   *game,
+	gboolean  ui_consumed,
+	gboolean *out_click_taken
+);
+
+G_GNUC_INTERNAL gboolean
+lf_game_travel_camera(
+	LfGame *game,
+	gfloat *eye,
+	gfloat *target
+);
+
+G_GNUC_INTERNAL void
+lf_game_draw_ui_travel(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
 G_END_DECLS
 
 #endif /* LF_GAME_PRIVATE_H */

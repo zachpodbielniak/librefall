@@ -1,0 +1,39 @@
+#+title: Gate carriages
+#+description: LfCarriages: a driver at every walled city's gate sells fares to the other cities, laid on the gate blocks through the world-data layer
+#+authors: Zach Podbielniak
+#+categories: librefall travel worlddata m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M10 unit U10.2.  =src/travel/lf-carriages.{h,c}= re-derives Immersive Travel (kkgobkk) from the behaviour Daggerfall Online's bible describes.  The mod's only licence is a permission given to Daggerfall Online's author, so nothing of it is ported: not its records, not its gate patches, not its tables.  What is kept is the idea: a carriage and its driver stand outside the gate of the walled cities, the driver (faction 8642, =LF_CARRIAGE_DRIVER_FACTION=, the id the mod registers, so its drivers and ours agree) sells fares, and the ride is fast travel - or, here, a real-time journey by carriage.
+
+* The gates
+
+=travel.carriages= installs them (when the session starts and when the option is switched on; off removes them).  The four city gate blocks, =WALLAA08= to =WALLAA11=, are read as the archive (or a mod, or the loose files) serves them, copied, and given two misc flats of our own outside the gate: a driver (=TEXTURE.182= record 2) with the drivers' faction and a horse (=TEXTURE.201= record 0), 8 metres out of the block's outer edge and 9 and 16 metres to the side of the gate's middle.  The gate's side is read off the first city that uses the block on the edge of its grid (row 0 is the south edge).  The patched blocks are registered with the world-data layer (M9, =lf_world_data_add_rmb_block()=, owner =carriages=, over the loose files' priority), so every gate block streamed in later stands a carriage; with =mods.world-data= off the blocks are given the session's layer for them.  Installing again replaces the records, never doubles them.
+
+The driver is a person flat with a faction, so the town's people place him (=LfNpcManager=); a click on him (=npc-clicked=, faction 8642, any mode but steal) is consumed and asks for the fare menu (=LfCarriages::fare-requested=).
+
+* Fares
+
+=lf_carriages_list_fares()=: from the player's map pixel, the =LF_CARRIAGE_MAX_FARES= (12) nearest cities but the player's own, nearest first; each fare is a cautious trip over land staying at inns (=lf_travel_plan()=) plus =LF_CARRIAGE_DAILY_FEE= (10) gold for every day on the road and one more (Immersive Travel's fee shape; it ships 1 gold a day).
+
+=lf_carriages_ride()= takes the gold (refused, nothing taken, when it is short or travel is refused) and either travels at once (=lf_travel_execute()=, which pays the inns itself; the driver takes the rest) or sets out on a real-time journey by carriage ([[file:realtime.org][realtime.org]]) whose inns the fare already paid and which does not stop at the places on the way.
+
+* The menu
+
+=src/ui/windows/travel/lf-ui-journey.c=: the message box, one fare a page - "Where to?", the city, the days and the gold; "Ride" (in real time), "Fast", "Next", "Close".
+
+* Scripts
+
+=lf.travel.carriages()= (gates patched), =fares()= ("name:gold:days;..."), =ride(i [, realtime])=.
+
+* Tests
+
+=tests/test-journey.c=: the gate names, no gate in the synthetic BLOCKS.BSA refused, a gate block from a mod patched with the driver and the horse (again without doubling, removed again), the driver's click consumed and another person's not, the fares from Castle Test, a ride refused for want of gold, the fast ride paid and arrived, the ride back in real time by carriage arriving.
+
+* Left
+
+The carriage itself is a horse billboard (no carriage model of our own yet); the sailors and the ships of Immersive Travel are not re-derived; the destinations are the nearest cities, not the mod's region rules.

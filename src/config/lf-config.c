@@ -96,6 +96,17 @@ enum {
 	/* travel, map (M8 lanes, applied by the M6 contract) */
 	PROP_TRAVEL_RANDOM_ENCOUNTERS,
 	PROP_TRAVEL_SHIP_PASSAGE,
+	PROP_TRAVEL_ROADS,              /* M10 (U10.2) */
+	PROP_TRAVEL_REALTIME,
+	PROP_TRAVEL_MAX_RATE,
+	PROP_TRAVEL_STOP_AT_PLACES,
+	PROP_TRAVEL_REST,
+	PROP_TRAVEL_AUTOPILOT,
+	PROP_TRAVEL_VIEW,
+	PROP_TRAVEL_DISCOVER_ON_APPROACH,
+	PROP_TRAVEL_DISCOVERY_RADIUS,
+	PROP_TRAVEL_PORTAL_STONE,
+	PROP_TRAVEL_CARRIAGES,
 	PROP_MAP_DUNGEON_MEMORY,
 	PROP_MAP_SHOW_ALL_BUILDINGS,
 
@@ -371,7 +382,11 @@ static const DefaultBinding default_bindings[] = {
 	/* M8 (U8.8): a map pin where the player stands, the dungeon sense
 	 * pulse (only with explore.sense-pulse) */
 	{ "map-pin",                  { "Slash", NULL } },
-	{ "sense-pulse",              { "Backslash", NULL } }
+	{ "sense-pulse",              { "Backslash", NULL } },
+	/* M10 (U10.2): the road autopilot and the travel view (only with
+	 * travel.autopilot and travel.view) */
+	{ "follow-road",              { "Apostrophe", NULL } },
+	{ "travel-view",              { "CapsLock", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -1335,6 +1350,112 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_TRAVEL_SHIP_PASSAGE] = g_param_spec_boolean("travel-ship-passage", NULL,
 		"A player without a ship may pay for passage between port towns",
 		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-roads:
+	 *
+	 * Generate the road network and draw it into the terrain.
+	 */
+	properties[PROP_TRAVEL_ROADS] = g_param_spec_boolean("travel-roads", NULL,
+		"Roads between cities and hamlets and tracks to villages, generated from the map "
+		"(cached) and drawn into the terrain (M10)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-realtime:
+	 *
+	 * The travel map's trips are walked or ridden in real time.
+	 */
+	properties[PROP_TRAVEL_REALTIME] = g_param_spec_boolean("travel-realtime", NULL,
+		"Trips from the travel map are walked or ridden through the world at up to "
+		"travel.max-rate times speed instead of passing in a fade (Travel Options; M10)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-max-rate:
+	 *
+	 * The fastest a real-time journey runs.
+	 */
+	properties[PROP_TRAVEL_MAX_RATE] = g_param_spec_double("travel-max-rate", NULL,
+		"Highest time compression of a real-time journey: roads run at this, open ground "
+		"at 60% of it (M10)",
+		1.0, 100.0, 100.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-stop-at-places:
+	 *
+	 * A journey stops when it reaches a place on the way.
+	 */
+	properties[PROP_TRAVEL_STOP_AT_PLACES] = g_param_spec_boolean("travel-stop-at-places", NULL,
+		"A real-time journey stops once at each place it passes (M10)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-rest:
+	 *
+	 * Long journeys stop at inns or make camp for the night.
+	 */
+	properties[PROP_TRAVEL_REST] = g_param_spec_boolean("travel-rest", NULL,
+		"A real-time journey rests the night at an inn on the way, or camps (M10)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-autopilot:
+	 *
+	 * The follow-road action walks the road the player stands on.
+	 */
+	properties[PROP_TRAVEL_AUTOPILOT] = g_param_spec_boolean("travel-autopilot", NULL,
+		"The follow-road action walks the player along the road to the next junction; any "
+		"movement key takes over again (needs travel.roads; M10)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-view:
+	 *
+	 * The travel view: a lifted camera with click-to-route.
+	 */
+	properties[PROP_TRAVEL_VIEW] = g_param_spec_boolean("travel-view", NULL,
+		"The travel-view action lifts the camera over the world, marks far places and "
+		"walks to a clicked spot in real time (M10)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-discover-on-approach:
+	 *
+	 * Dungeons are discovered when the player comes near.
+	 */
+	properties[PROP_TRAVEL_DISCOVER_ON_APPROACH] = g_param_spec_boolean("travel-discover-on-approach", NULL,
+		"Dungeons within travel.discovery-radius of the player are discovered (M10)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-discovery-radius:
+	 *
+	 * How near a dungeon must be to be discovered.
+	 */
+	properties[PROP_TRAVEL_DISCOVERY_RADIUS] = g_param_spec_double("travel-discovery-radius", NULL,
+		"Metres within which a dungeon is discovered on approach (M10)",
+		50.0, 5000.0, 600.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-portal-stone:
+	 *
+	 * The Portal Stone.
+	 */
+	properties[PROP_TRAVEL_PORTAL_STONE] = g_param_spec_boolean("travel-portal-stone", NULL,
+		"A new character carries a Portal Stone that binds up to five places and returns "
+		"to them (M10)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-carriages:
+	 *
+	 * Carriages at the walled cities' gates sell fares.
+	 */
+	properties[PROP_TRAVEL_CARRIAGES] = g_param_spec_boolean("travel-carriages", NULL,
+		"A carriage and its driver stand at the gates of walled cities and sell fares to "
+		"other cities (Immersive Travel, re-derived; M10)",
+		FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:map-dungeon-memory:

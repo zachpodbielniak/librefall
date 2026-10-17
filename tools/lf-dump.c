@@ -138,6 +138,7 @@ static const gchar examples[] =
 	"  lf-dump mw-dds 'Data Files/Morrowind.bsa' --name textures/tx_wood.dds --out /tmp/tex\n"
 	"  lf-dump worlddata ARENA2 --location Daggerfall --out WorldData\n"
 	"  lf-dump worlddata ARENA2 --location TVRNAS01.RMB --record 0 --format yaml\n"
+	"  lf-dump roads ARENA2 --location \"Daggerfall>Wayrest\" --out maps\n"
 	"  lf-dump worlddata --stats ~/.local/share/librefall/WorldData\n";
 
 static const gchar license_text[] =

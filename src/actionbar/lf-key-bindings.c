@@ -103,6 +103,8 @@ static const struct {
 	{ "achievements", "Achievements", "interface" },
 	{ "map-pin", "Map pin here", "interface" },
 	{ "sense-pulse", "Dungeon sense", "interaction" },
+	{ "follow-road", "Follow the road", "movement" },
+	{ "travel-view", "Travel view", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },
