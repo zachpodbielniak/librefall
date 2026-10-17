@@ -69,8 +69,14 @@
 /* how often the fight picks its target, in seconds */
 #define RETARGET_SECONDS (0.5)
 
-/* a foe not hurt for this long is given up on (out of reach: a flyer) */
+/* a foe not hurt for this long while out of the swings' reach is given
+ * up on (a flyer above, a foe across a gap); one in reach that the
+ * swings keep missing gets FOE_GIVE_UP_IN_REACH_SECONDS */
 #define FOE_GIVE_UP_SECONDS (20.0)
+#define FOE_GIVE_UP_IN_REACH_SECONDS (120.0)
+
+/* a foe higher or lower than this above the feet is out of the swings' reach */
+#define FOE_REACH_HEIGHT (1.8f)
 
 /* the loot goal takes from a pile within this distance */
 #define LOOT_REACH (1.5f)
@@ -129,7 +135,8 @@ struct _LfAgent {
 	/* --- fights and loot --- */
 	LfEntity      *foe;            /* owned, nullable */
 	gdouble        retarget;
-	gdouble        foe_time;       /* seconds since the foe was last hurt */
+	gdouble        foe_time;       /* seconds out of reach since the foe was last hurt */
+	gdouble        foe_unhurt;     /* seconds in all since it was last hurt */
 	gint           foe_health;     /* its health then */
 	GHashTable    *ignored_foes;   /* LfEntity* given up on in this fight */
 	guint          swing;
@@ -752,6 +759,7 @@ tick_fight(
 			g_clear_object(&self->foe);
 			self->foe = foe != NULL ? (LfEntity *)g_object_ref(foe) : NULL;
 			self->foe_time = 0.0;
+			self->foe_unhurt = 0.0;
 			self->foe_health = foe != NULL ? lf_entity_get_health(foe) : 0;
 			reset_walker(self);
 		}
@@ -767,12 +775,19 @@ tick_fight(
 		return;
 	}
 
-	/* --- a foe the swings never hurt (a flyer out of reach) is given up on --- */
-	self->foe_time += delta;
+	/* --- a foe the swings never hurt is given up on: soon when it stays
+	 * out of reach (a flyer), much later when the swings only miss --- */
+	lf_session_get_player_position(self->session, feet);
+	lf_entity_get_position(self->foe, position);
+	self->foe_unhurt += delta;
+	if (flat_distance(feet, position) > SWING_DISTANCE * 1.5f ||
+	    fabsf(position[1] - feet[1]) > FOE_REACH_HEIGHT)
+		self->foe_time += delta;
 	if (lf_entity_get_health(self->foe) < self->foe_health) {
 		self->foe_health = lf_entity_get_health(self->foe);
 		self->foe_time = 0.0;
-	} else if (self->foe_time > FOE_GIVE_UP_SECONDS) {
+		self->foe_unhurt = 0.0;
+	} else if (self->foe_time > FOE_GIVE_UP_SECONDS || self->foe_unhurt > FOE_GIVE_UP_IN_REACH_SECONDS) {
 		g_hash_table_add(self->ignored_foes, g_object_ref(self->foe));
 		g_clear_object(&self->foe);
 		self->retarget = 0.0;
