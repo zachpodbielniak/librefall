@@ -10,8 +10,12 @@
  * configuration, mounted on the VFS of the real ARENA2 (as the game does
  * at startup) and its assets resolve as overrides of real data: the
  * bundle's TEXTURE.210 replacement decodes from the cache while the
- * original archive still decodes through LfAssets.  Nothing outside the
- * test's temporary directories is written.
+ * original archive still decodes through LfAssets.  A second bundle
+ * carries a world-data override of a real BLOCKS.BSA block (dumped from
+ * the user's own archive, its first building moved): mounted, the
+ * VFS's world-data layer serves it under the bundle's owner (the M9
+ * integration seam).  Nothing outside the test's temporary directories
+ * is written, and no game data is committed.
  */
 
 #include <librefall.h>
@@ -20,6 +24,7 @@
 #include "formats/lf-unity-private.h"
 #include "fixtures/lf-test-dfmod.h"
 
+#include <json-glib/json-glib.h>
 #include <string.h>
 
 static gchar *arena2 = NULL;
@@ -102,6 +107,113 @@ test_dfmod_over_real_data(void)
 	g_assert_null(lf_vfs_find_override(vfs, "Textures/TEXTURE.210_3-0.png", NULL));
 }
 
+/* the real block whose override the second bundle carries */
+#define WD_BLOCK "TVRNAS01.RMB"
+
+static void
+test_dfmod_world_data(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfDfmodLibrary) library = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfBlocksFile) blocks = NULL;
+	g_autoptr(LfRmbBlock) classic = NULL;
+	g_autoptr(LfRmbBlock) served = NULL;
+	g_autoptr(JsonParser) parser = NULL;
+	g_autoptr(JsonGenerator) generator = NULL;
+	g_autoptr(GBytes) bundle = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *blocks_path = NULL;
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *edited = NULL;
+	g_autofree gchar *file = NULL;
+	g_autofree gchar *stem = NULL;
+	g_autofree gchar *container = NULL;
+	g_autofree gchar *mods = NULL;
+	g_autofree gchar *bundle_path = NULL;
+	LfTestDfmodOptions options;
+	LfTestDfmodAsset asset;
+	LfWorldData *registry;
+	JsonObject *record;
+	JsonArray *subrecords;
+	gint32 classic_x;
+	guint index;
+	guint n;
+
+	if (arena2 == NULL) {
+		g_test_skip("no Daggerfall data (set LIBREFALL_ARENA2 or install it)");
+		return;
+	}
+
+	vfs = lf_vfs_new(arena2);
+	blocks_path = lf_vfs_find_arena2(vfs, "BLOCKS.BSA");
+	g_assert_nonnull(blocks_path);
+	blocks = lf_blocks_file_new_from_file(blocks_path, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_blocks_file_find_block(blocks, WD_BLOCK, &index));
+	classic = lf_blocks_file_get_rmb(blocks, index, &error);
+	g_assert_no_error(error);
+	classic_x = lf_rmb_block_get_subrecords(classic, &n)[0].x_pos;
+	g_assert_cmpuint(n, >, 0);
+
+	/* the override: the first building 256 units east */
+	text = lf_world_data_dump_rmb(classic, -1, LF_WORLD_DATA_FORMAT_JSON, &error);
+	g_assert_no_error(error);
+	parser = json_parser_new();
+	g_assert_true(json_parser_load_from_data(parser, text, -1, &error));
+	subrecords = json_object_get_array_member(json_object_get_object_member(
+		json_node_get_object(json_parser_get_root(parser)), "RmbBlock"), "SubRecords");
+	record = json_array_get_object_element(subrecords, 0);
+	json_object_set_int_member(record, "XPos", classic_x + 256);
+	generator = json_generator_new();
+	json_generator_set_root(generator, json_parser_get_root(parser));
+	edited = json_generator_to_data(generator, NULL);
+
+	/* the bundle holds it as a TextAsset under worlddata/ */
+	file = lf_world_data_block_file_name(WD_BLOCK, LF_WORLD_DATA_FORMAT_JSON);
+	stem = g_strndup(file, strlen(file) - strlen(".json"));
+	container = g_strconcat("assets/game/mods/wdmod/worlddata/", file, NULL);
+	memset(&options, 0, sizeof(options));
+	options.compression = lf_unity_compression_available(2) ? 2 : 0;
+	options.info_compression = options.compression;
+	memset(&asset, 0, sizeof(asset));
+	asset.kind = LF_TEST_DFMOD_TEXT;
+	asset.name = stem;
+	asset.container = container;
+	asset.data = g_bytes_new(edited, strlen(edited));
+	bundle = lf_test_dfmod_build(&options, &asset, 1);
+	g_bytes_unref(asset.data);
+	mods = g_build_filename(g_get_user_data_dir(), "wd-bundles", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(mods, 0755), ==, 0);
+	bundle_path = g_build_filename(mods, "wdmod.dfmod", NULL);
+	g_assert_true(g_file_set_contents(bundle_path, g_bytes_get_data(bundle, NULL),
+	                                  (gssize)g_bytes_get_size(bundle), NULL));
+
+	/* the startup path: configuration, discovery, mount */
+	config = lf_config_new();
+	g_object_set(config, "dfmod-mods-dir", mods, NULL);
+	library = lf_dfmod_library_new();
+	g_assert_true(lf_dfmod_library_configure(library, config, &error));
+	g_assert_true(lf_dfmod_library_discover(library, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_dfmod_library_mount(library, vfs), ==, 1);
+
+	/* the real archive is served through the bundle's override */
+	registry = lf_world_data_get_for_vfs(vfs);
+	g_assert_cmpstr(lf_world_data_get_owner(registry, LF_WORLD_DATA_KIND_BLOCK, WD_BLOCK), ==,
+	                "dfmod:wdmod");
+	lf_blocks_file_set_world_data(blocks, registry);
+	served = lf_blocks_file_get_rmb(blocks, index, &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_rmb_block_get_subrecords(served, &n)[0].x_pos, ==, classic_x + 256);
+	g_test_message("%s: building 0 at %d, the bundle's override at %d", WD_BLOCK, classic_x,
+	               classic_x + 256);
+
+	g_assert_cmpuint(lf_dfmod_library_unmount(library, vfs), ==, 1);
+	g_assert_null(lf_world_data_get_owner(registry, LF_WORLD_DATA_KIND_BLOCK, WD_BLOCK));
+	lf_blocks_file_set_world_data(blocks, NULL);
+}
+
 gint
 main(
 	gint    argc,
@@ -122,5 +234,6 @@ main(
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	g_test_add_func("/arena2/dfmod/over-real-data", test_dfmod_over_real_data);
+	g_test_add_func("/arena2/dfmod/world-data", test_dfmod_world_data);
 	return g_test_run();
 }
