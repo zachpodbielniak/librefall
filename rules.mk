@@ -125,9 +125,10 @@ $(OUTDIR)/tests/%: tests/%.c $(LIB_SHARED) $(TEST_HELPER_OBJS) | $(OUTDIR)/tests
 	@echo "  CC/LD   $@"
 	@$(CC) $(BASE_CFLAGS) -Itests -MMD -MP -o $@ $< $(TEST_HELPER_OBJS) $(EXE_LDFLAGS)
 
-$(OUTDIR)/tests/arena2/%: tests/arena2/%.c $(LIB_SHARED) | $(OUTDIR)/tests/arena2
+# real-data tests may use the synthetic fixtures too (M9: a .dfmod over real data)
+$(OUTDIR)/tests/arena2/%: tests/arena2/%.c $(LIB_SHARED) $(TEST_HELPER_OBJS) | $(OUTDIR)/tests/arena2
 	@echo "  CC/LD   $@"
-	@$(CC) $(BASE_CFLAGS) -Itests -MMD -MP -o $@ $< $(EXE_LDFLAGS)
+	@$(CC) $(BASE_CFLAGS) -Itests -MMD -MP -o $@ $< $(TEST_HELPER_OBJS) $(EXE_LDFLAGS)
 
 # =============================================================================
 # GObject Introspection

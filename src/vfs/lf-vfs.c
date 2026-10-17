@@ -7,9 +7,11 @@
 
 #include "librefall.h"
 
+/* a directory overlay, or (M9 U9.2) a source such as a .dfmod bundle */
 typedef struct {
-	gchar *directory;
-	gchar *owner;
+	gchar       *directory;
+	LfVfsSource *source;
+	gchar       *owner;
 } Overlay;
 
 struct _LfVfs {
@@ -28,6 +30,7 @@ overlay_free(gpointer data)
 
 	o = (Overlay *)data;
 	g_free(o->directory);
+	g_clear_object(&o->source);
 	g_free(o->owner);
 	g_free(o);
 }
@@ -161,7 +164,10 @@ lf_vfs_find_override(
 		gchar *path;
 
 		o = (Overlay *)g_ptr_array_index(self->overlays, i - 1);
-		path = lf_fs_resolve_ci(o->directory, relative);
+		if (o->source != NULL)
+			path = lf_vfs_source_find_file(o->source, relative);
+		else
+			path = lf_fs_resolve_ci(o->directory, relative);
 		if (path != NULL && g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
 			if (out_owner != NULL)
 				*out_owner = o->owner;
@@ -198,4 +204,62 @@ lf_vfs_map_arena2(
 	if (mapped == NULL)
 		return NULL;
 	return g_mapped_file_get_bytes(mapped);
+}
+
+/* ------------------------------------------------------------------ */
+/* overlay sources (M9 U9.2)                                          */
+/* ------------------------------------------------------------------ */
+
+G_DEFINE_INTERFACE(LfVfsSource, lf_vfs_source, G_TYPE_OBJECT)
+
+static void
+lf_vfs_source_default_init(LfVfsSourceInterface *iface)
+{
+	(void)iface;
+}
+
+gchar *
+lf_vfs_source_find_file(
+	LfVfsSource *self,
+	const gchar *relative
+){
+	LfVfsSourceInterface *iface;
+
+	g_return_val_if_fail(LF_IS_VFS_SOURCE(self), NULL);
+	g_return_val_if_fail(relative != NULL, NULL);
+
+	iface = LF_VFS_SOURCE_GET_IFACE(self);
+	if (iface->find_file == NULL)
+		return NULL;
+	return iface->find_file(self, relative);
+}
+
+gchar **
+lf_vfs_source_list_files(LfVfsSource *self)
+{
+	LfVfsSourceInterface *iface;
+
+	g_return_val_if_fail(LF_IS_VFS_SOURCE(self), NULL);
+
+	iface = LF_VFS_SOURCE_GET_IFACE(self);
+	if (iface->list_files == NULL)
+		return g_new0(gchar *, 1);
+	return iface->list_files(self);
+}
+
+void
+lf_vfs_add_source(
+	LfVfs       *self,
+	LfVfsSource *source,
+	const gchar *owner
+){
+	Overlay *o;
+
+	g_return_if_fail(LF_IS_VFS(self));
+	g_return_if_fail(LF_IS_VFS_SOURCE(source));
+
+	o = g_new0(Overlay, 1);
+	o->source = (LfVfsSource *)g_object_ref(source);
+	o->owner = g_strdup(owner);
+	g_ptr_array_add(self->overlays, o);
 }
