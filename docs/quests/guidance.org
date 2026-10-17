@@ -32,7 +32,8 @@ The work splits in two:
 | =killed N FOE= | =defeat=, progress =count= / =total= (the foe's kills) | where the foe was placed | "Defeat ... at ..." |
 | =injured FOE= / =clicked foe FOE= | =wound= / =find-foe= | the foe's | "Wound ...", "Find ..." |
 | =dropped ITEM at PLACE= | =leave-item= | the place | "Leave ... at ..." |
-| =level N completed= | =clear-level= | - | "Clear the dungeon" |
+| =level N completed= (the player's level, Daggerfall Unity =LevelCompleted=) | =clear-level=, progress =count= (the level now) / =total= (=N=) | - | "Reach level 5" |
+| =when INDIVIDUAL is available= (a story individual's click, =S0000999='s royal families; M8 U8.9) | =talk-to=, no resource, =site.faction_id= the individual | the court: the dungeon of the location =lf_main_quest_get_court()= names (=courts= of =data/tables/main-quest.yaml=); in a session the names are the individual's FACTION.TXT name and the location's | "Speak with Queen Aubk-i at Daggerfall" |
 
 Conditions of a task are alternatives (the machine sets the task on the first that holds), so each one is listed; objectives of the same kind about the same resources are listed once.  Clocks are not objectives: the earliest running clock is the quest's deadline.
 
@@ -85,7 +86,7 @@ Daggerfall has no abandon.  Here abandoning *sets a quest aside* instead of endi
 
 * The waypoint
 
-=lf_quest_guidance_get_waypoint(uid)= (0: the focus) resolves the first objective with a site (else the first) into an =LfQuestWaypoint=: the =step=, the =position= to go to next in the player's current space (engine units, about metres), the =target= when it stands in this space, the =distance= from the feet, a =label= and the objective's words.  Positions need an attached session.
+=lf_quest_guidance_get_waypoint(uid)= (0: the focus) resolves the objective with a site nearest to the player on the world map (by map pixel; the first of equals, the first sited one when the player has no pixel; else the first objective) into an =LfQuestWaypoint=: the =step=, the =position= to go to next in the player's current space (engine units, about metres), the =target= when it stands in this space, the =distance= from the feet, a =label= and the objective's words.  Positions need an attached session.
 
 | The player is | The target is | Step | Position | Label |
 |---------------+---------------+------+----------+-------|
@@ -96,7 +97,7 @@ Daggerfall has no abandon.  Here abandoning *sets a quest aside* instead of endi
 | at the site | a place (nothing to walk to) | =here= | none | the place |
 | outside, right location, town tier | anywhere in it | =area= | none | the location |
 
-The path: inside dungeons and interiors the space's =LfNavGrid= ([[file:../entity/navigation.org][entity/navigation.org]]) finds a path from the feet to the goal crossing action doors (the levels of a dungeon are storeys of one grid), and the waypoint is its first corner more than a metre away, so the beacon leads round corners, through doors and up and down stairs one step at a time.  The path is kept while the player stays within a metre of where it was asked from and the goal within half a metre; without a grid or a path the goal itself is the position.
+The path: inside dungeons and interiors the space's =LfNavGrid= ([[file:../entity/navigation.org][entity/navigation.org]]) finds a path from the feet to the goal crossing action doors (the levels of a dungeon are storeys of one grid), and the waypoint is its first corner more than a metre away, so the beacon leads round corners, through doors and up and down stairs one step at a time.  Doors locked shut (a lock level above 0 while closed: the story's doors of lock 255, a locked hall) are walls for the path; nobody here picks locks.  A goal off the grid (a door set in a wall, a person on a dais) is reached through the floor sample nearest to it within 2.5 m in the player's region (=lf_nav_grid_project_near()=), the goal itself being the last corner.  The path is kept while the player stays within a metre of where it was asked from and the goal within half a metre; without a grid or a path the goal itself is the position.  Scripts read the waypoint's map pixel with =lf.guidance.place()= (the =travel= step's destination).
 
 Targets in this space for the automap: =lf_quest_guidance_get_space_targets()= (exact tier, tracked quests).  Marks for the maps: =lf_quest_guidance_get_map_marks()= (the tracked objectives with sites; none at the journal tier) and =lf_quest_guidance_get_building_marks(region, location)=.
 
@@ -158,7 +159,7 @@ Restoring is staged: another type, an unknown version, a missing field or a tier
 
 * Limits
 
-- Objectives are read from the quest's conditions, which say what can happen next but not which branch the author meant; a quest with many alternative conditions lists them all (the first with a site is followed).
+- Objectives are read from the quest's conditions, which say what can happen next but not which branch the author meant; a quest with many alternative conditions lists them all (the one nearest on the map is followed: =S0000999='s seven royal families lead to the closest court).
 - A person's site is where the quest world put them; people who walk the streets (exterior questors) are pointed at where they were placed.
 - The =travel= step's position is the location's start marker or the middle of its map pixel: far away it is a direction, and the beacon is drawn there; the travel map stays the way to cross the Iliac Bay quickly.
 - Outside, the waypoint goes straight to a door: exteriors have no walk grid.

@@ -1504,6 +1504,86 @@ lf_nav_grid_project(
 	return TRUE;
 }
 
+/*
+ * lf_nav_grid_project_near:
+ * project_index()'s rule over rings out to @radius, keeping only
+ * samples of @from's region; the nearest (flat) wins.
+ */
+gboolean
+lf_nav_grid_project_near(
+	LfNavGrid    *self,
+	const gfloat *position,
+	const gfloat *from,
+	gfloat        radius,
+	gfloat       *out
+){
+	gint32 cx;
+	gint32 cz;
+	gint32 from_index;
+	gint32 best;
+	gfloat best_d;
+	gint rings;
+	gint ring;
+
+	g_return_val_if_fail(LF_IS_NAV_GRID(self), FALSE);
+	g_return_val_if_fail(position != NULL, FALSE);
+
+	if (self->samples->len == 0 || !(radius >= 0.0f))
+		return FALSE;
+	from_index = from != NULL ? project_index(self, from) : -1;
+	if (from != NULL && from_index < 0)
+		return FALSE;
+	cx = cell_of(position[0]);
+	cz = cell_of(position[2]);
+	rings = (gint)ceilf(radius / LF_NAV_GRID_CELL_SIZE);
+	best = -1;
+	best_d = G_MAXFLOAT;
+	for (ring = 0; ring <= rings; ring++) {
+		gint dx;
+		gint dz;
+
+		/* a ring's samples are all farther than the best of the ring inside */
+		if (best >= 0 && (gfloat)(ring - 1) * LF_NAV_GRID_CELL_SIZE > sqrtf(best_d))
+			break;
+		for (dx = -ring; dx <= ring; dx++) {
+			for (dz = -ring; dz <= ring; dz++) {
+				guint first;
+				guint count;
+				guint i;
+
+				if (MAX(ABS(dx), ABS(dz)) != ring)
+					continue;
+				if (!column_range(self, cx + dx, cz + dz, &first, &count))
+					continue;
+				for (i = first; i < first + count; i++) {
+					const Sample *s;
+					gfloat p[3];
+					gfloat d;
+
+					s = &g_array_index(self->samples, Sample, i);
+					if (s->y > position[1] + LF_NAV_GRID_CLIMB || s->y < position[1] - PROJECT_DROP)
+						continue;
+					if (from_index >= 0 &&
+					    s->region != g_array_index(self->samples, Sample, from_index).region)
+						continue;
+					sample_position(s, p);
+					d = (p[0] - position[0]) * (p[0] - position[0]) +
+					    (p[2] - position[2]) * (p[2] - position[2]);
+					if (d <= radius * radius && d < best_d) {
+						best = (gint32)i;
+						best_d = d;
+					}
+				}
+			}
+		}
+	}
+	if (best < 0)
+		return FALSE;
+	if (out != NULL)
+		sample_position(&g_array_index(self->samples, Sample, best), out);
+	return TRUE;
+}
+
 guint
 lf_nav_grid_get_region(
 	LfNavGrid    *self,

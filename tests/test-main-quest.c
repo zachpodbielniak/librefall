@@ -310,6 +310,19 @@ test_facts(void)
 	g_assert_false(lf_main_quest_is_story_dungeon(1002));
 	g_assert_false(lf_main_quest_is_story_dungeon(0));
 
+	/* M8: where the story's individuals hold court */
+	{
+		gint x;
+		gint y;
+
+		g_assert_true(lf_main_quest_get_court(365, &x, &y));
+		g_assert_cmpint(x, ==, 207);
+		g_assert_cmpint(y, ==, 213);
+		g_assert_true(lf_main_quest_get_court(305, NULL, NULL));
+		g_assert_false(lf_main_quest_get_court(201, &x, &y));
+		g_assert_false(lf_main_quest_get_court(-1, NULL, NULL));
+	}
+
 	/* the Daggerfall treasure room, any case */
 	g_assert_true(lf_main_quest_is_special_area("S0000161.RDB"));
 	g_assert_true(lf_main_quest_is_special_area("s0000161.rdb"));

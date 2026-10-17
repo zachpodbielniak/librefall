@@ -453,6 +453,28 @@ gboolean
 lf_main_quest_is_protected_quest(const gchar *name);
 
 /**
+ * lf_main_quest_get_court:
+ * @faction_id: a FACTION.TXT individual (a ruler, Nulfaga, the King of
+ *   Worms)
+ * @out_map_x: (out) (optional): the world map pixel X of the location
+ *   whose dungeon the individual stands in
+ * @out_map_y: (out) (optional): its map pixel Y
+ *
+ * Where a story individual holds court (`courts` of
+ * data/tables/main-quest.yaml): Queen Aubk-i in Castle Daggerfall, the
+ * dungeon of the city of Daggerfall, and so on.  The quest guidance
+ * points the main quest's "when NPC is available" conditions there.
+ *
+ * Returns: %TRUE when the table knows @faction_id
+ */
+gboolean
+lf_main_quest_get_court(
+	gint  faction_id,
+	gint *out_map_x,
+	gint *out_map_y
+);
+
+/**
  * lf_main_quest_is_story_dungeon:
  * @location_id: a location's MAPS location id
  *

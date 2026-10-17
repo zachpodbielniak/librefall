@@ -106,11 +106,26 @@ optional_uid(
 	GError       **error
 ){
 	gint64 value;
+	const gchar *text;
 
 	*out = 0;
-	/* absent, nil or not a number: the focus */
-	if (n_args == 0 || !lf_script_value_get_int64(&args[0], &value))
+	/* absent or nil: the focus; a uid may come as a number or as the
+	 * digits of one (Lua's gmatch over lf.guidance.tracked()) */
+	if (n_args == 0)
 		return TRUE;
+	if (!lf_script_value_get_int64(&args[0], &value)) {
+		guint64 parsed;
+
+		text = lf_script_value_get_string(&args[0]);
+		if (text == NULL)
+			return TRUE;
+		if (!g_ascii_string_to_unsigned(text, 10, 0, G_MAXUINT64, &parsed, NULL)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s: '%s' is no quest uid", name, text);
+			return FALSE;
+		}
+		*out = parsed;
+		return TRUE;
+	}
 	if (value < 0) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s: uid must not be negative", name);
 		return FALSE;
@@ -608,6 +623,31 @@ host_guidance_label(
 	return TRUE;
 }
 
+/* the world map pixel of the waypoint's site ("x,y"), for its travel step */
+static gboolean
+host_guidance_place(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(LfQuestWaypoint) w = NULL;
+	g_autofree gchar *text = NULL;
+	gboolean ok;
+
+	(void)scripting;
+	w = waypoint_of(user_data, "lf.guidance.place", n_args, args, &ok, error);
+	if (!ok)
+		return FALSE;
+	if (w == NULL || w->map_x < 0 || w->map_y < 0)
+		return TRUE;
+	text = g_strdup_printf("%d,%d", w->map_x, w->map_y);
+	lf_script_return_string(return_value, text);
+	return TRUE;
+}
+
 static gboolean
 host_guidance_marks(
 	LrgScripting  *scripting,
@@ -713,6 +753,7 @@ const LfHostFunction lf_script_api_guidance_functions[] = {
 	{ "lf_guidance_target", host_guidance_target },
 	{ "lf_guidance_distance", host_guidance_distance },
 	{ "lf_guidance_label", host_guidance_label },
+	{ "lf_guidance_place", host_guidance_place },
 	{ "lf_guidance_marks", host_guidance_marks },
 	{ "lf_guidance_asked", host_guidance_asked },
 	{ "lf_guidance_repair", host_guidance_repair },

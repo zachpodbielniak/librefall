@@ -982,6 +982,50 @@ lf_main_quest_is_story_dungeon(guint32 location_id)
 }
 
 /*
+ * lf_main_quest_get_court:
+ * `courts` of data/tables/main-quest.yaml: [faction, map x, map y]
+ * entries.
+ */
+gboolean
+lf_main_quest_get_court(
+	gint  faction_id,
+	gint *out_map_x,
+	gint *out_map_y
+){
+	g_autoptr(GVariant) list = NULL;
+	gsize i;
+
+	list = table_list("courts");
+	for (i = 0; list != NULL && i < g_variant_n_children(list); i++) {
+		g_autoptr(GVariant) boxed = NULL;
+		g_autoptr(GVariant) entry = NULL;
+		gint64 values[3];
+		gsize j;
+
+		boxed = g_variant_get_child_value(list, i);
+		entry = g_variant_get_variant(boxed);
+		if (!g_variant_is_of_type(entry, G_VARIANT_TYPE("av")) || g_variant_n_children(entry) != 3)
+			continue;
+		for (j = 0; j < 3; j++) {
+			g_autoptr(GVariant) item = NULL;
+			g_autoptr(GVariant) value = NULL;
+
+			item = g_variant_get_child_value(entry, j);
+			value = g_variant_get_variant(item);
+			values[j] = g_variant_is_of_type(value, G_VARIANT_TYPE_INT64) ? g_variant_get_int64(value) : -1;
+		}
+		if (values[0] != (gint64)faction_id || values[1] < 0 || values[2] < 0)
+			continue;
+		if (out_map_x != NULL)
+			*out_map_x = (gint)values[1];
+		if (out_map_y != NULL)
+			*out_map_y = (gint)values[2];
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/*
  * lf_main_quest_is_special_area:
  * `special-areas` of data/tables/main-quest.yaml.
  */

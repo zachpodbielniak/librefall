@@ -42,6 +42,9 @@
 /* ... and the goal does not move further than this */
 #define PATH_GOAL_SLACK      (0.5f)
 
+/* a path goal off the walk grid is reached from the floor within this radius */
+#define PATH_NEAR_RADIUS (2.5f)
+
 /* the title made from a journal step stops here */
 #define TITLE_MAX_CHARS      (40)
 
@@ -431,7 +434,8 @@ word_objective(LfQuestObjective *o)
 		break;
 	case LF_QUEST_OBJECTIVE_CLEAR_LEVEL:
 	default:
-		o->text = g_strdup("Clear the dungeon");
+		/* "level N completed" is the player's level (DFU LevelCompleted) */
+		o->text = o->total > 0 ? g_strdup_printf("Reach level %d", o->total) : g_strdup("Reach the next level");
 		break;
 	}
 }
@@ -439,10 +443,8 @@ word_objective(LfQuestObjective *o)
 /* the list holds an objective of the kind and resources already */
 static gboolean
 objective_known(
-	GPtrArray            *list,
-	LfQuestObjectiveKind  kind,
-	const gchar          *resource,
-	const gchar          *item
+	GPtrArray              *list,
+	const LfQuestObjective *objective
 ){
 	guint i;
 
@@ -450,7 +452,10 @@ objective_known(
 		const LfQuestObjective *o;
 
 		o = (const LfQuestObjective *)g_ptr_array_index(list, i);
-		if (o->kind == kind && g_strcmp0(o->resource, resource) == 0 && g_strcmp0(o->item, item) == 0)
+		/* court objectives (no resource) differ by their individual */
+		if (o->kind == objective->kind && g_strcmp0(o->resource, objective->resource) == 0 &&
+		    g_strcmp0(o->item, objective->item) == 0 &&
+		    (o->resource != NULL || o->site.faction_id == objective->site.faction_id))
 			return TRUE;
 	}
 	return FALSE;
@@ -605,7 +610,29 @@ objective_for(
 		break;
 	case LF_QUEST_OP_LEVEL_COMPLETED:
 		o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_CLEAR_LEVEL);
+		if (action->n_args > 0 && action->args[0].kind == LF_QUEST_ARG_INT) {
+			o->total = (gint)action->args[0].value;
+			o->count = MIN(lf_quest_world_get_player_level(machine->world), o->total);
+		}
 		break;
+	case LF_QUEST_OP_WHEN_NPC_IS_AVAILABLE: {
+		gint map_x;
+		gint map_y;
+
+		/* a story individual clicked at court (S0000999's royals): where
+		 * they hold court is in the main quest's table; the names come
+		 * from the session (lf_quest_guidance_get_objectives()) */
+		if (action->n_args < 1 || action->args[0].kind != LF_QUEST_ARG_INT ||
+		    !lf_main_quest_get_court((gint)action->args[0].value, &map_x, &map_y))
+			return NULL;
+		o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_TALK_TO);
+		o->site.site_kind = LF_QUEST_SITE_DUNGEON;
+		o->site.map_x = map_x;
+		o->site.map_y = map_y;
+		o->site.faction_id = (gint)action->args[0].value;
+		o->target_name = g_strdup_printf("faction %d", o->site.faction_id);
+		break;
+	}
 	default:
 		return NULL;
 	}
@@ -645,7 +672,7 @@ collect(
 			                  reached);
 			if (o == NULL)
 				continue;
-			if (objective_known(out, o->kind, o->resource, o->item)) {
+			if (objective_known(out, o)) {
 				lf_quest_objective_free(o);
 				continue;
 			}
@@ -1430,6 +1457,51 @@ lf_quest_guidance_get_character_tier(LfQuestGuidance *self)
 
 /* --- objectives with the session world's sites --- */
 
+/*
+ * name_court:
+ * A court objective (an individual's "when NPC is available") gets its
+ * names from the session: the individual's FACTION.TXT name and the
+ * location whose dungeon they stand in, then its words again.
+ */
+static void
+name_court(
+	LfQuestGuidance  *self,
+	LfQuestObjective *o
+){
+	LfFactionTable *factions;
+	LfMapsFile *maps;
+	guint region;
+	guint index;
+
+	if (o->kind != LF_QUEST_OBJECTIVE_TALK_TO || o->site.faction_id <= 0 || self->session == NULL)
+		return;
+	factions = lf_session_get_factions(self->session);
+	if (factions != NULL && lf_faction_table_get_name(factions, o->site.faction_id) != NULL) {
+		g_free(o->target_name);
+		o->target_name = g_strdup(lf_faction_table_get_name(factions, o->site.faction_id));
+	}
+	maps = lf_session_get_world(self->session) != NULL ? lf_world_get_maps(lf_session_get_world(self->session))
+	                                                   : NULL;
+	if (maps != NULL &&
+	    lf_maps_file_find_location_at_map_pixel(maps, o->site.map_x, o->site.map_y, &region, &index, NULL)) {
+		g_autoptr(LfLocation) location = NULL;
+
+		location = lf_maps_file_get_location(maps, region, index, NULL);
+		if (location != NULL) {
+			o->site.region = (gint)region;
+			o->site.location = (gint)index;
+			g_free(o->site.location_name);
+			o->site.location_name = g_strdup(lf_location_get_name(location));
+			g_free(o->site.region_name);
+			o->site.region_name = g_strdup(lf_location_get_region_name(location));
+			g_free(o->site.name);
+			o->site.name = g_strdup(lf_location_get_name(location));
+		}
+	}
+	g_clear_pointer(&o->text, g_free);
+	word_objective(o);
+}
+
 GPtrArray *
 lf_quest_guidance_get_objectives(
 	LfQuestGuidance *self,
@@ -1458,8 +1530,10 @@ lf_quest_guidance_get_objectives(
 		guint p;
 
 		o = (LfQuestObjective *)g_ptr_array_index(objectives, i);
-		if (o->resource == NULL)
+		if (o->resource == NULL) {
+			name_court(self, o);
 			continue;
+		}
 		resource = lf_quest_find_resource(quest, o->resource);
 		if (resource < 0)
 			continue;
@@ -2038,6 +2112,29 @@ exit_door(
 	return door != NULL && lf_scene_object_get_static_door_world(door, out, normal);
 }
 
+/* the living NPC of a story individual's faction in the active space */
+static gboolean
+individual_point(
+	LfQuestGuidance *self,
+	gint             faction_id,
+	gfloat          *out
+){
+	LfNpcManager *npcs;
+	guint i;
+
+	npcs = lf_session_get_npcs(self->session);
+	for (i = 0; npcs != NULL && i < lf_npc_manager_get_count(npcs); i++) {
+		LfNpc *npc;
+
+		npc = lf_npc_manager_get_npc(npcs, i);
+		if (!lf_npc_is_dead(npc) && lf_npc_get_faction_id(npc) == faction_id) {
+			lf_npc_get_position(npc, out);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /* where the objective's person, item or foe is in the active space */
 static gboolean
 target_point(
@@ -2053,6 +2150,8 @@ target_point(
 
 	world = lf_session_get_quest_world(self->session);
 	quest = lf_quest_machine_get_quest(self->machine, o->uid);
+	if (o->resource == NULL && o->site.faction_id > 0)
+		return individual_point(self, o->site.faction_id, out);
 	if (world == NULL || quest == NULL || o->resource == NULL)
 		return FALSE;
 	resource = lf_quest_find_resource(quest, o->resource);
@@ -2138,15 +2237,28 @@ target_point(
 	}
 }
 
+/* what the walk grid's door links ask (door_links()) */
+typedef struct {
+	LfScene        *scene;
+	LfActionSystem *actions;   /* nullable */
+} DoorQuery;
+
+/* the walk grid's door links: action doors the walker can open (a locked
+ * closed door is a wall; nobody here picks locks) */
 static gboolean
 door_links(
 	guint64  load_id,
 	gpointer user_data
 ){
+	DoorQuery *query;
 	LfSceneObject *object;
 
-	object = lf_scene_find_object((LfScene *)user_data, load_id);
-	return object != NULL && lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_DOOR;
+	query = (DoorQuery *)user_data;
+	object = lf_scene_find_object(query->scene, load_id);
+	if (object == NULL || lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR)
+		return FALSE;
+	return query->actions == NULL || lf_action_system_is_open(query->actions, object) ||
+	       lf_action_system_get_door_lock(query->actions, object) <= 0;
 }
 
 static gfloat
@@ -2188,7 +2300,10 @@ path_corner(
 	    fabsf(self->path.start[1] - feet[1]) > PATH_CACHE_SLACK * 2.0f ||
 	    flat_distance(self->path.goal, goal) > PATH_GOAL_SLACK) {
 		g_autoptr(GError) error = NULL;
+		DoorQuery doors;
 
+		doors.scene = lf_world_get_scene(world);
+		doors.actions = lf_session_get_action_system(self->session);
 		path_clear(&self->path);
 		self->path.valid = TRUE;
 		self->path.space = g_strdup(space);
@@ -2197,8 +2312,23 @@ path_corner(
 		grid = lf_nav_grid_ensure_for_world(world, &error);
 		if (grid != NULL)
 			self->path.points = lf_nav_grid_find_path(grid, feet, goal, 0, door_links,
-			                                          lf_world_get_scene(world), NULL,
+			                                          &doors, NULL,
 			                                          &self->path.n_floats, NULL);
+		/* a goal off the grid (a door set in a wall): the path leads to
+		 * the floor beside it, the goal itself is the last corner */
+		if (grid != NULL && self->path.points == NULL) {
+			gfloat near[3];
+
+			if (lf_nav_grid_project_near(grid, goal, feet, PATH_NEAR_RADIUS, near))
+				self->path.points = lf_nav_grid_find_path(grid, feet, near, 0, door_links,
+				                                          &doors, NULL,
+				                                          &self->path.n_floats, NULL);
+			if (self->path.points != NULL) {
+				self->path.points = g_renew(gfloat, self->path.points, self->path.n_floats + 3);
+				memcpy(&self->path.points[self->path.n_floats], goal, sizeof(gfloat) * 3);
+				self->path.n_floats += 3;
+			}
+		}
 	}
 	/* the first corner not reached yet (the goal's own sample last) */
 	for (i = 0; self->path.points != NULL && i + 2 < self->path.n_floats; i += 3) {
@@ -2351,6 +2481,46 @@ resolve(
 	}
 }
 
+/*
+ * nearest_sited:
+ * The waypoint follows the sited objective nearest to the player on the
+ * world map (a quest whose conditions are alternatives, as S0000999's
+ * royal families, leads to the closest one); the first of equals, the
+ * first sited without a map pixel.
+ */
+static const LfQuestObjective *
+nearest_sited(
+	LfQuestGuidance *self,
+	GPtrArray       *objectives
+){
+	const LfQuestObjective *best;
+	gint64 best_distance;
+	gint x;
+	gint y;
+	guint i;
+
+	best = first_sited(objectives);
+	if (best == NULL || self->session == NULL || lf_session_get_world(self->session) == NULL ||
+	    !lf_world_get_map_pixel(lf_session_get_world(self->session), &x, &y))
+		return best;
+	best_distance = G_MAXINT64;
+	for (i = 0; i < objectives->len; i++) {
+		const LfQuestObjective *o;
+		gint64 distance;
+
+		o = (const LfQuestObjective *)g_ptr_array_index(objectives, i);
+		if (o->site.site_kind == LF_QUEST_SITE_NONE || o->site.map_x < 0 || o->site.map_y < 0)
+			continue;
+		distance = (gint64)(o->site.map_x - x) * (o->site.map_x - x) +
+		           (gint64)(o->site.map_y - y) * (o->site.map_y - y);
+		if (distance < best_distance) {
+			best = o;
+			best_distance = distance;
+		}
+	}
+	return best;
+}
+
 guint64
 lf_quest_guidance_get_focus(LfQuestGuidance *self)
 {
@@ -2392,7 +2562,7 @@ lf_quest_guidance_get_waypoint(
 	objectives = lf_quest_guidance_get_objectives(self, uid);
 	if (objectives->len == 0)
 		return NULL;
-	o = first_sited(objectives);
+	o = nearest_sited(self, objectives);
 	if (o == NULL)
 		o = (const LfQuestObjective *)g_ptr_array_index(objectives, 0);
 

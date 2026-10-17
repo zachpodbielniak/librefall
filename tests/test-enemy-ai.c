@@ -393,6 +393,24 @@ test_grid_regions(void)
 	g_assert_true(lf_nav_grid_project(r.grid, b, NULL));
 	g_assert_false(lf_nav_grid_project(r.grid, nowhere, NULL));
 	g_assert_false(lf_nav_grid_is_connected(r.grid, a, b));
+
+	/* M8: the floor nearest a point off the grid (a door in the first
+	 * room's east wall, 1.5 m up), in the region of a given position */
+	{
+		gfloat door[3] = { 5.0f, 1.5f, 0.0f };
+		gfloat near[3];
+
+		g_assert_true(lf_nav_grid_project_near(r.grid, door, a, 2.0f, near));
+		g_assert_cmpfloat(near[0], <=, 5.0f);
+		g_assert_cmpfloat(near[0], >=, 3.0f);
+		g_assert_cmpfloat(fabsf(near[1]), <, 0.1f);
+		g_assert_true(lf_nav_grid_is_connected(r.grid, a, near));
+		/* not reachable from the other room; too far for a small radius */
+		g_assert_false(lf_nav_grid_project_near(r.grid, door, b, 2.0f, NULL));
+		g_assert_false(lf_nav_grid_project_near(r.grid, nowhere, NULL, 2.0f, NULL));
+		g_assert_true(lf_nav_grid_project_near(r.grid, door, NULL, 2.0f, NULL));
+	}
+
 	path = lf_nav_grid_find_path(r.grid, a, b, 0, NULL, NULL, NULL, &n_floats, &error);
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
 	g_assert_null(path);

@@ -236,6 +236,34 @@ lf_nav_grid_project(
 );
 
 /**
+ * lf_nav_grid_project_near:
+ * @self: an #LfNavGrid
+ * @position: (array fixed-size=3): a point, engine space (a door's
+ *   middle, a person standing on furniture)
+ * @from: (array fixed-size=3) (nullable): a feet position whose region
+ *   the sample must be in, %NULL for any
+ * @radius: how far (flat, metres) from @position to look
+ * @out: (out caller-allocates) (array fixed-size=3) (optional): the
+ *   sample found
+ *
+ * The walkable sample nearest to @position within @radius (floors at
+ * most %LF_NAV_GRID_CLIMB above it and 3 m below) that the feet at
+ * @from can reach, where a walker stands to use a door set in a wall
+ * or to reach something off the grid.  The quest guidance and the agent (M8) aim
+ * their paths there.
+ *
+ * Returns: %TRUE when a sample was found
+ */
+gboolean
+lf_nav_grid_project_near(
+	LfNavGrid    *self,
+	const gfloat *position,
+	const gfloat *from,
+	gfloat        radius,
+	gfloat       *out
+);
+
+/**
  * lf_nav_grid_get_region:
  * @self: an #LfNavGrid
  * @position: (array fixed-size=3): feet position, engine space

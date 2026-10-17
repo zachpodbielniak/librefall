@@ -239,6 +239,57 @@ test_objectives_item(void)
 	g_assert_cmpuint(objectives->len, ==, 0);
 }
 
+/* an invented quest asking for an individual at court and a level (M8 U8.9) */
+static const gchar *quest_court =
+	"Quest: TQCOURT\n"
+	"QRC:\n"
+	"QuestLogEntry:  [1010]\n"
+	"%qdt: Seek out the royal families.\n"
+	"\n"
+	"QBN:\n"
+	"--\tQuest start-up:\n"
+	"\tlog 1010 step 0\n"
+	"\n"
+	"_met_ task:\n"
+	"\twhen Sir_Testalot is available\n"
+	"\n"
+	"_grown_ task:\n"
+	"\tlevel 9 completed\n";
+
+/* "when NPC is available" is a court objective, "level N completed" the player's level */
+static void
+test_objectives_court(void)
+{
+	g_autoptr(LfTqmWorld) world = NULL;
+	g_autoptr(LfQuestMachine) machine = NULL;
+	g_autoptr(GPtrArray) objectives = NULL;
+	const LfQuestObjective *o;
+	guint64 uid;
+
+	world = lf_tqm_world_new();
+	machine = new_machine(world);
+	uid = start_text(machine, quest_court);
+	ticks(machine, 2);
+	objectives = lf_quest_objectives_collect(machine, uid);
+	g_assert_cmpuint(objectives->len, ==, 2);
+
+	/* the invented individual is faction 500: Cyndassa's court at Daggerfall */
+	o = find_objective(objectives, LF_QUEST_OBJECTIVE_TALK_TO);
+	g_assert_nonnull(o);
+	g_assert_null(o->resource);
+	g_assert_cmpstr(o->task, ==, "met");
+	g_assert_cmpint(o->site.site_kind, ==, LF_QUEST_SITE_DUNGEON);
+	g_assert_cmpint(o->site.faction_id, ==, 500);
+	g_assert_cmpint(o->site.map_x, ==, 207);
+	g_assert_cmpint(o->site.map_y, ==, 213);
+
+	o = find_objective(objectives, LF_QUEST_OBJECTIVE_CLEAR_LEVEL);
+	g_assert_nonnull(o);
+	g_assert_cmpint(o->total, ==, 9);
+	g_assert_cmpint(o->count, ==, 5);
+	g_assert_cmpstr(o->text, ==, "Reach level 9");
+}
+
 /* a "pc at" whose task the quest clears again stays done for the guidance */
 static void
 test_objectives_reached(void)
@@ -1353,6 +1404,7 @@ main(
 	g_test_add_func("/quest-guidance/objectives/collect", test_objectives_collect);
 	g_test_add_func("/quest-guidance/objectives/item", test_objectives_item);
 	g_test_add_func("/quest-guidance/objectives/reached", test_objectives_reached);
+	g_test_add_func("/quest-guidance/objectives/court", test_objectives_court);
 	g_test_add_func("/quest-guidance/log/filters", test_log_filters);
 	g_test_add_func("/quest-guidance/tracking", test_tracking);
 	g_test_add_func("/quest-guidance/abandon-reclaim", test_abandon_reclaim);

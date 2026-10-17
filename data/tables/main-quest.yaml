@@ -18,11 +18,18 @@
 #                   of S0000016's place (Template's Quests-Places note:
 #                   the place names 0xc352 / 0xfa01, the teleport the
 #                   Crux).
+#   courts          where the story's individuals (FACTION.TXT type 15)
+#                   hold court: [faction id, map pixel x, map pixel y] of
+#                   the location whose dungeon (palace, castle, tower or
+#                   lair) their static NPC stands in.  The quest guidance
+#                   (M8) points "when NPC is available" objectives there;
+#                   measured from the user's data by the certification
+#                   walk (tests/certify/lib/mainquest.lua).
 # See docs/quests/main-quest.org.
 provenance:
   source: "Daggerfall Unity Internal/DaggerfallDungeon.cs (IsMainStoryDungeon), Game/PlayerEnterExit.cs (SpecialAreaCheck), Game/Questing/Place.cs (MantellanCrux 50000), StreamingAssets/Tables/Quests-Places.txt (Mantellan_Crux)"
   license: "MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
-  notes: "map ids, block names and place ids only"
+  notes: "map ids, block names and place ids only; courts: faction ids and map pixels measured by librefall (AGPL-3.0-or-later)"
 data:
   story-dungeons:
     - 187853213
@@ -45,3 +52,21 @@ data:
     site: 50000
     classic-p1: 0xc352
     classic-p2: 0xfa01
+  courts:
+    - [382, 397, 343]   # Sentinel
+    - [380, 397, 343]
+    - [381, 397, 343]
+    - [383, 397, 343]
+    - [390, 859, 244]   # Wayrest
+    - [391, 859, 244]
+    - [392, 859, 244]
+    - [393, 859, 244]
+    - [394, 859, 244]
+    - [364, 207, 213]   # Daggerfall
+    - [365, 207, 213]
+    - [366, 207, 213]
+    - [500, 207, 213]
+    - [357, 892, 146]   # Orsinium
+    - [303, 966, 50]    # Shedungent
+    - [363, 718, 204]   # Direnni Tower
+    - [305, 958, 450]   # Scourg Barrow

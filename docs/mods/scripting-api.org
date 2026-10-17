@@ -499,7 +499,7 @@ The session's weather: =current()=, =set(nick)=, =slot(climate)=, =set_slot(clim
 
 ** lf.guidance (=src/scripting/lf-script-api-guidance.c=, M8 U8.2; [[file:../quests/guidance.org][quests/guidance.org]])
 
-The session's =LfQuestGuidance=.  Uids are numbers; positions are engine space ="x,y,z"= strings (one unit about a metre).  Calls that take an optional =uid= use the focus (the first tracked quest with a site) without one.
+The session's =LfQuestGuidance=.  Uids are numbers (an optional uid may also be its digits as a string, as =string.gmatch= over =tracked()= yields them; other text raises); positions are engine space ="x,y,z"= strings (one unit about a metre).  Calls that take an optional =uid= use the focus (the first tracked quest with a site) without one.
 
 | Function | Returns |
 |----------+---------|
@@ -513,6 +513,7 @@ The session's =LfQuestGuidance=.  Uids are numbers; positions are engine space =
 | =abandon(uid)=, =reclaim(uid)= | boolean; a refusal is logged ("is part of the main quest", a denying hook, ...) |
 | =abandoned()= | abandoned uids, comma separated |
 | =waypoint([uid])= | ="step\|x,y,z\|distance\|label\|uid"= (the position and distance empty without a position), =nil= without an objective |
+| =place([uid])= | ="map_x,map_y"= of the waypoint's site (the =travel= step's destination for =lf.travel.go=), =nil= without one (M8 U8.9) |
 | =step([uid])= | the =LfQuestWaypointStep= nick: =none=, =travel=, =exit=, =enter=, =target=, =here=, =area=; =nil= |
 | =position([uid])=, =target([uid])= | where to go next / the final target in this space, ="x,y,z"=, =nil= |
 | =distance([uid])= | to the position, -1 without one |

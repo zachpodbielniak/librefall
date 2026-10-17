@@ -59,6 +59,9 @@
 /* how far below a marker the floor may be (engine units) */
 #define MARKER_GROUND_DROP (4.0f)
 
+/* inside buildings the floor probe starts this far below a marker (grounded()) */
+#define MARKER_UNDER_CEILING (0.5f)
+
 /* the Thieves Guild and the Dark Brotherhood never host random quests */
 #define FACTION_THIEVES_GUILD     (42)
 #define FACTION_DARK_BROTHERHOOD  (108)
@@ -2585,22 +2588,42 @@ spawn_point(
 	feet[2] += 5.0f * sinf(angle);
 }
 
-/* a marker lowered onto the floor below it, when the floor is found */
+/*
+ * grounded:
+ * A marker lowered onto the floor below it, when the floor is found.
+ * Inside buildings (@from_below) the classic editor markers hang at the
+ * room's ceiling height (y -40 in a 3.2 m room) and the game drops what
+ * stands there to the floor; the collision here is double sided, so a
+ * probe from the marker itself would stop on the ceiling's plane, the
+ * very surface Daggerfall Unity's one-sided ray passes.  The probe then
+ * starts half a metre below the marker (under the ceiling's slab and its
+ * beams), and only when that finds nothing (a
+ * marker at floor level) from the marker.
+ */
 static void
 grounded(
 	LfQuestSessionWorld *self,
 	const gfloat        *marker,
+	gboolean             from_below,
 	gfloat              *feet
 ){
 	LfCollisionWorld *collision;
+	gfloat below[3];
 	gfloat height;
 
 	feet[0] = marker[0];
 	feet[1] = marker[1];
 	feet[2] = marker[2];
 	collision = lf_world_get_collision(lf_session_get_world(self->session));
-	if (collision != NULL && lf_collision_world_probe_ground(collision, marker, MARKER_GROUND_DROP,
-	                                                          &height))
+	if (collision == NULL)
+		return;
+	memcpy(below, marker, sizeof(below));
+	below[1] -= MARKER_UNDER_CEILING;
+	if (from_below && lf_collision_world_probe_ground(collision, below, MARKER_GROUND_DROP, &height)) {
+		feet[1] = height;
+		return;
+	}
+	if (lf_collision_world_probe_ground(collision, marker, MARKER_GROUND_DROP, &height))
 		feet[1] = height;
 }
 
@@ -2673,7 +2696,8 @@ where_to_put(
 		return;
 	}
 	index = marker >= 0 ? (guint)marker % markers->len : spread % markers->len;
-	grounded(self, g_array_index(markers, LfQuestMarker, index).position, feet);
+	grounded(self, g_array_index(markers, LfQuestMarker, index).position,
+	         site->site_kind == LF_QUEST_SITE_BUILDING, feet);
 }
 
 static void foe_spawned(LfQuestSessionWorld *self, LfEnemy *enemy, guint64 uid, guint foe);
@@ -3310,7 +3334,8 @@ world_teleport(
 			 * where a marker would be; Daggerfall Unity's text says
 			 * "marker 0": an index past the markers is the first one */
 			index = (guint)marker < markers->len ? (guint)marker : 0u;
-			grounded(self, g_array_index(markers, LfQuestMarker, index).position, feet);
+			grounded(self, g_array_index(markers, LfQuestMarker, index).position,
+			         site->site_kind == LF_QUEST_SITE_BUILDING, feet);
 			lf_session_teleport_player(self->session, feet);
 		}
 	}
