@@ -70,6 +70,10 @@ struct _LfItem {
 	gboolean             identified;
 	guint32              time_rerolled;
 	guint32              time_leech;
+
+	/* M11 (U11.1): tier, affixes, sockets, marks; NULL until the first
+	 * gear change (lf-item-gear.c) */
+	LfItemGear          *gear;
 };
 
 G_DEFINE_FINAL_TYPE(LfItem, lf_item, G_TYPE_OBJECT)
@@ -134,6 +138,7 @@ lf_item_finalize(GObject *object)
 	g_array_unref(LF_ITEM(object)->enchantments);
 	g_array_unref(LF_ITEM(object)->custom);
 	g_free(LF_ITEM(object)->custom_name);
+	g_clear_pointer(&LF_ITEM(object)->gear, lf_item_gear_free);
 	G_OBJECT_CLASS(lf_item_parent_class)->finalize(object);
 }
 
@@ -851,18 +856,30 @@ lf_item_is_shield(LfItem *self)
  * material (leather 3, chain 6, plate by metal); shoes and boots are
  * leather.
  */
+static gint base_armor_value(LfItem *self);
+
 gint
 lf_item_get_armor_value(LfItem *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM(self), 0);
+
+	if (!lf_item_template_table_is_armor_piece(self->templates, self->group, self->template_index))
+		return 0;
+	/* M11: armour affixes add to the piece's own armour */
+	if (self->gear != NULL && self->gear->affixes->len > 0)
+		return MAX(0, base_armor_value(self) + lf_item_get_affix_total(self, LF_AFFIX_KIND_ARMOR, -1));
+	return base_armor_value(self);
+}
+
+/* the piece's armour from its material or shield (DFU) */
+static gint
+base_armor_value(LfItem *self)
 {
 	LfItemMaterialRules rules;
 	gint leather;
 	gint chain;
 	gint shield;
 
-	g_return_val_if_fail(LF_IS_ITEM(self), 0);
-
-	if (!lf_item_template_table_is_armor_piece(self->templates, self->group, self->template_index))
-		return 0;
 	if (self->group == LF_ITEM_GROUP_ARMOR &&
 	    lf_item_template_table_get_shield(self->templates, self->template_index, &shield, NULL))
 		return shield;
@@ -944,6 +961,9 @@ lf_item_is_stackable_with(
 	    self->message != other->message)
 		return FALSE;
 	if (lf_item_is_enchanted(self) || lf_item_is_enchanted(other))
+		return FALSE;
+	/* M11: rolled gear never stacks */
+	if (self->gear != NULL || other->gear != NULL)
 		return FALSE;
 	/* M7: quest items never stack (DFU IsStackable: IsQuestItem) */
 	if (self->quest_uid != 0 || other->quest_uid != 0)
@@ -1118,6 +1138,10 @@ lf_item_save_state(LfItem *self)
 	g_variant_builder_add(&builder, "{sv}", "record", g_variant_new_int32(self->record));
 	g_variant_builder_add(&builder, "{sv}", "enchantments", g_variant_builder_end(&enchantments));
 	g_variant_builder_add(&builder, "{sv}", "magic", magic_save_state(self));
+	/* M11: the layout version and the gear part (absent: never rolled) */
+	g_variant_builder_add(&builder, "{sv}", "version", g_variant_new_uint32(LF_ITEM_STATE_VERSION));
+	if (self->gear != NULL)
+		g_variant_builder_add(&builder, "{sv}", "gear", lf_item_gear_save_state(self));
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }
 
@@ -1149,7 +1173,9 @@ lf_item_new_from_state(
 	GError              **error
 ){
 	g_autoptr(GVariant) enchantments = NULL;
+	g_autoptr(GVariant) gear = NULL;
 	LfItem *self;
+	guint state_version;
 	guint64 uid;
 	gint template_index;
 	gint group;
@@ -1220,6 +1246,21 @@ lf_item_new_from_state(
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "item state: no enchantments");
 		return NULL;
 	}
+	/* M11: no "version" is the v0.1.0 layout (1); newer layouts are a
+	 * later release's and never read back */
+	if (!g_variant_lookup(state, "version", "u", &state_version))
+		state_version = 1;
+	if (state_version < 1 || state_version > LF_ITEM_STATE_VERSION) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE,
+		            "item state: layout version %u is not 1 .. %u", state_version,
+		            (guint)LF_ITEM_STATE_VERSION);
+		return NULL;
+	}
+	gear = g_variant_lookup_value(state, "gear", NULL);
+	if (gear != NULL && !g_variant_is_of_type(gear, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "item state: \"gear\" is not an a{sv}");
+		return NULL;
+	}
 
 	/* --- build --- */
 	self = (LfItem *)g_object_new(LF_TYPE_ITEM, NULL);
@@ -1253,6 +1294,10 @@ lf_item_new_from_state(
 		magic = g_variant_lookup_value(state, "magic", G_VARIANT_TYPE_VARDICT);
 		if (magic != NULL)
 			magic_restore_state(self, magic);
+	}
+	if (gear != NULL && !lf_item_gear_restore_state(self, gear, error)) {
+		g_object_unref(self);
+		return NULL;
 	}
 	return self;
 }
@@ -1500,4 +1545,34 @@ lf_item_set_time_health_leech(
 	g_return_if_fail(LF_IS_ITEM(self));
 
 	self->time_leech = classic_minute;
+}
+
+/* =========================================================================
+ * M11: the gear part (the rest lives in lf-item-gear.c)
+ * ========================================================================= */
+
+LfItemGear *
+lf_item_gear_peek(LfItem *self)
+{
+	return self->gear;
+}
+
+LfItemGear *
+lf_item_gear_ensure(LfItem *self)
+{
+	if (self->gear == NULL) {
+		self->gear = g_new0(LfItemGear, 1);
+		self->gear->affixes = g_array_new(FALSE, TRUE, sizeof(LfItemAffixRecord));
+		self->gear->sockets = g_ptr_array_new_with_free_func(g_free);
+	}
+	return self->gear;
+}
+
+void
+lf_item_set_max_condition_private(
+	LfItem *self,
+	gint    max_condition
+){
+	self->max_condition = MAX(0, max_condition);
+	self->condition = MIN(self->condition, self->max_condition);
 }

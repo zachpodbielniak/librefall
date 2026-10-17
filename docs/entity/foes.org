@@ -1,0 +1,150 @@
+#+title: Elite and champion foes, Meaner Monsters
+#+description: How a spawn becomes an elite or a champion, the naming rule, the champions' powers, their loot and the plain-foe cap, Meaner Monsters, what is saved, the hook and the script API (M11 U11.2)
+#+authors: Zach Podbielniak
+#+categories: librefall entity foes m11
+#+created: 2026-10-17T16:00:00-04:00
+#+updated: 2026-10-17T16:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M11 unit U11.2 ("Foes" of the [[file:../roadmap.org][roadmap]]'s milestone 11).  Now and then a freshly spawned foe stands as an *elite* (stronger, named, glowing, with better loot) or, more rarely, as a *champion* (stronger still, with one to three powers).  Ordinary foes can be held to a best tier of loot, and the Meaner Monsters mod's harder monster table can be switched on.  Everything is off in a plain run: Daggerfall's foes, as classic has them.
+
+| Piece | Where |
+|-------+-------|
+| ranks, powers, the naming rule, the promotion roll, Meaner Monsters' table | =src/foes/lf-foe-rank.h= (=LfFoeRank=, =LfFoeAffix=, =lf_foe_roll_rank()=, =lf_foe_make_name()=, =lf_foe_meaner_monsters_apply()=) |
+| a session's special foes | =src/foes/lf-foes.h= (=LfFoes=, object data of the session, =lf_foes_attach()=) |
+| what a foe stands as | =src/entity/lf-enemy.h= (the M11 block: =lf_enemy_get_rank()= .. =lf_enemy_set_summoner()=; saved in the entity record's ="foe"=) |
+| the glow and the size | =src/entity/lf-mobile-billboard.h= (=lf_mobile_billboard_set_scale()=, =lf_mobile_billboard_set_highlight()=) |
+| the badge | the target frame (=HudTargetFrameBadge=, [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]) |
+| the boss source of their bodies | =src/gear/lf-gear.c= reads the =rank= of =loot-generated= ([[file:../items/tiers.org][items/tiers.org]]) |
+| scripts | =lf.foes.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) |
+| the built-in mod | =data/mods/meaner-monsters= ([[file:../mods/builtin-mods.org][mods/builtin-mods.org]]) |
+
+* Where it comes from
+
+Daggerfall Online (MIT) promotes a fresh foe to an elite on a per-spawn chance (=src/systems/eliteFoes.js=: five times its health, three times its blows, a quarter larger, glowing, a gear drop of its own, never under level 3, never the city watch or an ally) and gives about one foe in fourteen a champion's trait (=src/systems/champions.js=: Mighty, Stalwart, Swift, Vampiric, Thorned), names special foes in one place (=src/systems/foeTitle.js=) and caps an ordinary foe's body (=src/systems/foeLootCap.js=: three items, a rarity ladder).  librefall re-derives the shape on its own numbers: an elite is the common special foe and a champion the rare one with powers of its own (swift, shielding, fire aura, summoner, teleporter); every special foe is named by one rule from our own word lists; the plain cap is a tier cap on gear tiers.  No code is copied; see [[file:../licenses.org][licenses.org]].
+
+Meaner Monsters 1.5.2 for Daggerfall Unity (Ralzar, "Hazelnut & Ralzar", MIT) is ported table for table: [[*Meaner Monsters][below]].
+
+* The promotion
+
+On =entity-spawned= (priority -1000, before mods see the spawn) =LfFoes= takes every enemy that is not =restored=:
+
+1. with =foes.meaner-monsters=, Meaner Monsters' row (=lf_enemy_apply_meaner_monsters()=);
+2. the roll (=lf_foes_roll_rank()=) for an *eligible* foe: alive, hostile (never a passive one), not the city watch (146), not a champion's summon, still plain;
+3. for elites or champions, =lf_foes_promote()=;
+4. its look (=lf_foes_apply_look()=).
+
+A restored foe (a later visit, a save) is never rolled again: its record says what it is, and only its look is applied.
+
+** The roll
+
+=lf_foe_roll_rank(level, min_level, elite, champion, random)=: a foe below =foes.min-level= (3), or with both chances 0, is plain and *no number is drawn* (the session's stream is untouched, so a plain run replays as before).  Otherwise one draw =0 .. 999=: below the champion chance a champion (its powers drawn next), below the sum of both an elite, else plain.  The chances are per mille: =foes.elite-chance= (50, Daggerfall Online's one in twenty) while =foes.elites= is on, =foes.champion-chance= (15) while =foes.champions= is on.  The session's =LfRandom= draws, so a seed replays the same promotions.
+
+A champion has one power below level 10, two below 20, three from 20 (=lf_foe_affixes_for_level()=), drawn without repetition (=lf_foe_roll_affixes()=).
+
+** What changes
+
+| | Elite | Champion |
+|-+-------+----------|
+| health | times =foes.elite-health= (3), full | times =foes.champion-health= (4), full |
+| damage | its hits times =foes.elite-damage= (1.5) | times =foes.champion-damage= (1.75) |
+| name | "Given the Epithet" | "Given the Epithet" (the epithet of its first power) |
+| glow (=foes.glow=) | gold, drawn 1.15 times its size | its first power's colour, 1.25 times; blue while its shield is up |
+| powers | none | 1 .. 3 |
+| loot | one extra weapon or armour piece, 20 .. 60 gold a level, gear tiers as a boss | two extra pieces, 40 .. 100 gold a level, as a boss |
+
+The damage scale is applied on the =damage= hook (priority -100) to every hit whose attacker is the foe: its blows, arrows, spells and a fire aura's burns.  The glow is the billboard's tint drawn emissive (unlit) while alive; a body is drawn plainly.
+
+** The naming rule
+
+One rule for every special foe (=lf_foe_make_name()=): *"Given the Epithet"*.  The given name comes from the humanoid list (a class foe: Aldric, Bronwe, Casimir, ...) or the creature list (Grawl, Skarn, Mirefang, ...), the epithet from the elites' list (Cruel, Unbroken, Grim, ...) or the list of a champion's first power:
+
+| Power | Epithets |
+|-------+----------|
+| swift | Swift, Fleet, Quick, Darting, Windrunner, Lightfoot, Hasty, Blur |
+| shielding | Warded, Shielded, Bulwark, Unscathed, Aegis, Stonehide, Steadfast, Impervious |
+| fire aura | Burning, Ashen, Smouldering, Flamebearer, Scorched, Cinderborn, Kindled, Blazing |
+| summoner | Caller, Gatherer, Many, Swarmlord, Beckoner, Packleader, Hivemind, Conjurer |
+| teleporter | Blinking, Unseen, Shifting, Wanderer, Phantom, Elusive, Fleeting, Displaced |
+
+Both picks are a hash (FNV-1a with an avalanche) of the seed =lf_foe_name_seed(load id, mobile id)=: the same spawn always gets the same name, a champion's given name is the one an elite of the same spawn would have had.  The name replaces the entity's name (the world tooltip, the corpse, the death line); the kind's name stays =lf_enemy_get_kind_name()= and the target frame's badge says it.
+
+* The champions' powers
+
+=lf_foes_update()= runs every =post-update= over the living champions of the active space.  A champion *fights* while it is hostile and the living player is within =LF_FOES_ENGAGE_RANGE= (20 m).  The clocks are object data of the foe and not saved (a reload starts every cycle again).  =LfFoes::power= reports each act.
+
+| Power | What it does |
+|-------+--------------|
+| =swift= | thirty more Speed (capped at 100) at the promotion: it runs and attacks sooner (the AI's own Speed rules) |
+| =shielding= | while fighting, a ward for the first =LF_FOES_SHIELD_SECONDS= (4) of every =LF_FOES_SHIELD_CYCLE= (12): hits on it are cut to =LF_FOES_SHIELD_TAKEN= (a quarter, at least 1); it glows blue meanwhile; the ward drops when the fight ends |
+| =fire-aura= | every =LF_FOES_AURA_SECONDS= (1), fighting or not, the player within =LF_FOES_AURA_RANGE= (3 m) takes 1 + level / 3 spell damage (times its damage scale) |
+| =summoner= | while fighting, a minion every =LF_FOES_SUMMON_SECONDS= (10; the first after a third of it), at most =LF_FOES_SUMMON_MAX= (2) alive: a rat below level 6, a spider below 12, a skeletal warrior below 18, else a zombie (its own kind when the catalog lacks it), 1.5 m from it, hostile, aimed at the player; a minion is never promoted and its body is empty |
+| =teleporter= | while fighting, every =LF_FOES_TELEPORT_SECONDS= (6), when the player is farther than 4 m: it blinks to =LF_FOES_TELEPORT_LANDING= (2 m) from the player on the player's side of it (short of a wall between them, on the player's floor height) |
+
+* Loot
+
+=LfFoes= handles =loot-generated= twice and =loot-tier= once:
+
+- *early* (priority -2000, before gear tiers roll at -1000): a summon's body is emptied; an elite's or a champion's body takes its extra drop (the pieces from =lf_item_builder_create_random_weapon()= / =_armor()= at its level, the gold); a plain body's cap is noted;
+- gear tiers (=loot.tiers=) roll the body: an elite's or a champion's as a *boss* (the loot system's =rank= field; =source= ="boss"=), so their pieces (the extra ones too) take the boss's better odds;
+- *the cap* (=foes.plain-loot-cap=, an =LfItemTier= nick; =none= by default): every =loot-tier= roll of a plain body (=source= ="corpse"=) above the cap is lowered to it (priority 1000, after mods); *late* (priority 1000) a piece that still stands above it (a creature theme's signature legendary) leaves the body.  A boss's body (a Daedra, level 18 and up: gear's own rule) is never capped, nor are elites and champions; artifacts are never touched.
+
+* Meaner Monsters
+
+Meaner Monsters 1.5.2 (Ralzar, MIT) rewrote Daggerfall Unity's enemy table at start: "Buffs many monsters.  Debuffs rats, bats and zombies."  librefall folds its rows in their order (=lf_foe_meaner_monsters_apply()=) and applies them to each monster spawned while =foes.meaner-monsters= is on (=lf_enemy_apply_meaner_monsters()=): the row over the foe's own copy of its definition, then its level, a health roll in the new range and its armour.  Monsters standing when it is switched on, and saved ones, keep what they were (as the mod applies at start).
+
+| Monster (id) | Level | Health | Armour | Damage |
+|--------------+-------+--------+--------+--------|
+| rat (0) | 1 | 15 .. 25 | 8 | 1 .. 4 |
+| giant bat (3) | 2 | 5 .. 15 | 4 | 1 .. 4 |
+| grizzly bear (4) | (kept) | 50 .. 100 | 7 | 1 .. 2, 8 .. 12, 10 .. 20 |
+| sabertooth tiger (5) | (kept) | 40 .. 80 | 2 | 8 .. 15, 8 .. 20, 10 .. 25 |
+| spider (6) | 2 | 20 .. 50 | 6 | 4 .. 10 |
+| orc (7) | 6 | 30 .. 60 | 5 | 8 .. 15 |
+| werewolf (9) | 8 | 25 .. 50 | 1 | 8 .. 10, 8 .. 10, 15 .. 30 |
+| orc sergeant (12) | 9 | 40 .. 100 | 2 | 10 .. 30 |
+| wereboar (14) | 8 | 80 .. 120 | 7 | 5 .. 8, 5 .. 8, 10 .. 25 |
+| giant (16) | 10 | 150 .. 200 | 5 | 10 .. 30 |
+| zombie (17) | 5 | 60 .. 100 | 7 | 1 .. 5 |
+| mummy (19) | 15 | 120 .. 190 | -2 | 5 .. 15 |
+| giant scorpion (20) | 4 | 15 .. 70 | 2 | 10 .. 15 |
+| orc shaman (21) | 15 | 50 .. 110 | 6 | 8 .. 30 |
+| orc warlord (24) | 19 | 80 .. 150 | -5 | 15 .. 50 |
+| vampire ancient (30) | 20 | 80 .. 200 | -5 | 25 .. 60 |
+| daedra lord (31) | 21 | 100 .. 240 | -10 | 40 .. 100 |
+| lich (32) | 20 | 60 .. 200 | -8 | 80 .. 110 |
+| ancient lich (33) | 21 | 80 .. 210 | -12 | 100 .. 130 |
+| fire atronach (35) | 21 | 25 .. 130 | 6 | 5 .. 15 |
+| dragonling (40) | 21 | 140 .. 250 | -12 | 50 .. 150 |
+
+Kept as the mod has it: the four rows it lists under id 35 (commented as the fire, iron, flesh and ice atronachs) are applied in order, so the fire atronach ends with the last one's values and 36 .. 38 are untouched; the "Large Dragonling" name is never applied; its dead =pco= table is not carried.  Its sprite scales are kept with =foes.meaner-sizes= (on): the werewolf and the wereboar 1.2, the dragonling 2.5 (its corpse file needs a texture replacement and is not carried).  The built-in mod =meaner-monsters= switches the option on.
+
+* Saved
+
+Each enemy record (=lf_entity_save_state()=, in the =entities= section, version 3) carries a ="foe"= dictionary: =rank= (nick), =affixes= (=as=, power nicks), =damage-scale= (=d=), =meaner= (=b=), =summoner= (=t=, 0 none), =kind-name= (=s=).  The name, health, level, armour and Speed are the entity's own fields.  On a restore the record is validated (an unknown rank or power, a damage scale outside 0 .. 100, a ="foe"= that is not a dictionary are =LF_ERROR_INVALID_DATA=) and Meaner Monsters' row is applied to the definition again.  A record without ="foe"= is a plain foe.  The step =entities= 2 -> 3 gives every record of an older save a plain ="foe"= ([[file:../save/conversion.org][save/conversion.org]]).
+
+* The hook
+
+=enemy-promoted= (transform; subject: the =LfEnemy=) fires in =lf_foes_promote()= before anything changes.  Fields =rank= (="elite"= or ="champion"=; set ="plain"= to cancel), =name= and =affixes= (comma separated nicks) are read back; =load-id=, =mobile-id=, =level= and =kind-name= are for reading.  A champion left without powers gets =swift=.  See [[file:../hooks/reference.org][hooks/reference.org]].
+
+* Options
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =foes.elites= | =false= | elites spawn |
+| =foes.champions= | =false= | champions spawn |
+| =foes.elite-chance= | 50 | per mille of eligible spawns |
+| =foes.champion-chance= | 15 | per mille, drawn first |
+| =foes.min-level= | 3 | the lowest level a special foe has |
+| =foes.elite-health=, =foes.elite-damage= | 3, 1.5 | an elite's factors |
+| =foes.champion-health=, =foes.champion-damage= | 4, 1.75 | a champion's factors |
+| =foes.glow= | =true= | the glow and the larger sprite |
+| =foes.plain-loot-cap= | =none= | the best tier of a plain foe's body (with =loot.tiers=) |
+| =foes.meaner-monsters= | =false= | Meaner Monsters' table |
+| =foes.meaner-sizes= | =true= | its larger sprites |
+
+* Tests
+
+=tests/test-foes.c=: the odds of 40 000 seeded rolls, the floor (no draw), the off switches and clamps, the powers per level; the naming rule's determinism, its spread and its lists; affix strings and their refusals; Meaner Monsters' rows (the id-35 quartet, -1 fields, unlisted ids) and a spawned rat and werewolf; promotion in a session (off, elites and champions certain, the hook's rename and cancel, health, the elite's blows, the look and =foes.glow=, passive foes); every power on a synthetic session (the swift Speed, the shield's cycle and its quarter hits, the aura's burns in and out of reach, the summoner's two minions, their empty bodies and the replacement, the teleporter's blink); the extra loot, the boss source and the plain cap; the record's ="foe"=, its four refusals, a record without it, a save round trip with the look restored; the target frame's badge; =lf.foes= from Lua.  =/save-migration/v2/foe-states= loads =tests/fixtures/saves/v2/brood.yaml=.  =/builtin-mods/meaner-monsters=.  =tests/window/m11-foes.lua= shows an elite and a champion with their badges in the target frame.

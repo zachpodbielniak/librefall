@@ -72,6 +72,8 @@ An emptied container is no longer shown.  The keys act only while the plaque sho
 
 =ui.target-frame=: a frame at the top with the foe's name, level and a health bar.  =LfTargetFrame='s rules: a living foe under the crosshair is the target at once; when the crosshair leaves it, a foe the player hit stays =LF_TARGET_FRAME_HIT_SECONDS= (8 s, every hit restarts it), a foe only looked at =LF_TARGET_FRAME_LOOK_SECONDS= (1 s); a hit (=damage-applied= with the player as attacker) on another foe while looking at none makes that one the target; a target that died stays =LF_TARGET_FRAME_DEAD_SECONDS= (1.5 s) with an empty bar.  Foes are held weakly.
 
+M11 (U11.2): an elite's or a champion's name ("Grawl the Cruel") is drawn in its rank's colour (elites gold, champions orange-red) and a badge line under it names the rank, the kind and a champion's powers (=HudTargetFrameBadge=: "Elite Orc Warlord", "Champion Spider: Swift, Fire aura"; =lf_foes_describe()=, [[file:../entity/foes.org][entity/foes.org]]); a plain foe has no badge.
+
 * The pickup feed
 
 =ui.pickup-feed=: what the player takes (=item-picked-up=: the quick loot, the loot window, scripts) scrolls in at the bottom right, newest at the bottom, for =LF_PICKUP_FEED_SECONDS= (4 s), fading over the last second; =LF_PICKUP_FEED_ROWS= (6) rows.  Gold is summed in one row ("+ 47 gold"), more of the same item adds to its row ("+ Arrow x 30") while it shows.

@@ -747,6 +747,64 @@ Map pins, the way out, the dungeon sense and the lever echo.  The HUD functions 
 | =sense_marks()=, =sense_left()=, =sense_cooldown()= | ="kind x y z;..."= nearest first; seconds shown; seconds to wait |
 | =echo(load_id)=, =echoes()=, =echo_text()= | an echo mark on an object (boolean); the marks shown; the echo's message or =nil= |
 
+** lf.gear and the lf.items tier accessors (=src/scripting/lf-script-api-gear.c=, M11 U11.1; [[file:../items/tiers.org][items/tiers.org]])
+
+Gear tiers.  Items are named by uid (a decimal string or an integer): the player's inventory first, then the containers of the active space.  The services raise the refusal's sentence (=LF_ERROR_NOT_ALLOWED=) and fire =inventory-changed= (reason =gear=); they do not ask the place (the windows do: =available()=).  =banner=, =show_banner=, =codex_open= and =codex_line= need the windowed game.
+
+In =lf.items= (listed in the items table):
+
+| Function | Returns |
+|----------+---------|
+| =tier(uid)=, =item_level(uid)= | the tier's nick (="none"= .. ="artifact"=), the item level (0: never rolled) |
+| =affixes(uid)= | one line per affix: ="kind id param value source"= (=param= the attribute or skill nick, ="-"=) |
+| =affix_total(uid, kind[, param])= | the sum of the item's affixes of a kind (and attribute or skill) |
+| =describe(uid)= | the tooltip's tier lines (="" for an untiered item) |
+| =sockets(uid)= | ="empty,ruby"=, ="" without sockets |
+| =legendary(uid)=, =set(uid)=, =hone(uid)=, =cursed(uid)= | the record's id, the set's id (=nil= none), the hones, a curse holds it |
+| =locked(uid[, locked])=, =junk(uid[, marked])= | the lock, the junk filter's verdict (setting the lock or the player's mark when given) |
+| =tier_color(tier)= | ="#rrggbb"= |
+
+In =lf.gear=:
+
+| Function | Returns |
+|----------+---------|
+| =enabled()= | =loot.tiers= |
+| =roll(uid[, tier[, level]])= | a roll at =level= (or the tier given) on an eligible item: the tier it took, =nil= when not eligible |
+| =roll_tier(level[, source[, theme]])= | a tier nick from the session's stream (counts for the drought) |
+| =threshold(tier, level[, source[, theme]])= | the per mille of the next roll for a tier and better |
+| =drought([count])=, =drought_bonus()= | the counter (sets it when given), the per mille it adds to uncommon |
+| =codex_seen(tier)=, =codex_legendaries()=, =codex_record(uid)= | pieces of a tier found, the legendaries found (="a,b"=), records a piece |
+| =material(name)=, =materials()=, =essence()= | a material's count, ="name=count,..."=, the magicka essence |
+| =available(service)= | the player's place offers a service (="hone"=, ="scry"=, ="lift-curse"=, ="sell-junk"=, ...) |
+| =hone_cost(uid)=, =scry_cost(uid)=, =lift_cost(uid)= | gold, -1 when the service does not apply |
+| =hone(uid)=, =scry(uid)=, =lift_curse(uid)=, =reforge(uid)= | =true= (pays; refusals raise) |
+| =salvage(uid)=, =disenchant(uid)= | the material count, the essence gained (the item is gone) |
+| =socket(uid, socket, gem_uid)= | =true= when the gem is set (sockets count from 0) |
+| =junk()= | the junk filter's uids (="12,40"=) |
+| =legendary(id[, level])= | the uid of a legendary's signature piece put into the player's inventory |
+| =set_pieces(set)= | the pieces of a gear set the player wears |
+| =banner()=, =show_banner(uid)= | the pickup banner's text (=nil= hidden), shows it for an item |
+| =codex_open()=, =codex_line(row)= | opens the loot codex window (=loot.tiers=), a row's text of the open codex |
+
+** lf.foes (=src/scripting/lf-script-api-foes.c=, M11 U11.2; [[file:../entity/foes.org][entity/foes.org]])
+
+Elite and champion foes.  Foes are named by load id (as =lf.entity=); an id that is not an enemy of the active space raises.  Ranks are =LfFoeRank= nicks (=plain=, =elite=, =champion=), powers =LfFoeAffix= nicks (=swift=, =shielding=, =fire-aura=, =summoner=, =teleporter=), comma separated.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =rank(id)= | load id | the foe's rank nick | |
+| =affixes(id)= | load id | a champion's powers, comma separated (="" none) | |
+| =badge(id)= | load id | the target frame's badge line (="Elite Orc"=, ="Champion Orc: Swift, Fire aura"=), =nil= for a plain foe | =lf_foes_describe()= |
+| =kind_name(id)= | load id | the name of its kind (a special foe's own name is =lf.entity.name=) | |
+| =damage_scale(id)= | load id | the factor on the damage it deals | |
+| =meaner(id)= | load id | =true= when Meaner Monsters' row was applied to it | |
+| =promote(id, rank [, affixes])= | load id, =elite= or =champion=, optional powers (none: drawn for its level) | =true= when it became special | =lf_foes_promote()= (=enemy-promoted= runs); =false= for a dead or already special foe; raises for =plain= or an unknown power |
+| =shield_up(id)= | load id | =true= while a shielding champion's ward is up | |
+| =summons(id)= | load id | a champion's minions alive | |
+| =count([rank])= | none (elites and champions) or a rank | living special foes of the active space | |
+| =loot_cap()= | none | =foes.plain-loot-cap= as a tier nick (="none"=: no cap) | |
+| =make_name(rank, affixes, humanoid, seed)= | rank, powers, truthy for a person, a number | the naming rule's "Given the Epithet" (="" for =plain=) | =lf_foe_make_name()=; the same arguments, the same name |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

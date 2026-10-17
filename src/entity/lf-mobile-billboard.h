@@ -353,6 +353,62 @@ lf_mobile_billboard_is_spectral(LfMobileBillboard *self);
 void
 lf_mobile_billboard_release_gpu(LfMobileBillboard *self);
 
+/* --- M11 (U11.2): special foes and Meaner Monsters --- */
+
+/**
+ * lf_mobile_billboard_set_scale:
+ * @self: an #LfMobileBillboard
+ * @scale: the factor on the record's size (1: its own; clamped to
+ *   0.1 .. 10)
+ *
+ * An elite or a champion stands larger, as do Meaner Monsters' werewolf,
+ * wereboar and dragonling.  lf_mobile_billboard_get_size() (and so the
+ * hit cylinder) includes it.
+ */
+void
+lf_mobile_billboard_set_scale(
+	LfMobileBillboard *self,
+	gfloat             scale
+);
+
+/**
+ * lf_mobile_billboard_get_scale:
+ * @self: an #LfMobileBillboard
+ *
+ * Returns: the size factor (1 by default)
+ */
+gfloat
+lf_mobile_billboard_get_scale(LfMobileBillboard *self);
+
+/**
+ * lf_mobile_billboard_set_highlight:
+ * @self: an #LfMobileBillboard
+ * @rgb: (array fixed-size=3) (nullable): the glow colour (0 .. 1 each),
+ *   %NULL for none
+ *
+ * A special foe's glow: while alive the quad is tinted @rgb and drawn
+ * emissive (unlit), as glowing enemies are; a corpse is drawn plainly.
+ */
+void
+lf_mobile_billboard_set_highlight(
+	LfMobileBillboard *self,
+	const gfloat      *rgb
+);
+
+/**
+ * lf_mobile_billboard_get_highlight:
+ * @self: an #LfMobileBillboard
+ * @out_rgb: (out caller-allocates) (array fixed-size=3) (optional): the
+ *   glow colour
+ *
+ * Returns: %TRUE when a glow is set
+ */
+gboolean
+lf_mobile_billboard_get_highlight(
+	LfMobileBillboard *self,
+	gfloat            *out_rgb
+);
+
 G_END_DECLS
 
 #endif /* LF_MOBILE_BILLBOARD_H */
