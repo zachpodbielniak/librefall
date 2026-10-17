@@ -1,0 +1,18 @@
+#+title: Front end
+#+description: The front end of M8: the full main menu, profiles, the developer console, tutorials, screenshots, loading screens and save thumbnails, graphics presets and the render scale, the features pane
+#+authors: Zach Podbielniak
+#+categories: librefall frontend m8
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+The front end grew in M8 (unit U8.6, [[file:../design/m8-contract.org][m8-contract.org]]) from M4's intro and classic title ([[file:../game/front-end.org][game/front-end.org]]) into a full main menu with its pages.
+
+- [[file:main-menu.org][main-menu.org]]: the full main menu (=ui.main-menu=), its entries, Continue, the classic title kept beside it
+- [[file:pages.org][pages.org]]: the front end's pages: profiles, mods (and the per-mod settings hook), tutorials, the gallery, the features pane; the tutorial popup
+- [[file:profiles.org][profiles.org]]: =LfProfile=, =--profile NAME=, what a profile holds, names, deleting without losing anything, switching
+- [[file:console.org][console.org]]: =LfDevConsole= and the drop-down: runtimes, Lua lines as tasks, commands, history, completion, the log
+- [[file:tutorials.org][tutorials.org]]: =LfTutorials=: the built-in tutorials, triggers, pages, the profile's seen state
+- [[file:screenshots.org][screenshots.org]]: the screenshot action, the gallery's files, loading screens, save thumbnails, the =file:= texture source
+- [[file:graphics.org][graphics.org]]: graphics presets and the render scale
+- [[file:features.org][features.org]]: the features pane's model (=lf-feature-list.h=)

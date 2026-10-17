@@ -78,6 +78,7 @@ typedef enum {
 #define OPT_RESTART     (1u << 1)   /* read at start-up: the next start */
 #define OPT_RESOLUTION  (1u << 2)   /* video.width + video.height presets */
 #define OPT_SOUNDFONT   (1u << 3)   /* auto or one of the found SoundFonts */
+#define OPT_PRESET      (1u << 4)   /* M8 (U8.6): the graphics presets over the video options */
 
 typedef struct {
 	const gchar *key;     /* dotted LfConfig key */
@@ -106,6 +107,11 @@ static const OptRow video_rows[] = {
 	/* M7 acceptance */
 	{ "video.retro-mode", "Retro mode", 0.0, 0 },
 	{ "ui.enhanced-item-lists", "16-item lists", 0.0, 0 },
+	/* M8 (U8.6): the presets set view distance, texture filter and render
+	 * scale; the menu of the front end */
+	{ "video.render-scale", "Graphics preset", 0.0, OPT_PRESET },
+	{ "video.render-scale", "Render scale", 0.05, OPT_PERCENT },
+	{ "ui.main-menu", "Main menu", 0.0, 0 },
 	{ NULL, NULL, 0.0, 0 }
 };
 
@@ -351,6 +357,8 @@ row_value_text(
 		g_object_get(config, "video-width", &width, "video-height", &height, NULL);
 		return g_strdup_printf("%dx%d", width, height);
 	}
+	if ((row->flags & OPT_PRESET) != 0)
+		return g_strdup(lf_graphics_preset_get_label(lf_graphics_preset_detect(config)));
 	pspec = key_pspec(config, row->key);
 	if (pspec == NULL)
 		return g_strdup("?");
@@ -472,6 +480,17 @@ step_row(
 		return step_resolution(config, direction);
 	if ((row->flags & OPT_SOUNDFONT) != 0)
 		return step_soundfont(config, direction);
+	if ((row->flags & OPT_PRESET) != 0) {
+		gint preset;
+
+		/* custom steps to low or ultra; the others to their neighbour */
+		preset = (gint)lf_graphics_preset_detect(config) + direction;
+		if (preset < (gint)LF_GRAPHICS_PRESET_LOW)
+			preset = LF_GRAPHICS_PRESET_ULTRA;
+		if (preset > (gint)LF_GRAPHICS_PRESET_ULTRA)
+			preset = LF_GRAPHICS_PRESET_LOW;
+		return lf_graphics_preset_apply(config, (LfGraphicsPreset)preset);
+	}
 	pspec = key_pspec(config, row->key);
 	if (pspec == NULL)
 		return FALSE;
@@ -1003,6 +1022,12 @@ options_action(
 			g_hash_table_add(st->edited_keys, g_strdup(rows[index].key));
 			if ((rows[index].flags & OPT_RESOLUTION) != 0)
 				g_hash_table_add(st->edited_keys, g_strdup("video.height"));
+			/* M8 (U8.6): a preset changes the options it names */
+			if ((rows[index].flags & OPT_PRESET) != 0) {
+				g_hash_table_add(st->edited_keys, g_strdup("world.view-distance"));
+				g_hash_table_add(st->edited_keys, g_strdup("video.texture-filter"));
+				g_hash_table_add(st->edited_keys, g_strdup("video.retro-mode"));
+			}
 			commit(st, config, NULL);
 		}
 		break;

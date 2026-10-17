@@ -24,6 +24,14 @@
  * (no silent quick start).  The windowed state lives
  * in lf-front-end-states.c, the intro playback in lf-video-state.c
  * (U4.8).  See docs/game/front-end.org.
+ *
+ * M8 (U8.6): the full main menu (`ui.main-menu: full`, the default) is a
+ * second root, MainMenu, shown on the title stage instead of the classic
+ * title: our own layout of two columns of buttons on the 320x200 panel
+ * both skins draw, with Continue (the newest save), the windows of the
+ * front end (lf-ui-frontend-windows.h) and Quit.  The classic title stays
+ * built and comes back with `ui.main-menu: classic` or the menu's
+ * Classic button.  See docs/frontend/main-menu.org.
  */
 
 #include "librefall.h"
@@ -41,12 +49,40 @@ static const gchar * const intro_videos[] = {
 /* DaggerfallStartWindow.nativeImgName */
 #define TITLE_ART "classic:PICK03I0.IMG"
 
-/* the title's buttons */
+/* the title's buttons; the full menu's are MENU_ITEM + LfMainMenuItem */
 enum {
 	TITLE_LOAD,
 	TITLE_NEW_GAME,
 	TITLE_EXIT,
-	TITLE_OPTIONS
+	TITLE_OPTIONS,
+	MENU_CLASSIC = 50,
+	MENU_ITEM = 100
+};
+
+/* the full menu's layout: two columns of six */
+#define MENU_BUTTON_W   (112.0f)
+#define MENU_BUTTON_H   (14.0f)
+#define MENU_LEFT_X     (40.0f)
+#define MENU_RIGHT_X    (168.0f)
+#define MENU_TOP_Y      (62.0f)
+#define MENU_STEP_Y     (19.0f)
+#define MENU_ITEMS      (LF_MAIN_MENU_ITEM_QUIT + 1)
+
+/* the buttons' frame names, by LfMainMenuItem */
+static const gchar *const menu_button_names[MENU_ITEMS] = {
+	"MainMenuContinue", "MainMenuNewGame", "MainMenuLoad", "MainMenuOptions", "MainMenuMods",
+	"MainMenuAchievements", "MainMenuProfiles", "MainMenuTutorials", "MainMenuGallery",
+	"MainMenuFeatures", "MainMenuCredits", "MainMenuQuit"
+};
+
+/* the columns: the game on the left, the extras on the right */
+static const LfMainMenuItem menu_left[] = {
+	LF_MAIN_MENU_ITEM_CONTINUE, LF_MAIN_MENU_ITEM_NEW_GAME, LF_MAIN_MENU_ITEM_LOAD,
+	LF_MAIN_MENU_ITEM_OPTIONS, LF_MAIN_MENU_ITEM_PROFILES, LF_MAIN_MENU_ITEM_QUIT
+};
+static const LfMainMenuItem menu_right[] = {
+	LF_MAIN_MENU_ITEM_MODS, LF_MAIN_MENU_ITEM_ACHIEVEMENTS, LF_MAIN_MENU_ITEM_TUTORIALS,
+	LF_MAIN_MENU_ITEM_GALLERY, LF_MAIN_MENU_ITEM_FEATURES, LF_MAIN_MENU_ITEM_CREDITS
 };
 
 enum {
@@ -144,6 +180,9 @@ destroy_title(LfFrontEnd *self)
 	if (self->ui == NULL)
 		return;
 	title = lf_ui_manager_get_frame(self->ui, LF_UI_TITLE_MENU_NAME);
+	if (title != NULL)
+		lf_ui_manager_destroy_frame(self->ui, title);
+	title = lf_ui_manager_get_frame(self->ui, LF_UI_MAIN_MENU_NAME);
 	if (title != NULL)
 		lf_ui_manager_destroy_frame(self->ui, title);
 }
@@ -593,7 +632,16 @@ title_activate(
 	case TITLE_OPTIONS:
 		open_window(self, LF_UI_WINDOW_KIND_OPTIONS, "options");
 		break;
+	case MENU_CLASSIC:
+		lf_front_end_set_menu_style(self, LF_MAIN_MENU_STYLE_CLASSIC);
+		break;
 	default:
+		if (id >= MENU_ITEM && id < MENU_ITEM + MENU_ITEMS &&
+		    !lf_front_end_activate(self, (LfMainMenuItem)(id - MENU_ITEM), &error)) {
+			g_message("front end: %s: %s", lf_front_end_get_item_label((LfMainMenuItem)(id - MENU_ITEM)),
+			          error->message);
+			set_message(self, error->message);
+		}
 		break;
 	}
 }
@@ -640,6 +688,46 @@ title_button_for_key(const gchar *key)
 	default:
 		return -1;
 	}
+}
+
+/*
+ * menu_button_for_key:
+ * The full menu's hotkeys: the first letter of most entries (C, N, L,
+ * O, M, A, P, T, G, F, R for credits, Q quit); -1 for other keys.
+ */
+static gint
+menu_button_for_key(const gchar *key)
+{
+	static const gchar keys[MENU_ITEMS] = { 'C', 'N', 'L', 'O', 'M', 'A', 'P', 'T', 'G', 'F', 'R', 'Q' };
+	gint i;
+
+	if (key == NULL || key[0] == '\0' || key[1] != '\0')
+		return -1;
+	for (i = 0; i < MENU_ITEMS; i++)
+		if (keys[i] == g_ascii_toupper(key[0]))
+			return MENU_ITEM + i;
+	return -1;
+}
+
+/* LF_UI_SCRIPT_ON_KEY_DOWN of the full menu */
+static void
+on_menu_key(
+	LfUiFrame   *frame,
+	LfUiScript   slot,
+	LfHookEvent *args,
+	gpointer     user_data
+){
+	g_autoptr(LfFrontEnd) self = NULL;
+	gint id;
+
+	(void)frame;
+	(void)slot;
+	id = menu_button_for_key(args != NULL ? lf_hook_event_get_string(args, "key") : NULL);
+	if (id < 0)
+		return;
+	self = (LfFrontEnd *)g_weak_ref_get(&((TitleClick *)user_data)->front_end);
+	if (self != NULL)
+		title_activate(self, id);
 }
 
 /* LF_UI_SCRIPT_ON_KEY_DOWN of the title menu: a hotkey activates its button */
@@ -817,6 +905,177 @@ build_title(
 	return TRUE;
 }
 
+/* a solid fill under the menu's art */
+static LfUiFrame *
+menu_fill(
+	LfFrontEnd   *self,
+	LfUiFrame    *parent,
+	const gchar  *name,
+	gfloat        x,
+	gfloat        y,
+	gfloat        width,
+	gfloat        height,
+	gfloat        r,
+	gfloat        g,
+	gfloat        b,
+	GError      **error
+){
+	LfUiFrame *frame;
+
+	frame = make_frame(self->ui, "Texture", name, parent, error);
+	if (frame == NULL)
+		return NULL;
+	lf_ui_frame_set_point(frame, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, x, y);
+	lf_ui_frame_set_size(frame, width, height);
+	lf_ui_texture_set_color(LF_UI_TEXTURE(frame), r, g, b, 1.0f);
+	lf_ui_frame_set_mouse_enabled(frame, FALSE);
+	return frame;
+}
+
+/* a line of text at the top centre of the menu panel */
+static LfUiFrame *
+menu_text(
+	LfFrontEnd   *self,
+	LfUiFrame    *panel,
+	const gchar  *name,
+	gfloat        y,
+	gfloat        r,
+	gfloat        g,
+	gfloat        b,
+	GError      **error
+){
+	LfUiFrame *child;
+
+	child = make_frame(self->ui, "FontString", name, panel, error);
+	if (child == NULL)
+		return NULL;
+	lf_ui_frame_set_point(child, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, y);
+	lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_CENTER);
+	lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), r, g, b, 1.0f);
+	lf_ui_frame_set_mouse_enabled(child, FALSE);
+	return child;
+}
+
+/*
+ * build_main_menu:
+ * MainMenu (strata high, the whole canvas, black) > MainMenuPanel
+ * (320x200, centred): a dark panel with a gold rim, the title, the
+ * profile and the newest save, two columns of six buttons, the Classic
+ * button and the message line.  Hidden until the title stage shows it.
+ */
+static gboolean
+build_main_menu(
+	LfFrontEnd  *self,
+	GError     **error
+){
+	g_autoptr(GError) local = NULL;
+	LfUiFrame *root;
+	LfUiFrame *panel;
+	LfUiFrame *child;
+	guint i;
+
+	root = make_frame(self->ui, "Frame", LF_UI_MAIN_MENU_NAME, NULL, &local);
+	if (root != NULL) {
+		lf_ui_frame_set_all_points(root, NULL);
+		lf_ui_frame_set_strata(root, LF_UI_STRATA_HIGH);
+		lf_ui_frame_set_mouse_enabled(root, TRUE);
+		lf_ui_frame_set_keyboard_enabled(root, TRUE);
+		lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_KEY_DOWN, on_menu_key,
+		                       title_click_new(self, -1), title_click_free);
+		lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_UPDATE, on_title_update,
+		                       title_click_new(self, -1), title_click_free);
+		lf_ui_frame_hide(root);
+	}
+	child = make_frame(self->ui, "Texture", "MainMenuBackground", root, &local);
+	if (child != NULL) {
+		lf_ui_frame_set_all_points(child, NULL);
+		lf_ui_texture_set_color(LF_UI_TEXTURE(child), 0.0f, 0.0f, 0.0f, 1.0f);
+	}
+	panel = make_frame(self->ui, "Frame", "MainMenuPanel", root, &local);
+	if (panel != NULL) {
+		lf_ui_frame_set_point(panel, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 0.0f);
+		lf_ui_frame_set_size(panel, 320.0f, 200.0f);
+	}
+
+	/* --- the panel: rim, back, a band behind the title --- */
+	menu_fill(self, panel, "MainMenuRim", 0.0f, 0.0f, 320.0f, 200.0f, 0.55f, 0.42f, 0.18f, &local);
+	menu_fill(self, panel, "MainMenuBack", 1.0f, 1.0f, 318.0f, 198.0f, 0.10f, 0.08f, 0.06f, &local);
+	menu_fill(self, panel, "MainMenuBand", 1.0f, 8.0f, 318.0f, 24.0f, 0.18f, 0.13f, 0.08f, &local);
+	child = menu_text(self, panel, "MainMenuTitle", 12.0f, 0.95f, 0.78f, 0.25f, &local);
+	if (child != NULL)
+		lf_ui_font_string_set_text(LF_UI_FONT_STRING(child), "The Elder Scrolls II: Daggerfall - librefall");
+	menu_text(self, panel, "MainMenuProfile", 37.0f, 0.70f, 0.66f, 0.56f, &local);
+	menu_text(self, panel, "MainMenuContinueInfo", 47.0f, 0.85f, 0.85f, 0.80f, &local);
+
+	/* --- the two columns --- */
+	for (i = 0; i < G_N_ELEMENTS(menu_left); i++) {
+		make_button(self, panel, menu_button_names[menu_left[i]], MENU_LEFT_X,
+		            MENU_TOP_Y + MENU_STEP_Y * (gfloat)i, MENU_BUTTON_W, MENU_BUTTON_H,
+		            MENU_ITEM + (gint)menu_left[i], lf_front_end_get_item_label(menu_left[i]), &local);
+		make_button(self, panel, menu_button_names[menu_right[i]], MENU_RIGHT_X,
+		            MENU_TOP_Y + MENU_STEP_Y * (gfloat)i, MENU_BUTTON_W, MENU_BUTTON_H,
+		            MENU_ITEM + (gint)menu_right[i], lf_front_end_get_item_label(menu_right[i]), &local);
+	}
+	make_button(self, panel, "MainMenuClassic", 262.0f, 182.0f, 52.0f, 12.0f, MENU_CLASSIC, "Classic", &local);
+
+	child = make_frame(self->ui, "FontString", "MainMenuMessage", panel, &local);
+	if (child != NULL) {
+		lf_ui_frame_set_point(child, LF_UI_POINT_BOTTOM, NULL, LF_UI_POINT_BOTTOM, 0.0f, -4.0f);
+		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_CENTER);
+	}
+
+	if (local != NULL) {
+		g_propagate_error(error, g_steal_pointer(&local));
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* "Wren, level 3, Daggerfall" for the newest save, NULL without one */
+static gchar *
+continue_info(LfFrontEnd *self)
+{
+	g_autoptr(LfSaveSlotInfo) slot = NULL;
+
+	slot = lf_front_end_get_continue_slot(self);
+	if (slot == NULL)
+		return g_strdup("No saved game yet");
+	return g_strdup_printf("Continue: %s, level %d%s%s", slot->character_name != NULL ? slot->character_name : "?",
+	                       slot->level, slot->location_name != NULL ? ", " : "",
+	                       slot->location_name != NULL ? slot->location_name : "");
+}
+
+/* the full menu's texts and which entries can be used (dimmed if not) */
+static void
+sync_main_menu(LfFrontEnd *self)
+{
+	g_autofree gchar *profile = NULL;
+	g_autofree gchar *info = NULL;
+	LfUiFrame *frame;
+	guint i;
+
+	frame = lf_ui_manager_get_frame(self->ui, "MainMenuProfile");
+	if (frame != NULL && LF_IS_UI_FONT_STRING(frame)) {
+		profile = g_strdup_printf("Profile: %s", lf_profile_get_name(lf_profile_get_active()));
+		lf_ui_font_string_set_text(LF_UI_FONT_STRING(frame), profile);
+	}
+	frame = lf_ui_manager_get_frame(self->ui, "MainMenuContinueInfo");
+	if (frame != NULL && LF_IS_UI_FONT_STRING(frame)) {
+		info = continue_info(self);
+		lf_ui_font_string_set_text(LF_UI_FONT_STRING(frame), info);
+	}
+	for (i = 0; i < MENU_ITEMS; i++) {
+		frame = lf_ui_manager_get_frame(self->ui, menu_button_names[i]);
+		if (frame == NULL || !LF_IS_UI_BUTTON(frame))
+			continue;
+		lf_ui_button_set_enabled(LF_UI_BUTTON(frame), lf_front_end_item_is_available(self, (LfMainMenuItem)i));
+		lf_ui_frame_set_alpha(frame, lf_front_end_item_is_available(self, (LfMainMenuItem)i) ? 1.0f : 0.45f);
+	}
+	frame = lf_ui_manager_get_frame(self->ui, "MainMenuMessage");
+	if (frame != NULL && LF_IS_UI_FONT_STRING(frame))
+		lf_ui_font_string_set_text(LF_UI_FONT_STRING(frame), self->message);
+}
+
 /*
  * sync_ui:
  * Shows what the stage presents: the title menu (with the message) in
@@ -835,18 +1094,34 @@ sync_ui(LfFrontEnd *self)
 		return;
 	game = self->stage == LF_FRONT_END_STAGE_GAME;
 
-	title = lf_ui_manager_get_frame(self->ui, LF_UI_TITLE_MENU_NAME);
-	if (title != NULL) {
-		if (self->stage == LF_FRONT_END_STAGE_TITLE) {
-			lf_ui_frame_show(title);
-			/* the hotkeys reach the menu */
-			if (!lf_ui_windows_any_open(self->ui))
-				lf_ui_manager_set_focus(self->ui, title);
-		} else {
-			if (lf_ui_manager_get_focus(self->ui) == title)
-				lf_ui_manager_set_focus(self->ui, NULL);
-			lf_ui_frame_hide(title);
+	{
+		static const gchar *const roots[] = { LF_UI_TITLE_MENU_NAME, LF_UI_MAIN_MENU_NAME };
+		LfMainMenuStyle style;
+		guint r;
+
+		/* the title stage shows the menu of ui.main-menu, the other hides */
+		style = lf_front_end_get_menu_style(self);
+		for (r = 0; r < G_N_ELEMENTS(roots); r++) {
+			gboolean wanted;
+
+			title = lf_ui_manager_get_frame(self->ui, roots[r]);
+			if (title == NULL)
+				continue;
+			wanted = self->stage == LF_FRONT_END_STAGE_TITLE &&
+			         (r == 0) == (style == LF_MAIN_MENU_STYLE_CLASSIC);
+			if (wanted) {
+				lf_ui_frame_show(title);
+				/* the hotkeys reach the menu */
+				if (!lf_ui_windows_any_open(self->ui))
+					lf_ui_manager_set_focus(self->ui, title);
+			} else {
+				if (lf_ui_manager_get_focus(self->ui) == title)
+					lf_ui_manager_set_focus(self->ui, NULL);
+				lf_ui_frame_hide(title);
+			}
 		}
+		if (self->stage == LF_FRONT_END_STAGE_TITLE && style == LF_MAIN_MENU_STYLE_FULL)
+			sync_main_menu(self);
 	}
 	message = lf_ui_manager_get_frame(self->ui, "TitleMenuMessage");
 	if (message != NULL && LF_IS_UI_FONT_STRING(message))
@@ -857,8 +1132,16 @@ sync_ui(LfFrontEnd *self)
 
 	/* the windows opened from the title close with it */
 	if (game || self->stage == LF_FRONT_END_STAGE_CHARGEN) {
-		lf_ui_windows_close(self->ui, LF_UI_WINDOW_KIND_OPTIONS);
-		lf_ui_windows_close(self->ui, LF_UI_WINDOW_KIND_LOAD);
+		static const LfUiWindowKind menu_windows[] = {
+			LF_UI_WINDOW_KIND_OPTIONS, LF_UI_WINDOW_KIND_LOAD, LF_UI_WINDOW_KIND_MODS,
+			LF_UI_WINDOW_KIND_ACHIEVEMENTS, LF_UI_WINDOW_KIND_PROFILES, LF_UI_WINDOW_KIND_TUTORIALS,
+			LF_UI_WINDOW_KIND_GALLERY, LF_UI_WINDOW_KIND_FEATURES, LF_UI_WINDOW_KIND_CREDITS
+		};
+		guint k;
+
+		for (k = 0; k < G_N_ELEMENTS(menu_windows); k++)
+			if (lf_ui_windows_is_open(self->ui, menu_windows[k]))
+				lf_ui_windows_close(self->ui, menu_windows[k]);
 	}
 
 	hud = lf_ui_manager_get_frame(self->ui, LF_UI_HUD_NAME);
@@ -892,8 +1175,19 @@ lf_front_end_attach_ui(
 		            LF_UI_TITLE_MENU_NAME);
 		return FALSE;
 	}
+	if (lf_ui_manager_get_frame(ui, LF_UI_MAIN_MENU_NAME) != NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "a frame named %s exists already",
+		            LF_UI_MAIN_MENU_NAME);
+		return FALSE;
+	}
 	self->ui = (LfUiManager *)g_object_ref(ui);
 	if (!build_title(self, error)) {
+		g_clear_object(&self->ui);
+		return FALSE;
+	}
+	/* M8 (U8.6): the full menu beside the classic title */
+	if (!build_main_menu(self, error)) {
+		destroy_title(self);
 		g_clear_object(&self->ui);
 		return FALSE;
 	}
@@ -941,7 +1235,8 @@ focus_takes_keys(LfFrontEnd *self)
 	focus = lf_ui_manager_get_focus(self->ui);
 	return focus != NULL && lf_ui_frame_is_visible(focus) &&
 	       lf_ui_frame_get_keyboard_enabled(focus) &&
-	       focus != lf_ui_manager_get_frame(self->ui, LF_UI_TITLE_MENU_NAME);
+	       focus != lf_ui_manager_get_frame(self->ui, LF_UI_TITLE_MENU_NAME) &&
+	       focus != lf_ui_manager_get_frame(self->ui, LF_UI_MAIN_MENU_NAME);
 }
 
 gboolean
@@ -952,7 +1247,12 @@ lf_front_end_handle_action(
 	g_return_val_if_fail(LF_IS_FRONT_END(self), FALSE);
 	g_return_val_if_fail(action != NULL, FALSE);
 
-	if (self->stage == LF_FRONT_END_STAGE_GAME || strcmp(action, "pause") != 0)
+	if (self->stage == LF_FRONT_END_STAGE_GAME)
+		return FALSE;
+	/* M8 (U8.6): the developer console drops down over the menus too */
+	if (strcmp(action, "console") == 0)
+		return self->ui != NULL && lf_ui_frontend_windows_handle_action(self->ui, action);
+	if (strcmp(action, "pause") != 0)
 		return FALSE;
 	if (self->ui != NULL) {
 		if (focus_takes_keys(self))
@@ -969,4 +1269,189 @@ lf_front_end_handle_action(
 		return TRUE;
 	}
 	return FALSE;
+}
+
+/* ------------------------------------------------------------------ */
+/* the full main menu (M8 U8.6)                                         */
+/* ------------------------------------------------------------------ */
+
+LfMainMenuStyle
+lf_front_end_get_menu_style(LfFrontEnd *self)
+{
+	gint style;
+
+	g_return_val_if_fail(LF_IS_FRONT_END(self), LF_MAIN_MENU_STYLE_CLASSIC);
+
+	g_object_get(lf_session_get_config(self->session), "ui-main-menu", &style, NULL);
+	return (LfMainMenuStyle)style;
+}
+
+void
+lf_front_end_set_menu_style(
+	LfFrontEnd      *self,
+	LfMainMenuStyle  style
+){
+	g_return_if_fail(LF_IS_FRONT_END(self));
+
+	g_object_set(lf_session_get_config(self->session), "ui-main-menu", style, NULL);
+	sync_ui(self);
+}
+
+const gchar *
+lf_front_end_get_item_label(LfMainMenuItem item)
+{
+	switch (item) {
+	case LF_MAIN_MENU_ITEM_CONTINUE:     return "Continue";
+	case LF_MAIN_MENU_ITEM_NEW_GAME:     return "New Game";
+	case LF_MAIN_MENU_ITEM_LOAD:         return "Load";
+	case LF_MAIN_MENU_ITEM_OPTIONS:      return "Options";
+	case LF_MAIN_MENU_ITEM_MODS:         return "Mods";
+	case LF_MAIN_MENU_ITEM_ACHIEVEMENTS: return "Achievements";
+	case LF_MAIN_MENU_ITEM_PROFILES:     return "Profiles";
+	case LF_MAIN_MENU_ITEM_TUTORIALS:    return "Tutorials";
+	case LF_MAIN_MENU_ITEM_GALLERY:      return "Gallery";
+	case LF_MAIN_MENU_ITEM_FEATURES:     return "Features";
+	case LF_MAIN_MENU_ITEM_CREDITS:      return "Credits";
+	case LF_MAIN_MENU_ITEM_QUIT:
+	default:                             return "Quit";
+	}
+}
+
+/*
+ * lf_front_end_get_continue_slot:
+ * lf_save_game_list_slots() is newest first (by the time written).
+ */
+LfSaveSlotInfo *
+lf_front_end_get_continue_slot(LfFrontEnd *self)
+{
+	g_autoptr(GPtrArray) slots = NULL;
+	LfSaveGame *save;
+
+	g_return_val_if_fail(LF_IS_FRONT_END(self), NULL);
+
+	save = lf_session_get_save_game(self->session);
+	if (save == NULL)
+		return NULL;
+	slots = lf_save_game_list_slots(save, NULL);
+	if (slots == NULL || slots->len == 0)
+		return NULL;
+	return lf_save_slot_info_copy((const LfSaveSlotInfo *)g_ptr_array_index(slots, 0));
+}
+
+gboolean
+lf_front_end_continue(
+	LfFrontEnd  *self,
+	GError     **error
+){
+	g_autoptr(LfSaveSlotInfo) slot = NULL;
+
+	g_return_val_if_fail(LF_IS_FRONT_END(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	slot = lf_front_end_get_continue_slot(self);
+	if (slot == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "there is no saved game to continue");
+		return FALSE;
+	}
+	return lf_front_end_load_game(self, slot->slot, error);
+}
+
+/* the window an entry opens, or -1 */
+static gint
+item_window(LfMainMenuItem item)
+{
+	switch (item) {
+	case LF_MAIN_MENU_ITEM_LOAD:         return LF_UI_WINDOW_KIND_LOAD;
+	case LF_MAIN_MENU_ITEM_OPTIONS:      return LF_UI_WINDOW_KIND_OPTIONS;
+	case LF_MAIN_MENU_ITEM_MODS:         return LF_UI_WINDOW_KIND_MODS;
+	case LF_MAIN_MENU_ITEM_ACHIEVEMENTS: return LF_UI_WINDOW_KIND_ACHIEVEMENTS;
+	case LF_MAIN_MENU_ITEM_PROFILES:     return LF_UI_WINDOW_KIND_PROFILES;
+	case LF_MAIN_MENU_ITEM_TUTORIALS:    return LF_UI_WINDOW_KIND_TUTORIALS;
+	case LF_MAIN_MENU_ITEM_GALLERY:      return LF_UI_WINDOW_KIND_GALLERY;
+	case LF_MAIN_MENU_ITEM_FEATURES:     return LF_UI_WINDOW_KIND_FEATURES;
+	case LF_MAIN_MENU_ITEM_CREDITS:      return LF_UI_WINDOW_KIND_CREDITS;
+	case LF_MAIN_MENU_ITEM_CONTINUE:
+	case LF_MAIN_MENU_ITEM_NEW_GAME:
+	case LF_MAIN_MENU_ITEM_QUIT:
+	default:                             return -1;
+	}
+}
+
+gboolean
+lf_front_end_item_is_available(
+	LfFrontEnd     *self,
+	LfMainMenuItem  item
+){
+	g_autoptr(LfSaveSlotInfo) slot = NULL;
+	gint kind;
+
+	g_return_val_if_fail(LF_IS_FRONT_END(self), FALSE);
+
+	if (item == LF_MAIN_MENU_ITEM_CONTINUE) {
+		slot = lf_front_end_get_continue_slot(self);
+		return slot != NULL;
+	}
+	if (item == LF_MAIN_MENU_ITEM_ACHIEVEMENTS && lf_achievements_get_for_session(self->session) == NULL)
+		return FALSE;
+	kind = item_window(item);
+	if (kind < 0)
+		return (gint)item >= 0 && (gint)item < MENU_ITEMS;
+	return self->ui != NULL && lf_ui_win_root_name((LfUiWindowKind)kind) != NULL &&
+	       lf_ui_manager_get_frame(self->ui, lf_ui_win_root_name((LfUiWindowKind)kind)) != NULL;
+}
+
+gboolean
+lf_front_end_activate(
+	LfFrontEnd      *self,
+	LfMainMenuItem   item,
+	GError         **error
+){
+	gint kind;
+
+	g_return_val_if_fail(LF_IS_FRONT_END(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	if (self->stage == LF_FRONT_END_STAGE_GAME) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "the game runs already");
+		return FALSE;
+	}
+	if (self->ui != NULL && lf_ui_windows_any_open(self->ui)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "a window covers the menu");
+		return FALSE;
+	}
+	if (!lf_front_end_item_is_available(self, item)) {
+		g_set_error(error, LF_ERROR, item == LF_MAIN_MENU_ITEM_CONTINUE ? LF_ERROR_NOT_FOUND : LF_ERROR_UNSUPPORTED,
+		            item == LF_MAIN_MENU_ITEM_CONTINUE ? "there is no saved game to continue" :
+		            "%s is not available here", lf_front_end_get_item_label(item));
+		return FALSE;
+	}
+	switch (item) {
+	case LF_MAIN_MENU_ITEM_CONTINUE:
+		return lf_front_end_continue(self, error);
+	case LF_MAIN_MENU_ITEM_NEW_GAME:
+		return lf_front_end_new_game(self, error);
+	case LF_MAIN_MENU_ITEM_QUIT:
+		lf_front_end_quit(self);
+		return TRUE;
+	case LF_MAIN_MENU_ITEM_CREDITS:
+		lf_ui_frontend_windows_fill_credits(self->ui);
+		break;
+	case LF_MAIN_MENU_ITEM_LOAD:
+	case LF_MAIN_MENU_ITEM_OPTIONS:
+	case LF_MAIN_MENU_ITEM_MODS:
+	case LF_MAIN_MENU_ITEM_ACHIEVEMENTS:
+	case LF_MAIN_MENU_ITEM_PROFILES:
+	case LF_MAIN_MENU_ITEM_TUTORIALS:
+	case LF_MAIN_MENU_ITEM_GALLERY:
+	case LF_MAIN_MENU_ITEM_FEATURES:
+	default:
+		break;
+	}
+	kind = item_window(item);
+	if (!lf_ui_windows_open(self->ui, (LfUiWindowKind)kind)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "the %s window did not open",
+		            lf_front_end_get_item_label(item));
+		return FALSE;
+	}
+	return TRUE;
 }

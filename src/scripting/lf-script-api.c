@@ -1283,6 +1283,52 @@ area_is_nested(const gchar *area)
 	return FALSE;
 }
 
+static gint
+compare_names(
+	gconstpointer a,
+	gconstpointer b
+){
+	return g_strcmp0(*(const gchar * const *)a, *(const gchar * const *)b);
+}
+
+/*
+ * lf_script_api_list_function_names:
+ * The names build_prelude() binds: "lf_" + member flat, and the nested
+ * areas' "lf.<area>.<member>".
+ */
+gchar **
+lf_script_api_list_function_names(void)
+{
+	GPtrArray *names;
+	guint m;
+	guint i;
+
+	names = g_ptr_array_new_with_free_func(g_free);
+	for (m = 0; script_api_modules[m].area != NULL; m++) {
+		const LfHostFunction *functions = script_api_modules[m].functions;
+		g_autofree gchar *prefix = g_strdup_printf("lf_%s_", script_api_modules[m].area);
+		gboolean nested = area_is_nested(script_api_modules[m].area);
+
+		for (i = 0; functions[i].name != NULL; i++) {
+			g_ptr_array_add(names, g_strdup_printf("lf.%s", functions[i].name + 3));
+			if (nested && g_str_has_prefix(functions[i].name, prefix))
+				g_ptr_array_add(names, g_strdup_printf("lf.%s.%s", script_api_modules[m].area,
+				                                       functions[i].name + strlen(prefix)));
+		}
+	}
+	g_ptr_array_sort(names, compare_names);
+	/* the flat and nested tables never repeat a name, but two areas could */
+	for (i = 1; i < names->len; ) {
+		if (g_strcmp0(g_ptr_array_index(names, i), g_ptr_array_index(names, i - 1)) == 0)
+			g_ptr_array_remove_index(names, i);
+		else
+			i++;
+	}
+	g_ptr_array_set_free_func(names, NULL);
+	g_ptr_array_add(names, NULL);
+	return (gchar **)g_ptr_array_free(names, FALSE);
+}
+
 /*
  * build_prelude:
  * Source that binds `lf` to a namespace of the flat functions, e.g.

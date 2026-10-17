@@ -270,6 +270,9 @@ game_actions(LfGame *game)
 			lf_melee_lower_bow(melee);
 	}
 
+	/* M8 (U8.6): the screenshot action (F11) */
+	lf_game_frontend_actions(game);
+
 	save = lf_session_get_save_game(game->session);
 	if (save == NULL)
 		return;
@@ -384,6 +387,8 @@ setup_m3(LfGame *game)
 		if (!lf_ui_windows_install(game->ui, game->session, &error))
 			report_optional("windows", error);
 	}
+	/* M8 (U8.6): the mods page's host, save thumbnails */
+	lf_game_frontend_setup(game);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1444,6 +1449,9 @@ lf_game_window_pre_update_body(
 	if (lf_game_front_end_active(game)) {
 		lf_input_poll(game->input);
 		lf_game_route_ui_input(game);
+		/* M8 (U8.6): screenshots of the menus too; console lines run */
+		lf_game_frontend_actions(game);
+		lf_game_frontend_update_menus(game, delta);
 		if (game->ui != NULL)
 			lf_ui_manager_update(game->ui, delta);
 		if (lf_session_get_quit_requested(game->session, NULL))
@@ -1518,6 +1526,9 @@ lf_game_window_pre_update_body(
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "reputation");
 		if (lf_input_was_pressed(game->input, "achievements"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "achievements");
+		/* M8 (U8.6): the developer console (Grave, with debug.console) */
+		if (lf_input_was_pressed(game->input, "console"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "console");
 		if (lf_input_was_pressed(game->input, "pause") && !game->captured)
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "pause");
 		/* windows want the pointer */
@@ -1642,39 +1653,27 @@ take_screenshot(LfGame *game)
  */
 /*
  * retro_size:
- * M7 acceptance (video.retro-mode, DFU RetroRenderingMode): the 3D
- * target's size for a @width x @height window, 200 or 400 pixels high
- * with the window's aspect (square pixels), or FALSE when retro mode is
- * off.
+ * The 3D target's size for a @width x @height window
+ * (lf_render_target_size()): video.retro-mode's 200 or 400 rows (M7
+ * acceptance, DFU RetroRenderingMode, point sampled), else
+ * video.render-scale's fraction (U8.6, smooth); FALSE when the view is
+ * drawn straight to the window.
  */
 static gboolean
 retro_size(
-	LfGame *game,
-	gint    width,
-	gint    height,
-	gint   *out_width,
-	gint   *out_height
+	LfGame   *game,
+	gint      width,
+	gint      height,
+	gint     *out_width,
+	gint     *out_height,
+	gboolean *out_point
 ){
 	gint mode;
-	gint rows;
+	gdouble scale;
 
-	g_object_get(game->config, "video-retro-mode", &mode, NULL);
-	switch ((LfRetroMode)mode) {
-	case LF_RETRO_MODE_320X200:
-		rows = 200;
-		break;
-	case LF_RETRO_MODE_640X400:
-		rows = 400;
-		break;
-	case LF_RETRO_MODE_OFF:
-	default:
-		return FALSE;
-	}
-	if (width <= 0 || height <= 0 || height <= rows)
-		return FALSE;
-	*out_height = rows;
-	*out_width = MAX((gint)((gdouble)rows * (gdouble)width / (gdouble)height + 0.5), 1);
-	return TRUE;
+	g_object_get(game->config, "video-retro-mode", &mode, "video-render-scale", &scale, NULL);
+	return lf_render_target_size((LfRetroMode)mode, scale, width, height, out_width, out_height,
+	                             out_point);
 }
 
 /*
@@ -1691,20 +1690,24 @@ lf_game_window_pre_draw(LrgGameTemplate *template)
 	gint height;
 	gint rw;
 	gint rh;
+	gboolean point;
 
 	game = LF_GAME_WINDOW(template)->game;
 	game->retro_active = FALSE;
 	lrg_game_template_get_window_size(template, &width, &height);
 	if (game->world_ready && !game->loading && !lf_game_front_end_active(game) &&
-	    retro_size(game, width, height, &rw, &rh)) {
+	    retro_size(game, width, height, &rw, &rh, &point)) {
 		if (game->retro_target != NULL && (grl_render_texture_get_width(game->retro_target) != rw ||
-		                                   grl_render_texture_get_height(game->retro_target) != rh))
+		                                   grl_render_texture_get_height(game->retro_target) != rh ||
+		                                   game->retro_point != point))
 			g_clear_object(&game->retro_target);
 		if (game->retro_target == NULL) {
+			/* retro mode keeps its pixels; the render scale is smoothed */
 			game->retro_target = grl_render_texture_new(rw, rh);
+			game->retro_point = point;
 			if (game->retro_target != NULL && grl_render_texture_is_valid(game->retro_target))
 				grl_texture_set_filter(grl_render_texture_get_texture(game->retro_target),
-				                       GRL_TEXTURE_FILTER_POINT);
+				                       point ? GRL_TEXTURE_FILTER_POINT : GRL_TEXTURE_FILTER_BILINEAR);
 		}
 		if (game->retro_target != NULL && grl_render_texture_is_valid(game->retro_target)) {
 			GrlColor *clear;
@@ -1846,11 +1849,16 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 		g_autoptr(GrlColor) text = NULL;
 		g_autofree gchar *line = NULL;
 
+		/* M8 (U8.6): one of the player's screenshots behind the line */
+		lf_game_frontend_draw_loading(self->game, width, height);
 		text = grl_color_new(230, 220, 180, 255);
 		line = g_strdup_printf("Loading %s...", self->game->title);
 		grl_draw_text(line, 24, height / 2, 28, text);
 		return;
 	}
+
+	/* M8 (U8.6): a save's thumbnail is the world without the HUD */
+	lf_game_frontend_before_ui(self->game, width, height);
 
 	lf_perf_begin(LF_PERF_UI);
 	/* M7: a cinematic covers everything; else the underwater tint and a
@@ -2403,6 +2411,17 @@ lf_game_get_front_end(LfGame *self)
 	return self->front_end;
 }
 
+/* the mods page's Settings button (LfUiModSettingsFunc) */
+static gboolean
+open_mod_settings(
+	LfUiManager *ui,
+	const gchar *mod_id,
+	gpointer     user_data
+){
+	(void)user_data;
+	return lf_ui_mod_settings_window_open(ui, mod_id);
+}
+
 void
 lf_game_set_mod_host(
 	LfGame    *self,
@@ -2412,9 +2431,15 @@ lf_game_set_mod_host(
 	g_return_if_fail(mods == NULL || LF_IS_MOD_HOST(mods));
 
 	g_set_weak_pointer(&self->mods, mods);
+	if (self->ui == NULL)
+		return;
 	/* U8.7: the mod settings window shows and changes the host's settings */
-	if (self->ui != NULL)
-		lf_ui_mod_settings_window_set_store(self->ui, mods != NULL ? lf_mod_host_get_settings(mods) : NULL);
+	lf_ui_mod_settings_window_set_store(self->ui, mods != NULL ? lf_mod_host_get_settings(mods) : NULL);
+	/* U8.6: the mods page lists this host (the windows were installed
+	 * before the executable hands the host over) and its Settings button
+	 * opens U8.7's window */
+	lf_ui_frontend_windows_set_mod_host(self->ui, mods != NULL ? G_OBJECT(mods) : NULL);
+	lf_ui_frontend_windows_set_mod_settings_func(self->ui, mods != NULL ? open_mod_settings : NULL, NULL, NULL);
 }
 
 LfUiAddonHost *

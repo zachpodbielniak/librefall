@@ -1500,8 +1500,8 @@ lf_achievements_attach(LfSession *session)
 	if (save != NULL)
 		lf_save_game_register_section(save, LF_ACHIEVEMENTS_SAVE_SECTION, LF_SAVE_VERSION_ACHIEVEMENTS,
 		                              section_save, section_load, g_object_ref(self), g_object_unref);
-	/* the account's progress (profiles choose the file in U8.6) */
-	path = g_build_filename(g_get_user_data_dir(), "librefall", LF_ACHIEVEMENTS_FILE_NAME, NULL);
+	/* the account's progress: the active profile's file (U8.6) */
+	path = lf_profile_build_data_path(lf_profile_get_active(), LF_ACHIEVEMENTS_FILE_NAME);
 	lf_achievements_set_account_file(self, path);
 	if (!lf_achievements_load_account(self, &error)) {
 		g_autofree gchar *aside = g_strdup_printf("%s.broken", path);

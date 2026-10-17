@@ -6,7 +6,7 @@
 #+updated: 2026-10-15T22:00:00-04:00
 #+version: 0.3.0
 
-The front end is what a windowed launch shows before the game runs: the intro cinematics, the classic title menu (Load Game, Start New Game, Exit, plus Options), the character creation windows, then the loading screen and the world.  It is milestone 4's unit U4.7 ([[file:../design/m4-contract.org][m4-contract.org]]); the intro playback is U4.8 ([[file:../media/video.org][media/video.org]]) and the creation windows U4.2 ([[file:../ui/chargen.org][ui/chargen.org]]).
+The front end is what a windowed launch shows before the game runs: the intro cinematics, the classic title menu (Load Game, Start New Game, Exit, plus Options), the character creation windows, then the loading screen and the world.  It is milestone 4's unit U4.7 ([[file:../design/m4-contract.org][m4-contract.org]]); the intro playback is U4.8 ([[file:../media/video.org][media/video.org]]) and the creation windows U4.2 ([[file:../ui/chargen.org][ui/chargen.org]]).  Since M8 (U8.6) the title stage shows librefall's full main menu (=MainMenu=) unless =ui.main-menu= is =classic=; the classic title below is built beside it and is what =ui.main-menu: classic= (or the menu's Classic button) shows ([[file:../frontend/main-menu.org][frontend/main-menu.org]]).  =lf_front_end_handle_action()= also drops the developer console down on =console= ([[file:../frontend/console.org][frontend/console.org]]).
 
 * Flow
 

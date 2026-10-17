@@ -118,6 +118,7 @@ The detail bar of the art has no librefall setting yet and takes no clicks.  Whi
 | =SaveLoadWindowName= (+ =…NameBackground=, =…NameText=) | 4,12 272x9 | the name typed for a save (save mode only) |
 | =SaveLoadWindowList=                             | 4,25 100x141      | =SaveLoadWindowSlot0..15= rows (8 high, newest save first, =lf_save_game_list_slots()=), =SaveLoadWindowSlotHighlight=, =SaveLoadWindowScrollUp= / =…Down=, =SaveLoadWindowDelete= |
 | =SaveLoadWindowDetails= (+ =…Detail1..4=)        | 108,25 168x95     | the selection: character and level, location, game time (numbers only), when it was saved |
+| =SaveLoadWindowThumbnail=                       | 84,43 80x50 in the details | M8 (U8.6): the selected slot's =<slot>.png= thumbnail through a =file:= source, hidden without one ([[file:../frontend/screenshots.org][frontend/screenshots.org]]) |
 | =SaveLoadWindowStatus=                           | 108,124           | the last error or note, word-wrapped |
 | =SaveLoadWindowGo=                               | 108,150 40x16     | "Save" / "Load" |
 | =SaveLoadWindowCancel=                           | 236,150 40x16     | closes the window |

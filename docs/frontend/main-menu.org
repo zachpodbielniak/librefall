@@ -1,0 +1,46 @@
+#+title: Main menu
+#+description: The full main menu of M8 (ui.main-menu full): its entries in two columns and their keys, Continue and the newest save, the windows it opens, the classic title kept beside it, the menu model of LfFrontEnd
+#+authors: Zach Podbielniak
+#+categories: librefall frontend m8
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+M8 unit U8.6.  =librefall= without =--new-game= or =--load= plays the intro and then shows a menu ([[file:../game/front-end.org][game/front-end.org]] has the stage machine).  Since M8 that menu is librefall's own full main menu; Daggerfall's title is still built beside it and comes back with =ui.main-menu: classic=.
+
+* The choice of default
+
+The roadmap's M8 asks for "the main menu by default"; that is what the user wished for, so =ui.main-menu= defaults to =full=.  The classic title is one option away (=ui.main-menu: classic=, the options window's *Main menu* row on the video page) and one click away (the menu's *Classic* button, for the running session only).  Direct starts stay: =--new-game= skips both menus, =--load SLOT= loads straight away.
+
+* Layout
+
+The root =MainMenu= (=LF_UI_MAIN_MENU_NAME=, strata high, the whole canvas, black) holds =MainMenuPanel=, 320 x 200 on the panel both skins draw: a gold rim on a dark back, the title band, =MainMenuProfile= ("Profile: default"), =MainMenuContinueInfo= (the newest save's character, level and place, or "No saved game yet"), two columns of six buttons and =MainMenuMessage= at the bottom edge (the last failure).  =MainMenuClassic= (bottom right) switches to the classic title for this run.
+
+| Left column | Key | Right column | Key |
+|-------------+-----+--------------+-----|
+| Continue | C | Mods | M |
+| New Game | N | Achievements | A |
+| Load | L | Tutorials | T |
+| Options | O | Gallery | G |
+| Profiles | P | Features | F |
+| Quit | Q | Credits | R |
+
+Entries that cannot be used now (Continue without a save, Achievements without the session's achievements, a page whose window is missing) are greyed out (alpha 0.45, the button disabled).  The menu keeps the keyboard focus while it shows with no window over it, so the keys work as on the classic title.
+
+* The model
+
+=LfFrontEnd= (=src/game/states/lf-front-end.h=) gained the menu as GPU-free calls:
+
+- =lf_front_end_get_menu_style()= / =_set_menu_style()= (=LfMainMenuStyle=: =classic=, =full=; the setter changes the running configuration only);
+- =lf_front_end_get_continue_slot()=: the newest slot of the session's save directory (=lf_save_game_list_slots()= is newest first by the time written, so a quicksave or the autosave can be the one), =lf_front_end_continue()= loads it (=LF_ERROR_NOT_FOUND= without saves);
+- =lf_front_end_item_is_available()= and =lf_front_end_activate()= for every =LfMainMenuItem= (=continue=, =new-game=, =load=, =options=, =mods=, =achievements=, =profiles=, =tutorials=, =gallery=, =features=, =credits=, =quit=); activating refuses in the game stage and while a window covers the menu (=LF_ERROR_NOT_ALLOWED=); =lf_front_end_get_item_label()=.
+
+The window entries open their window of =lf_ui_windows_open()=: Load (=load=), Options, Achievements (U8.5's window), Credits (filled with librefall's own credits by =lf_ui_frontend_windows_fill_credits()=; an ending fills it with =lf_ui_credits_window_refresh()=), and the pages of [[file:pages.org][pages.org]].  Windows opened from the menu close when a game starts.
+
+* Scripts
+
+=lf.frontend.menu_style()=, =set_menu_style(nick)=, =activate(item)=, =available(item)=, =continue_slot()=, =continue_game()= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+* Tests
+
+=tests/test-main-menu.c=: the full menu by default with every button, Continue greyed and refusing without saves, the classic title and back, Continue loading the newest of two saves, every window entry, the hotkeys, New Game and Quit; =tests/test-front-end.c= pins =ui.main-menu: classic= for its classic title cases; =tests/window/m8-front-end.lua= photographs the menu in both skins.

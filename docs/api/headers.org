@@ -505,6 +505,18 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =character/lf-reputation.h= | [[file:../ui/character-windows.org][ui/character-windows.org]] |
 | =achievement/lf-achievements.h= | [[file:../achievements/achievements.org][achievements/achievements.org]] |
 
+* =src/frontend/=
+
+| Header | Documented in |
+|--------+---------------|
+| =frontend/lf-profile.h= | [[file:../frontend/profiles.org][frontend/profiles.org]] |
+| =frontend/lf-dev-console.h= | [[file:../frontend/console.org][frontend/console.org]] |
+| =frontend/lf-tutorials.h= | [[file:../frontend/tutorials.org][frontend/tutorials.org]] |
+| =frontend/lf-screenshots.h= | [[file:../frontend/screenshots.org][frontend/screenshots.org]] |
+| =frontend/lf-graphics-preset.h= | [[file:../frontend/graphics.org][frontend/graphics.org]] |
+| =frontend/lf-feature-list.h= | [[file:../frontend/features.org][frontend/features.org]] |
+| =ui/windows/frontend/lf-ui-frontend-windows.h= | [[file:../frontend/pages.org][frontend/pages.org]] |
+
 * =src/ui/windows/input/=
 
 | Header | Documented in |

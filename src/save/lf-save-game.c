@@ -1124,7 +1124,9 @@ lf_save_game_new(LfSession *session)
 gchar *
 lf_save_game_default_directory(void)
 {
-	return g_build_filename(g_get_user_data_dir(), "librefall", "saves", NULL);
+	/* the active profile's saves (U8.6; the default profile's are the
+	 * historic $XDG_DATA_HOME/librefall/saves) */
+	return lf_profile_get_saves_dir(lf_profile_get_active());
 }
 
 const gchar *

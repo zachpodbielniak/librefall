@@ -439,6 +439,14 @@
 #include "mod/lf-mod-settings.h"
 #include "agent/lf-agent.h"
 #include "ui/windows/mods/lf-ui-mod-settings-window.h"
+/* M8 (U8.6): the front end */
+#include "frontend/lf-profile.h"
+#include "frontend/lf-graphics-preset.h"
+#include "frontend/lf-screenshots.h"
+#include "frontend/lf-feature-list.h"
+#include "frontend/lf-tutorials.h"
+#include "frontend/lf-dev-console.h"
+#include "ui/windows/frontend/lf-ui-frontend-windows.h"
 
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"

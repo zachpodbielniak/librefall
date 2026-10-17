@@ -21,6 +21,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =video.texture-filter= | string | ="point-mipmapped"= |  | How world textures are sampled: point, point-mipmapped (Daggerfall Unity's Point filter with mipmaps), bilinear or trilinear; an unknown name keeps point-mipmapped |
 | =video.retro-mode= | enum | =off= | off, 320x200, 640x400 | Draw the 3D view at a low resolution and scale it up with point sampling: off, 320x200 (200 pixels high, classic Daggerfall) or 640x400; the HUD and windows stay sharp (Daggerfall Unity RetroRenderingMode; M7) |
 | =video.dungeon-textures= | enum | =classic= | classic, climate, climate-all, random, random-all | How each dungeon's texture set is chosen: classic (classic Daggerfall's table, from the dungeon's location id and its climate), climate (by climate, the main story dungeons classic), climate-all (by climate everywhere), random (from every set, the main story dungeons classic) or random-all; the next dungeon entered uses it (Daggerfall Unity RandomDungeonTextures) |
+| =video.render-scale= | number | =1= | 0.25 .. 1 | Draw the 3D view at this fraction of the window's resolution (0.25 .. 1) and scale it up smoothly; the HUD and windows stay sharp; video.retro-mode wins when it is on (M8) |
 | =camera.mode= | enum | =first-person= | free, first-person, third-person | Camera at startup: free, first-person or third-person |
 | =camera.distance= | number | =4= | 1 .. 30 | Third-person camera distance in meters |
 | =camera.shoulder-offset= | number | =0.59999999999999998= | -3 .. 3 | Third-person sideways offset in meters (negative: left shoulder) |
@@ -98,7 +99,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ui.action-bar-count= | integer | =2= | 1 .. 6 | How many action bars are in use (1 to 6); the keys of a bar in use work even while it is not shown (M8) |
 | =ui.action-bar-shown= | string | ="1,2"= |  | The action bars shown on the HUD, a comma-separated list of bar numbers such as "1,2" (bars beyond ui.action-bar-count never show; M8) |
 | =ui.action-bar-pages= | integer | =2= | 1 .. 6 | Pages of the first action bar (1 to 6), turned with the action-bar-page-next and action-bar-page-previous keys or Shift and the mouse wheel over a bar (M8) |
-| =ui.modern-hud= | boolean | =false= |  | The modern HUD preset: shows every HUD piece of M8 (quest tracker, beacon and herald, action bars, world tooltips, quick loot, target frame, pickup feed, hit numbers, damage flash, mode wheel, achievement toasts) whatever their own options say (M8) |
+| =ui.modern-hud= | boolean | =false= |  | The modern HUD preset: shows every HUD piece of M8 (quest tracker, beacon and herald, action bars, world tooltips, quick loot, target frame, pickup feed, hit numbers, damage flash, mode wheel, achievement toasts, tutorials) whatever their own options say (M8) |
 | =ui.world-tooltips= | boolean | =false= |  | Show the name of what the crosshair rests on (people, foes, doors, buildings, loot) and what activating it does, below the crosshair (re-derived from the World Tooltips mod; M8) |
 | =ui.quick-loot= | boolean | =false= |  | Looking at a treasure pile or a body within reach shows a plaque listing its items: quick-loot-take (Y) takes the selected one, quick-loot-take-all (P) everything, the mouse wheel and quick-loot-next / -previous cycle (M8) |
 | =ui.target-frame= | boolean | =false= |  | A frame at the top of the screen with the name and health of the foe the player looks at or hit last (M8) |
@@ -109,6 +110,9 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ui.hud-text-scale= | number | =1= | 0.5 .. 3 | Size of the text of the HUD's pieces (messages, quest tracker, tooltips, plaques, feed, hit numbers), apart from ui.scale (M8) |
 | =ui.achievement-toasts= | boolean | =false= |  | Show a toast at the top of the screen with the name and points of every achievement earned (M8) |
 | =ui.achievement-toast-seconds= | number | =5= | 1 .. 60 | Seconds an achievement toast stays on the screen, its fades included (M8) |
+| =ui.main-menu= | enum | =full= | classic, full | The menu after the intro: full (Continue, New Game, Load, Options, Mods, Achievements, Profiles, Tutorials, Gallery, Features, Credits, Quit) or classic (Daggerfall's title with Load Game, Start New Game, Exit and Options) (M8) |
+| =ui.tutorials= | boolean | =false= |  | Show a short tutorial popup the first time the inventory, a dungeon, the spellbook and other parts of the game are used; each shows once a profile, the Tutorials page shows them again (M8; in the ui.modern-hud preset) |
+| =ui.loading-screenshots= | boolean | =true= |  | Loading screens show one of the profile's own screenshots (the screenshot action) behind the loading line (M8) |
 | =enhancements.enemy-infighting= | boolean | =true= |  | Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting) |
 | =enhancements.enhanced-combat-ai= | boolean | =true= |  | Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI) |
 | =enhancements.dungeon-ambient-light-scale= | number | =1= | 0 .. 4 | Scale of the ambient light inside dungeons (0: only torches and light sources, 1: classic, above: brighter) |
@@ -155,3 +159,5 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =debug.spellmaker-anywhere= | boolean | =false= |  | The spellmaker, potion maker and item maker open anywhere, not only through the Mages Guild's services (M6) |
 | =debug.reveal-automap= | boolean | =false= |  | The automap reveals every dungeon and interior whole on arrival |
 | =debug.perf-log= | string | =null= |  | Write the frame timing breakdown (docs/world/performance.org) to this file, or to standard error for "-" or "stderr" (null: off unless LIBREFALL_PERF_LOG is set) |
+| =debug.console= | boolean | =false= |  | The developer console drops down on the console key (Grave, ~) and runs code in a scripting runtime; always on in debug builds (M8) |
+| =debug.console-runtime= | string | ="lua"= |  | The runtime the developer console runs its lines in: lua, python, pygobject, js or c (the macro runtimes; one this build lacks is reported when a line runs) (M8) |

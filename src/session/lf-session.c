@@ -1681,6 +1681,11 @@ create_m7(LfSession *self)
 	 * account's file) */
 	lf_skill_tracker_attach(self);
 	lf_achievements_attach(self);
+
+	/* U8.6: the tutorials (the profile's seen file) and, with
+	 * debug.console or in debug builds, the developer console */
+	lf_tutorials_attach(self);
+	lf_dev_console_attach(self);
 }
 
 /*

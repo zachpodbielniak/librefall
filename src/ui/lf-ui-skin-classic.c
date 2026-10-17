@@ -309,6 +309,27 @@ decode_mod(
 	return image;
 }
 
+/* a PNG on disk (U8.6: screenshots, save thumbnails) */
+static GrlImage *
+decode_file(
+	const LfUiTextureSource  *source,
+	GError                  **error
+){
+	GrlImage *image;
+
+	if (!g_file_test(source->file, G_FILE_TEST_IS_REGULAR)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no image '%s'", source->file);
+		return NULL;
+	}
+	image = grl_image_new_from_file(source->file);
+	if (image == NULL || !grl_image_is_valid(image)) {
+		g_clear_object(&image);
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "cannot decode the image '%s'", source->file);
+		return NULL;
+	}
+	return image;
+}
+
 /* the parsed source of a spec, cached */
 static const LfUiTextureSource *
 get_source(
@@ -358,6 +379,9 @@ get_image(
 		break;
 	case LF_UI_TEXTURE_SOURCE_MOD:
 		image = decode_mod(self, source, error);
+		break;
+	case LF_UI_TEXTURE_SOURCE_FILE:
+		image = decode_file(source, error);
 		break;
 	case LF_UI_TEXTURE_SOURCE_CLASSIC:
 	default:

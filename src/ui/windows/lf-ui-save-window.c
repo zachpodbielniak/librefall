@@ -12,8 +12,10 @@
  * rectangles, colours) is Daggerfall Unity's
  * DaggerfallUnitySaveGameWindow (MIT License, Copyright (C) 2009-2023
  * Daggerfall Workshop, https://github.com/Interkarma/daggerfall-unity),
- * without its screenshots and character folders.  See
- * docs/ui/windows.org.
+ * without its character folders.  M8 (U8.6): the selected slot's
+ * thumbnail (`<slot>.png`, written by the windowed game on every save)
+ * shows in the details as "SaveLoadWindowThumbnail".  See
+ * docs/ui/windows.org and docs/frontend/screenshots.org.
  */
 
 #include "librefall.h"
@@ -150,6 +152,19 @@ lf_ui_save_window_refresh(LfUiWindows *w)
 	/* details of the selection */
 	slot = selected_slot(w);
 	if (slot != NULL) {
+		g_autoptr(LfSession) session = lf_ui_windows_get_session(w);
+		LfSaveGame *save = session != NULL ? lf_session_get_save_game(session) : NULL;
+		g_autofree gchar *thumb = save != NULL ?
+		                          lf_save_thumbnail_path(lf_save_game_get_directory(save), slot->slot) : NULL;
+		g_autofree gchar *source = NULL;
+
+		/* M8 (U8.6): the thumbnail beside the slot, when there is one */
+		if (thumb != NULL && g_file_test(thumb, G_FILE_TEST_IS_REGULAR))
+			source = g_strdup_printf("file:%s", thumb);
+		lf_ui_win_set_source(w, "SaveLoadWindowThumbnail", source);
+		lf_ui_win_set_shown(w, "SaveLoadWindowThumbnail", source != NULL);
+	}
+	if (slot != NULL) {
 		g_autofree gchar *who = NULL;
 		g_autofree gchar *game = NULL;
 		g_autofree gchar *real = NULL;
@@ -163,6 +178,7 @@ lf_ui_save_window_refresh(LfUiWindows *w)
 		lf_ui_win_set_text(w, "SaveLoadWindowDetail3", game);
 		lf_ui_win_set_text(w, "SaveLoadWindowDetail4", real);
 	} else {
+		lf_ui_win_set_shown(w, "SaveLoadWindowThumbnail", FALSE);
 		lf_ui_win_set_text(w, "SaveLoadWindowDetail1", count == 0 ? "No saved games." : NULL);
 		lf_ui_win_set_text(w, "SaveLoadWindowDetail2", NULL);
 		lf_ui_win_set_text(w, "SaveLoadWindowDetail3", NULL);
@@ -699,6 +715,17 @@ lf_ui_save_window_create(
 
 		line = g_strdup_printf("SaveLoadWindowDetail%u", i + 1);
 		label(w, frame, line, 3.0f, 3.0f + 10.0f * (gfloat)i, &local);
+	}
+	/* M8 (U8.6): the slot's thumbnail at 16:10 under the lines */
+	{
+		LfUiFrame *thumb;
+
+		thumb = lf_ui_win_make(w, "Texture", "SaveLoadWindowThumbnail", frame, &local);
+		if (thumb != NULL) {
+			lf_ui_win_place(thumb, 84.0f, 43.0f, 80.0f, 50.0f);
+			lf_ui_frame_set_mouse_enabled(thumb, FALSE);
+			lf_ui_frame_hide(thumb);
+		}
 	}
 	label(w, main_panel, "SaveLoadWindowStatus", 108.0f, 124.0f, &local);
 

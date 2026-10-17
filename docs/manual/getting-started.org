@@ -16,7 +16,7 @@ build/release/librefall
 
 1. A window opens (1280x720 by default, =video.width= / =video.height=, =video.fullscreen=).
 2. The intro cinematics play from your data: the Bethesda logo, the opening and the title video.  Any key skips the current one.  =video.intro: false= turns them off, =start.skip-intro: true= skips the intro and the title menu altogether.
-3. The classic title menu: *Load Saved Game* (L), *Start New Game* (S), *Exit* (E), and librefall's *Options* button (O) under the art ([[file:options.org][options.org]]).
+3. The main menu (M8): *Continue* (the newest save), *New Game*, *Load*, *Options*, *Profiles*, *Quit* on the left; *Mods*, *Achievements*, *Tutorials*, *Gallery*, *Features* and *Credits* on the right; each also has a key (C, N, L, O, P, Q, M, A, T, G, F, R).  *Classic* at the bottom right (or =ui.main-menu: classic=) shows Daggerfall's own title instead: *Load Saved Game* (L), *Start New Game* (S), *Exit* (E), and librefall's *Options* button (O) under the art ([[file:options.org][options.org]], [[file:../frontend/main-menu.org][frontend/main-menu.org]]).
 
 On the first run there is no =config.yaml=; everything uses the built-in defaults.  Changing a setting in the options window writes =~/.config/librefall/config.yaml= with just that setting; =librefall --generate-yaml-config > ~/.config/librefall/config.yaml= writes the full, commented template to edit by hand.
 

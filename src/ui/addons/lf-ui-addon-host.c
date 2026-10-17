@@ -2964,7 +2964,7 @@ lf_ui_addon_host_init(LfUiAddonHost *self)
 {
 	self->enabled = TRUE;
 	self->search_paths = g_ptr_array_new_with_free_func(g_free);
-	self->account_dir = g_build_filename(g_get_user_config_dir(), "librefall", "addons", NULL);
+	self->account_dir = lf_profile_build_config_path(lf_profile_get_active(), "addons");
 	self->config_disabled = g_ptr_array_new_with_free_func(g_free);
 	self->user_disabled = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->addons = g_ptr_array_new_with_free_func(addon_free);

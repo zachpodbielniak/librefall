@@ -101,6 +101,7 @@ static const struct {
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },
+	{ "console", "Developer console", "interface" },
 	{ "pause", "Pause menu", "interface" },
 	{ "toggle-camera", "First / third person", "camera" },
 	{ "toggle-free-camera", "Free camera", "camera" },

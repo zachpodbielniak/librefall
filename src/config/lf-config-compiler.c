@@ -245,10 +245,17 @@ lf_config_compiler_find_source(const gchar *explicit_path)
 		return g_file_test(explicit_path, G_FILE_TEST_IS_REGULAR) ?
 		       g_strdup(explicit_path) : NULL;
 
-	path = g_build_filename(g_get_user_config_dir(), "librefall", "config.c", NULL);
+	/* the active profile's, then the default profile's (U8.6) */
+	path = lf_profile_build_config_path(lf_profile_get_active(), "config.c");
 	if (g_file_test(path, G_FILE_TEST_IS_REGULAR))
 		return path;
 	g_free(path);
+	if (!lf_profile_is_default(lf_profile_get_active())) {
+		path = g_build_filename(g_get_user_config_dir(), "librefall", "config.c", NULL);
+		if (g_file_test(path, G_FILE_TEST_IS_REGULAR))
+			return path;
+		g_free(path);
+	}
 
 	path = g_build_filename(LF_SYSCONFDIR, "librefall", "config.c", NULL);
 	if (g_file_test(path, G_FILE_TEST_IS_REGULAR))

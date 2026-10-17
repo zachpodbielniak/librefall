@@ -415,7 +415,7 @@ lf_hud_attach(LfSession *session)
 	g_object_set_data_full(G_OBJECT(session), HUD_DATA_KEY, self, g_object_unref);
 
 	/* --- the account's layout --- */
-	path = g_build_filename(g_get_user_config_dir(), "librefall", LF_HUD_LAYOUT_FILE_NAME, NULL);
+	path = lf_profile_build_config_path(lf_profile_get_active(), LF_HUD_LAYOUT_FILE_NAME);
 	lf_hud_layout_set_path(self->layout, path);
 	if (!lf_hud_layout_load(self->layout, &error))
 		g_warning("HUD layout %s: %s (the default layout is used)", path, error->message);

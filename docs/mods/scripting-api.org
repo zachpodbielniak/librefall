@@ -416,6 +416,39 @@ The windowed front end ([[file:../game/front-end.org][game/front-end.org]]): the
 | =title()= | none | =true= | ends the intro or cancels creation; raises once the game runs |
 | =skip_video()= | none | =true= when the intro was playing | ends the intro, the title follows |
 
+M8 (U8.6, [[file:../frontend/00_index.org][frontend/]]): the full main menu (these need the front end too), and calls that need no front end (profiles and presets act on the process and the script's configuration; tutorials on the session; screenshots and the pages on the window).  Lists are comma separated.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =menu_style()=, =set_menu_style(nick)= | =full= or =classic= | the style, =true= | the running configuration only |
+| =activate(item)=, =available(item)= | an =LfMainMenuItem= nick (=continue=, =new-game=, =load=, =options=, =mods=, =achievements=, =profiles=, =tutorials=, =gallery=, =features=, =credits=, =quit=) | =true=, boolean | =lf_front_end_activate()=: raises in the game or under a window |
+| =continue_slot()=, =continue_game()= | none | the newest slot (nil without saves), =true= | |
+| =profile()=, =profiles()= | none | the active profile, every profile | [[file:../frontend/profiles.org][frontend/profiles.org]] |
+| =profile_valid(name)=, =profile_create(name)=, =profile_delete(name)=, =profile_switch(name)= | a name | boolean, =true= | delete moves aside; switch asks for a restart into it |
+| =profile_dir(which)= | =config=, =data=, =saves=, =screenshots= | a path | |
+| =tutorials()=, =tutorial_seen(id)=, =tutorial_trigger(id)=, =tutorial_show(id)= | an id | ids, booleans | trigger obeys =ui.tutorials= and the seen state, show does not |
+| =tutorial_pending()=, =tutorial_page()=, =tutorial_next()=, =tutorial_close()=, =tutorial_reset()=, =tutorials_enabled()= | none | id / text (nil none), still showing, =true= | [[file:../frontend/tutorials.org][frontend/tutorials.org]] |
+| =graphics_preset()=, =set_graphics_preset(nick)= | =low=, =medium=, =high=, =ultra= | the preset (=custom= when none), =true= | [[file:../frontend/graphics.org][frontend/graphics.org]] |
+| =features()=, =feature(key)=, =set_feature(key, on[, save])= | a row key (=ui-quick-loot=, =feature:<id>=) | keys, boolean, =true= | =save= writes it to the profile's =config.yaml= |
+| =screenshots()=, =screenshot()= | none | paths newest first, the new file's path | screenshot needs the window |
+| =thumbnail(slot)= | a slot | the =<slot>.png= path, nil until the window wrote it | [[file:../frontend/screenshots.org][frontend/screenshots.org]] |
+| =page_rows(kind)=, =page_row(kind, i)=, =page_select(kind, key)=, =page_selected(kind)=, =page_details(kind)=, =page_status(kind)=, =page_action(kind, n)=, =page_press(kind, n)= | a page (=profiles=, =mods=, =tutorials=, =gallery=, =features=), a row index, a key, an action 0 .. 2 | count, ="text\tvalue"=, booleans, texts | [[file:../frontend/pages.org][frontend/pages.org]]; need the window |
+
+** lf.console (=src/scripting/lf-script-api-console.c=, M8 U8.6; [[file:../frontend/console.org][frontend/console.org]])
+
+The session's developer console.  Without one (=debug.console= off in a release build) every function but =enabled()= raises.  =open=, =is_open=, =key= and =input= need the window.
+
+| Function | Returns |
+|----------+---------|
+| =enabled()= | the session has a console |
+| =print(text[, error])= | adds a line (an error line) to the scrollback: =true= (what the console prints Lua values with) |
+| =run(line)= | runs a line as typed: what it printed at once, or nil (a Lua line prints when its task runs) |
+| =lines([n])=, =history()= | the last =n= scrollback lines (every line), the history: newline separated |
+| =complete(line)=, =complete_line(line)= | the candidates (comma separated), the line Tab makes |
+| =runtime()=, =set_runtime(name)=, =runtimes()= | the runtime, =true=, the runtimes of this build |
+| =running()= | the console's unfinished tasks |
+| =open([on])=, =is_open()=, =key(key)=, =input()= | the drop-down: open now, open, the key taken, the typed line |
+
 ** lf.ui addon functions (=src/scripting/lf-script-api-ui-addons.c=, M10 lane)
 
 The UI addon functions (frames, templates, scripts, bindings, saved variables, game queries) join the =ui= area: every name is =lf.ui.<member>= and the flat =lf_ui_<member>=.  The full table is in [[file:../ui/addons.org][ui/addons.org]] (=* lf.ui=); the windowed game creates the addon host at start-up (applied by the M6 contract).

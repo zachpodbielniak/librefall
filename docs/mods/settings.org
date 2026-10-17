@@ -37,7 +37,7 @@ settings:
 
 * The file
 
-=$XDG_CONFIG_HOME/librefall/mod-settings.yaml= (=lf_mod_settings_get_default_path()= over =lf_fs_get_account_config_dir()=, the one function U8.6's profiles redirect), written after every change:
+=mod-settings.yaml= in the active profile's config directory (=$XDG_CONFIG_HOME/librefall/= for the default profile, =.../profiles/NAME/= otherwise; =lf_mod_settings_get_default_path()= over =lf_fs_get_account_config_dir()=, which follows the profile), written after every change:
 
 #+begin_src yaml
 version: 1

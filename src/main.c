@@ -22,6 +22,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
+#include <unistd.h>
 
 /* exit codes */
 #define LF_EXIT_OK          (0)
@@ -69,6 +71,7 @@ static gboolean   opt_list_saves = FALSE;
 static gboolean   opt_upgrade_saves = FALSE;
 static gchar     *opt_saves_dir = NULL;
 static gchar     *opt_perf_log = NULL;
+static gchar     *opt_profile = NULL;
 static gchar    **opt_set = NULL;
 static gchar     *opt_spells = NULL;
 static gboolean   opt_unlimited_magicka = FALSE;
@@ -169,6 +172,9 @@ static GOptionEntry entries[] = {
 	  "Directory of save games (saves.dir)", "DIR" },
 	{ "perf-log", 0, 0, G_OPTION_ARG_FILENAME, &opt_perf_log,
 	  "Write the frame timing breakdown to FILE, - for stderr (debug.perf-log)", "FILE" },
+	{ "profile", 0, 0, G_OPTION_ARG_STRING, &opt_profile,
+	  "Use the profile NAME: its own configuration, key bindings, saves and account files "
+	  "(created when missing; default: the default profile)", "NAME" },
 	{ "set", 's', 0, G_OPTION_ARG_STRING_ARRAY, &opt_set,
 	  "Override an option, e.g. -s video.fov=75 (repeatable)", "KEY=VALUE" },
 	{ "verbose", 'v', 0, G_OPTION_ARG_NONE, &opt_verbose,
@@ -210,7 +216,7 @@ static const gchar help_description[] =
 	"  (Steam, Flatpak Steam, Heroic/GOG, Wine/Bottles/Lutris, Daggerfall Unity,\n"
 	"   arena2.search-paths, standard directories)\n"
 	"\n"
-	"Files:\n"
+	"Files (the default profile; --profile NAME uses .../librefall/profiles/NAME/):\n"
 	"  ~/.config/librefall/config.yaml   YAML configuration\n"
 	"  ~/.config/librefall/config.c      C configuration (hooks, scripting)\n"
 	"  ~/.cache/librefall/config/        compiled C configuration cache\n"
@@ -242,6 +248,7 @@ static const gchar help_description[] =
 	"  librefall --upgrade-saves --saves-dir ~/games/librefall-saves\n"
 	"  librefall --new-game --perf-log - -s video.target-fps=0\n"
 	"  librefall --list-installs\n"
+	"  librefall --profile alt\n"
 	"  librefall --list-features\n"
 	"  " LF_INSTALL_ENV "=~/games/DAGGER/ARENA2 librefall\n"
 	"  librefall --arena2 ~/GOG\\ Games/Daggerfall --camera third\n"
@@ -1657,6 +1664,41 @@ run_new_game(
 	return exit_code;
 }
 
+/*
+ * restart_into_profile:
+ * M8 (U8.6): the profiles page's "Use" asked for another profile.  The
+ * process starts itself again with the original command line, any
+ * --profile replaced by the requested one.  Returns only when exec
+ * failed (reported).
+ */
+static void
+restart_into_profile(
+	gchar       **original,
+	const gchar  *profile
+){
+	g_autoptr(GPtrArray) args = NULL;
+	guint i;
+
+	args = g_ptr_array_new();
+	for (i = 0; original[i] != NULL; i++) {
+		if (i > 0 && strcmp(original[i], "--profile") == 0) {
+			if (original[i + 1] != NULL)
+				i++;
+			continue;
+		}
+		if (i > 0 && g_str_has_prefix(original[i], "--profile="))
+			continue;
+		g_ptr_array_add(args, original[i]);
+	}
+	g_ptr_array_add(args, (gpointer)"--profile");
+	g_ptr_array_add(args, (gpointer)profile);
+	g_ptr_array_add(args, NULL);
+	g_message("restarting with the profile %s", profile);
+	execv("/proc/self/exe", (gchar **)args->pdata);
+	execvp(original[0], (gchar **)args->pdata);
+	g_printerr("librefall: cannot restart with the profile %s: %s\n", profile, g_strerror(errno));
+}
+
 gint
 main(
 	gint    argc,
@@ -1675,6 +1717,10 @@ main(
 	LfHookBus *hooks;
 	gboolean fatal;
 	gint status;
+	g_auto(GStrv) original_argv = NULL;
+
+	/* the command line as given, for a restart into another profile */
+	original_argv = g_strdupv(argv);
 
 	/* --- 1. command line --- */
 	context = g_option_context_new("- run The Elder Scrolls II: Daggerfall on libregnum");
@@ -1723,6 +1769,22 @@ main(
 
 	if (!check_building() || !check_overworld() || !check_new_game())
 		return LF_EXIT_USAGE;
+
+	/* --- M8 (U8.6): the profile picks every path read from here on --- */
+	if (opt_profile != NULL) {
+		g_autoptr(LfProfile) profile = NULL;
+
+		profile = lf_profile_new(opt_profile, &error);
+		if (profile == NULL) {
+			g_printerr("librefall: --profile: %s\n", error->message);
+			return LF_EXIT_USAGE;
+		}
+		if (!lf_profile_ensure(profile, &error)) {
+			g_printerr("librefall: --profile %s: %s\n", opt_profile, error->message);
+			return LF_EXIT_CONFIG;
+		}
+		lf_profile_set_active(profile);
+	}
 
 	config = lf_config_get_default();
 	hooks = lf_hook_bus_get_default();
@@ -1843,6 +1905,10 @@ main(
 	/* mods unload after shutdown so their handlers saw it */
 	g_clear_object(&mods);
 
+	/* M8 (U8.6): the profiles page asked for another profile */
+	if (lf_profile_get_requested_switch() != NULL && status == LF_EXIT_OK)
+		restart_into_profile(original_argv, lf_profile_get_requested_switch());
+
 	g_free(opt_config);
 	g_free(opt_c_config);
 	g_free(opt_arena2);
@@ -1857,6 +1923,7 @@ main(
 	g_free(opt_load);
 	g_free(opt_saves_dir);
 	g_free(opt_perf_log);
+	g_free(opt_profile);
 	g_free(opt_quest_source);
 	g_free(opt_dfu_path);
 	g_strfreev(opt_start_quest);

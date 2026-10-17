@@ -128,6 +128,20 @@ lf_script_api_get_scripting(LfScriptApi *self);
 LfHookEvent *
 lf_script_api_get_current_event(void);
 
+/**
+ * lf_script_api_list_function_names:
+ *
+ * Every function of the `lf` namespace as scripts spell it, read from
+ * the area modules' tables: the flat names (`lf.config_get`,
+ * `lf.player_position`) and, for the nested areas, the members of their
+ * tables (`lf.player.position`); sorted, without repeats.  What the
+ * developer console completes (M8 U8.6).
+ *
+ * Returns: (transfer full): the names
+ */
+gchar **
+lf_script_api_list_function_names(void);
+
 G_END_DECLS
 
 #endif /* LF_SCRIPT_API_H */

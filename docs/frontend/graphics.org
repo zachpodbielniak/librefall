@@ -1,0 +1,30 @@
+#+title: Graphics presets and the render scale
+#+description: The graphics presets (low, medium, high, ultra) over existing options, how the options window shows and steps them, video.render-scale and the 3D target it shares with video.retro-mode
+#+authors: Zach Podbielniak
+#+categories: librefall frontend m8
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+M8 unit U8.6 (=src/frontend/lf-graphics-preset.{h,c}=).
+
+* Presets
+
+A preset is a name for values of options that exist already; it is not an option of its own, so nothing new is saved and every option keeps its meaning.
+
+| Preset | =world.view-distance= | =video.texture-filter= | =video.render-scale= |
+|--------+------+------+------|
+| low | 1 | point | 0.5 |
+| medium | 2 | point-mipmapped | 1 |
+| high | 3 | bilinear | 1 |
+| ultra | 4 | trilinear | 1 |
+
+Medium is librefall's defaults.  =lf_graphics_preset_apply()= sets the preset's values and turns =video.retro-mode= off (it would hide the render scale); =lf_graphics_preset_detect()= names the preset the options hold now, =custom= when none (or with retro mode on).  The options window's *Graphics preset* row (video page) shows the detected preset and steps to the next (from custom to low or ultra); the four options are saved like any edited row.  =lf.frontend.graphics_preset()=, =set_graphics_preset(nick)=.
+
+* Render scale
+
+=video.render-scale= (0.25 .. 1, default 1) draws the 3D view (sky, world, effects) at that fraction of the window's resolution into a render texture, which the UI pass scales up over the window with bilinear filtering; the HUD and the windows stay at the window's resolution.  It is the same target as M7's =video.retro-mode= (=lf_render_target_size()=): retro mode wins when it is on (200 or 400 rows, point sampled), a scale of 1 draws straight to the window.  The options window has a *Render scale* row.
+
+* Tests
+
+=tests/test-front-end-media.c=: the presets' values and detection (medium for the defaults, custom for an option of its own and for retro mode), =lf_render_target_size()= for the scale, its clamp, retro mode and the windows that draw straight.

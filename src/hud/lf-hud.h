@@ -67,7 +67,9 @@ G_DECLARE_FINAL_TYPE(LfHud, lf_hud, LF, HUD, GObject)
  * (`ui.damage-flash`: hits on the player); %LF_HOOK_ITEM_PICKED_UP feeds
  * the pickup feed (`ui.pickup-feed`).  A change of space, a load and a
  * new game clear them.  The layout is the account's file
- * (`$XDG_CONFIG_HOME/librefall/hud-layout.yaml`), read when attached.
+ * (`hud-layout.yaml` in the active profile's configuration directory,
+ * `$XDG_CONFIG_HOME/librefall/hud-layout.yaml` for the default profile),
+ * read when attached.
  *
  * Signals: #LfHud::tooltip-changed.
  */

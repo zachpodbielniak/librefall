@@ -125,3 +125,7 @@ On a Daedra Prince's summoning day, a summoner (Mages Guild, temples, witches co
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].
+
+* Screenshots, tutorials and the console
+
+F11 saves a screenshot into the profile's =screenshots= directory; the main menu's *Gallery* shows them and loading screens put one behind the loading line ([[file:../frontend/screenshots.org][frontend/screenshots.org]]).  With =ui.tutorials= (or the modern HUD preset) a short tip shows the first time you open the inventory, enter a dungeon or a town, cast a spell and so on; *Next* turns its pages, *No more tips* turns them off, and the main menu's *Tutorials* page shows any of them again ([[file:../frontend/tutorials.org][frontend/tutorials.org]]).  With =debug.console= the ~ key drops down a console that runs Lua (or another runtime) with the whole =lf.*= API ([[file:../frontend/console.org][frontend/console.org]]).

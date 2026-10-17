@@ -164,11 +164,12 @@ lf_fs_expand_home(
 
 /*
  * lf_fs_get_account_config_dir:
- * One place for the account's config directory (U8.7), so profiles can
- * redirect every file that uses it.
+ * One place for the account's config directory (U8.7): the active
+ * profile's (U8.6), which is `$XDG_CONFIG_HOME/librefall` for the
+ * default profile and `.../librefall/profiles/NAME` otherwise.
  */
 gchar *
 lf_fs_get_account_config_dir(void)
 {
-	return g_build_filename(g_get_user_config_dir(), "librefall", NULL);
+	return g_strdup(lf_profile_get_config_dir(lf_profile_get_active()));
 }

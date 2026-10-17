@@ -1,0 +1,50 @@
+#+title: Profiles
+#+description: LfProfile and --profile NAME: what a profile holds (configuration and key bindings, saves, macros, HUD layout, achievements, console history, tutorials, screenshots), its directories, valid names, creating, listing, deleting without losing data, switching by restart
+#+authors: Zach Podbielniak
+#+categories: librefall frontend m8
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+M8 unit U8.6 (=src/frontend/lf-profile.{h,c}=).  A profile is a name that selects where everything of one player lives, so several characters can run side by side, each from its own =librefall --profile NAME= process (the base for multiboxing in M16).
+
+* What a profile holds
+
+| What | File | Default profile | Profile NAME |
+|------+------+-----------------+--------------|
+| configuration and key bindings | =config.yaml= (the =input:= section), =config.c= | =$XDG_CONFIG_HOME/librefall/= | =$XDG_CONFIG_HOME/librefall/profiles/NAME/= |
+| account macros (U8.3) | =macros.yaml= | same | same |
+| HUD layout (U8.4) | =hud-layout.yaml= | same | same |
+| mod settings (U8.7) | =mod-settings.yaml= (=lf_fs_get_account_config_dir()=) | same | same |
+| UI addons' account settings | =addons/= | same | same |
+| saves (=saves.dir= unset) | =saves/= | =$XDG_DATA_HOME/librefall/= | =$XDG_DATA_HOME/librefall/profiles/NAME/= |
+| account achievements (U8.5) | =achievements.yaml= | same | same |
+| console history | =console-history= | same | same |
+| tutorials seen | =tutorials.yaml= | same | same |
+| screenshots | =screenshots/= | same | same |
+
+The default profile (=LF_PROFILE_DEFAULT=, ="default"=) is librefall's historic paths, so existing files stay where they are and a plain run reads and writes exactly what it did before M8.  Installed mods (=$XDG_DATA_HOME/librefall/mods/=) and the caches are shared by every profile.
+
+A profile without its own =config.yaml= (or =config.c=) reads the default profile's (=lf_config_find_yaml()=, =lf_config_compiler_find_source()=), so a new profile starts with the player's settings (the game data path, the keys); the first save from the options window writes the profile's own file, from then on it is separate.
+
+* Names
+
+=lf_profile_name_is_valid()=: 1 .. 32 ASCII letters, digits, =-= and =_=, starting with a letter or a digit, so a name is a safe directory name everywhere and never looks like an option.  ="default"= names the default profile; another spelling of it (="Default"=) is refused.  Every refusal is =LF_ERROR_INVALID_DATA= naming the reason.
+
+* The active profile
+
+=lf_profile_get_active()= is the process's profile; every path above is resolved through it (=lf_config_get_user_yaml_path()=, =lf_save_game_default_directory()=, the session's macro runner, HUD, achievements, tutorials and console).  =--profile NAME= sets it in =main()= before the configuration loads, creating the profile's directories when they are missing (a bad name exits with status 1).  Objects keep the paths they resolved, so a profile is switched by a restart.  When the XDG directories change under a running process (GTest's isolated directories), the active profile is made again with the same name.
+
+* Creating, listing, deleting
+
+- =lf_profile_create()= makes both directories (=LF_ERROR_NOT_ALLOWED= when it exists);
+- =lf_profile_list()= is ="default"= then every valid name with a directory under either =profiles/=, sorted;
+- =lf_profile_delete()= never removes anything: the two directories move into =$XDG_DATA_HOME/librefall/deleted-profiles/NAME-<UTC time>/= (=config/= and =data/=), from where they can be moved back by hand.  The default profile and the active one cannot be deleted.
+
+* Switching
+
+The profiles page's *Use* (and =lf.frontend.profile_switch(name)=) records the request with =lf_profile_request_switch()= and asks the session to quit; =main()= then starts itself again (=/proc/self/exe=, else =argv[0]=) with the same command line, any =--profile= replaced by the new one.
+
+* Tests
+
+=tests/test-profile.c=: name validation (good and bad names, the reserved spelling), the default and named paths, the active profile's configuration and save paths and the fallback to the default's =config.yaml=, a session's account files and saves under a profile and under the default, create / list / delete (the save kept under =deleted-profiles/=, the refusals), switch requests, =--profile= on the real executable.
