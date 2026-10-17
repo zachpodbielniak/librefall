@@ -1,0 +1,2969 @@
+/*
+ * lf-quest-guidance.c - the quest log's model and the world guidance
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M8 unit U8.2.  Our own design after World of Warcraft's quest log,
+ * tracker and waypoint (no code of it; Daggerfall Unity has no quest
+ * tracker).  Four parts:
+ *
+ *   objectives   lf_quest_objectives_collect(): the quest IR's resource
+ *                conditions and waiting actions, read against the run's
+ *                state through lf-quest-machine-private.h, worded here;
+ *   the log      rows of the active runs that have a journal step or an
+ *                objective, filters, orders and the search;
+ *   tracking     an LrgQuestTracker of decimal uids, abandon / reclaim
+ *                through lf_quest_machine_set_suspended(), the herald;
+ *   the world    attached to a session: the waypoint's next step (the
+ *                exit, the door, the person, a corner of the walk grid's
+ *                path), the marks for the maps, places asked about,
+ *                "repair active quests" and the save section.
+ */
+
+#include "librefall.h"
+#include "quest/lf-quest-machine-private.h"
+#include "quest/lf-quest-session-world-private.h"
+#include "save/lf-save-migrations-private.h"
+
+#include <libregnum.h>
+#include <math.h>
+#include <string.h>
+
+#define GUIDANCE_DATA_KEY    "lf-quest-guidance"
+#define GUIDANCE_HOOK_OWNER  "quest-guidance"
+#define GUIDANCE_STATE_VERSION (1u)
+
+/* a path corner closer than this is passed already (engine units) */
+#define PATH_CORNER_REACHED  (1.0f)
+/* a cached path is kept while the walker stays this close to its start */
+#define PATH_CACHE_SLACK     (1.0f)
+/* ... and the goal does not move further than this */
+#define PATH_GOAL_SLACK      (0.5f)
+
+/* the title made from a journal step stops here */
+#define TITLE_MAX_CHARS      (40)
+
+G_DEFINE_ENUM_TYPE(LfQuestObjectiveKind, lf_quest_objective_kind,
+	G_DEFINE_ENUM_VALUE(LF_QUEST_OBJECTIVE_GO_TO, "go-to"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_OBJECTIVE_TALK_TO, "talk-to"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_OBJECTIVE_DELIVER, "deliver"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_OBJECTIVE_FIND_ITEM, "find-item"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_OBJECTIVE_GET_ITEM, "get-item"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_OBJECTIVE_DEFEAT, "defeat"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_OBJECTIVE_WOUND, "wound"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_OBJECTIVE_FIND_FOE, "find-foe"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_OBJECTIVE_LEAVE_ITEM, "leave-item"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_OBJECTIVE_CLEAR_LEVEL, "clear-level"))
+
+G_DEFINE_ENUM_TYPE(LfQuestWaypointStep, lf_quest_waypoint_step,
+	G_DEFINE_ENUM_VALUE(LF_QUEST_WAYPOINT_STEP_NONE, "none"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_WAYPOINT_STEP_TRAVEL, "travel"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_WAYPOINT_STEP_EXIT, "exit"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_WAYPOINT_STEP_ENTER, "enter"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_WAYPOINT_STEP_TARGET, "target"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_WAYPOINT_STEP_HERE, "here"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_WAYPOINT_STEP_AREA, "area"))
+
+G_DEFINE_ENUM_TYPE(LfQuestHeraldKind, lf_quest_herald_kind,
+	G_DEFINE_ENUM_VALUE(LF_QUEST_HERALD_STARTED, "started"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_HERALD_JOURNAL_UPDATED, "journal-updated"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_HERALD_DONE, "done"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_HERALD_FAILED, "failed"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_HERALD_LAST_DAY, "last-day"))
+
+G_DEFINE_ENUM_TYPE(LfQuestLogFilter, lf_quest_log_filter,
+	G_DEFINE_ENUM_VALUE(LF_QUEST_LOG_FILTER_ALL, "all"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_LOG_FILTER_ACTIVE, "active"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_LOG_FILTER_TRACKED, "tracked"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_LOG_FILTER_ABANDONED, "abandoned"))
+
+G_DEFINE_ENUM_TYPE(LfQuestLogSort, lf_quest_log_sort,
+	G_DEFINE_ENUM_VALUE(LF_QUEST_LOG_SORT_ZONE, "zone"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_LOG_SORT_NAME, "name"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_LOG_SORT_STARTED, "started"),
+	G_DEFINE_ENUM_VALUE(LF_QUEST_LOG_SORT_DEADLINE, "deadline"))
+
+/* ------------------------------------------------------------------ */
+/* boxed records                                                       */
+/* ------------------------------------------------------------------ */
+
+/* a deep copy of a binding into @dst (which holds nothing) */
+static void
+binding_copy_into(
+	LfQuestBinding       *dst,
+	const LfQuestBinding *src
+){
+	memcpy(dst, src, sizeof(*dst));
+	dst->name = g_strdup(src->name);
+	dst->location_name = g_strdup(src->location_name);
+	dst->place_name = g_strdup(src->place_name);
+	dst->region_name = g_strdup(src->region_name);
+	dst->details = g_strdup(src->details);
+	dst->faction_name = g_strdup(src->faction_name);
+}
+
+static LfQuestObjective *
+objective_new(
+	guint64               uid,
+	const gchar          *quest,
+	LfQuestObjectiveKind  kind
+){
+	LfQuestObjective *o;
+
+	o = g_new0(LfQuestObjective, 1);
+	o->uid = uid;
+	o->quest = g_strdup(quest);
+	o->kind = kind;
+	lf_quest_binding_init(&o->site, NULL);
+	o->count = -1;
+	o->total = -1;
+	return o;
+}
+
+LfQuestObjective *
+lf_quest_objective_copy(const LfQuestObjective *objective)
+{
+	LfQuestObjective *copy;
+
+	g_return_val_if_fail(objective != NULL, NULL);
+
+	copy = g_new0(LfQuestObjective, 1);
+	memcpy(copy, objective, sizeof(*copy));
+	copy->quest = g_strdup(objective->quest);
+	copy->task = g_strdup(objective->task);
+	copy->resource = g_strdup(objective->resource);
+	copy->item = g_strdup(objective->item);
+	copy->target_name = g_strdup(objective->target_name);
+	copy->text = g_strdup(objective->text);
+	binding_copy_into(&copy->site, &objective->site);
+	return copy;
+}
+
+void
+lf_quest_objective_free(LfQuestObjective *objective)
+{
+	if (objective == NULL)
+		return;
+	g_free(objective->quest);
+	g_free(objective->task);
+	g_free(objective->resource);
+	g_free(objective->item);
+	g_free(objective->target_name);
+	g_free(objective->text);
+	lf_quest_binding_clear(&objective->site);
+	g_free(objective);
+}
+
+G_DEFINE_BOXED_TYPE(LfQuestObjective, lf_quest_objective, lf_quest_objective_copy,
+                    lf_quest_objective_free)
+
+static LfQuestWaypoint *
+waypoint_new(guint64 uid)
+{
+	LfQuestWaypoint *w;
+
+	w = g_new0(LfQuestWaypoint, 1);
+	w->uid = uid;
+	w->step = LF_QUEST_WAYPOINT_STEP_NONE;
+	w->distance = -1.0f;
+	w->map_x = -1;
+	w->map_y = -1;
+	return w;
+}
+
+LfQuestWaypoint *
+lf_quest_waypoint_copy(const LfQuestWaypoint *waypoint)
+{
+	LfQuestWaypoint *copy;
+
+	g_return_val_if_fail(waypoint != NULL, NULL);
+
+	copy = g_new0(LfQuestWaypoint, 1);
+	memcpy(copy, waypoint, sizeof(*copy));
+	copy->label = g_strdup(waypoint->label);
+	copy->objective = g_strdup(waypoint->objective);
+	return copy;
+}
+
+void
+lf_quest_waypoint_free(LfQuestWaypoint *waypoint)
+{
+	if (waypoint == NULL)
+		return;
+	g_free(waypoint->label);
+	g_free(waypoint->objective);
+	g_free(waypoint);
+}
+
+G_DEFINE_BOXED_TYPE(LfQuestWaypoint, lf_quest_waypoint, lf_quest_waypoint_copy,
+                    lf_quest_waypoint_free)
+
+LfQuestLogItem *
+lf_quest_log_item_copy(const LfQuestLogItem *item)
+{
+	LfQuestLogItem *copy;
+	guint i;
+
+	g_return_val_if_fail(item != NULL, NULL);
+
+	copy = g_new0(LfQuestLogItem, 1);
+	memcpy(copy, item, sizeof(*copy));
+	copy->quest = g_strdup(item->quest);
+	copy->title = g_strdup(item->title);
+	copy->zone = g_strdup(item->zone);
+	copy->journal = g_strdup(item->journal);
+	copy->objectives = g_ptr_array_new_with_free_func((GDestroyNotify)lf_quest_objective_free);
+	for (i = 0; item->objectives != NULL && i < item->objectives->len; i++)
+		g_ptr_array_add(copy->objectives,
+		                lf_quest_objective_copy((const LfQuestObjective *)g_ptr_array_index(item->objectives, i)));
+	return copy;
+}
+
+void
+lf_quest_log_item_free(LfQuestLogItem *item)
+{
+	if (item == NULL)
+		return;
+	g_free(item->quest);
+	g_free(item->title);
+	g_free(item->zone);
+	g_free(item->journal);
+	if (item->objectives != NULL)
+		g_ptr_array_unref(item->objectives);
+	g_free(item);
+}
+
+G_DEFINE_BOXED_TYPE(LfQuestLogItem, lf_quest_log_item, lf_quest_log_item_copy,
+                    lf_quest_log_item_free)
+
+/* ------------------------------------------------------------------ */
+/* objectives from the IR and the run's state                           */
+/* ------------------------------------------------------------------ */
+
+/* the resource index of an argument, -1 when it names none */
+static gint
+arg_resource(
+	const LfQuestAction *action,
+	guint                i
+){
+	if (i >= action->n_args)
+		return -1;
+	switch (action->args[i].kind) {
+	case LF_QUEST_ARG_PLACE:
+	case LF_QUEST_ARG_PERSON:
+	case LF_QUEST_ARG_ITEM:
+	case LF_QUEST_ARG_FOE:
+	case LF_QUEST_ARG_CLOCK:
+	case LF_QUEST_ARG_RESOURCE:
+		return action->args[i].index;
+	default:
+		return -1;
+	}
+}
+
+/* the task index of an argument, -1 when it names none */
+static gint
+arg_task(
+	const LfQuestAction *action,
+	guint                i
+){
+	if (i >= action->n_args || action->args[i].kind != LF_QUEST_ARG_TASK)
+		return -1;
+	return action->args[i].index;
+}
+
+/* a resource of the run of @kind that is bound and neither hidden nor destroyed */
+static gboolean
+resource_usable(
+	LfQuestRun          *run,
+	gint                 resource,
+	LfQuestResourceKind  kind
+){
+	const LfQuestResource *r;
+
+	if (resource < 0 || (guint)resource >= lf_quest_get_resource_count(run->quest))
+		return FALSE;
+	r = lf_quest_get_resource(run->quest, (guint)resource);
+	if (r->kind != kind)
+		return FALSE;
+	return (run->resources[resource].flags &
+	        (LF_QUEST_RESOURCE_FLAG_HIDDEN | LF_QUEST_RESOURCE_FLAG_DESTROYED)) == 0;
+}
+
+/* the bound name of a resource, else its symbol */
+static const gchar *
+resource_name(
+	LfQuestRun *run,
+	gint        resource
+){
+	const LfQuestResourceState *state;
+
+	if (resource < 0 || (guint)resource >= lf_quest_get_resource_count(run->quest))
+		return "?";
+	state = &run->resources[resource];
+	if (state->bound && state->binding.name != NULL && state->binding.name[0] != '\0')
+		return state->binding.name;
+	return lf_quest_get_resource(run->quest, (guint)resource)->name;
+}
+
+/*
+ * placed_site:
+ * Where the run put a person, item or foe: the place of its last
+ * completed "place npc / item / foe" action; for a person without one,
+ * its own binding when that names a site (its home).  FALSE when none.
+ */
+static gboolean
+placed_site(
+	LfQuestRun     *run,
+	gint            resource,
+	LfQuestBinding *out
+){
+	const LfQuestBinding *found;
+	guint i;
+
+	found = NULL;
+	for (i = 0; i < lf_quest_get_action_count(run->quest); i++) {
+		const LfQuestAction *action;
+		gint place;
+
+		action = lf_quest_get_action(run->quest, i);
+		if (action->op != LF_QUEST_OP_PLACE_NPC && action->op != LF_QUEST_OP_PLACE_ITEM &&
+		    action->op != LF_QUEST_OP_PLACE_FOE)
+			continue;
+		if (!run->actions[action->index].complete || arg_resource(action, 0) != resource)
+			continue;
+		place = arg_resource(action, 1);
+		if (place >= 0 && (guint)place < lf_quest_get_resource_count(run->quest) &&
+		    run->resources[place].bound &&
+		    run->resources[place].binding.site_kind != LF_QUEST_SITE_NONE)
+			found = &run->resources[place].binding;
+	}
+	if (found == NULL && resource >= 0 &&
+	    lf_quest_get_resource(run->quest, (guint)resource)->kind == LF_QUEST_RESOURCE_PERSON &&
+	    run->resources[resource].bound &&
+	    run->resources[resource].binding.site_kind != LF_QUEST_SITE_NONE)
+		found = &run->resources[resource].binding;
+	if (found == NULL)
+		return FALSE;
+	lf_quest_binding_clear(out);
+	binding_copy_into(out, found);
+	return TRUE;
+}
+
+/* a place's site, from its own binding */
+static gboolean
+place_site(
+	LfQuestRun     *run,
+	gint            place,
+	LfQuestBinding *out
+){
+	if (place < 0 || !run->resources[place].bound ||
+	    run->resources[place].binding.site_kind == LF_QUEST_SITE_NONE)
+		return FALSE;
+	lf_quest_binding_clear(out);
+	binding_copy_into(out, &run->resources[place].binding);
+	return TRUE;
+}
+
+/* "The Dirty Pit in Daggerfall", "Castle Llugwych", NULL without a site */
+static gchar *
+site_phrase(const LfQuestBinding *site)
+{
+	const gchar *name;
+	const gchar *town;
+
+	if (site->site_kind == LF_QUEST_SITE_NONE)
+		return NULL;
+	name = site->name != NULL && site->name[0] != '\0' ? site->name : NULL;
+	town = site->location_name != NULL && site->location_name[0] != '\0' ? site->location_name : NULL;
+	if (site->site_kind == LF_QUEST_SITE_BUILDING && name != NULL && town != NULL &&
+	    g_strcmp0(name, town) != 0)
+		return g_strdup_printf("%s in %s", name, town);
+	if (site->site_kind == LF_QUEST_SITE_EXTERIOR && town != NULL)
+		return g_strdup(town);
+	return g_strdup(name != NULL ? name : town);
+}
+
+/* the objective's words */
+static void
+word_objective(LfQuestObjective *o)
+{
+	g_autofree gchar *where = NULL;
+	const gchar *who;
+
+	where = site_phrase(&o->site);
+	who = o->target_name != NULL ? o->target_name : "?";
+	switch (o->kind) {
+	case LF_QUEST_OBJECTIVE_GO_TO:
+		o->text = g_strdup_printf("Go to %s", where != NULL ? where : who);
+		break;
+	case LF_QUEST_OBJECTIVE_TALK_TO:
+		o->text = where != NULL ? g_strdup_printf("Speak with %s at %s", who, where)
+		                        : g_strdup_printf("Speak with %s", who);
+		break;
+	case LF_QUEST_OBJECTIVE_DELIVER:
+		o->text = where != NULL
+		          ? g_strdup_printf("Bring %s to %s at %s", o->item != NULL ? o->item : "it", who, where)
+		          : g_strdup_printf("Bring %s to %s", o->item != NULL ? o->item : "it", who);
+		break;
+	case LF_QUEST_OBJECTIVE_FIND_ITEM:
+		o->text = where != NULL ? g_strdup_printf("Find %s at %s", who, where)
+		                        : g_strdup_printf("Find %s", who);
+		break;
+	case LF_QUEST_OBJECTIVE_GET_ITEM:
+		o->text = g_strdup_printf("Obtain %s", who);
+		break;
+	case LF_QUEST_OBJECTIVE_DEFEAT:
+		o->text = where != NULL ? g_strdup_printf("Defeat %s at %s", who, where)
+		                        : g_strdup_printf("Defeat %s", who);
+		break;
+	case LF_QUEST_OBJECTIVE_WOUND:
+		o->text = g_strdup_printf("Wound %s", who);
+		break;
+	case LF_QUEST_OBJECTIVE_FIND_FOE:
+		o->text = g_strdup_printf("Find %s", who);
+		break;
+	case LF_QUEST_OBJECTIVE_LEAVE_ITEM:
+		o->text = g_strdup_printf("Leave %s at %s", o->item != NULL ? o->item : "it",
+		                          where != NULL ? where : who);
+		break;
+	case LF_QUEST_OBJECTIVE_CLEAR_LEVEL:
+	default:
+		o->text = g_strdup("Clear the dungeon");
+		break;
+	}
+}
+
+/* the list holds an objective of the kind and resources already */
+static gboolean
+objective_known(
+	GPtrArray            *list,
+	LfQuestObjectiveKind  kind,
+	const gchar          *resource,
+	const gchar          *item
+){
+	guint i;
+
+	for (i = 0; i < list->len; i++) {
+		const LfQuestObjective *o;
+
+		o = (const LfQuestObjective *)g_ptr_array_index(list, i);
+		if (o->kind == kind && g_strcmp0(o->resource, resource) == 0 && g_strcmp0(o->item, item) == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/*
+ * objective_for:
+ * The objective one action stands for, or NULL: a resource condition
+ * of an unset task, or a "pc at" / "have" action waiting in a set task.
+ */
+static LfQuestObjective *
+objective_for(
+	LfQuestMachine      *machine,
+	LfQuestRun          *run,
+	guint                task,
+	const LfQuestAction *action
+){
+	LfQuestObjective *o;
+	const LfQuestTask *record;
+	const LfQuestOpInfo *info;
+	gboolean task_set;
+	gint a;
+	gint b;
+
+	record = lf_quest_get_task(run->quest, task);
+	info = lf_quest_op_get_info(action->op);
+	task_set = lf_quest_machine_task_get(machine, run, task);
+	if (run->tasks[task].dropped || record == NULL)
+		return NULL;
+
+	/* --- actions that wait inside a running task --- */
+	if (!info->is_condition) {
+		gint target;
+
+		if (!task_set || run->actions[action->index].complete)
+			return NULL;
+		switch (action->op) {
+		case LF_QUEST_OP_PC_AT:
+			a = arg_resource(action, 0);
+			target = arg_task(action, 1);
+			if (!resource_usable(run, a, LF_QUEST_RESOURCE_PLACE) || target < 0 ||
+			    lf_quest_machine_task_get(machine, run, (guint)target))
+				return NULL;
+			o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_GO_TO);
+			o->task = g_strdup(lf_quest_get_task(run->quest, (guint)target)->name);
+			o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)a)->name);
+			o->target_name = g_strdup(resource_name(run, a));
+			place_site(run, a, &o->site);
+			return o;
+		case LF_QUEST_OP_HAVE_ITEM:
+			a = arg_resource(action, 0);
+			target = arg_task(action, 1);
+			if (!resource_usable(run, a, LF_QUEST_RESOURCE_ITEM) || target < 0 ||
+			    lf_quest_machine_task_get(machine, run, (guint)target) ||
+			    lf_quest_world_player_has_item(machine->world, run->quest, run->uid, (guint)a))
+				return NULL;
+			o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_GET_ITEM);
+			o->task = g_strdup(lf_quest_get_task(run->quest, (guint)target)->name);
+			o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)a)->name);
+			o->target_name = g_strdup(resource_name(run, a));
+			placed_site(run, a, &o->site);
+			return o;
+		default:
+			return NULL;
+		}
+	}
+
+	/* --- conditions of a task not set yet --- */
+	if (task_set)
+		return NULL;
+	o = NULL;
+	switch (action->op) {
+	case LF_QUEST_OP_CLICKED_NPC:
+		a = arg_resource(action, 0);
+		if (!resource_usable(run, a, LF_QUEST_RESOURCE_PERSON) ||
+		    (run->resources[a].flags & LF_QUEST_RESOURCE_FLAG_MUTED) != 0)
+			return NULL;
+		o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_TALK_TO);
+		o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)a)->name);
+		o->target_name = g_strdup(resource_name(run, a));
+		placed_site(run, a, &o->site);
+		break;
+	case LF_QUEST_OP_TOTING_ITEM_AND_CLICKED_NPC:
+		a = arg_resource(action, 0);
+		b = arg_resource(action, 1);
+		if (!resource_usable(run, a, LF_QUEST_RESOURCE_ITEM) ||
+		    !resource_usable(run, b, LF_QUEST_RESOURCE_PERSON))
+			return NULL;
+		o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_DELIVER);
+		o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)b)->name);
+		o->target_name = g_strdup(resource_name(run, b));
+		o->item = g_strdup(resource_name(run, a));
+		o->carried = lf_quest_world_player_has_item(machine->world, run->quest, run->uid, (guint)a);
+		placed_site(run, b, &o->site);
+		break;
+	case LF_QUEST_OP_CLICKED_ITEM:
+		a = arg_resource(action, 0);
+		if (!resource_usable(run, a, LF_QUEST_RESOURCE_ITEM) ||
+		    lf_quest_world_player_has_item(machine->world, run->quest, run->uid, (guint)a))
+			return NULL;
+		o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_FIND_ITEM);
+		o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)a)->name);
+		o->target_name = g_strdup(resource_name(run, a));
+		placed_site(run, a, &o->site);
+		break;
+	case LF_QUEST_OP_KILLED_FOE:
+		a = arg_resource(action, 0);
+		if (!resource_usable(run, a, LF_QUEST_RESOURCE_FOE))
+			return NULL;
+		o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_DEFEAT);
+		o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)a)->name);
+		o->target_name = g_strdup(resource_name(run, a));
+		o->total = action->n_args > 1 && action->args[1].kind == LF_QUEST_ARG_INT
+		           ? (gint)MAX(action->args[1].value, 1) : 1;
+		o->count = MIN(run->resources[a].kills, o->total);
+		placed_site(run, a, &o->site);
+		break;
+	case LF_QUEST_OP_INJURED_FOE:
+	case LF_QUEST_OP_CLICKED_FOE:
+		a = arg_resource(action, 0);
+		if (!resource_usable(run, a, LF_QUEST_RESOURCE_FOE))
+			return NULL;
+		o = objective_new(run->uid, lf_quest_get_name(run->quest),
+		                  action->op == LF_QUEST_OP_INJURED_FOE ? LF_QUEST_OBJECTIVE_WOUND
+		                                                        : LF_QUEST_OBJECTIVE_FIND_FOE);
+		o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)a)->name);
+		o->target_name = g_strdup(resource_name(run, a));
+		placed_site(run, a, &o->site);
+		break;
+	case LF_QUEST_OP_DROPPED_ITEM_AT_PLACE:
+		a = arg_resource(action, 0);
+		b = arg_resource(action, 1);
+		if (!resource_usable(run, a, LF_QUEST_RESOURCE_ITEM) ||
+		    !resource_usable(run, b, LF_QUEST_RESOURCE_PLACE))
+			return NULL;
+		o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_LEAVE_ITEM);
+		o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)b)->name);
+		o->target_name = g_strdup(resource_name(run, b));
+		o->item = g_strdup(resource_name(run, a));
+		o->carried = lf_quest_world_player_has_item(machine->world, run->quest, run->uid, (guint)a);
+		place_site(run, b, &o->site);
+		break;
+	case LF_QUEST_OP_LEVEL_COMPLETED:
+		o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_CLEAR_LEVEL);
+		break;
+	default:
+		return NULL;
+	}
+	o->task = g_strdup(record->name);
+	return o;
+}
+
+GPtrArray *
+lf_quest_objectives_collect(
+	LfQuestMachine *machine,
+	guint64         uid
+){
+	GPtrArray *out;
+	LfQuestRun *run;
+	guint task;
+
+	g_return_val_if_fail(LF_IS_QUEST_MACHINE(machine), NULL);
+
+	out = g_ptr_array_new_with_free_func((GDestroyNotify)lf_quest_objective_free);
+	run = lf_quest_machine_find_run(machine, uid);
+	if (run == NULL || !run->started || run->complete || run->held)
+		return out;
+	for (task = 0; task < lf_quest_get_task_count(run->quest); task++) {
+		guint n;
+		guint i;
+
+		n = lf_quest_get_task_action_count(run->quest, task);
+		for (i = 0; i < n; i++) {
+			LfQuestObjective *o;
+
+			o = objective_for(machine, run, task, lf_quest_get_task_action(run->quest, task, i));
+			if (o == NULL)
+				continue;
+			if (objective_known(out, o->kind, o->resource, o->item)) {
+				lf_quest_objective_free(o);
+				continue;
+			}
+			word_objective(o);
+			g_ptr_array_add(out, o);
+		}
+	}
+	return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* the guidance                                                        */
+/* ------------------------------------------------------------------ */
+
+/* a (run, resource) pair: places asked about, clocks announced */
+typedef struct {
+	guint64 uid;
+	guint   resource;
+} Pair;
+
+/* the walk grid path last asked for */
+typedef struct {
+	gboolean  valid;
+	gchar    *space;     /* the space key it belongs to */
+	gfloat    start[3];
+	gfloat    goal[3];
+	gfloat   *points;    /* corners, three floats each */
+	guint     n_floats;
+} PathCache;
+
+struct _LfQuestGuidance {
+	GObject           parent_instance;
+
+	LfQuestMachine   *machine;      /* weak */
+	LfConfig         *config;       /* owned, nullable */
+	LfSession        *session;      /* weak, NULL headless */
+	LfHookBus        *hooks;        /* owned, nullable */
+	GArray           *hook_ids;     /* guint */
+	gulong            machine_ids[3];
+	gulong            config_id;
+
+	LrgQuestTracker  *tracker;
+	GArray           *abandoned;    /* guint64 */
+	GArray           *asked;        /* Pair: (uid, place or person) */
+	GArray           *heralded;     /* Pair: (uid, clock) whose last day was called */
+	GHashTable       *in_log;       /* uid (gint64 *) of runs announced in the log ->
+	                                 * GINT_TO_POINTER(journal steps seen + 1) */
+	gint              tier;         /* the character's, -1 none */
+	PathCache         path;
+};
+
+G_DEFINE_TYPE(LfQuestGuidance, lf_quest_guidance, G_TYPE_OBJECT)
+
+enum {
+	SIGNAL_HERALD,
+	SIGNAL_CHANGED,
+	N_SIGNALS
+};
+
+static guint signals[N_SIGNALS];
+
+static void
+path_clear(PathCache *path)
+{
+	g_clear_pointer(&path->space, g_free);
+	g_clear_pointer(&path->points, g_free);
+	path->n_floats = 0;
+	path->valid = FALSE;
+}
+
+static void
+disconnect_all(LfQuestGuidance *self)
+{
+	guint i;
+
+	if (self->hooks != NULL) {
+		for (i = 0; i < self->hook_ids->len; i++)
+			lf_hook_bus_disconnect(self->hooks, g_array_index(self->hook_ids, guint, i));
+	}
+	g_array_set_size(self->hook_ids, 0);
+	if (self->machine != NULL) {
+		for (i = 0; i < G_N_ELEMENTS(self->machine_ids); i++) {
+			if (self->machine_ids[i] != 0)
+				g_signal_handler_disconnect(self->machine, self->machine_ids[i]);
+			self->machine_ids[i] = 0;
+		}
+		g_object_remove_weak_pointer(G_OBJECT(self->machine), (gpointer *)&self->machine);
+		self->machine = NULL;
+	}
+	if (self->config != NULL && self->config_id != 0) {
+		g_signal_handler_disconnect(self->config, self->config_id);
+		self->config_id = 0;
+	}
+	if (self->session != NULL) {
+		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
+		self->session = NULL;
+	}
+}
+
+static void
+lf_quest_guidance_dispose(GObject *object)
+{
+	LfQuestGuidance *self;
+
+	self = LF_QUEST_GUIDANCE(object);
+	disconnect_all(self);
+	g_clear_object(&self->hooks);
+	g_clear_object(&self->config);
+	G_OBJECT_CLASS(lf_quest_guidance_parent_class)->dispose(object);
+}
+
+static void
+lf_quest_guidance_finalize(GObject *object)
+{
+	LfQuestGuidance *self;
+
+	self = LF_QUEST_GUIDANCE(object);
+	g_clear_object(&self->tracker);
+	g_array_unref(self->hook_ids);
+	g_array_unref(self->abandoned);
+	g_array_unref(self->asked);
+	g_array_unref(self->heralded);
+	g_hash_table_unref(self->in_log);
+	path_clear(&self->path);
+	G_OBJECT_CLASS(lf_quest_guidance_parent_class)->finalize(object);
+}
+
+static void
+lf_quest_guidance_class_init(LfQuestGuidanceClass *klass)
+{
+	GObjectClass *object_class;
+
+	object_class = G_OBJECT_CLASS(klass);
+	object_class->dispose = lf_quest_guidance_dispose;
+	object_class->finalize = lf_quest_guidance_finalize;
+
+	signals[SIGNAL_HERALD] = g_signal_new("herald", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+	                                      NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_UINT64,
+	                                      LF_TYPE_QUEST_HERALD_KIND, G_TYPE_STRING);
+	signals[SIGNAL_CHANGED] = g_signal_new("changed", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+	                                       NULL, NULL, NULL, G_TYPE_NONE, 0);
+}
+
+static void
+lf_quest_guidance_init(LfQuestGuidance *self)
+{
+	self->hook_ids = g_array_new(FALSE, FALSE, sizeof(guint));
+	self->tracker = lrg_quest_tracker_new(5);
+	self->abandoned = g_array_new(FALSE, FALSE, sizeof(guint64));
+	self->asked = g_array_new(FALSE, FALSE, sizeof(Pair));
+	self->heralded = g_array_new(FALSE, FALSE, sizeof(Pair));
+	self->in_log = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->tier = -1;
+}
+
+/* --- small helpers --- */
+
+static gboolean
+config_bool(
+	LfQuestGuidance *self,
+	const gchar     *key,
+	gboolean         fallback
+){
+	gboolean value;
+
+	if (self->config == NULL)
+		return fallback;
+	value = fallback;
+	g_object_get(self->config, key, &value, NULL);
+	return value;
+}
+
+static gchar *
+uid_id(guint64 uid)
+{
+	return g_strdup_printf("%" G_GUINT64_FORMAT, uid);
+}
+
+static gboolean
+pair_index(
+	GArray  *pairs,
+	guint64  uid,
+	guint    resource,
+	guint   *out
+){
+	guint i;
+
+	for (i = 0; i < pairs->len; i++) {
+		const Pair *p;
+
+		p = &g_array_index(pairs, Pair, i);
+		if (p->uid == uid && p->resource == resource) {
+			if (out != NULL)
+				*out = i;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+static gint
+abandoned_index(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	guint i;
+
+	for (i = 0; i < self->abandoned->len; i++) {
+		if (g_array_index(self->abandoned, guint64, i) == uid)
+			return (gint)i;
+	}
+	return -1;
+}
+
+/* forgets a run everywhere (it ended or vanished) */
+static void
+forget_run(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	g_autofree gchar *id = NULL;
+	gint64 key;
+	gint index;
+	guint i;
+
+	id = uid_id(uid);
+	lrg_quest_tracker_untrack(self->tracker, id);
+	index = abandoned_index(self, uid);
+	if (index >= 0)
+		g_array_remove_index(self->abandoned, (guint)index);
+	for (i = self->asked->len; i > 0; i--) {
+		if (g_array_index(self->asked, Pair, i - 1).uid == uid)
+			g_array_remove_index(self->asked, i - 1);
+	}
+	for (i = self->heralded->len; i > 0; i--) {
+		if (g_array_index(self->heralded, Pair, i - 1).uid == uid)
+			g_array_remove_index(self->heralded, i - 1);
+	}
+	key = (gint64)uid;
+	g_hash_table_remove(self->in_log, &key);
+}
+
+/* the run is active (started, not finished, not a held offer) */
+static gboolean
+run_active(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	return self->machine != NULL &&
+	       lf_quest_machine_get_status(self->machine, uid) == LF_QUEST_STATUS_ACTIVE &&
+	       !lf_quest_machine_is_held(self->machine, uid);
+}
+
+/* the latest journal step of a run, its lines joined, "<ce>" stripped */
+static gchar *
+latest_journal(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	g_autoptr(GPtrArray) log = NULL;
+	const LfQuestLogEntry *entry;
+	GString *text;
+	guint l;
+
+	log = lf_quest_machine_get_log(self->machine, uid);
+	if (log == NULL || log->len == 0)
+		return NULL;
+	entry = (const LfQuestLogEntry *)g_ptr_array_index(log, log->len - 1);
+	text = g_string_new(NULL);
+	for (l = 0; entry->lines != NULL && entry->lines[l] != NULL; l++) {
+		const gchar *line;
+
+		line = entry->lines[l];
+		if (g_str_has_prefix(line, "<ce>"))
+			line += 4;
+		if (text->len > 0 && line[0] != '\0')
+			g_string_append_c(text, ' ');
+		g_string_append(text, line);
+	}
+	return g_string_free(text, FALSE);
+}
+
+/* the number of journal steps of a run */
+static gint
+log_steps(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	g_autoptr(GPtrArray) log = NULL;
+
+	log = lf_quest_machine_get_log(self->machine, uid);
+	return log != NULL ? (gint)log->len : 0;
+}
+
+/* remembers a run as in the log with its journal steps */
+static void
+remember_in_log(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	gint64 *key;
+
+	key = g_new(gint64, 1);
+	*key = (gint64)uid;
+	g_hash_table_insert(self->in_log, key, GINT_TO_POINTER(log_steps(self, uid) + 1));
+}
+
+/*
+ * the title: the display name, else the start of the journal (whole
+ * words, at most TITLE_MAX_CHARS, an ellipsis when cut), else the name
+ */
+static gchar *
+quest_title(
+	LfQuestGuidance *self,
+	guint64          uid,
+	const gchar     *journal
+){
+	LfQuest *quest;
+	const gchar *display;
+
+	quest = lf_quest_machine_get_quest(self->machine, uid);
+	display = quest != NULL ? lf_quest_get_display_name(quest) : NULL;
+	if (display != NULL && display[0] != '\0')
+		return g_strdup(display);
+	if (journal != NULL && journal[0] != '\0') {
+		const gchar *start;
+		const gchar *colon;
+		g_autofree gchar *words = NULL;
+		glong length;
+
+		/* journal steps open with the date ("%qdt:"): skip to its colon */
+		start = journal;
+		colon = strchr(journal, ':');
+		if (colon != NULL && colon - journal < 32 && colon[1] != '\0')
+			start = colon + 1;
+		while (*start == ' ')
+			start++;
+		length = g_utf8_strlen(start, -1);
+		if (length <= TITLE_MAX_CHARS)
+			return g_strdup(start);
+		words = g_utf8_substring(start, 0, TITLE_MAX_CHARS);
+		if (strrchr(words, ' ') != NULL && strrchr(words, ' ') > words + 8)
+			*strrchr(words, ' ') = '\0';
+		return g_strdup_printf("%s...", words);
+	}
+	return g_strdup(quest != NULL ? lf_quest_get_name(quest) : "?");
+}
+
+/* the run appears in the log: it has a journal step or an objective */
+static gboolean
+in_log(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	g_autoptr(GPtrArray) log = NULL;
+	g_autoptr(GPtrArray) objectives = NULL;
+
+	if (!run_active(self, uid))
+		return FALSE;
+	log = lf_quest_machine_get_log(self->machine, uid);
+	if (log != NULL && log->len > 0)
+		return TRUE;
+	objectives = lf_quest_objectives_collect(self->machine, uid);
+	return objectives->len > 0;
+}
+
+/* the earliest running clock's seconds left, -1 without */
+static gint
+run_deadline(
+	LfQuestGuidance *self,
+	guint64          uid,
+	gint            *out_clock
+){
+	LfQuest *quest;
+	gint best;
+	guint i;
+
+	quest = lf_quest_machine_get_quest(self->machine, uid);
+	best = -1;
+	if (out_clock != NULL)
+		*out_clock = -1;
+	for (i = 0; quest != NULL && i < lf_quest_get_resource_count(quest); i++) {
+		const LfQuestResource *r;
+		gboolean running;
+		gint remaining;
+
+		r = lf_quest_get_resource(quest, i);
+		if (r->kind != LF_QUEST_RESOURCE_CLOCK ||
+		    !lf_quest_machine_get_clock(self->machine, uid, r->name, &running, &remaining) ||
+		    !running)
+			continue;
+		remaining = MAX(remaining, 0);
+		if (best < 0 || remaining < best) {
+			best = remaining;
+			if (out_clock != NULL)
+				*out_clock = (gint)i;
+		}
+	}
+	return best;
+}
+
+/* --- the herald and the hooks --- */
+
+static void
+emit_changed(LfQuestGuidance *self)
+{
+	path_clear(&self->path);
+	g_signal_emit(self, signals[SIGNAL_CHANGED], 0);
+}
+
+static void
+herald(
+	LfQuestGuidance   *self,
+	guint64            uid,
+	LfQuestHeraldKind  kind,
+	const gchar       *title
+){
+	g_autofree gchar *text = NULL;
+	const gchar *name;
+
+	name = title != NULL ? title : "?";
+	switch (kind) {
+	case LF_QUEST_HERALD_STARTED:         text = g_strdup_printf("New quest: %s", name); break;
+	case LF_QUEST_HERALD_JOURNAL_UPDATED: text = g_strdup_printf("Journal updated: %s", name); break;
+	case LF_QUEST_HERALD_DONE:            text = g_strdup_printf("Quest complete: %s", name); break;
+	case LF_QUEST_HERALD_FAILED:          text = g_strdup_printf("Quest failed: %s", name); break;
+	case LF_QUEST_HERALD_LAST_DAY:
+	default:                              text = g_strdup_printf("Last day: %s", name); break;
+	}
+	if (self->hooks != NULL) {
+		g_autoptr(LfHookEvent) event = NULL;
+		LfQuest *quest;
+
+		quest = self->machine != NULL ? lf_quest_machine_get_quest(self->machine, uid) : NULL;
+		event = lf_hook_event_new(LF_HOOK_QUEST_HERALD);
+		lf_hook_event_set_int(event, "uid", (gint64)uid);
+		lf_hook_event_set_string(event, "quest", quest != NULL ? lf_quest_get_name(quest) : "");
+		lf_hook_event_set_string(event, "kind", lf_enum_to_nick(LF_TYPE_QUEST_HERALD_KIND, (gint)kind));
+		lf_hook_event_set_string(event, "title", title != NULL ? title : "");
+		lf_hook_event_set_string(event, "text", text);
+		/* a consuming handler announces it its own way */
+		if (lf_hook_bus_emit(self->hooks, event))
+			return;
+	}
+	g_signal_emit(self, signals[SIGNAL_HERALD], 0, uid, kind, text);
+}
+
+static void
+emit_tracked(
+	LfQuestGuidance *self,
+	guint64          uid,
+	gboolean         tracked
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	LfQuest *quest;
+
+	if (self->hooks == NULL)
+		return;
+	quest = self->machine != NULL ? lf_quest_machine_get_quest(self->machine, uid) : NULL;
+	event = lf_hook_event_new(LF_HOOK_QUEST_TRACKED);
+	lf_hook_event_set_int(event, "uid", (gint64)uid);
+	lf_hook_event_set_string(event, "quest", quest != NULL ? lf_quest_get_name(quest) : "");
+	lf_hook_event_set_boolean(event, "tracked", tracked);
+	lf_hook_bus_emit(self->hooks, event);
+}
+
+/* FALSE when a handler of quest-abandoned denied */
+static gboolean
+abandon_allowed(
+	LfQuestGuidance *self,
+	guint64          uid,
+	gboolean         abandon
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	LfQuest *quest;
+
+	if (self->hooks == NULL)
+		return TRUE;
+	quest = self->machine != NULL ? lf_quest_machine_get_quest(self->machine, uid) : NULL;
+	event = lf_hook_event_new(LF_HOOK_QUEST_ABANDONED);
+	lf_hook_event_set_int(event, "uid", (gint64)uid);
+	lf_hook_event_set_string(event, "quest", quest != NULL ? lf_quest_get_name(quest) : "");
+	lf_hook_event_set_boolean(event, "abandon", abandon);
+	return lf_hook_bus_emit(self->hooks, event);
+}
+
+/*
+ * note_in_log:
+ * A run that reached the log for the first time: announced, and
+ * tracked with quests.auto-track.  FALSE when it is not in the log.
+ */
+static gboolean
+note_in_log(
+	LfQuestGuidance *self,
+	guint64          uid,
+	gboolean         announce
+){
+	g_autofree gchar *journal = NULL;
+	g_autofree gchar *title = NULL;
+	gint64 lookup;
+
+	lookup = (gint64)uid;
+	if (g_hash_table_contains(self->in_log, &lookup))
+		return TRUE;
+	if (abandoned_index(self, uid) >= 0 || !in_log(self, uid))
+		return FALSE;
+	remember_in_log(self, uid);
+	if (config_bool(self, "quests-auto-track", TRUE))
+		lf_quest_guidance_set_tracked(self, uid, TRUE);
+	if (announce) {
+		journal = latest_journal(self, uid);
+		title = quest_title(self, uid, journal);
+		herald(self, uid, LF_QUEST_HERALD_STARTED, title);
+	}
+	return TRUE;
+}
+
+static void
+on_quest_started(
+	LfQuestMachine *machine,
+	guint64         uid,
+	const gchar    *name,
+	gpointer        user_data
+){
+	LfQuestGuidance *self;
+
+	(void)machine;
+	(void)name;
+	self = LF_QUEST_GUIDANCE(user_data);
+	if (note_in_log(self, uid, TRUE))
+		emit_changed(self);
+}
+
+static void
+on_quest_ended(
+	LfQuestMachine *machine,
+	guint64         uid,
+	const gchar    *name,
+	gboolean        success,
+	gpointer        user_data
+){
+	LfQuestGuidance *self;
+	g_autofree gchar *journal = NULL;
+	g_autofree gchar *title = NULL;
+	gint64 key;
+	gboolean listed;
+
+	(void)name;
+	self = LF_QUEST_GUIDANCE(user_data);
+	key = (gint64)uid;
+	listed = g_hash_table_contains(self->in_log, &key);
+	if (listed && lf_quest_machine_get_quest(machine, uid) != NULL) {
+		journal = latest_journal(self, uid);
+		title = quest_title(self, uid, journal);
+	}
+	forget_run(self, uid);
+	if (listed)
+		herald(self, uid, success ? LF_QUEST_HERALD_DONE : LF_QUEST_HERALD_FAILED, title);
+	emit_changed(self);
+}
+
+static void
+on_journal_changed(
+	LfQuestMachine *machine,
+	guint64         uid,
+	gpointer        user_data
+){
+	LfQuestGuidance *self;
+	g_autofree gchar *journal = NULL;
+	g_autofree gchar *title = NULL;
+	gint64 key;
+	gboolean known;
+	gint seen;
+	gint steps;
+
+	(void)machine;
+	self = LF_QUEST_GUIDANCE(user_data);
+	key = (gint64)uid;
+	seen = GPOINTER_TO_INT(g_hash_table_lookup(self->in_log, &key)) - 1;
+	known = seen >= 0;
+	/* a quest without a journal so far enters the log with its first step */
+	if (!note_in_log(self, uid, TRUE))
+		return;
+	steps = log_steps(self, uid);
+	/* a new step after the first one (the first comes with "New quest") */
+	if (known && seen > 0 && steps > seen && abandoned_index(self, uid) < 0) {
+		journal = latest_journal(self, uid);
+		if (journal != NULL) {
+			title = quest_title(self, uid, journal);
+			herald(self, uid, LF_QUEST_HERALD_JOURNAL_UPDATED, title);
+		}
+	}
+	remember_in_log(self, uid);
+	emit_changed(self);
+}
+
+static void
+on_max_tracked(
+	GObject    *object,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	LfQuestGuidance *self;
+	gint max_tracked;
+
+	(void)pspec;
+	self = LF_QUEST_GUIDANCE(user_data);
+	max_tracked = 5;
+	g_object_get(object, "quests-max-tracked", &max_tracked, NULL);
+	lrg_quest_tracker_set_max_tracked(self->tracker, (guint)MAX(max_tracked, 1));
+}
+
+static void
+set_machine(
+	LfQuestGuidance *self,
+	LfQuestMachine  *machine
+){
+	self->machine = machine;
+	g_object_add_weak_pointer(G_OBJECT(machine), (gpointer *)&self->machine);
+	self->machine_ids[0] = g_signal_connect(machine, "quest-started", G_CALLBACK(on_quest_started), self);
+	self->machine_ids[1] = g_signal_connect(machine, "quest-ended", G_CALLBACK(on_quest_ended), self);
+	self->machine_ids[2] = g_signal_connect(machine, "journal-changed", G_CALLBACK(on_journal_changed),
+	                                        self);
+}
+
+LfQuestGuidance *
+lf_quest_guidance_new(
+	LfQuestMachine *machine,
+	LfConfig       *config
+){
+	LfQuestGuidance *self;
+
+	g_return_val_if_fail(LF_IS_QUEST_MACHINE(machine), NULL);
+	g_return_val_if_fail(config == NULL || LF_IS_CONFIG(config), NULL);
+
+	self = (LfQuestGuidance *)g_object_new(LF_TYPE_QUEST_GUIDANCE, NULL);
+	if (config != NULL) {
+		self->config = (LfConfig *)g_object_ref(config);
+		self->config_id = g_signal_connect(config, "notify::quests-max-tracked",
+		                                   G_CALLBACK(on_max_tracked), self);
+		on_max_tracked(G_OBJECT(config), NULL, self);
+	}
+	set_machine(self, machine);
+	return self;
+}
+
+LfQuestMachine *
+lf_quest_guidance_get_machine(LfQuestGuidance *self)
+{
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
+	return self->machine;
+}
+
+/* --- tier --- */
+
+LfQuestGuidanceTier
+lf_quest_guidance_get_tier(LfQuestGuidance *self)
+{
+	LfQuestGuidanceTier tier;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), LF_QUEST_GUIDANCE_TIER_JOURNAL);
+
+	if (self->tier >= 0)
+		return (LfQuestGuidanceTier)self->tier;
+	tier = LF_QUEST_GUIDANCE_TIER_JOURNAL;
+	if (self->config != NULL)
+		g_object_get(self->config, "quests-guidance", &tier, NULL);
+	return tier;
+}
+
+void
+lf_quest_guidance_set_character_tier(
+	LfQuestGuidance *self,
+	gint             tier
+){
+	g_return_if_fail(LF_IS_QUEST_GUIDANCE(self));
+
+	if (tier < 0 || tier > (gint)LF_QUEST_GUIDANCE_TIER_EXACT)
+		tier = -1;
+	if (self->tier == tier)
+		return;
+	self->tier = tier;
+	emit_changed(self);
+}
+
+gint
+lf_quest_guidance_get_character_tier(LfQuestGuidance *self)
+{
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), -1);
+	return self->tier;
+}
+
+/* --- objectives with the session world's sites --- */
+
+GPtrArray *
+lf_quest_guidance_get_objectives(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	GPtrArray *objectives;
+	LfQuestSessionWorld *world;
+	LfQuest *quest;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
+
+	if (self->machine == NULL)
+		return g_ptr_array_new_with_free_func((GDestroyNotify)lf_quest_objective_free);
+	objectives = lf_quest_objectives_collect(self->machine, uid);
+	world = self->session != NULL ? lf_session_get_quest_world(self->session) : NULL;
+	quest = lf_quest_machine_get_quest(self->machine, uid);
+	if (world == NULL || quest == NULL)
+		return objectives;
+
+	/* the quest world knows where it actually put persons, items and foes */
+	for (i = 0; i < objectives->len; i++) {
+		LfQuestObjective *o;
+		const LfQuestBinding *better;
+		gint resource;
+		guint p;
+
+		o = (LfQuestObjective *)g_ptr_array_index(objectives, i);
+		if (o->resource == NULL)
+			continue;
+		resource = lf_quest_find_resource(quest, o->resource);
+		if (resource < 0)
+			continue;
+		better = NULL;
+		switch (lf_quest_get_resource(quest, (guint)resource)->kind) {
+		case LF_QUEST_RESOURCE_PERSON: {
+			LfQswPerson *person;
+
+			person = lf_qsw_find_person(world, uid, (guint)resource);
+			if (person != NULL && person->site.site_kind != LF_QUEST_SITE_NONE)
+				better = &person->site;
+			break;
+		}
+		case LF_QUEST_RESOURCE_ITEM:
+		case LF_QUEST_RESOURCE_FOE:
+			for (p = 0; p < world->placements->len; p++) {
+				LfQswPlacement *placement;
+
+				placement = (LfQswPlacement *)g_ptr_array_index(world->placements, p);
+				if (placement->uid == uid && placement->resource == (guint)resource)
+					better = &placement->site;
+			}
+			break;
+		default:
+			break;
+		}
+		if (better == NULL)
+			continue;
+		lf_quest_binding_clear(&o->site);
+		binding_copy_into(&o->site, better);
+		g_clear_pointer(&o->text, g_free);
+		word_objective(o);
+	}
+	return objectives;
+}
+
+/* --- the log --- */
+
+/* the first objective with a site */
+static const LfQuestObjective *
+first_sited(GPtrArray *objectives)
+{
+	guint i;
+
+	for (i = 0; objectives != NULL && i < objectives->len; i++) {
+		const LfQuestObjective *o;
+
+		o = (const LfQuestObjective *)g_ptr_array_index(objectives, i);
+		if (o->site.site_kind != LF_QUEST_SITE_NONE)
+			return o;
+	}
+	return NULL;
+}
+
+static LfQuestLogItem *
+make_item(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	g_autofree gchar *id = NULL;
+	const LfQuestObjective *sited;
+	LfQuestLogItem *item;
+	LfQuest *quest;
+
+	quest = lf_quest_machine_get_quest(self->machine, uid);
+	item = g_new0(LfQuestLogItem, 1);
+	item->uid = uid;
+	item->quest = g_strdup(quest != NULL ? lf_quest_get_name(quest) : "");
+	item->journal = latest_journal(self, uid);
+	item->title = quest_title(self, uid, item->journal);
+	item->objectives = lf_quest_guidance_get_objectives(self, uid);
+	sited = first_sited(item->objectives);
+	item->zone = g_strdup(sited != NULL && sited->site.region_name != NULL &&
+	                      sited->site.region_name[0] != '\0'
+	                      ? sited->site.region_name : "Elsewhere");
+	id = uid_id(uid);
+	item->tracked = lrg_quest_tracker_is_tracked(self->tracker, id);
+	item->abandoned = abandoned_index(self, uid) >= 0;
+	item->started = lf_quest_machine_get_start_time(self->machine, uid);
+	item->deadline = run_deadline(self, uid, NULL);
+	return item;
+}
+
+LfQuestLogItem *
+lf_quest_guidance_get_log_item(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
+
+	if (self->machine == NULL)
+		return NULL;
+	if (abandoned_index(self, uid) < 0 && !in_log(self, uid))
+		return NULL;
+	if (!run_active(self, uid))
+		return NULL;
+	return make_item(self, uid);
+}
+
+/* every search word occurs in the row (case folded) */
+static gboolean
+item_matches(
+	const LfQuestLogItem *item,
+	gchar               **words
+){
+	g_autoptr(GString) hay = NULL;
+	g_autofree gchar *folded = NULL;
+	guint i;
+
+	if (words == NULL || words[0] == NULL)
+		return TRUE;
+	hay = g_string_new(NULL);
+	g_string_append_printf(hay, "%s\n%s\n%s\n%s\n", item->title != NULL ? item->title : "",
+	                       item->zone != NULL ? item->zone : "",
+	                       item->journal != NULL ? item->journal : "", item->quest);
+	for (i = 0; i < item->objectives->len; i++)
+		g_string_append_printf(hay, "%s\n",
+		                       ((const LfQuestObjective *)g_ptr_array_index(item->objectives, i))->text);
+	folded = g_utf8_casefold(hay->str, -1);
+	for (i = 0; words[i] != NULL; i++) {
+		if (words[i][0] != '\0' && strstr(folded, words[i]) == NULL)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+static gint
+compare_titles(
+	const LfQuestLogItem *a,
+	const LfQuestLogItem *b
+){
+	gint c;
+
+	c = g_utf8_collate(a->title != NULL ? a->title : "", b->title != NULL ? b->title : "");
+	if (c != 0)
+		return c;
+	return a->uid < b->uid ? -1 : (a->uid > b->uid ? 1 : 0);
+}
+
+static gint
+compare_items(
+	gconstpointer pa,
+	gconstpointer pb,
+	gpointer      user_data
+){
+	const LfQuestLogItem *a;
+	const LfQuestLogItem *b;
+	gint c;
+
+	a = *(const LfQuestLogItem * const *)pa;
+	b = *(const LfQuestLogItem * const *)pb;
+	switch ((LfQuestLogSort)GPOINTER_TO_INT(user_data)) {
+	case LF_QUEST_LOG_SORT_ZONE:
+		c = g_utf8_collate(a->zone, b->zone);
+		return c != 0 ? c : compare_titles(a, b);
+	case LF_QUEST_LOG_SORT_STARTED:
+		if (a->started != b->started)
+			return a->started < b->started ? -1 : 1;
+		return a->uid < b->uid ? -1 : (a->uid > b->uid ? 1 : 0);
+	case LF_QUEST_LOG_SORT_DEADLINE:
+		if ((a->deadline < 0) != (b->deadline < 0))
+			return a->deadline < 0 ? 1 : -1;
+		if (a->deadline != b->deadline)
+			return a->deadline < b->deadline ? -1 : 1;
+		return compare_titles(a, b);
+	case LF_QUEST_LOG_SORT_NAME:
+	default:
+		return compare_titles(a, b);
+	}
+}
+
+GPtrArray *
+lf_quest_guidance_list(
+	LfQuestGuidance  *self,
+	LfQuestLogFilter  filter,
+	LfQuestLogSort    sort,
+	const gchar      *search
+){
+	g_autofree guint64 *uids = NULL;
+	g_auto(GStrv) words = NULL;
+	GPtrArray *rows;
+	guint n_uids;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
+
+	rows = g_ptr_array_new_with_free_func((GDestroyNotify)lf_quest_log_item_free);
+	if (self->machine == NULL)
+		return rows;
+	if (search != NULL && search[0] != '\0') {
+		g_autofree gchar *folded = NULL;
+
+		folded = g_utf8_casefold(search, -1);
+		words = g_strsplit_set(g_strstrip(folded), " \t", -1);
+	}
+	uids = lf_quest_machine_get_quest_uids(self->machine, &n_uids);
+	for (i = 0; i < n_uids; i++) {
+		LfQuestLogItem *item;
+		gboolean abandoned;
+
+		abandoned = abandoned_index(self, uids[i]) >= 0;
+		if (!run_active(self, uids[i]) || (!abandoned && !in_log(self, uids[i])))
+			continue;
+		switch (filter) {
+		case LF_QUEST_LOG_FILTER_ACTIVE:
+			if (abandoned)
+				continue;
+			break;
+		case LF_QUEST_LOG_FILTER_ABANDONED:
+			if (!abandoned)
+				continue;
+			break;
+		case LF_QUEST_LOG_FILTER_TRACKED:
+			if (!lf_quest_guidance_is_tracked(self, uids[i]))
+				continue;
+			break;
+		case LF_QUEST_LOG_FILTER_ALL:
+		default:
+			break;
+		}
+		item = make_item(self, uids[i]);
+		if (!item_matches(item, words)) {
+			lf_quest_log_item_free(item);
+			continue;
+		}
+		g_ptr_array_add(rows, item);
+	}
+	g_ptr_array_sort_with_data(rows, compare_items, GINT_TO_POINTER((gint)sort));
+	return rows;
+}
+
+/* --- tracking --- */
+
+gboolean
+lf_quest_guidance_set_tracked(
+	LfQuestGuidance *self,
+	guint64          uid,
+	gboolean         tracked
+){
+	g_autofree gchar *id = NULL;
+	gboolean changed;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), FALSE);
+
+	id = uid_id(uid);
+	if (tracked && (abandoned_index(self, uid) >= 0 || !in_log(self, uid)))
+		return FALSE;
+	changed = lrg_quest_tracker_set_tracked(self->tracker, id, tracked);
+	if (changed) {
+		emit_tracked(self, uid, tracked);
+		emit_changed(self);
+	}
+	return changed;
+}
+
+gboolean
+lf_quest_guidance_is_tracked(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	g_autofree gchar *id = NULL;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), FALSE);
+
+	id = uid_id(uid);
+	return lrg_quest_tracker_is_tracked(self->tracker, id);
+}
+
+guint64 *
+lf_quest_guidance_get_tracked(
+	LfQuestGuidance *self,
+	guint           *n_tracked
+){
+	g_auto(GStrv) ids = NULL;
+	guint64 *out;
+	guint n;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
+	g_return_val_if_fail(n_tracked != NULL, NULL);
+
+	ids = lrg_quest_tracker_get_ids(self->tracker);
+	n = g_strv_length(ids);
+	out = g_new0(guint64, MAX(n, 1));
+	for (i = 0; i < n; i++)
+		out[i] = g_ascii_strtoull(ids[i], NULL, 10);
+	*n_tracked = n;
+	return out;
+}
+
+gboolean
+lf_quest_guidance_set_focus(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	g_autofree gchar *id = NULL;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), FALSE);
+
+	id = uid_id(uid);
+	if (!lrg_quest_tracker_is_tracked(self->tracker, id)) {
+		/* a full tracker gives up its last quest for the new focus */
+		if (lrg_quest_tracker_get_count(self->tracker) >= lrg_quest_tracker_get_max_tracked(self->tracker)) {
+			g_auto(GStrv) ids = lrg_quest_tracker_get_ids(self->tracker);
+			guint n = g_strv_length(ids);
+
+			if (n > 0 && in_log(self, uid) && abandoned_index(self, uid) < 0)
+				lf_quest_guidance_set_tracked(self, g_ascii_strtoull(ids[n - 1], NULL, 10), FALSE);
+		}
+		if (!lf_quest_guidance_set_tracked(self, uid, TRUE))
+			return FALSE;
+	}
+	lrg_quest_tracker_move(self->tracker, id, 0);
+	emit_changed(self);
+	return TRUE;
+}
+
+/* --- abandon and reclaim --- */
+
+gboolean
+lf_quest_guidance_abandon(
+	LfQuestGuidance  *self,
+	guint64           uid,
+	GError          **error
+){
+	LfQuest *quest;
+	g_autofree gchar *id = NULL;
+	guint64 value;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	quest = self->machine != NULL ? lf_quest_machine_get_quest(self->machine, uid) : NULL;
+	if (quest == NULL || !run_active(self, uid)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no running quest %" G_GUINT64_FORMAT, uid);
+		return FALSE;
+	}
+	if (abandoned_index(self, uid) >= 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "%s is abandoned already",
+		            lf_quest_get_name(quest));
+		return FALSE;
+	}
+	if (!in_log(self, uid)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "%s is not in the quest log",
+		            lf_quest_get_name(quest));
+		return FALSE;
+	}
+	if (lf_main_quest_is_story_quest(lf_quest_get_name(quest)) ||
+	    lf_main_quest_is_protected_quest(lf_quest_get_name(quest))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+		            "%s is part of the main quest and cannot be abandoned", lf_quest_get_name(quest));
+		return FALSE;
+	}
+	if (!abandon_allowed(self, uid, TRUE)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "abandoning %s was refused",
+		            lf_quest_get_name(quest));
+		return FALSE;
+	}
+	if (!lf_quest_machine_set_suspended(self->machine, uid, TRUE)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s cannot be set aside",
+		            lf_quest_get_name(quest));
+		return FALSE;
+	}
+	id = uid_id(uid);
+	if (lrg_quest_tracker_untrack(self->tracker, id))
+		emit_tracked(self, uid, FALSE);
+	value = uid;
+	g_array_append_val(self->abandoned, value);
+	emit_changed(self);
+	return TRUE;
+}
+
+gboolean
+lf_quest_guidance_reclaim(
+	LfQuestGuidance  *self,
+	guint64           uid,
+	GError          **error
+){
+	gint index;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	index = abandoned_index(self, uid);
+	if (index < 0 || !run_active(self, uid)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "quest %" G_GUINT64_FORMAT " is not abandoned", uid);
+		return FALSE;
+	}
+	if (!abandon_allowed(self, uid, FALSE)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "reclaiming quest %" G_GUINT64_FORMAT
+		            " was refused", uid);
+		return FALSE;
+	}
+	g_array_remove_index(self->abandoned, (guint)index);
+	lf_quest_machine_set_suspended(self->machine, uid, FALSE);
+	if (config_bool(self, "quests-auto-track", TRUE))
+		lf_quest_guidance_set_tracked(self, uid, TRUE);
+	emit_changed(self);
+	return TRUE;
+}
+
+gboolean
+lf_quest_guidance_is_abandoned(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), FALSE);
+	return abandoned_index(self, uid) >= 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* the world: where things are                                          */
+/* ------------------------------------------------------------------ */
+
+static gboolean
+same_pixel(
+	LfWorld              *world,
+	const LfQuestBinding *site
+){
+	gint x;
+	gint y;
+
+	return lf_world_get_map_pixel(world, &x, &y) && x == site->map_x && y == site->map_y;
+}
+
+/* a point of the pixel scene's space (door centres are relative to it) */
+static gboolean
+pixel_scene(
+	LfWorld   *world,
+	gint       map_x,
+	gint       map_y,
+	LfScene  **out_scene,
+	gfloat    *out_origin
+){
+	LfOverworld *overworld;
+
+	overworld = lf_world_get_overworld(world);
+	if (overworld == NULL)
+		return FALSE;
+	*out_scene = lf_overworld_get_pixel_scene(overworld, map_x, map_y);
+	return *out_scene != NULL &&
+	       lf_overworld_get_pixel_scene_origin(overworld, map_x, map_y, out_origin);
+}
+
+/* the exterior door of the site's building, engine space */
+static gboolean
+building_door(
+	LfQuestGuidance      *self,
+	const LfQuestBinding *site,
+	gfloat               *out
+){
+	LfWorld *world;
+	LfScene *scene;
+	LfSceneObject *door;
+	LfBuildingKey key;
+	gfloat origin[3];
+	gfloat centre[3];
+	gfloat normal[3];
+	guint bx;
+	guint by;
+	guint record;
+
+	world = lf_session_get_world(self->session);
+	if (site->building < 0 || !pixel_scene(world, site->map_x, site->map_y, &scene, origin))
+		return FALSE;
+	lf_building_directory_split_key(site->building, &bx, &by, &record);
+	key.block_x = bx;
+	key.block_y = by;
+	key.record = record;
+	key.door_index = 0;
+	door = lf_scene_find_building_door(scene, &key, TRUE);
+	if (door != NULL && lf_scene_object_get_static_door_world(door, centre, normal)) {
+		out[0] = origin[0] + centre[0];
+		out[1] = origin[1] + centre[1];
+		out[2] = origin[2] + centre[2];
+		return TRUE;
+	}
+
+	/* no door object (a test town): the building's centre from the directory */
+	if (lf_session_get_buildings(self->session) != NULL) {
+		const LfBuildingInfo *info;
+
+		info = lf_building_directory_lookup(lf_session_get_buildings(self->session), site->building);
+		if (info != NULL) {
+			memcpy(out, info->position, sizeof(info->position));
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* the dungeon entrance of a location's pixel, engine space */
+static gboolean
+dungeon_entrance(
+	LfQuestGuidance      *self,
+	const LfQuestBinding *site,
+	gfloat               *out
+){
+	LfWorld *world;
+	LfScene *scene;
+	LfSceneObject *door;
+	gfloat origin[3];
+	gfloat centre[3];
+	gfloat normal[3];
+	gfloat here[3];
+
+	world = lf_session_get_world(self->session);
+	if (!pixel_scene(world, site->map_x, site->map_y, &scene, origin))
+		return FALSE;
+	lf_session_get_player_position(self->session, here);
+	here[0] -= origin[0];
+	here[1] -= origin[1];
+	here[2] -= origin[2];
+	door = lf_scene_find_closest_static_door(scene, here, (gint)LF_STATIC_DOOR_TYPE_DUNGEON_ENTRANCE);
+	if (door == NULL || !lf_scene_object_get_static_door_world(door, centre, normal))
+		return FALSE;
+	out[0] = origin[0] + centre[0];
+	out[1] = origin[1] + centre[1];
+	out[2] = origin[2] + centre[2];
+	return TRUE;
+}
+
+/* the middle of a location's map pixel (its start marker when loaded), engine space */
+static gboolean
+location_point(
+	LfQuestGuidance      *self,
+	const LfQuestBinding *site,
+	gfloat               *out
+){
+	LfWorld *world;
+	LfOverworld *overworld;
+	gint world_x;
+	gint world_z;
+	gfloat height;
+	gfloat feet[3];
+
+	world = lf_session_get_world(self->session);
+	overworld = lf_world_get_overworld(world);
+	if (overworld == NULL || site->map_x < 0 || site->map_y < 0)
+		return FALSE;
+	if (lf_overworld_get_map_pixel_start(overworld, site->map_x, site->map_y, out))
+		return TRUE;
+	lf_map_coords_map_pixel_to_world_coord(site->map_x, site->map_y, &world_x, &world_z);
+	lf_streaming_plan_world_to_engine(lf_overworld_get_streaming_plan(overworld),
+	                                  (gdouble)world_x + (gdouble)LF_WORLD_MAP_TERRAIN_DIM * 0.5,
+	                                  (gdouble)world_z + (gdouble)LF_WORLD_MAP_TERRAIN_DIM * 0.5, out);
+	lf_session_get_player_position(self->session, feet);
+	out[1] = feet[1];
+	if (lf_overworld_get_ground_height(overworld, out[0], out[2], &height))
+		out[1] = height;
+	return TRUE;
+}
+
+/* the exit door of the building or dungeon the player is in */
+static gboolean
+exit_door(
+	LfQuestGuidance *self,
+	gfloat          *out
+){
+	LfWorld *world;
+	LfScene *scene;
+	LfSceneObject *door;
+	gfloat feet[3];
+	gfloat normal[3];
+
+	world = lf_session_get_world(self->session);
+	scene = lf_world_get_scene(world);
+	if (scene == NULL)
+		return FALSE;
+	lf_session_get_player_position(self->session, feet);
+	door = lf_scene_find_closest_static_door(scene, feet,
+		lf_world_get_space(world) == LF_SPACE_DUNGEON ? (gint)LF_STATIC_DOOR_TYPE_DUNGEON_EXIT : -1);
+	if (door == NULL)
+		door = lf_scene_find_closest_static_door(scene, feet, -1);
+	return door != NULL && lf_scene_object_get_static_door_world(door, out, normal);
+}
+
+/* where the objective's person, item or foe is in the active space */
+static gboolean
+target_point(
+	LfQuestGuidance        *self,
+	const LfQuestObjective *o,
+	gfloat                 *out
+){
+	LfQuestSessionWorld *world;
+	LfQuest *quest;
+	gint resource;
+	const LfQuestResource *r;
+	gfloat feet[3];
+
+	world = lf_session_get_quest_world(self->session);
+	quest = lf_quest_machine_get_quest(self->machine, o->uid);
+	if (world == NULL || quest == NULL || o->resource == NULL)
+		return FALSE;
+	resource = lf_quest_find_resource(quest, o->resource);
+	if (resource < 0)
+		return FALSE;
+	r = lf_quest_get_resource(quest, (guint)resource);
+	lf_session_get_player_position(self->session, feet);
+
+	switch (r->kind) {
+	case LF_QUEST_RESOURCE_PERSON: {
+		LfQswPerson *person;
+		LfNpcManager *npcs;
+		LfNpc *npc;
+
+		person = lf_qsw_find_person(world, o->uid, (guint)resource);
+		npcs = lf_session_get_npcs(self->session);
+		if (person == NULL || person->npc == NULL || npcs == NULL)
+			return FALSE;
+		npc = lf_npc_manager_find(npcs, lf_npc_get_load_id(person->npc));
+		if (npc == NULL || lf_npc_is_dead(npc))
+			return FALSE;
+		lf_npc_get_position(npc, out);
+		return TRUE;
+	}
+	case LF_QUEST_RESOURCE_ITEM: {
+		g_autofree gchar *key = NULL;
+		LfLootSystem *loot;
+		LfContainer *container;
+		guint64 *item_uid;
+		guint i;
+
+		loot = lf_session_get_loot(self->session);
+		if (loot == NULL)
+			return FALSE;
+		container = lf_loot_system_find(loot, LF_QUEST_ITEM_LOAD_ID(o->uid, (guint)resource));
+		key = g_strdup_printf("%" G_GUINT64_FORMAT ":%d", o->uid, resource);
+		item_uid = (guint64 *)g_hash_table_lookup(world->items, key);
+		for (i = 0; container == NULL && item_uid != NULL && i < lf_loot_system_get_count(loot); i++) {
+			LfContainer *c;
+
+			c = lf_loot_system_get_container(loot, i);
+			if (lf_item_collection_find(lf_container_get_items(c), *item_uid) != NULL)
+				container = c;
+		}
+		if (container == NULL)
+			return FALSE;
+		lf_container_get_position(container, out);
+		return TRUE;
+	}
+	case LF_QUEST_RESOURCE_FOE: {
+		LfEntityManager *entities;
+		gfloat best;
+		gboolean found;
+		guint i;
+
+		entities = lf_session_get_entities(self->session);
+		found = FALSE;
+		best = G_MAXFLOAT;
+		for (i = 0; entities != NULL && i < lf_entity_manager_get_count(entities); i++) {
+			LfEntity *entity;
+			guint64 foe_uid;
+			guint foe;
+			gfloat where[3];
+			gfloat d;
+
+			entity = lf_entity_manager_get_entity(entities, i);
+			if (lf_entity_is_dead(entity) ||
+			    !lf_quest_session_world_find_foe(world, lf_entity_get_load_id(entity), &foe_uid, &foe) ||
+			    foe_uid != o->uid || foe != (guint)resource)
+				continue;
+			lf_entity_get_position(entity, where);
+			d = (where[0] - feet[0]) * (where[0] - feet[0]) + (where[2] - feet[2]) * (where[2] - feet[2]);
+			if (d < best) {
+				best = d;
+				memcpy(out, where, sizeof(where));
+				found = TRUE;
+			}
+		}
+		return found;
+	}
+	default:
+		return FALSE;
+	}
+}
+
+static gboolean
+door_links(
+	guint64  load_id,
+	gpointer user_data
+){
+	LfSceneObject *object;
+
+	object = lf_scene_find_object((LfScene *)user_data, load_id);
+	return object != NULL && lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_DOOR;
+}
+
+static gfloat
+flat_distance(
+	const gfloat *a,
+	const gfloat *b
+){
+	return sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2]));
+}
+
+/*
+ * path_corner:
+ * Inside (a dungeon, an interior), the next corner of the walk grid's
+ * path from the player to @goal, through doors and over the levels; the
+ * goal itself when there is no grid or no path.  The path is kept while
+ * the player stays near where it was asked from and the goal stays.
+ */
+static void
+path_corner(
+	LfQuestGuidance *self,
+	const gfloat    *goal,
+	gfloat          *out
+){
+	g_autofree gchar *space = NULL;
+	LfWorld *world;
+	LfNavGrid *grid;
+	gfloat feet[3];
+	guint i;
+
+	memcpy(out, goal, sizeof(gfloat) * 3);
+	world = lf_session_get_world(self->session);
+	if (lf_world_get_space(world) == LF_SPACE_EXTERIOR)
+		return;
+	lf_session_get_player_position(self->session, feet);
+	space = lf_world_get_space_key(world);
+
+	if (!self->path.valid || g_strcmp0(self->path.space, space) != 0 ||
+	    flat_distance(self->path.start, feet) > PATH_CACHE_SLACK ||
+	    fabsf(self->path.start[1] - feet[1]) > PATH_CACHE_SLACK * 2.0f ||
+	    flat_distance(self->path.goal, goal) > PATH_GOAL_SLACK) {
+		g_autoptr(GError) error = NULL;
+
+		path_clear(&self->path);
+		self->path.valid = TRUE;
+		self->path.space = g_strdup(space);
+		memcpy(self->path.start, feet, sizeof(feet));
+		memcpy(self->path.goal, goal, sizeof(gfloat) * 3);
+		grid = lf_nav_grid_ensure_for_world(world, &error);
+		if (grid != NULL)
+			self->path.points = lf_nav_grid_find_path(grid, feet, goal, 0, door_links,
+			                                          lf_world_get_scene(world), NULL,
+			                                          &self->path.n_floats, NULL);
+	}
+	/* the first corner not reached yet (the goal's own sample last) */
+	for (i = 0; self->path.points != NULL && i + 2 < self->path.n_floats; i += 3) {
+		if (flat_distance(&self->path.points[i], feet) > PATH_CORNER_REACHED ||
+		    i + 3 >= self->path.n_floats) {
+			memcpy(out, &self->path.points[i], sizeof(gfloat) * 3);
+			return;
+		}
+	}
+}
+
+/* fills the step, position and distance of a waypoint */
+static void
+set_step(
+	LfQuestGuidance     *self,
+	LfQuestWaypoint     *w,
+	LfQuestWaypointStep  step,
+	const gfloat        *position,
+	const gchar         *label
+){
+	w->step = step;
+	g_free(w->label);
+	w->label = g_strdup(label);
+	if (position != NULL && self->session != NULL) {
+		gfloat feet[3];
+
+		w->has_position = TRUE;
+		memcpy(w->position, position, sizeof(w->position));
+		lf_session_get_player_position(self->session, feet);
+		w->distance = sqrtf((position[0] - feet[0]) * (position[0] - feet[0]) +
+		                    (position[1] - feet[1]) * (position[1] - feet[1]) +
+		                    (position[2] - feet[2]) * (position[2] - feet[2]));
+	} else {
+		w->has_position = FALSE;
+		w->distance = -1.0f;
+	}
+}
+
+/* the location's name for labels */
+static const gchar *
+town_label(const LfQuestBinding *site)
+{
+	if (site->location_name != NULL && site->location_name[0] != '\0')
+		return site->location_name;
+	return site->name != NULL ? site->name : "?";
+}
+
+/*
+ * resolve:
+ * The step towards @o's site in the session's world as @tier allows
+ * (see lf_quest_guidance_get_waypoint()).
+ */
+static void
+resolve(
+	LfQuestGuidance        *self,
+	const LfQuestObjective *o,
+	LfQuestGuidanceTier     tier,
+	LfQuestWaypoint        *w
+){
+	const LfQuestBinding *site;
+	LfQuestSessionWorld *qworld;
+	LfWorld *world;
+	LfSpace space;
+	gboolean at_site;
+	gfloat point[3];
+
+	site = &o->site;
+	world = lf_session_get_world(self->session);
+	qworld = lf_session_get_quest_world(self->session);
+	space = lf_world_get_space(world);
+	at_site = qworld != NULL && lf_quest_world_is_player_at(LF_QUEST_WORLD(qworld), site);
+
+	/* --- another location: out of here, then there --- */
+	if (!same_pixel(world, site)) {
+		if (space != LF_SPACE_EXTERIOR) {
+			if (exit_door(self, point)) {
+				gfloat corner[3];
+
+				path_corner(self, point, corner);
+				set_step(self, w, LF_QUEST_WAYPOINT_STEP_EXIT, corner, "Exit");
+			} else {
+				set_step(self, w, LF_QUEST_WAYPOINT_STEP_EXIT, NULL, "Exit");
+			}
+			return;
+		}
+		set_step(self, w, LF_QUEST_WAYPOINT_STEP_TRAVEL,
+		         location_point(self, site, point) ? point : NULL, town_label(site));
+		return;
+	}
+
+	/* --- the right location, the town tier: no further --- */
+	if (tier == LF_QUEST_GUIDANCE_TIER_TOWN) {
+		set_step(self, w, LF_QUEST_WAYPOINT_STEP_AREA, NULL, town_label(site));
+		return;
+	}
+
+	/* --- at the site: the target in this space, or simply here --- */
+	if (at_site) {
+		if (target_point(self, o, point)) {
+			gfloat corner[3];
+
+			w->has_target = TRUE;
+			memcpy(w->target, point, sizeof(point));
+			path_corner(self, point, corner);
+			set_step(self, w, LF_QUEST_WAYPOINT_STEP_TARGET, corner,
+			         o->target_name != NULL ? o->target_name : "?");
+		} else {
+			set_step(self, w, LF_QUEST_WAYPOINT_STEP_HERE, NULL,
+			         site->name != NULL ? site->name : town_label(site));
+		}
+		return;
+	}
+
+	/* --- the right town, elsewhere: out, then in by the site's door --- */
+	if (space != LF_SPACE_EXTERIOR) {
+		if (exit_door(self, point)) {
+			gfloat corner[3];
+
+			path_corner(self, point, corner);
+			set_step(self, w, LF_QUEST_WAYPOINT_STEP_EXIT, corner, "Exit");
+		} else {
+			set_step(self, w, LF_QUEST_WAYPOINT_STEP_EXIT, NULL, "Exit");
+		}
+		return;
+	}
+	switch (site->site_kind) {
+	case LF_QUEST_SITE_BUILDING:
+		set_step(self, w, LF_QUEST_WAYPOINT_STEP_ENTER,
+		         building_door(self, site, point) ? point : NULL,
+		         site->name != NULL ? site->name : town_label(site));
+		return;
+	case LF_QUEST_SITE_DUNGEON:
+		set_step(self, w, LF_QUEST_WAYPOINT_STEP_ENTER,
+		         dungeon_entrance(self, site, point) ? point : NULL,
+		         site->name != NULL ? site->name : town_label(site));
+		return;
+	case LF_QUEST_SITE_EXTERIOR:
+	default:
+		/* an outdoor site the player stands in: what is placed, else the spot */
+		if (target_point(self, o, point)) {
+			w->has_target = TRUE;
+			memcpy(w->target, point, sizeof(point));
+			set_step(self, w, LF_QUEST_WAYPOINT_STEP_TARGET, point,
+			         o->target_name != NULL ? o->target_name : "?");
+		} else {
+			set_step(self, w, LF_QUEST_WAYPOINT_STEP_HERE,
+			         location_point(self, site, point) ? point : NULL, town_label(site));
+		}
+		return;
+	}
+}
+
+guint64
+lf_quest_guidance_get_focus(LfQuestGuidance *self)
+{
+	g_autofree guint64 *tracked = NULL;
+	guint n;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), 0);
+
+	tracked = lf_quest_guidance_get_tracked(self, &n);
+	for (i = 0; i < n; i++) {
+		g_autoptr(GPtrArray) objectives = NULL;
+
+		if (!run_active(self, tracked[i]) || abandoned_index(self, tracked[i]) >= 0)
+			continue;
+		objectives = lf_quest_guidance_get_objectives(self, tracked[i]);
+		if (first_sited(objectives) != NULL)
+			return tracked[i];
+	}
+	return 0;
+}
+
+LfQuestWaypoint *
+lf_quest_guidance_get_waypoint(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	g_autoptr(GPtrArray) objectives = NULL;
+	const LfQuestObjective *o;
+	LfQuestWaypoint *w;
+	LfQuestGuidanceTier tier;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
+
+	if (uid == 0)
+		uid = lf_quest_guidance_get_focus(self);
+	if (uid == 0 || self->machine == NULL || !run_active(self, uid))
+		return NULL;
+	objectives = lf_quest_guidance_get_objectives(self, uid);
+	if (objectives->len == 0)
+		return NULL;
+	o = first_sited(objectives);
+	if (o == NULL)
+		o = (const LfQuestObjective *)g_ptr_array_index(objectives, 0);
+
+	w = waypoint_new(uid);
+	w->objective = g_strdup(o->text);
+	w->kind = o->kind;
+	if (o->site.site_kind != LF_QUEST_SITE_NONE) {
+		w->map_x = o->site.map_x;
+		w->map_y = o->site.map_y;
+	}
+	tier = lf_quest_guidance_get_tier(self);
+	/* journal tier, an abandoned quest, no site: nothing to point at */
+	if (tier == LF_QUEST_GUIDANCE_TIER_JOURNAL || abandoned_index(self, uid) >= 0 ||
+	    o->site.site_kind == LF_QUEST_SITE_NONE || self->session == NULL ||
+	    lf_session_get_world(self->session) == NULL) {
+		set_step(self, w, LF_QUEST_WAYPOINT_STEP_NONE, NULL,
+		         o->site.site_kind != LF_QUEST_SITE_NONE ? town_label(&o->site) : NULL);
+		return w;
+	}
+	resolve(self, o, tier, w);
+	return w;
+}
+
+GPtrArray *
+lf_quest_guidance_get_map_marks(LfQuestGuidance *self)
+{
+	g_autofree guint64 *tracked = NULL;
+	GPtrArray *marks;
+	guint n;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
+
+	marks = g_ptr_array_new_with_free_func((GDestroyNotify)lf_quest_objective_free);
+	if (lf_quest_guidance_get_tier(self) == LF_QUEST_GUIDANCE_TIER_JOURNAL || self->machine == NULL)
+		return marks;
+	tracked = lf_quest_guidance_get_tracked(self, &n);
+	for (i = 0; i < n; i++) {
+		g_autoptr(GPtrArray) objectives = NULL;
+		guint j;
+
+		if (!run_active(self, tracked[i]))
+			continue;
+		objectives = lf_quest_guidance_get_objectives(self, tracked[i]);
+		for (j = 0; j < objectives->len; j++) {
+			const LfQuestObjective *o;
+
+			o = (const LfQuestObjective *)g_ptr_array_index(objectives, j);
+			if (o->site.site_kind != LF_QUEST_SITE_NONE && o->site.map_x >= 0)
+				g_ptr_array_add(marks, lf_quest_objective_copy(o));
+		}
+	}
+	return marks;
+}
+
+gfloat *
+lf_quest_guidance_get_space_targets(
+	LfQuestGuidance *self,
+	guint           *n_floats
+){
+	g_autofree guint64 *tracked = NULL;
+	GArray *points;
+	guint n;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
+	g_return_val_if_fail(n_floats != NULL, NULL);
+
+	points = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	if (lf_quest_guidance_get_tier(self) == LF_QUEST_GUIDANCE_TIER_EXACT && self->session != NULL) {
+		tracked = lf_quest_guidance_get_tracked(self, &n);
+		for (i = 0; i < n; i++) {
+			g_autoptr(LfQuestWaypoint) w = NULL;
+
+			w = lf_quest_guidance_get_waypoint(self, tracked[i]);
+			if (w != NULL && w->has_target)
+				g_array_append_vals(points, w->target, 3);
+		}
+	}
+	*n_floats = points->len;
+	return (gfloat *)(gpointer)g_array_free(points, FALSE);
+}
+
+/* the site of a run's resource as bound (places) or where it stands (persons) */
+static gboolean
+resource_site(
+	LfQuestGuidance *self,
+	guint64          uid,
+	guint            resource,
+	LfQuestBinding  *out
+){
+	LfQuestRun *run;
+
+	run = self->machine != NULL ? lf_quest_machine_find_run(self->machine, uid) : NULL;
+	if (run == NULL || resource >= lf_quest_get_resource_count(run->quest))
+		return FALSE;
+	switch (lf_quest_get_resource(run->quest, resource)->kind) {
+	case LF_QUEST_RESOURCE_PLACE:
+		return place_site(run, (gint)resource, out);
+	case LF_QUEST_RESOURCE_PERSON:
+		if (self->session != NULL && lf_session_get_quest_world(self->session) != NULL) {
+			LfQswPerson *person;
+
+			person = lf_qsw_find_person(lf_session_get_quest_world(self->session), uid, resource);
+			if (person != NULL && person->site.site_kind != LF_QUEST_SITE_NONE) {
+				lf_quest_binding_clear(out);
+				binding_copy_into(out, &person->site);
+				return TRUE;
+			}
+		}
+		return placed_site(run, (gint)resource, out);
+	default:
+		return FALSE;
+	}
+}
+
+static void
+add_key(
+	GArray *keys,
+	gint    key
+){
+	guint i;
+
+	for (i = 0; i < keys->len; i++) {
+		if (g_array_index(keys, gint, i) == key)
+			return;
+	}
+	g_array_append_val(keys, key);
+}
+
+GArray *
+lf_quest_guidance_get_building_marks(
+	LfQuestGuidance *self,
+	gint             region,
+	gint             location
+){
+	g_autoptr(GPtrArray) marks = NULL;
+	GArray *keys;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
+
+	keys = g_array_new(FALSE, FALSE, sizeof(gint));
+	/* asked: always */
+	for (i = 0; i < self->asked->len; i++) {
+		LfQuestBinding site;
+		const Pair *p;
+
+		p = &g_array_index(self->asked, Pair, i);
+		lf_quest_binding_init(&site, NULL);
+		if (run_active(self, p->uid) && resource_site(self, p->uid, p->resource, &site) &&
+		    site.site_kind == LF_QUEST_SITE_BUILDING && site.region == region &&
+		    site.location == location && site.building >= 0)
+			add_key(keys, site.building);
+		lf_quest_binding_clear(&site);
+	}
+	/* tracked objectives: at the exact tier */
+	if (lf_quest_guidance_get_tier(self) != LF_QUEST_GUIDANCE_TIER_EXACT)
+		return keys;
+	marks = lf_quest_guidance_get_map_marks(self);
+	for (i = 0; i < marks->len; i++) {
+		const LfQuestObjective *o;
+
+		o = (const LfQuestObjective *)g_ptr_array_index(marks, i);
+		if (o->site.site_kind == LF_QUEST_SITE_BUILDING && o->site.region == region &&
+		    o->site.location == location && o->site.building >= 0)
+			add_key(keys, o->site.building);
+	}
+	return keys;
+}
+
+/* --- places asked about --- */
+
+/* marks the building discovered when the directory is the site's town */
+static void
+discover_asked(
+	LfQuestGuidance *self,
+	guint64          uid,
+	guint            resource
+){
+	LfBuildingDirectory *directory;
+	LfLocation *town;
+	LfQuestBinding site;
+
+	if (self->session == NULL)
+		return;
+	directory = lf_session_get_buildings(self->session);
+	town = directory != NULL ? lf_building_directory_get_location(directory) : NULL;
+	if (town == NULL)
+		return;
+	lf_quest_binding_init(&site, NULL);
+	if (resource_site(self, uid, resource, &site) && site.site_kind == LF_QUEST_SITE_BUILDING &&
+	    site.region == (gint)lf_location_get_region_index(town) &&
+	    site.location == (gint)lf_location_get_location_index(town) && site.building >= 0)
+		lf_building_directory_mark_discovered(directory, site.building);
+	lf_quest_binding_clear(&site);
+}
+
+gboolean
+lf_quest_guidance_mark_asked(
+	LfQuestGuidance *self,
+	guint64          uid,
+	guint            resource
+){
+	Pair p;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), FALSE);
+
+	if (pair_index(self->asked, uid, resource, NULL))
+		return FALSE;
+	p.uid = uid;
+	p.resource = resource;
+	g_array_append_val(self->asked, p);
+	discover_asked(self, uid, resource);
+	emit_changed(self);
+	return TRUE;
+}
+
+gboolean
+lf_quest_guidance_is_asked(
+	LfQuestGuidance *self,
+	guint64          uid,
+	guint            resource
+){
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), FALSE);
+	return pair_index(self->asked, uid, resource, NULL);
+}
+
+/* --- upkeep --- */
+
+void
+lf_quest_guidance_update(LfQuestGuidance *self)
+{
+	g_autofree guint64 *tracked = NULL;
+	g_autofree guint64 *uids = NULL;
+	guint n_uids;
+	guint n;
+	guint i;
+
+	g_return_if_fail(LF_IS_QUEST_GUIDANCE(self));
+
+	if (self->machine == NULL)
+		return;
+
+	/* --- the tracker keeps to runs that still exist --- */
+	tracked = lf_quest_guidance_get_tracked(self, &n);
+	for (i = 0; i < n; i++) {
+		if (!run_active(self, tracked[i]))
+			lf_quest_guidance_set_tracked(self, tracked[i], FALSE);
+	}
+
+	/* --- the last day of a clock, once per clock --- */
+	uids = lf_quest_machine_get_quest_uids(self->machine, &n_uids);
+	for (i = 0; i < n_uids; i++) {
+		g_autofree gchar *journal = NULL;
+		g_autofree gchar *title = NULL;
+		gint64 key;
+		gint clock;
+		gint left;
+		Pair p;
+
+		key = (gint64)uids[i];
+		if (!g_hash_table_contains(self->in_log, &key) || abandoned_index(self, uids[i]) >= 0)
+			continue;
+		left = run_deadline(self, uids[i], &clock);
+		if (left < 0 || left > LF_QUEST_GUIDANCE_LAST_DAY || clock < 0 ||
+		    pair_index(self->heralded, uids[i], (guint)clock, NULL))
+			continue;
+		p.uid = uids[i];
+		p.resource = (guint)clock;
+		g_array_append_val(self->heralded, p);
+		journal = latest_journal(self, uids[i]);
+		title = quest_title(self, uids[i], journal);
+		herald(self, uids[i], LF_QUEST_HERALD_LAST_DAY, title);
+	}
+}
+
+guint
+lf_quest_guidance_repair(LfQuestGuidance *self)
+{
+	g_autofree guint64 *uids = NULL;
+	g_autofree guint64 *tracked = NULL;
+	guint repaired;
+	guint n_uids;
+	guint n;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), 0);
+
+	if (self->machine == NULL)
+		return 0;
+	repaired = 0;
+
+	/* --- abandoned runs stay aside; ended ones are forgotten --- */
+	for (i = self->abandoned->len; i > 0; i--) {
+		guint64 uid;
+
+		uid = g_array_index(self->abandoned, guint64, i - 1);
+		if (!run_active(self, uid)) {
+			g_array_remove_index(self->abandoned, i - 1);
+			repaired++;
+		} else if (!lf_quest_machine_is_suspended(self->machine, uid)) {
+			lf_quest_machine_set_suspended(self->machine, uid, TRUE);
+			repaired++;
+		}
+	}
+	/* --- runs suspended without being abandoned resume --- */
+	uids = lf_quest_machine_get_quest_uids(self->machine, &n_uids);
+	for (i = 0; i < n_uids; i++) {
+		if (lf_quest_machine_is_suspended(self->machine, uids[i]) && abandoned_index(self, uids[i]) < 0) {
+			lf_quest_machine_set_suspended(self->machine, uids[i], FALSE);
+			repaired++;
+		}
+		/* runs that reached the log without being noticed (a load) */
+		note_in_log(self, uids[i], FALSE);
+	}
+	/* --- tracked runs that left the log --- */
+	tracked = lf_quest_guidance_get_tracked(self, &n);
+	for (i = 0; i < n; i++) {
+		if (!run_active(self, tracked[i]) || !in_log(self, tracked[i])) {
+			lf_quest_guidance_set_tracked(self, tracked[i], FALSE);
+			repaired++;
+		}
+	}
+	/* --- the world: foes, quest items, persons --- */
+	if (self->session != NULL && lf_session_get_quest_world(self->session) != NULL)
+		repaired += lf_qsw_repair(lf_session_get_quest_world(self->session));
+	emit_changed(self);
+	return repaired;
+}
+
+void
+lf_quest_guidance_reset(LfQuestGuidance *self)
+{
+	g_return_if_fail(LF_IS_QUEST_GUIDANCE(self));
+
+	lrg_quest_tracker_clear(self->tracker);
+	g_array_set_size(self->abandoned, 0);
+	g_array_set_size(self->asked, 0);
+	g_array_set_size(self->heralded, 0);
+	g_hash_table_remove_all(self->in_log);
+	self->tier = -1;
+	emit_changed(self);
+}
+
+/* --- persistence --- */
+
+static GVariant *
+pairs_to_variant(GArray *pairs)
+{
+	GVariantBuilder builder;
+	guint i;
+
+	g_variant_builder_init(&builder, G_VARIANT_TYPE("a(tu)"));
+	for (i = 0; i < pairs->len; i++) {
+		const Pair *p;
+
+		p = &g_array_index(pairs, Pair, i);
+		g_variant_builder_add(&builder, "(tu)", p->uid, p->resource);
+	}
+	return g_variant_builder_end(&builder);
+}
+
+static void
+pairs_from_variant(
+	GVariant *variant,
+	GArray   *out
+){
+	GVariantIter iter;
+	Pair p;
+
+	g_array_set_size(out, 0);
+	if (variant == NULL)
+		return;
+	g_variant_iter_init(&iter, variant);
+	while (g_variant_iter_next(&iter, "(tu)", &p.uid, &p.resource)) {
+		if (!pair_index(out, p.uid, p.resource, NULL))
+			g_array_append_val(out, p);
+	}
+}
+
+GVariant *
+lf_quest_guidance_save_state(LfQuestGuidance *self)
+{
+	g_autofree guint64 *tracked = NULL;
+	GVariantBuilder builder;
+	GVariantBuilder list;
+	guint n;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
+
+	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add(&builder, "{sv}", "version", g_variant_new_uint32(GUIDANCE_STATE_VERSION));
+	tracked = lf_quest_guidance_get_tracked(self, &n);
+	g_variant_builder_init(&list, G_VARIANT_TYPE("at"));
+	for (i = 0; i < n; i++)
+		g_variant_builder_add(&list, "t", tracked[i]);
+	g_variant_builder_add(&builder, "{sv}", "tracked", g_variant_builder_end(&list));
+	g_variant_builder_init(&list, G_VARIANT_TYPE("at"));
+	for (i = 0; i < self->abandoned->len; i++)
+		g_variant_builder_add(&list, "t", g_array_index(self->abandoned, guint64, i));
+	g_variant_builder_add(&builder, "{sv}", "abandoned", g_variant_builder_end(&list));
+	g_variant_builder_add(&builder, "{sv}", "asked", pairs_to_variant(self->asked));
+	g_variant_builder_add(&builder, "{sv}", "heralded", pairs_to_variant(self->heralded));
+	g_variant_builder_add(&builder, "{sv}", "tier", g_variant_new_int32(self->tier));
+	return g_variant_builder_end(&builder);
+}
+
+/* suspends the abandoned runs that exist (again: the machine does not save it) */
+static void
+apply_abandoned(LfQuestGuidance *self)
+{
+	guint i;
+
+	for (i = 0; self->machine != NULL && i < self->abandoned->len; i++)
+		lf_quest_machine_set_suspended(self->machine, g_array_index(self->abandoned, guint64, i), TRUE);
+}
+
+/* marks every run already in the log as announced (after a load) */
+static void
+note_existing(LfQuestGuidance *self)
+{
+	g_autofree guint64 *uids = NULL;
+	guint n;
+	guint i;
+
+	g_hash_table_remove_all(self->in_log);
+	if (self->machine == NULL)
+		return;
+	uids = lf_quest_machine_get_quest_uids(self->machine, &n);
+	for (i = 0; i < n; i++) {
+		if (abandoned_index(self, uids[i]) >= 0 || !in_log(self, uids[i]))
+			continue;
+		remember_in_log(self, uids[i]);
+	}
+}
+
+gboolean
+lf_quest_guidance_restore_state(
+	LfQuestGuidance  *self,
+	GVariant         *state,
+	GError          **error
+){
+	g_autoptr(GVariant) tracked = NULL;
+	g_autoptr(GVariant) abandoned = NULL;
+	g_autoptr(GVariant) asked = NULL;
+	g_autoptr(GVariant) heralded = NULL;
+	g_autoptr(GVariant) ids = NULL;
+	GVariantBuilder strings;
+	GVariantDict dict;
+	GVariantIter iter;
+	guint32 version;
+	gint32 tier;
+	guint64 uid;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), FALSE);
+	g_return_val_if_fail(state != NULL, FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	/* --- staged: everything is checked before anything changes --- */
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "guidance: the state is not a{sv}");
+		return FALSE;
+	}
+	g_variant_dict_init(&dict, state);
+	if (!g_variant_dict_lookup(&dict, "version", "u", &version) || version != GUIDANCE_STATE_VERSION) {
+		g_variant_dict_clear(&dict);
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "guidance: unknown state version");
+		return FALSE;
+	}
+	tracked = g_variant_dict_lookup_value(&dict, "tracked", G_VARIANT_TYPE("at"));
+	abandoned = g_variant_dict_lookup_value(&dict, "abandoned", G_VARIANT_TYPE("at"));
+	asked = g_variant_dict_lookup_value(&dict, "asked", G_VARIANT_TYPE("a(tu)"));
+	heralded = g_variant_dict_lookup_value(&dict, "heralded", G_VARIANT_TYPE("a(tu)"));
+	tier = -1;
+	if (g_variant_dict_contains(&dict, "tier") && !g_variant_dict_lookup(&dict, "tier", "i", &tier))
+		tier = -2;
+	g_variant_dict_clear(&dict);
+	if (tracked == NULL || abandoned == NULL || asked == NULL || heralded == NULL ||
+	    tier < -1 || tier > (gint32)LF_QUEST_GUIDANCE_TIER_EXACT) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "guidance: a field is missing, mistyped or out of range");
+		return FALSE;
+	}
+
+	/* --- apply --- */
+	g_variant_builder_init(&strings, G_VARIANT_TYPE_STRING_ARRAY);
+	g_variant_iter_init(&iter, tracked);
+	while (g_variant_iter_next(&iter, "t", &uid)) {
+		g_autofree gchar *id = uid_id(uid);
+
+		g_variant_builder_add(&strings, "s", id);
+	}
+	ids = g_variant_ref_sink(g_variant_builder_end(&strings));
+	if (!lrg_quest_tracker_from_variant(self->tracker, ids, error))
+		return FALSE;
+	g_array_set_size(self->abandoned, 0);
+	g_variant_iter_init(&iter, abandoned);
+	while (g_variant_iter_next(&iter, "t", &uid)) {
+		if (abandoned_index(self, uid) < 0)
+			g_array_append_val(self->abandoned, uid);
+	}
+	pairs_from_variant(asked, self->asked);
+	pairs_from_variant(heralded, self->heralded);
+	self->tier = tier;
+	apply_abandoned(self);
+	note_existing(self);
+	emit_changed(self);
+	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* attached to a session                                                */
+/* ------------------------------------------------------------------ */
+
+static GVariant *
+section_save(
+	gpointer   user_data,
+	GError   **error
+){
+	(void)error;
+	return lf_quest_guidance_save_state(LF_QUEST_GUIDANCE(user_data));
+}
+
+static gboolean
+section_load(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GError) local = NULL;
+
+	(void)error;
+	/* a broken section costs the guidance, never the character */
+	if (!lf_quest_guidance_restore_state(LF_QUEST_GUIDANCE(user_data), state, &local))
+		g_message("guidance: save section skipped: %s", local->message);
+	return TRUE;
+}
+
+static gboolean
+on_new_game(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)event;
+	lf_quest_guidance_reset(LF_QUEST_GUIDANCE(user_data));
+	return FALSE;
+}
+
+/* after every section: the abandoned runs suspended again, the log noted */
+static gboolean
+on_load(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfQuestGuidance *self;
+
+	(void)event;
+	self = LF_QUEST_GUIDANCE(user_data);
+	apply_abandoned(self);
+	note_existing(self);
+	emit_changed(self);
+	return FALSE;
+}
+
+static gboolean
+on_post_update(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)event;
+	lf_quest_guidance_update(LF_QUEST_GUIDANCE(user_data));
+	return FALSE;
+}
+
+/*
+ * on_topic_asked:
+ * "Where is ...?" about a quest's place or person: the building is
+ * marked from now on (the transform hook's subject is left alone).
+ */
+static gboolean
+on_topic_asked(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfQuestGuidance *self;
+	LfQuest *quest;
+	const gchar *caption;
+	guint64 uid;
+	guint i;
+
+	self = LF_QUEST_GUIDANCE(user_data);
+	uid = (guint64)lf_hook_event_get_int(event, "quest-uid", 0);
+	caption = lf_hook_event_get_string(event, "caption");
+	quest = uid != 0 && self->machine != NULL ? lf_quest_machine_get_quest(self->machine, uid) : NULL;
+	if (quest == NULL || caption == NULL)
+		return FALSE;
+	for (i = 0; i < lf_quest_get_resource_count(quest); i++) {
+		const LfQuestResource *r;
+		const LfQuestBinding *b;
+
+		r = lf_quest_get_resource(quest, i);
+		if (r->kind != LF_QUEST_RESOURCE_PLACE && r->kind != LF_QUEST_RESOURCE_PERSON)
+			continue;
+		b = lf_quest_machine_get_binding(self->machine, uid, r->name);
+		if ((b != NULL && g_strcmp0(b->name, caption) == 0) || g_strcmp0(r->name, caption) == 0)
+			lf_quest_guidance_mark_asked(self, uid, i);
+	}
+	return FALSE;
+}
+
+/* a town entered: its asked quest buildings are discovered there */
+static gboolean
+on_location_enter(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfQuestGuidance *self;
+	guint i;
+
+	(void)event;
+	self = LF_QUEST_GUIDANCE(user_data);
+	for (i = 0; i < self->asked->len; i++)
+		discover_asked(self, g_array_index(self->asked, Pair, i).uid,
+		               g_array_index(self->asked, Pair, i).resource);
+	return FALSE;
+}
+
+static void
+connect_hook(
+	LfQuestGuidance *self,
+	LfHookPoint      point,
+	LfHookFunc       func,
+	gint             priority
+){
+	guint id;
+
+	id = lf_hook_bus_connect_full(self->hooks, point, GUIDANCE_HOOK_OWNER, func, self, NULL, priority);
+	g_array_append_val(self->hook_ids, id);
+}
+
+LfQuestGuidance *
+lf_quest_guidance_attach(LfSession *session)
+{
+	LfQuestGuidance *self;
+	LfSaveGame *save;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+
+	self = lf_quest_guidance_get_for_session(session);
+	if (self != NULL)
+		return self;
+	if (lf_session_get_quest_machine(session) == NULL)
+		return NULL;
+	self = lf_quest_guidance_new(lf_session_get_quest_machine(session), lf_session_get_config(session));
+	self->session = session;
+	g_object_add_weak_pointer(G_OBJECT(session), (gpointer *)&self->session);
+	g_object_set_data_full(G_OBJECT(session), GUIDANCE_DATA_KEY, self, g_object_unref);
+	if (lf_session_get_hooks(session) != NULL) {
+		self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
+		connect_hook(self, LF_HOOK_NEW_GAME, on_new_game, -40);
+		connect_hook(self, LF_HOOK_LOAD, on_load, LF_HOOK_PRIORITY_LATE);
+		connect_hook(self, LF_HOOK_POST_UPDATE, on_post_update, 0);
+		connect_hook(self, LF_HOOK_TOPIC_ASKED, on_topic_asked, LF_HOOK_PRIORITY_LATE);
+		/* after the session pointed the building directory at the town */
+		connect_hook(self, LF_HOOK_LOCATION_ENTER, on_location_enter, LF_HOOK_PRIORITY_LATE);
+	}
+	save = lf_session_get_save_game(session);
+	if (save != NULL)
+		lf_save_game_register_section(save, LF_QUEST_GUIDANCE_SAVE_SECTION, LF_SAVE_VERSION_GUIDANCE,
+		                              section_save, section_load, g_object_ref(self), g_object_unref);
+	return self;
+}
+
+LfQuestGuidance *
+lf_quest_guidance_get_for_session(LfSession *session)
+{
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+	return (LfQuestGuidance *)g_object_get_data(G_OBJECT(session), GUIDANCE_DATA_KEY);
+}

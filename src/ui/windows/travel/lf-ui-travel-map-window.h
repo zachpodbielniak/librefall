@@ -262,6 +262,38 @@ lf_ui_travel_map_window_set_pick_func(
 gboolean
 lf_ui_travel_map_window_get_pick_mode(LfUiManager *ui);
 
+/**
+ * lf_ui_travel_map_window_show_place:
+ * @ui: the UI manager
+ * @region: a region index
+ * @location: a location index of the region, -1 for none
+ * @error: return location for a #GError
+ *
+ * U8.2 (Daggerfall Unity's HandleQuestClicks): opens the travel map
+ * (when it can open: outside, no enemy near) on @region with @location
+ * selected and the crosshair flashing on it.  The quest journal's
+ * entries and the quest log's map button call it.
+ *
+ * Returns: %TRUE when the map shows the place; %FALSE with the travel
+ *   map's refusal (posted to the HUD) or %LF_ERROR_NOT_FOUND
+ */
+gboolean
+lf_ui_travel_map_window_show_place(
+	LfUiManager  *ui,
+	gint          region,
+	gint          location,
+	GError      **error
+);
+
+/**
+ * lf_ui_travel_map_window_get_quest_mark_count:
+ * @ui: the UI manager
+ *
+ * Returns: the quest marks the open region shows (U8.2)
+ */
+guint
+lf_ui_travel_map_window_get_quest_mark_count(LfUiManager *ui);
+
 G_END_DECLS
 
 #endif /* LF_UI_TRAVEL_MAP_WINDOW_H */

@@ -1045,6 +1045,36 @@ lf_quest_machine_is_held(
 	return run != NULL && run->held;
 }
 
+gboolean
+lf_quest_machine_set_suspended(
+	LfQuestMachine *self,
+	guint64         uid,
+	gboolean        suspended
+){
+	LfQuestRun *run;
+
+	g_return_val_if_fail(LF_IS_QUEST_MACHINE(self), FALSE);
+
+	run = lf_quest_machine_find_run(self, uid);
+	if (run == NULL || !run->started || run->complete || run->held)
+		return FALSE;
+	run->suspended = suspended != FALSE;
+	return TRUE;
+}
+
+gboolean
+lf_quest_machine_is_suspended(
+	LfQuestMachine *self,
+	guint64         uid
+){
+	LfQuestRun *run;
+
+	g_return_val_if_fail(LF_IS_QUEST_MACHINE(self), FALSE);
+
+	run = lf_quest_machine_find_run(self, uid);
+	return run != NULL && run->suspended;
+}
+
 guint64
 lf_quest_machine_get_start_time(
 	LfQuestMachine *self,
@@ -1249,7 +1279,8 @@ lf_quest_machine_tick(LfQuestMachine *self)
 		run = (LfQuestRun *)g_ptr_array_index(self->runs, i);
 		if (!run->started)
 			continue;
-		if (!run->complete)
+		/* U8.2: a quest set aside (abandoned) does nothing until reclaimed */
+		if (!run->complete && !run->suspended)
 			run_update(self, run);
 		if (run->complete && !run->tombstoned)
 			run_tombstone(self, run);
@@ -1790,7 +1821,7 @@ event_run(
 	const LfQuestResource *r;
 
 	run = lf_quest_machine_find_run(self, uid);
-	if (run == NULL || !run->started || run->complete)
+	if (run == NULL || !run->started || run->complete || run->suspended)
 		return NULL;
 	r = lf_quest_get_resource(run->quest, resource);
 	if (r == NULL || r->kind != kind)
@@ -1811,7 +1842,7 @@ lf_quest_machine_click(
 	g_return_val_if_fail(LF_IS_QUEST_MACHINE(self), FALSE);
 
 	run = lf_quest_machine_find_run(self, uid);
-	if (run == NULL || !run->started || run->complete)
+	if (run == NULL || !run->started || run->complete || run->suspended)
 		return FALSE;
 	r = lf_quest_get_resource(run->quest, resource);
 	if (r == NULL)

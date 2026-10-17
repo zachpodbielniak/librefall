@@ -75,6 +75,10 @@ Differences from DFU: the player's region is named rather than flashed on the ov
 
 The window is the =LfUiWindowKind= =travel-map=: =lf_ui_windows_install()= builds it, its view state lives in the windows' state, the =travel-map= action (V) toggles it and the game holds the simulation while it is open (applied by the M6 contract).
 
+* Quest marks (M8)
+
+U8.2: in the open region every tracked quest objective's location gets a gold mark over its dot (=TravelMapWindowQuestMark0= ..), and at the town tier a faint square around it (=TravelMapWindowQuestArea0= ..), from =lf_quest_guidance_get_map_marks()=; none at the journal tier.  =lf_ui_travel_map_window_show_place(ui, region, location)= opens the map (when it can: outside, no enemy near) on a region with a location selected and the crosshair on it: the quest journal's entries and the quest log's Map button use it ([[file:../quests/quest-log.org][quests/quest-log.org]]).
+
 * Tests
 
 =tests/test-travel-map.c= (hermetic): the image names and places, the arrows, panel/pixel conversions including a 4x map, the picker, dot kinds and filters, the dots and clicks on the synthetic MAPS.BSA, the search tiers, and the window over the synthetic session: open, a region, a filter, a click on the dot, the popup's labels and toggles, the countdown and the trip, find through the keyboard, Escape, the refusal indoors.  =tests/arena2/test-arena2-travel.c=: all art decodes, the picker names at least 40 regions, Daggerfall's dots.

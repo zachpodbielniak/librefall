@@ -18,5 +18,7 @@
 - [[file:offers.org][offers.org]]: =LfQuestLists=, guild and questor offers, quest persons and places in towns (M6, U6.7)
 - [[file:windows.org][windows.org]]: the quest journal, offers and the message box (M6, U6.7)
 - [[file:escort-faces.org][escort-faces.org]]: =LfEscortFaces=, the escorted people's portraits on the HUD (M7 parity)
+- [[file:guidance.org][guidance.org]]: =LfQuestGuidance=: objectives from the IR, the quest log's model, tracking, abandon and reclaim, the tiers, the waypoint through doors and levels, the herald, repair (M8, U8.2)
+- [[file:quest-log.org][quest-log.org]]: the quest log window, the HUD tracker, the herald, the 3D beacon, the compass and map marks, journal entries that open the map, questions asked again (M8, U8.2)
 
 Related: [[file:../formats/qbn.org][formats/qbn.org]] and [[file:../formats/qrc.org][formats/qrc.org]] (the classic readers), [[file:../design/lane-requests/quest.org][design/lane-requests/quest.org]] (the lane's wiring, applied by the M6 contract: [[file:../design/m6-contract.org][design/m6-contract.org]]).

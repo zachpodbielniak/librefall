@@ -76,6 +76,7 @@ typedef struct {
 	guint    notes;
 	gint     mode;
 	gboolean entrance;
+	guint    marks_serial;   /* U8.2: the quest marks changed */
 } RenderKey;
 
 struct _LfAutomapRenderer {
@@ -92,6 +93,10 @@ struct _LfAutomapRenderer {
 	GrlTexture       *layout;
 	gpointer          layout_source;   /* the LfExteriorAutomap (pointer only) */
 	gboolean          layout_show_all;
+
+	/* U8.2: quest marks of the 3D pass (engine xyz triples) */
+	GArray           *marks;           /* gfloat */
+	guint             marks_serial;
 };
 
 G_DEFINE_FINAL_TYPE(LfAutomapRenderer, lf_automap_renderer, G_TYPE_OBJECT)
@@ -105,6 +110,7 @@ lf_automap_renderer_dispose(GObject *object)
 	g_clear_object(&self->target);
 	g_clear_object(&self->camera);
 	g_clear_object(&self->layout);
+	g_clear_pointer(&self->marks, g_array_unref);
 
 	G_OBJECT_CLASS(lf_automap_renderer_parent_class)->dispose(object);
 }
@@ -118,7 +124,7 @@ lf_automap_renderer_class_init(LfAutomapRendererClass *klass)
 static void
 lf_automap_renderer_init(LfAutomapRenderer *self)
 {
-	(void)self;
+	self->marks = g_array_new(FALSE, FALSE, sizeof(gfloat));
 }
 
 LfAutomapRenderer *
@@ -452,6 +458,7 @@ lf_automap_renderer_render(
 	key.notes = lf_automap_get_note_count(automap);
 	key.mode = (gint)lf_automap_camera_get_mode(camera);
 	key.entrance = discovered;
+	key.marks_serial = self->marks_serial;
 	if (self->last_valid && self->target != NULL &&
 	    memcmp(&key, &self->last, sizeof(key)) == 0)
 		return TRUE;
@@ -498,6 +505,9 @@ lf_automap_renderer_render(
 		if (lf_automap_get_note(automap, i, NULL, where) != NULL)
 			draw_beacon(where, 255, 140, 0, 0.5f);
 	}
+	/* U8.2: the tracked quests' targets (yellow, as the quest marks elsewhere) */
+	for (i = 0; self->marks != NULL && i + 2 < self->marks->len; i += 3)
+		draw_beacon(&g_array_index(self->marks, gfloat, i), 250, 210, 40, 0.6f);
 	if (lf_automap_camera_get_mode(camera) == LF_AUTOMAP_VIEW_3D)
 		draw_beacon(target, 0, 0, 255, 0.0f);
 	draw_player(player_feet, player_yaw,
@@ -673,5 +683,104 @@ lf_automap_renderer_draw_exterior(
 	grl_draw_triangle(&tip, &left, &right, &red);
 	grl_draw_triangle(&tip, &right, &left, &red);
 
+	grl_draw_end_scissor_mode();
+}
+
+/* --- U8.2: quest marks --- */
+
+void
+lf_automap_renderer_set_marks(
+	LfAutomapRenderer *self,
+	const gfloat      *points,
+	guint              n_floats
+){
+	g_return_if_fail(LF_IS_AUTOMAP_RENDERER(self));
+	g_return_if_fail(points != NULL || n_floats == 0);
+
+	n_floats -= n_floats % 3;
+	if (self->marks->len == n_floats &&
+	    (n_floats == 0 || memcmp(self->marks->data, points, sizeof(gfloat) * n_floats) == 0))
+		return;
+	g_array_set_size(self->marks, 0);
+	if (n_floats > 0)
+		g_array_append_vals(self->marks, points, n_floats);
+	self->marks_serial++;
+}
+
+guint
+lf_automap_renderer_get_mark_count(LfAutomapRenderer *self)
+{
+	g_return_val_if_fail(LF_IS_AUTOMAP_RENDERER(self), 0);
+	return self->marks->len / 3;
+}
+
+void
+lf_automap_renderer_draw_exterior_marks(
+	LfAutomapRenderer *self,
+	gfloat             x,
+	gfloat             y,
+	gfloat             width,
+	gfloat             height,
+	gfloat             pivot_x,
+	gfloat             pivot_y,
+	gfloat             scale,
+	gfloat             rotation,
+	const gfloat      *points,
+	guint              n_points
+){
+	GrlColor fill;
+	GrlColor edge;
+	gfloat size;
+	gfloat cx;
+	gfloat cy;
+	guint i;
+
+	g_return_if_fail(LF_IS_AUTOMAP_RENDERER(self));
+	g_return_if_fail(points != NULL || n_points == 0);
+
+	if (n_points == 0 || !(scale > 0.0f) || width <= 0.0f || height <= 0.0f)
+		return;
+	cx = x + width * 0.5f;
+	cy = y + height * 0.5f;
+	size = MAX(TOWN_ARROW_PX * height / TOWN_VIEW_CANVAS_HEIGHT, 3.0f * scale);
+	fill.r = 250;
+	fill.g = 210;
+	fill.b = 40;
+	fill.a = 255;
+	edge.r = 40;
+	edge.g = 30;
+	edge.b = 0;
+	edge.a = 255;
+	grl_draw_begin_scissor_mode((gint)x, (gint)y, (gint)width, (gint)height);
+	for (i = 0; i < n_points; i++) {
+		GrlVector2 top;
+		GrlVector2 bottom;
+		GrlVector2 left;
+		GrlVector2 right;
+		gfloat px;
+		gfloat py;
+
+		lf_exterior_automap_layout_to_view(pivot_x, pivot_y, scale, rotation, points[i * 2],
+		                                   points[i * 2 + 1], &px, &py);
+		px += cx;
+		py += cy;
+		/* a diamond with a dark rim, like a quest marker */
+		top.x = px;
+		top.y = py - size * 1.2f;
+		bottom.x = px;
+		bottom.y = py + size * 1.2f;
+		left.x = px - size * 1.2f;
+		left.y = py;
+		right.x = px + size * 1.2f;
+		right.y = py;
+		grl_draw_triangle(&top, &left, &bottom, &edge);
+		grl_draw_triangle(&top, &bottom, &right, &edge);
+		top.y = py - size * 0.8f;
+		bottom.y = py + size * 0.8f;
+		left.x = px - size * 0.8f;
+		right.x = px + size * 0.8f;
+		grl_draw_triangle(&top, &left, &bottom, &fill);
+		grl_draw_triangle(&top, &bottom, &right, &fill);
+	}
 	grl_draw_end_scissor_mode();
 }

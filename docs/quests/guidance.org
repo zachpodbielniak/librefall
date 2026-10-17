@@ -1,0 +1,163 @@
+#+title: Quest guidance
+#+description: LfQuestGuidance: objectives read from the quest IR and the run's state, the quest log's model, tracked quests, abandon and reclaim, the guidance tiers, the waypoint through doors and dungeon levels, the herald, places asked about, repair active quests and the save section "guidance"
+#+authors: Zach Podbielniak
+#+categories: librefall quests m8
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M8 unit U8.2 gives librefall a quest log and world guidance in the style of World of Warcraft's: a log that lists quests under their zones with their objectives, a tracker on the HUD, quest marks on the travel map, the automaps and the compass, and a waypoint drawn in 3D space that leads to the target through doors and dungeon levels, so the map is seldom needed.  Classic Daggerfall has none of it, and Daggerfall Unity neither; this is our own design (no code of either game's tracker).  A plain run stays the base game: the default tier is =journal=, and every piece on the HUD is off until switched on ([[*Options][Options]]).
+
+The work splits in two:
+
+| Part | Where | What |
+|------+-------+------|
+| the model (headless, GPU-free) | =src/quest/lf-quest-guidance.{h,c}= (=LfQuestGuidance=, object data of the session) | objectives, the log, tracking, abandon and reclaim, tiers, the waypoint, the herald, places asked about, repair, the save section |
+| the presentation | =src/ui/windows/guidance/= ([[file:quest-log.org][quest-log.org]]), =src/game/lf-game-m8.c=, the travel map and automap windows | the quest log window, the HUD tracker, the herald, the beacon and its label, the compass mark, the map marks, journal entries that open the map, questions asked again |
+| generic pieces | libregnum: =src/guidance/= ([[file:../../deps/libregnum/docs/modules/guidance/index.org][libregnum: guidance]]), =src/quest/lrg-quest-tracker.h= ([[file:../../deps/libregnum/docs/modules/quest/quest-tracker.org][libregnum: quest-tracker.org]]) | =LrgWaypoint= (distance, heading, readable distances), =LrgWaypointIndicator= (projection, screen-edge pinning), =LrgBeacon= (the column of light), =LrgQuestTracker= (the ordered, limited tracked set) |
+
+* Objectives
+
+=lf_quest_objectives_collect(machine, uid)= reads what a running quest waits for from its IR ([[file:ir.org][ir.org]]) and the run's state ([[file:vm.org][vm.org]]), for any =LfQuestWorld= (the session's or a test's).  Every resource condition of a task that is not set and not dropped, and every waiting action of a task that is set, about a resource that is bound and neither hidden nor destroyed, is one objective:
+
+| Opcode | Objective (=LfQuestObjectiveKind=) | Site | Words |
+|--------+-------------------------------------+------+-------|
+| =pc at PLACE set TASK= (in a set task, not complete, =TASK= unset) | =go-to= | the place | "Go to The Dirty Pit in Daggerfall" |
+| =clicked npc PERSON= | =talk-to= (muted persons skipped) | where the person stands | "Speak with Lady Brisienna at ..." |
+| =toting ITEM and PERSON clicked= | =deliver= (=carried= when the item is in the inventory) | the person's | "Bring the letter to ... at ..." |
+| =clicked item ITEM= (left out while carried) | =find-item= | where the item was placed | "Find ... at ..." |
+| =have ITEM set TASK= (in a set task, not carried) | =get-item= | where it was placed | "Obtain ..." |
+| =killed N FOE= | =defeat=, progress =count= / =total= (the foe's kills) | where the foe was placed | "Defeat ... at ..." |
+| =injured FOE= / =clicked foe FOE= | =wound= / =find-foe= | the foe's | "Wound ...", "Find ..." |
+| =dropped ITEM at PLACE= | =leave-item= | the place | "Leave ... at ..." |
+| =level N completed= | =clear-level= | - | "Clear the dungeon" |
+
+Conditions of a task are alternatives (the machine sets the task on the first that holds), so each one is listed; objectives of the same kind about the same resources are listed once.  Clocks are not objectives: the earliest running clock is the quest's deadline.
+
+Sites: places as bound; a person, item or foe where the run's last completed =place npc / item / foe= put it, else (persons) its own binding when that names a site.  Attached to a session, =lf_quest_guidance_get_objectives()= replaces them with what the quest world actually did (=LfQswPerson= sites, =LfQswPlacement= sites; [[file:world.org][world.org]]).  Names are the bound names; the words are our own English.
+
+* The log
+
+The log lists every active run (started, not finished, not a held offer) that has a journal step or an objective, so the story's background watchers (=S0000999=, =S0000977=) stay out of it.  =lf_quest_guidance_list(filter, sort, search)= gives =LfQuestLogItem= rows:
+
+| Field | What |
+|-------+------|
+| =title= | the quest's display name; else the start of its latest journal step (after the date's colon, whole words, at most 40 characters, "..." when cut); else its name |
+| =zone= | the region of its first objective with a site, else "Elsewhere" |
+| =tracked=, =abandoned=, =started=, =deadline= | as named; =deadline= is the seconds left on its earliest running clock, -1 without |
+| =journal=, =objectives= | its latest journal step (lines joined, =<ce>= dropped), its objectives |
+
+| =LfQuestLogFilter= | Rows | | =LfQuestLogSort= | Order |
+|--------------------+------+-+------------------+-------|
+| =all= | every quest of the log, abandoned ones too | | =zone= | zone, then title (the window shows zones as headers) |
+| =active= | not abandoned | | =name= | title |
+| =tracked= | tracked | | =started= | oldest first |
+| =abandoned= | abandoned | | =deadline= | the least time left first, no deadline last |
+
+The search is words separated by blanks; every word must occur (case folded) in the title, the zone, the journal, the quest's name or an objective.
+
+* Tracking
+
+Tracked quests are run uids in libregnum's =LrgQuestTracker= (as decimal strings), at most =quests.max-tracked= (5; the latest go when it is lowered).  =quests.auto-track= (on) tracks every quest as it enters the log while there is room.  =lf_quest_guidance_set_focus(uid)= tracks a quest (giving up the last tracked one when the tracker is full) and moves it first: the *focus* the waypoint follows is the first tracked quest that has an objective with a site.  Ended and vanished runs leave the tracker.  Each change emits =quest-tracked=.
+
+* Abandon and reclaim
+
+Daggerfall has no abandon.  Here abandoning *sets a quest aside* instead of ending it, so reclaiming gives it back exactly as it was:
+
+- =lf_quest_guidance_abandon(uid)= untracks the run and suspends it in the machine (=lf_quest_machine_set_suspended()=): its tasks and clocks are not updated, clicks on its people and kills of its foes are not taken, so nothing of it happens; it is listed only under =abandoned=, and the guidance never points at it.  Its people and items stay where the quest put them.
+- Its deadlines keep counting in game time: a clock that ran out meanwhile fires on the first tick after the quest is reclaimed.
+- =lf_quest_guidance_reclaim(uid)= resumes the run and lists it again (tracked with =quests.auto-track=).
+- Story quests (the main quest's =S0000= quests and the protected =_BRISIEN=, =S0000999=, =S0000977=; [[file:main-quest.org][main-quest.org]]) cannot be abandoned, and a handler of =quest-abandoned= may deny either step (=LF_ERROR_NOT_ALLOWED=).
+- The machine does not save the suspension; the guidance's section keeps the abandoned runs and suspends them again after a load (at =LF_HOOK_LOAD=, after every section).
+- Sharing a quest with other players waits for the online milestones.
+
+* Tiers
+
+=quests.guidance= (=LfQuestGuidanceTier=), or the character's own choice (=lf_quest_guidance_set_character_tier()=, the quest log's Guide button, saved with the character; -1 follows the option):
+
+| Tier | Waypoint | Travel map, compass | Town map |
+|------+----------+---------------------+----------|
+| =journal= (default) | none (=none= step; the site's map pixel is still reported) | no marks | buildings asked about only |
+| =town= | the location: =travel= to it, =exit= from a building or dungeon of another place, then =area= (no position) | the location marked, an area square around it | buildings asked about only |
+| =exact= | the door, the exit, the person, the item, the foe (below) | the location marked | quest buildings of tracked objectives and those asked about |
+
+* The waypoint
+
+=lf_quest_guidance_get_waypoint(uid)= (0: the focus) resolves the first objective with a site (else the first) into an =LfQuestWaypoint=: the =step=, the =position= to go to next in the player's current space (engine units, about metres), the =target= when it stands in this space, the =distance= from the feet, a =label= and the objective's words.  Positions need an attached session.
+
+| The player is | The target is | Step | Position | Label |
+|---------------+---------------+------+----------+-------|
+| outside | in another location | =travel= | the location's start marker when its map pixel is loaded, else the middle of its map pixel on the ground | the location |
+| inside a building or dungeon | in another location, or elsewhere in this one | =exit= | the next corner of the walk grid's path to the exit door (the closest dungeon exit in a dungeon, else the closest static door) | "Exit" |
+| outside, in the right location | in a building / a dungeon | =enter= | the building's exterior door (=lf_scene_find_building_door()=; without a door object the building's centre) / the dungeon entrance | the building or dungeon |
+| at the site (=lf_quest_world_is_player_at()=) | a person, item or foe standing in this space | =target= | the next corner of the walk grid's path to it (a straight line outside) | the person's, item's or foe's name |
+| at the site | a place (nothing to walk to) | =here= | none | the place |
+| outside, right location, town tier | anywhere in it | =area= | none | the location |
+
+The path: inside dungeons and interiors the space's =LfNavGrid= ([[file:../entity/navigation.org][entity/navigation.org]]) finds a path from the feet to the goal crossing action doors (the levels of a dungeon are storeys of one grid), and the waypoint is its first corner more than a metre away, so the beacon leads round corners, through doors and up and down stairs one step at a time.  The path is kept while the player stays within a metre of where it was asked from and the goal within half a metre; without a grid or a path the goal itself is the position.
+
+Targets in this space for the automap: =lf_quest_guidance_get_space_targets()= (exact tier, tracked quests).  Marks for the maps: =lf_quest_guidance_get_map_marks()= (the tracked objectives with sites; none at the journal tier) and =lf_quest_guidance_get_building_marks(region, location)=.
+
+* The herald
+
+The herald announces, through the consumable hook =quest-herald= and then the signal =LfQuestGuidance::herald= (the HUD shows it with =ui.quest-herald=):
+
+| =LfQuestHeraldKind= | When | Text |
+|---------------------+------+------|
+| =started= | a quest enters the log (its start, or its first journal step) | "New quest: TITLE" |
+| =journal-updated= | a quest of the log gets another journal step | "Journal updated: TITLE" |
+| =done= / =failed= | a quest of the log ends in success / failure | "Quest complete: TITLE" / "Quest failed: TITLE" |
+| =last-day= | its earliest running clock has =LF_QUEST_GUIDANCE_LAST_DAY= (a day) or less left, once per clock | "Last day: TITLE" |
+
+Quests that were already in the log when a game loads are not announced again.
+
+* Places asked about
+
+Asking a person where a quest's place or person is (the talk system's =topic-asked= with the quest's uid, the caption naming the resource's bound name) marks it: from then on its building is a quest mark on the town map in its own town whatever the tier, and it is discovered there (now when the player is in that town, else when the player arrives: =location-enter=).  "add dialog" in a quest also discovers a quest place, now only in the place's own town (a building key of another town used to mark the current town's building with the same key).  =lf_quest_guidance_mark_asked()= does the same from code and scripts.
+
+* Repair active quests
+
+=lf_quest_guidance_repair()= (the quest log's Repair button, =lf.guidance.repair()=) puts right what a quest needs and the game lost, and returns how many things it fixed:
+
+- abandoned runs are suspended again and runs suspended without being abandoned resume; tracked runs that left the log are untracked; runs in the log that were never noted are noted;
+- the quest world (=lf_qsw_repair()=): foes placed at the player's site that are short of the kills a "killed N" waits for and have no live enemy here are spawned again (the space was rebuilt, a load or a script dropped them); quest items the quest gave the player (a =give pc= or =get item= of them done, no =take= or =give item ... to= since, not dropped) that are neither carried nor lying in this space are given again; quest persons who belong here are put back.
+
+* Save section "guidance"
+
+Registered by =lf_quest_guidance_attach()= at version 1 (=LF_SAVE_VERSION_GUIDANCE=, [[file:../save/conversion.org][save/conversion.org]]).  An =a{sv}=:
+
+| Key | Type | What |
+|-----+------+------|
+| =version= | u | the state's version, 1 |
+| =tracked= | at | tracked runs in order |
+| =abandoned= | at | abandoned runs |
+| =asked= | a(tu) | (run, resource) asked about |
+| =heralded= | a(tu) | (run, clock) whose last day was called |
+| =tier= | i | the character's tier, -1 to follow =quests.guidance= |
+
+Restoring is staged: another type, an unknown version, a missing field or a tier out of range is =LF_ERROR_INVALID_DATA= and changes nothing; the session then logs and skips the section (a broken section never costs the character).  A save without the section (older) starts with nothing tracked; =quests.auto-track= tracks the quests as they log their next steps, and Repair notes them at once.
+
+* Hooks
+
+| Hook | Reduction | When | Fields |
+|------+-----------+------+--------|
+| =quest-tracked= | broadcast | a quest was tracked or untracked | =uid=, =quest=, =tracked= |
+| =quest-abandoned= | decision | before abandoning (=abandon= true) or reclaiming (false); deny keeps it as it is | =uid=, =quest=, =abandon= |
+| =quest-herald= | consumable | the herald's announcement; a consuming handler shows its own | =uid=, =quest=, =kind=, =title=, =text= |
+
+* Script API
+
+=lf.guidance.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): the tier, the log, objectives, tracking and the focus, abandon and reclaim, the waypoint (=waypoint()=, =step()=, =position()=, =target()=, =distance()=, =label()=), the map marks, places asked about and repair.  A script follows the waypoint with =lf.player.walk_to()= to its position and =lf.player.approach()= / =activate()= at the doors (=tests/play/m8-guidance.lua=).
+
+* Tests
+
+=tests/test-quest-guidance.c= (hermetic): the hook points; objectives of the invented quests (progress, sites, words, a carried item done, a reached place done); the log's filters, orders and search, titles from the journal; tracking (limit, focus); abandon and reclaim (suspension, refusals, the story quest, resuming where it was); the herald (start, last day once, journal steps, the end); the tiers; the save state and its refusals; then on the synthetic town and dungeon: the waypoint's enter, area, none, exit and target steps, the town map's marks per tier and when asked; travel to the keep, the dungeon's foe target, the exit from the dungeon, repair respawning foes; the hooks (denied abandon, consumed herald); the talk hook marking a building; the save section round trip with the suspension.  =tests/play/m8-guidance.lua= follows the waypoint in the real opening.
+
+* Limits
+
+- Objectives are read from the quest's conditions, which say what can happen next but not which branch the author meant; a quest with many alternative conditions lists them all (the first with a site is followed).
+- A person's site is where the quest world put them; people who walk the streets (exterior questors) are pointed at where they were placed.
+- The =travel= step's position is the location's start marker or the middle of its map pixel: far away it is a direction, and the beacon is drawn there; the travel map stays the way to cross the Iliac Bay quickly.
+- Outside, the waypoint goes straight to a door: exteriors have no walk grid.

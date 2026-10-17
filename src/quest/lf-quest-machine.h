@@ -894,6 +894,44 @@ lf_quest_machine_get_start_time(
 	guint64         uid
 );
 
+/* --- U8.2 (quest log and guidance): runs set aside --- */
+
+/**
+ * lf_quest_machine_set_suspended:
+ * @self: an #LfQuestMachine
+ * @uid: a running quest
+ * @suspended: %TRUE to set the run aside, %FALSE to resume it
+ *
+ * A suspended run is kept with all its state but does nothing: its
+ * tasks and clocks are not updated (a clock that ran out meanwhile
+ * fires on the first tick after it resumes, since clocks count game
+ * time), clicks on its resources and kills of its foes are not taken.
+ * The quest log's abandon and reclaim (#LfQuestGuidance) use it.  The
+ * flag is not part of the machine's save state: the guidance's section
+ * keeps the abandoned runs and suspends them again after a load.
+ *
+ * Returns: %TRUE when @uid is a started, unfinished, not held run
+ */
+gboolean
+lf_quest_machine_set_suspended(
+	LfQuestMachine *self,
+	guint64         uid,
+	gboolean        suspended
+);
+
+/**
+ * lf_quest_machine_is_suspended:
+ * @self: an #LfQuestMachine
+ * @uid: a quest run
+ *
+ * Returns: %TRUE when the run is suspended
+ */
+gboolean
+lf_quest_machine_is_suspended(
+	LfQuestMachine *self,
+	guint64         uid
+);
+
 G_END_DECLS
 
 #endif /* LF_QUEST_MACHINE_H */

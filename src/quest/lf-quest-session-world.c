@@ -41,6 +41,7 @@
 #include "quest/special/lf-main-quest-private.h"
 #include "quest/lf-quest-session-world.h"
 #include "quest/lf-quest-session-world-private.h"
+#include "quest/lf-quest-machine-private.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -3126,12 +3127,24 @@ add_topic(
 	lf_talk_manager_add_quest_topic(talk, uid, question, r->name,
 	                                binding != NULL && binding->name != NULL ? binding->name : r->name,
 	                                (const gchar *const *)answers);
-	/* asking about a place shows it on the town map (DFU discovers it) */
+	/*
+	 * asking about a place shows it on the town map (DFU discovers it);
+	 * only in the place's own town: a building key means nothing in
+	 * another town's directory (U8.2: a quest place of another town was
+	 * marking whatever building of the current town had the same key;
+	 * #LfQuestGuidance marks it when the player gets there)
+	 */
 	if (r->kind == LF_QUEST_RESOURCE_PLACE && binding != NULL &&
 	    binding->site_kind == LF_QUEST_SITE_BUILDING && self->session != NULL &&
-	    lf_session_get_buildings(self->session) != NULL)
-		lf_building_directory_mark_discovered(lf_session_get_buildings(self->session),
-		                                      binding->building);
+	    lf_session_get_buildings(self->session) != NULL) {
+		LfLocation *town;
+
+		town = lf_building_directory_get_location(lf_session_get_buildings(self->session));
+		if (town != NULL && (gint)lf_location_get_region_index(town) == binding->region &&
+		    (gint)lf_location_get_location_index(town) == binding->location)
+			lf_building_directory_mark_discovered(lf_session_get_buildings(self->session),
+			                                      binding->building);
+	}
 }
 
 /*
@@ -3911,6 +3924,169 @@ lf_quest_session_world_get_placement_count(LfQuestSessionWorld *self)
 {
 	g_return_val_if_fail(LF_IS_QUEST_SESSION_WORLD(self), 0);
 	return self->placements->len + self->persons->len;
+}
+
+/* ------------------------------------------------------------------ */
+/* U8.2: "repair active quests"                                        */
+/* ------------------------------------------------------------------ */
+
+/* the item is lying in a container of the active space (a pile, a corpse) */
+static gboolean
+item_lying_here(
+	LfQuestSessionWorld *self,
+	guint64              uid,
+	guint                resource
+){
+	LfLootSystem *loot;
+	guint i;
+
+	loot = lf_session_get_loot(self->session);
+	if (loot == NULL)
+		return FALSE;
+	if (lf_loot_system_find(loot, LF_QUEST_ITEM_LOAD_ID(uid, resource)) != NULL)
+		return TRUE;
+	for (i = 0; i < lf_loot_system_get_count(loot); i++) {
+		LfContainer *container;
+
+		container = lf_loot_system_get_container(loot, i);
+		if (find_quest_item(self, lf_container_get_items(container), uid, resource) != NULL)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/*
+ * the quest gave @item to the player (a "give pc" or "get item" action
+ * of it has run) and has not taken it back or handed it on since (no
+ * "take item" or "give item ... to" of it has run)
+ */
+static gboolean
+item_given_to_player(
+	LfQuestRun *run,
+	guint       item
+){
+	gboolean given;
+	gboolean gone;
+	guint i;
+
+	given = FALSE;
+	gone = FALSE;
+	for (i = 0; i < lf_quest_get_action_count(run->quest); i++) {
+		const LfQuestAction *action;
+
+		action = lf_quest_get_action(run->quest, i);
+		if (!run->actions[action->index].complete || action->n_args == 0 ||
+		    action->args[0].index != (gint)item)
+			continue;
+		switch (action->op) {
+		case LF_QUEST_OP_GIVE_PC:
+		case LF_QUEST_OP_GET_ITEM:
+			given = TRUE;
+			break;
+		case LF_QUEST_OP_TAKE_ITEM:
+		case LF_QUEST_OP_GIVE_ITEM:
+			gone = TRUE;
+			break;
+		default:
+			break;
+		}
+	}
+	return given && !gone && !run->resources[item].dropped;
+}
+
+/*
+ * lf_qsw_repair:
+ * What a running quest needs and the world lost: (1) foes placed at
+ * the player's site that are short of the kills a "killed N" waits for
+ * and have no live enemy here are spawned again (the space was rebuilt,
+ * a load dropped them); (2) quest items the quest gave the player that
+ * are neither carried nor lying in this space are given again; (3) the
+ * quest persons who belong here are put back (the update).  Suspended
+ * (abandoned) runs are left alone.
+ */
+guint
+lf_qsw_repair(LfQuestSessionWorld *self)
+{
+	LfEntity *p;
+	guint restored;
+	guint i;
+	Here here;
+
+	g_return_val_if_fail(LF_IS_QUEST_SESSION_WORLD(self), 0);
+
+	if (self->session == NULL || self->machine == NULL)
+		return 0;
+	restored = 0;
+	where(self, &here);
+	p = player(self);
+
+	/* --- (1) foes short of their kills --- */
+	for (i = 0; i < self->placements->len; i++) {
+		g_autoptr(GPtrArray) live = NULL;
+		LfQswPlacement *placement;
+		LfQuest *quest;
+		const LfQuestResource *r;
+		gint kills;
+		gint wanted;
+
+		placement = (LfQswPlacement *)g_ptr_array_index(self->placements, i);
+		quest = lf_quest_machine_get_quest(self->machine, placement->uid);
+		if (quest == NULL || !placement->spawned || !site_is_here(&placement->site, &here) ||
+		    lf_quest_machine_get_status(self->machine, placement->uid) != LF_QUEST_STATUS_ACTIVE ||
+		    lf_quest_machine_is_suspended(self->machine, placement->uid))
+			continue;
+		r = lf_quest_get_resource(quest, placement->resource);
+		if (r->kind != LF_QUEST_RESOURCE_FOE)
+			continue;
+		live = foe_enemies(self, placement->uid, placement->resource);
+		if (live->len > 0)
+			continue;
+		kills = lf_quest_machine_get_foe_kills(self->machine, placement->uid, r->name);
+		wanted = MAX(r->foe_count, 1) - MAX(kills, 0);
+		if (wanted <= 0)
+			continue;
+		restored += (guint)spawn_enemies(self, placement->uid, placement->resource, r->foe_type,
+		                                 wanted, &placement->site, placement->marker);
+	}
+
+	/* --- (2) quest items the player lost --- */
+	for (i = 0; p != NULL && i < self->machine->runs->len; i++) {
+		LfQuestRun *run;
+		guint resource;
+
+		run = (LfQuestRun *)g_ptr_array_index(self->machine->runs, i);
+		if (!run->started || run->complete || run->held || run->suspended)
+			continue;
+		for (resource = 0; resource < lf_quest_get_resource_count(run->quest); resource++) {
+			const LfQuestResource *r;
+
+			r = lf_quest_get_resource(run->quest, resource);
+			if (r->kind != LF_QUEST_RESOURCE_ITEM || r->item_kind == LF_QUEST_ITEM_GOLD ||
+			    !item_given_to_player(run, resource) ||
+			    find_quest_item(self, lf_entity_get_items(p), run->uid, resource) != NULL ||
+			    item_lying_here(self, run->uid, resource))
+				continue;
+			world_give_item(LF_QUEST_WORLD(self), run->quest, run->uid, resource, -1,
+			                LF_QUEST_GIVE_PC_SILENTLY);
+			if (find_quest_item(self, lf_entity_get_items(p), run->uid, resource) != NULL)
+				restored++;
+		}
+	}
+
+	/* --- (3) persons back where they stand --- */
+	{
+		LfNpcManager *npcs;
+		guint before;
+		guint after;
+
+		npcs = lf_session_get_npcs(self->session);
+		before = npcs != NULL ? lf_npc_manager_get_count(npcs) : 0;
+		lf_quest_session_world_update(self);
+		after = npcs != NULL ? lf_npc_manager_get_count(npcs) : 0;
+		if (after > before)
+			restored += after - before;
+	}
+	return restored;
 }
 
 /* ------------------------------------------------------------------ */

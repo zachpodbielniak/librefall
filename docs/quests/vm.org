@@ -95,6 +95,10 @@ Unknown symbols and macros the world does not expand stay as written.  =lf_quest
 | =lf_quest_machine_location_entered(type)=, =_exited()= | the location rectangle (=when pc enters / exits=)          |
 | =lf_quest_machine_answer_prompt(prompt, button)= | the player answered =prompt= / =promptmulti=; the button's task starts |
 
+* Suspended runs (M8)
+
+=lf_quest_machine_set_suspended(uid, on)= sets a started run aside (U8.2's abandon, [[file:guidance.org][guidance.org]]): its tasks and clocks are not updated, =lf_quest_machine_click()= and the foe events ignore it, and resuming continues where it was (clocks count game time, so one that ran out meanwhile fires on the next tick).  The flag is not part of the save state; =LfQuestGuidance='s section restores it.
+
 * Prompts
 
 =prompt= and =promptmulti= register a pending prompt (yes/no prompts use buttons 0 and 1), show it through =lf_quest_world_show_prompt()= and complete; the answer starts the chosen task (if the run is still active).  Pending prompts are saved.

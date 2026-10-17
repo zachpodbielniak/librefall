@@ -59,6 +59,7 @@ Climbing has no key of its own: walk into a wall and keep pushing; a Climbing sk
 | =inventory= | I |
 | =character-sheet= | F7 |
 | =quest-journal= | L |
+| =quest-log= | J |
 | =automap= | M |
 | =travel-map= | V |
 | =rest= | R |
@@ -73,6 +74,8 @@ Climbing has no key of its own: walk into a wall and keep pushing; a Climbing sk
 | =toggle-free-camera= | F6 | a free-flying camera; the body stays where it stood |
 | =quicksave= / =quickload= | F9 / F12 | the =quicksave= slot |
 | =screenshot= | F11 | |
+
+The quest log (J) is librefall's own (M8): World of Warcraft puts its quest log on L, which is Daggerfall's journal here.
 
 The authoritative list is the =input:= section of =librefall --generate-yaml-config= (the generated [[file:../../data/default-config.yaml][data/default-config.yaml]]).
 

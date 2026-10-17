@@ -1,0 +1,80 @@
+#+title: The quest log and the guidance on screen
+#+description: The quest log window, the HUD tracker, the herald, the 3D beacon with its label and edge arrow, the compass mark, quest marks on the travel map and the automaps, journal entries that open the map, and dismissed questions asked again
+#+authors: Zach Podbielniak
+#+categories: librefall quests ui m8
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The presentation of =LfQuestGuidance= ([[file:guidance.org][guidance.org]]), M8 unit U8.2.  Everything here is our own layout after World of Warcraft's quest log and tracker, drawn with the ordinary frames ([[file:../ui/frames.org][ui/frames.org]]), so the classic skin draws it on the 320x200 canvas and the modern skin at the window's resolution, and addons may hide, move or replace any part.  =lf_ui_guidance_install()= (=src/ui/windows/guidance/lf-ui-guidance.h=), called by =lf_ui_windows_install()=, builds the quest log window and the HUD tree =HudGuidance=.
+
+| Piece | Frames | Shown |
+|-------+--------+-------|
+| the quest log window | =QuestLogWindow= (=LF_UI_WINDOW_KIND_QUEST_LOG=, nick =quest-log=) | the =quest-log= key (J), =lf.ui.open("quest-log")= |
+| the tracker | =HudQuestTracker= (=...Back=, =HudQuestTrackerLine0= .. =11=) | =ui.quest-tracker= and no window open |
+| the herald | =HudQuestHerald= | =ui.quest-herald= |
+| the beacon's label and arrow | =HudQuestBeaconLabel=, =HudQuestBeaconArrow= | =ui.quest-beacon=, the town or exact tier, a waypoint with a position, no window open |
+| the beacon itself | drawn in the 3D pass (=src/game/lf-game-m8.c=) | as the label |
+| the compass mark | =HudCompassQuestMark= (a child of =HudCompass=) | any tier but journal, a waypoint with a position |
+| travel map marks | =TravelMapWindowQuestMark0= .., =TravelMapWindowQuestArea0= .. | the travel map's open region, any tier but journal |
+| automap marks | yellow beacons in the 3D pass of the dungeon automap; yellow diamonds on the town map | exact tier (dungeon); asked buildings at any tier, tracked ones at exact (town map) |
+
+* The quest log window
+
+=lf_ui_quest_log_window_create()= (=lf-ui-quest-log-window.h=); the view state lives on the manager.
+
+| Part | Where (panel units) | What |
+|------+---------------------+------|
+| =QuestLogWindowTitle= | top centre | "Quest Log (N)", N the quests listed |
+| =QuestLogWindowRow0= .. =13= | 6,16, 118 x 140, 10 units a row | zones as gold headers (ordered by zone), quests in white under them; "+" before a tracked quest, abandoned ones grey; the selected one on a lighter band; a click selects |
+| =QuestLogWindowUp=, =...Down= | 6,168 | scroll the list a row |
+| =QuestLogWindowSearch= (its button =...SearchButton=) | 6,181 | "Search: words": click to type (letters, Space, Backspace), Enter or Escape stops; the list follows each key |
+| =QuestLogWindowDetails= | 130,16, 184 x 150 | the selected quest: title, zone, time left, "abandoned"; its objectives with progress ("(1/2)") and the waypoint's distance after the first ("[312 m]"); its latest journal step; a refusal or Repair's result under it |
+| =QuestLogWindowTrack= | 130,168 | Track / Untrack (the tracker's limit is =quests.max-tracked=) |
+| =QuestLogWindowAbandon= | 174,168 | Abandon / Reclaim (story quests and hook denials say why in the details) |
+| =QuestLogWindowMap= | 222,168 | the travel map on the quest's place (below); the log closes, and comes back with a note when the map cannot open here |
+| =QuestLogWindowRepair= | 264,168 | "repair active quests"; its count in the details |
+| =QuestLogWindowFilter= | 130,181 | Show: active, all, tracked, abandoned |
+| =QuestLogWindowSort= | 194,181 | By zone, name, age, time left |
+| =QuestLogWindowGuide= | 236,181 | the character's tier: journal, town, exact, then back to the option |
+| =QuestLogWindowClose= | 288,181 | closes (as Escape and J) |
+
+The window reads the log again on every =LfQuestGuidance::changed= while it is open.  Scripts and tests: =lf_ui_quest_log_window_click(ui, "Track")= (any button by its short name), =..._select(uid)=, =..._set_view(filter, sort, search)=, =..._get_row_count()=, =..._get_details()=.
+
+* The tracker
+
+The tracked quests in tracking order: each title in gold, then its first two objectives in white with their progress, the focus's first one with the waypoint's distance; a quest without objectives shows its journal step.  At most =LF_UI_GUIDANCE_TRACKER_LINES= (12) lines, each cut to one line of the frame's width, on a faint backdrop at the top right below the message lines.  Refreshed four times a second; hidden while a window is open.
+
+* The herald
+
+One announcement at a time in the upper middle, in gold, for =LF_UI_GUIDANCE_HERALD_SECONDS= (3) fading over its last half second; later ones queue (the latest four kept).  A mod that consumes =quest-herald= replaces it.
+
+* The beacon
+
+With =ui.quest-beacon= at the town or exact tier, =lf_game_draw_world_m8()= draws libregnum's =LrgBeacon= ([[file:../../deps/libregnum/docs/modules/guidance/index.org][libregnum: guidance]]) over the waypoint's position, last in the 3D pass: a translucent gold column 80 m tall that widens with distance (so it shows across a whole region) and fades as the player arrives, with a bobbing double cone 2.2 m over its foot.  It is not drawn for the =area= and =here= steps (nothing to walk to), nor while a window is open.  Because the waypoint is the *next step* (the exit door, the building's door, the next corner of a dungeon path), following the light walks the player out of a dungeon level by level, across a town and in through the right door, then to the person.
+
+The label =HudQuestBeaconLabel= names the step and its distance ("The Dirty Pit 312 m") over the beacon's marker, projected with =LrgWaypointIndicator= on the view the game sets every frame (=lf_ui_guidance_set_view()=: the camera's eye and target, =video.fov=); when the waypoint is out of view it is pinned to the screen's edge in its direction (14 units in) with an arrow ("< ", " >", " ^", " v"), and =HudQuestBeaconArrow= marks the spot.
+
+* The compass mark
+
+=HudCompassQuestMark=, a 5x5 gold fill on the compass box's top edge at =lf_ui_hud_marker_lerp(yaw, bearing)= of the waypoint's position (the detect spells' marks use the same placement; [[file:../ui/hud.org][ui/hud.org]]): straight ahead the middle, a quarter turn or more to a side the edge.
+
+* Maps
+
+- *Travel map*: in the open region, every tracked objective's location gets a gold mark over its dot; at the town tier also a faint square around it, the area the target is somewhere in ([[file:../travel/travel-map.org][travel/travel-map.org]]).  =lf_ui_travel_map_window_get_quest_mark_count()= counts them.
+- *Dungeon and interior automap*: at the exact tier, the tracked quests' targets standing in this space are yellow beacons with a cube in the 3D pass (=lf_automap_renderer_set_marks()=; [[file:../automap/automap.org][automap/automap.org]]).
+- *Town map*: yellow diamonds over the quest buildings of the town the player is in (=lf_automap_renderer_draw_exterior_marks()=): those asked about, at any tier, and at the exact tier those of tracked objectives ([[file:../automap/exterior.org][automap/exterior.org]]).
+
+* Journal entries open the map
+
+Daggerfall Unity's =HandleQuestClicks=: on the journal's page of current quests ([[file:windows.org][windows.org]]), a click on an entry opens the travel map on its quest's place (the first objective's site, else any bound place of the quest) with that location selected and the crosshair flashing on it (=lf_ui_travel_map_window_show_place()=).  The journal makes way for the map; where the map cannot open (inside, an enemy near) the HUD says why and the journal comes back.  The quest log's Map button does the same.
+
+* Questions asked again
+
+A quest's yes / no question closed without an answer (Escape) used to leave the quest waiting for an answer it could never get.  With =quests.prompts-ask-again= the question is shown again =LF_UI_GUIDANCE_PROMPT_DELAY= (3) seconds later, once no window is open, for as long as the machine still waits for it (=lf_quest_machine_get_pending_prompts()=); dismissing it again starts the wait again.  =lf_ui_guidance_get_pending_asks()= counts the waiting ones.
+
+* Tests
+
+=tests/test-ui-guidance.c= (hermetic, the synthetic town): the quest log's rows, headers, selection, buttons (track, abandon and reclaim, filter, sort, guide, search typed through keys), the tracker's lines, the herald's queue and fade, the beacon's label on and off screen, the compass mark, the travel map's marks and its place for a quest, and a dismissed question asked again.  =tests/window/m8-guidance.lua= photographs the log, the tracker, the herald, the beacon and the maps in the game window.

@@ -921,6 +921,8 @@ lf_world_state_draw(LrgGameState *state)
 		lf_lighting_end_draw(lf_session_get_lighting(self->game->session));
 		/* M7 contract: water surfaces, rain and snow (translucent, last) */
 		lf_game_draw_world_m7(self->game, eye);
+		/* M8 (U8.2): the quest waypoint's beacon of light */
+		lf_game_draw_world_m8(self->game, eye);
 	}
 	lf_scene_draw(self->game->scene, eye);
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
@@ -1490,6 +1492,9 @@ lf_game_window_pre_update_body(
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "automap");
 		if (lf_input_was_pressed(game->input, "quest-journal"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "quest-journal");
+		/* M8 (U8.2): the quest log (J) */
+		if (lf_input_was_pressed(game->input, "quest-log"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "quest-log");
 		if (lf_input_was_pressed(game->input, "pause") && !game->captured)
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "pause");
 		/* windows want the pointer */

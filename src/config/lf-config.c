@@ -121,6 +121,9 @@ enum {
 	PROP_UI_TOOLTIPS,
 	PROP_UI_DUNGEON_EXIT_WAGON_PROMPT,
 	PROP_UI_ENHANCED_ITEM_LISTS,
+	PROP_UI_QUEST_TRACKER,
+	PROP_UI_QUEST_BEACON,
+	PROP_UI_QUEST_HERALD,
 
 	/* enhancements: */
 	PROP_ENHANCEMENTS_ENEMY_INFIGHTING,
@@ -150,6 +153,10 @@ enum {
 	PROP_QUESTS_CAN_DROP_ITEMS,
 	PROP_QUESTS_RUMOR_WEIGHT,
 	PROP_QUESTS_AFTER_ENDING,
+	PROP_QUESTS_GUIDANCE,
+	PROP_QUESTS_AUTO_TRACK,
+	PROP_QUESTS_MAX_TRACKED,
+	PROP_QUESTS_PROMPTS_ASK_AGAIN,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -226,6 +233,8 @@ static const DefaultBinding default_bindings[] = {
 	{ "transport",          { "T", NULL } },
 	/* M6: the quest journal (Daggerfall Unity LogBook) */
 	{ "quest-journal",      { "L", NULL } },
+	/* M8 (U8.2): the quest log (World of Warcraft's is L, here the journal's) */
+	{ "quest-log",          { "J", NULL } },
 	{ "automap",            { "M", NULL } },
 	{ "quicksave",          { "F9", NULL } },
 	{ "quickload",          { "F12", NULL } },
@@ -1422,6 +1431,37 @@ lf_config_class_init(LfConfigClass *klass)
 		FALSE, RW_FLAGS);
 
 	/**
+	 * LfConfig:ui-quest-tracker:
+	 *
+	 * The tracked quests on the HUD.
+	 */
+	properties[PROP_UI_QUEST_TRACKER] = g_param_spec_boolean("ui-quest-tracker", NULL,
+		"The HUD lists the tracked quests with their objectives, progress and the distance to "
+		"the waypoint, in the style of World of Warcraft's quest tracker (M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-quest-beacon:
+	 *
+	 * A beacon of light over the waypoint.
+	 */
+	properties[PROP_UI_QUEST_BEACON] = g_param_spec_boolean("ui-quest-beacon", NULL,
+		"A beacon of light drawn in 3D over the quest waypoint (the next door, the exit, the "
+		"person), with its distance, and an arrow at the screen's edge when it is out of view; "
+		"needs quests.guidance town or exact (M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-quest-herald:
+	 *
+	 * Announcements of quest events.
+	 */
+	properties[PROP_UI_QUEST_HERALD] = g_param_spec_boolean("ui-quest-herald", NULL,
+		"Announce in the middle of the screen when a quest starts, its journal is updated, it "
+		"is done or failed, and the last day of its time limit (M8)",
+		FALSE, RW_FLAGS);
+
+	/**
 	 * LfConfig:enhancements-enemy-infighting:
 	 *
 	 * Enemies of different teams fight each other.
@@ -1657,6 +1697,46 @@ lf_config_class_init(LfConfigClass *klass)
 		"What follows the main quest's ending cinematic: continue (play on, as Daggerfall "
 		"Unity), credits (the credits, then play on) or title (back to the title menu)",
 		LF_TYPE_AFTER_ENDING, LF_AFTER_ENDING_CONTINUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:quests-guidance:
+	 *
+	 * How much the quest guidance shows.
+	 */
+	properties[PROP_QUESTS_GUIDANCE] = g_param_spec_enum("quests-guidance", NULL,
+		"How much the quest guidance shows: journal (classic: the journal's words only), town "
+		"(the town or dungeon of a target is marked and pointed at) or exact (the door, the "
+		"room and the person, through doors and dungeon levels); a character may choose its own "
+		"in the quest log (M8)",
+		LF_TYPE_QUEST_GUIDANCE_TIER, LF_QUEST_GUIDANCE_TIER_JOURNAL, RW_FLAGS);
+
+	/**
+	 * LfConfig:quests-auto-track:
+	 *
+	 * Track quests as they start.
+	 */
+	properties[PROP_QUESTS_AUTO_TRACK] = g_param_spec_boolean("quests-auto-track", NULL,
+		"Track every quest as it enters the quest log, while there is room (M8)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:quests-max-tracked:
+	 *
+	 * How many quests may be tracked.
+	 */
+	properties[PROP_QUESTS_MAX_TRACKED] = g_param_spec_int("quests-max-tracked", NULL,
+		"How many quests may be tracked at once (M8)",
+		1, 25, 5, RW_FLAGS);
+
+	/**
+	 * LfConfig:quests-prompts-ask-again:
+	 *
+	 * Dismissed quest questions come back.
+	 */
+	properties[PROP_QUESTS_PROMPTS_ASK_AGAIN] = g_param_spec_boolean("quests-prompts-ask-again", NULL,
+		"A quest's yes or no question closed without an answer (Escape) is asked again a few "
+		"seconds later, so the quest never waits for an answer it cannot get (M8)",
+		FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:

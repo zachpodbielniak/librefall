@@ -17,6 +17,7 @@
 
 #include "librefall.h"
 #include "ui/windows/lf-ui-windows-private.h"
+#include "ui/windows/guidance/lf-ui-guidance-private.h"
 #include "ui/windows/guild/lf-ui-guild-window-private.h"
 
 #include <stdarg.h>
@@ -778,6 +779,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_INPUT_BOX_NAME;
 	case LF_UI_WINDOW_KIND_TELEPORT:
 		return LF_UI_TELEPORT_WINDOW_NAME;
+	/* M8 (U8.2) */
+	case LF_UI_WINDOW_KIND_QUEST_LOG:
+		return LF_UI_QUEST_LOG_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1210,8 +1214,10 @@ on_surrender_asked(
 
 /* a prompt's answer from the message box (-1: dismissed, unanswered) */
 typedef struct {
-	GWeakRef machine;
-	guint    prompt;
+	GWeakRef     machine;
+	guint        prompt;
+	LfUiManager *ui;      /* borrowed: the box lives in it (U8.2) */
+	gchar      **lines;   /* the question, to ask it again (U8.2) */
 } PromptAnswer;
 
 static void
@@ -1221,6 +1227,7 @@ prompt_answer_free(gpointer data)
 
 	answer = (PromptAnswer *)data;
 	g_weak_ref_clear(&answer->machine);
+	g_strfreev(answer->lines);
 	g_free(answer);
 }
 
@@ -1236,6 +1243,10 @@ on_prompt_answered(
 	machine = (LfQuestMachine *)g_weak_ref_get(&answer->machine);
 	if (machine != NULL && button >= 0)
 		lf_quest_machine_answer_prompt(machine, answer->prompt, button);
+	/* U8.2: closed without an answer, the question may come back */
+	else if (machine != NULL && answer->ui != NULL)
+		lf_ui_guidance_prompt_dismissed(answer->ui, answer->prompt,
+		                                (const gchar * const *)answer->lines);
 }
 
 /*
@@ -1285,6 +1296,8 @@ on_quest_prompt(
 	answer = g_new0(PromptAnswer, 1);
 	g_weak_ref_init(&answer->machine, lf_session_get_quest_machine(session));
 	answer->prompt = prompt;
+	answer->ui = LF_UI_MANAGER(user_data);
+	answer->lines = g_strdupv(lines);
 	lf_ui_message_box_show(LF_UI_MANAGER(user_data), (const gchar *const *)lines, buttons,
 	                       on_prompt_answered, answer, prompt_answer_free);
 }
@@ -1500,7 +1513,9 @@ lf_ui_windows_install(
 		LF_UI_COURT_WINDOW_NAME, LF_UI_QUEST_JOURNAL_NAME, LF_UI_QUEST_OFFER_NAME,
 		LF_UI_MESSAGE_BOX_NAME,
 		/* M7 */
-		LF_UI_CREDITS_WINDOW_NAME
+		LF_UI_CREDITS_WINDOW_NAME,
+		/* M8 */
+		LF_UI_QUEST_LOG_WINDOW_NAME, LF_UI_GUIDANCE_HUD_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -1559,8 +1574,10 @@ lf_ui_windows_install(
 	    lf_ui_message_box_create(ui, session, &local) == NULL ||
 	    /* M7 */
 	    lf_ui_credits_window_create(ui, session, &local) == NULL ||
-	    /* M7 parity (U7.3): its windows, HUD extras and overrides, last */
-	    !lf_ui_parity_install(ui, session, &local)) {
+	    /* M7 parity (U7.3): its windows, HUD extras and overrides */
+	    !lf_ui_parity_install(ui, session, &local) ||
+	    /* M8 (U8.2): the quest log and the guidance HUD */
+	    !lf_ui_guidance_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1839,6 +1856,10 @@ lf_ui_windows_handle_action(
 
 	/* M7 parity (U7.3): transport, notebook, status */
 	if (lf_ui_parity_handle_action(ui, action))
+		return TRUE;
+
+	/* M8 (U8.2): the quest log (J) */
+	if (lf_ui_guidance_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

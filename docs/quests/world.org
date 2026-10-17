@@ -141,6 +141,10 @@ The machine saves its runs ("quests"); the world saves what it keeps besides, as
 
 A section that does not parse (another version) is logged and the world starts fresh; a save without it leaves the world as it is.  A new game (=new-game=, before the session starts the new game's quests) clears everything; the session's =new-game= handler also resets the machine (=lf_quest_machine_reset()=: no runs, prompts, globals or events, uids from 1 again) before it starts the new game's quests, so a second new game in the same session (the death screen without saves, the title's New Game after returning to it) runs =_TUTOR__= and =_BRISIEN= once.
 
+** Repair (M8)
+
+=lf_qsw_repair()= (private, U8.2's "repair active quests", [[file:guidance.org][guidance.org]]): foes placed at the player's site that are short of the kills a "killed N" waits for and have no live enemy here are spawned again; quest items the quest gave the player and the player lost (not carried, not lying in this space) are given again; quest persons are put back by the update.  "add dialog" discovers a quest place on the town map only in the place's own town.
+
 * Requests
 
 The =request= signal (the session's =quest-request= hook) carries what no subsystem performs: =media:song= (a song MIDI.BSA lacks), =effect:disease=, =effect:cure-disease=, =effect:cure-vampirism=, =effect:cure-lycanthropy=, =effect:train-skill=, =effect:enemies-hostile=, =effect:world-update= (and =effect:crime= / =effect:city-guards= when the crime system or the people manager is missing), =face:add=, =face:drop=, =foe:<command>= for the AI orders other than kill, remove, restrain, unrestrain and classic spells, =give-item= for items given to resources that are neither foes nor persons, =resource= for flag changes of resources that are not persons.

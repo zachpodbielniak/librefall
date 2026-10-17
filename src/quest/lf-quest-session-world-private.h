@@ -193,6 +193,11 @@ lf_qsw_town_connect(LfQuestSessionWorld *self);
 G_GNUC_INTERNAL void
 lf_qsw_town_disconnect(LfQuestSessionWorld *self);
 
+/* U8.2: restores what running quests need and the world lost (the
+ * guidance's "repair active quests"); returns the things restored */
+G_GNUC_INTERNAL guint
+lf_qsw_repair(LfQuestSessionWorld *self);
+
 /* forgets the prepared offer (a new game, a load) */
 G_GNUC_INTERNAL void
 lf_qsw_clear_offer(LfQuestSessionWorld *self);

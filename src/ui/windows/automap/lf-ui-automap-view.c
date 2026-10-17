@@ -115,10 +115,71 @@ draw_dungeon(
 	}
 	width = (gint)lroundf(rect->width * scale);
 	height = (gint)lroundf(rect->height * scale);
+	/* U8.2: the tracked quests' targets in this space (the exact tier) */
+	{
+		g_autoptr(LfSession) session = NULL;
+		LfQuestGuidance *guidance;
+
+		session = (LfSession *)g_weak_ref_get(&self->session);
+		guidance = session != NULL ? lf_quest_guidance_get_for_session(session) : NULL;
+		if (guidance != NULL) {
+			g_autofree gfloat *points = NULL;
+			guint n_floats;
+
+			points = lf_quest_guidance_get_space_targets(guidance, &n_floats);
+			lf_automap_renderer_set_marks(self->renderer, points, n_floats);
+		} else {
+			lf_automap_renderer_set_marks(self->renderer, NULL, 0);
+		}
+	}
 	if (lf_automap_renderer_render(self->renderer, self->automap, self->camera, feet, eye_height,
 	                               yaw, width, height))
 		lf_automap_renderer_draw(self->renderer, rect->x * scale, rect->y * scale,
 		                         (gfloat)width, (gfloat)height);
+}
+
+/*
+ * quest_building_points:
+ * U8.2: layout positions (x, y pairs) of the town's quest buildings
+ * (lf_quest_guidance_get_building_marks() of the location the player is
+ * in): the name plate anchors of the buildings with those keys.
+ */
+static GArray *
+quest_building_points(LfUiAutomapView *self)
+{
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GArray) keys = NULL;
+	LfQuestGuidance *guidance;
+	LfLocation *town;
+	GArray *points;
+	guint i;
+
+	points = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	session = (LfSession *)g_weak_ref_get(&self->session);
+	guidance = session != NULL ? lf_quest_guidance_get_for_session(session) : NULL;
+	town = session != NULL ? lf_world_get_location(lf_session_get_world(session)) : NULL;
+	if (guidance == NULL || town == NULL)
+		return points;
+	keys = lf_quest_guidance_get_building_marks(guidance, (gint)lf_location_get_region_index(town),
+	                                            (gint)lf_location_get_location_index(town));
+	for (i = 0; keys->len > 0 && i < lf_exterior_automap_get_building_count(self->exterior); i++) {
+		const LfExteriorAutomapBuilding *b;
+		gint key;
+		guint k;
+
+		b = lf_exterior_automap_get_building(self->exterior, i);
+		if (b == NULL)
+			continue;
+		key = lf_building_directory_make_key(b->key.block_x, b->key.block_y, b->key.record);
+		for (k = 0; k < keys->len; k++) {
+			if (g_array_index(keys, gint, k) == key) {
+				g_array_append_val(points, b->x);
+				g_array_append_val(points, b->y);
+				break;
+			}
+		}
+	}
+	return points;
 }
 
 static void
@@ -144,6 +205,20 @@ draw_exterior(
 	                                  rect->x * scale, rect->y * scale, rect->width * scale,
 	                                  rect->height * scale, self->pivot[0], self->pivot[1],
 	                                  self->zoom * scale, self->rotation, px, py, heading);
+
+	/* U8.2: quest buildings (asked about, or tracked at the exact tier) */
+	{
+		g_autoptr(GArray) points = NULL;
+
+		points = quest_building_points(self);
+		if (points->len > 0)
+			lf_automap_renderer_draw_exterior_marks(self->renderer, rect->x * scale, rect->y * scale,
+			                                        rect->width * scale, rect->height * scale,
+			                                        self->pivot[0], self->pivot[1],
+			                                        self->zoom * scale, self->rotation,
+			                                        (const gfloat *)(gpointer)points->data,
+			                                        points->len / 2);
+	}
 
 	/* name plates, centred on their anchors, inside the view only */
 	cx = rect->x + rect->width * 0.5f;

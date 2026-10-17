@@ -196,6 +196,18 @@ lf_game_draw_world_m7(
 );
 
 /*
+ * lf_game_draw_world_m8:
+ * Inside the world state's 3D pass, last: the quest waypoint's beacon
+ * (U8.2), and the view the guidance HUD places its label for.
+ * (lf-game-m8.c)
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_m8(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+/*
  * lf_game_draw_ui_m7:
  * The 2D pass before the weapon and the HUD: a playing cinematic covers
  * the screen (returns TRUE: nothing else draws), else the underwater

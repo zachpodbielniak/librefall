@@ -276,6 +276,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =quest/lf-quest-types.h= | [[file:../quests/ir.org][quests/ir.org]] |
 | =quest/lf-quest-world.h= | [[file:../quests/vm.org][quests/vm.org]] |
 | =quest/lf-escort-faces.h= | [[file:../quests/escort-faces.org][quests/escort-faces.org]] |
+| =quest/lf-quest-guidance.h= | [[file:../quests/guidance.org][quests/guidance.org]] |
 
 * =src/quest/special/=
 
@@ -519,6 +520,8 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =ui/windows/travel/lf-ui-travel-map-window.h= | [[file:../travel/travel-map.org][travel/travel-map.org]] |
+| =ui/windows/guidance/lf-ui-quest-log-window.h= | [[file:../quests/quest-log.org][quests/quest-log.org]] |
+| =ui/windows/guidance/lf-ui-guidance.h= | [[file:../quests/quest-log.org][quests/quest-log.org]] |
 
 * =src/util/=
 

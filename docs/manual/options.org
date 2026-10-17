@@ -205,6 +205,9 @@ The interface.  =skin= =classic= draws Daggerfall's own art on a 320x200 canvas;
 | =ui.tooltips= | =true= | boolean | Show a tooltip over the large HUD's buttons and the M7 windows' buttons while the pointer rests on them (Daggerfall Unity EnableToolTips; M7 parity) |
 | =ui.dungeon-exit-wagon-prompt= | =true= | boolean | Ask a player with a cart at a dungeon's exit door whether to open the wagon before leaving (Daggerfall Unity DungeonExitWagonPrompt; M7 parity) |
 | =ui.enhanced-item-lists= | =false= | boolean | The inventory, loot and trade windows' item lists show sixteen smaller buttons, eight rows of two, instead of four rows; the arrows move a row (Daggerfall Unity EnableEnhancedItemLists, whose default is on; M7) |
+| =ui.quest-tracker= | =false= | boolean | The HUD lists the tracked quests with their objectives, progress and the distance to the waypoint, in the style of World of Warcraft's quest tracker (M8) |
+| =ui.quest-beacon= | =false= | boolean | A beacon of light drawn in 3D over the quest waypoint (the next door, the exit, the person), with its distance, and an arrow at the screen's edge when it is out of view; needs quests.guidance town or exact (M8) |
+| =ui.quest-herald= | =false= | boolean | Announce in the middle of the screen when a quest starts, its journal is updated, it is done or failed, and the last day of its time limit (M8) |
 
 ** =enhancements=
 
@@ -249,6 +252,10 @@ The quest engine ([[file:playing.org][playing.org]], [[file:main-quest.org][main
 | =quests.can-drop-items= | =false= | boolean | Quest items may be dropped like other items (Daggerfall Unity CanDropQuestItems) |
 | =quests.rumor-weight= | =50= | 1 .. 100 | Chance in percent that "any news?" answers with a rumour of a running quest rather than a general one (Daggerfall Unity QuestRumorWeight) |
 | =quests.after-ending= | =continue= | continue, credits, title | What follows the main quest's ending cinematic: continue (play on, as Daggerfall Unity), credits (the credits, then play on) or title (back to the title menu) |
+| =quests.guidance= | =journal= | journal, town, exact | How much the quest guidance shows: journal (classic: the journal's words only), town (the town or dungeon of a target is marked and pointed at) or exact (the door, the room and the person, through doors and dungeon levels); a character may choose its own in the quest log (M8) |
+| =quests.auto-track= | =true= | boolean | Track every quest as it enters the quest log, while there is room (M8) |
+| =quests.max-tracked= | =5= | 1 .. 25 | How many quests may be tracked at once (M8) |
+| =quests.prompts-ask-again= | =false= | boolean | A quest's yes or no question closed without an answer (Escape) is asked again a few seconds later, so the quest never waits for an answer it cannot get (M8) |
 
 ** =saves=
 

@@ -43,6 +43,10 @@ Names come from an =LfAutomapNameProvider= (=lf_exterior_automap_set_name_provid
 
 =lf_exterior_automap_layout_to_view(pivot_x, pivot_y, scale, rotation, x, y)= is the view transform the window draws with: the pivot at the centre, scaled, turned clockwise on a y-down screen (the same rotation raylib's textured quads use), so plates, arrow and layout always agree.
 
+* Quest buildings (M8)
+
+U8.2: yellow diamonds over the quest buildings of the town the player is in (=lf_quest_guidance_get_building_marks()=: those the player asked about at any tier, those of tracked objectives at the exact tier), drawn with the layout's transform by =lf_automap_renderer_draw_exterior_marks()= at the buildings' plate anchors ([[file:../quests/quest-log.org][quests/quest-log.org]]).
+
 * Tests
 
 =tests/test-automap.c=: the palette and type names; a synthetic 2 x 2 town (=lf_tb_rmb= with patched building types and automap bytes): pixel colours and positions (row 0 at the bottom), ground flats removed even with =show_all=, building keys and plate anchors, default labels, a test provider, the coordinate mapping, the heading and the view transform; the fixture world's town through the window.  =tests/arena2/test-arena2-automap.c=: Daggerfall lays out all 64 blocks with every class coloured and plates on the layout; every town of the Daggerfall region lays out.

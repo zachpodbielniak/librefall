@@ -399,6 +399,11 @@
 /* U8.1 (save conversion) */
 #include "save/lf-save-upgrade.h"
 
+/* U8.2 (quest log and guidance) */
+#include "quest/lf-quest-guidance.h"
+#include "ui/windows/guidance/lf-ui-quest-log-window.h"
+#include "ui/windows/guidance/lf-ui-guidance.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

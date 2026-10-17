@@ -75,7 +75,8 @@ test_hooks(void)
 	}
 	/* append-only: the M7 points follow building-locked */
 	g_assert_cmpint(LF_HOOK_CURSE_CHANGED, ==, LF_HOOK_BUILDING_LOCKED + 1);
-	g_assert_cmpint(LF_HOOK_GAME_COMPLETED + 1, ==, LF_HOOK_LAST);
+	/* the M8 points follow game-completed (tests/test-quest-guidance.c) */
+	g_assert_cmpint(LF_HOOK_GAME_COMPLETED + 1, <=, LF_HOOK_LAST);
 }
 
 static void

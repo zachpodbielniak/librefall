@@ -80,6 +80,7 @@ typedef struct {
 	gboolean               started;
 	gboolean               bound;       /* resources bound (run_bind) */
 	gboolean               held;        /* prepared offer: bound, not started */
+	gboolean               suspended;   /* U8.2: set aside (abandoned), not saved here */
 	gboolean               complete;
 	gboolean               success;
 	gboolean               tombstoned;

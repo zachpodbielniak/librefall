@@ -182,6 +182,12 @@ ui:
   dungeon-exit-wagon-prompt: true
   # The inventory, loot and trade windows' item lists show sixteen smaller buttons, eight rows of two, instead of four rows; the arrows move a row (Daggerfall Unity EnableEnhancedItemLists, whose default is on; M7)
   enhanced-item-lists: false
+  # The HUD lists the tracked quests with their objectives, progress and the distance to the waypoint, in the style of World of Warcraft's quest tracker (M8)
+  quest-tracker: false
+  # A beacon of light drawn in 3D over the quest waypoint (the next door, the exit, the person), with its distance, and an arrow at the screen's edge when it is out of view; needs quests.guidance town or exact (M8)
+  quest-beacon: false
+  # Announce in the middle of the screen when a quest starts, its journal is updated, it is done or failed, and the last day of its time limit (M8)
+  quest-herald: false
 
 enhancements:
   # Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting)
@@ -234,6 +240,14 @@ quests:
   rumor-weight: 50
   # What follows the main quest's ending cinematic: continue (play on, as Daggerfall Unity), credits (the credits, then play on) or title (back to the title menu) [continue, credits, title]
   after-ending: continue
+  # How much the quest guidance shows: journal (classic: the journal's words only), town (the town or dungeon of a target is marked and pointed at) or exact (the door, the room and the person, through doors and dungeon levels); a character may choose its own in the quest log (M8) [journal, town, exact]
+  guidance: journal
+  # Track every quest as it enters the quest log, while there is room (M8)
+  auto-track: true
+  # How many quests may be tracked at once (M8) [1 .. 25]
+  max-tracked: 5
+  # A quest's yes or no question closed without an answer (Escape) is asked again a few seconds later, so the quest never waits for an answer it cannot get (M8)
+  prompts-ask-again: false
 
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
@@ -294,6 +308,7 @@ input:
   pause: ["Escape"]
   potion-maker: ["F10"]
   quest-journal: ["L"]
+  quest-log: ["J"]
   quickload: ["F12"]
   quicksave: ["F9"]
   ready-weapon: ["Z"]

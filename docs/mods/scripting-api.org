@@ -432,6 +432,30 @@ The session's weather: =current()=, =set(nick)=, =slot(climate)=, =set_slot(clim
 | =use_item(item)= | uses an inventory item (uid) as the inventory's use mode does: letters are read (U6.7) |
 | =notebook(page)= | ="notes"=, ="finished"= or ="messages"=: the entries separated by blank lines (U6.7) |
 
+** lf.guidance (=src/scripting/lf-script-api-guidance.c=, M8 U8.2; [[file:../quests/guidance.org][quests/guidance.org]])
+
+The session's =LfQuestGuidance=.  Uids are numbers; positions are engine space ="x,y,z"= strings (one unit about a metre).  Calls that take an optional =uid= use the focus (the first tracked quest with a site) without one.
+
+| Function | Returns |
+|----------+---------|
+| =tier()= | the tier in force: ="journal"=, ="town"=, ="exact"= |
+| =set_tier(nick)= | =true=: the character's own tier; =nil= or ="default"= follows =quests.guidance=; an unknown nick raises |
+| =log([filter[, sort[, search]]])= | one quest per line: ="uid\|zone\|title\|tracked\|abandoned\|deadline"= (1 or 0, seconds or -1); =filter= =all=, =active= (default), =tracked=, =abandoned=; =sort= =zone= (default), =name=, =started=, =deadline= |
+| =objectives(uid)= | one per line: ="kind\|text\|site\|map_x,map_y\|count/total"= (=LfQuestObjectiveKind= and =LfQuestSiteKind= nicks) |
+| =tracked()= | tracked uids in order, comma separated |
+| =track(uid[, on])= | =true= when the quest is (un)tracked as asked |
+| =focus([uid])= | without a uid the focus (0 for none); with one, makes it the focus: boolean |
+| =abandon(uid)=, =reclaim(uid)= | boolean; a refusal is logged ("is part of the main quest", a denying hook, ...) |
+| =abandoned()= | abandoned uids, comma separated |
+| =waypoint([uid])= | ="step\|x,y,z\|distance\|label\|uid"= (the position and distance empty without a position), =nil= without an objective |
+| =step([uid])= | the =LfQuestWaypointStep= nick: =none=, =travel=, =exit=, =enter=, =target=, =here=, =area=; =nil= |
+| =position([uid])=, =target([uid])= | where to go next / the final target in this space, ="x,y,z"=, =nil= |
+| =distance([uid])= | to the position, -1 without one |
+| =label([uid])= | what the position is ("The Dirty Pit", "Exit", "Daggerfall"), =nil= |
+| =marks()= | the map marks: ="map_x,map_y:text"= per objective, =;= separated (none at the journal tier) |
+| =asked(uid, symbol)= | marks a place or person as asked about (the town map); boolean |
+| =repair()= | "repair active quests": the number of things put right |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

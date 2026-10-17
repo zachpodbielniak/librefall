@@ -67,6 +67,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_ESCORT_FACES   (1)   /* quest/lf-escort-faces.c */
 #define LF_SAVE_VERSION_QUEST_WORLD    (1)   /* quest/lf-quest-session-world.c */
 #define LF_SAVE_VERSION_TRANSPORT      (1)   /* transport/lf-transport.c */
+#define LF_SAVE_VERSION_GUIDANCE       (1)   /* quest/lf-quest-guidance.c (U8.2) */
 
 /*
  * lf_save_migrations_builtin_version:

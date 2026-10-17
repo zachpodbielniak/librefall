@@ -136,6 +136,8 @@ typedef struct {
 
 	guint               dot_frames;       /* dot frames created */
 	guint               dots_shown;
+	guint               mark_frames;      /* U8.2: quest mark frames created */
+	guint               marks_shown;
 	gboolean            open;
 
 	/* M7 parity (U7.3): a pick mode (the Mages Guild's teleport) takes
@@ -388,6 +390,95 @@ refresh_dots(
 	state->dots_shown = shown;
 }
 
+/*
+ * refresh_quest_marks (U8.2):
+ * The tracked quests' sites of the open region
+ * (lf_quest_guidance_get_map_marks(), none at the journal tier): a
+ * yellow mark over the location's dot, and at the town tier a faint
+ * square around it, the area the target is somewhere in.
+ */
+static void
+refresh_quest_marks(
+	LfUiWindows *w,
+	TravelState *state,
+	LfSession   *session
+){
+	g_autoptr(GPtrArray) marks = NULL;
+	LfQuestGuidance *guidance;
+	LfUiFrame *region_frame;
+	gboolean area;
+	guint shown;
+	guint i;
+
+	shown = 0;
+	region_frame = lf_ui_win_get(w, "TravelMapWindowRegion", LF_TYPE_UI_TEXTURE);
+	guidance = session != NULL ? lf_quest_guidance_get_for_session(session) : NULL;
+	if (state->region >= 0 && state->map != NULL && region_frame != NULL && guidance != NULL)
+		marks = lf_quest_guidance_get_map_marks(guidance);
+	area = guidance != NULL && lf_quest_guidance_get_tier(guidance) == LF_QUEST_GUIDANCE_TIER_TOWN;
+
+	for (i = 0; marks != NULL && i < marks->len; i++) {
+		const LfQuestObjective *o;
+		g_autofree gchar *name = NULL;
+		g_autofree gchar *area_name = NULL;
+		LfUiFrame *frame;
+		LfUiFrame *ring;
+		gfloat size;
+		gint x;
+		gint y;
+
+		o = (const LfQuestObjective *)g_ptr_array_index(marks, i);
+		if (o->site.region != state->region)
+			continue;
+		lf_travel_map_pixel_to_panel(state->map, (guint)state->region, state->map_index,
+		                             o->site.map_x, o->site.map_y, &x, &y);
+		if (!zoom_point(state, &x, &y))
+			continue;
+		name = g_strdup_printf("TravelMapWindowQuestMark%u", shown);
+		area_name = g_strdup_printf("TravelMapWindowQuestArea%u", shown);
+		frame = lf_ui_win_get(w, name, LF_TYPE_UI_TEXTURE);
+		ring = lf_ui_win_get(w, area_name, LF_TYPE_UI_TEXTURE);
+		if (frame == NULL || ring == NULL) {
+			g_autoptr(GError) error = NULL;
+
+			ring = lf_ui_win_make(w, "Texture", area_name, region_frame, &error);
+			frame = lf_ui_win_make(w, "Texture", name, region_frame, &error);
+			if (frame == NULL || ring == NULL)
+				break;
+			lf_ui_frame_set_mouse_enabled(frame, FALSE);
+			lf_ui_frame_set_mouse_enabled(ring, FALSE);
+			lf_ui_texture_set_color(LF_UI_TEXTURE(frame), 0.98f, 0.82f, 0.16f, 1.0f);
+			lf_ui_texture_set_color(LF_UI_TEXTURE(ring), 0.98f, 0.82f, 0.16f, 0.3f);
+			/* over the dots */
+			lf_ui_frame_set_level(ring, lf_ui_frame_get_level(region_frame) + 8);
+			lf_ui_frame_set_level(frame, lf_ui_frame_get_level(region_frame) + 9);
+			state->mark_frames++;
+		}
+		size = state->zoom ? 4.0f : 3.0f;
+		lf_ui_win_place(frame, (gfloat)x - size * 0.5f + 0.5f, (gfloat)y - size * 0.5f + 0.5f, size, size);
+		lf_ui_frame_show(frame);
+		if (area) {
+			gfloat ring_size;
+
+			ring_size = state->zoom ? 18.0f : 11.0f;
+			lf_ui_win_place(ring, (gfloat)x - ring_size * 0.5f + 0.5f, (gfloat)y - ring_size * 0.5f + 0.5f,
+			                ring_size, ring_size);
+			lf_ui_frame_show(ring);
+		} else {
+			lf_ui_frame_hide(ring);
+		}
+		shown++;
+	}
+	for (i = shown; i < state->mark_frames; i++) {
+		g_autofree gchar *name = g_strdup_printf("TravelMapWindowQuestMark%u", i);
+		g_autofree gchar *area_name = g_strdup_printf("TravelMapWindowQuestArea%u", i);
+
+		lf_ui_win_set_shown(w, name, FALSE);
+		lf_ui_win_set_shown(w, area_name, FALSE);
+	}
+	state->marks_shown = shown;
+}
+
 /* the crosshair lines through the identified pixel */
 static void
 refresh_crosshair(
@@ -633,6 +724,7 @@ refresh(LfUiWindows *w)
 	lf_ui_win_set_shown(w, "TravelMapWindowBorder", in_region && !state->zoom);
 	refresh_region_art(w, state);
 	refresh_dots(w, state, session_travel(session));
+	refresh_quest_marks(w, state, session);
 	refresh_crosshair(w, state);
 	refresh_buttons(w, state);
 	refresh_label(w, state, session);
@@ -1780,4 +1872,50 @@ lf_ui_travel_map_window_get_pick_mode(LfUiManager *ui)
 
 	state = travel_state(ui);
 	return state != NULL && state->pick_func != NULL;
+}
+
+/* --- U8.2: quest places --- */
+
+gboolean
+lf_ui_travel_map_window_show_place(
+	LfUiManager  *ui,
+	gint          region,
+	gint          location,
+	GError      **error
+){
+	LfUiWindows *w;
+	TravelState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	w = lf_ui_windows_state_peek(ui);
+	state = travel_state(ui);
+	if (w == NULL || state == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "travel map: no window");
+		return FALSE;
+	}
+	if (!state->open && !lf_ui_travel_map_window_open(ui, error))
+		return FALSE;
+	if (!open_region(w, state, region)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "travel map: no region %d", region);
+		refresh(w);
+		return FALSE;
+	}
+	/* DFU HandleQuestClicks: the place selected, the crosshair on it */
+	if (location >= 0 && select_location(state, (guint)location))
+		start_identify(state, state->selection.map_x, state->selection.map_y);
+	refresh(w);
+	return TRUE;
+}
+
+guint
+lf_ui_travel_map_window_get_quest_mark_count(LfUiManager *ui)
+{
+	TravelState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), 0);
+
+	state = travel_state(ui);
+	return state != NULL ? state->marks_shown : 0;
 }

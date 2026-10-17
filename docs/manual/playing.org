@@ -30,6 +30,7 @@ The classic HUD, drawn from your data's art on a 320x200 canvas scaled to the wi
 | spellbook | B, Backspace | your spells; pick one to ready it, then attack to cast |
 | use magic item | U | items with "cast when used" enchantments |
 | quest journal | L | active quests' notes, finished quests, the message log |
+| quest log | J | quests by region, objectives, tracking, abandon and reclaim, search (M8) |
 | automap | M | the 3D map of the dungeon or interior you are in (what you have seen), or the town map outside |
 | travel map | V | the world map: regions, discovered locations, fast travel |
 | rest | R | rest for hours, rest until healed, loiter |
@@ -81,6 +82,8 @@ Join the Fighters Guild, the Mages Guild, the temples of the Nine, the knightly 
 - Quest givers (guilds, nobles, merchants, people in the street) offer work; accept or refuse.  The journal (L) keeps the notes and the time left (=ui.quest-clocks-as-countdown= shows days left).
 - Quests come from your data's QBN/QRC files (=quests.source: qbn=, the default).  With a Daggerfall Unity install you can use its quest text instead (=dfu=), or let Daggerfall Unity's text replace the classic quests that exist in both (=qbn+dfu-override=; =quests.dfu-path=).  =quests.disabled= keeps named quests from ever starting.
 - Quest items are locked in your inventory unless =quests.can-drop-items= is on.
+- *The quest log* (J) lists your quests under their regions with what each one waits for (who to speak with, where to go, what to defeat, with progress), the time left and the latest journal step.  Track up to =quests.max-tracked= quests (new ones are tracked as they come, =quests.auto-track=), abandon a quest to set it aside and reclaim it later (its deadline keeps running; the main quest cannot be abandoned), filter, sort and search, and *Repair* when a quest lost its foe, its letter or its person.  The Guide button picks this character's guidance.
+- *Guidance* is off by default (=quests.guidance: journal=, classic Daggerfall).  =town= marks the town or dungeon of the tracked quests' targets on the travel map and the compass; =exact= also marks the building on the town map and leads you to the door, through dungeon levels and to the person.  =ui.quest-beacon= draws the way as a beacon of light in the world with its distance (an arrow at the screen's edge when it is behind you), =ui.quest-tracker= lists the tracked quests on the HUD, =ui.quest-herald= announces new quests, journal updates, completions and last days.  Click a quest in the journal to see its place on the travel map.  Buildings you asked people about stay marked on the town map.  =quests.prompts-ask-again= asks a quest's question again when you closed it without answering.  More: [[file:../quests/quest-log.org][quests/quest-log.org]].
 - The main quest: [[file:main-quest.org][main-quest.org]].
 
 * Magic

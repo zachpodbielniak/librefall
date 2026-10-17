@@ -138,6 +138,13 @@ G_BEGIN_DECLS
  *   (quest "play video", a curse's dream, an ending; consumable: a
  *   consuming handler skips it; M7)
  * @LF_HOOK_GAME_COMPLETED: the main quest ended with an ending (M7)
+ * @LF_HOOK_QUEST_TRACKED: a quest was tracked or untracked on the quest
+ *   log (broadcast; U8.2)
+ * @LF_HOOK_QUEST_ABANDONED: the player is about to abandon or reclaim a
+ *   quest (decision: deny keeps it as it is; U8.2)
+ * @LF_HOOK_QUEST_HERALD: the herald announces a quest event (journal
+ *   updated, done, failed, last day; consumable: a consuming handler
+ *   shows its own announcement; U8.2)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -259,6 +266,11 @@ typedef enum {
 	LF_HOOK_ENEMY_PATH,
 	LF_HOOK_QUEST_VIDEO,
 	LF_HOOK_GAME_COMPLETED,
+
+	/* M8 (U8.2): the quest log and guidance */
+	LF_HOOK_QUEST_TRACKED,
+	LF_HOOK_QUEST_ABANDONED,
+	LF_HOOK_QUEST_HERALD,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1689,6 +1701,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   (DaggerfallInputMessageBox; M7, U7.3)
  * @LF_UI_WINDOW_KIND_TELEPORT: the Mages Guild's teleport question over
  *   the travel map (M7, U7.3)
+ * @LF_UI_WINDOW_KIND_QUEST_LOG: the quest log: tracked quests, objectives,
+ *   abandon and reclaim, filter, sort and search (M8, U8.2)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1727,7 +1741,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_TRANSPORT,
 	LF_UI_WINDOW_KIND_PLAYER_HISTORY,
 	LF_UI_WINDOW_KIND_INPUT_BOX,
-	LF_UI_WINDOW_KIND_TELEPORT
+	LF_UI_WINDOW_KIND_TELEPORT,
+	LF_UI_WINDOW_KIND_QUEST_LOG
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;
@@ -3294,6 +3309,27 @@ typedef enum {
 
 GType lf_after_ending_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_AFTER_ENDING (lf_after_ending_get_type())
+
+/**
+ * LfQuestGuidanceTier:
+ * @LF_QUEST_GUIDANCE_TIER_JOURNAL: classic: the journal's words only; no
+ *   markers, no waypoint, no beacon
+ * @LF_QUEST_GUIDANCE_TIER_TOWN: the town or dungeon of a target is
+ *   marked (travel map, compass, waypoint to the place), never the
+ *   building or the spot inside
+ * @LF_QUEST_GUIDANCE_TIER_EXACT: the door, the room, the person: the
+ *   waypoint leads through doors and dungeon levels to the target
+ *
+ * How much the quest guidance shows (`quests.guidance`, U8.2).
+ */
+typedef enum {
+	LF_QUEST_GUIDANCE_TIER_JOURNAL,
+	LF_QUEST_GUIDANCE_TIER_TOWN,
+	LF_QUEST_GUIDANCE_TIER_EXACT
+} LfQuestGuidanceTier;
+
+GType lf_quest_guidance_tier_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_QUEST_GUIDANCE_TIER (lf_quest_guidance_tier_get_type())
 
 /**
  * lf_enum_from_nick:

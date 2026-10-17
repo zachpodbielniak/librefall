@@ -167,6 +167,66 @@ guint
 lf_automap_renderer_get_band_count(LfAutomapRenderer *self);
 
 /**
+ * lf_automap_renderer_set_marks:
+ * @self: an #LfAutomapRenderer
+ * @points: (array length=n_floats) (nullable): engine positions, three
+ *   floats each
+ * @n_floats: the number of floats
+ *
+ * U8.2: the quest targets the 3D pass marks with yellow beacons and a
+ * cube (the tracked quests' targets in this space,
+ * lf_quest_guidance_get_space_targets()).  The next render redraws when
+ * they changed.
+ */
+void
+lf_automap_renderer_set_marks(
+	LfAutomapRenderer *self,
+	const gfloat      *points,
+	guint              n_floats
+);
+
+/**
+ * lf_automap_renderer_get_mark_count:
+ * @self: an #LfAutomapRenderer
+ *
+ * Returns: the quest marks set
+ */
+guint
+lf_automap_renderer_get_mark_count(LfAutomapRenderer *self);
+
+/**
+ * lf_automap_renderer_draw_exterior_marks:
+ * @self: an #LfAutomapRenderer
+ * @x: view left, screen pixels
+ * @y: view top
+ * @width: view width
+ * @height: view height
+ * @pivot_x: layout X at the view's centre
+ * @pivot_y: layout Y at the view's centre
+ * @scale: screen pixels per layout pixel
+ * @rotation: degrees clockwise
+ * @points: (array length=n_points): layout positions, two floats each
+ * @n_points: the number of positions
+ *
+ * U8.2: yellow diamonds over quest buildings of the town map, with the
+ * transform of lf_automap_renderer_draw_exterior().
+ */
+void
+lf_automap_renderer_draw_exterior_marks(
+	LfAutomapRenderer *self,
+	gfloat             x,
+	gfloat             y,
+	gfloat             width,
+	gfloat             height,
+	gfloat             pivot_x,
+	gfloat             pivot_y,
+	gfloat             scale,
+	gfloat             rotation,
+	const gfloat      *points,
+	guint              n_points
+);
+
+/**
  * lf_automap_renderer_release_gpu:
  * @self: an #LfAutomapRenderer
  *

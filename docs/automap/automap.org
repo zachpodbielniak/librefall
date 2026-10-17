@@ -100,6 +100,10 @@ Palette (=lf_automap_surface_color()=): floors earth (0.50, 0.42, 0.30), walls p
 
 Walls (M7 polish): DFU's automap draws the models' textures and can overlay their wireframe, so from the top a wall reads as an outline.  The flat palette has no texture and a vertical wall has no area seen from straight above, so the renderer also draws a band along the footprint of every cut wall, door and ladder triangle (=lf_automap_wall_footprint()=: the triangle's longest horizontal extent, widened either side, at its highest corner below the slice plane, 2 cm up so floors do not fight it), in the surface's colour and fade.  The band is =1/110= of the height the view shows at the pivot (about 1.5 pixels of the classic 169 pixel map at every zoom); rooms and corridors read as outlined shapes in the top view, and the cut walls get caps in the 3D view.  =lf_automap_renderer_get_band_count()= counts them.  The player's arrow is at least seven band widths long and floats 0.9 m over the feet, above the entrance cube a new game starts on.  A render whose inputs did not change (the camera, the slice, the player, the size, the revealed and note counts, the entrance) keeps the texture it has: the window holds the session, so only the view moves while it is open.  =lf_automap_renderer_release_gpu()= frees the textures.  Privateer's Hold fully revealed draws about 8200 triangles.
 
+* Quest marks (M8)
+
+U8.2: at the exact tier the tracked quests' targets that stand in the current space (=lf_quest_guidance_get_space_targets()=) are yellow beacons with a cube in the 3D pass; the view hands them to =lf_automap_renderer_set_marks()=, and a change redraws the texture ([[file:../quests/quest-log.org][quests/quest-log.org]]).
+
 * Tests
 
 =tests/test-m7-polish.c= (hermetic, M7): the wall footprint (a wall's band, a sliver and a zero width have none) and the room ring (a box room's four walls revealed by one scan looking north, the next room's wall 25 m away not).

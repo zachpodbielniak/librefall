@@ -1655,6 +1655,10 @@ create_m7(LfSession *self)
 	lf_player_history_attach(self);
 	lf_location_alerts_attach(self);
 	lf_escort_faces_attach(self);
+
+	/* U8.2: the quest log's model and the world guidance (object data,
+	 * its own save section "guidance") */
+	lf_quest_guidance_attach(self);
 }
 
 /*

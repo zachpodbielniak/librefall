@@ -37,6 +37,10 @@ QuestJournalWindow > QuestJournalWindowPanel (320 x 200)
 
 The dialog button cycles the pages (=LfUiQuestJournalPage=): current quests (every running quest's journal steps from =lf_quest_machine_get_log()=, macros and clocks expanded, counting down with =ui.quest-clocks-as-countdown=; at most 20 lines), finished quests, the notebook and the messages (at most 28 lines; [[file:world.org][world.org]]).  Up and down scroll by one entry, entries are separated by a blank line, exit or L closes the journal.  =lf_ui_quest_journal_window_open()= starts on the current quests; =_set_page()= and =_get_entry_count()= serve scripts and tests.
 
+** Entries open the travel map (M8)
+
+U8.2, Daggerfall Unity's =HandleQuestClicks=: on the current quests' page an entry is clickable (=QuestJournalWindowTextClick= over the text); a click opens the travel map on its quest's place and the journal makes way for it (it comes back when the map cannot open).  See [[file:quest-log.org][quest-log.org]].
+
 * The offer window
 
 #+begin_example

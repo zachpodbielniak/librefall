@@ -34,6 +34,10 @@ The heading comes from the session's look yaw: =lf_ui_hud_heading_from_yaw()= tu
 
 As =HUDCompass.DrawTrackedObjects= / =DrawMarker=, every object the player's running =Detect-Enemy=, =Detect-Magic= and =Detect-Treasure= effects found ([[file:../magic/thaumaturgy.org][magic/thaumaturgy.org]]) gets a marker sitting on the compass box's top edge, at most 16.  =lf_ui_hud_marker_lerp(yaw, bearing_yaw)= places it: the middle of the box straight ahead, a quarter turn to either side at the edges, anything further clamped to that edge (=Mathf.Lerp= clamps in DFU).  DFU ships its own tracking icon; librefall draws a small fill.  The markers refresh with the compass every update.
 
+** Quest mark (M8)
+
+U8.2 adds =HudCompassQuestMark= under =HudCompass=: a 5x5 gold fill on the box's top edge at =lf_ui_hud_marker_lerp()= of the quest waypoint's bearing, at the town and exact guidance tiers.  The rest of the guidance HUD (the tracker, the herald, the beacon's label) is =HudGuidance= ([[file:../quests/quest-log.org][quests/quest-log.org]]).
+
 * Vitals
 
 Three bars of =MAIN03I0.IMG= (health), =MAIN04I0.IMG= (fatigue) and =MAIN05I0.IMG= (magicka), 4x32 each, two bar widths apart (=HUDVitals.PositionIndicators=).  A bar at fraction f is =round(32 f)= high and shows the bottom of its art (=#0,32-h,4,h=); an empty bar is hidden.  All bars are full until entities exist (M3), which call =lf_ui_hud_set_vitals(ui, health, fatigue, magicka)=.  Daggerfall Unity's loss/gain indicator animation is not ported yet.

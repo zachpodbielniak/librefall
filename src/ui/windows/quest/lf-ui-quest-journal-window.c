@@ -31,6 +31,7 @@
 
 #include "librefall.h"
 #include "ui/windows/lf-ui-windows-private.h"
+#include "ui/windows/guidance/lf-ui-guidance-private.h"
 
 #include <string.h>
 
@@ -53,7 +54,8 @@ enum {
 	UI_DIALOG,
 	UI_UP,
 	UI_DOWN,
-	UI_EXIT
+	UI_EXIT,
+	UI_TEXT        /* U8.2: an entry clicked (DFU HandleQuestClicks) */
 };
 
 /* the window's view state (w->journal_state) */
@@ -61,6 +63,8 @@ typedef struct {
 	LfUiQuestJournalPage  page;
 	guint                 first;      /* first entry shown */
 	GPtrArray            *entries;    /* gchar *: one entry, its lines joined */
+	GArray               *entry_uids; /* guint64: the quest of each entry (active page) */
+	GArray               *line_entries; /* gint: the entry each shown line belongs to, -1 */
 } JournalState;
 
 static void
@@ -70,6 +74,8 @@ journal_state_free(gpointer data)
 
 	state = (JournalState *)data;
 	g_ptr_array_unref(state->entries);
+	g_array_unref(state->entry_uids);
+	g_array_unref(state->line_entries);
 	g_free(state);
 }
 
@@ -113,6 +119,7 @@ reload(
 	LfQuestMachine *machine;
 
 	g_ptr_array_set_size(state->entries, 0);
+	g_array_set_size(state->entry_uids, 0);
 	session = lf_ui_windows_get_session(w);
 	if (session == NULL)
 		return;
@@ -138,6 +145,7 @@ reload(
 			}
 			joined = lines != NULL ? g_strjoinv(" ", lines) : g_strdup("");
 			g_ptr_array_add(state->entries, joined);
+			g_array_append_val(state->entry_uids, entry->uid);
 			g_strfreev(lines);
 		}
 		break;
@@ -185,7 +193,9 @@ refresh(LfUiWindows *w)
 	max_lines = state->page == LF_UI_QUEST_JOURNAL_PAGE_ACTIVE ? JOURNAL_LINES : JOURNAL_LINES_SMALL;
 	text = g_string_new(NULL);
 	used = 0;
+	g_array_set_size(state->line_entries, 0);
 	for (i = state->first; i < state->entries->len && used < max_lines; i++) {
+		gint entry_index;
 		g_autofree gchar *wrapped = NULL;
 		g_auto(GStrv) lines = NULL;
 		guint l;
@@ -193,14 +203,19 @@ refresh(LfUiWindows *w)
 		wrapped = lf_ui_win_wrap(w, (const gchar *)g_ptr_array_index(state->entries, i),
 		                         JOURNAL_TEXT_W);
 		lines = g_strsplit(wrapped != NULL ? wrapped : "", "\n", -1);
+		entry_index = (gint)i;
 		for (l = 0; lines[l] != NULL && used < max_lines; l++, used++) {
 			if (text->len > 0)
 				g_string_append_c(text, '\n');
 			g_string_append(text, lines[l]);
+			g_array_append_val(state->line_entries, entry_index);
 		}
 		/* a blank line between entries */
 		if (used < max_lines) {
+			gint none = -1;
+
 			g_string_append_c(text, '\n');
+			g_array_append_val(state->line_entries, none);
 			used++;
 		}
 	}
@@ -209,6 +224,54 @@ refresh(LfUiWindows *w)
 		                      ? "You have no current quests." : "");
 	lf_ui_win_set_text(w, "QuestJournalWindowTitle", page_title(state->page));
 	lf_ui_win_set_text(w, "QuestJournalWindowText", text->str);
+}
+
+/*
+ * open_entry_place:
+ * U8.2, Daggerfall Unity's HandleQuestClicks: a click on a current
+ * quest's entry opens the travel map on its place; the journal makes
+ * way for the map and comes back when the map cannot open (inside, a
+ * foe near: the HUD says why).
+ */
+static gboolean
+open_entry_place(
+	LfUiWindows  *w,
+	JournalState *state,
+	LfHookEvent  *args
+){
+	LfUiFrame *frame;
+	LfUiSkin *skin;
+	LfUiRect rect;
+	gfloat line_w;
+	gfloat line_h;
+	gdouble y;
+	gint line;
+	gint entry;
+	guint64 uid;
+
+	if (state->page != LF_UI_QUEST_JOURNAL_PAGE_ACTIVE || args == NULL)
+		return FALSE;
+	frame = lf_ui_win_get(w, "QuestJournalWindowText", LF_TYPE_UI_FONT_STRING);
+	if (frame == NULL || !lf_ui_frame_get_rect(frame, &rect))
+		return FALSE;
+	skin = lf_ui_manager_get_skin(w->ui);
+	if (skin == NULL || !lf_ui_skin_measure_text(skin, NULL, "Ag", &line_w, &line_h) || line_h <= 0.0f)
+		line_h = 7.0f;
+	y = lf_hook_event_get_double(args, "y", -1.0);
+	if (y < (gdouble)rect.y)
+		return FALSE;
+	line = (gint)((y - (gdouble)rect.y) / (gdouble)line_h);
+	if (line < 0 || (guint)line >= state->line_entries->len)
+		return FALSE;
+	entry = g_array_index(state->line_entries, gint, line);
+	if (entry < 0 || (guint)entry >= state->entry_uids->len)
+		return FALSE;
+	uid = g_array_index(state->entry_uids, guint64, entry);
+	lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_QUEST_JOURNAL);
+	if (lf_ui_guidance_show_quest_place(w->ui, uid))
+		return TRUE;
+	lf_ui_windows_open(w->ui, LF_UI_WINDOW_KIND_QUEST_JOURNAL);
+	return TRUE;
 }
 
 static void
@@ -236,6 +299,10 @@ journal_action(
 	case UI_DOWN:
 		if (state->first + 1 < state->entries->len)
 			state->first++;
+		break;
+	case UI_TEXT:
+		if (open_entry_place(w, state, args))
+			return;
 		break;
 	case UI_EXIT:
 	default:
@@ -314,6 +381,8 @@ lf_ui_quest_journal_window_create(
 	w = lf_ui_windows_state_ensure(ui, session);
 	state = g_new0(JournalState, 1);
 	state->entries = g_ptr_array_new_with_free_func(g_free);
+	state->entry_uids = g_array_new(FALSE, FALSE, sizeof(guint64));
+	state->line_entries = g_array_new(FALSE, FALSE, sizeof(gint));
 	lf_ui_win_set_state(&w->journal_state, &w->journal_state_free, state, journal_state_free);
 
 	panel = NULL;
@@ -333,6 +402,9 @@ lf_ui_quest_journal_window_create(
 		lf_ui_win_place(child, JOURNAL_TEXT_X, JOURNAL_TEXT_Y, JOURNAL_TEXT_W, JOURNAL_TEXT_H);
 		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_LEFT);
 	}
+	/* U8.2: the entries are clickable (the travel map on their place) */
+	journal_button(w, panel, "QuestJournalWindowTextClick", JOURNAL_TEXT_X, JOURNAL_TEXT_Y,
+	               JOURNAL_TEXT_W, JOURNAL_TEXT_H, UI_TEXT, &local);
 	journal_button(w, panel, "QuestJournalWindowDialog", 32.0f, 187.0f, 68.0f, 10.0f, UI_DIALOG,
 	               &local);
 	journal_button(w, panel, "QuestJournalWindowUp", 181.0f, 188.0f, 13.0f, 7.0f, UI_UP, &local);
