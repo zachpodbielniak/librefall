@@ -186,6 +186,8 @@ G_BEGIN_DECLS
  *   U8.7, docs/mods/settings.org)
  * @LF_HOOK_AUTOPLAY_CHANGED: "play itself" started or handed control
  *   back to the player (broadcast; U8.7, docs/mods/agent.org)
+ * @LF_HOOK_WATCH_CALLED: the town watch answered a monster in town
+ *   (broadcast; U12.4, docs/crime/town-watch.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -339,6 +341,7 @@ typedef enum {
 	LF_HOOK_FORMULA_FALL_DAMAGE,
 	LF_HOOK_MOD_SETTING_CHANGED,
 	LF_HOOK_AUTOPLAY_CHANGED,
+	LF_HOOK_WATCH_CALLED,
 
 	LF_HOOK_LAST
 } LfHookPoint;

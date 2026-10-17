@@ -1726,6 +1726,9 @@ create_m7(LfSession *self)
 	 * pulse and the lever echo (nothing saved) */
 	lf_map_pins_attach(self);
 	lf_dungeon_sense_attach(self);
+	/* U12.4: the town watch fighting monsters in town (nothing saved
+	 * here; the defenders' flag rides the enemy records) */
+	lf_town_watch_attach(self);
 	/* U8.8, base-game leftovers: the towns' bulletin boards and the
 	 * animals' calls near the player */
 	lf_bulletin_boards_attach(self);

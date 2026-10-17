@@ -120,6 +120,47 @@ lf_enemy_set_hostile(
 );
 
 /**
+ * lf_enemy_is_defender:
+ * @self: an #LfEnemy
+ *
+ * A town watch defender (#LfTownWatch, ai.town-watch): a city watch
+ * guard friendly to the player who fights the monsters in town.
+ *
+ * Returns: %TRUE for a defender
+ */
+gboolean
+lf_enemy_is_defender(LfEnemy *self);
+
+/**
+ * lf_enemy_set_defender:
+ * @self: an #LfEnemy
+ * @defender: whether it defends the town (saved with the enemy)
+ */
+void
+lf_enemy_set_defender(
+	LfEnemy  *self,
+	gboolean  defender
+);
+
+/**
+ * lf_enemy_is_watch_foe:
+ * @self: an #LfEnemy
+ * @other: another #LfEnemy
+ *
+ * The town watch's rule, both ways: one of the two is a defender and
+ * the other a living hostile monster (neither of the city watch's team
+ * nor of the player's allies).  The enemy AI lets such pairs target
+ * each other whatever enhancements.enemy-infighting says.
+ *
+ * Returns: %TRUE when they fight
+ */
+gboolean
+lf_enemy_is_watch_foe(
+	LfEnemy *self,
+	LfEnemy *other
+);
+
+/**
  * lf_enemy_get_corpse:
  * @self: an #LfEnemy
  *

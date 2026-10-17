@@ -791,6 +791,22 @@ The language and the translation pack of the default =LfL10n=, as the UI draws t
 | =tr_plural(one, other, n)= | string | the pack's =one#one= / =#few= / =#many= / =#other= row for =n= by the language's plural rule, else English |
 | =lookup(collection, key)= | string or =nil= | any of the pack's tables (="Internal_Strings"=, ="Internal_RSC"=, ...), the collection name in any case |
 
+** lf.watch (=src/scripting/lf-script-api-watch.c=, M12 U12.4; [[file:../crime/town-watch.org][crime/town-watch.org]])
+
+The town watch fighting monsters in town (=ai.town-watch=, off by default: =lf.config_set("ai.town-watch", true)=).  Load ids are the strings =lf.entity.*= returns.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =enabled()= | boolean | =ai.town-watch= is on |
+| =defenders()= | int | the living defenders of the active space |
+| =fallen()= | int | the town's fallen guards whose places have not returned yet |
+| =available()= | int | the guards the town can still send (the roster of 6 less the fallen and the defenders out) |
+| =helped()= | int | the monsters the player helped kill in town this session |
+| =calls()= | int | the calls answered this session |
+| =is_threat(load_id)= | boolean | a living hostile monster the watch answers (the player outside in a town); an unknown id is an error |
+| =call([load_id])= | int | sends guards at once (no countdown) at the monster, or at the threat nearest to the player; an error when the watch is off, outside a town or without a threat; 0 when no guard is free |
+| =dismiss()= | =true= | the defenders walk away |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

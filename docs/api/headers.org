@@ -103,6 +103,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =crime/lf-court.h= | [[file:../crime/court.org][crime/court.org]] |
 | =crime/lf-crime-formulas.h= | [[file:../crime/00_index.org][crime/00_index.org]] |
 | =crime/lf-crime-system.h= | [[file:../crime/crime.org][crime/crime.org]] |
+| =crime/lf-town-watch.h= | [[file:../crime/town-watch.org][crime/town-watch.org]] |
 
 * =src/economy/=
 

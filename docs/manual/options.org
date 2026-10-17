@@ -405,6 +405,14 @@ Your own Morrowind install, for the opt-in Morrowind assets (bodies, arms, armou
 | =morrowind.path= | =null= | string | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | =true= | boolean | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
 
+** =ai=
+
+How foes and the people around them behave beyond the classic game (M12).
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =ai.town-watch= | =false= | boolean | The town watch fights hostile monsters in town: guards within the call radius come to a monster, fight it and respawn after a while; helping them raises the region's reputation (off: classic, the watch only answers crimes) |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].

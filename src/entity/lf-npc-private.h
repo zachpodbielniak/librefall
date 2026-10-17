@@ -463,6 +463,27 @@ lf_npc_manager_get_flat_index(
 	guint        *index
 );
 
+/*
+ * lf_npc_manager_spawn_defenders_private:
+ * The town watch answering @monster (U12.4, docs/crime/town-watch.org):
+ * up to @count friendly city watch defenders, guards among the
+ * townsfolk within @radius of the monster first, the rest from streets
+ * around it.  Each is added to @out (nullable, the entity manager owns
+ * them).  Returns the number spawned; 0 with %LF_ERROR_NOT_ALLOWED
+ * outside a town or without enemy data, 0 without an error at the
+ * watch's cap.
+ */
+guint
+lf_npc_manager_spawn_defenders_private(
+	LfNpcManager  *self,
+	LfSession     *session,
+	LfEntity      *monster,
+	guint          count,
+	gfloat         radius,
+	GPtrArray     *out,
+	GError       **error
+);
+
 G_END_DECLS
 
 #endif /* LF_NPC_PRIVATE_H */

@@ -1,0 +1,44 @@
+#+title: M12 contract: smarter foes and delves
+#+description: Units of milestone 12 (v0.6.0): the navmesh, tactics, revenants and feuds, the town watch, delves; the M8 rules it keeps, and what each unit landed
+#+authors: Zach Podbielniak
+#+categories: librefall design m12
+#+created: 2026-10-17T18:00:00-04:00
+#+updated: 2026-10-17T18:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M12 ([[file:../roadmap.org][roadmap.org]], "Milestone 12: smarter foes and delves") makes foes smarter and adds delves.  It ends at =v0.6.0= when every item of the roadmap's M12 list is reachable, documented and covered by tests and the exit checks pass.
+
+* How M12 runs
+
+As M8 and M9 ([[file:m8-contract.org][m8-contract.org]], [[file:m9-contract.org][m9-contract.org]]): units run in parallel worktrees, each editing the shared files it needs itself with its edits appended at the ends of lists, committing without bumping =config.mk=; the integration merges them, bumps =VERSION_MINOR= and tags.  The save conversion rules of M8 apply unchanged.
+
+* Units
+
+| Unit | Scope |
+|------+-------|
+| U12.1 | A navmesh per level baked at the transition (libregnum, switchable against the DFU grid) |
+| U12.2 | Tactics: back off and strike timing, foes aware of each other, cover, props blocking sight and missiles, telegraphed blows, poise and stagger, weapon techniques |
+| U12.3 | Revenants and feuds |
+| U12.4 | The town watch fighting monsters in town |
+| U12.5 | Delves |
+
+Each unit appends its section below when it lands: the types it added, the hooks, options, actions and flags, the saved sections and their versions, and what is left.
+
+* Landed
+
+** U12.4 The town watch fighting monsters in town
+
+Branch =feat/m12-watch= (librefall only; no libregnum change), from master at =795013c=.  Page: [[file:../crime/town-watch.org][crime/town-watch.org]].
+
+- Types: =LfTownWatch= (=src/crime/lf-town-watch.{c,h}=, final; session object data through =lf_town_watch_attach()= / =lf_town_watch_get_for_session()=, one line in =lf-session.c=); signals =called(monster, count)= and =helped(region, delta)=; constants =LF_TOWN_WATCH_CALL_RADIUS= (77.5 m), =_ROSTER= (6), =_MAX_DEFENDERS= (4), =_RESPAWN_MINUTES= (60), =_QUIET_SECONDS= (10), =_MAX_WAVES= (3), =_REPUTATION= (1), =_REPUTATION_PER_DAY= (5).
+- =LfEnemy=: =lf_enemy_is_defender()=, =lf_enemy_set_defender()=, =lf_enemy_is_watch_foe()=; the enemy AI's =may_target()= lets a defender and a hostile monster target each other (two lines in =src/entity/lf-enemy-ai.c=, merge with U12.2's tactics there).
+- =src/entity/lf-npc-manager.c=: =spawn_guard()= takes the target and the defender flag; =lf_npc_manager_spawn_defenders_private()= (=lf-npc-private.h=) places defenders around the monster (walking guards first, then streets out of the player's view), under the city watch's cap of five.
+- Hook: =watch-called= (broadcast, appended after =autoplay-changed=; =monster-load-id=, =guards=, =region=, =wave=, =fallen=).
+- Option: =ai.town-watch= (boolean, default =false=), appended as =PROP_AI_TOWN_WATCH= at the end of =lf-config.c=, with ="ai"= appended to =property_sections= (U12.1 and U12.2 add the same section: keep one entry); =make regen= run.  U12.1 adds =ai.navigation= and U12.2 =ai.tactics= / =ai.prop-cover= to the same =ai= section: the integration keeps one =** =ai== section in =docs/manual/options.org=.
+- Script: =lf.watch.*= (=src/scripting/lf-script-api-watch.c=, =X(watch)= and ="watch"= appended to the module and nested-area lists): =enabled=, =defenders=, =fallen=, =available=, =helped=, =calls=, =is_threat=, =call=, =dismiss=.
+- Saves: no new section.  An enemy record gains an optional ="defender"= boolean, written only for a defender; every other record is unchanged and a record without it (all earlier saves) reads as no defender, so no version raise or conversion step (nothing to convert).  The roster, the incident and the reward's day count are session state.
+- Crime: unchanged.  Defenders are of the city watch's team, so hurting one is Assault and killing one Murder; a pursued crime turns the defenders into the hostile watch; killing monsters is never a crime (asserted).
+- Tests: =tests/test-town-watch.c= (9 cases: off, call, targets, fallen, help, crime, dismiss, save, script).
+- Left: no HUD message or sound for the watch's arrival; the watch defends streets only (not interiors); quest foes are not told apart (a hostile quest foe in town draws the watch); online (M19) only the local player's monsters bring defenders.

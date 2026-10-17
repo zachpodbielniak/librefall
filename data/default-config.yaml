@@ -419,6 +419,10 @@ morrowind:
   # Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset
   autodetect: true
 
+ai:
+  # The town watch fights hostile monsters in town: guards within the call radius come to a monster, fight it and respawn after a while; helping them raises the region's reputation (off: classic, the watch only answers crimes)
+  town-watch: false
+
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]

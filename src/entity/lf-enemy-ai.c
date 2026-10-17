@@ -870,7 +870,8 @@ can_hear(
  * DFU GetTargets' rules: never the player while not hostile or a player
  * ally; a non-hostile enemy never attacks player allies; allies only
  * attack hostile enemies; with infighting enemies of other teams,
- * without it no enemy unless allied with the player.  Dead entities,
+ * without it no enemy unless allied with the player; a town watch
+ * defender and a hostile monster always (U12.4).  Dead entities,
  * NPCs and other non-enemies never.
  */
 static gboolean
@@ -890,6 +891,9 @@ may_target(
 		return lf_enemy_is_hostile(self->enemy) && team != LF_MOBILE_TEAM_PLAYER_ALLY;
 	if (!LF_IS_ENEMY(other))
 		return FALSE;
+	/* the town watch (U12.4): defenders and the monsters they fight */
+	if (lf_enemy_is_defender(self->enemy) || lf_enemy_is_defender(LF_ENEMY(other)))
+		return lf_enemy_is_watch_foe(self->enemy, LF_ENEMY(other));
 	if (!lf_enemy_is_hostile(self->enemy) && lf_entity_get_team(other) == LF_MOBILE_TEAM_PLAYER_ALLY)
 		return FALSE;
 	if (team == LF_MOBILE_TEAM_PLAYER_ALLY)

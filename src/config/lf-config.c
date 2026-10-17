@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", NULL
+	"replacements", "dfmod", "morrowind", "ai", NULL
 };
 
 enum {
@@ -253,6 +253,9 @@ enum {
 	/* morrowind: (M9 U9.4, opt-in Morrowind assets) */
 	PROP_MORROWIND_PATH,
 	PROP_MORROWIND_AUTODETECT,
+
+	/* ai: (M12 U12.4, the town watch) */
+	PROP_AI_TOWN_WATCH,
 
 	N_PROPS
 };
@@ -2587,6 +2590,17 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MORROWIND_AUTODETECT] = g_param_spec_boolean("morrowind-autodetect", NULL,
 		"Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when "
 		"morrowind.path is unset", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ai-town-watch:
+	 *
+	 * The town watch fights hostile monsters in town (M12).
+	 */
+	properties[PROP_AI_TOWN_WATCH] = g_param_spec_boolean("ai-town-watch", NULL,
+		"The town watch fights hostile monsters in town: guards within the call radius "
+		"come to a monster, fight it and respawn after a while; helping them raises the "
+		"region's reputation (off: classic, the watch only answers crimes)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 
