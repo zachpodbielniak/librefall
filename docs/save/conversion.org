@@ -44,6 +44,7 @@ librefall has no users to stay compatible with, so save layouts may change freel
 | =skill-gains= | 1 | new in U8.5 (the skills tracker's recent gains, =a(sit)=; [[file:../ui/character-windows.org][ui/character-windows.org]]); a save without it starts with none |
 | =map-pins= | 1 | new in U8.8 (the character's map pins, =a(usiisbddd)= with the next id and the chosen pin; [[file:../explore/map-pins.org][explore/map-pins.org]]); a save without it starts with none |
 | =revenants= | 1 | new in M12 U12.3 (the feud ledger: its id, character, next id, revision, forgotten ids and records; [[file:../entity/revenants.org][entity/revenants.org]]); a save without it keeps the ledger held for the same character, or starts an empty one; the ledger file beside the profile (layout =LF_REVENANTS_FILE_VERSION=, 1) is merged after every load |
+| =hunts= | 1 | new in M13 U13.3 (the board's salt, hunt marks, the record per difficulty, the offers taken, the day of the last rumour and the hunt under way: its prey, start, lair, signs, torment schedule, curses, stolen gold and standing foe; [[file:../entity/hunts.org][entity/hunts.org]]); a save without it loads with no hunt and no marks |
 | =gear= | 1 | new in M11 U11.1 (the loot codex, the drought counter, salvaged materials, magicka essence; [[file:../items/tiers.org][items/tiers.org]]); a save without it starts with an empty codex |
 
 * The conversion

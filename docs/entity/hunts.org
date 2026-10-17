@@ -1,0 +1,129 @@
+#+title: Hunts
+#+description: Hunts in the style of World of Warcraft's prey: a named prey taken from a hunt board at normal, hard or nightmare difficulty, tracked from signs that narrow its lair on the map, torment events, ambushes, tiered rewards, hunt marks and the hunt vendor; revenants as prey; what is saved, the hooks, the windows and the script API (M13 U13.3)
+#+authors: Zach Podbielniak
+#+categories: librefall entity foes hunts m13
+#+created: 2026-10-17T19:00:00-04:00
+#+updated: 2026-10-17T19:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M13 unit U13.3 ("Hunts" of the [[file:../roadmap.org][roadmap]]'s milestone 13).  With =hunts.enabled= the hunt board of a tavern or a guild hall offers the day's *prey*: named foes, made with the special foes' naming rule ("Given the Epithet", [[file:foes.org][foes.org]]), and the living revenants of the character's feud ledger ([[file:revenants.org][revenants.org]]).  The player takes one at *normal*, *hard* or *nightmare* difficulty and follows it across the wilderness: each *sign* (tracks, a blood trail, the remains of its kill, a witness's rumour) is marked on the map, leads nearer and shrinks the area where it lairs, until the last one reveals the lair.  On hard and nightmare hunts the prey *torments* its hunter on a schedule (its minions attack, a curse slows the player or spoils the aim, it steals gold); tracked close it may *ambush*, striking first from behind.  Killed, it pays a bounty, a piece of gear of the difficulty's tier ([[file:../items/tiers.org][items/tiers.org]]) and *hunt marks*, spent at the hunt vendor.
+
+Everything is off in a plain run (=hunts.enabled= is =false=): Daggerfall's taverns, as classic has them.  The shape follows the prey hunts of World of Warcraft's later expansions (a target chosen with a difficulty, followed from signs, harrying the hunter, paying in a currency of its own); every rule, number, list and line here is librefall's own ([[file:../licenses.org][licenses.org]]).
+
+| Part | Where |
+|------+-------|
+| the prey and the rules | =src/hunts/lf-prey.{h,c}= (=LfPrey=, =LfHuntDifficulty=, =LfHuntSignKind=, =LfHuntTorment=, =LfHuntOutcome=, =lf_hunt_*()=) |
+| the hunts in a session | =src/hunts/lf-hunts.{h,c}= (=LfHunts=, object data of the session, =lf_hunts_attach()= in =lf-session.c= after the feud ledger) |
+| the board, the tracker, the words | =src/ui/windows/hunts/lf-ui-hunts.{h,c}= (=HuntBoardWindow=, =HudHuntTracker=, HUD messages) |
+| the key | =hunt-board= (KPAdd) in =src/game/lf-game-m11.c= |
+| scripts | =lf.hunts.*= (=src/scripting/lf-script-api-hunts.c=) |
+
+* The board
+
+A board stands wherever =lf_hunts_board_available()= says so: inside a tavern or a guild hall (anywhere with =hunts.board-anywhere=), with =hunts.enabled=.  The key =hunt-board= opens it there; elsewhere the HUD says to look in a tavern or a guild hall.
+
+- *The day's prey*: =LF_HUNTS_BOARD_PREY= (4) offers, each seeded by the character (a salt made at the new game from the session's seed and the character's name), the location's map pixel, the game day and its slot: the same board all day, a new one the next.  A prey's kind is drawn from the enemy catalog (never the city watch), up to eight levels over the player when such foes exist.  A taken offer leaves the board for good (the newest =LF_HUNTS_TAKEN_MAX= taken seeds are remembered).
+- *Revenants*: up to =LF_HUNTS_BOARD_REVENANTS= (2) living revenants of the ledger that bide (not standing anywhere), strongest first; the one being hunted is not offered.
+- *Difficulty*: the board reads every offer at the chosen difficulty (its level, rank, powers and name change with it).  Only one hunt runs at a time.
+
+* A prey
+
+| Difficulty | Level | Rank | Powers | Health, blows | Signs | Torment | Ambush | Reward tier | Marks | Bounty |
+|------------+-------+------+--------+---------------+-------+---------+--------+-------------+-------+--------|
+| normal | player + 1 | elite | none | x1, x1 | 3 | none | 250 ‰ | rare | 10 | 40 gold a level |
+| hard | player + 3 | champion | as a champion of its level (1 .. 3) | x1.4, x1.15 | 4 | every 3 .. 5 game hours | 500 ‰ | epic | 25 | 80 gold a level |
+| nightmare | player + 5 | champion | one more (3 at most) | x2, x1.35 | 5 | every 1.5 .. 2.5 game hours | 800 ‰ | legendary | 50 | 160 gold a level |
+
+=lf_prey_new()= makes a board prey from its seed: the level (=lf_hunt_prey_level()=), the rank (=lf_hunt_prey_rank()=), a champion's powers drawn once from the seed (=lf_hunt_prey_affix_count()= of them, =lf_foe_roll_affixes()=) and the name by =lf_foe_make_name()= with the same seed: the same offer always reads the same.  When it stands it is spawned as its kind at its level, promoted through =lf_foes_promote()= to its rank and powers (=enemy-promoted= runs, the glow shows), its health and blows then scaled by the difficulty (=lf_hunt_health_scale()=, =lf_hunt_damage_scale()=), named and hostile, hunting the player.
+
+A *revenant prey* (=lf_prey_new_revenant()=) keeps its own name, level and rank; it stands through the ledger (=lf_revenants_stand()=), as strong as its grade makes it, with its band.  Beaten it yields as every revenant does: killed (or beaten in its lair) the hunt ends =slain=; spared as an ally the hunt ends =spared= (half the marks, no bounty or gear); a nemesis bides and the hunt goes on; slain by another or forgotten the hunt =failed=s.  A revenant prey that returns on its own (a spawn it joined) counts as the hunt's prey too.  Its marks gain five a grade.
+
+* Signs and the map
+
+The hunt's geometry is in Daggerfall world coordinates (=LF_HUNT_WORLD_UNITS_PER_METRE=, 40 a metre): it starts at the middle of the board's map pixel; the lair lies =LF_HUNT_LAIR_MIN_METRES= .. =LF_HUNT_LAIR_MAX_METRES= (500 .. 1400 m) away on a bearing from the seed (=lf_hunt_lair_offset()=).
+
+- *Sign* =i= lies =LF_HUNT_SIGN_SHRINK^(i+1)= (0.55) of the board's distance from the lair, on the line from the board, set aside by up to a sixth of that distance (=lf_hunt_sign_position()=): each sign nearer than the last.  Its kind (=lf_hunt_sign_kind()=): tracks, sometimes a blood trail, a blood trail more often just before the last, the remains of its kill last.
+- *Finding*: in the wilderness, coming within =LF_HUNT_SIGN_FIND_METRES= (25 m) of the next sign finds it (=lf_hunts_find_signs()=, every post-update outside).  What the player reads names the compass point of the next sign, or of the lair (=lf_hunt_make_sign_text()=, our own lines).
+- *Rumours*: once a game day, asking at a board ("Rumours") counts as the next sign (=lf_hunts_ask_rumour()=, kind =rumour=); the hunt vendor's lure does the same at once.
+- *The area*: the tracker tells how far the prey may lair: the board's distance shrunk once a sign, a fifth wider (=lf_hunt_search_radius()=); after the last sign it is revealed (0).
+- *The map marks* (=hunts.map-marks=, M8's pins, [[file:../explore/map-pins.org][explore/map-pins.org]]): the next sign is a spot pin "Hunt: next sign", chosen so its beacon and compass mark lead there (unless the player chose a pin of their own); every found sign stays pinned ("Hunt: Tracks 1"; rumours have no spot); once revealed the lair is the chosen pin, named for the prey.  The hunts' pins (prefix =LF_HUNTS_PIN_PREFIX=, "Hunt: ") are rewritten on every change and removed when the hunt ends.
+
+* Torment
+
+On hard and nightmare hunts (with =hunts.torment=) the prey harries its hunter on the game clock: torment =n= comes =lf_hunt_torment_interval(difficulty, seed, n)= game seconds after the last (or the hunt's start), so waiting, resting and travel bring it on too; one torment runs per due time and the next is scheduled from then.  Which one (=lf_hunt_torment_kind()=): its *minions* two times in five (three at nightmare), else a curse or a theft.
+
+| Torment | What it does |
+|---------+--------------|
+| =minions= | two (hard) or three (nightmare) of its kind, three levels under it, spawn round the player and attack; only where foes may stand (the wilderness, a dungeon): in a town or a building it waits for the player to leave |
+| =hobble= | for two game hours (=LF_HUNT_DEBUFF_SECONDS=) the player's speed is four fifths (=formula-move-speed=) |
+| =unnerve= | for two game hours the player's chance to hit is ten points lower (=formula-to-hit=) |
+| =theft= | a twentieth (hard) or a tenth (nightmare) of the player's gold, at most 40 a prey level, is stolen; the prey's death returns it with the bounty, abandoning loses it |
+
+The curses' formula handlers are connected only while a curse lasts, so a plain hunt costs the formulas nothing.
+
+* Ambush and the stand
+
+- *Tracking close*: the first time the player comes within =LF_HUNT_CLOSE_METRES= (150 m) of the lair on an approach (outside, the prey not standing), the ambush is rolled once (=lf_hunt_ambush_roll(difficulty, seed, attempt)=, the difficulty's per mille, with =hunts.ambush=); the next approach counts after the player has gone half as far again.  An ambush (=lf_hunts_ambush()=): the prey stands four metres behind the player (away from its lair) and lands an opening blow of a twentieth, a tenth or three twentieths of the player's maximum health (=lf_hunt_ambush_blow()=).  This can happen before the last sign is found.
+- *The stand*: with the lair revealed, the prey stands at it once the player is within =LF_HUNT_STAND_METRES= (80 m).
+- A standing prey that is not found where it stood after a load stands again when the player comes back.
+
+* The end and the rewards
+
+| Outcome | When | Rewards |
+|---------+------+---------|
+| =slain= | the prey's foe died (a board prey), or the revenant prey was killed after it yielded | the bounty (=lf_hunt_reward_gold()=) plus the stolen gold, the marks (=lf_hunt_reward_currency()=), a weapon or armour piece (by the seed) of =lf_hunt_reward_tier()= at the player's level through =lf_gear_apply_tier()= (identified), in its body (a revenant's: the pack), and one more prey of the difficulty in the record |
+| =spared= | a revenant prey spared as an ally | half the marks |
+| =abandoned= | =lf_hunts_abandon()= (the board's Abandon): its standing foe leaves the world, a revenant bides | none; the stolen gold is lost |
+| =failed= | the player died on a nightmare hunt, or a revenant prey's feud ended another way | none |
+
+A death in classic play loads the last save, and with it the hunt as saved: the nightmare failure holds in the running session (the respawn options).
+
+* The hunt vendor
+
+The board's "Vendor" page sells for hunt marks (=lf_hunt_vendor_get_label()=, =lf_hunt_vendor_get_cost()=, =lf_hunts_vendor_buy()=):
+
+| Ware | Marks | What |
+|------+-------+------|
+| Hunter's lure | 10 | the next sign of the hunt under way at once (as a rumour) |
+| Rare weapon, Rare armour | 20 | a piece of that tier at the player's level |
+| Epic weapon, Epic armour | 60 | |
+| Legendary weapon | 150 | (a legendary record of its group, else an epic) |
+
+* On screen
+
+- *The hunt board* (=HuntBoardWindow=, =LF_UI_WINDOW_KIND_HUNT_BOARD=, nick =hunt-board=): the title and the marks; three difficulty buttons (the chosen one in brackets); six rows, each an offer ("Grawl the Cruel, Champion Orc, level 9"; "Revenant: ...") with its "Hunt" button (hidden while hunting); the hunt's status lines (the tracker's); a message line (refusals, what was bought); "Rumours" and "Abandon" while hunting; "Vendor" / "Board" switches the page (the rows become the wares, "Buy"); "Close".  Built at install, so =lf.ui.open("hunt-board")= opens it too (without the place check).
+- *The hunt tracker* (=HudHuntTracker=, on the right of the HUD under the quest tracker, hidden while a window is open): the prey and the difficulty (in red), the signs found and the area ("Signs 1 of 4, lair within 620 m"), where the next sign or the lair lies from the player ("Next sign: 340 m north-east"; inside, "Search the wilds, or ask a board"); each line is cut to the tracker's width, the curses with the time left, the stolen gold.  Refreshed four times a second; =lf_hunts_describe()= is its text.
+- *HUD messages*: the hunt taken, each sign's words, the reveal, every torment, the ambush, the stand and the end with its rewards.
+
+* What is saved
+
+The section =hunts= (=LF_SAVE_VERSION_HUNTS=, 1; [[file:../save/conversion.org][save/conversion.org]]): an =a{sv}= with =salt= (the board's seed), =currency=, =next-hunt=, =completed= (=(uuu)= per difficulty), =taken= (=au=), =rumour-day= and, while hunting, =hunt=: =id=, =prey= (=lf_prey_save_state()=: seed, name, kind name, mobile id, humanoid, level, rank, affixes, difficulty, revenant), =start= and =lair= (=(dd)=), =signs= (=a(sdd)=: kind nick, world X and Z), =torments=, =next-torment=, =started=, =hobble-until=, =unnerve-until=, =stash=, =ambush-attempts=, =close=, =prey-load-id= and =prey-space=.  Everything is checked before anything changes; a bad section costs the hunt, never the character.  A save without the section loads with no hunt and no marks.  The pins are the =map-pins= section's (rewritten after a load).
+
+* Hooks
+
+| Point | Reduction | When | Fields |
+|-------+-----------+------+--------|
+| =hunt-started= | broadcast | a prey was taken from the board | =id=, =mobile-id=, =level=, =revenant= (the ledger id, 0), =signs= (needed) (ints), =name=, =kind-name=, =rank=, =difficulty= |
+| =hunt-ended= | broadcast | a hunt ended | the fields of =hunt-started=, and =outcome= (=LfHuntOutcome= nick), =signs-found=, =currency=, =gold= (ints), =reward= and =tier= (after a kill with a piece) |
+
+The signals of =LfHunts= (=started=, =sign-found=, =revealed=, =tormented=, =ambushed=, =stood=, =ended=, =changed=) carry the rest for the presentation.  See [[file:../hooks/reference.org][hooks/reference.org]].
+
+* Options
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =hunts.enabled= | =false= | hunts: the boards, the hunt, the tracker |
+| =hunts.torment= | =true= | hard and nightmare prey torment their hunter |
+| =hunts.ambush= | =true= | a prey tracked close may ambush |
+| =hunts.map-marks= | =true= | the next sign, the found ones and the lair as map pins |
+| =hunts.board-anywhere= | =false= | the board key opens the board anywhere |
+
+* Scripts
+
+=lf.hunts.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): the board (=board=, =offer=, =accept=, =available=), the hunt (=active=, =get=, =mark=, =find=, =sign=, =rumour=, =torment=, =ambush=, =stand=, =abandon=, =tracker=), the marks and the vendor (=currency=, =completed=, =vendor=, =buy=), and in the windowed game =open_board=, =board_line=, =tracker_line=.
+
+* Tests
+
+=tests/test-hunts.c=: prey per difficulty (seeded, the naming rule), the prey record's state and refusals, the sign geometry and the narrowing area, the torment schedule, the ambush roll and the rewards per difficulty; in a session: the board (seeded, the place, taking, a new day, abandon), the walk that finds signs with the pins and the reveal, rumours, the torment run on the clock with the minions, the curses on the formulas and the theft, the ambush when tracking close and the stand, kills at every difficulty with their rewards, a revenant as prey (killed, spared), the nightmare death, the vendor, the state round trip, its refusals, a save game and a save without the section, and =lf.hunts= from Lua.  =tests/window/m13-hunts.lua= shoots the board, the vendor page and the tracker.

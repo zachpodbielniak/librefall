@@ -74,6 +74,10 @@ An emptied container is no longer shown.  The keys act only while the plaque sho
 
 M11 (U11.2): an elite's or a champion's name ("Grawl the Cruel") is drawn in its rank's colour (elites gold, champions orange-red) and a badge line under it names the rank, the kind and a champion's powers (=HudTargetFrameBadge=: "Elite Orc Warlord", "Champion Spider: Swift, Fire aura"; =lf_foes_describe()=, [[file:../entity/foes.org][entity/foes.org]]); a plain foe has no badge.  M12 (U12.3): a revenant's name and badge are blood red, the badge naming its grade and what it stands as ("Revenant II: Elite Orc"; "Revenant II: beaten, yielding" on its knees; =lf_revenants_describe()=, [[file:../entity/revenants.org][entity/revenants.org]]).
 
+* The hunt tracker
+
+M13 (U13.3): with =hunts.enabled= and a hunt under way, =HudHuntTracker= (=...Back=, =...Line0= .. =...Line3=; =src/ui/windows/hunts/lf-ui-hunts.c=) on the right under the quest tracker shows the prey and its difficulty in red, the signs and the area left, where the next sign or the lair lies from the player and the curses with their time; it hides while a window is open ([[file:../entity/hunts.org][entity/hunts.org]]).
+
 * The pickup feed
 
 =ui.pickup-feed=: what the player takes (=item-picked-up=: the quick loot, the loot window, scripts) scrolls in at the bottom right, newest at the bottom, for =LF_PICKUP_FEED_SECONDS= (4 s), fading over the last second; =LF_PICKUP_FEED_ROWS= (6) rows.  Gold is summed in one row ("+ 47 gold"), more of the same item adds to its row ("+ Arrow x 30") while it shows.

@@ -202,6 +202,10 @@ G_BEGIN_DECLS
  * @LF_HOOK_REVENANT_ENDED: a feud ended: the revenant was killed, spared
  *   as an ally, beaten in its lair, slain by another or forgotten
  *   (broadcast; M12 U12.3)
+ * @LF_HOOK_HUNT_STARTED: the player took a prey from a hunt board
+ *   (broadcast; M13 U13.3, docs/entity/hunts.org)
+ * @LF_HOOK_HUNT_ENDED: a hunt ended: the prey slain or spared, the hunt
+ *   abandoned or failed (broadcast; M13 U13.3)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -367,6 +371,10 @@ typedef enum {
 	LF_HOOK_REVENANT_CREATED,
 	LF_HOOK_REVENANT_RETURNED,
 	LF_HOOK_REVENANT_ENDED,
+
+	/* M13 (U13.3): hunts */
+	LF_HOOK_HUNT_STARTED,
+	LF_HOOK_HUNT_ENDED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1826,6 +1834,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   packs found, their order and on/off state (M9, U9.1)
  * @LF_UI_WINDOW_KIND_LOOT_CODEX: the loot codex: tiers and legendaries
  *   found (M11, U11.1)
+ * @LF_UI_WINDOW_KIND_HUNT_BOARD: the hunt board: prey to take, the hunt
+ *   under way, the hunt vendor (M13, U13.3)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1880,7 +1890,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_FEATURES,
 	LF_UI_WINDOW_KIND_TUTORIAL,
 	LF_UI_WINDOW_KIND_OVERHAULS,
-	LF_UI_WINDOW_KIND_LOOT_CODEX
+	LF_UI_WINDOW_KIND_LOOT_CODEX,
+	LF_UI_WINDOW_KIND_HUNT_BOARD
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

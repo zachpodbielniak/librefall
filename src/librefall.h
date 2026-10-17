@@ -468,6 +468,10 @@
 #include "foes/lf-revenant.h"
 #include "foes/lf-revenants.h"
 #include "ui/windows/revenants/lf-ui-revenants.h"
+/* M13 (U13.3): hunts */
+#include "hunts/lf-prey.h"
+#include "hunts/lf-hunts.h"
+#include "ui/windows/hunts/lf-ui-hunts.h"
 
 /* M9 (U9.1): Daggerfall Unity loose files, replacement packs, the Overhauls window */
 #include "audio/lf-ogg.h"

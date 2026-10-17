@@ -72,6 +72,7 @@ Climbing has no key of its own: walk into a wall and keep pushing; a Climbing sk
 | =map-pin= | Slash (a map pin where the player stands, or the pin there removed; M8) |
 | =sense-pulse= | Backslash (the dungeon sense, with =explore.sense-pulse=; M8) |
 | =loot-codex= | Apostrophe (the loot codex, with =loot.tiers=; M11) |
+| =hunt-board= | KPAdd (the hunt board in a tavern or guild hall, with =hunts.enabled=; M13) |
 | =automap= | M |
 | =travel-map= | V |
 | =rest= | R |

@@ -1740,6 +1740,9 @@ create_m7(LfSession *self)
 	/* U12.3: revenants and feuds (save section "revenants" and the
 	 * ledger file of the profile) */
 	lf_revenants_attach(self);
+	/* U13.3: hunts (save section "hunts"; after the ledger: revenants
+	 * can be prey) */
+	lf_hunts_attach(self);
 }
 
 /*

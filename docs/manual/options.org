@@ -373,6 +373,18 @@ Elite and champion foes, the plain-foe loot cap and Meaner Monsters ([[file:../e
 | =foes.revenant-lairs= | =true= | boolean | A revenant of the second grade and up claims a dungeon near where it was made as its lair, marked on the travel map; beating it there ends the feud (M12) |
 | =foes.revenant-bands= | =true= | boolean | A returning revenant brings followers of its own kind, one a grade past the first, three at most (M12) |
 
+** =hunts=
+
+Hunts: prey from the hunt boards of taverns and guild halls ([[file:../entity/hunts.org][entity/hunts.org]]); off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =hunts.enabled= | =false= | boolean | Hunts: take a named prey from a hunt board at normal, hard or nightmare difficulty, follow its signs, survive its torment and ambush, kill it for gold, a tiered piece of gear and hunt marks for the hunt vendor (M13) |
+| =hunts.torment= | =true= | boolean | On hard and nightmare hunts the prey harries you every few hours: minions, a curse on your steps or your aim, stolen gold (M13) |
+| =hunts.ambush= | =true= | boolean | A prey you track close may ambush you: it appears behind you and strikes first (M13) |
+| =hunts.map-marks= | =true= | boolean | The next sign, the found ones and the revealed lair as map pins, the next one chosen so its beacon and compass mark lead there (M13) |
+| =hunts.board-anywhere= | =false= | boolean | The hunt board key opens the board anywhere, not only in taverns and guild halls (M13) |
+
 ** =saves=
 
 Where saves go and when the game saves by itself ([[file:saves.org][saves.org]]).

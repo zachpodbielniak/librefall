@@ -162,6 +162,18 @@ With =foes.revenants= your character remembers the foes that beat it ([[file:../
 - A runaway you catch within a dozen metres is *cornered*: it turns and fights to the death.
 - Bring a revenant down and it *yields*, kneeling.  You choose: *Kill* it for its *trophy*, a weapon named for it in its grade's tier colour, found in its body; or *Spare* it: it may swear off the feud and tell you where another revenant lairs, or slink away and return as your *nemesis*.  Close the question and it waits; walk away too long and it slips off, stronger.  Beaten in its own lair, its feud ends either way.
 
+* Hunts (M13)
+
+With =hunts.enabled= taverns and guild halls keep a *hunt board* (KPAdd, =hunt-board=; [[file:../entity/hunts.org][entity/hunts.org]]):
+
+- The board posts four *prey* a day, named foes ("Grawl the Cruel, Champion Orc, level 9"), and the revenants that hunt you.  Pick a *difficulty* first: *Normal* (an elite, three signs), *Hard* (a champion, four signs, it torments you) or *Nightmare* (a stronger champion, five signs, frequent torment, a likely ambush; dying ends the hunt), then *Hunt*.  One hunt at a time; *Abandon* gives it up.
+- *Signs*: the next sign is marked on your map and its beacon leads you out into the wilds.  Walk to it and you find tracks, a blood trail, the remains of its kill; each tells you which way it went, lies nearer its lair and shrinks the area the tracker shows ("lair within 620 m").  Once a day *Rumours* at a board gives you a sign without the walk.  The last sign reveals its lair, marked on the map.
+- *Torment* (hard and nightmare): every few hours of game time it harries you: its minions attack (outside or in a dungeon), a curse slows your steps or spoils your aim for two hours, or it cuts your purse (the gold comes back with its death).
+- *Ambush*: come within 150 m of its lair and it may strike first, from behind.  Otherwise it rises from its lair when you are near.
+- *Rewards*: kill it for a bounty, its stolen gold, a piece of gear (rare, epic or legendary by difficulty) and *hunt marks*.  The board's *Vendor* page sells lures (a sign at once) and gear for marks.
+- A revenant taken as prey stands as itself; beaten it yields as always: kill it for the full reward, spare it as an ally for half the marks.
+- The *hunt tracker* on the right of the HUD shows the prey, the signs, where the next one is and your curses.
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

@@ -1,6 +1,52 @@
 Key,Value
 The %s window is not available.,The %s window is not available.
 Options,Options
+%s sends its brood after you!,%s sends its brood after you!
+A curse of %s drags at your legs. You are hobbled.,A curse of %s drags at your legs. You are hobbled.
+You feel %s watching you. Your hands will not steady.,You feel %s watching you. Your hands will not steady.
+Something cut your purse: %d gold is gone. %s laughs from the dark.,Something cut your purse: %d gold is gone. %s laughs from the dark.
+"%s rifles your pack in the night, but finds no gold.","%s rifles your pack in the night, but finds no gold."
+"%s is dead. The hunt pays %d gold and %d hunt marks, and its hoard holds %s.","%s is dead. The hunt pays %d gold and %d hunt marks, and its hoard holds %s."
+%s is dead. The hunt pays %d gold and %d hunt marks.,%s is dead. The hunt pays %d gold and %d hunt marks.
+You spared %s. The hunt pays %d hunt marks.,You spared %s. The hunt pays %d hunt marks.
+You give up the hunt for %s.,You give up the hunt for %s.
+The hunt for %s has failed.,The hunt for %s has failed.
+It is here. Kill it!,It is here. Kill it!
+Its lair,Its lair
+Its lair is marked on your map,Its lair is marked on your map
+"Signs %u of %u, lair within %.0f m","Signs %u of %u, lair within %.0f m"
+Next sign,Next sign
+"Search the wilds, or ask a board","Search the wilds, or ask a board"
+It stole %d gold from you,It stole %d gold from you
+Hard,Hard
+Nightmare,Nightmare
+Normal,Normal
+Blood trail,Blood trail
+Remains,Remains
+Rumour,Rumour
+Tracks,Tracks
+"Fresh tracks, deep and wide apart. They lead %s.","Fresh tracks, deep and wide apart. They lead %s."
+"Broken branches and churned earth: it passed here, heading %s.","Broken branches and churned earth: it passed here, heading %s."
+"Prints in the soft ground, no older than a day, going %s.","Prints in the soft ground, no older than a day, going %s."
+"A trail of blood, still wet, winds away %s.","A trail of blood, still wet, winds away %s."
+Dark drops on the stones. Something wounded went %s.,Dark drops on the stones. Something wounded went %s.
+"Bloodied grass, trampled flat, points %s.","Bloodied grass, trampled flat, points %s."
+"The torn remains of its last kill. Its lair cannot be far, to the %s.","The torn remains of its last kill. Its lair cannot be far, to the %s."
+Gnawed bones and scattered gear. The stench comes from the %s.,Gnawed bones and scattered gear. The stench comes from the %s.
+What is left of a traveller. Whatever did this went %s.,What is left of a traveller. Whatever did this went %s.
+"A drover swears he saw it at dusk, out to the %s.","A drover swears he saw it at dusk, out to the %s."
+A hunter lowers her voice: it was last seen %s of here.,A hunter lowers her voice: it was last seen %s of here.
+"Over a cup, a guard tells of a beast that prowls %s.","Over a cup, a guard tells of a beast that prowls %s."
+%s: it is close now. Be ready.,%s: it is close now. Be ready.
+east,east
+north-east,north-east
+north,north
+north-west,north-west
+west,west
+south-west,south-west
+south,south
+south-east,south-east
+here,here
 Detect-Enemy,Detect-Enemy
 Detect-Magic,Detect-Magic
 Detect-Treasure,Detect-Treasure
@@ -181,6 +227,27 @@ Bottom,Bottom
 Left,Left
 Right,Right
 Mode,Mode
+foe,foe
+"Revenant %s (%s, %d)","Revenant %s (%s, %d)"
+Hunt marks: %d,Hunt marks: %d
+Hunt Vendor,Hunt Vendor
+Hunt Board,Hunt Board
+Board,Board
+Vendor,Vendor
+Buy,Buy
+Hunt,Hunt
+No prey is posted here today.,No prey is posted here today.
+You are not hunting anything.,You are not hunting anything.
+You ask around about your prey.,You ask around about your prey.
+Bought %s.,Bought %s.
+The lure draws out a new sign of your prey.,The lure draws out a new sign of your prey.
+The hunt is on. Its first sign is marked on your map.,The hunt is on. Its first sign is marked on your map.
+Rumours,Rumours
+There is no hunt board here. Look in a tavern or a guild hall.,There is no hunt board here. Look in a tavern or a guild hall.
+You take up the hunt for %s (%s).,You take up the hunt for %s (%s).
+You know where %s lairs now. It is marked on your map.,You know where %s lairs now. It is marked on your map.
+%s was hunting you! It strikes from behind.,%s was hunting you! It strikes from behind.
+%s rises from its lair.,%s rises from its lair.
 Video,Video
 Audio,Audio
 Controls,Controls

@@ -871,6 +871,36 @@ The feud ledger.  Revenants are named by their ledger id (a number), foes by loa
 | =spare(id)= | a kneeling revenant's id | =ally= or =nemesis= | =lf_revenants_spare()=; raises unless it kneels here |
 | =claim_lair(id, map_x, map_y, name)= | revenant id, a dungeon's map pixel and name | =true= | =lf_revenants_claim_lair()=: pinned on the travel map |
 
+** lf.hunts (=src/scripting/lf-script-api-hunts.c=, M13 U13.3; [[file:../entity/hunts.org][entity/hunts.org]])
+
+Hunts.  Offers are named by their index on the board of the player's location; difficulties are =LfHuntDifficulty= nicks (=normal=, =hard=, =nightmare=; absent: =normal=); positions are Daggerfall world coordinates unless a name says engine.  Refusals raise their sentence (=LF_ERROR_NOT_ALLOWED=, =LF_ERROR_NOT_FOUND=).  =open_board=, =board_line= and =tracker_line= need the windowed game.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =enabled()= | none | =hunts.enabled= | |
+| =available()= | none | a hunt board may be read here | =lf_hunts_board_available()= |
+| =board()= | none | the offers of the board here | =lf_hunts_list_board()= |
+| =offer(index, field [, difficulty])= | an offer, =name=, =kind=, =mobile-id=, =level=, =rank=, =affixes=, =difficulty=, =revenant=, =seed= or =humanoid= | the field of the offer read at the difficulty | raises for an unknown field or offer |
+| =accept(index [, difficulty])= | an offer | the prey's name | =lf_hunts_accept()=: =hunt-started= |
+| =active()= | none | a hunt is under way | |
+| =get(field)= | the fields of =offer=, or =id=, =signs=, =needed=, =revealed=, =radius= (metres), =stash=, =torments=, =next-torment= (game seconds until, -1 none), =hobble=, =unnerve= (seconds left), =ambush-attempts=, =load-id= (=nil= not standing) | the field of the hunt under way | raises without a hunt |
+| =mark(axis [, engine])= | =x= or =z= (with =engine= truthy also =y=) | the next sign's position, else the lair's; the engine position only outside (=nil= elsewhere) | |
+| =find(world_x, world_z)= | a world position | =true= when the next sign lay there | =lf_hunts_find_signs()= |
+| =sign(index)= | a found sign | its kind nick (=tracks=, =blood=, =remains=, =rumour=), =nil= not found | |
+| =rumour()= | none | =true= | =lf_hunts_ask_rumour()=: once a game day |
+| =torment()= | none | the torment's nick (=minions=, =hobble=, =unnerve=, =theft=) | =lf_hunts_torment()=: the schedule's next one now |
+| =ambush()= | none | the load id of the prey that struck | =lf_hunts_ambush()= |
+| =stand([distance])= | metres east of the player (5) | the load id of its foe | =lf_hunts_stand_prey()= |
+| =abandon()= | none | =true= | =lf_hunts_abandon()=: =hunt-ended= |
+| =tracker()= | none | the tracker's lines, one per line (="" no hunt) | =lf_hunts_describe()= |
+| =currency([marks])= | marks to set | the hunt marks | |
+| =completed(difficulty)= | a difficulty | prey slain at it | |
+| =vendor([index])= | a ware | the wares' count, or ="label:cost"= | |
+| =buy(index)= | a ware | the bought piece's uid, =true= for the lure | =lf_hunts_vendor_buy()= |
+| =open_board([anywhere [, difficulty [, vendor]]])= | truthy skips the place check | =true= when the board is open | =lf_ui_hunts_open_board()= |
+| =board_line(row)= | a row (0 .. 5) | the open board's row, =nil= empty | |
+| =tracker_line(row)= | a line (0 .. 3) | the HUD tracker's line, =nil= hidden | |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

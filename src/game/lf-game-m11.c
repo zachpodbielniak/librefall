@@ -106,4 +106,8 @@ lf_game_input_m11(
 	if (lf_input_was_pressed(game->input, "loot-codex") &&
 	    (!lf_ui_windows_any_open(game->ui) || lf_ui_windows_is_open(game->ui, LF_UI_WINDOW_KIND_LOOT_CODEX)))
 		lf_ui_windows_handle_action(game->ui, "loot-codex");
+	/* M13 (U13.3): the hunt board key also closes the board */
+	if (lf_input_was_pressed(game->input, "hunt-board") &&
+	    (!lf_ui_windows_any_open(game->ui) || lf_ui_windows_is_open(game->ui, LF_UI_WINDOW_KIND_HUNT_BOARD)))
+		lf_ui_windows_handle_action(game->ui, "hunt-board");
 }

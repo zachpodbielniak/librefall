@@ -169,6 +169,9 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_REVENANT_CREATED:
 	case LF_HOOK_REVENANT_RETURNED:
 	case LF_HOOK_REVENANT_ENDED:
+	/* M13 (U13.3): hunts */
+	case LF_HOOK_HUNT_STARTED:
+	case LF_HOOK_HUNT_ENDED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

@@ -101,6 +101,7 @@ static const struct {
 	{ "map-pin", "Map pin here", "interface" },
 	{ "sense-pulse", "Dungeon sense", "interaction" },
 	{ "loot-codex", "Loot codex", "interface" },
+	{ "hunt-board", "Hunt board", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },
