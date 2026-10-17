@@ -1136,10 +1136,13 @@ rest_night(LfJourney *self)
 	encounters = lf_session_get_encounters(self->session);
 	inn = inn_near(self);
 	self->last_rest = now;
-	if (inn != NULL && lf_entity_get_gold(player) >= LF_JOURNEY_INN_COST) {
+	if (inn != NULL && (self->mode == LF_JOURNEY_MODE_CARRIAGE ||
+	                    lf_entity_get_gold(player) >= LF_JOURNEY_INN_COST)) {
 		g_autofree gchar *text = NULL;
 
-		lf_entity_set_gold(player, lf_entity_get_gold(player) - LF_JOURNEY_INN_COST);
+		/* a carriage's fare paid its inns */
+		if (self->mode != LF_JOURNEY_MODE_CARRIAGE)
+			lf_entity_set_gold(player, lf_entity_get_gold(player) - LF_JOURNEY_INN_COST);
 		lf_world_time_raise_time(clock, seconds);
 		self->rested += seconds;
 		self->last_rest = lf_world_time_to_seconds(clock);

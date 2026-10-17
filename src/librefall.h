@@ -464,6 +464,9 @@
 #include "travel/lf-roads.h"
 #include "travel/lf-journey.h"
 #include "travel/lf-portal-stone.h"
+#include "travel/lf-carriages.h"
+#include "travel/lf-travel-view.h"
+#include "ui/windows/travel/lf-ui-journey.h"
 
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"

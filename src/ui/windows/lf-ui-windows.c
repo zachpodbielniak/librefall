@@ -1628,7 +1628,9 @@ lf_ui_windows_install(
 	    /* M8 (U8.6): the front end's pages, the tutorial popup, the console */
 	    !lf_ui_frontend_windows_install(ui, session, &local) ||
 	    /* M8 (U8.8): the way-out and pin compass marks, the pin's label */
-	    !lf_ui_explore_install(ui, session, &local)) {
+	    !lf_ui_explore_install(ui, session, &local) ||
+	    /* M10 (U10.2): the Portal Stone's and the carriage driver's menus */
+	    !lf_ui_journey_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 

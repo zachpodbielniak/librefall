@@ -1735,6 +1735,7 @@ create_m7(LfSession *self)
 	 * which also holds the Portal Stone's places) */
 	lf_portal_stone_attach(self);
 	lf_journey_attach(self);
+	lf_carriages_attach(self);
 }
 
 /*
