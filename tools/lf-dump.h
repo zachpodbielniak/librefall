@@ -44,6 +44,8 @@ typedef struct {
 	const gchar *source;   /* --source: quest source mode (quest), NULL qbn */
 	const gchar *dfu_path; /* --dfu-path: Daggerfall Unity install (quest) */
 	const gchar *location; /* --location: a town's name (buildings) */
+	const gchar *name;     /* --name: a file inside a .bsa, or a record id (mw-*) */
+	const gchar *type;     /* --type: a record type such as NPC_ (mw-esm) */
 } LfDumpOptions;
 
 /*
@@ -75,7 +77,12 @@ typedef struct {
 	X(effects, "list the registered magic effects and map SPELLS.STD (FILE, or an ARENA2 directory) to them; --stats only counts") \
 	X(quest, "print a quest's IR and warnings: FILE is a .QBN (ARENA2 beside it) or a quest NAME (ARENA2 from $LIBREFALL_ARENA2); --source qbn|dfu|qbn+dfu-override, --dfu-path PATH") \
 	X(buildings, "list a town's buildings (names, types, quality, owners, hours): FILE is an ARENA2 directory, --location NAME the town (M6)") \
-	X(mainquest, "list the main quest's story quests of an ARENA2 directory with their videos and the endings' global variables (M7)")
+	X(mainquest, "list the main quest's story quests of an ARENA2 directory with their videos and the endings' global variables (M7)") \
+	X(mw_bsa, "list a Morrowind .bsa; --name PATH --out DIR extracts one file, --out DIR alone all; --stats counts by type (M9)") \
+	X(mw_esm, "show a Morrowind .esm/.esp header and record counts; --type T lists its ids, --type T --name ID dumps one record (M9)") \
+	X(mw_nif, "print a Morrowind NIF's block tree and mesh; FILE.bsa --name PATH reads one inside an archive, --stats reads every NIF and KF of the archive, --out DIR exports OBJ, MTL and PNG textures (M9)") \
+	X(mw_kf, "list a Morrowind KF's animation groups, text keys and bone tracks (FILE.bsa --name PATH inside an archive) (M9)") \
+	X(mw_dds, "show a DDS texture's size, format and mip levels; --out DIR writes it as PNG (--frame N: mip level N; FILE.bsa --name PATH inside an archive) (M9)")
 
 #define LF_DUMP_DECLARE_COMMAND(name, usage) \
 	gint lf_dump_cmd_##name(const LfDumpOptions *opts, const gchar *path);
@@ -97,6 +104,28 @@ lf_dump_write_png(
 /* creates the --out directory; prints and returns FALSE on failure */
 gboolean
 lf_dump_prepare_out(const gchar *dir);
+
+/* shared helpers of the mw-* commands (tools/lf-dump-mw-common.c) */
+
+/*
+ * the bytes of FILE, or of --name inside FILE when FILE is a .bsa;
+ * prints the error and returns NULL on failure.  @out_label gets a name
+ * for messages (transfer full).
+ */
+GBytes *
+lf_dump_mw_load(
+	const LfDumpOptions  *opts,
+	const gchar          *path,
+	gchar               **out_label
+);
+
+/*
+ * the Morrowind data around FILE for texture lookups: FILE itself when
+ * it is a .bsa, then the player's install when one is found
+ * (LIBREFALL_MORROWIND or autodetection); never NULL
+ */
+LfMwVfs *
+lf_dump_mw_vfs(const gchar *path);
 
 G_END_DECLS
 

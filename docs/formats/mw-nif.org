@@ -1,0 +1,82 @@
+#+title: Morrowind NIF meshes
+#+description: NetImmerse 4.0.0.2 files of the opt-in Morrowind data: the block layout, every block type the data uses, the scene graph, LfMwNif and the conversion to renderable, skinned LfMwMesh submeshes and libregnum static batches
+#+authors: Zach Podbielniak
+#+categories: librefall formats morrowind
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Every Morrowind model (=meshes/*.nif=) and animation (=meshes/x*.kf=, [[file:mw-kf.org][mw-kf.org]]) is a NetImmerse file of version 4.0.0.2.  =LfMwNif= (=src/mw/lf-mw-nif.h=) parses one; =LfMwMesh= (=src/mw/lf-mw-mesh.h=) turns its scene graph into submeshes the engine can draw.  Written from the public NifTools description of the format (=nif.xml=); no other engine's code was used.  The files are the player's own, read from their install ([[file:../installation/morrowind.org][installation/morrowind.org]]).
+
+* Layout
+
+| Part | Contents |
+|------+----------|
+| header | the text line "NetImmerse File Format, Version 4.0.0.2" and a newline, =u32= version =0x04000002=, =u32= block count |
+| blocks | per block: its type name (=u32= length and characters), then the block's fields |
+| footer | =u32= root count and the root block indices |
+
+There are no block sizes, so every block type must be read exactly.  In 4.0.0.2 a =bool= is 32 bits, =NiObjectNET= (name, one extra data reference, one controller reference) starts every named block, =NiAVObject= adds flags, translation, a 3x3 rotation stored row by row, scale, velocity, the property list and an optional bounding volume, and controllers hold their data directly.  References are block indices, -1 for none.
+
+* Block types
+
+Every type the shipped data uses is read; any other type is =LF_ERROR_UNSUPPORTED=, naming it.
+
+| Group | Types |
+|-------+-------|
+| nodes | =NiNode=, =RootCollisionNode=, =NiBSAnimationNode=, =NiBSParticleNode=, =NiBillboardNode=, =AvoidNode=, =NiCollisionSwitch=, =NiSwitchNode=, =NiLODNode=, =NiSortAdjustNode= |
+| geometry | =NiTriShape=, =NiTriStrips= and their data (strips become triangle lists, flipping every other triangle and dropping degenerate joins), =NiParticles=, =NiAutoNormalParticles=, =NiRotatingParticles= and their data, =NiLines= |
+| properties | =NiTexturingProperty= (base, dark, detail, gloss, glow, bump and decal slots), =NiMaterialProperty=, =NiAlphaProperty=, =NiVertexColorProperty=, =NiZBufferProperty=, =NiSpecularProperty=, =NiWireframeProperty=, =NiDitherProperty=, =NiShadeProperty=, =NiStencilProperty=, =NiFogProperty= |
+| textures | =NiSourceTexture= (external file names, or internal =NiPixelData= with an =NiPalette=) |
+| skinning | =NiSkinInstance= (data, skeleton root, bones), =NiSkinData= (overall transform, per bone an offset transform, bounds and vertex weights) |
+| controllers | =NiKeyframeController=, =NiVisController=, =NiAlphaController=, =NiMaterialColorController=, =NiUVController=, =NiPathController=, =NiGeomMorpherController=, =NiParticleSystemController=, =NiBSPArrayController=, =NiLookAtController=, =NiFlipController=, =NiRollController=, =NiLightColorController= |
+| controller data | =NiKeyframeData= (rotations as quaternions or XYZ Euler tracks, translations, scales), =NiVisData=, =NiFloatData=, =NiPosData=, =NiColorData=, =NiUVData=, =NiMorphData= |
+| particle modifiers | =NiGravity=, =NiParticleGrowFade=, =NiParticleColorModifier=, =NiParticleRotation=, =NiParticleBomb=, =NiPlanarCollider=, =NiSphericalCollider= |
+| extra data | =NiTextKeyExtraData=, =NiStringExtraData=, =NiVertWeightsExtraData=, =NiSequenceStreamHelper= |
+| effects | =NiAmbientLight=, =NiDirectionalLight=, =NiPointLight=, =NiSpotLight=, =NiTextureEffect=, =NiCamera= |
+
+Key groups (=KeyGroup<T>=) are a count, an interpolation type (=LfMwKeyType=: linear 1, quadratic 2 with forward and backward tangents, TBC 3 with tension / bias / continuity, XYZ 4, constant 5) when keys exist, and the keys.
+
+* Robustness
+
+Every count is checked against the bytes left before anything is allocated (=LF_MW_NIF_MAX_BLOCKS= caps the block count), strings cannot run past the file, bounding volumes nest at most eight deep, and after the blocks =check_refs()= proves every reference is -1 or a block, geometry points at geometry data and skins at skin data.  A truncated or corrupted file is =LF_ERROR_INVALID_DATA=, another version or an unknown block =LF_ERROR_UNSUPPORTED=; nothing reads out of bounds.  The mesh builder refuses node cycles, scene graphs deeper than 256 levels, triangles or weights naming missing vertices and bones that are not nodes.
+
+* LfMwNif
+
+| Function | Does |
+|----------+------|
+| =lf_mw_nif_new_from_file()=, =lf_mw_nif_new_from_bytes()= | parse |
+| =get_block_count()=, =get_block_type_name(i)=, =get_block_name(i)=, =count_type(t)= | blocks |
+| =get_root_count()=, =get_root(i)=, =get_children(i, &n)= | the scene graph |
+| =get_texture_names()= | every external texture, once |
+| =lf_mw_nif_dump()= | a readable tree (what =lf-dump mw-nif= prints) |
+
+* LfMwMesh
+
+=lf_mw_mesh_new_from_nif()= walks from every root, composing each node's transform (rotation times scale, then translation) onto its parent's and inheriting properties (the nearest node's property of each kind wins).  Each visible =NiTriShape= / =NiTriStrips= becomes a submesh:
+
+- positions and normals in the root's space, the base texture's UV set, vertex colours as RGBA bytes, a triangle list;
+- the base texture's file name as stored (resolve it with =lf_mw_texture_resolve()=, [[file:mw-bsa.org][mw-bsa.org]]);
+- an =LfMwMaterial=: diffuse colour and alpha, ambient, specular, emissive, glossiness, alpha blending (source and destination factors) and alpha testing (function, threshold), vertex colours (off for vertex mode 0), depth test and write, wireframe, the texture's clamp and filter modes.
+
+Hidden shapes (flag 1, also inherited), =RootCollisionNode= subtrees and particle systems are counted, not drawn (=get_skipped_counts()=).  The nodes form a skeleton: names, parents, local and world transforms (=get_node_*()=, =find_node()=).
+
+Skinned shapes ignore their own transform: their vertices are in skin space and reach root space as the weighted sum of =world(bone) * offset(bone) * overall * v=.  The mesh keeps the skin-space vertices (=get_submesh_skin_positions()=), the four strongest bone influences per vertex, renormalised (=get_submesh_weights()=), and per bone the inverse bind matrix =offset * overall= (=get_submesh_inverse_bind()=); =get_submesh_positions()= is the pose the file's skeleton gives.  Body part meshes store their bind pose (every bone gives the same skinning matrix); creature meshes store a posed skeleton, which the positions follow.
+
+Coordinates stay in Morrowind's space: Z up, =LF_MW_UNITS_PER_METRE= (64 units to the yard) units per metre.  =lf_mw_mesh_get_engine_transform()= converts to the engine's Y-up metres; =lf_mw_mesh_add_to_batch()= appends every submesh to an =LrgStaticBatch= (material =base + i=, the caller binds textures), and =lf_mw_mesh_write_obj()= exports a Wavefront OBJ and MTL for any modeller.  Matrices are 16 floats, column-major.
+
+This is the conversion M14 draws with (first-person arms, skinned third-person bodies); the GPU skinning itself is M14's.
+
+* lf-dump
+
+=lf-dump mw-nif FILE= (or =ARCHIVE --name PATH=) prints the tree and the mesh; =--out DIR= writes the OBJ, MTL and the textures as PNG, found in the archive given and the player's install; =lf-dump mw-nif ARCHIVE --stats= reads every NIF and KF of an archive and reports counts, failures and time ([[file:../manual/lf-dump.org][manual/lf-dump.org]]).
+
+* Real data
+
+On the reference install (Steam, Game of the Year edition) all 7 482 NIF and KF files of the three archives read without an error, 5 798 meshes and 97 animations from =Morrowind.bsa= alone (23 644 submeshes, 2 176 skinned, 2.7 million triangles); reading and building every file of =Morrowind.bsa= takes about 0.3 s warm.  Every one of the 272 skinned body part shapes has a consistent bind pose with rotations read row by row (reading them transposed fails most of them).
+
+* Tests
+
+=tests/test-mw-nif.c=: a synthetic quad, strip, hidden and collision shape under a rotated, translated root with texturing, material, alpha and z-buffer properties (transforms, normals, UVs, colours, every material field, strip conversion, skipped counts, bounds, the skeleton), the static batch (counts, materials, layers, the engine transform), the OBJ export, a skinned mesh (bones, weights, inverse binds, posed and skin-space positions), every truncation of three files, 3 000 random corruptions (each parses and builds or fails cleanly), an unknown block, another version, a dangling reference, a shape whose data is a node, a node cycle, a triangle naming a missing vertex.  =tests/arena2/test-arena2-morrowind.c=: every NIF and KF of the player's archives, the bind pose of every body part, every body part texture.

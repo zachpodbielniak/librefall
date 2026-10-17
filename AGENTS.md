@@ -57,6 +57,7 @@ src/
   quest/ travel/ automap/ ui/addons/ save/classic/   lanes merged by the M6 contract
   society/ talk/ economy/ crime/ ui/windows/<area>/  M6 (docs/design/m6-contract.org)
   magic/special/ magic/artifacts/ quest/special/ ui/windows/{daedra,credits}/   M7 (docs/design/m7-contract.org)
+  mw/                    M9 U9.4: the opt-in Morrowind readers (install, BSA, ESM, NIF, KF, VFS)
 tools/                   standalone CLIs linked against liblibrefall; tools/lf-dump-*.c are
                          lf-dump subcommands (table in tools/lf-dump.h), not separate tools
 tests/                   test-*.c, one GTest binary each (wildcards: no Makefile edit for new ones);

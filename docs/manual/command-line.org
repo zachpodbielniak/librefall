@@ -27,7 +27,7 @@
 | Option | Effect |
 |--------+--------|
 | =-a=, =--arena2 DIR= | the Daggerfall install root, =DAGGER= or =ARENA2= directory |
-| =--list-installs= | list every install found, with its status, and exit |
+| =--list-installs= | list every install found, with its status, and exit; the opt-in Morrowind installs follow on lines starting with =morrowind= ([[file:../installation/morrowind.org][installation/morrowind.org]]) |
 | =--spells FILE= | read the standard spells from this =SPELLS.STD= (=magic.spells-path=) |
 | =--quest-source MODE= | =qbn= (classic quest files), =dfu= (Daggerfall Unity's quest text) or =qbn+dfu-override= (=quests.source=) |
 | =--dfu-path PATH= | a Daggerfall Unity install for its quest text (=quests.dfu-path=) |

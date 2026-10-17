@@ -306,6 +306,8 @@ The music synthesizer (=LrgMidiSynth=, M4 U4.4) is libregnum code built on the v
 
 The world tooltips of M8 (=src/hud/lf-world-tooltip.c=, U8.4) re-derive the behaviour of jefetienne's World Tooltips mod for Daggerfall Unity (MIT, Copyright (c) jefetienne) from its description: looking at people, foes, bodies, loot, doors and buildings names them and what activating them does.  No code or text of the mod is ported; the texts are librefall's own ([[file:ui/hud-pieces.org][ui/hud-pieces.org]]).  The HUD's other M8 pieces (quick loot, target frame, pickup feed, hit numbers, mode wheel, layout editor) are written from scratch on libregnum's HUD module.
 
+The Morrowind readers of M9 U9.4 (=src/mw/=: TES3 BSA, ESM / ESP records, NIF 4.0.0.2 meshes and their skinning, KF animations, install discovery) port no code: they are written from the public format descriptions of the UESP wiki ("Morrowind Mod:BSA File Format", "Morrowind Mod:Mod File Format") and the NifTools file format description (=nif.xml=), checked against the user's own data by =make test-arena2=.  No OpenMW or DFO =mw*= code was read or ported.  The DDS decoder they use is libregnum's =LrgDdsImage=, written from Microsoft's public DDS and block compression documentation ([[file:formats/mw-dds.org][formats/mw-dds.org]]).
+
 =src/formats/lf-hmi-file.c= (HMI songs and the HMI to SMF converter) and =src/formats/lf-smf-info.c= (SMF parser) port no code: they are written from public format descriptions listed in [[file:formats/hmi.org][formats/hmi.org]].  DFU does not convert HMI (it ships MIDI files converted offline); those files are not used.
 
 * Excluded sources

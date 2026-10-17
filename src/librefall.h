@@ -434,6 +434,16 @@
 #include "achievement/lf-achievements.h"
 #include "ui/windows/character/lf-ui-character-windows.h"
 
+/* M9 (U9.4): the opt-in Morrowind readers */
+#include "mw/lf-mw-install.h"
+#include "mw/lf-mw-bsa.h"
+#include "mw/lf-mw-esm.h"
+#include "mw/lf-mw-records.h"
+#include "mw/lf-mw-nif.h"
+#include "mw/lf-mw-mesh.h"
+#include "mw/lf-mw-animation.h"
+#include "mw/lf-mw-vfs.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

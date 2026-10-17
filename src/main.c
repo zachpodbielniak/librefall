@@ -544,6 +544,35 @@ print_installs(LfInstallLocator *locator)
 }
 
 /*
+ * print_mw_installs:
+ * @config: supplies morrowind.path and morrowind.autodetect
+ *
+ * Lists the Morrowind candidates (opt-in, M9 U9.4) after the
+ * Daggerfall ones; a missing Morrowind install is not an error.
+ */
+static void
+print_mw_installs(LfConfig *config)
+{
+	g_autoptr(LfMwLocator) locator = NULL;
+	g_autoptr(GPtrArray) installs = NULL;
+	guint i;
+
+	locator = lf_mw_locator_new();
+	lf_mw_locator_apply_config(locator, config);
+	installs = lf_mw_locator_scan(locator);
+	if (installs->len == 0) {
+		g_print("No Morrowind installation found (optional).\n");
+		return;
+	}
+	for (i = 0; i < installs->len; i++) {
+		g_autofree gchar *line = NULL;
+
+		line = lf_mw_install_describe((LfMwInstall *)g_ptr_array_index(installs, i));
+		g_print("morrowind %s\n", line);
+	}
+}
+
+/*
  * list_features:
  * @config: decides the configured state
  *
@@ -1796,6 +1825,7 @@ main(
 
 	if (opt_list_installs) {
 		print_installs(locator);
+		print_mw_installs(config);
 		return LF_EXIT_OK;
 	}
 

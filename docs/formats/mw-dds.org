@@ -1,0 +1,23 @@
+#+title: Morrowind DDS textures
+#+description: DirectDraw Surface textures of the opt-in Morrowind data, decoded by libregnum's LrgDdsImage, and how librefall finds them
+#+authors: Zach Podbielniak
+#+categories: librefall formats morrowind
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Almost every Morrowind texture is a DDS file (=textures/*.dds=; 6 100 in the three archives of the reference install), most of them DXT1 or DXT3 / DXT5 compressed with a full mip chain.  A DDS reader is not specific to Daggerfall or Morrowind, so it lives upstream in libregnum: =LrgDdsImage= (=graphics/lrg-dds-image.h=, documented in libregnum's =docs/modules/graphics/dds-image.org=) parses the header (legacy pixel formats and the DX10 extension) and decodes any level to RGBA8 on the CPU: DXT1 with its three-colour transparent mode, DXT3, DXT5, and uncompressed RGB, RGBA, luminance and alpha surfaces described by bit masks.  Malformed files fail with =LRG_DDS_ERROR=.
+
+* Finding a texture
+
+NIF files and records name textures as the original artists saved them ("tx_wood_brown.tga"); the shipped data replaced most with =.dds= files of the same name.  =lf_mw_texture_resolve(vfs, name)= prepends "textures/" when missing and tries the =.dds= first, then the stored name; =lf_mw_texture_load_image()= decodes it (level 0) into a =GrlImage= ready for =grl_texture_new_from_image()= ([[file:mw-bsa.org][mw-bsa.org]]).
+
+* lf-dump
+
+=lf-dump mw-dds FILE= (or =ARCHIVE --name PATH=) prints the size, format, alpha and every mip level; =--out DIR= writes level 0 as PNG, =--frame N= level /N/ ([[file:../manual/lf-dump.org][manual/lf-dump.org]]).
+
+* Tests
+
+libregnum's =tests/test-dds-image.c= covers the decoder.  librefall's =tests/test-mw-formats.c= decodes synthetic DXT1 textures through the Morrowind VFS (and a loose file that is not a DDS); =tests/arena2/test-arena2-morrowind.c= decodes every texture the player's body part meshes use.

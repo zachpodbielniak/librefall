@@ -154,3 +154,5 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =debug.spellmaker-anywhere= | boolean | =false= |  | The spellmaker, potion maker and item maker open anywhere, not only through the Mages Guild's services (M6) |
 | =debug.reveal-automap= | boolean | =false= |  | The automap reveals every dungeon and interior whole on arrival |
 | =debug.perf-log= | string | =null= |  | Write the frame timing breakdown (docs/world/performance.org) to this file, or to standard error for "-" or "stderr" (null: off unless LIBREFALL_PERF_LOG is set) |
+| =morrowind.path= | string | =null= |  | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
+| =morrowind.autodetect= | boolean | =true= |  | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |

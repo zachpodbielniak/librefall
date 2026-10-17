@@ -335,6 +335,12 @@ debug:
   # Write the frame timing breakdown (docs/world/performance.org) to this file, or to standard error for "-" or "stderr" (null: off unless LIBREFALL_PERF_LOG is set)
   perf-log: null
 
+morrowind:
+  # Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on)
+  path: null
+  # Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset
+  autodetect: true
+
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
 #+version: 1.0.0
 
 * Where options come from
@@ -329,6 +329,15 @@ For testing and for fun.  =seed= and =fixed-dt= make headless runs reproducible;
 | =debug.spellmaker-anywhere= | =false= | boolean | The spellmaker, potion maker and item maker open anywhere, not only through the Mages Guild's services (M6) |
 | =debug.reveal-automap= | =false= | boolean | The automap reveals every dungeon and interior whole on arrival |
 | =debug.perf-log= | =null= | string | Write the frame timing breakdown (docs/world/performance.org) to this file, or to standard error for "-" or "stderr" (null: off unless LIBREFALL_PERF_LOG is set) |
+
+** =morrowind=
+
+Your own Morrowind install, for the opt-in Morrowind assets (bodies, arms, armour and animations from M14).  Nothing needs it and librefall ships none of it; normally empty, and librefall looks in Steam, GOG/Heroic and Wine by itself ([[file:../installation/morrowind.org][installation/morrowind.org]]).  =LIBREFALL_MORROWIND= overrides =path=; a set but wrong =path= is an error, never a silent fallback.  =librefall --list-installs= shows what was found.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =morrowind.path= | =null= | string | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
+| =morrowind.autodetect= | =true= | boolean | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
 
 ** =input=
 
