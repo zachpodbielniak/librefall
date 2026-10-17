@@ -1,0 +1,27 @@
+#+title: Daggerfall Online balance (built-in mod)
+#+description: The built-in mod dfo-balance: Daggerfall Online's place threat (BAL3) and full-health guard (FULL-GUARD) ported onto entity-spawned, the attack formulas and the damage hook (M11, U11.3)
+#+authors: Zach Podbielniak
+#+categories: librefall mods rules combat m11
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+Daggerfall Online (Lattymoy, MIT) measured its difficulty and changed causes instead of multiplying every foe's health (its Balance arc).  Most of its slices tune its own ports of other mods; two stand on their own and are ported here as =data/mods/dfo-balance=, built in and off ([[file:builtin-mods.org][builtin-mods.org]]).  Credits: [[file:../licenses.org][licenses.org]].
+
+* The place sets the threat (BAL3)
+
+A place has a tier: a dungeon its kind's grade (a cemetery 3, a mine or a natural cave 4, a prison, spider or scorpion nest 5, a human stronghold or ruined castle 6, a harpy nest 7, a giant stronghold 8, a crypt or an orc stronghold 9, a laboratory 10, a barbarian stronghold 11, a coven 13, a vampire haunt 14, a desecrated temple 15, a dragon's den or the volcanic caves 18), the wilds 5 by day (6:00 .. 18:00) and 7 by night, a town, a building or anything else 4.  The place's veteran is =clamp((tier - 4) / 14, 0, 1)= times the foe's share (a class foe in full, a monster by its base level from 4 to 12, so a rat stays a rat).  At a whole veteran a foe has twice the health (applied once, when it spawns fresh: =lf.rules.scale_health=, saved with it), a quarter more damage (=formula-attack-damage=) and ten more to hit (=formula-to-hit=, the skill's point for point share of the chance), each scaled by the veteran.  Its level, loot and spells are not touched.
+
+* No kill from full health (FULL-GUARD)
+
+A foe's blow (=damage= with source =melee=, =hand-to-hand= or =ranged= and an attacker) that would kill the player from full health leaves them at 1; the next blow kills as it always has.  Falls, spells, poison and traps are not blows.  The guard runs last on =damage= (priority 1000), after the elite and champion scaling and every other mod.
+
+* Not ported
+
+The rest of the arc tunes Daggerfall Online's own ports: the overhaul's sharp-edge and one-striker rules (BAL1, BAL2: librefall's [[file:physical-combat.org][physical-combat]] is its own model), the offline defaults of its elites and AI (BAL4: librefall has its own =foes.*= options), the paid-back blow, curses, loot that wins alone, PvP and Destruction's channels (BAL5 .. BAL9).  The Master Skills floor beside the place's veteran waits for U11.4's progression.
+
+* Tests
+
+=/builtin-mods/dfo-balance=: a blow of 9999 from full health leaves 1 and the next kills; in the synthetic world's dungeon (a ruined castle, tier 6) a class foe spawns with its health times 1 + 2/14 (and as spawned with the rule off), a rat untouched, and its blow carries the veteran's to-hit and damage.

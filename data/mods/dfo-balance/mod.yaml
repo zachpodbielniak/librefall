@@ -1,0 +1,29 @@
+# dfo-balance/mod.yaml - a built-in mod: Daggerfall Online's balance rules
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Built in (data/mods): off until switched on.  A port of two rules of
+# Daggerfall Online's balance arc (Lattymoy, MIT; docs/licenses.org):
+# the place sets the threat (BAL3) and no kill from full health
+# (FULL-GUARD).  See docs/mods/dfo-balance.org.
+
+id: dfo-balance
+name: "Daggerfall Online balance"
+version: "0.1.0"
+author: "Lattymoy (port: Zach Podbielniak)"
+description: "Foes grow tougher with the place they stand in, from a mine's to a dragon's den's (up to twice the health, a quarter more damage, ten more skill), and no single blow kills you from full health."
+type: script
+entry_point: main.lua
+
+settings:
+  - name: place-threat
+    type: bool
+    default: true
+    label: "The place sets the threat"
+    description: "Foes in deadlier dungeons, and in the wilds by night, stand tougher."
+  - name: full-guard
+    type: bool
+    default: true
+    label: "No kill from full health"
+    description: "A foe's blow that would kill you from full health leaves you at 1."

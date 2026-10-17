@@ -30,6 +30,24 @@ typedef struct {
 	LfItemHands hands;
 } EquipRule;
 
+/* M11 (U11.3): one custom template (data/tables/custom-items.yaml) */
+typedef struct {
+	gint   index;
+	gint   base;
+	gchar *id;      /* owned */
+	gchar *cover;   /* owned: "chain", "leather", "" */
+} CustomItem;
+
+static void
+custom_item_clear(gpointer data)
+{
+	CustomItem *custom;
+
+	custom = (CustomItem *)data;
+	g_free(custom->id);
+	g_free(custom->cover);
+}
+
 /* what the table knows about one template index */
 typedef struct {
 	LfItemGroup  group;          /* primary group, NONE when unlisted */
@@ -62,6 +80,7 @@ struct _LfItemTemplateTable {
 	gint                 body_morphology;
 	GVariant            *starting_gear;  /* owned, nullable */
 	gboolean             bow_left_hand;  /* M7: bows left-only */
+	GArray              *custom;         /* M11 (U11.3): CustomItem */
 };
 
 G_DEFINE_FINAL_TYPE(LfItemTemplateTable, lf_item_template_table, G_TYPE_OBJECT)
@@ -89,6 +108,7 @@ lf_item_template_table_finalize(GObject *object)
 		g_array_unref(self->rules[i]);
 	}
 	g_hash_table_unref(self->armor_clothing);
+	g_array_unref(self->custom);
 	g_clear_pointer(&self->starting_gear, g_variant_unref);
 	G_OBJECT_CLASS(lf_item_template_table_parent_class)->finalize(object);
 }
@@ -112,6 +132,8 @@ lf_item_template_table_init(LfItemTemplateTable *self)
 		self->rules[i] = g_array_new(FALSE, TRUE, sizeof(EquipRule));
 	}
 	self->armor_clothing = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->custom = g_array_new(FALSE, TRUE, sizeof(CustomItem));
+	g_array_set_clear_func(self->custom, custom_item_clear);
 }
 
 /* =========================================================================
@@ -822,6 +844,8 @@ lf_item_template_table_new(
 	GError      **error
 ){
 	g_autofree LfItemTemplate *copies = NULL;
+	g_autoptr(GError) custom_error = NULL;
+	LfItemTemplateTable *table;
 	GVariant *data;
 	guint count;
 	guint i;
@@ -850,7 +874,14 @@ lf_item_template_table_new(
 		}
 		copies[i] = *template;
 	}
-	return lf_item_template_table_new_from_data(items, copies, count, data, error);
+	table = lf_item_template_table_new_from_data(items, copies, count, data, error);
+	if (table == NULL)
+		return NULL;
+	/* M11 (U11.3): librefall's own templates; a broken table is reported
+	 * and leaves the classic ones (the game still runs) */
+	if (lf_item_template_table_add_custom_items(table, tables, &custom_error) < 0)
+		g_warning("items: %s", custom_error->message);
+	return table;
 }
 
 /* =========================================================================
@@ -1184,4 +1215,309 @@ lf_item_template_table_get_starting_gear(LfItemTemplateTable *self)
 	g_return_val_if_fail(LF_IS_ITEM_TEMPLATE_TABLE(self), NULL);
 
 	return self->starting_gear;
+}
+
+/* =========================================================================
+ * M11 (U11.3): custom templates
+ * ========================================================================= */
+
+/* a member as a double (integers and floating values) */
+static gboolean
+member_double(
+	GVariant    *row,
+	const gchar *key,
+	gdouble     *out
+){
+	g_autoptr(GVariant) node = NULL;
+	gint64 whole;
+
+	node = lf_items_node_member(row, key);
+	if (node == NULL)
+		return FALSE;
+	if (g_variant_is_of_type(node, G_VARIANT_TYPE_DOUBLE)) {
+		*out = g_variant_get_double(node);
+		return TRUE;
+	}
+	if (!lf_items_node_int(node, &whole))
+		return FALSE;
+	*out = (gdouble)whole;
+	return TRUE;
+}
+
+/* a string member, NULL when missing */
+static gchar *
+member_string(
+	GVariant    *row,
+	const gchar *key
+){
+	g_autoptr(GVariant) node = NULL;
+	const gchar *text;
+
+	node = lf_items_node_member(row, key);
+	text = node != NULL ? lf_items_node_string(node) : NULL;
+	return text != NULL ? g_strdup(text) : NULL;
+}
+
+/*
+ * staged custom row: validated whole before anything is added, so a
+ * malformed table leaves the template table as it was
+ */
+typedef struct {
+	gint            index;
+	gint            base;
+	gchar          *id;
+	gchar          *cover;
+	LfItemTemplate  template;   /* name owned */
+} StagedCustom;
+
+static void
+staged_custom_clear(gpointer data)
+{
+	StagedCustom *staged;
+
+	staged = (StagedCustom *)data;
+	g_free(staged->id);
+	g_free(staged->cover);
+	g_free(staged->template.name);
+}
+
+/* parses one "custom-items" row into @staged */
+static gboolean
+stage_custom(
+	LfItemTemplateTable  *self,
+	const gchar          *key,
+	GVariant             *row,
+	StagedCustom         *staged,
+	GError              **error
+){
+	const LfItemTemplate *base;
+	gchar *end;
+	gint64 index;
+	gint64 base_index;
+	gdouble weight;
+	gdouble price;
+	gdouble hit_points;
+	gdouble enchantment;
+	g_autoptr(GVariant) base_node = NULL;
+
+	index = g_ascii_strtoll(key, &end, 10);
+	if (end == key || *end != '\0' || index < (gint64)self->templates->len || index > 4095) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "custom-items: \"%s\" is not a free template index", key);
+		return FALSE;
+	}
+	base_node = lf_items_node_member(row, "base");
+	if (!lf_items_node_int(base_node, &base_index)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "custom-items: %s has no base", key);
+		return FALSE;
+	}
+	staged->index = (gint)index;
+	staged->base = (gint)base_index;
+	staged->id = member_string(row, "id");
+	staged->cover = member_string(row, "cover");
+	staged->template.name = member_string(row, "name");
+	if (staged->id == NULL || staged->template.name == NULL ||
+	    !member_double(row, "weight", &weight) || !member_double(row, "price", &price) ||
+	    !member_double(row, "hit-points", &hit_points) ||
+	    !member_double(row, "enchantment-points", &enchantment) ||
+	    weight < 0.0 || price < 0.0 || hit_points < 1.0 || enchantment < 0.0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "custom-items: %s needs id, name, weight, price, hit-points and enchantment-points", key);
+		return FALSE;
+	}
+	if (staged->cover == NULL)
+		staged->cover = g_strdup("");
+	if (g_strcmp0(staged->cover, "") != 0 && g_strcmp0(staged->cover, "chain") != 0 &&
+	    g_strcmp0(staged->cover, "leather") != 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "custom-items: %s: unknown cover \"%s\"",
+		            key, staged->cover);
+		return FALSE;
+	}
+	/* a base outside this template set is skipped, not an error */
+	base = lf_item_template_table_get_template(self, staged->base);
+	if (base == NULL || lf_item_template_table_is_custom(self, staged->base))
+		return TRUE;
+	g_free(staged->template.name);
+	staged->template = *base;
+	staged->template.index = staged->index;
+	staged->template.name = member_string(row, "name");
+	staged->template.base_weight = weight;
+	staged->template.base_price = (gint)price;
+	staged->template.hit_points = (gint)hit_points;
+	staged->template.enchantment_points = (gint)enchantment;
+	staged->template.file_offset = -1;
+	return TRUE;
+}
+
+gint
+lf_item_template_table_add_custom_items(
+	LfItemTemplateTable  *self,
+	LfTables             *tables,
+	GError              **error
+){
+	g_autoptr(GArray) staged = NULL;
+	g_autoptr(GVariant) rows = NULL;
+	GVariantIter iter;
+	GVariant *data;
+	const gchar *key;
+	GVariant *row;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ITEM_TEMPLATE_TABLE(self), -1);
+	g_return_val_if_fail(LF_IS_TABLES(tables), -1);
+	g_return_val_if_fail(error == NULL || *error == NULL, -1);
+
+	if (self->custom->len > 0)
+		return (gint)self->custom->len;
+	data = lf_tables_get_data(tables, "custom-items");
+	rows = data != NULL ? lf_items_node_member(data, "custom-items") : NULL;
+	if (rows == NULL)
+		return 0;
+	if (!g_variant_is_of_type(rows, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "custom-items: not a mapping");
+		return -1;
+	}
+
+	/* --- stage every row --- */
+	staged = g_array_new(FALSE, TRUE, sizeof(StagedCustom));
+	g_array_set_clear_func(staged, staged_custom_clear);
+	g_variant_iter_init(&iter, rows);
+	while (g_variant_iter_next(&iter, "{&sv}", &key, &row)) {
+		StagedCustom entry;
+		g_autoptr(GVariant) owned = NULL;
+		gboolean ok;
+
+		owned = unbox(row);
+		memset(&entry, 0, sizeof(entry));
+		ok = stage_custom(self, key, owned, &entry, error);
+		g_array_append_val(staged, entry);
+		if (!ok)
+			return -1;
+		for (i = 0; i + 1 < staged->len; i++) {
+			const StagedCustom *other;
+
+			other = &g_array_index(staged, StagedCustom, i);
+			if (other->index == entry.index || g_strcmp0(other->id, entry.id) == 0) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+				            "custom-items: %s repeats an index or the id \"%s\"", key, entry.id);
+				return -1;
+			}
+		}
+	}
+
+	/* --- add them (blank templates fill the gaps) --- */
+	for (i = 0; i < staged->len; i++) {
+		StagedCustom *entry;
+		TemplateInfo info;
+		CustomItem custom;
+
+		entry = &g_array_index(staged, StagedCustom, i);
+		if (entry->template.index != entry->index)
+			continue;   /* its base is not in this set */
+		while ((gint)self->templates->len <= entry->index) {
+			LfItemTemplate blank;
+			TemplateInfo none;
+
+			memset(&blank, 0, sizeof(blank));
+			blank.index = (gint)self->templates->len;
+			blank.name = g_strdup("");
+			blank.file_offset = -1;
+			g_array_append_val(self->templates, blank);
+			memset(&none, 0, sizeof(none));
+			none.group = LF_ITEM_GROUP_NONE;
+			none.group_index = -1;
+			none.weapon_type = LF_WEAPON_TYPE_NONE;
+			none.skill = LF_SKILL_NONE;
+			g_array_append_val(self->info, none);
+		}
+		/* the template takes the staged name's ownership */
+		g_free(g_array_index(self->templates, LfItemTemplate, entry->index).name);
+		g_array_index(self->templates, LfItemTemplate, entry->index) = entry->template;
+		entry->template.name = NULL;
+		info = g_array_index(self->info, TemplateInfo, entry->base);
+		g_array_index(self->info, TemplateInfo, entry->index) = info;
+
+		custom.index = entry->index;
+		custom.base = entry->base;
+		custom.id = g_steal_pointer(&entry->id);
+		custom.cover = g_steal_pointer(&entry->cover);
+		g_array_append_val(self->custom, custom);
+	}
+	return (gint)self->custom->len;
+}
+
+gboolean
+lf_item_template_table_is_custom(
+	LfItemTemplateTable *self,
+	gint                 template_index
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ITEM_TEMPLATE_TABLE(self), FALSE);
+
+	for (i = 0; i < self->custom->len; i++)
+		if (g_array_index(self->custom, CustomItem, i).index == template_index)
+			return TRUE;
+	return FALSE;
+}
+
+gint
+lf_item_template_table_get_base(
+	LfItemTemplateTable *self,
+	gint                 template_index
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ITEM_TEMPLATE_TABLE(self), -1);
+
+	for (i = 0; i < self->custom->len; i++)
+		if (g_array_index(self->custom, CustomItem, i).index == template_index)
+			return g_array_index(self->custom, CustomItem, i).base;
+	if (template_index < 0 || template_index >= (gint)self->templates->len)
+		return -1;
+	/* a blank between FALL.EXE's and the custom ones is no template */
+	if (g_array_index(self->info, TemplateInfo, template_index).group == LF_ITEM_GROUP_NONE &&
+	    g_array_index(self->templates, LfItemTemplate, template_index).file_offset == -1)
+		return -1;
+	return template_index;
+}
+
+gint
+lf_item_template_table_find_custom(
+	LfItemTemplateTable  *self,
+	const gchar          *id,
+	const gchar         **out_cover
+){
+	guint i;
+
+	if (out_cover != NULL)
+		*out_cover = "";
+	g_return_val_if_fail(LF_IS_ITEM_TEMPLATE_TABLE(self), -1);
+
+	for (i = 0; id != NULL && i < self->custom->len; i++) {
+		const CustomItem *custom;
+
+		custom = &g_array_index(self->custom, CustomItem, i);
+		if (g_strcmp0(custom->id, id) == 0) {
+			if (out_cover != NULL)
+				*out_cover = custom->cover;
+			return custom->index;
+		}
+	}
+	return -1;
+}
+
+gchar **
+lf_item_template_table_list_custom(LfItemTemplateTable *self)
+{
+	GPtrArray *ids;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ITEM_TEMPLATE_TABLE(self), NULL);
+
+	ids = g_ptr_array_new();
+	for (i = 0; i < self->custom->len; i++)
+		g_ptr_array_add(ids, g_strdup(g_array_index(self->custom, CustomItem, i).id));
+	g_ptr_array_add(ids, NULL);
+	return (gchar **)g_ptr_array_free(ids, FALSE);
 }

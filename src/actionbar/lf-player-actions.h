@@ -144,10 +144,12 @@ lf_player_actions_item_is_usable(
  * The inventory window's use (Daggerfall Unity UseItem): a potion is
  * drunk (one bottle less), an item with a "used" power runs it, a
  * wearable is put on or taken off, a quest item shows its "used"
- * message; then %LF_HOOK_INVENTORY_CHANGED.
+ * message; then %LF_HOOK_INVENTORY_CHANGED.  M11 (U11.3): first
+ * %LF_HOOK_ITEM_USED (lf_player_actions_emit_item_used()); a mod that
+ * consumes it has used the item ("mod").
  *
  * Returns: (transfer none) (nullable): what happened ("drink", "use",
- *   "equip", "unequip", "read"); %NULL with %LF_ERROR_NOT_ALLOWED (the
+ *   "equip", "unequip", "read", "mod"); %NULL with %LF_ERROR_NOT_ALLOWED (the
  *   game's reason, or an item that cannot be used)
  */
 const gchar *
@@ -171,6 +173,26 @@ lf_player_actions_notify_inventory(
 	LfSession   *session,
 	const gchar *reason,
 	LfItem      *item
+);
+
+/**
+ * lf_player_actions_emit_item_used:
+ * @session: a session
+ * @item: a carried item the player uses
+ *
+ * M11 (U11.3): emits %LF_HOOK_ITEM_USED (consumable; subject the item;
+ * fields "uid", "template", "group" (#LfItemGroup nick), "group-index",
+ * "name", "count") before any classic use, for the inventory window and
+ * lf_player_actions_use_item() alike.  A handler that consumes it has
+ * used the item (Roleplay & Realism's bandage); the caller then reports
+ * %LF_HOOK_INVENTORY_CHANGED with reason "use".
+ *
+ * Returns: %TRUE when a handler consumed the use
+ */
+gboolean
+lf_player_actions_emit_item_used(
+	LfSession *session,
+	LfItem    *item
 );
 
 G_END_DECLS

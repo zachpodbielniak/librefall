@@ -89,7 +89,8 @@ G_BEGIN_DECLS
 	X(look) \
 	X(explore) \
 	X(gear) \
-	X(foes)
+	X(foes) \
+	X(rules)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -103,7 +104,7 @@ G_BEGIN_DECLS
                                      "talk", "society", "economy", "crime", "special", "nav", \
                                      "mainquest", "guidance", "actionbar", "macro", "slash", "camera", \
                                      "hud", "character", "achievements", "agent", "mod", "console", "look", \
-                                     "explore", "gear", "foes", NULL }
+                                     "explore", "gear", "foes", "rules", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {

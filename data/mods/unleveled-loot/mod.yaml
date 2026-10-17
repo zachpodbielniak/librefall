@@ -1,0 +1,46 @@
+# unleveled-loot/mod.yaml - a built-in mod: Unleveled Loot
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Built in (data/mods): off until switched on.  A port of Unleveled
+# Loot 1.1.2 for Daggerfall Unity (Ralzar, MIT; docs/licenses.org) onto
+# the formula-loot-material and loot-generated hooks.  See
+# docs/mods/unleveled-loot.org.
+
+id: unleveled-loot
+name: "Unleveled Loot"
+version: "1.1.2"
+author: "Ralzar (port: Zach Podbielniak)"
+description: "Loot, shop stock and foes' kit take their materials from Luck, the shop's quality and the dungeon instead of your level; Daedra and orcs may drop their own metal; bodies' gold no longer grows with your level."
+type: script
+entry_point: main.lua
+
+settings:
+  - name: corpse-gold
+    type: bool
+    default: true
+    label: "Unleveled gold"
+    description: "A body's gold is divided by your level and multiplied by a roll on your Luck."
+  - name: daedric-drops
+    type: bool
+    default: true
+    label: "Daedric drops"
+    description: "Daedra may leave a daedric weapon or piece of armour."
+  - name: orcish-drops
+    type: bool
+    default: true
+    label: "Orcish drops"
+    description: "Orcs may leave an orcish weapon or piece of armour."
+  - name: switch-from
+    type: enum
+    default: none
+    choices: [none, iron, steel, silver, elven, dwarven, mithril, adamantium, ebony, orcish, daedric]
+    label: "Swap a material"
+    description: "Whenever this material would drop..."
+  - name: switch-to
+    type: enum
+    default: iron
+    choices: [iron, steel, silver, elven, dwarven, mithril, adamantium, ebony, orcish, daedric]
+    label: "...drop this one instead"
+    description: "The material that replaces the one above."

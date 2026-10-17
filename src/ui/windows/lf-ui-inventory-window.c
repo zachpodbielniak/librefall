@@ -1139,6 +1139,17 @@ use_item(
 	hold = (LfItem *)g_object_ref(item);
 	manager = lf_entity_get_effects(LF_ENTITY(ctx->player));
 
+	/* --- M11 (U11.3): a mod's use (Roleplay & Realism's bandage) --- */
+	{
+		g_autoptr(LfSession) session = NULL;
+
+		session = lf_ui_windows_get_session(w);
+		if (session != NULL && lf_player_actions_emit_item_used(session, item)) {
+			lf_ui_win_inventory_changed(w, "use", item);
+			return;
+		}
+	}
+
 	/* --- potions --- */
 	if (lf_item_get_potion_recipe(item) != 0 &&
 	    lf_item_get_group(item) == LF_ITEM_GROUP_USELESS_ITEMS1) {

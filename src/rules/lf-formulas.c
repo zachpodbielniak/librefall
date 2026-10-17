@@ -52,6 +52,9 @@ G_DEFINE_ENUM_TYPE(LfEnemyGroup, lf_enemy_group,
 #define ARMOR_MATERIAL_CHAIN (0x0100)
 #define ARMOR_MATERIAL_PLATE (0x0200)
 
+/* DFU WeaponMaterialTypes: Iron .. Daedric */
+#define WEAPON_MATERIAL_COUNT (10)
+
 /* DFU ToleranceFlags */
 #define TOLERANCE_FLAG_IMMUNE            (1u)
 #define TOLERANCE_FLAG_RESISTANT         (2u)
@@ -60,6 +63,24 @@ G_DEFINE_ENUM_TYPE(LfEnemyGroup, lf_enemy_group,
 
 /* FormulaHelper.classicFrameUpdate: classic frame updates per second */
 #define CLASSIC_FRAME_UPDATE (980.0f)
+
+/*
+ * M11 (U11.3): the attack being rolled, for the formula reports of
+ * formula-to-hit and formula-attack-damage (the rule mods read the
+ * weapon, its draw and the struck armour).  The formulas run on the
+ * main thread only (lf-formula-hooks.c), so one static is enough; it
+ * is set by lf_formulas_calculate_attack() and lf_formulas_calculate_
+ * attack_full() and cleared when the roll ends.
+ */
+typedef struct {
+	gint     weapon_template;   /* -1: none (fists, natural attacks) */
+	gint     weapon_material;   /* -1: none */
+	gint     anim_ms;           /* weapon_anim_time in ms; a bow's draw */
+	gboolean two_handed;
+	gint     material_to_hit;   /* the material's part of the chance */
+} AttackContext;
+
+static AttackContext attack_context = { -1, -1, 0, FALSE, 0 };
 
 /* --- helpers --- */
 
@@ -877,6 +898,8 @@ lf_formulas_armor_to_hit(
 		lf_hook_event_set_object(event, "target", G_OBJECT(target));
 		lf_hook_event_set_string(event, "body-part", lf_enum_to_nick(LF_TYPE_BODY_PART, (gint)body_part));
 		lf_hook_event_set_boolean(event, "player", LF_IS_PLAYER(target));
+		/* M11 (U11.3): who is struck */
+		lf_hook_event_set_string(event, "kind", lf_enum_to_nick(LF_TYPE_ENTITY_KIND, (gint)lf_entity_get_kind(target)));
 		value = lf_formula_hooks_finish_int(event, value);
 	}
 	return value;
@@ -998,6 +1021,18 @@ successful_hit(
 		lf_hook_event_set_object(event, "target", G_OBJECT(target));
 		lf_hook_event_set_string(event, "body-part", lf_enum_to_nick(LF_TYPE_BODY_PART, (gint)body_part));
 		lf_hook_event_set_boolean(event, "player", LF_IS_PLAYER(attacker));
+		/* M11 (U11.3): the kinds, the weapon, its material's share, a bow's draw */
+		lf_hook_event_set_string(event, "attacker-kind",
+		                         lf_enum_to_nick(LF_TYPE_ENTITY_KIND, (gint)lf_entity_get_kind(attacker)));
+		lf_hook_event_set_string(event, "target-kind",
+		                         lf_enum_to_nick(LF_TYPE_ENTITY_KIND, (gint)lf_entity_get_kind(target)));
+		lf_hook_event_set_int(event, "weapon-template", attack_context.weapon_template);
+		lf_hook_event_set_int(event, "weapon-material", attack_context.weapon_material);
+		lf_hook_event_set_int(event, "material-to-hit", attack_context.material_to_hit);
+		lf_hook_event_set_int(event, "anim-time", attack_context.anim_ms);
+		lf_hook_event_set_boolean(event, "bow", attack_context.weapon_template >= 0 &&
+		                          lf_formulas_weapon_template_skill(attack_context.weapon_template) ==
+		                          LF_SKILL_ARCHERY);
 		chance = lf_formula_hooks_finish_int(event, chance);
 		chance = CLAMP(chance, 0, 100);
 	}
@@ -1135,6 +1170,79 @@ monster_attack_range(
  * DFU's (body part, then per branch the hit roll, damage, backstab), so
  * a seed replays the same fight.
  */
+/*
+ * armor_cover:
+ * M11 (U11.3): what covers @part of @target: "none", "leather",
+ * "chain", "plate" (with its metal in @out_metal) for an entity with
+ * equipment, "hide" for a monster (its natural armour).
+ */
+static const gchar *
+armor_cover(
+	LfEntity   *target,
+	LfBodyPart  part,
+	gint       *out_metal
+){
+	LfEquipTable *equipment;
+	LfItem *piece;
+	gint material;
+
+	*out_metal = -1;
+	if (lf_entity_get_kind(target) == LF_ENTITY_KIND_MONSTER)
+		return "hide";
+	equipment = lf_entity_get_equipment(target);
+	piece = equipment != NULL ? lf_equip_table_get_item(equipment, lf_formulas_body_part_equip_slot(part)) : NULL;
+	if (piece == NULL || lf_item_get_group(piece) != LF_ITEM_GROUP_ARMOR || lf_item_is_shield(piece))
+		return "none";
+	material = lf_item_get_material(piece);
+	if (material >= ARMOR_MATERIAL_PLATE) {
+		*out_metal = material - ARMOR_MATERIAL_PLATE;
+		return "plate";
+	}
+	if (material >= ARMOR_MATERIAL_CHAIN)
+		return "chain";
+	return "leather";
+}
+
+/*
+ * report_attack:
+ * M11 (U11.3): the fields of formula-attack-damage the rule mods read:
+ * the weapon's material, skill, hands and a bow's draw, the attacker's
+ * strength and its classic damage modifier, the struck part's armour
+ * value and what covers it.
+ */
+static void
+report_attack(
+	LfHookEvent *event,
+	LfEntity    *attacker,
+	LfEntity    *target,
+	LfBodyPart   part,
+	gint         weapon_template,
+	gint         weapon_material,
+	LfSkill      skill
+){
+	const gchar *cover;
+	gint metal;
+	gint strength;
+
+	strength = attr(attacker, LF_ATTRIBUTE_STRENGTH);
+	cover = armor_cover(target, part, &metal);
+	lf_hook_event_set_int(event, "weapon-material", weapon_template >= 0 ? weapon_material : -1);
+	lf_hook_event_set_string(event, "weapon-skill", lf_enum_to_nick(LF_TYPE_SKILL, (gint)skill));
+	lf_hook_event_set_boolean(event, "two-handed", weapon_template >= 0 && attack_context.two_handed);
+	lf_hook_event_set_boolean(event, "bow", skill == LF_SKILL_ARCHERY);
+	lf_hook_event_set_int(event, "anim-time", attack_context.anim_ms);
+	lf_hook_event_set_int(event, "strength", strength);
+	lf_hook_event_set_int(event, "damage-modifier", lf_formulas_damage_modifier(strength));
+	lf_hook_event_set_boolean(event, "target-player", LF_IS_PLAYER(target));
+	lf_hook_event_set_string(event, "attacker-kind",
+	                         lf_enum_to_nick(LF_TYPE_ENTITY_KIND, (gint)lf_entity_get_kind(attacker)));
+	lf_hook_event_set_string(event, "target-kind",
+	                         lf_enum_to_nick(LF_TYPE_ENTITY_KIND, (gint)lf_entity_get_kind(target)));
+	lf_hook_event_set_int(event, "armor", lf_entity_get_armor_value(target, part));
+	lf_hook_event_set_string(event, "armor-material", cover);
+	lf_hook_event_set_int(event, "armor-metal", metal);
+}
+
 void
 lf_formulas_calculate_attack_full(
 	LfEntity            *attacker,
@@ -1189,6 +1297,10 @@ lf_formulas_calculate_attack_full(
 			weapon_template = -1;
 	}
 
+	/* M11 (U11.3): the weapon the reports name (none for a natural attack) */
+	attack_context.weapon_template = weapon_template;
+	attack_context.weapon_material = weapon_template >= 0 ? weapon_material : -1;
+
 	/* 2. minimum metal; the attack skill */
 	if (weapon_template >= 0) {
 		gint min_metal;
@@ -1203,6 +1315,8 @@ lf_formulas_calculate_attack_full(
 			min_metal = MAX(min_metal, MATERIAL_SILVER);
 		if (min_metal > MAX(weapon_material, 0)) {
 			out_result->ineffective = TRUE;
+			attack_context.weapon_template = -1;
+			attack_context.weapon_material = -1;
 			return;
 		}
 		skill = lf_formulas_weapon_template_skill(weapon_template);
@@ -1269,6 +1383,7 @@ lf_formulas_calculate_attack_full(
 	} else {
 		/* 5c. weapons */
 		chance += lf_formulas_weapon_to_hit(weapon_material);
+		attack_context.material_to_hit = lf_formulas_weapon_to_hit(weapon_material);
 		if (successful_hit(attacker, target, chance, out_result->body_part,
 		                   random, &critical)) {
 			out_result->hit = TRUE;
@@ -1289,11 +1404,16 @@ lf_formulas_calculate_attack_full(
 		lf_hook_event_set_int(event, "weapon-template", weapon_template);
 		lf_hook_event_set_string(event, "body-part",
 		                         lf_enum_to_nick(LF_TYPE_BODY_PART, (gint)out_result->body_part));
+		report_attack(event, attacker, target, out_result->body_part, weapon_template, weapon_material,
+		              skill);
 		damage = lf_formula_hooks_finish_int(event, damage);
 	}
 
 	out_result->damage = MAX(0, damage);
 	out_result->critical = critical;
+	attack_context.material_to_hit = 0;
+	attack_context.weapon_template = -1;
+	attack_context.weapon_material = -1;
 }
 
 void
@@ -1312,7 +1432,6 @@ lf_formulas_calculate_attack(
 	gint weapon_template;
 	gint weapon_material;
 
-	(void)weapon_anim_time;
 	g_return_if_fail(out_result != NULL);
 	g_return_if_fail(weapon == NULL || LF_IS_ITEM(weapon));
 
@@ -1320,9 +1439,15 @@ lf_formulas_calculate_attack(
 	target_mobile = LF_IS_ENEMY(target) ? lf_enemy_get_definition(LF_ENEMY(target)) : NULL;
 	weapon_template = weapon != NULL ? lf_item_get_template_index(weapon) : -1;
 	weapon_material = weapon != NULL ? lf_item_get_material(weapon) : -1;
+	/* M11 (U11.3): what the formula reports tell the rule mods */
+	attack_context.anim_ms = isfinite(weapon_anim_time) && weapon_anim_time > 0.0f
+	                         ? (gint)(weapon_anim_time * 1000.0f + 0.5f) : 0;
+	attack_context.two_handed = weapon != NULL && lf_item_is_two_handed(weapon);
 	lf_formulas_calculate_attack_full(attacker, attacker_mobile, target, target_mobile,
 	                                  weapon_template, weapon_material, swing,
 	                                  enemy_facing_away, random, out_result);
+	attack_context.anim_ms = 0;
+	attack_context.two_handed = FALSE;
 	/* M11: the weapon's own damage affixes and hones (nothing for a
 	 * classic weapon) on a hit that did damage */
 	if (weapon != NULL && out_result->damage > 0)
@@ -1483,8 +1608,13 @@ lf_formulas_modify_effect_amount(
 
 /* --- items --- */
 
-gint
-lf_formulas_random_weapon_material(
+/*
+ * classic_weapon_material:
+ * FormulaHelper.RandomMaterial without the M11 hook: the armour roll's
+ * plate arm uses it too, so a mod sees one report per piece.
+ */
+static gint
+classic_weapon_material(
 	gint      player_level,
 	LfRandom *random
 ){
@@ -1529,22 +1659,66 @@ lf_formulas_random_weapon_material(
 	return material;
 }
 
+/*
+ * report_material:
+ * M11 (U11.3): the rolled material through formula-loot-material
+ * ("kind" weapon or armor, "level" the level it was rolled for); a
+ * handler's value outside the kind's range keeps the classic one.
+ */
+static gint
+report_material(
+	const gchar *kind,
+	gint         player_level,
+	gint         material
+){
+	LfHookEvent *event;
+	gint value;
+	gboolean armor;
+
+	event = lf_formula_hooks_begin(LF_HOOK_FORMULA_LOOT_MATERIAL);
+	if (event == NULL)
+		return material;
+	armor = g_strcmp0(kind, "armor") == 0;
+	lf_hook_event_set_string(event, "kind", kind);
+	lf_hook_event_set_int(event, "level", player_level);
+	value = lf_formula_hooks_finish_int(event, material);
+	if (!armor && value >= 0 && value < WEAPON_MATERIAL_COUNT)
+		return value;
+	if (armor && (value == 0 || value == ARMOR_MATERIAL_CHAIN ||
+	              (value >= ARMOR_MATERIAL_PLATE && value < ARMOR_MATERIAL_PLATE + WEAPON_MATERIAL_COUNT)))
+		return value;
+	return material;
+}
+
+gint
+lf_formulas_random_weapon_material(
+	gint      player_level,
+	LfRandom *random
+){
+	g_return_val_if_fail(LF_IS_RANDOM(random), 0);
+
+	return report_material("weapon", player_level, classic_weapon_material(player_level, random));
+}
+
 gint
 lf_formulas_random_armor_material(
 	gint      player_level,
 	LfRandom *random
 ){
 	gint roll;
+	gint material;
 
 	g_return_val_if_fail(LF_IS_RANDOM(random), 0);
 
 	roll = lf_random_dice100(random);
+	material = 0;
 	if (roll >= 70) {
 		if (roll >= 90)
-			return ARMOR_MATERIAL_PLATE + lf_formulas_random_weapon_material(player_level, random);
-		return ARMOR_MATERIAL_CHAIN;
+			material = ARMOR_MATERIAL_PLATE + classic_weapon_material(player_level, random);
+		else
+			material = ARMOR_MATERIAL_CHAIN;
 	}
-	return 0;
+	return report_material("armor", player_level, material);
 }
 
 gboolean

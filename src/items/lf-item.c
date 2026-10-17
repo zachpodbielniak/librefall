@@ -203,6 +203,9 @@ template_of(LfItem *self)
  * DFU DaggerfallUnityItem.SetItem: the template's values, full
  * condition, one item, no material, a new uid.
  */
+/* M11 (U11.3): a custom template to build instead of the group's, -1 none */
+static gint custom_template = -1;
+
 static LfItem *
 create_plain(
 	LfItemTemplateTable  *templates,
@@ -215,6 +218,9 @@ create_plain(
 	gint template_index;
 
 	template_index = lf_item_template_table_lookup(templates, group, group_index);
+	/* a custom template shares its base's group index (lf_item_new_custom()) */
+	if (custom_template >= 0)
+		template_index = custom_template;
 	template = lf_item_template_table_get_template(templates, template_index);
 	if (template == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
@@ -373,6 +379,38 @@ lf_item_new_with_gender(
 		break;
 	}
 	return (LfItem *)g_steal_pointer(&self);
+}
+
+/*
+ * lf_item_new_custom:
+ * M11 (U11.3): the item of a custom template is built as its base would
+ * be (the same group, group index, material rules), from the custom
+ * template's own name, weight, price and hit points.
+ */
+LfItem *
+lf_item_new_custom(
+	LfItemTemplateTable  *templates,
+	gint                  template_index,
+	gint                  material,
+	gboolean              female,
+	GError              **error
+){
+	LfItem *item;
+	LfItemGroup group;
+	gint group_index;
+
+	g_return_val_if_fail(LF_IS_ITEM_TEMPLATE_TABLE(templates), NULL);
+	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
+
+	if (!lf_item_template_table_is_custom(templates, template_index)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "template %d is not a custom template", template_index);
+		return NULL;
+	}
+	group = lf_item_template_table_get_group(templates, template_index, &group_index);
+	custom_template = template_index;
+	item = lf_item_new_with_gender(templates, group, group_index, material, female, error);
+	custom_template = -1;
+	return item;
 }
 
 LfItem *
@@ -1227,7 +1265,11 @@ lf_item_new_from_state(
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "item state: bad weight");
 		return NULL;
 	}
-	if (lf_item_template_table_lookup(templates, (LfItemGroup)group, group_index) != template_index ||
+	/* M11 (U11.3): a custom template stands at its base's group index */
+	if ((lf_item_template_table_lookup(templates, (LfItemGroup)group, group_index) != template_index &&
+	     !(lf_item_template_table_is_custom(templates, template_index) &&
+	       lf_item_template_table_lookup(templates, (LfItemGroup)group, group_index) ==
+	       lf_item_template_table_get_base(templates, template_index))) ||
 	    template_index < 0) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "item state: template %d is not group %d index %d of these templates",

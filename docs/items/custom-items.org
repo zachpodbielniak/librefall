@@ -1,0 +1,38 @@
+#+title: Custom item templates
+#+description: librefall's own item templates past FALL.EXE's (data/tables/custom-items.yaml): how they copy a base template, never roll in classic loot, are built, saved and loaded, and the API (M11, U11.3)
+#+authors: Zach Podbielniak
+#+categories: librefall items m11
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+Rule mods hand out pieces Daggerfall does not have (Roleplay & Realism: Items' new weapons and armour, [[file:../mods/roleplay-realism.org][mods/roleplay-realism.org]]).  Daggerfall Unity registers such custom items past the classic 288 templates; librefall does the same from a table, =data/tables/custom-items.yaml=, under its own names and with no art of its own.
+
+* The table
+
+Keys are template indices past the classic ones (513 .. as in Daggerfall Unity); each row has =id= (the stable name scripts use), =name=, =base= (a classic template), =weight= (kg), =price=, =hit-points=, =enchantment-points= and an optional =cover= (=chain= or =leather=: what an armour piece is made of when a mod hands it out).  The weapons' damage and skill are rows of =data/tables/weapons.yaml= under the same index.
+
+| Index | Id | Name | Base |
+|-------+----+------+------|
+| 513 | =woodsmans-axe= | Woodsman's Axe | 127 battle axe (one-handed) |
+| 514 | =hand-flail= | Hand Flail | 124 mace (one-handed, blunt) |
+| 515 | =ring-shirt= | Ring Shirt | 102 cuirass (chain) |
+| 516 | =ring-leggings= | Ring Leggings | 104 greaves (chain) |
+| 517, 518 | =left-ring-mantle=, =right-ring-mantle= | Left / Right Ring Mantle | 105, 106 pauldrons (chain) |
+| 519 | =ring-boots= | Ring Boots | 108 boots (chain) |
+| 520 | =padded-jerkin= | Padded Jerkin | 102 cuirass (leather) |
+| 521 | =padded-leggings= | Padded Leggings | 104 greaves (leather) |
+
+* How they work
+
+=lf_item_template_table_add_custom_items()= (=src/items/lf-item-template-table.h=; =lf_item_template_table_new()= calls it with its tables) validates the whole table first (a free index above the classic ones, an id, a name and the numbers, a known cover, no index or id twice; =LF_ERROR_INVALID_DATA= and nothing added otherwise), then copies each base template (its group, group index, equip rule, hands, weapon type, skill, shield data and pictures) to the custom index with the row's own name and numbers.  The indices between the classic ones and the first custom one are blank templates of no group.  A row whose base is not in the template set (a synthetic one) is skipped.
+
+The classic group layout keeps the base at its group index, so classic loot, shops and foes' kit never roll a custom piece: only a mod hands one out (=lf.rules.give=, =lf.rules.loot_add=, [[file:../mods/scripting-api.org][mods/scripting-api.org]]).  The item builder builds one as its base would be built (=lf_item_builder_create_weapon()= / =_create_armor()= through =lf_item_new_custom()=: the material rules, the variants) with the custom template's numbers; its name is the template's (="Steel Woodsman's Axe"=).  An item saves its template index as always; =lf_item_new_from_state()= accepts a custom template at its base's group index.  The templates are always registered, so a saved piece loads with its mod off; the item state's layout does not change.
+
+Lookups: =lf_item_template_table_is_custom()=, =_get_base()= (the base of a custom template, the index itself for a classic one, -1 for none or a blank), =_find_custom()= (by id, with the cover), =_list_custom()=.
+
+* Tests
+
+=/builtin-mods/custom-items= in =tests/test-builtin-mods.c=: registration (nine, a second call adds nothing), the copied group, slot and skill, the name and weight, the base still at its group index, a blank gap, the weapons' damage rows, a built axe's name and its save round trip, the ring shirt's cover and slot, and two malformed tables (an id twice, an index among the classic ones) refused with nothing added.

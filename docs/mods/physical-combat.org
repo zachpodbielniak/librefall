@@ -1,0 +1,24 @@
+#+title: Physical combat (built-in mod)
+#+description: The built-in mod physical-combat: armour as damage reduction instead of a lower chance to be hit, weapons against armour, strength in two hands; librefall's own rules after the idea of Kirk.O's Physical Combat and Armor Overhaul (M11, U11.3)
+#+authors: Zach Podbielniak
+#+categories: librefall mods rules combat m11
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+In Daggerfall armour only makes a body harder to hit: the struck part's armour value (100 bare, lower with armour) is added to the attacker's chance, and a blow that lands does its whole damage.  The Physical Combat and Armor Overhaul for Daggerfall Unity (Kirk.O) turned that around.  Its repository states no licence, so =data/mods/physical-combat= is re-derived: only the idea is taken, the model and its numbers are librefall's own ([[file:../licenses.org][licenses.org]]).  Built in and off ([[file:builtin-mods.org][builtin-mods.org]]).
+
+* The rules
+
+- A person's armour (the player's, a class foe's) no longer counts against being hit: =formula-armor= reads 100 for them (=kind= =player= or =class=).  A monster's hide stays the classic chance to hit, and soaks nothing.
+- A blow that lands on a person is soaked on =formula-attack-damage=: every point the struck part's armour value lies under 100 (its armour bonus) takes =soak= hundredths of the damage away (0.5 by default: leather's 15 points 7.5 %, an iron plate piece's 35 points 17.5 %, a daedric one's 105 points 52.5 %), at most =max-soak= (75 %).  A blow that lands always does at least 1.
+- Weapons against armour (=materials=): a blunt weapon goes through plate and mail (two thirds of the soak), a fist is turned by any metal (a quarter more), an edge or an arrow by plate (a sixth more); each material step a weapon stands above a plate piece's metal takes a twentieth off the soak, each step below adds one.
+- Strength in two hands (=strength=): a two-handed weapon adds its wielder's classic damage modifier (=(Strength - 50) / 5=, floored) once more.
+
+The fields it reads are the M11 inputs of the attack formulas ([[file:../rules/formula-hooks.org][rules/formula-hooks.org]]): =armor=, =armor-material=, =armor-metal=, =weapon-skill=, =weapon-material=, =two-handed=, =damage-modifier=, =target-kind=.
+
+* Tests
+
+=/builtin-mods/physical-combat=: the player's armour off the chance to hit and a beast's kept, a beast's forced 100-point blow on a player with an armour bonus of 60 (70 taken), the cap (25 taken), a setting change at the next blow (50), and the player's blow on a beast (all 100).

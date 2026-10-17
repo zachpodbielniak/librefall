@@ -186,6 +186,7 @@ lf_motor_climbing_skill_check(
 	gfloat luck_factor;
 	gfloat t;
 	gfloat surface;
+	LfHookEvent *formula;
 
 	g_signal_emit(self, lf_player_motor_signals[LF_MOTOR_SIGNAL_SKILL_USED], 0, (gint)LF_SKILL_CLIMBING);
 	if (self->override_skill)
@@ -198,6 +199,15 @@ lf_motor_climbing_skill_check(
 	luck_factor = MAX_LUCK_FACTOR * CLAMP((gfloat)self->abilities.luck * 0.01f, 0.0f, 1.0f);
 	t = (gfloat)skill * 0.01f;
 	chance = (gint)((gfloat)base_chance + ((gfloat)100 - (gfloat)base_chance) * t + luck_factor);
+
+	/* M11 (U11.3): mods may change the chance (0 always fails, 100
+	 * always holds); "base" is the check's own, "skill" the clamped one */
+	formula = lf_formula_hooks_begin(LF_HOOK_FORMULA_CLIMB);
+	if (formula != NULL) {
+		lf_hook_event_set_int(formula, "base", base_chance);
+		lf_hook_event_set_int(formula, "skill", skill);
+		chance = CLAMP(lf_formula_hooks_finish_int(formula, chance), 0, 100);
+	}
 
 	/* Dice100.FailedRoll */
 	if (lf_random_dice100(self->random) > chance) {

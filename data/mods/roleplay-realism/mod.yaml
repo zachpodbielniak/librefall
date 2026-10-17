@@ -1,0 +1,63 @@
+# roleplay-realism/mod.yaml - a built-in mod: Roleplay & Realism's rules and items
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Built in (data/mods): off until switched on.  A port of the rule
+# modules of Roleplay & Realism 1.8 and Roleplay & Realism: Items 1.3
+# for Daggerfall Unity (Hazelnut & Ralzar, MIT; docs/licenses.org) onto
+# librefall's formula hooks; the new pieces are librefall's own
+# templates (data/tables/custom-items.yaml), drawn with the user's own
+# ARENA2 pictures.  See docs/mods/roleplay-realism.org.
+
+id: roleplay-realism
+name: "Roleplay & Realism"
+version: "1.8.0"
+author: "Hazelnut & Ralzar (port: Zach Podbielniak)"
+description: "Bows by the length of the draw, a weight that slows and tires you, weapon materials that matter less than skill, no climbing with a weapon out, bandages healing by Medical, beds to sleep in, and new weapons and mail in the loot."
+type: script
+entry_point: main.lua
+
+settings:
+  - name: archery
+    type: bool
+    default: true
+    label: "Advanced archery"
+    description: "An arrow's chance to hit and its damage follow how long the bow was drawn."
+  - name: encumbrance
+    type: bool
+    default: true
+    label: "Encumbrance effects"
+    description: "Past three quarters of what you can carry, the weight slows you and costs fatigue."
+  - name: weapon-materials
+    type: bool
+    default: true
+    label: "Weapon materials"
+    description: "A weapon's material adds less to the chance to hit, so skill stays the key."
+  - name: climbing
+    type: bool
+    default: true
+    label: "No climbing armed"
+    description: "Climbing fails with a weapon in hand."
+  - name: bandaging
+    type: bool
+    default: true
+    label: "Bandaging"
+    description: "Using a bandage heals by your Medical skill."
+  - name: bed-sleeping
+    type: bool
+    default: true
+    label: "Bed sleeping"
+    description: "Activating a bed opens the rest window."
+  - name: new-items
+    type: bool
+    default: true
+    label: "New weapons and armour"
+    description: "The woodsman's axe, the hand flail, ring mail and padded pieces turn up in loot."
+  - name: item-chance
+    type: int
+    default: 12
+    min: 0
+    max: 100
+    label: "New item chance"
+    description: "The chance in percent that a treasure pile or a body holds one of the new pieces."

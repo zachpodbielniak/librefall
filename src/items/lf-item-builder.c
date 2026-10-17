@@ -65,6 +65,10 @@ lf_item_builder_create_weapon(
 	g_return_val_if_fail(LF_IS_RANDOM(random), NULL);
 	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
 
+	/* M11 (U11.3): a custom weapon is built as its base */
+	if (lf_item_template_table_is_custom(templates, template_index) &&
+	    lf_item_template_table_get_group(templates, template_index, NULL) == LF_ITEM_GROUP_WEAPONS)
+		return lf_item_new_custom(templates, template_index, material, gender == LF_MOBILE_GENDER_FEMALE, error);
 	group_index = group_index_of(templates, LF_ITEM_GROUP_WEAPONS, template_index);
 	if (!check_index(group_index, LF_ITEM_GROUP_WEAPONS, template_index, error))
 		return NULL;
@@ -91,6 +95,15 @@ lf_item_builder_create_armor(
 	g_return_val_if_fail(LF_IS_RANDOM(random), NULL);
 	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
 
+	/* M11 (U11.3): a custom piece is built as its base */
+	if (lf_item_template_table_is_custom(templates, template_index) &&
+	    lf_item_template_table_get_group(templates, template_index, NULL) == LF_ITEM_GROUP_ARMOR) {
+		item = lf_item_new_custom(templates, template_index, material, gender == LF_MOBILE_GENDER_FEMALE,
+		                          error);
+		if (item != NULL)
+			lf_item_randomize_armor_variant(item, random);
+		return item;
+	}
 	group_index = group_index_of(templates, LF_ITEM_GROUP_ARMOR, template_index);
 	if (!check_index(group_index, LF_ITEM_GROUP_ARMOR, template_index, error))
 		return NULL;

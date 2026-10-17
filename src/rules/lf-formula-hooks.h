@@ -63,7 +63,8 @@ lf_formula_hooks_get_bus(void);
 /**
  * lf_formula_hooks_begin:
  * @point: a formula hook point (%LF_HOOK_FORMULA_TO_HIT ..
- *   %LF_HOOK_FORMULA_FALL_DAMAGE)
+ *   %LF_HOOK_FORMULA_FALL_DAMAGE, and since M11 U11.3
+ *   %LF_HOOK_FORMULA_LOOT_MATERIAL and %LF_HOOK_FORMULA_CLIMB)
  *
  * Starts one formula report: an event for @point when a bus is installed
  * and has a handler on @point, else %NULL (the fast path: nothing is
