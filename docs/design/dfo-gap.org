@@ -1,0 +1,344 @@
+#+title: Daggerfall Online gap analysis
+#+description: Every Daggerfall Online feature beyond the base game, librefall's status, whether it may be ported, what it needs, and the milestone that takes it
+#+authors: Zach Podbielniak
+#+categories: librefall design roadmap dfo
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 1.0.0
+
+* Overview
+
+Daggerfall Online (DFO, "DFO Online", working name =project-dagger=) is an MIT JavaScript/WebGL2 reimplementation of Daggerfall that began as a 1:1 port of Daggerfall Unity and, since 2026-10-14 (its =SCOPE1= decision in =bible/01-Overview/Port-Doctrine.md=), is "its own game" with Daggerfall Unity as a reference.  This audit compares it, at commit =399fe1605c= of =~/source/public/games/daggerfall/daggerfall-js-source= (2026-10-17), with librefall =v0.1.0=, which plays the whole base game at Daggerfall Unity parity ([[file:dfu-parity.org][dfu-parity.org]]).
+
+Only DFO's additions are listed; base-game features librefall already has (fast travel, discovery, DFU weather, the horse / cart / ship, holidays, the automap, Recall, classic saves) are not.  The milestone column points at [[file:../roadmap.org][roadmap.org]].
+
+** Summary
+
+- librefall has almost none of DFO's extensions: its feature layer holds =third-person-body= and =hud= only (=src/features/lf-feature-builtin.c=).  It is ahead of DFO on hermetic, certified play (=tests/certify/=), the gamepad, scripting in five languages and UI addons.
+- Many DFO systems are already prepared for in libregnum but unused by librefall: =src/profession/= (professions, recipes, gather nodes), =src/tutorial/=, =src/i18n/lrg-localization.h=, =LrgFontManager=, =LrgPostProcessor= and the colour-blind filter, =LrgMusicTrack=, glTF info, and the whole =src/mmo/= stack (TLS and DTLS services, realm, replicator, prediction, shard directory, auth, social, market, store).
+- Four pieces of infrastructure unblock most rows: formula-override hooks (combat and realism mods), a world-data replacement layer (=WorldDataReplacement=, not ported: [[file:../formats/maps.org][formats/maps.org]]), a road graph of our own, and libregnum 3D shadow maps (the last two =missing= parity rows).
+- DFO's Morrowind layer (arms, weapons and bodies from the player's own Morrowind data) is wanted: librefall writes its own readers for it rather than porting the GPLv3 =mw*= files.
+- DFO's online architecture (WebSocket relay, the longest-present player's browser runs a room) exists because its client cannot step deterministically.  librefall's seeded fixed-dt headless session can run on a server, so the plan stays server-authoritative on libregnum's =LrgMmo*= types.
+
+** Licence rules
+
+From [[file:../licenses.org][licenses.org]] and DFO's =bible/01-Overview/Mod-Registry.md=:
+
+| Verdict | Meaning |
+|---------+---------|
+| MIT | DFO's own code (=LICENSE=, Lattymoy) or an MIT vendor mod: portable with the notice kept |
+| re-derive | a vendor mod whose only grant is "permission granted to Mac", an unlicensed repository, or a decompiled-DLL port: rebuilt from its described behaviour, no code or tables taken |
+| user art | art or data we may not redistribute; supported only as files the player supplies (needs the injection work of M9) |
+| own readers | DFO's =mw*.js= Morrowind lane is OpenMW-derived GPLv3 code and is not ported; the Morrowind layer itself is planned on our own readers over the player's own Morrowind install (M9, M14) |
+
+Vendor mods by verdict:
+
+| Verdict | Mods |
+|---------+------|
+| MIT | dfu-books, dfu-quests, dfu-settings, dfu-text, dfu-icons, dfu-cursor, meanerMonsters, unleveledLoot, better-ambience (code and 29 WAVs), world-tooltips, readied-spellcasting-hands, roleplay-realism (code), roleplay-realism-items (code), travel-options (code), roads-hazelnut (code), diverse-weapons (script), immersive-footsteps (code), vorbis-fsb-setups (ISC/BSD), silkscreen-five (OFL) |
+| with credit | aquatic-sprites, detailed-ships (block patches; readme allows redistribution with credit) |
+| re-derive | project-legacy, raum-book, windmills-kamer, world-of-daggerfall, daggerfall-arena, world-events-raiding-parties, warm-ashes-ships, ambient-text, eye-of-the-beholder, handheld-torches, weapon-widget, shield-widget, come-sail-away, immersive-travel, iliac-puddle-no-more, ocean-holes, climates-calories, foraging, beautiful-villages, beautiful-cities, dynamic-skies, seasons-iliac-bay, horse-cart-and-cargo, physical-items, heat-haze, windfall, snowfall, pcaao, low-poly-trees, kings-gambit, oblivion-remaster-leveling |
+| user art | vanilla-enhanced, sands-of-the-alikr, grimoire-ui, class-skins, the diverse-weapons, roleplay-realism-items, snowfall and windfall art, Basic Roads' path masks, immersive-footsteps' clips (licence unconfirmed) |
+| own readers | weapon-sheathing (its vendored meshes are not shipped; the player's own Morrowind data is), DFO's Morrowind-body armour and clothing (steel and ebony plate, brigandine, cloak, heads, townsfolk outfits, werewolf body) |
+
+* Gaps by area
+
+Columns: status (missing / partial / done, with the librefall evidence), licence (above), needs (=lrg= = libregnum work, =server= = online, =art=, =wdr= = the world-data replacement layer), size (S / M / L), milestone.
+
+** QoL, HUD and guidance
+
+| Feature | DFO | librefall | Licence | Needs | Size | M |
+|---------+-----+-----------+---------+-------+------+---|
+| Quest herald (journal updated, quest done, last day) | =Quest-Guide-Arc= GUIDE1/3 | missing | MIT | - | S | 8 |
+| Quest tracker HUD card | GUIDE4 | missing | MIT | - | S | 8 |
+| Quest marks on compass, guidance tiers (journal / town / exact) | GUIDE5/8, =quest/questGuidance.js= | partial: automap and travel-map marks | MIT | - | M | 8 |
+| Journal entry opens the travel map (DFU =HandleQuestClicks=) | GUIDE2 | missing (base-game gap) | MIT | - | S | 8 |
+| Accessible journal (filter, sort, search, dates, text size) | GUIDE6/7 | missing | MIT | - | M | 8 |
+| Abandon and reclaim a quest | QUEST-SHELF | missing | MIT | - | M | 8 |
+| Repair active quests (re-place missing people, items, foes) | QREPAIR, =quest/questRepair.js= | missing | MIT | - | S | 8 |
+| "No" asks again (no soft-locked prompts) | =quest/noAsksAgain.js= | missing | MIT | - | S | 8 |
+| Quest building always marked when asked | =answerPipeline.js= RES-MARK | missing: =lf-talk-manager.c= rolls 35 % | MIT | - | S | 8 |
+| World tooltips / crosshair hover names | =worldTooltips.js=, =worldHover.js= | missing: HUD tooltips are buttons only | MIT | - | S | 8 |
+| Quick-loot plaque, loot stack cycling | =quickLoot.js=, =player/lootStack.js= | missing (named in =lf-feature.h=) | MIT | - | M | 8 |
+| Quickslots / hotbar (M8: World of Warcraft action bars) | =quickslots.js=, =Slots-Hotbar-Status= | missing | MIT | - | M | 8 |
+| Foe target frame | =ui/hud/hudFoeTarget.js= | missing | MIT | - | S | 8 |
+| Pickup feed | =ui/pickupFeed.js= | missing | MIT | - | S | 8 |
+| Hit numbers, damage flash | =ui/hitNumbers.js=, =damageFlash.js= | missing | MIT | - | S | 8 |
+| Interaction mode wheel | =ui/modeWheel.js= | missing | MIT | - | S | 8 |
+| Map waypoints (personal) | =map/mapWaypoints.js= | missing | MIT | - (party / guild: server) | S | 8 |
+| Way-out compass in dungeons | =wayOut.js=, =Delve-Arc= | missing | MIT | - | S | 8 |
+| Dungeon sense pulse and lever echo | =dungeon/dungeonSense.js=, =dungeonEcho.js= | missing | MIT | - | S | 8 |
+| Tutorials (first-use popups, revisitable menu) | =Tutorials=, =tutorials.js= | missing: =_TUTOR__= only; =lrg= =src/tutorial/= unused | MIT (rewrite text) | - | M | 8 |
+| Loading screens with own screenshots, gallery | =Loading-Screens=, =shotGallery.js= | partial: plain text, F11 shots | MIT | - | S | 8 |
+| Save thumbnails | =save/saveSlots.js= | partial: no screenshot written | MIT | - | S | 8 |
+| Features pane (every enhancement in one list) | =Features-Arc= | partial: Options "Enhance" tab, =--list-features= | MIT | - | S | 8 |
+| HUD layout editor (move, lock, reset pieces) | =hud/hudLayout.js= | partial: addons, undocked large HUD | MIT | - | M | 8 |
+| UI calm / separate text size | =UI-Calm= | partial: =ui.scale= | MIT | - | S | 8 |
+| Graphics presets | =graphicsPresets.js= | missing | MIT | - | S | 8 |
+| Render scale | =renderScale.js= | missing (retro target is the base) | MIT | - | S | 8 |
+| Keybinding groups, mod-registered actions | =inputActions.js= | partial: live rebind with conflicts | MIT | - | S | 8 |
+| Gamepad glyphs and cursor assist | =padGlyphs.js=, =padCursor.js= | partial: bindings, sticks, pointer | MIT | - | M | 8 |
+| Bulletin board activation (base game) | =bulletinBoard.js= | missing (base-game gap) | MIT | - | S | 8 |
+| Mages Guild library bookshelf (base game) | =bookshelf.js= | missing (M6 left) | MIT | - | S | 8 |
+| Potion maker ingredient checks (base game) | - | partial (M6 left) | MIT | - | S | 8 |
+| Animal flats' sounds near the player (base game) | =animalAmbience.js= | missing: clips named, no player | MIT | - | S | 8 |
+| Enhanced (Plus) skin: every window modern, live switch | =ui/enhanced/*=, =uiSkin.js= | partial: modern skin, fewer windows, restart to switch | MIT | - | L | 14 |
+| Held map, one map with world / town / dungeon tabs | =Held-Map-Arc=, =Enhanced-Maps-Arc= | missing | MIT (held-map art: confirm) | art | L | 10 |
+| 3D automap inked on parchment | =Dungeon-Map-3D= | partial: DFU 3D automap | MIT | lrg | M | 10 |
+| 2D floor automap, map tabs | =automap/automapFloors.js= | missing | MIT | - | M | 10 |
+| Touch controls | =ui/touch/*= | missing | MIT | - | M | not planned |
+
+** Modding, assets and localization
+
+| Feature | DFO | librefall | Licence | Needs | Size | M |
+|---------+-----+-----------+---------+-------+------+---|
+| Formula-override hooks (=FormulaHelper= as hook points) | used by R&R, PCAAO, Balance | missing: only the =damage= transform hook | - | - | M | 8 |
+| Per-mod settings (schema, defaults, Mods page) | =modSettings.js= | partial: =features:=, =mods.enabled= | MIT | - | M | 8 |
+| Script save sections (=IHasModSaveData=) | =modSaveData.js= | partial: C-only =lf_save_game_register_section()= | MIT | - | S | 8 |
+| DFU loose-file names (=TEXTURE.210_3-0.png=, =Img/=, =CifRci/=) | =textureReplacement.js= | partial: own layout, no IMG / CIF | MIT (DFU) | - | S | 9 |
+| =.dfmod= bundle reader (UnityFS) | =dfmodTextures.js= | missing | MIT | - | L | 9 |
+| Music replacement (=.ogg= per song) | =musicReplacement.js= | missing: =LrgMusicTrack= unused | MIT (DFU) | - | S | 9 |
+| Sound replacement by DFU clip name | =soundReplacer.js= | partial: by index | MIT | - | S | 9 |
+| Model replacement and added models | =Mod-Support-Arc= | missing: glTF info in =lrg= | MIT | art | M | 9 |
+| Billboard XML scale sidecars | meanerMonsters | missing | MIT | - | S | 9 |
+| UI packs and the Overhauls picker (IMG / CIF / font art) | =uiPack.js=, =overhauls.js= | missing: TEXTURE overrides only | MIT; Grimoire: user art | - | M | 9 |
+| Texture packs (Vanilla Enhanced, Sands of the Alik'r) | =vanillaEnhanced/= | partial: override mechanism | user art | - | S | 9 |
+| World-data replacement (blocks, locations, buildings) | =tools/worldDataPatch.mjs=, WD1-3 | missing ([[file:../formats/maps.org][maps.org]]) | MIT (DFU) | - | L | 9 |
+| Localization core, language setting | =Localization-Arc=, =localeCatalog.js= | missing: =lrg-localization= unused | MIT (DFO locale text is AI-drafted: not taken) | - | L | 9 |
+| DFU translation packs (=Text/*.csv=, =-LOC= quests and books) | =translationPacks.js= | missing | MIT mechanism; packs user-supplied | - | M | 9 |
+| Glyph atlas for non-ASCII text in the classic fonts | =ui/glyphFace.js= | missing | MIT | lrg (TTF atlas) | M | 9 |
+| Vendored-work registry test | =hard4_registry.test.js= | partial: =licenses.org= by hand | - | - | S | lane |
+
+** Travel, roads and steeds
+
+| Feature | DFO | librefall | Licence | Needs | Size | M |
+|---------+-----+-----------+---------+-------+------+---|
+| Road graph across the map, drawn into the terrain | =Roads= | missing | re-derive (path masks unlicensed: generate our own) | lrg (road tiles) | M | 10 |
+| Accelerated real-time travel (up to 100x, stops, inns, camps) | =Travel-Options=, =timeScale.js=, =travel/*= | missing: =travel-request= keeps an unused =walk= / =ride= slot | MIT | - | M | 10 |
+| Follow-road autopilot | =travel/travelAutopilot.js= | missing (=LfFlightPath= is a base) | MIT | roads | M | 10 |
+| Travel threat slow-down, meaningful road encounters | =travelThreat.js=, =roadEncounters.js= | missing | MIT | - | S | 10 |
+| Camp and pack encounters | =campEncounters.js= | missing: single spawns | MIT | - | S | 10 |
+| Dungeons discovered on approach | =travel/travelDungeons.js= | missing | MIT | - | S | 10 |
+| Portal Stone | =Portal-Stone= | missing | MIT | - (party follow: server) | S | 10 |
+| Travel view (lifted camera, click-to-route, far places) | =Travel-View= | missing | MIT | lrg (LOD past the grid) | L | 10 |
+| Gate carriages selling fares (Immersive Travel) | =Immersive-Travel= | missing | re-derive | wdr | M | 10 |
+| Horse and cart following in the world | =Horse-Cart-And-Cargo= | missing: riding mode and wagon inventory only | re-derive | art | M | 10 |
+| Horse care (stamina, hunger, bond) | =Horse-Care= | missing | MIT | - | M | 10 |
+| Horse coats | =Horse-Coats= | missing | MIT | - | S | 10 |
+| Three wagons, enterable caravan, rope harness | =Wagons= | missing | MIT (models: confirm) | art, lrg (ropes) | L | 10 |
+| Wagon upkeep | =Wagon-Upkeep= | missing | MIT | - | S | 10 |
+| Merchant yards (stable, wagon yard per town) | =Merchant-Yards= | missing | MIT | art, wdr | M | 10 |
+| Holdings tab (mounts, carts, ships) | =Holdings=, =fleet.js= | missing | MIT | - | M | 10 |
+| Wagon Warden | =Wagon-Warden= | missing | MIT | server | S | 18 |
+| Traveller marks, region hubs | =travellerMarks.js=, =regionHubs.js= | missing | MIT | server | S | 16 |
+
+** Loot, items and character
+
+| Feature | DFO | librefall | Licence | Needs | Size | M |
+|---------+-----+-----------+---------+-------+------+---|
+| Rarity ladder with rolled affixes | =Loot-Rarity=, =loot/lootRarity.js= | missing | MIT | - | L | 11 |
+| Legendary powers, affix kinds, signature drops | =Loot-Arc= 3-8 | missing | MIT | - | L | 11 |
+| Clothing rarity, cursed finds, hone, scrying, junk filter | =Loot-II-Arc= | missing | MIT | - | M | 11 |
+| Item lock / favourite | =item/itemLock.js= | missing | MIT | - | S | 11 |
+| Salvage, reforge, disenchant | =reforge.js= | missing | MIT | - | M | 11 |
+| Loot codex, drought (pity), creature-themed loot | =loot/lootCodex.js= | missing | MIT | - | M | 11 |
+| Loot banner | =Loot-Banner= | missing | MIT | rarity | S | 11 |
+| Gem sockets | =Gem-Sockets= | missing | MIT | - | M | 11 |
+| Elite and champion foes, loot cap, foe titles | =eliteFoes.js=, =champions.js= | missing | MIT | - | M | 11 |
+| Unleveled loot | =Unleveled-Loot= | missing | MIT | - | S | 11 |
+| Meaner Monsters | =Meaner-Monsters= | missing | MIT | - | S | 11 |
+| Roleplay & Realism rules | =Roleplay-Realism= | missing | MIT (code) | formula hooks | L | 11 |
+| Roleplay & Realism items (~60 items, bandages, enemy kit) | =Roleplay-Realism-Items= | missing | MIT (code); sprites user art | art | L | 11 |
+| Physical Combat and Armour Overhaul | =Physical-Combat-Overhaul= | missing | re-derive | formula hooks | L | 11 |
+| Balance rules (threat by location, one striking rule) | =Balance-Arc= | missing | MIT | formula hooks | M | 11 |
+| Skill softcap, master skills past 100 | =skillSoftcap.js=, =masterSkills.js= | missing | MIT | - | M | 11 |
+| Oblivion Remastered style leveling (new-game choice) | =Oblivion-Remaster-Leveling= | missing | re-derive | - | M | 11 |
+| Arcane specialisations, signature spells | =Arcane-Specialisations= | missing | MIT | - | L | 11 |
+| Death penalty respawn option | =deathPenalty.js= | missing: death to the menu | MIT | - | S | 11 |
+| Arrow supply, stuck arrows, fletching | =Arrow-Supply= | missing | MIT | lrg (stuck arrows) | M | 11 |
+| Wallet item | =Wallet= | missing | MIT | - | S | 11 |
+| Healing supply, repair kits, economy tuning | =Economy-Arc= phase 0 | missing | MIT | - | S | 11 |
+| Readied spellcasting hands | =Readied-Spellcasting-Hands= | missing | MIT | - | S | 11 |
+| Two hands (both weapons drawn, mirrored fists) | =Two-Hands= | partial: DFU alternation | MIT | lrg (weapon view) | M | 11 |
+| Hit flash, element impact sprays | =hitFlash.js=, =Enhanced-Combat-Visuals= | partial: spell trails | MIT | lrg (tint) | S | 11 |
+| Weapon glow | =Weapon-Glow= | missing | MIT | lrg (shader) | M | 14 |
+| Blood decals, bleeding | =Blood-Arc= | missing | MIT | lrg (decals) | M | 14 |
+| Weapon techniques (per-type active skills) | =Weapon-Techniques= | missing | MIT | lrg (FX) | L | 12 |
+| Dwarven Thunderlock (gun), Gilded rung | =Dwarven-Thunderlock=, =Gilded= | missing | MIT code; art is Mac's | art | L | not planned |
+| Weapon and shield widgets, diverse weapons | =Weapon-Widget=, =Shield-Widget=, =Diverse-Weapons= | missing | re-derive; sprites user art | art | M | 14 |
+| Handheld torches | =Handheld-Torches= | partial: torch light from items | re-derive | art | M | 14 |
+| Physical items (dropped items lie in the world) | =Physical-Items= | missing | re-derive | - | M | 13 |
+| Class skins, Eye of the Beholder sprites | =Eye-Of-The-Beholder= | partial: 8-direction body | re-derive; user art | art | M | 9 |
+| Legacy: bloodline, heirs, marriage, heirlooms | =Legacy-Arc= | missing | re-derive | - | L | 13 |
+| Morrowind assets: arms, weapons, skinned bodies, gear, sheathing | =Morrowind-Assets=, =Weapon-Sheathing=, =04-Characters/*= | missing | own readers on the player's data | lrg (skinning) | L | 9 (readers), 14 (drawing) |
+
+** Enemy AI
+
+| Feature | DFO | librefall | Licence | Needs | Size | M |
+|---------+-----+-----------+---------+-------+------+---|
+| Navmesh per level (switchable) | =Enhanced-AI-Arc=, =ai/nav/*= | partial: DFU grid ([[file:../entity/navigation.org][navigation.org]]) | MIT | lrg (navmesh) | L | 12 |
+| Tactics, cover, crowd spacing, props block sight | =Tactics-Arc= | missing | MIT | - | L | 12 |
+| Telegraphed blows, poise, stagger | TACT4, =Feud-Arc= | missing | MIT | lrg (tells) | L | 12 |
+| Revenants and feuds (foes return stronger) | =Revenants=, =Feud-Arc= | missing | MIT | - | L | 12 |
+| Town watch defends against monsters | =town/townWatch.js= | missing | MIT | - | S | 12 |
+
+** Living world, survival, crafting and law
+
+| Feature | DFO | librefall | Licence | Needs | Size | M |
+|---------+-----+-----------+---------+-------+------+---|
+| NPC day plans, sleep, inter-town travellers, caravans | =Living-World=, =Living-World-II= | missing: DFU walkers | MIT | roads | L | 13 |
+| Raiding parties on towns | =Raiding-Parties= | missing | re-derive | - (online form: server) | M | 13 |
+| Survival needs: hunger, thirst, sleep, wet, temperature | =Climates-Calories= | missing | re-derive; icons user art | art | L | 13 |
+| Camping, campfires, braziers as fires | =survival/camp.js=, =Rest-Arc= | missing | re-derive (C&C), MIT (DFO's camp) | art | M | 13 |
+| Rest rework: consumables, warning while poisoned or diseased | =Rest-Arc= | missing | MIT | - | S | 13 |
+| Regional tavern menus | =survival/tavernMenu.js= | partial: base menu | re-derive | - | S | 13 |
+| Foraging (tools, wilderness gathering, quests) | =Foraging= | missing | re-derive | art | M | 13 |
+| Gathering acts (mine, log, herb, hunt, fish), redesigned offline | =Professions-Arc= | missing: =lrg= =src/profession/= unused | MIT | art | L | 13 |
+| Profession ranks, crafting stations, masterworks | =Professions-Arc= | missing | MIT | art | L | 13 |
+| Cooking with buffs | =cookItems.js= | missing | MIT; C&C dishes re-derive | art | M | 13 |
+| Alchemy over the potion maker | =alchemyItems.js= | partial: base potion maker | MIT | - | S | 13 |
+| Materials bag | =Materials-Bag= | missing | MIT | - | S | 13 |
+| Bounty boards (daily hunts on a ladder) | =Bounty-Boards= | missing | MIT | - | M | 13 |
+| Standing: challenged on sight, sentences pay, timed banishment, penance, visible law, probation | =Standing-Arc= REP1-6 | partial: base crime, court, expulsion | MIT | - | M | 13 |
+| Stolen goods and fences | STOLEN-GOODS | missing | MIT | - | S | 13 |
+| Searchables (corpses, graves, remains) | =Searchables= | missing | MIT | - | S | 13 |
+| Home decoration and rooms | DECOR1, =decor/= | partial: houses as storage | MIT | - | L | 13 |
+| Ambient text lines | =Ambient-Text= | missing | re-derive | - | S | 13 |
+| Gravestone lore, DFO's own books | =gravestoneLore.js=, =portBooks.js= | missing | MIT (text: write our own) | - | S | 13 |
+| Tavern cards vs patrons (Hold'em, Iliac Hand) | =Tavern-Cards= | missing | MIT | art (=lrg= =deckbuilder/=) | L | 13 |
+| King's Gambit board game | =Kings-Gambit= | missing | re-derive | art | M | 13 |
+| Offline arena league | =Arena= | missing | MIT logic; colosseum re-derive | art | L | 13 |
+
+** Rendering, audio and accessibility
+
+| Feature | DFO | librefall | Licence | Needs | Size | M |
+|---------+-----+-----------+---------+-------+------+---|
+| 3D shadow maps (the parity audit's last =missing= rows) | =Enhanced-Lighting-Arc= EL2 | missing: =lrg-shadow-map.h= is 2D | MIT | lrg | L | 14 |
+| Volumetric air pass, clustered lights | EL3 | partial: light grid | MIT | lrg | L | 14 |
+| Enhanced sky (sun and moon discs, stars) | =render/enhancedSky.js= | missing | MIT | lrg | M | 14 |
+| Dynamic skies (preset sky textures by weather) | =Dynamic-Skies= | missing | re-derive; user art | lrg | M | 14 |
+| Volumetric clouds and cloud shadows | =Volumetric-Clouds-Arc= | missing | MIT | lrg | L | 14 |
+| Weather fronts, regional weather map, distant storms, bolts, rain curtains | =Weather-Arc= | partial: DFU weather, local rain / snow / fog / flash | MIT | lrg | L | 14 |
+| Rest time-lapse of the sky | =Clock-Arc= | missing | MIT | - | S | 14 |
+| Water shader (waves, reflection, shoreline) | =Water-Arc= | partial: DFU water colour | MIT | lrg | L | 14 |
+| Windfall: daily wind, flora sway, wind audio | =Windfall= | partial: particles drift | re-derive | lrg (vertex sway) | M | 14 |
+| Snow that builds, melts and takes tracks | =Snowfall=, =EE9-Surface-Field-Design= | partial: snow particles | re-derive (Snowfall), MIT (EE9) | lrg | L | 14 |
+| Seasons of the Iliac Bay (seasonal nature flats) | =Seasons-Iliac-Bay= | partial: DFU winter archives | re-derive; user art (=.dfmod=) | M9 reader | M | 14 |
+| Real windows (interior-mapped rooms) | =Real-Windows= | missing | MIT | lrg | M | 14 |
+| Heat haze | =Heat-Haze= | missing | re-derive | lrg (post) | S | 14 |
+| Horizon ring and aerial haze | =render/farRing.js= | missing | MIT | lrg (terrain LOD) | L | 14 |
+| Landforms (raised ranges, river beds, cut roads) | =Landforms= | missing | MIT | lrg (terrain) | L | 14 |
+| Grass meadow, low-poly trees | =Enhanced-Environments-Arc=, =Low-Poly-Trees= | missing | MIT (grass code; tufts: confirm), re-derive trees | lrg (instancing), art | L | 14 |
+| Improved interior lighting rules | =improvedInteriorLighting.js= | partial | re-derive | - | S | 14 |
+| Retro extras (palettize, dither, aspect) | =Retro-Mode= | partial: =video.retro-mode= | MIT (DFU) | lrg (LUT) | S | 14 |
+| Immersive footsteps (surface steps, armour sway) | =Immersive-Footsteps= | missing: DFU footsteps | MIT code; clips: confirm | art | M | 14 |
+| Better Ambience (reverb, dungeon fog, shake, low-pass) | =Better-Ambience= | partial: recoil shake | MIT (with clips) | lrg (reverb bus) | M | 14 |
+| Looping sound beds, wind bed | =enhancedSounds.js= | partial: one-shots only | MIT | - | S | 14 |
+| MIDI out to a device | =midiOut.js= | missing | MIT | - | S | 14 |
+| Reduced motion, colour-blind and high-contrast palettes | =uiPrefs.js= | partial: shake level; =lrg= colour-blind filter unused | MIT | - | S | 14 |
+| Tamriel continent beyond the bay | =Tamriel= | missing | MIT (map art: confirm) | art, lrg | M | 14 |
+| Beautiful villages and cities, World of Daggerfall, windmills, aquatic sprites | =Beautiful-Towns= and others | missing | re-derive / with credit | wdr, art | L | 9 (data as user mods) |
+
+** The sea
+
+| Feature | DFO | librefall | Licence | Needs | Size | M |
+|---------+-----+-----------+---------+-------+------+---|
+| Real-time sailing, rowboat to carrack | =Come-Sail-Away= | missing: DFU ship boarding | re-derive | art, lrg (waves, buoyancy) | L | 15 |
+| Deep waters: seabed, coastline, deep swimming, fish | =Deep-Waters= | missing | re-derive | lrg (terrain carving) | L | 15 |
+| Quays and berths | =naval/quays.js= | missing | MIT | art | M | 15 |
+| Shipyards, crew halls, lighthouses | =Shipyards= | missing | MIT | art, wdr | M | 15 |
+| Naval combat, boarding, pillage | =Naval-Combat= | missing | MIT | lrg, art | L | 15 |
+| Living crews, sea lanes, night watch | =naval/crewLife.js= | missing | MIT | - | L | 15 |
+| Captain's Sea (contracts, marque, charts, trade goods) | =Captains-Sea= | missing | MIT | - | L | 15 |
+| Sailing cabins | =sailingCabin.js= | missing | MIT | - | S | 15 |
+| Ship ambushes on crossings | =Warm-Ashes-Ships= | missing | re-derive | wdr | S | 15 |
+| Detailed ships | =Detailed-Ships= | missing | with credit | wdr | S | 15 |
+| Ocean holes to drowned dungeons | =Ocean-Holes= | missing | re-derive | deep waters | M | 15 |
+| Eltheric Ocean past the map edge | =Eltheric-Ocean= | missing | MIT | lrg | L | 15 |
+| Sea serpent world event | =Sea-Serpent= | missing | MIT | server, ships | L | 19 |
+
+** Online
+
+DFO: WebSocket JSON frames to a Cloudflare Worker relay; one Durable Object per room (16-pixel cells, dungeons, interiors, instances); the longest-present player's browser runs the room and the relay referees bounded contests (duels, raids, gates, tables) with Ed25519 receipts; a separate account Worker (D1, R2, 124 migrations) mints identity tokens.  libregnum offers TLS (LRGM envelope) and mutual DTLS transports, =LrgMmoRealm= (admission, 50 ms ticks, zones), =LrgMmoSimulation=, =LrgMmoReplicator= / =Replica= / =Prediction=, =LrgMmoShardDirectory=, =LrgMmoAuth=, =LrgMmoSocial=, =LrgMmoMarket=, =LrgMmoSeason=, =LrgMmoStore= (SQLite or PostgreSQL); none is used by librefall yet.
+
+| Feature | DFO | librefall | Depends on | Size | M |
+|---------+-----+-----------+------------+------+---|
+| Transport, session, heartbeat, reconnect, version check | =net/online.js=, MP0 | missing | =lrg= service / datagram | M | 16 |
+| Accounts, guests, identity tokens, terms | =server-account/=, ACC1 | missing | =LrgMmoAuth= | M | 16 |
+| Rooms by cell / dungeon / interior, hub shards, budgets | =Scale-Arc= | missing | =LrgMmoRealm=, replicator | L | 16 |
+| Peer bodies, name plates, chat bubbles | =net/peer/*= | missing | replica, prediction | M | 16 |
+| Roster, display names, name filter, one seat per account | =Chat-Roster-And-Names= | missing | auth | S | 16 |
+| Chat channels, emotes, dice | =chat.js=, =Community-Arc= | missing | =LrgMmoSocial= (needs world / region channels) | M | 16 |
+| Friends, parties, party HUD and pins | =Social-Party-Arc= | missing | social, =LrgMmoGroup= | M | 16 |
+| Moderation, staff tools, server notices | =moderation.js=, =Server-Update-Notice= | missing | auth | S | 16 |
+| Server-run rooms: shared foes, doors, loot, dungeon memory and respawn | =Online-Arc= WORLD1-8 | missing; headless fixed-dt session is the base | store checkpoints | L | 17 |
+| Shared sky and event clocks, online waits | =Online-Time-Arc=, =Online-Waits= | missing | rooms | M | 17 |
+| Online death and integrity receipts | =Integrity-Arc= | missing | rooms, signing | M | 17 |
+| Cloud saves (backup) | ACC2 | missing | auth, blob store | S | 17 |
+| Realm characters (server truth under a lease) | =Realm-Arc= | missing | =LrgMmoStore= | L | 17 |
+| Renown, profile and inspect card, titles, mail | RENOWN1, INSPECT1, MAIL1 | missing | realm | S | 17 |
+| Player trade window | TRADE1 | missing | =LrgMmoMarket= escrow | M | 18 |
+| Market, auctions, Marks currency | =marketLaw.js= | missing | market | M | 18 |
+| Online professions, writs, notice board | =Professions-Arc= | missing (offline first in M13) | market | L | 18 |
+| Player housing anywhere, home votes, rent | HOME1, HOME-VOTE | missing | rooms, market | L | 18 |
+| Party travel, shared quests, instances | QUEST-PARTY, =Instances= | missing | rooms, parties | M | 19 |
+| Duels, wild PvP zone, arena ladder | DUEL1, =Wild-Zone=, =Arena= | missing | referee, =LrgMmoMatchmaker= / =Season= | L | 19 |
+| World bosses: Oblivion gates, town raids, super dungeons, Elite Gates | =World-Bosses=, =Elite-Gates= | missing | rooms, instances | L | 19 |
+| Sigil sets, Firmament star tree | =Sigil-Sets=, =Firmament= | missing | realm | L | 19 |
+| Player guilds, Chapters (NPC guilds held online) | =Guild-Overhaul=, =Chapters-Arc= | missing | social | L | 20 |
+| Seats, kingdoms, sieges, crowns | =Seats-Arc= | missing | guilds, referee | L | 20 |
+| Legacy and weddings online, tavern tables online | =Legacy-Arc=, =Tavern-Cards= | missing | realm | M | 20 |
+
+** Platform and tooling
+
+| Feature | DFO | librefall | Size | Plan |
+|---------+-----+-----------+------+------|
+| Desktop launcher and auto-updater (Electron) | =app/= | missing | M | not planned: Flatpak and distro packaging instead |
+| Packaging (Flatpak, RPM spec) | - | missing | M | lane |
+| Console commands | =consoleCommands.js= | by design: scripting replaces it ([[file:dfu-parity.org][dfu-parity.org]]) | S | M8: a Quake-style dev console in any scripting runtime |
+| POI / world editor | =POI-Editor-Arc= | missing | L | lane: =lf-dump= YAML round trip, then an editor on =lrg= =editor/= |
+| Contact sheet and paperdoll viewers | root =*.html= | partial: =--location= viewers, =lf-dump= | S | lane |
+| Differential parity harness against DFU's C# readers | =tools/parity/= | missing | M | lane |
+| Mutation testing | =tools/mutate.mjs= | missing | M | lane |
+| Change-impact test selection | =tools/testChanged.mjs= | partial: =TEST_JOBS= | S | lane |
+| MCP server, cmacs integration | - | missing | M | lane |
+
+* Beyond DFO: the project's own requests
+
+Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraft.  DFO has the parkour and climbing, the maps and travel, the Morrowind layer, arenas, raids and Oblivion gates in some form; the rest is new.
+
+| Request | Where | Milestone |
+|---------+-------+-----------|
+| Quest log and guidance like retail WoW's: log, tracker, map markers and areas, a 3D waypoint to travel to | quest log window, HUD tracker, map and compass marks, world-space beacon | 8 |
+| Ctrl + scroll wheel zooms from third person into first person | camera rig | 8 |
+| Action bars with spells and items, a quick-keybind mode | HUD, input | 8 |
+| Better skill tracker and reputation windows, like WoW's | character windows | 8 |
+| Achievements | libregnum =src/achievement/= | 8, every later milestone adds |
+| Main menu by default (plain =librefall= already shows the title menu; it grows into a full menu) | front end | 8 |
+| Dev console on =~=, any scripting runtime | debug UI | 8 |
+| Script the player completely, "play itself" | =lf.player=, =lf.agent= | 8 |
+| Macros that run any =LrgScripting= code, loops that never take the main thread | macros, coroutine scheduler | 8 |
+| Built-in mods for common things | =data/mods/= | 8, later milestones add |
+| Brighter, more colourful, calmer looks | colour and brightness presets | 8 (presets), 14 (grading) |
+| Profiles to run several characters | =--profile= | 8 (local), 16 (multiboxing) |
+| Morrowind assets | readers, then bodies, arms, weapons, gear | 9, 14 |
+| DFO's map and travel system | map tabs, held map, travel view, roads, autopilot | 10 |
+| Parkour, jumping and better climbing (DFO =Parkour-Arc=) | motor, first-person poses; third-person animations | 10, 14 |
+| Gear tiers in WoW's colours | loot | 11 |
+| Delves with tiers, like WoW's | dungeons, companion | 12 (solo), 19 (groups) |
+| World quests on a timer, rolling, varied rewards | quest templates, map | 13 (offline), 19 (shared) |
+| Hunts like retail WoW's prey system | quest, AI | 13 |
+| Professions: mining, skinning, herbalism and the crafts | libregnum =src/profession/= | 13 |
+| Fishing on one key that auto-repeats, scriptable | professions, =lf.fish= | 13 |
+| Real estate: buy, sell for profit, rent | economy | 13 (offline), 18 (between players) |
+| Businesses of several types | economy | 13 (offline), 18 (player shops) |
+| Investments for gold | bank | 13, 18 |
+| Oblivion gates and a world raid event | world events | 13 (solo), 19 (raid) |
+| World bosses like Mists of Pandaria's | world events | 13 (solo), 19 |
+| VR behind =--vr= | libregnum =src/vr/= (OpenXR) | 14 |
+| Grouping and parties online | social | 16 |
+| Multiboxing macros (=/follow=, =/assist=) and profiles | client, macros | 16 |
+| Server-side mods | server mod host | 16 |
+| Bots filling in for human players | server, player-scripting API | 17 (bots), 19 (queues) |
+| Auction house | =LrgMmoMarket= | 18 |
+| PvP arenas and battlegrounds | =LrgMmoMatchmaker=, =LrgMmoSeason= | 19 |

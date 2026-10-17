@@ -1,10 +1,10 @@
 #+title: Roadmap
-#+description: librefall milestones, phases and the DFO-inspired feature backlog
+#+description: librefall milestones: the base game (M1 .. M7, v0.1.0) and the Daggerfall Online inspired milestones after it
 #+authors: Zach Podbielniak
 #+categories: librefall roadmap
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T23:00:00-04:00
-#+version: 0.5.0
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.7.0
 
 * Milestone 1: asset layer and world viewer
 
@@ -236,35 +236,139 @@ Left for later milestones:
 6. =LrgAudioManager= positional voices (listener, distance attenuation and pan, =lrg_audio_compute_spatial()=) - done (M3, U3.8; [[file:../deps/libregnum/docs/modules/audio/emitter.org][libregnum docs/modules/audio/emitter.org]]).
 7. =LrgMidiSynth= on vendored, unmodified TinySoundFont / TinyMidiLoader for HMI/MIDI.BSA music - done (M4, U4.4; [[file:../deps/libregnum/docs/modules/audio/midi-synth.org][libregnum docs/modules/audio/midi-synth.org]]).  The data side is done headless: =LfMidiBsa= + =lf_hmi_to_smf()= turn every MIDI.BSA song into a validated Standard MIDI File ([[file:formats/hmi.org][formats/hmi.org]]), and =LfVidFile= / =LfFlcFile= decode the cinematics and Daedra animations ([[file:formats/vid.org][formats/vid.org]], [[file:formats/flc.org][formats/flc.org]]).
 
-* After milestone 1
+* After v0.1.0
 
-** Gameplay core
-- Interior gameplay beyond M2: furniture containers, static NPCs (see =docs/world/interiors.org=).
-- Animated NPC/enemy flats, sounds (DAGGER.SND) and music.
-- Classic UI windows on the M2 frame model: inventory, travel map, automap.
-- Entities, stats, items, spells (port of DFU =FormulaHelper=), factions, guilds.
-- Saves: native (=LrgSaveable=) and classic import.
-- Dialogue (TalkManager) and quests (QuestMachine); data source to decide: classic QBN/QRC from ARENA2 versus DFU text quests.
+Milestones 1 .. 7 give =v0.1.0=, the whole base game.  The milestones below take Daggerfall Online's additions (the gap analysis: [[file:design/dfo-gap.org][design/dfo-gap.org]]) and the project's own wishes (World of Warcraft style guidance, action bars, delves, world quests, an MMO with battlegrounds and bots) in this order: the everyday improvements and the shared plumbing first (formula hooks, scripting, asset and world-data injection, roads, shadow maps, the network), then the content built on them.  Each milestone is one minor version (=AGENTS.md=, Versioning), runs with a contract and units as M2 .. M7 did, and adds its features as =LfFeature=s, built-in mods or options that default to classic behaviour, so a plain run stays the base game.
 
-** Daggerfall Online inspired features (each an =LfFeature= under =features:=)
-- Real-time travel: walk or ride trips at up to 60x time, interrupted by encounters, low health or nearby locations; "follow road" autopilot over a road network (Travel Options + Basic Roads, MIT).
-- Carriage drivers at city gates selling fare-based fast travel (re-derived; the DFO port is not licensable).
-- Portal stone: single-use portal anywhere on the map that party members can follow.
-- Travel view: lifted camera over the streamed world with click-to-route along roads.
-- Party travel: travel to the leader, or ready up and leave together.
-- Mounts, carts and wagons; later ships and sailing.
-- Quick-loot list at the crosshair and a loot banner.
-- Map waypoints (personal, party, guild) shared over chat channels.
-- Quest guidance markers; held map; 3D dungeon map; hotbar and status bar.
-- Loot rarity, salvage, gem sockets; housing and decoration.
-- Third-person body: 8-direction player billboard first, a 3D body system later.
+| Milestone | Version | Theme | Needs first |
+|-----------+---------+-------+-------------|
+| M8 | =v0.2.0= | Guided play: quest log and 3D guidance, action bars, camera zoom, main menu, dev console, scripting and macros, achievements, brighter look | - |
+| M9 | =v0.3.0= | Bring your own mods: DFU and Morrowind asset readers, world-data injection, localization | - |
+| M10 | =v0.4.0= | Maps, travel and movement: DFO's map and travel system, roads, steeds, parkour and climbing | M9 (world data) |
+| M11 | =v0.5.0= | Loot and foes: gear tiers in WoW colours, elites, realism mods, progression options | M8 (formula hooks) |
+| M12 | =v0.6.0= | Smarter foes and delves: navmesh, tactics, telegraphs, revenants, tiered delves | M11 (gear tiers) |
+| M13 | =v0.7.0= | Living world: world quests, hunts, professions and fishing, real estate, businesses, investments, Oblivion gates, survival, law | M10 (roads), M12 (delves' scaling) |
+| M14 | =v0.8.0= | Look, sound and VR: shadows, sky, weather, water, Morrowind bodies and gear, audio, colour grading, =--vr= | libregnum renderer, audio and VR work |
+| M15 | =v0.9.0= | The sea: sailing, deep water, naval content | M14 (water) |
+| M16 .. M20 | =v0.10.0= .. =v0.14.0= | Online: profiles and multiboxing, parties, shared world, bots, auction house, battlegrounds and arenas, raids and world bosses, server mods, guild politics | M7's headless session, M8's player scripting |
 
-** MMO on libregnum =src/mmo=
-- =librefall-server=: authoritative zone workers sharded by map pixel/location, DTLS transport, interest-managed replication, Postgres persistence.
-- Shared world clock, parties, guilds, chat with channels and item links, trading and a player market, server-judged combat (duels, PvP zone, world bosses).
-- Client prediction depends on libregnum's roadmap item.
+Nothing here bumps the major version; =v1.0.0= is the user's call.
 
-** Tooling ideas
-- MCP server (mcp-glib) to inspect and drive a running game from an agent.
-- cmacs integration (D-Bus or MCP) for a live hook/config REPL inside Emacs.
-- =lf-dump= growing into mod tooling: round-trip blocks and locations to YAML (an RMB/RDB editor without Unity).
+** Milestone 8: guided play (v0.2.0)
+
+The features players touch every minute, the scripting the later milestones automate with, and the base-game leftovers.
+- Quest log and guidance in the style of retail World of Warcraft's: a quest log window (zones as headers, objectives with progress, tracked quests, abandon / reclaim, share later online), a tracker on the HUD with the tracked quests' objectives, quest markers and objective areas on the travel map and automaps, marks on the compass, and a waypoint drawn in 3D space (a beacon over the target, the next step through doors and dungeon levels, the distance) so the map is seldom needed; guidance tiers (journal only / town / exact) for classic purists.  Also the herald (journal updated, quest done, last day), journal entries that open the travel map on their place (DFU =HandleQuestClicks=), filter, sort and search, "repair active quests", refused prompts that ask again, quest buildings always marked when asked.
+- Action bars like World of Warcraft's: several bars of slots holding spells, items, equipment sets and macros, drag from the spellbook and inventory, cooldowns and counts, paging, and a quick-keybind mode (hover a slot, press a key) with conflict handling; the binding catalogue grouped, with mod-registered actions; gamepad glyphs and cursor assist.
+- Camera: Ctrl + the scroll wheel zooms smoothly from the farthest third-person distance into first person (the camera rig's spring arm, crossing into the eye at its near end; =controls.camera-zoom-modifier=).
+- HUD: world tooltips (jefetienne, MIT), the quick-loot plaque with loot-stack cycling, the foe target frame, the pickup feed, hit numbers and damage flash, the interaction mode wheel, the HUD layout editor (move, lock, reset), a separate text size.
+- Character windows in World of Warcraft's shape: a skills tracker (every skill, its progress to the next point, recent gains, what levels the character) and a reputation window (every faction and guild with its standing bar, rank, and what the next rank brings), linked from the character sheet.
+- Achievements on libregnum's =src/achievement/=: a catalogue (quests, guilds, exploration, combat, the main quest, the endings), an achievements window, toasts, per-character and account-wide progress; later milestones add theirs.
+- Main menu: plain =librefall= already plays the intro and the classic title menu; it grows into a full menu (continue, new game, load, options, mods, achievements, profiles, credits, quit) in both skins, and a direct =--new-game= / =--load= stays.
+- Profiles: =--profile NAME= (and a menu page) selects a separate configuration, saves and key bindings, so several characters run side by side (the base for multiboxing in M16).
+- Dev console: a Quake-style drop-down on =~= that runs code in any =LrgScripting= runtime (Lua by default, =debug.console-runtime=), with history, completion over =lf.*=, and the log; off in release unless =debug.console= is set.
+- Scripting the player completely: =lf.player= grows every action a player has (walk, fly, turn, attack, block, cast, use, loot, talk, buy and sell, rest, travel, open windows and answer them), a "play itself" mode that hands control to a script and back on any key, and an =lf.agent= helper library (follow a path, fight what attacks, loot, return to town).
+- Macros: World of Warcraft style macros on the action bars (slash commands, conditions) that may also run any =LrgScripting= code, including loops (=while not cancelled do lf.fish.cast() lf.wait(...) end=); scripts run as coroutines on a per-frame time budget and yield on every wait, so a loop never takes the main thread, and any key or =/stop= cancels them.
+- Built-in mods: common changes shipped as mods in =data/mods/= that the player switches on in the Mods page (examples: faster walking speed, no lock picking fails, more gold, no fall damage, bright dungeons, a looser encumbrance, auto-loot), each a small mod using the public API, doubling as examples; later milestones add theirs.
+- Brighter, calmer looks: a colour and brightness page (exposure, ambient floor in dungeons and at night, saturation, warmth, gamma) and palette presets ("classic", "bright", "soft", "vivid") through libregnum's =LrgPostProcessor=; bright dungeons need no torch.
+- Exploration: personal map waypoints, the way-out compass in dungeons, the dungeon sense pulse and lever echo.
+- Front end: tutorials on libregnum's =src/tutorial/= (first-use popups, a menu to revisit; our own text), loading screens with the player's screenshots and a gallery, save thumbnails, graphics presets, render scale, a features pane listing every enhancement.
+- Base-game leftovers: bulletin board activation, the Mages Guild library bookshelf, the potion maker's ingredient checks, animal flats' sounds near the player, books without a catalog title; the Mantellan Crux walk solves the rotating bridges' lever order instead of carrying the player.
+- Mod hooks: =FormulaHelper= formulas as transform hook points (to-hit, damage, armour, skill gain, prices, loot level), per-mod settings (a schema in =mod.yaml=, defaults, the Mods page, saved per profile), script save sections (=lf.save.register_section=).
+- Exit: =tests/play/m8-*.lua= follows the 3D waypoint from Brisienna's letter to Castle Daggerfall with no map, a macro loop runs while the frame time stays in budget, window shots of every new window and HUD piece.
+
+** Milestone 9: bring your own mods (v0.3.0)
+
+Players use the art and data they already own from their own disk, so librefall never redistributes what it may not ship (Vanilla Enhanced, Sands of the Alik'r, Grimoire, class skins, Seasons of the Iliac Bay, Beautiful Villages and Cities, World of Daggerfall, Morrowind).
+- DFU loose-file layout: =TEXTURE.nnn_r-f.png=, =Img/*.IMG.png=, =CifRci/*=, billboard =.xml= scale sidecars, sound replacement by DFU clip name, =.ogg= music replacement per song (=LrgMusicTrack=).
+- A =.dfmod= (UnityFS) bundle reader for texture, sound and data assets.
+- Model replacement and added models (glTF through libregnum).
+- UI packs: IMG / CIF / font art re-dressing the classic screens, and an Overhauls picker (texture, sound, UI).
+- Morrowind assets, opt-in (=morrowind.path=, found like ARENA2): readers for the TES3 BSA, ESM / ESP records (races, body parts, armour, clothing, weapons, creatures), NIF meshes, KF animations and DDS textures, written from public format descriptions (DFO's OpenMW-derived =mw*= files are not ported), with =lf-dump mw-*= and real-data tests; M14 draws with them.
+- The world-data replacement layer (DFU =WorldDataReplacement=): block, location and building overrides with tests; it unblocks carriages, merchant yards, shipyards, detailed ships and the town re-layouts.
+- Localization: =lrg-localization= string tables for the engine's own text, a language setting, DFU translation packs (=Text/*.csv=, =-LOC= quests and books, NameGen), and a glyph atlas so the classic fonts draw non-ASCII text (libregnum TTF atlas work).
+- Exit: =make test-arena2= loads a synthetic =.dfmod= and a world-data override and, when a Morrowind install is found, reads every NIF in =Morrowind.bsa=; a manual check with a user-supplied texture pack and translation pack.
+
+** Milestone 10: maps, travel and movement (v0.4.0)
+
+- DFO's map system: one map window with world, region, town and dungeon tabs, the hand-drawn held map (a zoomable map on a held sprite), the 2D floor automap and the inked 3D dungeon map, map waypoints and quest markers from M8 on every tab, discovered places filtered by type.
+- DFO's travel system: a road and path graph generated from our own data (Basic Roads' masks are unlicensed), drawn into the terrain; accelerated real-time travel (Travel Options, MIT) walking or riding at up to 100x, stopped by meaningful encounters, low health or nearby places, with inns and camps, threat slow-down, camp and pack encounters, dungeons discovered on approach; the follow-road autopilot on =LfFlightPath='s planner; the travel view, a lifted camera over the streamed world with click-to-route and far places (libregnum LOD past the streamed grid); the Portal Stone (solo; party follow in M16); gate carriages selling fares (re-derived from Immersive Travel on the M9 world-data layer).
+- Steeds: the horse and cart following in the world (re-derived from Horse Cart and Cargo, our own sprites or palette recolours), horse care (stamina, hunger, bond), horse coats, three wagons with an enterable caravan, wagon upkeep, merchant yards (stable, wagon yard), the holdings tab.
+- Parkour and climbing (DFO's =Parkour-Arc=, MIT, on a feature switch): a ledge sensor, mantle, clamber and vault, hanging and shimmying along a lip and round corners, grip on fatigue, free-climbing sheer walls, climbing down from roofs, leaps from a hang and running jumps scaled by the Jumping skill, first-person hand poses; third-person climbing animations come with the bodies in M14.
+- Exit: a play script rides from Daggerfall to Wayrest on the autopilot at 100x and arrives with the right clock; another climbs a Daggerfall city wall and crosses three roofs.
+
+** Milestone 11: loot and foes (v0.5.0)
+
+- Gear tiers in World of Warcraft's colours: poor (grey), common (white), uncommon (green), rare (blue), epic (purple), legendary (orange), and an artifact tier (gold) for Daggerfall's artifacts; the tier colours the item's name, its border in every list, its loot beam and banner; item level on every piece; tiers roll affixes (DFO's rarity ladder), legendaries carry powers and signature drops; clothing tiers, cursed finds lifted at temples, hone, scrying, a junk filter, item lock, salvage / reforge / disenchant, the loot codex, drought protection, creature-themed loot, gem sockets, equipment sets for the action bars.
+- Foes: elite and champion foes, the plain-foe loot cap, one naming rule for special foes, Meaner Monsters (MIT).
+- Rule mods on the M8 formula hooks, shipped as built-in mods: Roleplay & Realism and its items (MIT code; sprites user-supplied or redrawn), Unleveled Loot, the Physical Combat and Armour Overhaul (re-derived), DFO's balance rules.
+- Progression: skill softcap and master skills past 100, an Oblivion-Remastered-style leveling choice at new game (re-derived), arcane specialisations and signature spells.
+- Combat feel: the death-penalty respawn option, the arrow supply (stuck and recoverable arrows, fletching), readied spellcasting hands (MIT), both hands drawn when dual wielding, hit flash and impact sprays, the wallet, healing supply and repair kits.
+- Every item extension saves into =LfItem= with a format version and loads saves from =v0.1.0=.
+
+** Milestone 12: smarter foes and delves (v0.6.0)
+
+- A navmesh per level baked at the transition (libregnum, switchable against the DFU grid).
+- Tactics: back off and strike timing, foes aware of each other, cover, billboard props blocking sight and missiles; telegraphed blows with tells, poise and stagger, weapon techniques per weapon type.
+- Revenants and feuds: foes that kill the player or flee return stronger, renamed and taunting; kill or spare, trophy, lair, band.
+- The town watch fighting monsters in town.
+- Delves in the style of World of Warcraft's: short dungeons (a dungeon's few blocks, or DFO-style generated layouts) with tiers 1 .. 11 scaling foes, affixes and rewards, a delve companion who levels with use (talents, a role), a weekly bountiful delve with better loot, tier-gated keys, delve journeys and achievements; solo first, groups of up to five online (M19).
+- Exit: =tests/certify= still passes with the enhanced AI on; perf scenes keep 60 FPS with 40 foes; a play script clears a tier 1 and a tier 8 delve with a companion.
+
+** Milestone 13: living world (v0.7.0)
+
+- World quests: timed objectives on the map (kill, gather, rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, each with a reward type (gold, gear of a tier, reputation, profession materials, rare mounts, achievements), drawn from templates per region, climate and faction so the board stays varied; emissary-style daily bonuses for doing several in one region; on the M8 quest log, map and 3D waypoint.
+- Hunts in the style of retail World of Warcraft's prey system: choose a prey (a named foe) at normal, hard or nightmare difficulty, track it across the region from signs and torment events, get ambushed by it, kill it for tiered rewards; DFO's revenants can become prey.
+- Oblivion gates as a world event: gates open on a timer near towns (announced in the HUD and on the map), lead to Oblivion planes with a sigil keep, scale to the player offline and to a raid online (M19).
+- Offline world bosses: rare bosses on a timer in each region, solo-scaled (the raid form is M19).
+- Professions on libregnum's =src/profession/=, redesigned for single player: gathering (mining, skinning, herbalism, logging, fishing, foraging re-derived) and crafting (blacksmithing, armoursmithing, leatherworking, tailoring, alchemy, enchanting, cooking, jewelcrafting, fletching), ranks and specialisations, recipes, crafting stations with timing acts, masterworks, the materials bag; gathered and crafted items use the M11 tiers.
+- Fishing: cast with one dedicated key that also auto-repeats (hold or toggle) until cancelled, a timing act for the bite, catches by water, climate, time and bait; =lf.fish.*= for scripts and macros.
+- Real estate: houses and buildings in every town for sale and rent with prices per region that move with the economy (region conditions, war, plague, the player's renown), buy low and sell for profit, rent out to tenants for income, pay or collect upkeep; home decoration and rooms; online in M18.
+- Businesses: start a business in an owned building (shop, tavern, smithy, caravan company, alchemist, bank branch), hire staff, set prices and stock (crafted or bought), keep accounts, collect weekly profit or loss, with events (theft, inspection, rivals); online player shops in M18.
+- Investments: the bank grows term deposits with interest, shares in caravan ventures and trade companies with risk and returns, bonds in a region's treasury tied to its fortunes, shares in other businesses; a ledger window.
+- Living world: NPC day plans and sleep, travellers and caravans between towns on the M10 roads, raiding parties on towns (re-derived).
+- Survival (re-derived from Climates & Calories, off by default): hunger, thirst, sleep, wetness, felt temperature; camping, campfires and braziers as fires; regional tavern menus; rest consumables and the warning when resting poisoned or diseased.
+- Law and standing: challenged on sight, sentences that pay the debt, timed banishment and pardons, temple penance, the visible-law page, guild probation, stolen goods and fences.
+- Things to do: bounty boards, searchables, physical items lying in the world, ambient text (re-derived, our own lines), gravestone lore, the family line (re-derived from Project Legacy), tavern card games and a board game against patrons, an offline arena league.
+
+** Milestone 14: look, sound and VR (v0.8.0)
+
+Mostly libregnum renderer, audio and VR work, upstream first (libregnum and Dependency Policy in =AGENTS.md=).
+- Lighting: 3D shadow maps and spell shadows (the parity audit's last =missing= rows), the volumetric air pass, clustered lights, interior lighting rules; full colour grading on the M8 presets.
+- Sky and weather: the enhanced sky (sun and moon discs, stars), weather by preset skies, volumetric clouds and cloud shadows, weather fronts and a regional weather map, distant storms, lightning bolts and delayed thunder, rain curtains, the rest time-lapse, daily wind with flora sway, snow that builds and takes tracks, seasonal nature flats.
+- World: the water shader, real windows, heat haze, the horizon ring with aerial haze, landforms, grass and low-poly trees (our own meshes).
+- Morrowind layer (the M9 readers, opt-in): first-person arms, hands and weapons, a skinned third-person body for the player and NPCs with the player's race, armour and clothing mapped from Daggerfall items, weapon sheathing, spell and magic effects, third-person climbing and parkour animations.
+- UI: the Plus skin with every window modern and a live skin switch, weapon glow, blood decals, first-person shield and weapon widgets and handheld torches (re-derived).
+- Audio: immersive footsteps and armour sway, Better Ambience (MIT, with its clips: reverb zones, dungeon fog, low-pass), looping sound beds and a wind bed, MIDI out.
+- VR on libregnum's =src/vr/= (OpenXR): =--vr= starts the game in a headset (=video.vr= in the configuration), with head tracking, motion-controller aiming, swinging and casting, a world-space UI for the windows and HUD, comfort options (snap and smooth turning, vignette, seated mode) from =LrgVrComfort=; without a runtime =--vr= fails with a clear error.
+- Accessibility: reduced motion, colour-blind and high-contrast palettes (libregnum's filter), retro extras (palettize, dither, aspect).
+
+** Milestone 15: the sea (v0.9.0)
+
+- Real-time sailing from rowboat to carrack (re-derived from Come Sail Away), deep waters with a seabed, coastline and fish (deep-sea fishing on M13's fishing), quays and berths, shipyards, crew halls and lighthouses.
+- Naval combat and boarding, living crews and sea lanes, Captain's Sea (contracts, letters of marque, charts, trade goods), sailing cabins, ship ambushes on crossings, detailed ships, ocean holes to drowned dungeons, the Eltheric Ocean past the map edge.
+
+** Milestones 16 .. 20: online (v0.10.0 .. v0.14.0)
+
+The server runs librefall's own session: =librefall-server= is the headless, seeded, fixed-dt =LfSession= on libregnum's =LrgMmo*= stack, so rooms are server-authoritative (DFO lets the longest-present player's browser run a room because its client cannot step deterministically).  The client is an =LfFeature=; offline play never needs it.  Bots are players driven by the M8 player-scripting API on the server, so the same code automates a single-player character, fills a battleground and load-tests a realm.
+
+| Milestone | Scope |
+|-----------+-------|
+| M16 =v0.10.0= | Wire, presence and groups: TLS / DTLS transport, accounts, guests and tokens, version notice, rooms by map pixel / dungeon / interior on =LrgMmoRealm= and the replicator, peer bodies and name plates, roster, chat channels, emotes and dice, friends, parties and raid groups (leader, loot rules, ready checks, party frames, map pins, shared quest progress), moderation; multiboxing: several clients on one machine through M8 profiles, =/follow=, =/assist=, =/target=, =/invite= and macro conditions for them, party-wide key broadcast for the player's own clients only; server-side mods (the mod host on the server: rules, events, content, commands, in any =LrgScripting= runtime, with a manifest the client shows) |
+| M17 =v0.11.0= | Shared world and bots: server-run rooms (foes, doors, loot, dungeon memory and respawn), shared sky and event clocks, online waits, online death and signed receipts, cloud saves, realm characters on =LrgMmoStore=, renown, inspect cards, mail; server bots on the player-scripting API with roles (tank, healer, damage), difficulty and personality, that fill parties, dungeons and empty realms and leave when humans come |
+| M18 =v0.12.0= | Economy and homes: player trade, an auction house per region and a realm-wide one (=LrgMmoMarket=: listings, bids, buyouts, deposits, cuts, history, search and filters by tier and slot), online professions and crafting orders on M13's professions, online real estate (buy, sell, rent between players), player businesses and shops with staff, investments between players, the wagon warden |
+| M19 =v0.13.0= | Group content: a group finder for dungeons, delves (up to five) and raids with role queues and bots as fill-ins, party travel and shared quests, instances, duels, the wild zone, PvP arenas (2v2, 3v3, 5v5, rated seasons on =LrgMmoSeason=), battlegrounds (capture the flag, resource control, an Iliac Bay siege map) with matchmaking on =LrgMmoMatchmaker= and bots filling queues, Oblivion gates as world raids, world bosses in the style of Mists of Pandaria's (a boss per region on a timer, everyone in range tags, a weekly loot lockout, a rare world-boss mount), town raids, super dungeons, Elite Gates, the sea serpent, sigil sets, the Firmament, world quests shared by everyone in a region |
+| M20 =v0.14.0= | Guild politics: player guilds (ranks, bank, perks, achievements), Chapters (the NPC guilds held online), seats, kingdoms, sieges and crowns, online legacy and weddings, tavern tables online |
+
+** Lane: tooling (micro releases at any time)
+
+- Packaging: a Flatpak manifest and an RPM spec (instead of DFO's Electron launcher and updater).
+- =lf-dump= round-trips blocks and locations to YAML, then a world editor on libregnum's =src/editor/= (DFO's POI editor).
+- A differential parity harness against Daggerfall Unity's readers over all of ARENA2, mutation testing, change-impact test selection, a test over =licenses.org='s vendored-work table.
+- An MCP server (mcp-glib) to inspect and drive a running game, and a cmacs live hook / config REPL.
+- A contact sheet and paperdoll viewer in =lf-dump=.
+
+** Not planned
+
+- DFO's OpenMW-derived =mw*= code (GPLv3); the Morrowind layer uses our own readers on the player's own data instead.
+- Art and data we may not redistribute; M9 loads them from the player's disk instead.
+- Touch controls, the website / desktop save transfer, the Thunderlock and Gilded rung (Mac's art and a gun in Daggerfall).

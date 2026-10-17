@@ -12,7 +12,7 @@
 - [[file:api/00_index.org][api/]]: the library's core headers and a map of every public header to its page
 - [[file:architecture.org][architecture.org]]: layers, data flow and startup order
 - [[file:building.org][building.org]]: Fedora packages, make targets, build options
-- [[file:roadmap.org][roadmap.org]]: milestone and phase plan, DFO-inspired feature backlog
+- [[file:roadmap.org][roadmap.org]]: milestone plan: the base game (v0.1.0) and the Daggerfall Online inspired milestones M8 .. M20 ([[file:design/dfo-gap.org][design/dfo-gap.org]])
 - [[file:licenses.org][licenses.org]]: licensing of librefall and of the code it ports
 - [[file:design/00_index.org][design/]]: milestone contracts and design notes (M2: [[file:design/m2-contract.org][m2-contract.org]], M3: [[file:design/m3-contract.org][m3-contract.org]], M4: [[file:design/m4-contract.org][m4-contract.org]], M5: [[file:design/m5-contract.org][m5-contract.org]], M6: [[file:design/m6-contract.org][m6-contract.org]], M7: [[file:design/m7-contract.org][m7-contract.org]], parity audit: [[file:design/dfu-parity.org][dfu-parity.org]]; lane requests: [[file:design/lane-requests/00_index.org][lane-requests/]])
 

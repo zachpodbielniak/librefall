@@ -224,6 +224,10 @@ which file in `docs/design/<milestone>-contract.org`. Hook point values are appe
   horse-cart-and-cargo, grimoire-ui, low-poly-trees, weapon-widget, ...). Re-derive those features
   from their behaviour descriptions.
 - Never commit or redistribute Bethesda game data, quest/book transcriptions or repainted textures.
+- Morrowind assets are opt-in and read from the user's own Morrowind install (`Morrowind.bsa`,
+  the `.esm` masters, loose `meshes/`/`textures/`), exactly like ARENA2: never committed, never
+  required. The readers (TES3 BSA, ESM, NIF, KF, DDS) are written from public format
+  descriptions; the `mw*` exclusion above still applies to DFO's code.
 
 ## Testing
 

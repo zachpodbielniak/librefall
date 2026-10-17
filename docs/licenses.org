@@ -317,3 +317,5 @@ These are never ported, only re-derived from documented behaviour:
 * Game data
 
 The Elder Scrolls II: Daggerfall is © Bethesda Softworks.  librefall ships no game data, quest or book transcriptions, or repainted textures; it reads the user's own install (the game is a free download on Steam and GOG).
+
+The Elder Scrolls III: Morrowind is © Bethesda Softworks.  Its assets are an opt-in layer (roadmap M9 and M14): librefall reads them from the user's own Morrowind install and ships none of them; the readers are written from public format descriptions, not ported from DFO's OpenMW-derived files.
