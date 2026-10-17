@@ -76,6 +76,11 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_FORMULA_LOCKPICK:
 	case LF_HOOK_FORMULA_MOVE_SPEED:
 	case LF_HOOK_FORMULA_FALL_DAMAGE:
+	/* M11 (U11.1): a generated pile or body, a piece's tier */
+	case LF_HOOK_LOOT_GENERATED:
+	case LF_HOOK_LOOT_TIER:
+	/* M11 (U11.2): a foe promoted to elite or champion */
+	case LF_HOOK_ENEMY_PROMOTED:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:

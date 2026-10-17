@@ -52,6 +52,9 @@ typedef struct {
 	gchar      *dir;       /* saves.dir */
 } Fixture;
 
+/* the player section's version since M11 (U11.1: item states at layout 2) */
+#define LF_SAVE_VERSION_PLAYER_M11 (2)
+
 /* --- fixture --- */
 
 static void
@@ -606,7 +609,7 @@ test_v1_jump(
 	g_assert_cmpstr(kept, ==, original);
 	g_assert_cmpuint(file_format(path), ==, LF_SAVE_FORMAT_VERSION);
 	g_assert_cmpuint(file_section_version(path, "header"), ==, 1);
-	g_assert_cmpuint(file_section_version(path, "player"), ==, 1);
+	g_assert_cmpuint(file_section_version(path, "player"), ==, LF_SAVE_VERSION_PLAYER_M11);
 	g_assert_cmpuint(file_section_version(path, "travel"), ==, 1);
 	g_assert_cmpuint(file_section_version(path, "ledger"), ==, 5);
 
@@ -820,7 +823,7 @@ test_newer_refused(
 		guint        version;
 	} newer[] = {
 		{ NULL, LF_SAVE_FORMAT_VERSION + 1 },
-		{ "player", 2 },
+		{ "player", 99 },   /* M11 raised player to 2: far ahead of any release */
 		{ "ledger", 6 },
 	};
 	guint i;
@@ -1099,7 +1102,7 @@ test_upgrade_directory(
 	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CONVERTED);
 	g_assert_cmpuint(result->from_format, ==, 1);
 	g_assert_cmpuint(result->to_format, ==, LF_SAVE_FORMAT_VERSION);
-	g_assert_cmpuint(result->steps, ==, 1);
+	g_assert_cmpuint(result->steps, ==, 7);   /* the document step, M11's five item steps, the foe step */
 	g_assert_cmpstr(result->backup, ==, backup_path);
 	result = find_result(results, "current");
 	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CURRENT);
@@ -1113,7 +1116,7 @@ test_upgrade_directory(
 
 	/* the files: converted with a backup, the others untouched */
 	g_assert_cmpuint(file_format(wren_path), ==, LF_SAVE_FORMAT_VERSION);
-	g_assert_cmpuint(file_section_version(wren_path, "player"), ==, 1);
+	g_assert_cmpuint(file_section_version(wren_path, "player"), ==, LF_SAVE_VERSION_PLAYER_M11);
 	/* the mod section keeps its stored version: its steps run in the game */
 	g_assert_cmpuint(file_section_version(wren_path, "ledger"), ==, 1);
 	text = read_text(backup_path);
@@ -1213,8 +1216,12 @@ test_describe(
 	g_assert_nonnull(strstr(text, "format:      1 (this librefall writes 2)"));
 	g_assert_nonnull(strstr(text, "ledger"));
 	g_assert_nonnull(strstr(text, "mod: kept"));
-	g_assert_nonnull(strstr(text, "conversion:  1 step"));
+	/* the document step, M11's item step of the five item sections and
+	 * the entities' foe step (U11.2) */
+	g_assert_nonnull(strstr(text, "conversion:  7 steps"));
+	g_assert_nonnull(strstr(text, "section \"entities\" 2 -> 3"));
 	g_assert_nonnull(strstr(text, "format 1 -> 2"));
+	g_assert_nonnull(strstr(text, "section \"player\" 1 -> 2"));
 
 	/* a current save needs nothing */
 	start_game(f);
@@ -1348,6 +1355,204 @@ test_script_sections(
 	g_assert_no_error(error);
 }
 
+
+/* --- M11 (U11.1): item states of v0.1.0 everywhere items live --- */
+
+/* every item of @items is untiered and stamped nowhere yet */
+static void
+assert_untiered(LfItemCollection *items)
+{
+	guint i;
+
+	for (i = 0; i < lf_item_collection_get_count(items); i++) {
+		LfItem *item;
+
+		item = lf_item_collection_get_item(items, i);
+		g_assert_cmpint(lf_item_get_tier(item), ==, LF_ITEM_TIER_NONE);
+		g_assert_cmpuint(lf_item_get_affix_count(item), ==, 0);
+		g_assert_false(lf_item_is_locked(item));
+	}
+}
+
+/*
+ * test_v1_item_states:
+ * tests/fixtures/saves/v1/hoard.yaml (format 1: the player's four
+ * items, a dropped pile of two, a cloak in the wagon) loads through the
+ * item step of every section that holds items: everything is there,
+ * untiered, with its old fields.  A piece then takes a tier; the save
+ * writes the item layout 2 and the new section versions, and the tier
+ * comes back from it.
+ */
+static void
+test_v1_item_states(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *name = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	LfEntity *player;
+	LfContainer *pile;
+	LfContainer *wagon;
+	LfItem *dagger;
+	LfItem *cloak;
+	LfGear *gear;
+	guint64 uid;
+
+	(void)data;
+	start_game(f);
+	copy = install_fixture(f->dir, 1, "hoard", "hoard");
+	g_assert_true(lf_save_game_load(f->save, "hoard", &error));
+	g_assert_no_error(error);
+	assert_wren(f);
+
+	/* the player's inventory, the pile and the wagon */
+	player = LF_ENTITY(lf_session_get_player(f->session));
+	g_assert_cmpuint(lf_item_collection_get_count(lf_entity_get_items(player)), ==, 4);
+	assert_untiered(lf_entity_get_items(player));
+	pile = lf_loot_system_find(lf_session_get_loot(f->session), G_GUINT64_CONSTANT(0xFFFE000000000009));
+	g_assert_nonnull(pile);
+	g_assert_cmpuint(lf_item_collection_get_count(lf_container_get_items(pile)), ==, 2);
+	assert_untiered(lf_container_get_items(pile));
+	dagger = lf_item_collection_find(lf_container_get_items(pile), 21);
+	g_assert_nonnull(dagger);
+	g_assert_cmpint(lf_item_get_condition(dagger), ==, 80);
+	g_assert_cmpint(lf_item_get_value(dagger), ==, 390);
+	g_assert_cmpint(lf_item_get_material(dagger), ==, 1);
+	wagon = lf_transport_get_wagon(lf_transport_get_for_session(f->session));
+	g_assert_cmpuint(lf_item_collection_get_count(lf_container_get_items(wagon)), ==, 1);
+	cloak = lf_item_collection_find(lf_container_get_items(wagon), 23);
+	g_assert_nonnull(cloak);
+	g_assert_cmpint(lf_item_get_condition(cloak), ==, 60);
+	assert_untiered(lf_container_get_items(wagon));
+
+	/* the dagger becomes rare; the save writes the new layouts */
+	gear = lf_gear_get_for_session(f->session);
+	g_assert_nonnull(gear);
+	random = lf_random_new(4);
+	g_assert_true(lf_gear_apply_tier(gear, dagger, LF_ITEM_TIER_RARE, 9, random));
+	lf_item_set_locked(cloak, TRUE);
+	name = g_strdup(lf_item_get_custom_name(dagger));
+	uid = lf_item_get_uid(dagger);
+	g_assert_true(lf_save_game_save(f->save, "hoard", LF_SAVE_KIND_MANUAL, "Tiered", &error));
+	g_assert_no_error(error);
+	path = slot_file(f->dir, "hoard");
+	{
+		g_autoptr(GVariant) player_state = NULL;
+		g_autoptr(GVariant) loot_state = NULL;
+		g_autofree gchar *player_text = NULL;
+		g_autofree gchar *loot_text = NULL;
+
+		player_state = read_section(path, "player");
+		loot_state = read_section(path, "loot");
+		player_text = g_variant_print(player_state, FALSE);
+		loot_text = g_variant_print(loot_state, FALSE);
+		g_assert_nonnull(strstr(player_text, "'version': <uint32 2>"));
+		g_assert_null(strstr(player_text, "'gear'"));
+		g_assert_nonnull(strstr(loot_text, "'tier': <'rare'>"));
+	}
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "player"), ==, 2);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, LF_GEAR_SAVE_SECTION), ==, 1);
+
+	/* and back */
+	g_assert_true(lf_save_game_load(f->save, "hoard", &error));
+	g_assert_no_error(error);
+	pile = lf_loot_system_find(lf_session_get_loot(f->session), G_GUINT64_CONSTANT(0xFFFE000000000009));
+	g_assert_nonnull(pile);
+	dagger = lf_item_collection_find(lf_container_get_items(pile), uid);
+	g_assert_nonnull(dagger);
+	g_assert_cmpint(lf_item_get_tier(dagger), ==, LF_ITEM_TIER_RARE);
+	g_assert_cmpint(lf_item_get_item_level(dagger), ==, 9);
+	g_assert_cmpuint(lf_item_get_affix_count(dagger), >=, 3);
+	g_assert_cmpstr(lf_item_get_custom_name(dagger), ==, name);
+	wagon = lf_transport_get_wagon(lf_transport_get_for_session(f->session));
+	cloak = lf_item_collection_find(lf_container_get_items(wagon), 23);
+	g_assert_nonnull(cloak);
+	g_assert_true(lf_item_is_locked(cloak));
+}
+
+/*
+ * test_v2_foe_states:
+ * tests/fixtures/saves/v2/brood.yaml (format 2, entities at version 2:
+ * two foe records without the "foe" dictionary of M11 U11.2) loads
+ * through the entities step 2 -> 3: the living rat and the slain one are
+ * plain foes with their old fields; the save writes version 3 with each
+ * record's "foe", and an elite made of the living rat comes back from it.
+ */
+static void
+test_v2_foe_states(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *name = NULL;
+	LfEntityManager *entities;
+	LfEntity *alive;
+	LfEntity *slain;
+	LfFoes *foes;
+	const guint64 alive_id = G_GUINT64_CONSTANT(18446462598732840961);
+	const guint64 slain_id = G_GUINT64_CONSTANT(18446462598732840962);
+
+	(void)data;
+	start_game(f);
+	copy = install_fixture(f->dir, 2, "brood", "brood");
+	g_assert_true(lf_save_game_load(f->save, "brood", &error));
+	g_assert_no_error(error);
+	assert_wren(f);
+
+	/* both foes, plain, as they were */
+	entities = lf_session_get_entities(f->session);
+	alive = lf_entity_manager_find(entities, alive_id);
+	slain = lf_entity_manager_find(entities, slain_id);
+	g_assert_nonnull(alive);
+	g_assert_nonnull(slain);
+	g_assert_true(LF_IS_ENEMY(alive));
+	g_assert_cmpint(lf_enemy_get_rank(LF_ENEMY(alive)), ==, LF_FOE_RANK_PLAIN);
+	g_assert_cmpint(lf_enemy_get_rank(LF_ENEMY(slain)), ==, LF_FOE_RANK_PLAIN);
+	g_assert_cmpuint(lf_enemy_get_affixes(LF_ENEMY(alive)), ==, 0);
+	g_assert_cmpfloat(lf_enemy_get_damage_scale(LF_ENEMY(alive)), ==, 1.0);
+	g_assert_false(lf_enemy_is_meaner(LF_ENEMY(alive)));
+	g_assert_cmpuint(lf_enemy_get_summoner(LF_ENEMY(alive)), ==, 0);
+	g_assert_cmpstr(lf_enemy_get_kind_name(LF_ENEMY(alive)), ==, "TestMonster0");
+	g_assert_cmpint(lf_entity_get_health(alive), ==, 8);
+	g_assert_cmpint(lf_entity_get_max_health(alive), ==, 10);
+	g_assert_true(lf_enemy_is_hostile(LF_ENEMY(alive)));
+	g_assert_false(lf_entity_is_dead(alive));
+	g_assert_true(lf_entity_is_dead(slain));
+	g_assert_null(lf_foes_describe(LF_ENEMY(alive)));
+
+	/* an elite of the living one; the save writes version 3 */
+	foes = lf_foes_get_for_session(f->session);
+	g_assert_true(lf_foes_promote(foes, LF_ENEMY(alive), LF_FOE_RANK_ELITE, 0));
+	name = g_strdup(lf_entity_get_name(alive));
+	g_assert_true(lf_save_game_save(f->save, "brood", LF_SAVE_KIND_MANUAL, "Elite", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "entities"), ==, 3);
+	path = slot_file(f->dir, "brood");
+	{
+		g_autoptr(GVariant) state = NULL;
+		g_autofree gchar *text = NULL;
+
+		state = read_section(path, "entities");
+		text = g_variant_print(state, FALSE);
+		g_assert_nonnull(strstr(text, "'rank': <'elite'>"));
+		g_assert_nonnull(strstr(text, "'rank': <'plain'>"));
+	}
+
+	/* and back */
+	g_assert_true(lf_save_game_load(f->save, "brood", &error));
+	g_assert_no_error(error);
+	alive = lf_entity_manager_find(lf_session_get_entities(f->session), alive_id);
+	g_assert_nonnull(alive);
+	g_assert_cmpint(lf_enemy_get_rank(LF_ENEMY(alive)), ==, LF_FOE_RANK_ELITE);
+	g_assert_cmpstr(lf_entity_get_name(alive), ==, name);
+	g_assert_cmpstr(lf_enemy_get_kind_name(LF_ENEMY(alive)), ==, "TestMonster0");
+}
+
 gint
 main(
 	gint    argc,
@@ -1370,6 +1575,8 @@ main(
 	ADD("/save-migration/upgrade/cli", test_upgrade_cli);
 	ADD("/save-migration/describe", test_describe);
 	ADD("/save-migration/script-sections", test_script_sections);
+	ADD("/save-migration/v1/item-states", test_v1_item_states);
+	ADD("/save-migration/v2/foe-states", test_v2_foe_states);
 
 #undef ADD
 	return g_test_run();

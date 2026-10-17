@@ -37,6 +37,7 @@
 #include "ui/windows/lf-ui-windows-private.h"
 #include "ui/windows/magic/lf-ui-magic-private.h"
 #include "ui/windows/actionbar/lf-ui-actionbar-private.h"
+#include "ui/windows/gear/lf-ui-gear-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -695,6 +696,22 @@ update_slot(
 		show(part, initials != NULL);
 	}
 
+	/* --- M11: an item's tier border --- */
+	{
+		g_autofree gchar *button_name = NULL;
+		LfActionSlotKind kind;
+		const gchar *id;
+		LfItem *item;
+
+		item = NULL;
+		id = filled ? lf_action_bars_get_kind(bars, bar, index, &kind) : NULL;
+		if (id != NULL && kind == LF_ACTION_SLOT_KIND_ITEM && lf_session_get_player(session) != NULL)
+			item = lf_item_collection_find(lf_entity_get_items(LF_ENTITY(lf_session_get_player(session))),
+			                               g_ascii_strtoull(id, NULL, 10));
+		button_name = slot_name(bar, index, NULL);
+		lf_ui_gear_border_show(w, button_name, item);
+	}
+
 	/* --- the shades --- */
 	show(slot_part(ui, bar, index, LF_N("Shade")), filled && (!state.available || !state.usable));
 	fraction = filled ? lrg_action_slot_state_get_cooldown_fraction(&state) : 0.0;
@@ -1241,6 +1258,8 @@ build_slot(
 	child = fill(w, button, PART(LF_N("Glyph")), 0.0f, 0.0f, 7.0f, 6.0f, glyph, 9, error);
 	if (child != NULL)
 		lf_ui_frame_hide(child);
+	/* M11: an item's border in its tier's colour */
+	lf_ui_gear_border_build(w, name, button, 9, error);
 	child = text(w, button, PART(LF_N("Key")), LF_UI_JUSTIFY_LEFT, 10, error);
 	if (child != NULL) {
 		lf_ui_frame_set_point(child, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, 1.0f, 0.0f);
