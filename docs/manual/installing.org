@@ -21,6 +21,7 @@ librefall is built from source with GNU make and gcc.  It brings its engine, lib
 | Scripting backends | =luajit-devel python3-devel python3-gobject gjs-devel= | Lua, Python and JavaScript mods and UI addons (each optional; a missing backend fails only the mods that need it) |
 | Music | =fluid-soundfont-gm= | at run time: a General MIDI SoundFont for the MIDI music |
 | crispy C mods and =config.c= | =gcc pkgconf-pkg-config glib2-devel= | at run time, on the machine that plays |
+| Daggerfall Unity bundles | =lz4-devel xz-devel= | reading compressed =.dfmod= mod bundles (LZ4 / LZ4HC and LZMA; each optional, a bundle needing a missing one fails with the package's name) |
 | Sanitizer builds | =libasan libubsan= | developers only (=make DEBUG=1 ASAN=1=) |
 | Windowed checks | =mutter dbus-daemon=, or =xorg-x11-server-Xvfb= | developers only (=make test-window= without a desktop) |
 

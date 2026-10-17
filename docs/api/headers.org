@@ -175,6 +175,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =formats/lf-sky-file.h= | [[file:../formats/sky.org][formats/sky.org]] |
 | =formats/lf-smf-info.h= | [[file:../formats/hmi.org][formats/hmi.org]] |
 | =formats/lf-snd-file.h= | [[file:../formats/snd.org][formats/snd.org]] |
+| =formats/lf-unity-bundle.h= | [[file:../formats/dfmod.org][formats/dfmod.org]] |
 | =formats/lf-spells-std.h= | [[file:../formats/spells-std.org][formats/spells-std.org]] |
 | =formats/lf-text-rsc.h= | [[file:../formats/text-rsc.org][formats/text-rsc.org]] |
 | =formats/lf-texture-file.h= | [[file:../formats/texture.org][formats/texture.org]] |
@@ -284,6 +285,8 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 |--------+---------------|
 | =mod/lf-mod-host.h= | [[file:../mods/overview.org][mods/overview.org]] |
 | =mod/lf-mod-settings.h= | [[file:../mods/settings.org][mods/settings.org]] |
+| =mod/lf-dfmod.h= | [[file:../mods/dfmod.org][mods/dfmod.org]] |
+| =mod/lf-dfmod-library.h= | [[file:../mods/dfmod.org][mods/dfmod.org]] |
 
 * =src/physics/=
 
@@ -594,6 +597,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =vfs/lf-install.h= | [[file:core.org][api/core.org]] |
 | =vfs/lf-install-locator.h= | [[file:../architecture.org][architecture.org]] |
 | =vfs/lf-vfs.h= | [[file:../assets/overview.org][assets/overview.org]] |
+| =vfs/lf-vfs-source.h= | [[file:../mods/dfmod.org][mods/dfmod.org]] |
 
 * =src/world/=
 

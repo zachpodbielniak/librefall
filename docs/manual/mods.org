@@ -46,6 +46,29 @@ mods:
 
 A mod whose language is not built into this librefall (for example Python without =python3-devel= at build time) is listed as =failed= with the reason; nothing is skipped silently.
 
+* Daggerfall Unity mods
+
+Daggerfall Unity mod bundles (=.dfmod= files) you already have can be used as they are: librefall reads their textures, sounds and data files and uses them exactly as if they were loose files in Daggerfall Unity's =StreamingAssets= folders, so a texture pack bundle replaces the same textures its loose-file version would.  Point librefall at the folder that holds them, or at your Daggerfall Unity install:
+
+#+begin_src yaml
+dfmod:
+  mods-dir: ~/Downloads/dfu-mods            # any folder of .dfmod files
+  dfu-path: ~/Games/DaggerfallUnity         # or: the install, its StreamingAssets/Mods is read
+  # autodetect: true                        # or: look in ~/DaggerfallUnity, ~/Games/DaggerfallUnity, ...
+  disabled: [noisy-sounds]                  # bundle file names without .dfmod
+#+end_src
+
+=librefall --list-mods= lists every bundle after the librefall mods with its version, how many of its assets are used and its title (or =disabled=); =lf-dump dfmod FILE= shows every asset of one bundle with the path it is used at, or why it is not, and =--out DIR= unpacks the usable ones into a loose-file folder.  Bundles load in folder order and then by file name, a later one winning; librefall's own mods win over all bundles.  =--no-mods= skips them too.
+
+What is used and what is not:
+
+- textures (=Texture2D= in the RGBA32, ARGB32, BGRA32, RGB24, Alpha8, RGB565, ARGB4444, RGBA4444, DXT1 and DXT5 formats, and PNG / JPEG files stored as raw data) become PNG files: =TEXTURE.210_3-0= is =Textures/TEXTURE.210_3-0.png=, =*.IMG= art goes to =Textures/Img/=, =*.CIF= / =*.RCI= to =Textures/CifRci/=;
+- sounds (=AudioClip= imported as PCM, or MP3) become =Sound/NAME.wav= / =.mp3=; WAV, OGG and MP3 files stored as raw data are used as they are;
+- data files (JSON, CSV, text) keep the Daggerfall Unity folder they were in (=WorldData/=, =Quests/=, =Text/=, ...);
+- not used: the mod's C# code (librefall never runs it: the features of script mods come from librefall's own mods), crunch-compressed textures, sounds imported as Vorbis (Unity's default; the FMOD format they are stored in drops part of the Vorbis stream, so they cannot be rebuilt: use the mod's loose-file release if it has one), meshes, prefabs and materials.
+
+Decoded files are cached in =~/.cache/librefall/dfmod/= the first time the game asks for them (a bundle that changes gets a new cache folder; the cache can be deleted at any time).  Bundles are never modified, and librefall ships none.
+
 * Built-in mods
 
 librefall ships a few common changes as mods, all switched off, so a plain run is the base game.  Switch them on in the Mods page, or list them in =mods.builtin-enabled=:

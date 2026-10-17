@@ -289,3 +289,4 @@ show-config:
 	@echo "  BUILD_GIR    = $(BUILD_GIR)"
 	@echo "  ASAN/UBSAN   = $(ASAN)/$(UBSAN)"
 	@echo "  scripting    = lua=$(HAS_LUAJIT) python=$(HAS_PYTHON) gjs=$(HAS_GJS) gi=$(HAS_GI) crispy=$(HAS_CRISPY)"
+	@echo "  dfmod        = lz4=$(HAS_LZ4) lzma=$(HAS_LZMA)"

@@ -35,5 +35,6 @@
 - [[file:vid.org][vid.org]]: ANIM*.VID and DAG2.VID cinematics (video, palettes, PCM audio)
 - [[file:flc.org][flc.org]]: the Daedra *.FLC animations (Autodesk FLI/FLC)
 - [[file:hmi.org][hmi.org]]: MIDI.BSA HMI songs, the HMI to Standard MIDI File converter and the SMF validator
+- [[file:dfmod.org][dfmod.org]]: Daggerfall Unity =.dfmod= bundles: the UnityFS container, serialized files and type trees, Texture2D / TextAsset / AudioClip and FSB5 (M9)
 
 Every public header's page is listed in [[file:../api/headers.org][api/headers.org]].

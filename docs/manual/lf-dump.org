@@ -27,6 +27,7 @@ lf-dump --help        # every command with examples
 | =qbn=, =qrc=, =quest= | a quest's =.QBN= / =.QRC=, or a quest name | a quest's logic, its messages, librefall's compiled form with warnings; =qbn --stats ARENA2= checks every quest |
 | =buildings= | ARENA2 with =--location NAME= | a town's buildings: names, kinds, quality, owners, hours |
 | =mainquest= | ARENA2 | the story quests, their cinematics, the endings' global variables ([[file:main-quest.org][main-quest.org]]) |
+| =dfmod= | a =.dfmod= file | the bundle's nodes, its ModInfo, every asset with the override path it is used at or why not; =--record N= details one, =--out DIR= extracts them as a loose-file pack ([[file:mods.org][mods.org]], "Daggerfall Unity mods") |
 | =save= | a librefall save slot (=<slot>.yaml=, or a kept =<slot>.vN.yaml=) | its format, every section's stored and current version and the conversion steps a load would apply; exit 2 when it cannot be converted ([[file:../save/conversion.org][save/conversion.org]]) |
 
 Examples:
@@ -36,6 +37,7 @@ lf-dump texture ~/DAGGER/ARENA2/TEXTURE.210 -r 3 -f 0 --out /tmp/tex
 lf-dump model ~/DAGGER/ARENA2/ARCH3D.BSA --record 456 --out /tmp/models
 lf-dump buildings ~/DAGGER/ARENA2 --location Daggerfall
 lf-dump mainquest ~/DAGGER/ARENA2
+lf-dump dfmod ~/DaggerfallUnity/DaggerfallUnity_Data/StreamingAssets/Mods/mymod.dfmod --out ~/mymod-loose
 lf-dump save ~/.local/share/librefall/saves/quicksave.yaml
 #+end_src
 
