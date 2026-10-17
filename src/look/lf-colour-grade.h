@@ -155,7 +155,7 @@ gboolean
 lf_colour_grade_has_floor(const LfColourGrade *self);
 
 /**
- * lf_colour_grade_configure:
+ * lf_colour_grade_configure: (skip)
  * @self: a grade
  * @effect: libregnum's colour grade effect to set
  *
