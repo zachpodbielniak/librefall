@@ -20,6 +20,7 @@
  */
 
 #include "librefall.h"
+#include "save/lf-save-migrations-private.h"
 
 #include <string.h>
 
@@ -278,7 +279,8 @@ lf_escort_faces_attach(LfSession *session)
 	}
 	save = lf_session_get_save_game(session);
 	if (save != NULL)
-		lf_save_game_register_section(save, LF_ESCORT_FACES_SAVE_SECTION, section_save, section_load,
+		lf_save_game_register_section(save, LF_ESCORT_FACES_SAVE_SECTION, LF_SAVE_VERSION_ESCORT_FACES,
+		                              section_save, section_load,
 		                              g_object_ref(self), g_object_unref);
 	return self;
 }

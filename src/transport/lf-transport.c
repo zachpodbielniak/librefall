@@ -35,6 +35,7 @@
  */
 
 #include "librefall.h"
+#include "save/lf-save-migrations-private.h"
 #include "items/lf-items-private.h"
 
 #include <math.h>
@@ -489,7 +490,7 @@ lf_transport_attach(LfSession *session)
 	}
 	save = lf_session_get_save_game(session);
 	if (save != NULL)
-		lf_save_game_register_section(save, LF_TRANSPORT_SAVE_SECTION, section_save,
+		lf_save_game_register_section(save, LF_TRANSPORT_SAVE_SECTION, LF_SAVE_VERSION_TRANSPORT, section_save,
 		                              section_load, g_object_ref(self), g_object_unref);
 	return self;
 }

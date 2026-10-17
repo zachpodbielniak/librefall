@@ -27,10 +27,13 @@ G_BEGIN_DECLS
 /**
  * LF_SAVE_FORMAT_VERSION:
  *
- * Version of the save format; a load of a newer version fails with
- * %LF_ERROR_INCOMPATIBLE, older versions are migrated per section.
+ * Version of the save file format.  A save of an older format is
+ * converted on load, step by step (U8.1, docs/save/conversion.org); a
+ * newer one fails with %LF_ERROR_INCOMPATIBLE.  Format 1 (v0.1.0) had
+ * no section versions; format 2 stores every section's version in the
+ * header (`section-versions`).
  */
-#define LF_SAVE_FORMAT_VERSION (1)
+#define LF_SAVE_FORMAT_VERSION (2)
 
 /**
  * LF_SAVE_QUICK_SLOT:
@@ -124,6 +127,23 @@ typedef gboolean (*LfSaveSectionLoad) (GVariant  *state,
                                        gpointer   user_data,
                                        GError   **error);
 
+/**
+ * LfSaveSectionStep:
+ * @state: a registered section's state at the step's from version
+ * @user_data: the data given to lf_save_game_register_step()
+ * @error: return location for a #GError
+ *
+ * Converts a registered section's state from one version to the next
+ * (U8.1).  Runs while a save is read, before anything is restored; it
+ * sees only the state.
+ *
+ * Returns: (transfer full) (nullable): the converted state (a floating
+ *   reference is sunk), %NULL with @error set
+ */
+typedef GVariant *(*LfSaveSectionStep) (GVariant  *state,
+                                        gpointer   user_data,
+                                        GError   **error);
+
 #define LF_TYPE_SAVE_GAME (lf_save_game_get_type())
 
 G_DECLARE_FINAL_TYPE(LfSaveGame, lf_save_game, LF, SAVE_GAME, GObject)
@@ -148,14 +168,23 @@ G_DECLARE_FINAL_TYPE(LfSaveGame, lf_save_game, LF, SAVE_GAME, GObject)
  * | loot        | lf_loot_system_save_state()                         |
  * | actions     | lf_action_system_save_state() (doors, platforms, locks per space) |
  * | hooks       | fields %LF_HOOK_SAVE handlers added                 |
- * | sections    | lf_save_game_register_section() sections (mods)     |
+ * | sections    | lf_save_game_register_section() sections (subsystems, mods) |
+ *
+ * Versions (U8.1): the header stores %LF_SAVE_FORMAT_VERSION and every
+ * section's version (`section-versions`); a save of an older release is
+ * converted on load, document steps first, then every section's steps
+ * (docs/save/conversion.org).  Sections of a save that nobody registered
+ * (a mod not installed now) are kept and written back by every later
+ * save until a new game starts.  When a save of another version is
+ * overwritten, the original is kept once beside it as
+ * `<slot>.v<N>.yaml` (N its format version), which listings ignore.
  *
  * Saving: %LF_HOOK_SAVE ("slot", "kind"; handlers add fields), every
  * section, the file is written atomically, then
  * %LF_HOOK_SAVE_SLOT_WRITTEN ("slot", "kind", "path", "description").
- * Loading: the file is read and validated completely first (format
- * version, every section parses, the header's version, the saved
- * space's location); then the session is reset, the clock is set (before
+ * Loading: the file is read, converted and validated completely first
+ * (every section parses, the conversion succeeds, the saved space's
+ * location); then the session is reset, the clock is set (before
  * the space: dungeon textures follow the season), the world restores the
  * space, entities, loot and actions follow, the player is placed, and
  * %LF_HOOK_LOAD fires ("slot", "kind" plus the stored hook fields).  A
@@ -368,6 +397,9 @@ lf_save_game_delete_slot(
  * lf_save_game_register_section:
  * @self: an #LfSaveGame
  * @name: a section name (letters, digits, '-'); not a built-in one
+ * @version: the version of the layout @save_func writes (at least 1);
+ *   a built-in subsystem's section must pass the version librefall
+ *   declares for it
  * @save_func: (scope notified) (closure user_data) (destroy destroy): produces the state
  * @load_func: (scope notified) (closure user_data) (destroy destroy): restores it
  * @user_data: data for both
@@ -375,14 +407,19 @@ lf_save_game_delete_slot(
  *
  * Adds a section saved after the built-in ones and loaded after them
  * (mods, later milestones' systems such as quests).  A save that lacks
- * the section loads without calling @load_func.
+ * the section loads without calling @load_func.  A save holding the
+ * section at an older version is converted with the steps of
+ * lf_save_game_register_step() before @load_func sees it; a newer
+ * version fails the load with %LF_ERROR_INCOMPATIBLE.
  *
- * Returns: %FALSE when @name is taken
+ * Returns: %FALSE when @name is taken, invalid, @version is 0 or
+ *   differs from a built-in section's declared version
  */
 gboolean
 lf_save_game_register_section(
 	LfSaveGame        *self,
 	const gchar       *name,
+	guint              version,
 	LfSaveSectionSave  save_func,
 	LfSaveSectionLoad  load_func,
 	gpointer           user_data,
@@ -401,6 +438,74 @@ lf_save_game_unregister_section(
 	LfSaveGame  *self,
 	const gchar *name
 );
+
+/**
+ * lf_save_game_register_step:
+ * @self: an #LfSaveGame
+ * @section: a registered (or yet to be registered) section's name; not
+ *   a built-in one
+ * @from_version: the version the step reads; it writes @from_version + 1
+ * @description: (nullable): what it changes, for logs and errors
+ * @func: (scope notified) (closure user_data) (destroy destroy): the conversion
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data with the step (at once when it
+ *   is refused)
+ * @error: return location for a #GError
+ *
+ * Adds a conversion step for a mod's section (U8.1).  A save holding
+ * the section at version N loads through every step from N to the
+ * version the section is registered with; a missing step fails the
+ * load with %LF_ERROR_INCOMPATIBLE naming it.  Unregistering the section
+ * removes its steps.
+ *
+ * Returns: %TRUE on success; %LF_ERROR_CONFIG for a built-in section, a
+ *   bad name or version, or a step that exists already
+ */
+gboolean
+lf_save_game_register_step(
+	LfSaveGame         *self,
+	const gchar        *section,
+	guint               from_version,
+	const gchar        *description,
+	LfSaveSectionStep   func,
+	gpointer            user_data,
+	GDestroyNotify      destroy,
+	GError            **error
+);
+
+/**
+ * lf_save_game_get_section_version:
+ * @self: an #LfSaveGame
+ * @name: a section name
+ *
+ * Returns: the version a save writes @name at: a registered section's
+ *   declared version, a built-in section's current one, 0 otherwise
+ */
+guint
+lf_save_game_get_section_version(
+	LfSaveGame  *self,
+	const gchar *name
+);
+
+/**
+ * lf_save_game_get_section_names:
+ * @self: an #LfSaveGame
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the registered
+ *   sections, in name order
+ */
+gchar **
+lf_save_game_get_section_names(LfSaveGame *self);
+
+/**
+ * lf_save_game_get_builtin_version:
+ * @name: a section name
+ *
+ * Returns: the current version of a built-in section (the file's own
+ *   ones and those librefall's subsystems register), 0 for any other
+ */
+guint
+lf_save_game_get_builtin_version(const gchar *name);
 
 /**
  * lf_save_game_is_loading:

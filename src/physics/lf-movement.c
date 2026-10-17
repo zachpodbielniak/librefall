@@ -22,6 +22,7 @@
  */
 
 #include "librefall.h"
+#include "save/lf-save-migrations-private.h"
 #include "magic/effects/lf-effects-b-private.h"
 
 #include <math.h>
@@ -709,8 +710,8 @@ lf_movement_register_save_section(
 	g_return_val_if_fail(LF_IS_MOVEMENT(self), FALSE);
 	g_return_val_if_fail(LF_IS_SAVE_GAME(save), FALSE);
 
-	if (!lf_save_game_register_section(save, LF_MOVEMENT_SAVE_SECTION, section_save, section_load,
-	                                   self, NULL))
+	if (!lf_save_game_register_section(save, LF_MOVEMENT_SAVE_SECTION, LF_SAVE_VERSION_MOVEMENT,
+	                                   section_save, section_load, self, NULL))
 		return FALSE;
 	g_set_weak_pointer(&self->save, save);
 	return TRUE;

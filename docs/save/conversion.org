@@ -1,0 +1,130 @@
+#+title: Save conversion
+#+description: How saves of every older librefall load: format and section versions, LrgSaveMigrator document and section steps, the procedure for a layout change, fixtures, backups, carried sections, mods' steps, --upgrade-saves and lf-dump save
+#+authors: Zach Podbielniak
+#+categories: librefall save
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+librefall has no users to stay compatible with, so save layouts may change freely, but *a save written by any earlier version must still load*, converted step by step to the current layout, so a character is never lost.  A player who skips several releases passes through every step in order, in one load.  The online milestones (M16 on) convert their server state with the same machinery.
+
+| Part | Where | What |
+|------+-------+------|
+| =LrgSaveDocument=, =LrgSaveMigration=, =LrgSaveMigrator= | libregnum, =src/save/lrg-save-{document,migrator}.h= | the generic document and the chained, atomic conversion ([[file:../../deps/libregnum/docs/modules/save/migrator.org][libregnum: save/migrator.org]]) |
+| versions and built-in steps | =src/save/lf-save-migrations-private.h=, =src/save/lf-save-migrations.c= | *the one place* every built-in section's version and every step live |
+| file <-> document | =src/save/lf-save-file.c= (private) | reading, the document form, writing, backups |
+| the load | =src/save/lf-save-game.c= | phase 1 converts before anything is restored ([[file:save-games.org][save-games.org]]) |
+| whole directories, descriptions | =src/save/lf-save-upgrade.h= | =lf_save_upgrade_directory()= (=--upgrade-saves=), =lf_save_describe_file()= (=lf-dump save=) |
+| fixtures | =tests/fixtures/saves/v<N>/= | a hand-written save of every format |
+| tests | =tests/test-save-migration.c= | every fixture loads through the real chain |
+
+* Versions
+
+- =LF_SAVE_FORMAT_VERSION= (=lf-save-game.h=) is the version of the file as a whole.  It is stored twice: as the YAML root key =version= (=LrgSaveManager=) and as the header's =format-version=; the header's is the one conversion reads.
+- Every section has its own version: the file's own sections (=header=, =session=, =time=, =world=, =player=, =entities=, =loot=, =actions=, =hooks=) and every section registered with =lf_save_game_register_section()= (built-in subsystems such as =travel= or =quests=, and mods).  From format 2 the header stores them as =section-versions= (=a{su}=, every section by name).
+- A save without section versions is format 1 with every section at version 1 (the layout of v0.1.0).
+
+| Format | Since | Change |
+|--------+-------+--------|
+| 1 | v0.1.0 | the first layout; no section versions |
+| 2 | U8.1 | =section-versions= in the header; step 1 -> 2 gives every section of a format 1 save version 1 |
+
+| Section | Version | Changes |
+|---------+---------+---------|
+| every built-in section | 1 | none since v0.1.0 |
+
+* The conversion
+
+A load (phase 1 of =lf_save_game_load()=, before the game is touched):
+
+1. Every built-in section is read and parsed as before (=LfSaveSection=).
+2. The file becomes an =LrgSaveDocument=: the built-in sections and the registered ones (nested in =sections= in the file) side by side by name, each with its version from =section-versions= (0, "unversioned", for a format 1 file); the format is the header's =format-version=.  The two version fields leave the header and live in the document.
+3. The save game's =LrgSaveMigrator= converts the document: first the *document steps* from the stored format to =LF_SAVE_FORMAT_VERSION=, in order; then, in name order, for every section it knows (every built-in one and every registered one), the *section steps* from its stored version to its current one.  All on a copy: the document changes only when every step succeeded.
+4. Back to the built-in states; every built-in section must still exist and be an =a{sv}=.  The registered sections go to their load functions in phase 2 as before; sections nobody registered are *carried* (below).
+5. The checks of phase 1 (the saved space and location) and phase 2 follow unchanged.
+
+Document steps see the sections at their stored versions; a document step that creates or splits sections sets their versions.  Section steps see only one section's state.  Steps are pure: they get data, never the running game.
+
+| Failure | Error | The game | The file |
+|---------+-------+----------+----------|
+| a newer format or section (written by a later release) | =LF_ERROR_INCOMPATIBLE=, "... is never converted back" | unchanged | unchanged |
+| a missing step (a gap in the chain) | =LF_ERROR_INCOMPATIBLE=, naming the missing step ("no conversion step for section "ledger" from version 5 to 6") | unchanged | unchanged |
+| a failing step, or one that returns the wrong type | =LF_ERROR_INVALID_DATA=, naming the step ("section "ledger" 3 -> 4: ...") and its error | unchanged | unchanged |
+| a known section without a version (format 2 or later without =section-versions=) | =LF_ERROR_INVALID_DATA= | unchanged | unchanged |
+
+A successful conversion logs one message ("save: converted FILE from format 1 in 5 steps") and each step at debug level.
+
+* Adding a step: the procedure
+
+Every change that alters a saved layout, in any unit from M8 on, does all of this *in the same commit*:
+
+1. *Raise the version.*  For a section, its =LF_SAVE_VERSION_*= in =src/save/lf-save-migrations-private.h= (a built-in subsystem's section passes that macro to =lf_save_game_register_section()=, so there is nothing else to change).  For a change of the file itself (a section added, dropped, renamed, split or merged), =LF_SAVE_FORMAT_VERSION= in =src/save/lf-save-game.h=.
+2. *Write the step* in =src/save/lf-save-migrations.c=: a =LrgSaveSectionStepFunc= in =section_steps[]= (section, from version, description, function, output type, usually ="a{sv}"=) or a =LrgSaveDocumentStepFunc= in =document_steps[]= (from version, description, function).  A step converts exactly one version; it must accept every state the old version could hold (fields that were optional stay optional) and fill new fields with the value the old behaviour implied.  Return an error, never crash, on data it cannot convert.
+3. *Keep the old layout as a fixture.*  A format change adds =tests/fixtures/saves/v<N>/= with a save of the new format (the old format's fixture stays as it is); a section change at the same format updates nothing in the old fixtures (they keep the old layout, which is the point) but, when the change is not covered by an existing fixture's data, adds a fixture that holds the old section with data the step has to convert.  Fixtures are written by hand from the layout at that version, with invented data for the synthetic test world (=tests/fixtures/lf-test-session.h=); never from real game data.
+4. *Test it* in =tests/test-save-migration.c=: =/save-migration/fixtures/every-version= loads every fixture of every version through the real chain; add field checks for what the step converted (=assert_wren()= is the fixture character's).
+5. *Document it*: the tables of [[*Versions][Versions]] above.
+
+A section of a built-in subsystem that is new gets a =LF_SAVE_VERSION_*= at 1 and a row in =builtin_versions[]= (=lf-save-migrations.c=); =/save-migration/builtin-table= fails for a registered section without one.
+
+* Backups
+
+Loading converts in memory only.  When a save is then written over a slot whose file differs from what this build writes (another format, or a known section at another version), the file is first copied once to =<slot>.v<N>.yaml= beside it, N its format version (=quicksave.v1.yaml=).  An existing backup is kept: the oldest original survives.  A failure to write the backup fails the save, so an original is never lost.  Backups are never slot names (a =.= is not allowed), so =--list-saves= and the load window ignore them; renaming one to =<name>.yaml= makes it a slot of its own.
+
+* Carried sections
+
+A save's section that nobody registered (a mod that is not installed now, or switched off) is kept at its stored version: the load leaves it alone, and every later save writes it back (with its version), until a new game starts (=LF_HOOK_NEW_GAME=).  When the mod is back, its steps convert the section from the kept version.  A registered section always wins over a carried one of the same name.
+
+* Mods
+
+From C, =lf_save_game_register_section(save, name, version, save, load, data, destroy)= declares the layout =save= writes; =lf_save_game_register_step(save, name, from, description, func, data, destroy, error)= adds the step from =from= to =from + 1= (=LfSaveSectionStep=: state in, state out).  Steps for built-in sections are refused (=LF_ERROR_CONFIG=); so is a second step from the same version.  Unregistering the section removes its steps.
+
+From scripts (any =LrgScripting= backend, [[file:../mods/scripting-api.org][mods/scripting-api.org]]):
+
+#+begin_src lua
+lf.save.register_section("journal", 3, "journal_save", "journal_load")
+lf.save.register_step("journal", 1, "journal_1_to_2")   -- fn(text) -> text of version 2
+lf.save.register_step("journal", 2, "journal_2_to_3")
+#+end_src
+
+A script section's state is a string (=journal_save()= returns it, =journal_load(text)= receives it); its steps take and return the text.  The script's sections and steps go when the script is unloaded.
+
+* --upgrade-saves
+
+=librefall --upgrade-saves [--saves-dir DIR]= runs =lf_save_upgrade_directory()= on =saves.dir=: every =<slot>.yaml= is read, converted and checked in memory with the built-in migrator; a slot that needed it gets its backup and is rewritten atomically.  One line per slot (current, converted with the step count and the backup, or FAILED with the reason); exit status 8 when any slot failed, and a failed slot is untouched.  It needs no game data and no session, so mod sections keep their stored versions (their steps run when the game loads the save with the mod installed); the world checks of a load (the saved location exists) are not made.
+
+#+begin_example
+Upgrading the save slots in /home/me/.local/share/librefall/saves to format 2: 3
+  autosave         current (format 2)
+  broken           FAILED, left untouched: ...: Parse error at line 2, column 1: ...
+  quicksave        converted format 1 -> 2 in 1 step, original kept as .../quicksave.v1.yaml
+1 converted, 1 failed
+#+end_example
+
+* lf-dump save
+
+=lf-dump save FILE= (=lf_save_describe_file()=) prints a save's slot, description, character, its format against the current one, every section's stored and current version (=-= for unversioned, =mod: kept= for sections only a mod knows) and the steps a load would apply, or why it cannot be converted (exit 2 then).  It converts a copy in memory.
+
+* Tests
+
+=tests/test-save-migration.c= (hermetic, the synthetic world):
+
+- =fixtures/every-version=: every =tests/fixtures/saves/v<N>/*.yaml= loads through the real chain and gives back the fixture character field by field (name, class, gold, health, magicka, fatigue, level, dungeon, location, clock, position, a discovered place, the history line).
+- =v1/five-step-jump=: the format 1 fixture with the mod section =ledger= at its first layout loads into a game whose ledger is at version 5: the document step and four ledger steps (rename and widen, a new field, a restructured list, a flag) run in one load; the first save keeps the original as =wren.v1.yaml= byte for byte, writes format 2 with every section's version and keeps the unregistered =wren-notes=; listings ignore the backup; the converted save loads without steps; later saves keep the backup.
+- =v2/partial-chain=: the format 2 fixture's ledger converts from version 3; the backup is named after the format.
+- =carried-sections=: without the mod the ledger survives a load and a save at version 1; with the mod back it converts; a new game forgets it.
+- =atomic=: a step failing in the middle of the chain, and a gap, fail the load naming the step; the running game, the file and the backup are untouched.
+- =newer-refused=: a newer format, built-in section and mod section, a newer file version, missing and mistyped section versions.
+- =register-refusals=, =builtin-table=: the C API's refusals and that every section a session registers is a built-in one at its declared version.
+- =upgrade/directory=, =upgrade/cli=: =lf_save_upgrade_directory()= over a converted, a current, a newer and a broken slot plus a stray backup (failures untouched, a second run converts nothing, the upgraded slot plays and its mod section still converts), and the exit statuses of =--upgrade-saves=.
+- =describe=: =lf_save_describe_file()=.
+- =script-sections=: =lf.save.register_section= / =register_step= in Lua: a format 1 save's script section at version 1 reaches the script's load function at version 3; saving writes version 3; the refusals raise; unloading the script removes the section.
+
+libregnum's =tests/test-save-migrator.c= covers the migrator itself (four-step chains, gaps, atomicity, renames and splits, downgrades).
+
+* Limits
+
+- =--upgrade-saves= converts without a session: mod sections stay at their stored versions until the game loads the save with the mod.
+- A backup is kept once per format: a slot converted twice at the same format (a section change) keeps the first original of that format.
+- Steps run in the game's thread during the load; a mod's slow step slows the load.

@@ -1,0 +1,175 @@
+/*
+ * lf-save-migrations.c - the built-in save versions and conversion steps
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * U8.1 (save conversion).  Every step a save of an older release needs
+ * lives here, in two tables: document_steps[] converts the whole file
+ * from one LF_SAVE_FORMAT_VERSION to the next, section_steps[] one
+ * built-in section from one LF_SAVE_VERSION_* to the next.  A load runs
+ * the document steps first, then every section's steps
+ * (LrgSaveMigrator), so a save of any older release reaches the current
+ * layout in one load.  See lf-save-migrations-private.h for the rule and
+ * docs/save/conversion.org for the procedure.
+ *
+ * Steps are pure: they see the save as data (an LrgSaveDocument or one
+ * section's GVariant) and never the running game, which phase 2 of the
+ * load restores only after every step succeeded.
+ */
+
+#include "librefall.h"
+#include "save/lf-save-migrations-private.h"
+
+/* --- the built-in sections and their current versions --- */
+
+typedef struct {
+	const gchar *name;
+	guint        version;
+} BuiltinVersion;
+
+static const BuiltinVersion builtin_versions[] = {
+	{ "header", LF_SAVE_VERSION_HEADER },
+	{ "session", LF_SAVE_VERSION_SESSION },
+	{ "time", LF_SAVE_VERSION_TIME },
+	{ "world", LF_SAVE_VERSION_WORLD },
+	{ "player", LF_SAVE_VERSION_PLAYER },
+	{ "entities", LF_SAVE_VERSION_ENTITIES },
+	{ "loot", LF_SAVE_VERSION_LOOT },
+	{ "actions", LF_SAVE_VERSION_ACTIONS },
+	{ "hooks", LF_SAVE_VERSION_HOOKS },
+	{ "progression", LF_SAVE_VERSION_PROGRESSION },
+	{ "travel", LF_SAVE_VERSION_TRAVEL },
+	{ "weather", LF_SAVE_VERSION_WEATHER },
+	{ "automap", LF_SAVE_VERSION_AUTOMAP },
+	{ "quests", LF_SAVE_VERSION_QUESTS },
+	{ "factions", LF_SAVE_VERSION_FACTIONS },
+	{ "guilds", LF_SAVE_VERSION_GUILDS },
+	{ "buildings", LF_SAVE_VERSION_BUILDINGS },
+	{ "npcs", LF_SAVE_VERSION_NPCS },
+	{ "talk", LF_SAVE_VERSION_TALK },
+	{ "economy", LF_SAVE_VERSION_ECONOMY },
+	{ "crime", LF_SAVE_VERSION_CRIME },
+	{ "curses", LF_SAVE_VERSION_CURSES },
+	{ "daedra", LF_SAVE_VERSION_DAEDRA },
+	{ "mainquest", LF_SAVE_VERSION_MAINQUEST },
+	{ LF_MOVEMENT_SAVE_SECTION, LF_SAVE_VERSION_MOVEMENT },
+	{ LF_PLAYER_HISTORY_SAVE_SECTION, LF_SAVE_VERSION_HISTORY },
+	{ LF_CLASSIC_IMPORT_SAVE_SECTION, LF_SAVE_VERSION_CLASSIC_IMPORT },
+	{ LF_UI_ADDON_SAVE_SECTION, LF_SAVE_VERSION_UI_ADDONS },
+	{ LF_ESCORT_FACES_SAVE_SECTION, LF_SAVE_VERSION_ESCORT_FACES },
+	{ "quest-world", LF_SAVE_VERSION_QUEST_WORLD },
+	{ LF_TRANSPORT_SAVE_SECTION, LF_SAVE_VERSION_TRANSPORT },
+};
+
+guint
+lf_save_migrations_builtin_version(const gchar *section)
+{
+	guint i;
+
+	if (section == NULL)
+		return 0;
+	for (i = 0; i < G_N_ELEMENTS(builtin_versions); i++) {
+		if (g_strcmp0(builtin_versions[i].name, section) == 0)
+			return builtin_versions[i].version;
+	}
+	return 0;
+}
+
+/* --- document steps (LF_SAVE_FORMAT_VERSION N -> N + 1) --- */
+
+/*
+ * format_1_to_2:
+ * Format 1 (v0.1.0) had no section versions: every section of such a
+ * save is at its first layout, version 1.  Format 2 stores them in the
+ * header ("section-versions"); in the document they are the sections'
+ * own versions, which the writer puts into the header.
+ */
+static gboolean
+format_1_to_2(
+	LrgSaveDocument  *document,
+	gpointer          user_data,
+	GError          **error
+){
+	g_auto(GStrv) names = NULL;
+	guint i;
+
+	(void)user_data;
+	(void)error;
+	names = lrg_save_document_get_section_names(document);
+	for (i = 0; names[i] != NULL; i++) {
+		if (lrg_save_document_get_section_version(document, names[i]) == 0)
+			lrg_save_document_set_section_version(document, names[i], 1);
+	}
+	return TRUE;
+}
+
+typedef struct {
+	guint                    from;
+	const gchar             *description;
+	LrgSaveDocumentStepFunc  func;
+} DocumentStep;
+
+static const DocumentStep document_steps[] = {
+	{ 1, "section versions in the header; every section of a v0.1.0 save is version 1",
+	  format_1_to_2 },
+};
+
+/* --- section steps (LF_SAVE_VERSION_<SECTION> N -> N + 1) --- */
+
+typedef struct {
+	const gchar            *section;
+	guint                   from;
+	const gchar            *description;
+	LrgSaveSectionStepFunc  func;
+	const gchar            *output_type;   /* checked type of the result, NULL for any */
+} SectionStep;
+
+/*
+ * No built-in section has changed its layout since v0.1.0 yet.  The
+ * first one that does adds its step here, e.g.
+ *
+ *   { "player", 1, "the stamina pool", player_1_to_2, "a{sv}" },
+ *
+ * and raises LF_SAVE_VERSION_PLAYER to 2.
+ */
+static const SectionStep section_steps[] = {
+	{ NULL, 0, NULL, NULL, NULL }
+};
+
+LrgSaveMigrator *
+lf_save_migrations_new_migrator(void)
+{
+	LrgSaveMigrator *migrator;
+	guint i;
+
+	migrator = lrg_save_migrator_new();
+	lrg_save_migrator_set_current_format(migrator, LF_SAVE_FORMAT_VERSION);
+	for (i = 0; i < G_N_ELEMENTS(builtin_versions); i++)
+		lrg_save_migrator_set_section_version(migrator, builtin_versions[i].name,
+		                                      builtin_versions[i].version);
+
+	/* the tables are ours: a duplicate is a programming error */
+	for (i = 0; i < G_N_ELEMENTS(document_steps); i++) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lrg_save_migrator_add_document_step(migrator, document_steps[i].from,
+		                                         document_steps[i].description,
+		                                         document_steps[i].func, NULL, NULL, &error))
+			g_critical("save: built-in step: %s", error->message);
+	}
+	for (i = 0; section_steps[i].section != NULL; i++) {
+		g_autoptr(LrgSaveMigration) step = NULL;
+		g_autoptr(GError) error = NULL;
+
+		step = lrg_save_migration_new_section(section_steps[i].section, section_steps[i].from,
+		                                      section_steps[i].description,
+		                                      section_steps[i].func, NULL, NULL);
+		if (section_steps[i].output_type != NULL)
+			lrg_save_migration_set_output_type(step,
+			                                   G_VARIANT_TYPE(section_steps[i].output_type));
+		if (!lrg_save_migrator_add(migrator, step, &error))
+			g_critical("save: built-in step: %s", error->message);
+	}
+	return migrator;
+}

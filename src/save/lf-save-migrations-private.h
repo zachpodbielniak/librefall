@@ -1,0 +1,90 @@
+/*
+ * lf-save-migrations-private.h - every built-in save section's version
+ *                                and the conversion steps between them
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * U8.1 (save conversion).  Not installed and not introspected: it hands
+ * out libregnum's LrgSaveMigrator.
+ *
+ * THE ONE PLACE for save versions.  A change that alters a saved layout
+ *
+ *   1. raises that section's LF_SAVE_VERSION_* below (or
+ *      LF_SAVE_FORMAT_VERSION in lf-save-game.h for a file-level change),
+ *   2. adds the step from the old version in lf-save-migrations.c
+ *      (section_steps[] or document_steps[]),
+ *   3. adds a text fixture of the old layout under tests/fixtures/saves/
+ *      and its checks in tests/test-save-migration.c,
+ *
+ * all in the same commit (docs/save/conversion.org).  A section that is
+ * registered with lf_save_game_register_section() by a built-in
+ * subsystem passes its LF_SAVE_VERSION_* there and is listed in
+ * builtin_versions[] (lf-save-migrations.c), so --upgrade-saves converts
+ * it without a running session.
+ */
+
+#ifndef LF_SAVE_MIGRATIONS_PRIVATE_H
+#define LF_SAVE_MIGRATIONS_PRIVATE_H
+
+#include "librefall.h"
+
+#include <libregnum.h>
+
+G_BEGIN_DECLS
+
+/* --- the file's own sections (lf-save-game.c) --- */
+#define LF_SAVE_VERSION_HEADER         (1)
+#define LF_SAVE_VERSION_SESSION        (1)
+#define LF_SAVE_VERSION_TIME           (1)
+#define LF_SAVE_VERSION_WORLD          (1)
+#define LF_SAVE_VERSION_PLAYER         (1)
+#define LF_SAVE_VERSION_ENTITIES       (1)
+#define LF_SAVE_VERSION_LOOT           (1)
+#define LF_SAVE_VERSION_ACTIONS        (1)
+#define LF_SAVE_VERSION_HOOKS          (1)
+
+/* --- sections built-in subsystems register --- */
+#define LF_SAVE_VERSION_PROGRESSION    (1)   /* session/lf-session.c (M4) */
+#define LF_SAVE_VERSION_TRAVEL         (1)   /* session/lf-session.c (M6 lanes) */
+#define LF_SAVE_VERSION_WEATHER        (1)
+#define LF_SAVE_VERSION_AUTOMAP        (1)
+#define LF_SAVE_VERSION_QUESTS         (1)
+#define LF_SAVE_VERSION_FACTIONS       (1)
+#define LF_SAVE_VERSION_GUILDS         (1)
+#define LF_SAVE_VERSION_BUILDINGS      (1)
+#define LF_SAVE_VERSION_NPCS           (1)
+#define LF_SAVE_VERSION_TALK           (1)
+#define LF_SAVE_VERSION_ECONOMY        (1)
+#define LF_SAVE_VERSION_CRIME          (1)
+#define LF_SAVE_VERSION_CURSES         (1)
+#define LF_SAVE_VERSION_DAEDRA         (1)
+#define LF_SAVE_VERSION_MAINQUEST      (1)
+#define LF_SAVE_VERSION_MOVEMENT       (1)   /* physics/lf-movement.c */
+#define LF_SAVE_VERSION_HISTORY        (1)   /* entity/lf-player-history.c */
+#define LF_SAVE_VERSION_CLASSIC_IMPORT (1)   /* save/classic/lf-classic-import.c */
+#define LF_SAVE_VERSION_UI_ADDONS      (1)   /* ui/addons/lf-ui-addon-host.c */
+#define LF_SAVE_VERSION_ESCORT_FACES   (1)   /* quest/lf-escort-faces.c */
+#define LF_SAVE_VERSION_QUEST_WORLD    (1)   /* quest/lf-quest-session-world.c */
+#define LF_SAVE_VERSION_TRANSPORT      (1)   /* transport/lf-transport.c */
+
+/*
+ * lf_save_migrations_builtin_version:
+ * The current version of a built-in section (the file's own and those
+ * built-in subsystems register), 0 for any other name.
+ */
+G_GNUC_INTERNAL guint
+lf_save_migrations_builtin_version(const gchar *section);
+
+/*
+ * lf_save_migrations_new_migrator:
+ * A migrator at LF_SAVE_FORMAT_VERSION that knows every built-in
+ * section's version and holds every built-in step.  The save game adds
+ * mod sections and their steps to its own one.
+ */
+G_GNUC_INTERNAL LrgSaveMigrator *
+lf_save_migrations_new_migrator(void);
+
+G_END_DECLS
+
+#endif /* LF_SAVE_MIGRATIONS_PRIVATE_H */

@@ -3,10 +3,11 @@
 #+authors: Zach Podbielniak
 #+categories: librefall save
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.3.0
 
 - [[file:save-games.org][save-games.org]]: =LfSaveGame=: the file format, every section and what it holds, saving, the two-phase load with its rollback, quicksave/quickload/autosave, slot listing, registered sections, hooks, =lf.save.*=, =--load= and =--list-saves=, tests and limits
+- [[file:conversion.org][conversion.org]]: save conversion (U8.1): format and section versions, =LrgSaveMigrator= document and section steps, how to add a step (the procedure every layout change follows), fixtures, backups, carried sections, mods' steps from C and scripts, =--upgrade-saves= and =lf-dump save=
 - [[file:classic.org][classic.org]]: importing classic Daggerfall saves (SAVE0..SAVE5): SAVETREE.DAT, SAVEVARS.DAT, the record layouts, the conversion into a player, place and time, the raw state kept for later milestones
 
 The save system is milestone M3's unit U3.6; see [[file:../design/m3-contract.org][the M3 contract]] for how it fits with the entities (U3.3), items and loot (U3.4) and the save/load window (U3.7).  The per-space records of doors and actions are described in [[file:../interact/actions.org][interact/actions.org]], the world state in [[file:../world/spaces.org][world/spaces.org]].

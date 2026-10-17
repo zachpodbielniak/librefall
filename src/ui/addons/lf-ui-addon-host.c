@@ -18,6 +18,7 @@
  */
 
 #include "librefall.h"
+#include "save/lf-save-migrations-private.h"
 #include "ui/addons/lf-ui-addon-host.h"
 #include "ui/addons/lf-ui-addon-host-private.h"
 #include "ui/addons/lf-ui-layout-private.h"
@@ -1651,7 +1652,8 @@ lf_ui_addon_host_attach_save_game(
 
 	ref = g_new0(GWeakRef, 1);
 	g_weak_ref_init(ref, self);
-	if (lf_save_game_register_section(save_game, LF_UI_ADDON_SAVE_SECTION, section_save,
+	if (lf_save_game_register_section(save_game, LF_UI_ADDON_SAVE_SECTION, LF_SAVE_VERSION_UI_ADDONS,
+	                                  section_save,
 	                                  section_load, ref, weak_ref_free))
 		return TRUE;
 	/* refused (the section exists): the save game did not take the ref */

@@ -22,6 +22,7 @@
  */
 
 #include "librefall.h"
+#include "save/lf-save-migrations-private.h"
 #include "combat/lf-casting-private.h"
 #include "items/lf-items-private.h"
 
@@ -728,7 +729,7 @@ create_m4(LfSession *self)
 	self->lighting = lf_lighting_new(self->config);
 	if (self->save != NULL)
 		lf_save_game_register_section(self->save, LF_SESSION_PROGRESSION_SECTION,
-		                              save_progression, load_progression,
+		                              LF_SAVE_VERSION_PROGRESSION, save_progression, load_progression,
 		                              g_object_ref(self->progression), g_object_unref);
 }
 
@@ -821,13 +822,14 @@ static void
 add_section(
 	LfSession          *self,
 	const gchar        *name,
+	guint               version,
 	LfSaveSectionSave   save,
 	LfSaveSectionLoad   load,
 	gpointer            object
 ){
 	if (self->save == NULL)
 		return;
-	lf_save_game_register_section(self->save, name, save, load, g_object_ref(object),
+	lf_save_game_register_section(self->save, name, version, save, load, g_object_ref(object),
 	                              g_object_unref);
 	g_ptr_array_add(self->sections, g_strdup(name));
 }
@@ -1252,7 +1254,7 @@ create_quests(LfSession *self)
 	                        G_CALLBACK(on_quest_show_prompt), self, (GConnectFlags)0);
 	g_signal_connect_object(self->quest_world, "request",
 	                        G_CALLBACK(on_quest_request), self, (GConnectFlags)0);
-	add_section(self, "quests", save_quests, load_quests, self->quest_machine);
+	add_section(self, "quests", LF_SAVE_VERSION_QUESTS, save_quests, load_quests, self->quest_machine);
 }
 
 /*
@@ -1284,9 +1286,9 @@ create_lanes(LfSession *self)
 	g_signal_connect_object(self->world, "space-changed", G_CALLBACK(on_automap_space),
 	                        self, G_CONNECT_AFTER);
 
-	add_section(self, "travel", save_travel, load_travel, self->travel);
-	add_section(self, "weather", save_weather, load_weather, self->weather);
-	add_section(self, "automap", save_automap, load_automap, self->automap);
+	add_section(self, "travel", LF_SAVE_VERSION_TRAVEL, save_travel, load_travel, self->travel);
+	add_section(self, "weather", LF_SAVE_VERSION_WEATHER, save_weather, load_weather, self->weather);
+	add_section(self, "automap", LF_SAVE_VERSION_AUTOMAP, save_automap, load_automap, self->automap);
 
 	create_quests(self);
 }
@@ -1318,13 +1320,13 @@ create_m6(LfSession *self)
 	self->economy = lf_economy_new(self);
 	self->crime = lf_crime_system_new(self->config, self->hooks);
 
-	add_section(self, "factions", save_factions, load_factions, self->factions);
-	add_section(self, "guilds", save_guilds, load_guilds, self->guilds);
-	add_section(self, "buildings", save_buildings, load_buildings, self->buildings);
-	add_section(self, "npcs", save_npcs, load_npcs, self->npcs);
-	add_section(self, "talk", save_talk, load_talk, self->talk);
-	add_section(self, "economy", save_economy, load_economy, self->economy);
-	add_section(self, "crime", save_crime, load_crime, self->crime);
+	add_section(self, "factions", LF_SAVE_VERSION_FACTIONS, save_factions, load_factions, self->factions);
+	add_section(self, "guilds", LF_SAVE_VERSION_GUILDS, save_guilds, load_guilds, self->guilds);
+	add_section(self, "buildings", LF_SAVE_VERSION_BUILDINGS, save_buildings, load_buildings, self->buildings);
+	add_section(self, "npcs", LF_SAVE_VERSION_NPCS, save_npcs, load_npcs, self->npcs);
+	add_section(self, "talk", LF_SAVE_VERSION_TALK, save_talk, load_talk, self->talk);
+	add_section(self, "economy", LF_SAVE_VERSION_ECONOMY, save_economy, load_economy, self->economy);
+	add_section(self, "crime", LF_SAVE_VERSION_CRIME, save_crime, load_crime, self->crime);
 
 	add_hook(self, LF_HOOK_NEW_GAME, on_new_game, -90);
 	add_hook(self, LF_HOOK_LOAD, on_loaded, -90);
@@ -1642,9 +1644,9 @@ create_m7(LfSession *self)
 	g_signal_connect_object(self->world, "space-changed", G_CALLBACK(on_space_suppressed), self,
 	                        G_CONNECT_AFTER);
 
-	add_section(self, "curses", save_curses, load_curses, self->curses);
-	add_section(self, "daedra", save_daedra, load_daedra, self->summoning);
-	add_section(self, LF_MAIN_QUEST_SAVE_SECTION, save_mainquest, load_mainquest, self->main_quest);
+	add_section(self, "curses", LF_SAVE_VERSION_CURSES, save_curses, load_curses, self->curses);
+	add_section(self, "daedra", LF_SAVE_VERSION_DAEDRA, save_daedra, load_daedra, self->summoning);
+	add_section(self, LF_MAIN_QUEST_SAVE_SECTION, LF_SAVE_VERSION_MAINQUEST, save_mainquest, load_mainquest, self->main_quest);
 
 	/* U7.3 (m7-parity): riding, the wagon and the ship; the backstory;
 	 * the location alerts; the escorted people's faces.  They attach as

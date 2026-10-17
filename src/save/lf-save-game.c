@@ -13,8 +13,10 @@
  * section a printed GVariant.  See docs/save/save-games.org.
  *
  * Loading is two-phase.  Phase 1 reads and checks the whole file (YAML,
- * format version, every section's GVariant type, the header, the world
- * state's space and location) without touching the game.  Phase 2
+ * every section's GVariant type), converts it from the version that
+ * wrote it to the current one (U8.1: LrgSaveMigrator, document steps
+ * then section steps, see lf-save-migrations.c) and checks the result
+ * (the world state's space and location) without touching the game.  Phase 2
  * restores in a fixed order.  The world transition in phase 2 is
  * atomic, but the subsystems around it are not, so before phase 2 the
  * running game is captured exactly as a save would (a snapshot in
@@ -23,7 +25,8 @@
  */
 
 #include "librefall.h"
-#include "save/lf-save-section-private.h"
+#include "save/lf-save-file-private.h"
+#include "save/lf-save-migrations-private.h"
 
 #include <errno.h>
 #include <math.h>
@@ -66,29 +69,20 @@ G_DEFINE_BOXED_TYPE(LfSaveSlotInfo, lf_save_slot_info, lf_save_slot_info_copy, l
 
 /* --- LfSaveGame --- */
 
-/* the built-in sections, in restore order after the reset */
-typedef enum {
-	SECTION_HEADER,
-	SECTION_SESSION,
-	SECTION_TIME,
-	SECTION_WORLD,
-	SECTION_PLAYER,
-	SECTION_ENTITIES,
-	SECTION_LOOT,
-	SECTION_ACTIONS,
-	SECTION_HOOKS,
-	SECTION_SECTIONS,
-	N_SECTIONS
-} SectionId;
+/* shorter names for the built-in sections (lf-save-file-private.h) */
+#define SECTION_HEADER   LF_SAVE_FILE_HEADER
+#define SECTION_SESSION  LF_SAVE_FILE_SESSION
+#define SECTION_TIME     LF_SAVE_FILE_TIME
+#define SECTION_WORLD    LF_SAVE_FILE_WORLD
+#define SECTION_PLAYER   LF_SAVE_FILE_PLAYER
+#define SECTION_ENTITIES LF_SAVE_FILE_ENTITIES
+#define SECTION_LOOT     LF_SAVE_FILE_LOOT
+#define SECTION_ACTIONS  LF_SAVE_FILE_ACTIONS
+#define SECTION_HOOKS    LF_SAVE_FILE_HOOKS
+#define SECTION_SECTIONS LF_SAVE_FILE_SECTIONS
+#define N_SECTIONS       LF_SAVE_FILE_N_SECTIONS
 
-/* the YAML names of the built-in sections, indexed by SectionId */
-static const gchar * const builtin_sections[N_SECTIONS + 1] = {
-	"header", "session", "time", "world", "player", "entities", "loot", "actions",
-	"hooks", "sections", NULL
-};
-
-/* a save file's extension (LrgSaveManager writes <slot>.yaml) */
-#define SAVE_SUFFIX ".yaml"
+typedef LfSaveFileStates States;
 
 /* the optional screenshot beside a slot (written by the presentation) */
 #define SCREENSHOT_SUFFIX ".png"
@@ -96,8 +90,9 @@ static const gchar * const builtin_sections[N_SECTIONS + 1] = {
 /* the hook fields that are the save's own, never stored as handler fields */
 static const gchar * const reserved_hook_fields[] = { "hook", "slot", "kind", NULL };
 
-/* one registered mod section */
+/* one registered section (a built-in subsystem's or a mod's) */
 typedef struct {
+	guint             version;
 	LfSaveSectionSave save_func;
 	LfSaveSectionLoad load_func;
 	gpointer          user_data;
@@ -115,19 +110,7 @@ section_free(gpointer data)
 	g_free(section);
 }
 
-/* the states of every built-in section: what a save writes, a load reads */
-typedef struct {
-	GVariant *state[N_SECTIONS];
-} States;
-
-static void
-states_clear(States *states)
-{
-	guint i;
-
-	for (i = 0; i < N_SECTIONS; i++)
-		g_clear_pointer(&states->state[i], g_variant_unref);
-}
+#define states_clear lf_save_file_states_clear
 
 struct _LfSaveGame {
 	GObject         parent_instance;
@@ -138,8 +121,14 @@ struct _LfSaveGame {
 	GHashTable     *sections;    /* name -> Section (owned) */
 	gboolean        loading;
 
-	LrgSaveManager *manager;     /* owned: writes the files */
-	LfSaveSection  *builtin[N_SECTIONS];
+	/* U8.1: the built-in versions and steps plus the mods' (owned) */
+	LrgSaveMigrator *migrator;
+	/* sections of the last load nobody registered (a mod not installed
+	 * now), written back by every save so their data is not lost;
+	 * forgotten by a new game (owned, nullable) */
+	LrgSaveDocument *carried;
+	LfHookBus       *hooks;      /* owned, for the new-game handler */
+	guint            new_game_id;
 };
 
 G_DEFINE_FINAL_TYPE(LfSaveGame, lf_save_game, G_TYPE_OBJECT)
@@ -161,6 +150,10 @@ lf_save_game_dispose(GObject *object)
 	g_clear_weak_pointer(&self->session);
 	if (self->sections != NULL)
 		g_hash_table_remove_all(self->sections);
+	if (self->hooks != NULL && self->new_game_id != 0)
+		lf_hook_bus_disconnect(self->hooks, self->new_game_id);
+	self->new_game_id = 0;
+	g_clear_object(&self->hooks);
 	G_OBJECT_CLASS(lf_save_game_parent_class)->dispose(object);
 }
 
@@ -168,14 +161,12 @@ static void
 lf_save_game_finalize(GObject *object)
 {
 	LfSaveGame *self;
-	guint i;
 
 	self = LF_SAVE_GAME(object);
 	g_free(self->directory);
 	g_hash_table_unref(self->sections);
-	for (i = 0; i < N_SECTIONS; i++)
-		g_clear_object(&self->builtin[i]);
-	g_clear_object(&self->manager);
+	g_clear_object(&self->migrator);
+	g_clear_pointer(&self->carried, lrg_save_document_unref);
 	G_OBJECT_CLASS(lf_save_game_parent_class)->finalize(object);
 }
 
@@ -196,37 +187,21 @@ lf_save_game_class_init(LfSaveGameClass *klass)
 
 /*
  * lf_save_game_init:
- * The file writer and one LrgSaveable per built-in section; all
- * sections are a{sv} dictionaries so fields can be added without a
- * format change.
+ * The registered sections and the migrator with every built-in version
+ * and step (lf-save-migrations.c).  All built-in sections are a{sv}
+ * dictionaries so fields can be added without a layout change; a field
+ * whose meaning changes needs a step.
  */
 static void
 lf_save_game_init(LfSaveGame *self)
 {
-	guint i;
-
 	self->sections = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, section_free);
-	self->manager = lrg_save_manager_new();
-	lrg_save_manager_set_save_version(self->manager, LF_SAVE_FORMAT_VERSION);
-	for (i = 0; i < N_SECTIONS; i++) {
-		self->builtin[i] = lf_save_section_new(builtin_sections[i], G_VARIANT_TYPE_VARDICT);
-		lrg_save_manager_register(self->manager, LRG_SAVEABLE(self->builtin[i]));
-	}
+	self->migrator = lf_save_migrations_new_migrator();
 }
 
 /* --- small helpers --- */
 
-/* <directory>/<slot>.yaml */
-static gchar *
-slot_path(
-	const gchar *directory,
-	const gchar *slot
-){
-	g_autofree gchar *name = NULL;
-
-	name = g_strconcat(slot, SAVE_SUFFIX, NULL);
-	return g_build_filename(directory, name, NULL);
-}
+#define slot_path lf_save_file_slot_path
 
 static gboolean
 check_slot_name(
@@ -479,8 +454,9 @@ collect_player(
 }
 
 /*
- * collect_sections:
- * Every registered section's state by name, in name order.
+ * collect_mod_sections:
+ * Every registered section's state by name, in name order, then the
+ * carried sections of the last load that nobody registered since.
  */
 static GVariant *
 collect_mod_sections(
@@ -514,6 +490,54 @@ collect_mod_sections(
 		state = g_variant_take_ref(state);
 		g_variant_builder_add(&builder, "{sv}", (const gchar *)l->data, state);
 		g_variant_unref(state);
+	}
+	if (self->carried != NULL) {
+		g_auto(GStrv) carried = NULL;
+		guint i;
+
+		carried = lrg_save_document_get_section_names(self->carried);
+		for (i = 0; carried[i] != NULL; i++) {
+			if (!g_hash_table_contains(self->sections, carried[i]))
+				g_variant_builder_add(&builder, "{sv}", carried[i],
+				                      lrg_save_document_get_section(self->carried, carried[i]));
+		}
+	}
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
+}
+
+/*
+ * section_versions:
+ * The a{su} the header stores: every built-in section at its current
+ * version, every registered one at its declared version, every carried
+ * one at the version it was read with.
+ */
+static GVariant *
+section_versions(
+	LfSaveGame *self,
+	GVariant   *sections
+){
+	GVariantBuilder builder;
+	GVariantIter iter;
+	const gchar *name;
+	guint i;
+
+	g_variant_builder_init(&builder, G_VARIANT_TYPE("a{su}"));
+	for (i = 0; i < SECTION_SECTIONS; i++)
+		g_variant_builder_add(&builder, "{su}", lf_save_file_sections[i],
+		                      (guint32)lf_save_migrations_builtin_version(lf_save_file_sections[i]));
+	g_variant_iter_init(&iter, sections);
+	while (g_variant_iter_next(&iter, "{&s*}", &name, NULL)) {
+		Section *section;
+		guint version;
+
+		section = (Section *)g_hash_table_lookup(self->sections, name);
+		if (section != NULL)
+			version = section->version;
+		else if (self->carried != NULL)
+			version = lrg_save_document_get_section_version(self->carried, name);
+		else
+			version = 0;
+		g_variant_builder_add(&builder, "{su}", name, (guint32)version);
 	}
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }
@@ -571,16 +595,27 @@ collect_states(
 
 	out->state[SECTION_HOOKS] = hook_fields != NULL ? g_variant_ref(hook_fields) : empty_dict();
 	out->state[SECTION_SECTIONS] = collect_mod_sections(self, error);
-	return out->state[SECTION_SECTIONS] != NULL;
+	if (out->state[SECTION_SECTIONS] == NULL)
+		return FALSE;
+
+	/* --- the versions every section was written at (format 2) --- */
+	{
+		g_autoptr(GVariant) versions = NULL;
+
+		versions = section_versions(self, out->state[SECTION_SECTIONS]);
+		lf_save_file_set_versions(out, LF_SAVE_FORMAT_VERSION, versions);
+	}
+	return TRUE;
 }
 
 /* --- restoring --- */
 
 /*
  * check_states:
- * Phase 1 beyond the GVariant types the sections checked: the header's
- * format version and the world's space and location, which the world
- * transition would otherwise only discover after the reset.
+ * Phase 1 beyond the GVariant types the sections checked and the
+ * conversion (which refused newer versions): the world's space and
+ * location, which the world transition would otherwise only discover
+ * after the reset.
  */
 static gboolean
 check_states(
@@ -588,28 +623,13 @@ check_states(
 	States      *states,
 	GError     **error
 ){
-	GVariant *header;
 	GVariant *world;
 	const gchar *nick;
-	guint32 version;
 	gint space;
 	gint32 map_x;
 	gint32 map_y;
 	guint region;
 	guint location;
-
-	header = states->state[SECTION_HEADER];
-	if (!g_variant_lookup(header, "format-version", "u", &version)) {
-		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
-		            "the save header has no format version");
-		return FALSE;
-	}
-	if (version > LF_SAVE_FORMAT_VERSION) {
-		g_set_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE,
-		            "the save has format %u; this librefall reads up to %d",
-		            version, LF_SAVE_FORMAT_VERSION);
-		return FALSE;
-	}
 
 	world = states->state[SECTION_WORLD];
 	if (!g_variant_lookup(world, "space", "&s", &nick) ||
@@ -908,137 +928,85 @@ apply_states(
 }
 
 /*
+ * carried_from:
+ * The sections of @document that are neither built-in nor registered
+ * now, with their versions (NULL when there are none).
+ */
+static LrgSaveDocument *
+carried_from(
+	LfSaveGame      *self,
+	LrgSaveDocument *document
+){
+	g_autoptr(LrgSaveDocument) carried = NULL;
+	g_auto(GStrv) names = NULL;
+	guint i;
+
+	names = lrg_save_document_get_section_names(document);
+	for (i = 0; names[i] != NULL; i++) {
+		if (lf_save_file_is_builtin(names[i]) || g_hash_table_contains(self->sections, names[i]))
+			continue;
+		if (carried == NULL)
+			carried = lrg_save_document_new(LF_SAVE_FORMAT_VERSION);
+		lrg_save_document_set_section(carried, names[i],
+		                              lrg_save_document_get_section(document, names[i]),
+		                              lrg_save_document_get_section_version(document, names[i]));
+	}
+	return (LrgSaveDocument *)g_steal_pointer(&carried);
+}
+
+/*
  * read_file:
- * Phase 1: the file's YAML, its version and every built-in section
- * parsed into @out.  Nothing in the game changes.
+ * Phase 1: the file's YAML and every built-in section parsed, the whole
+ * save converted to the current versions (U8.1) and handed back as
+ * states in @out; @carried (out) receives its sections nobody
+ * registered.  Nothing in the game changes.
  */
 static gboolean
 read_file(
-	LfSaveGame   *self,
-	const gchar  *path,
-	States       *out,
-	GError      **error
+	LfSaveGame       *self,
+	const gchar      *path,
+	States           *out,
+	LrgSaveDocument **carried,
+	GError          **error
 ){
-	g_autoptr(LrgSaveContext) context = NULL;
-	g_autoptr(GError) local = NULL;
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autoptr(GPtrArray) applied = NULL;
+	States raw;
+	guint from;
 	guint i;
 
-	if (!g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
-		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no save at %s", path);
+	memset(&raw, 0, sizeof(raw));
+	if (!lf_save_file_read(path, &raw, error))
 		return FALSE;
-	}
-	context = lrg_save_context_new_from_file(path, &local);
-	if (context == NULL) {
-		g_set_error(error, LF_ERROR,
-		            local->domain == G_FILE_ERROR ? LF_ERROR_IO : LF_ERROR_INVALID_DATA,
-		            "%s: %s", path, local->message);
-		return FALSE;
-	}
-	if (lrg_save_context_get_version(context) > LF_SAVE_FORMAT_VERSION) {
-		g_set_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE,
-		            "%s has save format %u; this librefall reads up to %d", path,
-		            lrg_save_context_get_version(context), LF_SAVE_FORMAT_VERSION);
+	document = lf_save_file_to_document(&raw, error);
+	states_clear(&raw);
+	if (document == NULL) {
+		g_prefix_error(error, "%s: ", path);
 		return FALSE;
 	}
 
-	for (i = 0; i < N_SECTIONS; i++) {
-		LfSaveSection *section;
-		gboolean ok;
-
-		section = self->builtin[i];
-		if (!lrg_save_context_enter_section(context, builtin_sections[i])) {
-			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
-			            "%s has no \"%s\" section", path, builtin_sections[i]);
-			return FALSE;
-		}
-		ok = lrg_saveable_load(LRG_SAVEABLE(section), context, error);
-		lrg_save_context_leave_section(context);
-		if (!ok) {
-			g_prefix_error(error, "%s: ", path);
-			return FALSE;
-		}
-		out->state[i] = g_variant_ref(lf_save_section_get_state(section));
-		lf_save_section_set_state(section, NULL);
+	/* --- the conversion: document steps, then section steps --- */
+	from = lrg_save_document_get_format_version(document);
+	if (!lf_save_file_convert(self->migrator, document, &applied, error) ||
+	    !lf_save_file_from_document(document, out, error)) {
+		g_prefix_error(error, "%s: ", path);
+		return FALSE;
 	}
+	if (applied->len > 0) {
+		g_message("save: converted %s from format %u in %u step%s", path, from, applied->len,
+		          applied->len == 1 ? "" : "s");
+		for (i = 0; i < applied->len; i++) {
+			g_autofree gchar *step = NULL;
+
+			step = lrg_save_migration_to_string((LrgSaveMigration *)g_ptr_array_index(applied, i));
+			g_debug("save:   %s", step);
+		}
+	}
+	*carried = carried_from(self, document);
 	return TRUE;
 }
 
 /* --- slot information --- */
-
-/* the LfSaveSlotInfo of a parsed header (NULL when it lacks the basics) */
-static LfSaveSlotInfo *
-info_from_header(
-	GVariant    *header,
-	const gchar *path
-){
-	LfSaveSlotInfo *info;
-	const gchar *text;
-	gint value;
-	gint32 level;
-	gint64 when;
-	guint32 version;
-
-	if (!g_variant_lookup(header, "slot", "&s", &text))
-		return NULL;
-	info = g_new0(LfSaveSlotInfo, 1);
-	info->slot = g_strdup(text);
-	info->path = g_strdup(path);
-	info->kind = LF_SAVE_KIND_MANUAL;
-	if (g_variant_lookup(header, "kind", "&s", &text) &&
-	    lf_enum_from_nick(LF_TYPE_SAVE_KIND, text, &value))
-		info->kind = (LfSaveKind)value;
-	info->description = g_variant_lookup(header, "description", "&s", &text) ?
-	                    g_strdup(text) : g_strdup(info->slot);
-	info->character_name = g_variant_lookup(header, "character-name", "&s", &text) ?
-	                       g_strdup(text) : g_strdup("");
-	if (g_variant_lookup(header, "location-name", "&s", &text))
-		info->location_name = g_strdup(text);
-	info->space = LF_SPACE_NONE;
-	if (g_variant_lookup(header, "space", "&s", &text) &&
-	    lf_enum_from_nick(LF_TYPE_SPACE, text, &value))
-		info->space = (LfSpace)value;
-	info->level = g_variant_lookup(header, "level", "i", &level) ? level : 1;
-	info->game_time = g_variant_lookup(header, "game-time", "x", &when) ? when : 0;
-	info->real_time = g_variant_lookup(header, "real-time", "x", &when) ? when : 0;
-	info->format_version = g_variant_lookup(header, "format-version", "u", &version) ? version : 0;
-	return info;
-}
-
-/*
- * read_slot_info:
- * Only the header of @path; LF_ERROR_INVALID_DATA for a file that is no
- * librefall save.
- */
-static LfSaveSlotInfo *
-read_slot_info(
-	const gchar  *path,
-	GError      **error
-){
-	g_autoptr(LrgSaveContext) context = NULL;
-	g_autoptr(LfSaveSection) header = NULL;
-	g_autoptr(GError) local = NULL;
-	LfSaveSlotInfo *info;
-	gboolean ok;
-
-	context = lrg_save_context_new_from_file(path, &local);
-	if (context == NULL) {
-		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s", local->message);
-		return NULL;
-	}
-	header = lf_save_section_new(builtin_sections[SECTION_HEADER], G_VARIANT_TYPE_VARDICT);
-	if (!lrg_save_context_enter_section(context, builtin_sections[SECTION_HEADER])) {
-		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "no header section");
-		return NULL;
-	}
-	ok = lf_save_section_parse(header, context, error);
-	lrg_save_context_leave_section(context);
-	if (!ok)
-		return NULL;
-	info = info_from_header(lf_save_section_get_state(header), path);
-	if (info == NULL)
-		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "the header names no slot");
-	return info;
-}
 
 /* newest first; equal times by slot name */
 static gint
@@ -1090,6 +1058,20 @@ on_space_changed(
 		g_warning("autosave failed: %s", error->message);
 }
 
+/* a new game has no unregistered sections to carry */
+static gboolean
+on_new_game(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfSaveGame *self;
+
+	(void)event;
+	self = LF_SAVE_GAME(user_data);
+	g_clear_pointer(&self->carried, lrg_save_document_unref);
+	return FALSE;
+}
+
 /* saves.dir changed: follow it unless a directory was set explicitly */
 static void
 on_saves_dir_changed(
@@ -1111,7 +1093,8 @@ on_saves_dir_changed(
 /*
  * lf_save_game_new:
  * Reads saves.dir (and follows it), connects the autosave after every
- * other space-changed handler.
+ * other space-changed handler and the new-game handler that forgets
+ * the carried sections.
  */
 LfSaveGame *
 lf_save_game_new(LfSession *session)
@@ -1129,6 +1112,12 @@ lf_save_game_new(LfSession *session)
 	if (lf_session_get_world(session) != NULL)
 		g_signal_connect_object(lf_session_get_world(session), "space-changed",
 		                        G_CALLBACK(on_space_changed), self, G_CONNECT_AFTER);
+	if (lf_session_get_hooks(session) != NULL) {
+		self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
+		self->new_game_id = lf_hook_bus_connect_full(self->hooks, LF_HOOK_NEW_GAME, "save-game",
+		                                             on_new_game, self, NULL,
+		                                             LF_HOOK_PRIORITY_DEFAULT);
+	}
 	return self;
 }
 
@@ -1202,25 +1191,42 @@ is_valid_section_name(const gchar *name)
 	return TRUE;
 }
 
+/*
+ * lf_save_game_register_section:
+ * A built-in subsystem's section must declare the version of
+ * lf-save-migrations-private.h (the migrator already knows it); a mod's
+ * version is declared to the migrator here.
+ */
 gboolean
 lf_save_game_register_section(
 	LfSaveGame        *self,
 	const gchar       *name,
+	guint              version,
 	LfSaveSectionSave  save_func,
 	LfSaveSectionLoad  load_func,
 	gpointer           user_data,
 	GDestroyNotify     destroy
 ){
 	Section *section;
+	guint builtin;
 
 	g_return_val_if_fail(LF_IS_SAVE_GAME(self), FALSE);
 	g_return_val_if_fail(name != NULL, FALSE);
 	g_return_val_if_fail(save_func != NULL && load_func != NULL, FALSE);
 
-	if (!is_valid_section_name(name) || g_strv_contains(builtin_sections, name) ||
+	if (!is_valid_section_name(name) || version == 0 || lf_save_file_is_builtin(name) ||
 	    g_hash_table_contains(self->sections, name))
 		return FALSE;
+	builtin = lf_save_migrations_builtin_version(name);
+	if (builtin != 0 && builtin != version) {
+		g_warning("save: section \"%s\" registered at version %u, but its built-in version is %u",
+		          name, version, builtin);
+		return FALSE;
+	}
+	if (builtin == 0)
+		lrg_save_migrator_set_section_version(self->migrator, name, version);
 	section = g_new0(Section, 1);
+	section->version = version;
 	section->save_func = save_func;
 	section->load_func = load_func;
 	section->user_data = user_data;
@@ -1229,6 +1235,7 @@ lf_save_game_register_section(
 	return TRUE;
 }
 
+/* a mod's section takes its version and steps along; a built-in one keeps them */
 gboolean
 lf_save_game_unregister_section(
 	LfSaveGame  *self,
@@ -1237,7 +1244,96 @@ lf_save_game_unregister_section(
 	g_return_val_if_fail(LF_IS_SAVE_GAME(self), FALSE);
 	g_return_val_if_fail(name != NULL, FALSE);
 
-	return g_hash_table_remove(self->sections, name);
+	if (!g_hash_table_remove(self->sections, name))
+		return FALSE;
+	if (lf_save_migrations_builtin_version(name) == 0)
+		lrg_save_migrator_forget_section(self->migrator, name);
+	return TRUE;
+}
+
+gboolean
+lf_save_game_register_step(
+	LfSaveGame         *self,
+	const gchar        *section,
+	guint               from_version,
+	const gchar        *description,
+	LfSaveSectionStep   func,
+	gpointer            user_data,
+	GDestroyNotify      destroy,
+	GError            **error
+){
+	g_return_val_if_fail(LF_IS_SAVE_GAME(self), FALSE);
+	g_return_val_if_fail(section != NULL, FALSE);
+	g_return_val_if_fail(func != NULL, FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	/* --- refusals; @user_data is ours to free from here --- */
+	if (!is_valid_section_name(section) || from_version == 0 || from_version == G_MAXUINT ||
+	    lf_save_file_is_builtin(section) || lf_save_migrations_builtin_version(section) != 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+		            "cannot add a conversion step for section \"%s\" from version %u: %s",
+		            section, from_version,
+		            is_valid_section_name(section) && from_version > 0 && from_version < G_MAXUINT ?
+		            "built-in sections convert with librefall's own steps" :
+		            "not a section name or version");
+		if (destroy != NULL)
+			destroy(user_data);
+		return FALSE;
+	}
+
+	/* --- the step; its signature is LrgSaveSectionStepFunc's --- */
+	{
+		g_autoptr(GError) local = NULL;
+
+		if (!lrg_save_migrator_add_section_step(self->migrator, section, from_version,
+		                                        description, (LrgSaveSectionStepFunc)func,
+		                                        user_data, destroy, &local)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "%s", local->message);
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+guint
+lf_save_game_get_section_version(
+	LfSaveGame  *self,
+	const gchar *name
+){
+	Section *section;
+
+	g_return_val_if_fail(LF_IS_SAVE_GAME(self), 0);
+	g_return_val_if_fail(name != NULL, 0);
+
+	section = (Section *)g_hash_table_lookup(self->sections, name);
+	if (section != NULL)
+		return section->version;
+	return lf_save_migrations_builtin_version(name);
+}
+
+gchar **
+lf_save_game_get_section_names(LfSaveGame *self)
+{
+	g_autoptr(GList) names = NULL;
+	GPtrArray *out;
+	GList *l;
+
+	g_return_val_if_fail(LF_IS_SAVE_GAME(self), NULL);
+
+	names = g_list_sort(g_hash_table_get_keys(self->sections), (GCompareFunc)g_strcmp0);
+	out = g_ptr_array_new();
+	for (l = names; l != NULL; l = l->next)
+		g_ptr_array_add(out, g_strdup((const gchar *)l->data));
+	g_ptr_array_add(out, NULL);
+	return (gchar **)g_ptr_array_free(out, FALSE);
+}
+
+guint
+lf_save_game_get_builtin_version(const gchar *name)
+{
+	g_return_val_if_fail(name != NULL, 0);
+
+	return lf_save_migrations_builtin_version(name);
 }
 
 gboolean
@@ -1284,9 +1380,10 @@ save_hook_fields(
 /*
  * lf_save_game_save:
  * Checks, the save hook, every state collected before anything is
- * written (LrgSaveManager aborts on a failing saveable), then the file,
- * written atomically (g_file_set_contents: temporary file and rename),
- * and the notifications.
+ * written (LrgSaveManager aborts on a failing saveable), then the
+ * backup of a file an older release wrote (U8.1), the file, written
+ * atomically (g_file_set_contents: temporary file and rename), and the
+ * notifications.
  */
 gboolean
 lf_save_game_save(
@@ -1298,11 +1395,9 @@ lf_save_game_save(
 ){
 	g_autoptr(GVariant) hook_fields = NULL;
 	g_autoptr(LfHookEvent) written = NULL;
-	g_autoptr(GError) local = NULL;
 	g_autofree gchar *path = NULL;
 	States states;
 	gboolean ok;
-	guint i;
 
 	g_return_val_if_fail(LF_IS_SAVE_GAME(self), FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
@@ -1337,28 +1432,13 @@ lf_save_game_save(
 		return FALSE;
 	}
 
-	/* --- the file --- */
-	if (g_mkdir_with_parents(self->directory, 0755) != 0) {
-		gint saved_errno;
-
-		saved_errno = errno;
-		states_clear(&states);
-		g_set_error(error, LF_ERROR, LF_ERROR_IO, "cannot create the save directory %s: %s",
-		            self->directory, g_strerror(saved_errno));
-		return FALSE;
-	}
-	for (i = 0; i < N_SECTIONS; i++)
-		lf_save_section_set_state(self->builtin[i], states.state[i]);
-	states_clear(&states);
-	lrg_save_manager_set_save_directory(self->manager, self->directory);
-	ok = lrg_save_manager_save_with_description(self->manager, slot, description, &local);
-	for (i = 0; i < N_SECTIONS; i++)
-		lf_save_section_set_state(self->builtin[i], NULL);
+	/* --- the file: an older release's save is kept once beside it --- */
 	path = slot_path(self->directory, slot);
-	if (!ok) {
-		g_set_error(error, LF_ERROR, LF_ERROR_IO, "cannot write %s: %s", path, local->message);
+	ok = lf_save_file_backup(path, self->migrator, NULL, error) &&
+	     lf_save_file_write(self->directory, slot, description, &states, error);
+	states_clear(&states);
+	if (!ok)
 		return FALSE;
-	}
 
 	/* --- notifications --- */
 	written = lf_hook_event_new(LF_HOOK_SAVE_SLOT_WRITTEN);
@@ -1408,7 +1488,7 @@ emit_load_hook(
 
 /*
  * lf_save_game_load:
- * Phase 1 (read_file, check_states) changes nothing.  Phase 2 runs with
+ * Phase 1 (read_file with the conversion, check_states) changes nothing.  Phase 2 runs with
  * the loading flag set (no autosave), after a snapshot of the running
  * game; a failure restores the snapshot.
  */
@@ -1419,6 +1499,7 @@ lf_save_game_load(
 	GError      **error
 ){
 	g_autofree gchar *path = NULL;
+	g_autoptr(LrgSaveDocument) carried = NULL;
 	States states;
 	States snapshot;
 	gboolean have_snapshot;
@@ -1441,7 +1522,7 @@ lf_save_game_load(
 	/* --- phase 1: read and check --- */
 	path = slot_path(self->directory, slot);
 	memset(&states, 0, sizeof(states));
-	if (!read_file(self, path, &states, error) || !check_states(self, &states, error)) {
+	if (!read_file(self, path, &states, &carried, error) || !check_states(self, &states, error)) {
 		states_clear(&states);
 		return FALSE;
 	}
@@ -1472,6 +1553,9 @@ lf_save_game_load(
 	states_clear(&snapshot);
 
 	if (ok) {
+		/* the loaded game's unregistered sections replace the last ones */
+		g_clear_pointer(&self->carried, lrg_save_document_unref);
+		self->carried = (LrgSaveDocument *)g_steal_pointer(&carried);
 		emit_load_hook(self, slot, &states);
 		g_signal_emit(self, signals[SIGNAL_LOADED], 0, slot);
 		g_debug("save: loaded %s", path);
@@ -1569,15 +1653,15 @@ lf_save_game_list_directory(
 		g_autoptr(GError) read_error = NULL;
 		LfSaveSlotInfo *info;
 
-		if (!g_str_has_suffix(name, SAVE_SUFFIX))
+		if (!g_str_has_suffix(name, LF_SAVE_FILE_SUFFIX))
 			continue;
-		stem = g_strndup(name, strlen(name) - strlen(SAVE_SUFFIX));
+		stem = g_strndup(name, strlen(name) - strlen(LF_SAVE_FILE_SUFFIX));
 		if (!lf_save_game_is_valid_slot_name(stem))
 			continue;
 		path = g_build_filename(directory, name, NULL);
 		if (!g_file_test(path, G_FILE_TEST_IS_REGULAR))
 			continue;
-		info = read_slot_info(path, &read_error);
+		info = lf_save_file_read_info(path, NULL, &read_error);
 		if (info == NULL) {
 			g_warning("save: skipping %s: %s", path, read_error->message);
 			continue;

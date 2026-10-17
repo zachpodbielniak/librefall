@@ -45,6 +45,7 @@
 | =--camera MODE= | =free=, =first-person= (=first=) or =third-person= (=third=) (=camera.mode=) |
 | =--load SLOT= | load a save slot instead of a new game: =quicksave=, =autosave= or a manual slot (exit 7 when it fails) |
 | =--list-saves= | list the slots of the save directory and exit (needs no game data) |
+| =--upgrade-saves= | convert every slot of the save directory written by an older librefall to the current format, keeping each original once as =<slot>.vN.yaml=; prints one line per slot and exits (8 when a slot cannot be converted: it is left untouched; needs no game data) |
 | =--saves-dir DIR= | use this save directory (=saves.dir=) |
 | =--import-classic N= | start a new game, then import the classic save =SAVEN= (0 .. 5) beside ARENA2 |
 | =--list-classic-saves= | list the classic saves beside ARENA2 and exit |
@@ -112,6 +113,7 @@ These start a viewer of a place instead of a game (no character, no quests):
 | 5 | a =--script= failed to load |
 | 6 | a =--script= never called =lf.test.quit()= within =--frames= |
 | 7 | =--load= failed |
+| 8 | =--upgrade-saves= could not convert a slot |
 | N | a script's =lf.test.quit(N)= |
 
 * Examples
@@ -126,6 +128,7 @@ librefall --load quicksave
 librefall --new-game --import-classic 0
 librefall --new-game --quest-source qbn+dfu-override --dfu-path ~/games/DaggerfallUnity
 librefall --list-saves --saves-dir ~/games/librefall-saves
+librefall --upgrade-saves --saves-dir ~/games/librefall-saves
 librefall --new-game --perf-log - -s video.target-fps=0
 LIBREFALL_ARENA2=~/games/DAGGER/ARENA2 librefall
 librefall --arena2 ~/GOG\ Games/Daggerfall --camera third

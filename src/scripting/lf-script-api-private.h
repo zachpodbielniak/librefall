@@ -136,6 +136,9 @@ struct _LfScriptApi {
 	/* lf.test quest helpers (M7, lf-script-api-test-quest.c): what the
 	 * quests did since the first helper call or lf.test.quest_watch() */
 	LfQuestRecorder *quest_recorder; /* owned, nullable */
+
+	/* lf.save.register_section() names (U8.1; owned, nullable) */
+	GPtrArray       *save_sections;
 };
 
 /* one host function: flat name ("lf_" + namespace member) and callback */
@@ -175,6 +178,10 @@ LF_SCRIPT_API_DECLARE_HOST(lf_script_test_give_gold)
 /* M7 polish: keys through the game's input (lf-script-api-test-input.c) */
 LF_SCRIPT_API_DECLARE_HOST(lf_script_test_press_key)
 LF_SCRIPT_API_DECLARE_HOST(lf_script_test_keys_held)
+
+/* drops the script's save sections (lf-script-api-save.c, U8.1) */
+G_GNUC_INTERNAL void
+lf_script_api_save_forget(LfScriptApi *self);
 
 /* the API's quest recorder, created on first use (lf-script-api-test-quest.c) */
 G_GNUC_INTERNAL LfQuestRecorder *

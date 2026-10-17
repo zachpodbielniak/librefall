@@ -396,6 +396,9 @@
 /* U2.8 (script API) */
 #include "features/lf-feature.h"
 
+/* U8.1 (save conversion) */
+#include "save/lf-save-upgrade.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

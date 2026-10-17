@@ -1616,6 +1616,25 @@ GType lf_save_kind_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_SAVE_KIND (lf_save_kind_get_type())
 
 /**
+ * LfSaveUpgradeStatus:
+ * @LF_SAVE_UPGRADE_CURRENT: the slot was already in the current format;
+ *   nothing was written
+ * @LF_SAVE_UPGRADE_CONVERTED: the slot was converted and written back,
+ *   the original kept as `<slot>.v<N>.yaml`
+ * @LF_SAVE_UPGRADE_FAILED: the slot cannot be converted; it is untouched
+ *
+ * What lf_save_upgrade_directory() did with one slot (U8.1).
+ */
+typedef enum {
+	LF_SAVE_UPGRADE_CURRENT,
+	LF_SAVE_UPGRADE_CONVERTED,
+	LF_SAVE_UPGRADE_FAILED
+} LfSaveUpgradeStatus;
+
+GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SAVE_UPGRADE_STATUS (lf_save_upgrade_status_get_type())
+
+/**
  * LfUiWindowKind:
  * @LF_UI_WINDOW_KIND_INVENTORY: the classic inventory and paper doll
  * @LF_UI_WINDOW_KIND_LOOT: inventory beside a container

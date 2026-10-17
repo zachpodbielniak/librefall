@@ -32,6 +32,7 @@
 #define LF_EXIT_SCRIPT      (5)  /* --script could not be loaded */
 #define LF_EXIT_TIMEOUT     (6)  /* --script never called lf.test.quit() */
 #define LF_EXIT_LOAD        (7)  /* --load could not restore the slot */
+#define LF_EXIT_UPGRADE     (8)  /* --upgrade-saves could not convert a slot */
 
 static gchar     *opt_config = NULL;
 static gchar     *opt_c_config = NULL;
@@ -65,6 +66,7 @@ static gint64     opt_seed = -1;
 static gdouble    opt_fixed_dt = -1.0;
 static gchar     *opt_load = NULL;
 static gboolean   opt_list_saves = FALSE;
+static gboolean   opt_upgrade_saves = FALSE;
 static gchar     *opt_saves_dir = NULL;
 static gchar     *opt_perf_log = NULL;
 static gchar    **opt_set = NULL;
@@ -160,6 +162,9 @@ static GOptionEntry entries[] = {
 	  "Start by loading a save slot instead of a new game (quicksave, autosave or a name)", "SLOT" },
 	{ "list-saves", 0, 0, G_OPTION_ARG_NONE, &opt_list_saves,
 	  "List the save slots of saves.dir and exit", NULL },
+	{ "upgrade-saves", 0, 0, G_OPTION_ARG_NONE, &opt_upgrade_saves,
+	  "Convert every save slot of saves.dir written by an older librefall to the current "
+	  "format (originals kept as SLOT.vN.yaml) and exit", NULL },
 	{ "saves-dir", 0, 0, G_OPTION_ARG_FILENAME, &opt_saves_dir,
 	  "Directory of save games (saves.dir)", "DIR" },
 	{ "perf-log", 0, 0, G_OPTION_ARG_FILENAME, &opt_perf_log,
@@ -234,6 +239,7 @@ static const gchar help_description[] =
 	"  librefall --new-game --quest-source qbn+dfu-override --dfu-path ~/games/DaggerfallUnity\n"
 	"  librefall --no-window --new-game --start-quest M0B00Y16 --frames 600\n"
 	"  librefall --list-saves --saves-dir ~/games/librefall-saves\n"
+	"  librefall --upgrade-saves --saves-dir ~/games/librefall-saves\n"
 	"  librefall --new-game --perf-log - -s video.target-fps=0\n"
 	"  librefall --list-installs\n"
 	"  librefall --list-features\n"
@@ -1316,6 +1322,67 @@ print_saves(LfConfig *config)
 }
 
 /*
+ * upgrade_saves:
+ * --upgrade-saves (U8.1): every slot of saves.dir converted in place
+ * (lf_save_upgrade_directory()), one line per slot; LF_EXIT_UPGRADE when
+ * any slot could not be converted (it is left untouched).  Needs no
+ * game data.
+ */
+static gint
+upgrade_saves(LfConfig *config)
+{
+	g_autoptr(GPtrArray) results = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *directory = NULL;
+	gboolean ok;
+	guint converted;
+	guint failed;
+	guint i;
+
+	g_object_get(config, "saves-dir", &directory, NULL);
+	if (directory == NULL)
+		directory = lf_save_game_default_directory();
+	ok = lf_save_upgrade_directory(directory, &results, &error);
+	if (results == NULL) {
+		g_printerr("librefall: %s: %s\n", directory, error->message);
+		return LF_EXIT_UPGRADE;
+	}
+	g_print("Upgrading the save slots in %s to format %d: %u\n", directory,
+	        LF_SAVE_FORMAT_VERSION, results->len);
+	converted = 0;
+	failed = 0;
+	for (i = 0; i < results->len; i++) {
+		LfSaveUpgradeResult *result;
+
+		result = (LfSaveUpgradeResult *)g_ptr_array_index(results, i);
+		switch (result->status) {
+		case LF_SAVE_UPGRADE_CURRENT:
+			g_print("  %-16s current (format %u)\n", result->slot, result->to_format);
+			break;
+		case LF_SAVE_UPGRADE_CONVERTED:
+			converted++;
+			g_print("  %-16s converted format %u -> %u in %u step%s, original kept as %s\n",
+			        result->slot, result->from_format, result->to_format, result->steps,
+			        result->steps == 1 ? "" : "s",
+			        result->backup != NULL ? result->backup : "(none)");
+			break;
+		case LF_SAVE_UPGRADE_FAILED:
+		default:
+			failed++;
+			g_print("  %-16s FAILED, left untouched: %s\n", result->slot,
+			        result->message != NULL ? result->message : "unknown error");
+			break;
+		}
+	}
+	g_print("%u converted, %u failed\n", converted, failed);
+	if (!ok) {
+		g_printerr("librefall: %s\n", error->message);
+		return LF_EXIT_UPGRADE;
+	}
+	return LF_EXIT_OK;
+}
+
+/*
  * NewGameExtras:
  * What --start-quest and --import-classic do once a new game started
  * (headless at once, windowed when the front end starts the game): a
@@ -1690,6 +1757,8 @@ main(
 	/* listing saves needs no game data either */
 	if (opt_list_saves)
 		return print_saves(config);
+	if (opt_upgrade_saves)
+		return upgrade_saves(config);
 
 	/* listing mods needs no game data: they load without overlays */
 	if (opt_list_mods) {

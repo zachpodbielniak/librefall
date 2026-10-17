@@ -37,6 +37,7 @@
  */
 
 #include "librefall.h"
+#include "save/lf-save-migrations-private.h"
 #include "quest/special/lf-main-quest-private.h"
 #include "quest/lf-quest-session-world.h"
 #include "quest/lf-quest-session-world-private.h"
@@ -762,6 +763,7 @@ lf_quest_session_world_attach(
 	save = lf_session_get_save_game(self->session);
 	if (save != NULL)
 		self->section = lf_save_game_register_section(save, LF_QUEST_SESSION_WORLD_SECTION,
+		                                              LF_SAVE_VERSION_QUEST_WORLD,
 		                                              save_section, load_section,
 		                                              self, NULL);
 }

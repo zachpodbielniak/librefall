@@ -16,6 +16,7 @@
  */
 
 #include "librefall.h"
+#include "save/lf-save-migrations-private.h"
 
 #include <string.h>
 
@@ -183,7 +184,7 @@ lf_player_history_attach(LfSession *session)
 	}
 	save = lf_session_get_save_game(session);
 	if (save != NULL)
-		lf_save_game_register_section(save, LF_PLAYER_HISTORY_SAVE_SECTION, section_save,
+		lf_save_game_register_section(save, LF_PLAYER_HISTORY_SAVE_SECTION, LF_SAVE_VERSION_HISTORY, section_save,
 		                              section_load, g_object_ref(self), g_object_unref);
 	return self;
 }

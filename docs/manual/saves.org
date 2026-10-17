@@ -16,6 +16,7 @@
 | automatically | the =autosave= slot, refreshed whenever you enter or leave a dungeon or a building (=saves.autosave=, =saves.autosave-on-transition=) |
 | =librefall --load SLOT= | start by loading =quicksave=, =autosave= or a named slot |
 | =librefall --list-saves= | print the slots (no game data needed) |
+| =librefall --upgrade-saves= | convert every slot an older librefall wrote to the current format at once (no game data needed) |
 
 You cannot save while dead, or while hanging on a rope (rappelling).  A load that fails (a damaged file, a save made by a newer librefall, a place your data does not have) changes nothing and says why.  Scripts and mods have =lf.save.save()=, =load()=, =quicksave()=, =list()=, ...
 
@@ -24,6 +25,17 @@ You cannot save while dead, or while hanging on a rope (rappelling).  A load tha
 =~/.local/share/librefall/saves/= by default; =saves.dir= in =config.yaml= or =--saves-dir DIR= move them.  Each slot is one file, =<slot>.yaml=, written atomically (a crash during a save never leaves half a file).  A slot name is up to 64 letters, digits, =-= and =_=; the save window makes one from the name you type ("My Save" becomes =my-save=).  Copying a file copies the save; renaming it renames the slot.
 
 A save holds the character, the inventory and the equipment, where you are, the time, every dungeon's and building's state (opened doors, dead enemies, looted bodies), discovered places and automaps, quests, guilds, reputations, the bank, the law, curses, summoned Daedra and the main quest's progress.  Mods can add their own sections ([[file:../save/save-games.org][save/save-games.org]]).
+
+* Saves of older versions
+
+Every save any earlier librefall wrote still loads: when the layout of a save changes, librefall converts older saves step by step on load, however many versions you skipped, so your characters carry on.  A save written by a /newer/ librefall is refused (and left alone) rather than half-read.
+
+- Loading converts in memory only.  The file itself changes when you next save into that slot; the first time, the original is kept beside it as =<slot>.vN.yaml= (N the old format version, e.g. =quicksave.v1.yaml=).  These copies do not show in the load window; rename one to =<name>.yaml= to load it as a slot of its own.
+- =librefall --upgrade-saves= converts the whole save directory at once (with the same copies) and prints what it did for each slot; a slot it cannot convert is left untouched and makes it exit with status 8.
+- =lf-dump save FILE= shows a slot's versions and what a load would convert ([[file:lf-dump.org][lf-dump.org]]).
+- A save holding data of a mod you have switched off keeps that data: it is written back with every save until you start a new game, and converted when the mod is back.
+
+How conversion works, and how a change adds a conversion step: [[file:../save/conversion.org][save/conversion.org]].
 
 * Importing a classic save
 

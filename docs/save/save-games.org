@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall save
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.2.0
 
 * Overview
 
@@ -36,7 +36,7 @@ Signals: =saved= (slot) after a slot was written, =loaded= (slot) after a slot w
 
 * File format
 
-One YAML document per slot.  =LrgSaveManager= writes the root keys =version= (the save format, =LF_SAVE_FORMAT_VERSION=, currently 1) and =metadata= (=slot_name=, =display_name=, =timestamp=), then one mapping per registered =LrgSaveable=.  librefall registers one =LfSaveSection= (=src/save/lf-save-section.c=, private) per built-in section; each writes two strings:
+One YAML document per slot.  =LrgSaveManager= writes the root keys =version= (the save format, =LF_SAVE_FORMAT_VERSION=, currently 2; see [[file:conversion.org][conversion.org]]) and =metadata= (=slot_name=, =display_name=, =timestamp=), then one mapping per registered =LrgSaveable=.  librefall registers one =LfSaveSection= (=src/save/lf-save-section.c=, private) per built-in section; each writes two strings:
 
 #+begin_src yaml
 world:
@@ -52,7 +52,7 @@ world:
 
 | Section | Fields | Restored by |
 |---------+--------+-------------|
-| =header= | =slot=, =kind= (=LfSaveKind= nick), =description=, =character-name=, =location-name= (when there is a location), =space= (nick), =space-key=, =level=, =game-time= (=x=, classic seconds), =real-time= (=x=, microseconds since the epoch, UTC), =format-version= (=u=) | listing only; =format-version= is checked |
+| =header= | =slot=, =kind= (=LfSaveKind= nick), =description=, =character-name=, =location-name= (when there is a location), =space= (nick), =space-key=, =level=, =game-time= (=x=, classic seconds), =real-time= (=x=, microseconds since the epoch, UTC), =format-version= (=u=), =section-versions= (=a{su}=, every section's version, format 2 on) | listing; the versions drive the conversion ([[file:conversion.org][conversion.org]]) |
 | =session= | =seed= (=u=), =tick= (=t=), =time= (=d=, simulated seconds), =random= (=v=, =lf_random_get_state()=, absent while it reports nothing), =yaw=, =pitch= (=d=), =quests= (=as=, the pending quest queue), =player-name=, =player-class= (=s=, M2's character record) | look, random state, quests, character record; seed, tick and time are informational |
 | =time= | =seconds= (=t=, =lf_world_time_to_seconds()=) | =lf_world_time_from_seconds()= |
 | =world= | =lf_world_save_state()=, see [[*World state][World state]] | =lf_world_restore_state()= |
@@ -100,7 +100,8 @@ The transition's hooks fire as usual (=dungeon-enter=, =space-changed=, ...).  T
 2. The YAML parses (=LF_ERROR_INVALID_DATA=; an unreadable file =LF_ERROR_IO=).
 3. The file's =version= is at most =LF_SAVE_FORMAT_VERSION= (=LF_ERROR_INCOMPATIBLE=).
 4. Every built-in section exists, records the expected type and parses as it (=LF_ERROR_INVALID_DATA=, naming the section).
-5. The header has a =format-version= no newer than this build's (=LF_ERROR_INCOMPATIBLE=); the world names a space other than =none= and a map pixel, and inside a location exists there (=LF_ERROR_NOT_FOUND= from the maps file otherwise).
+5. The conversion (U8.1, [[file:conversion.org][conversion.org]]): the file becomes a document of every section with its version, the document steps run from the header's =format-version= to =LF_SAVE_FORMAT_VERSION=, then every known section's steps to its current version, all on a copy.  A newer format or section, or a missing step, is =LF_ERROR_INCOMPATIBLE=; a failing step or an unversioned section =LF_ERROR_INVALID_DATA=, naming the step.  Sections nobody registered are kept to be written back.
+6. The world names a space other than =none= and a map pixel, and inside a location exists there (=LF_ERROR_NOT_FOUND= from the maps file otherwise).
 
 ** Phase 2: restore
 
@@ -138,7 +139,7 @@ An empty =entities=, =loot= or player =entity= dictionary (a save written while 
 
 * Registered sections
 
-=lf_save_game_register_section(name, save_func, load_func, user_data, destroy)= adds a section for mods and later milestones (quests in M7).  Names are letters, digits and =-=; the built-in names are refused, as is a name already taken.  The save function returns a state of any type (floating references are sunk) or =NULL= with an error; the load function receives exactly what the save function returned.  Sections are saved after the built-in ones and loaded after them, in name order; a save that lacks a section loads without calling its load function.  =lf_save_game_unregister_section()= removes one and calls =destroy=.
+=lf_save_game_register_section(name, version, save_func, load_func, user_data, destroy)= adds a section for mods and later milestones (quests in M7).  Names are letters, digits and =-=; the built-in names are refused, as is a name already taken.  =version= (at least 1) is the layout the save function writes; a built-in subsystem passes its =LF_SAVE_VERSION_*= ([[file:conversion.org][conversion.org]]), a mod its own, and registers conversion steps from older versions with =lf_save_game_register_step()=.  A save's section at an older version is converted before the load function sees it, a newer one refuses the load; a save's section that nobody registered is kept and written back by later saves until a new game.  The save function returns a state of any type (floating references are sunk) or =NULL= with an error; the load function receives exactly what the save function returned.  Sections are saved after the built-in ones and loaded after them, in name order; a save that lacks a section loads without calling its load function.  =lf_save_game_unregister_section()= removes one and calls =destroy=.
 
 * Hooks
 
@@ -160,6 +161,9 @@ During a load the world's own transition hooks fire while the space is rebuilt (
 | =exists(slot)= | slot name | boolean | =false= for a bad name |
 | =delete(slot)= | slot name | =true= | |
 | =list()= | none | slots, newest first, comma separated (="quicksave,mysave"=) | |
+| =register_section(name, version, save_fn, load_fn)= | section name, version, two function names | =true= | a script section holding a string (U8.1) |
+| =register_step(name, from, fn)= | section name, from version, function name | =true= | =fn(text)= returns the text at =from + 1= |
+| =format_version()= | none | =LF_SAVE_FORMAT_VERSION= | |
 
 Failures raise script errors with the =GError= message, so =pcall= sees them.  Flat names (=lf_save_save=, ...) stay registered for crispy C and native modules.
 
@@ -169,6 +173,7 @@ Failures raise script errors with the =GError= message, so =pcall= sees them.  F
 |--------+--------|
 | =--load SLOT= | instead of a new game, =lf_save_game_load()= the slot (windowed or headless; =--script= still loads at =world-ready=); exit status 7 when the load fails |
 | =--list-saves= | prints the slots of =saves.dir= and exits; needs no game data |
+| =--upgrade-saves= | converts every slot of =saves.dir= to the current format and exits; exit status 8 when a slot fails ([[file:conversion.org][conversion.org]]) |
 | =--saves-dir DIR= | =saves.dir= |
 
 =--list-saves= prints two lines per slot: slot, kind, character, level, location and the UTC time it was written; then the description, the game date and the space.
@@ -190,6 +195,7 @@ Save slots in /home/me/.local/share/librefall/saves: 1
 * Tests
 
 - =tests/test-save.c= (hermetic): round trips in a dungeon (with the interaction fixture's doors, locks, a running action chain), outside (position relative to the map pixel across a floating origin change) and in a tavern (the saved way back out); each saves again after the load and compares the two files section by section.  Hooks and signals; quicksave, quickload and every autosave rule; the action system's remembered spaces and its rejection of bad states; world states and every malformed one; every load failure (missing, garbage, newer file, newer header, missing section, wrongly typed section, lost location, bad name) leaving the game untouched; a failure after the reset rolled back; registered sections; listing, deleting and screenshots; YAML quoting of awkward names; =lf.save.*=; =--list-saves= and =--load=.
+- =tests/test-save-migration.c= (hermetic, U8.1): conversion of every fixture of every format, backups, carried sections, =--upgrade-saves=, =lf-dump save=, script sections; see [[file:conversion.org][conversion.org]].
 - =tests/arena2/test-arena2-data.c= (=make test-arena2=): a new game in Privateer's Hold saved into a temporary directory, the dungeon left (autosave), the save loaded: dungeon, position, look and clock are back and the game runs on.
 
 * Limits

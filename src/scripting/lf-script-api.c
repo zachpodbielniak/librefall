@@ -1407,6 +1407,8 @@ lf_script_api_dispose(GObject *object)
 		self->game = NULL;
 	}
 	if (self->session != NULL) {
+		/* U8.1: so do its save sections and their steps */
+		lf_script_api_save_forget(self);
 		/* M5: the effects this script registered go with it */
 		if (self->owner != NULL && lf_session_get_magic(self->session) != NULL)
 			lf_effect_registry_unregister_owner(
@@ -1431,6 +1433,7 @@ lf_script_api_finalize(GObject *object)
 	g_hash_table_unref(self->handler_ids);
 	g_hash_table_unref(self->watch_counts);
 	g_string_free(self->watch_log, TRUE);
+	g_clear_pointer(&self->save_sections, g_ptr_array_unref);
 
 	G_OBJECT_CLASS(lf_script_api_parent_class)->finalize(object);
 }

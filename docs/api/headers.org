@@ -297,6 +297,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =save/lf-save-game.h= | [[file:../save/save-games.org][save/save-games.org]] |
+| =save/lf-save-upgrade.h= | [[file:../save/conversion.org][save/conversion.org]] |
 
 * =src/save/classic/=
 

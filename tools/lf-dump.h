@@ -65,6 +65,7 @@ typedef struct {
 	X(namegen, "list NAMEGEN.DAT name part sets; --record B one bank") \
 	X(faction, "print the FACTION.TXT tree; --record ID details one faction") \
 	X(rumor, "list a save's RUMOR.DAT; --record N prints a rumor's text") \
+	X(save, "show a librefall save slot's format, section versions and the conversion a load would apply (U8.1)") \
 	X(book, "show a BOOKS/BOK*.TXT header and pages; --record P prints page P") \
 	X(spells, "list SPELLS.STD spells; --record N adds its effect slots") \
 	X(magic, "list MAGIC.DEF magic item templates") \

@@ -15,6 +15,7 @@
  */
 
 #include "librefall.h"
+#include "save/lf-save-migrations-private.h"
 #include "save/classic/lf-classic-import.h"
 #include "formats/lf-map-coords.h"
 
@@ -821,7 +822,8 @@ lf_classic_import_apply(
 	                       (GDestroyNotify)g_variant_unref);
 	save_game = lf_session_get_save_game(session);
 	if (save_game != NULL)
-		lf_save_game_register_section(save_game, LF_CLASSIC_IMPORT_SAVE_SECTION, section_save,
+		lf_save_game_register_section(save_game, LF_CLASSIC_IMPORT_SAVE_SECTION,
+		                              LF_SAVE_VERSION_CLASSIC_IMPORT, section_save,
 		                              section_load, session, NULL);
 	return TRUE;
 }

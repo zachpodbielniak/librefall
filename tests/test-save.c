@@ -1253,7 +1253,7 @@ test_load_errors(
 	g_assert_cmpuint(lf_session_get_tick_count(f->session), ==, ticks);
 
 	/* --- a failure after the world changed: the game comes back --- */
-	g_assert_true(lf_save_game_register_section(f->save, "refuser", failing_save, failing_load,
+	g_assert_true(lf_save_game_register_section(f->save, "refuser", 1, failing_save, failing_load,
 	                                            NULL, NULL));
 	save_ok(f, "refused");
 	g_assert_true(lf_world_exit_interior(world_of(f), &error));
@@ -1330,11 +1330,11 @@ test_mod_sections(
 	(void)data;
 	memset(&mod, 0, sizeof(mod));
 	memset(&late, 0, sizeof(late));
-	g_assert_false(lf_save_game_register_section(f->save, "bad name", mod_save, mod_load,
+	g_assert_false(lf_save_game_register_section(f->save, "bad name", 1, mod_save, mod_load,
 	                                             &mod, NULL));
-	g_assert_false(lf_save_game_register_section(f->save, "hooks", mod_save, mod_load,
+	g_assert_false(lf_save_game_register_section(f->save, "hooks", 1, mod_save, mod_load,
 	                                             &mod, NULL));
-	g_assert_true(lf_save_game_register_section(f->save, "my-mod", mod_save, mod_load,
+	g_assert_true(lf_save_game_register_section(f->save, "my-mod", 1, mod_save, mod_load,
 	                                            &mod, NULL));
 
 	start_game(f);
@@ -1346,7 +1346,7 @@ test_mod_sections(
 	g_assert_cmpint(mod.loaded, ==, 1234);
 
 	/* a section registered after the save is not called */
-	g_assert_true(lf_save_game_register_section(f->save, "late-mod", mod_save, mod_load,
+	g_assert_true(lf_save_game_register_section(f->save, "late-mod", 1, mod_save, mod_load,
 	                                            &late, NULL));
 	load_ok(f, "modded");
 	g_assert_cmpuint(late.load_calls, ==, 0);

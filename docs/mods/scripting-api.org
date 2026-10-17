@@ -224,8 +224,22 @@ Entities are named by their load id as a decimal string (64-bit ids do not fit s
 | =exists(slot)= | slot name | boolean | =false= for a bad name |
 | =delete(slot)= | slot name | =true= | |
 | =list()= | none | slots, newest first, comma separated | =""= without saves |
+| =register_section(name, version, save_fn, load_fn)= (U8.1) | section name (letters, digits, =-=; not built in, not taken), version (a whole number >= 1), the names of two script functions | =true= | =lf_save_game_register_section()=: =save_fn()= returns a string that is the section's state, =load_fn(text)= receives it at load (after any conversion); the section goes with the script (its API disposed) |
+| =register_step(name, from, fn)= (U8.1) | section name, from version, a function name | =true= | =lf_save_game_register_step()=: =fn(text)= converts the section's text from version =from= to =from + 1= while a save is read; raises for a built-in section or a step that exists |
+| =format_version()= (U8.1) | none | =LF_SAVE_FORMAT_VERSION= | |
 
-Failures (bad names, missing slots, a dead player, unreadable files) raise with the =GError= message.  See [[file:../save/save-games.org][save/save-games.org]].
+Failures (bad names, missing slots, a dead player, unreadable files) raise with the =GError= message.  See [[file:../save/save-games.org][save/save-games.org]] and, for versions and steps, [[file:../save/conversion.org][save/conversion.org]].
+
+#+begin_src lua
+-- version 3 of a journal mod's section; saves of versions 1 and 2 convert on load
+function journal_save() return table.concat(entries, "\n") end
+function journal_load(text) entries = split_lines(text) end
+function journal_1_to_2(text) return text:gsub(";", "\n") end      -- v2 split entries by lines
+function journal_2_to_3(text) return "# journal\n" .. text end     -- v3 has a heading
+lf.save.register_section("journal", 3, "journal_save", "journal_load")
+lf.save.register_step("journal", 1, "journal_1_to_2")
+lf.save.register_step("journal", 2, "journal_2_to_3")
+#+end_src
 
 ** lf.ui (=src/scripting/lf-script-api-ui.c=, M3)
 

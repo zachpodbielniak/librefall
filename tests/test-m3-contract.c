@@ -705,11 +705,11 @@ test_save_slots_and_sections(void)
 	g_assert_cmpstr(lf_save_game_get_directory(save), ==, "/tmp/elsewhere");
 
 	/* mod sections: built-in and duplicate names are refused */
-	g_assert_false(lf_save_game_register_section(save, "player", section_save, section_load,
+	g_assert_false(lf_save_game_register_section(save, "player", 1, section_save, section_load,
 	                                             NULL, NULL));
-	g_assert_true(lf_save_game_register_section(save, "my-mod", section_save, section_load,
+	g_assert_true(lf_save_game_register_section(save, "my-mod", 1, section_save, section_load,
 	                                            NULL, NULL));
-	g_assert_false(lf_save_game_register_section(save, "my-mod", section_save, section_load,
+	g_assert_false(lf_save_game_register_section(save, "my-mod", 1, section_save, section_load,
 	                                             NULL, NULL));
 	g_assert_true(lf_save_game_unregister_section(save, "my-mod"));
 	g_assert_false(lf_save_game_unregister_section(save, "my-mod"));

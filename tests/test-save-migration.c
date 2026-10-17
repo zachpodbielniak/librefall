@@ -1,0 +1,1376 @@
+/*
+ * test-save-migration.c - save conversion: old saves load through every
+ *                         step to the current layout (U8.1)
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Hermetic: the synthetic world of lf-test-session (Castle Test at map
+ * pixel 101,200) and save directories inside the isolated
+ * $XDG_DATA_HOME of each test.  The fixtures are text files of every
+ * save layout librefall ever wrote (tests/fixtures/saves/v<N>/, read
+ * from the source tree), written by hand with invented data.
+ *
+ * What is checked:
+ *   - every fixture of every version loads through the real chain and
+ *     the converted game holds the fixture's data, field by field;
+ *   - a jump over several steps at once: the format 1 fixture with a mod
+ *     section ("ledger") at its first layout loads into a game whose
+ *     ledger is at version 5: the document step 1 -> 2 and the four
+ *     ledger steps run in one load;
+ *   - atomicity: a failing step or a gap fails the load with the step
+ *     named, and neither the running game nor the file changes;
+ *   - newer data (format, built-in section, mod section) is refused;
+ *   - backups: the first overwrite of an older save keeps it as
+ *     <slot>.v<N>.yaml, listings ignore it, later saves keep it;
+ *   - sections of mods that are not installed survive a load and a save;
+ *   - lf_save_upgrade_directory() (--upgrade-saves) and the CLI flag;
+ *   - lf_save_describe_file() (lf-dump save);
+ *   - lf.save.register_section / register_step from Lua;
+ *   - every section a session registers is a built-in one with a
+ *     declared version.
+ */
+
+#include <librefall.h>
+#include <libregnum.h>
+
+#include <string.h>
+
+#include <glib/gstdio.h>
+
+#include "fixtures/lf-test-data.h"
+#include "fixtures/lf-test-m3.h"
+#include "fixtures/lf-test-session.h"
+
+/* the fixture character */
+#define WREN_SLOT "wren"
+
+typedef struct {
+	LfTsWorld   world;
+	LfSession  *session;
+	LfSaveGame *save;      /* borrowed from the session */
+	gchar      *dir;       /* saves.dir */
+} Fixture;
+
+/* --- fixture --- */
+
+static void
+fixture_setup(
+	Fixture       *f,
+	gconstpointer  data
+){
+	(void)data;
+	f->dir = g_build_filename(g_get_user_data_dir(), "migration-saves", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(f->dir, 0700), ==, 0);
+	lf_ts_world_setup(&f->world);
+	lf_tm_add_m3_data(f->world.arena2);
+	g_object_set(f->world.config, "debug-seed", 7, "debug-fixed-dt", 1.0 / 60.0,
+	             "saves-dir", f->dir, NULL);
+	f->session = lf_ts_world_new_session(&f->world);
+	f->save = lf_session_get_save_game(f->session);
+}
+
+static void
+fixture_teardown(
+	Fixture       *f,
+	gconstpointer  data
+){
+	(void)data;
+	g_clear_object(&f->session);
+	lf_ts_world_teardown(&f->world);
+	g_free(f->dir);
+}
+
+/* --- helpers --- */
+
+static void
+start_game(Fixture *f)
+{
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(GError) error = NULL;
+
+	options = lf_new_game_options_new_from_config(f->world.config);
+	g_assert_true(lf_new_game_start(f->session, options, &error));
+	g_assert_no_error(error);
+}
+
+/* tests/fixtures/saves/v<version>/<name>.yaml in the source tree */
+static gchar *
+fixture_path(
+	guint        version,
+	const gchar *name
+){
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *file = NULL;
+
+	dir = g_strdup_printf("v%u", version);
+	file = g_strconcat(name, ".yaml", NULL);
+	return g_build_filename(LF_DEV_PROJECT_DIR, "tests", "fixtures", "saves", dir, file, NULL);
+}
+
+static gchar *
+slot_file(
+	const gchar *dir,
+	const gchar *slot
+){
+	g_autofree gchar *name = g_strconcat(slot, ".yaml", NULL);
+
+	return g_build_filename(dir, name, NULL);
+}
+
+static gchar *
+read_text(const gchar *path)
+{
+	g_autoptr(GError) error = NULL;
+	gchar *text = NULL;
+
+	g_assert_true(g_file_get_contents(path, &text, NULL, &error));
+	g_assert_no_error(error);
+	return text;
+}
+
+/* copies a fixture into @dir as <slot>.yaml; returns the copied text */
+static gchar *
+install_fixture(
+	const gchar *dir,
+	guint        version,
+	const gchar *name,
+	const gchar *slot
+){
+	g_autofree gchar *source = NULL;
+	g_autofree gchar *target = NULL;
+	gchar *text;
+
+	source = fixture_path(version, name);
+	target = slot_file(dir, slot);
+	text = read_text(source);
+	g_assert_true(g_file_set_contents(target, text, -1, NULL));
+	return text;
+}
+
+/* the a{sv} of a built-in section of a save file */
+static GVariant *
+read_section(
+	const gchar *path,
+	const gchar *name
+){
+	g_autoptr(LrgSaveContext) context = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *type;
+	const gchar *text;
+	GVariant *state;
+
+	context = lrg_save_context_new_from_file(path, &error);
+	g_assert_no_error(error);
+	g_assert_true(lrg_save_context_enter_section(context, name));
+	type = lrg_save_context_read_string(context, "type", NULL);
+	text = lrg_save_context_read_string(context, "state", NULL);
+	g_assert_cmpstr(type, ==, "a{sv}");
+	state = g_variant_parse(G_VARIANT_TYPE_VARDICT, text, NULL, NULL, &error);
+	g_assert_no_error(error);
+	lrg_save_context_leave_section(context);
+	return state;
+}
+
+/* the version a save file's header gives @section (0 for none) */
+static guint
+file_section_version(
+	const gchar *path,
+	const gchar *section
+){
+	g_autoptr(GVariant) header = NULL;
+	g_autoptr(GVariant) versions = NULL;
+	guint32 version;
+
+	header = read_section(path, "header");
+	versions = g_variant_lookup_value(header, "section-versions", G_VARIANT_TYPE("a{su}"));
+	if (versions == NULL || !g_variant_lookup(versions, section, "u", &version))
+		return 0;
+	return version;
+}
+
+static guint
+file_format(const gchar *path)
+{
+	g_autoptr(GVariant) header = NULL;
+	guint32 format;
+
+	header = read_section(path, "header");
+	g_assert_true(g_variant_lookup(header, "format-version", "u", &format));
+	return format;
+}
+
+/*
+ * rewrite_file:
+ * @path written again with its sections as they are, except that
+ * @replace (nullable) gets @with, and the LrgSaveContext version
+ * @context_version.
+ */
+static void
+rewrite_file(
+	const gchar *path,
+	guint        context_version,
+	const gchar *replace,
+	GVariant    *with
+){
+	static const gchar * const names[] = {
+		"header", "session", "time", "world", "player", "entities", "loot", "actions",
+		"hooks", "sections", NULL
+	};
+	g_autoptr(LrgSaveContext) out = NULL;
+	g_autoptr(GError) error = NULL;
+	guint i;
+
+	out = lrg_save_context_new_for_save();
+	lrg_save_context_set_version(out, context_version);
+	for (i = 0; names[i] != NULL; i++) {
+		g_autoptr(GVariant) state = NULL;
+		g_autofree gchar *text = NULL;
+
+		state = g_strcmp0(names[i], replace) == 0 ? g_variant_ref(with)
+		                                           : read_section(path, names[i]);
+		lrg_save_context_begin_section(out, names[i]);
+		lrg_save_context_write_string(out, "type", g_variant_get_type_string(state));
+		text = g_variant_print(state, TRUE);
+		lrg_save_context_write_string(out, "state", text);
+		lrg_save_context_end_section(out);
+	}
+	g_assert_true(lrg_save_context_to_file(out, path, &error));
+	g_assert_no_error(error);
+}
+
+/* @dict with @key set to @value (floating values are sunk) */
+static GVariant *
+dict_with(
+	GVariant    *dict,
+	const gchar *key,
+	GVariant    *value
+){
+	GVariantDict builder;
+
+	g_variant_dict_init(&builder, dict);
+	g_variant_dict_insert_value(&builder, key, value);
+	return g_variant_ref_sink(g_variant_dict_end(&builder));
+}
+
+/* --- the "ledger" mod section, versions 1 to 5 ---
+ *
+ *   v1 {coins: i, entries: as}
+ *   v2 {gold: x, entries: as}                coins became int64 gold
+ *   v3 {gold: x, owner: s, entries: as}      the owner, "unknown" at first
+ *   v4 {gold: x, owner: s, items: a(si)}     entries counted
+ *   v5 {gold: x, owner: s, items: a(si), checked: b}
+ */
+
+typedef struct {
+	GVariant *loaded;      /* the state the load function got */
+	guint     loads;
+	gboolean  fail_step3;  /* the 3 -> 4 step fails */
+	GString  *steps;       /* "1,2,3,4" in the order the steps ran */
+} Ledger;
+
+static void
+ledger_clear(Ledger *ledger)
+{
+	g_clear_pointer(&ledger->loaded, g_variant_unref);
+	if (ledger->steps != NULL)
+		g_string_free(ledger->steps, TRUE);
+	memset(ledger, 0, sizeof(*ledger));
+}
+
+static void
+ledger_ran(
+	Ledger *ledger,
+	guint   from
+){
+	if (ledger->steps == NULL)
+		ledger->steps = g_string_new(NULL);
+	g_string_append_printf(ledger->steps, "%s%u", ledger->steps->len > 0 ? "," : "", from);
+}
+
+static GVariant *
+ledger_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	GVariantDict dict;
+	gint32 coins;
+
+	ledger_ran((Ledger *)user_data, 1);
+	if (!g_variant_lookup(state, "coins", "i", &coins)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a version 1 ledger has coins");
+		return NULL;
+	}
+	g_variant_dict_init(&dict, state);
+	g_variant_dict_remove(&dict, "coins");
+	g_variant_dict_insert(&dict, "gold", "x", (gint64)coins);
+	return g_variant_dict_end(&dict);
+}
+
+static GVariant *
+ledger_2_to_3(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	GVariantDict dict;
+
+	(void)error;
+	ledger_ran((Ledger *)user_data, 2);
+	g_variant_dict_init(&dict, state);
+	g_variant_dict_insert(&dict, "owner", "s", "unknown");
+	return g_variant_dict_end(&dict);
+}
+
+static GVariant *
+ledger_3_to_4(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	Ledger *ledger;
+	GVariantDict dict;
+	GVariantBuilder items;
+	g_autofree const gchar **entries = NULL;
+	guint i;
+
+	ledger = (Ledger *)user_data;
+	ledger_ran(ledger, 3);
+	if (ledger->fail_step3) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "the ledger is torn");
+		return NULL;
+	}
+	if (!g_variant_lookup(state, "entries", "^a&s", &entries)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a version 3 ledger has entries");
+		return NULL;
+	}
+	g_variant_builder_init(&items, G_VARIANT_TYPE("a(si)"));
+	for (i = 0; entries[i] != NULL; i++)
+		g_variant_builder_add(&items, "(si)", entries[i], 1);
+	g_variant_dict_init(&dict, state);
+	g_variant_dict_remove(&dict, "entries");
+	g_variant_dict_insert_value(&dict, "items", g_variant_builder_end(&items));
+	return g_variant_dict_end(&dict);
+}
+
+static GVariant *
+ledger_4_to_5(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	GVariantDict dict;
+
+	(void)error;
+	ledger_ran((Ledger *)user_data, 4);
+	g_variant_dict_init(&dict, state);
+	g_variant_dict_insert(&dict, "checked", "b", FALSE);
+	return g_variant_dict_end(&dict);
+}
+
+/* the current layout */
+static GVariant *
+ledger_save(
+	gpointer   user_data,
+	GError   **error
+){
+	(void)user_data;
+	(void)error;
+	return g_variant_new_parsed("{'gold': <int64 99>, 'owner': <'Wren'>, "
+	                            "'items': <[('map', 1)]>, 'checked': <true>}");
+}
+
+static gboolean
+ledger_load(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	Ledger *ledger;
+
+	ledger = (Ledger *)user_data;
+	if (!g_variant_lookup(state, "checked", "b", NULL)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "the ledger is not at version 5");
+		return FALSE;
+	}
+	g_clear_pointer(&ledger->loaded, g_variant_unref);
+	ledger->loaded = g_variant_ref(state);
+	ledger->loads++;
+	return TRUE;
+}
+
+/* registers "ledger" at @version with the steps below it */
+static void
+register_ledger(
+	Fixture *f,
+	Ledger  *ledger,
+	guint    version
+){
+	static const LfSaveSectionStep steps[] = {
+		ledger_1_to_2, ledger_2_to_3, ledger_3_to_4, ledger_4_to_5
+	};
+	g_autoptr(GError) error = NULL;
+	guint i;
+
+	g_assert_true(lf_save_game_register_section(f->save, "ledger", version, ledger_save,
+	                                            ledger_load, ledger, NULL));
+	for (i = 0; i < G_N_ELEMENTS(steps) && i + 1 < version; i++) {
+		g_assert_true(lf_save_game_register_step(f->save, "ledger", i + 1, "ledger step",
+		                                         steps[i], ledger, NULL, &error));
+		g_assert_no_error(error);
+	}
+}
+
+/* the converted ledger state: gold, owner, items "a:1,b:1", checked */
+static void
+assert_ledger(
+	Ledger      *ledger,
+	gint64       gold,
+	const gchar *owner,
+	const gchar *items
+){
+	g_autoptr(GVariant) list = NULL;
+	g_autoptr(GString) joined = NULL;
+	GVariantIter iter;
+	const gchar *name;
+	const gchar *text;
+	gint32 count;
+	gint64 value;
+	gboolean checked;
+
+	g_assert_nonnull(ledger->loaded);
+	g_assert_true(g_variant_lookup(ledger->loaded, "gold", "x", &value));
+	g_assert_cmpint(value, ==, gold);
+	g_assert_true(g_variant_lookup(ledger->loaded, "owner", "&s", &text));
+	g_assert_cmpstr(text, ==, owner);
+	g_assert_true(g_variant_lookup(ledger->loaded, "checked", "b", &checked));
+	g_assert_false(checked);
+	g_assert_false(g_variant_lookup(ledger->loaded, "coins", "i", NULL));
+	g_assert_false(g_variant_lookup(ledger->loaded, "entries", "as", NULL));
+	list = g_variant_lookup_value(ledger->loaded, "items", G_VARIANT_TYPE("a(si)"));
+	g_assert_nonnull(list);
+	joined = g_string_new(NULL);
+	g_variant_iter_init(&iter, list);
+	while (g_variant_iter_next(&iter, "(&si)", &name, &count))
+		g_string_append_printf(joined, "%s%s:%d", joined->len > 0 ? "," : "", name, count);
+	g_assert_cmpstr(joined->str, ==, items);
+}
+
+/* the fixture character's data after a load (both fixtures share it) */
+static void
+assert_wren(Fixture *f)
+{
+	LfEntity *player;
+	LfWorld *world;
+	LfPlayerHistory *history;
+	gfloat feet[3];
+
+	g_assert_cmpstr(lf_session_get_player_name(f->session), ==, "Wren");
+	g_assert_cmpstr(lf_session_get_player_class(f->session), ==, "Spellsword");
+	player = LF_ENTITY(lf_session_get_player(f->session));
+	g_assert_nonnull(player);
+	g_assert_cmpint(lf_entity_get_gold(player), ==, 275);
+	g_assert_cmpint(lf_entity_get_health(player), ==, 31);
+	g_assert_cmpint(lf_entity_get_magicka(player), ==, 120);
+	g_assert_cmpint(lf_entity_get_fatigue(player), ==, 6000);
+	g_assert_cmpint(lf_entity_get_level(player), ==, 1);
+
+	world = lf_session_get_world(f->session);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_DUNGEON);
+	g_assert_cmpstr(lf_location_get_name(lf_world_get_location(world)), ==, LF_TS_DUNGEON_NAME);
+	g_assert_cmpuint(lf_world_time_to_seconds(lf_session_get_world_time(f->session)), ==,
+	                 G_GUINT64_CONSTANT(12597431400));
+	lf_session_get_player_position(f->session, feet);
+	g_assert_cmpfloat_with_epsilon(feet[0], 6.4, 0.01);
+	g_assert_cmpfloat_with_epsilon(feet[2], -12.8, 0.01);
+
+	/* registered built-in sections came through the conversion too */
+	g_assert_cmpuint(lf_travel_get_discovered_count(lf_session_get_travel(f->session)), ==, 1);
+	history = lf_player_history_get_for_session(f->session);
+	g_assert_nonnull(history);
+	g_assert_cmpuint(lf_player_history_get_line_count(history), ==, 1);
+	g_assert_cmpstr(lf_player_history_get_lines(history)[0], ==,
+	                "Wren left the ship at the docks.");
+}
+
+/* --- every fixture of every version --- */
+
+/*
+ * test_every_fixture:
+ * Every tests/fixtures/saves/v<N>/<slot>.yaml loads in a game with the
+ * "ledger" mod at version 5 and gives the fixture character back.
+ */
+static void
+test_every_fixture(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autofree gchar *root = NULL;
+	g_autoptr(GDir) versions = NULL;
+	const gchar *version_name;
+	Ledger ledger;
+	guint loaded;
+
+	(void)data;
+	memset(&ledger, 0, sizeof(ledger));
+	register_ledger(f, &ledger, 5);
+	start_game(f);
+
+	root = g_build_filename(LF_DEV_PROJECT_DIR, "tests", "fixtures", "saves", NULL);
+	versions = g_dir_open(root, 0, NULL);
+	g_assert_nonnull(versions);
+	loaded = 0;
+	while ((version_name = g_dir_read_name(versions)) != NULL) {
+		g_autofree gchar *dir = NULL;
+		g_autoptr(GDir) files = NULL;
+		const gchar *file;
+		guint version;
+
+		g_assert_true(version_name[0] == 'v');
+		version = (guint)g_ascii_strtoull(version_name + 1, NULL, 10);
+		g_assert_cmpuint(version, >=, 1);
+		g_assert_cmpuint(version, <=, LF_SAVE_FORMAT_VERSION);
+		dir = g_build_filename(root, version_name, NULL);
+		files = g_dir_open(dir, 0, NULL);
+		g_assert_nonnull(files);
+		while ((file = g_dir_read_name(files)) != NULL) {
+			g_autofree gchar *stem = NULL;
+			g_autofree gchar *slot = NULL;
+			g_autofree gchar *copy = NULL;
+			g_autoptr(GError) error = NULL;
+
+			if (!g_str_has_suffix(file, ".yaml"))
+				continue;
+			stem = g_strndup(file, strlen(file) - strlen(".yaml"));
+			slot = g_strdup_printf("%s-v%u", stem, version);
+			copy = install_fixture(f->dir, version, stem, slot);
+			g_test_message("loading fixture %s/%s", version_name, file);
+			if (!lf_save_game_load(f->save, slot, &error))
+				g_error("fixture %s/%s does not load: %s", version_name, file, error->message);
+			assert_wren(f);
+			g_assert_nonnull(ledger.loaded);
+			loaded++;
+		}
+	}
+	g_assert_cmpuint(loaded, >=, LF_SAVE_FORMAT_VERSION);
+	ledger_clear(&ledger);
+}
+
+/* --- the format 1 save, field by field, with a five-step jump --- */
+
+static void
+test_v1_jump(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) slots = NULL;
+	g_autoptr(GVariant) sections = NULL;
+	g_autoptr(GVariant) notes = NULL;
+	g_autofree gchar *original = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *backup = NULL;
+	g_autofree gchar *kept = NULL;
+	g_autofree gchar *kept_again = NULL;
+	Ledger ledger;
+
+	(void)data;
+	memset(&ledger, 0, sizeof(ledger));
+	register_ledger(f, &ledger, 5);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "ledger"), ==, 5);
+	start_game(f);
+	original = install_fixture(f->dir, 1, "wren", WREN_SLOT);
+	path = slot_file(f->dir, WREN_SLOT);
+	backup = g_build_filename(f->dir, WREN_SLOT ".v1.yaml", NULL);
+
+	/* --- one load: format 1 -> 2, then ledger 1 -> 2 -> 3 -> 4 -> 5 --- */
+	g_assert_true(lf_save_game_load(f->save, WREN_SLOT, &error));
+	g_assert_no_error(error);
+	g_assert_cmpstr(ledger.steps->str, ==, "1,2,3,4");
+	g_assert_cmpuint(ledger.loads, ==, 1);
+	assert_wren(f);
+	assert_ledger(&ledger, 12, "unknown", "bread:1,rope:1");
+
+	/* loading converts in memory only */
+	g_assert_false(g_file_test(backup, G_FILE_TEST_EXISTS));
+	kept = read_text(path);
+	g_assert_cmpstr(kept, ==, original);
+	g_clear_pointer(&kept, g_free);
+
+	/* --- the first save over it keeps the original once --- */
+	g_assert_true(lf_save_game_save(f->save, WREN_SLOT, LF_SAVE_KIND_MANUAL, "Converted", &error));
+	g_assert_no_error(error);
+	g_assert_true(g_file_test(backup, G_FILE_TEST_IS_REGULAR));
+	kept = read_text(backup);
+	g_assert_cmpstr(kept, ==, original);
+	g_assert_cmpuint(file_format(path), ==, LF_SAVE_FORMAT_VERSION);
+	g_assert_cmpuint(file_section_version(path, "header"), ==, 1);
+	g_assert_cmpuint(file_section_version(path, "player"), ==, 1);
+	g_assert_cmpuint(file_section_version(path, "travel"), ==, 1);
+	g_assert_cmpuint(file_section_version(path, "ledger"), ==, 5);
+
+	/* the mod section nobody registered is still there, at its version */
+	g_assert_cmpuint(file_section_version(path, "wren-notes"), ==, 1);
+	sections = read_section(path, "sections");
+	notes = g_variant_lookup_value(sections, "wren-notes", G_VARIANT_TYPE_STRING);
+	g_assert_nonnull(notes);
+	g_assert_cmpstr(g_variant_get_string(notes, NULL), ==, "meet Brisienna in Daggerfall");
+
+	/* listings show the slot, not the backup */
+	slots = lf_save_game_list_slots(f->save, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(slots->len, ==, 1);
+	g_assert_cmpstr(((LfSaveSlotInfo *)g_ptr_array_index(slots, 0))->slot, ==, WREN_SLOT);
+	g_assert_cmpuint(((LfSaveSlotInfo *)g_ptr_array_index(slots, 0))->format_version, ==,
+	                 LF_SAVE_FORMAT_VERSION);
+
+	/* --- the converted save loads without steps; later saves keep the backup --- */
+	g_string_truncate(ledger.steps, 0);
+	g_assert_true(lf_save_game_load(f->save, WREN_SLOT, &error));
+	g_assert_no_error(error);
+	g_assert_cmpstr(ledger.steps->str, ==, "");
+	g_assert_cmpuint(ledger.loads, ==, 2);
+	g_assert_true(lf_save_game_save(f->save, WREN_SLOT, LF_SAVE_KIND_MANUAL, "Again", &error));
+	kept_again = read_text(backup);
+	g_assert_cmpstr(kept_again, ==, original);
+	ledger_clear(&ledger);
+}
+
+/* a format 2 save converts its mod section from version 3 */
+static void
+test_v2_partial(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *original = NULL;
+	g_autofree gchar *backup = NULL;
+	g_autofree gchar *path = NULL;
+	Ledger ledger;
+
+	(void)data;
+	memset(&ledger, 0, sizeof(ledger));
+	register_ledger(f, &ledger, 5);
+	start_game(f);
+	original = install_fixture(f->dir, 2, "wren", WREN_SLOT);
+	g_assert_true(lf_save_game_load(f->save, WREN_SLOT, &error));
+	g_assert_no_error(error);
+	g_assert_cmpstr(ledger.steps->str, ==, "3,4");
+	assert_wren(f);
+	assert_ledger(&ledger, 40, "Wren", "lantern:1");
+
+	/* same format, older section: the backup is named after the format */
+	path = slot_file(f->dir, WREN_SLOT);
+	backup = g_build_filename(f->dir, WREN_SLOT ".v2.yaml", NULL);
+	g_assert_true(lf_save_game_save(f->save, WREN_SLOT, LF_SAVE_KIND_MANUAL, NULL, &error));
+	g_assert_true(g_file_test(backup, G_FILE_TEST_IS_REGULAR));
+	g_assert_cmpuint(file_section_version(path, "ledger"), ==, 5);
+	ledger_clear(&ledger);
+}
+
+/* --- unregistered sections are not lost --- */
+
+static void
+test_carried_sections(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) sections = NULL;
+	g_autoptr(GVariant) ledger_state = NULL;
+	g_autofree gchar *original = NULL;
+	g_autofree gchar *path = NULL;
+	gint32 coins;
+	Ledger ledger;
+
+	(void)data;
+	memset(&ledger, 0, sizeof(ledger));
+	start_game(f);
+	original = install_fixture(f->dir, 1, "wren", WREN_SLOT);
+	path = slot_file(f->dir, WREN_SLOT);
+
+	/* without the ledger mod: the save loads and keeps its ledger as it was */
+	g_assert_true(lf_save_game_load(f->save, WREN_SLOT, &error));
+	g_assert_no_error(error);
+	assert_wren(f);
+	g_assert_true(lf_save_game_save(f->save, WREN_SLOT, LF_SAVE_KIND_MANUAL, NULL, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(file_section_version(path, "ledger"), ==, 1);
+	sections = read_section(path, "sections");
+	ledger_state = g_variant_lookup_value(sections, "ledger", G_VARIANT_TYPE_VARDICT);
+	g_assert_nonnull(ledger_state);
+	g_assert_true(g_variant_lookup(ledger_state, "coins", "i", &coins));
+	g_assert_cmpint(coins, ==, 12);
+
+	/* with the mod installed again, its steps run from the kept version */
+	register_ledger(f, &ledger, 5);
+	g_assert_true(lf_save_game_load(f->save, WREN_SLOT, &error));
+	g_assert_no_error(error);
+	g_assert_cmpstr(ledger.steps->str, ==, "1,2,3,4");
+	assert_ledger(&ledger, 12, "unknown", "bread:1,rope:1");
+
+	/* a new game forgets the carried sections */
+	g_assert_true(lf_save_game_unregister_section(f->save, "ledger"));
+	g_assert_true(lf_save_game_load(f->save, WREN_SLOT, &error));
+	start_game(f);
+	g_assert_true(lf_save_game_save(f->save, "fresh", LF_SAVE_KIND_MANUAL, NULL, &error));
+	g_clear_pointer(&sections, g_variant_unref);
+	g_clear_pointer(&path, g_free);
+	path = slot_file(f->dir, "fresh");
+	sections = read_section(path, "sections");
+	g_assert_false(g_variant_lookup(sections, "ledger", "*", NULL));
+	g_assert_false(g_variant_lookup(sections, "wren-notes", "*", NULL));
+	ledger_clear(&ledger);
+}
+
+/* --- failures change nothing --- */
+
+static void
+assert_untouched(
+	Fixture     *f,
+	const gfloat before[3],
+	const gchar *key_before
+){
+	g_autofree gchar *key = NULL;
+	gfloat after[3];
+
+	lf_session_get_player_position(f->session, after);
+	g_assert_cmpmem(after, sizeof(after), before, 3 * sizeof(gfloat));
+	key = lf_world_get_space_key(lf_session_get_world(f->session));
+	g_assert_cmpstr(key, ==, key_before);
+	g_assert_false(lf_save_game_is_loading(f->save));
+}
+
+static void
+test_atomic(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *original = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *after = NULL;
+	g_autofree gchar *key = NULL;
+	g_autofree gchar *backup = NULL;
+	gfloat before[3];
+	Ledger ledger;
+
+	(void)data;
+	memset(&ledger, 0, sizeof(ledger));
+	register_ledger(f, &ledger, 5);
+	start_game(f);
+	lf_session_get_player_position(f->session, before);
+	before[0] += 1.5f;
+	lf_session_teleport_player(f->session, before);
+	lf_session_get_player_position(f->session, before);
+	key = lf_world_get_space_key(lf_session_get_world(f->session));
+	original = install_fixture(f->dir, 1, "wren", WREN_SLOT);
+	path = slot_file(f->dir, WREN_SLOT);
+	backup = g_build_filename(f->dir, WREN_SLOT ".v1.yaml", NULL);
+
+	/* --- a step fails in the middle of the chain --- */
+	ledger.fail_step3 = TRUE;
+	g_assert_false(lf_save_game_load(f->save, WREN_SLOT, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_assert_nonnull(strstr(error->message, "\"ledger\" 3 -> 4"));
+	g_assert_nonnull(strstr(error->message, "the ledger is torn"));
+	g_clear_error(&error);
+	g_assert_cmpstr(ledger.steps->str, ==, "1,2,3");
+	g_assert_cmpuint(ledger.loads, ==, 0);
+	assert_untouched(f, before, key);
+	after = read_text(path);
+	g_assert_cmpstr(after, ==, original);
+	g_assert_false(g_file_test(backup, G_FILE_TEST_EXISTS));
+	ledger.fail_step3 = FALSE;
+
+	/* --- a gap: the ledger is at version 6 now but nobody wrote 5 -> 6 --- */
+	g_assert_true(lf_save_game_unregister_section(f->save, "ledger"));
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "ledger"), ==, 0);
+	register_ledger(f, &ledger, 6);
+	g_assert_false(lf_save_game_load(f->save, WREN_SLOT, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
+	g_assert_nonnull(strstr(error->message, "\"ledger\" from version 5 to 6"));
+	g_clear_error(&error);
+	g_assert_cmpuint(ledger.loads, ==, 0);
+	assert_untouched(f, before, key);
+	g_clear_pointer(&after, g_free);
+	after = read_text(path);
+	g_assert_cmpstr(after, ==, original);
+	ledger_clear(&ledger);
+}
+
+/* --- newer data is refused --- */
+
+static void
+test_newer_refused(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) header = NULL;
+	g_autoptr(GVariant) versions = NULL;
+	g_autoptr(GVariant) changed = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *key = NULL;
+	gfloat before[3];
+	Ledger ledger;
+	static const struct {
+		const gchar *section;     /* NULL: the format */
+		guint        version;
+	} newer[] = {
+		{ NULL, LF_SAVE_FORMAT_VERSION + 1 },
+		{ "player", 2 },
+		{ "ledger", 6 },
+	};
+	guint i;
+
+	(void)data;
+	memset(&ledger, 0, sizeof(ledger));
+	register_ledger(f, &ledger, 5);
+	start_game(f);
+	lf_session_get_player_position(f->session, before);
+	key = lf_world_get_space_key(lf_session_get_world(f->session));
+	path = slot_file(f->dir, "future");
+
+	for (i = 0; i < G_N_ELEMENTS(newer); i++) {
+		g_autofree gchar *copy = NULL;
+		g_autofree gchar *written = NULL;
+		g_autofree gchar *after = NULL;
+
+		copy = install_fixture(f->dir, 2, "wren", "future");
+		g_clear_pointer(&header, g_variant_unref);
+		g_clear_pointer(&changed, g_variant_unref);
+		header = read_section(path, "header");
+		if (newer[i].section == NULL) {
+			changed = dict_with(header, "format-version", g_variant_new_uint32(newer[i].version));
+		} else {
+			GVariantBuilder builder;
+			GVariantIter iter;
+			const gchar *name;
+			guint32 version;
+
+			/* the same a{su} with one section newer */
+			g_clear_pointer(&versions, g_variant_unref);
+			versions = g_variant_lookup_value(header, "section-versions", G_VARIANT_TYPE("a{su}"));
+			g_assert_nonnull(versions);
+			g_variant_builder_init(&builder, G_VARIANT_TYPE("a{su}"));
+			g_variant_iter_init(&iter, versions);
+			while (g_variant_iter_next(&iter, "{&su}", &name, &version))
+				g_variant_builder_add(&builder, "{su}", name,
+				                      g_strcmp0(name, newer[i].section) == 0 ?
+				                      (guint32)newer[i].version : version);
+			changed = dict_with(header, "section-versions", g_variant_builder_end(&builder));
+		}
+		rewrite_file(path, LF_SAVE_FORMAT_VERSION, "header", changed);
+		written = read_text(path);
+
+		g_assert_false(lf_save_game_load(f->save, "future", &error));
+		if (error == NULL || !g_error_matches(error, LF_ERROR, LF_ERROR_INCOMPATIBLE))
+			g_error("newer %s: expected incompatible, got %s",
+			        newer[i].section != NULL ? newer[i].section : "format",
+			        error != NULL ? error->message : "success");
+		g_assert_nonnull(strstr(error->message, "never converted back"));
+		g_clear_error(&error);
+		assert_untouched(f, before, key);
+		after = read_text(path);
+		g_assert_cmpstr(after, ==, written);
+	}
+
+	/* a file whose LrgSaveContext version is newer */
+	g_free(install_fixture(f->dir, 2, "wren", "future"));
+	g_clear_pointer(&header, g_variant_unref);
+	header = read_section(path, "header");
+	rewrite_file(path, LF_SAVE_FORMAT_VERSION + 1, "header", header);
+	g_assert_false(lf_save_game_load(f->save, "future", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
+	g_clear_error(&error);
+
+	/* a format 2 save without section versions is broken */
+	g_free(install_fixture(f->dir, 2, "wren", "future"));
+	g_clear_pointer(&header, g_variant_unref);
+	header = read_section(path, "header");
+	{
+		GVariantDict dict;
+		g_autoptr(GVariant) stripped = NULL;
+
+		g_variant_dict_init(&dict, header);
+		g_variant_dict_remove(&dict, "section-versions");
+		stripped = g_variant_ref_sink(g_variant_dict_end(&dict));
+		rewrite_file(path, LF_SAVE_FORMAT_VERSION, "header", stripped);
+	}
+	g_assert_false(lf_save_game_load(f->save, "future", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_assert_nonnull(strstr(error->message, "has no version"));
+	g_clear_error(&error);
+
+	/* section versions of the wrong type */
+	g_clear_pointer(&changed, g_variant_unref);
+	changed = dict_with(header, "section-versions", g_variant_new_string("all of them"));
+	rewrite_file(path, LF_SAVE_FORMAT_VERSION, "header", changed);
+	g_assert_false(lf_save_game_load(f->save, "future", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	assert_untouched(f, before, key);
+	ledger_clear(&ledger);
+}
+
+/* --- C API refusals --- */
+
+static guint destroyed;
+
+static void
+count_destroy(gpointer data)
+{
+	(void)data;
+	destroyed++;
+}
+
+static GVariant *
+noop_step(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	(void)user_data;
+	(void)error;
+	return g_variant_ref(state);
+}
+
+static void
+test_register_refusals(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	Ledger ledger;
+
+	(void)data;
+	memset(&ledger, 0, sizeof(ledger));
+	destroyed = 0;
+
+	/* built-in sections convert with librefall's own steps */
+	g_assert_false(lf_save_game_register_step(f->save, "player", 1, NULL, noop_step, NULL,
+	                                          count_destroy, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_CONFIG);
+	g_clear_error(&error);
+	g_assert_false(lf_save_game_register_step(f->save, "travel", 1, NULL, noop_step, NULL,
+	                                          count_destroy, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_CONFIG);
+	g_clear_error(&error);
+	g_assert_false(lf_save_game_register_step(f->save, "bad name", 1, NULL, noop_step, NULL,
+	                                          count_destroy, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_CONFIG);
+	g_clear_error(&error);
+	g_assert_false(lf_save_game_register_step(f->save, "ledger", 0, NULL, noop_step, NULL,
+	                                          count_destroy, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_CONFIG);
+	g_clear_error(&error);
+	g_assert_cmpuint(destroyed, ==, 4);
+
+	/* a second step from the same version */
+	g_assert_true(lf_save_game_register_step(f->save, "ledger", 1, NULL, noop_step, NULL,
+	                                         count_destroy, &error));
+	g_assert_false(lf_save_game_register_step(f->save, "ledger", 1, NULL, noop_step, NULL,
+	                                          count_destroy, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_CONFIG);
+	g_clear_error(&error);
+	g_assert_cmpuint(destroyed, ==, 5);
+
+	/* sections: version 0, or a built-in subsystem's name at another version */
+	g_assert_false(lf_save_game_register_section(f->save, "ledger", 0, ledger_save, ledger_load,
+	                                             &ledger, NULL));
+	g_test_expect_message("Librefall", G_LOG_LEVEL_WARNING, "*built-in version is 1*");
+	g_assert_false(lf_save_game_register_section(f->save, "classic-import", 2, ledger_save,
+	                                             ledger_load, &ledger, NULL));
+	g_test_assert_expected_messages();
+
+	/* unregistering a mod section removes its steps: the slot is free again */
+	g_assert_true(lf_save_game_register_section(f->save, "ledger", 2, ledger_save, ledger_load,
+	                                            &ledger, NULL));
+	g_assert_true(lf_save_game_unregister_section(f->save, "ledger"));
+	g_assert_cmpuint(destroyed, ==, 6);
+	g_assert_true(lf_save_game_register_step(f->save, "ledger", 1, NULL, noop_step, NULL, NULL,
+	                                         &error));
+	g_assert_no_error(error);
+}
+
+/* every section a session registers is built in, at its declared version */
+static void
+test_builtin_table(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_auto(GStrv) names = NULL;
+	guint i;
+
+	(void)data;
+	start_game(f);
+	names = lf_save_game_get_section_names(f->save);
+	g_assert_cmpuint(g_strv_length(names), >=, 15);
+	for (i = 0; names[i] != NULL; i++) {
+		if (lf_save_game_get_builtin_version(names[i]) == 0)
+			g_error("section \"%s\" is registered by the session but has no built-in version "
+			        "(src/save/lf-save-migrations.c)", names[i]);
+		g_assert_cmpuint(lf_save_game_get_section_version(f->save, names[i]), ==,
+		                 lf_save_game_get_builtin_version(names[i]));
+	}
+	g_assert_cmpuint(lf_save_game_get_builtin_version("header"), ==, 1);
+	g_assert_cmpuint(lf_save_game_get_builtin_version("ledger"), ==, 0);
+}
+
+/* --- --upgrade-saves --- */
+
+static LfSaveUpgradeResult *
+find_result(
+	GPtrArray   *results,
+	const gchar *slot
+){
+	guint i;
+
+	for (i = 0; i < results->len; i++) {
+		LfSaveUpgradeResult *result = (LfSaveUpgradeResult *)g_ptr_array_index(results, i);
+
+		if (g_strcmp0(result->slot, slot) == 0)
+			return result;
+	}
+	g_error("no result for slot %s", slot);
+	return NULL;
+}
+
+static void
+test_upgrade_directory(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) results = NULL;
+	g_autoptr(GPtrArray) again = NULL;
+	g_autoptr(GVariant) header = NULL;
+	g_autoptr(GVariant) changed = NULL;
+	g_autofree gchar *original = NULL;
+	g_autofree gchar *future = NULL;
+	g_autofree gchar *future_path = NULL;
+	g_autofree gchar *broken_path = NULL;
+	g_autofree gchar *wren_path = NULL;
+	g_autofree gchar *backup_path = NULL;
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *current_before = NULL;
+	g_autofree gchar *current_after = NULL;
+	g_autofree gchar *current_path = NULL;
+	g_autofree gchar *stray = NULL;
+	LfSaveUpgradeResult *result;
+	Ledger ledger;
+
+	(void)data;
+	memset(&ledger, 0, sizeof(ledger));
+
+	/* --- a directory of every kind of slot --- */
+	start_game(f);
+	g_assert_true(lf_save_game_save(f->save, "current", LF_SAVE_KIND_MANUAL, NULL, &error));
+	current_path = slot_file(f->dir, "current");
+	current_before = read_text(current_path);
+	original = install_fixture(f->dir, 1, "wren", WREN_SLOT);
+	wren_path = slot_file(f->dir, WREN_SLOT);
+	backup_path = g_build_filename(f->dir, WREN_SLOT ".v1.yaml", NULL);
+	g_free(install_fixture(f->dir, 2, "wren", "future"));
+	future_path = slot_file(f->dir, "future");
+	header = read_section(future_path, "header");
+	changed = dict_with(header, "format-version", g_variant_new_uint32(LF_SAVE_FORMAT_VERSION + 1));
+	rewrite_file(future_path, LF_SAVE_FORMAT_VERSION, "header", changed);
+	future = read_text(future_path);
+	broken_path = slot_file(f->dir, "broken");
+	g_assert_true(g_file_set_contents(broken_path, "header: [not: a save", -1, NULL));
+	/* a kept backup is no slot */
+	stray = g_build_filename(f->dir, "old.v1.yaml", NULL);
+	g_assert_true(g_file_set_contents(stray, original, -1, NULL));
+
+	/* --- one run: converted, current, two failures --- */
+	g_assert_false(lf_save_upgrade_directory(f->dir, &results, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_FAILED);
+	g_assert_nonnull(strstr(error->message, "broken"));
+	g_assert_nonnull(strstr(error->message, "future"));
+	g_clear_error(&error);
+	g_assert_nonnull(results);
+	g_assert_cmpuint(results->len, ==, 4);
+	g_assert_cmpstr(((LfSaveUpgradeResult *)g_ptr_array_index(results, 0))->slot, ==, "broken");
+
+	result = find_result(results, WREN_SLOT);
+	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CONVERTED);
+	g_assert_cmpuint(result->from_format, ==, 1);
+	g_assert_cmpuint(result->to_format, ==, LF_SAVE_FORMAT_VERSION);
+	g_assert_cmpuint(result->steps, ==, 1);
+	g_assert_cmpstr(result->backup, ==, backup_path);
+	result = find_result(results, "current");
+	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CURRENT);
+	g_assert_null(result->backup);
+	result = find_result(results, "future");
+	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_FAILED);
+	g_assert_nonnull(strstr(result->message, "never converted back"));
+	result = find_result(results, "broken");
+	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_FAILED);
+	g_assert_nonnull(result->message);
+
+	/* the files: converted with a backup, the others untouched */
+	g_assert_cmpuint(file_format(wren_path), ==, LF_SAVE_FORMAT_VERSION);
+	g_assert_cmpuint(file_section_version(wren_path, "player"), ==, 1);
+	/* the mod section keeps its stored version: its steps run in the game */
+	g_assert_cmpuint(file_section_version(wren_path, "ledger"), ==, 1);
+	text = read_text(backup_path);
+	g_assert_cmpstr(text, ==, original);
+	g_clear_pointer(&text, g_free);
+	text = read_text(future_path);
+	g_assert_cmpstr(text, ==, future);
+	g_clear_pointer(&text, g_free);
+	text = read_text(broken_path);
+	g_assert_cmpstr(text, ==, "header: [not: a save");
+	g_clear_pointer(&text, g_free);
+	current_after = read_text(current_path);
+	g_assert_cmpstr(current_after, ==, current_before);
+	{
+		g_autofree gchar *none = g_build_filename(f->dir, "current.v2.yaml", NULL);
+
+		g_assert_false(g_file_test(none, G_FILE_TEST_EXISTS));
+	}
+
+	/* --- a second run converts nothing and keeps the backup --- */
+	g_assert_true(g_remove(broken_path) == 0);
+	g_assert_true(g_remove(future_path) == 0);
+	g_assert_true(lf_save_upgrade_directory(f->dir, &again, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(again->len, ==, 2);
+	g_assert_cmpint(find_result(again, WREN_SLOT)->status, ==, LF_SAVE_UPGRADE_CURRENT);
+	text = read_text(backup_path);
+	g_assert_cmpstr(text, ==, original);
+
+	/* --- the upgraded slot plays, the mod's steps run at the load --- */
+	register_ledger(f, &ledger, 5);
+	g_assert_true(lf_save_game_load(f->save, WREN_SLOT, &error));
+	g_assert_no_error(error);
+	assert_wren(f);
+	g_assert_cmpstr(ledger.steps->str, ==, "1,2,3,4");
+	assert_ledger(&ledger, 12, "unknown", "bread:1,rope:1");
+
+	/* a missing directory has no slots */
+	g_clear_pointer(&again, g_ptr_array_unref);
+	g_assert_true(lf_save_upgrade_directory("/nonexistent/librefall-saves", &again, &error));
+	g_assert_cmpuint(again->len, ==, 0);
+	ledger_clear(&ledger);
+}
+
+static void
+test_upgrade_cli(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autofree gchar *out = NULL;
+	g_autofree gchar *err = NULL;
+	g_autofree gchar *broken = NULL;
+	gint status;
+	const gchar *args[] = { "--saves-dir", NULL, "--upgrade-saves", NULL };
+
+	(void)data;
+	args[1] = f->dir;
+	g_free(install_fixture(f->dir, 1, "wren", WREN_SLOT));
+
+	status = lf_ts_run_librefall(f->world.arena2, args, &out, &err);
+	if (status != 0)
+		g_error("--upgrade-saves failed (%d):\n%s%s", status, out, err);
+	g_assert_nonnull(strstr(out, "wren"));
+	g_assert_nonnull(strstr(out, "converted format 1 -> 2"));
+	g_assert_nonnull(strstr(out, "wren.v1.yaml"));
+	g_clear_pointer(&out, g_free);
+	g_clear_pointer(&err, g_free);
+
+	/* any failing slot: exit 8, the others still converted or current */
+	broken = slot_file(f->dir, "broken");
+	g_assert_true(g_file_set_contents(broken, "nonsense: [", -1, NULL));
+	status = lf_ts_run_librefall(f->world.arena2, args, &out, &err);
+	g_assert_cmpint(status, ==, 8);
+	g_assert_nonnull(strstr(out, "broken"));
+	g_assert_nonnull(strstr(out, "FAILED"));
+	g_assert_nonnull(strstr(out, "current (format 2)"));
+}
+
+/* --- lf-dump save --- */
+
+static void
+test_describe(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *current = NULL;
+	g_autofree gchar *missing = NULL;
+
+	(void)data;
+	path = fixture_path(1, "wren");
+	text = lf_save_describe_file(path, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(strstr(text, "slot:        wren"));
+	g_assert_nonnull(strstr(text, "format:      1 (this librefall writes 2)"));
+	g_assert_nonnull(strstr(text, "ledger"));
+	g_assert_nonnull(strstr(text, "mod: kept"));
+	g_assert_nonnull(strstr(text, "conversion:  1 step"));
+	g_assert_nonnull(strstr(text, "format 1 -> 2"));
+
+	/* a current save needs nothing */
+	start_game(f);
+	g_assert_true(lf_save_game_save(f->save, "now", LF_SAVE_KIND_MANUAL, NULL, &error));
+	g_clear_pointer(&path, g_free);
+	path = slot_file(f->dir, "now");
+	current = lf_save_describe_file(path, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(strstr(current, "conversion:  none needed"));
+
+	missing = lf_save_describe_file("/nonexistent/save.yaml", &error);
+	g_assert_null(missing);
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+}
+
+/* --- lf.save.register_section / register_step from Lua --- */
+
+static gboolean
+lua_available(void)
+{
+	return lrg_scripting_manager_is_available(lrg_scripting_manager_get_default(),
+	                                          LRG_SCRIPT_LANGUAGE_LUA);
+}
+
+static void
+test_script_sections(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(LfModHost) host = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) sections = NULL;
+	g_autoptr(GVariant) with_journal = NULL;
+	g_autoptr(GVariant) journal = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *script = NULL;
+	g_autofree gchar *owner = NULL;
+	g_autofree gchar *path = NULL;
+	GValue value = G_VALUE_INIT;
+	LrgScripting *scripting;
+
+	(void)data;
+	if (!lua_available()) {
+		g_test_skip("the lua scripting backend is not built into libregnum");
+		return;
+	}
+	start_game(f);
+
+	/* --- a format 1 save holding the script's section at its first layout --- */
+	g_free(install_fixture(f->dir, 1, "wren", WREN_SLOT));
+	path = slot_file(f->dir, WREN_SLOT);
+	sections = read_section(path, "sections");
+	with_journal = dict_with(sections, "journal", g_variant_new_string("day one"));
+	rewrite_file(path, 1, "sections", with_journal);
+
+	/* --- the script: section version 3, steps 1 -> 2 -> 3 --- */
+	host = lf_mod_host_new(f->world.config, f->world.hooks, f->world.vfs);
+	lf_mod_host_set_session(host, f->session);
+	dir = g_build_filename(g_get_user_data_dir(), "scripts", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(dir, 0700), ==, 0);
+	script = g_build_filename(dir, "journal.lua", NULL);
+	g_assert_true(g_file_set_contents(script,
+		"loaded_text = ''\n"
+		"function journal_save() return 'written at v3' end\n"
+		"function journal_load(text) loaded_text = text end\n"
+		"function journal_1_to_2(text) return text .. '|v2' end\n"
+		"function journal_2_to_3(text) return text .. '|v3' end\n"
+		"registered = lf.save.register_section('journal', 3, 'journal_save', 'journal_load')\n"
+		"step1 = lf.save.register_step('journal', 1, 'journal_1_to_2')\n"
+		"step2 = lf.save.register_step('journal', 2, 'journal_2_to_3')\n"
+		"format = lf.save.format_version()\n"
+		"taken = not pcall(lf.save.register_section, 'journal', 3, 'journal_save', 'journal_load')\n"
+		"zero = not pcall(lf.save.register_section, 'diary', 0, 'journal_save', 'journal_load')\n"
+		"builtin = not pcall(lf.save.register_section, 'player', 1, 'journal_save', 'journal_load')\n"
+		"builtin_step = not pcall(lf.save.register_step, 'player', 1, 'journal_1_to_2')\n"
+		"twice = not pcall(lf.save.register_step, 'journal', 1, 'journal_1_to_2')\n"
+		"arity = not pcall(lf.save.register_section, 'diary', 1)\n", -1, &error));
+	g_assert_no_error(error);
+	owner = lf_mod_host_load_script_file(host, script, &error);
+	g_assert_no_error(error);
+	scripting = LRG_SCRIPTING(lf_mod_host_get_scripting(host, owner));
+
+#define ASSERT_GLOBAL_TRUE(name) \
+	G_STMT_START { \
+		g_assert_true(lrg_scripting_get_global(scripting, name, &value, &error)); \
+		g_assert_no_error(error); \
+		if (!G_VALUE_HOLDS_BOOLEAN(&value) || !g_value_get_boolean(&value)) \
+			g_error("lua global %s is not true", name); \
+		g_value_unset(&value); \
+	} G_STMT_END
+
+	ASSERT_GLOBAL_TRUE("registered");
+	ASSERT_GLOBAL_TRUE("step1");
+	ASSERT_GLOBAL_TRUE("step2");
+	ASSERT_GLOBAL_TRUE("taken");
+	ASSERT_GLOBAL_TRUE("zero");
+	ASSERT_GLOBAL_TRUE("builtin");
+	ASSERT_GLOBAL_TRUE("builtin_step");
+	ASSERT_GLOBAL_TRUE("twice");
+	ASSERT_GLOBAL_TRUE("arity");
+#undef ASSERT_GLOBAL_TRUE
+	g_assert_true(lrg_scripting_get_global(scripting, "format", &value, &error));
+	if (G_VALUE_HOLDS_INT64(&value))
+		g_assert_cmpint(g_value_get_int64(&value), ==, LF_SAVE_FORMAT_VERSION);
+	else
+		g_assert_cmpfloat(g_value_get_double(&value), ==, (gdouble)LF_SAVE_FORMAT_VERSION);
+	g_value_unset(&value);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "journal"), ==, 3);
+
+	/* --- the load runs the script's steps, then its load function --- */
+	g_assert_true(lf_save_game_load(f->save, WREN_SLOT, &error));
+	g_assert_no_error(error);
+	g_assert_true(lrg_scripting_get_global(scripting, "loaded_text", &value, &error));
+	g_assert_cmpstr(g_value_get_string(&value), ==, "day one|v2|v3");
+	g_value_unset(&value);
+
+	/* --- a save writes the script's text at version 3 --- */
+	g_assert_true(lf_save_game_save(f->save, WREN_SLOT, LF_SAVE_KIND_MANUAL, NULL, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(file_section_version(path, "journal"), ==, 3);
+	g_clear_pointer(&sections, g_variant_unref);
+	sections = read_section(path, "sections");
+	journal = g_variant_lookup_value(sections, "journal", G_VARIANT_TYPE_STRING);
+	g_assert_cmpstr(g_variant_get_string(journal, NULL), ==, "written at v3");
+
+	/* --- the section goes with the script --- */
+	g_assert_true(lf_mod_host_unload_mod(host, owner));
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "journal"), ==, 0);
+	g_assert_true(lf_save_game_register_step(f->save, "journal", 1, NULL, noop_step, NULL, NULL,
+	                                         &error));
+	g_assert_no_error(error);
+}
+
+gint
+main(
+	gint    argc,
+	gchar **argv
+){
+	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
+
+#define ADD(path, func) \
+	g_test_add(path, Fixture, NULL, fixture_setup, func, fixture_teardown)
+
+	ADD("/save-migration/fixtures/every-version", test_every_fixture);
+	ADD("/save-migration/v1/five-step-jump", test_v1_jump);
+	ADD("/save-migration/v2/partial-chain", test_v2_partial);
+	ADD("/save-migration/carried-sections", test_carried_sections);
+	ADD("/save-migration/atomic", test_atomic);
+	ADD("/save-migration/newer-refused", test_newer_refused);
+	ADD("/save-migration/register-refusals", test_register_refusals);
+	ADD("/save-migration/builtin-table", test_builtin_table);
+	ADD("/save-migration/upgrade/directory", test_upgrade_directory);
+	ADD("/save-migration/upgrade/cli", test_upgrade_cli);
+	ADD("/save-migration/describe", test_describe);
+	ADD("/save-migration/script-sections", test_script_sections);
+
+#undef ADD
+	return g_test_run();
+}
