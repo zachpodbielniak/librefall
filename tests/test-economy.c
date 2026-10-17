@@ -1546,6 +1546,90 @@ test_script(void)
 	lf_ts_world_teardown(&world);
 }
 
+/* M8 (U8.8): the bookshelves of libraries, guild halls and temples */
+static void
+on_bookshelf_opened(
+	LfEconomy *economy,
+	guint64    load_id,
+	gpointer   user_data
+){
+	(void)economy;
+	*(guint64 *)user_data = load_id;
+}
+
+static void
+test_bookshelf(
+	Ec            *t,
+	gconstpointer  data
+){
+	g_autoptr(GArray) pieces = NULL;
+	g_autoptr(GArray) empty = NULL;
+	g_autoptr(GArray) books = NULL;
+	g_autoptr(GArray) again = NULL;
+	g_autoptr(GError) error = NULL;
+	LfBookCatalog *catalog;
+	LfEconomyFurniture f;
+	guint64 opened;
+	gfloat point[3];
+	gint library;
+	gint hall;
+	guint i;
+
+	(void)data;
+	go_to_town(t);
+	/* the shelf models are bookshelves only in these three building types */
+	g_assert_true(lf_economy_furniture_is_bookshelf(41005, LF_BUILDING_TYPE_LIBRARY));
+	g_assert_true(lf_economy_furniture_is_bookshelf(41005, LF_BUILDING_TYPE_GUILD_HALL));
+	g_assert_true(lf_economy_furniture_is_bookshelf(41005, LF_BUILDING_TYPE_TEMPLE));
+	g_assert_false(lf_economy_furniture_is_bookshelf(41005, LF_BUILDING_TYPE_ALCHEMIST));
+	g_assert_false(lf_economy_furniture_is_bookshelf(41815, LF_BUILDING_TYPE_LIBRARY));
+	g_assert_cmpint(lf_economy_furniture_kind(41005, LF_BUILDING_TYPE_LIBRARY, FALSE), ==, -1);
+
+	/* a library: always open */
+	library = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_LIBRARY, 8, 8, 0, 10, 0, NULL);
+	pieces = g_array_new(FALSE, FALSE, sizeof(LfEconomyFurniture));
+	f = piece(lf_economy_furniture_load_id(library, 1, 0, 0), LF_CONTAINER_KIND_HOUSE_CONTAINER, 41005, 0.0f);
+	f.bookshelf = TRUE;
+	g_array_append_val(pieces, f);
+	lf_economy_set_furniture(t->economy, library, LF_BUILDING_TYPE_LIBRARY, pieces);
+	opened = 0;
+	g_signal_connect(t->economy, "bookshelf-opened", G_CALLBACK(on_bookshelf_opened), &opened);
+	point[0] = 0.5f;
+	point[1] = 1.0f;
+	point[2] = 0.5f;
+	g_assert_true(lf_economy_bookshelf_allowed(t->economy, t->session, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_economy_use_furniture(t->economy, t->session, point));
+	g_assert_true(opened == f.load_id);
+
+	/* no book files: an empty shelf */
+	empty = lf_economy_get_bookshelf_books(t->economy, t->session, f.load_id);
+	g_assert_cmpuint(empty->len, ==, 0);
+	/* with books: up to ten draws, untitled ones dropped, kept per shelf */
+	catalog = lf_book_catalog_for_session(t->session);
+	lf_book_catalog_add(catalog, 3, 300, "Invented Almanac");
+	lf_book_catalog_add(catalog, 5, 400, "");
+	books = lf_economy_get_bookshelf_books(t->economy, t->session, f.load_id + 1);
+	g_assert_cmpuint(books->len, >, 0);
+	g_assert_cmpuint(books->len, <, LF_ECONOMY_BOOKSHELF_CAPACITY);
+	for (i = 0; i < books->len; i++)
+		g_assert_cmpint(g_array_index(books, gint, i), ==, 3);
+	again = lf_economy_get_bookshelf_books(t->economy, t->session, f.load_id + 1);
+	g_assert_true(again == books);
+
+	/* a guild hall: only for the guild's members of rank */
+	hall = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_GUILD_HALL, 9, 9, 0, 10, 40, NULL);
+	lf_economy_set_furniture(t->economy, hall, LF_BUILDING_TYPE_GUILD_HALL, pieces);
+	opened = 0;
+	g_assert_false(lf_economy_bookshelf_allowed(t->economy, t->session, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_ptr_array_set_size(t->messages, 0);
+	g_assert_true(lf_economy_use_furniture(t->economy, t->session, point));
+	g_assert_true(opened == 0);
+	g_assert_cmpuint(t->messages->len, ==, 1);
+	g_assert_nonnull(strstr(g_ptr_array_index(t->messages, 0), "members"));
+}
+
 gint
 main(
 	gint    argc,
@@ -1564,6 +1648,7 @@ main(
 	g_test_add("/economy/tavern", Ec, NULL, ec_setup, test_tavern, ec_teardown);
 	g_test_add("/economy/training", Ec, NULL, ec_setup, test_training, ec_teardown);
 	g_test_add("/economy/furniture", Ec, NULL, ec_setup, test_furniture, ec_teardown);
+	g_test_add("/economy/bookshelf", Ec, NULL, ec_setup, test_bookshelf, ec_teardown);
 	g_test_add("/economy/save-restore", Ec, NULL, ec_setup, test_save_restore, ec_teardown);
 	g_test_add("/economy/windows", Ec, NULL, ec_setup, test_windows, ec_teardown);
 	g_test_add("/economy/trade-window-art", Ec, NULL, ec_setup, test_trade_window_art, ec_teardown);
