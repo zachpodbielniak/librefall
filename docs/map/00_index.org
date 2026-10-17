@@ -1,0 +1,36 @@
+#+title: The one map
+#+description: The map system of milestone 10 (U10.1): one map window with world, region, town and dungeon tabs, places by kind, markers on every tab, 2D floor plans, the inked dungeon map and the held map
+#+authors: Zach Podbielniak
+#+categories: librefall map m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+Daggerfall Online's map system, re-implemented natively (M10, unit U10.1; [[file:../design/m10-contract.org][design/m10-contract.org]]).  Daggerfall has three map windows on two keys: the travel map (V), the town map and the dungeon automap (M).  The one map puts what they show on the tabs of one window, gated by where the player stands, adds a 2D floor plan and an inked 3D map for dungeons, and a hand-drawn map held up in the view.  With =ui.map-window= =classic= (the default) nothing changes: the classic windows keep their keys.
+
+- [[file:model.org][model.org]]: =LfMapModel=: the tabs each place offers, the place filters, the world's places and regions, the markers of every source (the player, the M8 quest marks, automap notes and the entrance, script markers, map pins), the planes of the tabs and the conversions between them, the views (=LfMapTransform=)
+- [[file:floor-plan.org][floor-plan.org]]: =LfMapFloorPlan=: storeys read from the automap geometry, their cells, doors, water and walls
+- [[file:ink.org][ink.org]]: =LfMapCanvas= and the ink painters: procedural parchment, the world and region from the political map, the town, the floor plan, the inked 3D dungeon map, the markers, the whole sheet of a tab
+- [[file:held-map.org][held-map.org]]: =LfHeldMap=: the sheet raised into the view, zoom, pan and the inverse picking
+- [[file:map-window.org][map-window.org]]: the map window (=MapWindow=), the =MapView= and =HeldMapView= widgets, buttons, keys, the actions and options, =lf.map.*=
+
+* Files
+
+| File | Contents |
+|------+----------|
+| =src/map/lf-map-transform.{h,c}= | =LfMapTransform=, =lf_map_engine_to_map_pixel()= |
+| =src/map/lf-map-model.{h,c}= | =LfMapModel=, =LfMapTab=, =LfMapContext=, =LfMapWindowStyle=, =LfDungeonMapStyle=, =LfMapPlaceFilter=, =LfMapMarker=, =LfMapPlace= |
+| =src/map/lf-map-floors.{h,c}= | =LfMapFloorPlan=, =LfMapFloor=, =LfMapFloorCell= |
+| =src/map/lf-map-canvas.{h,c}= | =LfMapCanvas=, =LfMapGlyph= |
+| =src/map/lf-map-ink.{h,c}= | =LfMapInk=, =LfMapInkCamera=, the painters |
+| =src/map/lf-held-map.{h,c}= | =LfHeldMap= |
+| =src/ui/windows/map/lf-ui-map-view.{h,c}= | =LfUiMapView= ("MapView"), =LfUiHeldMapView= ("HeldMapView") |
+| =src/ui/windows/map/lf-ui-map-window.{h,c}= | the map window and the held map |
+| =src/scripting/lf-script-api-map.c= | =lf.map.*= |
+| =tests/test-map.c= | the model, transforms, floor plans, canvas, ink and held map (hermetic) |
+| =tests/test-ui-map.c= | the window, the held map and =lf.map.*= on synthetic sessions |
+| =tests/window/m10-maps.lua= | shots of every tab, the floor and inked dungeon maps and the held map |
+
+* Provenance
+
+Daggerfall Online (MIT License, Copyright (c) 2026 Lattymoy) describes the behaviour: one window with sheets as tabs, the tab law ("inside is inside"), one key, the floor-based plan whose storeys are derived from level faces with area-weighted heights and ramps that belong to the storeys they join, the solid map inked by hand, the held map raised over 0.3 s with pan and zoom under the hands, waypoints on every map, places filtered by kind.  No DFO code, sprite or art is used: the parchment is procedural, every line is computed from the user's own ARENA2 data, and the hands are plain shapes ([[file:../licenses.org][licenses.org]]).

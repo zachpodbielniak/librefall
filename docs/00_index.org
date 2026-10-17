@@ -27,6 +27,7 @@
 - [[file:world/00_index.org][world/]]: coordinates, terrain, locations, dungeons, lighting, weather
 - [[file:travel/00_index.org][travel/]]: the travel map, fast travel and random encounters
 - [[file:automap/00_index.org][automap/]]: the dungeon and interior automap and the town map
+- [[file:map/00_index.org][map/]]: the one map (M10): the map window with world, region, town and dungeon tabs, discovered places by kind, markers on every tab, the 2D floor plans, the inked dungeon map and the held map
 - [[file:quests/00_index.org][quests/]]: the quest engine (IR, the QBN/QRC and Daggerfall Unity front ends, the machine, the session world), offers, the journal
 - [[file:society/00_index.org][society/]]: factions and reputation, guilds, temples and orders, the building directory (M6)
 - [[file:talk/00_index.org][talk/]]: conversations, text macros, rumours (M6)

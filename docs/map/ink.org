@@ -1,0 +1,46 @@
+#+title: The inked sheets
+#+description: LfMapCanvas and the ink painters: procedural parchment, the world and region, the town, the floor plan, the inked 3D dungeon map, markers and the whole sheet of a tab
+#+authors: Zach Podbielniak
+#+categories: librefall map m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+Every tab of the one map and the held map is painted on the CPU as ink on parchment, uploaded as a texture by the view, and repainted only when the model changed.  Nothing is a painted asset: the paper is procedural, every line is computed from the user's ARENA2 data.  Headless: tests read the pixels.
+
+* =LfMapCanvas=
+
+=src/map/lf-map-canvas.h=: a width x height RGBA sheet (1 .. 4096 a side) with straight-alpha blending: pixels, rectangles, triangles (either winding), circles with a soft edge, lines with a round pen (dashed optionally; every pixel inked once per line, so alpha does not pile up; lines over 8192 pixels refused), glyphs (=LfMapGlyph=: dot, square, diamond, triangle, cross, star, house, flag, ring).  The serial changes with every drawing call.
+
+=lf_map_canvas_paint_parchment()=: a warm base, two octaves of hashed value noise for blotches, per-pixel grain, short faint fibres and edges darkened like an old sheet; the same seed paints the same sheet.
+
+* Inks
+
+=LfMapInk= (=lf_map_ink_get_color()=): paper, line (iron-gall brown), faded, sea, land, floor, water, door, player, quest (gold), pin (red), note (orange), entrance (green), place, selection.
+
+* The world and the region
+
+=lf_map_ink_paint_world()= inks the political grid through the tab's transform: the sea washed with wavering ripple lines, the land washed, the coast a firm line on the land's side where land meets sea, the borders dashed where two regions meet.  The region tab highlights its region and fades the rest.  Places are glyphs by kind (=lf_map_ink_place_glyph()=: towns squares, a city larger, taverns and homes houses, temples and graveyards crosses, dungeons triangles, covens stars) with an outline once the zoom makes them large enough; the selected place has a ring and its name beside it (drawn by the view in the skin's font).
+
+* The town
+
+=lf_map_ink_paint_town()= takes the classic town layout (=lf_exterior_automap_render()=): the streets stay paper, every building is a sepia wash of its classic colour, outlined where the next sheet pixel leaves it.
+
+* The floor plan
+
+=lf_map_ink_paint_floor()=: the storey's cells washed (floor, door and water in their inks), its walls inked with a pen about 0.15 m wide (1 .. 3 pixels), the storey below showing through as a faded outline.
+
+* The inked 3D dungeon map
+
+=lf_map_ink_paint_dungeon()= draws the level in the round, the way the classic 3D automap does, but inked by hand:
+
+- the view (=LfMapInkCamera=): an orthographic projection turned by =yaw= about the vertical and tilted =pitch= degrees down from the horizon (90 is the plan), the pivot at the sheet's middle, =scale= pixels a metre; =lf_map_ink_camera_project()=;
+- every revealed face is cut at the slice (=lf_automap_clip_below()=, 2 m above the player's feet, the classic automap's cut), projected and depth-tested per pixel;
+- pass one washes each face in paper tones by how it faces the light (floors pale, walls by their angle, hatched), water and doors in their inks;
+- pass two inks every pixel where the depth steps by more than 0.45 m or the faces' normals differ by more than about 35 degrees, and every silhouette, so outlines, cuts and creases read as pen lines.
+
+=lf_map_ink_get_camera()= is the dungeon tab's view: the model's angles (=lf_map_model_turn_ink()=, yaw any, pitch 10 .. 90, 55 at first), the tab's centre as pivot at the player's height, the level's diagonal fitted times the tab's zoom.
+
+* The sheet
+
+=lf_map_ink_paint_sheet()= paints one tab: the parchment, the tab's ink, every marker the tab can place (the player's last, on top; projected through the ink camera on the inked map) and a ruled frame.  The classic dungeon style paints parchment and markers only; the view draws the classic 3D render instead.

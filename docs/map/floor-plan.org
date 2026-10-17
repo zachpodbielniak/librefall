@@ -1,0 +1,45 @@
+#+title: Floor plans
+#+description: LfMapFloorPlan: the storeys of a dungeon or interior derived from its automap geometry, their cells, doors, water and walls
+#+authors: Zach Podbielniak
+#+categories: librefall map automap m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+The 2D floor automap draws a dungeon one storey at a time.  Daggerfall has no floor field to read: every RDB block lies at height zero and the rooms sit at whatever heights their models have, so the storeys are derived from the automap geometry ([[file:../automap/automap.org][automap/automap.org]]).  =LfMapFloorPlan= (=src/map/lf-map-floors.h=) is headless and GPU-free; =lf_map_model_get_floor_plan()= rebuilds the dungeon's plan when the revealed faces changed.
+
+* A storey is defined by its flat floor
+
+A single height threshold over the walkable faces gives one storey for two rooms joined by a ramp (a ramp puts a walkable face at every height between them).  Two thresholds:
+
+- a level face (leaning at most =LF_MAP_FLOOR_LEVEL_DEGREES=, 20 degrees) *votes* for a storey's height when it is a floor;
+- a walkable face (up to the player motor's slope limit, =LF_PLAYER_MOTOR_MAX_SLOPE=, 45 degrees) is *drawn* on the storeys it joins.
+
+A ramp is drawn and votes for nothing.
+
+* Floors and ceilings
+
+Classic winding is not reliable enough to tell a floor from a ceiling, so two ray casts through the geometry's BVH decide, from 0.15 m off the face's centroid (so a coplanar twin is not hit):
+
+- nothing below: the ground, a floor;
+- nothing above but something below: the roof of a closed room (dungeons and interiors have no sky), a ceiling;
+- headroom above (=LF_MAP_FLOOR_HEADROOM=, 1.6 m) and not below: a floor; the reverse: a ceiling;
+- both open or both cramped (a ceiling with a room above it, a floor with a room below): the winding breaks the tie.
+
+Ceilings are not drawn at all.
+
+* Storeys
+
+The voters sorted by height start a new storey at every gap of more than =LF_MAP_FLOOR_MIN_GAP= (2 m: the player plus a room's headroom; a ledge nobody stands under is no storey).  A storey's height is the area-weighted mean of its voters, so one great hall decides a floor's level and a stray step does not move it.  A level made only of slopes falls back to the walkable faces, so a map is never blank.
+
+=lf_map_floor_plan_floor_for_height()= is the storey a body stands on: the highest at or below its feet plus 0.5 m, else the lowest; the dungeon tab shows the player's storey until another is chosen (=lf_map_model_set_floor()=, =_step_floor()=).
+
+* Cells and walls
+
+Every storey shares one grid over the X / Z plane (=LF_MAP_FLOOR_CELL_SIZE=, 1 m cells, doubled while the grid would pass =LF_MAP_FLOOR_MAX_CELLS=).  A drawn face lands on every storey whose height lies within its height range (0.6 m of slack), the nearest one otherwise, and marks the cells whose centres lie inside its footprint plus the cells along its edges; door slabs (vertical =door= faces) mark the cells along their foot on the storeys within 2.5 m of it.  A cell is =empty=, =floor=, =water= or =door= (=LfMapFloorCell=; a door outranks water, water outranks floor).
+
+The walls are the outline: the edges between covered and empty cells, collinear runs joined (=lf_map_floor_plan_get_outline()=, engine X / Z segments).  The painter washes the cells and inks the outline ([[file:ink.org][ink.org]]).
+
+* Discovery
+
+With an =LfAutomap= whose current geometry is the plan's, only revealed segments are drawn (the ray casts still see the whole level, so a ceiling stays a ceiling before the room above is seen).  Nothing of the save changes: the plan is derived from the automap's revealed set.

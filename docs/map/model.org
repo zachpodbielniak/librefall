@@ -1,0 +1,68 @@
+#+title: The map model
+#+description: LfMapModel: the tab law, place filters, places and regions, markers and their sources, the planes of the tabs, conversions between tabs and the per-tab views
+#+authors: Zach Podbielniak
+#+categories: librefall map m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+=LfMapModel= (=src/map/lf-map-model.h=) is everything the map shows, with no drawing: the window, the held map and =lf.map.*= share the session's model (=lf_map_model_attach()=, object data of the session).  =lf_map_model_refresh()= reads the session; every change bumps the serial (=lf_map_model_get_serial()=) and emits =changed=, and the views repaint only when the serial moved.
+
+* The tab law
+
+Four tabs (=LfMapTab=, nicks =world=, =region=, =town=, =dungeon=).  The context (=LfMapContext=) is derived from the world's space, never declared by a caller (=lf_map_context_from_space()=):
+
+| Space | Context | Tabs offered | Opens on |
+|-------+---------+--------------+----------|
+| =LF_SPACE_DUNGEON= | =dungeon= | dungeon | dungeon |
+| =LF_SPACE_INTERIOR= | =building= | dungeon (the interior's plan) | dungeon |
+| =LF_SPACE_EXTERIOR=, in a location's pixel | =town= | town, region, world | town |
+| =LF_SPACE_EXTERIOR=, elsewhere | =wilderness= | region, world | region |
+
+Inside is inside: a crypt offers its own plan and nothing else, as in Daggerfall where the travel map cannot be opened indoors.  =lf_map_context_open_on()= honours a wanted tab when the context offers it (the travel key asks for the world) and falls back to the default otherwise.  A context change moves a tab it does not offer to the default; =lf_map_model_set_tab()= refuses a tab not offered; =lf_map_model_cycle_tab()= steps through the offered ones.
+
+* Places and filters
+
+=lf_map_model_load_places()= reads every location of every region of MAPS.BSA once per maps file (=LfMapPlace=: name, region, index, map pixel, type) and rereads the discovered flags on every call (=lf_travel_is_discovered()=: discovered by the player, flagged in MAPS.BSA, or all revealed).  The world and region tabs show the discovered places whose kind passes the filter (=LfMapPlaceFilter=, flag nicks =towns=, =taverns=, =temples=, =homes=, =dungeons=, =graveyards=, =covens=; every kind at first):
+
+| Kind | Location types |
+|------+----------------|
+| towns | city, town (hamlet), village |
+| taverns | lone tavern |
+| temples | temple, cult shrine |
+| homes | farm, wealthy home, poor home |
+| dungeons | labyrinth, keep, ruin |
+| graveyards | graveyard |
+| covens | coven |
+
+The player's own ships are never shown.  A selection the filter hides is dropped.  =lf_map_model_place_at()= picks the nearest shown place within a radius of a sheet point; =lf_map_model_find_place()= finds one by name.  The filter lives in the model only (it is not saved).
+
+* Regions
+
+=lf_map_model_load_regions()= reads POLITIC.PAK into a 1000 x 500 grid (a region per map pixel, 255 for water), which the world and region painters ink and the region tab's extent is measured on.  The region tab shows the chosen region (=lf_map_model_set_region()=; a click on the world's land picks it) or the player's.
+
+* Markers
+
+=LfMapMarker= (reference-counted boxed): a kind (=LfMapMarkerKind=, nicks =player=, =quest=, =pin=, =note=, =entrance=, =custom=), a label, an optional world map point (fractional map pixels) and an optional engine position in a space (the =lf_world_get_space_key()= key, ="exterior"= for the overworld).  A refresh rebuilds the list from the sources, the player's marker first:
+
+- the player: the map pixel's middle and the feet, with the heading;
+- quest guidance (M8, U8.2; =lf_quest_guidance_get_map_marks()=, =_get_space_targets()=, =_get_building_marks()=): the sites of tracked objectives on the world, the targets in the player's space, the town's quest buildings at their name plates;
+- the automap: notes and the discovered entrance of the current space;
+- every source added with =lf_map_model_add_source()= (a name, a function, data; a source of the same name is replaced): =lf.map.add_marker()= is one, map pins are another (see Left in the contract).
+
+=lf_map_model_marker_point()= places a marker on a tab: the world and region tabs need a map point, the town tab a position in ="exterior"= (through the town's layout), the dungeon tab a position in the player's own space.  =lf_map_model_count_markers()= counts by kind and tab.
+
+* Planes and conversions
+
+| Tab | Plane | Extent |
+|-----+-------+--------|
+| world | world map pixels, Y south | 0, 0, 1000, 500 |
+| region | world map pixels | the region's pixels, padded by 6 and at least 24 wide |
+| town | the town layout's pixels (64 a block, Y south) | the layout image |
+| dungeon | engine X, Z metres (Z south) | the floor plan's bounds (floor style), the geometry's X / Z bounds otherwise |
+
+=lf_map_model_convert()= takes a point of one tab's plane to another: the world and region tabs share their plane; a town layout point is the town's map pixel plus its offset from the layout's middle at 512 layout pixels a map pixel (8 blocks of 64); a dungeon point is its space's map pixel middle; a world point inside the town's pixel is a layout point; nothing maps into a dungeon from the world.  =lf_map_engine_to_map_pixel()= gives the map point of an engine position from one pixel's south-west corner (a map pixel is =LF_MAP_PIXEL_METRES=, 819.2 m).
+
+* Views
+
+=LfMapTransform= is the affine map from a tab's plane to a sheet's pixels (=sheet = R * (p - centre) * scale + middle=, clockwise rotation on a y-down sheet; inverse for picking).  Each tab has a view: a centre and a zoom over the fit of its extent ("contain", 6 pixel margin, zoom 1 .. =LF_MAP_ZOOM_MAX= 16).  The centre is kept where the visible span (the extent over the zoom) stays inside the extent, so at zoom 1 the whole extent shows and nothing pans.  =lf_map_model_reset_view()= is zoom 1 for the world, region and town; the dungeon tab zooms to about 64 m of the level and centres on the player.  =lf_map_model_pan()= moves by shares of the visible span.
