@@ -1,0 +1,47 @@
+#+title: M8 contract: guided play
+#+description: Units, ordering, shared rules and the save conversion contract of milestone 8 (v0.2.0): quest guidance, action bars and macros, camera zoom, HUD pieces, character windows, achievements, main menu, profiles, the dev console, player scripting, built-in mods, colour presets, exploration aids and the base-game leftovers
+#+authors: Zach Podbielniak
+#+categories: librefall design m8
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M8 is the first milestone after =v0.1.0= ([[file:../roadmap.org][roadmap.org]], "Milestone 8: guided play").  It ends at =v0.2.0= when every item of the roadmap's M8 list is reachable in the game, documented and covered by tests, and the exit checks pass: =tests/play/m8-*.lua= (the 3D waypoint from Brisienna's letter to Castle Daggerfall without the map, a macro loop inside the frame budget) and window shots of every new window and HUD piece.
+
+* How M8 runs
+
+From M8 on, units run *one after another on master*, not in parallel worktrees: a parallel fan-out compiles several copies of a 450 000 line tree at once and leaves the machine unusable.  Because only one unit builds at a time, there is no separate contract unit: each unit edits the shared files it needs itself (=src/lf-enums.h= hook points (append only), =docs/hooks/reference.org=, =src/config/lf-config.c= + =make regen=, =src/main.c=, =src/librefall.h=, the script API module table, the =lf-dump= command table), commits, and the next unit starts from that commit.  Worktrees remain for genuinely parallel work.
+
+- Each unit commits to master (Conventional Commits, no attribution) without bumping =config.mk=; the milestone's last commit bumps =VERSION_MINOR= to 2 (=0.2.0=), is tagged =v0.2.0= and pushed with the tag ([[file:../../AGENTS.md][AGENTS.md]], Versioning).
+- libregnum work is committed on libregnum's own master in =deps/libregnum= (its own tests and =docs/modules/*/index.org=), and the librefall commit that needs it moves the submodule pointer.  Anything generic to games goes upstream: save migration, the script coroutine scheduler, the action-bar and binding model, the drop-down console, achievement toasts.
+- A unit builds with =make= and =make tests= and =make gir=, zero warnings; the integration at the end of the milestone runs every target (=make clean all=, =make tests=, =make gir=, the ASAN build, =test-arena2=, =test-play=, =test-certify=, =test-window=).
+
+* Save conversion (every milestone from M8 on)
+
+There are no users to keep compatible with, so formats may change freely, *but a save written by any earlier version must still load*, converted step by step to the current format, so a character is never lost.  A player who skips several versions passes through every step in order.
+
+- libregnum's =LrgSaveMigrator= (=src/save/lrg-save-migrator.h=, U8.1) holds the steps: a document step converts the whole file from one format version to the next (it may add, drop, rename or split sections), a section step converts one section's state from one version to the next.  =lrg_save_migrator_migrate()= finds the chain from the stored version to the current one and applies it in order; a missing step or a step that fails stops the load with an error and changes nothing.
+- librefall stores =LF_SAVE_FORMAT_VERSION= and every section's own version in the save header; a save without section versions is format 1, every section version 1.
+- A change that alters a saved layout raises that section's version (or the format version for a file-level change) and registers a step for it in the same commit, with a test that loads a save of the old layout.  Old layouts are kept as text fixtures in =tests/fixtures/saves/= (=v1/=, =v2/=, ...), written by hand from the layout at that version (never from real game data), and =tests/test-save-migration.c= loads every fixture of every version and checks the converted state field by field.
+- A converted save is written back in the new format only when the player saves; the original file is kept beside it as =<slot>.v<N>.yaml= the first time it is overwritten.  =librefall --upgrade-saves= converts a whole save directory at once (with the same backups).
+- The same migrator converts server state in the online milestones (M16 ..).
+
+* Units, in order
+
+| Unit | Scope |
+|------+-------|
+| U8.1 | Save conversion: =LrgSaveMigrator= upstream; section versions in the header, chained conversion on load, backups, =--upgrade-saves=, =lf.save.register_section= with a version and script steps, the fixtures and the migration test |
+| U8.2 | Quest log and guidance: the quest log window, tracked quests and the HUD tracker, guidance tiers, quest markers on the travel map, automaps and compass, the 3D waypoint (beacon, next step through doors and levels, distance), the herald, journal entries that open the map, filter, sort and search, repair active quests, refused prompts that ask again, quest buildings marked |
+| U8.3 | Action bars and macros: the bars, slots (spells, items, equipment sets, macros), drag from spellbook and inventory, cooldowns and counts, paging, quick-keybind mode, the grouped binding catalogue with mod actions, gamepad glyphs; macros with slash commands and conditions and any =LrgScripting= code as coroutines on a per-frame time budget, cancelled by any key or =/stop= |
+| U8.4 | Camera and HUD: Ctrl + wheel zoom from third person into first person (=controls.camera-zoom-modifier=), world tooltips, the quick-loot plaque, the foe target frame, the pickup feed, hit numbers and damage flash, the interaction mode wheel, the HUD layout editor, a separate text size |
+| U8.5 | Character windows and achievements: the skills tracker, the reputation window, achievements on libregnum's achievement module (catalogue, window, toasts, character and account progress) |
+| U8.6 | Front end: the full main menu in both skins, =--profile NAME= and the profiles page, the dev console on =~=, tutorials, loading screens with the player's screenshots and a gallery, save thumbnails, graphics presets, render scale, the features pane |
+| U8.7 | Player scripting and mod plumbing: =lf.player= with every player action, "play itself", the =lf.agent= library, formula transform hooks, per-mod settings, the built-in mods in =data/mods/= |
+| U8.8 | Look, exploration, leftovers: colour and brightness presets through =LrgPostProcessor=, personal map waypoints, the way-out compass, the dungeon sense pulse and lever echo, the base-game leftovers, the Crux lever solver |
+| U8.9 | Integration: the exit play scripts, window shots, every target, the roadmap and dfo-gap status, =v0.2.0= |
+
+Each unit appends its section below when it lands: the types it added, the hooks, options, actions and flags, the saved sections and their versions, and what is left.
+
+* Landed
