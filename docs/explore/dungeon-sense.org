@@ -1,0 +1,33 @@
+#+title: Dungeon sense and lever echo
+#+description: LfDungeonSense: the sense pulse that shows doors, mechanisms and items through walls with a cooldown, and the lever echo that marks what a lever moved
+#+authors: Zach Podbielniak
+#+categories: librefall explore m8
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Two aids for Daggerfall's mazes, re-derived from the behaviour of Daggerfall Online's =dungeonSense.js= and =dungeonEcho.js= (MIT; no code ported).  =LfDungeonSense= is the session's (=lf_dungeon_sense_attach()=, object data); nothing is saved.
+
+* The sense pulse
+
+The =sense-pulse= action (Backslash), with =explore.sense-pulse= on, in a dungeon or an interior:
+
+1. =lf_dungeon_sense_collect()= finds within =explore.sense-radius= (25 m) of the player's chest: the scene's doors (action doors and static doors), its mechanisms (every object with an RDB action: levers, switches, moving platforms and walls) and the containers holding items (treasure, bodies, dropped piles); nearest first (=LfSenseMark=, =LfSenseKind=: =door=, =mechanism=, =item=, =moved=).
+2. The marks show for =explore.sense-seconds= (6), fading over the last second: small diamonds over the 3D view at their projected points (so through walls), blue for doors, orange for mechanisms, yellow for items.
+3. The next pulse waits =explore.sense-cooldown= (30) seconds of game time; asked earlier, the HUD says how many are left.  Signal =pulsed=.
+
+Refusals (=LF_ERROR_NOT_ALLOWED=, said on the message line): the option off, outside ("There is nothing to sense here."), cooling down.  A new space or a load clears the marks (not the cooldown); a new game clears both.
+
+* The lever echo
+
+With =explore.lever-echo=, every link after the first of an action chain the player set off (=action-triggered= with =chain-index= 1 or more: what a lever, a switch or a pressure plate moved) is marked for =explore-lever-echo-seconds= (5): a larger green diamond that follows the object while it moves, and once per chain the message "Something moved 12 m to the north-east." (and "above" or "below" for a floor more than 3 m away).  Signal =echoed=.
+
+* Scripts
+
+=lf.explore.pulse()=, =sense_marks()=, =sense_left()=, =sense_cooldown()=, =echo(load_id)=, =echoes()=, =echo_text()= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+* Tests
+
+=tests/test-explore.c=: =/explore/sense= (off by default; outside refused; the reveal set in the fixture's dungeon with a door and a mechanism, nearest first, within the radius; the cooldown refusal naming the seconds; the fade; the cooldown running out; a new space and a new game), =/explore/echo= (off: no echo; the first link none, a later one marks the object once, renewed; the message; an unknown object; the fade).

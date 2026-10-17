@@ -1,0 +1,55 @@
+#+title: Map pins
+#+description: LfMapPins: the player's own named pins on the travel map and the automaps, the chosen pin's beacon, compass mark and label, the save section map-pins, the map-pin key and lf.explore
+#+authors: Zach Podbielniak
+#+categories: librefall explore m8
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+A pin is the player's own mark: a location of the world map (a middle click on its dot on the travel map) or a spot where the player stands (the =map-pin= key, Slash, in a dungeon, an interior or a town).  Pins belong to the character and are saved with it.  One pin may be *chosen*: it then shows like the quest waypoint of U8.2 ([[file:../quests/guidance.org][quests/guidance.org]]): a column of light (libregnum's =LrgBeacon=, cyan instead of the quests' gold), a label with its name and distance over it (=LrgWaypointIndicator=, pinned to the screen's edge when it is out of view) and a cyan mark on the compass.  Re-derived from the behaviour of Daggerfall Online's map notes; no code ported.
+
+* The pin
+
+=LfMapPin= (reference-counted boxed; pins handed out are copies):
+
+| Field | Meaning |
+|-------+---------|
+| =id= | from 1, never reused while the character lives (a removal leaves a gap), so a chosen pin or a script never points at another |
+| =name= | trimmed, at most =LF_MAP_PIN_NAME_MAX= (40) characters |
+| =map_x=, =map_y= | the world map pixel of its location (-1 unknown) |
+| =space= | =NULL= for a location pin; ="exterior"= for a spot outside, whose =position= is Daggerfall world X, the height and world Z (the overworld's floating origin moves, so engine positions would not last); a space key of =lf_world_get_space_key()= (="dungeon:X,Y"=, ="interior:..."=) for a spot inside, whose =position= is the engine position there |
+
+* LfMapPins
+
+The session's pins (=lf_map_pins_attach()=, object data; signal =changed=):
+
+| Function | What |
+|----------+------|
+| =add(name, map_x, map_y, space, position)= | a pin; =LF_ERROR_INVALID_DATA= for an empty name, a spot without a position or a location without a pixel, =LF_ERROR_NOT_ALLOWED= past =LF_MAP_PINS_MAX= (100) |
+| =add_here(session, name)= | a pin where the player stands ("Pin N" without a name) |
+| =remove(id)=, =rename(id, name)=, =clear()= | removing unchooses; a new game clears and ids start again |
+| =find_location(x, y)=, =toggle_location(x, y, name)= | the travel map's click: removes the location's pin or adds one |
+| =find_near(session, radius)= | the nearest spot pin of this space within reach (the =map-pin= key removes it instead of placing another) |
+| =resolve(session, id, position)= | where the pin is from here: a spot of this space at its spot; outside, a location pin (or a spot inside a location) at its location's start marker or the middle of its map pixel |
+| =get_space_points(session)= | the spots of this space (the automap's marks) |
+| =set_chosen(id)=, =get_chosen()= | the beacon's pin, 0 for none |
+
+* On the maps
+
+- The travel map: a middle click on a location's dot pins it or removes its pin (the HUD says which); pinned locations of the region show a small cyan square beside their dot (larger for the chosen pin), the quest marks of U8.2 stay visible.  =lf_ui_travel_map_window_toggle_pin()= pins the selected location (scripts: =lf.explore.travel_pin()=).
+- The dungeon and interior automap: the spots of the space join the quest marks (=lf_automap_renderer_set_marks()=: beacons over the map's model).
+- The town map: the spots outside show as diamonds like the quest buildings (=lf_automap_renderer_draw_exterior_marks()=).
+
+* Saved
+
+Save section =map-pins=, version 1 (=LF_SAVE_VERSION_MAP_PINS=): an =a{sv}= with =next-id= (u), =chosen= (u) and =pins= (=a(usiisbddd)=: id, name, map x, map y, space (="" for a location pin), has position, the position).  A save without the section (any save before U8.8) loads with no pins; a broken section is skipped with a message and costs only the pins ([[file:../save/conversion.org][save/conversion.org]]).
+
+* Scripts
+
+=lf.explore.pin_add=, =pin_here=, =pin_remove=, =pin_rename=, =pin_toggle=, =pins=, =pin_count=, =pin=, =pin_choose=, =pin_chosen=, =pin_position=, =pin_label=, =pin_mark=, =travel_pin=, =travel_pin_marks= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  Choosing a pin is a script's (or a mod's) call for now: the game's own windows place, remove and show pins but have no "choose" button.
+
+* Tests
+
+=tests/test-explore.c=: =/explore/pins/model= (adding, the refusals, the cut name, choosing, renaming, removing, ids never reused, the travel map's toggle, the limit), =/explore/pins/state= (the round trip and refused states that change nothing), =/explore/pins/session= (a spot in the fixture's dungeon, resolved and found near, a location pin not inside, through a real save and load with the chosen pin, a new game), =/explore/script=.  =tests/window/m8-look.lua= photographs a chosen pin's beacon and compass mark.

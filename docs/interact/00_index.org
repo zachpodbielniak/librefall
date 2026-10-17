@@ -10,4 +10,5 @@ The interaction unit (M2, U2.5) lives in =src/interact/=.  Both types are headle
 
 - [[file:activation.org][activation.org]]: =LfActivation=, the activate ray, reach, modes, building and exit doors, ladders, the =activate= and =enter-building= hooks
 - [[file:actions.org][actions.org]]: =LfActionSystem=, RDB action chains, trigger flags, motion conventions, action doors, locks and bashing, the =action-triggered= and =door-opened= hooks
+- [[file:bulletin-boards.org][bulletin-boards.org]]: =LfBulletinBoards=, the towns' bulletin boards (M8, a base-game leftover)
 - [[file:testing.org][testing.org]]: the synthetic RDB room fixture and what the tests prove

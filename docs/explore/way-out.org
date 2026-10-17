@@ -1,0 +1,22 @@
+#+title: The way-out compass
+#+description: The way-out compass: the nearest dungeon exit to walk, along the walk grid's path, as a green mark on the compass
+#+authors: Zach Podbielniak
+#+categories: librefall explore m8
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+With =explore.way-out-compass= a green mark on the compass points the way out of a dungeon: towards the next corner of the walk grid's path to the exit that is nearest *to walk*, not as the crow flies.  Re-derived from the behaviour of Daggerfall Online's way-out compass; no code ported.
+
+* How
+
+- =lf_way_out_collect_exits()=: the standing points in front of the dungeon's exit doors (static doors of type =dungeon-exit=), 0.8 m along the door's normal on the dungeon side, near the floor.
+- =lf_way_out_find(grid, feet, exits)=: the walk grid's path (=lf_nav_grid_find_path()=, through doors) to every exit; the shortest walk wins and =next= is its first corner more than a metre away.  An exit the grid does not join is used only when none is walkable (the nearest straight one, =walkable= false).  =LfWayOut= (boxed) holds the exit, the corner, the distance along the path and the compass bearing.
+- =lf_way_out_for_session()=: the same over the space's own grid (=lf_nav_grid_ensure_for_world()=); the paths are asked again only when the player moved two metres or the space changed.
+- The HUD (=LfUiExplore=) places =HudCompassWayOutMark= under the compass box with the detect markers' placement (=lf_ui_hud_marker_lerp()=), hidden while a window is open or outside dungeons.
+
+* Tests
+
+=tests/test-explore.c=: =/explore/way-out/grid= (a synthetic 20 m room split by two walls: the exit 12 m away as the crow flies is a long snake to walk, so the one 17 m away wins; its bearing; the snake alone; no grid: the straight nearest; no exits), =/explore/way-out/session= (the fixture's dungeon with an exit door: found and cached).  =tests/window/m8-look.lua= photographs the mark.
