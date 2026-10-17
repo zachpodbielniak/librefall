@@ -43,6 +43,9 @@ struct _LfModHost {
 	GPtrArray      *bundled_paths; /* gchar*, from add_bundled_search_paths() */
 	GHashTable     *builtin;       /* mod id set: discovered under a bundled path */
 	gboolean        loaded_all;    /* load_all() ran: enabling a built-in loads it */
+
+	/* M9 (U9.5): the load order of the mods' world data */
+	guint           world_data_order;
 };
 
 G_DEFINE_FINAL_TYPE(LfModHost, lf_mod_host, G_TYPE_OBJECT)
@@ -60,6 +63,9 @@ release_mod(
 
 	handlers = lf_hook_bus_disconnect_owner(self->hooks, mod_id);
 	overlays = self->vfs != NULL ? lf_vfs_remove_overlays(self->vfs, mod_id) : 0;
+	/* M9 (U9.5): its world-data overrides (files and scripted ones) */
+	if (self->vfs != NULL)
+		lf_world_data_remove_owner(lf_world_data_get_for_vfs(self->vfs), mod_id);
 	/* M8 (U8.3): the mod's slash commands, script tasks and key actions */
 	if (self->session != NULL) {
 		if (lf_macro_runner_get_for_session(self->session) != NULL)
@@ -170,6 +176,8 @@ on_prepare_scripting(
 	prepare_crispy(scripting, "mods");
 	api = lf_script_api_new(self->hooks, self->config, mod_id);
 	lf_script_api_set_mod_settings(api, self->settings);
+	if (self->vfs != NULL)
+		lf_script_api_set_world_data(api, lf_world_data_get_for_vfs(self->vfs));
 	if (self->session != NULL)
 		lf_script_api_set_session(api, self->session);
 	if (self->game != NULL)
@@ -200,6 +208,41 @@ mod_data_dir(LrgMod *mod)
 }
 
 /*
+ * load_world_data:
+ * M9 (U9.5): the mod's data/WorldData files, ranked by load order (later
+ * mods win, the loose directory wins over all).  The mod's scripted
+ * overrides (lf.worlddata) rank with them.  A broken file is reported
+ * and skipped; it never fails the mod.
+ */
+static void
+load_world_data(
+	LfModHost   *self,
+	const gchar *mod_id,
+	const gchar *data_dir
+){
+	g_autofree gchar *dir = NULL;
+	g_autoptr(GError) error = NULL;
+	LfWorldData *world_data;
+	gint priority;
+	gboolean enabled;
+	gint loaded;
+
+	g_object_get(self->config, "mods-world-data", &enabled, NULL);
+	if (!enabled)
+		return;
+	world_data = lf_world_data_get_for_vfs(self->vfs);
+	priority = LF_WORLD_DATA_PRIORITY_MODS + (gint)self->world_data_order++;
+	lf_world_data_set_owner_priority(world_data, mod_id, priority);
+
+	dir = g_build_filename(data_dir, LF_WORLD_DATA_DIRECTORY, NULL);
+	loaded = lf_world_data_load_directory(world_data, dir, mod_id, priority, &error);
+	if (loaded < 0)
+		g_message("mod %s: world data: %s", mod_id, error->message);
+	else if (loaded > 0)
+		g_debug("mod %s: %d world-data override(s)", mod_id, loaded);
+}
+
+/*
  * load_one:
  * Mounts the mod's overlay, runs its entry point with the hook bus owner
  * set to its id and checks the script API setup.  Every failure path
@@ -223,6 +266,8 @@ load_one(
 	data_dir = mod_data_dir(mod);
 	if (self->vfs != NULL && g_file_test(data_dir, G_FILE_TEST_IS_DIR))
 		lf_vfs_add_overlay(self->vfs, data_dir, mod_id);
+	if (self->vfs != NULL)
+		load_world_data(self, mod_id, data_dir);
 
 	previous_owner = g_strdup(lf_hook_bus_get_default_owner(self->hooks));
 	lf_hook_bus_set_default_owner(self->hooks, mod_id);
@@ -876,6 +921,8 @@ lf_mod_host_load_script_file(
 
 	api = lf_script_api_new(self->hooks, self->config, owner);
 	lf_script_api_set_mod_settings(api, self->settings);
+	if (self->vfs != NULL)
+		lf_script_api_set_world_data(api, lf_world_data_get_for_vfs(self->vfs));
 	if (self->session != NULL)
 		lf_script_api_set_session(api, self->session);
 	if (self->game != NULL)

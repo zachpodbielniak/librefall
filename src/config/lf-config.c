@@ -219,6 +219,8 @@ enum {
 	PROP_MODS_SEARCH_PATHS,
 	PROP_MODS_DISABLED,
 	PROP_MODS_BUILTIN_ENABLED,
+	PROP_MODS_WORLD_DATA,        /* M9 (U9.5) */
+	PROP_MODS_WORLD_DATA_PATH,
 
 	/* debug: */
 	PROP_DEBUG_SEED,
@@ -2318,6 +2320,27 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MODS_BUILTIN_ENABLED] = g_param_spec_boxed("mods-builtin-enabled", NULL,
 		"Built-in mods (shipped in data/mods) that are switched on; the others stay off",
 		G_TYPE_STRV, RW_FLAGS);
+
+	/**
+	 * LfConfig:mods-world-data:
+	 *
+	 * Serve world-data overrides (M9 U9.5): blocks, locations and
+	 * buildings from the mods' WorldData directories and from
+	 * mods.world-data-path.  Without any such file the world is classic.
+	 */
+	properties[PROP_MODS_WORLD_DATA] = g_param_spec_boolean("mods-world-data", NULL,
+		"Use world-data overrides (Daggerfall Unity WorldData JSON or YAML: blocks, locations, "
+		"buildings) from mods and the loose WorldData directory", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:mods-world-data-path:
+	 *
+	 * The loose world-data directory (Daggerfall Unity's
+	 * StreamingAssets/WorldData); its files win over every mod's.
+	 */
+	properties[PROP_MODS_WORLD_DATA_PATH] = g_param_spec_string("mods-world-data-path", NULL,
+		"Directory of loose world-data files, which win over every mod's "
+		"(null: $XDG_DATA_HOME/librefall/WorldData)", NULL, RW_FLAGS);
 
 	/**
 	 * LfConfig:debug-seed:

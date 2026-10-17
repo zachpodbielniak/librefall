@@ -87,7 +87,8 @@ G_BEGIN_DECLS
 	X(mod) \
 	X(console) \
 	X(look) \
-	X(explore)
+	X(explore) \
+	X(worlddata)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -101,7 +102,7 @@ G_BEGIN_DECLS
                                      "talk", "society", "economy", "crime", "special", "nav", \
                                      "mainquest", "guidance", "actionbar", "macro", "slash", "camera", \
                                      "hud", "character", "achievements", "agent", "mod", "console", "look", \
-                                     "explore", NULL }
+                                     "explore", "worlddata", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {
@@ -209,6 +210,17 @@ G_GNUC_INTERNAL void
 lf_script_api_set_mod_settings(
 	LfScriptApi   *self,
 	LfModSettings *settings
+);
+
+/*
+ * lets lf.worlddata.* register overrides before the session exists (M9
+ * U9.5): the mod host hands its VFS's registry to every script it loads
+ * (lf-script-api-worlddata.c; NULL forgets it)
+ */
+G_GNUC_INTERNAL void
+lf_script_api_set_world_data(
+	LfScriptApi *self,
+	LfWorldData *world_data
 );
 
 /* lf.player.play_itself() bookkeeping: drops the agent connection (U8.7) */

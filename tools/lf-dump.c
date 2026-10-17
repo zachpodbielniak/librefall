@@ -42,6 +42,7 @@ static gboolean  opt_text = FALSE;
 static gchar    *opt_source = NULL;
 static gchar    *opt_dfu_path = NULL;
 static gchar    *opt_location = NULL;
+static gchar    *opt_format = NULL;
 static gboolean  opt_version = FALSE;
 static gboolean  opt_license = FALSE;
 
@@ -63,7 +64,9 @@ static GOptionEntry entries[] = {
 	{ "dfu-path", 0, 0, G_OPTION_ARG_FILENAME, &opt_dfu_path,
 	  "quest: a Daggerfall Unity install for quest text", "PATH" },
 	{ "location", 'l', 0, G_OPTION_ARG_STRING, &opt_location,
-	  "buildings: the town to list", "NAME" },
+	  "buildings: the town to list; worlddata: the town or block (NAME.RMB) to dump", "NAME" },
+	{ "format", 0, 0, G_OPTION_ARG_STRING, &opt_format,
+	  "worlddata: json (default) or yaml", "FORMAT" },
 	{ "version", 'V', 0, G_OPTION_ARG_NONE, &opt_version,
 	  "Print version and exit", NULL },
 	{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license,
@@ -96,7 +99,10 @@ static const gchar examples[] =
 	"  lf-dump quest _TUTOR__ --source dfu --dfu-path ~/games/DaggerfallUnity\n"
 	"  lf-dump buildings ARENA2 --location Daggerfall\n"
 	"  lf-dump mainquest ARENA2\n"
-	"  lf-dump save ~/.local/share/librefall/saves/quicksave.yaml\n";
+	"  lf-dump save ~/.local/share/librefall/saves/quicksave.yaml\n"
+	"  lf-dump worlddata ARENA2 --location Daggerfall --out WorldData\n"
+	"  lf-dump worlddata ARENA2 --location TVRNAS01.RMB --record 0 --format yaml\n"
+	"  lf-dump worlddata --stats ~/.local/share/librefall/WorldData\n";
 
 static const gchar license_text[] =
 	"lf-dump - part of librefall\n"
@@ -187,6 +193,7 @@ main(
 	opts.source = opt_source;
 	opts.dfu_path = opt_dfu_path;
 	opts.location = opt_location;
+	opts.format = opt_format;
 
 	command = argv[1];
 	status = LF_DUMP_EXIT_USAGE;
@@ -208,5 +215,6 @@ main(
 	g_free(opt_source);
 	g_free(opt_dfu_path);
 	g_free(opt_location);
+	g_free(opt_format);
 	return status;
 }
