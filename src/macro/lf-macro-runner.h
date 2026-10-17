@@ -452,7 +452,9 @@ lf_macro_runner_get_runtime(
  * @self: an #LfMacroRunner
  *
  * Returns: (transfer none): the account macros file
- *   ($XDG_CONFIG_HOME/librefall/macros.yaml unless set)
+ *   (`macros.yaml` of the active profile's configuration directory,
+ *   $XDG_CONFIG_HOME/librefall/macros.yaml for the default profile,
+ *   unless set)
  */
 const gchar *
 lf_macro_runner_get_account_path(LfMacroRunner *self);

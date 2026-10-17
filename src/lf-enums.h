@@ -1742,6 +1742,15 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   guilds with standing, rank and the next rank (M8, U8.5)
  * @LF_UI_WINDOW_KIND_ACHIEVEMENTS: the achievements window: categories,
  *   progress bars, points and dates (M8, U8.5)
+ * @LF_UI_WINDOW_KIND_PROFILES: the profiles page: select, create, delete
+ *   (M8, U8.6)
+ * @LF_UI_WINDOW_KIND_MODS: the mods page: the installed mods, enable and
+ *   disable, their settings (M8, U8.6)
+ * @LF_UI_WINDOW_KIND_TUTORIALS: the tutorials list to revisit them (M8, U8.6)
+ * @LF_UI_WINDOW_KIND_GALLERY: the screenshot gallery (M8, U8.6)
+ * @LF_UI_WINDOW_KIND_FEATURES: the features pane: every enhancement on or
+ *   off (M8, U8.6)
+ * @LF_UI_WINDOW_KIND_TUTORIAL: one tutorial's popup (M8, U8.6)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1787,7 +1796,13 @@ typedef enum {
 	LF_UI_WINDOW_KIND_HUD_LAYOUT,
 	LF_UI_WINDOW_KIND_SKILLS,
 	LF_UI_WINDOW_KIND_REPUTATION,
-	LF_UI_WINDOW_KIND_ACHIEVEMENTS
+	LF_UI_WINDOW_KIND_ACHIEVEMENTS,
+	LF_UI_WINDOW_KIND_PROFILES,
+	LF_UI_WINDOW_KIND_MODS,
+	LF_UI_WINDOW_KIND_TUTORIALS,
+	LF_UI_WINDOW_KIND_GALLERY,
+	LF_UI_WINDOW_KIND_FEATURES,
+	LF_UI_WINDOW_KIND_TUTORIAL
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;
@@ -3513,6 +3528,81 @@ typedef enum {
 
 GType lf_reputation_filter_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_REPUTATION_FILTER (lf_reputation_filter_get_type())
+
+/**
+ * LfMainMenuStyle:
+ * @LF_MAIN_MENU_STYLE_CLASSIC: Daggerfall's title (PICK03I0.IMG with Load
+ *   Game, Start New Game and Exit, and librefall's Options)
+ * @LF_MAIN_MENU_STYLE_FULL: librefall's main menu: Continue, New Game,
+ *   Load, Options, Mods, Achievements, Profiles, Tutorials, Gallery,
+ *   Features, Credits, Quit (in both skins)
+ *
+ * Which menu the front end shows (`ui.main-menu`, M8 U8.6).
+ */
+typedef enum {
+	LF_MAIN_MENU_STYLE_CLASSIC,
+	LF_MAIN_MENU_STYLE_FULL
+} LfMainMenuStyle;
+
+GType lf_main_menu_style_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_MAIN_MENU_STYLE (lf_main_menu_style_get_type())
+
+/**
+ * LfMainMenuItem:
+ * @LF_MAIN_MENU_ITEM_CONTINUE: load the newest save
+ * @LF_MAIN_MENU_ITEM_NEW_GAME: character creation
+ * @LF_MAIN_MENU_ITEM_LOAD: the load window
+ * @LF_MAIN_MENU_ITEM_OPTIONS: the options window
+ * @LF_MAIN_MENU_ITEM_MODS: the mods page
+ * @LF_MAIN_MENU_ITEM_ACHIEVEMENTS: the achievements window
+ * @LF_MAIN_MENU_ITEM_PROFILES: the profiles page
+ * @LF_MAIN_MENU_ITEM_TUTORIALS: the tutorials list
+ * @LF_MAIN_MENU_ITEM_GALLERY: the screenshot gallery
+ * @LF_MAIN_MENU_ITEM_FEATURES: the features pane
+ * @LF_MAIN_MENU_ITEM_CREDITS: the credits
+ * @LF_MAIN_MENU_ITEM_QUIT: quit
+ *
+ * The entries of the full main menu, in their order (M8 U8.6).
+ */
+typedef enum {
+	LF_MAIN_MENU_ITEM_CONTINUE,
+	LF_MAIN_MENU_ITEM_NEW_GAME,
+	LF_MAIN_MENU_ITEM_LOAD,
+	LF_MAIN_MENU_ITEM_OPTIONS,
+	LF_MAIN_MENU_ITEM_MODS,
+	LF_MAIN_MENU_ITEM_ACHIEVEMENTS,
+	LF_MAIN_MENU_ITEM_PROFILES,
+	LF_MAIN_MENU_ITEM_TUTORIALS,
+	LF_MAIN_MENU_ITEM_GALLERY,
+	LF_MAIN_MENU_ITEM_FEATURES,
+	LF_MAIN_MENU_ITEM_CREDITS,
+	LF_MAIN_MENU_ITEM_QUIT
+} LfMainMenuItem;
+
+GType lf_main_menu_item_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_MAIN_MENU_ITEM (lf_main_menu_item_get_type())
+
+/**
+ * LfGraphicsPreset:
+ * @LF_GRAPHICS_PRESET_CUSTOM: the video options do not match a preset
+ * @LF_GRAPHICS_PRESET_LOW: the lightest settings (slow machines)
+ * @LF_GRAPHICS_PRESET_MEDIUM: librefall's defaults
+ * @LF_GRAPHICS_PRESET_HIGH: a longer view and smoother textures
+ * @LF_GRAPHICS_PRESET_ULTRA: the longest view
+ *
+ * The graphics presets of the options window (lf_graphics_preset_apply(),
+ * M8 U8.6).
+ */
+typedef enum {
+	LF_GRAPHICS_PRESET_CUSTOM,
+	LF_GRAPHICS_PRESET_LOW,
+	LF_GRAPHICS_PRESET_MEDIUM,
+	LF_GRAPHICS_PRESET_HIGH,
+	LF_GRAPHICS_PRESET_ULTRA
+} LfGraphicsPreset;
+
+GType lf_graphics_preset_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_GRAPHICS_PRESET (lf_graphics_preset_get_type())
 
 /**
  * lf_enum_from_nick:

@@ -42,6 +42,7 @@ enum {
 	PROP_VIDEO_TEXTURE_FILTER,
 	PROP_VIDEO_RETRO_MODE,
 	PROP_VIDEO_DUNGEON_TEXTURES,
+	PROP_VIDEO_RENDER_SCALE,
 
 	/* camera: */
 	PROP_CAMERA_MODE,
@@ -144,6 +145,9 @@ enum {
 	PROP_UI_HUD_TEXT_SCALE,
 	PROP_UI_ACHIEVEMENT_TOASTS,
 	PROP_UI_ACHIEVEMENT_TOAST_SECONDS,
+	PROP_UI_MAIN_MENU,
+	PROP_UI_TUTORIALS,
+	PROP_UI_LOADING_SCREENSHOTS,
 
 	/* enhancements: */
 	PROP_ENHANCEMENTS_ENEMY_INFIGHTING,
@@ -205,6 +209,8 @@ enum {
 	PROP_DEBUG_SPELLMAKER_ANYWHERE,
 	PROP_DEBUG_REVEAL_AUTOMAP,
 	PROP_DEBUG_PERF_LOG,
+	PROP_DEBUG_CONSOLE,
+	PROP_DEBUG_CONSOLE_RUNTIME,
 
 	N_PROPS
 };
@@ -313,7 +319,9 @@ static const DefaultBinding default_bindings[] = {
 	 * which stay free for mods) */
 	{ "skills",                   { "Comma", NULL } },
 	{ "reputation",               { "Period", NULL } },
-	{ "achievements",             { "Semicolon", NULL } }
+	{ "achievements",             { "Semicolon", NULL } },
+	/* M8 (U8.6): the developer console (with debug.console) */
+	{ "console",                  { "Grave", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -869,6 +877,16 @@ lf_config_class_init(LfConfigClass *klass)
 		"dungeons classic) or random-all; the next dungeon entered uses it (Daggerfall Unity "
 		"RandomDungeonTextures)",
 		LF_TYPE_DUNGEON_TEXTURE_MODE, LF_DUNGEON_TEXTURE_MODE_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-render-scale:
+	 *
+	 * The 3D view's resolution as a fraction of the window's.
+	 */
+	properties[PROP_VIDEO_RENDER_SCALE] = g_param_spec_double("video-render-scale", NULL,
+		"Draw the 3D view at this fraction of the window's resolution (0.25 .. 1) and scale it "
+		"up smoothly; the HUD and windows stay sharp; video.retro-mode wins when it is on (M8)",
+		0.25, 1.0, 1.0, RW_FLAGS);
 
 	/**
 	 * LfConfig:camera-mode:
@@ -1621,7 +1639,7 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_UI_MODERN_HUD] = g_param_spec_boolean("ui-modern-hud", NULL,
 		"The modern HUD preset: shows every HUD piece of M8 (quest tracker, beacon and herald, "
 		"action bars, world tooltips, quick loot, target frame, pickup feed, hit numbers, "
-		"damage flash, mode wheel, achievement toasts) whatever their own options say (M8)",
+		"damage flash, mode wheel, achievement toasts, tutorials) whatever their own options say (M8)",
 		FALSE, RW_FLAGS);
 
 	/**
@@ -1723,6 +1741,38 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_UI_ACHIEVEMENT_TOAST_SECONDS] = g_param_spec_double("ui-achievement-toast-seconds", NULL,
 		"Seconds an achievement toast stays on the screen, its fades included (M8)",
 		1.0, 60.0, 5.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-main-menu:
+	 *
+	 * Which menu the front end shows.
+	 */
+	properties[PROP_UI_MAIN_MENU] = g_param_spec_enum("ui-main-menu", NULL,
+		"The menu after the intro: full (Continue, New Game, Load, Options, Mods, Achievements, "
+		"Profiles, Tutorials, Gallery, Features, Credits, Quit) or classic (Daggerfall's title "
+		"with Load Game, Start New Game, Exit and Options) (M8)",
+		LF_TYPE_MAIN_MENU_STYLE, LF_MAIN_MENU_STYLE_FULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-tutorials:
+	 *
+	 * First-use tutorial popups.
+	 */
+	properties[PROP_UI_TUTORIALS] = g_param_spec_boolean("ui-tutorials", NULL,
+		"Show a short tutorial popup the first time the inventory, a dungeon, the spellbook "
+		"and other parts of the game are used; each shows once a profile, the Tutorials page "
+		"shows them again (M8; in the ui.modern-hud preset)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-loading-screenshots:
+	 *
+	 * Loading screens show the player's screenshots.
+	 */
+	properties[PROP_UI_LOADING_SCREENSHOTS] = g_param_spec_boolean("ui-loading-screenshots", NULL,
+		"Loading screens show one of the profile's own screenshots (the screenshot action) "
+		"behind the loading line (M8)",
+		TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:enhancements-enemy-infighting:
@@ -2166,6 +2216,26 @@ lf_config_class_init(LfConfigClass *klass)
 		"standard error for \"-\" or \"stderr\" (null: off unless LIBREFALL_PERF_LOG is set)",
 		NULL, RW_FLAGS);
 
+	/**
+	 * LfConfig:debug-console:
+	 *
+	 * The developer console on the grave key.
+	 */
+	properties[PROP_DEBUG_CONSOLE] = g_param_spec_boolean("debug-console", NULL,
+		"The developer console drops down on the console key (Grave, ~) and runs code in a "
+		"scripting runtime; always on in debug builds (M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:debug-console-runtime:
+	 *
+	 * The scripting runtime the console runs code in.
+	 */
+	properties[PROP_DEBUG_CONSOLE_RUNTIME] = g_param_spec_string("debug-console-runtime", NULL,
+		"The runtime the developer console runs its lines in: lua, python, pygobject, js or c "
+		"(the macro runtimes; one this build lacks is reported when a line runs) (M8)",
+		"lua", RW_FLAGS);
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 
 	/* LfConfig::binding-changed (documented in lf-config.h) */
@@ -2294,10 +2364,18 @@ lf_config_find_yaml(const gchar *explicit_path)
 		return g_file_test(explicit_path, G_FILE_TEST_IS_REGULAR) ?
 		       g_strdup(explicit_path) : NULL;
 
-	path = g_build_filename(g_get_user_config_dir(), "librefall", "config.yaml", NULL);
+	/* the active profile's file, then (another profile without one
+	 * yet) the default profile's (U8.6) */
+	path = lf_profile_build_config_path(lf_profile_get_active(), "config.yaml");
 	if (g_file_test(path, G_FILE_TEST_IS_REGULAR))
 		return path;
 	g_free(path);
+	if (!lf_profile_is_default(lf_profile_get_active())) {
+		path = g_build_filename(g_get_user_config_dir(), "librefall", "config.yaml", NULL);
+		if (g_file_test(path, G_FILE_TEST_IS_REGULAR))
+			return path;
+		g_free(path);
+	}
 
 	path = g_build_filename(LF_SYSCONFDIR, "librefall", "config.yaml", NULL);
 	if (g_file_test(path, G_FILE_TEST_IS_REGULAR))
@@ -2326,7 +2404,7 @@ lf_config_find_yaml(const gchar *explicit_path)
 gchar *
 lf_config_get_user_yaml_path(void)
 {
-	return g_build_filename(g_get_user_config_dir(), "librefall", "config.yaml", NULL);
+	return lf_profile_build_config_path(lf_profile_get_active(), "config.yaml");
 }
 
 /*
@@ -3003,7 +3081,9 @@ lf_config_get_camera_mode(LfConfig *self)
 static const gchar * const modern_hud_pieces[] = {
 	"ui-quest-tracker", "ui-quest-beacon", "ui-quest-herald", "ui-action-bars",
 	"ui-world-tooltips", "ui-quick-loot", "ui-target-frame", "ui-pickup-feed",
-	"ui-hit-numbers", "ui-damage-flash", "ui-mode-wheel", "ui-achievement-toasts", NULL
+	"ui-hit-numbers", "ui-damage-flash", "ui-mode-wheel", "ui-achievement-toasts",
+	/* M8 (U8.6) */
+	"ui-tutorials", NULL
 };
 
 /*

@@ -434,6 +434,15 @@
 #include "achievement/lf-achievements.h"
 #include "ui/windows/character/lf-ui-character-windows.h"
 
+/* M8 (U8.6): the front end */
+#include "frontend/lf-profile.h"
+#include "frontend/lf-graphics-preset.h"
+#include "frontend/lf-screenshots.h"
+#include "frontend/lf-feature-list.h"
+#include "frontend/lf-tutorials.h"
+#include "frontend/lf-dev-console.h"
+#include "ui/windows/frontend/lf-ui-frontend-windows.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

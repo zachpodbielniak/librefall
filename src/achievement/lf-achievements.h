@@ -114,7 +114,9 @@ lf_achievements_new(
  *
  * Creates the session's achievements (once): the session's hooks, the
  * save section, the account file
- * `$XDG_DATA_HOME/librefall/achievements.yaml` (read now).
+ * `achievements.yaml` in the active profile's data directory
+ * (`$XDG_DATA_HOME/librefall/achievements.yaml` for the default profile;
+ * read now).
  *
  * Returns: (transfer none) (nullable): the achievements
  */

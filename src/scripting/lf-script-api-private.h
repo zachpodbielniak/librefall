@@ -82,7 +82,8 @@ G_BEGIN_DECLS
 	X(camera) \
 	X(hud) \
 	X(character) \
-	X(achievements)
+	X(achievements) \
+	X(console)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -95,7 +96,7 @@ G_BEGIN_DECLS
                                      "magic", "travel", "weather", "automap", "quest", "npc", \
                                      "talk", "society", "economy", "crime", "special", "nav", \
                                      "mainquest", "guidance", "actionbar", "macro", "slash", "camera", \
-                                     "hud", "character", "achievements", NULL }
+                                     "hud", "character", "achievements", "console", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {

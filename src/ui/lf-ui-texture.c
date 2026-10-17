@@ -13,6 +13,7 @@
 #include "ui/lf-ui-private.h"
 
 #include <string.h>
+#include <glib/gstdio.h>
 
 /* the largest TEXTURE.nnn archive number */
 #define LF_UI_TEXTURE_ARCHIVE_MAX (511)
@@ -21,7 +22,8 @@ G_DEFINE_ENUM_TYPE(LfUiTextureSourceKind, lf_ui_texture_source_kind,
 	G_DEFINE_ENUM_VALUE(LF_UI_TEXTURE_SOURCE_CLASSIC, "classic"),
 	G_DEFINE_ENUM_VALUE(LF_UI_TEXTURE_SOURCE_CIF, "cif"),
 	G_DEFINE_ENUM_VALUE(LF_UI_TEXTURE_SOURCE_TEXTURE, "texture"),
-	G_DEFINE_ENUM_VALUE(LF_UI_TEXTURE_SOURCE_MOD, "mod"))
+	G_DEFINE_ENUM_VALUE(LF_UI_TEXTURE_SOURCE_MOD, "mod"),
+	G_DEFINE_ENUM_VALUE(LF_UI_TEXTURE_SOURCE_FILE, "file"))
 
 G_DEFINE_BOXED_TYPE(LfUiTextureSource, lf_ui_texture_source,
 	lf_ui_texture_source_copy, lf_ui_texture_source_free)
@@ -191,6 +193,25 @@ parse_mod(
 	return TRUE;
 }
 
+/* an absolute ".png" path without ".." components (U8.6) */
+static gboolean
+parse_file(
+	const gchar       *body,
+	LfUiTextureSource *source
+){
+	g_auto(GStrv) parts = NULL;
+	guint i;
+
+	if (!g_path_is_absolute(body) || !(g_str_has_suffix(body, ".png") || g_str_has_suffix(body, ".PNG")))
+		return FALSE;
+	parts = g_strsplit(body, "/", -1);
+	for (i = 0; parts[i] != NULL; i++)
+		if (strcmp(parts[i], "..") == 0)
+			return FALSE;
+	source->file = g_strdup(body);
+	return TRUE;
+}
+
 /* "alpha=N" with N a palette index; FALSE for anything else */
 static gboolean
 parse_alpha(
@@ -276,17 +297,20 @@ lf_ui_texture_source_parse(
 	} else if (g_ascii_strcasecmp(prefix, "mod") == 0) {
 		source->kind = LF_UI_TEXTURE_SOURCE_MOD;
 		ok = parse_mod(body, source);
+	} else if (g_ascii_strcasecmp(prefix, "file") == 0) {
+		source->kind = LF_UI_TEXTURE_SOURCE_FILE;
+		ok = parse_file(body, source);
 	} else {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
-		            "texture source '%s': unknown kind '%s' (classic, cif, texture, mod)",
+		            "texture source '%s': unknown kind '%s' (classic, cif, texture, mod, file)",
 		            spec, prefix);
 		return NULL;
 	}
 	if (!ok) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "texture source '%s' is malformed (expected classic:FILE.IMG, "
-		            "cif:FILE.CIF/record/frame, texture:archive/record/frame or "
-		            "mod:<mod-id>/path)", spec);
+		            "cif:FILE.CIF/record/frame, texture:archive/record/frame, "
+		            "mod:<mod-id>/path or file:/absolute/path.png)", spec);
 		return NULL;
 	}
 	return (LfUiTextureSource *)g_steal_pointer(&source);
@@ -308,6 +332,14 @@ lf_ui_texture_source_get_key(const LfUiTextureSource *source)
 		                       source->frame);
 	case LF_UI_TEXTURE_SOURCE_MOD:
 		return g_strdup_printf("mod:%s/%s", source->mod_id, source->file);
+	case LF_UI_TEXTURE_SOURCE_FILE: {
+		GStatBuf st;
+
+		/* a rewritten file (a save's new thumbnail) is a new image */
+		if (g_stat(source->file, &st) == 0)
+			return g_strdup_printf("file:%s@%" G_GINT64_FORMAT, source->file, (gint64)st.st_mtime);
+		return g_strdup_printf("file:%s", source->file);
+	}
 	case LF_UI_TEXTURE_SOURCE_CLASSIC:
 	default:
 		if (source->alpha_index != LF_TRANSPARENT_INDEX)

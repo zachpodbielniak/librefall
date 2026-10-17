@@ -27,15 +27,18 @@ G_BEGIN_DECLS
  * @LF_UI_TEXTURE_SOURCE_TEXTURE: `texture:archive/record/frame`, a
  *   TEXTURE.nnn frame through #LfAssets (mod overrides apply)
  * @LF_UI_TEXTURE_SOURCE_MOD: `mod:<mod-id>/path.png`, an image a mod ships
+ * @LF_UI_TEXTURE_SOURCE_FILE: `file:/absolute/path.png`, a PNG on disk (the
+ *   player's screenshots and save thumbnails, M8 U8.6)
  *
  * Where a texture source's pixels come from.  The nicks ("classic",
- * "cif", "texture", "mod") are the prefixes of the source strings.
+ * "cif", "texture", "mod", "file") are the prefixes of the source strings.
  */
 typedef enum {
 	LF_UI_TEXTURE_SOURCE_CLASSIC,
 	LF_UI_TEXTURE_SOURCE_CIF,
 	LF_UI_TEXTURE_SOURCE_TEXTURE,
-	LF_UI_TEXTURE_SOURCE_MOD
+	LF_UI_TEXTURE_SOURCE_MOD,
+	LF_UI_TEXTURE_SOURCE_FILE
 } LfUiTextureSourceKind;
 
 GType lf_ui_texture_source_kind_get_type(void) G_GNUC_CONST;
@@ -68,6 +71,9 @@ GType lf_ui_texture_source_kind_get_type(void) G_GNUC_CONST;
  * - `texture:210/3/0`
  * - `mod:my-mod/icons/compass.png` (a file under the mod's `data/`
  *   overlay; `..` components are refused)
+ * - `file:/home/me/.local/share/librefall/screenshots/a.png` (an absolute
+ *   path to a `.png` without `..` components; its key holds the file's
+ *   modification time, so a rewritten file is decoded again)
  *
  * The palette-indexed kinds (classic and cif) also accept `?alpha=N`
  * before the rectangle: palette index N (0 .. 255) becomes the
@@ -156,7 +162,8 @@ G_DECLARE_FINAL_TYPE(LfUiTexture, lf_ui_texture, LF, UI_TEXTURE, LfUiFrame)
  *   sub-rectangle in source pixels): an ARENA2 IMG through the VFS;
  * - `cif:WEAPON04.CIF/record/frame`: a CIF/RCI frame;
  * - `texture:archive/record/frame`: a TEXTURE.nnn frame;
- * - `mod:<mod-id>/path.png`: an image shipped by a mod.
+ * - `mod:<mod-id>/path.png`: an image shipped by a mod;
+ * - `file:/absolute/path.png`: a PNG on disk (screenshots, thumbnails).
  *
  * Every source may end with `#x,y,w,h` and the indexed ones may name
  * another transparent palette index with `?alpha=N` (see

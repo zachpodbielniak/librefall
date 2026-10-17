@@ -218,7 +218,9 @@ lf_save_game_new(LfSession *session);
 /**
  * lf_save_game_default_directory:
  *
- * Returns: (transfer full): `$XDG_DATA_HOME/librefall/saves`
+ * Returns: (transfer full): the active profile's saves
+ *   (lf_profile_get_saves_dir(): `$XDG_DATA_HOME/librefall/saves` for the
+ *   default profile)
  */
 gchar *
 lf_save_game_default_directory(void);

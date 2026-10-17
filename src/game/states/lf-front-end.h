@@ -41,6 +41,22 @@ G_BEGIN_DECLS
 #define LF_UI_TITLE_MENU_NAME "TitleMenu"
 
 /**
+ * LF_UI_MAIN_MENU_NAME:
+ *
+ * Global name of the full main menu's root frame (M8 U8.6,
+ * `ui.main-menu: full`): "MainMenuPanel" (320 x 200) with "MainMenuTitle",
+ * "MainMenuProfile" (the active profile), "MainMenuContinueInfo" (the
+ * newest save), one button per #LfMainMenuItem named "MainMenu" + the
+ * item's nick in camel case ("MainMenuContinue", "MainMenuNewGame",
+ * "MainMenuLoad", "MainMenuOptions", "MainMenuMods",
+ * "MainMenuAchievements", "MainMenuProfiles", "MainMenuTutorials",
+ * "MainMenuGallery", "MainMenuFeatures", "MainMenuCredits",
+ * "MainMenuQuit"), "MainMenuClassic" (the classic title for this run) and
+ * "MainMenuMessage".
+ */
+#define LF_UI_MAIN_MENU_NAME "MainMenu"
+
+/**
  * lf_front_end_get_intro_videos:
  *
  * The cinematics of the intro, in order (Daggerfall Unity's new game
@@ -309,6 +325,109 @@ lf_front_end_handle_action(
  */
 const gchar *
 lf_front_end_get_message(LfFrontEnd *self);
+
+/* --- the full main menu (M8 U8.6) --- */
+
+/**
+ * lf_front_end_get_menu_style:
+ * @self: an #LfFrontEnd
+ *
+ * Returns: the menu the title stage shows (`ui.main-menu`, or the one
+ *   lf_front_end_set_menu_style() chose for this run)
+ */
+LfMainMenuStyle
+lf_front_end_get_menu_style(LfFrontEnd *self);
+
+/**
+ * lf_front_end_set_menu_style:
+ * @self: an #LfFrontEnd
+ * @style: the menu to show from now on
+ *
+ * Sets `ui.main-menu` of the running configuration (not the file) and
+ * shows that menu.
+ */
+void
+lf_front_end_set_menu_style(
+	LfFrontEnd      *self,
+	LfMainMenuStyle  style
+);
+
+/**
+ * lf_front_end_get_item_label:
+ * @item: a menu entry
+ *
+ * Returns: (transfer none): its label ("Continue", "New Game", ...)
+ */
+const gchar *
+lf_front_end_get_item_label(LfMainMenuItem item);
+
+/**
+ * lf_front_end_get_continue_slot:
+ * @self: an #LfFrontEnd
+ *
+ * The save Continue loads: the newest slot of the session's save
+ * directory (by the time it was written, any kind: a typed save, the
+ * quicksave or the autosave).
+ *
+ * Returns: (transfer full) (nullable): the slot info, %NULL without saves
+ */
+LfSaveSlotInfo *
+lf_front_end_get_continue_slot(LfFrontEnd *self);
+
+/**
+ * lf_front_end_continue:
+ * @self: an #LfFrontEnd
+ * @error: return location for a #GError
+ *
+ * Loads lf_front_end_get_continue_slot() (lf_front_end_load_game()).
+ *
+ * Returns: %TRUE when it loaded; %FALSE with %LF_ERROR_NOT_FOUND without
+ *   saves, or the load's error
+ */
+gboolean
+lf_front_end_continue(
+	LfFrontEnd  *self,
+	GError     **error
+);
+
+/**
+ * lf_front_end_item_is_available:
+ * @self: an #LfFrontEnd
+ * @item: a menu entry
+ *
+ * Continue needs a save; the window entries need an attached UI with
+ * their window (Achievements also the session's #LfAchievements); the
+ * others are always there.
+ *
+ * Returns: %TRUE when @item can be activated now
+ */
+gboolean
+lf_front_end_item_is_available(
+	LfFrontEnd     *self,
+	LfMainMenuItem  item
+);
+
+/**
+ * lf_front_end_activate:
+ * @self: an #LfFrontEnd
+ * @item: a menu entry
+ * @error: return location for a #GError
+ *
+ * What the entry's button does, outside %LF_FRONT_END_STAGE_GAME:
+ * Continue lf_front_end_continue(), New Game lf_front_end_new_game(),
+ * Quit lf_front_end_quit(); the others open their window over the menu
+ * (Credits with librefall's own credits text).
+ *
+ * Returns: %TRUE when it acted; %FALSE with %LF_ERROR_NOT_ALLOWED in the
+ *   game stage or while a window covers the menu, %LF_ERROR_UNSUPPORTED
+ *   for an entry that is not available, or the entry's own error
+ */
+gboolean
+lf_front_end_activate(
+	LfFrontEnd      *self,
+	LfMainMenuItem   item,
+	GError         **error
+);
 
 /**
  * LfFrontEnd::stage-changed:

@@ -1691,8 +1691,8 @@ lf_macro_runner_attach(LfSession *session)
 		lf_save_game_register_section(save, MACROS_SECTION, LF_SAVE_VERSION_MACROS, section_save,
 		                              section_load, g_object_ref(self), g_object_unref);
 
-	/* the account's macros (profiles move the file in U8.6) */
-	path = g_build_filename(g_get_user_config_dir(), "librefall", LF_USER_MACRO_FILE_NAME, NULL);
+	/* the account's macros: the active profile's file (U8.6) */
+	path = lf_profile_build_config_path(lf_profile_get_active(), LF_USER_MACRO_FILE_NAME);
 	if (!lf_macro_runner_set_account_path(self, path, &error))
 		g_message("macros: %s", error->message);
 	return self;

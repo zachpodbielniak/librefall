@@ -103,6 +103,7 @@ struct _LfGame {
 	/* M7 acceptance: video.retro-mode's low-resolution 3D target */
 	GrlRenderTexture *retro_target;    /* nullable */
 	gboolean          retro_active;    /* the 3D pass drew into it */
+	gboolean          retro_point;     /* point sampled (retro) or smooth (U8.6 render scale) */
 
 	/* M8 (U8.4): the interaction mode wheel's pointer while it is open
 	 * (the mouse look moves it instead of the view), canvas units from
@@ -330,6 +331,48 @@ lf_game_fail(
  */
 G_GNUC_INTERNAL LrgGameState *
 lf_transition_state_new(LfGame *game);
+
+/* --- M8 (U8.6): the front end's presentation (lf-game-frontend.c) --- */
+
+/*
+ * lf_game_frontend_setup:
+ * After the windows are installed: the mods page gets the game's mod
+ * host; every save of the session asks for a thumbnail.
+ */
+G_GNUC_INTERNAL void
+lf_game_frontend_setup(LfGame *game);
+
+/*
+ * lf_game_frontend_actions:
+ * Every presented frame: the screenshot action writes the frame to the
+ * profile's screenshots directory.
+ */
+G_GNUC_INTERNAL void
+lf_game_frontend_actions(LfGame *game);
+
+/*
+ * lf_game_frontend_before_ui:
+ * Draw_ui after the 3D view, before the HUD and windows: a pending save
+ * thumbnail captures the world now; a loading screenshot goes.
+ */
+G_GNUC_INTERNAL void
+lf_game_frontend_before_ui(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
+/*
+ * lf_game_frontend_draw_loading:
+ * The loading screen's picture: one of the profile's screenshots, dimmed
+ * and covering the window (ui.loading-screenshots).
+ */
+G_GNUC_INTERNAL void
+lf_game_frontend_draw_loading(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
 
 G_END_DECLS
 
