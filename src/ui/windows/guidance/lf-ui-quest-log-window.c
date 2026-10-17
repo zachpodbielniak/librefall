@@ -138,11 +138,11 @@ static const gchar *
 filter_label(LfQuestLogFilter filter)
 {
 	switch (filter) {
-	case LF_QUEST_LOG_FILTER_ALL:       return "Show: all";
-	case LF_QUEST_LOG_FILTER_TRACKED:   return "Show: tracked";
-	case LF_QUEST_LOG_FILTER_ABANDONED: return "Show: abandoned";
+	case LF_QUEST_LOG_FILTER_ALL:       return "All";
+	case LF_QUEST_LOG_FILTER_TRACKED:   return "Tracked";
+	case LF_QUEST_LOG_FILTER_ABANDONED: return "Abandoned";
 	case LF_QUEST_LOG_FILTER_ACTIVE:
-	default:                            return "Show: active";
+	default:                            return "Active";
 	}
 }
 
@@ -150,11 +150,11 @@ static const gchar *
 sort_label(LfQuestLogSort sort)
 {
 	switch (sort) {
-	case LF_QUEST_LOG_SORT_NAME:     return "By name";
-	case LF_QUEST_LOG_SORT_STARTED:  return "By age";
-	case LF_QUEST_LOG_SORT_DEADLINE: return "By time";
+	case LF_QUEST_LOG_SORT_NAME:     return "Name";
+	case LF_QUEST_LOG_SORT_STARTED:  return "Age";
+	case LF_QUEST_LOG_SORT_DEADLINE: return "Time";
 	case LF_QUEST_LOG_SORT_ZONE:
-	default:                         return "By zone";
+	default:                         return "Zone";
 	}
 }
 
@@ -162,12 +162,12 @@ static const gchar *
 tier_label(LfQuestGuidance *guidance)
 {
 	if (guidance == NULL)
-		return "Guide: -";
+		return "-";
 	switch (lf_quest_guidance_get_tier(guidance)) {
-	case LF_QUEST_GUIDANCE_TIER_EXACT: return "Guide: exact";
-	case LF_QUEST_GUIDANCE_TIER_TOWN:  return "Guide: town";
+	case LF_QUEST_GUIDANCE_TIER_EXACT: return "Exact";
+	case LF_QUEST_GUIDANCE_TIER_TOWN:  return "Town";
 	case LF_QUEST_GUIDANCE_TIER_JOURNAL:
-	default:                           return "Guide: journal";
+	default:                           return "Journal";
 	}
 }
 
@@ -363,13 +363,21 @@ refresh(LfUiWindows *w)
 				shown = g_strdup(row->text);
 				lf_ui_font_string_set_color(LF_UI_FONT_STRING(text_frame), 0.95f, 0.78f, 0.25f, 1.0f);
 			} else {
-				shown = g_strdup_printf("%s%s", row->tracked ? "+ " : "  ", row->text);
+				shown = g_strdup_printf("%s%s", row->tracked ? "+ " : "", row->text);
 				if (row->abandoned)
 					lf_ui_font_string_set_color(LF_UI_FONT_STRING(text_frame), 0.55f, 0.55f, 0.55f, 1.0f);
 				else
 					lf_ui_font_string_set_color(LF_UI_FONT_STRING(text_frame), 0.95f, 0.95f, 0.9f, 1.0f);
 			}
-			lf_ui_font_string_set_text(LF_UI_FONT_STRING(text_frame), shown);
+			/* one line: what does not fit the list is cut at a word */
+			{
+				g_autofree gchar *wrapped = lf_ui_win_wrap(w, shown, LIST_W - 4.0f);
+
+				if (wrapped != NULL && strchr(wrapped, '\n') != NULL)
+					*strchr(wrapped, '\n') = '\0';
+				lf_ui_font_string_set_text(LF_UI_FONT_STRING(text_frame),
+				                           wrapped != NULL ? wrapped : shown);
+			}
 			if (!row->header && row->uid == state->selected)
 				lf_ui_frame_show(back);
 			else
@@ -433,6 +441,28 @@ set_status(
 	state->status = g_strdup(status);
 }
 
+/*
+ * set_typing:
+ * The search takes the keyboard only while it is typed: the root holds
+ * the focus then (letters reach on_key), and gives it back after, so
+ * the game's keys (J, Escape) act on the window again.
+ */
+static void
+set_typing(
+	LfUiWindows *w,
+	LogState    *state,
+	gboolean     typing
+){
+	LfUiFrame *root;
+
+	state->typing = typing;
+	root = lf_ui_manager_get_frame(w->ui, LF_UI_QUEST_LOG_WINDOW_NAME);
+	if (typing && root != NULL)
+		lf_ui_manager_set_focus(w->ui, root);
+	else if (!typing && root != NULL && lf_ui_manager_get_focus(w->ui) == root)
+		lf_ui_manager_set_focus(w->ui, NULL);
+}
+
 static void
 log_action(
 	LfUiWindows *w,
@@ -450,8 +480,8 @@ log_action(
 		return;
 	session = lf_ui_windows_get_session(w);
 	guidance = session_guidance(session);
-	if (id != ACT_SEARCH)
-		state->typing = FALSE;
+	if (id != ACT_SEARCH && state->typing)
+		set_typing(w, state, FALSE);
 	set_status(state, NULL);
 
 	if (id >= ACT_ROW && id < ACT_ROW + LF_UI_QUEST_LOG_ROWS) {
@@ -537,7 +567,7 @@ log_action(
 				state->first++;
 			break;
 		case ACT_SEARCH:
-			state->typing = !state->typing;
+			set_typing(w, state, !state->typing);
 			break;
 		case ACT_CLOSE:
 		default:
@@ -569,7 +599,7 @@ on_key(
 	if (state != NULL && key != NULL && state->typing) {
 		if (g_ascii_strcasecmp(key, "Enter") == 0 || g_ascii_strcasecmp(key, "Return") == 0 ||
 		    g_ascii_strcasecmp(key, "Escape") == 0) {
-			state->typing = FALSE;
+			set_typing(w, state, FALSE);
 		} else if (g_ascii_strcasecmp(key, "Backspace") == 0) {
 			if (state->search->len > 0)
 				g_string_truncate(state->search, state->search->len - 1);
@@ -634,12 +664,12 @@ on_show(
 			state->changed_id = g_signal_connect(guidance, "changed",
 			                                     G_CALLBACK(on_guidance_changed), w->ui);
 		}
-		state->typing = FALSE;
+		set_typing(w, state, FALSE);
 		set_status(state, NULL);
 		reload(w, state);
 		refresh(w);
 	}
-	lf_ui_manager_set_focus(w->ui, frame);
+	(void)frame;
 	lf_ui_windows_state_unref(w);
 }
 
@@ -692,6 +722,28 @@ fill(
 	lf_ui_texture_set_color(LF_UI_TEXTURE(frame), r, g, b, a);
 	lf_ui_frame_set_mouse_enabled(frame, FALSE);
 	return frame;
+}
+
+/* a small grey caption before a button of the second row */
+static void
+caption(
+	LfUiWindows  *w,
+	LfUiFrame    *parent,
+	const gchar  *name,
+	const gchar  *text,
+	gfloat        x,
+	GError      **error
+){
+	LfUiFrame *frame;
+
+	frame = lf_ui_win_make(w, "FontString", name, parent, error);
+	if (frame == NULL)
+		return;
+	lf_ui_frame_set_point(frame, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, x, 182.0f);
+	lf_ui_font_string_set_justify(LF_UI_FONT_STRING(frame), LF_UI_JUSTIFY_LEFT);
+	lf_ui_font_string_set_color(LF_UI_FONT_STRING(frame), 0.65f, 0.6f, 0.5f, 1.0f);
+	lf_ui_font_string_set_text(LF_UI_FONT_STRING(frame), text);
+	lf_ui_frame_set_mouse_enabled(frame, FALSE);
 }
 
 LfUiFrame *
@@ -787,15 +839,19 @@ lf_ui_quest_log_window_create(
 		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_LEFT);
 	}
 
-	/* --- the buttons --- */
-	button(w, panel, "QuestLogWindowTrack", "Track", 130.0f, 168.0f, 42.0f, ACT_TRACK, &local);
-	button(w, panel, "QuestLogWindowAbandon", "Abandon", 174.0f, 168.0f, 46.0f, ACT_ABANDON, &local);
-	button(w, panel, "QuestLogWindowMap", "Map", 222.0f, 168.0f, 40.0f, ACT_MAP, &local);
-	button(w, panel, "QuestLogWindowRepair", "Repair", 264.0f, 168.0f, 50.0f, ACT_REPAIR, &local);
-	button(w, panel, "QuestLogWindowFilter", "Show: active", 130.0f, 181.0f, 62.0f, ACT_FILTER, &local);
-	button(w, panel, "QuestLogWindowSort", "By zone", 194.0f, 181.0f, 40.0f, ACT_SORT, &local);
-	button(w, panel, "QuestLogWindowGuide", "Guide: journal", 236.0f, 181.0f, 50.0f, ACT_GUIDE, &local);
-	button(w, panel, "QuestLogWindowClose", "Close", 288.0f, 181.0f, 26.0f, ACT_CLOSE, &local);
+	/* --- the buttons: the quest's on the first row, the view's on the
+	 *     second (each with a small caption), Close in the corner --- */
+	button(w, panel, "QuestLogWindowTrack", "Track", 130.0f, 168.0f, 44.0f, ACT_TRACK, &local);
+	button(w, panel, "QuestLogWindowAbandon", "Abandon", 176.0f, 168.0f, 48.0f, ACT_ABANDON, &local);
+	button(w, panel, "QuestLogWindowMap", "Map", 226.0f, 168.0f, 32.0f, ACT_MAP, &local);
+	button(w, panel, "QuestLogWindowRepair", "Repair", 260.0f, 168.0f, 54.0f, ACT_REPAIR, &local);
+	caption(w, panel, "QuestLogWindowFilterCaption", "Show", 130.0f, &local);
+	button(w, panel, "QuestLogWindowFilter", "Active", 150.0f, 181.0f, 50.0f, ACT_FILTER, &local);
+	caption(w, panel, "QuestLogWindowSortCaption", "By", 204.0f, &local);
+	button(w, panel, "QuestLogWindowSort", "Zone", 216.0f, 181.0f, 30.0f, ACT_SORT, &local);
+	caption(w, panel, "QuestLogWindowGuideCaption", "Guide", 250.0f, &local);
+	button(w, panel, "QuestLogWindowGuide", "Journal", 274.0f, 181.0f, 40.0f, ACT_GUIDE, &local);
+	button(w, panel, "QuestLogWindowClose", "Close", 284.0f, 3.0f, 30.0f, ACT_CLOSE, &local);
 
 	if (local != NULL) {
 		root = lf_ui_manager_get_frame(ui, LF_UI_QUEST_LOG_WINDOW_NAME);

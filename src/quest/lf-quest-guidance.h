@@ -263,6 +263,16 @@ lf_quest_objectives_collect(
 	guint64         uid
 );
 
+/**
+ * lf_quest_journal_without_date:
+ * @journal: a journal step's text
+ *
+ * Returns: (transfer none): @journal past its leading date ("4 Morning
+ *   Star, 3E 405: I met ..." gives "I met ..."), or @journal itself
+ */
+const gchar *
+lf_quest_journal_without_date(const gchar *journal);
+
 #define LF_TYPE_QUEST_WAYPOINT (lf_quest_waypoint_get_type())
 
 /**
@@ -843,7 +853,7 @@ lf_quest_guidance_reset(LfQuestGuidance *self);
  *
  * Returns: (transfer floating): the "guidance" section (a{sv}:
  *   "version" u, "tracked" at, "abandoned" at, "asked" a(tu), "tier" i,
- *   "heralded" a(tu))
+ *   "heralded" a(tu), "reached" a(tu))
  */
 GVariant *
 lf_quest_guidance_save_state(LfQuestGuidance *self);

@@ -362,7 +362,7 @@ test_quest_log(
 	/* untrack, track */
 	press(ui, "Track");
 	g_assert_false(lf_quest_guidance_is_tracked(f->guidance, town));
-	g_assert_cmpstr(row_text(ui, 2), ==, "  The Tavern Test");
+	g_assert_cmpstr(row_text(ui, 2), ==, "The Tavern Test");
 	press(ui, "Track");
 	g_assert_true(lf_quest_guidance_is_tracked(f->guidance, town));
 

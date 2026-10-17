@@ -28,6 +28,7 @@
 
 #include <libregnum.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #define GUIDANCE_DATA_KEY    "lf-quest-guidance"
@@ -465,7 +466,8 @@ objective_for(
 	LfQuestMachine      *machine,
 	LfQuestRun          *run,
 	guint                task,
-	const LfQuestAction *action
+	const LfQuestAction *action,
+	GHashTable          *reached
 ){
 	LfQuestObjective *o;
 	const LfQuestTask *record;
@@ -493,6 +495,15 @@ objective_for(
 			if (!resource_usable(run, a, LF_QUEST_RESOURCE_PLACE) || target < 0 ||
 			    lf_quest_machine_task_get(machine, run, (guint)target))
 				return NULL;
+			/* "pc at" keeps its task set only while the player is there
+			 * (and quests clear it): once reached it is done */
+			if (reached != NULL) {
+				g_autofree gchar *key = NULL;
+
+				key = g_strdup_printf("%" G_GUINT64_FORMAT ":%d", run->uid, target);
+				if (g_hash_table_contains(reached, key))
+					return NULL;
+			}
 			o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_GO_TO);
 			o->task = g_strdup(lf_quest_get_task(run->quest, (guint)target)->name);
 			o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)a)->name);
@@ -602,16 +613,21 @@ objective_for(
 	return o;
 }
 
-GPtrArray *
-lf_quest_objectives_collect(
+/*
+ * collect:
+ * lf_quest_objectives_collect() with the tasks the guidance saw set
+ * ("uid:task index" keys, nullable): a "pc at" whose task was ever set
+ * is done.
+ */
+static GPtrArray *
+collect(
 	LfQuestMachine *machine,
-	guint64         uid
+	guint64         uid,
+	GHashTable     *reached
 ){
 	GPtrArray *out;
 	LfQuestRun *run;
 	guint task;
-
-	g_return_val_if_fail(LF_IS_QUEST_MACHINE(machine), NULL);
 
 	out = g_ptr_array_new_with_free_func((GDestroyNotify)lf_quest_objective_free);
 	run = lf_quest_machine_find_run(machine, uid);
@@ -625,7 +641,8 @@ lf_quest_objectives_collect(
 		for (i = 0; i < n; i++) {
 			LfQuestObjective *o;
 
-			o = objective_for(machine, run, task, lf_quest_get_task_action(run->quest, task, i));
+			o = objective_for(machine, run, task, lf_quest_get_task_action(run->quest, task, i),
+			                  reached);
 			if (o == NULL)
 				continue;
 			if (objective_known(out, o->kind, o->resource, o->item)) {
@@ -637,6 +654,16 @@ lf_quest_objectives_collect(
 		}
 	}
 	return out;
+}
+
+GPtrArray *
+lf_quest_objectives_collect(
+	LfQuestMachine *machine,
+	guint64         uid
+){
+	g_return_val_if_fail(LF_IS_QUEST_MACHINE(machine), NULL);
+
+	return collect(machine, uid, NULL);
 }
 
 /* ------------------------------------------------------------------ */
@@ -667,13 +694,14 @@ struct _LfQuestGuidance {
 	LfSession        *session;      /* weak, NULL headless */
 	LfHookBus        *hooks;        /* owned, nullable */
 	GArray           *hook_ids;     /* guint */
-	gulong            machine_ids[3];
+	gulong            machine_ids[4];
 	gulong            config_id;
 
 	LrgQuestTracker  *tracker;
 	GArray           *abandoned;    /* guint64 */
 	GArray           *asked;        /* Pair: (uid, place or person) */
 	GArray           *heralded;     /* Pair: (uid, clock) whose last day was called */
+	GHashTable       *reached;      /* "uid:task" of tasks seen set (a "pc at" done) */
 	GHashTable       *in_log;       /* uid (gint64 *) of runs announced in the log ->
 	                                 * GINT_TO_POINTER(journal steps seen + 1) */
 	gint              tier;         /* the character's, -1 none */
@@ -751,6 +779,7 @@ lf_quest_guidance_finalize(GObject *object)
 	g_array_unref(self->abandoned);
 	g_array_unref(self->asked);
 	g_array_unref(self->heralded);
+	g_hash_table_unref(self->reached);
 	g_hash_table_unref(self->in_log);
 	path_clear(&self->path);
 	G_OBJECT_CLASS(lf_quest_guidance_parent_class)->finalize(object);
@@ -780,6 +809,7 @@ lf_quest_guidance_init(LfQuestGuidance *self)
 	self->abandoned = g_array_new(FALSE, FALSE, sizeof(guint64));
 	self->asked = g_array_new(FALSE, FALSE, sizeof(Pair));
 	self->heralded = g_array_new(FALSE, FALSE, sizeof(Pair));
+	self->reached = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->in_log = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 	self->tier = -1;
 }
@@ -869,6 +899,17 @@ forget_run(
 	}
 	key = (gint64)uid;
 	g_hash_table_remove(self->in_log, &key);
+	{
+		g_autofree gchar *prefix = g_strdup_printf("%" G_GUINT64_FORMAT ":", uid);
+		GHashTableIter iter;
+		gpointer item;
+
+		g_hash_table_iter_init(&iter, self->reached);
+		while (g_hash_table_iter_next(&iter, &item, NULL)) {
+			if (g_str_has_prefix((const gchar *)item, prefix))
+				g_hash_table_iter_remove(&iter);
+		}
+	}
 }
 
 /* the run is active (started, not finished, not a held offer) */
@@ -880,6 +921,24 @@ run_active(
 	return self->machine != NULL &&
 	       lf_quest_machine_get_status(self->machine, uid) == LF_QUEST_STATUS_ACTIVE &&
 	       !lf_quest_machine_is_held(self->machine, uid);
+}
+
+const gchar *
+lf_quest_journal_without_date(const gchar *journal)
+{
+	const gchar *colon;
+	const gchar *start;
+
+	g_return_val_if_fail(journal != NULL, NULL);
+
+	/* journal steps open with the date ("%qdt:"): skip to its colon */
+	start = journal;
+	colon = strchr(journal, ':');
+	if (colon != NULL && colon - journal < 32 && colon[1] != '\0')
+		start = colon + 1;
+	while (*start == ' ')
+		start++;
+	return start;
 }
 
 /* the latest journal step of a run, its lines joined, "<ce>" stripped */
@@ -955,17 +1014,10 @@ quest_title(
 		return g_strdup(display);
 	if (journal != NULL && journal[0] != '\0') {
 		const gchar *start;
-		const gchar *colon;
 		g_autofree gchar *words = NULL;
 		glong length;
 
-		/* journal steps open with the date ("%qdt:"): skip to its colon */
-		start = journal;
-		colon = strchr(journal, ':');
-		if (colon != NULL && colon - journal < 32 && colon[1] != '\0')
-			start = colon + 1;
-		while (*start == ' ')
-			start++;
+		start = lf_quest_journal_without_date(journal);
 		length = g_utf8_strlen(start, -1);
 		if (length <= TITLE_MAX_CHARS)
 			return g_strdup(start);
@@ -974,10 +1026,34 @@ quest_title(
 			*strrchr(words, ' ') = '\0';
 		return g_strdup_printf("%s...", words);
 	}
+	/* no journal: what the quest asks first ("Speak with Lady Brisienna") */
+	{
+		g_autoptr(GPtrArray) objectives = NULL;
+		const LfQuestObjective *o;
+
+		objectives = collect(self->machine, uid, self->reached);
+		o = objectives->len > 0 ? (const LfQuestObjective *)g_ptr_array_index(objectives, 0) : NULL;
+		if (o != NULL && o->target_name != NULL && o->kind != LF_QUEST_OBJECTIVE_GO_TO &&
+		    o->kind != LF_QUEST_OBJECTIVE_CLEAR_LEVEL) {
+			switch (o->kind) {
+			case LF_QUEST_OBJECTIVE_TALK_TO:
+			case LF_QUEST_OBJECTIVE_DELIVER:
+				return g_strdup_printf("%s awaits", o->target_name);
+			default:
+				return g_strdup(o->target_name);
+			}
+		}
+	}
 	return g_strdup(quest != NULL ? lf_quest_get_name(quest) : "?");
 }
 
-/* the run appears in the log: it has a journal step or an objective */
+/*
+ * in_log:
+ * The run appears in the log: it has a journal step, or an objective
+ * that is more than being somewhere (a person, an item, a foe).  The
+ * story's background watchers (S0000977 waits for the player in
+ * Daggerfall by night) have neither and stay out.
+ */
 static gboolean
 in_log(
 	LfQuestGuidance *self,
@@ -985,14 +1061,22 @@ in_log(
 ){
 	g_autoptr(GPtrArray) log = NULL;
 	g_autoptr(GPtrArray) objectives = NULL;
+	guint i;
 
 	if (!run_active(self, uid))
 		return FALSE;
 	log = lf_quest_machine_get_log(self->machine, uid);
 	if (log != NULL && log->len > 0)
 		return TRUE;
-	objectives = lf_quest_objectives_collect(self->machine, uid);
-	return objectives->len > 0;
+	objectives = collect(self->machine, uid, self->reached);
+	for (i = 0; i < objectives->len; i++) {
+		LfQuestObjectiveKind kind;
+
+		kind = ((const LfQuestObjective *)g_ptr_array_index(objectives, i))->kind;
+		if (kind != LF_QUEST_OBJECTIVE_GO_TO && kind != LF_QUEST_OBJECTIVE_CLEAR_LEVEL)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 /* the earliest running clock's seconds left, -1 without */
@@ -1225,6 +1309,28 @@ on_journal_changed(
 	emit_changed(self);
 }
 
+/* a task set: a "pc at" waiting for it is done for good */
+static void
+on_task_changed(
+	LfQuestMachine *machine,
+	guint64         uid,
+	const gchar    *task,
+	gboolean        set,
+	gpointer        user_data
+){
+	LfQuestGuidance *self;
+	LfQuest *quest;
+	gint index;
+
+	self = LF_QUEST_GUIDANCE(user_data);
+	quest = lf_quest_machine_get_quest(machine, uid);
+	if (!set || quest == NULL || task == NULL)
+		return;
+	index = lf_quest_find_task(quest, task);
+	if (index >= 0)
+		g_hash_table_add(self->reached, g_strdup_printf("%" G_GUINT64_FORMAT ":%d", uid, index));
+}
+
 static void
 on_max_tracked(
 	GObject    *object,
@@ -1252,6 +1358,7 @@ set_machine(
 	self->machine_ids[1] = g_signal_connect(machine, "quest-ended", G_CALLBACK(on_quest_ended), self);
 	self->machine_ids[2] = g_signal_connect(machine, "journal-changed", G_CALLBACK(on_journal_changed),
 	                                        self);
+	self->machine_ids[3] = g_signal_connect(machine, "task-changed", G_CALLBACK(on_task_changed), self);
 }
 
 LfQuestGuidance *
@@ -1337,7 +1444,7 @@ lf_quest_guidance_get_objectives(
 
 	if (self->machine == NULL)
 		return g_ptr_array_new_with_free_func((GDestroyNotify)lf_quest_objective_free);
-	objectives = lf_quest_objectives_collect(self->machine, uid);
+	objectives = collect(self->machine, uid, self->reached);
 	world = self->session != NULL ? lf_session_get_quest_world(self->session) : NULL;
 	quest = lf_quest_machine_get_quest(self->machine, uid);
 	if (world == NULL || quest == NULL)
@@ -2626,6 +2733,7 @@ lf_quest_guidance_reset(LfQuestGuidance *self)
 	g_array_set_size(self->abandoned, 0);
 	g_array_set_size(self->asked, 0);
 	g_array_set_size(self->heralded, 0);
+	g_hash_table_remove_all(self->reached);
 	g_hash_table_remove_all(self->in_log);
 	self->tier = -1;
 	emit_changed(self);
@@ -2692,6 +2800,21 @@ lf_quest_guidance_save_state(LfQuestGuidance *self)
 	g_variant_builder_add(&builder, "{sv}", "asked", pairs_to_variant(self->asked));
 	g_variant_builder_add(&builder, "{sv}", "heralded", pairs_to_variant(self->heralded));
 	g_variant_builder_add(&builder, "{sv}", "tier", g_variant_new_int32(self->tier));
+	{
+		GHashTableIter iter;
+		gpointer item;
+
+		g_variant_builder_init(&list, G_VARIANT_TYPE("a(tu)"));
+		g_hash_table_iter_init(&iter, self->reached);
+		while (g_hash_table_iter_next(&iter, &item, NULL)) {
+			guint64 uid;
+			guint task;
+
+			if (sscanf((const gchar *)item, "%" G_GUINT64_FORMAT ":%u", &uid, &task) == 2)
+				g_variant_builder_add(&list, "(tu)", uid, task);
+		}
+		g_variant_builder_add(&builder, "{sv}", "reached", g_variant_builder_end(&list));
+	}
 	return g_variant_builder_end(&builder);
 }
 
@@ -2734,6 +2857,7 @@ lf_quest_guidance_restore_state(
 	g_autoptr(GVariant) abandoned = NULL;
 	g_autoptr(GVariant) asked = NULL;
 	g_autoptr(GVariant) heralded = NULL;
+	g_autoptr(GVariant) reached = NULL;
 	g_autoptr(GVariant) ids = NULL;
 	GVariantBuilder strings;
 	GVariantDict dict;
@@ -2761,11 +2885,12 @@ lf_quest_guidance_restore_state(
 	abandoned = g_variant_dict_lookup_value(&dict, "abandoned", G_VARIANT_TYPE("at"));
 	asked = g_variant_dict_lookup_value(&dict, "asked", G_VARIANT_TYPE("a(tu)"));
 	heralded = g_variant_dict_lookup_value(&dict, "heralded", G_VARIANT_TYPE("a(tu)"));
+	reached = g_variant_dict_lookup_value(&dict, "reached", G_VARIANT_TYPE("a(tu)"));
 	tier = -1;
 	if (g_variant_dict_contains(&dict, "tier") && !g_variant_dict_lookup(&dict, "tier", "i", &tier))
 		tier = -2;
 	g_variant_dict_clear(&dict);
-	if (tracked == NULL || abandoned == NULL || asked == NULL || heralded == NULL ||
+	if (tracked == NULL || abandoned == NULL || asked == NULL || heralded == NULL || reached == NULL ||
 	    tier < -1 || tier > (gint32)LF_QUEST_GUIDANCE_TIER_EXACT) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "guidance: a field is missing, mistyped or out of range");
@@ -2791,6 +2916,14 @@ lf_quest_guidance_restore_state(
 	}
 	pairs_from_variant(asked, self->asked);
 	pairs_from_variant(heralded, self->heralded);
+	g_hash_table_remove_all(self->reached);
+	g_variant_iter_init(&iter, reached);
+	{
+		guint32 task;
+
+		while (g_variant_iter_next(&iter, "(tu)", &uid, &task))
+			g_hash_table_add(self->reached, g_strdup_printf("%" G_GUINT64_FORMAT ":%u", uid, task));
+	}
 	self->tier = tier;
 	apply_abandoned(self);
 	note_existing(self);
@@ -2947,7 +3080,8 @@ lf_quest_guidance_attach(LfSession *session)
 	g_object_set_data_full(G_OBJECT(session), GUIDANCE_DATA_KEY, self, g_object_unref);
 	if (lf_session_get_hooks(session) != NULL) {
 		self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
-		connect_hook(self, LF_HOOK_NEW_GAME, on_new_game, -40);
+		/* before the session starts the new game's quests (-90) */
+		connect_hook(self, LF_HOOK_NEW_GAME, on_new_game, -95);
 		connect_hook(self, LF_HOOK_LOAD, on_load, LF_HOOK_PRIORITY_LATE);
 		connect_hook(self, LF_HOOK_POST_UPDATE, on_post_update, 0);
 		connect_hook(self, LF_HOOK_TOPIC_ASKED, on_topic_asked, LF_HOOK_PRIORITY_LATE);

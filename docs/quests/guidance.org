@@ -24,7 +24,7 @@ The work splits in two:
 
 | Opcode | Objective (=LfQuestObjectiveKind=) | Site | Words |
 |--------+-------------------------------------+------+-------|
-| =pc at PLACE set TASK= (in a set task, not complete, =TASK= unset) | =go-to= | the place | "Go to The Dirty Pit in Daggerfall" |
+| =pc at PLACE set TASK= (in a set task, not complete, =TASK= unset and never set while the guidance watched) | =go-to= | the place | "Go to The Dirty Pit in Daggerfall" |
 | =clicked npc PERSON= | =talk-to= (muted persons skipped) | where the person stands | "Speak with Lady Brisienna at ..." |
 | =toting ITEM and PERSON clicked= | =deliver= (=carried= when the item is in the inventory) | the person's | "Bring the letter to ... at ..." |
 | =clicked item ITEM= (left out while carried) | =find-item= | where the item was placed | "Find ... at ..." |
@@ -40,11 +40,11 @@ Sites: places as bound; a person, item or foe where the run's last completed =pl
 
 * The log
 
-The log lists every active run (started, not finished, not a held offer) that has a journal step or an objective, so the story's background watchers (=S0000999=, =S0000977=) stay out of it.  =lf_quest_guidance_list(filter, sort, search)= gives =LfQuestLogItem= rows:
+The log lists every active run (started, not finished, not a held offer) that has a journal step, or an objective that is more than being somewhere (a person to speak with, an item, a foe), so the story's background watchers (=S0000999= before it logs, =S0000977= waiting for the player in Daggerfall by night) stay out of it, while Brisienna's letter quest, whose journal step is removed once the Hold is left, stays in with "Speak with Lady Brisienna".  =lf_quest_guidance_list(filter, sort, search)= gives =LfQuestLogItem= rows:
 
 | Field | What |
 |-------+------|
-| =title= | the quest's display name; else the start of its latest journal step (after the date's colon, whole words, at most 40 characters, "..." when cut); else its name |
+| =title= | the quest's display name; else the start of its latest journal step (after the date's colon, =lf_quest_journal_without_date()=, whole words, at most 40 characters, "..." when cut); else its first objective's person ("Lady Brisienna awaits") or item or foe; else its name |
 | =zone= | the region of its first objective with a site, else "Elsewhere" |
 | =tracked=, =abandoned=, =started=, =deadline= | as named; =deadline= is the seconds left on its earliest running clock, -1 without |
 | =journal=, =objectives= | its latest journal step (lines joined, =<ce>= dropped), its objectives |
@@ -136,6 +136,7 @@ Registered by =lf_quest_guidance_attach()= at version 1 (=LF_SAVE_VERSION_GUIDAN
 | =asked= | a(tu) | (run, resource) asked about |
 | =heralded= | a(tu) | (run, clock) whose last day was called |
 | =tier= | i | the character's tier, -1 to follow =quests.guidance= |
+| =reached= | a(tu) | (run, task) seen set: a "pc at" waiting for a task that was ever set is done (the quest may clear the task again when the player leaves) |
 
 Restoring is staged: another type, an unknown version, a missing field or a tier out of range is =LF_ERROR_INVALID_DATA= and changes nothing; the session then logs and skips the section (a broken section never costs the character).  A save without the section (older) starts with nothing tracked; =quests.auto-track= tracks the quests as they log their next steps, and Repair notes them at once.
 

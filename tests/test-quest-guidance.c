@@ -239,6 +239,35 @@ test_objectives_item(void)
 	g_assert_cmpuint(objectives->len, ==, 0);
 }
 
+/* a "pc at" whose task the quest clears again stays done for the guidance */
+static void
+test_objectives_reached(void)
+{
+	g_autoptr(LfTqmWorld) world = NULL;
+	g_autoptr(LfQuestMachine) machine = NULL;
+	g_autoptr(LfQuestGuidance) guidance = NULL;
+	g_autoptr(GPtrArray) raw = NULL;
+	g_autoptr(GPtrArray) guided = NULL;
+	guint64 uid;
+
+	world = lf_tqm_world_new();
+	machine = new_machine(world);
+	guidance = lf_quest_guidance_new(machine, NULL);
+	uid = start_named(machine, "TQMAIN");
+	ticks(machine, 2);
+	lf_tqm_world_go_to_place(world, (guint)lf_quest_find_resource(lf_quest_machine_get_quest(machine, uid), "inn"));
+	ticks(machine, 3);
+	g_assert_true(lf_quest_machine_is_task_set(machine, uid, "arrived"));
+	/* the quest (or the player leaving) clears the task again */
+	g_assert_true(lf_quest_machine_set_task(machine, uid, "arrived", FALSE));
+	lf_tqm_world_go_nowhere(world);
+	raw = lf_quest_objectives_collect(machine, uid);
+	g_assert_nonnull(find_objective(raw, LF_QUEST_OBJECTIVE_GO_TO));
+	guided = lf_quest_guidance_get_objectives(guidance, uid);
+	g_assert_null(find_objective(guided, LF_QUEST_OBJECTIVE_GO_TO));
+	g_assert_nonnull(find_objective(guided, LF_QUEST_OBJECTIVE_DEFEAT));
+}
+
 /* --- the log --- */
 
 static void
@@ -1323,6 +1352,7 @@ main(
 	g_test_add_func("/quest-guidance/hook-points", test_hook_points);
 	g_test_add_func("/quest-guidance/objectives/collect", test_objectives_collect);
 	g_test_add_func("/quest-guidance/objectives/item", test_objectives_item);
+	g_test_add_func("/quest-guidance/objectives/reached", test_objectives_reached);
 	g_test_add_func("/quest-guidance/log/filters", test_log_filters);
 	g_test_add_func("/quest-guidance/tracking", test_tracking);
 	g_test_add_func("/quest-guidance/abandon-reclaim", test_abandon_reclaim);

@@ -250,7 +250,7 @@ build_tracker(
 		if (tracked[i] == focus)
 			w = lf_quest_guidance_get_waypoint(guidance, focus);
 		if (item->objectives->len == 0 && item->journal != NULL) {
-			g_autofree gchar *line = g_strdup_printf("- %s", item->journal);
+			g_autofree gchar *line = g_strdup_printf("- %s", lf_quest_journal_without_date(item->journal));
 
 			tracker_line(state, line);
 		}
@@ -705,8 +705,10 @@ on_hud_update(
 ){
 	(void)frame;
 	(void)slot;
+	/* the manager passes "delta" (older docs say "elapsed": both read) */
 	lf_ui_guidance_update(LF_UI_MANAGER(user_data),
-	                      args != NULL ? lf_hook_event_get_double(args, "elapsed", 0.0) : 0.0);
+	                      args != NULL ? lf_hook_event_get_double(args, "delta",
+	                                         lf_hook_event_get_double(args, "elapsed", 0.0)) : 0.0);
 }
 
 /* --- install --- */

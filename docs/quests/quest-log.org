@@ -28,18 +28,18 @@ The presentation of =LfQuestGuidance= ([[file:guidance.org][guidance.org]]), M8 
 | Part | Where (panel units) | What |
 |------+---------------------+------|
 | =QuestLogWindowTitle= | top centre | "Quest Log (N)", N the quests listed |
-| =QuestLogWindowRow0= .. =13= | 6,16, 118 x 140, 10 units a row | zones as gold headers (ordered by zone), quests in white under them; "+" before a tracked quest, abandoned ones grey; the selected one on a lighter band; a click selects |
+| =QuestLogWindowRow0= .. =13= | 6,16, 118 x 140, 10 units a row | zones as gold headers (ordered by zone), quests in white under them, each cut to one line; "+" before a tracked quest, abandoned ones grey; the selected one on a lighter band; a click selects |
 | =QuestLogWindowUp=, =...Down= | 6,168 | scroll the list a row |
-| =QuestLogWindowSearch= (its button =...SearchButton=) | 6,181 | "Search: words": click to type (letters, Space, Backspace), Enter or Escape stops; the list follows each key |
+| =QuestLogWindowSearch= (its button =...SearchButton=) | 6,181 | "Search: words": click to type (letters, Space, Backspace), Enter or Escape stops; the list follows each key.  The window takes the keyboard only while the search is typed, so J and Escape close it otherwise |
 | =QuestLogWindowDetails= | 130,16, 184 x 150 | the selected quest: title, zone, time left, "abandoned"; its objectives with progress ("(1/2)") and the waypoint's distance after the first ("[312 m]"); its latest journal step; a refusal or Repair's result under it |
 | =QuestLogWindowTrack= | 130,168 | Track / Untrack (the tracker's limit is =quests.max-tracked=) |
 | =QuestLogWindowAbandon= | 174,168 | Abandon / Reclaim (story quests and hook denials say why in the details) |
 | =QuestLogWindowMap= | 222,168 | the travel map on the quest's place (below); the log closes, and comes back with a note when the map cannot open here |
 | =QuestLogWindowRepair= | 264,168 | "repair active quests"; its count in the details |
-| =QuestLogWindowFilter= | 130,181 | Show: active, all, tracked, abandoned |
-| =QuestLogWindowSort= | 194,181 | By zone, name, age, time left |
-| =QuestLogWindowGuide= | 236,181 | the character's tier: journal, town, exact, then back to the option |
-| =QuestLogWindowClose= | 288,181 | closes (as Escape and J) |
+| =QuestLogWindowFilter= (caption "Show") | 150,181 | Active, All, Tracked, Abandoned |
+| =QuestLogWindowSort= (caption "By") | 216,181 | Zone, Name, Age, Time (left) |
+| =QuestLogWindowGuide= (caption "Guide") | 274,181 | the character's tier: Journal, Town, Exact, then back to the option |
+| =QuestLogWindowClose= | 284,3 | closes (as Escape and J) |
 
 The window reads the log again on every =LfQuestGuidance::changed= while it is open.  Scripts and tests: =lf_ui_quest_log_window_click(ui, "Track")= (any button by its short name), =..._select(uid)=, =..._set_view(filter, sort, search)=, =..._get_row_count()=, =..._get_details()=.
 
