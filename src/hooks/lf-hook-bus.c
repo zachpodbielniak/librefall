@@ -81,6 +81,9 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_LOOT_TIER:
 	/* M11 (U11.2): a foe promoted to elite or champion */
 	case LF_HOOK_ENEMY_PROMOTED:
+	/* M11 (U11.5): a respawn's penalties, an arrow's recovery */
+	case LF_HOOK_PLAYER_RESPAWN:
+	case LF_HOOK_ARROW_LANDED:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:

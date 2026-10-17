@@ -1048,6 +1048,90 @@ lf_spell_cast_draw_hand(
 	draw_hand(texture, right, handedness != LF_HANDEDNESS_LEFT);
 }
 
+/*
+ * lf_spell_cast_get_readied_element:
+ * M11 (U11.5): the element whose hands are held up: the player's ready
+ * spell's while no cast animation plays.
+ */
+gboolean
+lf_spell_cast_get_readied_element(
+	LfSpellCast     *self,
+	LfEffectElement *out_element
+){
+	LfEffectBundle *ready;
+	LfPlayer *player;
+
+	g_return_val_if_fail(LF_IS_SPELL_CAST(self), FALSE);
+
+	if (self->step >= 0 || self->session == NULL || lf_session_is_player_dead(self->session))
+		return FALSE;
+	player = lf_session_get_player(self->session);
+	ready = player != NULL ? lf_effect_manager_get_ready_spell(lf_entity_get_effects(LF_ENTITY(player)))
+	                       : NULL;
+	if (ready == NULL || lf_effect_bundle_get_settings(ready) == NULL)
+		return FALSE;
+	if (out_element != NULL)
+		*out_element = lf_effect_bundle_get_settings(ready)->element;
+	return TRUE;
+}
+
+/*
+ * lf_spell_cast_draw_readied_hands:
+ * M11 (U11.5, re-derived from the "readied hands" idea of Daggerfall
+ * Unity's community mods): while a spell is ready the hands of its
+ * element stand on the first cast frame, lowered a fifth of their height
+ * and breathing up and down a little, so the player sees what is held.
+ */
+void
+lf_spell_cast_draw_readied_hands(
+	LfSpellCast *self,
+	LfAssets    *assets,
+	gint         screen_width,
+	gint         screen_height
+){
+	LfEffectElement element;
+	LfCifRciFile *file;
+	GrlTexture *texture;
+	const gchar *name;
+	LfHandedness handedness;
+	gfloat left[4];
+	gfloat right[4];
+	gfloat lower;
+	guint width;
+	guint height;
+	gint record;
+
+	g_return_if_fail(LF_IS_SPELL_CAST(self));
+	g_return_if_fail(LF_IS_ASSETS(assets));
+
+	if (screen_width <= 0 || screen_height <= 0 ||
+	    !lf_spell_cast_get_readied_element(self, &element))
+		return;
+	name = lf_casting_anim_filename(element);
+	record = lf_casting_anim_record(0);
+	if (name == NULL || record < 0)
+		return;
+	file = get_file(self, assets, name);
+	if (file == NULL || (guint)record >= lf_cif_rci_file_get_record_count(file) ||
+	    !lf_cif_rci_file_get_size(file, (guint)record, &width, &height))
+		return;
+	texture = get_hand_texture(self, assets, file, name, (guint)record);
+	if (texture == NULL)
+		return;
+
+	handedness = LF_HANDEDNESS_RIGHT;
+	g_object_get(lf_session_get_config(self->session), "controls-handedness", &handedness, NULL);
+	lf_casting_hand_layout(element, record, (gint)width, (gint)height, (gfloat)screen_width,
+	                       (gfloat)screen_height, handedness == LF_HANDEDNESS_LEFT, left, right);
+	/* lowered by a fifth, breathing a fortieth (a 2.5 s cycle) */
+	lower = left[3] * (0.2f + 0.025f * sinf((gfloat)lf_session_get_time(self->session) *
+	                                        2.0f * (gfloat)G_PI / 2.5f));
+	left[1] += lower - self->hand_offset;
+	right[1] += lower - self->hand_offset;
+	draw_hand(texture, left, handedness == LF_HANDEDNESS_LEFT);
+	draw_hand(texture, right, handedness != LF_HANDEDNESS_LEFT);
+}
+
 void
 lf_spell_cast_release_gpu(LfSpellCast *self)
 {

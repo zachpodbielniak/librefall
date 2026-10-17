@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "loot", "foes", "saves", "mods", "debug", NULL
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "loot", "foes", "death", "arrows", "combat", "wallet", "supply", "saves", "mods", "debug", NULL
 };
 
 enum {
@@ -233,6 +233,31 @@ enum {
 	PROP_FOES_MEANER_MONSTERS,
 	PROP_FOES_MEANER_SIZES,
 
+	/* death:, arrows:, combat:, wallet:, supply: (M11, U11.5) */
+	PROP_DEATH_MODE,
+	PROP_DEATH_GOLD_LOSS,
+	PROP_DEATH_DURABILITY_LOSS,
+	PROP_DEATH_DEBUFF_SECONDS,
+	PROP_DEATH_DEBUFF_ATTRIBUTES,
+	PROP_DEATH_RESPAWN_HEALTH,
+	PROP_ARROWS_RECOVERY,
+	PROP_ARROWS_HIT_RECOVERY,
+	PROP_ARROWS_MISS_RECOVERY,
+	PROP_ARROWS_FLETCHING,
+	PROP_COMBAT_READIED_HANDS,
+	PROP_COMBAT_BOTH_HANDS,
+	PROP_COMBAT_HIT_FLASH,
+	PROP_COMBAT_IMPACT_SPRAYS,
+	PROP_WALLET_ENABLED,
+	PROP_WALLET_CAPACITY,
+	PROP_WALLET_GOLD_PER_KILOGRAM,
+	PROP_WALLET_OVERFLOW_TO_BANK,
+	PROP_SUPPLY_QUICK_HEAL,
+	PROP_SUPPLY_COOLDOWN,
+	PROP_SUPPLY_BANDAGE_HEAL,
+	PROP_SUPPLY_REPAIR_KITS,
+	PROP_SUPPLY_REPAIR_AMOUNT,
+
 	/* saves: */
 	PROP_SAVES_DIR,
 	PROP_SAVES_AUTOSAVE,
@@ -371,7 +396,11 @@ static const DefaultBinding default_bindings[] = {
 	{ "map-pin",                  { "Slash", NULL } },
 	{ "sense-pulse",              { "Backslash", NULL } },
 	/* M11 (U11.1): the loot codex (with loot.tiers) */
-	{ "loot-codex",               { "Apostrophe", NULL } }
+	{ "loot-codex",               { "Apostrophe", NULL } },
+	/* M11 (U11.5): the healing supply and fletching (with supply.quick-heal,
+	 * arrows.fletching) */
+	{ "quick-heal",               { "CapsLock", NULL } },
+	{ "fletch-arrows",            { "RightControl", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -2472,6 +2501,214 @@ lf_config_class_init(LfConfigClass *klass)
 		"With Meaner Monsters, the werewolf and the wereboar stand a fifth larger and the dragonling "
 		"two and a half times (M11)",
 		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:death-mode:
+	 *
+	 * What a death leads to.
+	 */
+	properties[PROP_DEATH_MODE] = g_param_spec_enum("death-mode", NULL,
+		"classic: the death screen, then the title or the load window; respawn: back at the last "
+		"temple, town or dungeon entrance with the death.* penalties (M11)",
+		LF_TYPE_DEATH_MODE, LF_DEATH_MODE_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:death-gold-loss:
+	 *
+	 * A respawn's gold loss.
+	 */
+	properties[PROP_DEATH_GOLD_LOSS] = g_param_spec_int("death-gold-loss", NULL,
+		"With death.mode respawn, the percent of the gold carried a death costs (M11)",
+		0, 100, 10, RW_FLAGS);
+
+	/**
+	 * LfConfig:death-durability-loss:
+	 *
+	 * A respawn's durability loss.
+	 */
+	properties[PROP_DEATH_DURABILITY_LOSS] = g_param_spec_int("death-durability-loss", NULL,
+		"With death.mode respawn, the percent of its maximum condition every worn piece loses (M11)",
+		0, 100, 10, RW_FLAGS);
+
+	/**
+	 * LfConfig:death-debuff-seconds:
+	 *
+	 * A respawn's penalty length.
+	 */
+	properties[PROP_DEATH_DEBUFF_SECONDS] = g_param_spec_int("death-debuff-seconds", NULL,
+		"With death.mode respawn, the seconds the attribute penalty lasts after a respawn, 0 for none (M11)",
+		0, 86400, 300, RW_FLAGS);
+
+	/**
+	 * LfConfig:death-debuff-attributes:
+	 *
+	 * A respawn's attribute penalty.
+	 */
+	properties[PROP_DEATH_DEBUFF_ATTRIBUTES] = g_param_spec_int("death-debuff-attributes", NULL,
+		"With death.mode respawn, the points every attribute loses while the penalty lasts (M11)",
+		0, 50, 10, RW_FLAGS);
+
+	/**
+	 * LfConfig:death-respawn-health:
+	 *
+	 * A respawn's health.
+	 */
+	properties[PROP_DEATH_RESPAWN_HEALTH] = g_param_spec_int("death-respawn-health", NULL,
+		"With death.mode respawn, the percent of the maximum health the player comes back with (M11)",
+		1, 100, 50, RW_FLAGS);
+
+	/**
+	 * LfConfig:arrows-recovery:
+	 *
+	 * Recoverable arrows.
+	 */
+	properties[PROP_ARROWS_RECOVERY] = g_param_spec_boolean("arrows-recovery", NULL,
+		"Arrows are recovered by chance: from a foe's body by arrows.hit-recovery, stuck in the world by arrows.miss-recovery (classic: every hit lands in the body, every miss is lost) (M11)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:arrows-hit-recovery:
+	 *
+	 * The recovery chance of a hit.
+	 */
+	properties[PROP_ARROWS_HIT_RECOVERY] = g_param_spec_int("arrows-hit-recovery", NULL,
+		"With arrows.recovery, the percent of arrows that hit a foe and stay whole in its body (M11)",
+		0, 100, 50, RW_FLAGS);
+
+	/**
+	 * LfConfig:arrows-miss-recovery:
+	 *
+	 * The recovery chance of a miss.
+	 */
+	properties[PROP_ARROWS_MISS_RECOVERY] = g_param_spec_int("arrows-miss-recovery", NULL,
+		"With arrows.recovery, the percent of arrows that miss and stick in the world to be picked up (M11)",
+		0, 100, 75, RW_FLAGS);
+
+	/**
+	 * LfConfig:arrows-fletching:
+	 *
+	 * Fletching.
+	 */
+	properties[PROP_ARROWS_FLETCHING] = g_param_spec_boolean("arrows-fletching", NULL,
+		"The fletch-arrows action makes arrows of a staff or a torch carried, a feather adding a few (M11)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-readied-hands:
+	 *
+	 * Readied spellcasting hands.
+	 */
+	properties[PROP_COMBAT_READIED_HANDS] = g_param_spec_boolean("combat-readied-hands", NULL,
+		"The casting hands are held up while a spell is ready to cast, and the weapon lowered (M11)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-both-hands:
+	 *
+	 * Both hands drawn when dual wielding.
+	 */
+	properties[PROP_COMBAT_BOTH_HANDS] = g_param_spec_boolean("combat-both-hands", NULL,
+		"With controls.handedness dual-wield and a weapon in each hand, the off-hand weapon is drawn too (M11)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-hit-flash:
+	 *
+	 * Hit flash.
+	 */
+	properties[PROP_COMBAT_HIT_FLASH] = g_param_spec_boolean("combat-hit-flash", NULL,
+		"A struck foe flashes red for a moment (M11)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-impact-sprays:
+	 *
+	 * Impact sprays.
+	 */
+	properties[PROP_COMBAT_IMPACT_SPRAYS] = g_param_spec_boolean("combat-impact-sprays", NULL,
+		"A hit throws a spray of the foe's blood, bone dust or sparks (M11)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:wallet-enabled:
+	 *
+	 * The wallet.
+	 */
+	properties[PROP_WALLET_ENABLED] = g_param_spec_boolean("wallet-enabled", NULL,
+		"The purse holds at most wallet.capacity gold; more goes to the region's bank or onto the ground (M11)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:wallet-capacity:
+	 *
+	 * The wallet's capacity.
+	 */
+	properties[PROP_WALLET_CAPACITY] = g_param_spec_int("wallet-capacity", NULL,
+		"With wallet.enabled, the gold the purse holds (M11)",
+		100, 10000000, 5000, RW_FLAGS);
+
+	/**
+	 * LfConfig:wallet-gold-per-kilogram:
+	 *
+	 * The weight of gold.
+	 */
+	properties[PROP_WALLET_GOLD_PER_KILOGRAM] = g_param_spec_int("wallet-gold-per-kilogram", NULL,
+		"Gold pieces per kilogram of carried weight (classic 400) (M11)",
+		1, 100000, 400, RW_FLAGS);
+
+	/**
+	 * LfConfig:wallet-overflow-to-bank:
+	 *
+	 * Where the wallet's overflow goes.
+	 */
+	properties[PROP_WALLET_OVERFLOW_TO_BANK] = g_param_spec_boolean("wallet-overflow-to-bank", NULL,
+		"With wallet.enabled, gold above the capacity is deposited in the region's bank (false: dropped at the feet) (M11)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:supply-quick-heal:
+	 *
+	 * The healing supply.
+	 */
+	properties[PROP_SUPPLY_QUICK_HEAL] = g_param_spec_boolean("supply-quick-heal", NULL,
+		"Bandages heal and healing potions are drunk with the quick-heal action and from the action bars, under a shared cooldown (M11)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:supply-cooldown:
+	 *
+	 * The healing supply's cooldown.
+	 */
+	properties[PROP_SUPPLY_COOLDOWN] = g_param_spec_int("supply-cooldown", NULL,
+		"With supply.quick-heal, the seconds between two bandages or healing potions (M11)",
+		0, 600, 20, RW_FLAGS);
+
+	/**
+	 * LfConfig:supply-bandage-heal:
+	 *
+	 * A bandage's healing.
+	 */
+	properties[PROP_SUPPLY_BANDAGE_HEAL] = g_param_spec_int("supply-bandage-heal", NULL,
+		"With supply.quick-heal, the percent of the maximum health a bandage restores, plus a tenth of the Medical skill (M11)",
+		1, 100, 15, RW_FLAGS);
+
+	/**
+	 * LfConfig:supply-repair-kits:
+	 *
+	 * Repair kits.
+	 */
+	properties[PROP_SUPPLY_REPAIR_KITS] = g_param_spec_boolean("supply-repair-kits", NULL,
+		"A flask of oil used from the inventory or an action bar mends the most worn equipped piece (M11)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:supply-repair-amount:
+	 *
+	 * A repair kit's amount.
+	 */
+	properties[PROP_SUPPLY_REPAIR_AMOUNT] = g_param_spec_int("supply-repair-amount", NULL,
+		"With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11)",
+		1, 100, 25, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:

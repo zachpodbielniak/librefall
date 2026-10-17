@@ -194,6 +194,12 @@ G_BEGIN_DECLS
  * @LF_HOOK_ENEMY_PROMOTED: a freshly spawned foe is about to become an
  *   elite or a champion; handlers may change its rank, name and powers
  *   (transform; M11 U11.2)
+ * @LF_HOOK_PLAYER_RESPAWN: the dead player is about to come back
+ *   (death.mode respawn); handlers may change the penalties or cancel
+ *   (transform; M11 U11.5, docs/combat/feel.org)
+ * @LF_HOOK_ARROW_LANDED: one of the player's arrows hit a foe or the
+ *   world; handlers may change whether it is recovered (transform; M11
+ *   U11.5)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -354,6 +360,10 @@ typedef enum {
 
 	/* M11 (U11.2): elite and champion foes */
 	LF_HOOK_ENEMY_PROMOTED,
+
+	/* M11 (U11.5): combat feel */
+	LF_HOOK_PLAYER_RESPAWN,
+	LF_HOOK_ARROW_LANDED,
 
 	LF_HOOK_LAST
 } LfHookPoint;

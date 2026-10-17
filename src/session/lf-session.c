@@ -1701,6 +1701,9 @@ create_m7(LfSession *self)
 	/* U11.2: elite and champion foes, the plain-foe loot cap, Meaner
 	 * Monsters (saved with each foe in the entities section) */
 	lf_foes_attach(self);
+	/* U11.5: combat feel (respawn, arrows, hits, wallet, supplies; save
+	 * section "combat") */
+	lf_combat_feel_attach(self);
 }
 
 /*
@@ -2755,6 +2758,25 @@ lf_session_is_player_dead(LfSession *self)
 	g_return_val_if_fail(LF_IS_SESSION(self), FALSE);
 
 	return self->player_dead;
+}
+
+/*
+ * lf_session_revive_player:
+ * M11 (U11.5): the respawn; the dead flag of the session follows the
+ * player's.
+ */
+gboolean
+lf_session_revive_player(
+	LfSession *self,
+	gint       health
+){
+	g_return_val_if_fail(LF_IS_SESSION(self), FALSE);
+
+	if (self->player == NULL)
+		return FALSE;
+	lf_entity_revive(LF_ENTITY(self->player), health);
+	self->player_dead = FALSE;
+	return TRUE;
 }
 
 LfEntityManager *

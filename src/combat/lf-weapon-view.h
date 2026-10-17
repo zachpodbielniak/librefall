@@ -132,6 +132,31 @@ lf_weapon_view_draw(
 void
 lf_weapon_view_release_gpu(LfWeaponView *self);
 
+/* --- M11 (U11.5): readied hands, both hands --- */
+
+/**
+ * lf_weapon_view_set_readied:
+ * @self: an #LfWeaponView
+ * @readied: the casting hands are held up (combat.readied-hands)
+ *
+ * The weapon is lowered (not drawn) while @readied.
+ */
+void
+lf_weapon_view_set_readied(
+	LfWeaponView *self,
+	gboolean      readied
+);
+
+/**
+ * lf_weapon_view_is_off_hand_shown:
+ * @self: an #LfWeaponView
+ *
+ * Returns: %TRUE when the last update found an off-hand weapon to draw
+ *   (combat.both-hands, lf_melee_get_off_hand())
+ */
+gboolean
+lf_weapon_view_is_off_hand_shown(LfWeaponView *self);
+
 G_END_DECLS
 
 #endif /* LF_WEAPON_VIEW_H */

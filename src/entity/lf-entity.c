@@ -485,6 +485,27 @@ lf_entity_set_health(
 	vitals_changed(self);
 }
 
+/*
+ * lf_entity_revive:
+ * M11 (U11.5): the respawn clears the dead flag the die vfunc set and
+ * gives the health back; the effects, items and position stay as they
+ * are (the combat feel applies the penalties and places the player).
+ */
+void
+lf_entity_revive(
+	LfEntity *self,
+	gint      health
+){
+	LfEntityPrivate *priv;
+
+	g_return_if_fail(LF_IS_ENTITY(self));
+
+	priv = get_priv(self);
+	priv->dead = FALSE;
+	priv->health = CLAMP(health, 1, lf_entity_get_max_health(self));
+	vitals_changed(self);
+}
+
 void
 lf_entity_set_max_health(
 	LfEntity *self,

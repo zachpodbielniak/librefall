@@ -1158,6 +1158,23 @@ lf_session_get_main_quest(LfSession *self);
 void
 lf_session_suppress_enemy_spawns(LfSession *self);
 
+/**
+ * lf_session_revive_player:
+ * @self: an #LfSession
+ * @health: the health the player comes back with
+ *
+ * M11 (U11.5, death.mode respawn): the dead player lives again
+ * (lf_entity_revive()) and lf_session_is_player_dead() turns %FALSE.
+ * Where the player stands and what it lost are #LfCombatFeel's.
+ *
+ * Returns: %FALSE without a player
+ */
+gboolean
+lf_session_revive_player(
+	LfSession *self,
+	gint       health
+);
+
 G_END_DECLS
 
 #endif /* LF_SESSION_H */

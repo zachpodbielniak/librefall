@@ -1139,6 +1139,25 @@ use_item(
 	hold = (LfItem *)g_object_ref(item);
 	manager = lf_entity_get_effects(LF_ENTITY(ctx->player));
 
+	/* --- M11 (U11.5): bandages, healing potions under the supply's
+	 * cooldown, repair kits (the combat feel tells the inventory) --- */
+	{
+		g_autoptr(LfSession) session = NULL;
+		LfCombatFeel *feel;
+		gboolean handled;
+
+		session = lf_ui_windows_get_session(w);
+		feel = session != NULL ? lf_combat_feel_get_for_session(session) : NULL;
+		if (feel != NULL) {
+			if (lf_combat_feel_use_item(feel, item, &handled, &error) == NULL && handled) {
+				show_info(w, loot, g_strdup(error->message));
+				return;
+			}
+			if (handled)
+				return;
+		}
+	}
+
 	/* --- potions --- */
 	if (lf_item_get_potion_recipe(item) != 0 &&
 	    lf_item_get_group(item) == LF_ITEM_GROUP_USELESS_ITEMS1) {

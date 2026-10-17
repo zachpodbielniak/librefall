@@ -101,6 +101,8 @@ static const struct {
 	{ "map-pin", "Map pin here", "interface" },
 	{ "sense-pulse", "Dungeon sense", "interaction" },
 	{ "loot-codex", "Loot codex", "interface" },
+	{ "quick-heal", "Quick heal", "interaction" },
+	{ "fletch-arrows", "Fletch arrows", "interaction" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

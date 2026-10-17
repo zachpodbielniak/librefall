@@ -55,6 +55,9 @@ struct _LfPlayer {
 	LfReflexes reflexes;
 	gint       reputation[LF_SOCIAL_GROUP_COUNT];
 	gint       biography[LF_BIOGRAPHY_MODIFIER_COUNT];
+
+	/* M11 (U11.5): wallet.gold-per-kilogram */
+	gint       gold_per_kilogram;
 };
 
 G_DEFINE_FINAL_TYPE(LfPlayer, lf_player, LF_TYPE_ENTITY)
@@ -236,6 +239,7 @@ lf_player_init(LfPlayer *self)
 	self->race = LF_RACE_NONE;
 	self->face_index = 0;
 	self->reflexes = LF_REFLEXES_AVERAGE;
+	self->gold_per_kilogram = 400;
 }
 
 /*
@@ -698,7 +702,8 @@ lf_player_get_level_up_skill_sum(LfPlayer *self)
 	return sum + highest_minor;
 }
 
-/* carried weight: the inventory plus gold at 400 pieces per kilogram */
+/* carried weight: the inventory plus gold at 400 pieces per kilogram
+ * (M11: wallet.gold-per-kilogram sets another weight) */
 gdouble
 lf_player_get_encumbrance(LfPlayer *self)
 {
@@ -708,7 +713,7 @@ lf_player_get_encumbrance(LfPlayer *self)
 
 	entity = LF_ENTITY(self);
 	return lf_item_collection_get_weight(lf_entity_get_items(entity)) +
-	       (gdouble)lf_entity_get_gold(entity) / 400.0;
+	       (gdouble)lf_entity_get_gold(entity) / (gdouble)MAX(self->gold_per_kilogram, 1);
 }
 
 /* --- M4 contract (U4.0): the character creation record --- */
@@ -831,4 +836,23 @@ lf_player_set_starting_level_up_skill_sum(
 	g_return_if_fail(LF_IS_PLAYER(self));
 
 	self->starting_level_up_sum = sum;
+}
+
+/* M11 (U11.5): the weight of gold */
+void
+lf_player_set_gold_per_kilogram(
+	LfPlayer *self,
+	gint      pieces
+){
+	g_return_if_fail(LF_IS_PLAYER(self));
+
+	self->gold_per_kilogram = MAX(pieces, 1);
+}
+
+gint
+lf_player_get_gold_per_kilogram(LfPlayer *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER(self), 400);
+
+	return self->gold_per_kilogram;
 }
