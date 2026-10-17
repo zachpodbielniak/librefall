@@ -889,7 +889,9 @@ item_level_for(
 	if (event != NULL) {
 		lf_hook_event_set_string(event, "source", "gear");
 		lf_hook_event_set_string(event, "tier", lf_enum_to_nick(LF_TYPE_ITEM_TIER, (gint)tier));
-		level = CLAMP(lf_formula_hooks_finish_int(event, level), 1, 100);
+		/* finish once: it consumes the event (CLAMP() evaluates its argument more than once) */
+		level = lf_formula_hooks_finish_int(event, level);
+		level = CLAMP(level, 1, 100);
 	}
 	return level;
 }
