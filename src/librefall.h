@@ -497,6 +497,14 @@
 /* M9 (U9.6): localization */
 #include "l10n/lf-l10n.h"
 
+/* M13 (U13.1): professions and fishing */
+#include "professions/lf-materials-bag.h"
+#include "professions/lf-timing-act.h"
+#include "professions/lf-professions-table.h"
+#include "professions/lf-professions.h"
+#include "professions/lf-fishing.h"
+#include "ui/windows/professions/lf-ui-professions.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

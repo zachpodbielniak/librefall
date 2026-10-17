@@ -191,6 +191,12 @@ G_BEGIN_DECLS
  *   M11 U11.1, docs/items/tiers.org: gear tiers roll here)
  * @LF_HOOK_LOOT_TIER: a piece's tier and item level were rolled; handlers
  *   may change them (transform; M11 U11.1)
+ * @LF_HOOK_PROFESSION_GATHERED: a gather (a node, a corpse) yielded a
+ *   material; handlers may change its count and tier (transform; M13
+ *   U13.1, docs/professions/professions.org)
+ * @LF_HOOK_PROFESSION_CRAFTED: a craft finished (broadcast; M13 U13.1)
+ * @LF_HOOK_FISH_CAUGHT: a cast ended with a catch (broadcast; M13 U13.1,
+ *   docs/professions/fishing.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -348,6 +354,11 @@ typedef enum {
 	/* M11 (U11.1): gear tiers */
 	LF_HOOK_LOOT_GENERATED,
 	LF_HOOK_LOOT_TIER,
+
+	/* M13 (U13.1): professions and fishing */
+	LF_HOOK_PROFESSION_GATHERED,
+	LF_HOOK_PROFESSION_CRAFTED,
+	LF_HOOK_FISH_CAUGHT,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1807,6 +1818,10 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   packs found, their order and on/off state (M9, U9.1)
  * @LF_UI_WINDOW_KIND_LOOT_CODEX: the loot codex: tiers and legendaries
  *   found (M11, U11.1)
+ * @LF_UI_WINDOW_KIND_PROFESSIONS: the professions window (M13, U13.1)
+ * @LF_UI_WINDOW_KIND_RECIPES: a profession's recipes and the crafting
+ *   timing act (M13, U13.1)
+ * @LF_UI_WINDOW_KIND_MATERIALS_BAG: the materials bag (M13, U13.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1861,7 +1876,10 @@ typedef enum {
 	LF_UI_WINDOW_KIND_FEATURES,
 	LF_UI_WINDOW_KIND_TUTORIAL,
 	LF_UI_WINDOW_KIND_OVERHAULS,
-	LF_UI_WINDOW_KIND_LOOT_CODEX
+	LF_UI_WINDOW_KIND_LOOT_CODEX,
+	LF_UI_WINDOW_KIND_PROFESSIONS,
+	LF_UI_WINDOW_KIND_RECIPES,
+	LF_UI_WINDOW_KIND_MATERIALS_BAG
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

@@ -67,6 +67,7 @@ struct _LfGear {
 	GPtrArray    *legendaries;    /* gchar *, in the order found */
 	GHashTable   *materials;      /* name -> GINT_TO_POINTER(count) */
 	gint          essence;
+	LfMaterialsBag *bag;          /* M13: the materials bag (owned), nullable */
 };
 
 G_DEFINE_FINAL_TYPE(LfGear, lf_gear, G_TYPE_OBJECT)
@@ -110,6 +111,7 @@ lf_gear_finalize(GObject *object)
 	self = LF_GEAR(object);
 	g_ptr_array_unref(self->legendaries);
 	g_hash_table_unref(self->materials);
+	g_clear_object(&self->bag);
 	g_free(self->owner);
 	G_OBJECT_CLASS(lf_gear_parent_class)->finalize(object);
 }
@@ -1192,7 +1194,71 @@ lf_gear_get_material(
 
 	if (name == NULL)
 		return 0;
+	/* M13: the materials bag holds them once it is handed over */
+	if (self->bag != NULL)
+		return lf_materials_bag_get_total(self->bag, name);
 	return GPOINTER_TO_INT(g_hash_table_lookup(self->materials, name));
+}
+
+/* adds (or takes, with a negative @delta) materials of a tier: to the
+ * bag when there is one (taking the lowest tiers is the bag's choice:
+ * reforging spends the best scrap first like any craft) */
+static void
+add_material_tiered(
+	LfGear      *self,
+	const gchar *name,
+	LfItemTier   tier,
+	gint         delta
+){
+	gint count;
+
+	if (self->bag != NULL) {
+		if (delta >= 0)
+			lf_materials_bag_add(self->bag, name, tier, delta);
+		else
+			lf_materials_bag_take(self->bag, name, MIN(-delta, lf_materials_bag_get_total(self->bag, name)),
+			                      NULL);
+		return;
+	}
+	count = MAX(0, lf_gear_get_material(self, name) + delta);
+	if (count == 0)
+		g_hash_table_remove(self->materials, name);
+	else
+		g_hash_table_insert(self->materials, g_strdup(name), GINT_TO_POINTER(count));
+}
+
+void
+lf_gear_set_materials_bag(
+	LfGear         *self,
+	LfMaterialsBag *bag
+){
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+
+	g_return_if_fail(LF_IS_GEAR(self));
+	g_return_if_fail(bag == NULL || LF_IS_MATERIALS_BAG(bag));
+
+	if (bag == self->bag)
+		return;
+	if (bag != NULL)
+		g_object_ref(bag);
+	g_clear_object(&self->bag);
+	self->bag = bag;
+	if (bag == NULL)
+		return;
+	/* what was salvaged before moves into the bag */
+	g_hash_table_iter_init(&iter, self->materials);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		lf_materials_bag_add(bag, (const gchar *)key, LF_ITEM_TIER_COMMON, GPOINTER_TO_INT(value));
+	g_hash_table_remove_all(self->materials);
+}
+
+LfMaterialsBag *
+lf_gear_get_materials_bag(LfGear *self)
+{
+	g_return_val_if_fail(LF_IS_GEAR(self), NULL);
+	return self->bag;
 }
 
 void
@@ -1201,16 +1267,10 @@ lf_gear_add_material(
 	const gchar *name,
 	gint         delta
 ){
-	gint count;
-
 	g_return_if_fail(LF_IS_GEAR(self));
 	g_return_if_fail(name != NULL && name[0] != '\0');
 
-	count = MAX(0, lf_gear_get_material(self, name) + delta);
-	if (count == 0)
-		g_hash_table_remove(self->materials, name);
-	else
-		g_hash_table_insert(self->materials, g_strdup(name), GINT_TO_POINTER(count));
+	add_material_tiered(self, name, LF_ITEM_TIER_COMMON, delta);
 }
 
 /* g_ptr_array_sort() order of two strings */
@@ -1231,6 +1291,8 @@ lf_gear_get_material_names(LfGear *self)
 
 	g_return_val_if_fail(LF_IS_GEAR(self), NULL);
 
+	if (self->bag != NULL)
+		return lf_materials_bag_get_materials(self->bag);
 	names = g_ptr_array_new_with_free_func(g_free);
 	g_hash_table_iter_init(&iter, self->materials);
 	while (g_hash_table_iter_next(&iter, &key, NULL))
@@ -1444,7 +1506,8 @@ lf_gear_salvage(
 	tier = lf_item_get_tier(item);
 	count = d->salvage[tier - LF_ITEM_TIER_POOR];
 	take_away(player, item);
-	lf_gear_add_material(self, material, count);
+	/* M13: the bag keeps the salvaged piece's tier on its scrap */
+	add_material_tiered(self, material, tier, count);
 	return count;
 }
 
@@ -2022,6 +2085,10 @@ lf_gear_reset(LfGear *self)
 	memset(self->codex, 0, sizeof(self->codex));
 	g_ptr_array_set_size(self->legendaries, 0);
 	g_hash_table_remove_all(self->materials);
+	/* M13: a restore or a new game empties the bag too (the professions
+	 * section, loaded after "gear", fills it again) */
+	if (self->bag != NULL)
+		lf_materials_bag_clear(self->bag);
 	g_signal_emit(self, signals[SIGNAL_CODEX_CHANGED], 0);
 }
 

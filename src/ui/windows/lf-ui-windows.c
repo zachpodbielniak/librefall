@@ -820,6 +820,13 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M11 (U11.1) */
 	case LF_UI_WINDOW_KIND_LOOT_CODEX:
 		return LF_UI_LOOT_CODEX_WINDOW_NAME;
+	/* M13 (U13.1) */
+	case LF_UI_WINDOW_KIND_PROFESSIONS:
+		return LF_UI_PROFESSIONS_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_RECIPES:
+		return LF_UI_RECIPES_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_MATERIALS_BAG:
+		return LF_UI_MATERIALS_BAG_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1639,7 +1646,9 @@ lf_ui_windows_install(
 	    /* M8 (U8.8): the way-out and pin compass marks, the pin's label */
 	    !lf_ui_explore_install(ui, session, &local) ||
 	    /* M11 (U11.1): the pickup banner (the codex is built on first open) */
-	    !lf_ui_gear_install(ui, session, &local)) {
+	    !lf_ui_gear_install(ui, session, &local) ||
+	    /* M13 (U13.1): the fishing HUD (the windows are built on first open) */
+	    !lf_ui_professions_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1948,6 +1957,11 @@ lf_ui_windows_handle_action(
 
 	/* M11 (U11.1): the loot codex (Apostrophe) */
 	if (lf_ui_gear_handle_action(ui, action))
+		return TRUE;
+
+	/* M13 (U13.1): professions (G), the materials bag (CapsLock), the
+	 * fish key striking a craft */
+	if (lf_ui_professions_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

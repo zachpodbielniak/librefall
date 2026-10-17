@@ -198,3 +198,12 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =dfmod.disabled= | list of strings | =[]= |  | .dfmod bundles (file names without .dfmod, any case) that are never loaded |
 | =morrowind.path= | string | =null= |  | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | boolean | =true= |  | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
+| =professions.enabled= | boolean | =false= |  | Professions: gathering, crafting at stations, recipes, ranks and the materials bag (M13) |
+| =professions.gather-nodes= | boolean | =true= |  | Place ore veins in dungeons and herbs, wood and stone outside by climate (with professions on) |
+| =professions.timing-acts= | boolean | =true= |  | A craft is a timing act: strike while the marker is in the zone (off: every craft counts as good) |
+| =professions.stations-anywhere= | boolean | =false= |  | Craft anywhere, without the recipe's station |
+| =professions.bag-weight= | number | =0= | 0 .. 1 | How much of the materials bag's weight counts against encumbrance (0: weightless, 1: full) |
+| =professions.auto-skin= | boolean | =true= |  | Skin a slain beast when its body is opened (with skinning learned) |
+| =fishing.enabled= | boolean | =false= |  | Fishing: cast near water with the fish key, catches by water, climate, time and bait (M13) |
+| =fishing.repeat= | enum | =toggle= | off, hold, toggle | How the fish key repeats: off (one cast a press), hold (cast again while held), toggle (cast again until pressed again or cancelled) |
+| =fishing.timing-act= | boolean | =true= |  | A bite shows a timing act: reel while the marker is in the zone for a sure catch (off: the skill alone decides) |

@@ -1734,6 +1734,10 @@ create_m7(LfSession *self)
 	/* U11.1: gear tiers on generated loot (loot.tiers), the codex and the
 	 * services' materials (save section "gear"), the worn affixes' fold */
 	lf_gear_attach(self);
+	/* U13.1: professions (save section "professions", the materials bag
+	 * that takes over the gear's materials) and fishing */
+	lf_professions_attach(self);
+	lf_fishing_attach(self);
 }
 
 /*
