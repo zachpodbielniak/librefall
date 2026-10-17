@@ -38,6 +38,7 @@
 
 #include "librefall.h"
 #include "ui/windows/lf-ui-windows-private.h"
+#include "ui/windows/gear/lf-ui-gear-private.h"
 #include "ui/windows/magic/lf-ui-magic-private.h"
 #include "economy/lf-economy-private.h"
 
@@ -137,7 +138,8 @@ enum {
 	TR_INFO,
 	TR_SELECT,
 	TR_POPUP_YES,
-	TR_POPUP_NO
+	TR_POPUP_NO,
+	TR_JUNK           /* M11: the junk filter fills the basket */
 };
 
 /* what the open question confirms */
@@ -169,6 +171,8 @@ static const TradeRect trade_wagon = { "TradeWindowWagon", 4.0f, 4.0f, 31.0f, 14
 static const TradeRect trade_info = { "TradeWindowInfo", 4.0f, 26.0f, 31.0f, 14.0f, "Info" };
 static const TradeRect trade_select = { "TradeWindowSelect", 4.0f, 48.0f, 31.0f, 14.0f, "Select" };
 static const TradeRect trade_steal = { "TradeWindowSteal", 4.0f, 102.0f, 31.0f, 14.0f, "Steal" };
+/* M11: selling, with loot.tiers: every junk item into the basket */
+static const TradeRect trade_junk = { "TradeWindowJunk", 4.0f, 80.0f, 31.0f, 14.0f, "Junk" };
 static const TradeRect trade_mode_action = { "TradeWindowAction", 4.0f, 124.0f, 31.0f, 14.0f, NULL };
 static const TradeRect trade_clear = { "TradeWindowClear", 4.0f, 146.0f, 31.0f, 14.0f, "Clear" };
 
@@ -267,6 +271,14 @@ trade_cutout(
 	return g_strdup_printf("classic:%s#%d,%d,%d,%d", file, (gint)(rect->x + dx), (gint)(rect->y + dy),
 	                       (gint)rect->w, (gint)rect->h);
 }
+
+/*
+ * select_junk:
+ * M11 (U11.1): the junk filter.  Every junk item of the player's
+ * (poor tier or marked, not locked, cursed or worn) that the shop buys
+ * goes into the basket; Sell sells them at once.
+ */
+static void select_junk(LfUiWindows *w, TradeState *state);
 
 static gboolean
 in_basket(
@@ -588,6 +600,7 @@ show_list(
 		if (i >= visible)
 			continue;
 		item = *scroll + i < count ? LF_ITEM(g_ptr_array_index(items, *scroll + i)) : NULL;
+		lf_ui_gear_border_show(w, row, item);
 		if (item == NULL) {
 			if (button != NULL) {
 				lf_ui_button_set_enabled(LF_UI_BUTTON(button), FALSE);
@@ -786,6 +799,9 @@ trade_refresh(LfUiWindows *w)
 	art_button_show(w, &trade_clear, classic, NULL, trade_clear.label);
 	art_button_show(w, &trade_exit, classic, NULL, trade_exit.label);
 	lf_ui_win_set_shown(w, trade_steal.name, state->mode == LF_TRADE_MODE_BUY);
+	lf_ui_win_set_shown(w, trade_junk.name,
+	                    (state->mode == LF_TRADE_MODE_SELL || state->mode == LF_TRADE_MODE_SELL_MAGIC) &&
+	                    lf_ui_gear_tiers_on(w));
 
 	/* --- cost and gold (SHOP00I0 has the words; numbers only over it) --- */
 	{
@@ -1122,6 +1138,9 @@ trade_action(
 		case TR_CLEAR:
 			g_ptr_array_set_size(state->basket, 0);
 			break;
+		case TR_JUNK:
+			select_junk(w, state);
+			break;
 		case TR_EXIT:
 			lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_TRADE);
 			return;
@@ -1191,6 +1210,42 @@ on_trade_requested(
 }
 
 /* an invisible button over the art at @rect of @parent */
+/* --- M11: the junk filter --- */
+
+static void
+select_junk(
+	LfUiWindows *w,
+	TradeState  *state
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GPtrArray) junk = NULL;
+	LfEntity *player;
+	LfShop *shop;
+	LfGear *gear;
+	guint added;
+	guint i;
+
+	session = lf_ui_windows_get_session(w);
+	player = session != NULL ? lf_economy_player(session) : NULL;
+	gear = session != NULL ? lf_gear_get_for_session(session) : NULL;
+	shop = trade_shop(session, state);
+	if (player == NULL || gear == NULL || shop == NULL)
+		return;
+	junk = lf_gear_collect_junk(gear, player);
+	added = 0;
+	for (i = 0; i < junk->len; i++) {
+		LfItem *item;
+
+		item = LF_ITEM(g_ptr_array_index(junk, i));
+		if (in_basket(state, item) || !lf_shop_accepts(shop, item))
+			continue;
+		g_ptr_array_add(state->basket, g_object_ref(item));
+		added++;
+	}
+	if (added == 0)
+		lf_ui_magic_popup_message(&state->popup, "You carry no junk this shop buys.", PENDING_NONE);
+}
+
 static LfUiFrame *
 rect_button(
 	LfUiWindows      *w,
@@ -1285,6 +1340,8 @@ build_list(
 		                           (remote ? TR_REMOTE_ROW : TR_LOCAL_ROW) + (gint)i, error);
 		if (frame == NULL)
 			return;
+		/* M11: the slot's border in its item's tier colour */
+		lf_ui_gear_border_build(w, row, frame, lf_ui_frame_get_level(frame) + 3, error);
 		child = lf_ui_win_make(w, "Texture", icon, frame, error);
 		if (child != NULL) {
 			lf_ui_frame_set_point(child, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 0.0f);
@@ -1442,6 +1499,7 @@ lf_ui_trade_window_create(
 	rect_button(w, actions, &trade_steal, TR_STEAL, &local);
 	rect_button(w, actions, &trade_mode_action, TR_ACTION, &local);
 	rect_button(w, actions, &trade_clear, TR_CLEAR, &local);
+	rect_button(w, actions, &trade_junk, TR_JUNK, &local);
 	rect_button(w, panel, &trade_exit, TR_EXIT, &local);
 	lf_ui_magic_popup_build(w, panel, &state->popup, trade_action, TR_POPUP_YES, TR_POPUP_NO,
 	                        TR_POPUP_NO, &local);

@@ -85,6 +85,11 @@ struct _LfMobileBillboard {
 	gfloat             timer;        /* seconds since the last frame step */
 	gboolean           transformed;  /* seducer finished its transformation */
 
+	/* M11 (U11.2): a special foe's size and glow, Meaner Monsters' size */
+	gfloat             scale;        /* 1: the record's own size */
+	gboolean           highlighted;
+	gfloat             highlight[3]; /* the glow's colour, 0 .. 1 */
+
 	/* presentation */
 	LrgBillboardBatch *batch;        /* one quad, created on first draw */
 	gboolean           warned;       /* missing texture logged once */
@@ -564,6 +569,7 @@ lf_mobile_billboard_new(
 	g_return_val_if_fail(definition != NULL, NULL);
 
 	self = (LfMobileBillboard *)g_object_new(LF_TYPE_MOBILE_BILLBOARD, NULL);
+	self->scale = 1.0f;
 	self->definition = lf_mobile_enemy_copy(definition);
 	self->gender = gender;
 	state = definition->has_idle ? LF_MOBILE_STATE_IDLE : LF_MOBILE_STATE_MOVE;
@@ -695,6 +701,9 @@ lf_mobile_billboard_get_size(
 		width = LF_MOBILE_BILLBOARD_DEFAULT_WIDTH;
 		height = LF_MOBILE_BILLBOARD_DEFAULT_HEIGHT;
 	}
+	/* M11: a special foe stands (and lies) larger */
+	width *= self->scale;
+	height *= self->scale;
 	if (out_width != NULL)
 		*out_width = width;
 	if (out_height != NULL)
@@ -929,6 +938,9 @@ lf_mobile_billboard_draw(
 		self->warned = TRUE;
 		return;
 	}
+	/* M11 (U11.2): a special foe's (or Meaner Monsters') size */
+	width *= self->scale;
+	height *= self->scale;
 
 	/* --- the quad --- */
 	position.x = entity_position[0];
@@ -954,11 +966,18 @@ lf_mobile_billboard_draw(
 	 * too) is lit per quad like the scene's flats
 	 */
 	glows = lf_mobile_billboard_get_glow(self, NULL, NULL);
-	lrg_billboard_batch_set_emissive(self->batch, 0, glows);
 	tint.r = 255;
 	tint.g = 255;
 	tint.b = 255;
 	tint.a = 255;
+	/* M11 (U11.2): an elite or a champion keeps its glow under any light */
+	if (self->highlighted && !self->corpse) {
+		glows = TRUE;
+		tint.r = (guint8)CLAMP(self->highlight[0] * 255.0f, 0.0f, 255.0f);
+		tint.g = (guint8)CLAMP(self->highlight[1] * 255.0f, 0.0f, 255.0f);
+		tint.b = (guint8)CLAMP(self->highlight[2] * 255.0f, 0.0f, 255.0f);
+	}
+	lrg_billboard_batch_set_emissive(self->batch, 0, glows);
 	if (lf_mobile_billboard_is_spectral(self)) {
 		tint.a = LF_MOBILE_BILLBOARD_SPECTRAL_ALPHA;
 		lrg_billboard_batch_set_alpha_cutoff(self->batch, 0.1f);
@@ -1012,4 +1031,55 @@ lf_mobile_billboard_release_gpu(LfMobileBillboard *self)
 	g_return_if_fail(LF_IS_MOBILE_BILLBOARD(self));
 
 	g_clear_object(&self->batch);
+}
+
+/* M11 (U11.2): the drawn size's factor, clamped to a sane range */
+void
+lf_mobile_billboard_set_scale(
+	LfMobileBillboard *self,
+	gfloat             scale
+){
+	g_return_if_fail(LF_IS_MOBILE_BILLBOARD(self));
+
+	if (!isfinite(scale))
+		scale = 1.0f;
+	self->scale = CLAMP(scale, 0.1f, 10.0f);
+}
+
+gfloat
+lf_mobile_billboard_get_scale(LfMobileBillboard *self)
+{
+	g_return_val_if_fail(LF_IS_MOBILE_BILLBOARD(self), 1.0f);
+
+	return self->scale;
+}
+
+/* M11 (U11.2): a glow colour (NULL: none), kept while alive */
+void
+lf_mobile_billboard_set_highlight(
+	LfMobileBillboard *self,
+	const gfloat      *rgb
+){
+	guint i;
+
+	g_return_if_fail(LF_IS_MOBILE_BILLBOARD(self));
+
+	self->highlighted = rgb != NULL;
+	for (i = 0; i < 3; i++)
+		self->highlight[i] = rgb != NULL ? CLAMP(rgb[i], 0.0f, 1.0f) : 0.0f;
+}
+
+gboolean
+lf_mobile_billboard_get_highlight(
+	LfMobileBillboard *self,
+	gfloat            *out_rgb
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_MOBILE_BILLBOARD(self), FALSE);
+
+	if (out_rgb != NULL)
+		for (i = 0; i < 3; i++)
+			out_rgb[i] = self->highlight[i];
+	return self->highlighted;
 }

@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "loot", "foes", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", NULL
 };
 
@@ -213,6 +213,30 @@ enum {
 	PROP_EXPLORE_LEVER_ECHO,
 	PROP_EXPLORE_LEVER_ECHO_SECONDS,
 
+	/* loot: (M11, U11.1) */
+	PROP_LOOT_TIERS,
+	PROP_LOOT_DROUGHT_PROTECTION,
+	PROP_LOOT_UNIDENTIFIED,
+	PROP_LOOT_CURSES,
+	PROP_LOOT_CREATURE_THEMES,
+	PROP_LOOT_BEAMS,
+	PROP_LOOT_BANNERS,
+
+	/* foes: (M11, U11.2) */
+	PROP_FOES_ELITES,
+	PROP_FOES_CHAMPIONS,
+	PROP_FOES_ELITE_CHANCE,
+	PROP_FOES_CHAMPION_CHANCE,
+	PROP_FOES_MIN_LEVEL,
+	PROP_FOES_ELITE_HEALTH,
+	PROP_FOES_ELITE_DAMAGE,
+	PROP_FOES_CHAMPION_HEALTH,
+	PROP_FOES_CHAMPION_DAMAGE,
+	PROP_FOES_GLOW,
+	PROP_FOES_PLAIN_LOOT_CAP,
+	PROP_FOES_MEANER_MONSTERS,
+	PROP_FOES_MEANER_SIZES,
+
 	/* saves: */
 	PROP_SAVES_DIR,
 	PROP_SAVES_AUTOSAVE,
@@ -367,7 +391,9 @@ static const DefaultBinding default_bindings[] = {
 	/* M8 (U8.8): a map pin where the player stands, the dungeon sense
 	 * pulse (only with explore.sense-pulse) */
 	{ "map-pin",                  { "Slash", NULL } },
-	{ "sense-pulse",              { "Backslash", NULL } }
+	{ "sense-pulse",              { "Backslash", NULL } },
+	/* M11 (U11.1): the loot codex (with loot.tiers) */
+	{ "loot-codex",               { "Apostrophe", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -2311,6 +2337,195 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_EXPLORE_LEVER_ECHO_SECONDS] = g_param_spec_double("explore-lever-echo-seconds", NULL,
 		"Seconds the lever echo marks what moved (M8)",
 		0.5, 60.0, 5.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-tiers:
+	 *
+	 * Gear tiers on generated loot.
+	 */
+	properties[PROP_LOOT_TIERS] = g_param_spec_boolean("loot-tiers", NULL,
+		"Gear tiers in World of Warcraft's colours on the loot of piles and bodies: item levels, "
+		"affixes, legendaries, sockets, sets, the loot codex and the item services (M11; "
+		"false: Daggerfall's loot)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-drought-protection:
+	 *
+	 * Bad-luck protection for tier rolls.
+	 */
+	properties[PROP_LOOT_DROUGHT_PROTECTION] = g_param_spec_boolean("loot-drought-protection", NULL,
+		"After a run of poor and common drops the odds of better tiers rise until one drops (M11)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-unidentified:
+	 *
+	 * Rare and better pieces drop unidentified.
+	 */
+	properties[PROP_LOOT_UNIDENTIFIED] = g_param_spec_boolean("loot-unidentified", NULL,
+		"Rare, epic and legendary pieces drop unidentified until scried (M11)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-curses:
+	 *
+	 * Cursed finds.
+	 */
+	properties[PROP_LOOT_CURSES] = g_param_spec_boolean("loot-curses", NULL,
+		"Some uncommon, rare and epic finds are cursed until a temple lifts it (M11)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-creature-themes:
+	 *
+	 * Creature-themed loot.
+	 */
+	properties[PROP_LOOT_CREATURE_THEMES] = g_param_spec_boolean("loot-creature-themes", NULL,
+		"Foes drop from their kind's own table (undead, orcs, daedra, people; beasts carry no "
+		"gear) and their signature legendaries (M11)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-beams:
+	 *
+	 * Beams of light over dropped loot.
+	 */
+	properties[PROP_LOOT_BEAMS] = g_param_spec_boolean("loot-beams", NULL,
+		"A beam of light in the best tier's colour over piles and bodies holding uncommon or "
+		"better gear (M11)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-banners:
+	 *
+	 * The pickup banner.
+	 */
+	properties[PROP_LOOT_BANNERS] = g_param_spec_boolean("loot-banners", NULL,
+		"A banner in the tier's colour when a rare or better piece is picked up (M11)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-elites:
+	 *
+	 * Elite foes.
+	 */
+	properties[PROP_FOES_ELITES] = g_param_spec_boolean("foes-elites", NULL,
+		"Now and then a freshly spawned foe is an elite: stronger, named \"Name the Epithet\", "
+		"glowing, with better loot (M11; false: Daggerfall's foes)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-champions:
+	 *
+	 * Champion foes.
+	 */
+	properties[PROP_FOES_CHAMPIONS] = g_param_spec_boolean("foes-champions", NULL,
+		"Rarely a freshly spawned foe is a champion with powers (swift, shielding, fire aura, "
+		"summoner, teleporter), named, glowing, with the best loot (M11)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-elite-chance:
+	 *
+	 * Per mille of eligible spawns that are elites.
+	 */
+	properties[PROP_FOES_ELITE_CHANCE] = g_param_spec_int("foes-elite-chance", NULL,
+		"Per mille of eligible foes that spawn as elites (M11)",
+		0, 1000, 50, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-champion-chance:
+	 *
+	 * Per mille of eligible spawns that are champions.
+	 */
+	properties[PROP_FOES_CHAMPION_CHANCE] = g_param_spec_int("foes-champion-chance", NULL,
+		"Per mille of eligible foes that spawn as champions, drawn before the elite chance (M11)",
+		0, 1000, 15, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-min-level:
+	 *
+	 * The lowest level a special foe has.
+	 */
+	properties[PROP_FOES_MIN_LEVEL] = g_param_spec_int("foes-min-level", NULL,
+		"Foes below this level are never elites or champions (M11)",
+		1, 100, 3, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-elite-health:
+	 *
+	 * An elite's health multiplier.
+	 */
+	properties[PROP_FOES_ELITE_HEALTH] = g_param_spec_double("foes-elite-health", NULL,
+		"An elite's health is its rolled health times this (M11)",
+		1.0, 20.0, 3.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-elite-damage:
+	 *
+	 * An elite's damage multiplier.
+	 */
+	properties[PROP_FOES_ELITE_DAMAGE] = g_param_spec_double("foes-elite-damage", NULL,
+		"An elite's blows do this many times their damage (M11)",
+		1.0, 10.0, 1.5, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-champion-health:
+	 *
+	 * A champion's health multiplier.
+	 */
+	properties[PROP_FOES_CHAMPION_HEALTH] = g_param_spec_double("foes-champion-health", NULL,
+		"A champion's health is its rolled health times this (M11)",
+		1.0, 20.0, 4.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-champion-damage:
+	 *
+	 * A champion's damage multiplier.
+	 */
+	properties[PROP_FOES_CHAMPION_DAMAGE] = g_param_spec_double("foes-champion-damage", NULL,
+		"A champion's blows do this many times their damage (M11)",
+		1.0, 10.0, 1.75, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-glow:
+	 *
+	 * Special foes glow.
+	 */
+	properties[PROP_FOES_GLOW] = g_param_spec_boolean("foes-glow", NULL,
+		"Elites glow gold and champions in their first power's colour, drawn a little larger (M11)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-plain-loot-cap:
+	 *
+	 * The best tier a plain foe drops.
+	 */
+	properties[PROP_FOES_PLAIN_LOOT_CAP] = g_param_spec_enum("foes-plain-loot-cap", NULL,
+		"With gear tiers, the best tier an ordinary foe's body holds (none: no cap); elites, "
+		"champions and bosses are not capped (M11)",
+		LF_TYPE_ITEM_TIER, LF_ITEM_TIER_NONE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-meaner-monsters:
+	 *
+	 * Meaner Monsters' stat table.
+	 */
+	properties[PROP_FOES_MEANER_MONSTERS] = g_param_spec_boolean("foes-meaner-monsters", NULL,
+		"Meaner Monsters (Ralzar, MIT): many monsters spawn with harder levels, health, armour and "
+		"blows, rats, bats and zombies weaker; the werewolf, wereboar and dragonling larger (M11)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-meaner-sizes:
+	 *
+	 * Meaner Monsters' larger sprites.
+	 */
+	properties[PROP_FOES_MEANER_SIZES] = g_param_spec_boolean("foes-meaner-sizes", NULL,
+		"With Meaner Monsters, the werewolf and the wereboar stand a fifth larger and the dragonling "
+		"two and a half times (M11)",
+		TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:
