@@ -1,0 +1,140 @@
+#+title: Replacement and added models
+#+description: glTF models that replace ARCH3D models by id, turn billboards into 3D models, or add named models for world-data overrides and scripts (M9, U9.3)
+#+authors: Zach Podbielniak
+#+categories: librefall mods m9
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* What it does
+
+A mod can bring 3D models in glTF 2.0 (=.glb= or =.gltf=) and librefall uses them wherever the original data would draw something:
+
+- *Replacement by model id*: =models/<id>.glb= replaces ARCH3D model =<id>= in every exterior block, dungeon block and interior.  It is drawn, and by default collided with, instead of the original; the original's layout data stays in charge (doors, prop placement, house prices).
+- *Billboard replacement*: =models/<archive>_<record>.glb= turns the flat TEXTURE.=<archive>= record =<record>= (a tree, a barrel, a lamp post) into a 3D model standing on the flat's base.
+- *Added models*: =models/<name>.glb= is the model =<name>=, which world-data overrides ([[file:../design/m9-contract.org][U9.5]]) and scripts (=lf.models.place=) place where they like.
+
+Models come from the mod's data overlay (the =data/= directory next to =mod.yaml=, see [[file:overview.org][overview.org]]), like replacement textures; the last mod loaded wins.  File and directory names ignore case.  A plain run has no model files and draws the base game unchanged.
+
+* File layout
+
+#+begin_example
+my-models/
+  mod.yaml
+  data/
+    models/
+      21004.glb            replaces ARCH3D model 21004
+      21004.yaml           its optional sidecar
+      504_1.glb            replaces the billboard TEXTURE.504 record 1
+      210_3-0.gltf         the same naming with Daggerfall Unity's "-0" flat suffix
+      market-stall.gltf    an added model named "market-stall"
+      market-stall.bin     its external buffer
+      stall-canvas.png     its texture
+#+end_example
+
+| File | Means | Looked up by |
+|------+-------+--------------|
+| =models/<id>.glb=, =models/<id>.gltf= | ARCH3D model =<id>= (decimal, as =lf-dump model= prints it) | =lf_assets_get_mesh()=, so every builder |
+| =models/<archive>_<record>.glb= / =.gltf= | the billboard TEXTURE.=<archive>= record =<record>= | =lf_scene_add_flat()= |
+| =models/<archive>_<record>-0.glb= / =.gltf= | the same (Daggerfall Unity's flat prefab name, =<archive>= zero-padded to three digits) | as above, after ours |
+| =models/<name>.glb= / =.gltf= | the added model =<name>=: letters, digits, =-=, =_= and =.= | =lf_model_registry_lookup()= |
+| =models/<stem>.yaml= | the sidecar of =<stem>.glb= or =<stem>.gltf= | read with the model |
+
+=.glb= wins over =.gltf= when both exist; the reader decides by content, not by extension.  Daggerfall Unity ships its replacement models as Unity prefabs inside =.dfmod= bundles, which this layer does not read (the =.dfmod= reader is U9.2's); the numbering by model id and the flat names are the same, so models exported from such a mod to glTF drop in under the same names.
+
+* Units, axes and orientation
+
+glTF uses metres with +Y up.  librefall's engine space is also +Y up with 1 unit = 1 metre = 40 Daggerfall units ([[file:../world/coordinates.org][world/coordinates.org]]), so a model's coordinates are taken as engine coordinates relative to the placement of the model it replaces: a point (x, y, z) of the file becomes the Daggerfall point (40 x, -40 y, -40 z), the exact inverse of =lf_coords_df_to_engine()=.  Engine +X is east and -Z is north.
+
+The easiest way to model a replacement in the right frame is to start from the original: =lf-dump model ARENA2/ARCH3D.BSA --record 21004 --out DIR= writes it as Wavefront OBJ in engine orientation and scale; import it into a modeller, build the new model over it, delete the original and export glTF with +Y up.  The new model then faces, sits and scales exactly like the old one.  Exporters that leave a different frame (a Z-up export, centimetres, a model facing the other way) are corrected with the sidecar.
+
+Billboard replacements stand on the flat's base point (the bottom centre of the billboard), so the model's origin should be at its foot.  Added models are placed by their origin.
+
+Front faces are glTF's counter-clockwise triangles; a mirroring node or sidecar scale reverses the winding so faces stay the right way out.  Node transforms of the scene are applied, skins, morph targets and animations are ignored (the bind pose is drawn), and point and line primitives are skipped.  Draco and meshopt compression and sparse accessors are not supported (the model falls back, see Failures).
+
+* Sidecar
+
+An optional =<stem>.yaml= next to the model adjusts it:
+
+#+begin_src yaml
+# models/21004.yaml
+scale: 0.01            # one number, or [x, y, z]; e.g. a centimetre export
+rotation: [-90, 0, 0]  # degrees about the engine X, then Y, then Z axes; e.g. a Z-up export
+offset: [0, 0.05, 0]   # engine units (metres), after scale and rotation
+collision: model       # model (the default) | original | none
+#+end_src
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =scale= | 1 | a number or three numbers; zero is refused, negative mirrors |
+| =rotation= | [0, 0, 0] | Euler angles in degrees, X applied first, then Y, then Z |
+| =offset= | [0, 0, 0] | added after scaling and rotating |
+| =collision= | =model= | =model=: the replacement's own triangles collide; =original=: the ARCH3D model's do (a decorative re-skin that must not change where the player can walk); =none=: nothing collides |
+
+A sidecar that does not parse, has a wrong shape or an unknown =collision= value is an error: the model falls back to the original rather than drawing misplaced.
+
+* Materials and textures
+
+Each glTF material is drawn in one of two ways:
+
+| Material | Drawn with | UVs |
+|----------+------------+-----|
+| named after a Daggerfall texture: =TEXTURE.210 [Index=3]= (Daggerfall Unity's material name), =TEXTURE.210_3= or =TEXTURE.210/3=, any case, an exporter's =.001= suffix allowed | that record, through the whole texture pipeline: texture packs (=textures/TEXTURE.210/3-0.png=), the =asset-texture= hook, climate and season swaps outside and the dungeon texture tables inside, window glow at night | 0 .. 1 spans the original record |
+| anything else | its base colour texture (embedded in the GLB, a =data:= URI or a PNG or JPEG next to the =.gltf=) times its base colour factor; no texture is the plain base colour | 0 .. 1 spans the image |
+
+Materials with =alphaMode= =MASK= or =BLEND= are point sampled, like billboards; others use the surface filter (=video.texture-filter=).  Metallic, roughness, normal, occlusion and emissive maps, =KHR_texture_transform= and vertex colours (=COLOR_0=) are not used.  A Daggerfall texture the data lacks is an error (the model falls back).
+
+Using Daggerfall texture names keeps a replacement in style with its surroundings and makes it follow the seasons; using its own images lets a model bring art the base game does not have.
+
+* Doors, collision and layout
+
+- *Doors* stay the original's: static doors are the faces of the original model's door textures (Daggerfall Unity keeps the original's doors too), so a replacement never moves, adds or removes a door.  Model the replacement's door where the original's is.
+- *Collision* follows the sidecar's =collision=; by default it is the replacement's own triangles, double-sided like every model.
+- *Layout* data reads the original: the height an interior prop stands at, the containers of furniture, the price of a house (its model radius).
+- *Billboard replacements* keep the flat's index, records, light and interaction: =lf_scene_set_flat_position()= moves the model and =lf_scene_set_flat_visible()= shows or hides it; its billboard never draws.  Its collision is added with the flat, so a flat spawned while playing (=lf.spawn_flat=) draws its model but does not collide.
+
+* Failures
+
+A replacement found by name that fails to load (a broken or truncated file, a Draco-compressed mesh, a bad sidecar, an unknown Daggerfall texture, a model without triangles) is reported once with a warning naming the file and the reason, and the original model (or the billboard) is used.  The explicit calls (=lf_model_registry_load_file()=, =lf_model_registry_lookup()=, =lf_scene_add_named_model()=) return the =GError= instead.
+
+* API
+
+| Function | Does |
+|----------+------|
+| =lf_assets_get_model_registry()= | the store's =LfModelRegistry= |
+| =lf_assets_get_mesh()= | the replacement in place of the ARCH3D model when one exists |
+| =lf_assets_get_flat_model()= | the model replacing a billboard, or =NULL= |
+| =lf_assets_get_named_model()= | an added model by name |
+| =lf_assets_clear_models()= | forgets every loaded model so changed files and registrations apply to scenes built afterwards |
+| =lf_model_registry_load_file()= | reads and converts one file (and its sidecar), uncached |
+| =lf_model_registry_find_file()= | =models/<stem>.glb= or =.gltf= in the overlays |
+| =lf_model_registry_set_replacement()=, =lf_model_registry_set_flat()=, =lf_model_registry_register()= | register a file for a model id, a billboard or a name, winning over the overlays' files |
+| =lf_model_registry_lookup()= | an added model (registered, then =models/<name>=) |
+| =lf_model_registry_get_replaced_count()=, =lf_model_registry_clear_cache()= | statistics; forgetting loaded models |
+| =lf_scene_add_model_mesh()=, =lf_scene_add_named_model()= | place a model on its own in a scene (with a transform, optionally colliding) |
+| =lf_scene_get_model_count()=, =lf_scene_get_model()=, =lf_scene_set_model_visible()=, =lf_scene_get_flat_model()= | the scene's own models and which flat each draws |
+| =lf_mesh_is_replacement()=, =lf_mesh_get_source()=, =lf_mesh_get_original()=, =lf_mesh_get_collision()=, =lf_mesh_get_collision_mesh()=, =lf_mesh_get_submesh_image()=, =lf_mesh_get_submesh_color()= | what a converted mesh carries |
+
+The glTF reading itself is libregnum's =LrgGltfGeometry= (=deps/libregnum/docs/modules/graphics/gltf-geometry.org=): headless, validated, scene-space triangles with normals, UVs, materials and decoded images.  =LfModelRegistry= converts its output into an =LfMesh= in Daggerfall units, one submesh per Daggerfall texture or per image material, every triangle a three-point face, so =LfModelBatch=, =LfCollisionGeometry= and every builder take it like an ARCH3D model.  Image materials upload through =lf_assets_get_image_texture()= and draw with their base colour as vertex colours.
+
+* Scripts
+
+=lf.models= ([[file:scripting-api.org][scripting-api.org]]) registers files from a script and places added models:
+
+#+begin_src lua
+-- a mod's main.lua: a statue in front of the player on every new scene
+lf.models.register("statue", "my-mod/data/statue.glb")
+lf.on("location-enter", "on_enter", 0)
+function on_enter(event)
+	local x, y, z = lf.player.position()
+	lf.models.place("statue", x + 3, y, z, 180)
+end
+#+end_src
+
+Files in =data/models/= need no script at all.
+
+* Tests
+
+- =tests/test-m9-models.c=: the conversion (units, axes, normals, winding, radius), Daggerfall-texture and image materials and their batch materials, a synthetic RDB block whose model 1000 is a cube (the batch draws 12 triangles, collision is the cube's 2 m box where the quad lay), an RMB building replaced with its door kept, sidecars (scale, rotation, offset, =collision= =none= and =original=, a mirror, broken sidecars), billboard replacements (index, base, collision, moving, hiding, the DFU name), named models (overlay, registration, bad and unknown names), malformed files falling back with a warning; the GLB cubes come from =tests/fixtures/lf-test-gltf.c=.
+- libregnum's =tests/test-gltf-geometry.c= covers the reader.
+- =tests/window/m9-models.lua= shows a replaced model, a billboard turned into a model and an added model in Privateer's Hold.

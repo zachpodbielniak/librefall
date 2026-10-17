@@ -318,7 +318,9 @@ lf_bank_get_house_price(
 	mesh = lf_assets_get_mesh(lf_session_get_assets(session), models[0].model_id_num, &error);
 	if (mesh == NULL)
 		return 0;
-	return (gint)(lf_mesh_get_radius(mesh) * (gfloat)bank_int("house-price-per-radius", 1280));
+	/* the original model's size: a replacement look never changes a price */
+	return (gint)(lf_mesh_get_radius(lf_mesh_get_original(mesh)) *
+	              (gfloat)bank_int("house-price-per-radius", 1280));
 }
 
 /*

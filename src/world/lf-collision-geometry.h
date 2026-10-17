@@ -112,7 +112,9 @@ lf_collision_geometry_append_triangle(
  *
  * Triangulates every submesh (lf_mesh_triangulate_submesh()), converts
  * the points with lf_coords_df_to_engine(), applies @transform and
- * appends the triangles.
+ * appends the triangles.  For a replacement model the triangles come
+ * from lf_mesh_get_collision_mesh(): its own (the default), the
+ * original ARCH3D model's, or none.
  *
  * Returns: the number of triangles appended
  */

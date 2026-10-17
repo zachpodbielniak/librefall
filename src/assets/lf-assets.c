@@ -6,6 +6,7 @@
  */
 
 #include "librefall.h"
+#include "assets/lf-model-registry-private.h"
 
 #include <libregnum.h>
 
@@ -38,6 +39,8 @@ struct _LfAssets {
 	GHashTable   *billboard_scales; /* archive << 16 | record -> gfloat[2] */
 	GHashTable   *broken;         /* replacement paths reported unreadable */
 	gint          sampling;       /* LrgTextureSampling of opaque textures */
+	LfModelRegistry *models;      /* replacement and added models (U9.3) */
+	GHashTable   *image_textures; /* material key -> GrlTexture* (U9.3) */
 };
 
 /* the texture filter names (LrgTextureSampling nicks) */
@@ -69,6 +72,9 @@ lf_assets_dispose(GObject *object)
 		g_hash_table_remove_all(self->meshes);
 	if (self->textures != NULL)
 		g_hash_table_remove_all(self->textures);
+	if (self->image_textures != NULL)
+		g_hash_table_remove_all(self->image_textures);
+	g_clear_object(&self->models);
 
 	G_OBJECT_CLASS(lf_assets_parent_class)->dispose(object);
 }
@@ -84,6 +90,7 @@ lf_assets_finalize(GObject *object)
 	g_hash_table_unref(self->textures);
 	g_hash_table_unref(self->billboard_scales);
 	g_hash_table_unref(self->broken);
+	g_hash_table_unref(self->image_textures);
 
 	G_OBJECT_CLASS(lf_assets_parent_class)->finalize(object);
 }
@@ -111,6 +118,9 @@ lf_assets_init(LfAssets *self)
 	self->broken = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	/* DFU MaterialReader: MainFilterMode Point, MipMaps true */
 	self->sampling = LRG_TEXTURE_SAMPLING_POINT_MIPMAPPED;
+	self->image_textures = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                             g_object_unref);
+	self->models = lf_model_registry_new(self);
 }
 
 LfAssets *
@@ -764,6 +774,9 @@ lf_assets_get_mesh(
 	guint32    model_id,
 	GError   **error
 ){
+	g_autoptr(GError) arch_error = NULL;
+	g_autoptr(GError) replace_error = NULL;
+	g_autoptr(LfMesh) original = NULL;
 	LfMesh *mesh;
 	LfArch3dFile *arch;
 
@@ -773,13 +786,23 @@ lf_assets_get_mesh(
 	if (mesh != NULL)
 		return mesh;
 
-	arch = lf_assets_get_arch3d(self, error);
-	if (arch == NULL)
-		return NULL;
+	/* the original first: a replacement keeps it for its layout, and it
+	 * is the fallback when the replacement fails to load */
+	arch = lf_assets_get_arch3d(self, &arch_error);
+	if (arch != NULL)
+		original = lf_arch3d_file_get_mesh_by_id(arch, model_id, &arch_error);
 
-	mesh = lf_arch3d_file_get_mesh_by_id(arch, model_id, error);
+	/* a mod's model file wins (docs/mods/models.org) */
+	mesh = lf_model_registry_get_replacement(self->models, model_id, original, &replace_error);
+	if (mesh == NULL && replace_error != NULL)
+		g_warning("assets: replacement for model %u: %s; using the original",
+		          model_id, replace_error->message);
 	if (mesh == NULL)
+		mesh = g_steal_pointer(&original);
+	if (mesh == NULL) {
+		g_propagate_error(error, g_steal_pointer(&arch_error));
 		return NULL;
+	}
 
 	g_hash_table_insert(self->meshes, GUINT_TO_POINTER(model_id), mesh);
 	return mesh;
@@ -790,4 +813,85 @@ lf_assets_clear_gpu(LfAssets *self)
 {
 	g_return_if_fail(LF_IS_ASSETS(self));
 	g_hash_table_remove_all(self->textures);
+	g_hash_table_remove_all(self->image_textures);
+}
+
+/* --- U9.3: replacement and added models (docs/mods/models.org) --- */
+
+LfModelRegistry *
+lf_assets_get_model_registry(LfAssets *self)
+{
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+	return self->models;
+}
+
+LfMesh *
+lf_assets_get_flat_model(
+	LfAssets *self,
+	guint     archive,
+	guint     record
+){
+	g_autoptr(GError) error = NULL;
+	LfMesh *mesh;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+
+	mesh = lf_model_registry_get_flat(self->models, archive, record, &error);
+	if (mesh == NULL && error != NULL)
+		g_warning("assets: model for flat TEXTURE.%03u record %u: %s; drawing the billboard",
+		          archive, record, error->message);
+	return mesh;
+}
+
+LfMesh *
+lf_assets_get_named_model(
+	LfAssets     *self,
+	const gchar  *name,
+	GError      **error
+){
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+	return lf_model_registry_lookup(self->models, name, error);
+}
+
+void
+lf_assets_clear_models(LfAssets *self)
+{
+	g_return_if_fail(LF_IS_ASSETS(self));
+	g_hash_table_remove_all(self->meshes);
+	lf_model_registry_clear_cache(self->models);
+}
+
+GrlTexture *
+lf_assets_get_image_texture(
+	LfAssets     *self,
+	const gchar  *key,
+	GrlImage     *image,
+	gboolean      cutout,
+	GError      **error
+){
+	GrlTexture *texture;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+	g_return_val_if_fail(key != NULL, NULL);
+	g_return_val_if_fail(GRL_IS_IMAGE(image), NULL);
+
+	texture = (GrlTexture *)g_hash_table_lookup(self->image_textures, key);
+	if (texture != NULL)
+		return texture;
+
+	texture = grl_texture_new_from_image(image);
+	if (texture == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "cannot upload the texture of %s (no graphics context?)", key);
+		return NULL;
+	}
+	/* sampled like the surfaces they sit among; cut-outs stay point
+	 * sampled as billboards do, so their edges do not bleed */
+	grl_texture_set_wrap(texture, GRL_TEXTURE_WRAP_REPEAT);
+	if (cutout)
+		grl_texture_set_filter(texture, GRL_TEXTURE_FILTER_POINT);
+	else
+		lrg_texture_set_sampling(texture, (LrgTextureSampling)self->sampling);
+	g_hash_table_insert(self->image_textures, g_strdup(key), texture);
+	return texture;
 }

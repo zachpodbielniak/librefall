@@ -54,6 +54,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 |--------+---------------|
 | =assets/lf-assets.h= | [[file:../assets/overview.org][assets/overview.org]] |
 | =assets/lf-model-batch.h= | [[file:../assets/overview.org][assets/overview.org]] |
+| =assets/lf-model-registry.h= | [[file:../mods/models.org][mods/models.org]] |
 
 * =src/audio/=
 

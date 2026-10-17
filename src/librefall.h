@@ -463,6 +463,9 @@
 #include "replace/lf-overhauls.h"
 #include "ui/windows/overhauls/lf-ui-overhauls-window.h"
 
+/* M9 (U9.3): replacement and added models (also included by lf-assets.h) */
+#include "assets/lf-model-registry.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

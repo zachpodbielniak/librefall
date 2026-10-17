@@ -24,10 +24,16 @@ A mod is a directory with a =mod.yaml= inside.  Copy it into =~/.local/share/lib
     main.lua          the entry point (scripts)
     data/             files layered over ARENA2 (optional)
       textures/TEXTURE.210/3-0.png
+      models/21004.glb    a glTF model replacing ARCH3D model 21004
+      models/504_1.glb    a 3D model in place of the billboard TEXTURE.504 record 1
     ui/, scripts/     a UI addon's frame files and scripts
 #+end_example
 
 More directories can be searched with =mods.search-paths=; a mod in =~/.local/share/librefall/mods= wins over one with the same id elsewhere.  The order in which mods load follows their declared dependencies (=dependencies=, =load_after=, =load_before=), then =priority=.
+
+** 3D models
+
+A mod's =data/models/= folder holds glTF 2.0 models (=.glb= or =.gltf=): =<id>.glb= replaces the ARCH3D model with that id everywhere it appears, =<archive>_<record>.glb= turns a billboard into a 3D model standing where it stood, and any other name is an added model a world-data override or a script places.  Models are in metres with +Y up, like an =lf-dump model --out= export; an optional =<name>.yaml= next to a model scales, turns or lifts it and chooses its collision.  Materials named like =TEXTURE.210 [Index=3]= draw that Daggerfall texture (with texture packs and the seasons); others draw their own image.  Doors stay where the original model had them.  A model that cannot be read is skipped with a warning in the log and the original is drawn.  The details, with the naming table and the sidecar keys, are in [[file:../mods/models.org][mods/models.org]].
 
 * Listing, enabling, disabling
 

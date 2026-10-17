@@ -243,7 +243,9 @@ lf_scene_get_models(LfScene *self);
  * @error: return location for a #GError
  *
  * Adds an upright, animated billboard sized from its texture record
- * (lf_assets_get_billboard_size()).
+ * (lf_assets_get_billboard_size()).  When a mod replaces the billboard
+ * with a 3D model (lf_assets_get_flat_model()), the model stands on the
+ * flat's base instead and collides (lf_scene_get_flat_model()).
  *
  * Returns: %TRUE when added (or deliberately skipped by a hook)
  */
@@ -662,6 +664,116 @@ void
 lf_scene_draw(
 	LfScene      *self,
 	const gfloat *camera_position
+);
+
+/* --- M9 (U9.3): added models and billboard replacements --- */
+
+/**
+ * lf_scene_add_model_mesh:
+ * @self: an #LfScene
+ * @mesh: a model (usually a replacement or added model,
+ *   docs/mods/models.org)
+ * @engine: (nullable): engine-space placement of the model's origin;
+ *   %NULL for the identity
+ * @collide: append its collision (lf_mesh_get_collision_mesh()) to the
+ *   static collision sink
+ * @error: return location for a #GError
+ *
+ * Places a model that draws on its own (not merged into the static
+ * batch), so it can be hidden; the world-data layer and scripts use it
+ * for added models.  Collision only takes effect for models added while
+ * the scene is built, before its collision world is made.
+ *
+ * Returns: the model's index (lf_scene_get_model()), or -1 with @error
+ *   when its textures cannot be resolved
+ */
+gint
+lf_scene_add_model_mesh(
+	LfScene            *self,
+	LfMesh             *mesh,
+	const LfTransform  *engine,
+	gboolean            collide,
+	GError            **error
+);
+
+/**
+ * lf_scene_add_named_model:
+ * @self: an #LfScene
+ * @name: an added model's name (lf_model_registry_lookup())
+ * @engine: (nullable): engine-space placement
+ * @collide: as for lf_scene_add_model_mesh()
+ * @error: return location for a #GError
+ *
+ * Looks the model up through the asset store, then as
+ * lf_scene_add_model_mesh().
+ *
+ * Returns: the model's index, or -1 with @error
+ */
+gint
+lf_scene_add_named_model(
+	LfScene            *self,
+	const gchar        *name,
+	const LfTransform  *engine,
+	gboolean            collide,
+	GError            **error
+);
+
+/**
+ * lf_scene_get_model_count:
+ * @self: an #LfScene
+ *
+ * Returns: the models placed with lf_scene_add_model_mesh() or drawn in
+ *   place of a billboard
+ */
+guint
+lf_scene_get_model_count(LfScene *self);
+
+/**
+ * lf_scene_get_model:
+ * @self: an #LfScene
+ * @index: model index
+ * @engine: (out caller-allocates) (optional): its placement
+ *
+ * Returns: (transfer none) (nullable): the model, or %NULL when @index
+ *   is out of range
+ */
+LfMesh *
+lf_scene_get_model(
+	LfScene     *self,
+	guint        index,
+	LfTransform *engine
+);
+
+/**
+ * lf_scene_set_model_visible:
+ * @self: an #LfScene
+ * @index: model index
+ * @visible: whether it draws
+ */
+void
+lf_scene_set_model_visible(
+	LfScene  *self,
+	guint     index,
+	gboolean  visible
+);
+
+/**
+ * lf_scene_get_flat_model:
+ * @self: an #LfScene
+ * @flat: flat index
+ *
+ * A flat whose billboard a mod replaced with a 3D model
+ * (lf_assets_get_flat_model()) keeps its index, records, position and
+ * visibility; the model draws in its place (moving and hiding with it)
+ * and its billboard never draws.
+ *
+ * Returns: the index of the model drawing the flat, or -1 when it is a
+ *   billboard
+ */
+gint
+lf_scene_get_flat_model(
+	LfScene *self,
+	guint    flat
 );
 
 G_END_DECLS

@@ -24,8 +24,11 @@
 #include <string.h>
 
 typedef struct {
-	guint archive;
-	guint record;
+	guint     archive;
+	guint     record;
+	GrlImage *image;     /* own texture of a replacement material, nullable */
+	gchar    *material;  /* its key */
+	gboolean  cutout;
 } MaterialKey;
 
 struct _LfModelBatch {
@@ -34,6 +37,7 @@ struct _LfModelBatch {
 	LfAssets       *assets;
 	LrgStaticBatch *batch;
 	GHashTable     *materials;   /* guint key (archive << 8 | record) -> material id + 1 */
+	GHashTable     *image_materials; /* material key -> material id + 1 */
 	GArray         *keys;        /* MaterialKey, indexed by material id */
 	guint           triangles;
 	gboolean        climate_apply;
@@ -45,6 +49,16 @@ struct _LfModelBatch {
 };
 
 G_DEFINE_FINAL_TYPE(LfModelBatch, lf_model_batch, G_TYPE_OBJECT)
+
+static void
+material_key_clear(gpointer data)
+{
+	MaterialKey *mk;
+
+	mk = (MaterialKey *)data;
+	g_clear_object(&mk->image);
+	g_clear_pointer(&mk->material, g_free);
+}
 
 static void
 lf_model_batch_dispose(GObject *object)
@@ -65,6 +79,7 @@ lf_model_batch_finalize(GObject *object)
 
 	self = LF_MODEL_BATCH(object);
 	g_hash_table_unref(self->materials);
+	g_hash_table_unref(self->image_materials);
 	g_array_unref(self->keys);
 
 	G_OBJECT_CLASS(lf_model_batch_parent_class)->finalize(object);
@@ -85,7 +100,9 @@ lf_model_batch_init(LfModelBatch *self)
 {
 	self->batch = lrg_static_batch_new();
 	self->materials = g_hash_table_new(g_direct_hash, g_direct_equal);
-	self->keys = g_array_new(FALSE, FALSE, sizeof(MaterialKey));
+	self->keys = g_array_new(FALSE, TRUE, sizeof(MaterialKey));
+	g_array_set_clear_func(self->keys, material_key_clear);
+	self->image_materials = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->triangles = 0;
 	self->climate_apply = FALSE;
 	self->climate_base = LF_CLIMATE_BASE_TEMPERATE;
@@ -205,10 +222,38 @@ material_for(
 	if (stored != NULL)
 		return GPOINTER_TO_UINT(stored) - 1;
 
+	memset(&mk, 0, sizeof(mk));
 	mk.archive = archive;
 	mk.record = record;
 	g_array_append_val(self->keys, mk);
 	g_hash_table_insert(self->materials, GUINT_TO_POINTER(key),
+	                    GUINT_TO_POINTER(self->keys->len));
+	return self->keys->len - 1;
+}
+
+/* the material of a replacement submesh that brings its own image */
+static guint
+image_material_for(
+	LfModelBatch *self,
+	const gchar  *material,
+	GrlImage     *image,
+	gboolean      cutout
+){
+	gpointer stored;
+	MaterialKey mk;
+
+	stored = g_hash_table_lookup(self->image_materials, material);
+	if (stored != NULL)
+		return GPOINTER_TO_UINT(stored) - 1;
+
+	memset(&mk, 0, sizeof(mk));
+	mk.archive = LF_MESH_NO_TEXTURE;
+	mk.record = LF_MESH_NO_TEXTURE;
+	mk.image = (GrlImage *)g_object_ref(image);
+	mk.material = g_strdup(material);
+	mk.cutout = cutout;
+	g_array_append_val(self->keys, mk);
+	g_hash_table_insert(self->image_materials, g_strdup(material),
 	                    GUINT_TO_POINTER(self->keys->len));
 	return self->keys->len - 1;
 }
@@ -233,6 +278,8 @@ lf_model_batch_add_mesh(
 		guint w;
 		guint h;
 
+		if (lf_mesh_get_submesh_image(mesh, s, NULL, NULL) != NULL)
+			continue;   /* normalized UVs, its own texture */
 		lf_mesh_get_submesh_texture(mesh, s, &archive, &record);
 		if (!lf_assets_get_texture_size(self->assets, archive, record, &w, &h, error))
 			return FALSE;
@@ -244,6 +291,12 @@ lf_model_batch_add_mesh(
 		g_autofree gfloat *positions = NULL;
 		g_autofree gfloat *normals = NULL;
 		g_autofree gfloat *texcoords = NULL;
+		g_autofree guint8 *colors = NULL;
+		GrlImage *image;
+		const gchar *material_key;
+		gboolean cutout;
+		guint8 rgba[4];
+		guint material;
 		guint archive;
 		guint record;
 		guint w;
@@ -253,7 +306,16 @@ lf_model_batch_add_mesh(
 		guint i;
 
 		lf_mesh_get_submesh_texture(mesh, s, &archive, &record);
-		lf_assets_get_texture_size(self->assets, archive, record, &w, &h, NULL);
+		image = lf_mesh_get_submesh_image(mesh, s, &material_key, &cutout);
+		if (image != NULL) {
+			/* a replacement's own texture: UVs are already 0 .. 1 */
+			w = 1;
+			h = 1;
+			material = image_material_for(self, material_key, image, cutout);
+		} else {
+			lf_assets_get_texture_size(self->assets, archive, record, &w, &h, NULL);
+			material = material_for(self, drawn_archive(self, archive, record), record);
+		}
 		pts = lf_mesh_get_submesh_points(mesh, s, &n_points);
 		indices = lf_mesh_triangulate_submesh(mesh, s, &n_indices);
 		if (n_points == 0 || n_indices == 0)
@@ -278,11 +340,18 @@ lf_model_batch_add_mesh(
 			texcoords[i * 2 + 1] = pts[i].v / (gfloat)h;
 		}
 
-		if (!lrg_static_batch_add_mesh(self->batch, positions, normals, texcoords, NULL,
+		/* a replacement material's base colour, as vertex colours (the
+		 * batch keys chunks by texture alone) */
+		lf_mesh_get_submesh_color(mesh, s, rgba);
+		if (rgba[0] != 255 || rgba[1] != 255 || rgba[2] != 255 || rgba[3] != 255) {
+			colors = g_new(guint8, (gsize)n_points * 4);
+			for (i = 0; i < n_points; i++)
+				memcpy(&colors[i * 4], rgba, 4);
+		}
+
+		if (!lrg_static_batch_add_mesh(self->batch, positions, normals, texcoords, colors,
 		                               n_points, indices, n_indices, transform,
-		                               material_for(self, drawn_archive(self, archive, record),
-		                                            record),
-		                               layer, error))
+		                               material, layer, error))
 			return FALSE;
 		self->triangles += n_indices / 3;
 	}
@@ -337,6 +406,18 @@ lf_model_batch_get_material_texture(
 	return TRUE;
 }
 
+const gchar *
+lf_model_batch_get_material_key(
+	LfModelBatch *self,
+	guint         material
+){
+	g_return_val_if_fail(LF_IS_MODEL_BATCH(self), NULL);
+
+	if (material >= self->keys->len)
+		return NULL;
+	return g_array_index(self->keys, MaterialKey, material).material;
+}
+
 guint
 lf_model_batch_get_triangle_count(LfModelBatch *self)
 {
@@ -366,6 +447,15 @@ lf_model_batch_upload(
 		g_autoptr(GError) tex_error = NULL;
 
 		mk = &g_array_index(self->keys, MaterialKey, m);
+		if (mk->image != NULL) {
+			texture = lf_assets_get_image_texture(self->assets, mk->material, mk->image,
+			                                      mk->cutout, &tex_error);
+			if (texture == NULL)
+				g_warning("model batch: %s: %s", mk->material, tex_error->message);
+			else
+				lrg_static_batch_set_material_texture(self->batch, m, texture);
+			continue;
+		}
 		texture = lf_assets_get_texture(self->assets, mk->archive, mk->record, 0,
 		                                FALSE, &tex_error);
 		if (texture == NULL) {

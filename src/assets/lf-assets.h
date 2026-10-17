@@ -20,6 +20,7 @@
 #include "formats/lf-palette.h"
 #include "formats/lf-texture-file.h"
 #include "formats/lf-arch3d-file.h"
+#include "assets/lf-model-registry.h"
 
 G_BEGIN_DECLS
 
@@ -334,6 +335,12 @@ lf_assets_get_arch3d(
  * @model_id: ARCH3D object id
  * @error: return location for a #GError
  *
+ * A mod's replacement file for @model_id (=models/<id>.glb= or
+ * =.gltf= in an overlay, or one registered with
+ * lf_model_registry_set_replacement()) is returned in place of the
+ * ARCH3D model; a replacement that fails to load is reported with
+ * g_warning() and the original is used (docs/mods/models.org).
+ *
  * Returns: (transfer none) (nullable): the cached decoded model
  */
 LfMesh *
@@ -414,6 +421,86 @@ lf_assets_load_cif_replacement(
  */
 void
 lf_assets_clear_gpu(LfAssets *self);
+
+/**
+ * lf_assets_get_model_registry:
+ * @self: an #LfAssets
+ *
+ * Returns: (transfer none): the registry of replacement and added
+ *   models (M9, U9.3)
+ */
+LfModelRegistry *
+lf_assets_get_model_registry(LfAssets *self);
+
+/**
+ * lf_assets_get_flat_model:
+ * @self: an #LfAssets
+ * @archive: TEXTURE archive of a billboard
+ * @record: record in the archive
+ *
+ * The 3D model a mod puts in place of a billboard
+ * (lf_model_registry_get_flat()); a file that fails to load is reported
+ * with g_warning() and the flat stays a billboard.
+ *
+ * Returns: (transfer none) (nullable): the model, or %NULL
+ */
+LfMesh *
+lf_assets_get_flat_model(
+	LfAssets *self,
+	guint     archive,
+	guint     record
+);
+
+/**
+ * lf_assets_get_named_model:
+ * @self: an #LfAssets
+ * @name: an added model's name
+ * @error: return location for a #GError
+ *
+ * As lf_model_registry_lookup().
+ *
+ * Returns: (transfer none) (nullable): the model
+ */
+LfMesh *
+lf_assets_get_named_model(
+	LfAssets     *self,
+	const gchar  *name,
+	GError      **error
+);
+
+/**
+ * lf_assets_clear_models:
+ * @self: an #LfAssets
+ *
+ * Drops every cached model (ARCH3D and replacement) and the registry's
+ * cache, so scenes built afterwards pick up model files and
+ * registrations that changed.
+ */
+void
+lf_assets_clear_models(LfAssets *self);
+
+/**
+ * lf_assets_get_image_texture:
+ * @self: an #LfAssets
+ * @key: cache key, e.g. a replacement submesh's material key
+ * @image: the image to upload on first use
+ * @cutout: point sample (cut-out materials) instead of the surface filter
+ * @error: return location for a #GError
+ *
+ * Uploads (once per @key) the own texture of a replacement material
+ * (lf_mesh_get_submesh_image()).  Requires a graphics context; dropped
+ * by lf_assets_clear_gpu().
+ *
+ * Returns: (transfer none) (nullable): the cached texture
+ */
+GrlTexture *
+lf_assets_get_image_texture(
+	LfAssets     *self,
+	const gchar  *key,
+	GrlImage     *image,
+	gboolean      cutout,
+	GError      **error
+);
 
 G_END_DECLS
 
