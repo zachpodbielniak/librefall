@@ -36,10 +36,12 @@ Pause (Escape twice) or the title menu, *Options*.  Seven pages:
 | Controls | mouse sensitivity, invert look, head bobbing, toggle sneak, weapon hand, swing mode, swing sensitivity, camera recoil, start camera *, gamepad, stick dead zone, mouse smoothing, bow drawback, stick look speed, stick pointer speed, stick full speed |
 | Keys | every action and its keys ([[file:controls.org][controls.org]]) |
 | Gameplay | start in the dungeon, skip the intro, skip character creation, quick character, start pixel, tutorial, illegal rest warning, the wagon at dungeon exits, the large HUD docked, its undocked size and place, the weapon above it |
-| Enhance | dungeon and night darkness, the player's light, torches from items, the loiter limit, enemy infighting, enhanced combat AI, near-death warning, bow in the left hand, dungeon textures, smaller dungeons, varied random enemies |
+| Enhance | dungeon and night darkness, the player's light, torches from items, the loiter limit, enemy infighting, enhanced combat AI, near-death warning, bow in the left hand, dungeon textures, smaller dungeons, varied random enemies, replacement packs * |
 | Look | the colour preset, brightness, gamma, contrast, colour strength, warmth, the dungeon and night light floors; the way-out compass, the dungeon sense and its cooldown, the lever echo (M8; [[file:../look/colour.org][look/colour.org]], [[file:../explore/00_index.org][explore/]]) |
 
 Click a row (or its arrows) to step its value; the arrows at the right edge scroll a page with more options than fit (Controls, Keys).  Every change applies at once and is saved to =~/.config/librefall/config.yaml=; options marked * are read at start-up and take effect at the next start.  Only what you changed in the window is written: the other keys of your file and this run's command line overrides are left as they were.  A =config.yaml= that does not parse is never overwritten (the window says "Not saved").
+
+The *Overhauls* button at the bottom opens the replacement pack picker ([[file:overhauls.org][overhauls.org]]).
 
 The window covers the options a player changes often; everything below can be set in =config.yaml= or with =-s=.
 
@@ -349,6 +351,17 @@ Mods and UI addons ([[file:mods.org][mods.org]]).  =--no-mods= turns everything 
 | =mods.search-paths= | =[]= | list of strings | Extra mod directories (searched after $XDG_DATA_HOME/librefall/mods) |
 | =mods.disabled= | =[]= | list of strings | Mod ids that are never loaded |
 | =mods.builtin-enabled= | =[]= | list of strings | Built-in mods (shipped in data/mods) that are switched on; the others stay off ([[file:mods.org][mods.org]], "Built-in mods") |
+
+** =replacements=
+
+Daggerfall Unity loose-file packs: textures, UI art, sounds, music and fonts you own ([[file:overhauls.org][overhauls.org]]).  The Overhauls picker writes =order= and =disabled=.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =replacements.enabled= | =true= | boolean | Use the Daggerfall Unity loose-file packs (textures, UI art, sounds, music, fonts) of replacements.dir; off mounts none (mods still bring their own files) |
+| =replacements.dir= | =null= | string | The directory of replacement packs, one subdirectory per pack in Daggerfall Unity's StreamingAssets layout (null: $XDG_DATA_HOME/librefall/replacements; a set directory must exist) |
+| =replacements.order= | =[]= | list of strings | Pack ids in their order, the one that wins first (the Overhauls window writes it); packs not named follow by id |
+| =replacements.disabled= | =[]= | list of strings | Pack ids that are switched off (the Overhauls window writes it) |
 
 ** =debug=
 

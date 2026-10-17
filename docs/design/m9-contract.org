@@ -1,0 +1,51 @@
+#+title: M9 contract: bring your own mods
+#+description: Units, ordering and shared rules of milestone 9 (v0.3.0): DFU loose files, sound, music and UI packs, the Overhauls picker, the .dfmod reader, glTF model replacement, the opt-in Morrowind readers, world-data replacement and localization
+#+authors: Zach Podbielniak
+#+categories: librefall design m9
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M9 ([[file:../roadmap.org][roadmap.org]], "Milestone 9: bring your own mods") lets players use the art and data they already own from their own disk, so librefall never redistributes what it may not ship: Daggerfall Unity loose-file packs and =.dfmod= bundles, replacement models, UI packs, translation packs, world-data overrides, and the opt-in Morrowind assets.  It ends at =v0.3.0= when every item of the roadmap's M9 list is reachable, documented and covered by tests, and the exit checks pass: =make test-arena2= loads a synthetic =.dfmod= and a world-data override and, when a Morrowind install is found, reads every NIF in =Morrowind.bsa=; a manual check with a user-supplied texture pack and translation pack.
+
+* How M9 runs
+
+As M8 ([[file:m8-contract.org][m8-contract.org]], "How M8 runs"): units run one after another on master, each editing the shared files it needs itself (=src/lf-enums.h= hook points append only, =docs/hooks/reference.org=, =src/config/lf-config.c= + =make regen=, =src/main.c=, =src/librefall.h=, the script API module table, the =lf-dump= command table), committing without bumping =config.mk=; generic engine work goes upstream into libregnum first, with its own tests and =docs/modules/*/index.org=.  Units that have no shared-file conflicts may run in a worktree in parallel with the end of M8 (U9.4 did); the integration merges them.  The milestone's last commit bumps =VERSION_MINOR= to 3 (=0.3.0=), is tagged =v0.3.0= and pushed with the tag ([[file:../../AGENTS.md][AGENTS.md]], Versioning).
+
+* Save conversion
+
+The M8 contract's rules apply unchanged ([[file:m8-contract.org][m8-contract.org]], "Save conversion (every milestone from M8 on)"): a save written by any earlier version must still load, converted step by step through =LrgSaveMigrator=; a unit that changes a saved layout raises that section's version (=LF_SAVE_VERSION_*=, =src/save/lf-save-migrations-private.h=) or the format version, registers the step in =src/save/lf-save-migrations.c=, and adds a hand-written old-layout fixture under =tests/fixtures/saves/= with a test that loads it.  New sections start at version 1.
+
+* Units
+
+| Unit | Scope |
+|------+-------|
+| U9.1 | DFU loose files and packs: =TEXTURE.nnn_r-f.png=, =Img/*.IMG.png=, =CifRci/*=, billboard =.xml= scale sidecars, sound replacement by DFU clip name, =.ogg= music replacement per song (=LrgMusicTrack=), UI packs (IMG / CIF / font art re-dressing the classic screens), the Overhauls picker (texture, sound, UI) |
+| U9.2 | The =.dfmod= (UnityFS) bundle reader for texture, sound and data assets |
+| U9.3 | Model replacement and added models (glTF through libregnum) |
+| U9.4 | Morrowind assets, opt-in: =morrowind.path= and autodetection, readers for the TES3 BSA, ESM / ESP records (races, body parts, armour, clothing, weapons, creatures, NPCs), NIF meshes, KF animations and DDS textures, the conversion to renderable meshes, =lf-dump mw-*=, real-data tests |
+| U9.5 | The world-data replacement layer (DFU =WorldDataReplacement=): block, location and building overrides with tests |
+| U9.6 | Localization: =lrg-localization= string tables for the engine's own text, a language setting, DFU translation packs (=Text/*.csv=, =-LOC= quests and books, NameGen), a glyph atlas so the classic fonts draw non-ASCII text (libregnum TTF atlas work) |
+| U9.7 | Integration: the exit checks, every target, the roadmap and dfo-gap status, =v0.3.0= |
+
+Each unit appends its section below when it lands: the types it added, the hooks, options, actions and flags, the saved sections and their versions, and what is left.
+
+* Landed
+
+** U9.1 DFU loose files, sound and music replacement, UI packs, the Overhauls picker
+
+Branch =feat/m9-dfu-loose= (librefall only; no libregnum change: raylib's raudio already decodes Ogg Vorbis, reached through =LrgWaveData= and =LrgMusicTrack=), written in parallel with U9.5 and U9.6 from master at =3afa304=.  This copy of the contract holds only the shared head and this section; U9.4's section is on =feat/m9-morrowind= (the integration merges both).
+
+- Naming and lookups (=src/replace/lf-dfu-loose.h=): Daggerfall Unity's asset-injection names ported (naming rules only, MIT notice in the file and [[file:../licenses.org][licenses.org]]): =Textures/nnn_r-f.png= (also =Textures/TEXTURE.nnn_r-f.png= and the older =textures/TEXTURE.nnn/r-f.png=), the =_Normal=, =_Height=, =_Emission=, =_MetallicGloss=, =_Mask= maps (enum =LfDfuTextureMap=, nicks ="albedo"= .. ="mask"=; only =_Emission= is drawn, as the window glow), =Textures/Img/NAME.IMG.png=, =Textures/CifRci/FILE.CIF_r-f[_Metal].png= (=lf_dfu_metal_name()=), billboard sidecars =Textures/nnn_r-0.xml= (=scaleX= / =scaleY=, GMarkup parser), =Sound/<SoundClips name>.wav= or =.ogg=, =Sound/song_<name>.ogg= then =.mid=, =Fonts/FONTnnnn.FNT=.
+- VFS (=lf-vfs.h=): a pack layer searched before the mod overlays (loose files beat mods, as in DFU): =lf_vfs_add_pack()= (indexed once at mount; owner ="pack:<id>"=), =lf_vfs_remove_packs()=, =lf_vfs_get_pack_count()=, =lf_vfs_find_override_first()= (several names of one asset, layer by layer).
+- Consumers: =LfAssets= (textures, =_Emission= window masks, billboard sizes scaled by sidecars read once per record, =lf_assets_load_replacement_png()=, =lf_assets_load_img_replacement()=, =lf_assets_load_cif_replacement()=), the classic UI skin (IMG and CIF sources: replacement pixels, the original's layout size and rectangles; FNT fonts), the first-person weapon (metal variants) and the spell-casting hands, =LfSoundLibrary= (WAV and Ogg clips by DFU name), =LfMusicPlayer= (=.ogg= songs through =LrgMusicTrack=, headless timed from the file; =.mid= songs through the synthesizer; =lf_music_player_get_replacement()=).  Every broken replacement is a warning (once) and the original is used.
+- Audio (=src/audio/lf-ogg.h=): =lf_ogg_vorbis_probe()= (Ogg pages and the Vorbis identification header: rate, channels, length; malformed files are =LF_ERROR_INVALID_DATA=), =lf_ogg_vorbis_to_wav()= (16-bit PCM WAV through =LrgWaveData=).
+- Packs (=src/replace/lf-overhauls.h=): =LfOverhauls= (final GObject, signal =changed=), =LfOverhaulPack= (reference-counted boxed), flags =LfPackContents= (nicks ="textures"=, ="images"=, ="cif"=, ="sounds"=, ="music"=, ="fonts"=); scan of =replacements.dir= (one pack per subdirectory, the root's own category directories as the =loose= pack), order and on/off in the configuration, =lf_overhauls_apply()= mounts the enabled packs, =lf_overhauls_save()= writes only the two lists into the user file.
+- The Overhauls picker (=src/ui/windows/overhauls/lf-ui-overhauls-window.h=): window kind =LF_UI_WINDOW_KIND_OVERHAULS= (nick ="overhauls"=, appended), opened by the options window's new *Overhauls* button (which it replaces until its Close); rows with On / Off, ^ and v; saved at once, used from the next start.  The options window's Enhance page gains *Replacement packs* (=replacements.enabled=).
+- Options (new section =replacements=, appended after =debug=): =replacements.enabled= (true), =replacements.dir= (null), =replacements.order= ([]), =replacements.disabled= ([]).  =make regen= run.
+- CLI: =--list-packs= (needs no game data; exit 3 for a set =replacements.dir= that is missing).  No hooks, actions, saved sections or script functions.
+- Tests: =tests/test-dfu-loose.c= (11 cases: names, layers and precedence, sidecar parsing and scaling, textures and emission maps, UI art and metals, broken art and fonts, Ogg probe and decode with corruptions, sound clips, songs as Ogg and MIDI, looping and broken songs), =tests/test-overhauls.c= (5 cases: contents, scan, order and mounting, saving, the picker and the options button), =tests/arena2/test-arena2-loose.c= (2 cases over the real data: a wall texture, a flat's sidecar, the inventory screen at 640x400 laid out at 320x200, a weapon frame and its iron variant, an Ogg clip, an Ogg song when a SoundFont is installed; both pass on the Steam data), =tests/window/m9-overhauls.lua= (a UI pack on the HUD and the picker; four PNGs reviewed).  Fixtures: =tests/fixtures/audio/tone.ogg= (half a second of a 440 Hz tone, made with ffmpeg for these tests) and =tests/fixtures/packs/= (a magenta =COMPBOX.IMG.png= and the tone as =ArrowShoot.ogg=).
+- Docs: [[file:../mods/loose-files.org][mods/loose-files.org]] (new), [[file:../manual/overhauls.org][manual/overhauls.org]] (new), the manual's options, command line and mods pages, [[file:../assets/overview.org][assets/overview.org]], [[file:../audio/music.org][audio/music.org]], [[file:../audio/sound-library.org][audio/sound-library.org]], [[file:../api/headers.org][api/headers.org]], [[file:../licenses.org][licenses.org]].
+- Left: changes in the picker apply at the next start (nothing reloads live); the music player still needs a SoundFont even when every song is an =.ogg=; normal, height and metallic maps are found but not drawn (no renderer slots); not read: texture arrays (=nnn-TexArray=), dyed paperdoll items, terrain atlases, sky replacements, =Img/*.xml= size sidecars, DFU's UI window factory and button sidecars, =.ttf= outline fonts (U9.6's glyph atlas); the =loose= pack's index also walks the other packs' directories (memory only); =lf.ui.open("overhauls")= does not build the picker (scripts click =OptionsWindowOverhauls=); no =lf.*= script functions for packs.

@@ -20,7 +20,8 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "saves", "mods", "debug", NULL
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "saves", "mods", "debug",
+	"replacements", NULL
 };
 
 enum {
@@ -231,6 +232,12 @@ enum {
 	PROP_DEBUG_PERF_LOG,
 	PROP_DEBUG_CONSOLE,
 	PROP_DEBUG_CONSOLE_RUNTIME,
+
+	/* replacements: (M9 U9.1, loose-file packs and the Overhauls picker) */
+	PROP_REPLACEMENTS_ENABLED,
+	PROP_REPLACEMENTS_DIR,
+	PROP_REPLACEMENTS_ORDER,
+	PROP_REPLACEMENTS_DISABLED,
 
 	N_PROPS
 };
@@ -2412,6 +2419,46 @@ lf_config_class_init(LfConfigClass *klass)
 		"The runtime the developer console runs its lines in: lua, python, pygobject, js or c "
 		"(the macro runtimes; one this build lacks is reported when a line runs) (M8)",
 		"lua", RW_FLAGS);
+
+	/**
+	 * LfConfig:replacements-enabled:
+	 *
+	 * Use the loose-file packs of the replacements directory (M9, U9.1).
+	 */
+	properties[PROP_REPLACEMENTS_ENABLED] = g_param_spec_boolean("replacements-enabled", NULL,
+		"Use the Daggerfall Unity loose-file packs (textures, UI art, sounds, music, fonts) of "
+		"replacements.dir; off mounts none (mods still bring their own files)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:replacements-dir:
+	 *
+	 * Where the replacement packs live.
+	 */
+	properties[PROP_REPLACEMENTS_DIR] = g_param_spec_string("replacements-dir", NULL,
+		"The directory of replacement packs, one subdirectory per pack in Daggerfall Unity's "
+		"StreamingAssets layout (null: $XDG_DATA_HOME/librefall/replacements; a set directory "
+		"must exist)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:replacements-order:
+	 *
+	 * The packs' order, the one that wins first.
+	 */
+	properties[PROP_REPLACEMENTS_ORDER] = g_param_spec_boxed("replacements-order", NULL,
+		"Pack ids in their order, the one that wins first (the Overhauls window writes it); "
+		"packs not named follow by id",
+		G_TYPE_STRV, RW_FLAGS);
+
+	/**
+	 * LfConfig:replacements-disabled:
+	 *
+	 * Packs that are switched off.
+	 */
+	properties[PROP_REPLACEMENTS_DISABLED] = g_param_spec_boxed("replacements-disabled", NULL,
+		"Pack ids that are switched off (the Overhauls window writes it)",
+		G_TYPE_STRV, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

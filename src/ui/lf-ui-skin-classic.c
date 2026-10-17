@@ -54,6 +54,8 @@ struct _LfUiSkinClassic {
 	GHashTable *fonts;      /* upper-case id -> LfUiClassicFont */
 	GHashTable *sources;    /* spec -> LfUiTextureSource (parse cache) */
 	GHashTable *images;     /* key -> GrlImage */
+	GHashTable *original;   /* key -> w << 16 | h of a replaced image's
+	                         * original (the layout's size) */
 	GHashTable *textures;   /* key -> GrlTexture */
 	GHashTable *failed;     /* spec or key -> TRUE (reported once) */
 	GHashTable *palettes;   /* upper-case name -> LfPalette */
@@ -357,8 +359,11 @@ get_image(
 	GError                  **error
 ){
 	g_autofree gchar *key = NULL;
+	g_autoptr(GError) local = NULL;
+	GrlImage *replacement;
 	GrlImage *image;
 
+	replacement = NULL;
 	key = lf_ui_texture_source_get_key(source);
 	image = (GrlImage *)g_hash_table_lookup(self->images, key);
 	if (image != NULL)
@@ -371,54 +376,112 @@ get_image(
 
 	switch (source->kind) {
 	case LF_UI_TEXTURE_SOURCE_CIF:
-		image = decode_cif(self, source, error);
+		image = decode_cif(self, source, &local);
+		replacement = lf_assets_load_cif_replacement(self->assets, source->file, source->record,
+		                                             source->frame, -1);
 		break;
 	case LF_UI_TEXTURE_SOURCE_TEXTURE:
+		/* the asset store applies TEXTURE replacements itself */
 		image = lf_assets_load_texture_image(self->assets, source->archive, source->record,
-		                                     source->frame, TRUE, error);
+		                                     source->frame, TRUE, &local);
 		break;
 	case LF_UI_TEXTURE_SOURCE_MOD:
-		image = decode_mod(self, source, error);
+		image = decode_mod(self, source, &local);
 		break;
 	case LF_UI_TEXTURE_SOURCE_FILE:
 		image = decode_file(source, error);
 		break;
 	case LF_UI_TEXTURE_SOURCE_CLASSIC:
 	default:
-		image = decode_classic(self, source, error);
+		image = decode_classic(self, source, &local);
+		replacement = lf_assets_load_img_replacement(self->assets, source->file);
 		break;
 	}
-	if (image == NULL)
+
+	/* a pack's art replaces the pixels; the layout keeps the original's
+	 * size (or the replacement's own when ARENA2 lacks the file) */
+	if (replacement != NULL) {
+		if (image != NULL) {
+			g_hash_table_insert(self->original, g_strdup(key),
+			                    GUINT_TO_POINTER((guint)grl_image_get_width(image) << 16 |
+			                                     (guint)grl_image_get_height(image)));
+			g_object_unref(image);
+		}
+		image = replacement;
+		g_clear_error(&local);
+	}
+	if (image == NULL) {
+		g_propagate_error(error, g_steal_pointer(&local));
 		return NULL;
+	}
 	g_hash_table_insert(self->images, g_steal_pointer(&key), image);
 	return image;
 }
 
-/* the source rectangle inside the image; FALSE when it does not fit */
-static gboolean
-source_rect(
+/* the size the layout uses: the original's for a replaced image */
+static void
+layout_size(
+	LfUiSkinClassic         *self,
 	const LfUiTextureSource *source,
 	GrlImage                *image,
+	gint                    *width,
+	gint                    *height
+){
+	g_autofree gchar *key = NULL;
+	gpointer packed;
+
+	key = lf_ui_texture_source_get_key(source);
+	packed = NULL;
+	if (g_hash_table_lookup_extended(self->original, key, NULL, &packed)) {
+		*width = (gint)(GPOINTER_TO_UINT(packed) >> 16);
+		*height = (gint)(GPOINTER_TO_UINT(packed) & 0xffffu);
+		return;
+	}
+	*width = grl_image_get_width(image);
+	*height = grl_image_get_height(image);
+}
+
+/*
+ * source_rect:
+ * The source rectangle in the image's layout (original) pixels; FALSE
+ * when it does not fit.  With @pixels the rectangle is scaled into the
+ * pixels of @image, which differ for a replacement of another size.
+ */
+static gboolean
+source_rect(
+	LfUiSkinClassic         *self,
+	const LfUiTextureSource *source,
+	GrlImage                *image,
+	gboolean                 pixels,
 	GrlRectangle            *out
 ){
 	gint width;
 	gint height;
+	gfloat sx;
+	gfloat sy;
 
-	width = grl_image_get_width(image);
-	height = grl_image_get_height(image);
+	layout_size(self, source, image, &width, &height);
 	if (!source->has_rect) {
 		out->x = 0.0f;
 		out->y = 0.0f;
 		out->width = (gfloat)width;
 		out->height = (gfloat)height;
-		return TRUE;
+	} else {
+		if (source->x + source->width > width || source->y + source->height > height)
+			return FALSE;
+		out->x = (gfloat)source->x;
+		out->y = (gfloat)source->y;
+		out->width = (gfloat)source->width;
+		out->height = (gfloat)source->height;
 	}
-	if (source->x + source->width > width || source->y + source->height > height)
-		return FALSE;
-	out->x = (gfloat)source->x;
-	out->y = (gfloat)source->y;
-	out->width = (gfloat)source->width;
-	out->height = (gfloat)source->height;
+	if (pixels && width > 0 && height > 0) {
+		sx = (gfloat)grl_image_get_width(image) / (gfloat)width;
+		sy = (gfloat)grl_image_get_height(image) / (gfloat)height;
+		out->x *= sx;
+		out->y *= sy;
+		out->width *= sx;
+		out->height *= sy;
+	}
 	return TRUE;
 }
 
@@ -621,7 +684,7 @@ lf_ui_skin_classic_get_image_size(
 	image = get_image(self, parsed, error);
 	if (image == NULL)
 		return FALSE;
-	if (!source_rect(parsed, image, &rect)) {
+	if (!source_rect(self, parsed, image, FALSE, &rect)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "texture source '%s': the rectangle lies outside the %dx%d image",
 		            source, grl_image_get_width(image), grl_image_get_height(image));
@@ -644,9 +707,44 @@ classic_get_kind(LfUiSkin *skin)
 }
 
 /*
+ * load_replacement_font:
+ * A pack's or mod's `Fonts/FONTnnnn.FNT`; one that does not parse is a
+ * warning and the ARENA2 font is used.
+ */
+static LfFntFile *
+load_replacement_font(
+	LfVfs       *vfs,
+	const gchar *name
+){
+	g_autofree gchar *path = NULL;
+	g_autoptr(GMappedFile) mapped = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *owner;
+	LfFntFile *fnt;
+
+	owner = NULL;
+	path = lf_dfu_find_font(vfs, name, &owner);
+	if (path == NULL)
+		return NULL;
+	mapped = g_mapped_file_new(path, FALSE, &error);
+	if (mapped != NULL) {
+		bytes = g_mapped_file_get_bytes(mapped);
+		fnt = lf_fnt_file_new_from_bytes(bytes, &error);
+		if (fnt != NULL) {
+			g_debug("classic UI skin: %s from %s", name, path);
+			return fnt;
+		}
+	}
+	g_warning("replacements: %s (from %s) is not a usable font: %s; using the original",
+	          path, owner != NULL ? owner : "?", error != NULL ? error->message : "unreadable");
+	return NULL;
+}
+
+/*
  * classic_load:
- * Keeps the asset store and loads FONT0000.FNT .. FONT0004.FNT from
- * ARENA2; missing fonts are skipped except the default one, corrupt
+ * Keeps the asset store and loads FONT0000.FNT .. FONT0004.FNT (a
+ * pack's or mod's Fonts/ replacement first, else ARENA2); missing fonts are skipped except the default one, corrupt
  * fonts are errors.  Previously decoded art is dropped (the store may
  * differ).
  */
@@ -662,6 +760,7 @@ classic_load(
 	self = LF_UI_SKIN_CLASSIC(skin);
 	g_set_object(&self->assets, assets);
 	g_hash_table_remove_all(self->images);
+	g_hash_table_remove_all(self->original);
 	g_hash_table_remove_all(self->textures);
 	g_hash_table_remove_all(self->failed);
 	g_hash_table_remove_all(self->palettes);
@@ -673,6 +772,11 @@ classic_load(
 		g_autoptr(GError) local = NULL;
 
 		name = g_strdup_printf("FONT%04u.FNT", i);
+		fnt = load_replacement_font(lf_assets_get_vfs(assets), name);
+		if (fnt != NULL) {
+			lf_ui_skin_classic_add_font(self, name, fnt);
+			continue;
+		}
 		bytes = lf_vfs_map_arena2(lf_assets_get_vfs(assets), name, &local);
 		if (bytes == NULL) {
 			if (g_strcmp0(name, LF_UI_SKIN_CLASSIC_DEFAULT_FONT) == 0) {
@@ -835,7 +939,7 @@ classic_draw_texture(
 		report_once(self, spec, error);
 		return;
 	}
-	if (!source_rect(source, image, &src)) {
+	if (!source_rect(self, source, image, TRUE, &src)) {
 		g_set_error(&error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "the rectangle lies outside the image");
 		report_once(self, spec, error);
@@ -1095,6 +1199,7 @@ lf_ui_skin_classic_dispose(GObject *object)
 	self = LF_UI_SKIN_CLASSIC(object);
 	g_hash_table_remove_all(self->textures);
 	g_hash_table_remove_all(self->images);
+	g_hash_table_remove_all(self->original);
 	g_hash_table_remove_all(self->fonts);
 	g_hash_table_remove_all(self->palettes);
 	g_clear_object(&self->assets);
@@ -1111,6 +1216,7 @@ lf_ui_skin_classic_finalize(GObject *object)
 	g_hash_table_unref(self->fonts);
 	g_hash_table_unref(self->sources);
 	g_hash_table_unref(self->images);
+	g_hash_table_unref(self->original);
 	g_hash_table_unref(self->textures);
 	g_hash_table_unref(self->failed);
 	g_hash_table_unref(self->palettes);
@@ -1136,6 +1242,7 @@ lf_ui_skin_classic_init(LfUiSkinClassic *self)
 	self->sources = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 	                                      (GDestroyNotify)lf_ui_texture_source_free);
 	self->images = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
+	self->original = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->textures = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
 	self->failed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->palettes = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,

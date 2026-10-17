@@ -813,6 +813,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_FEATURES_WINDOW_NAME;
 	case LF_UI_WINDOW_KIND_TUTORIAL:
 		return LF_UI_TUTORIAL_POPUP_NAME;
+	/* M9 (U9.1) */
+	case LF_UI_WINDOW_KIND_OVERHAULS:
+		return LF_UI_OVERHAULS_WINDOW_NAME;
 	default:
 		return NULL;
 	}

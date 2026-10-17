@@ -941,18 +941,22 @@ get_hand_texture(
 	if (texture != NULL || g_hash_table_contains(self->failed, key))
 		return texture;
 
-	indexed = lf_cif_rci_file_get_frame(file, record, 0, &error);
-	palette = indexed != NULL ? lf_assets_get_palette(assets, &error) : NULL;
-	if (indexed == NULL || palette == NULL) {
-		g_debug("spell cast: %s: %s", key, error != NULL ? error->message : "no frame");
-		g_hash_table_add(self->failed, g_steal_pointer(&key));
-		return NULL;
+	/* a pack's hand first (FPSSpellCasting: TryImportCifRci, frame 0) */
+	image = lf_assets_load_cif_replacement(assets, name, record, 0, -1);
+	if (image == NULL) {
+		indexed = lf_cif_rci_file_get_frame(file, record, 0, &error);
+		palette = indexed != NULL ? lf_assets_get_palette(assets, &error) : NULL;
+		if (indexed == NULL || palette == NULL) {
+			g_debug("spell cast: %s: %s", key, error != NULL ? error->message : "no frame");
+			g_hash_table_add(self->failed, g_steal_pointer(&key));
+			return NULL;
+		}
+		rgba = lf_indexed_image_to_rgba(indexed, palette, 0);
+		image = grl_image_new_from_pixels((gint)lf_indexed_image_get_width(indexed),
+		                                  (gint)lf_indexed_image_get_height(indexed),
+		                                  GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+		                                  (const guint8 *)g_bytes_get_data(rgba, NULL));
 	}
-	rgba = lf_indexed_image_to_rgba(indexed, palette, 0);
-	image = grl_image_new_from_pixels((gint)lf_indexed_image_get_width(indexed),
-	                                  (gint)lf_indexed_image_get_height(indexed),
-	                                  GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
-	                                  (const guint8 *)g_bytes_get_data(rgba, NULL));
 	texture = image != NULL ? grl_texture_new_from_image(image) : NULL;
 	if (texture == NULL) {
 		g_hash_table_add(self->failed, g_steal_pointer(&key));

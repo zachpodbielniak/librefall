@@ -216,17 +216,14 @@ lf_sound_library_get_clip_for_id(
 	return lf_snd_file_get_record_index(self->snd, id);
 }
 
-/* the overlay path of a clip: sound/<index>.wav */
+/* the replacement of a clip: Sound/<ClipName>.wav|.ogg, sound/<index>.wav */
 static gchar *
 find_override(
 	LfSoundLibrary  *self,
 	gint             clip,
 	const gchar    **out_owner
 ){
-	g_autofree gchar *relative = NULL;
-
-	relative = g_strdup_printf("sound/%d.wav", clip);
-	return lf_vfs_find_override(self->vfs, relative, out_owner);
+	return lf_dfu_find_sound(self->vfs, clip, out_owner);
 }
 
 gboolean
@@ -246,8 +243,9 @@ lf_sound_library_has_override(
 
 /*
  * load_override:
- * A mod's sound/<clip>.wav.  An unreadable or non-PCM file is a
- * warning and the original clip is used (as the asset overrides do).
+ * A pack's or mod's replacement clip.  An unreadable, non-PCM or
+ * undecodable file is a warning and the original clip is used (as the
+ * asset replacements do).
  */
 static GBytes *
 load_override(
@@ -270,6 +268,21 @@ load_override(
 		g_warning("sound: override %s (from %s) is unreadable: %s; using the original",
 		          path, owner != NULL ? owner : "?", error->message);
 		return NULL;
+	}
+	/* an Ogg Vorbis clip becomes the PCM WAV image the mixer takes */
+	if (g_str_has_suffix(path, ".ogg") || g_str_has_suffix(path, ".OGG")) {
+		g_autoptr(GBytes) ogg = NULL;
+		GBytes *converted;
+
+		ogg = g_bytes_new_take(contents, length);
+		converted = lf_ogg_vorbis_to_wav(ogg, &error);
+		if (converted == NULL) {
+			g_warning("sound: replacement %s (from %s): %s; using the original",
+			          path, owner != NULL ? owner : "?", error->message);
+			return NULL;
+		}
+		g_debug("sound: clip %d from %s (%s)", clip, path, owner != NULL ? owner : "?");
+		return converted;
 	}
 	if (!wav_scan((const guint8 *)contents, length, NULL, NULL)) {
 		g_warning("sound: override %s (from %s) is not a PCM WAV file; using the original",

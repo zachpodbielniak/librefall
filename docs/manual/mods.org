@@ -147,7 +147,7 @@ The complete list, per module, is [[file:../mods/scripting-api.org][mods/scripti
 | C (crispy) | =.c= | | compiled on first load with gcc, cached in =~/.cache/librefall/mods= |
 | native | =.so= | | a shared object exporting =lrg_mod_init= |
 
-A data-only mod (=type: data=) just layers its =data/= directory over ARENA2: a file at =data/textures/TEXTURE.210/3-0.png= replaces frame 0 of record 3 of =TEXTURE.210=.
+A data-only mod (=type: data=) just layers its =data/= directory over ARENA2: a file at =data/Textures/210_3-0.png= (Daggerfall Unity's name; the older =data/textures/TEXTURE.210/3-0.png= works too) replaces frame 0 of record 3 of =TEXTURE.210=.  Every Daggerfall Unity loose-file name works in =data/=: UI images, CIF records, sounds, songs, fonts, billboard sidecars ([[file:../mods/loose-files.org][mods/loose-files.org]]).  Replacement packs in the Overhauls picker win over mods ([[file:overhauls.org][overhauls.org]]).
 
 * Writing a UI addon
 

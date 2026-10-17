@@ -62,6 +62,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =audio/lf-ambience.h= | [[file:../audio/ambience.org][audio/ambience.org]] |
 | =audio/lf-music.h= | [[file:../audio/music.org][audio/music.org]] |
 | =audio/lf-music-player.h= | [[file:../audio/music.org][audio/music.org]] |
+| =audio/lf-ogg.h= | [[file:../mods/loose-files.org][mods/loose-files.org]] |
 | =audio/lf-sfx.h= | [[file:../audio/sound-effects.org][audio/sound-effects.org]] |
 | =audio/lf-sound-events.h= | [[file:../audio/sound-events.org][audio/sound-events.org]] |
 | =audio/lf-sound-library.h= | [[file:../audio/sound-library.org][audio/sound-library.org]] |
@@ -325,6 +326,8 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 
 | Header | Documented in |
 |--------+---------------|
+| =replace/lf-dfu-loose.h= | [[file:../mods/loose-files.org][mods/loose-files.org]] |
+| =replace/lf-overhauls.h= | [[file:../mods/loose-files.org][mods/loose-files.org]] |
 | =rules/lf-formulas.h= | [[file:../rules/formulas.org][rules/formulas.org]] |
 | =rules/lf-formula-hooks.h= | [[file:../rules/formula-hooks.org][rules/formula-hooks.org]] |
 | =rules/lf-name-generator.h= | [[file:../rules/names.org][rules/names.org]] |
@@ -599,6 +602,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =ui/windows/travel/lf-ui-travel-map-window.h= | [[file:../travel/travel-map.org][travel/travel-map.org]] |
 | =ui/windows/guidance/lf-ui-quest-log-window.h= | [[file:../quests/quest-log.org][quests/quest-log.org]] |
 | =ui/windows/guidance/lf-ui-guidance.h= | [[file:../quests/quest-log.org][quests/quest-log.org]] |
+| =ui/windows/overhauls/lf-ui-overhauls-window.h= | [[file:../mods/loose-files.org][mods/loose-files.org]] |
 
 * =src/util/=
 

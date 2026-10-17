@@ -173,7 +173,13 @@ lf_music_player_attach(
  * @song: a MIDI.BSA file name (e.g. "16.HMI")
  * @error: return location for a #GError
  *
- * Converts the song (lf_midi_bsa_get_smf()) and plays it, looping
+ * Plays a pack's or mod's replacement when one exists
+ * (lf_dfu_find_song()): `Sound/song_<name>.ogg` streamed through
+ * libregnum's LrgMusicTrack (headless: timed from the file's length),
+ * or `Sound/song_<name>.mid` through the synthesizer; a replacement that
+ * does not read is a warning and the original plays.  A replacement
+ * loops when the original song does (or when MIDI.BSA lacks it).
+ * Otherwise converts the song (lf_midi_bsa_get_smf()) and plays it, looping
  * between its loopStart/loopEnd markers when it has them (a song
  * without them plays once and is reported finished), crossfading over
  * %LF_MUSIC_PLAYER_CROSSFADE from the song playing.  Playing the song
@@ -224,6 +230,16 @@ lf_music_player_update(
  */
 gboolean
 lf_music_player_is_playing(LfMusicPlayer *self);
+
+/**
+ * lf_music_player_get_replacement:
+ * @self: an #LfMusicPlayer
+ *
+ * Returns: (transfer none) (nullable): the replacement file the current
+ *   song plays from, %NULL when it is MIDI.BSA's own
+ */
+const gchar *
+lf_music_player_get_replacement(LfMusicPlayer *self);
 
 /**
  * lf_music_player_get_song:

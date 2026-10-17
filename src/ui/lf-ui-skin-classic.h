@@ -233,7 +233,13 @@ lf_ui_skin_classic_get_char_advance(
  * @error: return location for a #GError
  *
  * Decodes (once) the RGBA image of a source.  Needs lf_ui_skin_load()
- * (the asset store) first; no graphics context.
+ * (the asset store) first; no graphics context.  A replacement pack's
+ * or mod's `Textures/Img/<FILE>.IMG.png` or
+ * `Textures/CifRci/<FILE>_<record>-<frame>.png` is returned instead of
+ * the decoded original (lf_assets_load_img_replacement()); it may be
+ * larger, while lf_ui_skin_classic_get_image_size() and the
+ * `#x,y,w,h` rectangles keep the original's pixels, so a UI pack never
+ * moves the layout.
  *
  * Returns: (transfer none) (nullable): the cached image, or %NULL with
  *   %LF_ERROR_INVALID_DATA (bad source), %LF_ERROR_NOT_FOUND (missing

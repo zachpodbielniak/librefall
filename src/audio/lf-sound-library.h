@@ -278,8 +278,10 @@ G_DECLARE_FINAL_TYPE(LfSoundLibrary, lf_sound_library, LF, SOUND_LIBRARY, GObjec
  * LfSoundLibrary:
  *
  * DAGGER.SND decoded on demand into WAV images (lf_snd_file_get_wav()),
- * cached by clip index, with the overrides mods may place at
- * `sound/<index>.wav` in their overlay.  GPU- and device-free: #LfSfx
+ * cached by clip index, with the replacements packs and mods may hold:
+ * Daggerfall Unity's `Sound/<ClipName>.wav` or `.ogg` (decoded to PCM)
+ * or the older `sound/<index>.wav` (lf_dfu_find_sound()).  A broken
+ * replacement is a warning and the original clip plays.  GPU- and device-free: #LfSfx
  * plays what it returns.
  */
 
@@ -363,7 +365,8 @@ lf_sound_library_get_clip_for_id(
  * @self: an #LfSoundLibrary
  * @clip: a clip index
  *
- * Returns: %TRUE when a mod overlay holds `sound/<clip>.wav`
+ * Returns: %TRUE when a pack or mod holds a replacement for @clip
+ *   (lf_dfu_find_sound())
  */
 gboolean
 lf_sound_library_has_override(

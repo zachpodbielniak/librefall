@@ -176,3 +176,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =debug.perf-log= | string | =null= |  | Write the frame timing breakdown (docs/world/performance.org) to this file, or to standard error for "-" or "stderr" (null: off unless LIBREFALL_PERF_LOG is set) |
 | =debug.console= | boolean | =false= |  | The developer console drops down on the console key (Grave, ~) and runs code in a scripting runtime; always on in debug builds (M8) |
 | =debug.console-runtime= | string | ="lua"= |  | The runtime the developer console runs its lines in: lua, python, pygobject, js or c (the macro runtimes; one this build lacks is reported when a line runs) (M8) |
+| =replacements.enabled= | boolean | =true= |  | Use the Daggerfall Unity loose-file packs (textures, UI art, sounds, music, fonts) of replacements.dir; off mounts none (mods still bring their own files) |
+| =replacements.dir= | string | =null= |  | The directory of replacement packs, one subdirectory per pack in Daggerfall Unity's StreamingAssets layout (null: $XDG_DATA_HOME/librefall/replacements; a set directory must exist) |
+| =replacements.order= | list of strings | =[]= |  | Pack ids in their order, the one that wins first (the Overhauls window writes it); packs not named follow by id |
+| =replacements.disabled= | list of strings | =[]= |  | Pack ids that are switched off (the Overhauls window writes it) |
