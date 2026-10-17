@@ -30,10 +30,14 @@
  *   release() -> bool               lets go of a hang or a climb
  *   leap(way) -> bool               "up", "left", "right", "back"
  *   climb_down() -> bool            backwards off the edge into a hang
+ *   ray(x, y, z, dx, dy, dz, max) -> number
+ *                                   the distance to the first solid geometry (door trigger boxes do not count)
+ *                                   along the ray, -1 for none within max
  */
 
 #include "librefall.h"
 #include "scripting/lf-script-api-private.h"
+#include "physics/lf-physics-private.h"
 
 #define PARKOUR_KEY "enhancements-parkour"
 
@@ -467,6 +471,45 @@ host_parkour_climb_down(
 	return TRUE;
 }
 
+/* lf.parkour.ray(x, y, z, dx, dy, dz, max) -> number */
+static gboolean
+host_parkour_ray(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfPlayerMotor *motor;
+	LfCollisionWorld *world;
+	LfCollisionHit hit;
+	gdouble v[7];
+	gfloat origin[3];
+	gfloat dir[3];
+	guint i;
+
+	(void)scripting;
+	motor = require_motor(user_data, "lf.parkour.ray", n_args, 7, 7, error);
+	if (motor == NULL)
+		return FALSE;
+	for (i = 0; i < 7; i++)
+		if (!lf_script_require_number("lf.parkour.ray", args, i, &v[i], error))
+			return FALSE;
+	world = lf_player_motor_get_collision_world(motor);
+	for (i = 0; i < 3; i++) {
+		origin[i] = (gfloat)v[i];
+		dir[i] = (gfloat)v[3 + i];
+	}
+	if (world == NULL || !(v[6] > 0.0) ||
+	    !lf_collision_world_raycast_solid(world, origin, dir, (gfloat)v[6], &hit)) {
+		lf_script_return_double(return_value, -1.0);
+		return TRUE;
+	}
+	lf_script_return_double(return_value, (gdouble)hit.distance);
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_parkour_functions[] = {
 	{ "lf_parkour_state", host_parkour_state },
 	{ "lf_parkour_enabled", host_parkour_enabled },
@@ -485,5 +528,6 @@ const LfHostFunction lf_script_api_parkour_functions[] = {
 	{ "lf_parkour_release", host_parkour_release },
 	{ "lf_parkour_leap", host_parkour_leap },
 	{ "lf_parkour_climb_down", host_parkour_climb_down },
+	{ "lf_parkour_ray", host_parkour_ray },
 	{ NULL, NULL }
 };

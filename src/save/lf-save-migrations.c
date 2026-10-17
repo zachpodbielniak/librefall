@@ -170,6 +170,7 @@ movement_1_to_2(
 	g_variant_builder_add(&parkour, "{sv}", "normal", g_variant_new("(ddd)", 0.0, 0.0, 0.0));
 	g_variant_builder_add(&parkour, "{sv}", "lip-y", g_variant_new_double(0.0));
 	g_variant_builder_add(&parkour, "{sv}", "depth", g_variant_new_double(0.0));
+	g_variant_builder_add(&parkour, "{sv}", "eave", g_variant_new_boolean(FALSE));
 
 	g_variant_builder_init(&motor, G_VARIANT_TYPE_VARDICT);
 	g_variant_iter_init(&iter, old_motor);

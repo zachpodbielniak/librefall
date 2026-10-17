@@ -54,7 +54,8 @@
 #define BISECT           (5)
 /* the climb down's edge (CLIMB-DOWN) */
 #define EDGE_DROP        (1.0f)
-#define EDGE_AHEAD       (0.1f)
+#define EDGE_AHEAD       (0.35f)  /* parkour.js 0.1; a low rim at the edge (a wall walk's) needs more */
+#define EDGE_PROBE       (0.5f)   /* floor rays start over a step (0.4), so a rim reads as floor */
 #define EDGE_BISECT      (6)
 #define EDGE_FACE_DROP   (0.1f)
 #define EDGE_FACE_OUT    (0.6f)
@@ -578,6 +579,9 @@ lf_parkour_sense_ledge(
 	gfloat dist;
 	gfloat h;
 	gboolean found;
+	gboolean steep;
+	gfloat inset;
+	gfloat any_top;
 
 	g_return_val_if_fail(out != NULL, FALSE);
 	memset(out, 0, sizeof(*out));
@@ -615,7 +619,12 @@ lf_parkour_sense_ledge(
 	into[1] = 0.0f;
 	into[2] = -n[2];
 
-	/* 2. the open: the first rung that meets nothing at the face (it leans back up to FACE_LEAN) */
+	/*
+	 * 2. the open: the first rung that meets nothing within FACE_LEAN
+	 * past the rung below it, so a face that leans back (a battered
+	 * wall, a steep coping) is followed up; the face then stands where
+	 * the last rung met it
+	 */
 	open_h = -1.0f;
 	for (h = face_h + SCAN_STEP; h <= high + SCAN_STEP + 1e-4f; h += SCAN_STEP) {
 		LfCollisionHit hit;
@@ -627,17 +636,62 @@ lf_parkour_sense_ledge(
 			open_h = h;
 			break;
 		}
+		face_dist = MAX(face_dist, hit.distance);
 	}
 	if (open_h < 0.0f) {
 		out->result = LF_LEDGE_RESULT_NO_LIP;
 		return FALSE;
 	}
+	face[0] = feet[0] + d[0] * face_dist;
+	face[2] = feet[2] + d[2] * face_dist;
+	memcpy(out->face, face, sizeof(face));
 
-	/* 3. the lip: straight down just past the face from the open rung */
-	if (!top_at(world, face[0] + into[0] * EDGE_INSET, feet[1] + open_h, face[2] + into[2] * EDGE_INSET,
+	/*
+	 * 3. the lip: straight down just past the face from the open rung;
+	 * a face followed up its lean may end right at its edge, so the ray
+	 * is asked just short of it too
+	 */
+	steep = FALSE;
+	inset = EDGE_INSET;
+	if (!top_at(world, face[0] + into[0] * inset, feet[1] + open_h, face[2] + into[2] * inset,
+	            open_h - face_h + SCAN_STEP, 0.05f, &any_top, NULL))
+		inset = -EDGE_INSET;
+	if (!top_at(world, face[0] + into[0] * inset, feet[1] + open_h, face[2] + into[2] * inset,
 	            open_h - face_h + SCAN_STEP, TOP_MIN_NY, &lip_y, NULL)) {
-		out->result = LF_LEDGE_RESULT_NO_TOP;
-		return FALSE;
+		gfloat lo;
+		gfloat hi;
+		gfloat any_y;
+		guint i;
+
+		/*
+		 * a steep coping (Daggerfall's city walls end in a chamfer far
+		 * too steep to stand on, with the wall walk behind and below
+		 * it): the lip is where the face ends, bisected between the
+		 * last rung that met it and the open one, and the top has no
+		 * depth - the clamber's, or a hang's
+		 */
+		if (!top_at(world, face[0] + into[0] * inset, feet[1] + open_h, face[2] + into[2] * inset,
+		            open_h - face_h + SCAN_STEP, 0.05f, &any_y, NULL)) {
+			out->result = LF_LEDGE_RESULT_NO_TOP;
+			return FALSE;
+		}
+		lo = open_h - SCAN_STEP;
+		hi = open_h;
+		for (i = 0; i < BISECT; i++) {
+			LfCollisionHit hit;
+			gfloat mid;
+
+			mid = 0.5f * (lo + hi);
+			origin[0] = feet[0];
+			origin[1] = feet[1] + mid;
+			origin[2] = feet[2];
+			if (lf_collision_world_raycast_solid(world, origin, d, face_dist + FACE_LEAN, &hit))
+				lo = mid;
+			else
+				hi = mid;
+		}
+		lip_y = feet[1] + lo;
+		steep = TRUE;
 	}
 	out->lip_y = lip_y;
 	out->height = lip_y - feet[1];
@@ -667,8 +721,8 @@ lf_parkour_sense_ledge(
 		return FALSE;
 	}
 
-	/* 4. the top: its depth from the face */
-	out->depth = measure_depth(world, face, into, lip_y);
+	/* 4. the top: its depth from the face (none on a steep coping) */
+	out->depth = steep ? 0.0f : measure_depth(world, face, into, lip_y);
 
 	/* 5. the landing, proven */
 	find_landing(world, feet, radius, height, out);
@@ -769,8 +823,8 @@ lf_parkour_sense_edge(
 
 	if (!level_unit(direction, d))
 		return FALSE;
-	top = feet[1] + TOP_PROBE;
-	reach = TOP_PROBE + EDGE_DROP;
+	top = feet[1] + EDGE_PROBE;
+	reach = EDGE_PROBE + EDGE_DROP;
 	ahead = radius + EDGE_AHEAD;
 
 	/* 1. the edge: floor under the axis, none at the front; bisected */
@@ -807,8 +861,17 @@ lf_parkour_sense_edge(
 	face[2] = origin[2] - d[2] * dist;
 
 	/* 3. the hang under it, and the way out over the edge and down proven */
-	if (!lf_parkour_sense_grip(world, face, n, lip_y, radius, height, out))
-		return FALSE;
+	{
+		static const gfloat rises[] = { 0.0f, 0.25f, 0.5f };
+		gboolean held;
+
+		/* the hold may be a low rim over the floor's edge (up to a step over it) */
+		held = FALSE;
+		for (i = 0; i < G_N_ELEMENTS(rises) && !held; i++)
+			held = lf_parkour_sense_grip(world, face, n, lip_y + rises[i], radius, height, out);
+		if (!held)
+			return FALSE;
+	}
 	lf_parkour_hang_feet(out, radius, hang);
 	up[0] = hang[0];
 	up[1] = MAX(feet[1], out->lip_y) + UP_GAP;

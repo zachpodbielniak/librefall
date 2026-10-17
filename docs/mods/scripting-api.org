@@ -187,6 +187,7 @@ The active space's objects are, inside, the objects of the dungeon or interior s
 | =quest_goto(uid, place)=, =quest_meet(uid, person)=, =quest_defeat(uid, foe)=, =quest_take(uid, item)= (M7, U7.2) | quest uid, resource symbol | =true= | the certification actions (=lf_quest_certify_*()=, [[file:../testing/certification.org][testing/certification.org]]); they raise the action's error |
 | =quest_describe(uid)= (M7, U7.2) | quest uid | string or =nil= | a run's tasks, timers and bindings |
 | =cinematics()= (M7) | none | the first file of every finished cinematic, comma separated | =LfCinematics= history |
+| =set_skill(skill, value)= (M10) | =LfSkill= nick, 0 .. 100 | the player's permanent skill afterwards | a play script's trained character (=tests/play/m10-parkour.lua= climbs at Climbing and Jumping 100); a bad nick or value raises |
 | =give_gold(amount)= (M7) | gold, 0 .. 1073741823 | the player's new gold | a certification's purse for priced services (=tests/certify/cert-daedra.lua= pays the Daedra summoning, 100000 gold and more); an explicit shortcut, never used by play scripts to skip a game rule |
 | =press_key(name [, frames])= (M7, U7.4) | a key name as =config.yaml= writes it (="V"=, ="F5"=, ="Escape"=, ="MouseLeft"=); polls to hold it, 1 .. 600, default 1 | =true= | windowed only (=src/scripting/lf-script-api-test-input.c=): =lf_input_inject_key()= holds the key in the game's =LfInput=, so the next frames see a real press: the bindings, =input-action=, the game's window routing; unknown names raise |
 | =keys_held()= (M7, U7.4) | none | injected keys still held | windowed only |
@@ -635,6 +636,7 @@ The player motor's parkour.  Without a session or a motor every call raises an e
 | =release()= | lets go of a hang or a climb; =false= when nothing was held |
 | =leap(way)= | ="up"=, ="left"=, ="right"=, ="back"=: a leap from a hold; =false= when there is no hold that way (another word raises an error) |
 | =climb_down()= | backwards off the edge behind the player into a hang; =false= without an edge |
+| =ray(x, y, z, dx, dy, dz, max)= | the distance along the ray to the first solid geometry (door trigger boxes do not count), =-1= for none within =max=; for scripts that look for walls, ledges and roofs |
 
 ** lf.hud (=src/scripting/lf-script-api-hud.c=, M8 U8.4; [[file:../ui/hud-pieces.org][ui/hud-pieces.org]], [[file:../ui/hud-layout.org][ui/hud-layout.org]])
 

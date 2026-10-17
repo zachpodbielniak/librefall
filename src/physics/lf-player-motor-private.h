@@ -165,6 +165,10 @@ struct _LfPlayerMotor {
 	gboolean          pk_has_exit;
 	gfloat            pk_exit[3];      /* velocity when the move lets go */
 	LfLedge           pk_next;         /* the hold a move ends in */
+	/* a second move chained on the first (over a parapet, then down into a hang) */
+	gboolean          pk_chain;
+	gfloat            pk_chain_to[3];
+	gfloat            pk_chain_duration;
 };
 
 /* --- lf-player-motor.c helpers --- */

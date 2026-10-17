@@ -233,6 +233,7 @@ start_move(
 	self->pk_crouch = crouch;
 	self->pk_then = then;
 	self->pk_moving = TRUE;
+	self->pk_chain = FALSE;
 	if (next != NULL)
 		self->pk_next = *next;
 	self->pk_has_exit = exit != NULL;
@@ -307,6 +308,17 @@ step_move(
 
 	memcpy(self->feet, self->pk_to, sizeof(self->feet));
 	self->pk_moving = FALSE;
+	if (self->pk_chain) {
+		gfloat to[3];
+		gfloat duration;
+
+		/* the second leg: down from over the parapet into the hang */
+		memcpy(to, self->pk_chain_to, sizeof(to));
+		duration = self->pk_chain_duration;
+		start_move(self, LF_PARKOUR_STATE_LOWER, to, to, 1.0f, 0.0f, duration, FALSE,
+		           LF_PARKOUR_STATE_HANG, NULL, NULL);
+		return;
+	}
 	switch (self->pk_then) {
 	case LF_PARKOUR_STATE_HANG:
 		self->pk_hold = self->pk_next;
@@ -433,13 +445,20 @@ try_vault(
 static gboolean
 try_clamber(
 	LfPlayerMotor *self,
-	const LfLedge *ledge
+	const LfLedge *ledge,
+	gfloat         max_drop
 ){
 	gfloat up[3];
 	gfloat over[3];
 	gfloat exit[3];
 
-	if ((self->parkour_flags & LF_PARKOUR_MANTLE) == 0 || !plan_over(self, ledge, OVER_DROP, up, over))
+	/*
+	 * the floor behind within @max_drop under the lip: Parkour-Arc's
+	 * step-down (1.5), or (when nothing better takes the top) deeper but
+	 * within the fall that never hurts (Daggerfall's city walls drop 1.6
+	 * from the coping to the wall walk): the body falls the rest
+	 */
+	if ((self->parkour_flags & LF_PARKOUR_MANTLE) == 0 || !plan_over(self, ledge, max_drop, up, over))
 		return FALSE;
 	exit[0] = -ledge->normal[0] * OVER_EXIT;
 	exit[1] = 0.0f;
@@ -447,6 +466,88 @@ try_clamber(
 	start_move(self, LF_PARKOUR_STATE_CLAMBER, up, over, 0.55f, 0.1f,
 	           lf_parkour_mantle_duration(ledge->height, climb_skill(self)), FALSE,
 	           LF_PARKOUR_STATE_NONE, NULL, exit);
+	tally(self, LF_SKILL_CLIMBING);
+	bill(self, MOVE_FATIGUE);
+	return TRUE;
+}
+
+/*
+ * senseOverHang (CLIMB-DOWN): over a thin top whose far side drops
+ * further than the clamber takes (a city wall's inner parapet over the
+ * town): up and over it, then lowered into a hang from its far edge,
+ * facing back at it.  The far face is found by a level ray back toward
+ * the top from past its far edge; its hold must have room to hang.
+ */
+static gboolean
+try_over_hang(
+	LfPlayerMotor *self,
+	const LfLedge *ledge
+){
+	static const gfloat rises[] = { 0.0f, 0.25f, 0.5f };
+	LfCollisionHit hit;
+	LfLedge grip;
+	gfloat into[3];
+	gfloat origin[3];
+	gfloat far[3];
+	gfloat n2[3];
+	gfloat up[3];
+	gfloat over[3];
+	gfloat hang[3];
+	gfloat len;
+	gboolean held;
+	guint i;
+
+	if (self->collision == NULL || (self->parkour_flags & LF_PARKOUR_HANG) == 0 ||
+	    (self->parkour_flags & LF_PARKOUR_CLIMB_DOWN) == 0 || ledge->depth >= LF_PARKOUR_VAULT_DEPTH ||
+	    self->pk_grip < GRIP_MIN)
+		return FALSE;
+	into[0] = -ledge->normal[0];
+	into[1] = 0.0f;
+	into[2] = -ledge->normal[2];
+	/* the far face: back toward the top from 0.6 past its far edge */
+	origin[0] = ledge->face[0] + into[0] * (ledge->depth + 0.6f);
+	origin[1] = ledge->lip_y - 0.1f;
+	origin[2] = ledge->face[2] + into[2] * (ledge->depth + 0.6f);
+	if (!lf_collision_world_raycast_solid(self->collision, origin, ledge->normal, ledge->depth + 1.1f, &hit) ||
+	    fabsf(hit.normal[1]) > 0.5f)
+		return FALSE;
+	len = sqrtf(hit.normal[0] * hit.normal[0] + hit.normal[2] * hit.normal[2]);
+	if (len < 1e-4f)
+		return FALSE;
+	n2[0] = hit.normal[0] / len;
+	n2[1] = 0.0f;
+	n2[2] = hit.normal[2] / len;
+	if (n2[0] * into[0] + n2[2] * into[2] < 0.0f) {
+		n2[0] = -n2[0];
+		n2[2] = -n2[2];
+	}
+	if (n2[0] * into[0] + n2[2] * into[2] < FACING_DOT)
+		return FALSE;
+	far[0] = hit.position[0];
+	far[1] = ledge->lip_y;
+	far[2] = hit.position[2];
+	held = FALSE;
+	for (i = 0; i < G_N_ELEMENTS(rises) && !held; i++)
+		held = lf_parkour_sense_grip(self->collision, far, n2, ledge->lip_y + rises[i], R, STAND, &grip);
+	if (!held)
+		return FALSE;
+	lf_parkour_hang_feet(&grip, R, hang);
+	up[0] = ledge->face[0] + ledge->normal[0] * (R + UP_GAP);
+	up[1] = MAX(self->feet[1], MAX(ledge->lip_y, grip.lip_y)) + VAULT_CLEAR;
+	up[2] = ledge->face[2] + ledge->normal[2] * (R + UP_GAP);
+	over[0] = hang[0];
+	over[1] = up[1];
+	over[2] = hang[2];
+	if (!lf_parkour_path_clear(self->collision, self->feet, up, over, 0.1f, R, STAND) ||
+	    !lf_parkour_path_clear(self->collision, over, over, hang, 0.0f, R, STAND))
+		return FALSE;
+	start_move(self, LF_PARKOUR_STATE_CLAMBER, up, over, 0.55f, 0.1f,
+	           lf_parkour_mantle_duration(ledge->height, climb_skill(self)), FALSE,
+	           LF_PARKOUR_STATE_HANG, &grip, NULL);
+	self->pk_chain = TRUE;
+	memcpy(self->pk_chain_to, hang, sizeof(hang));
+	self->pk_chain_duration = lerpf(LOWER_MIN_S, LOWER_MAX_S, (gfloat)climb_skill(self) / 100.0f) *
+	                          (1.0f - LOWER_SPLIT);
 	tally(self, LF_SKILL_CLIMBING);
 	bill(self, MOVE_FATIGUE);
 	return TRUE;
@@ -498,7 +599,9 @@ try_ground_moves(
 		start_mantle(self, &ledge);
 		return TRUE;
 	}
-	if (ledge.depth < LF_PARKOUR_VAULT_DEPTH && try_clamber(self, &ledge))
+	if (ledge.depth < LF_PARKOUR_VAULT_DEPTH &&
+	    (try_clamber(self, &ledge, OVER_DROP) || try_over_hang(self, &ledge) ||
+	     try_clamber(self, &ledge, SAFE_DROP)))
 		return TRUE;
 	if (ledge.height >= LF_PARKOUR_HANG_LOW && try_hang(self, &ledge, CATCH_S * 2.0f))
 		return TRUE;
@@ -540,6 +643,8 @@ try_catch(
 }
 
 /* from the hang or the free climb's top: up over the lip held */
+static gboolean try_eave_mantle(LfPlayerMotor *self);
+
 static gboolean
 try_climb_up(LfPlayerMotor *self)
 {
@@ -548,6 +653,8 @@ try_climb_up(LfPlayerMotor *self)
 
 	if (self->collision == NULL || (self->parkour_flags & LF_PARKOUR_MANTLE) == 0)
 		return FALSE;
+	if (self->pk_hold.eave)
+		return try_eave_mantle(self);
 	into[0] = -self->pk_hold.normal[0];
 	into[1] = 0.0f;
 	into[2] = -self->pk_hold.normal[2];
@@ -558,7 +665,8 @@ try_climb_up(LfPlayerMotor *self)
 		start_mantle(self, &ledge);
 		return TRUE;
 	}
-	return try_clamber(self, &ledge);
+	return try_clamber(self, &ledge, OVER_DROP) || try_over_hang(self, &ledge) ||
+	       try_clamber(self, &ledge, SAFE_DROP);
 }
 
 /* ------------------------------------------------------------------ */
@@ -968,14 +1076,170 @@ hang_step(
 	}
 	if (input->forward > 0.5f && try_climb_up(self))
 		return TRUE;
-	if (input->forward < -0.5f && (self->parkour_flags & LF_PARKOUR_FREE_CLIMB) != 0) {
+	if (input->forward < -0.5f && (self->parkour_flags & LF_PARKOUR_FREE_CLIMB) != 0 && !self->pk_hold.eave) {
 		/* down off the lip onto the face below it */
 		set_state(self, LF_PARKOUR_STATE_CLIMB);
 		return TRUE;
 	}
-	if (fabsf(input->right) > 0.1f)
+	/* the shimmy follows lips with a face under them, not eaves */
+	if (fabsf(input->right) > 0.1f && !self->pk_hold.eave)
 		shimmy(self, input->right > 0.0f ? 1.0f : -1.0f, delta);
 	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* eaves (CLIMB-FIELD: a roof standing out over its wall)              */
+
+#define EAVE_OUT    (0.8f)    /* parkour.js PARKOUR_EAVE_OUT: an eave stands out at most this */
+#define EAVE_STEP   (0.05f)
+#define EAVE_BISECT (5)
+
+/* the roof's surface over (x, z) near the head: within [low, high] */
+static gboolean
+eave_top(
+	LfPlayerMotor *self,
+	gfloat         x,
+	gfloat         z,
+	gfloat         low,
+	gfloat         high,
+	gfloat        *out_y,
+	gfloat        *out_ny
+){
+	LfCollisionHit hit;
+	gfloat origin[3];
+	gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+
+	origin[0] = x;
+	origin[1] = high;
+	origin[2] = z;
+	if (!lf_collision_world_raycast_solid(self->collision, origin, down, high - low, &hit) ||
+	    fabsf(hit.normal[1]) < 0.6427876f)
+		return FALSE;
+	*out_y = hit.position[1];
+	if (out_ny != NULL)
+		*out_ny = fabsf(hit.normal[1]);
+	return TRUE;
+}
+
+/*
+ * try_eave:
+ * senseEaveLedge: the free climber's head is stopped under an overhang
+ * while the wall goes on in front of it: down rays out from the wall
+ * find the roof over the head and its outer edge (bisected); the body
+ * swings out into a hang under that edge.
+ */
+static gboolean
+try_eave(LfPlayerMotor *self)
+{
+	LfLedge eave;
+	gfloat head;
+	gfloat last;
+	gfloat lip_y;
+	gfloat lo;
+	gfloat hi;
+	gfloat out;
+	gfloat hang[3];
+	gfloat mid[3];
+	const gfloat *n;
+	const gfloat *f;
+	guint i;
+
+	if ((self->parkour_flags & LF_PARKOUR_HANG) == 0 || self->collision == NULL)
+		return FALSE;
+	n = self->pk_hold.normal;
+	f = self->pk_hold.face;
+	head = self->feet[1] + self->height;
+	last = -1.0f;
+	lip_y = 0.0f;
+	for (out = EAVE_STEP; out <= EAVE_OUT + 1e-4f; out += EAVE_STEP) {
+		gfloat y;
+
+		if (!eave_top(self, f[0] + n[0] * out, f[2] + n[2] * out, head - 0.3f, head + 1.0f, &y, NULL))
+			break;
+		last = out;
+		lip_y = y;
+	}
+	if (last < 0.0f || last >= EAVE_OUT - 1e-4f)
+		return FALSE;
+	lo = last;
+	hi = last + EAVE_STEP;
+	for (i = 0; i < EAVE_BISECT; i++) {
+		gfloat y;
+		gfloat m;
+
+		m = 0.5f * (lo + hi);
+		if (eave_top(self, f[0] + n[0] * m, f[2] + n[2] * m, head - 0.3f, head + 1.0f, &y, NULL)) {
+			lo = m;
+			lip_y = y;
+		} else {
+			hi = m;
+		}
+	}
+	memset(&eave, 0, sizeof(eave));
+	eave.result = LF_LEDGE_RESULT_LIP;
+	eave.face[0] = f[0] + n[0] * lo;
+	eave.face[1] = lip_y;
+	eave.face[2] = f[2] + n[2] * lo;
+	memcpy(eave.normal, n, sizeof(eave.normal));
+	eave.lip_y = lip_y;
+	eave.height = lip_y - self->feet[1];
+	eave.eave = TRUE;
+	lf_parkour_hang_feet(&eave, R, hang);
+	eave.hang_fits = fits(self, hang, STAND);
+	if (!eave.hang_fits)
+		return FALSE;
+	/* out from the wall at this height, then up into the hang */
+	mid[0] = hang[0];
+	mid[1] = MIN(self->feet[1], hang[1]) - 0.1f;   /* a hair down first, off the eave's underside */
+	mid[2] = hang[2];
+	if (!lf_parkour_path_clear(self->collision, self->feet, mid, hang, 0.0f, R, STAND))
+		return FALSE;
+	start_move(self, LF_PARKOUR_STATE_HANG, mid, hang, 0.4f, 0.0f, CATCH_S * 3.0f, FALSE,
+	           LF_PARKOUR_STATE_HANG, &eave, NULL);
+	tally(self, LF_SKILL_CLIMBING);
+	return TRUE;
+}
+
+/* from an eave's hang: straight up and onto the roof behind its edge */
+static gboolean
+try_eave_mantle(LfPlayerMotor *self)
+{
+	const LfLedge *eave;
+	gfloat into[3];
+	gfloat up[3];
+	gfloat land[3];
+	gfloat y;
+	gfloat ny;
+	gfloat body;
+	guint pass;
+
+	eave = &self->pk_hold;
+	if (!eave->eave || (self->parkour_flags & LF_PARKOUR_MANTLE) == 0 || self->collision == NULL)
+		return FALSE;
+	into[0] = -eave->normal[0];
+	into[1] = 0.0f;
+	into[2] = -eave->normal[2];
+	land[0] = eave->face[0] + into[0] * (R + 0.12f);
+	land[2] = eave->face[2] + into[2] * (R + 0.12f);
+	if (!eave_top(self, land[0], land[2], eave->lip_y - 0.2f, eave->lip_y + 1.2f, &y, &ny))
+		return FALSE;
+	land[1] = y + (R / MAX(ny, 0.1f) - R);
+	up[0] = self->feet[0];
+	up[1] = eave->lip_y + UP_GAP;
+	up[2] = self->feet[2];
+	for (pass = 0; pass < 2; pass++) {
+		body = pass == 0 ? STAND : CROUCH;
+		if (!lf_parkour_capsule_fits(self->collision, land, R, body) ||
+		    !lf_parkour_path_clear(self->collision, self->feet, up, land, 0.03f, R, body))
+			continue;
+		start_move(self, LF_PARKOUR_STATE_MANTLE, up, land, 0.7f, 0.03f,
+		           lf_parkour_mantle_duration(LF_PARKOUR_HANG_DROP, climb_skill(self)), pass == 1,
+		           LF_PARKOUR_STATE_NONE, NULL, NULL);
+		tally(self, LF_SKILL_CLIMBING);
+		bill(self, MOVE_FATIGUE);
+		return TRUE;
+	}
+	return FALSE;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1094,6 +1358,11 @@ climb_step(
 		let_go(self);
 		return FALSE;
 	}
+
+	/* the head stopped under an overhang with the wall still before it: an eave */
+	if (top && input->forward > 0.0f && motion[1] > 0.0f && self->feet[1] - old_y < 0.25f * motion[1] &&
+	    try_eave(self))
+		return TRUE;
 
 	/* the top: the wall gone at the head with a lip in reach is held */
 	if (!top && input->forward > 0.0f) {
@@ -1258,6 +1527,7 @@ void
 lf_motor_parkour_reset(LfPlayerMotor *self)
 {
 	self->pk_moving = FALSE;
+	self->pk_chain = FALSE;
 	self->pk_wall_timer = 0.0f;
 	self->pk_quiet = 0.0f;
 	self->pk_request = FALSE;
@@ -1394,7 +1664,8 @@ lf_motor_parkour_save(
 	state = self->parkour;
 	hold = &self->pk_hold;
 	if (self->pk_moving) {
-		memcpy(feet, self->pk_to, sizeof(self->pk_to));
+		/* a chained move (over a parapet into a hang) ends at its second leg's end */
+		memcpy(feet, self->pk_chain ? self->pk_chain_to : self->pk_to, sizeof(self->pk_to));
 		state = self->pk_then == LF_PARKOUR_STATE_HANG || self->pk_then == LF_PARKOUR_STATE_CLIMB
 		        ? self->pk_then : LF_PARKOUR_STATE_NONE;
 		if (state != LF_PARKOUR_STATE_NONE)
@@ -1411,6 +1682,7 @@ lf_motor_parkour_save(
 	g_variant_builder_add(&builder, "{sv}", "normal", vec3(hold->normal));
 	g_variant_builder_add(&builder, "{sv}", "lip-y", g_variant_new_double((gdouble)hold->lip_y));
 	g_variant_builder_add(&builder, "{sv}", "depth", g_variant_new_double((gdouble)hold->depth));
+	g_variant_builder_add(&builder, "{sv}", "eave", g_variant_new_boolean(state != LF_PARKOUR_STATE_NONE && hold->eave));
 	return g_variant_builder_end(&builder);
 }
 
@@ -1456,7 +1728,8 @@ lf_motor_parkour_check(
 	if (!g_variant_lookup(state, "grip", "d", &grip) || !isfinite(grip) || grip < 0.0 || grip > 1.0 ||
 	    !g_variant_lookup(state, "lip-y", "d", &lip) || !isfinite(lip) ||
 	    !g_variant_lookup(state, "depth", "d", &depth) || !isfinite(depth) || depth < 0.0 || depth > 1.01 ||
-	    !read_vec3(state, "face", NULL) || !read_vec3(state, "normal", normal)) {
+	    !read_vec3(state, "face", NULL) || !read_vec3(state, "normal", normal) ||
+	    !g_variant_lookup(state, "eave", "b", NULL)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "motor state: bad 'parkour' fields");
 		return FALSE;
 	}
@@ -1491,6 +1764,7 @@ lf_motor_parkour_apply(
 	self->pk_hold.lip_y = (gfloat)lip;
 	self->pk_hold.depth = (gfloat)depth;
 	self->pk_hold.hang_fits = TRUE;
+	g_variant_lookup(state, "eave", "b", &self->pk_hold.eave);
 	self->pk_grip = (gfloat)grip;
 	set_state(self, (LfParkourState)value);
 }

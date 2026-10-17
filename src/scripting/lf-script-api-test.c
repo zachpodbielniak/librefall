@@ -39,6 +39,7 @@
  *   quest_describe(uid)             a run's tasks, timers and bindings
  *   cinematics()                    videos played, comma separated
  *   give_gold(amount)               a certification's purse grows
+ *   set_skill(skill, value)         a play script's character trained (M10)
  *
  * M7 polish (lf-script-api-test-input.c): press_key(name[, frames]),
  * keys_held() - keys through the game's input, windowed runs only.
@@ -521,6 +522,53 @@ host_test_camera_clearance(
 	return TRUE;
 }
 
+/*
+ * lf.test.set_skill(skill, value) -> int: the player's permanent skill
+ * (an LfSkill nick, 0 .. 100) for a play script that needs a trained
+ * character (M10 U10.4: tests/play/m10-parkour.lua climbs a city wall)
+ */
+static gboolean
+host_test_set_skill(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfPlayer *player;
+	const gchar *nick;
+	gdouble value;
+	gint skill;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.test.set_skill", n_args, 2, 2, error))
+		return FALSE;
+	nick = lf_script_require_string("lf.test.set_skill", args, 0, error);
+	if (nick == NULL || !lf_script_require_number("lf.test.set_skill", args, 1, &value, error))
+		return FALSE;
+	if (!lf_enum_from_nick(LF_TYPE_SKILL, nick, &skill)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "lf.test.set_skill: unknown skill '%s'", nick);
+		return FALSE;
+	}
+	if (!(value >= 0.0 && value <= 100.0)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "lf.test.set_skill: value must be in 0 .. 100");
+		return FALSE;
+	}
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.test.set_skill", error);
+	if (session == NULL)
+		return FALSE;
+	player = lf_session_get_player(session);
+	if (player == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "lf.test.set_skill: no player");
+		return FALSE;
+	}
+	lf_entity_set_skill(LF_ENTITY(player), (LfSkill)skill, (gint)value);
+	lf_script_return_int(return_value, lf_entity_get_skill(LF_ENTITY(player), (LfSkill)skill));
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_test_functions[] = {
 	{ "lf_test_camera_clearance", host_test_camera_clearance },
 	{ "lf_test_quit", host_test_quit },
@@ -552,5 +600,7 @@ const LfHostFunction lf_script_api_test_functions[] = {
 	/* M7 polish: keys through the input (lf-script-api-test-input.c) */
 	{ "lf_test_press_key", lf_script_test_press_key },
 	{ "lf_test_keys_held", lf_script_test_keys_held },
+	/* M10 (U10.4) */
+	{ "lf_test_set_skill", host_test_set_skill },
 	{ NULL, NULL }
 };

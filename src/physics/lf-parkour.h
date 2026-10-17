@@ -151,6 +151,9 @@ GType lf_ledge_result_get_type(void) G_GNUC_CONST;
  * @landing: (array fixed-size=3): the feet on the top when @can_stand
  * @hang_fits: a body hanging under the lip fits (see
  *   lf_parkour_hang_feet())
+ * @eave: the lip is an eave's edge standing out over the wall (a roof's
+ *   overhang caught from a free climb): @face is the edge, nothing stands
+ *   under it, and climbing up goes straight onto the roof
  *
  * One answer of the ledge sensor.  Plain value type.
  */
@@ -165,6 +168,7 @@ typedef struct {
 	gboolean      crouch;
 	gfloat        landing[3];
 	gboolean      hang_fits;
+	gboolean      eave;
 } LfLedge;
 
 GType lf_ledge_get_type(void) G_GNUC_CONST;
@@ -537,9 +541,11 @@ lf_parkour_sense_grip(
  * @height: the body's standing height
  * @out: (out caller-allocates): the hold under the edge
  *
- * The climb down: the floor ends within the body's front + 0.1 along
- * @direction over a drop of more than 1; the edge is bisected; the face
- * under it (facing out along @direction) holds a hang with room.
+ * The climb down: the floor ends within the body's front + 0.35 along
+ * @direction over a drop of more than 1 (floor rays start 0.5 over the
+ * feet, so a low rim at the edge counts as floor and the lip is its
+ * top); the edge is bisected; the face under it (facing out along
+ * @direction) holds a hang with room.
  *
  * Returns: %TRUE when there is an edge to lower over into a hang
  */

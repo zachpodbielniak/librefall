@@ -613,6 +613,58 @@ test_clamber(void)
 	g_assert_true(lf_player_motor_is_grounded(motor));
 }
 
+/*
+ * a city wall's top: the face ends in a steep chamfer (70 degrees) down
+ * to a wall walk 1.4 under the lip; the lip is held and clambered over
+ * onto the walk
+ */
+static LfCollisionWorld *
+coping_world(void)
+{
+	g_autoptr(LfCollisionGeometry) g = lf_collision_geometry_new();
+
+	floor_quad(g, -30, -30, 30, 30, 0);
+	/* the walk's solid, its top at 1.0 */
+	box(g, 2.0f, 0, -3, 5, 1.0f, 3);
+	/* the outer face from the walk up to the coping's top at 2.4 */
+	tri(g, 2.0f, 1.0f, -3, 2.0f, 2.4f, 3, 2.0f, 2.4f, -3);
+	tri(g, 2.0f, 1.0f, -3, 2.0f, 1.0f, 3, 2.0f, 2.4f, 3);
+	/* the chamfer from (2.0, 2.4) down to (2.5, 1.0) */
+	tri(g, 2.0f, 2.4f, -3, 2.5f, 1.0f, 3, 2.5f, 1.0f, -3);
+	tri(g, 2.0f, 2.4f, -3, 2.0f, 2.4f, 3, 2.5f, 1.0f, 3);
+	return finish(g);
+}
+
+static void
+test_steep_coping(void)
+{
+	g_autoptr(LfCollisionWorld) world = coping_world();
+	g_autoptr(LfPlayerMotor) motor = make_motor(world, 100, 0);
+	LfLedge ledge;
+	LfMotorInput in;
+	gfloat feet[3] = { 1.4f, 0.0f, 0.0f };
+	gfloat dir[3] = { 1.0f, 0.0f, 0.0f };
+	gfloat p[3];
+
+	g_assert_true(lf_parkour_sense_ledge(world, feet, dir, 0.35f, 1.8f, 0.4f, 2.6f, &ledge));
+	g_assert_cmpfloat_with_epsilon(ledge.lip_y, 2.4f, 0.03f);
+	g_assert_cmpfloat(ledge.depth, ==, 0.0f);
+	g_assert_false(ledge.can_stand);
+	g_assert_true(ledge.hang_fits);
+
+	/* caught from a jump, held, and clambered over onto the walk behind */
+	catch_hang(motor, 1.4f, 0);
+	input_zero(&in);
+	in.forward = 1.0f;
+	g_assert_true(run_until_state(motor, &in, LF_PARKOUR_STATE_CLAMBER, 0.3f));
+	input_zero(&in);
+	run(motor, &in, 2.0f);
+	feet_of(motor, p);
+	g_assert_cmpfloat(p[0], >, 2.5f);
+	g_assert_cmpfloat_with_epsilon(p[1], 1.0f, 0.05f);
+	g_assert_true(lf_player_motor_is_grounded(motor));
+}
+
 /* ========================================================================== */
 /*                         Hanging, shimmying, corners                        */
 /* ========================================================================== */
@@ -887,6 +939,52 @@ test_free_climb(void)
 	g_assert_cmpint(lf_player_motor_get_parkour_state(motor), ==, LF_PARKOUR_STATE_NONE);
 }
 
+/* a free climb stopped under an eave: swung out into a hang under its edge, then up onto the roof */
+static void
+test_eave(void)
+{
+	g_autoptr(LfCollisionGeometry) g = lf_collision_geometry_new();
+	g_autoptr(LfCollisionWorld) world = NULL;
+	g_autoptr(LfPlayerMotor) motor = NULL;
+	LfMotorInput in;
+	LfLedge hold;
+	gfloat p[3];
+	guint i;
+
+	floor_quad(g, -30, -30, 30, 30, 0);
+	box(g, 2, 0, -3, 4, 3.0f, 3);
+	/* the roof slab stands 0.4 out over the wall */
+	box(g, 1.6f, 3.0f, -3, 4.4f, 3.2f, 3);
+	world = finish(g);
+	motor = make_motor(world, 100, 0);
+	place(motor, 1.6f, 0, 0);
+	input_zero(&in);
+	in.forward = 1.0f;
+	g_assert_true(run_until_state(motor, &in, LF_PARKOUR_STATE_CLIMB, 2.0f));
+	for (i = 0; i < (guint)(4.0f / DT); i++) {
+		lf_player_motor_step(motor, &in, DT);
+		if (lf_player_motor_get_parkour_hold(motor, &hold) && hold.eave &&
+		    lf_player_motor_get_parkour_state(motor) == LF_PARKOUR_STATE_HANG &&
+		    lf_player_motor_get_parkour_progress(motor) < 0.0f)
+			break;
+	}
+	g_assert_true(lf_player_motor_get_parkour_hold(motor, &hold));
+	g_assert_true(hold.eave);
+	g_assert_cmpfloat_with_epsilon(hold.lip_y, 3.2f, 0.03f);
+	g_assert_cmpfloat_with_epsilon(hold.face[0], 1.6f, 0.03f);
+	feet_of(motor, p);
+	g_assert_cmpfloat(p[0], <, 1.6f - LF_PLAYER_MOTOR_RADIUS + 0.01f);
+	/* Forward: up past the edge and onto the roof */
+	g_assert_true(run_until_state(motor, &in, LF_PARKOUR_STATE_MANTLE, 0.5f));
+	input_zero(&in);
+	g_assert_true(run_until_state(motor, &in, LF_PARKOUR_STATE_NONE, 2.0f));
+	run(motor, &in, 0.3f);
+	feet_of(motor, p);
+	g_assert_cmpfloat_with_epsilon(p[1], 3.2f, 0.05f);
+	g_assert_cmpfloat(p[0], >, 1.6f);
+	g_assert_true(lf_player_motor_is_grounded(motor));
+}
+
 static void
 test_climb_down(void)
 {
@@ -935,6 +1033,82 @@ test_climb_down(void)
 	run(motor, &in, 1.0f);
 	place(motor, 3.0f, 2.6f, 0);
 	g_assert_false(lf_player_motor_parkour_climb_down(motor));
+}
+
+/* a roof with a low rim at its edge (a wall walk's): lowered over the rim into a hang under it */
+static void
+test_climb_down_rim(void)
+{
+	g_autoptr(LfCollisionGeometry) g = lf_collision_geometry_new();
+	g_autoptr(LfCollisionWorld) world = NULL;
+	g_autoptr(LfPlayerMotor) motor = NULL;
+	LfMotorInput in;
+	LfLedge hold;
+
+	floor_quad(g, -30, -30, 30, 30, 0);
+	box(g, 2, 0, -3, 6, 4.0f, 3);
+	box(g, 2, 4.0f, -3, 2.4f, 4.35f, 3);
+	world = finish(g);
+	motor = make_motor(world, 100, 0);
+	place(motor, 3.0f, 4.0f, 0);
+	input_zero(&in);
+	in.crouch = TRUE;
+	in.forward = -1.0f;
+	g_assert_true(run_until_state(motor, &in, LF_PARKOUR_STATE_LOWER, 2.0f));
+	in.forward = 0.0f;
+	g_assert_true(run_until_state(motor, &in, LF_PARKOUR_STATE_HANG, 2.0f));
+	g_assert_true(lf_player_motor_get_parkour_hold(motor, &hold));
+	g_assert_cmpfloat_with_epsilon(hold.lip_y, 4.35f, 0.03f);
+	g_assert_cmpfloat_with_epsilon(hold.normal[0], -1.0f, 0.01f);
+}
+
+/* over a parapet whose far side drops 5 into a hang on its far face (a city wall's inner rim) */
+static void
+test_over_parapet_into_hang(void)
+{
+	g_autoptr(LfCollisionGeometry) g = lf_collision_geometry_new();
+	g_autoptr(LfCollisionWorld) world = NULL;
+	g_autoptr(LfPlayerMotor) motor = NULL;
+	g_autoptr(GVariant) saved = NULL;
+	LfMotorInput in;
+	LfLedge hold;
+	Watch w;
+	gfloat p[3];
+	gdouble x;
+	gdouble y;
+	gdouble z;
+
+	floor_quad(g, -30, -30, 30, 30, 0);
+	box(g, -5, 0, -3, 2.3f, 4.0f, 3);
+	box(g, 2.1f, 4.0f, -3, 2.3f, 5.0f, 3);
+	world = finish(g);
+	motor = make_motor(world, 100, 0);
+	watch(motor, &w);
+	place(motor, 1.5f, 4.0f, 0);
+	g_assert_true(lf_player_motor_parkour_mantle_now(motor));
+	g_assert_cmpint(lf_player_motor_get_parkour_state(motor), ==, LF_PARKOUR_STATE_CLAMBER);
+	/* saved in flight: the hang it ends in */
+	saved = lf_player_motor_save_state(motor);
+	g_assert_true(g_variant_lookup(saved, "feet", "(ddd)", &x, &y, &z));
+	g_assert_cmpfloat_with_epsilon(x, 2.3 + LF_PLAYER_MOTOR_RADIUS + 0.04, 0.03);
+	g_assert_cmpfloat_with_epsilon(y, 5.0 - LF_PARKOUR_HANG_DROP, 0.03);
+	input_zero(&in);
+	g_assert_true(run_until_state(motor, &in, LF_PARKOUR_STATE_LOWER, 2.0f));
+	g_assert_true(run_until_state(motor, &in, LF_PARKOUR_STATE_HANG, 2.0f));
+	g_assert_true(lf_player_motor_get_parkour_hold(motor, &hold));
+	g_assert_cmpfloat_with_epsilon(hold.normal[0], 1.0f, 0.01f);
+	g_assert_cmpfloat_with_epsilon(hold.lip_y, 5.0f, 0.03f);
+	feet_of(motor, p);
+	g_assert_cmpfloat(p[0], >, 2.3f + LF_PLAYER_MOTOR_RADIUS - 0.01f);
+	g_assert_cmpfloat_with_epsilon(p[1], 5.0f - LF_PARKOUR_HANG_DROP, 0.03f);
+	g_assert_true(w.seen[LF_PARKOUR_STATE_CLAMBER]);
+	/* and down the far face to the ground */
+	in.forward = -1.0f;
+	g_assert_true(run_until_state(motor, &in, LF_PARKOUR_STATE_CLIMB, 0.5f));
+	g_assert_true(run_until_state(motor, &in, LF_PARKOUR_STATE_NONE, 4.0f));
+	feet_of(motor, p);
+	g_assert_cmpfloat_with_epsilon(p[1], 0.0f, 0.05f);
+	g_assert_true(lf_player_motor_is_grounded(motor));
 }
 
 /* ========================================================================== */
@@ -1099,6 +1273,7 @@ replace_parkour(
 	g_variant_builder_add(&parkour, "{sv}", "normal", g_variant_new("(ddd)", -1.0, 0.0, 0.0));
 	g_variant_builder_add(&parkour, "{sv}", "lip-y", g_variant_new_double(2.6));
 	g_variant_builder_add(&parkour, "{sv}", "depth", g_variant_new_double(1.0));
+	g_variant_builder_add(&parkour, "{sv}", "eave", g_variant_new_boolean(FALSE));
 	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
 	g_variant_iter_init(&iter, state);
 	while (g_variant_iter_next(&iter, "{&sv}", &key, &value)) {
@@ -1491,12 +1666,16 @@ main(
 	g_test_add_func("/parkour/mantle-fail", test_mantle_fail);
 	g_test_add_func("/parkour/vault", test_vault);
 	g_test_add_func("/parkour/clamber", test_clamber);
+	g_test_add_func("/parkour/steep-coping", test_steep_coping);
 	g_test_add_func("/parkour/hang", test_hang_and_climb_up);
 	g_test_add_func("/parkour/shimmy/outside-corner", test_shimmy_outside_corner);
 	g_test_add_func("/parkour/shimmy/inside-corner", test_shimmy_inside_corner);
 	g_test_add_func("/parkour/grip", test_grip);
 	g_test_add_func("/parkour/free-climb", test_free_climb);
+	g_test_add_func("/parkour/eave", test_eave);
 	g_test_add_func("/parkour/climb-down", test_climb_down);
+	g_test_add_func("/parkour/climb-down-rim", test_climb_down_rim);
+	g_test_add_func("/parkour/over-parapet", test_over_parapet_into_hang);
 	g_test_add_func("/parkour/leap/hang", test_leaps_from_hang);
 	g_test_add_func("/parkour/leap/up", test_leap_up);
 	g_test_add_func("/parkour/leap/run", test_run_leap);
