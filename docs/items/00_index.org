@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall items m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
 #+version: 0.1.0
 
 Everything under =src/items/= is headless (GPU-free except =lf_loot_system_draw()= / =lf_loot_system_release_gpu()=) and runs in the hermetic tests (=tests/test-items.c=).  Item names, weights, prices, condition and textures come from the user's FALL.EXE (=LfItemsFile=, U3.1); the numbers no Daggerfall file holds in a readable form live in =data/tables/item-groups.yaml= and =data/tables/loot.yaml= (=LfTables=, U3.2).
@@ -15,6 +15,7 @@ Everything under =src/items/= is headless (GPU-free except =lf_loot_system_draw(
 - [[file:loot.org][loot.org]]: =LfLootGenerator= (chance matrices, treasure, enemy loot and equipment) and =LfLootSystem= (piles, corpses, drops, taking, spaces, state, drawing)
 - [[file:containers.org][containers.org]]: =LfContainer=, kinds, load ids, state
 - [[file:books.org][books.org]] (M7, U7.3 and U7.4): =LfBookCatalog= and =lf_book_catalog_*()=: the books of ARENA2/BOOKS, the titles and prices random books take in shops and house containers, a book item's book
+- [[file:tiers.org][tiers.org]] (M11, U11.1): gear tiers in World of Warcraft's colours, item levels, affixes, legendaries, curses, sockets, gear sets, creature themes, drought protection, the loot codex, the item services (=lf-item-tier.h=, the gear part of =LfItem=, =LfGearTable=, =LfGear=, =lf-ui-gear.h=)
 - [[file:magic.org][magic.org]] (M5, U5.5): enchantments in play (=lf-enchant.h=: payloads, held effects, strikes, magic rounds, rerolls, wear, the item maker), MAGIC.DEF magic items and artifacts (=lf-magic-items.h=), potions (=lf-potion.h=: recipes, drinking, brewing), magic loot, the inventory's use mode
 
 Hooks: =item-picked-up= and =inventory-changed= ([[file:../hooks/reference.org][hooks/reference.org]]).  Script API: =lf.items.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  Ported code: [[file:../licenses.org][licenses.org]].

@@ -329,6 +329,20 @@ The exploration aids ([[file:../explore/00_index.org][explore/]]); off in a plai
 | =explore.lever-echo= | =false= | boolean | When a lever or switch is used, mark what it moved (through walls) and say where (M8) |
 | =explore.lever-echo-seconds= | =5= | 0.5 .. 60 | Seconds the lever echo's marks show (M8) |
 
+** =loot=
+
+Gear tiers ([[file:../items/tiers.org][items/tiers.org]]); off in a plain run (the built-in mod =gear-tiers= turns them on).
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =loot.tiers= | =false= | boolean | Loot rolls gear tiers in World of Warcraft's colours (poor .. legendary; artifacts gold): item levels, affixes, legendaries, sockets, gear sets, the loot codex and the item services (M11) |
+| =loot.drought-protection= | =true= | boolean | After a run of poor and common drops the odds of better tiers rise until one drops (M11) |
+| =loot.unidentified= | =true= | boolean | Rare, epic and legendary pieces drop unidentified until scried at a guild hall (M11) |
+| =loot.curses= | =true= | boolean | Some uncommon, rare and epic finds are cursed until a temple lifts it (M11) |
+| =loot.creature-themes= | =true= | boolean | Foes drop from their kind's own table (undead, orcs, daedra, people; beasts carry no gear) and their signature legendaries (M11) |
+| =loot.beams= | =true= | boolean | A beam of light in the best tier's colour over piles and bodies with uncommon or better gear (M11) |
+| =loot.banners= | =true= | boolean | A banner in the tier's colour when a rare or better piece is picked up (M11) |
+
 ** =saves=
 
 Where saves go and when the game saves by itself ([[file:saves.org][saves.org]]).
