@@ -277,6 +277,33 @@ lf_blocks_file_get_rdi(
 	GError       **error
 );
 
+/**
+ * lf_blocks_file_set_world_data:
+ * @self: an #LfBlocksFile
+ * @world_data: (nullable): the world-data overrides to serve, or %NULL
+ *   for BLOCKS.BSA alone
+ *
+ * Serves @self through @world_data (M9 U9.5): blocks an override adds
+ * are found by name and get indices past lf_blocks_file_get_count(),
+ * lf_blocks_file_get_rmb() returns lf_world_data_resolve_rmb()'s block
+ * and lf_blocks_file_get_rdb() an RDB override when there is one.  The
+ * decoded-block caches are dropped now and whenever @world_data changes.
+ */
+void
+lf_blocks_file_set_world_data(
+	LfBlocksFile *self,
+	LfWorldData  *world_data
+);
+
+/**
+ * lf_blocks_file_get_world_data:
+ * @self: an #LfBlocksFile
+ *
+ * Returns: (transfer none) (nullable): the attached overrides
+ */
+LfWorldData *
+lf_blocks_file_get_world_data(LfBlocksFile *self);
+
 G_END_DECLS
 
 #endif /* LF_BLOCKS_FILE_H */

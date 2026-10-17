@@ -13,10 +13,18 @@
  * LfBinReader, every count is checked against the bytes left before
  * anything is allocated, and every table index is range-checked, so a
  * malformed record becomes LF_ERROR_INVALID_DATA instead.
+ *
+ * M9 (U9.5): with a world-data registry attached
+ * (lf_maps_file_set_world_data()) a region is MAPS.BSA's plus what the
+ * mods add (WorldDataReplacement.GetDFRegionAdditionalLocationData) and
+ * a location is the override when there is one (GetDFLocationReplacement
+ * Data); the region's summary of a replaced location follows the
+ * override, so the travel map, the overworld and the location agree.
  */
 
 #include "librefall.h"
 #include "formats/lf-bin-reader-private.h"
+#include "formats/lf-maps-file-private.h"
 
 #include <string.h>
 
@@ -161,13 +169,7 @@ static const gchar rdb_block_letters[6] = { 'N', 'W', 'L', 'S', 'B', 'M' };
 /* ------------------------------------------------------------------ */
 /* LfRegion                                                             */
 
-struct _LfRegion {
-	gint               ref_count;
-	guint              index;
-	guint              n_locations;
-	LfLocationSummary *locations;
-	gchar            **names;   /* owned; locations[i].name points here */
-};
+/* struct _LfRegion lives in formats/lf-maps-file-private.h */
 
 G_DEFINE_BOXED_TYPE(LfRegion, lf_region, lf_region_ref, lf_region_unref)
 
@@ -295,46 +297,7 @@ lf_region_find_location_by_map_id(
 /* ------------------------------------------------------------------ */
 /* LfLocation                                                           */
 
-struct _LfLocation {
-	gint                    ref_count;
-	guint                   region_index;
-	guint                   location_index;
-	gchar                  *name;
-
-	LfLocationSummary       summary;           /* .name -> name */
-
-	/* MAPPITEM */
-	LfLocationRecordHeader  exterior_header;   /* .location_name -> exterior_name */
-	gchar                  *exterior_name;
-	LfLocationDoor         *doors;
-	guint                   n_doors;
-	LfLocationBuilding     *buildings;
-	guint                   n_buildings;
-	gchar                  *another_name;
-	gint32                  exterior_map_id;
-	guint32                 exterior_location_id;
-	guint8                  width;
-	guint8                  height;
-	guint8                  letter1;
-	guint8                  port_town;
-	guint8                  block_index[LF_LOCATION_MAX_BLOCKS];
-	guint8                  block_number[LF_LOCATION_MAX_BLOCKS];
-	guint8                  block_character[LF_LOCATION_MAX_BLOCKS];
-	gchar                 **block_names;       /* width * height, NULL-terminated */
-
-	/* MAPDITEM */
-	gboolean                has_dungeon;
-	LfLocationRecordHeader  dungeon_header;    /* .location_name -> dungeon_name */
-	gchar                  *dungeon_name;
-	LfDungeonBlock         *dungeon_blocks;
-	guint                   n_dungeon_blocks;
-	gchar                 **dungeon_block_names;
-	gboolean                layout_replaced;   /* by the maps file's layout func */
-
-	/* CLIMATE.PAK / POLITIC.PAK, -1 when not loaded */
-	gint                    climate;
-	gint                    politic;
-};
+/* struct _LfLocation lives in formats/lf-maps-file-private.h */
 
 G_DEFINE_BOXED_TYPE(LfLocation, lf_location, lf_location_ref, lf_location_unref)
 
@@ -630,6 +593,12 @@ struct _LfMapsFile {
 	LfDungeonLayoutFunc layout_func;
 	gpointer            layout_data;
 	GDestroyNotify      layout_destroy;
+
+	/* M9 (U9.5): world-data overrides, guarded by regions_lock */
+	LfWorldData *world_data;                          /* owned, nullable */
+	gulong       changed_id;
+	guint        classic_counts[LF_MAPS_REGION_COUNT]; /* MAPS.BSA's locations */
+	GPtrArray   *added[LF_MAPS_REGION_COUNT];          /* LfLocation, after the classic ones */
 };
 
 G_DEFINE_FINAL_TYPE(LfMapsFile, lf_maps_file, G_TYPE_OBJECT)
@@ -641,8 +610,11 @@ lf_maps_file_finalize(GObject *object)
 	guint i;
 
 	self = LF_MAPS_FILE(object);
-	for (i = 0; i < LF_MAPS_REGION_COUNT; i++)
+	lf_maps_file_set_world_data(self, NULL);
+	for (i = 0; i < LF_MAPS_REGION_COUNT; i++) {
 		g_clear_pointer(&self->regions[i], lf_region_unref);
+		g_clear_pointer(&self->added[i], g_ptr_array_unref);
+	}
 	g_clear_object(&self->bsa);
 	g_clear_object(&self->climate);
 	g_clear_object(&self->politic);
@@ -976,6 +948,99 @@ decode_region(
 	return (LfRegion *)g_steal_pointer(&region);
 }
 
+/* TRUE when @region already lists @name or @map_id (lock held) */
+static gboolean
+region_has(
+	LfRegion    *region,
+	guint        n,
+	const gchar *name,
+	gint32       map_id
+){
+	guint i;
+
+	for (i = 0; i < n; i++) {
+		if (region->locations[i].map_id == map_id || g_strcmp0(region->names[i], name) == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/*
+ * apply_world_data:
+ * The region @classic (consumed) with the registry's view laid on: the
+ * summary of each replaced location taken from its override, then every
+ * new location appended (AddLocationToRegion).  DFU throws on a new
+ * location whose map id or name the region already has; here that one
+ * location is skipped with a warning and the region still loads.  The
+ * new locations are kept, placed, in self->added[@index].
+ */
+static LfRegion *
+apply_world_data(
+	LfMapsFile *self,
+	LfRegion   *classic,
+	guint       index
+){
+	g_autoptr(GPtrArray) news = NULL;
+	g_autoptr(GPtrArray) placed = NULL;
+	LfRegion *region;
+	guint n;
+	guint i;
+
+	/* replaced locations: their summary and name follow the override */
+	for (i = 0; i < classic->n_locations; i++) {
+		g_autoptr(LfLocation) loc = NULL;
+
+		loc = lf_world_data_lookup_location(self->world_data, index, i);
+		if (loc == NULL)
+			continue;
+		g_free(classic->names[i]);
+		classic->names[i] = g_strdup(loc->name);
+		classic->locations[i] = loc->summary;
+		classic->locations[i].name = classic->names[i];
+	}
+
+	news = lf_world_data_get_new_locations(self->world_data, index);
+	if (news->len == 0)
+		return classic;
+
+	/* the region grows: copy the classic tables into bigger ones */
+	region = lf_region_new_private(index, classic->n_locations + news->len);
+	for (i = 0; i < classic->n_locations; i++) {
+		region->names[i] = g_strdup(classic->names[i]);
+		region->locations[i] = classic->locations[i];
+		region->locations[i].name = region->names[i];
+	}
+	n = classic->n_locations;
+	lf_region_unref(classic);
+
+	placed = g_ptr_array_new_with_free_func((GDestroyNotify)lf_location_unref);
+	for (i = 0; i < news->len; i++) {
+		LfLocation *loc;
+		LfLocation *copy;
+
+		loc = (LfLocation *)g_ptr_array_index(news, i);
+		if (region_has(region, n, loc->name, loc->summary.map_id)) {
+			g_warning("world data: region %u already has a location named \"%s\" or with map id %d;"
+			          " the new location is skipped", index, loc->name, (gint)loc->summary.map_id);
+			continue;
+		}
+		copy = lf_location_copy(loc);
+		copy->region_index = index;
+		copy->location_index = n;
+		copy->exterior_header.unknown2 = n;
+		region->names[n] = g_strdup(copy->name);
+		region->locations[n] = copy->summary;
+		region->locations[n].name = region->names[n];
+		g_ptr_array_add(placed, copy);
+		n++;
+	}
+	region->n_locations = n;
+	g_clear_pointer(&self->added[index], g_ptr_array_unref);
+	self->added[index] = (GPtrArray *)g_steal_pointer(&placed);
+	g_debug("world data: region %u has %u new location(s)", index, self->added[index]->len);
+	return region;
+}
+
 LfRegion *
 lf_maps_file_get_region(
 	LfMapsFile  *self,
@@ -1000,6 +1065,9 @@ lf_maps_file_get_region(
 			g_mutex_unlock(&self->regions_lock);
 			return NULL;
 		}
+		self->classic_counts[index] = region->n_locations;
+		if (self->world_data != NULL)
+			region = apply_world_data(self, region, index);
 		self->regions[index] = region;
 	}
 	region = lf_region_ref(self->regions[index]);
@@ -1366,6 +1434,32 @@ read_dungeon(
 	return TRUE;
 }
 
+/*
+ * world_data_location:
+ * The override of @region / @location, or the added location at that
+ * index, as a private copy; NULL for MAPS.BSA's own record.
+ */
+static LfLocation *
+world_data_location(
+	LfMapsFile *self,
+	guint       region,
+	guint       location
+){
+	LfLocation *loc;
+
+	loc = NULL;
+	g_mutex_lock(&self->regions_lock);
+	if (self->world_data != NULL) {
+		loc = lf_world_data_lookup_location(self->world_data, region, location);
+		if (loc == NULL && self->added[region] != NULL && location >= self->classic_counts[region] &&
+		    location - self->classic_counts[region] < self->added[region]->len)
+			loc = lf_location_copy((LfLocation *)g_ptr_array_index(self->added[region],
+			                                                       location - self->classic_counts[region]));
+	}
+	g_mutex_unlock(&self->regions_lock);
+	return loc;
+}
+
 LfLocation *
 lf_maps_file_get_location(
 	LfMapsFile  *self,
@@ -1390,6 +1484,11 @@ lf_maps_file_get_location(
 		return NULL;
 	}
 
+	/* M9 (U9.5): a replaced or added location comes from world data */
+	loc = world_data_location(self, region, location);
+	if (loc != NULL)
+		goto finish;
+
 	loc = location_new();
 	loc->region_index = region;
 	loc->location_index = location;
@@ -1404,12 +1503,14 @@ lf_maps_file_get_location(
 	if (!read_dungeon(loc, ditem, error))
 		return NULL;
 
-	/* MapsFile.ReadClimatePoliticData samples WITHOUT the +1 X shift */
+finish:
+	/* MapsFile.ReadClimatePoliticData samples WITHOUT the +1 X shift;
+	 * a world-data location keeps the climate and politics it carries */
 	x = loc->summary.map_pixel_x;
 	y = loc->summary.map_pixel_y;
-	if (self->climate != NULL)
+	if (self->climate != NULL && loc->climate < 0)
 		loc->climate = lf_pak_file_get_value(self->climate, x, y);
-	if (self->politic != NULL)
+	if (self->politic != NULL && loc->politic < 0)
 		loc->politic = lf_pak_file_get_value(self->politic, x, y);
 
 	/* the dungeon layout decision (smaller dungeons), on the read record */
@@ -1671,4 +1772,149 @@ lf_maps_file_get_world_climate_settings(
 		break;
 	}
 	*out_settings = s;
+}
+
+/* ------------------------------------------------------------------ */
+/* Private constructors (formats/lf-maps-file-private.h, M9 U9.5)        */
+
+LfRegion *
+lf_region_new_private(
+	guint index,
+	guint n_locations
+){
+	return region_new(index, n_locations);
+}
+
+LfLocation *
+lf_location_new_private(void)
+{
+	return location_new();
+}
+
+void
+lf_location_fix_pointers(LfLocation *self)
+{
+	guint i;
+
+	g_return_if_fail(self != NULL);
+
+	self->summary.name = self->name;
+	self->exterior_header.location_name = self->exterior_name;
+	self->dungeon_header.location_name = self->dungeon_name;
+	for (i = 0; i < self->n_dungeon_blocks; i++)
+		self->dungeon_blocks[i].block_name = self->dungeon_block_names != NULL
+		                                     ? self->dungeon_block_names[i] : NULL;
+}
+
+LfLocation *
+lf_location_copy(LfLocation *src)
+{
+	LfLocation *self;
+	guint i;
+
+	g_return_val_if_fail(src != NULL, NULL);
+
+	/* plain values first, then every owned pointer replaced by a copy */
+	self = location_new();
+	*self = *src;
+	self->ref_count = 1;
+	self->name = g_strdup(src->name);
+	self->exterior_name = g_strdup(src->exterior_name);
+	self->doors = (LfLocationDoor *)g_memdup2(src->doors,
+		sizeof(LfLocationDoor) * MAX(src->n_doors, 1));
+	self->buildings = (LfLocationBuilding *)g_memdup2(src->buildings,
+		sizeof(LfLocationBuilding) * MAX(src->n_buildings, 1));
+	self->another_name = g_strdup(src->another_name);
+	self->block_names = g_strdupv(src->block_names);
+	self->dungeon_name = g_strdup(src->dungeon_name);
+	self->dungeon_blocks = (LfDungeonBlock *)g_memdup2(src->dungeon_blocks,
+		sizeof(LfDungeonBlock) * MAX(src->n_dungeon_blocks, 1));
+
+	/* a replaced layout's names need not be dungeon_block_names: the
+	 * copy owns one name per block of the layout it carries */
+	self->dungeon_block_names = g_new0(gchar *, (gsize)src->n_dungeon_blocks + 1);
+	for (i = 0; i < src->n_dungeon_blocks; i++)
+		self->dungeon_block_names[i] = g_strdup(src->dungeon_blocks[i].block_name);
+	lf_location_fix_pointers(self);
+	return self;
+}
+
+/* ------------------------------------------------------------------ */
+/* World data (M9 U9.5)                                                 */
+
+/* LfWorldData::changed: regions are decoded again on next use */
+static void
+on_world_data_changed(
+	LfWorldData *world_data,
+	gpointer     user_data
+){
+	LfMapsFile *self;
+	guint i;
+
+	(void)world_data;
+	self = LF_MAPS_FILE(user_data);
+	g_mutex_lock(&self->regions_lock);
+	for (i = 0; i < LF_MAPS_REGION_COUNT; i++) {
+		g_clear_pointer(&self->regions[i], lf_region_unref);
+		g_clear_pointer(&self->added[i], g_ptr_array_unref);
+	}
+	g_mutex_unlock(&self->regions_lock);
+}
+
+void
+lf_maps_file_set_world_data(
+	LfMapsFile  *self,
+	LfWorldData *world_data
+){
+	LfWorldData *old;
+	gulong old_id;
+	guint i;
+
+	g_return_if_fail(LF_IS_MAPS_FILE(self));
+	g_return_if_fail(world_data == NULL || LF_IS_WORLD_DATA(world_data));
+
+	g_mutex_lock(&self->regions_lock);
+	old = self->world_data;
+	old_id = self->changed_id;
+	self->world_data = world_data != NULL ? (LfWorldData *)g_object_ref(world_data) : NULL;
+	self->changed_id = 0;
+	for (i = 0; i < LF_MAPS_REGION_COUNT; i++) {
+		g_clear_pointer(&self->regions[i], lf_region_unref);
+		g_clear_pointer(&self->added[i], g_ptr_array_unref);
+	}
+	g_mutex_unlock(&self->regions_lock);
+
+	if (old != NULL) {
+		g_signal_handler_disconnect(old, old_id);
+		g_object_unref(old);
+	}
+	if (world_data != NULL)
+		self->changed_id = g_signal_connect(world_data, "changed",
+		                                    G_CALLBACK(on_world_data_changed), self);
+}
+
+LfWorldData *
+lf_maps_file_get_world_data(LfMapsFile *self)
+{
+	g_return_val_if_fail(LF_IS_MAPS_FILE(self), NULL);
+	return self->world_data;
+}
+
+guint
+lf_maps_file_get_classic_location_count(
+	LfMapsFile *self,
+	guint       region
+){
+	g_autoptr(LfRegion) reg = NULL;
+	guint count;
+
+	g_return_val_if_fail(LF_IS_MAPS_FILE(self), 0);
+
+	reg = lf_maps_file_get_region(self, region, NULL);
+	if (reg == NULL)
+		return 0;
+	g_mutex_lock(&self->regions_lock);
+	count = self->classic_counts[region];
+	g_mutex_unlock(&self->regions_lock);
+	return count;
 }

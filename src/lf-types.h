@@ -228,6 +228,9 @@ typedef struct _LfCinematics LfCinematics;
 typedef struct _LfMainQuest LfMainQuest;
 typedef struct _LfQuestRecorder LfQuestRecorder;
 
+/* worlddata/ (M9 U9.5): the readers hold the override registry */
+typedef struct _LfWorldData LfWorldData;
+
 G_END_DECLS
 
 #endif /* LF_TYPES_H */

@@ -147,6 +147,8 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =mods.search-paths= | list of strings | =[]= |  | Extra mod directories (searched after $XDG_DATA_HOME/librefall/mods) |
 | =mods.disabled= | list of strings | =[]= |  | Mod ids that are never loaded |
 | =mods.builtin-enabled= | list of strings | =[]= |  | Built-in mods (shipped in data/mods) that are switched on; the others stay off |
+| =mods.world-data= | boolean | =true= |  | Use world-data overrides (Daggerfall Unity WorldData JSON or YAML: blocks, locations, buildings) from mods and the loose WorldData directory |
+| =mods.world-data-path= | string | =null= |  | Directory of loose world-data files, which win over every mod's (null: $XDG_DATA_HOME/librefall/WorldData) |
 | =debug.seed= | integer | =0= | 0 .. 2147483647 | Seed of the simulation's random source (0: seed from the clock) |
 | =debug.fixed-dt= | number | =0= | 0 .. 1 | Fixed simulation tick in seconds, for reproducible runs (0: follow the frame time) |
 | =debug.god-mode= | boolean | =false= |  | The player takes no damage |

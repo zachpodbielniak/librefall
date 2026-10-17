@@ -318,6 +318,10 @@ mods:
   disabled: []
   # Built-in mods (shipped in data/mods) that are switched on; the others stay off
   builtin-enabled: []
+  # Use world-data overrides (Daggerfall Unity WorldData JSON or YAML: blocks, locations, buildings) from mods and the loose WorldData directory
+  world-data: true
+  # Directory of loose world-data files, which win over every mod's (null: $XDG_DATA_HOME/librefall/WorldData)
+  world-data-path: null
 
 debug:
   # Seed of the simulation's random source (0: seed from the clock) [0 .. 2147483647]
