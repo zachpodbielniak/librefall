@@ -345,7 +345,7 @@ Gear tiers ([[file:../items/tiers.org][items/tiers.org]]); off in a plain run (t
 
 ** =foes=
 
-Elite and champion foes, the plain-foe loot cap and Meaner Monsters ([[file:../entity/foes.org][entity/foes.org]]); off in a plain run (the built-in mod =meaner-monsters= turns Meaner Monsters on).
+Elite and champion foes, the plain-foe loot cap and Meaner Monsters ([[file:../entity/foes.org][entity/foes.org]]), revenants and feuds ([[file:../entity/revenants.org][entity/revenants.org]]); off in a plain run (the built-in mod =meaner-monsters= turns Meaner Monsters on).
 
 | Key | Default | Values | Meaning |
 |-----+---------+--------+---------|
@@ -362,6 +362,11 @@ Elite and champion foes, the plain-foe loot cap and Meaner Monsters ([[file:../e
 | =foes.plain-loot-cap= | =none= | =none=, =poor= .. =legendary= | With gear tiers, the best tier an ordinary foe's body holds (none: no cap); elites, champions and bosses are not capped (M11) |
 | =foes.meaner-monsters= | =false= | boolean | Meaner Monsters (Ralzar, MIT): many monsters spawn harder, rats, bats and zombies weaker (M11) |
 | =foes.meaner-sizes= | =true= | boolean | With Meaner Monsters, the werewolf and the wereboar stand a fifth larger and the dragonling two and a half times (M11) |
+| =foes.revenants= | =false= | boolean | Revenants: a foe that kills you, or escapes at low health, is remembered across deaths and reloads and returns later stronger, renamed and taunting; beaten, it yields: kill it for a trophy or spare it (M12; [[file:../entity/revenants.org][entity/revenants.org]]) |
+| =foes.revenant-return-chance= | =250= | 0 .. 1000 | Per mille of fresh hostile spawns (a dungeon's foes, a wilderness encounter) a due revenant joins; in its own lair it always stands (M12) |
+| =foes.revenant-flee-chance= | =50= | 0 .. 1000 | Per mille of foes that break and run when your blows bring them under a fifth of their health (a revenant three times as often); one that gets away becomes a revenant (M12) |
+| =foes.revenant-lairs= | =true= | boolean | A revenant of the second grade and up claims a dungeon near where it was made as its lair, marked on the travel map; beating it there ends the feud (M12) |
+| =foes.revenant-bands= | =true= | boolean | A returning revenant brings followers of its own kind, one a grade past the first, three at most (M12) |
 
 ** =saves=
 

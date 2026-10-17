@@ -1701,6 +1701,9 @@ create_m7(LfSession *self)
 	/* U11.2: elite and champion foes, the plain-foe loot cap, Meaner
 	 * Monsters (saved with each foe in the entities section) */
 	lf_foes_attach(self);
+	/* U12.3: revenants and feuds (save section "revenants" and the
+	 * ledger file of the profile) */
+	lf_revenants_attach(self);
 }
 
 /*

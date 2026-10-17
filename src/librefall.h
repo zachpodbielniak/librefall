@@ -464,6 +464,10 @@
 /* M11 (U11.2): elite and champion foes */
 #include "foes/lf-foe-rank.h"
 #include "foes/lf-foes.h"
+/* M12 (U12.3): revenants and feuds */
+#include "foes/lf-revenant.h"
+#include "foes/lf-revenants.h"
+#include "ui/windows/revenants/lf-ui-revenants.h"
 
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"

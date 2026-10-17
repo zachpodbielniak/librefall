@@ -386,6 +386,16 @@ foes:
   meaner-monsters: false
   # With Meaner Monsters, the werewolf and the wereboar stand a fifth larger and the dragonling two and a half times (M11)
   meaner-sizes: true
+  # Revenants: a foe that kills the player, or escapes at low health, is remembered by the character (across deaths and reloads) and returns later stronger, promoted, renamed and taunting, in other dungeons and wilderness encounters; beaten, it yields: kill it for a trophy or spare it (M12; false: Daggerfall's foes)
+  revenants: false
+  # Per mille of fresh hostile spawns (a dungeon's foes, a wilderness encounter) that a due revenant joins; in its own lair it always stands (M12) [0 .. 1000]
+  revenant-return-chance: 250
+  # Per mille of eligible foes that break and run when the player's blows bring them under a fifth of their health (a revenant three times as often); one that gets away becomes a revenant (M12) [0 .. 1000]
+  revenant-flee-chance: 50
+  # A revenant of the second grade and up claims a dungeon near where it was made as its lair, marked on the travel map; beating it there ends the feud (M12)
+  revenant-lairs: true
+  # A returning revenant brings a band of its own kind, one follower a grade past the first, three at most (M12)
+  revenant-bands: true
 
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)

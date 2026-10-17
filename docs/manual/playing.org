@@ -152,6 +152,16 @@ With =foes.elites= and =foes.champions= some foes you meet are special ([[file:.
 - With =foes.plain-loot-cap= ordinary foes never drop above that tier: the best finds come from elites, champions, bosses and treasure.
 - *Meaner Monsters* (the built-in mod, or =foes.meaner-monsters=): many monsters are harder, rats, bats and zombies weaker, the werewolf, wereboar and dragonling larger.
 
+* Revenants and feuds (M12)
+
+With =foes.revenants= your character remembers the foes that beat it ([[file:../entity/revenants.org][entity/revenants.org]]):
+
+- A foe that *kills you*, or that *breaks and runs* when you have it under a fifth of its health and gets away, becomes a *revenant*: it takes a name ("Grushnak the Butcher") and the HUD tells you it will come for you again.  This survives the death: when you load your last save, the feud is still there.
+- A day to three later it *returns*, in another dungeon or a wilderness encounter, stronger: higher level, an elite (a champion from its third grade), more health and harder blows.  It *taunts* you when it sees you, and the target frame names it in red with its grade ("Revenant II: Elite Orc").  Each time it kills you or gets away again it grows a grade.
+- From its second grade it brings a *band* of its own kind and claims a *lair*, a dungeon near where it was made, marked on your travel map ("Lair: ..."): in its lair it is always waiting.
+- A runaway you catch within a dozen metres is *cornered*: it turns and fights to the death.
+- Bring a revenant down and it *yields*, kneeling.  You choose: *Kill* it for its *trophy*, a weapon named for it in its grade's tier colour, found in its body; or *Spare* it: it may swear off the feud and tell you where another revenant lairs, or slink away and return as your *nemesis*.  Close the question and it waits; walk away too long and it slips off, stronger.  Beaten in its own lair, its feud ends either way.
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

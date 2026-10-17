@@ -194,6 +194,14 @@ G_BEGIN_DECLS
  * @LF_HOOK_ENEMY_PROMOTED: a freshly spawned foe is about to become an
  *   elite or a champion; handlers may change its rank, name and powers
  *   (transform; M11 U11.2)
+ * @LF_HOOK_REVENANT_CREATED: a foe that killed the player or escaped
+ *   became a revenant, or a revenant did so again (broadcast; M12 U12.3,
+ *   docs/entity/revenants.org)
+ * @LF_HOOK_REVENANT_RETURNED: a revenant stood again in the world, with
+ *   its band (broadcast; M12 U12.3)
+ * @LF_HOOK_REVENANT_ENDED: a feud ended: the revenant was killed, spared
+ *   as an ally, beaten in its lair, slain by another or forgotten
+ *   (broadcast; M12 U12.3)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -354,6 +362,11 @@ typedef enum {
 
 	/* M11 (U11.2): elite and champion foes */
 	LF_HOOK_ENEMY_PROMOTED,
+
+	/* M12 (U12.3): revenants and feuds */
+	LF_HOOK_REVENANT_CREATED,
+	LF_HOOK_REVENANT_RETURNED,
+	LF_HOOK_REVENANT_ENDED,
 
 	LF_HOOK_LAST
 } LfHookPoint;

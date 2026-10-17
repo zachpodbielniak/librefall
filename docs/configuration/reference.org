@@ -179,6 +179,11 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =foes.plain-loot-cap= | enum | =none= | none, poor, common, uncommon, rare, epic, legendary, artifact | With gear tiers, the best tier an ordinary foe's body holds (none: no cap); elites, champions and bosses are not capped (M11) |
 | =foes.meaner-monsters= | boolean | =false= |  | Meaner Monsters (Ralzar, MIT): many monsters spawn with harder levels, health, armour and blows, rats, bats and zombies weaker; the werewolf, wereboar and dragonling larger (M11) |
 | =foes.meaner-sizes= | boolean | =true= |  | With Meaner Monsters, the werewolf and the wereboar stand a fifth larger and the dragonling two and a half times (M11) |
+| =foes.revenants= | boolean | =false= |  | Revenants: a foe that kills the player, or escapes at low health, is remembered by the character (across deaths and reloads) and returns later stronger, promoted, renamed and taunting, in other dungeons and wilderness encounters; beaten, it yields: kill it for a trophy or spare it (M12; false: Daggerfall's foes) |
+| =foes.revenant-return-chance= | integer | =250= | 0 .. 1000 | Per mille of fresh hostile spawns (a dungeon's foes, a wilderness encounter) that a due revenant joins; in its own lair it always stands (M12) |
+| =foes.revenant-flee-chance= | integer | =50= | 0 .. 1000 | Per mille of eligible foes that break and run when the player's blows bring them under a fifth of their health (a revenant three times as often); one that gets away becomes a revenant (M12) |
+| =foes.revenant-lairs= | boolean | =true= |  | A revenant of the second grade and up claims a dungeon near where it was made as its lair, marked on the travel map; beating it there ends the feud (M12) |
+| =foes.revenant-bands= | boolean | =true= |  | A returning revenant brings a band of its own kind, one follower a grade past the first, three at most (M12) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |

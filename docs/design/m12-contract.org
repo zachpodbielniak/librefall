@@ -1,0 +1,34 @@
+#+title: M12 contract: smarter foes and delves
+#+description: Units, ordering and shared rules of milestone 12 (v0.6.0): the navmesh, tactics, revenants and feuds, the town watch, delves; and what each unit landed
+#+authors: Zach Podbielniak
+#+categories: librefall design m12
+#+created: 2026-10-17T18:00:00-04:00
+#+updated: 2026-10-17T18:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M12 is "Milestone 12: smarter foes and delves" of the [[file:../roadmap.org][roadmap]].  It ends at =v0.6.0= when every item of the roadmap's M12 list is reachable in the game, documented and covered by tests, and the exit checks pass.
+
+* How M12 runs
+
+As [[file:m11-contract.org][M11's "How M11 runs"]]: each unit works in its own worktree (=trees/m12-<unit>= on =feat/m12-<unit>=), builds against the main checkout's libregnum read-only unless it changes libregnum, touches the shared files only by appending at the ends of lists, commits on its branch without bumping =config.mk=, tagging or pushing, and verifies fast; the integration merges the units, bumps =VERSION_MINOR= to 6 and runs every target.  Saves follow [[file:m8-contract.org][M8's "Save conversion"]]; new sections start at version 1.
+
+| Unit | Worktree | Scope |
+|------+----------+-------|
+| U12.1 | =m12-navmesh= | a navmesh per level baked at the transition (libregnum), switchable against the DFU grid |
+| U12.2 | =m12-tactics= | tactics: back off and strike timing, foes aware of each other, cover, telegraphed blows, poise and stagger, weapon techniques |
+| U12.3 | =m12-revenants= | revenants and feuds (merges =feat/m11-foes= first) |
+
+* Landed
+
+** U12.3 revenants and feuds
+
+- No libregnum change.  Merges =feat/m11-foes= (U11.2, with U11.1) first: a revenant returns promoted through =lf_foes_promote()= and is named by the naming rule "Given the Epithet".  Built and checked against that tree (entities at version 3 there).
+- Types (=src/foes/lf-revenant.h=): =LfRevenant= (ref-counted boxed record), =LfRevenantDeed= (=slew=, =fled=), =LfRevenantState= (=biding=, =out=, =yielded=, =ended=), =LfRevenantEnd= (=none=, =slain=, =spared=, =lair-cleared=, =died=, =forgotten=), =LfRevenantMercy= (=ally=, =nemesis=); the rules =lf_revenant_rank_for_grade()=, =_health_scale()=, =_damage_scale()=, =_level_for_grade()=, =_band_size()=, =_make_epithet()=, =_make_given()=, =_make_taunt()=, =_make_plea()=, =_trophy_tier()=, =_make_trophy_name()=, =_return_delay()=, =_is_lair_type()=, =_pick_lair()=, =_seed()=; the record's state =lf_revenant_save_state()= / =_new_from_state()=.  =LfRevenants= (=src/foes/lf-revenants.h=: object data of the session, =lf_revenants_attach()= in =lf-session.c= after the foes; =record=, =stand=, =release=, =count_band=, =kill=, =spare=, =claim_lair=, =pick_lair=, =flee=, =is_fleeing=, =update=, =find_for_enemy=, =get_band_leader=, =describe=, the ledger state, its file; signals =created=, =returned=, =taunted=, =yielded=, =ended=, =changed=).  The presentation =src/ui/windows/revenants/lf-ui-revenants.h= (HUD messages and the kill-or-spare message box; =lf_ui_revenants_install()= appended to =lf_ui_windows_install()=); the target frame's badge takes =lf_revenants_describe()= in blood red.
+- Hooks (append-only after =enemy-promoted=, all broadcast): =revenant-created=, =revenant-returned=, =revenant-ended=; ordering in [[file:../hooks/reference.org][hooks/reference.org]] ("M12 ordering (U12.3)").
+- Options (section =foes=, appended): =foes.revenants= (false), =foes.revenant-return-chance= (250 per mille), =foes.revenant-flee-chance= (50), =foes.revenant-lairs= (true), =foes.revenant-bands= (true).  No actions, window kinds or CLI flags.
+- Saved: new section =revenants= at version 1 (=LF_SAVE_VERSION_REVENANTS=; the feud ledger).  The ledger file =<profile data>/revenants/<ledger-id>.yaml= (layout =LF_REVENANTS_FILE_VERSION= 1) is written at every change and merged after every load, so the feud survives Daggerfall's load on death; a save without the section keeps the same character's ledger.  No entity record field was needed (a standing revenant is relinked by its foe's load id and space key, saved in the ledger), so =entities= stays at 3.  Fixture =tests/fixtures/revenants/ledger-v1.yaml= (a hand-written ledger file); the pre-M12 save =tests/fixtures/saves/v2/brood.yaml= loads with the ledger kept or cleared by character.
+- Script functions: new area =lf.revenants.*= (=enabled=, =count=, =ids=, =of=, =badge=, =get=, =record=, =stand=, =release=, =flee=, =band=, =taunt=, =kill=, =spare=, =claim_lair=).
+- Tests: =tests/test-revenants.c= (16: the rules, the lair rule, the record's state and refusals, creation on death and on a flight with the cornered case, the return's strength, promotion, band, badge and taunt, the spawn injection's probability over 2000 seeded spawns (530 stood at 250 per mille), the yield, kill and trophy, the spare's ally and nemesis, the lair's pin, stand and clearing, the cap, the ledger's state and merge, the ledger file, the v1 fixture, a save with a death after it and pre-M12 saves, =lf.revenants= from Lua); =tests/window/m12-revenants.lua= (a returned revenant taunting with its badge; a grade-three champion with its band).  Docs: [[file:../entity/revenants.org][entity/revenants.org]], the hook reference, the scripting API, save conversion, the manual's options and playing pages, the HUD pieces, licenses, the header table.
+- Left: no learned habits, weakness, last stand or signature blow (DFO's later feud arc; the telegraphs are U12.2's); the choice is the message box, not a window of its own, and a spared ally does not join as a companion; the band shares its leader's target but does not scatter when it falls; a flight runs straight, turned round walls by rays, without U12.1's navmesh (a ledge does not stop it); the automatic lair claim needs a claimable dungeon in the region (the synthetic test world has none: the rule is tested on synthetic summaries and claims through =lf_revenants_claim_lair()=); U11.5's death-penalty respawn is not merged here, so the respawn case is covered by restoring the player in the tests (the killer stays linked and named while the session goes on); nothing is replicated online yet.

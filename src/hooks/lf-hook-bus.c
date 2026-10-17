@@ -165,6 +165,10 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_ACHIEVEMENT_UNLOCKED:
 	case LF_HOOK_MOD_SETTING_CHANGED:
 	case LF_HOOK_AUTOPLAY_CHANGED:
+	/* M12 (U12.3): revenants and feuds */
+	case LF_HOOK_REVENANT_CREATED:
+	case LF_HOOK_REVENANT_RETURNED:
+	case LF_HOOK_REVENANT_ENDED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;
