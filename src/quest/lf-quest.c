@@ -470,6 +470,25 @@ lf_quest_add_message(
 	return TRUE;
 }
 
+void
+lf_quest_set_message(
+	LfQuest             *self,
+	guint                id,
+	const gchar * const *lines
+){
+	LfQuestMessage *message;
+
+	g_return_if_fail(LF_IS_QUEST(self));
+
+	message = (LfQuestMessage *)g_hash_table_lookup(self->message_ids, GUINT_TO_POINTER(id));
+	if (message == NULL) {
+		lf_quest_add_message(self, id, lines);
+		return;
+	}
+	g_strfreev(message->lines);
+	message->lines = lines != NULL ? g_strdupv((gchar **)lines) : g_new0(gchar *, 1);
+}
+
 const LfQuestMessage *
 lf_quest_get_message(
 	LfQuest *self,

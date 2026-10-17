@@ -18,6 +18,8 @@
 #include "librefall.h"
 #include "ui/lf-ui-private.h"
 
+#include <libregnum.h>
+#include <stdio.h>
 #include <string.h>
 
 /* the first character of glyph 0 and the fallback character */
@@ -37,11 +39,61 @@ static const gfloat classic_shadow_color[4] = {
 	93.0f / 255.0f, 77.0f / 255.0f, 12.0f / 255.0f, 1.0f
 };
 
-/* one loaded font and its (lazy) GPU atlas */
+/* the fallback glyphs: opaque from this much coverage (crisp pixels) */
+#define LF_UI_CLASSIC_FALLBACK_THRESHOLD (80)
+
+/* the fallback face's em height for a FNT's fixed height: its capitals
+ * about as tall as the FNT's */
+#define LF_UI_CLASSIC_FALLBACK_EM (1.4f)
+
+/* combining marks drawn on one composed character at most */
+#define LF_UI_CLASSIC_MAX_MARKS (2)
+
+/*
+ * M9: the combining marks a Latin letter with diacritics decomposes to,
+ * drawn as small pixel patterns over (or under) the FNT's base letter,
+ * so accented Latin text keeps the classic look.  Rows are drawn top
+ * down, '#' is a pixel; marks above sit right over the base glyph's top
+ * row, marks below right under its bottom row.  Our own patterns.
+ */
+static const struct {
+	gunichar     mark;
+	const gchar *rows[2];
+	gboolean     below;
+} classic_marks[] = {
+	{ 0x0300, { "#..", ".#." }, FALSE },  /* grave */
+	{ 0x0301, { "..#", ".#." }, FALSE },  /* acute */
+	{ 0x0302, { ".#.", "#.#" }, FALSE },  /* circumflex */
+	{ 0x0303, { "##.", ".##" }, FALSE },  /* tilde */
+	{ 0x0304, { "###", NULL }, FALSE },   /* macron */
+	{ 0x0306, { "#.#", ".#." }, FALSE },  /* breve */
+	{ 0x0307, { "#", NULL }, FALSE },     /* dot above */
+	{ 0x0308, { "#.#", NULL }, FALSE },   /* diaeresis */
+	{ 0x030A, { ".#.", "#.#" }, FALSE },  /* ring above */
+	{ 0x030B, { ".#.#", "#.#." }, FALSE }, /* double acute */
+	{ 0x030C, { "#.#", ".#." }, FALSE },  /* caron */
+	{ 0x0327, { ".#", "#." }, TRUE },     /* cedilla */
+	{ 0x0328, { "#.", ".#" }, TRUE }      /* ogonek */
+};
+
+/* where the baseline of a FNT line lies, as a share of its fixed height */
+#define LF_UI_CLASSIC_BASELINE (0.8f)
+
+/* one loaded font, its (lazy) GPU atlas and its fallback glyphs */
 typedef struct {
-	LfFntFile  *fnt;
-	GrlTexture *atlas;
+	LfFntFile     *fnt;
+	GrlTexture    *atlas;
+	guint          index;          /* N of FONT000N.FNT (3 for other ids) */
+	LrgFontAtlas  *fallback;       /* M9: glyphs the FNT lacks, nullable */
+	gchar         *fallback_path;  /* the face @fallback was built from */
 } LfUiClassicFont;
+
+/* how one character is drawn */
+typedef struct {
+	gint          fnt;   /* FNT glyph index; -1 a space; -2 a fallback glyph */
+	GrlRectangle  cell;  /* the fallback glyph's cell in its atlas */
+	gint          marks[LF_UI_CLASSIC_MAX_MARKS]; /* classic_marks index, -1 none */
+} LfUiClassicGlyph;
 
 struct _LfUiSkinClassic {
 	GObject     parent_instance;
@@ -76,6 +128,8 @@ classic_font_free(gpointer data)
 	font = (LfUiClassicFont *)data;
 	g_clear_object(&font->atlas);
 	g_clear_object(&font->fnt);
+	g_clear_object(&font->fallback);
+	g_free(font->fallback_path);
 	g_free(font);
 }
 
@@ -160,6 +214,179 @@ next_char(const gchar **p)
 	return c;
 }
 
+/*
+ * M9 (U9.6): characters outside printable ASCII come from the fallback
+ * face when it has them (a translation's accented letters), then from
+ * the FNT's own extended glyphs when they are not empty, else '?'.
+ */
+/* the classic_marks index of a combining mark, or -1 */
+static gint
+mark_index(gunichar mark)
+{
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(classic_marks); i++)
+		if (classic_marks[i].mark == mark)
+			return (gint)i;
+	return -1;
+}
+
+/*
+ * @c as a printable ASCII letter of the FNT plus combining marks we draw
+ * (é = e + acute, Ŝ = S + circumflex); FALSE when it is anything else
+ */
+static gboolean
+compose_latin(
+	gunichar          c,
+	LfUiClassicGlyph *out
+){
+	gunichar parts[4];
+	gsize n;
+	gsize i;
+
+	n = g_unichar_fully_decompose(c, FALSE, parts, G_N_ELEMENTS(parts));
+	if (n < 2 || n > 1 + LF_UI_CLASSIC_MAX_MARKS ||
+	    parts[0] < LF_UI_CLASSIC_ASCII_START || parts[0] >= 127)
+		return FALSE;
+	for (i = 1; i < n; i++) {
+		out->marks[i - 1] = mark_index(parts[i]);
+		if (out->marks[i - 1] < 0)
+			return FALSE;
+	}
+	out->fnt = (gint)(parts[0] - LF_UI_CLASSIC_ASCII_START);
+	return TRUE;
+}
+
+static void
+classify(
+	LfUiClassicFont  *font,
+	gunichar          c,
+	LfUiClassicGlyph *out
+){
+	gint index;
+
+	out->marks[0] = -1;
+	out->marks[1] = -1;
+	if (c == (gunichar)' ') {
+		out->fnt = -1;
+		return;
+	}
+	if (c >= LF_UI_CLASSIC_ASCII_START && c < 127) {
+		out->fnt = (gint)(c - LF_UI_CLASSIC_ASCII_START);
+		return;
+	}
+	/* accented Latin letters: the FNT letter and our marks */
+	if (compose_latin(c, out))
+		return;
+	out->marks[0] = -1;
+	out->marks[1] = -1;
+	if (font->fallback != NULL && lrg_font_atlas_lookup(font->fallback, c, &out->cell)) {
+		out->fnt = -2;
+		return;
+	}
+	index = glyph_index(c);
+	if (c >= 127 && c < (gunichar)(LF_UI_CLASSIC_ASCII_START + LF_FNT_GLYPH_COUNT) &&
+	    lf_fnt_file_get_glyph_width(font->fnt, (guint)index) <= 0)
+		index = glyph_index(LF_UI_CLASSIC_ERROR_CODE);
+	out->fnt = index;
+}
+
+/* pen advance of a classified character, spacing included */
+static gint
+classic_advance(
+	LfUiClassicFont        *font,
+	const LfUiClassicGlyph *glyph
+){
+	if (glyph->fnt == -2)
+		return MAX(1, (gint)(glyph->cell.width + 0.5f));
+	return glyph_advance(font, glyph->fnt);
+}
+
+/* @text holds a byte outside ASCII */
+static gboolean
+has_non_ascii(const gchar *text)
+{
+	const guchar *p;
+
+	for (p = (const guchar *)text; *p != '\0'; p++)
+		if (*p >= 0x80)
+			return TRUE;
+	return FALSE;
+}
+
+/* @text has a character neither the FNT nor the composed marks draw */
+static gboolean
+needs_face(const gchar *text)
+{
+	const gchar *p;
+
+	for (p = text; *p != '\0'; p = g_utf8_next_char(p)) {
+		LfUiClassicGlyph composed;
+		gunichar c;
+
+		c = g_utf8_get_char_validated(p, -1);
+		if (c == (gunichar)-1 || c == (gunichar)-2)
+			return FALSE;
+		if (c >= 127 && !compose_latin(c, &composed))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/*
+ * makes sure the fallback face of @font holds the characters of @text:
+ * the face is the default LfL10n's (the pack's FONT000N-SDF, else
+ * ui.fallback-font, else a system font); a different face rebuilds it
+ */
+static void
+ensure_fallback(
+	LfUiClassicFont *font,
+	const gchar     *text
+){
+	const gchar *path;
+
+	if (!has_non_ascii(text) || !needs_face(text))
+		return;
+	path = lf_l10n_get_fallback_font(lf_l10n_get_default(), font->index);
+	if (path == NULL)
+		return;
+	if (font->fallback == NULL || g_strcmp0(font->fallback_path, path) != 0) {
+		g_autoptr(GError) error = NULL;
+		gfloat em;
+
+		g_clear_object(&font->fallback);
+		g_free(font->fallback_path);
+		font->fallback_path = g_strdup(path);
+		em = (gfloat)lf_fnt_file_get_fixed_height(font->fnt) * LF_UI_CLASSIC_FALLBACK_EM;
+		font->fallback = lrg_font_atlas_new_from_file(path, MAX(em, 4.0f), &error);
+		if (font->fallback == NULL) {
+			g_warning("classic skin: fallback font %s: %s", path, error->message);
+			return;
+		}
+		lrg_font_atlas_set_alpha_threshold(font->fallback, LF_UI_CLASSIC_FALLBACK_THRESHOLD);
+	}
+	{
+		g_autoptr(GString) wanted = g_string_new(NULL);
+		const gchar *p;
+
+		/* only what the FNT does not draw itself */
+		for (p = text; *p != '\0'; p = g_utf8_next_char(p)) {
+			gunichar c;
+
+			c = g_utf8_get_char_validated(p, -1);
+			if (c == (gunichar)-1 || c == (gunichar)-2)
+				break;
+			if (c >= 127) {
+				LfUiClassicGlyph composed;
+
+				if (!compose_latin(c, &composed))
+					g_string_append_unichar(wanted, c);
+			}
+		}
+		lrg_font_atlas_add_text(font->fallback, wanted->str);
+	}
+}
+
 /* width of one line (up to @end) in font pixels */
 static gint
 line_width(
@@ -172,8 +399,12 @@ line_width(
 
 	width = 0;
 	p = line;
-	while (p < end && *p != '\0')
-		width += glyph_advance(font, glyph_index(next_char(&p)));
+	while (p < end && *p != '\0') {
+		LfUiClassicGlyph glyph;
+
+		classify(font, next_char(&p), &glyph);
+		width += classic_advance(font, &glyph);
+	}
 	return width;
 }
 
@@ -604,6 +835,15 @@ lf_ui_skin_classic_add_font(
 
 	entry = g_new0(LfUiClassicFont, 1);
 	entry->fnt = (LfFntFile *)g_object_ref(font);
+	{
+		g_autofree gchar *id = normalize_font_id(font_id);
+		guint n;
+
+		/* FONT000N.FNT: the pack face FONT000N-SDF goes with it */
+		entry->index = 3;
+		if (sscanf(id, "FONT%u.FNT", &n) == 1 && n < LF_L10N_FONT_COUNT)
+			entry->index = n;
+	}
 	g_hash_table_insert(self->fonts, normalize_font_id(font_id), entry);
 }
 
@@ -643,7 +883,17 @@ lf_ui_skin_classic_get_char_advance(
 	font = find_font(self, font_id);
 	if (font == NULL)
 		return -1;
-	return glyph_advance(font, glyph_index(character));
+	{
+		LfUiClassicGlyph glyph;
+		gchar buf[8];
+		gint n;
+
+		n = g_unichar_to_utf8(character, buf);
+		buf[n] = '\0';
+		ensure_fallback(font, buf);
+		classify(font, character, &glyph);
+		return classic_advance(font, &glyph);
+	}
 }
 
 GrlImage *
@@ -808,8 +1058,13 @@ classic_release_gpu(LfUiSkin *skin)
 	self = LF_UI_SKIN_CLASSIC(skin);
 	g_hash_table_remove_all(self->textures);
 	g_hash_table_iter_init(&iter, self->fonts);
-	while (g_hash_table_iter_next(&iter, NULL, &value))
-		g_clear_object(&((LfUiClassicFont *)value)->atlas);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		LfUiClassicFont *font = (LfUiClassicFont *)value;
+
+		g_clear_object(&font->atlas);
+		if (font->fallback != NULL)
+			lrg_font_atlas_release_texture(font->fallback);
+	}
 }
 
 static void
@@ -1008,6 +1263,132 @@ get_atlas(LfUiClassicFont *font)
 	return font->atlas;
 }
 
+/* the first and last rows of a FNT glyph that hold pixels */
+static void
+glyph_rows(
+	LfUiClassicFont *font,
+	gint             glyph,
+	guint           *top,
+	guint           *bottom
+){
+	guint height;
+	guint row;
+
+	height = lf_fnt_file_get_fixed_height(font->fnt);
+	*top = 0;
+	*bottom = height > 0 ? height - 1 : 0;
+	for (row = 0; row < height; row++)
+		if (lf_fnt_file_get_glyph_row(font->fnt, (guint)glyph, row) != 0)
+			break;
+	if (row < height)
+		*top = row;
+	for (row = height; row > *top; row--)
+		if (lf_fnt_file_get_glyph_row(font->fnt, (guint)glyph, row - 1) != 0)
+			break;
+	*bottom = row > 0 ? row - 1 : 0;
+}
+
+/*
+ * an accented Latin letter: the FNT's base letter (an i or j without
+ * its dot under a mark above), then each mark's pixels centred over its
+ * top row or under its bottom row, in the same colour (so the shadow
+ * pass draws their shadow too)
+ */
+static void
+draw_composed(
+	LfUiSkinClassic        *self,
+	LfUiClassicFont        *font,
+	GrlTexture             *atlas,
+	const LfUiClassicGlyph *glyph,
+	gfloat                  glyph_width,
+	gfloat                  x,
+	gfloat                  y,
+	const GrlColor         *color,
+	gfloat                  scale
+){
+	GrlRectangle src;
+	GrlRectangle dst;
+	GrlVector2 origin;
+	gfloat fixed_height;
+	guint top;
+	guint bottom;
+	guint skip;
+	gint above;
+	gint below;
+	guint m;
+
+	origin.x = 0.0f;
+	origin.y = 0.0f;
+	fixed_height = (gfloat)lf_fnt_file_get_fixed_height(font->fnt);
+	glyph_rows(font, glyph->fnt, &top, &bottom);
+
+	/* i and j lose their dot under a mark above */
+	skip = 0;
+	if ((glyph->fnt == 'i' - LF_UI_CLASSIC_ASCII_START ||
+	     glyph->fnt == 'j' - LF_UI_CLASSIC_ASCII_START) &&
+	    !classic_marks[glyph->marks[0]].below) {
+		guint row;
+
+		/* past the dot and the gap under it */
+		for (row = top; row <= bottom &&
+		     lf_fnt_file_get_glyph_row(font->fnt, (guint)glyph->fnt, row) != 0; row++)
+			;
+		for (; row <= bottom &&
+		     lf_fnt_file_get_glyph_row(font->fnt, (guint)glyph->fnt, row) == 0; row++)
+			;
+		if (row <= bottom) {
+			skip = row;
+			top = row;
+		}
+	}
+
+	src.x = (gfloat)(((guint)glyph->fnt % LF_UI_CLASSIC_ATLAS_COLUMNS) * LF_FNT_GLYPH_DIMENSION);
+	src.y = (gfloat)(((guint)glyph->fnt / LF_UI_CLASSIC_ATLAS_COLUMNS) * LF_FNT_GLYPH_DIMENSION +
+	                 skip);
+	src.width = glyph_width;
+	src.height = fixed_height - (gfloat)skip;
+	dst = to_screen(self, x, y + (gfloat)skip * scale, glyph_width * scale,
+	                src.height * scale);
+	grl_draw_texture_pro(atlas, &src, &dst, &origin, 0.0f, color);
+
+	/* the marks, stacked outwards from the letter */
+	above = (gint)top;
+	below = (gint)bottom + 1;
+	for (m = 0; m < LF_UI_CLASSIC_MAX_MARKS && glyph->marks[m] >= 0; m++) {
+		const gchar * const *rows;
+		gint height;
+		gint width;
+		gint left;
+		gint first;
+		gint r;
+
+		rows = classic_marks[glyph->marks[m]].rows;
+		height = rows[1] != NULL ? 2 : 1;
+		width = (gint)strlen(rows[0]);
+		left = ((gint)glyph_width - width) / 2;
+		if (classic_marks[glyph->marks[m]].below) {
+			first = below;
+			below += height;
+		} else {
+			above -= height;
+			first = above;
+		}
+		for (r = 0; r < height; r++) {
+			gint col;
+
+			for (col = 0; col < width; col++) {
+				GrlRectangle pixel;
+
+				if (rows[r][col] != '#')
+					continue;
+				pixel = to_screen(self, x + (gfloat)(left + col) * scale,
+				                  y + (gfloat)(first + r) * scale, scale, scale);
+				grl_draw_rectangle_rec(&pixel, color);
+			}
+		}
+	}
+}
+
 /* draws one line at a pen position (virtual units), glyphs @scale times their size */
 static void
 draw_line(
@@ -1030,12 +1411,29 @@ draw_line(
 	origin.y = 0.0f;
 	p = line;
 	while (p < end && *p != '\0') {
+		LfUiClassicGlyph classified;
 		gint glyph;
 		gint advance;
 
-		glyph = glyph_index(next_char(&p));
-		advance = glyph_advance(font, glyph);
-		if (glyph >= 0 && advance > LF_UI_SKIN_CLASSIC_GLYPH_SPACING) {
+		classify(font, next_char(&p), &classified);
+		glyph = classified.fnt;
+		advance = classic_advance(font, &classified);
+		if (glyph == -2) {
+			GrlTexture *fallback;
+
+			/* the face's baseline on the FNT line's baseline */
+			fallback = lrg_font_atlas_get_texture(font->fallback);
+			if (fallback != NULL) {
+				GrlRectangle dst;
+				gfloat top;
+
+				top = y + (fixed_height * LF_UI_CLASSIC_BASELINE -
+				           lrg_font_atlas_get_ascent(font->fallback)) * scale;
+				dst = to_screen(self, x, top, classified.cell.width * scale,
+				                classified.cell.height * scale);
+				grl_draw_texture_pro(fallback, &classified.cell, &dst, &origin, 0.0f, color);
+			}
+		} else if (glyph >= 0 && advance > LF_UI_SKIN_CLASSIC_GLYPH_SPACING) {
 			GrlRectangle src;
 			GrlRectangle dst;
 			gfloat glyph_width;
@@ -1047,7 +1445,10 @@ draw_line(
 			src.height = fixed_height;
 			/* M8: the text scale sizes the glyph, not its source */
 			dst = to_screen(self, x, y, glyph_width * scale, fixed_height * scale);
-			grl_draw_texture_pro(atlas, &src, &dst, &origin, 0.0f, color);
+			if (classified.marks[0] >= 0)
+				draw_composed(self, font, atlas, &classified, glyph_width, x, y, color, scale);
+			else
+				grl_draw_texture_pro(atlas, &src, &dst, &origin, 0.0f, color);
 		}
 		x += (gfloat)advance * scale;
 	}
@@ -1085,6 +1486,7 @@ classic_draw_text(
 	atlas = get_atlas(font);
 	if (atlas == NULL)
 		return;
+	ensure_fallback(font, text);
 	/* M8 (U8.4): a separate text size (lf_ui_skin_set_text_scale()) */
 	scale = lf_ui_skin_get_text_scale(skin);
 
@@ -1138,6 +1540,7 @@ classic_measure_text(
 	font = find_font(self, font_id);
 	if (font == NULL)
 		return FALSE;
+	ensure_fallback(font, text);
 
 	widest = 0;
 	lines = 0;

@@ -1092,6 +1092,14 @@ names(LfQuestSessionWorld *self)
 		bytes = lf_vfs_map_arena2(lf_session_get_vfs(self->session), "NAMEGEN.DAT", NULL);
 		if (bytes != NULL)
 			file = lf_namegen_file_new_from_bytes(bytes, NULL);
+		{
+			LfNamegenFile *localized;
+
+			/* M9: a translation pack's name banks over NAMEGEN.DAT */
+			localized = lf_l10n_localize_namegen(lf_l10n_get_default(), file);
+			g_clear_object(&file);
+			file = localized;
+		}
 		if (file != NULL)
 			self->names = lf_name_generator_new(file);
 	}

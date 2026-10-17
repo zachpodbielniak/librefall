@@ -680,12 +680,12 @@ update_slot(
 
 	/* --- the face and the content --- */
 	source = filled ? icon_source(w, icon) : NULL;
-	part = slot_part(ui, bar, index, "Icon");
+	part = slot_part(ui, bar, index, LF_N("Icon"));
 	if (part != NULL && LF_IS_UI_TEXTURE(part)) {
 		lf_ui_texture_set_source(LF_UI_TEXTURE(part), source);
 		show(part, source != NULL);
 	}
-	part = slot_part(ui, bar, index, "Text");
+	part = slot_part(ui, bar, index, LF_N("Text"));
 	if (part != NULL) {
 		g_autofree gchar *initials = NULL;
 
@@ -696,9 +696,9 @@ update_slot(
 	}
 
 	/* --- the shades --- */
-	show(slot_part(ui, bar, index, "Shade"), filled && (!state.available || !state.usable));
+	show(slot_part(ui, bar, index, LF_N("Shade")), filled && (!state.available || !state.usable));
 	fraction = filled ? lrg_action_slot_state_get_cooldown_fraction(&state) : 0.0;
-	part = slot_part(ui, bar, index, "Cooldown");
+	part = slot_part(ui, bar, index, LF_N("Cooldown"));
 	if (part != NULL) {
 		gfloat height;
 
@@ -706,13 +706,13 @@ update_slot(
 		lf_ui_frame_set_size(part, LF_UI_ACTION_BARS_SLOT_SIZE - 2.0f * ICON_INSET, MAX(height, 0.5f));
 		show(part, fraction > 0.0);
 	}
-	show(slot_part(ui, bar, index, "Glow"), filled && state.active);
+	show(slot_part(ui, bar, index, LF_N("Glow")), filled && state.active);
 
 	/* --- the key (a glyph's disc for a gamepad key) --- */
 	key = slot_key(session, input, bar, index);
 	key_label = key != NULL ? lf_key_bindings_key_label(key) : NULL;
-	set_text(slot_part(ui, bar, index, "Key"), key_label);
-	part = slot_part(ui, bar, index, "Glyph");
+	set_text(slot_part(ui, bar, index, LF_N("Key")), key_label);
+	part = slot_part(ui, bar, index, LF_N("Glyph"));
 	if (part != NULL && LF_IS_UI_TEXTURE(part)) {
 		gboolean glyph;
 
@@ -727,7 +727,7 @@ update_slot(
 	}
 
 	/* --- the count --- */
-	part = slot_part(ui, bar, index, "Count");
+	part = slot_part(ui, bar, index, LF_N("Count"));
 	if (part != NULL) {
 		g_autofree gchar *count = NULL;
 
@@ -1103,19 +1103,19 @@ lf_ui_action_bars_describe_slot(
 			g_autofree gchar *text = NULL;
 
 			name = lf_action_bars_describe(session_bars(session), bar, index, NULL);
-			part = slot_part(ui, bar, index, "Key");
+			part = slot_part(ui, bar, index, LF_N("Key"));
 			key = part != NULL ? lf_ui_font_string_get_text(LF_UI_FONT_STRING(part)) : NULL;
-			part = slot_part(ui, bar, index, "Count");
+			part = slot_part(ui, bar, index, LF_N("Count"));
 			count = part != NULL && lf_ui_frame_is_shown(part)
 			            ? lf_ui_font_string_get_text(LF_UI_FONT_STRING(part)) : NULL;
 			label = name;
 			if (name == NULL)
 				what = "empty";
-			else if (lf_ui_frame_is_shown(slot_part(ui, bar, index, "Glow")))
+			else if (lf_ui_frame_is_shown(slot_part(ui, bar, index, LF_N("Glow"))))
 				what = "on";
-			else if (lf_ui_frame_is_shown(slot_part(ui, bar, index, "Cooldown")))
+			else if (lf_ui_frame_is_shown(slot_part(ui, bar, index, LF_N("Cooldown"))))
 				what = "cooldown";
-			else if (lf_ui_frame_is_shown(slot_part(ui, bar, index, "Shade"))) {
+			else if (lf_ui_frame_is_shown(slot_part(ui, bar, index, LF_N("Shade")))) {
 				LrgActionSlotState slot_state;
 
 				lf_action_bars_query(session_bars(session), bar, index, &slot_state);
@@ -1212,9 +1212,9 @@ build_slot(
 	inner = LF_UI_ACTION_BARS_SLOT_SIZE - 2.0f * ICON_INSET;
 
 #define PART(suffix) (g_free(part), part = slot_name(bar, index, suffix), part)
-	fill(w, button, PART("Back"), 0.0f, 0.0f, LF_UI_ACTION_BARS_SLOT_SIZE, LF_UI_ACTION_BARS_SLOT_SIZE,
+	fill(w, button, PART(LF_N("Back")), 0.0f, 0.0f, LF_UI_ACTION_BARS_SLOT_SIZE, LF_UI_ACTION_BARS_SLOT_SIZE,
 	     classic ? classic_back : modern_back, 2, error);
-	fill(w, button, PART("Face"), ICON_INSET, ICON_INSET, inner, inner, classic ? classic_face : modern_face,
+	fill(w, button, PART(LF_N("Face")), ICON_INSET, ICON_INSET, inner, inner, classic ? classic_face : modern_face,
 	     3, error);
 	child = lf_ui_win_make(w, "Texture", PART("Icon"), button, error);
 	if (child != NULL) {
@@ -1223,30 +1223,30 @@ build_slot(
 		lf_ui_frame_set_level(child, 4);
 		lf_ui_frame_hide(child);
 	}
-	child = text(w, button, PART("Text"), LF_UI_JUSTIFY_CENTER, 5, error);
+	child = text(w, button, PART(LF_N("Text")), LF_UI_JUSTIFY_CENTER, 5, error);
 	if (child != NULL) {
 		lf_ui_frame_set_point(child, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 0.0f);
 		lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.95f, 0.85f, 0.6f, 1.0f);
 	}
-	child = fill(w, button, PART("Shade"), ICON_INSET, ICON_INSET, inner, inner, shade, 6, error);
+	child = fill(w, button, PART(LF_N("Shade")), ICON_INSET, ICON_INSET, inner, inner, shade, 6, error);
 	if (child != NULL)
 		lf_ui_frame_hide(child);
-	child = fill(w, button, PART("Cooldown"), ICON_INSET, ICON_INSET, inner, inner, cooldown, 7, error);
+	child = fill(w, button, PART(LF_N("Cooldown")), ICON_INSET, ICON_INSET, inner, inner, cooldown, 7, error);
 	if (child != NULL)
 		lf_ui_frame_hide(child);
-	child = fill(w, button, PART("Glow"), 0.0f, 0.0f, LF_UI_ACTION_BARS_SLOT_SIZE, LF_UI_ACTION_BARS_SLOT_SIZE,
+	child = fill(w, button, PART(LF_N("Glow")), 0.0f, 0.0f, LF_UI_ACTION_BARS_SLOT_SIZE, LF_UI_ACTION_BARS_SLOT_SIZE,
 	             glow, 8, error);
 	if (child != NULL)
 		lf_ui_frame_hide(child);
-	child = fill(w, button, PART("Glyph"), 0.0f, 0.0f, 7.0f, 6.0f, glyph, 9, error);
+	child = fill(w, button, PART(LF_N("Glyph")), 0.0f, 0.0f, 7.0f, 6.0f, glyph, 9, error);
 	if (child != NULL)
 		lf_ui_frame_hide(child);
-	child = text(w, button, PART("Key"), LF_UI_JUSTIFY_LEFT, 10, error);
+	child = text(w, button, PART(LF_N("Key")), LF_UI_JUSTIFY_LEFT, 10, error);
 	if (child != NULL) {
 		lf_ui_frame_set_point(child, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, 1.0f, 0.0f);
 		lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.9f, 0.9f, 0.9f, 1.0f);
 	}
-	child = text(w, button, PART("Count"), LF_UI_JUSTIFY_RIGHT, 10, error);
+	child = text(w, button, PART(LF_N("Count")), LF_UI_JUSTIFY_RIGHT, 10, error);
 	if (child != NULL) {
 		lf_ui_frame_set_point(child, LF_UI_POINT_BOTTOM_RIGHT, NULL, LF_UI_POINT_BOTTOM_RIGHT, -1.0f, 0.0f);
 		lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 1.0f, 1.0f, 1.0f, 1.0f);

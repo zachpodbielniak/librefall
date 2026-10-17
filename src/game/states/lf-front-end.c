@@ -594,7 +594,7 @@ open_window(
 
 	if (self->ui != NULL && lf_ui_windows_open(self->ui, kind))
 		return;
-	note = g_strdup_printf("The %s window is not available.", what);
+	note = g_strdup_printf(LF_TR("The %s window is not available."), what);
 	set_message(self, note);
 }
 
@@ -888,7 +888,7 @@ build_title(
 	            NULL, &local);
 	/* librefall: the options window has no classic button */
 	make_button(self, panel, "TitleMenuOptions", 115.0f, 166.0f, 61.0f, 12.0f,
-	            TITLE_OPTIONS, "Options", &local);
+	            TITLE_OPTIONS, LF_N("Options"), &local);
 
 	child = make_frame(self->ui, "FontString", "TitleMenuMessage", panel, &local);
 	if (child != NULL) {

@@ -1,0 +1,11 @@
+#+title: Localization
+#+description: The engine's string table, the language setting, Daggerfall Unity translation packs and the fallback glyphs of the classic fonts (M9)
+#+authors: Zach Podbielniak
+#+categories: librefall l10n m9
+#+created: 2026-10-17T18:00:00-04:00
+#+updated: 2026-10-17T18:00:00-04:00
+#+version: 0.1.0
+
+Localization lets the interface and the game text be read in another language from a translation pack on the player's disk, and lets the classic bitmap fonts show the characters such a translation needs.  Implemented by M9 unit U9.6 ([[file:../design/m9-contract.org][m9-contract.org]]).
+
+- [[file:localization.org][localization.org]]: =LfL10n=: the built-in English table and its markers, the language setting, translation packs (layout, discovery, errors), lookups and printf safety, plurals, the game text a pack replaces (TEXT.RSC, books, quests, name banks), switching at run time, the classic skin's fallback glyphs, tests and what is left

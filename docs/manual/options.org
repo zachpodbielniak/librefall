@@ -235,6 +235,9 @@ The interface.  =skin= =classic= draws Daggerfall's own art on a 320x200 canvas;
 | =ui.main-menu= | =full= | classic, full | The menu after the intro: =full= is librefall's main menu (Continue, New Game, Load, Options, Mods, Achievements, Profiles, Tutorials, Gallery, Features, Credits, Quit), =classic= Daggerfall's title with Load Game, Start New Game, Exit and Options (M8; [[file:../frontend/main-menu.org][frontend/main-menu.org]]) |
 | =ui.tutorials= | =false= | boolean | Show a short tutorial popup the first time the inventory, a dungeon, the spellbook and other parts of the game are used; each shows once a profile, the Tutorials page shows them again (M8; in the =ui.modern-hud= preset; [[file:../frontend/tutorials.org][frontend/tutorials.org]]) |
 | =ui.loading-screenshots= | =true= | boolean | Loading screens show one of the profile's own screenshots behind the loading line (M8; [[file:../frontend/screenshots.org][frontend/screenshots.org]]) |
+| =ui.language= | =auto= | language code | The language of the interface and, with a translation pack, of the game text: =de=, =fr=, =pt_BR=, or =auto= for your desktop's language; a language without a pack runs in English (M9; [[file:translations.org][translations.org]]) |
+| =ui.translation-pack= | null | directory | A Daggerfall Unity translation pack (the folder holding =Text/=); null uses =~/.local/share/librefall/translations/LANGUAGE= when it exists.  A pack that is missing or broken is an error (M9) |
+| =ui.fallback-font= | null | TTF/OTF file | The font for characters Daggerfall's fonts lack (accents, other scripts); null: the pack's =Fonts/FONT000n-SDF= face, else, while a pack is in use, an installed free font found through fontconfig (M9) |
 
 ** =enhancements=
 

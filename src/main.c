@@ -43,6 +43,7 @@ static gboolean   opt_no_yaml_config = FALSE;
 static gboolean   opt_recompile = FALSE;
 static gboolean   opt_generate_yaml = FALSE;
 static gboolean   opt_generate_c = FALSE;
+static gboolean   opt_generate_l10n = FALSE;
 static gboolean   opt_generate_reference = FALSE;
 static gchar     *opt_arena2 = NULL;
 static gboolean   opt_list_installs = FALSE;
@@ -104,6 +105,8 @@ static GOptionEntry entries[] = {
 	  "Print the C configuration template and exit", NULL },
 	{ "generate-config-reference", 0, 0, G_OPTION_ARG_NONE, &opt_generate_reference,
 	  "Print the option reference as org-mode and exit", NULL },
+	{ "generate-l10n-template", 0, 0, G_OPTION_ARG_NONE, &opt_generate_l10n,
+	  "Print the engine's English string table (Librefall_Strings.csv) and exit", NULL },
 	{ "arena2", 'a', 0, G_OPTION_ARG_FILENAME, &opt_arena2,
 	  "Daggerfall install root, DAGGER or ARENA2 directory", "DIR" },
 	{ "list-installs", 0, 0, G_OPTION_ARG_NONE, &opt_list_installs,
@@ -273,7 +276,9 @@ static const gchar help_description[] =
 	"  librefall -s mods.disabled=example-lua,example-python\n"
 	"  librefall --generate-yaml-config > ~/.config/librefall/config.yaml\n"
 	"  librefall --generate-c-config > ~/.config/librefall/config.c\n"
-	"  librefall --recompile\n";
+	"  librefall --recompile\n"
+	"  librefall --generate-l10n-template > pack/Text/Librefall_Strings.csv\n"
+	"  librefall -s ui.language=de -s ui.translation-pack=~/packs/german\n";
 
 /*
  * apply_c_config:
@@ -1860,6 +1865,10 @@ main(
 		g_print("%s", org);
 		return LF_EXIT_OK;
 	}
+	if (opt_generate_l10n) {
+		g_print("%s", lf_l10n_get_builtin_csv());
+		return LF_EXIT_OK;
+	}
 
 	if (!check_building() || !check_overworld() || !check_new_game())
 		return LF_EXIT_USAGE;
@@ -1914,6 +1923,18 @@ main(
 		return LF_EXIT_USAGE;
 
 	lf_hook_bus_emit_simple(hooks, LF_HOOK_CONFIG_LOADED);
+
+	/* M9: the language and the translation pack; an explicit pack or
+	 * font that is not there is an error, later changes switch at once */
+	{
+		g_autoptr(GError) l10n_error = NULL;
+
+		if (!lf_l10n_apply_config(lf_l10n_get_default(), config, &l10n_error)) {
+			g_printerr("librefall: %s\n", l10n_error->message);
+			return LF_EXIT_CONFIG;
+		}
+		lf_l10n_bind_config(lf_l10n_get_default(), config);
+	}
 
 	/* listing saves needs no game data either */
 	if (opt_list_saves)

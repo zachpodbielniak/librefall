@@ -168,6 +168,30 @@ lf_book_file_get_page_tokens(
 	GError     **error
 );
 
+/**
+ * lf_book_file_new_from_localized:
+ * @text: a Daggerfall Unity localized book (`BOKnnnnn-LOC.txt`, UTF-8)
+ * @length: length of @text in bytes, or -1 when it is nul-terminated
+ * @error: return location for a #GError
+ *
+ * Reads a localized book: `Title:`, `Author:`, `IsNaughty:` (True /
+ * False), `Price:`, `IsUnique:` and `WhenVarSet:` header lines up to
+ * `Content:`; every later line is content in Daggerfall Unity's book
+ * markup (`[/center]`, `[/left]`, `[/font=N]`), one new line token per
+ * line.  The book has one page holding all of the content (the reader
+ * lays it out); its price is the header's price.
+ *
+ * Returns: (transfer full) (nullable): the book, or %NULL with
+ *   %LF_ERROR_INVALID_DATA (not UTF-8, no `Content:` line, a bad
+ *   `IsNaughty:` or `Price:`)
+ */
+LfBookFile *
+lf_book_file_new_from_localized(
+	const gchar  *text,
+	gssize        length,
+	GError      **error
+);
+
 G_END_DECLS
 
 #endif /* LF_BOOK_FILE_H */

@@ -89,11 +89,11 @@ static const gchar *
 page_title(LfUiQuestJournalPage page)
 {
 	switch (page) {
-	case LF_UI_QUEST_JOURNAL_PAGE_FINISHED: return "Finished Quests";
-	case LF_UI_QUEST_JOURNAL_PAGE_NOTEBOOK: return "Notebook";
-	case LF_UI_QUEST_JOURNAL_PAGE_MESSAGES: return "Messages";
+	case LF_UI_QUEST_JOURNAL_PAGE_FINISHED: return LF_N("Finished Quests");
+	case LF_UI_QUEST_JOURNAL_PAGE_NOTEBOOK: return LF_N("Notebook");
+	case LF_UI_QUEST_JOURNAL_PAGE_MESSAGES: return LF_N("Messages");
 	case LF_UI_QUEST_JOURNAL_PAGE_ACTIVE:
-	default:                                return "Current Quests";
+	default:                                return LF_N("Current Quests");
 	}
 }
 
@@ -255,7 +255,7 @@ open_entry_place(
 	if (frame == NULL || !lf_ui_frame_get_rect(frame, &rect))
 		return FALSE;
 	skin = lf_ui_manager_get_skin(w->ui);
-	if (skin == NULL || !lf_ui_skin_measure_text(skin, NULL, "Ag", &line_w, &line_h) || line_h <= 0.0f)
+	if (skin == NULL || !lf_ui_skin_measure_text(skin, NULL, LF_N("Ag"), &line_w, &line_h) || line_h <= 0.0f)
 		line_h = 7.0f;
 	y = lf_hook_event_get_double(args, "y", -1.0);
 	if (y < (gdouble)rect.y)

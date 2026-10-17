@@ -52,7 +52,7 @@ Scripting backends are compiled into libregnum when their packages are present; 
 | =make test-window=  | opt-in windowed checks: every =tests/window/*.lua= in the game window, one PNG per step  |
 | =make test-certify= | opt-in certification: =tests/certify/*.lua= play the opening, the guilds' first quests, the main quest and every ending headless (M7) |
 | =make gir=          | =Librefall-1.gir= / =.typelib=; scanner warnings are fatal                              |
-| =make regen=        | regenerates =data/default-config.yaml= and =docs/configuration/reference.org=          |
+| =make regen=        | regenerates =data/default-config.yaml=, =docs/configuration/reference.org= and the built-in English string table =data/l10n/en.csv= (=lf-l10n-scan= over =src/=; [[file:l10n/localization.org][l10n/localization.org]]) |
 | =make check-deps=   | names any missing =pkg-config= package and an uninitialized submodule                  |
 | =make install=      | installs library, headers, binaries, data and GIR under =PREFIX=                       |
 | =make clean=        | removes the current build type's outputs                                                |
@@ -84,8 +84,9 @@ make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests
 
 #+begin_example
 build/<release|debug|sanitize>/
-  liblibrefall.a  liblibrefall.so*  librefall  lf-dump
+  liblibrefall.a  liblibrefall.so*  librefall  lf-dump  lf-l10n-scan
   gen/lf-default-config.h          embedded C config template
+  gen/lf-l10n-en.h                 embedded English string table
   gir/Librefall-1.{gir,typelib}
   tests/test-*
 build/include/librefall -> src/   development include tree for config.c

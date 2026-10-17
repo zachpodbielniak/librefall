@@ -111,9 +111,9 @@ refresh(LfUiWindows *w)
 	pages = schema != NULL ? MAX(1u, (schema->len + LF_UI_MOD_SETTINGS_WINDOW_ROWS - 1) /
 	                                 LF_UI_MOD_SETTINGS_WINDOW_ROWS) : 1u;
 	state->page = MIN(state->page, pages - 1);
-	title = pages > 1 ? g_strdup_printf("Settings: %s (%u/%u)", state->mod, state->page + 1, pages)
+	title = pages > 1 ? g_strdup_printf(LF_TR("Settings: %s (%u/%u)"), state->mod, state->page + 1, pages)
 	                  : g_strdup_printf("Settings: %s", state->mod);
-	lf_ui_win_set_text(w, LF_UI_MOD_SETTINGS_WINDOW_NAME "Title", title);
+	lf_ui_win_set_text(w, LF_UI_MOD_SETTINGS_WINDOW_NAME LF_N("Title"), title);
 
 	for (row = 0; row < LF_UI_MOD_SETTINGS_WINDOW_ROWS; row++) {
 		g_autofree gchar *label = g_strdup_printf("%sRow%uLabel", LF_UI_MOD_SETTINGS_WINDOW_NAME, row);
@@ -147,7 +147,7 @@ refresh(LfUiWindows *w)
 
 	/* the status line: a change's error, else the selection's description */
 	if (state->status != NULL) {
-		lf_ui_win_set_text(w, LF_UI_MOD_SETTINGS_WINDOW_NAME "Status", state->status);
+		lf_ui_win_set_text(w, LF_UI_MOD_SETTINGS_WINDOW_NAME LF_N("Status"), state->status);
 	} else if (schema != NULL && state->selected >= 0 && (guint)state->selected < schema->len) {
 		const gchar *description;
 
@@ -155,7 +155,7 @@ refresh(LfUiWindows *w)
 		                                                                                (guint)state->selected));
 		lf_ui_win_set_text(w, LF_UI_MOD_SETTINGS_WINDOW_NAME "Status", description != NULL ? description : "");
 	} else {
-		lf_ui_win_set_text(w, LF_UI_MOD_SETTINGS_WINDOW_NAME "Status",
+		lf_ui_win_set_text(w, LF_UI_MOD_SETTINGS_WINDOW_NAME LF_N("Status"),
 		                   schema == NULL || schema->len == 0 ? "This mod has no settings." : "");
 	}
 	lf_ui_win_set_shown(w, LF_UI_MOD_SETTINGS_WINDOW_NAME "Previous", state->page > 0);
@@ -264,7 +264,7 @@ msw_action(
 		return;
 	case ACT_RESET:
 		lf_mod_settings_reset(store, state->mod, NULL);
-		set_status(state, "Every setting is back to its default.");
+		set_status(state, LF_N("Every setting is back to its default."));
 		refresh(w);
 		return;
 	case ACT_CLOSE:
@@ -385,7 +385,7 @@ build(
 			lf_ui_texture_set_color(LF_UI_TEXTURE(back), 0.09f, 0.07f, 0.06f, 0.95f);
 			lf_ui_frame_set_mouse_enabled(back, FALSE);
 		}
-		child = label(w, panel, LF_UI_MOD_SETTINGS_WINDOW_NAME "Title", 8.0f, 7.0f, 304.0f, &local);
+		child = label(w, panel, LF_UI_MOD_SETTINGS_WINDOW_NAME LF_N("Title"), 8.0f, 7.0f, 304.0f, &local);
 		if (child != NULL)
 			lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.98f, 0.82f, 0.3f, 1.0f);
 		for (row = 0; row < LF_UI_MOD_SETTINGS_WINDOW_ROWS && local == NULL; row++) {
@@ -401,15 +401,15 @@ build(
 			button(w, panel, value, "", 186.0f, y, 96.0f, ACT_VALUE + (gint)row, &local);
 			button(w, panel, more, "+", 284.0f, y, 14.0f, ACT_MORE + (gint)row, &local);
 		}
-		child = label(w, panel, LF_UI_MOD_SETTINGS_WINDOW_NAME "Status", 8.0f, 168.0f, 304.0f, &local);
+		child = label(w, panel, LF_UI_MOD_SETTINGS_WINDOW_NAME LF_N("Status"), 8.0f, 168.0f, 304.0f, &local);
 		if (child != NULL)
 			lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.75f, 0.72f, 0.64f, 1.0f);
-		button(w, panel, LF_UI_MOD_SETTINGS_WINDOW_NAME "Previous", "Previous", 8.0f, 183.0f, 52.0f,
+		button(w, panel, LF_UI_MOD_SETTINGS_WINDOW_NAME LF_N("Previous"), LF_N("Previous"), 8.0f, 183.0f, 52.0f,
 		       ACT_PREVIOUS, &local);
-		button(w, panel, LF_UI_MOD_SETTINGS_WINDOW_NAME "Next", "Next", 64.0f, 183.0f, 52.0f, ACT_NEXT, &local);
-		button(w, panel, LF_UI_MOD_SETTINGS_WINDOW_NAME "Reset", "Reset", 202.0f, 183.0f, 52.0f, ACT_RESET,
+		button(w, panel, LF_UI_MOD_SETTINGS_WINDOW_NAME LF_N("Next"), LF_N("Next"), 64.0f, 183.0f, 52.0f, ACT_NEXT, &local);
+		button(w, panel, LF_UI_MOD_SETTINGS_WINDOW_NAME LF_N("Reset"), LF_N("Reset"), 202.0f, 183.0f, 52.0f, ACT_RESET,
 		       &local);
-		button(w, panel, LF_UI_MOD_SETTINGS_WINDOW_NAME "Close", "Close", 260.0f, 183.0f, 52.0f, ACT_CLOSE,
+		button(w, panel, LF_UI_MOD_SETTINGS_WINDOW_NAME LF_N("Close"), LF_N("Close"), 260.0f, 183.0f, 52.0f, ACT_CLOSE,
 		       &local);
 	}
 	if (local != NULL || root == NULL) {

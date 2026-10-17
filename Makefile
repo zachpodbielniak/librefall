@@ -68,6 +68,10 @@ GEN_TABLES_H := $(OUTDIR)/gen/lf-tables-data.h
 # The achievement catalogue (data/achievements.yaml, U8.5) is embedded the
 # same way; only src/achievement/lf-achievements.c includes it.
 GEN_ACHIEVEMENTS_H := $(OUTDIR)/gen/lf-achievements-data.h
+# The built-in English string table (data/l10n/en.csv, written by
+# `make regen` from the LF_TR / LF_TRN / LF_N markers in src/) is
+# embedded the same way; only src/l10n/lf-l10n.c includes it.
+GEN_L10N_H := $(OUTDIR)/gen/lf-l10n-en.h
 
 # =============================================================================
 # Top-level targets
@@ -243,11 +247,14 @@ test-certify: bin
 
 # Regenerate files derived from the LfConfig schema.  test-config fails
 # when data/default-config.yaml drifts from the schema.
-regen: bin
-	@echo "  REGEN   data/default-config.yaml docs/configuration/reference.org"
+regen: bin tools
+	@echo "  REGEN   data/default-config.yaml docs/configuration/reference.org data/l10n/en.csv"
 	@$(BIN) --generate-yaml-config > data/default-config.yaml
 	@$(MKDIR_P) docs/configuration
 	@$(BIN) --generate-config-reference > docs/configuration/reference.org
+	@$(MKDIR_P) data/l10n
+	@$(OUTDIR)/lf-l10n-scan $(sort $(LIB_SRCS) src/main.c) > data/l10n/en.csv.tmp && \
+		mv data/l10n/en.csv.tmp data/l10n/en.csv
 
 help:
 	@echo "librefall $(VERSION) targets:"

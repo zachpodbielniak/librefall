@@ -175,6 +175,8 @@ lf_ui_skin_draw_text(
 	g_return_if_fail(LF_IS_UI_SKIN(self));
 	g_return_if_fail(text != NULL && rect != NULL);
 
+	/* M9: whole engine strings are translated as they are drawn */
+	text = lf_l10n_translate(lf_l10n_get_default(), text);
 	iface = LF_UI_SKIN_GET_IFACE(self);
 	if (iface->draw_text != NULL)
 		iface->draw_text(self, font, text, rect, justify, color);
@@ -230,6 +232,8 @@ lf_ui_skin_measure_text(
 
 	width = 0.0f;
 	height = 0.0f;
+	/* measured as drawn: translated (lf_ui_skin_draw_text()) */
+	text = lf_l10n_translate(lf_l10n_get_default(), text);
 	iface = LF_UI_SKIN_GET_IFACE(self);
 	if (iface->measure_text == NULL ||
 	    !iface->measure_text(self, font, text, &width, &height)) {

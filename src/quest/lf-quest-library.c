@@ -252,6 +252,19 @@ lf_quest_library_load(
 	}
 	if (quest == NULL)
 		return NULL;
+
+	/* M9: a translation pack's Text/Quests/NAME-LOC.txt replaces the text */
+	{
+		g_autofree gchar *localized = NULL;
+
+		localized = lf_l10n_get_quest_text(lf_l10n_get_default(), name);
+		if (localized != NULL) {
+			g_autoptr(GError) local = NULL;
+
+			if (lf_quest_apply_localized(quest, localized, self->tables, &local) < 0)
+				g_warning("quest %s: localized text ignored: %s", name, local->message);
+		}
+	}
 	g_hash_table_insert(self->cache, g_steal_pointer(&key), g_object_ref(quest));
 	return quest;
 }

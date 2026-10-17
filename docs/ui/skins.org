@@ -40,7 +40,7 @@ The UI scale is a whole number: the largest factor that fits 320x200 into the wi
 
 Metrics follow Daggerfall Unity's =DaggerfallFont=:
 
-- glyph 0 is ASCII 33 ='!'=; characters outside 33..272 (and invalid UTF-8 bytes) draw as ='?'=;
+- glyph 0 is ASCII 33 ='!'=; characters outside 33..272 (and invalid UTF-8 bytes) draw as ='?'=; M9: characters outside printable ASCII come first from the font's fallback face when it has them (a translation's accents), then from the FNT's own glyph when it is not empty, else ='?'= ([[file:../l10n/localization.org][l10n/localization.org]], "Fallback glyphs");
 - a space is the font's fixed width minus one;
 - every glyph advances by its width plus one pixel of spacing (the last one included);
 - lines split at ="\n"= and stack with one pixel between them; a text is as wide as its widest line and =lines * fixed height + (lines - 1)= high.
@@ -56,6 +56,8 @@ Metrics follow Daggerfall Unity's =DaggerfallFont=:
 Text without a colour is Daggerfall Unity's default yellow (243, 239, 44) with a brown (93, 77, 12) shadow one pixel down and right; with a colour the shadow takes the colour's alpha.
 
 The glyphs are drawn by the skin itself rather than through =grl_font_new_from_image()=: each font becomes one atlas texture (16 columns of 16x16 cells, white on transparent, tinted per draw) on first use, and measuring reads the =LfFntFile= directly, so layout works without a graphics context.
+
+*Translation* (M9): =lf_ui_skin_draw_text()= and =lf_ui_skin_measure_text()= translate a whole engine string through the default =LfL10n= before the skin draws or measures it, so any skin shows the pack's text ([[file:../l10n/localization.org][l10n/localization.org]]).
 
 ** Art
 

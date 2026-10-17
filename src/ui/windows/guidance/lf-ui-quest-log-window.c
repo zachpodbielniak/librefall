@@ -125,12 +125,12 @@ time_left(gint seconds)
 	if (seconds >= 2 * 86400)
 		return g_strdup_printf("%d days", seconds / 86400);
 	if (seconds >= 86400)
-		return g_strdup("1 day");
+		return g_strdup(LF_N("1 day"));
 	if (seconds >= 2 * 3600)
 		return g_strdup_printf("%d hours", seconds / 3600);
 	if (seconds >= 3600)
-		return g_strdup("1 hour");
-	return g_strdup("under an hour");
+		return g_strdup(LF_N("1 hour"));
+	return g_strdup(LF_N("under an hour"));
 }
 
 /* the button labels that follow the state */
@@ -138,11 +138,11 @@ static const gchar *
 filter_label(LfQuestLogFilter filter)
 {
 	switch (filter) {
-	case LF_QUEST_LOG_FILTER_ALL:       return "All";
-	case LF_QUEST_LOG_FILTER_TRACKED:   return "Tracked";
-	case LF_QUEST_LOG_FILTER_ABANDONED: return "Abandoned";
+	case LF_QUEST_LOG_FILTER_ALL:       return LF_N("All");
+	case LF_QUEST_LOG_FILTER_TRACKED:   return LF_N("Tracked");
+	case LF_QUEST_LOG_FILTER_ABANDONED: return LF_N("Abandoned");
 	case LF_QUEST_LOG_FILTER_ACTIVE:
-	default:                            return "Active";
+	default:                            return LF_N("Active");
 	}
 }
 
@@ -150,11 +150,11 @@ static const gchar *
 sort_label(LfQuestLogSort sort)
 {
 	switch (sort) {
-	case LF_QUEST_LOG_SORT_NAME:     return "Name";
-	case LF_QUEST_LOG_SORT_STARTED:  return "Age";
-	case LF_QUEST_LOG_SORT_DEADLINE: return "Time";
+	case LF_QUEST_LOG_SORT_NAME:     return LF_N("Name");
+	case LF_QUEST_LOG_SORT_STARTED:  return LF_N("Age");
+	case LF_QUEST_LOG_SORT_DEADLINE: return LF_N("Time");
 	case LF_QUEST_LOG_SORT_ZONE:
-	default:                         return "Zone";
+	default:                         return LF_N("Zone");
 	}
 }
 
@@ -164,10 +164,10 @@ tier_label(LfQuestGuidance *guidance)
 	if (guidance == NULL)
 		return "-";
 	switch (lf_quest_guidance_get_tier(guidance)) {
-	case LF_QUEST_GUIDANCE_TIER_EXACT: return "Exact";
-	case LF_QUEST_GUIDANCE_TIER_TOWN:  return "Town";
+	case LF_QUEST_GUIDANCE_TIER_EXACT: return LF_N("Exact");
+	case LF_QUEST_GUIDANCE_TIER_TOWN:  return LF_N("Town");
 	case LF_QUEST_GUIDANCE_TIER_JOURNAL:
-	default:                           return "Journal";
+	default:                           return LF_N("Journal");
 	}
 }
 
@@ -207,13 +207,13 @@ details_text(
 	if (item->deadline >= 0) {
 		g_autofree gchar *left = time_left(item->deadline);
 
-		g_string_append_printf(text, " - %s left", left);
+		g_string_append_printf(text, LF_TR(" - %s left"), left);
 	}
 	if (item->abandoned)
-		g_string_append(text, " - abandoned");
+		g_string_append(text, LF_N(" - abandoned"));
 	g_string_append(text, "\n\n");
 	if (item->objectives->len == 0)
-		g_string_append(text, "Read the journal.\n");
+		g_string_append(text, LF_N("Read the journal.\n"));
 	w = item->abandoned ? NULL : lf_quest_guidance_get_waypoint(guidance, item->uid);
 	for (i = 0; i < item->objectives->len; i++) {
 		const LfQuestObjective *o;
@@ -391,9 +391,9 @@ refresh(LfUiWindows *w)
 		const gchar *text;
 
 		text = state->details != NULL ? state->details
-		     : state->search->len > 0 ? "No quest matches the search."
-		     : state->filter == LF_QUEST_LOG_FILTER_ABANDONED ? "No abandoned quests."
-		     : "You have no current quests.";
+		     : state->search->len > 0 ? LF_N("No quest matches the search.")
+		     : state->filter == LF_QUEST_LOG_FILTER_ABANDONED ? LF_N("No abandoned quests.")
+		     : LF_N("You have no current quests.");
 		if (state->status != NULL) {
 			g_autofree gchar *with_status = g_strdup_printf("%s\n\n%s", text, state->status);
 
@@ -403,7 +403,7 @@ refresh(LfUiWindows *w)
 		}
 		lf_ui_win_set_text(w, "QuestLogWindowDetails", clipped);
 	}
-	title = g_strdup_printf("Quest Log (%u)", quests);
+	title = g_strdup_printf(LF_TR("Quest Log (%u)"), quests);
 	lf_ui_win_set_text(w, "QuestLogWindowTitle", title);
 	search = g_strdup_printf("Search: %s%s", state->search->str, state->typing ? "_" : "");
 	lf_ui_win_set_text(w, "QuestLogWindowSearch", search);
@@ -413,11 +413,11 @@ refresh(LfUiWindows *w)
 		button = lf_ui_win_get(w, "QuestLogWindowTrack", LF_TYPE_UI_BUTTON);
 		if (button != NULL)
 			lf_ui_button_set_text(LF_UI_BUTTON(button),
-			                      selected != NULL && selected->tracked ? "Untrack" : "Track");
+			                      selected != NULL && selected->tracked ? LF_N("Untrack") : LF_N("Track"));
 		button = lf_ui_win_get(w, "QuestLogWindowAbandon", LF_TYPE_UI_BUTTON);
 		if (button != NULL)
 			lf_ui_button_set_text(LF_UI_BUTTON(button),
-			                      selected != NULL && selected->abandoned ? "Reclaim" : "Abandon");
+			                      selected != NULL && selected->abandoned ? LF_N("Reclaim") : LF_N("Abandon"));
 		button = lf_ui_win_get(w, "QuestLogWindowFilter", LF_TYPE_UI_BUTTON);
 		if (button != NULL)
 			lf_ui_button_set_text(LF_UI_BUTTON(button), filter_label(state->filter));
@@ -498,7 +498,7 @@ log_action(
 
 				on = !lf_quest_guidance_is_tracked(guidance, state->selected);
 				if (!lf_quest_guidance_set_tracked(guidance, state->selected, on) && on)
-					set_status(state, "The tracker is full, or this quest cannot be tracked.");
+					set_status(state, LF_N("The tracker is full, or this quest cannot be tracked."));
 			}
 			break;
 		case ACT_ABANDON:
@@ -526,7 +526,7 @@ log_action(
 				state = log_state(w->ui);
 				if (state == NULL)
 					return;
-				set_status(state, "The map cannot show this quest's place here.");
+				set_status(state, LF_N("The map cannot show this quest's place here."));
 			}
 			break;
 		case ACT_REPAIR:
@@ -535,8 +535,8 @@ log_action(
 				guint fixed;
 
 				fixed = lf_quest_guidance_repair(guidance);
-				note = fixed > 0 ? g_strdup_printf("Repaired the active quests: %u put right.", fixed)
-				                 : g_strdup("The active quests are in order.");
+				note = fixed > 0 ? g_strdup_printf(LF_TR("Repaired the active quests: %u put right."), fixed)
+				                 : g_strdup(LF_N("The active quests are in order."));
 				set_status(state, note);
 			}
 			break;
@@ -822,8 +822,8 @@ lf_ui_quest_log_window_create(
 			lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_LEFT);
 		}
 	}
-	button(w, panel, "QuestLogWindowUp", "Up", LIST_X, 168.0f, 57.0f, ACT_UP, &local);
-	button(w, panel, "QuestLogWindowDown", "Down", LIST_X + 61.0f, 168.0f, 57.0f, ACT_DOWN, &local);
+	button(w, panel, "QuestLogWindowUp", LF_N("Up"), LIST_X, 168.0f, 57.0f, ACT_UP, &local);
+	button(w, panel, "QuestLogWindowDown", LF_N("Down"), LIST_X + 61.0f, 168.0f, 57.0f, ACT_DOWN, &local);
 	child = button(w, panel, "QuestLogWindowSearchButton", "", LIST_X, 181.0f, LIST_W, ACT_SEARCH, &local);
 	child = lf_ui_win_make(w, "FontString", "QuestLogWindowSearch", panel, &local);
 	if (child != NULL) {
@@ -841,17 +841,17 @@ lf_ui_quest_log_window_create(
 
 	/* --- the buttons: the quest's on the first row, the view's on the
 	 *     second (each with a small caption), Close in the corner --- */
-	button(w, panel, "QuestLogWindowTrack", "Track", 130.0f, 168.0f, 44.0f, ACT_TRACK, &local);
-	button(w, panel, "QuestLogWindowAbandon", "Abandon", 176.0f, 168.0f, 48.0f, ACT_ABANDON, &local);
-	button(w, panel, "QuestLogWindowMap", "Map", 226.0f, 168.0f, 32.0f, ACT_MAP, &local);
-	button(w, panel, "QuestLogWindowRepair", "Repair", 260.0f, 168.0f, 54.0f, ACT_REPAIR, &local);
-	caption(w, panel, "QuestLogWindowFilterCaption", "Show", 130.0f, &local);
-	button(w, panel, "QuestLogWindowFilter", "Active", 150.0f, 181.0f, 50.0f, ACT_FILTER, &local);
-	caption(w, panel, "QuestLogWindowSortCaption", "By", 204.0f, &local);
-	button(w, panel, "QuestLogWindowSort", "Zone", 216.0f, 181.0f, 30.0f, ACT_SORT, &local);
-	caption(w, panel, "QuestLogWindowGuideCaption", "Guide", 250.0f, &local);
-	button(w, panel, "QuestLogWindowGuide", "Journal", 274.0f, 181.0f, 40.0f, ACT_GUIDE, &local);
-	button(w, panel, "QuestLogWindowClose", "Close", 284.0f, 3.0f, 30.0f, ACT_CLOSE, &local);
+	button(w, panel, "QuestLogWindowTrack", LF_N("Track"), 130.0f, 168.0f, 44.0f, ACT_TRACK, &local);
+	button(w, panel, "QuestLogWindowAbandon", LF_N("Abandon"), 176.0f, 168.0f, 48.0f, ACT_ABANDON, &local);
+	button(w, panel, "QuestLogWindowMap", LF_N("Map"), 226.0f, 168.0f, 32.0f, ACT_MAP, &local);
+	button(w, panel, "QuestLogWindowRepair", LF_N("Repair"), 260.0f, 168.0f, 54.0f, ACT_REPAIR, &local);
+	caption(w, panel, "QuestLogWindowFilterCaption", LF_N("Show"), 130.0f, &local);
+	button(w, panel, "QuestLogWindowFilter", LF_N("Active"), 150.0f, 181.0f, 50.0f, ACT_FILTER, &local);
+	caption(w, panel, "QuestLogWindowSortCaption", LF_N("By"), 204.0f, &local);
+	button(w, panel, "QuestLogWindowSort", LF_N("Zone"), 216.0f, 181.0f, 30.0f, ACT_SORT, &local);
+	caption(w, panel, "QuestLogWindowGuideCaption", LF_N("Guide"), 250.0f, &local);
+	button(w, panel, "QuestLogWindowGuide", LF_N("Journal"), 274.0f, 181.0f, 40.0f, ACT_GUIDE, &local);
+	button(w, panel, "QuestLogWindowClose", LF_N("Close"), 284.0f, 3.0f, 30.0f, ACT_CLOSE, &local);
 
 	if (local != NULL) {
 		root = lf_ui_manager_get_frame(ui, LF_UI_QUEST_LOG_WINDOW_NAME);

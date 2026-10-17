@@ -86,3 +86,7 @@ for (i = 0; i < tokens->len; i++) {
 * Provenance
 
 Ported from Daggerfall Unity =Assets/Scripts/API/TextFile.cs= (MIT, Copyright (C) 2009-2023 Daggerfall Workshop).  Source: =src/formats/lf-text-rsc.{h,c}=; tests: =/formats/text-rsc/*=.
+
+* Translation packs (M9)
+
+=lf_text_rsc_get_tokens()= returns a translation pack's record instead when the default =LfL10n= has one (=Internal_RSC=); =lf_text_rsc_tokens_from_markup()= converts Daggerfall Unity's RSC markup (=[/left]=, =[/center]=, =[/newline]=, =[/pos:x=X,y=Y]=, =[/font=N]=, =[/input]=, =[/record]=, =[/end]=) to the same tokens, with UTF-8 text ([[file:../l10n/localization.org][l10n/localization.org]]).

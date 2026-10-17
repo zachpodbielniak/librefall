@@ -442,6 +442,20 @@ lf_book_catalog_open(
 	g_return_val_if_fail(LF_IS_VFS(vfs), NULL);
 	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
 
+	/* M9: a translation pack's BOKnnnnn-LOC.txt is preferred, as in
+	 * Daggerfall Unity (LocalizedBook.OpenBook) */
+	{
+		g_autoptr(GError) local = NULL;
+		LfBookFile *localized;
+
+		localized = lf_l10n_open_book(lf_l10n_get_default(), id, &local);
+		if (localized != NULL)
+			return localized;
+		if (local != NULL)
+			g_warning("book %d: the localized book is unreadable, using the classic one: %s",
+			          id, local->message);
+	}
+
 	path = lf_book_catalog_find_path(vfs, id);
 	if (path == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "book %d: no BOK%05d.TXT in ARENA2/%s",

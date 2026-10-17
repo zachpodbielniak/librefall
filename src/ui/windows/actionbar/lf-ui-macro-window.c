@@ -172,7 +172,7 @@ body_view(MacroState *state)
 	if (state->typing == TYPING_BODY)
 		g_string_append_c(view, '_');
 	if (view->len == 0)
-		g_string_assign(view, "(click to write the macro: /cast, /use, /run ...)");
+		g_string_assign(view, LF_N("(click to write the macro: /cast, /use, /run ...)"));
 	return g_string_free(view, FALSE);
 }
 
@@ -199,11 +199,11 @@ refresh(LfUiWindows *w)
 	if (state->first >= count)
 		state->first = count > LF_UI_MACRO_WINDOW_ROWS ? count - LF_UI_MACRO_WINDOW_ROWS : 0;
 
-	lf_ui_win_set_text(w, "MacroWindowTitle", "Macros");
+	lf_ui_win_set_text(w, "MacroWindowTitle", LF_N("Macros"));
 	lf_ui_win_set_text(w, "MacroWindowCharacterLabel",
-	                   state->scope == LF_USER_MACRO_SCOPE_CHARACTER ? "> Character" : "Character");
+	                   state->scope == LF_USER_MACRO_SCOPE_CHARACTER ? LF_N("> Character") : LF_N("Character"));
 	lf_ui_win_set_text(w, "MacroWindowAccountLabel",
-	                   state->scope == LF_USER_MACRO_SCOPE_ACCOUNT ? "> Account" : "Account");
+	                   state->scope == LF_USER_MACRO_SCOPE_ACCOUNT ? LF_N("> Account") : LF_N("Account"));
 
 	/* --- the list --- */
 	for (i = 0; i < LF_UI_MACRO_WINDOW_ROWS; i++) {
@@ -223,7 +223,7 @@ refresh(LfUiWindows *w)
 	icon = state->icon >= 0 ? lf_ui_magic_icon_source(w, state->icon) : NULL;
 	lf_ui_win_set_source(w, "MacroWindowIconImage", icon);
 	lf_ui_win_set_shown(w, "MacroWindowIconImage", icon != NULL);
-	lf_ui_win_set_text(w, "MacroWindowIconText", icon != NULL ? NULL : "Icon");
+	lf_ui_win_set_text(w, "MacroWindowIconText", icon != NULL ? NULL : LF_N("Icon"));
 	{
 		g_autofree gchar *runtime = g_strdup_printf("Runtime: %s", state->runtime);
 
@@ -285,7 +285,7 @@ save_editor(
 	}
 	g_free(state->selected);
 	state->selected = g_strdup(lf_user_macro_get_id(macro));
-	set_status(state, "Saved.");
+	set_status(state, LF_N("Saved."));
 }
 
 static void
@@ -374,7 +374,7 @@ macro_action(
 			break;
 		case ACT_NEW:
 			load_editor(state, NULL);
-			set_status(state, "A new macro: give it a name and a body, then Save.");
+			set_status(state, LF_N("A new macro: give it a name and a body, then Save."));
 			break;
 		case ACT_SAVE:
 			save_editor(w, state);
@@ -382,7 +382,7 @@ macro_action(
 		case ACT_DELETE:
 			if (book != NULL && state->selected != NULL && lf_user_macro_book_remove(book, state->selected)) {
 				load_editor(state, NULL);
-				set_status(state, "Deleted.");
+				set_status(state, LF_N("Deleted."));
 			}
 			break;
 		case ACT_RUN:
@@ -393,15 +393,15 @@ macro_action(
 			                                                        state->runtime, &error)) == 0)
 				set_status(state, error->message);
 			else
-				set_status(state, "Running: it starts when the window closes.");
+				set_status(state, LF_N("Running: it starts when the window closes."));
 			break;
 		case ACT_PLACE:
 			if (state->selected == NULL) {
-				set_status(state, "Save the macro first.");
+				set_status(state, LF_N("Save the macro first."));
 				break;
 			}
 			if (lf_ui_action_bars_pick_up(w->ui, LF_ACTION_SLOT_KIND_MACRO, state->selected))
-				set_status(state, "Click a button of a bar to put the macro there.");
+				set_status(state, LF_N("Click a button of a bar to put the macro there."));
 			break;
 		case ACT_CLOSE:
 		default:
@@ -599,11 +599,11 @@ lf_ui_macro_window_create(
 		gfloat       width;
 		gint         id;
 	} row_buttons[] = {
-		{ "MacroWindowNew", "New", EDIT_X, 34.0f, ACT_NEW },
-		{ "MacroWindowSave", "Save", EDIT_X + 38.0f, 34.0f, ACT_SAVE },
-		{ "MacroWindowDelete", "Delete", EDIT_X + 76.0f, 40.0f, ACT_DELETE },
-		{ "MacroWindowRun", "Run", EDIT_X + 120.0f, 30.0f, ACT_RUN },
-		{ "MacroWindowPlace", "Place", EDIT_X + 154.0f, 36.0f, ACT_PLACE }
+		{ "MacroWindowNew", LF_N("New"), EDIT_X, 34.0f, ACT_NEW },
+		{ "MacroWindowSave", LF_N("Save"), EDIT_X + 38.0f, 34.0f, ACT_SAVE },
+		{ "MacroWindowDelete", LF_N("Delete"), EDIT_X + 76.0f, 40.0f, ACT_DELETE },
+		{ "MacroWindowRun", LF_N("Run"), EDIT_X + 120.0f, 30.0f, ACT_RUN },
+		{ "MacroWindowPlace", LF_N("Place"), EDIT_X + 154.0f, 36.0f, ACT_PLACE }
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -643,7 +643,7 @@ lf_ui_macro_window_create(
 		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_CENTER);
 		lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.95f, 0.78f, 0.25f, 1.0f);
 	}
-	button(w, panel, "MacroWindowClose", "Close", 284.0f, 2.0f, 30.0f, 10.0f, ACT_CLOSE, &local);
+	button(w, panel, "MacroWindowClose", LF_N("Close"), 284.0f, 2.0f, 30.0f, 10.0f, ACT_CLOSE, &local);
 
 	/* --- the tabs and the list --- */
 	button(w, panel, "MacroWindowCharacter", NULL, LIST_X, 15.0f, 54.0f, 10.0f, ACT_CHARACTER, &local);
@@ -667,8 +667,8 @@ lf_ui_macro_window_create(
 			lf_ui_frame_hide(child);
 		label(w, row, text, 2.0f, 1.0f, LIST_W - 4.0f, ROW_H - 1.0f, &local);
 	}
-	button(w, panel, "MacroWindowUp", "Up", LIST_X, LIST_Y + 102.0f, 54.0f, 10.0f, ACT_UP, &local);
-	button(w, panel, "MacroWindowDown", "Down", LIST_X + 56.0f, LIST_Y + 102.0f, 54.0f, 10.0f, ACT_DOWN, &local);
+	button(w, panel, "MacroWindowUp", LF_N("Up"), LIST_X, LIST_Y + 102.0f, 54.0f, 10.0f, ACT_UP, &local);
+	button(w, panel, "MacroWindowDown", LF_N("Down"), LIST_X + 56.0f, LIST_Y + 102.0f, 54.0f, 10.0f, ACT_DOWN, &local);
 
 	/* --- the editor --- */
 	button(w, panel, "MacroWindowName", NULL, EDIT_X, 15.0f, EDIT_W, 10.0f, ACT_NAME, &local);
@@ -689,7 +689,7 @@ lf_ui_macro_window_create(
 	child = label(w, panel, "MacroWindowHelp", EDIT_X + 30.0f, 41.0f, 160.0f, 9.0f, &local);
 	if (child != NULL) {
 		lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.65f, 0.6f, 0.5f, 1.0f);
-		lf_ui_font_string_set_text(LF_UI_FONT_STRING(child), "[combat] [mod:shift] [@target] ...");
+		lf_ui_font_string_set_text(LF_UI_FONT_STRING(child), LF_N("[combat] [mod:shift] [@target] ..."));
 	}
 	child = button(w, panel, "MacroWindowBody", NULL, EDIT_X, BODY_Y, EDIT_W, BODY_H, ACT_BODY, &local);
 	if (child != NULL)
@@ -769,7 +769,7 @@ lf_ui_macro_window_type(
 		gint length;
 
 		if (*p == '\n') {
-			lf_ui_manager_key(ui, "Enter", TRUE);
+			lf_ui_manager_key(ui, LF_N("Enter"), TRUE);
 			continue;
 		}
 		length = g_unichar_to_utf8(g_utf8_get_char(p), key);

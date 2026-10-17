@@ -149,6 +149,9 @@ enum {
 	PROP_UI_MAIN_MENU,
 	PROP_UI_TUTORIALS,
 	PROP_UI_LOADING_SCREENSHOTS,
+	PROP_UI_LANGUAGE,
+	PROP_UI_TRANSLATION_PACK,
+	PROP_UI_FALLBACK_FONT,
 
 	/* enhancements: */
 	PROP_ENHANCEMENTS_ENEMY_INFIGHTING,
@@ -1816,6 +1819,38 @@ lf_config_class_init(LfConfigClass *klass)
 		"Loading screens show one of the profile's own screenshots (the screenshot action) "
 		"behind the loading line (M8)",
 		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-language:
+	 *
+	 * The language of the interface and, with a translation pack, of
+	 * the game text (M9).
+	 */
+	properties[PROP_UI_LANGUAGE] = g_param_spec_string("ui-language", NULL,
+		"Language code of the interface (\"de\", \"pt_BR\"), or \"auto\" for the environment's; "
+		"a language without a translation pack runs in English (M9)",
+		"auto", RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-translation-pack:
+	 *
+	 * A Daggerfall Unity translation pack directory (M9).
+	 */
+	properties[PROP_UI_TRANSLATION_PACK] = g_param_spec_string("ui-translation-pack", NULL,
+		"Directory of a Daggerfall Unity translation pack (its Text folder: *.csv string tables, "
+		"Books/*-LOC.txt, Quests/*-LOC.txt, NameGen.txt; null: "
+		"$XDG_DATA_HOME/librefall/translations/LANGUAGE when present) (M9)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-fallback-font:
+	 *
+	 * The TTF/OTF font characters the classic fonts lack are drawn with (M9).
+	 */
+	properties[PROP_UI_FALLBACK_FONT] = g_param_spec_string("ui-fallback-font", NULL,
+		"TTF or OTF font for characters the classic FNT fonts lack (null: the pack's "
+		"Fonts/FONT000n-SDF face, else, with a pack, an installed free font found through fontconfig) (M9)",
+		NULL, RW_FLAGS);
 
 	/**
 	 * LfConfig:enhancements-enemy-infighting:

@@ -167,7 +167,7 @@ refresh(LfUiWindows *w)
 		return;
 	reload(w, state);
 	count = g_strv_length(state->actions);
-	lf_ui_win_set_text(w, "KeyBindWindowTitle", "Key bindings");
+	lf_ui_win_set_text(w, "KeyBindWindowTitle", LF_N("Key bindings"));
 	lf_ui_win_set_text(w, "KeyBindWindowGroup",
 	                   lf_key_bindings_get_group_label(bindings, state->groups[state->group]));
 	for (i = 0; i < LF_UI_KEYBIND_WINDOW_ROWS; i++) {
@@ -215,7 +215,7 @@ refresh(LfUiWindows *w)
 	lf_ui_win_set_shown(w, "KeyBindWindowDim", !state->quick);
 	lf_ui_action_bars_set_raised(w->ui, state->quick);
 	lf_ui_action_bars_set_hint(w->ui, state->quick && !state->asking
-	                               ? "Quick bind: point at a button and press a key. Delete clears, Escape ends."
+	                               ? LF_N("Quick bind: point at a button and press a key. Delete clears, Escape ends.")
 	                               : NULL);
 }
 
@@ -255,7 +255,7 @@ try_bind(
 	if (g_error_matches(error, LF_ERROR, LF_ERROR_NOT_ALLOWED) && conflicts != NULL && conflicts[0] != NULL) {
 		g_autofree gchar *question = NULL;
 
-		question = g_strdup_printf("%s is bound to %s. Replace, swap, keep both or cancel?", key,
+		question = g_strdup_printf(LF_TR("%s is bound to %s. Replace, swap, keep both or cancel?"), key,
 		                           lf_key_bindings_get_label(bindings, conflicts[0]));
 		state->asking = TRUE;
 		g_free(state->pending_action);
@@ -266,7 +266,7 @@ try_bind(
 		set_status(state, question);
 		return;
 	}
-	set_status(state, error != NULL ? error->message : "That key cannot be bound.");
+	set_status(state, error != NULL ? error->message : LF_N("That key cannot be bound."));
 }
 
 static void
@@ -278,7 +278,7 @@ set_quick(
 	state->quick = on;
 	state->capturing = FALSE;
 	end_question(state);
-	set_status(state, on ? NULL : "Quick bind ended.");
+	set_status(state, on ? NULL : LF_N("Quick bind ended."));
 	refresh(w);
 }
 
@@ -321,7 +321,7 @@ keybind_action(
 			g_free(state->capture_action);
 			state->capture_action = g_strdup(state->actions[state->first + row]);
 			state->capture_slot = id >= ACT_KEY2 ? 1 : 0;
-			note = g_strdup_printf("Press a key for %s (Escape cancels).",
+			note = g_strdup_printf(LF_TR("Press a key for %s (Escape cancels)."),
 			                       lf_key_bindings_get_label(bindings, state->capture_action));
 			set_status(state, note);
 		}
@@ -346,7 +346,7 @@ keybind_action(
 			break;
 		case ACT_UNBIND:
 			if (state->selected >= 0 && lf_key_bindings_unbind(bindings, state->actions[state->selected], NULL))
-				set_status(state, "Unbound.");
+				set_status(state, LF_N("Unbound."));
 			break;
 		case ACT_QUICK:
 			set_quick(w, state, TRUE);
@@ -478,7 +478,7 @@ lf_ui_keybind_window_key(
 			return TRUE;
 		}
 		if (!lf_ui_action_bars_get_hover(ui, &bar, &index)) {
-			set_status(state, "Point at an action bar button first.");
+			set_status(state, LF_N("Point at an action bar button first."));
 			refresh(w);
 			return TRUE;
 		}
@@ -491,7 +491,7 @@ lf_ui_keybind_window_key(
 				bindings = bindings_of(w);
 				if (bindings != NULL)
 					lf_key_bindings_unbind(bindings, action, NULL);
-				set_status(state, "Cleared.");
+				set_status(state, LF_N("Cleared."));
 			} else {
 				try_bind(w, state, action, 0, key, LF_BINDING_CONFLICT_REFUSE);
 			}
@@ -604,10 +604,10 @@ answers(
 		const gchar *text;
 		gint         id;
 	} list[] = {
-		{ "Replace", "Replace", ACT_REPLACE },
-		{ "Swap", "Swap", ACT_SWAP },
-		{ "Keep", "Keep both", ACT_KEEP },
-		{ "Cancel", "Cancel", ACT_CANCEL }
+		{ LF_N("Replace"), LF_N("Replace"), ACT_REPLACE },
+		{ LF_N("Swap"), LF_N("Swap"), ACT_SWAP },
+		{ LF_N("Keep"), LF_N("Keep both"), ACT_KEEP },
+		{ LF_N("Cancel"), LF_N("Cancel"), ACT_CANCEL }
 	};
 	guint i;
 
@@ -659,17 +659,17 @@ lf_ui_keybind_window_create(
 		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_CENTER);
 		lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.95f, 0.78f, 0.25f, 1.0f);
 	}
-	button(w, panel, "KeyBindWindowClose", "Close", 284.0f, 2.0f, 30.0f, ACT_CLOSE, &local);
+	button(w, panel, "KeyBindWindowClose", LF_N("Close"), 284.0f, 2.0f, 30.0f, ACT_CLOSE, &local);
 	button(w, panel, "KeyBindWindowPrevious", "<", LIST_X, 14.0f, 14.0f, ACT_PREVIOUS, &local);
 	child = label(w, panel, "KeyBindWindowGroup", LIST_X + 18.0f, 15.0f, 120.0f, LF_UI_JUSTIFY_CENTER, &local);
 	if (child != NULL)
 		lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.95f, 0.85f, 0.45f, 1.0f);
 	button(w, panel, "KeyBindWindowNext", ">", LIST_X + 142.0f, 14.0f, 14.0f, ACT_NEXT, &local);
 	label(w, panel, "KeyBindWindowKey1Caption", LIST_X + LABEL_W + 4.0f, 15.0f, KEY_W, LF_UI_JUSTIFY_CENTER, &local);
-	lf_ui_win_set_text(w, "KeyBindWindowKey1Caption", "Key");
+	lf_ui_win_set_text(w, "KeyBindWindowKey1Caption", LF_N("Key"));
 	label(w, panel, "KeyBindWindowKey2Caption", LIST_X + LABEL_W + KEY_W + 8.0f, 15.0f, KEY_W,
 	      LF_UI_JUSTIFY_CENTER, &local);
-	lf_ui_win_set_text(w, "KeyBindWindowKey2Caption", "Second key");
+	lf_ui_win_set_text(w, "KeyBindWindowKey2Caption", LF_N("Second key"));
 
 	for (i = 0; i < LF_UI_KEYBIND_WINDOW_ROWS && local == NULL; i++) {
 		g_autofree gchar *name = g_strdup_printf("KeyBindWindowRow%u", i);
@@ -691,10 +691,10 @@ lf_ui_keybind_window_create(
 		button(w, panel, key1, "-", LIST_X + LABEL_W + 4.0f, y, KEY_W, ACT_KEY1 + (gint)i, &local);
 		button(w, panel, key2, "-", LIST_X + LABEL_W + KEY_W + 8.0f, y, KEY_W, ACT_KEY2 + (gint)i, &local);
 	}
-	button(w, panel, "KeyBindWindowUp", "Up", LIST_X, 160.0f, 40.0f, ACT_UP, &local);
-	button(w, panel, "KeyBindWindowDown", "Down", LIST_X + 44.0f, 160.0f, 40.0f, ACT_DOWN, &local);
-	button(w, panel, "KeyBindWindowUnbind", "Unbind", LIST_X + 88.0f, 160.0f, 48.0f, ACT_UNBIND, &local);
-	button(w, panel, "KeyBindWindowQuickBind", "Quick bind", LIST_X + 140.0f, 160.0f, 64.0f, ACT_QUICK, &local);
+	button(w, panel, "KeyBindWindowUp", LF_N("Up"), LIST_X, 160.0f, 40.0f, ACT_UP, &local);
+	button(w, panel, "KeyBindWindowDown", LF_N("Down"), LIST_X + 44.0f, 160.0f, 40.0f, ACT_DOWN, &local);
+	button(w, panel, "KeyBindWindowUnbind", LF_N("Unbind"), LIST_X + 88.0f, 160.0f, 48.0f, ACT_UNBIND, &local);
+	button(w, panel, "KeyBindWindowQuickBind", LF_N("Quick bind"), LIST_X + 140.0f, 160.0f, 64.0f, ACT_QUICK, &local);
 	child = label(w, panel, "KeyBindWindowStatus", LIST_X, 173.0f, 308.0f, LF_UI_JUSTIFY_LEFT, &local);
 	if (child != NULL)
 		lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.98f, 0.85f, 0.4f, 1.0f);

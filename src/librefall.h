@@ -489,6 +489,9 @@
 #include "mod/lf-dfmod.h"
 #include "mod/lf-dfmod-library.h"
 
+/* M9 (U9.6): localization */
+#include "l10n/lf-l10n.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

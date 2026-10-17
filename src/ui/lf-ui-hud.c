@@ -211,7 +211,7 @@ markers_refresh(
 	LfSession *session,
 	gfloat     yaw
 ){
-	static const gchar *const keys[] = { "Detect-Enemy", "Detect-Magic", "Detect-Treasure" };
+	static const gchar *const keys[] = { LF_N("Detect-Enemy"), LF_N("Detect-Magic"), LF_N("Detect-Treasure") };
 	LfEffectManager *effects;
 	LfPlayer *player;
 	gfloat feet[3];
@@ -541,7 +541,7 @@ crosshair_bar(
 ){
 	LfUiFrame *bar;
 
-	bar = make(ui, "Texture", name, crosshair, error);
+	bar = make(ui, LF_N("Texture"), name, crosshair, error);
 	if (bar == NULL)
 		return;
 	lf_ui_texture_set_color(LF_UI_TEXTURE(bar), 1.0f, 1.0f, 1.0f, 0.75f);
@@ -570,7 +570,7 @@ build_hud(
 	guint i;
 
 	/* HudFrame covers the canvas and never takes input */
-	root = make(ui, "Frame", LF_UI_HUD_NAME, NULL, error);
+	root = make(ui, LF_N("Frame"), LF_UI_HUD_NAME, NULL, error);
 	if (root == NULL)
 		return FALSE;
 	lf_ui_frame_set_all_points(root, NULL);
@@ -581,7 +581,7 @@ build_hud(
 	lf_ui_frame_register_event(root, "SPACE_CHANGED");
 
 	/* compass: bottom-right; strip window under the box */
-	compass = make(ui, "Frame", LF_UI_HUD_COMPASS_NAME, root, error);
+	compass = make(ui, LF_N("Frame"), LF_UI_HUD_COMPASS_NAME, root, error);
 	if (compass == NULL)
 		return FALSE;
 	lf_ui_frame_set_size(compass, (gfloat)HUD_COMPASS_BOX_W, (gfloat)HUD_COMPASS_BOX_H);
@@ -589,12 +589,12 @@ build_hud(
 	                      0.0f, 0.0f);
 	lf_ui_frame_set_script(compass, LF_UI_SCRIPT_ON_UPDATE, compass_on_update,
 	                       hud_ref(hud), hud_unref);
-	child = make(ui, "Texture", "HudCompassStrip", compass, error);
+	child = make(ui, LF_N("Texture"), "HudCompassStrip", compass, error);
 	if (child == NULL)
 		return FALSE;
 	lf_ui_frame_set_point(child, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT,
 	                      (gfloat)HUD_COMPASS_OUTLINE, (gfloat)HUD_COMPASS_OUTLINE);
-	child = make(ui, "Texture", "HudCompassBox", compass, error);
+	child = make(ui, LF_N("Texture"), "HudCompassBox", compass, error);
 	if (child == NULL)
 		return FALSE;
 	lf_ui_frame_set_all_points(child, NULL);
@@ -604,7 +604,7 @@ build_hud(
 		g_autofree gchar *name = NULL;
 
 		name = g_strdup_printf("HudCompassMarker%u", i);
-		child = make(ui, "Texture", name, compass, error);
+		child = make(ui, LF_N("Texture"), name, compass, error);
 		if (child == NULL)
 			return FALSE;
 		lf_ui_texture_set_color(LF_UI_TEXTURE(child), 1.0f, 0.85f, 0.2f, 0.9f);
@@ -615,7 +615,7 @@ build_hud(
 	}
 
 	/* vitals: bottom-left, three bars two bar widths apart */
-	vitals = make(ui, "Frame", LF_UI_HUD_VITALS_NAME, root, error);
+	vitals = make(ui, LF_N("Frame"), LF_UI_HUD_VITALS_NAME, root, error);
 	if (vitals == NULL)
 		return FALSE;
 	lf_ui_frame_set_size(vitals, (gfloat)(HUD_VITALS_BAR_W * 5), (gfloat)HUD_VITALS_BAR_H);
@@ -624,7 +624,7 @@ build_hud(
 	lf_ui_frame_set_script(vitals, LF_UI_SCRIPT_ON_UPDATE, vitals_on_update,
 	                       hud_ref(hud), hud_unref);
 	for (i = 0; i < 3; i++) {
-		child = make(ui, "Texture", vitals_names[i], vitals, error);
+		child = make(ui, LF_N("Texture"), vitals_names[i], vitals, error);
 		if (child == NULL)
 			return FALSE;
 		lf_ui_frame_set_point(child, LF_UI_POINT_BOTTOM_LEFT, NULL, LF_UI_POINT_BOTTOM_LEFT,
@@ -633,7 +633,7 @@ build_hud(
 	}
 
 	/* messages: across the top, rows centred */
-	messages = make(ui, "Frame", LF_UI_HUD_MESSAGES_NAME, root, error);
+	messages = make(ui, LF_N("Frame"), LF_UI_HUD_MESSAGES_NAME, root, error);
 	if (messages == NULL)
 		return FALSE;
 	lf_ui_frame_set_point(messages, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, 0.0f, 0.0f);
@@ -657,7 +657,7 @@ build_hud(
 	}
 
 	/* crosshair: centred plus of two bars, follows ui.crosshair */
-	crosshair = make(ui, "Frame", LF_UI_HUD_CROSSHAIR_NAME, root, error);
+	crosshair = make(ui, LF_N("Frame"), LF_UI_HUD_CROSSHAIR_NAME, root, error);
 	if (crosshair == NULL)
 		return FALSE;
 	lf_ui_frame_set_size(crosshair, HUD_CROSSHAIR_SIZE, HUD_CROSSHAIR_SIZE);

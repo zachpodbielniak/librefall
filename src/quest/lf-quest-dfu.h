@@ -186,6 +186,37 @@ gchar *
 lf_quest_dfu_find_quests_dir(const gchar *dfu_path);
 
 /**
+ * lf_quest_apply_localized:
+ * @quest: a quest
+ * @text: a Daggerfall Unity localized quest (`NAME-LOC.txt`)
+ * @tables: (nullable): the name tables for fixed message names (when
+ *   %NULL or lacking the static messages table, Daggerfall Unity's
+ *   fixed names QuestorOffer = 1000 .. QuestLogEntry = 1010 and
+ *   QuestTimeLapse = 1045 are used)
+ * @error: return location for a #GError
+ *
+ * Parser.ParseLocalized(): a `DisplayName:` header line, then the QRC
+ * section's message blocks ("Message:  1011", "QuestorOffer:  [1000]")
+ * up to an empty line that ends the block (an empty line followed by
+ * more text that is not a block header is a blank line in the
+ * message); `-` comment lines are skipped and anything from `QBN:` on
+ * is ignored.  Every parsed message replaces the quest's text of that
+ * id (lf_quest_set_message()) and the display name replaces the
+ * quest's.  The quest is only changed when the whole file parsed.
+ *
+ * Returns: the number of messages replaced, or -1 with
+ *   %LF_ERROR_INVALID_DATA (no display name, no messages, a message id
+ *   that is not a number)
+ */
+gint
+lf_quest_apply_localized(
+	LfQuest           *quest,
+	const gchar       *text,
+	LfQuestDfuTables  *tables,
+	GError           **error
+);
+
+/**
  * lf_quest_new_from_dfu_text:
  * @text: a Daggerfall Unity quest source file's contents
  * @tables: the name tables

@@ -779,6 +779,18 @@ World-data overrides from scripts, registered under the calling mod and ranked w
 | =dump_building(block, record [, format])= | text | one building as a =NAME.RMB-I-buildingN= file; needs a world |
 | =location_index(region, name)= | index or -1 | Daggerfall Unity's =GetNewDFLocationIndex=: where a (new) location landed; needs a world |
 
+** lf.l10n (=src/scripting/lf-script-api-l10n.c=, M9 U9.6; [[file:../l10n/localization.org][l10n/localization.org]])
+
+The language and the translation pack of the default =LfL10n=, as the UI draws them.  The language is the configuration's: =lf.config_set("ui.language", "de")= (or =ui.translation-pack=) switches it at once.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =language()= | string | the resolved code (="en"= without a pack unless another was asked for) |
+| =pack()= | string or =nil= | the loaded pack's directory |
+| =tr(text)= | string | an engine string through the pack's =Librefall_Strings= table, else =text=; mods translate their own strings the same way (rows for them go in the same table) |
+| =tr_plural(one, other, n)= | string | the pack's =one#one= / =#few= / =#many= / =#other= row for =n= by the language's plural rule, else English |
+| =lookup(collection, key)= | string or =nil= | any of the pack's tables (="Internal_Strings"=, ="Internal_RSC"=, ...), the collection name in any case |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

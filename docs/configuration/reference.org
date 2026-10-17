@@ -113,6 +113,9 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ui.main-menu= | enum | =full= | classic, full | The menu after the intro: full (Continue, New Game, Load, Options, Mods, Achievements, Profiles, Tutorials, Gallery, Features, Credits, Quit) or classic (Daggerfall's title with Load Game, Start New Game, Exit and Options) (M8) |
 | =ui.tutorials= | boolean | =false= |  | Show a short tutorial popup the first time the inventory, a dungeon, the spellbook and other parts of the game are used; each shows once a profile, the Tutorials page shows them again (M8; in the ui.modern-hud preset) |
 | =ui.loading-screenshots= | boolean | =true= |  | Loading screens show one of the profile's own screenshots (the screenshot action) behind the loading line (M8) |
+| =ui.language= | string | ="auto"= |  | Language code of the interface ("de", "pt_BR"), or "auto" for the environment's; a language without a translation pack runs in English (M9) |
+| =ui.translation-pack= | string | =null= |  | Directory of a Daggerfall Unity translation pack (its Text folder: *.csv string tables, Books/*-LOC.txt, Quests/*-LOC.txt, NameGen.txt; null: $XDG_DATA_HOME/librefall/translations/LANGUAGE when present) (M9) |
+| =ui.fallback-font= | string | =null= |  | TTF or OTF font for characters the classic FNT fonts lack (null: the pack's Fonts/FONT000n-SDF face, else, with a pack, an installed free font found through fontconfig) (M9) |
 | =enhancements.enemy-infighting= | boolean | =true= |  | Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting) |
 | =enhancements.enhanced-combat-ai= | boolean | =true= |  | Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI) |
 | =enhancements.dungeon-ambient-light-scale= | number | =1= | 0 .. 4 | Scale of the ambient light inside dungeons (0: only torches and light sources, 1: classic, above: brighter) |

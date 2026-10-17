@@ -213,7 +213,7 @@ fill(
 ){
 	LfUiFrame *frame;
 
-	frame = make(w, "Texture", name, parent, error);
+	frame = make(w, LF_N("Texture"), name, parent, error);
 	if (frame != NULL)
 		lf_ui_texture_set_color(LF_UI_TEXTURE(frame), r, g, b, a);
 	return frame;
@@ -393,7 +393,7 @@ update_quick_loot(
 	/* --- the title: the container's name from the tooltip --- */
 	tooltip = lf_hud_get_tooltip(hud);
 	set_text(part(ui, "HudQuickLootTitle", LF_TYPE_UI_FONT_STRING),
-	         tooltip != NULL && tooltip->title != NULL ? tooltip->title : "Loot", scale);
+	         tooltip != NULL && tooltip->title != NULL ? tooltip->title : LF_N("Loot"), scale);
 	place_line(part(ui, "HudQuickLootTitle", LF_TYPE_UI_FRAME), 3.0f, 2.0f, width - 6.0f, scale);
 	y = 2.0f + LINE_H * scale + 1.0f;
 
@@ -442,7 +442,7 @@ update_quick_loot(
 		k2 = lf_key_bindings_get_key_for_device(keys, "quick-loot-take-all", FALSE);
 		take = k1 != NULL ? lf_key_bindings_key_label(k1) : NULL;
 		all = k2 != NULL ? lf_key_bindings_key_label(k2) : NULL;
-		hint = g_strdup_printf("%s take  %s all%s", take != NULL ? take : "-", all != NULL ? all : "-",
+		hint = g_strdup_printf(LF_TR("%s take  %s all%s"), take != NULL ? take : "-", all != NULL ? all : "-",
 		                       count > 1 ? "  wheel: next" : "");
 	}
 	set_text(part(ui, "HudQuickLootHint", LF_TYPE_UI_FONT_STRING), hint, scale);
@@ -482,7 +482,7 @@ update_target(
 		return;
 	}
 	width = TARGET_W * scale;
-	name = g_strdup_printf("%s  (%d)", lf_entity_get_name(target) != NULL ? lf_entity_get_name(target) : "Foe",
+	name = g_strdup_printf("%s  (%d)", lf_entity_get_name(target) != NULL ? lf_entity_get_name(target) : LF_TR("Foe"),
 	                       lf_entity_get_level(target));
 	set_text(part(ui, "HudTargetFrameName", LF_TYPE_UI_FONT_STRING), name, scale);
 	place_line(part(ui, "HudTargetFrameName", LF_TYPE_UI_FRAME), 0.0f, 2.0f, width, scale);
@@ -614,7 +614,7 @@ update_flash(
 	PiecesState *state,
 	LfHud       *hud
 ){
-	static const gchar * const edges[4] = { "Top", "Bottom", "Left", "Right" };
+	static const gchar * const edges[4] = { LF_N("Top"), LF_N("Bottom"), LF_N("Left"), LF_N("Right") };
 	LfUiFrame *root;
 	gfloat alpha;
 	guint e;
@@ -666,7 +666,7 @@ update_wheel(
 	}
 	selected = lf_interaction_wheel_get_selected(wheel);
 	set_text(part(ui, "HudModeWheelTitle", LF_TYPE_UI_FONT_STRING),
-	         selected >= 0 ? lf_interaction_wheel_get_label((guint)selected) : "Mode", scale);
+	         selected >= 0 ? lf_interaction_wheel_get_label((guint)selected) : LF_N("Mode"), scale);
 	for (i = 0; i < LF_INTERACTION_WHEEL_ITEMS; i++) {
 		LfUiFrame *item;
 		gfloat x;
@@ -983,14 +983,14 @@ lf_ui_hud_pieces_install(
 	state->pieces = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, piece_free);
 	g_object_set_data_full(G_OBJECT(ui), PIECES_STATE_KEY, state, pieces_state_free);
 
-	root = make(w, "Frame", LF_UI_HUD_PIECES_NAME, NULL, &local);
+	root = make(w, LF_N("Frame"), LF_UI_HUD_PIECES_NAME, NULL, &local);
 	if (root != NULL) {
 		lf_ui_frame_set_all_points(root, NULL);
 		lf_ui_frame_set_strata(root, LF_UI_STRATA_LOW);
 	}
 
 	/* --- the damage flash, under the rest --- */
-	piece = make(w, "Frame", "HudDamageFlash", root, &local);
+	piece = make(w, LF_N("Frame"), "HudDamageFlash", root, &local);
 	if (piece != NULL) {
 		lf_ui_frame_set_all_points(piece, NULL);
 		lf_ui_frame_hide(piece);
@@ -998,7 +998,7 @@ lf_ui_hud_pieces_install(
 	}
 
 	/* --- the world tooltip --- */
-	piece = make(w, "Frame", "HudWorldTooltip", root, &local);
+	piece = make(w, LF_N("Frame"), "HudWorldTooltip", root, &local);
 	if (piece != NULL) {
 		lf_ui_frame_set_size(piece, TOOLTIP_W, LINE_H * 3.0f);
 		lf_ui_frame_hide(piece);
@@ -1011,7 +1011,7 @@ lf_ui_hud_pieces_install(
 	}
 
 	/* --- the quick-loot plaque --- */
-	piece = make(w, "Frame", "HudQuickLoot", root, &local);
+	piece = make(w, LF_N("Frame"), "HudQuickLoot", root, &local);
 	if (piece != NULL) {
 		lf_ui_frame_set_size(piece, LOOT_W, LINE_H * 9.0f);
 		lf_ui_frame_hide(piece);
@@ -1033,7 +1033,7 @@ lf_ui_hud_pieces_install(
 	}
 
 	/* --- the target frame --- */
-	piece = make(w, "Frame", "HudTargetFrame", root, &local);
+	piece = make(w, LF_N("Frame"), "HudTargetFrame", root, &local);
 	if (piece != NULL) {
 		lf_ui_frame_set_size(piece, TARGET_W, LINE_H + 12.0f);
 		lf_ui_frame_hide(piece);
@@ -1050,7 +1050,7 @@ lf_ui_hud_pieces_install(
 	}
 
 	/* --- the pickup feed --- */
-	piece = make(w, "Frame", "HudPickupFeed", root, &local);
+	piece = make(w, LF_N("Frame"), "HudPickupFeed", root, &local);
 	if (piece != NULL) {
 		lf_ui_frame_set_size(piece, FEED_W, LINE_H * (gfloat)LF_PICKUP_FEED_ROWS);
 		lf_ui_frame_hide(piece);
@@ -1062,7 +1062,7 @@ lf_ui_hud_pieces_install(
 	}
 
 	/* --- the hit numbers --- */
-	piece = make(w, "Frame", "HudHitNumbers", root, &local);
+	piece = make(w, LF_N("Frame"), "HudHitNumbers", root, &local);
 	if (piece != NULL) {
 		lf_ui_frame_set_all_points(piece, NULL);
 		lf_ui_frame_hide(piece);
@@ -1074,7 +1074,7 @@ lf_ui_hud_pieces_install(
 	}
 
 	/* --- the mode wheel, above the rest of the HUD --- */
-	piece = make(w, "Frame", "HudModeWheel", root, &local);
+	piece = make(w, LF_N("Frame"), "HudModeWheel", root, &local);
 	if (piece != NULL) {
 		lf_ui_frame_set_size(piece, WHEEL_SIZE, WHEEL_SIZE);
 		lf_ui_frame_set_strata(piece, LF_UI_STRATA_HIGH);

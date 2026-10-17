@@ -905,17 +905,17 @@ build_large(
 		gint         id;
 		const gchar *tooltip;
 	} buttons[] = {
-		{ "HudLargeOptions", 71.0f, 0.0f, 12.0f, 46.0f, LG_OPTIONS, "Options" },
-		{ "HudLargeSpellbook", 84.0f, 0.0f, 47.0f, 23.0f, LG_SPELLBOOK, "Spellbook" },
-		{ "HudLargeModeButton", 131.0f, 0.0f, 47.0f, 23.0f, LG_MODE, "Interaction mode" },
-		{ "HudLargeInventory", 178.0f, 0.0f, 47.0f, 23.0f, LG_INVENTORY, "Inventory" },
-		{ "HudLargeSheathe", 225.0f, 0.0f, 47.0f, 23.0f, LG_SHEATHE, "Ready or sheathe weapon" },
-		{ "HudLargeUseMagicItem", 84.0f, 23.0f, 47.0f, 23.0f, LG_USE_ITEM, "Use magic item" },
-		{ "HudLargeTransport", 131.0f, 23.0f, 47.0f, 23.0f, LG_TRANSPORT, "Transport" },
-		{ "HudLargeMap", 178.0f, 23.0f, 47.0f, 23.0f, LG_MAP, "Map (right click: travel map)" },
-		{ "HudLargeRest", 225.0f, 23.0f, 47.0f, 23.0f, LG_REST, "Rest" },
-		{ "HudLargeCompass", 275.0f, 2.0f, 43.0f, 42.0f, LG_COMPASS, "Status" },
-		{ "HudLargeHeadButton", 7.0f, 8.0f, 33.0f, 30.0f, LG_HEAD, "Character sheet" }
+		{ "HudLargeOptions", 71.0f, 0.0f, 12.0f, 46.0f, LG_OPTIONS, LF_N("Options") },
+		{ "HudLargeSpellbook", 84.0f, 0.0f, 47.0f, 23.0f, LG_SPELLBOOK, LF_N("Spellbook") },
+		{ "HudLargeModeButton", 131.0f, 0.0f, 47.0f, 23.0f, LG_MODE, LF_N("Interaction mode") },
+		{ "HudLargeInventory", 178.0f, 0.0f, 47.0f, 23.0f, LG_INVENTORY, LF_N("Inventory") },
+		{ "HudLargeSheathe", 225.0f, 0.0f, 47.0f, 23.0f, LG_SHEATHE, LF_N("Ready or sheathe weapon") },
+		{ "HudLargeUseMagicItem", 84.0f, 23.0f, 47.0f, 23.0f, LG_USE_ITEM, LF_N("Use magic item") },
+		{ "HudLargeTransport", 131.0f, 23.0f, 47.0f, 23.0f, LG_TRANSPORT, LF_N("Transport") },
+		{ "HudLargeMap", 178.0f, 23.0f, 47.0f, 23.0f, LG_MAP, LF_N("Map (right click: travel map)") },
+		{ "HudLargeRest", 225.0f, 23.0f, 47.0f, 23.0f, LG_REST, LF_N("Rest") },
+		{ "HudLargeCompass", 275.0f, 2.0f, 43.0f, 42.0f, LG_COMPASS, LF_N("Status") },
+		{ "HudLargeHeadButton", 7.0f, 8.0f, 33.0f, 30.0f, LG_HEAD, LF_N("Character sheet") }
 	};
 	LfUiFrame *bar;
 	LfUiFrame *part;
