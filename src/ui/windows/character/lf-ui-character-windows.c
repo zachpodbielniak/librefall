@@ -220,11 +220,11 @@ static const gchar *
 group_name(LfSkillGroup group)
 {
 	switch (group) {
-	case LF_SKILL_GROUP_PRIMARY: return "Primary skills";
-	case LF_SKILL_GROUP_MAJOR:   return "Major skills";
-	case LF_SKILL_GROUP_MINOR:   return "Minor skills";
+	case LF_SKILL_GROUP_PRIMARY: return LF_N("Primary skills");
+	case LF_SKILL_GROUP_MAJOR:   return LF_N("Major skills");
+	case LF_SKILL_GROUP_MINOR:   return LF_N("Minor skills");
 	case LF_SKILL_GROUP_MISCELLANEOUS:
-	default:                     return "Miscellaneous skills";
+	default:                     return LF_N("Miscellaneous skills");
 	}
 }
 
@@ -238,14 +238,14 @@ skill_details(
 	text = g_string_new(NULL);
 	g_string_append_printf(text, "%s %d%%\n%s", row->name, row->value, group_name(row->group));
 	g_string_truncate(text, text->len - 1);   /* "skills" -> "skill" */
-	g_string_append(text, row->levels ? ", counts towards your level.\n\n" : ".\n\n");
+	g_string_append(text, row->levels ? LF_N(", counts towards your level.\n\n") : ".\n\n");
 	if (row->maxed)
-		g_string_append(text, "It rises no further.\n");
+		g_string_append(text, LF_N("It rises no further.\n"));
 	else
 		g_string_append_printf(text, "Next point: %d of %d uses (%d%%).\nSkill checks come every six hours "
 		                       "and after rests.\n", row->uses, row->needed, (gint)(row->fraction * 100.0));
 	if (row->recent > 0)
-		g_string_append_printf(text, "Gained lately: +%d.\n", row->recent);
+		g_string_append_printf(text, LF_TR("Gained lately: +%d.\n"), row->recent);
 	(void)tracker;
 	return g_string_free(text, FALSE);
 }
@@ -266,13 +266,13 @@ build_skills(
 
 	player = session != NULL ? lf_session_get_player(session) : NULL;
 	if (player == NULL) {
-		pane->title = g_strdup("Skills");
+		pane->title = g_strdup(LF_N("Skills"));
 		return;
 	}
 	tracker = lf_skill_tracker_get_for_session(session);
 	rows = lf_skill_tracker_collect(tracker, player);
 	lf_level_progress_get(player, &level);
-	pane->title = g_strdup_printf("Skills - level %d, %d%% to %d", level.level,
+	pane->title = g_strdup_printf(LF_TR("Skills - level %d, %d%% to %d"), level.level,
 	                              (gint)(level.fraction * 100.0), level.level + 1);
 	group = -1;
 	for (i = 0; i < rows->len; i++) {
@@ -312,11 +312,11 @@ build_skills(
 
 	/* the level and the recent gains under the skill */
 	recent = g_string_new(NULL);
-	g_string_append_printf(recent, "%s\nLevel %d: skill sum %d, the next level at %d.\n* counts towards it.\n",
+	g_string_append_printf(recent, LF_TR("%s\nLevel %d: skill sum %d, the next level at %d.\n* counts towards it.\n"),
 	                       pane->details != NULL ? pane->details : "", level.level, level.sum, level.next_sum);
 	gains = tracker != NULL ? lf_skill_tracker_get_gains(tracker) : NULL;
 	if (gains != NULL && gains->len > 0) {
-		g_string_append(recent, "\nRecent gains:\n");
+		g_string_append(recent, LF_N("\nRecent gains:\n"));
 		for (i = 0; i < gains->len && i < 5; i++) {
 			const LfSkillGain *gain = (const LfSkillGain *)g_ptr_array_index(gains, i);
 			g_autofree gchar *name = lf_skill_get_display_name(gain->skill);
@@ -334,10 +334,10 @@ static const gchar *
 reputation_filter_label(gint filter)
 {
 	switch (filter) {
-	case LF_REPUTATION_FILTER_GUILDS: return "Guilds";
-	case LF_REPUTATION_FILTER_ALL:    return "All";
+	case LF_REPUTATION_FILTER_GUILDS: return LF_N("Guilds");
+	case LF_REPUTATION_FILTER_ALL:    return LF_N("All");
 	case LF_REPUTATION_FILTER_KNOWN:
-	default:                          return "Known";
+	default:                          return LF_N("Known");
 	}
 }
 
@@ -350,14 +350,14 @@ reputation_details(const LfReputationRow *r)
 	g_string_append_printf(text, "%s\n%s (%d)\n\n", r->name, r->standing, r->reputation);
 	if (r->guild) {
 		if (r->member)
-			g_string_append_printf(text, "Your rank: %s (%d).\n", r->rank_title != NULL ? r->rank_title : "?",
+			g_string_append_printf(text, LF_TR("Your rank: %s (%d).\n"), r->rank_title != NULL ? r->rank_title : "?",
 			                       r->rank);
 		else
-			g_string_append(text, "You are not a member.\n");
+			g_string_append(text, LF_N("You are not a member.\n"));
 		if (r->next_text != NULL)
 			g_string_append_printf(text, "%s\n", r->next_text);
 		if (r->next_rank >= 0)
-			g_string_append(text, r->next_ready ? "You qualify now." : "You do not qualify yet.");
+			g_string_append(text, r->next_ready ? LF_N("You qualify now.") : LF_N("You do not qualify yet."));
 	}
 	return g_string_free(text, FALSE);
 }
@@ -371,12 +371,12 @@ build_reputation(
 	gint part;
 	guint i;
 
-	pane->title = g_strdup("Reputation");
+	pane->title = g_strdup(LF_N("Reputation"));
 	if (session == NULL)
 		return;
 	rows = lf_reputation_collect(session, (LfReputationFilter)pane->filter);
 	g_free(pane->title);
-	pane->title = g_strdup_printf("Reputation (%u)", rows->len);
+	pane->title = g_strdup_printf(LF_TR("Reputation (%u)"), rows->len);
 	part = -1;
 	for (i = 0; i < rows->len; i++) {
 		const LfReputationRow *r = (const LfReputationRow *)g_ptr_array_index(rows, i);
@@ -386,7 +386,7 @@ build_reputation(
 
 		if ((gint)r->guild != part) {
 			part = (gint)r->guild;
-			add_row(pane, NULL, r->guild ? "Guilds, temples and orders" : "Factions", NULL, TRUE, -1.0);
+			add_row(pane, NULL, r->guild ? LF_N("Guilds, temples and orders") : LF_N("Factions"), NULL, TRUE, -1.0);
 		}
 		name = r->member ? g_strdup_printf("%s +", r->name) : g_strdup(r->name);
 		row = add_row(pane, key, name, r->standing, FALSE, r->bar);
@@ -431,7 +431,7 @@ achievement_details(
 	secret = lrg_achievement_is_hidden(a) && !lrg_achievement_is_unlocked(a);
 	text = g_string_new(NULL);
 	if (secret) {
-		g_string_append(text, "Hidden achievement\n\nKeep playing to find out.");
+		g_string_append(text, LF_N("Hidden achievement\n\nKeep playing to find out."));
 		return g_string_free(text, FALSE);
 	}
 	g_string_append_printf(text, "%s\n%u points, %s\n\n%s\n\n", lrg_achievement_get_name(a),
@@ -461,12 +461,12 @@ build_achievements(
 
 	achievements = session != NULL ? lf_achievements_get_for_session(session) : NULL;
 	if (achievements == NULL) {
-		pane->title = g_strdup("Achievements");
+		pane->title = g_strdup(LF_N("Achievements"));
 		return;
 	}
 	category = achievement_category(achievements, pane->filter);
 	count = lf_achievements_count(achievements, category, &unlocked, &points, &total);
-	pane->title = g_strdup_printf("Achievements - %u of %u, %u / %u points", unlocked, count, points, total);
+	pane->title = g_strdup_printf(LF_TR("Achievements - %u of %u, %u / %u points"), unlocked, count, points, total);
 	list = lrg_achievement_manager_list(lf_achievements_get_manager(achievements), category);
 	shown_category = NULL;
 	for (i = 0; i < list->len; i++) {
@@ -480,7 +480,7 @@ build_achievements(
 
 			shown_category = lrg_achievement_get_category(a);
 			name = lf_achievements_get_category_name(achievements, shown_category);
-			add_row(pane, NULL, name != NULL ? name : "Other", NULL, TRUE, -1.0);
+			add_row(pane, NULL, name != NULL ? name : LF_N("Other"), NULL, TRUE, -1.0);
 		}
 		secret = lrg_achievement_is_hidden(a) && !lrg_achievement_is_unlocked(a);
 		value = g_strdup_printf("%u", lrg_achievement_get_points(a));
@@ -642,7 +642,7 @@ refresh(
 			lf_ui_frame_hide(bar);
 		}
 	}
-	details = clip_lines(w, pane->details != NULL ? pane->details : "Nothing to show.", DETAILS_W, DETAILS_LINES);
+	details = clip_lines(w, pane->details != NULL ? pane->details : LF_N("Nothing to show."), DETAILS_W, DETAILS_LINES);
 	{
 		g_autofree gchar *name = g_strdup_printf("%sDetails", pane->name);
 		g_autofree gchar *title = g_strdup_printf("%sTitle", pane->name);
@@ -662,7 +662,7 @@ refresh(
 			g_autofree gchar *category = achievement_category(achievements, pane->filter);
 			const gchar *label = category != NULL ? lf_achievements_get_category_name(achievements, category) : NULL;
 
-			lf_ui_button_set_text(LF_UI_BUTTON(button), label != NULL ? label : "All");
+			lf_ui_button_set_text(LF_UI_BUTTON(button), label != NULL ? label : LF_N("All"));
 		}
 	}
 }
@@ -878,8 +878,8 @@ build_window(
 	/* a dark panel with a gold rim, as the quest log */
 #define PART(suffix) (g_free(part), part = g_strdup_printf("%s%s", name, suffix))
 	part = NULL;
-	fill(w, panel, PART("Rim"), 0.0f, 0.0f, LF_UI_WIN_NATIVE_W, LF_UI_WIN_NATIVE_H, 0.55f, 0.42f, 0.18f, 1.0f, error);
-	fill(w, panel, PART("Back"), 1.0f, 1.0f, LF_UI_WIN_NATIVE_W - 2.0f, LF_UI_WIN_NATIVE_H - 2.0f,
+	fill(w, panel, PART(LF_N("Rim")), 0.0f, 0.0f, LF_UI_WIN_NATIVE_W, LF_UI_WIN_NATIVE_H, 0.55f, 0.42f, 0.18f, 1.0f, error);
+	fill(w, panel, PART(LF_N("Back")), 1.0f, 1.0f, LF_UI_WIN_NATIVE_W - 2.0f, LF_UI_WIN_NATIVE_H - 2.0f,
 	     0.13f, 0.10f, 0.07f, 0.97f, error);
 	fill(w, panel, PART("ListBack"), LIST_X - 2.0f, LIST_Y - 1.0f, LIST_W + 4.0f,
 	     ROW_H * (gfloat)LF_UI_CHARACTER_WINDOW_ROWS + 2.0f, 0.08f, 0.06f, 0.04f, 1.0f, error);
@@ -927,8 +927,8 @@ build_window(
 			lf_ui_frame_set_level(child, lf_ui_frame_get_level(row) + 3);
 		}
 	}
-	button(w, panel, PART("Up"), "Up", LIST_X, 168.0f, 73.0f, index * 1000 + ACT_UP, error);
-	button(w, panel, PART("Down"), "Down", LIST_X + 77.0f, 168.0f, 73.0f, index * 1000 + ACT_DOWN, error);
+	button(w, panel, PART(LF_N("Up")), LF_N("Up"), LIST_X, 168.0f, 73.0f, index * 1000 + ACT_UP, error);
+	button(w, panel, PART(LF_N("Down")), LF_N("Down"), LIST_X + 77.0f, 168.0f, 73.0f, index * 1000 + ACT_DOWN, error);
 
 	/* --- the details, the filter, Close --- */
 	child = lf_ui_win_make(w, "FontString", PART("Details"), panel, error);
@@ -941,7 +941,7 @@ build_window(
 		if (child != NULL) {
 			lf_ui_frame_set_point(child, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, DETAILS_X, 182.0f);
 			lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.65f, 0.6f, 0.5f, 1.0f);
-			lf_ui_font_string_set_text(LF_UI_FONT_STRING(child), "Show");
+			lf_ui_font_string_set_text(LF_UI_FONT_STRING(child), LF_N("Show"));
 			lf_ui_frame_set_mouse_enabled(child, FALSE);
 		}
 		button(w, panel, PART("Filter"), "", DETAILS_X + 22.0f, 181.0f, 90.0f, index * 1000 + ACT_FILTER, error);
@@ -950,11 +950,11 @@ build_window(
 		if (child != NULL) {
 			lf_ui_frame_set_point(child, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, LIST_X, 182.0f);
 			lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.65f, 0.6f, 0.5f, 1.0f);
-			lf_ui_font_string_set_text(LF_UI_FONT_STRING(child), "Bars: uses towards the next point");
+			lf_ui_font_string_set_text(LF_UI_FONT_STRING(child), LF_N("Bars: uses towards the next point"));
 			lf_ui_frame_set_mouse_enabled(child, FALSE);
 		}
 	}
-	button(w, panel, PART("Close"), "Close", 284.0f, 181.0f, 30.0f, index * 1000 + ACT_CLOSE, error);
+	button(w, panel, PART(LF_N("Close")), LF_N("Close"), 284.0f, 181.0f, 30.0f, index * 1000 + ACT_CLOSE, error);
 	g_free(part);
 #undef PART
 	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_SHOW, on_show, lf_ui_windows_state_ref(w),
@@ -1048,9 +1048,9 @@ build_toast(
 	lf_ui_frame_set_size(root, TOAST_W, TOAST_H);
 	lf_ui_frame_set_point(root, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, TOAST_Y);
 	lf_ui_frame_hide(root);
-	child = fill(w, root, LF_UI_ACHIEVEMENT_TOAST_NAME "Rim", 0.0f, 0.0f, TOAST_W, TOAST_H,
+	child = fill(w, root, LF_UI_ACHIEVEMENT_TOAST_NAME LF_N("Rim"), 0.0f, 0.0f, TOAST_W, TOAST_H,
 	             0.75f, 0.58f, 0.2f, 0.95f, error);
-	child = fill(w, root, LF_UI_ACHIEVEMENT_TOAST_NAME "Back", 1.0f, 1.0f, TOAST_W - 2.0f, TOAST_H - 2.0f,
+	child = fill(w, root, LF_UI_ACHIEVEMENT_TOAST_NAME LF_N("Back"), 1.0f, 1.0f, TOAST_W - 2.0f, TOAST_H - 2.0f,
 	             0.08f, 0.06f, 0.04f, 0.92f, error);
 	(void)child;
 	child = lf_ui_win_make(w, "FontString", LF_UI_ACHIEVEMENT_TOAST_NAME "Title", root, error);
@@ -1058,7 +1058,7 @@ build_toast(
 		lf_ui_win_place(child, 0.0f, 2.0f, TOAST_W, 9.0f);
 		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_CENTER);
 		lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.95f, 0.78f, 0.25f, 1.0f);
-		lf_ui_font_string_set_text(LF_UI_FONT_STRING(child), "Achievement earned");
+		lf_ui_font_string_set_text(LF_UI_FONT_STRING(child), LF_N("Achievement earned"));
 		lf_ui_frame_set_level(child, lf_ui_frame_get_level(root) + 3);
 	}
 	child = lf_ui_win_make(w, "FontString", LF_UI_ACHIEVEMENT_TOAST_NAME "Name", root, error);

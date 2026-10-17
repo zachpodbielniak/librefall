@@ -196,13 +196,13 @@ refresh(LfUiWindows *w)
 		                           lf_hud_layout_get_hidden(layout, state->selected) ? " (hidden)" : "",
 		                           lf_hud_layout_is_modified(layout, state->selected) ? " (moved)" : "");
 	}
-	lf_ui_win_set_text(w, LF_UI_HUD_LAYOUT_WINDOW_NAME "Selected",
-	                   selected != NULL ? selected : "Click a piece to select it, drag it to move it");
+	lf_ui_win_set_text(w, LF_UI_HUD_LAYOUT_WINDOW_NAME LF_N("Selected"),
+	                   selected != NULL ? selected : LF_N("Click a piece to select it, drag it to move it"));
 	text_scale = 1.0;
 	g_object_get(lf_ui_manager_get_config(w->ui), "ui-hud-text-scale", &text_scale, NULL);
 	status = g_strdup_printf("Text size %.2f%s%s", text_scale, state->status != NULL ? "   " : "",
 	                         state->status != NULL ? state->status : "");
-	lf_ui_win_set_text(w, LF_UI_HUD_LAYOUT_WINDOW_NAME "Status", status);
+	lf_ui_win_set_text(w, LF_UI_HUD_LAYOUT_WINDOW_NAME LF_N("Status"), status);
 	{
 		LfUiFrame *lock;
 		LfUiFrame *hide;
@@ -211,10 +211,10 @@ refresh(LfUiWindows *w)
 		hide = lf_ui_win_get(w, LF_UI_HUD_LAYOUT_WINDOW_NAME "Hide", LF_TYPE_UI_BUTTON);
 		if (lock != NULL)
 			lf_ui_button_set_text(LF_UI_BUTTON(lock), state->selected != NULL &&
-			                      lf_hud_layout_get_locked(layout, state->selected) ? "Unlock" : "Lock");
+			                      lf_hud_layout_get_locked(layout, state->selected) ? LF_N("Unlock") : LF_N("Lock"));
 		if (hide != NULL)
 			lf_ui_button_set_text(LF_UI_BUTTON(hide), state->selected != NULL &&
-			                      lf_hud_layout_get_hidden(layout, state->selected) ? "Show" : "Hide");
+			                      lf_hud_layout_get_hidden(layout, state->selected) ? LF_N("Show") : LF_N("Hide"));
 	}
 }
 
@@ -266,7 +266,7 @@ hlw_action(
 		break;
 	case ACT_RESET_ALL:
 		lf_hud_layout_reset(layout, NULL);
-		set_status(state, "every piece reset");
+		set_status(state, LF_N("every piece reset"));
 		break;
 	case ACT_TEXT_SMALLER:
 		change_text_scale(w, -LF_UI_HUD_LAYOUT_WINDOW_TEXT_STEP);
@@ -312,7 +312,7 @@ drop_piece(
 	lf_ui_manager_get_canvas_size(w->ui, &canvas_w, &canvas_h);
 	moved = lf_hud_layout_place_rect(layout, piece_id, rect.x + dx, rect.y + dy, rect.width, rect.height,
 	                                 canvas_w, canvas_h);
-	set_status(state, moved ? NULL : "that piece is locked");
+	set_status(state, moved ? NULL : LF_N("that piece is locked"));
 	/* the pieces follow at once: the next layout shows them there */
 	lf_ui_hud_pieces_update(w->ui, 0.0);
 	refresh(w);
@@ -532,13 +532,13 @@ lf_ui_hud_layout_window_create(
 		gfloat       width;
 		gint         id;
 	} buttons[] = {
-		{ "Lock", "Lock", 4.0f, 38.0f, ACT_LOCK },
-		{ "Hide", "Hide", 46.0f, 36.0f, ACT_HIDE },
-		{ "Reset", "Reset", 86.0f, 36.0f, ACT_RESET },
-		{ "ResetAll", "Reset all", 126.0f, 50.0f, ACT_RESET_ALL },
-		{ "TextSmaller", "Text -", 180.0f, 36.0f, ACT_TEXT_SMALLER },
-		{ "TextLarger", "Text +", 220.0f, 36.0f, ACT_TEXT_LARGER },
-		{ "Done", "Done", 260.0f, 36.0f, ACT_DONE }
+		{ LF_N("Lock"), LF_N("Lock"), 4.0f, 38.0f, ACT_LOCK },
+		{ LF_N("Hide"), LF_N("Hide"), 46.0f, 36.0f, ACT_HIDE },
+		{ LF_N("Reset"), LF_N("Reset"), 86.0f, 36.0f, ACT_RESET },
+		{ "ResetAll", LF_N("Reset all"), 126.0f, 50.0f, ACT_RESET_ALL },
+		{ "TextSmaller", LF_N("Text -"), 180.0f, 36.0f, ACT_TEXT_SMALLER },
+		{ "TextLarger", LF_N("Text +"), 220.0f, 36.0f, ACT_TEXT_LARGER },
+		{ LF_N("Done"), LF_N("Done"), 260.0f, 36.0f, ACT_DONE }
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -604,13 +604,13 @@ lf_ui_hud_layout_window_create(
 		child = fill(w, bar, LF_UI_HUD_LAYOUT_WINDOW_NAME "BarBack", 0.08f, 0.06f, 0.05f, 0.92f, &local);
 		if (child != NULL)
 			lf_ui_frame_set_all_points(child, NULL);
-		child = label(w, bar, LF_UI_HUD_LAYOUT_WINDOW_NAME "Title", LF_UI_JUSTIFY_LEFT, &local);
+		child = label(w, bar, LF_UI_HUD_LAYOUT_WINDOW_NAME LF_N("Title"), LF_UI_JUSTIFY_LEFT, &local);
 		if (child != NULL) {
 			lf_ui_win_place(child, 4.0f, 2.0f, 70.0f, 9.0f);
-			lf_ui_font_string_set_text(LF_UI_FONT_STRING(child), "HUD layout");
+			lf_ui_font_string_set_text(LF_UI_FONT_STRING(child), LF_N("HUD layout"));
 			lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.98f, 0.82f, 0.3f, 1.0f);
 		}
-		child = label(w, bar, LF_UI_HUD_LAYOUT_WINDOW_NAME "Selected", LF_UI_JUSTIFY_LEFT, &local);
+		child = label(w, bar, LF_UI_HUD_LAYOUT_WINDOW_NAME LF_N("Selected"), LF_UI_JUSTIFY_LEFT, &local);
 		if (child != NULL)
 			lf_ui_win_place(child, 72.0f, 2.0f, BAR_W - 76.0f, 9.0f);
 		for (i = 0; i < G_N_ELEMENTS(buttons) && local == NULL; i++) {
@@ -618,7 +618,7 @@ lf_ui_hud_layout_window_create(
 
 			button(w, bar, name, buttons[i].text, buttons[i].x, 13.0f, buttons[i].width, buttons[i].id, &local);
 		}
-		child = label(w, bar, LF_UI_HUD_LAYOUT_WINDOW_NAME "Status", LF_UI_JUSTIFY_LEFT, &local);
+		child = label(w, bar, LF_UI_HUD_LAYOUT_WINDOW_NAME LF_N("Status"), LF_UI_JUSTIFY_LEFT, &local);
 		if (child != NULL) {
 			lf_ui_win_place(child, 4.0f, 25.0f, BAR_W - 8.0f, 9.0f);
 			lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.7f, 0.68f, 0.6f, 1.0f);

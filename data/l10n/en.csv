@@ -1,0 +1,308 @@
+Key,Value
+The %s window is not available.,The %s window is not available.
+Options,Options
+Detect-Enemy,Detect-Enemy
+Detect-Magic,Detect-Magic
+Detect-Treasure,Detect-Treasure
+Texture,Texture
+Frame,Frame
+Icon,Icon
+Text,Text
+Shade,Shade
+Cooldown,Cooldown
+Glow,Glow
+Key,Key
+Glyph,Glyph
+Count,Count
+Back,Back
+Face,Face
+Key bindings,Key bindings
+"Quick bind: point at a button and press a key. Delete clears, Escape ends.","Quick bind: point at a button and press a key. Delete clears, Escape ends."
+"%s is bound to %s. Replace, swap, keep both or cancel?","%s is bound to %s. Replace, swap, keep both or cancel?"
+That key cannot be bound.,That key cannot be bound.
+Quick bind ended.,Quick bind ended.
+Press a key for %s (Escape cancels).,Press a key for %s (Escape cancels).
+Unbound.,Unbound.
+Point at an action bar button first.,Point at an action bar button first.
+Cleared.,Cleared.
+Replace,Replace
+Swap,Swap
+Keep,Keep
+Keep both,Keep both
+Cancel,Cancel
+Close,Close
+Second key,Second key
+Up,Up
+Down,Down
+Unbind,Unbind
+Quick bind,Quick bind
+"(click to write the macro: /cast, /use, /run ...)","(click to write the macro: /cast, /use, /run ...)"
+Macros,Macros
+> Character,> Character
+Character,Character
+> Account,> Account
+Account,Account
+Saved.,Saved.
+"A new macro: give it a name and a body, then Save.","A new macro: give it a name and a body, then Save."
+Deleted.,Deleted.
+Running: it starts when the window closes.,Running: it starts when the window closes.
+Save the macro first.,Save the macro first.
+Click a button of a bar to put the macro there.,Click a button of a bar to put the macro there.
+New,New
+Save,Save
+Delete,Delete
+Run,Run
+Place,Place
+[combat] [mod:shift] [@target] ...,[combat] [mod:shift] [@target] ...
+Enter,Enter
+Primary skills,Primary skills
+Major skills,Major skills
+Minor skills,Minor skills
+Miscellaneous skills,Miscellaneous skills
+", counts towards your level.
+
+",", counts towards your level.
+
+"
+"It rises no further.
+","It rises no further.
+"
+"Gained lately: +%d.
+","Gained lately: +%d.
+"
+Skills,Skills
+"Skills - level %d, %d%% to %d","Skills - level %d, %d%% to %d"
+"%s
+Level %d: skill sum %d, the next level at %d.
+* counts towards it.
+","%s
+Level %d: skill sum %d, the next level at %d.
+* counts towards it.
+"
+"
+Recent gains:
+","
+Recent gains:
+"
+Guilds,Guilds
+All,All
+Known,Known
+"Your rank: %s (%d).
+","Your rank: %s (%d).
+"
+"You are not a member.
+","You are not a member.
+"
+You qualify now.,You qualify now.
+You do not qualify yet.,You do not qualify yet.
+Reputation,Reputation
+Reputation (%u),Reputation (%u)
+"Guilds, temples and orders","Guilds, temples and orders"
+Factions,Factions
+"Hidden achievement
+
+Keep playing to find out.","Hidden achievement
+
+Keep playing to find out."
+Achievements,Achievements
+"Achievements - %u of %u, %u / %u points","Achievements - %u of %u, %u / %u points"
+Other,Other
+Nothing to show.,Nothing to show.
+Rim,Rim
+Show,Show
+Bars: uses towards the next point,Bars: uses towards the next point
+Achievement earned,Achievement earned
+" v"," v"
+Yes,Yes
+No,No
+1 day,1 day
+1 hour,1 hour
+under an hour,under an hour
+Tracked,Tracked
+Abandoned,Abandoned
+Active,Active
+Name,Name
+Age,Age
+Time,Time
+Zone,Zone
+Exact,Exact
+Town,Town
+Journal,Journal
+" - %s left"," - %s left"
+" - abandoned"," - abandoned"
+"Read the journal.
+","Read the journal.
+"
+No quest matches the search.,No quest matches the search.
+No abandoned quests.,No abandoned quests.
+You have no current quests.,You have no current quests.
+Quest Log (%u),Quest Log (%u)
+Untrack,Untrack
+Track,Track
+Reclaim,Reclaim
+Abandon,Abandon
+"The tracker is full, or this quest cannot be tracked.","The tracker is full, or this quest cannot be tracked."
+The map cannot show this quest's place here.,The map cannot show this quest's place here.
+Repaired the active quests: %u put right.,Repaired the active quests: %u put right.
+The active quests are in order.,The active quests are in order.
+Map,Map
+Repair,Repair
+By,By
+Guide,Guide
+Spellbook,Spellbook
+Interaction mode,Interaction mode
+Inventory,Inventory
+Ready or sheathe weapon,Ready or sheathe weapon
+Use magic item,Use magic item
+Transport,Transport
+Map (right click: travel map),Map (right click: travel map)
+Rest,Rest
+Status,Status
+Character sheet,Character sheet
+Selected,Selected
+"Click a piece to select it, drag it to move it","Click a piece to select it, drag it to move it"
+Unlock,Unlock
+Lock,Lock
+Hide,Hide
+every piece reset,every piece reset
+that piece is locked,that piece is locked
+Reset,Reset
+Reset all,Reset all
+Text -,Text -
+Text +,Text +
+Done,Done
+Title,Title
+HUD layout,HUD layout
+Loot,Loot
+%s take  %s all%s,%s take  %s all%s
+Foe,Foe
+Top,Top
+Bottom,Bottom
+Left,Left
+Right,Right
+Mode,Mode
+Video,Video
+Audio,Audio
+Controls,Controls
+Keys,Keys
+Gameplay,Gameplay
+Enhance,Enhance
+Resolution,Resolution
+Full screen,Full screen
+Vertical sync,Vertical sync
+Frame limit,Frame limit
+Field of view,Field of view
+Intro cinematics,Intro cinematics
+Interface scale,Interface scale
+Crosshair,Crosshair
+Interface skin,Interface skin
+Large HUD,Large HUD
+Tooltips,Tooltips
+Retro mode,Retro mode
+16-item lists,16-item lists
+Master volume,Master volume
+Music volume,Music volume
+Sound volume,Sound volume
+Music,Music
+Alternate music,Alternate music
+Positional sound,Positional sound
+Mouse sensitivity,Mouse sensitivity
+Invert mouse,Invert mouse
+Head bobbing,Head bobbing
+Toggle sneak,Toggle sneak
+Handedness,Handedness
+Weapon swing,Weapon swing
+Swing sensitivity,Swing sensitivity
+Camera recoil,Camera recoil
+Start camera,Start camera
+Gamepad,Gamepad
+Stick dead zone,Stick dead zone
+Mouse smoothing,Mouse smoothing
+Bow drawback,Bow drawback
+Stick look speed,Stick look speed
+Stick pointer speed,Stick pointer speed
+Stick full speed at,Stick full speed at
+Start in dungeon,Start in dungeon
+Skip intro and title,Skip intro and title
+Random character,Random character
+Quick-start character,Quick-start character
+Start cell X,Start cell X
+Start cell Y,Start cell Y
+Tutorial,Tutorial
+Illegal rest warning,Illegal rest warning
+Wagon at dungeon exits,Wagon at dungeon exits
+Dock large HUD,Dock large HUD
+Undocked HUD size,Undocked HUD size
+Undocked HUD place,Undocked HUD place
+Weapon above HUD,Weapon above HUD
+Dungeon light,Dungeon light
+Night light,Night light
+Torch light,Torch light
+Torch needs an item,Torch needs an item
+Loiter limit (hours),Loiter limit (hours)
+Enemy infighting,Enemy infighting
+Enhanced combat AI,Enhanced combat AI
+Near-death warning,Near-death warning
+Bow in left hand,Bow in left hand
+Dungeon textures,Dungeon textures
+Smaller dungeons,Smaller dungeons
+Varied random enemies,Varied random enemies
+On,On
+Off,Off
+Auto,Auto
+Not saved: %s,Not saved: %s
+Space,Space
+Escape,Escape
+Tab,Tab
+Backspace,Backspace
+Insert,Insert
+Home,Home
+End,End
+Pause,Pause
+Apostrophe,Apostrophe
+Comma,Comma
+Minus,Minus
+Period,Period
+Slash,Slash
+Semicolon,Semicolon
+Equal,Equal
+Backslash,Backslash
+Grave,Grave
+KPEnter,KPEnter
+KPAdd,KPAdd
+KPSubtract,KPSubtract
+"Press a key for %s (Escape cancels, Backspace unbinds).","Press a key for %s (Escape cancels, Backspace unbinds)."
+Cancelled.,Cancelled.
+%s is unbound; saved.,%s is unbound; saved.
+%s: %s (also %s); saved.,%s: %s (also %s); saved.
+%s: %s; saved.,%s: %s; saved.
+* takes effect on the next start,* takes effect on the next start
+"Click an action, then press its new key.","Click an action, then press its new key."
+You cannot save now.,You cannot save now.
+"Key bindings: Options, Keys page.","Key bindings: Options, Keys page."
+Quit the game?,Quit the game?
+Loiter how many hours?,Loiter how many hours?
+Rest how many hours?,Rest how many hours?
+You cannot loiter for more than %d hours.,You cannot loiter for more than %d hours.
+You cannot rest for more than %d hours.,You cannot rest for more than %d hours.
+"3E %d, month %d day %d, %02d:%02d","3E %d, month %d day %d, %02d:%02d"
+Save Game,Save Game
+Load Game,Load Game
+Load,Load
+"%s, level %d","%s, level %d"
+No saved games.,No saved games.
+Delete this save?,Delete this save?
+Overwrite this save?,Overwrite this save?
+There is no game to save.,There is no game to save.
+Game saved.,Game saved.
+Select a saved game first.,Select a saved game first.
+There is no game to load into.,There is no game to load into.
+Settings: %s (%u/%u),Settings: %s (%u/%u)
+Every setting is back to its default.,Every setting is back to its default.
+Previous,Previous
+Next,Next
+Finished Quests,Finished Quests
+Notebook,Notebook
+Messages,Messages
+Current Quests,Current Quests
+Ag,Ag

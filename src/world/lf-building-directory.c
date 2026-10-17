@@ -1140,6 +1140,14 @@ lf_building_directory_set_data(
 		g_autoptr(LfNamegenFile) file = NULL;
 
 		file = lf_namegen_file_new_from_bytes(namegen, NULL);
+		{
+			LfNamegenFile *localized;
+
+			/* M9: a translation pack's name banks over NAMEGEN.DAT */
+			localized = lf_l10n_localize_namegen(lf_l10n_get_default(), file);
+			g_clear_object(&file);
+			file = localized;
+		}
 		if (file != NULL)
 			self->names = lf_name_generator_new(file);
 	}

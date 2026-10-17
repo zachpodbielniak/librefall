@@ -231,7 +231,11 @@ lf_text_rsc_get_record_bytes_by_id(
  * @id: a record id
  * @error: return location for a #GError
  *
- * Tokenizes a record up to its 0xfe terminator.
+ * Tokenizes a record up to its 0xfe terminator.  When the default
+ * #LfL10n has a translation pack that replaces the record
+ * (`Internal_RSC`, lf_l10n_get_rsc_tokens()), its tokens come instead,
+ * as Daggerfall Unity reads TEXT.RSC through its string tables; a pack
+ * may also add records the file lacks.
  *
  * Returns: (transfer full) (element-type LfTextToken) (nullable): the
  *   tokens, or %NULL
@@ -263,6 +267,25 @@ lf_text_rsc_parse_tokens(
 	gint     end_code,
 	GError **error
 );
+
+/**
+ * lf_text_rsc_tokens_from_markup:
+ * @markup: a record in Daggerfall Unity's RSC markup (UTF-8)
+ *
+ * Daggerfall Unity's DaggerfallStringTableImporter.ConvertStringToRSCTokens():
+ * `[/left]`, `[/center]`, `[/newline]`, `[/pos:x=X,y=Y]`, `[/font=N]`,
+ * `[/input]`, `[/record]` and `[/end]` become the formatting tokens
+ * (`[/end]` ends the record: nothing after it is read, matching
+ * lf_text_rsc_get_tokens(), which stops at the terminator); line breaks
+ * in the text are dropped (the importer adds them for editing);
+ * `[/color=...]`, `[/scale=...]` and `[/image=...]` become
+ * %LF_TEXT_TOKEN_OTHER tokens holding the markup; any other `[/...]`
+ * stays text.  Text tokens are UTF-8.
+ *
+ * Returns: (transfer full) (element-type LfTextToken): the tokens
+ */
+GPtrArray *
+lf_text_rsc_tokens_from_markup(const gchar *markup);
 
 G_END_DECLS
 

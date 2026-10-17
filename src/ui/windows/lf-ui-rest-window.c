@@ -166,8 +166,8 @@ refresh(LfUiWindows *w)
 
 	lf_ui_win_set_shown(w, "RestWindowPrompt", !resting && state->prompt != REST_PROMPT_NONE);
 	lf_ui_win_set_text(w, "RestWindowPromptLabel",
-	                   state->prompt == REST_PROMPT_LOITER_HOURS ? "Loiter how many hours?"
-	                                                             : "Rest how many hours?");
+	                   state->prompt == REST_PROMPT_LOITER_HOURS ? LF_N("Loiter how many hours?")
+	                                                             : LF_N("Rest how many hours?"));
 	typed = g_strdup_printf("%s_", state->typed->str);
 	lf_ui_win_set_text(w, "RestWindowPromptText", typed);
 	lf_ui_win_set_text(w, "RestWindowNote", resting ? NULL : state->note);
@@ -245,7 +245,7 @@ prompt_ok(LfUiWindows *w)
 		if (hours > limit) {
 			g_autofree gchar *text = NULL;
 
-			text = g_strdup_printf("You cannot loiter for more than %d hours.", limit);
+			text = g_strdup_printf(LF_TR("You cannot loiter for more than %d hours."), limit);
 			set_note(state, text);
 			return;
 		}
@@ -254,7 +254,7 @@ prompt_ok(LfUiWindows *w)
 		if (hours > LF_REST_MAX_HOURS) {
 			g_autofree gchar *text = NULL;
 
-			text = g_strdup_printf("You cannot rest for more than %d hours.", LF_REST_MAX_HOURS);
+			text = g_strdup_printf(LF_TR("You cannot rest for more than %d hours."), LF_REST_MAX_HOURS);
 			set_note(state, text);
 			return;
 		}
@@ -574,7 +574,7 @@ build_prompt(
 	prompt_button(w, box, "RestWindowPromptPlus", "+", 124.0f, 15.0f, 14.0f, REST_PROMPT_PLUS,
 	              error);
 	prompt_button(w, box, "RestWindowPromptOk", "OK", 30.0f, 30.0f, 40.0f, REST_PROMPT_OK, error);
-	prompt_button(w, box, "RestWindowPromptCancel", "Cancel", 90.0f, 30.0f, 40.0f,
+	prompt_button(w, box, "RestWindowPromptCancel", LF_N("Cancel"), 90.0f, 30.0f, 40.0f,
 	              REST_PROMPT_CANCEL, error);
 }
 

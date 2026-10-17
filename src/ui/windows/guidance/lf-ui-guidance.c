@@ -407,7 +407,7 @@ update_beacon(
 		if (fabsf(cosf(ind.angle)) >= fabsf(sinf(ind.angle)))
 			arrow_text = cosf(ind.angle) > 0.0f ? " >" : "< ";
 		else
-			arrow_text = sinf(ind.angle) > 0.0f ? " v" : " ^";
+			arrow_text = sinf(ind.angle) > 0.0f ? LF_N(" v") : " ^";
 	}
 	g_free(state->beacon_text);
 	if (arrow_text[0] == '<')
@@ -547,7 +547,7 @@ update_asks(
 	LfSession     *session,
 	gdouble        delta
 ){
-	static const gchar *const buttons[] = { "Yes", "No", NULL };
+	static const gchar *const buttons[] = { LF_N("Yes"), LF_N("No"), NULL };
 	LfQuestMachine *machine;
 	guint i;
 

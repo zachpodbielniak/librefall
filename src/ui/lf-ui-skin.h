@@ -210,6 +210,11 @@ lf_ui_skin_draw_texture(
  * @justify: horizontal alignment within @rect
  * @color: (array fixed-size=4) (nullable): RGBA colour, %NULL for the
  *   skin's default
+ *
+ * Draws text.  M9: a whole string that is an engine string the default
+ * #LfL10n's pack translates is drawn translated (lf_l10n_translate()),
+ * so labels follow a language switch; lf_ui_skin_measure_text() measures
+ * the same text.
  */
 void
 lf_ui_skin_draw_text(

@@ -232,6 +232,14 @@ macros_names(LfMacros *self)
 	bytes = lf_vfs_map_arena2(vfs, "NAMEGEN.DAT", &error);
 	if (bytes != NULL)
 		self->namegen = lf_namegen_file_new_from_bytes(bytes, &error);
+	{
+		LfNamegenFile *localized;
+
+		/* M9: a translation pack's name banks over NAMEGEN.DAT */
+		localized = lf_l10n_localize_namegen(lf_l10n_get_default(), self->namegen);
+		g_clear_object(&self->namegen);
+		self->namegen = localized;
+	}
 	if (self->namegen != NULL)
 		self->names = lf_name_generator_new(self->namegen);
 	else

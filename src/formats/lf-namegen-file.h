@@ -153,6 +153,40 @@ lf_namegen_file_get_parts(
 	guint          set
 );
 
+/**
+ * lf_namegen_file_new_from_dfu_json:
+ * @bytes: Daggerfall Unity's `NameGen.txt` (JSON: bank name ->
+ *   { "setCount", "sets": [ { "setIndex", "parts": [ strings ] } ] })
+ * @error: return location for a #GError
+ *
+ * Reads the name banks a Daggerfall Unity translation pack ships
+ * (NameHelper.LoadNameGenData()).  Banks are named as DFU's BankTypes
+ * ("Breton", "DarkElf", "Monster1", ...); banks the file lacks have no
+ * sets (lf_namegen_file_new_overlay() fills them from NAMEGEN.DAT).
+ *
+ * Returns: (transfer full) (nullable): the name banks, or %NULL with
+ *   %LF_ERROR_INVALID_DATA
+ */
+LfNamegenFile *
+lf_namegen_file_new_from_dfu_json(
+	GBytes  *bytes,
+	GError **error
+);
+
+/**
+ * lf_namegen_file_new_overlay:
+ * @base: name banks (NAMEGEN.DAT)
+ * @top: replacing banks (a translation pack's)
+ *
+ * Returns: (transfer full): banks taken from @top where it has sets,
+ *   from @base otherwise
+ */
+LfNamegenFile *
+lf_namegen_file_new_overlay(
+	LfNamegenFile *base,
+	LfNamegenFile *top
+);
+
 G_END_DECLS
 
 #endif /* LF_NAMEGEN_FILE_H */

@@ -20,6 +20,9 @@
 #include "librefall.h"
 #include "formats/lf-bin-reader-private.h"
 
+#include <json-glib/json-glib.h>
+#include <string.h>
+
 G_DEFINE_ENUM_TYPE(LfNameBank, lf_name_bank,
 	G_DEFINE_ENUM_VALUE(LF_NAME_BANK_BRETON, "breton"),
 	G_DEFINE_ENUM_VALUE(LF_NAME_BANK_REDGUARD, "redguard"),
@@ -215,4 +218,156 @@ lf_namegen_file_get_parts(
 	if ((guint)bank >= LF_NAME_BANK_COUNT || set >= LF_NAMEGEN_SETS_PER_BANK)
 		return NULL;
 	return (const gchar * const *)self->parts[bank][set];
+}
+
+/* --- Daggerfall Unity's NameGen.txt (M9) --- */
+
+/* DFU's NameHelper.BankTypes names, in LfNameBank order */
+static const gchar * const dfu_bank_names[LF_NAME_BANK_COUNT] = {
+	"Breton", "Redguard", "Nord", "DarkElf", "HighElf", "WoodElf",
+	"Khajiit", "Imperial", "Monster1", "Monster2", "Monster3"
+};
+
+/* every set an empty vector */
+static void
+fill_empty(LfNamegenFile *self)
+{
+	guint b;
+	guint s;
+
+	for (b = 0; b < LF_NAME_BANK_COUNT; b++)
+		for (s = 0; s < LF_NAMEGEN_SETS_PER_BANK; s++)
+			if (self->parts[b][s] == NULL)
+				self->parts[b][s] = g_new0(gchar *, 1);
+}
+
+/* one bank object: {"setCount": n, "sets": [{"setIndex": i, "parts": [...]}]} */
+static gboolean
+read_dfu_bank(
+	LfNamegenFile  *self,
+	guint           bank,
+	JsonNode       *node,
+	GError        **error
+){
+	JsonObject *object;
+	JsonArray *sets;
+	guint i;
+
+	if (!JSON_NODE_HOLDS_OBJECT(node) ||
+	    !json_object_has_member(json_node_get_object(node), "sets") ||
+	    !JSON_NODE_HOLDS_ARRAY(json_object_get_member(json_node_get_object(node), "sets"))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "NameGen.txt: bank %s has no sets array", dfu_bank_names[bank]);
+		return FALSE;
+	}
+	object = json_node_get_object(node);
+	sets = json_object_get_array_member(object, "sets");
+	for (i = 0; i < json_array_get_length(sets); i++) {
+		JsonNode *set_node;
+		JsonObject *set;
+		JsonArray *parts;
+		g_autoptr(GPtrArray) out = NULL;
+		gint64 index;
+		guint p;
+
+		set_node = json_array_get_element(sets, i);
+		if (!JSON_NODE_HOLDS_OBJECT(set_node))
+			goto bad_set;
+		set = json_node_get_object(set_node);
+		index = json_object_has_member(set, "setIndex")
+			? json_object_get_int_member(set, "setIndex") : (gint64)i;
+		if (index < 0 || index >= LF_NAMEGEN_SETS_PER_BANK ||
+		    !json_object_has_member(set, "parts") ||
+		    !JSON_NODE_HOLDS_ARRAY(json_object_get_member(set, "parts")))
+			goto bad_set;
+		parts = json_object_get_array_member(set, "parts");
+		out = g_ptr_array_new_with_free_func(g_free);
+		for (p = 0; p < json_array_get_length(parts); p++) {
+			JsonNode *part;
+
+			part = json_array_get_element(parts, p);
+			if (!JSON_NODE_HOLDS_VALUE(part) ||
+			    json_node_get_value_type(part) != G_TYPE_STRING)
+				goto bad_set;
+			g_ptr_array_add(out, g_strdup(json_node_get_string(part)));
+		}
+		g_ptr_array_add(out, NULL);
+		g_strfreev(self->parts[bank][index]);
+		self->parts[bank][index] = (GStrv)g_ptr_array_free(g_steal_pointer(&out), FALSE);
+		continue;
+bad_set:
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "NameGen.txt: bank %s, set %u is malformed", dfu_bank_names[bank], i);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+LfNamegenFile *
+lf_namegen_file_new_from_dfu_json(
+	GBytes  *bytes,
+	GError **error
+){
+	g_autoptr(JsonParser) parser = NULL;
+	g_autoptr(LfNamegenFile) self = NULL;
+	GError *local = NULL;
+	JsonObject *root;
+	const gchar *data;
+	gsize length;
+	guint b;
+
+	g_return_val_if_fail(bytes != NULL, NULL);
+	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
+
+	data = (const gchar *)g_bytes_get_data(bytes, &length);
+	/* the byte order mark Windows editors write */
+	if (length >= 3 && memcmp(data, "\xEF\xBB\xBF", 3) == 0) {
+		data += 3;
+		length -= 3;
+	}
+	parser = json_parser_new();
+	if (!json_parser_load_from_data(parser, data, (gssize)length, &local)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "NameGen.txt: %s", local->message);
+		g_error_free(local);
+		return NULL;
+	}
+	if (!JSON_NODE_HOLDS_OBJECT(json_parser_get_root(parser))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "NameGen.txt: the root is not an object of banks");
+		return NULL;
+	}
+	root = json_node_get_object(json_parser_get_root(parser));
+
+	self = (LfNamegenFile *)g_object_new(LF_TYPE_NAMEGEN_FILE, NULL);
+	for (b = 0; b < LF_NAME_BANK_COUNT; b++) {
+		if (!json_object_has_member(root, dfu_bank_names[b]))
+			continue;
+		if (!read_dfu_bank(self, b, json_object_get_member(root, dfu_bank_names[b]), error))
+			return NULL;
+	}
+	fill_empty(self);
+	return (LfNamegenFile *)g_steal_pointer(&self);
+}
+
+LfNamegenFile *
+lf_namegen_file_new_overlay(
+	LfNamegenFile *base,
+	LfNamegenFile *top
+){
+	LfNamegenFile *self;
+	guint b;
+	guint s;
+
+	g_return_val_if_fail(LF_IS_NAMEGEN_FILE(base), NULL);
+	g_return_val_if_fail(LF_IS_NAMEGEN_FILE(top), NULL);
+
+	self = (LfNamegenFile *)g_object_new(LF_TYPE_NAMEGEN_FILE, NULL);
+	for (b = 0; b < LF_NAME_BANK_COUNT; b++) {
+		LfNamegenFile *from;
+
+		from = lf_namegen_file_get_set_count(top, (LfNameBank)b) > 0 ? top : base;
+		for (s = 0; s < LF_NAMEGEN_SETS_PER_BANK; s++)
+			self->parts[b][s] = g_strdupv(from->parts[b][s]);
+	}
+	return self;
 }

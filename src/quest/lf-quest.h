@@ -627,6 +627,24 @@ lf_quest_add_message(
 );
 
 /**
+ * lf_quest_set_message:
+ * @self: an #LfQuest
+ * @id: the message id
+ * @lines: (array zero-terminated=1): the text lines (see
+ *   #LfQuestMessage)
+ *
+ * Replaces the text of message @id, or adds it when the quest has none
+ * (M9: localized quest text, lf_quest_apply_localized()).  A pointer
+ * from lf_quest_get_message() stays valid; its lines change.
+ */
+void
+lf_quest_set_message(
+	LfQuest             *self,
+	guint                id,
+	const gchar * const *lines
+);
+
+/**
  * lf_quest_get_message:
  * @self: an #LfQuest
  * @id: a message id

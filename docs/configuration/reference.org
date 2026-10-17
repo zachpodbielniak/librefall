@@ -109,6 +109,9 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ui.hud-text-scale= | number | =1= | 0.5 .. 3 | Size of the text of the HUD's pieces (messages, quest tracker, tooltips, plaques, feed, hit numbers), apart from ui.scale (M8) |
 | =ui.achievement-toasts= | boolean | =false= |  | Show a toast at the top of the screen with the name and points of every achievement earned (M8) |
 | =ui.achievement-toast-seconds= | number | =5= | 1 .. 60 | Seconds an achievement toast stays on the screen, its fades included (M8) |
+| =ui.language= | string | ="auto"= |  | Language code of the interface ("de", "pt_BR"), or "auto" for the environment's; a language without a translation pack runs in English (M9) |
+| =ui.translation-pack= | string | =null= |  | Directory of a Daggerfall Unity translation pack (its Text folder: *.csv string tables, Books/*-LOC.txt, Quests/*-LOC.txt, NameGen.txt; null: $XDG_DATA_HOME/librefall/translations/LANGUAGE when present) (M9) |
+| =ui.fallback-font= | string | =null= |  | TTF or OTF font for characters the classic FNT fonts lack (null: the pack's Fonts/FONT000n-SDF face, else an installed free font found through fontconfig) (M9) |
 | =enhancements.enemy-infighting= | boolean | =true= |  | Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting) |
 | =enhancements.enhanced-combat-ai= | boolean | =true= |  | Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI) |
 | =enhancements.dungeon-ambient-light-scale= | number | =1= | 0 .. 4 | Scale of the ambient light inside dungeons (0: only torches and light sources, 1: classic, above: brighter) |

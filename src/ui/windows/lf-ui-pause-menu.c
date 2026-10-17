@@ -165,7 +165,7 @@ pause_action(
 	case PAUSE_SAVE:
 		if (session != NULL && lf_session_is_player_dead(session)) {
 			g_free(w->pause_note);
-			w->pause_note = g_strdup("You cannot save now.");
+			w->pause_note = g_strdup(LF_N("You cannot save now."));
 			break;
 		}
 		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_PAUSE);
@@ -193,7 +193,7 @@ pause_action(
 	case PAUSE_CONTROLS:
 		/* the key bindings are a page of the options window (M4) */
 		g_free(w->pause_note);
-		w->pause_note = g_strdup("Key bindings: Options, Keys page.");
+		w->pause_note = g_strdup(LF_N("Key bindings: Options, Keys page."));
 		break;
 	case PAUSE_OPTIONS:
 		/* over the pause menu: Escape or Close comes back here */
@@ -325,7 +325,7 @@ plaque(
 	lf_ui_frame_set_point(border, LF_UI_POINT_TOP, below, LF_UI_POINT_BOTTOM, 0.0f, dy);
 	lf_ui_frame_set_size(border, width, height);
 	lf_ui_texture_set_color(LF_UI_TEXTURE(border), 0.55f, 0.53f, 0.50f, 1.0f);
-	face_name = g_strconcat(name, "Face", NULL);
+	face_name = g_strconcat(name, LF_N("Face"), NULL);
 	face = lf_ui_win_make(w, "Texture", face_name, border, error);
 	if (face == NULL)
 		return;
@@ -360,16 +360,16 @@ build_confirm(
 		return;
 	lf_ui_frame_set_point(text, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, 5.0f);
 	lf_ui_font_string_set_justify(LF_UI_FONT_STRING(text), LF_UI_JUSTIFY_CENTER);
-	lf_ui_font_string_set_text(LF_UI_FONT_STRING(text), "Quit the game?");
+	lf_ui_font_string_set_text(LF_UI_FONT_STRING(text), LF_N("Quit the game?"));
 
 	button = pause_button(w, box, "PauseMenuConfirmYes", 20.0f, 18.0f, 35.0f, 11.0f,
 	                      PAUSE_CONFIRM_YES, error);
 	if (button != NULL)
-		set_label(button, "Yes");
+		set_label(button, LF_N("Yes"));
 	button = pause_button(w, box, "PauseMenuConfirmNo", 65.0f, 18.0f, 35.0f, 11.0f,
 	                      PAUSE_CONFIRM_NO, error);
 	if (button != NULL)
-		set_label(button, "No");
+		set_label(button, LF_N("No"));
 }
 
 /*
@@ -454,7 +454,7 @@ lf_ui_pause_menu_create(
 	if (child != NULL && options != NULL) {
 		lf_ui_frame_clear_all_points(child);
 		lf_ui_frame_set_point(child, LF_UI_POINT_TOP, options, LF_UI_POINT_BOTTOM, 0.0f, 14.0f);
-		set_label(child, "Options");
+		set_label(child, LF_N("Options"));
 	}
 	if (panel != NULL)
 		build_confirm(w, panel, &local);

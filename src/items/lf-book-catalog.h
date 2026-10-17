@@ -245,6 +245,10 @@ lf_book_catalog_find_path(
  * @id: a book id
  * @error: return location for a #GError
  *
+ * Opens a book: the default #LfL10n's localized `BOKnnnnn-LOC.txt`
+ * when its translation pack has one (lf_l10n_open_book()), else the
+ * classic file.
+ *
  * Returns: (transfer full) (nullable): the book; %NULL with
  *   %LF_ERROR_NOT_FOUND for a missing file, or the reader's error
  */

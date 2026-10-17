@@ -288,6 +288,16 @@ lf_text_rsc_get_tokens(
 
 	g_return_val_if_fail(LF_IS_TEXT_RSC(self), NULL);
 
+	/* M9: a translation pack's record wins (peek: readers never create
+	 * localization state) */
+	if (lf_l10n_peek_default() != NULL) {
+		GPtrArray *translated;
+
+		translated = lf_l10n_get_rsc_tokens(lf_l10n_peek_default(), id);
+		if (translated != NULL)
+			return translated;
+	}
+
 	record = lf_text_rsc_get_record_bytes_by_id(self, id, error);
 	if (record == NULL)
 		return NULL;
@@ -378,6 +388,123 @@ lf_text_rsc_parse_tokens(
 				token->x = data[pos++];
 			}
 		}
+		g_ptr_array_add(tokens, token);
+	}
+	return (GPtrArray *)g_steal_pointer(&tokens);
+}
+
+/* --- Daggerfall Unity's RSC markup (M9) --- */
+
+static LfTextToken *
+format_token(
+	LfTextTokenType type,
+	guint8          code
+){
+	LfTextToken *token;
+
+	token = g_new0(LfTextToken, 1);
+	token->type = type;
+	token->code = code;
+	return token;
+}
+
+/* "[/pos:x=20,y=0]" -> 20, 0; FALSE when the pattern does not match */
+static gboolean
+parse_position(
+	const gchar *markup,
+	gint        *x,
+	gint        *y
+){
+	const gchar *p;
+	gchar *end;
+
+	p = strstr(markup, "x=");
+	if (p == NULL || !g_ascii_isdigit(p[2]))
+		return FALSE;
+	*x = (gint)g_ascii_strtoll(p + 2, &end, 10);
+	p = strstr(end, "y=");
+	if (p == NULL || !g_ascii_isdigit(p[2]))
+		return FALSE;
+	*y = (gint)g_ascii_strtoll(p + 2, NULL, 10);
+	return TRUE;
+}
+
+GPtrArray *
+lf_text_rsc_tokens_from_markup(const gchar *markup)
+{
+	g_autoptr(GPtrArray) tokens = NULL;
+	g_autoptr(GString) text = NULL;
+	const gchar *p;
+
+	g_return_val_if_fail(markup != NULL, NULL);
+
+	tokens = g_ptr_array_new_with_free_func((GDestroyNotify)lf_text_token_free);
+	text = g_string_new(NULL);
+	p = markup;
+	while (*p != '\0') {
+		const gchar *close;
+		g_autofree gchar *tag = NULL;
+		LfTextToken *token;
+		gint x;
+		gint y;
+
+		/* newlines only exist for editing */
+		if (*p == '\n' || *p == '\r') {
+			p++;
+			continue;
+		}
+		close = (p[0] == '[' && p[1] == '/') ? strchr(p + 2, ']') : NULL;
+		if (close == NULL) {
+			g_string_append_c(text, *p++);
+			continue;
+		}
+		tag = g_strndup(p, (gsize)(close - p + 1));
+
+		/* text so far */
+		if (text->len > 0) {
+			token = format_token(LF_TEXT_TOKEN_TEXT, 0);
+			token->text = g_strndup(text->str, text->len);
+			g_ptr_array_add(tokens, token);
+			g_string_truncate(text, 0);
+		}
+
+		token = NULL;
+		if (strcmp(tag, "[/end]") == 0)
+			break;
+		if (strcmp(tag, "[/left]") == 0) {
+			token = format_token(LF_TEXT_TOKEN_JUSTIFY_LEFT, 0xfc);
+		} else if (strcmp(tag, "[/center]") == 0) {
+			token = format_token(LF_TEXT_TOKEN_JUSTIFY_CENTER, 0xfd);
+		} else if (strcmp(tag, "[/newline]") == 0) {
+			token = format_token(LF_TEXT_TOKEN_NEW_LINE, 0x00);
+		} else if (strcmp(tag, "[/record]") == 0) {
+			token = format_token(LF_TEXT_TOKEN_SUBRECORD_SEPARATOR, 0xff);
+		} else if (strcmp(tag, "[/input]") == 0) {
+			token = format_token(LF_TEXT_TOKEN_INPUT_CURSOR, 0xf8);
+		} else if (g_str_has_prefix(tag, "[/pos") && parse_position(tag, &x, &y)) {
+			token = format_token(LF_TEXT_TOKEN_POSITION, 0xfb);
+			token->x = x;
+			token->y = y;
+		} else if (g_str_has_prefix(tag, "[/font=") && g_ascii_isdigit(tag[7])) {
+			token = format_token(LF_TEXT_TOKEN_FONT, 0xf9);
+			token->x = (gint)g_ascii_strtoll(tag + 7, NULL, 10);
+		} else if (g_str_has_prefix(tag, "[/color") || g_str_has_prefix(tag, "[/scale") ||
+		           g_str_has_prefix(tag, "[/image")) {
+			token = format_token(LF_TEXT_TOKEN_OTHER, 0);
+			token->text = g_strdup(tag);
+		} else {
+			/* unknown markup stays text, as the importer keeps it */
+			token = format_token(LF_TEXT_TOKEN_TEXT, 0);
+			token->text = g_strdup(tag);
+		}
+		g_ptr_array_add(tokens, token);
+		p = close + 1;
+	}
+	if (text->len > 0) {
+		LfTextToken *token;
+
+		token = format_token(LF_TEXT_TOKEN_TEXT, 0);
+		token->text = g_strndup(text->str, text->len);
 		g_ptr_array_add(tokens, token);
 	}
 	return (GPtrArray *)g_steal_pointer(&tokens);

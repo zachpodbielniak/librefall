@@ -3126,3 +3126,204 @@ lf_quest_new_from_dfu_file(
 		return NULL;
 	return lf_quest_new_from_dfu_text(text, tables, faction_id, warnings, error);
 }
+
+/* --- localized quest text (M9, Parser.ParseLocalized) --- */
+
+/* Quests-StaticMessages.txt's ids, for packs read without DFU tables */
+static const struct {
+	const gchar *name;
+	gint         id;
+} loc_static_messages[] = {
+	{ "QuestorOffer", 1000 },
+	{ "RefuseQuest", 1001 },
+	{ "AcceptQuest", 1002 },
+	{ "QuestFail", 1003 },
+	{ "QuestComplete", 1004 },
+	{ "RumorsDuringQuest", 1005 },
+	{ "RumorsPostfailure", 1006 },
+	{ "RumorsPostsuccess", 1007 },
+	{ "QuestorPostsuccess", 1008 },
+	{ "QuestorPostfailure", 1009 },
+	{ "QuestLogEntry", 1010 },
+	{ "QuestTimeLapse", 1045 }
+};
+
+/*
+ * a message block header "Name:  value": the name's id (0 for
+ * "Message", which takes its id from the value) through the tables or
+ * the built-in names; FALSE when @line is not a header
+ */
+static gboolean
+loc_header(
+	const gchar       *line,
+	LfQuestDfuTables  *tables,
+	gint              *out_fixed,
+	gchar            **out_value
+){
+	g_autofree gchar *name = NULL;
+	const gchar *colon;
+	gint id;
+	guint i;
+
+	colon = strchr(line, ':');
+	if (colon == NULL || colon == line)
+		return FALSE;
+	name = g_strstrip(g_strndup(line, (gsize)(colon - line)));
+	if (g_ascii_strcasecmp(name, "Message") == 0) {
+		*out_fixed = 0;
+		*out_value = g_strstrip(g_strdup(colon + 1));
+		return TRUE;
+	}
+	if (tables != NULL &&
+	    lf_quest_dfu_tables_lookup(tables, LF_QUEST_DFU_TABLE_STATIC_MESSAGES, name, "id", &id)) {
+		*out_fixed = id;
+		*out_value = g_strstrip(g_strdup(colon + 1));
+		return TRUE;
+	}
+	for (i = 0; i < G_N_ELEMENTS(loc_static_messages); i++) {
+		if (g_ascii_strcasecmp(loc_static_messages[i].name, name) == 0) {
+			*out_fixed = loc_static_messages[i].id;
+			*out_value = g_strstrip(g_strdup(colon + 1));
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* the next non-empty line from @i is a block header (or there is none) */
+static gboolean
+loc_peek_end(
+	gchar            **lines,
+	guint              i,
+	LfQuestDfuTables  *tables
+){
+	for (; lines[i] != NULL; i++) {
+		g_autofree gchar *value = NULL;
+		gint fixed;
+
+		/* lines are chomped: a blank line is empty */
+		if (lines[i][0] == '\0')
+			continue;
+		if (g_ascii_strncasecmp(lines[i], "qbn:", 4) == 0)
+			return TRUE;
+		return loc_header(lines[i], tables, &fixed, &value);
+	}
+	return TRUE;
+}
+
+gint
+lf_quest_apply_localized(
+	LfQuest           *quest,
+	const gchar       *text,
+	LfQuestDfuTables  *tables,
+	GError           **error
+){
+	g_auto(GStrv) lines = NULL;
+	g_autoptr(GArray) ids = NULL;
+	g_autoptr(GPtrArray) texts = NULL;
+	g_autofree gchar *display = NULL;
+	gboolean in_qrc;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST(quest), -1);
+	g_return_val_if_fail(text != NULL, -1);
+	g_return_val_if_fail(error == NULL || *error == NULL, -1);
+
+	lines = g_strsplit(g_str_has_prefix(text, "\xEF\xBB\xBF") ? text + 3 : text, "\n", -1);
+	for (i = 0; lines[i] != NULL; i++)
+		g_strchomp(lines[i]);   /* the "\r" of CRLF and trailing blanks */
+
+	ids = g_array_new(FALSE, FALSE, sizeof(guint));
+	texts = g_ptr_array_new_with_free_func((GDestroyNotify)g_strfreev);
+	in_qrc = FALSE;
+	for (i = 0; lines[i] != NULL; i++) {
+		g_autofree gchar *trimmed = NULL;
+		g_autofree gchar *value = NULL;
+		g_autoptr(GPtrArray) body = NULL;
+		gint fixed;
+		guint id;
+
+		trimmed = g_strstrip(g_strdup(lines[i]));
+		if (trimmed[0] == '\0' || trimmed[0] == '-')
+			continue;
+		if (g_ascii_strncasecmp(trimmed, "quest:", 6) == 0)
+			continue;
+		if (g_ascii_strncasecmp(trimmed, "displayname:", 12) == 0) {
+			g_free(display);
+			display = g_strstrip(g_strdup(trimmed + 12));
+			continue;
+		}
+		if (g_ascii_strncasecmp(trimmed, "qrc:", 4) == 0) {
+			in_qrc = TRUE;
+			continue;
+		}
+		/* nothing after QBN: belongs to a translation */
+		if (g_ascii_strncasecmp(trimmed, "qbn:", 4) == 0)
+			break;
+		if (!in_qrc || !loc_header(lines[i], tables, &fixed, &value))
+			continue;
+
+		if (value[0] == '[') {
+			/* "[1000]": fixed message types take the table id */
+			id = (guint)fixed;
+		} else {
+			gchar *end;
+			gint64 v;
+
+			v = g_ascii_strtoll(value, &end, 10);
+			if (value[0] == '\0' || *end != '\0' || v <= 0 || v > G_MAXINT) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+				            "localized quest line %u: message id '%s' is not a number",
+				            i + 1, value);
+				return -1;
+			}
+			id = (guint)v;
+		}
+
+		/* the block: up to an empty line that ends it */
+		body = g_ptr_array_new_with_free_func(g_free);
+		while (lines[i + 1] != NULL) {
+			const gchar *line;
+
+			line = lines[++i];
+			/* the QBN section ends everything (the outer loop stops there) */
+			if (g_ascii_strncasecmp(line, "qbn:", 4) == 0) {
+				i--;
+				break;
+			}
+			if (line[0] == '\0') {
+				if (loc_peek_end(lines, i + 1, tables))
+					break;
+				/* a blank line inside the message */
+				g_ptr_array_add(body, g_strdup(" "));
+				continue;
+			}
+			g_ptr_array_add(body, g_strdup(line));
+		}
+		/* trailing blank lines are not part of the message */
+		while (body->len > 0 &&
+		       strcmp((const gchar *)g_ptr_array_index(body, body->len - 1), " ") == 0)
+			g_ptr_array_remove_index(body, body->len - 1);
+		g_ptr_array_add(body, NULL);
+		g_array_append_val(ids, id);
+		g_ptr_array_add(texts, g_ptr_array_free(g_steal_pointer(&body), FALSE));
+	}
+
+	if (display == NULL || display[0] == '\0') {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "localized quest has no DisplayName: line");
+		return -1;
+	}
+	if (ids->len == 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "localized quest has no messages");
+		return -1;
+	}
+
+	/* everything parsed: apply */
+	lf_quest_set_display_name(quest, display);
+	for (i = 0; i < ids->len; i++)
+		lf_quest_set_message(quest, g_array_index(ids, guint, i),
+		                     (const gchar * const *)g_ptr_array_index(texts, i));
+	return (gint)ids->len;
+}

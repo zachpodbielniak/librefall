@@ -87,96 +87,96 @@ typedef struct {
 } OptRow;
 
 static const gchar *const page_names[OPT_PAGE_COUNT] = {
-	"Video", "Audio", "Controls", "Keys", "Gameplay", "Enhance"
+	LF_N("Video"), LF_N("Audio"), LF_N("Controls"), LF_N("Keys"), LF_N("Gameplay"), LF_N("Enhance")
 };
 
 static const OptRow video_rows[] = {
-	{ "video.width", "Resolution", 0.0, OPT_RESOLUTION | OPT_RESTART },
-	{ "video.fullscreen", "Full screen", 0.0, OPT_RESTART },
-	{ "video.vsync", "Vertical sync", 0.0, OPT_RESTART },
-	{ "video.target-fps", "Frame limit", 30.0, OPT_RESTART },
-	{ "video.fov", "Field of view", 5.0, OPT_RESTART },
-	{ "video.intro", "Intro cinematics", 0.0, 0 },
-	{ "ui.scale", "Interface scale", 1.0, 0 },
-	{ "ui.crosshair", "Crosshair", 0.0, 0 },
-	{ "ui.skin", "Interface skin", 0.0, OPT_RESTART },
+	{ "video.width", LF_N("Resolution"), 0.0, OPT_RESOLUTION | OPT_RESTART },
+	{ "video.fullscreen", LF_N("Full screen"), 0.0, OPT_RESTART },
+	{ "video.vsync", LF_N("Vertical sync"), 0.0, OPT_RESTART },
+	{ "video.target-fps", LF_N("Frame limit"), 30.0, OPT_RESTART },
+	{ "video.fov", LF_N("Field of view"), 5.0, OPT_RESTART },
+	{ "video.intro", LF_N("Intro cinematics"), 0.0, 0 },
+	{ "ui.scale", LF_N("Interface scale"), 1.0, 0 },
+	{ "ui.crosshair", LF_N("Crosshair"), 0.0, 0 },
+	{ "ui.skin", LF_N("Interface skin"), 0.0, OPT_RESTART },
 	/* M7 parity (U7.3) */
-	{ "ui.large-hud", "Large HUD", 0.0, 0 },
-	{ "ui.tooltips", "Tooltips", 0.0, 0 },
+	{ "ui.large-hud", LF_N("Large HUD"), 0.0, 0 },
+	{ "ui.tooltips", LF_N("Tooltips"), 0.0, 0 },
 	/* M7 acceptance */
-	{ "video.retro-mode", "Retro mode", 0.0, 0 },
-	{ "ui.enhanced-item-lists", "16-item lists", 0.0, 0 },
+	{ "video.retro-mode", LF_N("Retro mode"), 0.0, 0 },
+	{ "ui.enhanced-item-lists", LF_N("16-item lists"), 0.0, 0 },
 	{ NULL, NULL, 0.0, 0 }
 };
 
 static const OptRow audio_rows[] = {
-	{ "audio.master-volume", "Master volume", 0.05, OPT_PERCENT },
-	{ "audio.music-volume", "Music volume", 0.05, OPT_PERCENT },
-	{ "audio.sfx-volume", "Sound volume", 0.05, OPT_PERCENT },
-	{ "audio.music-enabled", "Music", 0.0, 0 },
-	{ "audio.alternate-music", "Alternate music", 0.0, 0 },
-	{ "audio.positional-sfx", "Positional sound", 0.0, 0 },
+	{ "audio.master-volume", LF_N("Master volume"), 0.05, OPT_PERCENT },
+	{ "audio.music-volume", LF_N("Music volume"), 0.05, OPT_PERCENT },
+	{ "audio.sfx-volume", LF_N("Sound volume"), 0.05, OPT_PERCENT },
+	{ "audio.music-enabled", LF_N("Music"), 0.0, 0 },
+	{ "audio.alternate-music", LF_N("Alternate music"), 0.0, 0 },
+	{ "audio.positional-sfx", LF_N("Positional sound"), 0.0, 0 },
 	{ "audio.soundfont", "SoundFont", 0.0, OPT_SOUNDFONT | OPT_RESTART },
 	{ NULL, NULL, 0.0, 0 }
 };
 
 static const OptRow controls_rows[] = {
-	{ "camera.mouse-sensitivity", "Mouse sensitivity", 0.05, 0 },
-	{ "camera.invert-y", "Invert mouse", 0.0, 0 },
-	{ "controls.head-bobbing", "Head bobbing", 0.0, 0 },
-	{ "controls.toggle-sneak", "Toggle sneak", 0.0, 0 },
-	{ "controls.handedness", "Handedness", 0.0, 0 },
-	{ "controls.weapon-swing-mode", "Weapon swing", 0.0, 0 },
-	{ "controls.weapon-sensitivity", "Swing sensitivity", 0.1, 0 },
-	{ "controls.camera-recoil", "Camera recoil", 0.0, 0 },
-	{ "camera.mode", "Start camera", 0.0, OPT_RESTART },
+	{ "camera.mouse-sensitivity", LF_N("Mouse sensitivity"), 0.05, 0 },
+	{ "camera.invert-y", LF_N("Invert mouse"), 0.0, 0 },
+	{ "controls.head-bobbing", LF_N("Head bobbing"), 0.0, 0 },
+	{ "controls.toggle-sneak", LF_N("Toggle sneak"), 0.0, 0 },
+	{ "controls.handedness", LF_N("Handedness"), 0.0, 0 },
+	{ "controls.weapon-swing-mode", LF_N("Weapon swing"), 0.0, 0 },
+	{ "controls.weapon-sensitivity", LF_N("Swing sensitivity"), 0.1, 0 },
+	{ "controls.camera-recoil", LF_N("Camera recoil"), 0.0, 0 },
+	{ "camera.mode", LF_N("Start camera"), 0.0, OPT_RESTART },
 	/* M7 parity (U7.3) */
-	{ "controls.enable-controller", "Gamepad", 0.0, 0 },
-	{ "controls.joystick-deadzone", "Stick dead zone", 0.05, OPT_PERCENT },
+	{ "controls.enable-controller", LF_N("Gamepad"), 0.0, 0 },
+	{ "controls.joystick-deadzone", LF_N("Stick dead zone"), 0.05, OPT_PERCENT },
 	/* M7 acceptance */
-	{ "controls.mouse-smoothing", "Mouse smoothing", 0.1, OPT_PERCENT },
-	{ "controls.bow-drawback", "Bow drawback", 0.0, 0 },
-	{ "controls.joystick-look-sensitivity", "Stick look speed", 0.1, 0 },
-	{ "controls.joystick-cursor-sensitivity", "Stick pointer speed", 0.1, 0 },
-	{ "controls.joystick-movement-threshold", "Stick full speed at", 0.05, OPT_PERCENT },
+	{ "controls.mouse-smoothing", LF_N("Mouse smoothing"), 0.1, OPT_PERCENT },
+	{ "controls.bow-drawback", LF_N("Bow drawback"), 0.0, 0 },
+	{ "controls.joystick-look-sensitivity", LF_N("Stick look speed"), 0.1, 0 },
+	{ "controls.joystick-cursor-sensitivity", LF_N("Stick pointer speed"), 0.1, 0 },
+	{ "controls.joystick-movement-threshold", LF_N("Stick full speed at"), 0.05, OPT_PERCENT },
 	{ NULL, NULL, 0.0, 0 }
 };
 
 static const OptRow gameplay_rows[] = {
-	{ "start.in-dungeon", "Start in dungeon", 0.0, 0 },
-	{ "start.skip-intro", "Skip intro and title", 0.0, 0 },
-	{ "start.skip-chargen", "Random character", 0.0, 0 },
-	{ "start.quick-character", "Quick-start character", 0.0, 0 },
-	{ "start.cell-x", "Start cell X", 1.0, 0 },
-	{ "start.cell-y", "Start cell Y", 1.0, 0 },
-	{ "start.tutorial", "Tutorial", 0.0, 0 },
+	{ "start.in-dungeon", LF_N("Start in dungeon"), 0.0, 0 },
+	{ "start.skip-intro", LF_N("Skip intro and title"), 0.0, 0 },
+	{ "start.skip-chargen", LF_N("Random character"), 0.0, 0 },
+	{ "start.quick-character", LF_N("Quick-start character"), 0.0, 0 },
+	{ "start.cell-x", LF_N("Start cell X"), 1.0, 0 },
+	{ "start.cell-y", LF_N("Start cell Y"), 1.0, 0 },
+	{ "start.tutorial", LF_N("Tutorial"), 0.0, 0 },
 	/* M7 parity (U7.3) */
-	{ "ui.illegal-rest-warning", "Illegal rest warning", 0.0, 0 },
-	{ "ui.dungeon-exit-wagon-prompt", "Wagon at dungeon exits", 0.0, 0 },
+	{ "ui.illegal-rest-warning", LF_N("Illegal rest warning"), 0.0, 0 },
+	{ "ui.dungeon-exit-wagon-prompt", LF_N("Wagon at dungeon exits"), 0.0, 0 },
 	/* post-M7: the large HUD's placement (the video page is full) */
-	{ "ui.large-hud-docked", "Dock large HUD", 0.0, 0 },
-	{ "ui.large-hud-undocked-scale", "Undocked HUD size", 0.05, OPT_PERCENT },
-	{ "ui.large-hud-undocked-alignment", "Undocked HUD place", 0.0, 0 },
-	{ "ui.large-hud-undocked-offset-weapon", "Weapon above HUD", 0.0, 0 },
+	{ "ui.large-hud-docked", LF_N("Dock large HUD"), 0.0, 0 },
+	{ "ui.large-hud-undocked-scale", LF_N("Undocked HUD size"), 0.05, OPT_PERCENT },
+	{ "ui.large-hud-undocked-alignment", LF_N("Undocked HUD place"), 0.0, 0 },
+	{ "ui.large-hud-undocked-offset-weapon", LF_N("Weapon above HUD"), 0.0, 0 },
 	{ NULL, NULL, 0.0, 0 }
 };
 
 static const OptRow enhancement_rows[] = {
-	{ "enhancements.dungeon-ambient-light-scale", "Dungeon light", 0.1, OPT_PERCENT },
-	{ "enhancements.night-ambient-light-scale", "Night light", 0.1, OPT_PERCENT },
-	{ "enhancements.player-torch-light-scale", "Torch light", 0.1, OPT_PERCENT },
-	{ "enhancements.player-torch-from-items", "Torch needs an item", 0.0, 0 },
-	{ "enhancements.loiter-limit-hours", "Loiter limit (hours)", 1.0, 0 },
-	{ "enhancements.enemy-infighting", "Enemy infighting", 0.0, 0 },
-	{ "enhancements.enhanced-combat-ai", "Enhanced combat AI", 0.0, 0 },
+	{ "enhancements.dungeon-ambient-light-scale", LF_N("Dungeon light"), 0.1, OPT_PERCENT },
+	{ "enhancements.night-ambient-light-scale", LF_N("Night light"), 0.1, OPT_PERCENT },
+	{ "enhancements.player-torch-light-scale", LF_N("Torch light"), 0.1, OPT_PERCENT },
+	{ "enhancements.player-torch-from-items", LF_N("Torch needs an item"), 0.0, 0 },
+	{ "enhancements.loiter-limit-hours", LF_N("Loiter limit (hours)"), 1.0, 0 },
+	{ "enhancements.enemy-infighting", LF_N("Enemy infighting"), 0.0, 0 },
+	{ "enhancements.enhanced-combat-ai", LF_N("Enhanced combat AI"), 0.0, 0 },
 	/* M7 parity (U7.3) */
-	{ "enhancements.near-death-warning", "Near-death warning", 0.0, 0 },
+	{ "enhancements.near-death-warning", LF_N("Near-death warning"), 0.0, 0 },
 	/* M7 acceptance */
-	{ "enhancements.bow-left-hand-with-switching", "Bow in left hand", 0.0, 0 },
+	{ "enhancements.bow-left-hand-with-switching", LF_N("Bow in left hand"), 0.0, 0 },
 	/* post-M7: Daggerfall Unity's dungeon options */
-	{ "video.dungeon-textures", "Dungeon textures", 0.0, 0 },
-	{ "enhancements.smaller-dungeons", "Smaller dungeons", 0.0, 0 },
-	{ "enhancements.alternate-random-enemy-selection", "Varied random enemies", 0.0, 0 },
+	{ "video.dungeon-textures", LF_N("Dungeon textures"), 0.0, 0 },
+	{ "enhancements.smaller-dungeons", LF_N("Smaller dungeons"), 0.0, 0 },
+	{ "enhancements.alternate-random-enemy-selection", LF_N("Varied random enemies"), 0.0, 0 },
 	{ NULL, NULL, 0.0, 0 }
 };
 
@@ -358,7 +358,7 @@ row_value_text(
 	g_value_init(&value, pspec->value_type);
 	g_object_get_property(G_OBJECT(config), pspec->name, &value);
 	if (G_VALUE_HOLDS_BOOLEAN(&value)) {
-		text = g_strdup(g_value_get_boolean(&value) ? "On" : "Off");
+		text = g_strdup(g_value_get_boolean(&value) ? LF_N("On") : LF_N("Off"));
 	} else if (G_VALUE_HOLDS_INT(&value)) {
 		text = g_strdup_printf("%d", g_value_get_int(&value));
 	} else if (G_VALUE_HOLDS_DOUBLE(&value)) {
@@ -376,7 +376,7 @@ row_value_text(
 
 		string = g_value_get_string(&value);
 		if (string == NULL)
-			text = g_strdup("Auto");
+			text = g_strdup(LF_N("Auto"));
 		else
 			text = g_path_get_basename(string);
 	} else {
@@ -599,11 +599,11 @@ commit(
 		g_autofree gchar *line = NULL;
 
 		g_warning("options: %s", error->message);
-		line = g_strdup_printf("Not saved: %s", error->message);
+		line = g_strdup_printf(LF_TR("Not saved: %s"), error->message);
 		set_status(st, line);
 		return;
 	}
-	set_status(st, note != NULL ? note : "Saved.");
+	set_status(st, note != NULL ? note : LF_N("Saved."));
 }
 
 /* ------------------------------------------------------------------ */
@@ -617,29 +617,29 @@ typedef struct {
 } KeyCode;
 
 static const KeyCode key_codes[] = {
-	{ GRL_KEY_SPACE, "Space" }, { GRL_KEY_ESCAPE, "Escape" }, { GRL_KEY_ENTER, "Enter" },
-	{ GRL_KEY_TAB, "Tab" }, { GRL_KEY_BACKSPACE, "Backspace" }, { GRL_KEY_INSERT, "Insert" },
-	{ GRL_KEY_DELETE, "Delete" }, { GRL_KEY_RIGHT, "Right" }, { GRL_KEY_LEFT, "Left" },
-	{ GRL_KEY_DOWN, "Down" }, { GRL_KEY_UP, "Up" }, { GRL_KEY_PAGE_UP, "PageUp" },
-	{ GRL_KEY_PAGE_DOWN, "PageDown" }, { GRL_KEY_HOME, "Home" }, { GRL_KEY_END, "End" },
-	{ GRL_KEY_CAPS_LOCK, "CapsLock" }, { GRL_KEY_PAUSE, "Pause" },
+	{ GRL_KEY_SPACE, LF_N("Space") }, { GRL_KEY_ESCAPE, LF_N("Escape") }, { GRL_KEY_ENTER, LF_N("Enter") },
+	{ GRL_KEY_TAB, LF_N("Tab") }, { GRL_KEY_BACKSPACE, LF_N("Backspace") }, { GRL_KEY_INSERT, LF_N("Insert") },
+	{ GRL_KEY_DELETE, LF_N("Delete") }, { GRL_KEY_RIGHT, LF_N("Right") }, { GRL_KEY_LEFT, LF_N("Left") },
+	{ GRL_KEY_DOWN, LF_N("Down") }, { GRL_KEY_UP, LF_N("Up") }, { GRL_KEY_PAGE_UP, "PageUp" },
+	{ GRL_KEY_PAGE_DOWN, "PageDown" }, { GRL_KEY_HOME, LF_N("Home") }, { GRL_KEY_END, LF_N("End") },
+	{ GRL_KEY_CAPS_LOCK, "CapsLock" }, { GRL_KEY_PAUSE, LF_N("Pause") },
 	{ GRL_KEY_LEFT_SHIFT, "LeftShift" }, { GRL_KEY_RIGHT_SHIFT, "RightShift" },
 	{ GRL_KEY_LEFT_CONTROL, "LeftControl" }, { GRL_KEY_RIGHT_CONTROL, "RightControl" },
 	{ GRL_KEY_LEFT_ALT, "LeftAlt" }, { GRL_KEY_RIGHT_ALT, "RightAlt" },
-	{ GRL_KEY_APOSTROPHE, "Apostrophe" }, { GRL_KEY_COMMA, "Comma" },
-	{ GRL_KEY_MINUS, "Minus" }, { GRL_KEY_PERIOD, "Period" }, { GRL_KEY_SLASH, "Slash" },
-	{ GRL_KEY_SEMICOLON, "Semicolon" }, { GRL_KEY_EQUAL, "Equal" },
-	{ GRL_KEY_LEFT_BRACKET, "LeftBracket" }, { GRL_KEY_BACKSLASH, "Backslash" },
-	{ GRL_KEY_RIGHT_BRACKET, "RightBracket" }, { GRL_KEY_GRAVE, "Grave" },
-	{ GRL_KEY_KP_ENTER, "KPEnter" }, { GRL_KEY_KP_ADD, "KPAdd" },
-	{ GRL_KEY_KP_SUBTRACT, "KPSubtract" }
+	{ GRL_KEY_APOSTROPHE, LF_N("Apostrophe") }, { GRL_KEY_COMMA, LF_N("Comma") },
+	{ GRL_KEY_MINUS, LF_N("Minus") }, { GRL_KEY_PERIOD, LF_N("Period") }, { GRL_KEY_SLASH, LF_N("Slash") },
+	{ GRL_KEY_SEMICOLON, LF_N("Semicolon") }, { GRL_KEY_EQUAL, LF_N("Equal") },
+	{ GRL_KEY_LEFT_BRACKET, "LeftBracket" }, { GRL_KEY_BACKSLASH, LF_N("Backslash") },
+	{ GRL_KEY_RIGHT_BRACKET, "RightBracket" }, { GRL_KEY_GRAVE, LF_N("Grave") },
+	{ GRL_KEY_KP_ENTER, LF_N("KPEnter") }, { GRL_KEY_KP_ADD, LF_N("KPAdd") },
+	{ GRL_KEY_KP_SUBTRACT, LF_N("KPSubtract") }
 };
 
 /* typed punctuation -> key names */
 static const KeyCode typed_keys[] = {
-	{ ' ', "Space" }, { '\'', "Apostrophe" }, { ',', "Comma" }, { '-', "Minus" },
-	{ '.', "Period" }, { '/', "Slash" }, { ';', "Semicolon" }, { '=', "Equal" },
-	{ '[', "LeftBracket" }, { '\\', "Backslash" }, { ']', "RightBracket" }, { '`', "Grave" }
+	{ ' ', LF_N("Space") }, { '\'', LF_N("Apostrophe") }, { ',', LF_N("Comma") }, { '-', LF_N("Minus") },
+	{ '.', LF_N("Period") }, { '/', LF_N("Slash") }, { ';', LF_N("Semicolon") }, { '=', LF_N("Equal") },
+	{ '[', "LeftBracket" }, { '\\', LF_N("Backslash") }, { ']', "RightBracket" }, { '`', LF_N("Grave") }
 };
 
 /* the configuration name of a raylib key code, or NULL */
@@ -725,7 +725,7 @@ begin_capture(
 
 	end_capture(st);
 	st->capture = g_strdup(action);
-	line = g_strdup_printf("Press a key for %s (Escape cancels, Backspace unbinds).", action);
+	line = g_strdup_printf(LF_TR("Press a key for %s (Escape cancels, Backspace unbinds)."), action);
 	set_status(st, line);
 	session = lf_ui_windows_get_session(w);
 	hooks = session != NULL ? lf_session_get_hooks(session) : NULL;
@@ -805,7 +805,7 @@ capture_key(
 	config = lf_session_get_config(session);
 
 	if (strcmp(name, "Escape") == 0) {
-		set_status(st, "Cancelled.");
+		set_status(st, LF_N("Cancelled."));
 		return TRUE;
 	}
 	if (strcmp(name, "Backspace") == 0) {
@@ -815,7 +815,7 @@ capture_key(
 		 * as "[]", which overrides a default binding) */
 		lf_config_set_binding(config, action, none);
 		g_hash_table_add(st->edited_actions, g_strdup(action));
-		note = g_strdup_printf("%s is unbound; saved.", action);
+		note = g_strdup_printf(LF_TR("%s is unbound; saved."), action);
 		commit(st, config, note);
 		return TRUE;
 	}
@@ -833,9 +833,9 @@ capture_key(
 
 	also = conflicts(config, action, name);
 	if (also != NULL)
-		note = g_strdup_printf("%s: %s (also %s); saved.", action, name, also);
+		note = g_strdup_printf(LF_TR("%s: %s (also %s); saved."), action, name, also);
 	else
-		note = g_strdup_printf("%s: %s; saved.", action, name);
+		note = g_strdup_printf(LF_TR("%s: %s; saved."), action, name);
 	commit(st, config, note);
 	return TRUE;
 }
@@ -938,8 +938,8 @@ refresh(LfUiWindows *w)
 	lf_ui_win_set_shown(w, "OptionsWindowScrollDown", st->scroll + OPT_ROWS < count);
 	lf_ui_win_set_text(w, "OptionsWindowStatus", st->status);
 	lf_ui_win_set_text(w, "OptionsWindowNote",
-	                   restart ? "* takes effect on the next start" :
-	                   rows == NULL ? "Click an action, then press its new key." : NULL);
+	                   restart ? LF_N("* takes effect on the next start") :
+	                   rows == NULL ? LF_N("Click an action, then press its new key.") : NULL);
 }
 
 /* ------------------------------------------------------------------ */
@@ -970,7 +970,7 @@ options_action(
 	/* a click anywhere ends a capture that is waiting */
 	if (st->capture != NULL && kind != OPT_ID_ROW) {
 		end_capture(st);
-		set_status(st, "Cancelled.");
+		set_status(st, LF_N("Cancelled."));
 	}
 
 	switch (kind) {
@@ -1191,7 +1191,7 @@ lf_ui_options_window_create(
 	if (child != NULL) {
 		lf_ui_frame_set_point(child, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, 4.0f);
 		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_CENTER);
-		lf_ui_font_string_set_text(LF_UI_FONT_STRING(child), "Options");
+		lf_ui_font_string_set_text(LF_UI_FONT_STRING(child), LF_N("Options"));
 	}
 
 	for (i = 0; i < OPT_PAGE_COUNT; i++) {
@@ -1251,7 +1251,7 @@ lf_ui_options_window_create(
 	if (child != NULL)
 		lf_ui_frame_set_point(child, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT,
 		                      OPT_ROW_X, 186.0f);
-	make_button(w, panel, "OptionsWindowClose", 258.0f, 184.0f, 50.0f, 11.0f, "Close",
+	make_button(w, panel, "OptionsWindowClose", 258.0f, 184.0f, 50.0f, 11.0f, LF_N("Close"),
 	            LF_UI_POINT_CENTER, OPT_ID_CLOSE, &local);
 
 	if (root != NULL) {

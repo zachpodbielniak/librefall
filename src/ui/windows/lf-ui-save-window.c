@@ -73,7 +73,7 @@ format_game_time(gint64 seconds)
 
 	time = lf_world_time_new();
 	lf_world_time_from_seconds(time, seconds > 0 ? (guint64)seconds : 0);
-	return g_strdup_printf("3E %d, month %d day %d, %02d:%02d",
+	return g_strdup_printf(LF_TR("3E %d, month %d day %d, %02d:%02d"),
 	                       lf_world_time_get_year(time), lf_world_time_get_month(time) + 1,
 	                       lf_world_time_get_day(time) + 1, lf_world_time_get_hour(time),
 	                       lf_world_time_get_minute(time));
@@ -102,10 +102,10 @@ lf_ui_save_window_refresh(LfUiWindows *w)
 	guint count;
 	guint i;
 
-	lf_ui_win_set_text(w, "SaveLoadWindowPrompt", w->save_mode ? "Save Game" : "Load Game");
+	lf_ui_win_set_text(w, "SaveLoadWindowPrompt", w->save_mode ? LF_N("Save Game") : LF_N("Load Game"));
 	button = lf_ui_win_get(w, "SaveLoadWindowGo", LF_TYPE_UI_BUTTON);
 	if (button != NULL)
-		lf_ui_button_set_text(LF_UI_BUTTON(button), w->save_mode ? "Save" : "Load");
+		lf_ui_button_set_text(LF_UI_BUTTON(button), w->save_mode ? LF_N("Save") : LF_N("Load"));
 
 	/* the name field only matters when saving; a caret shows it takes keys */
 	lf_ui_win_set_shown(w, "SaveLoadWindowNameBackground", w->save_mode);
@@ -154,7 +154,7 @@ lf_ui_save_window_refresh(LfUiWindows *w)
 		g_autofree gchar *game = NULL;
 		g_autofree gchar *real = NULL;
 
-		who = g_strdup_printf("%s, level %d", slot->character_name != NULL ?
+		who = g_strdup_printf(LF_TR("%s, level %d"), slot->character_name != NULL ?
 		                      slot->character_name : "?", slot->level);
 		game = format_game_time(slot->game_time);
 		real = format_real_time(slot->real_time);
@@ -163,7 +163,7 @@ lf_ui_save_window_refresh(LfUiWindows *w)
 		lf_ui_win_set_text(w, "SaveLoadWindowDetail3", game);
 		lf_ui_win_set_text(w, "SaveLoadWindowDetail4", real);
 	} else {
-		lf_ui_win_set_text(w, "SaveLoadWindowDetail1", count == 0 ? "No saved games." : NULL);
+		lf_ui_win_set_text(w, "SaveLoadWindowDetail1", count == 0 ? LF_N("No saved games.") : NULL);
 		lf_ui_win_set_text(w, "SaveLoadWindowDetail2", NULL);
 		lf_ui_win_set_text(w, "SaveLoadWindowDetail3", NULL);
 		lf_ui_win_set_text(w, "SaveLoadWindowDetail4", NULL);
@@ -191,9 +191,9 @@ lf_ui_save_window_refresh(LfUiWindows *w)
 	/* confirmation */
 	lf_ui_win_set_shown(w, "SaveLoadWindowConfirm", w->confirm != LF_UI_WIN_CONFIRM_NONE);
 	if (w->confirm == LF_UI_WIN_CONFIRM_DELETE)
-		lf_ui_win_set_text(w, "SaveLoadWindowConfirmText", "Delete this save?");
+		lf_ui_win_set_text(w, "SaveLoadWindowConfirmText", LF_N("Delete this save?"));
 	else if (w->confirm == LF_UI_WIN_CONFIRM_OVERWRITE)
-		lf_ui_win_set_text(w, "SaveLoadWindowConfirmText", "Overwrite this save?");
+		lf_ui_win_set_text(w, "SaveLoadWindowConfirmText", LF_N("Overwrite this save?"));
 }
 
 void
@@ -313,7 +313,7 @@ do_save(
 	session = lf_ui_windows_get_session(w);
 	saves = session != NULL ? lf_session_get_save_game(session) : NULL;
 	if (saves == NULL) {
-		set_status(w, "There is no game to save.");
+		set_status(w, LF_N("There is no game to save."));
 		return;
 	}
 	description = save_description(w);
@@ -342,7 +342,7 @@ do_save(
 		return;
 	}
 	lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_SAVE);
-	lf_session_post_message(session, "Game saved.");
+	lf_session_post_message(session, LF_N("Game saved."));
 }
 
 static void
@@ -356,13 +356,13 @@ do_load(LfUiWindows *w)
 
 	slot = selected_slot(w);
 	if (slot == NULL) {
-		set_status(w, "Select a saved game first.");
+		set_status(w, LF_N("Select a saved game first."));
 		return;
 	}
 	session = lf_ui_windows_get_session(w);
 	saves = session != NULL ? lf_session_get_save_game(session) : NULL;
 	if (saves == NULL) {
-		set_status(w, "There is no game to load into.");
+		set_status(w, LF_N("There is no game to load into."));
 		return;
 	}
 	slot_name = g_strdup(slot->slot);
@@ -688,7 +688,7 @@ lf_ui_save_window_create(
 	       SAVE_SCROLL_UP, &local);
 	button(w, list, "SaveLoadWindowScrollDown", "+", 94.0f, 121.0f, 5.0f, 10.0f, name_color,
 	       SAVE_SCROLL_DOWN, &local);
-	button(w, list, "SaveLoadWindowDelete", "Delete", 51.0f, 132.0f, 48.0f, 8.0f,
+	button(w, list, "SaveLoadWindowDelete", LF_N("Delete"), 51.0f, 132.0f, 48.0f, 8.0f,
 	       cancel_color, SAVE_DELETE, &local);
 
 	/* details of the selection and the status line */
@@ -702,9 +702,9 @@ lf_ui_save_window_create(
 	}
 	label(w, main_panel, "SaveLoadWindowStatus", 108.0f, 124.0f, &local);
 
-	button(w, main_panel, "SaveLoadWindowGo", "Save", 108.0f, 150.0f, 40.0f, 16.0f, go_color,
+	button(w, main_panel, "SaveLoadWindowGo", LF_N("Save"), 108.0f, 150.0f, 40.0f, 16.0f, go_color,
 	       SAVE_GO, &local);
-	button(w, main_panel, "SaveLoadWindowCancel", "Cancel", 236.0f, 150.0f, 40.0f, 16.0f,
+	button(w, main_panel, "SaveLoadWindowCancel", LF_N("Cancel"), 236.0f, 150.0f, 40.0f, 16.0f,
 	       cancel_color, SAVE_CANCEL, &local);
 
 	/* the confirmation box over everything */
@@ -720,9 +720,9 @@ lf_ui_save_window_create(
 		lf_ui_frame_set_point(frame, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, 6.0f);
 		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(frame), LF_UI_JUSTIFY_CENTER);
 	}
-	button(w, box, "SaveLoadWindowConfirmYes", "Yes", 20.0f, 22.0f, 40.0f, 12.0f, go_color,
+	button(w, box, "SaveLoadWindowConfirmYes", LF_N("Yes"), 20.0f, 22.0f, 40.0f, 12.0f, go_color,
 	       SAVE_CONFIRM_YES, &local);
-	button(w, box, "SaveLoadWindowConfirmNo", "No", 80.0f, 22.0f, 40.0f, 12.0f, cancel_color,
+	button(w, box, "SaveLoadWindowConfirmNo", LF_N("No"), 80.0f, 22.0f, 40.0f, 12.0f, cancel_color,
 	       SAVE_CONFIRM_NO, &local);
 
 	if (local != NULL) {
