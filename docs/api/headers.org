@@ -42,6 +42,12 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =actionbar/lf-player-actions.h= | [[file:../ui/action-bars.org][ui/action-bars.org]] |
 | =actionbar/lf-key-bindings.h= | [[file:../ui/key-bindings.org][ui/key-bindings.org]] |
 
+* =src/agent/=
+
+| Header | Documented in |
+|--------+---------------|
+| =agent/lf-agent.h= | [[file:../mods/agent.org][mods/agent.org]] |
+
 * =src/assets/=
 
 | Header | Documented in |
@@ -277,6 +283,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =mod/lf-mod-host.h= | [[file:../mods/overview.org][mods/overview.org]] |
+| =mod/lf-mod-settings.h= | [[file:../mods/settings.org][mods/settings.org]] |
 
 * =src/physics/=
 
@@ -319,6 +326,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =rules/lf-formulas.h= | [[file:../rules/formulas.org][rules/formulas.org]] |
+| =rules/lf-formula-hooks.h= | [[file:../rules/formula-hooks.org][rules/formula-hooks.org]] |
 | =rules/lf-name-generator.h= | [[file:../rules/names.org][rules/names.org]] |
 | =rules/lf-random.h= | [[file:../rules/random.org][rules/random.org]] |
 | =rules/lf-tables.h= | [[file:../rules/tables.org][rules/tables.org]] |
@@ -520,6 +528,12 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =ui/windows/merchant/lf-ui-merchant-window.h= | [[file:../economy/windows.org][economy/windows.org]] |
+
+* =src/ui/windows/mods/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/mods/lf-ui-mod-settings-window.h= | [[file:../mods/settings.org][mods/settings.org]] |
 
 * =src/ui/windows/parity/=
 

@@ -68,7 +68,7 @@ These start a viewer of a place instead of a game (no character, no quests):
 
 | Option | Effect |
 |--------+--------|
-| =--list-mods= | load the mods, print id, version, type and state, and exit |
+| =--list-mods= | load the mods, print id, version, type and state (built-in mods marked =[built-in]=, =[built-in, off]= until switched on), and exit |
 | =--no-mods= | start without any mod or UI addon |
 | =--list-features= | list the optional features with their state and exit |
 

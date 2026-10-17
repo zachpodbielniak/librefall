@@ -237,9 +237,9 @@ Daggerfall Unity's optional gameplay enhancements and librefall's own, each name
 |-----+---------+--------+---------|
 | =enhancements.enemy-infighting= | =true= | boolean | Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting) |
 | =enhancements.enhanced-combat-ai= | =true= | boolean | Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI) |
-| =enhancements.dungeon-ambient-light-scale= | =1= | 0 .. 1 | Scale of the ambient light inside dungeons (0: only torches and light sources) |
+| =enhancements.dungeon-ambient-light-scale= | =1= | 0 .. 4 | Scale of the ambient light inside dungeons (0: only torches and light sources, 1: classic, above: brighter) |
 | =enhancements.night-ambient-light-scale= | =1= | 0 .. 1 | Scale of the exterior ambient light at night |
-| =enhancements.player-torch-light-scale= | =1= | 0 .. 1 | Scale of the light the player carries in dungeons and at night (0: none) |
+| =enhancements.player-torch-light-scale= | =1= | 0 .. 4 | Scale of the light the player carries in dungeons and at night (0: none, 1: classic, above: farther) |
 | =enhancements.player-torch-from-items= | =false= | boolean | The player's light needs an equipped light source item (torch, lantern, candle) instead of always being on |
 | =enhancements.loiter-limit-hours= | =3= | 1 .. 999 | Longest loiter of the rest window, in hours |
 | =enhancements.spell-lighting= | =true= | boolean | Spell missiles, impacts and the casting hand give light (Daggerfall Unity's EnableSpellLighting) |
@@ -314,6 +314,7 @@ Mods and UI addons ([[file:mods.org][mods.org]]).  =--no-mods= turns everything 
 | =mods.enabled= | =true= | boolean | Load mods at startup |
 | =mods.search-paths= | =[]= | list of strings | Extra mod directories (searched after $XDG_DATA_HOME/librefall/mods) |
 | =mods.disabled= | =[]= | list of strings | Mod ids that are never loaded |
+| =mods.builtin-enabled= | =[]= | list of strings | Built-in mods (shipped in data/mods) that are switched on; the others stay off ([[file:mods.org][mods.org]], "Built-in mods") |
 
 ** =debug=
 

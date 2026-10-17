@@ -1,0 +1,75 @@
+#+title: Mod settings
+#+description: Per-mod settings: the settings schema in mod.yaml, validation, the values file per profile, lf.mod.* and the change notification, the settings window the Mods page opens (M8, U8.7)
+#+authors: Zach Podbielniak
+#+categories: librefall mods settings
+#+created: 2026-10-17T20:00:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+A mod declares the knobs it offers the player in its manifest; the player changes them in the mod's settings window (the Mods page opens it) and scripts read them with =lf.mod.setting()=.  The values are the player's, kept apart from the mods (a reinstalled mod keeps them) in the account's config directory, which profiles (U8.6) redirect.
+
+* The schema
+
+=settings:= is a list in =mod.yaml= ([[file:manifest.org][manifest.org]]):
+
+#+begin_src yaml
+settings:
+  - name: multiplier        # [a-z0-9_-]+, unique in the mod
+    type: float             # bool, int, float, string, enum
+    default: 2              # optional: false, 0 (or min), "", the first choice
+    min: 1                  # int and float only, optional
+    max: 10
+    label: "Gold found"     # what the window shows (the name without one)
+    description: "How many times the classic gold a loot roll gives."
+  - name: mode
+    type: enum
+    choices: [piles, bodies, both]
+    default: both
+#+end_src
+
+=LfModHost= checks every discovered mod's schema at =lf_mod_host_discover()= (=lf_mod_settings_parse_schema()=): a schema that is not a list, an entry that is not a mapping, a missing or malformed or duplicated name, an unknown =type=, an unknown key (a typo), a default that does not fit its type, range or choices, =min= above =max=, =min= / =max= on something other than a number, =choices= on something other than an enum, an enum without choices or with a choice twice: each fails the mod with a =GError= (=LF_ERROR_INVALID_DATA=, the mod's state is =failed= in =--list-mods= and =lf_mod_host_load_all()= reports it).  Mods without =settings:= have none.  A disabled mod's schema is checked too: the Mods page shows a mod's settings before it is switched on.
+
+* Values
+
+=LfModSettings= (=src/mod/lf-mod-settings.h=) holds one schema per mod (=LfModSetting=, reference-counted boxed: name, =LfModSettingKind=, label, description, default, range, choices) and the current values as =GVariant= of the setting's own type (=b=, =x=, =d=, =s=).  =lf_mod_settings_set_value()= converts what it is given (an integer is a fine float, a whole float a fine int, text is parsed: =true=/=yes=/=on=/=1=, numbers, a choice) and refuses a wrong type, a value out of range or not among the choices (=LF_ERROR_INVALID_DATA=; an unknown setting =LF_ERROR_NOT_FOUND=), changing nothing.  =lf_mod_settings_reset()= restores defaults.  The mod host owns the store (=lf_mod_host_get_settings()=).
+
+* The file
+
+=$XDG_CONFIG_HOME/librefall/mod-settings.yaml= (=lf_mod_settings_get_default_path()= over =lf_fs_get_account_config_dir()=, the one function U8.6's profiles redirect), written after every change:
+
+#+begin_src yaml
+version: 1
+mods:
+  more-gold:
+    multiplier: "3"
+#+end_src
+
+Only values that differ from their defaults are written.  Loading checks the whole file before applying anything (a malformed file or a newer =version= is refused and the values stay); a stored value that no longer fits its schema falls back to the default; values of mods the host has not seen (removed, or not installed yet) are kept and written back, and apply when the mod comes back.
+
+* Notifications
+
+A change that alters a value emits =LfModSettings::changed= (mod, name) and the broadcast hook =mod-setting-changed= (fields =mod=, =name=, =value= as text, =type=).  =lf.mod.on_setting(function)= connects a handler of the calling mod that is called with the setting's name for changes of that mod only.
+
+* Scripts: lf.mod
+
+See [[file:scripting-api.org][scripting-api.org]] ("lf.mod").  =mod= defaults to the calling mod:
+
+| Function | Returns |
+|----------+---------|
+| =setting(name[, mod])= | the value (boolean, number, string), =nil= for an unknown setting |
+| =set_setting(name, value[, mod])= | =true=; raises on a refusal |
+| =reset_setting([name[, mod]])= | =true= (=nil=: every setting of the mod) |
+| =settings([mod])= | the declared names, comma separated, in order |
+| =setting_type(name[, mod])=, =setting_default(name[, mod])= | the kind's nick, the default |
+| =on_setting(function[, priority])= | a handler id (=lf.off(id)=) |
+| =open_settings([mod])= | the window opened (windowed game) |
+
+* The settings window
+
+=lf_ui_mod_settings_window_open(ui, mod_id)= (=src/ui/windows/mods/lf-ui-mod-settings-window.h=, window kind =mod-settings=) shows one mod's settings on the classic 320x200 panel: ten rows a page with the label and the value; a bool toggles and an enum cycles on a click of its value, numbers step with "-" and "+" (1 for ints, a twentieth of the range for floats, kept inside it), text is shown only (scripts and the file change it); the status line shows the description of the row clicked last or why a change was refused; Previous / Next pages, Reset, Close.  The game hands the mod host's store to it (=lf_game_set_mod_host()=); it is built the first time it opens.  =lf_ui_mod_settings_window_click()= and =_get_row()= drive it from tests.
+
+* Tests
+
+=tests/test-mod-settings.c=: a schema of every kind, 22 broken schemas (each a =GError=, nothing registered), values, conversions, refusals and notifications, the file (only changed values, waiting values of unknown mods, a stored value out of range, a malformed file and a newer version refused), the host (a broken schema fails its mod, =lf.mod.*= in a Lua mod, a change from outside reaching =on_setting=), the window (steps, toggles, cycles, reset, close).

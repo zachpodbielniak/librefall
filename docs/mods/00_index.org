@@ -3,10 +3,13 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
 #+version: 0.2.0
 
 - [[file:overview.org][overview.org]]: search paths, load order, overlays, hook ownership, backends, unloading, =--list-mods=
 - [[file:manifest.org][manifest.org]]: every =mod.yaml= key and mod type
 - [[file:scripting-api.org][scripting-api.org]]: the =lf.*= functions and how hook events reach each scripting backend
+- [[file:settings.org][settings.org]]: per-mod settings (the schema in =mod.yaml=, the values file, =lf.mod=, the settings window; M8)
+- [[file:builtin-mods.org][builtin-mods.org]]: the built-in mods of =data/mods= and =mods.builtin-enabled= (M8)
+- [[file:agent.org][agent.org]]: =LfAgent=, =lf.agent=, every =lf.player= action and "play itself" (M8)
 - Example mods: =data/mods/example-lua=, =data/mods/example-python=, =data/mods/example-crispy= (each with a =README.org=)
