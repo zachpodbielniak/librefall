@@ -69,6 +69,9 @@
 /* how often the fight picks its target, in seconds */
 #define RETARGET_SECONDS (0.5)
 
+/* a foe not hurt for this long is given up on (out of reach: a flyer) */
+#define FOE_GIVE_UP_SECONDS (20.0)
+
 /* the loot goal takes from a pile within this distance */
 #define LOOT_REACH (1.5f)
 
@@ -126,6 +129,9 @@ struct _LfAgent {
 	/* --- fights and loot --- */
 	LfEntity      *foe;            /* owned, nullable */
 	gdouble        retarget;
+	gdouble        foe_time;       /* seconds since the foe was last hurt */
+	gint           foe_health;     /* its health then */
+	GHashTable    *ignored_foes;   /* LfEntity* given up on in this fight */
 	guint          swing;
 	guint          kills;
 	GHashTable    *looted_piles;   /* load ids (guint64*) taken from */
@@ -229,6 +235,7 @@ begin(
 	self->elapsed = 0.0;
 	self->retarget = 0.0;
 	self->pile = 0;
+	g_hash_table_remove_all(self->ignored_foes);
 	reset_walker(self);
 	self->space = agent_world(self) != NULL ? lf_world_get_space(agent_world(self)) : LF_SPACE_NONE;
 }
@@ -697,7 +704,8 @@ nearest_foe(LfAgent *self)
 		gfloat distance;
 
 		entity = lf_entity_manager_get_entity(entities, i);
-		if (!LF_IS_ENEMY(entity) || lf_entity_is_dead(entity) || !lf_enemy_is_hostile(LF_ENEMY(entity)))
+		if (!LF_IS_ENEMY(entity) || lf_entity_is_dead(entity) || !lf_enemy_is_hostile(LF_ENEMY(entity)) ||
+		    g_hash_table_contains(self->ignored_foes, entity))
 			continue;
 		lf_entity_get_position(entity, position);
 		distance = flat_distance(feet, position);
@@ -743,12 +751,31 @@ tick_fight(
 		if (foe != self->foe) {
 			g_clear_object(&self->foe);
 			self->foe = foe != NULL ? (LfEntity *)g_object_ref(foe) : NULL;
+			self->foe_time = 0.0;
+			self->foe_health = foe != NULL ? lf_entity_get_health(foe) : 0;
 			reset_walker(self);
 		}
 		self->retarget = RETARGET_SECONDS;
 	}
 	if (self->foe == NULL) {
-		finish(self, LF_AGENT_STATUS_DONE, NULL);
+		g_autofree gchar *message = NULL;
+
+		if (g_hash_table_size(self->ignored_foes) > 0)
+			message = g_strdup_printf("gave up on %u foe(s) out of reach",
+			                          g_hash_table_size(self->ignored_foes));
+		finish(self, LF_AGENT_STATUS_DONE, message);
+		return;
+	}
+
+	/* --- a foe the swings never hurt (a flyer out of reach) is given up on --- */
+	self->foe_time += delta;
+	if (lf_entity_get_health(self->foe) < self->foe_health) {
+		self->foe_health = lf_entity_get_health(self->foe);
+		self->foe_time = 0.0;
+	} else if (self->foe_time > FOE_GIVE_UP_SECONDS) {
+		g_hash_table_add(self->ignored_foes, g_object_ref(self->foe));
+		g_clear_object(&self->foe);
+		self->retarget = 0.0;
 		return;
 	}
 
@@ -1106,6 +1133,7 @@ lf_agent_dispose(GObject *object)
 	self->input_handler = 0;
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->foe);
+	g_hash_table_remove_all(self->ignored_foes);
 	if (self->session != NULL) {
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 		self->session = NULL;
@@ -1123,6 +1151,7 @@ lf_agent_finalize(GObject *object)
 	g_free(self->path);
 	g_free(self->autoplay_owner);
 	g_hash_table_unref(self->looted_piles);
+	g_hash_table_unref(self->ignored_foes);
 	G_OBJECT_CLASS(lf_agent_parent_class)->finalize(object);
 }
 
@@ -1173,6 +1202,7 @@ lf_agent_init(LfAgent *self)
 	self->run = TRUE;
 	self->timeout = LF_AGENT_DEFAULT_TIMEOUT;
 	self->looted_piles = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->ignored_foes = g_hash_table_new_full(g_direct_hash, g_direct_equal, g_object_unref, NULL);
 }
 
 LfAgent *

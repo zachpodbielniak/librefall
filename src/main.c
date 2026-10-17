@@ -966,6 +966,9 @@ print_mods(LfModHost *host)
 
 		lf_mod_host_get_mod_info(host, ids[i], &version, &type, &state, &reason);
 		g_print("%-24s %-10s %-7s %s", ids[i], version != NULL ? version : "-", type, state);
+		/* U8.7: built-in mods (data/mods), off unless mods.builtin-enabled */
+		if (lf_mod_host_is_builtin(host, ids[i]))
+			g_print(" [built-in%s]", lf_mod_host_is_enabled(host, ids[i]) ? "" : ", off");
 		if (reason != NULL)
 			g_print(" (%s)", reason);
 		g_print("\n");
