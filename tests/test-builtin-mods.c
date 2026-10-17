@@ -20,7 +20,7 @@
 
 static const gchar *const builtin_ids[] = {
 	"faster-walking", "sure-lockpicks", "more-gold", "no-fall-damage",
-	"bright-dungeons", "loose-encumbrance", "auto-loot", NULL
+	"bright-dungeons", "loose-encumbrance", "auto-loot", "gear-tiers", NULL
 };
 
 static gboolean
@@ -247,6 +247,41 @@ test_bright_dungeons(void)
 	g_assert_cmpfloat(ambient, ==, 3.0);
 }
 
+/* M11 (U11.1): gear-tiers turns loot.tiers on and follows its settings */
+static void
+test_gear_tiers(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfModHost) host = NULL;
+	g_autoptr(GError) error = NULL;
+	gboolean tiers;
+	gboolean curses;
+
+	if (!lua_available()) {
+		g_test_skip("the lua scripting backend is not built into libregnum");
+		return;
+	}
+	config = lf_config_new();
+	g_object_get(config, "loot-tiers", &tiers, NULL);
+	g_assert_false(tiers);
+	hooks = lf_hook_bus_new();
+	host = bundled_host(config, hooks);
+	lf_mod_host_discover(host, &error);
+	g_assert_true(lf_mod_host_load_all(host, &error));
+	g_assert_false(lf_mod_host_is_loaded(host, "gear-tiers"));
+	g_assert_true(lf_mod_host_set_builtin_enabled(host, "gear-tiers", TRUE, &error));
+	g_assert_no_error(error);
+	g_object_get(config, "loot-tiers", &tiers, "loot-curses", &curses, NULL);
+	g_assert_true(tiers);
+	g_assert_true(curses);
+	g_assert_true(lf_mod_settings_set_text(lf_mod_host_get_settings(host), "gear-tiers", "curses", "false",
+	                                       &error));
+	g_assert_no_error(error);
+	g_object_get(config, "loot-curses", &curses, NULL);
+	g_assert_false(curses);
+}
+
 gint
 main(
 	gint    argc,
@@ -258,5 +293,6 @@ main(
 	g_test_add_func("/builtin-mods/user-shadows", test_user_shadows);
 	g_test_add_func("/builtin-mods/formula-mods", test_formula_mods);
 	g_test_add_func("/builtin-mods/bright-dungeons", test_bright_dungeons);
+	g_test_add_func("/builtin-mods/gear-tiers", test_gear_tiers);
 	return g_test_run();
 }

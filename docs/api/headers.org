@@ -640,3 +640,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =world/lf-world-nature.h= | [[file:../world/terrain.org][world/terrain.org]] |
 | =world/lf-world-time.h= | [[file:../world/terrain.org][world/terrain.org]] |
 | =world/lf-location-alerts.h= | [[file:../world/location-alerts.org][world/location-alerts.org]] |
+| =items/lf-item-tier.h= | [[file:../items/tiers.org][items/tiers.org]] |
+| =gear/lf-gear-table.h= | [[file:../items/tiers.org][items/tiers.org]] |
+| =gear/lf-gear.h= | [[file:../items/tiers.org][items/tiers.org]] |
+| =ui/windows/gear/lf-ui-gear.h= | [[file:../items/tiers.org][items/tiers.org]] |

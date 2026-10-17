@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "saves", "mods", "debug", NULL
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "loot", "saves", "mods", "debug", NULL
 };
 
 enum {
@@ -209,6 +209,15 @@ enum {
 	PROP_EXPLORE_LEVER_ECHO,
 	PROP_EXPLORE_LEVER_ECHO_SECONDS,
 
+	/* loot: (M11, U11.1) */
+	PROP_LOOT_TIERS,
+	PROP_LOOT_DROUGHT_PROTECTION,
+	PROP_LOOT_UNIDENTIFIED,
+	PROP_LOOT_CURSES,
+	PROP_LOOT_CREATURE_THEMES,
+	PROP_LOOT_BEAMS,
+	PROP_LOOT_BANNERS,
+
 	/* saves: */
 	PROP_SAVES_DIR,
 	PROP_SAVES_AUTOSAVE,
@@ -345,7 +354,9 @@ static const DefaultBinding default_bindings[] = {
 	/* M8 (U8.8): a map pin where the player stands, the dungeon sense
 	 * pulse (only with explore.sense-pulse) */
 	{ "map-pin",                  { "Slash", NULL } },
-	{ "sense-pulse",              { "Backslash", NULL } }
+	{ "sense-pulse",              { "Backslash", NULL } },
+	/* M11 (U11.1): the loot codex (with loot.tiers) */
+	{ "loot-codex",               { "Apostrophe", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -2257,6 +2268,73 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_EXPLORE_LEVER_ECHO_SECONDS] = g_param_spec_double("explore-lever-echo-seconds", NULL,
 		"Seconds the lever echo marks what moved (M8)",
 		0.5, 60.0, 5.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-tiers:
+	 *
+	 * Gear tiers on generated loot.
+	 */
+	properties[PROP_LOOT_TIERS] = g_param_spec_boolean("loot-tiers", NULL,
+		"Gear tiers in World of Warcraft's colours on the loot of piles and bodies: item levels, "
+		"affixes, legendaries, sockets, sets, the loot codex and the item services (M11; "
+		"false: Daggerfall's loot)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-drought-protection:
+	 *
+	 * Bad-luck protection for tier rolls.
+	 */
+	properties[PROP_LOOT_DROUGHT_PROTECTION] = g_param_spec_boolean("loot-drought-protection", NULL,
+		"After a run of poor and common drops the odds of better tiers rise until one drops (M11)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-unidentified:
+	 *
+	 * Rare and better pieces drop unidentified.
+	 */
+	properties[PROP_LOOT_UNIDENTIFIED] = g_param_spec_boolean("loot-unidentified", NULL,
+		"Rare, epic and legendary pieces drop unidentified until scried (M11)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-curses:
+	 *
+	 * Cursed finds.
+	 */
+	properties[PROP_LOOT_CURSES] = g_param_spec_boolean("loot-curses", NULL,
+		"Some uncommon, rare and epic finds are cursed until a temple lifts it (M11)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-creature-themes:
+	 *
+	 * Creature-themed loot.
+	 */
+	properties[PROP_LOOT_CREATURE_THEMES] = g_param_spec_boolean("loot-creature-themes", NULL,
+		"Foes drop from their kind's own table (undead, orcs, daedra, people; beasts carry no "
+		"gear) and their signature legendaries (M11)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-beams:
+	 *
+	 * Beams of light over dropped loot.
+	 */
+	properties[PROP_LOOT_BEAMS] = g_param_spec_boolean("loot-beams", NULL,
+		"A beam of light in the best tier's colour over piles and bodies holding uncommon or "
+		"better gear (M11)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-banners:
+	 *
+	 * The pickup banner.
+	 */
+	properties[PROP_LOOT_BANNERS] = g_param_spec_boolean("loot-banners", NULL,
+		"A banner in the tier's colour when a rare or better piece is picked up (M11)",
+		TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:

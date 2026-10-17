@@ -31,6 +31,7 @@ mods:
 | =bright-dungeons= | brighter dungeons and torch | =ambient= float 1 .. 4 (2.5), =torch= float 1 .. 4 (1.5) | sets =enhancements.dungeon-ambient-light-scale= and =enhancements.player-torch-light-scale= (whose range reaches 4 since U8.7), again on every setting change (=lf.mod.on_setting=) |
 | =loose-encumbrance= | carry more | =multiplier= float 1 .. 10 (2) | =formula-encumbrance= |
 | =auto-loot= | takes everything from bodies and treasure piles within reach | =interval= float 0.1 .. 5 (0.5) seconds | =post-update= and =lf.player.loot()= (never dropped items, shop shelves or house furniture) |
+| =gear-tiers= | gear tiers on loot (M11 U11.1; [[file:../items/tiers.org][items/tiers.org]]) | =drought=, =curses=, =unidentified=, =beams= bool (true) | sets =loot.tiers= and =loot.drought-protection=, =loot.curses=, =loot.unidentified=, =loot.beams=, again on every setting change; switched off it leaves them until the next start |
 
 Colour and brightness presets of the whole picture are the look options' business (U8.8), not a mod's.  =bright-dungeons= switched off leaves the light options until the next start reads the player's config again.
 

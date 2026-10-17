@@ -115,6 +115,7 @@
 #include "rules/lf-tables.h"
 #include "rules/lf-formulas.h"
 #include "items/lf-item-template-table.h"
+#include "items/lf-item-tier.h"
 #include "items/lf-item.h"
 #include "items/lf-item-collection.h"
 #include "items/lf-equip-table.h"
@@ -456,6 +457,10 @@
 #include "ui/windows/explore/lf-ui-explore.h"
 #include "interact/lf-bulletin-board.h"
 #include "audio/lf-animal-sounds.h"
+/* M11 (U11.1): gear tiers */
+#include "gear/lf-gear-table.h"
+#include "gear/lf-gear.h"
+#include "ui/windows/gear/lf-ui-gear.h"
 
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
