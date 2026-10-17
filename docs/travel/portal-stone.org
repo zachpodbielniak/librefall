@@ -1,0 +1,39 @@
+#+title: The Portal Stone
+#+description: LfPortalStone: a stone that binds up to five places and returns to them
+#+authors: Zach Podbielniak
+#+categories: librefall travel items m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M10 unit U10.2, solo (a party following through it is M16).  =src/travel/lf-portal-stone.{h,c}= is our own variation on Daggerfall Online's Portal Stone (=portalStone.js=, MIT License, Copyright (c) 2026 Lattymoy).  There it is a one-use stone, bought for shards, opening a portal anywhere on the map for a game without fast travel; librefall keeps its fast travel, so the stone is reusable and returns the player to places it was bound to.
+
+* The item
+
+With =travel.portal-stone= a new character carries one (=lf_portal_stone_give()=; scripts may give one at any time): the Diamond's look (gems, index 3) named "Portal Stone", identified, with the custom enchantment =PortalStone= (=LF_PORTAL_STONE_EFFECT_KEY=).  The session registers a magic effect of that key in its effect registry whose "used" payload asks the stone for a place (=LfPortalStone::use-requested=); the stone neither wears nor is spent.  Using it from the inventory (=lf_player_actions_use_item()=) therefore opens the stone's menu.
+
+* Places
+
+Up to =LF_PORTAL_STONE_MAX_BINDS= (five).  =lf_portal_stone_bind_here()= binds the spot the player stands on, named after its map pixel's location or "the wilds of" its region; a pixel already bound and a full stone are refused.  =lf_portal_stone_travel()= carries the player there: =lf_world_teleport_map_pixel()= to the pixel, then the bound spot on its ground; the random encounters skip the moment.  =lf_portal_stone_unbind()= forgets a place.
+
+* The holds
+
+Daggerfall Online's, in its order: alive, under the open sky (the exterior), no hostile foe within =LF_TRAVEL_ENEMY_RANGE=, no journey under way.  Binding asks them too.
+
+* The menu
+
+=src/ui/windows/travel/lf-ui-journey.c=: the message box, one place a page - "Go", "Next", "Bind here", "Close" (with no place yet, "Bind here" and "Close").
+
+* Saved
+
+In the journey's section as =portal= (=a(siidd)=: name, map pixel X and Y, world X and Z), see [[file:realtime.org][realtime.org]].  A new game forgets the places.
+
+* Scripts
+
+=lf.travel.portal_give()=, =portal_bind()= (the index, or the refusal), =portal_count()=, =portal_place(i)=, =portal_go(i)=.
+
+* Tests
+
+=tests/test-journey.c=: the item given once and recognised, binding and the refusal of the same pixel, the use from the pack asking for the menu, away and back to the bound spot, a bad index, the holds (a journey, a dungeon), forgetting a place, the places through the save.

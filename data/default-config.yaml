@@ -132,6 +132,28 @@ travel:
   random-encounters: false
   # A player without a ship may pay for passage between port towns
   ship-passage: true
+  # Roads between cities and hamlets and tracks to villages, generated from the map (cached) and drawn into the terrain (M10)
+  roads: false
+  # Trips from the travel map are walked or ridden through the world at up to travel.max-rate times speed instead of passing in a fade (Travel Options; M10)
+  realtime: false
+  # Highest time compression of a real-time journey: roads run at this, open ground at 60% of it (M10) [1 .. 100]
+  max-rate: 100
+  # A real-time journey stops once at each place it passes (M10)
+  stop-at-places: true
+  # A real-time journey rests the night at an inn on the way, or camps (M10)
+  rest: true
+  # The follow-road action walks the player along the road to the next junction; any movement key takes over again (needs travel.roads; M10)
+  autopilot: false
+  # The travel-view action lifts the camera over the world, marks far places and walks to a clicked spot in real time (M10)
+  view: false
+  # Dungeons within travel.discovery-radius of the player are discovered (M10)
+  discover-on-approach: false
+  # Metres within which a dungeon is discovered on approach (M10) [50 .. 5000]
+  discovery-radius: 600
+  # A new character carries a Portal Stone that binds up to five places and returns to them (M10)
+  portal-stone: false
+  # A carriage and its driver stand at the gates of walled cities and sell fares to other cities (Immersive Travel, re-derived; M10)
+  carriages: false
 
 map:
   # Dungeons and interiors whose automap discovery is remembered (Daggerfall Unity AutomapNumberOfDungeons) [1 .. 1000]
@@ -414,6 +436,7 @@ input:
   character-sheet: ["F7"]
   console: ["Grave"]
   crouch: ["C"]
+  follow-road: ["Apostrophe"]
   hud-layout: ["End"]
   interaction-wheel: ["Tab"]
   inventory: ["I"]
@@ -459,6 +482,7 @@ input:
   toggle-free-camera: ["F6"]
   transport: ["T"]
   travel-map: ["V"]
+  travel-view: ["CapsLock"]
   turn-left: ["Left"]
   turn-right: ["Right"]
   ui-back: ["PadB"]

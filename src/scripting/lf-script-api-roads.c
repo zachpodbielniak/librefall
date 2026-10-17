@@ -40,6 +40,8 @@
  *   lf.travel.nights() -> string         "inns,camps"
  *   lf.travel.discover_nearby() -> int   dungeons discovered now
  *   lf.travel.approached() -> int        dungeons discovered on approach
+ *   lf.travel.clock() -> number          the game clock, seconds since year 0
+ *   lf.travel.speed([mode]) -> number    metres a second at normal speed
  *   lf.travel.portal_give() -> bool      a Portal Stone in the pack
  *   lf.travel.portal_bind() -> int or why not   the place's index (0-based)
  *   lf.travel.portal_count() -> int
@@ -54,6 +56,7 @@
 #include "scripting/lf-script-api-private.h"
 #include "scripting/lf-script-api-roads-private.h"
 
+#include <math.h>
 #include <string.h>
 
 /* the session after an arity check */
@@ -622,6 +625,52 @@ GETTER(lf_script_journey_rested, "lf.travel.rested", GET_RESTED)
 GETTER(lf_script_journey_nights, "lf.travel.nights", GET_NIGHTS)
 GETTER(lf_script_journey_approached, "lf.travel.approached", GET_APPROACHED)
 GETTER(lf_script_journey_discover_nearby, "lf.travel.discover_nearby", GET_DISCOVER)
+
+/* lf.travel.speed([mode]) -> number: metres a real second at normal speed */
+gboolean
+lf_script_journey_speed(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfJourney *journey;
+	LfJourneyMode mode;
+
+	(void)scripting;
+	journey = journey_of(user_data, "lf.travel.speed", n_args, 0, 1, error);
+	if (journey == NULL || !mode_arg("lf.travel.speed", n_args, args, 0, &mode, error))
+		return FALSE;
+	lf_script_return_double(return_value, lf_journey_get_speed(journey, mode));
+	return TRUE;
+}
+
+/* lf.travel.clock() -> number: the game clock, seconds since year 0 */
+gboolean
+lf_script_journey_clock(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfWorldTime *clock;
+
+	(void)scripting;
+	(void)args;
+	session = session_of(user_data, "lf.travel.clock", n_args, 0, 0, error);
+	if (session == NULL)
+		return FALSE;
+	clock = lf_session_get_world_time(session);
+	lf_script_return_double(return_value, (gdouble)lf_world_time_to_seconds(clock) +
+	                                      (lf_world_time_get_second(clock) -
+	                                       floor(lf_world_time_get_second(clock))));
+	return TRUE;
+}
 
 /* =========================================================================
  * lf.travel: the Portal Stone

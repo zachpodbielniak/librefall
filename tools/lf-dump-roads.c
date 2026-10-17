@@ -158,6 +158,12 @@ lf_dump_cmd_roads(
 		g_printerr("lf-dump roads: %s\n", error->message);
 		return LF_DUMP_EXIT_ERROR;
 	}
+	/* the session's start-up pass, so the network (and its cache key)
+	 * is the game's own (lf-session.c: smooth threshold 20) */
+	if (!lf_terrain_smooth_location_neighbourhood(woods, maps, 20, &error)) {
+		g_printerr("lf-dump roads: %s\n", error->message);
+		return LF_DUMP_EXIT_ERROR;
+	}
 	started = g_get_monotonic_time();
 	net = lf_road_network_load_cached(maps, woods, NULL, &error);
 	if (net == NULL) {

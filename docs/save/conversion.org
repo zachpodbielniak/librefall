@@ -41,6 +41,7 @@ librefall has no users to stay compatible with, so save layouts may change freel
 | =achievements= | 1 | new in U8.5 (the character's achievements, =LRG_ACHIEVEMENT_STATE_TYPE=; [[file:../achievements/achievements.org][achievements/achievements.org]]); a save without it starts with none (the account's live in =$XDG_DATA_HOME/librefall/achievements.yaml=) |
 | =skill-gains= | 1 | new in U8.5 (the skills tracker's recent gains, =a(sit)=; [[file:../ui/character-windows.org][ui/character-windows.org]]); a save without it starts with none |
 | =map-pins= | 1 | new in U8.8 (the character's map pins, =a(usiisbddd)= with the next id and the chosen pin; [[file:../explore/map-pins.org][explore/map-pins.org]]); a save without it starts with none |
+| =journey= | 1 | new in U10.2 (the real-time journey on the way, the Portal Stone's places and the dungeons discovered on approach; [[file:../travel/realtime.org][travel/realtime.org]]); a save without it starts with none |
 
 * The conversion
 

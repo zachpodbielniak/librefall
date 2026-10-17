@@ -1,5 +1,5 @@
 #+title: Travel
-#+description: The travel map, fast travel and random encounters
+#+description: The travel map, fast travel, random encounters, roads and real-time travel
 #+authors: Zach Podbielniak
 #+categories: librefall travel
 #+created: 2026-10-15T00:00:00-04:00
@@ -12,5 +12,10 @@ M8 (lane travel, units U8.1 and U8.2).  The weather (U8.4) lives under [[file:..
 - [[file:travel-map.org][travel-map.org]]: =LfTravelMap= (region images, dots, filters, search) and the classic travel map window with its travel popup
 - [[file:encounters.org][encounters.org]]: =LfEncounters= (the encounter tables, wandering monsters, rest interruptions, the travel ambush)
 - [[file:transport.org][transport.org]]: =LfTransport= (M7 parity): riding the horse or cart, the wagon, the owned ship
+- [[file:roads.org][roads.org]]: =LfRoadNetwork= (M10): the road and track network generated from the map's own data, routes, the terrain painter, the cache
+- [[file:realtime.org][realtime.org]]: =LfJourney= (M10): accelerated journeys, the road autopilot, stops, inns and camps, discovery on approach, the travel hooks, the =journey= save section
+- [[file:travel-view.org][travel-view.org]]: the travel view (M10): the lifted camera, click-to-route, far places
+- [[file:portal-stone.org][portal-stone.org]]: =LfPortalStone= (M10): binding places and returning to them
+- [[file:carriages.org][carriages.org]]: =LfCarriages= (M10): gate carriages selling fares, on the world-data layer
 
 The lane's requests to the next contract (hooks, configuration, bindings, session wiring, script modules) are in [[file:../design/lane-requests/travel.org][design/lane-requests/travel.org]].

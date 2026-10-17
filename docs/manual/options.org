@@ -163,6 +163,17 @@ Fast travel ([[file:playing.org][playing.org]]).  Classic Daggerfall and Daggerf
 |-----+---------+--------+---------|
 | =travel.random-encounters= | =false= | boolean | Fast travel may be interrupted by an ambush on the way (librefall's rule; classic and Daggerfall Unity never interrupt a trip) |
 | =travel.ship-passage= | =true= | boolean | A player without a ship may pay for passage between port towns |
+| =travel.roads= | =false= | boolean | Roads between cities and hamlets and tracks to villages, generated from the map (cached) and drawn into the terrain (M10; [[file:../travel/roads.org][travel/roads.org]]) |
+| =travel.realtime= | =false= | boolean | Trips from the travel map over land are walked or ridden through the world at up to =travel.max-rate= times speed instead of passing in a fade (M10; [[file:../travel/realtime.org][travel/realtime.org]]) |
+| =travel.max-rate= | =100= | number 1 .. 100 | Highest time compression of a real-time journey: roads run at this, open ground at 60% of it |
+| =travel.stop-at-places= | =true= | boolean | A real-time journey stops once at each place it passes |
+| =travel.rest= | =true= | boolean | A real-time journey rests the night at an inn on the way, or camps (where a pack may fall on it) |
+| =travel.autopilot= | =false= | boolean | The follow-road key walks you along the road to the next junction; any movement key takes over again |
+| =travel.view= | =false= | boolean | The travel-view key lifts the camera over the world, marks far places and rides to a clicked spot ([[file:../travel/travel-view.org][travel/travel-view.org]]) |
+| =travel.discover-on-approach= | =false= | boolean | Dungeons within =travel.discovery-radius= of you are discovered |
+| =travel.discovery-radius= | =600= | number 50 .. 5000 | Metres within which a dungeon is discovered on approach |
+| =travel.portal-stone= | =false= | boolean | A new character carries a Portal Stone that binds up to five places and returns to them ([[file:../travel/portal-stone.org][travel/portal-stone.org]]) |
+| =travel.carriages= | =false= | boolean | A carriage and its driver stand at the gates of walled cities and sell fares to other cities ([[file:../travel/carriages.org][travel/carriages.org]]) |
 
 ** =map=
 

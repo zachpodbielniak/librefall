@@ -1,0 +1,66 @@
+#+title: Real-time travel
+#+description: LfJourney: accelerated journeys along the roads, the road autopilot, stops, inns and camps, discovery on approach, the travel hooks and the journey save section
+#+authors: Zach Podbielniak
+#+categories: librefall travel m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M10 unit U10.2.  =src/travel/lf-journey.{h,c}= is re-derived from Travel Options (MIT License, Copyright (C) 2020 Hazelnut; =PlayerAutoPilot.cs= Copyright (C) 2019 Jedidia, MIT) as Daggerfall Online ported it (=travelOptions.js=, =travelAutopilot.js=, =travelThreat.js=; MIT License, Copyright (c) 2026 Lattymoy).  A journey goes through the streamed world instead of passing in a fade: the traveller and the calendar run at up to x100, the land streams past, and foes, wounds, places and the night stop it.  Classic fast travel stays unless =travel.realtime= is on.
+
+The session attaches one =LfJourney= (object data, =lf_journey_get_for_session()=); every tick it runs on =pre-update=.
+
+* Setting out
+
+- =lf_journey_travel_to()= / =_travel_to_location()=: an accelerated journey along =lf_road_network_find_route()= from the player's pixel ([[file:roads.org][roads.org]]); a location at the goal pixel is the destination, entered when the traveller enters its pixel.
+- =lf_journey_travel_to_point()=: the travel view's click ([[file:travel-view.org][travel-view.org]]): the route to the spot's pixel, ending on the spot.
+- =lf_journey_follow_road()=: the road autopilot (Travel Options' follow key).  From the road or track on or beside the player's pixel, the way that best matches the player's heading (within 45 degrees) is walked to the next junction (more than two ways) or the road's end; the player motor drives itself (=LfMotorInput=, run), at normal speed, hopping when it makes no progress.
+- =lf_journey_start()=: any route (saved journeys, carriages, tests).
+
+Every start is refused indoors, dead, or with a hostile foe within =LF_TRAVEL_ENEMY_RANGE= (=LF_ERROR_NOT_ALLOWED=).  The modes (=LfJourneyMode=): =walk= at the motor's walking speed, =ride= at =(Speed + 375) / 39.5= metres a second (Daggerfall Unity's riding base), =carriage= at a Speed 50 horse's.
+
+=travel.realtime= sends the travel map's trips over land through a journey (riding when the player has a horse); a ship still sails at once.
+
+* The tick
+
+In this order (Travel Options' =Update= keeps its own order, because the order is the behaviour):
+
+1. discovery on approach (=travel.discover-on-approach=, twice a second, journey or not): every dungeon (labyrinth, keep, ruin, graveyard) whose position (its longitude and latitude) lies within =travel.discovery-radius= metres is discovered on the travel map (=lf_travel_discover()=), said on the HUD, =LfJourney::discovered=;
+2. death, indoors (=blocked=), health below =LF_JOURNEY_LOW_HEALTH= (a quarter);
+3. foes: the nearest hostile foe not met before within =LF_JOURNEY_ENCOUNTER_RANGE= (80 m) is met; the avoid roll =Luck + Stealth - 50= (at most =LF_JOURNEY_MAX_AVOID=, 50%; the mod's readme says 20, its code 50, and the code is what runs) slips past it, otherwise the journey stops (=encounter=), and on the open road =LF_JOURNEY_PACK_CHANCE= percent of the time one or two more of the place's foes join it (a pack, =lf_encounters_spawn()=).  Any hostile foe within =LF_JOURNEY_THREAT_RANGE= (200 m) slows the journey to =LF_JOURNEY_THREAT_RATE= (x5);
+4. the night (=travel.rest=, accelerated journeys): from =LF_JOURNEY_REST_HOUR= (21:00) to before 05:00, once in twelve hours, the traveller sleeps until =LF_JOURNEY_WAKE_HOUR= (07:00) with health, fatigue and magicka restored: at an inn when a city, hamlet, village or tavern stands on or beside its pixel and =LF_JOURNEY_INN_COST= (10) gold is there (a carriage's fare paid it), else in camp, where =LF_JOURNEY_CAMP_AMBUSH_CHANCE= percent of nights a pack of two or three falls on it part way through the night (=ambush=).  The skipped minutes skip the random encounters.  =LfJourney::rested=;
+5. the move: an accelerated journey carries the player along the route's map pixel centres (where the roads run) at the mode's speed times the rate - =travel.max-rate= on a road or track, =LF_JOURNEY_OPEN_SHARE= (60%) of it elsewhere (Daggerfall Online's RATE-LAW: x100 and x60) - each step on the loaded ground's height, facing the way.  While the ground ahead is not loaded yet the journey holds (nothing moves, the clock runs at x1).  The clock is raised by the same rate (=lf_world_time_raise_time()= of the tick times the time scale times the rate less the session's own tick), so the clock always moves by the journey's =travelled= seconds;
+6. a place: entering a map pixel with a location (not the start, not the destination) stops the journey once (=place=, =travel.stop-at-places=; a carriage does not stop); entering the destination's pixel, or reaching the route's end, ends it (=arrived=; the autopilot's end is =junction=).
+
+A pressed movement action (=move-forward=, =move-backward=, =strafe-left=, =strafe-right=, =jump=, =auto-run=; %LF_HOOK_INPUT_ACTION, early) stops it (=input=).
+
+The departure from the mod, as Daggerfall Online took it: only the traveller and the calendar are accelerated; the encounter pump, the foes and the weather stay on real time, so a journey is interrupted on its own honest clock and the terrain is never asked to load faster than it can (the hold).  The traveller is carried along the route rather than pushed through the capsule at a hundred times the step: walls and trees on the way are passed through, as the mod's x100 motor steps nearly do.
+
+* Stopping and going on
+
+=lf_journey_cancel()= stops a journey (=cancelled= or =input=) and ends a stopped one; =lf_journey_resume()= goes on with a stopped one: every foe in sight then counts as met and the pixel it stands in as passed, so neither stops it again.  =LfJourneyStop= nicks: =none=, =arrived=, =cancelled=, =input=, =encounter=, =health=, =place=, =ambush=, =blocked=, =death=, =junction=, =loaded=.
+
+* The hooks
+
+- =travel-started= (broadcast): =mode=, =accelerated=, =destination=, =map-x=, =map-y=, =from-x=, =from-y=, =pixels=, =road-share=;
+- =travel-stopped= (broadcast): =reason=, =mode=, =map-x=, =map-y=, =travelled=, =rested=, =place=.
+
+See [[file:../hooks/reference.org][hooks/reference.org]].
+
+* In the game window
+
+=src/game/lf-game-travel.c=: the =follow-road= action (with =travel.autopilot=) cancels a journey on the way, resumes a stopped one, else follows the road; a strip across the top of the screen says where the journey goes, its rate, on or off the road, the land loading, and why it stopped.
+
+* The save section
+
+=journey=, version 1 (=LF_SAVE_VERSION_JOURNEY=): =state=, =stop=, =mode= (nicks), =accelerated=, =route= (=a(iiy)=: x, y, kind), =next=, =destination=, =dest-x=, =dest-y=, =has-point=, =point-x=, =point-z=, =travelled=, =rested=, =distance=, =inn=, =camp=, =last-rest=, =passed= and =discovered= (=au=, map pixel ids), and the Portal Stone's places =portal= (=a(siidd)=, [[file:portal-stone.org][portal-stone.org]]).  Everything is checked before anything changes; a broken section costs the journey, never the character.  A journey saved on the way comes back stopped (=loaded=) for the player to go on.  A new game forgets it all.
+
+* Scripts
+
+=lf.travel.realtime(x, y [, mode])=, =realtime_to(name [, mode])=, =realtime_point(world_x, world_z [, mode])=, =autopilot()=, =resume()= (true, or the refusal), =cancel()=, =journey()=, =stopped_by()=, =stop_place()=, =destination()=, =mode()=, =rate()=, =on_road()=, =distance()=, =remaining()=, =travelled()=, =rested()=, =nights()=, =discover_nearby()=, =approached()=, =clock()=, =speed([mode])=; see [[file:../mods/scripting-api.org][mods/scripting-api.org]].
+
+* Tests
+
+=tests/test-journey.c= on the synthetic world: the laws (avoid chance, rates), an accelerated ride (x100 on the road, the place on the way, the arrival, the clock equal to the journey's seconds and to the distance at the horse's pace), the stop rules (a foe, the met foe that slows but no longer stops, wounds, a movement key, cancel, indoors), a night at the inn beside, the autopilot walking the road east and refusing across it, and the save section through a real save and load (round trip, a travelling journey coming back paused, broken states, a new game).  =tests/play/m10-ride.lua= (real data, headless) rides from Daggerfall to Wayrest at x100 and checks the clock.
