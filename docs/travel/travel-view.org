@@ -12,7 +12,7 @@ M10 unit U10.2.  Daggerfall Online's Overworld travel view (=travelView.js=, =tr
 
 * The camera
 
-=lf_travel_view_camera()=: =LF_TRAVEL_VIEW_HEIGHT= (220 m) over the player's feet and =LF_TRAVEL_VIEW_BACK= (160 m) behind them along the heading, looking at the feet.  The game window uses it for the 3D pass and the marks while the view is open (and closes it indoors); the mouse is let go so the pointer can pick.
+=lf_travel_view_camera()=: =LF_TRAVEL_VIEW_HEIGHT= (220 m) over the player's feet and =LF_TRAVEL_VIEW_BACK= (160 m) behind them along the heading, looking at the ground =LF_TRAVEL_VIEW_AHEAD= (300 m) ahead, so the horizon and the far places stand in the upper part of the view.  The game window uses it for the 3D pass and the marks while the view is open (and closes it indoors); the mouse is let go so the pointer can pick.
 
 * Click-to-route
 
@@ -20,10 +20,10 @@ M10 unit U10.2.  Daggerfall Online's Overworld travel view (=travelView.js=, =tr
 
 * Far places
 
-=lf_travel_view_far_places()=: the cities, hamlets, villages and dungeons the travel map would show (=lf_travel_is_discovered()=) past the streamed grid and within =LF_TRAVEL_VIEW_FAR_RADIUS= (48) map pixels, nearest first, at their longitude and latitude.  The window draws a diamond for each (towns gold, dungeons red) with the name and the distance in kilometres, at the screen's edge for those off screen (=lrg_waypoint_indicator_compute()=).
+=lf_travel_view_far_places()=: the cities, hamlets, villages and dungeons the travel map would show (=lf_travel_is_discovered()=) past the streamed grid and within =LF_TRAVEL_VIEW_FAR_RADIUS= (48) map pixels, nearest first, at their longitude and latitude.  The window draws a diamond for each (towns gold, dungeons red), at the screen's edge for those off screen (=lrg_waypoint_indicator_compute()=), with the name and the distance in kilometres for those on screen and the eight nearest.
 
 A departure from the roadmap's "libregnum LOD past the streamed grid": markers instead of impostor meshes.  libregnum has no terrain LOD for pixels it does not stream yet; when it does, the far places are where the impostors go.
 
 * Tests
 
-=tests/test-journey.c=: the camera's pose, the screen's centre picking the feet, a lower point picking nearer, degenerate views refused, the far places (none undiscovered, the discovered village past the grid), a click on the ground setting out and arriving.
+=tests/test-journey.c=: the camera's pose, the screen's centre picking the point ahead, a lower point picking nearer, the right side picking south when facing east, degenerate views refused, the far places (none undiscovered, the discovered village past the grid), a click on the ground setting out and arriving.

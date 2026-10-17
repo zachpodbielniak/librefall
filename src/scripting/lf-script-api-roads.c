@@ -42,6 +42,7 @@
  *   lf.travel.approached() -> int        dungeons discovered on approach
  *   lf.travel.clock() -> number          the game clock, seconds since year 0
  *   lf.travel.speed([mode]) -> number    metres a second at normal speed
+ *   lf.travel.view([open]) -> bool       the travel view (windowed game only)
  *   lf.travel.portal_give() -> bool      a Portal Stone in the pack
  *   lf.travel.portal_bind() -> int or why not   the place's index (0-based)
  *   lf.travel.portal_count() -> int
@@ -625,6 +626,30 @@ GETTER(lf_script_journey_rested, "lf.travel.rested", GET_RESTED)
 GETTER(lf_script_journey_nights, "lf.travel.nights", GET_NIGHTS)
 GETTER(lf_script_journey_approached, "lf.travel.approached", GET_APPROACHED)
 GETTER(lf_script_journey_discover_nearby, "lf.travel.discover_nearby", GET_DISCOVER)
+
+/* lf.travel.view([open]) -> bool: the travel view (the windowed game) */
+gboolean
+lf_script_journey_view(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfGame *game;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.travel.view", n_args, 0, 1, error))
+		return FALSE;
+	game = lf_script_api_require_game(LF_SCRIPT_API(user_data), "lf.travel.view", error);
+	if (game == NULL)
+		return FALSE;
+	if (n_args > 0)
+		lf_game_set_travel_view(game, G_VALUE_HOLDS_BOOLEAN(&args[0]) && g_value_get_boolean(&args[0]));
+	lf_script_return_boolean(return_value, lf_game_get_travel_view(game));
+	return TRUE;
+}
 
 /* lf.travel.speed([mode]) -> number: metres a real second at normal speed */
 gboolean

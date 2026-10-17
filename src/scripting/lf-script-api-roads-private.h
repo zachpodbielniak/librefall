@@ -42,6 +42,7 @@ LF_SCRIPT_API_ROADS_TRAVEL_HOST(lf_script_journey_approached)
 LF_SCRIPT_API_ROADS_TRAVEL_HOST(lf_script_journey_discover_nearby)
 LF_SCRIPT_API_ROADS_TRAVEL_HOST(lf_script_journey_clock)
 LF_SCRIPT_API_ROADS_TRAVEL_HOST(lf_script_journey_speed)
+LF_SCRIPT_API_ROADS_TRAVEL_HOST(lf_script_journey_view)
 LF_SCRIPT_API_ROADS_TRAVEL_HOST(lf_script_journey_portal_give)
 LF_SCRIPT_API_ROADS_TRAVEL_HOST(lf_script_journey_portal_bind)
 LF_SCRIPT_API_ROADS_TRAVEL_HOST(lf_script_journey_portal_count)
@@ -75,6 +76,7 @@ LF_SCRIPT_API_ROADS_TRAVEL_HOST(lf_script_journey_ride)
 	{ "lf_travel_discover_nearby", lf_script_journey_discover_nearby }, \
 	{ "lf_travel_clock", lf_script_journey_clock }, \
 	{ "lf_travel_speed", lf_script_journey_speed }, \
+	{ "lf_travel_view", lf_script_journey_view }, \
 	{ "lf_travel_portal_give", lf_script_journey_portal_give }, \
 	{ "lf_travel_portal_bind", lf_script_journey_portal_bind }, \
 	{ "lf_travel_portal_count", lf_script_journey_portal_count }, \

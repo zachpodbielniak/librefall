@@ -481,6 +481,7 @@ M10 (U10.2; defined in =src/scripting/lf-script-api-roads.c=, listed in the trav
 | =approached()= | integer | dungeons discovered on approach so far |
 | =clock()= | number | the game clock, seconds since year 0 |
 | =speed([mode])= | metres a second | the traveller's pace at normal speed |
+| =view([open])= | boolean | opens or closes the travel view ([[file:../travel/travel-view.org][travel/travel-view.org]]); the windowed game only |
 | =portal_give()= | boolean | a Portal Stone in the pack ([[file:../travel/portal-stone.org][travel/portal-stone.org]]) |
 | =portal_bind()= | index or why not | binds the spot (0-based index) |
 | =portal_count()=, =portal_place(i)= | integer, name or =nil= | |

@@ -128,6 +128,22 @@ lf_game_input_travel(
 	return opened;
 }
 
+void
+lf_game_set_travel_view(
+	LfGame   *self,
+	gboolean  open
+){
+	g_return_if_fail(LF_IS_GAME(self));
+	view_of(self)->open = open;
+}
+
+gboolean
+lf_game_get_travel_view(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), FALSE);
+	return view_of(self)->open;
+}
+
 gboolean
 lf_game_travel_camera(
 	LfGame *game,
@@ -189,12 +205,20 @@ draw_far_places(
 		centre.y = ind.y;
 		grl_draw_poly(&centre, 4, 7.0f, 45.0f, &shadow);
 		grl_draw_poly(&centre, 4, 5.5f, 45.0f, is_town ? &town : &dungeon);
-		if (ind.on_screen) {
+		/* names for those on screen and the eight nearest at the edge,
+		 * kept inside the screen */
+		if (ind.on_screen || i < 8) {
 			g_autofree gchar *label = NULL;
+			gint tx;
+			gint ty;
+			gint tw;
 
 			label = g_strdup_printf("%s %.0f km", p->name, p->distance / 1000.0);
-			grl_draw_text(label, (gint)ind.x + 9, (gint)ind.y - 6, 12, &shadow);
-			grl_draw_text(label, (gint)ind.x + 8, (gint)ind.y - 7, 12, is_town ? &town : &dungeon);
+			tw = grl_measure_text(label, 12);
+			tx = CLAMP((gint)ind.x + 8, 4, MAX(4, width - tw - 4));
+			ty = CLAMP((gint)ind.y - 7, 26, MAX(26, height - 16));
+			grl_draw_text(label, tx + 1, ty + 1, 12, &shadow);
+			grl_draw_text(label, tx, ty, 12, is_town ? &town : &dungeon);
 		}
 	}
 }
@@ -238,8 +262,9 @@ draw_strip(
 	}
 	back.r = 20; back.g = 16; back.b = 10; back.a = 170;
 	ink.r = 240; ink.g = 220; ink.b = 170; ink.a = 255;
+	/* centred, clear of the developer overlay at the top left */
 	grl_draw_rectangle(0, 0, width, 22, &back);
-	grl_draw_text(text, 10, 4, 14, &ink);
+	grl_draw_text(text, MAX(10, (width - grl_measure_text(text, 14)) / 2), 4, 14, &ink);
 }
 
 void

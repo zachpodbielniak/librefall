@@ -689,16 +689,20 @@ test_view(
 	lf_travel_view_camera(feet, 90.0f, eye, target);
 	g_assert_cmpfloat_with_epsilon(eye[0], feet[0] - LF_TRAVEL_VIEW_BACK, 1e-3f);
 	g_assert_cmpfloat_with_epsilon(eye[1], feet[1] + LF_TRAVEL_VIEW_HEIGHT, 1e-3f);
-	g_assert_cmpfloat_with_epsilon(target[0], feet[0], 1e-6f);
-	/* the screen's centre picks the player's feet */
+	g_assert_cmpfloat_with_epsilon(target[0], feet[0] + LF_TRAVEL_VIEW_AHEAD, 1e-3f);
+	g_assert_cmpfloat_with_epsilon(target[2], feet[2], 1e-3f);
+	/* the screen's centre picks the point looked at, ahead of the player */
 	g_assert_true(lf_travel_view_pick_ray(eye, target, 60.0f, 800.0f, 600.0f, 400.0f, 300.0f, dir));
 	g_assert_true(lf_travel_view_pick_ground(eye, dir, flat_ground, NULL, hit));
-	g_assert_cmpfloat(fabsf(hit[0] - feet[0]), <, 0.1f);
-	g_assert_cmpfloat(fabsf(hit[2] - feet[2]), <, 0.1f);
-	/* lower on the screen is nearer the camera */
+	g_assert_cmpfloat(fabsf(hit[0] - target[0]), <, 0.1f);
+	g_assert_cmpfloat(fabsf(hit[2] - target[2]), <, 0.1f);
+	/* lower on the screen is nearer the camera; the right side is south (+Z) */
 	g_assert_true(lf_travel_view_pick_ray(eye, target, 60.0f, 800.0f, 600.0f, 400.0f, 500.0f, dir));
 	g_assert_true(lf_travel_view_pick_ground(eye, dir, flat_ground, NULL, hit));
-	g_assert_cmpfloat(hit[0], <, feet[0]);
+	g_assert_cmpfloat(hit[0], <, target[0]);
+	g_assert_true(lf_travel_view_pick_ray(eye, target, 60.0f, 800.0f, 600.0f, 700.0f, 300.0f, dir));
+	g_assert_true(lf_travel_view_pick_ground(eye, dir, flat_ground, NULL, hit));
+	g_assert_cmpfloat(hit[2], >, target[2]);
 	g_assert_false(lf_travel_view_pick_ray(eye, eye, 60.0f, 800.0f, 600.0f, 1.0f, 1.0f, dir));
 	g_assert_false(lf_travel_view_pick_ray(eye, target, 60.0f, 0.0f, 600.0f, 1.0f, 1.0f, dir));
 

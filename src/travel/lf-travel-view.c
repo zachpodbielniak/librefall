@@ -53,7 +53,9 @@ lf_travel_view_camera(
 
 	/* the heading's forward is (sin yaw, cos yaw) in X and Z */
 	r = (gdouble)yaw * G_PI / 180.0;
-	memcpy(out_target, feet, sizeof(gfloat) * 3);
+	out_target[0] = feet[0] + (gfloat)sin(r) * LF_TRAVEL_VIEW_AHEAD;
+	out_target[1] = feet[1];
+	out_target[2] = feet[2] + (gfloat)cos(r) * LF_TRAVEL_VIEW_AHEAD;
 	out_eye[0] = feet[0] - (gfloat)sin(r) * LF_TRAVEL_VIEW_BACK;
 	out_eye[1] = feet[1] + LF_TRAVEL_VIEW_HEIGHT;
 	out_eye[2] = feet[2] - (gfloat)cos(r) * LF_TRAVEL_VIEW_BACK;

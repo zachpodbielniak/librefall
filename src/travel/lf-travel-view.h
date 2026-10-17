@@ -42,6 +42,13 @@ G_BEGIN_DECLS
 #define LF_TRAVEL_VIEW_BACK (160.0f)
 
 /**
+ * LF_TRAVEL_VIEW_AHEAD:
+ * Metres ahead of the player the camera looks at, so the horizon and
+ * the far places stand in the upper part of the view.
+ */
+#define LF_TRAVEL_VIEW_AHEAD (300.0f)
+
+/**
  * LF_TRAVEL_VIEW_PICK_DISTANCE:
  * The farthest a click on the ground reaches, metres.
  */
@@ -97,9 +104,9 @@ lf_travel_view_place_free(LfTravelViewPlace *place);
  * @yaw: the player's heading, degrees (0 = +Z, 90 = +X)
  * @out_eye: (out caller-allocates) (array fixed-size=3): the camera
  * @out_target: (out caller-allocates) (array fixed-size=3): what it
- *   looks at (the feet)
+ *   looks at, %LF_TRAVEL_VIEW_AHEAD ahead of the feet
  * The lifted camera: %LF_TRAVEL_VIEW_HEIGHT over the feet and
- * %LF_TRAVEL_VIEW_BACK behind them.
+ * %LF_TRAVEL_VIEW_BACK behind them, looking down ahead of the player.
  */
 void
 lf_travel_view_camera(
