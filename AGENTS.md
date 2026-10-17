@@ -82,7 +82,8 @@ trees/                   git worktrees for feature work (not committed)
   (`git worktree add trees/<name> -b <branch> master`), never in the main checkout; merging into
   master is the integration step's job.
 - Commits follow Conventional Commits (`feat(scope): ...`, `fix`, `docs`, `test`, `refactor`, ...),
-  without attribution or `Co-Authored-By` lines. Do not push unless asked.
+  without attribution or `Co-Authored-By` lines. Do not push unless asked, except that a
+  version bump is always pushed with its tag (see Versioning).
 - A milestone starts with its contract (below); units then implement exactly their files against
   the declared headers, with tests and docs in the same change; an integration step merges them
   in the contract's order and runs every target (`make clean all`, `make tests`, `make gir`, the
@@ -92,6 +93,44 @@ trees/                   git worktrees for feature work (not committed)
   never run `make deps`, `make clean` or a build inside the shared `deps/libregnum` checkout
   from a unit.
 - Never mutate the host system to get a package: report the Fedora package name instead.
+
+## Versioning
+
+The version lives in `config.mk` (`VERSION_MAJOR`, `VERSION_MINOR`, `VERSION_MICRO`) and every
+release on master carries an annotated tag `v<MAJOR>.<MINOR>.<MICRO>` (e.g. `v0.1.0`) on the
+commit that sets it. `v0.1.0` is the first playable base game.
+
+- **Micro** (+1): every change landing on master that changes what is built: bug fixes, patches,
+  small features, options, polish (`fix`, `perf`, small `feat`, `refactor`). Changes that touch
+  only docs, tests or tooling (`docs`, `test`, `ci`, `chore`) do not bump; they ride with the
+  next release.
+- **Minor** (+1, micro back to 0): a major feature: a new subsystem, a milestone, or anything
+  that breaks compatibility with earlier versions (save format, config keys, mod/script API,
+  hook values, GIR API).
+- **Major**: never bumped without asking the user first.
+- `API_VERSION` (GIR namespace) and `SO_VERSION` are separate and not changed by these bumps.
+
+One bump per landing, the highest kind it contains: an integration that merges several units
+bumps once (minor if any unit is a major feature, else micro).
+
+- **Merging a branch** (the usual case): bump in the merge commit itself, so the tag marks the
+  merge and the branch never carries a version:
+
+  ```bash
+  git merge --no-ff --no-commit feat/x     # resolve conflicts if any
+  $EDITOR config.mk                        # bump VERSION_MINOR or VERSION_MICRO
+  make clean all && make tests             # the targets the change needs
+  git commit                               # merge message names the new version
+  git tag -a v0.2.0 -m 'v0.2.0'
+  git push origin master v0.2.0
+  ```
+
+  Fast-forward merges have no commit to hold the bump; use `--no-ff`. A merge that lands only
+  docs/tests may fast-forward and is not tagged.
+- **Working directly on master**: bump `config.mk` in the change's own commit (or, for a run of
+  commits, in the last one), then tag that commit and push it with the tag.
+- Tag only a commit whose `config.mk` matches the tag, after its build and tests pass; never move
+  or delete a pushed tag; a broken release is fixed by the next micro.
 
 ## Code Style
 
