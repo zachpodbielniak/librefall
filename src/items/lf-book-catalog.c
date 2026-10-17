@@ -564,20 +564,41 @@ on_books_changed(
 	return FALSE;
 }
 
+/* the handlers of one session, gone with it (sessions share a bus) */
+typedef struct {
+	LfHookBus *hooks;
+	guint      ids[2];
+} Naming;
+
+static void
+naming_free(gpointer data)
+{
+	Naming *naming;
+
+	naming = (Naming *)data;
+	lf_hook_bus_disconnect(naming->hooks, naming->ids[0]);
+	lf_hook_bus_disconnect(naming->hooks, naming->ids[1]);
+	g_object_unref(naming->hooks);
+	g_free(naming);
+}
+
 void
 lf_book_catalog_attach_naming(LfSession *session)
 {
 	LfHookBus *hooks;
+	Naming *naming;
 
 	g_return_if_fail(LF_IS_SESSION(session));
 
 	hooks = lf_session_get_hooks(session);
 	if (hooks == NULL || g_object_get_data(G_OBJECT(session), "lf-book-naming") != NULL)
 		return;
-	g_object_set_data(G_OBJECT(session), "lf-book-naming", GINT_TO_POINTER(1));
+	naming = g_new0(Naming, 1);
+	naming->hooks = (LfHookBus *)g_object_ref(hooks);
 	/* late: after the pickup and the load put the items in place */
-	lf_hook_bus_connect_full(hooks, LF_HOOK_ITEM_PICKED_UP, "book-naming", on_books_changed, session, NULL,
-	                         LF_HOOK_PRIORITY_LATE);
-	lf_hook_bus_connect_full(hooks, LF_HOOK_LOAD, "book-naming", on_books_changed, session, NULL,
-	                         LF_HOOK_PRIORITY_LATE);
+	naming->ids[0] = lf_hook_bus_connect_full(hooks, LF_HOOK_ITEM_PICKED_UP, "book-naming", on_books_changed,
+	                                          session, NULL, LF_HOOK_PRIORITY_LATE);
+	naming->ids[1] = lf_hook_bus_connect_full(hooks, LF_HOOK_LOAD, "book-naming", on_books_changed, session,
+	                                          NULL, LF_HOOK_PRIORITY_LATE);
+	g_object_set_data_full(G_OBJECT(session), "lf-book-naming", naming, naming_free);
 }

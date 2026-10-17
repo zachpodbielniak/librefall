@@ -32,6 +32,7 @@ struct _LfMapPins {
 	guint       chosen;
 	LfSession  *session;    /* weak */
 	LfHookBus  *hooks;      /* owned, nullable */
+	gchar      *owner;      /* this instance's hook owner: sessions share a bus */
 	guint       new_game_id;
 };
 
@@ -106,9 +107,10 @@ lf_map_pins_dispose(GObject *object)
 
 	self = LF_MAP_PINS(object);
 	if (self->hooks != NULL) {
-		lf_hook_bus_disconnect_owner(self->hooks, PINS_HOOK_OWNER);
+		lf_hook_bus_disconnect_owner(self->hooks, self->owner);
 		g_clear_object(&self->hooks);
 	}
+	g_clear_pointer(&self->owner, g_free);
 	if (self->session != NULL) {
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 		self->session = NULL;
@@ -737,7 +739,8 @@ lf_map_pins_attach(LfSession *session)
 	g_object_set_data_full(G_OBJECT(session), PINS_DATA_KEY, self, g_object_unref);
 	if (lf_session_get_hooks(session) != NULL) {
 		self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
-		self->new_game_id = lf_hook_bus_connect_full(self->hooks, LF_HOOK_NEW_GAME, PINS_HOOK_OWNER,
+		self->owner = g_strdup_printf("%s:%p", PINS_HOOK_OWNER, (gpointer)self);
+		self->new_game_id = lf_hook_bus_connect_full(self->hooks, LF_HOOK_NEW_GAME, self->owner,
 		                                             on_new_game, self, NULL, 0);
 	}
 	save = lf_session_get_save_game(session);

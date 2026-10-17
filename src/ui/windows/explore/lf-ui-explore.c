@@ -140,14 +140,10 @@ place_mark(
 	lerp = lf_ui_hud_marker_lerp(yaw, bearing);
 	if (mark != NULL && shown) {
 		lf_ui_frame_clear_all_points(mark);
-		/* the way out sits under the box, the pin over it (the quest
-		 * mark of U8.2 stands on its top edge too: the pin goes a row up) */
-		if (above)
-			lf_ui_frame_set_point(mark, LF_UI_POINT_BOTTOM_LEFT, NULL, LF_UI_POINT_TOP_LEFT,
-			                      lerp * (COMPASS_BOX_W - MARK_SIZE), -MARK_SIZE);
-		else
-			lf_ui_frame_set_point(mark, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_BOTTOM_LEFT,
-			                      lerp * (COMPASS_BOX_W - MARK_SIZE), 0.0f);
+		/* over the compass box, above U8.2's quest mark (which stands on
+		 * its top edge): the pin one row up, the way out two */
+		lf_ui_frame_set_point(mark, LF_UI_POINT_BOTTOM_LEFT, NULL, LF_UI_POINT_TOP_LEFT,
+		                      lerp * (COMPASS_BOX_W - MARK_SIZE), above ? -MARK_SIZE : -2.0f * MARK_SIZE);
 	}
 	set_shown(mark, shown);
 	return lerp;

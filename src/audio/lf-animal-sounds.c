@@ -43,6 +43,7 @@ struct _LfAnimalSounds {
 	guint      played;
 	LfSession *session;     /* weak */
 	LfHookBus *hooks;       /* owned, nullable */
+	gchar     *owner;       /* this instance's hook owner: sessions share a bus */
 };
 
 G_DEFINE_FINAL_TYPE(LfAnimalSounds, lf_animal_sounds, G_TYPE_OBJECT)
@@ -85,9 +86,10 @@ lf_animal_sounds_dispose(GObject *object)
 
 	self = LF_ANIMAL_SOUNDS(object);
 	if (self->hooks != NULL) {
-		lf_hook_bus_disconnect_owner(self->hooks, ANIMALS_HOOK_OWNER);
+		lf_hook_bus_disconnect_owner(self->hooks, self->owner);
 		g_clear_object(&self->hooks);
 	}
+	g_clear_pointer(&self->owner, g_free);
 	if (self->session != NULL) {
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 		self->session = NULL;
@@ -270,7 +272,8 @@ lf_animal_sounds_attach(LfSession *session)
 	g_object_set_data_full(G_OBJECT(session), ANIMALS_DATA_KEY, self, g_object_unref);
 	if (lf_session_get_hooks(session) != NULL) {
 		self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
-		lf_hook_bus_connect_full(self->hooks, LF_HOOK_POST_UPDATE, ANIMALS_HOOK_OWNER, on_post_update,
+		self->owner = g_strdup_printf("%s:%p", ANIMALS_HOOK_OWNER, (gpointer)self);
+		lf_hook_bus_connect_full(self->hooks, LF_HOOK_POST_UPDATE, self->owner, on_post_update,
 		                         self, NULL, 0);
 	}
 	return self;

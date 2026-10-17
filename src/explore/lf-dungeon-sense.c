@@ -44,6 +44,7 @@ struct _LfDungeonSense {
 	gdouble     cooldown_left;
 	LfSession  *session;     /* weak */
 	LfHookBus  *hooks;       /* owned, nullable */
+	gchar      *owner;       /* this instance's hook owner: sessions share a bus */
 };
 
 enum {
@@ -76,9 +77,10 @@ lf_dungeon_sense_dispose(GObject *object)
 
 	self = LF_DUNGEON_SENSE(object);
 	if (self->hooks != NULL) {
-		lf_hook_bus_disconnect_owner(self->hooks, SENSE_HOOK_OWNER);
+		lf_hook_bus_disconnect_owner(self->hooks, self->owner);
 		g_clear_object(&self->hooks);
 	}
+	g_clear_pointer(&self->owner, g_free);
 	if (self->session != NULL) {
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 		self->session = NULL;
@@ -577,15 +579,16 @@ lf_dungeon_sense_attach(LfSession *session)
 	g_object_set_data_full(G_OBJECT(session), SENSE_DATA_KEY, self, g_object_unref);
 	if (lf_session_get_hooks(session) != NULL) {
 		self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
-		lf_hook_bus_connect_full(self->hooks, LF_HOOK_POST_UPDATE, SENSE_HOOK_OWNER, on_post_update,
+		self->owner = g_strdup_printf("%s:%p", SENSE_HOOK_OWNER, (gpointer)self);
+		lf_hook_bus_connect_full(self->hooks, LF_HOOK_POST_UPDATE, self->owner, on_post_update,
 		                         self, NULL, 0);
-		lf_hook_bus_connect_full(self->hooks, LF_HOOK_ACTION_TRIGGERED, SENSE_HOOK_OWNER,
+		lf_hook_bus_connect_full(self->hooks, LF_HOOK_ACTION_TRIGGERED, self->owner,
 		                         on_action_triggered, self, NULL, LF_HOOK_PRIORITY_LATE);
-		lf_hook_bus_connect_full(self->hooks, LF_HOOK_SPACE_CHANGED, SENSE_HOOK_OWNER, on_space_changed,
+		lf_hook_bus_connect_full(self->hooks, LF_HOOK_SPACE_CHANGED, self->owner, on_space_changed,
 		                         self, NULL, 0);
-		lf_hook_bus_connect_full(self->hooks, LF_HOOK_LOAD, SENSE_HOOK_OWNER, on_space_changed, self,
+		lf_hook_bus_connect_full(self->hooks, LF_HOOK_LOAD, self->owner, on_space_changed, self,
 		                         NULL, 0);
-		lf_hook_bus_connect_full(self->hooks, LF_HOOK_NEW_GAME, SENSE_HOOK_OWNER, on_new_game, self,
+		lf_hook_bus_connect_full(self->hooks, LF_HOOK_NEW_GAME, self->owner, on_new_game, self,
 		                         NULL, 0);
 	}
 	return self;

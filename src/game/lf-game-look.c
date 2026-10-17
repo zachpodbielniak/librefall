@@ -228,7 +228,7 @@ lf_game_draw_ui_look(
 	sense = lf_dungeon_sense_get_for_session(game->session);
 	if (!view->valid || sense == NULL)
 		return;
-	size = MAX((gfloat)height / 120.0f, 4.0f);
+	size = MAX((gfloat)height / 90.0f, 4.0f);
 	/* the pulse fades over its last second */
 	left = lf_dungeon_sense_get_reveal_left(sense);
 	if (left > 0.0) {
