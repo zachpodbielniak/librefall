@@ -250,13 +250,13 @@ test_tooltip_people_and_foes(
 	g_autoptr(LfWorldTooltip) steal = NULL;
 	g_autoptr(LfWorldTooltip) foe = NULL;
 	g_autoptr(GError) error = NULL;
-	LfNpc *npc;
+	g_autoptr(LfNpc) npc = NULL;
 	LfEnemy *enemy;
 	gfloat feet[3];
 	gfloat at[3];
 
 	(void)data;
-	/* a person 1.5 m ahead */
+	/* a person 1.5 m ahead (the manager keeps its own reference) */
 	npc = lf_npc_new(LF_NPC_KIND_STATIC, f->next_id++);
 	lf_npc_set_name(npc, "Brisienna");
 	lf_session_get_player_position(f->session, feet);

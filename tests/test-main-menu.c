@@ -707,6 +707,7 @@ test_console_off(
 ){
 	(void)data;
 #ifdef LF_DEBUG
+	(void)t;
 	g_test_skip("debug builds always have the console");
 #else
 	g_assert_false(lf_ui_frontend_windows_handle_action(t->ui, "console"));

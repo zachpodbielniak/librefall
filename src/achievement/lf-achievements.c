@@ -572,7 +572,7 @@ lf_achievements_handle_event(
 		if (achievement == NULL || lrg_achievement_is_unlocked(achievement))
 			continue;
 		if (fields == NULL)
-			fields = g_variant_ref_sink(lf_hook_event_to_variant(event));
+			fields = lf_hook_event_to_variant(event);
 		if (!rule_matches(rule, event, fields))
 			continue;
 		changed = FALSE;
