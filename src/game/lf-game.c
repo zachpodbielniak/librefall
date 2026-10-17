@@ -1787,6 +1787,7 @@ static void
 lf_game_window_draw_ui(LrgGame3DTemplate *template)
 {
 	LfGameWindow *self;
+	gfloat weapon_offset;
 	gint width;
 	gint height;
 
@@ -1836,13 +1837,19 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	if (self->game->weather_view != NULL)
 		lf_weather_view_draw(self->game->weather_view, width, height);
 
-	/* M3: the first-person weapon under the HUD */
-	if (self->game->weapon_view != NULL)
+	/* M3: the first-person weapon under the HUD, standing above a docked
+	 * large HUD (post-M7; the offset uses the last frame's UI layout) */
+	weapon_offset = self->game->ui != NULL ? lf_ui_hud_extras_get_weapon_offset(self->game->ui) : 0.0f;
+	if (self->game->weapon_view != NULL) {
+		lf_weapon_view_set_bottom_offset(self->game->weapon_view, weapon_offset);
 		lf_weapon_view_draw(self->game->weapon_view, width, height);
+	}
 	/* M5: the casting hand (U5.3) */
-	if (self->game->session != NULL && lf_session_get_spell_cast(self->game->session) != NULL)
+	if (self->game->session != NULL && lf_session_get_spell_cast(self->game->session) != NULL) {
+		lf_spell_cast_set_hand_offset(lf_session_get_spell_cast(self->game->session), weapon_offset);
 		lf_spell_cast_draw_hand(lf_session_get_spell_cast(self->game->session),
 		                        lf_session_get_assets(self->game->session), width, height);
+	}
 
 	/* the frames (HUD, windows) first, the draw-hud hook on top */
 	if (self->game->ui != NULL) {

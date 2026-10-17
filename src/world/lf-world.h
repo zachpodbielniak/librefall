@@ -455,6 +455,63 @@ lf_world_restore_state(
 	GError   **error
 );
 
+/**
+ * lf_world_pin_dungeon_layout:
+ * @self: an #LfWorld
+ * @uid: a quest run
+ * @region: the dungeon's region index
+ * @location: the dungeon's location index in the region
+ *
+ * A quest bound a site in this dungeon: it keeps the layout of the
+ * `enhancements.smaller-dungeons` setting as it is now until the run
+ * ends (Daggerfall Unity Quest.SmallerDungeonsState), so the quest's
+ * markers stay where they were chosen.  A run's first pin stays; pins
+ * are saved with the world.
+ */
+void
+lf_world_pin_dungeon_layout(
+	LfWorld *self,
+	guint64  uid,
+	gint     region,
+	gint     location
+);
+
+/**
+ * lf_world_unpin_dungeon_layout:
+ * @self: an #LfWorld
+ * @uid: a quest run
+ *
+ * The run ended: its dungeon follows the setting again.
+ */
+void
+lf_world_unpin_dungeon_layout(
+	LfWorld *self,
+	guint64  uid
+);
+
+/**
+ * lf_world_clear_dungeon_layout_pins:
+ * @self: an #LfWorld
+ *
+ * Drops every pin (a new game).
+ */
+void
+lf_world_clear_dungeon_layout_pins(LfWorld *self);
+
+/**
+ * lf_world_take_dungeon_layout_changed:
+ * @self: an #LfWorld
+ *
+ * Whether the last lf_world_restore_state() entered a dungeon whose
+ * layout differs from the one the save was made in (the smaller-dungeons
+ * setting changed since); the flag is cleared.  The player then stays at
+ * the start marker (Daggerfall Unity SerializablePlayer).
+ *
+ * Returns: %TRUE once after such a restore
+ */
+gboolean
+lf_world_take_dungeon_layout_changed(LfWorld *self);
+
 G_END_DECLS
 
 #endif /* LF_WORLD_H */

@@ -351,6 +351,65 @@ lf_enemy_catalog_pick_random_encounter(
 	LfRandom       *random
 );
 
+/**
+ * LF_ENEMY_CATALOG_CLASSIC_SLOTS:
+ *
+ * Entries of classic's per-dungeon enemy tables (a random enemy
+ * marker's flags index them).
+ */
+#define LF_ENEMY_CATALOG_CLASSIC_SLOTS (256)
+
+/**
+ * lf_enemy_catalog_classic_dungeon_slots:
+ * @self: an #LfEnemyCatalog
+ * @dungeon_type: the location's dungeon type
+ * @player_level: the player's level
+ * @seed: the dungeon record's location id
+ * @out_dry: (out caller-allocates) (array fixed-size=256): mobile ids
+ *   for markers above the water, -1 where the list is empty
+ * @out_water: (out caller-allocates) (array fixed-size=256): mobile ids
+ *   for markers under it
+ *
+ * Classic Daggerfall's random enemies (Daggerfall Unity RDBLayout
+ * AddRandomEnemies without AlternateRandomEnemySelection): the classic
+ * stream seeded with @seed fills 256 slots from the dungeon type's list,
+ * then 256 from the underwater list, each with ChooseRandomEnemyType's
+ * level window.  A random marker takes the slot its flags name, so all
+ * markers of a slot in a dungeon spawn the same enemy.
+ */
+void
+lf_enemy_catalog_classic_dungeon_slots(
+	LfEnemyCatalog *self,
+	gint            dungeon_type,
+	gint            player_level,
+	guint16         seed,
+	gint           *out_dry,
+	gint           *out_water
+);
+
+/**
+ * lf_enemy_catalog_pick_alternate:
+ * @self: an #LfEnemyCatalog
+ * @dungeon_type: the location's dungeon type
+ * @player_level: the player's level
+ * @in_water: the marker is under water
+ * @random: the random source
+ *
+ * Daggerfall Unity's AddRandomRDBEnemy (AlternateRandomEnemySelection):
+ * the list's entry at the monster power (the player's level / 20,
+ * clamped to 0 .. 1) times its length, 4 either way.
+ *
+ * Returns: a mobile id, or -1 when the list is empty
+ */
+gint
+lf_enemy_catalog_pick_alternate(
+	LfEnemyCatalog *self,
+	gint            dungeon_type,
+	gint            player_level,
+	gboolean        in_water,
+	LfRandom       *random
+);
+
 G_END_DECLS
 
 #endif /* LF_ENEMY_CATALOG_H */

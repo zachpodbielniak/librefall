@@ -1,0 +1,81 @@
+#+title: Dungeon variants
+#+description: Dungeon texture tables, smaller dungeons, classic and alternate random enemies, the main story dungeons
+#+authors: Zach Podbielniak
+#+categories: librefall world dungeons
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/world/lf-dungeon-variants.h= holds the choices classic Daggerfall makes per dungeon, and the optional Daggerfall Unity deviations from them, as plain functions.  Ported from Daggerfall Unity (MIT): =DungeonTextureTables.cs=, =DaggerfallDungeon.IsMainStoryDungeon= and =UseLocationDungeonTextureTable=, =MapsFile.cs= (=ExperimentalSmallerDungeons=) and =RDBLayout.AddRandomEnemies= ([[file:../licenses.org][licenses.org]]).
+
+| Option | Default | What |
+|--------+---------+------|
+| =video.dungeon-textures= | =classic= | classic's per-dungeon texture table, or Daggerfall Unity's climate and random tables |
+| =enhancements.smaller-dungeons= | =false= | dungeons cut to one interior block and four border blocks |
+| =enhancements.alternate-random-enemy-selection= | =false= | each random enemy marker picks its own enemy |
+
+Before these, librefall drew every dungeon with the default texture table (={ 119, 120, 122, 123, 124, 168 }=) and gave every random enemy marker its own roll; classic does neither.  The defaults are now classic's behaviour.
+
+* The main story dungeons
+
+=lf_dungeon_is_main_story(map_id)= is true for the fourteen dungeons of the main quest (Privateer's Hold, Wayrest, Daggerfall, Sentinel, Orsinium, Shedungent, Scourg Barrow, Woodborne Hall, the Mantellan Crux, Lysandus' Tomb, Castle Necromoghan, Tristore Laboratory, Castle Llugwych, Direnni Tower), by their MAPS.BSA map ids.  They keep their classic layout in every mode and their classic textures except in the "-all" modes.
+
+* Texture tables
+
+A dungeon's models use six texture archives that the dungeon's table replaces (119, 120, 122, 123, 124 and the sewer set 168: =DungeonTextureTables.ApplyTextureTable=, in =lf_model_batch=; [[file:dungeons.org][dungeons.org]]).
+
+=lf_dungeon_texture_table_classic(seed, climate, climate_based, table)= is classic's table:
+
+1. The climate is the one the player is in at the dungeon (=PlayerGPS.CurrentClimateIndex=: CLIMATE.PAK with =MapsFile.GetClimateIndex='s +1 column, =lf_maps_file_get_climate_index()=); ocean counts as swamp; without a climate the default table.
+2. A set of archives: classic's choice goes through =TravelTimeCalculator.climateIndices= (the swamp and woodland sets are never used); the climate-based choice indexes the climates directly.  The sets are 19, 119, 319 and 419.
+3. The classic random stream (=DFRandom=, =lf_random_classic_*()=) seeded with the dungeon record's location id draws five offsets 0 .. 4 (2, which does not exist, becomes 4): entries 0 .. 4 are the set plus the offset.
+4. Entry 5 is the climate's sewer archive (68 + 100 × the climate's set).
+
+Classic skips step 3 in rainforests and keeps the last dungeon's table there; Daggerfall Unity treats that as a bug and fills the table anyway, and so does librefall.  =tests/test-dungeon-variants.c= checks five tables worked out independently from DFRandom.
+
+=lf_dungeon_texture_table_alternate(seed, table)= is Daggerfall Unity's randomized table: each entry any of the 24 dungeon archives, the last always a sewer archive (they hold more records).  Daggerfall Unity draws with Unity's generator; librefall draws the same kind of choice from an =LfRandom= seeded with the map id, so a dungeon always gets the same table but not the one Daggerfall Unity would pick.
+
+=lf_dungeon_texture_table_for_mode(mode, map_id, location_id, climate, table)= follows =UseLocationDungeonTextureTable=:
+
+| =video.dungeon-textures= | DFU =RandomDungeonTextures= | Ordinary dungeons | Main story |
+|--------------------------+-----------------------------+-------------------+------------|
+| =classic= | 0 | classic | classic |
+| =climate= | 1 | by climate | classic |
+| =climate-all= | 2 | by climate | by climate |
+| =random= | 3 | randomized | classic |
+| =random-all= | 4 | randomized | randomized |
+
+=lf_dungeon_texture_table_for_location(maps, location, mode, table)= fills the arguments from a location; =lf_world_enter_dungeon()= and the =--dungeon= viewer use it.  The next dungeon entered follows a changed setting.
+
+* Smaller dungeons
+
+=lf_dungeon_smaller_layout(blocks, n, map_id, &n_out)= is =GenerateSmallerDungeon=: the starting block at (0, 0), an interior block of the layout, and four of its border blocks (=B*.RDB=) north, west, east and south of it, picked with the classic stream seeded with the map id, so a dungeon is always cut the same way.  The main story dungeons, dungeons of five blocks or fewer and layouts without an interior or a border block are left alone (=NULL=).
+
+** Where the layout is decided
+
+Daggerfall Unity applies the setting in =MapsFile.GetLocation=, so every system that reads the dungeon sees the same layout.  librefall does the same: =lf_maps_file_set_dungeon_layout_func()= installs a decision the maps file calls on every location it reads, and a replaced layout is the location's =lf_location_get_dungeon_blocks()= (=lf_location_get_dungeon_layout_replaced()= says so).  The dungeon builder, the dungeon water, the music, the NPC manager and the quest sites therefore all agree.  The maps file calls it from any thread that reads a location (the terrain prefetch threads too), so the decision must be thread-safe.
+
+=LfWorld= installs it (=world_dungeon_layout()= in =lf-world.c=): a reference-counted policy holding =enhancements.smaller-dungeons= as an atomic flag (updated on =notify=) and the quests' pins behind a mutex.
+
+** Quests keep their layout
+
+A quest's markers are chosen from the dungeon's layout when its Place is bound; a layout changed under it would lose them.  Daggerfall Unity records the setting with each quest (=Quest.SmallerDungeonsState=).  In librefall, the quest world pins a dungeon when it binds a quest's Place there (=lf_world_pin_dungeon_layout(world, uid, region, location)=, from =world_bind_resource()=): the dungeon keeps the setting as it was at that moment until the run ends (=lf_world_unpin_dungeon_layout()= in =world_quest_ended()=); a new game drops every pin (=lf_world_clear_dungeon_layout_pins()=).  A run's first pin stays.
+
+** Saves
+
+The world's save state (=lf_world_save_state()=) carries the pins (="layout-pins"=, =a(tiib)=: uid, region, location, smaller) and, in a dungeon, whether its layout was the smaller one (="dungeon-smaller"=).  =lf_world_restore_state()= puts the saved pins back before it reads the saved location (they decide its layout) and restores the old pins if the load fails.  When the dungeon comes back with another layout than the save's (the setting changed since and no pin holds it), =lf_world_take_dungeon_layout_changed()= reports it once and the save game keeps the player at the start marker instead of the saved position, with a message (Daggerfall Unity =SerializablePlayer=: the saved position may now be inside rock).  Saves from before this change have no ="dungeon-smaller"= and never move.  A state without ="layout-pins"= keeps the current pins: a Recall anchor (=lf-effects-mysticism.c=, =anchor_state()=) records the place without them, so teleporting back never rolls the quests' pins back to the time the anchor was set.
+
+* Random enemies
+
+Random enemy markers (editor flat 199.15) take their enemy in =random_marker_enemy()= (=src/entity/lf-entity-manager.c=):
+
+- *Classic* (=RDBLayout.AddRandomEnemies= without =AlternateRandomEnemySelection=): =lf_enemy_catalog_classic_dungeon_slots(catalog, dungeon type, level, location id, dry, water)= seeds the classic stream with the dungeon record's location id and fills 256 slots from the dungeon type's encounter list, then 256 from the underwater list, each with =ChooseRandomEnemyType='s level window (a d100 above 95 at level 5 or less: up to level + 2; above 80: up to level + 1; else level − 3 .. level + 3; clamped to 0 .. 5 and 14 .. 19).  A marker takes the slot its flags name (=FlatResource.Flags=; 0 picks a slot of 1 .. 6 at random), so every marker of a slot in a dungeon spawns the same enemy: a dungeon has its own cast.  The slots are drawn once per dungeon, dungeon type and player level.
+- *Alternate* (=enhancements.alternate-random-enemy-selection=, =AddRandomRDBEnemy=): =lf_enemy_catalog_pick_alternate()= picks from the list around the monster power (the player's level / 20, clamped to 0 .. 1, times the list's length), four either way, for each marker on its own.
+
+Markers outside a dungeon record (no location id) keep the travel encounters' choice (=lf_enemy_catalog_pick_random_encounter()=).  Each marker's own random stream (the session seed and the marker's load id) makes the slot-0 roll and the alternate pick repeatable for a seed.  See [[file:../entity/enemies.org][entity/enemies.org]].
+
+* Tests
+
+=tests/test-dungeon-variants.c=: the main story ids; five classic tables against values worked out from DFRandom by hand; the alternate tables (valid archives, a sewer last, repeatable); every mode for an ordinary and a main story dungeon; the smaller layout (positions, the starting block, border blocks around an interior one, repeatable, the cases left alone); the world's layout decision on the fixture's 14-block dungeon (the setting, a pin across a toggle, a save restored with and without its pin, the one-shot layout-changed report); the classic slots (repeatable per location id, different for another) and the alternate pick.

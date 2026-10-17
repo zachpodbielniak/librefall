@@ -35,10 +35,10 @@ Pause (Escape twice) or the title menu, *Options*.  Six pages:
 | Audio | master, music and effects volume, music on/off, alternate music, positional sound, the SoundFont * |
 | Controls | mouse sensitivity, invert look, head bobbing, toggle sneak, weapon hand, swing mode, swing sensitivity, camera recoil, start camera *, gamepad, stick dead zone, mouse smoothing, bow drawback, stick look speed, stick pointer speed, stick full speed |
 | Keys | every action and its keys ([[file:controls.org][controls.org]]) |
-| Gameplay | start in the dungeon, skip the intro, skip character creation, quick character, start pixel, tutorial |
-| Enhance | dungeon and night darkness, the player's light, torches from items, the loiter limit, enemy infighting, enhanced combat AI, near-death warning, bow in the left hand |
+| Gameplay | start in the dungeon, skip the intro, skip character creation, quick character, start pixel, tutorial, illegal rest warning, the wagon at dungeon exits, the large HUD docked, its undocked size and place, the weapon above it |
+| Enhance | dungeon and night darkness, the player's light, torches from items, the loiter limit, enemy infighting, enhanced combat AI, near-death warning, bow in the left hand, dungeon textures, smaller dungeons, varied random enemies |
 
-Click a row (or its arrows) to step its value.  Every change applies at once and is saved to =~/.config/librefall/config.yaml=; options marked * are read at start-up and take effect at the next start.  Only what you changed in the window is written: the other keys of your file and this run's command line overrides are left as they were.  A =config.yaml= that does not parse is never overwritten (the window says "Not saved").
+Click a row (or its arrows) to step its value; the arrows at the right edge scroll a page with more options than fit (Controls, Keys).  Every change applies at once and is saved to =~/.config/librefall/config.yaml=; options marked * are read at start-up and take effect at the next start.  Only what you changed in the window is written: the other keys of your file and this run's command line overrides are left as they were.  A =config.yaml= that does not parse is never overwritten (the window says "Not saved").
 
 The window covers the options a player changes often; everything below can be set in =config.yaml= or with =-s=.
 
@@ -83,6 +83,7 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.intro= | =true= | boolean | Play the intro cinematics (ANIM0000.VID, ANIM0011.VID, DAG2.VID) before the title screen; any key skips one |
 | =video.texture-filter= | ="point-mipmapped"= | string | How world textures are sampled: point, point-mipmapped (Daggerfall Unity's Point filter with mipmaps), bilinear or trilinear; an unknown name keeps point-mipmapped |
 | =video.retro-mode= | =off= | off, 320x200, 640x400 | Draw the 3D view at a low resolution and scale it up with point sampling: off, 320x200 (200 pixels high, classic Daggerfall) or 640x400; the HUD and windows stay sharp (Daggerfall Unity RetroRenderingMode; M7) |
+| =video.dungeon-textures= | =classic= | classic, climate, climate-all, random, random-all | How each dungeon's texture set is chosen: classic (classic Daggerfall's own table for the dungeon, from its location id and climate), climate (by climate, the main story dungeons classic), climate-all (by climate everywhere), random (from every set, the main story classic) or random-all; the next dungeon entered uses it (Daggerfall Unity RandomDungeonTextures) |
 
 ** =camera=
 
@@ -196,6 +197,10 @@ The interface.  =skin= =classic= draws Daggerfall's own art on a 320x200 canvas;
 | =ui.shop-quality-hud-delay= | =4= | 1 .. 10 | Seconds the shop quality line shows with ui.shop-quality=hud (Daggerfall Unity ShopQualityHUDDelay) |
 | =ui.illegal-rest-warning= | =true= | boolean | Ask before resting in town streets, where it is vagrancy (Daggerfall Unity IllegalRestWarning) |
 | =ui.large-hud= | =false= | boolean | Show classic Daggerfall's large HUD bar (MAIN00I0.IMG: portrait, vitals, interaction mode, buttons) instead of the small compass and vitals (Daggerfall Unity LargeHUD; M7 parity) |
+| =ui.large-hud-docked= | =true= | boolean | The large HUD spans the bottom of the screen, as in classic Daggerfall, and the weapon and casting hands stand above it; undocked it keeps its own size and place (Daggerfall Unity LargeHUDDocked) |
+| =ui.large-hud-undocked-scale= | =0.75= | 0.25 .. 2 | Size of the undocked large HUD, times the classic bar (Daggerfall Unity LargeHUDUndockedScale) |
+| =ui.large-hud-undocked-alignment= | =center= | center, left, right | Where the undocked large HUD sits along the bottom (Daggerfall Unity LargeHUDUndockedAlignment) |
+| =ui.large-hud-undocked-offset-weapon= | =false= | boolean | The weapon and casting hands stand above an undocked large HUD instead of behind it (Daggerfall Unity LargeHUDUndockedOffsetWeapon) |
 | =ui.interaction-mode-icon= | =classic= | classic, none | The activation mode icon beside the vitals: "classic" (MAIN01I0.IMG's art) or "none" (Daggerfall Unity InteractionModeIcon; M7 parity) |
 | =ui.tooltips= | =true= | boolean | Show a tooltip over the large HUD's buttons and the M7 windows' buttons while the pointer rests on them (Daggerfall Unity EnableToolTips; M7 parity) |
 | =ui.dungeon-exit-wagon-prompt= | =true= | boolean | Ask a player with a cart at a dungeon's exit door whether to open the wagon before leaving (Daggerfall Unity DungeonExitWagonPrompt; M7 parity) |
@@ -221,6 +226,8 @@ Daggerfall Unity's optional gameplay enhancements and librefall's own, each name
 | =enhancements.combat-voices= | =true= | boolean | Humanoid enemies shout when they attack and when they are hit (Daggerfall Unity CombatVoices) |
 | =enhancements.near-death-warning= | =true= | boolean | Flicker the view red after damage below 40 % health and throb below 20 % (Daggerfall Unity NearDeathWarning; M7 parity) |
 | =enhancements.bow-left-hand-with-switching= | =false= | boolean | A bow is equipped in the left hand only, leaving the right hand's weapon, and the switch-hand key swaps between them (Daggerfall Unity BowLeftHandWithSwitching; M7) |
+| =enhancements.smaller-dungeons= | =false= | boolean | Dungeons other than the main quest's are cut down to one interior block and its four border blocks; a quest's dungeon keeps the layout the quest started with, and a save made in a dungeon whose layout changed since puts you back at its entrance (Daggerfall Unity SmallerDungeons) |
+| =enhancements.alternate-random-enemy-selection= | =false= | boolean | Each random enemy in a dungeon is picked on its own around your level, instead of classic's table that gives a dungeon its own cast of enemies (Daggerfall Unity AlternateRandomEnemySelection) |
 
 ** =magic=
 

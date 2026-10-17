@@ -83,6 +83,22 @@ lf_weapon_view_update(
 );
 
 /**
+ * lf_weapon_view_set_bottom_offset:
+ * @self: an #LfWeaponView
+ * @pixels: screen pixels to raise the weapon by (>= 0), 0 for none
+ *
+ * Raises the weapon above a large HUD (Daggerfall Unity FPSWeapon's
+ * weaponOffsetHeight): always above a docked one, above an undocked one
+ * with `ui.large-hud-undocked-offset-weapon`.  The weapon keeps its
+ * size.
+ */
+void
+lf_weapon_view_set_bottom_offset(
+	LfWeaponView *self,
+	gfloat        pixels
+);
+
+/**
  * lf_weapon_view_set_visible:
  * @self: an #LfWeaponView
  * @visible: %FALSE in third person, free camera, menus

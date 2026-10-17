@@ -146,6 +146,21 @@ lf_ui_hud_extras_set_tooltip(
 const gchar *
 lf_ui_hud_extras_get_tooltip(LfUiManager *ui);
 
+/**
+ * lf_ui_hud_extras_get_weapon_offset:
+ * @ui: the UI manager
+ *
+ * How far the first-person weapon and casting hands stand above the
+ * large HUD (Daggerfall Unity FPSWeapon weaponOffsetHeight): the bar's
+ * height in screen pixels while it shows and is docked, or undocked
+ * with `ui.large-hud-undocked-offset-weapon`; else 0.  The last layout's
+ * canvas scale converts it.
+ *
+ * Returns: screen pixels
+ */
+gfloat
+lf_ui_hud_extras_get_weapon_offset(LfUiManager *ui);
+
 G_END_DECLS
 
 #endif /* LF_UI_HUD_EXTRAS_H */

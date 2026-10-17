@@ -20,6 +20,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =video.intro= | boolean | =true= |  | Play the intro cinematics (ANIM0000.VID, ANIM0011.VID, DAG2.VID) before the title screen; any key skips one |
 | =video.texture-filter= | string | ="point-mipmapped"= |  | How world textures are sampled: point, point-mipmapped (Daggerfall Unity's Point filter with mipmaps), bilinear or trilinear; an unknown name keeps point-mipmapped |
 | =video.retro-mode= | enum | =off= | off, 320x200, 640x400 | Draw the 3D view at a low resolution and scale it up with point sampling: off, 320x200 (200 pixels high, classic Daggerfall) or 640x400; the HUD and windows stay sharp (Daggerfall Unity RetroRenderingMode; M7) |
+| =video.dungeon-textures= | enum | =classic= | classic, climate, climate-all, random, random-all | How each dungeon's texture set is chosen: classic (classic Daggerfall's table, from the dungeon's location id and its climate), climate (by climate, the main story dungeons classic), climate-all (by climate everywhere), random (from every set, the main story dungeons classic) or random-all; the next dungeon entered uses it (Daggerfall Unity RandomDungeonTextures) |
 | =camera.mode= | enum | =first-person= | free, first-person, third-person | Camera at startup: free, first-person or third-person |
 | =camera.distance= | number | =4= | 1 .. 30 | Third-person camera distance in meters |
 | =camera.shoulder-offset= | number | =0.59999999999999998= | -3 .. 3 | Third-person sideways offset in meters (negative: left shoulder) |
@@ -77,6 +78,10 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ui.shop-quality-hud-delay= | integer | =4= | 1 .. 10 | Seconds the shop quality line shows with ui.shop-quality=hud (Daggerfall Unity ShopQualityHUDDelay) |
 | =ui.illegal-rest-warning= | boolean | =true= |  | Ask before resting in town streets, where it is vagrancy (Daggerfall Unity IllegalRestWarning) |
 | =ui.large-hud= | boolean | =false= |  | Show classic Daggerfall's large HUD bar (MAIN00I0.IMG: portrait, vitals, interaction mode, buttons) instead of the small compass and vitals (Daggerfall Unity LargeHUD; M7 parity) |
+| =ui.large-hud-docked= | boolean | =true= |  | The large HUD spans the bottom of the screen as in classic Daggerfall, and the first-person weapon and casting hands stand above it; undocked it keeps its own scale and alignment (Daggerfall Unity LargeHUDDocked) |
+| =ui.large-hud-undocked-scale= | number | =0.75= | 0.25 .. 2 | Size of the undocked large HUD, 0.25 .. 2 times the docked bar (Daggerfall Unity LargeHUDUndockedScale) |
+| =ui.large-hud-undocked-alignment= | enum | =center= | center, left, right | Where the undocked large HUD sits along the bottom: center, left or right (Daggerfall Unity LargeHUDUndockedAlignment) |
+| =ui.large-hud-undocked-offset-weapon= | boolean | =false= |  | The first-person weapon and casting hands stand above an undocked large HUD instead of behind it (always above a docked one; Daggerfall Unity LargeHUDUndockedOffsetWeapon) |
 | =ui.interaction-mode-icon= | string | ="classic"= |  | The activation mode icon beside the vitals: "classic" (MAIN01I0.IMG's art) or "none" (Daggerfall Unity InteractionModeIcon; M7 parity) |
 | =ui.tooltips= | boolean | =true= |  | Show a tooltip over the large HUD's buttons and the M7 windows' buttons while the pointer rests on them (Daggerfall Unity EnableToolTips; M7 parity) |
 | =ui.dungeon-exit-wagon-prompt= | boolean | =true= |  | Ask a player with a cart at a dungeon's exit door whether to open the wagon before leaving (Daggerfall Unity DungeonExitWagonPrompt; M7 parity) |
@@ -95,6 +100,8 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =enhancements.combat-voices= | boolean | =true= |  | Humanoid enemies shout when they attack and when they are hit (Daggerfall Unity CombatVoices) |
 | =enhancements.near-death-warning= | boolean | =true= |  | Flicker the view red after damage below 40 % health and throb below 20 % (Daggerfall Unity NearDeathWarning; M7 parity) |
 | =enhancements.bow-left-hand-with-switching= | boolean | =false= |  | A bow is equipped in the left hand only, leaving the right hand's weapon, and the switch-hand key swaps between them (Daggerfall Unity BowLeftHandWithSwitching; M7) |
+| =enhancements.smaller-dungeons= | boolean | =false= |  | Dungeons other than the main story's are cut down to one interior block and four border blocks of their own layout; a quest keeps the layout it started with (Daggerfall Unity SmallerDungeons) |
+| =enhancements.alternate-random-enemy-selection= | boolean | =false= |  | Each random enemy marker picks its own enemy from the dungeon type's list around the player's level, instead of classic's per-dungeon table that gives every marker of a slot the same enemy (Daggerfall Unity AlternateRandomEnemySelection) |
 | =magic.spells-path= | string | =null= |  | SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the DAGGER directory above it; not found: a message and no standard spells) |
 | =quests.source= | string | ="qbn"= |  | Where quests come from: qbn (the QBN/QRC files of ARENA2), dfu (Daggerfall Unity quest text from quests.dfu-path) or qbn+dfu-override (QBN, but a quest that also exists as text uses the text) |
 | =quests.dfu-path= | string | =null= |  | A Daggerfall Unity install, its StreamingAssets or its Quests directory (Tables beside it); an explicitly set path without them is an error |

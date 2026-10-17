@@ -70,6 +70,9 @@ struct _LfWeaponView {
 
 	/* M5 (U5.3): the player's cast animation plays (the weapon hides) */
 	gboolean      casting;
+
+	/* post-M7: screen pixels the weapon stands above a large HUD */
+	gfloat        bottom_offset;
 };
 
 G_DEFINE_FINAL_TYPE(LfWeaponView, lf_weapon_view, G_TYPE_OBJECT)
@@ -546,6 +549,16 @@ get_texture(
 }
 
 void
+lf_weapon_view_set_bottom_offset(
+	LfWeaponView *self,
+	gfloat        pixels
+){
+	g_return_if_fail(LF_IS_WEAPON_VIEW(self));
+
+	self->bottom_offset = isfinite(pixels) && pixels > 0.0f ? pixels : 0.0f;
+}
+
+void
 lf_weapon_view_draw(
 	LfWeaponView *self,
 	gint          width,
@@ -600,6 +613,7 @@ lf_weapon_view_draw(
 		           (gfloat)height / CLASSIC_HEIGHT;
 	}
 	flipped = lf_weapon_view_is_flipped(self->state, self->left);
+	rect[1] -= self->bottom_offset;
 
 	src.x = 0.0f;
 	src.y = 0.0f;

@@ -33,7 +33,7 @@ Privateer's Hold (real data, =make test-arena2=): about 8 200 collision triangle
 
 * Texture tables
 
-Dungeon models reference archives 119, 120, 122, 123, 124 and 168; a six-entry table replaces them (=lf_model_batch_set_dungeon_textures()=).  The default table keeps them unchanged.  Door archive 74 gets the location's climate offset added.  Seeded classic and DFU-alternate random tables are planned with the dungeon gameplay phase.
+Dungeon models reference archives 119, 120, 122, 123, 124 and 168; a six-entry table replaces them (=lf_model_batch_set_dungeon_textures()=).  The default table keeps them unchanged.  Door archive 74 gets the location's climate offset added.  Which table a dungeon gets is =video.dungeon-textures=: classic's own table seeded with the dungeon's location id and chosen by its climate (the default), or Daggerfall Unity's climate and random tables; =lf_world_enter_dungeon()= and =--dungeon= pass it to the builder ([[file:dungeon-variants.org][dungeon-variants.org]]).
 
 * Water (movement lane)
 

@@ -849,6 +849,55 @@ lf_maps_file_new_from_file(
 );
 
 /**
+ * LfDungeonLayoutFunc:
+ * @location: the location being read, its classic dungeon layout in
+ *   place (lf_location_get_dungeon_blocks())
+ * @out_n_blocks: (out): blocks in the returned layout
+ * @user_data: the data given to lf_maps_file_set_dungeon_layout_func()
+ *
+ * Decides a location's dungeon layout as it is read (Daggerfall Unity
+ * applies SmallerDungeons in MapsFile.GetLocation).  Called from any
+ * thread that reads a location (terrain prefetch threads included), so
+ * it must be thread-safe.
+ *
+ * Returns: (transfer full) (nullable) (array length=out_n_blocks): a
+ *   layout replacing the classic one, or %NULL to keep it; the blocks'
+ *   names must point into @location's own names
+ */
+typedef LfDungeonBlock *(*LfDungeonLayoutFunc) (LfLocation *location,
+                                                guint      *out_n_blocks,
+                                                gpointer    user_data);
+
+/**
+ * lf_maps_file_set_dungeon_layout_func:
+ * @self: an #LfMapsFile
+ * @func: (scope notified) (closure user_data) (destroy destroy) (nullable):
+ *   the layout decision, %NULL for classic layouts
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data
+ *
+ * Locations read afterwards (lf_maps_file_get_location()) carry the
+ * layout @func returns; locations read before keep theirs.
+ */
+void
+lf_maps_file_set_dungeon_layout_func(
+	LfMapsFile          *self,
+	LfDungeonLayoutFunc  func,
+	gpointer             user_data,
+	GDestroyNotify       destroy
+);
+
+/**
+ * lf_location_get_dungeon_layout_replaced:
+ * @self: an #LfLocation
+ *
+ * Returns: whether the maps file's #LfDungeonLayoutFunc replaced the
+ *   location's classic dungeon layout when it was read
+ */
+gboolean
+lf_location_get_dungeon_layout_replaced(LfLocation *self);
+
+/**
  * lf_maps_file_set_climate_pak:
  * @self: an #LfMapsFile
  * @pak: (nullable): CLIMATE.PAK

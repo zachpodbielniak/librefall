@@ -892,6 +892,65 @@ test_mode_icon_and_large_hud(
 	g_assert_true(lf_ui_frame_is_shown(frame_of(t, LF_UI_HUD_COMPASS_NAME)));
 }
 
+/*
+ * Post-M7: the large HUD docked spans the canvas's width and lifts the
+ * weapon by its height; undocked it keeps its scale and alignment and
+ * lifts the weapon only with ui.large-hud-undocked-offset-weapon.
+ */
+static void
+test_large_hud_docking(
+	Pw            *t,
+	gconstpointer  data
+){
+	LfUiFrame *bar;
+	LfUiRect rect;
+	gfloat canvas_w;
+	gfloat canvas_h;
+	gfloat scale;
+
+	(void)data;
+	g_object_set(t->world.config, "ui-large-hud", TRUE, NULL);
+	bar = frame_of(t, "HudLarge");
+
+	/* docked: the full canvas width, on the bottom edge */
+	lf_ui_hud_extras_update(t->ui, 0.016);
+	lf_ui_manager_layout(t->ui, 2560, 1080);
+	lf_ui_manager_get_canvas_size(t->ui, &canvas_w, &canvas_h);
+	scale = lf_ui_manager_get_canvas_scale(t->ui);
+	g_assert_true(lf_ui_frame_get_rect(bar, &rect));
+	g_assert_cmpfloat_with_epsilon(rect.x, 0.0f, 0.01f);
+	g_assert_cmpfloat_with_epsilon(rect.width, canvas_w, 0.01f);
+	g_assert_cmpfloat_with_epsilon(rect.y + rect.height, canvas_h, 0.01f);
+	g_assert_cmpfloat_with_epsilon(lf_ui_hud_extras_get_weapon_offset(t->ui), rect.height * scale, 0.01f);
+
+	/* undocked: half size at the left, the weapon left alone */
+	g_object_set(t->world.config, "ui-large-hud-docked", FALSE, "ui-large-hud-undocked-scale", 0.5,
+	             "ui-large-hud-undocked-alignment", LF_HUD_ALIGNMENT_LEFT, NULL);
+	lf_ui_hud_extras_update(t->ui, 0.016);
+	lf_ui_manager_layout(t->ui, 2560, 1080);
+	g_assert_true(lf_ui_frame_get_rect(bar, &rect));
+	g_assert_cmpfloat_with_epsilon(rect.x, 0.0f, 0.01f);
+	g_assert_cmpfloat_with_epsilon(rect.width, 160.0f, 0.01f);
+	g_assert_cmpfloat_with_epsilon(rect.height, LF_UI_HUD_LARGE_HEIGHT * 0.5f, 0.01f);
+	g_assert_cmpfloat_with_epsilon(rect.y + rect.height, canvas_h, 0.01f);
+	g_assert_cmpfloat(lf_ui_hud_extras_get_weapon_offset(t->ui), ==, 0.0f);
+
+	/* at the right, with the weapon lifted */
+	g_object_set(t->world.config, "ui-large-hud-undocked-alignment", LF_HUD_ALIGNMENT_RIGHT,
+	             "ui-large-hud-undocked-offset-weapon", TRUE, NULL);
+	lf_ui_hud_extras_update(t->ui, 0.016);
+	lf_ui_manager_layout(t->ui, 2560, 1080);
+	g_assert_true(lf_ui_frame_get_rect(bar, &rect));
+	g_assert_cmpfloat_with_epsilon(rect.x + rect.width, canvas_w, 0.01f);
+	g_assert_cmpfloat_with_epsilon(lf_ui_hud_extras_get_weapon_offset(t->ui),
+	                               LF_UI_HUD_LARGE_HEIGHT * 0.5f * scale, 0.01f);
+
+	/* the small HUD: nothing to stand above */
+	g_object_set(t->world.config, "ui-large-hud", FALSE, NULL);
+	lf_ui_hud_extras_update(t->ui, 0.016);
+	g_assert_cmpfloat(lf_ui_hud_extras_get_weapon_offset(t->ui), ==, 0.0f);
+}
+
 static void
 test_riding_view(
 	Pw            *t,
@@ -1155,6 +1214,8 @@ main(
 	g_test_add("/parity-windows/teleport", Pw, NULL, pw_setup, test_teleport, pw_teardown);
 	g_test_add("/parity-windows/pick-mode", Pw, NULL, pw_setup, test_pick_mode, pw_teardown);
 	g_test_add("/parity-windows/near-death", Pw, NULL, pw_setup, test_near_death, pw_teardown);
+	g_test_add("/parity-windows/large-hud-docking", Pw, NULL, pw_setup, test_large_hud_docking,
+	           pw_teardown);
 	g_test_add("/parity-windows/mode-icon-large-hud", Pw, NULL, pw_setup,
 	           test_mode_icon_and_large_hud, pw_teardown);
 	g_test_add("/parity-windows/riding-view", Pw, NULL, pw_setup, test_riding_view, pw_teardown);

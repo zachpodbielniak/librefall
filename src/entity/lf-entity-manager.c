@@ -6,7 +6,9 @@
  *
  * Spawning ports Daggerfall Unity's RDBLayout (MIT): AddFixedRDBEnemy
  * (the low byte of the marker's mobile id, 99 none, the gender flags of
- * humanoids), AddRandomRDBEnemy with RandomEncounters.ChooseRandomEnemy
+ * humanoids), AddRandomRDBEnemyClassic (the dungeon's 256 slots drawn
+ * from its location id, a marker's flags naming its slot) or, with
+ * `enhancements.alternate-random-enemy-selection`, AddRandomRDBEnemy
  * (the dungeon type's list, the water list below the water surface) and
  * AddEnemy (aquatic enemies only in water, walkers put on the ground).
  * Per-space persistence follows the scene cache of SaveLoadManager: the
@@ -63,6 +65,15 @@ struct _LfEntityManager {
 	guint             landed_hook;
 	guint             action_hook;
 	GHashTable       *hurt21;      /* load id -> GUINT_TO_POINTER(activations) */
+
+	/* classic's per-dungeon random enemy slots, for the dungeon (location
+	 * id), dungeon type and player level they were drawn for */
+	gboolean          slots_valid;
+	guint16           slots_seed;
+	gint              slots_type;
+	gint              slots_level;
+	gint              slots_dry[LF_ENEMY_CATALOG_CLASSIC_SLOTS];
+	gint              slots_water[LF_ENEMY_CATALOG_CLASSIC_SLOTS];
 };
 
 G_DEFINE_FINAL_TYPE(LfEntityManager, lf_entity_manager, G_TYPE_OBJECT)
@@ -641,6 +652,61 @@ spawn_random_for(
 }
 
 /*
+ * random_marker_enemy:
+ * The enemy of a random RDB enemy marker.  Classic (DFU RDBLayout
+ * AddRandomRDBEnemyClassic): the dungeon's 256 slots drawn once from its
+ * location id (lf_enemy_catalog_classic_dungeon_slots()), the marker's
+ * flags naming the slot (0: a slot of 1 .. 6 at random), so every marker
+ * of a slot spawns the same enemy.  With
+ * `enhancements.alternate-random-enemy-selection` (AddRandomRDBEnemy)
+ * each marker picks its own around the player's level.  Outside a
+ * dungeon record (no location id) the travel encounters' choice.
+ */
+static gint
+random_marker_enemy(
+	LfEntityManager    *self,
+	const LfSceneSpawn *spawn,
+	gboolean            water,
+	LfRandom           *random
+){
+	const LfLocationRecordHeader *header;
+	LfLocation *location;
+	gboolean alternate;
+	gint type;
+	gint level;
+	guint slot;
+
+	type = dungeon_type(self);
+	level = player_level(self);
+	alternate = FALSE;
+	if (self->config != NULL)
+		g_object_get(self->config, "enhancements-alternate-random-enemy-selection", &alternate, NULL);
+	if (alternate)
+		return lf_enemy_catalog_pick_alternate(self->catalog, type, level, water, random);
+
+	location = self->world != NULL ? lf_world_get_location(self->world) : NULL;
+	header = location != NULL && lf_location_has_dungeon(location)
+	         ? lf_location_get_dungeon_header(location) : NULL;
+	if (header == NULL)
+		return lf_enemy_catalog_pick_random_encounter(self->catalog, type, level, water, random);
+
+	/* the dungeon's slots, drawn again for another dungeon or level */
+	if (!self->slots_valid || self->slots_seed != header->location_id || self->slots_type != type ||
+	    self->slots_level != level) {
+		lf_enemy_catalog_classic_dungeon_slots(self->catalog, type, level, header->location_id,
+		                                       self->slots_dry, self->slots_water);
+		self->slots_valid = TRUE;
+		self->slots_seed = header->location_id;
+		self->slots_type = type;
+		self->slots_level = level;
+	}
+	slot = spawn->flags & 0xffu;
+	if (slot == 0)
+		slot = (guint)lf_random_range(random, 1, 7);
+	return water ? self->slots_water[slot] : self->slots_dry[slot];
+}
+
+/*
  * enemy_from_spawn:
  * DFU AddFixedRDBEnemy / AddRandomRDBEnemy / AddEnemy for one marker:
  * NULL when the marker places nothing (fixed id 99, an empty encounter
@@ -676,8 +742,7 @@ enemy_from_spawn(
 				gender = LF_MOBILE_GENDER_MALE;
 		}
 	} else if (spawn->kind == LF_SPAWN_KIND_RANDOM_ENEMY) {
-		mobile_id = lf_enemy_catalog_pick_random_encounter(self->catalog, dungeon_type(self),
-		                                                   player_level(self), water, random);
+		mobile_id = random_marker_enemy(self, spawn, water, random);
 		if (mobile_id < 0)
 			return NULL;
 	} else {

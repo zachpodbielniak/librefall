@@ -41,6 +41,7 @@ enum {
 	PROP_VIDEO_INTRO,
 	PROP_VIDEO_TEXTURE_FILTER,
 	PROP_VIDEO_RETRO_MODE,
+	PROP_VIDEO_DUNGEON_TEXTURES,
 
 	/* camera: */
 	PROP_CAMERA_MODE,
@@ -112,6 +113,10 @@ enum {
 	PROP_UI_SHOP_QUALITY_HUD_DELAY,
 	PROP_UI_ILLEGAL_REST_WARNING,
 	PROP_UI_LARGE_HUD,
+	PROP_UI_LARGE_HUD_DOCKED,
+	PROP_UI_LARGE_HUD_UNDOCKED_SCALE,
+	PROP_UI_LARGE_HUD_UNDOCKED_ALIGNMENT,
+	PROP_UI_LARGE_HUD_UNDOCKED_OFFSET_WEAPON,
 	PROP_UI_INTERACTION_MODE_ICON,
 	PROP_UI_TOOLTIPS,
 	PROP_UI_DUNGEON_EXIT_WAGON_PROMPT,
@@ -132,6 +137,8 @@ enum {
 	PROP_ENHANCEMENTS_COMBAT_VOICES,
 	PROP_ENHANCEMENTS_NEAR_DEATH_WARNING,
 	PROP_ENHANCEMENTS_BOW_LEFT_HAND_WITH_SWITCHING,
+	PROP_ENHANCEMENTS_SMALLER_DUNGEONS,
+	PROP_ENHANCEMENTS_ALTERNATE_RANDOM_ENEMY_SELECTION,
 
 	/* magic: */
 	PROP_MAGIC_SPELLS_PATH,
@@ -780,6 +787,19 @@ lf_config_class_init(LfConfigClass *klass)
 		LF_TYPE_RETRO_MODE, LF_RETRO_MODE_OFF, RW_FLAGS);
 
 	/**
+	 * LfConfig:video-dungeon-textures:
+	 *
+	 * How each dungeon's texture table is chosen.
+	 */
+	properties[PROP_VIDEO_DUNGEON_TEXTURES] = g_param_spec_enum("video-dungeon-textures", NULL,
+		"How each dungeon's texture set is chosen: classic (classic Daggerfall's table, from the "
+		"dungeon's location id and its climate), climate (by climate, the main story dungeons "
+		"classic), climate-all (by climate everywhere), random (from every set, the main story "
+		"dungeons classic) or random-all; the next dungeon entered uses it (Daggerfall Unity "
+		"RandomDungeonTextures)",
+		LF_TYPE_DUNGEON_TEXTURE_MODE, LF_DUNGEON_TEXTURE_MODE_CLASSIC, RW_FLAGS);
+
+	/**
 	 * LfConfig:camera-mode:
 	 *
 	 * Camera mode at startup.
@@ -1317,6 +1337,50 @@ lf_config_class_init(LfConfigClass *klass)
 		FALSE, RW_FLAGS);
 
 	/**
+	 * LfConfig:ui-large-hud-docked:
+	 *
+	 * The large HUD spans the screen's width.
+	 */
+	properties[PROP_UI_LARGE_HUD_DOCKED] = g_param_spec_boolean("ui-large-hud-docked", NULL,
+		"The large HUD spans the bottom of the screen as in classic Daggerfall, and the "
+		"first-person weapon and casting hands stand above it; undocked it keeps its own "
+		"scale and alignment (Daggerfall Unity LargeHUDDocked)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-large-hud-undocked-scale:
+	 *
+	 * The undocked large HUD's size.
+	 */
+	properties[PROP_UI_LARGE_HUD_UNDOCKED_SCALE] = g_param_spec_double("ui-large-hud-undocked-scale", NULL,
+		"Size of the undocked large HUD, 0.25 .. 2 times the docked bar (Daggerfall Unity "
+		"LargeHUDUndockedScale)",
+		0.25, 2.0, 0.75, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-large-hud-undocked-alignment:
+	 *
+	 * Where the undocked large HUD sits.
+	 */
+	properties[PROP_UI_LARGE_HUD_UNDOCKED_ALIGNMENT] = g_param_spec_enum(
+		"ui-large-hud-undocked-alignment", NULL,
+		"Where the undocked large HUD sits along the bottom: center, left or right (Daggerfall "
+		"Unity LargeHUDUndockedAlignment)",
+		LF_TYPE_HUD_ALIGNMENT, LF_HUD_ALIGNMENT_CENTER, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-large-hud-undocked-offset-weapon:
+	 *
+	 * The weapon stands above an undocked large HUD.
+	 */
+	properties[PROP_UI_LARGE_HUD_UNDOCKED_OFFSET_WEAPON] = g_param_spec_boolean(
+		"ui-large-hud-undocked-offset-weapon", NULL,
+		"The first-person weapon and casting hands stand above an undocked large HUD instead "
+		"of behind it (always above a docked one; Daggerfall Unity "
+		"LargeHUDUndockedOffsetWeapon)",
+		FALSE, RW_FLAGS);
+
+	/**
 	 * LfConfig:ui-interaction-mode-icon:
 	 *
 	 * The steal / grab / info / talk icon beside the vitals.
@@ -1500,6 +1564,30 @@ lf_config_class_init(LfConfigClass *klass)
 		"enhancements-bow-left-hand-with-switching", NULL,
 		"A bow is equipped in the left hand only, leaving the right hand's weapon, and the "
 		"switch-hand key swaps between them (Daggerfall Unity BowLeftHandWithSwitching; M7)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-smaller-dungeons:
+	 *
+	 * Dungeons of one block and its border.
+	 */
+	properties[PROP_ENHANCEMENTS_SMALLER_DUNGEONS] = g_param_spec_boolean(
+		"enhancements-smaller-dungeons", NULL,
+		"Dungeons other than the main story's are cut down to one interior block and four "
+		"border blocks of their own layout; a quest keeps the layout it started with (Daggerfall "
+		"Unity SmallerDungeons)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-alternate-random-enemy-selection:
+	 *
+	 * Random dungeon enemies chosen one by one.
+	 */
+	properties[PROP_ENHANCEMENTS_ALTERNATE_RANDOM_ENEMY_SELECTION] = g_param_spec_boolean(
+		"enhancements-alternate-random-enemy-selection", NULL,
+		"Each random enemy marker picks its own enemy from the dungeon type's list around the "
+		"player's level, instead of classic's per-dungeon table that gives every marker of a "
+		"slot the same enemy (Daggerfall Unity AlternateRandomEnemySelection)",
 		FALSE, RW_FLAGS);
 
 	/**

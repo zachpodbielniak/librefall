@@ -34,6 +34,8 @@ video:
   texture-filter: "point-mipmapped"
   # Draw the 3D view at a low resolution and scale it up with point sampling: off, 320x200 (200 pixels high, classic Daggerfall) or 640x400; the HUD and windows stay sharp (Daggerfall Unity RetroRenderingMode; M7) [off, 320x200, 640x400]
   retro-mode: off
+  # How each dungeon's texture set is chosen: classic (classic Daggerfall's table, from the dungeon's location id and its climate), climate (by climate, the main story dungeons classic), climate-all (by climate everywhere), random (from every set, the main story dungeons classic) or random-all; the next dungeon entered uses it (Daggerfall Unity RandomDungeonTextures) [classic, climate, climate-all, random, random-all]
+  dungeon-textures: classic
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]
@@ -164,6 +166,14 @@ ui:
   illegal-rest-warning: true
   # Show classic Daggerfall's large HUD bar (MAIN00I0.IMG: portrait, vitals, interaction mode, buttons) instead of the small compass and vitals (Daggerfall Unity LargeHUD; M7 parity)
   large-hud: false
+  # The large HUD spans the bottom of the screen as in classic Daggerfall, and the first-person weapon and casting hands stand above it; undocked it keeps its own scale and alignment (Daggerfall Unity LargeHUDDocked)
+  large-hud-docked: true
+  # Size of the undocked large HUD, 0.25 .. 2 times the docked bar (Daggerfall Unity LargeHUDUndockedScale) [0.25 .. 2]
+  large-hud-undocked-scale: 0.75
+  # Where the undocked large HUD sits along the bottom: center, left or right (Daggerfall Unity LargeHUDUndockedAlignment) [center, left, right]
+  large-hud-undocked-alignment: center
+  # The first-person weapon and casting hands stand above an undocked large HUD instead of behind it (always above a docked one; Daggerfall Unity LargeHUDUndockedOffsetWeapon)
+  large-hud-undocked-offset-weapon: false
   # The activation mode icon beside the vitals: "classic" (MAIN01I0.IMG's art) or "none" (Daggerfall Unity InteractionModeIcon; M7 parity)
   interaction-mode-icon: "classic"
   # Show a tooltip over the large HUD's buttons and the M7 windows' buttons while the pointer rests on them (Daggerfall Unity EnableToolTips; M7 parity)
@@ -202,6 +212,10 @@ enhancements:
   near-death-warning: true
   # A bow is equipped in the left hand only, leaving the right hand's weapon, and the switch-hand key swaps between them (Daggerfall Unity BowLeftHandWithSwitching; M7)
   bow-left-hand-with-switching: false
+  # Dungeons other than the main story's are cut down to one interior block and four border blocks of their own layout; a quest keeps the layout it started with (Daggerfall Unity SmallerDungeons)
+  smaller-dungeons: false
+  # Each random enemy marker picks its own enemy from the dungeon type's list around the player's level, instead of classic's per-dungeon table that gives every marker of a slot the same enemy (Daggerfall Unity AlternateRandomEnemySelection)
+  alternate-random-enemy-selection: false
 
 magic:
   # SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the DAGGER directory above it; not found: a message and no standard spells)

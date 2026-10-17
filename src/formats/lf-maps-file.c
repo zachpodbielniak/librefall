@@ -329,6 +329,7 @@ struct _LfLocation {
 	LfDungeonBlock         *dungeon_blocks;
 	guint                   n_dungeon_blocks;
 	gchar                 **dungeon_block_names;
+	gboolean                layout_replaced;   /* by the maps file's layout func */
 
 	/* CLIMATE.PAK / POLITIC.PAK, -1 when not loaded */
 	gint                    climate;
@@ -624,6 +625,11 @@ struct _LfMapsFile {
 	LfRegion   *regions[LF_MAPS_REGION_COUNT];   /* decoded on demand */
 	LfPakFile  *climate;
 	LfPakFile  *politic;
+
+	/* the dungeon layout decision (thread-safe by its contract) */
+	LfDungeonLayoutFunc layout_func;
+	gpointer            layout_data;
+	GDestroyNotify      layout_destroy;
 };
 
 G_DEFINE_FINAL_TYPE(LfMapsFile, lf_maps_file, G_TYPE_OBJECT)
@@ -640,6 +646,8 @@ lf_maps_file_finalize(GObject *object)
 	g_clear_object(&self->bsa);
 	g_clear_object(&self->climate);
 	g_clear_object(&self->politic);
+	if (self->layout_destroy != NULL)
+		self->layout_destroy(self->layout_data);
 	g_mutex_clear(&self->regions_lock);
 
 	G_OBJECT_CLASS(lf_maps_file_parent_class)->finalize(object);
@@ -1404,7 +1412,47 @@ lf_maps_file_get_location(
 	if (self->politic != NULL)
 		loc->politic = lf_pak_file_get_value(self->politic, x, y);
 
+	/* the dungeon layout decision (smaller dungeons), on the read record */
+	if (loc->has_dungeon && self->layout_func != NULL) {
+		LfDungeonBlock *layout;
+		guint n;
+
+		n = 0;
+		layout = self->layout_func(loc, &n, self->layout_data);
+		if (layout != NULL && n > 0) {
+			g_free(loc->dungeon_blocks);
+			loc->dungeon_blocks = layout;
+			loc->n_dungeon_blocks = n;
+			loc->layout_replaced = TRUE;
+		} else {
+			g_free(layout);
+		}
+	}
+
 	return (LfLocation *)g_steal_pointer(&loc);
+}
+
+void
+lf_maps_file_set_dungeon_layout_func(
+	LfMapsFile          *self,
+	LfDungeonLayoutFunc  func,
+	gpointer             user_data,
+	GDestroyNotify       destroy
+){
+	g_return_if_fail(LF_IS_MAPS_FILE(self));
+
+	if (self->layout_destroy != NULL)
+		self->layout_destroy(self->layout_data);
+	self->layout_func = func;
+	self->layout_data = user_data;
+	self->layout_destroy = destroy;
+}
+
+gboolean
+lf_location_get_dungeon_layout_replaced(LfLocation *self)
+{
+	g_return_val_if_fail(self != NULL, FALSE);
+	return self->layout_replaced;
 }
 
 gboolean

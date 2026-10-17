@@ -10,6 +10,7 @@
 
 - [[file:locations.org][locations.org]]: RMB city block layout, ground, climate
 - [[file:dungeons.org][dungeons.org]]: RDB dungeon layout, markers, texture tables
+- [[file:dungeon-variants.org][dungeon-variants.org]]: classic per-dungeon texture tables and Daggerfall Unity's climate and random ones, smaller dungeons (the maps file's layout decision, quest pins, saves), classic and alternate random enemies, the main story dungeons (post-M7)
 - [[file:interiors.org][interiors.org]]: building interiors, interior markers, --building
 - [[file:scene.org][scene.org]]: LfScene, scene geometry (collision, scene objects, static doors, load ids), the viewer window, --location/--dungeon/--building
 - [[file:terrain.org][terrain.org]]: terrain sampling, ground tiles, nature, streaming plan, floating origin, world time

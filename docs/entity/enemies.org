@@ -22,6 +22,8 @@
 
 ** Random encounters
 
+Random enemy markers in dungeons follow classic's per-dungeon slots (=lf_enemy_catalog_classic_dungeon_slots()=) or, with =enhancements.alternate-random-enemy-selection=, =lf_enemy_catalog_pick_alternate()=: [[file:../world/dungeon-variants.org][world/dungeon-variants.org]].  The travel encounters and markers outside a dungeon record use the choice below.
+
 =lf_enemy_catalog_pick_random_encounter(dungeon type, player level, in water, random)= ports the level window of DFU =RandomEncounters.ChooseRandomEnemy=:
 
 | Dice100 roll | window of the 20-entry list |

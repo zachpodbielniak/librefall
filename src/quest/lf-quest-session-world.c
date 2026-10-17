@@ -691,8 +691,13 @@ on_new_game(
 	LfHookEvent *event,
 	gpointer     user_data
 ){
+	LfQuestSessionWorld *self;
+
 	(void)event;
-	reset(LF_QUEST_SESSION_WORLD(user_data));
+	self = LF_QUEST_SESSION_WORLD(user_data);
+	reset(self);
+	if (self->session != NULL && lf_session_get_world(self->session) != NULL)
+		lf_world_clear_dungeon_layout_pins(lf_session_get_world(self->session));
 	return FALSE;
 }
 
@@ -2202,7 +2207,13 @@ world_bind_resource(
 		return TRUE;
 	}
 	case LF_QUEST_RESOURCE_PLACE:
-		return bind_place(self, r, binding, error);
+		if (!bind_place(self, r, binding, error))
+			return FALSE;
+		/* a dungeon site keeps the layout it was bound in (smaller dungeons) */
+		if (binding->site_kind == LF_QUEST_SITE_DUNGEON && lf_session_get_world(self->session) != NULL)
+			lf_world_pin_dungeon_layout(lf_session_get_world(self->session), uid, binding->region,
+			                            binding->location);
+		return TRUE;
 	case LF_QUEST_RESOURCE_PERSON:
 		return bind_person(self, quest, uid, resource, r, binding);
 	default:
@@ -2280,6 +2291,8 @@ world_quest_ended(
 	self = LF_QUEST_SESSION_WORLD(world);
 	if (self->machine != NULL && !lf_quest_machine_is_held(self->machine, uid))
 		note_finished(self, uid);
+	if (self->session != NULL && lf_session_get_world(self->session) != NULL)
+		lf_world_unpin_dungeon_layout(lf_session_get_world(self->session), uid);
 	for (i = self->placements->len; i > 0; i--) {
 		if (((LfQswPlacement *)g_ptr_array_index(self->placements, i - 1))->uid == uid)
 			g_ptr_array_remove_index(self->placements, i - 1);

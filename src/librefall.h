@@ -72,6 +72,7 @@
 #include "world/lf-scene.h"
 #include "world/lf-location-builder.h"
 #include "world/lf-dungeon-builder.h"
+#include "world/lf-dungeon-variants.h"
 #include "world/lf-interior-builder.h"
 #include "world/lf-terrain-sampler.h"
 #include "world/lf-terrain-tiles.h"

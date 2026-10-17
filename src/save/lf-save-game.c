@@ -841,6 +841,7 @@ apply_states(
 	LfActionSystem *actions;
 	LfWorld *world;
 	guint64 seconds;
+	gboolean layout_changed;
 	GError *local;
 
 	world = lf_session_get_world(self->session);
@@ -864,6 +865,7 @@ apply_states(
 		lf_world_time_from_seconds(lf_session_get_world_time(self->session), seconds);
 	if (!lf_world_restore_state(world, states->state[SECTION_WORLD], error))
 		return FALSE;
+	layout_changed = lf_world_take_dungeon_layout_changed(world);
 	key = lf_world_get_space_key(world);
 
 	/* --- the space's records --- */
@@ -884,6 +886,22 @@ apply_states(
 	/* --- the player, the session, the mods --- */
 	if (!restore_player(self, states->state[SECTION_PLAYER], states->state[SECTION_SESSION], error))
 		return FALSE;
+	/* the dungeon's layout changed with the smaller-dungeons setting
+	 * since the save: the saved position may be in rock, so the player
+	 * starts at the start marker (DFU SerializablePlayer) */
+	if (layout_changed) {
+		LfArrivalPoint arrival;
+
+		if (lf_world_get_arrival(world, &arrival)) {
+			lf_session_teleport_player(self->session, arrival.position);
+			if (lf_session_get_player(self->session) != NULL)
+				lf_entity_set_position(LF_ENTITY(lf_session_get_player(self->session)),
+				                       arrival.position);
+		}
+		lf_session_post_message(self->session,
+		                        "This dungeon's layout changed with the smaller dungeons setting; "
+		                        "you are back at its entrance.");
+	}
 	if (!restore_session(self, states->state[SECTION_SESSION], error))
 		return FALSE;
 	return restore_mod_sections(self, states->state[SECTION_SECTIONS], rollback, error);

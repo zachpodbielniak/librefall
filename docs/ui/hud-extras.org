@@ -47,7 +47,7 @@ The classic HUD ([[file:hud.org][hud.org]]) has the compass, the vitals, the mes
 | =HudLargeRest= | (225, 23, 47, 23) | the rest window |
 | =HudLargeCompass= / =HudLargeHeading= | (275, 2, 43, 42) | the heading (N, NE, ...); click: the status line |
 
-While it shows, the small HUD's =HudCompass= and =HudVitals= are hidden (and shown again when it goes).  Differences: the compass is the heading's letters instead of =CMPA00I0.BSS='s 32 frames (librefall has no BSS reader yet); DFU's undocked large HUD (=LargeHUDDocked=, scale, alignment) is not offered: the bar is always docked.
+While it shows, the small HUD's =HudCompass= and =HudVitals= are hidden (and shown again when it goes).  Differences: the compass is the heading's letters instead of =CMPA00I0.BSS='s 32 frames (librefall has no BSS reader yet); the placement follows DFU: docked (=ui.large-hud-docked=, the default) the bar is scaled to the canvas's width on the bottom edge (=ScaleToFit=); undocked it keeps =ui.large-hud-undocked-scale= of its size at the bottom left, centre or right (=ui.large-hud-undocked-alignment=).  The first-person weapon and the casting hands stand above a docked bar, and above an undocked one with =ui.large-hud-undocked-offset-weapon= (=lf_ui_hud_extras_get_weapon_offset()=, =lf_weapon_view_set_bottom_offset()=, =lf_spell_cast_set_hand_offset()=; FPSWeapon's =weaponOffsetHeight=); before, a large HUD covered the weapon.  The riding view stands above the bar at its scaled height.
 
 * Riding view
 
@@ -67,4 +67,4 @@ While the player rides (=LfTransport=), =HudRidingView= shows =MRED00I0.IMG= (th
 
 * Tests
 
-=tests/test-parity-windows.c=: the near-death veil (a hit's flicker, the throb, the option, windows), the mode icon's art per mode and ="none"=, the large HUD (its parts, the small HUD hidden and back, the mode cycle both ways, inventory, transport and status buttons, hidden under windows), the riding view, tooltips (enter, leave, the option, registration), the escorted faces on the HUD.  =tests/arena2/test-arena2-parity.c=: =MAIN00I0.IMG= is 320 x 46, =MAIN01I0.IMG= 47 x 92, the riding art and =MCOL00I0.CIF= decode.
+=tests/test-parity-windows.c=: the near-death veil (a hit's flicker, the throb, the option, windows), the mode icon's art per mode and ="none"=, the large HUD (its parts, the small HUD hidden and back, the mode cycle both ways, inventory, transport and status buttons, hidden under windows), the large HUD's docking (docked across the canvas, undocked scaled at the left and the right, the weapon offset each way), the riding view, tooltips (enter, leave, the option, registration), the escorted faces on the HUD.  =tests/arena2/test-arena2-parity.c=: =MAIN00I0.IMG= is 320 x 46, =MAIN01I0.IMG= 47 x 92, the riding art and =MCOL00I0.CIF= decode.

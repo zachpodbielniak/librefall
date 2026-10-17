@@ -61,6 +61,30 @@ enum {
 
 static guint signals[N_SIGNALS];
 
+/*
+ * LayoutPolicy:
+ * The smaller-dungeons decision the world installs on its maps file
+ * (DFU MapsFile.UseSmallerDungeon).  The maps file calls it from any
+ * thread that reads a location (terrain prefetch included), so it is
+ * shared by reference count, the setting is an atomic int and the pins
+ * are behind a mutex.  A pin is a quest run's dungeon site with the
+ * setting the quest was bound under (Quest.SmallerDungeonsState): the
+ * dungeon keeps that layout, its quest markers with it, until the run
+ * ends.
+ */
+typedef struct {
+	gint        region;
+	gint        location;
+	gboolean    smaller;
+} LayoutPin;
+
+typedef struct {
+	gint        ref_count;
+	GMutex      lock;       /* guards pins */
+	gint        smaller;    /* atomic: enhancements.smaller-dungeons */
+	GHashTable *pins;       /* guint64 * uid -> LayoutPin * */
+} LayoutPolicy;
+
 /* one loaded exterior map pixel's collision */
 typedef struct {
 	guint      chunk_id;    /* 0 when the collision world refused it */
@@ -109,11 +133,109 @@ struct _LfWorld {
 	gboolean          has_arrival;
 	gfloat            feet[3];
 	gboolean          has_feet;
+
+	/* smaller dungeons: the maps file's layout decision */
+	LayoutPolicy     *layouts;
+	gulong            layouts_notify;
+	gboolean          layout_changed; /* a restore entered another layout than saved */
 };
 
 G_DEFINE_FINAL_TYPE(LfWorld, lf_world, G_TYPE_OBJECT)
 
 /* --- small helpers --- */
+
+static LayoutPolicy *
+layout_policy_ref(LayoutPolicy *policy)
+{
+	g_atomic_int_inc(&policy->ref_count);
+	return policy;
+}
+
+static void
+layout_policy_unref(gpointer data)
+{
+	LayoutPolicy *policy;
+
+	policy = (LayoutPolicy *)data;
+	if (!g_atomic_int_dec_and_test(&policy->ref_count))
+		return;
+	g_hash_table_unref(policy->pins);
+	g_mutex_clear(&policy->lock);
+	g_free(policy);
+}
+
+static LayoutPolicy *
+layout_policy_new(void)
+{
+	LayoutPolicy *policy;
+
+	policy = g_new0(LayoutPolicy, 1);
+	policy->ref_count = 1;
+	g_mutex_init(&policy->lock);
+	policy->pins = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
+	return policy;
+}
+
+/*
+ * world_dungeon_layout:
+ * The maps file's LfDungeonLayoutFunc (any thread): a dungeon a quest
+ * run pinned keeps the setting the run was bound under; any other takes
+ * enhancements.smaller-dungeons; a smaller one is cut by
+ * lf_dungeon_smaller_layout() (never the main story's).
+ */
+static LfDungeonBlock *
+world_dungeon_layout(
+	LfLocation *location,
+	guint      *out_n_blocks,
+	gpointer    user_data
+){
+	LayoutPolicy *policy;
+	const LfDungeonBlock *blocks;
+	GHashTableIter iter;
+	gpointer value;
+	gboolean smaller;
+	gint region;
+	gint index;
+	guint n;
+
+	policy = (LayoutPolicy *)user_data;
+	region = (gint)lf_location_get_region_index(location);
+	index = (gint)lf_location_get_location_index(location);
+	smaller = g_atomic_int_get(&policy->smaller) != 0;
+	g_mutex_lock(&policy->lock);
+	g_hash_table_iter_init(&iter, policy->pins);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		const LayoutPin *pin;
+
+		pin = (const LayoutPin *)value;
+		if (pin->region == region && pin->location == index) {
+			smaller = pin->smaller;
+			break;
+		}
+	}
+	g_mutex_unlock(&policy->lock);
+	if (!smaller)
+		return NULL;
+	blocks = lf_location_get_dungeon_blocks(location, &n);
+	return lf_dungeon_smaller_layout(blocks, n, lf_location_get_summary(location)->map_id,
+	                                 out_n_blocks);
+}
+
+/* enhancements.smaller-dungeons changed: the next locations read follow it */
+static void
+on_smaller_dungeons(
+	GObject    *object,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	LfWorld *self;
+	gboolean smaller;
+
+	(void)pspec;
+	self = LF_WORLD(user_data);
+	g_object_get(object, "enhancements-smaller-dungeons", &smaller, NULL);
+	g_atomic_int_set(&self->layouts->smaller, smaller ? 1 : 0);
+}
 
 static gpointer
 pixel_key(
@@ -889,6 +1011,24 @@ build_options(
 }
 
 /*
+ * dungeon_texture_table:
+ * DaggerfallDungeon.UseLocationDungeonTextureTable for @location in the
+ * `video.dungeon-textures` mode (lf_dungeon_texture_table_for_location():
+ * the climate the player is in there, the dungeon's location id).
+ */
+static void
+dungeon_texture_table(
+	LfWorld    *self,
+	LfLocation *location,
+	gint       *out_table
+){
+	LfDungeonTextureMode mode;
+
+	g_object_get(self->config, "video-dungeon-textures", &mode, NULL);
+	lf_dungeon_texture_table_for_location(self->maps, location, mode, out_table);
+}
+
+/*
  * find_scene_door:
  * The static door of @scene nearest @near with model @model_id (0: any
  * static door without a building key).  Fills its centre.
@@ -986,6 +1126,8 @@ lf_world_dispose(GObject *object)
 	LfWorld *self;
 
 	self = LF_WORLD(object);
+	if (self->config != NULL)
+		g_clear_signal_handler(&self->layouts_notify, self->config);
 	if (self->overworld != NULL) {
 		g_clear_signal_handler(&self->loaded_id, self->overworld);
 		g_clear_signal_handler(&self->unloaded_id, self->overworld);
@@ -1015,6 +1157,8 @@ lf_world_finalize(GObject *object)
 	self = LF_WORLD(object);
 	g_hash_table_unref(self->chunks);
 	g_rand_free(self->rand);
+	if (self->layouts != NULL)
+		layout_policy_unref(self->layouts);
 
 	G_OBJECT_CLASS(lf_world_parent_class)->finalize(object);
 }
@@ -1081,7 +1225,81 @@ lf_world_new(
 	/* random start markers follow debug.seed like the session does */
 	g_object_get(config, "debug-seed", &seed, NULL);
 	self->rand = seed != 0 ? g_rand_new_with_seed((guint32)seed) : g_rand_new();
+
+	/* smaller dungeons: the maps file asks the world's policy */
+	self->layouts = layout_policy_new();
+	on_smaller_dungeons(G_OBJECT(config), NULL, self);
+	self->layouts_notify = g_signal_connect(config, "notify::enhancements-smaller-dungeons",
+	                                        G_CALLBACK(on_smaller_dungeons), self);
+	lf_maps_file_set_dungeon_layout_func(maps, world_dungeon_layout, layout_policy_ref(self->layouts),
+	                                     layout_policy_unref);
 	return self;
+}
+
+void
+lf_world_pin_dungeon_layout(
+	LfWorld *self,
+	guint64  uid,
+	gint     region,
+	gint     location
+){
+	LayoutPin *pin;
+	guint64 *key;
+
+	g_return_if_fail(LF_IS_WORLD(self));
+
+	if (region < 0 || location < 0)
+		return;
+	pin = g_new0(LayoutPin, 1);
+	pin->region = region;
+	pin->location = location;
+	pin->smaller = g_atomic_int_get(&self->layouts->smaller) != 0;
+	key = g_new(guint64, 1);
+	*key = uid;
+	g_mutex_lock(&self->layouts->lock);
+	/* a run keeps the state it was first bound under */
+	if (!g_hash_table_contains(self->layouts->pins, key)) {
+		g_hash_table_insert(self->layouts->pins, key, pin);
+		key = NULL;
+		pin = NULL;
+	}
+	g_mutex_unlock(&self->layouts->lock);
+	g_free(key);
+	g_free(pin);
+}
+
+void
+lf_world_unpin_dungeon_layout(
+	LfWorld *self,
+	guint64  uid
+){
+	g_return_if_fail(LF_IS_WORLD(self));
+
+	g_mutex_lock(&self->layouts->lock);
+	g_hash_table_remove(self->layouts->pins, &uid);
+	g_mutex_unlock(&self->layouts->lock);
+}
+
+void
+lf_world_clear_dungeon_layout_pins(LfWorld *self)
+{
+	g_return_if_fail(LF_IS_WORLD(self));
+
+	g_mutex_lock(&self->layouts->lock);
+	g_hash_table_remove_all(self->layouts->pins);
+	g_mutex_unlock(&self->layouts->lock);
+}
+
+gboolean
+lf_world_take_dungeon_layout_changed(LfWorld *self)
+{
+	gboolean changed;
+
+	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
+
+	changed = self->layout_changed;
+	self->layout_changed = FALSE;
+	return changed;
 }
 
 LfSpace
@@ -1108,6 +1326,7 @@ lf_world_enter_dungeon(
 	g_autoptr(LfScene) scene = NULL;
 	LfBuildOptions options;
 	LfArrivalPoint eye;
+	gint table[LF_DUNGEON_TEXTURE_TABLE_LENGTH];
 	gfloat door[3] = { 0.0f, 0.0f, 0.0f };
 	gboolean have_marker;
 	gboolean entered;
@@ -1121,10 +1340,12 @@ lf_world_enter_dungeon(
 		return FALSE;
 	}
 
-	/* 1. build (fallible; nothing changed yet) */
+	/* 1. build (fallible; nothing changed yet), with the dungeon's
+	 * texture table (video.dungeon-textures) */
 	build_options(self, location, FALSE, &options);
+	dungeon_texture_table(self, location, table);
 	scene = lf_scene_new(self->assets, self->hooks);
-	if (!lf_dungeon_builder_build(scene, self->blocks, location, NULL, &options, error))
+	if (!lf_dungeon_builder_build(scene, self->blocks, location, table, &options, error))
 		return FALSE;
 
 	/* 2. the marker: enter when walking in, start otherwise, either
@@ -1742,6 +1963,30 @@ lf_world_save_state(LfWorld *self)
 		g_variant_dict_insert(&dict, "region-name", "s", lf_location_get_region_name(location));
 	}
 
+	/* smaller dungeons: the layout the player is in, the quests' pins */
+	if (self->space == LF_SPACE_DUNGEON && location != NULL)
+		g_variant_dict_insert(&dict, "dungeon-smaller", "b",
+		                      lf_location_get_dungeon_layout_replaced(location));
+	{
+		GVariantBuilder pins;
+		GHashTableIter iter;
+		gpointer key;
+		gpointer value;
+
+		g_variant_builder_init(&pins, G_VARIANT_TYPE("a(tiib)"));
+		g_mutex_lock(&self->layouts->lock);
+		g_hash_table_iter_init(&iter, self->layouts->pins);
+		while (g_hash_table_iter_next(&iter, &key, &value)) {
+			const LayoutPin *pin;
+
+			pin = (const LayoutPin *)value;
+			g_variant_builder_add(&pins, "(tiib)", *(guint64 *)key, (gint32)pin->region,
+			                      (gint32)pin->location, pin->smaller);
+		}
+		g_mutex_unlock(&self->layouts->lock);
+		g_variant_dict_insert_value(&dict, "layout-pins", g_variant_builder_end(&pins));
+	}
+
 	/* the interior's building */
 	if (self->space == LF_SPACE_INTERIOR) {
 		g_variant_dict_insert(&dict, "block-x", "i", (gint32)self->interior_key.block_x);
@@ -1844,6 +2089,10 @@ lf_world_restore_state(
 	gboolean has_return;
 	gint32 return_map[2];
 	gdouble return_point[4];
+	GHashTable *saved_pins;
+	GHashTable *old_pins;
+	gboolean was_smaller;
+	gint saved_smaller;
 	gboolean ok;
 
 	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
@@ -1859,6 +2108,9 @@ lf_world_restore_state(
 	/* --- 1. read and check everything --- */
 	g_variant_dict_init(&dict, state);
 	ok = FALSE;
+	saved_pins = NULL;
+	old_pins = NULL;
+	saved_smaller = -1;
 	block_x = block_y = record = 0;
 	door_index = -1;
 	has_return = FALSE;
@@ -1903,6 +2155,46 @@ lf_world_restore_state(
 		    !state_double(&dict, "return-yaw", &return_point[3], error))
 			goto out;
 	}
+	/* the quests' layout pins go in before the saved location is read
+	 * (they decide its layout); a failure below puts the old ones back.
+	 * A state without pins (a Recall anchor) leaves the current ones. */
+	{
+		g_autoptr(GVariant) pins = NULL;
+
+		pins = g_variant_dict_lookup_value(&dict, "layout-pins", G_VARIANT_TYPE("a(tiib)"));
+		if (pins != NULL) {
+			GVariantIter iter;
+			guint64 uid;
+			gint32 region;
+			gint32 index;
+			gboolean smaller;
+
+			saved_pins = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
+			g_variant_iter_init(&iter, pins);
+			while (g_variant_iter_next(&iter, "(tiib)", &uid, &region, &index, &smaller)) {
+				LayoutPin *pin;
+				guint64 *key;
+
+				if (region < 0 || index < 0)
+					continue;
+				pin = g_new0(LayoutPin, 1);
+				pin->region = region;
+				pin->location = index;
+				pin->smaller = smaller;
+				key = g_new(guint64, 1);
+				*key = uid;
+				g_hash_table_replace(saved_pins, key, pin);
+			}
+			g_mutex_lock(&self->layouts->lock);
+			old_pins = self->layouts->pins;
+			self->layouts->pins = saved_pins;
+			saved_pins = NULL;
+			g_mutex_unlock(&self->layouts->lock);
+		}
+	}
+	if (g_variant_dict_lookup(&dict, "dungeon-smaller", "b", &was_smaller))
+		saved_smaller = was_smaller ? 1 : 0;
+
 	if (space != LF_SPACE_EXTERIOR) {
 		location = location_at(self, map_x, map_y, error);
 		if (location == NULL)
@@ -1929,6 +2221,15 @@ lf_world_restore_state(
 	if (!ok)
 		goto out;
 
+	/*
+	 * DFU SerializablePlayer: saved in a dungeon whose layout the
+	 * smaller-dungeons setting has changed since; the caller keeps the
+	 * player at the start marker instead of the saved position
+	 * (lf_world_take_dungeon_layout_changed()).
+	 */
+	self->layout_changed = space == LF_SPACE_DUNGEON && saved_smaller >= 0 &&
+	                       (saved_smaller == 1) != lf_location_get_dungeon_layout_replaced(location);
+
 	/* --- 3. the way back out, as saved --- */
 	self->has_return = has_return && space == LF_SPACE_INTERIOR;
 	if (self->has_return) {
@@ -1941,6 +2242,20 @@ lf_world_restore_state(
 	}
 
 out:
+	/* the pins as they were when the restore failed, else the old ones go */
+	if (old_pins != NULL) {
+		if (!ok) {
+			g_mutex_lock(&self->layouts->lock);
+			saved_pins = self->layouts->pins;
+			self->layouts->pins = old_pins;
+			g_mutex_unlock(&self->layouts->lock);
+			old_pins = NULL;
+		}
+		if (old_pins != NULL)
+			g_hash_table_unref(old_pins);
+	}
+	if (saved_pins != NULL)
+		g_hash_table_unref(saved_pins);
 	g_variant_dict_clear(&dict);
 	return ok;
 }

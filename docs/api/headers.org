@@ -542,6 +542,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =world/lf-collision-geometry.h= | [[file:../physics/collision-world.org][physics/collision-world.org]] |
 | =world/lf-coords.h= | [[file:../world/scene.org][world/scene.org]] |
 | =world/lf-dungeon-builder.h= | [[file:../world/spaces.org][world/spaces.org]] |
+| =world/lf-dungeon-variants.h= | [[file:../world/dungeon-variants.org][world/dungeon-variants.org]] |
 | =world/lf-interior-builder.h= | [[file:../world/interiors.org][world/interiors.org]] |
 | =world/lf-lighting.h= | [[file:../world/lighting.org][world/lighting.org]] |
 | =world/lf-location-builder.h= | [[file:../world/terrain.org][world/terrain.org]] |

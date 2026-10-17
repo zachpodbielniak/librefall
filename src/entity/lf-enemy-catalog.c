@@ -836,3 +836,120 @@ lf_enemy_catalog_pick_random_encounter(
 
 	return g_array_index(table, gint, lf_random_range(random, min, max + 1));
 }
+
+/* the list of @dungeon_type (or the underwater list), NULL without one */
+static GArray *
+encounter_list(
+	LfEnemyCatalog *self,
+	gint            dungeon_type,
+	gboolean        in_water
+){
+	gint index;
+
+	index = in_water ? self->underwater : dungeon_type;
+	if (index < 0 || (guint)index >= self->encounters->len)
+		return NULL;
+	return (GArray *)g_ptr_array_index(self->encounters, (guint)index);
+}
+
+/*
+ * choose_classic:
+ * RDBLayout.ChooseRandomEnemyType on the classic stream: a d100 picks
+ * the level window (above 95 at level 5 or less: up to level + 2; above
+ * 80: up to level + 1; else level - 3 .. level + 3), clamped to the
+ * table as classic does; lists shorter than 20 (not in classic) are
+ * clamped to their end.
+ */
+static gint
+choose_classic(
+	GArray   *list,
+	gint      player_level,
+	LfRandom *classic
+){
+	gint length;
+	gint roll;
+	gint min;
+	gint max;
+
+	length = (gint)list->len;
+	if (length == 0)
+		return -1;
+	min = 0;
+	max = length;
+	roll = lf_random_classic_range(classic, 1, 101);
+	if (roll > 95 && player_level <= 5) {
+		max = player_level + 2;
+	} else if (roll > 80) {
+		max = player_level + 1;
+	} else {
+		min = player_level - 3;
+		max = player_level + 3;
+	}
+	if (min < 0) {
+		min = 0;
+		max = 5;
+	} else if (max > 19) {
+		min = 14;
+		max = 19;
+	}
+	max = MIN(max, length - 1);
+	min = MIN(min, max);
+	return g_array_index(list, gint, lf_random_classic_range(classic, min, max + 1));
+}
+
+void
+lf_enemy_catalog_classic_dungeon_slots(
+	LfEnemyCatalog *self,
+	gint            dungeon_type,
+	gint            player_level,
+	guint16         seed,
+	gint           *out_dry,
+	gint           *out_water
+){
+	g_autoptr(LfRandom) classic = NULL;
+	GArray *dry;
+	GArray *water;
+	guint i;
+
+	g_return_if_fail(LF_IS_ENEMY_CATALOG(self));
+	g_return_if_fail(out_dry != NULL && out_water != NULL);
+
+	dry = encounter_list(self, dungeon_type, FALSE);
+	water = encounter_list(self, dungeon_type, TRUE);
+	classic = lf_random_new(1);
+	lf_random_classic_seed(classic, seed);
+	/* the order of the draws is classic's: every dry slot, then every wet one */
+	for (i = 0; i < LF_ENEMY_CATALOG_CLASSIC_SLOTS; i++)
+		out_dry[i] = dry != NULL ? choose_classic(dry, player_level, classic) : -1;
+	for (i = 0; i < LF_ENEMY_CATALOG_CLASSIC_SLOTS; i++)
+		out_water[i] = water != NULL ? choose_classic(water, player_level, classic) : -1;
+}
+
+gint
+lf_enemy_catalog_pick_alternate(
+	LfEnemyCatalog *self,
+	gint            dungeon_type,
+	gint            player_level,
+	gboolean        in_water,
+	LfRandom       *random
+){
+	GArray *list;
+	gdouble power;
+	gint base;
+	gint min;
+	gint max;
+
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(self), -1);
+	g_return_val_if_fail(LF_IS_RANDOM(random), -1);
+
+	list = encounter_list(self, dungeon_type, in_water);
+	if (list == NULL || list->len == 0)
+		return -1;
+	/* DaggerfallDungeon: monsterPower = Clamp01(level / 20), variance 4 */
+	power = CLAMP((gdouble)player_level / 20.0, 0.0, 1.0);
+	base = (gint)((gdouble)list->len * power);
+	min = MAX(base - 4, 0);
+	max = MIN(base + 4, (gint)list->len - 1);
+	min = MIN(min, max);
+	return g_array_index(list, gint, lf_random_range(random, min, max + 1));
+}

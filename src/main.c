@@ -1057,7 +1057,12 @@ run_world(
 		                    &options, &block_name, &building_type, &error))
 			goto failed;
 	} else if (dungeon) {
-		if (!lf_dungeon_builder_build(scene, blocks, location, NULL, &options, &error))
+		LfDungeonTextureMode texture_mode;
+		gint table[LF_DUNGEON_TEXTURE_TABLE_LENGTH];
+
+		g_object_get(config, "video-dungeon-textures", &texture_mode, NULL);
+		lf_dungeon_texture_table_for_location(maps, location, texture_mode, table);
+		if (!lf_dungeon_builder_build(scene, blocks, location, table, &options, &error))
 			goto failed;
 	} else {
 		if (!lf_location_builder_build(scene, blocks, location, &options, &error))

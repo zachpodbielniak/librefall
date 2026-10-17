@@ -722,8 +722,37 @@ test_options_layout(
 	open_options_page(t, 4);
 	g_assert_cmpstr(row_value(t, row_with_label(t, "Start in dungeon")), ==, "On");
 	g_assert_cmpint(row_with_label(t, "Start cell X"), >=, 0);
-	/* rows past a page's options are hidden */
+	/* rows past a page's options are hidden (the audio page's seven) */
+	open_options_page(t, 1);
+	g_assert_true(visible(t, "OptionsWindowRow6"));
+	g_assert_false(visible(t, "OptionsWindowRow7"));
 	g_assert_false(visible(t, "OptionsWindowRow12"));
+	g_assert_false(visible(t, "OptionsWindowScrollDown"));
+
+	/* a page longer than the window scrolls: the controls' last rows */
+	open_options_page(t, 2);
+	g_assert_true(visible(t, "OptionsWindowRow12"));
+	g_assert_cmpint(row_with_label(t, "Stick full speed at"), <, 0);
+	g_assert_true(visible(t, "OptionsWindowScrollDown"));
+	g_assert_false(visible(t, "OptionsWindowScrollUp"));
+	click(t, "OptionsWindowScrollDown");
+	g_assert_cmpint(row_with_label(t, "Stick full speed at"), >=, 0);
+	g_assert_cmpint(row_with_label(t, "Mouse sensitivity"), <, 0);
+	g_assert_true(visible(t, "OptionsWindowScrollUp"));
+	g_assert_false(visible(t, "OptionsWindowScrollDown"));
+	/* a row stepped there is the row shown */
+	{
+		gdouble before;
+		gdouble after;
+
+		g_object_get(t->world.config, "controls-joystick-movement-threshold", &before, NULL);
+		click_row(t, row_with_label(t, "Stick full speed at"), "More");
+		g_object_get(t->world.config, "controls-joystick-movement-threshold", &after, NULL);
+		g_assert_cmpfloat(after, !=, before);
+	}
+	click(t, "OptionsWindowScrollUp");
+	g_assert_cmpint(row_with_label(t, "Mouse sensitivity"), ==, 0);
+	open_options_page(t, 4);
 
 	/* the page stays when the window reopens; Close closes */
 	click(t, "OptionsWindowClose");

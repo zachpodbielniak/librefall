@@ -89,6 +89,9 @@ struct _LfSpellCast {
 #ifdef LRG_TYPE_PARTICLE_BILLBOARD_RENDERER
 	LrgParticleBillboardRenderer *renderer;
 #endif
+
+	/* post-M7: screen pixels the hands stand above a large HUD */
+	gfloat              hand_offset;
 };
 
 G_DEFINE_FINAL_TYPE(LfSpellCast, lf_spell_cast, G_TYPE_OBJECT)
@@ -989,6 +992,16 @@ draw_hand(
 }
 
 void
+lf_spell_cast_set_hand_offset(
+	LfSpellCast *self,
+	gfloat       pixels
+){
+	g_return_if_fail(LF_IS_SPELL_CAST(self));
+
+	self->hand_offset = isfinite(pixels) && pixels > 0.0f ? pixels : 0.0f;
+}
+
+void
 lf_spell_cast_draw_hand(
 	LfSpellCast *self,
 	LfAssets    *assets,
@@ -1029,6 +1042,8 @@ lf_spell_cast_draw_hand(
 	lf_casting_hand_layout(self->element, record, (gint)width, (gint)height,
 	                       (gfloat)screen_width, (gfloat)screen_height,
 	                       handedness == LF_HANDEDNESS_LEFT, left, right);
+	left[1] -= self->hand_offset;
+	right[1] -= self->hand_offset;
 	draw_hand(texture, left, handedness == LF_HANDEDNESS_LEFT);
 	draw_hand(texture, right, handedness != LF_HANDEDNESS_LEFT);
 }

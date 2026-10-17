@@ -144,7 +144,7 @@ The detail bar of the art has no librefall setting yet and takes no clicks.  Whi
 | =OptionsWindowRow0..12= | 12, 30 + 10 i, 174x9 | the option's label (" *" when read at start-up); a click steps forward |
 | =OptionsWindowRow<i>Less= / =More= | 188 / 288, 12x9 | step back / forward (option pages only) |
 | =OptionsWindowRow<i>Value= | centred on 244 | the value: On/Off, numbers, percentages for 0..1 volumes and light scales, enum nicks, "Auto" or a SoundFont file name, WxH |
-| =OptionsWindowScrollUp= / =Down= | 302, 30 / 150 | the keys page's list |
+| =OptionsWindowScrollUp= / =Down= | 302, 30 / 150 | a page longer than the window (the keys page, the controls page's 16 options): thirteen rows a step; before post-M7 option pages did not scroll and the controls' last three rows could not be reached |
 | =OptionsWindowStatus= | 12,165 | "Saved.", the capture prompt, a binding's result, "Not saved: ..." |
 | =OptionsWindowNote= | 12,186 | "* takes effect on the next start", or the keys page's hint |
 | =OptionsWindowClose= | 258,184 50x11 | closes |

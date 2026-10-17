@@ -37,7 +37,8 @@ Integration wired the session to its world (the player follows =space-changed=, 
 
 Post-M7 polish:
 - the player's arrows hit walking townspeople as a swing does: anyone but a guard falls (murder), a guard is assaulted ([[file:combat/melee.org][combat/melee.org]]; =/m6-integration/shoot-townsfolk=);
-- flight paths: =lf_flight_path_find()= / =lf_flight_path_reach()= route a levitating capsule through the collision world, =lf.player.fly_to()= flies along them, =lf.nav.fly_path= / =fly_reach= expose them ([[file:physics/flight-path.org][physics/flight-path.org]]); the Crux walk flies with Levitate and rides lifts where a flight or a lift joins its parts.
+- flight paths: =lf_flight_path_find()= / =lf_flight_path_reach()= route a levitating capsule through the collision world, =lf.player.fly_to()= flies along them, =lf.nav.fly_path= / =fly_reach= expose them ([[file:physics/flight-path.org][physics/flight-path.org]]); the Crux walk flies with Levitate and rides lifts where a flight or a lift joins its parts;
+- Daggerfall Unity's optional dungeon and HUD settings as options (=video.dungeon-textures=, =enhancements.smaller-dungeons=, =enhancements.alternate-random-enemy-selection=, the undocked large HUD), with three classic defaults fixed on the way: each dungeon draws classic's own texture table (not the default one everywhere), random enemies come from classic's per-dungeon slots (not one roll per marker), and the weapon and casting hands stand above a docked large HUD ([[file:world/dungeon-variants.org][world/dungeon-variants.org]], [[file:ui/hud-extras.org][ui/hud-extras.org]]).
 
 Left for later milestones:
 - walk-on / walk-into RDB triggers (pressure plates): the motor knows its ground object but does not yet feed =lf_action_system_receive()= (M3, with combat contacts);
@@ -222,7 +223,7 @@ Final acceptance fixes (after the M7 final verification):
 
 Left for later milestones:
 - the Mantellan Crux walk still carries the player across four gaps (about 245 m of about 520 m): the post-M7 flight planner shows each starts in a closed volume of air, three of them closed even without the action objects, so they are joined only by the Crux's rotating bridges in a lever order the walk does not work out ([[file:testing/certification.org][testing/certification.org]]);
-- the parity audit's remaining =missing= rows are not base-game features (shadows; optional Daggerfall Unity deviations: random dungeon textures, smaller dungeons, the alternative enemy selection, the undocked large HUD);
+- the parity audit's remaining =missing= rows are not base-game features (shadows and spell shadows);
 - books found by =lf_book_catalog_resolve_item()= without a title in the catalog keep the generic name.
 
 * Upstream libregnum/graylib work

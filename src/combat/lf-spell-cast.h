@@ -277,6 +277,21 @@ lf_spell_cast_draw(
 );
 
 /**
+ * lf_spell_cast_set_hand_offset:
+ * @self: an #LfSpellCast
+ * @pixels: screen pixels to raise the casting hands by (>= 0)
+ *
+ * Raises the hands above a large HUD, as the weapon
+ * (lf_weapon_view_set_bottom_offset(); Daggerfall Unity
+ * FPSSpellCasting).
+ */
+void
+lf_spell_cast_set_hand_offset(
+	LfSpellCast *self,
+	gfloat       pixels
+);
+
+/**
  * lf_spell_cast_draw_hand:
  * @self: an #LfSpellCast
  * @assets: the asset store

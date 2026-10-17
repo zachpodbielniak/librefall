@@ -326,6 +326,9 @@ update_breath(
 	lf_ui_frame_show(bar);
 }
 
+static gfloat
+large_height(LfUiManager *ui);
+
 static void
 update_riding(
 	LfUiWindows *w,
@@ -362,7 +365,7 @@ update_riding(
 	lf_ui_frame_set_size(view, (gfloat)width * RIDING_SCALE_X, (gfloat)height);
 	lf_ui_frame_set_point(view, LF_UI_POINT_BOTTOM, NULL, LF_UI_POINT_BOTTOM, 0.0f,
 	                      bob[CLAMP(frame, 0, LF_TRANSPORT_FRAME_COUNT - 1)] -
-	                      (large ? LF_UI_HUD_LARGE_HEIGHT : 0.0f));
+	                      (large ? large_height(w->ui) : 0.0f));
 	lf_ui_frame_show(view);
 }
 
@@ -418,6 +421,62 @@ small_hud_shown(
 	}
 }
 
+/*
+ * place_large:
+ * DaggerfallHUD's large HUD placement: docked, the bar spans the bottom
+ * of the canvas (ScaleToFit: scaled to the canvas width); undocked it
+ * keeps ui.large-hud-undocked-scale of its own size, at the bottom
+ * left, centre or right (LargeHUDUndockedAlignment).
+ */
+static void
+place_large(
+	LfUiManager *ui,
+	LfUiFrame   *bar,
+	LfConfig    *config
+){
+	LfHudAlignment alignment;
+	LfUiPoint point;
+	gboolean docked;
+	gdouble undocked_scale;
+	gfloat canvas_width;
+	gfloat canvas_height;
+	gfloat scale;
+
+	docked = TRUE;
+	undocked_scale = 0.75;
+	alignment = LF_HUD_ALIGNMENT_CENTER;
+	g_object_get(config, "ui-large-hud-docked", &docked, "ui-large-hud-undocked-scale",
+	             &undocked_scale, "ui-large-hud-undocked-alignment", &alignment, NULL);
+	lf_ui_manager_get_canvas_size(ui, &canvas_width, &canvas_height);
+	point = LF_UI_POINT_BOTTOM;
+	if (docked) {
+		scale = canvas_width > 0.0f ? canvas_width / LARGE_W : 1.0f;
+	} else {
+		scale = (gfloat)undocked_scale;
+		if (alignment == LF_HUD_ALIGNMENT_LEFT)
+			point = LF_UI_POINT_BOTTOM_LEFT;
+		else if (alignment == LF_HUD_ALIGNMENT_RIGHT)
+			point = LF_UI_POINT_BOTTOM_RIGHT;
+	}
+	if (!(scale > 0.0f) || !isfinite(scale))
+		scale = 1.0f;
+	lf_ui_frame_set_scale(bar, scale);
+	lf_ui_frame_clear_all_points(bar);
+	lf_ui_frame_set_point(bar, point, NULL, point, 0.0f, 0.0f);
+}
+
+/* the large bar's height in canvas units while it shows, else 0 */
+static gfloat
+large_height(LfUiManager *ui)
+{
+	LfUiFrame *bar;
+
+	bar = lf_ui_manager_get_frame(ui, "HudLarge");
+	if (bar == NULL || !lf_ui_frame_is_shown(bar))
+		return 0.0f;
+	return LF_UI_HUD_LARGE_HEIGHT * lf_ui_frame_get_scale(bar);
+}
+
 static void
 update_large(
 	LfUiWindows *w,
@@ -446,6 +505,7 @@ update_large(
 		lf_ui_frame_hide(bar);
 		return;
 	}
+	place_large(w->ui, bar, lf_session_get_config(session));
 	lf_ui_frame_show(bar);
 
 	/* --- the portrait, the vitals, the mode, the heading --- */
@@ -1018,4 +1078,25 @@ lf_ui_hud_extras_create(
 	                       lf_ui_windows_state_unref);
 	lf_ui_hud_extras_update(ui, 0.0);
 	return root;
+}
+
+gfloat
+lf_ui_hud_extras_get_weapon_offset(LfUiManager *ui)
+{
+	LfConfig *config;
+	gboolean docked;
+	gboolean offset;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), 0.0f);
+
+	/* FPSWeapon: above a docked large HUD always, an undocked one when asked */
+	config = lf_ui_manager_get_config(ui);
+	docked = TRUE;
+	offset = FALSE;
+	if (config != NULL)
+		g_object_get(config, "ui-large-hud-docked", &docked, "ui-large-hud-undocked-offset-weapon",
+		             &offset, NULL);
+	if (!docked && !offset)
+		return 0.0f;
+	return large_height(ui) * lf_ui_manager_get_canvas_scale(ui);
 }

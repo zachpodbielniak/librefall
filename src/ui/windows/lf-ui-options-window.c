@@ -153,6 +153,11 @@ static const OptRow gameplay_rows[] = {
 	/* M7 parity (U7.3) */
 	{ "ui.illegal-rest-warning", "Illegal rest warning", 0.0, 0 },
 	{ "ui.dungeon-exit-wagon-prompt", "Wagon at dungeon exits", 0.0, 0 },
+	/* post-M7: the large HUD's placement (the video page is full) */
+	{ "ui.large-hud-docked", "Dock large HUD", 0.0, 0 },
+	{ "ui.large-hud-undocked-scale", "Undocked HUD size", 0.05, OPT_PERCENT },
+	{ "ui.large-hud-undocked-alignment", "Undocked HUD place", 0.0, 0 },
+	{ "ui.large-hud-undocked-offset-weapon", "Weapon above HUD", 0.0, 0 },
 	{ NULL, NULL, 0.0, 0 }
 };
 
@@ -168,6 +173,10 @@ static const OptRow enhancement_rows[] = {
 	{ "enhancements.near-death-warning", "Near-death warning", 0.0, 0 },
 	/* M7 acceptance */
 	{ "enhancements.bow-left-hand-with-switching", "Bow in left hand", 0.0, 0 },
+	/* post-M7: Daggerfall Unity's dungeon options */
+	{ "video.dungeon-textures", "Dungeon textures", 0.0, 0 },
+	{ "enhancements.smaller-dungeons", "Smaller dungeons", 0.0, 0 },
+	{ "enhancements.alternate-random-enemy-selection", "Varied random enemies", 0.0, 0 },
 	{ NULL, NULL, 0.0, 0 }
 };
 
@@ -868,7 +877,9 @@ refresh(LfUiWindows *w)
 		count = (guint)row_count(rows);
 	else if (st->actions != NULL)
 		count = g_strv_length(st->actions);
-	if (rows != NULL || count <= OPT_ROWS)
+	/* a page longer than the window scrolls (the keys page, and option
+	 * pages past OPT_ROWS rows such as the controls) */
+	if (count <= OPT_ROWS)
 		st->scroll = 0;
 	else if (st->scroll > count - OPT_ROWS)
 		st->scroll = count - OPT_ROWS;
@@ -889,7 +900,7 @@ refresh(LfUiWindows *w)
 		value_name = g_strdup_printf("OptionsWindowRow%uValue", i);
 		less_name = g_strdup_printf("OptionsWindowRow%uLess", i);
 		more_name = g_strdup_printf("OptionsWindowRow%uMore", i);
-		index = rows != NULL ? i : st->scroll + i;
+		index = st->scroll + i;
 		shown = index < count && config != NULL;
 		arrows = shown && rows != NULL;
 
@@ -923,9 +934,8 @@ refresh(LfUiWindows *w)
 		lf_ui_win_set_shown(w, less_name, arrows);
 		lf_ui_win_set_shown(w, more_name, arrows);
 	}
-	lf_ui_win_set_shown(w, "OptionsWindowScrollUp", rows == NULL && st->scroll > 0);
-	lf_ui_win_set_shown(w, "OptionsWindowScrollDown",
-	                    rows == NULL && st->scroll + OPT_ROWS < count);
+	lf_ui_win_set_shown(w, "OptionsWindowScrollUp", st->scroll > 0);
+	lf_ui_win_set_shown(w, "OptionsWindowScrollDown", st->scroll + OPT_ROWS < count);
 	lf_ui_win_set_text(w, "OptionsWindowStatus", st->status);
 	lf_ui_win_set_text(w, "OptionsWindowNote",
 	                   restart ? "* takes effect on the next start" :
@@ -985,6 +995,8 @@ options_action(
 				begin_capture(w, st, st->actions[action]);
 			break;
 		}
+		/* the row on screen is the page's row past the scroll */
+		index += (gint)st->scroll;
 		if (index >= row_count(rows))
 			break;
 		if (step_row(config, &rows[index], kind == OPT_ID_LESS ? -1 : 1)) {

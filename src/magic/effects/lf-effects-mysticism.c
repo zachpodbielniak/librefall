@@ -1615,6 +1615,25 @@ release_anchor(LfTeleportEffect *holder)
 	lf_effect_set_rounds_remaining(LF_EFFECT(holder), 0);
 }
 
+/*
+ * anchor_state:
+ * The anchor's place as lf_world_save_state() records it, without the
+ * quests' dungeon layout pins: those are the game's state now, which a
+ * Recall must not roll back (lf_world_restore_state() keeps the current
+ * pins for a state without them).
+ */
+static GVariant *
+anchor_state(LfWorld *world)
+{
+	g_autoptr(GVariant) state = NULL;
+	GVariantDict dict;
+
+	state = g_variant_take_ref(lf_world_save_state(world));
+	g_variant_dict_init(&dict, state);
+	g_variant_dict_remove(&dict, "layout-pins");
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
 /* DFU SetAnchor: the player's position becomes the anchor */
 static gboolean
 teleport_set_anchor(
@@ -1640,7 +1659,7 @@ teleport_set_anchor(
 		release_anchor(old);
 
 	teleport_clear_anchor(self);
-	self->world = g_variant_take_ref(lf_world_save_state(world));
+	self->world = anchor_state(world);
 	self->space_key = lf_world_get_space_key(world);
 	lf_session_get_player_position(session, self->feet);
 	lf_session_get_player_look(session, &self->yaw, &self->pitch);

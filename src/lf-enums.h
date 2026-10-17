@@ -1461,6 +1461,54 @@ GType lf_retro_mode_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_RETRO_MODE (lf_retro_mode_get_type())
 
 /**
+ * LfDungeonTextureMode:
+ * @LF_DUNGEON_TEXTURE_MODE_CLASSIC: classic Daggerfall's per-dungeon
+ *   texture table (seeded by the dungeon's location id, chosen by the
+ *   climate as classic does; its swamp and woodland sets unused)
+ * @LF_DUNGEON_TEXTURE_MODE_CLIMATE: textures by climate, the main story
+ *   dungeons classic
+ * @LF_DUNGEON_TEXTURE_MODE_CLIMATE_ALL: textures by climate for every
+ *   dungeon
+ * @LF_DUNGEON_TEXTURE_MODE_RANDOM: randomized among every dungeon set,
+ *   the main story dungeons classic
+ * @LF_DUNGEON_TEXTURE_MODE_RANDOM_ALL: randomized for every dungeon
+ *
+ * How a dungeon's texture table is chosen (`video.dungeon-textures`,
+ * Daggerfall Unity's `RandomDungeonTextures` 0 .. 4; post-M7).  Nicks:
+ * "classic", "climate", "climate-all", "random", "random-all".
+ */
+typedef enum {
+	LF_DUNGEON_TEXTURE_MODE_CLASSIC,
+	LF_DUNGEON_TEXTURE_MODE_CLIMATE,
+	LF_DUNGEON_TEXTURE_MODE_CLIMATE_ALL,
+	LF_DUNGEON_TEXTURE_MODE_RANDOM,
+	LF_DUNGEON_TEXTURE_MODE_RANDOM_ALL
+} LfDungeonTextureMode;
+
+GType lf_dungeon_texture_mode_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_DUNGEON_TEXTURE_MODE (lf_dungeon_texture_mode_get_type())
+
+/**
+ * LfHudAlignment:
+ * @LF_HUD_ALIGNMENT_CENTER: centred
+ * @LF_HUD_ALIGNMENT_LEFT: at the left edge
+ * @LF_HUD_ALIGNMENT_RIGHT: at the right edge
+ *
+ * Where an undocked large HUD sits along the bottom of the screen
+ * (`ui.large-hud-undocked-alignment`, Daggerfall Unity's
+ * `LargeHUDUndockedAlignment`, whose "none" is centred; post-M7).
+ * Nicks: "center", "left", "right".
+ */
+typedef enum {
+	LF_HUD_ALIGNMENT_CENTER,
+	LF_HUD_ALIGNMENT_LEFT,
+	LF_HUD_ALIGNMENT_RIGHT
+} LfHudAlignment;
+
+GType lf_hud_alignment_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_HUD_ALIGNMENT (lf_hud_alignment_get_type())
+
+/**
  * LfHandedness:
  * @LF_HANDEDNESS_RIGHT: right hand (classic)
  * @LF_HANDEDNESS_LEFT: left hand, mirrored
