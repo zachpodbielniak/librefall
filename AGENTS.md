@@ -114,6 +114,18 @@ commit that sets it. `v0.1.0` is the first playable base game.
 One bump per landing, the highest kind it contains: an integration that merges several units
 bumps once (minor if any unit is a major feature, else micro).
 
+- **Every landing is released at once.** Each landing on master that changes the build (a fix,
+  a feature, a unit merged between milestones, an integration step) bumps micro, is tagged and
+  pushed immediately; nothing that changes the build waits on master untagged for a later
+  release.
+- **Milestones set the minor.** A milestone's completion bumps the minor to the version the
+  roadmap gives it (`docs/roadmap.org`: M8 `v0.2.0`, M9 `v0.3.0`, M10 `v0.4.0` ... M19
+  `v0.13.0`), micro back to 0. Units merged before the milestone completes are micros of the
+  previous minor. Tag the milestone right after `make clean all`, `make tests` and `make gir`
+  pass with zero warnings; the long opt-in suites (the ASAN build, `test-arena2`, `test-play`,
+  `test-certify`, `test-window`) run afterwards, and every fix they need lands as its own micro
+  (`v0.3.1`, `v0.3.2`, ...), each tagged and pushed (libregnum's master first when it changed).
+
 - **Merging a branch** (the usual case): bump in the merge commit itself, so the tag marks the
   merge and the branch never carries a version:
 
