@@ -50,6 +50,7 @@ price = ((next >> 16) & 0x7fff) % 501 + 300
 | =lf_book_file_get_price()= / =_get_raw_price()= | see above                                      |
 | =lf_book_file_get_page_count()=, =_get_page_offset(p)= | page table                              |
 | =lf_book_file_get_page_tokens(p, err)=        | =GPtrArray= of =LfTextToken=                     |
+| =lf_book_file_new_from_localized(text, len, err)= | M9: a Daggerfall Unity =BOKnnnnn-LOC.txt= (UTF-8 header lines up to =Content:=, then the content in book markup as one page; [[file:../l10n/localization.org][l10n/localization.org]]) |
 
 * Errors
 

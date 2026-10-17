@@ -1757,7 +1757,7 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_UI_FALLBACK_FONT] = g_param_spec_string("ui-fallback-font", NULL,
 		"TTF or OTF font for characters the classic FNT fonts lack (null: the pack's "
-		"Fonts/FONT000n-SDF face, else an installed free font found through fontconfig) (M9)",
+		"Fonts/FONT000n-SDF face, else, with a pack, an installed free font found through fontconfig) (M9)",
 		NULL, RW_FLAGS);
 
 	/**

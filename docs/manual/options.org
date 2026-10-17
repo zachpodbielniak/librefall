@@ -228,6 +228,9 @@ The interface.  =skin= =classic= draws Daggerfall's own art on a 320x200 canvas;
 | =ui.hud-text-scale= | =1= | 0.5 .. 3 | Size of the text of the HUD's pieces (messages, quest tracker, tooltips, plaques, feed, hit numbers), apart from ui.scale (M8) |
 | =ui.achievement-toasts= | =false= | boolean | Show a toast at the top of the screen with the name and points of every achievement earned (M8; [[file:../ui/character-windows.org][ui/character-windows.org]]) |
 | =ui.achievement-toast-seconds= | =5= | 1 .. 60 | Seconds an achievement toast stays on the screen, its fades included (M8) |
+| =ui.language= | =auto= | language code | The language of the interface and, with a translation pack, of the game text: =de=, =fr=, =pt_BR=, or =auto= for your desktop's language; a language without a pack runs in English (M9; [[file:translations.org][translations.org]]) |
+| =ui.translation-pack= | null | directory | A Daggerfall Unity translation pack (the folder holding =Text/=); null uses =~/.local/share/librefall/translations/LANGUAGE= when it exists.  A pack that is missing or broken is an error (M9) |
+| =ui.fallback-font= | null | TTF/OTF file | The font for characters Daggerfall's fonts lack (accents, other scripts); null: the pack's =Fonts/FONT000n-SDF= face, else, while a pack is in use, an installed free font found through fontconfig (M9) |
 
 ** =enhancements=
 

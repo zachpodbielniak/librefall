@@ -81,6 +81,10 @@ These are Daggerfall Unity's behaviour; librefall reproduces them so the same sc
 
 =lf_quest_source_mode_parse()= accepts the option spelling (the enum nick cannot contain =+=).  Built quests are cached; =lf_quest_library_attach()= makes the library a machine's loader (=start quest=, =run quest=, restoring saves).  The values come from the requested =quests.source= and =quests.dfu-path= options.
 
+* Localized quest text (M9)
+
+=lf_quest_library_load()= applies a translation pack's =Text/Quests/NAME-LOC.txt= to every quest it builds, from either front end (=lf_quest_apply_localized()=, Daggerfall Unity's =Parser.ParseLocalized=): the =DisplayName:= line and the QRC message blocks replace the quest's display name and texts by message id (=lf_quest_set_message()=); fixed message names resolve through the DFU tables when loaded, else through the built-in ids (QuestorOffer 1000 .. QuestLogEntry 1010, QuestTimeLapse 1045); the =QBN:= section is ignored.  A file that does not parse changes nothing and is reported ([[file:../l10n/localization.org][l10n/localization.org]]).
+
 * Differential test
 
 =tests/arena2/test-arena2-quests.c= builds every quest present in both sources with both front ends (227 of the 232 classic quests have a Daggerfall Unity script) and compares the IR.  Text resources and tasks are paired with classic ones by the hash the classic record stores, then by Template's =S.NN= naming, then by position.  Results on the Steam data and Daggerfall Unity's =master= scripts (2026-10-16):

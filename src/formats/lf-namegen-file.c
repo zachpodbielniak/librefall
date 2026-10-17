@@ -9,7 +9,9 @@
  * Assets/Scripts/Game/Utility/NameHelper.cs (BankTypes, setCount),
  * Copyright (C) 2009-2023 Daggerfall Workshop, MIT License.  The binary
  * layout below was derived from the file itself and checked against
- * that conversion (bank order, set counts, part counts).
+ * that conversion (bank order, set counts, part counts).  M9 also reads
+ * that JSON form (lf_namegen_file_new_from_dfu_json()), the file
+ * translation packs ship as Text/NameGen.txt.
  *
  * File layout:
  *   per bank (11): u32 offset[6], u32 count[6]     (48 bytes each)

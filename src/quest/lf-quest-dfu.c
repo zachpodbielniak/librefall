@@ -9,7 +9,8 @@
  *   Original author: Gavin Clayton (interkarma@dfworkshop.net)
  *   Assets/Scripts/Game/Questing/Parser.cs, Task.cs, Clock.cs, Item.cs,
  *   Person.cs, Place.cs, Foe.cs, QuestResource.cs, Message.cs, the
- *   action templates in Questing/Actions and Utility/Table.cs.
+ *   action templates in Questing/Actions and Utility/Table.cs; (M9)
+ *   Parser.ParseLocalized and QuestMachine.ParseLocalizedQuestText.
  *   See docs/licenses.org for the full notice.
  *
  * The port keeps Daggerfall Unity's structure and its regular

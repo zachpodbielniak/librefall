@@ -961,6 +961,32 @@ lf_l10n_localize_namegen(
 
 /* --- fonts --- */
 
+/*
+ * a system face for @needed: bold faces first (the glyphs are baked a
+ * few pixels tall and thresholded, where thin strokes vanish; static
+ * DejaVu Sans Bold renders best), then fontconfig's default sans
+ */
+static gchar *
+find_system_face(const gchar *needed)
+{
+	static const gchar * const families[] = {
+		"DejaVu Sans:style=Bold", "Liberation Sans:style=Bold", NULL
+	};
+	guint i;
+
+	for (i = 0; families[i] != NULL; i++) {
+		gchar *path;
+
+		path = lrg_font_atlas_find_system_font(families[i], needed);
+		/* fontconfig answers with its best match: a variable face (thin
+		 * at its default instance) only when nothing else is left */
+		if (path != NULL && strchr(path, '[') == NULL)
+			return path;
+		g_free(path);
+	}
+	return lrg_font_atlas_find_system_font(NULL, needed);
+}
+
 void
 lf_l10n_set_fallback_font(
 	LfL10n      *self,
@@ -986,16 +1012,20 @@ lf_l10n_get_fallback_font(
 		return self->state->fonts[font_index];
 	if (self->fallback_font != NULL)
 		return self->fallback_font;
+	/* a plain English run keeps the classic fonts alone (Daggerfall's
+	 * text is ASCII): a system face only serves a translation */
+	if (self->state->pack_path == NULL)
+		return NULL;
 	if (!self->system_searched) {
 		gboolean from_pack;
 
 		self->system_searched = TRUE;
 		from_pack = self->state->needed != NULL && self->state->needed[0] != '\0';
-		self->system_font = lrg_font_atlas_find_system_font(NULL,
-			from_pack ? self->state->needed : LF_L10N_GENERIC_NEEDED);
+		self->system_font = find_system_face(from_pack ? self->state->needed
+		                                               : LF_L10N_GENERIC_NEEDED);
 		/* a pack with rare characters: at least the Latin ones */
 		if (self->system_font == NULL && from_pack)
-			self->system_font = lrg_font_atlas_find_system_font(NULL, LF_L10N_GENERIC_NEEDED);
+			self->system_font = find_system_face(LF_L10N_GENERIC_NEEDED);
 		if (self->system_font == NULL)
 			g_message("no installed font covers the characters the classic fonts lack; "
 			          "set ui.fallback-font");

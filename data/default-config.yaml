@@ -232,7 +232,7 @@ ui:
   language: "auto"
   # Directory of a Daggerfall Unity translation pack (its Text folder: *.csv string tables, Books/*-LOC.txt, Quests/*-LOC.txt, NameGen.txt; null: $XDG_DATA_HOME/librefall/translations/LANGUAGE when present) (M9)
   translation-pack: null
-  # TTF or OTF font for characters the classic FNT fonts lack (null: the pack's Fonts/FONT000n-SDF face, else an installed free font found through fontconfig) (M9)
+  # TTF or OTF font for characters the classic FNT fonts lack (null: the pack's Fonts/FONT000n-SDF face, else, with a pack, an installed free font found through fontconfig) (M9)
   fallback-font: null
 
 enhancements:

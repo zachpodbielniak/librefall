@@ -423,9 +423,10 @@ lf_l10n_set_fallback_font(
  *
  * The font the classic skin draws missing characters of FONT000n with:
  * the pack's `Fonts/FONT000n-SDF.ttf` / `.otf`, else
- * `ui.fallback-font`, else an installed free font found through
- * fontconfig or the font directories (lrg_font_atlas_find_system_font(),
- * searched once).
+ * `ui.fallback-font`, else, while a pack is loaded, an installed free
+ * font found through fontconfig or the font directories
+ * (lrg_font_atlas_find_system_font(), searched once per pack).  Without
+ * a pack or an explicit font the classic fonts stay alone.
  *
  * Returns: (nullable) (type filename): the font file, or %NULL
  */

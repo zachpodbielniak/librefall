@@ -621,3 +621,9 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =world/lf-world-nature.h= | [[file:../world/terrain.org][world/terrain.org]] |
 | =world/lf-world-time.h= | [[file:../world/terrain.org][world/terrain.org]] |
 | =world/lf-location-alerts.h= | [[file:../world/location-alerts.org][world/location-alerts.org]] |
+
+* =src/l10n/=
+
+| Header | Documented in |
+|--------+---------------|
+| =l10n/lf-l10n.h= | [[file:../l10n/localization.org][l10n/localization.org]] |

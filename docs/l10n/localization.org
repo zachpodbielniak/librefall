@@ -1,0 +1,111 @@
+#+title: Localization
+#+description: LfL10n: the engine's string table, ui.language, Daggerfall Unity translation packs (Text/NAME.csv, -LOC books and quests, NameGen.txt) and fallback glyphs for the classic fonts
+#+authors: Zach Podbielniak
+#+categories: librefall l10n m9
+#+created: 2026-10-17T18:00:00-04:00
+#+updated: 2026-10-17T18:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfL10n= (=src/l10n/lf-l10n.h=, final GObject) holds the localization state of the process: the resolved language, the loaded translation pack and the caches of validated translations.  Two kinds of text go through it:
+
+1. *The engine's own strings* (menus, the options window, the HUD pieces, the M8 windows, prompts and notes).  English is the built-in table; a pack translates them in its =Text/Librefall_Strings.csv=, keyed by the English text.
+2. *The game's text* (TEXT.RSC records, books, quest messages, name banks), which the player's own ARENA2 supplies.  A Daggerfall Unity translation pack replaces it the way Daggerfall Unity does.
+
+Nothing of either is shipped beyond our own English strings: packs are read from the player's disk, like ARENA2.
+
+The process-wide instance is =lf_l10n_get_default()=; =main.c= applies the configuration to it after the configuration is complete (=lf_l10n_apply_config()=) and binds it (=lf_l10n_bind_config()=), so later changes of the options apply at once.  Readers that must not create state use =lf_l10n_peek_default()=.
+
+* The engine's strings
+
+** Markers
+
+| Marker | Expands to | Use |
+|--------+------------+-----|
+| =LF_N("Text")= | the literal | static labels, notes stored and drawn later, table entries: translated when drawn |
+| =LF_TR("Text %d")= | =lf_tr()= | format strings and text composed or word-wrapped before it is drawn: translated now |
+| =LF_TRN("%d day", "%d days", n)= | =lf_tr_plural()= | counted strings |
+
+=lf_tr()= and =lf_tr_plural()= carry GCC's =format_arg= attribute, so =g_strdup_printf(LF_TR("%d hours"), n)= is still checked against its arguments at compile time.
+
+** Display-time translation
+
+=lf_ui_skin_draw_text()= and =lf_ui_skin_measure_text()= pass every string through =lf_l10n_translate()= before the skin sees it: a whole string that is a key of the pack's engine table is drawn (and measured, so layouts agree) translated.  Labels set once with =LF_N= therefore follow a language switch without being set again; dynamic text that is not a key is drawn as it is (a hash lookup, nothing cached for misses).
+
+** The built-in table
+
+=data/l10n/en.csv= is the English table: a =Key,Value= CSV of every marked string (keys and values equal; =LF_TRN= adds =SINGULAR#one= and =SINGULAR#other= rows).  =make regen= writes it with =tools/lf-l10n-scan= (=lf_l10n_scan_source()= over every source: comments, other literals and preprocessor lines skipped, adjacent literals joined, C escapes resolved; a marker whose argument is not a literal fails the scan).  The build embeds it (=lf_l10n_get_builtin_csv()=, =lf_l10n_is_builtin_key()=); =librefall --generate-l10n-template= prints it as the starting point of a pack's =Librefall_Strings.csv=.  =tests/test-l10n.c= fails when the table is not the scan of the current sources.
+
+** Lookups and safety
+
+- =lf_l10n_translate(self, english)= returns the pack's translation, interned (it stays valid after a language switch), or =english= itself.  Without a pack it returns at once.
+- A translation whose printf conversions differ from the English string's is refused with one warning and the English string is used: the conversions (length modifier and conversion character) must be the same and in the same order; =%n=, =*= widths and positional (=%1$d=) arguments are never accepted (=lf_l10n_format_compatible()=).  A pack therefore cannot crash the game through a format string.
+- String tables lose a value's trailing line breaks (Daggerfall Unity trims them); a translation of an English string that ends in line breaks gets the same breaks back.
+- =lf_l10n_translate_plural()= picks the pack's =SINGULAR#one= / =#few= / =#many= / =#other= row by the language's CLDR plural rule (libregnum's =lrg_plural_rule_for_language()=: French counts 0 as singular, Russian has one / few / many, Japanese one form ...), falling back to =#other= and then to English (singular for 1, plural otherwise).  The translation may match the conversions of either English form.
+
+* The language setting
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =ui.language= | =auto= | a language code (=de=, =pt_BR=, =fr_FR.UTF-8= is read as =fr_FR=) or =auto= |
+| =ui.translation-pack= | null | a pack directory; null looks for an installed pack of the language |
+| =ui.fallback-font= | null | a TTF/OTF face for characters the classic fonts lack; null: the pack's face, else a system font |
+
+- =auto= takes the environment's languages in order (=g_get_language_names()=: =LANGUAGE=, =LC_ALL=, =LC_MESSAGES=, =LANG=), the first one with an installed pack, else the first one, else =en=.
+- Installed packs live in =$XDG_DATA_HOME/librefall/translations/CODE= (=~/.local/share/librefall/translations/de=); a regional code also finds its base language's pack (=de_AT= uses =de=).
+- A language without a pack runs in English (a message says so); its plural rule still applies to the English table.
+- An explicit =ui.translation-pack= that is missing, is not a pack or holds a table that does not parse is an error: at startup =librefall= exits with status 3; a change at run time is refused with a warning and the current language stays.  An explicit =ui.fallback-font= that does not exist is an error too.  A language value that is not a code (=../x=) is refused.
+
+* Translation packs
+
+A pack is laid out like Daggerfall Unity's =StreamingAssets= (its translators' packs drop in unchanged).  =ui.translation-pack= may name the folder holding =Text/=, the =Text= folder itself or a =StreamingAssets= folder; names are matched without regard to case.
+
+| Path | Contents | Daggerfall Unity |
+|------+----------+------------------|
+| =Text/NAME.csv= | a string table (collection) named NAME: two columns, =Key,Value=; quoted values may hold commas, quotes (=""=) and line breaks; a UTF-8 byte order mark and a =Key,Value= header are allowed | =StringTableCSVParser=, =StringTablePatcher= |
+| =Text/Librefall_Strings.csv= | librefall's engine strings, keyed by the English text | (ours) |
+| =Text/Internal_RSC.csv= | TEXT.RSC records by id, in Daggerfall Unity's RSC markup | =Internal_RSC= |
+| =Text/Internal_Strings.csv=, =Internal_Items.csv=, ... | Daggerfall Unity's other collections, read and available through =lf_l10n_lookup()= | =TextManager= |
+| =Text/Books/BOKnnnnn-LOC.txt= | localized books | =LocalizedBook= |
+| =Text/Quests/NAME-LOC.txt= | localized quest text | =QuestMachine.ParseLocalizedQuestText= |
+| =Text/NameGen.txt= | name banks (JSON) | =NameHelper.LoadNameGenData= |
+| =Fonts/FONT000n-SDF.ttf= / =.otf= | the face for the characters FONT000n lacks | the readme of the master CSV files |
+
+A directory with none of these is not a pack.  Every table is parsed before the pack replaces the current one (=lf_l10n_load()=): a broken file changes nothing.  =lf_l10n_list_collections()= names the tables, =lf_l10n_lookup(collection, key)= reads any of them (collection names in any case).
+
+** What a pack replaces
+
+- *TEXT.RSC*: =lf_text_rsc_get_tokens()= returns the pack's =Internal_RSC= record when the default instance has one, converted from Daggerfall Unity's markup by =lf_text_rsc_tokens_from_markup()= (=[/left]=, =[/center]=, =[/newline]=, =[/pos:x=X,y=Y]=, =[/font=N]=, =[/input]=, =[/record]= and =[/end]=; line breaks in the text are dropped as the importer adds them for editing; =[/color]=, =[/scale]= and =[/image]= become =other= tokens; anything else stays text).  A pack may add records the file lacks.  Every reader of TEXT.RSC (the HUD, character creation, talk macros, the building directory, location alerts, magic windows, the Daedra window, society and economy text) goes through this.
+- *Books*: =lf_book_catalog_open()= prefers the pack's =BOKnnnnn-LOC.txt= (=lf_l10n_open_book()=, =lf_book_file_new_from_localized()=): =Title:=, =Author:=, =IsNaughty:=, =Price:=, =IsUnique:=, =WhenVarSet:= header lines up to =Content:=, then content lines in the book markup; the book is one page the reader lays out.  An unreadable localized book falls back to the classic one with a warning.
+- *Quests*: =lf_quest_library_load()= applies the pack's =NAME-LOC.txt= (=lf_quest_apply_localized()=, Parser.ParseLocalized): the =DisplayName:= line and the QRC message blocks (=Message:  1011=, =QuestorOffer:  [1000]=; fixed names through the DFU tables when loaded, else the built-in ids 1000 .. 1010 and 1045) replace the quest's texts; blocks end at an empty line followed by a header (an empty line before more text is a blank line of the message); =QBN:= ends the file.  A file that does not parse is ignored with a warning.  Quests already loaded keep their text after a language switch.
+- *Name banks*: every reader of NAMEGEN.DAT (character creation, NPC names, talk macros, the building directory, quest people) lays the pack's banks over the classic ones (=lf_l10n_localize_namegen()=, =lf_namegen_file_new_from_dfu_json()=, =lf_namegen_file_new_overlay()=): banks the pack has replace the classic bank, the others stay.
+
+* Fallback glyphs
+
+The FNT fonts hold 240 glyphs from character 33; Daggerfall's text is ASCII.  The classic skin (=src/ui/lf-ui-skin-classic.c=) draws every character this way:
+
+1. printable ASCII (33 .. 126): the FNT glyph;
+2. a Latin letter with diacritics that decomposes (Unicode canonical decomposition) into a printable ASCII letter and at most two marks it knows: the FNT's letter with the marks drawn as small pixel patterns of our own over its top row or under its bottom row (grave, acute, circumflex, tilde, macron, breve, dot above, diaeresis, ring, double acute, caron above; cedilla and ogonek below; an =i= or =j= loses its dot under a mark above).  This covers French, German, Spanish, Portuguese, Italian, the Scandinavian languages, Polish, Czech, Slovak, Hungarian, Romanian, Turkish and Vietnamese letters with one or two marks, in the classic look and colours (the shadow pass draws the marks' shadow too);
+3. anything else (ß, æ, œ, ø, ł, guillemets, Cyrillic, Greek, ...): the fallback face's glyph when the face has it;
+4. else the FNT's own glyph at that code when it is not empty (codes up to 272);
+5. else ='?'=.
+
+The face of FONT000n is =lf_l10n_get_fallback_font(n)=: the pack's =Fonts/FONT000n-SDF= face, else =ui.fallback-font=, else, while a pack is loaded, an installed free font found once per pack (bold static faces first, DejaVu Sans Bold then Liberation Sans Bold, because thin and variable faces lose their strokes at a few pixels; then fontconfig's default sans; libregnum's =lrg_font_atlas_find_system_font()=), asked to cover the non-ASCII characters of the pack's tables (else a set of Latin-1 letters).  Without a pack or an explicit =ui.fallback-font= no system face is used, so a plain run draws exactly what the classic fonts draw; without any face such characters are ='?'=.
+
+Each FNT font keeps an =LrgFontAtlas= (libregnum, [[file:../../deps/libregnum/docs/modules/text/font-atlas.org][text/font-atlas.org]]) baked on the CPU at 1.4 times the font's fixed height (its capitals about as tall as the FNT's) with an alpha threshold of 80, so the glyphs are crisp pixels scaled with the rest of the classic canvas.  Measuring or drawing a string adds the characters only the face draws (one rebuild per new set); the face's baseline sits at 0.8 of the FNT line height.  The atlas texture is uploaded on first draw and dropped with the skin's other GPU resources.  Small symbols (guillemets) come out as a few pixels; a pack for a non-Latin script should ship a pixel face as =Fonts/FONT000n-SDF.ttf=.  The modern skin's theme text does not use any of this yet (see below).
+
+* Tests
+
+=tests/test-l10n.c= (14 cases, hermetic: every pack is written by the test, our own strings): the built-in table is the scan of the sources; the scanner (comments, escapes, adjacent literals, plurals, errors); lookups and English fallback, interning, refused format strings, French plurals, multiline quoted CSV values, collection names; =lf_l10n_format_compatible()=; pack errors (missing, empty, not a pack, broken CSV, broken NameGen, a bad language; the state unchanged after each); installed packs, regional codes and =auto= from =LANGUAGE=; the RSC markup; TEXT.RSC, book, quest and name bank precedence (with and without a pack, records the pack does not touch, broken localized books and quests); switching the language through =LfConfig= at run time (a broken pack keeps the language, a missing font is an error); the classic skin's composed accents (é, Ŝ as wide as their base letters, no face needed) and fallback glyphs measured headless (ß from the face: its advance, two lines, ASCII and composed letters unchanged, '?' for what neither has; skipped when no installed font covers ß); the skin measuring the translation.  =tests/window/m9-l10n.lua= draws the title menu and the options window in English, switches at run time to a synthetic French pack it writes (our own strings), and back.
+
+libregnum's =tests/test-csv.c= and =tests/test-font-atlas.c= cover the CSV reader, the string tables, the plural rules and the atlas.
+
+* What is left
+
+- The rest of the UI pass: the classic-parity windows (inventory, loot, spellbook and makers, merchants, banks, guilds, talk, travel map, transport, court, character creation's own strings, the character sheet, the book reader's controls, the automap) still draw their librefall strings untranslated; their text is either classic art or comes from TEXT.RSC (translated) for most of what the player reads.  Achievement names and descriptions (=data/achievements.yaml=), tutorial and guidance texts built from data, hook and script messages, log output and error messages are not marked.
+- Daggerfall Unity's other collections (=Internal_Strings=, =Internal_Items=, =Internal_Spells=, =Internal_Locations=, =Internal_Factions=, =Internal_Flats=, =Internal_MagicItems=, =Internal_Settings=) are loaded and can be looked up, but the item, spell, place, faction and NPC names the game shows are not read through them yet.
+- The modern skin draws text with libregnum's theme font (raylib's ASCII default unless a theme font is set), so it shows '?' for non-ASCII; it does not use the fallback atlas.
+- Packs inside =.dfmod= bundles (U9.2) and inside mods' loose files (U9.1) are not searched; the pack is a directory.
+- Daggerfall Unity's per-locale binary =TEXT_xx.RSC= files and TextMeshPro font assets are not read (loose TTF/OTF faces are).
+- Right-to-left scripts and complex shaping (Arabic, Hebrew, Indic) are not supported: glyphs are placed one after another.

@@ -840,7 +840,6 @@ test_classic_fallback_glyphs(void)
 	gfloat ascii_w;
 	gfloat w;
 	gfloat h;
-	gint e_advance;
 	gint expected;
 
 	bytes = build_fnt();
@@ -851,41 +850,47 @@ test_classic_fallback_glyphs(void)
 	l10n = lf_l10n_get_default();
 	lf_l10n_reset(l10n);
 
-	/* without a face: characters the FNT lacks are '?' (4 with spacing) */
+	/* accented Latin letters are the FNT letter with our marks: no face needed */
 	lf_l10n_set_fallback_font(l10n, "/nonexistent/face.ttf");
-	g_test_expect_message(G_LOG_DOMAIN, G_LOG_LEVEL_WARNING, "*fallback font*");
 	g_assert_cmpint(lf_ui_skin_classic_get_char_advance(skin, NULL, 0xE9), ==, 4);
-	g_test_assert_expected_messages();
+	g_assert_cmpint(lf_ui_skin_classic_get_char_advance(skin, NULL, 0x15C), ==, 4);
 	g_assert_true(lf_ui_skin_measure_text(LF_UI_SKIN(skin), NULL, "Caf", &ascii_w, &h));
 	g_assert_cmpfloat(ascii_w, ==, 12.0f);
+	g_assert_true(lf_ui_skin_measure_text(LF_UI_SKIN(skin), NULL, "Caf\xC3\xA9", &w, &h));
+	g_assert_cmpfloat(w, ==, 16.0f);
 
-	font = lrg_font_atlas_find_system_font(NULL, "\xC3\xA9");
+	/* what does not decompose needs the face; without one it is '?' */
+	g_test_expect_message(G_LOG_DOMAIN, G_LOG_LEVEL_WARNING, "*fallback font*");
+	g_assert_cmpint(lf_ui_skin_classic_get_char_advance(skin, NULL, 0xDF), ==, 4);
+	g_test_assert_expected_messages();
+
+	font = lrg_font_atlas_find_system_font(NULL, "\xC3\x9F");
 	if (font == NULL) {
 		lf_l10n_set_fallback_font(l10n, NULL);
-		g_test_skip("no installed TTF/OTF font covers \xC3\xA9");
+		g_test_skip("no installed TTF/OTF font covers \xC3\x9F");
 		return;
 	}
 	lf_l10n_set_fallback_font(l10n, font);
 
 	/* the face's advance at the size the skin bakes it (fixed height 7) */
-	reference = lrg_font_atlas_new_from_file(font, 7.0f * 1.1f, &error);
+	reference = lrg_font_atlas_new_from_file(font, 7.0f * 1.4f, &error);
 	g_assert_no_error(error);
-	lrg_font_atlas_add_text(reference, "\xC3\xA9");
-	g_assert_true(lrg_font_atlas_lookup(reference, 0xE9, &cell));
+	lrg_font_atlas_add_text(reference, "\xC3\x9F");
+	g_assert_true(lrg_font_atlas_lookup(reference, 0xDF, &cell));
 	expected = MAX(1, (gint)(cell.width + 0.5f));
 
 	/* headless: measuring builds the atlas on the CPU */
-	e_advance = lf_ui_skin_classic_get_char_advance(skin, NULL, 0xE9);
-	g_assert_cmpint(e_advance, ==, expected);
-	g_assert_true(lf_ui_skin_measure_text(LF_UI_SKIN(skin), NULL, "Caf\xC3\xA9", &w, &h));
-	g_assert_cmpfloat(w, ==, ascii_w + (gfloat)expected);
+	g_assert_cmpint(lf_ui_skin_classic_get_char_advance(skin, NULL, 0xDF), ==, expected);
+	g_assert_true(lf_ui_skin_measure_text(LF_UI_SKIN(skin), NULL, "Stra\xC3\x9F" "e", &w, &h));
+	g_assert_cmpfloat(w, ==, 20.0f + (gfloat)expected);
 	g_assert_cmpfloat(h, ==, 7.0f);
-	/* two lines, accents in both */
-	g_assert_true(lf_ui_skin_measure_text(LF_UI_SKIN(skin), NULL, "\xC3\xA9\n\xC3\xA9\xC3\xA9", &w, &h));
+	/* two lines, the face's letter in both */
+	g_assert_true(lf_ui_skin_measure_text(LF_UI_SKIN(skin), NULL, "\xC3\x9F\n\xC3\x9F\xC3\x9F", &w, &h));
 	g_assert_cmpfloat(w, ==, (gfloat)(2 * expected));
 	g_assert_cmpfloat(h, ==, 15.0f);
-	/* ASCII stays the FNT's */
+	/* ASCII and composed letters stay the FNT's */
 	g_assert_cmpint(lf_ui_skin_classic_get_char_advance(skin, NULL, 'C'), ==, 4);
+	g_assert_cmpint(lf_ui_skin_classic_get_char_advance(skin, NULL, 0xE9), ==, 4);
 	/* what the face lacks too is '?' */
 	if (!lrg_font_atlas_font_has_glyph(reference, 0xF0000))
 		g_assert_cmpint(lf_ui_skin_classic_get_char_advance(skin, NULL, 0xF0000), ==, 4);

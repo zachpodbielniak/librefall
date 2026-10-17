@@ -4,8 +4,9 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Ported from Daggerfall Unity, Assets/Scripts/API/BookFile.cs and the
- * generator of Assets/Scripts/API/DFRandom.cs
+ * Ported from Daggerfall Unity, Assets/Scripts/API/BookFile.cs, the
+ * generator of Assets/Scripts/API/DFRandom.cs and (M9) the localized
+ * book reader of Assets/Scripts/Game/LocalizedBook.cs
  * Copyright (C) 2009-2023 Daggerfall Workshop, MIT License.
  *
  * File layout:

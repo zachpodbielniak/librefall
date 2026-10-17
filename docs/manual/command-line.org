@@ -21,6 +21,7 @@
 | =--generate-yaml-config= | print the commented default =config.yaml= and exit |
 | =--generate-c-config= | print the =config.c= template and exit |
 | =--generate-config-reference= | print the option reference as org-mode and exit |
+| =--generate-l10n-template= | print the engine's English string table (=Key,Value= CSV) and exit: the start of a pack's =Text/Librefall_Strings.csv= ([[file:translations.org][translations.org]]) |
 
 * The game data
 

@@ -63,3 +63,7 @@ A truncated header (less than 528 bytes) or a set whose parts lie outside the fi
 lf-dump namegen ARENA2/NAMEGEN.DAT
 lf-dump namegen ARENA2/NAMEGEN.DAT --record 1   # Redguard only
 #+end_src
+
+* Daggerfall Unity's NameGen.txt (M9)
+
+=lf_namegen_file_new_from_dfu_json()= reads the JSON name banks of a Daggerfall Unity translation pack (=Text/NameGen.txt=: bank name, as DFU's =BankTypes= =Breton= .. =Monster3=, to ={ "setCount", "sets": [ { "setIndex", "parts" } ] }=; a byte order mark is allowed; unknown members are ignored; a malformed bank or a set index outside 0..5 is =LF_ERROR_INVALID_DATA=).  =lf_namegen_file_new_overlay(base, top)= takes =top='s banks where it has sets and =base='s elsewhere; every reader of NAMEGEN.DAT lays a loaded pack's banks over the classic file this way ([[file:../l10n/localization.org][l10n/localization.org]]).

@@ -4,8 +4,11 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Ported from Daggerfall Unity, Assets/Scripts/API/TextFile.cs
- * Copyright (C) 2009-2023 Daggerfall Workshop, MIT License.
+ * Ported from Daggerfall Unity, Assets/Scripts/API/TextFile.cs, and
+ * (M9) the markup conversion of
+ * Assets/Scripts/Localization/DaggerfallStringTableImporter.cs
+ * (ConvertStringToRSCTokens), Copyright (C) 2009-2023 Daggerfall
+ * Workshop, MIT License.
  *
  * File layout:
  *   0   u16 header length in bytes; record count = length / 6 - 1

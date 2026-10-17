@@ -1,0 +1,65 @@
+#+title: Translations
+#+description: Playing librefall in another language: ui.language, Daggerfall Unity translation packs, fonts, and translating librefall's own text
+#+authors: Zach Podbielniak
+#+categories: librefall manual
+#+created: 2026-10-17T18:00:00-04:00
+#+updated: 2026-10-17T18:00:00-04:00
+#+version: 0.1.0
+
+librefall can show its menus and the game's text in another language from a translation pack on your disk.  It reads the packs made for Daggerfall Unity unchanged, so the community translations of the game's text work, and the same pack can translate librefall's own menus.  librefall itself ships only its English text.  The design is in [[file:../l10n/localization.org][l10n/localization.org]].
+
+* Choosing a language
+
+| Option | Default | Meaning |
+|--------+---------+---------|
+| =ui.language= | =auto= | =auto= follows your desktop's language; or a code such as =de=, =fr=, =pt_BR= |
+| =ui.translation-pack= | none | the pack's folder; none looks in =~/.local/share/librefall/translations/LANGUAGE= |
+| =ui.fallback-font= | none | the font for characters Daggerfall's fonts lack |
+
+Install a pack by copying it to =~/.local/share/librefall/translations/de= (for German; the folder name is the language code), or point at it:
+
+#+begin_src sh
+librefall -s ui.language=fr -s ui.translation-pack=~/games/daggerfall-fr
+#+end_src
+
+or in =config.yaml=:
+
+#+begin_src yaml
+ui:
+  language: fr
+  translation-pack: ~/games/daggerfall-fr
+#+end_src
+
+The options can also be changed while the game runs (=lf.config_set("ui.language", "de")= from a mod or the console): the menus switch at once.  Quests already started keep the text they were loaded with.
+
+Without a pack for the language the game is in English.  A pack folder that does not exist or whose files are broken stops the start with a message (exit status 3) rather than silently showing English; while the game runs it is refused and the language stays.
+
+* What a pack holds
+
+A pack is a folder like Daggerfall Unity's =StreamingAssets=; you may also point at its =Text= folder or at a Daggerfall Unity =StreamingAssets= folder:
+
+| In the pack | Translates |
+|-------------+------------|
+| =Text/Internal_RSC.csv= | the game's TEXT.RSC messages: character creation, the HUD, conversations, guilds, shops, banks, the court |
+| =Text/Books/BOK00042-LOC.txt= | books |
+| =Text/Quests/S0000011-LOC.txt= | quest messages and the quest's name |
+| =Text/NameGen.txt= | the syllables random names are made of |
+| =Text/Librefall_Strings.csv= | librefall's own menus, options, HUD pieces and windows |
+| =Fonts/FONT0003-SDF.ttf= | a font for the characters of the language (=FONT0000= .. =FONT0004=, =.ttf= or =.otf=) |
+
+Packs made for Daggerfall Unity also hold its other tables (=Internal_Strings.csv=, =Internal_Items.csv=, ...); librefall reads them but does not show all of them yet.
+
+* Fonts
+
+Daggerfall's own fonts have no accented letters.  Accented Latin letters (=é=, =ü=, =ñ=, =ç=, =ő=, =ž= ...) are drawn as Daggerfall's own letter with the accent added in the same pixel style.  Every other character the fonts lack (=ß=, =œ=, =ø=, =«=, Cyrillic, Greek ...) is drawn from a TrueType or OpenType font, made into crisp pixels at the size of the classic letters.  The font is the pack's =Fonts/FONT000n-SDF= file, else =ui.fallback-font=, else (while a pack is in use) a free font already installed on your system (DejaVu Sans, Noto Sans, Liberation Sans, ... found through fontconfig).  On Fedora the =dejavu-sans-fonts= or =google-noto-sans-fonts= package provides one.  Without any font such characters show as =?=.
+
+* Translating librefall's own text
+
+#+begin_src sh
+librefall --generate-l10n-template > my-pack/Text/Librefall_Strings.csv
+#+end_src
+
+The file lists every text librefall shows of its own, as =Key,Value= rows where both columns are the English text.  Translate the =Value= column only; keep the =Key= exactly as it is.  Values with commas, quotes or line breaks go in double quotes, a quote inside is doubled (=""=); a spreadsheet saving CSV in UTF-8 does this for you.
+
+- Keep every =%d=, =%s=, =%u= and the like, in the same order: a translation whose placeholders differ is ignored (the English text is shown) and a warning names it.
+- Counted texts have rows =%d hour#one= and =%d hour#other=; add the forms your language needs (=#few=, =#many=, =#zero=, =#two=).  The rule that picks them comes from the language code (French counts 0 as singular, Russian and Polish have three forms, Japanese one).
