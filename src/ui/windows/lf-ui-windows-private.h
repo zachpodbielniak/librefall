@@ -83,6 +83,7 @@ typedef struct {
 	GPtrArray   *local;          /* LfItem (ref), the filtered player items */
 	GPtrArray   *remote;         /* LfItem (ref), the container's items */
 	gchar       *info;           /* text of the info box, NULL when closed */
+	LfItem      *info_item;      /* M11: the item the box describes (ref), nullable */
 	/* paper doll item layers of the last refresh, bottom to top:
 	 * rectangles in doll pixels and the slot each one shows */
 	LfUiRect     doll_rects[LF_EQUIP_SLOT_COUNT];

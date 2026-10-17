@@ -315,6 +315,38 @@ player_level(LfLootSystem *self)
 	return MAX(lf_entity_get_level(LF_ENTITY(self->player)), 1);
 }
 
+/*
+ * emit_generated:
+ * M11 (U11.1): LF_HOOK_LOOT_GENERATED, a transform over a freshly filled
+ * container (subject): gear tiers roll there, mods may change the items.
+ * Fields: "kind" (the container kind's nick), "load-id", "level" (the
+ * player's), "dungeon-type" (piles, -1 else), "mobile-id" and
+ * "enemy-level" (bodies, -1 else).
+ */
+static void
+emit_generated(
+	LfLootSystem *self,
+	LfContainer  *container,
+	gint          dungeon_type,
+	LfEnemy      *enemy
+){
+	g_autoptr(LfHookEvent) event = NULL;
+
+	if (self->hooks == NULL)
+		return;
+	event = lf_hook_event_new(LF_HOOK_LOOT_GENERATED);
+	lf_hook_event_set_subject(event, G_OBJECT(container));
+	lf_hook_event_set_string(event, "kind",
+	                         lf_enum_to_nick(LF_TYPE_CONTAINER_KIND, (gint)lf_container_get_kind(container)));
+	lf_hook_event_set_int(event, "load-id", (gint64)lf_container_get_load_id(container));
+	lf_hook_event_set_int(event, "level", player_level(self));
+	lf_hook_event_set_int(event, "dungeon-type", dungeon_type);
+	lf_hook_event_set_int(event, "mobile-id", enemy != NULL ? lf_enemy_get_mobile_id(enemy) : -1);
+	lf_hook_event_set_int(event, "enemy-level",
+	                      enemy != NULL ? lf_entity_get_level(LF_ENTITY(enemy)) : -1);
+	lf_hook_bus_emit(self->hooks, event);
+}
+
 /* loot follows the player's gender before every roll */
 static void
 sync_gender(LfLootSystem *self)
@@ -402,6 +434,7 @@ place_treasure(
 		sync_gender(self);
 		lf_loot_generator_generate_treasure(self->generator, dungeon_type, player_level(self),
 		                                    self->random, lf_container_get_items(pile));
+		emit_generated(self, pile, dungeon_type, NULL);
 	}
 	lf_container_set_generated(pile, TRUE);
 	lf_loot_system_add(self, pile);
@@ -538,6 +571,8 @@ lf_loot_system_add_corpse(
 		sync_gender(self);
 		lf_loot_generator_generate_for_enemy(self->generator, enemy, player_level(self),
 		                                     self->random, items);
+		/* M11: before what it carried joins: its worn kit never rolls */
+		emit_generated(self, corpse, -1, enemy);
 	}
 
 	/* --- what it carried --- */
@@ -603,6 +638,9 @@ lf_loot_system_drop(
 		return NULL;
 	inventory = lf_entity_get_items(LF_ENTITY(self->player));
 	if (!lf_item_collection_contains(inventory, item))
+		return NULL;
+	/* M11: a locked item is never dropped */
+	if (lf_item_is_locked(item))
 		return NULL;
 
 	held = (LfItem *)g_object_ref(item);

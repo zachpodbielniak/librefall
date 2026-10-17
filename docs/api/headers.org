@@ -669,3 +669,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =l10n/lf-l10n.h= | [[file:../l10n/localization.org][l10n/localization.org]] |
+| =items/lf-item-tier.h= | [[file:../items/tiers.org][items/tiers.org]] |
+| =gear/lf-gear-table.h= | [[file:../items/tiers.org][items/tiers.org]] |
+| =gear/lf-gear.h= | [[file:../items/tiers.org][items/tiers.org]] |
+| =ui/windows/gear/lf-ui-gear.h= | [[file:../items/tiers.org][items/tiers.org]] |

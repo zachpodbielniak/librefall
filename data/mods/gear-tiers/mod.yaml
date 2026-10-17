@@ -1,0 +1,39 @@
+# gear-tiers/mod.yaml - a built-in mod: gear tiers on
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Built in (data/mods): off until switched on.  It only sets the loot
+# options (loot.tiers and its group) from its settings; the tiers
+# themselves are the engine's (docs/items/tiers.org).  See
+# docs/mods/builtin-mods.org.
+
+id: gear-tiers
+name: "Gear tiers"
+version: "0.1.0"
+author: "Zach Podbielniak"
+description: "Loot rolls tiers in World of Warcraft's colours, with affixes, legendaries, sockets, sets, the loot codex and the item services."
+type: script
+entry_point: main.lua
+
+settings:
+  - name: drought
+    type: bool
+    default: true
+    label: "Drought protection"
+    description: "Better odds after a run of poor and common drops."
+  - name: curses
+    type: bool
+    default: true
+    label: "Cursed finds"
+    description: "Some finds are cursed until a temple lifts it."
+  - name: unidentified
+    type: bool
+    default: true
+    label: "Unknown finds"
+    description: "Rare and better pieces need scrying."
+  - name: beams
+    type: bool
+    default: true
+    label: "Loot beams"
+    description: "A beam of light over piles and bodies with good gear."

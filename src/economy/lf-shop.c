@@ -392,6 +392,11 @@ lf_shop_sell(
 			return refuse(error, "You can only sell what you carry and do not wear.");
 		if (lf_item_get_group(item) == LF_ITEM_GROUP_QUEST_ITEMS)
 			return refuse(error, "You cannot sell that.");
+		/* M11: the item lock, and no merchant buys a cursed thing */
+		if (lf_item_is_locked(item))
+			return refuse(error, "That item is locked.");
+		if (lf_item_is_cursed(item))
+			return refuse(error, "No merchant will touch a cursed thing.");
 		if (!lf_shop_accepts(self, item))
 			return refuse(error, "The shop does not buy that.");
 	}
