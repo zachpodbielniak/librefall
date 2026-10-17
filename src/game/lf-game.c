@@ -1506,6 +1506,11 @@ lf_game_window_pre_update_body(
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "travel-map");
 		if (lf_input_was_pressed(game->input, "automap"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "automap");
+		/* M10 (U10.1): the map window and the held map (unbound) */
+		if (lf_input_was_pressed(game->input, "map"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "map");
+		if (lf_input_was_pressed(game->input, "held-map"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "held-map");
 		if (lf_input_was_pressed(game->input, "quest-journal"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "quest-journal");
 		/* M8 (U8.2): the quest log (J) */

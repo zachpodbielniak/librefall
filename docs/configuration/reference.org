@@ -113,6 +113,9 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ui.main-menu= | enum | =full= | classic, full | The menu after the intro: full (Continue, New Game, Load, Options, Mods, Achievements, Profiles, Tutorials, Gallery, Features, Credits, Quit) or classic (Daggerfall's title with Load Game, Start New Game, Exit and Options) (M8) |
 | =ui.tutorials= | boolean | =false= |  | Show a short tutorial popup the first time the inventory, a dungeon, the spellbook and other parts of the game are used; each shows once a profile, the Tutorials page shows them again (M8; in the ui.modern-hud preset) |
 | =ui.loading-screenshots= | boolean | =true= |  | Loading screens show one of the profile's own screenshots (the screenshot action) behind the loading line (M8) |
+| =ui.map-window= | enum | =classic= | classic, unified | classic: M opens the automap or town map and V the travel map, each its own window; unified: both open one map window with world, region, town and dungeon tabs, the tabs offered by where the player stands (M10) |
+| =ui.held-map= | boolean | =false= |  | The map key (and M with ui.map-window unified) raises a hand-drawn map held in the hands instead of opening a window; the held-map action raises it always (M10) |
+| =ui.dungeon-map= | enum | =classic= | classic, floor, inked | How the map window's dungeon tab draws first: classic (the automap's 3D render), floor (a 2D plan, one storey at a time) or inked (the 3D map inked by hand on parchment) (M10) |
 | =enhancements.enemy-infighting= | boolean | =true= |  | Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting) |
 | =enhancements.enhanced-combat-ai= | boolean | =true= |  | Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI) |
 | =enhancements.dungeon-ambient-light-scale= | number | =1= | 0 .. 4 | Scale of the ambient light inside dungeons (0: only torches and light sources, 1: classic, above: brighter) |

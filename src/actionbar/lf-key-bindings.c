@@ -92,6 +92,9 @@ static const struct {
 	{ "quest-journal", "Quest journal", "interface" },
 	{ "quest-log", "Quest log", "interface" },
 	{ "automap", "Automap", "interface" },
+	/* M10 (U10.1): unbound; M and V open the map with ui.map-window unified */
+	{ "map", "Map", "interface" },
+	{ "held-map", "Held map", "interface" },
 	{ "macros", "Macros", "interface" },
 	{ "keybindings", "Key bindings", "interface" },
 	{ "hud-layout", "HUD layout", "interface" },

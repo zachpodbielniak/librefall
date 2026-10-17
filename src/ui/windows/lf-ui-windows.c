@@ -813,6 +813,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_FEATURES_WINDOW_NAME;
 	case LF_UI_WINDOW_KIND_TUTORIAL:
 		return LF_UI_TUTORIAL_POPUP_NAME;
+	/* M10 (U10.1) */
+	case LF_UI_WINDOW_KIND_MAP:
+		return LF_UI_MAP_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1556,7 +1559,9 @@ lf_ui_windows_install(
 		/* M8 (U8.6) */
 		LF_UI_PROFILES_WINDOW_NAME, LF_UI_MODS_WINDOW_NAME, LF_UI_TUTORIALS_WINDOW_NAME,
 		LF_UI_GALLERY_WINDOW_NAME, LF_UI_FEATURES_WINDOW_NAME, LF_UI_TUTORIAL_POPUP_NAME,
-		LF_UI_CONSOLE_NAME
+		LF_UI_CONSOLE_NAME,
+		/* M10 (U10.1) */
+		LF_UI_MAP_WINDOW_NAME, LF_UI_HELD_MAP_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -1626,7 +1631,9 @@ lf_ui_windows_install(
 	    /* M8 (U8.5): the skills, reputation and achievements windows, the toast */
 	    !lf_ui_character_windows_install(ui, session, &local) ||
 	    /* M8 (U8.6): the front end's pages, the tutorial popup, the console */
-	    !lf_ui_frontend_windows_install(ui, session, &local)) {
+	    !lf_ui_frontend_windows_install(ui, session, &local) ||
+	    /* M10 (U10.1): the one map window and the held map */
+	    !lf_ui_map_window_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1927,6 +1934,11 @@ lf_ui_windows_handle_action(
 
 	/* M8 (U8.6): the developer console (Grave) */
 	if (lf_ui_frontend_windows_handle_action(ui, action))
+		return TRUE;
+
+	/* M10 (U10.1): the map key, the held map, and with ui.map-window
+	 * unified the automap (M) and travel map (V) keys */
+	if (lf_ui_map_window_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

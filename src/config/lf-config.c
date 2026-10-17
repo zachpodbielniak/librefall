@@ -148,6 +148,10 @@ enum {
 	PROP_UI_MAIN_MENU,
 	PROP_UI_TUTORIALS,
 	PROP_UI_LOADING_SCREENSHOTS,
+	/* M10 (U10.1) */
+	PROP_UI_MAP_WINDOW,
+	PROP_UI_HELD_MAP,
+	PROP_UI_DUNGEON_MAP,
 
 	/* enhancements: */
 	PROP_ENHANCEMENTS_ENEMY_INFIGHTING,
@@ -1774,6 +1778,37 @@ lf_config_class_init(LfConfigClass *klass)
 		"Loading screens show one of the profile's own screenshots (the screenshot action) "
 		"behind the loading line (M8)",
 		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-map-window:
+	 *
+	 * Classic map windows or the one map window with tabs.
+	 */
+	properties[PROP_UI_MAP_WINDOW] = g_param_spec_enum("ui-map-window", NULL,
+		"classic: M opens the automap or town map and V the travel map, each its own window; "
+		"unified: both open one map window with world, region, town and dungeon tabs, the tabs "
+		"offered by where the player stands (M10)",
+		LF_TYPE_MAP_WINDOW_STYLE, LF_MAP_WINDOW_STYLE_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-held-map:
+	 *
+	 * The map key raises a hand-drawn map held in the view.
+	 */
+	properties[PROP_UI_HELD_MAP] = g_param_spec_boolean("ui-held-map", NULL,
+		"The map key (and M with ui.map-window unified) raises a hand-drawn map held in the hands "
+		"instead of opening a window; the held-map action raises it always (M10)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-dungeon-map:
+	 *
+	 * How the map window's dungeon tab draws.
+	 */
+	properties[PROP_UI_DUNGEON_MAP] = g_param_spec_enum("ui-dungeon-map", NULL,
+		"How the map window's dungeon tab draws first: classic (the automap's 3D render), floor "
+		"(a 2D plan, one storey at a time) or inked (the 3D map inked by hand on parchment) (M10)",
+		LF_TYPE_DUNGEON_MAP_STYLE, LF_DUNGEON_MAP_STYLE_CLASSIC, RW_FLAGS);
 
 	/**
 	 * LfConfig:enhancements-enemy-infighting:

@@ -448,6 +448,16 @@
 #include "frontend/lf-dev-console.h"
 #include "ui/windows/frontend/lf-ui-frontend-windows.h"
 
+/* M10 (U10.1): the map system */
+#include "map/lf-map-transform.h"
+#include "map/lf-map-floors.h"
+#include "map/lf-map-model.h"
+#include "map/lf-map-canvas.h"
+#include "map/lf-map-ink.h"
+#include "map/lf-held-map.h"
+#include "ui/windows/map/lf-ui-map-view.h"
+#include "ui/windows/map/lf-ui-map-window.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"
