@@ -1058,7 +1058,8 @@ quest_title(
 		g_autoptr(GPtrArray) objectives = NULL;
 		const LfQuestObjective *o;
 
-		objectives = collect(self->machine, uid, self->reached);
+		/* named as the session knows them (a court's individual) */
+		objectives = lf_quest_guidance_get_objectives(self, uid);
 		o = objectives->len > 0 ? (const LfQuestObjective *)g_ptr_array_index(objectives, 0) : NULL;
 		if (o != NULL && o->target_name != NULL && o->kind != LF_QUEST_OBJECTIVE_GO_TO &&
 		    o->kind != LF_QUEST_OBJECTIVE_CLEAR_LEVEL) {
@@ -1097,10 +1098,12 @@ in_log(
 		return TRUE;
 	objectives = collect(self->machine, uid, self->reached);
 	for (i = 0; i < objectives->len; i++) {
-		LfQuestObjectiveKind kind;
+		const LfQuestObjective *o;
 
-		kind = ((const LfQuestObjective *)g_ptr_array_index(objectives, i))->kind;
-		if (kind != LF_QUEST_OBJECTIVE_GO_TO && kind != LF_QUEST_OBJECTIVE_CLEAR_LEVEL)
+		o = (const LfQuestObjective *)g_ptr_array_index(objectives, i);
+		/* a court objective (no resource) is a watcher's condition too */
+		if (o->kind != LF_QUEST_OBJECTIVE_GO_TO && o->kind != LF_QUEST_OBJECTIVE_CLEAR_LEVEL &&
+		    o->resource != NULL)
 			return TRUE;
 	}
 	return FALSE;
