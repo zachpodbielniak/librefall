@@ -145,6 +145,10 @@ G_BEGIN_DECLS
  * @LF_HOOK_QUEST_HERALD: the herald announces a quest event (journal
  *   updated, done, failed, last day; consumable: a consuming handler
  *   shows its own announcement; U8.2)
+ * @LF_HOOK_ACTION_USED: an action bar slot is about to be used (by its
+ *   key, a click or a script; decision: deny leaves it unused; U8.3)
+ * @LF_HOOK_MACRO_FINISHED: a macro run ended: finished, stopped
+ *   (cancelled) or failed (broadcast; U8.3)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -271,6 +275,10 @@ typedef enum {
 	LF_HOOK_QUEST_TRACKED,
 	LF_HOOK_QUEST_ABANDONED,
 	LF_HOOK_QUEST_HERALD,
+
+	/* M8 (U8.3): action bars and macros */
+	LF_HOOK_ACTION_USED,
+	LF_HOOK_MACRO_FINISHED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1701,6 +1709,10 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   (DaggerfallInputMessageBox; M7, U7.3)
  * @LF_UI_WINDOW_KIND_TELEPORT: the Mages Guild's teleport question over
  *   the travel map (M7, U7.3)
+ * @LF_UI_WINDOW_KIND_MACROS: the macro window: the character's and the
+ *   account's macros, name, icon, body and runtime (M8, U8.3)
+ * @LF_UI_WINDOW_KIND_KEYBINDINGS: the key binding catalogue: grouped
+ *   actions, mod actions, quick-keybind mode, conflicts (M8, U8.3)
  * @LF_UI_WINDOW_KIND_QUEST_LOG: the quest log: tracked quests, objectives,
  *   abandon and reclaim, filter, sort and search (M8, U8.2)
  *
@@ -1742,7 +1754,9 @@ typedef enum {
 	LF_UI_WINDOW_KIND_PLAYER_HISTORY,
 	LF_UI_WINDOW_KIND_INPUT_BOX,
 	LF_UI_WINDOW_KIND_TELEPORT,
-	LF_UI_WINDOW_KIND_QUEST_LOG
+	LF_UI_WINDOW_KIND_QUEST_LOG,
+	LF_UI_WINDOW_KIND_MACROS,
+	LF_UI_WINDOW_KIND_KEYBINDINGS
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;
@@ -3330,6 +3344,47 @@ typedef enum {
 
 GType lf_quest_guidance_tier_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_QUEST_GUIDANCE_TIER (lf_quest_guidance_tier_get_type())
+
+/**
+ * LfActionSlotKind:
+ * @LF_ACTION_SLOT_KIND_SPELL: a spell of the spellbook, by name
+ * @LF_ACTION_SLOT_KIND_ITEM: a carried item, by its stable id (a potion is
+ *   drunk, a magic item's power used, a wearable put on or off)
+ * @LF_ACTION_SLOT_KIND_EQUIPMENT_SET: a named equipment set, put on
+ * @LF_ACTION_SLOT_KIND_MACRO: a macro, by its id
+ * @LF_ACTION_SLOT_KIND_ACTION: an input action ("jump", "rest"), done as
+ *   if its key was pressed
+ *
+ * What an action bar slot holds (U8.3).  The nicks are the
+ * #LrgActionSlot kinds, the save's and the scripts' names.
+ */
+typedef enum {
+	LF_ACTION_SLOT_KIND_SPELL,
+	LF_ACTION_SLOT_KIND_ITEM,
+	LF_ACTION_SLOT_KIND_EQUIPMENT_SET,
+	LF_ACTION_SLOT_KIND_MACRO,
+	LF_ACTION_SLOT_KIND_ACTION
+} LfActionSlotKind;
+
+GType lf_action_slot_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ACTION_SLOT_KIND (lf_action_slot_kind_get_type())
+
+/**
+ * LfUserMacroScope:
+ * @LF_USER_MACRO_SCOPE_CHARACTER: saved with the character (save section
+ *   "macros")
+ * @LF_USER_MACRO_SCOPE_ACCOUNT: shared by every character, kept in the
+ *   configuration directory (`macros.yaml`)
+ *
+ * Where a macro is kept (U8.3).
+ */
+typedef enum {
+	LF_USER_MACRO_SCOPE_CHARACTER,
+	LF_USER_MACRO_SCOPE_ACCOUNT
+} LfUserMacroScope;
+
+GType lf_user_macro_scope_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_USER_MACRO_SCOPE (lf_user_macro_scope_get_type())
 
 /**
  * lf_enum_from_nick:

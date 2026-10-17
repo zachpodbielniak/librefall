@@ -100,6 +100,8 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =quest-tracked=       | broadcast  | a quest was tracked or untracked on the quest log (=lf_quest_guidance_set_tracked()=, auto-track, abandon) | =uid= (int), =quest= (name), =tracked= (bool) | emitted (=LfQuestGuidance=, U8.2; [[file:../quests/guidance.org][quests/guidance.org]]) |
 | =quest-abandoned=     | decision   | the player is about to abandon (set aside) or reclaim a quest; deny keeps it as it is | =uid= (int), =quest= (name), =abandon= (bool: =true= abandon, =false= reclaim) | emitted (=lf_quest_guidance_abandon()= / =_reclaim()=, U8.2) |
 | =quest-herald=        | consumable | the herald announces a quest event; a consuming handler shows its own announcement instead of the HUD's | =uid= (int), =quest= (name), =kind= (=LfQuestHeraldKind= nick: =started=, =journal-updated=, =done=, =failed=, =last-day=), =title=, =text= | emitted (=LfQuestGuidance=, U8.2) |
+| =action-used=         | decision   | an action bar slot is about to be used (its key, a click, =lf.actionbar.use()=); deny leaves it unused ("That cannot be used now.") | =bar=, =slot= (ints, from 1), =kind= (=LfActionSlotKind= nick), =id= (the content's id) | emitted (=lf_action_bars_use()=, U8.3; [[file:../ui/action-bars.org][ui/action-bars.org]]) |
+| =macro-finished=      | broadcast  | a macro run ended | =macro= (id), =name=, =state= (=finished=, =cancelled=, =failed=), =task= (int), =error= (string, a failure's reason) | emitted (=LfMacroRunner=, U8.3; [[file:../ui/macros.org][ui/macros.org]]) |
 
 When a point starts firing, the phase that wires it updates its row here in the same change.
 
@@ -125,7 +127,7 @@ When a point starts firing, the phase that wires it updates its row here in the 
 
 * Numbering
 
-=LfHookPoint= values are append-only: compiled C configurations and native mods carry the numbers, so the M2 points (=space-changed= .. =ui-frame-created=) follow =enter-building=, the M3 points (=entity-spawned= .. =save-slot-written=) follow =ui-frame-created=, the M4 points (=character-created= .. =video-finished=) follow =save-slot-written=, the M5 points (=spell-cast= .. =magic-round=) follow =video-finished=, the quest lane's points (=quest-started= .. =quest-request=, applied by the M6 contract) follow =magic-round=, and the M6 points (=npc-clicked= .. =building-locked=) follow =quest-request=, whatever their reduction.  Scripts always use the nicks.  The M7 contract's points (=curse-changed= .. =game-completed=) follow =building-locked=, and the M8 points (=quest-tracked= .. =quest-herald=, U8.2) follow =game-completed=.
+=LfHookPoint= values are append-only: compiled C configurations and native mods carry the numbers, so the M2 points (=space-changed= .. =ui-frame-created=) follow =enter-building=, the M3 points (=entity-spawned= .. =save-slot-written=) follow =ui-frame-created=, the M4 points (=character-created= .. =video-finished=) follow =save-slot-written=, the M5 points (=spell-cast= .. =magic-round=) follow =video-finished=, the quest lane's points (=quest-started= .. =quest-request=, applied by the M6 contract) follow =magic-round=, and the M6 points (=npc-clicked= .. =building-locked=) follow =quest-request=, whatever their reduction.  Scripts always use the nicks.  The M7 contract's points (=curse-changed= .. =game-completed=) follow =building-locked=, and the M8 points (=quest-tracked= .. =quest-herald=, U8.2) follow =game-completed=, then =action-used= and =macro-finished= (U8.3) follow =quest-herald=.
 
 * M4 ordering
 

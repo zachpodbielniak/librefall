@@ -208,6 +208,40 @@ lf_game_draw_world_m8(
 );
 
 /*
+ * lf_game_capture_keys_m8:
+ * U8.3: while the key binding window waits for a key, every raw key
+ * press, gamepad button and side mouse button goes to it first; TRUE
+ * when it took one (nothing else acts on this frame's keys then).
+ */
+G_GNUC_INTERNAL gboolean
+lf_game_capture_keys_m8(LfGame *game);
+
+/*
+ * lf_game_input_m8:
+ * U8.3, every frame after the windows had their keys: the bars' input
+ * and glyph device, the macros' modifiers, the carried content's
+ * pointer, Shift and the wheel over a bar, and (no window open, not
+ * consumed) the action bar keys.
+ */
+G_GNUC_INTERNAL void
+lf_game_input_m8(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
+/*
+ * lf_game_assist_pointer_m8:
+ * U8.3 cursor assist: the gamepad's pointer (screen pixels) snaps onto
+ * a near action bar button.  TRUE when it moved.
+ */
+G_GNUC_INTERNAL gboolean
+lf_game_assist_pointer_m8(
+	LfGame *game,
+	gfloat *x,
+	gfloat *y
+);
+
+/*
  * lf_game_draw_ui_m7:
  * The 2D pass before the weapon and the HUD: a playing cinematic covers
  * the screen (returns TRUE: nothing else draws), else the underwater

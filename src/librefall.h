@@ -404,6 +404,18 @@
 #include "ui/windows/guidance/lf-ui-quest-log-window.h"
 #include "ui/windows/guidance/lf-ui-guidance.h"
 
+/* U8.3 (action bars and macros) */
+#include "actionbar/lf-equipment-sets.h"
+#include "actionbar/lf-player-actions.h"
+#include "actionbar/lf-action-bars.h"
+#include "actionbar/lf-key-bindings.h"
+#include "macro/lf-user-macro.h"
+#include "macro/lf-macro-program.h"
+#include "macro/lf-macro-runner.h"
+#include "ui/windows/actionbar/lf-ui-action-bars.h"
+#include "ui/windows/actionbar/lf-ui-macro-window.h"
+#include "ui/windows/actionbar/lf-ui-keybind-window.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

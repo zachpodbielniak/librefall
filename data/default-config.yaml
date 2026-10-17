@@ -188,6 +188,14 @@ ui:
   quest-beacon: false
   # Announce in the middle of the screen when a quest starts, its journal is updated, it is done or failed, and the last day of its time limit (M8)
   quest-herald: false
+  # Action bars at the bottom of the screen in the style of World of Warcraft: buttons for spells, items, equipment sets, macros and actions on the keys 1 to = (first bar), with cooldowns, counts and pages (M8)
+  action-bars: false
+  # How many action bars are in use (1 to 6); the keys of a bar in use work even while it is not shown (M8) [1 .. 6]
+  action-bar-count: 2
+  # The action bars shown on the HUD, a comma-separated list of bar numbers such as "1,2" (bars beyond ui.action-bar-count never show; M8)
+  action-bar-shown: "1,2"
+  # Pages of the first action bar (1 to 6), turned with the action-bar-page-next and action-bar-page-previous keys or Shift and the mouse wheel over a bar (M8) [1 .. 6]
+  action-bar-pages: 2
 
 enhancements:
   # Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting)
@@ -249,6 +257,14 @@ quests:
   # A quest's yes or no question closed without an answer (Escape) is asked again a few seconds later, so the quest never waits for an answer it cannot get (M8)
   prompts-ask-again: false
 
+macros:
+  # Milliseconds of every frame that macros and script tasks (lf.spawn) may use; a loop that needs more continues on the next frame (M8) [0.1 .. 50]
+  frame-budget-ms: 2
+  # Lua instructions every frame that macros and script tasks may run, counted in slices of 1000 (M8) [1000 .. 100000000]
+  instruction-budget: 200000
+  # Milliseconds past the frame budget after which a script task that cannot be paused (Python, Gjs and C step functions; Lua inside a C call) is stopped with an error (M8) [1 .. 10000]
+  watchdog-ms: 250
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null
@@ -286,6 +302,20 @@ debug:
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]
+  action-bar-1-1: ["1"]
+  action-bar-1-10: ["0"]
+  action-bar-1-11: ["Minus"]
+  action-bar-1-12: ["Equal"]
+  action-bar-1-2: ["2"]
+  action-bar-1-3: ["3"]
+  action-bar-1-4: ["4"]
+  action-bar-1-5: ["5"]
+  action-bar-1-6: ["6"]
+  action-bar-1-7: ["7"]
+  action-bar-1-8: ["8"]
+  action-bar-1-9: ["9"]
+  action-bar-page-next: ["RightBracket"]
+  action-bar-page-previous: ["LeftBracket"]
   activate: ["E"]
   attack: ["MouseLeft"]
   auto-run: ["MouseMiddle"]
@@ -297,8 +327,10 @@ input:
   inventory: ["I"]
   item-maker: ["Equal"]
   jump: ["Space"]
+  keybindings: ["K"]
   look-down: ["Delete"]
   look-up: ["Insert"]
+  macros: ["O"]
   mode-grab: ["F2"]
   mode-info: ["F3"]
   mode-steal: ["F1"]

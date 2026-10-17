@@ -1659,6 +1659,13 @@ create_m7(LfSession *self)
 	/* U8.2: the quest log's model and the world guidance (object data,
 	 * its own save section "guidance") */
 	lf_quest_guidance_attach(self);
+
+	/* U8.3: the binding catalogue, the macros with the session's script
+	 * scheduler (save section "macros"), and the action bars with the
+	 * equipment sets (sections "action-bars", "equipment-sets") */
+	lf_key_bindings_attach(self);
+	lf_macro_runner_attach(self);
+	lf_action_bars_attach(self);
 }
 
 /*

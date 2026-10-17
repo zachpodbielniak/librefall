@@ -72,6 +72,7 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_SPELL_CAST:
 	case LF_HOOK_BUILDING_LOCKED:
 	case LF_HOOK_QUEST_ABANDONED:
+	case LF_HOOK_ACTION_USED:
 		return LF_HOOK_REDUCTION_DECISION;
 
 	case LF_HOOK_CONFIG_LOADED:
@@ -141,6 +142,7 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_ENEMY_PATH:
 	case LF_HOOK_GAME_COMPLETED:
 	case LF_HOOK_QUEST_TRACKED:
+	case LF_HOOK_MACRO_FINISHED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

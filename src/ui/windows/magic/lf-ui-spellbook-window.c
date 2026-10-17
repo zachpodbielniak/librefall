@@ -1121,3 +1121,22 @@ lf_ui_spellbook_window_get_buy_mode(LfUiManager *ui)
 	state = w != NULL ? sb_state(w) : NULL;
 	return state != NULL && state->buy_mode;
 }
+
+/*
+ * lf_ui_spellbook_window_get_row_spell:
+ * M8 (U8.3): the spellbook index a list row shows, for dragging a spell
+ * onto an action bar; -1 for an empty row and in the buy mode (the
+ * offered spells are not the player's).
+ */
+gint
+lf_ui_spellbook_window_get_row_spell(
+	LfUiWindows *w,
+	guint        row
+){
+	SpellbookState *state;
+
+	state = sb_state(w);
+	if (state == NULL || state->buy_mode || row >= SB_ROWS)
+		return -1;
+	return lf_ui_magic_list_row_index(&state->spells, (gint)row);
+}

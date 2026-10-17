@@ -1,0 +1,59 @@
+#+title: Key bindings
+#+description: The grouped catalogue of rebindable actions, conflicts and their answers, mod actions, the key binding window, quick-bind mode, key labels and gamepad glyphs
+#+authors: Zach Podbielniak
+#+categories: librefall ui input m8
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+M8 unit U8.3 ([[file:../design/m8-contract.org][m8-contract.org]]).  The game reads named input actions, never raw keys ([[file:../manual/controls.org][manual/controls.org]]); the configuration's =input:= section binds them.  =LfKeyBindings= (=src/actionbar/lf-key-bindings.h=, object data of the session) is the catalogue a key binding screen shows: every action in a group with a readable label, over libregnum's =LrgBindingCatalog= ([[file:../../deps/libregnum/docs/modules/input/binding-catalog.org][binding-catalog.org]]) and kept in step with the configuration both ways.
+
+* The catalogue
+
+| Group | Actions |
+|-------+---------|
+| =movement= | moving, turning, jumping, running, sneaking, auto-run, slide, looking |
+| =combat= | attack, ready weapon, switch hand |
+| =interaction= | activate and the four activation modes |
+| =magic= | the spellbook, casting, the crafting stations |
+| =interface= | the windows (inventory .. quest log, =macros=, =keybindings=), quicksave, screenshot, pause |
+| =camera= | first / third person, the free camera |
+| =action-bars= | =action-bar-page-next=, =action-bar-page-previous= and =action-bar-B-S= for every slot of every bar ("Bar 2, button 3") |
+| =gamepad= | the pad pointer's clicks and back |
+| =mods= | actions mods register |
+| =other= | anything else the configuration binds |
+
+An action has up to =LRG_BINDING_CATALOG_MAX_KEYS= keys, the first the primary.  Keys are compared without case.
+
+* Binding and conflicts
+
+=lf_key_bindings_bind (action, slot, key, policy, &conflicts, &error)= binds a key name (=lf_input_parse_key()=) into a slot of an action and writes every changed action to the configuration (=lf_config_set_binding()=; the game's =LfInput= follows at once).  When other actions hold the key, =LfBindingConflict= decides:
+
+| Policy | The others |
+|--------+------------|
+| =refuse= | nothing changes; =LF_ERROR_NOT_ALLOWED= and the conflicts say who holds it (a screen asks) |
+| =replace= | lose the key |
+| =swap= | get the action's old key of that slot |
+| =keep= | keep it: one key, several actions |
+
+Changes made elsewhere (the options window, a YAML load) reach the catalogue through =LfConfig::binding-changed=.  The defaults bind the first bar's slots to 1 .. 0, Minus and Equal; Equal is also the item maker's (a developer station, see [[file:../manual/controls.org][controls.org]]), a conflict the catalogue lists (=lf_key_bindings_find_conflicts()=).
+
+* Mod actions
+
+=lf_key_bindings_register_action()= (=lf.actionbar.register_action(id, label [, key])=) adds a mod's action to the =mods= group, owned by the mod.  A binding the player made before wins; otherwise the default keys are used, except keys another action holds (logged).  The action's presses reach the mod as =input-action= events; unloading the mod removes the action (its binding stays in the configuration, so the mod finds it again).
+
+* The key binding window
+
+=KeyBindWindow= (=src/ui/windows/actionbar/lf-ui-keybind-window.h=, kind =keybindings=, key K; both skins): the group shown (=<= / =>=), its actions with two key columns, Up / Down, Unbind (the selected action's keys), Quick bind.  Clicking a key cell waits for the next key, gamepad button or side mouse button (the game hands them over before any action sees them: =lf_ui_keybind_window_key()=); Escape cancels.  A key another action holds asks: *Replace*, *Swap*, *Keep both* or *Cancel*.
+
+** Quick-bind mode
+
+*Quick bind* hides the window's panel and raises the action bars with a hint: point at a button and press a key to bind it (the same question on a conflict, above the bars), Delete or Backspace clears the button, Escape ends the mode.
+
+* Labels and gamepad glyphs
+
+=lf_key_bindings_key_label()= gives a key a button-sized label ("1", "-", "=", "Sh", "M1", "K7"); gamepad inputs get their glyph's name ("A", "B", "X", "Y", "LB", "RT", "DU" for the d-pad's up, "LSU" for the left stick up).  =lf_key_bindings_get_key_for_device()= picks an action's first keyboard or gamepad key; the action bars show the gamepad's while it is the last device used (=lf_input_get_last_device()=: the device of the last bound press, or the gamepad when a stick leaned past the dead zone; moving the mouse makes it the keyboard again) and draw the glyph on its colour.
+
+* Tests
+
+=tests/test-action-bars.c= (groups, labels, the default conflict, refuse / replace / swap written to the configuration, the options window's changes followed, mod actions with taken defaults left out, labels and glyphs); =tests/test-ui-action-bars.c= (a key cell, a conflict answered, Escape, quick-bind mode with its question, Delete, Unbind); libregnum's =tests/test-binding-catalog.c=; the window test =tests/window/m8-actionbars.lua= (the window, a conflict answered, quick-bind mode, glyphs).

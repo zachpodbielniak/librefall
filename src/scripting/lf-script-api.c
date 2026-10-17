@@ -1483,6 +1483,30 @@ lf_script_api_new(
 	return self;
 }
 
+#ifdef LRG_HAS_LUAJIT
+/* the scheduler of the API's session, asked at every lf.spawn() */
+static LrgScriptScheduler *
+resolve_scheduler(gpointer user_data)
+{
+	LfScriptApi *api;
+	LfMacroRunner *runner;
+
+	api = (LfScriptApi *)g_weak_ref_get((GWeakRef *)user_data);
+	if (api == NULL)
+		return NULL;
+	runner = api->session != NULL ? lf_macro_runner_get_for_session(api->session) : NULL;
+	g_object_unref(api);
+	return runner != NULL ? LRG_SCRIPT_SCHEDULER(lf_macro_runner_get_scheduler(runner)) : NULL;
+}
+
+static void
+free_weak_ref(gpointer data)
+{
+	g_weak_ref_clear((GWeakRef *)data);
+	g_free(data);
+}
+#endif
+
 gboolean
 lf_script_api_install(
 	LfScriptApi  *self,
@@ -1528,6 +1552,20 @@ lf_script_api_install(
 	if (prelude[0] != '\0' &&
 	    !lrg_scripting_load_string(context, "<librefall-prelude>", prelude, error))
 		return FALSE;
+
+#ifdef LRG_HAS_LUAJIT
+	/* M8 (U8.3): Lua's lf.wait, lf.spawn and friends are coroutine
+	 * primitives on the session's scheduler (they replace the flat ones) */
+	if (LRG_IS_SCRIPTING_LUA(context)) {
+		GWeakRef *ref;
+
+		ref = g_new0(GWeakRef, 1);
+		g_weak_ref_init(ref, self);
+		if (!lrg_script_task_lua_install_library(LRG_SCRIPTING_LUA(context), "lf", self->owner,
+		                                         resolve_scheduler, ref, free_weak_ref, error))
+			return FALSE;
+	}
+#endif
 
 #ifdef LRG_HAS_GI
 	if (LRG_IS_SCRIPTING_GI(context) && !install_gi(self, LRG_SCRIPTING_GI(context), error))

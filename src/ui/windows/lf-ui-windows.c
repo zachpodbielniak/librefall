@@ -782,6 +782,11 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M8 (U8.2) */
 	case LF_UI_WINDOW_KIND_QUEST_LOG:
 		return LF_UI_QUEST_LOG_WINDOW_NAME;
+	/* M8 (U8.3) */
+	case LF_UI_WINDOW_KIND_MACROS:
+		return LF_UI_MACRO_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_KEYBINDINGS:
+		return LF_UI_KEYBIND_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1515,7 +1520,8 @@ lf_ui_windows_install(
 		/* M7 */
 		LF_UI_CREDITS_WINDOW_NAME,
 		/* M8 */
-		LF_UI_QUEST_LOG_WINDOW_NAME, LF_UI_GUIDANCE_HUD_NAME
+		LF_UI_QUEST_LOG_WINDOW_NAME, LF_UI_GUIDANCE_HUD_NAME,
+		LF_UI_ACTION_BARS_HUD_NAME, LF_UI_MACRO_WINDOW_NAME, LF_UI_KEYBIND_WINDOW_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -1577,7 +1583,9 @@ lf_ui_windows_install(
 	    /* M7 parity (U7.3): its windows, HUD extras and overrides */
 	    !lf_ui_parity_install(ui, session, &local) ||
 	    /* M8 (U8.2): the quest log and the guidance HUD */
-	    !lf_ui_guidance_install(ui, session, &local)) {
+	    !lf_ui_guidance_install(ui, session, &local) ||
+	    /* M8 (U8.3): the action bars, the macro and key binding windows */
+	    !lf_ui_action_bars_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1860,6 +1868,11 @@ lf_ui_windows_handle_action(
 
 	/* M8 (U8.2): the quest log (J) */
 	if (lf_ui_guidance_handle_action(ui, action))
+		return TRUE;
+
+	/* M8 (U8.3): the macro window (O), the key bindings (K), Escape lets
+	 * carried bar content go */
+	if (lf_ui_action_bars_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

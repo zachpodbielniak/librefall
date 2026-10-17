@@ -20,6 +20,15 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =lf-version.h.in= | [[file:core.org][api/core.org]] |
 | =librefall.h= | [[file:core.org][api/core.org]] |
 
+* =src/actionbar/=
+
+| Header | Documented in |
+|--------+---------------|
+| =actionbar/lf-action-bars.h= | [[file:../ui/action-bars.org][ui/action-bars.org]] |
+| =actionbar/lf-equipment-sets.h= | [[file:../ui/action-bars.org][ui/action-bars.org]] |
+| =actionbar/lf-player-actions.h= | [[file:../ui/action-bars.org][ui/action-bars.org]] |
+| =actionbar/lf-key-bindings.h= | [[file:../ui/key-bindings.org][ui/key-bindings.org]] |
+
 * =src/assets/=
 
 | Header | Documented in |
@@ -197,6 +206,14 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =items/lf-loot-system.h= | [[file:../items/loot.org][items/loot.org]] |
 | =items/lf-potion.h= | [[file:../items/magic.org][items/magic.org]] |
 | =items/lf-book-catalog.h= | [[file:../items/books.org][items/books.org]] |
+
+* =src/macro/=
+
+| Header | Documented in |
+|--------+---------------|
+| =macro/lf-user-macro.h= | [[file:../ui/macros.org][ui/macros.org]] |
+| =macro/lf-macro-program.h= | [[file:../ui/macros.org][ui/macros.org]] |
+| =macro/lf-macro-runner.h= | [[file:../ui/macros.org][ui/macros.org]] |
 
 * =src/magic/=
 
@@ -388,6 +405,14 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =ui/windows/lf-ui-rest-window.h= | [[file:../ui/windows.org][ui/windows.org]] |
 | =ui/windows/lf-ui-save-window.h= | [[file:../ui/windows.org][ui/windows.org]] |
 | =ui/windows/lf-ui-windows.h= | [[file:../ui/windows.org][ui/windows.org]] |
+
+* =src/ui/windows/actionbar/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/actionbar/lf-ui-action-bars.h= | [[file:../ui/action-bars.org][ui/action-bars.org]] |
+| =ui/windows/actionbar/lf-ui-macro-window.h= | [[file:../ui/macros.org][ui/macros.org]] |
+| =ui/windows/actionbar/lf-ui-keybind-window.h= | [[file:../ui/key-bindings.org][ui/key-bindings.org]] |
 
 * =src/ui/windows/automap/=
 

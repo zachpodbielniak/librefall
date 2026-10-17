@@ -456,6 +456,86 @@ The session's =LfQuestGuidance=.  Uids are numbers; positions are engine space =
 | =asked(uid, symbol)= | marks a place or person as asked about (the town map); boolean |
 | =repair()= | "repair active quests": the number of things put right |
 
+** Script tasks: lf.wait, lf.spawn and friends (=src/scripting/lf-script-api-task.c=, M8 U8.3; [[file:../ui/macros.org][ui/macros.org]])
+
+Code that runs over many frames is a task on the session's script scheduler (=LrgScriptScheduler=, run by =LfMacroRunner=): every frame the ready tasks run until =macros.frame-budget-ms= or =macros.instruction-budget= is spent, so a loop never takes the main thread.  Usable by any script, not only macros.
+
+In Lua (libregnum's coroutine library, installed into =lf= after the prelude):
+
+| Function | Does |
+|----------+------|
+| =spawn(fn[, name])= | starts =fn= as a coroutine task (it runs from the next frame); its id.  The task is the mod's: unloading the mod stops it |
+| =wait(seconds)= | suspends the running task (game time); raises outside a task |
+| =wait_frames(n)=, =yield()= | suspends for =n= frames / until the next frame |
+| =wait_until(fn[, timeout])= | yields every frame until =fn()= is true (=true=) or =timeout= seconds passed (=false=) |
+| =cancelled()= | =true= once the running task was asked to stop (it then runs once more with its wait cut short); =false= outside a task |
+| =cancel(id)= | asks a task to stop; boolean |
+| =running()= | the running task's id, =nil= outside one |
+| =time()=, =frame()= | the scheduler's clock (seconds) and frame |
+
+A Lua task is suspended where it is when the frame's budget runs out (a count hook; the task's own functions run without the JIT), and continues there next frame: =while true do end= costs one budget a frame.  Code inside a C function (a =table.sort= comparator) or inside a coroutine of the script's own cannot be suspended there and fails the task past =macros.watchdog-ms=.
+
+Every other backend (Python, PyGObject, Gjs, crispy C, native modules) gets the flat functions: =lf.spawn(function_name[, name])= starts a step task that calls =function_name(id, cancelled)= every frame, its result the next wait (a number of seconds, =0= or =true= for the next frame, =false= or nothing to finish); =lf.cancel=, =lf.cancelled=, =lf.running= (0 outside a task), =lf.time=, =lf.frame= as above; =lf.wait=, =lf.wait_frames= and =lf.wait_until= raise (only Lua suspends; there is no flat =lf.yield=, a keyword of Python and JavaScript).  A step that runs past the watchdog fails its task afterwards.
+
+** lf.macro (=src/scripting/lf-script-api-macro.c=, M8 U8.3; [[file:../ui/macros.org][ui/macros.org]])
+
+The session's =LfMacroRunner= and its macros.
+
+| Function | Returns |
+|----------+---------|
+| =create(name, body[, icon[, runtime[, scope]]])= | the new macro's id (="c1"=, ="a1"=); =scope= ="character"= (default) or ="account"=; =runtime= =lua= (default), =python=, =pygobject=, =js=, =c=; =icon= ="spell:N"= |
+| =update(id, name, body[, icon[, runtime]])= | =true= (the id stays) |
+| =delete(id)= | boolean |
+| =list([scope])= | ids, comma separated (the character's first) |
+| =name(id)=, =body(id)=, =runtime(id)= | the macro's field, =nil= |
+| =find(name)= | the id of the macro of that name (the character's first), =nil= |
+| =run(id_or_name)= | the run's task id (it runs from the next frame) |
+| =run_text(body[, runtime])= | runs a body that is no saved macro; its task id |
+| =execute(line)= | runs one command line now; =true= |
+| =stop([id])= | =/stop= for every macro or one; the tasks cancelled |
+| =running([id])= | macro runs and scripts not done, or whether =id= runs |
+| =parse(body)= | the body's canonical form, one line per command (raises for a body that does not parse) |
+| =test(body, line, state)= | the argument line (from 1) chooses for a state written as ="combat,mod:shift,target,harm,indoors,dungeon,swimming,stealth,mounted,casting,dead,player-dead"=, =nil= when none applies |
+| =set_modifiers(text)= | the modifiers conditions see (="shift,ctrl,alt"=, =""=); the game sets them every frame |
+| =target()= | the macro target's name, =""= |
+| =stats()= | ="frame=N,tasks=N,instructions=N,max_instructions=N,time_us=N,max_time_us=N,budget_instructions=N,budget_us=N"= of the scheduler |
+| =reset_stats()= | =true=: the maxima start again |
+| =runtimes()= | the runtimes this build has, comma separated |
+
+** lf.slash (=src/scripting/lf-script-api-slash.c=, M8 U8.3)
+
+| Function | Returns |
+|----------+---------|
+| =register(name, function_name[, help])= | =true=: =/name argument= calls =function_name(argument)= in this script's context; built-in and taken names raise |
+| =unregister(name)= | boolean |
+| =list()= | every command, comma separated |
+| =run(line)= | one command line now; =true= |
+
+** lf.actionbar (=src/scripting/lf-script-api-actionbar.c=, M8 U8.3; [[file:../ui/action-bars.org][ui/action-bars.org]], [[file:../ui/key-bindings.org][ui/key-bindings.org]])
+
+Bars and slots count from 1.
+
+| Function | Returns |
+|----------+---------|
+| =enabled()=, =count()= | =ui.action-bars=; the bars in use |
+| =place(bar, slot, kind, id)= | =true=; =kind= =spell= (name), =item= (stable id or name), =equipment-set=, =macro= (id or name), =action=; missing content raises |
+| =clear(bar, slot)=, =move(bar, slot, to_bar, to_slot)= | boolean (a move swaps) |
+| =get(bar, slot)= | ="kind:id"=, =nil= for an empty slot |
+| =describe(bar, slot)=, =icon(bar, slot)= | the label shown, the icon name; =nil= |
+| =state(bar, slot)= | ="usable=1,available=1,active=0,count=-1,cooldown=0.00/0.00"=, =nil= for an empty slot |
+| =use(bar, slot)= | =false= when refused (the reason logged and on the message line) |
+| =press(action)= | an action bar key (="action-bar-1-3"=, ="action-bar-page-next"=) as if pressed: whether the bars took it |
+| =page(bar)=, =set_page(bar, page)=, =turn(bar[, back])= | the page (from 1); =true=; the new page |
+| =cooldown(category)= | seconds left (="spell"=) |
+| =save_set(name[, icon])=, =equip_set(name)=, =remove_set(name)=, =sets()= | equipment sets: =true=; boolean; boolean; names, comma separated |
+| =register_action(id, label[, key])= | a mod's input action in the =mods= group (its presses are =input-action= events); =true= |
+| =bind(action, key[, policy[, slot]])= | =true=; =false= when =policy= ="refuse"= (the default) met a conflict; ="replace"=, ="swap"=, ="keep"= |
+| =unbind(action[, key])= | boolean |
+| =keys(action)=, =conflicts(key[, except])= | keys, comma separated; the actions holding a key |
+| =window(name)= | opens ="macros"= or ="keybindings"=: boolean (game window) |
+| =ui_click(window, part)=, =ui_type(field, text)=, =ui_key(key)=, =ui_status(window)=, =ui_group(group)= | the windows as the pointer and keyboard would drive them (game window) |
+| =quick_bind(on)=, =ui_hover(bar, slot)=, =ui_slot(bar, slot)=, =ui_drag(kind, id, bar, slot)=, =ui_device(name)= | quick-bind mode; the pointer over a button; ="label\|key\|count\|state"= of a shown button; a drag onto a button; the device key labels follow (="gamepad"=, ="keyboard"=) |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

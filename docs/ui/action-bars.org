@@ -1,0 +1,88 @@
+#+title: Action bars
+#+description: World of Warcraft style action bars: slots of spells, items, equipment sets, macros and actions, their cooldowns, counts and pages, the HUD, dragging, keys, gamepad glyphs and cursor assist, equipment sets and the save sections
+#+authors: Zach Podbielniak
+#+categories: librefall ui actionbar m8
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+M8 unit U8.3 ([[file:../design/m8-contract.org][m8-contract.org]]).  Action bars after World of Warcraft's: rows of buttons at the bottom of the screen, each holding something the player does often, used with a key, a click or a macro.  Off by default (=ui.action-bars: false=): classic Daggerfall has none, and a plain run stays the base game.  Macros are [[file:macros.org][macros.org]], the key binding catalogue and quick binding are [[file:key-bindings.org][key-bindings.org]].
+
+* The model
+
+| Type | File | Kind | Role |
+|------+------+------+------|
+| =LrgActionBar=, =LrgActionSlot=, =LrgActionSlotState=, =LrgActionSlotProvider= | libregnum =src/actionbar/= | generic | bars of slots with pages, slot contents, the game's states and uses ([[file:../../deps/libregnum/docs/modules/actionbar/index.org][libregnum's action bar module]]) |
+| =LfActionBars= | =src/actionbar/lf-action-bars.h= | final GObject, =LrgActionSlotProvider= | the character's bars (object data of the session), what a slot can do now and how it is used |
+| =LfEquipmentSets=, =LfEquipmentSet= | =src/actionbar/lf-equipment-sets.h= | final GObject, ref-counted boxed | named sets of equipped items |
+| =LfPlayerActions= (functions) | =src/actionbar/lf-player-actions.h= | | cast a spellbook spell, use a carried item, the checks a grey button shows |
+| =LfKeyBindings= | =src/actionbar/lf-key-bindings.h= | final GObject | the grouped catalogue of rebindable actions ([[file:key-bindings.org][key-bindings.org]]) |
+
+** Bars and slots
+
+There are =LF_ACTION_BARS_MAX= (6) bars of =LF_ACTION_BAR_SLOTS= (12) slots.  The first bar has =LF_ACTION_BAR_MAX_PAGES= (6) pages, of which =ui.action-bar-pages= are turned through (so a smaller setting never loses the other pages' contents); the others have one.  =ui.action-bar-count= bars are in use (their keys work), =ui.action-bar-shown= lists those drawn ("1,2").
+
+A slot holds an =LrgActionSlot= whose kind is an =LfActionSlotKind= nick:
+
+| Kind | Id | Used | Count | Usable | On |
+|------+----+------+-------+--------+----|
+| =spell= | the spell's name | readied and cast at once (the spellbook's pick and the attack that releases it), then the cast's recovery | | spell points (unless god mode or =debug.unlimited-magicka=), no cast in progress, not cooling down | |
+| =item= | the item's stable id | the inventory's "use": a potion is drunk, a "used" power runs, a wearable is put on or off, a letter is read | the stack (bottles) | a potion, a power, a wearable or a quest item | the item is worn |
+| =equipment-set= | the set's name | every item of the set still carried goes on | | an item of the set is carried | every item is worn |
+| =macro= | the macro's id | the macro runs; when it runs, it stops (a loop's off switch) | | | it runs |
+| =action= | an input action ("jump", "rest") | done as if its key was pressed (=lf_input_trigger()=, the next frame; needs the game window) | | the game knows the action | |
+
+=lf_action_bars_place()= checks that the content exists and keeps its label and icon with it; ids are resolved again whenever the slot is shown or used, so a renamed macro or a re-sorted spellbook keeps working, and content that is gone (a spell forgotten, the last bottle drunk) shows its kept label greyed out.  An action bar key cannot be put on a bar (it would call itself).
+
+** Cooldowns
+
+The one Daggerfall cooldown of this kind is the cast's recovery: the hand's animation, =LF_PLAYER_ACTIONS_CAST_SECONDS= (seven steps of =LF_SPELL_CAST_FRAME_SECONDS=, Daggerfall Unity's FPSSpellCasting).  Every cast from a slot or a macro's =/cast= starts it on the category "spell" (libregnum's =LrgCooldownSet=, ticked on every post-update); spell slots show the sweep and refuse until it is over, and are grey while the caster is busy anyway.  Potions and items have no cooldown, as in classic Daggerfall and Daggerfall Unity.
+
+** Using a slot
+
+=lf_action_bars_use()= emits the decision hook =action-used= (fields =bar=, =slot= (both from 1), =kind=, =id=; a deny leaves the slot unused), refuses a cooling slot, then hands the slot to its kind.  Refusals carry the game's reason ("You do not have the spell points.") and go to the message line when the key or a click used the slot.  =lf_action_bars_handle_action()= takes the action bar keys: =action-bar-B-S= (B 1 .. 6, S 1 .. 12) uses that slot of a bar in use, =action-bar-page-next= / =-previous= turn the first bar; nothing with the bars switched off.
+
+** Equipment sets
+
+=lf_equipment_sets_save_current()= remembers what the character wears (every equip slot's item by its stable id) under a name (1 .. =LF_EQUIPMENT_SET_NAME_MAX= characters, unique without case, at most =LF_EQUIPMENT_SETS_MAX=); saving under a taken name replaces the set.  =lf_equipment_sets_equip()= puts on every item of the set still carried and not worn yet (=lf_equip_table_equip()=: what it replaces comes off); items sold or dropped are skipped and counted.  =lf_equipment_sets_is_worn()= is a set slot's "on".  M11 extends the model (outfits, appearance).
+
+* The HUD
+
+=HudActionBars= (=src/ui/windows/actionbar/lf-ui-action-bars.h=, both skins) centres the shown bars at the bottom of the screen between the vitals and the compass, the first lowest: =LF_UI_ACTION_BARS_SLOT_SIZE= (14) units square buttons with
+
+- the content's icon (a spell's icon of =ICON00I0.IMG=, an item's inventory image, a macro's or set's chosen spell icon), or the name's first three letters;
+- the bound key in the top left corner (=lf_key_bindings_key_label()=: "1", "-", "=", "Sh"); while the gamepad is the last device used (=lf_input_get_last_device()=) the gamepad binding instead, a glyph name ("A", "LB", "DU") on a coloured disc (A green, B red, X blue, Y yellow, the rest grey);
+- the count in the bottom right (more than one, or none left);
+- a dark shade from the top that shrinks as the cooldown runs out, a grey shade when the slot cannot be used or its content is gone, a gold glow when it is on;
+- the first bar's page left of it when it has more than one.
+
+The classic skin draws parchment-gold rims around dark faces, the modern one translucent grey rims and darker faces.  The bars hide while a window is open, except the macro window and the key binding window, and while content is carried: then the bars are raised above every window (stratum =fullscreen-dialog=) as drop targets.
+
+** Dragging and clicking
+
+- A click uses a button (in play; while a window of the bars is open clicks only place content).
+- Dragging a spell from the spellbook's list, an item from the inventory's own list, or Place in the macro window carries the content; dropping it on a button puts it there.  Content carried with Place is dropped with a click on a button.
+- Dragging a button moves its content onto another button (swapping, on one bar or across), or off the bars to remove it.
+- Escape lets carried content go.
+- Shift and the mouse wheel over a bar turn its page.
+
+** Cursor assist
+
+With the gamepad's pointer (=ui-click= and the left stick, M7), the pointer the UI sees snaps onto the centre of a button within =LF_UI_ACTION_BARS_ASSIST_RADIUS= (10 units); the pointer itself keeps moving, so it never sticks.
+
+* Saving
+
+| Section | Version | State |
+|---------+---------+-------|
+| =action-bars= | 1 (=LF_SAVE_VERSION_ACTION_BARS=) | =a(uuuba(uu(ssss)))=: every bar's =LrgActionBar= state (slots, pages, the page, visibility, the filled slots as page, index and (kind, id, label, icon)) |
+| =equipment-sets= | 1 (=LF_SAVE_VERSION_EQUIPMENT_SETS=) | =a(ssa(it))=: name, icon, items as equip slot and stable id |
+
+Both are new in U8.3 and start at version 1 ([[file:../save/conversion.org][save/conversion.org]]).  A broken section costs the bars or sets, never the character (logged, skipped).  A save without them (older than U8.3) loads with empty bars and no sets: the bars of the character played before the load never leak into another one.  A new game empties both.  Cooldowns are not saved.
+
+* Script functions
+
+=lf.actionbar.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =place=, =clear=, =move=, =get=, =describe=, =icon=, =state=, =use=, =press=, =page=, =set_page=, =turn=, =cooldown=, the sets (=save_set=, =equip_set=, =remove_set=, =sets=), the bindings (=register_action=, =bind=, =unbind=, =keys=, =conflicts=), and with the game window =window=, =ui_click=, =ui_type=, =ui_key=, =ui_status=, =ui_group=, =quick_bind=, =ui_hover=, =ui_slot=, =ui_drag=, =ui_device=.
+
+* Tests
+
+=tests/test-action-bars.c= (a started game of the synthetic world: every kind placed, described and used, spell points, counts, the recovery, missing content, keys and pages, the veto, moves, the save round trip and refusals, a format 2 save without the sections, the binding catalogue, labels and glyphs, =lf_input_trigger()= and the last device); =tests/test-ui-action-bars.c= (the HUD on a 320x200 canvas without a skin: the bars' places, what each button shows, hidden behind windows and raised above the macro window, glyphs, drops on and between buttons and off the bars, clicks, the wheel and the cursor assist, drags from the spellbook and the inventory, the macro window and the key binding window driven as the player would); libregnum's =tests/test-action-bar.c=; the window tests =tests/window/m8-actionbars.lua= and =m8-actionbars-modern.lua= (both skins).

@@ -78,6 +78,20 @@ lf_input_parse_key(
 gchar *
 lf_input_key_name(gint code);
 
+/**
+ * lf_input_gamepad_name:
+ * @code: a gamepad code (a #GrlGamepadButton, or a stick direction as
+ *   %LF_INPUT_DEVICE_GAMEPAD describes)
+ *
+ * The inverse of lf_input_parse_key() for gamepad inputs ("PadA",
+ * "PadLeftStickUp"); the key binding window names the button pressed
+ * with it (M8, U8.3).
+ *
+ * Returns: (transfer full) (nullable): the name, %NULL for an unknown code
+ */
+gchar *
+lf_input_gamepad_name(gint code);
+
 #define LF_TYPE_INPUT (lf_input_get_type())
 
 G_DECLARE_FINAL_TYPE(LfInput, lf_input, LF, INPUT, GObject)
@@ -321,6 +335,64 @@ guint
 lf_input_get_binding_count(
 	LfInput     *self,
 	const gchar *action
+);
+
+/**
+ * lf_input_trigger:
+ * @self: an #LfInput
+ * @action: an action name
+ *
+ * Makes @action read as pressed on the next lf_input_poll(), without a
+ * key and without %LF_HOOK_INPUT_ACTION (M8, U8.3: an action bar slot or
+ * a macro's `/action` doing what the key would; the hook stays silent so
+ * a macro's own press does not cancel the macro).
+ *
+ * Returns: %FALSE for an action the input does not know
+ */
+gboolean
+lf_input_trigger(
+	LfInput     *self,
+	const gchar *action
+);
+
+/**
+ * lf_input_has_action:
+ * @self: an #LfInput
+ * @action: an action name
+ *
+ * Returns: %TRUE when the configuration lists @action
+ */
+gboolean
+lf_input_has_action(
+	LfInput     *self,
+	const gchar *action
+);
+
+/**
+ * lf_input_get_last_device:
+ * @self: an #LfInput
+ *
+ * The device of the last press of a bound input, or the gamepad when a
+ * stick leaned past the dead zone since (M8, U8.3: key labels show
+ * gamepad glyphs while the gamepad is in use).
+ *
+ * Returns: the device
+ */
+LfInputDevice
+lf_input_get_last_device(LfInput *self);
+
+/**
+ * lf_input_set_last_device:
+ * @self: an #LfInput
+ * @device: the device to report
+ *
+ * Overrides the last device (tests; the mouse moving makes the game set
+ * the keyboard again).
+ */
+void
+lf_input_set_last_device(
+	LfInput       *self,
+	LfInputDevice  device
 );
 
 G_END_DECLS

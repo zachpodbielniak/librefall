@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "saves", "mods", "debug", NULL
+	"enhancements", "magic", "quests", "macros", "saves", "mods", "debug", NULL
 };
 
 enum {
@@ -124,6 +124,10 @@ enum {
 	PROP_UI_QUEST_TRACKER,
 	PROP_UI_QUEST_BEACON,
 	PROP_UI_QUEST_HERALD,
+	PROP_UI_ACTION_BARS,
+	PROP_UI_ACTION_BAR_COUNT,
+	PROP_UI_ACTION_BAR_SHOWN,
+	PROP_UI_ACTION_BAR_PAGES,
 
 	/* enhancements: */
 	PROP_ENHANCEMENTS_ENEMY_INFIGHTING,
@@ -157,6 +161,11 @@ enum {
 	PROP_QUESTS_AUTO_TRACK,
 	PROP_QUESTS_MAX_TRACKED,
 	PROP_QUESTS_PROMPTS_ASK_AGAIN,
+
+	/* macros: (M8, U8.3) */
+	PROP_MACROS_FRAME_BUDGET_MS,
+	PROP_MACROS_INSTRUCTION_BUDGET,
+	PROP_MACROS_WATCHDOG_MS,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -235,6 +244,9 @@ static const DefaultBinding default_bindings[] = {
 	{ "quest-journal",      { "L", NULL } },
 	/* M8 (U8.2): the quest log (World of Warcraft's is L, here the journal's) */
 	{ "quest-log",          { "J", NULL } },
+	/* M8 (U8.3): the macro window and the key binding catalogue */
+	{ "macros",             { "O", NULL } },
+	{ "keybindings",        { "K", NULL } },
 	{ "automap",            { "M", NULL } },
 	{ "quicksave",          { "F9", NULL } },
 	{ "quickload",          { "F12", NULL } },
@@ -251,7 +263,23 @@ static const DefaultBinding default_bindings[] = {
 	{ "ui-click",           { "PadA", NULL } },
 	{ "ui-right-click",     { "PadY", NULL } },
 	{ "ui-middle-click",    { "PadX", NULL } },
-	{ "ui-back",            { "PadB", NULL } }
+	{ "ui-back",            { "PadB", NULL } },
+	/* M8 (U8.3): the first action bar's buttons and pages; they act only
+	 * with ui.action-bars (the other bars' buttons start unbound) */
+	{ "action-bar-1-1",     { "1", NULL } },
+	{ "action-bar-1-2",     { "2", NULL } },
+	{ "action-bar-1-3",     { "3", NULL } },
+	{ "action-bar-1-4",     { "4", NULL } },
+	{ "action-bar-1-5",     { "5", NULL } },
+	{ "action-bar-1-6",     { "6", NULL } },
+	{ "action-bar-1-7",     { "7", NULL } },
+	{ "action-bar-1-8",     { "8", NULL } },
+	{ "action-bar-1-9",     { "9", NULL } },
+	{ "action-bar-1-10",    { "0", NULL } },
+	{ "action-bar-1-11",    { "Minus", NULL } },
+	{ "action-bar-1-12",    { "Equal", NULL } },
+	{ "action-bar-page-next",     { "RightBracket", NULL } },
+	{ "action-bar-page-previous", { "LeftBracket", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -1462,6 +1490,47 @@ lf_config_class_init(LfConfigClass *klass)
 		FALSE, RW_FLAGS);
 
 	/**
+	 * LfConfig:ui-action-bars:
+	 *
+	 * World of Warcraft style action bars.
+	 */
+	properties[PROP_UI_ACTION_BARS] = g_param_spec_boolean("ui-action-bars", NULL,
+		"Action bars at the bottom of the screen in the style of World of Warcraft: buttons for "
+		"spells, items, equipment sets, macros and actions on the keys 1 to = (first bar), with "
+		"cooldowns, counts and pages (M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-action-bar-count:
+	 *
+	 * How many action bars are in use.
+	 */
+	properties[PROP_UI_ACTION_BAR_COUNT] = g_param_spec_int("ui-action-bar-count", NULL,
+		"How many action bars are in use (1 to 6); the keys of a bar in use work even while it "
+		"is not shown (M8)",
+		1, 6, 2, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-action-bar-shown:
+	 *
+	 * Which action bars show.
+	 */
+	properties[PROP_UI_ACTION_BAR_SHOWN] = g_param_spec_string("ui-action-bar-shown", NULL,
+		"The action bars shown on the HUD, a comma-separated list of bar numbers such as "
+		"\"1,2\" (bars beyond ui.action-bar-count never show; M8)",
+		"1,2", RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-action-bar-pages:
+	 *
+	 * Pages of the first action bar.
+	 */
+	properties[PROP_UI_ACTION_BAR_PAGES] = g_param_spec_int("ui-action-bar-pages", NULL,
+		"Pages of the first action bar (1 to 6), turned with the action-bar-page-next and "
+		"action-bar-page-previous keys or Shift and the mouse wheel over a bar (M8)",
+		1, 6, 2, RW_FLAGS);
+
+	/**
 	 * LfConfig:enhancements-enemy-infighting:
 	 *
 	 * Enemies of different teams fight each other.
@@ -1737,6 +1806,36 @@ lf_config_class_init(LfConfigClass *klass)
 		"A quest's yes or no question closed without an answer (Escape) is asked again a few "
 		"seconds later, so the quest never waits for an answer it cannot get (M8)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:macros-frame-budget-ms:
+	 *
+	 * Time per frame for macros and script tasks.
+	 */
+	properties[PROP_MACROS_FRAME_BUDGET_MS] = g_param_spec_double("macros-frame-budget-ms", NULL,
+		"Milliseconds of every frame that macros and script tasks (lf.spawn) may use; a loop "
+		"that needs more continues on the next frame (M8)",
+		0.1, 50.0, 2.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:macros-instruction-budget:
+	 *
+	 * Lua instructions per frame for macros and script tasks.
+	 */
+	properties[PROP_MACROS_INSTRUCTION_BUDGET] = g_param_spec_int("macros-instruction-budget", NULL,
+		"Lua instructions every frame that macros and script tasks may run, counted in slices of "
+		"1000 (M8)",
+		1000, 100000000, 200000, RW_FLAGS);
+
+	/**
+	 * LfConfig:macros-watchdog-ms:
+	 *
+	 * How long one step of a script task may hold a frame.
+	 */
+	properties[PROP_MACROS_WATCHDOG_MS] = g_param_spec_double("macros-watchdog-ms", NULL,
+		"Milliseconds past the frame budget after which a script task that cannot be paused "
+		"(Python, Gjs and C step functions; Lua inside a C call) is stopped with an error (M8)",
+		1.0, 10000.0, 250.0, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:

@@ -89,6 +89,10 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ui.quest-tracker= | boolean | =false= |  | The HUD lists the tracked quests with their objectives, progress and the distance to the waypoint, in the style of World of Warcraft's quest tracker (M8) |
 | =ui.quest-beacon= | boolean | =false= |  | A beacon of light drawn in 3D over the quest waypoint (the next door, the exit, the person), with its distance, and an arrow at the screen's edge when it is out of view; needs quests.guidance town or exact (M8) |
 | =ui.quest-herald= | boolean | =false= |  | Announce in the middle of the screen when a quest starts, its journal is updated, it is done or failed, and the last day of its time limit (M8) |
+| =ui.action-bars= | boolean | =false= |  | Action bars at the bottom of the screen in the style of World of Warcraft: buttons for spells, items, equipment sets, macros and actions on the keys 1 to = (first bar), with cooldowns, counts and pages (M8) |
+| =ui.action-bar-count= | integer | =2= | 1 .. 6 | How many action bars are in use (1 to 6); the keys of a bar in use work even while it is not shown (M8) |
+| =ui.action-bar-shown= | string | ="1,2"= |  | The action bars shown on the HUD, a comma-separated list of bar numbers such as "1,2" (bars beyond ui.action-bar-count never show; M8) |
+| =ui.action-bar-pages= | integer | =2= | 1 .. 6 | Pages of the first action bar (1 to 6), turned with the action-bar-page-next and action-bar-page-previous keys or Shift and the mouse wheel over a bar (M8) |
 | =enhancements.enemy-infighting= | boolean | =true= |  | Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting) |
 | =enhancements.enhanced-combat-ai= | boolean | =true= |  | Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI) |
 | =enhancements.dungeon-ambient-light-scale= | number | =1= | 0 .. 1 | Scale of the ambient light inside dungeons (0: only torches and light sources) |
@@ -116,6 +120,9 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =quests.auto-track= | boolean | =true= |  | Track every quest as it enters the quest log, while there is room (M8) |
 | =quests.max-tracked= | integer | =5= | 1 .. 25 | How many quests may be tracked at once (M8) |
 | =quests.prompts-ask-again= | boolean | =false= |  | A quest's yes or no question closed without an answer (Escape) is asked again a few seconds later, so the quest never waits for an answer it cannot get (M8) |
+| =macros.frame-budget-ms= | number | =2= | 0.1 .. 50 | Milliseconds of every frame that macros and script tasks (lf.spawn) may use; a loop that needs more continues on the next frame (M8) |
+| =macros.instruction-budget= | integer | =200000= | 1000 .. 100000000 | Lua instructions every frame that macros and script tasks may run, counted in slices of 1000 (M8) |
+| =macros.watchdog-ms= | number | =250= | 1 .. 10000 | Milliseconds past the frame budget after which a script task that cannot be paused (Python, Gjs and C step functions; Lua inside a C call) is stopped with an error (M8) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |

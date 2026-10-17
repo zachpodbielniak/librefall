@@ -54,6 +54,13 @@ release_mod(
 
 	handlers = lf_hook_bus_disconnect_owner(self->hooks, mod_id);
 	overlays = self->vfs != NULL ? lf_vfs_remove_overlays(self->vfs, mod_id) : 0;
+	/* M8 (U8.3): the mod's slash commands, script tasks and key actions */
+	if (self->session != NULL) {
+		if (lf_macro_runner_get_for_session(self->session) != NULL)
+			lf_macro_runner_unregister_owner(lf_macro_runner_get_for_session(self->session), mod_id);
+		if (lf_key_bindings_get_for_session(self->session) != NULL)
+			lf_key_bindings_remove_owner(lf_key_bindings_get_for_session(self->session), mod_id);
+	}
 	g_debug("mod %s released: %u hook handler(s), %u overlay(s)", mod_id, handlers, overlays);
 }
 

@@ -18,6 +18,9 @@ The user interface is a tree of frames modelled on World of Warcraft's: built-in
 - [[file:chargen.org][chargen.org]]: character creation (M4): =LfChargen=, =LfCharacterDocument=, the classic creation windows, custom classes, biographies, =lf.chargen=
 - [[file:parity-windows.org][parity-windows.org]]: the M7 parity windows (book reader, transport, player history, input box, teleport popup), their keys and the overrides that reach them
 - [[file:hud-extras.org][hud-extras.org]]: the large HUD, the interaction mode icon, the near-death warning, the riding view, escorted faces and tooltips (M7 parity)
+- [[file:action-bars.org][action-bars.org]]: the action bars (M8): slots of spells, items, equipment sets, macros and actions, cooldowns, counts, pages, the HUD, dragging, gamepad glyphs and cursor assist, equipment sets
+- [[file:macros.org][macros.org]]: macros (M8): the language, slash commands and conditions, =/run= code as tasks on a per-frame budget, cancellation, mod commands, the macro window, the account's macros
+- [[file:key-bindings.org][key-bindings.org]]: the grouped key binding catalogue (M8): conflicts, mod actions, the key binding window, quick-bind mode, labels and glyphs
 
 * Files
 
@@ -33,6 +36,7 @@ The user interface is a tree of frames modelled on World of Warcraft's: built-in
 | =src/ui/lf-ui-skin-modern.{h,c}=       | =LfUiSkinModern= |
 | =src/ui/lf-ui-hud.{h,c}=               | the classic HUD |
 | =src/ui/lf-ui-private.h=               | internals shared by the files above (not installed, not scanned) |
+| =src/ui/windows/actionbar/*.{h,c}=     | the action bars on the HUD, the macro window, the key binding window (M8; [[file:action-bars.org][action-bars.org]]) |
 | =src/ui/windows/magic/*.{h,c}=         | the M5 magic windows and HUD icons ([[file:magic-windows.org][magic-windows.org]]; =lf-ui-magic-private.h= holds their shared widgets) |
 | =src/ui/lf-ui-events.{h,c}=            | the UI event catalogue, =LfUiEventBridge= |
 | =src/ui/addons/*.{h,c}=                | =LfUiAddonHost=, frame files ([[file:addons.org][addons.org]]) |

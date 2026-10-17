@@ -1318,6 +1318,9 @@ lf_game_route_ui_input(LfGame *game)
 		                                        game->frame_delta, x, y, width, height, &x, &y);
 		game->pad_pointer_at[0] = x;
 		game->pad_pointer_at[1] = y;
+		/* M8 (U8.3): the pointer snaps onto a near action bar button
+		 * (only what the UI sees: the pointer itself keeps moving) */
+		lf_game_assist_pointer_m8(game, &x, &y);
 	}
 
 	lf_ui_manager_pointer_move(game->ui, x, y);
@@ -1460,7 +1463,9 @@ lf_game_window_pre_update_body(
 	/* Escape frees the pointer first; with the pointer free it opens the
 	 * pause menu (M3 windows) or, without the windows, quits.  A click
 	 * into the window locks the pointer again. */
-	ui_consumed = lf_game_route_ui_input(game);
+	/* M8 (U8.3): the key binding window takes the key it waits for */
+	ui_consumed = lf_game_capture_keys_m8(game);
+	ui_consumed |= lf_game_route_ui_input(game);
 	if (game->ui != NULL && !ui_consumed) {
 		if (lf_input_was_pressed(game->input, "inventory"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "inventory");
@@ -1495,6 +1500,11 @@ lf_game_window_pre_update_body(
 		/* M8 (U8.2): the quest log (J) */
 		if (lf_input_was_pressed(game->input, "quest-log"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "quest-log");
+		/* M8 (U8.3): the macro window (O) and the key bindings (K) */
+		if (lf_input_was_pressed(game->input, "macros"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "macros");
+		if (lf_input_was_pressed(game->input, "keybindings"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "keybindings");
 		if (lf_input_was_pressed(game->input, "pause") && !game->captured)
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "pause");
 		/* windows want the pointer */
@@ -1518,6 +1528,8 @@ lf_game_window_pre_update_body(
 	if (lf_input_was_pressed(game->input, "toggle-free-camera"))
 		lf_camera_rig_toggle_free(game->rig);
 
+	/* M8 (U8.3): the action bars' keys and the rest of their input */
+	lf_game_input_m8(game, ui_consumed);
 
 	/*
 	 * M7: this frame's controls (auto-run, slide, key look, the sticks)

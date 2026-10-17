@@ -670,6 +670,20 @@ lf_ui_magic_crafting_allowed(LfUiWindows *w);
 G_GNUC_INTERNAL void
 lf_ui_effect_choice_poll(LfUiWindows *w);
 
+/*
+ * the spellbook index list row @row shows (-1: empty, or the buy mode);
+ * M8 (U8.3) drags spells from it onto the action bars
+ * (lf-ui-spellbook-window.c)
+ */
+G_GNUC_INTERNAL gint
+lf_ui_spellbook_window_get_row_spell(
+	LfUiWindows *w,
+	guint        row
+);
+
+/* the spellbook window's list rows (frames "SpellbookWindowSpell<N>") */
+#define LF_UI_SPELLBOOK_ROWS (16)
+
 G_END_DECLS
 
 #endif /* LF_UI_MAGIC_PRIVATE_H */

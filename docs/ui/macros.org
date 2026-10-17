@@ -1,0 +1,125 @@
+#+title: Macros and script tasks
+#+description: World of Warcraft style macros: the language, slash commands and conditions, /run code in any scripting runtime as coroutines on a per-frame budget, cancellation, mod commands, the macro window, the account's macros and the save section
+#+authors: Zach Podbielniak
+#+categories: librefall ui macros scripting m8
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+M8 unit U8.3 ([[file:../design/m8-contract.org][m8-contract.org]]).  A macro is a small program of slash commands, put on an action bar ([[file:action-bars.org][action-bars.org]]) or run from a script: =/cast [combat] Fireball; Heal=.  Its =/run= lines are code of a scripting runtime, Lua by default, and may loop for as long as they like: they run as tasks on the session's script scheduler, a little every frame, so a loop never takes the main thread, and any key or =/stop= ends them.
+
+#+begin_example
+#showtooltip
+/cast [nocombat] Heal
+/run while not lf.cancelled() do
+  lf.macro.execute("/use Potion of Healing")
+  lf.wait(2)
+end
+#+end_example
+
+* The model
+
+| Type | File | Role |
+|------+------+------|
+| =LfUserMacro= | =src/macro/lf-user-macro.h= | a macro (ref-counted, immutable): id, name, icon, body, runtime, scope |
+| =LfUserMacroBook= | =src/macro/lf-user-macro.h= | the character's and the account's macros |
+| =LfMacroProgram=, =LfMacroState= | =src/macro/lf-macro-program.h= | a parsed body; what conditions see |
+| =LfMacroRunner= | =src/macro/lf-macro-runner.h= | the session's runner: the scheduler, the runtimes, the slash commands, the target, the modifiers |
+| =LrgScriptScheduler=, =LrgScriptTask=, =LrgScriptTaskLua=, =LrgScriptTaskCallback= | libregnum =src/scripting/= | tasks on a per-frame budget ([[file:../../deps/libregnum/docs/modules/scripting/script-scheduler.org][script-scheduler.org]]) |
+
+The talk's text macros (=%n=, =LfMacros=, [[file:../talk/00_index.org][talk]]) are another thing: those are this one's =LfUserMacro=.
+
+* The language
+
+A body is read line by line (=lf_macro_program_parse()=):
+
+1. =#name rest= is a directive: =#showtooltip= (kept for the window), =#runtime NAME= (the runtime of the body's =/run= lines, overriding the macro's own).  The first of each name counts.
+2. =/command rest= is a command.  =rest= is split at the =;= outside brackets into alternatives; each alternative is condition groups followed by its argument.  When a line runs, the first alternative whose conditions hold is chosen (an alternative without groups always holds); when none holds, the line does nothing.
+3. =/run= and =/script= take the rest of the line as code, without conditions or alternatives, and every following line that does not start with =/= continues the code (so =#= comments of Python stay code).
+4. Blank lines are skipped; any other text is an error naming the line.
+
+** Conditions
+
+=[a,b]= holds when =a= and =b= hold; =[a] [b]= when either group holds.  Every name takes =no= for its opposite (=nocombat=, =nomod:shift=).  Names are checked when the body is parsed: a typo is an error in the macro window, not a surprise in a fight.
+
+| Condition | Holds when |
+|-----------+-----------|
+| =combat= | a living hostile foe is within 25 metres (Daggerfall's "enemies nearby", =LF_REST_ENEMY_RANGE=) |
+| =mod=, =mod:shift=, =mod:ctrl=, =mod:alt=, =mod:shift/ctrl= | any modifier is held, or one of the named ones |
+| =exists=, =dead=, =harm=, =help= | the group's unit exists, is dead, is hostile, is friendly |
+| =indoors=, =outdoors=, =dungeon= | inside a building or a dungeon; outside; in a dungeon |
+| =swimming=, =stealth=, =mounted=, =casting= | in water; sneaking; on a horse or a cart; a cast is in progress |
+
+The unit of a group is =@target= (the default for =exists=, =dead=, =harm=, =help=), =@player= / =@self= or =target=player=.  The target is the one =/target= chose (Daggerfall's spells aim where the player looks, so a unit only decides conditions).
+
+** Commands
+
+| Command | Does |
+|---------+------|
+| =/cast Spell= | casts a spell of the spellbook (by name, or =#N= for its index); refusals go to the message line and the macro goes on |
+| =/use Item= | uses a carried item by name or =#id= (drink, use a power, wear or take off, read) |
+| =/equipset Name= | puts on an equipment set |
+| =/stop= | stops every running macro and its scripts |
+| =/stopmacro= | ends this macro |
+| =/say Text= (=/s=, =/echo=) | shows a line on the message line |
+| =/target [Name]=, =/targetenemy=, =/cleartarget= | the nearest foe (of that name), the nearest hostile one, none |
+| =/wait Seconds= | pauses the macro (our extension; 0 .. 3600) |
+| =/macro Name= | runs another macro and waits for it (=LF_MACRO_RUNNER_MAX_DEPTH= deep) |
+| =/page next=, =previous=, =N= (=/changeactionbar=) | turns the first action bar's page |
+| =/action Name= | does an input action ("jump", "rest") as if its key was pressed |
+| =/run Code=, =/script Code= | runs code in the macro's runtime (below) |
+| =/help= | lists the commands |
+| mods' commands | registered with =lf.slash.register(name, function)= |
+
+An unknown command fails the macro with the line's number.
+
+* Running
+
+=lf_macro_runner_run()= (a macro by id or name) and =lf_macro_runner_run_text()= start a run: a step task (=LrgScriptTaskCallback=) named =macro:<id>= that runs at most =LF_MACRO_RUNNER_LINES_PER_FRAME= lines a frame from the next frame on; =lf_macro_runner_execute()= runs a typed line at once.  A =/run= line in Lua becomes a coroutine task (=LrgScriptTaskLua=, =macro-run:<id>=) the run waits for; =/macro= waits for the nested run; a failure of either fails the run.  When a top-level run ends, the broadcast hook =macro-finished= says how (fields =macro= (id), =name=, =state= (=finished=, =cancelled=, =failed=), =task=, =error=), and a failure's reason goes to the message line.
+
+** Runtimes
+
+| Runtime | Backend | =/run= code | Waits |
+|---------+---------+-------------+-------|
+| =lua= (default) | LuaJIT, its compiler off in the macro runtime | a coroutine task | =lf.wait(s)=, =lf.wait_frames(n)=, =lf.wait_until(fn [, timeout])=, =lf.yield()=; preempted by the budget anywhere |
+| =python=, =pygobject= | CPython | runs to its end at once | loops start step tasks: =lf.spawn("function")=, the function returns its wait |
+| =js= | Gjs | the same | the same |
+| =c= | crispy (compiled C, cached under =$XDG_CACHE_HOME/librefall/macros=) | the same (a complete unit) | the same |
+
+Each runtime is one context made on first use with the =lf.*= API owned by =macros= (=LF_MACRO_RUNNER_OWNER=); hook handlers its code connects go when the session ends.  =lf_macro_runner_runtime_is_available()= says what the build has.  Only Lua has coroutines and preemption here; the other runtimes' code is bounded only after the fact by the watchdog (=macros.watchdog-ms=, logged).
+
+** The budget
+
+Every task (macros, their scripts, and anything any script starts with =lf.spawn=) runs on the session's =LrgScriptScheduler=, stepped on every pre-update with the session's delta (so =lf.wait= follows game time, and a fixed-step session is deterministic).  Each frame the ready tasks are resumed round robin until =macros.frame-budget-ms= (2 ms) or =macros.instruction-budget= (200 000 Lua instructions, counted in slices of 1000) is spent; a Lua task past the budget is suspended where it is and continues on the next frame, so =while true do end= costs one budget a frame and nothing more.  =lf.macro.stats()= reports the last frame's and the largest frame's instructions and microseconds.  While a built-in window holds the game (classic Daggerfall pauses behind its windows), the session does not step and tasks wait too.
+
+** Stopping
+
+- Any key pressed (any bound input action, except the modifiers =run=, =sneak= and =slide=) stops every macro and its scripts (=lf_macro_runner_cancel_on_input()=, on =input-action=); the action bar key of a running macro's slot stops just that macro (the slot toggles it).
+- =/stop=, =lf.macro.stop()= and =lf_macro_runner_stop()= do the same.
+- A stopped task runs once more with =lf.cancelled()= true and its wait cut short, so =while not lf.cancelled() do ... end= ends cleanly; whatever it does then, it ends.
+- A load or a new game stops every macro.
+
+* Slash commands of mods
+
+=lf.slash.register(name, function_name [, help])= adds =/name=: the function is called with the argument in the mod's own context (any backend); a Lua handler may =lf.spawn()= a coroutine.  Built-in names and taken ones are refused.  Unloading the mod removes its commands and cancels its tasks.  From C: =lf_macro_runner_register_command()=.
+
+* The macro window
+
+=MacroWindow= (=src/ui/windows/actionbar/lf-ui-macro-window.h=, kind =macros=, key O; both skins) lists the character's and the account's macros (tabs) and edits the selected one: the name and the body are typed in place (a click starts typing, Enter is a new line in the body, Escape ends typing), Icon picks the next spell icon, Runtime cycles through the runtimes the build has.  Save refuses a body that does not parse and shows why; Run starts the macro (it runs once the window closes and the game goes on); Place puts it on the pointer: the bars show above the window, a click on a button puts it there.
+
+* Saving and the account's macros
+
+| Where | What |
+|-------+------|
+| save section =macros=, version 1 (=LF_SAVE_VERSION_MACROS=) | the character's macros: =(ua(sssss))=, the next id and every macro as (id, name, icon, body, runtime); ids are =c<N>= |
+| =$XDG_CONFIG_HOME/librefall/macros.yaml= | the account's (every character's) macros, =a<N>=: =version=, =next= and a =macros= list of id, name, icon, runtime, body; written after every change (=lf_macro_runner_set_account_path()= moves it; profiles do in U8.6) |
+
+A save without the section (older than U8.3) loads with no character macros.  A broken section or file costs the macros, never the character.  A new game forgets the character's macros, never the account's.
+
+* Script functions
+
+=lf.macro.*=, =lf.slash.*= and the task primitives =lf.wait=, =lf.wait_frames=, =lf.wait_until=, =lf.yield=, =lf.cancelled=, =lf.spawn=, =lf.cancel=, =lf.running=, =lf.time=, =lf.frame= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+* Tests
+
+=tests/test-macro.c= (the language and every condition, parse errors, the book and its file, commands, =/wait=, =/macro= and its depth, a Lua loop with =lf.wait= stopped by a key and by =/stop= with its grace frame, a busy loop held to the instruction budget every frame of a fixed-step session, registered and mod commands with =lf.spawn=, a Python runtime when the build has one, the save round trip); =tests/test-ui-action-bars.c= (the macro window: a refused body, Save, the icon, Place, Delete); libregnum's =tests/test-script-scheduler.c=; the play test =tests/play/m8-macros.lua= (a macro loop in the real game within the frame budget).

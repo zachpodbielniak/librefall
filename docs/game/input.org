@@ -106,6 +106,14 @@ eat_f5(LfHookEvent *event, gpointer user_data)
 
 =lf_input_is_down()= still reflects the physical state.
 
+* Triggered presses and the last device (M8)
+
+U8.3 ([[file:../ui/action-bars.org][ui/action-bars.org]]):
+
+- =lf_input_trigger(input, action)= makes an action read as pressed on the next poll without a key and without =input-action= (an action bar's =action= slot, a macro's =/action=; the hook stays silent so a macro's own press does not stop the macro).  An action the configuration does not list is refused.  =lf_input_has_action()= asks first.
+- =lf_input_get_last_device()= is the device of the last press of a bound input, or the gamepad when a stick leaned past the dead zone; the game sets the keyboard again when the mouse moves (=lf_input_set_last_device()=).  The action bars show gamepad glyphs while it is the gamepad.
+- =lf_input_gamepad_name(code)= is the inverse of =lf_input_parse_key()= for the gamepad ("PadA"), for the key binding window.
+
 * Testing
 
 =lf_input_set_reader()= replaces the device sampler; =tests/test-game-shell.c= drives every input test through a hash-set reader, no window needed.

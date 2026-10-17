@@ -35,6 +35,9 @@ librefall has no users to stay compatible with, so save layouts may change freel
 |---------+---------+---------|
 | every built-in section | 1 | none since v0.1.0 |
 | =guidance= | 1 | new in U8.2 (the quest log and guidance; [[file:../quests/guidance.org][quests/guidance.org]]); a save without it starts with nothing tracked |
+| =action-bars= | 1 | new in U8.3 (every bar's slots and page; [[file:../ui/action-bars.org][ui/action-bars.org]]); a save without it starts with empty bars |
+| =equipment-sets= | 1 | new in U8.3 (named equipment sets); a save without it starts with none |
+| =macros= | 1 | new in U8.3 (the character's macros; [[file:../ui/macros.org][ui/macros.org]]); a save without it starts with none (the account's macros live in =$XDG_CONFIG_HOME/librefall/macros.yaml=, outside saves) |
 
 * The conversion
 

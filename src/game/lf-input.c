@@ -223,6 +223,12 @@ struct _LfInput {
 	gfloat          sticks[LF_INPUT_STICK_AXES];
 	gfloat          stick_injected[LF_INPUT_STICK_AXES];
 	guint           stick_polls[LF_INPUT_STICK_AXES];
+
+	/* M8 (U8.3): presses made by action bars and macros (action names,
+	 * pressed on the next poll without a key), and the device of the
+	 * last press for the key labels' gamepad glyphs */
+	GPtrArray      *triggered;
+	LfInputDevice   last_device;
 };
 
 G_DEFINE_FINAL_TYPE(LfInput, lf_input, G_TYPE_OBJECT)
@@ -288,6 +294,7 @@ lf_input_finalize(GObject *object)
 {
 	g_array_unref(LF_INPUT(object)->injected);
 	g_ptr_array_unref(LF_INPUT(object)->actions);
+	g_ptr_array_unref(LF_INPUT(object)->triggered);
 	G_OBJECT_CLASS(lf_input_parent_class)->finalize(object);
 }
 
@@ -306,6 +313,8 @@ lf_input_init(LfInput *self)
 {
 	self->actions = g_ptr_array_new_with_free_func(action_free);
 	self->injected = g_array_new(FALSE, TRUE, sizeof(Injected));
+	self->triggered = g_ptr_array_new_with_free_func(g_free);
+	self->last_device = LF_INPUT_DEVICE_KEY;
 	self->reader = real_reader;
 	self->reader_data = self;
 	self->gamepad_enabled = TRUE;
@@ -560,6 +569,20 @@ lf_input_poll(LfInput *self)
 
 		a->down = down;
 		a->pressed = down;
+		/* M8: the device of this press (the first binding held) */
+		if (down) {
+			for (b = 0; b < a->bindings->len; b++) {
+				Binding *binding;
+
+				binding = &g_array_index(a->bindings, Binding, b);
+				if ((binding->device != LF_INPUT_DEVICE_GAMEPAD || self->gamepad_enabled) &&
+				    (self->reader(binding->device, binding->code, self->reader_data) ||
+				     injected_down(self, binding->device, binding->code))) {
+					self->last_device = binding->device;
+					break;
+				}
+			}
+		}
 
 		/* a consumed change is invisible to the game */
 		if (self->hooks != NULL &&
@@ -591,6 +614,24 @@ lf_input_poll(LfInput *self)
 		}
 		self->sticks[i] = self->gamepad_enabled && isfinite(value) ? CLAMP(value, -1.0f, 1.0f)
 		                                                          : 0.0f;
+	}
+
+	/* M8: presses an action bar or a macro made (no key, no hook: a
+	 * macro's own press must not cancel the macro) */
+	for (i = 0; i < self->triggered->len; i++) {
+		Action *a;
+
+		a = find_action(self, (const gchar *)g_ptr_array_index(self->triggered, i));
+		if (a != NULL && !a->down)
+			a->pressed = TRUE;
+	}
+	g_ptr_array_set_size(self->triggered, 0);
+
+	/* M8: a stick leaning past the dead zone makes the gamepad the device */
+	for (i = 0; i < LF_INPUT_STICK_AXES; i++) {
+		if (fabsf(self->sticks[i]) > self->deadzone && self->stick_polls[i] == 0 &&
+		    self->reader == real_reader)
+			self->last_device = LF_INPUT_DEVICE_GAMEPAD;
 	}
 
 	/* injected inputs age one poll; spent ones are let go */
@@ -691,4 +732,59 @@ lf_input_get_deadzone(LfInput *self)
 	g_return_val_if_fail(LF_IS_INPUT(self), 0.0f);
 
 	return self->deadzone;
+}
+
+/*
+ * lf_input_trigger:
+ * Queued for the next poll; an unknown action is refused.
+ */
+gboolean
+lf_input_trigger(
+	LfInput     *self,
+	const gchar *action
+){
+	g_return_val_if_fail(LF_IS_INPUT(self), FALSE);
+	g_return_val_if_fail(action != NULL, FALSE);
+
+	if (find_action(self, action) == NULL)
+		return FALSE;
+	g_ptr_array_add(self->triggered, g_strdup(action));
+	return TRUE;
+}
+
+gboolean
+lf_input_has_action(
+	LfInput     *self,
+	const gchar *action
+){
+	g_return_val_if_fail(LF_IS_INPUT(self), FALSE);
+	return action != NULL && find_action(self, action) != NULL;
+}
+
+LfInputDevice
+lf_input_get_last_device(LfInput *self)
+{
+	g_return_val_if_fail(LF_IS_INPUT(self), LF_INPUT_DEVICE_KEY);
+	return self->last_device;
+}
+
+void
+lf_input_set_last_device(
+	LfInput       *self,
+	LfInputDevice  device
+){
+	g_return_if_fail(LF_IS_INPUT(self));
+	self->last_device = device;
+}
+
+gchar *
+lf_input_gamepad_name(gint code)
+{
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(pad_names); i++) {
+		if (pad_names[i].code == code)
+			return g_strdup(pad_names[i].name);
+	}
+	return NULL;
 }

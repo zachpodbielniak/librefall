@@ -73,7 +73,11 @@ G_BEGIN_DECLS
 	X(special) \
 	X(nav) \
 	X(mainquest) \
-	X(guidance)
+	X(guidance) \
+	X(task) \
+	X(actionbar) \
+	X(macro) \
+	X(slash)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -85,7 +89,7 @@ G_BEGIN_DECLS
                                      "chargen", "progression", "music", "lighting", "frontend", \
                                      "magic", "travel", "weather", "automap", "quest", "npc", \
                                      "talk", "society", "economy", "crime", "special", "nav", \
-                                     "mainquest", "guidance", NULL }
+                                     "mainquest", "guidance", "actionbar", "macro", "slash", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {
