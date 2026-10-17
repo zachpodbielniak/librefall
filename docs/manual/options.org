@@ -351,6 +351,8 @@ Mods and UI addons ([[file:mods.org][mods.org]]).  =--no-mods= turns everything 
 | =mods.search-paths= | =[]= | list of strings | Extra mod directories (searched after $XDG_DATA_HOME/librefall/mods) |
 | =mods.disabled= | =[]= | list of strings | Mod ids that are never loaded |
 | =mods.builtin-enabled= | =[]= | list of strings | Built-in mods (shipped in data/mods) that are switched on; the others stay off ([[file:mods.org][mods.org]], "Built-in mods") |
+| =mods.world-data= | =true= | boolean | Use world-data overrides (Daggerfall Unity WorldData JSON or YAML: blocks, locations, buildings) from mods and the loose WorldData directory ([[file:mods.org][mods.org]], "World data") |
+| =mods.world-data-path= | =null= | string | Directory of loose world-data files, which win over every mod's (null: =$XDG_DATA_HOME/librefall/WorldData=) |
 
 ** =replacements=
 

@@ -476,6 +476,9 @@
 #include "mw/lf-mw-animation.h"
 #include "mw/lf-mw-vfs.h"
 
+/* M9 (U9.5): the world-data replacement layer */
+#include "worlddata/lf-world-data.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

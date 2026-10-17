@@ -1,0 +1,113 @@
+#+title: World-data files (JSON and YAML)
+#+description: Daggerfall Unity's WorldData JSON for RMB and RDB blocks, MAPS.BSA locations and single buildings, as librefall reads and writes it, and the YAML spelling of the same tree
+#+authors: Zach Podbielniak
+#+categories: librefall formats m9
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daggerfall Unity's World Data Editor writes a block, a location or one building of a block as JSON, serialised by FullSerializer from the same structs its readers fill from =BLOCKS.BSA= and =MAPS.BSA= (=DFBlock=, =DFLocation=, =BuildingReplacementData=).  Mods such as town re-layouts, ship and harbour mods and new forts ship these files; librefall reads them unchanged so the files players already have work, and accepts the same tree written as YAML.  How the files are found, ranked and applied is [[file:../mods/world-data.org][mods/world-data.org]]; this page is the format.
+
+The codec is =src/worlddata/lf-world-data-json.c= (private), reached through the public text API of =lf-world-data.h=: =lf_world_data_parse_rmb()=, =_parse_rdb()=, =_parse_location()=, =_parse_building()= and =lf_world_data_dump_rmb()=, =_dump_rdb()=, =_dump_location()=, =_dump_building()=.  =lf-dump worlddata= writes any classic block or location in this form ([[file:../manual/lf-dump.org][manual/lf-dump.org]]).
+
+* File names
+
+The name says what a file is; the text says what it holds.  =.json= is JSON, =.yaml= and =.yml= are YAML; any other extension is not a world-data file.
+
+| Name | Kind (=LfWorldDataKind=) | Holds |
+|------+--------------------------+-------|
+| =NAME.RMB.json= | =block= | a whole RMB city block (=DFBlock=, =Type= =Rmb=) |
+| =NAME.RDB.json= | =block= | a whole RDB dungeon block (=DFBlock=, =Type= =Rdb=) |
+| =location-R-I.json= | =location= | location =I= of region =R=, replaced (=DFLocation=) |
+| =locationnew-TAG-R.json= | =new-location= | a location added to region =R= (=DFLocation=); =TAG= is free text and may contain =-= |
+| =NAME.RMB-I-buildingN.json= | =building= | building (subrecord) =N= of block =NAME.RMB= (=BuildingReplacementData=); =I= is the block's BLOCKS.BSA index, informative only |
+
+Text right after the numeric part (or after =.RMB= / =.RDB=) is Daggerfall Unity's /variant/ suffix, e.g. =ARMRAM03.RMB-765-building14_master.json= or =SHIPAA00.RMB_raid.json=: quests switch variants with their =WorldUpdate= action.  librefall reads and validates variant files but serves only the plain ones until the quest action exists ([[file:../mods/world-data.org][mods/world-data.org]], "Not yet").  =region-R.json=, which Daggerfall Unity defines but never reads, is not a world-data file.  Block names are compared without regard to ASCII case.
+
+* Serialisation rules
+
+These follow FullSerializer and the processors Daggerfall Unity registers on its structs; librefall writes exactly this shape and reads it back:
+
+- public members only; the =internal= ones (raw block index / number / character bytes, null values, the location's door table, the RDB header) are neither written nor needed;
+- enums by their C# name (=BuildingType= =Tavern=, =LocationType= =TownCity=, =DungeonType= =NoDungeon=, =ClimateType= =Temperate=, =NatureSet= =Nature_TemperateWoodland=, =People= =Breton=, =Type= =Rmb= / =Model=); a value without a name is written as its number; both spellings are read;
+- RMB ground data (=RmbGroundDataConverter=): =Header= (8 bytes), =GroundTiles= and =GroundScenery= flattened y-outer, x-inner (256 entries each);
+- the RDB model reference list (=RdbBlockDescProcessor=) is cut at the first unused entry;
+- an RDB object (=RdbObjectProcessor=) carries only the resource its =Type= uses;
+- an RMB model record with zero scales leaves =XScale= / =YScale= / =ZScale= out.
+
+Readers are tolerant the way hand-written and YAML files need: a number may be an integer, a whole double, a boolean or a numeric string (YAML reads =109= where JSON said ="109"=); a missing member is zero; an array's length is the record count (the =Header= counts are recomputed from the arrays).  Strict where it matters: a member of the wrong type, a value outside its field (a rotation past 16 bits, a block count past 255, a ground record past 63), an array of the wrong size (256 ground tiles, 4096 automap bytes, =Width= x =Height= block names) or more than 32 buildings in a block is =LF_ERROR_INVALID_DATA= naming the file and the member path (=TVRNAS01.RMB.json: RmbBlock.SubRecords[3].Exterior.Block3dObjectRecords[0].XRotation: 70000 is outside [-32768, 32767]=), and nothing from that file is used.
+
+* Blocks (=DFBlock=)
+
+| Member | Type | Notes |
+|--------+------+-------|
+| =Position=, =Index= | int | the block's place in BLOCKS.BSA, informative (librefall assigns its own index to a new block) |
+| =Name= | string | informative; the file name is the key |
+| =Type= | =Rmb= / =Rdb= (or 1 / 2) | which of the two members below is read; absent: from the file name |
+| =RmbBlock= | object | an RMB block (below); an RDB block's is the default empty one |
+| =RdbBlock= | object | an RDB block (below); an RMB block's has null lists |
+| =RdiBlock= | object | =Data= is always null; RDI blocks cannot be replaced |
+
+** RmbBlock
+
+=FldHeader=: =NumBlockDataRecords=, =NumMisc3dObjectRecords=, =NumMiscFlatObjectRecords= (recomputed), =BlockPositions= (up to 32 of ={XPos, ZPos, YRotation}=), =BuildingDataList= (up to 32 =BuildingData=, below), =BlockDataSizes= (32 ints, informative), =GroundData= (={Header, GroundTiles, GroundScenery}=; a tile is ={TileBitfield, TextureRecord, IsRotated, IsFlipped}=, the bitfield rebuilt from the other three; a scenery cell is ={TextureRecord}=, -1 for none), =AutoMapData= (4096 bytes, 64 x 64), =Name=, =OtherNames= (32 strings).
+
+=SubRecords=: one per building, ={XPos, ZPos, YRotation, Exterior, Interior}=; =Exterior= and =Interior= are =RmbBlockData= objects: =Header= (five counts, recomputed) and the five arrays below.  =Misc3dObjectRecords= and =MiscFlatObjectRecords= are the block-level models and flats.
+
+| Array | Element members |
+|-------+-----------------|
+| =Block3dObjectRecords=, =Misc3dObjectRecords= | =ModelId= (string), =ModelIdNum=, =ObjectType=, =XPos=, =YPos=, =ZPos=, optional =XScale= / =YScale= / =ZScale=, =XRotation=, =YRotation=, =ZRotation= |
+| =BlockFlatObjectRecords=, =BlockPeopleRecords=, =MiscFlatObjectRecords= | =Position=, =XPos=, =YPos=, =ZPos=, =TextureArchive= (0-511), =TextureRecord= (0-127), =FactionID=, =Flags= |
+| =BlockSection3Records= | =XPos=, =YPos=, =ZPos= |
+| =BlockDoorRecords= | =Position=, =XPos=, =YPos=, =ZPos=, =YRotation=, =OpenRotation=, =DoorModelIndex= |
+
+=BuildingData=: =NameSeed=, =FactionId=, =Sector=, =LocationId=, =BuildingType= (=BuildingTypes= name or 0-255), =Quality=.
+
+** RdbBlock
+
+=ModelReferenceList=: up to 750 ={ModelId, ModelIdNum, Description}=.  =ObjectRootList=: one ={RdbObjects}= per grid cell, =RdbObjects= null for an empty cell; librefall lays the cells out as one row (the classic width x height header is not serialised; nothing reads it).  An object is ={Position, Index, XPos, YPos, ZPos, Type, Resources}=; =Resources= holds the one of:
+
+| Resource | Members |
+|----------+---------|
+| =ModelResource= | =XRotation=, =YRotation=, =ZRotation=, =ModelIndex= (into the reference list), =TriggerFlag_StartingLock=, =SoundIndex=, =ActionResource= ={Position, Axis, Duration, Magnitude, NextObjectOffset, PreviousObjectOffset, NextObjectIndex, Flags}= |
+| =LightResource= | =Unknown1=, =Unknown2=, =Radius= |
+| =FlatResource= | =Position=, =TextureArchive=, =TextureRecord=, =Flags=, =Magnitude=, =SoundIndex=, =FactionOrMobileId=, =NextObjectOffset=, =Action= |
+
+Objects are identified by =Position=: an action's =NextObjectOffset= names its target by position, and librefall rebuilds the links the classic reader derives (the list's next / previous, the target's index and its previous object) from the positions, so an edited file needs only the =Position= and =NextObjectOffset= right.  A model action with =ActionResource.Position= 0 has no action.  =FactionOrMobileId= is rebuilt from =Magnitude= and =SoundIndex= as the classic reader packs it.
+
+* Locations (=DFLocation=)
+
+| Member | Notes |
+|--------+-------|
+| =Name= | required; the region's name for the location |
+| =RegionName=, =Loaded=, =RegionIndex= | informative (the file name gives the region) |
+| =LocationIndex= | informative for =location-R-I= (the name gives it); set by librefall for a new location |
+| =HasDungeon= | when false, =Dungeon= is ignored |
+| =MapTableData= | required: =MapId= (its low 20 bits are the map pixel id), =Latitude=, =Longitude= (the map table's units, 128 per map pixel), =LocationType=, =DungeonType=, =Discovered=, =Key= |
+| =Exterior.RecordElement.Header= | =X=, =Y=, =IsExterior=, =Unknown2= (set to the location index), =LocationId=, =IsInterior=, =ExteriorLocationId=, =LocationName= |
+| =Exterior.BuildingCount=, =Exterior.Buildings= | the town's building list (=BuildingData= as above) |
+| =Exterior.ExteriorData= | required: =AnotherName=, =MapId=, =LocationId=, =Width=, =Height= (0-8 each), =PortTownAndUnknown=, =BlockNames= (exactly =Width= x =Height= names, row by row; any name, also one only a mod's block file has) |
+| =Dungeon= | =RecordElement.Header= as above, =Header.BlockCount= (informative), =Blocks=: ={X, Z, IsStartingBlock, BlockName, WaterLevel, CastleBlock}=, =BlockName= an =.RDB= name |
+| =Climate= | =WorldClimate= (223-232) is the location's climate; the other members are derived and informative; absent: CLIMATE.PAK at the location |
+| =Politic= | the POLITIC.PAK value; absent: POLITIC.PAK at the location |
+
+* Buildings (=BuildingReplacementData=)
+
+| Member | Notes |
+|--------+-------|
+| =FactionId=, =Quality=, =NameSeed= | replace the block's building data entry when non-zero |
+| =BuildingType= | an int here in Daggerfall Unity's files (names are read too); always replaces the block's |
+| =RmbSubRecord= | required: the building, as one =SubRecords= element |
+| =AutoMapData= | null, or 4096 bytes laid on the block's automap; 30 leaves the block's byte alone |
+
+How a building is laid on a classic block (the whole subrecord, position included) and on a replaced block (exterior and interior only) is in [[file:../mods/world-data.org][mods/world-data.org]].
+
+* YAML
+
+The YAML form is the JSON tree written as YAML (yaml-glib converts in both directions): the same member names and nesting.  =lf-dump worlddata --format yaml= writes it; =lf_world_data_dump_*()= take =LF_WORLD_DATA_FORMAT_YAML=.  YAML's own typing applies to plain scalars (=yes= / =no= become booleans, =109= a number), which the tolerant readers accept wherever a number or a flag is expected; quote a name that YAML would type.
+
+* Round trip
+
+Dumping a block, location or building and reading it back gives the same text again, in either format, and a location built from dumped overrides is the classic build exactly (=tests/test-world-data.c=, =/world-data/round-trip/*=; =tests/arena2/test-arena2-worlddata.c= on real data).  What the dump leaves out is what Daggerfall Unity leaves out: the internal bytes and unknown fields above, which no reader or builder uses.

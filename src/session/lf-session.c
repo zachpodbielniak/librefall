@@ -434,6 +434,41 @@ seed_random(
 }
 
 /*
+ * attach_world_data:
+ * M9 (U9.5): serves MAPS.BSA and BLOCKS.BSA through the VFS's world-data
+ * registry (filled by the mods as they loaded) after loading the loose
+ * WorldData directory into it, which wins over every mod.  Reloading the
+ * loose files first makes a second session on the same VFS see the
+ * directory as it is now.  mods.world-data off keeps the classic data.
+ */
+static void
+attach_world_data(LfSession *self)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(GError) error = NULL;
+	LfWorldData *world_data;
+	gboolean enabled;
+	gint loaded;
+
+	g_object_get(self->config, "mods-world-data", &enabled, "mods-world-data-path", &path, NULL);
+	if (!enabled)
+		return;
+	if (path == NULL)
+		path = g_build_filename(g_get_user_data_dir(), "librefall", LF_WORLD_DATA_DIRECTORY, NULL);
+
+	world_data = lf_world_data_get_for_vfs(self->vfs);
+	lf_world_data_remove_owner(world_data, "loose");
+	loaded = lf_world_data_load_directory(world_data, path, "loose", LF_WORLD_DATA_PRIORITY_LOOSE, &error);
+	if (loaded < 0)
+		g_message("session: world data %s: %s", path, error->message);
+	else if (loaded > 0)
+		g_message("session: %d world-data override(s) from %s", loaded, path);
+
+	lf_maps_file_set_world_data(self->maps, world_data);
+	lf_blocks_file_set_world_data(self->blocks, world_data);
+}
+
+/*
  * open_archives:
  * MAPS.BSA (its sibling CLIMATE.PAK / POLITIC.PAK attach themselves)
  * and BLOCKS.BSA are required; WOODS.WLD is optional: without it the
@@ -465,6 +500,7 @@ open_archives(
 	self->blocks = lf_blocks_file_new_from_file(blocks_path, error);
 	if (self->blocks == NULL)
 		return FALSE;
+	attach_world_data(self);
 
 	woods_path = lf_vfs_find_arena2(self->vfs, "WOODS.WLD");
 	if (woods_path == NULL) {

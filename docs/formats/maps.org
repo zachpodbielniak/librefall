@@ -349,3 +349,7 @@ Not ported: =WorldDataReplacement= (mod location injection, belongs in the mod l
 Ported from Daggerfall Unity (MIT, Copyright (C) 2009-2023 Daggerfall Workshop): =Assets/Scripts/API/MapsFile.cs=, =DFRegion.cs=, =DFLocation.cs=, =DFPosition.cs= and =PakFile.cs=, with =ContentReader.HasLocation= for the map pixel search and =FileProxy.ReadCString= for string decoding. The Daggerfall.js port's =mapsFile.js= (MIT) was used to cross-check quirks. There are no large static tables; the region, race, temple and block-name tables are small and transcribed directly.
 
 Tests: =tests/test-formats-maps.c= builds a three-region MAPS.BSA (a populated region with a port town and an Orsinium-tagged dungeon, an empty region, and a second populated region) plus synthetic PAK grids, and checks every prefix of each record and every corrupt count.
+
+* World-data overrides (M9)
+
+With mods or loose files present, =LfMapsFile= serves the regions and locations through the world-data registry (=lf_maps_file_set_world_data()=): a replaced location (=location-R-I.json=) is read from its file and its region summary follows it; locations a mod adds (=locationnew-NAME-R.json=) are listed after the region's own, and =lf_maps_file_get_classic_location_count()= says where MAPS.BSA's end.  The DFLocation JSON shape is in [[file:world-data.org][world-data.org]]; the layer is [[file:../mods/world-data.org][mods/world-data.org]].

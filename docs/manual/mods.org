@@ -96,6 +96,15 @@ mods:
 
 =librefall --list-mods= marks them =[built-in]= (=[built-in, off]= while off).  Your own copy of one in =~/.local/share/librefall/mods/= replaces it.
 
+* World data
+
+Mods that re-lay out towns, add forts or harbours, or change a building ship /world-data/ files: Daggerfall Unity's =WorldData= JSON (=location-17-1231.json=, =TVRNAS01.RMB.json=, =locationnew-Fort-16.json=, =ARMRAM03.RMB-765-building14.json=), or the same written as YAML.  librefall reads them from two places:
+
+- a mod's =data/WorldData/= directory (a librefall mod wrapping a Daggerfall Unity mod's files needs nothing else);
+- the loose directory =~/.local/share/librefall/WorldData= (=mods.world-data-path=), which wins over every mod, as =StreamingAssets/WorldData= does in Daggerfall Unity.
+
+Between mods, the one loaded later wins.  A broken file is skipped with a message and the classic data stays; =lf-dump worlddata --stats DIR= checks a directory.  =lf-dump worlddata ARENA2 --location NAME --out DIR= writes a classic town or block in this form, the starting point for an edit.  Everything (the town, the travel map, the automap, the building names, quests) sees the overridden world.  =mods.world-data= =false= ignores all of it.  Details: [[file:../mods/world-data.org][mods/world-data.org]]; the file format: [[file:../formats/world-data.org][formats/world-data.org]].
+
 * Mod settings
 
 A mod can offer settings (declared in its =mod.yaml=); the Mods page opens a window with them: click a yes/no or a choice to change it, use "-" and "+" for numbers.  Your values are kept in =~/.config/librefall/mod-settings.yaml= and survive reinstalling the mod.  Scripts read them with =lf.mod.setting("name")= ([[file:../mods/settings.org][mods/settings.org]]).
@@ -164,6 +173,7 @@ What scripts can do:
 | =lf.player=, =lf.world=, =lf.entity=, =lf.items=, =lf.magic=, =lf.quest=, =lf.travel=, =lf.save=, ... | the game: the player's state and movement, places and teleports, enemies, items, spells, quests, fast travel, saves |
 | =lf.special=, =lf.mainquest=, =lf.nav= | curses, Daedra and artifacts; the main quest and its endings; enemy paths |
 | =lf.ui= | UI addons (frames, events, saved variables) |
+| =lf.worlddata= | world-data overrides: add, remove, list and dump blocks, locations and buildings ([[file:../mods/world-data.org][mods/world-data.org]]) |
 | =lf.test= | scripted play-throughs and checks (=--script=) |
 
 The complete list, per module, is [[file:../mods/scripting-api.org][mods/scripting-api.org]]; every hook and its fields are in [[file:../hooks/reference.org][hooks/reference.org]].  The bundled =data/mods/example-lua=, =example-python= and =example-crispy= are working starting points; the manifest format is [[file:../mods/manifest.org][mods/manifest.org]].

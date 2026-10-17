@@ -1,0 +1,121 @@
+#+title: World-data overrides
+#+description: The world-data replacement layer (M9 U9.5): replacing and adding RMB / RDB blocks, MAPS.BSA locations and single buildings from mods, the loose WorldData directory and scripts, in Daggerfall Unity's WorldData format
+#+authors: Zach Podbielniak
+#+categories: librefall mods m9
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daggerfall Unity lets mods replace what the game reads from =BLOCKS.BSA= and =MAPS.BSA= with JSON files (its =WorldDataReplacement=): a whole RMB town block or RDB dungeon block, a location (its block grid, buildings, dungeon), a location added to a region, or one building of a block.  Town re-layouts, harbours and ships, new forts and quest sites are made this way.  librefall reads the same files ([[file:../formats/world-data.org][formats/world-data.org]]), from the same places, with the same precedence, so a player's existing world-data mods work; YAML spellings of the same files are accepted too, and mods can register overrides from scripts.
+
+The layer sits at the reader level: =LfBlocksFile= and =LfMapsFile= serve the archives /through/ the overrides.  Everything that reads a block or a location (the exterior and dungeon builders, building interiors, the streamed overworld and its terrain flattening, the travel map and its location search, the automaps, the building directory and its names, NPC placement, quest place resolution, banks and houses) therefore sees the same, overridden world; nothing downstream needs to know.
+
+| Type | Header | Role |
+|------+--------+------|
+| =LfWorldData= | =src/worlddata/lf-world-data.h= | the override registry: sources, priorities, lookups, the =changed= signal, parsing and dumping |
+| =LfWorldDataBuilding= | same | one building replacement (BuildingReplacementData) |
+| =LfWorldDataFormat=, =LfWorldDataKind= | same | =json= / =yaml=; =block=, =location=, =new-location=, =building= |
+| =lf_blocks_file_set_world_data()= | =src/formats/lf-blocks-file.h= | serves BLOCKS.BSA through a registry |
+| =lf_maps_file_set_world_data()= | =src/formats/lf-maps-file.h= | serves MAPS.BSA through a registry |
+
+* Where the files come from
+
+| Source | Directory | Owner | Priority |
+|--------+-----------+-------+----------|
+| every loaded mod, in load order | =<mod data directory>/WorldData/= (=data/WorldData/= by default; =data_path= in =mod.yaml= moves it) | the mod id | =LF_WORLD_DATA_PRIORITY_MODS= (1000) + its place in the load order |
+| the loose-file directory | =mods.world-data-path= (default =$XDG_DATA_HOME/librefall/WorldData=), Daggerfall Unity's =StreamingAssets/WorldData= | =loose= | =LF_WORLD_DATA_PRIORITY_LOOSE= (1000000) |
+| scripts (=lf.worlddata.add()=) | | the mod (or script) | the mod's |
+| C code (=lf_world_data_add_*()=) | | any | any |
+
+The directories are read once, in name order, when a mod loads (=LfModHost=) and when the session opens the archives (the loose directory, re-read for every new session).  Copying a Daggerfall Unity mod's =WorldData= files into the loose directory, or into a librefall mod's =data/WorldData/=, is all it takes; a =.dfmod= bundle's files are reached the same way once the bundle reader (U9.2) hands them to =lf_world_data_add_text()=.  =mods.world-data= =false= turns the layer off (the archives are served as they are); with no world-data files at all the world is classic either way.
+
+* Precedence
+
+For each key (a block name, a location, a new location's name in its region, a block's building) the entry with the highest priority wins; between equal priorities the later registration wins.  So, as in Daggerfall Unity, loose files beat every mod and a mod loaded later beats one loaded earlier (=ModManager.TryGetAsset= takes the last loaded mod's asset).  A mod registering the same key again replaces its own entry.  Removing an entry (a mod unloaded, =lf.worlddata.remove()=) brings the next one back, down to the classic data.
+
+* What each kind does
+
+** Blocks (=NAME.RMB.json=, =NAME.RDB.json=)
+
+=lf_blocks_file_get_rmb()= / =_get_rdb()= return the override instead of the record.  A name =BLOCKS.BSA= lacks is a /new block/: =lf_blocks_file_find_block()= and =_check_name()= find it and give it an index past =lf_blocks_file_get_count()= the first time it is asked for (Daggerfall Unity's =AssignBlockIndices=); the index is never reused while the file is open, so cached indices stay valid.  A location's grid can then name it like any classic block.
+
+** Buildings (=NAME.RMB-I-buildingN.json=)
+
+A building override is laid on the block named in the file, the way Daggerfall Unity does it (=lf_world_data_resolve_rmb()=, =lf_world_data_building_apply()=):
+
+- on a classic block (=BlocksFile.ReadRmbBlockData=) the whole subrecord is replaced, its position and rotation included (librefall also updates the block's position table so every reader agrees);
+- on a block that is itself an override (=ReplaceRmbBlockBuildingData=) only the exterior and interior records are, the override's position stays;
+- in both, =BuildingType= always replaces the block's, =FactionId=, =Quality= and =NameSeed= only when non-zero, and the =AutoMapData= patch overwrites every automap byte that is not 30.
+
+Shared blocks are never changed in place: the reader serves a private copy with the buildings laid on.
+
+** Locations (=location-R-I.json=)
+
+=lf_maps_file_get_location()= returns the override (its indices set; =Exterior.RecordElement.Header.Unknown2= becomes the index, as Daggerfall Unity sets it), and the region's summary of that location (name, map table: type, coordinates, map id) follows the override, so the travel map, the overworld's location index and the location agree.  Its climate and politics are the file's (=Climate.WorldClimate=, =Politic=) or, when absent, CLIMATE.PAK and POLITIC.PAK at its map pixel.  The dungeon layout decision (=enhancements.smaller-dungeons=) applies to an overridden dungeon too.
+
+** New locations (=locationnew-TAG-R.json=)
+
+=lf_maps_file_get_region()= lists every new location of the region after MAPS.BSA's own (=GetDFRegionAdditionalLocationData=), in name order, so the same set of mods always numbers them the same way; =lf_maps_file_get_classic_location_count()= says where MAPS.BSA's end.  Name, map id and map pixel lookups find them, the overworld places and flattens them like any location, and their block grids may name new blocks.  Daggerfall Unity throws when a new location's map id or name is already in the region; librefall skips that one location with a warning and the region still loads.
+
+* Saves
+
+Nothing about world data is saved and no save layout changed.  Saves already name places by stable ids: the map pixel, the location and region names, and inside a town the block coordinates, record and block name of a building ([[file:../save/save-games.org][save/save-games.org]]); none of them is a location index, so the indices new locations take never reach a save.  A save made in a town a mod re-laid out loads in the same layout as long as the mod is installed; without it the building references point into the classic layout (the same as in Daggerfall Unity).
+
+* Failures
+
+A file that does not parse, has a member of the wrong type, a value out of range or an array of the wrong size registers nothing ([[file:../formats/world-data.org][formats/world-data.org]], "Serialisation rules"): the game keeps the classic data (or the next mod's), the problem is logged (=world data PATH: MESSAGE (ignored)=) and kept in =lf_world_data_get_failures()=, and the rest of the directory still loads.  A file name that is not a world-data name is ignored by the directory scan and is =LF_ERROR_UNSUPPORTED= from =lf_world_data_add_text()=.  =lf-dump worlddata --stats DIR= lists what a directory overrides and every file that fails.
+
+* Making an override
+
+#+begin_src sh
+# the classic town as a location file, and one of its blocks
+lf-dump worlddata ~/DAGGER/ARENA2 --location Daggerfall --out ~/.local/share/librefall/WorldData
+lf-dump worlddata ~/DAGGER/ARENA2 --location TVRNAS01.RMB --out ~/.local/share/librefall/WorldData
+# one building of a block, as YAML
+lf-dump worlddata ~/DAGGER/ARENA2 --location TVRNAS01.RMB --record 0 --format yaml --out mymod/data/WorldData
+# check a directory
+lf-dump worlddata --stats ~/.local/share/librefall/WorldData
+#+end_src
+
+The dumped file is the classic data in override form: loading it unchanged builds exactly the classic location; edit what should change.  Daggerfall Unity's World Data Editor writes the same files.  Never redistribute dumps of the classic data; ship the files of your own making.
+
+* Scripts: lf.worlddata
+
+A mod can register overrides from its top level (before the world exists) or later, ranked with its own files ([[file:scripting-api.org][scripting-api.org]], "lf.worlddata"):
+
+#+begin_src lua
+local fort = [[{ "Name": "Northwatch", "MapTableData": { "MapId": 1080513, "Longitude": 65600,
+  "Latitude": 51264, "LocationType": "DungeonKeep" }, "Exterior": { "ExteriorData": {
+  "Width": 1, "Height": 1, "BlockNames": [ "MYFORT01.RMB" ] } } }]]
+lf.worlddata.add("locationnew-Northwatch-16.json", fort)
+lf.log("new locations:", lf.worlddata.list("new-location"))
+#+end_src
+
+The dump functions (=dump_block=, =dump_location=, =dump_building=) read the running game's archives through the overrides, so a script can take what the game serves, change it and add it back.
+
+* C API
+
+#+begin_src c
+LfWorldData *world_data;
+g_autoptr(GError) error = NULL;
+
+/* the registry the mod host and the session share */
+world_data = lf_world_data_get_for_vfs(vfs);
+if (!lf_world_data_add_text(world_data, "location-17-1231.json", text, -1,
+                            "my-mod", LF_WORLD_DATA_PRIORITY_OWNER, &error))
+	g_warning("%s", error->message);
+
+/* or from structs: a block, a building copied from another block */
+lf_world_data_add_rmb_block(world_data, block, "my-mod", LF_WORLD_DATA_PRIORITY_OWNER);
+building = lf_world_data_building_new_from_block(shipyard, 3);
+lf_world_data_add_building(world_data, "HARBAA01.RMB", 0, building, "my-mod", LF_WORLD_DATA_PRIORITY_OWNER);
+#+end_src
+
+=LfWorldData::changed= fires on every addition and removal; the readers drop their cached blocks and regions on it, so an override added mid-game is seen the next time a block or region is read (a location already built stays as built until it is built again).  The registry is thread-safe: the overworld's streaming worker reads through it.  This is the seam later milestones build on: carriages and merchant yards (M10, M13), shipyards and ships, and town re-layouts register their blocks, buildings and locations here.
+
+* Not yet
+
+- Variants: Daggerfall Unity's quest =WorldUpdate= action switches a location, block or building to a variant file (=..._master.json=) and saves the choice.  Variant files are read and validated but never active until that action (and its save section) exists.
+- Daggerfall Unity's =region-R.json= is not read (Daggerfall Unity does not read it either).

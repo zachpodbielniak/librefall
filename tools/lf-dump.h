@@ -43,9 +43,10 @@ typedef struct {
 	gboolean     text;     /* --text: also print message text (qbn) */
 	const gchar *source;   /* --source: quest source mode (quest), NULL qbn */
 	const gchar *dfu_path; /* --dfu-path: Daggerfall Unity install (quest) */
-	const gchar *location; /* --location: a town's name (buildings) */
+	const gchar *location; /* --location: a town's name (buildings, worlddata) */
 	const gchar *name;     /* --name: a file inside a .bsa, or a record id (mw-*) */
 	const gchar *type;     /* --type: a record type such as NPC_ (mw-esm) */
+	const gchar *format;   /* --format: json or yaml (worlddata), NULL json */
 } LfDumpOptions;
 
 /*
@@ -83,7 +84,8 @@ typedef struct {
 	X(mw_esm, "show a Morrowind .esm/.esp header and record counts; --type T lists its ids, --type T --name ID dumps one record (M9)") \
 	X(mw_nif, "print a Morrowind NIF's block tree and mesh; FILE.bsa --name PATH reads one inside an archive, --stats reads every NIF and KF of the archive, --out DIR exports OBJ, MTL and PNG textures (M9)") \
 	X(mw_kf, "list a Morrowind KF's animation groups, text keys and bone tracks (FILE.bsa --name PATH inside an archive) (M9)") \
-	X(mw_dds, "show a DDS texture's size, format and mip levels; --out DIR writes it as PNG (--frame N: mip level N; FILE.bsa --name PATH inside an archive) (M9)")
+	X(mw_dds, "show a DDS texture's size, format and mip levels; --out DIR writes it as PNG (--frame N: mip level N; FILE.bsa --name PATH inside an archive) (M9)") \
+	X(worlddata, "dump a location (--location NAME or R:I) or a block (--location NAME.RMB, --record N for one building) of an ARENA2 directory as a world-data override (--format json|yaml, --out DIR writes the DFU file name); --stats DIR checks every world-data file in DIR (M9)")
 
 #define LF_DUMP_DECLARE_COMMAND(name, usage) \
 	gint lf_dump_cmd_##name(const LfDumpOptions *opts, const gchar *path);

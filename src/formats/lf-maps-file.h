@@ -1165,6 +1165,47 @@ lf_maps_file_get_world_climate_settings(
 	LfClimateSettings *out_settings
 );
 
+/**
+ * lf_maps_file_set_world_data:
+ * @self: an #LfMapsFile
+ * @world_data: (nullable): the world-data overrides to serve, or %NULL
+ *   for MAPS.BSA alone
+ *
+ * Serves @self through @world_data (M9 U9.5): every region also lists
+ * the locations mods add (after its own, in name order),
+ * lf_maps_file_get_location() returns a location's override when there
+ * is one, and a replaced location's region summary follows it.  The
+ * decoded regions are dropped now and whenever @world_data changes.
+ */
+void
+lf_maps_file_set_world_data(
+	LfMapsFile  *self,
+	LfWorldData *world_data
+);
+
+/**
+ * lf_maps_file_get_world_data:
+ * @self: an #LfMapsFile
+ *
+ * Returns: (transfer none) (nullable): the attached overrides
+ */
+LfWorldData *
+lf_maps_file_get_world_data(LfMapsFile *self);
+
+/**
+ * lf_maps_file_get_classic_location_count:
+ * @self: an #LfMapsFile
+ * @region: a region index
+ *
+ * Returns: how many of @region's locations MAPS.BSA holds; the ones
+ *   after them were added by world data (0 for a bad region)
+ */
+guint
+lf_maps_file_get_classic_location_count(
+	LfMapsFile *self,
+	guint       region
+);
+
 G_END_DECLS
 
 #endif /* LF_MAPS_FILE_H */
