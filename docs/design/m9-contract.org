@@ -1,0 +1,48 @@
+#+title: M9 contract: bring your own mods
+#+description: Units, ordering and shared rules of milestone 9 (v0.3.0): DFU loose files, sound, music and UI packs, the Overhauls picker, the .dfmod reader, glTF model replacement, the opt-in Morrowind readers, world-data replacement and localization
+#+authors: Zach Podbielniak
+#+categories: librefall design m9
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M9 ([[file:../roadmap.org][roadmap.org]], "Milestone 9: bring your own mods") lets players use the art and data they already own from their own disk, so librefall never redistributes what it may not ship: Daggerfall Unity loose-file packs and =.dfmod= bundles, replacement models, UI packs, translation packs, world-data overrides, and the opt-in Morrowind assets.  It ends at =v0.3.0= when every item of the roadmap's M9 list is reachable, documented and covered by tests, and the exit checks pass: =make test-arena2= loads a synthetic =.dfmod= and a world-data override and, when a Morrowind install is found, reads every NIF in =Morrowind.bsa=; a manual check with a user-supplied texture pack and translation pack.
+
+* How M9 runs
+
+As M8 ([[file:m8-contract.org][m8-contract.org]], "How M8 runs"): units run one after another on master, each editing the shared files it needs itself (=src/lf-enums.h= hook points append only, =docs/hooks/reference.org=, =src/config/lf-config.c= + =make regen=, =src/main.c=, =src/librefall.h=, the script API module table, the =lf-dump= command table), committing without bumping =config.mk=; generic engine work goes upstream into libregnum first, with its own tests and =docs/modules/*/index.org=.  Units that have no shared-file conflicts may run in a worktree in parallel with the end of M8 (U9.4 did); the integration merges them.  The milestone's last commit bumps =VERSION_MINOR= to 3 (=0.3.0=), is tagged =v0.3.0= and pushed with the tag ([[file:../../AGENTS.md][AGENTS.md]], Versioning).
+
+* Save conversion
+
+The M8 contract's rules apply unchanged ([[file:m8-contract.org][m8-contract.org]], "Save conversion (every milestone from M8 on)"): a save written by any earlier version must still load, converted step by step through =LrgSaveMigrator=; a unit that changes a saved layout raises that section's version (=LF_SAVE_VERSION_*=, =src/save/lf-save-migrations-private.h=) or the format version, registers the step in =src/save/lf-save-migrations.c=, and adds a hand-written old-layout fixture under =tests/fixtures/saves/= with a test that loads it.  New sections start at version 1.
+
+* Units
+
+| Unit | Scope |
+|------+-------|
+| U9.1 | DFU loose files and packs: =TEXTURE.nnn_r-f.png=, =Img/*.IMG.png=, =CifRci/*=, billboard =.xml= scale sidecars, sound replacement by DFU clip name, =.ogg= music replacement per song (=LrgMusicTrack=), UI packs (IMG / CIF / font art re-dressing the classic screens), the Overhauls picker (texture, sound, UI) |
+| U9.2 | The =.dfmod= (UnityFS) bundle reader for texture, sound and data assets |
+| U9.3 | Model replacement and added models (glTF through libregnum) |
+| U9.4 | Morrowind assets, opt-in: =morrowind.path= and autodetection, readers for the TES3 BSA, ESM / ESP records (races, body parts, armour, clothing, weapons, creatures, NPCs), NIF meshes, KF animations and DDS textures, the conversion to renderable meshes, =lf-dump mw-*=, real-data tests |
+| U9.5 | The world-data replacement layer (DFU =WorldDataReplacement=): block, location and building overrides with tests |
+| U9.6 | Localization: =lrg-localization= string tables for the engine's own text, a language setting, DFU translation packs (=Text/*.csv=, =-LOC= quests and books, NameGen), a glyph atlas so the classic fonts draw non-ASCII text (libregnum TTF atlas work) |
+| U9.7 | Integration: the exit checks, every target, the roadmap and dfo-gap status, =v0.3.0= |
+
+Each unit appends its section below when it lands: the types it added, the hooks, options, actions and flags, the saved sections and their versions, and what is left.
+
+* Landed
+
+** U9.3 Model replacement and added models (glTF)
+
+Branch =feat/m9-models= (librefall and libregnum), written in parallel with U9.1, U9.2, U9.5, U9.6 and the M8 integration, from master at =3afa304=.  Documented in [[file:../mods/models.org][mods/models.org]].
+
+- libregnum (=feat/m9-models=): =LrgGltfGeometry= (=graphics/lrg-gltf-geometry.h=, final GObject): a headless glTF 2.0 / GLB static geometry reader written from the specification with json-glib: the default scene's triangle primitives (lists, strips, fans; points and lines skipped and counted) placed with their node world transforms (normals by the inverse transpose, mirrored winding reversed), POSITION (any component type), NORMAL, TEXCOORD_0, COLOR_0 and indices, materials (name, base colour factor, base colour image, alpha mode and cutoff, double-sided), images as bytes or decoded =GrlImage=; buffers from the BIN chunk, =data:= URIs and files next to the model (absolute paths, =..= and other schemes refused); everything validated at load (accessor and view bounds, attribute counts, index range, finite values, node cycles); Draco, meshopt and sparse accessors refused.  New error codes =LRG_GLTF_ERROR_INVALID_DATA= and =LRG_GLTF_ERROR_UNSUPPORTED=, enum =LrgGltfAlphaMode=.  =tests/test-gltf-geometry.c= (8 cases, every truncation and 2 000 byte flips), =docs/modules/graphics/gltf-geometry.org=.  raylib's =LoadModel()= is not used: it needs a GPU context and gives no headless geometry.
+- Types: =LfModelRegistry= (=assets/lf-model-registry.h=, final GObject owned by =LfAssets=): finds =models/<id>.glb|gltf= (replacement by ARCH3D id), =models/<archive>_<record>.glb|gltf= and DFU's =<archive>_<record>-0= (billboards), =models/<name>.glb|gltf= (added models) in the VFS overlays, explicit registrations winning; converts =LrgGltfGeometry= output into an =LfMesh= in Daggerfall units (glTF metres +Y up = engine units, (x, y, z) -> (40 x, -40 y, -40 z)); the =<stem>.yaml= sidecar (=scale=, =rotation=, =offset=, =collision=); materials named =TEXTURE.nnn [Index=r]= / =TEXTURE.nnn_r= / =TEXTURE.nnn/r= draw that Daggerfall texture (UVs in its original texels, so texture packs, climate swaps and dungeon tables apply), others their own image times the base colour.  =LfMesh= gained image submeshes (=lf_mesh_get_submesh_image()=, =lf_mesh_get_submesh_color()=, =LF_MESH_NO_TEXTURE=), replacement metadata (=lf_mesh_is_replacement()=, =lf_mesh_get_source()=, =lf_mesh_get_original()=) and =LfMeshCollision= (=model=, =original=, =none=; =lf_mesh_get_collision_mesh()=).
+- Engine changes: =lf_assets_get_mesh()= returns the replacement (the original kept for layout; a load failure is a warning and the original is used); =lf_assets_get_model_registry()=, =lf_assets_get_flat_model()=, =lf_assets_get_named_model()=, =lf_assets_clear_models()=, =lf_assets_get_image_texture()=; =LfModelBatch= draws image materials (=lf_model_batch_get_material_key()=) with the base colour as vertex colours; =lf_collision_geometry_append_mesh()= follows =lf_mesh_get_collision_mesh()=; static doors (exterior and interior), interior prop heights, furniture boxes and house prices read the original model; =LfScene= draws models on their own (=lf_scene_add_model_mesh()=, =lf_scene_add_named_model()=, =lf_scene_get_model_count()=, =lf_scene_get_model()=, =lf_scene_set_model_visible()=, =lf_scene_get_flat_model()=) and =lf_scene_add_flat()= puts a billboard's replacement model on the flat's base (it moves and hides with the flat, its billboard never draws).  For U9.5: =lf_scene_add_named_model()= / =lf_scene_add_model_mesh()= place added models by name with an =LfTransform=.
+- Script functions: =lf.models= (=src/scripting/lf-script-api-models.c=, appended to =LF_SCRIPT_API_MODULES= and the nested areas): =replace=, =replace_flat=, =register=, =place=, =count=, =loaded=, =is_replaced=.
+- No hooks, options, input actions, CLI flags or saved sections (nothing a save holds changes; the replacement is purely what is drawn and collided with).
+- Tests: =tests/test-m9-models.c= (8 cases: conversion, materials and batch materials, an RDB block's model replaced (batch and collision follow the cube), an RMB building replaced with its door kept, sidecars, billboard replacements, named models, malformed files falling back with a warning); fixture =tests/fixtures/lf-test-gltf.{c,h}= (generated GLB cubes, optionally with an embedded PNG); window script =tests/window/m9-models.lua=.
+- Docs: [[file:../mods/models.org][mods/models.org]], [[file:../assets/overview.org][assets/overview.org]], [[file:../mods/scripting-api.org][mods/scripting-api.org]], the manual's [[file:../manual/mods.org][mods.org]], [[file:../api/headers.org][api/headers.org]].
+- Left: skinned and animated glTF (characters, M14's business) and morph targets are drawn in their bind pose; =COLOR_0=, normal, metallic-roughness, occlusion, emissive maps and =KHR_texture_transform= are read but not drawn; Draco and meshopt compressed files fall back to the original; collision of models added after a scene's collision world is built (a flat spawned while playing, =lf.models.place=) is not added; replacing scene objects' models (doors, movers) goes through the same =lf_assets_get_mesh()= and works, but their per-object collision is the replacement's; models inside =.dfmod= bundles (Unity prefabs) are not read here (U9.2 reads textures, sounds and data).

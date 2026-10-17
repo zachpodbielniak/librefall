@@ -31,7 +31,9 @@ G_DECLARE_FINAL_TYPE(LfModelBatch, lf_model_batch, LF, MODEL_BATCH, GObject)
  * Collects placed ARCH3D models (a city block, a dungeon, an interior)
  * into a libregnum static batch: one material per Daggerfall texture
  * (archive, record), chunks of at most 65535 vertices, a few draw calls
- * per scene.
+ * per scene.  Replacement models (docs/mods/models.org) add one
+ * material per glTF material that brings its own image, and their base
+ * colour as vertex colours.
  *
  * Adding converts to engine space (see lf-coords.h): positions
  * (x, -y, -z) / 40, normals likewise, UVs divided by the texture's
@@ -169,7 +171,9 @@ lf_model_batch_get_material_count(LfModelBatch *self);
  * @record: (out) (optional): record inside the archive
  *
  * Which texture a material draws; material ids are the chunk materials
- * of the static batch.
+ * of the static batch.  A replacement model's own texture
+ * (lf_model_batch_get_material_key()) reports %LF_MESH_NO_TEXTURE for
+ * both.
  *
  * Returns: %TRUE when @material exists
  */
@@ -179,6 +183,24 @@ lf_model_batch_get_material_texture(
 	guint         material,
 	guint        *archive,
 	guint        *record
+);
+
+/**
+ * lf_model_batch_get_material_key:
+ * @self: an #LfModelBatch
+ * @material: a material id
+ *
+ * The key of a replacement material that draws its own image (the
+ * submesh's key, see lf_mesh_get_submesh_image()).  Such materials
+ * upload through lf_assets_get_image_texture().
+ *
+ * Returns: (transfer none) (nullable): the key, or %NULL for a
+ *   Daggerfall texture (or an unknown material)
+ */
+const gchar *
+lf_model_batch_get_material_key(
+	LfModelBatch *self,
+	guint         material
 );
 
 /**

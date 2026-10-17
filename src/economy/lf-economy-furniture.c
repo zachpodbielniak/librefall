@@ -206,8 +206,9 @@ lf_economy_collect_furniture(
 			if (mesh == NULL)
 				g_debug("economy: furniture model %u: %s", obj->model_id_num, error->message);
 		}
+		/* layout from the original model even when a mod replaced it */
 		if (mesh != NULL)
-			place(obj, mesh, &piece);
+			place(obj, lf_mesh_get_original(mesh), &piece);
 		else
 			place_box(obj, &piece);
 		g_array_append_val(out, piece);

@@ -13,6 +13,7 @@
 #define LF_MESH_H
 
 #include <glib-object.h>
+#include <graylib.h>
 #include "lf-types.h"
 
 G_BEGIN_DECLS
@@ -42,6 +43,37 @@ typedef struct {
 	gfloat u;
 	gfloat v;
 } LfMeshPoint;
+
+/**
+ * LF_MESH_NO_TEXTURE:
+ *
+ * The archive and record lf_mesh_get_submesh_texture() reports for a
+ * submesh that draws its own image (lf_mesh_get_submesh_image()) instead
+ * of a Daggerfall texture.
+ */
+#define LF_MESH_NO_TEXTURE (G_MAXUINT)
+
+/**
+ * LfMeshCollision:
+ * @LF_MESH_COLLISION_MODEL: the mesh's own triangles collide (every
+ *   ARCH3D model, and replacements by default)
+ * @LF_MESH_COLLISION_ORIGINAL: a replacement collides like the ARCH3D
+ *   model it stands for (nothing when it replaces none)
+ * @LF_MESH_COLLISION_NONE: nothing collides
+ *
+ * Which geometry lf_collision_geometry_append_mesh() takes for a mesh
+ * (lf_mesh_get_collision_mesh()).  Nicks are the =collision= values of a
+ * model sidecar (docs/mods/models.org).
+ */
+typedef enum {
+	LF_MESH_COLLISION_MODEL,
+	LF_MESH_COLLISION_ORIGINAL,
+	LF_MESH_COLLISION_NONE
+} LfMeshCollision;
+
+GType
+lf_mesh_collision_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_MESH_COLLISION (lf_mesh_collision_get_type())
 
 #define LF_TYPE_MESH (lf_mesh_get_type())
 
@@ -198,6 +230,107 @@ lf_mesh_triangulate_submesh(
  */
 guint
 lf_mesh_get_triangle_count(LfMesh *self);
+
+/**
+ * lf_mesh_get_submesh_image:
+ * @self: an #LfMesh
+ * @submesh: a submesh index
+ * @material: (out) (optional) (transfer none) (nullable): the material's
+ *   key inside the mesh
+ * @cutout: (out) (optional): whether texels with alpha below one half
+ *   are discarded (glTF MASK and BLEND materials)
+ *
+ * The texture of a replacement material that brings its own image (a
+ * glTF base colour texture, or its base colour alone): such a submesh
+ * reports %LF_MESH_NO_TEXTURE from lf_mesh_get_submesh_texture() and
+ * stores normalized UVs (0 .. 1) rather than texels.  Submeshes drawing
+ * a Daggerfall texture return %NULL.
+ *
+ * Returns: (transfer none) (nullable): the CPU image, or %NULL
+ */
+GrlImage *
+lf_mesh_get_submesh_image(
+	LfMesh       *self,
+	guint         submesh,
+	const gchar **material,
+	gboolean     *cutout
+);
+
+/**
+ * lf_mesh_get_submesh_color:
+ * @self: an #LfMesh
+ * @submesh: a submesh index
+ * @rgba: (out caller-allocates) (array fixed-size=4): the base colour
+ *
+ * The colour multiplied into the submesh's texture: white for ARCH3D
+ * models and Daggerfall-textured replacement materials, the glTF base
+ * colour factor for image submeshes.
+ *
+ * Returns: %FALSE (and white) when @submesh does not exist
+ */
+gboolean
+lf_mesh_get_submesh_color(
+	LfMesh *self,
+	guint   submesh,
+	guint8 *rgba
+);
+
+/**
+ * lf_mesh_is_replacement:
+ * @self: an #LfMesh
+ *
+ * Returns: %TRUE when the mesh was read from a replacement or added
+ *   model file (docs/mods/models.org) rather than ARCH3D.BSA
+ */
+gboolean
+lf_mesh_is_replacement(LfMesh *self);
+
+/**
+ * lf_mesh_get_source:
+ * @self: an #LfMesh
+ *
+ * Returns: (transfer none) (nullable) (type filename): the model file a
+ *   replacement was read from, %NULL for ARCH3D models
+ */
+const gchar *
+lf_mesh_get_source(LfMesh *self);
+
+/**
+ * lf_mesh_get_original:
+ * @self: an #LfMesh
+ *
+ * The ARCH3D model a replacement stands for.  Builders read a model's
+ * layout from it (static doors are the faces of its door textures, as
+ * Daggerfall Unity keeps the original's doors for replaced models), so
+ * a replacement never moves a door.
+ *
+ * Returns: (transfer none): the original, or @self when @self is not a
+ *   replacement or replaces no ARCH3D model
+ */
+LfMesh *
+lf_mesh_get_original(LfMesh *self);
+
+/**
+ * lf_mesh_get_collision:
+ * @self: an #LfMesh
+ *
+ * Returns: which geometry collides for this mesh
+ */
+LfMeshCollision
+lf_mesh_get_collision(LfMesh *self);
+
+/**
+ * lf_mesh_get_collision_mesh:
+ * @self: an #LfMesh
+ *
+ * The mesh whose triangles collide in @self's place, following
+ * lf_mesh_get_collision().
+ *
+ * Returns: (transfer none) (nullable): @self, its original, or %NULL
+ *   when nothing collides
+ */
+LfMesh *
+lf_mesh_get_collision_mesh(LfMesh *self);
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfMesh, lf_mesh_unref)
 

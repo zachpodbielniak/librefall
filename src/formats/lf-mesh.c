@@ -8,24 +8,39 @@
 #include "librefall.h"
 #include "formats/lf-mesh-private.h"
 
+#include <math.h>
+#include <string.h>
+
 typedef struct {
-	guint   archive;
-	guint   record;
-	GArray *points;   /* LfMeshPoint */
-	GArray *faces;    /* guint point count per face */
+	guint     archive;
+	guint     record;
+	GArray   *points;    /* LfMeshPoint */
+	GArray   *faces;     /* guint point count per face */
+	GrlImage *image;     /* own texture of a replacement material, nullable */
+	gchar    *material;  /* its key, nullable */
+	guint8    color[4];  /* base colour, white for ARCH3D submeshes */
+	gboolean  cutout;
 } Submesh;
 
 struct _LfMesh {
-	gint      ref_count;
-	guint32   object_id;
-	gfloat    radius;
-	gboolean  has_bounds;
-	gfloat    min[3];
-	gfloat    max[3];
-	GArray   *submeshes;  /* Submesh */
+	gint             ref_count;
+	guint32          object_id;
+	gfloat           radius;
+	gboolean         has_bounds;
+	gfloat           min[3];
+	gfloat           max[3];
+	GArray          *submeshes;  /* Submesh */
+	LfMesh          *original;   /* the ARCH3D model a replacement stands for, nullable */
+	gchar           *source;     /* the replacement file, nullable */
+	LfMeshCollision  collision;
 };
 
 G_DEFINE_BOXED_TYPE(LfMesh, lf_mesh, lf_mesh_ref, lf_mesh_unref)
+
+G_DEFINE_ENUM_TYPE(LfMeshCollision, lf_mesh_collision,
+	G_DEFINE_ENUM_VALUE(LF_MESH_COLLISION_MODEL, "model"),
+	G_DEFINE_ENUM_VALUE(LF_MESH_COLLISION_ORIGINAL, "original"),
+	G_DEFINE_ENUM_VALUE(LF_MESH_COLLISION_NONE, "none"))
 
 static void
 submesh_clear(gpointer data)
@@ -35,6 +50,8 @@ submesh_clear(gpointer data)
 	s = (Submesh *)data;
 	g_array_unref(s->points);
 	g_array_unref(s->faces);
+	g_clear_object(&s->image);
+	g_free(s->material);
 }
 
 LfMesh *
@@ -50,6 +67,7 @@ lf_mesh_new(
 	self->radius = radius;
 	self->submeshes = g_array_new(FALSE, TRUE, sizeof(Submesh));
 	g_array_set_clear_func(self->submeshes, submesh_clear);
+	self->collision = LF_MESH_COLLISION_MODEL;
 	return self;
 }
 
@@ -68,6 +86,8 @@ lf_mesh_unref(LfMesh *self)
 	if (!g_atomic_int_dec_and_test(&self->ref_count))
 		return;
 	g_array_unref(self->submeshes);
+	g_clear_pointer(&self->original, lf_mesh_unref);
+	g_free(self->source);
 	g_free(self);
 }
 
@@ -84,16 +104,79 @@ lf_mesh_submesh_for_texture(
 		Submesh *existing;
 
 		existing = &g_array_index(self->submeshes, Submesh, i);
-		if (existing->archive == archive && existing->record == record)
+		if (existing->image == NULL &&
+		    existing->archive == archive && existing->record == record)
 			return i;
 	}
 
+	memset(&s, 0, sizeof(s));
 	s.archive = archive;
 	s.record = record;
 	s.points = g_array_new(FALSE, FALSE, sizeof(LfMeshPoint));
 	s.faces = g_array_new(FALSE, FALSE, sizeof(guint));
+	memset(s.color, 0xff, sizeof(s.color));
 	g_array_append_val(self->submeshes, s);
 	return self->submeshes->len - 1;
+}
+
+guint
+lf_mesh_submesh_for_image(
+	LfMesh       *self,
+	const gchar  *material,
+	GrlImage     *image,
+	const guint8 *color,
+	gboolean      cutout
+){
+	Submesh s;
+	guint i;
+
+	/* one submesh per material key: two primitives of one glTF
+	 * material share it */
+	for (i = 0; i < self->submeshes->len; i++) {
+		Submesh *existing;
+
+		existing = &g_array_index(self->submeshes, Submesh, i);
+		if (existing->image != NULL && g_strcmp0(existing->material, material) == 0)
+			return i;
+	}
+
+	memset(&s, 0, sizeof(s));
+	s.archive = LF_MESH_NO_TEXTURE;
+	s.record = LF_MESH_NO_TEXTURE;
+	s.points = g_array_new(FALSE, FALSE, sizeof(LfMeshPoint));
+	s.faces = g_array_new(FALSE, FALSE, sizeof(guint));
+	s.image = (GrlImage *)g_object_ref(image);
+	s.material = g_strdup(material);
+	memcpy(s.color, color, sizeof(s.color));
+	s.cutout = cutout;
+	g_array_append_val(self->submeshes, s);
+	return self->submeshes->len - 1;
+}
+
+void
+lf_mesh_set_replacement(
+	LfMesh          *self,
+	LfMesh          *original,
+	const gchar     *source,
+	LfMeshCollision  collision
+){
+	gfloat extent;
+	guint axis;
+
+	g_clear_pointer(&self->original, lf_mesh_unref);
+	if (original != NULL)
+		self->original = lf_mesh_ref(original);
+	g_free(self->source);
+	self->source = g_strdup(source);
+	self->collision = collision;
+
+	/* the bounding radius of the new geometry, around the origin like
+	 * ARCH3D's */
+	extent = 0.0f;
+	for (axis = 0; axis < 3 && self->has_bounds; axis++) {
+		extent += MAX(self->min[axis] * self->min[axis], self->max[axis] * self->max[axis]);
+	}
+	self->radius = sqrtf(extent);
 }
 
 void
@@ -304,4 +387,86 @@ lf_mesh_get_triangle_count(LfMesh *self)
 			total += g_array_index(s->faces, guint, f) - 2;
 	}
 	return total;
+}
+
+GrlImage *
+lf_mesh_get_submesh_image(
+	LfMesh       *self,
+	guint         submesh,
+	const gchar **material,
+	gboolean     *cutout
+){
+	Submesh *s;
+
+	g_return_val_if_fail(self != NULL, NULL);
+	s = submesh_at(self, submesh);
+	if (material != NULL)
+		*material = s != NULL ? s->material : NULL;
+	if (cutout != NULL)
+		*cutout = s != NULL && s->cutout;
+	return s != NULL ? s->image : NULL;
+}
+
+gboolean
+lf_mesh_get_submesh_color(
+	LfMesh *self,
+	guint   submesh,
+	guint8 *rgba
+){
+	Submesh *s;
+
+	g_return_val_if_fail(self != NULL, FALSE);
+	g_return_val_if_fail(rgba != NULL, FALSE);
+
+	s = submesh_at(self, submesh);
+	if (s == NULL) {
+		memset(rgba, 0xff, 4);
+		return FALSE;
+	}
+	memcpy(rgba, s->color, sizeof(s->color));
+	return TRUE;
+}
+
+gboolean
+lf_mesh_is_replacement(LfMesh *self)
+{
+	g_return_val_if_fail(self != NULL, FALSE);
+	return self->source != NULL;
+}
+
+const gchar *
+lf_mesh_get_source(LfMesh *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+	return self->source;
+}
+
+LfMesh *
+lf_mesh_get_original(LfMesh *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+	return self->original != NULL ? self->original : self;
+}
+
+LfMeshCollision
+lf_mesh_get_collision(LfMesh *self)
+{
+	g_return_val_if_fail(self != NULL, LF_MESH_COLLISION_MODEL);
+	return self->collision;
+}
+
+LfMesh *
+lf_mesh_get_collision_mesh(LfMesh *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+
+	switch (self->collision) {
+	case LF_MESH_COLLISION_NONE:
+		return NULL;
+	case LF_MESH_COLLISION_ORIGINAL:
+		return self->original;
+	case LF_MESH_COLLISION_MODEL:
+	default:
+		return self;
+	}
 }

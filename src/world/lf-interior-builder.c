@@ -236,6 +236,8 @@ add_static_doors(
 	LfStaticDoorType type;
 	guint s;
 
+	/* the original's door faces, as lf_scene_geometry_add_static_doors() */
+	mesh = lf_mesh_get_original(mesh);
 	for (s = 0; s < lf_mesh_get_submesh_count(mesh); s++) {
 		const LfMeshPoint *pts;
 		const guint *faces;
@@ -321,7 +323,7 @@ add_models(
 			 * (x, -y, z) * scale, so the lowest Unity Y is
 			 * -max(y) * scale.  DFU uses +YPos here (not -YPos as
 			 * everywhere else); kept verbatim */
-			lf_mesh_get_bounds(mesh, min, max);
+			lf_mesh_get_bounds(lf_mesh_get_original(mesh), min, max);
 			pos[0] = (gfloat)obj->x_pos * LF_WORLD_SCALE;
 			pos[1] = (gfloat)obj->y_pos * LF_WORLD_SCALE + max[1] * LF_WORLD_SCALE;
 			pos[2] = (gfloat)obj->z_pos * LF_WORLD_SCALE;

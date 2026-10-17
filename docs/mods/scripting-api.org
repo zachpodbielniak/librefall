@@ -681,6 +681,21 @@ A mod's own settings (declared in its =mod.yaml=); =mod= defaults to the calling
 | =on_setting(function [, priority])= | a handler id | =function(name)= on every change of the calling mod's settings (=mod-setting-changed=); =lf.off(id)= removes it |
 | =open_settings([mod])= | boolean | opens the settings window (windowed game) |
 
+** lf.models (=src/scripting/lf-script-api-models.c=, M9 U9.3; [[file:models.org][models.org]])
+
+Replacement and added glTF models.  Paths are file names as the script sees them (relative to the working directory).  Model files in a mod's =data/models/= need no script; these functions register files from elsewhere and place added models.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =replace(model_id [, path])= | =true= | the file replaces ARCH3D model =model_id= in scenes built afterwards; without a path, back to the overlays' files; clears the model cache; a missing file raises |
+| =replace_flat(archive, record [, path])= | =true= | the same for a billboard, for flats added afterwards (=lf.spawn_flat=, the next scene) |
+| =register(name, path)= | =true= | names an added model, winning over =models/<name>= files |
+| =place(name, x, y, z [, yaw])= | integer | places an added model in the active scene at an engine position, turned =yaw= degrees about +Y; its index among the scene's own models.  It draws at once; collision only for scenes still being built |
+| =count()= | integer | the active scene's own models (added and billboard replacements) |
+| =loaded()= | integer | model files loaded since the model cache was last cleared |
+| =is_replaced(model_id)= | boolean | whether the builders get a replacement for =model_id= |
+| =object_model(id)= | integer | the ARCH3D model id of a scene object of the active space (load id, as =lf.world.object_id()= gives), 0 for objects without one; finds the id to replace |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

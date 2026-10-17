@@ -142,6 +142,12 @@ lf_collision_geometry_append_mesh(
 	g_return_val_if_fail(LF_IS_COLLISION_GEOMETRY(self), 0);
 	g_return_val_if_fail(mesh != NULL, 0);
 
+	/* a replacement model may collide like its original, or not at all
+	 * (lf_mesh_get_collision_mesh(), docs/mods/models.org) */
+	mesh = lf_mesh_get_collision_mesh(mesh);
+	if (mesh == NULL)
+		return 0;
+
 	before = self->tags->len;
 	for (s = 0; s < lf_mesh_get_submesh_count(mesh); s++) {
 		const LfMeshPoint *points;

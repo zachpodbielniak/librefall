@@ -53,7 +53,19 @@ typedef struct {
 	gboolean visible;
 	gfloat width;           /* billboard size (lf_scene_get_draw_bounds) */
 	gfloat height;
+	gint   prop;            /* the model prop drawing it in its place, or -1 (U9.3) */
 } Flat;
+
+/*
+ * ModelProp (U9.3):
+ * A model drawn on its own with a transform: an added model
+ * (lf_scene_add_model_mesh()) or a billboard's 3D replacement.
+ */
+typedef struct {
+	LfMesh      *mesh;       /* referenced */
+	LfTransform  transform;  /* engine space */
+	gboolean     visible;
+} ModelProp;
 
 typedef struct {
 	LfSceneMarker kind;
@@ -94,6 +106,8 @@ struct _LfScene {
 	gboolean           static_any;        /* the cached box holds something */
 	gfloat             static_min[3];     /* models and flats (draw bounds) */
 	gfloat             static_max[3];
+	GArray            *props;             /* ModelProp (U9.3) */
+	GHashTable        *prop_batches;      /* LfMesh* -> LfModelBatch (owned) */
 };
 
 /* LfSceneSpawn holds no pointers: copies are plain memory copies */
@@ -133,6 +147,19 @@ G_DEFINE_BOXED_TYPE(LfSceneLight, lf_scene_light, lf_scene_light_copy, lf_scene_
 G_DEFINE_FINAL_TYPE(LfScene, lf_scene, G_TYPE_OBJECT)
 
 static void
+model_prop_clear(gpointer data)
+{
+	ModelProp *prop;
+
+	prop = (ModelProp *)data;
+	g_clear_pointer(&prop->mesh, lf_mesh_unref);
+}
+
+static gint add_prop(LfScene *self, LfMesh *mesh, const LfTransform *engine, gboolean collide,
+                     GError **error);
+static void set_prop_translation(LfScene *self, gint prop, const gfloat *position);
+
+static void
 lf_scene_dispose(GObject *object)
 {
 	LfScene *self;
@@ -145,6 +172,8 @@ lf_scene_dispose(GObject *object)
 		g_hash_table_remove_all(self->object_models);
 	if (self->model_collision != NULL)
 		g_hash_table_remove_all(self->model_collision);
+	if (self->prop_batches != NULL)
+		g_hash_table_remove_all(self->prop_batches);
 	if (self->objects_by_id != NULL)
 		g_hash_table_remove_all(self->objects_by_id);
 	if (self->objects != NULL)
@@ -171,6 +200,8 @@ lf_scene_finalize(GObject *object)
 	g_hash_table_unref(self->object_models);
 	g_hash_table_unref(self->model_collision);
 	g_ptr_array_unref(self->objects);
+	g_array_unref(self->props);
+	g_hash_table_unref(self->prop_batches);
 
 	G_OBJECT_CLASS(lf_scene_parent_class)->finalize(object);
 }
@@ -206,6 +237,10 @@ lf_scene_init(LfScene *self)
 	                                            g_object_unref);
 	self->model_collision = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
 	                                              g_object_unref);
+	self->props = g_array_new(FALSE, TRUE, sizeof(ModelProp));
+	g_array_set_clear_func(self->props, model_prop_clear);
+	self->prop_batches = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
+	                                           g_object_unref);
 }
 
 LfScene *
@@ -287,6 +322,7 @@ add_flat(
 	GError       **error
 ){
 	LfTextureFile *file;
+	LfMesh *replacement;
 	Flat flat;
 	gfloat width;
 	gfloat height;
@@ -344,6 +380,23 @@ add_flat(
 	pos.z = flat.position[2];
 	flat.billboard = lrg_billboard_batch_add(self->billboards, flat.first_material,
 	                                         &pos, width, height);
+
+	/* a mod's 3D model in the billboard's place, standing on its base
+	 * (docs/mods/models.org); the flat stays a flat for everything
+	 * else (records, visibility, position), its billboard hidden */
+	flat.prop = -1;
+	replacement = lf_assets_get_flat_model(self->assets, archive, record);
+	if (replacement != NULL) {
+		LfTransform engine;
+
+		lf_transform_identity(&engine);
+		engine.m[12] = flat.position[0];
+		engine.m[13] = flat.position[1];
+		engine.m[14] = flat.position[2];
+		flat.prop = add_prop(self, replacement, &engine, TRUE, NULL);
+		if (flat.prop >= 0)
+			lrg_billboard_batch_set_visible(self->billboards, flat.billboard, FALSE);
+	}
 	g_array_append_val(self->flats, flat);
 
 	/* flats spawned while the game runs need their textures right away */
@@ -430,6 +483,8 @@ lf_scene_set_flat_position(
 	pos.y = position[1];
 	pos.z = position[2];
 	lrg_billboard_batch_set_position(self->billboards, flat->billboard, &pos);
+	if (flat->prop >= 0)
+		set_prop_translation(self, flat->prop, position);
 }
 
 void
@@ -443,6 +498,12 @@ lf_scene_set_flat_visible(
 
 	g_array_index(self->flats, Flat, index).visible = visible ? TRUE : FALSE;
 	self->content_serial++;
+	if (g_array_index(self->flats, Flat, index).prop >= 0) {
+		/* a replaced flat shows and hides its model, never the billboard */
+		g_array_index(self->props, ModelProp,
+		              g_array_index(self->flats, Flat, index).prop).visible = visible ? TRUE : FALSE;
+		return;
+	}
 	lrg_billboard_batch_set_visible(self->billboards,
 	                                g_array_index(self->flats, Flat, index).billboard,
 	                                visible);
@@ -913,6 +974,9 @@ lf_scene_upload(
 	g_hash_table_iter_init(&iter, self->object_models);
 	while (g_hash_table_iter_next(&iter, &key, &value))
 		upload_object_model(GPOINTER_TO_UINT(key), (LfModelBatch *)value);
+	g_hash_table_iter_init(&iter, self->prop_batches);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		upload_object_model(0, (LfModelBatch *)value);
 
 	self->uploaded = TRUE;
 	return TRUE;
@@ -924,6 +988,29 @@ lf_scene_upload(
  * (column-major, as rlgl expects), nested in whatever matrix the caller
  * pushed (the overworld translates every pixel scene).
  */
+static void
+draw_props(LfScene *self)
+{
+	guint i;
+
+	for (i = 0; i < self->props->len; i++) {
+		const ModelProp *prop;
+		LfModelBatch *batch;
+
+		prop = &g_array_index(self->props, ModelProp, i);
+		if (!prop->visible)
+			continue;
+		batch = (LfModelBatch *)g_hash_table_lookup(self->prop_batches, prop->mesh);
+		if (batch == NULL ||
+		    !lrg_static_batch_is_uploaded((LrgStaticBatch *)lf_model_batch_get_static_batch(batch)))
+			continue;
+		grl_rlgl_push_matrix();
+		grl_rlgl_mult_matrixf(prop->transform.m);
+		lf_model_batch_draw(batch, LRG_STATIC_BATCH_ALL_LAYERS);
+		grl_rlgl_pop_matrix();
+	}
+}
+
 static void
 draw_objects(LfScene *self)
 {
@@ -991,6 +1078,7 @@ lf_scene_draw(
 	lf_perf_begin(LF_PERF_MODELS);
 	lf_model_batch_draw(self->models, LRG_STATIC_BATCH_ALL_LAYERS);
 	draw_objects(self);
+	draw_props(self);
 	lf_perf_end(LF_PERF_MODELS);
 	lf_perf_begin(LF_PERF_FLATS);
 	lf_perf_count(LF_PERF_COUNT_FLATS, lrg_billboard_batch_get_count(self->billboards));
@@ -1215,4 +1303,164 @@ lf_scene_get_model_collision(
 	                                  lf_scene_geometry_model_tag(model_id));
 	g_hash_table_insert(self->model_collision, GUINT_TO_POINTER(model_id), geometry);
 	return geometry;
+}
+
+/* --- M9 (U9.3): added models and billboard replacements --- */
+
+/*
+ * add_prop:
+ * Registers a model drawn with @engine; its batch is shared by every
+ * prop of the same mesh, built now with the scene's texture settings and
+ * uploaded right away when the scene already is.  Collision is appended
+ * to the static sink (it collides once the collision world is built from
+ * it, i.e. for props added while the scene is built).  Returns the prop
+ * index, or -1 (with @error, or a warning when @error is NULL) when the
+ * batch rejects the mesh.
+ */
+static gint
+add_prop(
+	LfScene            *self,
+	LfMesh             *mesh,
+	const LfTransform  *engine,
+	gboolean            collide,
+	GError            **error
+){
+	LfModelBatch *batch;
+	ModelProp prop;
+
+	batch = (LfModelBatch *)g_hash_table_lookup(self->prop_batches, mesh);
+	if (batch == NULL) {
+		g_autoptr(GError) local = NULL;
+
+		batch = lf_model_batch_new(self->assets);
+		lf_model_batch_copy_texture_settings(batch, self->models);
+		if (!lf_model_batch_add_mesh(batch, mesh, NULL, 0, &local)) {
+			g_object_unref(batch);
+			if (error != NULL)
+				g_propagate_error(error, g_steal_pointer(&local));
+			else
+				g_warning("scene: model %s: %s", lf_mesh_get_source(mesh) != NULL ?
+				          lf_mesh_get_source(mesh) : "?", local->message);
+			return -1;
+		}
+		g_hash_table_insert(self->prop_batches, mesh, batch);
+		if (self->uploaded)
+			upload_object_model(0, batch);
+	}
+
+	memset(&prop, 0, sizeof(prop));
+	prop.mesh = lf_mesh_ref(mesh);
+	prop.transform = *engine;
+	prop.visible = TRUE;
+	g_array_append_val(self->props, prop);
+	if (collide)
+		lf_collision_geometry_append_mesh(self->collision, mesh, engine, LF_COLLISION_TAG_STATIC);
+	self->content_serial++;
+	return (gint)self->props->len - 1;
+}
+
+static void
+set_prop_translation(
+	LfScene      *self,
+	gint          prop,
+	const gfloat *position
+){
+	ModelProp *p;
+
+	p = &g_array_index(self->props, ModelProp, prop);
+	p->transform.m[12] = position[0];
+	p->transform.m[13] = position[1];
+	p->transform.m[14] = position[2];
+}
+
+gint
+lf_scene_add_model_mesh(
+	LfScene            *self,
+	LfMesh             *mesh,
+	const LfTransform  *engine,
+	gboolean            collide,
+	GError            **error
+){
+	LfTransform identity;
+	g_autoptr(GError) local = NULL;
+	gint index;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), -1);
+	g_return_val_if_fail(mesh != NULL, -1);
+
+	if (engine == NULL) {
+		lf_transform_identity(&identity);
+		engine = &identity;
+	}
+	index = add_prop(self, mesh, engine, collide, &local);
+	if (index < 0)
+		g_propagate_error(error, g_steal_pointer(&local));
+	return index;
+}
+
+gint
+lf_scene_add_named_model(
+	LfScene            *self,
+	const gchar        *name,
+	const LfTransform  *engine,
+	gboolean            collide,
+	GError            **error
+){
+	LfMesh *mesh;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), -1);
+
+	mesh = lf_assets_get_named_model(self->assets, name, error);
+	if (mesh == NULL)
+		return -1;
+	return lf_scene_add_model_mesh(self, mesh, engine, collide, error);
+}
+
+guint
+lf_scene_get_model_count(LfScene *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE(self), 0);
+	return self->props->len;
+}
+
+LfMesh *
+lf_scene_get_model(
+	LfScene     *self,
+	guint        index,
+	LfTransform *engine
+){
+	const ModelProp *prop;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), NULL);
+
+	if (index >= self->props->len)
+		return NULL;
+	prop = &g_array_index(self->props, ModelProp, index);
+	if (engine != NULL)
+		*engine = prop->transform;
+	return prop->mesh;
+}
+
+void
+lf_scene_set_model_visible(
+	LfScene  *self,
+	guint     index,
+	gboolean  visible
+){
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(index < self->props->len);
+
+	g_array_index(self->props, ModelProp, index).visible = visible ? TRUE : FALSE;
+	self->content_serial++;
+}
+
+gint
+lf_scene_get_flat_model(
+	LfScene *self,
+	guint    flat
+){
+	g_return_val_if_fail(LF_IS_SCENE(self), -1);
+	g_return_val_if_fail(flat < self->flats->len, -1);
+
+	return g_array_index(self->flats, Flat, flat).prop;
 }

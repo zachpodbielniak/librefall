@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall assets
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T05:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
 #+version: 0.1.0
 
 * Pieces
@@ -13,6 +13,7 @@
 | =LfVfs=        | =vfs/lf-vfs.h=               | ARENA2 directory plus a stack of mod overlay directories             |
 | =LfAssets=     | =assets/lf-assets.h=         | lazily opened archives; caches for palette, models, images, textures  |
 | =LfModelBatch= | =assets/lf-model-batch.h=    | places ARCH3D models into a libregnum =LrgStaticBatch= in engine space |
+| =LfModelRegistry= | =assets/lf-model-registry.h= | glTF replacement and added models from the overlays (M9) |
 
 Format readers (=src/formats/=) never touch the engine; this layer is where Daggerfall data becomes graylib/libregnum objects.
 
@@ -49,7 +50,7 @@ Window emission: =lf_assets_is_exterior_window()= ports DFU's =ClimateSwaps.IsEx
 
 ** Models
 
-=lf_assets_get_mesh()= decodes ARCH3D models once (with DFU's model fix table applied) and caches them.
+=lf_assets_get_mesh()= decodes ARCH3D models once (with DFU's model fix table applied) and caches them.  When an overlay holds =models/<id>.glb= or =.gltf= (or a file was registered for the id), the store's =LfModelRegistry= converts it into an =LfMesh= in Daggerfall units and that replacement is cached and returned instead, keeping the original for its layout (=lf_mesh_get_original()=); a replacement that fails to load is a warning and the original is used.  =lf_assets_get_flat_model()= gives the model replacing a billboard, =lf_assets_get_named_model()= an added model, =lf_assets_clear_models()= forgets every loaded model.  Replacement materials that bring their own image upload through =lf_assets_get_image_texture()=, cached by material key and dropped by =lf_assets_clear_gpu()=.  See [[file:../mods/models.org][mods/models.org]].
 
 * LfModelBatch
 
@@ -58,6 +59,7 @@ Adds models to an =LrgStaticBatch=:
 - positions and normals converted with =lf_coords_df_to_engine()= (see [[file:../world/coordinates.org][world/coordinates.org]]), then the caller's placement matrix;
 - one material per Daggerfall texture, numbered in order of first use;
 - UV = texel coordinate / original texture size (DFU's V negation is not needed: raylib uploads images top-down);
-- all texture sizes are resolved before anything is added, so a failure adds nothing.
+- all texture sizes are resolved before anything is added, so a failure adds nothing;
+- a replacement model's submesh with its own image (=lf_mesh_get_submesh_image()=) gets a material of its own, keyed by the material key (=lf_model_batch_get_material_key()=; its texture reads =LF_MESH_NO_TEXTURE=), its UVs used as they are and its base colour passed as vertex colours.
 
 =lf_model_batch_upload()= binds each material's texture (a missing texture is a warning, drawn untextured) and uploads the chunks; =lf_model_batch_draw()= draws by layer mask inside the active camera.

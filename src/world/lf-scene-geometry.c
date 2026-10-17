@@ -219,6 +219,9 @@ lf_scene_geometry_add_static_doors(
 	guint added;
 	guint s;
 
+	/* doors are the original model's door faces, even when a mod
+	 * replaced its look (DFU keeps the original's doors too) */
+	mesh = lf_mesh_get_original(mesh);
 	added = 0;
 	for (s = 0; s < lf_mesh_get_submesh_count(mesh); s++) {
 		const LfMeshPoint *pts;
