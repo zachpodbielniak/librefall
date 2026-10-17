@@ -18,6 +18,7 @@ The audio unit (M3, U3.8) lives in =src/audio/= and splits into a headless half 
 | presentation (M4) | =LfMusicPlayer=: HMI -> SMF -> SoundFont synthesis | a SoundFont, MIDI.BSA, an audio device (optional) | [[file:music.org][music.org]] |
 | engine (M4) | =LrgMidiSynth= (vendored TinySoundFont / TinyMidiLoader) | libregnum =feat/midi-synth= | =deps/libregnum/docs/modules/audio/midi-synth.org= |
 | simulation (M4) | =LfAmbience=: random ambient sounds by place, time and weather | a session | [[file:ambience.org][ambience.org]] |
+| simulation (M8) | =LfAnimalSounds=: the animal flats' calls near the player | a session | [[file:animals.org][animals.org]] |
 
 * Flow
 

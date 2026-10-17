@@ -780,6 +780,191 @@ local function performer(move, global)
 	end
 end
 
+-- --- 4. the lever solver (M8, U8.8) ---
+--
+-- The Crux's rotating bridges join its parts only in some arrangements,
+-- and which one a lever leaves depends on the levers pulled before it.
+-- Where the route needs a carry, crux.solver() searches the lever order
+-- breadth first: the walk is saved, every sequence of up to SOLVE_DEPTH
+-- pulls (the levers each arrangement leaves in reach on foot; the same
+-- lever twice in a row undoes itself and is skipped) is played from the
+-- save with the player's own walk and activation, the moved Crux baked
+-- again and the route planned; the sequence whose route carries the
+-- least wins (one with no carry at once), the save is loaded and the
+-- winner played for real.  Within SOLVE_BUDGET pulls; when no order
+-- improves on standing still, nothing is pulled and the old greedy pull
+-- then the carry follow.  The searching walks count in crux.stats
+-- (explored, solves, solved levers), not in walked.
+local SOLVE_DEPTH = 4
+local SOLVE_BUDGET = 40
+local SOLVE_SLOT = "crux-lever-solver"
+-- ticks a load is given to settle
+local SOLVE_SETTLE = 10
+
+-- what a route from where the player stands still carries (metres, the
+-- route's carry cost), with the map it was planned on
+local function carry_score(global)
+	lf.nav.rebake()
+	local m = build_map(global)
+	m.bad = {}
+	m.used = {}
+	local f = feet()
+	local s = lf.nav.region(f.x, f.y, f.z)
+	if s == 0 then
+		return math.huge, m, s
+	end
+	local moves = plan(m, s, "goal", true)
+	if moves == nil then
+		return math.huge, m, s
+	end
+	local cost = 0
+	for _, mv in ipairs(moves) do
+		if mv.kind == "carry" then
+			cost = cost + CARRY_BASE + CARRY_PER_M * dist(m.centre[s] or f, mv.use.stand)
+		end
+	end
+	return cost, m, s
+end
+
+function crux.solver(global)
+	local co = coroutine.create(function()
+		-- drives a performer to its end, a frame at a time
+		local function run(step)
+			while true do
+				local r = step()
+				if r == "done" or r == "failed" then
+					return r
+				end
+				coroutine.yield(nil)
+			end
+		end
+		local function settle()
+			for _ = 1, SOLVE_SETTLE do
+				coroutine.yield(nil)
+			end
+		end
+		-- walks to the lever @id of the current arrangement and pulls it
+		local function pull(id)
+			local _, m, s = carry_score(global)
+			local lever = nil
+			for _, l in ipairs(m.levers) do
+				if l.id == id then
+					lever = l
+				end
+			end
+			if lever == nil or s == 0 then
+				return false
+			end
+			if s ~= lever.region then
+				local path = plan(m, s, lever.region, false)
+				if path == nil then
+					return false
+				end
+				for _, mv in ipairs(path) do
+					if mv.kind ~= "drop" and mv.kind ~= "use" then
+						return false
+					end
+					if run(performer(mv, global)) ~= "done" then
+						return false
+					end
+				end
+			end
+			return run(performer({ kind = "lever", lever = lever }, global)) == "done"
+		end
+		-- from the save: @seq pulled in order
+		local function replay(seq)
+			lf.test.assert(lf.save.load(SOLVE_SLOT), "the lever solver's save loads")
+			settle()
+			for _, id in ipairs(seq) do
+				if not pull(id) then
+					return false
+				end
+			end
+			return true
+		end
+
+		local walked = crux.stats.walked
+		-- a walk that cannot be saved here is not searched (the old pull follows)
+		if not pcall(lf.save.save, SOLVE_SLOT) or not lf.save.exists(SOLVE_SLOT) then
+			log("solver: the walk could not be saved here; no search")
+			return "done"
+		end
+		local base = carry_score(global)
+		local best = { score = base, seq = {} }
+		local queue = { {} }
+		local tried = 0
+		crux.stats.solves = (crux.stats.solves or 0) + 1
+		while #queue > 0 and tried < SOLVE_BUDGET and best.score > 0 do
+			local seq = table.remove(queue, 1)
+			if #seq < SOLVE_DEPTH and replay(seq) then
+				local _, m = carry_score(global)
+				local ids = {}
+				for _, l in ipairs(m.levers) do
+					if l.id ~= seq[#seq] then
+						ids[#ids + 1] = l.id
+					end
+				end
+				for i, id in ipairs(ids) do
+					if tried >= SOLVE_BUDGET or best.score <= 0 then
+						break
+					end
+					-- the arrangement of @seq again for every sibling but the first
+					if i > 1 and not replay(seq) then
+						break
+					end
+					tried = tried + 1
+					local next = {}
+					for k, v in ipairs(seq) do
+						next[k] = v
+					end
+					next[#next + 1] = id
+					if pull(id) then
+						local score = carry_score(global)
+						log(string.format("solver: %s leaves %.0f of carrying (%.0f standing still)",
+						                  table.concat(next, " > "), score, base))
+						if score < best.score then
+							best = { score = score, seq = next }
+						end
+						queue[#queue + 1] = next
+					end
+				end
+			end
+		end
+		crux.stats.explored = (crux.stats.explored or 0) + (crux.stats.walked - walked)
+		crux.stats.walked = walked
+		-- the winner for real (or the walk as it was)
+		lf.test.assert(lf.save.load(SOLVE_SLOT), "the lever solver's save loads")
+		settle()
+		walked = crux.stats.walked
+		if #best.seq > 0 then
+			log(string.format("solver: pulling %s (%d tried) cuts the carrying from %.0f to %.0f",
+			                  table.concat(best.seq, " > "), tried, base, best.score))
+			for _, id in ipairs(best.seq) do
+				if not pull(id) then
+					log("solver: the winning order did not replay at " .. id)
+					break
+				end
+				crux.stats.solved = (crux.stats.solved or 0) + 1
+			end
+		else
+			log(string.format("solver: no lever order (%d tried) improves on %.0f of carrying", tried, base))
+		end
+		lf.save.delete(SOLVE_SLOT)
+		return "done"
+	end)
+	return function()
+		local ok, r = coroutine.resume(co)
+		if not ok then
+			log("solver: " .. tostring(r))
+			return "failed"
+		end
+		if coroutine.status(co) == "dead" then
+			return r or "done"
+		end
+		return nil
+	end
+end
+
 -- a step function crossing the Crux to the object setting @global: at
 -- each decision the map is read again (after a lever, baked again), the
 -- route planned from where the player stands, and its first move made;
@@ -796,6 +981,7 @@ function crux.walk(global)
 	local waiting = 0
 	local listed = false
 	local finished = false
+	local solved = {}
 	return function()
 		if finished then
 			return true
@@ -803,7 +989,7 @@ function crux.walk(global)
 		if crux.stats == nil or decisions == 0 then
 			crux.stats = { walked = 0, drops = 0, teleports = 0, riddles = 0, carries = 0,
 			               carried = 0, retries = 0, levers = 0, doors = 0, flights = 0, flown = 0,
-			               rides = 0 }
+			               rides = 0, solves = 0, solved = 0, explored = 0 }
 		end
 		-- a riddle asked on the way is answered as the player knows it
 		if lf.mainquest.question() ~= nil then
@@ -819,6 +1005,12 @@ function crux.walk(global)
 		if current ~= nil then
 			local r = current.step()
 			if r ~= "done" and r ~= "failed" then
+				return false
+			end
+			if current.move.kind == "solve" then
+				-- the Crux moved (or was loaded back): read it again
+				dirty = true
+				current = nil
 				return false
 			end
 			if r == "failed" then
@@ -851,9 +1043,10 @@ function crux.walk(global)
 				local s = crux.stats
 				log(string.format("crossed: walked %.0f m, %d drops, %d doors, %d teleporters, " ..
 				                  "%d riddles, %d levers, %d rides, %d flights (%.0f m), " ..
-				                  "%d carries (%.0f m)", s.walked, s.drops, s.doors, s.teleports,
+				                  "%d carries (%.0f m); the lever solver: %d searches, %d levers " ..
+				                  "in order, %.0f m explored", s.walked, s.drops, s.doors, s.teleports,
 				                  s.riddles, s.levers, s.rides, s.flights, s.flown, s.carries,
-				                  s.carried))
+				                  s.carried, s.solves, s.solved, s.explored))
 				lf.test.assert(lf.quest.global(global), "the Crux's last object set global " .. global)
 				finished = true
 				return true
@@ -909,8 +1102,14 @@ function crux.walk(global)
 		local moves = plan(map, start, "goal", true)
 		lf.test.assert(moves ~= nil and #moves > 0, "a route through the Crux")
 		local move = moves[1]
+		if move.kind == "carry" and not solved[start] and #map.levers > 0 then
+			-- M8 (U8.8): first work out the levers' order, once per region
+			solved[start] = true
+			current = { move = { kind = "solve" }, from = start, step = crux.solver(global) }
+			return false
+		end
 		if move.kind == "carry" then
-			-- first pull the levers in reach on foot
+			-- then pull the levers in reach on foot
 			local lever, lever_moves = nil, nil
 			for _, l in ipairs(map.levers) do
 				if not pulled[l.id] then

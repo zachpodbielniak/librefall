@@ -98,6 +98,8 @@ static const struct {
 	{ "skills", "Skills", "interface" },
 	{ "reputation", "Reputation", "interface" },
 	{ "achievements", "Achievements", "interface" },
+	{ "map-pin", "Map pin here", "interface" },
+	{ "sense-pulse", "Dungeon sense", "interaction" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

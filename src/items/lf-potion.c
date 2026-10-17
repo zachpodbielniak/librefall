@@ -616,6 +616,28 @@ lf_potion_brew(
 		}
 		g_ptr_array_add(held, g_object_ref(item));
 	}
+	/* M8 (U8.8): the potion maker's ingredient checks: a stack given n
+	 * times must hold n units (the cauldron takes one per entry), so a
+	 * mix never spends ingredients the player does not have */
+	for (i = 0; i < held->len; i++) {
+		LfItem *item;
+		gint uses;
+		guint j;
+
+		item = LF_ITEM(g_ptr_array_index(held, i));
+		uses = 0;
+		for (j = 0; j < held->len; j++)
+			uses += g_ptr_array_index(held, j) == (gpointer)item ? 1 : 0;
+		if (uses > MAX(lf_item_get_stack_count(item), 1)) {
+			g_autofree gchar *name = NULL;
+
+			name = lf_item_get_name(item);
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+			            "you have %d %s, not the %d the cauldron holds",
+			            MAX(lf_item_get_stack_count(item), 1), name, uses);
+			return NULL;
+		}
+	}
 
 	/* --- the match and its price --- */
 	key = lf_potion_find_recipe(registry, held);

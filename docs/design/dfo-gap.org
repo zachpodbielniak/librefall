@@ -65,9 +65,9 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Pickup feed | =ui/pickupFeed.js= | missing | MIT | - | S | 8 |
 | Hit numbers, damage flash | =ui/hitNumbers.js=, =damageFlash.js= | missing | MIT | - | S | 8 |
 | Interaction mode wheel | =ui/modeWheel.js= | missing | MIT | - | S | 8 |
-| Map waypoints (personal) | =map/mapWaypoints.js= | missing | MIT | - (party / guild: server) | S | 8 |
-| Way-out compass in dungeons | =wayOut.js=, =Delve-Arc= | missing | MIT | - | S | 8 |
-| Dungeon sense pulse and lever echo | =dungeon/dungeonSense.js=, =dungeonEcho.js= | missing | MIT | - | S | 8 |
+| Map waypoints (personal) | =map/mapWaypoints.js= | done (U8.8, [[file:../explore/map-pins.org][explore/map-pins.org]]) | MIT | - (party / guild: server) | S | 8 |
+| Way-out compass in dungeons | =wayOut.js=, =Delve-Arc= | done (U8.8, [[file:../explore/way-out.org][explore/way-out.org]]) | MIT | - | S | 8 |
+| Dungeon sense pulse and lever echo | =dungeon/dungeonSense.js=, =dungeonEcho.js= | done (U8.8, [[file:../explore/dungeon-sense.org][explore/dungeon-sense.org]]) | MIT | - | S | 8 |
 | Tutorials (first-use popups, revisitable menu) | =Tutorials=, =tutorials.js= | missing: =_TUTOR__= only; =lrg= =src/tutorial/= unused | MIT (rewrite text) | - | M | 8 |
 | Loading screens with own screenshots, gallery | =Loading-Screens=, =shotGallery.js= | partial: plain text, F11 shots | MIT | - | S | 8 |
 | Save thumbnails | =save/saveSlots.js= | partial: no screenshot written | MIT | - | S | 8 |
@@ -78,10 +78,10 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Render scale | =renderScale.js= | missing (retro target is the base) | MIT | - | S | 8 |
 | Keybinding groups, mod-registered actions | =inputActions.js= | partial: live rebind with conflicts | MIT | - | S | 8 |
 | Gamepad glyphs and cursor assist | =padGlyphs.js=, =padCursor.js= | partial: bindings, sticks, pointer | MIT | - | M | 8 |
-| Bulletin board activation (base game) | =bulletinBoard.js= | missing (base-game gap) | MIT | - | S | 8 |
-| Mages Guild library bookshelf (base game) | =bookshelf.js= | missing (M6 left) | MIT | - | S | 8 |
-| Potion maker ingredient checks (base game) | - | partial (M6 left) | MIT | - | S | 8 |
-| Animal flats' sounds near the player (base game) | =animalAmbience.js= | missing: clips named, no player | MIT | - | S | 8 |
+| Bulletin board activation (base game) | =bulletinBoard.js= | done (U8.8, [[file:../interact/bulletin-boards.org][interact/bulletin-boards.org]]) | MIT | - | S | 8 |
+| Mages Guild library bookshelf (base game) | =bookshelf.js= | done (U8.8, [[file:../economy/furniture.org][economy/furniture.org]]) | MIT | - | S | 8 |
+| Potion maker ingredient checks (base game) | - | done (U8.8: units per stack) | MIT | - | S | 8 |
+| Animal flats' sounds near the player (base game) | =animalAmbience.js= | done (U8.8, [[file:../audio/animals.org][audio/animals.org]]) | MIT | - | S | 8 |
 | Enhanced (Plus) skin: every window modern, live switch | =ui/enhanced/*=, =uiSkin.js= | partial: modern skin, fewer windows, restart to switch | MIT | - | L | 14 |
 | Held map, one map with world / town / dungeon tabs | =Held-Map-Arc=, =Enhanced-Maps-Arc= | missing | MIT (held-map art: confirm) | art | L | 10 |
 | 3D automap inked on parchment | =Dungeon-Map-3D= | partial: DFU 3D automap | MIT | lrg | M | 10 |
@@ -319,7 +319,7 @@ Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraf
 | Script the player completely, "play itself" | =lf.player=, =lf.agent= | 8 |
 | Macros that run any =LrgScripting= code, loops that never take the main thread | macros, coroutine scheduler | 8 |
 | Built-in mods for common things | =data/mods/= | 8, later milestones add |
-| Brighter, more colourful, calmer looks | colour and brightness presets | 8 (presets), 14 (grading) |
+| Brighter, more colourful, calmer looks | colour and brightness presets | 8: presets and the grade done (U8.8, [[file:../look/colour.org][look/colour.org]]) |
 | Profiles to run several characters | =--profile= | 8 (local), 16 (multiboxing) |
 | Morrowind assets | readers, then bodies, arms, weapons, gear | 9, 14 |
 | DFO's map and travel system | map tabs, held map, travel view, roads, autopilot | 10 |

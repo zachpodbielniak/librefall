@@ -1,0 +1,75 @@
+#+title: Colour and brightness
+#+description: LfColourGrade: the colour presets, the colour.* options, the 3D view graded through libregnum's LrgColorGrade, the ambient floor of dungeons and nights, the Look page and lf.look
+#+authors: Zach Podbielniak
+#+categories: librefall look m8
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daggerfall is dark: dungeons need a torch, nights are near black and the palette is strong.  M8 (U8.8) offers brighter, calmer looks without changing the base game: a preset gives the 3D view a colour grade and raises the least ambient light of dungeons and nights; the options adjust the preset.  The HUD and the windows are never graded.
+
+| Part | Where | What |
+|------+-------+------|
+| =LfColourGrade=, =LfColourPreset= | =src/look/lf-colour-grade.h= | the presets, the options' adjustment, the mapping onto the effect, the floor |
+| =LrgColorGrade= | libregnum, =src/postprocess/effects/lrg-color-grade.h= | the grade itself: a GLSL 330 shader and its CPU reference ([[file:../../deps/libregnum/docs/modules/postprocess/effects.org][libregnum: postprocess/effects.org]]) |
+| the 3D view | =src/game/lf-game-look.c= | a render target of the window's size while the grade is not the identity |
+| the floor | =src/world/lf-lighting.c= | the ambient after =PlayerAmbientLight='s target |
+| the Look page | =src/ui/windows/lf-ui-options-window.c= | the options window's seventh page |
+| =lf.look= | =src/scripting/lf-script-api-look.c= | reading the look from scripts |
+
+* The presets
+
+=colour.preset= picks one; =classic= is the default and the identity (the base game's look, no floor).  The values are librefall's own.
+
+| Preset | Exposure (stops) | Saturation | Warmth | Gamma | Contrast | Dungeon floor | Night floor | The look |
+|--------+------------------+------------+--------+-------+----------+---------------+-------------+----------|
+| =classic= | 0 | 1 | 0 | 1 | 1 | 0 | 0 | the base game |
+| =bright= | 0.35 | 1.05 | 0.05 | 1.3 | 1 | 0.38 | 0.30 | brighter midtones; dungeons and nights lit enough to walk without a torch |
+| =soft= | 0.15 | 0.8 | 0.15 | 1.15 | 0.88 | 0.2 | 0.15 | calmer: less contrast and colour, warmer |
+| =vivid= | 0.1 | 1.35 | 0 | 1.05 | 1.12 | 0.08 | 0.05 | stronger colour and contrast |
+
+* The options
+
+The =colour.*= options adjust the preset; at their defaults they keep it as it is ([[file:../manual/options.org][manual/options.org]]):
+
+| Option | Default | Range | Applied |
+|--------+---------+-------+---------|
+| =colour.preset= | =classic= | =classic=, =bright=, =soft=, =vivid= | the base values |
+| =colour.exposure= | 0 | -2 .. 2 | added (stops) |
+| =colour.saturation= | 1 | 0 .. 2 | multiplied |
+| =colour.warmth= | 0 | -1 .. 1 | added, clamped to -1 .. 1 |
+| =colour.gamma= | 1 | 0.5 .. 2.5 | multiplied |
+| =colour.contrast= | 1 | 0.5 .. 1.5 | multiplied |
+| =colour.dungeon-ambient-floor= | 0 | 0 .. 1 | the higher of it and the preset's |
+| =colour.night-ambient-floor= | 0 | 0 .. 1 | the higher of it and the preset's |
+
+=lf_colour_grade_new_from_config()= reads them every frame (a few properties), so the Look page's changes show at once.  The older =enhancements.dungeon-ambient-light-scale= and =enhancements.night-ambient-light-scale= (Daggerfall Unity's scales, which can only darken) stay as they were; the floor applies after them.
+
+* The grade of the 3D view
+
+=lf_colour_grade_configure()= maps the look onto an =LrgColorGrade=: exposure, saturation, contrast, gamma on every channel and the warmth as the temperature; tint, lift and gain stay neutral.  The grade's steps (libregnum's documentation lists them) are: exposure, white balance (warmth scales red up and blue down, so black stays black), lift, gamma and gain, contrast around the middle grey, saturation against the Rec. 709 luminance.
+
+The game window draws the 3D pass (sky, world, effects, beacons) into a render texture of the window's size while the look is not the identity (=lf_game_look_target_size()=), and draws it to the screen through the grade's shader before the HUD (=lf_game_look_draw_view()=).  With =video.retro-mode= the retro mode's own low-resolution target is graded the same way.  The identity look keeps the classic direct path: no target, no shader, nothing changes for a plain run.  Without GLSL 330 the shader does not compile; the view is then drawn ungraded (a warning is logged once).
+
+* The ambient floor
+
+=lf_colour_grade_apply_floor()= raises each channel of the ambient light to the floor: the dungeon floor in dungeons, the night floor outside at night; interiors keep their own light (lit interiors and Daggerfall Unity's ambient-lit ones).  =LfLighting= applies it to the ambient target it works out each update (=PlayerAmbientLight.UpdateAmbientLight=), before the fade between dungeon zones, so special and castle zones are raised too.  A floor of about 0.35 lets a player walk a dungeon without a torch; the torch still burns (=enhancements.player-torch-light-scale= turns it down).
+
+* The Look page
+
+The options window's seventh page, *Look*, holds the preset (stepped like every choice), brightness (=colour.exposure=), gamma, contrast, colour strength (=colour.saturation=), warmth, the two floors, and the exploration aids' switches ([[file:../explore/00_index.org][explore/]]): the way-out compass, the dungeon sense, its cooldown and the lever echo.
+
+* Scripts
+
+=lf.look= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =presets()=, =preset()=, =set_preset(nick)=, =grade([nick])=, =identity()=, =apply(r, g, b)=, =ambient()=.  The options themselves are =colour.*= keys of =lf.config_get= / =lf.config_set=.
+
+* Tests
+
+=tests/test-look.c=: every preset's parameters and their mapping onto =LrgColorGrade= (classic is the identity of the effect and of every sample colour; bright lifts a dark grey and keeps black; soft calms and warms; vivid strengthens), the options adjusting a preset, YAML nicks and a refused one, the floor in every space, the lighting's ambient in the fixture's dungeon with the bright preset and an explicit floor, =lf.look= in Lua.  libregnum's =tests/test-postprocess.c= checks the grade's arithmetic.  =tests/window/m8-look.lua= photographs every preset in a dungeon and outside.
+
+* Limits
+
+- The grade is one full-screen pass of the 3D view; the HUD is not graded (by design: its art keeps its colours).
+- =LrgPostProcessor= itself still has no render targets of its own (its capture is a stub upstream): the game draws its own target and uses the effect directly.

@@ -13,7 +13,7 @@ M2's interior builder leaves furniture actions to gameplay ([[file:../world/inte
 | Model | Building | Furniture |
 |-------+----------+-----------|
 | 41000 + a shelf index (5, 6, 11 .. 19, 26, 28, 29, 31, 35 .. 37, 40 .. 42, 44, 46 .. 49, 808) | a shop | shop shelves (=LF_CONTAINER_KIND_SHOP_SHELVES=) |
-| the same | a library, guild hall or temple | bookshelves (the book reader's, not the economy's) |
+| the same | a library, guild hall or temple | bookshelves (=lf_economy_furniture_is_bookshelf()=, M8; below) |
 | the same | the player's house | a private container (storage) |
 | model id / 100 = 418, or 41000 + a house container index (3, 4, 7, 8, 27, 32 .. 35, 37, 38, 50, 51) | any | a private container (=LF_CONTAINER_KIND_HOUSE_CONTAINER=) |
 
@@ -26,5 +26,7 @@ The activation ray hits static geometry; the economy's =activate= handler (prior
 - shop shelves of an open shop: the =trade-requested= signal (=LF_TRADE_MODE_BUY=, the shop's key): the windows open the trade window on the shop's stock;
 - shop shelves of a closed shop: a container showing the shop's stock opens (=lf_session_open_container()=, the loot window); what the player takes leaves the stock (the =item-picked-up= hook).  The crime unit decides what taking from a closed shop means;
 - a private container: stocked once a day (=StockHouseContainer=: one group of the building type's list for the model's record, items while a halving chance holds), a "private property" line from TEXT.RSC on the HUD, then the container opens; an empty one does nothing.  In the player's own house it is storage that keeps what is put in, never restocked.
+
+- a bookshelf (M8, U8.8; Daggerfall Unity's =DaggerfallBookshelf=, by way of Daggerfall Online's =bookshelf.js=): a library's shelves are open to all; a guild hall's or temple's only when the building's guild lets the player's rank into its library (=lf_economy_bookshelf_allowed()=, =lf_guild_can_access_library()=), else "Only members of sufficient rank may read these books." on the message line.  Allowed, the =bookshelf-opened= signal names the shelf; =lf_economy_get_bookshelf_books()= gives its books: up to ten draws of the book catalog (=LF_ECONOMY_BOOKSHELF_CAPACITY=, the economy's random stream), a draw without a title dropped, drawn once per shelf and kept while the game runs (not saved, as DFU mints them per shelf).  The windows show them one box at a time, the title with Read (the book reader), Previous, Next and Close; a shelf with nothing to read says so.
 
 Private containers are saved with the economy; shelf containers are views of the shop's stock and are rebuilt.  The containers are not part of =LfLootSystem='s list (no pick box, no billboard): the activation handler finds them.

@@ -1,0 +1,13 @@
+#+title: Exploration aids
+#+description: The exploration aids of M8: personal map pins, the way-out compass, the dungeon sense pulse and the lever echo
+#+authors: Zach Podbielniak
+#+categories: librefall explore m8
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+The exploration aids arrived in M8 (unit U8.8, [[file:../design/m8-contract.org][m8-contract.org]]); all of them are off or unused in a plain run.  Their HUD parts are =LfUiExplore= (=src/ui/windows/explore/lf-ui-explore.h=: the compass marks, the pin's label, the keys' messages).
+
+- [[file:map-pins.org][map-pins.org]]: =LfMapPins=: named pins on the travel map and the automaps, the chosen pin's beacon and compass mark, the save section =map-pins=
+- [[file:way-out.org][way-out.org]]: the way-out compass: the nearest dungeon exit along the walk grid's path
+- [[file:dungeon-sense.org][dungeon-sense.org]]: =LfDungeonSense=: the sense pulse (doors, mechanisms and items through walls, with a cooldown) and the lever echo (what a lever moved)

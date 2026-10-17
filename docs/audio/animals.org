@@ -1,0 +1,30 @@
+#+title: Animal sounds
+#+description: LfAnimalSounds: the calls of the animal flats (TEXTURE.201) near the player, ported from Daggerfall Unity's AddAnimalAudioSource and PlayRandomlyIfPlayerNear
+#+authors: Zach Podbielniak
+#+categories: librefall audio m8
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Horses, cows, pigs, cats and dogs in towns and dungeons call now and then while the player is near.  Ported from Daggerfall Unity (=GameObjectHelper.AddAnimalAudioSource=, =DaggerfallAudioSource.PlayRandomlyIfPlayerNear=) by way of Daggerfall Online's =animalAmbience.js= (both MIT, [[file:../licenses.org][licenses.org]]); a base-game leftover (M8, U8.8): the clips had names since M3 but nothing played them.
+
+* How
+
+| Record of TEXTURE.201 | Call (DAGGER.SND) |
+|-----------------------+-------------------|
+| 0, 1 | horse (99) |
+| 3, 4 | cow (103) |
+| 5, 6 | pig (102) |
+| 7, 8 | cat (101) |
+| 9, 10 | dog (100) |
+| 2 (camel), 11 (seagull), others | none |
+
+Every classic update (=LF_ANIMAL_SOUNDS_TICK=, 1/16 s) each animal flat with a call within =LF_ANIMAL_SOUNDS_MAX_DISTANCE= (768 classic units, 19.2 m) of the player rolls the classic random number (0 .. 32767); a roll of 100 or less plays its call at the flat (=lf_session_play_sound()=): about one call in twenty seconds per animal.  The flats are those of the active dungeon or interior, or of every loaded exterior pixel (their scene's origin added).
+
+Deviation: DFU rolls with the classic random stream the whole game shares.  =LfAnimalSounds= has its own =LfRandom= seeded from the session's seed, so the animals change no other random stream (shop stock, loot, enemies stay as they were).  The calls count as ambient sounds (=lf_ambience_clip_is_ambient()=), so tests that count sounds skip them as they skip =LfAmbience='s.
+
+* Tests
+
+=tests/test-base-leftovers.c=: =/base-leftovers/animals/table= (the record table) and =/base-leftovers/animals/calls= (invented TEXTURE.201 animals in the fixture dungeon: a dog in reach, a mute camel, a cat beyond reach; only the dog calls, a fair number of times in ten minutes, every call positional; no time plays nothing; the same seed calls the same).

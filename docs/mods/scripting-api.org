@@ -714,6 +714,38 @@ A mod's own settings (declared in its =mod.yaml=); =mod= defaults to the calling
 | =on_setting(function [, priority])= | a handler id | =function(name)= on every change of the calling mod's settings (=mod-setting-changed=); =lf.off(id)= removes it |
 | =open_settings([mod])= | boolean | opens the settings window (windowed game) |
 
+** lf.look (=src/scripting/lf-script-api-look.c=, M8 U8.8; [[file:../look/colour.org][look/colour.org]])
+
+The look of the 3D view (headless too).  The options are =colour.*= keys of =lf.config_get= / =lf.config_set=.
+
+| Function | Returns |
+|----------+---------|
+| =presets()= | ="classic,bright,soft,vivid"= |
+| =preset()=, =set_preset(nick)= | =colour.preset='s nick; sets it (an unknown nick raises) |
+| =grade([nick])= | ="exposure,saturation,warmth,gamma,contrast,dungeon_floor,night_floor"= of the configured look, or of a preset alone |
+| =identity()= | the 3D view is drawn unchanged |
+| =apply(r, g, b)= | ="r,g,b"=: the colour the view shows for a colour (0 .. 1) |
+| =ambient()= | ="r,g,b"=: the lighting's ambient now, the floor included |
+
+** lf.explore (=src/scripting/lf-script-api-explore.c=, M8 U8.8; [[file:../explore/00_index.org][explore/]])
+
+Map pins, the way out, the dungeon sense and the lever echo.  The HUD functions need the windowed game (=LF_ERROR_UNSUPPORTED= headless).
+
+| Function | Returns |
+|----------+---------|
+| =pin_add(name, map_x, map_y)=, =pin_here([name])= | a location pin, a pin where the player stands: its id (refusals raise) |
+| =pin_remove(id)=, =pin_rename(id, name)= | booleans (renaming refusals raise) |
+| =pin_toggle(map_x, map_y, name)= | the travel map's click: the new id, 0 when a pin was removed |
+| =pins()=, =pin_count()=, =pin(id)= | ids oldest first (="1,2,5"=), how many, ="name\tmap_x\tmap_y\tspace\tx,y,z"= (an unknown id raises) |
+| =pin_choose(id)=, =pin_chosen()= | chooses the beacon's pin (0: none), the chosen id |
+| =pin_position(id)= | ="x,y,z"= where the pin is from this space, =nil= when not in reach |
+| =pin_label()=, =pin_mark()= | the HUD's label (=nil= hidden), the compass mark 0 .. 1 (-1 hidden) |
+| =travel_pin()=, =travel_pin_marks()= | pins or unpins the travel map's selected location; the pin marks it shows |
+| =way_out()=, =way_out_mark()= | ="distance,bearing,walkable,x,y,z"= (an empty string outside dungeons); the compass mark 0 .. 1 (-1 hidden) |
+| =pulse()= | ="ok"= or the refusal's text |
+| =sense_marks()=, =sense_left()=, =sense_cooldown()= | ="kind x y z;..."= nearest first; seconds shown; seconds to wait |
+| =echo(load_id)=, =echoes()=, =echo_text()= | an echo mark on an object (boolean); the marks shown; the echo's message or =nil= |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

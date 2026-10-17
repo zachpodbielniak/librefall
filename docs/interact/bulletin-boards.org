@@ -1,0 +1,24 @@
+#+title: Bulletin boards
+#+description: LfBulletinBoards: the towns' bulletin boards: the board model found again by its centre, the reach, the town's name and the posted news
+#+authors: Zach Podbielniak
+#+categories: librefall interact m8
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daggerfall's towns stand bulletin boards in their streets; activating one shows the town's name and the news posted there.  Ported from Daggerfall Unity's =PlayerActivate.ActivateBulletinBoard= and =RMBLayout='s board model by way of Daggerfall Online's =bulletinBoard.js= (both MIT, [[file:../licenses.org][licenses.org]]); a base-game leftover of the parity audit (M8, U8.8).
+
+* How
+
+1. The location builder (=src/world/lf-location-builder.c=) records the centre of every placed model 41739 (=LF_SCENE_BULLETIN_BOARD_MODEL_ID=, its mesh's bounds through the model's transform) as a scene marker =LF_SCENE_MARKER_BULLETIN_BOARD= of the pixel scene.
+2. =LfBulletinBoards= (the session's, =lf_bulletin_boards_attach()=) handles the =activate= hook (consumable): a hit on static geometry outside within =LF_BULLETIN_BOARD_REACH= (2 m) of a board's centre (=lf_bulletin_board_find()=, every loaded pixel) is a board.
+3. A board further from the eye than a person's reach (=LF_ACTIVATION_NPC_DISTANCE=, 256 classic units, twice a door's) still spends the click and says "You are too far away..." (DFU tests the distance apart from the ray, as here).
+4. In reach: =lf_bulletin_board_compose()= makes the text, the town's name centred, then, when something is posted, a blank line and the news; signal =read= carries the lines and the windows show them in a message box (=LfUiExplore=).
+
+The news is =lf_talk_manager_get_bulletin_news()= (DFU =GetNewsOrRumorsForBulletinBoard=): the rumour mill's first general rumour of the current region, the messages meant for signs included (rumours flagged 1, which townsfolk never tell), its macros expanded as townsfolk's news are.  A town with nothing posted still shows its name.
+
+* Tests
+
+=tests/test-base-leftovers.c=: =/base-leftovers/board/compose= (the name alone, with news, no name) and =/base-leftovers/board/read= (a board marker in the fixture town's pixel scene: found at its centre, not beside it; read in reach with the town's name, then with the first general rumour of the region, a sign's notice before a later piece of news, another region's skipped; too far: the refusal and the click spent; not a board: the activation goes on; through the =activate= hook).

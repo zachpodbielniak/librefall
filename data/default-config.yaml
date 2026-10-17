@@ -309,6 +309,40 @@ achievements:
   # Count achievements (quests, guilds, exploration, combat, the story, the endings) for the character and the account; the achievements window lists them either way (M8)
   enabled: true
 
+colour:
+  # The look of the 3D view: classic (the base game's colours and darkness), bright (brighter, with light in dungeons and at night: no torch needed), soft (calmer and warmer) or vivid (stronger colours); the other colour options adjust it (M8) [classic, bright, soft, vivid]
+  preset: classic
+  # Brightness of the 3D view in stops, added to the preset's (one stop doubles; 0 keeps the preset's) (M8) [-2 .. 2]
+  exposure: 0
+  # Colour strength of the 3D view, times the preset's (0 grey, 1 keeps the preset's) (M8) [0 .. 2]
+  saturation: 1
+  # Warmth of the 3D view, added to the preset's (-1 cool .. 1 warm; 0 keeps the preset's) (M8) [-1 .. 1]
+  warmth: 0
+  # Gamma of the 3D view, times the preset's (above 1 brightens the midtones and keeps black and white; 1 keeps the preset's) (M8) [0.5 .. 2.5]
+  gamma: 1
+  # Contrast of the 3D view, times the preset's (1 keeps the preset's) (M8) [0.5 .. 1.5]
+  contrast: 1
+  # The least ambient light in dungeons, 0 .. 1 of white (0: classic darkness; about 0.35 needs no torch); the higher of this and the preset's applies (M8) [0 .. 1]
+  dungeon-ambient-floor: 0
+  # The least ambient light outside at night, 0 .. 1 of white (0: classic nights); the higher of this and the preset's applies (M8) [0 .. 1]
+  night-ambient-floor: 0
+
+explore:
+  # In dungeons, a green mark on the compass towards the nearest exit along the walk grid's path (M8)
+  way-out-compass: false
+  # The sense-pulse action briefly shows the doors, mechanisms and items near the player through walls, in dungeons and interiors (M8)
+  sense-pulse: false
+  # Metres the sense pulse reaches (M8) [2 .. 100]
+  sense-radius: 25
+  # Seconds the sense pulse shows what it found (M8) [0.5 .. 60]
+  sense-seconds: 6
+  # Seconds of game time before the sense pulse can be used again (M8) [0 .. 3600]
+  sense-cooldown: 30
+  # When a lever or switch is used, mark what it moved (through walls) and say where (M8)
+  lever-echo: false
+  # Seconds the lever echo marks what moved (M8) [0.5 .. 60]
+  lever-echo-seconds: 5
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null
@@ -385,6 +419,7 @@ input:
   look-down: ["Delete"]
   look-up: ["Insert"]
   macros: ["O"]
+  map-pin: ["Slash"]
   mode-grab: ["F2"]
   mode-info: ["F3"]
   mode-steal: ["F1"]
@@ -407,6 +442,7 @@ input:
   rest: ["R"]
   run: ["LeftShift"]
   screenshot: ["F11"]
+  sense-pulse: ["Backslash"]
   skills: ["Comma"]
   slide: ["LeftAlt"]
   sneak: ["LeftControl"]

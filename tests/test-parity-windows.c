@@ -15,6 +15,7 @@
  */
 
 #include <librefall.h>
+#include "items/lf-items-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -343,11 +344,32 @@ test_book_catalog(
 	id = lf_book_catalog_resolve_item(vfs, item);
 	g_assert_true(id == 3 || id == 7);
 	g_assert_cmpint(lf_book_catalog_resolve_item(vfs, item), ==, id);
+	/* M8 (U8.8): named by its title, not the template's "Book" */
+	g_assert_cmpstr(lf_item_get_custom_name(item), ==, id == 3 ? "A Test Of Pages" : "Short Notes");
 	{
 		g_autoptr(LfItem) sword = NULL;
 
 		sword = lf_item_new(lf_session_get_item_templates(t->session), LF_ITEM_GROUP_WEAPONS, 3, NULL);
 		g_assert_cmpint(lf_book_catalog_resolve_item(vfs, sword), ==, -1);
+		g_assert_false(lf_book_catalog_name_item(vfs, sword, 3));
+	}
+	/* a book whose file has no title keeps the template's name */
+	{
+		g_autoptr(LfItem) untitled = NULL;
+		static const gchar page[] = "No title here." "\x00";
+		const gchar *pages[1];
+		gsize lengths[1];
+
+		pages[0] = page;
+		lengths[0] = sizeof(page) - 1;
+		write_book(t->world.arena2, 9, "", pages, lengths, 1);
+		untitled = lf_item_new(lf_session_get_item_templates(t->session), LF_ITEM_GROUP_BOOKS, 0, &error);
+		lf_item_set_message(untitled, 9);
+		g_assert_cmpint(lf_book_catalog_resolve_item(vfs, untitled), ==, 9);
+		g_assert_null(lf_item_get_custom_name(untitled));
+		g_assert_false(lf_book_catalog_name_item(vfs, untitled, 9));
+		/* a missing file names nothing either */
+		g_assert_false(lf_book_catalog_name_item(vfs, untitled, 200));
 	}
 }
 

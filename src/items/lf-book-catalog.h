@@ -289,6 +289,36 @@ lf_book_catalog_resolve_item(
 	LfItem *item
 );
 
+/**
+ * lf_book_catalog_name_item:
+ * @vfs: the data
+ * @item: a book item
+ * @id: its book id
+ *
+ * M8 (U8.8): names @item by the title of book @id's file (the book
+ * reader's title).  A file without a title, or no file, leaves the name
+ * alone (the template's "Book").
+ *
+ * Returns: %TRUE when the item was named
+ */
+gboolean
+lf_book_catalog_name_item(
+	LfVfs  *vfs,
+	LfItem *item,
+	gint    id
+);
+
+/**
+ * lf_book_catalog_attach_naming:
+ * @session: an #LfSession
+ *
+ * M8 (U8.8): after every pickup and load, the player's books without a
+ * name (made without the catalog) are resolved and named by their
+ * titles (lf_book_catalog_resolve_item()).  Once per session.
+ */
+void
+lf_book_catalog_attach_naming(LfSession *session);
+
 G_END_DECLS
 
 #endif /* LF_BOOK_CATALOG_H */

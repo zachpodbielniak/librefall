@@ -60,7 +60,7 @@ A book item carries its book in its message (the low byte is the id, as =lf_book
 
 * Limits
 
-- Book items are still named by their template ("Book"), not by the book's title (DFU's =ItemHelper.GetItemName=).  Shop and house books carry their file's price (above); loot books keep the template price.  The reader shows the title.
+- Since M8 (U8.8) every book item is named by its title (DFU's =ItemHelper.GetItemName=): the catalog's books when they are made (shops, houses, loot), and books made without the catalog (older saves' loot, quest items, scripts) through =lf_book_catalog_resolve_item()= and =lf_book_catalog_name_item()= when the player picks them up, loads a save or reads them (=lf_book_catalog_attach_naming()=).  A file without a title keeps the template's "Book".  The library bookshelves draw only titled books ([[file:../economy/furniture.org][economy/furniture.org]]).
 - Daggerfall Unity's book replacements and images (=Text/Books/BookImages=) are DFU mod content and not read.
 
 * Tests

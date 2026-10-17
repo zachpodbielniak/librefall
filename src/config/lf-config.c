@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "saves", "mods", "debug", NULL
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "saves", "mods", "debug", NULL
 };
 
 enum {
@@ -190,6 +190,25 @@ enum {
 	/* achievements: (M8, U8.5) */
 	PROP_ACHIEVEMENTS_ENABLED,
 
+	/* colour: (M8, U8.8) */
+	PROP_COLOUR_PRESET,
+	PROP_COLOUR_EXPOSURE,
+	PROP_COLOUR_SATURATION,
+	PROP_COLOUR_WARMTH,
+	PROP_COLOUR_GAMMA,
+	PROP_COLOUR_CONTRAST,
+	PROP_COLOUR_DUNGEON_AMBIENT_FLOOR,
+	PROP_COLOUR_NIGHT_AMBIENT_FLOOR,
+
+	/* explore: (M8, U8.8) */
+	PROP_EXPLORE_WAY_OUT_COMPASS,
+	PROP_EXPLORE_SENSE_PULSE,
+	PROP_EXPLORE_SENSE_RADIUS,
+	PROP_EXPLORE_SENSE_SECONDS,
+	PROP_EXPLORE_SENSE_COOLDOWN,
+	PROP_EXPLORE_LEVER_ECHO,
+	PROP_EXPLORE_LEVER_ECHO_SECONDS,
+
 	/* saves: */
 	PROP_SAVES_DIR,
 	PROP_SAVES_AUTOSAVE,
@@ -322,7 +341,11 @@ static const DefaultBinding default_bindings[] = {
 	{ "reputation",               { "Period", NULL } },
 	{ "achievements",             { "Semicolon", NULL } },
 	/* M8 (U8.6): the developer console (with debug.console) */
-	{ "console",                  { "Grave", NULL } }
+	{ "console",                  { "Grave", NULL } },
+	/* M8 (U8.8): a map pin where the player stands, the dungeon sense
+	 * pulse (only with explore.sense-pulse) */
+	{ "map-pin",                  { "Slash", NULL } },
+	{ "sense-pulse",              { "Backslash", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -2091,6 +2114,149 @@ lf_config_class_init(LfConfigClass *klass)
 		"Count achievements (quests, guilds, exploration, combat, the story, the endings) for the "
 		"character and the account; the achievements window lists them either way (M8)",
 		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:colour-preset:
+	 *
+	 * The colour and brightness preset of the 3D view.
+	 */
+	properties[PROP_COLOUR_PRESET] = g_param_spec_enum("colour-preset", NULL,
+		"The look of the 3D view: classic (the base game's colours and darkness), bright "
+		"(brighter, with light in dungeons and at night: no torch needed), soft (calmer and "
+		"warmer) or vivid (stronger colours); the other colour options adjust it (M8)",
+		LF_TYPE_COLOUR_PRESET, LF_COLOUR_PRESET_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:colour-exposure:
+	 *
+	 * Exposure added to the preset's, in stops.
+	 */
+	properties[PROP_COLOUR_EXPOSURE] = g_param_spec_double("colour-exposure", NULL,
+		"Brightness of the 3D view in stops, added to the preset's (one stop doubles; 0 keeps "
+		"the preset's) (M8)",
+		-2.0, 2.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:colour-saturation:
+	 *
+	 * Saturation multiplying the preset's.
+	 */
+	properties[PROP_COLOUR_SATURATION] = g_param_spec_double("colour-saturation", NULL,
+		"Colour strength of the 3D view, times the preset's (0 grey, 1 keeps the preset's) (M8)",
+		0.0, 2.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:colour-warmth:
+	 *
+	 * Warmth added to the preset's.
+	 */
+	properties[PROP_COLOUR_WARMTH] = g_param_spec_double("colour-warmth", NULL,
+		"Warmth of the 3D view, added to the preset's (-1 cool .. 1 warm; 0 keeps the preset's) (M8)",
+		-1.0, 1.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:colour-gamma:
+	 *
+	 * Gamma multiplying the preset's.
+	 */
+	properties[PROP_COLOUR_GAMMA] = g_param_spec_double("colour-gamma", NULL,
+		"Gamma of the 3D view, times the preset's (above 1 brightens the midtones and keeps "
+		"black and white; 1 keeps the preset's) (M8)",
+		0.5, 2.5, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:colour-contrast:
+	 *
+	 * Contrast multiplying the preset's.
+	 */
+	properties[PROP_COLOUR_CONTRAST] = g_param_spec_double("colour-contrast", NULL,
+		"Contrast of the 3D view, times the preset's (1 keeps the preset's) (M8)",
+		0.5, 1.5, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:colour-dungeon-ambient-floor:
+	 *
+	 * The least ambient light in dungeons.
+	 */
+	properties[PROP_COLOUR_DUNGEON_AMBIENT_FLOOR] = g_param_spec_double("colour-dungeon-ambient-floor", NULL,
+		"The least ambient light in dungeons, 0 .. 1 of white (0: classic darkness; about 0.35 "
+		"needs no torch); the higher of this and the preset's applies (M8)",
+		0.0, 1.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:colour-night-ambient-floor:
+	 *
+	 * The least ambient light outside at night.
+	 */
+	properties[PROP_COLOUR_NIGHT_AMBIENT_FLOOR] = g_param_spec_double("colour-night-ambient-floor", NULL,
+		"The least ambient light outside at night, 0 .. 1 of white (0: classic nights); the "
+		"higher of this and the preset's applies (M8)",
+		0.0, 1.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:explore-way-out-compass:
+	 *
+	 * A compass mark towards the nearest dungeon exit.
+	 */
+	properties[PROP_EXPLORE_WAY_OUT_COMPASS] = g_param_spec_boolean("explore-way-out-compass", NULL,
+		"In dungeons, a green mark on the compass towards the nearest exit along the walk "
+		"grid's path (M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:explore-sense-pulse:
+	 *
+	 * Whether the dungeon sense pulse action works.
+	 */
+	properties[PROP_EXPLORE_SENSE_PULSE] = g_param_spec_boolean("explore-sense-pulse", NULL,
+		"The sense-pulse action briefly shows the doors, mechanisms and items near the player "
+		"through walls, in dungeons and interiors (M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:explore-sense-radius:
+	 *
+	 * How far the sense pulse reaches.
+	 */
+	properties[PROP_EXPLORE_SENSE_RADIUS] = g_param_spec_double("explore-sense-radius", NULL,
+		"Metres the sense pulse reaches (M8)",
+		2.0, 100.0, 25.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:explore-sense-seconds:
+	 *
+	 * How long the pulse shows what it found.
+	 */
+	properties[PROP_EXPLORE_SENSE_SECONDS] = g_param_spec_double("explore-sense-seconds", NULL,
+		"Seconds the sense pulse shows what it found (M8)",
+		0.5, 60.0, 6.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:explore-sense-cooldown:
+	 *
+	 * Seconds between two pulses.
+	 */
+	properties[PROP_EXPLORE_SENSE_COOLDOWN] = g_param_spec_double("explore-sense-cooldown", NULL,
+		"Seconds of game time before the sense pulse can be used again (M8)",
+		0.0, 3600.0, 30.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:explore-lever-echo:
+	 *
+	 * Show what a lever moved.
+	 */
+	properties[PROP_EXPLORE_LEVER_ECHO] = g_param_spec_boolean("explore-lever-echo", NULL,
+		"When a lever or switch is used, mark what it moved (through walls) and say where (M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:explore-lever-echo-seconds:
+	 *
+	 * How long the echo marks show.
+	 */
+	properties[PROP_EXPLORE_LEVER_ECHO_SECONDS] = g_param_spec_double("explore-lever-echo-seconds", NULL,
+		"Seconds the lever echo marks what moved (M8)",
+		0.5, 60.0, 5.0, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:

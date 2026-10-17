@@ -59,6 +59,7 @@ typedef struct {
 enum {
 	SIGNAL_TRADE_REQUESTED,
 	SIGNAL_SHOP_QUALITY,
+	SIGNAL_BOOKSHELF_OPENED,
 	N_SIGNALS
 };
 
@@ -86,6 +87,7 @@ struct _LfEconomy {
 	gint         furniture_key;
 	gint         furniture_type;
 	GHashTable  *containers;   /* guint64 load id (boxed) -> Furnished */
+	GHashTable  *bookshelves;  /* M8 (U8.8): guint64 load id (boxed) -> GArray of gint book ids */
 
 	/* hooks */
 	LfHookBus   *hooks;        /* owned */
@@ -135,6 +137,7 @@ lf_economy_dispose(GObject *object)
 	g_clear_pointer(&self->buildings, g_hash_table_unref);
 	g_clear_pointer(&self->shops, g_hash_table_unref);
 	g_clear_pointer(&self->containers, g_hash_table_unref);
+	g_clear_pointer(&self->bookshelves, g_hash_table_unref);
 	g_clear_pointer(&self->rooms, g_array_unref);
 	g_clear_pointer(&self->furniture, g_array_unref);
 	G_OBJECT_CLASS(lf_economy_parent_class)->dispose(object);
@@ -151,6 +154,10 @@ lf_economy_class_init(LfEconomyClass *klass)
 	signals[SIGNAL_SHOP_QUALITY] = g_signal_new("shop-quality",
 		G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 		G_TYPE_NONE, 2, G_TYPE_INT, G_TYPE_INT);
+	/* M8 (U8.8): a bookshelf the player may read (the load id) */
+	signals[SIGNAL_BOOKSHELF_OPENED] = g_signal_new("bookshelf-opened",
+		G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		G_TYPE_NONE, 1, G_TYPE_UINT64);
 }
 
 static guint
@@ -176,6 +183,8 @@ lf_economy_init(LfEconomy *self)
 	                                        (GDestroyNotify)lf_building_info_free);
 	self->shops = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
 	self->containers = g_hash_table_new_full(guint64_hash, guint64_equal, g_free, furnished_free);
+	self->bookshelves = g_hash_table_new_full(guint64_hash, guint64_equal, g_free,
+	                                          (GDestroyNotify)g_array_unref);
 	self->rooms = g_array_new(FALSE, FALSE, sizeof(Room));
 	self->furniture = g_array_new(FALSE, FALSE, sizeof(LfEconomyFurniture));
 	self->furniture_key = LF_BUILDING_KEY_NONE;
@@ -1098,6 +1107,17 @@ lf_economy_use_furniture(
 	if (best == NULL)
 		return FALSE;
 
+	/* --- M8 (U8.8): a library's, guild hall's or temple's bookshelf --- */
+	if (best->bookshelf) {
+		g_autoptr(GError) refusal = NULL;
+
+		if (!lf_economy_bookshelf_allowed(self, session, &refusal))
+			lf_session_post_message(session, refusal->message);
+		else
+			g_signal_emit(self, signals[SIGNAL_BOOKSHELF_OPENED], 0, best->load_id);
+		return TRUE;
+	}
+
 	/* --- shop shelves: an open shop trades, a closed one is robbed --- */
 	if (best->kind == LF_CONTAINER_KIND_SHOP_SHELVES) {
 		LfShop *shop;
@@ -1752,4 +1772,70 @@ lf_economy_restore_state(
 broken:
 	lf_economy_reset(self);
 	return FALSE;
+}
+
+/* --- M8 (U8.8): bookshelves (DaggerfallBookshelf) --- */
+
+gboolean
+lf_economy_bookshelf_allowed(
+	LfEconomy  *self,
+	LfSession  *session,
+	GError    **error
+){
+	const LfBuildingInfo *info;
+	LfGuild *guild;
+
+	g_return_val_if_fail(LF_IS_ECONOMY(self), FALSE);
+	g_return_val_if_fail(LF_IS_SESSION(session), FALSE);
+
+	/* ReadBook: a public library never asks; a guild hall or temple asks
+	 * its guild (CanAccessLibrary) */
+	if (self->furniture_type != LF_BUILDING_TYPE_GUILD_HALL && self->furniture_type != LF_BUILDING_TYPE_TEMPLE)
+		return TRUE;
+	info = lf_economy_lookup_building(self, self->furniture_key);
+	guild = info != NULL && lf_session_get_guilds(session) != NULL
+	        ? lf_guild_manager_get_guild(lf_session_get_guilds(session), info->faction_id) : NULL;
+	if (guild == NULL || !lf_guild_can_access_library(guild)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+		            "Only members of sufficient rank may read these books.");
+		return FALSE;
+	}
+	return TRUE;
+}
+
+GArray *
+lf_economy_get_bookshelf_books(
+	LfEconomy *self,
+	LfSession *session,
+	guint64    load_id
+){
+	GArray *books;
+	LfBookCatalog *catalog;
+	guint64 *key;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ECONOMY(self), NULL);
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+
+	books = (GArray *)g_hash_table_lookup(self->bookshelves, &load_id);
+	if (books == NULL) {
+		/* Start(): ten draws once per shelf, a draw without a title dropped */
+		books = g_array_new(FALSE, FALSE, sizeof(gint));
+		catalog = lf_book_catalog_for_session(session);
+		for (i = 0; catalog != NULL && lf_book_catalog_get_count(catalog) > 0 &&
+		            i < LF_ECONOMY_BOOKSHELF_CAPACITY; i++) {
+			const gchar *title;
+			gint id;
+
+			id = lf_book_catalog_random_id(catalog, self->random);
+			title = NULL;
+			if (id >= 0 && lf_book_catalog_lookup(catalog, id, NULL, &title) && title != NULL &&
+			    title[0] != '\0')
+				g_array_append_val(books, id);
+		}
+		key = g_new(guint64, 1);
+		*key = load_id;
+		g_hash_table_insert(self->bookshelves, key, books);
+	}
+	return g_array_ref(books);
 }

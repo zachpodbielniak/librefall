@@ -41,6 +41,8 @@ G_BEGIN_DECLS
  * @LF_SCENE_MARKER_LADDER_TOP: top of an interior ladder (editor flat 199.22)
  * @LF_SCENE_MARKER_DOOR: hinge position of an interior action door
  * @LF_SCENE_MARKER_SPAWN: an interior spawn or waypoint (RMB section 3)
+ * @LF_SCENE_MARKER_BULLETIN_BOARD: the centre of a town's bulletin board
+ *   model (%LF_SCENE_BULLETIN_BOARD_MODEL_ID; M8)
  *
  * Kinds of positions a builder records besides geometry.  The interior
  * kinds mirror Daggerfall Unity's DaggerfallInterior marker list, action
@@ -56,8 +58,17 @@ typedef enum {
 	LF_SCENE_MARKER_LADDER_BOTTOM,
 	LF_SCENE_MARKER_LADDER_TOP,
 	LF_SCENE_MARKER_DOOR,
-	LF_SCENE_MARKER_SPAWN
+	LF_SCENE_MARKER_SPAWN,
+	LF_SCENE_MARKER_BULLETIN_BOARD
 } LfSceneMarker;
+
+/**
+ * LF_SCENE_BULLETIN_BOARD_MODEL_ID:
+ *
+ * The model of the towns' bulletin boards (Daggerfall Unity RMBLayout's
+ * bulletinBoardModelID).
+ */
+#define LF_SCENE_BULLETIN_BOARD_MODEL_ID (41739u)
 
 GType lf_scene_marker_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_SCENE_MARKER (lf_scene_marker_get_type())

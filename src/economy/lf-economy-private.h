@@ -286,6 +286,7 @@ typedef struct {
 	guint32          model_id;
 	gfloat           lo[3];
 	gfloat           hi[3];
+	gboolean         bookshelf;   /* M8 (U8.8): a library, guild or temple shelf */
 } LfEconomyFurniture;
 
 /* the container kind of furniture model @model_id in a building of
@@ -295,6 +296,15 @@ lf_economy_furniture_kind(
 	guint32  model_id,
 	gint     building_type,
 	gboolean owned
+);
+
+/* M8 (U8.8): whether model @model_id is a bookshelf in a building of
+ * @building_type (DaggerfallInterior's shelves of a library, guild hall
+ * or temple) */
+gboolean
+lf_economy_furniture_is_bookshelf(
+	guint32  model_id,
+	gint     building_type
 );
 
 /* DFU's furniture load id */

@@ -697,8 +697,9 @@ test_options_layout(
 	g_assert_cmpint(lf_ui_frame_get_strata(root), ==, LF_UI_STRATA_FULLSCREEN);
 	g_assert_true(lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_OPTIONS));
 	assert_rect(t, "OptionsWindowPanel", 0, 0, 320, 200);
-	assert_rect(t, "OptionsWindowTab0", 10, 15, 48, 10);
-	assert_rect(t, "OptionsWindowTab5", 260, 15, 48, 10);
+	assert_rect(t, "OptionsWindowTab0", 10, 15, 41, 10);
+	assert_rect(t, "OptionsWindowTab5", 225, 15, 41, 10);
+	assert_rect(t, "OptionsWindowTab6", 268, 15, 41, 10);
 	assert_rect(t, "OptionsWindowRow0", 12, 30, 174, 9);
 	assert_rect(t, "OptionsWindowRow12More", 288, 150, 12, 9);
 	assert_rect(t, "OptionsWindowClose", 258, 184, 50, 11);
@@ -711,7 +712,7 @@ test_options_layout(
 	g_assert_true(visible(t, "OptionsWindowRow0Less"));
 
 	/* every page shows rows with values */
-	for (page = 0; page < 6; page++) {
+	for (page = 0; page < 7; page++) {
 		open_options_page(t, page);
 		g_assert_true(visible(t, "OptionsWindowRow0"));
 		g_assert_nonnull(row_value(t, 0));
@@ -755,6 +756,20 @@ test_options_layout(
 	}
 	click(t, "OptionsWindowScrollUp");
 	g_assert_cmpint(row_with_label(t, "Mouse sensitivity"), ==, 0);
+
+	/* M8 (U8.8): the look page: the preset cycles classic -> bright */
+	open_options_page(t, 6);
+	g_assert_cmpint(row_with_label(t, "Colour preset"), ==, 0);
+	{
+		gint preset;
+
+		click_row(t, row_with_label(t, "Colour preset"), "More");
+		g_object_get(t->world.config, "colour-preset", &preset, NULL);
+		g_assert_cmpint(preset, ==, LF_COLOUR_PRESET_BRIGHT);
+		click_row(t, row_with_label(t, "Colour preset"), "Less");
+		g_object_get(t->world.config, "colour-preset", &preset, NULL);
+		g_assert_cmpint(preset, ==, LF_COLOUR_PRESET_CLASSIC);
+	}
 	open_options_page(t, 4);
 
 	/* the page stays when the window reopens; Close closes */

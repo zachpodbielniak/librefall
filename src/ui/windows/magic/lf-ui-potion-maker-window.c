@@ -352,12 +352,22 @@ pick_recipe(
 		guint j;
 		LfItem *match;
 
+		/* AddRecipeToCauldron: each of the recipe's ingredients claims one
+		 * unit of a held stack; a stack has as many units as its count
+		 * (M8, U8.8: one stack no longer serves a recipe twice) */
 		match = NULL;
 		for (j = 0; j < state->ingredients->len && match == NULL; j++) {
 			LfItem *item;
+			gint claimed;
+			guint k;
 
 			item = (LfItem *)g_ptr_array_index(state->ingredients, j);
-			if (lf_item_get_template_index(item) == recipe->ingredients[i])
+			if (lf_item_get_template_index(item) != recipe->ingredients[i])
+				continue;
+			claimed = 0;
+			for (k = 0; k < found->len; k++)
+				claimed += g_ptr_array_index(found, k) == (gpointer)item ? 1 : 0;
+			if (claimed < MAX(lf_item_get_stack_count(item), 1))
 				match = item;
 		}
 		if (match == NULL) {

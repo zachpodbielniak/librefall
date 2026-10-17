@@ -1,0 +1,241 @@
+/*
+ * lf-game-look.c - U8.8 in the game window: the colour grade of the 3D
+ * view, the chosen map pin's beacon, the sense and echo marks, the keys
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * The grade: when colour.* is not the identity the 3D pass draws into a
+ * render texture of the window's size (retro mode's own low target is
+ * graded as well) and lf_game_look_draw_view() draws it to the screen
+ * through libregnum's #LrgColorGrade shader; the HUD is drawn after it,
+ * ungraded.  The identity grade keeps the classic direct path: nothing
+ * changes for a plain run.
+ *
+ * The sense pulse's and the lever echo's marks are drawn over the 3D
+ * view (so through walls) as small diamonds at the projected points,
+ * with the view the 3D pass last used.
+ */
+
+#include "lf-game-private.h"
+
+#include <libregnum.h>
+#include <math.h>
+#include <string.h>
+
+#define LOOK_VIEW_KEY "lf-game-look-view"
+
+/* the chosen pin's beacon: the cyan of its compass mark */
+#define PIN_R (80)
+#define PIN_G (215)
+#define PIN_B (255)
+
+/* the view of the last 3D pass, for the 2D marks */
+typedef struct {
+	gboolean valid;
+	gfloat   eye[3];
+	gfloat   target[3];
+	gfloat   fovy;
+} LookView;
+
+static LookView *
+look_view(LfGame *game)
+{
+	LookView *view;
+
+	view = (LookView *)g_object_get_data(G_OBJECT(game), LOOK_VIEW_KEY);
+	if (view == NULL) {
+		view = g_new0(LookView, 1);
+		g_object_set_data_full(G_OBJECT(game), LOOK_VIEW_KEY, view, g_free);
+	}
+	return view;
+}
+
+/* the effect, following colour.* every frame (cheap: a few properties) */
+static LrgColorGrade *
+current_grade(LfGame *game)
+{
+	g_autoptr(LfColourGrade) look = NULL;
+
+	look = lf_colour_grade_new_from_config(game->config);
+	if (lf_colour_grade_is_identity(look)) {
+		/* keep the effect (and its compiled shader) for a later change */
+		return NULL;
+	}
+	if (game->colour_grade == NULL)
+		game->colour_grade = lrg_color_grade_new();
+	lf_colour_grade_configure(look, game->colour_grade);
+	return game->colour_grade;
+}
+
+gboolean
+lf_game_look_target_size(
+	LfGame *game,
+	gint    width,
+	gint    height,
+	gint   *out_width,
+	gint   *out_height
+){
+	if (width <= 0 || height <= 0 || current_grade(game) == NULL)
+		return FALSE;
+	*out_width = width;
+	*out_height = height;
+	return TRUE;
+}
+
+gboolean
+lf_game_look_draw_view(
+	LfGame             *game,
+	GrlTexture         *texture,
+	const GrlRectangle *source,
+	const GrlRectangle *dest
+){
+	LrgColorGrade *grade;
+
+	grade = current_grade(game);
+	if (grade == NULL)
+		return FALSE;
+	/* draws plainly itself when the shader is missing */
+	lrg_color_grade_draw_texture(grade, texture, source, dest);
+	return TRUE;
+}
+
+void
+lf_game_draw_world_look(
+	LfGame       *game,
+	const gfloat *eye
+){
+	LrgBeaconShape shape;
+	LookView *view;
+	LfMapPins *pins;
+	gdouble fov;
+	gfloat target[3];
+	gfloat where[3];
+
+	if (game->session == NULL)
+		return;
+	g_object_get(game->config, "video-fov", &fov, NULL);
+	lf_camera_rig_get_target(game->rig, target);
+	view = look_view(game);
+	memcpy(view->eye, eye, sizeof(view->eye));
+	memcpy(view->target, target, sizeof(view->target));
+	view->fovy = (gfloat)fov;
+	view->valid = TRUE;
+	if (game->ui != NULL)
+		lf_ui_explore_set_view(game->ui, eye, target, (gfloat)fov);
+
+	/* the chosen pin's column of light */
+	pins = lf_map_pins_get_for_session(game->session);
+	if (pins == NULL || lf_map_pins_get_chosen(pins) == 0 ||
+	    (game->ui != NULL && lf_ui_windows_any_open(game->ui)) ||
+	    !lf_map_pins_resolve(pins, game->session, lf_map_pins_get_chosen(pins), where))
+		return;
+	if (lrg_beacon_compute(NULL, eye, where, lf_session_get_time(game->session), &shape))
+		lrg_beacon_draw(&shape, PIN_R, PIN_G, PIN_B);
+}
+
+void
+lf_game_input_look(
+	LfGame   *game,
+	gboolean  ui_consumed
+){
+	if (game->ui == NULL || game->session == NULL || ui_consumed || game->paused ||
+	    lf_ui_windows_any_open(game->ui))
+		return;
+	if (lf_input_was_pressed(game->input, "map-pin"))
+		lf_ui_windows_handle_action(game->ui, "map-pin");
+	if (lf_input_was_pressed(game->input, "sense-pulse"))
+		lf_ui_windows_handle_action(game->ui, "sense-pulse");
+}
+
+/* the colour of a mark's kind */
+static void
+mark_colour(
+	LfSenseKind  kind,
+	GrlColor    *out
+){
+	switch (kind) {
+	case LF_SENSE_KIND_DOOR:
+		out->r = 120; out->g = 200; out->b = 255;
+		break;
+	case LF_SENSE_KIND_MECHANISM:
+		out->r = 255; out->g = 170; out->b = 60;
+		break;
+	case LF_SENSE_KIND_ITEM:
+		out->r = 250; out->g = 225; out->b = 90;
+		break;
+	case LF_SENSE_KIND_MOVED:
+	default:
+		out->r = 120; out->g = 255; out->b = 140;
+		break;
+	}
+}
+
+/* diamonds at the projected marks that are in front of the camera */
+static void
+draw_marks(
+	LookView  *view,
+	GPtrArray *marks,
+	gint       width,
+	gint       height,
+	gfloat     alpha,
+	gfloat     size
+){
+	static const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+	guint i;
+
+	for (i = 0; i < marks->len; i++) {
+		const LfSenseMark *mark;
+		LrgWaypointIndicator ind;
+		GrlVector2 centre;
+		GrlColor colour;
+		GrlColor edge;
+
+		mark = (const LfSenseMark *)g_ptr_array_index(marks, i);
+		if (!lrg_waypoint_indicator_compute(&ind, view->eye, view->target, up, view->fovy,
+		                                    (gfloat)width, (gfloat)height, 0.0f, mark->position) ||
+		    !ind.on_screen)
+			continue;
+		mark_colour(mark->kind, &colour);
+		colour.a = (guint8)CLAMP(alpha * 255.0f, 0.0f, 255.0f);
+		edge.r = 0;
+		edge.g = 0;
+		edge.b = 0;
+		edge.a = colour.a;
+		centre.x = ind.x;
+		centre.y = ind.y;
+		grl_draw_poly(&centre, 4, size + 1.5f, 45.0f, &edge);
+		grl_draw_poly(&centre, 4, size, 45.0f, &colour);
+	}
+}
+
+void
+lf_game_draw_ui_look(
+	LfGame *game,
+	gint    width,
+	gint    height
+){
+	g_autoptr(GPtrArray) marks = NULL;
+	g_autoptr(GPtrArray) echoes = NULL;
+	LfDungeonSense *sense;
+	LookView *view;
+	gdouble left;
+	gfloat size;
+
+	if (game->session == NULL || (game->ui != NULL && lf_ui_windows_any_open(game->ui)))
+		return;
+	view = look_view(game);
+	sense = lf_dungeon_sense_get_for_session(game->session);
+	if (!view->valid || sense == NULL)
+		return;
+	size = MAX((gfloat)height / 90.0f, 4.0f);
+	/* the pulse fades over its last second */
+	left = lf_dungeon_sense_get_reveal_left(sense);
+	if (left > 0.0) {
+		marks = lf_dungeon_sense_get_marks(sense);
+		draw_marks(view, marks, width, height, (gfloat)MIN(left, 1.0) * 0.9f, size);
+	}
+	echoes = lf_dungeon_sense_get_echoes(sense);
+	if (echoes->len > 0)
+		draw_marks(view, echoes, width, height, 0.95f, size * 1.4f);
+}
