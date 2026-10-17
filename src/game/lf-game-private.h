@@ -351,6 +351,17 @@ G_GNUC_INTERNAL void
 lf_game_frontend_actions(LfGame *game);
 
 /*
+ * lf_game_frontend_update_menus:
+ * Every frame of the front end (the session does not step there): the
+ * session's script tasks run, so console lines typed over the menus do.
+ */
+G_GNUC_INTERNAL void
+lf_game_frontend_update_menus(
+	LfGame  *game,
+	gdouble  delta
+);
+
+/*
  * lf_game_frontend_before_ui:
  * Draw_ui after the 3D view, before the HUD and windows: a pending save
  * thumbnail captures the world now; a loading screenshot goes.

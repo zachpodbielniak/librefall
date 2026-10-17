@@ -5,10 +5,12 @@
 -- Copyright (C) 2026 Zach Podbielniak
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 --
--- window-start:
+-- window-start: -s ui.main-menu=classic
 --
--- (The empty window-start line above makes `make test-window` launch
--- this script without --new-game, so the run opens on the intro.)  Run
+-- (The window-start line above makes `make test-window` launch this
+-- script without --new-game, so the run opens on the intro; since M8 it
+-- asks for the classic title, which the full main menu replaced as the
+-- default: m8-front-end.lua photographs that one.)  Run
 -- by `make test-window` (see tests/window/README.org) from inside the
 -- screenshot directory as
 --   librefall --no-yaml-config --no-c-config --no-mods --seed 1 \

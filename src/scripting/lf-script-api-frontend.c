@@ -44,6 +44,7 @@
  *   features() -> "key,key";  feature(key) -> bool;
  *   set_feature(key, bool [, save]) -> true
  *   screenshots() -> "path,path" (newest first);  screenshot() -> path
+ *   thumbnail(slot) -> path|nil   the slot's thumbnail when it was written
  *   page_rows(kind) -> int;  page_row(kind, i) -> "text\tvalue";
  *   page_select(kind, key) -> bool;  page_selected(kind) -> key|nil;
  *   page_details(kind) -> text|nil;  page_status(kind) -> text|nil;
@@ -828,6 +829,30 @@ FE_HOST(host_frontend_screenshot)
 	return TRUE;
 }
 
+FE_HOST(host_frontend_thumbnail)
+{
+	g_autofree gchar *path = NULL;
+	LfSession *session;
+	LfSaveGame *save;
+	const gchar *slot;
+
+	(void)scripting;
+	slot = arg_string("lf.frontend.thumbnail", n_args, args, 1, 1, 0, error);
+	if (slot == NULL)
+		return FALSE;
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.frontend.thumbnail", error);
+	if (session == NULL)
+		return FALSE;
+	save = lf_session_get_save_game(session);
+	if (save == NULL || !lf_save_game_is_valid_slot_name(slot)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "lf.frontend.thumbnail: no slot '%s'", slot);
+		return FALSE;
+	}
+	path = lf_save_thumbnail_path(lf_save_game_get_directory(save), slot);
+	lf_script_return_string(return_value, g_file_test(path, G_FILE_TEST_IS_REGULAR) ? path : NULL);
+	return TRUE;
+}
+
 /* --- the pages --- */
 
 FE_HOST(host_frontend_page_rows)
@@ -984,6 +1009,7 @@ const LfHostFunction lf_script_api_frontend_functions[] = {
 	{ "lf_frontend_set_feature", host_frontend_set_feature },
 	{ "lf_frontend_screenshots", host_frontend_screenshots },
 	{ "lf_frontend_screenshot", host_frontend_screenshot },
+	{ "lf_frontend_thumbnail", host_frontend_thumbnail },
 	{ "lf_frontend_page_rows", host_frontend_page_rows },
 	{ "lf_frontend_page_row", host_frontend_page_row },
 	{ "lf_frontend_page_select", host_frontend_page_select },

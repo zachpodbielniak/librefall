@@ -176,10 +176,9 @@ lf_feature_list_collect(LfConfig *config)
 		row = g_new0(LfFeatureRow, 1);
 		row->key = g_strdup_printf("%s%s", LF_FEATURE_LIST_FEATURE_PREFIX, fc->id);
 		row->group = g_strdup("Features");
-		row->name = humanize(fc->id);
-		/* a feature id has no section word to drop */
-		g_free(row->name);
-		row->name = g_strdup(fc->id);
+		/* a feature id has no section word to drop: "third-person-body"
+		 * -> "Third person body" */
+		row->name = g_strdelimit(g_strdup(fc->id), "-", ' ');
 		row->name[0] = g_ascii_toupper(row->name[0]);
 		row->description = g_strdup(fc->description != NULL ? fc->description : "");
 		row->enabled = lf_config_feature_is_enabled(config, fc->id, fc->default_enabled);

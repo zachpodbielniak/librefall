@@ -4680,7 +4680,9 @@ test_m4_front_end(void)
 		return;
 	saves = g_dir_make_tmp("lf-arena2-frontend-XXXXXX", NULL);
 	config = lf_config_new();
-	g_object_set(config, "debug-seed", 1, "saves-dir", saves, "video-intro", FALSE, NULL);
+	/* the classic title's art (M8's default is the full menu) */
+	g_object_set(config, "debug-seed", 1, "saves-dir", saves, "video-intro", FALSE,
+	             "ui-main-menu", LF_MAIN_MENU_STYLE_CLASSIC, NULL);
 	hooks = lf_hook_bus_new();
 	vfs = lf_vfs_new(arena2);
 

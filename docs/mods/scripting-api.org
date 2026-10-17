@@ -400,6 +400,7 @@ M8 (U8.6, [[file:../frontend/00_index.org][frontend/]]): the full main menu (the
 | =graphics_preset()=, =set_graphics_preset(nick)= | =low=, =medium=, =high=, =ultra= | the preset (=custom= when none), =true= | [[file:../frontend/graphics.org][frontend/graphics.org]] |
 | =features()=, =feature(key)=, =set_feature(key, on[, save])= | a row key (=ui-quick-loot=, =feature:<id>=) | keys, boolean, =true= | =save= writes it to the profile's =config.yaml= |
 | =screenshots()=, =screenshot()= | none | paths newest first, the new file's path | screenshot needs the window |
+| =thumbnail(slot)= | a slot | the =<slot>.png= path, nil until the window wrote it | [[file:../frontend/screenshots.org][frontend/screenshots.org]] |
 | =page_rows(kind)=, =page_row(kind, i)=, =page_select(kind, key)=, =page_selected(kind)=, =page_details(kind)=, =page_status(kind)=, =page_action(kind, n)=, =page_press(kind, n)= | a page (=profiles=, =mods=, =tutorials=, =gallery=, =features=), a row index, a key, an action 0 .. 2 | count, ="text\tvalue"=, booleans, texts | [[file:../frontend/pages.org][frontend/pages.org]]; need the window |
 
 ** lf.console (=src/scripting/lf-script-api-console.c=, M8 U8.6; [[file:../frontend/console.org][frontend/console.org]])

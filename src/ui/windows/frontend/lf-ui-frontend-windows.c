@@ -270,6 +270,18 @@ count_files(
 	return n;
 }
 
+/* "$XDG_CONFIG_HOME/librefall/..." for a path under @root (fits a line) */
+static gchar *
+short_dir(
+	const gchar *path,
+	const gchar *root,
+	const gchar *what
+){
+	if (g_str_has_prefix(path, root) && path[strlen(root)] == G_DIR_SEPARATOR)
+		return g_strdup_printf("(XDG %s)%s", what, path + strlen(root));
+	return g_strdup(path);
+}
+
 static void
 build_profiles(Pane *pane)
 {
@@ -297,12 +309,17 @@ build_profiles(Pane *pane)
 			g_autofree gchar *saves = lf_profile_get_saves_dir(profile);
 			g_autofree gchar *shots = lf_profile_get_screenshots_dir(profile);
 
+			g_autofree gchar *config_dir = short_dir(lf_profile_get_config_dir(profile), g_get_user_config_dir(),
+			                                         "config");
+			g_autofree gchar *data_dir = short_dir(lf_profile_get_data_dir(profile), g_get_user_data_dir(),
+			                                       "data");
+
 			pane->details = g_strdup_printf("%s%s\n\nSaves: %u\nScreenshots: %u\n\nSettings and key bindings:\n%s"
 			                                "\n\nSaves and progress:\n%s",
 			                                lf_profile_get_name(profile),
 			                                lf_profile_is_default(profile) ? " (the default profile)" : "",
 			                                count_files(saves, ".yaml"), count_files(shots, ".png"),
-			                                lf_profile_get_config_dir(profile), lf_profile_get_data_dir(profile));
+			                                config_dir, data_dir);
 		}
 	}
 	set_label(pane, 0, "Use");

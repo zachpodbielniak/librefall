@@ -65,6 +65,7 @@ on_saved(
 	g_free(state->thumb_dir);
 	state->thumb_slot = g_strdup(slot);
 	state->thumb_dir = g_strdup(lf_save_game_get_directory(save));
+	g_debug("save thumbnail: %s waits for the next frame", slot);
 }
 
 void
@@ -101,6 +102,20 @@ lf_game_frontend_actions(LfGame *game)
 }
 
 void
+lf_game_frontend_update_menus(
+	LfGame  *game,
+	gdouble  delta
+){
+	LfMacroRunner *runner;
+
+	g_return_if_fail(LF_IS_GAME(game));
+
+	runner = game->session != NULL ? lf_macro_runner_get_for_session(game->session) : NULL;
+	if (runner != NULL && lf_dev_console_get_for_session(game->session) != NULL)
+		lf_macro_runner_update(runner, delta);
+}
+
+void
 lf_game_frontend_before_ui(
 	LfGame *game,
 	gint    width,
@@ -132,6 +147,8 @@ lf_game_frontend_before_ui(
 	g_clear_pointer(&state->thumb_slot, g_free);
 	if (frame == NULL || !lf_save_thumbnail_write(frame, path, &error))
 		g_message("save thumbnail %s: %s", path, error != NULL ? error->message : "no frame");
+	else
+		g_debug("save thumbnail %s written", path);
 }
 
 void

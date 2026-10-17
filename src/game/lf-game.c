@@ -1449,8 +1449,9 @@ lf_game_window_pre_update_body(
 	if (lf_game_front_end_active(game)) {
 		lf_input_poll(game->input);
 		lf_game_route_ui_input(game);
-		/* M8 (U8.6): screenshots of the menus too */
+		/* M8 (U8.6): screenshots of the menus too; console lines run */
 		lf_game_frontend_actions(game);
+		lf_game_frontend_update_menus(game, delta);
 		if (game->ui != NULL)
 			lf_ui_manager_update(game->ui, delta);
 		if (lf_session_get_quit_requested(game->session, NULL))
