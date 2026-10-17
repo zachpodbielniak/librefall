@@ -234,6 +234,13 @@ lf_game_input_m11(
 	gboolean  ui_consumed
 );
 
+/* the delve-board key (U12.5; lf-game-m12.c) */
+G_GNUC_INTERNAL void
+lf_game_input_m12(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
 /* U11.5: TRUE when combat.readied-hands holds the hands up this frame
  * (a ready spell, first person, no window, no cast playing) */
 G_GNUC_INTERNAL gboolean

@@ -205,6 +205,10 @@ G_BEGIN_DECLS
  * @LF_HOOK_ARROW_LANDED: one of the player's arrows hit a foe or the
  *   world; handlers may change whether it is recovered (transform; M11
  *   U11.5)
+ * @LF_HOOK_DELVE_STARTED: the player entered a delve run (broadcast;
+ *   M12 U12.5, docs/delves/delves.org)
+ * @LF_HOOK_DELVE_COMPLETED: a delve run's keeper fell and its rewards
+ *   were given (broadcast; M12 U12.5)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -372,6 +376,10 @@ typedef enum {
 	/* M11 (U11.5): combat feel */
 	LF_HOOK_PLAYER_RESPAWN,
 	LF_HOOK_ARROW_LANDED,
+
+	/* M12 (U12.5): delves */
+	LF_HOOK_DELVE_STARTED,
+	LF_HOOK_DELVE_COMPLETED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1831,6 +1839,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   packs found, their order and on/off state (M9, U9.1)
  * @LF_UI_WINDOW_KIND_LOOT_CODEX: the loot codex: tiers and legendaries
  *   found (M11, U11.1)
+ * @LF_UI_WINDOW_KIND_DELVES: the delve window: the delves near, the tier,
+ *   the week's affixes, the companion (M12, U12.5)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1885,7 +1895,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_FEATURES,
 	LF_UI_WINDOW_KIND_TUTORIAL,
 	LF_UI_WINDOW_KIND_OVERHAULS,
-	LF_UI_WINDOW_KIND_LOOT_CODEX
+	LF_UI_WINDOW_KIND_LOOT_CODEX,
+	LF_UI_WINDOW_KIND_DELVES
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

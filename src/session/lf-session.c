@@ -1743,6 +1743,8 @@ create_m7(LfSession *self)
 	/* U11.5: combat feel (respawn, arrows, hits, wallet, supplies; save
 	 * section "combat") */
 	lf_combat_feel_attach(self);
+	/* U12.5: delves (save section "delves") */
+	lf_delves_attach(self);
 }
 
 /*

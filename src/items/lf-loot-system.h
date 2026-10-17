@@ -351,6 +351,23 @@ lf_loot_system_set_gold_limit(
 gint
 lf_loot_system_get_gold_limit(LfLootSystem *self);
 
+/**
+ * lf_loot_system_forget_space:
+ * @self: an #LfLootSystem
+ * @space_key: a space key (lf_world_get_space_key())
+ *
+ * M12 (U12.5): forgets the records kept for @space_key, so the next
+ * visit starts as the first (a delve run's instance).  The active
+ * space is never forgotten.
+ *
+ * Returns: %TRUE when records were dropped
+ */
+gboolean
+lf_loot_system_forget_space(
+	LfLootSystem *self,
+	const gchar *space_key
+);
+
 G_END_DECLS
 
 #endif /* LF_LOOT_SYSTEM_H */

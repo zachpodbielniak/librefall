@@ -512,6 +512,54 @@ lf_world_clear_dungeon_layout_pins(LfWorld *self);
 gboolean
 lf_world_take_dungeon_layout_changed(LfWorld *self);
 
+/* --- M12 (U12.5): dungeon instances (delves) --- */
+
+/**
+ * lf_world_enter_dungeon_layout:
+ * @self: an #LfWorld
+ * @location: a location with a dungeon
+ * @blocks: (array length=n_blocks): the layout to build instead of the
+ *   location's own (block names must exist in BLOCKS.BSA; one block
+ *   should be the starting block)
+ * @n_blocks: blocks in @blocks
+ * @instance: the instance tag (letters, digits and '-'), e.g. "delve"
+ * @prefer_enter_marker: as lf_world_enter_dungeon()
+ * @error: return location for a #GError
+ *
+ * lf_world_enter_dungeon() with another layout of the same dungeon (its
+ * texture table, climate and exits stay the location's).  While the
+ * player is inside, lf_world_get_space_key() is
+ * "dungeon:<map x>,<map y>:<instance>", so the instance's enemies, loot,
+ * doors and automap are kept apart from the classic dungeon's; the
+ * dungeon-enter and dungeon-exit hooks carry "instance".  Leaving goes
+ * to the location's dungeon entrance as usual.  A save made inside
+ * stores the classic dungeon (the instance's owner rebuilds it).
+ *
+ * Returns: %TRUE on success; %LF_ERROR_INVALID_DATA for an empty layout
+ *   or a bad tag, %LF_ERROR_NOT_FOUND for a missing block or marker
+ */
+gboolean
+lf_world_enter_dungeon_layout(
+	LfWorld               *self,
+	LfLocation            *location,
+	const LfDungeonBlock  *blocks,
+	guint                  n_blocks,
+	const gchar           *instance,
+	gboolean               prefer_enter_marker,
+	GError               **error
+);
+
+/**
+ * lf_world_get_instance:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none) (nullable): the instance tag of the dungeon
+ *   the player is in (lf_world_enter_dungeon_layout()), %NULL in a
+ *   classic dungeon or outside
+ */
+const gchar *
+lf_world_get_instance(LfWorld *self);
+
 G_END_DECLS
 
 #endif /* LF_WORLD_H */

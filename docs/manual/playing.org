@@ -173,6 +173,17 @@ Each of these is off in a plain run; turn them on in the options ([[file:options
 - *The wallet* (=wallet.enabled=): you carry at most 5 000 gold; more is sent to the bank of the region you are in (or left on the ground), and gold in a pile beyond what fits stays there.  =wallet.gold-per-kilogram= sets how heavy gold is.
 - *Healing supply* (=supply.quick-heal=): bandages heal (more with a better Medical skill) and healing potions are drunk from the inventory, an action bar or the quick-heal key (CapsLock: a potion first, else a bandage), then you wait 20 seconds for the next.  *Repair kits* (=supply.repair-kits=): a flask of oil mends a quarter of your most worn piece.
 
+* Delves (M12)
+
+With =delves.enabled= ([[file:options.org][options.org]]: =delves=; [[file:../delves/delves.org][delves/delves.org]]) the delve-board key (RightShift) opens the delve window wherever you stand at a town or a dungeon's site, outside or in one of its buildings.  It lists the delves of the region nearest first, the week's bountiful one in gold; pick one, choose a tier with Tier - and Tier + and your companion's role (healer, tank or damage), and press Enter.
+
+- A delve is a few blocks of the dungeon, laid out anew every week; you arrive at its entrance with your companion, Keldra, who follows you, fights at your side and levels with every delve.  She never dies: beaten down she rests ten seconds and rises.
+- Slay enough of the delve's foes (60% of them) and its keeper comes, a champion where the last foe fell.  Its fall completes the delve: gear of the tier's quality (uncommon at tier 1, rare from 4, epic from 8), gold, journey experience, companion experience, and from tier 4 a key.
+- Tiers 1 to 3 are open from the start; each higher tier opens when you completed the one below; tiers 9 to 11 cost a key to enter.  Higher tiers bring stronger foes, more elites and champions, and from tier 4 the week's affixes (Champions, Fire Aura, Darkness, Fortified, Frenzied, Swift).
+- The week's bountiful delve has a coffer that a key opens: another piece of a better tier and twice the gold.
+- Your journey grows with every delve: each level gives gold, every second one a key, every fifth a cache piece.  Your companion's levels give talent points (=lf.delves.spend_talent()=).
+- Leaving the delve (its exit door) brings you out at the dungeon's entrance; a delve left unfinished gives nothing.  A game saved inside a delve starts the delve again at its entrance when loaded.
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

@@ -74,6 +74,7 @@ Climbing has no key of its own: walk into a wall and keep pushing; a Climbing sk
 | =loot-codex= | Apostrophe (the loot codex, with =loot.tiers=; M11) |
 | =quick-heal= | CapsLock (a healing potion, else a bandage, under the cooldown; with =supply.quick-heal=; M11) |
 | =fletch-arrows= | RightControl (arrows of a staff or a torch carried; with =arrows.fletching=; M11) |
+| =delve-board= | RightShift (the delve window, in towns and at dungeons; with =delves.enabled=; M12) |
 | =automap= | M |
 | =travel-map= | V |
 | =rest= | R |

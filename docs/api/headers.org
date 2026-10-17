@@ -672,6 +672,9 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =mastery/lf-mastery-rules.h= | [[file:../entity/mastery.org][entity/mastery.org]] |
 | =mastery/lf-mastery.h= | [[file:../entity/mastery.org][entity/mastery.org]] |
 | =feel/lf-combat-feel.h= | [[file:../combat/feel.org][combat/feel.org]] |
+| =delves/lf-delve-rules.h= | [[file:../delves/delves.org][delves/delves.org]] |
+| =delves/lf-delves.h= | [[file:../delves/delves.org][delves/delves.org]] |
+| =ui/windows/delves/lf-ui-delves.h= | [[file:../delves/delves.org][delves/delves.org]] |
 
 * =src/l10n/=
 

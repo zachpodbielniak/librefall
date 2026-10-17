@@ -22,7 +22,7 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =draw-hud=            | broadcast  | 2D overlay pass, once per drawn frame (also while the windowed front end shows the intro, title or character creation) | =width=, =height= (int), =front-end= (bool: the front end is drawn instead of the world; HUD overlays skip those frames) | emitted |
 | =location-enter=      | broadcast  | player enters a location's area (viewer: once built; overworld: its map pixel) | =location-name=, =region-name=; on the overworld also =map-x=, =map-y= (ints) | emitted |
 | =location-exit=       | broadcast  | player leaves its map pixel on the overworld (after =map-pixel-changed=) | =location-name=, =region-name=, =map-x=, =map-y=            | emitted (=--overworld=) |
-| =dungeon-enter=       | broadcast  | player enters a dungeon (=LfWorld=, =--dungeon=)   | =location-name=, =region-name=, =map-x=, =map-y= (=LfWorld=) | emitted (=LfWorld=: M2) |
+| =dungeon-enter=       | broadcast  | player enters a dungeon (=LfWorld=, =--dungeon=)   | =location-name=, =region-name=, =map-x=, =map-y= (=LfWorld=); =instance= (string) in a dungeon instance (M12: a delve, =lf_world_enter_dungeon_layout()=) | emitted (=LfWorld=: M2) |
 | =dungeon-exit=        | broadcast  | player leaves a dungeon (=LfWorld=)                | as above, plus =map-x=, =map-y=                             | emitted (M2, U2.4) |
 | =interior-enter=      | broadcast  | player enters a building                           | =building-index=, =building-type= (int), =building-type-name= (nick, when known), =block-x=, =block-y=, =block-name=, =location-name=, =region-name= (=building-name= later) | emitted (=--building=, =LfWorld=: M2; =LfWorld= adds =map-x=, =map-y=) |
 | =interior-exit=       | broadcast  | player leaves a building (=LfWorld=)               | as above                                                    | emitted (M2, U2.4) |
@@ -127,6 +127,8 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =formula-spell-magnitude= | transform | the magnitude an effect rolled (=lf_effect_get_magnitude()=), before the target's saving throw | =value= (int, clamped to 0 ..), =caster=, =target= (objects), =player= (bool: the caster is the player), =effect= (key), =school= (the effect's =LfSkill= nick), =spell= (the bundle's name) | emitted (M11 U11.4) |
 | =player-respawn=      | transform  | the dead player is about to come back (=lf_combat_feel_respawn()=, the death screen's click with =death.mode respawn=, or =lf.combat.respawn=); subject: the =LfPlayer= | =kind= (the point's =LfRespawnKind= nick), =map-x=, =map-y= (ints); =gold-loss=, =durability-loss= (percents), =debuff-seconds=, =debuff-attributes=, =health= (percent of the maximum) are read back (clamped); =cancel= (bool) true keeps the player dead | emitted (M11 U11.5; [[file:../combat/feel.org][combat/feel.org]]) |
 | =arrow-landed=        | transform  | one of the player's arrows hit a foe or the world (=LfMelee= through =lf_combat_feel_land_arrow()=); subject: the target of a hit | =hit= (bool), =x=, =y=, =z= (doubles), =target-load-id= (hits); =recover= (bool) is read back: a recovered hit goes into the body, a recovered miss sticks as a pile of stuck arrows (classic: hits true, misses false; =arrows.recovery= draws them) | emitted (M11 U11.5) |
+| =delve-started=       | broadcast  | a delve run began (=lf_delves_start()=: the instance entered, its foes counted, the companion come, a key paid) | =tier=, =region=, =location=, =party=, =foes=, =reachable=, =objective=, =companion-level= (ints), =name=, =affixes= (nicks, comma separated), =role= (strings), =bountiful= (bool) | emitted (M12 U12.5; [[file:../delves/delves.org][delves/delves.org]]) |
+| =delve-completed=     | broadcast  | a delve run's keeper fell and its rewards were given | the fields of =delve-started=, plus =kills=, =keys=, =journey-level= (ints), =seconds= (double), =coffer= (bool: the bountiful coffer opened), =rewards= (string) | emitted (M12 U12.5; the =delves= achievements count it) |
 
 When a point starts firing, the phase that wires it updates its row here in the same change.
 
@@ -152,6 +154,12 @@ When a point starts firing, the phase that wires it updates its row here in the 
 - A hit: =damage= ... every transform → =LfCombatFeel= at 100000 (=combat.hit-flash=, =combat.impact-sprays=: the flash and the spray of the final amount, enemies only).
 - An arrow: the hit's =damage= (as a swing) → =arrow-landed= (=recover= read back) → into the body, or a stuck pile for a miss.
 - A respawn: =player-respawn= (transform) → the point entered (a transition's hooks: =space-changed=, which moves the point to the space entered) → the penalties → =inventory-changed= (reason =respawn=) → =LfCombatFeel::respawned=.
+
+* M12 ordering (U12.5)
+
+- A delve's spawn: =entity-spawned= (=LfDelves= at -1100: the tier's level, health and damage) → =LfFoes= at -1000 (its own options) → =LfDelves= at -900 (the tier's elites and champions: =enemy-promoted=; the keeper) → the rest.
+- A run: =dungeon-enter= (=instance= "delve") → =space-changed= → the foes counted → =delve-started=.  A kill: =entity-died= → the count → the keeper's spawn (=entity-spawned= as above).  The keeper's death: =entity-died= → the rewards (into the pack) → =delve-completed= → the achievements.
+- A hit in a delve: =damage= (=LfFoes= at -100) → =LfDelves= at -50 (the companion's protection, its damage taken, the healer's ward) → mods.
 
 * M8 ordering (U8.5)
 

@@ -1115,7 +1115,6 @@ lf_dungeon_builder_build(
 ){
 	const LfDungeonBlock *list;
 	guint n;
-	guint i;
 
 	g_return_val_if_fail(LF_IS_SCENE(scene), FALSE);
 	g_return_val_if_fail(LF_IS_BLOCKS_FILE(blocks), FALSE);
@@ -1125,6 +1124,32 @@ lf_dungeon_builder_build(
 	if (n == 0) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
 		            "%s has no dungeon", lf_location_get_name(location));
+		return FALSE;
+	}
+	return lf_dungeon_builder_build_layout(scene, blocks, location, list, n, texture_table, options, error);
+}
+
+gboolean
+lf_dungeon_builder_build_layout(
+	LfScene               *scene,
+	LfBlocksFile          *blocks,
+	LfLocation            *location,
+	const LfDungeonBlock  *list,
+	guint                  n,
+	const gint            *texture_table,
+	const LfBuildOptions  *options,
+	GError               **error
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SCENE(scene), FALSE);
+	g_return_val_if_fail(LF_IS_BLOCKS_FILE(blocks), FALSE);
+	g_return_val_if_fail(location != NULL, FALSE);
+	g_return_val_if_fail(list != NULL || n == 0, FALSE);
+
+	if (n == 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "%s: an empty dungeon layout", lf_location_get_name(location));
 		return FALSE;
 	}
 

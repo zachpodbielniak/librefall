@@ -820,6 +820,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M11 (U11.1) */
 	case LF_UI_WINDOW_KIND_LOOT_CODEX:
 		return LF_UI_LOOT_CODEX_WINDOW_NAME;
+	/* M12 (U12.5) */
+	case LF_UI_WINDOW_KIND_DELVES:
+		return LF_UI_DELVES_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1948,6 +1951,10 @@ lf_ui_windows_handle_action(
 
 	/* M11 (U11.1): the loot codex (Apostrophe) */
 	if (lf_ui_gear_handle_action(ui, action))
+		return TRUE;
+
+	/* M12 (U12.5): the delve window (RightShift) */
+	if (lf_ui_delves_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

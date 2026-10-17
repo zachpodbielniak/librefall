@@ -1,4 +1,15 @@
 Key,Value
+Your companion reached level %d.,Your companion reached level %d.
+Delve journey level %d: %d gold%s%s.,Delve journey level %d: %d gold%s%s.
+", a key",", a key"
+", a cache",", a cache"
+"Delve: %s, tier %d%s. Slay %u of its %u foes to draw out its keeper.","Delve: %s, tier %d%s. Slay %u of its %u foes to draw out its keeper."
+" (bountiful)"," (bountiful)"
+The delve's keeper stirs.,The delve's keeper stirs.
+Delve complete (tier %d): %s.,Delve complete (tier %d): %s.
+Your companion is down.,Your companion is down.
+Your companion is back on its feet.,Your companion is back on its feet.
+The delve stirs anew.,The delve stirs anew.
 The %s window is not available.,The %s window is not available.
 Options,Options
 Detect-Enemy,Detect-Enemy
@@ -112,6 +123,19 @@ Rim,Rim
 Show,Show
 Bars: uses towards the next point,Bars: uses towards the next point
 Achievement earned,Achievement earned
+Week %u: %s   Keys %d   Journey %d,Week %u: %s   Keys %d   Journey %d
+no affixes,no affixes
+No delves in this region.,No delves in this region.
+"Tier %d: foes +%d levels, %s rewards%s","Tier %d: foes +%d levels, %s rewards%s"
+" (costs a key)"," (costs a key)"
+"Affixes: ","Affixes: "
+none,none
+"Companion: %s, level %d","Companion: %s, level %d"
+Talent points: %d free,Talent points: %d free
+Delves,Delves
+Tier -,Tier -
+Tier +,Tier +
+There is no delve board here.,There is no delve board here.
 " v"," v"
 Yes,Yes
 No,No
@@ -187,6 +211,7 @@ Controls,Controls
 Keys,Keys
 Gameplay,Gameplay
 Enhance,Enhance
+Look,Look
 Resolution,Resolution
 Full screen,Full screen
 Vertical sync,Vertical sync
@@ -200,6 +225,9 @@ Large HUD,Large HUD
 Tooltips,Tooltips
 Retro mode,Retro mode
 16-item lists,16-item lists
+Graphics preset,Graphics preset
+Render scale,Render scale
+Main menu,Main menu
 Master volume,Master volume
 Music volume,Music volume
 Sound volume,Sound volume
@@ -247,6 +275,19 @@ Bow in left hand,Bow in left hand
 Dungeon textures,Dungeon textures
 Smaller dungeons,Smaller dungeons
 Varied random enemies,Varied random enemies
+Replacement packs,Replacement packs
+Colour preset,Colour preset
+Brightness,Brightness
+Gamma,Gamma
+Contrast,Contrast
+Colour strength,Colour strength
+Warmth,Warmth
+Dungeon light floor,Dungeon light floor
+Night light floor,Night light floor
+Way-out compass,Way-out compass
+Dungeon sense,Dungeon sense
+Sense cooldown (s),Sense cooldown (s)
+Lever echo,Lever echo
 On,On
 Off,Off
 Auto,Auto
@@ -278,6 +319,7 @@ Cancelled.,Cancelled.
 %s: %s; saved.,%s: %s; saved.
 * takes effect on the next start,* takes effect on the next start
 "Click an action, then press its new key.","Click an action, then press its new key."
+Overhauls,Overhauls
 You cannot save now.,You cannot save now.
 "Key bindings: Options, Keys page.","Key bindings: Options, Keys page."
 Quit the game?,Quit the game?

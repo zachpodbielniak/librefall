@@ -46,6 +46,7 @@ librefall has no users to stay compatible with, so save layouts may change freel
 | =skill-gains= | 1 | new in U8.5 (the skills tracker's recent gains, =a(sit)=; [[file:../ui/character-windows.org][ui/character-windows.org]]); a save without it starts with none |
 | =map-pins= | 1 | new in U8.8 (the character's map pins, =a(usiisbddd)= with the next id and the chosen pin; [[file:../explore/map-pins.org][explore/map-pins.org]]); a save without it starts with none |
 | =combat= | 1 | new in M11 U11.5 (the respawn point, the respawn penalty's clock, the healing supply's cooldown; [[file:../combat/feel.org][combat/feel.org]]); a save without it starts with the point of the space it loads into and no penalty |
+| =delves= | 1 | new in M12 U12.5 (the best tier, completions, keys, the journey, the companion's role, experience and talents, a run under way; [[file:../delves/delves.org][delves/delves.org]]); a save without it has no delves done |
 | =gear= | 1 | new in M11 U11.1 (the loot codex, the drought counter, salvaged materials, magicka essence; [[file:../items/tiers.org][items/tiers.org]]); a save without it starts with an empty codex |
 
 * The conversion

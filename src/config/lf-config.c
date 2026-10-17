@@ -22,7 +22,7 @@ static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "loot", "foes", "progression",
 	"death", "arrows", "combat", "wallet", "supply", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", NULL
+	"replacements", "dfmod", "morrowind", "delves", NULL
 };
 
 enum {
@@ -311,6 +311,14 @@ enum {
 	PROP_MORROWIND_PATH,
 	PROP_MORROWIND_AUTODETECT,
 
+	/* delves: (M12 U12.5, short instanced dungeons) */
+	PROP_DELVES_ENABLED,
+	PROP_DELVES_COMPANION,
+	PROP_DELVES_LAYOUT,
+	PROP_DELVES_SIZE,
+	PROP_DELVES_OBJECTIVE,
+	PROP_DELVES_AFFIXES,
+
 	N_PROPS
 };
 
@@ -430,7 +438,9 @@ static const DefaultBinding default_bindings[] = {
 	/* M11 (U11.5): the healing supply and fletching (with supply.quick-heal,
 	 * arrows.fletching) */
 	{ "quick-heal",               { "CapsLock", NULL } },
-	{ "fletch-arrows",            { "RightControl", NULL } }
+	{ "fletch-arrows",            { "RightControl", NULL } },
+	/* M12 (U12.5): the delve window (with delves.enabled) */
+	{ "delve-board",              { "RightShift", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -3109,6 +3119,62 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MORROWIND_AUTODETECT] = g_param_spec_boolean("morrowind-autodetect", NULL,
 		"Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when "
 		"morrowind.path is unset", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-enabled:
+	 *
+	 * Delves (M12, U12.5).
+	 */
+	properties[PROP_DELVES_ENABLED] = g_param_spec_boolean("delves-enabled", NULL,
+		"Delves: short runs through a few blocks of a dungeon at tiers 1 .. 11 with affixes, rewards, a "
+		"companion, keys, a weekly bountiful delve and a journey; the delve-board action opens the delve "
+		"window in towns and at dungeons (M12)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-companion:
+	 *
+	 * The delve companion.
+	 */
+	properties[PROP_DELVES_COMPANION] = g_param_spec_boolean("delves-companion", NULL,
+		"With delves.enabled, the delve companion follows and fights beside the player in delves (M12)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-layout:
+	 *
+	 * How a delve's blocks are chosen.
+	 */
+	properties[PROP_DELVES_LAYOUT] = g_param_spec_enum("delves-layout", NULL,
+		"How a delve is laid out: subset (a connected few of the dungeon's own blocks where they lie) or "
+		"generated (the dungeon's blocks laid out anew around its entrance) (M12)",
+		LF_TYPE_DELVE_LAYOUT_KIND, LF_DELVE_LAYOUT_KIND_SUBSET, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-size:
+	 *
+	 * Interior blocks of a delve.
+	 */
+	properties[PROP_DELVES_SIZE] = g_param_spec_int("delves-size", NULL,
+		"With delves.enabled, the interior blocks of a delve, closed by border blocks (M12)",
+		1, LF_DELVE_MAX_SIZE, 2, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-objective:
+	 *
+	 * The share of foes a delve's objective asks for.
+	 */
+	properties[PROP_DELVES_OBJECTIVE] = g_param_spec_int("delves-objective", NULL,
+		"With delves.enabled, the percent of a delve's foes to slay before its keeper comes (M12)",
+		10, 100, 60, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-affixes:
+	 *
+	 * The week's affixes.
+	 */
+	properties[PROP_DELVES_AFFIXES] = g_param_spec_boolean("delves-affixes", NULL,
+		"With delves.enabled, the week's affixes change delves from tier 4 (one) and tier 8 (two) (M12)",
+		TRUE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

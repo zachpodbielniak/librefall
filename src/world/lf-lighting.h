@@ -211,6 +211,32 @@ lf_lighting_end_draw(LfLighting *self);
 void
 lf_lighting_release_gpu(LfLighting *self);
 
+/* --- M12 (U12.5): delves --- */
+
+/**
+ * lf_lighting_set_dungeon_scale:
+ * @self: an #LfLighting
+ * @scale: a factor on the plain dungeon ambient, 0 .. 4 (1: as it is)
+ *
+ * Darkens (or brightens) dungeons on top of
+ * `enhancements.dungeon-ambient-light-scale`; a delve's darkness affix
+ * sets it for the run.  Castle and special zones keep their light.
+ */
+void
+lf_lighting_set_dungeon_scale(
+	LfLighting *self,
+	gfloat      scale
+);
+
+/**
+ * lf_lighting_get_dungeon_scale:
+ * @self: an #LfLighting
+ *
+ * Returns: the factor of lf_lighting_set_dungeon_scale()
+ */
+gfloat
+lf_lighting_get_dungeon_scale(LfLighting *self);
+
 G_END_DECLS
 
 #endif /* LF_LIGHTING_H */
