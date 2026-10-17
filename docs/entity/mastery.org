@@ -1,0 +1,164 @@
+#+title: Mastery: skills past 100, master perks, leveling, specialisations, signature spells
+#+description: M11 U11.4: the skill softcap and master skills past 100, master perks at 100, the classic or remastered leveling chosen at character creation, arcane specialisations with their perk tree, and signature spells that grow with use
+#+authors: Zach Podbielniak
+#+categories: librefall entity progression m11
+#+created: 2026-10-17T18:00:00-04:00
+#+updated: 2026-10-17T18:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Milestone 11's progression unit (U11.4, [[file:../design/m11-contract.org][m11-contract.org]]) adds five optional layers on top of Daggerfall's advancement ([[file:progression.org][progression.org]]).  Every one is off by default, so a plain run is Daggerfall's:
+
+| Layer | Option | What it does |
+|-------+--------+--------------|
+| Skill softcap | =progression.softcap= | Career skills climb past 100 to 200; each point past 100 costs 4, 8 or 16 times the uses and counts a quarter, plus milestones |
+| Master perks | =progression.master-perks= | A skill at 100 grants a small perk of its own (harder blows, surer hits, better prices, cheaper spells ...) |
+| Leveling choice | =progression.leveling= and =progression.leveling-choice= | Classic leveling or a remastered one: a level every 10 skill points, attribute bonuses from the skills used, 12 points to spend |
+| Arcane specialisations | =progression.specialisations= | One school costs less and works stronger, with a perk tree |
+| Signature spells | =progression.signature-spells= | One spell of the spellbook grows with use: cheaper, stronger, and an extra effect |
+
+The code is in two places:
+
+- =src/mastery/lf-mastery-rules.h= / =.c=: the numbers, free of any session (the ladder, effective values, milestones, the perk table, the leveling and tree rules, the signature growth) and the enums =LfLevelingMode=, =LfSpecialisation=, =LfArcanePerk=, =LfMasterPerkKind=.
+- =src/mastery/lf-mastery.h= / =.c=: =LfMastery=, object data of the session (=lf_mastery_attach()= in =lf-session.c=, =lf_mastery_get_for_session()=): it follows the options, applies the softcap and the character's mode to the session's =LfProgression= (which applies them to every =LfPlayer= it follows), works the perks through formula hooks and keeps the character's choices in the save section =mastery=.
+
+The skill climb itself and the remastered level live where Daggerfall's live: =lf_player_raise_skills()= (=src/entity/lf-player.c=) and =LfProgression='s level ups (=src/entity/lf-progression.c=).
+
+* The skill softcap
+
+Ported from Daggerfall Online's =src/systems/skillSoftcap.js= (MIT, see [[file:../licenses.org][licenses.org]]).
+
+** Who climbs
+
+With =progression.softcap= the career's skills (primary, major and minor, =lf_skill_softcap_can_pass()=) keep rising past 100 up to =LF_SKILL_HARD_CAP= (200).  Miscellaneous skills stop at 100, as in Daggerfall.  Daggerfall's 95 lock (a second primary skill cannot pass 95 while one is mastered) is lifted.  Below 100 nothing changes.
+
+DFO lets a character choose which skills it masters (two primary, two major, one minor); librefall uses the career instead (re-derived, simpler: no choice box).
+
+** The cost ladder
+
+A point bought from a value costs the classic threshold (=lf_formulas_skill_uses_for_advancement()=, which grows with the value and the level) times =lf_skill_softcap_cost_multiplier()=:
+
+| From | Multiplier |
+|------+-----------|
+| 0 .. 99 | 1 |
+| 100 .. 124 | 4 |
+| 125 .. 149 | 8 |
+| 150 .. 199 | 16 |
+| 200 | nothing more to buy |
+
+Past 100 the uses of every skill check are banked (=lf_player_get_skill_progress()=, a fraction of the next point): a cost above the tally's 20000 clamp is bought over several checks, and what a check does not turn into a point is re-priced at the next point's cost and kept (DFO's "move-bank").  The skills tracker shows the bank as the row's bar.
+
+** What a point is worth
+
+The formulas read =lf_entity_get_skill()=, which returns the permanent value through =lf_skill_softcap_effective()= plus the effects' modifiers: up to 100 the value itself, past it a quarter point per point plus the milestones.  =lf_entity_get_base_skill()= is the stored value the windows print.
+
+| Permanent | Effective | Milestone |
+|-----------+-----------+-----------|
+| 100 | 100 | |
+| 124 | 106 | |
+| 125 | 108 | Expert (+2) |
+| 150 | 117 | Master (+3) |
+| 175 | 127 | Grandmaster (+4) |
+| 200 | 140 | Legend (+6) |
+
+Turning the option off stops the climb; values already past 100 are kept and still count (DFO reads them as 100 while off; librefall keeps their worth).
+
+* Master perks
+
+With =progression.master-perks= a skill whose permanent value reached 100 grants its perk (=lf_master_perk_get_kind()= / =_get_amount()= / =_get_name()= / =_describe()=; our own perks).  The first time a skill with a perk reaches 100 at a skill check, the message "You have mastered <skill>: <perk>. ..." is posted and =LfMastery::master-perk= is emitted (once per skill and character, saved as =announced=).
+
+| Skill | Perk | Effect | Formula hook |
+|-------+------+--------+--------------|
+| Short Blade | Quick Edge | the player's hits 15% harder | =formula-attack-damage= |
+| Long Blade | Blade Dancer | 15% harder | =formula-attack-damage= |
+| Axe | Cleaver | 15% harder | =formula-attack-damage= |
+| Blunt Weapon | Bonebreaker | 15% harder | =formula-attack-damage= |
+| Hand-to-Hand | Iron Fist | 25% harder | =formula-attack-damage= |
+| Archery | Deadeye | 15% harder | =formula-attack-damage= |
+| Critical Strike | Killing Eye | the player's attacks +5 to hit | =formula-to-hit= |
+| Dodging | Untouchable | attacks on the player -5 to hit | =formula-to-hit= |
+| Lockpicking | Master Key | +15 to pick locks | =formula-lockpick= |
+| Mercantile | Silver Tongue | buy 10% cheaper, sell 10% dearer | =formula-price= |
+| Running | Fleet Foot | 10% faster running | =formula-move-speed= |
+| Swimming | Otter | 20% faster swimming | =formula-move-speed= |
+| Jumping | Cat's Landing | falls hurt 50% less | =formula-fall-damage= |
+| Destruction .. Thaumaturgy | Ruinous Will, Wellspring, Veilweaver, Far Sight, Shaper, Wonderworker | the school's spells cost 15% less | =formula-spell-cost= |
+
+The weapon's skill comes from the event's =weapon-template= (=lf_formulas_weapon_template_skill()=; none: Hand-to-Hand).  The other skills (Medical, the languages, Stealth, ...) have no perk.  The handlers are connected only while an option needs them (=sync_hooks()=), so a plain run emits none of these formula events.
+
+* Leveling: classic or remastered
+
+The character's =LfLevelingMode= is chosen at character creation (the path page, below) and kept for the character (the save section).  =progression.leveling= is the mode of characters made without the page (the quick start, =start.skip-chargen=) and the page's preselection; =progression.leveling-choice= lets the page change it.
+
+- *classic*: Daggerfall's.  The level follows the level-up skill sum, every level rolls 4 .. 6 attribute points.
+- *remastered* (re-derived from the behaviour of Oblivion Remastered's leveling; no code or text of it): every skill point gained at a skill check, in any skill, counts (=lf_player_get_skill_gains()=), and the level is =lf_remastered_level_for_gains()= (1 + gains / 10).  At each level up first every attribute takes a bonus point for every 3 points the skills it governs gained since the last level (=lf_skill_get_governing_attribute()= is Daggerfall Unity's GetPrimaryStat; at most 3, applied at once, =lf_remastered_attribute_bonus()=), then 12 points wait to be spent by choice on the character sheet with at most 5 to each attribute (=lf_progression_get_attribute_allowance()=; =lf_progression_spend_bonus_points()= refuses more).
+
+The health roll of a level up is Daggerfall's in both modes.  The skills tracker's level bar follows the mode (=lf_level_progress_get()=).
+
+* Arcane specialisations
+
+With =progression.specialisations= a character may specialise in one school (=LfSpecialisation=: =destruction=, =restoration=, =illusion=, =mysticism=, =alteration=, =thaumaturgy=), on the path page or later through =lf_mastery_specialise()= / =lf.progression.specialise()= while it has none.  The choice is permanent.
+
+- The school's spells cost 10% less and work 10% stronger.  A spell's cost runs through =formula-spell-cost= with the school most of its points come from and that school's share; the reduction is scaled by the share.  An effect's magnitude runs through =formula-spell-magnitude= with the effect's school.
+- The perk tree earns one point for the specialisation and one at every 25 points of the school's permanent skill (=lf_arcane_perk_points_for_skill()=: five at 100):
+
+| Perk | Ranks | Opens after | Effect |
+|------+-------+-------------+--------|
+| =economy= | 2 | | 5% cheaper per rank |
+| =potency= | 2 | | 5% stronger per rank |
+| =studious= | 1 | 2 points spent | the school's skill counts every use twice (=formula-skill-gain=) |
+| =archmage= | 1 | 4 points spent | 10% cheaper and 10% stronger |
+
+All cost reductions together (master perk, specialisation, signature) stop at =LF_MASTERY_MAX_COST_REDUCTION= (60%).  Turning the option off stops the bonuses and keeps the choice.
+
+* Signature spells
+
+With =progression.signature-spells= one spell of the player's spellbook may be the character's signature (=lf_mastery_set_signature()=, by name; another spell restarts at level 1, "" gives it up).  Every paid cast of it (=lf_effect_manager_cast_ready_spell()= calls =lf_mastery_note_cast()=) counts; 10 casts take it from level 1 to 2, 20 from 2 to 3, 30 and 40 to 4 and 5 (=lf_signature_casts_for_level()=), with a message and =LfMastery::signature-level=.
+
+| Level | Cost | Magnitude | Extra effect |
+|-------+------+-----------+--------------|
+| 1 | | | |
+| 2 | -5% | +6% | |
+| 3 | -10% | +12% | |
+| 4 | -15% | +18% | fatigue 2 .. 5 (+1 per 2 levels) |
+| 5 | -20% | +24% | fatigue 4 .. 10 (+2 per 2 levels) |
+
+The extra effect (=lf_mastery_decorate_spell()=, from =LF_SIGNATURE_RIDER_LEVEL=) is added when the spell is readied and costs nothing: a harmful spell (one with a =Damage=, =Drain= or =Paralyze= effect) also drains the target's fatigue (=Damage-Fatigue=), any other restores it (=Heal-Fatigue=).
+
+* Character creation: the path page
+
+When =progression.leveling-choice= or =progression.specialisations= is on (=lf_chargen_has_path_page()=), the reflexes' OK opens the path page over the summary, and the summary gets a *Path* button to open it again.  It has a *Leveling* toggle (classic / remastered, only with =progression.leveling-choice=), a *Specialisation* cycle (none and the six schools, only with =progression.specialisations=), a line about each and *OK* (Enter or Escape), which calls =lf_chargen_set_path()=.  The choices travel in the =LfCharacterDocument= (=leveling=, =specialisation=) and the =character-created= hook (=leveling=, =specialisation=); =LfMastery= applies them at the following =new-game=.  See [[file:../ui/chargen.org][ui/chargen.org]].
+
+* The skills tracker
+
+The character windows' skills pane ([[file:../ui/character-windows.org][ui/character-windows.org]]) marks a skill whose master perk works with =+= and a skill climbing past 100 with =^=, prints the permanent value past 100, and its details name the milestone title, the effective value, the ladder's multiplier with the banked part of the next point, and the master perk (marked "(off)" without the option).  =LfSkillProgress= carries =base=, =past_cap= and =title= for it.
+
+* Save data
+
+| Where | Version | What |
+|-------+---------+------|
+| =player= section, the player's entity state | 3 | =skills= may hold values to 200; new =skill-progress= (=ad=, the bank per skill), =skill-gains= (=i=), =attribute-gains= (=ai=, per attribute since the last level).  The step 2 -> 3 adds zeros ([[file:../save/conversion.org][save/conversion.org]]). |
+| =mastery= section (=LF_MASTERY_SAVE_SECTION=) | 1 | =version= (=u=, 1), =leveling= (s), =allowance= (=ai=, the remastered allowances), =specialisation= (s), =perks= (=ai= per =LfArcanePerk=), =signature= (s, "" none), =signature-level= and =signature-casts= (i), =announced= (=as=, skills whose mastery was announced) |
+
+=lf_mastery_restore_state()= validates everything before changing anything; a broken section is skipped with a message (the character stays).  A load without the section (a save from before M11) is a classic character: the mode resets to classic, nothing is specialised.  The softcap and the leveling flags on =LfPlayer= and =LfProgression= are not saved there: they are applied from the options and the section.
+
+* Hooks
+
+| Hook | Reduction | Fields |
+|------+-----------+--------|
+| =formula-spell-cost= | transform | =value= (int, spell points), =caster= (object), =player= (bool), =spell= (name), =school= (skill nick of most of the points, ="none"=), =share= (double), =gold= (int) |
+| =formula-spell-magnitude= | transform | =value= (int, the rolled magnitude, before the saving throw), =caster=, =target= (objects), =player= (bool), =effect= (key), =school= (skill nick), =spell= (bundle name) |
+
+Both are formula hooks ([[file:../rules/formula-hooks.org][rules/formula-hooks.org]]): emitted only while a handler is connected.  =character-created= gains =leveling= and =specialisation=.  See [[file:../hooks/reference.org][hooks/reference.org]].
+
+* Scripts
+
+=lf.progression.*= gains =leveling=, =set_leveling=, =softcap=, =base_skill=, =effective=, =skill_progress=, =skill_gains=, =allowance=, =master=, =master_perk=, =specialisation=, =specialise=, =perk_points=, =perk_rank=, =buy_perk=, =signature=, =set_signature=, =signature_level=, =signature_casts= and =describe= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+* Tests
+
+- =tests/test-mastery.c=: the rules (ladder, effective values, titles, career skills, governing attributes, the perk table, leveling, tree and signature numbers, nicks); the softcap off (100 and the 95 lock) and on (the lifted lock, the bank and its re-pricing, the gain curve's tiers, a cost above 20000 over several checks, the hard cap, miscellaneous skills, the tracker's row, off again); master perks on every hook, their announcement once and the handlers' off state; the remastered level, bonuses, pool, allowances and their save; specialisations (cost and magnitude, the tree and its refusals, studious, the cap with the master perk, off again); signature spells (refusals, growth, bonuses, the extra effect, a paid cast); the section's round trip and refusals, a session save with a skill at 163 and a banked point, broken player states; =lf.progression= from Lua.
+- =tests/test-save-migration.c= =/save-migration/v2/player-skills=: =tests/fixtures/saves/v2/sage.yaml= (player at version 2) through the player step 2 -> 3.
+- =tests/test-chargen.c= =/chargen/flow/path-page=: the page's refusals and choices reaching the new game's character.
+- =tests/window/m11-progression.lua=: the path page in character creation and the skills tracker past 100.

@@ -120,7 +120,12 @@ enum {
 	ID_SUMMARY_RIGHT0 = 345,       /* .. 347 */
 	ID_SUMMARY_REFLEX0 = 350,      /* .. 354 */
 	ID_SUMMARY_FACE_PREV = 360,
-	ID_SUMMARY_FACE_NEXT
+	ID_SUMMARY_FACE_NEXT,
+	/* M11 (U11.4): the path page */
+	ID_SUMMARY_PATH = 370,
+	ID_PATH_LEVELING,
+	ID_PATH_SCHOOL,
+	ID_PATH_OK
 };
 
 /* the view state of the windows of one manager */
@@ -170,6 +175,11 @@ typedef struct {
 	LfReflexes    reflex;          /* the reflexes picked, not yet accepted */
 	gint          stat;            /* the selected attribute */
 	gint          skill[LF_CHARGEN_GROUP_COUNT];   /* selected slot per group */
+
+	/* M11 (U11.4): the path page over the summary, its choices not yet set */
+	gboolean          path_open;
+	LfLevelingMode    path_leveling;
+	LfSpecialisation  path_school;
 } CgState;
 
 /* the 18 step panes in LfChargenStep order (DONE has none) */
@@ -206,6 +216,34 @@ static CgState *
 state_of(LfUiWindows *w)
 {
 	return (CgState *)g_object_get_data(G_OBJECT(w->ui), CG_STATE_KEY);
+}
+
+/* a boolean option of the session's configuration (FALSE without one) */
+static gboolean
+option_on(
+	CgState     *s,
+	const gchar *name
+){
+	LfSession *session;
+	gboolean value;
+
+	session = lf_chargen_get_session(s->chargen);
+	value = FALSE;
+	if (session != NULL && lf_session_get_config(session) != NULL)
+		g_object_get(lf_session_get_config(session), name, &value, NULL);
+	return value;
+}
+
+/* M11 (U11.4): opens the path page with the document's choices */
+static void
+open_path(CgState *s)
+{
+	LfCharacterDocument *doc;
+
+	doc = lf_chargen_get_document(s->chargen);
+	s->path_open = TRUE;
+	s->path_leveling = doc->leveling;
+	s->path_school = doc->specialisation;
 }
 
 /* "class-method" -> "ChargenWindowClassMethod" */
@@ -1079,6 +1117,38 @@ build_summary(
 	button(s, p, "ChargenWindowSummaryRestart", 263.0f, 147.0f, 39.0f, 22.0f, ID_SUMMARY_RESTART,
 	       error);
 	button(s, p, "ChargenWindowSummaryOk", 263.0f, 172.0f, 39.0f, 22.0f, ID_SUMMARY_OK, error);
+	/* M11 (U11.4): the path page, when an option offers one */
+	button(s, p, "ChargenWindowSummaryPath", 221.0f, 147.0f, 39.0f, 22.0f, ID_SUMMARY_PATH, error);
+}
+
+/*
+ * build_path:
+ * M11 (U11.4): the path page, a box over the summary like the yes/no
+ * box: the leveling mode (a toggle), the arcane specialisation (a cycle
+ * through the six schools) and OK.  Our own page and words; no art.
+ */
+static void
+build_path(
+	CgState    *s,
+	LfUiFrame  *panel,
+	GError    **error
+){
+	LfUiFrame *box;
+
+	box = fill(s, panel, "ChargenWindowPath", 16.0f, 16.0f, 288.0f, 168.0f, 0.06f, 0.05f, 0.14f,
+	           0.96f, error);
+	if (box != NULL) {
+		lf_ui_frame_set_level(box, lf_ui_frame_get_level(panel) + 50);
+		lf_ui_frame_set_mouse_enabled(box, TRUE);
+		take_keys(s, box);
+		lf_ui_frame_hide(box);
+	}
+	label(s, box, "ChargenWindowPathTitle", 8.0f, 6.0f, error);
+	button(s, box, "ChargenWindowPathLeveling", 8.0f, 22.0f, 272.0f, 14.0f, ID_PATH_LEVELING, error);
+	label(s, box, "ChargenWindowPathLevelingInfo", 8.0f, 40.0f, error);
+	button(s, box, "ChargenWindowPathSchool", 8.0f, 86.0f, 272.0f, 14.0f, ID_PATH_SCHOOL, error);
+	label(s, box, "ChargenWindowPathSchoolInfo", 8.0f, 104.0f, error);
+	button(s, box, "ChargenWindowPathOk", 119.0f, 148.0f, 50.0f, 14.0f, ID_PATH_OK, error);
 }
 
 /* the yes/no box and the message box over every pane */
@@ -1878,6 +1948,52 @@ refresh_summary(CgState *s)
 	refresh_face_picker(s, "ChargenWindowSummary", doc->face_index);
 	set_label(s, "ChargenWindowSummaryRestart", "Restart");
 	set_label(s, "ChargenWindowSummaryOk", "OK");
+	shown(s, "ChargenWindowSummaryPath", lf_chargen_has_path_page(s->chargen));
+	set_text(s, "ChargenWindowSummaryPath", "Path");
+}
+
+/* M11 (U11.4): the path page's lines for the choices being made (the
+ * box has no art: every label is text) */
+static void
+refresh_path(CgState *s)
+{
+	g_autofree gchar *leveling = NULL;
+	g_autofree gchar *school = NULL;
+	g_autofree gchar *wrapped = NULL;
+	const gchar *about;
+
+	set_text(s, "ChargenWindowPathTitle", "Your path");
+	leveling = g_strdup_printf("Leveling: %s",
+	                           s->path_leveling == LF_LEVELING_MODE_REMASTERED ? "Remastered"
+	                                                                          : "Classic");
+	set_text(s, "ChargenWindowPathLeveling", leveling);
+	about = s->path_leveling == LF_LEVELING_MODE_REMASTERED
+	        ? "A level every 10 skill points in any skill. Each level, attributes gain a bonus from "
+	          "the skills you used, then you spend 12 points, at most 5 each."
+	        : "Daggerfall's leveling: your class's skills make the level, and each level gives 4 "
+	          "to 6 attribute points.";
+	if (!option_on(s, "progression-leveling-choice"))
+		about = "The leveling is set in the options (progression.leveling-choice is off).";
+	wrapped = lf_ui_win_wrap(s->w, about, 272.0f);
+	set_text(s, "ChargenWindowPathLevelingInfo", wrapped);
+	g_clear_pointer(&wrapped, g_free);
+
+	if (s->path_school == LF_SPECIALISATION_NONE)
+		school = g_strdup("Specialisation: none");
+	else {
+		g_autofree gchar *name = NULL;
+
+		name = lf_skill_get_display_name(lf_specialisation_get_skill(s->path_school));
+		school = g_strdup_printf("Specialisation: %s", name);
+	}
+	set_text(s, "ChargenWindowPathSchool", school);
+	about = option_on(s, "progression-specialisations")
+	        ? "A specialist's school costs 10% less and works 10% stronger, with a perk tree "
+	          "that grows with the school's skill."
+	        : "Specialisations are off (progression.specialisations).";
+	wrapped = lf_ui_win_wrap(s->w, about, 272.0f);
+	set_text(s, "ChargenWindowPathSchoolInfo", wrapped);
+	set_text(s, "ChargenWindowPathOk", "OK");
 }
 
 /*
@@ -1948,6 +2064,9 @@ cg_refresh(CgState *s)
 	}
 
 	/* --- overlays --- */
+	shown(s, "ChargenWindowPath", s->path_open && step == LF_CHARGEN_STEP_SUMMARY);
+	if (s->path_open)
+		refresh_path(s);
 	refresh_picker(s);
 	shown(s, "ChargenWindowConfirm", s->confirm != CG_CONFIRM_NONE);
 	if (s->confirm != CG_CONFIRM_NONE) {
@@ -2333,6 +2452,22 @@ cg_action(
 		}
 		goto done;
 	}
+	if (s->path_open) {
+		/* M11 (U11.4): the path page is modal over the summary */
+		if (id == ID_PATH_LEVELING && option_on(s, "progression-leveling-choice"))
+			s->path_leveling = s->path_leveling == LF_LEVELING_MODE_CLASSIC
+			                   ? LF_LEVELING_MODE_REMASTERED : LF_LEVELING_MODE_CLASSIC;
+		else if (id == ID_PATH_SCHOOL && option_on(s, "progression-specialisations"))
+			s->path_school = (LfSpecialisation)(((gint)s->path_school + 1) %
+			                                    (LF_SPECIALISATION_THAUMATURGY + 1));
+		else if (id == ID_PATH_OK) {
+			if (!lf_chargen_set_path(chargen, s->path_leveling, s->path_school, &error))
+				refused(s, error);
+			else
+				s->path_open = FALSE;
+		}
+		goto done;
+	}
 	if (s->pick != CG_PICK_NONE) {
 		if (id >= ID_PICK_ROW0 && id < ID_PICK_ROW0 + CG_PICKER_ROWS)
 			picker_pick(s, (guint)(id - ID_PICK_ROW0));
@@ -2471,6 +2606,13 @@ cg_action(
 	case ID_REFLEX_OK:
 		if (!lf_chargen_select_reflexes(chargen, s->reflex, &error))
 			refused(s, error);
+		else if (lf_chargen_get_step(chargen) == LF_CHARGEN_STEP_SUMMARY &&
+		         lf_chargen_has_path_page(chargen))
+			open_path(s);
+		break;
+	case ID_SUMMARY_PATH:
+		if (lf_chargen_has_path_page(chargen))
+			open_path(s);
 		break;
 	case ID_SUMMARY_FACE_PREV:
 	case ID_SUMMARY_FACE_NEXT:
@@ -2646,6 +2788,11 @@ cg_key(
 			cg_action(s->w, ID_CONFIRM_YES, NULL);
 		else if (is_key(key, "N") || is_key(key, "Escape"))
 			cg_action(s->w, ID_CONFIRM_NO, NULL);
+		return;
+	}
+	if (s->path_open) {
+		if (enter || is_key(key, "Escape"))
+			cg_action(s->w, ID_PATH_OK, NULL);
 		return;
 	}
 	if (s->pick != CG_PICK_NONE) {
@@ -3006,6 +3153,7 @@ lf_chargen_windows_install(
 		build_bonus_skills(s, panel, &local);
 		build_reflexes(s, panel, &local);
 		build_summary(s, panel, &local);
+		build_path(s, panel, &local);
 		build_picker(s, panel, &local);
 		build_boxes(s, panel, &local);
 	}

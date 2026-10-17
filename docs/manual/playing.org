@@ -130,6 +130,38 @@ On a Daedra Prince's summoning day, a summoner (Mages Guild, temples, witches co
 - *A brighter look*: the Look page of the options (=colour.preset=: bright, soft, vivid) brightens the view and lights dungeons and nights so a torch is not needed ([[file:../look/colour.org][look/colour.org]]).
 - *Bulletin boards* in town streets show the town's name and the news posted there; the bookshelves of libraries, and of guild halls and temples for members of rank, lend their books to read ([[file:../interact/bulletin-boards.org][interact/bulletin-boards.org]], [[file:../economy/furniture.org][economy/furniture.org]]).
 
+* Gear tiers (M11)
+
+With =loot.tiers= (or the built-in mod *Gear tiers*) the weapons, armour, jewellery and clothes in treasure piles and on foes' bodies come in tiers, coloured as in World of Warcraft: grey poor, white common, green uncommon, blue rare, purple epic, orange legendary, and Daggerfall's artifacts gold ([[file:../items/tiers.org][items/tiers.org]]).
+
+- *Where the colours show*: a frame around the item in the inventory, the loot and trade windows and on the action bars; its name in the info box; a beam of light over a pile or body holding uncommon or better gear; a banner at the top of the screen when you pick up a rare or better piece.
+- *What a tier gives*: an item level, affixes that read like the numbers you compare (+12 % damage, +3 armour, +5 Strength, 30 % lighter), sockets for gems, a gear set's piece whose bonuses grow with the pieces you wear; a legendary has its own name and powers.  The tougher the foe or the deeper the dungeon, the better the odds; your Luck helps a little; a long run of poor finds raises the odds until something good drops.
+- *Unknown and cursed finds*: rare and better drop unidentified; a guild hall scries them.  A cursed find carries a drawback until a temple lifts the curse; no merchant buys it meanwhile.
+- *The info box's buttons*: Lock (never sold, dropped or broken down), Junk (marks it for the junk filter), Scry, Hone (at a weapon smith's or an armorer's: a point of damage per hone), Lift (at a temple), Gem (sets a gem you carry into a free socket), Reforge (new affixes for gold and scrap), Salvage (into scrap metal, gem dust or cloth scraps) and Unmake (into magicka essence).
+- *Selling junk*: in a shop's sell window the Junk button puts every poor or marked item into the basket; Sell sells them.
+- *The loot codex* (Apostrophe): the tiers you have found, the legendaries found and still unknown, your materials and essence.
+- Different foes carry different things: undead, orcs, daedra and people each have their own drops and a signature legendary; beasts carry no gear.
+
+* Elite and champion foes (M11)
+
+With =foes.elites= and =foes.champions= some foes you meet are special ([[file:../entity/foes.org][entity/foes.org]]):
+
+- *Elites* (one foe in twenty, from level 3): three times the health, half again the damage, a name of their own ("Grawl the Cruel"), a gold glow and a larger sprite; their bodies hold an extra piece of gear and more gold, and with gear tiers they drop as a boss does.
+- *Champions* (rarer): four times the health, stronger blows and one to three powers, shown by their glow and named on the target frame: *swift* (fast), *shielding* (a blue ward takes most of your hits for a few seconds; wait it out), *fire aura* (burns you when you stand close), *summoner* (calls minions; kill it first), *teleporter* (appears at your side when you keep away).  Two extra pieces of gear and more gold.
+- *The target frame* names the foe in its rank's colour and shows a badge with its kind and powers.
+- With =foes.plain-loot-cap= ordinary foes never drop above that tier: the best finds come from elites, champions, bosses and treasure.
+- *Meaner Monsters* (the built-in mod, or =foes.meaner-monsters=): many monsters are harder, rats, bats and zombies weaker, the werewolf, wereboar and dragonling larger.
+
+* Mastery: past 100, perks, leveling, specialisations (M11)
+
+These are options ([[file:options.org][options.org]], =progression=; [[file:../entity/mastery.org][entity/mastery.org]]):
+
+- *Past 100* (=progression.softcap=): your class's skills keep rising after 100, up to 200.  Each point past 100 takes four, then eight, then sixteen times the practice and counts a quarter of a point, with milestones at 125 (Expert), 150 (Master), 175 (Grandmaster) and 200 (Legend).  The skills tracker marks those skills with =^= and shows how much of the next point you have earned.
+- *Master perks* (=progression.master-perks=): a skill at 100 gives a perk, announced the first time: weapon skills strike harder, Critical Strike hits more often, Dodging makes you harder to hit, Lockpicking opens more locks, Mercantile gets better prices, Running and Swimming are faster, Jumping softens falls, each school of magic gets cheaper.  The tracker marks them with =+=.
+- *Leveling* (=progression.leveling=, chosen on the path page with =progression.leveling-choice=): *classic* is Daggerfall's; *remastered* gives a level every 10 skill points in any skill, adds a bonus to the attributes of the skills you used, then lets you spend 12 points, at most 5 on one attribute.
+- *Specialisation* (=progression.specialisations=, on the path page): one school's spells cost 10% less and work 10% stronger, and a perk tree (economy, potency, studious, archmage) opens as the school's skill grows.
+- *Signature spell* (=progression.signature-spells=, chosen by =lf.progression.set_signature()=): the spell grows a level every few casts up to 5, costing less and working stronger, and from level 4 it also drains (or restores) fatigue.
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

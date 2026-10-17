@@ -1,0 +1,211 @@
+#+title: Gear tiers
+#+description: M11 U11.1: gear tiers in World of Warcraft's colours, item levels, affixes, legendaries, curses, sockets, gear sets, creature themes, drought protection, the loot codex, the item services, the saved forms and what the windows show
+#+authors: Zach Podbielniak
+#+categories: librefall items gear m11
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+With =loot.tiers= on (off by default; the built-in mod =gear-tiers= turns it on) every weapon, piece of armour, jewel and garment a treasure pile or a foe's body is filled with rolls a *tier*, the ladder of World of Warcraft's item quality colours:
+
+| Tier | Colour | What it is |
+|------+--------+------------|
+| poor | grey =#9d9d9d= | worn or shoddy: 60 % less worth, 40 % less condition, a poor word in the name ("Battered Iron Dagger"); the junk filter sells it |
+| common | white =#ffffff= | a plain item |
+| uncommon | green =#1eff00= | one or two affixes, one word of the name |
+| rare | blue =#0070dd= | three affixes with a prefix and a suffix ("Keen Steel Longsword of the Ox"), maybe a socket; unidentified until scried |
+| epic | purple =#a335ee= | four affixes, one or two sockets, maybe a gear set's piece |
+| legendary | orange =#ff8000= | a named record (=Emberfang=) with its fixed affixes and powers, three sockets |
+| artifact | gold =#e6cc80= | Daggerfall's artifacts, always (never rolled) |
+
+An item that never rolled (=loot.tiers= off, a shop's stock, a quest's item, the starting gear) has no tier (=none=) and is exactly Daggerfall's.  Daggerfall's own enchanted items (MAGIC.DEF) become rare as they are, without affixes.
+
+The pieces:
+
+| Part | Where |
+|------+-------|
+| =LfItemTier=, =LfAffixKind=, =LfGearSource=, the colours | =src/items/lf-item-tier.h= |
+| the gear part of an item (tier, item level, affixes, sockets, legendary, set, hones, lock, junk mark, curse) | =src/items/lf-item.h= (the M11 block), =src/items/lf-item-gear.c= |
+| the data | =data/tables/gear.yaml=, =LfGearTable= (=src/gear/lf-gear-table.h=) |
+| rolling, the codex, drought, materials, essence, services, the fold | =LfGear= (=src/gear/lf-gear.h=) |
+| the windows' parts, the banner, the codex window | =src/ui/windows/gear/lf-ui-gear.h= |
+| the loot beams, the codex key | =src/game/lf-game-m11.c= |
+| scripts | =lf.gear.*=, =lf.items.tier= and friends ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) |
+| tests | =tests/test-gear-tiers.c=, =/save-migration/v1/item-states=, =/builtin-mods/gear-tiers=, =tests/window/m11-tiers.lua= |
+
+The ladder's shape is re-derived from the behaviour Daggerfall Online's loot rarity system describes (MIT; [[file:../licenses.org][licenses.org]]): the source decides the odds, never the player's level; luck multiplies; affixes are plain numbers banded by tier; legendaries are fixed records.  The numbers, names and every line of code are librefall's own.
+
+* The roll
+
+=LfGear= listens to =loot-generated= (priority -1000, before mods), which =LfLootSystem= emits right after a pile or a body is filled from the loot tables and before a body's carried kit joins it (a foe never fights with rolled gear, and its worn kit never rolls).
+
+1. *The source level.*  A body: the foe's level.  A treasure pile: the dungeon's grade (=dungeon-levels=, by DFRegion dungeon type 0 .. 18, our own grading).
+2. *The source.*  =corpse= (x1), =treasure= (x1.3), =boss= (x2.5: a Daedra theme or a foe of level 18 and more; M11 U11.2: an elite's or a champion's body, [[file:../entity/foes.org][entity/foes.org]]), =script= (x1).  With =foes.plain-loot-cap= an ordinary foe's body never holds a tier above the cap (a =corpse= source only).
+3. *The theme.*  With =loot.creature-themes= the foe's mobile id picks a creature theme (below): its multiplier, its drops, its signature legendary; =beast= rolls no tiers at all.
+4. *The thresholds* per mille, nested (a better tier never claims more of the draw than a worse): for uncommon, rare, epic and legendary =min(cap, base + per-level x level) x source x theme x luck=, luck =1 + (Luck - 50) / 100= clamped to 0.5 .. 1.5, plus the drought bonus.
+5. *One draw* in [0, 1000): below legendary's threshold is legendary, below epic's epic, and so on; past uncommon's a second draw against =max(poor-floor, poor-chance - poor-per-level x level)= decides poor or common.
+6. *The item level*: the source level plus the tier's offset (poor -2, rare +1, epic +2, legendary +3), clamped to 1 .. 100, through =formula-loot-level= (field =source= ="gear"=, =tier=).
+7. *=loot-tier=* (transform): a mod may change =tier= (poor .. legendary) and =item-level=; a nick that is not a rollable tier keeps the roll.
+8. =lf_gear_apply_tier()= makes the piece.
+
+| Tier | base | per level | cap | affixes | worth | sockets (chance) | hones |
+|------+------+-----------+-----+---------+-------+------------------+-------|
+| uncommon | 110 | 14 | 600 | 1 .. 2 | +30 % | - | 2 |
+| rare | 18 | 6 | 260 | 3 | +80 % | 0 .. 1 (35 %) | 3 |
+| epic | 4 | 2.5 | 90 | 4 | +160 % | 1 .. 2 (70 %) | 4 |
+| legendary | 1 | 1 | 40 | the record's | +300 % | 1 .. 3 (always) | 5 |
+
+A level 10 body at Luck 50: 25 % uncommon or better, 7.8 % rare or better, 2.9 % epic or better, 1.1 % legendary; of the rest 18 % poor.  =/gear/roll/distribution= checks 40 000 seeded rolls against these numbers.
+
+** Drought protection
+
+=loot.drought-protection= (on): every roll below uncommon counts, an uncommon or better resets the counter (=lf_gear_get_drought()=, saved).  After 6 rolls in a row each further one adds 40 per mille to uncommon's threshold, half of it to rare's and a quarter to epic's, at most 400.  At level 1 (12.4 % uncommon) the longest dry run over 20 000 rolls stays under 30 (=/gear/roll/drought=).
+
+* Making a piece
+
+=lf_gear_apply_tier(gear, item, tier, item_level, random)=, for an eligible item (a weapon but an arrow, armour, jewellery, men's or women's clothing; never rolled, not a quest item, an artifact or enchanted):
+
+- the tier and item level; the tier's worth (and a poor piece's wear) as affixes of source =tier= (not listed in the tooltip);
+- *affixes* (uncommon .. epic): the tier's count from the pool of the item's group, no affix id and no kind and parameter twice; the first leans to the group's own number half the time (a weapon's damage, armour's armour); two and more hold a prefix and a suffix.  A value is rolled in the tier's band (uncommon, rare, epic and legendary share the third) and scaled by the item level: =value x (1000 + 12 x item level) / 1000=;
+- a *legendary* takes a record of its group (an epic when there is none): its name, its fixed affixes (source =legendary=), its powers (Daggerfall enchantments: =lf_item_add_enchantment()=, so the M5 enchantment runtime runs them);
+- *sockets* at the tier's chance; an epic piece joins a *gear set* at =set-chance= (300 per mille) when a set takes its group;
+- a *curse* (uncommon .. epic, =loot.curses=, 40 per mille): a negative affix of source =curse= from the curses fit for the group, and the curse flag;
+- the *name*: poor: a poor word and the plain name; uncommon .. epic: the curse's word, the first prefix's word, the plain name (material and template), the first suffix's word; legendary: the record's;
+- rare and better are *unidentified* (=loot.unidentified=): they show their template's name and "Unidentified" until scried, but their affixes and powers work.
+
+** Affixes
+
+| Kind | Does | Read |
+|------+------+------|
+| =damage= | per cent more weapon damage | at every hit that did damage, after the attack formula and its hook: =lf_item_apply_damage_bonus()= (with a point per hone) in =lf_formulas_calculate_attack()= |
+| =armor= | armour points | =lf_item_get_armor_value()= of the piece (the armour the hit formula reads) |
+| =attribute= | points of an attribute (=param=) | while worn: the fold (below) |
+| =skill= | points of a skill | while worn: the fold |
+| =lightness= | per cent less weight (at most 90) | set on the item |
+| =durability= | per cent more maximum condition (the condition keeps its share) | set on the item |
+| =worth= | per cent more value | set on the item |
+
+What acts on the item itself is always recomputed from the values the item had before its first affix (=base= in the saved form), so reforging never compounds.
+
+The pool (=gear.yaml=): =keen= (damage), =warded= (armour), =feather= (lightness), =enduring= (durability), =gilded= (worth), one suffix per attribute (=ox=, =owl=, =resolve=, =cat=, =boar=, =herald=, =hare=, =fortune=) and skills (=duelist= Critical Strike, =dodger=, =shadow= Stealth, =trader= Mercantile, =flame= Destruction, =mender= Restoration).  Clothing draws attribute, skill and worth affixes only; jewellery no damage or armour.
+
+** The fold
+
+The attribute and skill affixes of everything the player wears, plus the bonuses of the gear sets worn, merge into the effect manager's direct modifiers (=lf_effect_manager_merge_direct_stat_mods()=, as Daggerfall's racial specials do), so =lf_entity_get_attribute()= and =lf_entity_get_skill()= read them.  The magic round clears the direct modifiers; =LfGear= merges again after every magic round, every =inventory-changed= and every load, as deltas in between (=lf_gear_apply_mods()=).  Only the player folds (foes wear Daggerfall's kit).
+
+** Legendaries and signature drops
+
+| Id | Name | Groups | Affixes | Power |
+|----+------+--------+---------+-------|
+| =emberfang= | Emberfang | weapons (an ebony longsword) | +40 % damage, +15 Destruction, +8 Strength | potent vs. undead |
+| =hollowsong= | Hollowsong | weapons (an elven long bow) | +30 % damage, +10 Agility, +12 Stealth | potent vs. animals |
+| =gravewarden= | Gravewarden | armour (a daedric cuirass) | +8 armour, +10 Endurance, +8 Willpower | regenerates health (always) |
+| =stormstride= | Stormstride | armour (leather boots) | 60 % lighter, +12 Speed, +15 Dodging | 25 % more weight allowance |
+| =sagesloop= | The Sage's Loop | jewellery (a ring) | +12 Intelligence, +8 Willpower, +15 Restoration | extra spell points at the full moon |
+| =kingsmantle= | Kingsmantle | clothing | +12 Personality, +18 Mercantile, +120 % worth | good repute with commoners |
+
+A creature theme's *signature* is a legendary its foes drop at its own chance (=lf_gear_create_legendary()=: the record's base made legendary with every socket).
+
+** Creature themes
+
+| Theme | Foes | Odds | Own drops | Signature |
+|-------+------+------+-----------+-----------|
+| =beast= | rats, bats, bears, tigers, spiders, slaughterfish, scorpions | no tiers | - | - |
+| =undead= | skeletons, zombies, ghosts, mummies, wraiths, vampires, liches | x1.2 | an amulet (6 %), jade (5 %) | Gravewarden (0.4 %) |
+| =orc= | orcs, sergeants, shamans, warlords | x1.1 | an orcish war axe (8 %), an orcish helm (4 %) | Emberfang (0.3 %) |
+| =daedra= | imps, daedra, atronachs | x1.5, bosses | a ruby (12 %), a diamond (6 %) | The Sage's Loop (0.6 %) |
+| =people= | every class foe (128 ..) | x1 | a ring (4 %) | Hollowsong (0.2 %) |
+
+The drops join the body before the roll, so they roll tiers too (a gem never does).
+
+** Gems and sockets
+
+A gem of Daggerfall's gem group set into an empty socket (=lf_gear_socket_gem()=, 25 gold, one gem of the stack) gives its bonus as an affix of source =gem:<id>=: in a weapon its weapon bonus, elsewhere the other.
+
+| Gem | Weapon | Elsewhere |
+|-----+--------+-----------|
+| ruby | +8 % damage | +3 Strength |
+| emerald | +5 Critical Strike | +3 Endurance |
+| sapphire | +5 Destruction | +3 Intelligence |
+| diamond | +12 % damage | +2 armour |
+| jade, turquoise, malachite, amber | +2 Willpower, Agility, Luck, Speed | +3 of the same |
+
+Fewer sockets (=lf_item_set_socket_count()=) drop the removed gems' affixes.
+
+** Gear sets
+
+| Set | Groups | 2 pieces | 3 pieces | 4 pieces |
+|-----+--------+----------+----------+----------|
+| Wayfarer's Garb | armour, clothing | +5 Speed | +10 Dodging | +8 Endurance |
+| Battlemage's Regalia | weapons, armour, jewellery | +5 Intelligence | +10 Destruction | +8 Willpower |
+| Nightblade's Kit | everything | +10 Stealth | +10 Critical Strike | +8 Agility |
+
+Worn pieces count (=lf_gear_count_set_pieces()=); the bonuses fold with the affixes.  The action bars' named equipment sets (U8.3) equip whole loadouts, so a set's pieces saved as one equipment set put the bonus on one key.
+
+* The services
+
+| Service | Where (the windows) | Price | Does |
+|---------+---------------------+-------+------|
+| lock | anywhere | - | the item is never sold, dropped, salvaged or disenchanted (=lf_gear_can_part_with()=, =lf_shop_sell()=, =lf_loot_system_drop()=) |
+| junk | anywhere | - | marks an item as junk (a poor piece always is); the trade window's *Junk* button puts every junk item the shop buys (not worn, locked or cursed) into the basket, *Sell* sells them |
+| scry | a guild hall | 30 gold per tier step above common | identifies a piece: its name, affixes, powers, a curse |
+| hone | a weapon smith's or an armorer's | 40 x (hones + 1)^2 gold | a tiered weapon gains a point of damage per hone, up to its tier's hones (poor 1 .. legendary 5) |
+| lift a curse | a temple | 150 + 15 x item level gold | removes the curse's affixes and its word |
+| gem | anywhere | 25 gold | sets the first gem the player carries into the first empty socket |
+| reforge | anywhere | 60 gold and 2 of the group's material per tier step above common | rolls an uncommon, rare or epic piece's affixes again (the tier, level, gems, set and hones stay; a curse goes) |
+| salvage | anywhere | - | breaks a tiered piece the player carries and does not wear into its group's material: scrap metal (weapons, armour), gem dust (jewellery), cloth scraps (clothing); 1, 1, 2, 3, 5, 8 by tier |
+| disenchant ("Unmake") | anywhere | - | destroys a common or better piece for magicka essence: 1, 3, 6, 12, 25 by tier x (10 + item level) / 10 |
+
+The materials and the essence are kept in the gear state until M13's materials bag takes them over.  The C functions and =lf.gear.*= do not ask the place (=lf_gear_service_available()= is the windows' check); every refusal is =LF_ERROR_NOT_ALLOWED= with a sentence for the player.
+
+* The loot codex
+
+=lf_gear_codex_record()= counts every tiered piece the player picks up (=item-picked-up=) by tier and remembers each legendary found.  The *Loot Codex* window (=loot-codex=, Apostrophe, with =loot.tiers=) lists the tiers found in their colours, the legendaries found of all (unknown ones as "???"), the materials, the essence and the drought counter.
+
+* On screen
+
+- *Borders*: every item list (the inventory's and loot window's two lists, the trade window's, the action bars' item buttons) frames a tiered item in its tier's colour (four one-unit edges, =lf_ui_gear_border_show()=).
+- *The info box*: a tiered item's name in its colour on its own line, then the tier's lines (=lf_gear_describe_item()=: "Rare", "Item level 12", every affix, sockets, the set, hones, the lock; an unidentified piece only "Unidentified") and the classic lines, and the services' buttons along the bottom (only those the piece and the place offer).  The box grows to fit.
+- *Loot beams* (=loot.beams=): a thin six metre beam of light in the best tier's colour over every pile or body holding an uncommon or better piece (=LrgBeacon=, its column only).
+- *The pickup banner* (=loot.banners=): picking up a rare or better piece shows "Rare: <name>" in the tier's colour at the top of the screen for 3.5 seconds, the last fading (=LfGear::banner=, =HudLootBanner=).
+
+With =loot.tiers= off none of these show: the windows are Daggerfall's.
+
+* Saved forms
+
+- *Items.*  =lf_item_save_state()= writes ="version"= (=LF_ITEM_STATE_VERSION=, 2) and, for an item with a gear part, ="gear"= (=a{sv}=): =tier= (s), =item-level= (i), =affixes= (=a(ssiis)=: kind, id, param, value, source), =sockets= (as, "" empty), =legendary=, =set= (s, "" none), =hone= (i), =locked=, =junk=, =cursed= (b), =base= (=(idi)=: value, weight, maximum condition before affixes).  An item state without =version= is layout 1 (v0.1.0 .. M10) and reads as an untiered item; a later layout is refused (=LF_ERROR_INCOMPATIBLE=); a bad gear part fails the item (=LF_ERROR_INVALID_DATA=).
+- *Sections.*  The sections that hold items (=player=, =entities=, =loot=, =economy=, =transport=) are at version 2; their step 1 -> 2 stamps every item state it finds version 2 ([[file:../save/conversion.org][save/conversion.org]]).  The fixture =tests/fixtures/saves/v1/hoard.yaml= holds items in the inventory, a dropped pile and the wagon.
+- *The gear state.*  Section =gear= (version 1): =drought= (u), =codex-tiers= (au by tier), =codex-legendaries= (as), =materials= (=a{si}=), =essence= (i).  A save without it starts with an empty codex; a broken one costs the codex, never the character.
+
+* Hooks
+
+| Hook | Reduction | When | Fields |
+|------+-----------+------+--------|
+| =loot-generated= | transform | a pile or a body was just filled (=LfLootSystem=); subject: the =LfContainer= | =kind= (container kind nick), =load-id=, =level= (the player's), =dungeon-type= (piles, -1), =mobile-id=, =enemy-level= (bodies, -1) |
+| =loot-tier= | transform | a piece's tier was rolled; subject: the =LfItem= | =tier= (nick, changeable), =item-level= (changeable), =source=, =level=, =theme=, =drought=, =uid= |
+| =formula-loot-level= | transform | also for a piece's item level | =value=; =source= ="gear"=, =tier= |
+| =inventory-changed= | broadcast | the item services and =lf.gear= | reason =gear= |
+
+* Options
+
+| Option | Default | |
+|--------+---------+-|
+| =loot.tiers= | =false= | the whole feature |
+| =loot.drought-protection= | =true= | bad-luck protection |
+| =loot.unidentified= | =true= | rare and better need scrying |
+| =loot.curses= | =true= | cursed finds |
+| =loot.creature-themes= | =true= | creature themes (beasts carry no gear) |
+| =loot.beams= | =true= | the loot beams |
+| =loot.banners= | =true= | the pickup banner |
+
+Action =loot-codex= (Apostrophe, interface group).  No CLI flags.
+
+* Limits
+
+- Shops' stock and quest rewards never roll (a shelf is the economy's, a reward the quest's); the player's starting gear stays untiered.
+- Cursed pieces can be worn and taken off; the curse is their negative affix and the merchants' refusal.
+- Resistances are no affix kind yet (the effect manager has no direct resistance modifier); powers that resist come as legendaries' enchantments.
+- The materials bag is M13's; until then salvaged materials only feed reforging.
+- The plain-foe loot cap, elites and champions are U11.2's; the rule mods (Unleveled Loot, ...) U11.3's.

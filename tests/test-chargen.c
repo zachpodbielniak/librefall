@@ -1335,6 +1335,96 @@ test_new_game(
 	g_assert_cmpstr(created, ==, expected);
 }
 
+/*
+ * test_path_page:
+ * M11 (U11.4): the path page's choices.  Off by default (no page, only
+ * the configured leveling); refused before the reflexes; with the
+ * options the document takes them and the new game's character has
+ * them (LfMastery).
+ */
+static void
+test_path_page(
+	Cg            *t,
+	gconstpointer  data
+){
+	g_autoptr(LfChargen) chargen = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(GError) error = NULL;
+	LfCharacterDocument *doc;
+	LfMastery *mastery;
+
+	(void)data;
+	chargen = new_chargen(t);
+	g_assert_false(lf_chargen_has_path_page(chargen));
+	doc = lf_chargen_get_document(chargen);
+	g_assert_cmpint(doc->leveling, ==, LF_LEVELING_MODE_CLASSIC);
+	g_assert_cmpint(doc->specialisation, ==, LF_SPECIALISATION_NONE);
+
+	/* not before the reflexes */
+	g_assert_false(lf_chargen_set_path(chargen, LF_LEVELING_MODE_CLASSIC, LF_SPECIALISATION_NONE,
+	                                   &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+
+	to_biography(chargen, LF_RACE_BRETON, LF_TM_QUICK_CLASS_INDEX);
+	g_assert_true(lf_chargen_choose_biography_method(chargen, FALSE, &error));
+	g_assert_no_error(error);
+	to_summary(chargen, "Pathfinder");
+
+	/* the options off: only the configured mode, no school */
+	g_assert_true(lf_chargen_set_path(chargen, LF_LEVELING_MODE_CLASSIC, LF_SPECIALISATION_NONE,
+	                                  &error));
+	g_assert_no_error(error);
+	g_assert_false(lf_chargen_set_path(chargen, LF_LEVELING_MODE_REMASTERED,
+	                                   LF_SPECIALISATION_NONE, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED);
+	g_clear_error(&error);
+	g_assert_false(lf_chargen_set_path(chargen, LF_LEVELING_MODE_CLASSIC,
+	                                   LF_SPECIALISATION_ILLUSION, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED);
+	g_clear_error(&error);
+	g_assert_false(lf_chargen_set_path(chargen, (LfLevelingMode)7, LF_SPECIALISATION_NONE,
+	                                   &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_cmpint(doc->leveling, ==, LF_LEVELING_MODE_CLASSIC);
+
+	/* the options on: the page and both choices */
+	g_object_set(t->world.config, "progression-leveling-choice", TRUE,
+	             "progression-specialisations", TRUE, NULL);
+	g_assert_true(lf_chargen_has_path_page(chargen));
+	g_assert_true(lf_chargen_set_path(chargen, LF_LEVELING_MODE_REMASTERED,
+	                                  LF_SPECIALISATION_DESTRUCTION, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(doc->leveling, ==, LF_LEVELING_MODE_REMASTERED);
+	g_assert_cmpint(doc->specialisation, ==, LF_SPECIALISATION_DESTRUCTION);
+	g_assert_true(lf_chargen_accept(chargen, &error));
+	g_assert_no_error(error);
+
+	/* the new game's character */
+	options = lf_new_game_options_new_from_config(t->world.config);
+	lf_new_game_options_set_character(options, doc);
+	g_assert_true(lf_new_game_start(t->session, options, &error));
+	g_assert_no_error(error);
+	mastery = lf_mastery_get_for_session(t->session);
+	g_assert_nonnull(mastery);
+	g_assert_cmpint(lf_mastery_get_leveling(mastery), ==, LF_LEVELING_MODE_REMASTERED);
+	g_assert_cmpint(lf_mastery_get_specialisation(mastery), ==, LF_SPECIALISATION_DESTRUCTION);
+	g_assert_cmpint(lf_player_get_leveling(lf_session_get_player(t->session)), ==,
+	                LF_LEVELING_MODE_REMASTERED);
+	g_assert_cmpint(lf_progression_get_leveling(lf_session_get_progression(t->session)), ==,
+	                LF_LEVELING_MODE_REMASTERED);
+
+	/* a quick start after it is the configured mode again */
+	g_clear_pointer(&options, lf_new_game_options_free);
+	g_object_set(t->world.config, "progression-leveling", LF_LEVELING_MODE_CLASSIC, NULL);
+	options = lf_new_game_options_new_from_config(t->world.config);
+	g_assert_true(lf_new_game_start(t->session, options, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_mastery_get_leveling(mastery), ==, LF_LEVELING_MODE_CLASSIC);
+	g_assert_cmpint(lf_mastery_get_specialisation(mastery), ==, LF_SPECIALISATION_NONE);
+}
+
 /* ------------------------------------------------------------------ */
 /* missing data                                                        */
 /* ------------------------------------------------------------------ */
@@ -2100,6 +2190,7 @@ main(
 	g_test_add("/chargen/flow/points", Cg, NULL, cg_setup, test_flow_points, cg_teardown);
 	g_test_add("/chargen/flow/back", Cg, NULL, cg_setup, test_flow_back, cg_teardown);
 	g_test_add("/chargen/flow/random", Cg, NULL, cg_setup, test_roll_random, cg_teardown);
+	g_test_add("/chargen/flow/path-page", Cg, NULL, cg_setup, test_path_page, cg_teardown);
 	g_test_add("/chargen/flow/biography-variants", Cg, NULL, cg_setup, test_biography_variants,
 	           cg_teardown);
 	g_test_add("/chargen/document/validate", Cg, NULL, cg_setup, test_document_validate,

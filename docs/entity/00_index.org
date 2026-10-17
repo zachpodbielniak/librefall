@@ -17,6 +17,8 @@
 - [[file:races.org][races.org]]: =LfRaceTemplate= and =data/tables/races.yaml= (M4)
 - [[file:npcs.org][npcs.org]]: =LfNpc=, =LfMobileNpc=, =LfCityNavigation=, =LfNpcManager=: static NPCs, townsfolk, guards, clicking people (M6, U6.3; interfaces in [[file:../design/m6-contract.org][design/m6-contract.org]])
 - [[file:player-body.org][player-body.org]]: =LfPlayerBody=, the third-person body as an eight-direction walking townsperson (M7 parity)
+- [[file:mastery.org][mastery.org]]: =LfMastery=, =LfLevelingMode=, =LfSpecialisation=, =LfArcanePerk=, =LfMasterPerkKind=: skills past 100 (the softcap), master perks, the classic or remastered leveling, arcane specialisations, signature spells (M11 U11.4)
+- [[file:foes.org][foes.org]]: =LfFoes=, =LfFoeRank=, =LfFoeAffix=: elite and champion foes, the naming rule, the champions' powers, the plain-foe loot cap, Meaner Monsters (M11 U11.2)
 
 * Layers
 

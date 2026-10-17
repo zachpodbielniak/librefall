@@ -12,7 +12,8 @@
  *                    the activate key and what it does, a detail line
  *   HudQuickLoot     right of the crosshair: the container's items, the
  *                    selection, the keys
- *   HudTargetFrame   at the top: the foe's name, level and health bar
+ *   HudTargetFrame   at the top: the foe's name, level and health bar;
+ *                    an elite's or a champion's badge line (M11 U11.2)
  *   HudPickupFeed    at the bottom right: what was taken, fading
  *   HudHitNumbers    numbers projected from the foes' heads (the view
  *                    the game sets), rising, popping and fading
@@ -464,10 +465,13 @@ update_target(
 	gfloat       scale
 ){
 	g_autofree gchar *name = NULL;
+	g_autofree gchar *badge = NULL;
 	LfTargetFrame *frame;
 	LfEntity *target;
 	LfUiFrame *root;
 	LfUiFrame *bar;
+	LfUiFrame *line;
+	gfloat rgb[3];
 	gfloat health;
 	gfloat width;
 	gfloat y;
@@ -487,6 +491,31 @@ update_target(
 	set_text(part(ui, "HudTargetFrameName", LF_TYPE_UI_FONT_STRING), name, scale);
 	place_line(part(ui, "HudTargetFrameName", LF_TYPE_UI_FRAME), 0.0f, 2.0f, width, scale);
 	y = 2.0f + LINE_H * scale + 1.0f;
+
+	/* --- M11 (U11.2): a special foe's badge, its name in the rank's colour --- */
+	badge = LF_IS_ENEMY(target) ? lf_foes_describe(LF_ENEMY(target)) : NULL;
+	line = part(ui, "HudTargetFrameBadge", LF_TYPE_UI_FONT_STRING);
+	if (badge != NULL) {
+		lf_foe_rank_get_color(lf_enemy_get_rank(LF_ENEMY(target)), rgb);
+		if (part(ui, "HudTargetFrameName", LF_TYPE_UI_FONT_STRING) != NULL)
+			lf_ui_font_string_set_color(LF_UI_FONT_STRING(part(ui, "HudTargetFrameName", LF_TYPE_UI_FONT_STRING)),
+			                            rgb[0], rgb[1], rgb[2], 1.0f);
+		if (line != NULL) {
+			lf_ui_font_string_set_color(LF_UI_FONT_STRING(line), rgb[0], rgb[1], rgb[2], 0.9f);
+			set_text(line, badge, scale * 0.85f);
+			place_line(line, 0.0f, y, width, scale * 0.85f);
+			set_shown(line, TRUE);
+		}
+		y += LINE_H * scale * 0.85f + 1.0f;
+	} else {
+		if (part(ui, "HudTargetFrameName", LF_TYPE_UI_FONT_STRING) != NULL)
+			lf_ui_font_string_set_color(LF_UI_FONT_STRING(part(ui, "HudTargetFrameName", LF_TYPE_UI_FONT_STRING)),
+			                            1.0f, 0.55f, 0.45f, 1.0f);
+		if (line != NULL) {
+			set_text(line, NULL, scale);
+			set_shown(line, FALSE);
+		}
+	}
 	health = lf_target_frame_get_health(frame);
 	if (part(ui, "HudTargetFrameBarBack", LF_TYPE_UI_TEXTURE) != NULL)
 		lf_ui_win_place(part(ui, "HudTargetFrameBarBack", LF_TYPE_UI_FRAME), 4.0f, y, width - 8.0f, 5.0f);
@@ -1041,6 +1070,10 @@ lf_ui_hud_pieces_install(
 		child = text_line(w, piece, "HudTargetFrameName", LF_UI_JUSTIFY_CENTER, &local);
 		if (child != NULL)
 			lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 1.0f, 0.55f, 0.45f, 1.0f);
+		/* M11 (U11.2): "Elite Orc", "Champion Orc: Swift, Fire aura" */
+		child = text_line(w, piece, "HudTargetFrameBadge", LF_UI_JUSTIFY_CENTER, &local);
+		if (child != NULL)
+			lf_ui_frame_hide(child);
 		child = fill(w, piece, "HudTargetFrameBarBack", 0.18f, 0.03f, 0.03f, 0.95f, &local);
 		if (child != NULL)
 			lf_ui_frame_set_level(child, lf_ui_frame_get_level(piece) + 1);

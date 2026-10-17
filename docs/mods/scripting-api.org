@@ -369,6 +369,27 @@ The player's progression and resting on the session the API knows (=world-ready=
 | =resting()= | none | boolean | |
 | =cancel_rest()= | none | =true= | ends a running rest as =cancelled= |
 | =hours_rested()= | none | hours of the running (or last) rest | |
+| =leveling()= | none | the character's =LfLevelingMode= nick (=classic=, =remastered=) | M11 U11.4, [[file:../entity/mastery.org][entity/mastery.org]] |
+| =set_leveling(mode)= | =LfLevelingMode= nick | =true= | =lf_mastery_set_leveling()=; a bad nick raises |
+| =softcap()= | none | =true= while career skills climb past 100 (=progression.softcap=) | |
+| =base_skill(skill)= | =LfSkill= nick | the permanent value (0 .. 200) | =lf_entity_get_base_skill()=; =lf.player= reads the effective one |
+| =set_base_skill(skill, value)= | =LfSkill= nick, 0 .. 200 | the permanent value afterwards | =lf_entity_set_skill()= (trainers, tests); out of range raises |
+| =effective(value)= | a permanent value | what it counts as (200: 140) | =lf_skill_softcap_effective()= |
+| =skill_progress(skill)= | =LfSkill= nick | the banked part of the next point past 100 (0 .. 1) | |
+| =skill_gains()= | none | skill points the checks raised since creation | the remastered level |
+| =allowance(attribute)= | =LfAttribute= nick | pending points the attribute may still take (remastered: at most 5 a level) | |
+| =master(skill)= | =LfSkill= nick | =true= when its master perk works (=progression.master-perks=, the skill at 100) | |
+| =master_perk(skill)= | =LfSkill= nick | the perk's name, =nil= without one | |
+| =specialisation()= | none | the =LfSpecialisation= nick (=none= without =progression.specialisations=) | |
+| =specialise(school)= | =destruction= .. =thaumaturgy= | =true= | =lf_mastery_specialise()=; the option off or a school chosen already raise |
+| =perk_points()= | none | perk points the specialisation earned | |
+| =perk_rank(perk)= | =economy=, =potency=, =studious=, =archmage= | its rank | |
+| =buy_perk(perk)= | an =LfArcanePerk= nick | =true= | =lf_mastery_buy_perk()=; no point, the top rank or a closed perk raise |
+| =signature()= | none | the signature spell's name, =nil= for none | |
+| =set_signature(name)= | a spell of the spellbook, ="" to give it up | =true= | =lf_mastery_set_signature()=; the option off or an unknown spell raise |
+| =signature_level()= | none | 1 .. 5, 0 without one | |
+| =signature_casts()= | none | casts towards the next level | |
+| =describe()= | none | the character's path in a few lines | =lf_mastery_describe()= |
 
 ** lf.chargen (=src/scripting/lf-script-api-chargen.c=, M4)
 
@@ -400,6 +421,7 @@ Character creation without windows, under the same rules (=LfChargen=, see [[fil
 | =biography_skill(nick)= | =LfSkill= nick | the summed skill effects of the biography answers given so far | DFU =BiogFile.GetSkillEffects=: the bonus skill and summary windows show them on top of =skill()=; the new game adds them to the player (clamped to 0 .. 100), so the player's skill is =skill() + biography_skill()= |
 | =bonus_points()= | none | attribute points left | |
 | =reflexes(nick)= | =very-high= .. =very-low= | step | |
+| =path(leveling [, school])= | =classic= or =remastered=, an =LfSpecialisation= nick (default =none=) | step | M11 U11.4: =lf_chargen_set_path()= at the reflexes or the summary; refused (raises) when its =progression= option is off ([[file:../entity/mastery.org][entity/mastery.org]]) |
 | =next()=, =accept()=, =back()= | none | step | =accept()= emits =finished= |
 | =random()= | none | the name | =start.skip-chargen='s random character (begins a creation when none was begun) |
 | =start()= | none | =true= | =lf_new_game_start()= with the finished character (=character-created=); for the front end's creation =true= when accepting started the game, else raises with the front end's message |
@@ -790,6 +812,63 @@ The language and the translation pack of the default =LfL10n=, as the UI draws t
 | =tr(text)= | string | an engine string through the pack's =Librefall_Strings= table, else =text=; mods translate their own strings the same way (rows for them go in the same table) |
 | =tr_plural(one, other, n)= | string | the pack's =one#one= / =#few= / =#many= / =#other= row for =n= by the language's plural rule, else English |
 | =lookup(collection, key)= | string or =nil= | any of the pack's tables (="Internal_Strings"=, ="Internal_RSC"=, ...), the collection name in any case |
+** lf.gear and the lf.items tier accessors (=src/scripting/lf-script-api-gear.c=, M11 U11.1; [[file:../items/tiers.org][items/tiers.org]])
+
+Gear tiers.  Items are named by uid (a decimal string or an integer): the player's inventory first, then the containers of the active space.  The services raise the refusal's sentence (=LF_ERROR_NOT_ALLOWED=) and fire =inventory-changed= (reason =gear=); they do not ask the place (the windows do: =available()=).  =banner=, =show_banner=, =codex_open= and =codex_line= need the windowed game.
+
+In =lf.items= (listed in the items table):
+
+| Function | Returns |
+|----------+---------|
+| =tier(uid)=, =item_level(uid)= | the tier's nick (="none"= .. ="artifact"=), the item level (0: never rolled) |
+| =affixes(uid)= | one line per affix: ="kind id param value source"= (=param= the attribute or skill nick, ="-"=) |
+| =affix_total(uid, kind[, param])= | the sum of the item's affixes of a kind (and attribute or skill) |
+| =describe(uid)= | the tooltip's tier lines (="" for an untiered item) |
+| =sockets(uid)= | ="empty,ruby"=, ="" without sockets |
+| =legendary(uid)=, =set(uid)=, =hone(uid)=, =cursed(uid)= | the record's id, the set's id (=nil= none), the hones, a curse holds it |
+| =locked(uid[, locked])=, =junk(uid[, marked])= | the lock, the junk filter's verdict (setting the lock or the player's mark when given) |
+| =tier_color(tier)= | ="#rrggbb"= |
+
+In =lf.gear=:
+
+| Function | Returns |
+|----------+---------|
+| =enabled()= | =loot.tiers= |
+| =roll(uid[, tier[, level]])= | a roll at =level= (or the tier given) on an eligible item: the tier it took, =nil= when not eligible |
+| =roll_tier(level[, source[, theme]])= | a tier nick from the session's stream (counts for the drought) |
+| =threshold(tier, level[, source[, theme]])= | the per mille of the next roll for a tier and better |
+| =drought([count])=, =drought_bonus()= | the counter (sets it when given), the per mille it adds to uncommon |
+| =codex_seen(tier)=, =codex_legendaries()=, =codex_record(uid)= | pieces of a tier found, the legendaries found (="a,b"=), records a piece |
+| =material(name)=, =materials()=, =essence()= | a material's count, ="name=count,..."=, the magicka essence |
+| =available(service)= | the player's place offers a service (="hone"=, ="scry"=, ="lift-curse"=, ="sell-junk"=, ...) |
+| =hone_cost(uid)=, =scry_cost(uid)=, =lift_cost(uid)= | gold, -1 when the service does not apply |
+| =hone(uid)=, =scry(uid)=, =lift_curse(uid)=, =reforge(uid)= | =true= (pays; refusals raise) |
+| =salvage(uid)=, =disenchant(uid)= | the material count, the essence gained (the item is gone) |
+| =socket(uid, socket, gem_uid)= | =true= when the gem is set (sockets count from 0) |
+| =junk()= | the junk filter's uids (="12,40"=) |
+| =legendary(id[, level])= | the uid of a legendary's signature piece put into the player's inventory |
+| =set_pieces(set)= | the pieces of a gear set the player wears |
+| =banner()=, =show_banner(uid)= | the pickup banner's text (=nil= hidden), shows it for an item |
+| =codex_open()=, =codex_line(row)= | opens the loot codex window (=loot.tiers=), a row's text of the open codex |
+
+** lf.foes (=src/scripting/lf-script-api-foes.c=, M11 U11.2; [[file:../entity/foes.org][entity/foes.org]])
+
+Elite and champion foes.  Foes are named by load id (as =lf.entity=); an id that is not an enemy of the active space raises.  Ranks are =LfFoeRank= nicks (=plain=, =elite=, =champion=), powers =LfFoeAffix= nicks (=swift=, =shielding=, =fire-aura=, =summoner=, =teleporter=), comma separated.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =rank(id)= | load id | the foe's rank nick | |
+| =affixes(id)= | load id | a champion's powers, comma separated (="" none) | |
+| =badge(id)= | load id | the target frame's badge line (="Elite Orc"=, ="Champion Orc: Swift, Fire aura"=), =nil= for a plain foe | =lf_foes_describe()= |
+| =kind_name(id)= | load id | the name of its kind (a special foe's own name is =lf.entity.name=) | |
+| =damage_scale(id)= | load id | the factor on the damage it deals | |
+| =meaner(id)= | load id | =true= when Meaner Monsters' row was applied to it | |
+| =promote(id, rank [, affixes])= | load id, =elite= or =champion=, optional powers (none: drawn for its level) | =true= when it became special | =lf_foes_promote()= (=enemy-promoted= runs); =false= for a dead or already special foe; raises for =plain= or an unknown power |
+| =shield_up(id)= | load id | =true= while a shielding champion's ward is up | |
+| =summons(id)= | load id | a champion's minions alive | |
+| =count([rank])= | none (elites and champions) or a rank | living special foes of the active space | |
+| =loot_cap()= | none | =foes.plain-loot-cap= as a tier nick (="none"=: no cap) | |
+| =make_name(rank, affixes, humanoid, seed)= | rank, powers, truthy for a person, a number | the naming rule's "Given the Epithet" (="" for =plain=) | =lf_foe_make_name()=; the same arguments, the same name |
 
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 

@@ -231,7 +231,8 @@ group_name(LfSkillGroup group)
 static gchar *
 skill_details(
 	const LfSkillProgress *row,
-	LfSkillTracker        *tracker
+	LfSkillTracker        *tracker,
+	gboolean               master
 ){
 	GString *text;
 
@@ -239,11 +240,28 @@ skill_details(
 	g_string_append_printf(text, "%s %d%%\n%s", row->name, row->value, group_name(row->group));
 	g_string_truncate(text, text->len - 1);   /* "skills" -> "skill" */
 	g_string_append(text, row->levels ? LF_N(", counts towards your level.\n\n") : ".\n\n");
+	/* M11 (U11.4): past 100 the permanent value, its title and the ladder */
+	if (row->base > LF_SKILL_SOFT_CAP)
+		g_string_append_printf(text, "Mastery: %d%s%s (it counts as %d).\n", row->base,
+		                       row->title != NULL ? ", " : "", row->title != NULL ? row->title : "",
+		                       lf_skill_softcap_effective(row->base));
 	if (row->maxed)
-		g_string_append(text, LF_N("It rises no further.\n"));
+		g_string_append(text, row->base >= LF_SKILL_HARD_CAP ? "It has reached its peak.\n"
+		                                                      : LF_N("It rises no further.\n"));
+	else if (row->base >= LF_SKILL_SOFT_CAP)
+		g_string_append_printf(text, "Past 100 (softcap, x%d uses): next point %d%% earned.\n",
+		                       lf_skill_softcap_cost_multiplier(row->base),
+		                       (gint)(row->fraction * 100.0));
 	else
 		g_string_append_printf(text, "Next point: %d of %d uses (%d%%).\nSkill checks come every six hours "
 		                       "and after rests.\n", row->uses, row->needed, (gint)(row->fraction * 100.0));
+	if (row->base >= LF_SKILL_SOFT_CAP && lf_master_perk_get_name(row->skill) != NULL) {
+		g_autofree gchar *perk = NULL;
+
+		perk = lf_master_perk_describe(row->skill);
+		g_string_append_printf(text, "Master perk%s: %s. %s\n", master ? "" : " (off)",
+		                       lf_master_perk_get_name(row->skill), perk);
+	}
 	if (row->recent > 0)
 		g_string_append_printf(text, LF_TR("Gained lately: +%d.\n"), row->recent);
 	(void)tracker;
@@ -259,7 +277,9 @@ build_skills(
 	g_autoptr(GPtrArray) gains = NULL;
 	LfSkillTracker *tracker;
 	LfLevelProgress level;
+	LfMastery *mastery;
 	LfPlayer *player;
+	gboolean master;
 	gint group;
 	GString *recent;
 	guint i;
@@ -270,6 +290,7 @@ build_skills(
 		return;
 	}
 	tracker = lf_skill_tracker_get_for_session(session);
+	mastery = lf_mastery_get_for_session(session);
 	rows = lf_skill_tracker_collect(tracker, player);
 	lf_level_progress_get(player, &level);
 	pane->title = g_strdup_printf(LF_TR("Skills - level %d, %d%% to %d"), level.level,
@@ -285,9 +306,15 @@ build_skills(
 			group = (gint)p->group;
 			add_row(pane, NULL, group_name(p->group), NULL, TRUE, -1.0);
 		}
-		/* the skills that make the level are marked */
-		name = g_strdup_printf("%s%s", p->name, p->levels ? " *" : "");
-		value = p->recent > 0 ? g_strdup_printf("+%d %d", p->recent, p->value) : g_strdup_printf("%d", p->value);
+		/* the skills that make the level are marked; M11: a working
+		 * master perk "+", a skill climbing past 100 "^" */
+		master = mastery != NULL && lf_mastery_is_master(mastery, p->skill) &&
+		         lf_master_perk_get_kind(p->skill) != LF_MASTER_PERK_KIND_NONE;
+		name = g_strdup_printf("%s%s%s%s", p->name, p->levels ? " *" : "", master ? " +" : "",
+		                       p->past_cap && p->base >= LF_SKILL_SOFT_CAP ? " ^" : "");
+		/* the permanent value shows past 100 (the effective one below) */
+		value = p->recent > 0 ? g_strdup_printf("+%d %d", p->recent, MAX(p->value, p->base))
+		                      : g_strdup_printf("%d", MAX(p->value, p->base));
 		row = add_row(pane, lf_enum_to_nick(LF_TYPE_SKILL, (gint)p->skill), name, value, FALSE, p->fraction);
 		switch (p->group) {
 		case LF_SKILL_GROUP_PRIMARY:
@@ -307,7 +334,8 @@ build_skills(
 		if (pane->selected == NULL)
 			pane->selected = g_strdup(row->key);
 		if (g_strcmp0(pane->selected, row->key) == 0)
-			pane->details = skill_details(p, tracker);
+			pane->details = skill_details(p, tracker, mastery != NULL &&
+			                              lf_mastery_is_master(mastery, p->skill));
 	}
 
 	/* the level and the recent gains under the skill */

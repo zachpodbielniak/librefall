@@ -115,6 +115,7 @@
 #include "rules/lf-tables.h"
 #include "rules/lf-formulas.h"
 #include "items/lf-item-template-table.h"
+#include "items/lf-item-tier.h"
 #include "items/lf-item.h"
 #include "items/lf-item-collection.h"
 #include "items/lf-equip-table.h"
@@ -456,6 +457,17 @@
 #include "ui/windows/explore/lf-ui-explore.h"
 #include "interact/lf-bulletin-board.h"
 #include "audio/lf-animal-sounds.h"
+/* M11 (U11.1): gear tiers */
+#include "gear/lf-gear-table.h"
+#include "gear/lf-gear.h"
+#include "ui/windows/gear/lf-ui-gear.h"
+/* M11 (U11.2): elite and champion foes */
+#include "foes/lf-foe-rank.h"
+#include "foes/lf-foes.h"
+/* M11 (U11.4): skills past 100, master perks, leveling, specialisations,
+ * signature spells */
+#include "mastery/lf-mastery-rules.h"
+#include "mastery/lf-mastery.h"
 
 /* M9 (U9.1): Daggerfall Unity loose files, replacement packs, the Overhauls window */
 #include "audio/lf-ogg.h"

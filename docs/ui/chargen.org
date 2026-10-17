@@ -55,7 +55,7 @@ The steps are =LfChargenStep=, in =StartNewGameWizard='s order.  Every function 
 | =bonus-stats= | =add_attribute_points()=, =reroll_attributes()=, =next()= | =bonus-skills= (skills rolled when the class or the biography changed) |
 | =bonus-skills= | =add_skill_points()=, =next()= | =reflexes= |
 | =reflexes= | =select_reflexes()= | =summary= |
-| =summary= | =set_name()=, =set_face()=, =select_reflexes()=, =add_attribute_points()=, =add_skill_points()= edit in place; =accept()= | =done= + =finished= |
+| =summary= | =set_name()=, =set_face()=, =select_reflexes()=, =add_attribute_points()=, =add_skill_points()= edit in place; M11: =set_path()= (also at =reflexes=: the leveling mode and the specialisation, with the =progression= options); =accept()= | =done= + =finished= |
 
 =lf_chargen_back()= follows the wizard's cancel branches:
 
@@ -218,7 +218,8 @@ A message box belongs to the step it is shown at: a step change closes it (as a 
 | =ChargenWindowBonusStats= | =CHAR02I0.IMG= | stats rollout (stat buttons 7, 20 + 22n; values 8, 33 + 22n; spinner =CHAR02I1.IMG= at 44, 21 + 22n), the seven secondary values, Reroll (263, 147), Save / Load roll (162, 162 / 171), OK |
 | =ChargenWindowBonusSkills= | =CHAR03I0.IMG= | skills rollout (rows 68, 32/81/130 + 10n; values 187; spinners =CHAR03I1.IMG= at 203), OK |
 | =ChargenWindowReflexes= | =CHAR05I0.IMG= | TEXT.RSC 307, the reflex rows (127, 148 + 9n, highlight =CHAR05I1.IMG= row n), OK |
-| =ChargenWindowSummary= | =CHAR04I0.IMG= | name field (100, 5), both rollouts, reflex rows (246, 95), face picker, Restart (263, 147), OK |
+| =ChargenWindowSummary= | =CHAR04I0.IMG= | name field (100, 5), both rollouts, reflex rows (246, 95), face picker, Restart (263, 147), OK; M11: =ChargenWindowSummaryPath= (221, 147, left of Restart), shown with the path page |
+| =ChargenWindowPath= | none (a box) | M11 U11.4, over the summary: =ChargenWindowPathTitle=, the *Leveling* toggle (=ChargenWindowPathLeveling=) and its line, the *Specialisation* cycle (=ChargenWindowPathSchool=) and its line, OK (=ChargenWindowPathOk=; Enter, Escape); opened by the reflexes' OK when =lf_chargen_has_path_page()=, and by the summary's Path button; OK calls =lf_chargen_set_path()= ([[file:../entity/mastery.org][entity/mastery.org]]) |
 | =ChargenWindowPicker= | | the list picker (16 rows, scroll buttons, Cancel) |
 | =ChargenWindowConfirm= | | yes / no box (race and class descriptions, the questionnaire's suggested class; Y / Enter and N / Escape) |
 | =ChargenWindowMessage= | | message box: a click (or Enter, Escape, Space) closes it |

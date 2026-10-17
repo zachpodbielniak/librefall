@@ -197,8 +197,18 @@ lf_skill_progress_new(
 	row->needed = MAX(lf_player_get_skill_uses_needed(player, skill), 1);
 	row->maxed = !lf_player_can_raise_skill(player, skill);
 	row->levels = counts_for_level(entity, lf_entity_get_career(entity), skill);
+	/* M11 (U11.4): the permanent value, the climb past 100, its title */
+	row->base = lf_entity_get_base_skill(entity, skill);
+	row->past_cap = lf_player_get_softcap(player) &&
+	                lf_skill_softcap_can_pass(lf_entity_get_career(entity), skill);
+	row->title = lf_skill_softcap_title(row->base);
+	if (lf_player_get_leveling(player) == LF_LEVELING_MODE_REMASTERED)
+		row->levels = TRUE;
 	if (row->maxed)
 		row->fraction = 1.0;
+	else if (row->base >= LF_SKILL_SOFT_CAP)
+		row->fraction = CLAMP(lf_player_get_skill_progress(player, skill) +
+		                      (gdouble)row->uses / (gdouble)row->needed, 0.0, 1.0);
 	else
 		row->fraction = CLAMP((gdouble)row->uses / (gdouble)row->needed, 0.0, 1.0);
 	return row;
@@ -241,6 +251,17 @@ lf_level_progress_get(
 
 	g_return_if_fail(LF_IS_PLAYER(player));
 	g_return_if_fail(out != NULL);
+
+	/* M11 (U11.4): a remastered level every 10 skill points gained */
+	if (lf_player_get_leveling(player) == LF_LEVELING_MODE_REMASTERED) {
+		out->level = lf_entity_get_level(LF_ENTITY(player));
+		out->sum = lf_player_get_skill_gains(player);
+		out->level_sum = (out->level - 1) * LF_REMASTERED_POINTS_PER_LEVEL;
+		out->next_sum = out->level_sum + LF_REMASTERED_POINTS_PER_LEVEL;
+		out->fraction = CLAMP((gdouble)(out->sum - out->level_sum) /
+		                      (gdouble)LF_REMASTERED_POINTS_PER_LEVEL, 0.0, 1.0);
+		return;
+	}
 
 	/* level L is reached at sum >= start + 15 L - 28 (lf_formulas_player_level) */
 	start = lf_player_get_starting_level_up_skill_sum(player);

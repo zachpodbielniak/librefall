@@ -1731,6 +1731,15 @@ create_m7(LfSession *self)
 	lf_bulletin_boards_attach(self);
 	lf_animal_sounds_attach(self);
 	lf_book_catalog_attach_naming(self);
+	/* U11.1: gear tiers on generated loot (loot.tiers), the codex and the
+	 * services' materials (save section "gear"), the worn affixes' fold */
+	lf_gear_attach(self);
+	/* U11.2: elite and champion foes, the plain-foe loot cap, Meaner
+	 * Monsters (saved with each foe in the entities section) */
+	lf_foes_attach(self);
+	/* U11.4: skills past 100, master perks, the leveling mode,
+	 * specialisations and signature spells (save section "mastery") */
+	lf_mastery_attach(self);
 }
 
 /*

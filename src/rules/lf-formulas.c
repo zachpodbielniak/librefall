@@ -1323,6 +1323,10 @@ lf_formulas_calculate_attack(
 	lf_formulas_calculate_attack_full(attacker, attacker_mobile, target, target_mobile,
 	                                  weapon_template, weapon_material, swing,
 	                                  enemy_facing_away, random, out_result);
+	/* M11: the weapon's own damage affixes and hones (nothing for a
+	 * classic weapon) on a hit that did damage */
+	if (weapon != NULL && out_result->damage > 0)
+		out_result->damage = lf_item_apply_damage_bonus(weapon, out_result->damage);
 }
 
 LfSkill

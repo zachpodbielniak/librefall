@@ -472,6 +472,40 @@ lf_chargen_select_reflexes(
 );
 
 /**
+ * lf_chargen_has_path_page:
+ * @self: an #LfChargen
+ *
+ * Returns: %TRUE when the windows show the path page after the reflexes
+ *   (M11: `progression.leveling-choice` or `progression.specialisations`)
+ */
+gboolean
+lf_chargen_has_path_page(LfChargen *self);
+
+/**
+ * lf_chargen_set_path:
+ * @self: an #LfChargen
+ * @leveling: the character's leveling mode
+ * @specialisation: the character's arcane specialisation (none for none)
+ * @error: return location for a #GError
+ *
+ * The path page (M11, U11.4), at the reflexes or the summary step: the
+ * leveling mode (any with `progression.leveling-choice`, else only
+ * `progression.leveling`) and a specialisation (with
+ * `progression.specialisations`).  Refusals are %LF_ERROR_UNSUPPORTED
+ * (an option is off) or %LF_ERROR_INVALID_DATA (a step or value); the
+ * document keeps its path then.
+ *
+ * Returns: %TRUE when set
+ */
+gboolean
+lf_chargen_set_path(
+	LfChargen         *self,
+	LfLevelingMode     leveling,
+	LfSpecialisation   specialisation,
+	GError           **error
+);
+
+/**
  * lf_chargen_next:
  * @self: an #LfChargen
  * @error: return location for a #GError

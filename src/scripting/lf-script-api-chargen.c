@@ -41,6 +41,10 @@
  *   biography_skill(nick)               the biography answers' skill effect
  *   bonus_points() -> n                 attribute bonus points left
  *   reflexes(nick)                      "very-high" .. "very-low"
+ *   path(leveling[, school]) -> step    M11 U11.4: the path page's choices
+ *                                       ("classic"/"remastered", a school
+ *                                       or "none"), at the reflexes or the
+ *                                       summary
  *   next() / accept() / back()          the step buttons
  *   random() -> name                    start.skip-chargen's character
  *   start() -> true                     lf_new_game_start() with it; for
@@ -866,6 +870,34 @@ host_chargen_reflexes(
 	return TRUE;
 }
 
+/* lf.chargen.path(leveling[, school]) -> step (M11 U11.4) */
+static gboolean
+host_chargen_path(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfChargen *chargen;
+	gint leveling;
+	gint school;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.chargen.path", n_args, 1, 2, error) ||
+	    !require_nick("lf.chargen.path", LF_TYPE_LEVELING_MODE, args, 0, &leveling, error) ||
+	    !lf_script_optional_nick("lf.chargen.path", LF_TYPE_SPECIALISATION, args, n_args, 1,
+	                             LF_SPECIALISATION_NONE, &school, error))
+		return FALSE;
+	chargen = require_chargen(user_data, "lf.chargen.path", error);
+	if (chargen == NULL || !lf_chargen_set_path(chargen, (LfLevelingMode)leveling,
+	                                            (LfSpecialisation)school, error))
+		return FALSE;
+	return_step(return_value, chargen);
+	return TRUE;
+}
+
 /* lf.chargen.next() / accept() -> step */
 static gboolean
 host_chargen_next(
@@ -1064,5 +1096,7 @@ const LfHostFunction lf_script_api_chargen_functions[] = {
 	{ "lf_chargen_back", host_chargen_back },
 	{ "lf_chargen_random", host_chargen_random },
 	{ "lf_chargen_start", host_chargen_start },
+	/* M11 (U11.4) */
+	{ "lf_chargen_path", host_chargen_path },
 	{ NULL, NULL }
 };

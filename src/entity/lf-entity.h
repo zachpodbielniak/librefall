@@ -218,8 +218,9 @@ lf_entity_set_permanent_attribute(
  * @self: an #LfEntity
  * @skill: a skill (not %LF_SKILL_NONE)
  *
- * Returns: the live skill value: permanent plus the live effects'
- *   modifier (lf_effect_manager_get_skill_mod())
+ * Returns: the live skill value: permanent (past 100 the softcap's
+ *   lf_skill_softcap_effective(), M11) plus the live effects' modifier
+ *   (lf_effect_manager_get_skill_mod())
  */
 gint
 lf_entity_get_skill(
@@ -228,10 +229,28 @@ lf_entity_get_skill(
 );
 
 /**
+ * lf_entity_get_base_skill:
+ * @self: an #LfEntity
+ * @skill: a skill (not %LF_SKILL_NONE)
+ *
+ * The permanent value as stored (0 .. %LF_SKILL_HARD_CAP; M11), without
+ * the softcap's effective mapping and the effects' modifier: what the
+ * skill checks raise and the character windows print.
+ *
+ * Returns: the permanent skill value
+ */
+gint
+lf_entity_get_base_skill(
+	LfEntity *self,
+	LfSkill   skill
+);
+
+/**
  * lf_entity_set_skill:
  * @self: an #LfEntity
  * @skill: a skill
- * @value: the permanent value, clamped to 0 .. 100
+ * @value: the permanent value, clamped to 0 .. %LF_SKILL_HARD_CAP (100
+ *   before M11; past 100 only with `progression.softcap`)
  */
 void
 lf_entity_set_skill(
