@@ -1,13 +1,14 @@
 /*
- * lf-script-api-journey.c - lf.roads.* and lf.travel.*'s real-time travel,
+ * lf-script-api-roads.c - lf.roads.* and lf.travel.*'s real-time travel,
  * the road autopilot, the Portal Stone and the gate carriages
  *
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * One area module of the lf.* script API (M10 unit U10.2,
- * docs/travel/realtime.org).  Its lf_travel_* names join the travel
- * area's nested table (lf.travel.*); lf_roads_* are the roads area.
+ * The roads area module of the lf.* script API (M10 unit U10.2,
+ * docs/travel/realtime.org), lf_roads_*.  Its lf_travel_* functions are
+ * listed in the travel area's table (lf-script-api-travel.c, through
+ * lf-script-api-roads-private.h) so they join lf.travel.*.
  * Functions that set out return true, or the refusal as a string.
  *
  *   lf.roads.ready() -> bool             the network is built
@@ -51,6 +52,7 @@
 
 #include "librefall.h"
 #include "scripting/lf-script-api-private.h"
+#include "scripting/lf-script-api-roads-private.h"
 
 #include <string.h>
 
@@ -366,8 +368,8 @@ host_roads_stats(
  * lf.travel: journeys
  * ========================================================================= */
 
-static gboolean
-host_realtime(
+gboolean
+lf_script_journey_realtime(
 	LrgScripting  *scripting,
 	guint          n_args,
 	const GValue  *args,
@@ -391,8 +393,8 @@ host_realtime(
 	return TRUE;
 }
 
-static gboolean
-host_realtime_to(
+gboolean
+lf_script_journey_realtime_to(
 	LrgScripting  *scripting,
 	guint          n_args,
 	const GValue  *args,
@@ -416,8 +418,8 @@ host_realtime_to(
 	return TRUE;
 }
 
-static gboolean
-host_realtime_point(
+gboolean
+lf_script_journey_realtime_point(
 	LrgScripting  *scripting,
 	guint          n_args,
 	const GValue  *args,
@@ -441,8 +443,8 @@ host_realtime_point(
 	return TRUE;
 }
 
-static gboolean
-host_autopilot(
+gboolean
+lf_script_journey_autopilot(
 	LrgScripting  *scripting,
 	guint          n_args,
 	const GValue  *args,
@@ -462,8 +464,8 @@ host_autopilot(
 	return TRUE;
 }
 
-static gboolean
-host_resume(
+gboolean
+lf_script_journey_resume(
 	LrgScripting  *scripting,
 	guint          n_args,
 	const GValue  *args,
@@ -483,8 +485,8 @@ host_resume(
 	return TRUE;
 }
 
-static gboolean
-host_cancel(
+gboolean
+lf_script_journey_cancel(
 	LrgScripting  *scripting,
 	guint          n_args,
 	const GValue  *args,
@@ -592,7 +594,7 @@ getter(
 }
 
 #define GETTER(fn, lname, what) \
-	static gboolean \
+	gboolean \
 	fn( \
 		LrgScripting  *scripting, \
 		guint          n_args, \
@@ -606,20 +608,20 @@ getter(
 		return getter(user_data, lname, n_args, return_value, what, error); \
 	}
 
-GETTER(host_journey, "lf.travel.journey", GET_STATE)
-GETTER(host_stopped_by, "lf.travel.stopped_by", GET_STOP)
-GETTER(host_stop_place, "lf.travel.stop_place", GET_STOP_PLACE)
-GETTER(host_destination, "lf.travel.destination", GET_DESTINATION)
-GETTER(host_mode, "lf.travel.mode", GET_MODE)
-GETTER(host_rate, "lf.travel.rate", GET_RATE)
-GETTER(host_on_road, "lf.travel.on_road", GET_ON_ROAD)
-GETTER(host_distance, "lf.travel.distance", GET_DISTANCE)
-GETTER(host_remaining, "lf.travel.remaining", GET_REMAINING)
-GETTER(host_travelled, "lf.travel.travelled", GET_TRAVELLED)
-GETTER(host_rested, "lf.travel.rested", GET_RESTED)
-GETTER(host_nights, "lf.travel.nights", GET_NIGHTS)
-GETTER(host_approached, "lf.travel.approached", GET_APPROACHED)
-GETTER(host_discover_nearby, "lf.travel.discover_nearby", GET_DISCOVER)
+GETTER(lf_script_journey_journey, "lf.travel.journey", GET_STATE)
+GETTER(lf_script_journey_stopped_by, "lf.travel.stopped_by", GET_STOP)
+GETTER(lf_script_journey_stop_place, "lf.travel.stop_place", GET_STOP_PLACE)
+GETTER(lf_script_journey_destination, "lf.travel.destination", GET_DESTINATION)
+GETTER(lf_script_journey_mode, "lf.travel.mode", GET_MODE)
+GETTER(lf_script_journey_rate, "lf.travel.rate", GET_RATE)
+GETTER(lf_script_journey_on_road, "lf.travel.on_road", GET_ON_ROAD)
+GETTER(lf_script_journey_distance, "lf.travel.distance", GET_DISTANCE)
+GETTER(lf_script_journey_remaining, "lf.travel.remaining", GET_REMAINING)
+GETTER(lf_script_journey_travelled, "lf.travel.travelled", GET_TRAVELLED)
+GETTER(lf_script_journey_rested, "lf.travel.rested", GET_RESTED)
+GETTER(lf_script_journey_nights, "lf.travel.nights", GET_NIGHTS)
+GETTER(lf_script_journey_approached, "lf.travel.approached", GET_APPROACHED)
+GETTER(lf_script_journey_discover_nearby, "lf.travel.discover_nearby", GET_DISCOVER)
 
 /* =========================================================================
  * lf.travel: the Portal Stone
@@ -645,8 +647,8 @@ stone_of(
 	return stone;
 }
 
-static gboolean
-host_portal_give(
+gboolean
+lf_script_journey_portal_give(
 	LrgScripting  *scripting,
 	guint          n_args,
 	const GValue  *args,
@@ -665,8 +667,8 @@ host_portal_give(
 	return TRUE;
 }
 
-static gboolean
-host_portal_bind(
+gboolean
+lf_script_journey_portal_bind(
 	LrgScripting  *scripting,
 	guint          n_args,
 	const GValue  *args,
@@ -691,8 +693,8 @@ host_portal_bind(
 	return TRUE;
 }
 
-static gboolean
-host_portal_count(
+gboolean
+lf_script_journey_portal_count(
 	LrgScripting  *scripting,
 	guint          n_args,
 	const GValue  *args,
@@ -711,8 +713,8 @@ host_portal_count(
 	return TRUE;
 }
 
-static gboolean
-host_portal_place(
+gboolean
+lf_script_journey_portal_place(
 	LrgScripting  *scripting,
 	guint          n_args,
 	const GValue  *args,
@@ -732,8 +734,8 @@ host_portal_place(
 	return TRUE;
 }
 
-static gboolean
-host_portal_go(
+gboolean
+lf_script_journey_portal_go(
 	LrgScripting  *scripting,
 	guint          n_args,
 	const GValue  *args,
@@ -779,8 +781,8 @@ carriages_of(
 	return carriages;
 }
 
-static gboolean
-host_carriages(
+gboolean
+lf_script_journey_carriages(
 	LrgScripting  *scripting,
 	guint          n_args,
 	const GValue  *args,
@@ -799,8 +801,8 @@ host_carriages(
 	return TRUE;
 }
 
-static gboolean
-host_fares(
+gboolean
+lf_script_journey_fares(
 	LrgScripting  *scripting,
 	guint          n_args,
 	const GValue  *args,
@@ -832,8 +834,8 @@ host_fares(
 	return TRUE;
 }
 
-static gboolean
-host_ride(
+gboolean
+lf_script_journey_ride(
 	LrgScripting  *scripting,
 	guint          n_args,
 	const GValue  *args,
@@ -863,7 +865,7 @@ host_ride(
 	return TRUE;
 }
 
-const LfHostFunction lf_script_api_journey_functions[] = {
+const LfHostFunction lf_script_api_roads_functions[] = {
 	{ "lf_roads_ready", host_roads_ready },
 	{ "lf_roads_build", host_roads_build },
 	{ "lf_roads_painted", host_roads_painted },
@@ -872,33 +874,5 @@ const LfHostFunction lf_script_api_journey_functions[] = {
 	{ "lf_roads_nearest", host_roads_nearest },
 	{ "lf_roads_route", host_roads_route },
 	{ "lf_roads_stats", host_roads_stats },
-	{ "lf_travel_realtime", host_realtime },
-	{ "lf_travel_realtime_to", host_realtime_to },
-	{ "lf_travel_realtime_point", host_realtime_point },
-	{ "lf_travel_autopilot", host_autopilot },
-	{ "lf_travel_resume", host_resume },
-	{ "lf_travel_cancel", host_cancel },
-	{ "lf_travel_journey", host_journey },
-	{ "lf_travel_stopped_by", host_stopped_by },
-	{ "lf_travel_stop_place", host_stop_place },
-	{ "lf_travel_destination", host_destination },
-	{ "lf_travel_mode", host_mode },
-	{ "lf_travel_rate", host_rate },
-	{ "lf_travel_on_road", host_on_road },
-	{ "lf_travel_distance", host_distance },
-	{ "lf_travel_remaining", host_remaining },
-	{ "lf_travel_travelled", host_travelled },
-	{ "lf_travel_rested", host_rested },
-	{ "lf_travel_nights", host_nights },
-	{ "lf_travel_approached", host_approached },
-	{ "lf_travel_discover_nearby", host_discover_nearby },
-	{ "lf_travel_portal_give", host_portal_give },
-	{ "lf_travel_portal_bind", host_portal_bind },
-	{ "lf_travel_portal_count", host_portal_count },
-	{ "lf_travel_portal_place", host_portal_place },
-	{ "lf_travel_portal_go", host_portal_go },
-	{ "lf_travel_carriages", host_carriages },
-	{ "lf_travel_fares", host_fares },
-	{ "lf_travel_ride", host_ride },
 	{ NULL, NULL }
 };

@@ -905,7 +905,7 @@ lf_journey_follow_road(
 			}
 		}
 		/* the first step goes the way the player faces, never behind */
-		if (best < 0 || (steps == 0 && best_turn > 2))
+		if (best < 0 || (steps == 0 && best_turn > 1))
 			break;
 		kind = (lf_road_network_get_mask(roads, cx, cy, LF_ROAD_KIND_ROAD) & (1 << (7 - best))) != 0
 		       ? LF_ROAD_KIND_ROAD : LF_ROAD_KIND_TRACK;
@@ -927,11 +927,9 @@ lf_journey_follow_road(
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "journey: the road is broken");
 		return FALSE;
 	}
-	if (!lf_journey_start(self, route, LF_JOURNEY_MODE_WALK, FALSE, NULL, error))
-		return FALSE;
-	/* the autopilot starts at the route's first point (the road) */
-	self->next = 0;
-	return TRUE;
+	/* lf_journey_start() heads for the second point: from where the
+	 * player stands straight to the next pixel's centre, on the road */
+	return lf_journey_start(self, route, LF_JOURNEY_MODE_WALK, FALSE, NULL, error);
 }
 
 void
@@ -1242,7 +1240,8 @@ check_pixel(LfJourney *self)
 		return TRUE;
 	}
 	p = place_at(self, x, y);
-	if (p != NULL && config_bool(self, "travel-stop-at-places") &&
+	/* a carriage's driver does not stop on the way */
+	if (p != NULL && self->mode != LF_JOURNEY_MODE_CARRIAGE && config_bool(self, "travel-stop-at-places") &&
 	    !g_hash_table_contains(self->passed, pixel_key(x, y))) {
 		g_autofree gchar *text = NULL;
 

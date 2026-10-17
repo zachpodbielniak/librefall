@@ -89,7 +89,7 @@ G_BEGIN_DECLS
 	X(look) \
 	X(explore) \
 	X(worlddata) \
-	X(journey)
+	X(roads)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
