@@ -125,6 +125,8 @@ G_DEFINE_ENUM_TYPE(LfHookPoint, lf_hook_point,
 	G_DEFINE_ENUM_VALUE(LF_HOOK_FORMULA_FALL_DAMAGE, "formula-fall-damage"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_MOD_SETTING_CHANGED, "mod-setting-changed"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_AUTOPLAY_CHANGED, "autoplay-changed"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_LOOT_GENERATED, "loot-generated"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_LOOT_TIER, "loot-tier"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_LAST, "last"))
 
 G_DEFINE_ENUM_TYPE(LfHookReduction, lf_hook_reduction,

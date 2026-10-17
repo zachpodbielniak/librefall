@@ -186,6 +186,11 @@ G_BEGIN_DECLS
  *   U8.7, docs/mods/settings.org)
  * @LF_HOOK_AUTOPLAY_CHANGED: "play itself" started or handed control
  *   back to the player (broadcast; U8.7, docs/mods/agent.org)
+ * @LF_HOOK_LOOT_GENERATED: a treasure pile or a foe's body was just
+ *   filled from the loot tables; handlers may change its items (transform;
+ *   M11 U11.1, docs/items/tiers.org: gear tiers roll here)
+ * @LF_HOOK_LOOT_TIER: a piece's tier and item level were rolled; handlers
+ *   may change them (transform; M11 U11.1)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -339,6 +344,10 @@ typedef enum {
 	LF_HOOK_FORMULA_FALL_DAMAGE,
 	LF_HOOK_MOD_SETTING_CHANGED,
 	LF_HOOK_AUTOPLAY_CHANGED,
+
+	/* M11 (U11.1): gear tiers */
+	LF_HOOK_LOOT_GENERATED,
+	LF_HOOK_LOOT_TIER,
 
 	LF_HOOK_LAST
 } LfHookPoint;
