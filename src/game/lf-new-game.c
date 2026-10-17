@@ -140,6 +140,11 @@ emit_character_created(
 	lf_hook_event_set_string(event, "reflexes",
 	                         lf_enum_to_nick(LF_TYPE_REFLEXES, (gint)character->reflexes));
 	lf_hook_event_set_object(event, "player", G_OBJECT(player));
+	/* M11 (U11.4): the path page's choices (LfMastery applies them) */
+	lf_hook_event_set_string(event, "leveling",
+	                         lf_enum_to_nick(LF_TYPE_LEVELING_MODE, (gint)character->leveling));
+	lf_hook_event_set_string(event, "specialisation",
+	                         lf_enum_to_nick(LF_TYPE_SPECIALISATION, (gint)character->specialisation));
 	/* U7.3 (m7-parity): the biography's backstory for the history window */
 	if (character->backstory != NULL && character->backstory[0] != NULL) {
 		g_autofree gchar *backstory = NULL;

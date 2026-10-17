@@ -464,6 +464,10 @@
 /* M11 (U11.2): elite and champion foes */
 #include "foes/lf-foe-rank.h"
 #include "foes/lf-foes.h"
+/* M11 (U11.4): skills past 100, master perks, leveling, specialisations,
+ * signature spells */
+#include "mastery/lf-mastery-rules.h"
+#include "mastery/lf-mastery.h"
 
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"

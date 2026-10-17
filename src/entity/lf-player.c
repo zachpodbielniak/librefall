@@ -55,6 +55,17 @@ struct _LfPlayer {
 	LfReflexes reflexes;
 	gint       reputation[LF_SOCIAL_GROUP_COUNT];
 	gint       biography[LF_BIOGRAPHY_MODIFIER_COUNT];
+
+	/* M11 (U11.4): the softcap and the leveling mode (applied by
+	 * LfProgression, not saved here); the softcap's banked progress
+	 * towards the next point past 100, the skill points gained since
+	 * creation and per governing attribute since the last level (saved,
+	 * player layout 3) */
+	gboolean        softcap;
+	LfLevelingMode  leveling;
+	gdouble         skill_progress[LF_SKILL_COUNT];
+	gint            skill_gains;
+	gint            attribute_gains[LF_ATTRIBUTE_COUNT];
 };
 
 G_DEFINE_FINAL_TYPE(LfPlayer, lf_player, LF_TYPE_ENTITY)
@@ -87,6 +98,87 @@ lf_player_save_state(
 	                            g_variant_new_fixed_array(G_VARIANT_TYPE_INT32, self->biography,
 	                                                      LF_BIOGRAPHY_MODIFIER_COUNT,
 	                                                      sizeof(gint32)));
+
+	/* M11 (U11.4, player layout 3): the softcap's bank and the gains */
+	g_variant_dict_insert_value(dict, "skill-progress",
+	                            g_variant_new_fixed_array(G_VARIANT_TYPE_DOUBLE, self->skill_progress,
+	                                                      LF_SKILL_COUNT, sizeof(gdouble)));
+	g_variant_dict_insert(dict, "skill-gains", "i", self->skill_gains);
+	g_variant_dict_insert_value(dict, "attribute-gains",
+	                            g_variant_new_fixed_array(G_VARIANT_TYPE_INT32, self->attribute_gains,
+	                                                      LF_ATTRIBUTE_COUNT, sizeof(gint32)));
+}
+
+/*
+ * restore_m11:
+ * The fields of player layout 3.  Older layouts reach the load through
+ * the player step 2 -> 3 (zeros); a state without them (a hand-made one)
+ * keeps zeros too.  Present but malformed ones fail the load.  Parses
+ * into @out_* only.
+ */
+static gboolean
+restore_m11(
+	GVariantDict  *dict,
+	gdouble       *out_progress,
+	gint          *out_gains,
+	gint          *out_attribute_gains,
+	GError       **error
+){
+	g_autoptr(GVariant) progress = NULL;
+	g_autoptr(GVariant) attribute_gains = NULL;
+	gsize count;
+	guint i;
+
+	progress = g_variant_dict_lookup_value(dict, "skill-progress", NULL);
+	if (progress != NULL) {
+		const gdouble *values;
+
+		values = g_variant_is_of_type(progress, G_VARIANT_TYPE("ad"))
+		         ? (const gdouble *)g_variant_get_fixed_array(progress, &count, sizeof(gdouble))
+		         : NULL;
+		if (values == NULL || count != LF_SKILL_COUNT) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "player state: \"skill-progress\" needs %d numbers", LF_SKILL_COUNT);
+			return FALSE;
+		}
+		for (i = 0; i < LF_SKILL_COUNT; i++) {
+			if (!(values[i] >= 0.0 && values[i] < 1.0)) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+				            "player state: skill-progress[%u] %g out of 0 .. 1", i, values[i]);
+				return FALSE;
+			}
+			out_progress[i] = values[i];
+		}
+	}
+	if (g_variant_dict_contains(dict, "skill-gains") &&
+	    (!g_variant_dict_lookup(dict, "skill-gains", "i", out_gains) || *out_gains < 0)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "player state: \"skill-gains\" is not a count");
+		return FALSE;
+	}
+	attribute_gains = g_variant_dict_lookup_value(dict, "attribute-gains", NULL);
+	if (attribute_gains != NULL) {
+		const gint32 *values;
+
+		values = g_variant_is_of_type(attribute_gains, G_VARIANT_TYPE("ai"))
+		         ? (const gint32 *)g_variant_get_fixed_array(attribute_gains, &count,
+		                                                     sizeof(gint32))
+		         : NULL;
+		if (values == NULL || count != LF_ATTRIBUTE_COUNT) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "player state: \"attribute-gains\" needs %d counts", LF_ATTRIBUTE_COUNT);
+			return FALSE;
+		}
+		for (i = 0; i < LF_ATTRIBUTE_COUNT; i++) {
+			if (values[i] < 0) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+				            "player state: attribute-gains[%u] is negative", i);
+				return FALSE;
+			}
+			out_attribute_gains[i] = (gint)values[i];
+		}
+	}
+	return TRUE;
 }
 
 /*
@@ -177,6 +269,9 @@ lf_player_restore_state(
 	LfReflexes reflexes;
 	gint reputation[LF_SOCIAL_GROUP_COUNT];
 	gint biography[LF_BIOGRAPHY_MODIFIER_COUNT];
+	gdouble progress[LF_SKILL_COUNT];
+	gint gains;
+	gint attribute_gains[LF_ATTRIBUTE_COUNT];
 
 	self = LF_PLAYER(entity);
 	uses = g_variant_dict_lookup_value(dict, "skill-uses", G_VARIANT_TYPE("ai"));
@@ -206,6 +301,11 @@ lf_player_restore_state(
 	memcpy(biography, self->biography, sizeof(biography));
 	if (!restore_m4(dict, &race, &face, &reflexes, reputation, biography, error))
 		return FALSE;
+	memset(progress, 0, sizeof(progress));
+	gains = 0;
+	memset(attribute_gains, 0, sizeof(attribute_gains));
+	if (!restore_m11(dict, progress, &gains, attribute_gains, error))
+		return FALSE;
 
 	/* god mode follows debug.god-mode (the session), not the save */
 	(void)god_mode;
@@ -218,6 +318,9 @@ lf_player_restore_state(
 	self->starting_level_up_sum = starting;
 	for (i = 0; i < LF_SKILL_COUNT; i++)
 		self->skill_uses[i] = (gint)values[i];
+	memcpy(self->skill_progress, progress, sizeof(progress));
+	self->skill_gains = gains;
+	memcpy(self->attribute_gains, attribute_gains, sizeof(attribute_gains));
 	return TRUE;
 }
 
@@ -236,6 +339,9 @@ lf_player_init(LfPlayer *self)
 	self->race = LF_RACE_NONE;
 	self->face_index = 0;
 	self->reflexes = LF_REFLEXES_AVERAGE;
+	self->softcap = FALSE;
+	self->leveling = LF_LEVELING_MODE_CLASSIC;
+	self->skill_gains = 0;
 }
 
 /*
@@ -521,13 +627,110 @@ lf_player_tally_skill(
 }
 
 /*
+ * raise_point:
+ * One point of @skill (from @value): the permanent value, the gains the
+ * remastered leveling counts, and U8.5's skill-raised hook.
+ */
+static void
+raise_point(
+	LfPlayer *self,
+	LfSkill   skill,
+	gint      value
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	LfEntity *entity;
+
+	entity = LF_ENTITY(self);
+	lf_entity_set_skill(entity, skill, value + 1);
+	self->skill_gains++;
+	self->attribute_gains[lf_skill_get_governing_attribute(skill)]++;
+
+	/* U8.5: the skills tracker's recent gains and achievements */
+	event = lf_hook_event_new(LF_HOOK_SKILL_RAISED);
+	lf_hook_event_set_string(event, "skill", lf_enum_to_nick(LF_TYPE_SKILL, (gint)skill));
+	lf_hook_event_set_int(event, "value", value + 1);
+	lf_hook_event_set_int(event, "previous", value);
+	lf_hook_event_set_subject(event, entity);
+	lf_entity_emit_hook_private(entity, event);
+}
+
+/* the classic uses a raise from @value needs (DFU's threshold) */
+static gint
+classic_needed(
+	LfPlayer *self,
+	LfSkill   skill,
+	gint      value
+){
+	LfEntity *entity;
+	LfCareer *career;
+
+	entity = LF_ENTITY(self);
+	career = lf_entity_get_career(entity);
+	return lf_formulas_skill_uses_for_advancement(value, skill_advancement_multiplier(skill),
+		career != NULL ? career->advancement_multiplier : 1.0, lf_entity_get_level(entity));
+}
+
+/* whether @skill climbs past 100 now (the softcap, a career skill) */
+static gboolean
+passes_cap(
+	LfPlayer *self,
+	LfSkill   skill
+){
+	return self->softcap && lf_skill_softcap_can_pass(lf_entity_get_career(LF_ENTITY(self)), skill);
+}
+
+/*
+ * bank_past_cap:
+ * M11 (U11.4), DFO's move-bank: past 100 the scaled uses of every check
+ * are spent as progress against the point's cost (the classic threshold
+ * times the ladder's multiplier), which may exceed the tally's 20000
+ * clamp.  Whole points are raised; what is left is re-priced at the next
+ * point's cost and kept.
+ */
+static void
+bank_past_cap(
+	LfPlayer *self,
+	LfSkill   skill,
+	gint      value,
+	gint      uses
+){
+	gdouble cost;
+
+	self->skill_uses[skill] = 0;
+	cost = (gdouble)classic_needed(self, skill, value) *
+	       (gdouble)lf_skill_softcap_cost_multiplier(value);
+	if (cost <= 0.0) {
+		self->skill_progress[skill] = 0.0;
+		return;
+	}
+	self->skill_progress[skill] += (gdouble)uses / cost;
+	while (self->skill_progress[skill] >= 1.0 && value < LF_SKILL_HARD_CAP) {
+		gdouble next;
+
+		self->skill_progress[skill] -= 1.0;
+		raise_point(self, skill, value);
+		value++;
+		next = (gdouble)classic_needed(self, skill, value) *
+		       (gdouble)lf_skill_softcap_cost_multiplier(value);
+		if (next <= 0.0)
+			break;
+		self->skill_progress[skill] *= cost / next;
+		cost = next;
+	}
+	if (value >= LF_SKILL_HARD_CAP || !(self->skill_progress[skill] >= 0.0) ||
+	    self->skill_progress[skill] >= 1.0)
+		self->skill_progress[skill] = 0.0;
+}
+
+/*
  * lf_player_raise_skills:
  * DFU RaiseSkills (without its six-hour gate, which LfProgression
  * keeps) and CheckForLevelUp: for every skill the tallied uses are
  * scaled by the reflexes (faster reflexes count less), a skill whose
  * scaled uses reach the advancement threshold gains a point and its
  * tally restarts (a second primary skill cannot pass 95 while one is
- * mastered), then the level follows the level-up skill sum.
+ * mastered), then the level follows the level-up skill sum.  M11: the
+ * softcap's climb past 100 and the remastered level.
  */
 gboolean
 lf_player_raise_skills(
@@ -535,7 +738,6 @@ lf_player_raise_skills(
 	LfRandom *random
 ){
 	LfEntity *entity;
-	LfCareer *career;
 	gboolean leveled;
 	gint target;
 	gint i;
@@ -544,7 +746,6 @@ lf_player_raise_skills(
 	g_return_val_if_fail(LF_IS_RANDOM(random), FALSE);
 
 	entity = LF_ENTITY(self);
-	career = lf_entity_get_career(entity);
 
 	/* --- the skills --- */
 	for (i = 0; i < LF_SKILL_COUNT; i++) {
@@ -552,32 +753,30 @@ lf_player_raise_skills(
 		gint needed;
 		gint uses;
 
-		value = lf_entity_get_skill(entity, (LfSkill)i);
-		needed = lf_formulas_skill_uses_for_advancement(
-			value, skill_advancement_multiplier((LfSkill)i),
-			career != NULL ? career->advancement_multiplier : 1.0, lf_entity_get_level(entity));
+		/* DFU RaiseSkills reads the permanent value */
+		value = lf_entity_get_base_skill(entity, (LfSkill)i);
+		needed = classic_needed(self, (LfSkill)i, value);
 		uses = lf_formulas_reflexes_skill_uses(self->skill_uses[i], (gint)self->reflexes);
+		if (value >= LF_SKILL_SOFT_CAP && passes_cap(self, (LfSkill)i)) {
+			if (needed > 0 && uses > 0 && value < LF_SKILL_HARD_CAP)
+				bank_past_cap(self, (LfSkill)i, value, uses);
+			continue;
+		}
 		if (needed <= 0 || uses < needed)
 			continue;
 		self->skill_uses[i] = 0;
-		if (value < 100 && (value < 95 || !mastered_a_skill(self))) {
-			g_autoptr(LfHookEvent) event = NULL;
-
-			lf_entity_set_skill(entity, (LfSkill)i, value + 1);
-			/* U8.5: the skills tracker's recent gains and achievements */
-			event = lf_hook_event_new(LF_HOOK_SKILL_RAISED);
-			lf_hook_event_set_string(event, "skill", lf_enum_to_nick(LF_TYPE_SKILL, i));
-			lf_hook_event_set_int(event, "value", value + 1);
-			lf_hook_event_set_int(event, "previous", value);
-			lf_hook_event_set_subject(event, entity);
-			lf_entity_emit_hook_private(entity, event);
-		}
+		/* the 95 lock is lifted with the softcap (DFO's Master Skills) */
+		if (value < LF_SKILL_SOFT_CAP && (value < 95 || self->softcap || !mastered_a_skill(self)))
+			raise_point(self, (LfSkill)i, value);
 	}
 
 	/* --- the level --- */
 	leveled = FALSE;
-	target = lf_formulas_player_level(self->starting_level_up_sum,
-	                                  lf_player_get_level_up_skill_sum(self));
+	if (self->leveling == LF_LEVELING_MODE_REMASTERED)
+		target = lf_remastered_level_for_gains(self->skill_gains);
+	else
+		target = lf_formulas_player_level(self->starting_level_up_sum,
+		                                  lf_player_get_level_up_skill_sum(self));
 	while (target > lf_entity_get_level(entity)) {
 		level_up(self, random);
 		leveled = TRUE;
@@ -587,24 +786,26 @@ lf_player_raise_skills(
 
 /*
  * lf_player_get_skill_uses_needed:
- * The same threshold lf_player_raise_skills() compares with.
+ * The same threshold lf_player_raise_skills() compares with; past 100
+ * with the softcap, the point's cost on the ladder.
  */
 gint
 lf_player_get_skill_uses_needed(
 	LfPlayer *self,
 	LfSkill   skill
 ){
-	LfEntity *entity;
-	LfCareer *career;
+	gint value;
+	gint needed;
 
 	g_return_val_if_fail(LF_IS_PLAYER(self), 0);
 	g_return_val_if_fail(skill >= 0 && skill < LF_SKILL_COUNT, 0);
 
-	entity = LF_ENTITY(self);
-	career = lf_entity_get_career(entity);
-	return lf_formulas_skill_uses_for_advancement(lf_entity_get_skill(entity, skill),
-		skill_advancement_multiplier(skill), career != NULL ? career->advancement_multiplier : 1.0,
-		lf_entity_get_level(entity));
+	value = lf_entity_get_base_skill(LF_ENTITY(self), skill);
+	needed = classic_needed(self, skill, value);
+	if (value >= LF_SKILL_SOFT_CAP && passes_cap(self, skill))
+		needed = (gint)MIN((gint64)needed * lf_skill_softcap_cost_multiplier(value),
+		                   (gint64)G_MAXINT);
+	return needed;
 }
 
 /* the tally as lf_player_raise_skills() counts it (the reflexes' scale) */
@@ -619,7 +820,7 @@ lf_player_get_scaled_skill_uses(
 	return lf_formulas_reflexes_skill_uses(self->skill_uses[skill], (gint)self->reflexes);
 }
 
-/* whether the next skill check may still raise @skill (100, the 95 cap) */
+/* whether the next skill check may still raise @skill (100, the 95 cap, the softcap) */
 gboolean
 lf_player_can_raise_skill(
 	LfPlayer *self,
@@ -630,8 +831,89 @@ lf_player_can_raise_skill(
 	g_return_val_if_fail(LF_IS_PLAYER(self), FALSE);
 	g_return_val_if_fail(skill >= 0 && skill < LF_SKILL_COUNT, FALSE);
 
-	value = lf_entity_get_skill(LF_ENTITY(self), skill);
-	return value < 100 && (value < 95 || !mastered_a_skill(self));
+	value = lf_entity_get_base_skill(LF_ENTITY(self), skill);
+	if (value >= LF_SKILL_SOFT_CAP)
+		return passes_cap(self, skill) && value < LF_SKILL_HARD_CAP;
+	return value < 95 || self->softcap || !mastered_a_skill(self);
+}
+
+void
+lf_player_set_softcap(
+	LfPlayer *self,
+	gboolean  softcap
+){
+	g_return_if_fail(LF_IS_PLAYER(self));
+
+	self->softcap = softcap;
+}
+
+gboolean
+lf_player_get_softcap(LfPlayer *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER(self), FALSE);
+
+	return self->softcap;
+}
+
+void
+lf_player_set_leveling(
+	LfPlayer       *self,
+	LfLevelingMode  mode
+){
+	g_return_if_fail(LF_IS_PLAYER(self));
+	g_return_if_fail(mode == LF_LEVELING_MODE_CLASSIC || mode == LF_LEVELING_MODE_REMASTERED);
+
+	self->leveling = mode;
+}
+
+LfLevelingMode
+lf_player_get_leveling(LfPlayer *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER(self), LF_LEVELING_MODE_CLASSIC);
+
+	return self->leveling;
+}
+
+gdouble
+lf_player_get_skill_progress(
+	LfPlayer *self,
+	LfSkill   skill
+){
+	g_return_val_if_fail(LF_IS_PLAYER(self), 0.0);
+	g_return_val_if_fail(skill >= 0 && skill < LF_SKILL_COUNT, 0.0);
+
+	return self->skill_progress[skill];
+}
+
+gint
+lf_player_get_skill_gains(LfPlayer *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER(self), 0);
+
+	return self->skill_gains;
+}
+
+gint
+lf_player_get_attribute_gains(
+	LfPlayer    *self,
+	LfAttribute  attribute
+){
+	g_return_val_if_fail(LF_IS_PLAYER(self), 0);
+	g_return_val_if_fail((guint)attribute < LF_ATTRIBUTE_COUNT, 0);
+
+	return self->attribute_gains[attribute];
+}
+
+void
+lf_player_take_attribute_gains(
+	LfPlayer *self,
+	gint     *out_gains
+){
+	g_return_if_fail(LF_IS_PLAYER(self));
+	g_return_if_fail(out_gains != NULL);
+
+	memcpy(out_gains, self->attribute_gains, sizeof(self->attribute_gains));
+	memset(self->attribute_gains, 0, sizeof(self->attribute_gains));
 }
 
 gint

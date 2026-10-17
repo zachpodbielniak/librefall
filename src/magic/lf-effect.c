@@ -984,6 +984,35 @@ lf_effect_get_magnitude(LfEffect *self)
 		magnitude = base + plus * multiplier;
 	}
 
+	/* M11 (U11.4): specialisations, signature spells and mods may
+	 * strengthen the rolled magnitude, before the target's saving throw */
+	if (priv->props.support_magnitude) {
+		LfHookEvent *event;
+
+		event = lf_formula_hooks_begin(LF_HOOK_FORMULA_SPELL_MAGNITUDE);
+		if (event != NULL) {
+			LfEntity *caster;
+
+			caster = lf_effect_get_caster(self);
+			if (caster != NULL)
+				lf_hook_event_set_object(event, "caster", G_OBJECT(caster));
+			if (lf_effect_get_entity(self) != NULL)
+				lf_hook_event_set_object(event, "target", G_OBJECT(lf_effect_get_entity(self)));
+			lf_hook_event_set_boolean(event, "player", caster != NULL && LF_IS_PLAYER(caster));
+			lf_hook_event_set_string(event, "effect", lf_effect_get_key(self));
+			lf_hook_event_set_string(event, "school", priv->props.magic_skill >= 0 &&
+			                         priv->props.magic_skill < LF_SKILL_COUNT
+			                         ? lf_enum_to_nick(LF_TYPE_SKILL, (gint)priv->props.magic_skill)
+			                         : "none");
+			lf_hook_event_set_string(event, "spell", priv->bundle != NULL &&
+			                         lf_live_bundle_get_name(priv->bundle) != NULL
+			                         ? lf_live_bundle_get_name(priv->bundle) : "");
+			/* finish once: it consumes the event */
+			magnitude = lf_formula_hooks_finish_int(event, magnitude);
+			magnitude = MAX(magnitude, 0);
+		}
+	}
+
 	initial = magnitude;
 	host = lf_effect_get_entity(self);
 	if (priv->bundle != NULL && host != NULL &&

@@ -29,6 +29,35 @@
  *   cancel_rest() -> true           stops it ("cancelled")
  *   hours_rested() -> int           hours the running (or last) rest passed
  *
+ * M11 (U11.4): skills past 100, master perks, the leveling mode,
+ * specialisations and signature spells (#LfMastery):
+ *
+ *   leveling() -> string            "classic" or "remastered"
+ *   set_leveling(mode) -> true      the character's mode
+ *   softcap() -> bool               career skills climb past 100
+ *   base_skill(skill) -> int        the permanent value (to 200)
+ *   set_base_skill(skill, value) -> int
+ *                                   sets it (0 .. 200: trainers, tests);
+ *                                   the value afterwards
+ *   effective(value) -> int         what a permanent value counts as
+ *   skill_progress(skill) -> number the banked part of the next point
+ *                                   past 100 (0 .. 1)
+ *   skill_gains() -> int            skill points gained since creation
+ *   allowance(attribute) -> int     pending points the attribute may take
+ *   master(skill) -> bool           its master perk works
+ *   master_perk(skill) -> string    the perk's name, nil without one
+ *   specialisation() -> string      "none", "destruction", ...
+ *   specialise(school) -> true      chooses it, once
+ *   perk_points() -> int            perk points earned
+ *   perk_rank(perk) -> int          "economy", "potency", "studious",
+ *                                   "archmage"
+ *   buy_perk(perk) -> true          spends a point
+ *   signature() -> string           the signature spell, nil for none
+ *   set_signature(name) -> true     "" gives it up
+ *   signature_level() -> int        1 .. 5, 0 without one
+ *   signature_casts() -> int        casts towards the next level
+ *   describe() -> string            the character's path in a few lines
+ *
  * Refusals (a dead player, enemies near, a vetoing rest-start handler,
  * bad nicks or hours) raise script errors carrying the GError message,
  * so pcall() sees them.  Resting runs while the session ticks: a script
@@ -447,6 +476,359 @@ host_progression_hours_rested(
 	return TRUE;
 }
 
+/* --- M11 (U11.4): mastery --- */
+
+/* the session's mastery, or LF_ERROR_UNSUPPORTED */
+static LfMastery *
+require_mastery(
+	gpointer      user_data,
+	const gchar  *name,
+	GError      **error
+){
+	LfSession *session;
+	LfMastery *mastery;
+
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), name, error);
+	if (session == NULL)
+		return NULL;
+	mastery = lf_mastery_get_for_session(session);
+	if (mastery == NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "%s: the session has no mastery", name);
+	return mastery;
+}
+
+/* a nick argument of @type, refused with the function's name */
+static gboolean
+require_nick(
+	const gchar   *name,
+	const GValue  *args,
+	guint          index,
+	GType          type,
+	gint          *out,
+	GError       **error
+){
+	const gchar *nick;
+
+	nick = lf_script_require_string(name, args, index, error);
+	if (nick == NULL)
+		return FALSE;
+	if (!lf_enum_from_nick(type, nick, out) || (type == LF_TYPE_SKILL && *out < 0)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s: unknown %s \"%s\"", name,
+		            g_type_name(type), nick);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+#define MASTERY_HOST(fn) \
+	static gboolean fn(LrgScripting *scripting, guint n_args, const GValue *args, \
+	                   GValue *return_value, gpointer user_data, GError **error)
+
+MASTERY_HOST(host_progression_leveling)
+{
+	LfMastery *mastery;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.progression.leveling", n_args, 0, 0, error) ||
+	    (mastery = require_mastery(user_data, "lf.progression.leveling", error)) == NULL)
+		return FALSE;
+	lf_script_return_string(return_value, lf_enum_to_nick(LF_TYPE_LEVELING_MODE,
+	                                                      (gint)lf_mastery_get_leveling(mastery)));
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_set_leveling)
+{
+	LfMastery *mastery;
+	gint mode;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.progression.set_leveling", n_args, 1, 1, error) ||
+	    !require_nick("lf.progression.set_leveling", args, 0, LF_TYPE_LEVELING_MODE, &mode, error) ||
+	    (mastery = require_mastery(user_data, "lf.progression.set_leveling", error)) == NULL)
+		return FALSE;
+	lf_mastery_set_leveling(mastery, (LfLevelingMode)mode);
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_softcap)
+{
+	LfPlayer *player;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.progression.softcap", n_args, 0, 0, error) ||
+	    (player = require_player(user_data, "lf.progression.softcap", NULL, error)) == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_player_get_softcap(player));
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_base_skill)
+{
+	LfPlayer *player;
+	gint skill;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.progression.base_skill", n_args, 1, 1, error) ||
+	    !require_nick("lf.progression.base_skill", args, 0, LF_TYPE_SKILL, &skill, error) ||
+	    (player = require_player(user_data, "lf.progression.base_skill", NULL, error)) == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, lf_entity_get_base_skill(LF_ENTITY(player), (LfSkill)skill));
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_set_base_skill)
+{
+	LfPlayer *player;
+	gdouble value;
+	gint skill;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.progression.set_base_skill", n_args, 2, 2, error) ||
+	    !require_nick("lf.progression.set_base_skill", args, 0, LF_TYPE_SKILL, &skill, error) ||
+	    !lf_script_require_number("lf.progression.set_base_skill", args, 1, &value, error))
+		return FALSE;
+	if (!(value >= 0.0 && value <= (gdouble)LF_SKILL_HARD_CAP)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "lf.progression.set_base_skill: %g out of 0 .. %d", value, LF_SKILL_HARD_CAP);
+		return FALSE;
+	}
+	if ((player = require_player(user_data, "lf.progression.set_base_skill", NULL, error)) == NULL)
+		return FALSE;
+	lf_entity_set_skill(LF_ENTITY(player), (LfSkill)skill, (gint)value);
+	lf_script_return_int(return_value, lf_entity_get_base_skill(LF_ENTITY(player), (LfSkill)skill));
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_effective)
+{
+	gdouble value;
+
+	(void)scripting;
+	(void)user_data;
+	if (!lf_script_check_arity("lf.progression.effective", n_args, 1, 1, error) ||
+	    !lf_script_require_number("lf.progression.effective", args, 0, &value, error))
+		return FALSE;
+	lf_script_return_int(return_value,
+	                     lf_skill_softcap_effective(CLAMP((gint)value, 0, LF_SKILL_HARD_CAP)));
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_skill_progress)
+{
+	LfPlayer *player;
+	gint skill;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.progression.skill_progress", n_args, 1, 1, error) ||
+	    !require_nick("lf.progression.skill_progress", args, 0, LF_TYPE_SKILL, &skill, error) ||
+	    (player = require_player(user_data, "lf.progression.skill_progress", NULL, error)) == NULL)
+		return FALSE;
+	lf_script_return_double(return_value, lf_player_get_skill_progress(player, (LfSkill)skill));
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_skill_gains)
+{
+	LfPlayer *player;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.progression.skill_gains", n_args, 0, 0, error) ||
+	    (player = require_player(user_data, "lf.progression.skill_gains", NULL, error)) == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, lf_player_get_skill_gains(player));
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_allowance)
+{
+	LfSession *session;
+	gint attribute;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.progression.allowance", n_args, 1, 1, error) ||
+	    !require_nick("lf.progression.allowance", args, 0, LF_TYPE_ATTRIBUTE, &attribute, error) ||
+	    require_player(user_data, "lf.progression.allowance", &session, error) == NULL)
+		return FALSE;
+	lf_script_return_int(return_value,
+	                     lf_progression_get_attribute_allowance(lf_session_get_progression(session),
+	                                                            (LfAttribute)attribute));
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_master)
+{
+	LfMastery *mastery;
+	gint skill;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.progression.master", n_args, 1, 1, error) ||
+	    !require_nick("lf.progression.master", args, 0, LF_TYPE_SKILL, &skill, error) ||
+	    (mastery = require_mastery(user_data, "lf.progression.master", error)) == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_mastery_is_master(mastery, (LfSkill)skill) &&
+	                         lf_master_perk_get_kind((LfSkill)skill) != LF_MASTER_PERK_KIND_NONE);
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_master_perk)
+{
+	gint skill;
+
+	(void)scripting;
+	(void)user_data;
+	if (!lf_script_check_arity("lf.progression.master_perk", n_args, 1, 1, error) ||
+	    !require_nick("lf.progression.master_perk", args, 0, LF_TYPE_SKILL, &skill, error))
+		return FALSE;
+	lf_script_return_string(return_value, lf_master_perk_get_name((LfSkill)skill));
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_specialisation)
+{
+	LfMastery *mastery;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.progression.specialisation", n_args, 0, 0, error) ||
+	    (mastery = require_mastery(user_data, "lf.progression.specialisation", error)) == NULL)
+		return FALSE;
+	lf_script_return_string(return_value,
+	                        lf_enum_to_nick(LF_TYPE_SPECIALISATION,
+	                                        (gint)lf_mastery_get_specialisation(mastery)));
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_specialise)
+{
+	LfMastery *mastery;
+	gint school;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.progression.specialise", n_args, 1, 1, error) ||
+	    !require_nick("lf.progression.specialise", args, 0, LF_TYPE_SPECIALISATION, &school, error) ||
+	    (mastery = require_mastery(user_data, "lf.progression.specialise", error)) == NULL ||
+	    !lf_mastery_specialise(mastery, (LfSpecialisation)school, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_perk_points)
+{
+	LfMastery *mastery;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.progression.perk_points", n_args, 0, 0, error) ||
+	    (mastery = require_mastery(user_data, "lf.progression.perk_points", error)) == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, lf_mastery_get_perk_points(mastery));
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_perk_rank)
+{
+	LfMastery *mastery;
+	gint perk;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.progression.perk_rank", n_args, 1, 1, error) ||
+	    !require_nick("lf.progression.perk_rank", args, 0, LF_TYPE_ARCANE_PERK, &perk, error) ||
+	    (mastery = require_mastery(user_data, "lf.progression.perk_rank", error)) == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, lf_mastery_get_perk_rank(mastery, (LfArcanePerk)perk));
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_buy_perk)
+{
+	LfMastery *mastery;
+	gint perk;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.progression.buy_perk", n_args, 1, 1, error) ||
+	    !require_nick("lf.progression.buy_perk", args, 0, LF_TYPE_ARCANE_PERK, &perk, error) ||
+	    (mastery = require_mastery(user_data, "lf.progression.buy_perk", error)) == NULL ||
+	    !lf_mastery_buy_perk(mastery, (LfArcanePerk)perk, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_signature)
+{
+	LfMastery *mastery;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.progression.signature", n_args, 0, 0, error) ||
+	    (mastery = require_mastery(user_data, "lf.progression.signature", error)) == NULL)
+		return FALSE;
+	lf_script_return_string(return_value, lf_mastery_get_signature(mastery));
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_set_signature)
+{
+	LfMastery *mastery;
+	const gchar *name;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.progression.set_signature", n_args, 1, 1, error) ||
+	    (name = lf_script_require_string("lf.progression.set_signature", args, 0, error)) == NULL ||
+	    (mastery = require_mastery(user_data, "lf.progression.set_signature", error)) == NULL ||
+	    !lf_mastery_set_signature(mastery, name, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_signature_level)
+{
+	LfMastery *mastery;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.progression.signature_level", n_args, 0, 0, error) ||
+	    (mastery = require_mastery(user_data, "lf.progression.signature_level", error)) == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, lf_mastery_get_signature_level(mastery));
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_signature_casts)
+{
+	LfMastery *mastery;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.progression.signature_casts", n_args, 0, 0, error) ||
+	    (mastery = require_mastery(user_data, "lf.progression.signature_casts", error)) == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, lf_mastery_get_signature_casts(mastery));
+	return TRUE;
+}
+
+MASTERY_HOST(host_progression_describe)
+{
+	g_autofree gchar *text = NULL;
+	LfMastery *mastery;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.progression.describe", n_args, 0, 0, error) ||
+	    (mastery = require_mastery(user_data, "lf.progression.describe", error)) == NULL)
+		return FALSE;
+	text = lf_mastery_describe(mastery);
+	lf_script_return_string(return_value, text);
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_progression_functions[] = {
 	{ "lf_progression_level", host_progression_level },
 	{ "lf_progression_bonus_points", host_progression_bonus_points },
@@ -461,5 +843,27 @@ const LfHostFunction lf_script_api_progression_functions[] = {
 	{ "lf_progression_resting", host_progression_resting },
 	{ "lf_progression_cancel_rest", host_progression_cancel_rest },
 	{ "lf_progression_hours_rested", host_progression_hours_rested },
+	/* M11 (U11.4) */
+	{ "lf_progression_leveling", host_progression_leveling },
+	{ "lf_progression_set_leveling", host_progression_set_leveling },
+	{ "lf_progression_softcap", host_progression_softcap },
+	{ "lf_progression_base_skill", host_progression_base_skill },
+	{ "lf_progression_set_base_skill", host_progression_set_base_skill },
+	{ "lf_progression_effective", host_progression_effective },
+	{ "lf_progression_skill_progress", host_progression_skill_progress },
+	{ "lf_progression_skill_gains", host_progression_skill_gains },
+	{ "lf_progression_allowance", host_progression_allowance },
+	{ "lf_progression_master", host_progression_master },
+	{ "lf_progression_master_perk", host_progression_master_perk },
+	{ "lf_progression_specialisation", host_progression_specialisation },
+	{ "lf_progression_specialise", host_progression_specialise },
+	{ "lf_progression_perk_points", host_progression_perk_points },
+	{ "lf_progression_perk_rank", host_progression_perk_rank },
+	{ "lf_progression_buy_perk", host_progression_buy_perk },
+	{ "lf_progression_signature", host_progression_signature },
+	{ "lf_progression_set_signature", host_progression_set_signature },
+	{ "lf_progression_signature_level", host_progression_signature_level },
+	{ "lf_progression_signature_casts", host_progression_signature_casts },
+	{ "lf_progression_describe", host_progression_describe },
 	{ NULL, NULL }
 };

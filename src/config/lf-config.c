@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "loot", "foes", "saves", "mods", "debug", NULL
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "loot", "foes", "progression", "saves", "mods", "debug", NULL
 };
 
 enum {
@@ -232,6 +232,14 @@ enum {
 	PROP_FOES_PLAIN_LOOT_CAP,
 	PROP_FOES_MEANER_MONSTERS,
 	PROP_FOES_MEANER_SIZES,
+
+	/* progression: (M11, U11.4) */
+	PROP_PROGRESSION_SOFTCAP,
+	PROP_PROGRESSION_MASTER_PERKS,
+	PROP_PROGRESSION_LEVELING,
+	PROP_PROGRESSION_LEVELING_CHOICE,
+	PROP_PROGRESSION_SPECIALISATIONS,
+	PROP_PROGRESSION_SIGNATURE_SPELLS,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -2472,6 +2480,68 @@ lf_config_class_init(LfConfigClass *klass)
 		"With Meaner Monsters, the werewolf and the wereboar stand a fifth larger and the dragonling "
 		"two and a half times (M11)",
 		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:progression-softcap:
+	 *
+	 * Skills past 100.
+	 */
+	properties[PROP_PROGRESSION_SOFTCAP] = g_param_spec_boolean("progression-softcap", NULL,
+		"Career skills keep rising past 100 up to 200, each point much slower to earn and worth a "
+		"quarter of one below 100, with milestones at 125, 150, 175 and 200; the 95 lock is lifted "
+		"(M11; false: Daggerfall's 100)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:progression-master-perks:
+	 *
+	 * A perk for every mastered skill.
+	 */
+	properties[PROP_PROGRESSION_MASTER_PERKS] = g_param_spec_boolean("progression-master-perks", NULL,
+		"A skill at 100 grants its master perk: harder blows with its weapons, surer hits, dodges, "
+		"locks and prices, faster running and swimming, softer falls, cheaper spells of its school "
+		"(M11)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:progression-leveling:
+	 *
+	 * New characters' leveling.
+	 */
+	properties[PROP_PROGRESSION_LEVELING] = g_param_spec_enum("progression-leveling", NULL,
+		"How new characters level: classic (Daggerfall's level-up skill sum) or remastered (a level "
+		"every 10 skill points, attribute bonuses from the skills used, 12 points to spend); the "
+		"character keeps the mode it was created with (M11)",
+		LF_TYPE_LEVELING_MODE, LF_LEVELING_MODE_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:progression-leveling-choice:
+	 *
+	 * Choose the leveling at character creation.
+	 */
+	properties[PROP_PROGRESSION_LEVELING_CHOICE] = g_param_spec_boolean("progression-leveling-choice", NULL,
+		"Character creation shows the path page, where the leveling mode is chosen (M11)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:progression-specialisations:
+	 *
+	 * Arcane specialisations.
+	 */
+	properties[PROP_PROGRESSION_SPECIALISATIONS] = g_param_spec_boolean("progression-specialisations", NULL,
+		"A character may specialise in one school of magic (on the path page or later): its spells "
+		"cost less and work stronger, with a perk tree that grows with the school's skill (M11)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:progression-signature-spells:
+	 *
+	 * A signature spell that grows with use.
+	 */
+	properties[PROP_PROGRESSION_SIGNATURE_SPELLS] = g_param_spec_boolean("progression-signature-spells", NULL,
+		"One spell of the spellbook may be the character's signature: it grows a level with use (to "
+		"5), costing less and working stronger, and carries an extra effect from level 4 (M11)",
+		FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:

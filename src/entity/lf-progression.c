@@ -36,6 +36,7 @@
 #include "entity/lf-progression-private.h"
 
 #include <math.h>
+#include <string.h>
 
 /* classic update interval (GameManager.classicUpdateInterval) times the
  * four classic updates FixedUpdate waits between running tallies */
@@ -84,6 +85,13 @@ struct _LfProgression {
 
 	gdouble    run_timer;       /* running time towards the next tally */
 	gboolean   jump_counted;    /* the current jump was tallied */
+
+	/* M11 (U11.4): the rules applied to every player followed (set by
+	 * LfMastery from the options and the character's save section), and
+	 * the remastered level ups' per-attribute allowance still to spend */
+	gboolean        softcap;
+	LfLevelingMode  leveling;
+	gint            allowance[LF_ATTRIBUTE_COUNT];
 };
 
 G_DEFINE_FINAL_TYPE(LfProgression, lf_progression, G_TYPE_OBJECT)
@@ -131,6 +139,9 @@ lf_progression_init(LfProgression *self)
 	self->session = NULL;
 	self->bonus_points = 0;
 	self->known_level = -1;
+	self->softcap = FALSE;
+	self->leveling = LF_LEVELING_MODE_CLASSIC;
+	memset(self->allowance, 0, sizeof(self->allowance));
 	reset_timers(self);
 }
 
@@ -168,7 +179,13 @@ lf_progression_set_player(
 	g_set_weak_pointer(&self->player, player);
 	self->bonus_points = 0;
 	self->known_level = player != NULL ? lf_entity_get_level(LF_ENTITY(player)) : -1;
+	memset(self->allowance, 0, sizeof(self->allowance));
 	reset_timers(self);
+	/* M11: the rules follow the progression, not the player object */
+	if (player != NULL) {
+		lf_player_set_softcap(player, self->softcap);
+		lf_player_set_leveling(player, self->leveling);
+	}
 }
 
 LfPlayer *
@@ -233,6 +250,38 @@ lf_progression_enemy_near(
 }
 
 /*
+ * remastered_bonus:
+ * M11 (U11.4): the remastered level up's bonus, applied at once: every
+ * attribute takes a point for every LF_REMASTERED_GAINS_PER_BONUS
+ * points the skills it governs gained since the last level (at most
+ * LF_REMASTERED_MAX_BONUS), up to the attribute maximum.  The gains
+ * start again from 0.
+ */
+static void
+remastered_bonus(LfProgression *self)
+{
+	gint gains[LF_ATTRIBUTE_COUNT];
+	LfEntity *entity;
+	gint i;
+
+	entity = LF_ENTITY(self->player);
+	lf_player_take_attribute_gains(self->player, gains);
+	for (i = 0; i < LF_ATTRIBUTE_COUNT; i++) {
+		gint bonus;
+		gint value;
+
+		bonus = lf_remastered_attribute_bonus(gains[i]);
+		if (bonus <= 0)
+			continue;
+		value = lf_entity_get_permanent_attribute(entity, (LfAttribute)i);
+		lf_entity_set_permanent_attribute(entity, (LfAttribute)i,
+		                                  MIN(value + bonus, LF_FORMULAS_MAX_STAT_VALUE));
+		g_debug("progression: remastered bonus %s +%d", lf_enum_to_nick(LF_TYPE_ATTRIBUTE, i),
+		        bonus);
+	}
+}
+
+/*
  * sync_levels:
  * Every level the player gained since the last look becomes one level
  * up in Daggerfall Unity's sense: a bonus pool roll added to the
@@ -258,10 +307,23 @@ sync_levels(
 	}
 
 	leveled = FALSE;
+	if (self->leveling == LF_LEVELING_MODE_REMASTERED && self->known_level < level)
+		remastered_bonus(self);
 	while (self->known_level < level) {
 		self->known_level++;
-		self->bonus_points = MIN(self->bonus_points + lf_formulas_bonus_pool(random),
-		                         MAX_PENDING_POINTS);
+		if (self->leveling == LF_LEVELING_MODE_REMASTERED) {
+			gint i;
+
+			/* M11: a remastered level's points, at most five to each attribute */
+			self->bonus_points = MIN(self->bonus_points + LF_REMASTERED_LEVEL_POINTS,
+			                         MAX_PENDING_POINTS);
+			for (i = 0; i < LF_ATTRIBUTE_COUNT; i++)
+				self->allowance[i] = MIN(self->allowance[i] + LF_REMASTERED_MAX_PER_ATTRIBUTE,
+				                         LF_FORMULAS_MAX_STAT_VALUE);
+		} else {
+			self->bonus_points = MIN(self->bonus_points + lf_formulas_bonus_pool(random),
+			                         MAX_PENDING_POINTS);
+		}
 		leveled = TRUE;
 		g_debug("progression: level %d, %d bonus points pending", self->known_level,
 		        self->bonus_points);
@@ -612,6 +674,12 @@ lf_progression_spend_bonus_points(
 			return FALSE;
 		}
 		value = lf_entity_get_permanent_attribute(entity, (LfAttribute)i);
+		if (self->leveling == LF_LEVELING_MODE_REMASTERED && deltas[i] > self->allowance[i]) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "bonus points: %s may take %d more this level (%d asked)",
+			            lf_enum_to_nick(LF_TYPE_ATTRIBUTE, i), self->allowance[i], deltas[i]);
+			return FALSE;
+		}
 		if (deltas[i] > LF_FORMULAS_MAX_STAT_VALUE - value) {
 			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 			            "bonus points: %s would pass %d (%d + %d)",
@@ -634,10 +702,28 @@ lf_progression_spend_bonus_points(
 
 		value = lf_entity_get_permanent_attribute(entity, (LfAttribute)i) + deltas[i];
 		lf_entity_set_permanent_attribute(entity, (LfAttribute)i, value);
+		self->allowance[i] = MAX(self->allowance[i] - deltas[i], 0);
 		if (value < LF_FORMULAS_MAX_STAT_VALUE)
 			all_max = FALSE;
 	}
 	self->bonus_points = all_max ? 0 : self->bonus_points - sum;
+	/* a remastered pool left with nowhere to go (every allowance spent
+	 * or at the maximum) is dropped as a classic one at all maxima */
+	if (self->leveling == LF_LEVELING_MODE_REMASTERED) {
+		gboolean room;
+
+		room = FALSE;
+		for (i = 0; i < LF_ATTRIBUTE_COUNT; i++) {
+			if (self->allowance[i] > 0 &&
+			    lf_entity_get_permanent_attribute(entity, (LfAttribute)i) <
+			    LF_FORMULAS_MAX_STAT_VALUE)
+				room = TRUE;
+		}
+		if (!room)
+			self->bonus_points = 0;
+		if (self->bonus_points == 0)
+			memset(self->allowance, 0, sizeof(self->allowance));
+	}
 	return TRUE;
 }
 
@@ -760,6 +846,77 @@ lf_progression_recover(
 	hours = minutes / 60;
 	for (i = 0; i < hours; i++)
 		tally(self, LF_SKILL_MEDICAL);
+}
+
+/* ------------------------------------------------------------------ */
+/* M11 (U11.4): the softcap and the leveling mode                       */
+
+void
+lf_progression_set_softcap(
+	LfProgression *self,
+	gboolean       softcap
+){
+	g_return_if_fail(LF_IS_PROGRESSION(self));
+
+	self->softcap = softcap;
+	if (self->player != NULL)
+		lf_player_set_softcap(self->player, softcap);
+}
+
+gboolean
+lf_progression_get_softcap(LfProgression *self)
+{
+	g_return_val_if_fail(LF_IS_PROGRESSION(self), FALSE);
+
+	return self->softcap;
+}
+
+void
+lf_progression_set_leveling(
+	LfProgression  *self,
+	LfLevelingMode  mode
+){
+	g_return_if_fail(LF_IS_PROGRESSION(self));
+	g_return_if_fail(mode == LF_LEVELING_MODE_CLASSIC || mode == LF_LEVELING_MODE_REMASTERED);
+
+	if (self->leveling != mode)
+		memset(self->allowance, 0, sizeof(self->allowance));
+	self->leveling = mode;
+	if (self->player != NULL)
+		lf_player_set_leveling(self->player, mode);
+}
+
+LfLevelingMode
+lf_progression_get_leveling(LfProgression *self)
+{
+	g_return_val_if_fail(LF_IS_PROGRESSION(self), LF_LEVELING_MODE_CLASSIC);
+
+	return self->leveling;
+}
+
+gint
+lf_progression_get_attribute_allowance(
+	LfProgression *self,
+	LfAttribute    attribute
+){
+	g_return_val_if_fail(LF_IS_PROGRESSION(self), 0);
+	g_return_val_if_fail((guint)attribute < LF_ATTRIBUTE_COUNT, 0);
+
+	if (self->leveling != LF_LEVELING_MODE_REMASTERED)
+		return self->bonus_points;
+	return self->allowance[attribute];
+}
+
+void
+lf_progression_set_attribute_allowance(
+	LfProgression *self,
+	LfAttribute    attribute,
+	gint           points
+){
+	g_return_if_fail(LF_IS_PROGRESSION(self));
+	g_return_if_fail((guint)attribute < LF_ATTRIBUTE_COUNT);
+
+	self->allowance[attribute] = CLAMP(points, 0, LF_FORMULAS_MAX_STAT_VALUE);
 }
 
 /* ------------------------------------------------------------------ */

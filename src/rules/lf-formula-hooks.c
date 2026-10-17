@@ -55,7 +55,9 @@ lf_formula_hooks_get_bus(void)
 gboolean
 lf_formula_hooks_is_formula(LfHookPoint point)
 {
-	return point >= LF_HOOK_FORMULA_TO_HIT && point <= LF_HOOK_FORMULA_FALL_DAMAGE;
+	/* M11 (U11.4) appended two formulas after the M11 points */
+	return (point >= LF_HOOK_FORMULA_TO_HIT && point <= LF_HOOK_FORMULA_FALL_DAMAGE) ||
+	       point == LF_HOOK_FORMULA_SPELL_COST || point == LF_HOOK_FORMULA_SPELL_MAGNITUDE;
 }
 
 /*

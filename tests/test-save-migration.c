@@ -52,8 +52,8 @@ typedef struct {
 	gchar      *dir;       /* saves.dir */
 } Fixture;
 
-/* the player section's version since M11 (U11.1: item states at layout 2) */
-#define LF_SAVE_VERSION_PLAYER_M11 (2)
+/* the player section's version since M11 (U11.1: item states at layout 2; U11.4: skills past 100) */
+#define LF_SAVE_VERSION_PLAYER_M11 (3)
 
 /* --- fixture --- */
 
@@ -1102,7 +1102,7 @@ test_upgrade_directory(
 	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CONVERTED);
 	g_assert_cmpuint(result->from_format, ==, 1);
 	g_assert_cmpuint(result->to_format, ==, LF_SAVE_FORMAT_VERSION);
-	g_assert_cmpuint(result->steps, ==, 7);   /* the document step, M11's five item steps, the foe step */
+	g_assert_cmpuint(result->steps, ==, 8);   /* the document step, M11's five item steps, the foe step, the player's skills step */
 	g_assert_cmpstr(result->backup, ==, backup_path);
 	result = find_result(results, "current");
 	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CURRENT);
@@ -1218,7 +1218,7 @@ test_describe(
 	g_assert_nonnull(strstr(text, "mod: kept"));
 	/* the document step, M11's item step of the five item sections and
 	 * the entities' foe step (U11.2) */
-	g_assert_nonnull(strstr(text, "conversion:  7 steps"));
+	g_assert_nonnull(strstr(text, "conversion:  8 steps"));
 	g_assert_nonnull(strstr(text, "section \"entities\" 2 -> 3"));
 	g_assert_nonnull(strstr(text, "format 1 -> 2"));
 	g_assert_nonnull(strstr(text, "section \"player\" 1 -> 2"));
@@ -1453,7 +1453,7 @@ test_v1_item_states(
 		g_assert_null(strstr(player_text, "'gear'"));
 		g_assert_nonnull(strstr(loot_text, "'tier': <'rare'>"));
 	}
-	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "player"), ==, 2);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "player"), ==, LF_SAVE_VERSION_PLAYER_M11);
 	g_assert_cmpuint(lf_save_game_get_section_version(f->save, LF_GEAR_SAVE_SECTION), ==, 1);
 
 	/* and back */
@@ -1553,6 +1553,80 @@ test_v2_foe_states(
 	g_assert_cmpstr(lf_enemy_get_kind_name(LF_ENEMY(alive)), ==, "TestMonster0");
 }
 
+/*
+ * test_v2_player_skills:
+ * tests/fixtures/saves/v2/sage.yaml (format 2, player at version 2,
+ * Medical at 100) loads through the player step 2 -> 3 (M11 U11.4): the
+ * softcap's bank and the gains are zero, the skills as they were; with
+ * the softcap on Medical climbs to 101, and the save writes version 3
+ * with the new fields.
+ */
+static void
+test_v2_player_skills(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	LfPlayer *player;
+	LfEntity *entity;
+	gint needed;
+	gint i;
+
+	(void)data;
+	start_game(f);
+	copy = install_fixture(f->dir, 2, "sage", "sage");
+	g_assert_true(lf_save_game_load(f->save, "sage", &error));
+	g_assert_no_error(error);
+	assert_wren(f);
+
+	player = lf_session_get_player(f->session);
+	entity = LF_ENTITY(player);
+	g_assert_cmpint(lf_entity_get_base_skill(entity, LF_SKILL_MEDICAL), ==, 100);
+	g_assert_cmpint(lf_entity_get_base_skill(entity, LF_SKILL_ETIQUETTE), ==, 29);
+	g_assert_cmpint(lf_player_get_skill_gains(player), ==, 0);
+	for (i = 0; i < LF_SKILL_COUNT; i++)
+		g_assert_cmpfloat(lf_player_get_skill_progress(player, (LfSkill)i), ==, 0.0);
+	for (i = 0; i < LF_ATTRIBUTE_COUNT; i++)
+		g_assert_cmpint(lf_player_get_attribute_gains(player, (LfAttribute)i), ==, 0);
+	/* an older save is a classic character */
+	g_assert_cmpint(lf_mastery_get_leveling(lf_mastery_get_for_session(f->session)), ==,
+	                LF_LEVELING_MODE_CLASSIC);
+
+	/* the softcap: Medical (a primary skill) passes 100 */
+	g_object_set(f->world.config, "progression-softcap", TRUE, NULL);
+	g_assert_true(lf_player_get_softcap(player));
+	needed = lf_player_get_skill_uses_needed(player, LF_SKILL_MEDICAL);
+	while (lf_entity_get_base_skill(entity, LF_SKILL_MEDICAL) == 100) {
+		lf_player_tally_skill(player, LF_SKILL_MEDICAL, MIN(needed, 20000));
+		lf_player_raise_skills(player, lf_session_get_random(f->session));
+	}
+	g_assert_cmpint(lf_entity_get_base_skill(entity, LF_SKILL_MEDICAL), ==, 101);
+	g_assert_cmpint(lf_player_get_skill_gains(player), ==, 1);
+
+	g_assert_true(lf_save_game_save(f->save, "sage", LF_SAVE_KIND_MANUAL, "Past 100", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "player"), ==, 3);
+	path = slot_file(f->dir, "sage");
+	{
+		g_autoptr(GVariant) state = NULL;
+		g_autofree gchar *text = NULL;
+
+		state = read_section(path, "player");
+		text = g_variant_print(state, FALSE);
+		g_assert_nonnull(strstr(text, "'skill-gains': <1>"));
+		g_assert_nonnull(strstr(text, "'skill-progress': <["));
+		g_assert_nonnull(strstr(text, "'skills': <[101, 29,"));
+	}
+	g_assert_true(lf_save_game_load(f->save, "sage", &error));
+	g_assert_no_error(error);
+	player = lf_session_get_player(f->session);
+	g_assert_cmpint(lf_entity_get_base_skill(LF_ENTITY(player), LF_SKILL_MEDICAL), ==, 101);
+	g_assert_cmpint(lf_entity_get_skill(LF_ENTITY(player), LF_SKILL_MEDICAL), ==, 100);
+	g_assert_cmpint(lf_player_get_skill_gains(player), ==, 1);
+}
+
 gint
 main(
 	gint    argc,
@@ -1564,6 +1638,7 @@ main(
 	g_test_add(path, Fixture, NULL, fixture_setup, func, fixture_teardown)
 
 	ADD("/save-migration/fixtures/every-version", test_every_fixture);
+	ADD("/save-migration/v2/player-skills", test_v2_player_skills);
 	ADD("/save-migration/v1/five-step-jump", test_v1_jump);
 	ADD("/save-migration/v2/partial-chain", test_v2_partial);
 	ADD("/save-migration/carried-sections", test_carried_sections);

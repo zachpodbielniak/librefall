@@ -414,7 +414,16 @@ lf_effect_manager_set_ready_spell(
 	}
 
 	g_clear_object(&self->ready);
-	self->ready = lf_effect_bundle_new(settings, self->entity);
+	/* M11 (U11.4): a grown signature spell carries its extra effect */
+	if (lf_effect_manager_is_player(self) && self->session != NULL &&
+	    lf_mastery_get_for_session(self->session) != NULL) {
+		g_autoptr(LfEffectBundleSettings) decorated = NULL;
+
+		decorated = lf_mastery_decorate_spell(lf_mastery_get_for_session(self->session), settings);
+		self->ready = lf_effect_bundle_new(decorated, self->entity);
+	} else {
+		self->ready = lf_effect_bundle_new(settings, self->entity);
+	}
 	self->ready_cost = cost;
 	self->ready_no_cost = no_cost;
 	g_signal_emit(self, signals[SIGNAL_READY_SPELL_CHANGED], 0);
@@ -579,6 +588,10 @@ lf_effect_manager_cast_ready_spell(
 		lf_entity_set_magicka(self->entity,
 		                      MAX(lf_entity_get_magicka(self->entity) - self->ready_cost, 0));
 	tally_spell_skills(self, settings);
+	/* M11 (U11.4): the signature spell grows with every paid cast */
+	if (lf_effect_manager_is_player(self) && !self->ready_no_cost && self->session != NULL &&
+	    lf_mastery_get_for_session(self->session) != NULL)
+		lf_mastery_note_cast(lf_mastery_get_for_session(self->session), settings);
 	self->last_cost = self->ready_no_cost ? 0 : self->ready_cost;
 	self->cast_in_progress = TRUE;
 

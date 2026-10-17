@@ -646,3 +646,5 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =ui/windows/gear/lf-ui-gear.h= | [[file:../items/tiers.org][items/tiers.org]] |
 | =foes/lf-foe-rank.h= | [[file:../entity/foes.org][entity/foes.org]] |
 | =foes/lf-foes.h= | [[file:../entity/foes.org][entity/foes.org]] |
+| =mastery/lf-mastery-rules.h= | [[file:../entity/mastery.org][entity/mastery.org]] |
+| =mastery/lf-mastery.h= | [[file:../entity/mastery.org][entity/mastery.org]] |

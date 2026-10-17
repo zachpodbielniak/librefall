@@ -19,6 +19,8 @@
  */
 
 #include "librefall.h"
+
+#include <string.h>
 #include "magic/lf-magic-private.h"
 
 /* --- classic keys and indices --- */
@@ -203,6 +205,9 @@ lf_magic_total_costs(
 	gint                         *out_gold,
 	gint                         *out_spell_points
 ){
+	gint school_points[LF_SKILL_COUNT];
+	LfHookEvent *event;
+	gint school;
 	gint gold;
 	gint spell_points;
 	guint i;
@@ -212,6 +217,7 @@ lf_magic_total_costs(
 
 	gold = 0;
 	spell_points = 0;
+	memset(school_points, 0, sizeof(school_points));
 	for (i = 0; i < settings->effects->len; i++) {
 		const LfEffectEntry *entry;
 		LfEffect *template;
@@ -228,10 +234,42 @@ lf_magic_total_costs(
 		                      &g, &sp);
 		gold += g;
 		spell_points += sp;
+		/* M11 (U11.4): which school the points come from */
+		if (lf_effect_get_properties(template)->magic_skill >= 0 &&
+		    lf_effect_get_properties(template)->magic_skill < LF_SKILL_COUNT)
+			school_points[lf_effect_get_properties(template)->magic_skill] += MAX(sp, 0);
 	}
 
 	gold = lf_magic_apply_target_cost_multiplier(gold, settings->target);
 	spell_points = lf_magic_apply_target_cost_multiplier(spell_points, settings->target);
+
+	/* M11 (U11.4): specialisations, master perks, signature spells and
+	 * mods may change the caster's cost; "school" is the school most of
+	 * the points come from and "share" its part of them */
+	event = lf_formula_hooks_begin(LF_HOOK_FORMULA_SPELL_COST);
+	if (event != NULL) {
+		gint total;
+
+		school = -1;
+		total = 0;
+		for (i = 0; i < LF_SKILL_COUNT; i++) {
+			total += school_points[i];
+			if (school_points[i] > 0 && (school < 0 || school_points[i] > school_points[school]))
+				school = (gint)i;
+		}
+		if (caster != NULL)
+			lf_hook_event_set_object(event, "caster", G_OBJECT(caster));
+		lf_hook_event_set_boolean(event, "player", caster != NULL && LF_IS_PLAYER(caster));
+		lf_hook_event_set_string(event, "spell", settings->name != NULL ? settings->name : "");
+		lf_hook_event_set_string(event, "school", school >= 0
+		                         ? lf_enum_to_nick(LF_TYPE_SKILL, school) : "none");
+		lf_hook_event_set_double(event, "share", school >= 0 && total > 0
+		                         ? (gdouble)school_points[school] / (gdouble)total : 0.0);
+		lf_hook_event_set_int(event, "gold", gold);
+		/* finish once: it consumes the event (MAX() would evaluate twice) */
+		spell_points = lf_formula_hooks_finish_int(event, spell_points);
+		spell_points = MAX(spell_points, 0);
+	}
 	if (settings->minimum_casting_cost)
 		spell_points = LF_EFFECT_MANAGER_MIN_CAST_COST;
 	if (spell_points < LF_EFFECT_MANAGER_MIN_CAST_COST)

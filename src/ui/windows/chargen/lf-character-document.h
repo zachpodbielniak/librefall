@@ -23,6 +23,7 @@
 #include "lf-types.h"
 #include "lf-enums.h"
 #include "formats/lf-class-file.h"
+#include "mastery/lf-mastery-rules.h"
 
 G_BEGIN_DECLS
 
@@ -62,6 +63,9 @@ G_BEGIN_DECLS
  *   owned, set with lf_character_document_set_biography()
  * @backstory: (array zero-terminated=1) (nullable): the backstory text
  *   lines; owned, set with lf_character_document_set_biography()
+ * @leveling: the leveling mode the character chose (M11; classic by
+ *   default, lf_chargen_set_path())
+ * @specialisation: the arcane specialisation chosen (M11; none)
  *
  * What character creation produced: everything a new game needs to
  * build the player entity.  A reference-counted boxed record: the
@@ -90,6 +94,8 @@ struct _LfCharacterDocument {
 	gint            biography_index;
 	gchar         **biography_effects;
 	gchar         **backstory;
+	LfLevelingMode    leveling;
+	LfSpecialisation  specialisation;
 
 	/*< private >*/
 	gint            ref_count;

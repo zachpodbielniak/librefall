@@ -1701,6 +1701,9 @@ create_m7(LfSession *self)
 	/* U11.2: elite and champion foes, the plain-foe loot cap, Meaner
 	 * Monsters (saved with each foe in the entities section) */
 	lf_foes_attach(self);
+	/* U11.4: skills past 100, master perks, the leveling mode,
+	 * specialisations and signature spells (save section "mastery") */
+	lf_mastery_attach(self);
 }
 
 /*

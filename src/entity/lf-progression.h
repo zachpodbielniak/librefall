@@ -23,6 +23,7 @@
 #include "lf-enums.h"
 #include "config/lf-config.h"
 #include "hooks/lf-hook-bus.h"
+#include "mastery/lf-mastery-rules.h"
 
 G_BEGIN_DECLS
 
@@ -267,6 +268,88 @@ lf_progression_restore_state(
 	LfProgression  *self,
 	GVariant       *state,
 	GError        **error
+);
+
+/**
+ * lf_progression_set_softcap:
+ * @self: an #LfProgression
+ * @softcap: whether career skills climb past 100 (M11, U11.4)
+ *
+ * Applied to the player followed now and to every later one
+ * (lf_player_set_softcap()).  #LfMastery sets it from
+ * `progression.softcap`.
+ */
+void
+lf_progression_set_softcap(
+	LfProgression *self,
+	gboolean       softcap
+);
+
+/**
+ * lf_progression_get_softcap:
+ * @self: an #LfProgression
+ *
+ * Returns: whether career skills climb past 100
+ */
+gboolean
+lf_progression_get_softcap(LfProgression *self);
+
+/**
+ * lf_progression_set_leveling:
+ * @self: an #LfProgression
+ * @mode: the character's leveling mode (M11, U11.4)
+ *
+ * Applied to the player followed now and to every later one
+ * (lf_player_set_leveling()).  In the remastered mode every level up
+ * first adds the attributes' bonus points (lf_remastered_attribute_bonus()
+ * of lf_player_take_attribute_gains()) at once, then gives
+ * %LF_REMASTERED_LEVEL_POINTS pending points of which each attribute
+ * may take at most %LF_REMASTERED_MAX_PER_ATTRIBUTE
+ * (lf_progression_get_attribute_allowance()).  Changing the mode drops
+ * the allowances.  #LfMastery keeps the mode in its save section.
+ */
+void
+lf_progression_set_leveling(
+	LfProgression  *self,
+	LfLevelingMode  mode
+);
+
+/**
+ * lf_progression_get_leveling:
+ * @self: an #LfProgression
+ *
+ * Returns: the leveling mode
+ */
+LfLevelingMode
+lf_progression_get_leveling(LfProgression *self);
+
+/**
+ * lf_progression_get_attribute_allowance:
+ * @self: an #LfProgression
+ * @attribute: an attribute
+ *
+ * Returns: the pending points @attribute may still take (remastered:
+ *   its allowance; classic: every pending point)
+ */
+gint
+lf_progression_get_attribute_allowance(
+	LfProgression *self,
+	LfAttribute    attribute
+);
+
+/**
+ * lf_progression_set_attribute_allowance:
+ * @self: an #LfProgression
+ * @attribute: an attribute
+ * @points: the remastered allowance (clamped to 0 .. 100)
+ *
+ * Restores an allowance (#LfMastery's save section).
+ */
+void
+lf_progression_set_attribute_allowance(
+	LfProgression *self,
+	LfAttribute    attribute,
+	gint           points
 );
 
 /**
