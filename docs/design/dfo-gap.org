@@ -14,6 +14,7 @@ Only DFO's additions are listed; base-game features librefall already has (fast 
 
 ** Summary
 
+- Milestone 9 (=v0.3.0=, bring your own mods) delivered the rows marked =done (U9.n ...)=: Daggerfall Unity loose files, sound and music packs, UI packs and the Overhauls picker, the =.dfmod= reader, glTF models, world-data replacement, localization and translation packs; the Morrowind readers are in, drawing with them is M14.
 - Milestone 8 (=v0.2.0=, guided play) delivered the rows marked =done (U8.n ...)=: DFO's quest guide arc, the HUD pieces, the hotbar as World of Warcraft action bars, tutorials, screenshots, the features pane, presets, render scale, the exploration aids, the base-game leftovers, formula hooks, per-mod settings and script save sections ([[file:m8-contract.org][m8-contract.org]]).  The bullet below describes the state before it.
 - librefall has almost none of DFO's extensions: its feature layer holds =third-person-body= and =hud= only (=src/features/lf-feature-builtin.c=).  It is ahead of DFO on hermetic, certified play (=tests/certify/=), the gamepad, scripting in five languages and UI addons.
 - Many DFO systems are already prepared for in libregnum but unused by librefall: =src/profession/= (professions, recipes, gather nodes), =src/tutorial/=, =src/i18n/lrg-localization.h=, =LrgFontManager=, =LrgPostProcessor= and the colour-blind filter, =LrgMusicTrack=, glTF info, and the whole =src/mmo/= stack (TLS and DTLS services, realm, replicator, prediction, shard directory, auth, social, market, store).
@@ -96,18 +97,18 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Formula-override hooks (=FormulaHelper= as hook points) | used by R&R, PCAAO, Balance | done (U8.7, [[file:../rules/formula-hooks.org][rules/formula-hooks.org]]) | - | - | M | 8 |
 | Per-mod settings (schema, defaults, Mods page) | =modSettings.js= | done (U8.7, [[file:../mods/settings.org][mods/settings.org]]) | MIT | - | M | 8 |
 | Script save sections (=IHasModSaveData=) | =modSaveData.js= | done (U8.1: =lf.save.register_section=, [[file:../save/conversion.org][save/conversion.org]]) | MIT | - | S | 8 |
-| DFU loose-file names (=TEXTURE.210_3-0.png=, =Img/=, =CifRci/=) | =textureReplacement.js= | partial: own layout, no IMG / CIF | MIT (DFU) | - | S | 9 |
-| =.dfmod= bundle reader (UnityFS) | =dfmodTextures.js= | missing | MIT | - | L | 9 |
-| Music replacement (=.ogg= per song) | =musicReplacement.js= | missing: =LrgMusicTrack= unused | MIT (DFU) | - | S | 9 |
-| Sound replacement by DFU clip name | =soundReplacer.js= | partial: by index | MIT | - | S | 9 |
-| Model replacement and added models | =Mod-Support-Arc= | missing: glTF info in =lrg= | MIT | art | M | 9 |
-| Billboard XML scale sidecars | meanerMonsters | missing | MIT | - | S | 9 |
-| UI packs and the Overhauls picker (IMG / CIF / font art) | =uiPack.js=, =overhauls.js= | missing: TEXTURE overrides only | MIT; Grimoire: user art | - | M | 9 |
-| Texture packs (Vanilla Enhanced, Sands of the Alik'r) | =vanillaEnhanced/= | partial: override mechanism | user art | - | S | 9 |
-| World-data replacement (blocks, locations, buildings) | =tools/worldDataPatch.mjs=, WD1-3 | missing ([[file:../formats/maps.org][maps.org]]) | MIT (DFU) | - | L | 9 |
-| Localization core, language setting | =Localization-Arc=, =localeCatalog.js= | missing: =lrg-localization= unused | MIT (DFO locale text is AI-drafted: not taken) | - | L | 9 |
-| DFU translation packs (=Text/*.csv=, =-LOC= quests and books) | =translationPacks.js= | missing | MIT mechanism; packs user-supplied | - | M | 9 |
-| Glyph atlas for non-ASCII text in the classic fonts | =ui/glyphFace.js= | missing | MIT | lrg (TTF atlas) | M | 9 |
+| DFU loose-file names (=TEXTURE.210_3-0.png=, =Img/=, =CifRci/=) | =textureReplacement.js= | done (U9.1, [[file:../mods/loose-files.org][mods/loose-files.org]]) | MIT (DFU) | - | S | 9 |
+| =.dfmod= bundle reader (UnityFS) | =dfmodTextures.js= | done (U9.2: textures, sounds, data; [[file:../mods/dfmod.org][mods/dfmod.org]]; Vorbis clips and prefabs not read) | MIT | - | L | 9 |
+| Music replacement (=.ogg= per song) | =musicReplacement.js= | done (U9.1: =.ogg= / =.mid= per song through =LrgMusicTrack=, [[file:../mods/loose-files.org][mods/loose-files.org]]) | MIT (DFU) | - | S | 9 |
+| Sound replacement by DFU clip name | =soundReplacer.js= | done (U9.1, [[file:../mods/loose-files.org][mods/loose-files.org]]) | MIT | - | S | 9 |
+| Model replacement and added models | =Mod-Support-Arc= | done (U9.3: glTF by id, billboards, added models, custom ids from world data; [[file:../mods/models.org][mods/models.org]]; skinned and animated models wait for M14) | MIT | art | M | 9 |
+| Billboard XML scale sidecars | meanerMonsters | done (U9.1, [[file:../mods/loose-files.org][mods/loose-files.org]]) | MIT | - | S | 9 |
+| UI packs and the Overhauls picker (IMG / CIF / font art) | =uiPack.js=, =overhauls.js= | done (U9.1, [[file:../manual/overhauls.org][manual/overhauls.org]]) | MIT; Grimoire: user art | - | M | 9 |
+| Texture packs (Vanilla Enhanced, Sands of the Alik'r) | =vanillaEnhanced/= | done (U9.1 loose files and U9.2 bundles; the packs are the player's) | user art | - | S | 9 |
+| World-data replacement (blocks, locations, buildings) | =tools/worldDataPatch.mjs=, WD1-3 | done (U9.5, [[file:../mods/world-data.org][mods/world-data.org]]; also from =.dfmod= bundles) | MIT (DFU) | - | L | 9 |
+| Localization core, language setting | =Localization-Arc=, =localeCatalog.js= | done (U9.6: the engine string table, =ui.language=; [[file:../l10n/localization.org][l10n/localization.org]]) | MIT (DFO locale text is AI-drafted: not taken) | - | L | 9 |
+| DFU translation packs (=Text/*.csv=, =-LOC= quests and books) | =translationPacks.js= | done (U9.6, [[file:../l10n/localization.org][l10n/localization.org]]; packs inside =.dfmod= bundles are extracted first) | MIT mechanism; packs user-supplied | - | M | 9 |
+| Glyph atlas for non-ASCII text in the classic fonts | =ui/glyphFace.js= | done (U9.6, =LrgFontAtlas= fallback glyphs; [[file:../l10n/localization.org][l10n/localization.org]]) | MIT | lrg (TTF atlas) | M | 9 |
 | Vendored-work registry test | =hard4_registry.test.js= | partial: =licenses.org= by hand | - | - | S | lane |
 
 ** Travel, roads and steeds
@@ -171,7 +172,7 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Physical items (dropped items lie in the world) | =Physical-Items= | missing | re-derive | - | M | 13 |
 | Class skins, Eye of the Beholder sprites | =Eye-Of-The-Beholder= | partial: 8-direction body | re-derive; user art | art | M | 9 |
 | Legacy: bloodline, heirs, marriage, heirlooms | =Legacy-Arc= | missing | re-derive | - | L | 13 |
-| Morrowind assets: arms, weapons, skinned bodies, gear, sheathing | =Morrowind-Assets=, =Weapon-Sheathing=, =04-Characters/*= | missing | own readers on the player's data | lrg (skinning) | L | 9 (readers), 14 (drawing) |
+| Morrowind assets: arms, weapons, skinned bodies, gear, sheathing | =Morrowind-Assets=, =Weapon-Sheathing=, =04-Characters/*= | partial: the readers (U9.4: BSA, ESM, NIF, KF, DDS; [[file:../installation/morrowind.org][installation/morrowind.org]]); drawing is M14 | own readers on the player's data | lrg (skinning) | L | 9 (readers), 14 (drawing) |
 
 ** Enemy AI
 

@@ -292,6 +292,18 @@ The features players touch every minute, the scripting the later milestones auto
 
 ** Milestone 9: bring your own mods (v0.3.0)
 
+Done (=v0.3.0=).  Every item below is reachable, documented and tested; the exit checks pass: =make test-arena2= loads a synthetic =.dfmod= over the real ARENA2 (a texture replacement and, through the bundle, a world-data override of a real block), runs the world-data overrides against every real block, and reads every NIF and KF in the player's =Morrowind.bsa= (5 798 NIF and 97 KF files, none failing; 7 320 NIF across the three archives).  The manual check with a texture pack and a translation pack the player supplies is still the player's (no real =.dfmod= or DFU translation pack was available here; the readers are verified against synthetic files written from the public format descriptions).  Contract and what was verified: [[file:design/m9-contract.org][design/m9-contract.org]].
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U9.1 | DFU loose files, sound and music packs, UI packs, the Overhauls picker ([[file:mods/loose-files.org][mods/loose-files.org]], [[file:manual/overhauls.org][manual/overhauls.org]]) | done |
+| U9.2 | The =.dfmod= (UnityFS) bundle reader, VFS overlay sources ([[file:mods/dfmod.org][mods/dfmod.org]], [[file:formats/dfmod.org][formats/dfmod.org]]) | done |
+| U9.3 | glTF model replacement, billboard models, added models ([[file:mods/models.org][mods/models.org]]) | done |
+| U9.4 | Morrowind readers, opt-in: install discovery, TES3 BSA, ESM, NIF, KF, DDS ([[file:installation/morrowind.org][installation/morrowind.org]]) | done |
+| U9.5 | World-data replacement: blocks, locations, buildings ([[file:mods/world-data.org][mods/world-data.org]]) | done |
+| U9.6 | Localization: the string table, =ui.language=, DFU translation packs, fallback glyphs ([[file:l10n/localization.org][l10n/localization.org]]) | done |
+| U9.7 | Integration: the merges, the seams (bundles in the loose-file lookups and the world-data layer, custom model ids, DXT through =LrgDdsImage=), every target, =v0.3.0= | done |
+
 Players use the art and data they already own from their own disk, so librefall never redistributes what it may not ship (Vanilla Enhanced, Sands of the Alik'r, Grimoire, class skins, Seasons of the Iliac Bay, Beautiful Villages and Cities, World of Daggerfall, Morrowind).
 - DFU loose-file layout: =TEXTURE.nnn_r-f.png=, =Img/*.IMG.png=, =CifRci/*=, billboard =.xml= scale sidecars, sound replacement by DFU clip name, =.ogg= music replacement per song (=LrgMusicTrack=).
 - A =.dfmod= (UnityFS) bundle reader for texture, sound and data assets.
