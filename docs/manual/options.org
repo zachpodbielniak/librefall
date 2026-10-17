@@ -439,6 +439,19 @@ Your own Morrowind install, for the opt-in Morrowind assets (bodies, arms, armou
 | =morrowind.path= | =null= | string | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | =true= | boolean | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
 
+** =worldquests=
+
+World quests: every region keeps a board of timed objectives that roll in as old ones expire ([[file:playing.org][playing.org]], "World quests"; [[file:../quests/world-quests.org][quests/world-quests.org]]).  Off by default.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =worldquests.enabled= | =false= | boolean | World quests: every region keeps a board of timed objectives on the map (kill, gather, rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, in the quest log, on the travel map and with the 3D waypoint (M13; false: Daggerfall's quests only) |
+| =worldquests.board-size= | 4 | 1 .. 8 | World quests on a region's board at a time (M13) |
+| =worldquests.auto-start= | =true= | boolean | A world quest on offer is taken up when the player comes within about 110 m of its spot, without the board (M13) |
+| =worldquests.show-offers= | =true= | boolean | Mark every world quest on offer on the travel map, not only the tracked ones (M13) |
+| =worldquests.emissary-count= | 3 | 0 .. 8 | World quests done in one region on one game day that earn the emissary's bonus (0: no emissary) (M13) |
+| =worldquests.emissary-gold= | 500 | 0 .. 100000 | Gold the emissary's bonus pays besides a rare piece of gear (M13) |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].

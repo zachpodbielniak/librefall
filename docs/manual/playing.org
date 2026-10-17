@@ -152,6 +152,15 @@ With =foes.elites= and =foes.champions= some foes you meet are special ([[file:.
 - With =foes.plain-loot-cap= ordinary foes never drop above that tier: the best finds come from elites, champions, bosses and treasure.
 - *Meaner Monsters* (the built-in mod, or =foes.meaner-monsters=): many monsters are harder, rats, bats and zombies weaker, the werewolf, wereboar and dragonling larger.
 
+* World quests (M13)
+
+With =worldquests.enabled= every region you travel through keeps a board of world quests ([[file:../quests/world-quests.org][quests/world-quests.org]]): timed objectives on the map that roll in as old ones expire.
+
+- *The board* (the =world-quests= action; bind it in the key binding window, K) lists the region's quests with their kind, time left and rewards.  *Take* takes one up; coming close to a quest's spot takes it up too (=worldquests.auto-start=).  *Map* shows its spot on the travel map, where every offer is marked (=worldquests.show-offers=).
+- *The kinds*: kill a named elite at a spot; gather nodes scattered in an area; rescue a captive (defeat the guards, then free them); escort a traveller along the road (stay close: they walk only while you are near, and wait out an ambush halfway); deliver a parcel to someone at a town's gate (you get the parcel when you take the quest); clear a camp of foes; hold a town's gate against waves.
+- *In the quest log* world quests have their own zone, *World Quests*, with their time left; they are tracked when taken up, and the waypoint and beacon lead to the spot and then to the target itself.  They cannot be abandoned: they simply run out.
+- *Rewards*: gold, a piece of gear of a tier, reputation with the region's people, materials, now and then a rare mount or an achievement.  Finish =worldquests.emissary-count= (3) in one region on one day for the emissary's bonus: =worldquests.emissary-gold= gold and a rare piece.
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

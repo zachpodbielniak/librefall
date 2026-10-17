@@ -194,6 +194,12 @@ G_BEGIN_DECLS
  * @LF_HOOK_ENEMY_PROMOTED: a freshly spawned foe is about to become an
  *   elite or a champion; handlers may change its rank, name and powers
  *   (transform; M11 U11.2)
+ * @LF_HOOK_WORLD_QUEST_STARTED: a world quest of a region's board was
+ *   taken up (broadcast; M13 U13.2, docs/quests/world-quests.org)
+ * @LF_HOOK_WORLD_QUEST_COMPLETED: a world quest's objective was met and
+ *   its rewards handed out (broadcast; M13 U13.2)
+ * @LF_HOOK_WORLD_QUEST_EXPIRED: a world quest's time ran out before it
+ *   was done; the board rolls its replacement (broadcast; M13 U13.2)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -354,6 +360,11 @@ typedef enum {
 
 	/* M11 (U11.2): elite and champion foes */
 	LF_HOOK_ENEMY_PROMOTED,
+
+	/* M13 (U13.2): world quests */
+	LF_HOOK_WORLD_QUEST_STARTED,
+	LF_HOOK_WORLD_QUEST_COMPLETED,
+	LF_HOOK_WORLD_QUEST_EXPIRED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1813,6 +1824,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   packs found, their order and on/off state (M9, U9.1)
  * @LF_UI_WINDOW_KIND_LOOT_CODEX: the loot codex: tiers and legendaries
  *   found (M11, U11.1)
+ * @LF_UI_WINDOW_KIND_WORLD_QUESTS: the world quest board of the
+ *   player's region (M13, U13.2)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1867,7 +1880,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_FEATURES,
 	LF_UI_WINDOW_KIND_TUTORIAL,
 	LF_UI_WINDOW_KIND_OVERHAULS,
-	LF_UI_WINDOW_KIND_LOOT_CODEX
+	LF_UI_WINDOW_KIND_LOOT_CODEX,
+	LF_UI_WINDOW_KIND_WORLD_QUESTS
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

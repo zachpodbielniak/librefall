@@ -1737,6 +1737,9 @@ create_m7(LfSession *self)
 	/* U11.2: elite and champion foes, the plain-foe loot cap, Meaner
 	 * Monsters (saved with each foe in the entities section) */
 	lf_foes_attach(self);
+	/* U13.2: the world quest boards (save section "worldquests"), the
+	 * quest log's objective source; idle while worldquests.enabled is off */
+	lf_world_quests_attach(self);
 }
 
 /*

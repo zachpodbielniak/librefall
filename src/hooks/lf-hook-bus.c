@@ -165,6 +165,10 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_ACHIEVEMENT_UNLOCKED:
 	case LF_HOOK_MOD_SETTING_CHANGED:
 	case LF_HOOK_AUTOPLAY_CHANGED:
+	/* M13 (U13.2): world quests started, completed and expired */
+	case LF_HOOK_WORLD_QUEST_STARTED:
+	case LF_HOOK_WORLD_QUEST_COMPLETED:
+	case LF_HOOK_WORLD_QUEST_EXPIRED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

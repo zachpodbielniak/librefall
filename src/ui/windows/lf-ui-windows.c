@@ -820,6 +820,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M11 (U11.1) */
 	case LF_UI_WINDOW_KIND_LOOT_CODEX:
 		return LF_UI_LOOT_CODEX_WINDOW_NAME;
+	/* M13 (U13.2) */
+	case LF_UI_WINDOW_KIND_WORLD_QUESTS:
+		return LF_UI_WORLD_QUESTS_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1639,7 +1642,9 @@ lf_ui_windows_install(
 	    /* M8 (U8.8): the way-out and pin compass marks, the pin's label */
 	    !lf_ui_explore_install(ui, session, &local) ||
 	    /* M11 (U11.1): the pickup banner (the codex is built on first open) */
-	    !lf_ui_gear_install(ui, session, &local)) {
+	    !lf_ui_gear_install(ui, session, &local) ||
+	    /* M13 (U13.2): the world quest board (built on first open) */
+	    !lf_ui_world_quests_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1948,6 +1953,10 @@ lf_ui_windows_handle_action(
 
 	/* M11 (U11.1): the loot codex (Apostrophe) */
 	if (lf_ui_gear_handle_action(ui, action))
+		return TRUE;
+
+	/* M13 (U13.2): the world quest board (unbound by default) */
+	if (lf_ui_world_quests_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

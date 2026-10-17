@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "loot", "foes", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", NULL
+	"replacements", "dfmod", "morrowind", "worldquests", NULL
 };
 
 enum {
@@ -278,6 +278,14 @@ enum {
 	PROP_MORROWIND_PATH,
 	PROP_MORROWIND_AUTODETECT,
 
+	/* worldquests: (M13 U13.2, world quest boards) */
+	PROP_WORLDQUESTS_ENABLED,
+	PROP_WORLDQUESTS_BOARD_SIZE,
+	PROP_WORLDQUESTS_AUTO_START,
+	PROP_WORLDQUESTS_SHOW_OFFERS,
+	PROP_WORLDQUESTS_EMISSARY_COUNT,
+	PROP_WORLDQUESTS_EMISSARY_GOLD,
+
 	N_PROPS
 };
 
@@ -393,7 +401,10 @@ static const DefaultBinding default_bindings[] = {
 	{ "map-pin",                  { "Slash", NULL } },
 	{ "sense-pulse",              { "Backslash", NULL } },
 	/* M11 (U11.1): the loot codex (with loot.tiers) */
-	{ "loot-codex",               { "Apostrophe", NULL } }
+	{ "loot-codex",               { "Apostrophe", NULL } },
+	/* M13 (U13.2): the world quest board (with worldquests.enabled; no
+	 * default key, the free keys are kept for the other M13 windows) */
+	{ "world-quests",             { NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -2802,6 +2813,60 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MORROWIND_AUTODETECT] = g_param_spec_boolean("morrowind-autodetect", NULL,
 		"Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when "
 		"morrowind.path is unset", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:worldquests-enabled:
+	 *
+	 * World quest boards.
+	 */
+	properties[PROP_WORLDQUESTS_ENABLED] = g_param_spec_boolean("worldquests-enabled", NULL,
+		"World quests: every region keeps a board of timed objectives on the map (kill, gather, "
+		"rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, in "
+		"the quest log, on the travel map and with the 3D waypoint (M13; false: Daggerfall's quests "
+		"only)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:worldquests-board-size:
+	 *
+	 * World quests per region.
+	 */
+	properties[PROP_WORLDQUESTS_BOARD_SIZE] = g_param_spec_int("worldquests-board-size", NULL,
+		"World quests on a region's board at a time (M13)", 1, 8, 4, RW_FLAGS);
+
+	/**
+	 * LfConfig:worldquests-auto-start:
+	 *
+	 * Take up a world quest by coming to its spot.
+	 */
+	properties[PROP_WORLDQUESTS_AUTO_START] = g_param_spec_boolean("worldquests-auto-start", NULL,
+		"A world quest on offer is taken up when the player comes within about 110 m of its spot, "
+		"without the board (M13)", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:worldquests-show-offers:
+	 *
+	 * Mark the boards' offers on the maps.
+	 */
+	properties[PROP_WORLDQUESTS_SHOW_OFFERS] = g_param_spec_boolean("worldquests-show-offers", NULL,
+		"Mark every world quest on offer on the travel map, not only the tracked ones (M13)", TRUE,
+		RW_FLAGS);
+
+	/**
+	 * LfConfig:worldquests-emissary-count:
+	 *
+	 * World quests in one region on one day for the emissary's bonus.
+	 */
+	properties[PROP_WORLDQUESTS_EMISSARY_COUNT] = g_param_spec_int("worldquests-emissary-count", NULL,
+		"World quests done in one region on one game day that earn the emissary's bonus (0: no "
+		"emissary) (M13)", 0, 8, 3, RW_FLAGS);
+
+	/**
+	 * LfConfig:worldquests-emissary-gold:
+	 *
+	 * The emissary's gold.
+	 */
+	properties[PROP_WORLDQUESTS_EMISSARY_GOLD] = g_param_spec_int("worldquests-emissary-gold", NULL,
+		"Gold the emissary's bonus pays besides a rare piece of gear (M13)", 0, 100000, 500, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

@@ -463,6 +463,20 @@ morrowind:
   # Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset
   autodetect: true
 
+worldquests:
+  # World quests: every region keeps a board of timed objectives on the map (kill, gather, rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, in the quest log, on the travel map and with the 3D waypoint (M13; false: Daggerfall's quests only)
+  enabled: false
+  # World quests on a region's board at a time (M13) [1 .. 8]
+  board-size: 4
+  # A world quest on offer is taken up when the player comes within about 110 m of its spot, without the board (M13)
+  auto-start: true
+  # Mark every world quest on offer on the travel map, not only the tracked ones (M13)
+  show-offers: true
+  # World quests done in one region on one game day that earn the emissary's bonus (0: no emissary) (M13) [0 .. 8]
+  emissary-count: 3
+  # Gold the emissary's bonus pays besides a rare piece of gear (M13) [0 .. 100000]
+  emissary-gold: 500
+
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]
@@ -543,6 +557,7 @@ input:
   ui-middle-click: ["PadX"]
   ui-right-click: ["PadY"]
   use-magic-item: ["U", "N"]
+  world-quests: []
 
 # Optional features: id: true|false or a mapping with enabled: and
 # feature-specific options.  See docs/features/.
