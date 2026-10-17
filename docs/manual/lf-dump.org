@@ -9,7 +9,7 @@
 =lf-dump= (=build/release/lf-dump=) reads your data (and librefall's own saves) with the same readers the game uses.  It is useful for mod authors (which texture is that?), for bug reports (does the data decode?) and for curiosity.  It only reads; exports go where =--out= says.
 
 #+begin_src sh
-lf-dump COMMAND FILE [--record N] [--frame N] [--out DIR]
+lf-dump COMMAND FILE [--record N] [--frame N] [--out DIR] [--location NAME] [--format json|yaml]
 lf-dump --help        # every command with examples
 #+end_src
 
@@ -28,6 +28,7 @@ lf-dump --help        # every command with examples
 | =buildings= | ARENA2 with =--location NAME= | a town's buildings: names, kinds, quality, owners, hours |
 | =mainquest= | ARENA2 | the story quests, their cinematics, the endings' global variables ([[file:main-quest.org][main-quest.org]]) |
 | =save= | a librefall save slot (=<slot>.yaml=, or a kept =<slot>.vN.yaml=) | its format, every section's stored and current version and the conversion steps a load would apply; exit 2 when it cannot be converted ([[file:../save/conversion.org][save/conversion.org]]) |
+| =worlddata= | ARENA2 with =--location NAME=, =R:I= or =BLOCK.RMB= (=--record N= one building); or =--stats DIR= | a location, block or building as a world-data override file (=--format json= or =yaml=; =--out DIR= writes it under the name the game looks for); =--stats= checks every world-data file of a directory ([[file:../mods/world-data.org][mods/world-data.org]]) |
 
 Examples:
 
@@ -37,6 +38,8 @@ lf-dump model ~/DAGGER/ARENA2/ARCH3D.BSA --record 456 --out /tmp/models
 lf-dump buildings ~/DAGGER/ARENA2 --location Daggerfall
 lf-dump mainquest ~/DAGGER/ARENA2
 lf-dump save ~/.local/share/librefall/saves/quicksave.yaml
+lf-dump worlddata ~/DAGGER/ARENA2 --location Daggerfall --out ~/.local/share/librefall/WorldData
+lf-dump worlddata --stats ~/.local/share/librefall/WorldData
 #+end_src
 
 The file formats behind each command are described in [[file:../formats/00_index.org][formats/]].

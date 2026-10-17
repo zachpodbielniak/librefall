@@ -40,14 +40,13 @@
 
 #include "librefall.h"
 #include "formats/lf-bin-reader-private.h"
+#include "formats/lf-block-private.h"
 
 #include <string.h>
 
 #define RMB_POSITION_SIZE        (20)
 #define RMB_BUILDING_SIZE        (26)
 #define RMB_NAME_SIZE            (13)
-#define RMB_TILE_COUNT           (LF_RMB_TILES_PER_BLOCK * LF_RMB_TILES_PER_BLOCK)
-#define RMB_AUTOMAP_BYTES        (LF_RMB_AUTOMAP_SIZE * LF_RMB_AUTOMAP_SIZE)
 #define RMB_PART_HEADER_SIZE     (17)
 #define RMB_MODEL_RECORD_SIZE    (66)
 #define RMB_FLAT_RECORD_SIZE     (17)
@@ -110,41 +109,7 @@ lf_rdb_type_from_name(const gchar *block_name)
 /* ================================================================== */
 
 /* the five record arrays of one exterior or interior record set */
-typedef struct {
-	GArray *models;     /* LfRmbModelRecord */
-	GArray *flats;      /* LfRmbFlatRecord */
-	GArray *section3;   /* LfRmbSection3Record */
-	GArray *people;     /* LfRmbPeopleRecord */
-	GArray *doors;      /* LfRmbDoorRecord */
-} RmbPart;
-
-struct _LfRmbBlock {
-	gint                ref_count;
-	gchar              *name;
-
-	/* FLD header */
-	guint8              num_block_data_records;
-	guint8              num_misc_3d_object_records;
-	guint8              num_misc_flat_object_records;
-	LfRmbBlockPosition  block_positions[LF_RMB_MAX_SUBRECORDS];
-	LfRmbBuildingData   building_data[LF_RMB_MAX_SUBRECORDS];
-	guint32             section2_unknown_data[LF_RMB_MAX_SUBRECORDS];
-	gint32              block_data_sizes[LF_RMB_MAX_SUBRECORDS];
-	guint8              ground_header[LF_RMB_GROUND_HEADER_SIZE];
-	LfRmbGroundTile     ground_tiles[RMB_TILE_COUNT];
-	LfRmbGroundScenery  ground_scenery[RMB_TILE_COUNT];
-	guint8              automap[RMB_AUTOMAP_BYTES];
-	gchar              *fld_name;
-	gchar              *other_names[LF_RMB_MAX_SUBRECORDS];
-
-	/* buildings: subrecords[i] owns parts[2 * i + part] */
-	GArray             *subrecords;   /* LfRmbSubRecord */
-	RmbPart            *parts;
-
-	/* block-level records */
-	GArray             *misc_models;  /* LfRmbModelRecord */
-	GArray             *misc_flats;   /* LfRmbFlatRecord */
-};
+/* RmbPart and struct _LfRmbBlock live in formats/lf-block-private.h */
 
 G_DEFINE_BOXED_TYPE(LfRmbBlock, lf_rmb_block, lf_rmb_block_ref, lf_rmb_block_unref)
 
@@ -890,23 +855,7 @@ lf_rmb_block_get_misc_flats(
 /* RDB                                                                 */
 /* ================================================================== */
 
-typedef struct {
-	gint32  root_offset;
-	GArray *objects;   /* LfRdbObject, NULL for an empty root */
-} RdbRoot;
-
-struct _LfRdbBlock {
-	gint                 ref_count;
-	gchar               *name;
-
-	LfRdbBlockHeader     header;
-	LfRdbModelReference  model_references[LF_RDB_MODEL_REFERENCE_COUNT];
-	guint32              model_data[LF_RDB_MODEL_REFERENCE_COUNT];
-	LfRdbObjectHeader    object_header;
-	GArray              *unknown_objects;   /* LfRdbUnknownObject */
-	guint                n_roots;
-	RdbRoot             *roots;
-};
+/* RdbRoot and struct _LfRdbBlock live in formats/lf-block-private.h */
 
 G_DEFINE_BOXED_TYPE(LfRdbBlock, lf_rdb_block, lf_rdb_block_ref, lf_rdb_block_unref)
 
@@ -1712,4 +1661,129 @@ lf_rdb_block_get_objects(
 		return NULL;
 	}
 	return (const LfRdbObject *)array_out(self->roots[root].objects, n_objects);
+}
+
+/* ================================================================== */
+/* Private constructors (formats/lf-block-private.h, M9 U9.5)          */
+/* ================================================================== */
+
+LfRmbBlock *
+lf_rmb_block_new_empty(const gchar *name)
+{
+	return rmb_block_new(name);
+}
+
+void
+lf_rmb_block_set_subrecord_count(
+	LfRmbBlock *self,
+	guint       count
+){
+	guint i;
+
+	g_return_if_fail(self != NULL);
+	g_return_if_fail(self->subrecords->len == 0 && self->parts == NULL);
+	g_return_if_fail(count <= LF_RMB_MAX_SUBRECORDS);
+
+	if (count == 0)
+		return;
+	g_array_set_size(self->subrecords, count);
+	self->parts = g_new0(RmbPart, (gsize)count * 2);
+	for (i = 0; i < count * 2; i++)
+		rmb_part_init(&self->parts[i]);
+}
+
+RmbPart *
+lf_rmb_block_get_part(
+	LfRmbBlock     *self,
+	guint           subrecord,
+	LfRmbBlockPart  part
+){
+	g_return_val_if_fail(self != NULL, NULL);
+	g_return_val_if_fail(subrecord < self->subrecords->len, NULL);
+	return &self->parts[2 * subrecord + (guint)part];
+}
+
+/* a copy of @src (the same element size), or an empty array like it */
+static GArray *
+copy_array(GArray *src)
+{
+	GArray *dst;
+	guint size;
+
+	size = g_array_get_element_size(src);
+	dst = g_array_sized_new(FALSE, TRUE, size, src->len);
+	if (src->len > 0)
+		g_array_append_vals(dst, src->data, src->len);
+	return dst;
+}
+
+void
+lf_rmb_part_copy_into(
+	RmbPart       *dst,
+	const RmbPart *src
+){
+	g_return_if_fail(dst != NULL && src != NULL);
+
+	rmb_part_clear(dst);
+	dst->models = copy_array(src->models);
+	dst->flats = copy_array(src->flats);
+	dst->section3 = copy_array(src->section3);
+	dst->people = copy_array(src->people);
+	dst->doors = copy_array(src->doors);
+}
+
+LfRmbBlock *
+lf_rmb_block_copy(
+	LfRmbBlock  *src,
+	const gchar *name
+){
+	LfRmbBlock *self;
+	guint i;
+
+	g_return_val_if_fail(src != NULL, NULL);
+
+	self = rmb_block_new(name != NULL ? name : src->name);
+
+	/* the fixed header tables are plain values */
+	self->num_block_data_records = src->num_block_data_records;
+	self->num_misc_3d_object_records = src->num_misc_3d_object_records;
+	self->num_misc_flat_object_records = src->num_misc_flat_object_records;
+	memcpy(self->block_positions, src->block_positions, sizeof(self->block_positions));
+	memcpy(self->building_data, src->building_data, sizeof(self->building_data));
+	memcpy(self->section2_unknown_data, src->section2_unknown_data, sizeof(self->section2_unknown_data));
+	memcpy(self->block_data_sizes, src->block_data_sizes, sizeof(self->block_data_sizes));
+	memcpy(self->ground_header, src->ground_header, sizeof(self->ground_header));
+	memcpy(self->ground_tiles, src->ground_tiles, sizeof(self->ground_tiles));
+	memcpy(self->ground_scenery, src->ground_scenery, sizeof(self->ground_scenery));
+	memcpy(self->automap, src->automap, sizeof(self->automap));
+	self->fld_name = g_strdup(src->fld_name);
+	for (i = 0; i < LF_RMB_MAX_SUBRECORDS; i++)
+		self->other_names[i] = g_strdup(src->other_names[i]);
+
+	/* the subrecords and their record sets */
+	lf_rmb_block_set_subrecord_count(self, src->subrecords->len);
+	for (i = 0; i < src->subrecords->len; i++) {
+		g_array_index(self->subrecords, LfRmbSubRecord, i) =
+			g_array_index(src->subrecords, LfRmbSubRecord, i);
+		lf_rmb_part_copy_into(&self->parts[2 * i], &src->parts[2 * i]);
+		lf_rmb_part_copy_into(&self->parts[2 * i + 1], &src->parts[2 * i + 1]);
+	}
+
+	g_array_unref(self->misc_models);
+	g_array_unref(self->misc_flats);
+	self->misc_models = copy_array(src->misc_models);
+	self->misc_flats = copy_array(src->misc_flats);
+	return self;
+}
+
+LfRdbBlock *
+lf_rdb_block_new_empty(const gchar *name)
+{
+	LfRdbBlock *self;
+
+	self = g_new0(LfRdbBlock, 1);
+	self->ref_count = 1;
+	self->name = g_strdup(name != NULL ? name : "RDB");
+	self->unknown_objects = g_array_new(FALSE, TRUE, sizeof(LfRdbUnknownObject));
+	return self;
 }

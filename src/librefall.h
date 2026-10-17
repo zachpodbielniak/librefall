@@ -457,6 +457,9 @@
 #include "interact/lf-bulletin-board.h"
 #include "audio/lf-animal-sounds.h"
 
+/* M9 (U9.5): the world-data replacement layer */
+#include "worlddata/lf-world-data.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"
