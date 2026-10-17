@@ -25,7 +25,7 @@ Verdicts:
 |-------+--------+---------+---------+-----+------|
 | Windows | 53 | 7 | 0 | 11 | 71 |
 | HUD and UI components | 18 | 8 | 0 | 8 | 34 |
-| Gameplay features | 30 | 3 | 0 | 2 | 35 |
+| Gameplay features | 34 | 2 | 0 | 2 | 38 |
 | Settings | 55 | 10 | 2 | 23 | 90 |
 | Input actions | 24 | 3 | 0 | 2 | 29 |
 
@@ -78,7 +78,7 @@ What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui
 | =DaggerfallRestWindow= | =src/ui/windows/lf-ui-rest-window.c= | parity | =tests/test-progression.c= (rest, loiter, the limit, the enemy refusal), the illegal rest warning (=tests/test-crime.c=) |
 | =DaggerfallSpellBookWindow= | =src/ui/windows/magic/lf-ui-spellbook-window.c= | parity | =tests/test-magic-windows.c= (casting and the buy mode) |
 | =DaggerfallSpellMakerWindow=, =SpellIconPickerWindow= | =lf-ui-spellmaker-window.c= | parity | =tests/test-magic-windows.c= |
-| =DaggerfallPotionMakerWindow= | =lf-ui-potion-maker-window.c= | parity | =tests/test-magic-windows.c= |
+| =DaggerfallPotionMakerWindow= | =lf-ui-potion-maker-window.c= | parity | =tests/test-magic-windows.c=; the ingredient checks (U8.8, =tests/test-magic-items.c=): a recipe claims one unit of a held stack per ingredient, and a mix refuses a stack named more often than it has units (nothing spent) |
 | =DaggerfallItemMakerWindow= | =lf-ui-item-maker-window.c= | parity | =tests/test-magic-windows.c= |
 | =DaggerfallUseMagicItemWindow= | =lf-ui-use-magic-item-window.c= | parity | =tests/test-magic-windows.c= |
 | =DaggerfallListPickerWindow= | =lf-ui-effect-choice-window.c=, the shared picker (=lf-ui-magic-private.h=) | parity | =tests/test-magic-windows.c=, =tests/test-economy.c= (the tavern's menu) |
@@ -175,13 +175,16 @@ What U7.3 added (its own files unless noted; [[file:../ui/parity-windows.org][ui
 | Vampirism and lycanthropy | =src/magic/special/lf-curses.c=, =LfPlayerBody= | parity | =tests/test-special.c=; the beast form is seen: the claws (=WEAPON11.CIF=) are out at once in first person, the third-person body is the werewolf's or wereboar's sprite (M7 acceptance, =tests/test-parity-core.c=, =tests/window/m7-curses.lua=); a vampire has no other form in Daggerfall (DFU's =VampirismEffect= changes no weapon or body), so its body stays the person |
 | Artifacts (=ItemHelper.cs= artifacts) | =src/magic/artifacts/lf-artifacts.c= | parity | =tests/test-special.c=, =/arena2/special/artifacts= |
 | Items, loot, shops (=Game/Items/=, =DaggerfallLoot.cs=) | =src/items/=, =src/economy/= | parity | =tests/test-items.c=, =tests/test-economy.c= |
-| Books (=ItemHelper= books, =BookReader=) | =lf_book_catalog_*()=, the book reader (U7.3) | partial | =tests/test-parity-windows.c=, =/arena2/parity/books=; book items keep the template's name and price, not the title's |
+| Books (=ItemHelper= books, =BookReader=) | =lf_book_catalog_*()=, the book reader (U7.3), =lf_book_catalog_name_item()= (U8.8) | parity | =tests/test-parity-windows.c=, =/arena2/parity/books=; since U8.8 every book item is called by its file's title (=ItemHelper.GetItemName=): catalog books when made, books made without the catalog (older loot, quest items, scripts) when picked up, loaded or read; a file without a title keeps "Book" |
+| Bulletin boards (=PlayerActivate.ActivateBulletinBoard=, =TalkManager.GetNewsOrRumorsForBulletinBoard=) | =LfBulletinBoards= (U8.8, [[file:../interact/bulletin-boards.org][interact/bulletin-boards.org]]) | parity | =tests/test-base-leftovers.c= =/base-leftovers/board/*=: the board model's marker, a person's reach, the town's name and the first general rumour of the region (signs' messages included) |
+| Bookshelves (=Internal/DaggerfallBookshelf.cs=) | the economy's bookshelves (U8.8, [[file:../economy/furniture.org][economy/furniture.org]]) | parity | =tests/test-economy.c= =/economy/bookshelf=: the shelves of libraries (open), guild halls and temples (the guild's rank, =CanAccessLibrary=); up to ten books drawn once per shelf, untitled draws dropped; the books shown one box at a time (Read, Previous, Next, Close) instead of DFU's title picker |
+| Animal sounds (=GameObjectHelper.AddAnimalAudioSource=, =DaggerfallAudioSource.PlayRandomlyIfPlayerNear=) | =LfAnimalSounds= (U8.8, [[file:../audio/animals.org][audio/animals.org]]) | parity | =tests/test-base-leftovers.c= =/base-leftovers/animals/*=; the animals roll their own random stream instead of the shared classic one |
 | Factions, guilds (=Game/Guilds/=, =PersistentFactionData.cs=) | =src/society/= | parity | =tests/test-society.c= |
 | Talk (=Game/TalkManager.cs=, =MacroHelper.cs=) | =src/talk/= | parity | =tests/test-talk.c= |
 | Crime and the law (=PlayerEntity.cs= crimes, =DaggerfallCourtWindow.cs=, =DaggerfallEntityBehaviour.HandleAttackFromSource=) | =src/crime/=, =src/combat/lf-casting.c= | parity | =tests/test-crime.c= (the surrender prompt, =/crime/surrender=), =tests/test-spell-cast.c= =/spell-cast/townsfolk= (M7 acceptance: the player's harmful touch, bolt or burst at a walking townsperson is assault, health damage kills them and is murder; healing is no crime; static people are not hit, as by weapons) |
 | Quests (=Game/Questing/=) | =src/quest/= | parity | =tests/test-quest.c=, =tests/test-m6-quests.c=, =/arena2/quests/*= |
 | Escort faces (=HUDEscortingNPCFaces=, the quest actions) | =LfEscortFaces= (U7.3) | parity | =tests/test-parity-windows.c= |
-| Main quest special cases (=QuestMachine.cs=, =Place.cs=, =PlayerActivate.cs=, =DaggerfallDungeon.cs=) | =src/quest/special/lf-main-quest.c=, =lf-mantellan-crux.c= | parity | U7.1 implemented the contract's stubs ([[file:../quests/main-quest.org][quests/main-quest.org]]): the special areas and story dungeons, "play video" and "play song", the Totem and the Mantella, the Crux, the endings; =tests/certify/cert-mainquest.lua= and =cert-endings.lua= play them on real data |
+| Main quest special cases (=QuestMachine.cs=, =Place.cs=, =PlayerActivate.cs=, =DaggerfallDungeon.cs=) | =src/quest/special/lf-main-quest.c=, =lf-mantellan-crux.c= | parity | U7.1 implemented the contract's stubs ([[file:../quests/main-quest.org][quests/main-quest.org]]): the special areas and story dungeons, "play video" and "play song", the Totem and the Mantella, the Crux, the endings; =tests/certify/cert-mainquest.lua= and =cert-endings.lua= play them on real data; since U8.8 the certification's Crux walk searches the rotating bridges' lever order before it carries the player ([[file:../testing/certification.org][testing/certification.org]]) |
 | Travel (=TravelTimeCalculator.cs=, travel windows) | =src/travel/= | parity | =tests/test-travel.c=, =tests/play/m8-travel.lua= |
 | Random encounters (=Utility/RandomEncounters.cs=) | =src/travel/lf-encounters.c= | parity | =tests/test-encounters.c= |
 | Weather (=Game/Weather/=, =WeatherManager.cs=) | =src/world/lf-weather.c=, =lf-weather-view.c= | parity | =tests/test-weather.c= |

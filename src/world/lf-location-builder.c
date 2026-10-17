@@ -139,6 +139,22 @@ add_model(
 	if (mesh == NULL)
 		return FALSE;
 
+	/* M8 (U8.8): RMBLayout's bulletin board model (DaggerfallBulletinBoard)
+	 * is found again by its centre when the player activates it */
+	if (model_id == LF_SCENE_BULLETIN_BOARD_MODEL_ID) {
+		gfloat lo[3];
+		gfloat hi[3];
+		gfloat centre[3];
+		gfloat at[3];
+		guint k;
+
+		lf_mesh_get_bounds(mesh, lo, hi);
+		for (k = 0; k < 3; k++)
+			centre[k] = (lo[k] + hi[k]) * 0.5f;
+		lf_transform_apply(&engine, centre, at);
+		lf_scene_add_marker(scene, LF_SCENE_MARKER_BULLETIN_BOARD, at);
+	}
+
 	key.block_x = (guint)ctx->layout_x;
 	key.block_y = (guint)ctx->layout_y;
 	key.record = record;

@@ -64,6 +64,19 @@ lf_economy_furniture_kind(
 	return -1;
 }
 
+gboolean
+lf_economy_furniture_is_bookshelf(
+	guint32  model_id,
+	gint     building_type
+){
+	gint base;
+
+	base = lf_economy_table_int(LF_ECONOMY_SHOPS_TABLE, "furniture-model-base", 41000);
+	return lf_economy_table_contains(LF_ECONOMY_SHOPS_TABLE, "shelf-indices", (gint)model_id - base) &&
+	       (building_type == LF_BUILDING_TYPE_LIBRARY || building_type == LF_BUILDING_TYPE_GUILD_HALL ||
+	        building_type == LF_BUILDING_TYPE_TEMPLE);
+}
+
 /* buildingKey << 30 | (x << 1 & mask) << 20 | (y << 1 & mask) << 10 | (z << 1 & mask) */
 guint64
 lf_economy_furniture_load_id(
@@ -192,11 +205,12 @@ lf_economy_collect_furniture(
 		if (obj->object_type != LF_INTERIOR_PROP_OBJECT_TYPE)
 			continue;
 		kind = lf_economy_furniture_kind(obj->model_id_num, building_type, owned);
-		if (kind < 0)
+		piece.bookshelf = kind < 0 && lf_economy_furniture_is_bookshelf(obj->model_id_num, building_type);
+		if (kind < 0 && !piece.bookshelf)
 			continue;
 
 		piece.load_id = lf_economy_furniture_load_id(building_key, obj->x_pos, obj->y_pos, obj->z_pos);
-		piece.kind = (LfContainerKind)kind;
+		piece.kind = kind >= 0 ? (LfContainerKind)kind : LF_CONTAINER_KIND_HOUSE_CONTAINER;
 		piece.model_id = obj->model_id_num;
 		mesh = NULL;
 		if (assets != NULL) {

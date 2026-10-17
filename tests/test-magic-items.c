@@ -1359,6 +1359,29 @@ test_potion_brew(void)
 	g_ptr_array_set_size(junk, 0);
 	g_assert_null(lf_potion_brew(f.session, junk, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+
+	/* M8 (U8.8): a stack named twice must hold two units; nothing is spent */
+	{
+		g_autoptr(GPtrArray) twice = g_ptr_array_new();
+		LfItem *berries;
+
+		berries = carried(&f, LF_TM5_INGREDIENT_BERRIES);
+		g_assert_cmpint(lf_item_get_stack_count(berries), ==, 1);
+		g_ptr_array_add(twice, berries);
+		g_ptr_array_add(twice, berries);
+		count = lf_item_collection_get_count(items);
+		g_assert_null(lf_potion_brew(f.session, twice, &error));
+		g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+		g_clear_error(&error);
+		g_assert_true(lf_item_collection_contains(items, berries));
+		g_assert_cmpuint(lf_item_collection_get_count(items), ==, count);
+		/* with two the units suffice (no recipe: the mixture fails, both spent) */
+		lf_item_set_stack_count(berries, 2);
+		g_assert_null(lf_potion_brew(f.session, twice, &error));
+		g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+		g_assert_false(lf_item_collection_contains(items, berries));
+	}
 	fixture_teardown(&f);
 }
 

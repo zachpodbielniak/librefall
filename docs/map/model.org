@@ -48,7 +48,8 @@ The player's own ships are never shown.  A selection the filter hides is dropped
 - the player: the map pixel's middle and the feet, with the heading;
 - quest guidance (M8, U8.2; =lf_quest_guidance_get_map_marks()=, =_get_space_targets()=, =_get_building_marks()=): the sites of tracked objectives on the world, the targets in the player's space, the town's quest buildings at their name plates;
 - the automap: notes and the discovered entrance of the current space;
-- every source added with =lf_map_model_add_source()= (a name, a function, data; a source of the same name is replaced): =lf.map.add_marker()= is one, map pins are another (see Left in the contract).
+- the personal map pins (M8, U8.8; =LfMapPins=, [[file:../explore/map-pins.org][explore/map-pins.org]]): on the world at their location's pixel, and where =lf_map_pins_resolve()= places them in the player's space (a spot pin of this space, outside a location pin at its location);
+- every source added with =lf_map_model_add_source()= (a name, a function, data; a source of the same name is replaced): =lf.map.add_marker()= is one.
 
 =lf_map_model_marker_point()= places a marker on a tab: the world and region tabs need a map point, the town tab a position in ="exterior"= (through the town's layout), the dungeon tab a position in the player's own space.  =lf_map_model_count_markers()= counts by kind and tab.
 

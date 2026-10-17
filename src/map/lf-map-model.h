@@ -412,7 +412,7 @@ typedef void (*LfMapMarkerSourceFunc) (LfMapModel *model,
  * places and regions (world map pixels), the town (its layout) and the
  * dungeon (its automap geometry and floor plan), the player, the
  * markers of every source (the player, the M8 quest marks, automap
- * notes and the entrance, the map pins and any source added with
+ * notes and the entrance, the M8 map pins and any source added with
  * lf_map_model_add_source()), and one view (centre and zoom) per tab.
  *
  * The session's model (lf_map_model_attach()) is shared by the map

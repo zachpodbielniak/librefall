@@ -103,6 +103,8 @@ typedef struct {
 	LfUiFrame   *held_view;   /* borrowed */
 	gchar       *status;
 	gdouble      held_clock;
+	gulong       changed_id;  /* the model's "changed" handler */
+	gboolean     refreshing;
 } MapState;
 
 static void
@@ -112,6 +114,8 @@ state_free(gpointer data)
 
 	state = (MapState *)data;
 	g_weak_ref_clear(&state->session);
+	if (state->model != NULL && state->changed_id != 0)
+		g_signal_handler_disconnect(state->model, state->changed_id);
 	g_clear_object(&state->model);
 	g_clear_object(&state->held);
 	g_free(state->status);
@@ -281,6 +285,9 @@ style_label(LfDungeonMapStyle style)
 static void
 refresh(MapState *state)
 {
+	/* the classic text yellow, and a grey for a kind hidden */
+	static const gfloat shown_ink[4] = { 0.97f, 0.86f, 0.26f, 1.0f };
+	static const gfloat grey[4] = { 0.45f, 0.45f, 0.45f, 1.0f };
 	LfMapTab tab;
 	LfMapPlaceFilter filter;
 	gboolean places_tab;
@@ -291,15 +298,18 @@ refresh(MapState *state)
 	tabs = lf_map_model_get_tabs(state->model);
 	places_tab = tab == LF_MAP_TAB_WORLD || tab == LF_MAP_TAB_REGION;
 
-	/* the tab strip: the tab shown bright, the ones offered plain, the rest dim */
+	/* the tab strip: only the tabs the place offers, the shown one in
+	 * brackets */
 	for (i = BUTTON_WORLD; i <= BUTTON_DUNGEON; i++) {
+		g_autofree gchar *text = NULL;
 		LfUiFrame *frame;
 
 		frame = button_frame(state, i);
 		if (frame == NULL)
 			continue;
-		lf_ui_button_set_enabled(LF_UI_BUTTON(frame), (tabs & (1u << i)) != 0);
-		lf_ui_frame_set_alpha(frame, (gint)i == (gint)tab ? 1.0f : (tabs & (1u << i)) != 0 ? 0.75f : 0.3f);
+		show_button(state, i, (tabs & (1u << i)) != 0);
+		text = (gint)i == (gint)tab ? g_strdup_printf("[%s]", buttons[i].text) : g_strdup(buttons[i].text);
+		lf_ui_button_set_text(LF_UI_BUTTON(frame), text);
 	}
 
 	/* the bottom row: filters on the place tabs, style and storeys inside */
@@ -309,8 +319,14 @@ refresh(MapState *state)
 
 		show_button(state, BUTTON_FILTER_TOWNS + i, places_tab);
 		frame = button_frame(state, BUTTON_FILTER_TOWNS + i);
-		if (frame != NULL)
-			lf_ui_frame_set_alpha(frame, (filter & filter_of[i]) != 0 ? 1.0f : 0.35f);
+		/* a kind shown in the skin's colour, a hidden one greyed */
+		if (frame != NULL && lf_ui_button_get_font_string(LF_UI_BUTTON(frame)) != NULL) {
+			const gfloat *c;
+
+			c = (filter & filter_of[i]) != 0 ? shown_ink : grey;
+			lf_ui_font_string_set_color(lf_ui_button_get_font_string(LF_UI_BUTTON(frame)), c[0], c[1], c[2],
+			                            c[3]);
+		}
 	}
 	show_button(state, BUTTON_TRAVEL, places_tab && lf_map_model_get_selected(state->model) >= 0);
 	show_button(state, BUTTON_STYLE, tab == LF_MAP_TAB_DUNGEON);
@@ -329,6 +345,23 @@ refresh(MapState *state)
 	g_free(state->status);
 	state->status = status_text(state);
 	set_text(state, STATUS_NAME, state->status);
+}
+
+/* the model changed (a script, a refresh): the open window follows */
+static void
+on_model_changed(
+	LfMapModel *model,
+	gpointer    user_data
+){
+	MapState *state;
+
+	(void)model;
+	state = (MapState *)user_data;
+	if (state->refreshing || !lf_ui_map_window_is_open(state->ui))
+		return;
+	state->refreshing = TRUE;
+	refresh(state);
+	state->refreshing = FALSE;
 }
 
 /* --- actions --- */
@@ -927,6 +960,7 @@ lf_ui_map_window_install(
 	state->view = lf_ui_manager_get_frame(ui, VIEW_NAME);
 	state->held_view = held;
 	g_object_set_data_full(G_OBJECT(ui), STATE_KEY, state, state_free);
+	state->changed_id = g_signal_connect(state->model, "changed", G_CALLBACK(on_model_changed), state);
 	lf_map_model_set_dungeon_style(state->model,
 	                               (LfDungeonMapStyle)config_int(state, "ui-dungeon-map",
 	                                                             LF_DUNGEON_MAP_STYLE_CLASSIC));

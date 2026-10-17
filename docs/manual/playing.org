@@ -123,6 +123,14 @@ On a Daedra Prince's summoning day, a summoner (Mages Guild, temples, witches co
 - Dungeons are lit by their torches and light sources, towns by their lamps at night (windows light up), the sky by the sun, the moons and the painted classic sky.  The player carries a light (=enhancements.player-torch-light-scale=, =enhancements.player-torch-from-items=); =enhancements.dungeon-ambient-light-scale= and =night-ambient-light-scale= make it darker.
 - Positional sound effects (=audio.positional-sfx=), the classic music chosen by place, time and weather (=audio.music-enabled=, =audio.alternate-music=), ambient sounds.  Music needs a SoundFont ([[file:installing.org][installing.org]]).
 
+* Finding your way (M8)
+
+- *Map pins*: a middle click on a location's dot on the travel map pins it; Slash places a pin where you stand (in a dungeon, a building or a town) or removes the one there.  Pins show on the travel map, the automap and the town map, and are saved with the character; a chosen pin (=lf.explore.pin_choose=) stands as a cyan column of light with its name and distance and a cyan compass mark ([[file:../explore/map-pins.org][explore/map-pins.org]]).
+- *The way out*: with =explore.way-out-compass= a green compass mark points along the way to the nearest dungeon exit ([[file:../explore/way-out.org][explore/way-out.org]]).
+- *Dungeon sense*: with =explore.sense-pulse=, Backslash shows the doors, mechanisms and items nearby through walls for a few seconds, then needs half a minute to recover; with =explore.lever-echo= a lever or switch marks what it moved and says where ([[file:../explore/dungeon-sense.org][explore/dungeon-sense.org]]).
+- *A brighter look*: the Look page of the options (=colour.preset=: bright, soft, vivid) brightens the view and lights dungeons and nights so a torch is not needed ([[file:../look/colour.org][look/colour.org]]).
+- *Bulletin boards* in town streets show the town's name and the news posted there; the bookshelves of libraries, and of guild halls and temples for members of rank, lend their books to read ([[file:../interact/bulletin-boards.org][interact/bulletin-boards.org]], [[file:../economy/furniture.org][economy/furniture.org]]).
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

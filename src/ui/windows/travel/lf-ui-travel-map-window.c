@@ -138,6 +138,8 @@ typedef struct {
 	guint               dots_shown;
 	guint               mark_frames;      /* U8.2: quest mark frames created */
 	guint               marks_shown;
+	guint               pin_frames;       /* U8.8: map pin frames created */
+	guint               pins_shown;
 	gboolean            open;
 
 	/* M7 parity (U7.3): a pick mode (the Mages Guild's teleport) takes
@@ -479,6 +481,74 @@ refresh_quest_marks(
 	state->marks_shown = shown;
 }
 
+/*
+ * refresh_pin_marks (U8.8):
+ * The character's location pins of the open region (lf-map-pins.h): a
+ * cyan square over the location's dot, a larger one for the chosen pin.
+ */
+static void
+refresh_pin_marks(
+	LfUiWindows *w,
+	TravelState *state,
+	LfSession   *session
+){
+	g_autoptr(GPtrArray) pins = NULL;
+	LfMapPins *model;
+	LfUiFrame *region_frame;
+	guint shown;
+	guint i;
+
+	shown = 0;
+	region_frame = lf_ui_win_get(w, "TravelMapWindowRegion", LF_TYPE_UI_TEXTURE);
+	model = session != NULL ? lf_map_pins_get_for_session(session) : NULL;
+	if (state->region >= 0 && state->map != NULL && region_frame != NULL && model != NULL)
+		pins = lf_map_pins_list(model);
+	for (i = 0; pins != NULL && i < pins->len; i++) {
+		const LfMapPin *pin;
+		g_autofree gchar *name = NULL;
+		LfUiFrame *frame;
+		gboolean chosen;
+		gfloat size;
+		gint x;
+		gint y;
+
+		pin = (const LfMapPin *)g_ptr_array_index(pins, i);
+		/* location pins, and spots inside, mark their location's dot */
+		if (pin->map_x < 0 || pin->map_y < 0 ||
+		    lf_travel_map_get_region_of_pixel(state->map, pin->map_x, pin->map_y) != state->region)
+			continue;
+		lf_travel_map_pixel_to_panel(state->map, (guint)state->region, state->map_index,
+		                             pin->map_x, pin->map_y, &x, &y);
+		if (!zoom_point(state, &x, &y))
+			continue;
+		name = g_strdup_printf("TravelMapWindowPinMark%u", shown);
+		frame = lf_ui_win_get(w, name, LF_TYPE_UI_TEXTURE);
+		if (frame == NULL) {
+			g_autoptr(GError) error = NULL;
+
+			frame = lf_ui_win_make(w, "Texture", name, region_frame, &error);
+			if (frame == NULL)
+				break;
+			lf_ui_frame_set_mouse_enabled(frame, FALSE);
+			lf_ui_frame_set_level(frame, lf_ui_frame_get_level(region_frame) + 10);
+			state->pin_frames++;
+		}
+		chosen = lf_map_pins_get_chosen(model) == pin->id;
+		lf_ui_texture_set_color(LF_UI_TEXTURE(frame), 0.30f, 0.85f, 1.0f, chosen ? 1.0f : 0.8f);
+		size = (state->zoom ? 4.0f : 3.0f) + (chosen ? 1.0f : 0.0f);
+		/* beside the dot (up and right), so the quest mark stays visible */
+		lf_ui_win_place(frame, (gfloat)x + 1.0f, (gfloat)y - size, size, size);
+		lf_ui_frame_show(frame);
+		shown++;
+	}
+	for (i = shown; i < state->pin_frames; i++) {
+		g_autofree gchar *name = g_strdup_printf("TravelMapWindowPinMark%u", i);
+
+		lf_ui_win_set_shown(w, name, FALSE);
+	}
+	state->pins_shown = shown;
+}
+
 /* the crosshair lines through the identified pixel */
 static void
 refresh_crosshair(
@@ -725,6 +795,7 @@ refresh(LfUiWindows *w)
 	refresh_region_art(w, state);
 	refresh_dots(w, state, session_travel(session));
 	refresh_quest_marks(w, state, session);
+	refresh_pin_marks(w, state, session);
 	refresh_crosshair(w, state);
 	refresh_buttons(w, state);
 	refresh_label(w, state, session);
@@ -915,6 +986,28 @@ list_region(
 	state->listing = state->list->len > 0;
 }
 
+/* U8.8: the selected location's pin goes, or comes; the HUD says which */
+static gboolean
+toggle_selected_pin(
+	TravelState *state,
+	LfSession   *session
+){
+	g_autofree gchar *text = NULL;
+	LfMapPins *pins;
+	guint id;
+
+	pins = session != NULL ? lf_map_pins_get_for_session(session) : NULL;
+	if (pins == NULL || !state->selected)
+		return FALSE;
+	id = lf_map_pins_toggle_location(pins, state->selection.map_x, state->selection.map_y,
+	                                 state->selection_name);
+	text = id != 0 ? g_strdup_printf("Pinned %s.", state->selection_name != NULL ? state->selection_name : "")
+	               : g_strdup_printf("Unpinned %s.", state->selection_name != NULL ? state->selection_name : "");
+	if (state->ui != NULL)
+		lf_ui_hud_add_message(state->ui, text);
+	return TRUE;
+}
+
 /* a click on the region panel: a dot, another region, or nothing */
 static void
 region_click(
@@ -956,6 +1049,11 @@ region_click(
 	if (lf_travel_map_location_at(state->map, session_travel(session), (guint)state->region,
 	                              state->map_index, x, y, state->filters, &dot)) {
 		select_location(state, dot.location_index);
+		/* U8.8: a middle click pins the location (or unpins it) */
+		if (button == 2) {
+			toggle_selected_pin(state, session);
+			return;
+		}
 		open_popup(state);
 		return;
 	}
@@ -1918,4 +2016,38 @@ lf_ui_travel_map_window_get_quest_mark_count(LfUiManager *ui)
 
 	state = travel_state(ui);
 	return state != NULL ? state->marks_shown : 0;
+}
+
+/* --- U8.8: map pins --- */
+
+gboolean
+lf_ui_travel_map_window_toggle_pin(LfUiManager *ui)
+{
+	g_autoptr(LfSession) session = NULL;
+	TravelState *state;
+	LfUiWindows *w;
+	gboolean done;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	state = travel_state(ui);
+	w = lf_ui_windows_state_peek(ui);
+	if (state == NULL || w == NULL)
+		return FALSE;
+	session = lf_ui_windows_get_session(w);
+	done = toggle_selected_pin(state, session);
+	if (done)
+		refresh(w);
+	return done;
+}
+
+guint
+lf_ui_travel_map_window_get_pin_mark_count(LfUiManager *ui)
+{
+	TravelState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), 0);
+
+	state = travel_state(ui);
+	return state != NULL ? state->pins_shown : 0;
 }

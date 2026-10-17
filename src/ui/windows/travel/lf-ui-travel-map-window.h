@@ -294,6 +294,27 @@ lf_ui_travel_map_window_show_place(
 guint
 lf_ui_travel_map_window_get_quest_mark_count(LfUiManager *ui);
 
+/**
+ * lf_ui_travel_map_window_toggle_pin:
+ * @ui: the UI manager
+ *
+ * U8.8: pins the selected location, or removes its pin (what a middle
+ * click on its dot does), and says which on the HUD.
+ *
+ * Returns: %TRUE when a location was selected
+ */
+gboolean
+lf_ui_travel_map_window_toggle_pin(LfUiManager *ui);
+
+/**
+ * lf_ui_travel_map_window_get_pin_mark_count:
+ * @ui: the UI manager
+ *
+ * Returns: the map pins the open region shows (U8.8)
+ */
+guint
+lf_ui_travel_map_window_get_pin_mark_count(LfUiManager *ui);
+
 G_END_DECLS
 
 #endif /* LF_UI_TRAVEL_MAP_WINDOW_H */

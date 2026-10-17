@@ -1025,6 +1025,16 @@ test_ink_world(void)
 	g_assert_cmpint(lf_map_ink_place_glyph(LF_LOCATION_TYPE_DUNGEON_RUIN), ==, LF_MAP_GLYPH_TRIANGLE);
 	g_assert_cmpint(lf_map_ink_place_glyph(LF_LOCATION_TYPE_COVEN), ==, LF_MAP_GLYPH_STAR);
 	g_assert_cmpint(lf_map_ink_place_glyph(LF_LOCATION_TYPE_NONE), ==, LF_MAP_GLYPH_DOT);
+
+	/* zoom bands: cities far out, towns and great dungeons closer, then all */
+	g_assert_cmpuint(lf_map_ink_place_band(LF_LOCATION_TYPE_TOWN_CITY), ==, 0);
+	g_assert_cmpuint(lf_map_ink_place_band(LF_LOCATION_TYPE_TOWN_VILLAGE), ==, 1);
+	g_assert_cmpuint(lf_map_ink_place_band(LF_LOCATION_TYPE_DUNGEON_KEEP), ==, 1);
+	g_assert_cmpuint(lf_map_ink_place_band(LF_LOCATION_TYPE_HOME_POOR), ==, 2);
+	g_assert_cmpuint(lf_map_ink_band_for_scale(0.4), ==, 0);
+	g_assert_cmpuint(lf_map_ink_band_for_scale(NAN), ==, 0);
+	g_assert_cmpuint(lf_map_ink_band_for_scale(LF_MAP_INK_BAND_TOWNS), ==, 1);
+	g_assert_cmpuint(lf_map_ink_band_for_scale(LF_MAP_INK_BAND_ALL + 1.0), ==, 2);
 }
 
 static void

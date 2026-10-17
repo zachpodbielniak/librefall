@@ -153,6 +153,43 @@ LfMapGlyph
 lf_map_ink_place_glyph(LfLocationType location_type);
 
 /**
+ * LF_MAP_INK_BAND_TOWNS:
+ *
+ * Sheet pixels per map pixel from which the towns, temples and great
+ * dungeons are drawn as well as the cities.
+ */
+#define LF_MAP_INK_BAND_TOWNS (1.5)
+
+/**
+ * LF_MAP_INK_BAND_ALL:
+ *
+ * Sheet pixels per map pixel from which every place is drawn.
+ */
+#define LF_MAP_INK_BAND_ALL (3.0)
+
+/**
+ * lf_map_ink_place_band:
+ * @location_type: a location type
+ *
+ * The zoom band a place appears from: 0 cities, 1 towns, villages,
+ * hamlets, temples, labyrinths and keeps, 2 the rest.
+ *
+ * Returns: the band
+ */
+guint
+lf_map_ink_place_band(LfLocationType location_type);
+
+/**
+ * lf_map_ink_band_for_scale:
+ * @scale: sheet pixels per map pixel
+ *
+ * Returns: the highest band drawn at that scale (%LF_MAP_INK_BAND_TOWNS,
+ *   %LF_MAP_INK_BAND_ALL)
+ */
+guint
+lf_map_ink_band_for_scale(gdouble scale);
+
+/**
  * lf_map_ink_paint_floor:
  * @canvas: the sheet
  * @transform: engine X / Z to sheet pixels

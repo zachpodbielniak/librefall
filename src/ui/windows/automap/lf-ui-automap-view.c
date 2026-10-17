@@ -120,17 +120,32 @@ draw_dungeon(
 		g_autoptr(LfSession) session = NULL;
 		LfQuestGuidance *guidance;
 
+		g_autoptr(GArray) marks = NULL;
+		LfMapPins *pins;
+
 		session = (LfSession *)g_weak_ref_get(&self->session);
 		guidance = session != NULL ? lf_quest_guidance_get_for_session(session) : NULL;
+		marks = g_array_new(FALSE, FALSE, sizeof(gfloat));
 		if (guidance != NULL) {
 			g_autofree gfloat *points = NULL;
 			guint n_floats;
 
 			points = lf_quest_guidance_get_space_targets(guidance, &n_floats);
-			lf_automap_renderer_set_marks(self->renderer, points, n_floats);
-		} else {
-			lf_automap_renderer_set_marks(self->renderer, NULL, 0);
+			if (points != NULL)
+				g_array_append_vals(marks, points, n_floats);
 		}
+		/* U8.8: the character's pins in this space join the marks */
+		pins = session != NULL ? lf_map_pins_get_for_session(session) : NULL;
+		if (pins != NULL) {
+			g_autofree gfloat *points = NULL;
+			guint n_floats;
+
+			points = lf_map_pins_get_space_points(pins, session, &n_floats);
+			if (points != NULL)
+				g_array_append_vals(marks, points, n_floats);
+		}
+		lf_automap_renderer_set_marks(self->renderer, marks->len > 0 ? (const gfloat *)(gpointer)marks->data
+		                                                             : NULL, marks->len);
 	}
 	if (lf_automap_renderer_render(self->renderer, self->automap, self->camera, feet, eye_height,
 	                               yaw, width, height))
@@ -211,6 +226,26 @@ draw_exterior(
 		g_autoptr(GArray) points = NULL;
 
 		points = quest_building_points(self);
+		/* U8.8: the character's pins outside, at their layout spots */
+		{
+			g_autoptr(LfSession) session = NULL;
+			g_autofree gfloat *spots = NULL;
+			LfMapPins *pins;
+			guint n_floats;
+			guint k;
+
+			session = (LfSession *)g_weak_ref_get(&self->session);
+			pins = session != NULL ? lf_map_pins_get_for_session(session) : NULL;
+			spots = pins != NULL ? lf_map_pins_get_space_points(pins, session, &n_floats) : NULL;
+			for (k = 0; spots != NULL && k + 2 < n_floats; k += 3) {
+				gfloat lx;
+				gfloat ly;
+
+				lf_exterior_automap_engine_to_layout(self->exterior, self->origin, &spots[k], &lx, &ly);
+				g_array_append_val(points, lx);
+				g_array_append_val(points, ly);
+			}
+		}
 		if (points->len > 0)
 			lf_automap_renderer_draw_exterior_marks(self->renderer, rect->x * scale, rect->y * scale,
 			                                        rect->width * scale, rect->height * scale,

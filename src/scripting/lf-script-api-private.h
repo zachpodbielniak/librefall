@@ -86,6 +86,8 @@ G_BEGIN_DECLS
 	X(agent) \
 	X(mod) \
 	X(console) \
+	X(look) \
+	X(explore) \
 	X(map)
 
 /*
@@ -99,7 +101,8 @@ G_BEGIN_DECLS
                                      "magic", "travel", "weather", "automap", "quest", "npc", \
                                      "talk", "society", "economy", "crime", "special", "nav", \
                                      "mainquest", "guidance", "actionbar", "macro", "slash", "camera", \
-                                     "hud", "character", "achievements", "agent", "mod", "console", "map", NULL }
+                                     "hud", "character", "achievements", "agent", "mod", "console", "look", \
+                                     "explore", "map", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {

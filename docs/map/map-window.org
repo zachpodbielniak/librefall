@@ -15,10 +15,10 @@ The one map window (=LF_UI_WINDOW_KIND_MAP=, nick =map=, root =MapWindow=) is bu
 | =MapWindow= | the root (dimmed backdrop) |
 | =MapWindowBack= | the dark wood panel |
 | =MapWindowTitle= | "Map" |
-| =MapWindowWorld=, =MapWindowRegion=, =MapWindowTown=, =MapWindowDungeon= | the tab strip: the shown tab bright, the offered ones plain, the rest dimmed and disabled |
+| =MapWindowWorld=, =MapWindowRegion=, =MapWindowTown=, =MapWindowDungeon= | the tab strip: only the tabs the place offers, the shown one in brackets |
 | =MapWindowClose= | X |
 | =MapWindowView= | the sheet (=LfUiMapView=, widget "MapView"), 312 x 160 |
-| =MapWindowTowns= .. =MapWindowCovens= | the place filters on the world and region tabs (dimmed when off) |
+| =MapWindowTowns= .. =MapWindowCovens= | the place filters on the world and region tabs (greyed when off) |
 | =MapWindowStyle=, =MapWindowUp=, =MapWindowDown= | the dungeon tab's style and storeys (the inked style has no storeys) |
 | =MapWindowTravel= | shown with a selected place |
 | =MapWindowStatus= | the tab's line: places shown, the region's name, the town's name, the storey or the style; the selected place |
@@ -27,6 +27,7 @@ The one map window (=LF_UI_WINDOW_KIND_MAP=, nick =map=, root =MapWindow=) is bu
 
 * Using it
 
+- far out the world shows the cities only, closer the towns, villages, temples and great dungeons, close in every place (=lf_map_ink_place_band()=; the selection always); the status counts every place the filter shows;
 - a click on the world or region selects the nearest shown place (8 sheet pixels); a click on the world's land with no place there opens that region's tab; elsewhere a click centres the view (the floor plan, the town);
 - Travel (or Enter) closes the window and hands the selected place to the classic travel map: its region opens with the place selected and the travel popup up, so the journey, its options and its costs are the classic code path;
 - the filters toggle their kind of place;

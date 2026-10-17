@@ -39,6 +39,8 @@
 - [[file:interact/00_index.org][interact/]]: activation ray, RDB action chains, action and static doors
 - [[file:frontend/00_index.org][frontend/]]: the front end (M8): the full main menu, profiles (=--profile=), the developer console, tutorials, screenshots, loading screens and save thumbnails, graphics presets and the render scale, the features pane
 - [[file:achievements/00_index.org][achievements/]]: achievements (M8): the catalogue, criteria from hooks, character and account progress, mods' achievements
+- [[file:look/00_index.org][look/]]: colour and brightness presets, the grade of the 3D view, the ambient floor (M8)
+- [[file:explore/00_index.org][explore/]]: map pins, the way-out compass, the dungeon sense pulse and the lever echo (M8)
 - [[file:ui/00_index.org][ui/]]: the UI frame model, the classic skin, the classic HUD, the windows (inventory, loot, pause, save/load, death, character sheet, rest, options, magic, the M6 town windows), character creation, UI addons and the UI event catalogue
 - [[file:rules/00_index.org][rules/]]: seeded random streams, provenance-tagged numeric tables, the =FormulaHelper= port
 - [[file:entity/00_index.org][entity/]]: entities, the player, races, progression and rest, enemies, directional billboards, enemy AI, the entity manager, NPCs and townsfolk (M6)

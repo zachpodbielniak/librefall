@@ -1833,6 +1833,64 @@ answer_news(LfTalkManager *self)
 }
 
 /*
+ * lf_talk_manager_get_bulletin_news (M8, U8.8):
+ * GetNewsOrRumorsForBulletinBoard: GetValidRumors(readingSign: true)
+ * keeps the general rumours of this region, sign messages included,
+ * and the board shows the first one's first variant, its macros
+ * expanded as in answer_news(); quest rumours never reach a board.
+ */
+gchar *
+lf_talk_manager_get_bulletin_news(LfTalkManager *self)
+{
+	const LfTalkRumor *rumor;
+	const LfFactionData *data;
+	LfWorldTime *clock;
+	LfMacros *macros;
+	GPtrArray *rumors;
+	gchar *news;
+	gint region;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_TALK_MANAGER(self), NULL);
+
+	macros = talk_macros(self);
+	clock = self->session != NULL ? lf_session_get_world_time(self->session) : NULL;
+	if (clock != NULL)
+		lf_rumor_mill_expire(self->rumors, lf_world_time_to_classic(clock));
+	if (!self->seeded && !has_common_rumors(self) && talk_random(self) != NULL)
+		seed_news(self);
+	region = current_region(self);
+	rumors = lf_rumor_mill_peek(self->rumors);
+	rumor = NULL;
+	for (i = 0; i < rumors->len && rumor == NULL; i++) {
+		const LfTalkRumor *r;
+
+		r = (const LfTalkRumor *)g_ptr_array_index(rumors, i);
+		if (r->kind != LF_TALK_RUMOR_COMMON || r->variants->len == 0)
+			continue;
+		if (r->region != -1 && region != -1 && r->region != region)
+			continue;
+		rumor = r;
+	}
+	if (rumor == NULL)
+		return NULL;
+	if (macros == NULL)
+		return g_strdup((const gchar *)g_ptr_array_index(rumor->variants, 0));
+	region = rumor->region;
+	if (region == -1 && (data = faction_data(self, rumor->faction1)) != NULL && data->region != -1)
+		region = data->region;
+	else if (region == -1 && (data = faction_data(self, rumor->faction2)) != NULL && data->region != -1)
+		region = data->region;
+	if (region == -1)
+		region = current_region(self);
+	lf_macros_set_rumor(macros, rumor->faction1, rumor->faction2, region);
+	news = lf_macros_expand(macros, (const gchar *)g_ptr_array_index(rumor->variants, 0),
+	                        LF_MACRO_CONTEXT(self));
+	lf_macros_set_rumor(macros, -1, -1, -1);
+	return news;
+}
+
+/*
  * answer_regional:
  * GetAnswerWhereIsRegionalBuilding: a random town of the region whose
  * MAPS.BSA key has the building (record 10 with %fcn), else record 11.

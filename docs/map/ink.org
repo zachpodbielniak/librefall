@@ -12,7 +12,7 @@ Every tab of the one map and the held map is painted on the CPU as ink on parchm
 
 =src/map/lf-map-canvas.h=: a width x height RGBA sheet (1 .. 4096 a side) with straight-alpha blending: pixels, rectangles, triangles (either winding), circles with a soft edge, lines with a round pen (dashed optionally; every pixel inked once per line, so alpha does not pile up; lines over 8192 pixels refused), glyphs (=LfMapGlyph=: dot, square, diamond, triangle, cross, star, house, flag, ring).  The serial changes with every drawing call.
 
-=lf_map_canvas_paint_parchment()=: a warm base, two octaves of hashed value noise for blotches, per-pixel grain, short faint fibres and edges darkened like an old sheet; the same seed paints the same sheet.
+=lf_map_canvas_paint_parchment()=: a warm base, two octaves of hashed value noise for blotches, per-pixel grain, short faint fibres and edges darkened like an old sheet; the same seed paints the same sheet, and painting it again copies the last sheet of that seed (a repaint costs the ink, not the paper).
 
 * Inks
 
@@ -20,7 +20,7 @@ Every tab of the one map and the held map is painted on the CPU as ink on parchm
 
 * The world and the region
 
-=lf_map_ink_paint_world()= inks the political grid through the tab's transform: the sea washed with wavering ripple lines, the land washed, the coast a firm line on the land's side where land meets sea, the borders dashed where two regions meet.  The region tab highlights its region and fades the rest.  Places are glyphs by kind (=lf_map_ink_place_glyph()=: towns squares, a city larger, taverns and homes houses, temples and graveyards crosses, dungeons triangles, covens stars) with an outline once the zoom makes them large enough; the selected place has a ring and its name beside it (drawn by the view in the skin's font).
+=lf_map_ink_paint_world()= inks the political grid through the tab's transform: the sea washed with wavering ripple lines, the land washed, the coast a firm line on the land's side where land meets sea, the borders dashed where two regions meet.  The region tab highlights its region and fades the rest.  Places are glyphs by kind (=lf_map_ink_place_glyph()=: towns squares, a city larger, taverns and homes houses, temples and graveyards crosses, dungeons triangles, covens stars) with an outline once the zoom makes them large enough; zoom bands keep the bay readable (=lf_map_ink_place_band()=, =lf_map_ink_band_for_scale()=): under 1.5 sheet pixels a map pixel only cities, under 3 also hamlets, villages, temples, labyrinths and keeps, then every place; the selected place has a ring and its name beside it (drawn by the view in the skin's font).
 
 * The town
 

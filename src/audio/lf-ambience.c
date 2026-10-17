@@ -371,7 +371,8 @@ lf_ambience_clip_is_ambient(gint clip)
 	for (k = 0; k < G_N_ELEMENTS(cemetery_clips); k++)
 		if (cemetery_clips[k] == clip)
 			return TRUE;
-	return FALSE;
+	/* M8 (U8.8): the animals near the player are ambient too */
+	return lf_animal_sound_is_animal_clip(clip);
 }
 
 LfAmbientPreset

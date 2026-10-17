@@ -447,6 +447,15 @@
 #include "frontend/lf-tutorials.h"
 #include "frontend/lf-dev-console.h"
 #include "ui/windows/frontend/lf-ui-frontend-windows.h"
+/* M8 (U8.8): colour presets, map pins, the way out, the sense pulse and
+ * the lever echo */
+#include "look/lf-colour-grade.h"
+#include "explore/lf-map-pins.h"
+#include "explore/lf-way-out.h"
+#include "explore/lf-dungeon-sense.h"
+#include "ui/windows/explore/lf-ui-explore.h"
+#include "interact/lf-bulletin-board.h"
+#include "audio/lf-animal-sounds.h"
 
 /* M10 (U10.1): the map system */
 #include "map/lf-map-transform.h"

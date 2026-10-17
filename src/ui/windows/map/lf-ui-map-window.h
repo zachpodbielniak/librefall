@@ -58,8 +58,8 @@ G_BEGIN_DECLS
  * @error: return location for a #GError
  *
  * Builds the map window (%LF_UI_MAP_WINDOW_NAME, hidden: a tab strip
- * (World, Region, Town, Dungeon; the tabs the place does not offer
- * dimmed), the sheet (#LfUiMapView over the session's #LfMapModel),
+ * (World, Region, Town, Dungeon; only the tabs the place offers, the
+ * shown one in brackets), the sheet (#LfUiMapView over the session's #LfMapModel),
  * the place filters, the dungeon's style and storey buttons, Travel,
  * the status line) and the held map (%LF_UI_HELD_MAP_NAME).
  * lf_ui_windows_install() calls it.

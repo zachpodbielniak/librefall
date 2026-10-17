@@ -1875,6 +1875,37 @@ collect_automap(LfMapModel *self)
 	}
 }
 
+/* the personal map pins (M8, U8.8): on the world at their location, and
+ * where they resolve in the player's space */
+static void
+collect_pins(
+	LfMapModel *self,
+	LfSession  *session
+){
+	g_autoptr(GPtrArray) pins = NULL;
+	LfMapPins *store;
+	guint i;
+
+	store = lf_map_pins_get_for_session(session);
+	if (store == NULL)
+		return;
+	pins = lf_map_pins_list(store);
+	for (i = 0; pins != NULL && i < pins->len; i++) {
+		const LfMapPin *pin = (const LfMapPin *)g_ptr_array_index(pins, i);
+		g_autoptr(LfMapMarker) marker = NULL;
+		gfloat position[3];
+
+		marker = lf_map_marker_new(LF_MAP_MARKER_PIN, pin->name);
+		marker->id = pin->id;
+		if (pin->map_x >= 0 && pin->map_y >= 0)
+			lf_map_marker_set_map_point(marker, (gdouble)pin->map_x + 0.5, (gdouble)pin->map_y + 0.5);
+		if (lf_map_pins_resolve(store, session, pin->id, position))
+			lf_map_marker_set_position(marker, self->space, position);
+		if (marker->has_map_point || marker->has_position)
+			g_ptr_array_add(self->markers, g_steal_pointer(&marker));
+	}
+}
+
 /* the town's layout: rebuilt only for another location */
 static void
 refresh_town(
@@ -1991,6 +2022,7 @@ lf_map_model_refresh(
 	lf_map_model_clear_markers(self);
 	collect_quests(self, session);
 	collect_automap(self);
+	collect_pins(self, session);
 	for (i = 0; i < self->sources->len; i++) {
 		Source *source = &g_array_index(self->sources, Source, i);
 

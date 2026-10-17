@@ -36,6 +36,8 @@ struct _LfMapCanvas {
 	guint    height;
 	guint8  *pixels;
 	guint    serial;
+	guint8  *paper;       /* the last parchment painted, NULL for none */
+	guint32  paper_seed;
 };
 
 G_DEFINE_FINAL_TYPE(LfMapCanvas, lf_map_canvas, G_TYPE_OBJECT)
@@ -44,6 +46,7 @@ static void
 lf_map_canvas_finalize(GObject *object)
 {
 	g_free(LF_MAP_CANVAS(object)->pixels);
+	g_free(LF_MAP_CANVAS(object)->paper);
 
 	G_OBJECT_CLASS(lf_map_canvas_parent_class)->finalize(object);
 }
@@ -99,6 +102,7 @@ lf_map_canvas_resize(
 	width = CLAMP(width, 1u, LF_MAP_CANVAS_MAX_SIDE);
 	height = CLAMP(height, 1u, LF_MAP_CANVAS_MAX_SIDE);
 	g_free(self->pixels);
+	g_clear_pointer(&self->paper, g_free);
 	self->width = width;
 	self->height = height;
 	self->pixels = (guint8 *)g_malloc0((gsize)width * height * 4u);
@@ -277,6 +281,13 @@ lf_map_canvas_paint_parchment(
 
 	g_return_if_fail(LF_IS_MAP_CANVAS(self));
 
+	/* the same sheet again: copied from the last one (a repaint of a map
+	 * costs its ink, not its paper) */
+	if (self->paper != NULL && self->paper_seed == seed) {
+		memcpy(self->pixels, self->paper, (gsize)self->width * self->height * 4u);
+		self->serial++;
+		return;
+	}
 	cx = (gdouble)self->width * 0.5;
 	cy = (gdouble)self->height * 0.5;
 	for (y = 0; y < self->height; y++) {
@@ -322,6 +333,9 @@ lf_map_canvas_paint_parchment(
 		lf_map_canvas_draw_line(self, x0, y0, x0 + cos(angle) * length, y0 + sin(angle) * length,
 		                        1.0, 0.0, fibre);
 	}
+	g_free(self->paper);
+	self->paper = (guint8 *)g_memdup2(self->pixels, (gsize)self->width * self->height * 4u);
+	self->paper_seed = seed;
 	self->serial++;
 }
 

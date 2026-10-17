@@ -1632,6 +1632,8 @@ lf_ui_windows_install(
 	    !lf_ui_character_windows_install(ui, session, &local) ||
 	    /* M8 (U8.6): the front end's pages, the tutorial popup, the console */
 	    !lf_ui_frontend_windows_install(ui, session, &local) ||
+	    /* M8 (U8.8): the way-out and pin compass marks, the pin's label */
+	    !lf_ui_explore_install(ui, session, &local) ||
 	    /* M10 (U10.1): the one map window and the held map */
 	    !lf_ui_map_window_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
@@ -1934,6 +1936,10 @@ lf_ui_windows_handle_action(
 
 	/* M8 (U8.6): the developer console (Grave) */
 	if (lf_ui_frontend_windows_handle_action(ui, action))
+		return TRUE;
+
+	/* M8 (U8.8): a map pin here (Slash), the dungeon sense (Backslash) */
+	if (lf_ui_explore_handle_action(ui, action))
 		return TRUE;
 
 	/* M10 (U10.1): the map key, the held map, and with ui.map-window

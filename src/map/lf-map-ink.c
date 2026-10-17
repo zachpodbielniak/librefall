@@ -199,6 +199,31 @@ lf_map_ink_place_glyph(LfLocationType location_type)
 	}
 }
 
+guint
+lf_map_ink_place_band(LfLocationType location_type)
+{
+	switch (location_type) {
+	case LF_LOCATION_TYPE_TOWN_CITY:
+		return 0;
+	case LF_LOCATION_TYPE_TOWN_HAMLET:
+	case LF_LOCATION_TYPE_TOWN_VILLAGE:
+	case LF_LOCATION_TYPE_RELIGION_TEMPLE:
+	case LF_LOCATION_TYPE_DUNGEON_LABYRINTH:
+	case LF_LOCATION_TYPE_DUNGEON_KEEP:
+		return 1;
+	default:
+		return 2;
+	}
+}
+
+guint
+lf_map_ink_band_for_scale(gdouble scale)
+{
+	if (!(scale >= LF_MAP_INK_BAND_TOWNS))
+		return 0;
+	return scale >= LF_MAP_INK_BAND_ALL ? 2 : 1;
+}
+
 /* --- the floor plan --- */
 
 static void
@@ -820,18 +845,35 @@ paint_places(
 	const LfMapPlace *places;
 	gint region;
 	gdouble size;
+	gdouble scale;
+	guint band;
+	guint lowest;
 	guint n;
 	guint i;
 
 	places = lf_map_model_get_places(model, &n);
 	region = tab == LF_MAP_TAB_REGION ? lf_map_model_get_region(model) : -1;
-	size = CLAMP(lf_map_transform_get_scale(transform) * 0.9, 2.0, 7.0);
+	scale = lf_map_transform_get_scale(transform);
+	size = CLAMP(scale * 0.9, 2.0, 7.0);
+	/* the band drawn is at least the lowest the shown places reach, so a
+	 * filter without cities still shows its places far out */
+	band = lf_map_ink_band_for_scale(scale);
+	lowest = 2;
+	for (i = 0; places != NULL && i < n && lowest > band; i++) {
+		if (lf_map_model_place_shown(model, i, region))
+			lowest = MIN(lowest, lf_map_ink_place_band(places[i].location_type));
+	}
+	band = MAX(band, lowest);
 	for (i = 0; places != NULL && i < n; i++) {
 		gdouble x;
 		gdouble y;
 		gdouble s;
 
 		if (!lf_map_model_place_shown(model, i, region))
+			continue;
+		/* zoom bands: far out the cities only, closer the towns and the
+		 * great dungeons, close in everything (the selection always) */
+		if ((gint)i != lf_map_model_get_selected(model) && lf_map_ink_place_band(places[i].location_type) > band)
 			continue;
 		lf_map_transform_apply(transform, (gdouble)places[i].map_x + 0.5, (gdouble)places[i].map_y + 0.5,
 		                       &x, &y);

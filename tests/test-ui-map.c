@@ -204,7 +204,22 @@ test_town_tabs(
 	g_assert_false(lf_ui_map_window_click(f->ui, "Dungeon"));
 	g_assert_false(lf_ui_map_window_click(f->ui, "Style"));
 
-	/* the world: both places, the player's pixel */
+	/* a personal map pin (M8) on the dungeon's location shows on the world */
+	{
+		g_autoptr(GError) error = NULL;
+		LfMapPins *pins;
+
+		pins = lf_map_pins_get_for_session(f->session);
+		if (pins == NULL)
+			pins = lf_map_pins_attach(f->session);
+		g_assert_cmpuint(lf_map_pins_add(pins, "Crypt", LF_TS_DUNGEON_X, LF_TS_DUNGEON_Y, NULL, NULL, &error), >, 0);
+		g_assert_no_error(error);
+		g_assert_true(lf_map_model_refresh(model, f->session));
+		g_assert_cmpuint(lf_map_model_count_markers(model, LF_MAP_MARKER_PIN, LF_MAP_TAB_WORLD), ==, 1);
+		g_assert_cmpuint(lf_map_model_count_markers(model, LF_MAP_MARKER_PIN, LF_MAP_TAB_REGION), ==, 1);
+	}
+
+	/* the world: every place, the player's pixel, the pin */
 	g_assert_true(lf_ui_map_window_click(f->ui, "World"));
 	g_assert_cmpint(lf_map_model_get_tab(model), ==, LF_MAP_TAB_WORLD);
 	/* the fixture's three locations, all revealed */
@@ -214,6 +229,7 @@ test_town_tabs(
 	g_assert_false(shown(f, "MapWindowTravel"));
 	canvas = lf_ui_map_window_get_canvas(f->ui);
 	g_assert_cmpuint(inked(canvas, LF_MAP_INK_PLAYER, 12), >, 0);
+	g_assert_cmpuint(inked(canvas, LF_MAP_INK_PIN, 12), >, 0);
 
 	/* zoomed in, a click on the dungeon's dot selects it */
 	key(f, "+");

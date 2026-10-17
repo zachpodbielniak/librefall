@@ -401,6 +401,20 @@ lf_talk_manager_restore_state(
 	GError        **error
 );
 
+/**
+ * lf_talk_manager_get_bulletin_news:
+ * @self: an #LfTalkManager
+ *
+ * M8 (U8.8): the news a town's bulletin board shows (Daggerfall Unity's
+ * GetNewsOrRumorsForBulletinBoard): the first general rumour of the
+ * current region, sign messages included, its macros expanded.
+ *
+ * Returns: (transfer full) (nullable): the text, %NULL when the board
+ *   has nothing posted
+ */
+gchar *
+lf_talk_manager_get_bulletin_news(LfTalkManager *self);
+
 G_END_DECLS
 
 #endif /* LF_TALK_MANAGER_H */
