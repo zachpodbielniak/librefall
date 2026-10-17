@@ -23,6 +23,7 @@
 
 #include "librefall.h"
 #include "scripting/lf-script-api-private.h"
+#include "scripting/lf-script-api-gear-private.h"
 
 /* =========================================================================
  * Helpers
@@ -651,5 +652,7 @@ const LfHostFunction lf_script_api_items_functions[] = {
 	{ "lf_items_take", host_items_take },
 	{ "lf_items_take_all", host_items_take_all },
 	{ "lf_items_drop", host_items_drop },
+	/* M11 (U11.1): tiers and affixes (lf-script-api-gear.c) */
+	LF_SCRIPT_GEAR_ITEMS_FUNCTIONS,
 	{ NULL, NULL }
 };

@@ -1220,6 +1220,64 @@ test_session(void)
 	}
 	lf_hook_bus_disconnect(lf_session_get_hooks(session), handler);
 
+	/* lf.gear and the lf.items accessors from Lua */
+	if (lrg_scripting_manager_is_available(lrg_scripting_manager_get_default(), LRG_SCRIPT_LANGUAGE_LUA)) {
+		g_autoptr(LfModHost) host = NULL;
+		g_autoptr(GError) error = NULL;
+		g_autofree gchar *dir = NULL;
+		g_autofree gchar *path = NULL;
+		g_autofree gchar *owner = NULL;
+		GValue value = G_VALUE_INIT;
+		LrgScripting *scripting;
+		static const gchar source[] =
+			"assert(lf.gear.enabled())\n"
+			"local blade = lf.gear.legendary('emberfang', 12)\n"
+			"assert(lf.items.tier(blade) == 'legendary')\n"
+			"assert(lf.items.legendary(blade) == 'emberfang')\n"
+			"assert(lf.items.item_level(blade) == 12)\n"
+			"assert(lf.items.affix_total(blade, 'damage') == 40)\n"
+			"assert(lf.items.affix_total(blade, 'attribute', 'strength') == 8)\n"
+			"assert(string.find(lf.items.affixes(blade), 'damage keen %- 40 legendary', 1, false))\n"
+			"assert(lf.items.sockets(blade) == 'empty,empty,empty')\n"
+			"assert(string.find(lf.items.describe(blade), 'Legendary'))\n"
+			"assert(lf.items.tier_color('epic') == '#a335ee')\n"
+			"assert(not lf.items.locked(blade))\n"
+			"assert(lf.items.locked(blade, true))\n"
+			"assert(not pcall(lf.gear.salvage, blade))\n"
+			"assert(lf.items.locked(blade, false) == false)\n"
+			"assert(lf.gear.scry_cost(blade) > 0)\n"
+			"assert(lf.gear.codex_record(blade))\n"
+			"assert(lf.gear.codex_seen('legendary') == 1)\n"
+			"assert(lf.gear.codex_legendaries() == 'emberfang')\n"
+			"assert(lf.gear.threshold('rare', 10, 'corpse') == 78)\n"
+			"assert(lf.gear.drought(9) == 9)\n"
+			"assert(lf.gear.drought_bonus() == 120)\n"
+			"assert(lf.gear.roll_tier(5, 'treasure') ~= nil)\n"
+			"local gained = lf.gear.disenchant(blade)\n"
+			"assert(gained == math.floor(25 * 22 / 10))\n"
+			"assert(lf.gear.essence() == gained)\n"
+			"assert(not pcall(lf.items.tier, blade))\n"
+			"assert(not pcall(lf.items.tier_color, 'mythic'))\n"
+			"assert(lf.gear.available('salvage'))\n"
+			"assert(not lf.gear.available('lift-curse'))\n"
+			"assert(not pcall(lf.gear.banner))\n"
+			"ok = true\n";
+
+		dir = g_build_filename(g_get_user_data_dir(), "scripts", NULL);
+		g_assert_cmpint(g_mkdir_with_parents(dir, 0700), ==, 0);
+		path = g_build_filename(dir, "gear.lua", NULL);
+		g_assert_true(g_file_set_contents(path, source, -1, &error));
+		host = lf_mod_host_new(world.config, world.hooks, NULL);
+		lf_mod_host_set_session(host, session);
+		owner = lf_mod_host_load_script_file(host, path, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(owner);
+		scripting = LRG_SCRIPTING(lf_mod_host_get_scripting(host, owner));
+		g_assert_true(lrg_scripting_get_global(scripting, "ok", &value, &error));
+		g_assert_true(g_value_get_boolean(&value));
+		g_value_unset(&value);
+	}
+
 	g_clear_object(&session);
 	lf_ts_world_teardown(&world);
 }

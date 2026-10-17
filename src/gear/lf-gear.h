@@ -645,6 +645,24 @@ lf_gear_can_part_with(
 	GError **error
 );
 
+/**
+ * lf_gear_service_available:
+ * @self: an #LfGear
+ * @service: "lock", "junk", "socket", "reforge", "salvage", "disenchant"
+ *   (anywhere), "hone" (in a weapon smith's or an armorer's), "scry" (in a
+ *   guild hall), "lift-curse" (in a temple), "sell-junk" (in a shop)
+ *
+ * Where the windows offer a service.  A gear state without a session
+ * offers everything; the C and script calls do not ask.
+ *
+ * Returns: %TRUE when the player's place offers @service
+ */
+gboolean
+lf_gear_service_available(
+	LfGear      *self,
+	const gchar *service
+);
+
 /* --- the fold --- */
 
 /**

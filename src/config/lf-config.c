@@ -354,7 +354,9 @@ static const DefaultBinding default_bindings[] = {
 	/* M8 (U8.8): a map pin where the player stands, the dungeon sense
 	 * pulse (only with explore.sense-pulse) */
 	{ "map-pin",                  { "Slash", NULL } },
-	{ "sense-pulse",              { "Backslash", NULL } }
+	{ "sense-pulse",              { "Backslash", NULL } },
+	/* M11 (U11.1): the loot codex (with loot.tiers) */
+	{ "loot-codex",               { "Apostrophe", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */

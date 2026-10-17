@@ -460,6 +460,7 @@
 /* M11 (U11.1): gear tiers */
 #include "gear/lf-gear-table.h"
 #include "gear/lf-gear.h"
+#include "ui/windows/gear/lf-ui-gear.h"
 
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"

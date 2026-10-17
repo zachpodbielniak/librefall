@@ -1609,6 +1609,45 @@ lf_gear_collect_junk(
 	return junk;
 }
 
+gboolean
+lf_gear_service_available(
+	LfGear      *self,
+	const gchar *service
+){
+	static const gchar * const anywhere[] = {
+		"lock", "junk", "socket", "reforge", "salvage", "disenchant", NULL
+	};
+	LfWorld *world;
+	gint type;
+
+	g_return_val_if_fail(LF_IS_GEAR(self), FALSE);
+
+	if (service == NULL)
+		return FALSE;
+	if (g_strv_contains(anywhere, service))
+		return TRUE;
+	if (strcmp(service, "hone") != 0 && strcmp(service, "scry") != 0 &&
+	    strcmp(service, "lift-curse") != 0 && strcmp(service, "sell-junk") != 0)
+		return FALSE;
+	if (self->session == NULL)
+		return TRUE;
+	world = lf_session_get_world(self->session);
+	type = -1;
+	if (world == NULL || !lf_world_get_interior(world, NULL, &type))
+		return FALSE;
+	if (strcmp(service, "hone") == 0)
+		return type == LF_BUILDING_TYPE_WEAPON_SMITH || type == LF_BUILDING_TYPE_ARMORER;
+	if (strcmp(service, "scry") == 0)
+		return type == LF_BUILDING_TYPE_GUILD_HALL;
+	if (strcmp(service, "lift-curse") == 0)
+		return type == LF_BUILDING_TYPE_TEMPLE;
+	/* sell-junk: anywhere that trades */
+	return type == LF_BUILDING_TYPE_ALCHEMIST || type == LF_BUILDING_TYPE_ARMORER ||
+	       type == LF_BUILDING_TYPE_BOOKSELLER || type == LF_BUILDING_TYPE_CLOTHING_STORE ||
+	       type == LF_BUILDING_TYPE_GEM_STORE || type == LF_BUILDING_TYPE_GENERAL_STORE ||
+	       type == LF_BUILDING_TYPE_PAWN_SHOP || type == LF_BUILDING_TYPE_WEAPON_SMITH;
+}
+
 /* --- the fold --- */
 
 void
