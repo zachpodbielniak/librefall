@@ -130,6 +130,15 @@ On a Daedra Prince's summoning day, a summoner (Mages Guild, temples, witches co
 - *A brighter look*: the Look page of the options (=colour.preset=: bright, soft, vivid) brightens the view and lights dungeons and nights so a torch is not needed ([[file:../look/colour.org][look/colour.org]]).
 - *Bulletin boards* in town streets show the town's name and the news posted there; the bookshelves of libraries, and of guild halls and temples for members of rank, lend their books to read ([[file:../interact/bulletin-boards.org][interact/bulletin-boards.org]], [[file:../economy/furniture.org][economy/furniture.org]]).
 
+* Horses and wagons (M10)
+
+With =steeds.enabled= your horse and wagon are in the world ([[file:../steeds/00_index.org][steeds/]]):
+
+- *Owning*: buy horses (in seven coats) at a town's *stable* and a cart, a wagon or a caravan at its *wagon yard*: both stand beside the tavern of every town, a horse beside a haystack and a signpost beside a log pile; activate them to trade.  A horse or cart bought the classic way becomes yours too.  The first horse and wagon are the ones you ride (the transport window, T, works as before); the holdings window (Apostrophe) shows them all and switches which one you ride.
+- *Following*: when you dismount, your horse stands beside you and follows (the wagon behind it); park a steed in the holdings window and it waits; CapsLock calls parked steeds within 400 m.  You can only mount a horse standing near you.  Following steeds come with you when you fast travel; parked and stabled ones stay.
+- *Care*: horses tire as you ride, hunger over three days and grow attached the more you ride and feed them; a tired, hungry or neglected horse is slower.  Feed one at a stable (25 gold: fed and rested), with plant ingredients (=lf.steeds.feed=), or leave it at a stable where it is cared for while you are away.
+- *Wagons*: a cart carries 400 kg and is quick, the wagon Daggerfall's 750 kg, the caravan 1500 kg at a slow pace.  Wagons wear as they travel and are slower when worn; a broken wagon must be mended at a wagon yard.  Step into your caravan (activate it, or Enter in the holdings window) to reach its load from inside.
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

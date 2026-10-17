@@ -82,6 +82,15 @@ struct _LfTransport {
 
 	/* the save section was restored during the running load */
 	gboolean         restored;
+
+	/* M10 (U10.3): the steeds' rules, set at run time and never saved:
+	 * riding speed scales (horse, cart), the wagon's weight limit, the
+	 * check consulted before mounting and opening the wagon */
+	gfloat               ride_scale[2];
+	gdouble              wagon_limit;
+	LfTransportCheckFunc check_func;
+	gpointer             check_data;
+	GDestroyNotify       check_destroy;
 };
 
 G_DEFINE_FINAL_TYPE(LfTransport, lf_transport, G_TYPE_OBJECT)
@@ -125,6 +134,7 @@ lf_transport_dispose(GObject *object)
 	if (self->session != NULL)
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 	self->session = NULL;
+	lf_transport_set_check_func(self, NULL, NULL, NULL);
 	G_OBJECT_CLASS(lf_transport_parent_class)->dispose(object);
 }
 
@@ -163,6 +173,9 @@ lf_transport_init(LfTransport *self)
 	origin[2] = 0.0f;
 	self->hook_ids = g_array_new(FALSE, FALSE, sizeof(guint));
 	self->mode = LF_TRANSPORT_MODE_FOOT;
+	self->ride_scale[0] = 1.0f;
+	self->ride_scale[1] = 1.0f;
+	self->wagon_limit = LF_TRANSPORT_WAGON_KG_LIMIT;
 	self->wagon = lf_container_new(LF_CONTAINER_KIND_HOUSE_CONTAINER, LF_TRANSPORT_WAGON_LOAD_ID,
 	                               origin);
 	lf_container_set_name(self->wagon, "Wagon");
@@ -228,6 +241,27 @@ owned_ship(LfTransport *self)
 	return lf_bank_get_ship(lf_economy_get_bank(economy));
 }
 
+/* the steeds' check (M10, U10.3); no check has no opinion */
+static LfHookDecision
+run_check(
+	LfTransport  *self,
+	const gchar  *what,
+	GError      **error
+){
+	g_autoptr(GError) local = NULL;
+	LfHookDecision decision;
+
+	if (self->check_func == NULL)
+		return LF_HOOK_DECISION_NO_OPINION;
+	decision = self->check_func(self, what, &local, self->check_data);
+	if (decision == LF_HOOK_DECISION_DENY) {
+		if (local == NULL)
+			local = g_error_new(LF_ERROR, LF_ERROR_NOT_ALLOWED, "Your %s is not here.", what);
+		g_propagate_error(error, g_steal_pointer(&local));
+	}
+	return decision;
+}
+
 /* the motor follows the mode (PlayerMotor.IsRiding) */
 static void
 apply_motor(LfTransport *self)
@@ -240,12 +274,7 @@ apply_motor(LfTransport *self)
 	motor = lf_session_get_player_motor(self->session);
 	if (motor == NULL)
 		return;
-	if (self->mode == LF_TRANSPORT_MODE_HORSE)
-		base = LF_TRANSPORT_HORSE_RIDE_BASE;
-	else if (self->mode == LF_TRANSPORT_MODE_CART)
-		base = LF_TRANSPORT_CART_RIDE_BASE;
-	else
-		base = 0.0f;
+	base = lf_transport_get_ride_base(self, self->mode);
 	lf_player_motor_set_ride_base(motor, base);
 }
 
@@ -592,6 +621,10 @@ lf_transport_set_mode(
 		            "You cannot change your transportation indoors.");
 		return FALSE;
 	}
+	if ((mode == LF_TRANSPORT_MODE_HORSE || mode == LF_TRANSPORT_MODE_CART) &&
+	    run_check(self, mode == LF_TRANSPORT_MODE_HORSE ? "horse" : "cart", error) ==
+	    LF_HOOK_DECISION_DENY)
+		return FALSE;
 	switch (mode) {
 	case LF_TRANSPORT_MODE_HORSE:
 		if (!lf_transport_has_horse(self)) {
@@ -733,6 +766,7 @@ lf_transport_can_access_wagon(
 	LfTransport  *self,
 	GError      **error
 ){
+	LfHookDecision decision;
 	LfSpace space;
 
 	g_return_val_if_fail(LF_IS_TRANSPORT(self), FALSE);
@@ -742,6 +776,12 @@ lf_transport_can_access_wagon(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "You have no wagon.");
 		return FALSE;
 	}
+	/* M10 (U10.3): the steeds decide where the wagon stands */
+	decision = run_check(self, "wagon", error);
+	if (decision == LF_HOOK_DECISION_DENY)
+		return FALSE;
+	if (decision == LF_HOOK_DECISION_ALLOW)
+		return TRUE;
 	space = current_space(self);
 	if (space == LF_SPACE_INTERIOR) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "Your wagon is outside.");
@@ -784,7 +824,7 @@ lf_transport_wagon_can_hold(
 	}
 	load = lf_item_collection_get_weight(lf_container_get_items(self->wagon));
 	weight = (gdouble)lf_item_get_weight(item) * (gdouble)MAX(lf_item_get_stack_count(item), 1);
-	if (load + weight > LF_TRANSPORT_WAGON_KG_LIMIT) {
+	if (load + weight > self->wagon_limit) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "Your wagon is full.");
 		return FALSE;
 	}
@@ -978,4 +1018,115 @@ lf_transport_restore_state(
 	/* a riding mode without its animal walks */
 	on_inventory_changed(NULL, self);
 	return TRUE;
+}
+
+/* --- M10 (U10.3): the steeds' rules --- */
+
+gfloat
+lf_transport_get_ride_base(
+	LfTransport     *self,
+	LfTransportMode  mode
+){
+	g_return_val_if_fail(LF_IS_TRANSPORT(self), 0.0f);
+
+	if (mode == LF_TRANSPORT_MODE_HORSE)
+		return LF_TRANSPORT_HORSE_RIDE_BASE * self->ride_scale[0];
+	if (mode == LF_TRANSPORT_MODE_CART)
+		return LF_TRANSPORT_CART_RIDE_BASE * self->ride_scale[1];
+	return 0.0f;
+}
+
+gfloat
+lf_transport_get_ride_speed(
+	LfTransport     *self,
+	LfTransportMode  mode
+){
+	LfPlayerMotor *motor;
+	gint attribute;
+
+	g_return_val_if_fail(LF_IS_TRANSPORT(self), 0.0f);
+
+	motor = self->session != NULL ? lf_session_get_player_motor(self->session) : NULL;
+	attribute = motor != NULL ? lf_player_motor_get_speed_attribute(motor) :
+	            LF_PLAYER_MOTOR_DEFAULT_SPEED_ATTRIBUTE;
+	if (mode != LF_TRANSPORT_MODE_HORSE && mode != LF_TRANSPORT_MODE_CART)
+		return motor != NULL ? lf_player_motor_get_speed(motor, LF_MOTOR_STATE_WALK) :
+		       ((gfloat)attribute + 150.0f) / LF_TRANSPORT_SPEED_UNIT_RATIO;
+	return ((gfloat)attribute + lf_transport_get_ride_base(self, mode)) / LF_TRANSPORT_SPEED_UNIT_RATIO;
+}
+
+void
+lf_transport_set_ride_scale(
+	LfTransport     *self,
+	LfTransportMode  mode,
+	gfloat           scale
+){
+	gint index;
+
+	g_return_if_fail(LF_IS_TRANSPORT(self));
+	g_return_if_fail(mode == LF_TRANSPORT_MODE_HORSE || mode == LF_TRANSPORT_MODE_CART);
+
+	index = mode == LF_TRANSPORT_MODE_HORSE ? 0 : 1;
+	if (!isfinite(scale) || scale <= 0.0f)
+		scale = 1.0f;
+	scale = CLAMP(scale, 0.05f, 4.0f);
+	if (self->ride_scale[index] == scale)
+		return;
+	self->ride_scale[index] = scale;
+	/* a rider feels the change at once */
+	if (self->mode == mode)
+		apply_motor(self);
+}
+
+gfloat
+lf_transport_get_ride_scale(
+	LfTransport     *self,
+	LfTransportMode  mode
+){
+	g_return_val_if_fail(LF_IS_TRANSPORT(self), 1.0f);
+
+	if (mode == LF_TRANSPORT_MODE_HORSE)
+		return self->ride_scale[0];
+	if (mode == LF_TRANSPORT_MODE_CART)
+		return self->ride_scale[1];
+	return 1.0f;
+}
+
+void
+lf_transport_set_wagon_kg_limit(
+	LfTransport *self,
+	gdouble      kg
+){
+	g_return_if_fail(LF_IS_TRANSPORT(self));
+
+	self->wagon_limit = isfinite(kg) && kg > 0.0 ? kg : LF_TRANSPORT_WAGON_KG_LIMIT;
+}
+
+gdouble
+lf_transport_get_wagon_kg_limit(LfTransport *self)
+{
+	g_return_val_if_fail(LF_IS_TRANSPORT(self), LF_TRANSPORT_WAGON_KG_LIMIT);
+
+	return self->wagon_limit;
+}
+
+void
+lf_transport_set_check_func(
+	LfTransport          *self,
+	LfTransportCheckFunc  func,
+	gpointer              user_data,
+	GDestroyNotify        destroy
+){
+	GDestroyNotify old_destroy;
+	gpointer old_data;
+
+	g_return_if_fail(LF_IS_TRANSPORT(self));
+
+	old_destroy = self->check_destroy;
+	old_data = self->check_data;
+	self->check_func = func;
+	self->check_data = user_data;
+	self->check_destroy = destroy;
+	if (old_destroy != NULL)
+		old_destroy(old_data);
 }

@@ -813,6 +813,11 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_FEATURES_WINDOW_NAME;
 	case LF_UI_WINDOW_KIND_TUTORIAL:
 		return LF_UI_TUTORIAL_POPUP_NAME;
+	/* M10 (U10.3) */
+	case LF_UI_WINDOW_KIND_STEED_YARD:
+		return LF_UI_STEED_YARD_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_HOLDINGS:
+		return LF_UI_HOLDINGS_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1556,7 +1561,9 @@ lf_ui_windows_install(
 		/* M8 (U8.6) */
 		LF_UI_PROFILES_WINDOW_NAME, LF_UI_MODS_WINDOW_NAME, LF_UI_TUTORIALS_WINDOW_NAME,
 		LF_UI_GALLERY_WINDOW_NAME, LF_UI_FEATURES_WINDOW_NAME, LF_UI_TUTORIAL_POPUP_NAME,
-		LF_UI_CONSOLE_NAME
+		LF_UI_CONSOLE_NAME,
+		/* M10 (U10.3) */
+		LF_UI_STEED_YARD_WINDOW_NAME, LF_UI_HOLDINGS_WINDOW_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -1628,7 +1635,9 @@ lf_ui_windows_install(
 	    /* M8 (U8.6): the front end's pages, the tutorial popup, the console */
 	    !lf_ui_frontend_windows_install(ui, session, &local) ||
 	    /* M8 (U8.8): the way-out and pin compass marks, the pin's label */
-	    !lf_ui_explore_install(ui, session, &local)) {
+	    !lf_ui_explore_install(ui, session, &local) ||
+	    /* M10 (U10.3): the merchant yard and the holdings windows */
+	    !lf_ui_steeds_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1933,6 +1942,10 @@ lf_ui_windows_handle_action(
 
 	/* M8 (U8.8): a map pin here (Slash), the dungeon sense (Backslash) */
 	if (lf_ui_explore_handle_action(ui, action))
+		return TRUE;
+
+	/* M10 (U10.3): the holdings (Apostrophe), the call (N) */
+	if (lf_ui_steeds_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

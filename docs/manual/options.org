@@ -329,6 +329,18 @@ The exploration aids ([[file:../explore/00_index.org][explore/]]); off in a plai
 | =explore.lever-echo= | =false= | boolean | When a lever or switch is used, mark what it moved (through walls) and say where (M8) |
 | =explore.lever-echo-seconds= | =5= | 0.5 .. 60 | Seconds the lever echo's marks show (M8) |
 
+** =steeds=
+
+Owned horses and wagons ([[file:../steeds/00_index.org][steeds/]]); off in a plain run.  The four switches are in the front end's features pane.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =steeds.enabled= | =false= | boolean | Your horse and wagon walk the world: they follow you or wait where you leave them, need care (stamina, hunger, bond), come in coats and three wagon sizes (the large one a caravan to step into), wear with distance, and are bought, fed, stabled and mended at the towns' stables and wagon yards (M10) |
+| =steeds.follow= | =true= | boolean | When you dismount your steeds follow you (false: they wait where you got off until called) (M10) |
+| =steeds.follow-distance= | =3.5= | 1.5 .. 20 | Metres behind you a following horse keeps (the wagon a little more) (M10) |
+| =steeds.care= | =true= | boolean | Horses tire, hunger and bond with you on game time, and a tired, hungry or neglected horse is slower (false: they never change) (M10) |
+| =steeds.yards= | =true= | boolean | A stable and a wagon yard beside every town's tavern, placed through the world data (needs =mods.world-data=) (M10) |
+
 ** =saves=
 
 Where saves go and when the game saves by itself ([[file:saves.org][saves.org]]).

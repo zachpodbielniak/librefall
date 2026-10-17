@@ -512,6 +512,91 @@ lf_world_clear_dungeon_layout_pins(LfWorld *self);
 gboolean
 lf_world_take_dungeon_layout_changed(LfWorld *self);
 
+/* --- M10 (U10.3): interiors built by their owners ----------------------- */
+
+/**
+ * LfWorldCustomInteriorFunc:
+ * @world: the #LfWorld
+ * @key: the interior's key ("PREFIX" or "PREFIX:REST", as given to
+ *   lf_world_enter_custom_interior() or read from a save)
+ * @out_record: (out): the building subrecord of the returned block to lay
+ *   out (0 when not set)
+ * @out_name: (out) (transfer full) (optional): the name the interior's
+ *   stand-in location reports ("Caravan"); the prefix when not set
+ * @error: return location for a #GError
+ * @user_data: the data given to lf_world_set_custom_interior_func()
+ *
+ * Builds the RMB block of a custom interior.  Called on entry and when a
+ * save made inside is loaded, so the block must follow from @key alone.
+ *
+ * Returns: (transfer full) (nullable): the block, or %NULL with @error
+ */
+typedef LfRmbBlock *(*LfWorldCustomInteriorFunc) (LfWorld      *world,
+                                                  const gchar  *key,
+                                                  guint        *out_record,
+                                                  gchar       **out_name,
+                                                  GError      **error,
+                                                  gpointer      user_data);
+
+/**
+ * lf_world_set_custom_interior_func:
+ * @self: an #LfWorld
+ * @prefix: the keys' prefix (no ':')
+ * @func: (nullable) (scope notified) (closure user_data) (destroy destroy): the builder,
+ *   %NULL to remove it
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data when replaced or removed
+ *
+ * Registers the builder of the interiors whose keys start with @prefix
+ * (a wagon's caravan registers "caravan").
+ */
+void
+lf_world_set_custom_interior_func(
+	LfWorld                    *self,
+	const gchar                *prefix,
+	LfWorldCustomInteriorFunc   func,
+	gpointer                    user_data,
+	GDestroyNotify              destroy
+);
+
+/**
+ * lf_world_enter_custom_interior:
+ * @self: an #LfWorld
+ * @key: the interior's key; its prefix names the builder
+ * @error: return location for a #GError
+ *
+ * Enters an interior that belongs to no location of the maps: the
+ * builder's block is laid out like a building's
+ * (lf_interior_builder_build()), the player lands at its start marker
+ * (else its first door) facing away from the door.  The space is
+ * %LF_SPACE_INTERIOR with no building type (-1) and a stand-in location
+ * named by the builder at the player's map pixel and its region, so the
+ * interior hooks fire as for a building.  Entered from the exterior, the
+ * way back is where the player stood; its doors and
+ * lf_world_exit_interior() lead there.  The world's save records @key
+ * ("custom-interior"), so a load rebuilds the interior with the same
+ * builder (registered before the load).
+ *
+ * Returns: %TRUE on success; %LF_ERROR_NOT_FOUND without a builder for
+ *   the prefix or without an enter marker, else the builder's error
+ */
+gboolean
+lf_world_enter_custom_interior(
+	LfWorld      *self,
+	const gchar  *key,
+	GError      **error
+);
+
+/**
+ * lf_world_get_custom_interior:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none) (nullable): the key of the custom interior
+ *   the player is in, %NULL elsewhere
+ */
+const gchar *
+lf_world_get_custom_interior(LfWorld *self);
+
 G_END_DECLS
 
 #endif /* LF_WORLD_H */

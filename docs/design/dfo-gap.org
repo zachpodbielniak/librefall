@@ -122,12 +122,12 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Portal Stone | =Portal-Stone= | missing | MIT | - (party follow: server) | S | 10 |
 | Travel view (lifted camera, click-to-route, far places) | =Travel-View= | missing | MIT | lrg (LOD past the grid) | L | 10 |
 | Gate carriages selling fares (Immersive Travel) | =Immersive-Travel= | missing | re-derive | wdr | M | 10 |
-| Horse and cart following in the world | =Horse-Cart-And-Cargo= | missing: riding mode and wagon inventory only | re-derive | art | M | 10 |
-| Horse care (stamina, hunger, bond) | =Horse-Care= | missing | MIT | - | M | 10 |
-| Horse coats | =Horse-Coats= | missing | MIT | - | S | 10 |
-| Three wagons, enterable caravan, rope harness | =Wagons= | missing | MIT (models: confirm) | art, lrg (ropes) | L | 10 |
-| Wagon upkeep | =Wagon-Upkeep= | missing | MIT | - | S | 10 |
-| Merchant yards (stable, wagon yard per town) | =Merchant-Yards= | missing | MIT | art, wdr | M | 10 |
+| Horse and cart following in the world | =Horse-Cart-And-Cargo= | done (U10.3, =LfSteeds=: follow, park, call; horses from the player's art, wagons as placeholder boxes; [[file:../steeds/steeds.org][steeds/steeds.org]]) | re-derive | art | M | 10 |
+| Horse care (stamina, hunger, bond) | =Horse-Care= | done (U10.3: care on game time, neglect slows the horse) | MIT | - | M | 10 |
+| Horse coats | =Horse-Coats= | done (U10.3: seven palette recolours) | MIT | - | S | 10 |
+| Three wagons, enterable caravan, rope harness | =Wagons= | partial (U10.3: three sizes, the caravan's inside from the ship's hold; no rope harness, placeholder models) | MIT (models: confirm) | art, lrg (ropes) | L | 10 |
+| Wagon upkeep | =Wagon-Upkeep= | done (U10.3: wear per km, mending at wagon yards) | MIT | - | S | 10 |
+| Merchant yards (stable, wagon yard per town) | =Merchant-Yards= | done (U10.3: beside every tavern through the world-data layer; [[file:../steeds/yards.org][steeds/yards.org]]) | MIT | art, wdr | M | 10 |
 | Holdings tab (mounts, carts, ships) | =Holdings=, =fleet.js= | missing | MIT | - | M | 10 |
 | Wagon Warden | =Wagon-Warden= | missing | MIT | server | S | 18 |
 | Traveller marks, region hubs | =travellerMarks.js=, =regionHubs.js= | missing | MIT | server | S | 16 |

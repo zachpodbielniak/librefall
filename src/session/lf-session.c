@@ -1731,6 +1731,9 @@ create_m7(LfSession *self)
 	lf_bulletin_boards_attach(self);
 	lf_animal_sounds_attach(self);
 	lf_book_catalog_attach_naming(self);
+	/* M10 (U10.3): owned horses and wagons (save section "steeds"),
+	 * the caravan's interior, the merchant yards (steeds.*) */
+	lf_steeds_attach(self);
 }
 
 /*

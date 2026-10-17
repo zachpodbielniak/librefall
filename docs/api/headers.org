@@ -641,3 +641,5 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =world/lf-world-time.h= | [[file:../world/terrain.org][world/terrain.org]] |
 | =world/lf-location-alerts.h= | [[file:../world/location-alerts.org][world/location-alerts.org]] |
 | =worlddata/lf-world-data.h= | [[file:../mods/world-data.org][mods/world-data.org]] |
+| =steeds/lf-steeds.h= | [[file:../steeds/steeds.org][steeds/steeds.org]] |
+| =ui/windows/steeds/lf-ui-steeds.h= | [[file:../steeds/windows.org][steeds/windows.org]] |

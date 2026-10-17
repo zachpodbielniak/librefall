@@ -1,0 +1,29 @@
+#+title: The caravan's inside
+#+description: The large wagon's interior (M10 U10.3): LfWorld's custom interiors, the block built from Daggerfall's ship's hold, saves made inside
+#+authors: Zach Podbielniak
+#+categories: librefall steeds m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Entering
+
+The large wagon (=LF_WAGON_SIZE_LARGE=) has an inside.  Standing within =LF_STEED_REACH= of the active caravan outside (not riding it), the player steps in by activating while looking at it, by the holdings window's Enter button or with =lf_steeds_enter_caravan()= (=lf.steeds.enter_caravan()=).  Inside, the wagon's load is in reach (the transport's check allows the wagon there), the space is an ordinary interior (the player walks, rests, saves) and its door leads back out to where the player stood beside the wagon.
+
+* Custom interiors (LfWorld)
+
+The caravan is the first user of LfWorld's /custom interiors/ ([[file:../world/spaces.org][world/spaces.org]]): an interior that belongs to no location of the maps.
+
+- =lf_world_set_custom_interior_func(world, "caravan", func, ...)= registers a builder for the keys starting with "caravan"; the steeds register theirs when they attach;
+- =lf_world_enter_custom_interior(world, "caravan:ID", error)= asks the builder for an RMB block and a building record, lays it out with the interior builder, lands on its start marker facing away from the door and, from the exterior, keeps where the player stood as the way back.  The space is =LF_SPACE_INTERIOR= with no building type (-1) and a stand-in location named by the builder ("Caravan") at the player's map pixel and region, so the interior hooks (=interior-enter=, =interior-exit=) and the space key (="interior:custom:caravan:ID"=) work as for a building;
+- =lf_world_get_custom_interior()= names the interior the player is in;
+- the world's save adds ="custom-interior"= (the key) to an interior's state; a load gives the key to the builder again (registered before the load), so a save made inside the caravan loads inside it.  Saves without the key load as before; no conversion step is needed.
+
+* The block
+
+=lf_steeds_build_caravan_block()= builds a one-building block named =LFCARAVN.RMB= from the player's own BLOCKS.BSA at run time: the interior models, flats and markers of the small ship's hold (the ship building of =SHIPAA00.RMB=: a wooden room with its door, start marker and lights), without its people.  An archive without that block (a mod's world, the tests' synthetic data) gives the smallest building interior it has.  Nothing is stored or redistributed.
+
+* Not yet
+
+- One inside for every caravan: the hold's furniture does not show the wagon's load, and the inside is the same for every caravan.
+- The caravan cannot be entered while ridden or from a dungeon.

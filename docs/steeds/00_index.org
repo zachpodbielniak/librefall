@@ -1,0 +1,14 @@
+#+title: Steeds and wagons
+#+description: The owned horses and wagons of M10 (U10.3): following, care, coats, wagon sizes and upkeep, the caravan, the merchant yards, the holdings window
+#+authors: Zach Podbielniak
+#+categories: librefall steeds m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+The steeds arrived in M10 (unit U10.3, [[file:../design/m10-contract.org][m10-contract.org]]).  They are re-derived from the described behaviour of Daggerfall Online's "Horse Cart and Cargo" vendor mod, whose only licence is a permission granted to its packager: no code, art or text of it is used ([[file:../licenses.org][licenses.org]]).  Everything is off unless =steeds.enabled= is on; Daggerfall's own transport (the horse and cart items, the transport window, the wagon, [[file:../travel/transport.org][travel/transport.org]]) stays and the steeds build on it.
+
+- [[file:steeds.org][steeds.org]]: =LfSteeds= and =LfSteed=: owning (the transport items), following and parking, the call, care on game time, the riding speed, coats, wagon sizes, cargo and upkeep, fast travel, the save section =steeds=, the presentation, scripts
+- [[file:yards.org][yards.org]]: the merchant yards: a stable and a wagon yard beside every town's tavern through the world-data layer, their posts, offers and prices
+- [[file:caravan.org][caravan.org]]: the large wagon's inside: LfWorld's custom interiors, the block built from the ship's hold, saves made inside
+- [[file:windows.org][windows.org]]: the yard window, the holdings window (Steeds and Cargo tabs), the keys

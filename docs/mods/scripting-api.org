@@ -764,6 +764,33 @@ World-data overrides from scripts, registered under the calling mod and ranked w
 | =dump_building(block, record [, format])= | text | one building as a =NAME.RMB-I-buildingN= file; needs a world |
 | =location_index(region, name)= | index or -1 | Daggerfall Unity's =GetNewDFLocationIndex=: where a (new) location landed; needs a world |
 
+** lf.steeds (=src/scripting/lf-script-api-steeds.c=, M10 U10.3; [[file:../steeds/00_index.org][steeds/]])
+
+Owned horses and wagons.  The model functions need a session (headless too) and, to change anything, =steeds.enabled=; the window functions need the windowed game (=LF_ERROR_UNSUPPORTED= headless).  Kinds (=horse=, =wagon=), coats (=bay=, =chestnut=, =black=, =grey=, =white=, =dun=, =palomino=), sizes (=small=, =medium=, =large=), states, modes (=horse=, =cart=) and yards (=stable=, =wagon-yard=) are the enums' nicks.  Refusals raise with the game's message.
+
+| Function | Returns |
+|----------+---------|
+| =enabled()= | =steeds.enabled= |
+| =list()=, =count([kind])= | ids oldest first (="1,2"=); how many |
+| =steed(id)= | ="kind\tname\tcoat-or-size\tstate\tstamina\thunger\tbond\tcondition\tplace"= (an unknown id raises) |
+| =add_horse([name [, coat]])=, =add_wagon([size])= | the new id (beside the player; the first of a kind is active and gives its item) |
+| =remove(id)= | =true= |
+| =active(kind)=, =set_active(id)= | the active id (0 none); =true= |
+| =rename(id, name)= | =true= |
+| =set_care(id, stamina, hunger, bond)=, =set_condition(id, condition)= | =false= for no such horse or wagon |
+| =simulate(hours [, km])= | runs care and wear (=lf_steeds_simulate()=) |
+| =factor(mode)=, =speed(mode)= | the steeds' factor on the mode's riding speed; the pace in units per second (=lf_transport_get_ride_speed()=) |
+| =park(id)=, =follow(id)=, =call()= | =true=; how many came |
+| =position(id)=, =near(id [, reach])=, =place_beside(id)= | ="x,y,z"= outside or =nil=; boolean; =true= |
+| =feed(id)= | feeds the first fodder carried (plant ingredients) |
+| =yard()= | the yard whose post is at hand, or =nil= |
+| =offers(yard)= | ="action\tprice\tavailable\tlabel"= lines joined by ="\n"= |
+| =take(yard, index)= | =true= (the offer is paid and done) |
+| =enter_caravan()=, =in_caravan()= | =true=; boolean |
+| =cargo(id)=, =cargo_weight(id)=, =capacity()= | the wagon's stacks, kilograms; the transport's wagon limit |
+| =open_yard(yard)=, =yard_take(index)= | the yard window; a row taken as a click and Take |
+| =open_holdings([cargo])=, =holdings_lines()= | the holdings window (the Cargo tab when true); its rows joined by ="\n"=, =nil= closed |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

@@ -1,0 +1,50 @@
+#+title: M10 contract: maps, travel and movement
+#+description: Units, ordering, shared rules and save conversion of milestone 10 (v0.4.0): the map window system, roads and real-time travel, steeds, wagons and holdings, parkour and climbing
+#+authors: Zach Podbielniak
+#+categories: librefall design m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M10 ends at =v0.4.0= ([[file:../roadmap.org][roadmap.org]], "Milestone 10: maps, travel and movement") when every item of the roadmap's M10 list is reachable in the game, documented and covered by tests, and the exit checks pass: a play script rides from Daggerfall to Wayrest on the autopilot at 100x and arrives with the right clock; another climbs a Daggerfall city wall and crosses three roofs.
+
+* How M10 runs
+
+As M8 ([[file:m8-contract.org][m8-contract.org]], "How M8 runs"), with the units of this milestone run in parallel worktrees (=trees/m10-*=, one branch each) where they do not share files: each unit edits the shared files it needs itself, appending at the ends of lists (=src/lf-enums.h= hook points, =docs/hooks/reference.org=, =src/config/lf-config.c= + =make regen=, =src/main.c=, =src/librefall.h=, the script API module table and its nested areas, the =lf-dump= command table, the docs indexes) so the integration can merge them; no unit bumps =config.mk=; U10.5 merges in the order below, bumps =VERSION_MINOR= to 4 (=0.4.0=), tags =v0.4.0= and pushes it with the tag ([[file:../../AGENTS.md][AGENTS.md]], Versioning).
+
+- libregnum work goes into a libregnum worktree on its own branch with its own tests and =docs/modules/*/index.org=; the integration moves the submodule pointer.  Anything generic to games goes upstream.
+- A unit verifies with =make=, its own new tests, the existing tests it touches and =make gir= when it changed public headers, zero warnings; U10.5 runs every target (=make clean all=, =make tests=, =make gir=, the ASAN build, =test-arena2=, =test-play=, =test-certify=, =test-window=).
+
+* Save conversion
+
+As M8 ([[file:m8-contract.org][m8-contract.org]], "Save conversion"): a save written by any earlier version still loads, converted step by step.  A unit that changes a saved layout raises that section's =LF_SAVE_VERSION_*= in =src/save/lf-save-migrations-private.h= and adds its step to =src/save/lf-save-migrations.c= with a test that loads the old layout (=tests/fixtures/saves/=, =tests/test-save-migration.c=); new sections start at version 1.  Two units that raise the same section in parallel are serialised by the integration (the second step goes from the first one's version).
+
+* Units, in order
+
+| Unit | Scope |
+|------+-------|
+| U10.1 | The map window system: one map window with world, region, town and dungeon tabs; the hand-drawn held map (a zoomable map on a held sprite); the 2D floor automap and the inked 3D dungeon map; map waypoints and quest markers from M8 on every tab; discovered places filtered by type |
+| U10.2 | Roads and real-time travel: the road and path graph generated from our own data and drawn into the terrain; accelerated real-time travel walking or riding at up to 100x, stopped by meaningful encounters, low health or nearby places, with inns and camps, threat slow-down, camp and pack encounters, dungeons discovered on approach; the follow-road autopilot on =LfFlightPath='s planner; the travel view (a lifted camera, click-to-route, far places on libregnum LOD); the Portal Stone (solo); gate carriages selling fares |
+| U10.3 | Steeds and wagons: the horse and cart following in the world, horse care (stamina, hunger, bond), horse coats, three wagons with an enterable caravan, wagon upkeep, merchant yards (stable, wagon yard), the holdings tab |
+| U10.4 | Parkour and climbing (DFO =Parkour-Arc=, MIT, on a feature switch): the ledge sensor, mantle, clamber and vault, hang and shimmy along a lip and round corners, grip on Fatigue, free-climbing sheer walls, climbing down from roofs, leaps from a hang and running leaps scaled by Jumping, first-person hand poses, =lf.parkour= |
+| U10.5 | Integration: merge U10.1 .. U10.4, the exit play scripts, window shots of every new window, every target, the roadmap and dfo-gap status, =v0.4.0= |
+
+Each unit appends its section below when it lands: the types it added, the hooks, options, actions and flags, the saved sections and their versions, the script functions, and what is left.
+
+* Landed
+
+** U10.3 steeds and wagons
+
+Branch =feat/m10-steeds= (worktree =trees/m10-steeds=, with =feat/m9-worlddata= merged in for the world-data layer); no libregnum change.  Design pages: [[file:../steeds/00_index.org][steeds/]].  Re-derived from the described behaviour of Daggerfall Online's "Horse Cart and Cargo" (permission-only licence): no code, art or text of it.
+
+- Types (=src/steeds/lf-steeds.h=, public): enums =LfSteedKind= (=horse=, =wagon=), =LfHorseCoat= (=bay=, =chestnut=, =black=, =grey=, =white=, =dun=, =palomino=), =LfWagonSize= (=small=, =medium=, =large=), =LfSteedState= (=following=, =parked=, =ridden=, =stabled=), =LfSteedYardKind= (=stable=, =wagon-yard=), =LfSteedOfferAction= (=buy-horse=, =buy-wagon=, =feed=, =stable=, =fetch=, =repair=, =sell=), =LfSteedStep= (=idle=, =moved=, =blocked=, =snapped=); boxed =LfSteed= and =LfSteedOffer=; the laws =lf_steed_care_advance()=, =lf_steed_get_speed_factor()=, =lf_steed_feed()=, =lf_steed_item_feed_value()=, =lf_wagon_size_get_capacity()= / =_speed()= / =_price()= / =_wear()= / =_name()= / =_has_caravan()=, =lf_wagon_get_speed_factor()=, =lf_wagon_wear()=, =lf_wagon_get_repair_cost()=, =lf_horse_coat_get_name()= / =_price()= / =_recolour_palette()=, =lf_steed_follow_step()= (with =LfSteedGroundFunc=); the yards =lf_steed_yards_lay_out()=, =_register()=, =_find_in_scene()=; the final type =LfSteeds= (=lf_steeds_attach()=, the session attaches it after the M8 subsystems) with owning, care, following, the call, cargo, the caravan, the yards' offers and the presentation (=lf_steeds_draw()=, =_release_gpu()=); signals =changed= and =yard-activated=.  =src/ui/windows/steeds/lf-ui-steeds.h=: the yard window and the holdings window (Steeds and Cargo tabs).
+- Shared changes, appended: =LfTransport= gained the steeds' rules (=lf_transport_get_ride_base()=, =_get_ride_speed()= (the mount speed API for U10.2's real-time travel and autopilot), =_set_ride_scale()= / =_get_ride_scale()=, =_set_wagon_kg_limit()= / =_get_wagon_kg_limit()=, =_set_check_func()= with =LfTransportCheckFunc=, =LF_TRANSPORT_SPEED_UNIT_RATIO=); =LfWorld= gained custom interiors (=lf_world_set_custom_interior_func()=, =_enter_custom_interior()=, =_get_custom_interior()=, =LfWorldCustomInteriorFunc=); =LfUiWindowKind= gained =steed-yard= and =holdings= (appended); the features pane a "Steeds" group.
+- Options (section =steeds=, all inert while =steeds.enabled= is off): =steeds.enabled= (=false=), =steeds.follow= (=true=), =steeds.follow-distance= (=3.5=), =steeds.care= (=true=), =steeds.yards= (=true=).  Actions: =holdings= (Apostrophe), =call-steed= (CapsLock).  No new hooks, no CLI flags.
+- Saved: a new section =steeds=, version 1 (=LF_SAVE_VERSION_STEEDS=, in the built-in version table): the steeds (=aa{sv}=), the active horse and wagon, the inactive wagons' cargo.  The =transport= layout is unchanged (its new settings are run-time); the =world= state may carry an optional =custom-interior= key (a save made inside a caravan), which older saves lack and load unchanged: no conversion step.
+- The merchant yards are block overrides (owner =steeds=, priority 0) laid beside every tavern of the RMB blocks through =LfWorldData=; real data: 5 blocks in the synthetic tests, the real archive's tavern blocks at session start.
+- The caravan's inside is the ship's hold of =SHIPAA00.RMB= (models 41508 and two props, its markers, no crew) built at run time as =LFCARAVN.RMB=.
+- Script functions: =lf.steeds.*= (34, module =steeds= appended to =LF_SCRIPT_API_MODULES= and the nested areas).
+- Tests: =tests/test-steeds.c= (14 cases: care over time, speed factors and wagon upkeep, the coat recolour, the follow step on flat, ramp, cliff and far terrain, the yards' layout, and on the synthetic session owning and the transport items, speed effects on the motor, following / parking / the call / mounting reach / travel, wagons and cargo swaps and limits, the yard purchase flow (refusals, feed, stable, fetch, repair, sell, stale offers), the caravan (enter, wagon access inside, the world state's round trip, missing builder), the save round trip (state and a real slot, broken states), steeds off, the windows); =tests/window/m10-steeds.lua= (a following horse and cart, the yard window, the holdings tabs).
+- Left: wagons are placeholder boxes (a model of our own and a cart drawn behind a third-person rider wait for M14's bodies); following steeds go straight (no path finding round buildings, no collision); no rope harness; one inside for every caravan; horses do not fight or get hurt.

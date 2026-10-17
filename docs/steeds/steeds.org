@@ -1,0 +1,135 @@
+#+title: Owned horses and wagons
+#+description: LfSteeds (M10 U10.3): owning, following and parking, care on game time, the riding speed, coats, wagon sizes, cargo and upkeep, the save section
+#+authors: Zach Podbielniak
+#+categories: librefall steeds m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfSteeds= (=src/steeds/lf-steeds.h=) holds the character's horses and wagons, one per session (=lf_steeds_attach()=, called by the session after the transport).  Each owned steed is an =LfSteed= record (a reference-counted boxed type; copies are handed out): an id that is never reused, a kind (=horse=, =wagon=), a name, a horse's coat and needs, a wagon's size and condition, a state and a place.
+
+| State | Meaning |
+|-------+---------|
+| =following= | walks after the player outside (a wagon after the active horse when that horse is with the player), and travels with the player |
+| =parked= | stays where it was left |
+| =ridden= | carries the player: the active horse in horse or cart mode, the active wagon in cart mode |
+| =stabled= | kept, fed and rested at a town's stable ([[file:yards.org][yards.org]]) |
+
+With =steeds.enabled= off nothing of this runs: =lf_steeds_add()= refuses, the transport keeps its classic speeds, limit and rules, and a horse or cart item is just Daggerfall's item.
+
+* Owning and Daggerfall's transport
+
+The /active/ horse is Daggerfall's horse item (Transportation index 1) and the active wagon its cart item (index 0) and the transport's wagon container ([[file:../travel/transport.org][travel/transport.org]]).  So the transport window, the cart mode and the wagon button keep working:
+
+- the first horse (or wagon) owned becomes active and gives the item; a second one waits beside the first;
+- a horse or cart item that arrives another way (a general store, a script) becomes an owned bay horse named "Horse" or a medium wagon;
+- the active steed given up (sold) is replaced by the next of its kind that is not stabled, else its item goes; when the cart item leaves while its wagon still carries a load, Daggerfall's rule holds: the load stays in the wagon and the wagon steed goes;
+- =lf_steeds_set_active()= switches the horse or the wagon (not while riding); a wagon switch moves the old wagon's load into the steeds' keeping and the new one's into the transport's wagon.
+
+At most =LF_STEEDS_MAX= (12) steeds are owned.
+
+* Following, parking and the call
+
+Outside, every tick (the session's =post-update=):
+
+- ridden steeds take the player's position;
+- following horses walk after the player and following wagons after the active horse when it walks with the player, else after the player (=lf_steed_follow_step()=): a steed farther than its distance plus =LF_STEED_FOLLOW_SLACK= walks straight at its leader, faster the farther it is (up to =LF_STEED_RUN_SPEED=), stopping its distance short; it stands on the streamed terrain and will not climb a rise steeper than =LF_STEED_MAX_SLOPE= (it slides along the free axis or waits); farther than =LF_STEED_SNAP_DISTANCE= it is placed behind its leader.  The horses keep =steeds.follow-distance= (plus 2.5 units per further horse), the wagons 1.5 more;
+- parked steeds stay.
+
+Dismounting puts the horse beside the player (to the right) and a ridden wagon behind; they follow with =steeds.follow= and park without it.  Going into a building or a dungeon leaves the steeds outside at the door (the transport puts the player on foot first).  On an arrival outside (a fast-travel journey, a teleport, Recall), following steeds farther than =LF_STEED_CALL_DISTANCE= come along and stand beside the player; parked and stabled ones stay where they are.
+
+=lf_steeds_call()= (the =call-steed= key) turns the parked steeds within =LF_STEED_CALL_DISTANCE= into following ones.
+
+Positions are kept as Daggerfall world X and Z (and the engine height), so they survive the floating origin and saves; a steed's map pixel and, for a stabled horse, its town are kept beside.
+
+* The transport's rules
+
+=LfSteeds= installs the transport's check (=lf_transport_set_check_func()=) and sets its speed scales and wagon limit:
+
+| Rule | With steeds |
+|------+-------------|
+| mounting the horse | the active horse must be within =LF_STEED_REACH= (10 units), not stabled ("Shadow is too far away.", "Shadow is stabled in Daggerfall."); all horses stabled: "Your horses are stabled." |
+| mounting the cart | the horse's rule, the active wagon within reach and not broken ("Your Wagon is broken; a wagon yard can mend it.") |
+| opening the wagon outside | the active wagon within reach (or ridden); inside the caravan always; in dungeons the classic rule |
+| riding speed | the horse's ride base times =lf_steeds_get_ride_factor()= (=lf_transport_set_ride_scale()=) |
+| wagon weight limit | the active wagon's capacity (=lf_transport_set_wagon_kg_limit()=) |
+
+=lf_transport_get_ride_speed()= gives the walking pace of a mode for the player's Speed attribute with these scales included: real-time travel and the road autopilot (U10.2) ride at it.
+
+* Care on game time
+
+The steeds read the game clock every tick; the hours that passed (rests, waits, the time scale) and the kilometres the player rode go through =lf_steed_care_advance()= (=lf_steeds_simulate()= does the same for scripts and tests):
+
+| Need | Rule |
+|------+------|
+| hunger (0 fed .. 100 starving) | rises =LF_STEED_HUNGER_PER_HOUR= (fed to starving in three days); a stabled horse is fed (0) |
+| stamina (0 spent .. 100 fresh) | riding spends =LF_STEED_STAMINA_PER_KM= (8 per km; half again past 75 hunger); standing regains =LF_STEED_STAMINA_REST_PER_HOUR= (12 per hour; halved past 60 hunger, quartered past 90); stabled twice that |
+| bond (0 .. 100, a new horse 25) | riding adds =LF_STEED_BOND_PER_KM= (0.5 per km), feeding adds; past =LF_STEED_NEGLECT_HUNGER= (90) it falls =LF_STEED_NEGLECT_BOND_PER_HOUR= |
+
+Neglect lowers the speed: =lf_steed_get_speed_factor()= is the product of stamina (1 from 25 up, down to 0.6 when spent), hunger (1 up to 50, down to 0.7 when starving) and bond (0.95 .. 1.05).  A fresh, fed, devoted horse rides 5% above Daggerfall's pace; a spent, starving, neglected one at 40%.
+
+Feeding: a stable feeds and rests a horse for 25 gold ([[file:yards.org][yards.org]]); fodder from the inventory (plant ingredients, =lf_steed_item_feed_value()=: 20 hunger each) feeds a horse within reach (=lf_steeds_feed_item()=, =lf.steeds.feed()=).
+
+A fast-travel journey's hours are not care time: the horses graze at the camps and inns on the way (the clock restarts on arrival).  With =steeds.care= off the needs never change and the horse's factor is 1.
+
+* Coats
+
+A horse's coat is drawn as a palette recolour of Daggerfall's own horse (TEXTURE.201 record 0, read from the player's data at run time): =lf_horse_coat_recolour_palette()= moves every warm brown of ART_PAL.COL (red leading blue, not grey) to the coat's colour ramp at the same luminance, so the art's shading stays and the tack's greys and the transparent index are untouched.  The bay is the game's own horse (and whatever a texture override replaces it with).
+
+| Coat | Price |
+|------+-------|
+| =bay=, =chestnut=, =dun= | 3000 |
+| =black=, =grey= | 3500 |
+| =white=, =palomino= | 4000 |
+
+* Wagons and upkeep
+
+| Size | Name | Capacity | Pace | Price | Wear per km | Mending per point |
+|------+------+----------+------+-------+-------------+-------------------|
+| =small= | Cart | 400 kg | 1.15 | 1500 | 1.5 | 3 |
+| =medium= | Wagon | 750 kg (Daggerfall's) | 1 | 3000 | 1 | 5 |
+| =large= | Caravan | 1500 kg | 0.8 | 8000 | 0.8 | 9 |
+
+The ridden (or, for a script's ride, the active) wagon wears with the distance in cart mode (=lf_wagon_wear()=) and with a fast-travel journey taken by cart.  Below 50 its pace drops to 0.75 at the end; at 0 it is broken and cannot be ridden until a wagon yard mends it (=lf_wagon_get_repair_cost()=).  The large wagon has an inside ([[file:caravan.org][caravan.org]]).
+
+Each wagon keeps its own load: the active one's is the transport's wagon, the others' are kept by the steeds (=lf_steeds_get_cargo()=).
+
+* Saves
+
+The section =steeds= (version 1, new in U10.3; a save without it owns nothing):
+
+| Key | Type | |
+|-----+------+--|
+| =next-id= | =u= | |
+| =active-horse=, =active-wagon= | =u= | 0 for none |
+| =steeds= | =aa{sv}= | per steed: =id= (=u=), =kind=, =name=, =coat=, =size=, =state= (=s=, nicks), =stamina=, =hunger=, =bond=, =condition=, =distance= (=d=), =map-x=, =map-y= (=i=), =place= (=s=, optional), =position= (=(ddd)=, optional: world X, height, world Z), =heading= (=d=) |
+| =cargo= | =a{uv}= | the loads of the wagons that are not active (=lf_item_collection_save_state()=); the active one's is in the =transport= section |
+
+The restore checks everything first (an id of 0 or twice, a missing kind or state fail the whole section, which is then skipped with a message: the character loads without steeds); values are clamped; an active id that is not owned, of the wrong kind or stabled is dropped.  The transport's own section and layout are unchanged: its speed scales, limit and check are set again after every load.  No conversion step exists or is needed ([[file:../save/conversion.org][save/conversion.org]]).
+
+* Presentation
+
+=lf_steeds_draw()= (the game window, after the world): horses outside that are not ridden as Daggerfall's horse billboard in their coat (its four frames walk while it moves), wagons as placeholder boxes (a bed, four wheels, the caravan's canvas roof; a broken wagon greyed) until a model of our own exists.  Ridden steeds are not drawn: Daggerfall's riding view shows them.  =lf_steeds_release_gpu()= drops the uploaded coats when the window closes.
+
+* Scripts
+
+=lf.steeds.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]], "lf.steeds"): owning, care, following, the yards' offers, the caravan, the cargo and, in the windowed game, the two windows.
+
+* C API
+
+#+begin_src c
+LfSteeds *steeds = lf_steeds_get_for_session(session);
+g_autoptr(LfSteed) horse = lf_steed_new_horse("Shadow", LF_HORSE_COAT_BLACK);
+guint id = lf_steeds_add(steeds, horse, &error);   /* gives the horse item */
+lf_steeds_park(steeds, id, NULL);
+/* how fast the player rides now, care included */
+gfloat speed = lf_transport_get_ride_speed(lf_transport_get_for_session(session), LF_TRANSPORT_MODE_HORSE);
+#+end_src
+
+* Not yet
+
+- Wagons are placeholder boxes; a wagon model of our own (and a cart drawn behind a ridden horse in third person) is left for the bodies of M14.
+- Following steeds take the straight line (sliding along steep ground); they do not path round buildings, and they pass through walls and town props (they have no collision).
+- Horses do not fight, flee or get hurt; there is no horse armour or saddlebags beyond the wagons.

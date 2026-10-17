@@ -1,0 +1,42 @@
+#+title: Merchant yards
+#+description: The stable and the wagon yard beside every town's tavern (M10 U10.3): placed through the world-data layer, found by their posts, their offers and prices
+#+authors: Zach Podbielniak
+#+categories: librefall steeds m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Placement
+
+With =steeds.enabled= and =steeds.yards= the steeds lay a stable and a wagon yard into every RMB town block that has a tavern, through the M9 world-data layer ([[file:../mods/world-data.org][mods/world-data.org]]):
+
+- =lf_steed_yards_lay_out()= finds the block's first tavern (building type 15) and, on the block's automap (64 x 64 cells of 64 Daggerfall units), the open cell nearest to it whose 5 x 5 square (and its neighbour's) is clear of buildings and flats; the wagon yard takes the next such cell at least six cells on;
+- the yards are block-level flats of the player's own Daggerfall art: the stable a horse (TEXTURE.201 record 0) beside a haystack (TEXTURE.212 record 1), the wagon yard a signpost (212.5) beside a log pile (212.11); their cells are marked on the block's automap as ground flats, so the town's walkers go round them;
+- =lf_steed_yards_register()= drops the earlier yards (owner =steeds=) and registers each laid-out block as a block override of priority 0: every town using the block has the yards, and any mod's override of the same block (priority 1000 and up) wins, leaving that block without a yard.
+
+The registry's =changed= signal makes the readers drop their cached blocks, so a town built after the option turns on has its yards; one already built keeps its look until it is built again.  Turning the option off removes the overrides.  Nothing is saved: the yards follow from the blocks.  Without =mods.world-data= there is no registry and no yard (the yards' trade still works for scripts).
+
+* Finding a yard
+
+The yards are found where the player stands: =lf_steed_yards_find_in_scene()= looks through the flats of the current map pixel's town scene for a post with its prop beside it (within 4 units), and =lf_steeds_find_yard()= takes the nearest within =LF_STEED_YARD_REACH= (5 units).  Activating (the activate key) there opens the yard's window (=LfSteeds::yard-activated=, [[file:windows.org][windows.org]]); the activation is consumed.
+
+* Offers
+
+=lf_steeds_get_offers()= lists what a yard offers now as =LfSteedOffer= records (action, label, price, the coat or size for sale, the steed acted on, whether it can be taken); =lf_steeds_take_offer()= pays (=lf_economy_deduct_gold()=: gold pieces, then letters of credit) or is paid, and does it.  An offer whose steed has gone or moved away since is refused with nothing changed.  Steeds count as at the yard within 25 units of the player.
+
+| Yard | Action | Price | What it does |
+|------+--------+-------+--------------|
+| stable | =buy-horse= | the coat's price | three horses, their coats chosen by the town's name and the week of the year; the horse stands beside the player |
+| stable | =feed= | 25 | a horse at the yard: hunger 0, stamina 100, bond +2 |
+| stable | =stable= | 20 | a horse at the yard (not ridden) stays at this town's stable, fed and rested on game time; the active one is replaced by the next horse, else the horse item waits there too |
+| stable | =fetch= | 0 | a horse stabled in this town follows again (becomes active when none is) |
+| stable | =sell= | half the coat's price, paid | a horse at the yard (not ridden) |
+| wagon yard | =buy-wagon= | the size's price | a cart, a wagon or a caravan; the first one gives the cart item |
+| wagon yard | =repair= | the missing condition times the size's rate | the wagon at the yard is whole again |
+| wagon yard | =sell= | half the size's price, paid | an empty wagon at the yard (not ridden) |
+
+Prices are ours, not Daggerfall's (which sells only the horse and cart items at general stores, still there).
+
+* Scripts
+
+=lf.steeds.yard()= names the yard at hand; =lf.steeds.offers(yard)= lists the offers one per line ("action\tprice\tavailable\tlabel"); =lf.steeds.take(yard, index)= takes one.  They work anywhere, so a mod can sell steeds from its own people.

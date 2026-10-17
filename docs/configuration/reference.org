@@ -159,6 +159,11 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =explore.sense-cooldown= | number | =30= | 0 .. 3600 | Seconds of game time before the sense pulse can be used again (M8) |
 | =explore.lever-echo= | boolean | =false= |  | When a lever or switch is used, mark what it moved (through walls) and say where (M8) |
 | =explore.lever-echo-seconds= | number | =5= | 0.5 .. 60 | Seconds the lever echo marks what moved (M8) |
+| =steeds.enabled= | boolean | =false= |  | Your horse and wagon walk the world: they follow you or wait where you leave them, need care (stamina, hunger, bond), come in coats and three wagon sizes (the large one a caravan to step into), wear with distance, and are bought, fed, stabled and mended at the towns' stables and wagon yards (M10) |
+| =steeds.follow= | boolean | =true= |  | When you dismount your steeds follow you (false: they wait where you got off until called) (M10) |
+| =steeds.follow-distance= | number | =3.5= | 1.5 .. 20 | Metres behind you a following horse keeps (the wagon a little more) (M10) |
+| =steeds.care= | boolean | =true= |  | Horses tire, hunger and bond with you on game time, and a tired, hungry or neglected horse is slower (false: they never change) (M10) |
+| =steeds.yards= | boolean | =true= |  | A stable and a wagon yard beside every town's tavern, placed through the world data (needs mods.world-data) (M10) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |

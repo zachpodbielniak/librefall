@@ -1794,6 +1794,10 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_FEATURES: the features pane: every enhancement on or
  *   off (M8, U8.6)
  * @LF_UI_WINDOW_KIND_TUTORIAL: one tutorial's popup (M8, U8.6)
+ * @LF_UI_WINDOW_KIND_STEED_YARD: a stable's or wagon yard's offers (M10,
+ *   U10.3)
+ * @LF_UI_WINDOW_KIND_HOLDINGS: the owned horses, wagons and cargo (M10,
+ *   U10.3)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1846,7 +1850,9 @@ typedef enum {
 	LF_UI_WINDOW_KIND_TUTORIALS,
 	LF_UI_WINDOW_KIND_GALLERY,
 	LF_UI_WINDOW_KIND_FEATURES,
-	LF_UI_WINDOW_KIND_TUTORIAL
+	LF_UI_WINDOW_KIND_TUTORIAL,
+	LF_UI_WINDOW_KIND_STEED_YARD,
+	LF_UI_WINDOW_KIND_HOLDINGS
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;
