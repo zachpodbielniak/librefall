@@ -467,6 +467,12 @@
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"
 
+/* M9 (U9.2): Daggerfall Unity .dfmod bundles (UnityFS) as VFS overlay sources */
+#include "formats/lf-unity-bundle.h"
+#include "vfs/lf-vfs-source.h"
+#include "mod/lf-dfmod.h"
+#include "mod/lf-dfmod-library.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

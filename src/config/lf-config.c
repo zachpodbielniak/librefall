@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "saves", "mods", "debug",
-	"replacements", NULL
+	"replacements", "dfmod", NULL
 };
 
 enum {
@@ -238,6 +238,12 @@ enum {
 	PROP_REPLACEMENTS_DIR,
 	PROP_REPLACEMENTS_ORDER,
 	PROP_REPLACEMENTS_DISABLED,
+
+	/* dfmod: (M9 U9.2, Daggerfall Unity .dfmod bundles) */
+	PROP_DFMOD_MODS_DIR,
+	PROP_DFMOD_DFU_PATH,
+	PROP_DFMOD_AUTODETECT,
+	PROP_DFMOD_DISABLED,
 
 	N_PROPS
 };
@@ -2458,6 +2464,46 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_REPLACEMENTS_DISABLED] = g_param_spec_boxed("replacements-disabled", NULL,
 		"Pack ids that are switched off (the Overhauls window writes it)",
+		G_TYPE_STRV, RW_FLAGS);
+
+	/**
+	 * LfConfig:dfmod-mods-dir:
+	 *
+	 * A directory of Daggerfall Unity .dfmod bundles to load.
+	 */
+	properties[PROP_DFMOD_MODS_DIR] = g_param_spec_string("dfmod-mods-dir", NULL,
+		"A directory of Daggerfall Unity .dfmod bundles whose textures, sounds and data "
+		"are used as loose-file overrides (null: none besides dfmod.dfu-path)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:dfmod-dfu-path:
+	 *
+	 * A Daggerfall Unity install whose StreamingAssets/Mods bundles load.
+	 */
+	properties[PROP_DFMOD_DFU_PATH] = g_param_spec_string("dfmod-dfu-path", NULL,
+		"Your Daggerfall Unity install; the .dfmod bundles in its "
+		"DaggerfallUnity_Data/StreamingAssets/Mods load (null: see dfmod.autodetect)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:dfmod-autodetect:
+	 *
+	 * Look for a Daggerfall Unity install in the usual places when
+	 * dfmod.dfu-path is unset.
+	 */
+	properties[PROP_DFMOD_AUTODETECT] = g_param_spec_boolean("dfmod-autodetect", NULL,
+		"Look for a Daggerfall Unity install (~/DaggerfallUnity, ~/Games/DaggerfallUnity, ...) "
+		"and load its StreamingAssets/Mods bundles when dfmod.dfu-path is unset",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:dfmod-disabled:
+	 *
+	 * .dfmod bundles (file names without ".dfmod") that never load.
+	 */
+	properties[PROP_DFMOD_DISABLED] = g_param_spec_boxed("dfmod-disabled", NULL,
+		".dfmod bundles (file names without .dfmod, any case) that are never loaded",
 		G_TYPE_STRV, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);

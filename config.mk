@@ -134,6 +134,21 @@ endef
 DEP_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(DEPS_REQUIRED) 2>/dev/null)
 DEP_LIBS := $(shell $(PKG_CONFIG) --libs $(DEPS_REQUIRED) 2>/dev/null)
 
+# M9 (U9.2): the .dfmod (UnityFS) reader decompresses LZ4 / LZ4HC blocks
+# with liblz4 (Fedora: lz4-devel) and LZMA blocks with xz's liblzma
+# (Fedora: xz-devel).  Both are optional: without one, bundles using that
+# compression fail to open with LF_ERROR_UNSUPPORTED.
+HAS_LZ4 := $(shell $(PKG_CONFIG) --exists liblz4 2>/dev/null && echo 1 || echo 0)
+HAS_LZMA := $(shell $(PKG_CONFIG) --exists liblzma 2>/dev/null && echo 1 || echo 0)
+ifeq ($(HAS_LZ4),1)
+DEP_CFLAGS += -DLF_HAS_LZ4=1 $(shell $(PKG_CONFIG) --cflags liblz4)
+DEP_LIBS += $(shell $(PKG_CONFIG) --libs liblz4)
+endif
+ifeq ($(HAS_LZMA),1)
+DEP_CFLAGS += -DLF_HAS_LZMA=1 $(shell $(PKG_CONFIG) --cflags liblzma)
+DEP_LIBS += $(shell $(PKG_CONFIG) --libs liblzma)
+endif
+
 # =============================================================================
 # libregnum scripting backends
 # =============================================================================
@@ -274,3 +289,4 @@ show-config:
 	@echo "  BUILD_GIR    = $(BUILD_GIR)"
 	@echo "  ASAN/UBSAN   = $(ASAN)/$(UBSAN)"
 	@echo "  scripting    = lua=$(HAS_LUAJIT) python=$(HAS_PYTHON) gjs=$(HAS_GJS) gi=$(HAS_GI) crispy=$(HAS_CRISPY)"
+	@echo "  dfmod        = lz4=$(HAS_LZ4) lzma=$(HAS_LZMA)"

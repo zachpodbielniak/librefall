@@ -1,0 +1,119 @@
+#+title: .dfmod bundles (UnityFS)
+#+description: The UnityFS asset bundle container of Daggerfall Unity's .dfmod files, the serialized files inside, type trees, and the Texture2D, TextAsset, AudioClip and FSB5 layouts librefall reads
+#+authors: Zach Podbielniak
+#+categories: librefall formats m9
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+Status: implemented (M9, U9.2).  Readers: =LfUnityBundle= (=src/formats/lf-unity-bundle.c=, public), the private serialized file, type tree, texture and FSB5 readers (=src/formats/lf-unity-serialized.c=, =lf-unity-texture.c=, =lf-unity-compress.c=, declared in =lf-unity-private.h=).  How the assets are used: [[file:../mods/dfmod.org][mods/dfmod.org]].  Written from the public descriptions of the formats every open Unity asset tool documents; no Unity, FMOD or Daggerfall Unity code is used.
+
+* Overview
+
+A =.dfmod= is a Unity asset bundle built by Daggerfall Unity's mod builder: a UnityFS container whose nodes are one serialized file (=CAB-<hash>=, the objects) and its resource files (=CAB-<hash>.resS= for streamed texture pixels, =CAB-<hash>.resource= for sound banks).  Objects are read through the type trees stored with them, so field layouts need not be hard-coded per Unity version.
+
+* UnityFS container
+
+All header and blocks info fields are big endian.
+
+| Field | Type | Notes |
+|-------+------+-------|
+| signature | cstring | ="UnityFS"=; =UnityWeb= / =UnityRaw= (Unity 5.2 and older) are refused with =LF_ERROR_UNSUPPORTED= |
+| format | u32 | 6, 7 (Unity 2019.4+) or 8; others =LF_ERROR_UNKNOWN_VERSION= |
+| player version | cstring | ="5.x.x"= |
+| editor revision | cstring | e.g. ="2019.4.10f1"= |
+| size | u64 | the file's size |
+| blocks info stored size | u32 | |
+| blocks info size | u32 | at most 16 MiB |
+| flags | u32 | bits 0-5: blocks info compression; =0x40= info and directory combined; =0x80= info at the end of the file; =0x200= data padded to 16 |
+
+Format 7 and later pad the header to 16 bytes.  The blocks info follows (or sits in the last /stored size/ bytes of the file with =0x80=), then the data blocks (padded to 16 with =0x200=).
+
+Blocks info, after decompression: a 16-byte hash; a block count and per block its size (u32), stored size (u32) and flags (u16; bits 0-5 compression); a node count and per node offset (u64), size (u64), flags (u32; =4= = serialized file, =LF_UNITY_NODE_SERIALIZED=) and path (cstring).  Nodes are ranges of the concatenated uncompressed blocks.
+
+Compression codes: 0 stored, 1 LZMA, 2 LZ4, 3 LZ4HC.  LZ4 and LZ4HC blocks are plain LZ4 blocks (liblz4, Fedora =lz4-devel=, decoded with =LZ4_decompress_safe=); LZMA blocks are the LZMA1 /alone/ format without its 8-byte size field (5 property bytes, then the stream), decoded by liblzma (=xz-devel=) after a reconstructed 13-byte header; the known size ends the stream with or without an end marker.  Both libraries are optional at build time (=config.mk= probes =liblz4= and =liblzma=); without one, bundles using it fail with =LF_ERROR_UNSUPPORTED= naming the Fedora package.  Daggerfall Unity's builder uses chunk-based (LZ4HC, 128 KiB blocks) compression.
+
+Reading is on demand: =lf_unity_bundle_read_node_range()= decompresses only the blocks a range spans (the last one is cached), and a range inside one stored block is a zero-copy slice of the mapped file.
+
+Validation: every block lies inside the file, every node inside the data, counts are bounded by the bytes left, and a block must decode to exactly its size; anything else is =LF_ERROR_INVALID_DATA=.
+
+* Serialized files
+
+Versions 14 .. 22 (Unity 5.5 to 2022) are read; Daggerfall Unity's Unity 2019.4 writes 21 (2018.4: 17).
+
+Header, big endian: metadata size, file size, version, data offset (u32 each), then (version >= 9) an endianness byte and 3 reserved bytes; version >= 22 follows with a u32 metadata size, u64 file size, u64 data offset and u64 reserved.
+
+Metadata, in the file's endianness (little for PC bundles):
+
+| Field | Notes |
+|-------+-------|
+| unity version | cstring |
+| target platform | i32 |
+| type trees | bool: whether the types carry type trees |
+| types | count, then per type: class id (i32), stripped (bool, v16+), script type index (i16, v17+), the script hash (16 bytes, MonoBehaviour only), the type hash (16 bytes), the type tree when enabled, the type dependencies (count + i32s, v21+) |
+| objects | count, then per object, aligned to 4 from the file start: path id (i64), byte start (u32; u64 in v22+), byte size (u32), type index (i32) |
+| script types | count, then file index (i32), aligned local id (i64) |
+| externals | count, then an empty cstring, guid (16), type (i32), path (cstring) |
+
+An object's bytes are at /data offset/ + /byte start/.  Type indices, offsets and sizes are checked against the tables and the file.
+
+** Type trees
+
+Version 12 and later store a type tree as a node count, a string buffer size, the nodes and the buffer.  A node is 24 bytes (32 from v19, which adds a u64 reference type hash): version (u16), level (u8), flags (u8; bit 0 = array), type string offset (u32), name string offset (u32), byte size (i32), index (i32), meta flags (u32).  String offsets with bit 31 set index Unity's common string table (=AABB= at 0, =Array= at 49, =int= at 222, =m_Name= at 427, =string= at 840 ...; =lf_unity_common_string()=, checked against the published offsets in the tests), others the local buffer.  Levels are validated (the root is 0, a node at most one deeper than the previous one, at most 64).
+
+The tree is the pre-order list of an object's fields.  Reading a field:
+
+- a leaf: a number of its type's width (=bool=, =UInt8=, =SInt16=, =int=, =unsigned int=, =SInt64=, =UInt64=, =float=, =double=, ...; an unknown leaf of 1, 2, 4 or 8 bytes reads as unsigned);
+- =string= (with its =Array= / =size= / =data= children): a u32 length and the bytes;
+- =TypelessData=: a u32 length and the bytes;
+- an =Array= node, or a node whose child is one (=vector=, =map=, =staticvector=): a u32 count and that many elements of the =data= subtree; one-byte leaf elements read as one byte run;
+- anything else: a structure, its children in order.
+
+A field whose meta flags (or whose =Array= child's) have =0x4000= aligns the stream to 4 after it.  Byte runs are zero-copy slices of the node.  Counts are bounded by the bytes left; a short object is =LF_ERROR_INVALID_DATA=.  Without type trees nothing is decoded (=LF_ERROR_UNSUPPORTED=) except names: every named object starts with its =m_Name= string, which =lf_unity_asset_file_peek_name()= reads directly.
+
+* Objects librefall reads
+
+| Class | Fields used |
+|-------+-------------|
+| AssetBundle (142) | =m_Container=: pairs of a path (lower case, as the author's project had it) and an =AssetInfo= whose =asset= is a =PPtr= (=m_FileID= 0 = this file, =m_PathID=) |
+| Texture2D (28) | =m_Name=, =m_Width=, =m_Height=, =m_TextureFormat=, =image data= (inline pixels) or =m_StreamData= (=offset=, =size=, =path= = ="archive:/CAB-x/CAB-x.resS"=) |
+| TextAsset (49) | =m_Name= (without the last extension), =m_Script= (the bytes) |
+| AudioClip (83) | =m_Name=, =m_Channels=, =m_Frequency=, =m_Resource= (=m_Source= = ="archive:/CAB-x/CAB-x.resource"=, =m_Offset=, =m_Size=): an FSB5 bank |
+| MonoScript (115) | =m_Name= (listed as code, never run) |
+
+Resource paths are matched to bundle nodes by their last component.
+
+** Texture formats
+
+The top mip level is decoded to RGBA8.  Unity's texture origin is the bottom-left corner, so rows (and DXT block rows) are stored bottom-up; the decoded image is flipped once to top-down.
+
+| Format | Id | Decoding |
+|--------+----+----------|
+| Alpha8 | 1 | white with the byte as alpha |
+| ARGB4444 | 2 | 16-bit little endian, nibbles from the low end B, G, R, A, each times 17 |
+| RGB24 | 3 | R, G, B; alpha 255 |
+| RGBA32 | 4 | as stored |
+| ARGB32 | 5 | A, R, G, B |
+| RGB565 | 7 | 16-bit little endian, bits replicated to 8 |
+| DXT1 | 10 | BC1 blocks of 8 bytes; three-colour mode with transparent black when c0 <= c1 |
+| DXT5 | 12 | BC3 blocks of 16 bytes: interpolated alpha (8 or 6 + 0 / 255 levels) and a four-colour BC1 block |
+| RGBA4444 | 13 | nibbles from the low end A, B, G, R |
+| BGRA32 | 14 | B, G, R, A |
+
+DXT1Crunched (28) and DXT5Crunched (29) and every other format are listed with =LF_ERROR_UNSUPPORTED=.  The DXT decoder (=lf_dxt_decode()=, private) is the same algorithm as libregnum's =LrgDdsImage= on =feat/m9-morrowind=; once that is on libregnum's master it can be replaced by wrapping the blocks in a DDS header and calling =lrg_dds_image_decode()=.
+
+* FSB5 sound banks
+
+Little endian.  Header: ="FSB5"=, version (0 or 1), sample count, sample header size, name table size, data size, codec; 60 bytes in version 1 (zeros, a hash and reserved bytes follow the codec), 64 in version 0.  Each sample header is a 64-bit field: bit 0 more chunks follow, bits 1-4 the rate index (4000, 8000, 11000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 96000 Hz), bits 5-6 the channel code (1, 2, 6, 8), bits 7-33 the data offset in units of 32 bytes, bits 34-63 the frame count; chunks are a 32-bit field (bit 0 more follow, bits 1-24 size, bits 25-31 type: 1 channels as u8, 2 rate as u32) and their bytes.  A sample's data runs from its offset to the next sample's (or the data's end), all after the header, sample headers and name table.
+
+| Codec | Id | Result |
+|-------+----+--------|
+| PCM8, PCM16, PCM24, PCM32 | 1 .. 4 | a canonical PCM WAV file |
+| PCM float | 5 | a WAV file of format 3 (IEEE float) |
+| MPEG | 11 | the MP3 frames as an =.mp3= file |
+| Vorbis | 15 | =LF_ERROR_UNSUPPORTED=: FMOD strips the Vorbis setup header and keeps only its CRC32, so the Ogg stream cannot be rebuilt without FMOD's table of setup headers |
+| GC ADPCM, IMA ADPCM, VAG, XMA, CELT, AT9, XWMA | 6 .. 14 | =LF_ERROR_UNSUPPORTED= |
+
+* Tests
+
+=tests/test-dfmod.c= (11 cases) builds bundles with =tests/fixtures/lf-test-dfmod.c=, which writes real type trees (common and local strings), an AssetBundle with its container, inline RGBA32 and streamed DXT1 textures, text assets, PCM and Vorbis clips in FSB5 banks, a MonoScript and a Mesh, into stored, LZ4, LZ4HC and LZMA containers with one or many blocks, blocks info after the header or at the end, and serialized file versions 17 .. 22: every decoded value is checked; every pixel format and the FSB5 codecs are checked directly; every truncation of a stored and an LZ4 bundle and 3 000 random corruptions fail with a =GError= or decode cleanly; other containers and versions fail with the documented codes; a bundle without type trees still lists its objects.  =tests/arena2/test-arena2-dfmod.c= mounts a synthetic bundle over the real ARENA2 through the configuration (=make test-arena2=, the M9 exit check).

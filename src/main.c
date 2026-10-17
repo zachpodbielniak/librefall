@@ -956,6 +956,62 @@ load_mods(
 	return host;
 }
 
+/*
+ * load_dfmods:
+ * M9 (U9.2): opens the player's Daggerfall Unity .dfmod bundles
+ * (dfmod.mods-dir, dfmod.dfu-path or an autodetected install) and, when
+ * @vfs is given, mounts them below the librefall mods.  Broken bundles
+ * and paths are reported and skipped; the game starts with the others.
+ */
+static LfDfmodLibrary *
+load_dfmods(
+	LfConfig *config,
+	LfVfs    *vfs
+){
+	g_autoptr(GError) error = NULL;
+	LfDfmodLibrary *library;
+	GPtrArray *failures;
+	guint i;
+
+	library = lf_dfmod_library_new();
+	if (!lf_dfmod_library_configure(library, config, &error)) {
+		g_printerr("librefall: %s\n", error->message);
+		g_clear_error(&error);
+	}
+	if (!lf_dfmod_library_discover(library, &error)) {
+		failures = lf_dfmod_library_get_failures(library);
+		for (i = 0; i < failures->len; i++)
+			g_printerr("librefall: dfmod %s\n", ((GError *)g_ptr_array_index(failures, i))->message);
+	}
+	if (vfs != NULL)
+		lf_dfmod_library_mount(library, vfs);
+	return library;
+}
+
+/* --list-mods, M9 (U9.2): "name version dfmod state" per .dfmod bundle */
+static void
+print_dfmods(LfDfmodLibrary *library)
+{
+	GPtrArray *mods;
+	const gchar * const *skipped;
+	guint i;
+
+	mods = lf_dfmod_library_get_mods(library);
+	for (i = 0; i < mods->len; i++) {
+		LfDfmod *mod;
+		const gchar *version;
+
+		mod = (LfDfmod *)g_ptr_array_index(mods, i);
+		version = lf_dfmod_get_version(mod);
+		g_print("%-24s %-10s %-7s loaded (%u of %u assets used; %s)\n", lf_dfmod_get_name(mod),
+		        version != NULL ? version : "-", "dfmod", lf_dfmod_get_exposed_count(mod),
+		        lf_dfmod_get_assets(mod)->len, lf_dfmod_get_title(mod));
+	}
+	skipped = lf_dfmod_library_get_skipped(library);
+	for (i = 0; skipped[i] != NULL; i++)
+		g_print("%-24s %-10s %-7s disabled\n", skipped[i], "-", "dfmod");
+}
+
 /* --list-mods: "id version type state", plus the reason a mod failed */
 static void
 print_mods(LfModHost *host)
@@ -1838,8 +1894,13 @@ main(
 
 	/* listing mods needs no game data: they load without overlays */
 	if (opt_list_mods) {
+		g_autoptr(LfDfmodLibrary) dfmods = NULL;
+
 		mods = load_mods(config, hooks, NULL);
 		print_mods(mods);
+		/* M9 (U9.2): the .dfmod bundles */
+		dfmods = load_dfmods(config, NULL);
+		print_dfmods(dfmods);
 		return LF_EXIT_OK;
 	}
 
@@ -1923,6 +1984,10 @@ main(
 		lf_hook_event_set_int(none, "count", 0);
 		lf_hook_bus_emit(hooks, none);
 	} else {
+		g_autoptr(LfDfmodLibrary) dfmods = NULL;
+
+		/* M9 (U9.2): .dfmod bundles first, so librefall mods win over them */
+		dfmods = load_dfmods(config, vfs);
 		mods = load_mods(config, hooks, vfs);
 	}
 

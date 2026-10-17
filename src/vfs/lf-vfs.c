@@ -9,10 +9,13 @@
 
 #include <string.h>
 
+/* a directory overlay, a replacement pack (indexed), or (M9 U9.2) a
+ * source such as a .dfmod bundle */
 typedef struct {
-	gchar      *directory;
-	gchar      *owner;
-	GHashTable *index;  /* packs: lower-case relative path -> full path */
+	gchar       *directory;
+	LfVfsSource *source;
+	gchar       *owner;
+	GHashTable  *index;  /* packs: lower-case relative path -> full path */
 } Overlay;
 
 /* how deep a pack's tree is indexed (DFU packs nest three levels) */
@@ -39,6 +42,7 @@ overlay_free(gpointer data)
 
 	o = (Overlay *)data;
 	g_free(o->directory);
+	g_clear_object(&o->source);
 	g_free(o->owner);
 	if (o->index != NULL)
 		g_hash_table_unref(o->index);
@@ -241,7 +245,11 @@ search_layer(
 		for (c = 0; candidates[c] != NULL; c++) {
 			gchar *path;
 
-			if (o->index != NULL) {
+			if (o->source != NULL) {
+				/* a .dfmod bundle answers the same Daggerfall Unity
+				 * names a loose-file pack does (M9 U9.2) */
+				path = lf_vfs_source_find_file(o->source, candidates[c]);
+			} else if (o->index != NULL) {
 				g_autofree gchar *key = index_key(candidates[c]);
 
 				path = g_strdup((const gchar *)g_hash_table_lookup(o->index, key));
@@ -364,4 +372,62 @@ lf_vfs_map_arena2(
 	if (mapped == NULL)
 		return NULL;
 	return g_mapped_file_get_bytes(mapped);
+}
+
+/* ------------------------------------------------------------------ */
+/* overlay sources (M9 U9.2)                                          */
+/* ------------------------------------------------------------------ */
+
+G_DEFINE_INTERFACE(LfVfsSource, lf_vfs_source, G_TYPE_OBJECT)
+
+static void
+lf_vfs_source_default_init(LfVfsSourceInterface *iface)
+{
+	(void)iface;
+}
+
+gchar *
+lf_vfs_source_find_file(
+	LfVfsSource *self,
+	const gchar *relative
+){
+	LfVfsSourceInterface *iface;
+
+	g_return_val_if_fail(LF_IS_VFS_SOURCE(self), NULL);
+	g_return_val_if_fail(relative != NULL, NULL);
+
+	iface = LF_VFS_SOURCE_GET_IFACE(self);
+	if (iface->find_file == NULL)
+		return NULL;
+	return iface->find_file(self, relative);
+}
+
+gchar **
+lf_vfs_source_list_files(LfVfsSource *self)
+{
+	LfVfsSourceInterface *iface;
+
+	g_return_val_if_fail(LF_IS_VFS_SOURCE(self), NULL);
+
+	iface = LF_VFS_SOURCE_GET_IFACE(self);
+	if (iface->list_files == NULL)
+		return g_new0(gchar *, 1);
+	return iface->list_files(self);
+}
+
+void
+lf_vfs_add_source(
+	LfVfs       *self,
+	LfVfsSource *source,
+	const gchar *owner
+){
+	Overlay *o;
+
+	g_return_if_fail(LF_IS_VFS(self));
+	g_return_if_fail(LF_IS_VFS_SOURCE(source));
+
+	o = g_new0(Overlay, 1);
+	o->source = (LfVfsSource *)g_object_ref(source);
+	o->owner = g_strdup(owner);
+	g_ptr_array_add(self->overlays, o);
 }

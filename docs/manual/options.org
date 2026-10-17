@@ -363,6 +363,17 @@ Daggerfall Unity loose-file packs: textures, UI art, sounds, music and fonts you
 | =replacements.order= | =[]= | list of strings | Pack ids in their order, the one that wins first (the Overhauls window writes it); packs not named follow by id |
 | =replacements.disabled= | =[]= | list of strings | Pack ids that are switched off (the Overhauls window writes it) |
 
+** =dfmod=
+
+Daggerfall Unity mod bundles (=.dfmod= files) you already have: their textures, sounds and data replace the game's like loose files do ([[file:mods.org][mods.org]], "Daggerfall Unity mods").  Nothing loads unless you name a directory or an install; =--no-mods= skips them for one run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =dfmod.mods-dir= | =null= | string | A directory of Daggerfall Unity .dfmod bundles whose textures, sounds and data are used as loose-file overrides (null: none besides dfmod.dfu-path) |
+| =dfmod.dfu-path= | =null= | string | Your Daggerfall Unity install; the .dfmod bundles in its DaggerfallUnity_Data/StreamingAssets/Mods load (null: see dfmod.autodetect) |
+| =dfmod.autodetect= | =false= | boolean | Look for a Daggerfall Unity install (~/DaggerfallUnity, ~/Games/DaggerfallUnity, ...) and load its StreamingAssets/Mods bundles when dfmod.dfu-path is unset |
+| =dfmod.disabled= | =[]= | list of strings | .dfmod bundles (file names without .dfmod, any case) that are never loaded |
+
 ** =debug=
 
 For testing and for fun.  =seed= and =fixed-dt= make headless runs reproducible; =god-mode=, =noclip=, =unlimited-magicka=, =spellmaker-anywhere= and =reveal-automap= are cheats; =perf-log= writes the frame timing breakdown ([[file:troubleshooting.org][troubleshooting.org]]).

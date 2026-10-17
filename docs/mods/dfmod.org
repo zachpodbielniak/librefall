@@ -1,0 +1,85 @@
+#+title: Daggerfall Unity .dfmod bundles
+#+description: How librefall reads the player's Daggerfall Unity mod bundles and exposes their assets as loose-file overrides: LfDfmod, LfDfmodLibrary, LfVfsSource, the naming rules and the cache
+#+authors: Zach Podbielniak
+#+categories: librefall mods m9
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+Status: implemented (M9, U9.2).  Code: =src/mod/lf-dfmod.c= (one bundle), =src/mod/lf-dfmod-library.c= (discovery and mounting), =src/vfs/lf-vfs.c= (=LfVfsSource=), the readers in =src/formats/lf-unity-*.c= ([[file:../formats/dfmod.org][formats/dfmod.org]]).  Tests: =tests/test-dfmod.c=, =tests/arena2/test-arena2-dfmod.c=.  Player documentation: [[file:../manual/mods.org][manual/mods.org]], "Daggerfall Unity mods".
+
+* Goal
+
+Daggerfall Unity mods ship either as loose files (=StreamingAssets/Textures/...=, U9.1) or as =.dfmod= bundles (Unity asset bundles).  librefall never redistributes either; it reads what the player has.  A bundle's textures, sounds and data must behave exactly like the loose-file release of the same mod, so every replacement rule (texture, sound, music, UI art, world data, translations) is written once against loose-file paths and bundles feed the same layer.
+
+* Design
+
+** Bundles are overlay sources
+
+=LfVfs= keeps a stack of overlays searched from the top (the latest added wins); until M9 every overlay was a directory.  =LfVfsSource= (=vfs/lf-vfs-source.h=, a GInterface) is an overlay that is not a directory: =find_file(relative)= returns the path of a regular file holding that override (it may create it first) and =list_files()= lists every path it provides.  =lf_vfs_add_source()= pushes a source onto the same stack, =lf_vfs_remove_overlays()= removes it by owner like a directory, and =lf_vfs_find_override()= asks sources and directories in one order.  Callers of =lf_vfs_find_override()= therefore need no change and cannot tell a bundle from a folder.
+
+=LfDfmod= implements =LfVfsSource=.  Opening a bundle reads the container and every serialized file and catalogues the assets; nothing is decoded.  The first =find_file()= of an asset decodes it and writes the file into the bundle's cache directory; later lookups return that file.
+
+** Asset catalogue
+
+One =LfDfmodAsset= (reference-counted boxed, immutable) per:
+
+- =Texture2D= (class 28): kind =texture=, detail "FORMAT WxH";
+- =AudioClip= (class 83): kind =audio=, the FSB5 codec peeked from the first bytes of its resource;
+- =TextAsset= (class 49): kind =text=, or =manifest= for =*.dfmod.json=, =script= for C# (=.cs=, =.cs.txt=, =.dll=), =texture= for PNG / JPEG and =audio= for WAV / OGG / MP3 stored as bytes;
+- =MonoScript= (class 115): kind =script=;
+- any other object named in the bundle's =m_Container= (meshes, prefabs, materials): kind =other=, with a reason.
+
+An asset that is not exposed always carries a reason (=lf_dfmod_asset_get_reason()=), which =lf-dump dfmod= prints; nothing is dropped silently.
+
+** Naming rules
+
+The override path follows Daggerfall Unity's loose-file layout, because Daggerfall Unity itself finds bundle assets by name (=ModManager.TryGetAsset=), not by folder:
+
+| Asset | Path |
+|-------+------|
+| texture =TEXTURE.nnn_r-f= (and its =_Normal=, =_Emission= variants) | =Textures/<name>.png= |
+| texture whose name contains =.IMG= | =Textures/Img/<name>.png= |
+| texture whose name contains =.CIF= or =.RCI= | =Textures/CifRci/<name>.png= |
+| any other texture | =Textures/<name>.png= |
+| PCM AudioClip / MP3 AudioClip | =Sound/<name>.wav= / =Sound/<name>.mp3= |
+| WAV / OGG / MP3 stored as a TextAsset | =Sound/<file>= |
+| text whose container path contains a DFU folder (=Textures=, =Sound=, =Models=, =WorldData=, =Quests=, =Text=, =Books=, =Factions=, =Fonts=, =SoundFonts=) | that folder and what follows, e.g. =WorldData/location-1.json= |
+| other =.csv= text | =Text/<file>= |
+| other text | =<file>= |
+
+=<name>= is the asset's =m_Name= (its original case; container paths are lower case), =<file>= is =m_Name= plus the container's extension (=m_Name= lacks it), with Unity's raw-data suffix =.bytes= dropped (=song.ogg.bytes= is =song.ogg=).  Path components are sanitized (separators, =.=, =..= and control characters replaced), so a hostile bundle cannot write outside its cache.  Lookups are case-insensitive.  Two assets at one path: the first wins, the second is listed with a reason.
+
+** The manifest
+
+The TextAsset =<mod>.dfmod.json= is Daggerfall Unity's =ModInfo=: =ModTitle=, =ModVersion=, =ModAuthor=, =ModDescription=, =GUID=, =DFUnity_Version= and =Dependencies= (their =Name= is kept) are read with json-glib (a UTF-8 byte order mark is skipped).  A bundle without one, or with a broken one, still loads; its title is its file name.
+
+** Discovery and load order
+
+=LfDfmodLibrary= searches, in order: =dfmod.mods-dir=; the =DaggerfallUnity_Data/StreamingAssets/Mods= of =dfmod.dfu-path= (the install root, its data folder, =StreamingAssets= or =Mods= itself are accepted); or, when =dfmod.dfu-path= is unset and =dfmod.autodetect= is on, the first install found under =~/DaggerfallUnity=, =~/Daggerfall Unity=, =~/Games/DaggerfallUnity=, =~/Games/Daggerfall Unity=, =~/Games/daggerfall-unity=, =~/.local/share/DaggerfallUnity= or =~/Applications/DaggerfallUnity=.  In each folder the =*.dfmod= files (any case) load sorted by name; a name already loaded from an earlier folder is the same mod and is skipped; names in =dfmod.disabled= are skipped and reported (=lf_dfmod_library_get_skipped()=).  An explicit =dfmod.dfu-path= that is not an install, a missing =dfmod.mods-dir= and a bundle that fails to open are failures (=LF_ERROR_CONFIG= / the bundle's error), printed at startup; the other bundles still load.
+
+=lf_dfmod_library_mount()= adds the bundles in load order with owner =dfmod:<name>=, so a later bundle wins over an earlier one.  =main.c= mounts them before the librefall mods' overlays, so librefall mods (and loose-file packs mounted after) win over bundles.  =--no-mods= skips bundles; =--list-mods= lists them (=name version dfmod loaded (N of M assets used; title)=).  The options default to nothing, so a plain run is the base game.
+
+** The cache
+
+Each bundle caches into =$XDG_CACHE_HOME/librefall/dfmod/<name>-<size>-<mtime>/= (hex; a bundle opened from memory uses its SHA-1 instead), the override path below it.  A changed bundle gets a new directory, so stale files are never used; old directories are left for the player to delete (deleting the cache is always safe).  =lf_dfmod_set_cache_dir()= moves it.  PNG files are written beside their name and renamed into place, other files with =g_file_set_contents()=, so a crash never leaves half a file.  A decoding failure is a warning naming the bundle and the path, and the lookup returns nothing, so the original asset is used.
+
+* API
+
+- =LfDfmod= (=mod/lf-dfmod.h=, final): =lf_dfmod_new_from_file()=, =lf_dfmod_new_from_bytes()=, the manifest getters, =lf_dfmod_get_assets()=, =lf_dfmod_find_asset()= (by override path), =lf_dfmod_find_asset_by_name()=, =lf_dfmod_decode_texture()= (RGBA8, top row first), =lf_dfmod_load_bytes()= (the WAV / MP3 / text file), =lf_dfmod_extract()= (to any path; textures as PNG), the cache directory.
+- =LfDfmodAsset= (boxed) and =LfDfmodAssetKind= (=texture=, =audio=, =text=, =manifest=, =script=, =other=).
+- =LfDfmodLibrary= (=mod/lf-dfmod-library.h=, final): =add_directory()=, =set_disabled()=, =configure()=, =find_dfu_mods_dir()=, =autodetect()=, =discover()=, =get_mods()=, =get_failures()=, =get_skipped()=, =mount()=, =unmount()=.
+- =LfVfsSource= (=vfs/lf-vfs-source.h=, interface) and =lf_vfs_add_source()=.
+
+* Joining the loose-file layer (U9.1)
+
+U9.1 adds the loose-file replacement rules (=TEXTURE.nnn_r-f.png=, =Img/*.IMG.png=, =CifRci/*=, sound by DFU clip name, music, UI packs).  Its lookups go through =lf_vfs_find_override()= with Daggerfall Unity's paths, which is exactly what bundles answer, so mounting the bundles is the whole integration.  If U9.1 mounts a DFU install's =StreamingAssets= as a directory overlay, mount it before =lf_dfmod_library_mount()= when bundles should win over loose files (Daggerfall Unity's own rule: mods over loose files), or after for the opposite.  A DFU install path option U9.1 adds can feed =dfmod.dfu-path= (or replace it; =lf_dfmod_library_find_dfu_mods_dir()= takes any install directory).
+
+* Limits
+
+- Vorbis AudioClips (Unity's default import for sounds) cannot be rebuilt: FMOD's FSB5 container keeps only a CRC of the Vorbis setup header, and rebuilding it needs FMOD's table of setup headers, which librefall does not have.  ADPCM and console codecs are not extracted either.  Such clips are listed with the reason; the player can use the mod's loose-file release.
+- Crunch-compressed textures (DXT1Crunched, DXT5Crunched) are listed, not decoded.
+- Meshes, prefabs and materials are not read from bundles (model replacement is U9.3's, from glTF / loose files).
+- C# code is never compiled or run; behaviour from script mods comes from librefall's own mods.
+- Objects in other serialized files of a multi-file bundle are only reachable when they are in that file's own container (the reader resolves =m_FileID= 0 only).
+- Bundles built without type trees (=DisableWriteTypeTree=) list their named objects but expose nothing.

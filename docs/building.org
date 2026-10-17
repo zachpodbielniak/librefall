@@ -20,6 +20,7 @@ librefall builds libregnum from its submodule, so the package list is libregnum'
 | libregnum required extras       | =openssl-devel sqlite-devel libpq-devel zlib-ng-compat-devel readline-devel=                   |
 | Scripting backends (optional)   | =luajit-devel python3-devel python3-gobject gjs-devel=                                         |
 | Sanitizer builds (=ASAN=1=)     | =libasan libubsan=                                                                             |
+| .dfmod bundles (optional, M9)   | =lz4-devel xz-devel= (LZ4 / LZ4HC and LZMA compressed Daggerfall Unity bundles)               |
 
 Milestone 3 (enemies, combat, loot, saves, sound effects) needs no new packages: =LfTables= parses =data/tables/*.yaml= with libyaml (already listed), save games use libregnum's =LrgSaveManager= (yaml-glib, built from the submodule), and positional sound effects use graylib's raylib audio (miniaudio, which opens PipeWire/PulseAudio or ALSA at run time).
 

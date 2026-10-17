@@ -393,6 +393,16 @@ replacements:
   # Pack ids that are switched off (the Overhauls window writes it)
   disabled: []
 
+dfmod:
+  # A directory of Daggerfall Unity .dfmod bundles whose textures, sounds and data are used as loose-file overrides (null: none besides dfmod.dfu-path)
+  mods-dir: null
+  # Your Daggerfall Unity install; the .dfmod bundles in its DaggerfallUnity_Data/StreamingAssets/Mods load (null: see dfmod.autodetect)
+  dfu-path: null
+  # Look for a Daggerfall Unity install (~/DaggerfallUnity, ~/Games/DaggerfallUnity, ...) and load its StreamingAssets/Mods bundles when dfmod.dfu-path is unset
+  autodetect: false
+  # .dfmod bundles (file names without .dfmod, any case) that are never loaded
+  disabled: []
+
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]

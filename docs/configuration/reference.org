@@ -180,3 +180,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =replacements.dir= | string | =null= |  | The directory of replacement packs, one subdirectory per pack in Daggerfall Unity's StreamingAssets layout (null: $XDG_DATA_HOME/librefall/replacements; a set directory must exist) |
 | =replacements.order= | list of strings | =[]= |  | Pack ids in their order, the one that wins first (the Overhauls window writes it); packs not named follow by id |
 | =replacements.disabled= | list of strings | =[]= |  | Pack ids that are switched off (the Overhauls window writes it) |
+| =dfmod.mods-dir= | string | =null= |  | A directory of Daggerfall Unity .dfmod bundles whose textures, sounds and data are used as loose-file overrides (null: none besides dfmod.dfu-path) |
+| =dfmod.dfu-path= | string | =null= |  | Your Daggerfall Unity install; the .dfmod bundles in its DaggerfallUnity_Data/StreamingAssets/Mods load (null: see dfmod.autodetect) |
+| =dfmod.autodetect= | boolean | =false= |  | Look for a Daggerfall Unity install (~/DaggerfallUnity, ~/Games/DaggerfallUnity, ...) and load its StreamingAssets/Mods bundles when dfmod.dfu-path is unset |
+| =dfmod.disabled= | list of strings | =[]= |  | .dfmod bundles (file names without .dfmod, any case) that are never loaded |
